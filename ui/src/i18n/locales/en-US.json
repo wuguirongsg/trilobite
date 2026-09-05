@@ -25,6 +25,25 @@
     "git": "Git",
     "settings": "Settings"
   },
+  "workspace_fs": {
+    "empty": "Select a file from the sidebar",
+    "tree_error": "Could not list files",
+    "retry": "Retry",
+    "refresh": "Refresh",
+    "open_external": "Open with default app",
+    "open_external_failed": "Could not open externally: {{error}}",
+    "too_large": "File is too large to open in the editor",
+    "not_utf8": "File is not valid text",
+    "save_failed": "Save failed, click to retry",
+    "unsaved_title": "Unsaved changes",
+    "unsaved_body": "Save before switching?",
+    "save": "Save",
+    "discard": "Discard",
+    "cancel": "Cancel",
+    "saved": "Saved",
+    "unsaved": "Unsaved",
+    "saving": "Saving"
+  },
   "home": {
     "search": "Search all notes",
     "offline_curated": "Offline selection",

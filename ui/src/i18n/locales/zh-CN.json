@@ -25,6 +25,25 @@
     "git": "Git",
     "settings": "设置"
   },
+  "workspace_fs": {
+    "empty": "从左侧选择一个文件",
+    "tree_error": "无法列出文件",
+    "retry": "重试",
+    "refresh": "刷新",
+    "open_external": "用外部应用打开",
+    "open_external_failed": "无法用外部应用打开：{{error}}",
+    "too_large": "文件过大，无法在编辑器中打开",
+    "not_utf8": "文件不是有效文本，无法在编辑器中打开",
+    "save_failed": "保存失败，点击重试",
+    "unsaved_title": "有未保存的更改",
+    "unsaved_body": "切换前要先保存吗？",
+    "save": "保存",
+    "discard": "丢弃",
+    "cancel": "取消",
+    "saved": "已保存",
+    "unsaved": "未保存",
+    "saving": "保存中"
+  },
   "home": {
     "search": "搜索全部笔记",
     "offline_curated": "离线精选",
