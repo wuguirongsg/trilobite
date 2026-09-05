@@ -10,12 +10,11 @@ import "./App.css";
 import AgentPanel from "./components/AgentPanel";
 import AgentPage from "./components/AgentPage";
 import { CommitDialog } from "./components/CommitDialog";
-import Editor from "./components/Editor";
 import GalleryView from "./components/GalleryView";
 import GitDashboard from "./components/GitDashboard";
 import ProjectsPage from "./components/ProjectsPage";
-import RightPanel from "./components/RightPanel";
 import SearchPanel from "./components/SearchPanel";
+import { FileWorkspace } from "./components/workspace/FileWorkspace";
 import SettingsPage from "./components/SettingsPage";
 import AppTitleBar from "./components/AppTitleBar";
 import Sidebar from "./components/Sidebar";
@@ -113,7 +112,7 @@ export default function App() {
 }
 
 function MainApp() {
-  const { view, agentPanelOpen, rightPanelOpen, refreshGitStatus, refreshRemoteStatus, setView, searchPanelOpen, openSearchPanel, closeSearchPanel } = useUiStore();
+  const { view, agentPanelOpen, refreshGitStatus, refreshRemoteStatus, setView, searchPanelOpen, openSearchPanel, closeSearchPanel } = useUiStore();
 
   useEffect(() => {
     refreshGitStatus();
@@ -287,10 +286,7 @@ function MainApp() {
           <div className="flex-1 overflow-hidden">
             <ErrorBoundary>
               {view === "workspace" ? (
-                <div className="flex h-full overflow-hidden">
-                  <Editor />
-                  {rightPanelOpen && <RightPanel />}
-                </div>
+                <FileWorkspace />
               ) : view === "gallery" ? (
                 <GalleryView />
               ) : view === "projects" ? (

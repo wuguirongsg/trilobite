@@ -24,10 +24,12 @@ vi.hoisted(() => {
 
 import { useUiStore } from "./uiStore";
 import { useEditorRefStore } from "./editorRefStore";
+import { useFileStore } from "./fileStore";
 
 beforeEach(() => {
   useUiStore.setState({ view: "workspace" });
   useEditorRefStore.setState({ flushActiveDraft: null });
+  useFileStore.setState({ dirty: false, pendingLeave: null });
 });
 
 describe("setView leaving the workspace", () => {

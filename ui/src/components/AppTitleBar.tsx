@@ -20,6 +20,7 @@ import {
 import { getWindowMenu, type AppMenuAction, type AppMenuSection } from "../appMenu";
 import { useT } from "../i18n";
 import { useNoteStore } from "../stores/noteStore";
+import { useFileStore } from "../stores/fileStore";
 import { useUiStore, type AppView } from "../stores/uiStore";
 import { detectPlatformKind, type PlatformKind } from "../utils/platform";
 
@@ -148,6 +149,7 @@ export default function AppTitleBar() {
     canGoForward,
   } = useUiStore();
   const { newNote, showWorkspaceHome } = useNoteStore();
+  const currentFilePath = useFileStore((s) => s.current?.relativePath);
 
   const openWorkspaceHome = () => {
     showWorkspaceHome();
@@ -315,7 +317,13 @@ export default function AppTitleBar() {
       </div>
 
       <div className="app-titlebar-center">
-        <NoteTitleTabs label={viewLabel(view, t)} />
+        {view === "workspace" ? (
+          <span className="app-titlebar-context">
+            {currentFilePath ?? t("nav.workspace")}
+          </span>
+        ) : (
+          <NoteTitleTabs label={viewLabel(view, t)} />
+        )}
       </div>
 
       <div className="app-titlebar-actions">

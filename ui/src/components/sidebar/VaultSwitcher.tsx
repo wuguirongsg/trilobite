@@ -3,6 +3,7 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { useEffect, useState } from "react";
 import { api } from "../../lib/tauri";
 import { useNoteStore } from "../../stores/noteStore";
+import { useFileStore } from "../../stores/fileStore";
 import { useT } from "../../i18n";
 import type { VaultInfo } from "../../types";
 
@@ -16,6 +17,9 @@ export function VaultSwitcher({ placement = "down" }: { placement?: "down" | "up
   const [addName, setAddName] = useState("");
   const [addError, setAddError] = useState("");
   const { resetVault } = useNoteStore();
+  const resetFileVault = useFileStore((s) => s.resetVault);
+  const loadDir = useFileStore((s) => s.loadDir);
+  const confirmLeave = useFileStore((s) => s.confirmLeave);
 
   useEffect(() => {
     api.listVaults().then(setVaults).catch(() => {});
@@ -24,12 +28,16 @@ export function VaultSwitcher({ placement = "down" }: { placement?: "down" | "up
 
   const handleSwitch = async (id: string) => {
     if (vaults.find((v) => v.id === id)?.active) { setOpen(false); return; }
+    const canLeave = await confirmLeave();
+    if (!canLeave) return;
     try {
       const info = await api.switchVault(id);
       setActive(info);
       setVaults((vs) => vs.map((v) => ({ ...v, active: v.id === id })));
       setOpen(false);
       resetVault();
+      resetFileVault();
+      void loadDir("");
       window.dispatchEvent(new Event("inknote:vault-changed"));
     } catch (e) {
       setAddError(t("settings.vault.switch_failed", { error: String(e) }));

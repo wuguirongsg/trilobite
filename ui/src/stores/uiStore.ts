@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { api } from "../lib/tauri";
 import { useNoteStore } from "./noteStore";
 import { useEditorRefStore } from "./editorRefStore";
+import { useFileStore } from "./fileStore";
 import type { GitStatus, SyncResult } from "../types";
 
 export type AppView = "workspace" | "gallery" | "projects" | "agent" | "capture" | "git" | "settings";
@@ -105,6 +106,10 @@ export const useUiStore = create<UiStore>((set, get) => ({
     // 保存结果更新的 currentNote 初始化，刚输入的内容就丢了。这里先等待
     // 冲刷完成，再真正切换视图。
     if (get().view === "workspace" && view !== "workspace") {
+      if (useFileStore.getState().dirty) {
+        const canLeave = await useFileStore.getState().confirmLeave();
+        if (!canLeave) return;
+      }
       await useEditorRefStore.getState().flushActiveDraft?.();
     }
     set({ view });
