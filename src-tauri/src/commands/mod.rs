@@ -12,3 +12,4 @@ pub mod projects;
 pub mod runtime;
 pub mod sidecar;
 pub mod vault;
+pub mod workspace_fs;
