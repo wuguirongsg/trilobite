@@ -1,7 +1,33 @@
 {
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
-  "_project": "（由 HARNESS_SETUP 填入）",
-  "_sprint": "第一阶段",
-  "_updated": "（由 SESSION_END 自动更新）",
-  "features": []
+  "_project": "Trilobite",
+  "_sprint": "Generation 0 · 工作区文件化",
+  "_updated": "2026-09-05",
+  "features": [
+    {
+      "id": "feat-workspace-fs",
+      "description": "Rust Vault 范围 list/read/write/resolve：拒绝路径逃逸、大于 2MB 和非 UTF-8；write 不创建新文件",
+      "passes": true
+    },
+    {
+      "id": "feat-workspace-file-tree",
+      "description": "侧栏 FILES 展示 Vault 全文件懒加载树，去掉笔记树、标签筛选和新建",
+      "passes": true
+    },
+    {
+      "id": "feat-workspace-monaco",
+      "description": "文本文件用 Monaco 编辑并保存，未保存切换需确认",
+      "passes": true
+    },
+    {
+      "id": "feat-workspace-binary-preview",
+      "description": "图片应用内预览；PDF/PPT 等显示卡片并用外部应用打开",
+      "passes": true
+    },
+    {
+      "id": "feat-workspace-retire-notes-view",
+      "description": "工作区不再挂载 WorkspaceHome、BlockNote、笔记标签页和 RightPanel",
+      "passes": true
+    }
+  ]
 }
