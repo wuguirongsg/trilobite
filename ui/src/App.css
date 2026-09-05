@@ -480,89 +480,91 @@ select.border:focus {
 }
 
 :root {
-  font-family: 'StyreneB', 'Inter', 'Noto Sans SC', 'PingFang SC', 'Hiragino Sans', system-ui, sans-serif;
+  font-family: 'Space Grotesk', 'Inter', 'Noto Sans SC', 'PingFang SC', 'Hiragino Sans', system-ui, sans-serif;
   font-size: 14px;
-  --ink-primary: #47615a;
+  --ink-primary: #059669;
   --ink-on-primary: #ffffff;
-  --ink-primary-container: #5f7a72;
-  --ink-on-primary-container: #f4fffa;
-  --ink-primary-fixed-dim: #b0cdc3;
-  --ink-secondary: #4e5f7a;
+  --ink-primary-container: #ecfdf5;
+  --ink-on-primary-container: #065f46;
+  --ink-primary-fixed-dim: #68dba9;
+  --ink-secondary: #0284c7;
   --ink-on-secondary: #ffffff;
-  --ink-secondary-container: #cbdefe;
-  --ink-tertiary: #74535e;
+  --ink-secondary-container: #f0f9ff;
+  --ink-on-secondary-container: #0369a1;
+  --ink-tertiary: #d97706;
   --ink-on-tertiary: #ffffff;
-  --ink-background: #faf9f7;
-  --ink-on-background: #1a1c1b;
-  --ink-surface: #faf9f7;
-  --ink-surface-dim: #dadad8;
+  --ink-background: #f8fafc;
+  --ink-on-background: #0f172a;
+  --ink-surface: #ffffff;
+  --ink-surface-dim: #f1f5f9;
   --ink-surface-container-lowest: #ffffff;
-  --ink-surface-container-low: #f4f3f2;
-  --ink-surface-container: #efeeec;
-  --ink-surface-container-high: #e9e8e6;
-  --ink-surface-container-highest: #e3e2e1;
-  --ink-on-surface: #1a1c1b;
-  --ink-on-surface-variant: #424846;
-  --ink-outline: #727976;
-  --ink-outline-variant: #c1c8c4;
+  --ink-surface-container-low: #f8fafc;
+  --ink-surface-container: #f1f5f9;
+  --ink-surface-container-high: #e2e8f0;
+  --ink-surface-container-highest: #cbd5e1;
+  --ink-on-surface: #0f172a;
+  --ink-on-surface-variant: #334155;
+  --ink-outline: #cbd5e1;
+  --ink-outline-variant: #e2e8f0;
   --ink-error: #ba1a1a;
 
-  --inknode-canvas: #faf9f5;
-  --inknode-surface-soft: #f5f0e8;
-  --inknode-surface-card: #efe9de;
-  --inknode-hairline: #e6dfd8;
-  --inknode-ink: #141413;
-  --inknode-body: #3d3d3a;
-  --inknode-muted: #6c6a64;
-  --inknode-coral: #cc785c;
-  --inknode-coral-active: #a9583e;
-  --inknode-dark: #181715;
-  --inknode-dark-soft: #252320;
+  --inknode-canvas: #ffffff;
+  --inknode-surface-soft: #f8fafc;
+  --inknode-surface-card: #f1f5f9;
+  --inknode-hairline: #e2e8f0;
+  --inknode-ink: #0f172a;
+  --inknode-body: #334155;
+  --inknode-muted: #64748b;
+  --inknode-coral: #059669;
+  --inknode-coral-active: #047857;
+  --inknode-dark: #0f172a;
+  --inknode-dark-soft: #1e293b;
   /* 笔记列表语义色 */
-  --inknode-note-meta: #A2A5A3;   /* 时间/摘要浅灰 */
-  --inknode-note-tag:  #5F7A72;   /* 标签浅绿，与设计 Primary 对齐 */
+  --inknode-note-meta: #64748b;   /* 时间/摘要浅灰 */
+  --inknode-note-tag:  #059669;   /* 标签浅绿，与设计 Primary 对齐 */
 }
 
 .dark {
-  --ink-primary: #88a39b;
-  --ink-on-primary: #1a1c1b;
-  --ink-primary-container: #3d4f48;
-  --ink-on-primary-container: #d2e8df;
-  --ink-primary-fixed-dim: #b0cdc3;
-  --ink-secondary: #a8bbd8;
-  --ink-on-secondary: #1a1c1b;
-  --ink-secondary-container: #3d4f68;
-  --ink-tertiary: #d8a8b6;
-  --ink-on-tertiary: #1a1c1b;
-  --ink-background: #181715;
-  --ink-on-background: #e8e6e2;
-  --ink-surface: #181715;
-  --ink-surface-dim: #101010;
-  --ink-surface-container-lowest: #0a0a09;
-  --ink-surface-container-low: #252320;
-  --ink-surface-container: #2d2a26;
-  --ink-surface-container-high: #38352f;
-  --ink-surface-container-highest: #43403a;
-  --ink-on-surface: #e8e6e2;
-  --ink-on-surface-variant: #c1c8c4;
-  --ink-outline: #8a918d;
-  --ink-outline-variant: #424846;
-  --ink-error: #ffb4ab;
+  --ink-primary: #00ff9d;
+  --ink-on-primary: #070a0e;
+  --ink-primary-container: #10261e;
+  --ink-on-primary-container: #00ff9d;
+  --ink-primary-fixed-dim: #00e38b;
+  --ink-secondary: #00e5ff;
+  --ink-on-secondary: #001f24;
+  --ink-secondary-container: #0e2b33;
+  --ink-on-secondary-container: #00e5ff;
+  --ink-tertiary: #ffb800;
+  --ink-on-tertiary: #271900;
+  --ink-background: #070a0e;
+  --ink-on-background: #e2e8f0;
+  --ink-surface: #0b1017;
+  --ink-surface-dim: #070a0e;
+  --ink-surface-container-lowest: #070a0e;
+  --ink-surface-container-low: #0b1017;
+  --ink-surface-container: #101721;
+  --ink-surface-container-high: #151d2a;
+  --ink-surface-container-highest: #1a2433;
+  --ink-on-surface: #e2e8f0;
+  --ink-on-surface-variant: #8b949e;
+  --ink-outline: rgba(0, 255, 157, 0.18);
+  --ink-outline-variant: rgba(255, 255, 255, 0.08);
+  --ink-error: #ff5555;
 
-  --inknode-canvas: #181715;
-  --inknode-surface-soft: #2a2723;
-  --inknode-surface-card: #211e1a;
-  --inknode-hairline: #2e2b27;
-  --inknode-ink: #ece8e1;
-  --inknode-body: #cfcbc4;
-  --inknode-muted: #908c85;
-  --inknode-coral: #d68b73;
-  --inknode-coral-active: #e6a08a;
-  --inknode-dark: #181715;
-  --inknode-dark-soft: #252320;
+  --inknode-canvas: #070a0e;
+  --inknode-surface-soft: #0b1017;
+  --inknode-surface-card: #101721;
+  --inknode-hairline: rgba(255, 255, 255, 0.08);
+  --inknode-ink: #f0f6fc;
+  --inknode-body: #cbd5e1;
+  --inknode-muted: #64748b;
+  --inknode-coral: #00ff9d;
+  --inknode-coral-active: #56ffa8;
+  --inknode-dark: #070a0e;
+  --inknode-dark-soft: #0b1017;
   /* 笔记列表语义色（暗色主题） */
-  --inknode-note-meta: #767876;   /* 时间/摘要浅灰（暗色背景适配） */
-  --inknode-note-tag:  #88A39B;   /* 标签浅绿（暗色模式用亮一档的 primary） */
+  --inknode-note-meta: #64748b;   /* 时间/摘要浅灰（暗色背景适配） */
+  --inknode-note-tag:  #00ff9d;   /* 标签赛博绿 */
 }
 
 /* Vivid：暖纸张上的社论式产品界面。
