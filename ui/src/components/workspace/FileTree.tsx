@@ -1,11 +1,13 @@
 import { ChevronDown, File, Folder } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useFileStore } from "../../stores/fileStore";
+import { useUiStore } from "../../stores/uiStore";
 import { useT } from "../../i18n";
 import type { WorkspaceEntry } from "../../types";
 
 function TreeNode({ entry, depth }: { entry: WorkspaceEntry; depth: number }) {
   const { childrenByDir, loadDir, openFile, current } = useFileStore();
+  const setView = useUiStore((s) => s.setView);
   const [expanded, setExpanded] = useState(false);
   const selected = current?.relativePath === entry.relativePath;
 
@@ -55,7 +57,10 @@ function TreeNode({ entry, depth }: { entry: WorkspaceEntry; depth: number }) {
           ? "color-mix(in srgb, var(--ink-primary) 10%, transparent)"
           : undefined,
       }}
-      onClick={() => void openFile(entry.relativePath, entry.size)}
+      onClick={() => {
+        void setView("workspace");
+        void openFile(entry.relativePath, entry.size);
+      }}
     >
       <File size={13} className="flex-shrink-0 text-on-surface-variant/70" />
       <span className="truncate">{entry.name}</span>
