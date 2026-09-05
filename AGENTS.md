@@ -1,5 +1,13 @@
 # Trilobite — Agent 工作规范
 
+## Harness Session 协议（每次必须遵守）
+
+- 开始任何实质工作前，完整读取并执行 `.harness/SESSION_START.md`。
+- 按协议读取 backlog、最近决策、当前 Sprint 和 features 状态，明确本次 Session 阶段。
+- 结束当前工作前，完整读取并执行 `.harness/SESSION_END.md`，更新对应状态与决策索引。
+- 如果生命周期 Hook 没有注入上下文，本节仍然生效，不得以 Hook 未运行作为跳过协议的理由。
+- `features.json` 是功能完成状态的唯一权威；只有满足验收标准后才能将 `passes` 从 `false` 改为 `true`。
+
 ## 产品北极星
 
 Trilobite 是一个持续感知、主动探索、可版本化自我改进的通用智能体，不是笔记产品的改名版本。所有新增工作都应回答：它是否提高了内生目标形成、真实环境感知、跨时间持续性或反馈适应能力？

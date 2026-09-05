@@ -1,0 +1,57 @@
+{
+  "description": "HarnessKit lifecycle hooks for Trilobite.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd \"$(git rev-parse --show-toplevel)\" && CLAUDE_CODE_HOOKS=1 bash .harness/hooks/session-start.sh",
+            "timeout": 10,
+            "statusMessage": "加载 Harness 会话上下文",
+            "additionalContextLimit": 12000
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd \"$(git rev-parse --show-toplevel)\" && bash .harness/hooks/guard-dangerous.sh",
+            "timeout": 5,
+            "statusMessage": "检查危险命令"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit|apply_patch",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd \"$(git rev-parse --show-toplevel)\" && bash .harness/hooks/post-write.sh",
+            "timeout": 15,
+            "statusMessage": "检查 Harness 状态文件"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd \"$(git rev-parse --show-toplevel)\" && bash .harness/hooks/session-end-codex.sh",
+            "timeout": 10,
+            "statusMessage": "检查 Harness 会话收尾"
+          }
+        ]
+      }
+    ]
+  }
+}

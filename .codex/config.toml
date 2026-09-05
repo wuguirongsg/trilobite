@@ -1,0 +1,11 @@
+# Project-local Codex configuration for HarnessKit.
+
+[features]
+hooks = true
+
+[shell_environment_policy]
+inherit = "core"
+
+[shell_environment_policy.set]
+# HarnessKit's shared SessionStart script only emits context when this is set.
+CLAUDE_CODE_HOOKS = "1"
