@@ -3038,3 +3038,100 @@ h3 {
   padding: 2px 6px !important;
   margin: 0 !important;
 }
+
+/* ── Cybernetic Biosphere & Cleanroom Sci-Fi Effects ─────────── */
+
+/* Subtle dot grid pattern */
+.bg-cyber-grid {
+  background-size: 24px 24px;
+  background-image: radial-gradient(circle, rgba(2, 132, 199, 0.08) 1px, transparent 1px);
+}
+.dark .bg-cyber-grid {
+  background-image: radial-gradient(circle, rgba(0, 229, 255, 0.08) 1px, transparent 1px);
+}
+
+/* Code editor subtle grid lines */
+.bg-code-matrix {
+  background-size: 100% 28px;
+  background-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.02) 1px, transparent 1px);
+}
+.dark .bg-code-matrix {
+  background-image: linear-gradient(to bottom, rgba(255, 255, 255, 0.015) 1px, transparent 1px);
+}
+
+/* Glow utility styles */
+.glow-green {
+  box-shadow: 0 0 16px -2px rgba(5, 150, 105, 0.35);
+}
+.dark .glow-green {
+  box-shadow: 0 0 16px -2px rgba(0, 255, 157, 0.35);
+}
+.glow-green-sm {
+  box-shadow: 0 0 8px 0px rgba(5, 150, 105, 0.25);
+}
+.dark .glow-green-sm {
+  box-shadow: 0 0 8px 0px rgba(0, 255, 157, 0.3);
+}
+.glow-cyan-sm {
+  box-shadow: 0 0 8px 0px rgba(2, 132, 199, 0.25);
+}
+.dark .glow-cyan-sm {
+  box-shadow: 0 0 8px 0px rgba(0, 229, 255, 0.3);
+}
+.text-glow-green {
+  text-shadow: 0 0 8px rgba(5, 150, 105, 0.4);
+}
+.dark .text-glow-green {
+  text-shadow: 0 0 8px rgba(0, 255, 157, 0.5);
+}
+.text-glow-cyan {
+  text-shadow: 0 0 8px rgba(2, 132, 199, 0.4);
+}
+.dark .text-glow-cyan {
+  text-shadow: 0 0 8px rgba(0, 229, 255, 0.5);
+}
+
+/* High-tech precision scrollbars */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-track {
+  background: #f1f5f9;
+}
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 2px;
+  border: 1px solid rgba(5, 150, 105, 0.15);
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #059669;
+}
+.dark ::-webkit-scrollbar-track {
+  background: #070A0E;
+}
+.dark ::-webkit-scrollbar-thumb {
+  background: #151D2A;
+  border: 1px solid rgba(0, 255, 157, 0.18);
+}
+.dark ::-webkit-scrollbar-thumb:hover {
+  background: #00FF9D;
+}
+
+/* Pulse animation for neural states */
+@keyframes cyberPulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.4; transform: scale(0.85); }
+}
+.animate-cyber-pulse {
+  animation: cyberPulse 2.2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+/* Corner chamfer decoration */
+.chamfer-tr {
+  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%);
+}
+.chamfer-badge {
+  clip-path: polygon(5px 0, 100% 0, calc(100% - 5px) 100%, 0 100%);
+}
+

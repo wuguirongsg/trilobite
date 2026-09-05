@@ -1,6 +1,8 @@
 import {
   Bot,
   Clock,
+  FolderTree,
+  GitBranch,
   GitCommit,
   LayoutGrid,
   Loader2,
@@ -17,12 +19,54 @@ import { useT, type I18nKey } from "../i18n";
 import { FileTree } from "./workspace/FileTree";
 import { VaultSwitcher } from "./sidebar/VaultSwitcher";
 
-const NAV: { id: AppView; labelKey: I18nKey; icon: React.ElementType }[] = [
-  { id: "workspace", labelKey: "nav.workspace", icon: PenLine },
-  { id: "gallery", labelKey: "nav.gallery", icon: LayoutGrid },
-  { id: "projects", labelKey: "nav.projects", icon: Rows3 },
-  { id: "agent", labelKey: "nav.agent", icon: Bot },
-  { id: "git", labelKey: "nav.git", icon: Clock },
+const NAV: {
+  id: AppView;
+  labelKey: I18nKey;
+  icon: React.ElementType;
+  iconColor?: string;
+  badge?: (pendingCount: number) => React.ReactNode;
+}[] = [
+  {
+    id: "workspace",
+    labelKey: "nav.workspace",
+    icon: PenLine,
+    badge: () => (
+      <span className="text-[10px] text-primary font-mono uppercase bg-primary/15 px-1 rounded font-bold">
+        Act
+      </span>
+    ),
+  },
+  {
+    id: "gallery",
+    labelKey: "nav.gallery",
+    icon: LayoutGrid,
+    iconColor: "text-secondary",
+    badge: () => <span className="text-[10px] font-mono text-on-surface-variant/60">08</span>,
+  },
+  {
+    id: "projects",
+    labelKey: "nav.projects",
+    icon: Rows3,
+    iconColor: "text-tertiary",
+  },
+  {
+    id: "agent",
+    labelKey: "nav.agent",
+    icon: Bot,
+    iconColor: "text-purple-400",
+    badge: () => <span className="w-1.5 h-1.5 rounded-full bg-purple-500 animate-ping inline-block mr-1" />,
+  },
+  {
+    id: "git",
+    labelKey: "nav.git",
+    icon: Clock,
+    iconColor: "text-primary",
+    badge: (count) => (
+      <span className="text-[10px] text-secondary bg-secondary/10 px-1.5 py-0.5 rounded border border-secondary/30 font-mono font-bold">
+        {count > 0 ? `+${count}` : "clean"}
+      </span>
+    ),
+  },
 ];
 
 export default function Sidebar() {
@@ -112,44 +156,45 @@ export default function Sidebar() {
       style={{ transform: sidebarExpanded ? undefined : "translateX(-100%)" }}
       onMouseLeave={() => !sidebarPinned && setSidebarHovered(false)}
     >
-      <nav className="px-3 pt-5 space-y-0.5 flex-shrink-0">
-        {NAV.map(({ id, labelKey, icon: Icon }) => (
-          <button
-            key={id}
-            onClick={() => setView(id)}
-            className={`relative flex items-center gap-2.5 w-full px-3 py-2 rounded-lg text-left transition-all duration-150 ${
-              view === id
-                ? "text-primary"
-                : "text-on-surface-variant hover:bg-surface-container"
-            }`}
-            style={view === id ? { backgroundColor: "color-mix(in srgb, var(--ink-primary) 10%, transparent)" } : undefined}
-          >
-            {view === id && (
-              <span className="absolute left-0 inset-y-1.5 w-[3px] rounded-full bg-primary" />
-            )}
-            <Icon
-              size={15}
-              className={view === id ? "text-primary" : "text-on-surface-variant/50"}
-            />
-            <span className={`text-sm ${view === id ? "font-medium" : ""}`}>{t(labelKey)}</span>
-          </button>
-        ))}
+      <nav className="p-2.5 space-y-1 flex-shrink-0 border-b border-outline-variant/30">
+        {NAV.map(({ id, labelKey, icon: Icon, iconColor, badge }) => {
+          const isActive = view === id;
+          return (
+            <button
+              key={id}
+              onClick={() => setView(id)}
+              className={`w-full flex items-center justify-between px-3 py-1.5 rounded text-xs font-medium transition-all group ${
+                isActive
+                  ? "bg-surface-container border border-primary/40 text-on-surface shadow-sm font-semibold glow-green-sm"
+                  : "text-on-surface-variant hover:bg-surface-container/60 hover:text-on-surface border border-transparent"
+              }`}
+            >
+              <div className="flex items-center space-x-2">
+                <Icon
+                  size={14}
+                  className={isActive ? "text-primary drop-shadow-[0_0_5px_rgba(0,255,157,0.5)]" : (iconColor ?? "text-on-surface-variant/60")}
+                />
+                <span className="tracking-wide">{t(labelKey)}</span>
+              </div>
+              {badge ? badge(pendingCount) : null}
+            </button>
+          );
+        })}
       </nav>
 
-      <div className="mx-4 my-3 h-px bg-outline-variant/20 flex-shrink-0" />
-
       <div className="flex-1 overflow-hidden flex flex-col min-h-0">
-        <div className="px-4 mb-2 flex items-center justify-between flex-shrink-0">
-          <span className="text-2xs uppercase tracking-widest text-on-surface-variant font-bold">
-            {t("sidebar.files")}
-          </span>
-          <div className="flex items-center gap-0.5">
+        <div className="px-3 py-2 flex items-center justify-between text-[11px] font-mono tracking-wider text-on-surface-variant/70 border-b border-outline-variant/30 flex-shrink-0">
+          <div className="flex items-center space-x-1.5">
+            <FolderTree size={13} className="text-primary" />
+            <span className="font-bold text-on-surface">{t("sidebar.files")}</span>
+          </div>
+          <div className="flex items-center space-x-1 text-on-surface-variant/70">
             <button
               onClick={() => openCommitDialog()}
-              className={`relative p-1.5 rounded transition-colors ${
+              className={`relative p-1 rounded transition-colors ${
                 pendingCount > 0
                   ? "text-primary hover:bg-primary/10"
-                  : "text-on-surface-variant/50 hover:bg-surface-container hover:text-on-surface"
+                  : "text-on-surface-variant/60 hover:text-on-surface"
               }`}
               title={pendingCount > 0 ? `${pendingCount} 个文件待提交` : "提交"}
             >
@@ -164,7 +209,7 @@ export default function Sidebar() {
               <button
                 onClick={handleSync}
                 disabled={syncing}
-                className="p-1.5 rounded hover:bg-surface-container text-on-surface-variant/50 hover:text-primary disabled:opacity-40 transition-colors"
+                className="p-1 rounded hover:bg-surface-container text-on-surface-variant/60 hover:text-primary disabled:opacity-40 transition-colors"
                 title="同步到远端（fetch + merge + push）"
               >
                 {syncing ? <Loader2 size={13} className="animate-spin" /> : <UploadCloud size={13} />}
@@ -172,7 +217,7 @@ export default function Sidebar() {
             )}
             <button
               onClick={handleRefresh}
-              className="p-1.5 rounded hover:bg-surface-container text-on-surface-variant/50 hover:text-on-surface transition-colors"
+              className="p-1 rounded hover:bg-surface-container text-on-surface-variant/60 hover:text-on-surface transition-colors"
               title={t("workspace_fs.refresh")}
             >
               <RefreshCw size={13} />
@@ -181,7 +226,7 @@ export default function Sidebar() {
         </div>
 
         {syncMsg && (
-          <div className={`mx-3 mb-2 px-2.5 py-1.5 rounded-lg text-2xs ${syncMsg.ok ? "bg-primary/10 text-primary" : "bg-error/10 text-error"}`}>
+          <div className={`mx-3 my-2 px-2.5 py-1.5 rounded-lg text-2xs ${syncMsg.ok ? "bg-primary/10 text-primary" : "bg-error/10 text-error"}`}>
             {syncMsg.text}
           </div>
         )}
@@ -189,7 +234,14 @@ export default function Sidebar() {
         <FileTree />
       </div>
 
-      <div className="p-3 border-t border-outline-variant/20 flex-shrink-0">
+      <div className="p-2.5 bg-surface-container-low border-t border-outline-variant/30 flex items-center justify-between text-xs font-mono flex-shrink-0">
+        <div className="flex items-center space-x-2 text-on-surface-variant/70">
+          <GitBranch size={13} className="text-primary" />
+          <span className="text-on-surface font-medium">trilobite</span>
+          <span className="text-[10px] text-secondary bg-secondary/10 px-1 py-0.5 rounded border border-secondary/30 font-bold">
+            main
+          </span>
+        </div>
         <VaultSwitcher placement="up" />
       </div>
     </aside>

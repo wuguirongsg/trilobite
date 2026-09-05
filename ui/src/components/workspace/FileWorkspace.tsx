@@ -13,7 +13,7 @@ export function FileWorkspace() {
   const save = useFileStore((s) => s.save);
 
   return (
-    <div className="relative h-full w-full">
+    <div className="relative h-full w-full bg-code-matrix bg-surface">
       {openError && (
         <div className="absolute top-3 left-3 z-10 text-sm text-error">{openError}</div>
       )}

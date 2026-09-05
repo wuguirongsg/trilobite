@@ -35,20 +35,20 @@ function ThoughtBlock({ thought, streaming }: { thought: string; streaming?: boo
   }, [streaming]);
 
   return (
-    <div className="max-w-[92%] rounded-lg border border-outline-variant/15 bg-surface-container/60 text-on-surface-variant/70 overflow-hidden">
+    <div className="max-w-[92%] rounded-lg border border-outline-variant/30 bg-surface-container/80 text-on-surface-variant overflow-hidden font-mono text-xs">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="w-full flex items-center gap-1.5 px-3 py-1.5 text-2xs font-medium uppercase tracking-wider hover:bg-surface-container transition-colors"
+        className="w-full flex items-center gap-1.5 px-3 py-1.5 text-[10px] font-semibold tracking-wider hover:bg-surface-container transition-colors text-secondary"
       >
-        <Brain size={11} />
-        <span>{streaming ? "正在思考" : "思考过程"}</span>
-        <span className="ml-auto text-on-surface-variant/35">
+        <span className="w-1.5 h-1.5 rounded-full bg-secondary animate-pulse"></span>
+        <span>{streaming ? "INTENT_THINKING..." : "INTENT_OBSERVATION // 思考过程"}</span>
+        <span className="ml-auto text-on-surface-variant/40">
           {open ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
         </span>
       </button>
       {open && (
-        <div className="px-3 pb-2 text-2xs leading-relaxed whitespace-pre-wrap max-h-40 overflow-y-auto">
+        <div className="px-3 pb-2 text-[11px] leading-relaxed whitespace-pre-wrap max-h-48 overflow-y-auto border-t border-outline-variant/20 pt-1 text-on-surface/80 font-mono">
           {thought}
         </div>
       )}
@@ -64,31 +64,32 @@ function ReflectionBlock({ reflection }: { reflection: string }) {
   if (isPassedTaskReview) {
     const detail = trimmed.replace(/^任务复盘通过[：:]?\s*/, "");
     return (
-      <details className="group max-w-[92%] overflow-hidden rounded-lg border border-emerald-200/70 bg-emerald-50/70 text-emerald-950/80">
-        <summary className="flex cursor-pointer list-none items-center gap-1.5 px-3 py-1.5 text-2xs font-medium text-emerald-700/90 transition-colors hover:bg-emerald-100/60 [&::-webkit-details-marker]:hidden">
-          <CheckCircle2 size={12} />
-          <span>任务复盘通过</span>
-          <ChevronDown size={12} className="ml-auto transition-transform group-open:rotate-180" />
-        </summary>
-        <div className="border-t border-emerald-200/50 px-3 py-2 text-2xs leading-relaxed whitespace-pre-wrap">
-          {detail || "已对照用户目标检查，本轮交付未发现明显缺口。"}
-        </div>
-      </details>
+      <div className="w-full max-w-[92%]">
+        <details className="group overflow-hidden rounded-full border border-primary/40 bg-primary/10 text-primary shadow-[0_0_8px_rgba(0,255,157,0.15)] font-mono text-xs">
+          <summary className="flex cursor-pointer list-none items-center gap-1.5 px-3 py-1 text-[11px] font-medium transition-colors hover:bg-primary/15 [&::-webkit-details-marker]:hidden">
+            <CheckCircle2 size={13} className="text-primary" />
+            <span className="font-semibold">任务复盘通过</span>
+            <ChevronDown size={12} className="ml-auto opacity-70 transition-transform group-open:rotate-180" />
+          </summary>
+          <div className="border-t border-primary/20 px-3 py-2 text-2xs leading-relaxed whitespace-pre-wrap text-on-surface">
+            {detail || "已对照用户目标检查，本轮交付未发现明显缺口。"}
+          </div>
+        </details>
+        <div className="h-[1px] w-full mt-1 bg-gradient-to-r from-primary/30 to-transparent"></div>
+      </div>
     );
   }
 
   return (
-    <div className={`max-w-[92%] rounded-lg border px-3 py-2 text-2xs leading-relaxed whitespace-pre-wrap ${
+    <div className={`max-w-[92%] rounded-lg border px-3 py-2 text-2xs leading-relaxed whitespace-pre-wrap font-mono ${
       isTaskReview
-        ? "border-sky-200/70 bg-sky-50/80 text-sky-950/80"
-        : "border-amber-200/70 bg-amber-50/80 text-amber-900/80"
+        ? "border-secondary/40 bg-secondary/10 text-secondary"
+        : "border-tertiary/40 bg-tertiary/10 text-tertiary"
     }`}>
-      <div className={`mb-1 font-medium uppercase tracking-wider ${
-        isTaskReview ? "text-sky-700/80" : "text-amber-700/80"
-      }`}>
+      <div className="mb-1 font-semibold uppercase tracking-wider">
         {isTaskReview ? "任务复盘" : "自检修正"}
       </div>
-      {reflection}
+      <div className="text-on-surface">{reflection}</div>
     </div>
   );
 }
@@ -193,12 +194,15 @@ export function MessageBubble({ msg }: { msg: Message }) {
 
       {(msg.content || msg.streaming) && (
         <div
-          className={`max-w-[92%] rounded-lg px-4 py-2.5 leading-relaxed ${
+          className={`relative max-w-[92%] rounded-lg px-4 py-3 leading-relaxed ${
             isUser
-              ? "bg-primary text-on-primary text-sm rounded-tr-sm"
-              : "bg-surface-container-lowest border border-outline-variant/20 text-on-surface rounded-tl-sm"
+              ? "bg-primary/10 border border-primary/30 text-on-surface text-sm rounded-tr-none shadow-sm"
+              : "bg-surface-container-lowest border border-outline-variant/30 text-on-surface text-sm rounded-tl-none chamfer-tr shadow-sm"
           }`}
         >
+          {!isUser && (
+            <div className="absolute top-0 right-0 w-6 h-6 bg-primary/10 rounded-bl pointer-events-none" />
+          )}
           {isUser ? (
             <span className="text-sm whitespace-pre-wrap">{msg.content}</span>
           ) : (

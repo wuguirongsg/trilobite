@@ -1173,22 +1173,22 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
         </div>
       )}
       {/* Header */}
-      <div className="min-h-14 flex items-center justify-between px-4 py-2.5 border-b border-outline-variant/20 flex-shrink-0">
+      <div className="h-11 flex items-center justify-between px-4 py-2 border-b border-outline-variant/20 bg-surface-container-lowest/60 flex-shrink-0">
         <div className="flex items-center gap-2 min-w-0">
-          <Bot size={16} className="text-primary" />
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
-              <span className="text-xs font-bold uppercase tracking-widest text-on-surface-variant/70">
-                {t("agent.brand")}
-              </span>
-              <span
-                className={`w-1.5 h-1.5 rounded-full ${agentOnline && hasCredential ? "bg-primary" : "bg-on-surface-variant/25"}`}
-              />
-            </div>
-            <div className="mt-0.5 text-2xs text-on-surface-variant/40 truncate max-w-[200px]">
-              {activeLlm ? `${activeLlm.provider} · ${activeLlm.model}` : t("agent.no_model")}
-            </div>
+          <div className="relative flex items-center justify-center w-2.5 h-2.5">
+            <span
+              className={`absolute w-2 h-2 rounded-full ${agentOnline && hasCredential ? "bg-primary animate-ping opacity-75" : "bg-on-surface-variant/25"}`}
+            />
+            <span
+              className={`relative w-2 h-2 rounded-full ${agentOnline && hasCredential ? "bg-primary" : "bg-on-surface-variant/25"}`}
+            />
           </div>
+          <span className="text-xs font-bold font-mono tracking-wider text-on-surface">
+            TRILOBITE RUNTIME
+          </span>
+          <span className="text-[10px] bg-primary/10 text-primary px-1.5 py-0.5 rounded border border-primary/20 font-mono truncate max-w-[130px]">
+            {activeLlm ? activeLlm.model.toUpperCase() : t("agent.no_model")}
+          </span>
         </div>
         <div className="flex items-center gap-0.5">
           <button
@@ -1263,12 +1263,12 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
       )}
 
       {/* 消息区 + 历史面板（相对定位容器） */}
-      <div className="flex-1 relative overflow-hidden">
+      <div className="flex-1 relative overflow-hidden bg-cyber-grid">
         <div
           ref={messageScrollRef}
           onScroll={handleMessageScroll}
           onWheel={handleMessageWheel}
-          className="absolute inset-0 overflow-y-auto p-4 space-y-4"
+          className="absolute inset-0 overflow-y-auto p-4 space-y-4 cyber-scrollbar"
         >
           {messages.map((msg, i) => (
             <MessageBubble key={i} msg={msg} />
@@ -1303,11 +1303,11 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
           <ProjectCapabilityHint model={activeLlm?.model} />
           {loadedSkills.length > 0 && (
             <div className="mb-2 flex flex-wrap gap-1.5 items-center">
-              <span className="text-2xs text-on-surface-variant/40">已加载技能</span>
+              <span className="text-2xs font-mono text-on-surface-variant/40">已加载技能</span>
               {loadedSkills.map((s) => (
                 <span
                   key={s.id}
-                  className="px-1.5 py-0.5 rounded-full bg-primary/10 text-primary text-2xs font-medium"
+                  className="px-1.5 py-0.5 rounded-full bg-primary/10 text-primary text-2xs font-mono font-medium"
                 >
                   {s.name}
                 </span>
@@ -1316,11 +1316,11 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
           )}
           {loadedPacks.length > 0 && (
             <div className="mb-2 flex flex-wrap gap-1.5 items-center">
-              <span className="text-2xs text-on-surface-variant/40">已加载工具包</span>
+              <span className="text-2xs font-mono text-on-surface-variant/40">已加载工具包</span>
               {loadedPacks.map((p) => (
                 <span
                   key={p.id}
-                  className="px-1.5 py-0.5 rounded-full bg-secondary/10 text-secondary text-2xs font-medium"
+                  className="px-1.5 py-0.5 rounded-full bg-secondary/10 text-secondary text-2xs font-mono font-medium"
                 >
                   {p.name}
                 </span>
@@ -1339,7 +1339,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
             <textarea
               ref={textareaRef}
               className="w-full bg-transparent p-3 text-sm text-on-surface placeholder:text-on-surface-variant/40 focus:outline-none resize-none leading-relaxed"
-              placeholder={t("agent.placeholder_agent")}
+              placeholder="向 Agent 提问或注入突变刺激... (Enter 发送)"
               rows={1}
               value={input}
               onChange={handleInput}
@@ -1350,7 +1350,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
               <div className="px-2 pb-1 flex flex-wrap gap-1.5">
                 {mentions.map((m, i) => (
                   <button key={`m${i}`} onClick={() => setMentions((p) => p.filter((_, j) => j !== i))} disabled={inputDisabled}
-                    className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/15 text-primary text-xs hover:bg-primary/25 transition-colors disabled:opacity-50">
+                    className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/15 text-primary text-xs hover:bg-primary/25 transition-colors disabled:opacity-50 font-mono">
                     <FileText size={11} /><span className="max-w-[120px] truncate">{m.title}</span><X size={10} />
                   </button>
                 ))}
@@ -1388,23 +1388,30 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
               <button
                 onClick={() => void handleSend()}
                 disabled={!input.trim() || loading || !agentOnline || !hasCredential}
-                className="p-1.5 bg-primary rounded-lg text-on-primary hover:opacity-90 disabled:opacity-30 disabled:cursor-not-allowed transition-all flex-shrink-0"
+                className="px-3 py-1.5 bg-primary text-on-primary rounded font-mono text-xs font-bold flex items-center gap-1.5 hover:opacity-90 disabled:opacity-30 disabled:cursor-not-allowed transition-all flex-shrink-0 glow-green-sm"
               >
-                {loading ? <Loader2 size={14} className="animate-spin" /> : <ArrowUp size={14} />}
+                {loading ? (
+                  <Loader2 size={13} className="animate-spin" />
+                ) : (
+                  <>
+                    <span className="text-[11px] tracking-wider">EXECUTE</span>
+                    <ArrowUp size={13} />
+                  </>
+                )}
               </button>
             </div>
           </div>
         </div>
-        <div className="mt-2 px-1 flex items-center justify-between gap-2 text-2xs">
-          <span className="text-on-surface-variant/30">
+        <div className="mt-2 px-1 flex items-center justify-between gap-2 text-2xs font-mono">
+          <span className="text-on-surface-variant/40">
             {agentOnline && hasCredential
-              ? t("agent.hint_sidecar")
+              ? "Shift+Enter 换行 · Enter 发送 · Sidecar Local Runtime"
               : !hasCredential && activeLlm
                 ? t("agent.api_key_missing", { provider: activeLlm.provider })
                 : t("agent.save_provider_first")}
           </span>
           {(!agentOnline || !hasCredential) && (
-            <button onClick={() => setView("settings")} className="text-primary hover:underline">
+            <button onClick={() => setView("settings")} className="text-primary hover:underline font-sans">
               {t("agent.go_settings")}
             </button>
           )}

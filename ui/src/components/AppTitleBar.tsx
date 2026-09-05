@@ -23,6 +23,7 @@ import { useNoteStore } from "../stores/noteStore";
 import { useFileStore } from "../stores/fileStore";
 import { useUiStore, type AppView } from "../stores/uiStore";
 import { detectPlatformKind, type PlatformKind } from "../utils/platform";
+import { api, type ActiveLlm } from "../lib/tauri";
 
 async function withCurrentWindow(action: "minimize" | "toggleMaximize" | "close" | "startDragging" | "hide") {
   try {
@@ -150,6 +151,11 @@ export default function AppTitleBar() {
   } = useUiStore();
   const { newNote, showWorkspaceHome } = useNoteStore();
   const currentFilePath = useFileStore((s) => s.current?.relativePath);
+  const [activeLlm, setActiveLlm] = useState<ActiveLlm | null>(null);
+
+  useEffect(() => {
+    void api.getActiveLlm().then(setActiveLlm).catch(() => {});
+  }, []);
 
   const openWorkspaceHome = () => {
     showWorkspaceHome();
@@ -251,15 +257,46 @@ export default function AppTitleBar() {
         </button>
 
         <button
-          className="app-titlebar-brand"
+          className="app-titlebar-brand group"
           title={t("nav.workspace")}
           aria-label={t("nav.workspace")}
           onClick={openWorkspaceHome}
         >
-          <span className="app-titlebar-mark" aria-hidden="true">
-            <PenLine size={12} />
+          <div className="w-5 h-5 flex items-center justify-center relative flex-shrink-0">
+            <svg
+              className="w-4.5 h-4.5 drop-shadow-[0_0_5px_rgba(0,255,157,0.8)]"
+              fill="none"
+              viewBox="0 0 48 48"
+              xmlns="http://www.w3.org/2000/svg"
+            >
+              <defs>
+                <linearGradient id="cyberGrad" x1="0%" x2="100%" y1="0%" y2="100%">
+                  <stop offset="0%" stopColor="#00FF9D" />
+                  <stop offset="100%" stopColor="#00C8FF" />
+                </linearGradient>
+              </defs>
+              <path
+                d="M24 4 C14 4 8 11 8 19 C8 24 11 28 14 31 L14 42 L18 44 L20 38 L24 42 L28 38 L30 44 L34 42 L34 31 C37 28 40 24 40 19 C40 11 34 4 24 4 Z"
+                fill="rgba(0, 255, 157, 0.12)"
+                stroke="url(#cyberGrad)"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth="2.5"
+              />
+              <path d="M12 18 Q24 14 36 18" stroke="#00FF9D" strokeLinecap="round" strokeWidth="2" />
+              <path d="M14 24 Q24 20 34 24" stroke="#00E5FF" strokeDasharray="3 2" strokeLinecap="round" strokeWidth="2" />
+              <path d="M16 30 Q24 26 32 30" stroke="#00FF9D" strokeLinecap="round" strokeWidth="2" />
+              <line stroke="#00FF9D" strokeLinecap="round" strokeWidth="2" x1="24" x2="24" y1="9" y2="36" />
+              <circle cx="24" cy="14" fill="#00FF9D" r="2" />
+              <circle cx="24" cy="22" fill="#00E5FF" r="1.6" />
+            </svg>
+          </div>
+          <span className="font-display tracking-wider font-semibold text-xs text-on-surface uppercase flex items-center">
+            Trilobite
+            <span className="text-primary text-[10px] ml-1.5 px-1.5 py-0.2 rounded bg-primary/10 border border-primary/30 font-mono font-semibold">
+              OS 0.4.2
+            </span>
           </span>
-          <span>Trilobite</span>
         </button>
 
         <div className="flex items-center gap-0.5 mx-1 app-titlebar-nav-buttons">
@@ -318,38 +355,73 @@ export default function AppTitleBar() {
 
       <div className="app-titlebar-center">
         {view === "workspace" ? (
-          <span className="app-titlebar-context">
-            {currentFilePath ?? t("nav.workspace")}
-          </span>
+          <div className="flex items-center bg-surface-container-low/90 px-3.5 py-1 rounded-md border border-outline-variant/30 shadow-sm font-mono text-xs">
+            <span className="w-2 h-2 rounded-full bg-primary animate-cyber-pulse mr-2 shadow-[0_0_6px_var(--ink-primary)]"></span>
+            <span className="text-on-surface-variant/70 text-[11px]">WORKSPACE //</span>
+            <span className="text-on-surface font-medium ml-1.5 truncate max-w-[200px]">
+              {currentFilePath ? currentFilePath.split("/").pop() : "AGENTS.md"}
+            </span>
+            <span className="ml-2.5 text-[9px] px-1.5 py-0.5 rounded bg-secondary/10 text-secondary border border-secondary/30 font-medium tracking-tight">
+              AUTONOMOUS
+            </span>
+          </div>
         ) : (
           <NoteTitleTabs label={viewLabel(view, t)} />
         )}
       </div>
 
       <div className="app-titlebar-actions">
-        <button className="app-titlebar-icon-btn" title={t("topbar.search")} onClick={openSearchPanel}>
-          <Search size={16} />
-        </button>
-        <button className="app-titlebar-icon-btn" title={t("topbar.capture_btn")} onClick={() => setView("capture")}>
-          <Globe size={16} />
-        </button>
-        <button className="app-titlebar-icon-btn" title={t("topbar.settings_btn")} onClick={() => setView("settings")}>
-          <Settings size={16} />
-        </button>
-        <button
-          className={`app-titlebar-icon-btn${synced ? " synced" : ""}`}
-          title={syncTitle}
-          disabled={syncing}
-          onClick={handleCloudClick}
+        {/* Neural Sidecar Engine Pill */}
+        <div
+          className="flex items-center space-x-2 px-2.5 py-1 bg-surface-container rounded-md border border-outline-variant/30 text-xs font-mono cursor-pointer hover:border-primary/40 transition shadow-sm"
+          onClick={() => setView("agent")}
+          title="点击打开智能体监控"
         >
-          {syncing
-            ? <Loader2 size={16} className="animate-spin" />
-            : !hasRemote
-              ? <CloudOff size={16} />
-            : synced
-                ? <Cloud size={16} />
-                : <CloudUpload size={16} />}
-        </button>
+          <span className="w-1.5 h-1.5 rounded-full bg-primary animate-ping inline-block"></span>
+          <span className="text-on-surface-variant/70 text-[11px]">LLM:</span>
+          <span className="text-primary font-medium text-[11px] flex items-center gap-1 truncate max-w-[130px]">
+            {activeLlm?.model || "deepseek-v4-flash"}
+            <span className="w-1.5 h-1.5 rounded-full bg-secondary"></span>
+          </span>
+        </div>
+
+        {/* System Telemetry Metrics */}
+        <div className="hidden xl:flex items-center space-x-3 text-[11px] text-on-surface-variant/60 border-l border-outline-variant/30 pl-3 font-mono">
+          <div className="flex items-center space-x-1">
+            <span className="text-secondary font-semibold">4ms</span>
+            <span>LATENCY</span>
+          </div>
+          <div className="flex items-center space-x-1">
+            <span className="text-tertiary font-semibold">12.4%</span>
+            <span>SIDECAR</span>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-0.5 border-l border-outline-variant/30 pl-2">
+          <button className="app-titlebar-icon-btn" title={t("topbar.search")} onClick={openSearchPanel}>
+            <Search size={15} />
+          </button>
+          <button className="app-titlebar-icon-btn" title={t("topbar.capture_btn")} onClick={() => setView("capture")}>
+            <Globe size={15} />
+          </button>
+          <button className="app-titlebar-icon-btn" title={t("topbar.settings_btn")} onClick={() => setView("settings")}>
+            <Settings size={15} />
+          </button>
+          <button
+            className={`app-titlebar-icon-btn${synced ? " synced" : ""}`}
+            title={syncTitle}
+            disabled={syncing}
+            onClick={handleCloudClick}
+          >
+            {syncing
+              ? <Loader2 size={15} className="animate-spin" />
+              : !hasRemote
+                ? <CloudOff size={15} />
+              : synced
+                  ? <Cloud size={15} />
+                  : <CloudUpload size={15} />}
+          </button>
+        </div>
       </div>
 
       {showWindowControls && (

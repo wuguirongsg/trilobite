@@ -19,6 +19,7 @@ import SettingsPage from "./components/SettingsPage";
 import AppTitleBar from "./components/AppTitleBar";
 import Sidebar from "./components/Sidebar";
 import TopBar from "./components/TopBar";
+import { BottomStatusBar } from "./components/BottomStatusBar";
 import { useUiStore } from "./stores/uiStore";
 import { useT } from "./i18n";
 
@@ -310,6 +311,10 @@ function MainApp() {
           </ErrorBoundary>
         )}
       </div>
+
+      <ErrorBoundary>
+        <BottomStatusBar />
+      </ErrorBoundary>
 
       {/* 全局弹窗 */}
       <CommitDialog />

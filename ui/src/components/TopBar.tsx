@@ -1,4 +1,4 @@
-import { Bot, PanelTop, PanelTopClose } from "lucide-react";
+import { Bot, Check, PanelTop, PanelTopClose } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useFileStore } from "../stores/fileStore";
 import { useEditorPrefsStore, type MonacoThemeId } from "../stores/editorPrefsStore";
@@ -26,7 +26,6 @@ export default function TopBar() {
   const editorTheme = useEditorPrefsStore((s) => s.theme);
   const fontSize = useEditorPrefsStore((s) => s.fontSize);
   const setEditorTheme = useEditorPrefsStore((s) => s.setTheme);
-  const setFontSize = useEditorPrefsStore((s) => s.setFontSize);
 
   const hideForEmptyWorkspace = view === "workspace" && !current;
 
@@ -64,42 +63,41 @@ export default function TopBar() {
     return null;
   }
 
-  const statusKey =
-    saveStatus === "saving"
-      ? "workspace_fs.saving"
-      : saveStatus === "unsaved"
-        ? "workspace_fs.unsaved"
-        : "workspace_fs.saved";
-
   return (
     <header
-      className={`glass-pane bg-surface-container-low border-b border-outline-variant/20 flex items-center justify-between px-6 flex-shrink-0 transition-transform duration-200 ease-out${
+      className={`glass-pane bg-surface-container-low/90 border-b border-outline-variant/30 flex items-center justify-between px-4 font-mono text-xs flex-shrink-0 transition-transform duration-200 ease-out${
         topbarPinned
-          ? " h-14"
-          : " h-14 absolute top-0 left-0 right-0 z-[50] shadow-md"
+          ? " h-9"
+          : " h-9 absolute top-0 left-0 right-0 z-[50] shadow-md"
       }`}
       style={{ transform: topbarExpanded ? undefined : "translateY(-100%)" }}
       onMouseLeave={() => !topbarPinned && setTopbarHovered(false)}
     >
       <div className="flex items-center gap-2 select-none min-w-0">
         {view === "workspace" && current ? (
-          <span className="text-sm font-semibold text-on-surface truncate">
-            {current.relativePath}
-          </span>
+          <div className="flex items-center space-x-2">
+            <span className="text-on-surface font-semibold flex items-center">
+              {current.relativePath.split("/").pop()}
+              <span className="w-1.5 h-1.5 rounded-full bg-primary inline-block ml-2 shadow-[0_0_5px_var(--ink-primary)]"></span>
+            </span>
+            <span className="text-[10px] text-on-surface-variant/50 truncate max-w-[280px]">
+              /{current.relativePath.split("/").slice(0, -1).join("/")}
+            </span>
+          </div>
         ) : (
-          <>
+          <div className="flex items-center space-x-1.5">
             <span className="text-xs uppercase tracking-widest text-on-surface-variant/50 font-medium whitespace-nowrap">
               {t("topbar.breadcrumb_root")}
             </span>
             <span className="text-on-surface-variant/30 text-sm">/</span>
-            <span className="text-sm font-semibold text-on-surface">
+            <span className="text-xs font-semibold text-on-surface">
               {t(VIEW_LABEL_KEYS[view as Exclude<AppView, "workspace">])}
             </span>
-          </>
+          </div>
         )}
       </div>
 
-      <div className="flex items-center gap-1.5 flex-shrink-0">
+      <div className="flex items-center space-x-2.5 flex-shrink-0">
         {view === "workspace" && current && (
           <>
             {saveError ? (
@@ -111,12 +109,15 @@ export default function TopBar() {
                 {t("workspace_fs.save_failed")}
               </button>
             ) : (
-              <span className="text-xs text-on-surface-variant/70 px-2">{t(statusKey)}</span>
+              <div className="flex items-center space-x-1 text-[11px] text-primary bg-primary/10 px-2 py-0.5 rounded border border-primary/30">
+                <Check size={11} className="text-primary" />
+                <span>{saveStatus === "unsaved" ? t("workspace_fs.unsaved") : "已锁入持久突变"}</span>
+              </div>
             )}
             {current.kind === "text" && (
               <>
                 <select
-                  className="h-7 max-w-[120px] rounded-md border border-outline-variant/30 bg-surface px-1.5 text-2xs text-on-surface"
+                  className="h-6 max-w-[110px] rounded border border-outline-variant/30 bg-surface px-1.5 text-[10px] text-on-surface font-mono"
                   value={editorTheme}
                   onChange={(e) => setEditorTheme(e.target.value as MonacoThemeId)}
                   title={t("settings.appearance.code_editor_theme")}
@@ -127,42 +128,32 @@ export default function TopBar() {
                     </option>
                   ))}
                 </select>
-                <label className="flex items-center gap-1 text-2xs text-on-surface-variant/70">
-                  {t("settings.appearance.code_font_size")}
-                  <input
-                    type="number"
-                    min={10}
-                    max={22}
-                    className="h-7 w-12 rounded-md border border-outline-variant/30 bg-surface px-1 text-2xs text-on-surface"
-                    value={fontSize}
-                    onChange={(e) => {
-                      const n = Number(e.target.value);
-                      if (Number.isFinite(n)) setFontSize(Math.min(22, Math.max(10, n)));
-                    }}
-                  />
-                </label>
+                <div className="flex items-center space-x-1 text-on-surface-variant/70 text-[11px]">
+                  <span>字号</span>
+                  <span className="text-on-surface bg-surface-container px-1.5 py-0.5 rounded border border-outline-variant/30 font-semibold">{fontSize}</span>
+                </div>
               </>
             )}
             <button
               onClick={toggleAgentPanel}
-              className={`p-2 rounded-lg transition-all duration-150 ${
+              className={`p-1.5 rounded transition-all duration-150 ${
                 agentPanelOpen
-                  ? "bg-primary/10 text-primary"
+                  ? "bg-primary/10 text-primary border border-primary/30"
                   : "text-on-surface-variant/60 hover:bg-surface-container hover:text-on-surface"
               }`}
               title={t("topbar.ai_assistant")}
             >
-              <Bot size={16} />
+              <Bot size={14} />
             </button>
-            <div className="w-px h-5 bg-outline-variant/30 mx-1" />
+            <div className="w-px h-4 bg-outline-variant/30 mx-0.5" />
           </>
         )}
         <button
           onClick={toggleTopbarPin}
-          className="p-2 rounded-lg transition-all duration-150 text-on-surface-variant/40 hover:bg-surface-container hover:text-on-surface"
+          className="p-1.5 rounded transition-all duration-150 text-on-surface-variant/40 hover:bg-surface-container hover:text-on-surface"
           title={topbarPinned ? "切换为自动收缩（鼠标靠上方展开）" : "固定显示工具栏"}
         >
-          {topbarPinned ? <PanelTopClose size={16} /> : <PanelTop size={16} />}
+          {topbarPinned ? <PanelTopClose size={14} /> : <PanelTop size={14} />}
         </button>
       </div>
     </header>
