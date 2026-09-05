@@ -1,2 +1,2 @@
-"""Plan Mode runtime for long-running InkAgent tasks."""
+"""Plan Mode runtime for long-running Trilobite tasks."""
 

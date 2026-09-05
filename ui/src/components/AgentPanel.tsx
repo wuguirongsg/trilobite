@@ -946,7 +946,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                 <div className="flex items-center gap-2">
                   <Bot size={14} className="text-primary" />
                   <span className="text-xs font-bold uppercase tracking-widest text-on-surface-variant/70">
-                    InkAgent
+                    {t("agent.brand")}
                   </span>
                   <span className={`w-1.5 h-1.5 rounded-full ${agentOnline && hasCredential ? "bg-primary" : "bg-on-surface-variant/25"}`} />
                   {activeLlm && (
@@ -1179,7 +1179,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
               <span className="text-xs font-bold uppercase tracking-widest text-on-surface-variant/70">
-                InkAgent
+                {t("agent.brand")}
               </span>
               <span
                 className={`w-1.5 h-1.5 rounded-full ${agentOnline && hasCredential ? "bg-primary" : "bg-on-surface-variant/25"}`}

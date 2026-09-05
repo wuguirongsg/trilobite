@@ -10,7 +10,7 @@ from inknote_agent.plans.models import PlanCreateRequest, PlanRun, PlanStep
 
 
 _SYSTEM_PROMPT = (
-    "你是 InkAgent 的任务规划器。根据用户描述的目标，生成一个清晰的执行计划。\n"
+    "你是 Trilobite 的任务规划器。根据用户描述的目标，生成一个清晰的执行计划。\n"
     "直接输出 JSON 对象，不要有任何 markdown 代码块或额外文字。\n"
     "JSON 结构：\n"
     '{"title": "计划标题（≤30字）", "mode": "research|plan|write|review|mixed", '

@@ -38,8 +38,8 @@ from inknote_agent.tools.registry import AUTH_REQUIRED_TOOLS
 # ── System Prompt ────────────────────────────────────────────────────────────
 
 _SYSTEM_PROMPT = """\
-你是 InkAgent 的计划执行 Agent。你的任务是按顺序完成用户委托给你的计划的所有步骤。
-你拥有与普通对话 Agent 相同的完整工具集（笔记读写、网络搜索、文档解析、图片生成等）。
+你是 Trilobite 的计划执行 Agent。你的任务是按顺序完成用户委托给你的计划的所有步骤。
+你拥有与普通对话 Agent 相同的完整工具集（工作区文件读写、网络搜索、文档解析、图片生成等）。
 
 ## 强制规则
 

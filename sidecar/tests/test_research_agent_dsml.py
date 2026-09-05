@@ -150,6 +150,13 @@ def test_at_mention_prompt_skips_redundant_note_lookup():
     assert "不再调用 list_dir/read_file" in _LIGHT_SYSTEM_PROMPT
 
 
+def test_system_prompt_identity_is_trilobite_not_note_assistant():
+    for prompt in (_SYSTEM_PROMPT, _TINY_SYSTEM_PROMPT, _LIGHT_SYSTEM_PROMPT):
+        assert "你是 Trilobite" in prompt
+        assert "InkAgent" not in prompt
+        assert "笔记助手" in prompt
+
+
 def test_at_mention_long_note_injects_summary_not_full_body(tmp_path, monkeypatch):
     note_dir = tmp_path / "skills"
     note_dir.mkdir()
