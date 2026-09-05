@@ -3,6 +3,7 @@ import { TFunction, useLocale, useSetLocale, useT } from "../../i18n";
 import { PRESET_CORE_COLORS } from "../../lib/customAppearance";
 import { DEFAULT_HANDWRITING, useHandwritingStore } from "../../stores/handwritingStore";
 import { useThemeStore } from "../../stores/themeStore";
+import { useEditorPrefsStore, type MonacoThemeId } from "../../stores/editorPrefsStore";
 import {
   HeadingLevel,
   HeadingStyle,
@@ -210,6 +211,7 @@ export function SettingsAppearanceTab() {
   const setLayoutStyle = useThemeStore((s) => s.setLayoutStyle);
   const showLineNumbers = useThemeStore((s) => s.showLineNumbers);
   const setShowLineNumbers = useThemeStore((s) => s.setShowLineNumbers);
+  const editorPrefs = useEditorPrefsStore();
   const [htmlCopyTheme, setHtmlCopyTheme] = useState<HtmlCopyThemeId>(loadHtmlCopyTheme);
   const { config, updateHeading, updateTextStyle, updateBlockStyle, updateRhythm, reset } =
     useTypographyStore();
@@ -250,6 +252,58 @@ export function SettingsAppearanceTab() {
                       : t("settings.appearance.theme_custom")}
             </button>
           ))}
+        </div>
+      </div>
+
+      <div className="space-y-3 rounded-xl border border-outline-variant/20 bg-surface-container/30 p-4">
+        <div>
+          <h3 className="text-sm font-semibold text-on-surface">{t("settings.appearance.code_editor")}</h3>
+          <p className="mt-1 text-2xs text-on-surface-variant/50">{t("settings.appearance.code_editor_hint")}</p>
+        </div>
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          <label className="space-y-1">
+            <span className="text-2xs text-on-surface-variant/60">{t("settings.appearance.code_editor_theme")}</span>
+            <select
+              className={controlClass}
+              value={editorPrefs.theme}
+              onChange={(e) => editorPrefs.setTheme(e.target.value as MonacoThemeId)}
+            >
+              {(["auto", "vs", "vs-dark", "hc-light", "hc-black"] as const).map((id) => (
+                <option key={id} value={id}>
+                  {t(`settings.appearance.code_theme_${id === "vs-dark" ? "vs_dark" : id === "hc-light" ? "hc_light" : id === "hc-black" ? "hc_black" : id}`)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <NumberField
+            label={t("settings.appearance.code_font_size")}
+            value={editorPrefs.fontSize}
+            min={10}
+            max={22}
+            suffix="px"
+            onChange={editorPrefs.setFontSize}
+          />
+          <div className="col-span-2">
+            <FontField
+              label={t("settings.appearance.code_font")}
+              value={editorPrefs.fontFamily}
+              onChange={editorPrefs.setFontFamily}
+            />
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-4 text-xs text-on-surface">
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={editorPrefs.wordWrap} onChange={(e) => editorPrefs.setWordWrap(e.target.checked)} />
+            {t("settings.appearance.code_word_wrap")}
+          </label>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={editorPrefs.lineNumbers} onChange={(e) => editorPrefs.setLineNumbers(e.target.checked)} />
+            {t("settings.appearance.code_line_numbers")}
+          </label>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={editorPrefs.minimap} onChange={(e) => editorPrefs.setMinimap(e.target.checked)} />
+            {t("settings.appearance.code_minimap")}
+          </label>
         </div>
       </div>
 

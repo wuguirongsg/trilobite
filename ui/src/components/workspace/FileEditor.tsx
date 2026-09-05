@@ -4,11 +4,13 @@ import "../../lib/monacoEnv";
 import { monacoLanguage } from "../../lib/fileKind";
 import { useFileStore } from "../../stores/fileStore";
 import { useThemeStore } from "../../stores/themeStore";
+import { resolveMonacoTheme, useEditorPrefsStore } from "../../stores/editorPrefsStore";
 
 export function FileEditor() {
   const { current, draft, setDraft, save } = useFileStore();
   const resolved = useThemeStore((s) => s.resolved);
-  const monacoTheme = resolved === "dark" ? "vs-dark" : "light";
+  const prefs = useEditorPrefsStore();
+  const monacoTheme = resolveMonacoTheme(prefs.theme, resolved);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -31,11 +33,14 @@ export function FileEditor() {
       theme={monacoTheme}
       onChange={(value) => setDraft(value ?? "")}
       options={{
-        minimap: { enabled: false },
-        fontSize: 13,
-        wordWrap: "on",
+        minimap: { enabled: prefs.minimap },
+        fontSize: prefs.fontSize,
+        fontFamily: prefs.fontFamily,
+        lineNumbers: prefs.lineNumbers ? "on" : "off",
+        wordWrap: prefs.wordWrap ? "on" : "off",
         scrollBeyondLastLine: false,
         automaticLayout: true,
+        padding: { top: 12, bottom: 12 },
       }}
     />
   );

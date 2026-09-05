@@ -1,8 +1,11 @@
 import { Bot, PanelTop, PanelTopClose } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useFileStore } from "../stores/fileStore";
+import { useEditorPrefsStore, type MonacoThemeId } from "../stores/editorPrefsStore";
 import { useUiStore, type AppView } from "../stores/uiStore";
 import { useT, type I18nKey } from "../i18n";
+
+const THEME_OPTIONS: MonacoThemeId[] = ["auto", "vs", "vs-dark", "hc-light", "hc-black"];
 
 const VIEW_LABEL_KEYS: Record<Exclude<AppView, "workspace">, I18nKey> = {
   gallery: "nav.gallery",
@@ -20,6 +23,10 @@ export default function TopBar() {
   const saveStatus = useFileStore((s) => s.saveStatus);
   const saveError = useFileStore((s) => s.saveError);
   const save = useFileStore((s) => s.save);
+  const editorTheme = useEditorPrefsStore((s) => s.theme);
+  const fontSize = useEditorPrefsStore((s) => s.fontSize);
+  const setEditorTheme = useEditorPrefsStore((s) => s.setTheme);
+  const setFontSize = useEditorPrefsStore((s) => s.setFontSize);
 
   const hideForEmptyWorkspace = view === "workspace" && !current;
 
@@ -105,6 +112,36 @@ export default function TopBar() {
               </button>
             ) : (
               <span className="text-xs text-on-surface-variant/70 px-2">{t(statusKey)}</span>
+            )}
+            {current.kind === "text" && (
+              <>
+                <select
+                  className="h-7 max-w-[120px] rounded-md border border-outline-variant/30 bg-surface px-1.5 text-2xs text-on-surface"
+                  value={editorTheme}
+                  onChange={(e) => setEditorTheme(e.target.value as MonacoThemeId)}
+                  title={t("settings.appearance.code_editor_theme")}
+                >
+                  {THEME_OPTIONS.map((id) => (
+                    <option key={id} value={id}>
+                      {t(`settings.appearance.code_theme_${id === "vs-dark" ? "vs_dark" : id === "hc-light" ? "hc_light" : id === "hc-black" ? "hc_black" : id}`)}
+                    </option>
+                  ))}
+                </select>
+                <label className="flex items-center gap-1 text-2xs text-on-surface-variant/70">
+                  {t("settings.appearance.code_font_size")}
+                  <input
+                    type="number"
+                    min={10}
+                    max={22}
+                    className="h-7 w-12 rounded-md border border-outline-variant/30 bg-surface px-1 text-2xs text-on-surface"
+                    value={fontSize}
+                    onChange={(e) => {
+                      const n = Number(e.target.value);
+                      if (Number.isFinite(n)) setFontSize(Math.min(22, Math.max(10, n)));
+                    }}
+                  />
+                </label>
+              </>
             )}
             <button
               onClick={toggleAgentPanel}
