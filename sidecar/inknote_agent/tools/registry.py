@@ -2,10 +2,9 @@
 
 内置工具（always-on，不可关闭）：
   get_current_time, calculator, search_notes_semantic
-  list_notes, read_note, search_notes_text, create_handwriting_note
+  list_dir, read_file, search_files, write_file, edit_file
   fetch_webpage, read_pdf, read_word, read_excel, read_pptx, read_text
   web_search, search_arxiv, search_github, search_wikipedia
-  create_note, edit_note
   shell_exec        — vault 内 shell（无需授权）
   python_repl       — 受限 Python 沙箱
   playwright_browse — 只读浏览器抓取（无需授权）
@@ -54,10 +53,8 @@ from inknote_agent.tools.documents import (
     read_word,
 )
 from inknote_agent.tools.database import DATABASE_TOOLS  # re-export for research_agent
-from inknote_agent.tools.handwriting import create_handwriting_note
-from inknote_agent.tools.notes import create_note, edit_note, list_notes, read_note, search_notes_text
+from inknote_agent.tools.files import edit_file, list_dir, read_file, search_files, write_file
 from inknote_agent.tools.memory_tools import MEMORY_TOOLS
-from inknote_agent.note_operations.tools import NOTE_OPERATION_TOOLS
 from inknote_agent.tools.graph_tools import GRAPH_FULL_EXTRA, GRAPH_LIGHT_TOOLS  # re-export
 from inknote_agent.tools.search import (
     search_arxiv,
@@ -68,14 +65,11 @@ from inknote_agent.tools.search import (
 
 # 始终加载的工具
 ALWAYS_ON_EXTRA: list[BaseTool] = [
-    # 笔记管理
-    list_notes,
-    read_note,
-    search_notes_text,
-    create_note,
-    edit_note,
-    *NOTE_OPERATION_TOOLS,
-    create_handwriting_note,
+    list_dir,
+    read_file,
+    search_files,
+    write_file,
+    edit_file,
     *MEMORY_TOOLS,
     # 文件读取
     fetch_webpage,

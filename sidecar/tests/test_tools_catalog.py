@@ -25,15 +25,27 @@ def test_project_group_lists_bound_only_tools():
     assert all("project_bound" in t["badges"] for t in group["tools"])
 
 
-def test_core_contains_read_note_and_load_tool_pack():
+def test_core_contains_file_tools_and_load_tool_pack():
     data = build_tools_catalog()
     core = next(g for g in data["groups"] if g["id"] == "core")
     names = {t["name"] for t in core["tools"]}
-    assert "read_note" in names
+    for name in ("list_dir", "read_file", "search_files", "write_file", "edit_file"):
+        assert name in names
+    for gone in (
+        "list_notes",
+        "read_note",
+        "search_notes_text",
+        "create_note",
+        "edit_note",
+        "analyze_note",
+        "transform_note",
+        "create_handwriting_note",
+    ):
+        assert gone not in names
     assert "load_tool_pack" in names
     assert "load_skill" in names
     assert "create_plan" in names
-    read = next(t for t in core["tools"] if t["name"] == "read_note")
+    read = next(t for t in core["tools"] if t["name"] == "read_file")
     assert "always_on" in read["badges"]
     assert "required" in read["badges"]
 
@@ -43,7 +55,7 @@ def test_auth_group_has_shell_global():
     auth = next(g for g in data["groups"] if g["id"] == "auth_required")
     names = {t["name"] for t in auth["tools"]}
     assert "shell_exec_global" in names
-    assert "read_note" not in names
+    assert "read_file" not in names
 
 
 def test_database_pack_has_query():
