@@ -1,0 +1,60 @@
+/** @type {import('tailwindcss').Config} */
+module.exports = {
+  content: [
+    './index.html',
+    './src/**/*.{js,ts,jsx,tsx}',
+    '../plugins/*/src/**/*.{js,ts,jsx,tsx}',
+  ],
+  darkMode: 'class',
+  corePlugins: {
+    preflight: false,
+  },
+  theme: {
+    extend: {
+      colors: {
+        primary: 'var(--ink-primary)',
+        'on-primary': 'var(--ink-on-primary)',
+        'primary-container': 'var(--ink-primary-container)',
+        'on-primary-container': 'var(--ink-on-primary-container)',
+        'primary-fixed-dim': 'var(--ink-primary-fixed-dim)',
+        secondary: 'var(--ink-secondary)',
+        'on-secondary': 'var(--ink-on-secondary)',
+        'secondary-container': 'var(--ink-secondary-container)',
+        tertiary: 'var(--ink-tertiary)',
+        'on-tertiary': 'var(--ink-on-tertiary)',
+        background: 'var(--ink-background)',
+        'on-background': 'var(--ink-on-background)',
+        surface: 'var(--ink-surface)',
+        'surface-dim': 'var(--ink-surface-dim)',
+        'surface-container-lowest': 'var(--ink-surface-container-lowest)',
+        'surface-container-low': 'var(--ink-surface-container-low)',
+        'surface-container': 'var(--ink-surface-container)',
+        'surface-container-high': 'var(--ink-surface-container-high)',
+        'surface-container-highest': 'var(--ink-surface-container-highest)',
+        'on-surface': 'var(--ink-on-surface)',
+        'on-surface-variant': 'var(--ink-on-surface-variant)',
+        outline: 'var(--ink-outline)',
+        'outline-variant': 'var(--ink-outline-variant)',
+        error: 'var(--ink-error)',
+      },
+      fontFamily: {
+        sans: ['Inter', 'system-ui', 'sans-serif'],
+        serif: ['Newsreader', 'Georgia', 'serif'],
+        mono: ['Space Grotesk', 'Menlo', 'monospace'],
+      },
+      borderRadius: {
+        sm: '0.125rem',
+        DEFAULT: '0.25rem',
+        md: '0.375rem',
+        lg: '0.5rem',
+        xl: '0.75rem',
+        '2xl': '1rem',
+        full: '9999px',
+      },
+      fontSize: {
+        '2xs': ['10px', { lineHeight: '14px' }],
+      },
+    },
+  },
+  plugins: [],
+};

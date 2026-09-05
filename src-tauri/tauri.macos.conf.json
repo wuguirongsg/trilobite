@@ -1,0 +1,27 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "create": false,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "transparent": true
+      },
+      {
+        "label": "quick-capture",
+        "title": "快速录入 — InkNote",
+        "url": "quick-capture.html",
+        "width": 500,
+        "height": 340,
+        "decorations": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "visible": false,
+        "resizable": false,
+        "center": true
+      }
+    ]
+  }
+}

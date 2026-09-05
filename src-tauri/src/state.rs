@@ -1,0 +1,169 @@
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::{Mutex, RwLock};
+
+use inknote_core::AppConfig;
+use inknote_storage::{FsStorage, GitStorage, SearchIndex};
+
+use crate::local_ai::LocalAiSupervisor;
+use crate::onboarding::ensure_getting_started_guide;
+use crate::sidecar::SidecarHandle;
+use crate::vault::{vault_id_from_path, VaultEntry, VaultsConfig};
+
+/// 当前活跃 vault 的存储层（可整体替换以实现 vault 切换）
+pub struct ActiveVault {
+    pub fs: FsStorage,
+    pub git: GitStorage,
+    pub id: String,
+    pub name: String,
+}
+
+/// Tauri 全局共享状态
+pub struct AppState {
+    /// 活跃 vault 的存储层，Mutex 保护以支持热切换
+    pub vault: Mutex<ActiveVault>,
+    /// 应用配置（RwLock 支持热更新）
+    pub config: RwLock<AppConfig>,
+    /// config.json 持久化路径
+    pub config_path: PathBuf,
+    /// vaults.json 在 app data 目录中的路径
+    pub vaults_config_path: PathBuf,
+    /// 应用数据目录（config.json / vaults.json / zim-library.json 等）
+    pub app_data_dir: PathBuf,
+    /// Tauri 安装资源目录；发行版从这里启动随包部署的 CPython + sidecar 源码。
+    pub resource_dir: PathBuf,
+    /// 内存中的加密密钥：note_id → AES-256 key（32字节）
+    pub encryption_keys: Mutex<HashMap<String, [u8; 32]>>,
+    /// Python sidecar 监听端口（spawn 成功后写入，未启动时为 None）
+    pub sidecar_port: Mutex<Option<u16>>,
+    /// Rust host API 端口（供 Python sidecar 回调落盘）
+    pub host_port: Mutex<Option<u16>>,
+    /// Rust host API bearer token（spawn sidecar 时注入，不落盘）
+    pub host_token: Mutex<Option<String>>,
+    /// Python sidecar 进程句柄，支持 LLM 配置变更后热重启。
+    pub sidecar: Mutex<Option<SidecarHandle>>,
+    /// tantivy 全文搜索索引
+    pub search: Mutex<SearchIndex>,
+    /// Agent 本对话对用户表的行写授权：key = "session_id\0db_id\0table"
+    pub db_row_grants: Mutex<HashSet<String>>,
+    /// 正在下载 artifact 的取消信号；Map 的存在本身也作为应用进程内写锁，防止并发写同一 `.part` 文件。
+    pub runtime_downloads: Mutex<HashMap<String, tokio::sync::watch::Sender<bool>>>,
+    /// 正在后台复核已下载 artifact 的 ID；避免反复进入设置页时重复扫描大模型。
+    pub runtime_verifications: Mutex<HashSet<String>>,
+    /// llama.cpp 进程唯一 owner；不允许 Python sidecar 或 UI 直接 spawn。
+    pub local_ai: LocalAiSupervisor,
+}
+
+impl AppState {
+    pub fn init(app_data_dir: PathBuf, resource_dir: PathBuf) -> Result<Self, String> {
+        let config_path = app_data_dir.join("config.json");
+        let config = AppConfig::load(&config_path);
+        let vaults_config_path = app_data_dir.join("vaults.json");
+
+        let mut vaults_cfg = VaultsConfig::load(&vaults_config_path);
+
+        // 首次启动：没有任何 vault 配置，用默认 notes_dir 创建第一个 vault
+        if vaults_cfg.vaults.is_empty() {
+            let default_path = config.notes_dir.clone();
+            let id = vault_id_from_path(&default_path);
+            let entry = VaultEntry {
+                id: id.clone(),
+                name: "My Notes".to_string(),
+                path: default_path,
+            };
+            vaults_cfg.vaults.push(entry);
+            vaults_cfg.active_id = Some(id);
+            let _ = vaults_cfg.save(&vaults_config_path);
+        }
+
+        // 获取当前活跃 vault
+        let active = vaults_cfg
+            .active_vault()
+            .or_else(|| vaults_cfg.vaults.first())
+            .ok_or("no vault configured")?
+            .clone();
+
+        let vault = build_active_vault(&active)?;
+        ensure_getting_started_guide(&vault.fs, &vault.git, &resource_dir, &config.language)?;
+
+        // 初始化 tantivy 索引（存放在 vault notes_dir/.inknote/search-index/）
+        let index_dir = active.path.join(".inknote").join("search-index");
+        let mut search = SearchIndex::open_or_create(&index_dir)
+            .map_err(|e| format!("failed to init search index: {e}"))?;
+
+        // 启动时全量建索引（跳过错误）。先清空，剔除改名/移动遗留的旧 id 残留文档，
+        // 使索引与磁盘上的笔记严格一致（否则全局搜索会出现同一笔记的多个历史副本）。
+        let _ = search.clear();
+        if let Ok(all_notes) = vault.fs.list_notes(None) {
+            for meta in &all_notes {
+                if let Ok(note) = vault.fs.read_note(&meta.path) {
+                    let _ = search.index_note(&note);
+                }
+            }
+        }
+
+        Ok(AppState {
+            vault: Mutex::new(vault),
+            config: RwLock::new(config),
+            config_path,
+            vaults_config_path,
+            app_data_dir: app_data_dir.clone(),
+            resource_dir,
+            encryption_keys: Mutex::new(HashMap::new()),
+            sidecar_port: Mutex::new(None),
+            host_port: Mutex::new(None),
+            host_token: Mutex::new(None),
+            sidecar: Mutex::new(None),
+            search: Mutex::new(search),
+            db_row_grants: Mutex::new(HashSet::new()),
+            runtime_downloads: Mutex::new(HashMap::new()),
+            runtime_verifications: Mutex::new(HashSet::new()),
+            local_ai: LocalAiSupervisor::new()?,
+        })
+    }
+
+    pub fn db_grant_key(session_id: &str, db_id: &str, table: &str) -> String {
+        format!("{session_id}\0{db_id}\0{table}")
+    }
+
+    pub fn has_db_row_grant(&self, session_id: &str, db_id: &str, table: &str) -> bool {
+        let key = Self::db_grant_key(session_id, db_id, table);
+        self.db_row_grants
+            .lock()
+            .map(|g| g.contains(&key))
+            .unwrap_or(false)
+    }
+
+    pub fn grant_db_row_access(&self, session_id: &str, db_id: &str, table: &str) {
+        let key = Self::db_grant_key(session_id, db_id, table);
+        if let Ok(mut g) = self.db_row_grants.lock() {
+            g.insert(key);
+        }
+    }
+
+    /// 读取配置并持久化
+    pub fn update_config<F>(&self, f: F) -> Result<(), String>
+    where
+        F: FnOnce(&mut AppConfig),
+    {
+        let mut cfg = self.config.write().map_err(|e| e.to_string())?;
+        f(&mut cfg);
+        cfg.save(&self.config_path)
+    }
+}
+
+/// 根据 VaultEntry 初始化 FsStorage + GitStorage
+pub fn build_active_vault(entry: &VaultEntry) -> Result<ActiveVault, String> {
+    let fs = FsStorage::new(entry.path.clone())
+        .map_err(|e| format!("failed to init vault dir \"{}\": {e}", entry.path.display()))?;
+
+    let git = GitStorage::open_or_init(&entry.path)
+        .map_err(|e| format!("failed to init git repo \"{}\": {e}", entry.path.display()))?;
+
+    Ok(ActiveVault {
+        fs,
+        git,
+        id: entry.id.clone(),
+        name: entry.name.clone(),
+    })
+}

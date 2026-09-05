@@ -1,0 +1,131 @@
+"""文档采集工具：读取本地文件，返回纯文本或 Markdown 预览内容。"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from langchain_core.tools import tool
+
+
+def extract_pdf_text(file_path: str, *, with_page_markers: bool = False) -> str:
+    """读取本地 PDF 文件，返回可复制的文本内容。"""
+    from pypdf import PdfReader
+
+    reader = PdfReader(file_path)
+    pages: list[str] = []
+    for index, page in enumerate(reader.pages, 1):
+        text = (page.extract_text() or "").strip()
+        if not text:
+            continue
+        pages.append(f"## Page {index}\n\n{text}" if with_page_markers else text)
+    return "\n\n".join(pages)
+
+
+def extract_word_markdown(file_path: str) -> str:
+    """读取本地 Word (.docx) 文件，返回 Markdown 化预览。"""
+    from docx import Document
+
+    doc = Document(file_path)
+    parts: list[str] = []
+
+    for paragraph in doc.paragraphs:
+        text = paragraph.text.strip()
+        if not text:
+            continue
+        style_name = (paragraph.style.name if paragraph.style else "").lower()
+        if style_name.startswith("heading"):
+            level_text = style_name.replace("heading", "").strip()
+            try:
+                level = max(1, min(6, int(level_text)))
+            except ValueError:
+                level = 2
+            parts.append(f"{'#' * level} {text}")
+        elif "list bullet" in style_name:
+            parts.append(f"- {text}")
+        elif "list number" in style_name:
+            parts.append(f"1. {text}")
+        else:
+            parts.append(text)
+
+    for table in doc.tables:
+        rows: list[list[str]] = []
+        for row in table.rows:
+            rows.append([cell.text.strip().replace("\n", " ") for cell in row.cells])
+        if not rows:
+            continue
+        column_count = max(len(row) for row in rows)
+        normalized = [row + [""] * (column_count - len(row)) for row in rows]
+        header = normalized[0]
+        parts.append("| " + " | ".join(header) + " |")
+        parts.append("| " + " | ".join(["---"] * column_count) + " |")
+        for row in normalized[1:]:
+            parts.append("| " + " | ".join(row) + " |")
+
+    return "\n\n".join(parts)
+
+
+@tool
+def read_pdf(file_path: str) -> str:
+    """读取本地 PDF 文件，返回全文纯文本。"""
+    try:
+        return extract_pdf_text(file_path)
+    except Exception as e:
+        return f"ERROR: {e}"
+
+
+@tool
+def read_word(file_path: str) -> str:
+    """读取本地 Word (.docx) 文件，返回全文纯文本（保留段落换行）。"""
+    try:
+        return extract_word_markdown(file_path)
+    except Exception as e:
+        return f"ERROR: {e}"
+
+
+@tool
+def read_excel(file_path: str) -> str:
+    """读取本地 Excel (.xlsx/.xls) 文件，返回各 Sheet 的 CSV 格式文本。"""
+    try:
+        import openpyxl
+        wb = openpyxl.load_workbook(file_path, read_only=True, data_only=True)
+        parts: list[str] = []
+        for sheet in wb.worksheets:
+            rows = []
+            for row in sheet.iter_rows(values_only=True):
+                cells = [str(c) if c is not None else "" for c in row]
+                rows.append(",".join(cells))
+            if rows:
+                parts.append(f"## {sheet.title}\n" + "\n".join(rows))
+        wb.close()
+        return "\n\n".join(parts)
+    except Exception as e:
+        return f"ERROR: {e}"
+
+
+@tool
+def read_pptx(file_path: str) -> str:
+    """读取本地 PowerPoint (.pptx) 文件，返回各幻灯片文字内容。"""
+    try:
+        from pptx import Presentation
+        prs = Presentation(file_path)
+        slides: list[str] = []
+        for i, slide in enumerate(prs.slides, 1):
+            texts = [
+                shape.text.strip()
+                for shape in slide.shapes
+                if shape.has_text_frame and shape.text.strip()
+            ]
+            if texts:
+                slides.append(f"### Slide {i}\n" + "\n".join(texts))
+        return "\n\n".join(slides)
+    except Exception as e:
+        return f"ERROR: {e}"
+
+
+@tool
+def read_text(file_path: str) -> str:
+    """读取本地纯文本文件（.txt / .md / .csv 等），返回原始内容。"""
+    try:
+        return Path(file_path).read_text(encoding="utf-8", errors="replace")
+    except Exception as e:
+        return f"ERROR: {e}"

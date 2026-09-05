@@ -1,0 +1,2656 @@
+//! Project Workspace 权威数据层：`.inknote/projects.db`（Rust 单写入）。
+//! 与用户自建 `.inknote/databases/` 隔离；默认纳入 Git。
+
+use chrono::Utc;
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::fs;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use tauri::State;
+use uuid::Uuid;
+
+use crate::state::AppState;
+
+// ── Types ────────────────────────────────────────────────────────────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectSummary {
+    pub id: String,
+    pub title: String,
+    pub kind: String,
+    pub goal: String,
+    pub status: String,
+    pub stage: String,
+    pub description: String,
+    pub audience: String,
+    pub target_scale: String,
+    pub deadline: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContextTypeDef {
+    pub id: String,
+    pub key: String,
+    pub label: String,
+    pub icon: Option<String>,
+    pub color: Option<String>,
+    pub sort_order: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeliverableNode {
+    pub id: String,
+    pub parent_id: Option<String>,
+    pub title: String,
+    pub status: String,
+    pub note_path: Option<String>,
+    pub block_ref: Option<String>,
+    pub summary: Option<String>,
+    pub sort_order: i64,
+    pub children: Vec<DeliverableNode>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MaterialItem {
+    pub id: String,
+    pub source_type: String,
+    pub title: String,
+    pub ref_path: Option<String>,
+    pub url: Option<String>,
+    pub tags: Vec<String>,
+    pub cite_status: String,
+    pub file_size: Option<i64>,
+    pub linked_node_ids: Vec<String>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContextItem {
+    pub id: String,
+    pub type_key: String,
+    pub title: String,
+    pub content: String,
+    pub tags: Vec<String>,
+    pub status: String,
+    pub cover_path: Option<String>,
+    pub source_material_ids: Vec<String>,
+    pub linked_node_ids: Vec<String>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskLink {
+    pub link_type: String,
+    pub target_id: String,
+    pub block_ref: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectTask {
+    pub id: String,
+    pub title: String,
+    pub description: String,
+    pub status: String,
+    pub priority: i64,
+    pub due_at: Option<String>,
+    pub plan_run_id: Option<String>,
+    pub checklist: Vec<ChecklistItem>,
+    pub links: Vec<TaskLink>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChecklistItem {
+    pub id: String,
+    pub text: String,
+    pub done: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Whiteboard {
+    pub id: String,
+    pub project_id: String,
+    pub name: String,
+    pub description: String,
+    pub content: String,
+    pub template: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Milestone {
+    pub id: String,
+    pub title: String,
+    pub description: String,
+    pub status: String,
+    pub due_at: Option<String>,
+    pub sort_order: i64,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectDetail {
+    pub project: ProjectSummary,
+    pub context_types: Vec<ContextTypeDef>,
+    pub deliverables: Vec<DeliverableNode>,
+    pub materials: Vec<MaterialItem>,
+    pub context_items: Vec<ContextItem>,
+    pub tasks: Vec<ProjectTask>,
+    pub milestones: Vec<Milestone>,
+    pub whiteboards: Vec<Whiteboard>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateProjectInput {
+    pub title: String,
+    pub kind: String,
+    #[serde(default)]
+    pub goal: String,
+    #[serde(default)]
+    pub audience: String,
+    #[serde(default)]
+    pub target_scale: String,
+    pub deadline: Option<String>,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub stage: String,
+    /// UI locale at creation time (`zh-CN` | `en-US`). Seeds template labels once; later edits are user data.
+    #[serde(default = "default_locale")]
+    pub locale: String,
+}
+
+fn default_locale() -> String {
+    "zh-CN".into()
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateProjectInput {
+    pub title: Option<String>,
+    pub kind: Option<String>,
+    pub goal: Option<String>,
+    pub audience: Option<String>,
+    pub target_scale: Option<String>,
+    pub deadline: Option<Option<String>>,
+    pub description: Option<String>,
+    pub stage: Option<String>,
+    pub status: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateNodeInput {
+    pub title: String,
+    pub parent_id: Option<String>,
+    #[serde(default = "default_node_status")]
+    pub status: String,
+    pub note_path: Option<String>,
+    pub block_ref: Option<String>,
+    pub summary: Option<String>,
+}
+
+fn default_node_status() -> String {
+    "planning".into()
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateNodeInput {
+    pub title: Option<String>,
+    pub status: Option<String>,
+    pub note_path: Option<Option<String>>,
+    pub block_ref: Option<Option<String>>,
+    pub summary: Option<Option<String>>,
+    pub parent_id: Option<Option<String>>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReorderNodesInput {
+    /// 同级节点 id 按新顺序排列；parent_id=None 表示根级
+    pub parent_id: Option<String>,
+    pub ordered_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpsertContextTypeInput {
+    pub key: String,
+    pub label: String,
+    pub icon: Option<String>,
+    pub color: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateContextItemInput {
+    pub type_key: String,
+    pub title: String,
+    #[serde(default)]
+    pub content: String,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default = "default_context_status")]
+    pub status: String,
+    #[serde(default)]
+    pub linked_node_ids: Vec<String>,
+    pub cover_path: Option<String>,
+    #[serde(default)]
+    pub source_material_ids: Vec<String>,
+}
+
+fn default_context_status() -> String {
+    "confirmed".into()
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateContextItemInput {
+    pub type_key: Option<String>,
+    pub title: Option<String>,
+    pub content: Option<String>,
+    pub tags: Option<Vec<String>>,
+    pub status: Option<String>,
+    pub linked_node_ids: Option<Vec<String>>,
+    pub cover_path: Option<Option<String>>,
+    pub source_material_ids: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateMilestoneInput {
+    pub title: Option<String>,
+    pub description: Option<String>,
+    pub status: Option<String>,
+    pub due_at: Option<Option<String>>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AddNoteMaterialInput {
+    pub note_path: String,
+    pub title: Option<String>,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub linked_node_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportMaterialInput {
+    pub source_path: String,
+    pub title: Option<String>,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub linked_node_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateMaterialInput {
+    pub title: Option<String>,
+    pub tags: Option<Vec<String>>,
+    pub cite_status: Option<String>,
+    pub linked_node_ids: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateTaskInput {
+    pub title: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default = "default_task_status")]
+    pub status: String,
+    #[serde(default)]
+    pub priority: i64,
+    pub due_at: Option<String>,
+    #[serde(default)]
+    pub checklist: Vec<ChecklistItem>,
+    #[serde(default)]
+    pub links: Vec<TaskLink>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateWhiteboardInput {
+    pub name: String,
+    pub description: Option<String>,
+    pub template: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateWhiteboardInput {
+    pub name: Option<String>,
+    pub description: Option<String>,
+    pub content: Option<String>,
+}
+
+fn default_task_status() -> String {
+    "todo".into()
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateTaskInput {
+    pub title: Option<String>,
+    pub description: Option<String>,
+    pub status: Option<String>,
+    pub priority: Option<i64>,
+    pub due_at: Option<Option<String>>,
+    pub plan_run_id: Option<Option<String>>,
+    pub checklist: Option<Vec<ChecklistItem>>,
+    pub links: Option<Vec<TaskLink>>,
+}
+
+// ── Paths / connection ───────────────────────────────────────────────────────
+
+fn inknote_dir(state: &AppState) -> PathBuf {
+    let vault = state.vault.lock().unwrap();
+    vault.fs.notes_dir.join(".inknote")
+}
+
+fn projects_db_path(state: &AppState) -> PathBuf {
+    inknote_dir(state).join("projects.db")
+}
+
+fn materials_dir(state: &AppState, project_id: &str) -> PathBuf {
+    inknote_dir(state).join("materials").join(project_id)
+}
+
+pub(crate) fn now_iso() -> String {
+    Utc::now().to_rfc3339()
+}
+
+pub(crate) fn open_projects_db(state: &AppState) -> Result<Connection, String> {
+    let dir = inknote_dir(state);
+    fs::create_dir_all(&dir).map_err(|e| format!("创建 .inknote 失败: {e}"))?;
+    let path = dir.join("projects.db");
+    let conn = Connection::open(&path).map_err(|e| format!("打开 projects.db 失败: {e}"))?;
+    // DELETE journal：便于 projects.db 单文件进 git，避免 -wal/-shm 未提交导致损坏
+    conn.execute_batch(
+        "PRAGMA journal_mode=DELETE;
+         PRAGMA foreign_keys=ON;
+         PRAGMA busy_timeout=5000;",
+    )
+    .map_err(|e| format!("PRAGMA 失败: {e}"))?;
+    migrate(&conn)?;
+    Ok(conn)
+}
+
+fn migrate(conn: &Connection) -> Result<(), String> {
+    conn.execute_batch(
+        r#"
+        CREATE TABLE IF NOT EXISTS whiteboards (
+            id TEXT PRIMARY KEY,
+            project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+            name TEXT NOT NULL,
+            description TEXT NOT NULL DEFAULT '',
+            content TEXT NOT NULL DEFAULT '{}',
+            template TEXT NOT NULL DEFAULT 'blank',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS projects (
+            id TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            goal TEXT NOT NULL DEFAULT '',
+            audience TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'active',
+            stage TEXT NOT NULL DEFAULT '',
+            description TEXT NOT NULL DEFAULT '',
+            target_scale TEXT NOT NULL DEFAULT '',
+            deadline TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS context_types (
+            id TEXT PRIMARY KEY,
+            project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+            key TEXT NOT NULL,
+            label TEXT NOT NULL,
+            icon TEXT,
+            color TEXT,
+            sort_order INTEGER NOT NULL DEFAULT 0,
+            UNIQUE(project_id, key)
+        );
+
+        CREATE TABLE IF NOT EXISTS deliverable_nodes (
+            id TEXT PRIMARY KEY,
+            project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+            parent_id TEXT REFERENCES deliverable_nodes(id) ON DELETE CASCADE,
+            title TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'planning',
+            note_path TEXT,
+            block_ref TEXT,
+            summary TEXT,
+            sort_order INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS materials (
+            id TEXT PRIMARY KEY,
+            project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+            source_type TEXT NOT NULL,
+            title TEXT NOT NULL,
+            ref_path TEXT,
+            url TEXT,
+            tags TEXT NOT NULL DEFAULT '[]',
+            cite_status TEXT NOT NULL DEFAULT 'unread',
+            file_size INTEGER,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS material_nodes (
+            material_id TEXT NOT NULL REFERENCES materials(id) ON DELETE CASCADE,
+            node_id TEXT NOT NULL REFERENCES deliverable_nodes(id) ON DELETE CASCADE,
+            PRIMARY KEY (material_id, node_id)
+        );
+
+        CREATE TABLE IF NOT EXISTS context_items (
+            id TEXT PRIMARY KEY,
+            project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+            type_key TEXT NOT NULL,
+            title TEXT NOT NULL,
+            content TEXT NOT NULL DEFAULT '',
+            tags TEXT NOT NULL DEFAULT '[]',
+            status TEXT NOT NULL DEFAULT 'confirmed',
+            cover_path TEXT,
+            source_material_ids TEXT NOT NULL DEFAULT '[]',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS context_nodes (
+            context_id TEXT NOT NULL REFERENCES context_items(id) ON DELETE CASCADE,
+            node_id TEXT NOT NULL REFERENCES deliverable_nodes(id) ON DELETE CASCADE,
+            PRIMARY KEY (context_id, node_id)
+        );
+
+        CREATE TABLE IF NOT EXISTS milestones (
+            id TEXT PRIMARY KEY,
+            project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+            title TEXT NOT NULL,
+            description TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'pending',
+            due_at TEXT,
+            sort_order INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS tasks (
+            id TEXT PRIMARY KEY,
+            project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+            title TEXT NOT NULL,
+            description TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'todo',
+            priority INTEGER NOT NULL DEFAULT 0,
+            due_at TEXT,
+            plan_run_id TEXT,
+            checklist TEXT NOT NULL DEFAULT '[]',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS task_links (
+            task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+            link_type TEXT NOT NULL,
+            target_id TEXT NOT NULL,
+            block_ref TEXT,
+            PRIMARY KEY (task_id, link_type, target_id)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_deliverable_project ON deliverable_nodes(project_id, parent_id, sort_order);
+        CREATE INDEX IF NOT EXISTS idx_materials_project ON materials(project_id);
+        CREATE INDEX IF NOT EXISTS idx_context_project ON context_items(project_id, type_key);
+        CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project_id, status, priority);
+
+        CREATE TABLE IF NOT EXISTS change_proposals (
+            id TEXT PRIMARY KEY,
+            project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+            session_id TEXT NOT NULL,
+            plan_run_id TEXT,
+            operations TEXT NOT NULL DEFAULT '[]',
+            reason TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'pending',
+            idempotency_key TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            decided_at TEXT,
+            UNIQUE(project_id, idempotency_key)
+        );
+
+        CREATE TABLE IF NOT EXISTS agent_idempotency (
+            project_id TEXT NOT NULL,
+            idempotency_key TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            entity_id TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            PRIMARY KEY (project_id, idempotency_key)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_change_proposals_project
+            ON change_proposals(project_id, status, created_at);
+
+        CREATE TABLE IF NOT EXISTS delegation_grants (
+            id TEXT PRIMARY KEY,
+            vault_id TEXT NOT NULL,
+            project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+            task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+            session_id TEXT NOT NULL,
+            plan_run_id TEXT,
+            capability TEXT NOT NULL DEFAULT 'status:update',
+            status TEXT NOT NULL DEFAULT 'active',
+            created_at TEXT NOT NULL,
+            revoked_at TEXT
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_delegation_session
+            ON delegation_grants(session_id, status);
+        CREATE INDEX IF NOT EXISTS idx_delegation_task
+            ON delegation_grants(project_id, task_id, status);
+        "#,
+    )
+    .map_err(|e| format!("迁移 projects.db 失败: {e}"))?;
+    let _ = conn.execute("ALTER TABLE context_items ADD COLUMN cover_path TEXT", []);
+    let _ = conn.execute(
+        "ALTER TABLE context_items ADD COLUMN source_material_ids TEXT NOT NULL DEFAULT '[]'",
+        [],
+    );
+    let _ = conn.execute(
+        "ALTER TABLE whiteboards ADD COLUMN description TEXT NOT NULL DEFAULT ''",
+        [],
+    );
+    let _ = conn.execute(
+        "ALTER TABLE whiteboards ADD COLUMN template TEXT NOT NULL DEFAULT 'blank'",
+        [],
+    );
+    Ok(())
+}
+
+fn parse_json_vec<T: for<'de> Deserialize<'de>>(s: &str) -> Vec<T> {
+    serde_json::from_str(s).unwrap_or_default()
+}
+
+pub(crate) fn tags_to_json(tags: &[String]) -> String {
+    serde_json::to_string(tags).unwrap_or_else(|_| "[]".into())
+}
+
+// ── Templates (locale-aware seed labels) ─────────────────────────────────────
+
+struct TemplateSeed {
+    context_types: Vec<(&'static str, &'static str)>,
+    /// 扁平列表：(title, parent_index_in_this_list_or_-1)
+    nodes: Vec<(&'static str, i32)>,
+    milestone: &'static str,
+    stage: &'static str,
+}
+
+fn is_en(locale: &str) -> bool {
+    locale.to_ascii_lowercase().starts_with("en")
+}
+
+fn template_seed(kind: &str, locale: &str) -> TemplateSeed {
+    let en = is_en(locale);
+    match kind {
+        "paper" => TemplateSeed {
+            context_types: if en {
+                vec![
+                    ("research_question", "Research question"),
+                    ("hypothesis", "Hypothesis"),
+                    ("argument", "Argument"),
+                    ("evidence", "Evidence"),
+                    ("citation", "Citation"),
+                    ("counterexample", "Counterexample"),
+                ]
+            } else {
+                vec![
+                    ("research_question", "研究问题"),
+                    ("hypothesis", "假设"),
+                    ("argument", "论据"),
+                    ("evidence", "证据"),
+                    ("citation", "引用"),
+                    ("counterexample", "反例"),
+                ]
+            },
+            nodes: if en {
+                vec![
+                    ("Abstract", -1),
+                    ("Introduction", -1),
+                    ("Methods", -1),
+                    ("Results", -1),
+                    ("Discussion", -1),
+                ]
+            } else {
+                vec![
+                    ("摘要", -1),
+                    ("引言", -1),
+                    ("方法", -1),
+                    ("结果", -1),
+                    ("讨论", -1),
+                ]
+            },
+            milestone: if en {
+                "Finish first-draft outline"
+            } else {
+                "完成初稿大纲"
+            },
+            stage: if en { "Topic selection" } else { "选题" },
+        },
+        "novel" => TemplateSeed {
+            context_types: if en {
+                vec![
+                    ("character", "Character"),
+                    ("location", "Location"),
+                    ("world", "Worldbuilding"),
+                    ("timeline", "Timeline"),
+                    ("clue", "Clue"),
+                    ("conflict", "Conflict"),
+                ]
+            } else {
+                vec![
+                    ("character", "角色"),
+                    ("location", "地点"),
+                    ("world", "世界观"),
+                    ("timeline", "时间线"),
+                    ("clue", "线索"),
+                    ("conflict", "冲突"),
+                ]
+            },
+            nodes: if en {
+                vec![
+                    ("Part 1", -1),
+                    ("Chapter 1", 0),
+                    ("Chapter 2", 0),
+                    ("Part 2", -1),
+                ]
+            } else {
+                vec![
+                    ("第一部", -1),
+                    ("第一章", 0),
+                    ("第二章", 0),
+                    ("第二部", -1),
+                ]
+            },
+            milestone: if en {
+                "Finish Part 1 outline"
+            } else {
+                "完成第一部大纲"
+            },
+            stage: if en { "Ideation" } else { "构思" },
+        },
+        "book" => TemplateSeed {
+            context_types: if en {
+                vec![
+                    ("reader", "Reader"),
+                    ("thesis", "Core thesis"),
+                    ("case", "Case study"),
+                    ("source", "Source"),
+                    ("term", "Term"),
+                ]
+            } else {
+                vec![
+                    ("reader", "读者"),
+                    ("thesis", "核心命题"),
+                    ("case", "案例"),
+                    ("source", "资料"),
+                    ("term", "术语"),
+                ]
+            },
+            nodes: if en {
+                vec![
+                    ("Part 1", -1),
+                    ("Chapter 1", 0),
+                    ("Section 1", 1),
+                ]
+            } else {
+                vec![
+                    ("第一部", -1),
+                    ("第一章", 0),
+                    ("第一节", 1),
+                ]
+            },
+            milestone: if en {
+                "Finish book outline"
+            } else {
+                "完成全书大纲"
+            },
+            stage: if en { "Outline" } else { "大纲" },
+        },
+        _ => TemplateSeed {
+            context_types: if en {
+                vec![
+                    ("fact", "Fact"),
+                    ("term", "Term"),
+                    ("idea", "Idea"),
+                ]
+            } else {
+                vec![
+                    ("fact", "事实"),
+                    ("term", "术语"),
+                    ("idea", "想法"),
+                ]
+            },
+            nodes: if en {
+                vec![("Root", -1)]
+            } else {
+                vec![("根节点", -1)]
+            },
+            milestone: if en {
+                "Clarify project goal"
+            } else {
+                "明确项目目标"
+            },
+            stage: if en { "Kickoff" } else { "启动" },
+        },
+    }
+}
+
+fn normalize_kind(kind: &str) -> String {
+    match kind {
+        "paper" | "novel" | "book" | "blank" => kind.to_string(),
+        _ => "blank".to_string(),
+    }
+}
+
+// ── Row mappers ──────────────────────────────────────────────────────────────
+
+fn map_project(row: &rusqlite::Row<'_>) -> Result<ProjectSummary, rusqlite::Error> {
+    Ok(ProjectSummary {
+        id: row.get(0)?,
+        title: row.get(1)?,
+        kind: row.get(2)?,
+        goal: row.get(3)?,
+        audience: row.get(4)?,
+        status: row.get(5)?,
+        stage: row.get(6)?,
+        description: row.get(7)?,
+        target_scale: row.get(8)?,
+        deadline: row.get(9)?,
+        created_at: row.get(10)?,
+        updated_at: row.get(11)?,
+    })
+}
+
+const PROJECT_COLS: &str = "id, title, kind, goal, audience, status, stage, description, target_scale, deadline, created_at, updated_at";
+
+pub(crate) fn load_project(conn: &Connection, id: &str) -> Result<ProjectSummary, String> {
+    conn.query_row(
+        &format!("SELECT {PROJECT_COLS} FROM projects WHERE id=?1"),
+        params![id],
+        map_project,
+    )
+    .map_err(|_| format!("项目不存在: {id}"))
+}
+
+fn load_context_types(conn: &Connection, project_id: &str) -> Result<Vec<ContextTypeDef>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, key, label, icon, color, sort_order FROM context_types
+             WHERE project_id=?1 ORDER BY sort_order, key",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map(params![project_id], |row| {
+            Ok(ContextTypeDef {
+                id: row.get(0)?,
+                key: row.get(1)?,
+                label: row.get(2)?,
+                icon: row.get(3)?,
+                color: row.get(4)?,
+                sort_order: row.get(5)?,
+            })
+        })
+        .map_err(|e| e.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())
+}
+
+pub(crate) fn load_flat_nodes(
+    conn: &Connection,
+    project_id: &str,
+) -> Result<Vec<(DeliverableNode, Option<String>)>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, parent_id, title, status, note_path, block_ref, summary, sort_order
+             FROM deliverable_nodes WHERE project_id=?1 ORDER BY sort_order, created_at",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map(params![project_id], |row| {
+            let parent_id: Option<String> = row.get(1)?;
+            Ok((
+                DeliverableNode {
+                    id: row.get(0)?,
+                    parent_id: parent_id.clone(),
+                    title: row.get(2)?,
+                    status: row.get(3)?,
+                    note_path: row.get(4)?,
+                    block_ref: row.get(5)?,
+                    summary: row.get(6)?,
+                    sort_order: row.get(7)?,
+                    children: vec![],
+                },
+                parent_id,
+            ))
+        })
+        .map_err(|e| e.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())
+}
+
+fn build_tree(flat: Vec<(DeliverableNode, Option<String>)>) -> Vec<DeliverableNode> {
+    use std::collections::HashMap;
+    let mut by_parent: HashMap<Option<String>, Vec<DeliverableNode>> = HashMap::new();
+    for (node, parent_id) in flat {
+        by_parent.entry(parent_id).or_default().push(node);
+    }
+    fn attach(
+        parent_id: Option<String>,
+        by_parent: &mut HashMap<Option<String>, Vec<DeliverableNode>>,
+    ) -> Vec<DeliverableNode> {
+        let mut children = by_parent.remove(&parent_id).unwrap_or_default();
+        for child in &mut children {
+            child.children = attach(Some(child.id.clone()), by_parent);
+        }
+        children
+    }
+    attach(None, &mut by_parent)
+}
+
+fn load_material_node_ids(conn: &Connection, material_id: &str) -> Result<Vec<String>, String> {
+    let mut stmt = conn
+        .prepare("SELECT node_id FROM material_nodes WHERE material_id=?1")
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map(params![material_id], |row| row.get(0))
+        .map_err(|e| e.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())
+}
+
+fn load_materials(conn: &Connection, project_id: &str) -> Result<Vec<MaterialItem>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, source_type, title, ref_path, url, tags, cite_status, file_size, created_at, updated_at
+             FROM materials WHERE project_id=?1 ORDER BY updated_at DESC",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map(params![project_id], |row| {
+            let tags_json: String = row.get(5)?;
+            Ok(MaterialItem {
+                id: row.get(0)?,
+                source_type: row.get(1)?,
+                title: row.get(2)?,
+                ref_path: row.get(3)?,
+                url: row.get(4)?,
+                tags: parse_json_vec(&tags_json),
+                cite_status: row.get(6)?,
+                file_size: row.get(7)?,
+                linked_node_ids: vec![],
+                created_at: row.get(8)?,
+                updated_at: row.get(9)?,
+            })
+        })
+        .map_err(|e| e.to_string())?;
+    let mut items = rows
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())?;
+    for item in &mut items {
+        item.linked_node_ids = load_material_node_ids(conn, &item.id)?;
+    }
+    Ok(items)
+}
+
+fn load_context_node_ids(conn: &Connection, context_id: &str) -> Result<Vec<String>, String> {
+    let mut stmt = conn
+        .prepare("SELECT node_id FROM context_nodes WHERE context_id=?1")
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map(params![context_id], |row| row.get(0))
+        .map_err(|e| e.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())
+}
+
+pub(crate) fn load_context_items(conn: &Connection, project_id: &str) -> Result<Vec<ContextItem>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, type_key, title, content, tags, status, cover_path, source_material_ids, created_at, updated_at
+             FROM context_items WHERE project_id=?1 ORDER BY updated_at DESC",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map(params![project_id], |row| {
+            let tags_json: String = row.get(4)?;
+            Ok(ContextItem {
+                id: row.get(0)?,
+                type_key: row.get(1)?,
+                title: row.get(2)?,
+                content: row.get(3)?,
+                tags: parse_json_vec(&tags_json),
+                status: row.get(5)?,
+                cover_path: row.get(6)?,
+                source_material_ids: parse_json_vec(&row.get::<_, String>(7)?),
+                linked_node_ids: vec![],
+                created_at: row.get(8)?,
+                updated_at: row.get(9)?,
+            })
+        })
+        .map_err(|e| e.to_string())?;
+    let mut items = rows
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())?;
+    for item in &mut items {
+        item.linked_node_ids = load_context_node_ids(conn, &item.id)?;
+    }
+    Ok(items)
+}
+
+fn load_task_links(conn: &Connection, task_id: &str) -> Result<Vec<TaskLink>, String> {
+    let mut stmt = conn
+        .prepare("SELECT link_type, target_id, block_ref FROM task_links WHERE task_id=?1")
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map(params![task_id], |row| {
+            Ok(TaskLink {
+                link_type: row.get(0)?,
+                target_id: row.get(1)?,
+                block_ref: row.get(2)?,
+            })
+        })
+        .map_err(|e| e.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())
+}
+
+pub(crate) fn load_tasks(conn: &Connection, project_id: &str) -> Result<Vec<ProjectTask>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, title, description, status, priority, due_at, plan_run_id, checklist, created_at, updated_at
+             FROM tasks WHERE project_id=?1 ORDER BY priority DESC, updated_at DESC",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map(params![project_id], |row| {
+            let checklist_json: String = row.get(7)?;
+            Ok(ProjectTask {
+                id: row.get(0)?,
+                title: row.get(1)?,
+                description: row.get(2)?,
+                status: row.get(3)?,
+                priority: row.get(4)?,
+                due_at: row.get(5)?,
+                plan_run_id: row.get(6)?,
+                checklist: parse_json_vec(&checklist_json),
+                links: vec![],
+                created_at: row.get(8)?,
+                updated_at: row.get(9)?,
+            })
+        })
+        .map_err(|e| e.to_string())?;
+    let mut items = rows
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())?;
+    for item in &mut items {
+        item.links = load_task_links(conn, &item.id)?;
+    }
+    Ok(items)
+}
+
+fn load_milestones(conn: &Connection, project_id: &str) -> Result<Vec<Milestone>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, title, description, status, due_at, sort_order, created_at, updated_at
+             FROM milestones WHERE project_id=?1 ORDER BY sort_order, created_at",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map(params![project_id], |row| {
+            Ok(Milestone {
+                id: row.get(0)?,
+                title: row.get(1)?,
+                description: row.get(2)?,
+                status: row.get(3)?,
+                due_at: row.get(4)?,
+                sort_order: row.get(5)?,
+                created_at: row.get(6)?,
+                updated_at: row.get(7)?,
+            })
+        })
+        .map_err(|e| e.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())
+}
+
+fn load_whiteboards(conn: &Connection, project_id: &str) -> Result<Vec<Whiteboard>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, project_id, name, description, content, template, created_at, updated_at FROM whiteboards
+             WHERE project_id=?1 ORDER BY updated_at DESC",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map(params![project_id], |row| {
+            Ok(Whiteboard {
+                id: row.get(0)?,
+                project_id: row.get(1)?,
+                name: row.get(2)?,
+                description: row.get(3)?,
+                content: row.get(4)?,
+                template: row.get(5)?,
+                created_at: row.get(6)?,
+                updated_at: row.get(7)?,
+            })
+        })
+        .map_err(|e| e.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+}
+
+fn load_detail(conn: &Connection, project_id: &str) -> Result<ProjectDetail, String> {
+    let project = load_project(conn, project_id)?;
+    let flat = load_flat_nodes(conn, project_id)?;
+    Ok(ProjectDetail {
+        project,
+        context_types: load_context_types(conn, project_id)?,
+        deliverables: build_tree(flat),
+        materials: load_materials(conn, project_id)?,
+        context_items: load_context_items(conn, project_id)?,
+        tasks: load_tasks(conn, project_id)?,
+        milestones: load_milestones(conn, project_id)?,
+        whiteboards: load_whiteboards(conn, project_id)?,
+    })
+}
+
+pub(crate) fn touch_project(conn: &Connection, project_id: &str) -> Result<(), String> {
+    conn.execute(
+        "UPDATE projects SET updated_at=?1 WHERE id=?2",
+        params![now_iso(), project_id],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn replace_material_nodes(
+    conn: &Connection,
+    material_id: &str,
+    node_ids: &[String],
+) -> Result<(), String> {
+    conn.execute(
+        "DELETE FROM material_nodes WHERE material_id=?1",
+        params![material_id],
+    )
+    .map_err(|e| e.to_string())?;
+    for nid in node_ids {
+        conn.execute(
+            "INSERT INTO material_nodes (material_id, node_id) VALUES (?1, ?2)",
+            params![material_id, nid],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+pub(crate) fn replace_context_nodes(
+    conn: &Connection,
+    context_id: &str,
+    node_ids: &[String],
+) -> Result<(), String> {
+    conn.execute(
+        "DELETE FROM context_nodes WHERE context_id=?1",
+        params![context_id],
+    )
+    .map_err(|e| e.to_string())?;
+    for nid in node_ids {
+        conn.execute(
+            "INSERT INTO context_nodes (context_id, node_id) VALUES (?1, ?2)",
+            params![context_id, nid],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+pub(crate) fn replace_task_links(conn: &Connection, task_id: &str, links: &[TaskLink]) -> Result<(), String> {
+    conn.execute("DELETE FROM task_links WHERE task_id=?1", params![task_id])
+        .map_err(|e| e.to_string())?;
+    for link in links {
+        conn.execute(
+            "INSERT INTO task_links (task_id, link_type, target_id, block_ref) VALUES (?1, ?2, ?3, ?4)",
+            params![task_id, link.link_type, link.target_id, link.block_ref],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+fn guess_source_type(path: &Path) -> &'static str {
+    match path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("pdf") => "pdf",
+        Some("png" | "jpg" | "jpeg" | "gif" | "webp" | "svg") => "image",
+        Some("doc" | "docx" | "odt" | "rtf") => "doc",
+        Some("html" | "htm") => "web",
+        Some("md" | "markdown") => "note",
+        _ => "other",
+    }
+}
+
+fn sanitize_filename(name: &str) -> String {
+    name.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
+// ── Commands: projects ───────────────────────────────────────────────────────
+
+#[tauri::command]
+pub fn list_projects(state: State<'_, AppState>) -> Result<Vec<ProjectSummary>, String> {
+    let conn = open_projects_db(&state)?;
+    let mut stmt = conn
+        .prepare(&format!(
+            "SELECT {PROJECT_COLS} FROM projects
+             WHERE status != 'deleted'
+             ORDER BY updated_at DESC"
+        ))
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([], map_project)
+        .map_err(|e| e.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn get_project(project_id: String, state: State<'_, AppState>) -> Result<ProjectDetail, String> {
+    let conn = open_projects_db(&state)?;
+    load_detail(&conn, &project_id)
+}
+
+/// Host API / 内部调用：按 project_id 读取完整 ProjectDetail。
+pub(crate) fn get_project_detail(
+    state: &AppState,
+    project_id: &str,
+) -> Result<ProjectDetail, String> {
+    let conn = open_projects_db(state)?;
+    load_detail(&conn, project_id)
+}
+
+/// Host API：按 id 读取白板（校验所属项目）。
+pub(crate) fn get_whiteboard(
+    state: &AppState,
+    project_id: &str,
+    whiteboard_id: &str,
+) -> Result<Whiteboard, String> {
+    let conn = open_projects_db(state)?;
+    let _ = load_project(&conn, project_id)?;
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, project_id, name, description, content, template, created_at, updated_at
+             FROM whiteboards WHERE id=?1 AND project_id=?2",
+        )
+        .map_err(|e| e.to_string())?;
+    stmt.query_row(params![whiteboard_id, project_id], |row| {
+        Ok(Whiteboard {
+            id: row.get(0)?,
+            project_id: row.get(1)?,
+            name: row.get(2)?,
+            description: row.get(3)?,
+            content: row.get(4)?,
+            template: row.get(5)?,
+            created_at: row.get(6)?,
+            updated_at: row.get(7)?,
+        })
+    })
+    .map_err(|_| "whiteboard_not_found".to_string())
+}
+
+/// Host API：按 id 读取材料元数据（校验所属项目）。
+pub(crate) fn get_material(
+    state: &AppState,
+    project_id: &str,
+    material_id: &str,
+) -> Result<MaterialItem, String> {
+    let conn = open_projects_db(state)?;
+    let _ = load_project(&conn, project_id)?;
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, source_type, title, ref_path, url, tags, cite_status, file_size, created_at, updated_at
+             FROM materials WHERE id=?1 AND project_id=?2",
+        )
+        .map_err(|e| e.to_string())?;
+    let mut item = stmt
+        .query_row(params![material_id, project_id], |row| {
+            let tags_json: String = row.get(5)?;
+            Ok(MaterialItem {
+                id: row.get(0)?,
+                source_type: row.get(1)?,
+                title: row.get(2)?,
+                ref_path: row.get(3)?,
+                url: row.get(4)?,
+                tags: parse_json_vec(&tags_json),
+                cite_status: row.get(6)?,
+                file_size: row.get(7)?,
+                linked_node_ids: vec![],
+                created_at: row.get(8)?,
+                updated_at: row.get(9)?,
+            })
+        })
+        .map_err(|_| "material_not_found".to_string())?;
+    item.linked_node_ids = load_material_node_ids(&conn, &item.id)?;
+    Ok(item)
+}
+
+#[tauri::command]
+pub fn create_project(
+    input: CreateProjectInput,
+    state: State<'_, AppState>,
+) -> Result<ProjectDetail, String> {
+    let kind = normalize_kind(&input.kind);
+    let seed = template_seed(&kind, &input.locale);
+    let id = Uuid::new_v4().to_string();
+    let now = now_iso();
+    let stage = if input.stage.trim().is_empty() {
+        seed.stage.to_string()
+    } else {
+        input.stage
+    };
+    let title = input.title.trim();
+    if title.is_empty() {
+        return Err("项目标题不能为空".into());
+    }
+
+    let conn = open_projects_db(&state)?;
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+
+    tx.execute(
+        "INSERT INTO projects
+         (id, title, kind, goal, audience, status, stage, description, target_scale, deadline, created_at, updated_at)
+         VALUES (?1,?2,?3,?4,?5,'active',?6,?7,?8,?9,?10,?10)",
+        params![
+            id,
+            title,
+            kind,
+            input.goal,
+            input.audience,
+            stage,
+            input.description,
+            input.target_scale,
+            input.deadline,
+            now,
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+
+    for (i, (key, label)) in seed.context_types.iter().enumerate() {
+        tx.execute(
+            "INSERT INTO context_types (id, project_id, key, label, sort_order)
+             VALUES (?1,?2,?3,?4,?5)",
+            params![Uuid::new_v4().to_string(), id, key, label, i as i64],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+
+    let mut node_ids: Vec<String> = Vec::with_capacity(seed.nodes.len());
+    for (i, (title, parent_idx)) in seed.nodes.iter().enumerate() {
+        let node_id = Uuid::new_v4().to_string();
+        let parent_id = if *parent_idx >= 0 {
+            Some(node_ids[*parent_idx as usize].clone())
+        } else {
+            None
+        };
+        tx.execute(
+            "INSERT INTO deliverable_nodes
+             (id, project_id, parent_id, title, status, sort_order, created_at, updated_at)
+             VALUES (?1,?2,?3,?4,'planning',?5,?6,?6)",
+            params![node_id, id, parent_id, title, i as i64, now],
+        )
+        .map_err(|e| e.to_string())?;
+        node_ids.push(node_id);
+    }
+
+    tx.execute(
+        "INSERT INTO milestones
+         (id, project_id, title, description, status, sort_order, created_at, updated_at)
+         VALUES (?1,?2,?3,'', 'pending', 0, ?4, ?4)",
+        params![Uuid::new_v4().to_string(), id, seed.milestone, now],
+    )
+    .map_err(|e| e.to_string())?;
+
+    tx.commit().map_err(|e| e.to_string())?;
+    load_detail(&conn, &id)
+}
+
+#[tauri::command]
+pub fn update_project(
+    project_id: String,
+    input: UpdateProjectInput,
+    state: State<'_, AppState>,
+) -> Result<ProjectSummary, String> {
+    let conn = open_projects_db(&state)?;
+    let mut current = load_project(&conn, &project_id)?;
+    if let Some(v) = input.title {
+        let t = v.trim();
+        if t.is_empty() {
+            return Err("项目标题不能为空".into());
+        }
+        current.title = t.to_string();
+    }
+    if let Some(v) = input.kind {
+        current.kind = normalize_kind(&v);
+    }
+    if let Some(v) = input.goal {
+        current.goal = v;
+    }
+    if let Some(v) = input.audience {
+        current.audience = v;
+    }
+    if let Some(v) = input.target_scale {
+        current.target_scale = v;
+    }
+    if let Some(v) = input.deadline {
+        current.deadline = v;
+    }
+    if let Some(v) = input.description {
+        current.description = v;
+    }
+    if let Some(v) = input.stage {
+        current.stage = v;
+    }
+    if let Some(v) = input.status {
+        current.status = v;
+    }
+    current.updated_at = now_iso();
+    conn.execute(
+        "UPDATE projects SET title=?1, kind=?2, goal=?3, audience=?4, target_scale=?5, deadline=?6,
+         description=?7, stage=?8, status=?9, updated_at=?10 WHERE id=?11",
+        params![
+            current.title,
+            current.kind,
+            current.goal,
+            current.audience,
+            current.target_scale,
+            current.deadline,
+            current.description,
+            current.stage,
+            current.status,
+            current.updated_at,
+            project_id,
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(current)
+}
+
+#[tauri::command]
+pub fn archive_project(project_id: String, state: State<'_, AppState>) -> Result<(), String> {
+    let conn = open_projects_db(&state)?;
+    let n = conn
+        .execute(
+            "UPDATE projects SET status='archived', updated_at=?1 WHERE id=?2",
+            params![now_iso(), project_id],
+        )
+        .map_err(|e| e.to_string())?;
+    if n == 0 {
+        return Err(format!("项目不存在: {project_id}"));
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn delete_project(project_id: String, state: State<'_, AppState>) -> Result<(), String> {
+    let conn = open_projects_db(&state)?;
+    let n = conn
+        .execute("DELETE FROM projects WHERE id=?1", params![project_id])
+        .map_err(|e| e.to_string())?;
+    if n == 0 {
+        return Err(format!("项目不存在: {project_id}"));
+    }
+    let mat_dir = materials_dir(&state, &project_id);
+    if mat_dir.exists() {
+        let _ = fs::remove_dir_all(&mat_dir);
+    }
+    Ok(())
+}
+
+// ── Commands: deliverable nodes ──────────────────────────────────────────────
+
+/// 在已打开的 projects.db 连接上插入结构节点（供 Tauri command / Host Agent 共用）。
+pub(crate) fn insert_deliverable_node(
+    conn: &Connection,
+    project_id: &str,
+    input: CreateNodeInput,
+) -> Result<DeliverableNode, String> {
+    let _ = load_project(conn, project_id)?;
+    let title = input.title.trim();
+    if title.is_empty() {
+        return Err("节点标题不能为空".into());
+    }
+    if let Some(ref pid) = input.parent_id {
+        let exists: Option<String> = conn
+            .query_row(
+                "SELECT id FROM deliverable_nodes WHERE id=?1 AND project_id=?2",
+                params![pid, project_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+        if exists.is_none() {
+            return Err("父节点不存在".into());
+        }
+    }
+    let sort_order: i64 = conn
+        .query_row(
+            "SELECT COALESCE(MAX(sort_order), -1) + 1 FROM deliverable_nodes
+             WHERE project_id=?1 AND IFNULL(parent_id,'') = IFNULL(?2,'')",
+            params![project_id, input.parent_id],
+            |row| row.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    let id = Uuid::new_v4().to_string();
+    let now = now_iso();
+    conn.execute(
+        "INSERT INTO deliverable_nodes
+         (id, project_id, parent_id, title, status, note_path, block_ref, summary, sort_order, created_at, updated_at)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?10)",
+        params![
+            id,
+            project_id,
+            input.parent_id,
+            title,
+            input.status,
+            input.note_path,
+            input.block_ref,
+            input.summary,
+            sort_order,
+            now,
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+    touch_project(conn, project_id)?;
+    Ok(DeliverableNode {
+        id,
+        parent_id: input.parent_id,
+        title: title.to_string(),
+        status: input.status,
+        note_path: input.note_path,
+        block_ref: input.block_ref,
+        summary: input.summary,
+        sort_order,
+        children: vec![],
+    })
+}
+
+#[tauri::command]
+pub fn create_deliverable_node(
+    project_id: String,
+    input: CreateNodeInput,
+    state: State<'_, AppState>,
+) -> Result<DeliverableNode, String> {
+    let conn = open_projects_db(&state)?;
+    insert_deliverable_node(&conn, &project_id, input)
+}
+
+#[tauri::command]
+pub fn update_deliverable_node(
+    project_id: String,
+    node_id: String,
+    input: UpdateNodeInput,
+    state: State<'_, AppState>,
+) -> Result<DeliverableNode, String> {
+    let conn = open_projects_db(&state)?;
+    let flat = load_flat_nodes(&conn, &project_id)?;
+    let mut node = flat
+        .into_iter()
+        .map(|(n, _)| n)
+        .find(|n| n.id == node_id)
+        .ok_or_else(|| format!("节点不存在: {node_id}"))?;
+    if let Some(v) = input.title {
+        let t = v.trim();
+        if t.is_empty() {
+            return Err("节点标题不能为空".into());
+        }
+        node.title = t.to_string();
+    }
+    if let Some(v) = input.status {
+        node.status = v;
+    }
+    if let Some(v) = input.note_path {
+        node.note_path = v;
+    }
+    if let Some(v) = input.block_ref {
+        node.block_ref = v;
+    }
+    if let Some(v) = input.summary {
+        node.summary = v;
+    }
+    if let Some(v) = input.parent_id {
+        if v.as_ref() == Some(&node_id) {
+            return Err("节点不能成为自己的父节点".into());
+        }
+        node.parent_id = v;
+    }
+    let now = now_iso();
+    conn.execute(
+        "UPDATE deliverable_nodes SET title=?1, status=?2, note_path=?3, block_ref=?4,
+         summary=?5, parent_id=?6, updated_at=?7 WHERE id=?8 AND project_id=?9",
+        params![
+            node.title,
+            node.status,
+            node.note_path,
+            node.block_ref,
+            node.summary,
+            node.parent_id,
+            now,
+            node_id,
+            project_id,
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+    touch_project(&conn, &project_id)?;
+    Ok(node)
+}
+
+#[tauri::command]
+pub fn delete_deliverable_node(
+    project_id: String,
+    node_id: String,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let conn = open_projects_db(&state)?;
+    let n = conn
+        .execute(
+            "DELETE FROM deliverable_nodes WHERE id=?1 AND project_id=?2",
+            params![node_id, project_id],
+        )
+        .map_err(|e| e.to_string())?;
+    if n == 0 {
+        return Err(format!("节点不存在: {node_id}"));
+    }
+    touch_project(&conn, &project_id)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn reorder_deliverable_nodes(
+    project_id: String,
+    input: ReorderNodesInput,
+    state: State<'_, AppState>,
+) -> Result<Vec<DeliverableNode>, String> {
+    let conn = open_projects_db(&state)?;
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    for (i, id) in input.ordered_ids.iter().enumerate() {
+        let n = tx
+            .execute(
+                "UPDATE deliverable_nodes SET parent_id=?1, sort_order=?2, updated_at=?3
+                 WHERE id=?4 AND project_id=?5",
+                params![input.parent_id, i as i64, now_iso(), id, project_id],
+            )
+            .map_err(|e| e.to_string())?;
+        if n == 0 {
+            return Err(format!("节点不存在: {id}"));
+        }
+    }
+    tx.commit().map_err(|e| e.to_string())?;
+    touch_project(&conn, &project_id)?;
+    let flat = load_flat_nodes(&conn, &project_id)?;
+    Ok(build_tree(flat))
+}
+
+// ── Commands: context types / items ──────────────────────────────────────────
+
+#[tauri::command]
+pub fn upsert_context_type(
+    project_id: String,
+    input: UpsertContextTypeInput,
+    state: State<'_, AppState>,
+) -> Result<ContextTypeDef, String> {
+    let conn = open_projects_db(&state)?;
+    let _ = load_project(&conn, &project_id)?;
+    let key = input.key.trim();
+    let label = input.label.trim();
+    if key.is_empty() || label.is_empty() {
+        return Err("类型 key/label 不能为空".into());
+    }
+    let existing: Option<(String, i64)> = conn
+        .query_row(
+            "SELECT id, sort_order FROM context_types WHERE project_id=?1 AND key=?2",
+            params![project_id, key],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?;
+    if let Some((id, sort_order)) = existing {
+        conn.execute(
+            "UPDATE context_types SET label=?1, icon=?2, color=?3 WHERE id=?4",
+            params![label, input.icon, input.color, id],
+        )
+        .map_err(|e| e.to_string())?;
+        touch_project(&conn, &project_id)?;
+        return Ok(ContextTypeDef {
+            id,
+            key: key.to_string(),
+            label: label.to_string(),
+            icon: input.icon,
+            color: input.color,
+            sort_order,
+        });
+    }
+    let sort_order: i64 = conn
+        .query_row(
+            "SELECT COALESCE(MAX(sort_order), -1) + 1 FROM context_types WHERE project_id=?1",
+            params![project_id],
+            |row| row.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    let id = Uuid::new_v4().to_string();
+    conn.execute(
+        "INSERT INTO context_types (id, project_id, key, label, icon, color, sort_order)
+         VALUES (?1,?2,?3,?4,?5,?6,?7)",
+        params![id, project_id, key, label, input.icon, input.color, sort_order],
+    )
+    .map_err(|e| e.to_string())?;
+    touch_project(&conn, &project_id)?;
+    Ok(ContextTypeDef {
+        id,
+        key: key.to_string(),
+        label: label.to_string(),
+        icon: input.icon,
+        color: input.color,
+        sort_order,
+    })
+}
+
+#[tauri::command]
+pub fn rename_context_type(
+    project_id: String,
+    key: String,
+    new_key: Option<String>,
+    new_label: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<ContextTypeDef, String> {
+    let conn = open_projects_db(&state)?;
+    let mut stmt_row = conn
+        .query_row(
+            "SELECT id, key, label, icon, color, sort_order FROM context_types
+             WHERE project_id=?1 AND key=?2",
+            params![project_id, key],
+            |row| {
+                Ok(ContextTypeDef {
+                    id: row.get(0)?,
+                    key: row.get(1)?,
+                    label: row.get(2)?,
+                    icon: row.get(3)?,
+                    color: row.get(4)?,
+                    sort_order: row.get(5)?,
+                })
+            },
+        )
+        .map_err(|_| format!("类型不存在: {key}"))?;
+    if let Some(nk) = new_key {
+        let nk = nk.trim().to_string();
+        if nk.is_empty() {
+            return Err("新 key 不能为空".into());
+        }
+        if nk != stmt_row.key {
+            conn.execute(
+                "UPDATE context_items SET type_key=?1 WHERE project_id=?2 AND type_key=?3",
+                params![nk, project_id, stmt_row.key],
+            )
+            .map_err(|e| e.to_string())?;
+            stmt_row.key = nk;
+        }
+    }
+    if let Some(nl) = new_label {
+        let nl = nl.trim().to_string();
+        if nl.is_empty() {
+            return Err("新 label 不能为空".into());
+        }
+        stmt_row.label = nl;
+    }
+    conn.execute(
+        "UPDATE context_types SET key=?1, label=?2 WHERE id=?3",
+        params![stmt_row.key, stmt_row.label, stmt_row.id],
+    )
+    .map_err(|e| e.to_string())?;
+    touch_project(&conn, &project_id)?;
+    Ok(stmt_row)
+}
+
+#[tauri::command]
+pub fn delete_context_type(
+    project_id: String,
+    key: String,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let conn = open_projects_db(&state)?;
+    let n = conn
+        .execute(
+            "DELETE FROM context_types WHERE project_id=?1 AND key=?2",
+            params![project_id, key],
+        )
+        .map_err(|e| e.to_string())?;
+    if n == 0 {
+        return Err(format!("类型不存在: {key}"));
+    }
+    // 保留已有卡片，仅去掉类型定义；前端可显示为未知类型
+    touch_project(&conn, &project_id)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn create_context_item(
+    project_id: String,
+    input: CreateContextItemInput,
+    state: State<'_, AppState>,
+) -> Result<ContextItem, String> {
+    let conn = open_projects_db(&state)?;
+    let _ = load_project(&conn, &project_id)?;
+    let title = input.title.trim();
+    if title.is_empty() {
+        return Err("上下文标题不能为空".into());
+    }
+    let id = Uuid::new_v4().to_string();
+    let now = now_iso();
+    conn.execute(
+        "INSERT INTO context_items
+         (id, project_id, type_key, title, content, tags, status, cover_path, source_material_ids, created_at, updated_at)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?10)",
+        params![
+            id,
+            project_id,
+            input.type_key,
+            title,
+            input.content,
+            tags_to_json(&input.tags),
+            input.status,
+            input.cover_path,
+            tags_to_json(&input.source_material_ids),
+            now,
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+    replace_context_nodes(&conn, &id, &input.linked_node_ids)?;
+    touch_project(&conn, &project_id)?;
+    Ok(ContextItem {
+        id,
+        type_key: input.type_key,
+        title: title.to_string(),
+        content: input.content,
+        tags: input.tags,
+        status: input.status,
+        cover_path: input.cover_path,
+        source_material_ids: input.source_material_ids,
+        linked_node_ids: input.linked_node_ids,
+        created_at: now.clone(),
+        updated_at: now,
+    })
+}
+
+#[tauri::command]
+pub fn update_context_item(
+    project_id: String,
+    item_id: String,
+    input: UpdateContextItemInput,
+    state: State<'_, AppState>,
+) -> Result<ContextItem, String> {
+    let conn = open_projects_db(&state)?;
+    let mut items = load_context_items(&conn, &project_id)?;
+    let item = items
+        .iter_mut()
+        .find(|i| i.id == item_id)
+        .ok_or_else(|| format!("上下文不存在: {item_id}"))?;
+    if let Some(v) = input.type_key {
+        item.type_key = v;
+    }
+    if let Some(v) = input.title {
+        let t = v.trim();
+        if t.is_empty() {
+            return Err("上下文标题不能为空".into());
+        }
+        item.title = t.to_string();
+    }
+    if let Some(v) = input.content {
+        item.content = v;
+    }
+    if let Some(v) = input.tags {
+        item.tags = v;
+    }
+    if let Some(v) = input.status {
+        item.status = v;
+    }
+    if let Some(v) = input.cover_path {
+        item.cover_path = v;
+    }
+    if let Some(v) = input.source_material_ids {
+        item.source_material_ids = v;
+    }
+    if let Some(v) = input.linked_node_ids {
+        item.linked_node_ids = v;
+    }
+    item.updated_at = now_iso();
+    conn.execute(
+        "UPDATE context_items SET type_key=?1, title=?2, content=?3, tags=?4, status=?5, cover_path=?6, source_material_ids=?7, updated_at=?8 WHERE id=?9 AND project_id=?10",
+        params![
+            item.type_key,
+            item.title,
+            item.content,
+            tags_to_json(&item.tags),
+            item.status,
+            item.cover_path,
+            tags_to_json(&item.source_material_ids),
+            item.updated_at,
+            item_id,
+            project_id,
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+    replace_context_nodes(&conn, &item_id, &item.linked_node_ids)?;
+    touch_project(&conn, &project_id)?;
+    Ok(item.clone())
+}
+
+#[tauri::command]
+pub fn delete_context_item(
+    project_id: String,
+    item_id: String,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let conn = open_projects_db(&state)?;
+    let n = conn
+        .execute(
+            "DELETE FROM context_items WHERE id=?1 AND project_id=?2",
+            params![item_id, project_id],
+        )
+        .map_err(|e| e.to_string())?;
+    if n == 0 {
+        return Err(format!("上下文不存在: {item_id}"));
+    }
+    touch_project(&conn, &project_id)?;
+    Ok(())
+}
+
+// ── Commands: materials ──────────────────────────────────────────────────────
+
+#[tauri::command]
+pub fn add_note_material(
+    project_id: String,
+    input: AddNoteMaterialInput,
+    state: State<'_, AppState>,
+) -> Result<MaterialItem, String> {
+    let conn = open_projects_db(&state)?;
+    let _ = load_project(&conn, &project_id)?;
+    let note_path = input.note_path.trim();
+    if note_path.is_empty() {
+        return Err("笔记路径不能为空".into());
+    }
+    let title = input
+        .title
+        .unwrap_or_else(|| {
+            Path::new(note_path)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or(note_path)
+                .to_string()
+        });
+    let id = Uuid::new_v4().to_string();
+    let now = now_iso();
+    conn.execute(
+        "INSERT INTO materials
+         (id, project_id, source_type, title, ref_path, tags, cite_status, created_at, updated_at)
+         VALUES (?1,?2,'note',?3,?4,?5,'unread',?6,?6)",
+        params![id, project_id, title, note_path, tags_to_json(&input.tags), now],
+    )
+    .map_err(|e| e.to_string())?;
+    replace_material_nodes(&conn, &id, &input.linked_node_ids)?;
+    touch_project(&conn, &project_id)?;
+    Ok(MaterialItem {
+        id,
+        source_type: "note".into(),
+        title,
+        ref_path: Some(note_path.to_string()),
+        url: None,
+        tags: input.tags,
+        cite_status: "unread".into(),
+        file_size: None,
+        linked_node_ids: input.linked_node_ids,
+        created_at: now.clone(),
+        updated_at: now,
+    })
+}
+
+#[tauri::command]
+pub fn import_project_material(
+    project_id: String,
+    input: ImportMaterialInput,
+    state: State<'_, AppState>,
+) -> Result<MaterialItem, String> {
+    let source = PathBuf::from(&input.source_path);
+    if !source.is_file() {
+        return Err(format!("源文件不存在: {}", input.source_path));
+    }
+    let mut file = fs::File::open(&source).map_err(|e| format!("打开源文件失败: {e}"))?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)
+        .map_err(|e| format!("读取源文件失败: {e}"))?;
+    let digest = format!("{:x}", Sha256::digest(&bytes));
+    let short = &digest[..8.min(digest.len())];
+    let original_name = source
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("material.bin");
+    let safe_name = sanitize_filename(original_name);
+    let dest_name = format!("{short}-{safe_name}");
+    let dest_dir = materials_dir(&state, &project_id);
+    fs::create_dir_all(&dest_dir).map_err(|e| format!("创建材料目录失败: {e}"))?;
+    let dest_path = dest_dir.join(&dest_name);
+    if !dest_path.exists() {
+        fs::write(&dest_path, &bytes).map_err(|e| format!("写入材料失败: {e}"))?;
+    }
+    let rel_path = format!(".inknote/materials/{project_id}/{dest_name}");
+    let source_type = guess_source_type(&source).to_string();
+    let title = input.title.unwrap_or_else(|| {
+        Path::new(original_name)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or(original_name)
+            .to_string()
+    });
+    let file_size = bytes.len() as i64;
+    let conn = open_projects_db(&state)?;
+    let _ = load_project(&conn, &project_id)?;
+    let id = Uuid::new_v4().to_string();
+    let now = now_iso();
+    conn.execute(
+        "INSERT INTO materials
+         (id, project_id, source_type, title, ref_path, tags, cite_status, file_size, created_at, updated_at)
+         VALUES (?1,?2,?3,?4,?5,?6,'unread',?7,?8,?8)",
+        params![
+            id,
+            project_id,
+            source_type,
+            title,
+            rel_path,
+            tags_to_json(&input.tags),
+            file_size,
+            now,
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+    replace_material_nodes(&conn, &id, &input.linked_node_ids)?;
+    touch_project(&conn, &project_id)?;
+    Ok(MaterialItem {
+        id,
+        source_type,
+        title,
+        ref_path: Some(rel_path),
+        url: None,
+        tags: input.tags,
+        cite_status: "unread".into(),
+        file_size: Some(file_size),
+        linked_node_ids: input.linked_node_ids,
+        created_at: now.clone(),
+        updated_at: now,
+    })
+}
+
+#[tauri::command]
+pub fn update_material(
+    project_id: String,
+    material_id: String,
+    input: UpdateMaterialInput,
+    state: State<'_, AppState>,
+) -> Result<MaterialItem, String> {
+    let conn = open_projects_db(&state)?;
+    let mut items = load_materials(&conn, &project_id)?;
+    let item = items
+        .iter_mut()
+        .find(|m| m.id == material_id)
+        .ok_or_else(|| format!("材料不存在: {material_id}"))?;
+    if let Some(v) = input.title {
+        let t = v.trim();
+        if t.is_empty() {
+            return Err("材料标题不能为空".into());
+        }
+        item.title = t.to_string();
+    }
+    if let Some(v) = input.tags {
+        item.tags = v;
+    }
+    if let Some(v) = input.cite_status {
+        item.cite_status = v;
+    }
+    if let Some(v) = input.linked_node_ids {
+        item.linked_node_ids = v;
+    }
+    item.updated_at = now_iso();
+    conn.execute(
+        "UPDATE materials SET title=?1, tags=?2, cite_status=?3, updated_at=?4
+         WHERE id=?5 AND project_id=?6",
+        params![
+            item.title,
+            tags_to_json(&item.tags),
+            item.cite_status,
+            item.updated_at,
+            material_id,
+            project_id,
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+    replace_material_nodes(&conn, &material_id, &item.linked_node_ids)?;
+    touch_project(&conn, &project_id)?;
+    Ok(item.clone())
+}
+
+#[tauri::command]
+pub fn delete_material(
+    project_id: String,
+    material_id: String,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let conn = open_projects_db(&state)?;
+    let item = load_materials(&conn, &project_id)?
+        .into_iter()
+        .find(|m| m.id == material_id)
+        .ok_or_else(|| format!("材料不存在: {material_id}"))?;
+    conn.execute(
+        "DELETE FROM materials WHERE id=?1 AND project_id=?2",
+        params![material_id, project_id],
+    )
+    .map_err(|e| e.to_string())?;
+    // 仅删除外部导入文件，不删 vault 笔记
+    if item.source_type != "note" {
+        if let Some(ref_path) = item.ref_path {
+            if ref_path.starts_with(".inknote/materials/") {
+                let vault = state.vault.lock().unwrap();
+                let full = vault.fs.notes_dir.join(&ref_path);
+                let _ = fs::remove_file(full);
+            }
+        }
+    }
+    touch_project(&conn, &project_id)?;
+    Ok(())
+}
+
+// ── Commands: tasks / milestones ─────────────────────────────────────────────
+
+#[tauri::command]
+pub fn create_project_task(
+    project_id: String,
+    input: CreateTaskInput,
+    state: State<'_, AppState>,
+) -> Result<ProjectTask, String> {
+    let conn = open_projects_db(&state)?;
+    let _ = load_project(&conn, &project_id)?;
+    let title = input.title.trim();
+    if title.is_empty() {
+        return Err("任务标题不能为空".into());
+    }
+    let id = Uuid::new_v4().to_string();
+    let now = now_iso();
+    let checklist_json =
+        serde_json::to_string(&input.checklist).unwrap_or_else(|_| "[]".into());
+    conn.execute(
+        "INSERT INTO tasks
+         (id, project_id, title, description, status, priority, due_at, checklist, created_at, updated_at)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?9)",
+        params![
+            id,
+            project_id,
+            title,
+            input.description,
+            input.status,
+            input.priority,
+            input.due_at,
+            checklist_json,
+            now,
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+    replace_task_links(&conn, &id, &input.links)?;
+    touch_project(&conn, &project_id)?;
+    Ok(ProjectTask {
+        id,
+        title: title.to_string(),
+        description: input.description,
+        status: input.status,
+        priority: input.priority,
+        due_at: input.due_at,
+        plan_run_id: None,
+        checklist: input.checklist,
+        links: input.links,
+        created_at: now.clone(),
+        updated_at: now,
+    })
+}
+
+#[tauri::command]
+pub fn update_project_task(
+    project_id: String,
+    task_id: String,
+    input: UpdateTaskInput,
+    state: State<'_, AppState>,
+) -> Result<ProjectTask, String> {
+    let conn = open_projects_db(&state)?;
+    let mut tasks = load_tasks(&conn, &project_id)?;
+    let task = tasks
+        .iter_mut()
+        .find(|t| t.id == task_id)
+        .ok_or_else(|| format!("任务不存在: {task_id}"))?;
+    if let Some(v) = input.title {
+        let t = v.trim();
+        if t.is_empty() {
+            return Err("任务标题不能为空".into());
+        }
+        task.title = t.to_string();
+    }
+    if let Some(v) = input.description {
+        task.description = v;
+    }
+    let status_to_done = matches!(input.status.as_deref(), Some("done"));
+    if let Some(v) = input.status {
+        task.status = v;
+    }
+    if let Some(v) = input.priority {
+        task.priority = v;
+    }
+    if let Some(v) = input.due_at {
+        task.due_at = v;
+    }
+    if let Some(v) = input.plan_run_id {
+        task.plan_run_id = v;
+    }
+    if let Some(v) = input.checklist {
+        task.checklist = v;
+    }
+    if let Some(v) = input.links {
+        task.links = v;
+    }
+    task.updated_at = now_iso();
+    let checklist_json =
+        serde_json::to_string(&task.checklist).unwrap_or_else(|_| "[]".into());
+    conn.execute(
+        "UPDATE tasks SET title=?1, description=?2, status=?3, priority=?4, due_at=?5,
+         plan_run_id=?6, checklist=?7, updated_at=?8 WHERE id=?9 AND project_id=?10",
+        params![
+            task.title,
+            task.description,
+            task.status,
+            task.priority,
+            task.due_at,
+            task.plan_run_id,
+            checklist_json,
+            task.updated_at,
+            task_id,
+            project_id,
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+    replace_task_links(&conn, &task_id, &task.links)?;
+    if status_to_done {
+        let _ = conn.execute(
+            "UPDATE delegation_grants SET status='revoked', revoked_at=?1
+             WHERE project_id=?2 AND task_id=?3 AND status='active'",
+            params![now_iso(), project_id, task_id],
+        );
+    }
+    touch_project(&conn, &project_id)?;
+    Ok(task.clone())
+}
+
+#[tauri::command]
+pub fn delete_project_task(
+    project_id: String,
+    task_id: String,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let conn = open_projects_db(&state)?;
+    let n = conn
+        .execute(
+            "DELETE FROM tasks WHERE id=?1 AND project_id=?2",
+            params![task_id, project_id],
+        )
+        .map_err(|e| e.to_string())?;
+    if n == 0 {
+        return Err(format!("任务不存在: {task_id}"));
+    }
+    touch_project(&conn, &project_id)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn create_milestone(
+    project_id: String,
+    title: String,
+    description: Option<String>,
+    due_at: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<Milestone, String> {
+    let conn = open_projects_db(&state)?;
+    let _ = load_project(&conn, &project_id)?;
+    let title = title.trim();
+    if title.is_empty() {
+        return Err("里程碑标题不能为空".into());
+    }
+    let sort_order: i64 = conn
+        .query_row(
+            "SELECT COALESCE(MAX(sort_order), -1) + 1 FROM milestones WHERE project_id=?1",
+            params![project_id],
+            |row| row.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    let id = Uuid::new_v4().to_string();
+    let now = now_iso();
+    let description = description.unwrap_or_default();
+    conn.execute(
+        "INSERT INTO milestones
+         (id, project_id, title, description, status, due_at, sort_order, created_at, updated_at)
+         VALUES (?1,?2,?3,?4,'pending',?5,?6,?7,?7)",
+        params![id, project_id, title, description, due_at, sort_order, now],
+    )
+    .map_err(|e| e.to_string())?;
+    touch_project(&conn, &project_id)?;
+    Ok(Milestone {
+        id,
+        title: title.to_string(),
+        description,
+        status: "pending".into(),
+        due_at,
+        sort_order,
+        created_at: now.clone(),
+        updated_at: now,
+    })
+}
+
+#[tauri::command]
+pub fn update_milestone(
+    project_id: String,
+    milestone_id: String,
+    input: UpdateMilestoneInput,
+    state: State<'_, AppState>,
+) -> Result<Milestone, String> {
+    let conn = open_projects_db(&state)?;
+    let mut milestones = load_milestones(&conn, &project_id)?;
+    let milestone = milestones
+        .iter_mut()
+        .find(|milestone| milestone.id == milestone_id)
+        .ok_or_else(|| format!("里程碑不存在: {milestone_id}"))?;
+    if let Some(title) = input.title {
+        let title = title.trim();
+        if title.is_empty() {
+            return Err("里程碑标题不能为空".into());
+        }
+        milestone.title = title.to_string();
+    }
+    if let Some(description) = input.description {
+        milestone.description = description;
+    }
+    if let Some(status) = input.status {
+        milestone.status = status;
+    }
+    if let Some(due_at) = input.due_at {
+        milestone.due_at = due_at;
+    }
+    milestone.updated_at = now_iso();
+    conn.execute(
+        "UPDATE milestones SET title=?1, description=?2, status=?3, due_at=?4, updated_at=?5
+         WHERE id=?6 AND project_id=?7",
+        params![
+            milestone.title,
+            milestone.description,
+            milestone.status,
+            milestone.due_at,
+            milestone.updated_at,
+            milestone_id,
+            project_id,
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+    touch_project(&conn, &project_id)?;
+    Ok(milestone.clone())
+}
+
+#[tauri::command]
+pub fn delete_milestone(
+    project_id: String,
+    milestone_id: String,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let conn = open_projects_db(&state)?;
+    let affected = conn
+        .execute(
+            "DELETE FROM milestones WHERE id=?1 AND project_id=?2",
+            params![milestone_id, project_id],
+        )
+        .map_err(|e| e.to_string())?;
+    if affected == 0 {
+        return Err(format!("里程碑不存在: {milestone_id}"));
+    }
+    touch_project(&conn, &project_id)?;
+    Ok(())
+}
+
+// ── Tests ────────────────────────────────────────────────────────────────────
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rusqlite::Connection;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+
+    fn open_mem() -> Connection {
+        let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+        // 独立临时文件，避免并行测试互相干扰
+        let path = std::env::temp_dir().join(format!("inknote-projects-test-{n}.db"));
+        let _ = fs::remove_file(&path);
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch("PRAGMA foreign_keys=ON; PRAGMA journal_mode=DELETE;")
+            .unwrap();
+        migrate(&conn).unwrap();
+        conn
+    }
+
+    #[test]
+    fn migrate_and_create_novel_shape() {
+        let conn = open_mem();
+        let seed = template_seed("novel", "zh-CN");
+        let id = "p1".to_string();
+        let now = now_iso();
+        conn.execute(
+            "INSERT INTO projects (id, title, kind, goal, audience, status, stage, description, target_scale, created_at, updated_at)
+             VALUES (?1,'雾港纪事','novel','','','active',?2,'','',?3,?3)",
+            params![id, seed.stage, now],
+        )
+        .unwrap();
+        for (i, (key, label)) in seed.context_types.iter().enumerate() {
+            conn.execute(
+                "INSERT INTO context_types (id, project_id, key, label, sort_order) VALUES (?1,?2,?3,?4,?5)",
+                params![format!("ct{i}"), id, key, label, i as i64],
+            )
+            .unwrap();
+        }
+        let mut node_ids: Vec<String> = vec![];
+        for (i, (title, parent_idx)) in seed.nodes.iter().enumerate() {
+            let nid = format!("n{i}");
+            let parent = if *parent_idx >= 0 {
+                Some(node_ids[*parent_idx as usize].clone())
+            } else {
+                None
+            };
+            conn.execute(
+                "INSERT INTO deliverable_nodes (id, project_id, parent_id, title, status, sort_order, created_at, updated_at)
+                 VALUES (?1,?2,?3,?4,'planning',?5,?6,?6)",
+                params![nid, id, parent, title, i as i64, now],
+            )
+            .unwrap();
+            node_ids.push(format!("n{i}"));
+        }
+        let types = load_context_types(&conn, &id).unwrap();
+        assert_eq!(types.len(), 6);
+        assert_eq!(types[0].key, "character");
+        assert_eq!(types[0].label, "角色");
+        let tree = build_tree(load_flat_nodes(&conn, &id).unwrap());
+        assert_eq!(tree.len(), 2);
+        assert_eq!(tree[0].title, "第一部");
+        assert_eq!(tree[0].children.len(), 2);
+        assert_eq!(tree[0].children[0].title, "第一章");
+
+        let en = template_seed("novel", "en-US");
+        assert_eq!(en.context_types[0].1, "Character");
+        assert_eq!(en.nodes[0].0, "Part 1");
+    }
+
+    #[test]
+    fn material_note_and_task_links() {
+        let conn = open_mem();
+        let now = now_iso();
+        conn.execute(
+            "INSERT INTO projects (id, title, kind, goal, audience, status, stage, description, target_scale, created_at, updated_at)
+             VALUES ('p1','t','blank','','','active','','','',?1,?1)",
+            params![now],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO deliverable_nodes (id, project_id, title, status, sort_order, created_at, updated_at)
+             VALUES ('n1','p1','章','planning',0,?1,?1)",
+            params![now],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO materials (id, project_id, source_type, title, ref_path, tags, cite_status, created_at, updated_at)
+             VALUES ('m1','p1','note','笔记','a.md','[\"x\"]','unread',?1,?1)",
+            params![now],
+        )
+        .unwrap();
+        replace_material_nodes(&conn, "m1", &["n1".into()]).unwrap();
+        let mats = load_materials(&conn, "p1").unwrap();
+        assert_eq!(mats[0].linked_node_ids, vec!["n1".to_string()]);
+        assert_eq!(mats[0].tags, vec!["x".to_string()]);
+
+        conn.execute(
+            "INSERT INTO tasks (id, project_id, title, description, status, priority, checklist, created_at, updated_at)
+             VALUES ('t1','p1','任务','','todo',10,'[]',?1,?1)",
+            params![now],
+        )
+        .unwrap();
+        replace_task_links(
+            &conn,
+            "t1",
+            &[TaskLink {
+                link_type: "deliverable".into(),
+                target_id: "n1".into(),
+                block_ref: None,
+            }],
+        )
+        .unwrap();
+        let tasks = load_tasks(&conn, "p1").unwrap();
+        assert_eq!(tasks[0].links[0].target_id, "n1");
+
+        conn.execute(
+            "INSERT INTO context_items
+             (id, project_id, type_key, title, content, tags, status, cover_path, source_material_ids, created_at, updated_at)
+             VALUES ('c1','p1','character','主角','人物摘要','[\"核心\"]','confirmed','assets/hero.png','[\"m1\"]',?1,?1)",
+            params![now],
+        )
+        .unwrap();
+        replace_context_nodes(&conn, "c1", &["n1".into()]).unwrap();
+        let contexts = load_context_items(&conn, "p1").unwrap();
+        assert_eq!(contexts[0].cover_path.as_deref(), Some("assets/hero.png"));
+        assert_eq!(contexts[0].source_material_ids, vec!["m1".to_string()]);
+        assert_eq!(contexts[0].linked_node_ids, vec!["n1".to_string()]);
+    }
+
+    #[test]
+    fn context_rich_fields_migrate_existing_database() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE context_items (
+                id TEXT PRIMARY KEY,
+                project_id TEXT NOT NULL,
+                type_key TEXT NOT NULL,
+                title TEXT NOT NULL,
+                content TEXT NOT NULL DEFAULT '',
+                tags TEXT NOT NULL DEFAULT '[]',
+                status TEXT NOT NULL DEFAULT 'confirmed',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );",
+        )
+        .unwrap();
+        migrate(&conn).unwrap();
+        let columns = conn
+            .prepare("PRAGMA table_info(context_items)")
+            .unwrap()
+            .query_map([], |row| row.get::<_, String>(1))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert!(columns.iter().any(|name| name == "cover_path"));
+        assert!(columns.iter().any(|name| name == "source_material_ids"));
+    }
+}
+
+#[tauri::command]
+pub fn create_project_whiteboard(
+    project_id: String,
+    input: CreateWhiteboardInput,
+    state: State<'_, AppState>,
+) -> Result<Whiteboard, String> {
+    let conn = open_projects_db(&state)?;
+    let id = Uuid::new_v4().to_string();
+    let now = now_iso();
+    let template = input.template.clone().unwrap_or_else(|| "blank".to_string());
+    
+    // Preset mindmap or swimlane content
+    let content = if template == "mindmap" {
+        r##"{"cells":[{"id":"root-node","shape":"rect","position":{"x":350,"y":250},"size":{"width":140,"height":45},"attrs":{"body":{"fill":"#5F95FF","stroke":"#5F95FF","rx":6,"ry":6},"rect":{"rx":6,"ry":6},"text":{"text":"中心主题","fill":"#ffffff","fontSize":14}}}]}"##
+    } else if template == "swimlane" {
+        r##"{"cells":[{"id":"lane-1","shape":"swimlane-node","position":{"x":100,"y":100},"size":{"width":220,"height":600},"zIndex":0,"data":{"title":"员工"}},{"id":"lane-2","shape":"swimlane-node","position":{"x":340,"y":100},"size":{"width":220,"height":600},"zIndex":0,"data":{"title":"系统"}},{"id":"lane-3","shape":"swimlane-node","position":{"x":580,"y":100},"size":{"width":220,"height":600},"zIndex":0,"data":{"title":"直属领导"}}]}"##
+    } else {
+        "{}"
+    };
+    
+    let desc = input.description.unwrap_or_default();
+
+    conn.execute(
+        "INSERT INTO whiteboards (id, project_id, name, description, content, template, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![id, project_id, input.name, desc, content, template, now, now],
+    )
+    .map_err(|e| e.to_string())?;
+
+    touch_project(&conn, &project_id)?;
+
+    Ok(Whiteboard {
+        id,
+        project_id,
+        name: input.name,
+        description: desc,
+        content: content.to_string(),
+        template,
+        created_at: now.clone(),
+        updated_at: now,
+    })
+}
+
+#[tauri::command]
+pub fn update_project_whiteboard(
+    project_id: String,
+    whiteboard_id: String,
+    input: UpdateWhiteboardInput,
+    state: State<'_, AppState>,
+) -> Result<Whiteboard, String> {
+    let conn = open_projects_db(&state)?;
+    let now = now_iso();
+
+    let mut sql = String::from("UPDATE whiteboards SET updated_at=?1");
+    let mut params_vec: Vec<Box<dyn rusqlite::ToSql>> = vec![Box::new(now.clone())];
+    let mut param_idx = 2;
+
+    if let Some(n) = input.name {
+        sql.push_str(&format!(", name=?{}", param_idx));
+        params_vec.push(Box::new(n.clone()));
+        param_idx += 1;
+    }
+    if let Some(d) = input.description {
+        sql.push_str(&format!(", description=?{}", param_idx));
+        params_vec.push(Box::new(d.clone()));
+        param_idx += 1;
+    }
+    if let Some(c) = input.content {
+        sql.push_str(&format!(", content=?{}", param_idx));
+        params_vec.push(Box::new(c.clone()));
+        param_idx += 1;
+    }
+
+    sql.push_str(&format!(" WHERE id=?{} AND project_id=?{}", param_idx, param_idx + 1));
+    params_vec.push(Box::new(whiteboard_id.clone()));
+    params_vec.push(Box::new(project_id.clone()));
+
+    let refs: Vec<&dyn rusqlite::ToSql> = params_vec.iter().map(|b| b.as_ref()).collect();
+
+    let updated = conn.execute(&sql, refs.as_slice()).map_err(|e| e.to_string())?;
+    if updated == 0 {
+        return Err("Whiteboard not found".into());
+    }
+
+    touch_project(&conn, &project_id)?;
+
+    let mut stmt = conn
+        .prepare("SELECT id, project_id, name, description, content, template, created_at, updated_at FROM whiteboards WHERE id=?1")
+        .map_err(|e| e.to_string())?;
+    let wb = stmt
+        .query_row(params![whiteboard_id], |row| {
+            Ok(Whiteboard {
+                id: row.get(0)?,
+                project_id: row.get(1)?,
+                name: row.get(2)?,
+                description: row.get(3)?,
+                content: row.get(4)?,
+                template: row.get(5)?,
+                created_at: row.get(6)?,
+                updated_at: row.get(7)?,
+            })
+        })
+        .map_err(|e| e.to_string())?;
+
+    Ok(wb)
+}
+
+#[tauri::command]
+pub fn delete_project_whiteboard(
+    project_id: String,
+    whiteboard_id: String,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let conn = open_projects_db(&state)?;
+    conn.execute(
+        "DELETE FROM whiteboards WHERE id=?1 AND project_id=?2",
+        params![whiteboard_id, project_id],
+    )
+    .map_err(|e| e.to_string())?;
+    touch_project(&conn, &project_id)?;
+    Ok(())
+}

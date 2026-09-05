@@ -1,0 +1,280 @@
+import { invoke } from "@tauri-apps/api/core";
+import type { TFunction } from "../../i18n";
+import { postSidecar, resolveSidecarPort } from "../../lib/sidecar";
+import type {
+  ConversationProjectScope,
+  ConvMeta,
+  Message,
+  ProjectFocusScope,
+} from "./types";
+
+// ── 对话历史 — Tauri 文件系统（{vault}/.inknote/agent-history/） ─────────
+
+// 模块级缓存，供 HistoryPanel 的 useState 初始化器同步读取
+let _indexCache: ConvMeta[] = [];
+
+export function getConvIndexSync(): ConvMeta[] {
+  return _indexCache;
+}
+
+export async function refreshConvIndex(): Promise<ConvMeta[]> {
+  try {
+    _indexCache = await invoke<ConvMeta[]>("list_convs");
+  } catch {
+    _indexCache = [];
+  }
+  emitConvIndexChanged();
+  return _indexCache;
+}
+
+// ── 工具函数 ─────────────────────────────────────────────────────────
+
+function emitConvIndexChanged() {
+  window.dispatchEvent(new CustomEvent("inknote:conv-index-changed"));
+}
+
+export function makeWelcomeMsg(t: TFunction): Message {
+  return { role: "assistant", content: t("agent.welcome") };
+}
+
+export function toSidecarChatHistory(messages: Message[]) {
+  const firstUser = messages.findIndex((message) => message.role === "user");
+  if (firstUser < 0) return [];
+  return messages.slice(firstUser)
+    .filter((message) => message.role === "user" || message.role === "assistant")
+    .map((message) => ({
+      role: message.role as "user" | "assistant",
+      content: message.content,
+      thought: message.thought,
+      deep_analysis: (message.deepAnalysis ?? []).slice(-3).map((run) => ({
+        run_id: run.runId,
+        method: run.method,
+        method_display_name: run.methodDisplayName,
+        status: run.status,
+        summary: run.summary,
+        unresolved_questions: (run.unresolvedQuestions ?? []).slice(0, 20),
+        stages: run.stages.slice(0, 10).map((stage) => ({
+          id: stage.id,
+          title: stage.title,
+          status: stage.status,
+          summary: stage.summary,
+          evidence_refs: (stage.evidenceRefs ?? []).slice(0, 20),
+          assumptions: (stage.assumptions ?? []).slice(0, 20),
+          unknowns: (stage.unknowns ?? []).slice(0, 20),
+        })),
+      })),
+      mentions: message.mentions ?? [],
+      attachments: (message.attachments ?? []).map((attachment) => ({
+        path: attachment.path,
+        name: attachment.name,
+        mime_type: attachment.mimeType,
+      })),
+    }));
+}
+
+export function genId(): string {
+  return crypto.randomUUID();
+}
+
+export async function loadConvMessages(id: string): Promise<Message[]> {
+  try {
+    const raw = await invoke<string>("load_conv", { id });
+    return JSON.parse(raw) as Message[];
+  } catch {
+    return [];
+  }
+}
+
+function fallbackTitle(messages: Message[], defaultTitle: string): string {
+  const firstUser = messages.find((m) => m.role === "user");
+  if (!firstUser) return defaultTitle;
+  return firstUser.content.slice(0, 30) + (firstUser.content.length > 30 ? "…" : "");
+}
+
+const titleRequests = new Set<string>();
+
+async function requestGeneratedTitle(id: string, messages: Message[]) {
+  if (titleRequests.has(id)) return;
+  const history = messages
+    .filter((m) => m.role === "user" || m.role === "assistant")
+    .map((m) => ({ role: m.role, content: m.content }));
+  if (!history.some((m) => m.role === "user")) return;
+
+  titleRequests.add(id);
+  try {
+    const port = await resolveSidecarPort();
+    const response = await postSidecar(port, "/chat/title", { messages: history });
+    if (!response.ok) return;
+    const data = (await response.json()) as { title?: unknown };
+    if (typeof data.title === "string") {
+      await updateConvTitle(id, data.title);
+    }
+  } catch {
+    // 标题生成是体验增强，失败时保留 saveConv 写入的 fallback 标题。
+  } finally {
+    titleRequests.delete(id);
+  }
+}
+
+// ── 核心 CRUD ────────────────────────────────────────────────────────
+
+export async function saveConv(id: string, messages: Message[], defaultTitle: string) {
+  const userMsgs = messages.filter((m) => m.role === "user");
+  if (userMsgs.length === 0) return;
+
+  const toSave = messages.map((m) => ({ ...m, streaming: false }));
+
+  const existing = _indexCache.find((c) => c.id === id);
+  const now = Date.now();
+  const title = existing?.titleGenerated
+    ? existing.title
+    : fallbackTitle(messages, defaultTitle);
+  const shouldGenerateTitle = !existing?.titleGenerated;
+
+  try {
+    await invoke("save_conv", {
+      id,
+      title,
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+      titleGenerated: existing?.titleGenerated ?? false,
+      compressed: existing?.compressed ?? false,
+      messagesJson: JSON.stringify(toSave),
+    });
+    await refreshConvIndex();
+  } catch (e) {
+    console.error("saveConv failed:", e);
+    return;
+  }
+
+  if (shouldGenerateTitle) {
+    void requestGeneratedTitle(id, toSave);
+  }
+}
+
+export async function updateConvTitle(id: string, title: string) {
+  const cleanTitle = title.trim();
+  if (!cleanTitle) return;
+  try {
+    await invoke("update_conv_title", { id, title: cleanTitle });
+    await refreshConvIndex();
+  } catch (e) {
+    console.error("updateConvTitle failed:", e);
+  }
+}
+
+export async function markConvCompressed(id: string) {
+  try {
+    await invoke("mark_conv_compressed", { id });
+    await refreshConvIndex();
+  } catch (e) {
+    console.error("markConvCompressed failed:", e);
+  }
+}
+
+export async function deleteConv(id: string) {
+  try {
+    await invoke("delete_conv", { id });
+    _indexCache = _indexCache.filter((c) => c.id !== id);
+    emitConvIndexChanged();
+  } catch (e) {
+    console.error("deleteConv failed:", e);
+  }
+}
+
+export async function bindConversationProject(
+  id: string,
+  projectId: string,
+  focus?: ProjectFocusScope | null,
+): Promise<ConvMeta> {
+  const entry = await invoke<ConvMeta>("bind_conversation_project", {
+    id,
+    projectId,
+    focus: focus ?? null,
+  });
+  await refreshConvIndex();
+  return entry;
+}
+
+export async function unbindConversationProject(id: string): Promise<ConvMeta> {
+  const entry = await invoke<ConvMeta>("unbind_conversation_project", { id });
+  await refreshConvIndex();
+  return entry;
+}
+
+export async function updateConversationProjectFocus(
+  id: string,
+  focus: ProjectFocusScope,
+): Promise<ProjectFocusScope> {
+  const next = await invoke<ProjectFocusScope>("update_conversation_project_focus", {
+    id,
+    focus,
+  });
+  await refreshConvIndex();
+  return next;
+}
+
+export async function getConversationProjectScope(
+  id: string,
+): Promise<ConversationProjectScope> {
+  return invoke<ConversationProjectScope>("get_conversation_project_scope", { id });
+}
+
+/** 当前 vault 内绑定到指定项目的最近对话（按 updatedAt） */
+export function findLatestProjectConversation(projectId: string): ConvMeta | undefined {
+  return _indexCache.find((c) => c.projectBinding?.projectId === projectId);
+}
+
+// ── 启动时从 localStorage 迁移旧数据 ──────────────────────────────────
+
+const LEGACY_INDEX_KEY = "inknote:conv-index";
+const LEGACY_PREFIX = "inknote:conv:";
+
+export async function migrateFromLocalStorage() {
+  const raw = localStorage.getItem(LEGACY_INDEX_KEY);
+  if (!raw) return;
+
+  let legacyIndex: ConvMeta[];
+  try {
+    legacyIndex = JSON.parse(raw) as ConvMeta[];
+  } catch {
+    localStorage.removeItem(LEGACY_INDEX_KEY);
+    return;
+  }
+  if (legacyIndex.length === 0) {
+    localStorage.removeItem(LEGACY_INDEX_KEY);
+    return;
+  }
+
+  for (const meta of legacyIndex) {
+    const msgsRaw = localStorage.getItem(LEGACY_PREFIX + meta.id);
+    if (!msgsRaw) continue;
+    try {
+      await invoke("save_conv", {
+        id: meta.id,
+        title: meta.title,
+        createdAt: meta.createdAt,
+        updatedAt: meta.updatedAt,
+        titleGenerated: meta.titleGenerated ?? false,
+        compressed: meta.compressed ?? false,
+        messagesJson: msgsRaw,
+      });
+    } catch {
+      // 单条迁移失败不阻断其余条目
+    }
+    localStorage.removeItem(LEGACY_PREFIX + meta.id);
+  }
+  localStorage.removeItem(LEGACY_INDEX_KEY);
+}
+
+// ── 展示工具 ─────────────────────────────────────────────────────────
+
+export function fmtDate(ts: number, t: TFunction): string {
+  const d = new Date(ts);
+  const now = new Date();
+  const diffDays = Math.floor((now.getTime() - ts) / 86400000);
+  if (diffDays === 0) return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  if (diffDays === 1) return t("agent.yesterday");
+  if (diffDays < 7) return t("settings.trash.time_days_ago", { n: diffDays });
+  return d.toLocaleDateString([], { month: "short", day: "numeric" });
+}

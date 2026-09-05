@@ -1,0 +1,803 @@
+pub mod commands;
+pub mod host_api;
+pub mod host_projects;
+pub mod keychain;
+pub mod local_ai;
+pub mod onboarding;
+pub mod runtime_download;
+pub mod runtime_hardware;
+pub mod runtime_install;
+pub mod runtime_manifest;
+pub mod sidecar;
+pub mod state;
+pub mod vault;
+
+use state::AppState;
+#[cfg(target_os = "macos")]
+use tauri::TitleBarStyle;
+use tauri::{
+    menu::{Menu, MenuItem, PredefinedMenuItem, Submenu},
+    tray::TrayIconBuilder,
+    webview::NewWindowResponse,
+    Emitter, Manager, WebviewWindowBuilder, WindowEvent,
+};
+use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+
+fn show_quick_capture(app: &tauri::AppHandle) {
+    let window = app.get_webview_window("quick-capture").or_else(|| {
+        // 平台 conf 若用 windows 数组整表替换且漏写 quick-capture，启动时不会建窗；此处按 config 补建
+        let cfg = app
+            .config()
+            .app
+            .windows
+            .iter()
+            .find(|w| w.label == "quick-capture")
+            .cloned()?;
+        match WebviewWindowBuilder::from_config(app, &cfg) {
+            Ok(builder) => builder.build().ok(),
+            Err(e) => {
+                eprintln!("[inknote] quick-capture from_config failed: {e}");
+                None
+            }
+        }
+    });
+    if let Some(w) = window {
+        let _ = w.center();
+        let _ = w.show();
+        let _ = w.set_focus();
+    } else {
+        eprintln!("[inknote] quick-capture window missing");
+    }
+}
+
+#[tauri::command]
+async fn show_quick_capture_window(app: tauri::AppHandle) {
+    show_quick_capture(&app);
+}
+
+#[cfg(target_os = "macos")]
+fn position_macos_traffic_lights(window: &tauri::WebviewWindow) -> tauri::Result<()> {
+    window.with_webview(|webview| unsafe {
+        use objc2_app_kit::{NSView, NSWindow, NSWindowButton};
+
+        let window: &NSWindow = &*webview.ns_window().cast();
+        let Some(close) = window.standardWindowButton(NSWindowButton::CloseButton) else {
+            return;
+        };
+        let Some(minimize) = window.standardWindowButton(NSWindowButton::MiniaturizeButton) else {
+            return;
+        };
+        let maximize = window.standardWindowButton(NSWindowButton::ZoomButton);
+
+        let close_rect = NSView::frame(&close);
+        let title_bar_height = close_rect.size.height + 25.0;
+        let title_bar_container = close.superview().unwrap().superview().unwrap();
+        let mut title_bar_rect = NSView::frame(&title_bar_container);
+        title_bar_rect.size.height = title_bar_height;
+        title_bar_rect.origin.y = window.frame().size.height - title_bar_height;
+        title_bar_container.setFrame(title_bar_rect);
+
+        let spacing = NSView::frame(&minimize).origin.x - close_rect.origin.x;
+        for (index, button) in [Some(close), Some(minimize), maximize]
+            .into_iter()
+            .flatten()
+            .enumerate()
+        {
+            let mut origin = NSView::frame(&button).origin;
+            origin.x = 14.0 + index as f64 * spacing;
+            button.setFrameOrigin(origin);
+        }
+    })
+}
+
+#[tauri::command]
+async fn hide_quick_capture_window(app: tauri::AppHandle) {
+    if let Some(w) = app.get_webview_window("quick-capture") {
+        let _ = w.hide();
+    }
+}
+
+fn setup_platform_window(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    // 从 config 读取 main 窗口配置（create=false，此处手动创建以便附加 on_navigation）
+    let main_config = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|w| w.label == "main")
+        .cloned()
+        .ok_or("main window config not found")?;
+
+    let navigation_app_handle = app.handle().clone();
+    let new_window_app_handle = app.handle().clone();
+    let _win = WebviewWindowBuilder::from_config(app, &main_config)?
+        .on_navigation(move |url| {
+            // 只允许应用内 URL；外部链接由 JS 层通过 shell:open 处理
+            let scheme = url.scheme();
+            let host = url.host_str().unwrap_or("");
+            let allowed = scheme == "tauri"
+                || scheme == "asset"
+                || scheme == "blob"
+                || scheme == "data"
+                || (scheme == "http"
+                    && (host == "localhost" || host == "127.0.0.1" || host == "tauri.localhost"))
+                || (scheme == "https"
+                    && (host == "localhost" || host == "127.0.0.1" || host == "tauri.localhost"));
+            if !allowed {
+                let _ = navigation_app_handle.emit("inknote:route-link", url.to_string());
+            }
+            allowed
+        })
+        .on_new_window(move |url, _features| {
+            // 阻止 WKWebView createWebViewWith 打开系统浏览器。
+            // target="_blank" 锚点点击会在 JS 事件之前触发此回调；
+            // 同时把 URL 发回前端，继续走统一链接路由。
+            let _ = new_window_app_handle.emit("inknote:route-link", url.to_string());
+            NewWindowResponse::Deny
+        })
+        .build()?;
+
+    if let Some(win) = app.get_webview_window("main") {
+        #[cfg(target_os = "macos")]
+        {
+            win.set_title_bar_style(TitleBarStyle::Overlay)?;
+            win.set_title("")?;
+
+            // macOS 会在窗口首次显示/聚焦时再次布局原生标题栏，因此延迟到布局完成后定位。
+            let initial_window = win.clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+                let _ = position_macos_traffic_lights(&initial_window);
+            });
+
+            let focused_window = win.clone();
+            win.on_window_event(move |event| {
+                if matches!(event, WindowEvent::Focused(true)) {
+                    let window = focused_window.clone();
+                    tauri::async_runtime::spawn(async move {
+                        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                        let _ = position_macos_traffic_lights(&window);
+                    });
+                }
+            });
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            // decorations 已在 tauri.windows.conf.json 设为 false；此处再设一次兜底
+            win.set_decorations(false)?;
+            win.set_title("InkNote")?;
+            let _ = win.show();
+            let _ = win.set_focus();
+        }
+    }
+    Ok(())
+}
+
+fn setup_app_menu(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    let new_note = MenuItem::with_id(app, "new-note", "新建笔记", true, Some("CmdOrCtrl+N"))?;
+    let new_folder = MenuItem::with_id(app, "new-folder", "新建文件夹", true, None::<&str>)?;
+    let quick_capture = MenuItem::with_id(
+        app,
+        "quick-capture",
+        "快速录入",
+        true,
+        Some("CmdOrCtrl+Shift+Space"),
+    )?;
+    let commit = MenuItem::with_id(app, "commit", "提交更改", true, None::<&str>)?;
+    let sync = MenuItem::with_id(app, "sync", "同步", true, None::<&str>)?;
+    let file_sep = PredefinedMenuItem::separator(app)?;
+    let quit = MenuItem::with_id(app, "quit", "退出 InkNote", true, Some("CmdOrCtrl+Q"))?;
+    let file = Submenu::with_items(
+        app,
+        "文件",
+        true,
+        &[
+            &new_note,
+            &new_folder,
+            &quick_capture,
+            &commit,
+            &sync,
+            &file_sep,
+            &quit,
+        ],
+    )?;
+
+    let undo = PredefinedMenuItem::undo(app, Some("撤销"))?;
+    let redo = PredefinedMenuItem::redo(app, Some("重做"))?;
+    let edit_sep1 = PredefinedMenuItem::separator(app)?;
+    let cut = PredefinedMenuItem::cut(app, Some("剪切"))?;
+    let copy = PredefinedMenuItem::copy(app, Some("复制"))?;
+    let paste = PredefinedMenuItem::paste(app, Some("粘贴"))?;
+    let select_all = PredefinedMenuItem::select_all(app, Some("全选"))?;
+    let edit_sep2 = PredefinedMenuItem::separator(app)?;
+    let search = MenuItem::with_id(app, "search", "搜索笔记", true, Some("CmdOrCtrl+K"))?;
+    let edit = Submenu::with_items(
+        app,
+        "编辑",
+        true,
+        &[
+            &undo,
+            &redo,
+            &edit_sep1,
+            &cut,
+            &copy,
+            &paste,
+            &select_all,
+            &edit_sep2,
+            &search,
+        ],
+    )?;
+
+    let workspace = MenuItem::with_id(app, "open-workspace", "工作区", true, None::<&str>)?;
+    let gallery = MenuItem::with_id(app, "open-gallery", "Gallery", true, None::<&str>)?;
+    let agent = MenuItem::with_id(app, "open-agent", "Agent", true, None::<&str>)?;
+    let capture = MenuItem::with_id(app, "open-capture", "文章采集", true, None::<&str>)?;
+    let git = MenuItem::with_id(app, "open-git", "Git", true, None::<&str>)?;
+    let settings = MenuItem::with_id(app, "open-settings", "设置", true, None::<&str>)?;
+    let view = Submenu::with_items(
+        app,
+        "查看",
+        true,
+        &[&workspace, &gallery, &agent, &capture, &git, &settings],
+    )?;
+
+    let right_panel = MenuItem::with_id(
+        app,
+        "toggle-right-panel",
+        "提纲 / 缩览 / 历史",
+        true,
+        None::<&str>,
+    )?;
+    let ai_panel = MenuItem::with_id(app, "toggle-agent-panel", "AI 助手", true, None::<&str>)?;
+    let note = Submenu::with_items(app, "笔记", true, &[&right_panel, &ai_panel])?;
+
+    let hide = MenuItem::with_id(app, "hide-window", "隐藏到托盘", true, None::<&str>)?;
+    let window = Submenu::with_items(app, "窗口", true, &[&hide])?;
+
+    let about = MenuItem::with_id(app, "help-about", "关于 InkNote", true, None::<&str>)?;
+    let help = Submenu::with_items(app, "帮助", true, &[&about])?;
+
+    let menu = Menu::with_items(app, &[&file, &edit, &view, &note, &window, &help])?;
+    app.set_menu(menu)?;
+    Ok(())
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_shell::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, _shortcut, event| {
+                    if event.state() == ShortcutState::Pressed {
+                        show_quick_capture(app);
+                    }
+                })
+                .build(),
+        )
+        .setup(|app| {
+            setup_platform_window(app)?;
+            setup_app_menu(app)?;
+            // ── 应用状态初始化 ────────────────────────────────────────
+            let data_dir = app.path().app_data_dir().map_err(|e| {
+                tauri::Error::Io(std::io::Error::new(
+                    std::io::ErrorKind::Other,
+                    e.to_string(),
+                ))
+            })?;
+            let resource_dir = app.path().resource_dir().map_err(|e| {
+                tauri::Error::Io(std::io::Error::new(
+                    std::io::ErrorKind::Other,
+                    e.to_string(),
+                ))
+            })?;
+            #[cfg(debug_assertions)]
+            if let Err(error) = runtime_manifest::cache_development_manifest_if_present(&data_dir) {
+                tracing::warn!("development runtime manifest ignored: {error}");
+            }
+            let app_state = AppState::init(data_dir, resource_dir)
+                .map_err(|e| tauri::Error::Io(std::io::Error::new(std::io::ErrorKind::Other, e)))?;
+            app.manage(app_state);
+            let asset_dir = app
+                .state::<AppState>()
+                .vault
+                .lock()
+                .unwrap()
+                .fs
+                .notes_dir
+                .join(".inknote")
+                .join("assets");
+            let agent_scratch_dir = app
+                .state::<AppState>()
+                .vault
+                .lock()
+                .unwrap()
+                .fs
+                .notes_dir
+                .join(".inknote")
+                .join("agent-scratch");
+            app.asset_protocol_scope()
+                .allow_directory(asset_dir, true)?;
+            app.asset_protocol_scope()
+                .allow_directory(agent_scratch_dir, true)?;
+
+            // ── 系统托盘 ────────────────────────────────────────────
+            let capture_item =
+                MenuItem::with_id(app, "quick-capture", "快速录入", true, None::<&str>)?;
+            let open_item =
+                MenuItem::with_id(app, "open-main", "打开 InkNote", true, None::<&str>)?;
+            let sep = PredefinedMenuItem::separator(app)?;
+            let quit_item = MenuItem::with_id(app, "quit", "退出 InkNote", true, None::<&str>)?;
+            let tray_menu = Menu::with_items(app, &[&capture_item, &open_item, &sep, &quit_item])?;
+
+            let _tray = TrayIconBuilder::new()
+                .icon(app.default_window_icon().unwrap().clone())
+                .menu(&tray_menu)
+                .show_menu_on_left_click(false)
+                .on_menu_event(|app, event| match event.id().as_ref() {
+                    "quick-capture" => show_quick_capture(app),
+                    "open-main" => {
+                        if let Some(w) = app.get_webview_window("main") {
+                            let _ = w.show();
+                            let _ = w.set_focus();
+                        }
+                    }
+                    "quit" => app.exit(0),
+                    _ => {}
+                })
+                .build(app)?;
+
+            // ── 主窗口关闭 → hide 到托盘（不退出） ──────────────────
+            // Windows 上 set_decorations / 初次布局可能误发 CloseRequested，
+            // 启动宽限期内忽略，避免「闪一下就进托盘」被当成闪退。
+            let main_window = app.get_webview_window("main").unwrap();
+            {
+                let handle = app.handle().clone();
+                let started_at = std::time::Instant::now();
+                main_window.on_window_event(move |event| {
+                    if let WindowEvent::CloseRequested { api, .. } = event {
+                        api.prevent_close();
+                        if started_at.elapsed() < std::time::Duration::from_secs(3) {
+                            eprintln!(
+                                "[inknote] ignore CloseRequested during startup grace period"
+                            );
+                            if let Some(w) = handle.get_webview_window("main") {
+                                let _ = w.show();
+                                let _ = w.set_focus();
+                            }
+                            return;
+                        }
+                        if let Some(w) = handle.get_webview_window("main") {
+                            let _ = w.hide();
+                        }
+                    }
+                });
+            }
+
+            // ── 全局快捷键 Cmd/Ctrl+Shift+Space ─────────────────────
+            #[cfg(target_os = "macos")]
+            let shortcut = Shortcut::new(Some(Modifiers::SUPER | Modifiers::SHIFT), Code::Space);
+            #[cfg(not(target_os = "macos"))]
+            let shortcut = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Space);
+            app.global_shortcut().register(shortcut)?;
+
+            // ── Python sidecar ──────────────────────────────────────
+            // 发行版的 sidecar 由前端首次启动准备页在校验并部署运行时后显式启动。
+            // 此处只启动 Host API，避免首次启动时 sidecar 与运行时部署发生竞态。
+            #[cfg(not(debug_assertions))]
+            {
+                let handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    match host_api::start(handle.clone()).await {
+                        Ok((port, token)) => {
+                            let state = handle.state::<AppState>();
+                            *state.host_port.lock().unwrap() = Some(port);
+                            *state.host_token.lock().unwrap() = Some(token);
+                        }
+                        Err(error) => tracing::warn!("host api not started: {error}"),
+                    }
+                });
+            }
+            #[cfg(debug_assertions)]
+            {
+                let app_state = app.state::<AppState>();
+                let (
+                    active_provider,
+                    active_model,
+                    active_base_url,
+                    image_config,
+                    vision_config,
+                    science_enabled,
+                    solvers_enabled,
+                    max_tool_rounds,
+                    reflection_before_save,
+                ) = {
+                    let cfg = app_state.config.read().unwrap();
+                    (
+                        cfg.llm.provider.clone(),
+                        cfg.llm.model.clone(),
+                        cfg.llm.base_url.clone(),
+                        cfg.image_generation.clone(),
+                        cfg.vision.clone(),
+                        cfg.science_enabled,
+                        cfg.solvers_enabled,
+                        cfg.max_tool_rounds,
+                        cfg.reflection_before_save,
+                    )
+                };
+                // 单一 keychain 入口：一次读取所有 API Key（一次密码弹窗）
+                let all_keys = keychain::load_all_keys();
+                let api_key = all_keys.get(&active_provider).cloned();
+                let image_api_key = if image_config.provider == active_provider {
+                    api_key.clone()
+                } else {
+                    all_keys.get(&image_config.provider).cloned()
+                };
+                let vision_api_key = if vision_config.provider == active_provider {
+                    api_key.clone()
+                } else if vision_config.provider == image_config.provider {
+                    image_api_key.clone()
+                } else {
+                    all_keys.get(&vision_config.provider).cloned()
+                };
+                if api_key.is_some() || image_api_key.is_some() {
+                    let _ = app_state.update_config(|cfg| {
+                        if api_key.is_some() {
+                            cfg.api_key_providers.insert(active_provider.clone());
+                        }
+                        if image_api_key.is_some() {
+                            cfg.api_key_providers.insert(image_config.provider.clone());
+                        }
+                        if vision_api_key.is_some() {
+                            cfg.api_key_providers.insert(vision_config.provider.clone());
+                        }
+                    });
+                }
+                let vault_path = app_state
+                    .vault
+                    .lock()
+                    .unwrap()
+                    .fs
+                    .notes_dir
+                    .to_string_lossy()
+                    .into_owned();
+                let app_data_dir = app_state.app_data_dir.to_string_lossy().into_owned();
+                let resource_dir = app_state.resource_dir.clone();
+                let (search_engine, google_cse_id) = {
+                    let cfg = app_state.config.read().unwrap();
+                    (cfg.search.engine.clone(), cfg.search.google_cse_id.clone())
+                };
+                tracing::info!(
+                    "sidecar spawn: provider={} model={} has_key={}",
+                    active_provider,
+                    active_model,
+                    api_key.is_some()
+                );
+                let handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    let (host_port, host_token) = match host_api::start(handle.clone()).await {
+                        Ok((port, token)) => {
+                            let state = handle.state::<AppState>();
+                            *state.host_port.lock().unwrap() = Some(port);
+                            *state.host_token.lock().unwrap() = Some(token.clone());
+                            (port, token)
+                        }
+                        Err(e) => {
+                            tracing::warn!("host api not started: {e}");
+                            return;
+                        }
+                    };
+                    match sidecar::spawn_sidecar(
+                        &active_provider,
+                        &active_model,
+                        active_base_url.as_deref(),
+                        api_key.as_deref(),
+                        &vault_path,
+                        &app_data_dir,
+                        &resource_dir,
+                        host_port,
+                        &host_token,
+                        &search_engine,
+                        &google_cse_id,
+                        &image_config.provider,
+                        &image_config.model,
+                        image_config.base_url.as_deref(),
+                        image_api_key.as_deref(),
+                        &image_config.size,
+                        &image_config.quality,
+                        vision_config.enabled,
+                        &vision_config.provider,
+                        &vision_config.model,
+                        vision_config.base_url.as_deref(),
+                        vision_api_key.as_deref(),
+                        science_enabled,
+                        solvers_enabled,
+                        max_tool_rounds,
+                        reflection_before_save,
+                        &all_keys,
+                    )
+                    .await
+                    {
+                        Ok(sc) => {
+                            let port = sc.port;
+                            let state = handle.state::<AppState>();
+                            *state.sidecar_port.lock().unwrap() = Some(port);
+                            *state.sidecar.lock().unwrap() = Some(sc);
+                        }
+                        Err(e) => {
+                            tracing::warn!("sidecar not started: {e}");
+                        }
+                    }
+                });
+            }
+
+            // ── SIGTERM handler：tauri dev 热重载用 SIGTERM 杀进程，此时 Rust Drop
+            //    不会运行，kill_on_drop 无效，需要显式 kill sidecar 再退出。──────
+            #[cfg(unix)]
+            {
+                let handle_sig = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Ok(mut stream) =
+                        tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+                    {
+                        stream.recv().await;
+                        let state = handle_sig.state::<AppState>();
+                        let h = state.sidecar.lock().unwrap().take();
+                        if let Some(h) = h {
+                            h.kill().await;
+                        }
+                        if let Err(error) = state.local_ai.stop().await {
+                            tracing::warn!("failed to stop local AI on SIGTERM: {error}");
+                        }
+                        handle_sig.exit(0);
+                    }
+                });
+            }
+
+            // ── 定时 commit / push ──────────────────────────────────
+            commands::git::spawn_git_timers(app.handle().clone());
+
+            // ── 定期清理回收站 ───────────────────────────────────────
+            let handle_trash = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                loop {
+                    tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+                    let state = handle_trash.state::<AppState>();
+                    let vault = state.vault.lock().unwrap();
+                    if let Ok(n) = vault.fs.cleanup_old_trash() {
+                        if n > 0 {
+                            tracing::info!("trash cleanup: removed {} expired note(s)", n);
+                        }
+                    }
+                }
+            });
+
+            Ok(())
+        })
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "quit" => app.exit(0),
+            "quick-capture" => show_quick_capture(app),
+            "hide-window" => {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.hide();
+                }
+            }
+            "help-about" => {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.emit("app-menu-action", "open-settings");
+                }
+            }
+            id => {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.emit("app-menu-action", id.to_string());
+                }
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            show_quick_capture_window,
+            hide_quick_capture_window,
+            commands::notes::list_notes,
+            commands::notes::get_note_link_graph,
+            commands::notes::get_note,
+            commands::notes::save_note,
+            commands::notes::save_asset,
+            commands::notes::save_video,
+            commands::notes::save_paste_image,
+            commands::notes::read_image_data_url,
+            commands::notes::read_reference_file_bytes,
+            commands::notes::stage_reference_file,
+            commands::notes::prepare_reference_html,
+            commands::notes::preview_document,
+            commands::notes::save_note_annotation,
+            commands::notes::get_note_annotation,
+            commands::notes::get_annotation_svg_content,
+            commands::notes::get_hw_svg_content,
+            commands::notes::resolve_asset_path,
+            commands::notes::resolve_asset_paths,
+            commands::notes::open_vault_resource,
+            commands::notes::list_vault_resources,
+            commands::notes::delete_note,
+            commands::notes::move_note,
+            commands::notes::create_folder,
+            commands::notes::list_folders,
+            commands::notes::delete_folder,
+            commands::notes::rename_folder,
+            commands::notes::move_folder,
+            commands::notes::list_trash,
+            commands::notes::restore_from_trash,
+            commands::notes::purge_trash_note,
+            commands::notes::cleanup_old_trash,
+            commands::git::git_status,
+            commands::git::git_push,
+            commands::git::git_push_to,
+            commands::git::git_force_push,
+            commands::git::git_set_remote,
+            commands::git::git_list_remotes,
+            commands::git::git_has_remote,
+            commands::git::git_commit_all,
+            commands::git::git_sync,
+            commands::git::git_log,
+            commands::git::git_set_cred,
+            commands::git::git_get_cred_kind,
+            commands::agent::ingest_url,
+            commands::config::set_api_key,
+            commands::config::delete_api_key,
+            commands::config::get_config,
+            commands::config::set_git_config,
+            commands::config::set_active_llm,
+            commands::config::get_active_llm,
+            commands::config::has_api_key,
+            commands::config::get_llm_profiles,
+            commands::config::save_llm_profile,
+            commands::config::get_image_generation_config,
+            commands::config::set_image_generation_config,
+            commands::config::get_vision_config,
+            commands::config::set_vision_config,
+            commands::config::get_search_config,
+            commands::config::set_search_config,
+            commands::config::get_science_config,
+            commands::config::set_science_config,
+            commands::config::get_solvers_config,
+            commands::config::set_solvers_config,
+            commands::config::get_max_tool_rounds,
+            commands::config::set_max_tool_rounds,
+            commands::config::get_reflection_before_save,
+            commands::config::set_reflection_before_save,
+            commands::vault::list_vaults,
+            commands::vault::add_vault,
+            commands::vault::switch_vault,
+            commands::vault::remove_vault,
+            commands::vault::get_active_vault,
+            commands::notes::encrypt_note,
+            commands::notes::unlock_note,
+            commands::notes::lock_note,
+            commands::notes::decrypt_note,
+            commands::notes::get_note_git_log,
+            commands::notes::get_note_content_at_commit,
+            commands::notes::purge_note_git_history,
+            commands::sidecar::get_sidecar_port,
+            commands::sidecar::ping_sidecar,
+            commands::sidecar::test_llm_endpoint,
+            commands::sidecar::restart_sidecar,
+            commands::runtime::list_runtime_artifacts,
+            commands::runtime::prepare_bundled_runtime,
+            commands::runtime::start_bundled_sidecar,
+            commands::runtime::refresh_runtime_manifest,
+            commands::runtime::install_runtime_artifact,
+            commands::runtime::cancel_runtime_artifact_download,
+            commands::runtime::get_local_hardware_profile,
+            commands::runtime::list_local_model_recommendations,
+            commands::local_ai::get_local_ai_status,
+            commands::local_ai::start_local_ai,
+            commands::local_ai::stop_local_ai,
+            commands::notes::search_notes,
+            commands::notes::export_note_md,
+            commands::notes::export_note_html,
+            commands::notes::export_folder_zip,
+            commands::notes::export_note_docx,
+            commands::notes::export_folder_docx_zip,
+            commands::notes::render_note_for_print,
+            commands::notes::render_folder_for_print,
+            commands::notes::open_note_print_preview,
+            commands::notes::open_folder_print_preview,
+            commands::notes::export_hw_svg,
+            commands::notes::open_hw_print_preview,
+            commands::notes::open_hw_print_html,
+            commands::notes::save_bytes_to_file,
+            commands::notes::get_note_latex_info,
+            commands::notes::export_latex_save,
+            commands::fonts::list_system_fonts,
+            commands::conv_history::list_convs,
+            commands::conv_history::load_conv,
+            commands::conv_history::save_conv,
+            commands::conv_history::bind_conversation_project,
+            commands::conv_history::unbind_conversation_project,
+            commands::conv_history::update_conversation_project_focus,
+            commands::conv_history::get_conversation_project_scope,
+            commands::conv_history::update_conv_title,
+            commands::conv_history::mark_conv_compressed,
+            commands::conv_history::delete_conv,
+            commands::database::list_databases,
+            commands::database::create_database,
+            commands::database::delete_database,
+            commands::database::rename_database,
+            commands::database::rename_table,
+            commands::database::modify_table_schema,
+            commands::database::create_table,
+            commands::database::list_tables,
+            commands::database::drop_table,
+            commands::database::add_column,
+            commands::database::remove_column,
+            commands::database::insert_rows,
+            commands::database::update_row,
+            commands::database::update_rows,
+            commands::database::delete_rows,
+            commands::database::list_rows,
+            commands::database::import_csv,
+            commands::database::query_raw,
+            commands::projects::list_projects,
+            commands::projects::get_project,
+            commands::projects::create_project,
+            commands::projects::update_project,
+            commands::projects::archive_project,
+            commands::projects::delete_project,
+            commands::projects::create_deliverable_node,
+            commands::projects::update_deliverable_node,
+            commands::projects::delete_deliverable_node,
+            commands::projects::reorder_deliverable_nodes,
+            commands::projects::upsert_context_type,
+            commands::projects::rename_context_type,
+            commands::projects::delete_context_type,
+            commands::projects::create_context_item,
+            commands::projects::update_context_item,
+            commands::projects::delete_context_item,
+            commands::project_changes::list_project_change_proposals,
+            commands::project_changes::approve_project_change_proposal,
+            commands::project_changes::reject_project_change_proposal,
+            commands::project_delegation::assign_project_task_to_agent,
+            commands::project_delegation::accept_project_task_review,
+            commands::project_delegation::revoke_project_task_delegation,
+            commands::projects::add_note_material,
+            commands::projects::import_project_material,
+            commands::projects::update_material,
+            commands::projects::delete_material,
+            commands::projects::create_project_task,
+            commands::projects::update_project_task,
+            commands::projects::delete_project_task,
+            commands::projects::create_milestone,
+            commands::projects::update_milestone,
+            commands::projects::delete_milestone,
+            commands::projects::create_project_whiteboard,
+            commands::projects::update_project_whiteboard,
+            commands::projects::delete_project_whiteboard,
+        ])
+        .build(tauri::generate_context!())
+        .expect("error while running inknote application")
+        .run(|app_handle, event| {
+            match event {
+                // 退出前显式 drop SidecarHandle：Unix 同步终止隔离进程组，
+                // Windows 关闭 KILL_ON_JOB_CLOSE Job Object，覆盖 Python
+                // server 及其工作进程，而不只杀直接子进程。
+                tauri::RunEvent::ExitRequested { .. } => {
+                    let state = app_handle.state::<AppState>();
+                    let _ = state.sidecar.lock().unwrap().take();
+                }
+                // macOS：Dock 图标点击时若无可见窗口则恢复主窗口
+                #[cfg(target_os = "macos")]
+                tauri::RunEvent::Reopen {
+                    has_visible_windows,
+                    ..
+                } => {
+                    if !has_visible_windows {
+                        if let Some(w) = app_handle.get_webview_window("main") {
+                            let _ = w.show();
+                            let _ = w.set_focus();
+                        }
+                    }
+                }
+                _ => {}
+            }
+        });
+}

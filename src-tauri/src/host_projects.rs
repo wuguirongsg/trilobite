@@ -1,0 +1,897 @@
+//! Host API：项目 scope/只读端点 + Agent 写入提案（pending context / change proposals）。
+
+use axum::extract::{Path, Query, State};
+use axum::http::StatusCode;
+use axum::Json;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use std::path::{Path as FsPath, PathBuf};
+use tauri::{Emitter, Manager};
+
+use crate::commands::conv_history::{
+    read_conversation_project_scope, ConversationProjectScope, ProjectFocusScope,
+};
+use crate::commands::project_changes::{
+    add_structure_nodes, create_change_proposal, create_context_candidate,
+    get_change_proposals_by_ids, AddStructureNodesInput, AddStructureNodesResult,
+    ChangeProposalResult, ContextCandidateResult, CreateChangeProposalInput,
+    CreateContextCandidateInput, ProjectChangeProposal,
+};
+use crate::commands::project_delegation::{
+    update_assigned_task_status, UpdateAssignedTaskStatusInput,
+};
+use crate::commands::projects::{
+    get_material, get_project_detail, get_whiteboard, ContextItem, DeliverableNode, MaterialItem,
+    Milestone, ProjectSummary, ProjectTask, Whiteboard,
+};
+use crate::host_api::HostState;
+use crate::state::AppState;
+
+#[derive(Debug, Deserialize)]
+pub struct SessionQuery {
+    pub session_id: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct MaterialContentQuery {
+    pub session_id: String,
+    /// PDF 页码（1-based）或文本字符 offset
+    pub page: Option<u32>,
+    pub max_chars: Option<usize>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectSnapshot {
+    pub project: ProjectSummary,
+    pub deliverables: Vec<DeliverableNode>,
+    pub materials: Vec<MaterialMapItem>,
+    pub context_items: Vec<ContextMapItem>,
+    pub tasks: Vec<TaskMapItem>,
+    pub milestones: Vec<Milestone>,
+    pub whiteboards: Vec<WhiteboardMapItem>,
+    pub project_revision: String,
+    pub scope_revision: Option<u32>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MaterialMapItem {
+    pub id: String,
+    pub source_type: String,
+    pub title: String,
+    pub tags: Vec<String>,
+    pub cite_status: String,
+    pub file_size: Option<i64>,
+    pub linked_node_ids: Vec<String>,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContextMapItem {
+    pub id: String,
+    pub type_key: String,
+    pub title: String,
+    pub tags: Vec<String>,
+    pub status: String,
+    pub linked_node_ids: Vec<String>,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskMapItem {
+    pub id: String,
+    pub title: String,
+    pub status: String,
+    pub priority: i64,
+    pub link_count: usize,
+    pub checklist_count: usize,
+    pub due_at: Option<String>,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WhiteboardMapItem {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub template: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MaterialContentResponse {
+    pub material_id: String,
+    pub title: String,
+    pub source_type: String,
+    pub content: String,
+    pub truncated: bool,
+    pub page: Option<u32>,
+    pub content_hash: String,
+    pub untrusted_project_data: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WhiteboardFlowResponse {
+    pub whiteboard_id: String,
+    pub name: String,
+    pub saved_at: String,
+    pub revision: String,
+    pub lanes: Vec<FlowLane>,
+    pub nodes: Vec<FlowNode>,
+    pub edges: Vec<FlowEdge>,
+    pub untrusted_project_data: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FlowLane {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FlowNode {
+    pub id: String,
+    #[serde(rename = "type")]
+    pub node_type: String,
+    pub name: String,
+    pub lane: Option<String>,
+    pub config: Value,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FlowEdge {
+    pub from: String,
+    pub to: String,
+    #[serde(rename = "type")]
+    pub edge_type: String,
+    pub label: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HostErrorBody {
+    pub error: String,
+    pub code: String,
+}
+
+fn err(status: StatusCode, code: &str, message: &str) -> (StatusCode, Json<HostErrorBody>) {
+    (
+        status,
+        Json(HostErrorBody {
+            error: message.into(),
+            code: code.into(),
+        }),
+    )
+}
+
+fn require_bound_project(
+    state: &AppState,
+    session_id: &str,
+    project_id: &str,
+) -> Result<(crate::commands::conv_history::ConversationProjectBinding, Option<ProjectFocusScope>), (StatusCode, Json<HostErrorBody>)>
+{
+    let scope = read_conversation_project_scope(state, session_id);
+    let binding = scope.binding.ok_or_else(|| {
+        err(
+            StatusCode::FORBIDDEN,
+            "project_unbound",
+            "conversation has no project binding",
+        )
+    })?;
+    let vault_id = {
+        let vault = state.vault.lock().map_err(|e| {
+            err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "vault_lock",
+                &e.to_string(),
+            )
+        })?;
+        vault.id.clone()
+    };
+    if binding.vault_id != vault_id {
+        return Err(err(
+            StatusCode::FORBIDDEN,
+            "vault_mismatch",
+            "project binding belongs to another vault",
+        ));
+    }
+    if binding.project_id != project_id {
+        return Err(err(
+            StatusCode::FORBIDDEN,
+            "project_mismatch",
+            "session is not bound to this project",
+        ));
+    }
+    Ok((binding, scope.focus))
+}
+
+pub async fn conversation_project_scope(
+    State(host): State<HostState>,
+    Path(session_id): Path<String>,
+) -> Result<Json<ConversationProjectScope>, (StatusCode, Json<HostErrorBody>)> {
+    let state = host.app.state::<AppState>();
+    Ok(Json(read_conversation_project_scope(&state, &session_id)))
+}
+
+pub async fn project_snapshot(
+    State(host): State<HostState>,
+    Path(project_id): Path<String>,
+    Query(query): Query<SessionQuery>,
+) -> Result<Json<ProjectSnapshot>, (StatusCode, Json<HostErrorBody>)> {
+    let state = host.app.state::<AppState>();
+    let (_binding, focus) = require_bound_project(&state, &query.session_id, &project_id)?;
+    let detail = get_project_detail(&state, &project_id).map_err(|e| {
+        if e.contains("not found") || e.contains("no rows") {
+            err(StatusCode::NOT_FOUND, "project_unavailable", &e)
+        } else {
+            err(StatusCode::INTERNAL_SERVER_ERROR, "project_load_failed", &e)
+        }
+    })?;
+
+    Ok(Json(ProjectSnapshot {
+        project_revision: detail.project.updated_at.clone(),
+        scope_revision: focus.as_ref().map(|f| f.scope_revision),
+        project: detail.project,
+        deliverables: detail.deliverables,
+        materials: detail
+            .materials
+            .into_iter()
+            .map(|m| MaterialMapItem {
+                id: m.id,
+                source_type: m.source_type,
+                title: m.title,
+                tags: m.tags,
+                cite_status: m.cite_status,
+                file_size: m.file_size,
+                linked_node_ids: m.linked_node_ids,
+                updated_at: m.updated_at,
+            })
+            .collect(),
+        context_items: detail
+            .context_items
+            .into_iter()
+            .map(|c: ContextItem| ContextMapItem {
+                id: c.id,
+                type_key: c.type_key,
+                title: c.title,
+                tags: c.tags,
+                status: c.status,
+                linked_node_ids: c.linked_node_ids,
+                updated_at: c.updated_at,
+            })
+            .collect(),
+        tasks: detail
+            .tasks
+            .into_iter()
+            .map(|t: ProjectTask| TaskMapItem {
+                id: t.id,
+                title: t.title,
+                status: t.status,
+                priority: t.priority,
+                link_count: t.links.len(),
+                checklist_count: t.checklist.len(),
+                due_at: t.due_at,
+                updated_at: t.updated_at,
+            })
+            .collect(),
+        milestones: detail.milestones,
+        whiteboards: detail
+            .whiteboards
+            .into_iter()
+            .map(|w: Whiteboard| WhiteboardMapItem {
+                id: w.id,
+                name: w.name,
+                description: w.description,
+                template: w.template,
+                updated_at: w.updated_at,
+            })
+            .collect(),
+    }))
+}
+
+pub async fn material_content(
+    State(host): State<HostState>,
+    Path((project_id, material_id)): Path<(String, String)>,
+    Query(query): Query<MaterialContentQuery>,
+) -> Result<Json<MaterialContentResponse>, (StatusCode, Json<HostErrorBody>)> {
+    let state = host.app.state::<AppState>();
+    // Focus 仅表示关注点；正文可读边界是项目绑定（见 ADR 2026-08-03）。
+    let (_binding, _focus) = require_bound_project(&state, &query.session_id, &project_id)?;
+
+    let material = get_material(&state, &project_id, &material_id).map_err(|e| {
+        err(StatusCode::NOT_FOUND, "item_not_found", &e)
+    })?;
+
+    let max_chars = query.max_chars.unwrap_or(12_000).clamp(500, 40_000);
+    let (content, truncated, page) =
+        read_material_text(&state, &material, query.page, max_chars).map_err(|(code, msg)| {
+            err(
+                if code == "item_locked" {
+                    StatusCode::FORBIDDEN
+                } else if code == "item_not_found" {
+                    StatusCode::NOT_FOUND
+                } else {
+                    StatusCode::BAD_REQUEST
+                },
+                code,
+                &msg,
+            )
+        })?;
+
+    let content_hash = format!("{:x}", Sha256::digest(content.as_bytes()));
+    Ok(Json(MaterialContentResponse {
+        material_id: material.id,
+        title: material.title,
+        source_type: material.source_type,
+        content,
+        truncated,
+        page,
+        content_hash,
+        untrusted_project_data: true,
+    }))
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FocusItemContentResponse {
+    pub kind: String,
+    pub id: String,
+    pub title: String,
+    pub content: Value,
+    pub truncated: bool,
+    pub scope_revision: u32,
+    pub entity_revision: String,
+    pub untrusted_project_data: bool,
+}
+
+/// 读取绑定项目内的 context / task / chapter 正文（材料走 materials/.../content）。
+/// Focus 仅反映关注点 revision，不作为读权限门。
+pub async fn focus_item_content(
+    State(host): State<HostState>,
+    Path((project_id, kind, item_id)): Path<(String, String, String)>,
+    Query(query): Query<SessionQuery>,
+) -> Result<Json<FocusItemContentResponse>, (StatusCode, Json<HostErrorBody>)> {
+    let state = host.app.state::<AppState>();
+    let (_binding, focus) = require_bound_project(&state, &query.session_id, &project_id)?;
+    let scope_revision = focus.as_ref().map(|f| f.scope_revision).unwrap_or(0);
+
+    let detail = get_project_detail(&state, &project_id).map_err(|e| {
+        err(StatusCode::NOT_FOUND, "project_unavailable", &e)
+    })?;
+
+    let kind_l = kind.to_ascii_lowercase();
+    match kind_l.as_str() {
+        "context" => {
+            let item = detail
+                .context_items
+                .into_iter()
+                .find(|c| c.id == item_id)
+                .ok_or_else(|| err(StatusCode::NOT_FOUND, "item_not_found", "context not found"))?;
+            let (text, truncated, _) = truncate(item.content, 12_000);
+            Ok(Json(FocusItemContentResponse {
+                kind: "context".into(),
+                id: item.id,
+                title: item.title,
+                content: serde_json::json!({
+                    "typeKey": item.type_key,
+                    "status": item.status,
+                    "tags": item.tags,
+                    "body": text,
+                }),
+                truncated,
+                scope_revision,
+                entity_revision: item.updated_at,
+                untrusted_project_data: true,
+            }))
+        }
+        "task" => {
+            let item = detail
+                .tasks
+                .into_iter()
+                .find(|t| t.id == item_id)
+                .ok_or_else(|| err(StatusCode::NOT_FOUND, "item_not_found", "task not found"))?;
+            let (desc, truncated, _) = truncate(item.description, 12_000);
+            Ok(Json(FocusItemContentResponse {
+                kind: "task".into(),
+                id: item.id,
+                title: item.title,
+                content: serde_json::json!({
+                    "status": item.status,
+                    "priority": item.priority,
+                    "dueAt": item.due_at,
+                    "description": desc,
+                    "checklist": item.checklist,
+                    "links": item.links,
+                    "planRunId": item.plan_run_id,
+                }),
+                truncated,
+                scope_revision,
+                entity_revision: item.updated_at,
+                untrusted_project_data: true,
+            }))
+        }
+        "chapter" => {
+            fn find_node<'a>(nodes: &'a [DeliverableNode], id: &str) -> Option<&'a DeliverableNode> {
+                for n in nodes {
+                    if n.id == id {
+                        return Some(n);
+                    }
+                    if let Some(found) = find_node(&n.children, id) {
+                        return Some(found);
+                    }
+                }
+                None
+            }
+            let node = find_node(&detail.deliverables, &item_id).ok_or_else(|| {
+                err(StatusCode::NOT_FOUND, "item_not_found", "chapter not found")
+            })?;
+            Ok(Json(FocusItemContentResponse {
+                kind: "chapter".into(),
+                id: node.id.clone(),
+                title: node.title.clone(),
+                content: serde_json::json!({
+                    "status": node.status,
+                    "summary": node.summary,
+                    "notePath": node.note_path,
+                    "blockRef": node.block_ref,
+                    "note": "chapter note body is not inlined in V1; use note tools with notePath if unlocked"
+                }),
+                truncated: false,
+                scope_revision,
+                entity_revision: detail.project.updated_at,
+                untrusted_project_data: true,
+            }))
+        }
+        _ => Err(err(
+            StatusCode::BAD_REQUEST,
+            "invalid_kind",
+            "kind must be context|task|chapter",
+        )),
+    }
+}
+
+pub async fn whiteboard_flow(
+    State(host): State<HostState>,
+    Path((project_id, whiteboard_id)): Path<(String, String)>,
+    Query(query): Query<SessionQuery>,
+) -> Result<Json<WhiteboardFlowResponse>, (StatusCode, Json<HostErrorBody>)> {
+    let state = host.app.state::<AppState>();
+    let (_binding, _focus) = require_bound_project(&state, &query.session_id, &project_id)?;
+    let board = get_whiteboard(&state, &project_id, &whiteboard_id).map_err(|e| {
+        err(StatusCode::NOT_FOUND, "item_not_found", &e)
+    })?;
+
+    let flow = x6_json_to_flow(&board.content).map_err(|e| {
+        err(StatusCode::BAD_REQUEST, "whiteboard_parse_failed", &e)
+    })?;
+
+    Ok(Json(WhiteboardFlowResponse {
+        whiteboard_id: board.id,
+        name: board.name,
+        saved_at: board.updated_at.clone(),
+        revision: board.updated_at,
+        lanes: flow.0,
+        nodes: flow.1,
+        edges: flow.2,
+        untrusted_project_data: true,
+    }))
+}
+
+fn read_material_text(
+    state: &AppState,
+    material: &MaterialItem,
+    page: Option<u32>,
+    max_chars: usize,
+) -> Result<(String, bool, Option<u32>), (&'static str, String)> {
+    let Some(ref_path) = material.ref_path.as_ref() else {
+        if let Some(url) = &material.url {
+            let text = format!("URL material snapshot unavailable; source url={url}");
+            return Ok((truncate(text, max_chars)));
+        }
+        return Err(("item_not_found", "material has no ref_path".into()));
+    };
+
+    let abs = resolve_vault_path(state, ref_path)?;
+    if !abs.is_file() {
+        return Err(("item_not_found", format!("material file missing: {ref_path}")));
+    }
+
+    match material.source_type.as_str() {
+        "note" | "md" | "markdown" => {
+            let vault = state.vault.lock().map_err(|e| ("vault_lock", e.to_string()))?;
+            let note = vault
+                .fs
+                .read_note(FsPath::new(ref_path))
+                .or_else(|_| vault.fs.read_note(&abs));
+            match note {
+                Ok(n) => {
+                    if n.front_matter.encrypted {
+                        // V1：材料绑定加密笔记一律 item_locked，不把密文交给模型
+                        return Err(("item_locked", "note is locked".into()));
+                    }
+                    Ok(truncate(n.body, max_chars))
+                }
+                Err(_) => {
+                    drop(vault);
+                    let raw = std::fs::read_to_string(&abs)
+                        .map_err(|e| ("item_not_found", e.to_string()))?;
+                    Ok(truncate(raw, max_chars))
+                }
+            }
+        }
+        "pdf" => {
+            let bytes = std::fs::read(&abs).map_err(|e| ("item_not_found", e.to_string()))?;
+            let text = pdf_extract::extract_text_from_mem(&bytes)
+                .map_err(|e| ("material_extract_failed", e.to_string()))?;
+            let page_num = page.unwrap_or(1).max(1);
+            // pdf-extract returns full text; approximate page by splitting form-feed / large chunks
+            let pages: Vec<&str> = if text.contains('\u{c}') {
+                text.split('\u{c}').collect()
+            } else {
+                vec![text.as_str()]
+            };
+            let idx = (page_num as usize).saturating_sub(1);
+            let chunk = pages.get(idx).copied().unwrap_or("");
+            let (content, truncated, _) = truncate(chunk.to_string(), max_chars);
+            Ok((content, truncated, Some(page_num)))
+        }
+        "image" => Ok(truncate(
+            format!(
+                "[image material] title={} path={} (binary not returned; use OCR/vision separately)",
+                material.title, ref_path
+            ),
+            max_chars,
+        )),
+        _ => {
+            // try utf-8 text; otherwise stub
+            match std::fs::read_to_string(&abs) {
+                Ok(raw) => Ok(truncate(raw, max_chars)),
+                Err(_) => Ok(truncate(
+                    format!(
+                        "[binary material] type={} title={} size={:?}",
+                        material.source_type, material.title, material.file_size
+                    ),
+                    max_chars,
+                )),
+            }
+        }
+    }
+}
+
+fn truncate(text: String, max_chars: usize) -> (String, bool, Option<u32>) {
+    if text.chars().count() <= max_chars {
+        (text, false, None)
+    } else {
+        let clipped: String = text.chars().take(max_chars).collect();
+        (clipped, true, None)
+    }
+}
+
+fn resolve_vault_path(state: &AppState, ref_path: &str) -> Result<PathBuf, (&'static str, String)> {
+    let vault = state.vault.lock().map_err(|e| ("vault_lock", e.to_string()))?;
+    let p = FsPath::new(ref_path);
+    if p.is_absolute() {
+        // 安全：拒绝绝对路径，避免读 vault 外文件
+        return Err((
+            "invalid_path",
+            "absolute paths are not allowed".into(),
+        ));
+    }
+    let abs = vault.fs.notes_dir.join(ref_path);
+    let canon_vault = vault
+        .fs
+        .notes_dir
+        .canonicalize()
+        .unwrap_or_else(|_| vault.fs.notes_dir.clone());
+    if let Ok(canon) = abs.canonicalize() {
+        if !canon.starts_with(&canon_vault) {
+            return Err(("invalid_path", "path escapes vault".into()));
+        }
+        return Ok(canon);
+    }
+    Ok(abs)
+}
+
+/// 将已保存的 X6 JSON 转为语义 flow（对齐前端 graphToDSL 的核心字段）。
+pub fn x6_json_to_flow(
+    content: &str,
+) -> Result<(Vec<FlowLane>, Vec<FlowNode>, Vec<FlowEdge>), String> {
+    if content.trim().is_empty() {
+        return Ok((vec![], vec![], vec![]));
+    }
+    let root: Value = serde_json::from_str(content).map_err(|e| e.to_string())?;
+    let cells = root
+        .get("cells")
+        .and_then(|c| c.as_array())
+        .cloned()
+        .unwrap_or_default();
+
+    let mut lanes = Vec::new();
+    let mut nodes = Vec::new();
+    let mut edges = Vec::new();
+
+    for cell in &cells {
+        let shape = cell.get("shape").and_then(|s| s.as_str()).unwrap_or("");
+        let id = cell
+            .get("id")
+            .and_then(|s| s.as_str())
+            .unwrap_or("")
+            .to_string();
+        if id.is_empty() {
+            continue;
+        }
+
+        if shape == "edge" || shape.ends_with("-edge") {
+            let from = cell
+                .pointer("/source/cell")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let to = cell
+                .pointer("/target/cell")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let label = cell
+                .pointer("/labels/0/attrs/label/text")
+                .or_else(|| cell.pointer("/labels/0/attrs/text/text"))
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string());
+            if !from.is_empty() && !to.is_empty() {
+                edges.push(FlowEdge {
+                    from,
+                    to,
+                    edge_type: "default".into(),
+                    label,
+                });
+            }
+            continue;
+        }
+
+        let is_group = cell.get("children").is_some()
+            || cell.pointer("/props/group").and_then(|v| v.as_bool()).unwrap_or(false)
+            || shape.contains("group");
+        let name = cell
+            .pointer("/attrs/text/text")
+            .or_else(|| cell.pointer("/attrs/label/text"))
+            .or_else(|| cell.get("name"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string();
+
+        if is_group {
+            lanes.push(FlowLane {
+                id: id.clone(),
+                name: if name.is_empty() { "Lane".into() } else { name },
+            });
+            continue;
+        }
+
+        let parent = cell
+            .get("parent")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string());
+        let data = cell.get("data").cloned().unwrap_or(Value::Null);
+
+        let (node_type, mut config, node_name) = if shape == "context-node" {
+            let ctx_id = data.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let ctx_type = data
+                .get("typeKey")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let title = data
+                .get("title")
+                .and_then(|v| v.as_str())
+                .unwrap_or("Context Node")
+                .to_string();
+            let mut cfg = serde_json::json!({
+                "contextId": ctx_id,
+                "contextType": ctx_type,
+            });
+            // 绑定项目即可读关联设定正文；Focus 不再剥离 description。
+            if let Some(desc) = data.get("description") {
+                cfg["description"] = desc.clone();
+            }
+            ("context".into(), cfg, title)
+        } else if shape == "circle" {
+            ("connector".into(), serde_json::json!({}), name)
+        } else if shape == "polygon" {
+            ("condition".into(), serde_json::json!({ "expression": name }), name)
+        } else {
+            let rx = cell
+                .pointer("/attrs/body/rx")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.0);
+            if rx > 10.0 {
+                ("trigger".into(), serde_json::json!({ "event": name }), name)
+            } else {
+                ("action".into(), serde_json::json!({ "action": name }), name)
+            }
+        };
+
+        let _ = &mut config;
+        nodes.push(FlowNode {
+            id,
+            node_type,
+            name: node_name,
+            lane: parent,
+            config,
+        });
+    }
+
+    Ok((lanes, nodes, edges))
+}
+
+fn map_write_err(e: String) -> (StatusCode, Json<HostErrorBody>) {
+    let code = if e == "project_read_only" {
+        "project_read_only"
+    } else if e.starts_with("idempotency") {
+        "idempotency_conflict"
+    } else if e.starts_with("operation_not_allowed") {
+        "operation_not_allowed"
+    } else if e.contains("required") {
+        "invalid_request"
+    } else {
+        "write_failed"
+    };
+    let status = match code {
+        "project_read_only" | "idempotency_conflict" | "operation_not_allowed" => {
+            StatusCode::FORBIDDEN
+        }
+        "invalid_request" => StatusCode::BAD_REQUEST,
+        _ => StatusCode::INTERNAL_SERVER_ERROR,
+    };
+    err(status, code, &e)
+}
+
+/// POST /projects/:project_id/structure-nodes
+pub async fn post_structure_nodes(
+    State(host): State<HostState>,
+    Path(project_id): Path<String>,
+    Json(input): Json<AddStructureNodesInput>,
+) -> Result<Json<AddStructureNodesResult>, (StatusCode, Json<HostErrorBody>)> {
+    let state = host.app.state::<AppState>();
+    let (_binding, _) = require_bound_project(&state, &input.session_id, &project_id)?;
+    let result = add_structure_nodes(&state, &project_id, input).map_err(map_write_err)?;
+    let _ = host.app.emit("inknote:projects-changed", ());
+    Ok(Json(result))
+}
+
+/// POST /projects/:project_id/context-candidates
+pub async fn post_context_candidate(
+    State(host): State<HostState>,
+    Path(project_id): Path<String>,
+    Json(mut input): Json<CreateContextCandidateInput>,
+) -> Result<Json<ContextCandidateResult>, (StatusCode, Json<HostErrorBody>)> {
+    let state = host.app.state::<AppState>();
+    let session_id = input.session_id.clone();
+    let (_binding, _) = require_bound_project(&state, &session_id, &project_id)?;
+    // Force pending path — ignore any client status field (not on struct).
+    input.session_id = session_id;
+    let result = create_context_candidate(&state, &project_id, input).map_err(map_write_err)?;
+    let _ = host.app.emit("inknote:projects-changed", ());
+    Ok(Json(result))
+}
+
+/// POST /projects/:project_id/change-proposals
+pub async fn post_change_proposal(
+    State(host): State<HostState>,
+    Path(project_id): Path<String>,
+    Json(input): Json<CreateChangeProposalInput>,
+) -> Result<Json<ChangeProposalResult>, (StatusCode, Json<HostErrorBody>)> {
+    let state = host.app.state::<AppState>();
+    let (_binding, _) = require_bound_project(&state, &input.session_id, &project_id)?;
+    let result = create_change_proposal(&state, &project_id, input).map_err(map_write_err)?;
+    let _ = host.app.emit("inknote:projects-changed", ());
+    Ok(Json(result))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ProposalStatusQuery {
+    pub session_id: String,
+    pub ids: Option<String>,
+}
+
+/// POST /projects/:project_id/tasks/:task_id/status
+pub async fn post_assigned_task_status(
+    State(host): State<HostState>,
+    Path((project_id, task_id)): Path<(String, String)>,
+    Json(input): Json<UpdateAssignedTaskStatusInput>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<HostErrorBody>)> {
+    let state = host.app.state::<AppState>();
+    let (_binding, _) = require_bound_project(&state, &input.session_id, &project_id)?;
+    let result = update_assigned_task_status(&state, &project_id, &task_id, input).map_err(
+        |e| {
+            let code = if e == "delegation_required" {
+                "delegation_required"
+            } else if e == "agent_cannot_mark_done" {
+                "agent_cannot_mark_done"
+            } else if e.starts_with("status_transition_denied") {
+                "status_transition_denied"
+            } else if e == "project_read_only" {
+                "project_read_only"
+            } else {
+                "write_failed"
+            };
+            let status = match code {
+                "delegation_required"
+                | "agent_cannot_mark_done"
+                | "status_transition_denied"
+                | "project_read_only" => StatusCode::FORBIDDEN,
+                _ => StatusCode::BAD_REQUEST,
+            };
+            err(status, code, &e)
+        },
+    )?;
+    let _ = host.app.emit("inknote:projects-changed", ());
+    Ok(Json(result))
+}
+
+/// GET /projects/:project_id/change-proposals/status?session_id=&ids=a,b
+pub async fn change_proposal_status(
+    State(host): State<HostState>,
+    Path(project_id): Path<String>,
+    Query(query): Query<ProposalStatusQuery>,
+) -> Result<Json<Vec<ProjectChangeProposal>>, (StatusCode, Json<HostErrorBody>)> {
+    let state = host.app.state::<AppState>();
+    let (_binding, _) = require_bound_project(&state, &query.session_id, &project_id)?;
+    let ids: Vec<String> = query
+        .ids
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string())
+        .collect();
+    let rows = get_change_proposals_by_ids(&state, &project_id, &ids).map_err(|e| {
+        err(StatusCode::INTERNAL_SERVER_ERROR, "read_failed", &e)
+    })?;
+    Ok(Json(rows))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn includes_context_description_for_bound_project_reads() {
+        let content = r#"{
+          "cells": [
+            {
+              "id": "n1",
+              "shape": "context-node",
+              "data": {
+                "id": "ctx-1",
+                "typeKey": "character",
+                "title": "Alice",
+                "description": "secret bio"
+              }
+            },
+            {
+              "id": "e1",
+              "shape": "edge",
+              "source": { "cell": "n1" },
+              "target": { "cell": "n1" }
+            }
+          ]
+        }"#;
+        let (lanes, nodes, edges) = x6_json_to_flow(content).unwrap();
+        assert!(lanes.is_empty());
+        assert_eq!(nodes.len(), 1);
+        assert_eq!(nodes[0].config["description"], "secret bio");
+        assert_eq!(nodes[0].config["contextId"], "ctx-1");
+        assert_eq!(edges.len(), 1);
+    }
+}

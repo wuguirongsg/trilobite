@@ -1,0 +1,144 @@
+"""工具注册表：按 allowlist 动态返回可选工具列表。
+
+内置工具（always-on，不可关闭）：
+  get_current_time, calculator, search_notes_semantic
+  list_notes, read_note, search_notes_text, create_handwriting_note
+  fetch_webpage, read_pdf, read_word, read_excel, read_pptx, read_text
+  web_search, search_arxiv, search_github, search_wikipedia
+  create_note, edit_note
+  shell_exec        — vault 内 shell（无需授权）
+  python_repl       — 受限 Python 沙箱
+  playwright_browse — 只读浏览器抓取（无需授权）
+
+需用户实时授权（auth_required SSE 弹窗）：
+  shell_exec_global  — 任意目录 shell
+  curl_fetch         — curl 网络请求
+  wget_download      — wget 下载
+  playwright_interact — 浏览器交互（click/fill/evaluate）
+
+按需加载的工具包（tool_packs，见 tool_packs.py）：
+  academic  — search_datacite, search_openalex, save_data_file, …
+  media     — generate_image, search_image, generate_video_script
+  database  — list_databases, query_database, insert_rows, …
+  graph     — note_graph_status, search_entities, query_graph_cypher, …
+  logic     — solve_with_z3 / start_z3_job（Z3 约束求解；长任务用异步 job）
+
+可选工具（需在 allowlist 中声明才加载，已基本弃用）：
+  filesystem_read  — 读取 vault 内文件
+  filesystem_write — 写入 vault 内文件
+  filesystem_list  — 列出 vault 内目录
+"""
+
+from __future__ import annotations
+
+from langchain_core.tools import BaseTool
+
+from inknote_agent.tools.advanced import (
+    curl_fetch,
+    filesystem_list,
+    filesystem_read,
+    filesystem_write,
+    python_repl,
+    shell_exec,
+    shell_exec_global,
+    wget_download,
+)
+from inknote_agent.tools.async_exec import check_job, kill_job, start_python_job
+from inknote_agent.tools.browser import playwright_browse, playwright_interact
+from inknote_agent.tools.crawler import fetch_webpage
+from inknote_agent.tools.documents import (
+    read_excel,
+    read_pdf,
+    read_pptx,
+    read_text,
+    read_word,
+)
+from inknote_agent.tools.database import DATABASE_TOOLS  # re-export for research_agent
+from inknote_agent.tools.handwriting import create_handwriting_note
+from inknote_agent.tools.notes import create_note, edit_note, list_notes, read_note, search_notes_text
+from inknote_agent.tools.memory_tools import MEMORY_TOOLS
+from inknote_agent.note_operations.tools import NOTE_OPERATION_TOOLS
+from inknote_agent.tools.graph_tools import GRAPH_FULL_EXTRA, GRAPH_LIGHT_TOOLS  # re-export
+from inknote_agent.tools.search import (
+    search_arxiv,
+    search_github,
+    search_wikipedia,
+    web_search,
+)
+
+# 始终加载的工具
+ALWAYS_ON_EXTRA: list[BaseTool] = [
+    # 笔记管理
+    list_notes,
+    read_note,
+    search_notes_text,
+    create_note,
+    edit_note,
+    *NOTE_OPERATION_TOOLS,
+    create_handwriting_note,
+    *MEMORY_TOOLS,
+    # 文件读取
+    fetch_webpage,
+    read_pdf,
+    read_word,
+    read_excel,
+    read_pptx,
+    read_text,
+    # 网络搜索
+    web_search,
+    search_arxiv,
+    search_github,
+    search_wikipedia,
+    # shell（vault 内，无需授权）
+    shell_exec,
+    # Python 沙箱（同步短任务 + 异步长任务）
+    python_repl,
+    start_python_job,
+    check_job,
+    kill_job,
+    # 浏览器（只读，无需授权）
+    playwright_browse,
+    # 需授权的工具（也是 always-on，但 research_agent 在调用前会先发 auth_required）
+    shell_exec_global,
+    curl_fetch,
+    wget_download,
+    playwright_interact,
+]
+
+# 需要用户实时授权的工具名集合（research_agent 根据此集合决定是否弹授权窗）
+AUTH_REQUIRED_TOOLS: frozenset[str] = frozenset({
+    "shell_exec_global",
+    "curl_fetch",
+    "wget_download",
+    "playwright_interact",
+})
+
+# 高权限工具集合（供审计/日志使用）
+HIGH_PRIVILEGE: frozenset[str] = frozenset({
+    "shell_exec",
+    "shell_exec_global",
+    "python_repl",
+    "start_python_job",
+})
+
+# 可选工具（legacy，已基本被 always-on 工具取代）
+_OPTIONAL: dict[str, BaseTool] = {
+    "filesystem_read": filesystem_read,
+    "filesystem_write": filesystem_write,
+    "filesystem_list": filesystem_list,
+}
+
+
+def get_optional_tools(allowlist: list[str]) -> list[BaseTool]:
+    return [_OPTIONAL[name] for name in allowlist if name in _OPTIONAL]
+
+
+def parse_allowlist(raw: str) -> list[str]:
+    seen: set[str] = set()
+    result: list[str] = []
+    for name in raw.split(","):
+        name = name.strip()
+        if name and name not in seen:
+            seen.add(name)
+            result.append(name)
+    return result

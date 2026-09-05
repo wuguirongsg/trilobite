@@ -1,0 +1,123 @@
+import { useEffect, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { PenLine, X } from "lucide-react";
+import { api } from "./lib/tauri";
+
+async function closeWindow() {
+  await invoke("hide_quick_capture_window");
+}
+
+export default function QuickCaptureWindow() {
+  const [title, setTitle] = useState("");
+  const [body, setBody] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const titleRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setTimeout(() => titleRef.current?.focus(), 50);
+  }, []);
+
+  async function handleSave() {
+    const noteTitle = title.trim() || new Date().toLocaleString();
+    setSaving(true);
+    setError(null);
+    try {
+      await api.saveNote({
+        id: "",
+        target_folder: "inbox",
+        front_matter: {
+          title: noteTitle,
+          source_type: "manual",
+          auto_generated: false,
+          tags: ["inbox"],
+        },
+        body,
+      });
+      setTitle("");
+      setBody("");
+      await closeWindow();
+    } catch (e) {
+      setError(String(e));
+      setSaving(false);
+    }
+  }
+
+  function handleKeyDown(e: React.KeyboardEvent) {
+    if (e.key === "Escape") {
+      closeWindow();
+      return;
+    }
+    if (e.key === "Tab" && e.target === titleRef.current) {
+      e.preventDefault();
+      document.getElementById("qc-body")?.focus();
+      return;
+    }
+    if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+      e.preventDefault();
+      if (!saving) handleSave();
+    }
+  }
+
+  return (
+    <div
+      className="flex h-screen flex-col bg-surface text-on-surface overflow-hidden"
+      onKeyDown={handleKeyDown}
+    >
+      {/* 标题栏（拖拽区域） */}
+      <div
+        className="flex items-center gap-2 px-4 py-3 border-b border-outline select-none shrink-0"
+        data-tauri-drag-region
+      >
+        <PenLine size={15} className="text-primary shrink-0 pointer-events-none" />
+        <span className="text-sm font-medium pointer-events-none">快速录入</span>
+        <span className="text-xs text-on-surface-variant ml-1 pointer-events-none">→ inbox/</span>
+        <button
+          onClick={closeWindow}
+          className="ml-auto text-on-surface-variant hover:text-on-surface transition-colors"
+          tabIndex={-1}
+        >
+          <X size={15} />
+        </button>
+      </div>
+
+      {/* 标题输入 */}
+      <div className="px-4 pt-3 shrink-0">
+        <input
+          ref={titleRef}
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          placeholder="标题（可选，留空自动用时间）"
+          className="w-full bg-transparent text-on-surface placeholder:text-on-surface-variant outline-none text-sm border-b border-outline pb-2"
+        />
+      </div>
+
+      {/* 正文输入 */}
+      <div className="px-4 pt-3 flex-1 min-h-0">
+        <textarea
+          id="qc-body"
+          value={body}
+          onChange={(e) => setBody(e.target.value)}
+          placeholder="记录想法、链接、随手笔记…"
+          className="w-full h-full bg-transparent text-on-surface placeholder:text-on-surface-variant outline-none text-sm resize-none"
+        />
+      </div>
+
+      {error && (
+        <div className="px-4 pb-1 text-error text-xs shrink-0">{error}</div>
+      )}
+
+      {/* 底部操作栏 */}
+      <div className="flex items-center justify-between px-4 py-2 border-t border-outline bg-surface-container shrink-0">
+        <span className="text-xs text-on-surface-variant">⌘Enter 保存 · Esc 关闭 · Tab 切换</span>
+        <button
+          onClick={handleSave}
+          disabled={saving}
+          className="px-3 py-1.5 bg-primary text-on-primary text-xs font-medium rounded-lg hover:bg-primary/90 disabled:opacity-50 transition-colors"
+        >
+          {saving ? "保存中…" : "保存"}
+        </button>
+      </div>
+    </div>
+  );
+}

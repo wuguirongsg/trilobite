@@ -1,0 +1,295 @@
+use std::collections::HashMap;
+
+use inknote_core::config::{ImageGenerationConfig, LlmProfile, VisionConfig};
+use inknote_core::{AppConfig, SearchConfig};
+use tauri::State;
+
+use crate::keychain;
+use crate::state::AppState;
+
+/// 更新 Git 相关配置并持久化
+#[tauri::command]
+pub fn set_git_config(
+    remote: Option<String>,
+    branch: Option<String>,
+    auto_commit_interval_minutes: Option<u32>,
+    auto_push_interval_minutes: Option<u32>,
+    ssh_key_path: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    state.update_config(|cfg| {
+        if let Some(r) = remote {
+            cfg.git.remote = r;
+        }
+        if let Some(b) = branch {
+            cfg.git.branch = b;
+        }
+        if let Some(i) = auto_commit_interval_minutes {
+            cfg.auto_commit_interval_minutes = i;
+        }
+        if let Some(i) = auto_push_interval_minutes {
+            cfg.auto_push_interval_minutes = i;
+        }
+        cfg.git.ssh_key_path = ssh_key_path;
+    })
+}
+
+/// 将 API Key 写入统一 Keychain 存储（JSON 格式，单次密码弹窗）
+#[tauri::command]
+pub fn set_api_key(
+    provider: String,
+    key: String,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    keychain::write_key(&provider, &key)?;
+    state.update_config(|cfg| {
+        cfg.api_key_providers.insert(provider);
+    })
+}
+
+/// 删除 Keychain 中的 API Key
+#[tauri::command]
+pub fn delete_api_key(provider: String, state: State<'_, AppState>) -> Result<(), String> {
+    keychain::delete_key(&provider)?;
+    state.update_config(|cfg| {
+        cfg.api_key_providers.remove(&provider);
+    })
+}
+
+/// 只返回凭据是否已保存过，避免读取 Keychain 内容触发 macOS 授权弹窗。
+#[tauri::command]
+pub fn has_api_key(provider: String, state: State<'_, AppState>) -> Result<bool, String> {
+    Ok(state
+        .config
+        .read()
+        .map_err(|e| e.to_string())?
+        .api_key_providers
+        .contains(&provider))
+}
+
+/// 读取当前应用配置（notes_dir 反映当前活跃 vault 路径）
+#[tauri::command]
+pub fn get_config(state: State<'_, AppState>) -> AppConfig {
+    let mut config = state.config.read().unwrap().clone();
+    config.notes_dir = state.vault.lock().unwrap().fs.notes_dir.clone();
+    config
+}
+
+/// 将激活的 LLM provider 配置持久化（config 文件为权威来源 + Keychain 兼容备份）
+#[tauri::command]
+pub fn set_active_llm(
+    provider: String,
+    model: String,
+    base_url: Option<String>,
+    reasoning_effort: Option<String>,
+    max_output_tokens: Option<u32>,
+    temperature: Option<f32>,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    // 写入 config 文件（供 sidecar spawn 读取，不依赖 Keychain）
+    let base_clone = base_url.clone();
+    state.update_config(|cfg| {
+        cfg.llm.provider = provider.clone();
+        cfg.llm.model = model.clone();
+        cfg.llm.base_url = base_clone.filter(|s| !s.is_empty());
+        cfg.llm_profiles.insert(
+            provider.clone(),
+            LlmProfile {
+                model: model.clone(),
+                base_url: cfg.llm.base_url.clone(),
+                reasoning_effort: reasoning_effort
+                    .clone()
+                    .unwrap_or_else(inknote_core::config::default_reasoning_effort),
+                max_output_tokens,
+                temperature,
+            },
+        );
+    })?;
+    // Keychain 同步（历史兼容，忽略错误）
+    let _ = keyring::Entry::new("inknote", "_active_provider")
+        .ok()
+        .map(|e| e.set_password(&provider));
+    let _ = keyring::Entry::new("inknote", "_active_model")
+        .ok()
+        .map(|e| e.set_password(&model));
+    Ok(())
+}
+
+/// 读取激活的 LLM provider 配置
+#[tauri::command]
+pub fn get_active_llm(state: State<'_, AppState>) -> ActiveLlm {
+    let cfg = state.config.read().unwrap();
+    let profile = cfg.llm_profiles.get(&cfg.llm.provider);
+    ActiveLlm {
+        provider: cfg.llm.provider.clone(),
+        model: cfg.llm.model.clone(),
+        base_url: cfg.llm.base_url.clone(),
+        reasoning_effort: profile
+            .map(|value| value.reasoning_effort.clone())
+            .unwrap_or_else(inknote_core::config::default_reasoning_effort),
+        max_output_tokens: profile.and_then(|value| value.max_output_tokens),
+        temperature: profile.and_then(|value| value.temperature),
+    }
+}
+
+#[tauri::command]
+pub fn get_llm_profiles(state: State<'_, AppState>) -> HashMap<String, LlmProfile> {
+    state.config.read().unwrap().llm_profiles.clone()
+}
+
+#[tauri::command]
+pub fn save_llm_profile(
+    provider: String,
+    model: String,
+    base_url: Option<String>,
+    reasoning_effort: Option<String>,
+    max_output_tokens: Option<u32>,
+    temperature: Option<f32>,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    state.update_config(|cfg| {
+        cfg.llm_profiles.insert(
+            provider,
+            LlmProfile {
+                model,
+                base_url: base_url.filter(|s| !s.is_empty()),
+                reasoning_effort: reasoning_effort
+                    .unwrap_or_else(inknote_core::config::default_reasoning_effort),
+                max_output_tokens,
+                temperature,
+            },
+        );
+    })
+}
+
+#[derive(serde::Serialize)]
+pub struct ActiveLlm {
+    pub provider: String,
+    pub model: String,
+    pub base_url: Option<String>,
+    pub reasoning_effort: String,
+    pub max_output_tokens: Option<u32>,
+    pub temperature: Option<f32>,
+}
+
+#[tauri::command]
+pub fn get_image_generation_config(state: State<'_, AppState>) -> ImageGenerationConfig {
+    state.config.read().unwrap().image_generation.clone()
+}
+
+#[tauri::command]
+pub fn set_image_generation_config(
+    provider: String,
+    model: String,
+    base_url: Option<String>,
+    size: String,
+    quality: String,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    state.update_config(|cfg| {
+        cfg.image_generation.provider = provider;
+        cfg.image_generation.model = model;
+        cfg.image_generation.base_url = base_url.filter(|s| !s.trim().is_empty());
+        cfg.image_generation.size = size;
+        cfg.image_generation.quality = quality;
+    })
+}
+
+#[tauri::command]
+pub fn get_vision_config(state: State<'_, AppState>) -> VisionConfig {
+    state.config.read().unwrap().vision.clone()
+}
+
+#[tauri::command]
+pub fn set_vision_config(
+    enabled: bool,
+    provider: String,
+    model: String,
+    base_url: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    state.update_config(|cfg| {
+        cfg.vision.enabled = enabled;
+        cfg.vision.provider = provider;
+        cfg.vision.model = model;
+        cfg.vision.base_url = base_url.filter(|s| !s.trim().is_empty());
+    })
+}
+
+/// 读取搜索引擎非敏感配置
+#[tauri::command]
+pub fn get_search_config(state: State<'_, AppState>) -> SearchConfig {
+    state.config.read().unwrap().search.clone()
+}
+
+/// 保存搜索引擎非敏感配置（engine 选择 + google_cse_id）
+#[tauri::command]
+pub fn set_search_config(
+    engine: String,
+    google_cse_id: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    state.update_config(|cfg| {
+        cfg.search.engine = engine;
+        if let Some(cse) = google_cse_id {
+            cfg.search.google_cse_id = cse;
+        }
+    })
+}
+
+/// 读取科学数据分析工具开关
+#[tauri::command]
+pub fn get_science_config(state: State<'_, AppState>) -> bool {
+    state.config.read().unwrap().science_enabled
+}
+
+/// 设置科学数据分析工具开关
+#[tauri::command]
+pub fn set_science_config(enabled: bool, state: State<'_, AppState>) -> Result<(), String> {
+    state.update_config(|cfg| {
+        cfg.science_enabled = enabled;
+    })
+}
+
+/// 读取推理求解器开关（Z3 + OR-Tools）
+#[tauri::command]
+pub fn get_solvers_config(state: State<'_, AppState>) -> bool {
+    state.config.read().unwrap().solvers_enabled
+}
+
+/// 设置推理求解器开关（Z3 + OR-Tools）
+#[tauri::command]
+pub fn set_solvers_config(enabled: bool, state: State<'_, AppState>) -> Result<(), String> {
+    state.update_config(|cfg| {
+        cfg.solvers_enabled = enabled;
+    })
+}
+
+/// 读取 Agent 单轮最大工具调用次数
+#[tauri::command]
+pub fn get_max_tool_rounds(state: State<'_, AppState>) -> u32 {
+    state.config.read().unwrap().max_tool_rounds
+}
+
+/// 设置 Agent 单轮最大工具调用次数（5..=50）
+#[tauri::command]
+pub fn set_max_tool_rounds(rounds: u32, state: State<'_, AppState>) -> Result<(), String> {
+    let clamped = rounds.clamp(5, 50);
+    state.update_config(|cfg| {
+        cfg.max_tool_rounds = clamped;
+    })
+}
+
+/// 读取保存前反思开关
+#[tauri::command]
+pub fn get_reflection_before_save(state: State<'_, AppState>) -> bool {
+    state.config.read().unwrap().reflection_before_save
+}
+
+/// 设置保存前反思开关
+#[tauri::command]
+pub fn set_reflection_before_save(enabled: bool, state: State<'_, AppState>) -> Result<(), String> {
+    state.update_config(|cfg| {
+        cfg.reflection_before_save = enabled;
+    })
+}

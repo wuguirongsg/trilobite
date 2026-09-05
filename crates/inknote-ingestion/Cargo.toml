@@ -1,0 +1,18 @@
+[package]
+name    = "inknote-ingestion"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+inknote-core = { workspace = true }
+serde        = { workspace = true }
+serde_json   = { workspace = true }
+tokio        = { workspace = true }
+anyhow       = { workspace = true }
+thiserror    = { workspace = true }
+tracing      = { workspace = true }
+
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "charset", "http2"] }
+ego-tree = "0.9"
+scraper = "0.21"
+url     = "2"

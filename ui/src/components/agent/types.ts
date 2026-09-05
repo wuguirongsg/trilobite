@@ -1,0 +1,134 @@
+// ── Agent 面板数据类型 ─────────────────────────────────────────
+
+export interface ConversationProjectBinding {
+  vaultId: string;
+  projectId: string;
+  boundAt: number;
+  bindingVersion: number;
+}
+
+export interface ProjectFocusScope {
+  chapterIds: string[];
+  materialIds: string[];
+  contextIds: string[];
+  taskIds: string[];
+  scopeRevision: number;
+}
+
+export interface ConversationProjectScope {
+  binding: ConversationProjectBinding | null;
+  focus: ProjectFocusScope | null;
+}
+
+export interface ConvMeta {
+  id: string;
+  title: string;
+  createdAt: number;
+  updatedAt: number;
+  titleGenerated?: boolean;
+  compressed?: boolean;
+  projectBinding?: ConversationProjectBinding | null;
+  projectFocus?: ProjectFocusScope | null;
+}
+
+export interface ToolCall {
+  name: string;
+  input: Record<string, unknown>;
+  output?: string;
+  status: "running" | "done";
+}
+
+export type DeepAnalysisStatus =
+  | "planning"
+  | "running"
+  | "completed"
+  | "partial"
+  | "cancelled"
+  | "error";
+
+export type DeepAnalysisStageStatus = "pending" | "running" | "completed" | "error";
+
+export interface DeepAnalysisInteraction {
+  id: string;
+  kind: "model" | "tool";
+  status: "running" | "completed" | "error" | "cancelled";
+  turn?: number;
+  modelCallIndex?: number;
+  toolName?: string;
+  summary?: string;
+  thought?: string;
+  input?: Record<string, unknown>;
+  output?: string;
+  durationMs?: number;
+  error?: string;
+}
+
+export interface DeepAnalysisStage {
+  id: string;
+  title: string;
+  strategy?: string;
+  dependsOn?: string[];
+  status: DeepAnalysisStageStatus;
+  summary?: string;
+  evidenceRefs?: string[];
+  assumptions?: string[];
+  unknowns?: string[];
+  error?: string;
+  thought?: string;
+  interactions?: DeepAnalysisInteraction[];
+  lensRequirements?: Array<{ lens_id: string; hook: string; instructions: string }>;
+}
+
+export interface DeepAnalysisRun {
+  runId: string;
+  parentRunId?: string;
+  method: string;
+  methodDisplayName?: string;
+  supportingLenses?: string[];
+  status: DeepAnalysisStatus;
+  selectionReason?: string;
+  stages: DeepAnalysisStage[];
+  summary?: string;
+  stopReason?: string;
+  error?: string;
+  planningThought?: string;
+  plannerModelCalls?: number;
+  unresolvedQuestions?: string[];
+  lensOutputs?: Record<string, unknown>;
+  usage?: {
+    modelCalls?: number;
+    toolCalls?: number;
+    elapsedSeconds?: number;
+  };
+}
+
+export interface Mention {
+  path: string;
+  title: string;
+}
+
+export interface Attachment {
+  path: string;
+  name: string;
+  mimeType: string;
+}
+
+export interface Message {
+  role: "user" | "assistant" | "plan";
+  content: string;
+  thought?: string;
+  reflection?: string;
+  mentions?: Mention[];
+  attachments?: Attachment[];
+  toolCalls?: ToolCall[];
+  deepAnalysis?: DeepAnalysisRun[];
+  streaming?: boolean;
+  planId?: string;
+  inference?: import("../../lib/sidecar").InferenceConfigEvent;
+}
+
+export interface AuthRequest {
+  requestId: string;
+  name: string;
+  detail: string;
+}

@@ -1,0 +1,593 @@
+use serde::{Deserialize, Serialize};
+use std::fs;
+use tauri::State;
+
+use crate::state::AppState;
+
+const MAX_CONVS: usize = 200;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ConversationProjectBinding {
+    pub vault_id: String,
+    pub project_id: String,
+    pub bound_at: i64,
+    pub binding_version: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectFocusScope {
+    #[serde(default)]
+    pub chapter_ids: Vec<String>,
+    #[serde(default)]
+    pub material_ids: Vec<String>,
+    #[serde(default)]
+    pub context_ids: Vec<String>,
+    #[serde(default)]
+    pub task_ids: Vec<String>,
+    #[serde(default)]
+    pub scope_revision: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConversationProjectScope {
+    pub binding: Option<ConversationProjectBinding>,
+    pub focus: Option<ProjectFocusScope>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ConvMetaEntry {
+    pub id: String,
+    pub title: String,
+    #[serde(rename = "createdAt")]
+    pub created_at: i64,
+    #[serde(rename = "updatedAt")]
+    pub updated_at: i64,
+    #[serde(rename = "titleGenerated", skip_serializing_if = "Option::is_none")]
+    pub title_generated: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub compressed: Option<bool>,
+    #[serde(rename = "projectBinding", skip_serializing_if = "Option::is_none")]
+    pub project_binding: Option<ConversationProjectBinding>,
+    #[serde(rename = "projectFocus", skip_serializing_if = "Option::is_none")]
+    pub project_focus: Option<ProjectFocusScope>,
+}
+
+fn history_dir(state: &State<'_, AppState>) -> std::path::PathBuf {
+    history_dir_from_state(state)
+}
+
+fn index_path(dir: &std::path::Path) -> std::path::PathBuf {
+    dir.join("_index.json")
+}
+
+fn read_index(dir: &std::path::Path) -> Vec<ConvMetaEntry> {
+    let path = index_path(dir);
+    let Ok(raw) = fs::read_to_string(&path) else {
+        return vec![];
+    };
+    serde_json::from_str(&raw).unwrap_or_default()
+}
+
+fn write_index(dir: &std::path::Path, index: &[ConvMetaEntry]) -> Result<(), String> {
+    fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let json = serde_json::to_string(index).map_err(|e| e.to_string())?;
+    fs::write(index_path(dir), json).map_err(|e| e.to_string())
+}
+
+fn now_ms() -> i64 {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+fn conversation_has_user_messages(dir: &std::path::Path, id: &str) -> bool {
+    let path = dir.join(format!("{id}.json"));
+    let Ok(raw) = fs::read_to_string(path) else {
+        return false;
+    };
+    let Ok(messages) = serde_json::from_str::<Vec<serde_json::Value>>(&raw) else {
+        return false;
+    };
+    messages.iter().any(|m| m.get("role").and_then(|r| r.as_str()) == Some("user"))
+}
+
+fn apply_project_bind(
+    entry: &mut ConvMetaEntry,
+    vault_id: &str,
+    project_id: &str,
+    focus: Option<ProjectFocusScope>,
+    has_user_messages: bool,
+    now: i64,
+) -> Result<(), String> {
+    if let Some(existing) = &entry.project_binding {
+        if existing.project_id != project_id {
+            if has_user_messages {
+                return Err(
+                    "conversation already has messages; cannot rebind to another project".into(),
+                );
+            }
+        } else if existing.vault_id == vault_id {
+            // same project: refresh focus if provided, keep binding version
+            if let Some(mut next_focus) = focus {
+                let rev = entry
+                    .project_focus
+                    .as_ref()
+                    .map(|f| f.scope_revision)
+                    .unwrap_or(0)
+                    .saturating_add(1);
+                next_focus.scope_revision = rev.max(1);
+                entry.project_focus = Some(next_focus);
+            }
+            entry.updated_at = now;
+            return Ok(());
+        }
+    }
+
+    entry.project_binding = Some(ConversationProjectBinding {
+        vault_id: vault_id.to_string(),
+        project_id: project_id.to_string(),
+        bound_at: now,
+        binding_version: 1,
+    });
+    let mut next_focus = focus.unwrap_or_default();
+    if next_focus.scope_revision == 0 {
+        next_focus.scope_revision = 1;
+    }
+    entry.project_focus = Some(next_focus);
+    entry.updated_at = now;
+    Ok(())
+}
+
+fn ensure_entry(index: &mut Vec<ConvMetaEntry>, id: &str, now: i64) -> usize {
+    if let Some(pos) = index.iter().position(|c| c.id == id) {
+        return pos;
+    }
+    index.insert(
+        0,
+        ConvMetaEntry {
+            id: id.to_string(),
+            title: "New conversation".into(),
+            created_at: now,
+            updated_at: now,
+            title_generated: Some(false),
+            compressed: None,
+            project_binding: None,
+            project_focus: None,
+        },
+    );
+    0
+}
+
+/// 列出当前 vault 的所有对话（按 updatedAt 降序）
+#[tauri::command]
+pub fn list_convs(state: State<'_, AppState>) -> Result<Vec<ConvMetaEntry>, String> {
+    let dir = history_dir(&state);
+    Ok(read_index(&dir))
+}
+
+/// 读取单条对话的消息数组（原始 JSON 字符串）
+#[tauri::command]
+pub fn load_conv(id: String, state: State<'_, AppState>) -> Result<String, String> {
+    let dir = history_dir(&state);
+    let path = dir.join(format!("{id}.json"));
+    fs::read_to_string(&path).map_err(|e| format!("load_conv failed: {e}"))
+}
+
+/// 保存对话（新建或覆盖）。保留已有 projectBinding / projectFocus。
+#[tauri::command]
+pub fn save_conv(
+    id: String,
+    title: String,
+    created_at: i64,
+    updated_at: i64,
+    title_generated: Option<bool>,
+    compressed: Option<bool>,
+    messages_json: String,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let dir = history_dir(&state);
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+
+    fs::write(dir.join(format!("{id}.json")), &messages_json).map_err(|e| e.to_string())?;
+
+    let mut index = read_index(&dir);
+    let (project_binding, project_focus) = index
+        .iter()
+        .find(|c| c.id == id)
+        .map(|c| (c.project_binding.clone(), c.project_focus.clone()))
+        .unwrap_or((None, None));
+
+    let entry = ConvMetaEntry {
+        id: id.clone(),
+        title,
+        created_at,
+        updated_at,
+        title_generated,
+        compressed,
+        project_binding,
+        project_focus,
+    };
+
+    if let Some(pos) = index.iter().position(|c| c.id == id) {
+        index[pos] = entry;
+    } else {
+        index.insert(0, entry);
+    }
+
+    index.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    if index.len() > MAX_CONVS {
+        let removed = index.split_off(MAX_CONVS);
+        for old in &removed {
+            let _ = fs::remove_file(dir.join(format!("{}.json", old.id)));
+        }
+    }
+
+    write_index(&dir, &index)
+}
+
+/// 绑定或改绑对话的项目 scope（空对话可改绑；有用户消息后禁止换项目）
+#[tauri::command]
+pub fn bind_conversation_project(
+    id: String,
+    project_id: String,
+    focus: Option<ProjectFocusScope>,
+    state: State<'_, AppState>,
+) -> Result<ConvMetaEntry, String> {
+    if project_id.trim().is_empty() {
+        return Err("project_id is required".into());
+    }
+    let vault_id = {
+        let vault = state.vault.lock().unwrap();
+        vault.id.clone()
+    };
+    let dir = history_dir(&state);
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+
+    let mut index = read_index(&dir);
+    let now = now_ms();
+    let pos = ensure_entry(&mut index, &id, now);
+    let has_messages = conversation_has_user_messages(&dir, &id);
+    apply_project_bind(
+        &mut index[pos],
+        &vault_id,
+        project_id.trim(),
+        focus,
+        has_messages,
+        now,
+    )?;
+    let entry = index[pos].clone();
+    write_index(&dir, &index)?;
+    Ok(entry)
+}
+
+/// 解除对话项目绑定。仅允许尚无用户消息的对话（有消息后请新建全局对话）。
+#[tauri::command]
+pub fn unbind_conversation_project(
+    id: String,
+    state: State<'_, AppState>,
+) -> Result<ConvMetaEntry, String> {
+    let dir = history_dir(&state);
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let mut index = read_index(&dir);
+    let now = now_ms();
+    let pos = ensure_entry(&mut index, &id, now);
+    if conversation_has_user_messages(&dir, &id) {
+        return Err(
+            "conversation already has messages; cannot unbind project — start a new chat".into(),
+        );
+    }
+    index[pos].project_binding = None;
+    index[pos].project_focus = None;
+    index[pos].updated_at = now;
+    let entry = index[pos].clone();
+    write_index(&dir, &index)?;
+    Ok(entry)
+}
+
+/// 更新对话 FocusScope（同项目内），自动递增 scopeRevision
+#[tauri::command]
+pub fn update_conversation_project_focus(
+    id: String,
+    focus: ProjectFocusScope,
+    state: State<'_, AppState>,
+) -> Result<ProjectFocusScope, String> {
+    let dir = history_dir(&state);
+    let mut index = read_index(&dir);
+    let entry = index
+        .iter_mut()
+        .find(|c| c.id == id)
+        .ok_or_else(|| format!("conversation not found: {id}"))?;
+    if entry.project_binding.is_none() {
+        return Err("conversation has no project binding".into());
+    }
+    let mut next = focus;
+    let rev = entry
+        .project_focus
+        .as_ref()
+        .map(|f| f.scope_revision)
+        .unwrap_or(0)
+        .saturating_add(1);
+    next.scope_revision = rev.max(1);
+    entry.project_focus = Some(next.clone());
+    entry.updated_at = now_ms();
+    write_index(&dir, &index)?;
+    Ok(next)
+}
+
+/// 读取对话的权威 project binding/focus
+#[tauri::command]
+pub fn get_conversation_project_scope(
+    id: String,
+    state: State<'_, AppState>,
+) -> Result<ConversationProjectScope, String> {
+    Ok(read_conversation_project_scope(&state, &id))
+}
+
+/// Host API / 内部：按 session_id 读取权威 scope。
+pub(crate) fn read_conversation_project_scope(
+    state: &AppState,
+    id: &str,
+) -> ConversationProjectScope {
+    let dir = history_dir_from_state(state);
+    let index = read_index(&dir);
+    let entry = index.iter().find(|c| c.id == id);
+    ConversationProjectScope {
+        binding: entry.and_then(|c| c.project_binding.clone()),
+        focus: entry.and_then(|c| c.project_focus.clone()),
+    }
+}
+
+fn history_dir_from_state(state: &AppState) -> std::path::PathBuf {
+    let vault = state.vault.lock().unwrap();
+    vault.fs.notes_dir.join(".inknote").join("agent-history")
+}
+
+/// 更新对话标题（仅改索引，不动消息文件）
+#[tauri::command]
+pub fn update_conv_title(
+    id: String,
+    title: String,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let dir = history_dir(&state);
+    let mut index = read_index(&dir);
+    if let Some(entry) = index.iter_mut().find(|c| c.id == id) {
+        entry.title = title;
+        entry.title_generated = Some(true);
+    }
+    write_index(&dir, &index)
+}
+
+/// 标记对话历史已压缩
+#[tauri::command]
+pub fn mark_conv_compressed(id: String, state: State<'_, AppState>) -> Result<(), String> {
+    let dir = history_dir(&state);
+    let mut index = read_index(&dir);
+    if let Some(entry) = index.iter_mut().find(|c| c.id == id) {
+        entry.compressed = Some(true);
+    }
+    write_index(&dir, &index)
+}
+
+/// 删除单条对话
+#[tauri::command]
+pub fn delete_conv(id: String, state: State<'_, AppState>) -> Result<(), String> {
+    let dir = history_dir(&state);
+    let _ = fs::remove_file(dir.join(format!("{id}.json")));
+    let mut index = read_index(&dir);
+    index.retain(|c| c.id != id);
+    write_index(&dir, &index)?;
+    // 撤销该会话未结束的任务委派（feat-124）
+    let _ = crate::commands::project_delegation::revoke_grants_for_session(&state, &id);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+    fn temp_dir() -> PathBuf {
+        let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "inknote-conv-history-{}-{}-{}",
+            std::process::id(),
+            now_ms(),
+            seq
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn write_user_message(dir: &std::path::Path, id: &str) {
+        let msgs = serde_json::json!([{ "role": "user", "content": "hello" }]);
+        fs::write(dir.join(format!("{id}.json")), msgs.to_string()).unwrap();
+    }
+
+    #[test]
+    fn legacy_index_without_binding_deserializes() {
+        let raw = r#"[{"id":"c1","title":"t","createdAt":1,"updatedAt":2}]"#;
+        let index: Vec<ConvMetaEntry> = serde_json::from_str(raw).unwrap();
+        assert_eq!(index.len(), 1);
+        assert!(index[0].project_binding.is_none());
+        assert!(index[0].project_focus.is_none());
+    }
+
+    #[test]
+    fn empty_conversation_can_rebind_project() {
+        let mut entry = ConvMetaEntry {
+            id: "c1".into(),
+            title: "t".into(),
+            created_at: 1,
+            updated_at: 1,
+            title_generated: None,
+            compressed: None,
+            project_binding: Some(ConversationProjectBinding {
+                vault_id: "v1".into(),
+                project_id: "p1".into(),
+                bound_at: 1,
+                binding_version: 1,
+            }),
+            project_focus: Some(ProjectFocusScope {
+                scope_revision: 1,
+                ..Default::default()
+            }),
+        };
+        apply_project_bind(&mut entry, "v1", "p2", None, false, 99).unwrap();
+        assert_eq!(entry.project_binding.as_ref().unwrap().project_id, "p2");
+        assert_eq!(entry.project_binding.as_ref().unwrap().bound_at, 99);
+    }
+
+    #[test]
+    fn conversation_with_messages_cannot_rebind_project() {
+        let mut entry = ConvMetaEntry {
+            id: "c1".into(),
+            title: "t".into(),
+            created_at: 1,
+            updated_at: 1,
+            title_generated: None,
+            compressed: None,
+            project_binding: Some(ConversationProjectBinding {
+                vault_id: "v1".into(),
+                project_id: "p1".into(),
+                bound_at: 1,
+                binding_version: 1,
+            }),
+            project_focus: None,
+        };
+        let err = apply_project_bind(&mut entry, "v1", "p2", None, true, 99).unwrap_err();
+        assert!(err.contains("cannot rebind"));
+        assert_eq!(entry.project_binding.as_ref().unwrap().project_id, "p1");
+    }
+
+    #[test]
+    fn same_project_bind_updates_focus_revision() {
+        let mut entry = ConvMetaEntry {
+            id: "c1".into(),
+            title: "t".into(),
+            created_at: 1,
+            updated_at: 1,
+            title_generated: None,
+            compressed: None,
+            project_binding: Some(ConversationProjectBinding {
+                vault_id: "v1".into(),
+                project_id: "p1".into(),
+                bound_at: 1,
+                binding_version: 1,
+            }),
+            project_focus: Some(ProjectFocusScope {
+                chapter_ids: vec!["ch1".into()],
+                scope_revision: 2,
+                ..Default::default()
+            }),
+        };
+        let focus = ProjectFocusScope {
+            material_ids: vec!["m1".into()],
+            scope_revision: 0,
+            ..Default::default()
+        };
+        apply_project_bind(&mut entry, "v1", "p1", Some(focus), true, 50).unwrap();
+        let f = entry.project_focus.unwrap();
+        assert_eq!(f.material_ids, vec!["m1".to_string()]);
+        assert_eq!(f.scope_revision, 3);
+    }
+
+    #[test]
+    fn detects_user_messages_in_file() {
+        let dir = temp_dir();
+        assert!(!conversation_has_user_messages(&dir, "missing"));
+        write_user_message(&dir, "c1");
+        assert!(conversation_has_user_messages(&dir, "c1"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unbind_clears_binding_on_empty_conversation() {
+        let dir = temp_dir();
+        let mut index = vec![ConvMetaEntry {
+            id: "c1".into(),
+            title: "t".into(),
+            created_at: 1,
+            updated_at: 1,
+            title_generated: None,
+            compressed: None,
+            project_binding: Some(ConversationProjectBinding {
+                vault_id: "v1".into(),
+                project_id: "p1".into(),
+                bound_at: 1,
+                binding_version: 1,
+            }),
+            project_focus: Some(ProjectFocusScope {
+                task_ids: vec!["t1".into()],
+                scope_revision: 1,
+                ..Default::default()
+            }),
+        }];
+        write_index(&dir, &index).unwrap();
+        assert!(!conversation_has_user_messages(&dir, "c1"));
+        index[0].project_binding = None;
+        index[0].project_focus = None;
+        write_index(&dir, &index).unwrap();
+        let loaded = read_index(&dir);
+        assert!(loaded[0].project_binding.is_none());
+        assert!(loaded[0].project_focus.is_none());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn save_preserves_binding_fields_roundtrip() {
+        let dir = temp_dir();
+        let mut index = vec![ConvMetaEntry {
+            id: "c1".into(),
+            title: "old".into(),
+            created_at: 1,
+            updated_at: 1,
+            title_generated: Some(false),
+            compressed: None,
+            project_binding: Some(ConversationProjectBinding {
+                vault_id: "v1".into(),
+                project_id: "p1".into(),
+                bound_at: 10,
+                binding_version: 1,
+            }),
+            project_focus: Some(ProjectFocusScope {
+                task_ids: vec!["t1".into()],
+                scope_revision: 4,
+                ..Default::default()
+            }),
+        }];
+        write_index(&dir, &index).unwrap();
+
+        // simulate save_conv preserve logic
+        let existing = read_index(&dir);
+        let (binding, focus) = existing
+            .iter()
+            .find(|c| c.id == "c1")
+            .map(|c| (c.project_binding.clone(), c.project_focus.clone()))
+            .unwrap();
+        index[0] = ConvMetaEntry {
+            id: "c1".into(),
+            title: "new".into(),
+            created_at: 1,
+            updated_at: 2,
+            title_generated: Some(true),
+            compressed: None,
+            project_binding: binding,
+            project_focus: focus,
+        };
+        write_index(&dir, &index).unwrap();
+        let loaded = read_index(&dir);
+        assert_eq!(loaded[0].title, "new");
+        assert_eq!(loaded[0].project_binding.as_ref().unwrap().project_id, "p1");
+        assert_eq!(loaded[0].project_focus.as_ref().unwrap().scope_revision, 4);
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

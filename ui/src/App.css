@@ -1,0 +1,3038 @@
+@font-face {
+  font-family: "Caveat";
+  src: url("./assets/fonts/caveat/Caveat-VariableFont_wght.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Ma Shan Zheng";
+  src: url("./assets/fonts/ma-shan-zheng/MaShanZheng-Regular.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
+/* 视觉笔记的标题/正文角色字体：随应用打包，不能依赖本机恰好安装的字体。 */
+@font-face {
+  font-family: "ZCOOL KuaiLe";
+  src: url("./assets/fonts/zcool-kuaile/ZCOOLKuaiLe-Regular.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "ZCOOL XiaoWei";
+  src: url("./assets/fonts/zcool-xiaowei/ZCOOLXiaoWei-Regular.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
+@tailwind components;
+@tailwind utilities;
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+/* 按钮、输入框 reset（因为禁用了 tailwind preflight） */
+button {
+  background: transparent;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  font-family: inherit;
+  color: inherit;
+  appearance: none;
+}
+button:disabled {
+  cursor: not-allowed;
+}
+
+input, textarea {
+  font-family: inherit;
+  color: inherit;
+}
+
+/* Tailwind preflight is disabled, so remove native inset borders first. */
+:where(
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+  textarea,
+  select
+) {
+  border-width: 0;
+  border-style: solid;
+  border-color: transparent;
+  outline: none;
+}
+
+/* Form controls that opt into a border use the app's softer theme treatment. */
+input.border,
+textarea.border,
+select.border {
+  border-color: color-mix(in srgb, var(--ink-outline-variant) 55%, transparent);
+}
+
+input.border:focus,
+textarea.border:focus,
+select.border:focus {
+  border-color: color-mix(in srgb, var(--ink-primary) 65%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink-primary) 10%, transparent);
+}
+
+/* ── App title bar ───────────────────────────────────────────── */
+.app-titlebar {
+  position: relative;
+  z-index: 200;
+  height: 44px;
+  min-height: 44px;
+  display: grid;
+  grid-template-columns: minmax(220px, max-content) minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px 0 14px;
+  border-bottom: 1px solid color-mix(in srgb, var(--ink-outline-variant) 32%, transparent);
+  background: color-mix(in srgb, var(--ink-surface-container-low) 78%, var(--ink-background));
+  color: var(--ink-on-surface);
+  user-select: none;
+  flex-shrink: 0;
+  /* 必须 visible：菜单 popover 绝对定位伸出 44px 标题栏 */
+  overflow: visible;
+}
+
+.app-titlebar-macos {
+  padding-left: 82px;
+}
+
+.app-titlebar-windows,
+.app-titlebar-linux {
+  padding-right: 0;
+}
+
+.app-titlebar-left,
+.app-titlebar-actions,
+.app-window-controls {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.app-titlebar-left {
+  justify-content: flex-start;
+  gap: 12px;
+  /* 勿设 overflow:hidden —— 会裁剪 .app-titlebar-menu-popover（2026-06-17 / 2026-07-17 回归） */
+  overflow: visible;
+}
+
+.app-titlebar-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 -6px;
+  /* 文字框由 SVG foreignObject 严格裁切；垂直 padding 会吞掉小卡片的行高。 */
+  padding: 0 4px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: color-mix(in srgb, var(--ink-on-surface) 82%, transparent);
+  white-space: nowrap;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.app-titlebar-brand:hover,
+.app-titlebar-brand:focus-visible {
+  background: color-mix(in srgb, var(--ink-surface-container-high) 80%, transparent);
+  color: var(--ink-primary);
+}
+
+.app-titlebar-brand:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--ink-primary) 55%, transparent);
+  outline-offset: 1px;
+}
+
+.app-titlebar-mark {
+  width: 20px;
+  height: 20px;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--ink-primary);
+  color: var(--ink-on-primary);
+  font-size: 11px;
+  font-weight: 800;
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--ink-primary) 25%, transparent);
+}
+
+.app-titlebar-menu {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+  min-width: max-content;
+}
+
+.app-titlebar-menu-root {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.app-titlebar-menu-btn {
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 7px;
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  max-width: 76px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: color-mix(in srgb, var(--ink-on-surface-variant) 80%, transparent);
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.app-titlebar-menu-btn:hover,
+.app-titlebar-menu-btn.active {
+  background: color-mix(in srgb, var(--ink-surface-container-high) 75%, transparent);
+  color: var(--ink-on-surface);
+}
+
+.app-titlebar-menu-popover {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 5px);
+  z-index: 10000;
+  min-width: 186px;
+  padding: 5px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--ink-outline-variant) 36%, transparent);
+  background: var(--ink-surface);
+  box-shadow: 0 16px 40px color-mix(in srgb, #000 16%, transparent);
+}
+
+.app-titlebar-menu-item {
+  width: 100%;
+  min-height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 0 9px;
+  border-radius: 8px;
+  font-size: 12px;
+  text-align: left;
+  color: var(--ink-on-surface);
+}
+
+.app-titlebar-menu-item:hover:not(:disabled) {
+  background: var(--ink-surface-container);
+}
+
+.app-titlebar-menu-item:disabled {
+  opacity: .42;
+}
+
+.app-titlebar-menu-item kbd {
+  color: color-mix(in srgb, var(--ink-on-surface-variant) 62%, transparent);
+  font-size: 10px;
+  font-family: inherit;
+}
+
+.app-titlebar-center {
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: color-mix(in srgb, var(--ink-on-surface) 80%, transparent);
+  white-space: nowrap;
+  height: 100%;
+  overflow: hidden;
+}
+
+.app-titlebar-breadcrumb-root {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--ink-on-surface-variant) 56%, transparent);
+}
+
+.app-titlebar-breadcrumb-part {
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.app-titlebar-slash {
+  color: color-mix(in srgb, var(--ink-on-surface-variant) 32%, transparent);
+  font-size: 13px;
+}
+
+.app-titlebar-context {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.app-titlebar-tabs {
+  min-width: 0;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: stretch;
+  overflow: hidden;
+}
+
+.app-titlebar-tabs-scroll {
+  min-width: 0;
+  display: flex;
+  align-items: stretch;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.app-titlebar-tabs-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.app-titlebar-tab {
+  position: relative;
+  width: clamp(132px, 18vw, 226px);
+  min-width: 112px;
+  max-width: 226px;
+  display: flex;
+  align-items: center;
+  margin-top: 4px;
+  border: 1px solid transparent;
+  border-bottom-color: color-mix(in srgb, var(--ink-outline-variant) 18%, transparent);
+  color: color-mix(in srgb, var(--ink-on-surface-variant) 72%, transparent);
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.app-titlebar-tab + .app-titlebar-tab {
+  margin-left: -1px;
+}
+
+.app-titlebar-tab:hover {
+  background: color-mix(in srgb, var(--ink-surface-container-high) 52%, transparent);
+  color: color-mix(in srgb, var(--ink-on-surface) 82%, transparent);
+}
+
+.app-titlebar-tab.active {
+  background: color-mix(in srgb, var(--ink-background) 92%, var(--ink-surface-container-low));
+  border-color: color-mix(in srgb, var(--ink-outline-variant) 28%, transparent);
+  border-bottom-color: color-mix(in srgb, var(--ink-background) 92%, var(--ink-surface-container-low));
+  color: var(--ink-on-surface);
+}
+
+.app-titlebar-tab-main {
+  min-width: 0;
+  flex: 1 1 auto;
+  height: 100%;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 6px 0 10px;
+  text-align: left;
+}
+
+.app-titlebar-tab-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.app-titlebar-tab-icon {
+  flex: 0 0 auto;
+  color: color-mix(in srgb, var(--ink-on-surface-variant) 58%, transparent);
+}
+
+.app-titlebar-tab-close {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  margin-right: 5px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: .45;
+  color: color-mix(in srgb, var(--ink-on-surface-variant) 68%, transparent);
+  transition: background-color 140ms ease, color 140ms ease, opacity 140ms ease;
+}
+
+.app-titlebar-tab:hover .app-titlebar-tab-close,
+.app-titlebar-tab.active .app-titlebar-tab-close {
+  opacity: 1;
+}
+
+.app-titlebar-tab-close:hover {
+  background: color-mix(in srgb, var(--ink-on-surface) 8%, transparent);
+  color: var(--ink-on-surface);
+}
+
+.app-titlebar-tab-new {
+  width: 36px;
+  flex: 0 0 36px;
+  margin: 4px 0 0 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: color-mix(in srgb, var(--ink-on-surface-variant) 62%, transparent);
+  border-left: 1px solid color-mix(in srgb, var(--ink-outline-variant) 24%, transparent);
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.app-titlebar-tab-new:hover {
+  background: color-mix(in srgb, var(--ink-surface-container-high) 56%, transparent);
+  color: var(--ink-primary);
+}
+
+.app-titlebar-context.muted {
+  color: color-mix(in srgb, var(--ink-on-surface-variant) 62%, transparent);
+}
+
+.app-titlebar-dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink-on-surface-variant) 35%, transparent);
+}
+
+.app-titlebar-actions {
+  justify-content: flex-end;
+  gap: 3px;
+}
+
+.app-titlebar-icon-btn {
+  width: 29px;
+  height: 29px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  color: color-mix(in srgb, var(--ink-on-surface-variant) 70%, transparent);
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.app-titlebar-icon-btn:hover,
+.app-titlebar-icon-btn.synced,
+.app-titlebar-icon-btn.active {
+  background: color-mix(in srgb, var(--ink-surface-container-high) 80%, transparent);
+  color: var(--ink-primary);
+}
+
+.app-titlebar-icon-btn:disabled {
+  opacity: .45;
+}
+
+.app-titlebar-sidebar-toggle {
+  flex: 0 0 auto;
+}
+
+.app-titlebar-separator {
+  width: 1px;
+  height: 18px;
+  margin: 0 5px;
+  background: color-mix(in srgb, var(--ink-outline-variant) 42%, transparent);
+}
+
+.app-window-controls {
+  gap: 2px;
+  margin-left: 8px;
+}
+
+.app-window-controls button {
+  width: 34px;
+  height: 28px;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: color-mix(in srgb, var(--ink-on-surface-variant) 70%, transparent);
+}
+
+.app-window-controls button:hover {
+  background: var(--ink-surface-container-high);
+  color: var(--ink-on-surface);
+}
+
+.app-window-controls button.close:hover {
+  background: #c42b1c;
+  color: white;
+}
+
+:root {
+  font-family: 'StyreneB', 'Inter', 'Noto Sans SC', 'PingFang SC', 'Hiragino Sans', system-ui, sans-serif;
+  font-size: 14px;
+  --ink-primary: #47615a;
+  --ink-on-primary: #ffffff;
+  --ink-primary-container: #5f7a72;
+  --ink-on-primary-container: #f4fffa;
+  --ink-primary-fixed-dim: #b0cdc3;
+  --ink-secondary: #4e5f7a;
+  --ink-on-secondary: #ffffff;
+  --ink-secondary-container: #cbdefe;
+  --ink-tertiary: #74535e;
+  --ink-on-tertiary: #ffffff;
+  --ink-background: #faf9f7;
+  --ink-on-background: #1a1c1b;
+  --ink-surface: #faf9f7;
+  --ink-surface-dim: #dadad8;
+  --ink-surface-container-lowest: #ffffff;
+  --ink-surface-container-low: #f4f3f2;
+  --ink-surface-container: #efeeec;
+  --ink-surface-container-high: #e9e8e6;
+  --ink-surface-container-highest: #e3e2e1;
+  --ink-on-surface: #1a1c1b;
+  --ink-on-surface-variant: #424846;
+  --ink-outline: #727976;
+  --ink-outline-variant: #c1c8c4;
+  --ink-error: #ba1a1a;
+
+  --inknode-canvas: #faf9f5;
+  --inknode-surface-soft: #f5f0e8;
+  --inknode-surface-card: #efe9de;
+  --inknode-hairline: #e6dfd8;
+  --inknode-ink: #141413;
+  --inknode-body: #3d3d3a;
+  --inknode-muted: #6c6a64;
+  --inknode-coral: #cc785c;
+  --inknode-coral-active: #a9583e;
+  --inknode-dark: #181715;
+  --inknode-dark-soft: #252320;
+  /* 笔记列表语义色 */
+  --inknode-note-meta: #A2A5A3;   /* 时间/摘要浅灰 */
+  --inknode-note-tag:  #5F7A72;   /* 标签浅绿，与设计 Primary 对齐 */
+}
+
+.dark {
+  --ink-primary: #88a39b;
+  --ink-on-primary: #1a1c1b;
+  --ink-primary-container: #3d4f48;
+  --ink-on-primary-container: #d2e8df;
+  --ink-primary-fixed-dim: #b0cdc3;
+  --ink-secondary: #a8bbd8;
+  --ink-on-secondary: #1a1c1b;
+  --ink-secondary-container: #3d4f68;
+  --ink-tertiary: #d8a8b6;
+  --ink-on-tertiary: #1a1c1b;
+  --ink-background: #181715;
+  --ink-on-background: #e8e6e2;
+  --ink-surface: #181715;
+  --ink-surface-dim: #101010;
+  --ink-surface-container-lowest: #0a0a09;
+  --ink-surface-container-low: #252320;
+  --ink-surface-container: #2d2a26;
+  --ink-surface-container-high: #38352f;
+  --ink-surface-container-highest: #43403a;
+  --ink-on-surface: #e8e6e2;
+  --ink-on-surface-variant: #c1c8c4;
+  --ink-outline: #8a918d;
+  --ink-outline-variant: #424846;
+  --ink-error: #ffb4ab;
+
+  --inknode-canvas: #181715;
+  --inknode-surface-soft: #2a2723;
+  --inknode-surface-card: #211e1a;
+  --inknode-hairline: #2e2b27;
+  --inknode-ink: #ece8e1;
+  --inknode-body: #cfcbc4;
+  --inknode-muted: #908c85;
+  --inknode-coral: #d68b73;
+  --inknode-coral-active: #e6a08a;
+  --inknode-dark: #181715;
+  --inknode-dark-soft: #252320;
+  /* 笔记列表语义色（暗色主题） */
+  --inknode-note-meta: #767876;   /* 时间/摘要浅灰（暗色背景适配） */
+  --inknode-note-tag:  #88A39B;   /* 标签浅绿（暗色模式用亮一档的 primary） */
+}
+
+/* Vivid：暖纸张上的社论式产品界面。
+   保留历史 data-theme 值，避免破坏已保存的用户偏好；视觉上不再使用霓虹赛博朋克色。 */
+[data-theme="cyberpunk"] {
+  --ink-primary: #cc785c;
+  --ink-on-primary: #ffffff;
+  --ink-primary-container: #f2d9d0;
+  --ink-on-primary-container: #6f2f20;
+  --ink-primary-fixed-dim: #d9957f;
+  --ink-secondary: #5db8a6;
+  --ink-on-secondary: #153c35;
+  --ink-secondary-container: #dcefe9;
+  --ink-tertiary: #c98632;
+  --ink-on-tertiary: #ffffff;
+  --ink-background: #faf9f5;
+  --ink-on-background: #141413;
+  --ink-surface: #faf9f5;
+  --ink-surface-dim: #e8e0d2;
+  --ink-surface-container-lowest: #ffffff;
+  --ink-surface-container-low: #f5f0e8;
+  --ink-surface-container: #efe9de;
+  --ink-surface-container-high: #e8e0d2;
+  --ink-surface-container-highest: #ded3c4;
+  --ink-on-surface: #141413;
+  --ink-on-surface-variant: #5d5b55;
+  --ink-outline: #918b81;
+  --ink-outline-variant: #e6dfd8;
+  --ink-error: #c64545;
+
+  --inknode-canvas: #faf9f5;
+  --inknode-surface-soft: #f5f0e8;
+  --inknode-surface-card: #efe9de;
+  --inknode-hairline: #e6dfd8;
+  --inknode-ink: #141413;
+  --inknode-body: #3d3d3a;
+  --inknode-muted: #6c6a64;
+  --inknode-coral: #cc785c;
+  --inknode-coral-active: #a9583e;
+  --inknode-dark: #181715;
+  --inknode-dark-soft: #252320;
+  --inknode-note-meta: #817d75;
+  --inknode-note-tag: #a9583e;
+}
+
+/* Frosted glass: keep the note canvas intentionally opaque so long-form writing
+   retains the contrast of the default theme. Shell layers reveal a soft ambient
+   backdrop and blur whatever sits behind them. */
+[data-theme="glass"] {
+  --ink-primary: #426f72;
+  --ink-primary-container: #d0edeb;
+  --ink-on-primary-container: #173d40;
+  --ink-secondary: #526c94;
+  --ink-secondary-container: #dce7ff;
+  --ink-tertiary: #8a617b;
+  --ink-background: #e8eff2;
+  --ink-surface: #f9fbfc;
+  --ink-surface-dim: #cbd8de;
+  --ink-surface-container-lowest: #ffffff;
+  --ink-surface-container-low: #f4f8fa;
+  --ink-surface-container: #eaf1f4;
+  --ink-surface-container-high: #e2ebef;
+  --ink-surface-container-highest: #d9e4e9;
+  --ink-on-surface: #172326;
+  --ink-on-surface-variant: #4c5b60;
+  --ink-outline: #75868c;
+  --ink-outline-variant: #bdcbd1;
+  --inknode-canvas: #fbfcfd;
+  --inknode-surface-soft: #eff5f7;
+  --inknode-surface-card: #e8f0f3;
+  --inknode-hairline: #d8e3e7;
+  --inknode-ink: #172326;
+  --inknode-body: #3c4b50;
+  --inknode-muted: #68787e;
+  --inknode-coral: #b26f76;
+  --inknode-coral-active: #8f5159;
+  --inknode-note-meta: #819095;
+  --inknode-note-tag: #426f72;
+}
+
+[data-theme="glass"] body {
+  background:
+    radial-gradient(circle at 7% 7%, rgb(175 222 216 / 78%), transparent 30%),
+    radial-gradient(circle at 88% 12%, rgb(194 208 250 / 76%), transparent 29%),
+    radial-gradient(circle at 58% 100%, rgb(248 212 210 / 60%), transparent 36%),
+    linear-gradient(135deg, #dbe9eb 0%, #eef2f5 48%, #d8e2eb 100%);
+}
+
+[data-theme="glass"],
+[data-theme="glass"] body,
+[data-theme="glass"] #root {
+  background: transparent;
+}
+
+[data-theme="glass"] .app-shell {
+  position: relative;
+  background:
+    radial-gradient(circle at 5% 0%, rgb(135 220 207 / 18%), transparent 31%),
+    radial-gradient(circle at 100% 12%, rgb(153 177 250 / 20%), transparent 34%),
+    radial-gradient(circle at 67% 100%, rgb(246 175 184 / 16%), transparent 38%);
+}
+
+[data-theme="glass"] .app-titlebar,
+[data-theme="glass"] .glass-pane {
+  background: rgb(248 252 253 / 72%) !important;
+  border-color: rgb(255 255 255 / 70%) !important;
+  box-shadow: 0 10px 32px rgb(54 78 88 / 8%);
+  -webkit-backdrop-filter: blur(22px) saturate(145%);
+  backdrop-filter: blur(22px) saturate(145%);
+}
+
+/* The immersive treatment deliberately stops at the editor boundary: navigation,
+   titlebar, and every other glass surface retain the quieter default material. */
+[data-theme="glass"] .note-editor-shell {
+  background: transparent;
+}
+
+[data-theme="glass"] .note-editor-scroll-area {
+  position: relative;
+  isolation: isolate;
+  background:
+    radial-gradient(ellipse 72% 48% at -6% -4%, rgb(116 209 195 / 43%) 0%, transparent 68%),
+    radial-gradient(ellipse 58% 42% at 106% 4%, rgb(161 182 246 / 38%) 0%, transparent 70%),
+    radial-gradient(ellipse 64% 48% at 2% 106%, rgb(247 181 191 / 34%) 0%, transparent 70%),
+    radial-gradient(ellipse 62% 46% at 101% 96%, rgb(174 221 211 / 32%) 0%, transparent 70%),
+    linear-gradient(145deg, #dce8ea 0%, #eef2f4 45%, #e5e9f0 100%);
+  background-attachment: local;
+}
+
+[data-theme="glass"] .note-editor-content-area:not(.note-editor-content-area--paged) {
+  position: relative;
+  box-sizing: border-box;
+  margin-top: 32px;
+  margin-bottom: 48px;
+  padding: 58px 72px 68px !important;
+  border: 1px solid rgb(255 255 255 / 76%);
+  border-radius: 28px;
+  background:
+    linear-gradient(135deg, rgb(255 255 255 / 48%), rgb(249 250 255 / 34%)),
+    rgb(246 251 252 / 28%);
+  box-shadow:
+    0 24px 62px rgb(62 78 92 / 18%),
+    0 3px 10px rgb(62 78 92 / 8%),
+    inset 0 1px 0 rgb(255 255 255 / 88%);
+  -webkit-backdrop-filter: blur(18px) saturate(132%);
+  backdrop-filter: blur(18px) saturate(132%);
+}
+
+[data-theme="glass"] .note-editor-content-area .bn-editor {
+  background: transparent !important;
+}
+
+[data-theme="glass"] .note-editor-content-area .bn-block-content[data-content-type="image"] img,
+[data-theme="glass"] .note-editor-content-area .bn-file-block-content-wrapper {
+  border-radius: 16px;
+  box-shadow: 0 12px 28px rgb(47 33 70 / 13%);
+}
+
+/* Long notes can turn the full-height backdrop-filter surface into a large,
+   continuously recomposited WebKit layer. Keep the translucent material, but
+   switch it to a static version once the editor marks the document as long. */
+[data-theme="glass"] .editor-glass-performance-mode .note-editor-scroll-area {
+  background:
+    radial-gradient(ellipse 76% 58% at 0% 0%, rgb(116 209 195 / 36%) 0%, transparent 68%),
+    radial-gradient(ellipse 68% 60% at 100% 100%, rgb(161 182 246 / 30%) 0%, transparent 70%),
+    linear-gradient(145deg, #dfe9e9 0%, #edf1f3 52%, #e5e9ef 100%);
+  background-attachment: scroll;
+}
+
+[data-theme="glass"] .editor-glass-performance-mode .note-editor-content-area:not(.note-editor-content-area--paged) {
+  background:
+    linear-gradient(135deg, rgb(255 255 255 / 52%), rgb(249 250 255 / 40%)),
+    rgb(246 251 252 / 30%);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* A4 mode has its own physical page affordance; do not turn it into a card. */
+@media (max-width: 767px) {
+  [data-theme="glass"] .note-editor-content-area:not(.note-editor-content-area--paged) {
+    margin-top: 16px;
+    margin-bottom: 24px;
+    padding: 38px 28px 48px !important;
+    border-radius: 22px;
+  }
+}
+
+[data-theme="glass"] .note-editor-meta {
+  border-color: rgb(177 197 204 / 55%);
+}
+
+/* Full-page views were intentionally designed with opaque page backgrounds.
+   In glass mode the page canvas must be transparent too, otherwise it covers
+   the native transparent macOS window before the blur has a backdrop. */
+[data-theme="glass"] .settings-page {
+  background: transparent !important;
+  -webkit-backdrop-filter: blur(8px) saturate(120%);
+  backdrop-filter: blur(8px) saturate(120%);
+}
+
+/* Tailwind's semantic background utilities are used by every full-page view
+   and card. Without these overrides the page and cards remain solid even when
+   the native window is transparent. */
+[data-theme="glass"] main,
+[data-theme="glass"] #projects-page-container,
+[data-theme="glass"] .bg-background {
+  background-color: rgb(238 246 248 / 72%) !important;
+  background-image:
+    radial-gradient(circle at 4% 0%, rgb(158 224 215 / 34%), transparent 30%),
+    radial-gradient(circle at 100% 4%, rgb(177 198 255 / 30%), transparent 32%),
+    radial-gradient(circle at 56% 100%, rgb(249 211 216 / 22%), transparent 38%) !important;
+}
+
+[data-theme="glass"] .bg-surface-container-low,
+[data-theme="glass"] .bg-surface-container {
+  background-color: rgb(244 251 253 / 78%) !important;
+}
+
+[data-theme="glass"] .bg-surface,
+[data-theme="glass"] .bg-surface-container-lowest {
+  background-color: rgb(255 255 255 / 88%) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(135%);
+  backdrop-filter: blur(18px) saturate(135%);
+}
+
+/* Whiteboard nodes sit directly above a dense canvas. They need a stronger
+   material than ordinary cards so graph lines and neighbouring nodes do not
+   show through the context title, tags, or property controls. */
+[data-theme="glass"] .whiteboard-context-panel,
+[data-theme="glass"] .whiteboard-context-item,
+[data-theme="glass"] .whiteboard-context-node {
+  background-color: rgb(252 254 255 / 94%) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(130%);
+  backdrop-filter: blur(22px) saturate(130%);
+}
+
+/* X6 renders React nodes inside SVG foreignObject. WKWebView drops the
+   foreignObject's child layer when backdrop-filter is composited there: the
+   node remains selectable and appears in the minimap, but its content vanishes
+   on the main canvas. Keep this node opaque enough for readability, without
+   applying a compositor-only filter inside the graph. */
+[data-theme="glass"] .x6-graph .whiteboard-context-node {
+  background-color: rgb(252 254 255 / 97%) !important;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+body {
+  overflow: hidden;
+  background: var(--ink-background);
+  color: var(--ink-on-background);
+}
+
+/* 全局主题切换平滑过渡，精准限制在关键容器与基础排版，消除富文本输入延迟 */
+body,
+main,
+.note-editor-shell,
+.note-editor-meta,
+.note-title-input,
+.note-editor-tag,
+.note-editor-tag-input,
+.bn-editor,
+.bn-side-menu,
+.bn-formatting-toolbar,
+.bn-slash-menu,
+blockquote,
+pre,
+code,
+table,
+th,
+td,
+a,
+button,
+input,
+textarea,
+h1,
+h2,
+h3 {
+  transition: background-color 0.25s cubic-bezier(0.4, 0, 0.2, 1),
+              color 0.25s cubic-bezier(0.4, 0, 0.2, 1),
+              border-color 0.25s cubic-bezier(0.4, 0, 0.2, 1),
+              box-shadow 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* 滚动条 */
+::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #c1c8c4;
+  border-radius: 2px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #727976;
+}
+
+/* BlockNote 工具栏避免遮挡 */
+.bn-container {
+  height: 100%;
+}
+
+.note-editor-shell {
+  background: var(--inknode-canvas);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.note-editor-meta {
+  border-bottom: 1px solid var(--inknode-hairline);
+  padding-bottom: 18px;
+}
+
+.note-title-input {
+  font-family: 'PingFang SC', 'Hiragino Sans', 'Noto Sans SC', 'Microsoft YaHei', system-ui, sans-serif;
+  color: var(--inknode-ink);
+  letter-spacing: -0.3px;
+  line-height: 1.2 !important;
+  padding-top: 10px;
+  padding-bottom: 10px;
+  resize: none;
+  overflow: hidden;
+  display: block;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+@media (min-width: 768px) {
+  .note-title-input {
+    letter-spacing: -0.5px;
+    line-height: 1.2 !important;
+    padding-top: 12px;
+    padding-bottom: 12px;
+  }
+}
+
+.note-title-input::placeholder {
+  color: rgba(108, 106, 100, 0.36);
+}
+
+.note-source-link {
+  color: var(--inknode-muted);
+  text-decoration: none;
+}
+
+.note-source-link:hover {
+  color: var(--inknode-coral-active);
+}
+
+.note-editor-surface .bn-container {
+  background: transparent !important;
+}
+
+.note-editor-surface .bn-editor {
+  background: transparent !important;
+  color: var(--inknode-body) !important;
+  font-family: 'StyreneB', 'Inter', 'Noto Sans SC', 'PingFang SC', 'Hiragino Sans', system-ui, sans-serif !important;
+  font-size: 16px !important;
+  line-height: 1.55 !important;
+  letter-spacing: 0 !important;
+  padding-inline: 0 !important;
+}
+
+.note-editor-surface .bn-block-content {
+  color: var(--inknode-body);
+}
+
+/* BlockNote 的块级文字色会落在 .bn-block-content[data-text-color] 上。
+   上面的基础正文色选择器具有更高的 specificity，曾把它覆盖掉；背景色不受
+   影响，因此会出现“背景能改、文字色不变”的假象。显式保留色彩样式的优先级。 */
+.note-editor-surface .bn-editor [data-style-type="textColor"][data-value="gray"],
+.note-editor-surface .bn-editor .bn-block-content[data-text-color="gray"] { color: #9b9a97 !important; }
+.note-editor-surface .bn-editor [data-style-type="textColor"][data-value="brown"],
+.note-editor-surface .bn-editor .bn-block-content[data-text-color="brown"] { color: #64473a !important; }
+.note-editor-surface .bn-editor [data-style-type="textColor"][data-value="red"],
+.note-editor-surface .bn-editor .bn-block-content[data-text-color="red"] { color: #e03e3e !important; }
+.note-editor-surface .bn-editor [data-style-type="textColor"][data-value="orange"],
+.note-editor-surface .bn-editor .bn-block-content[data-text-color="orange"] { color: #d9730d !important; }
+.note-editor-surface .bn-editor [data-style-type="textColor"][data-value="yellow"],
+.note-editor-surface .bn-editor .bn-block-content[data-text-color="yellow"] { color: #dfab01 !important; }
+.note-editor-surface .bn-editor [data-style-type="textColor"][data-value="green"],
+.note-editor-surface .bn-editor .bn-block-content[data-text-color="green"] { color: #4d6461 !important; }
+.note-editor-surface .bn-editor [data-style-type="textColor"][data-value="blue"],
+.note-editor-surface .bn-editor .bn-block-content[data-text-color="blue"] { color: #0b6e99 !important; }
+.note-editor-surface .bn-editor [data-style-type="textColor"][data-value="purple"],
+.note-editor-surface .bn-editor .bn-block-content[data-text-color="purple"] { color: #6940a5 !important; }
+.note-editor-surface .bn-editor [data-style-type="textColor"][data-value="pink"],
+.note-editor-surface .bn-editor .bn-block-content[data-text-color="pink"] { color: #ad1a72 !important; }
+
+/* ── 块操作按钮对齐修正 ─────────────────────────────────────────────
+   BlockNote 侧边按钮垂直居中于 bn-block-outer 的 getBoundingClientRect()
+   高度范围内。要让按钮与文字行对齐，bn-block-outer 的高度必须 ≈ 文字行高。
+   因此：margin-top / margin-bottom 全部移到 bn-block-outer（用 :has()），
+   bn-block-content 的 margin 全部清零。                             */
+
+/* 标题 H1 */
+.note-editor-surface .bn-editor .bn-block-outer:first-child:has(> .bn-block > .bn-block-content[data-content-type='heading']) {
+  margin-top: 0 !important;
+}
+
+.note-editor-surface .bn-editor .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='heading'][data-level='1']),
+.note-editor-surface .bn-editor .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='heading']:not([data-level])) {
+  margin-top: 44px;
+  margin-bottom: 12px;
+}
+/* 标题 H2 */
+.note-editor-surface .bn-editor .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='heading'][data-level='2']) {
+  margin-top: 36px;
+  margin-bottom: 8px;
+}
+/* 标题 H3 */
+.note-editor-surface .bn-editor .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='heading'][data-level='3']) {
+  margin-top: 28px;
+  margin-bottom: 6px;
+}
+
+/* bn-block-content 全部清零，让 bn-block-outer 高度 ≈ 纯文字行高 */
+.note-editor-surface .bn-block-content[data-content-type='heading']:not([data-level]),
+.note-editor-surface .bn-block-content[data-content-type='heading'][data-level='1'],
+.note-editor-surface .bn-block-content[data-content-type='heading'][data-level='2'],
+.note-editor-surface .bn-block-content[data-content-type='heading'][data-level='3'] {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
+.note-editor-surface .bn-block-content[data-content-type='heading'] h1,
+.note-editor-surface .bn-editor h1 {
+  color: var(--inknode-ink);
+  font-family: 'Copernicus', 'Tiempos Headline', 'Newsreader', 'Noto Serif SC', 'Songti SC', 'STSong', 'Hiragino Mincho ProN', Georgia, serif;
+  font-size: 36px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.5px;
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
+.note-editor-surface .bn-block-content[data-content-type='heading'] h2,
+.note-editor-surface .bn-editor h2 {
+  color: var(--inknode-ink);
+  font-family: 'Copernicus', 'Tiempos Headline', 'Newsreader', 'Noto Serif SC', 'Songti SC', 'STSong', 'Hiragino Mincho ProN', Georgia, serif;
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.3px;
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
+.note-editor-surface .bn-block-content[data-content-type='heading'] h3,
+.note-editor-surface .bn-editor h3 {
+  color: var(--inknode-ink);
+  font-family: 'StyreneB', 'Inter', 'Noto Sans SC', 'PingFang SC', 'Hiragino Sans', system-ui, sans-serif;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.2px;
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
+/* 段落 p 的内部 margin 会膨胀 bn-block-outer 高度，导致按钮偏移；
+   全部清零，段落间距由 bn-block-outer 的 margin-bottom 控制 */
+.note-editor-surface .bn-editor p {
+  margin: 0;
+}
+
+.note-editor-surface .bn-editor .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='paragraph']) {
+  margin-bottom: 0.6em;
+}
+
+/* BlockNote 用 <p> 渲染列表项内容，需清零 margin，否则文字下移导致 marker 错位且项间距过大 */
+.note-editor-surface .bn-block-content[data-content-type="bulletListItem"] p,
+.note-editor-surface .bn-block-content[data-content-type="numberedListItem"] p,
+.note-editor-surface .bn-block-content[data-content-type="checkListItem"] p {
+  margin: 0;
+}
+
+/* 列表项块间距（含与段落的过渡间距） */
+.note-editor-surface .bn-editor .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='bulletListItem']),
+.note-editor-surface .bn-editor .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='numberedListItem']),
+.note-editor-surface .bn-editor .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='checkListItem']) {
+  margin-bottom: 0.3em;
+}
+
+/* ::before 从 height:0 盒子顶部溢出，下移 4px 使其与文字行视觉中心对齐 */
+.note-editor-surface .bn-block-content[data-content-type="bulletListItem"]::before,
+.note-editor-surface .bn-block-content[data-content-type="numberedListItem"]::before {
+  margin-top: 2px;
+}
+
+.note-editor-surface .bn-editor a {
+  color: var(--inknode-coral);
+  text-decoration-color: rgba(204, 120, 92, 0.35);
+  text-underline-offset: 3px;
+}
+
+.note-editor-surface .bn-editor a:hover {
+  color: var(--inknode-coral-active);
+  text-decoration-color: currentColor;
+}
+
+/* 引用块：上下间距移到 block-outer，blockquote 自身不加 margin */
+.note-editor-surface .bn-editor .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='quote']) {
+  margin-top: 22px;
+  margin-bottom: 22px;
+}
+
+.note-editor-surface .bn-editor blockquote {
+  background: rgba(239, 233, 222, 0.68);
+  border-left: 3px solid var(--inknode-coral);
+  color: #252523;
+  margin: 0;
+  padding: 14px 18px;
+  border-radius: 0 12px 12px 0;
+}
+
+.note-editor-surface .bn-editor code {
+  background: var(--inknode-surface-card);
+  border: 1px solid var(--inknode-hairline);
+  border-radius: 6px;
+  color: #252523;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 0.82em;
+  padding: 0.1em 0.32em;
+}
+
+/* 代码块：上下间距移到 block-outer */
+.note-editor-surface .bn-editor .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='codeBlock']) {
+  margin-top: 24px;
+  margin-bottom: 24px;
+}
+
+.note-editor-surface .bn-editor pre {
+  background: var(--inknode-dark) !important;
+  border: 1px solid #252320;
+  border-radius: 12px;
+  color: #faf9f5 !important;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 14px;
+  line-height: 1.6;
+  margin: 0;
+  overflow-x: auto;
+  padding: 18px 20px;
+}
+
+.note-editor-surface .bn-editor pre code {
+  background: transparent !important;
+  border: 0 !important;
+  color: inherit !important;
+  padding: 0 !important;
+}
+
+/* ── 写作注释块（writingComment） ───────────────────────────────────────────
+   虚线框只加在块内容内部的 .writing-comment-block 上，不能加在 bn-block-outer
+   上——outer 的背景/padding 会向左延伸，挡住左侧块操作按钮（+ / 拖拽）。
+   隐藏态由 .hide-writing-comments 控制（TopBar 全局切换，不持久化）。    */
+.note-editor-surface .bn-editor .bn-block-outer:has(> .bn-block > .react-renderer > .bn-block-content[data-content-type='writingComment']),
+.note-editor-surface .bn-editor .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='writingComment']) {
+  margin: 12px 0;
+}
+
+/* 自定义块经 .react-renderer 包裹，默认 shrink-to-fit，需强制撑满正文行宽 */
+.note-editor-surface .bn-block-outer:has(.bn-block-content[data-content-type='writingComment']) .react-renderer,
+.note-editor-surface .bn-block-content[data-content-type='writingComment'] {
+  width: 100%;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.note-editor-surface .writing-comment-block {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 14px;
+  border: 1.5px dashed color-mix(in srgb, var(--ink-primary) 40%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--ink-primary) 5%, transparent);
+}
+
+.hide-writing-comments .note-editor-surface .bn-editor .bn-block-outer:has(> .bn-block > .react-renderer > .bn-block-content[data-content-type='writingComment']),
+.hide-writing-comments .note-editor-surface .bn-editor .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='writingComment']) {
+  display: none;
+}
+
+/* 表格：上下间距移到 block-outer */
+.note-editor-surface .bn-editor .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='table']) {
+  margin-top: 24px;
+  margin-bottom: 24px;
+}
+
+.note-editor-surface .bn-editor table {
+  border-collapse: collapse;
+  font-family: 'StyreneB', 'Inter', 'Noto Sans SC', 'PingFang SC', 'Hiragino Sans', system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.55;
+  margin: 0;
+  width: 100%;
+}
+
+.note-editor-surface .bn-editor th,
+.note-editor-surface .bn-editor td {
+  border: 1px solid var(--inknode-hairline);
+  padding: 10px 12px;
+  vertical-align: top;
+}
+
+.note-editor-surface .bn-editor td {
+  background: var(--ink-background);
+}
+
+.note-editor-surface .bn-editor th {
+  background: var(--inknode-surface-card);
+  color: var(--inknode-ink);
+  font-weight: 600;
+}
+
+.note-editor-surface .bn-editor ul,
+.note-editor-surface .bn-editor ol {
+  margin: 12px 0 18px;
+}
+
+.note-editor-surface .bn-editor li {
+  margin: 5px 0;
+}
+
+.note-editor-surface .bn-side-menu,
+.note-editor-surface .bn-formatting-toolbar,
+.note-editor-surface .bn-slash-menu {
+  border-color: var(--inknode-hairline) !important;
+  border-radius: 12px !important;
+  box-shadow: 0 18px 46px rgba(20, 20, 19, 0.08) !important;
+}
+
+/* ── 笔记标签样式 ──────────────────────────────── */
+.note-editor-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: 'StyreneB', 'Inter', 'Noto Sans SC', 'PingFang SC', 'Hiragino Sans', system-ui, sans-serif;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.5px;
+  padding: 3px 10px;
+  border-radius: 9999px;
+  background: var(--inknode-surface-card);
+  color: var(--inknode-ink);
+  border: 1px solid var(--inknode-hairline);
+  transition: all 0.2s ease;
+}
+
+.note-editor-tag:hover {
+  border-color: var(--inknode-coral);
+  background: var(--inknode-surface-soft);
+}
+
+.note-editor-tag-input {
+  font-family: 'StyreneB', 'Inter', 'Noto Sans SC', 'PingFang SC', 'Hiragino Sans', system-ui, sans-serif;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 3px 10px;
+  border-radius: 9999px;
+  background: transparent;
+  border: 1px dashed var(--inknode-hairline);
+  color: var(--inknode-muted);
+  width: 60px;
+  transition: all 0.2s ease;
+}
+
+.note-editor-tag-input:focus {
+  outline: none;
+  width: 100px;
+  border-style: solid;
+  border-color: var(--inknode-coral);
+  color: var(--inknode-ink);
+  background: var(--inknode-surface-card);
+}
+
+.note-editor-tag-input::placeholder {
+  color: var(--inknode-muted);
+  opacity: 0.6;
+}
+
+/* ==========================================================================
+   排版风格样式：现代社论 (modern) vs 经典学术 (classic)
+   ========================================================================== */
+
+/* ── A. 现代社论风格 (layout-modern) ─────────────────────────────────── */
+.layout-modern .bn-editor {
+  line-break: strict;
+  word-break: break-all;
+}
+
+/* 普通段落左对齐：右侧自然参差，字距均匀易读（不使用两端对齐避免字距被拉伸） */
+.layout-modern .bn-editor .bn-block-content[data-content-type="paragraph"],
+.layout-modern .bn-editor .bn-block-content[data-content-type*="ListItem"] p,
+.layout-modern .bn-editor p {
+  text-align: left !important;
+  overflow-wrap: break-word !important;
+  text-wrap: pretty !important;
+  text-autospace: normal;
+}
+
+/* 标题、列表项等绝对左对齐，防止被拉伸或分散对齐 */
+.layout-modern .bn-editor h1,
+.layout-modern .bn-editor h2,
+.layout-modern .bn-editor h3,
+.layout-modern .bn-editor .bn-block-content[data-content-type*="ListItem"] {
+  text-align: left !important;
+}
+
+.layout-modern .bn-editor h1,
+.layout-modern .bn-editor h2,
+.layout-modern .bn-editor h3 {
+  text-wrap: pretty !important;
+  letter-spacing: -0.01em;
+}
+
+/* 现代社论标题采用粗字重稳定的中文无衬线，避免仿宋在 700 字重下仍显单薄。 */
+.layout-modern .note-editor-surface .bn-editor h1,
+.layout-modern .note-editor-surface .bn-editor h2 {
+  font-family: 'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', system-ui, sans-serif !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.01em !important;
+}
+
+.layout-modern .note-editor-surface .bn-editor h1 {
+  font-size: 30px !important;
+}
+
+.layout-modern .note-editor-surface .bn-editor h2 {
+  font-size: 24px !important;
+}
+
+.layout-modern .note-editor-surface .bn-editor h3 {
+  font-size: 20px !important;
+}
+
+/* ── A2. Zen Notebook：原设计稿排版风格，可选项，不影响现有 modern/classic/custom ── */
+.layout-zen .note-title-input {
+  font-family: 'Newsreader', 'Kaiti SC', 'STKaiti', 'KaiTi', '楷体', Georgia, serif !important;
+  font-size: 32px !important;
+  font-weight: 400 !important;
+  line-height: 1.38 !important;
+  letter-spacing: 0 !important;
+}
+
+.layout-zen .note-editor-surface .bn-editor {
+  font-family: 'Newsreader', 'Kaiti SC', 'STKaiti', 'KaiTi', '楷体', Georgia, serif !important;
+  font-size: 17px !important;
+  line-height: 1.78 !important;
+  color: var(--inknode-body) !important;
+  letter-spacing: 0.01em !important;
+  text-rendering: optimizeLegibility;
+  font-feature-settings: 'kern' 1, 'liga' 1;
+}
+
+.layout-zen .note-editor-surface .bn-editor .bn-block-content[data-content-type="paragraph"],
+.layout-zen .note-editor-surface .bn-editor .bn-block-content[data-content-type*="ListItem"] p,
+.layout-zen .note-editor-surface .bn-editor p {
+  text-align: left !important;
+  overflow-wrap: break-word !important;
+  text-wrap: pretty !important;
+}
+
+.layout-zen .note-editor-surface .bn-editor .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='paragraph']) {
+  margin-bottom: 0.9em !important;
+}
+
+.layout-zen .note-editor-surface .bn-editor h1,
+.layout-zen .note-editor-surface .bn-editor h2 {
+  font-family: 'Newsreader', 'Kaiti SC', 'STKaiti', 'KaiTi', '楷体', Georgia, serif !important;
+  font-weight: 400 !important;
+  letter-spacing: 0 !important;
+  color: var(--ink-on-surface) !important;
+}
+
+.layout-zen .note-editor-surface .bn-editor h1 {
+  font-size: 32px !important;
+  line-height: 1.38 !important;
+}
+
+.layout-zen .note-editor-surface .bn-editor h2 {
+  font-size: 24px !important;
+  line-height: 1.34 !important;
+}
+
+.layout-zen .note-editor-surface .bn-editor h3 {
+  font-family: 'Inter', 'Noto Sans SC', 'PingFang SC', system-ui, sans-serif !important;
+  font-size: 16px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0 !important;
+  line-height: 1.5 !important;
+  color: var(--ink-on-surface) !important;
+}
+
+.layout-zen .note-editor-surface .bn-editor blockquote {
+  background: transparent !important;
+  border-left: 2px solid color-mix(in srgb, var(--ink-primary) 32%, transparent) !important;
+  border-radius: 0 !important;
+  color: color-mix(in srgb, var(--ink-on-surface-variant) 82%, transparent) !important;
+  padding: 4px 0 4px 18px !important;
+}
+
+.layout-zen .note-editor-surface .bn-editor code {
+  background: color-mix(in srgb, var(--inknode-surface-card) 85%, transparent) !important;
+  border-color: var(--inknode-hairline) !important;
+  color: var(--inknode-ink) !important;
+  font-family: 'JetBrains Mono', ui-monospace, monospace !important;
+}
+
+.layout-zen .note-editor-surface .bn-editor pre {
+  background: var(--inknode-dark) !important;
+  border: 1px solid #252320 !important;
+  border-radius: 10px !important;
+  color: #faf9f5 !important;
+  font-family: 'JetBrains Mono', ui-monospace, monospace !important;
+  box-shadow: none !important;
+}
+
+.layout-zen .note-editor-surface .bn-editor pre code {
+  background: transparent !important;
+  border: none !important;
+  color: inherit !important;
+  padding: 0 !important;
+  font-family: inherit !important;
+}
+
+/* ── B. 经典学术出版风格 / LaTeX-style (layout-classic) ──────────────── */
+.layout-classic .bn-editor {
+  line-break: strict;
+  word-break: break-all;
+}
+
+/* 衬线字体 — LaTeX 最标志性的视觉特征 */
+.layout-classic .note-editor-surface .bn-editor {
+  font-family: 'Newsreader', 'Noto Serif SC', 'Songti SC', 'STSong', 'Hiragino Mincho ProN', Georgia, serif !important;
+  line-height: 1.65 !important;
+  letter-spacing: 0 !important;
+  text-rendering: optimizeLegibility;
+  font-feature-settings: 'kern' 1, 'liga' 1;
+}
+
+.layout-classic .bn-editor .bn-block-content[data-content-type="paragraph"],
+.layout-classic .bn-editor p {
+  text-align: left !important;
+  overflow-wrap: break-word !important;
+  text-indent: 2em;
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
+  line-height: 1.65 !important;
+  text-wrap: pretty !important;
+  text-autospace: normal;
+}
+
+/* 经典排版规范：段落紧随在文档开头、标题、代码块、图片、引用、表格或列表项后面时，不缩进 */
+.layout-classic .bn-editor .bn-block-outer:first-child .bn-block-content[data-content-type="paragraph"],
+.layout-classic .bn-editor .bn-block-outer:first-child p,
+.layout-classic .bn-editor .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='heading']) + .bn-block-outer .bn-block-content[data-content-type="paragraph"],
+.layout-classic .bn-editor .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='heading']) + .bn-block-outer p,
+.layout-classic .bn-editor .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='codeBlock']) + .bn-block-outer .bn-block-content[data-content-type="paragraph"],
+.layout-classic .bn-editor .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='codeBlock']) + .bn-block-outer p,
+.layout-classic .bn-editor .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='image']) + .bn-block-outer .bn-block-content[data-content-type="paragraph"],
+.layout-classic .bn-editor .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='image']) + .bn-block-outer p,
+.layout-classic .bn-editor .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='quote']) + .bn-block-outer .bn-block-content[data-content-type="paragraph"],
+.layout-classic .bn-editor .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='quote']) + .bn-block-outer p,
+.layout-classic .bn-editor .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='table']) + .bn-block-outer .bn-block-content[data-content-type="paragraph"],
+.layout-classic .bn-editor .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='table']) + .bn-block-outer p,
+.layout-classic .bn-editor .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='bulletListItem']) + .bn-block-outer .bn-block-content[data-content-type="paragraph"],
+.layout-classic .bn-editor .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='bulletListItem']) + .bn-block-outer p,
+.layout-classic .bn-editor .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='numberedListItem']) + .bn-block-outer .bn-block-content[data-content-type="paragraph"],
+.layout-classic .bn-editor .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='numberedListItem']) + .bn-block-outer p,
+.layout-classic .bn-editor .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='checkListItem']) + .bn-block-outer .bn-block-content[data-content-type="paragraph"],
+.layout-classic .bn-editor .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='checkListItem']) + .bn-block-outer p {
+  text-indent: 0 !important;
+}
+
+/* 避坑微排版：列表项内的段落、引用块（blockquote）内的段落绝对不能有首行缩进 */
+.layout-classic .bn-editor .bn-block-content[data-content-type*="ListItem"] p,
+.layout-classic .bn-editor .bn-block-content[data-content-type="paragraph"]:has(p),
+.layout-classic .bn-editor blockquote p,
+.layout-classic .bn-editor blockquote .bn-block-content[data-content-type="paragraph"] {
+  text-indent: 0 !important;
+  text-align: left !important;
+  overflow-wrap: break-word !important;
+}
+
+/* 标题、列表块外层容器靠左对齐，防止圆点或标题本身被位移或拉伸 */
+.layout-classic .bn-editor h1,
+.layout-classic .bn-editor h2,
+.layout-classic .bn-editor h3,
+.layout-classic .bn-editor .bn-block-content[data-content-type*="ListItem"] {
+  text-align: left !important;
+}
+
+/* 经典学术风格下：调整首行缩进后面普通段落之间的紧密相连感 */
+.layout-classic .bn-editor .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='paragraph']) {
+  margin-bottom: 0 !important;
+}
+
+/* 标题：衬线粗体 + 扁平层级（LaTeX \section / \subsection / \subsubsection 风格） */
+.layout-classic .note-editor-surface .bn-editor h1,
+.layout-classic .bn-editor h1 {
+  font-family: 'Newsreader', 'Noto Serif SC', 'Songti SC', 'STSong', Georgia, serif !important;
+  font-size: 22px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0 !important;
+  line-height: 1.3 !important;
+}
+
+.layout-classic .note-editor-surface .bn-editor h2,
+.layout-classic .bn-editor h2 {
+  font-family: 'Newsreader', 'Noto Serif SC', 'Songti SC', 'STSong', Georgia, serif !important;
+  font-size: 18px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0 !important;
+  line-height: 1.35 !important;
+}
+
+.layout-classic .note-editor-surface .bn-editor h3,
+.layout-classic .bn-editor h3 {
+  font-family: 'Newsreader', 'Noto Serif SC', 'Songti SC', 'STSong', Georgia, serif !important;
+  font-size: 16px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0 !important;
+  line-height: 1.4 !important;
+  color: var(--inknode-ink) !important;
+}
+
+/* 标题块间距：前多后少（LaTeX 垂直节奏） */
+.layout-classic .bn-editor .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='heading'][data-level='1']) {
+  margin-top: 2.5em !important;
+  margin-bottom: 0.5em !important;
+}
+.layout-classic .bn-editor .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='heading'][data-level='2']) {
+  margin-top: 2em !important;
+  margin-bottom: 0.4em !important;
+}
+.layout-classic .bn-editor .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='heading'][data-level='3']) {
+  margin-top: 1.5em !important;
+  margin-bottom: 0.3em !important;
+}
+/* 文档首个标题不加顶部空白 */
+.layout-classic .bn-editor .bn-block-outer:first-child:has(> .bn-block > .bn-block-content[data-content-type='heading']) {
+  margin-top: 0 !important;
+}
+
+/* 引用块：LaTeX quote 环境风格（两侧缩进，无边框/背景） */
+.layout-classic .bn-editor .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='quote']) {
+  margin-top: 1em !important;
+  margin-bottom: 1em !important;
+}
+.layout-classic .bn-editor blockquote {
+  background: transparent !important;
+  border-left: none !important;
+  border-radius: 0 !important;
+  margin: 0 2em !important;
+  padding: 0 !important;
+  font-size: 0.95em;
+  color: inherit !important;
+}
+
+/* ── C. 用户自定义排版 (layout-custom) ─────────────────────────────── */
+.layout-custom .note-editor-surface .bn-editor {
+  font-family: var(--custom-body-font) !important;
+  font-size: var(--custom-body-size) !important;
+  line-height: var(--custom-line-height) !important;
+  color: var(--custom-body-color) !important;
+}
+
+.layout-custom .note-editor-surface .bn-editor .bn-block-content[data-content-type="paragraph"],
+.layout-custom .note-editor-surface .bn-editor .bn-block-content[data-content-type="paragraph"] p {
+  color: var(--custom-body-color) !important;
+  font-family: var(--custom-body-font) !important;
+  font-size: var(--custom-body-size) !important;
+  line-height: var(--custom-line-height) !important;
+}
+
+.layout-custom .note-editor-surface .bn-editor .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type="paragraph"]) {
+  margin-bottom: var(--custom-paragraph-spacing) !important;
+}
+
+.layout-custom .note-editor-surface .bn-editor .bn-block-content[data-content-type*="ListItem"],
+.layout-custom .note-editor-surface .bn-editor .bn-block-content[data-content-type*="ListItem"] p {
+  color: var(--custom-list-color) !important;
+  font-family: var(--custom-list-font) !important;
+  font-size: var(--custom-list-size) !important;
+  line-height: var(--custom-line-height) !important;
+}
+
+.layout-custom .note-editor-surface .bn-editor table,
+.layout-custom .note-editor-surface .bn-editor th,
+.layout-custom .note-editor-surface .bn-editor td {
+  color: var(--custom-table-color) !important;
+  font-family: var(--custom-table-font) !important;
+  font-size: var(--custom-table-size) !important;
+  line-height: var(--custom-line-height) !important;
+}
+
+.layout-custom .note-editor-surface .bn-editor pre,
+.layout-custom .note-editor-surface .bn-editor pre code {
+  font-family: var(--custom-code-font) !important;
+  font-size: var(--custom-code-size) !important;
+}
+
+.layout-custom .note-editor-surface .bn-editor blockquote,
+.layout-custom .note-editor-surface .bn-editor blockquote p {
+  font-family: var(--custom-quote-font) !important;
+  font-size: var(--custom-quote-size) !important;
+  line-height: var(--custom-line-height) !important;
+}
+
+.layout-custom .note-editor-surface .bn-editor h1,
+.layout-custom .note-editor-surface .bn-editor h2,
+.layout-custom .note-editor-surface .bn-editor h3,
+.layout-custom .note-editor-surface .bn-editor h4,
+.layout-custom .note-editor-surface .bn-editor h5,
+.layout-custom .note-editor-surface .bn-editor h6 {
+  margin: 0 !important;
+  line-height: 1.25 !important;
+  letter-spacing: 0 !important;
+  text-align: left !important;
+  text-wrap: pretty !important;
+}
+
+.layout-custom .note-editor-surface .bn-editor h1 { color: var(--custom-h1-color) !important; font-family: var(--custom-h1-font) !important; font-size: var(--custom-h1-size) !important; font-weight: var(--custom-h1-weight) !important; }
+.layout-custom .note-editor-surface .bn-editor h2 { color: var(--custom-h2-color) !important; font-family: var(--custom-h2-font) !important; font-size: var(--custom-h2-size) !important; font-weight: var(--custom-h2-weight) !important; }
+.layout-custom .note-editor-surface .bn-editor h3 { color: var(--custom-h3-color) !important; font-family: var(--custom-h3-font) !important; font-size: var(--custom-h3-size) !important; font-weight: var(--custom-h3-weight) !important; }
+.layout-custom .note-editor-surface .bn-editor h4 { color: var(--custom-h4-color) !important; font-family: var(--custom-h4-font) !important; font-size: var(--custom-h4-size) !important; font-weight: var(--custom-h4-weight) !important; }
+.layout-custom .note-editor-surface .bn-editor h5 { color: var(--custom-h5-color) !important; font-family: var(--custom-h5-font) !important; font-size: var(--custom-h5-size) !important; font-weight: var(--custom-h5-weight) !important; }
+.layout-custom .note-editor-surface .bn-editor h6 { color: var(--custom-h6-color) !important; font-family: var(--custom-h6-font) !important; font-size: var(--custom-h6-size) !important; font-weight: var(--custom-h6-weight) !important; }
+
+.layout-custom .note-editor-surface .bn-editor .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type="heading"][data-level="1"]) { margin-top: var(--custom-h1-before) !important; margin-bottom: var(--custom-h1-after) !important; }
+.layout-custom .note-editor-surface .bn-editor .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type="heading"][data-level="2"]) { margin-top: var(--custom-h2-before) !important; margin-bottom: var(--custom-h2-after) !important; }
+.layout-custom .note-editor-surface .bn-editor .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type="heading"][data-level="3"]) { margin-top: var(--custom-h3-before) !important; margin-bottom: var(--custom-h3-after) !important; }
+.layout-custom .note-editor-surface .bn-editor .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type="heading"][data-level="4"]) { margin-top: var(--custom-h4-before) !important; margin-bottom: var(--custom-h4-after) !important; }
+.layout-custom .note-editor-surface .bn-editor .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type="heading"][data-level="5"]) { margin-top: var(--custom-h5-before) !important; margin-bottom: var(--custom-h5-after) !important; }
+.layout-custom .note-editor-surface .bn-editor .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type="heading"][data-level="6"]) { margin-top: var(--custom-h6-before) !important; margin-bottom: var(--custom-h6-after) !important; }
+
+.layout-custom .note-editor-surface .bn-editor .bn-block-outer:first-child:has(> .bn-block > .bn-block-content[data-content-type="heading"]) {
+  margin-top: 0 !important;
+}
+
+/* ── 暗色主题修正 ─────────────────────────────── */
+.dark .note-editor-shell {
+  background: var(--inknode-canvas);
+}
+
+/* h3：亮色主题用深墨色，暗色主题换成暖白 */
+.dark .note-editor-surface .bn-block-content[data-content-type='heading'] h3,
+.dark .note-editor-surface .bn-editor h3 {
+  color: var(--inknode-ink);
+}
+
+/* inline code：暗色主题下字色/背景双修正（pre 内 code 由上方 !important 规则重置为透明） */
+.dark .note-editor-surface .bn-editor code {
+  background: #2e2b27;
+  border-color: #3d3a35;
+  color: var(--inknode-body);
+}
+
+/* 暗色主题代码块背景与笔记 canvas 区分（canvas = #181715，pre 用稍亮的容器色） */
+.dark .note-editor-surface .bn-editor pre {
+  background: var(--ink-surface-container) !important;
+  border-color: var(--inknode-hairline) !important;
+}
+
+/* blockquote：去掉亮米色背景，换暗色半透明底 */
+.dark .note-editor-surface .bn-editor blockquote {
+  background: rgba(50, 47, 42, 0.75);
+  color: var(--inknode-body);
+}
+
+/* 表格表头在暗色下确保可读 */
+.dark .note-editor-surface .bn-editor th {
+  background: var(--inknode-surface-card);
+}
+
+/* ── 彩墨屏显示模式 ───────────────────────────────
+   仅改变笔记画布的呈现，不修改笔记内容或全局主题。静态纸张纹理避免
+   在长笔记上引入全高 filter/backdrop-filter 合成层。 */
+.editor-color-eink {
+  color-scheme: light;
+  --ink-primary: #526e64;
+  --ink-on-primary: #f4f3e9;
+  --ink-primary-container: #d4ded4;
+  --ink-on-primary-container: #243a33;
+  --ink-secondary: #667895;
+  --ink-tertiary: #8b5d61;
+  --ink-background: #eeede4;
+  --ink-on-background: #242722;
+  --ink-surface: #eeede4;
+  --ink-surface-container-lowest: #f2f1e8;
+  --ink-surface-container-low: #e8e7dd;
+  --ink-surface-container: #dfdfd4;
+  --ink-surface-container-high: #d8d8cc;
+  --ink-surface-container-highest: #d0d0c4;
+  --ink-on-surface: #242722;
+  --ink-on-surface-variant: #5f645c;
+  --ink-outline: #747a70;
+  --ink-outline-variant: #c2c4b9;
+  --inknode-canvas: #e9e8de;
+  --inknode-surface-soft: #e2e2d7;
+  --inknode-surface-card: #d9dbcf;
+  --inknode-hairline: #c5c7bc;
+  --inknode-ink: #3a3e39;
+  --inknode-body: #555a54;
+  --inknode-muted: #747870;
+  --inknode-coral: #8d5d50;
+  --inknode-coral-active: #71463c;
+  --inknode-note-meta: #777c73;
+  --inknode-note-tag: #526e64;
+}
+
+.editor-color-eink.note-editor-shell,
+.editor-color-eink.handwriting-editor-shell {
+  background: #e9e8de;
+}
+
+.editor-color-eink .note-editor-scroll-area,
+.editor-color-eink .handwriting-editor-canvas {
+  background-color: #e7e7dc !important;
+  background-image: none;
+  background-attachment: local;
+  box-shadow:
+    inset 0 0 120px rgb(86 91 76 / 8%),
+    inset 0 0 12px rgb(74 78 68 / 6%);
+}
+
+.editor-color-eink .note-editor-content-area:not(.note-editor-content-area--paged) {
+  position: relative;
+  isolation: isolate;
+  border: 1px solid rgb(126 131 116 / 22%);
+  border-radius: 4px;
+  background: rgb(239 238 228 / 94%);
+  box-shadow:
+    0 14px 32px rgb(58 62 52 / 10%),
+    inset 0 1px 0 rgb(255 255 255 / 42%);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.editor-color-eink .note-editor-content-area::after,
+.editor-color-eink .handwriting-editor-canvas::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background-image:
+    radial-gradient(circle, rgb(46 50 43 / 16%) 0 0.45px, transparent 0.65px),
+    radial-gradient(circle, rgb(255 255 249 / 34%) 0 0.5px, transparent 0.7px);
+  background-position: 0 0, 1.5px 1.5px;
+  background-size: 3px 3px, 4px 4px;
+  opacity: 0.2;
+  mix-blend-mode: multiply;
+}
+
+.editor-color-eink .note-editor-content-area > * {
+  position: relative;
+  z-index: 2;
+}
+
+.editor-color-eink .note-editor-content-area--paged .note-editor-surface {
+  background-color: #eeede4 !important;
+}
+
+.editor-color-eink .note-title-input,
+.editor-color-eink .note-editor-surface .bn-editor {
+  caret-color: #405b51;
+}
+
+.editor-color-eink .note-title-input::selection,
+.editor-color-eink .note-editor-surface .bn-editor ::selection {
+  background: rgb(82 110 100 / 24%);
+}
+
+.editor-color-eink .note-editor-surface .bn-block-content[data-content-type="image"] img,
+.editor-color-eink .note-editor-surface .bn-file-block-content-wrapper img,
+.editor-color-eink .note-editor-surface .bn-block-content canvas,
+.editor-color-eink .note-editor-surface .bn-block-content svg {
+  filter: saturate(0.56) contrast(0.9) brightness(1.035) sepia(0.07);
+}
+
+.editor-color-eink .note-editor-surface .bn-block-content[data-content-type="image"] img {
+  box-shadow:
+    0 7px 18px rgb(49 54 44 / 12%),
+    0 0 0 1px rgb(66 72 60 / 12%);
+}
+
+.editor-color-eink .note-editor-surface .bn-editor blockquote {
+  background: rgb(214 216 202 / 68%);
+  border-left-color: #8d5d50;
+  color: #353a34;
+}
+
+.editor-color-eink .note-editor-surface .bn-editor code {
+  background: #ddddd1;
+  border-color: #c7c8bc;
+  color: #3f534b;
+}
+
+.editor-color-eink .note-editor-surface .bn-editor pre {
+  background: #39403b !important;
+  border-color: #303631 !important;
+  color: #d1d5cd !important;
+  font-weight: 400;
+  box-shadow:
+    0 8px 20px rgb(50 57 52 / 13%),
+    inset 0 1px 0 rgb(255 255 255 / 6%);
+}
+
+.editor-color-eink .note-editor-surface .bn-editor pre code {
+  background: transparent !important;
+  border-color: transparent !important;
+  color: inherit !important;
+}
+
+.editor-color-eink .note-editor-surface .bn-editor th {
+  background: #d5d7ca;
+}
+
+.editor-color-eink .note-editor-surface .bn-editor [data-style-type="textColor"][data-value="gray"],
+.editor-color-eink .note-editor-surface .bn-editor .bn-block-content[data-text-color="gray"] { color: #73766f !important; }
+.editor-color-eink .note-editor-surface .bn-editor [data-style-type="textColor"][data-value="brown"],
+.editor-color-eink .note-editor-surface .bn-editor .bn-block-content[data-text-color="brown"] { color: #765c4c !important; }
+.editor-color-eink .note-editor-surface .bn-editor [data-style-type="textColor"][data-value="red"],
+.editor-color-eink .note-editor-surface .bn-editor .bn-block-content[data-text-color="red"] { color: #91504c !important; }
+.editor-color-eink .note-editor-surface .bn-editor [data-style-type="textColor"][data-value="orange"],
+.editor-color-eink .note-editor-surface .bn-editor .bn-block-content[data-text-color="orange"] { color: #967044 !important; }
+.editor-color-eink .note-editor-surface .bn-editor [data-style-type="textColor"][data-value="yellow"],
+.editor-color-eink .note-editor-surface .bn-editor .bn-block-content[data-text-color="yellow"] { color: #8d803f !important; }
+.editor-color-eink .note-editor-surface .bn-editor [data-style-type="textColor"][data-value="green"],
+.editor-color-eink .note-editor-surface .bn-editor .bn-block-content[data-text-color="green"] { color: #506b59 !important; }
+.editor-color-eink .note-editor-surface .bn-editor [data-style-type="textColor"][data-value="blue"],
+.editor-color-eink .note-editor-surface .bn-editor .bn-block-content[data-text-color="blue"] { color: #536b83 !important; }
+.editor-color-eink .note-editor-surface .bn-editor [data-style-type="textColor"][data-value="purple"],
+.editor-color-eink .note-editor-surface .bn-editor .bn-block-content[data-text-color="purple"] { color: #715f7c !important; }
+.editor-color-eink .note-editor-surface .bn-editor [data-style-type="textColor"][data-value="pink"],
+.editor-color-eink .note-editor-surface .bn-editor .bn-block-content[data-text-color="pink"] { color: #875f70 !important; }
+
+@media (max-width: 767px) {
+  .editor-color-eink .note-editor-content-area:not(.note-editor-content-area--paged) {
+    border-left: 0;
+    border-right: 0;
+    border-radius: 0;
+  }
+}
+
+/* ── 历史版本渲染样式（匹配编辑器内容风格） ──────────────────────── */
+.history-rendered {
+  color: var(--inknode-body);
+  font-family: 'StyreneB', 'Inter', 'Noto Sans SC', 'PingFang SC', 'Hiragino Sans', system-ui, sans-serif;
+  font-size: 15px;
+  line-height: 1.6;
+}
+.history-rendered h1 {
+  color: var(--inknode-ink);
+  font-family: 'Copernicus', 'Tiempos Headline', 'Newsreader', 'Noto Serif SC', 'Songti SC', 'STSong', 'Hiragino Mincho ProN', Georgia, serif;
+  font-size: 28px;
+  font-weight: 400;
+  line-height: 1.2;
+  letter-spacing: -0.3px;
+  margin: 0 0 16px 0;
+}
+.history-rendered h2 {
+  color: var(--inknode-ink);
+  font-family: 'Copernicus', 'Tiempos Headline', 'Newsreader', 'Noto Serif SC', 'Songti SC', 'STSong', 'Hiragino Mincho ProN', Georgia, serif;
+  font-size: 22px;
+  font-weight: 400;
+  line-height: 1.25;
+  letter-spacing: -0.2px;
+  margin: 24px 0 10px 0;
+}
+.history-rendered h3 {
+  color: #252523;
+  font-family: 'StyreneB', 'Inter', 'Noto Sans SC', 'PingFang SC', 'Hiragino Sans', system-ui, sans-serif;
+  font-size: 17px;
+  font-weight: 500;
+  line-height: 1.4;
+  margin: 20px 0 8px 0;
+}
+.dark .history-rendered h3 {
+  color: var(--inknode-body);
+}
+.history-rendered p {
+  margin: 0 0 10px 0;
+}
+.history-rendered strong {
+  color: var(--inknode-ink);
+}
+.history-rendered a {
+  color: var(--inknode-coral);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.history-rendered blockquote {
+  background: rgba(239, 233, 222, 0.55);
+  border-left: 3px solid var(--inknode-coral);
+  color: #252523;
+  margin: 12px 0;
+  padding: 10px 14px;
+  border-radius: 0 8px 8px 0;
+}
+.dark .history-rendered blockquote {
+  background: rgba(50, 47, 42, 0.6);
+  color: var(--inknode-body);
+}
+.history-rendered code {
+  background: var(--inknode-surface-card);
+  border: 1px solid var(--inknode-hairline);
+  border-radius: 5px;
+  color: #252523;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 0.85em;
+  padding: 0.1em 0.3em;
+}
+.history-rendered pre {
+  background: var(--inknode-dark);
+  border: 1px solid #252320;
+  border-radius: 10px;
+  color: #faf9f5;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 13px;
+  line-height: 1.55;
+  margin: 14px 0;
+  overflow-x: auto;
+  padding: 14px 16px;
+}
+.history-rendered pre code {
+  background: none;
+  border: none;
+  color: inherit;
+  font-size: inherit;
+  padding: 0;
+}
+.history-rendered ul, .history-rendered ol {
+  margin: 6px 0 10px 0;
+  padding-left: 22px;
+}
+.history-rendered li {
+  margin-bottom: 2px;
+}
+.history-rendered hr {
+  border: none;
+  border-top: 1px solid var(--inknode-hairline);
+  margin: 16px 0;
+}
+.history-rendered img {
+  max-width: 100%;
+  border-radius: 8px;
+  margin: 10px 0;
+}
+
+/* 历史对比模式：旧版本稍暗 */
+.history-rendered.history-old {
+  opacity: 0.72;
+  filter: saturate(0.6);
+}
+.dark .history-rendered.history-old {
+  opacity: 0.58;
+}
+
+/* ── Agent 对话 Markdown 渲染（复用 history-rendered，适配窄侧栏） ── */
+.agent-md {
+  font-size: 13px;
+  line-height: 1.65;
+  color: inherit;
+  font-family: 'StyreneB', 'Inter', 'Noto Sans SC', system-ui, sans-serif;
+}
+.agent-md h1, .agent-md h2, .agent-md h3 {
+  font-family: inherit;
+  font-weight: 600;
+  margin: 10px 0 6px 0;
+  color: inherit;
+}
+.agent-md h1 { font-size: 16px; }
+.agent-md h2 { font-size: 14px; }
+.agent-md h3 { font-size: 13px; }
+.agent-md p { margin: 0 0 8px 0; }
+.agent-md p:last-child { margin-bottom: 0; }
+.agent-md strong { font-weight: 600; }
+.agent-md a { color: var(--md-primary); text-decoration: underline; text-underline-offset: 2px; word-break: break-all; }
+.agent-md ul, .agent-md ol { margin: 4px 0 8px 0; padding-left: 18px; }
+.agent-md li { margin-bottom: 2px; }
+.agent-md code {
+  font-family: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace;
+  font-size: 11px;
+  background: rgba(0,0,0,0.06);
+  border-radius: 3px;
+  padding: 1px 4px;
+}
+.dark .agent-md code { background: rgba(255,255,255,0.08); }
+.agent-md pre {
+  background: var(--inknode-surface-soft);
+  border: 1px solid var(--inknode-hairline);
+  border-radius: 6px;
+  padding: 10px 12px;
+  overflow-x: auto;
+  margin: 6px 0 10px 0;
+}
+.agent-md pre code {
+  background: none;
+  padding: 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--inknode-ink);
+}
+.agent-md blockquote {
+  border-left: 3px solid rgba(0,0,0,0.15);
+  padding-left: 10px;
+  margin: 6px 0;
+  color: inherit;
+  opacity: 0.75;
+}
+.dark .agent-md blockquote { border-color: rgba(255,255,255,0.2); }
+.agent-md hr { border: none; border-top: 1px solid rgba(0,0,0,0.1); margin: 10px 0; }
+.dark .agent-md hr { border-color: rgba(255,255,255,0.1); }
+.agent-md table { width: 100%; border-collapse: collapse; font-size: 12px; margin: 8px 0; }
+.agent-md th, .agent-md td { border: 1px solid rgba(0,0,0,0.1); padding: 4px 8px; text-align: left; }
+.dark .agent-md th, .dark .agent-md td { border-color: rgba(255,255,255,0.1); }
+.agent-md th { font-weight: 600; background: rgba(0,0,0,0.04); }
+.dark .agent-md th { background: rgba(255,255,255,0.05); }
+
+.agent-working-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 24px;
+  height: 14px;
+}
+
+.agent-working-dots > span {
+  width: 4px;
+  height: 4px;
+  border-radius: 9999px;
+  background: currentColor;
+  opacity: 0.3;
+  animation: agent-working-dot 1.15s ease-in-out infinite;
+}
+
+.agent-working-dots > span:nth-child(2) {
+  animation-delay: 0.16s;
+}
+
+.agent-working-dots > span:nth-child(3) {
+  animation-delay: 0.32s;
+}
+
+@keyframes agent-working-dot {
+  0%, 60%, 100% {
+    opacity: 0.3;
+    transform: translateY(0);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-working-dots > span {
+    animation: none;
+    opacity: 0.65;
+  }
+}
+
+/* ColumnsBlock — 多列并排布局块 */
+.columns-block-col:empty:before {
+  content: attr(data-placeholder);
+  color: var(--inknode-ink, currentColor);
+  opacity: 0.3;
+  pointer-events: none;
+}
+
+.columns-block-col:focus {
+  background-color: color-mix(in srgb, var(--color-primary, #6750a4) 4%, transparent);
+}
+
+.columns-block-col a {
+  color: var(--color-primary, #6750a4);
+  text-decoration: underline;
+}
+
+/* PageBreak block — BlockNote official spec renders [data-page-break]. */
+.note-editor-surface [data-page-break],
+.bn-editor [data-page-break] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  margin: 8px 0;
+  color: color-mix(in srgb, var(--inknode-note-meta, currentColor) 45%, transparent);
+  background-image: linear-gradient(
+    to bottom,
+    transparent calc(50% - 0.5px),
+    color-mix(in srgb, currentColor 55%, transparent) 50%,
+    transparent calc(50% + 0.5px)
+  );
+  user-select: none;
+}
+
+.note-editor-surface [data-page-break]::before,
+.bn-editor [data-page-break]::before {
+  content: "分页符";
+  padding: 0 8px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0;
+  background: var(--ink-background, #fff);
+}
+
+@media print {
+  [data-page-break] {
+    break-after: page;
+    page-break-after: always;
+  }
+}
+
+/* ── 页内搜索 / Cmd+K 高亮 (CSS Custom Highlight API) ─────────────── */
+::highlight(ink-search-all) {
+  background-color: #fef08a;
+  color: #1c1917;
+}
+
+::highlight(ink-search-current) {
+  background-color: #f97316;
+  color: #ffffff;
+}
+
+/* ── 笔记手写批注层 ─────────────────────────────────────────────── */
+.note-annotation-entry {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid color-mix(in srgb, var(--inknode-note-meta, currentColor) 18%, transparent);
+  border-radius: 6px;
+  color: var(--inknode-note-meta, currentColor);
+  font-size: 11px;
+  line-height: 1;
+  background: color-mix(in srgb, var(--ink-background, #fff) 85%, transparent);
+  transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
+}
+
+.note-annotation-entry:hover:not(:disabled),
+.note-annotation-entry.is-active {
+  border-color: var(--color-primary, #6750a4);
+  color: var(--color-primary, #6750a4);
+  background: color-mix(in srgb, var(--color-primary, #6750a4) 8%, transparent);
+}
+
+.note-annotation-entry.is-invalid {
+  border-color: color-mix(in srgb, var(--color-error, #ba1a1a) 55%, transparent);
+  color: var(--color-error, #ba1a1a);
+  background: color-mix(in srgb, var(--color-error, #ba1a1a) 8%, transparent);
+}
+
+.note-annotation-entry:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.annotation-host {
+  min-height: 100%;
+}
+
+/* 独立手写画布：固定 A4 像素尺寸，父容器负责滚动 */
+.annotation-host--handwriting {
+  position: relative;
+  /* max-content 保证 host 宽度 ≥ SVG 宽度，scrollLeft=0 始终对应画布左边缘；
+     min-width:100% 保证 SVG 小于视口时居中仍正确 */
+  width: max-content;
+  min-width: 100%;
+  min-height: 100%;
+  padding-bottom: 48px;
+}
+
+
+.annotation-host--handwriting .annotation-svg {
+  position: static;
+  display: block;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.10);
+  outline: none;
+  transform-origin: 0 0;
+}
+
+.annotation-svg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: visible;
+  touch-action: none;
+  user-select: none;
+}
+
+.annotation-svg.is-drawing {
+  background: color-mix(in srgb, var(--color-primary, #6750a4) 3%, transparent);
+  outline: 1px dashed color-mix(in srgb, var(--color-primary, #6750a4) 28%, transparent);
+  outline-offset: 2px;
+}
+
+.annotation-selection-box,
+.annotation-selection-outline {
+  pointer-events: none;
+  fill: color-mix(in srgb, var(--color-primary, #6750a4) 8%, transparent);
+  stroke: var(--color-primary, #6750a4);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 4;
+  vector-effect: non-scaling-stroke;
+}
+
+.annotation-selection-box.is-erase {
+  fill: color-mix(in srgb, var(--color-error, #ba1a1a) 7%, transparent);
+  stroke: var(--color-error, #ba1a1a);
+}
+
+.annotation-resize-handle {
+  fill: white;
+  stroke: var(--color-primary, #6750a4);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+  cursor: nwse-resize;
+}
+
+.annotation-rotate-handle {
+  fill: white;
+  stroke: var(--color-primary, #6750a4);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+  cursor: crosshair;
+}
+
+.annotation-handle-line {
+  fill: none;
+  stroke: var(--color-primary, #6750a4);
+  stroke-width: 1;
+  stroke-dasharray: 3 2;
+  pointer-events: none;
+  vector-effect: non-scaling-stroke;
+}
+
+.annotation-sticky-note {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  padding: 8px 12px;
+  border: 1px solid #d8b23d;
+  border-radius: 0;
+  background: #ffe77a;
+  box-shadow:
+    0 12px 12px -12px rgba(43, 36, 10, 0.52),
+    0 2px 0 rgba(255, 255, 255, 0.34) inset;
+  color: #2d2a1f;
+  font-family: inherit; /* 由父元素 inline style（handwritingFontFamily()）决定 */
+  font-size: 14px;
+  line-height: 1.35;
+  overflow: hidden;
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.annotation-sticky-note.is-selected {
+  position: relative;
+  outline: none;
+}
+
+.annotation-sticky-note.is-selected::after {
+  content: "";
+  position: absolute;
+  top: 0px;
+  left: 0px;
+  right: 0px;
+  bottom: 0px;
+  border: 1.5px dashed color-mix(in srgb, var(--color-primary, #6750a4) 76%, transparent);
+  border-radius: 8px;
+  pointer-events: none;
+  box-sizing: border-box;
+}
+
+.annotation-sticky-note textarea {
+  display: block;
+  width: 100%;
+  height: 100%;
+  resize: none;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  text-align: center;
+  padding: 0;
+  margin: 0;
+}
+
+.annotation-sticky-note-text {
+  width: 100%;
+  height: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.annotation-sticky-note-text.is-empty {
+  color: rgba(45, 42, 31, 0.52);
+}
+
+.annotation-sticky-resize-handle {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  outline: none;
+  cursor: nwse-resize;
+  background:
+    linear-gradient(135deg, transparent 0 48%, rgba(96, 72, 10, 0.45) 49% 52%, transparent 53%),
+    linear-gradient(135deg, transparent 0 64%, rgba(96, 72, 10, 0.38) 65% 68%, transparent 69%);
+}
+
+.annotation-sticky-resize-handle:hover {
+  background-color: rgba(96, 72, 10, 0.08);
+}
+
+.annotation-plaintext {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 4px 6px;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;   /* 由父元素 inline style（handwritingFontFamily()）决定 */
+  font-size: 20px;
+  line-height: 1.3;
+  overflow: hidden;
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.annotation-plaintext.is-selected {
+  position: relative;
+  outline: none;
+}
+
+.annotation-plaintext.is-selected::after {
+  content: "";
+  position: absolute;
+  top: 0px;
+  left: 0px;
+  right: 0px;
+  bottom: 0px;
+  border: 1.5px dashed color-mix(in srgb, var(--color-primary, #6750a4) 76%, transparent);
+  border-radius: 4px;
+  pointer-events: none;
+  box-sizing: border-box;
+}
+
+.annotation-plaintext textarea {
+  display: block;
+  width: 100%;
+  height: 100%;
+  resize: none;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  text-align: center;
+  padding: 0;
+  margin: 0;
+  caret-color: currentColor;
+}
+
+.annotation-plaintext-text {
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  min-height: 0;
+  line-height: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.annotation-plaintext-text.is-empty {
+  opacity: 0.42;
+}
+
+.annotation-toolbar {
+  position: sticky;
+  top: 12px;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  width: max-content;
+  max-width: 100%;
+  min-height: 36px;
+  margin: -44px auto 8px auto;
+  padding: 5px;
+  border: 1px solid color-mix(in srgb, var(--color-outline-variant, #cac4d0) 55%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--ink-background, #fff) 94%, transparent);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.12);
+  backdrop-filter: blur(10px);
+}
+
+/* 工具栏浮层 slot — pointer-events: none 让背景区域透明可穿透，工具栏自身恢复交互 */
+#hw-toolbar-slot {
+  pointer-events: none;
+}
+
+#hw-toolbar-slot .annotation-toolbar {
+  position: relative;
+  top: 0;
+  margin: 0 auto;
+  pointer-events: auto;
+}
+
+.annotation-zoom-group {
+  padding-right: 0;
+  border-right: none;
+}
+
+.annotation-zoom-label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  height: 26px;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-on-surface-variant, #49454f);
+  cursor: pointer;
+  background: transparent;
+  border: none;
+  transition: background 0.12s;
+}
+
+.annotation-zoom-label:hover {
+  background: color-mix(in srgb, var(--color-primary, #6750a4) 8%, transparent);
+}
+
+.annotation-color-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 50;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 6px;
+  width: max-content;
+  max-width: 160px;
+  background: color-mix(in srgb, var(--ink-background, #fff) 97%, transparent);
+  border: 1px solid color-mix(in srgb, var(--color-outline-variant, #cac4d0) 55%, transparent);
+  border-radius: 8px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.14);
+  backdrop-filter: blur(10px);
+}
+
+.annotation-icon-picker-wrap {
+  position: relative;
+}
+
+.annotation-icon-picker {
+  position: absolute;
+  top: calc(100% + 7px);
+  right: 0;
+  z-index: 70;
+  width: 310px;
+  max-height: min(430px, calc(100vh - 160px));
+  overflow: hidden;
+  padding: 9px;
+  border: 1px solid color-mix(in srgb, var(--color-outline-variant, #cac4d0) 65%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--ink-background, #fff) 98%, transparent);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.18);
+  backdrop-filter: blur(12px);
+}
+
+.annotation-icon-picker-search {
+  width: 100%;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid color-mix(in srgb, var(--color-outline-variant, #cac4d0) 80%, transparent);
+  border-radius: 6px;
+  outline: none;
+  color: var(--color-on-surface, #1d1b20);
+  background: transparent;
+  font-size: 12px;
+}
+
+.annotation-icon-picker-search:focus {
+  border-color: var(--color-primary, #6750a4);
+}
+
+.annotation-icon-picker-groups {
+  display: flex;
+  gap: 5px;
+  overflow-x: auto;
+  margin: 8px 0 5px;
+  padding-bottom: 2px;
+  white-space: nowrap;
+}
+
+.annotation-icon-picker-groups button {
+  flex: 0 0 auto;
+  height: 23px;
+  padding: 0 7px;
+  border: 1px solid color-mix(in srgb, var(--color-outline-variant, #cac4d0) 65%, transparent);
+  border-radius: 999px;
+  color: var(--color-on-surface-variant, #625b71);
+  background: transparent;
+  font-size: 10px;
+}
+
+.annotation-icon-picker-groups button:hover,
+.annotation-icon-picker-groups button.is-active {
+  color: var(--color-primary, #6750a4);
+  border-color: color-mix(in srgb, var(--color-primary, #6750a4) 55%, transparent);
+  background: color-mix(in srgb, var(--color-primary, #6750a4) 10%, transparent);
+}
+
+.annotation-icon-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 3px;
+  max-height: 330px;
+  padding: 3px 1px 1px;
+  overflow-y: auto;
+}
+
+.annotation-icon-picker-item {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  color: var(--color-on-surface-variant, #49454f);
+}
+
+.annotation-icon-picker-item:hover {
+  color: var(--color-primary, #6750a4);
+  background: color-mix(in srgb, var(--color-primary, #6750a4) 11%, transparent);
+}
+
+.annotation-icon-picker-item svg {
+  width: 18px;
+  height: 18px;
+}
+
+.annotation-icon-picker-empty {
+  grid-column: 1 / -1;
+  margin: 20px 0;
+  text-align: center;
+  color: var(--color-on-surface-variant, #625b71);
+  font-size: 12px;
+}
+
+.annotation-icon-placement-hint {
+  padding: 0 6px;
+  color: var(--color-primary, #6750a4);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.annotation-svg.is-icon-placement {
+  cursor: crosshair;
+}
+
+.annotation-toolbar-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding-right: 6px;
+  border-right: 1px solid color-mix(in srgb, var(--color-outline-variant, #cac4d0) 42%, transparent);
+}
+
+.annotation-toolbar-group:last-child {
+  padding-right: 0;
+  border-right: 0;
+}
+
+.annotation-icon-button,
+.annotation-width,
+.annotation-line-style,
+.annotation-text-size-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  color: var(--color-on-surface-variant, #49454f);
+  transition: background-color 120ms ease, color 120ms ease, opacity 120ms ease;
+}
+
+.annotation-text-size-btn {
+  font-size: 11px;
+  font-weight: 500;
+  font-family: system-ui, -apple-system, sans-serif;
+  letter-spacing: -0.02em;
+}
+
+.annotation-icon-button:hover:not(:disabled),
+.annotation-width:hover:not(:disabled),
+.annotation-line-style:hover:not(:disabled),
+.annotation-text-size-btn:hover:not(:disabled),
+.annotation-icon-button.is-active,
+.annotation-line-style.is-active,
+.annotation-text-size-btn.is-active {
+  color: var(--color-primary, #6750a4);
+  background: color-mix(in srgb, var(--color-primary, #6750a4) 10%, transparent);
+}
+
+.annotation-icon-button.is-danger {
+  color: var(--color-error, #ba1a1a);
+  background: color-mix(in srgb, var(--color-error, #ba1a1a) 12%, transparent);
+}
+
+.annotation-icon-button:disabled,
+.annotation-width:disabled,
+.annotation-line-style:disabled,
+.annotation-text-size-btn:disabled,
+.annotation-color:disabled {
+  cursor: not-allowed;
+  opacity: 0.38;
+}
+
+.annotation-color {
+  width: 18px;
+  height: 18px;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+}
+
+.annotation-color.is-active {
+  border-color: var(--ink-background, #fff);
+  outline: 2px solid var(--color-primary, #6750a4);
+}
+
+.annotation-width span {
+  display: block;
+  border-radius: 999px;
+  background: currentColor;
+}
+
+.annotation-width.is-active {
+  color: var(--color-primary, #6750a4);
+  background: color-mix(in srgb, var(--color-primary, #6750a4) 10%, transparent);
+}
+
+.annotation-line-style-preview {
+  display: block;
+  width: 18px;
+  height: 10px;
+}
+
+.annotation-line-style-preview.is-solid {
+  height: 2px;
+  border-radius: 999px;
+  background: currentColor;
+}
+
+.annotation-line-style-preview.is-dashed {
+  height: 2px;
+  border-radius: 999px;
+  background: repeating-linear-gradient(
+    to right,
+    currentColor 0 5px,
+    transparent 5px 8px
+  );
+}
+
+.annotation-line-style-preview.is-wavy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 18px;
+  color: currentColor;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.annotation-invalid-banner {
+  position: sticky;
+  top: 54px;
+  z-index: 41;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: fit-content;
+  max-width: min(100%, 560px);
+  margin: 0 auto 8px auto;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--color-error, #ba1a1a) 35%, transparent);
+  border-radius: 8px;
+  color: var(--color-error, #ba1a1a);
+  font-size: 12px;
+  background: color-mix(in srgb, var(--color-error, #ba1a1a) 8%, var(--ink-background, #fff));
+}
+
+.annotation-invalid-banner button {
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.annotation-confirm-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(20, 20, 19, 0.22);
+}
+
+.annotation-confirm-dialog {
+  width: min(360px, 100%);
+  border: 1px solid color-mix(in srgb, var(--ink-outline-variant, #c1c8c4) 58%, transparent);
+  border-radius: 8px;
+  background: var(--ink-background, #fff);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.18);
+  padding: 16px;
+}
+
+.annotation-confirm-dialog h3 {
+  margin: 0;
+  color: var(--ink-on-surface, #1a1c1b);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.annotation-confirm-dialog p {
+  margin-top: 6px;
+  color: var(--ink-on-surface-variant, #424846);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.annotation-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.annotation-confirm-actions button {
+  min-width: 64px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 6px;
+  color: var(--ink-on-surface-variant, #424846);
+  font-size: 12px;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--ink-surface-container, #efeeec) 85%, transparent);
+}
+
+.annotation-confirm-actions button:hover {
+  background: var(--ink-surface-container-high, #e9e8e6);
+}
+
+.annotation-confirm-actions button.is-danger {
+  color: #fff;
+  background: var(--color-error, #ba1a1a);
+}
+
+/* ── 行号 ──────────────────────────────────────────────────────────── */
+.show-line-numbers .note-editor-surface .bn-editor {
+  counter-reset: block-line;
+}
+
+.show-line-numbers .note-editor-surface .bn-editor > .bn-block-group > .bn-block-outer {
+  counter-increment: block-line;
+  position: relative;
+}
+
+.show-line-numbers .note-editor-surface .bn-editor > .bn-block-group > .bn-block-outer::before {
+  content: counter(block-line);
+  position: absolute;
+  left: -3rem;
+  top: 0.2em;
+  width: 2.4rem;
+  text-align: right;
+  font-size: 0.68rem;
+  line-height: 1.6;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-on-surface-variant, #5f6460);
+  opacity: 0.35;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* ── 字体选择器 ──────────────────────────────────────── */
+.annotation-font-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-family: system-ui, -apple-system, sans-serif;
+  color: var(--color-on-surface-variant, #49454f);
+  white-space: nowrap;
+  max-width: 80px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.annotation-font-btn:hover:not(:disabled),
+.annotation-font-btn.is-active {
+  color: var(--color-primary, #6750a4);
+  background: color-mix(in srgb, var(--color-primary, #6750a4) 10%, transparent);
+}
+
+.annotation-font-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.38;
+}
+
+.annotation-font-picker {
+  width: 260px;
+  background: var(--ink-surface-container, #f4f1f8);
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  border-radius: 10px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.22);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  max-height: 380px;
+}
+
+.annotation-font-picker-search {
+  padding: 8px 10px;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+  flex-shrink: 0;
+}
+
+.annotation-font-picker-search input {
+  width: 100%;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  background: var(--ink-background, #fff);
+  font-size: 13px;
+  color: var(--ink-on-surface, #1c1b1f);
+  outline: none;
+}
+
+.annotation-font-picker-search input:focus {
+  border-color: var(--color-primary, #6750a4);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary, #6750a4) 20%, transparent);
+}
+
+.annotation-font-picker-list {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px 0;
+  flex: 1;
+}
+
+.annotation-font-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 7px 14px;
+  text-align: left;
+  line-height: 1.3;
+  color: var(--ink-on-surface, #1c1b1f);
+  border-radius: 0;
+  cursor: pointer;
+  transition: background-color 80ms ease;
+  gap: 8px;
+}
+
+.annotation-font-item:hover {
+  background: color-mix(in srgb, var(--color-primary, #6750a4) 8%, transparent);
+}
+
+.annotation-font-item.is-active {
+  color: var(--color-primary, #6750a4);
+  background: color-mix(in srgb, var(--color-primary, #6750a4) 14%, transparent);
+}
+
+.annotation-font-item.is-active .annotation-font-item-name {
+  font-weight: 600;
+}
+
+.annotation-font-item-name {
+  flex: 1;
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--ink-on-surface, #1c1b1f);
+}
+
+.annotation-font-item-preview {
+  flex-shrink: 0;
+  font-size: 17px;
+  color: var(--ink-on-surface-variant, #49454f);
+  white-space: nowrap;
+  letter-spacing: 0.05em;
+}
+
+.annotation-font-item.is-active .annotation-font-item-preview {
+  color: var(--color-primary, #6750a4);
+}
+
+.annotation-font-item.is-reset {
+  font-size: 12px;
+  color: var(--ink-on-surface-variant, #49454f);
+  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+  margin-bottom: 2px;
+}
+
+.annotation-font-picker-empty {
+  padding: 20px 14px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--ink-on-surface-variant, #49454f);
+  opacity: 0.6;
+}
+
+/* 手写笔记表格及自定义背景样式 */
+.annotation-table-container {
+  box-sizing: border-box;
+  transition: box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.annotation-table-container.is-selected {
+  position: relative;
+  outline: none;
+}
+
+.annotation-table-container.is-selected::after {
+  content: "";
+  position: absolute;
+  top: -3px;
+  left: -3px;
+  right: -3px;
+  bottom: -3px;
+  border: 1.5px dashed color-mix(in srgb, var(--color-primary, #6750a4) 76%, transparent);
+  border-radius: 11px; /* 8px + 3px */
+  pointer-events: none;
+  box-sizing: border-box;
+}
+
+.annotation-table {
+  width: 100%;
+  height: 100%;
+  border-spacing: 0;
+  border-collapse: collapse;
+}
+
+.annotation-table td {
+  box-sizing: border-box;
+  transition: background-color 0.15s ease;
+  min-width: 40px;
+  vertical-align: middle;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.annotation-table td:hover {
+  background-color: rgba(0, 0, 0, 0.03);
+}
+
+.annotation-table textarea,
+.annotation-table-cell-input {
+  width: 100%;
+  height: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  resize: none;
+  font: inherit;
+  color: inherit;
+  padding: 0;
+  margin: 0;
+  box-sizing: border-box;
+  pointer-events: auto;
+  touch-action: auto;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.annotation-table-cell-overlay-input {
+  pointer-events: auto;
+  touch-action: auto;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+[class*="theme-dark"] .annotation-table td:hover {
+  background-color: rgba(255, 255, 255, 0.05);
+}
+
+/* Keep each card's stable tint visible while making selection unmistakable. */
+.project-selection-card.is-selected {
+  border: 2px solid var(--ink-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink-primary) 20%, transparent), 0 6px 16px rgba(0, 0, 0, 0.08);
+}
+
+.project-task-list-item.is-selected {
+  border-left-color: var(--ink-primary);
+  box-shadow: inset 0 0 0 1px var(--ink-primary);
+}
+
+.context-cover {
+  display: grid;
+  place-items: center;
+  color: var(--ink-primary);
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.context-item-card .context-cover {
+  background: color-mix(in srgb, var(--ink-primary) 10%, var(--ink-surface-container-lowest));
+}
+
+/* Fix AntV X6 double click text editor layout */
+.x6-cell-tool-editor {
+  white-space: nowrap !important;
+  line-height: 1.2 !important;
+  vertical-align: middle !important;
+  min-width: 20px !important;
+  min-height: 1.2em !important;
+  border: 1px solid var(--ink-primary, #5F95FF) !important;
+  background-color: var(--ink-surface, #ffffff) !important;
+  border-radius: 4px !important;
+  padding: 2px 6px !important;
+  margin: 0 !important;
+}

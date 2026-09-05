@@ -1,0 +1,9 @@
+[package]
+name    = "inknote-agent"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+inknote-core      = { workspace = true }
+inknote-ingestion = { workspace = true }
+chrono            = { workspace = true }

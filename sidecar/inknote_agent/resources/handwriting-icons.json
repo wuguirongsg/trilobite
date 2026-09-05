@@ -1,0 +1,3257 @@
+{
+  "version": 1,
+  "source": "Tabler Icons",
+  "icons": [
+    {
+      "name": "book",
+      "group": "知识与学习",
+      "tags": [
+        "read",
+        "dictionary",
+        "magazine",
+        "library",
+        "booklet",
+        "novel",
+        "book",
+        "file",
+        "paper",
+        "text"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M3 19a9 9 0 0 1 9 0a9 9 0 0 1 9 0\" />\n  <path d=\"M3 6a9 9 0 0 1 9 0a9 9 0 0 1 9 0\" />\n  <path d=\"M3 6l0 13\" />\n  <path d=\"M12 6l0 13\" />\n  <path d=\"M21 6l0 13\" />"
+    },
+    {
+      "name": "book-2",
+      "group": "知识与学习",
+      "tags": [
+        "read",
+        "dictionary",
+        "magazine",
+        "library",
+        "booklet",
+        "novel",
+        "book",
+        "file",
+        "paper",
+        "text"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M19 4v16h-12a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2h12\" />\n  <path d=\"M19 16h-12a2 2 0 0 0 -2 2\" />\n  <path d=\"M9 8h6\" />"
+    },
+    {
+      "name": "books",
+      "group": "知识与学习",
+      "tags": [
+        "education",
+        "learning",
+        "reading",
+        "school",
+        "library",
+        "books",
+        "file",
+        "paper",
+        "text",
+        "record"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M5 5a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v14a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1l0 -14\" />\n  <path d=\"M9 5a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v14a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1l0 -14\" />\n  <path d=\"M5 8h4\" />\n  <path d=\"M9 16h4\" />\n  <path d=\"M13.803 4.56l2.184 -.53c.562 -.135 1.133 .19 1.282 .732l3.695 13.418a1.02 1.02 0 0 1 -.634 1.219l-.133 .041l-2.184 .53c-.562 .135 -1.133 -.19 -1.282 -.732l-3.695 -13.418a1.02 1.02 0 0 1 .634 -1.219l.133 -.041\" />\n  <path d=\"M14 9l4 -1\" />\n  <path d=\"M16 16l3.923 -.98\" />"
+    },
+    {
+      "name": "bookmark",
+      "group": "知识与学习",
+      "tags": [
+        "read",
+        "clip",
+        "marker",
+        "tag",
+        "bookmark",
+        "file",
+        "paper",
+        "text",
+        "record",
+        "information"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M18 7v14l-6 -4l-6 4v-14a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4\" />"
+    },
+    {
+      "name": "bookmark-plus",
+      "group": "知识与学习",
+      "tags": [
+        "add",
+        "insert",
+        "increase",
+        "augment",
+        "expand",
+        "include",
+        "amplify",
+        "append",
+        "boost",
+        "enlarge"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M12 17l-6 4v-14a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v5\" />\n  <path d=\"M16 19h6\" />\n  <path d=\"M19 16v6\" />"
+    },
+    {
+      "name": "school",
+      "group": "知识与学习",
+      "tags": [
+        "students",
+        "class",
+        "teachers",
+        "professors",
+        "doctors",
+        "hall",
+        "classroom",
+        "subject",
+        "science",
+        "break",
+        "lesson"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M22 9l-10 -4l-10 4l10 4l10 -4v6\" />\n  <path d=\"M6 10.6v5.4a6 3 0 0 0 12 0v-5.4\" />"
+    },
+    {
+      "name": "school-bell",
+      "group": "知识与学习",
+      "tags": [
+        "break",
+        "lesson",
+        "alarm",
+        "ring",
+        "school",
+        "bell"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M4 17a3 3 0 0 0 3 3\" />\n  <path d=\"M14.805 6.37l2.783 -2.784a2 2 0 1 1 2.829 2.828l-2.784 2.786\" />\n  <path d=\"M16.505 7.495a5.105 5.105 0 0 1 .176 7.035l-.176 .184l-1.867 1.867a3.48 3.48 0 0 0 -1.013 2.234l-.008 .23v.934c0 .327 -.13 .64 -.36 .871a.51 .51 0 0 1 -.652 .06l-.07 -.06l-9.385 -9.384a.51 .51 0 0 1 0 -.722c.198 -.198 .456 -.322 .732 -.353l.139 -.008h.933c.848 0 1.663 -.309 2.297 -.864l.168 -.157l1.867 -1.867l.16 -.153a5.105 5.105 0 0 1 7.059 .153\" />"
+    },
+    {
+      "name": "notebook",
+      "group": "知识与学习",
+      "tags": [
+        "study",
+        "learn",
+        "diary",
+        "write",
+        "journal",
+        "page",
+        "paper",
+        "jot down",
+        "notebook",
+        "file"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M6 4h11a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-11a1 1 0 0 1 -1 -1v-14a1 1 0 0 1 1 -1m3 0v18\" />\n  <path d=\"M13 8l2 0\" />\n  <path d=\"M13 12l2 0\" />"
+    },
+    {
+      "name": "notes",
+      "group": "知识与学习",
+      "tags": [
+        "notetaking",
+        "journal",
+        "draft",
+        "idea",
+        "to-do list",
+        "notes",
+        "file",
+        "paper",
+        "text",
+        "record"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M5 5a2 2 0 0 1 2 -2h10a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2l0 -14\" />\n  <path d=\"M9 7l6 0\" />\n  <path d=\"M9 11l6 0\" />\n  <path d=\"M9 15l4 0\" />"
+    },
+    {
+      "name": "file-text",
+      "group": "知识与学习",
+      "tags": [
+        "data",
+        "pdf",
+        "txt",
+        "file",
+        "text",
+        "document",
+        "content",
+        "record",
+        "paper",
+        "information"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M14 3v4a1 1 0 0 0 1 1h4\" />\n  <path d=\"M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2\" />\n  <path d=\"M9 9l1 0\" />\n  <path d=\"M9 13l6 0\" />\n  <path d=\"M9 17l6 0\" />"
+    },
+    {
+      "name": "file-description",
+      "group": "知识与学习",
+      "tags": [
+        "text",
+        "paper",
+        "report",
+        "details",
+        "job",
+        "file",
+        "description",
+        "document",
+        "data",
+        "content"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M14 3v4a1 1 0 0 0 1 1h4\" />\n  <path d=\"M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2\" />\n  <path d=\"M9 17h6\" />\n  <path d=\"M9 13h6\" />"
+    },
+    {
+      "name": "clipboard",
+      "group": "知识与学习",
+      "tags": [
+        "copy",
+        "clipboard",
+        "paste",
+        "document",
+        "file",
+        "paper",
+        "note",
+        "text",
+        "page",
+        "sheet",
+        "blank"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M9 5h-2a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-12a2 2 0 0 0 -2 -2h-2\" />\n  <path d=\"M9 5a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2a2 2 0 0 1 -2 2h-2a2 2 0 0 1 -2 -2\" />"
+    },
+    {
+      "name": "clipboard-check",
+      "group": "知识与学习",
+      "tags": [
+        "copy",
+        "yes",
+        "clipboard",
+        "check",
+        "confirm",
+        "approve",
+        "file",
+        "paper",
+        "text",
+        "record"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M9 5h-2a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-12a2 2 0 0 0 -2 -2h-2\" />\n  <path d=\"M9 5a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2a2 2 0 0 1 -2 2h-2a2 2 0 0 1 -2 -2\" />\n  <path d=\"M9 14l2 2l4 -4\" />"
+    },
+    {
+      "name": "pencil",
+      "group": "知识与学习",
+      "tags": [
+        "write",
+        "draft",
+        "edit",
+        "note",
+        "pencil",
+        "creative",
+        "artistic",
+        "visual",
+        "aesthetic",
+        "style"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4\" />\n  <path d=\"M13.5 6.5l4 4\" />"
+    },
+    {
+      "name": "edit",
+      "group": "知识与学习",
+      "tags": [
+        "pencil",
+        "change",
+        "update",
+        "edit",
+        "modify",
+        "creative",
+        "artistic",
+        "revise",
+        "adjust",
+        "visual"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M7 7h-1a2 2 0 0 0 -2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2 -2v-1\" />\n  <path d=\"M20.385 6.585a2.1 2.1 0 0 0 -2.97 -2.97l-8.415 8.385v3h3l8.385 -8.415\" />\n  <path d=\"M16 5l3 3\" />"
+    },
+    {
+      "name": "bulb",
+      "group": "知识与学习",
+      "tags": [
+        "energy",
+        "power",
+        "electricity",
+        "creativity",
+        "light",
+        "idea",
+        "bulb"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M3 12h1m8 -9v1m8 8h1m-15.4 -6.4l.7 .7m12.1 -.7l-.7 .7\" />\n  <path d=\"M9 16a5 5 0 1 1 6 0a3.5 3.5 0 0 0 -1 3a2 2 0 0 1 -4 0a3.5 3.5 0 0 0 -1 -3\" />\n  <path d=\"M9.7 17l4.6 0\" />"
+    },
+    {
+      "name": "brain",
+      "group": "知识与学习",
+      "tags": [
+        "mind",
+        "human",
+        "iq",
+        "inteligence",
+        "organ",
+        "brain",
+        "medical",
+        "wellness",
+        "healthcare",
+        "treatment"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M15.5 13a3.5 3.5 0 0 0 -3.5 3.5v1a3.5 3.5 0 0 0 7 0v-1.8\" />\n  <path d=\"M8.5 13a3.5 3.5 0 0 1 3.5 3.5v1a3.5 3.5 0 0 1 -7 0v-1.8\" />\n  <path d=\"M17.5 16a3.5 3.5 0 0 0 0 -7h-.5\" />\n  <path d=\"M19 9.3v-2.8a3.5 3.5 0 0 0 -7 0\" />\n  <path d=\"M6.5 16a3.5 3.5 0 0 1 0 -7h.5\" />\n  <path d=\"M5 9.3v-2.8a3.5 3.5 0 0 1 7 0v10\" />"
+    },
+    {
+      "name": "language",
+      "group": "知识与学习",
+      "tags": [
+        "tongue",
+        "country",
+        "speech",
+        "speak",
+        "translate",
+        "communication",
+        "communicate",
+        "english",
+        "dialect",
+        "dictionary",
+        "word"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M9 6.371c0 4.418 -2.239 6.629 -5 6.629\" />\n  <path d=\"M4 6.371h7\" />\n  <path d=\"M5 9c0 2.144 2.252 3.908 6 4\" />\n  <path d=\"M12 20l4 -9l4 9\" />\n  <path d=\"M19.1 18h-6.2\" />\n  <path d=\"M6.694 3l.793 .582\" />"
+    },
+    {
+      "name": "letter-a",
+      "group": "知识与学习",
+      "tags": [
+        "alphabet",
+        "text",
+        "code",
+        "letter",
+        "character",
+        "typography",
+        "writing",
+        "a",
+        "glyph"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M7 20v-12a4 4 0 0 1 4 -4h2a4 4 0 0 1 4 4v12\" />\n  <path d=\"M7 13l10 0\" />"
+    },
+    {
+      "name": "math",
+      "group": "知识与学习",
+      "tags": [
+        "subject",
+        "count",
+        "plus",
+        "minus",
+        "times",
+        "math",
+        "calculation",
+        "equation",
+        "mathematics",
+        "numeric"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M19 5h-7l-4 14l-3 -6h-2\" />\n  <path d=\"M14 13l6 6\" />\n  <path d=\"M14 19l6 -6\" />"
+    },
+    {
+      "name": "math-symbols",
+      "group": "知识与学习",
+      "tags": [
+        "calculator",
+        "equal",
+        "plus",
+        "multiplication",
+        "minus",
+        "math",
+        "symbols",
+        "calculation",
+        "equation",
+        "mathematics"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M3 12l18 0\" />\n  <path d=\"M12 3l0 18\" />\n  <path d=\"M16.5 4.5l3 3\" />\n  <path d=\"M19.5 4.5l-3 3\" />\n  <path d=\"M6 4l0 4\" />\n  <path d=\"M4 6l4 0\" />\n  <path d=\"M18 16l.01 0\" />\n  <path d=\"M18 20l.01 0\" />\n  <path d=\"M4 18l4 0\" />"
+    },
+    {
+      "name": "atom",
+      "group": "知识与学习",
+      "tags": [
+        "unit",
+        "part",
+        "electrons",
+        "atom",
+        "particle",
+        "molecule",
+        "science",
+        "physics",
+        "chemistry"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M12 12v.01\" />\n  <path d=\"M19.071 4.929c-1.562 -1.562 -6 .337 -9.9 4.243c-3.905 3.905 -5.804 8.337 -4.242 9.9c1.562 1.561 6 -.338 9.9 -4.244c3.905 -3.905 5.804 -8.337 4.242 -9.9\" />\n  <path d=\"M4.929 4.929c-1.562 1.562 .337 6 4.243 9.9c3.905 3.905 8.337 5.804 9.9 4.242c1.561 -1.562 -.338 -6 -4.244 -9.9c-3.905 -3.905 -8.337 -5.804 -9.9 -4.242\" />"
+    },
+    {
+      "name": "microscope",
+      "group": "知识与学习",
+      "tags": [
+        "school",
+        "education",
+        "learning",
+        "laboratory",
+        "experimental",
+        "chemistry",
+        "biology",
+        "medical",
+        "bacteria",
+        "technology",
+        "test"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M5 21h14\" />\n  <path d=\"M6 18h2\" />\n  <path d=\"M7 18v3\" />\n  <path d=\"M9 11l3 3l6 -6l-3 -3l-6 6\" />\n  <path d=\"M10.5 12.5l-1.5 1.5\" />\n  <path d=\"M17 3l3 3\" />\n  <path d=\"M12 21a6 6 0 0 0 3.715 -10.712\" />"
+    },
+    {
+      "name": "flask",
+      "group": "知识与学习",
+      "tags": [
+        "liquid",
+        "container",
+        "glass",
+        "chemistry",
+        "test",
+        "laboratory",
+        "experimental",
+        "beta",
+        "flask",
+        "medical"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M9 3l6 0\" />\n  <path d=\"M10 9l4 0\" />\n  <path d=\"M10 3v6l-4 11a.7 .7 0 0 0 .5 1h11a.7 .7 0 0 0 .5 -1l-4 -11v-6\" />"
+    },
+    {
+      "name": "test-pipe",
+      "group": "知识与学习",
+      "tags": [
+        "sample",
+        "color",
+        "flask",
+        "liquid",
+        "container",
+        "glass",
+        "chemistry",
+        "test",
+        "laboratory",
+        "experimental",
+        "beta"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M20 8.04l-12.122 12.124a2.857 2.857 0 1 1 -4.041 -4.04l12.122 -12.124\" />\n  <path d=\"M7 13h8\" />\n  <path d=\"M19 15l1.5 1.6a2 2 0 1 1 -3 0l1.5 -1.6\" />\n  <path d=\"M15 3l6 6\" />"
+    },
+    {
+      "name": "certificate",
+      "group": "知识与学习",
+      "tags": [
+        "document",
+        "official",
+        "attest",
+        "signature",
+        "birth",
+        "death",
+        "gift",
+        "authenticity",
+        "seal",
+        "course",
+        "complete",
+        "qualification"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M12 15a3 3 0 1 0 6 0a3 3 0 1 0 -6 0\" />\n  <path d=\"M13 17.5v4.5l2 -1.5l2 1.5v-4.5\" />\n  <path d=\"M10 19h-5a2 2 0 0 1 -2 -2v-10c0 -1.1 .9 -2 2 -2h14a2 2 0 0 1 2 2v10a2 2 0 0 1 -1 1.73\" />\n  <path d=\"M6 9l12 0\" />\n  <path d=\"M6 12l3 0\" />\n  <path d=\"M6 15l2 0\" />"
+    },
+    {
+      "name": "target-arrow",
+      "group": "知识与学习",
+      "tags": [
+        "goal",
+        "aim",
+        "archery",
+        "archer",
+        "target",
+        "arrow",
+        "direction",
+        "pointer",
+        "athletic",
+        "fitness"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M11 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0\" />\n  <path d=\"M12 7a5 5 0 1 0 5 5\" />\n  <path d=\"M13 3.055a9 9 0 1 0 7.941 7.945\" />\n  <path d=\"M15 6v3h3l3 -3h-3v-3l-3 3\" />\n  <path d=\"M15 9l-3 3\" />"
+    },
+    {
+      "name": "zoom-question",
+      "group": "知识与学习",
+      "tags": [
+        "ask",
+        "help",
+        "support",
+        "cue",
+        "?",
+        "zoom",
+        "question",
+        "location",
+        "navigation",
+        "magnify"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M3 10a7 7 0 1 0 14 0a7 7 0 1 0 -14 0\" />\n  <path d=\"M21 21l-6 -6\" />\n  <path d=\"M10 13l0 .01\" />\n  <path d=\"M10 10a1.5 1.5 0 1 0 -1.14 -2.474\" />"
+    },
+    {
+      "name": "help-circle",
+      "group": "知识与学习",
+      "tags": [
+        "assist",
+        "support",
+        "guide",
+        "aid",
+        "resolve",
+        "explain",
+        "instruct",
+        "clarify",
+        "help",
+        "circle"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0\" />\n  <path d=\"M12 16v.01\" />\n  <path d=\"M12 13a2 2 0 0 0 .914 -3.782a1.98 1.98 0 0 0 -2.414 .483\" />"
+    },
+    {
+      "name": "folder",
+      "group": "知识管理",
+      "tags": [
+        "cancel",
+        "no",
+        "directory",
+        "dir",
+        "folder",
+        "collection",
+        "container",
+        "group",
+        "file",
+        "paper"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M5 4h4l3 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-11a2 2 0 0 1 2 -2\" />"
+    },
+    {
+      "name": "folder-open",
+      "group": "知识管理",
+      "tags": [
+        "access",
+        "unseal",
+        "uncover",
+        "unlock",
+        "expose",
+        "reveal",
+        "unshield",
+        "available",
+        "accessible",
+        "visible"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M5 19l2.757 -7.351a1 1 0 0 1 .936 -.649h12.307a1 1 0 0 1 .986 1.164l-.996 5.211a2 2 0 0 1 -1.964 1.625h-14.026a2 2 0 0 1 -2 -2v-11a2 2 0 0 1 2 -2h4l3 3h7a2 2 0 0 1 2 2v2\" />"
+    },
+    {
+      "name": "folders",
+      "group": "知识管理",
+      "tags": [
+        "directory",
+        "dir",
+        "clone",
+        "copy",
+        "folders",
+        "file",
+        "paper",
+        "text",
+        "record",
+        "information"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M9 3h3l2 2h5a2 2 0 0 1 2 2v7a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2v-9a2 2 0 0 1 2 -2\" />\n  <path d=\"M17 16v2a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2v-9a2 2 0 0 1 2 -2h2\" />"
+    },
+    {
+      "name": "archive",
+      "group": "知识管理",
+      "tags": [
+        "box",
+        "index",
+        "records",
+        "old",
+        "collect",
+        "archive",
+        "file",
+        "paper",
+        "text",
+        "record"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M3 6a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2\" />\n  <path d=\"M5 8v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-10\" />\n  <path d=\"M10 12l4 0\" />"
+    },
+    {
+      "name": "database",
+      "group": "知识管理",
+      "tags": [
+        "storage",
+        "data",
+        "memory",
+        "database",
+        "repository",
+        "records",
+        "information",
+        "table",
+        "content",
+        "record"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M4 6a8 3 0 1 0 16 0a8 3 0 1 0 -16 0\" />\n  <path d=\"M4 6v6a8 3 0 0 0 16 0v-6\" />\n  <path d=\"M4 12v6a8 3 0 0 0 16 0v-6\" />"
+    },
+    {
+      "name": "server",
+      "group": "知识管理",
+      "tags": [
+        "storage",
+        "hosting",
+        "www",
+        "server",
+        "hardware",
+        "technology",
+        "electronic",
+        "gadget",
+        "equipment"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M3 7a3 3 0 0 1 3 -3h12a3 3 0 0 1 3 3v2a3 3 0 0 1 -3 3h-12a3 3 0 0 1 -3 -3v-2\" />\n  <path d=\"M3 15a3 3 0 0 1 3 -3h12a3 3 0 0 1 3 3v2a3 3 0 0 1 -3 3h-12a3 3 0 0 1 -3 -3l0 -2\" />\n  <path d=\"M7 8l0 .01\" />\n  <path d=\"M7 16l0 .01\" />"
+    },
+    {
+      "name": "cloud",
+      "group": "知识管理",
+      "tags": [
+        "weather",
+        "online",
+        "cloud",
+        "storage",
+        "climate",
+        "forecast",
+        "server",
+        "sync",
+        "meteorology",
+        "atmospheric"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M6.657 18c-2.572 0 -4.657 -2.007 -4.657 -4.483c0 -2.475 2.085 -4.482 4.657 -4.482c.393 -1.762 1.794 -3.2 3.675 -3.773c1.88 -.572 3.956 -.193 5.444 1c1.488 1.19 2.162 3.007 1.77 4.769h.99c1.913 0 3.464 1.56 3.464 3.486c0 1.927 -1.551 3.487 -3.465 3.487h-11.878\" />"
+    },
+    {
+      "name": "cloud-upload",
+      "group": "知识管理",
+      "tags": [
+        "files",
+        "cloud",
+        "upload",
+        "storage",
+        "online",
+        "import",
+        "transfer",
+        "control",
+        "operation",
+        "server"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M7 18a4.6 4.4 0 0 1 0 -9a5 4.5 0 0 1 11 2h1a3.5 3.5 0 0 1 0 7h-1\" />\n  <path d=\"M9 15l3 -3l3 3\" />\n  <path d=\"M12 12l0 9\" />"
+    },
+    {
+      "name": "cloud-download",
+      "group": "知识管理",
+      "tags": [
+        "files",
+        "cloud",
+        "download",
+        "storage",
+        "online",
+        "control",
+        "operation",
+        "server",
+        "sync",
+        "function"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M19 18a3.5 3.5 0 0 0 0 -7h-1a5 4.5 0 0 0 -11 -2a4.6 4.4 0 0 0 -2.1 8.4\" />\n  <path d=\"M12 13l0 9\" />\n  <path d=\"M9 19l3 3l3 -3\" />"
+    },
+    {
+      "name": "link",
+      "group": "知识管理",
+      "tags": [
+        "zoom-filled",
+        "link",
+        "url",
+        "connection",
+        "hyperlink",
+        "reference",
+        "attach",
+        "join",
+        "typography",
+        "writing"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M9 15l6 -6\" />\n  <path d=\"M11 6l.463 -.536a5 5 0 0 1 7.071 7.072l-.534 .464\" />\n  <path d=\"M13 18l-.397 .534a5.068 5.068 0 0 1 -7.127 0a4.972 4.972 0 0 1 0 -7.071l.524 -.463\" />"
+    },
+    {
+      "name": "link-off",
+      "group": "知识管理",
+      "tags": [
+        "zoom-filled",
+        "link",
+        "off",
+        "disabled",
+        "inactive",
+        "url",
+        "connection",
+        "hyperlink",
+        "reference",
+        "attach"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M9 15l3 -3m2 -2l1 -1\" />\n  <path d=\"M11 6l.463 -.536a5 5 0 0 1 7.071 7.072l-.534 .464\" />\n  <path d=\"M3 3l18 18\" />\n  <path d=\"M13 18l-.397 .534a5.068 5.068 0 0 1 -7.127 0a4.972 4.972 0 0 1 0 -7.071l.524 -.463\" />"
+    },
+    {
+      "name": "share",
+      "group": "知识管理",
+      "tags": [
+        "network",
+        "link",
+        "connection",
+        "share",
+        "distribute",
+        "send",
+        "publish",
+        "broadcast",
+        "spread"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M3 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0\" />\n  <path d=\"M15 6a3 3 0 1 0 6 0a3 3 0 1 0 -6 0\" />\n  <path d=\"M15 18a3 3 0 1 0 6 0a3 3 0 1 0 -6 0\" />\n  <path d=\"M8.7 10.7l6.6 -3.4\" />\n  <path d=\"M8.7 13.3l6.6 3.4\" />"
+    },
+    {
+      "name": "git-branch",
+      "group": "知识管理",
+      "tags": [
+        "code",
+        "version control",
+        "command",
+        "git",
+        "branch",
+        "versioning",
+        "repository",
+        "tracking",
+        "revision"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M5 18a2 2 0 1 0 4 0a2 2 0 1 0 -4 0\" />\n  <path d=\"M5 6a2 2 0 1 0 4 0a2 2 0 1 0 -4 0\" />\n  <path d=\"M15 6a2 2 0 1 0 4 0a2 2 0 1 0 -4 0\" />\n  <path d=\"M7 8l0 8\" />\n  <path d=\"M9 18h6a2 2 0 0 0 2 -2v-5\" />\n  <path d=\"M14 14l3 -3l3 3\" />"
+    },
+    {
+      "name": "git-merge",
+      "group": "知识管理",
+      "tags": [
+        "code",
+        "version control",
+        "command",
+        "git",
+        "merge",
+        "versioning",
+        "repository",
+        "tracking",
+        "revision"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M5 18a2 2 0 1 0 4 0a2 2 0 1 0 -4 0\" />\n  <path d=\"M5 6a2 2 0 1 0 4 0a2 2 0 1 0 -4 0\" />\n  <path d=\"M15 12a2 2 0 1 0 4 0a2 2 0 1 0 -4 0\" />\n  <path d=\"M7 8l0 8\" />\n  <path d=\"M7 8a4 4 0 0 0 4 4h4\" />"
+    },
+    {
+      "name": "git-fork",
+      "group": "知识管理",
+      "tags": [
+        "code",
+        "version control",
+        "command",
+        "git",
+        "fork",
+        "versioning",
+        "repository",
+        "tracking",
+        "revision"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M10 18a2 2 0 1 0 4 0a2 2 0 1 0 -4 0\" />\n  <path d=\"M5 6a2 2 0 1 0 4 0a2 2 0 1 0 -4 0\" />\n  <path d=\"M15 6a2 2 0 1 0 4 0a2 2 0 1 0 -4 0\" />\n  <path d=\"M7 8v2a2 2 0 0 0 2 2h6a2 2 0 0 0 2 -2v-2\" />\n  <path d=\"M12 12l0 4\" />"
+    },
+    {
+      "name": "network",
+      "group": "知识管理",
+      "tags": [
+        "connection",
+        "internet",
+        "communication",
+        "connect",
+        "web",
+        "signal",
+        "network",
+        "computing",
+        "machine",
+        "processor"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M6 9a6 6 0 1 0 12 0a6 6 0 0 0 -12 0\" />\n  <path d=\"M12 3c1.333 .333 2 2.333 2 6s-.667 5.667 -2 6\" />\n  <path d=\"M12 3c-1.333 .333 -2 2.333 -2 6s.667 5.667 2 6\" />\n  <path d=\"M6 9h12\" />\n  <path d=\"M3 20h7\" />\n  <path d=\"M14 20h7\" />\n  <path d=\"M10 20a2 2 0 1 0 4 0a2 2 0 0 0 -4 0\" />\n  <path d=\"M12 15v3\" />"
+    },
+    {
+      "name": "hierarchy",
+      "group": "知识管理",
+      "tags": [
+        "relation",
+        "above",
+        "below",
+        "status",
+        "society",
+        "important",
+        "hierarchy",
+        "creative",
+        "artistic",
+        "visual"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M10 5a2 2 0 1 0 4 0a2 2 0 1 0 -4 0\" />\n  <path d=\"M3 19a2 2 0 1 0 4 0a2 2 0 1 0 -4 0\" />\n  <path d=\"M17 19a2 2 0 1 0 4 0a2 2 0 1 0 -4 0\" />\n  <path d=\"M6.5 17.5l5.5 -4.5l5.5 4.5\" />\n  <path d=\"M12 7l0 6\" />"
+    },
+    {
+      "name": "binary-tree",
+      "group": "知识管理",
+      "tags": [
+        "data",
+        "diversity",
+        "it",
+        "math",
+        "binary",
+        "tree",
+        "code",
+        "digital",
+        "computer",
+        "programming"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M6 20a2 2 0 1 0 -4 0a2 2 0 0 0 4 0\" />\n  <path d=\"M16 4a2 2 0 1 0 -4 0a2 2 0 0 0 4 0\" />\n  <path d=\"M16 20a2 2 0 1 0 -4 0a2 2 0 0 0 4 0\" />\n  <path d=\"M11 12a2 2 0 1 0 -4 0a2 2 0 0 0 4 0\" />\n  <path d=\"M21 12a2 2 0 1 0 -4 0a2 2 0 0 0 4 0\" />\n  <path d=\"M5.058 18.306l2.88 -4.606\" />\n  <path d=\"M10.061 10.303l2.877 -4.604\" />\n  <path d=\"M10.065 13.705l2.876 4.6\" />\n  <path d=\"M15.063 5.7l2.881 4.61\" />"
+    },
+    {
+      "name": "sitemap",
+      "group": "知识管理",
+      "tags": [
+        "page",
+        "webpage",
+        "website",
+        "list",
+        "roadmap",
+        "index",
+        "graph",
+        "schema",
+        "diagram",
+        "tree",
+        "hierarchy",
+        "organization",
+        "data"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M3 17a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2v2a2 2 0 0 1 -2 2h-2a2 2 0 0 1 -2 -2l0 -2\" />\n  <path d=\"M15 17a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2v2a2 2 0 0 1 -2 2h-2a2 2 0 0 1 -2 -2l0 -2\" />\n  <path d=\"M9 5a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2v2a2 2 0 0 1 -2 2h-2a2 2 0 0 1 -2 -2l0 -2\" />\n  <path d=\"M6 15v-1a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v1\" />\n  <path d=\"M12 9l0 3\" />"
+    },
+    {
+      "name": "route",
+      "group": "知识管理",
+      "tags": [
+        "path",
+        "journey",
+        "direction",
+        "trail",
+        "navigate",
+        "travel",
+        "way",
+        "road",
+        "travel-route",
+        "route-way"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M3 19a2 2 0 1 0 4 0a2 2 0 0 0 -4 0\" />\n  <path d=\"M19 7a2 2 0 1 0 0 -4a2 2 0 0 0 0 4\" />\n  <path d=\"M11 19h5.5a3.5 3.5 0 0 0 0 -7h-8a3.5 3.5 0 0 1 0 -7h4.5\" />"
+    },
+    {
+      "name": "timeline",
+      "group": "知识管理",
+      "tags": [
+        "process",
+        "plan",
+        "planning",
+        "diagram",
+        "chart",
+        "roadmap",
+        "timeline"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M4 16l6 -7l5 5l5 -6\" />\n  <path d=\"M14 14a1 1 0 1 0 2 0a1 1 0 1 0 -2 0\" />\n  <path d=\"M9 9a1 1 0 1 0 2 0a1 1 0 1 0 -2 0\" />\n  <path d=\"M3 16a1 1 0 1 0 2 0a1 1 0 1 0 -2 0\" />\n  <path d=\"M19 8a1 1 0 1 0 2 0a1 1 0 1 0 -2 0\" />"
+    },
+    {
+      "name": "history",
+      "group": "知识管理",
+      "tags": [
+        "search",
+        "see",
+        "past",
+        "card",
+        "website",
+        "history",
+        "control",
+        "operation",
+        "function",
+        "interface"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M12 8l0 4l2 2\" />\n  <path d=\"M3.05 11a9 9 0 1 1 .5 4m-.5 5v-5h5\" />"
+    },
+    {
+      "name": "search",
+      "group": "知识管理",
+      "tags": [
+        "find",
+        "magnifier",
+        "magnifying glass",
+        "search",
+        "look",
+        "seek",
+        "query",
+        "browse"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M3 10a7 7 0 1 0 14 0a7 7 0 1 0 -14 0\" />\n  <path d=\"M21 21l-6 -6\" />"
+    },
+    {
+      "name": "filter",
+      "group": "知识管理",
+      "tags": [
+        "funnel",
+        "hopper",
+        "filtration",
+        "filter",
+        "control",
+        "operation",
+        "sort",
+        "organize",
+        "arrange",
+        "select"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M4 4h16v2.172a2 2 0 0 1 -.586 1.414l-4.414 4.414v7l-6 2v-8.5l-4.48 -4.928a2 2 0 0 1 -.52 -1.345v-2.227\" />"
+    },
+    {
+      "name": "tags",
+      "group": "知识管理",
+      "tags": [
+        "label",
+        "price",
+        "shopping",
+        "promotion",
+        "tags",
+        "store",
+        "purchase",
+        "retail",
+        "business"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M3 8v4.172a2 2 0 0 0 .586 1.414l5.71 5.71a2.41 2.41 0 0 0 3.408 0l3.592 -3.592a2.41 2.41 0 0 0 0 -3.408l-5.71 -5.71a2 2 0 0 0 -1.414 -.586h-4.172a2 2 0 0 0 -2 2\" />\n  <path d=\"M18 19l1.592 -1.592a4.82 4.82 0 0 0 0 -6.816l-4.592 -4.592\" />\n  <path d=\"M7 10h-.01\" />"
+    },
+    {
+      "name": "tag",
+      "group": "知识管理",
+      "tags": [
+        "label",
+        "price",
+        "tag",
+        "store",
+        "purchase",
+        "shopping",
+        "retail",
+        "business"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M6.5 7.5a1 1 0 1 0 2 0a1 1 0 1 0 -2 0\" />\n  <path d=\"M3 6v5.172a2 2 0 0 0 .586 1.414l7.71 7.71a2.41 2.41 0 0 0 3.408 0l5.592 -5.592a2.41 2.41 0 0 0 0 -3.408l-7.71 -7.71a2 2 0 0 0 -1.414 -.586h-5.172a3 3 0 0 0 -3 3\" />"
+    },
+    {
+      "name": "hash",
+      "group": "知识管理",
+      "tags": [
+        "hashtag",
+        "#",
+        "instagram",
+        "hash"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M5 9l14 0\" />\n  <path d=\"M5 15l14 0\" />\n  <path d=\"M11 4l-4 16\" />\n  <path d=\"M17 4l-4 16\" />"
+    },
+    {
+      "name": "key",
+      "group": "知识管理",
+      "tags": [
+        "password",
+        "login",
+        "authentication",
+        "secure",
+        "key"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M16.555 3.843l3.602 3.602a2.877 2.877 0 0 1 0 4.069l-2.643 2.643a2.877 2.877 0 0 1 -4.069 0l-.301 -.301l-6.558 6.558a2 2 0 0 1 -1.239 .578l-.175 .008h-1.172a1 1 0 0 1 -.993 -.883l-.007 -.117v-1.172a2 2 0 0 1 .467 -1.284l.119 -.13l.414 -.414h2v-2h2v-2l2.144 -2.144l-.301 -.301a2.877 2.877 0 0 1 0 -4.069l2.643 -2.643a2.877 2.877 0 0 1 4.069 0\" />\n  <path d=\"M15 9h.01\" />"
+    },
+    {
+      "name": "calendar",
+      "group": "工作流程",
+      "tags": [
+        "date",
+        "day",
+        "plan",
+        "schedule",
+        "agenda",
+        "calender",
+        "calendar",
+        "control",
+        "operation",
+        "function"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M4 7a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-12\" />\n  <path d=\"M16 3v4\" />\n  <path d=\"M8 3v4\" />\n  <path d=\"M4 11h16\" />\n  <path d=\"M11 15h1\" />\n  <path d=\"M12 15v3\" />"
+    },
+    {
+      "name": "calendar-event",
+      "group": "工作流程",
+      "tags": [
+        "date",
+        "day",
+        "plan",
+        "schedule",
+        "agenda",
+        "calender",
+        "calendar",
+        "event",
+        "control",
+        "operation"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M4 7a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2l0 -12\" />\n  <path d=\"M16 3l0 4\" />\n  <path d=\"M8 3l0 4\" />\n  <path d=\"M4 11l16 0\" />\n  <path d=\"M8 15h2v2h-2l0 -2\" />"
+    },
+    {
+      "name": "calendar-check",
+      "group": "工作流程",
+      "tags": [
+        "schedule",
+        "event",
+        "confirm",
+        "appointment",
+        "planning",
+        "date",
+        "reminder",
+        "online",
+        "organize",
+        "verify"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M11.5 21h-5.5a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v6\" />\n  <path d=\"M16 3v4\" />\n  <path d=\"M8 3v4\" />\n  <path d=\"M4 11h16\" />\n  <path d=\"M15 19l2 2l4 -4\" />"
+    },
+    {
+      "name": "clock",
+      "group": "工作流程",
+      "tags": [
+        "time",
+        "watch",
+        "alarm",
+        "clock",
+        "control",
+        "operation",
+        "function",
+        "interface",
+        "management"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0\" />\n  <path d=\"M12 7v5l3 3\" />"
+    },
+    {
+      "name": "alarm",
+      "group": "工作流程",
+      "tags": [
+        "time",
+        "watch",
+        "clock",
+        "ring",
+        "alarm",
+        "control",
+        "operation",
+        "function",
+        "interface",
+        "management"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M5 13a7 7 0 1 0 14 0a7 7 0 1 0 -14 0\" />\n  <path d=\"M12 10l0 3l2 0\" />\n  <path d=\"M7 4l-2.75 2\" />\n  <path d=\"M17 4l2.75 2\" />"
+    },
+    {
+      "name": "hourglass",
+      "group": "工作流程",
+      "tags": [
+        "time",
+        "timer",
+        "sand",
+        "clock",
+        "hourglass",
+        "control",
+        "operation",
+        "function",
+        "interface",
+        "management"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M6.5 7h11\" />\n  <path d=\"M6.5 17h11\" />\n  <path d=\"M6 20v-2a6 6 0 1 1 12 0v2a1 1 0 0 1 -1 1h-10a1 1 0 0 1 -1 -1\" />\n  <path d=\"M6 4v2a6 6 0 1 0 12 0v-2a1 1 0 0 0 -1 -1h-10a1 1 0 0 0 -1 1\" />"
+    },
+    {
+      "name": "check",
+      "group": "工作流程",
+      "tags": [
+        "tick",
+        "yes",
+        "confirm",
+        "check",
+        "control",
+        "operation",
+        "approve",
+        "function",
+        "interface",
+        "management"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M5 12l5 5l10 -10\" />"
+    },
+    {
+      "name": "checks",
+      "group": "工作流程",
+      "tags": [
+        "tick",
+        "yes",
+        "confirm",
+        "checks",
+        "control",
+        "operation",
+        "approve",
+        "function",
+        "interface",
+        "management"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M7 12l5 5l10 -10\" />\n  <path d=\"M2 12l5 5m5 -5l5 -5\" />"
+    },
+    {
+      "name": "circle-check",
+      "group": "工作流程",
+      "tags": [
+        "accept",
+        "yes",
+        "tick",
+        "done",
+        "circle",
+        "check",
+        "round",
+        "circular",
+        "confirm",
+        "approve"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0\" />\n  <path d=\"M9 12l2 2l4 -4\" />"
+    },
+    {
+      "name": "square-check",
+      "group": "工作流程",
+      "tags": [
+        "checkbox",
+        "yes",
+        "square",
+        "check",
+        "rectangular",
+        "confirm",
+        "approve",
+        "geometry",
+        "form",
+        "figure"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M3 5a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14\" />\n  <path d=\"M9 12l2 2l4 -4\" />"
+    },
+    {
+      "name": "list-check",
+      "group": "工作流程",
+      "tags": [
+        "to-do",
+        "checklist",
+        "form",
+        "template",
+        "task",
+        "reminder",
+        "schedule",
+        "agenda",
+        "list",
+        "check"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M3.5 5.5l1.5 1.5l2.5 -2.5\" />\n  <path d=\"M3.5 11.5l1.5 1.5l2.5 -2.5\" />\n  <path d=\"M3.5 17.5l1.5 1.5l2.5 -2.5\" />\n  <path d=\"M11 6l9 0\" />\n  <path d=\"M11 12l9 0\" />\n  <path d=\"M11 18l9 0\" />"
+    },
+    {
+      "name": "playlist-add",
+      "group": "工作流程",
+      "tags": [
+        "music",
+        "spotify",
+        "new",
+        "create",
+        "library",
+        "album",
+        "playlist",
+        "add",
+        "insert",
+        "plus"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M19 8h-14\" />\n  <path d=\"M5 12h9\" />\n  <path d=\"M11 16h-6\" />\n  <path d=\"M15 16h6\" />\n  <path d=\"M18 13v6\" />"
+    },
+    {
+      "name": "progress",
+      "group": "工作流程",
+      "tags": [
+        "development",
+        "status",
+        "update",
+        "advancement",
+        "indicator",
+        "growth",
+        "evolution",
+        "flow",
+        "improvement",
+        "track"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M10 20.777a8.942 8.942 0 0 1 -2.48 -.969\" />\n  <path d=\"M14 3.223a9.003 9.003 0 0 1 0 17.554\" />\n  <path d=\"M4.579 17.093a8.961 8.961 0 0 1 -1.227 -2.592\" />\n  <path d=\"M3.124 10.5c.16 -.95 .468 -1.85 .9 -2.675l.169 -.305\" />\n  <path d=\"M6.907 4.579a8.954 8.954 0 0 1 3.093 -1.356\" />"
+    },
+    {
+      "name": "repeat",
+      "group": "工作流程",
+      "tags": [
+        "reuse",
+        "redo",
+        "action",
+        "replay",
+        "loop",
+        "flip",
+        "repeat",
+        "content",
+        "entertainment",
+        "multimedia"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M4 12v-3a3 3 0 0 1 3 -3h13m-3 -3l3 3l-3 3\" />\n  <path d=\"M20 12v3a3 3 0 0 1 -3 3h-13m3 3l-3 -3l3 -3\" />"
+    },
+    {
+      "name": "refresh",
+      "group": "工作流程",
+      "tags": [
+        "synchronization",
+        "reload",
+        "restart",
+        "spinner",
+        "loader",
+        "ajax",
+        "update",
+        "arrows",
+        "refresh",
+        "navigation"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M20 11a8.1 8.1 0 0 0 -15.5 -2m-.5 -4v4h4\" />\n  <path d=\"M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4\" />"
+    },
+    {
+      "name": "arrows-exchange",
+      "group": "工作流程",
+      "tags": [
+        "direction",
+        "west",
+        "east",
+        "arrows",
+        "exchange",
+        "navigation",
+        "flow",
+        "movement",
+        "route",
+        "path"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M7 10h14l-4 -4\" />\n  <path d=\"M17 14h-14l4 4\" />"
+    },
+    {
+      "name": "arrow-right",
+      "group": "工作流程",
+      "tags": [
+        "next",
+        "proceed",
+        "swipe",
+        "arrow",
+        "right",
+        "direction",
+        "pointer",
+        "navigation",
+        "flow",
+        "navigate"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M5 12l14 0\" />\n  <path d=\"M13 18l6 -6\" />\n  <path d=\"M13 6l6 6\" />"
+    },
+    {
+      "name": "arrow-down",
+      "group": "工作流程",
+      "tags": [
+        "proceed",
+        "swipe",
+        "below",
+        "bottom",
+        "arrow",
+        "down",
+        "direction",
+        "pointer",
+        "decrease",
+        "navigation"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M12 5l0 14\" />\n  <path d=\"M18 13l-6 6\" />\n  <path d=\"M6 13l6 6\" />"
+    },
+    {
+      "name": "arrows-right",
+      "group": "工作流程",
+      "tags": [
+        "direction",
+        "east",
+        "arrows",
+        "right",
+        "navigation",
+        "flow",
+        "movement",
+        "route",
+        "path",
+        "pointers"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M21 17l-18 0\" />\n  <path d=\"M18 4l3 3l-3 3\" />\n  <path d=\"M18 20l3 -3l-3 -3\" />\n  <path d=\"M21 7l-18 0\" />"
+    },
+    {
+      "name": "corner-down-right",
+      "group": "工作流程",
+      "tags": [
+        "move",
+        "arrow",
+        "corner",
+        "down",
+        "right",
+        "bottom",
+        "decrease",
+        "navigation",
+        "flow",
+        "fall"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M6 6v6a3 3 0 0 0 3 3h10l-4 -4m0 8l4 -4\" />"
+    },
+    {
+      "name": "flag",
+      "group": "工作流程",
+      "tags": [
+        "banner",
+        "pin",
+        "report",
+        "map",
+        "warning",
+        "alert",
+        "flag",
+        "location",
+        "navigation",
+        "geography"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M5 5a5 5 0 0 1 7 0a5 5 0 0 0 7 0v9a5 5 0 0 1 -7 0a5 5 0 0 0 -7 0v-9\" />\n  <path d=\"M5 21v-7\" />"
+    },
+    {
+      "name": "flag-3",
+      "group": "工作流程",
+      "tags": [
+        "banner",
+        "pin",
+        "report",
+        "map",
+        "warning",
+        "alert",
+        "flag",
+        "location",
+        "navigation",
+        "geography"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M5 14h14l-4.5 -4.5l4.5 -4.5h-14v16\" />"
+    },
+    {
+      "name": "rocket",
+      "group": "工作流程",
+      "tags": [
+        "universe",
+        "galaxy",
+        "space",
+        "journey",
+        "discover",
+        "extraterrestrial",
+        "spaceship",
+        "rocket",
+        "location",
+        "navigation"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M4 13a8 8 0 0 1 7 7a6 6 0 0 0 3 -5a9 9 0 0 0 6 -8a3 3 0 0 0 -3 -3a9 9 0 0 0 -8 6a6 6 0 0 0 -5 3\" />\n  <path d=\"M7 14a6 6 0 0 0 -3 6a6 6 0 0 0 6 -3\" />\n  <path d=\"M14 9a1 1 0 1 0 2 0a1 1 0 1 0 -2 0\" />"
+    },
+    {
+      "name": "briefcase",
+      "group": "工作流程",
+      "tags": [
+        "bag",
+        "baggage",
+        "folder",
+        "carrier",
+        "documents",
+        "suitcase",
+        "job",
+        "work",
+        "luggage",
+        "briefcase"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M3 9a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v9a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2l0 -9\" />\n  <path d=\"M8 7v-2a2 2 0 0 1 2 -2h4a2 2 0 0 1 2 2v2\" />\n  <path d=\"M12 12l0 .01\" />\n  <path d=\"M3 13a20 20 0 0 0 18 0\" />"
+    },
+    {
+      "name": "building",
+      "group": "工作流程",
+      "tags": [
+        "flat",
+        "office",
+        "city",
+        "urban",
+        "scyscraper",
+        "architecture",
+        "construction",
+        "building",
+        "structure",
+        "property"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M3 21l18 0\" />\n  <path d=\"M9 8l1 0\" />\n  <path d=\"M9 12l1 0\" />\n  <path d=\"M9 16l1 0\" />\n  <path d=\"M14 8l1 0\" />\n  <path d=\"M14 12l1 0\" />\n  <path d=\"M14 16l1 0\" />\n  <path d=\"M5 21v-16a2 2 0 0 1 2 -2h10a2 2 0 0 1 2 2v16\" />"
+    },
+    {
+      "name": "users",
+      "group": "工作流程",
+      "tags": [
+        "people",
+        "persons",
+        "accounts",
+        "users",
+        "control",
+        "operation",
+        "function",
+        "interface",
+        "management"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M5 7a4 4 0 1 0 8 0a4 4 0 1 0 -8 0\" />\n  <path d=\"M3 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2\" />\n  <path d=\"M16 3.13a4 4 0 0 1 0 7.75\" />\n  <path d=\"M21 21v-2a4 4 0 0 0 -3 -3.85\" />"
+    },
+    {
+      "name": "user",
+      "group": "工作流程",
+      "tags": [
+        "person",
+        "account",
+        "user",
+        "control",
+        "operation",
+        "profile",
+        "member",
+        "function",
+        "interface",
+        "management"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M8 7a4 4 0 1 0 8 0a4 4 0 0 0 -8 0\" />\n  <path d=\"M6 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2\" />"
+    },
+    {
+      "name": "user-plus",
+      "group": "工作流程",
+      "tags": [
+        "add",
+        "create",
+        "new",
+        "person",
+        "people",
+        "follow",
+        "subscribe",
+        "role",
+        "user",
+        "plus"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M8 7a4 4 0 1 0 8 0a4 4 0 0 0 -8 0\" />\n  <path d=\"M16 19h6\" />\n  <path d=\"M19 16v6\" />\n  <path d=\"M6 21v-2a4 4 0 0 1 4 -4h4\" />"
+    },
+    {
+      "name": "chart-bar",
+      "group": "数据与图表",
+      "tags": [
+        "statistics",
+        "diagram",
+        "graph",
+        "rhythm",
+        "data",
+        "analysis",
+        "chart",
+        "bar",
+        "visualization",
+        "analytics"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M3 13a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v6a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -6\" />\n  <path d=\"M15 9a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v10a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -10\" />\n  <path d=\"M9 5a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v14a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -14\" />\n  <path d=\"M4 20h14\" />"
+    },
+    {
+      "name": "chart-line",
+      "group": "数据与图表",
+      "tags": [
+        "statistics",
+        "diagram",
+        "graph",
+        "rhythm",
+        "data",
+        "analysis",
+        "chart",
+        "line",
+        "visualization",
+        "analytics"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M4 19l16 0\" />\n  <path d=\"M4 15l4 -6l4 2l4 -5l4 4\" />"
+    },
+    {
+      "name": "chart-pie",
+      "group": "数据与图表",
+      "tags": [
+        "statistics",
+        "diagram",
+        "graph",
+        "rhythm",
+        "data",
+        "analysis",
+        "chart",
+        "pie",
+        "visualization",
+        "analytics"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M10 3.2a9 9 0 1 0 10.8 10.8a1 1 0 0 0 -1 -1h-6.8a2 2 0 0 1 -2 -2v-7a.9 .9 0 0 0 -1 -.8\" />\n  <path d=\"M15 3.5a9 9 0 0 1 5.5 5.5h-4.5a1 1 0 0 1 -1 -1v-4.5\" />"
+    },
+    {
+      "name": "chart-donut",
+      "group": "数据与图表",
+      "tags": [
+        "statistics",
+        "diagram",
+        "graph",
+        "rhythm",
+        "data",
+        "analysis",
+        "chart",
+        "donut",
+        "visualization",
+        "analytics"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M10 3.2a9 9 0 1 0 10.8 10.8a1 1 0 0 0 -1 -1h-3.8a4.1 4.1 0 1 1 -5 -5v-4a.9 .9 0 0 0 -1 -.8\" />\n  <path d=\"M15 3.5a9 9 0 0 1 5.5 5.5h-4.5a9 9 0 0 0 -1 -1v-4.5\" />"
+    },
+    {
+      "name": "chart-area",
+      "group": "数据与图表",
+      "tags": [
+        "statistics",
+        "diagram",
+        "graph",
+        "rhythm",
+        "data",
+        "analysis",
+        "chart",
+        "area",
+        "visualization",
+        "analytics"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M4 19l16 0\" />\n  <path d=\"M4 15l4 -6l4 2l4 -5l4 4l0 5l-16 0\" />"
+    },
+    {
+      "name": "chart-candle",
+      "group": "数据与图表",
+      "tags": [
+        "statistics",
+        "diagram",
+        "graph",
+        "rhythm",
+        "data",
+        "analysis",
+        "chart",
+        "candle",
+        "visualization",
+        "analytics"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M4 7a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v3a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1l0 -3\" />\n  <path d=\"M6 4l0 2\" />\n  <path d=\"M6 11l0 9\" />\n  <path d=\"M10 15a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v3a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1l0 -3\" />\n  <path d=\"M12 4l0 10\" />\n  <path d=\"M12 19l0 1\" />\n  <path d=\"M16 6a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1l0 -4\" />\n  <path d=\"M18 4l0 1\" />\n  <path d=\"M18 11l0 9\" />"
+    },
+    {
+      "name": "chart-dots",
+      "group": "数据与图表",
+      "tags": [
+        "statistics",
+        "data",
+        "value",
+        "variable",
+        "scale",
+        "statistical",
+        "chart",
+        "dots",
+        "visualization",
+        "analytics"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M3 3v18h18\" />\n  <path d=\"M7 9a2 2 0 1 0 4 0a2 2 0 1 0 -4 0\" />\n  <path d=\"M17 7a2 2 0 1 0 4 0a2 2 0 1 0 -4 0\" />\n  <path d=\"M12 15a2 2 0 1 0 4 0a2 2 0 1 0 -4 0\" />\n  <path d=\"M10.16 10.62l2.34 2.88\" />\n  <path d=\"M15.088 13.328l2.837 -4.586\" />"
+    },
+    {
+      "name": "trending-up",
+      "group": "数据与图表",
+      "tags": [
+        "arrow",
+        "grow",
+        "increase",
+        "progress",
+        "trending",
+        "top",
+        "navigation",
+        "flow",
+        "rise",
+        "upward"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M3 17l6 -6l4 4l8 -8\" />\n  <path d=\"M14 7l7 0l0 7\" />"
+    },
+    {
+      "name": "trending-down",
+      "group": "数据与图表",
+      "tags": [
+        "arrow",
+        "decrease",
+        "fall",
+        "progress",
+        "trending",
+        "down",
+        "bottom",
+        "navigation",
+        "flow",
+        "downward"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M3 7l6 6l4 -4l8 8\" />\n  <path d=\"M21 10l0 7l-7 0\" />"
+    },
+    {
+      "name": "activity",
+      "group": "数据与图表",
+      "tags": [
+        "pulse",
+        "motion",
+        "health",
+        "action",
+        "activity",
+        "movement",
+        "dynamic",
+        "active"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M3 12h4l3 8l4 -16l3 8h4\" />"
+    },
+    {
+      "name": "chart-grid-dots",
+      "group": "数据与图表",
+      "tags": [
+        "graph",
+        "diagram",
+        "analytics",
+        "statistics",
+        "data",
+        "chart",
+        "grid",
+        "dots",
+        "visualization",
+        "metrics"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M16 6a2 2 0 1 0 4 0a2 2 0 1 0 -4 0\" />\n  <path d=\"M4 12a2 2 0 1 0 4 0a2 2 0 1 0 -4 0\" />\n  <path d=\"M4 18a2 2 0 1 0 4 0a2 2 0 1 0 -4 0\" />\n  <path d=\"M16 18a2 2 0 1 0 4 0a2 2 0 1 0 -4 0\" />\n  <path d=\"M8 18h8\" />\n  <path d=\"M18 20v1\" />\n  <path d=\"M18 3v1\" />\n  <path d=\"M6 20v1\" />\n  <path d=\"M6 10v-7\" />\n  <path d=\"M12 3v18\" />\n  <path d=\"M18 8v8\" />\n  <path d=\"M8 12h13\" />\n  <path d=\"M21 6h-1\" />\n  <path d=\"M16 6h-13\" />\n  <path d=\"M3 12h1\" />\n  <path d=\"M20 18h1\" />\n  <path d=\"M3 18h1\" />\n  <path d=\"M6 14v2\" />"
+    },
+    {
+      "name": "table",
+      "group": "数据与图表",
+      "tags": [
+        "spreadsheet",
+        "layout",
+        "grid",
+        "arrange",
+        "row",
+        "column",
+        "table",
+        "storage",
+        "repository",
+        "records"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M3 5a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14\" />\n  <path d=\"M3 10h18\" />\n  <path d=\"M10 3v18\" />"
+    },
+    {
+      "name": "table-options",
+      "group": "数据与图表",
+      "tags": [
+        "edit",
+        "chart",
+        "customization",
+        "repair",
+        "settings",
+        "table",
+        "options",
+        "storage",
+        "repository",
+        "records"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M12 21h-7a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v7\" />\n  <path d=\"M3 10h18\" />\n  <path d=\"M10 3v18\" />\n  <path d=\"M17.001 19a2 2 0 1 0 4 0a2 2 0 1 0 -4 0\" />\n  <path d=\"M19.001 15.5v1.5\" />\n  <path d=\"M19.001 21v1.5\" />\n  <path d=\"M22.032 17.25l-1.299 .75\" />\n  <path d=\"M17.27 20l-1.3 .75\" />\n  <path d=\"M15.97 17.25l1.3 .75\" />\n  <path d=\"M20.733 20l1.3 .75\" />"
+    },
+    {
+      "name": "table-export",
+      "group": "数据与图表",
+      "tags": [
+        "spreadsheet",
+        "layout",
+        "grid",
+        "arrange",
+        "row",
+        "column",
+        "cells",
+        "sheet",
+        "arrow",
+        "table"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M12.5 21h-7.5a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v7.5\" />\n  <path d=\"M3 10h18\" />\n  <path d=\"M10 3v18\" />\n  <path d=\"M16 19h6\" />\n  <path d=\"M19 16l3 3l-3 3\" />"
+    },
+    {
+      "name": "report",
+      "group": "数据与图表",
+      "tags": [
+        "time",
+        "timesheet",
+        "analysis",
+        "analyse",
+        "results",
+        "business",
+        "company",
+        "report",
+        "file",
+        "paper"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M8 5h-2a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h5.697\" />\n  <path d=\"M18 14v4h4\" />\n  <path d=\"M18 11v-4a2 2 0 0 0 -2 -2h-2\" />\n  <path d=\"M8 5a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2a2 2 0 0 1 -2 2h-2a2 2 0 0 1 -2 -2\" />\n  <path d=\"M14 18a4 4 0 1 0 8 0a4 4 0 1 0 -8 0\" />\n  <path d=\"M8 11h4\" />\n  <path d=\"M8 15h3\" />"
+    },
+    {
+      "name": "report-analytics",
+      "group": "数据与图表",
+      "tags": [
+        "statistics",
+        "results",
+        "business",
+        "sales",
+        "analysis",
+        "analyse",
+        "bar",
+        "chart",
+        "report",
+        "analytics"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M9 5h-2a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-12a2 2 0 0 0 -2 -2h-2\" />\n  <path d=\"M9 5a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2a2 2 0 0 1 -2 2h-2a2 2 0 0 1 -2 -2\" />\n  <path d=\"M9 17v-5\" />\n  <path d=\"M12 17v-1\" />\n  <path d=\"M15 17v-3\" />"
+    },
+    {
+      "name": "dashboard",
+      "group": "数据与图表",
+      "tags": [
+        "home",
+        "car",
+        "dashboard",
+        "control",
+        "operation",
+        "function",
+        "interface",
+        "management"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M10 13a2 2 0 1 0 4 0a2 2 0 1 0 -4 0\" />\n  <path d=\"M13.45 11.55l2.05 -2.05\" />\n  <path d=\"M6.4 20a9 9 0 1 1 11.2 0l-11.2 0\" />"
+    },
+    {
+      "name": "gauge",
+      "group": "数据与图表",
+      "tags": [
+        "car",
+        "dashboard",
+        "gauge",
+        "control",
+        "operation",
+        "function",
+        "interface",
+        "management"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0\" />\n  <path d=\"M11 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0\" />\n  <path d=\"M13.41 10.59l2.59 -2.59\" />\n  <path d=\"M7 12a5 5 0 0 1 5 -5\" />"
+    },
+    {
+      "name": "presentation",
+      "group": "数据与图表",
+      "tags": [
+        "slideshow",
+        "display",
+        "exhibition",
+        "speech",
+        "topic",
+        "conference",
+        "presentation",
+        "file",
+        "paper",
+        "text"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M3 4l18 0\" />\n  <path d=\"M4 4v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-10\" />\n  <path d=\"M12 16l0 4\" />\n  <path d=\"M9 20l6 0\" />\n  <path d=\"M8 12l3 -3l2 2l3 -3\" />"
+    },
+    {
+      "name": "map",
+      "group": "数据与图表",
+      "tags": [
+        "navigation",
+        "location",
+        "travel",
+        "map",
+        "geography",
+        "place",
+        "position"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M3 7l6 -3l6 3l6 -3v13l-6 3l-6 -3l-6 3v-13\" />\n  <path d=\"M9 4v13\" />\n  <path d=\"M15 7v13\" />"
+    },
+    {
+      "name": "map-pin",
+      "group": "数据与图表",
+      "tags": [
+        "navigation",
+        "location",
+        "travel",
+        "pin",
+        "position",
+        "marker",
+        "map",
+        "attach",
+        "fix",
+        "mark"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M9 11a3 3 0 1 0 6 0a3 3 0 0 0 -6 0\" />\n  <path d=\"M17.657 16.657l-4.243 4.243a2 2 0 0 1 -2.827 0l-4.244 -4.243a8 8 0 1 1 11.314 0\" />"
+    },
+    {
+      "name": "world",
+      "group": "数据与图表",
+      "tags": [
+        "earth",
+        "globe",
+        "global",
+        "language",
+        "union",
+        "world",
+        "location",
+        "navigation",
+        "geography",
+        "place"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0\" />\n  <path d=\"M3.6 9h16.8\" />\n  <path d=\"M3.6 15h16.8\" />\n  <path d=\"M11.5 3a17 17 0 0 0 0 18\" />\n  <path d=\"M12.5 3a17 17 0 0 1 0 18\" />"
+    },
+    {
+      "name": "eye",
+      "group": "数据与图表",
+      "tags": [
+        "view",
+        "watch",
+        "eye",
+        "control",
+        "operation",
+        "function",
+        "interface",
+        "management",
+        "visibility",
+        "accessibility",
+        "a11y",
+        "vision"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0\" />\n  <path d=\"M21 12c-2.4 4 -5.4 6 -9 6c-3.6 0 -6.6 -2 -9 -6c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6\" />"
+    },
+    {
+      "name": "focus-2",
+      "group": "数据与图表",
+      "tags": [
+        "spotlight",
+        "attention",
+        "center",
+        "aim",
+        "target",
+        "focus",
+        "camera",
+        "picture",
+        "capture",
+        "image"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M11.5 12a.5 .5 0 1 0 1 0a.5 .5 0 1 0 -1 0\" fill=\"currentColor\" />\n  <path d=\"M5 12a7 7 0 1 0 14 0a7 7 0 1 0 -14 0\" />\n  <path d=\"M12 3l0 2\" />\n  <path d=\"M3 12l2 0\" />\n  <path d=\"M12 19l0 2\" />\n  <path d=\"M19 12l2 0\" />"
+    },
+    {
+      "name": "scan",
+      "group": "数据与图表",
+      "tags": [
+        "code",
+        "barcode",
+        "qr code",
+        "app",
+        "scanner",
+        "document",
+        "scan",
+        "control",
+        "operation",
+        "function"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M5 12h14\" />\n  <path d=\"M3 7v-2a2 2 0 0 1 2 -2h2\" />\n  <path d=\"M3 17v2a2 2 0 0 0 2 2h2\" />\n  <path d=\"M17 3h2a2 2 0 0 1 2 2v2\" />\n  <path d=\"M17 21h2a2 2 0 0 0 2 -2v-2\" />"
+    },
+    {
+      "name": "barcode",
+      "group": "数据与图表",
+      "tags": [
+        "product",
+        "shop",
+        "scan",
+        "supermarket",
+        "barcode",
+        "control",
+        "operation",
+        "function",
+        "interface",
+        "management"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M4 7v-1a2 2 0 0 1 2 -2h2\" />\n  <path d=\"M4 17v1a2 2 0 0 0 2 2h2\" />\n  <path d=\"M16 4h2a2 2 0 0 1 2 2v1\" />\n  <path d=\"M16 20h2a2 2 0 0 0 2 -2v-1\" />\n  <path d=\"M5 11h1v2h-1l0 -2\" />\n  <path d=\"M10 11l0 2\" />\n  <path d=\"M14 11h1v2h-1l0 -2\" />\n  <path d=\"M19 11l0 2\" />"
+    },
+    {
+      "name": "qrcode",
+      "group": "数据与图表",
+      "tags": [
+        "scan",
+        "data",
+        "qrcode",
+        "hardware",
+        "technology",
+        "electronic",
+        "gadget",
+        "equipment"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M4 5a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -4\" />\n  <path d=\"M7 17l0 .01\" />\n  <path d=\"M14 5a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -4\" />\n  <path d=\"M7 7l0 .01\" />\n  <path d=\"M4 15a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -4\" />\n  <path d=\"M17 7l0 .01\" />\n  <path d=\"M14 14l3 0\" />\n  <path d=\"M20 14l0 .01\" />\n  <path d=\"M14 14l0 3\" />\n  <path d=\"M14 20l3 0\" />\n  <path d=\"M17 17l3 0\" />\n  <path d=\"M20 17l0 3\" />"
+    },
+    {
+      "name": "chart-radar",
+      "group": "数据与图表",
+      "tags": [
+        "statistics",
+        "data",
+        "value",
+        "two",
+        "dimensions",
+        "variable",
+        "report",
+        "points",
+        "chart",
+        "radar"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M12 3l9.5 7l-3.5 11h-12l-3.5 -11l9.5 -7\" />\n  <path d=\"M12 7.5l5.5 4l-2.5 5.5h-6.5l-2 -5.5l5.5 -4\" />\n  <path d=\"M2.5 10l9.5 3l9.5 -3\" />\n  <path d=\"M12 3v10l6 8\" />\n  <path d=\"M6 21l6 -8\" />"
+    },
+    {
+      "name": "palette",
+      "group": "创作与媒体",
+      "tags": [
+        "color",
+        "paint",
+        "painter",
+        "picture",
+        "board",
+        "artist",
+        "palette",
+        "creative",
+        "artistic",
+        "visual"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M12 21a9 9 0 0 1 0 -18c4.97 0 9 3.582 9 8c0 1.06 -.474 2.078 -1.318 2.828c-.844 .75 -1.989 1.172 -3.182 1.172h-2.5a2 2 0 0 0 -1 3.75a1.3 1.3 0 0 1 -1 2.25\" />\n  <path d=\"M7.5 10.5a1 1 0 1 0 2 0a1 1 0 1 0 -2 0\" />\n  <path d=\"M11.5 7.5a1 1 0 1 0 2 0a1 1 0 1 0 -2 0\" />\n  <path d=\"M15.5 10.5a1 1 0 1 0 2 0a1 1 0 1 0 -2 0\" />"
+    },
+    {
+      "name": "color-swatch",
+      "group": "创作与媒体",
+      "tags": [
+        "sample",
+        "choice",
+        "selection",
+        "color",
+        "swatch",
+        "creative",
+        "artistic",
+        "visual",
+        "aesthetic",
+        "style"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M19 3h-4a2 2 0 0 0 -2 2v12a4 4 0 0 0 8 0v-12a2 2 0 0 0 -2 -2\" />\n  <path d=\"M13 7.35l-2 -2a2 2 0 0 0 -2.828 0l-2.828 2.828a2 2 0 0 0 0 2.828l9 9\" />\n  <path d=\"M7.3 13h-2.3a2 2 0 0 0 -2 2v4a2 2 0 0 0 2 2h12\" />\n  <path d=\"M17 17l0 .01\" />"
+    },
+    {
+      "name": "brush",
+      "group": "创作与媒体",
+      "tags": [
+        "paint",
+        "art",
+        "picture",
+        "paintbrush",
+        "painter",
+        "theme",
+        "brush",
+        "creative",
+        "artistic",
+        "visual"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M3 21v-4a4 4 0 1 1 4 4h-4\" />\n  <path d=\"M21 3a16 16 0 0 0 -12.8 10.2\" />\n  <path d=\"M21 3a16 16 0 0 1 -10.2 12.8\" />\n  <path d=\"M10.6 9a9 9 0 0 1 4.4 4.4\" />"
+    },
+    {
+      "name": "brush-off",
+      "group": "创作与媒体",
+      "tags": [
+        "paint",
+        "art",
+        "picture",
+        "paintbrush",
+        "painter",
+        "theme",
+        "brush",
+        "off",
+        "creative",
+        "artistic"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M3 17a4 4 0 1 1 4 4h-4v-4\" />\n  <path d=\"M21 3a16 16 0 0 0 -9.309 4.704m-1.795 2.212a15.993 15.993 0 0 0 -1.696 3.284\" />\n  <path d=\"M21 3a16 16 0 0 1 -4.697 9.302m-2.195 1.786a15.993 15.993 0 0 1 -3.308 1.712\" />\n  <path d=\"M3 3l18 18\" />"
+    },
+    {
+      "name": "photo",
+      "group": "创作与媒体",
+      "tags": [
+        "picture",
+        "landscape",
+        "camera",
+        "photo",
+        "content",
+        "entertainment",
+        "multimedia",
+        "broadcast",
+        "audio"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M15 8h.01\" />\n  <path d=\"M3 6a3 3 0 0 1 3 -3h12a3 3 0 0 1 3 3v12a3 3 0 0 1 -3 3h-12a3 3 0 0 1 -3 -3v-12\" />\n  <path d=\"M3 16l5 -5c.928 -.893 2.072 -.893 3 0l5 5\" />\n  <path d=\"M14 14l1 -1c.928 -.893 2.072 -.893 3 0l3 3\" />"
+    },
+    {
+      "name": "photo-spark",
+      "group": "创作与媒体",
+      "tags": [
+        "picture",
+        "landscape",
+        "camera",
+        "photo",
+        "spark",
+        "content",
+        "entertainment",
+        "glitter",
+        "shine",
+        "flash"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M15 8h.01\" />\n  <path d=\"M12 21h-6a3 3 0 0 1 -3 -3v-12a3 3 0 0 1 3 -3h12a3 3 0 0 1 3 3v6\" />\n  <path d=\"M3 16l5 -5c.928 -.893 2.072 -.893 3 0l3.993 3.993\" />\n  <path d=\"M14 14l1 -1c.47 -.452 .995 -.675 1.52 -.67\" />\n  <path d=\"M19 22.5a4.75 4.75 0 0 1 3.5 -3.5a4.75 4.75 0 0 1 -3.5 -3.5a4.75 4.75 0 0 1 -3.5 3.5a4.75 4.75 0 0 1 3.5 3.5\" />"
+    },
+    {
+      "name": "camera",
+      "group": "创作与媒体",
+      "tags": [
+        "video",
+        "photo",
+        "aperture",
+        "camera",
+        "content",
+        "entertainment",
+        "multimedia",
+        "broadcast",
+        "audio"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M5 7h1a2 2 0 0 0 2 -2a1 1 0 0 1 1 -1h6a1 1 0 0 1 1 1a2 2 0 0 0 2 2h1a2 2 0 0 1 2 2v9a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-9a2 2 0 0 1 2 -2\" />\n  <path d=\"M9 13a3 3 0 1 0 6 0a3 3 0 0 0 -6 0\" />"
+    },
+    {
+      "name": "video",
+      "group": "创作与媒体",
+      "tags": [
+        "film",
+        "shoot",
+        "recording",
+        "taping",
+        "camera",
+        "video",
+        "content",
+        "entertainment",
+        "multimedia",
+        "broadcast"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M15 10l4.553 -2.276a1 1 0 0 1 1.447 .894v6.764a1 1 0 0 1 -1.447 .894l-4.553 -2.276v-4\" />\n  <path d=\"M3 8a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2l0 -8\" />"
+    },
+    {
+      "name": "music",
+      "group": "创作与媒体",
+      "tags": [
+        "sound",
+        "mp3",
+        "album",
+        "speakers",
+        "melody",
+        "music",
+        "content",
+        "entertainment",
+        "multimedia",
+        "broadcast"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M3 17a3 3 0 1 0 6 0a3 3 0 0 0 -6 0\" />\n  <path d=\"M13 17a3 3 0 1 0 6 0a3 3 0 0 0 -6 0\" />\n  <path d=\"M9 17v-13h10v13\" />\n  <path d=\"M9 8h10\" />"
+    },
+    {
+      "name": "microphone",
+      "group": "创作与媒体",
+      "tags": [
+        "record",
+        "sound",
+        "listen",
+        "microphone",
+        "content",
+        "entertainment",
+        "multimedia",
+        "broadcast",
+        "audio"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M9 5a3 3 0 0 1 3 -3a3 3 0 0 1 3 3v5a3 3 0 0 1 -3 3a3 3 0 0 1 -3 -3l0 -5\" />\n  <path d=\"M5 10a7 7 0 0 0 14 0\" />\n  <path d=\"M8 21l8 0\" />\n  <path d=\"M12 17l0 4\" />"
+    },
+    {
+      "name": "headphones",
+      "group": "创作与媒体",
+      "tags": [
+        "music",
+        "headset",
+        "audio",
+        "sound",
+        "customer",
+        "headphones",
+        "content",
+        "entertainment",
+        "multimedia",
+        "broadcast"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M4 15a2 2 0 0 1 2 -2h1a2 2 0 0 1 2 2v3a2 2 0 0 1 -2 2h-1a2 2 0 0 1 -2 -2l0 -3\" />\n  <path d=\"M15 15a2 2 0 0 1 2 -2h1a2 2 0 0 1 2 2v3a2 2 0 0 1 -2 2h-1a2 2 0 0 1 -2 -2l0 -3\" />\n  <path d=\"M4 15v-3a8 8 0 0 1 16 0v3\" />"
+    },
+    {
+      "name": "movie",
+      "group": "创作与媒体",
+      "tags": [
+        "film",
+        "video",
+        "cinema",
+        "movie",
+        "content",
+        "entertainment",
+        "multimedia",
+        "broadcast",
+        "audio"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M4 6a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2l0 -12\" />\n  <path d=\"M8 4l0 16\" />\n  <path d=\"M16 4l0 16\" />\n  <path d=\"M4 8l4 0\" />\n  <path d=\"M4 16l4 0\" />\n  <path d=\"M4 12l16 0\" />\n  <path d=\"M16 8l4 0\" />\n  <path d=\"M16 16l4 0\" />"
+    },
+    {
+      "name": "wand",
+      "group": "创作与媒体",
+      "tags": [
+        "magic",
+        "tool",
+        "color",
+        "pixel",
+        "design",
+        "wand"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M6 21l15 -15l-3 -3l-15 15l3 3\" />\n  <path d=\"M15 6l3 3\" />\n  <path d=\"M9 3a2 2 0 0 0 2 2a2 2 0 0 0 -2 2a2 2 0 0 0 -2 -2a2 2 0 0 0 2 -2\" />\n  <path d=\"M19 13a2 2 0 0 0 2 2a2 2 0 0 0 -2 2a2 2 0 0 0 -2 -2a2 2 0 0 0 2 -2\" />"
+    },
+    {
+      "name": "sparkles",
+      "group": "创作与媒体",
+      "tags": [
+        "star",
+        "light",
+        "fire",
+        "shine",
+        "sparkles"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M16 18a2 2 0 0 1 2 2a2 2 0 0 1 2 -2a2 2 0 0 1 -2 -2a2 2 0 0 1 -2 2m0 -12a2 2 0 0 1 2 2a2 2 0 0 1 2 -2a2 2 0 0 1 -2 -2a2 2 0 0 1 -2 2m-7 12a6 6 0 0 1 6 -6a6 6 0 0 1 -6 -6a6 6 0 0 1 -6 6a6 6 0 0 1 6 6\" />"
+    },
+    {
+      "name": "stars",
+      "group": "创作与媒体",
+      "tags": [
+        "favorite",
+        "like",
+        "mark",
+        "grade",
+        "bookmark",
+        "space",
+        "universe",
+        "extraterrestrial",
+        "galaxy",
+        "stars"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M17.8 19.817l-2.172 1.138a.392 .392 0 0 1 -.568 -.41l.415 -2.411l-1.757 -1.707a.389 .389 0 0 1 .217 -.665l2.428 -.352l1.086 -2.193a.392 .392 0 0 1 .702 0l1.086 2.193l2.428 .352a.39 .39 0 0 1 .217 .665l-1.757 1.707l.414 2.41a.39 .39 0 0 1 -.567 .411l-2.172 -1.138\" />\n  <path d=\"M6.2 19.817l-2.172 1.138a.392 .392 0 0 1 -.568 -.41l.415 -2.411l-1.757 -1.707a.389 .389 0 0 1 .217 -.665l2.428 -.352l1.086 -2.193a.392 .392 0 0 1 .702 0l1.086 2.193l2.428 .352a.39 .39 0 0 1 .217 .665l-1.757 1.707l.414 2.41a.39 .39 0 0 1 -.567 .411l-2.172 -1.138\" />\n  <path d=\"M12 9.817l-2.172 1.138a.392 .392 0 0 1 -.568 -.41l.415 -2.411l-1.757 -1.707a.389 .389 0 0 1 .217 -.665l2.428 -.352l1.086 -2.193a.392 .392 0 0 1 .702 0l1.086 2.193l2.428 .352a.39 .39 0 0 1 .217 .665l-1.757 1.707l.414 2.41a.39 .39 0 0 1 -.567 .411l-2.172 -1.138\" />"
+    },
+    {
+      "name": "star",
+      "group": "创作与媒体",
+      "tags": [
+        "favorite",
+        "like",
+        "mark",
+        "bookmark",
+        "grade",
+        "star",
+        "control",
+        "operation",
+        "rating",
+        "function"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M12 17.75l-6.172 3.245l1.179 -6.873l-5 -4.867l6.9 -1l3.086 -6.253l3.086 6.253l6.9 1l-5 4.867l1.179 6.873l-6.158 -3.245\" />"
+    },
+    {
+      "name": "heart",
+      "group": "创作与媒体",
+      "tags": [
+        "love",
+        "emotion",
+        "like",
+        "favorite",
+        "relationship",
+        "heart",
+        "geometry",
+        "form",
+        "figure",
+        "pattern"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M19.5 12.572l-7.5 7.428l-7.5 -7.428a5 5 0 1 1 7.5 -6.566a5 5 0 1 1 7.5 6.572\" />"
+    },
+    {
+      "name": "message",
+      "group": "创作与媒体",
+      "tags": [
+        "comment",
+        "chat",
+        "reply",
+        "communication",
+        "conversation",
+        "faq",
+        "message",
+        "contact",
+        "messaging",
+        "interaction"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M8 9h8\" />\n  <path d=\"M8 13h6\" />\n  <path d=\"M18 4a3 3 0 0 1 3 3v8a3 3 0 0 1 -3 3h-5l-5 3v-3h-2a3 3 0 0 1 -3 -3v-8a3 3 0 0 1 3 -3h12\" />"
+    },
+    {
+      "name": "messages",
+      "group": "创作与媒体",
+      "tags": [
+        "chat",
+        "reply",
+        "comment",
+        "conversation",
+        "communication",
+        "faq",
+        "messages",
+        "contact",
+        "messaging",
+        "interaction"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M21 14l-3 -3h-7a1 1 0 0 1 -1 -1v-6a1 1 0 0 1 1 -1h9a1 1 0 0 1 1 1v10\" />\n  <path d=\"M14 15v2a1 1 0 0 1 -1 1h-7l-3 3v-10a1 1 0 0 1 1 -1h2\" />"
+    },
+    {
+      "name": "send",
+      "group": "创作与媒体",
+      "tags": [
+        "message",
+        "mail",
+        "email",
+        "gmail",
+        "paper",
+        "airplane",
+        "aeroplane",
+        "send",
+        "contact",
+        "conversation"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M10 14l11 -11\" />\n  <path d=\"M21 3l-6.5 18a.55 .55 0 0 1 -1 0l-3.5 -7l-7 -3.5a.55 .55 0 0 1 0 -1l18 -6.5\" />"
+    },
+    {
+      "name": "mail",
+      "group": "创作与媒体",
+      "tags": [
+        "inbox",
+        "gmail",
+        "email",
+        "envelope",
+        "message",
+        "mail",
+        "contact",
+        "conversation",
+        "letter",
+        "post"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M3 7a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-10\" />\n  <path d=\"M3 7l9 6l9 -6\" />"
+    },
+    {
+      "name": "brand-openai",
+      "group": "创作与媒体",
+      "tags": [
+        "nonprofit",
+        "artificial",
+        "intelligence",
+        "website",
+        "brand",
+        "openai",
+        "logo",
+        "company",
+        "trademark",
+        "identity"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M11.217 19.384a3.501 3.501 0 0 0 6.783 -1.217v-5.167l-6 -3.35\" />\n  <path d=\"M5.214 15.014a3.501 3.501 0 0 0 4.446 5.266l4.34 -2.534v-6.946\" />\n  <path d=\"M6 7.63c-1.391 -.236 -2.787 .395 -3.534 1.689a3.474 3.474 0 0 0 1.271 4.745l4.263 2.514l6 -3.348\" />\n  <path d=\"M12.783 4.616a3.501 3.501 0 0 0 -6.783 1.217v5.067l6 3.45\" />\n  <path d=\"M18.786 8.986a3.501 3.501 0 0 0 -4.446 -5.266l-4.34 2.534v6.946\" />\n  <path d=\"M18 16.302c1.391 .236 2.787 -.395 3.534 -1.689a3.474 3.474 0 0 0 -1.271 -4.745l-4.308 -2.514l-5.955 3.42\" />"
+    },
+    {
+      "name": "robot",
+      "group": "创作与媒体",
+      "tags": [
+        "technology",
+        "ai",
+        "machine",
+        "bot",
+        "android",
+        "robot",
+        "entertainment",
+        "playing",
+        "recreation",
+        "fun"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M6 6a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v4a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2l0 -4\" />\n  <path d=\"M12 2v2\" />\n  <path d=\"M9 12v9\" />\n  <path d=\"M15 12v9\" />\n  <path d=\"M5 16l4 -2\" />\n  <path d=\"M15 14l4 2\" />\n  <path d=\"M9 18h6\" />\n  <path d=\"M10 8v.01\" />\n  <path d=\"M14 8v.01\" />"
+    },
+    {
+      "name": "code",
+      "group": "创作与媒体",
+      "tags": [
+        "brackets",
+        "source",
+        "programming",
+        "command",
+        "code",
+        "script",
+        "software",
+        "development",
+        "coding",
+        "typography"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M7 8l-4 4l4 4\" />\n  <path d=\"M17 8l4 4l-4 4\" />\n  <path d=\"M14 4l-4 16\" />"
+    },
+    {
+      "name": "terminal",
+      "group": "创作与媒体",
+      "tags": [
+        "console",
+        "command",
+        "git",
+        "command line",
+        "command prompt",
+        "terminal"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M5 7l5 5l-5 5\" />\n  <path d=\"M12 19l7 0\" />"
+    },
+    {
+      "name": "command",
+      "group": "创作与媒体",
+      "tags": [
+        "apple",
+        "key",
+        "keyboard",
+        "cmd",
+        "command",
+        "sign",
+        "mark",
+        "emblem",
+        "representation",
+        "indicator"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M7 9a2 2 0 1 1 2 -2v10a2 2 0 1 1 -2 -2h10a2 2 0 1 1 -2 2v-10a2 2 0 1 1 2 2h-10\" />"
+    },
+    {
+      "name": "device-laptop",
+      "group": "创作与媒体",
+      "tags": [
+        "workstation",
+        "mac",
+        "notebook",
+        "portable",
+        "screen",
+        "computer",
+        "device",
+        "laptop",
+        "hardware",
+        "technology"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M3 19l18 0\" />\n  <path d=\"M5 7a1 1 0 0 1 1 -1h12a1 1 0 0 1 1 1v8a1 1 0 0 1 -1 1h-12a1 1 0 0 1 -1 -1l0 -8\" />"
+    },
+    {
+      "name": "puzzle",
+      "group": "创作与媒体",
+      "tags": [
+        "jigsaw",
+        "extension",
+        "add-on",
+        "puzzle",
+        "entertainment",
+        "playing",
+        "recreation",
+        "fun",
+        "activity"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M4 7h3a1 1 0 0 0 1 -1v-1a2 2 0 0 1 4 0v1a1 1 0 0 0 1 1h3a1 1 0 0 1 1 1v3a1 1 0 0 0 1 1h1a2 2 0 0 1 0 4h-1a1 1 0 0 0 -1 1v3a1 1 0 0 1 -1 1h-3a1 1 0 0 1 -1 -1v-1a2 2 0 0 0 -4 0v1a1 1 0 0 1 -1 1h-3a1 1 0 0 1 -1 -1v-3a1 1 0 0 1 1 -1h1a2 2 0 0 0 0 -4h-1a1 1 0 0 1 -1 -1v-3a1 1 0 0 1 1 -1\" />"
+    },
+    {
+      "name": "home",
+      "group": "生活与状态",
+      "tags": [
+        "house",
+        "dashboard",
+        "living",
+        "building",
+        "home",
+        "main",
+        "architecture",
+        "structure",
+        "start",
+        "construction"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M5 12l-2 0l9 -9l9 9l-2 0\" />\n  <path d=\"M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-7\" />\n  <path d=\"M9 21v-6a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2v6\" />"
+    },
+    {
+      "name": "sun",
+      "group": "生活与状态",
+      "tags": [
+        "weather",
+        "light",
+        "mode",
+        "brightness",
+        "sun",
+        "climate",
+        "forecast",
+        "meteorology",
+        "atmospheric",
+        "conditions"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M8 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0\" />\n  <path d=\"M3 12h1m8 -9v1m8 8h1m-9 8v1m-6.4 -15.4l.7 .7m12.1 -.7l-.7 .7m0 11.4l.7 .7m-12.1 -.7l-.7 .7\" />"
+    },
+    {
+      "name": "moon",
+      "group": "生活与状态",
+      "tags": [
+        "night",
+        "dark mode",
+        "moon",
+        "climate",
+        "forecast",
+        "meteorology",
+        "atmospheric",
+        "conditions"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454l0 .008\" />"
+    },
+    {
+      "name": "cloud-rain",
+      "group": "生活与状态",
+      "tags": [
+        "weather",
+        "dry",
+        "cloud",
+        "rain",
+        "storage",
+        "online",
+        "climate",
+        "forecast",
+        "server",
+        "sync"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M7 18a4.6 4.4 0 0 1 0 -9a5 4.5 0 0 1 11 2h1a3.5 3.5 0 0 1 0 7\" />\n  <path d=\"M11 13v2m0 3v2m4 -5v2m0 3v2\" />"
+    },
+    {
+      "name": "umbrella",
+      "group": "生活与状态",
+      "tags": [
+        "rain",
+        "weather",
+        "storm",
+        "wet",
+        "autumn",
+        "fall",
+        "umbrella"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M4 12a8 8 0 0 1 16 0l-16 0\" />\n  <path d=\"M12 12v6a2 2 0 0 0 4 0\" />"
+    },
+    {
+      "name": "coffee",
+      "group": "生活与状态",
+      "tags": [
+        "espresso",
+        "hot",
+        "cup",
+        "latte",
+        "cafe",
+        "drink",
+        "coffee",
+        "meal",
+        "cuisine",
+        "eating"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M3 14c.83 .642 2.077 1.017 3.5 1c1.423 .017 2.67 -.358 3.5 -1c.83 -.642 2.077 -1.017 3.5 -1c1.423 -.017 2.67 .358 3.5 1\" />\n  <path d=\"M8 3a2.4 2.4 0 0 0 -1 2a2.4 2.4 0 0 0 1 2\" />\n  <path d=\"M12 3a2.4 2.4 0 0 0 -1 2a2.4 2.4 0 0 0 1 2\" />\n  <path d=\"M3 10h14v5a6 6 0 0 1 -6 6h-2a6 6 0 0 1 -6 -6v-5\" />\n  <path d=\"M16.746 16.726a3 3 0 1 0 .252 -5.555\" />"
+    },
+    {
+      "name": "apple",
+      "group": "生活与状态",
+      "tags": [
+        "fruit",
+        "healthy",
+        "diet",
+        "fitness",
+        "apple",
+        "meal",
+        "cuisine",
+        "eating",
+        "nutrition",
+        "culinary"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M4 11.319c0 3.102 .444 5.319 2.222 7.978c1.351 1.797 3.156 2.247 5.08 .988c.426 -.268 .97 -.268 1.397 0c1.923 1.26 3.728 .809 5.079 -.988c1.778 -2.66 2.222 -4.876 2.222 -7.977c0 -2.661 -1.99 -5.32 -4.444 -5.32c-1.267 0 -2.41 .693 -3.22 1.44a.5 .5 0 0 1 -.672 0c-.809 -.746 -1.953 -1.44 -3.22 -1.44c-2.454 0 -4.444 2.66 -4.444 5.319\" />\n  <path d=\"M7 12c0 -1.47 .454 -2.34 1.5 -3\" />\n  <path d=\"M12 7c0 -1.2 .867 -4 3 -4\" />"
+    },
+    {
+      "name": "salad",
+      "group": "生活与状态",
+      "tags": [
+        "food",
+        "vegetable",
+        "vegan",
+        "healthy",
+        "salad",
+        "meal",
+        "cuisine",
+        "eating",
+        "nutrition",
+        "culinary"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M4 11h16a1 1 0 0 1 1 1v.5c0 1.5 -2.517 5.573 -4 6.5v1a1 1 0 0 1 -1 1h-8a1 1 0 0 1 -1 -1v-1c-1.687 -1.054 -4 -5 -4 -6.5v-.5a1 1 0 0 1 1 -1\" />\n  <path d=\"M18.5 11c.351 -1.017 .426 -2.236 .5 -3.714v-1.286h-2.256c-2.83 0 -4.616 .804 -5.64 2.076\" />\n  <path d=\"M5.255 11.008a12.204 12.204 0 0 1 -.255 -2.008v-1h1.755c.98 0 1.801 .124 2.479 .35\" />\n  <path d=\"M8 8l1 -4l4 2.5\" />\n  <path d=\"M13 11v-.5a2.5 2.5 0 1 0 -5 0v.5\" />"
+    },
+    {
+      "name": "pill",
+      "group": "生活与状态",
+      "tags": [
+        "drug",
+        "medication",
+        "illness",
+        "sickness",
+        "doctor",
+        "prescription",
+        "pill",
+        "medical",
+        "wellness",
+        "healthcare"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M4.5 12.5l8 -8a4.94 4.94 0 0 1 7 7l-8 8a4.94 4.94 0 0 1 -7 -7\" />\n  <path d=\"M8.5 8.5l7 7\" />"
+    },
+    {
+      "name": "heartbeat",
+      "group": "生活与状态",
+      "tags": [
+        "pulse",
+        "medical",
+        "ecg",
+        "cardiology",
+        "fitness",
+        "chart",
+        "heartbeat",
+        "wellness",
+        "love",
+        "like"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M19.5 13.572l-7.5 7.428l-2.896 -2.868m-6.117 -8.104a5 5 0 0 1 9.013 -3.022a5 5 0 1 1 7.5 6.572\" />\n  <path d=\"M3 13h2l2 3l2 -6l1 3h3\" />"
+    },
+    {
+      "name": "walk",
+      "group": "生活与状态",
+      "tags": [
+        "ambulation",
+        "dislocating",
+        "movement",
+        "motion",
+        "destination",
+        "walk",
+        "athletic",
+        "fitness",
+        "exercise",
+        "game"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M12 4a1 1 0 1 0 2 0a1 1 0 1 0 -2 0\" />\n  <path d=\"M7 21l3 -4\" />\n  <path d=\"M16 21l-2 -4l-3 -3l1 -6\" />\n  <path d=\"M6 12l2 -3l4 -1l3 3l3 1\" />"
+    },
+    {
+      "name": "run",
+      "group": "生活与状态",
+      "tags": [
+        "jog",
+        "dislocating",
+        "movement",
+        "motion",
+        "sprint",
+        "run",
+        "athletic",
+        "fitness",
+        "exercise",
+        "game"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M11.007 5a2 2 0 1 0 4 0a2 2 0 1 0 -4 0\" />\n  <path d=\"M4 17l5 1l.75 -1.5\" />\n  <path d=\"M15 21v-4l-4 -3l1 -6\" />\n  <path d=\"M7 12v-3l5 -1l3 3l3 1\" />"
+    },
+    {
+      "name": "bike",
+      "group": "生活与状态",
+      "tags": [
+        "cycling",
+        "bicycle",
+        "sport",
+        "wheel",
+        "bike",
+        "transport",
+        "travel",
+        "vehicle",
+        "automobile",
+        "mobility"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M2 18a3 3 0 1 0 6 0a3 3 0 0 0 -6 0\" />\n  <path d=\"M16 18a3 3 0 1 0 6 0a3 3 0 0 0 -6 0\" />\n  <path d=\"M12 19v-4l-3 -3l5 -4l2 3h3\" />\n  <path d=\"M13.007 5a2 2 0 1 0 4 0a2 2 0 1 0 -4 0\" />"
+    },
+    {
+      "name": "plane",
+      "group": "生活与状态",
+      "tags": [
+        "travel",
+        "journey",
+        "trip",
+        "airport",
+        "baggage",
+        "luggage",
+        "plane",
+        "transport",
+        "vehicle",
+        "automobile"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M16 10h4a2 2 0 0 1 0 4h-4l-4 7h-3l2 -7h-4l-2 2h-3l2 -4l-2 -4h3l2 2h4l-2 -7h3l4 7\" />"
+    },
+    {
+      "name": "car",
+      "group": "生活与状态",
+      "tags": [
+        "vehicle",
+        "drive",
+        "driver",
+        "engine",
+        "motor",
+        "journey",
+        "trip",
+        "car",
+        "transport",
+        "travel"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M5 17a2 2 0 1 0 4 0a2 2 0 1 0 -4 0\" />\n  <path d=\"M15 17a2 2 0 1 0 4 0a2 2 0 1 0 -4 0\" />\n  <path d=\"M5 17h-2v-6l2 -5h9l4 5h1a2 2 0 0 1 2 2v4h-2m-4 0h-6m-6 -6h15m-6 0v-5\" />"
+    },
+    {
+      "name": "train",
+      "group": "生活与状态",
+      "tags": [
+        "railway",
+        "rails",
+        "tgv",
+        "journey",
+        "travel",
+        "network",
+        "route",
+        "passenger",
+        "train",
+        "transport"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M21 13c0 -3.87 -3.37 -7 -10 -7h-8\" />\n  <path d=\"M3 15h16a2 2 0 0 0 2 -2\" />\n  <path d=\"M3 6v5h17.5\" />\n  <path d=\"M3 11v4\" />\n  <path d=\"M8 11v-5\" />\n  <path d=\"M13 11v-4.5\" />\n  <path d=\"M3 19h18\" />"
+    },
+    {
+      "name": "map-2",
+      "group": "生活与状态",
+      "tags": [
+        "navigation",
+        "location",
+        "travel",
+        "pin",
+        "position",
+        "marker",
+        "map",
+        "geography",
+        "place",
+        2
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M12 18.5l-3 -1.5l-6 3v-13l6 -3l6 3l6 -3v7.5\" />\n  <path d=\"M9 4v13\" />\n  <path d=\"M15 7v5.5\" />\n  <path d=\"M21.121 20.121a3 3 0 1 0 -4.242 0c.418 .419 1.125 1.045 2.121 1.879c1.051 -.89 1.759 -1.516 2.121 -1.879\" />\n  <path d=\"M19 18v.01\" />"
+    },
+    {
+      "name": "tent",
+      "group": "生活与状态",
+      "tags": [
+        "camping",
+        "holiday",
+        "vacation",
+        "outdoor",
+        "survival",
+        "travel",
+        "adventure",
+        "tent",
+        "location",
+        "navigation"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M11 14l4 6h6l-9 -16l-9 16h6l4 -6\" />"
+    },
+    {
+      "name": "trees",
+      "group": "生活与状态",
+      "tags": [
+        "nature",
+        "greenery",
+        "park",
+        "leaf",
+        "trunk",
+        "stem",
+        "root",
+        "forest",
+        "garden",
+        "trees"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M16 5l3 3l-2 1l4 4l-3 1l4 4h-9\" />\n  <path d=\"M15 21l0 -3\" />\n  <path d=\"M8 13l-2 -2\" />\n  <path d=\"M8 12l2 -2\" />\n  <path d=\"M8 21v-13\" />\n  <path d=\"M5.824 16a3 3 0 0 1 -2.743 -3.69a3 3 0 0 1 .304 -4.833a3 3 0 0 1 4.615 -3.707a3 3 0 0 1 4.614 3.707a3 3 0 0 1 .305 4.833a3 3 0 0 1 -2.919 3.695h-4l-.176 -.005\" />"
+    },
+    {
+      "name": "leaf",
+      "group": "生活与状态",
+      "tags": [
+        "nature",
+        "plant",
+        "tree",
+        "autumn",
+        "fall",
+        "greenery",
+        "flower",
+        "forest",
+        "garden",
+        "leaf"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M5 21c.5 -4.5 2.5 -8 7 -10\" />\n  <path d=\"M9 18c6.218 0 10.5 -3.288 11 -12v-2h-4.014c-9 0 -11.986 4 -12 9c0 1 0 3 2 5h3l.014 0\" />"
+    },
+    {
+      "name": "plant",
+      "group": "生活与状态",
+      "tags": [
+        "nature",
+        "green",
+        "flower",
+        "pot",
+        "tree",
+        "leaf",
+        "greenery",
+        "root",
+        "stem",
+        "seed"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M7 15h10v4a2 2 0 0 1 -2 2h-6a2 2 0 0 1 -2 -2v-4\" />\n  <path d=\"M12 9a6 6 0 0 0 -6 -6h-3v2a6 6 0 0 0 6 6h3\" />\n  <path d=\"M12 11a6 6 0 0 1 6 -6h3v1a6 6 0 0 1 -6 6h-3\" />\n  <path d=\"M12 15l0 -6\" />"
+    },
+    {
+      "name": "shopping-cart",
+      "group": "生活与状态",
+      "tags": [
+        "shop",
+        "store",
+        "buy",
+        "purchase",
+        "product",
+        "bag",
+        "trolley",
+        "supermarket",
+        "grocery",
+        "shopping"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M4 19a2 2 0 1 0 4 0a2 2 0 1 0 -4 0\" />\n  <path d=\"M15 19a2 2 0 1 0 4 0a2 2 0 1 0 -4 0\" />\n  <path d=\"M17 17h-11v-14h-2\" />\n  <path d=\"M6 5l14 1l-1 7h-13\" />"
+    },
+    {
+      "name": "wallet",
+      "group": "生活与状态",
+      "tags": [
+        "money",
+        "pay",
+        "banknote",
+        "coin",
+        "payment",
+        "bank",
+        "wallet"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M17 8v-3a1 1 0 0 0 -1 -1h-10a2 2 0 0 0 0 4h12a1 1 0 0 1 1 1v3m0 4v3a1 1 0 0 1 -1 1h-12a2 2 0 0 1 -2 -2v-12\" />\n  <path d=\"M20 12v4h-4a2 2 0 0 1 0 -4h4\" />"
+    },
+    {
+      "name": "currency-yuan",
+      "group": "生活与状态",
+      "tags": [
+        "exchange",
+        "finance",
+        "money",
+        "cash",
+        "china",
+        "currency",
+        "yuan",
+        "payment",
+        "monetary",
+        "banking"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M12 19v-7l-5 -7\" />\n  <path d=\"M17 5l-5 7\" />\n  <path d=\"M8 13h8\" />"
+    },
+    {
+      "name": "bell",
+      "group": "生活与状态",
+      "tags": [
+        "alarm",
+        "sound",
+        "notification",
+        "bell",
+        "control",
+        "operation",
+        "function",
+        "interface",
+        "management"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M10 5a2 2 0 1 1 4 0a7 7 0 0 1 4 6v3a4 4 0 0 0 2 3h-16a4 4 0 0 0 2 -3v-3a7 7 0 0 1 4 -6\" />\n  <path d=\"M9 17v1a3 3 0 0 0 6 0v-1\" />"
+    },
+    {
+      "name": "settings",
+      "group": "生活与状态",
+      "tags": [
+        "cog",
+        "edit",
+        "gear",
+        "preferences",
+        "tools",
+        "settings",
+        "config",
+        "options",
+        "control",
+        "operation"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M10.325 4.317c.426 -1.756 2.924 -1.756 3.35 0a1.724 1.724 0 0 0 2.573 1.066c1.543 -.94 3.31 .826 2.37 2.37a1.724 1.724 0 0 0 1.065 2.572c1.756 .426 1.756 2.924 0 3.35a1.724 1.724 0 0 0 -1.066 2.573c.94 1.543 -.826 3.31 -2.37 2.37a1.724 1.724 0 0 0 -2.572 1.065c-.426 1.756 -2.924 1.756 -3.35 0a1.724 1.724 0 0 0 -2.573 -1.066c-1.543 .94 -3.31 -.826 -2.37 -2.37a1.724 1.724 0 0 0 -1.065 -2.572c-1.756 -.426 -1.756 -2.924 0 -3.35a1.724 1.724 0 0 0 1.066 -2.573c-.94 -1.543 .826 -3.31 2.37 -2.37c1 .608 2.296 .07 2.572 -1.065\" />\n  <path d=\"M9 12a3 3 0 1 0 6 0a3 3 0 0 0 -6 0\" />"
+    },
+    {
+      "name": "lock",
+      "group": "生活与状态",
+      "tags": [
+        "security",
+        "password",
+        "secure",
+        "lock",
+        "private",
+        "control",
+        "operation",
+        "protected",
+        "closed",
+        "function"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M5 13a2 2 0 0 1 2 -2h10a2 2 0 0 1 2 2v6a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2v-6\" />\n  <path d=\"M11 16a1 1 0 1 0 2 0a1 1 0 0 0 -2 0\" />\n  <path d=\"M8 11v-4a4 4 0 1 1 8 0v4\" />"
+    },
+    {
+      "name": "circle",
+      "group": "强调与连接",
+      "tags": [
+        "off",
+        "zero",
+        "circle",
+        "round",
+        "circular",
+        "geometry",
+        "form",
+        "figure",
+        "pattern",
+        "outline"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0\" />"
+    },
+    {
+      "name": "circle-dot",
+      "group": "强调与连接",
+      "tags": [
+        "crosshair",
+        "shape",
+        "geometry",
+        "circle",
+        "dot",
+        "round",
+        "circular",
+        "form",
+        "figure",
+        "pattern"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M11 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0\" />\n  <path d=\"M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0\" />"
+    },
+    {
+      "name": "circle-number-1",
+      "group": "强调与连接",
+      "tags": [
+        "one",
+        "zero",
+        "number",
+        "digit",
+        "quantity",
+        "amount",
+        "order",
+        "maths",
+        "sum",
+        "total"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0\" />\n  <path d=\"M10 10l2 -2v8\" />"
+    },
+    {
+      "name": "circle-number-2",
+      "group": "强调与连接",
+      "tags": [
+        "two",
+        "zero",
+        "number",
+        "digit",
+        "quantity",
+        "amount",
+        "order",
+        "maths",
+        "sum",
+        "total"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0\" />\n  <path d=\"M10 8h3a1 1 0 0 1 1 1v2a1 1 0 0 1 -1 1h-2a1 1 0 0 0 -1 1v2a1 1 0 0 0 1 1h3\" />"
+    },
+    {
+      "name": "circle-number-3",
+      "group": "强调与连接",
+      "tags": [
+        "three",
+        "zero",
+        "number",
+        "digit",
+        "quantity",
+        "amount",
+        "order",
+        "maths",
+        "sum",
+        "total"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0\" />\n  <path d=\"M10 9a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v2a1 1 0 0 1 -1 1h-2h2a1 1 0 0 1 1 1v2a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1\" />"
+    },
+    {
+      "name": "circle-number-4",
+      "group": "强调与连接",
+      "tags": [
+        "four",
+        "zero",
+        "number",
+        "digit",
+        "quantity",
+        "amount",
+        "order",
+        "maths",
+        "sum",
+        "total"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0\" />\n  <path d=\"M10 8v3a1 1 0 0 0 1 1h3\" />\n  <path d=\"M14 8v8\" />"
+    },
+    {
+      "name": "circle-number-5",
+      "group": "强调与连接",
+      "tags": [
+        "five",
+        "zero",
+        "number",
+        "digit",
+        "quantity",
+        "amount",
+        "order",
+        "maths",
+        "sum",
+        "total"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0\" />\n  <path d=\"M10 15a1 1 0 0 0 1 1h2a1 1 0 0 0 1 -1v-2a1 1 0 0 0 -1 -1h-3v-4h4\" />"
+    },
+    {
+      "name": "circle-number-6",
+      "group": "强调与连接",
+      "tags": [
+        "six",
+        "zero",
+        "number",
+        "digit",
+        "quantity",
+        "amount",
+        "order",
+        "maths",
+        "sum",
+        "total"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0\" />\n  <path d=\"M14 9a1 1 0 0 0 -1 -1h-2a1 1 0 0 0 -1 1v6a1 1 0 0 0 1 1h2a1 1 0 0 0 1 -1v-2a1 1 0 0 0 -1 -1h-3\" />"
+    },
+    {
+      "name": "circle-number-7",
+      "group": "强调与连接",
+      "tags": [
+        "seven",
+        "zero",
+        "number",
+        "digit",
+        "quantity",
+        "amount",
+        "order",
+        "maths",
+        "sum",
+        "total"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0\" />\n  <path d=\"M10 8h4l-2 8\" />"
+    },
+    {
+      "name": "circle-number-8",
+      "group": "强调与连接",
+      "tags": [
+        "eight",
+        "zero",
+        "number",
+        "digit",
+        "quantity",
+        "amount",
+        "order",
+        "maths",
+        "sum",
+        "total"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0\" />\n  <path d=\"M12 12h-1a1 1 0 0 1 -1 -1v-2a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v2a1 1 0 0 1 -1 1h-2a1 1 0 0 0 -1 1v2a1 1 0 0 0 1 1h2a1 1 0 0 0 1 -1v-2a1 1 0 0 0 -1 -1\" />"
+    },
+    {
+      "name": "circle-number-9",
+      "group": "强调与连接",
+      "tags": [
+        "nine",
+        "zero",
+        "number",
+        "digit",
+        "quantity",
+        "amount",
+        "order",
+        "maths",
+        "sum",
+        "total"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0\" />\n  <path d=\"M10 15a1 1 0 0 0 1 1h2a1 1 0 0 0 1 -1v-6a1 1 0 0 0 -1 -1h-2a1 1 0 0 0 -1 1v2a1 1 0 0 0 1 1h3\" />"
+    },
+    {
+      "name": "square-rounded",
+      "group": "强调与连接",
+      "tags": [
+        "shape",
+        "box",
+        "figure",
+        "geometry",
+        "square",
+        "rounded",
+        "rectangular",
+        "form",
+        "pattern",
+        "outline"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M12 3c7.2 0 9 1.8 9 9c0 7.2 -1.8 9 -9 9c-7.2 0 -9 -1.8 -9 -9c0 -7.2 1.8 -9 9 -9\" />"
+    },
+    {
+      "name": "triangle",
+      "group": "强调与连接",
+      "tags": [
+        "delta",
+        "shape",
+        "triangle",
+        "geometry",
+        "form",
+        "figure",
+        "pattern",
+        "outline"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M10.363 3.591l-8.106 13.534a1.914 1.914 0 0 0 1.636 2.871h16.214a1.914 1.914 0 0 0 1.636 -2.87l-8.106 -13.536a1.914 1.914 0 0 0 -3.274 0\" />"
+    },
+    {
+      "name": "hexagon",
+      "group": "强调与连接",
+      "tags": [
+        "shape",
+        "geometric",
+        "math",
+        "2d",
+        "hexagon",
+        "geometry",
+        "form",
+        "figure",
+        "pattern",
+        "outline"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M19.875 6.27a2.225 2.225 0 0 1 1.125 1.948v7.284c0 .809 -.443 1.555 -1.158 1.948l-6.75 4.27a2.269 2.269 0 0 1 -2.184 0l-6.75 -4.27a2.225 2.225 0 0 1 -1.158 -1.948v-7.285c0 -.809 .443 -1.554 1.158 -1.947l6.75 -3.98a2.33 2.33 0 0 1 2.25 0l6.75 3.98h-.033\" />"
+    },
+    {
+      "name": "bolt",
+      "group": "强调与连接",
+      "tags": [
+        "energy",
+        "power",
+        "electricity",
+        "storm",
+        "lightning",
+        "flash",
+        "bolt",
+        "quick",
+        "fast",
+        "speed"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M13 3l0 7l6 0l-8 11l0 -7l-6 0l8 -11\" />"
+    },
+    {
+      "name": "flame",
+      "group": "强调与连接",
+      "tags": [
+        "fire",
+        "fireplace",
+        "light",
+        "burn",
+        "bonfire",
+        "smoke",
+        "barbecue",
+        "flame"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M12 10.941c2.333 -3.308 .167 -7.823 -1 -8.941c0 3.395 -2.235 5.299 -3.667 6.706c-1.43 1.408 -2.333 3.294 -2.333 5.588c0 3.704 3.134 6.706 7 6.706c3.866 0 7 -3.002 7 -6.706c0 -1.712 -1.232 -4.403 -2.333 -5.588c-2.084 3.353 -3.257 3.353 -4.667 2.235\" />"
+    },
+    {
+      "name": "award",
+      "group": "强调与连接",
+      "tags": [
+        "prize",
+        "reward",
+        "competition",
+        "contest",
+        "win",
+        "award"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M6 9a6 6 0 1 0 12 0a6 6 0 1 0 -12 0\" />\n  <path d=\"M12 15l3.4 5.89l1.598 -3.233l3.598 .232l-3.4 -5.889\" />\n  <path d=\"M6.802 12l-3.4 5.89l3.598 -.233l1.598 3.232l3.4 -5.889\" />"
+    },
+    {
+      "name": "thumb-up",
+      "group": "强调与连接",
+      "tags": [
+        "like",
+        "emotion",
+        "good",
+        "love",
+        "thumb",
+        "top",
+        "increase",
+        "control",
+        "operation",
+        "rise"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M7 11v8a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1v-7a1 1 0 0 1 1 -1h3a4 4 0 0 0 4 -4v-1a2 2 0 0 1 4 0v5h3a2 2 0 0 1 2 2l-1 5a2 3 0 0 1 -2 2h-7a3 3 0 0 1 -3 -3\" />"
+    },
+    {
+      "name": "exclamation-mark",
+      "group": "强调与连接",
+      "tags": [
+        "warning",
+        "caution",
+        "alert",
+        "danger",
+        "!",
+        "exclamation",
+        "mark",
+        "important",
+        "notice",
+        "attention"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M12 19v.01\" />\n  <path d=\"M12 15v-10\" />"
+    },
+    {
+      "name": "info-circle",
+      "group": "强调与连接",
+      "tags": [
+        "information",
+        "advice",
+        "news",
+        "tip",
+        "sign",
+        "info",
+        "circle",
+        "control",
+        "operation",
+        "round"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0\" />\n  <path d=\"M12 9h.01\" />\n  <path d=\"M11 12h1v4h1\" />"
+    },
+    {
+      "name": "quote",
+      "group": "强调与连接",
+      "tags": [
+        "chat",
+        "message",
+        "text",
+        "punctuation",
+        "quotation",
+        "comment",
+        "quote",
+        "typography",
+        "writing",
+        "font"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M10 11h-4a1 1 0 0 1 -1 -1v-3a1 1 0 0 1 1 -1h3a1 1 0 0 1 1 1v6c0 2.667 -1.333 4.333 -4 5\" />\n  <path d=\"M19 11h-4a1 1 0 0 1 -1 -1v-3a1 1 0 0 1 1 -1h3a1 1 0 0 1 1 1v6c0 2.667 -1.333 4.333 -4 5\" />"
+    },
+    {
+      "name": "point",
+      "group": "强调与连接",
+      "tags": [
+        "dot",
+        "label",
+        "point",
+        "design"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M8 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0\" />"
+    },
+    {
+      "name": "pin",
+      "group": "强调与连接",
+      "tags": [
+        "thing",
+        "localization",
+        "maps",
+        "clip",
+        "place",
+        "location",
+        "pin",
+        "navigation",
+        "attach",
+        "fix"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M15 4.5l-4 4l-4 1.5l-1.5 1.5l7 7l1.5 -1.5l1.5 -4l4 -4\" />\n  <path d=\"M9 15l-4.5 4.5\" />\n  <path d=\"M14.5 4l5.5 5.5\" />"
+    },
+    {
+      "name": "paperclip",
+      "group": "强调与连接",
+      "tags": [
+        "attachment",
+        "annex",
+        "hold",
+        "paperclip"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M15 7l-6.5 6.5a1.5 1.5 0 0 0 3 3l6.5 -6.5a3 3 0 0 0 -6 -6l-6.5 6.5a4.5 4.5 0 0 0 9 9l6.5 -6.5\" />"
+    },
+    {
+      "name": "pinned",
+      "group": "强调与连接",
+      "tags": [
+        "board",
+        "attach",
+        "nail",
+        "pointed",
+        "corkboard",
+        "favourite",
+        "noticeboard",
+        "pinned",
+        "location",
+        "navigation"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M9 4v6l-2 4v2h10v-2l-2 -4v-6\" />\n  <path d=\"M12 16l0 5\" />\n  <path d=\"M8 4l8 0\" />"
+    },
+    {
+      "name": "arrow-up-right",
+      "group": "强调与连接",
+      "tags": [
+        "top",
+        "corner",
+        "point",
+        "arrow",
+        "right",
+        "direction",
+        "pointer",
+        "increase",
+        "navigation",
+        "flow"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M17 7l-10 10\" />\n  <path d=\"M8 7l9 0l0 9\" />"
+    },
+    {
+      "name": "arrows-diagonal",
+      "group": "强调与连接",
+      "tags": [
+        "zoom",
+        "corners",
+        "stretch",
+        "arrows",
+        "diagonal",
+        "navigation",
+        "flow",
+        "movement",
+        "route",
+        "path"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M16 4l4 0l0 4\" />\n  <path d=\"M14 10l6 -6\" />\n  <path d=\"M8 20l-4 0l0 -4\" />\n  <path d=\"M4 20l6 -6\" />"
+    },
+    {
+      "name": "maximize",
+      "group": "强调与连接",
+      "tags": [
+        "fullscreen",
+        "maximize",
+        "expand",
+        "window",
+        "size",
+        "resize",
+        "direction",
+        "content",
+        "entertainment",
+        "multimedia"
+      ],
+      "svg": "<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" />\n  <path d=\"M4 8v-2a2 2 0 0 1 2 -2h2\" />\n  <path d=\"M4 16v2a2 2 0 0 0 2 2h2\" />\n  <path d=\"M16 4h2a2 2 0 0 1 2 2v2\" />\n  <path d=\"M16 20h2a2 2 0 0 0 2 -2v-2\" />"
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+.docx-ref-host section.docx-ref {
+  width: 100% !important;
+  min-height: auto !important;
+  margin: 0 0 8px !important;
+  padding: 8px 10px !important;
+  box-shadow: none !important;
+  background: var(--docx-ref-page-bg, #fff);
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  box-sizing: border-box;
+}
+
+.docx-ref-host section.docx-ref:last-child {
+  margin-bottom: 0 !important;
+}
+
+.docx-ref-host .docx-ref-wrapper {
+  padding: 0 !important;
+  background: transparent !important;
+  align-items: stretch !important;
+}
+
+.docx-ref-host .docx-ref-wrapper > section.docx-ref {
+  margin-bottom: 8px !important;
+}

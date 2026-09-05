@@ -1,0 +1,205 @@
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use chrono::{DateTime, Utc};
+use serde::Serialize;
+use tauri::State;
+
+use crate::state::AppState;
+
+#[derive(Debug, Serialize, Clone)]
+pub struct VaultResource {
+    pub relative_path: String,
+    pub name: String,
+    pub kind: String,
+    pub category: String,
+    pub size_bytes: u64,
+    pub modified_at: String,
+}
+
+#[tauri::command]
+pub fn list_vault_resources(state: State<'_, AppState>) -> Result<Vec<VaultResource>, String> {
+    let vault_dir = {
+        let vault = state.vault.lock().unwrap();
+        vault.fs.notes_dir.clone()
+    };
+
+    let mut resources = Vec::new();
+
+    for (root, category) in resource_scan_roots(&vault_dir) {
+        scan_resource_tree(&vault_dir, root, category, &mut resources);
+    }
+
+    for folder_name in ["ASSETS", "assets", "Materials", "materials"] {
+        scan_resource_tree(
+            &vault_dir,
+            vault_dir.join(folder_name),
+            "vault_folder",
+            &mut resources,
+        );
+    }
+
+    resources.sort_by(|a, b| b.modified_at.cmp(&a.modified_at));
+    Ok(resources)
+}
+
+const MAX_RESOURCE_FILES: usize = 2000;
+
+fn resource_scan_roots(vault_dir: &Path) -> Vec<(PathBuf, &'static str)> {
+    vec![
+        (vault_dir.join(".inknote").join("assets"), "assets"),
+        (
+            vault_dir
+                .join(".inknote")
+                .join("agent-scratch")
+                .join("data"),
+            "agent_data",
+        ),
+        (
+            vault_dir
+                .join(".inknote")
+                .join("agent-scratch")
+                .join("charts"),
+            "agent_charts",
+        ),
+        (
+            vault_dir
+                .join(".inknote")
+                .join("agent-scratch")
+                .join("paste"),
+            "agent_paste",
+        ),
+        (
+            vault_dir.join(".inknote").join("materials"),
+            "project_material",
+        ),
+    ]
+}
+
+fn scan_resource_tree(
+    vault_dir: &Path,
+    root: PathBuf,
+    category: &str,
+    out: &mut Vec<VaultResource>,
+) {
+    if out.len() >= MAX_RESOURCE_FILES || !root.is_dir() {
+        return;
+    }
+    collect_files(vault_dir, &root, category, out, 0);
+}
+
+fn collect_files(
+    vault_dir: &Path,
+    dir: &Path,
+    category: &str,
+    out: &mut Vec<VaultResource>,
+    depth: usize,
+) {
+    if out.len() >= MAX_RESOURCE_FILES || depth > 12 {
+        return;
+    }
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(_) => return,
+    };
+
+    for entry in entries.flatten() {
+        if out.len() >= MAX_RESOURCE_FILES {
+            return;
+        }
+        let path = entry.path();
+        let file_type = match entry.file_type() {
+            Ok(value) => value,
+            Err(_) => continue,
+        };
+        if file_type.is_symlink() {
+            continue;
+        }
+        if file_type.is_dir() {
+            collect_files(vault_dir, &path, category, out, depth + 1);
+            continue;
+        }
+        if !file_type.is_file() {
+            continue;
+        }
+
+        let relative = match path.strip_prefix(vault_dir) {
+            Ok(value) => value,
+            Err(_) => continue,
+        };
+        let relative_path = relative.to_string_lossy().replace('\\', "/");
+        if relative_path.starts_with(".git/") || relative_path.contains("/.git/") {
+            continue;
+        }
+
+        let name = path
+            .file_name()
+            .and_then(|value| value.to_str())
+            .unwrap_or("file")
+            .to_string();
+        let kind = resource_kind(&path);
+        if kind == "other" {
+            continue;
+        }
+
+        let meta = match entry.metadata() {
+            Ok(value) => value,
+            Err(_) => continue,
+        };
+        let modified_at = meta
+            .modified()
+            .ok()
+            .and_then(system_time_to_rfc3339)
+            .unwrap_or_else(|| Utc::now().to_rfc3339());
+
+        out.push(VaultResource {
+            relative_path,
+            name,
+            kind,
+            category: category.to_string(),
+            size_bytes: meta.len(),
+            modified_at,
+        });
+    }
+}
+
+fn resource_kind(path: &Path) -> String {
+    let ext = path
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    match ext.as_str() {
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" => "image".to_string(),
+        "csv" | "tsv" | "xlsx" | "xls" | "json" | "parquet" => "dataset".to_string(),
+        "pdf" | "docx" | "doc" | "md" | "txt" => "document".to_string(),
+        _ => "other".to_string(),
+    }
+}
+
+fn system_time_to_rfc3339(value: SystemTime) -> Option<String> {
+    let datetime: DateTime<Utc> = value.into();
+    Some(datetime.to_rfc3339())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::resource_scan_roots;
+
+    #[test]
+    fn resource_scan_roots_include_project_materials_and_agent_pastes() {
+        let roots = resource_scan_roots(Path::new("/vault"));
+        let roots = roots
+            .iter()
+            .map(|(path, category)| (path.to_string_lossy().replace('\\', "/"), *category))
+            .collect::<Vec<_>>();
+
+        assert!(roots.contains(&("/vault/.inknote/materials".to_string(), "project_material")));
+        assert!(roots.contains(&(
+            "/vault/.inknote/agent-scratch/paste".to_string(),
+            "agent_paste"
+        )));
+    }
+}

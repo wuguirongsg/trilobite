@@ -1,0 +1,251 @@
+import {
+  bindConversationProject,
+  findLatestProjectConversation,
+  genId,
+  getConvIndexSync,
+  loadConvMessages,
+  makeWelcomeMsg,
+  refreshConvIndex,
+  saveConv,
+  unbindConversationProject,
+  updateConversationProjectFocus,
+} from "../components/agent/convStorage";
+import type { Message, ProjectFocusScope } from "../components/agent/types";
+import type { TFunction } from "../i18n";
+import { useAgentStore } from "../stores/agentStore";
+import {
+  focusFromScope,
+  scopeFromBinding,
+  useProjectAgentStore,
+  type ProjectAgentScope,
+} from "../stores/projectAgentStore";
+
+function hasUserMessages(messages: Message[]): boolean {
+  return messages.some((m) => m.role === "user");
+}
+
+export function hydrateScopeFromMeta(args: {
+  projectId: string;
+  projectTitle: string;
+  vaultId?: string;
+  bindingVersion?: number;
+  focus?: ProjectFocusScope | null;
+}): void {
+  const next = scopeFromBinding({
+    projectId: args.projectId,
+    projectTitle: args.projectTitle,
+    vaultId: args.vaultId,
+    bindingVersion: args.bindingVersion,
+    focus: args.focus,
+  });
+  const cur = useProjectAgentStore.getState().scope;
+  if (
+    cur &&
+    cur.projectId === next.projectId &&
+    cur.projectTitle === next.projectTitle &&
+    cur.vaultId === next.vaultId &&
+    cur.bindingVersion === next.bindingVersion &&
+    cur.scopeRevision === next.scopeRevision &&
+    (cur.chapterId ?? null) === (next.chapterId ?? null) &&
+    JSON.stringify(cur.materialIds ?? []) === JSON.stringify(next.materialIds ?? []) &&
+    JSON.stringify(cur.contextIds ?? []) === JSON.stringify(next.contextIds ?? []) &&
+    JSON.stringify(cur.taskIds ?? []) === JSON.stringify(next.taskIds ?? [])
+  ) {
+    return;
+  }
+  useProjectAgentStore.getState().setScope(next);
+}
+
+/** 将当前 store scope 的 focus 持久化到 Rust */
+export async function persistConversationFocus(convId?: string): Promise<void> {
+  const id = convId ?? useAgentStore.getState().convId;
+  const scope = useProjectAgentStore.getState().scope;
+  const focus = focusFromScope(scope);
+  if (!id || !scope || !focus) return;
+  try {
+    const next = await updateConversationProjectFocus(id, focus);
+    useProjectAgentStore.getState().patchScope({ scopeRevision: next.scopeRevision });
+  } catch (e) {
+    console.error("persistConversationFocus failed:", e);
+  }
+}
+
+/** 更新本地 focus 缓存并写入 Rust（供项目 Tab 调用） */
+export async function patchAndPersistFocus(
+  patch: Partial<ProjectAgentScope>,
+): Promise<void> {
+  const store = useProjectAgentStore.getState();
+  if (!store.scope) {
+    const nav = store.navigation;
+    if (!nav) return;
+    // 尚无 conversation scope 时，先按导航项目绑定当前对话
+    await ensureProjectBoundConversation({
+      projectId: nav.projectId,
+      projectTitle: nav.projectTitle,
+      preferCurrentIfCompatible: true,
+    });
+  }
+  useProjectAgentStore.getState().patchScope(patch);
+  await persistConversationFocus();
+}
+
+export type EnsureProjectResult = {
+  convId: string;
+  messages: Message[];
+  created: boolean;
+};
+
+/**
+ * 确保当前 Agent 对话绑定到指定项目：
+ * - 当前对话已绑定该项目 → hydrate
+ * - 当前对话为空且 unbound → 绑定当前对话
+ * - 当前对话有消息且 unbound/其他项目 → 恢复该项目最近对话，否则新建并绑定
+ */
+export async function ensureProjectBoundConversation(args: {
+  projectId: string;
+  projectTitle: string;
+  preferCurrentIfCompatible?: boolean;
+  t?: TFunction;
+}): Promise<EnsureProjectResult> {
+  await refreshConvIndex();
+  const agent = useAgentStore.getState();
+  const welcome = args.t ? [makeWelcomeMsg(args.t)] : agent.messages;
+  const currentMessages = agent.messages.length > 0 ? agent.messages : welcome;
+  const currentMeta = getConvIndexSync().find((c) => c.id === agent.convId);
+  const currentBinding = currentMeta?.projectBinding;
+  const currentEmpty = !hasUserMessages(currentMessages);
+
+  if (
+    args.preferCurrentIfCompatible !== false &&
+    currentBinding?.projectId === args.projectId
+  ) {
+    hydrateScopeFromMeta({
+      projectId: args.projectId,
+      projectTitle: args.projectTitle,
+      vaultId: currentBinding.vaultId,
+      bindingVersion: currentBinding.bindingVersion,
+      focus: currentMeta?.projectFocus,
+    });
+    return { convId: agent.convId, messages: currentMessages, created: false };
+  }
+
+  // 空对话可直接绑定/改绑当前 id（有消息后禁止换项目，由 Rust 强制）
+  if (currentEmpty) {
+    const entry = await bindConversationProject(agent.convId, args.projectId);
+    hydrateScopeFromMeta({
+      projectId: args.projectId,
+      projectTitle: args.projectTitle,
+      vaultId: entry.projectBinding?.vaultId,
+      bindingVersion: entry.projectBinding?.bindingVersion,
+      focus: entry.projectFocus,
+    });
+    return { convId: agent.convId, messages: currentMessages, created: false };
+  }
+
+  // 切换前先保存当前对话，避免有消息的全局/其他项目对话丢失
+  if (args.t) {
+    await saveConv(agent.convId, currentMessages, args.t("agent.new_conv"));
+  }
+
+  const latest = findLatestProjectConversation(args.projectId);
+  if (latest && latest.id !== agent.convId) {
+    const msgs = await loadConvMessages(latest.id);
+    const nextMessages =
+      msgs.length > 0 ? msgs : args.t ? [makeWelcomeMsg(args.t)] : [];
+    useAgentStore.getState().setConvId(latest.id);
+    useAgentStore.getState().setMessages(nextMessages);
+    hydrateScopeFromMeta({
+      projectId: args.projectId,
+      projectTitle: args.projectTitle,
+      vaultId: latest.projectBinding?.vaultId,
+      bindingVersion: latest.projectBinding?.bindingVersion,
+      focus: latest.projectFocus,
+    });
+    return { convId: latest.id, messages: nextMessages, created: false };
+  }
+
+  const newId = genId();
+  const nextMessages = args.t ? [makeWelcomeMsg(args.t)] : [];
+  useAgentStore.getState().setConvId(newId);
+  useAgentStore.getState().setMessages(nextMessages);
+  const entry = await bindConversationProject(newId, args.projectId);
+  hydrateScopeFromMeta({
+    projectId: args.projectId,
+    projectTitle: args.projectTitle,
+    vaultId: entry.projectBinding?.vaultId,
+    bindingVersion: entry.projectBinding?.bindingVersion,
+    focus: entry.projectFocus,
+  });
+  return { convId: newId, messages: nextMessages, created: true };
+}
+
+/** 从历史 meta hydrate；无 binding 则清空本地 scope */
+export function hydrateScopeForConversation(convId: string, projectTitleFallback?: string): void {
+  const meta = getConvIndexSync().find((c) => c.id === convId);
+  const binding = meta?.projectBinding;
+  if (!binding) {
+    useProjectAgentStore.getState().clearLocalScope();
+    return;
+  }
+  const nav = useProjectAgentStore.getState().navigation;
+  const title =
+    nav?.projectId === binding.projectId
+      ? nav.projectTitle
+      : projectTitleFallback ?? binding.projectId;
+  hydrateScopeFromMeta({
+    projectId: binding.projectId,
+    projectTitle: title,
+    vaultId: binding.vaultId,
+    bindingVersion: binding.bindingVersion,
+    focus: meta?.projectFocus,
+  });
+}
+
+/** 新建对话后：若仍在项目页，绑定 NavigationContext 项目 */
+export async function bindNewConversationIfNavigatingProject(convId: string): Promise<void> {
+  const nav = useProjectAgentStore.getState().navigation;
+  if (!nav) {
+    useProjectAgentStore.getState().clearLocalScope();
+    return;
+  }
+  const entry = await bindConversationProject(convId, nav.projectId);
+  hydrateScopeFromMeta({
+    projectId: nav.projectId,
+    projectTitle: nav.projectTitle,
+    vaultId: entry.projectBinding?.vaultId,
+    bindingVersion: entry.projectBinding?.bindingVersion,
+    focus: entry.projectFocus,
+  });
+}
+
+/**
+ * 解除当前对话项目绑定（仅空对话）。
+ * 有用户消息时返回 false，调用方应新建全局对话。
+ */
+export async function unbindCurrentConversationProject(): Promise<boolean> {
+  const agent = useAgentStore.getState();
+  if (hasUserMessages(agent.messages)) return false;
+  try {
+    await unbindConversationProject(agent.convId);
+  } catch (e) {
+    console.error("unbindCurrentConversationProject failed:", e);
+    return false;
+  }
+  useProjectAgentStore.getState().clearLocalScope();
+  return true;
+}
+
+/**
+ * 全局 Agent（无项目页导航）下：空对话默认不绑定项目。
+ * 避免离开项目页后欢迎态仍残留上次 binding。
+ */
+export async function ensureGlobalAgentDefaultUnbound(): Promise<void> {
+  const nav = useProjectAgentStore.getState().navigation;
+  if (nav) return;
+  const agent = useAgentStore.getState();
+  if (hasUserMessages(agent.messages)) return;
+  await refreshConvIndex();
+  const meta = getConvIndexSync().find((c) => c.id === agent.convId);
+  if (!meta?.projectBinding && !useProjectAgentStore.getState().scope) return;
+  await unbindCurrentConversationProject();
+}

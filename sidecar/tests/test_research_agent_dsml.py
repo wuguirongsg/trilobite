@@ -1,0 +1,178 @@
+import asyncio
+
+from langchain_core.messages import AIMessage, AIMessageChunk
+
+from inknote_agent.agents.research_agent import (
+    _LIGHT_SYSTEM_PROMPT,
+    _SYSTEM_PROMPT,
+    _TINY_SYSTEM_PROMPT,
+    _build_context_message,
+    _coerce_dsml_tool_calls,
+    _find_dsml_start,
+    _normalize_dsml_tags,
+    _parse_dsml_tool_calls,
+    _astream_message_with_thought,
+    _tool_binding_kwargs,
+    _user_text_with_mentions,
+)
+from inknote_agent.core.models import ChatMessage, ChatRequest, Mention
+
+
+def test_parse_deepseek_namespaced_dsml_tool_call():
+    content = (
+        "我来读取。"
+        "<｜DSML｜tool_calls>"
+        "<｜DSML｜invoke name=\"read_note\">"
+        "<｜DSML｜parameter name=\"path\" string=\"true\">"
+        "skills/Marketing Plan.md"
+        "</｜DSML｜parameter>"
+        "</｜DSML｜invoke>"
+        "</｜DSML｜tool_calls>"
+    )
+
+    calls = _parse_dsml_tool_calls(content)
+
+    assert len(calls) == 1
+    assert calls[0]["name"] == "read_note"
+    assert calls[0]["args"] == {"path": "skills/Marketing Plan.md"}
+    assert calls[0]["id"].startswith("dsml-")
+
+
+def test_parse_dsml_supports_slash_inside_namespace_and_json_values():
+    content = (
+        "<|DSML|function_calls>"
+        "<|DSML|invoke name='example_tool'>"
+        "<|DSML|parameter name='limit'>3<|DSML|/parameter>"
+        "<|DSML|parameter name='enabled'>true<|DSML|/parameter>"
+        "<|DSML|/invoke>"
+        "<|DSML|/function_calls>"
+    )
+
+    calls = _parse_dsml_tool_calls(content)
+
+    assert calls[0]["args"] == {"limit": 3, "enabled": True}
+
+
+def test_dsml_marker_detection_covers_standard_and_namespaced_forms():
+    assert _find_dsml_start("before <tool_calls>") == 7
+    assert _find_dsml_start("before <｜DSML｜tool_calls>") == 7
+    assert _find_dsml_start("ordinary answer") is None
+    assert "<invoke name=\"read_note\">" in _normalize_dsml_tags(
+        "<｜DSML｜invoke name=\"read_note\">"
+    )
+
+
+def test_dsml_content_is_coerced_to_standard_ai_message_tool_calls():
+    message = AIMessage(content=(
+        "<｜DSML｜tool_calls>"
+        "<｜DSML｜invoke name=\"read_note\">"
+        "<｜DSML｜parameter name=\"path\" string=\"true\">note.md"
+        "</｜DSML｜parameter></｜DSML｜invoke></｜DSML｜tool_calls>"
+    ))
+
+    converted = _coerce_dsml_tool_calls(message)
+
+    assert converted.content == ""
+    assert converted.tool_calls[0]["name"] == "read_note"
+    assert converted.tool_calls[0]["args"] == {"path": "note.md"}
+
+
+def test_at_mention_loads_note_body_into_context(tmp_path, monkeypatch):
+    note_dir = tmp_path / "skills"
+    note_dir.mkdir()
+    (note_dir / "Marketing Plan.md").write_text("marketing body", encoding="utf-8")
+    monkeypatch.setenv("INKNOTE_VAULT_PATH", str(tmp_path))
+    request = ChatRequest(messages=[ChatMessage(
+        role="user",
+        content="翻译这篇文章",
+        mentions=[Mention(path="skills/Marketing Plan.md", title="Marketing Plan")],
+    )])
+
+    context = _build_context_message(request)
+
+    assert context is not None
+    assert "【引用笔记正文已加载】Marketing Plan" in context.content
+    assert "marketing body" in context.content
+    assert "不要再次调用 list_notes/read_note" in context.content
+
+
+def test_at_mention_is_anchored_next_to_the_user_question():
+    message = ChatMessage(
+        role="user",
+        content="看这篇文章主要讲的什么",
+        mentions=[Mention(path="skills/Marketing Plan.md", title="Marketing Plan")],
+    )
+
+    text = _user_text_with_mentions(message)
+
+    assert "Marketing Plan（路径：skills/Marketing Plan.md）" in text
+    assert "这篇文章 / 这篇笔记 / 该文" in text
+    assert "不要声称不知道是哪一篇" in text
+    assert text.endswith("【用户问题】\n看这篇文章主要讲的什么")
+
+
+def test_user_text_without_mentions_is_unchanged():
+    message = ChatMessage(role="user", content="普通问题")
+
+    assert _user_text_with_mentions(message) == "普通问题"
+
+
+def test_local_tool_selection_pass_has_a_tiered_output_budget():
+    assert _tool_binding_kwargs("tiny", "llamacpp") == {"max_tokens": 512}
+    assert _tool_binding_kwargs("light", "ollama") == {"max_tokens": 1024}
+    assert _tool_binding_kwargs("full", "lmstudio") == {"max_tokens": 1536}
+    assert _tool_binding_kwargs("full", "openai") == {}
+
+
+def test_plain_tool_narration_remains_visible_as_thought():
+    class FakeLlm:
+        async def astream(self, _messages):
+            yield AIMessageChunk(content="我会直接阅读你 @ 的 Marketing Plan。")
+
+    async def collect():
+        return [
+            event
+            async for event in _astream_message_with_thought(FakeLlm(), [])
+        ]
+
+    events = asyncio.run(collect())
+    thoughts = "".join(
+        event["content"] for event in events if event["type"] == "thought"
+    )
+    assert thoughts == "我会直接阅读你 @ 的 Marketing Plan。"
+
+
+def test_at_mention_prompt_skips_redundant_note_lookup():
+    assert "不得再次调用 list_notes/read_note" in _SYSTEM_PROMPT
+    assert "【引用笔记读取失败】" in _SYSTEM_PROMPT
+    assert "【引用笔记过长已截取】" in _SYSTEM_PROMPT
+    assert "不再搜索或读取" in _TINY_SYSTEM_PROMPT
+    assert "不再调用 list_notes/read_note" in _LIGHT_SYSTEM_PROMPT
+
+
+def test_at_mention_long_note_injects_summary_not_full_body(tmp_path, monkeypatch):
+    note_dir = tmp_path / "skills"
+    note_dir.mkdir()
+    body = "# Skill\n\n" + ("长" * 9000)
+    (note_dir / "Big.md").write_text(body, encoding="utf-8")
+    monkeypatch.setenv("INKNOTE_VAULT_PATH", str(tmp_path))
+    request = ChatRequest(messages=[ChatMessage(
+        role="user",
+        content="翻译这篇文章",
+        mentions=[Mention(path="skills/Big.md", title="Big")],
+    )])
+    context = _build_context_message(request)
+    assert context is not None
+    assert "【引用笔记过长已截取】" in context.content
+    assert body not in context.content
+    assert f"total_chars={len(body)}" in context.content
+    assert "read_note" in context.content
+    assert "Skill" in context.content
+    assert "长" * 10 in context.content
+
+
+def test_system_prompt_documents_segmented_read_and_edit():
+    for prompt in (_SYSTEM_PROMPT, _LIGHT_SYSTEM_PROMPT):
+        assert "分段" in prompt or "offset" in prompt
+        assert "str_replace" in prompt
+        assert "shell" in prompt.lower() or "禁止" in prompt

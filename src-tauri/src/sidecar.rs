@@ -1,0 +1,544 @@
+use std::collections::HashMap;
+use std::ffi::OsString;
+use std::path::PathBuf;
+#[cfg(unix)]
+use std::sync::atomic::{AtomicI32, Ordering};
+use std::time::Duration;
+use tokio::net::TcpListener;
+use tokio::process::{Child, Command};
+use tokio::sync::Mutex;
+
+#[cfg(not(debug_assertions))]
+use crate::runtime_install::resolve_installed_browser_dir;
+
+const SIDECAR_GRACEFUL_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(3);
+
+#[cfg(windows)]
+mod windows_job {
+    use std::mem::{size_of, zeroed};
+    use std::ptr::null;
+
+    use tokio::process::Child;
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
+        SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    };
+
+    pub struct WindowsJob(HANDLE);
+
+    // The handle is only passed back to Win32 and closed, never dereferenced.
+    unsafe impl Send for WindowsJob {}
+    unsafe impl Sync for WindowsJob {}
+
+    impl WindowsJob {
+        pub fn assign(child: &Child) -> Result<Self, String> {
+            let process = child
+                .raw_handle()
+                .ok_or_else(|| "sidecar process exited before Job Object assignment".to_string())?;
+            unsafe {
+                let job = CreateJobObjectW(null(), null());
+                if job.is_null() {
+                    return Err(format!(
+                        "failed to create sidecar Job Object: {}",
+                        std::io::Error::last_os_error()
+                    ));
+                }
+                let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = zeroed();
+                limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+                if SetInformationJobObject(
+                    job,
+                    JobObjectExtendedLimitInformation,
+                    &limits as *const _ as *const _,
+                    size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+                ) == 0
+                {
+                    let error = std::io::Error::last_os_error();
+                    CloseHandle(job);
+                    return Err(format!("failed to configure sidecar Job Object: {error}"));
+                }
+                if AssignProcessToJobObject(job, process as HANDLE) == 0 {
+                    let error = std::io::Error::last_os_error();
+                    CloseHandle(job);
+                    return Err(format!("failed to assign sidecar Job Object: {error}"));
+                }
+                Ok(Self(job))
+            }
+        }
+    }
+
+    impl Drop for WindowsJob {
+        fn drop(&mut self) {
+            unsafe {
+                // KILL_ON_JOB_CLOSE terminates the bundled Python process and
+                // every child process still assigned to this job.
+                CloseHandle(self.0);
+            }
+        }
+    }
+}
+
+pub struct SidecarHandle {
+    pub port: u16,
+    child: Mutex<Option<Child>>,
+    #[cfg(unix)]
+    process_group_id: AtomicI32,
+    #[cfg(windows)]
+    job: Mutex<Option<windows_job::WindowsJob>>,
+}
+
+impl SidecarHandle {
+    pub async fn kill(&self) {
+        let mut guard = self.child.lock().await;
+        if let Some(mut child) = guard.take() {
+            #[cfg(unix)]
+            {
+                let process_group_id = self.process_group_id.swap(0, Ordering::AcqRel);
+                if matches!(child.try_wait(), Ok(Some(_))) {
+                    return;
+                }
+                if process_group_id > 0 {
+                    unsafe {
+                        libc::kill(-process_group_id, libc::SIGTERM);
+                    }
+                    if tokio::time::timeout(SIDECAR_GRACEFUL_SHUTDOWN_TIMEOUT, child.wait())
+                        .await
+                        .is_err()
+                    {
+                        unsafe {
+                            libc::kill(-process_group_id, libc::SIGKILL);
+                        }
+                        let _ = child.wait().await;
+                    }
+                } else {
+                    let _ = child.kill().await;
+                }
+            }
+            #[cfg(windows)]
+            {
+                // Closing a KILL_ON_JOB_CLOSE Job Object terminates the full
+                // bundled Python process tree.
+                let job = self.job.lock().await.take();
+                if job.is_none() {
+                    let _ = child.kill().await;
+                }
+                drop(job);
+                if tokio::time::timeout(SIDECAR_GRACEFUL_SHUTDOWN_TIMEOUT, child.wait())
+                    .await
+                    .is_err()
+                {
+                    let _ = child.kill().await;
+                }
+            }
+        }
+    }
+}
+
+impl Drop for SidecarHandle {
+    fn drop(&mut self) {
+        #[cfg(unix)]
+        {
+            let process_group_id = self.process_group_id.swap(0, Ordering::AcqRel);
+            let child_is_running = self
+                .child
+                .get_mut()
+                .as_mut()
+                .is_some_and(|child| !matches!(child.try_wait(), Ok(Some(_))));
+            if process_group_id > 0 && child_is_running {
+                unsafe {
+                    // ExitRequested cannot await. Kill the whole isolated
+                    // group instead of only dropping the bootloader child.
+                    libc::kill(-process_group_id, libc::SIGKILL);
+                }
+            }
+        }
+        // On Windows, dropping `job` closes the Job Object and applies its
+        // KILL_ON_JOB_CLOSE policy to the complete process tree.
+    }
+}
+
+/// 绑定 127.0.0.1:0 拿到系统分配的空闲端口，立即释放绑定让 Python 占用。
+async fn pick_free_port() -> Result<u16, String> {
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .map_err(|e| format!("failed to bind for free port: {e}"))?;
+    Ok(listener.local_addr().map_err(|e| e.to_string())?.port())
+}
+
+/// dev 构建：从编译期 CARGO_MANIFEST_DIR 推导 sidecar/ 根路径。
+#[cfg(debug_assertions)]
+fn sidecar_root() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("project root")
+        .join("sidecar")
+}
+
+fn key_to_env_var(key_name: &str) -> Option<&'static str> {
+    if let Some(name) = key_name.strip_prefix("search_") {
+        return match name {
+            "tavily" => Some("INKNOTE_TAVILY_API_KEY"),
+            "serper" => Some("INKNOTE_SERPER_API_KEY"),
+            "google" => Some("INKNOTE_GOOGLE_API_KEY"),
+            "bing" => Some("INKNOTE_BING_API_KEY"),
+            "github" => Some("INKNOTE_GITHUB_TOKEN"),
+            "nasa" => Some("INKNOTE_NASA_API_KEY"),
+            "openalex" => Some("INKNOTE_OPENALEX_API_KEY"),
+            "unsplash" => Some("INKNOTE_UNSPLASH_API_KEY"),
+            "pexels" => Some("INKNOTE_PEXELS_API_KEY"),
+            "pixabay" => Some("INKNOTE_PIXABAY_API_KEY"),
+            _ => None,
+        };
+    }
+    None
+}
+
+fn apply_all_api_keys(cmd: &mut Command, all_keys: &HashMap<String, String>) {
+    for (key_name, value) in all_keys {
+        if value.trim().is_empty() {
+            continue;
+        }
+        if let Some(env_var) = key_to_env_var(key_name) {
+            cmd.env(env_var, value.as_str());
+        }
+    }
+}
+
+/// Finder 启动的 macOS 应用不会继承用户 shell 的 PATH。sidecar 要调用用户
+/// 已安装的 TeX / Pandoc 等本机工具，因此在不覆盖原 PATH 的前提下补齐系统
+/// 安装路径。这里不执行或下载任何程序，只影响子进程的查找顺序。
+fn sidecar_path() -> OsString {
+    let mut preferred = Vec::new();
+    #[cfg(target_os = "macos")]
+    preferred.extend([
+        PathBuf::from("/Library/TeX/texbin"),
+        PathBuf::from("/opt/homebrew/bin"),
+        PathBuf::from("/usr/local/bin"),
+    ]);
+    prepend_paths(&preferred, std::env::var_os("PATH"))
+}
+
+fn prepend_paths(preferred: &[PathBuf], inherited: Option<OsString>) -> OsString {
+    let inherited_paths = inherited
+        .as_ref()
+        .map(|path| std::env::split_paths(path).collect::<Vec<_>>())
+        .unwrap_or_default();
+    let mut paths = preferred.to_vec();
+    for path in inherited_paths {
+        if !paths.contains(&path) {
+            paths.push(path);
+        }
+    }
+    std::env::join_paths(paths).unwrap_or_else(|_| inherited.unwrap_or_default())
+}
+
+/// Spawn Python sidecar，注入端口与 LLM 配置 + 所有 API Key（来自统一 Keychain），轮询 /health 握手。
+///
+/// 所有 API Key 均来自 `all_keys` 统一 Keychain 读取，不写入 Python 端任何持久存储。
+pub async fn spawn_sidecar(
+    provider: &str,
+    model: &str,
+    base_url: Option<&str>,
+    api_key: Option<&str>,
+    vault_path: &str,
+    app_data_dir: &str,
+    resource_dir: &std::path::Path,
+    host_port: u16,
+    host_token: &str,
+    search_engine: &str,
+    google_cse_id: &str,
+    image_provider: &str,
+    image_model: &str,
+    image_base_url: Option<&str>,
+    image_api_key: Option<&str>,
+    image_size: &str,
+    image_quality: &str,
+    vision_enabled: bool,
+    vision_provider: &str,
+    vision_model: &str,
+    vision_base_url: Option<&str>,
+    vision_api_key: Option<&str>,
+    science_enabled: bool,
+    solvers_enabled: bool,
+    max_tool_rounds: u32,
+    reflection_before_save: bool,
+    all_keys: &HashMap<String, String>,
+) -> Result<SidecarHandle, String> {
+    let port = pick_free_port().await?;
+
+    #[cfg(debug_assertions)]
+    let mut cmd = {
+        let root = sidecar_root();
+        let script = root.join("main.py");
+        if !script.exists() {
+            return Err(format!("sidecar script not found: {}", script.display()));
+        }
+        // 优先使用 .venv 虚拟环境，路径因平台不同
+        #[cfg(windows)]
+        let venv_python = root.join(".venv/Scripts/python.exe");
+        #[cfg(not(windows))]
+        let venv_python = root.join(".venv/bin/python3");
+
+        let python = if venv_python.exists() {
+            venv_python.to_string_lossy().into_owned()
+        } else {
+            // Windows 系统 python3 是 Store 占位符，用 python
+            #[cfg(windows)]
+            {
+                "python".to_string()
+            }
+            #[cfg(not(windows))]
+            {
+                "python3".to_string()
+            }
+        };
+        let mut c = Command::new(&python);
+        c.arg(&script);
+        c
+    };
+
+    // prod: 直接执行安装包资源中的原生 CPython + sidecar 源码。
+    // 资源在 Windows/macOS/Linux 各自的原生主机上构建，不跨平台复用。
+    #[cfg(not(debug_assertions))]
+    let mut cmd = {
+        let root = [
+            resource_dir.join("sidecar"),
+            resource_dir.join("resources").join("sidecar"),
+            resource_dir.to_path_buf(),
+        ]
+        .into_iter()
+        .find(|candidate| candidate.join("bundle-metadata.json").is_file())
+        .ok_or_else(|| {
+            format!(
+                "bundled sidecar resources not found under {}",
+                resource_dir.display()
+            )
+        })?;
+        #[cfg(windows)]
+        let python = root.join("python").join("python.exe");
+        #[cfg(not(windows))]
+        let python = root.join("python").join("bin").join("python3");
+        let script = root.join("app").join("main.py");
+        if !python.is_file() {
+            return Err(format!("bundled Python not found: {}", python.display()));
+        }
+        if !script.is_file() {
+            return Err(format!(
+                "bundled sidecar script not found: {}",
+                script.display()
+            ));
+        }
+        let mut command = Command::new(python);
+        command.arg(script).current_dir(root.join("app"));
+        command
+    };
+
+    // Windows：所有构建都隐藏 sidecar 控制台窗口，并脱离父进程的
+    // 控制台进程组，避免误收 CTRL_C_EVENT 导致 Tauri 闪退。
+    #[cfg(windows)]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+        cmd.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
+    }
+
+    cmd.env("INKNOTE_PORT", port.to_string())
+        .env("INKNOTE_PARENT_PID", std::process::id().to_string())
+        .env("INKNOTE_HOST_PORT", host_port.to_string())
+        .env("INKNOTE_HOST_TOKEN", host_token)
+        .env("INKNOTE_LLM_PROVIDER", provider)
+        .env("INKNOTE_LLM_MODEL", model)
+        .env("INKNOTE_LLM_BASE_URL", base_url.unwrap_or(""))
+        .env("INKNOTE_API_KEY", api_key.unwrap_or(""))
+        .env("INKNOTE_VAULT_PATH", vault_path)
+        .env("INKNOTE_APP_DATA_DIR", app_data_dir)
+        .env("PYTHONNOUSERSITE", "1")
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .env("INKNOTE_IMAGE_PROVIDER", image_provider)
+        .env("INKNOTE_IMAGE_MODEL", image_model)
+        .env("INKNOTE_IMAGE_BASE_URL", image_base_url.unwrap_or(""))
+        .env("INKNOTE_IMAGE_API_KEY", image_api_key.unwrap_or(""))
+        .env("INKNOTE_IMAGE_SIZE", image_size)
+        .env("INKNOTE_IMAGE_QUALITY", image_quality)
+        .env(
+            "INKNOTE_VISION_ENABLED",
+            if vision_enabled { "true" } else { "false" },
+        )
+        .env("INKNOTE_VISION_PROVIDER", vision_provider)
+        .env("INKNOTE_VISION_MODEL", vision_model)
+        .env("INKNOTE_VISION_BASE_URL", vision_base_url.unwrap_or(""))
+        .env("INKNOTE_VISION_API_KEY", vision_api_key.unwrap_or(""))
+        .env(
+            "INKNOTE_SCIENCE_ENABLED",
+            if science_enabled { "true" } else { "false" },
+        )
+        .env(
+            "INKNOTE_SOLVERS_ENABLED",
+            if solvers_enabled { "true" } else { "false" },
+        )
+        .env("INKNOTE_MAX_TOOL_ROUNDS", max_tool_rounds.to_string())
+        .env(
+            "INKNOTE_REFLECTION_BEFORE_SAVE",
+            if reflection_before_save {
+                "true"
+            } else {
+                "false"
+            },
+        )
+        .env("INKNOTE_SEARCH_ENGINE", search_engine)
+        .env("INKNOTE_GOOGLE_CSE_ID", google_cse_id)
+        .env("PATH", sidecar_path())
+        .kill_on_drop(true);
+    #[cfg(unix)]
+    cmd.process_group(0);
+    #[cfg(not(debug_assertions))]
+    if let Ok(browser_dir) = resolve_installed_browser_dir(std::path::Path::new(app_data_dir)).await
+    {
+        cmd.env("PLAYWRIGHT_BROWSERS_PATH", browser_dir);
+    }
+    cmd.env(
+        "INKNOTE_COMPONENTS_ROOT",
+        std::path::Path::new(app_data_dir).join("components"),
+    );
+    apply_all_api_keys(&mut cmd, all_keys);
+
+    let child = cmd
+        .spawn()
+        .map_err(|e| format!("failed to spawn sidecar: {e}"))?;
+
+    #[cfg(unix)]
+    let process_group_id = child
+        .id()
+        .and_then(|pid| i32::try_from(pid).ok())
+        .ok_or_else(|| "sidecar exited before process group registration".to_string())?;
+    #[cfg(windows)]
+    let job = match windows_job::WindowsJob::assign(&child) {
+        Ok(job) => Some(job),
+        Err(error) => {
+            // Some enterprise launchers place the app in a restrictive Job
+            // Object that rejects nested assignment. The explicit Tauri and
+            // immediate-parent PID watchers still provide a safe fallback.
+            tracing::warn!("{error}; falling back to parent PID supervision");
+            None
+        }
+    };
+    let handle = SidecarHandle {
+        port,
+        child: Mutex::new(Some(child)),
+        #[cfg(unix)]
+        process_group_id: AtomicI32::new(process_group_id),
+        #[cfg(windows)]
+        job: Mutex::new(job),
+    };
+
+    // 完整 CPython 已由安装器解压，无自解压冷启动；仍保留
+    // 90 秒上限以覆盖低速磁盘上的首次导入和安全软件扫描。
+    let health_url = format!("http://127.0.0.1:{port}/health");
+    let client = match reqwest::Client::builder()
+        .timeout(Duration::from_millis(500))
+        .build()
+    {
+        Ok(client) => client,
+        Err(error) => {
+            handle.kill().await;
+            return Err(error.to_string());
+        }
+    };
+
+    for _ in 0..450u16 {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        if let Ok(resp) = client.get(&health_url).send().await {
+            if resp.status().is_success() {
+                tracing::info!("sidecar ready on port {port}");
+                return Ok(handle);
+            }
+        }
+    }
+
+    handle.kill().await;
+    Err(format!(
+        "sidecar failed to start within 90 seconds (port {port})"
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preferred_paths_precede_and_deduplicate_inherited_path() {
+        let inherited =
+            std::env::join_paths([PathBuf::from("/usr/local/bin"), PathBuf::from("/usr/bin")])
+                .expect("valid test path");
+        let result = prepend_paths(
+            &[
+                PathBuf::from("/Library/TeX/texbin"),
+                PathBuf::from("/usr/local/bin"),
+            ],
+            Some(inherited),
+        );
+        assert_eq!(
+            std::env::split_paths(&result).collect::<Vec<_>>(),
+            vec![
+                PathBuf::from("/Library/TeX/texbin"),
+                PathBuf::from("/usr/local/bin"),
+                PathBuf::from("/usr/bin")
+            ],
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn repeated_restart_terminates_every_unix_process_group() {
+        for _ in 0..20 {
+            let mut command = Command::new("sh");
+            command
+                .arg("-c")
+                .arg("sleep 30 & wait")
+                .process_group(0)
+                .kill_on_drop(true);
+            let child = command.spawn().expect("spawn isolated test process group");
+            let process_group_id = child.id().expect("child pid") as i32;
+            let handle = SidecarHandle {
+                port: 0,
+                child: Mutex::new(Some(child)),
+                process_group_id: AtomicI32::new(process_group_id),
+            };
+
+            tokio::time::sleep(Duration::from_millis(25)).await;
+            handle.kill().await;
+
+            let group_exists = unsafe { libc::kill(-process_group_id, 0) } == 0;
+            assert!(!group_exists, "sidecar process group should be gone");
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn dropping_handle_terminates_exit_requested_process_group() {
+        let mut command = Command::new("sh");
+        command
+            .arg("-c")
+            .arg("sleep 30 & wait")
+            .process_group(0)
+            .kill_on_drop(true);
+        let child = command.spawn().expect("spawn isolated test process group");
+        let process_group_id = child.id().expect("child pid") as i32;
+        let handle = SidecarHandle {
+            port: 0,
+            child: Mutex::new(Some(child)),
+            process_group_id: AtomicI32::new(process_group_id),
+        };
+
+        tokio::time::sleep(Duration::from_millis(25)).await;
+        drop(handle);
+        tokio::time::sleep(Duration::from_millis(25)).await;
+
+        let group_exists = unsafe { libc::kill(-process_group_id, 0) } == 0;
+        assert!(
+            !group_exists,
+            "dropped sidecar process group should be gone"
+        );
+    }
+}

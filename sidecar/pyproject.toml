@@ -1,0 +1,48 @@
+[project]
+name = "inknote-agent"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.110",
+    "uvicorn[standard]>=0.29",
+    "pydantic-settings>=2.0",
+    "langchain-core>=0.2",
+    "langchain-openai>=0.1",
+    "langchain-anthropic>=0.1",
+    "langchain-google-genai>=1.0",
+    "scrapling>=0.2",
+    "curl_cffi>=0.7",
+    "browserforge>=1.0",
+    "patchright>=1.0",
+    "msgspec>=0.18",
+    "playwright>=1.44",
+    "trafilatura>=2.0",
+    "markdownify>=0.12",
+    "ebooklib>=0.18",
+    "pypdf>=4.0",
+    "python-docx>=1.1",
+    "openpyxl>=3.1",
+    "python-pptx>=0.6",
+    "lancedb>=0.6",
+    "fastembed>=0.3",
+    "ddgs>=9.0",
+    "tavily-python>=0.3",
+    "langgraph>=0.2",
+    "libzim>=3.10",
+    "ladybug>=0.18",
+    "langchain-deepseek>=1.0",
+]
+
+[project.optional-dependencies]
+# 推理求解器（按需安装，走 /solvers/install 端点）
+solvers = ["z3-solver>=4.13", "ortools>=9.10"]
+
+[dependency-groups]
+dev = ["pytest>=8", "pyinstaller>=6.0"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["inknote_agent"]

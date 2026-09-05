@@ -1,0 +1,23 @@
+[workspace]
+members = [
+    "src-tauri",
+    "crates/inknote-core",
+    "crates/inknote-storage",
+    "crates/inknote-ingestion",
+    "crates/inknote-agent",
+]
+resolver = "2"
+
+[workspace.dependencies]
+serde       = { version = "1", features = ["derive"] }
+serde_json  = "1"
+tokio       = { version = "1", features = ["full"] }
+anyhow      = "1"
+thiserror   = "2"
+tracing     = "0.1"
+chrono      = { version = "0.4", features = ["serde"] }
+
+inknote-core      = { path = "crates/inknote-core" }
+inknote-storage   = { path = "crates/inknote-storage" }
+inknote-ingestion = { path = "crates/inknote-ingestion" }
+inknote-agent     = { path = "crates/inknote-agent" }

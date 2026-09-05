@@ -1,0 +1,54 @@
+# Rust
+target/
+Cargo.lock
+
+# Node
+node_modules/
+ui/node_modules/
+.pnpm-store/
+
+# Frontend build
+ui/dist/
+ui/.vite/
+
+# Tauri
+src-tauri/target/
+src-tauri/WixTools/
+
+# OS
+.DS_Store
+*.swp
+
+# Env
+.env
+.env.local
+src-tauri/.runtime-manifest-dev.env
+src-tauri/.runtime-manifest-dev.json
+src-tauri/.runtime-manifest-dev.unsigned.json
+src-tauri/resources/runtime/
+!src-tauri/resources/
+!src-tauri/resources/runtime/
+src-tauri/resources/runtime/*
+!src-tauri/resources/runtime/.gitkeep
+!src-tauri/resources/runtime/placeholder.txt
+src-tauri/resources/sidecar/
+!src-tauri/resources/sidecar/
+src-tauri/resources/sidecar/*
+!src-tauri/resources/sidecar/.gitkeep
+
+# Python
+.venv/
+**/__pycache__/
+*.pyc
+*.pyo
+.build/
+dist/
+
+# Logs
+*.log
+# Claude Code local settings
+.claude/settings.local.json
+.playwright-cli/
+target-agent-check/
+.tuicode/
+.inknote/

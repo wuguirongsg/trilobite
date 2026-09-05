@@ -1,0 +1,270 @@
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeSet, HashMap};
+use std::path::PathBuf;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AppConfig {
+    pub notes_dir: PathBuf,
+    pub language: String,
+    #[serde(default = "default_theme")]
+    pub theme: String,
+    pub auto_push: bool,
+    pub push_interval_minutes: u32,
+    /// 自动本地提交间隔（分钟），0 表示禁用
+    #[serde(default = "default_auto_commit_interval")]
+    pub auto_commit_interval_minutes: u32,
+    /// 自动推送间隔（分钟），0 表示禁用
+    #[serde(default = "default_auto_push_interval")]
+    pub auto_push_interval_minutes: u32,
+    pub git: GitConfig,
+    pub llm: LlmConfig,
+    /// 各 Provider 的非敏感配置。API Key 始终只存系统安全存储。
+    #[serde(default)]
+    pub llm_profiles: HashMap<String, LlmProfile>,
+    /// 图片生成配置（非敏感部分；API Key 存 Keychain）
+    #[serde(default)]
+    pub image_generation: ImageGenerationConfig,
+    /// 图片识别（Vision）配置：主模型不支持视觉时，用独立模型理解附件图片
+    #[serde(default)]
+    pub vision: VisionConfig,
+    /// 搜索引擎配置（非敏感部分；API Key 存 Keychain）
+    #[serde(default)]
+    pub search: SearchConfig,
+    /// 科学数据分析工具（pandas/numpy/matplotlib），默认关闭
+    #[serde(default)]
+    pub science_enabled: bool,
+    /// 推理求解器（z3-solver / ortools），默认关闭；按需在 Settings 中安装
+    #[serde(default)]
+    pub solvers_enabled: bool,
+    /// Agent 单轮最大工具调用次数（full 档）；tiny/light 仍有更低硬顶
+    #[serde(default = "default_max_tool_rounds")]
+    pub max_tool_rounds: u32,
+    /// Agent 任务结束前复盘（对照用户目标是否完成）；默认开启
+    #[serde(default = "default_true")]
+    pub reflection_before_save: bool,
+    /// 已保存 API Key 的 provider 标记。这里只存 provider 名，不存密钥内容。
+    #[serde(default)]
+    pub api_key_providers: BTreeSet<String>,
+}
+
+fn default_theme() -> String {
+    "system".into()
+}
+fn default_auto_commit_interval() -> u32 {
+    10
+}
+fn default_auto_push_interval() -> u32 {
+    30
+}
+fn default_max_tool_rounds() -> u32 {
+    24
+}
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GitConfig {
+    pub remote: String,
+    pub branch: String,
+    pub commit_message_template: String,
+    /// SSH 私钥文件路径（SSH 认证时使用），None 表示使用 SSH agent
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ssh_key_path: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LlmConfig {
+    pub provider: String,
+    pub model: String,
+    /// 读取 API Key 的环境变量名（Keychain 优先，此为回退）
+    pub api_key_env: String,
+    /// 自定义 API endpoint（OpenAI 兼容的国内服务商需要填写）
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub base_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LlmProfile {
+    pub model: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub base_url: Option<String>,
+    /// Provider 默认值，或 none/auto/minimal/low/medium/high/xhigh/max。
+    #[serde(default = "default_reasoning_effort")]
+    pub reasoning_effort: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_output_tokens: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub temperature: Option<f32>,
+}
+
+pub fn default_reasoning_effort() -> String {
+    "provider_default".into()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ImageGenerationConfig {
+    #[serde(default = "default_image_provider")]
+    pub provider: String,
+    #[serde(default = "default_image_model")]
+    pub model: String,
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub base_url: Option<String>,
+    #[serde(default = "default_image_size")]
+    pub size: String,
+    #[serde(default = "default_image_quality")]
+    pub quality: String,
+}
+
+fn default_image_provider() -> String {
+    "gemini".into()
+}
+fn default_image_model() -> String {
+    "gemini-3.1-flash-image".into()
+}
+fn default_image_size() -> String {
+    "1K".into()
+}
+fn default_image_quality() -> String {
+    "auto".into()
+}
+
+impl Default for ImageGenerationConfig {
+    fn default() -> Self {
+        ImageGenerationConfig {
+            provider: default_image_provider(),
+            model: default_image_model(),
+            base_url: Some("https://generativelanguage.googleapis.com/v1beta".into()),
+            size: default_image_size(),
+            quality: default_image_quality(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VisionConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default = "default_vision_provider")]
+    pub provider: String,
+    #[serde(default = "default_vision_model")]
+    pub model: String,
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub base_url: Option<String>,
+}
+
+fn default_vision_provider() -> String {
+    "gemini".into()
+}
+fn default_vision_model() -> String {
+    "gemini-2.5-flash".into()
+}
+
+impl Default for VisionConfig {
+    fn default() -> Self {
+        VisionConfig {
+            enabled: false,
+            provider: default_vision_provider(),
+            model: default_vision_model(),
+            base_url: None,
+        }
+    }
+}
+
+/// 搜索引擎非敏感配置（API Key 只存 Keychain，不在此结构体中）
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SearchConfig {
+    /// 优先使用的引擎（tavily/serper/google/bing/baidu/duckduckgo）
+    #[serde(default = "default_search_engine")]
+    pub engine: String,
+    /// Google Custom Search Engine ID（非敏感，可存配置文件）
+    #[serde(default)]
+    pub google_cse_id: String,
+}
+
+fn default_search_engine() -> String {
+    "duckduckgo".into()
+}
+
+impl Default for SearchConfig {
+    fn default() -> Self {
+        SearchConfig {
+            engine: default_search_engine(),
+            google_cse_id: String::new(),
+        }
+    }
+}
+
+impl Default for AppConfig {
+    fn default() -> Self {
+        AppConfig {
+            notes_dir: dirs_next_default(),
+            language: "zh-CN".into(),
+            theme: "system".into(),
+            auto_push: false,
+            push_interval_minutes: 30,
+            auto_commit_interval_minutes: 10,
+            auto_push_interval_minutes: 30,
+            git: GitConfig {
+                remote: "origin".into(),
+                branch: "main".into(),
+                commit_message_template: "chore: auto-save {date} {count} notes".into(),
+                ssh_key_path: None,
+            },
+            llm: LlmConfig {
+                provider: "anthropic".into(),
+                model: "claude-sonnet-4-6".into(),
+                api_key_env: "ANTHROPIC_API_KEY".into(),
+                base_url: None,
+            },
+            llm_profiles: HashMap::new(),
+            image_generation: ImageGenerationConfig::default(),
+            vision: VisionConfig::default(),
+            search: SearchConfig::default(),
+            api_key_providers: BTreeSet::new(),
+            science_enabled: false,
+            solvers_enabled: false,
+            max_tool_rounds: default_max_tool_rounds(),
+            reflection_before_save: true,
+        }
+    }
+}
+
+fn dirs_next_default() -> PathBuf {
+    std::env::var("HOME")
+        .map(|h| PathBuf::from(h).join("notes"))
+        .unwrap_or_else(|_| PathBuf::from("notes"))
+}
+
+impl AppConfig {
+    pub fn load(path: &std::path::Path) -> Self {
+        std::fs::read_to_string(path)
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save(&self, path: &std::path::Path) -> Result<(), String> {
+        let json = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
+        std::fs::write(path, json).map_err(|e| e.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::LlmProfile;
+
+    #[test]
+    fn old_llm_profile_uses_inference_defaults() {
+        let profile: LlmProfile = serde_json::from_str(
+            r#"{"model":"gpt-4o-mini","base_url":"https://api.openai.com/v1"}"#,
+        )
+        .expect("legacy profile should remain readable");
+
+        assert_eq!(profile.reasoning_effort, "provider_default");
+        assert_eq!(profile.max_output_tokens, None);
+        assert_eq!(profile.temperature, None);
+    }
+}

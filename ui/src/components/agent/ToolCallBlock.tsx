@@ -1,0 +1,79 @@
+import { Bot, ChevronDown } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useT } from "../../i18n";
+import { AnimatedEllipsis } from "./AnimatedEllipsis";
+import { TOOL_ACTION_KEYS, TOOL_ICONS } from "./toolMeta";
+import type { ToolCall } from "./types";
+
+// ── 可折叠工具调用块 ──────────────────────────────────────────
+
+export function ToolCallBlock({ tc }: { tc: ToolCall }) {
+  const t = useT();
+  const [expanded, setExpanded] = useState(tc.status === "running");
+
+  useEffect(() => {
+    if (tc.status === "running") setExpanded(true);
+    if (tc.status === "done") {
+      const t = setTimeout(() => setExpanded(false), 800);
+      return () => clearTimeout(t);
+    }
+  }, [tc.status]);
+
+  const Icon = TOOL_ICONS[tc.name] ?? Bot;
+  const isDone = tc.status === "done";
+  const actionKey = TOOL_ACTION_KEYS[tc.name];
+  const action = actionKey ? t(actionKey) : tc.name;
+  const description = t(isDone ? "agent.tools.completed_description" : "agent.tools.running_description", {
+    action,
+  });
+
+  return (
+    <div className="rounded-md border border-outline-variant/20 bg-surface-container/70 text-xs overflow-hidden">
+      <button
+        onClick={() => setExpanded((v) => !v)}
+        title={tc.name}
+        className="w-full flex items-center gap-2 px-3 py-2 hover:bg-surface-container transition-colors text-left"
+      >
+        <Icon size={11} className="text-primary/70 flex-shrink-0" />
+        <span className="font-mono text-[10px] text-on-surface-variant/50 shrink-0">{tc.name}</span>
+        <span className="flex-1 text-on-surface-variant/80 truncate">{description}</span>
+        {isDone ? (
+          <span className="text-[9px] px-1.5 py-0.5 rounded bg-success/10 text-success font-medium tracking-wide">
+            {t("agent.tools.done")}
+          </span>
+        ) : (
+          <AnimatedEllipsis />
+        )}
+        <ChevronDown
+          size={11}
+          className={`text-on-surface-variant/40 transition-transform duration-200 ${expanded ? "rotate-180" : ""}`}
+        />
+      </button>
+
+      {expanded && (
+        <div className="border-t border-outline-variant/15 px-3 pb-2.5 pt-2 space-y-2">
+          {Object.keys(tc.input ?? {}).length > 0 && (
+            <div>
+              <div className="text-[9px] font-medium tracking-widest text-on-surface-variant/35 mb-1">
+                {t("agent.tools.input")}
+              </div>
+              <pre className="bg-surface-container-low rounded p-2 text-[10px] leading-relaxed text-on-surface/70 overflow-x-auto whitespace-pre-wrap break-all max-h-32">
+                {JSON.stringify(tc.input ?? {}, null, 2)}
+              </pre>
+            </div>
+          )}
+          {tc.output !== undefined && (
+            <div>
+              <div className="text-[9px] font-medium tracking-widest text-on-surface-variant/35 mb-1">
+                {t("agent.tools.output")}
+              </div>
+              <div className="text-[11px] leading-relaxed text-on-surface/80 whitespace-pre-wrap break-words max-h-48 overflow-y-auto">
+                {tc.output}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

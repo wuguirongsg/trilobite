@@ -1,0 +1,21 @@
+/* 白板工具光标：选择工具用箭头，抓手用 grab；空格临时平移时恢复手型 */
+.x6-graph[data-wb-tool="select"] {
+  cursor: default !important;
+}
+
+.x6-graph[data-wb-tool="select"].x6-graph-pannable {
+  cursor: grab !important;
+}
+
+.x6-graph[data-wb-tool="select"].x6-graph-panning {
+  cursor: grabbing !important;
+}
+
+.x6-graph[data-wb-tool="pan"],
+.x6-graph[data-wb-tool="pan"].x6-graph-pannable {
+  cursor: grab !important;
+}
+
+.x6-graph[data-wb-tool="pan"].x6-graph-panning {
+  cursor: grabbing !important;
+}

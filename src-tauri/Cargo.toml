@@ -1,0 +1,60 @@
+[package]
+name    = "inknote-tauri"
+version = "0.1.0"
+edition = "2021"
+default-run = "inknote-tauri"
+
+[lib]
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[dependencies]
+tauri            = { version = "2", features = ["protocol-asset", "tray-icon"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-shell  = "2"
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-clipboard-manager = "2"
+serde            = { workspace = true }
+serde_json       = { workspace = true }
+serde_yaml       = "0.9"
+tokio            = { workspace = true }
+anyhow           = { workspace = true }
+tracing          = { workspace = true }
+chrono           = { workspace = true }
+inknote-core      = { workspace = true }
+inknote-storage   = { workspace = true }
+inknote-ingestion = { workspace = true }
+inknote-agent     = { workspace = true }
+keyring           = { version = "3", features = ["apple-native", "windows-native"] }
+reqwest           = { version = "0.12", features = ["json"] }
+axum              = "0.7"
+base64            = "0.22"
+sha2              = "0.10"
+ring              = "0.17"
+comrak            = "0.28"
+zip               = "2"
+tar               = "0.4"
+flate2            = "1"
+docx-rs           = "0.4"
+image             = "0.25"
+pdf-extract       = "0.12"
+quick-xml         = { version = "0.37", features = ["serialize"] }
+rusqlite          = { version = "0.31", features = ["bundled"] }
+uuid              = { version = "1", features = ["v4"] }
+csv               = "1.3"
+encoding_rs       = "0.8"
+libc              = "0.2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", features = ["NSFontManager"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+] }
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
