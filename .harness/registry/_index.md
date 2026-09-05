@@ -15,4 +15,6 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-05 22:28] FIX 修复项目级 Codex/HarnessKit 接线：标准配置文件名、Hook schema、脚本路径、环境注入及 AGENTS 兜底协议
+
 [初始化日期] DECISION 项目 harness 初始化，建立 Session 协议框架 → decisions/init.md

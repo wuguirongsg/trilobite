@@ -21,10 +21,10 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 已知约束与坑
 
+- [2026-09-05] Codex 项目 Hook 必须使用 `.codex/config.toml` 与 `.codex/hooks.json`，JSON 包含顶层 `hooks`，首次加载或内容变化后还需在 `/hooks` 中信任。
 - 新自主能力必须旁路接入，不阻塞现有 `/chat`。
 - 文档和 UI 必须区分 implemented、experimental、planned，不得展示虚假自主状态。
 - 路径与持久化状态不能依赖当前工作目录。
 - 主动外部观察必须归属于明确问题、预算和停止条件。
 - Git 只能回退代码，不能撤销消息、交易、删除等外部副作用。
 - 迁移期保留 `inknote_agent` 包名及旧产品域；删除前必须先画清依赖并验证替代入口。
-
