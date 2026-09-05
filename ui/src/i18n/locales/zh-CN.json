@@ -400,6 +400,35 @@
     "project_capability_tiny": "当前模型仅支持项目只读（地图与小批量正文），不能提交提案或更新任务状态。",
     "project_capability_light": "当前模型可读写已委派任务状态；复杂批量变更提案默认关闭。"
   },
+  "autonomy": {
+    "chat_tab": "对话",
+    "autonomy_tab": "自主",
+    "unavailable": "自主状态不可用",
+    "unavailable_desc": "Sidecar 尚未启动或无法读取自主状态。",
+    "loading": "正在读取自主运行状态…",
+    "reconnect": "重新连接",
+    "observe_mode": "观察模式",
+    "observe_mode_desc": "正在记录和评分事件，不会自动唤醒 Agent 或执行候选目标。",
+    "refresh": "刷新自主状态",
+    "candidates": "探索候选",
+    "seen_topics": "已见事件主题",
+    "drives": "驱动状态",
+    "no_candidates": "当前没有越过阈值的探索候选",
+    "activation": "激活 {{value}}%",
+    "information_gain": "信息增益 {{value}}%",
+    "recent_activity": "最近活动",
+    "no_activity": "尚无事件记录",
+    "never_active": "尚无活动",
+    "open_center": "打开自主探索控制中心",
+    "drive": {
+      "uncertainty": "不确定性",
+      "contradiction": "矛盾",
+      "staleness": "陈旧信息",
+      "unfinished": "未完成张力",
+      "failure": "失败压力",
+      "opportunity": "机会"
+    }
+  },
   "git": {
     "title": "Git Dashboard",
     "branch": "分支",

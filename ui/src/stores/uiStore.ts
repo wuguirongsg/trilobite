@@ -8,6 +8,7 @@ import type { GitStatus, SyncResult } from "../types";
 export type AppView = "workspace" | "gallery" | "projects" | "agent" | "capture" | "git" | "settings";
 export type GallerySection = "notes" | "knowledge" | "resources" | "databases";
 export type RightPanelMode = "outline" | "minimap" | "history" | "graph";
+export type AgentPanelMode = "chat" | "autonomy";
 
 export type EncryptionDialogMode = "encrypt" | "unlock" | "decrypt";
 
@@ -33,6 +34,7 @@ interface UiStore {
   isReplayingHistory: boolean;
   sidebarPinned: boolean;
   agentPanelOpen: boolean;
+  agentPanelMode: AgentPanelMode;
   rightPanelOpen: boolean;
   rightPanelMode: RightPanelMode;
   gitStatus: GitStatus | null;
@@ -55,6 +57,8 @@ interface UiStore {
   canGoForward: () => boolean;
   openKnowledgeGallery: (bookId?: string | null) => void;
   openAgentPanel: () => void;
+  openAutonomyPanel: () => void;
+  setAgentPanelMode: (mode: AgentPanelMode) => void;
   toggleSidebarPinned: () => void;
   toggleAgentPanel: () => void;
   toggleRightPanel: () => void;
@@ -89,6 +93,7 @@ export const useUiStore = create<UiStore>((set, get) => ({
   isReplayingHistory: false,
   sidebarPinned: localStorage.getItem("inknote-sidebar-pinned") !== "false",
   agentPanelOpen: false,
+  agentPanelMode: "chat",
   rightPanelOpen: false,
   rightPanelMode: "outline",
   gitStatus: null,
@@ -214,6 +219,8 @@ export const useUiStore = create<UiStore>((set, get) => ({
   canGoBack: () => get().navPointer > 0,
   canGoForward: () => get().navPointer < get().navHistory.length - 1,
   openAgentPanel: () => set({ agentPanelOpen: true }),
+  openAutonomyPanel: () => set({ agentPanelOpen: true, agentPanelMode: "autonomy" }),
+  setAgentPanelMode: (mode) => set({ agentPanelMode: mode }),
   toggleSidebarPinned: () => set((state) => {
     const sidebarPinned = !state.sidebarPinned;
     localStorage.setItem("inknote-sidebar-pinned", String(sidebarPinned));

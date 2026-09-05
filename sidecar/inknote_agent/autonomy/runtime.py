@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import threading
+from collections import deque
 from pathlib import Path
 from typing import Any
 
@@ -61,7 +62,26 @@ class AutonomyRuntime:
                 ],
                 "seen_event_keys": len(state.seen_counts),
                 "last_updated_at": state.last_updated_at,
+                "recent_events": self._load_recent_events(),
             }
+
+    def _load_recent_events(self, limit: int = 20) -> list[dict[str, Any]]:
+        """Return a bounded audit tail without loading an unbounded event log."""
+        if not self.events_path.exists():
+            return []
+        items: deque[dict[str, Any]] = deque(maxlen=max(1, limit))
+        try:
+            with self.events_path.open("r", encoding="utf-8") as handle:
+                for line in handle:
+                    try:
+                        item = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    if isinstance(item, dict):
+                        items.append(item)
+        except OSError:
+            return []
+        return list(reversed(items))
 
     def _load_state(self) -> ReflexState:
         if not self.state_path.exists():

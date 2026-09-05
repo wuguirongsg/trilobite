@@ -1,7 +1,7 @@
 {
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
   "_project": "Trilobite",
-  "_sprint": "Generation 0 · 工作区文件化",
+  "_sprint": "Generation 0 → Generation 1 · 最小自主探索闭环",
   "_updated": "2026-09-05",
   "features": [
     {
@@ -43,6 +43,55 @@
       "id": "feat-agent-file-prompts",
       "description": "系统提示、复盘、@ 引用拦截和设置页 action i18n 改为文件工具",
       "passes": true
+    },
+    {
+      "id": "feat-autonomy-control-center",
+      "description": "自主状态可观测：Runtime 对话/自主双模式、真实底部状态、驱动/候选/最近事件只读面板",
+      "acceptance": "sidecar 离线明确显示 OFFLINE；observe-only 候选不显示为执行中；点击底部状态可打开自主面板",
+      "depends_on": [],
+      "passes": true
+    },
+    {
+      "id": "feat-autonomy-goal-agenda",
+      "description": "结构化 GoalSeed 与自主议程：证据、价值、预算、停止条件、合并去重和生命周期操作",
+      "acceptance": "相同问题只形成一个可解释目标，用户能暂停、忽略和继续，重启后目标仍存在",
+      "depends_on": ["feat-autonomy-control-center"],
+      "passes": false
+    },
+    {
+      "id": "feat-autonomy-scheduler",
+      "description": "后台调度与时间连续性：drive tick、到期扫描、并发上限、全局暂停和跨重启恢复",
+      "acceptance": "没有聊天消息时可按 next_check_at 唤醒；重启后不会遗漏或重复唤醒",
+      "depends_on": ["feat-autonomy-goal-agenda"],
+      "passes": false
+    },
+    {
+      "id": "feat-autonomy-test-sensor",
+      "description": "第一只真实传感器：以结构化退出码和日志引用接入测试/进程失败事件",
+      "acceptance": "真实测试失败无需用户发送聊天消息即可进入反射引擎并形成单一议程项",
+      "depends_on": ["feat-autonomy-scheduler"],
+      "passes": false
+    },
+    {
+      "id": "feat-autonomy-bounded-observation",
+      "description": "受预算的最小主动观察：读取日志、检查相关 diff、运行一次白名单目标测试",
+      "acceptance": "测试失败可完成一次只读、有限、可暂停的调查，并在预算或停止条件满足时结束",
+      "depends_on": ["feat-autonomy-test-sensor"],
+      "passes": false
+    },
+    {
+      "id": "feat-autonomy-outcome-feedback",
+      "description": "Outcome 与反馈：证据、置信度变化、目标推进、下一检查、用户注意力和采纳反馈",
+      "acceptance": "探索结果会更新后续目标与唤醒；只有高价值结果或待决事项进入聊天",
+      "depends_on": ["feat-autonomy-bounded-observation"],
+      "passes": false
+    },
+    {
+      "id": "feat-autonomy-long-run-hardening",
+      "description": "长期运行硬化：日志保留、状态损坏恢复、循环检测、资源指标和虚拟时间回放",
+      "acceptance": "通过 24 小时虚拟回放，重启、重复事件和损坏状态不会导致失忆、重复通知或无限调用",
+      "depends_on": ["feat-autonomy-outcome-feedback"],
+      "passes": false
     }
   ]
 }

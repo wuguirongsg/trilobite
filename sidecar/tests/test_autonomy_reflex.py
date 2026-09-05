@@ -66,3 +66,23 @@ def test_runtime_persists_state_and_events(tmp_path) -> None:
     assert runtime.events_path.exists()
     assert restored.snapshot()["seen_event_keys"] == 1
     assert restored.snapshot()["drives"]["unfinished"] > 0
+    assert restored.snapshot()["recent_events"][0]["summary"] == "missing capability"
+
+
+def test_runtime_recent_events_are_newest_first_and_bounded(tmp_path) -> None:
+    runtime = AutonomyRuntime(tmp_path)
+    for index in range(25):
+        runtime.ingest(
+            PerceptEvent(
+                source="test",
+                kind="tool_result",
+                summary=f"event-{index}",
+                dedupe_key=f"event-{index}",
+            )
+        )
+
+    recent = runtime.snapshot()["recent_events"]
+
+    assert len(recent) == 20
+    assert recent[0]["summary"] == "event-24"
+    assert recent[-1]["summary"] == "event-5"

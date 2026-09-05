@@ -46,6 +46,7 @@ import { MessageBubble } from "./agent/MessageBubble";
 import { isNearScrollBottom } from "./agent/autoScroll";
 import { applyDeepAnalysisEvent } from "./agent/deepAnalysis";
 import { HistoryPanel } from "./agent/HistoryPanel";
+import { AutonomyDashboard } from "./agent/AutonomyDashboard";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { NoteMentionPicker } from "./agent/NoteMentionPicker";
@@ -181,7 +182,7 @@ function useAgentPanelWidth() {
 }
 
 export default function AgentPanel({ fullPage = false }: { fullPage?: boolean }) {
-  const { toggleAgentPanel, setView } = useUiStore();
+  const { toggleAgentPanel, setView, agentPanelMode, setAgentPanelMode } = useUiStore();
   const { width, onResizeStart } = useAgentPanelWidth();
   const t = useT();
   const projectScope = useProjectAgentStore((s) => s.scope);
@@ -1191,24 +1192,28 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
           </span>
         </div>
         <div className="flex items-center gap-0.5">
-          <button
-            onClick={() => setShowHistory((v) => !v)}
-            className={`p-2 rounded-lg transition-colors ${
-              showHistory
-                ? "bg-primary/10 text-primary"
-                : "hover:bg-surface-container text-on-surface-variant/40 hover:text-primary"
-            }`}
-            title={t("agent.history")}
-          >
-            <Clock size={14} />
-          </button>
-          <button
-            onClick={handleNewConversation}
-            className="p-2 rounded-lg hover:bg-surface-container text-on-surface-variant/40 hover:text-primary transition-colors"
-            title={t("agent.new_chat")}
-          >
-            <SquarePen size={14} />
-          </button>
+          {agentPanelMode === "chat" && (
+            <>
+              <button
+                onClick={() => setShowHistory((v) => !v)}
+                className={`p-2 rounded-lg transition-colors ${
+                  showHistory
+                    ? "bg-primary/10 text-primary"
+                    : "hover:bg-surface-container text-on-surface-variant/40 hover:text-primary"
+                }`}
+                title={t("agent.history")}
+              >
+                <Clock size={14} />
+              </button>
+              <button
+                onClick={handleNewConversation}
+                className="p-2 rounded-lg hover:bg-surface-container text-on-surface-variant/40 hover:text-primary transition-colors"
+                title={t("agent.new_chat")}
+              >
+                <SquarePen size={14} />
+              </button>
+            </>
+          )}
           <button
             onClick={() => setView("settings")}
             className="p-2 rounded-lg hover:bg-surface-container text-on-surface-variant/40 hover:text-primary transition-colors"
@@ -1227,8 +1232,26 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
         </div>
       </div>
 
+      {!fullPage && (
+        <div className="flex h-9 flex-shrink-0 items-center gap-1 border-b border-outline-variant/20 bg-surface px-3">
+          <button
+            type="button"
+            onClick={() => setAgentPanelMode("chat")}
+            className={`flex-1 rounded-md px-2 py-1 text-2xs font-medium transition-colors ${agentPanelMode === "chat" ? "bg-primary/10 text-primary" : "text-on-surface-variant/55 hover:bg-surface-container"}`}
+          >
+            {t("autonomy.chat_tab")}
+          </button>
+          <button
+            type="button"
+            onClick={() => { setShowHistory(false); setAgentPanelMode("autonomy"); }}
+            className={`flex-1 rounded-md px-2 py-1 text-2xs font-medium transition-colors ${agentPanelMode === "autonomy" ? "bg-primary/10 text-primary" : "text-on-surface-variant/55 hover:bg-surface-container"}`}
+          >
+            {t("autonomy.autonomy_tab")}
+          </button>
+        </div>
+      )}
 
-      {projectScope && (
+      {projectScope && (fullPage || agentPanelMode === "chat") && (
         <div className="flex-shrink-0 border-b border-outline-variant/15 bg-primary/5 px-4 py-3">
           <div className="flex items-center justify-between gap-2">
             <div className="text-2xs font-medium text-primary">{t("agent.project_scope")}</div>
@@ -1262,42 +1285,48 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
         </div>
       )}
 
-      {/* 消息区 + 历史面板（相对定位容器） */}
+      {/* 对话或自主控制中心 */}
       <div className="flex-1 relative overflow-hidden bg-background bg-cyber-grid">
-        <div
-          ref={messageScrollRef}
-          onScroll={handleMessageScroll}
-          onWheel={handleMessageWheel}
-          className="absolute inset-0 overflow-y-auto p-4 space-y-3.5 cyber-scrollbar"
-        >
-          {messages.map((msg, i) => (
-            <MessageBubble key={i} msg={msg} />
-          ))}
-        </div>
+        {agentPanelMode === "autonomy" && !fullPage ? (
+          <AutonomyDashboard />
+        ) : (
+          <>
+            <div
+              ref={messageScrollRef}
+              onScroll={handleMessageScroll}
+              onWheel={handleMessageWheel}
+              className="absolute inset-0 overflow-y-auto p-4 space-y-3.5 cyber-scrollbar"
+            >
+              {messages.map((msg, i) => (
+                <MessageBubble key={i} msg={msg} />
+              ))}
+            </div>
 
-        {showJumpToLatest && !showHistory && (
-          <button
-            type="button"
-            onClick={() => scrollToLatest()}
-            className="absolute bottom-3 left-1/2 z-10 -translate-x-1/2 flex items-center gap-1.5 rounded-full border border-outline-variant/25 bg-surface px-3 py-1.5 text-2xs font-medium text-on-surface-variant shadow-md hover:bg-surface-container"
-          >
-            <ArrowDown size={13} />
-            {t("agent.jump_to_latest")}
-          </button>
-        )}
+            {showJumpToLatest && !showHistory && (
+              <button
+                type="button"
+                onClick={() => scrollToLatest()}
+                className="absolute bottom-3 left-1/2 z-10 -translate-x-1/2 flex items-center gap-1.5 rounded-full border border-outline-variant/25 bg-surface px-3 py-1.5 text-2xs font-medium text-on-surface-variant shadow-md hover:bg-surface-container"
+              >
+                <ArrowDown size={13} />
+                {t("agent.jump_to_latest")}
+              </button>
+            )}
 
-        {showHistory && (
-          <HistoryPanel
-            currentId={convId}
-            onSelect={handleSelectHistory}
-            onDelete={handleDeleteHistory}
-            onClose={() => setShowHistory(false)}
-          />
+            {showHistory && (
+              <HistoryPanel
+                currentId={convId}
+                onSelect={handleSelectHistory}
+                onDelete={handleDeleteHistory}
+                onClose={() => setShowHistory(false)}
+              />
+            )}
+          </>
         )}
       </div>
 
       {/* Input */}
-      <div className="p-4 bg-surface border-t border-outline-variant/20 flex-shrink-0">
+      {(agentPanelMode === "chat" || fullPage) && <div className="p-4 bg-surface border-t border-outline-variant/20 flex-shrink-0">
         <div className="relative" {...dragHandlers}>
           <ProjectAgentPicker />
           <ProjectCapabilityHint model={activeLlm?.model} />
@@ -1416,7 +1445,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
             </button>
           )}
         </div>
-      </div>
+      </div>}
     </aside>
     </>
   );

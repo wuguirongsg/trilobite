@@ -400,6 +400,35 @@
     "project_capability_tiny": "This model only supports project read-only tools (map and small batch reads). Proposals and task status updates are unavailable.",
     "project_capability_light": "This model can update delegated task status. Complex batch change proposals stay off by default."
   },
+  "autonomy": {
+    "chat_tab": "Chat",
+    "autonomy_tab": "Autonomy",
+    "unavailable": "Autonomy status unavailable",
+    "unavailable_desc": "The sidecar has not started or its autonomy state cannot be read.",
+    "loading": "Loading autonomy state…",
+    "reconnect": "Reconnect",
+    "observe_mode": "Observe only",
+    "observe_mode_desc": "Events are recorded and scored, but candidates cannot wake the Agent or execute automatically.",
+    "refresh": "Refresh autonomy state",
+    "candidates": "Exploration candidates",
+    "seen_topics": "Observed event topics",
+    "drives": "Drive state",
+    "no_candidates": "No exploration candidate has crossed the threshold",
+    "activation": "Activation {{value}}%",
+    "information_gain": "Information gain {{value}}%",
+    "recent_activity": "Recent activity",
+    "no_activity": "No events recorded",
+    "never_active": "No activity yet",
+    "open_center": "Open autonomy control center",
+    "drive": {
+      "uncertainty": "Uncertainty",
+      "contradiction": "Contradiction",
+      "staleness": "Staleness",
+      "unfinished": "Unfinished tension",
+      "failure": "Failure pressure",
+      "opportunity": "Opportunity"
+    }
+  },
   "git": {
     "title": "Git Dashboard",
     "branch": "Branch",
