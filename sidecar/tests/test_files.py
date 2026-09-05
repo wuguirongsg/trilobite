@@ -74,3 +74,49 @@ def test_list_dir_rejects_escape(tmp_path, monkeypatch):
     _vault(tmp_path, monkeypatch)
     out = files_mod.list_dir.invoke({"path": ".."})
     assert "invalid path" in out or "不在 vault" in out
+
+
+def test_write_file_uses_host_and_reports_created(tmp_path, monkeypatch):
+    _vault(tmp_path, monkeypatch)
+    monkeypatch.setattr(
+        files_mod.host_client,
+        "write_workspace_file",
+        lambda **kw: {"path": kw["path"], "created": True, "bytes": len(kw["content"].encode())},
+    )
+    out = files_mod.write_file.invoke({"path": "docs/new.md", "content": "hi"})
+    assert "docs/new.md" in out
+    assert "created=true" in out.lower()
+
+
+def test_edit_file_does_not_create_missing(tmp_path, monkeypatch):
+    _vault(tmp_path, monkeypatch)
+    called = {"n": 0}
+
+    def boom(**_kw):
+        called["n"] += 1
+        raise AssertionError("host should not be called")
+
+    monkeypatch.setattr(files_mod.host_client, "write_workspace_file", boom)
+    out = files_mod.edit_file.invoke({"path": "missing.md", "mode": "replace", "content": "x"})
+    assert "write_file" in out
+    assert called["n"] == 0
+
+
+def test_edit_file_str_replace(tmp_path, monkeypatch):
+    root = _vault(tmp_path, monkeypatch)
+    (root / "a.md").write_text("aaa bbb aaa", encoding="utf-8")
+    saved = {}
+
+    def fake_write(*, path, content):
+        saved["content"] = content
+        return {"path": path, "created": False, "bytes": len(content.encode())}
+
+    monkeypatch.setattr(files_mod.host_client, "write_workspace_file", fake_write)
+    out = files_mod.edit_file.invoke({
+        "path": "a.md",
+        "mode": "str_replace",
+        "old_str": "bbb",
+        "new_str": "ccc",
+    })
+    assert saved["content"] == "aaa ccc aaa"
+    assert "updated=true" in out

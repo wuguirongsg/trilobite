@@ -6,6 +6,7 @@ from pathlib import Path
 
 from langchain_core.tools import tool
 
+from inknote_agent.core import host_client
 from inknote_agent.tools.notes import (
     DEFAULT_READ_LIMIT,
     MAX_READ_LIMIT,
@@ -180,3 +181,76 @@ def search_files(query: str, folder: str = "", case_sensitive: bool = False) -> 
         return str(e)
     except Exception as e:
         return f"搜索失败: {e}"
+
+
+@tool
+def write_file(path: str, content: str) -> str:
+    """新建或整文件覆盖 Vault 文本文件。缺失父目录会一并创建。
+
+    path: 相对 Vault 根。content: UTF-8 文本。不做 git / 索引。
+    """
+    try:
+        saved = host_client.write_workspace_file(path=path, content=content)
+        created = bool(saved.get("created"))
+        return (
+            f"已写入：{saved.get('path', path)} created={str(created).lower()} "
+            f"chars={len(content)}"
+        )
+    except ValueError as e:
+        return str(e)
+    except Exception as e:
+        return f"写入失败: {e}"
+
+
+@tool
+def edit_file(
+    path: str,
+    content: str = "",
+    mode: str = "replace",
+    old_str: str = "",
+    new_str: str = "",
+    replace_all: bool = False,
+    anchor: str = "",
+    position: str = "after",
+) -> str:
+    """编辑已存在的 Vault 文本文件。mode=replace|append|str_replace|insert。
+
+    文件不存在时不要改用本工具创建，改用 write_file。
+    """
+    try:
+        target = _safe(path)
+        if not target.exists() or not target.is_file():
+            return "文件不存在，请用 write_file 创建"
+        old = target.read_text(encoding="utf-8")
+        if mode not in {"replace", "append", "str_replace", "insert"}:
+            return f"未知 mode: {mode}（支持 replace|append|str_replace|insert）"
+        hint = None
+        matched = None
+        if mode == "replace":
+            new_body = content
+        elif mode == "append":
+            new_body = (old.rstrip("\n") + "\n\n" + content) if content else old
+        elif mode == "str_replace":
+            new_body, matched = apply_str_replace(
+                old, old_str, new_str, replace_all=replace_all
+            )
+            if matched == 1:
+                hint = compute_hint_next_offset(old, old_str, new_str)
+        else:
+            new_body = apply_insert(old, anchor, content, position=position)
+        saved = host_client.write_workspace_file(path=path, content=new_body)
+        parts = [
+            f"已更新：{saved.get('path', path)}",
+            "updated=true",
+            f"mode={mode}",
+            f"body_chars={len(new_body)}",
+        ]
+        if matched is not None:
+            parts.append(f"matched_count={matched}")
+        if hint is not None:
+            parts.append(f"hint_next_offset={hint}")
+        return " ".join(parts)
+    except ValueError as e:
+        return str(e)
+    except Exception as e:
+        return f"编辑失败: {e}"
