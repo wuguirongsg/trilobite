@@ -53,3 +53,7 @@ dist/
 target-agent-check/
 .tuicode/
 .inknote/
+.trash
+.inknote/search-index/
+.inknote/agent-scratch/
+.inknote/databases/

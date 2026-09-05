@@ -1,11 +1,10 @@
 import { ChevronDown } from "lucide-react";
 import { useEffect, useState } from "react";
-import { FileIcon, FolderIcon, IconThemeProvider } from "react-material-icon-theme";
 import { useFileStore } from "../../stores/fileStore";
-import { useThemeStore } from "../../stores/themeStore";
 import { useUiStore } from "../../stores/uiStore";
 import { useT } from "../../i18n";
 import type { WorkspaceEntry } from "../../types";
+import { FileKindIcon } from "./FileKindIcon";
 
 function TreeNode({ entry, depth }: { entry: WorkspaceEntry; depth: number }) {
   const { childrenByDir, loadDir, openFile, current } = useFileStore();
@@ -33,7 +32,7 @@ function TreeNode({ entry, depth }: { entry: WorkspaceEntry; depth: number }) {
             size={12}
             className={`flex-shrink-0 text-on-surface-variant/50 transition-transform ${expanded ? "" : "-rotate-90"}`}
           />
-          <FolderIcon folderName={entry.name} isOpen={expanded} size={16} className="flex-shrink-0" />
+          <FileKindIcon name={entry.name} folder opened={expanded} />
           <span className="truncate">{entry.name}</span>
         </button>
         {expanded && (
@@ -64,7 +63,7 @@ function TreeNode({ entry, depth }: { entry: WorkspaceEntry; depth: number }) {
         void openFile(entry.relativePath, entry.size);
       }}
     >
-      <FileIcon fileName={entry.name} size={16} className="flex-shrink-0" />
+      <FileKindIcon name={entry.name} />
       <span className="truncate">{entry.name}</span>
     </button>
   );
@@ -72,7 +71,6 @@ function TreeNode({ entry, depth }: { entry: WorkspaceEntry; depth: number }) {
 
 export function FileTree() {
   const t = useT();
-  const resolved = useThemeStore((s) => s.resolved);
   const { childrenByDir, treeError, loadDir } = useFileStore();
   const root = childrenByDir[""] ?? [];
 
@@ -93,15 +91,10 @@ export function FileTree() {
   }
 
   return (
-    <IconThemeProvider
-      key={resolved}
-      initialConfig={{ iconPack: "react", folderTheme: "specific", lightTheme: resolved === "light" }}
-    >
-      <div className="flex-1 overflow-y-auto px-2 min-h-0 pb-4">
-        {root.map((entry) => (
-          <TreeNode key={entry.relativePath} entry={entry} depth={0} />
-        ))}
-      </div>
-    </IconThemeProvider>
+    <div className="flex-1 overflow-y-auto px-2 min-h-0 pb-4">
+      {root.map((entry) => (
+        <TreeNode key={entry.relativePath} entry={entry} depth={0} />
+      ))}
+    </div>
   );
 }
