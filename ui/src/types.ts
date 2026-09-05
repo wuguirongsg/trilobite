@@ -165,6 +165,14 @@ export interface VaultResource {
   modified_at: string;
 }
 
+export interface WorkspaceEntry {
+  name: string;
+  relativePath: string;
+  kind: "file" | "dir";
+  size: number;
+  modified: number | null;
+}
+
 export interface LlmConfig {
   provider: string;
   model: string;

@@ -24,6 +24,7 @@ import type {
   TrashNote,
   VaultInfo,
   VaultResource,
+  WorkspaceEntry,
   ModifyColumnDef,
   ProjectSummary,
   ProjectDetail,
@@ -208,6 +209,15 @@ export const api = {
     }),
 
   listVaultResources: () => invoke<VaultResource[]>("list_vault_resources"),
+
+  listWorkspaceDir: (path?: string) =>
+    invoke<WorkspaceEntry[]>("list_workspace_dir", { path: path ?? null }),
+  readWorkspaceFile: (path: string) =>
+    invoke<string>("read_workspace_file", { path }),
+  writeWorkspaceFile: (path: string, content: string) =>
+    invoke<void>("write_workspace_file", { path, content }),
+  resolveWorkspacePath: (path: string) =>
+    invoke<string>("resolve_workspace_path", { path }),
 
   openVaultResource: (relativePath: string, noteId?: string, draftFolder?: string) =>
     invoke<void>("open_vault_resource", { relativePath, noteId, draftFolder }),
