@@ -257,7 +257,7 @@ export default function AppTitleBar() {
           <span className="app-titlebar-mark" aria-hidden="true">
             <PenLine size={12} />
           </span>
-          <span>InkNote</span>
+          <span>Trilobite</span>
         </button>
 
         <div className="flex items-center gap-0.5 mx-1 app-titlebar-nav-buttons">

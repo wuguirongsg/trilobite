@@ -55,7 +55,7 @@
     "quick_capture": "Quick capture",
     "commit": "Commit changes",
     "sync": "Sync",
-    "quit": "Quit InkNote",
+    "quit": "Quit Trilobite",
     "search": "Search notes",
     "workspace": "Workspace",
     "gallery": "Gallery",
@@ -68,7 +68,7 @@
     "ai_panel": "AI assistant",
     "find_in_page": "Find in Page",
     "hide_window": "Hide to tray",
-    "about": "About InkNote"
+    "about": "About Trilobite"
   },
   "topbar": {
     "breadcrumb_root": "Notes",
@@ -434,10 +434,10 @@
     "purging": "Purging…"
   },
   "startup": {
-    "failed_title": "InkNote setup failed",
+    "failed_title": "Trilobite setup failed",
     "failed_description": "InkNote needs to deploy its bundled Agent and Chromium on first launch. Please retry; if it still fails, copy the error details and send feedback.",
     "retry": "Try again",
-    "preparing_title": "Preparing InkNote",
+    "preparing_title": "Preparing Trilobite",
     "preparing_description": "InkNote is installing the runtime components bundled with the app. Your notes will open once this is complete.",
     "verify_manifest": "Verifying bundled runtime manifest",
     "deploy_runtime": "Deploying the Agent sidecar and Chromium",
@@ -451,7 +451,7 @@
       "title": "Local AI",
       "subtitle": "Download local AI models and the programs they need here. Once installed, you can use local AI on this computer.",
       "refresh": "Refresh",
-      "trust_note": "To protect your computer, InkNote checks the source and integrity of every download.",
+      "trust_note": "To protect your computer, Trilobite checks the source and integrity of every download.",
       "loading": "Loading available components…",
       "catalog_unavailable": "The local AI download list is currently unavailable",
       "summary": "{{installed}} / {{total}} items ready",
@@ -476,19 +476,19 @@
       "failed": "Installation did not finish. Please retry, and check your network if it keeps failing.",
       "diagnostic_details": "View development diagnostics",
       "artifacts": {
-        "ai_engine": "InkNote AI engine",
+        "ai_engine": "Trilobite AI engine",
         "local_ai_runner": "Local AI runner",
         "qwen3_4b": "Qwen3 4B (lightweight local model)",
         "browser_support": "Web processing support"
       },
       "artifact_descriptions": {
-        "ai_engine": "Runs InkNote's AI features on your computer.",
+        "ai_engine": "Runs Trilobite's AI features on your computer.",
         "local_ai_runner": "Runs local AI models on this computer.",
         "qwen3_4b": "A lightweight local model for everyday questions and note organization.",
         "browser_support": "Helps AI read and process web pages."
       }
     },
-    "subtitle": "Configure InkNote behavior and preferences. API Keys are encrypted in the system Keychain, never written to config files.",
+    "subtitle": "Configure Trilobite behavior and preferences. API Keys are encrypted in the system Keychain, never written to config files.",
     "tabs": {
       "llm": "LLM",
       "runtime": "Local AI",

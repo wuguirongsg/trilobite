@@ -1,4 +1,5 @@
 import asyncio
+import json
 import os
 import traceback
 from pathlib import Path
@@ -10,6 +11,7 @@ from pydantic import BaseModel, Field
 
 from inknote_agent.agents.ingest_agent import run_ingest
 from inknote_agent.agents.research_agent import generate_chat_title, run_chat
+from inknote_agent.autonomy import PerceptEvent, get_autonomy_runtime
 from inknote_agent.core.auth_gate import resolve_auth
 from inknote_agent.core.inference import get_reasoning_capabilities
 from inknote_agent.core.settings import AgentSettings
@@ -54,7 +56,7 @@ from inknote_agent.tools.latex_export import run_latex_export
 from inknote_agent.tools.latex_runtime import detect_latex_environment
 from inknote_agent.solver_worker_client import get_solver_status
 
-app = FastAPI(title="InkNote Agent", version="0.1.0")
+app = FastAPI(title="Trilobite Agent", version="0.1.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -63,6 +65,107 @@ app.add_middleware(
 )
 
 _SSE_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+
+
+class AutonomyEventRequest(BaseModel):
+    source: str
+    kind: str
+    summary: str
+    salience: float = Field(default=0.5, ge=0, le=1)
+    novelty: float = Field(default=0.5, ge=0, le=1)
+    confidence: float = Field(default=0.8, ge=0, le=1)
+    cost: float = Field(default=0.0, ge=0, le=1)
+    risk: float = Field(default=0.0, ge=0, le=1)
+    dedupe_key: str = ""
+    payload_ref: str = ""
+    related_goal_ids: list[str] = Field(default_factory=list)
+
+
+def _record_autonomy_event(**kwargs) -> dict | None:
+    """Best-effort observer: autonomy telemetry must never break /chat."""
+    try:
+        candidate = get_autonomy_runtime().ingest(PerceptEvent(**kwargs))
+        return candidate.as_dict() if candidate else None
+    except Exception:
+        traceback.print_exc()
+        return None
+
+
+def _parse_sse_payload(chunk: str) -> dict | None:
+    if not isinstance(chunk, str):
+        return None
+    for line in chunk.splitlines():
+        if line.startswith("data:"):
+            try:
+                value = json.loads(line[5:].strip())
+                return value if isinstance(value, dict) else None
+            except json.JSONDecodeError:
+                return None
+    return None
+
+
+async def _observe_chat(req: ChatRequest):
+    """Mirror chat events into the Generation-0 reflex engine."""
+    user_message = next(
+        (message for message in reversed(req.messages) if message.role == "user"),
+        None,
+    )
+    if user_message is not None:
+        _record_autonomy_event(
+            source="user",
+            kind="user_input",
+            summary=user_message.content[:1000],
+            salience=0.55,
+            novelty=0.55,
+            confidence=1.0,
+            dedupe_key=f"chat:{req.session_id}:{user_message.content[:160]}",
+            payload_ref=f"chat:{req.session_id}",
+        )
+
+    async for chunk in run_chat(req):
+        payload = _parse_sse_payload(chunk)
+        event_type = str((payload or {}).get("type") or "")
+        if event_type == "tool_end":
+            tool_name = str(payload.get("name") or "unknown")
+            output = str(payload.get("output") or "")
+            lowered = output.lower()
+            failed = any(
+                marker in lowered
+                for marker in ("error", "exception", "failed", "失败", "错误", "超时")
+            )
+            _record_autonomy_event(
+                source="tool",
+                kind="tool_failure" if failed else "tool_result",
+                summary=f"{tool_name}: {output[:600]}",
+                salience=0.85 if failed else 0.45,
+                novelty=0.65,
+                confidence=0.9,
+                dedupe_key=f"tool:{tool_name}:{'failure' if failed else 'result'}",
+                payload_ref=f"chat:{req.session_id}",
+            )
+        elif event_type == "done":
+            _record_autonomy_event(
+                source="self",
+                kind="task_completed",
+                summary="Chat run completed",
+                salience=0.35,
+                novelty=0.25,
+                confidence=1.0,
+                dedupe_key=f"chat-completed:{req.session_id}",
+                payload_ref=f"chat:{req.session_id}",
+            )
+        elif event_type == "error":
+            _record_autonomy_event(
+                source="self",
+                kind="task_blocked",
+                summary=str(payload.get("message") or "Chat run failed")[:1000],
+                salience=0.95,
+                novelty=0.75,
+                confidence=1.0,
+                dedupe_key="chat-runtime-error",
+                payload_ref=f"chat:{req.session_id}",
+            )
+        yield chunk
 
 
 async def _index_note_in_background(req: IndexNoteRequest) -> int:
@@ -84,6 +187,43 @@ _note_index_scheduler = NoteIndexScheduler(_index_note_in_background)
 async def health() -> dict:
     """Rust sidecar 管理器在 spawn 后轮询此接口，收到 {"status": "ok"} 才认为 sidecar 就绪。"""
     return {"status": "ok"}
+
+
+@app.get("/autonomy/state")
+async def autonomy_state() -> dict:
+    """Expose the observe-only reflex state for inspection and replay tooling."""
+    return get_autonomy_runtime().snapshot()
+
+
+@app.post("/autonomy/events")
+async def autonomy_event(req: AutonomyEventRequest) -> dict:
+    """Accept a normalized event from a future sensor adapter."""
+    candidate = get_autonomy_runtime().ingest(
+        PerceptEvent(
+            source=req.source,
+            kind=req.kind,
+            summary=req.summary,
+            salience=req.salience,
+            novelty=req.novelty,
+            confidence=req.confidence,
+            cost=req.cost,
+            risk=req.risk,
+            dedupe_key=req.dedupe_key,
+            payload_ref=req.payload_ref,
+            related_goal_ids=tuple(req.related_goal_ids),
+        )
+    )
+    return {
+        "accepted": True,
+        "candidate": candidate.as_dict() if candidate else None,
+        "state": get_autonomy_runtime().snapshot(),
+    }
+
+
+@app.post("/autonomy/tick")
+async def autonomy_tick() -> dict:
+    """Apply time decay without waking the cognitive Agent."""
+    return get_autonomy_runtime().tick()
 
 
 @app.get("/latex/environment")
@@ -129,7 +269,7 @@ async def chat(req: ChatRequest) -> StreamingResponse:
     流事件格式：{"type": "token"|"tool_start"|"tool_end"|"auth_required"|"done", ...}
     """
     return StreamingResponse(
-        cancelable_stream(req.run_id, run_chat(req)),
+        cancelable_stream(req.run_id, _observe_chat(req)),
         media_type="text/event-stream",
         headers=_SSE_HEADERS,
     )

@@ -215,7 +215,7 @@ export function SettingsAppearanceTab() {
     useTypographyStore();
 
   useEffect(() => {
-    document.title = `${t("settings.tabs.appearance")} · InkNote`;
+    document.title = `${t("settings.tabs.appearance")} · Trilobite`;
   }, [t]);
 
   return (

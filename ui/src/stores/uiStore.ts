@@ -71,13 +71,13 @@ interface UiStore {
 }
 
 export const useUiStore = create<UiStore>((set, get) => ({
-  view: "workspace",
+  view: "agent",
   gallerySection: "notes",
   galleryKnowledgeBookId: null,
   activeProjectId: null,
   activeProjectTab: "overview",
   navHistory: [{
-    view: "workspace",
+    view: "agent",
     gallerySection: "notes",
     galleryKnowledgeBookId: null,
     activeNoteTabId: null,

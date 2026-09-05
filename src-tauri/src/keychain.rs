@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-const KEYRING_SERVICE: &str = "inknote";
+const KEYRING_SERVICE: &str = "trilobite";
 const UNIFIED_ENTRY: &str = "api_keys";
 
 static KEY_CACHE: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);

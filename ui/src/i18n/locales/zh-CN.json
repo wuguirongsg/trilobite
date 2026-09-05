@@ -55,7 +55,7 @@
     "quick_capture": "快速录入",
     "commit": "提交更改",
     "sync": "同步",
-    "quit": "退出 InkNote",
+    "quit": "退出 Trilobite",
     "search": "搜索笔记",
     "workspace": "工作区",
     "gallery": "Gallery",
@@ -68,7 +68,7 @@
     "ai_panel": "AI 助手",
     "find_in_page": "页面内搜索",
     "hide_window": "隐藏到托盘",
-    "about": "关于 InkNote"
+    "about": "关于 Trilobite"
   },
   "topbar": {
     "breadcrumb_root": "Notes",
@@ -434,10 +434,10 @@
     "purging": "清除中…"
   },
   "startup": {
-    "failed_title": "InkNote 准备失败",
+    "failed_title": "Trilobite 准备失败",
     "failed_description": "首次启动需要部署内置 Agent 与 Chromium。请重试；若仍失败，可复制错误信息反馈。",
     "retry": "重新尝试",
-    "preparing_title": "正在准备 InkNote",
+    "preparing_title": "正在准备 Trilobite",
     "preparing_description": "首次启动会安装随应用附带的运行组件。完成前不会打开笔记主页。",
     "verify_manifest": "验证内置运行时清单",
     "deploy_runtime": "部署 Agent sidecar 与 Chromium",
@@ -451,7 +451,7 @@
       "title": "本地 AI",
       "subtitle": "在这里下载本地 AI 模型和运行程序。安装完成后，即可在这台电脑上使用本地 AI。",
       "refresh": "刷新",
-      "trust_note": "为保护你的电脑，InkNote 会检查每个下载文件的来源和完整性。",
+      "trust_note": "为保护你的电脑，Trilobite 会检查每个下载文件的来源和完整性。",
       "loading": "正在读取可安装组件…",
       "catalog_unavailable": "本地 AI 下载列表暂时不可用",
       "summary": "已准备 {{installed}} / {{total}} 项",
@@ -476,19 +476,19 @@
       "failed": "安装没有完成，请重试。若仍失败，请检查网络后再试。",
       "diagnostic_details": "查看开发诊断信息",
       "artifacts": {
-        "ai_engine": "InkNote AI 引擎",
+        "ai_engine": "Trilobite AI 引擎",
         "local_ai_runner": "本地 AI 运行程序",
         "qwen3_4b": "Qwen3 4B（轻量本地模型）",
         "browser_support": "网页处理支持"
       },
       "artifact_descriptions": {
-        "ai_engine": "让 InkNote 的 AI 功能在本机运行。",
+        "ai_engine": "让 Trilobite 的 AI 功能在本机运行。",
         "local_ai_runner": "用于在这台电脑上运行本地 AI 模型。",
         "qwen3_4b": "适合日常问答和笔记整理的轻量本地模型。",
         "browser_support": "用于 AI 读取和处理网页内容。"
       }
     },
-    "subtitle": "配置 InkNote 的各种行为偏好。API Key 加密存储于系统 Keychain，不写入任何配置文件。",
+    "subtitle": "配置 Trilobite 的各种行为偏好。API Key 加密存储于系统 Keychain，不写入任何配置文件。",
     "tabs": {
       "llm": "LLM 服务",
       "runtime": "本地 AI",

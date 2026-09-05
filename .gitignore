@@ -35,6 +35,7 @@ src-tauri/resources/sidecar/
 !src-tauri/resources/sidecar/
 src-tauri/resources/sidecar/*
 !src-tauri/resources/sidecar/.gitkeep
+!src-tauri/resources/sidecar/placeholder.txt
 
 # Python
 .venv/

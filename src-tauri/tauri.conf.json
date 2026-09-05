@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "InkNote",
+  "productName": "Trilobite",
   "version": "0.1.0",
-  "identifier": "com.inknote.app",
+  "identifier": "com.trilobite.agent",
   "build": {
     "beforeDevCommand": "pnpm --filter ui dev",
     "beforeBuildCommand": "pnpm --filter ui build",
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "InkNote",
+        "title": "Trilobite",
         "width": 1200,
         "height": 800,
         "minWidth": 960,
@@ -23,7 +23,7 @@
       },
       {
         "label": "quick-capture",
-        "title": "快速录入 — InkNote",
+        "title": "快速录入 — Trilobite",
         "url": "quick-capture.html",
         "width": 500,
         "height": 340,

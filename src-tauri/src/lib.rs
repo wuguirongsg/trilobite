@@ -165,7 +165,7 @@ fn setup_platform_window(app: &mut tauri::App) -> Result<(), Box<dyn std::error:
         {
             // decorations 已在 tauri.windows.conf.json 设为 false；此处再设一次兜底
             win.set_decorations(false)?;
-            win.set_title("InkNote")?;
+            win.set_title("Trilobite")?;
             let _ = win.show();
             let _ = win.set_focus();
         }
@@ -186,7 +186,7 @@ fn setup_app_menu(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>
     let commit = MenuItem::with_id(app, "commit", "提交更改", true, None::<&str>)?;
     let sync = MenuItem::with_id(app, "sync", "同步", true, None::<&str>)?;
     let file_sep = PredefinedMenuItem::separator(app)?;
-    let quit = MenuItem::with_id(app, "quit", "退出 InkNote", true, Some("CmdOrCtrl+Q"))?;
+    let quit = MenuItem::with_id(app, "quit", "退出 Trilobite", true, Some("CmdOrCtrl+Q"))?;
     let file = Submenu::with_items(
         app,
         "文件",
@@ -254,7 +254,7 @@ fn setup_app_menu(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>
     let hide = MenuItem::with_id(app, "hide-window", "隐藏到托盘", true, None::<&str>)?;
     let window = Submenu::with_items(app, "窗口", true, &[&hide])?;
 
-    let about = MenuItem::with_id(app, "help-about", "关于 InkNote", true, None::<&str>)?;
+    let about = MenuItem::with_id(app, "help-about", "关于 Trilobite", true, None::<&str>)?;
     let help = Submenu::with_items(app, "帮助", true, &[&about])?;
 
     let menu = Menu::with_items(app, &[&file, &edit, &view, &note, &window, &help])?;
@@ -327,9 +327,9 @@ pub fn run() {
             let capture_item =
                 MenuItem::with_id(app, "quick-capture", "快速录入", true, None::<&str>)?;
             let open_item =
-                MenuItem::with_id(app, "open-main", "打开 InkNote", true, None::<&str>)?;
+                MenuItem::with_id(app, "open-main", "打开 Trilobite", true, None::<&str>)?;
             let sep = PredefinedMenuItem::separator(app)?;
-            let quit_item = MenuItem::with_id(app, "quit", "退出 InkNote", true, None::<&str>)?;
+            let quit_item = MenuItem::with_id(app, "quit", "退出 Trilobite", true, None::<&str>)?;
             let tray_menu = Menu::with_items(app, &[&capture_item, &open_item, &sep, &quit_item])?;
 
             let _tray = TrayIconBuilder::new()

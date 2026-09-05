@@ -43,7 +43,7 @@ function shiftedShortcut(platform: PlatformKind, key: string): string {
 export function getAppMenu(platform: PlatformKind, t: TFunction): AppMenuSection[] {
   return [
     {
-      label: "InkNote",
+      label: "Trilobite",
       items: [
         { label: t("menu.search"), action: "search", shortcut: shortcut(platform, "K") },
         { label: t("menu.about"), action: "open-settings" },

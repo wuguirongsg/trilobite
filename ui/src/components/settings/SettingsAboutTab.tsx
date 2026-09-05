@@ -39,7 +39,7 @@ export function SettingsAboutTab() {
   const diagnostics = useMemo(
     () =>
       [
-        `InkNote ${versionLabel}`,
+        `Trilobite ${versionLabel}`,
         `Platform: ${navigator.platform || "unknown"}`,
         `User agent: ${navigator.userAgent}`,
       ].join("\n"),
@@ -71,7 +71,7 @@ export function SettingsAboutTab() {
               <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-primary">
                 {t("settings.about.eyebrow")}
               </div>
-              <h2 className="mt-1 text-3xl font-semibold tracking-tight text-on-surface">InkNote</h2>
+              <h2 className="mt-1 text-3xl font-semibold tracking-tight text-on-surface">Trilobite</h2>
               <p className="mt-2 max-w-xl text-sm leading-6 text-on-surface-variant/70">
                 {t("settings.about.tagline")}
               </p>

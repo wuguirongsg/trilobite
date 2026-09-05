@@ -1,74 +1,111 @@
-# InkNote
+# Trilobite
 
-本地优先、AI 增强的个人知识管理工具。数据以 `.md` 纯文本存储，Git 负责版本控制，AI Agent 自动从网页提取内容生成结构化笔记。
+Trilobite 是一个面向长期运行的通用智能体实验项目。它从 InkNote 的 Agent 能力分叉而来，但产品目标不再是笔记或知识库，而是研究并实现一种能够持续感知、主动形成探索目标、积累经验并版本化改进自身的智能体。
 
-## 前置依赖
+## 北极星
 
-| 工具 | 版本要求 | 安装 |
-|------|----------|------|
-| Rust | ≥ 1.80 | `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \| sh` |
-| Node.js | ≥ 20 | [nodejs.org](https://nodejs.org) |
-| pnpm | ≥ 9 | `npm i -g pnpm` |
+> 在没有用户逐条下达任务的情况下，Trilobite 仍能从真实环境与自身运行历史中发现值得处理的问题，选择有价值且有边界的行动，并通过可验证、可回退的迭代持续提高完成长期目标的能力。
 
-macOS 还需要 Xcode Command Line Tools：`xcode-select --install`
+自主不等于不停调用模型，也不等于随机浏览。我们把它定义为：
 
-## 快速开始
+`自主性 = 内生目标形成 × 真实环境感知 × 跨时间持续性 × 反馈驱动适应`
+
+任意一项为零，系统都只是另一种定时任务或聊天机器人。
+
+## 当前状态：Generation 0
+
+当前仓库是从 InkNote 源码复制出的独立 Git 项目。为了先跑通 Agent 主流程，旧的笔记、项目、采集和知识库模块暂时保留，作为过渡外壳；它们不是 Trilobite 的长期产品范围，也不会继续扩展。
+
+本阶段只做三类增量：
+
+1. 保持现有对话 Agent、多模型、工具、技能、记忆、计划和 Deep Analysis 主链路可运行。
+2. 在旁路加入可观测的“事件 → 驱动 → 探索候选”反射内核，不阻塞现有对话。
+3. 建立版本化进化协议，为后续自动修改提示词、技能、工具和代码做准备。
+
+当前尚未实现持续调度、自动执行探索目标或自动晋升代码版本。文档中的目标架构会明确区分“已实现”和“计划实现”。
+
+## 核心原则
+
+- **Agent-first**：先验证自主循环，再逐步删除旧产品域；不为改名重写成熟 UI。
+- **Grounded**：主动探索必须由事件、目标、证据缺口或失败触发，不能把模型自己的输出当成外部事实。
+- **Event-driven**：低成本反射层持续在线；只有通过价值阈值时才唤醒昂贵的 LLM 推理。
+- **Versioned evolution**：允许智能体较自由地修改可进化区域，但每次变化形成独立代际，可评测、可比较、可回退。
+- **Minimal immutable core**：监督器、凭据、版本指针和评测基线不能由被评测的智能体直接覆盖。
+- **No fake autonomy**：没有长期循环、外部输入和自主目标形成，就不宣称“自主进化”。
+
+## 目标架构
+
+```text
+外部事件 / 用户输入 / 执行结果 / 定时信号
+                    │
+                    ▼
+          Perception Event Bus
+                    │
+                    ▼
+     Reflex & Drive Engine（低成本常驻）
+                    │
+          形成 Exploration Candidate
+                    │
+                    ▼
+       Cognitive Agent（现有 Agent 内核）
+                    │
+            工具调用与环境行动
+                    │
+                    ▼
+       Outcome / Memory / Evaluation
+                    │
+                    ▼
+ Evolution Lab（生成变体、隔离评测、晋升或回退）
+```
+
+如果未来引入 SNN，它只位于 `Perception Event Bus` 与 `Cognitive Agent` 之间，承担时序事件聚合、阈值触发和唤醒控制；它不是语言理解、目标规划或代码修改的大脑。Generation 0 使用更轻、更透明的规则反射引擎。
+
+详细设计：
+
+- [核心目标与度量](docs/architecture/core-goals.md)
+- [自主探索引擎](docs/architecture/autonomy-engine.md)
+- [版本化自我进化](docs/architecture/evolution-system.md)
+- [SNN 决策记录](docs/research/snn-decision.md)
+- [相关项目与可复用模式](docs/research/agent-landscape.md)
+- [渐进式迁移路线](docs/architecture/migration-roadmap.md)
+
+## 保留与退出范围
+
+长期保留的能力：
+
+- 多模型与本地模型适配
+- 流式 ReAct 与工具授权
+- 网页、浏览器、文件等外部感知工具
+- Skills 与按需工具包
+- 长期记忆、运行轨迹、任务复盘
+- 计划、Deep Analysis、逻辑/运筹/博弈/科学工具
+- Rust + Python Sidecar 的桌面运行架构
+
+逐步退出的产品域：
+
+- Markdown 笔记编辑、手写笔记和笔记图库
+- 笔记知识图谱、ZIM 知识库和笔记 RAG
+- Project Workspace
+- 文章采集并写入笔记的工作流
+- 与上述领域绑定的 Rust 存储、索引、菜单和 UI
+
+网页搜索、浏览器和文档读取不会作为“采集功能”一起删除，因为它们是通用智能体感知真实世界的传感器。
+
+## 本地开发
 
 ```bash
-# 克隆项目
-git clone <repo-url> inknote
-cd inknote
-
-# 安装前端依赖
 pnpm install
-
-# 开发模式（热重载）
+cd sidecar
+uv sync
+cd ..
 pnpm dev
-
-# 生产构建
-pnpm build
 ```
 
-`pnpm dev` 会同时启动 Vite 开发服务器和 Tauri 窗口，代码变更自动刷新。
+需要 Rust、Node.js 20+、pnpm 9+、Python 3.11 和 uv。LLM API Key 仍通过应用设置写入系统 Keychain。
 
-## 配置 LLM
+## 仓库策略
 
-首次使用需要配置 AI 服务商：
-
-1. 启动应用后点击左下角 **Settings**（齿轮图标）
-2. 选择 Provider（OpenAI / Anthropic / Gemini / DeepSeek / 阿里云 / 豆包）
-3. 填入对应的 API Key，点击保存
-4. API Key 存储在系统 Keychain，不写入任何配置文件
-
-## 使用
-
-- **AI 采集**：在 Agent 面板粘贴网页 URL，点击采集，自动生成笔记存入 `inbox/`
-- **编辑笔记**：左侧边栏选择文件，右侧 BlockNote 编辑器打开，保存时自动 Git commit
-- **Git 状态**：底部状态栏显示当前分支和待提交数
-
-## 项目结构
-
-```
-inknote/
-├── crates/
-│   ├── inknote-core/        # 数据结构（Note、FrontMatter），无外部内部依赖
-│   ├── inknote-storage/     # 本地 .md 文件读写 + Git 操作（git2）
-│   ├── inknote-ingestion/   # 网页抓取 + 正文提取（reqwest + readability）
-│   └── inknote-agent/       # LLM 调用 + JSON 解析 + Markdown 生成（rig-core）
-├── src-tauri/               # Tauri 主进程，IPC 命令层
-├── ui/                      # React + TypeScript 前端（Vite）
-│   └── src/
-│       ├── components/      # 页面组件（Editor、Sidebar、SettingsPage 等）
-│       ├── stores/          # 状态管理
-│       └── lib/             # Tauri IPC 封装
-└── docs/
-    └── inknote-prd-architecture.md  # 完整 PRD 和架构设计
-```
-
-依赖方向：`inknote-core` ← `storage / ingestion / agent` ← `src-tauri`
-
-## 技术栈
-
-- **后端**：Rust · Tauri 2 · rig-core（LLM）· git2 · keyring
-- **前端**：React · TypeScript · Vite · BlockNote · Tailwind CSS
-- **计划中**：tantivy（全文搜索）· yt-dlp + Whisper（视频采集）
+- `main` 指向当前可运行代际。
+- 导入提交 `9cd6df8` 是从 InkNote 分叉的完整回退基线。
+- 每次结构性删除前先证明主流程和替代能力可用。
+- 自主进化生成的变体不得直接覆盖当前稳定代际；先进入隔离工作树和评测，再移动代际指针。

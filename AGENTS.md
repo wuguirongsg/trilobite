@@ -1,37 +1,53 @@
-# InkNote — Agent 工作规范
+# Trilobite — Agent 工作规范
 
-> 由 HARNESS_SETUP 生成。只包含 AI 自己发现不了的信息。
+## 产品北极星
 
----
+Trilobite 是一个持续感知、主动探索、可版本化自我改进的通用智能体，不是笔记产品的改名版本。所有新增工作都应回答：它是否提高了内生目标形成、真实环境感知、跨时间持续性或反馈适应能力？
 
-## Session 协议（每次必须遵守）
+## 当前迁移阶段
 
-- **开始前**：读 `.harness/SESSION_START.md` 并执行检查清单
-- **结束前**：读 `.harness/SESSION_END.md` 并执行总结清单
+Generation 0 暂时保留从 InkNote 导入的 UI 和产品域，以确保现有 Agent 主流程可运行。
 
-## 架构约束（以架构 2.0 文档为准，不可推翻）
+- 不进行全量 UI 重写。
+- 不为“代码看起来干净”一次性删除旧模块。
+- 删除笔记、项目、采集或知识库功能前，先画清依赖、提供替代入口并验证 Agent 主流程。
+- 新的自主性能力优先以旁路模块接入，不阻塞现有 `/chat`。
+- 旧命名可以在迁移期存在；重命名必须按包、环境变量、IPC 和数据迁移边界分阶段完成。
 
-> 架构 2.0（2026-06-04）将 Agent/采集层 Python 化。详见 `docs/inknote-prd-architecture-v2.md` 与 ADR `registry/decisions/2026-06-04-python-agent-layer.md`。
+## 架构方向
 
-- **双进程**：Tauri(Rust) 桌面壳 + Python sidecar（智能层），通过 sidecar spawn（端口握手 `INKNOTE_PORT=`）+ HTTP/SSE 协作
-- **技术栈**：Rust 域 — Tauri 2 · React · TS · BlockNote · git2 · tantivy；Python 域 — Python 3.11 · LangGraph · LangChain · Scrapling · Playwright · LanceDB
-- **单写入者**：笔记 `.md` 落盘 / git commit / tantivy 索引**只走 Rust**；Python 产出 `NoteDraft` 交回 Rust 保存，仅独占 LanceDB，不直接写笔记库（只写 `.inknote/agent-scratch/`）
-- **LLM 调用统一走 Python LangChain `get_llm()` 工厂**（不再用 rig-core，不直接调 Anthropic/OpenAI SDK）
-- **Rust crate 分层**：`inknote-core`（无依赖）← `inknote-storage` ← `inknote-tauri`（含 sidecar 生命周期）。`inknote-agent` / `inknote-ingestion` 已下沉 Python，不再保留
-- **Python 包分层**：`core`（llm/base_agent/settings）← `agents` / `tools` / `rag` ← `server`
-- API Key 存系统 Keychain（`keyring` crate），Rust 读后 spawn 时注入 sidecar env，不写明文、不进 Python 端 keychain
-- **Python 随包部署**：各平台安装包内置该平台原生的完整 CPython 3.11、基础依赖与 sidecar 源码；Tauri 直接从只读资源目录启动。求解器与科学分析等可选 Python 组件不进基础环境，由用户触发后通过内置 Python 的 pip 安装到 app data；安装包必须在 Windows/macOS/Linux 对应原生主机构建
-- 高权限工具（`shell` / `python_repl`）默认关闭，allowlist + 沙箱
+- 桌面层：Tauri + React，负责生命周期、凭据、用户可见状态和系统边界。
+- 智能层：Python sidecar，LLM 统一经 LangChain `get_llm()`。
+- 自主层：事件总线 → 反射/驱动 → 探索候选 → 认知执行 → 结果评估。
+- 进化层：在隔离 Git 工作树中修改可进化区域，经过基线评测后晋升或回退。
+- SNN 不是 MVP 依赖；Generation 0 使用规则型时序反射引擎。
 
-## 文件索引
+## 自我修改边界
 
-| 文件 | 说明 |
-|------|------|
-| `.harness/SESSION_START.md` | 每次 Session 开始必读 |
-| `.harness/SESSION_END.md` | 每次 Session 结束必做 |
-| `.harness/state/current-sprint.md` | 当前阶段目标 |
-| `.harness/state/features.json` | 功能完成合约 |
-| `.harness/state/constraints.md` | 已知约束（持续更新） |
-| `.harness/registry/_index.md` | 决策索引（读最近 5 条） |
-| `docs/inknote-prd-architecture-v2.md` | **当前架构（2.0）** — Python 智能层重构版，以此为准 |
-| `docs/inknote-prd-architecture.md` | v0.1 原始 PRD（产品/UI/数据模型仍有效，后端架构已被 2.0 取代） |
+默认不要求每次代码变更都人工批准，但必须保留一个最小不可变监督层。被进化的智能体不得修改：
+
+- 凭据和 Keychain 读取边界
+- Git 代际指针与回退实现
+- 评测基线和晋升规则
+- 监督器自身
+- 外部不可逆副作用的授权边界
+
+提示词、技能、工具、工具路由、记忆策略和 Agent 编排属于可进化区域。
+
+## 工程规则
+
+- 用户未明确要求时，不修改 `/Users/wuguirong/sourceCode/inknode`。
+- 先做最小增量并保持现有流程可运行。
+- 文档必须区分 implemented、experimental、planned。
+- 路径与状态持久化不得依赖当前工作目录。
+- 任何自动进化变体都必须有 generation id、父版本、假设、变更集、评测结果和回退点。
+- 保留高权限工具的审计记录；Git 只能回退代码，不能撤销邮件、交易、删除等外部副作用。
+
+## 核心文档
+
+- `README.md`
+- `docs/architecture/core-goals.md`
+- `docs/architecture/autonomy-engine.md`
+- `docs/architecture/evolution-system.md`
+- `docs/architecture/migration-roadmap.md`
+- `docs/research/snn-decision.md`
