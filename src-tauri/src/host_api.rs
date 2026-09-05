@@ -27,6 +27,7 @@ use crate::commands::notes::{
     create_handwriting_draft, persist_note_from_input, save_agent_asset, AgentDraftResponse,
     HandwritingDraftInput, NoteInput, SavedAsset,
 };
+use crate::commands::workspace_fs::{write_text_create, WorkspaceWriteResult};
 use crate::state::AppState;
 
 #[derive(Clone)]
@@ -167,6 +168,23 @@ async fn draft_save(
         note_id: saved.id,
         title: saved.front_matter.title,
     }))
+}
+
+#[derive(Debug, Deserialize)]
+struct WorkspaceWriteRequest {
+    path: String,
+    content: String,
+}
+
+async fn workspace_write(
+    State(host): State<HostState>,
+    Json(req): Json<WorkspaceWriteRequest>,
+) -> Result<Json<WorkspaceWriteResult>, (StatusCode, String)> {
+    let state = host.app.state::<AppState>();
+    let vault = state.vault.lock().map_err(|e| internal_err(e.to_string()))?;
+    let result = write_text_create(&vault.fs.notes_dir, &req.path, &req.content)
+        .map_err(bad_request)?;
+    Ok(Json(result))
 }
 
 fn safe_note_path(state: &AppState, note_id: &str) -> Result<std::path::PathBuf, String> {
@@ -497,6 +515,7 @@ pub async fn start(app: AppHandle) -> Result<(u16, String), String> {
     let router = Router::new()
         .route("/health", get(health))
         .route("/draft/save", post(draft_save))
+        .route("/workspace/write", post(workspace_write))
         .route("/notes/snapshot", post(note_snapshot))
         .route("/notes/apply-body-draft", post(apply_note_body_draft))
         .route("/draft/handwriting", post(draft_handwriting))

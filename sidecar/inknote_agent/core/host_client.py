@@ -69,6 +69,11 @@ def save_note(
     return _post("/draft/save", payload)
 
 
+def write_workspace_file(*, path: str, content: str) -> dict[str, Any]:
+    """通过 Rust /workspace/write 新建或覆盖 Vault 文本文件。"""
+    return _post("/workspace/write", {"path": path, "content": content})
+
+
 def get_note_snapshot(note_id: str) -> dict[str, Any]:
     """读取可用于长笔记 operation 的正文快照与 revision。"""
     return _post("/notes/snapshot", {"note_id": note_id})
