@@ -28,6 +28,21 @@
       "id": "feat-workspace-retire-notes-view",
       "description": "工作区不再挂载 WorkspaceHome、BlockNote、笔记标签页和 RightPanel",
       "passes": true
+    },
+    {
+      "id": "feat-agent-file-host-write",
+      "description": "Rust resolve_for_create + POST /workspace/write：可新建并创建父目录；UI write 仍不创建",
+      "passes": true
+    },
+    {
+      "id": "feat-agent-file-tools",
+      "description": "Agent always-on：list_dir/read_file/search_files/write_file/edit_file，去掉八个笔记工具",
+      "passes": true
+    },
+    {
+      "id": "feat-agent-file-prompts",
+      "description": "系统提示、复盘、@ 引用拦截和设置页 action i18n 改为文件工具",
+      "passes": true
     }
   ]
 }
