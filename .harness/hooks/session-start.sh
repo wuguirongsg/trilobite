@@ -86,9 +86,9 @@ echo ""
 echo "## 最近决策索引（最新在上）"
 echo ""
 if [ -f "$HARNESS_DIR/registry/_index.md" ]; then
-    # 跳过文件头注释，取实际条目前 5 行
-    grep -v '^#\|^>\|^$\|^格式\|^类型' "$HARNESS_DIR/registry/_index.md" \
-      | grep -v '^---\|^<!--' \
+    # 只匹配合法索引条目，避免类型说明等正文占用“最近 5 条”。
+    grep -E '^\[[^]]+\] (DONE|WIP|BLOCKED|DECISION|CONSTRAINT|FIX|DISCOVER|DESIGN|PLAN|VERIFY|RELEASE|RETRO) ' \
+      "$HARNESS_DIR/registry/_index.md" \
       | head -5
 else
     echo "（registry 尚未初始化，请先运行 HARNESS_SETUP.md）"
