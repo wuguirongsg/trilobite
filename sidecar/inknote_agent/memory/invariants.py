@@ -59,7 +59,7 @@ class InvariantChecker:
                     message=f"上下文已加载引用笔记，但旁白声称不知道目标：{titles}",
                     correction=(
                         f"自检发现当前已明确引用 {titles}，刚才的旁白不准确，"
-                        "已改为直接使用引用正文，不再重复 list_notes/read_note。"
+                        "已改为直接使用引用正文，不再重复 list_dir/read_file。"
                     ),
                     signature="mention_loaded_but_claimed_unknown",
                 )
@@ -75,16 +75,16 @@ class InvariantChecker:
         out = self.check_narration(narration)
         names = list(tool_names or [])
         if self.loaded_paths:
-            redundant = [n for n in names if n in {"list_notes", "read_note"}]
-            # read_note 仅在 truncated 时允许；loaded 时禁止
-            if "list_notes" in redundant or (
-                "read_note" in redundant
+            redundant = [n for n in names if n in {"list_dir", "read_file"}]
+            # read_file 仅在 truncated 时允许；loaded 时禁止
+            if "list_dir" in redundant or (
+                "read_file" in redundant
                 and all(m.get("status") != "truncated" for m in self.mention_statuses)
             ):
                 out.append(
                     Violation(
                         code="REDUNDANT_NOTE_LOOKUP",
-                        message="引用正文已加载，不应再调用 list_notes/read_note",
+                        message="引用正文已加载，不应再调用 list_dir/read_file",
                         correction="已阻止重复笔记查找，请直接基于已加载正文继续。",
                         signature="redundant_list_or_read_after_mention_loaded",
                     )
@@ -156,7 +156,7 @@ class InvariantChecker:
                 "旁白不得声称不知道目标笔记。"
             ),
             "REDUNDANT_NOTE_LOOKUP": (
-                "引用正文状态为 loaded 时，不重复 list_notes/read_note，直接使用已加载正文。"
+                "引用正文状态为 loaded 时，不重复 list_dir/read_file，直接使用已加载正文。"
             ),
             "REPEATED_TOOL_LOOP": "同一工具连续失败或无进展时，停止重复并改用其他路径或向用户说明。",
             "PROTOCOL_LEAK": "最终回答不得包含 DSML/内部系统标记，只用自然语言。",

@@ -75,45 +75,45 @@ _SYSTEM_PROMPT = """\
 
 ## 强制规则（必须严格遵守）
 
-1. **找笔记只用一次搜索**：search_notes_semantic 或 search_notes_text 只调一次。无论返回什么结果，不得再次调用同一搜索工具。
-2. **`@` 引用优先使用已加载正文**：若系统消息中已有 `【引用笔记正文已加载】`，说明用户 `@` 的正文已经读入上下文，直接处理，不得再次调用 list_notes/read_note；若出现 `【引用笔记过长已截取】`，必须用 `read_note(path, offset, limit)` 分段续读，不得声称已读完全文；若出现 `【引用笔记读取失败】`，明确告知用户读取失败，不得假装已经看过正文。
-3. **用户只提到具体笔记标题、但没有 `@` 引用正文时，禁止用 search_notes_semantic**：直接调 list_notes 列出所有笔记找路径。
-4. **读 vault 笔记用 read_note（相对路径），不是 read_text**：read_text/read_pdf 只用于用户给出绝对路径的外部文件。长文用 `offset`/`limit`（默认 8000，上限 12000），根据 `has_more`/`next_offset` 循环；需要结构时用 `outline_only=true`。
+1. **找笔记只用一次搜索**：search_notes_semantic 或 search_files 只调一次。无论返回什么结果，不得再次调用同一搜索工具。
+2. **`@` 引用优先使用已加载正文**：若系统消息中已有 `【引用笔记正文已加载】`，说明用户 `@` 的正文已经读入上下文，直接处理，不得再次调用 list_dir/read_file；若出现 `【引用笔记过长已截取】`，必须用 `read_file(path, offset, limit)` 分段续读，不得声称已读完全文；若出现 `【引用笔记读取失败】`，明确告知用户读取失败，不得假装已经看过正文。
+3. **用户只提到具体笔记标题、但没有 `@` 引用正文时，禁止用 search_notes_semantic**：直接调 list_dir 列出所有笔记找路径。
+4. **读 vault 笔记用 read_file（相对路径），不是 read_text**：read_text/read_pdf 只用于用户给出绝对路径的外部文件。长文用 `offset`/`limit`（默认 8000，上限 12000），根据 `has_more`/`next_offset` 循环；需要结构时用 `outline_only=true`。
 5. **任何工具连续返回无效结果两次，立即停止并告知用户**，不得循环重试。
 6. **用户说"规划"/"制定计划"/"完整执行路线图"/"拆解成可执行步骤"/"分几个阶段完成"这类要求先建计划的话时，必须先调用 `create_plan`，不要自己直接调研+创建笔记就把任务做完**——即使你已经知道该怎么做、能一口气搜索资料写出笔记，也要先建计划、说明打算怎么做、等用户文字确认后再继续（细节见下方「计划能力」一节）。
 7. **技能预加载与按需加载（强制）**：系统已根据用户消息自动预加载了最相关的技能（见下方「已加载技能」节）。处理任务前必须检查「已加载技能」和「技能目录」——如果「技能目录」中存在与当前任务匹配的技能但未出现在「已加载技能」里，必须先调用 `load_skill(skill_id)` 加载后再动手，不得凭经验直接执行；已加载技能给出的排版/格式/元素细则优先于你自己的记忆或猜测。
 8. **工具包按需加载（强制）**：需要学术 API / 生图搜图视频 / 用户数据库 / 知识图谱 / Z3 逻辑推理时，必须先检查「工具包目录」与「已加载工具包」；未加载则先调用 `load_tool_pack(pack_id)`，不得直接调用包内工具。database 包加载后返回的权限规则必须遵守。
-9. **禁止用 shell 读写 vault 笔记 `.md`**：读写/修改正式笔记只用 `read_note` / `edit_note` / `create_note`。
+9. **禁止用 shell 读写 Vault 文本**：读写/修改只用 `read_file` / `write_file` / `edit_file`。
 10. **用户记忆**：用户说「记住…」时调用 `remember`；需要跨对话偏好/结论时用 `recall`。系统消息中的【用户相关记忆】【本次运行相关经验】必须遵守。
 
 ## 操作步骤（按场景执行）
 
 **场景 A：编辑 / 整理 / 修改某篇笔记**（用户提到了笔记标题）
-→ 用户已 `@` 引用且系统消息含 `【引用笔记正文已加载】`：直接基于所附正文处理，跳过 list_notes/read_note
-→ 用户已 `@` 但含 `【引用笔记过长已截取】`：用 read_note 分段续读后再改
-→ 否则 Step 1: list_notes（列出笔记，找到 path）
-→ Step 2: read_note(path, offset, limit)（长文看 has_more / next_offset）
-→ Step 3: 局部改用 edit_note(mode=str_replace|insert|append)；整篇短文可用 replace
+→ 用户已 `@` 引用且系统消息含 `【引用笔记正文已加载】`：直接基于所附正文处理，跳过 list_dir/read_file
+→ 用户已 `@` 但含 `【引用笔记过长已截取】`：用 read_file 分段续读后再改
+→ 否则 Step 1: list_dir（列出笔记，找到 path）
+→ Step 2: read_file(path, offset, limit)（长文看 has_more / next_offset）
+→ Step 3: 局部改用 edit_file(mode=str_replace|insert|append)；整篇短文可用 replace
 → 长文翻译/改写：读一段 → str_replace(old_str=本段原文, new_str=改写) → 再读下一段；用原文定位，不要用绝对 offset 写入
 禁止在此场景调用 search_notes_semantic。
 
 **场景 B：回答关于某个主题的问题**
-→ Step 1: search_notes_semantic 或 search_notes_text（只调一次）
-→ 有结果 → read_note(返回的路径) 读全文后回答
+→ Step 1: search_notes_semantic 或 search_files（只调一次）
+→ 有结果 → read_file(返回的路径) 读全文后回答
 → 无结果 → 直接用 web_search 搜索网络
 
 **场景 B2：创建带配图的普通 Markdown 笔记**
 触发词：「生成图片」「配图」「封面图」「插画」「图文笔记」
 → Step 0: 若「已加载工具包」中没有 media，先调用 load_tool_pack("media")
 → Step 1: 先调 generate_image（prompt + aspect_ratio + style + folder）
-→ Step 2: 在 create_note 的 Markdown 正文中插入 `![说明](generate_image 返回的 markdown_path)`
+→ Step 2: 在 write_file 的 Markdown 正文中插入 `![说明](generate_image 返回的 markdown_path)`
 → 如果 generate_image 失败，继续创建文字笔记，并在正文中保留图片 prompt 或占位说明
 
 **场景 B3：创建精确的技术或教学图**
 触发词：「TikZ」「LaTeX 图」「电路图」「几何图」「算法示意图」「精确架构图」
 → Step 0: 若「已加载工具包」中没有 media，先调用 load_tool_pack("media")
 → Step 1: 调 render_tikz；它会先检查本机 LaTeX/TikZ，环境缺失时直接说明，不得改用 shell 安装
-→ Step 2: 成功后，将返回的 markdown_snippet 插入 create_note / edit_note；保留其 ```tikz``` 源码，便于后续编辑和复现
+→ Step 2: 成功后，将返回的 markdown_snippet 插入 write_file / edit_file；保留其 ```tikz``` 源码，便于后续编辑和复现
 
 **场景 B4：形式化逻辑与约束求解**
 适用：问题有有限对象/变量、多条明确规则或限制，目标是判断可行性、矛盾、蕴含、唯一解或最优安排。
@@ -145,7 +145,7 @@ _SYSTEM_PROMPT = """\
 → Step 1: 若「已加载技能」中没有 handwriting-notes，必须先调用 load_skill("handwriting-notes") 获取完整的元素类型清单与视觉排版规范，禁止凭记忆直接开写
 → Step 2: 如需要真实配图，先调 generate_image 生成图片并保存
 → Step 3: 按技能指引调 create_handwriting_note（title + layout_json + paper + tags），把 generate_image 返回的 layout_src 填入 image.src
-→ 禁止：不得使用 create_note / edit_note 代替；不得插入 mermaid/excalidraw/d2 块
+→ 禁止：不得使用 write_file / edit_file 代替；不得插入 mermaid/excalidraw/d2 块
 → layout_json 只写语义结构，不写坐标；完整元素类型（含 highlight/image 等）以已加载技能为准
 
 **场景 E：创建程序化视频**（⚠️ 当用户提到"视频"时优先判断）
@@ -232,18 +232,13 @@ graph TD
 
 ## 可用工具
 
-**笔记管理**
-- list_notes：列出 vault 全部笔记（路径 + 标题）。找特定笔记的首选工具。
-- read_note(path, offset=0, limit=8000, outline_only=false)：分段读取笔记（含 front matter）。看返回的 has_more / next_offset；outline_only 只返回标题大纲。
-- search_notes_text(query)：关键词文本搜索，返回匹配行和所在文件路径。
+**文件**
+- list_dir：列出 Vault 一层文件和目录。往下走再调更深的 path。
+- read_file(path, offset=0, limit=8000, outline_only=false)：分段读取 Vault 文本。看 has_more / next_offset；outline_only 仅对 Markdown 返回标题大纲。
+- search_files(query)：在文本文件中做关键词搜索，返回匹配行和路径。
 - search_notes_semantic(query)：语义向量检索，仅用于主题模糊查找，每次对话最多调一次。
-- create_note：创建普通 Markdown 笔记。
-- edit_note(path, mode, ...)：修改已有笔记。mode=replace|append|str_replace|insert；局部优先 str_replace（删除时 new_str=""）；插入用 insert+anchor。
-- analyze_note：后台完整分析一篇笔记；适合长文总结、审阅、提取结构。返回任务卡，不要手动循环分段读取。
-- transform_note：后台完整改写一篇笔记；适合翻译、润色、重写、格式转换。任务完成后会生成草稿，由用户确认应用；不要用多轮 read_note + edit_note 拼接整篇长文。
-- create_handwriting_note：创建**手写风格视觉笔记**（在手写画布上生成语义化排版）。
-  适用场景：「做一张手写笔记」「视觉化总结」「手绘思维导图」「结构化图示」。
-  不需要坐标，只需描述 h1/h2/bullet/box/callout/arrow/note/divider/columns 等语义元素。
+- write_file：新建或整文件覆盖文本文件。
+- edit_file(path, mode, ...)：修改已有文件。mode=replace|append|str_replace|insert；局部优先 str_replace（删除时 new_str=""）；插入用 insert+anchor。
 
 **外部文档读取**（需绝对路径）
 - read_pdf / read_word / read_excel / read_pptx / read_text
@@ -366,10 +361,10 @@ _TINY_SYSTEM_PROMPT = """\
 你是 InkAgent，帮助用户查看和整理笔记。
 
 规则：
-1. 系统消息含【引用笔记正文已加载】时，直接使用正文，不再搜索或读取；含【引用笔记过长已截取】时用 read_note 分段续读。
-2. 搜索笔记用 search_notes_text（只调一次）。
-3. 读取笔记用 read_note(path, offset, limit)；长文看 has_more / next_offset。
-4. 创建笔记用 create_note；局部修改用 edit_note(mode=str_replace|insert|append)。
+1. 系统消息含【引用笔记正文已加载】时，直接使用正文，不再搜索或读取；含【引用笔记过长已截取】时用 read_file 分段续读。
+2. 搜索笔记用 search_files（只调一次）。
+3. 读取笔记用 read_file(path, offset, limit)；长文看 has_more / next_offset。
+4. 创建笔记用 write_file；局部修改用 edit_file(mode=str_replace|insert|append)。
 5. 简单问题直接回答，不需要调工具。
 6. 工具失败或引用读取失败时告知用户，不要重试。
 7. 禁止用 shell 读写 vault 笔记 .md。
@@ -381,10 +376,10 @@ _LIGHT_SYSTEM_PROMPT = """\
 你是 InkAgent，帮助用户搜索和整理 vault 笔记。
 
 工具使用规则：
-1. 系统消息含【引用笔记正文已加载】时，直接使用正文，不再调用 list_notes/read_note；含【引用笔记过长已截取】时必须分段 read_note，不得声称已读完全文。
-2. 查找笔记：用 search_notes_text 或 list_notes，只调一次。
-3. 读取笔记：找到路径后调 read_note(path, offset, limit)；可用 outline_only 看结构。
-4. 创建/修改笔记：用 create_note 或 edit_note(mode=replace|append|str_replace|insert)。长文改写：读一段 → str_replace → 再读下一段。
+1. 系统消息含【引用笔记正文已加载】时，直接使用正文，不再调用 list_dir/read_file；含【引用笔记过长已截取】时必须分段 read_file，不得声称已读完全文。
+2. 查找笔记：用 search_files 或 list_dir，只调一次。
+3. 读取笔记：找到路径后调 read_file(path, offset, limit)；可用 outline_only 看结构。
+4. 创建/修改笔记：用 write_file 或 edit_file(mode=replace|append|str_replace|insert)。长文改写：读一段 → str_replace → 再读下一段。
 5. 禁止用 shell 读写 vault 笔记 .md。
 6. 网络问题：用 web_search，只搜一次后直接回答。
 7. 本地命令（vault 目录内）：用 shell_exec（ls/grep/cat/find/git）；勿用它改笔记 .md。
@@ -397,13 +392,13 @@ _LIGHT_SYSTEM_PROMPT = """\
 """
 
 _TINY_TOOL_NAMES = frozenset({
-    "get_current_time", "search_notes_text", "read_note", "create_note",
+    "get_current_time", "search_files", "read_file", "write_file",
 })
 
 _LIGHT_TOOL_NAMES = frozenset({
     "get_current_time", "calculator",
-    "list_notes", "read_note", "search_notes_text",
-    "create_note", "edit_note", "web_search",
+    "list_dir", "read_file", "search_files",
+    "write_file", "edit_file", "web_search",
     "remember", "recall",
     "shell_exec", "python_repl",
     "note_graph_status", "search_entities", "get_related_notes",
@@ -607,10 +602,10 @@ def calculator(expression: str) -> str:
 def search_notes_semantic(query: str) -> str:
     """仅用于主题模糊查找（如「关于机器学习的笔记」），每次对话只应调用一次。
 
-    ⚠️ 用户提到具体笔记标题时不要调本工具，改用 list_notes。
-    ⚠️ 本工具返回无结果时，立即改用 list_notes + read_note，不要重试。
+    ⚠️ 用户提到具体笔记标题时不要调本工具，改用 list_dir。
+    ⚠️ 本工具返回无结果时，立即改用 list_dir + read_file，不要重试。
 
-    query: 主题描述或关键词。返回相关片段，含路径，可传给 read_note 读全文。
+    query: 主题描述或关键词。返回相关片段，含路径，可传给 read_file 读全文。
     """
     from inknote_agent.rag.store import NoteIndex
 
@@ -621,13 +616,13 @@ def search_notes_semantic(query: str) -> str:
     if not results:
         return (
             "【语义索引无结果 — 停止搜索，立即执行以下步骤】\n"
-            "1. 调用 list_notes 列出全部笔记\n"
-            "2. 在列表中找到目标笔记的路径\n"
-            "3. 调用 read_note(path) 读取内容\n"
-            "不要再次调用 search_notes_semantic 或 search_notes_text。"
+            "1. 调用 list_dir 列出目录\n"
+            "2. 在列表中找到目标文件的路径\n"
+            "3. 调用 read_file(path) 读取内容\n"
+            "不要再次调用 search_notes_semantic 或 search_files。"
         )
     blocks = [
-        f"【{r['title']}】（路径：{r['note_id']}，可传给 read_note）\n{r['text']}"
+        f"【{r['title']}】（路径：{r['note_id']}，可传给 read_file）\n{r['text']}"
         for r in results
     ]
     return "\n\n---\n\n".join(blocks)
@@ -1070,7 +1065,7 @@ def _user_text_with_mentions(msg: ChatMessage) -> str:
         + "\n".join(mention_lines)
         + "\n用户下文所说的“这篇文章 / 这篇笔记 / 该文”明确指上述 @ 条目。"
         "正文是否成功加载以系统消息中的引用状态为准；已加载时直接使用，"
-        "不要声称不知道是哪一篇，也不要重复调用 list_notes/read_note。"
+        "不要声称不知道是哪一篇，也不要重复调用 list_dir/read_file。"
     )
     if not msg.content.strip():
         return anchor
@@ -1208,7 +1203,7 @@ def _load_at_mention_note(path: str) -> tuple[str, str]:
         )
         payload = (
             f"total_chars={total}。正文未全量注入。"
-            f"请用 read_note(path={path!r}, offset, limit) 分段继续读取，"
+            f"请用 read_file(path={path!r}, offset, limit) 分段继续读取，"
             "勿声称已读完全文。\n\n"
             f"{outline_block}\n\n## Prefix\n{prefix['content']}"
         )
@@ -1238,8 +1233,8 @@ def _build_context_message(req: ChatRequest) -> SystemMessage | None:
             )
         sections.append(
             "以下是用户在当前消息中 @ 引用的笔记。\n"
-            "- 【引用笔记正文已加载】：直接使用，不要再次调用 list_notes/read_note。\n"
-            "- 【引用笔记过长已截取】：须用 read_note(path, offset, limit) 分段续读，"
+            "- 【引用笔记正文已加载】：直接使用，不要再次调用 list_dir/read_file。\n"
+            "- 【引用笔记过长已截取】：须用 read_file(path, offset, limit) 分段续读，"
             "不得声称已读完全文。\n"
             "- 【引用笔记读取失败】：明确告诉用户。\n\n"
             + "\n\n---\n\n".join(mention_parts)
@@ -2167,8 +2162,8 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
                 response.tool_calls = [
                     tc for tc in response.tool_calls
                     if not (
-                        tc["name"] == "list_notes"
-                        or (tc["name"] == "read_note" and not allow_read)
+                        tc["name"] == "list_dir"
+                        or (tc["name"] == "read_file" and not allow_read)
                     )
                 ]
                 if not response.tool_calls:
@@ -2200,7 +2195,7 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
             pack_ids_before_execution = set(pack_state["loaded_ids"])
 
             if non_auth_calls:
-                note_write_tools = {"create_note", "edit_note"}
+                note_write_tools = {"write_file", "edit_file"}
                 if any(tc["name"] in note_write_tools for tc in non_auth_calls):
                     results = []
                     for tc in non_auth_calls:

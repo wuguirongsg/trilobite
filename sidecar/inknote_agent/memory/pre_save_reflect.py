@@ -30,6 +30,6 @@ def pre_save_check(
     msg = (
         "【落盘检查未通过，尚未保存】问题："
         + "；".join(issues)
-        + "。请补全标题与正文后再调用 create_note/edit_note。"
+        + "。请补全标题与正文后再调用 write_file/edit_file。"
     )
     return {"ok": False, "issues": issues, "message": msg}

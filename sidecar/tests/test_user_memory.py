@@ -29,7 +29,7 @@ def test_invariant_mention_contradiction() -> None:
     vs = checker.check_narration("我不确定是哪一篇笔记")
     assert any(v.code == "MENTION_IDENTITY_CONTRADICTION" for v in vs)
 
-    vs2 = checker.check_tool_round(["list_notes"], narration="")
+    vs2 = checker.check_tool_round(["list_dir"], narration="")
     assert any(v.code == "REDUNDANT_NOTE_LOOKUP" for v in vs2)
 
 
@@ -107,7 +107,7 @@ def test_experience_and_trace(tmp_path: Path) -> None:
 
     trace = RunTraceRecorder(str(tmp_path), conversation_id="c1")
     trace.set_meta(provider="deepseek", model="x", context={"mentions": []})
-    trace.add_round(narration="hi", tool_calls=["list_notes"])
+    trace.add_round(narration="hi", tool_calls=["list_dir"])
     trace.add_violations(["REDUNDANT_NOTE_LOOKUP"])
     path = trace.finalize("done")
     assert path.exists()

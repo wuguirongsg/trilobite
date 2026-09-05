@@ -47,7 +47,7 @@ def test_create_note_requested_but_not_called() -> None:
         enabled=True,
     )
     assert result["ok"] is False
-    assert "create_note" in result["continue_prompt"] or "保存" in result["continue_prompt"]
+    assert "write_file" in result["continue_prompt"] or "保存" in result["continue_prompt"]
     assert result["summary"]
 
 
@@ -64,7 +64,7 @@ def test_empty_draft_after_tools_incomplete() -> None:
 def test_completed_note_task_ok() -> None:
     result = review_task_completion(
         user_goal="保存一篇关于 Z3 的笔记",
-        tool_names=["create_note"],
+        tool_names=["write_file"],
         draft_answer="已保存笔记「Z3 入门」。",
         enabled=True,
     )

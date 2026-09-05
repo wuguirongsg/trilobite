@@ -37,16 +37,13 @@ _DEEP_ANALYSIS_GOAL = re.compile(
 )
 
 _NOTE_WRITE_TOOLS = frozenset({
-    "create_note",
-    "edit_note",
-    "analyze_note",
-    "transform_note",
-    "create_handwriting_note",
+    "write_file",
+    "edit_file",
 })
 _SEARCH_TOOLS = frozenset({
     "web_search",
     "search_notes_semantic",
-    "search_notes_text",
+    "search_files",
     "search_arxiv",
     "search_github",
     "search_wikipedia",
@@ -107,11 +104,11 @@ def review_task_completion(
     issues: list[str] = []
 
     if _NOTE_SAVE_GOAL.search(goal) and not (tool_set & _NOTE_WRITE_TOOLS):
-        issues.append("用户要求保存/创建笔记，但尚未调用 create_note / edit_note 等写入工具")
+        issues.append("用户要求保存/创建笔记，但尚未调用 write_file / edit_file 等写入工具")
 
-    if _EDIT_GOAL.search(goal) and "edit_note" not in tool_set and "transform_note" not in tool_set:
+    if _EDIT_GOAL.search(goal) and "edit_file" not in tool_set:
         if not (tool_set & _NOTE_WRITE_TOOLS):
-            issues.append("用户要求修改笔记，但尚未调用 edit_note / transform_note")
+            issues.append("用户要求修改笔记，但尚未调用 edit_file")
 
     if (
         _SEARCH_GOAL.search(goal)
@@ -174,7 +171,7 @@ def review_task_completion(
         "不要声称已完成尚未执行的写入或搜索。"
     )
     if _NOTE_SAVE_GOAL.search(goal) and not (tool_set & _NOTE_WRITE_TOOLS):
-        continue_prompt += " 若内容已就绪，请调用 create_note 保存。"
+        continue_prompt += " 若内容已就绪，请调用 write_file 保存。"
 
     return {
         "ok": False,

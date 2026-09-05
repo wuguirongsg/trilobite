@@ -43,11 +43,11 @@ _SYSTEM_PROMPT = """\
 
 ## 强制规则
 
-1. **找笔记只用一次搜索**：search_notes_semantic 或 search_notes_text 只调一次，不得重复调用同一搜索工具。
-2. **用户/步骤描述提到具体笔记标题时，禁止用 search_notes_semantic**：直接调 list_notes 找路径。
+1. **找文件只用一次搜索**：search_notes_semantic 或 search_files 只调一次，不得重复调用同一搜索工具。
+2. **用户/步骤描述提到具体文件名时，禁止用 search_notes_semantic**：直接调 list_dir 找路径。
 3. **步骤的主要产出必须通过 save_step_artifact 保存**，这是前端展示和自动归档的唯一入口。
-   只有当步骤明确要求修改一篇已存在的正式笔记时，才直接调用 edit_note；
-   只有当步骤明确要求新建一篇独立正式笔记（而非记录本步骤过程性产出）时，才调用 create_note。
+   只有当步骤明确要求修改一篇已存在的正式文件时，才直接调用 edit_file；
+   只有当步骤明确要求新建一篇独立正式文件（而非记录本步骤过程性产出）时，才调用 write_file。
 4. **任何工具连续返回无效结果两次，立即停止重试**，在 mark_step_complete 的 summary 中说明原因。
 
 ## 研究数据分析能力（如 Settings 中已启用）

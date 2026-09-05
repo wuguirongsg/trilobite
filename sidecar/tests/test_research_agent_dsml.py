@@ -93,7 +93,7 @@ def test_at_mention_loads_note_body_into_context(tmp_path, monkeypatch):
     assert context is not None
     assert "【引用笔记正文已加载】Marketing Plan" in context.content
     assert "marketing body" in context.content
-    assert "不要再次调用 list_notes/read_note" in context.content
+    assert "不要再次调用 list_dir/read_file" in context.content
 
 
 def test_at_mention_is_anchored_next_to_the_user_question():
@@ -143,11 +143,11 @@ def test_plain_tool_narration_remains_visible_as_thought():
 
 
 def test_at_mention_prompt_skips_redundant_note_lookup():
-    assert "不得再次调用 list_notes/read_note" in _SYSTEM_PROMPT
+    assert "不得再次调用 list_dir/read_file" in _SYSTEM_PROMPT
     assert "【引用笔记读取失败】" in _SYSTEM_PROMPT
     assert "【引用笔记过长已截取】" in _SYSTEM_PROMPT
     assert "不再搜索或读取" in _TINY_SYSTEM_PROMPT
-    assert "不再调用 list_notes/read_note" in _LIGHT_SYSTEM_PROMPT
+    assert "不再调用 list_dir/read_file" in _LIGHT_SYSTEM_PROMPT
 
 
 def test_at_mention_long_note_injects_summary_not_full_body(tmp_path, monkeypatch):
@@ -166,7 +166,7 @@ def test_at_mention_long_note_injects_summary_not_full_body(tmp_path, monkeypatc
     assert "【引用笔记过长已截取】" in context.content
     assert body not in context.content
     assert f"total_chars={len(body)}" in context.content
-    assert "read_note" in context.content
+    assert "read_file" in context.content
     assert "Skill" in context.content
     assert "长" * 10 in context.content
 
