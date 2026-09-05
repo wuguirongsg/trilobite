@@ -35,20 +35,23 @@ function ThoughtBlock({ thought, streaming }: { thought: string; streaming?: boo
   }, [streaming]);
 
   return (
-    <div className="max-w-[92%] rounded-lg border border-outline-variant/30 bg-surface-container/80 text-on-surface-variant overflow-hidden font-mono text-xs">
+    <div className="w-full rounded-lg border border-outline-variant/30 bg-surface text-on-surface-variant overflow-hidden font-mono text-xs shadow-sm">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="w-full flex items-center gap-1.5 px-3 py-1.5 text-[10px] font-semibold tracking-wider hover:bg-surface-container transition-colors text-secondary"
+        className="w-full flex items-center justify-between px-3 py-1.5 text-[10px] font-semibold tracking-wider hover:bg-surface-container/60 transition-colors text-secondary cursor-pointer select-none"
       >
-        <span className="w-1.5 h-1.5 rounded-full bg-secondary animate-pulse"></span>
-        <span>{streaming ? "INTENT_THINKING..." : "INTENT_OBSERVATION // 思考过程"}</span>
-        <span className="ml-auto text-on-surface-variant/40">
+        <div className="flex items-center gap-1.5">
+          <span className="w-1.5 h-1.5 rounded-full bg-secondary animate-pulse" />
+          <span>{streaming ? "INTENT_THINKING..." : "INTENT_OBSERVATION"}</span>
+        </div>
+        <div className="flex items-center gap-1">
+          <span className="text-[10px] text-on-surface-variant/60">思考过程</span>
           {open ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-        </span>
+        </div>
       </button>
       {open && (
-        <div className="px-3 pb-2 text-[11px] leading-relaxed whitespace-pre-wrap max-h-48 overflow-y-auto border-t border-outline-variant/20 pt-1 text-on-surface/80 font-mono">
+        <div className="px-3 pb-2 text-[11px] leading-relaxed whitespace-pre-wrap max-h-48 overflow-y-auto border-t border-outline-variant/20 pt-1 text-on-surface/80 font-mono cyber-scrollbar">
           {thought}
         </div>
       )}
@@ -64,24 +67,26 @@ function ReflectionBlock({ reflection }: { reflection: string }) {
   if (isPassedTaskReview) {
     const detail = trimmed.replace(/^任务复盘通过[：:]?\s*/, "");
     return (
-      <div className="w-full max-w-[92%]">
-        <details className="group overflow-hidden rounded-full border border-primary/40 bg-primary/10 text-primary shadow-[0_0_8px_rgba(0,255,157,0.15)] font-mono text-xs">
-          <summary className="flex cursor-pointer list-none items-center gap-1.5 px-3 py-1 text-[11px] font-medium transition-colors hover:bg-primary/15 [&::-webkit-details-marker]:hidden">
-            <CheckCircle2 size={13} className="text-primary" />
-            <span className="font-semibold">任务复盘通过</span>
-            <ChevronDown size={12} className="ml-auto opacity-70 transition-transform group-open:rotate-180" />
+      <div className="w-full my-1 font-mono text-xs">
+        <details className="group">
+          <summary className="flex cursor-pointer list-none items-center space-x-2 [&::-webkit-details-marker]:hidden">
+            <div className="flex items-center space-x-1.5 px-2.5 py-0.5 rounded-full bg-primary/10 border border-primary/30 text-primary text-[11px] font-semibold shadow-sm hover:bg-primary/15 transition-colors flex-shrink-0">
+              <CheckCircle2 size={13} className="text-primary" />
+              <span>任务复盘通过</span>
+              <ChevronDown size={11} className="opacity-70 text-primary transition-transform group-open:rotate-180" />
+            </div>
+            <div className="h-[1px] flex-1 bg-gradient-to-r from-primary/30 to-transparent" />
           </summary>
-          <div className="border-t border-primary/20 px-3 py-2 text-2xs leading-relaxed whitespace-pre-wrap text-on-surface">
+          <div className="mt-1.5 rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-2xs leading-relaxed whitespace-pre-wrap text-on-surface">
             {detail || "已对照用户目标检查，本轮交付未发现明显缺口。"}
           </div>
         </details>
-        <div className="h-[1px] w-full mt-1 bg-gradient-to-r from-primary/30 to-transparent"></div>
       </div>
     );
   }
 
   return (
-    <div className={`max-w-[92%] rounded-lg border px-3 py-2 text-2xs leading-relaxed whitespace-pre-wrap font-mono ${
+    <div className={`w-full rounded-lg border px-3 py-2 text-2xs leading-relaxed whitespace-pre-wrap font-mono ${
       isTaskReview
         ? "border-secondary/40 bg-secondary/10 text-secondary"
         : "border-tertiary/40 bg-tertiary/10 text-tertiary"
@@ -120,14 +125,14 @@ export function MessageBubble({ msg }: { msg: Message }) {
   }
 
   return (
-    <div className={`flex flex-col gap-1.5 ${isUser ? "items-end" : "items-start"}`}>
+    <div className={`flex flex-col gap-2 w-full ${isUser ? "items-end" : "items-start"}`}>
       {hasDeepAnalysis && (
         <div className="w-full space-y-2">
           {msg.deepAnalysis!.map((run) => <DeepAnalysisCard key={run.runId} run={run} />)}
         </div>
       )}
       {hasTools && (
-        <div className="w-full space-y-1">
+        <div className="w-full space-y-1.5">
           {msg.toolCalls!.filter((tc): tc is ToolCall => tc != null).map((tc, i) => {
             if (tc.name === "run_deep_analysis" && hasDeepAnalysis) return null;
             // create_plan 调用成功后直接内联展示计划卡片，而非通用工具调用摘要
@@ -146,17 +151,17 @@ export function MessageBubble({ msg }: { msg: Message }) {
 
       {!isUser && !isPlan && msg.inference && (
         <div
-          className={`flex max-w-[92%] items-center gap-1.5 rounded-full border px-2.5 py-1 text-2xs ${
-            msg.inference.warnings.length
-              ? "border-amber-300/50 bg-amber-50/70 text-amber-800"
-              : "border-primary/15 bg-primary/5 text-primary/80"
-          }`}
+          className="flex items-center justify-between px-1 py-0.5 text-on-surface-variant/60 text-[10px] font-mono w-full"
           title={msg.inference.warnings.join("\n") || `${msg.inference.provider} · ${msg.inference.model}`}
         >
-          <Brain size={11} />
-          <span>推理：{msg.inference.effective_effort}</span>
-          {inferenceFellBack && <span>· 已回退</span>}
-          {!inferenceFellBack && msg.inference.warnings.length > 0 && <span>· 参数提示</span>}
+          <div className="flex items-center gap-1.5 text-secondary">
+            <Brain size={12} className="text-secondary" />
+            <span>推理：{msg.inference.effective_effort}</span>
+            {inferenceFellBack && <span className="text-amber-500">· 已回退</span>}
+            {!inferenceFellBack && msg.inference.warnings.length > 0 && (
+              <span className="text-amber-500">· 参数提示</span>
+            )}
+          </div>
         </div>
       )}
 
@@ -175,7 +180,7 @@ export function MessageBubble({ msg }: { msg: Message }) {
             <button
               key={i}
               onClick={() => void openNote(m.path)}
-              className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/15 text-primary text-xs hover:bg-primary/25 transition-colors"
+              className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/15 text-primary text-xs hover:bg-primary/25 transition-colors font-mono"
             >
               <FileText size={11} />
               <span className="max-w-[160px] truncate">{m.title}</span>
@@ -194,14 +199,17 @@ export function MessageBubble({ msg }: { msg: Message }) {
 
       {(msg.content || msg.streaming) && (
         <div
-          className={`relative max-w-[92%] rounded-lg px-4 py-3 leading-relaxed ${
+          className={`relative leading-relaxed ${
             isUser
-              ? "bg-primary/10 border border-primary/30 text-on-surface text-sm rounded-tr-none shadow-sm"
-              : "bg-surface-container-lowest border border-outline-variant/30 text-on-surface text-sm rounded-tl-none chamfer-tr shadow-sm"
+              ? "max-w-[85%] rounded-lg px-3.5 py-2 bg-primary/10 border border-primary/30 text-on-surface text-sm shadow-sm font-sans"
+              : "w-full bg-surface border border-outline-variant/40 rounded-lg p-3.5 sm:p-4 text-on-surface text-xs sm:text-[13px] shadow-sm chamfer-tr overflow-hidden"
           }`}
         >
           {!isUser && (
-            <div className="absolute top-0 right-0 w-6 h-6 bg-primary/10 rounded-bl pointer-events-none" />
+            <>
+              <div className="absolute -top-6 -right-6 w-16 h-16 bg-primary/10 rounded-full blur-xl pointer-events-none" />
+              <div className="absolute top-0 right-0 w-6 h-6 bg-primary/10 rounded-bl pointer-events-none" />
+            </>
           )}
           {isUser ? (
             <span className="text-sm whitespace-pre-wrap">{msg.content}</span>

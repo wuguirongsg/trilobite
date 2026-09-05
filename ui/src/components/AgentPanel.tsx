@@ -1159,7 +1159,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
     )}
     <aside
       style={fullPage ? undefined : { width }}
-      className={fullPage ? "flex-1 flex flex-col bg-background overflow-hidden" : "relative flex-shrink-0 flex flex-col bg-surface-container-low border-l border-outline-variant/20 h-full"}
+      className={fullPage ? "flex-1 flex flex-col bg-background overflow-hidden" : "relative flex-shrink-0 flex flex-col bg-background border-l border-outline-variant/30 h-full"}
     >
       {!fullPage && (
         <div
@@ -1173,7 +1173,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
         </div>
       )}
       {/* Header */}
-      <div className="h-11 flex items-center justify-between px-4 py-2 border-b border-outline-variant/20 bg-surface-container-lowest/60 flex-shrink-0">
+      <div className="h-11 flex items-center justify-between px-4 py-2 border-b border-outline-variant/20 bg-surface flex-shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <div className="relative flex items-center justify-center w-2.5 h-2.5">
             <span
@@ -1263,12 +1263,12 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
       )}
 
       {/* 消息区 + 历史面板（相对定位容器） */}
-      <div className="flex-1 relative overflow-hidden bg-cyber-grid">
+      <div className="flex-1 relative overflow-hidden bg-background bg-cyber-grid">
         <div
           ref={messageScrollRef}
           onScroll={handleMessageScroll}
           onWheel={handleMessageWheel}
-          className="absolute inset-0 overflow-y-auto p-4 space-y-4 cyber-scrollbar"
+          className="absolute inset-0 overflow-y-auto p-4 space-y-3.5 cyber-scrollbar"
         >
           {messages.map((msg, i) => (
             <MessageBubble key={i} msg={msg} />
@@ -1297,7 +1297,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
       </div>
 
       {/* Input */}
-      <div className="p-4 bg-surface-container-low border-t border-outline-variant/20 flex-shrink-0">
+      <div className="p-4 bg-surface border-t border-outline-variant/20 flex-shrink-0">
         <div className="relative" {...dragHandlers}>
           <ProjectAgentPicker />
           <ProjectCapabilityHint model={activeLlm?.model} />

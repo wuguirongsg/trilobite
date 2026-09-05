@@ -28,7 +28,7 @@ export function ToolCallBlock({ tc }: { tc: ToolCall }) {
   });
 
   return (
-    <div className="rounded-lg border border-outline-variant/30 bg-surface-container/80 text-xs overflow-hidden font-mono shadow-sm hover:border-secondary/40 transition">
+    <div className="rounded-lg border border-outline-variant/40 bg-surface text-xs overflow-hidden font-mono shadow-sm hover:border-secondary/50 transition">
       <button
         onClick={() => setExpanded((v) => !v)}
         title={tc.name}
