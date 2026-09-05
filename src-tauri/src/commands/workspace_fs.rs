@@ -61,6 +61,94 @@ pub fn resolve_in_vault(vault_root: &Path, relative: &str) -> Result<PathBuf, St
     Ok(candidate)
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct WorkspaceWriteResult {
+    pub path: String,
+    pub created: bool,
+    pub bytes: usize,
+}
+
+fn parse_relative_parts(relative: &str) -> Result<Vec<String>, String> {
+    let trimmed = relative.trim();
+    if trimmed.is_empty() || trimmed == "." {
+        return Err("invalid path".into());
+    }
+    if Path::new(trimmed).is_absolute() {
+        return Err("invalid path".into());
+    }
+    let mut parts = Vec::new();
+    for raw in trimmed.replace('\\', "/").split('/') {
+        if raw.is_empty() || raw == "." {
+            continue;
+        }
+        if raw == ".." || raw.contains(':') {
+            return Err("invalid path".into());
+        }
+        parts.push(raw.to_string());
+    }
+    if parts.is_empty() {
+        return Err("invalid path".into());
+    }
+    Ok(parts)
+}
+
+pub fn resolve_for_create(vault_root: &Path, relative: &str) -> Result<PathBuf, String> {
+    let parts = parse_relative_parts(relative)?;
+    let root_canon = vault_root
+        .canonicalize()
+        .map_err(|_| "not found".to_string())?;
+    let mut cursor = vault_root.to_path_buf();
+    for (i, part) in parts.iter().enumerate() {
+        let next = cursor.join(part);
+        let is_last = i + 1 == parts.len();
+        if next.exists() {
+            if is_last && next.is_dir() {
+                return Err("is a directory".into());
+            }
+            if !is_last && !next.is_dir() {
+                return Err("not a directory".into());
+            }
+            let canon = next.canonicalize().map_err(|_| "not found".to_string())?;
+            if !canon.starts_with(&root_canon) {
+                return Err("path escapes vault".into());
+            }
+        }
+        cursor = next;
+    }
+    if cursor.exists() {
+        let canon = cursor.canonicalize().map_err(|_| "not found".to_string())?;
+        if !canon.starts_with(&root_canon) {
+            return Err("path escapes vault".into());
+        }
+    }
+    Ok(cursor)
+}
+
+pub fn write_text_create(
+    vault_root: &Path,
+    relative: &str,
+    content: &str,
+) -> Result<WorkspaceWriteResult, String> {
+    let bytes = content.as_bytes();
+    if bytes.len() as u64 > MAX_TEXT_BYTES {
+        return Err("too large".into());
+    }
+    let path = resolve_for_create(vault_root, relative)?;
+    if path.is_dir() {
+        return Err("is a directory".into());
+    }
+    let created = !path.is_file();
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    fs::write(&path, bytes).map_err(|e| e.to_string())?;
+    Ok(WorkspaceWriteResult {
+        path: to_unix_rel(Path::new(relative.trim().trim_start_matches('/'))),
+        created,
+        bytes: bytes.len(),
+    })
+}
+
 fn to_unix_rel(path: &Path) -> String {
     path.iter()
         .map(|c| c.to_string_lossy().into_owned())
@@ -273,6 +361,66 @@ mod tests {
         fs::write(vault.join("exist.md"), "old").unwrap();
         write_text(&vault, "exist.md", "new").unwrap();
         assert_eq!(fs::read_to_string(vault.join("exist.md")).unwrap(), "new");
+        fs::remove_dir_all(&vault).ok();
+    }
+
+    #[test]
+    fn resolve_for_create_rejects_parent_and_absolute() {
+        let vault = temp_vault("create-resolve");
+        assert_eq!(resolve_for_create(&vault, "..").unwrap_err(), "invalid path");
+        assert_eq!(
+            resolve_for_create(&vault, "a/../b.txt").unwrap_err(),
+            "invalid path"
+        );
+        assert_eq!(
+            resolve_for_create(&vault, "/etc/passwd").unwrap_err(),
+            "invalid path"
+        );
+        fs::remove_dir_all(&vault).ok();
+    }
+
+    #[test]
+    fn write_text_create_makes_parents_and_reports_created() {
+        let vault = temp_vault("create-write");
+        let out = write_text_create(&vault, "a/b/c.txt", "hello").unwrap();
+        assert_eq!(out.path, "a/b/c.txt");
+        assert!(out.created);
+        assert_eq!(out.bytes, 5);
+        assert_eq!(fs::read_to_string(vault.join("a/b/c.txt")).unwrap(), "hello");
+        let again = write_text_create(&vault, "a/b/c.txt", "world").unwrap();
+        assert!(!again.created);
+        assert_eq!(fs::read_to_string(vault.join("a/b/c.txt")).unwrap(), "world");
+        fs::remove_dir_all(&vault).ok();
+    }
+
+    #[test]
+    fn write_text_create_rejects_dir_and_too_large() {
+        let vault = temp_vault("create-err");
+        fs::create_dir_all(vault.join("folder")).unwrap();
+        assert_eq!(
+            write_text_create(&vault, "folder", "x").unwrap_err(),
+            "is a directory"
+        );
+        fs::write(vault.join("blocker"), "f").unwrap();
+        assert_eq!(
+            write_text_create(&vault, "blocker/x.txt", "x").unwrap_err(),
+            "not a directory"
+        );
+        let big = "x".repeat((MAX_TEXT_BYTES as usize) + 1);
+        assert_eq!(
+            write_text_create(&vault, "big.txt", &big).unwrap_err(),
+            "too large"
+        );
+        fs::remove_dir_all(&vault).ok();
+    }
+
+    #[test]
+    fn write_workspace_file_still_does_not_create() {
+        let vault = temp_vault("ui-write");
+        assert_eq!(
+            write_text(&vault, "missing.md", "x").unwrap_err(),
+            "not found"
+        );
         fs::remove_dir_all(&vault).ok();
     }
 }
