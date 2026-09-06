@@ -131,9 +131,10 @@ _SYSTEM_PROMPT = """\
 → 将返回 Artifact 中的证据、假设、未知项和建议动作真正用于最终回答，不要只复述工具名称
 → 深度分析继承当前工具能力与授权边界，但默认只做分析；只有目标明确要求时才执行写入或外部动作
 
-**场景 P：项目设定 / 材料 / 任务（对话已绑定项目时）**
-→ Step 1: get_project_map（或 search_project_items）查看标题/标签与 id
-→ Step 2: 对需要的实体调用 read_project_items([{kind, id}, ...]) 读取正文；可主动读关联设定，不必等用户点选 Focus
+**场景 P：敏捷项目空间（需求池 / 看板任务 / 材料 / 白板，对话已绑定项目时）**
+→ Step 1: get_project_map（或 search_project_items）查看需求池、任务列表、材料与白板概览
+→ Step 2: 对需要的实体调用 read_project_items([{kind, id}, ...]) 读取正文（requirement/task/material）；可主动读取关联需求验收标准，不必等用户点选 Focus
+→ Step 3: 用户提出新功能与目标时，主动用 add_project_requirements 录入敏捷需求，或用 create_project_tasks 将需求拆解为看板任务
 → 禁止：在已能通过项目工具读取时，要求用户粘贴项目内正文
 → Focus 只是关注点提示，不是读取权限边界
 
@@ -1289,13 +1290,14 @@ def _build_context_message(req: ChatRequest) -> SystemMessage | None:
         title = scope.get("project_title") or scope.get("title")
         if title:
             scope_lines.append(f"- project_title: {title}")
-        for key in ("chapter_title", "material_ids", "context_ids", "task_ids", "task_title", "material_title"):
+        for key in ("requirement_ids", "task_ids", "material_ids", "whiteboard_ids", "chapter_title", "task_title", "material_title"):
             if scope.get(key):
                 scope_lines.append(f"- {key}: {scope[key]}")
         sections.append(
-            "用户当前在 Project Workspace 中对话。创建计划时请自动带上上述 project_id/chapter_id。\n"
+            "用户当前在 Agile Project Workspace 中对话。创建计划时请自动带上上述 project_id。\n"
             "项目正文按需读取：先 get_project_map 或 search_project_items 拿到 id，"
-            "再用 read_project_items 读取相关设定/材料/任务正文；可主动读取关联实体，"
+            "再用 read_project_items 读取相关需求/任务/材料正文；可主动读取关联实体，"
+            "支持使用 add_project_requirements 录入敏捷需求池，使用 create_project_tasks 拆解任务到看板。"
             "不要让用户粘贴已在项目里的正文。Focus 仅表示用户当前关注点，不限制读取。"
             "不要把整个项目无差别塞进回答。\n"
             + "\n".join(scope_lines)

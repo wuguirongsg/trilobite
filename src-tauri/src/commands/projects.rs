@@ -1807,20 +1807,17 @@ pub struct ReorderRequirementsInput {
     pub ordered_ids: Vec<String>,
 }
 
-#[tauri::command]
-pub fn create_project_requirement(
-    project_id: String,
+pub(crate) fn insert_requirement(
+    conn: &Connection,
+    project_id: &str,
     input: CreateRequirementInput,
-    state: State<'_, AppState>,
 ) -> Result<RequirementItem, String> {
-    let conn = open_projects_db(&state)?;
-    let _ = load_project(&conn, &project_id)?;
-    let id = Uuid::new_v4().to_string();
-    let now = now_iso();
     let title = input.title.trim();
     if title.is_empty() {
         return Err("需求标题不能为空".into());
     }
+    let id = Uuid::new_v4().to_string();
+    let now = now_iso();
     let req_no = input.req_no.unwrap_or_else(|| {
         let count: i64 = conn
             .query_row(
@@ -1863,11 +1860,11 @@ pub fn create_project_requirement(
     )
     .map_err(|e| e.to_string())?;
 
-    touch_project(&conn, &project_id)?;
+    touch_project(conn, project_id)?;
 
     Ok(RequirementItem {
         id,
-        project_id,
+        project_id: project_id.to_string(),
         parent_id: input.parent_id,
         req_no,
         title: title.to_string(),
@@ -1878,8 +1875,19 @@ pub fn create_project_requirement(
         sort_order,
         created_at: now.clone(),
         updated_at: now,
-        children: vec![],
+        children: Vec::new(),
     })
+}
+
+#[tauri::command]
+pub fn create_project_requirement(
+    project_id: String,
+    input: CreateRequirementInput,
+    state: State<'_, AppState>,
+) -> Result<RequirementItem, String> {
+    let conn = open_projects_db(&state)?;
+    let _ = load_project(&conn, &project_id)?;
+    insert_requirement(&conn, &project_id, input)
 }
 
 #[tauri::command]
@@ -2473,14 +2481,11 @@ pub fn delete_material(
 
 // ── Commands: tasks / milestones ─────────────────────────────────────────────
 
-#[tauri::command]
-pub fn create_project_task(
-    project_id: String,
+pub(crate) fn insert_task(
+    conn: &Connection,
+    project_id: &str,
     input: CreateTaskInput,
-    state: State<'_, AppState>,
 ) -> Result<ProjectTask, String> {
-    let conn = open_projects_db(&state)?;
-    let _ = load_project(&conn, &project_id)?;
     let title = input.title.trim();
     if title.is_empty() {
         return Err("任务标题不能为空".into());
@@ -2506,8 +2511,8 @@ pub fn create_project_task(
         ],
     )
     .map_err(|e| e.to_string())?;
-    replace_task_links(&conn, &id, &input.links)?;
-    touch_project(&conn, &project_id)?;
+    replace_task_links(conn, &id, &input.links)?;
+    touch_project(conn, project_id)?;
     let req_id = input
         .links
         .iter()
@@ -2527,6 +2532,17 @@ pub fn create_project_task(
         created_at: now.clone(),
         updated_at: now,
     })
+}
+
+#[tauri::command]
+pub fn create_project_task(
+    project_id: String,
+    input: CreateTaskInput,
+    state: State<'_, AppState>,
+) -> Result<ProjectTask, String> {
+    let conn = open_projects_db(&state)?;
+    let _ = load_project(&conn, &project_id)?;
+    insert_task(&conn, &project_id, input)
 }
 
 #[tauri::command]

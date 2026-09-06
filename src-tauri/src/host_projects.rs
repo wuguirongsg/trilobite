@@ -22,8 +22,10 @@ use crate::commands::project_delegation::{
     update_assigned_task_status, UpdateAssignedTaskStatusInput,
 };
 use crate::commands::projects::{
-    get_material, get_project_detail, get_whiteboard, ContextItem, DeliverableNode, MaterialItem,
-    Milestone, ProjectSummary, ProjectTask, Whiteboard,
+    get_material, get_project_detail, get_whiteboard, insert_requirement, insert_task,
+    load_project, open_projects_db, ContextItem, CreateRequirementInput, CreateTaskInput,
+    DeliverableNode, MaterialItem, Milestone, ProjectSummary, ProjectTask, RequirementItem,
+    Whiteboard,
 };
 use crate::host_api::HostState;
 use crate::state::AppState;
@@ -46,6 +48,8 @@ pub struct MaterialContentQuery {
 pub struct ProjectSnapshot {
     pub project: ProjectSummary,
     pub deliverables: Vec<DeliverableNode>,
+    #[serde(default)]
+    pub requirements: Vec<RequirementMapItem>,
     pub materials: Vec<MaterialMapItem>,
     pub context_items: Vec<ContextMapItem>,
     pub tasks: Vec<TaskMapItem>,
@@ -53,6 +57,20 @@ pub struct ProjectSnapshot {
     pub whiteboards: Vec<WhiteboardMapItem>,
     pub project_revision: String,
     pub scope_revision: Option<u32>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RequirementMapItem {
+    pub id: String,
+    pub parent_id: Option<String>,
+    pub req_no: String,
+    pub title: String,
+    pub status: String,
+    pub priority: String,
+    pub acceptance_criteria: String,
+    pub sort_order: i64,
+    pub updated_at: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -84,6 +102,8 @@ pub struct ContextMapItem {
 #[serde(rename_all = "camelCase")]
 pub struct TaskMapItem {
     pub id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub req_id: Option<String>,
     pub title: String,
     pub status: String,
     pub priority: i64,
@@ -238,11 +258,31 @@ pub async fn project_snapshot(
         }
     })?;
 
+    let mut requirements_map = Vec::new();
+    fn flatten_requirements(reqs: &[RequirementItem], out: &mut Vec<RequirementMapItem>) {
+        for r in reqs {
+            out.push(RequirementMapItem {
+                id: r.id.clone(),
+                parent_id: r.parent_id.clone(),
+                req_no: r.req_no.clone(),
+                title: r.title.clone(),
+                status: r.status.clone(),
+                priority: r.priority.clone(),
+                acceptance_criteria: r.acceptance_criteria.clone(),
+                sort_order: r.sort_order,
+                updated_at: r.updated_at.clone(),
+            });
+            flatten_requirements(&r.children, out);
+        }
+    }
+    flatten_requirements(&detail.requirements, &mut requirements_map);
+
     Ok(Json(ProjectSnapshot {
         project_revision: detail.project.updated_at.clone(),
         scope_revision: focus.as_ref().map(|f| f.scope_revision),
         project: detail.project,
         deliverables: detail.deliverables,
+        requirements: requirements_map,
         materials: detail
             .materials
             .into_iter()
@@ -275,6 +315,7 @@ pub async fn project_snapshot(
             .into_iter()
             .map(|t: ProjectTask| TaskMapItem {
                 id: t.id,
+                req_id: t.req_id,
                 title: t.title,
                 status: t.status,
                 priority: t.priority,
@@ -394,6 +435,41 @@ pub async fn focus_item_content(
                 untrusted_project_data: true,
             }))
         }
+        "requirement" => {
+            fn find_req<'a>(reqs: &'a [RequirementItem], id: &str) -> Option<&'a RequirementItem> {
+                for r in reqs {
+                    if r.id == id {
+                        return Some(r);
+                    }
+                    if let Some(found) = find_req(&r.children, id) {
+                        return Some(found);
+                    }
+                }
+                None
+            }
+            let item = find_req(&detail.requirements, &item_id).ok_or_else(|| {
+                err(StatusCode::NOT_FOUND, "item_not_found", "requirement not found")
+            })?;
+            let (desc, truncated, _) = truncate(item.description.clone(), 12_000);
+            Ok(Json(FocusItemContentResponse {
+                kind: "requirement".into(),
+                id: item.id.clone(),
+                title: format!("{}: {}", item.req_no, item.title),
+                content: serde_json::json!({
+                    "reqNo": item.req_no,
+                    "title": item.title,
+                    "description": desc,
+                    "status": item.status,
+                    "priority": item.priority,
+                    "acceptanceCriteria": item.acceptance_criteria,
+                    "parentId": item.parent_id,
+                }),
+                truncated,
+                scope_revision,
+                entity_revision: item.updated_at.clone(),
+                untrusted_project_data: true,
+            }))
+        }
         "task" => {
             let item = detail
                 .tasks
@@ -406,6 +482,7 @@ pub async fn focus_item_content(
                 id: item.id,
                 title: item.title,
                 content: serde_json::json!({
+                    "reqId": item.req_id,
                     "status": item.status,
                     "priority": item.priority,
                     "dueAt": item.due_at,
@@ -796,6 +873,88 @@ pub async fn post_change_proposal(
     let result = create_change_proposal(&state, &project_id, input).map_err(map_write_err)?;
     let _ = host.app.emit("inknote:projects-changed", ());
     Ok(Json(result))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AddRequirementsInput {
+    pub session_id: String,
+    pub requirements: Vec<CreateRequirementInput>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AddRequirementsResult {
+    pub count: usize,
+    pub requirements: Vec<RequirementItem>,
+    pub untrusted_project_data: bool,
+}
+
+/// POST /projects/:project_id/requirements
+pub async fn post_requirements(
+    State(host): State<HostState>,
+    Path(project_id): Path<String>,
+    Json(input): Json<AddRequirementsInput>,
+) -> Result<Json<AddRequirementsResult>, (StatusCode, Json<HostErrorBody>)> {
+    let state = host.app.state::<AppState>();
+    let (_binding, _) = require_bound_project(&state, &input.session_id, &project_id)?;
+    let conn = open_projects_db(&state).map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, "db_error", &e))?;
+    let _ = load_project(&conn, &project_id).map_err(|e| err(StatusCode::NOT_FOUND, "project_not_found", &e))?;
+
+    let mut created = Vec::new();
+    for req_in in input.requirements {
+        let item = insert_requirement(&conn, &project_id, req_in)
+            .map_err(|e| err(StatusCode::BAD_REQUEST, "create_requirement_failed", &e))?;
+        created.push(item);
+    }
+    let _ = host.app.emit("inknote:projects-changed", ());
+    let count = created.len();
+    Ok(Json(AddRequirementsResult {
+        count,
+        requirements: created,
+        untrusted_project_data: true,
+    }))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AddTasksInput {
+    pub session_id: String,
+    pub tasks: Vec<CreateTaskInput>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AddTasksResult {
+    pub count: usize,
+    pub tasks: Vec<ProjectTask>,
+    pub untrusted_project_data: bool,
+}
+
+/// POST /projects/:project_id/tasks
+pub async fn post_project_tasks(
+    State(host): State<HostState>,
+    Path(project_id): Path<String>,
+    Json(input): Json<AddTasksInput>,
+) -> Result<Json<AddTasksResult>, (StatusCode, Json<HostErrorBody>)> {
+    let state = host.app.state::<AppState>();
+    let (_binding, _) = require_bound_project(&state, &input.session_id, &project_id)?;
+    let conn = open_projects_db(&state).map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, "db_error", &e))?;
+    let _ = load_project(&conn, &project_id).map_err(|e| err(StatusCode::NOT_FOUND, "project_not_found", &e))?;
+
+    let mut created = Vec::new();
+    for task_in in input.tasks {
+        let item = insert_task(&conn, &project_id, task_in)
+            .map_err(|e| err(StatusCode::BAD_REQUEST, "create_task_failed", &e))?;
+        created.push(item);
+    }
+    let _ = host.app.emit("inknote:projects-changed", ());
+    let count = created.len();
+    Ok(Json(AddTasksResult {
+        count,
+        tasks: created,
+        untrusted_project_data: true,
+    }))
 }
 
 #[derive(Debug, Deserialize)]

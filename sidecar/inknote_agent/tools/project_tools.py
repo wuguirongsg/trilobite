@@ -171,16 +171,17 @@ def fetch_project_context_bundle(
         f"- status: {project.get('status')} / stage: {project.get('stage')}",
         f"- scope_revision: {snap.get('scopeRevision')}",
         "",
-        f"## Materials ({len(snap.get('materials') or [])})",
+        f"## Requirements ({len(snap.get('requirements') or [])})",
     ]
-    for m in (snap.get("materials") or [])[:30]:
-        lines.append(f"- {m.get('id')}: {m.get('title')} [{m.get('sourceType')}]")
-    lines.append(f"\n## Context ({len(snap.get('contextItems') or [])})")
-    for c in (snap.get("contextItems") or [])[:30]:
-        lines.append(f"- {c.get('id')}: {c.get('title')} ({c.get('typeKey')}, {c.get('status')})")
+    for r in (snap.get("requirements") or [])[:30]:
+        lines.append(f"- {r.get('id')}: [{r.get('reqNo')}] {r.get('title')} ({r.get('status')}, {r.get('priority')})")
     lines.append(f"\n## Tasks ({len(snap.get('tasks') or [])})")
     for t in (snap.get("tasks") or [])[:40]:
-        lines.append(f"- {t.get('id')}: {t.get('title')} [{t.get('status')}] p={t.get('priority')}")
+        req_info = f" req={t.get('reqId')}" if t.get('reqId') else ""
+        lines.append(f"- {t.get('id')}: {t.get('title')} [{t.get('status')}] p={t.get('priority')}{req_info}")
+    lines.append(f"\n## Materials ({len(snap.get('materials') or [])})")
+    for m in (snap.get("materials") or [])[:30]:
+        lines.append(f"- {m.get('id')}: {m.get('title')} [{m.get('sourceType')}]")
     lines.append(f"\n## Whiteboards ({len(snap.get('whiteboards') or [])})")
     for w in (snap.get("whiteboards") or [])[:20]:
         lines.append(f"- {w.get('id')}: {w.get('name')} (saved {w.get('updatedAt')})")
@@ -194,28 +195,28 @@ def fetch_project_context_bundle(
 class _MapArgs(BaseModel):
     sections: list[str] | None = Field(
         default=None,
-        description="Optional sections: settings,structure,materials,context,tasks,whiteboards",
+        description="Optional sections: settings,requirements,tasks,materials,whiteboards",
     )
     cursor: int | None = Field(default=None, description="Pagination offset for large lists")
 
 
 class _SearchArgs(BaseModel):
-    query: str = Field(description="Search query matched against titles/tags/status")
+    query: str = Field(description="Search query matched against titles/tags/status/req_no")
     kinds: list[str] | None = Field(
         default=None,
-        description="Optional: materials,context,tasks,chapters,whiteboards",
+        description="Optional: requirements,tasks,materials,whiteboards",
     )
     cursor: int | None = Field(default=0, description="Result offset")
     limit: int | None = Field(default=20, description="Max results (1-50)")
 
 
 class _ReadRef(BaseModel):
-    kind: str = Field(description="material | context | task | chapter")
+    kind: str = Field(description="requirement | task | material")
     id: str = Field(description="Entity id from project map/search")
 
 
 class _ReadArgs(BaseModel):
-    refs: list[_ReadRef] = Field(description="Focus items to read; max 5 per call for tiny/light")
+    refs: list[_ReadRef] = Field(description="Focus items to read; max 8 per call")
     range: str | None = Field(
         default=None,
         description="Optional page/range for materials, e.g. page=1",
@@ -226,51 +227,47 @@ class _WhiteboardArgs(BaseModel):
     whiteboard_id: str = Field(description="Whiteboard id from project map")
 
 
-class _ContextCandidateArgs(BaseModel):
-    type_key: str = Field(description="Context type key from project context types")
-    title: str
-    content: str = ""
-    tags: list[str] | None = None
-    linked_node_ids: list[str] | None = None
-    source_material_ids: list[str] | None = None
-    idempotency_key: str | None = Field(
-        default=None,
-        description="Stable key to prevent duplicate pending contexts on retry",
+class _RequirementSpec(BaseModel):
+    title: str = Field(description="Title of the requirement")
+    req_no: str | None = Field(default=None, description="Optional custom REQ number, e.g. REQ-1")
+    description: str = Field(default="", description="User story / detailed requirement description")
+    priority: str = Field(default="p1", description="p0 (urgent) | p1 (important) | p2 (normal) | p3 (low)")
+    status: str = Field(default="draft", description="draft | analyzing | ready | in_progress | reviewing | done | rejected")
+    acceptance_criteria: str | None = Field(default="", description="Acceptance criteria checklist")
+    parent_id: str | None = Field(default=None, description="Parent requirement ID if sub-requirement")
+    temp_id: str | None = Field(default=None, description="Local ID for batch hierarchy")
+    parent_temp_id: str | None = Field(default=None, description="Parent temp_id from earlier item in batch")
+
+
+class _AddRequirementsArgs(BaseModel):
+    requirements: list[_RequirementSpec] = Field(
+        description="Agile requirements to create immediately (max 30). For modifying existing requirements use propose_project_changes.",
     )
 
 
-class _StructureNodeSpec(BaseModel):
-    title: str
-    parent_id: str | None = Field(
-        default=None,
-        description="Existing deliverable node id; omit for root",
-    )
-    temp_id: str | None = Field(
-        default=None,
-        description="Local id for this batch so later nodes can set parent_temp_id",
-    )
-    parent_temp_id: str | None = Field(
-        default=None,
-        description="Parent temp_id from an earlier node in the same call",
-    )
-    summary: str | None = None
-    idempotency_key: str | None = None
+class _TaskSpec(BaseModel):
+    title: str = Field(description="Task title")
+    description: str = Field(default="", description="Task description and execution details")
+    status: str = Field(default="todo", description="backlog | todo | in_progress | review | done")
+    priority: int = Field(default=1, description="1 (lowest) to 5 (highest)")
+    due_at: str | None = Field(default=None, description="ISO date string for due date")
+    checklist: list[str] | None = Field(default=None, description="Checklist item strings")
+    req_id: str | None = Field(default=None, description="Associated requirement ID, e.g. REQ-1")
 
 
-class _AddStructureNodesArgs(BaseModel):
-    nodes: list[_StructureNodeSpec] = Field(
-        description="Chapters/nodes to create immediately (max 30). Modify existing structure via propose_project_changes.",
+class _CreateTasksArgs(BaseModel):
+    tasks: list[_TaskSpec] = Field(
+        description="Agile tasks to create immediately on the board (max 30).",
     )
 
 
 class _ChangeOp(BaseModel):
     kind: str = Field(
         description=(
-            "Allowlist (modify only): structure.update_title | structure.update_summary | "
-            "structure.replace_context_links | context.update | task.create | "
-            "task.update_description | task.update_checklist. "
-            "Rename a chapter with structure.update_title + patch.title. "
-            "To add chapters use add_project_structure_nodes."
+            "Allowlist: requirement.update_title | requirement.update_description | "
+            "requirement.update_criteria | requirement.update_priority | requirement.update_status | "
+            "task.create | task.update_description | task.update_checklist | task.update_status. "
+            "To add new requirements use add_project_requirements; to create tasks use create_project_tasks."
         )
     )
     target_id: str | None = None
@@ -296,8 +293,8 @@ class _TaskStatusArgs(BaseModel):
     task_id: str = Field(description="Delegated task id")
     status: str = Field(
         description=(
-            "Allowed: todo→in_progress; in_progress→need_material|need_rewrite|need_review; "
-            "need_material|need_rewrite→in_progress. Cannot set done."
+            "Allowed agile status: todo, in_progress, review. "
+            "When work is in progress, mark in_progress. When work is completed, mark review for user sign-off."
         )
     )
     reason: str = ""
@@ -338,26 +335,36 @@ def _search_snapshot(
         blob = " ".join(str(p or "") for p in parts).lower()
         return q in blob
 
+    if allow is None or "requirements" in allow:
+        for r in snap.get("requirements") or []:
+            if match_text(r.get("reqNo"), r.get("title"), r.get("status"), r.get("priority"), r.get("description"), r.get("acceptanceCriteria")):
+                hits.append({
+                    "kind": "requirement",
+                    "id": r.get("id"),
+                    "title": f"[{r.get('reqNo', '')}] {r.get('title', '')}",
+                    "meta": r,
+                })
+    if allow is None or "tasks" in allow:
+        for t in snap.get("tasks") or []:
+            if match_text(t.get("title"), t.get("status"), t.get("reqId")):
+                hits.append({"kind": "task", "id": t.get("id"), "title": t.get("title"), "meta": t})
     if allow is None or "materials" in allow:
         for m in snap.get("materials") or []:
             if match_text(m.get("title"), m.get("sourceType"), " ".join(m.get("tags") or [])):
                 hits.append({"kind": "material", "id": m.get("id"), "title": m.get("title"), "meta": m})
-    if allow is None or "context" in allow:
-        for c in snap.get("contextItems") or []:
-            if match_text(c.get("title"), c.get("typeKey"), c.get("status"), " ".join(c.get("tags") or [])):
-                hits.append({"kind": "context", "id": c.get("id"), "title": c.get("title"), "meta": c})
-    if allow is None or "tasks" in allow:
-        for t in snap.get("tasks") or []:
-            if match_text(t.get("title"), t.get("status")):
-                hits.append({"kind": "task", "id": t.get("id"), "title": t.get("title"), "meta": t})
-    if allow is None or "chapters" in allow:
-        for ch in _flatten_chapters(snap.get("deliverables") or []):
-            if match_text(ch.get("title"), ch.get("status"), ch.get("summary")):
-                hits.append(ch)
     if allow is None or "whiteboards" in allow:
         for w in snap.get("whiteboards") or []:
             if match_text(w.get("name"), w.get("description")):
                 hits.append({"kind": "whiteboard", "id": w.get("id"), "title": w.get("name"), "meta": w})
+    # Fallbacks for legacy fields in test fixtures
+    if (allow is not None and "context" in allow) or (allow is None and not snap.get("requirements") and snap.get("contextItems")):
+        for c in snap.get("contextItems") or []:
+            if match_text(c.get("title"), c.get("typeKey"), c.get("status"), " ".join(c.get("tags") or [])):
+                hits.append({"kind": "context", "id": c.get("id"), "title": c.get("title"), "meta": c})
+    if (allow is not None and "chapters" in allow) or (allow is None and not snap.get("requirements") and snap.get("deliverables")):
+        for ch in _flatten_chapters(snap.get("deliverables") or []):
+            if match_text(ch.get("title"), ch.get("status"), ch.get("summary")):
+                hits.append(ch)
 
     start = max(0, cursor)
     end = start + limit
@@ -410,16 +417,18 @@ def build_project_tools(
             }
             if "settings" in allow:
                 filtered["project"] = snap.get("project")
-            if "structure" in allow:
-                filtered["deliverables"] = snap.get("deliverables")
-            if "materials" in allow:
-                filtered["materials"] = snap.get("materials")
-            if "context" in allow:
-                filtered["contextItems"] = snap.get("contextItems")
+            if "requirements" in allow or "structure" in allow:
+                filtered["requirements"] = snap.get("requirements")
+                if "structure" in allow:
+                    filtered["deliverables"] = snap.get("deliverables")
             if "tasks" in allow:
                 filtered["tasks"] = snap.get("tasks")
+            if "materials" in allow:
+                filtered["materials"] = snap.get("materials")
             if "whiteboards" in allow:
                 filtered["whiteboards"] = snap.get("whiteboards")
+            if "context" in allow:
+                filtered["contextItems"] = snap.get("contextItems")
             return json.dumps(filtered, ensure_ascii=False)
         # optional shallow pagination on materials list
         if cursor is not None:
@@ -496,7 +505,7 @@ def build_project_tools(
                     results.append({"kind": kind, "id": item_id, "error": str(e), "code": "read_failed"})
                 continue
 
-            if kind in ("context", "task", "chapter"):
+            if kind in ("requirement", "task", "material", "chapter", "context"):
                 try:
                     data = host_client.get_focus_item_content(
                         project_id, kind, item_id, session_id
@@ -538,8 +547,8 @@ def build_project_tools(
         StructuredTool.from_function(
             name="get_project_map",
             description=(
-                "读取当前绑定项目的轻量地图（设置/结构/材料元数据/上下文元数据/任务摘要/白板列表）。"
-                "不返回材料或上下文正文。project 已由对话绑定，勿传 project_id。"
+                "读取当前绑定项目的轻量地图（设置/需求池/任务摘要/材料元数据/白板列表）。"
+                "不返回材料正文。project 已由对话绑定，勿传 project_id。"
             ),
             func=_get_project_map,
             args_schema=_MapArgs,
@@ -547,7 +556,7 @@ def build_project_tools(
         StructuredTool.from_function(
             name="search_project_items",
             description=(
-                "在绑定项目内按标题/标签/状态搜索材料、上下文、任务、章节或白板。"
+                "在绑定项目内按标题/编号/标签/状态搜索需求、任务、材料或白板。"
                 "只返回元数据（含 id）；读取正文请用 read_project_items（绑定项目内可按需读取）。"
             ),
             func=_search_project_items,
@@ -561,7 +570,7 @@ def build_project_tools(
                 name="read_project_items",
                 description=(
                     "按 map/search 返回的 id 批量读取绑定项目内实体正文"
-                    "（material/context/task/chapter）。Focus 仅表示用户当前关注点，不限制读取。"
+                    "（requirement/task/material）。Focus 仅表示用户当前关注点，不限制读取。"
                     f"当前模型档位每批最多 {max_read} 条。"
                 ),
                 func=_read_project_items,
@@ -595,7 +604,7 @@ def build_project_tools(
                     reason=reason,
                 )
                 data["message"] = (
-                    "任务状态已按委派授权更新。完成产物请标 need_review，不要标 done。"
+                    "任务状态已按委派授权更新。智能体执行完毕后请标 review 供用户验收，不要标 done。"
                 )
                 return json.dumps(data, ensure_ascii=False)
             except Exception as e:
@@ -617,45 +626,40 @@ def build_project_tools(
         )
 
     if model_capabilities.allow_proposal:
-        def _add_project_structure_nodes(nodes: list[Any]) -> str:
+        def _add_project_requirements(requirements: list[Any]) -> str:
             payload: list[dict[str, Any]] = []
-            for n in nodes or []:
-                if isinstance(n, dict):
-                    key = (n.get("idempotency_key") or n.get("idempotencyKey") or "").strip()
-                    if not key:
-                        key = str(uuid.uuid4())
+            for r in requirements or []:
+                if isinstance(r, dict):
                     payload.append(
                         {
-                            "title": n.get("title"),
-                            "parentId": n.get("parent_id") or n.get("parentId"),
-                            "tempId": n.get("temp_id") or n.get("tempId"),
-                            "parentTempId": n.get("parent_temp_id") or n.get("parentTempId"),
-                            "summary": n.get("summary"),
-                            "idempotencyKey": key,
+                            "title": r.get("title"),
+                            "reqNo": r.get("req_no") or r.get("reqNo"),
+                            "description": r.get("description") or "",
+                            "priority": r.get("priority") or "p1",
+                            "status": r.get("status") or "draft",
+                            "acceptanceCriteria": r.get("acceptance_criteria") or r.get("acceptanceCriteria") or "",
+                            "parentId": r.get("parent_id") or r.get("parentId"),
                         }
                     )
                 else:
-                    key = (getattr(n, "idempotency_key", None) or "").strip() or str(uuid.uuid4())
                     payload.append(
                         {
-                            "title": getattr(n, "title", None),
-                            "parentId": getattr(n, "parent_id", None),
-                            "tempId": getattr(n, "temp_id", None),
-                            "parentTempId": getattr(n, "parent_temp_id", None),
-                            "summary": getattr(n, "summary", None),
-                            "idempotencyKey": key,
+                            "title": getattr(r, "title", None),
+                            "reqNo": getattr(r, "req_no", None),
+                            "description": getattr(r, "description", "") or "",
+                            "priority": getattr(r, "priority", "p1") or "p1",
+                            "status": getattr(r, "status", "draft") or "draft",
+                            "acceptanceCriteria": getattr(r, "acceptance_criteria", "") or "",
+                            "parentId": getattr(r, "parent_id", None),
                         }
                     )
             try:
-                data = host_client.add_structure_nodes(
+                data = host_client.add_requirements(
                     project_id,
                     session_id,
-                    nodes=payload,
+                    requirements=payload,
                 )
-                data["message"] = (
-                    "结构节点已直接创建（status=planning）。"
-                    "修改已有节点摘要/关联请用 propose_project_changes，勿声称已修改既有结构。"
-                )
+                data["message"] = f"已成功创建 {len(payload)} 条敏捷需求（立即落库并进入需求池）。"
                 return json.dumps(data, ensure_ascii=False)
             except Exception as e:
                 return json.dumps(
@@ -663,31 +667,60 @@ def build_project_tools(
                     ensure_ascii=False,
                 )
 
-        def _add_project_context_candidate(
-            type_key: str,
-            title: str,
-            content: str = "",
-            tags: list[str] | None = None,
-            linked_node_ids: list[str] | None = None,
-            source_material_ids: list[str] | None = None,
-            idempotency_key: str | None = None,
-        ) -> str:
-            key = (idempotency_key or "").strip() or str(uuid.uuid4())
+        def _create_project_tasks(tasks: list[Any]) -> str:
+            payload: list[dict[str, Any]] = []
+            for t in tasks or []:
+                if isinstance(t, dict):
+                    checklist_raw = t.get("checklist") or []
+                    checklist = (
+                        [{"text": c, "done": False} for c in checklist_raw]
+                        if isinstance(checklist_raw, list) and checklist_raw and isinstance(checklist_raw[0], str)
+                        else checklist_raw
+                    )
+                    links = []
+                    req_id = t.get("req_id") or t.get("reqId")
+                    if req_id:
+                        links.append({"linkType": "requirement", "targetId": req_id})
+                    payload.append(
+                        {
+                            "title": t.get("title"),
+                            "description": t.get("description") or "",
+                            "status": t.get("status") or "todo",
+                            "priority": int(t.get("priority") or 1),
+                            "dueAt": t.get("due_at") or t.get("dueAt"),
+                            "checklist": checklist,
+                            "links": links,
+                        }
+                    )
+                else:
+                    checklist_raw = getattr(t, "checklist", None) or []
+                    checklist = (
+                        [{"text": c, "done": False} for c in checklist_raw]
+                        if isinstance(checklist_raw, list) and checklist_raw and isinstance(checklist_raw[0], str)
+                        else checklist_raw
+                    )
+                    links = []
+                    req_id = getattr(t, "req_id", None)
+                    if req_id:
+                        links.append({"linkType": "requirement", "targetId": req_id})
+                    payload.append(
+                        {
+                            "title": getattr(t, "title", None),
+                            "description": getattr(t, "description", "") or "",
+                            "status": getattr(t, "status", "todo") or "todo",
+                            "priority": int(getattr(t, "priority", 1) or 1),
+                            "dueAt": getattr(t, "due_at", None),
+                            "checklist": checklist,
+                            "links": links,
+                        }
+                    )
             try:
-                data = host_client.create_context_candidate(
+                data = host_client.create_project_tasks(
                     project_id,
                     session_id,
-                    type_key=type_key,
-                    title=title,
-                    content=content,
-                    tags=tags,
-                    linked_node_ids=linked_node_ids,
-                    source_material_ids=source_material_ids,
-                    idempotency_key=key,
+                    tasks=payload,
                 )
-                data["message"] = (
-                    "候选上下文已进入 pending，用户确认前不要当作正式上下文使用。"
-                )
+                data["message"] = f"已成功在敏捷看板创建 {len(payload)} 个任务。"
                 return json.dumps(data, ensure_ascii=False)
             except Exception as e:
                 return json.dumps(
@@ -763,31 +796,28 @@ def build_project_tools(
         tools.extend(
             [
                 StructuredTool.from_function(
-                    name="add_project_structure_nodes",
+                    name="add_project_requirements",
                     description=(
-                        "直接新增项目结构章节/节点（立即落库，status=planning），用于全局大纲规划。"
-                        "可用 temp_id/parent_temp_id 在一次调用内搭树。"
-                        "修改已有节点摘要或上下文关联请用 propose_project_changes（需用户批准）。"
-                        "不能删除或重排节点。"
+                        "直接在项目中批量创建敏捷需求（立即落库进入需求池）。"
+                        "用于定义功能特性、用户故事、P0~P3 优先级与验收标准 Checklist。"
                     ),
-                    func=_add_project_structure_nodes,
-                    args_schema=_AddStructureNodesArgs,
+                    func=_add_project_requirements,
+                    args_schema=_AddRequirementsArgs,
                 ),
                 StructuredTool.from_function(
-                    name="add_project_context_candidate",
+                    name="create_project_tasks",
                     description=(
-                        "新增候选上下文，直接进入 pending 审阅区；用户确认前不是正式上下文。"
-                        "不要声称已写入正式设定。"
+                        "直接在项目敏捷看板上创建任务（立即落库），实现需求拆解落地。"
+                        "支持设置任务标题、描述、看板状态（todo/in_progress）、优先级、关联需求 ID（req_id）与 Checklist。"
                     ),
-                    func=_add_project_context_candidate,
-                    args_schema=_ContextCandidateArgs,
+                    func=_create_project_tasks,
+                    args_schema=_CreateTasksArgs,
                 ),
                 StructuredTool.from_function(
                     name="propose_project_changes",
                     description=(
-                        "提交项目变更提案（章节改名 structure.update_title、摘要、上下文链接、"
-                        "上下文更新、任务创建与描述清单）。不会立即落库，需用户批准。"
-                        "新增章节请用 add_project_structure_nodes。"
+                        "提交项目变更提案（需求更新 requirement.update_*、任务更新 task.update_*）。"
+                        "不会立即落库，需用户审核批准。直接新增需求请用 add_project_requirements，新建任务用 create_project_tasks。"
                     ),
                     func=_propose_project_changes,
                     args_schema=_ProposeArgs,

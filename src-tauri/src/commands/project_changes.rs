@@ -21,6 +21,13 @@ const ALLOWED_OPS: &[&str] = &[
     "task.create",
     "task.update_description",
     "task.update_checklist",
+    "task.update_status",
+    "requirement.create",
+    "requirement.update_title",
+    "requirement.update_description",
+    "requirement.update_criteria",
+    "requirement.update_priority",
+    "requirement.update_status",
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

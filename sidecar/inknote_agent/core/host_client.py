@@ -253,6 +253,40 @@ def add_structure_nodes(
     )
 
 
+def add_requirements(
+    project_id: str,
+    session_id: str,
+    *,
+    requirements: list[dict[str, Any]],
+) -> dict[str, Any]:
+    from urllib.parse import quote
+
+    return _post(
+        f"/projects/{quote(project_id, safe='')}/requirements",
+        {
+            "requirements": requirements,
+            "sessionId": session_id,
+        },
+    )
+
+
+def create_project_tasks(
+    project_id: str,
+    session_id: str,
+    *,
+    tasks: list[dict[str, Any]],
+) -> dict[str, Any]:
+    from urllib.parse import quote
+
+    return _post(
+        f"/projects/{quote(project_id, safe='')}/tasks",
+        {
+            "tasks": tasks,
+            "sessionId": session_id,
+        },
+    )
+
+
 def create_context_candidate(
     project_id: str,
     session_id: str,

@@ -43,8 +43,8 @@ def test_bound_session_gets_readonly_and_proposal_tools():
         "search_project_items",
         "read_project_items",
         "get_project_whiteboard_flow",
-        "add_project_structure_nodes",
-        "add_project_context_candidate",
+        "add_project_requirements",
+        "create_project_tasks",
         "propose_project_changes",
         "get_project_change_status",
     } <= names
@@ -78,7 +78,8 @@ def test_light_gets_delegated_status_not_proposal():
     names = {t.name for t in tools}
     assert "update_assigned_task_status" in names
     assert "propose_project_changes" not in names
-    assert "add_project_context_candidate" not in names
+    assert "add_project_requirements" not in names
+    assert "create_project_tasks" not in names
 
 
 def test_search_snapshot_filters_and_paginates():

@@ -19,7 +19,8 @@ def test_project_group_lists_bound_only_tools():
     group = next(g for g in data["groups"] if g["id"] == "conditional:project")
     names = {t["name"] for t in group["tools"]}
     assert "get_project_map" in names
-    assert "add_project_structure_nodes" in names
+    assert "add_project_requirements" in names
+    assert "create_project_tasks" in names
     assert "propose_project_changes" in names
     assert group["kind"] == "conditional"
     assert all("project_bound" in t["badges"] for t in group["tools"])

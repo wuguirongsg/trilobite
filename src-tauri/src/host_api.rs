@@ -553,6 +553,14 @@ pub async fn start(app: AppHandle) -> Result<(u16, String), String> {
             post(crate::host_projects::post_structure_nodes),
         )
         .route(
+            "/projects/:project_id/requirements",
+            post(crate::host_projects::post_requirements),
+        )
+        .route(
+            "/projects/:project_id/tasks",
+            post(crate::host_projects::post_project_tasks),
+        )
+        .route(
             "/projects/:project_id/context-candidates",
             post(crate::host_projects::post_context_candidate),
         )
