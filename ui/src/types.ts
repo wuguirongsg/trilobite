@@ -362,6 +362,47 @@ export interface DeliverableNode {
   children: DeliverableNode[];
 }
 
+export type RequirementPriority = "p0" | "p1" | "p2" | "p3";
+export type RequirementStatus = "draft" | "planned" | "in_progress" | "accepted" | "rejected";
+
+export interface RequirementItem {
+  id: string;
+  projectId: string;
+  parentId?: string | null;
+  reqNo: string;
+  title: string;
+  description: string;
+  status: RequirementStatus | string;
+  priority: RequirementPriority | string;
+  acceptanceCriteria: string;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+  children: RequirementItem[];
+}
+
+export interface CreateRequirementInput {
+  parentId?: string | null;
+  reqNo?: string;
+  title: string;
+  description?: string;
+  status?: string;
+  priority?: string;
+  acceptanceCriteria?: string;
+  sortOrder?: number;
+}
+
+export interface UpdateRequirementInput {
+  parentId?: string | null;
+  reqNo?: string;
+  title?: string;
+  description?: string;
+  status?: string;
+  priority?: string;
+  acceptanceCriteria?: string;
+  sortOrder?: number;
+}
+
 export interface MaterialItem {
   id: string;
   sourceType: string;
@@ -433,6 +474,7 @@ export interface ProjectTask {
   planRunId?: string | null;
   checklist: ChecklistItem[];
   links: TaskLink[];
+  reqId?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -475,6 +517,7 @@ export interface ProjectDetail {
   project: ProjectSummary;
   contextTypes: ContextTypeDef[];
   deliverables: DeliverableNode[];
+  requirements: RequirementItem[];
   materials: MaterialItem[];
   contextItems: ContextItem[];
   tasks: ProjectTask[];

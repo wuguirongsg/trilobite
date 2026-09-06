@@ -10,14 +10,12 @@ import {
   FolderKanban,
   Layers3,
   Loader2,
-  MapPin,
   Plus,
   Rows3,
   Search,
   Settings2,
   Sparkles,
   Trash2,
-  UserRound,
   X,
 } from "lucide-react";
 import { listen } from "@tauri-apps/api/event";
@@ -29,23 +27,19 @@ import { useUiStore } from "../stores/uiStore";
 import { api } from "../lib/tauri";
 import { ProposalReviewQueue } from "./project/ProposalReviewQueue";
 import type {
-  DeliverableNode,
   Milestone,
   ProjectDetail,
-  ProjectKind,
   ProjectSummary,
 } from "../types";
 import AgentPanel from "./AgentPanel";
-import { ContextTab } from "./project/ContextTab";
 import { MaterialsTab } from "./project/MaterialsTab";
-import { StructureTab } from "./project/StructureTab";
+import { RequirementsTab } from "./project/RequirementsTab";
 import { TasksTab } from "./project/TasksTab";
 import { WhiteboardsTab } from "./project/WhiteboardsTab";
 
-type ProjectTab = "overview" | "structure" | "materials" | "context" | "tasks" | "whiteboards";
+type ProjectTab = "overview" | "requirements" | "tasks" | "materials" | "whiteboards";
 
-const TABS: ProjectTab[] = ["overview", "structure", "materials", "context", "tasks", "whiteboards"];
-const KINDS: ProjectKind[] = ["novel", "paper", "book", "blank"];
+const TABS: ProjectTab[] = ["overview", "requirements", "tasks", "materials", "whiteboards"];
 
 function kindLabelKey(kind: string): I18nKey {
   if (kind === "novel" || kind === "paper" || kind === "book" || kind === "blank") {
@@ -62,14 +56,6 @@ function enumLabel(
   const key = `${prefix}.${value}` as I18nKey;
   const label = t(key);
   return label === key ? value : label;
-}
-
-function defaultTitleKey(kind: ProjectKind): I18nKey {
-  return `project.default_title.${kind}`;
-}
-
-function kindDescriptionKey(kind: ProjectKind): I18nKey {
-  return `project.kind_description.${kind}`;
 }
 
 function ProjectKindIcon({ kind, size = 20 }: { kind: string; size?: number }) {
@@ -117,22 +103,6 @@ function relativeLabel(iso: string, t: (key: I18nKey, vars?: Record<string, stri
   return t("project.relative.days_ago", { days });
 }
 
-function flattenNodes(nodes: DeliverableNode[]): DeliverableNode[] {
-  const out: DeliverableNode[] = [];
-  const walk = (list: DeliverableNode[]) => {
-    for (const n of list) {
-      out.push(n);
-      if (n.children?.length) walk(n.children);
-    }
-  };
-  walk(nodes);
-  return out;
-}
-
-function countByTypeKey(detail: ProjectDetail, key: string): number {
-  return detail.contextItems.filter((c) => c.typeKey === key && c.status !== "pending").length;
-}
-
 export default function ProjectsPage() {
   const t = useT();
   const locale = useLocale();
@@ -146,10 +116,9 @@ export default function ProjectsPage() {
   const [newOpen, setNewOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [newTitle, setNewTitle] = useState("");
-  const [newKind, setNewKind] = useState<ProjectKind>("novel");
   const [newGoal, setNewGoal] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
-  const [kindFilter, setKindFilter] = useState<ProjectKind | "all">("all");
+  const [statusFilter, setStatusFilter] = useState<string>("all");
 
   const activeCount = useMemo(
     () => projects.filter((project) => project.status === "active").length,
@@ -165,14 +134,14 @@ export default function ProjectsPage() {
   const filteredProjects = useMemo(() => {
     const normalizedQuery = searchQuery.trim().toLocaleLowerCase(locale);
     return projects.filter((project) => {
-      const matchesKind = kindFilter === "all" || project.kind === kindFilter;
-      if (!matchesKind) return false;
+      const matchesStatus = statusFilter === "all" || project.status === statusFilter;
+      if (!matchesStatus) return false;
       if (!normalizedQuery) return true;
       return [project.title, project.goal, project.description, project.stage]
         .filter(Boolean)
         .some((value) => value.toLocaleLowerCase(locale).includes(normalizedQuery));
     });
-  }, [kindFilter, locale, projects, searchQuery]);
+  }, [statusFilter, locale, projects, searchQuery]);
 
   const loadList = useCallback(async () => {
     setLoading(true);
@@ -231,8 +200,8 @@ export default function ProjectsPage() {
     setError(null);
     try {
       const created = await api.createProject({
-        title: newTitle.trim() || t(defaultTitleKey(newKind)),
-        kind: newKind,
+        title: newTitle.trim() || t("project.default_title.blank"),
+        kind: "blank",
         goal: newGoal.trim() || t("project.goal_default"),
         locale,
       });
@@ -242,7 +211,6 @@ export default function ProjectsPage() {
       setNewOpen(false);
       setNewTitle("");
       setNewGoal("");
-      setNewKind("novel");
     } catch (e) {
       setError(String(e));
     } finally {
@@ -367,30 +335,18 @@ export default function ProjectsPage() {
             </div>
 
             <div className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1">
-              <button
-                type="button"
-                onClick={() => setKindFilter("all")}
-                className={`whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-medium transition-colors ${
-                  kindFilter === "all"
-                    ? "bg-on-surface text-surface"
-                    : "text-on-surface-variant/60 hover:bg-surface-container hover:text-on-surface"
-                }`}
-              >
-                {t("project.filter_all")}
-              </button>
-              {KINDS.map((kind) => (
+              {(["all", "active", "paused", "done", "archived"] as const).map((status) => (
                 <button
-                  key={kind}
+                  key={status}
                   type="button"
-                  onClick={() => setKindFilter(kind)}
-                  className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-medium transition-colors ${
-                    kindFilter === kind
+                  onClick={() => setStatusFilter(status)}
+                  className={`whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-medium transition-colors ${
+                    statusFilter === status
                       ? "bg-on-surface text-surface"
                       : "text-on-surface-variant/60 hover:bg-surface-container hover:text-on-surface"
                   }`}
                 >
-                  <ProjectKindIcon kind={kind} size={13} />
-                  {t(kindLabelKey(kind))}
+                  {status === "all" ? t("project.filter_all") : t(`project.status.${status}` as I18nKey)}
                 </button>
               ))}
             </div>
@@ -425,7 +381,7 @@ export default function ProjectsPage() {
                 type="button"
                 onClick={() => {
                   setSearchQuery("");
-                  setKindFilter("all");
+                  setStatusFilter("all");
                 }}
                 className="mt-4 rounded-lg px-3 py-2 text-sm font-medium text-primary hover:bg-primary/5"
               >
@@ -484,7 +440,7 @@ export default function ProjectsPage() {
                 );
               })}
 
-              {kindFilter === "all" && !searchQuery.trim() && (
+              {statusFilter === "all" && !searchQuery.trim() && (
                 <button
                   type="button"
                   onClick={() => setNewOpen(true)}
@@ -522,7 +478,7 @@ export default function ProjectsPage() {
                 </span>
                 <div>
                   <div id="new-project-title" className="text-lg font-semibold text-on-surface">{t("project.new")}</div>
-                  <p className="mt-1 text-sm text-on-surface-variant/55">{t("project.kind_hint")}</p>
+                  <p className="mt-1 text-sm text-on-surface-variant/55">{t("project.quick_create_hint")}</p>
                 </div>
               </div>
               <button
@@ -536,55 +492,26 @@ export default function ProjectsPage() {
               </button>
             </div>
 
-            <div className="max-h-[72vh] overflow-y-auto px-6 py-5">
-              <label className="mb-2 block text-xs font-medium text-on-surface-variant/60">{t("project.kind_label")}</label>
-              <div className="grid grid-cols-2 gap-2.5">
-                {KINDS.map((kind) => {
-                  const visual = projectKindVisual(kind);
-                  return (
-                    <button
-                      key={kind}
-                      type="button"
-                      onClick={() => setNewKind(kind)}
-                      className={`flex items-start gap-3 rounded-xl border p-3 text-left transition-all ${
-                        newKind === kind
-                          ? "border-primary/40 bg-primary/5 ring-1 ring-primary/15"
-                          : "border-outline-variant/20 hover:border-primary/20 hover:bg-surface-container-low"
-                      }`}
-                    >
-                      <span className={`flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg ${visual.icon}`}>
-                        <ProjectKindIcon kind={kind} size={17} />
-                      </span>
-                      <span className="min-w-0">
-                        <span className="block text-sm font-semibold text-on-surface">{t(kindLabelKey(kind))}</span>
-                        <span className="mt-0.5 block text-[11px] leading-4 text-on-surface-variant/50">{t(kindDescriptionKey(kind))}</span>
-                      </span>
-                    </button>
-                  );
-                })}
+            <div className="space-y-4 px-6 py-5">
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-on-surface-variant/60">{t("project.settings_dialog.name")}</label>
+                <input
+                  value={newTitle}
+                  onChange={(event) => setNewTitle(event.target.value)}
+                  className="h-11 w-full rounded-xl border border-outline-variant/25 bg-surface-container-lowest px-3.5 text-sm text-on-surface outline-none transition-colors placeholder:text-on-surface-variant/35 focus:border-primary/45"
+                  placeholder={t("project.default_title.blank")}
+                  autoFocus
+                />
               </div>
-
-              <div className="mt-5 space-y-3">
-                <div>
-                  <label className="mb-1.5 block text-xs font-medium text-on-surface-variant/60">{t("project.settings_dialog.name")}</label>
-                  <input
-                    value={newTitle}
-                    onChange={(event) => setNewTitle(event.target.value)}
-                    className="h-11 w-full rounded-xl border border-outline-variant/25 bg-surface-container-lowest px-3.5 text-sm text-on-surface outline-none transition-colors placeholder:text-on-surface-variant/35 focus:border-primary/45"
-                    placeholder={t(defaultTitleKey(newKind))}
-                    autoFocus
-                  />
-                </div>
-                <div>
-                  <label className="mb-1.5 block text-xs font-medium text-on-surface-variant/60">{t("project.settings_dialog.goal")}</label>
-                  <textarea
-                    value={newGoal}
-                    onChange={(event) => setNewGoal(event.target.value)}
-                    rows={3}
-                    className="w-full resize-none rounded-xl border border-outline-variant/25 bg-surface-container-lowest px-3.5 py-3 text-sm leading-6 text-on-surface outline-none transition-colors placeholder:text-on-surface-variant/35 focus:border-primary/45"
-                    placeholder={t("project.goal_placeholder")}
-                  />
-                </div>
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-on-surface-variant/60">{t("project.settings_dialog.goal")}</label>
+                <textarea
+                  value={newGoal}
+                  onChange={(event) => setNewGoal(event.target.value)}
+                  rows={3}
+                  className="w-full resize-none rounded-xl border border-outline-variant/25 bg-surface-container-lowest px-3.5 py-3 text-sm leading-6 text-on-surface outline-none transition-colors placeholder:text-on-surface-variant/35 focus:border-primary/45"
+                  placeholder={t("project.goal_placeholder")}
+                />
               </div>
             </div>
 
@@ -654,10 +581,6 @@ function ProjectHome({
     return () => setNavigation(null);
     // 仅随项目身份变化；openAgentPanel/setNavigation/t 均为稳定引用
   }, [project?.id, project?.title]); // eslint-disable-line react-hooks/exhaustive-deps
-  const flatNodes = useMemo(
-    () => (detail ? flattenNodes(detail.deliverables) : []),
-    [detail],
-  );
   const nextTasks = useMemo(() => {
     if (!detail) return [];
     return detail.tasks
@@ -703,16 +626,15 @@ function ProjectHome({
                 <div>
                   <div className="flex items-center gap-3">
                     <h1 className="text-2xl font-semibold tracking-tight text-on-surface sm:text-3xl">{project.title}</h1>
-                    <span className="px-3 py-1 rounded-full bg-primary/10 text-primary text-xs">
-                      {t(kindLabelKey(project.kind))}
-                    </span>
+                    {project.status && (
+                      <span className="px-2.5 py-0.5 rounded-full bg-surface-container-high border border-outline-variant/30 text-on-surface-variant text-2xs font-mono uppercase">
+                        {project.status}
+                      </span>
+                    )}
                   </div>
                   <p className="mt-2 max-w-2xl text-sm leading-relaxed text-on-surface-variant/65">
-                    {project.goal || project.description}
+                    {project.goal || project.description || "一个持续感知、自主协同的敏捷工程项目。"}
                   </p>
-                  {project.stage && (
-                    <p className="mt-2 text-xs text-on-surface-variant/45">{project.stage}</p>
-                  )}
                 </div>
                 <div className="flex items-center gap-4 self-stretch lg:self-auto">
                   {taskProgress && (
@@ -758,24 +680,20 @@ function ProjectHome({
                 {tab === "overview" && detail && (
                   <OverviewTab
                     detail={detail}
-                    flatNodes={flatNodes}
                     nextTasks={nextTasks}
                     onNavigate={selectTab}
                     onOpenSettings={() => setSettingsOpen(true)}
                     onChanged={onRefresh}
                   />
                 )}
-                {tab === "structure" && detail && (
-                  <StructureTab detail={detail} onChanged={onRefresh} />
-                )}
-                {tab === "materials" && detail && (
-                  <MaterialsTab detail={detail} onChanged={onRefresh} />
-                )}
-                {tab === "context" && detail && (
-                  <ContextTab detail={detail} onChanged={onRefresh} />
+                {tab === "requirements" && detail && (
+                  <RequirementsTab detail={detail} onChanged={onRefresh} />
                 )}
                 {tab === "tasks" && detail && (
                   <TasksTab detail={detail} onChanged={onRefresh} />
+                )}
+                {tab === "materials" && detail && (
+                  <MaterialsTab detail={detail} onChanged={onRefresh} />
                 )}
                 {tab === "whiteboards" && detail && (
                   <WhiteboardsTab detail={detail} onChanged={onRefresh} />
@@ -816,7 +734,7 @@ function ProjectSettingsDialog({
 }) {
   const t = useT();
   const [title, setTitle] = useState(detail.project.title);
-  const [kind, setKind] = useState(detail.project.kind);
+  const [kind] = useState(detail.project.kind);
   const [goal, setGoal] = useState(detail.project.goal);
   const [audience, setAudience] = useState(detail.project.audience);
   const [targetScale, setTargetScale] = useState(detail.project.targetScale);
@@ -873,13 +791,7 @@ function ProjectSettingsDialog({
             <span className="text-xs text-on-surface-variant/60">{t("project.settings_dialog.name")}</span>
             <input value={title} onChange={(event) => setTitle(event.target.value)} className="mt-1 h-10 w-full rounded-lg border border-outline-variant/25 px-3 text-sm" />
           </label>
-          <label>
-            <span className="text-xs text-on-surface-variant/60">{t("project.settings_dialog.type")}</span>
-            <select value={kind} onChange={(event) => setKind(event.target.value)} className="mt-1 h-10 w-full rounded-lg border border-outline-variant/25 bg-surface px-3 text-sm">
-              {KINDS.map((value) => <option key={value} value={value}>{t(kindLabelKey(value))}</option>)}
-            </select>
-          </label>
-          <label>
+          <label className="sm:col-span-2">
             <span className="text-xs text-on-surface-variant/60">{t("project.settings_dialog.status")}</span>
             <select value={status} onChange={(event) => setStatus(event.target.value)} className="mt-1 h-10 w-full rounded-lg border border-outline-variant/25 bg-surface px-3 text-sm">
               {(["active", "paused", "done", "archived"] as const).map((value) => (
@@ -997,45 +909,51 @@ function MilestoneEditor({ milestone, projectId, onChanged }: { milestone: Miles
 
 function OverviewTab({
   detail,
-  flatNodes,
   nextTasks,
   onNavigate,
   onOpenSettings,
   onChanged,
 }: {
   detail: ProjectDetail;
-  flatNodes: DeliverableNode[];
   nextTasks: ProjectDetail["tasks"];
   onNavigate: (tab: ProjectTab) => void;
   onOpenSettings: () => void;
   onChanged: () => Promise<void> | void;
 }) {
   const t = useT();
-  const topNodes = flatNodes.slice(0, 8);
+  const requirements = detail.requirements || [];
+  const topRequirements = requirements.slice(0, 6);
   const recentMaterials = detail.materials.slice(0, 5);
-  const activities = useMemo(() => [
-    ...detail.tasks.map((item) => ({ id: `task-${item.id}`, title: item.title, updatedAt: item.updatedAt, tab: "tasks" as const })),
-    ...detail.contextItems.map((item) => ({ id: `context-${item.id}`, title: item.title, updatedAt: item.updatedAt, tab: "context" as const })),
-    ...detail.materials.map((item) => ({ id: `material-${item.id}`, title: item.title, updatedAt: item.updatedAt, tab: "materials" as const })),
-  ].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)).slice(0, 5), [detail]);
 
-  const contextMetrics = [
-    { key: "character", icon: UserRound, labelKey: "project.context_types.character" as I18nKey },
-    { key: "location", icon: MapPin, labelKey: "project.context_types.location" as I18nKey },
-    { key: "clue", icon: Layers3, labelKey: "project.context_types.clue" as I18nKey },
-    { key: "timeline", icon: CalendarClock, labelKey: "project.context_types.timeline" as I18nKey },
-  ];
+  const reqAccepted = requirements.filter((r) => r.status === "accepted").length;
+
+  const tasks = detail.tasks || [];
+  const taskDone = tasks.filter((t) => t.status === "done").length;
+
+  const activities = useMemo(() => [
+    ...tasks.map((item) => ({ id: `task-${item.id}`, title: item.title, updatedAt: item.updatedAt, tab: "tasks" as const })),
+    ...requirements.map((item) => ({ id: `req-${item.id}`, title: `${item.reqNo}: ${item.title}`, updatedAt: item.updatedAt, tab: "requirements" as const })),
+    ...detail.materials.map((item) => ({ id: `material-${item.id}`, title: item.title, updatedAt: item.updatedAt, tab: "materials" as const })),
+  ].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)).slice(0, 5), [tasks, requirements, detail.materials]);
 
   return (
     <div className="grid grid-cols-1 gap-7 xl:grid-cols-[minmax(0,1fr)_300px]">
       <div className="space-y-6">
+        {/* 待办与执行任务 */}
         <section>
           <div className="flex items-center justify-between">
-            <h2 className="text-base font-semibold text-on-surface">{t("project.overview.next_up")}</h2>
+            <h2 className="text-base font-semibold text-on-surface">接下来推进 (Next Up)</h2>
+            <button
+              type="button"
+              onClick={() => onNavigate("tasks")}
+              className="text-xs text-primary hover:underline"
+            >
+              进入看板 →
+            </button>
           </div>
           <div className="mt-3 rounded-xl border border-outline-variant/20 bg-surface-container-lowest overflow-hidden">
             {nextTasks.length === 0 ? (
-              <div className="px-4 py-6 text-sm text-on-surface-variant/50">{t("project.list_empty_hint")}</div>
+              <div className="px-4 py-6 text-sm text-on-surface-variant/50">暂无待推进任务，可从需求中拆解</div>
             ) : (
               nextTasks.map((task) => (
                 <button
@@ -1045,11 +963,11 @@ function OverviewTab({
                   className="flex w-full items-center gap-3 border-b border-outline-variant/15 px-4 py-3 text-left last:border-b-0 hover:bg-surface-container-low"
                 >
                   {task.status === "done" ? (
-                    <CheckCircle2 size={15} className="text-primary" />
+                    <CheckCircle2 size={15} className="text-emerald-500" />
                   ) : (
                     <span className="w-[15px] h-[15px] rounded-full border border-outline" />
                   )}
-                  <span className="text-sm text-on-surface flex-1">{task.title}</span>
+                  <span className="text-sm text-on-surface flex-1 truncate">{task.title}</span>
                   <span className="text-xs text-on-surface-variant/45">
                     {enumLabel(t, "project.task_status", task.status)}
                   </span>
@@ -1062,20 +980,35 @@ function OverviewTab({
 
         <ProposalReviewQueue projectId={detail.project.id} onChanged={onChanged} />
 
+        {/* 核心需求 */}
         <section>
           <div className="flex items-center justify-between">
-            <h2 className="text-base font-semibold text-on-surface">{t("project.overview.structure")}</h2>
+            <h2 className="text-base font-semibold text-on-surface">核心需求 (Requirements)</h2>
+            <button
+              type="button"
+              onClick={() => onNavigate("requirements")}
+              className="text-xs text-primary hover:underline"
+            >
+              需求池 ({requirements.length}) →
+            </button>
           </div>
-          <div className="mt-3 rounded-xl border border-outline-variant/20 bg-surface-container-lowest p-4 space-y-3">
-            {topNodes.length === 0 ? (
-              <div className="text-sm text-on-surface-variant/50">{t("project.list_empty_hint")}</div>
+          <div className="mt-3 rounded-xl border border-outline-variant/20 bg-surface-container-lowest p-3 space-y-2">
+            {topRequirements.length === 0 ? (
+              <div className="px-3 py-4 text-sm text-on-surface-variant/50">尚未创建需求，点击上方需求池开始定义</div>
             ) : (
-              topNodes.map((node) => (
-                <button key={node.id} type="button" onClick={() => onNavigate("structure")} className="flex w-full items-center gap-3 rounded-lg text-left hover:text-primary">
-                  <BookOpen size={15} className="text-on-surface-variant/45" />
-                  <span className="text-sm text-on-surface flex-1">{node.title}</span>
-                  <span className="text-xs text-on-surface-variant/45">
-                    {enumLabel(t, "project.node_status", node.status)}
+              topRequirements.map((req) => (
+                <button
+                  key={req.id}
+                  type="button"
+                  onClick={() => onNavigate("requirements")}
+                  className="flex w-full items-center gap-3 p-2 rounded-lg text-left hover:bg-surface-container transition-colors"
+                >
+                  <span className="font-mono text-2xs font-semibold px-1.5 py-0.5 rounded bg-primary/10 text-primary border border-primary/20">
+                    {req.reqNo}
+                  </span>
+                  <span className="text-sm text-on-surface flex-1 truncate">{req.title}</span>
+                  <span className="text-2xs font-mono uppercase px-2 py-0.5 rounded bg-surface-container-high text-on-surface-variant/70">
+                    {req.status}
                   </span>
                   <ArrowRight size={13} className="text-on-surface-variant/35" />
                 </button>
@@ -1084,8 +1017,18 @@ function OverviewTab({
           </div>
         </section>
 
+        {/* 参考材料 */}
         <section>
-          <h2 className="text-base font-semibold text-on-surface">{t("project.overview.recent_materials")}</h2>
+          <div className="flex items-center justify-between">
+            <h2 className="text-base font-semibold text-on-surface">参考材料 (Materials)</h2>
+            <button
+              type="button"
+              onClick={() => onNavigate("materials")}
+              className="text-xs text-primary hover:underline"
+            >
+              全部材料 ({detail.materials.length}) →
+            </button>
+          </div>
           <div className="mt-3 rounded-xl border border-outline-variant/20 bg-surface-container-lowest overflow-hidden">
             {recentMaterials.length === 0 ? (
               <div className="px-4 py-6 text-sm text-on-surface-variant/50">{t("project.list_empty_hint")}</div>
@@ -1098,7 +1041,7 @@ function OverviewTab({
                   className="flex w-full items-center gap-3 border-b border-outline-variant/15 px-4 py-3 text-left last:border-b-0 hover:bg-surface-container-low"
                 >
                   <FileText size={15} className="text-primary" />
-                  <span className="text-sm text-on-surface flex-1">{material.title}</span>
+                  <span className="text-sm text-on-surface flex-1 truncate">{material.title}</span>
                   <span className="text-xs text-on-surface-variant/45">
                     {relativeLabel(material.updatedAt, t)}
                   </span>
@@ -1111,12 +1054,36 @@ function OverviewTab({
       </div>
 
       <aside className="space-y-4">
-        <h2 className="text-base font-semibold text-on-surface">{t("project.overview.context_summary")}</h2>
+        <h2 className="text-base font-semibold text-on-surface">项目概览 (Metrics)</h2>
         <div className="grid grid-cols-2 gap-3">
-          {contextMetrics.map((m) => (
-            <Metric key={m.key} icon={m.icon} label={t(m.labelKey)} value={String(countByTypeKey(detail, m.key))} onClick={() => onNavigate("context")} />
-          ))}
+          <Metric
+            icon={Layers3}
+            label="需求总数"
+            value={`${requirements.length}`}
+            hint={`已验收: ${reqAccepted}`}
+            onClick={() => onNavigate("requirements")}
+          />
+          <Metric
+            icon={FolderKanban}
+            label="任务总数"
+            value={`${tasks.length}`}
+            hint={`已完成: ${taskDone}`}
+            onClick={() => onNavigate("tasks")}
+          />
+          <Metric
+            icon={FileText}
+            label="参考材料"
+            value={`${detail.materials.length}`}
+            onClick={() => onNavigate("materials")}
+          />
+          <Metric
+            icon={Rows3}
+            label="架构白板"
+            value={`${detail.whiteboards.length}`}
+            onClick={() => onNavigate("whiteboards")}
+          />
         </div>
+
         <div className="rounded-xl border border-outline-variant/20 bg-surface-container-lowest p-4">
           <div className="flex items-center justify-between gap-2">
             <div className="text-sm font-medium text-on-surface">{t("project.settings_dialog.milestones")}</div>
@@ -1134,15 +1101,20 @@ function OverviewTab({
             ))}
           </div>
         </div>
+
         <div className="rounded-xl border border-outline-variant/20 bg-surface-container-lowest p-4">
           <div className="text-sm font-medium text-on-surface">{t("project.overview.recent_updates")}</div>
           <div className="mt-2 space-y-1">
-            {activities.length === 0 ? <p className="text-sm text-on-surface-variant/55">{t("project.list_empty_hint")}</p> : activities.map((activity) => (
-              <button key={activity.id} type="button" onClick={() => onNavigate(activity.tab)} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-surface-container-low">
-                <span className="min-w-0 flex-1 truncate text-xs text-on-surface">{activity.title}</span>
-                <span className="text-2xs text-on-surface-variant/45">{relativeLabel(activity.updatedAt, t)}</span>
-              </button>
-            ))}
+            {activities.length === 0 ? (
+              <p className="text-sm text-on-surface-variant/55">{t("project.list_empty_hint")}</p>
+            ) : (
+              activities.map((activity) => (
+                <button key={activity.id} type="button" onClick={() => onNavigate(activity.tab)} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-surface-container-low">
+                  <span className="min-w-0 flex-1 truncate text-xs text-on-surface">{activity.title}</span>
+                  <span className="text-2xs text-on-surface-variant/45">{relativeLabel(activity.updatedAt, t)}</span>
+                </button>
+              ))
+            )}
           </div>
         </div>
       </aside>
@@ -1154,18 +1126,27 @@ function Metric({
   icon: Icon,
   label,
   value,
+  hint,
   onClick,
 }: {
   icon: React.ElementType;
   label: string;
   value: string;
+  hint?: string;
   onClick?: () => void;
 }) {
   return (
-    <button type="button" onClick={onClick} className="rounded-xl border border-outline-variant/20 bg-surface-container-lowest p-4 text-left hover:border-primary/30 hover:bg-primary/5">
-      <Icon size={17} className="text-primary" />
-      <div className="mt-2 text-xs text-on-surface-variant/55">{label}</div>
-      <div className="mt-1 text-lg font-semibold text-on-surface">{value}</div>
+    <button
+      type="button"
+      onClick={onClick}
+      className="rounded-xl border border-outline-variant/20 bg-surface-container-lowest p-3.5 text-left hover:border-primary/30 hover:bg-primary/5 transition-all"
+    >
+      <div className="flex items-center justify-between">
+        <Icon size={16} className="text-primary" />
+        {hint && <span className="text-3xs text-on-surface-variant/60 font-mono">{hint}</span>}
+      </div>
+      <div className="mt-2 text-2xs text-on-surface-variant/60 truncate">{label}</div>
+      <div className="mt-0.5 text-lg font-semibold text-on-surface">{value}</div>
     </button>
   );
 }

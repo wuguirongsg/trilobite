@@ -29,6 +29,9 @@ import type {
   ProjectSummary,
   ProjectDetail,
   CreateProjectInput,
+  RequirementItem,
+  CreateRequirementInput,
+  UpdateRequirementInput,
   DeliverableNode,
   MaterialItem,
   ContextItem,
@@ -647,6 +650,25 @@ export const api = {
     projectId: string,
     input: { parentId?: string | null; orderedIds: string[] },
   ) => invoke<DeliverableNode[]>("reorder_deliverable_nodes", { projectId, input }),
+
+  createProjectRequirement: (
+    projectId: string,
+    input: CreateRequirementInput,
+  ) => invoke<RequirementItem>("create_project_requirement", { projectId, input }),
+
+  updateProjectRequirement: (
+    projectId: string,
+    requirementId: string,
+    input: UpdateRequirementInput,
+  ) => invoke<RequirementItem>("update_project_requirement", { projectId, requirementId, input }),
+
+  deleteProjectRequirement: (projectId: string, requirementId: string) =>
+    invoke<void>("delete_project_requirement", { projectId, requirementId }),
+
+  reorderProjectRequirements: (
+    projectId: string,
+    input: { parentId?: string | null; orderedIds: string[] },
+  ) => invoke<RequirementItem[]>("reorder_project_requirements", { projectId, input }),
 
   addNoteMaterial: (
     projectId: string,

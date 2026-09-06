@@ -13,20 +13,31 @@ import { ConfirmDialog } from "../ConfirmDialog";
 import { NoteSelector } from "./NoteSelector";
 
 const COLUMNS = [
+  "backlog",
   "todo",
   "in_progress",
-  "need_material",
-  "need_rewrite",
-  "need_review",
+  "review",
   "done",
 ] as const;
 
 type TaskStatus = (typeof COLUMNS)[number];
 
+function normalizeTaskStatus(status: string): TaskStatus {
+  if (status === "need_material") return "backlog";
+  if (status === "need_rewrite" || status === "need_review") return "review";
+  if (COLUMNS.includes(status as TaskStatus)) return status as TaskStatus;
+  return "todo";
+}
+
 function statusLabel(
   t: (key: I18nKey, vars?: Record<string, string | number>) => string,
   status: string,
 ): string {
+  if (status === "backlog") return "待排期";
+  if (status === "todo") return "待办";
+  if (status === "in_progress") return "进行中";
+  if (status === "review") return "待验收";
+  if (status === "done") return "已完成";
   const key = `project.task_status.${status}` as I18nKey;
   const label = t(key);
   return label === key ? status : label;
@@ -63,7 +74,7 @@ export function TasksTab({
     const map: Record<string, ProjectTask[]> = {};
     for (const col of COLUMNS) map[col] = [];
     for (const task of detail.tasks) {
-      const key = COLUMNS.includes(task.status as TaskStatus) ? task.status : "todo";
+      const key = normalizeTaskStatus(task.status);
       map[key].push(task);
     }
     for (const col of COLUMNS) {
@@ -344,7 +355,24 @@ export function TasksTab({
                           >
                             <TaskDragHandle />
                           </span>
-                          <div className="flex-1 text-sm font-medium text-on-surface line-clamp-2">{task.title}</div>
+                          <div className="flex-1 min-w-0">
+                            {(() => {
+                              const req = task.reqId
+                                ? detail.requirements?.find((r) => r.id === task.reqId)
+                                : detail.requirements?.find((r) =>
+                                    task.links.some((l) => l.linkType === "requirement" && l.targetId === r.id),
+                                  );
+                              if (!req) return null;
+                              return (
+                                <div className="mb-1">
+                                  <span className="font-mono text-3xs font-semibold px-1.5 py-0.5 rounded bg-primary/10 text-primary border border-primary/20 truncate inline-block max-w-[140px]">
+                                    {req.reqNo}
+                                  </span>
+                                </div>
+                              );
+                            })()}
+                            <div className="text-sm font-medium text-on-surface line-clamp-2">{task.title}</div>
+                          </div>
                         </div>
                         {task.description && (
                           <p className="mt-1 text-2xs text-on-surface-variant/55 line-clamp-2">
@@ -510,11 +538,9 @@ function TaskDetail({
   const [priority, setPriority] = useState(String(task.priority));
   const [dueAt, setDueAt] = useState(task.dueAt?.slice(0, 10) ?? "");
   const [newChecklistItem, setNewChecklistItem] = useState("");
-  const nodes = flattenNodes(detail.deliverables);
   const linkGroups = [
+    { type: "requirement", label: "关联需求", items: (detail.requirements || []).map((item) => ({ id: item.id, title: `${item.reqNo}: ${item.title}` })) },
     { type: "material", label: t("project.tasks.link_material"), items: detail.materials.map((item) => ({ id: item.id, title: item.title })) },
-    { type: "context", label: t("project.tasks.link_context"), items: detail.contextItems.map((item) => ({ id: item.id, title: item.title })) },
-    { type: "deliverable", label: t("project.tasks.link_node"), items: nodes.map((item) => ({ id: item.id, title: item.title })) },
     { type: "note", label: t("project.tasks.link_note"), items: notes.map((n) => ({ id: n.id, title: n.title || n.id })) },
   ];
 
@@ -716,8 +742,4 @@ function TaskPlanSummary({ planId, t }: { planId: string; t: (key: I18nKey, vars
   if (!plan) return <div className="mt-3 flex items-center gap-2 rounded-lg bg-surface-container px-3 py-3 text-xs text-on-surface-variant"><Loader2 size={13} className="animate-spin" />{t("project.tasks.plan_loading")}</div>;
   const completed = plan.steps.filter((step) => step.status === "completed").length;
   return <section className="mt-3 rounded-lg border border-primary/20 bg-primary/5 p-3"><div className="flex items-center justify-between gap-2"><div><div className="text-xs font-medium text-on-surface">{plan.title}</div><div className="mt-0.5 text-2xs text-on-surface-variant">{plan.status} · {completed}/{plan.steps.length}</div></div><button type="button" onClick={() => useUiStore.getState().openAgentPanel()} className="rounded bg-primary/10 px-2 py-1 text-2xs text-primary">{t("project.tasks.open_plan")}</button></div><div className="mt-2 space-y-1.5">{plan.steps.slice(0, 5).map((step) => <div key={step.id} className="flex items-start gap-1.5 text-2xs text-on-surface-variant">{step.status === "completed" ? <CheckCircle2 size={12} className="mt-0.5 text-primary" /> : <Circle size={12} className="mt-0.5" />}<span>{step.index}. {step.title}</span></div>)}</div>{plan.artifacts.length > 0 && <div className="mt-2 text-2xs text-primary">{plan.artifacts.length} {t("project.tasks.plan_artifacts")}</div>}</section>;
-}
-
-function flattenNodes(nodes: ProjectDetail["deliverables"]): ProjectDetail["deliverables"] {
-  return nodes.flatMap((node) => [node, ...flattenNodes(node.children ?? [])]);
 }

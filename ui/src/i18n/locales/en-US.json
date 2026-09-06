@@ -1226,11 +1226,12 @@
     },
     "tabs": {
       "overview": "Overview",
-      "structure": "Structure",
-      "materials": "Materials",
-      "context": "Context",
+      "requirements": "Requirements",
       "tasks": "Tasks",
-      "whiteboards": "Whiteboards"
+      "materials": "Materials",
+      "whiteboards": "Whiteboards",
+      "structure": "Structure",
+      "context": "Context"
     },
     "status": {
       "active": "Active",
@@ -1245,12 +1246,29 @@
       "done": "Done"
     },
     "task_status": {
+      "backlog": "Backlog",
       "todo": "To do",
       "in_progress": "In progress",
+      "review": "In review",
+      "done": "Done",
       "need_material": "Needs material",
       "need_rewrite": "Needs rewrite",
-      "need_review": "Needs review",
-      "done": "Done"
+      "need_review": "Needs review"
+    },
+    "requirement_status": {
+      "draft": "Draft",
+      "in_analysis": "In analysis",
+      "ready": "Ready",
+      "in_progress": "In progress",
+      "in_review": "In review",
+      "accepted": "Accepted",
+      "rejected": "Rejected"
+    },
+    "requirement_priority": {
+      "p0": "P0 - Blocker / Critical",
+      "p1": "P1 - High",
+      "p2": "P2 - Medium",
+      "p3": "P3 - Low / Nice-to-have"
     },
     "cite_status": {
       "unread": "To read",

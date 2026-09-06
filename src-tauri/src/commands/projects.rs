@@ -59,6 +59,50 @@ pub struct DeliverableNode {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct RequirementItem {
+    pub id: String,
+    pub project_id: String,
+    pub parent_id: Option<String>,
+    pub req_no: String,
+    pub title: String,
+    pub description: String,
+    pub status: String,
+    pub priority: String,
+    pub acceptance_criteria: String,
+    pub sort_order: i64,
+    pub created_at: String,
+    pub updated_at: String,
+    pub children: Vec<RequirementItem>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateRequirementInput {
+    pub parent_id: Option<String>,
+    pub req_no: Option<String>,
+    pub title: String,
+    pub description: Option<String>,
+    pub status: Option<String>,
+    pub priority: Option<String>,
+    pub acceptance_criteria: Option<String>,
+    pub sort_order: Option<i64>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateRequirementInput {
+    pub parent_id: Option<String>,
+    pub req_no: Option<String>,
+    pub title: Option<String>,
+    pub description: Option<String>,
+    pub status: Option<String>,
+    pub priority: Option<String>,
+    pub acceptance_criteria: Option<String>,
+    pub sort_order: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct MaterialItem {
     pub id: String,
     pub source_type: String,
@@ -109,6 +153,7 @@ pub struct ProjectTask {
     pub plan_run_id: Option<String>,
     pub checklist: Vec<ChecklistItem>,
     pub links: Vec<TaskLink>,
+    pub req_id: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -153,6 +198,7 @@ pub struct ProjectDetail {
     pub project: ProjectSummary,
     pub context_types: Vec<ContextTypeDef>,
     pub deliverables: Vec<DeliverableNode>,
+    pub requirements: Vec<RequirementItem>,
     pub materials: Vec<MaterialItem>,
     pub context_items: Vec<ContextItem>,
     pub tasks: Vec<ProjectTask>,
@@ -375,6 +421,7 @@ fn inknote_dir(state: &AppState) -> PathBuf {
     vault.fs.notes_dir.join(".inknote")
 }
 
+#[allow(dead_code)]
 fn projects_db_path(state: &AppState) -> PathBuf {
     inknote_dir(state).join("projects.db")
 }
@@ -535,6 +582,29 @@ fn migrate(conn: &Connection) -> Result<(), String> {
         CREATE INDEX IF NOT EXISTS idx_materials_project ON materials(project_id);
         CREATE INDEX IF NOT EXISTS idx_context_project ON context_items(project_id, type_key);
         CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project_id, status, priority);
+
+        CREATE TABLE IF NOT EXISTS requirements (
+            id TEXT PRIMARY KEY,
+            project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+            parent_id TEXT REFERENCES requirements(id) ON DELETE CASCADE,
+            req_no TEXT NOT NULL,
+            title TEXT NOT NULL,
+            description TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'draft',
+            priority TEXT NOT NULL DEFAULT 'p1',
+            acceptance_criteria TEXT NOT NULL DEFAULT '',
+            sort_order INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_requirements_project ON requirements(project_id, parent_id, sort_order);
+
+        INSERT OR IGNORE INTO requirements (id, project_id, parent_id, req_no, title, description, status, priority, acceptance_criteria, sort_order, created_at, updated_at)
+        SELECT id, project_id, parent_id, 'REQ-' || substr(id, 1, 4), title, coalesce(summary, ''),
+               CASE status WHEN 'done' THEN 'accepted' WHEN 'writing' THEN 'in_progress' ELSE 'planned' END,
+               'p1', '', sort_order, created_at, updated_at
+        FROM deliverable_nodes
+        WHERE id NOT IN (SELECT id FROM requirements);
 
         CREATE TABLE IF NOT EXISTS change_proposals (
             id TEXT PRIMARY KEY,
@@ -1015,6 +1085,7 @@ pub(crate) fn load_tasks(conn: &Connection, project_id: &str) -> Result<Vec<Proj
                 plan_run_id: row.get(6)?,
                 checklist: parse_json_vec(&checklist_json),
                 links: vec![],
+                req_id: None,
                 created_at: row.get(8)?,
                 updated_at: row.get(9)?,
             })
@@ -1025,8 +1096,80 @@ pub(crate) fn load_tasks(conn: &Connection, project_id: &str) -> Result<Vec<Proj
         .map_err(|e| e.to_string())?;
     for item in &mut items {
         item.links = load_task_links(conn, &item.id)?;
+        item.req_id = item
+            .links
+            .iter()
+            .find(|l| l.link_type == "requirement")
+            .map(|l| l.target_id.clone());
     }
     Ok(items)
+}
+
+fn load_flat_requirements(
+    conn: &Connection,
+    project_id: &str,
+) -> Result<Vec<(RequirementItem, Option<String>)>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, project_id, parent_id, req_no, title, description, status, priority,
+                    acceptance_criteria, sort_order, created_at, updated_at
+             FROM requirements
+             WHERE project_id=?1
+             ORDER BY sort_order ASC, created_at ASC",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map(params![project_id], |row| {
+            let parent_id: Option<String> = row.get(2)?;
+            Ok((
+                RequirementItem {
+                    id: row.get(0)?,
+                    project_id: row.get(1)?,
+                    parent_id: parent_id.clone(),
+                    req_no: row.get(3)?,
+                    title: row.get(4)?,
+                    description: row.get(5)?,
+                    status: row.get(6)?,
+                    priority: row.get(7)?,
+                    acceptance_criteria: row.get(8)?,
+                    sort_order: row.get(9)?,
+                    created_at: row.get(10)?,
+                    updated_at: row.get(11)?,
+                    children: vec![],
+                },
+                parent_id,
+            ))
+        })
+        .map_err(|e| e.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())
+}
+
+fn build_requirement_tree(flat: Vec<(RequirementItem, Option<String>)>) -> Vec<RequirementItem> {
+    use std::collections::HashMap;
+    let mut by_parent: HashMap<Option<String>, Vec<RequirementItem>> = HashMap::new();
+    for (item, parent_id) in flat {
+        by_parent.entry(parent_id).or_default().push(item);
+    }
+    fn attach(
+        parent_id: Option<String>,
+        by_parent: &mut HashMap<Option<String>, Vec<RequirementItem>>,
+    ) -> Vec<RequirementItem> {
+        let mut children = by_parent.remove(&parent_id).unwrap_or_default();
+        for child in &mut children {
+            child.children = attach(Some(child.id.clone()), by_parent);
+        }
+        children
+    }
+    attach(None, &mut by_parent)
+}
+
+pub(crate) fn load_requirements(
+    conn: &Connection,
+    project_id: &str,
+) -> Result<Vec<RequirementItem>, String> {
+    let flat = load_flat_requirements(conn, project_id)?;
+    Ok(build_requirement_tree(flat))
 }
 
 fn load_milestones(conn: &Connection, project_id: &str) -> Result<Vec<Milestone>, String> {
@@ -1085,6 +1228,7 @@ fn load_detail(conn: &Connection, project_id: &str) -> Result<ProjectDetail, Str
         project,
         context_types: load_context_types(conn, project_id)?,
         deliverables: build_tree(flat),
+        requirements: load_requirements(conn, project_id)?,
         materials: load_materials(conn, project_id)?,
         context_items: load_context_items(conn, project_id)?,
         tasks: load_tasks(conn, project_id)?,
@@ -1638,6 +1782,204 @@ pub fn reorder_deliverable_nodes(
     Ok(build_tree(flat))
 }
 
+// ── Commands: requirements ──────────────────────────────────────────────────
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReorderRequirementsInput {
+    pub parent_id: Option<String>,
+    pub ordered_ids: Vec<String>,
+}
+
+#[tauri::command]
+pub fn create_project_requirement(
+    project_id: String,
+    input: CreateRequirementInput,
+    state: State<'_, AppState>,
+) -> Result<RequirementItem, String> {
+    let conn = open_projects_db(&state)?;
+    let _ = load_project(&conn, &project_id)?;
+    let id = Uuid::new_v4().to_string();
+    let now = now_iso();
+    let title = input.title.trim();
+    if title.is_empty() {
+        return Err("需求标题不能为空".into());
+    }
+    let req_no = input.req_no.unwrap_or_else(|| {
+        let count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM requirements WHERE project_id=?1",
+                params![project_id],
+                |r| r.get(0),
+            )
+            .unwrap_or(0);
+        format!("REQ-{}", count + 1)
+    });
+    let description = input.description.unwrap_or_default();
+    let status = input.status.unwrap_or_else(|| "draft".into());
+    let priority = input.priority.unwrap_or_else(|| "p1".into());
+    let acceptance_criteria = input.acceptance_criteria.unwrap_or_default();
+    let sort_order = input.sort_order.unwrap_or_else(|| {
+        conn.query_row(
+            "SELECT COALESCE(MAX(sort_order), -1) + 1 FROM requirements WHERE project_id=?1 AND parent_id IS ?2",
+            params![project_id, input.parent_id],
+            |r| r.get(0),
+        )
+        .unwrap_or(0)
+    });
+
+    conn.execute(
+        "INSERT INTO requirements (id, project_id, parent_id, req_no, title, description, status, priority, acceptance_criteria, sort_order, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11)",
+        params![
+            id,
+            project_id,
+            input.parent_id,
+            req_no,
+            title,
+            description,
+            status,
+            priority,
+            acceptance_criteria,
+            sort_order,
+            now,
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+
+    touch_project(&conn, &project_id)?;
+
+    Ok(RequirementItem {
+        id,
+        project_id,
+        parent_id: input.parent_id,
+        req_no,
+        title: title.to_string(),
+        description,
+        status,
+        priority,
+        acceptance_criteria,
+        sort_order,
+        created_at: now.clone(),
+        updated_at: now,
+        children: vec![],
+    })
+}
+
+#[tauri::command]
+pub fn update_project_requirement(
+    project_id: String,
+    requirement_id: String,
+    input: UpdateRequirementInput,
+    state: State<'_, AppState>,
+) -> Result<RequirementItem, String> {
+    let conn = open_projects_db(&state)?;
+    let flat = load_flat_requirements(&conn, &project_id)?;
+    let mut item = flat
+        .into_iter()
+        .map(|(r, _)| r)
+        .find(|r| r.id == requirement_id)
+        .ok_or_else(|| format!("需求不存在: {requirement_id}"))?;
+
+    if let Some(v) = input.title {
+        let t = v.trim();
+        if t.is_empty() {
+            return Err("需求标题不能为空".into());
+        }
+        item.title = t.to_string();
+    }
+    if let Some(v) = input.req_no {
+        item.req_no = v;
+    }
+    if let Some(v) = input.description {
+        item.description = v;
+    }
+    if let Some(v) = input.status {
+        item.status = v;
+    }
+    if let Some(v) = input.priority {
+        item.priority = v;
+    }
+    if let Some(v) = input.acceptance_criteria {
+        item.acceptance_criteria = v;
+    }
+    if let Some(v) = input.sort_order {
+        item.sort_order = v;
+    }
+    if let Some(v) = input.parent_id {
+        if v.as_str() == requirement_id {
+            return Err("需求不能成为自己的父需求".into());
+        }
+        item.parent_id = if v.trim().is_empty() { None } else { Some(v) };
+    }
+    let now = now_iso();
+    item.updated_at = now.clone();
+
+    conn.execute(
+        "UPDATE requirements SET title=?1, req_no=?2, description=?3, status=?4, priority=?5,
+         acceptance_criteria=?6, sort_order=?7, parent_id=?8, updated_at=?9
+         WHERE id=?10 AND project_id=?11",
+        params![
+            item.title,
+            item.req_no,
+            item.description,
+            item.status,
+            item.priority,
+            item.acceptance_criteria,
+            item.sort_order,
+            item.parent_id,
+            now,
+            requirement_id,
+            project_id,
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+
+    touch_project(&conn, &project_id)?;
+    Ok(item)
+}
+
+#[tauri::command]
+pub fn delete_project_requirement(
+    project_id: String,
+    requirement_id: String,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let conn = open_projects_db(&state)?;
+    conn.execute(
+        "DELETE FROM requirements WHERE id=?1 AND project_id=?2",
+        params![requirement_id, project_id],
+    )
+    .map_err(|e| e.to_string())?;
+    touch_project(&conn, &project_id)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn reorder_project_requirements(
+    project_id: String,
+    input: ReorderRequirementsInput,
+    state: State<'_, AppState>,
+) -> Result<Vec<RequirementItem>, String> {
+    let conn = open_projects_db(&state)?;
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    for (i, id) in input.ordered_ids.iter().enumerate() {
+        let n = tx
+            .execute(
+                "UPDATE requirements SET parent_id=?1, sort_order=?2, updated_at=?3
+                 WHERE id=?4 AND project_id=?5",
+                params![input.parent_id, i as i64, now_iso(), id, project_id],
+            )
+            .map_err(|e| e.to_string())?;
+        if n == 0 {
+            return Err(format!("需求不存在: {id}"));
+        }
+    }
+    tx.commit().map_err(|e| e.to_string())?;
+    touch_project(&conn, &project_id)?;
+    load_requirements(&conn, &project_id)
+}
+
 // ── Commands: context types / items ──────────────────────────────────────────
 
 #[tauri::command]
@@ -2150,6 +2492,11 @@ pub fn create_project_task(
     .map_err(|e| e.to_string())?;
     replace_task_links(&conn, &id, &input.links)?;
     touch_project(&conn, &project_id)?;
+    let req_id = input
+        .links
+        .iter()
+        .find(|l| l.link_type == "requirement")
+        .map(|l| l.target_id.clone());
     Ok(ProjectTask {
         id,
         title: title.to_string(),
@@ -2160,6 +2507,7 @@ pub fn create_project_task(
         plan_run_id: None,
         checklist: input.checklist,
         links: input.links,
+        req_id,
         created_at: now.clone(),
         updated_at: now,
     })

@@ -12,7 +12,7 @@ export type AgentPanelMode = "chat" | "autonomy";
 
 export type EncryptionDialogMode = "encrypt" | "unlock" | "decrypt";
 
-export type ProjectTab = "overview" | "structure" | "materials" | "context" | "tasks" | "whiteboards";
+export type ProjectTab = "overview" | "requirements" | "tasks" | "materials" | "whiteboards";
 
 export interface NavState {
   view: AppView;
