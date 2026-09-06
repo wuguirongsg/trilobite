@@ -744,6 +744,7 @@ pub fn run() {
             commands::projects::list_projects,
             commands::projects::get_project,
             commands::projects::create_project,
+            commands::projects::open_project_workspace,
             commands::projects::update_project,
             commands::projects::archive_project,
             commands::projects::delete_project,

@@ -6,7 +6,9 @@ import {
   CalendarClock,
   CheckCircle2,
   FileText,
+  Folder,
   FolderKanban,
+  FolderOpen,
   Layers3,
   Loader2,
   Plus,
@@ -17,12 +19,15 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocale, useT, type I18nKey } from "../i18n";
 import { ensureProjectBoundConversation } from "../lib/projectConversation";
 import { useProjectAgentStore } from "../stores/projectAgentStore";
 import { useUiStore } from "../stores/uiStore";
+import { useNoteStore } from "../stores/noteStore";
+import { useFileStore } from "../stores/fileStore";
 import { api } from "../lib/tauri";
 import { ProposalReviewQueue } from "./project/ProposalReviewQueue";
 import type {
@@ -102,10 +107,16 @@ export default function ProjectsPage() {
   const setActiveProjectId = useUiStore((s) => s.setActiveProjectId);
   const [detail, setDetail] = useState<ProjectDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const { resetVault } = useNoteStore();
+  const resetFileVault = useFileStore((s) => s.resetVault);
+  const loadDir = useFileStore((s) => s.loadDir);
+  const confirmLeave = useFileStore((s) => s.confirmLeave);
+
   const [newOpen, setNewOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [newTitle, setNewTitle] = useState("");
   const [newGoal, setNewGoal] = useState("");
+  const [newPath, setNewPath] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
 
@@ -126,7 +137,7 @@ export default function ProjectsPage() {
       const matchesStatus = statusFilter === "all" || project.status === statusFilter;
       if (!matchesStatus) return false;
       if (!normalizedQuery) return true;
-      return [project.title, project.goal, project.description, project.stage]
+      return [project.title, project.goal, project.description, project.stage, project.path ?? ""]
         .filter(Boolean)
         .some((value) => value.toLocaleLowerCase(locale).includes(normalizedQuery));
     });
@@ -184,6 +195,68 @@ export default function ProjectsPage() {
     };
   }, [activeProjectId, loadDetail, loadList]);
 
+  const handleOpenProject = async (project: ProjectSummary) => {
+    if (!project.isActive) {
+      const canLeave = await confirmLeave();
+      if (!canLeave) return;
+      try {
+        await api.switchVault(project.id);
+        resetVault();
+        resetFileVault();
+        void loadDir("");
+        window.dispatchEvent(new Event("inknote:vault-changed"));
+        await loadList();
+      } catch (e) {
+        setError(String(e));
+        return;
+      }
+    }
+    setActiveProjectId(project.id);
+  };
+
+  const handleOpenExistingFolder = async () => {
+    try {
+      const selected = await openDialog({
+        directory: true,
+        multiple: false,
+        title: "选择本地代码库作为项目工作空间",
+      });
+      if (typeof selected === "string" && selected.trim()) {
+        const canLeave = await confirmLeave();
+        if (!canLeave) return;
+        const proj = await api.openProjectWorkspace(selected.trim());
+        await api.switchVault(proj.id);
+        resetVault();
+        resetFileVault();
+        void loadDir("");
+        window.dispatchEvent(new Event("inknote:vault-changed"));
+        await loadList();
+        setActiveProjectId(proj.id);
+      }
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+
+  const handlePickDirectoryForNew = async () => {
+    try {
+      const selected = await openDialog({
+        directory: true,
+        multiple: false,
+        title: "选择项目工作空间物理目录",
+      });
+      if (typeof selected === "string" && selected.trim()) {
+        setNewPath(selected);
+        if (!newTitle.trim()) {
+          const folderName = selected.split(/[\\/]/).filter(Boolean).pop();
+          if (folderName) setNewTitle(folderName);
+        }
+      }
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+
   async function createProject() {
     setCreating(true);
     setError(null);
@@ -192,14 +265,27 @@ export default function ProjectsPage() {
         title: newTitle.trim() || t("project.default_title.blank"),
         kind: "blank",
         goal: newGoal.trim() || t("project.goal_default"),
+        workspacePath: newPath.trim() || undefined,
         locale,
       });
+
+      try {
+        await api.switchVault(created.project.id);
+        resetVault();
+        resetFileVault();
+        void loadDir("");
+        window.dispatchEvent(new Event("inknote:vault-changed"));
+      } catch (err) {
+        console.warn("Auto switch vault after create failed:", err);
+      }
+
       setProjects((prev) => [created.project, ...prev.filter((p) => p.id !== created.project.id)]);
       setDetail(created);
       setActiveProjectId(created.project.id);
       setNewOpen(false);
       setNewTitle("");
       setNewGoal("");
+      setNewPath("");
     } catch (e) {
       setError(String(e));
     } finally {
@@ -256,6 +342,15 @@ export default function ProjectsPage() {
                 >
                   <Plus size={16} />
                   {t("project.new")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleOpenExistingFolder()}
+                  className="inline-flex h-11 items-center gap-2 rounded-xl border border-outline-variant/30 bg-surface/75 px-4 text-sm font-semibold text-on-surface shadow-xs transition-all hover:-translate-y-0.5 hover:bg-surface-container hover:border-primary/40 backdrop-blur-sm"
+                  title="选择已有代码目录，直接纳管为敏捷工程项目"
+                >
+                  <FolderOpen size={16} className="text-primary" />
+                  打开本地项目
                 </button>
                 <span className="text-xs leading-5 text-on-surface-variant/60">
                   {t("project.create_hint")}
@@ -391,8 +486,12 @@ export default function ProjectsPage() {
                   <button
                     key={project.id}
                     type="button"
-                    onClick={() => setActiveProjectId(project.id)}
-                    className="group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-outline-variant/15 bg-surface-container-lowest text-left shadow-[0_6px_24px_rgba(0,0,0,0.03)] transition-all duration-200 hover:-translate-y-1 hover:border-primary/30 hover:shadow-[0_14px_40px_rgba(0,0,0,0.08)]"
+                    onClick={() => void handleOpenProject(project)}
+                    className={`group relative flex flex-col justify-between overflow-hidden rounded-2xl border text-left shadow-[0_6px_24px_rgba(0,0,0,0.03)] transition-all duration-200 hover:-translate-y-1 hover:border-primary/30 hover:shadow-[0_14px_40px_rgba(0,0,0,0.08)] ${
+                      project.isActive
+                        ? "border-emerald-500/35 bg-surface-container-lowest ring-1 ring-emerald-500/20"
+                        : "border-outline-variant/15 bg-surface-container-lowest"
+                    }`}
                   >
                     <div>
                       {/* Card Top Banner */}
@@ -402,9 +501,16 @@ export default function ProjectsPage() {
                             <FolderKanban size={18} />
                           </div>
                           <div>
-                            <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-on-surface-variant/50">
-                              WORKSPACE
-                            </span>
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-on-surface-variant/50">
+                                WORKSPACE
+                              </span>
+                              {project.isActive && (
+                                <span className="inline-flex items-center rounded-md bg-emerald-500/15 border border-emerald-500/30 px-1.5 py-0.2 font-mono text-[9px] font-bold text-emerald-600 dark:text-emerald-400">
+                                  ACTIVE
+                                </span>
+                              )}
+                            </div>
                           </div>
                         </div>
                         <div className="flex items-center gap-1.5">
@@ -422,6 +528,15 @@ export default function ProjectsPage() {
                             <div className="truncate text-base font-semibold tracking-tight text-on-surface transition-colors group-hover:text-primary">
                               {project.title}
                             </div>
+                            {project.path && (
+                              <div
+                                className="mt-1 flex items-center gap-1.5 font-mono text-[11px] text-on-surface-variant/55 truncate"
+                                title={project.path}
+                              >
+                                <Folder size={11} className="flex-shrink-0 text-on-surface-variant/40" />
+                                <span className="truncate">{project.path}</span>
+                              </div>
+                            )}
                           </div>
                           <span className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg text-on-surface-variant/30 transition-all group-hover:bg-primary group-hover:text-on-primary">
                             <ArrowUpRight size={14} />
@@ -532,6 +647,27 @@ export default function ProjectsPage() {
             </div>
 
             <div className="space-y-4 px-6 py-5">
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-on-surface-variant/60">
+                  工作空间目录 (物理路径)
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    value={newPath}
+                    onChange={(event) => setNewPath(event.target.value)}
+                    className="h-11 min-w-0 flex-1 rounded-xl border border-outline-variant/25 bg-surface-container-lowest px-3.5 text-xs font-mono text-on-surface outline-none transition-colors placeholder:text-on-surface-variant/35 focus:border-primary/45"
+                    placeholder="留空则使用当前默认目录，或点击浏览选择新文件夹"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handlePickDirectoryForNew()}
+                    className="inline-flex h-11 items-center gap-1.5 rounded-xl border border-outline-variant/30 bg-surface-container-low px-3.5 text-xs font-medium text-on-surface hover:bg-surface-container transition-colors shrink-0"
+                  >
+                    <FolderOpen size={14} className="text-primary" />
+                    浏览...
+                  </button>
+                </div>
+              </div>
               <div>
                 <label className="mb-1.5 block text-xs font-medium text-on-surface-variant/60">{t("project.settings_dialog.name")}</label>
                 <input
@@ -670,7 +806,18 @@ function ProjectHome({
                         {project.status}
                       </span>
                     )}
+                    {project.isActive && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-2xs font-semibold text-emerald-600 dark:text-emerald-400 font-mono">
+                        ACTIVE WORKSPACE
+                      </span>
+                    )}
                   </div>
+                  {project.path && (
+                    <div className="mt-1.5 flex items-center gap-1.5 font-mono text-xs text-on-surface-variant/60">
+                      <Folder size={13} className="text-primary/70 flex-shrink-0" />
+                      <span>{project.path}</span>
+                    </div>
+                  )}
                   <p className="mt-2 max-w-2xl text-sm leading-relaxed text-on-surface-variant/65">
                     {project.goal || project.description || "一个持续感知、自主协同的敏捷工程项目。"}
                   </p>

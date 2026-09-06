@@ -1,4 +1,4 @@
-import { ChevronDown, Database, Plus } from "lucide-react";
+import { ChevronDown, Folder, FolderKanban, Plus } from "lucide-react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { useEffect, useState } from "react";
 import { api } from "../../lib/tauri";
@@ -86,7 +86,7 @@ export function VaultSwitcher({ placement = "down" }: { placement?: "down" | "up
         className="flex items-center gap-2 w-full px-3 py-1.5 hover:bg-surface-container-low rounded-lg transition-colors text-left"
         title={t("sidebar.switch_vault")}
       >
-        <Database size={13} className="text-on-surface-variant/50 flex-shrink-0" />
+        <FolderKanban size={13} className="text-on-surface-variant/50 flex-shrink-0" />
         <span className="text-xs text-on-surface-variant/70 truncate flex-1">
           {active?.name ?? t("sidebar.loading_vault")}
         </span>
@@ -108,7 +108,7 @@ export function VaultSwitcher({ placement = "down" }: { placement?: "down" | "up
                 v.active ? "text-primary font-medium" : "text-on-surface"
               }`}
             >
-              <Database size={13} className={v.active ? "text-primary" : "text-on-surface-variant/50"} />
+              <Folder size={13} className={v.active ? "text-primary" : "text-on-surface-variant/50"} />
               <div className="flex-1 min-w-0">
                 <div className="truncate">{v.name}</div>
                 <div className="text-2xs text-on-surface-variant/50 truncate">{v.path}</div>

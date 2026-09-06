@@ -12,6 +12,7 @@ use tauri::State;
 use uuid::Uuid;
 
 use crate::state::AppState;
+use crate::vault::{vault_id_from_path, VaultEntry, VaultsConfig};
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -38,6 +39,12 @@ pub struct ProjectSummary {
     pub task_done_count: i64,
     #[serde(default)]
     pub material_count: i64,
+    #[serde(default)]
+    pub path: Option<String>,
+    #[serde(default)]
+    pub workspace_id: Option<String>,
+    #[serde(default)]
+    pub is_active: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -233,6 +240,8 @@ pub struct CreateProjectInput {
     /// UI locale at creation time (`zh-CN` | `en-US`). Seeds template labels once; later edits are user data.
     #[serde(default = "default_locale")]
     pub locale: String,
+    #[serde(default)]
+    pub workspace_path: Option<String>,
 }
 
 fn default_locale() -> String {
@@ -435,7 +444,7 @@ fn projects_db_path(state: &AppState) -> PathBuf {
 }
 
 fn materials_dir(state: &AppState, project_id: &str) -> PathBuf {
-    inknote_dir(state).join("materials").join(project_id)
+    state.app_data_dir.join("materials").join(project_id)
 }
 
 pub(crate) fn now_iso() -> String {
@@ -443,19 +452,266 @@ pub(crate) fn now_iso() -> String {
 }
 
 pub(crate) fn open_projects_db(state: &AppState) -> Result<Connection, String> {
-    let dir = inknote_dir(state);
-    fs::create_dir_all(&dir).map_err(|e| format!("创建 .inknote 失败: {e}"))?;
-    let path = dir.join("projects.db");
-    let conn = Connection::open(&path).map_err(|e| format!("打开 projects.db 失败: {e}"))?;
-    // DELETE journal：便于 projects.db 单文件进 git，避免 -wal/-shm 未提交导致损坏
+    open_trilobite_db(&state.app_data_dir)
+}
+
+pub fn ensure_workspace_project(conn: &Connection, path: &Path, name: &str) -> Result<String, String> {
+    let path_str = path.display().to_string();
+    let existing: Option<String> = conn
+        .query_row(
+            "SELECT id FROM projects WHERE path=?1 AND status != 'deleted'",
+            params![path_str],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?;
+
+    if let Some(id) = existing {
+        return Ok(id);
+    }
+
+    let id = vault_id_from_path(path);
+    let now = now_iso();
+    conn.execute(
+        "INSERT INTO projects (id, title, path, kind, goal, status, is_active, created_at, updated_at)
+         VALUES (?1, ?2, ?3, 'blank', '通用敏捷工程工作空间', 'active', 0, ?4, ?4)",
+        params![id, name, path_str, now],
+    )
+    .map_err(|e| e.to_string())?;
+
+    Ok(id)
+}
+
+pub fn open_trilobite_db(app_data_dir: &Path) -> Result<Connection, String> {
+    fs::create_dir_all(app_data_dir).map_err(|e| format!("创建 app_data_dir 失败: {e}"))?;
+    let path = app_data_dir.join("trilobite.db");
+    let conn = Connection::open(&path).map_err(|e| format!("打开 trilobite.db 失败: {e}"))?;
     conn.execute_batch(
-        "PRAGMA journal_mode=DELETE;
+        "PRAGMA journal_mode=WAL;
          PRAGMA foreign_keys=ON;
          PRAGMA busy_timeout=5000;",
     )
     .map_err(|e| format!("PRAGMA 失败: {e}"))?;
     migrate(&conn)?;
     Ok(conn)
+}
+
+/// 冷启动自动迁移：无损吸收旧有的 vaults.json 以及各个项目的 .inknote/projects.db
+pub fn auto_migrate_legacy_data(app_data_dir: &Path, conn: &Connection, default_notes_dir: &Path) {
+    let vaults_config_path = app_data_dir.join("vaults.json");
+    let now = now_iso();
+    let mut imported = false;
+
+    if vaults_config_path.exists() {
+        let cfg = VaultsConfig::load(&vaults_config_path);
+        let active_id = cfg.active_id.clone().unwrap_or_default();
+
+        for v in &cfg.vaults {
+            let path_str = v.path.display().to_string();
+            let is_active = if v.id == active_id { 1 } else { 0 };
+
+            let exists: Option<String> = conn
+                .query_row("SELECT id FROM projects WHERE path=?1", params![path_str], |r| r.get(0))
+                .optional()
+                .unwrap_or(None);
+
+            let project_id = if let Some(id) = exists {
+                id
+            } else {
+                let id = v.id.clone();
+                let _ = conn.execute(
+                    "INSERT INTO projects (id, title, path, kind, goal, status, is_active, created_at, updated_at)
+                     VALUES (?1, ?2, ?3, 'blank', '通用敏捷工程工作空间', 'active', ?4, ?5, ?5)",
+                    params![id, v.name, path_str, is_active, now],
+                );
+                id
+            };
+
+            // 检查并导入该路径下的旧 .inknote/projects.db 数据
+            let old_db = v.path.join(".inknote").join("projects.db");
+            if old_db.exists() {
+                if let Ok(old_conn) = Connection::open(&old_db) {
+                    // 迁移 requirements
+                    if let Ok(mut stmt) = old_conn.prepare(
+                        "SELECT id, req_no, title, description, status, priority, acceptance_criteria, parent_id, sort_order, created_at, updated_at FROM requirements"
+                    ) {
+                        if let Ok(rows) = stmt.query_map([], |row| {
+                            Ok((
+                                row.get::<_, String>(0)?,
+                                row.get::<_, String>(1)?,
+                                row.get::<_, String>(2)?,
+                                row.get::<_, String>(3)?,
+                                row.get::<_, String>(4)?,
+                                row.get::<_, String>(5)?,
+                                row.get::<_, String>(6)?,
+                                row.get::<_, Option<String>>(7)?,
+                                row.get::<_, i64>(8)?,
+                                row.get::<_, String>(9)?,
+                                row.get::<_, String>(10)?,
+                            ))
+                        }) {
+                            for r in rows.flatten() {
+                                let _ = conn.execute(
+                                    "INSERT OR IGNORE INTO requirements
+                                     (id, project_id, req_no, title, description, status, priority, acceptance_criteria, parent_id, sort_order, created_at, updated_at)
+                                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                                    params![r.0, project_id, r.1, r.2, r.3, r.4, r.5, r.6, r.7, r.8, r.9, r.10],
+                                );
+                            }
+                        }
+                    }
+
+                    // 迁移 tasks
+                    if let Ok(mut stmt) = old_conn.prepare(
+                        "SELECT id, req_id, title, description, status, priority, due_at, plan_run_id, checklist, created_at, updated_at FROM tasks"
+                    ) {
+                        if let Ok(rows) = stmt.query_map([], |row| {
+                            Ok((
+                                row.get::<_, String>(0)?,
+                                row.get::<_, Option<String>>(1)?,
+                                row.get::<_, String>(2)?,
+                                row.get::<_, String>(3)?,
+                                row.get::<_, String>(4)?,
+                                row.get::<_, i64>(5)?,
+                                row.get::<_, Option<String>>(6)?,
+                                row.get::<_, Option<String>>(7)?,
+                                row.get::<_, String>(8)?,
+                                row.get::<_, String>(9)?,
+                                row.get::<_, String>(10)?,
+                            ))
+                        }) {
+                            for r in rows.flatten() {
+                                let _ = conn.execute(
+                                    "INSERT OR IGNORE INTO tasks
+                                     (id, project_id, req_id, title, description, status, priority, due_at, plan_run_id, checklist, created_at, updated_at)
+                                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                                    params![r.0, project_id, r.1, r.2, r.3, r.4, r.5, r.6, r.7, r.8, r.9, r.10],
+                                );
+                            }
+                        }
+                    }
+
+                    // 迁移 materials
+                    if let Ok(mut stmt) = old_conn.prepare(
+                        "SELECT id, source_type, title, ref_path, url, tags, cite_status, file_size, created_at, updated_at FROM materials"
+                    ) {
+                        if let Ok(rows) = stmt.query_map([], |row| {
+                            Ok((
+                                row.get::<_, String>(0)?,
+                                row.get::<_, String>(1)?,
+                                row.get::<_, String>(2)?,
+                                row.get::<_, Option<String>>(3)?,
+                                row.get::<_, Option<String>>(4)?,
+                                row.get::<_, String>(5)?,
+                                row.get::<_, String>(6)?,
+                                row.get::<_, Option<i64>>(7)?,
+                                row.get::<_, String>(8)?,
+                                row.get::<_, String>(9)?,
+                            ))
+                        }) {
+                            for r in rows.flatten() {
+                                let _ = conn.execute(
+                                    "INSERT OR IGNORE INTO materials
+                                     (id, project_id, source_type, title, ref_path, url, tags, cite_status, file_size, created_at, updated_at)
+                                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                                    params![r.0, project_id, r.1, r.2, r.3, r.4, r.5, r.6, r.7, r.8, r.9],
+                                );
+                            }
+                        }
+                    }
+
+                    // 迁移 whiteboards
+                    if let Ok(mut stmt) = old_conn.prepare(
+                        "SELECT id, name, description, content, template, created_at, updated_at FROM whiteboards"
+                    ) {
+                        if let Ok(rows) = stmt.query_map([], |row| {
+                            Ok((
+                                row.get::<_, String>(0)?,
+                                row.get::<_, String>(1)?,
+                                row.get::<_, String>(2)?,
+                                row.get::<_, String>(3)?,
+                                row.get::<_, String>(4)?,
+                                row.get::<_, String>(5)?,
+                                row.get::<_, String>(6)?,
+                            ))
+                        }) {
+                            for r in rows.flatten() {
+                                let _ = conn.execute(
+                                    "INSERT OR IGNORE INTO whiteboards
+                                     (id, project_id, name, description, content, template, created_at, updated_at)
+                                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                                    params![r.0, project_id, r.1, r.2, r.3, r.4, r.5, r.6],
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+
+            imported = true;
+        }
+    }
+
+    // 若依然没有任何项目（如新装环境），将 default_notes_dir 注册为首个默认项目
+    if !imported {
+        let count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM projects WHERE status != 'deleted'", [], |r| r.get(0))
+            .unwrap_or(0);
+        if count == 0 {
+            let path_str = default_notes_dir.display().to_string();
+            let id = vault_id_from_path(default_notes_dir);
+            let name = default_notes_dir
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_else(|| "Trilobite Workspace".into());
+            let _ = conn.execute(
+                "INSERT INTO projects (id, title, path, kind, goal, status, is_active, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, 'blank', '通用敏捷工程工作空间', 'active', 1, ?4, ?4)",
+                params![id, name, path_str, now],
+            );
+        }
+    }
+
+    // 确保至少有一个项目处于激活状态
+    let active_count: i64 = conn
+        .query_row("SELECT COUNT(*) FROM projects WHERE is_active=1 AND status != 'deleted'", [], |r| r.get(0))
+        .unwrap_or(0);
+    if active_count == 0 {
+        let _ = conn.execute(
+            "UPDATE projects SET is_active=1 WHERE id=(SELECT id FROM projects WHERE status != 'deleted' ORDER BY updated_at DESC LIMIT 1)",
+            [],
+        );
+    }
+}
+
+/// 读取当前在数据库中处于活跃状态的项目工作空间（供构建 ActiveVault）
+pub fn get_active_workspace_entry(conn: &Connection) -> Option<VaultEntry> {
+    let row: Option<(String, String, String)> = conn
+        .query_row(
+            "SELECT id, title, path FROM projects WHERE is_active=1 AND status != 'deleted' LIMIT 1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()
+        .unwrap_or(None);
+
+    let row = match row {
+        Some(r) => r,
+        None => conn
+            .query_row(
+                "SELECT id, title, path FROM projects WHERE status != 'deleted' ORDER BY updated_at DESC LIMIT 1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()
+            .unwrap_or(None)?,
+    };
+
+    Some(VaultEntry {
+        id: row.0,
+        name: row.1,
+        path: PathBuf::from(row.2),
+    })
 }
 
 fn migrate(conn: &Connection) -> Result<(), String> {
@@ -475,6 +731,7 @@ fn migrate(conn: &Connection) -> Result<(), String> {
         CREATE TABLE IF NOT EXISTS projects (
             id TEXT PRIMARY KEY,
             title TEXT NOT NULL,
+            path TEXT NOT NULL DEFAULT '',
             kind TEXT NOT NULL,
             goal TEXT NOT NULL DEFAULT '',
             audience TEXT NOT NULL DEFAULT '',
@@ -483,6 +740,7 @@ fn migrate(conn: &Connection) -> Result<(), String> {
             description TEXT NOT NULL DEFAULT '',
             target_scale TEXT NOT NULL DEFAULT '',
             deadline TEXT,
+            is_active INTEGER NOT NULL DEFAULT 0,
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL
         );
@@ -673,6 +931,8 @@ fn migrate(conn: &Connection) -> Result<(), String> {
         "ALTER TABLE whiteboards ADD COLUMN template TEXT NOT NULL DEFAULT 'blank'",
         [],
     );
+    let _ = conn.execute("ALTER TABLE projects ADD COLUMN path TEXT NOT NULL DEFAULT ''", []);
+    let _ = conn.execute("ALTER TABLE projects ADD COLUMN is_active INTEGER NOT NULL DEFAULT 0", []);
     Ok(())
 }
 
@@ -864,8 +1124,11 @@ fn normalize_kind(kind: &str) -> String {
 // ── Row mappers ──────────────────────────────────────────────────────────────
 
 fn map_project(row: &rusqlite::Row<'_>) -> Result<ProjectSummary, rusqlite::Error> {
+    let id: String = row.get(0)?;
+    let path_str: String = row.get(16).unwrap_or_default();
+    let is_active_int: i64 = row.get(17).unwrap_or(0);
     Ok(ProjectSummary {
-        id: row.get(0)?,
+        id: id.clone(),
         title: row.get(1)?,
         kind: row.get(2)?,
         goal: row.get(3)?,
@@ -881,6 +1144,9 @@ fn map_project(row: &rusqlite::Row<'_>) -> Result<ProjectSummary, rusqlite::Erro
         task_count: row.get(13).unwrap_or(0),
         task_done_count: row.get(14).unwrap_or(0),
         material_count: row.get(15).unwrap_or(0),
+        path: if path_str.is_empty() { None } else { Some(path_str) },
+        workspace_id: Some(id),
+        is_active: Some(is_active_int == 1),
     })
 }
 
@@ -888,7 +1154,9 @@ const PROJECT_COLS: &str = "p.id, p.title, p.kind, p.goal, p.audience, p.status,
     COALESCE((SELECT COUNT(*) FROM requirements r WHERE r.project_id = p.id), 0), \
     COALESCE((SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id), 0), \
     COALESCE((SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.status = 'done'), 0), \
-    COALESCE((SELECT COUNT(*) FROM materials m WHERE m.project_id = p.id), 0)";
+    COALESCE((SELECT COUNT(*) FROM materials m WHERE m.project_id = p.id), 0), \
+    COALESCE(p.path, ''), \
+    COALESCE(p.is_active, 0)";
 
 pub(crate) fn load_project(conn: &Connection, id: &str) -> Result<ProjectSummary, String> {
     conn.query_row(
@@ -1352,7 +1620,7 @@ pub fn list_projects(state: State<'_, AppState>) -> Result<Vec<ProjectSummary>, 
         .prepare(&format!(
             "SELECT {PROJECT_COLS} FROM projects p
              WHERE p.status != 'deleted'
-             ORDER BY p.updated_at DESC"
+             ORDER BY p.is_active DESC, p.updated_at DESC"
         ))
         .map_err(|e| e.to_string())?;
     let rows = stmt
@@ -1447,30 +1715,61 @@ pub fn create_project(
     input: CreateProjectInput,
     state: State<'_, AppState>,
 ) -> Result<ProjectDetail, String> {
-    let kind = normalize_kind(&input.kind);
-    let seed = template_seed(&kind, &input.locale);
-    let id = Uuid::new_v4().to_string();
-    let now = now_iso();
-    let stage = if input.stage.trim().is_empty() {
-        seed.stage.to_string()
+    let target_path = if let Some(ref p) = input.workspace_path {
+        let p_buf = PathBuf::from(p.trim());
+        if p_buf.as_os_str().is_empty() {
+            let vault = state.vault.lock().unwrap();
+            vault.fs.notes_dir.clone()
+        } else {
+            fs::create_dir_all(&p_buf).map_err(|e| format!("创建工作空间目录失败: {e}"))?;
+            p_buf
+        }
     } else {
-        input.stage
+        let vault = state.vault.lock().unwrap();
+        vault.fs.notes_dir.clone()
     };
+
     let title = input.title.trim();
     if title.is_empty() {
         return Err("项目标题不能为空".into());
     }
 
     let conn = open_projects_db(&state)?;
+    let target_path_str = target_path.display().to_string();
+
+    let existing: Option<String> = conn
+        .query_row(
+            "SELECT id FROM projects WHERE path=?1 AND status != 'deleted'",
+            params![target_path_str],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?;
+
+    if let Some(existing_id) = existing {
+        return Err(format!("工作空间目录已被项目占用 (ID: {existing_id})，请指定其他目录"));
+    }
+
+    let kind = normalize_kind(&input.kind);
+    let seed = template_seed(&kind, &input.locale);
+    let id = vault_id_from_path(&target_path);
+    let now = now_iso();
+    let stage = if input.stage.trim().is_empty() {
+        seed.stage.to_string()
+    } else {
+        input.stage
+    };
+
     let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
 
     tx.execute(
         "INSERT INTO projects
-         (id, title, kind, goal, audience, status, stage, description, target_scale, deadline, created_at, updated_at)
-         VALUES (?1,?2,?3,?4,?5,'active',?6,?7,?8,?9,?10,?10)",
+         (id, title, path, kind, goal, audience, status, stage, description, target_scale, deadline, is_active, created_at, updated_at)
+         VALUES (?1,?2,?3,?4,?5,?6,'active',?7,?8,?9,?10,0,?11,?11)",
         params![
             id,
             title,
+            target_path_str,
             kind,
             input.goal,
             input.audience,
@@ -1519,7 +1818,26 @@ pub fn create_project(
     .map_err(|e| e.to_string())?;
 
     tx.commit().map_err(|e| e.to_string())?;
+
     load_detail(&conn, &id)
+}
+
+#[tauri::command]
+pub fn open_project_workspace(
+    path: String,
+    state: State<'_, AppState>,
+) -> Result<ProjectSummary, String> {
+    let p_buf = PathBuf::from(path.trim());
+    if !p_buf.exists() || !p_buf.is_dir() {
+        return Err("指定的目录不存在或不是有效文件夹".into());
+    }
+    let conn = open_projects_db(&state)?;
+    let name = p_buf
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "Workspace".into());
+    let id = ensure_workspace_project(&conn, &p_buf, &name)?;
+    load_project(&conn, &id)
 }
 
 #[tauri::command]
@@ -1601,6 +1919,17 @@ pub fn archive_project(project_id: String, state: State<'_, AppState>) -> Result
 #[tauri::command]
 pub fn delete_project(project_id: String, state: State<'_, AppState>) -> Result<(), String> {
     let conn = open_projects_db(&state)?;
+    let is_active: Option<i64> = conn
+        .query_row(
+            "SELECT is_active FROM projects WHERE id=?1",
+            params![project_id],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?;
+    if is_active == Some(1) {
+        return Err("不能删除当前正在使用的活跃工作空间/项目，请先切换到其他工作空间".into());
+    }
     let n = conn
         .execute("DELETE FROM projects WHERE id=?1", params![project_id])
         .map_err(|e| e.to_string())?;

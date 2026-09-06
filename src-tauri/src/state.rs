@@ -8,7 +8,7 @@ use inknote_storage::{FsStorage, GitStorage, SearchIndex};
 use crate::local_ai::LocalAiSupervisor;
 use crate::onboarding::ensure_getting_started_guide;
 use crate::sidecar::SidecarHandle;
-use crate::vault::{vault_id_from_path, VaultEntry, VaultsConfig};
+use crate::vault::VaultEntry;
 
 /// 当前活跃 vault 的存储层（可整体替换以实现 vault 切换）
 pub struct ActiveVault {
@@ -60,28 +60,13 @@ impl AppState {
         let config = AppConfig::load(&config_path);
         let vaults_config_path = app_data_dir.join("vaults.json");
 
-        let mut vaults_cfg = VaultsConfig::load(&vaults_config_path);
+        // 初始化全局权威数据库 trilobite.db 并执行冷启动迁移（吸收旧 vaults.json / .inknote/projects.db）
+        let db_conn = crate::commands::projects::open_trilobite_db(&app_data_dir)?;
+        crate::commands::projects::auto_migrate_legacy_data(&app_data_dir, &db_conn, &config.notes_dir);
 
-        // 首次启动：没有任何 vault 配置，用默认 notes_dir 创建第一个 vault
-        if vaults_cfg.vaults.is_empty() {
-            let default_path = config.notes_dir.clone();
-            let id = vault_id_from_path(&default_path);
-            let entry = VaultEntry {
-                id: id.clone(),
-                name: "My Notes".to_string(),
-                path: default_path,
-            };
-            vaults_cfg.vaults.push(entry);
-            vaults_cfg.active_id = Some(id);
-            let _ = vaults_cfg.save(&vaults_config_path);
-        }
-
-        // 获取当前活跃 vault
-        let active = vaults_cfg
-            .active_vault()
-            .or_else(|| vaults_cfg.vaults.first())
-            .ok_or("no vault configured")?
-            .clone();
+        // 获取当前在数据库中处于活跃状态的项目工作空间
+        let active = crate::commands::projects::get_active_workspace_entry(&db_conn)
+            .ok_or("no workspace configured in trilobite.db")?;
 
         let vault = build_active_vault(&active)?;
         ensure_getting_started_guide(&vault.fs, &vault.git, &resource_dir, &config.language)?;
@@ -149,6 +134,10 @@ impl AppState {
         let mut cfg = self.config.write().map_err(|e| e.to_string())?;
         f(&mut cfg);
         cfg.save(&self.config_path)
+    }
+
+    pub fn open_db(&self) -> Result<rusqlite::Connection, String> {
+        crate::commands::projects::open_trilobite_db(&self.app_data_dir)
     }
 }
 

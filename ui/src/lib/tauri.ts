@@ -599,6 +599,9 @@ export const api = {
   createProject: (input: CreateProjectInput) =>
     invoke<ProjectDetail>("create_project", { input }),
 
+  openProjectWorkspace: (path: string) =>
+    invoke<ProjectSummary>("open_project_workspace", { path }),
+
   updateProject: (
     projectId: string,
     input: {

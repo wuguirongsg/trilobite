@@ -343,6 +343,9 @@ export interface ProjectSummary {
   taskCount?: number;
   taskDoneCount?: number;
   materialCount?: number;
+  path?: string | null;
+  workspaceId?: string | null;
+  isActive?: boolean | null;
 }
 
 export interface ContextTypeDef {
@@ -539,4 +542,5 @@ export interface CreateProjectInput {
   description?: string;
   stage?: string;
   locale?: string;
+  workspacePath?: string;
 }
