@@ -30,6 +30,14 @@ pub struct ProjectSummary {
     pub deadline: Option<String>,
     pub created_at: String,
     pub updated_at: String,
+    #[serde(default)]
+    pub requirement_count: i64,
+    #[serde(default)]
+    pub task_count: i64,
+    #[serde(default)]
+    pub task_done_count: i64,
+    #[serde(default)]
+    pub material_count: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -869,14 +877,22 @@ fn map_project(row: &rusqlite::Row<'_>) -> Result<ProjectSummary, rusqlite::Erro
         deadline: row.get(9)?,
         created_at: row.get(10)?,
         updated_at: row.get(11)?,
+        requirement_count: row.get(12).unwrap_or(0),
+        task_count: row.get(13).unwrap_or(0),
+        task_done_count: row.get(14).unwrap_or(0),
+        material_count: row.get(15).unwrap_or(0),
     })
 }
 
-const PROJECT_COLS: &str = "id, title, kind, goal, audience, status, stage, description, target_scale, deadline, created_at, updated_at";
+const PROJECT_COLS: &str = "p.id, p.title, p.kind, p.goal, p.audience, p.status, p.stage, p.description, p.target_scale, p.deadline, p.created_at, p.updated_at, \
+    COALESCE((SELECT COUNT(*) FROM requirements r WHERE r.project_id = p.id), 0), \
+    COALESCE((SELECT COUNT(*) FROM project_tasks t WHERE t.project_id = p.id), 0), \
+    COALESCE((SELECT COUNT(*) FROM project_tasks t WHERE t.project_id = p.id AND t.status = 'done'), 0), \
+    COALESCE((SELECT COUNT(*) FROM materials m WHERE m.project_id = p.id), 0)";
 
 pub(crate) fn load_project(conn: &Connection, id: &str) -> Result<ProjectSummary, String> {
     conn.query_row(
-        &format!("SELECT {PROJECT_COLS} FROM projects WHERE id=?1"),
+        &format!("SELECT {PROJECT_COLS} FROM projects p WHERE p.id=?1"),
         params![id],
         map_project,
     )
@@ -1334,9 +1350,9 @@ pub fn list_projects(state: State<'_, AppState>) -> Result<Vec<ProjectSummary>, 
     let conn = open_projects_db(&state)?;
     let mut stmt = conn
         .prepare(&format!(
-            "SELECT {PROJECT_COLS} FROM projects
-             WHERE status != 'deleted'
-             ORDER BY updated_at DESC"
+            "SELECT {PROJECT_COLS} FROM projects p
+             WHERE p.status != 'deleted'
+             ORDER BY p.updated_at DESC"
         ))
         .map_err(|e| e.to_string())?;
     let rows = stmt

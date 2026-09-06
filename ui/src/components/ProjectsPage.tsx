@@ -3,7 +3,6 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUpRight,
-  BookOpen,
   CalendarClock,
   CheckCircle2,
   FileText,
@@ -41,13 +40,6 @@ type ProjectTab = "overview" | "requirements" | "tasks" | "materials" | "whitebo
 
 const TABS: ProjectTab[] = ["overview", "requirements", "tasks", "materials", "whiteboards"];
 
-function kindLabelKey(kind: string): I18nKey {
-  if (kind === "novel" || kind === "paper" || kind === "book" || kind === "blank") {
-    return `project.kind.${kind}`;
-  }
-  return "project.kind.blank";
-}
-
 function enumLabel(
   t: (key: I18nKey, vars?: Record<string, string | number>) => string,
   prefix: "project.task_status" | "project.node_status" | "project.cite_status" | "project.status",
@@ -58,39 +50,36 @@ function enumLabel(
   return label === key ? value : label;
 }
 
-function ProjectKindIcon({ kind, size = 20 }: { kind: string; size?: number }) {
-  if (kind === "novel") return <BookOpen size={size} />;
-  if (kind === "paper") return <FileText size={size} />;
-  if (kind === "book") return <BookOpen size={size} />;
-  return <Layers3 size={size} />;
-}
-
-function projectKindVisual(kind: string) {
-  if (kind === "novel") {
+function projectStatusVisual(status: string) {
+  if (status === "active") {
     return {
-      banner: "bg-[#eaf3ef] dark:bg-[#23332f]",
-      icon: "bg-[#d6e9e1] text-[#416b5f] dark:bg-[#304a43] dark:text-[#b8d8cf]",
-      badge: "bg-[#deeee7] text-[#416b5f] dark:bg-[#304a43] dark:text-[#b8d8cf]",
+      banner: "bg-emerald-500/8 dark:bg-emerald-950/20 border-emerald-500/15",
+      iconBg: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/20",
+      dot: "bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.4)]",
+      badge: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/20",
     };
   }
-  if (kind === "paper") {
+  if (status === "paused") {
     return {
-      banner: "bg-[#edf2f7] dark:bg-[#202d39]",
-      icon: "bg-[#dce7f1] text-[#486579] dark:bg-[#2e4354] dark:text-[#bdd2e0]",
-      badge: "bg-[#e1ebf3] text-[#486579] dark:bg-[#2e4354] dark:text-[#bdd2e0]",
+      banner: "bg-amber-500/8 dark:bg-amber-950/20 border-amber-500/15",
+      iconBg: "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/20",
+      dot: "bg-amber-500",
+      badge: "bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/20",
     };
   }
-  if (kind === "book") {
+  if (status === "done") {
     return {
-      banner: "bg-[#f6efe5] dark:bg-[#362d22]",
-      icon: "bg-[#ede0cc] text-[#806344] dark:bg-[#4d3d2c] dark:text-[#e4ccb0]",
-      badge: "bg-[#f1e5d3] text-[#806344] dark:bg-[#4d3d2c] dark:text-[#e4ccb0]",
+      banner: "bg-blue-500/8 dark:bg-blue-950/20 border-blue-500/15",
+      iconBg: "bg-blue-500/15 text-blue-600 dark:text-blue-400 border-blue-500/20",
+      dot: "bg-blue-500",
+      badge: "bg-blue-500/10 text-blue-700 dark:text-blue-300 border-blue-500/20",
     };
   }
   return {
-    banner: "bg-[#f1edf6] dark:bg-[#30293a]",
-    icon: "bg-[#e5dcf0] text-[#66517e] dark:bg-[#443852] dark:text-[#d6c4e8]",
-    badge: "bg-[#e9e0f2] text-[#66517e] dark:bg-[#443852] dark:text-[#d6c4e8]",
+    banner: "bg-zinc-500/8 dark:bg-zinc-900/40 border-zinc-500/15",
+    iconBg: "bg-zinc-500/15 text-zinc-600 dark:text-zinc-400 border-zinc-500/20",
+    dot: "bg-zinc-400",
+    badge: "bg-zinc-500/10 text-zinc-700 dark:text-zinc-300 border-zinc-500/20",
   };
 }
 
@@ -249,17 +238,17 @@ export default function ProjectsPage() {
 
           <div className="relative grid gap-8 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-end">
             <div>
-              <div className="inline-flex items-center gap-2 rounded-full border border-primary/15 bg-surface/65 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.18em] text-primary backdrop-blur-sm">
-                <Sparkles size={13} />
+              <div className="inline-flex items-center gap-2 rounded-full border border-primary/15 bg-surface/65 px-3.5 py-1.5 text-[11px] font-semibold tracking-wider text-primary backdrop-blur-sm">
+                <FolderKanban size={13} />
                 {t("project.studio_label")}
               </div>
-              <h1 className="mt-5 max-w-2xl text-4xl font-semibold leading-[1.08] tracking-[-0.035em] text-on-surface sm:text-[44px]">
+              <h1 className="mt-4 max-w-2xl text-3xl font-semibold leading-[1.2] tracking-[-0.03em] text-on-surface sm:text-[38px]">
                 {t("project.hero_title")}
               </h1>
-              <p className="mt-4 max-w-xl text-sm leading-7 text-on-surface-variant/70 sm:text-[15px]">
+              <p className="mt-3.5 max-w-xl text-sm leading-6 text-on-surface-variant/75 sm:text-[15px]">
                 {t("project.subtitle")}
               </p>
-              <div className="mt-7 flex flex-wrap items-center gap-3">
+              <div className="mt-6 flex flex-wrap items-center gap-3">
                 <button
                   type="button"
                   onClick={() => setNewOpen(true)}
@@ -268,7 +257,7 @@ export default function ProjectsPage() {
                   <Plus size={16} />
                   {t("project.new")}
                 </button>
-                <span className="text-xs leading-5 text-on-surface-variant/55">
+                <span className="text-xs leading-5 text-on-surface-variant/60">
                   {t("project.create_hint")}
                 </span>
               </div>
@@ -305,7 +294,7 @@ export default function ProjectsPage() {
             <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
               <div>
                 <div className="flex items-center gap-2 text-primary">
-                  <Rows3 size={16} />
+                  <Layers3 size={15} />
                   <span className="text-[11px] font-bold uppercase tracking-[0.18em]">{t("project.library_label")}</span>
                 </div>
                 <h2 className="mt-2 text-2xl font-semibold tracking-tight text-on-surface">{t("project.library_title")}</h2>
@@ -391,50 +380,100 @@ export default function ProjectsPage() {
           ) : (
             <div className="mt-7 grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
               {filteredProjects.map((project) => {
-                const visual = projectKindVisual(project.kind);
+                const visual = projectStatusVisual(project.status);
+                const reqCount = project.requirementCount ?? 0;
+                const taskCount = project.taskCount ?? 0;
+                const taskDone = project.taskDoneCount ?? 0;
+                const matCount = project.materialCount ?? 0;
+                const progressPercent = taskCount > 0 ? Math.round((taskDone / taskCount) * 100) : 0;
+
                 return (
                   <button
                     key={project.id}
                     type="button"
                     onClick={() => setActiveProjectId(project.id)}
-                    className="group overflow-hidden rounded-2xl border border-outline-variant/15 bg-surface-container-lowest text-left shadow-[0_8px_30px_rgba(25,35,31,0.035)] transition-all duration-200 hover:-translate-y-1 hover:border-primary/25 hover:shadow-[0_18px_46px_rgba(25,35,31,0.09)]"
+                    className="group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-outline-variant/15 bg-surface-container-lowest text-left shadow-[0_6px_24px_rgba(0,0,0,0.03)] transition-all duration-200 hover:-translate-y-1 hover:border-primary/30 hover:shadow-[0_14px_40px_rgba(0,0,0,0.08)]"
                   >
-                    <div className={`relative h-28 overflow-hidden ${visual.banner}`}>
-                      <div className="absolute -right-8 -top-12 h-36 w-36 rounded-full border border-current opacity-[0.07]" />
-                      <div className="absolute right-8 top-7 h-20 w-20 rounded-full border border-current opacity-[0.07]" />
-                      <div className={`absolute left-5 top-5 flex h-12 w-12 items-center justify-center rounded-2xl shadow-sm ${visual.icon}`}>
-                        <ProjectKindIcon kind={project.kind} size={22} />
-                      </div>
-                      <div className="absolute bottom-4 right-5 font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-on-surface-variant/40">
-                        {t(kindLabelKey(project.kind))}
-                      </div>
-                    </div>
-
-                    <div className="p-5">
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <div className="truncate text-lg font-semibold tracking-tight text-on-surface">{project.title}</div>
-                          <div className="mt-2 flex flex-wrap items-center gap-2">
-                            <span className={`rounded-md px-2 py-1 text-[10px] font-semibold ${visual.badge}`}>
-                              {project.stage || enumLabel(t, "project.status", project.status)}
-                            </span>
-                            <span className="inline-flex items-center gap-1 text-[11px] text-on-surface-variant/45">
-                              <span className={`h-1.5 w-1.5 rounded-full ${project.status === "active" ? "bg-primary" : "bg-outline"}`} />
-                              {enumLabel(t, "project.status", project.status)}
+                    <div>
+                      {/* Card Top Banner */}
+                      <div className={`relative flex items-center justify-between border-b border-outline-variant/10 px-5 py-4 ${visual.banner}`}>
+                        <div className="flex items-center gap-3">
+                          <div className={`flex h-10 w-10 items-center justify-center rounded-xl border shadow-xs transition-transform group-hover:scale-105 ${visual.iconBg}`}>
+                            <FolderKanban size={18} />
+                          </div>
+                          <div>
+                            <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-on-surface-variant/50">
+                              WORKSPACE
                             </span>
                           </div>
                         </div>
-                        <span className="mt-0.5 flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full border border-outline-variant/20 text-on-surface-variant/45 transition-all group-hover:border-primary/20 group-hover:bg-primary group-hover:text-on-primary">
-                          <ArrowUpRight size={14} />
-                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium ${visual.badge}`}>
+                            <span className={`h-1.5 w-1.5 rounded-full ${visual.dot}`} />
+                            {enumLabel(t, "project.status", project.status)}
+                          </span>
+                        </div>
                       </div>
-                      <p className="mt-4 min-h-[44px] text-sm leading-[1.65] text-on-surface-variant/65 line-clamp-2">
-                        {project.goal || project.description}
-                      </p>
-                      <div className="mt-5 flex items-center justify-between border-t border-outline-variant/12 pt-4 text-[11px] text-on-surface-variant/45">
-                        <span>{t("project.updated_at", { time: relativeLabel(project.updatedAt, t) })}</span>
-                        <span className="font-medium text-primary/70">{t("project.open_project")}</span>
+
+                      {/* Card Content */}
+                      <div className="p-5">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate text-base font-semibold tracking-tight text-on-surface transition-colors group-hover:text-primary">
+                              {project.title}
+                            </div>
+                          </div>
+                          <span className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg text-on-surface-variant/30 transition-all group-hover:bg-primary group-hover:text-on-primary">
+                            <ArrowUpRight size={14} />
+                          </span>
+                        </div>
+
+                        <p className="mt-2 min-h-[38px] text-xs leading-relaxed text-on-surface-variant/65 line-clamp-2">
+                          {project.goal || project.description || t("project.goal_default")}
+                        </p>
+
+                        {/* Agile Metrics Mini Dashboard */}
+                        <div className="mt-4 rounded-xl border border-outline-variant/15 bg-surface-container-low/40 p-3">
+                          <div className="grid grid-cols-3 gap-2 text-center">
+                            <div className="rounded-lg bg-surface/70 px-2 py-1.5">
+                              <div className="text-[10px] font-medium text-on-surface-variant/60">需求池</div>
+                              <div className="mt-0.5 text-xs font-semibold text-on-surface">{reqCount}</div>
+                            </div>
+                            <div className="rounded-lg bg-surface/70 px-2 py-1.5">
+                              <div className="text-[10px] font-medium text-on-surface-variant/60">看板任务</div>
+                              <div className="mt-0.5 text-xs font-semibold text-on-surface">{taskDone}/{taskCount}</div>
+                            </div>
+                            <div className="rounded-lg bg-surface/70 px-2 py-1.5">
+                              <div className="text-[10px] font-medium text-on-surface-variant/60">参考材料</div>
+                              <div className="mt-0.5 text-xs font-semibold text-on-surface">{matCount}</div>
+                            </div>
+                          </div>
+
+                          {taskCount > 0 && (
+                            <div className="mt-2.5 space-y-1">
+                              <div className="flex items-center justify-between text-[10px] text-on-surface-variant/60">
+                                <span>推进完成度</span>
+                                <span className="font-mono font-medium text-on-surface">{progressPercent}%</span>
+                              </div>
+                              <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-container-high">
+                                <div
+                                  className="h-full rounded-full bg-primary transition-all duration-300"
+                                  style={{ width: `${progressPercent}%` }}
+                                />
+                              </div>
+                            </div>
+                          )}
+                        </div>
                       </div>
+                    </div>
+
+                    {/* Card Footer */}
+                    <div className="flex items-center justify-between border-t border-outline-variant/12 bg-surface/30 px-5 py-3.5 text-[11px] text-on-surface-variant/45">
+                      <span>{t("project.updated_at", { time: relativeLabel(project.updatedAt, t) })}</span>
+                      <span className="inline-flex items-center gap-1 font-medium text-primary transition-transform group-hover:translate-x-0.5">
+                        {t("project.open_project")}
+                        <ArrowRight size={12} />
+                      </span>
                     </div>
                   </button>
                 );
@@ -444,13 +483,13 @@ export default function ProjectsPage() {
                 <button
                   type="button"
                   onClick={() => setNewOpen(true)}
-                  className="group flex min-h-[316px] flex-col items-center justify-center rounded-2xl border border-dashed border-outline-variant/30 bg-surface/35 px-7 text-center transition-all hover:border-primary/35 hover:bg-primary/5"
+                  className="group flex min-h-[310px] flex-col items-center justify-center rounded-2xl border-2 border-dashed border-outline-variant/30 bg-surface/35 p-7 text-center transition-all hover:border-primary/40 hover:bg-primary/5"
                 >
-                  <span className="flex h-12 w-12 items-center justify-center rounded-2xl border border-outline-variant/20 bg-surface-container-lowest text-primary shadow-sm transition-transform group-hover:scale-105">
+                  <span className="flex h-12 w-12 items-center justify-center rounded-2xl border border-outline-variant/20 bg-surface-container-lowest text-primary shadow-xs transition-transform group-hover:scale-110">
                     <Plus size={21} />
                   </span>
-                  <span className="mt-5 text-base font-semibold text-on-surface">{t("project.quick_create_title")}</span>
-                  <span className="mt-2 max-w-[220px] text-sm leading-6 text-on-surface-variant/55">{t("project.quick_create_hint")}</span>
+                  <span className="mt-4 text-base font-semibold text-on-surface">{t("project.quick_create_title")}</span>
+                  <span className="mt-2 max-w-[220px] text-xs leading-5 text-on-surface-variant/60">{t("project.quick_create_hint")}</span>
                 </button>
               )}
             </div>

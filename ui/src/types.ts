@@ -339,6 +339,10 @@ export interface ProjectSummary {
   deadline: string | null;
   createdAt: string;
   updatedAt: string;
+  requirementCount?: number;
+  taskCount?: number;
+  taskDoneCount?: number;
+  materialCount?: number;
 }
 
 export interface ContextTypeDef {
