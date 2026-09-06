@@ -15,6 +15,10 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-06 23:35] DECISION 统一工作空间与项目 1:1 关系，建立全局独立 trilobite.db 数据层 → decisions/2026-09-06-unified-project-workspace-trilobite-db.md
+
+[2026-09-06 23:35] DONE 统一项目与工作空间 1:1 映射并收敛全局 trilobite.db → sessions/2026-09-06-2335.md
+
 [2026-09-06 22:38] DECISION Proposed：research_agent 系统提示词按 Core、运行时上下文与能力模块分层 → decisions/2026-09-06-research-agent-prompt.md
 
 [2026-09-06 22:16] DECISION 工作区 Markdown 预览优先采用 react-markdown，保留 Monaco 编辑 → decisions/2026-09-06.md
