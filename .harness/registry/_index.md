@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-06 22:38] DECISION Proposed：research_agent 系统提示词按 Core、运行时上下文与能力模块分层 → decisions/2026-09-06-research-agent-prompt.md
+
 [2026-09-06 22:16] DECISION 工作区 Markdown 预览优先采用 react-markdown，保留 Monaco 编辑 → decisions/2026-09-06.md
 
 [2026-09-06 22:15] DONE 重构智能体项目管理工具集为敏捷需求与任务协同 (add_project_requirements, create_project_tasks)
