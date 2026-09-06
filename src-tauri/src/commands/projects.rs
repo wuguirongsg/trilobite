@@ -886,8 +886,8 @@ fn map_project(row: &rusqlite::Row<'_>) -> Result<ProjectSummary, rusqlite::Erro
 
 const PROJECT_COLS: &str = "p.id, p.title, p.kind, p.goal, p.audience, p.status, p.stage, p.description, p.target_scale, p.deadline, p.created_at, p.updated_at, \
     COALESCE((SELECT COUNT(*) FROM requirements r WHERE r.project_id = p.id), 0), \
-    COALESCE((SELECT COUNT(*) FROM project_tasks t WHERE t.project_id = p.id), 0), \
-    COALESCE((SELECT COUNT(*) FROM project_tasks t WHERE t.project_id = p.id AND t.status = 'done'), 0), \
+    COALESCE((SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id), 0), \
+    COALESCE((SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.status = 'done'), 0), \
     COALESCE((SELECT COUNT(*) FROM materials m WHERE m.project_id = p.id), 0)";
 
 pub(crate) fn load_project(conn: &Connection, id: &str) -> Result<ProjectSummary, String> {
