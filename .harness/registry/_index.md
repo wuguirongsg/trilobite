@@ -15,6 +15,10 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-07 10:15] DECISION 项目工具与物理工作空间融合：自动探测项目形态并建立代码/写作/数据多形态动作决策流 → decisions/2026-09-07-workspace-profile-and-multi-domain-tools.md
+
+[2026-09-07 10:15] DONE 深度融合项目工具与工作空间：实现工作空间形态探测 (code/writing/data) 与多领域协同执行流水线 → sessions/2026-09-07-1015.md
+
 [2026-09-06 23:35] DECISION 统一工作空间与项目 1:1 关系，建立全局独立 trilobite.db 数据层 → decisions/2026-09-06-unified-project-workspace-trilobite-db.md
 
 [2026-09-06 23:35] DONE 统一项目与工作空间 1:1 映射并收敛全局 trilobite.db → sessions/2026-09-06-2335.md
