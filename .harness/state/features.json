@@ -63,7 +63,7 @@
       "description": "受监督的应用动作基础协议：Host 端固定动作注册表与风险分级、脱敏 AppStateSnapshot、AppAction/Receipt schema、TTL 和幂等校验",
       "acceptance": "未知动作、伪造风险等级、敏感状态读取和过期请求均被 Host 拒绝；已接受不等于已完成，每个动作可查询结构化终态回执",
       "depends_on": ["feat-autonomy-goal-agenda"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-app-control-l0",

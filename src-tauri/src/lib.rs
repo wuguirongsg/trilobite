@@ -1,3 +1,4 @@
+pub mod app_control;
 pub mod commands;
 pub mod host_api;
 pub mod host_projects;

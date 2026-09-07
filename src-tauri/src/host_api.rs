@@ -33,6 +33,7 @@ use crate::state::AppState;
 pub struct HostState {
     pub app: AppHandle,
     pub token: String,
+    pub app_control: crate::app_control::AppControlStore,
     /// Serializes compare-and-apply draft commits so two agent operations cannot
     /// both pass the same revision check and overwrite one another.
     pub note_apply_lock: Arc<tokio::sync::Mutex<()>>,
@@ -483,15 +484,26 @@ pub async fn start(app: AppHandle) -> Result<(u16, String), String> {
         *state.host_token.lock().map_err(|e| e.to_string())? = Some(token.clone());
     }
 
+    let app_control = {
+        let state = app.state::<AppState>();
+        crate::app_control::AppControlStore::open(state.open_db()?)?
+    };
     let host_state = HostState {
         app: app.clone(),
         token: token.clone(),
+        app_control,
         note_apply_lock: Arc::new(tokio::sync::Mutex::new(())),
     };
     let router = Router::new()
         .route("/health", get(health))
         .route("/draft/save", post(draft_save))
         .route("/workspace/write", post(workspace_write))
+        .route("/app/state", get(crate::app_control::state_snapshot))
+        .route("/app/actions", post(crate::app_control::submit_action))
+        .route(
+            "/app/actions/:action_id",
+            get(crate::app_control::get_action),
+        )
         .route("/notes/snapshot", post(note_snapshot))
         .route("/notes/apply-body-draft", post(apply_note_body_draft))
         .route("/draft/handwriting", post(draft_handwriting))

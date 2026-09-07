@@ -144,17 +144,71 @@ def save_asset(
     }
 
 
-def _get(path: str, *, timeout: float = 30) -> Any:
+def _send(
+    method: str,
+    path: str,
+    payload: dict[str, Any] | None = None,
+    *,
+    timeout: float = 30,
+) -> tuple[int, Any]:
     port = _host_port()
-    response = requests.get(
-        f"http://127.0.0.1:{port}{path}",
-        headers=_host_headers(),
-        timeout=timeout,
-    )
-    if response.status_code >= 400:
-        detail = response.text[:500]
-        raise RuntimeError(f"Rust host GET 失败 HTTP {response.status_code}: {detail}")
-    return response.json()
+    url = f"http://127.0.0.1:{port}{path}"
+    if method == "GET":
+        response = requests.get(url, headers=_host_headers(), timeout=timeout)
+    elif method == "POST":
+        response = requests.post(
+            url,
+            json=payload,
+            headers=_host_headers(),
+            timeout=timeout,
+        )
+    else:
+        raise ValueError(f"unsupported host method: {method}")
+    try:
+        data = response.json()
+    except ValueError:
+        data = response.text[:500]
+    return response.status_code, data
+
+
+def _get(path: str, *, timeout: float = 30) -> Any:
+    status, data = _send("GET", path, timeout=timeout)
+    if status >= 400:
+        raise RuntimeError(f"Rust host GET 失败 HTTP {status}: {data}")
+    return data
+
+
+def get_app_state() -> dict[str, Any]:
+    """读取 Host 脱敏应用状态。拒绝响应中的未知/敏感字段。"""
+    from inknote_agent.core.app_control import AppStateSnapshot
+
+    data = _get("/app/state")
+    if not isinstance(data, dict):
+        raise RuntimeError("app state 响应格式错误")
+    return AppStateSnapshot.model_validate(data).model_dump(by_alias=True)
+
+
+def submit_app_action(action: dict[str, Any]) -> dict[str, Any]:
+    """提交 AppAction。HTTP 400 仍返回结构化回执，不把入队当成完成。"""
+    from inknote_agent.core.app_control import AppAction, AppActionReceipt
+
+    payload = AppAction.model_validate(action).model_dump(by_alias=True, exclude_none=True)
+    status, data = _send("POST", "/app/actions", payload)
+    if not isinstance(data, dict):
+        raise RuntimeError(f"app action 响应格式错误 HTTP {status}: {data}")
+    if status >= 500:
+        raise RuntimeError(f"Rust host POST /app/actions 失败 HTTP {status}")
+    return AppActionReceipt.model_validate(data).model_dump(by_alias=True, exclude_none=True)
+
+
+def get_app_action(action_id: str) -> dict[str, Any]:
+    """按 id 查询结构化回执。accepted 表示仍在等待 UI 确认。"""
+    from inknote_agent.core.app_control import AppActionReceipt
+
+    data = _get(f"/app/actions/{action_id}")
+    if not isinstance(data, dict):
+        raise RuntimeError("app action receipt 响应格式错误")
+    return AppActionReceipt.model_validate(data).model_dump(by_alias=True, exclude_none=True)
 
 
 def get_conversation_project_scope(session_id: str) -> dict[str, Any]:
