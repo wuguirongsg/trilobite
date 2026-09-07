@@ -23,9 +23,9 @@ use crate::commands::project_delegation::{
 };
 use crate::commands::projects::{
     get_material, get_project_detail, get_whiteboard, insert_requirement, insert_task,
-    load_project, open_projects_db, ContextItem, CreateRequirementInput, CreateTaskInput,
-    DeliverableNode, MaterialItem, Milestone, ProjectSummary, ProjectTask, RequirementItem,
-    Whiteboard,
+    load_project, open_projects_db, update_project_in_db, ContextItem, CreateRequirementInput,
+    CreateTaskInput, DeliverableNode, MaterialItem, Milestone, ProjectSummary, ProjectTask,
+    RequirementItem, UpdateProjectInput, Whiteboard,
 };
 use crate::host_api::HostState;
 use crate::state::AppState;
@@ -956,6 +956,61 @@ pub async fn post_project_tasks(
     Ok(Json(AddTasksResult {
         count,
         tasks: created,
+        untrusted_project_data: true,
+    }))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateProjectOverviewInput {
+    pub session_id: String,
+    pub title: Option<String>,
+    pub kind: Option<String>,
+    pub goal: Option<String>,
+    pub audience: Option<String>,
+    pub target_scale: Option<String>,
+    pub deadline: Option<Option<String>>,
+    pub description: Option<String>,
+    pub stage: Option<String>,
+    pub status: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateProjectOverviewResult {
+    pub project: ProjectSummary,
+    pub untrusted_project_data: bool,
+}
+
+/// POST /projects/:project_id/overview
+pub async fn post_project_overview(
+    State(host): State<HostState>,
+    Path(project_id): Path<String>,
+    Json(input): Json<UpdateProjectOverviewInput>,
+) -> Result<Json<UpdateProjectOverviewResult>, (StatusCode, Json<HostErrorBody>)> {
+    let state = host.app.state::<AppState>();
+    let (_binding, _) = require_bound_project(&state, &input.session_id, &project_id)?;
+    let conn = open_projects_db(&state).map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, "db_error", &e))?;
+
+    let update_input = UpdateProjectInput {
+        title: input.title,
+        kind: input.kind,
+        goal: input.goal,
+        audience: input.audience,
+        target_scale: input.target_scale,
+        deadline: input.deadline,
+        description: input.description,
+        stage: input.stage,
+        status: input.status,
+    };
+
+    let updated = update_project_in_db(&conn, &project_id, update_input)
+        .map_err(|e| err(StatusCode::BAD_REQUEST, "update_project_failed", &e))?;
+
+    let _ = host.app.emit("inknote:projects-changed", ());
+
+    Ok(Json(UpdateProjectOverviewResult {
+        project: updated,
         untrusted_project_data: true,
     }))
 }

@@ -266,6 +266,28 @@ class _CreateTasksArgs(BaseModel):
     )
 
 
+class _UpdateProjectOverviewArgs(BaseModel):
+    title: str | None = Field(default=None, description="项目标题/名称")
+    kind: str | None = Field(
+        default=None,
+        description="项目形态分类：code (代码工程) | writing (文稿写作) | data (数据分析) | general (通用敏捷)",
+    )
+    goal: str | None = Field(default=None, description="项目核心愿景与总体目标")
+    description: str | None = Field(default=None, description="项目总体描述、技术架构、范围与背景说明")
+    stage: str | None = Field(
+        default=None,
+        description="项目当前里程碑阶段，例如：'planning' (规划中), 'development' (开发/推进中), 'review' (评审/验收中), 'completed' (已完成)",
+    )
+    status: str | None = Field(
+        default=None,
+        description="项目生命周期状态：active (活跃) | paused (暂停) | done (完成) | archived (归档)",
+    )
+    deadline: str | None = Field(
+        default=None,
+        description="项目截止日期（ISO 格式如 '2026-12-31'）",
+    )
+
+
 class _ChangeOp(BaseModel):
     kind: str = Field(
         description=(
@@ -803,6 +825,39 @@ def build_project_tools(
                     ensure_ascii=False,
                 )
 
+        def _update_project_overview(
+            title: str | None = None,
+            kind: str | None = None,
+            goal: str | None = None,
+            description: str | None = None,
+            stage: str | None = None,
+            status: str | None = None,
+            deadline: str | None = None,
+        ) -> str:
+            try:
+                data = host_client.update_project_overview(
+                    project_id,
+                    session_id,
+                    title=title,
+                    kind=kind,
+                    goal=goal,
+                    description=description,
+                    stage=stage,
+                    status=status,
+                    deadline=deadline,
+                )
+                proj = data.get("project") or {}
+                data["message"] = (
+                    f"已成功更新项目总览设定（标题: {proj.get('title', title)}, "
+                    f"形态: {proj.get('kind', kind)}, 阶段: {proj.get('stage', stage)}）。"
+                )
+                return json.dumps(data, ensure_ascii=False)
+            except Exception as e:
+                return json.dumps(
+                    {"error": str(e), "code": "write_failed", "status": "error"},
+                    ensure_ascii=False,
+                )
+
         def _propose_project_changes(
             operations: list[Any],
             reason: str,
@@ -870,6 +925,15 @@ def build_project_tools(
 
         tools.extend(
             [
+                StructuredTool.from_function(
+                    name="update_project_overview",
+                    description=(
+                        "直接更新当前项目的核心总览信息（包括名称、形态分类、目标愿景、阶段、状态及总体描述）。"
+                        "当根据工作空间物理文件（README、配置、文档等）发现设定的总览信息与实际不符、陈旧或为空时，调用此工具直接对齐更新。"
+                    ),
+                    func=_update_project_overview,
+                    args_schema=_UpdateProjectOverviewArgs,
+                ),
                 StructuredTool.from_function(
                     name="add_project_requirements",
                     description=(

@@ -1127,9 +1127,14 @@ fn template_seed(kind: &str, locale: &str) -> TemplateSeed {
 }
 
 fn normalize_kind(kind: &str) -> String {
-    match kind {
+    match kind.trim().to_lowercase().as_str() {
+        "code" | "codebase" => "code".to_string(),
+        "writing" => "writing".to_string(),
+        "data" | "analytics" => "data".to_string(),
+        "general" => "general".to_string(),
         "paper" | "novel" | "book" | "blank" => kind.to_string(),
-        _ => "blank".to_string(),
+        other if !other.is_empty() => other.to_string(),
+        _ => "general".to_string(),
     }
 }
 
@@ -1984,14 +1989,12 @@ pub fn open_project_workspace(
     load_project(&conn, &id)
 }
 
-#[tauri::command]
-pub fn update_project(
-    project_id: String,
+pub fn update_project_in_db(
+    conn: &rusqlite::Connection,
+    project_id: &str,
     input: UpdateProjectInput,
-    state: State<'_, AppState>,
 ) -> Result<ProjectSummary, String> {
-    let conn = open_projects_db(&state)?;
-    let mut current = load_project(&conn, &project_id)?;
+    let mut current = load_project(conn, project_id)?;
     if let Some(v) = input.title {
         let t = v.trim();
         if t.is_empty() {
@@ -2043,6 +2046,16 @@ pub fn update_project(
     )
     .map_err(|e| e.to_string())?;
     Ok(current)
+}
+
+#[tauri::command]
+pub fn update_project(
+    project_id: String,
+    input: UpdateProjectInput,
+    state: State<'_, AppState>,
+) -> Result<ProjectSummary, String> {
+    let conn = open_projects_db(&state)?;
+    update_project_in_db(&conn, &project_id, input)
 }
 
 #[tauri::command]
@@ -3398,6 +3411,43 @@ mod tests {
         assert!(profile.indicators.contains(&"Cargo.toml".to_string()));
         assert!(profile.key_files.contains(&"Cargo.toml".to_string()));
         let _ = fs::remove_dir_all(&temp);
+    }
+
+    #[test]
+    fn update_project_in_db_updates_fields() {
+        let conn = open_mem();
+        let id = "proj-update-test".to_string();
+        let now = now_iso();
+        conn.execute(
+            "INSERT INTO projects (id, title, kind, goal, audience, status, stage, description, target_scale, created_at, updated_at)
+             VALUES (?1, 'Initial Title', 'general', 'Initial Goal', '', 'active', 'planning', 'Initial Desc', '', ?2, ?2)",
+            params![id, now],
+        )
+        .unwrap();
+
+        let updated = update_project_in_db(
+            &conn,
+            &id,
+            UpdateProjectInput {
+                title: Some("New Title".into()),
+                kind: Some("code".into()),
+                goal: Some("Build awesome agent".into()),
+                audience: None,
+                target_scale: None,
+                deadline: Some(Some("2026-10-01".into())),
+                description: Some("New Description".into()),
+                stage: Some("development".into()),
+                status: Some("active".into()),
+            },
+        )
+        .unwrap();
+
+        assert_eq!(updated.title, "New Title");
+        assert_eq!(updated.kind, "code");
+        assert_eq!(updated.goal, "Build awesome agent");
+        assert_eq!(updated.stage, "development");
+        assert_eq!(updated.description, "New Description");
+        assert_eq!(updated.deadline, Some("2026-10-01".into()));
     }
 }
 

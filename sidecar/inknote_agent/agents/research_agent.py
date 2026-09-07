@@ -132,7 +132,10 @@ _SYSTEM_PROMPT = """\
 → 深度分析继承当前工具能力与授权边界，但默认只做分析；只有目标明确要求时才执行写入或外部动作
 
 **场景 P：项目工作空间协同（代码工程 / 文稿写作 / 数据分析 / 敏捷交付，对话已绑定项目时）**
-→ Step 1 (工作空间感知与诊断): 优先调用 get_project_workspace_summary（或 get_project_map）获取物理工作空间概览、形态分类（workspace_type: code/writing/data/hybrid）以及敏捷需求/任务看板
+→ Step 1 (工作空间感知与诊断): 优先调用 get_project_workspace_summary（或 get_project_map）获取物理工作空间概览、形态分类（workspace_type: code/writing/data/hybrid/general）以及敏捷需求/任务看板
+→ Step 1.5 (项目总览信息自检与对齐):
+   检查当前项目的设定信息（title, kind, goal, description, stage）是否与物理工作空间中的真实内容（例如 README.md, 构建配置 Cargo.toml / package.json / pyproject.toml, 核心文档, 数据表）相符。
+   若发现当前项目总览信息为空、与实际目录内容不相符、仍沿用旧模板或已过时，主动调用 update_project_overview 将提炼出的准确项目目标、形态类型、阶段与描述更新到项目元数据，确保项目总览与物理目录真实状态严格对齐。
 → Step 2 (根据形态自主决策下一步专业操作):
    - **若为代码工程 (code)**:
      1. 先用 search_files / read_file 检查构建配置（Cargo.toml, package.json, pyproject.toml 等）与关键模块源码；

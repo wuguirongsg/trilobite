@@ -43,6 +43,7 @@ def test_bound_session_gets_readonly_and_proposal_tools():
         "search_project_items",
         "read_project_items",
         "get_project_whiteboard_flow",
+        "update_project_overview",
         "add_project_requirements",
         "create_project_tasks",
         "propose_project_changes",
@@ -212,4 +213,52 @@ def test_get_project_workspace_summary_returns_profile_and_guidance(monkeypatch)
     assert data["rootPath"] == "/path/to/repo"
     assert "Cargo.toml" in data["indicators"]
     assert "代码工程项目" in data["actionGuidance"]
+
+
+def test_update_project_overview_calls_host(monkeypatch):
+    binding = ConversationProjectBinding(vault_id="v1", project_id="p1")
+    tools = build_project_tools(
+        binding,
+        ProjectFocusScope(),
+        ModelCapabilities(tier="full", project="proposal"),
+        session_id="s1",
+    )
+    update_tool = next(t for t in tools if t.name == "update_project_overview")
+
+    called_kwargs = {}
+
+    class FakeHost:
+        @staticmethod
+        def update_project_overview(project_id, session_id, **kwargs):
+            called_kwargs["project_id"] = project_id
+            called_kwargs["session_id"] = session_id
+            called_kwargs.update(kwargs)
+            return {
+                "project": {
+                    "id": project_id,
+                    "title": kwargs.get("title"),
+                    "kind": kwargs.get("kind"),
+                    "goal": kwargs.get("goal"),
+                    "stage": kwargs.get("stage"),
+                },
+                "untrusted_project_data": True,
+            }
+
+    import inknote_agent.tools.project_tools as pt
+    monkeypatch.setattr(pt, "host_client", FakeHost)
+
+    res_raw = update_tool.invoke({
+        "title": "Trilobite Core",
+        "kind": "code",
+        "goal": "Build autonomous agent",
+        "stage": "development",
+        "description": "Autonomous evolving AI agent workspace",
+    })
+    res = json.loads(res_raw)
+    assert res["project"]["title"] == "Trilobite Core"
+    assert res["project"]["kind"] == "code"
+    assert called_kwargs["project_id"] == "p1"
+    assert called_kwargs["session_id"] == "s1"
+    assert called_kwargs["goal"] == "Build autonomous agent"
+    assert "已成功更新项目总览设定" in res["message"]
 

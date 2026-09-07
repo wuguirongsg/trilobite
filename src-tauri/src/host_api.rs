@@ -561,6 +561,10 @@ pub async fn start(app: AppHandle) -> Result<(u16, String), String> {
             post(crate::host_projects::post_project_tasks),
         )
         .route(
+            "/projects/:project_id/overview",
+            post(crate::host_projects::post_project_overview),
+        )
+        .route(
             "/projects/:project_id/context-candidates",
             post(crate::host_projects::post_context_candidate),
         )

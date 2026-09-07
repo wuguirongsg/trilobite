@@ -15,6 +15,10 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-07 10:30] DECISION 项目总览读取更新工具系统与设置弹窗去小说化：支持智能体自对齐项目元数据与去小说化表单 → decisions/2026-09-07-project-overview-tool-and-denovelization.md
+
+[2026-09-07 10:30] DONE 实现项目总览读取更新闭环工具 (update_project_overview) 与设置弹窗去小说化自适应 → sessions/2026-09-07-1030.md
+
 [2026-09-07 10:15] DECISION 项目工具与物理工作空间融合：自动探测项目形态并建立代码/写作/数据多形态动作决策流 → decisions/2026-09-07-workspace-profile-and-multi-domain-tools.md
 
 [2026-09-07 10:15] DONE 深度融合项目工具与工作空间：实现工作空间形态探测 (code/writing/data) 与多领域协同执行流水线 → sessions/2026-09-07-1015.md

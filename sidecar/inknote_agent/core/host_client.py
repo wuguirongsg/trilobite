@@ -287,6 +287,48 @@ def create_project_tasks(
     )
 
 
+def update_project_overview(
+    project_id: str,
+    session_id: str,
+    *,
+    title: str | None = None,
+    kind: str | None = None,
+    goal: str | None = None,
+    audience: str | None = None,
+    target_scale: str | None = None,
+    deadline: str | None = None,
+    description: str | None = None,
+    stage: str | None = None,
+    status: str | None = None,
+) -> dict[str, Any]:
+    from urllib.parse import quote
+
+    payload: dict[str, Any] = {"sessionId": session_id}
+    if title is not None:
+        payload["title"] = title
+    if kind is not None:
+        payload["kind"] = kind
+    if goal is not None:
+        payload["goal"] = goal
+    if audience is not None:
+        payload["audience"] = audience
+    if target_scale is not None:
+        payload["targetScale"] = target_scale
+    if deadline is not None:
+        payload["deadline"] = deadline
+    if description is not None:
+        payload["description"] = description
+    if stage is not None:
+        payload["stage"] = stage
+    if status is not None:
+        payload["status"] = status
+
+    return _post(
+        f"/projects/{quote(project_id, safe='')}/overview",
+        payload,
+    )
+
+
 def create_context_candidate(
     project_id: str,
     session_id: str,

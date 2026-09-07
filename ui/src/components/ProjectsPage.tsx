@@ -927,7 +927,7 @@ function ProjectSettingsDialog({
 }) {
   const t = useT();
   const [title, setTitle] = useState(detail.project.title);
-  const [kind] = useState(detail.project.kind);
+  const [kind, setKind] = useState(detail.project.kind || "general");
   const [goal, setGoal] = useState(detail.project.goal);
   const [audience, setAudience] = useState(detail.project.audience);
   const [targetScale, setTargetScale] = useState(detail.project.targetScale);
@@ -938,6 +938,14 @@ function ProjectSettingsDialog({
   const [milestoneTitle, setMilestoneTitle] = useState("");
   const [milestoneDue, setMilestoneDue] = useState("");
   const [milestoneBusy, setMilestoneBusy] = useState(false);
+
+  const isWritingProject =
+    kind === "novel" ||
+    kind === "writing" ||
+    detail.project.kind === "novel" ||
+    detail.project.kind === "writing" ||
+    detail.workspaceProfile?.workspaceType === "writing";
+
   const createMilestone = async () => {
     if (!milestoneTitle.trim() || milestoneBusy) return;
     setMilestoneBusy(true);
@@ -959,8 +967,8 @@ function ProjectSettingsDialog({
             title: title.trim(),
             kind,
             goal,
-            audience,
-            targetScale,
+            audience: isWritingProject ? audience : "",
+            targetScale: isWritingProject ? targetScale : "",
             stage,
             status,
             description,
@@ -984,7 +992,20 @@ function ProjectSettingsDialog({
             <span className="text-xs text-on-surface-variant/60">{t("project.settings_dialog.name")}</span>
             <input value={title} onChange={(event) => setTitle(event.target.value)} className="mt-1 h-10 w-full rounded-lg border border-outline-variant/25 px-3 text-sm" />
           </label>
-          <label className="sm:col-span-2">
+          <label>
+            <span className="text-xs text-on-surface-variant/60">项目形态类型</span>
+            <select
+              value={kind}
+              onChange={(event) => setKind(event.target.value)}
+              className="mt-1 h-10 w-full rounded-lg border border-outline-variant/25 bg-surface px-3 text-sm"
+            >
+              <option value="code">代码工程 (Codebase)</option>
+              <option value="writing">文稿写作 (Writing)</option>
+              <option value="data">数据分析 (Data)</option>
+              <option value="general">通用敏捷 (General)</option>
+            </select>
+          </label>
+          <label>
             <span className="text-xs text-on-surface-variant/60">{t("project.settings_dialog.status")}</span>
             <select value={status} onChange={(event) => setStatus(event.target.value)} className="mt-1 h-10 w-full rounded-lg border border-outline-variant/25 bg-surface px-3 text-sm">
               {(["active", "paused", "done", "archived"] as const).map((value) => (
@@ -1004,14 +1025,18 @@ function ProjectSettingsDialog({
             <span className="text-xs text-on-surface-variant/60">{t("project.settings_dialog.deadline")}</span>
             <input type="date" value={deadline} onChange={(event) => setDeadline(event.target.value)} className="mt-1 h-10 w-full rounded-lg border border-outline-variant/25 px-3 text-sm" />
           </label>
-          <label>
-            <span className="text-xs text-on-surface-variant/60">{t("project.settings_dialog.audience")}</span>
-            <input value={audience} onChange={(event) => setAudience(event.target.value)} className="mt-1 h-10 w-full rounded-lg border border-outline-variant/25 px-3 text-sm" />
-          </label>
-          <label>
-            <span className="text-xs text-on-surface-variant/60">{t("project.settings_dialog.target_scale")}</span>
-            <input value={targetScale} onChange={(event) => setTargetScale(event.target.value)} className="mt-1 h-10 w-full rounded-lg border border-outline-variant/25 px-3 text-sm" />
-          </label>
+          {isWritingProject && (
+            <>
+              <label>
+                <span className="text-xs text-on-surface-variant/60">{t("project.settings_dialog.audience")}</span>
+                <input value={audience} onChange={(event) => setAudience(event.target.value)} className="mt-1 h-10 w-full rounded-lg border border-outline-variant/25 px-3 text-sm" />
+              </label>
+              <label>
+                <span className="text-xs text-on-surface-variant/60">{t("project.settings_dialog.target_scale")}</span>
+                <input value={targetScale} onChange={(event) => setTargetScale(event.target.value)} className="mt-1 h-10 w-full rounded-lg border border-outline-variant/25 px-3 text-sm" />
+              </label>
+            </>
+          )}
           <label className="sm:col-span-2">
             <span className="text-xs text-on-surface-variant/60">{t("project.settings_dialog.project_description")}</span>
             <textarea value={description} onChange={(event) => setDescription(event.target.value)} rows={2} className="mt-1 w-full rounded-lg border border-outline-variant/25 p-3 text-sm" />
