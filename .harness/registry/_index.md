@@ -15,6 +15,10 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-07 15:40] DONE 完成测试失败传感器：结构化退出码进入议程，不解析日志 → sessions/2026-09-07-1540.md
+
+[2026-09-07 15:34] PLAN 记录轻量外感知与兴趣门控：订阅源 + 词表/embedding，当前不上 SNN → docs/requirements/2026-09-07-lightweight-external-perception.md
+
 [2026-09-07 15:12] DONE 完成后台调度器：无聊天按 next_check_at 唤醒，重启不遗漏不重复 → sessions/2026-09-07-1512.md
 
 [2026-09-07 14:42] FIX 修复 sidecar 虚拟环境缺失 pip 导致的科学分析与求解器依赖安装失败，增加 pyproject 声明与运行时自愈

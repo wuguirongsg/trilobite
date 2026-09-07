@@ -15,6 +15,7 @@ from inknote_agent.agents.ingest_agent import run_ingest
 from inknote_agent.agents.research_agent import generate_chat_title, run_chat
 from inknote_agent.autonomy import PerceptEvent, get_autonomy_runtime
 from inknote_agent.autonomy.scheduler import AutonomyScheduler
+from inknote_agent.autonomy.sensors.test_run import TestRunReport
 from inknote_agent.core.auth_gate import resolve_auth
 from inknote_agent.core.inference import get_reasoning_capabilities
 from inknote_agent.core.settings import AgentSettings
@@ -100,6 +101,14 @@ class AutonomyEventRequest(BaseModel):
     dedupe_key: str = ""
     payload_ref: str = ""
     related_goal_ids: list[str] = Field(default_factory=list)
+
+
+class TestRunRequest(BaseModel):
+    command: str
+    exit_code: int
+    error_type: str | None = None
+    log_excerpt: str | None = None
+    log_ref: str | None = None
 
 
 def _record_autonomy_event(**kwargs) -> dict | None:
@@ -255,6 +264,28 @@ async def pause_autonomy_scheduler() -> dict:
 @app.post("/autonomy/scheduler/resume")
 async def resume_autonomy_scheduler() -> dict:
     return get_autonomy_runtime().set_scheduler_paused(False)
+
+
+@app.post("/autonomy/sensors/test-run")
+async def ingest_test_run_sensor(req: TestRunRequest) -> dict:
+    """Accept a structured test/process result without going through /chat."""
+    try:
+        candidate = get_autonomy_runtime().ingest_test_run(
+            TestRunReport(
+                command=req.command,
+                exit_code=req.exit_code,
+                error_type=req.error_type,
+                log_excerpt=req.log_excerpt,
+                log_ref=req.log_ref,
+            )
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {
+        "accepted": True,
+        "candidate": candidate.as_dict() if candidate else None,
+        "state": get_autonomy_runtime().snapshot(),
+    }
 
 
 def _transition_autonomy_goal(goal_id: str, action: str) -> dict:

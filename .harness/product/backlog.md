@@ -22,6 +22,7 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 已规划
 
+- [2026-09-07] [用户确认] 当前 Sprint 仍按测试失败传感器 → 有界观察 → Outcome。之后补第一只轻量外感受器（显式订阅源）以及反射门的兴趣相关度（词表 + fastembed，不上 SNN）。详见 `docs/requirements/2026-09-07-lightweight-external-perception.md`。
 - [2026-09-07] [用户确认] 智能体自操作采用交错迭代：Goal Agenda 后插入类型化动作协议与 L0 应用内控制；主动消息 Outbox、设置变更提案在 Scheduler 与 Outcome 具备后再进入当前开发队列。详见 `docs/design/2026-09-07-agent-self-operation-control-plane-design.md`。
 
 ## 已知约束与坑

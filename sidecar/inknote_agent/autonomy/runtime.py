@@ -4,6 +4,7 @@ import json
 import logging
 import threading
 import time
+import uuid
 from collections import deque
 from collections.abc import Callable
 from dataclasses import replace
@@ -21,6 +22,7 @@ from .models import (
     PerceptEvent,
 )
 from .reflex import ReflexConfig, ReflexState, RuleReflexEngine
+from .sensors.test_run import TestRunReport, adapt_test_run
 
 logger = logging.getLogger(__name__)
 
@@ -65,6 +67,19 @@ class AutonomyRuntime:
                 candidate = self._promote_candidate(candidate, normalized)
             self._save_state()
             return candidate
+
+    def ingest_test_run(self, report: TestRunReport) -> ExplorationCandidate | None:
+        payload_ref = ""
+        excerpt = report.log_excerpt or ""
+        if excerpt:
+            run_id = str(uuid.uuid4())
+            log_dir = self.data_dir / "test-logs"
+            log_dir.mkdir(parents=True, exist_ok=True)
+            (log_dir / f"{run_id}.log").write_text(excerpt[:8192], encoding="utf-8")
+            payload_ref = f"test-log:{run_id}"
+        elif report.log_ref:
+            payload_ref = report.log_ref.strip()[:1000]
+        return self.ingest(adapt_test_run(report, payload_ref=payload_ref))
 
     def tick(self, now: float | None = None) -> dict[str, Any]:
         current = float(now if now is not None else self._clock())

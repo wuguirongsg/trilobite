@@ -84,7 +84,7 @@
       "description": "第一只真实传感器：以结构化退出码和日志引用接入测试/进程失败事件",
       "acceptance": "真实测试失败无需用户发送聊天消息即可进入反射引擎并形成单一议程项",
       "depends_on": ["feat-autonomy-scheduler"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-autonomy-bounded-observation",
