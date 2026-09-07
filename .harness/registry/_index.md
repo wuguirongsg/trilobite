@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-07 11:34] DONE 为 research_agent 增加认知行动定位与按实际绑定工具生成的动态能力路由 → sessions/2026-09-07-1134.md
+
 [2026-09-07 11:16] DONE 完成 research_agent 系统提示词第一版分层精简与动态能力路由 → sessions/2026-09-07-1116.md
 
 [2026-09-07 10:30] DECISION 项目总览读取更新工具系统与设置弹窗去小说化：支持智能体自对齐项目元数据与去小说化表单 → decisions/2026-09-07-project-overview-tool-and-denovelization.md
