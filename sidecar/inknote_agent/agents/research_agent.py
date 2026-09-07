@@ -34,7 +34,7 @@ from langchain_core.messages import (
 from langchain_core.tools import tool
 
 from inknote_agent.core.auth_gate import request_auth
-from inknote_agent.core.llm import get_llm, get_vision_llm
+from inknote_agent.core.llm import bind_llm_session, get_llm, get_vision_llm
 from inknote_agent.core.inference import (
     InferenceOptions,
     ResolvedInference,
@@ -230,7 +230,7 @@ _LIGHT_TOOL_NAMES = frozenset({
     "get_current_time", "calculator",
     "list_dir", "read_file", "search_files",
     "write_file", "edit_file", "web_search",
-    "get_app_state", "open_view", "open_workspace_file",
+    "get_app_state", "get_app_config", "open_view", "open_workspace_file",
     "open_settings_tab", "open_autonomy_panel",
     "remember", "recall",
     "shell_exec", "python_repl",
@@ -315,13 +315,19 @@ def _build_capability_guidance(tools: list) -> str:
         else:
             lines.append("- **工作区文件**：定位并读取必要范围；当前只读或能力受限时不要声称已修改。")
 
-    if {"get_app_state", "open_workspace_file", "open_settings_tab", "open_view"} & names:
-        lines.append(
-            "- **应用内导航**：用户要求打开页面、工作区文件、设置栏目或自主面板时，"
+    if {"get_app_state", "get_app_config", "open_workspace_file", "open_settings_tab", "open_view"} & names:
+        parts = [
+            "- **应用感知与导航**：用户要求打开页面、工作区文件、设置栏目或自主面板时，"
             "使用 get_app_state / open_view / open_workspace_file / open_settings_tab / "
             "open_autonomy_panel，不要模拟点击。工具返回 needs_user 时表示有未保存内容，"
             "不要当作已经打开。"
-        )
+        ]
+        if "get_app_config" in names:
+            parts.append(
+                "当用户询问当前大模型、Git、搜索引擎等配置状态，或需要排查配置问题时，"
+                "优先使用 get_app_config 读取当前已配置的状态与生效参数（脱敏），指出缺失或异常的配置项。"
+            )
+        lines.append(" ".join(parts))
 
     research_tools = {
         "web_search",
@@ -1755,6 +1761,7 @@ async def generate_chat_title(req: ChatTitleRequest) -> str:
 
 async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
     """对话 ReAct 循环，yield SSE 字符串序列。"""
+    bind_llm_session(req.session_id)
     tier = _get_model_tier()
     vault_path = AgentSettings().inknote_vault_path
 
@@ -1919,9 +1926,15 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
     _MAX_COMPLETION_RETRIES = 1
 
     tool_map = {t.name: t for t in tools}
-    llm = get_llm(settings, request_inference, purpose="final_answer")
-    tool_llm = get_llm(settings, request_inference, purpose="tool_selection")
-    background_llm = get_llm(settings, request_inference, purpose="background")
+    llm = get_llm(
+        settings, request_inference, purpose="final_answer", session_id=req.session_id
+    )
+    tool_llm = get_llm(
+        settings, request_inference, purpose="tool_selection", session_id=req.session_id
+    )
+    background_llm = get_llm(
+        settings, request_inference, purpose="background", session_id=req.session_id
+    )
     tool_binding_kwargs = _tool_binding_kwargs(
         tier,
         settings.inknote_llm_provider,

@@ -176,7 +176,8 @@ const PROVIDERS: ProviderDef[] = [
     groupKey: "settings.llm.groups.gateway",
     shortName: "OC",
     keyPlaceholder: "sk-...",
-    defaultModel: "gpt-4o-mini",
+    defaultModel: "deepseek-v4-flash",
+    defaultBaseUrl: "https://opencode.ai/zen/go/v1",
     needsBaseUrl: true,
   },
   {
@@ -325,6 +326,28 @@ const IMAGE_SIZE_OPTIONS: Record<string, string[]> = {
   default: ["1K", "2K"],
 };
 
+function aliyunEndpointForModel(model: string, current: string): string {
+  const wan26 = /^wan2\.6/i.test(model.trim());
+  const url = current.trim();
+  const legacyDefault = "https://dashscope.aliyuncs.com/api/v1/services/aigc/text2image/image-synthesis";
+  if (wan26) {
+    if (!url || url.includes("text2image/image-synthesis")) {
+      return (url || legacyDefault).replace(
+        "text2image/image-synthesis",
+        "image-generation/generation",
+      );
+    }
+    return url;
+  }
+  if (url.includes("image-generation/generation")) {
+    return url.replace("image-generation/generation", "text2image/image-synthesis");
+  }
+  if (url.includes("multimodal-generation/generation")) {
+    return url.replace("multimodal-generation/generation", "text2image/image-synthesis");
+  }
+  return url || legacyDefault;
+}
+
 type ActionState = "idle" | "saving" | "success" | "error";
 
 function isValidUrl(value: string) {
@@ -437,7 +460,12 @@ export function SettingsLlmTab() {
         setImageConfig(imageGen);
         setImageProvider(imageGen.provider || "gemini");
         setImageModel(imageGen.model);
-        setImageBaseUrl(imageGen.base_url ?? "https://generativelanguage.googleapis.com/v1beta");
+        const loadedBase = imageGen.base_url ?? "https://generativelanguage.googleapis.com/v1beta";
+        setImageBaseUrl(
+          imageGen.provider === "aliyun"
+            ? aliyunEndpointForModel(imageGen.model, loadedBase)
+            : loadedBase,
+        );
         setImageSize(normalizeImageSizeForProvider(imageGen.provider || "gemini", imageGen.size || "1K"));
         setVisionConfig(vision);
         setVisionEnabled(Boolean(vision.enabled));
@@ -689,7 +717,9 @@ export function SettingsLlmTab() {
       const next: ImageGenerationConfig = {
         provider: imageProvider,
         model: imageModel.trim(),
-        base_url: imageBaseUrl.trim(),
+        base_url: imageProvider === "aliyun"
+          ? aliyunEndpointForModel(imageModel.trim(), imageBaseUrl.trim())
+          : imageBaseUrl.trim(),
         size: normalizeImageSizeForProvider(imageProvider, imageSize),
         quality: imageConfig?.quality ?? "auto",
       };
@@ -701,6 +731,7 @@ export function SettingsLlmTab() {
         next.quality,
       );
       setImageConfig(next);
+      setImageBaseUrl(next.base_url ?? "");
       setImageSize(next.size);
       await api.restartSidecar();
       setAgentOnline(await api.pingSidecar().catch(() => false));
@@ -1166,12 +1197,23 @@ export function SettingsLlmTab() {
           <CompactField label={t("settings.llm.image_model")} hint={t("settings.llm.image_model_hint")}>
             <input
               value={imageModel}
-              onChange={(event) => setImageModel(event.target.value)}
+              onChange={(event) => {
+                const next = event.target.value;
+                setImageModel(next);
+                if (imageProvider === "aliyun") {
+                  setImageBaseUrl((current) => aliyunEndpointForModel(next, current));
+                }
+              }}
               className="h-10 w-full text-xs font-mono bg-surface-container border border-outline-variant/25 rounded-md px-3 outline-none focus:border-primary/45"
             />
           </CompactField>
 
-          <CompactField label={t("settings.llm.endpoint_label")} hint={t("settings.llm.image_endpoint_hint")}>
+          <CompactField
+            label={t("settings.llm.endpoint_label")}
+            hint={imageProvider === "aliyun"
+              ? t("settings.llm.image_endpoint_hint_aliyun")
+              : t("settings.llm.image_endpoint_hint")}
+          >
             <div className="relative h-10">
               <Server size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant/35" />
               <input

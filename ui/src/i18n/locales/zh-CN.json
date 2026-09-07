@@ -606,6 +606,10 @@
           "name": "核心工具",
           "description": "对话开始即挂载，Agent 随时可调用。"
         },
+        "app_control": {
+          "name": "应用感知与操作",
+          "description": "感知应用状态与配置，执行受监督的应用内导航与操作。"
+        },
         "auth_required": {
           "name": "需授权工具",
           "description": "调用前会弹出授权确认。"
@@ -730,7 +734,8 @@
       "image_model_hint": "填写服务商公开的生图模型 ID",
       "image_size": "尺寸",
       "image_size_hint": "输出分辨率",
-      "image_endpoint_hint": "Gemini API 版本路径",
+      "image_endpoint_hint": "该服务商的生图接口地址",
+      "image_endpoint_hint_aliyun": "wan2.6 用 /image-generation/generation；wanx2.1 等旧模型用 /text2image/image-synthesis",
       "image_save_hint": "图片生成不会切换当前聊天模型；保存后会重启 sidecar 使工具生效。",
       "image_save": "保存图片配置",
       "image_feedback_saved": "图片生成配置已保存",
@@ -804,7 +809,7 @@
         "minimax": "MiniMax OpenAI 兼容接口",
         "openrouter": "多模型聚合 OpenAI 兼容接口",
         "litellm": "LiteLLM 网关或代理服务",
-        "opencode": "OpenCode 或兼容网关，需要填写 Endpoint",
+        "opencode": "OpenCode Go 网关，默认 Endpoint 为 https://opencode.ai/zen/go/v1",
         "oneapi": "OneAPI / New API 兼容网关",
         "vllm": "自托管 vLLM OpenAI 兼容服务",
         "sglang": "自托管 SGLang OpenAI 兼容服务",

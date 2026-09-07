@@ -606,6 +606,10 @@
           "name": "Core tools",
           "description": "Mounted at conversation start; always available to the agent."
         },
+        "app_control": {
+          "name": "App Perception & Control",
+          "description": "Perceive app runtime state and configuration; perform supervised app navigation."
+        },
         "auth_required": {
           "name": "Auth-required tools",
           "description": "These tools ask for your confirmation before running."
@@ -730,7 +734,8 @@
       "image_model_hint": "Enter the provider's image model ID",
       "image_size": "Size",
       "image_size_hint": "Output resolution",
-      "image_endpoint_hint": "Gemini API version path",
+      "image_endpoint_hint": "Image API endpoint for this provider",
+      "image_endpoint_hint_aliyun": "wan2.6 uses /image-generation/generation; wanx2.1 and older use /text2image/image-synthesis",
       "image_save_hint": "Image generation does not switch the chat model; saving restarts the sidecar so the tool can use it.",
       "image_save": "Save Image Config",
       "image_feedback_saved": "Image generation config saved",
@@ -804,7 +809,7 @@
         "minimax": "MiniMax OpenAI-compatible endpoint",
         "openrouter": "Multi-model OpenAI-compatible router",
         "litellm": "LiteLLM gateway or proxy service",
-        "opencode": "OpenCode or compatible gateway; enter its endpoint",
+        "opencode": "OpenCode Go gateway; default endpoint is https://opencode.ai/zen/go/v1",
         "oneapi": "OneAPI / New API compatible gateway",
         "vllm": "Self-hosted vLLM OpenAI-compatible service",
         "sglang": "Self-hosted SGLang OpenAI-compatible service",

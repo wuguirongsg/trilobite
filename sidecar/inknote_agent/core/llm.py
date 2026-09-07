@@ -1,3 +1,5 @@
+import uuid
+from contextvars import ContextVar, Token
 from typing import Any
 
 from langchain_core.language_models import BaseChatModel, LanguageModelInput
@@ -16,6 +18,47 @@ _LOCAL_PROVIDERS = frozenset(
 )
 _LOCAL_MAX_OUTPUT_TOKENS = 2048
 _LOCAL_REQUEST_TIMEOUT_SECONDS = 120
+_OPENCODE_USER_AGENT = "trilobite/0.1.0"
+_llm_session_id: ContextVar[str | None] = ContextVar("inknote_llm_session_id", default=None)
+
+
+def bind_llm_session(session_id: str | None) -> Token[str | None]:
+    """Bind the current conversation id for OpenCode Go routing/caching."""
+    return _llm_session_id.set((session_id or "").strip() or None)
+
+
+def reset_llm_session(token: Token[str | None]) -> None:
+    _llm_session_id.reset(token)
+
+
+def _uses_opencode_go(provider: str, base_url: str | None) -> bool:
+    if provider == "opencode":
+        return True
+    url = (base_url or "").lower()
+    return "opencode.ai" in url and "/zen/go" in url
+
+
+def _opencode_default_headers(session_id: str | None) -> dict[str, str]:
+    resolved = (
+        (session_id or "").strip()
+        or (_llm_session_id.get() or "")
+        or str(uuid.uuid4())
+    )
+    return {
+        "User-Agent": _OPENCODE_USER_AGENT,
+        "x-opencode-session": resolved,
+    }
+
+
+def _attach_opencode_headers(
+    kwargs: dict,
+    provider: str,
+    base_url: str | None,
+    session_id: str | None,
+) -> dict:
+    if _uses_opencode_go(provider, base_url):
+        kwargs["default_headers"] = _opencode_default_headers(session_id)
+    return kwargs
 
 
 def _restore_deepseek_reasoning_content(
@@ -79,6 +122,7 @@ def _openai_compatible_kwargs(
     model: str,
     api_key: str | None,
     base_url: str | None,
+    session_id: str | None = None,
 ) -> dict:
     """Build bounded defaults for OpenAI-compatible local runtimes."""
     kwargs: dict = {"model": model}
@@ -88,6 +132,7 @@ def _openai_compatible_kwargs(
         kwargs["api_key"] = "local"
     if base_url:
         kwargs["base_url"] = base_url
+    _attach_opencode_headers(kwargs, provider, base_url, session_id)
 
     if provider in _LOCAL_PROVIDERS:
         # A malformed chat template or an over-thinking local model must not
@@ -116,6 +161,7 @@ def _build_chat_model(
     base_url: str | None,
     inference: InferenceOptions | None = None,
     purpose: InvocationPurpose = "default",
+    session_id: str | None = None,
 ) -> BaseChatModel:
     provider = provider.lower()
     base_url = base_url or None
@@ -147,10 +193,13 @@ def _build_chat_model(
             kwargs["api_key"] = api_key
         if base_url:
             kwargs["base_url"] = base_url
+        _attach_opencode_headers(kwargs, provider, base_url, session_id)
         return _deepseek_chat_model(**kwargs)
 
     from langchain_openai import ChatOpenAI
-    kwargs = _openai_compatible_kwargs(provider, model, api_key, base_url)
+    kwargs = _openai_compatible_kwargs(
+        provider, model, api_key, base_url, session_id=session_id
+    )
     kwargs.update(resolved.model_kwargs)
     return ChatOpenAI(**kwargs)
 
@@ -160,6 +209,7 @@ def get_llm(
     inference: InferenceOptions | None = None,
     *,
     purpose: InvocationPurpose = "default",
+    session_id: str | None = None,
 ) -> BaseChatModel:
     """根据环境变量返回对应 Provider 的 LangChain ChatModel 实例。
 
@@ -176,10 +226,15 @@ def get_llm(
         settings.inknote_llm_base_url or None,
         inference,
         purpose,
+        session_id=session_id,
     )
 
 
-def get_vision_llm(settings: AgentSettings | None = None) -> BaseChatModel:
+def get_vision_llm(
+    settings: AgentSettings | None = None,
+    *,
+    session_id: str | None = None,
+) -> BaseChatModel:
     """返回专门用于图片识别的 ChatModel 实例。"""
     if settings is None:
         settings = AgentSettings()
@@ -192,4 +247,5 @@ def get_vision_llm(settings: AgentSettings | None = None) -> BaseChatModel:
         settings.inknote_vision_base_url or None,
         None,
         "background",
+        session_id=session_id,
     )
