@@ -2,6 +2,7 @@
 
 - 日期：2026-09-07
 - 状态：Proposed
+- 详细设计：`docs/design/2026-09-07-agent-self-operation-control-plane-design.md`
 
 ## 背景
 

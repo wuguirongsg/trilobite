@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-07 12:24] DECISION 完成智能体自操作控制平面的详细规划设计：动作协议、权限分级、自发消息 Outbox、阶段计划与验收 → decisions/2026-09-07-agent-self-operation-control-plane.md
+
 [2026-09-07 12:12] DECISION Proposed：智能体自操作采用受监督的类型化应用控制平面，自发消息经异步 Outbox 和循环保护 → decisions/2026-09-07-agent-self-operation-control-plane.md
 
 [2026-09-07 11:34] DONE 为 research_agent 增加认知行动定位与按实际绑定工具生成的动态能力路由 → sessions/2026-09-07-1134.md
