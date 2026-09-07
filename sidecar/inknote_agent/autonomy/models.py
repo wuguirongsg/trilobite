@@ -16,6 +16,16 @@ class Drive(StrEnum):
     OPPORTUNITY = "opportunity"
 
 
+class GoalStatus(StrEnum):
+    PROPOSED = "proposed"
+    QUEUED = "queued"
+    ACTIVE = "active"
+    WAITING = "waiting"
+    PAUSED = "paused"
+    COMPLETED = "completed"
+    DISMISSED = "dismissed"
+
+
 @dataclass(frozen=True)
 class PerceptEvent:
     source: str
@@ -63,6 +73,7 @@ class ExplorationCandidate:
     observation_intent: str
     activation: float
     expected_information_gain: float
+    dedupe_key: str = ""
     created_at: float = field(default_factory=time.time)
     id: str = field(default_factory=lambda: str(uuid.uuid4()))
     status: str = "proposed"
@@ -70,4 +81,45 @@ class ExplorationCandidate:
     def as_dict(self) -> dict[str, Any]:
         data = asdict(self)
         data["drive"] = self.drive.value
+        return data
+
+
+@dataclass(frozen=True)
+class GoalBudget:
+    max_wall_seconds: int = 300
+    max_tokens: int = 4000
+    max_tool_calls: int = 5
+    max_network_requests: int = 0
+
+    def as_dict(self) -> dict[str, int]:
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class GoalSeed:
+    dedupe_key: str
+    drive: Drive
+    title: str
+    reason: str
+    observation_intent: str
+    evidence_refs: tuple[str, ...]
+    expected_value: float
+    urgency: float
+    estimated_cost: float
+    budget: GoalBudget
+    stop_conditions: tuple[str, ...]
+    candidate_ids: tuple[str, ...]
+    created_at: float = field(default_factory=time.time)
+    updated_at: float = field(default_factory=time.time)
+    next_check_at: float | None = None
+    id: str = field(default_factory=lambda: str(uuid.uuid4()))
+    status: GoalStatus = GoalStatus.PROPOSED
+
+    def as_dict(self) -> dict[str, Any]:
+        data = asdict(self)
+        data["drive"] = self.drive.value
+        data["status"] = self.status.value
+        data["evidence_refs"] = list(self.evidence_refs)
+        data["stop_conditions"] = list(self.stop_conditions)
+        data["candidate_ids"] = list(self.candidate_ids)
         return data

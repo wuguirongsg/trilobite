@@ -1,6 +1,6 @@
 # 自主探索闭环与控制中心设计
 
-**状态**：experimental（Iteration 0 已开始）  
+**状态**：experimental（Iteration 1 已完成）  
 **日期**：2026-09-05  
 **范围**：在不阻塞现有 `/chat` 的前提下，把 Generation 0 的反射旁路逐步扩展为可感知、可解释、可暂停、可恢复的最小自主探索闭环。
 
@@ -74,7 +74,7 @@ Generation 0 首版只展示真实存在的 `observe_only`、六类驱动、候�
 
 沿用当前事件模型。事件是不可变观察，模型输出只能作为 `source=self` 的假设，不能冒充外部事实。
 
-### 下一步：`GoalSeed`
+### 已实现：`GoalSeed`
 
 ```text
 GoalSeed
@@ -125,6 +125,8 @@ goals / outcomes / attention_items       # 后续加入
 budget / next_wake_at / paused            # 后续加入
 ```
 
+Iteration 1 已加入 `goals`：候选越过阈值后按 dedupe key 形成或合并为结构化目标，包含证据引用、价值、紧迫度、成本、预算、停止条件与生命周期状态。用户可暂停、继续或忽略；状态与候选一起持久化并跨重启恢复。Scheduler、自动执行、预算消耗和 `next_wake_at` 仍未实现。
+
 ## 后台闭环
 
 ```text
@@ -169,4 +171,3 @@ Sensor → PerceptEvent → Rule Reflex → ExplorationCandidate
 - 不在本轮加入 SNN、RNN 或 learned reflex。
 - 不自动修改监督器、凭据、评测基线和授权边界。
 - 不因控制中心建设重写现有工作区或删除旧 InkNote 模块。
-

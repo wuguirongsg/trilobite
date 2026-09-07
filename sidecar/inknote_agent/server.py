@@ -226,6 +226,34 @@ async def autonomy_tick() -> dict:
     return get_autonomy_runtime().tick()
 
 
+def _transition_autonomy_goal(goal_id: str, action: str) -> dict:
+    try:
+        goal = get_autonomy_runtime().transition_goal(goal_id, action)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Autonomy goal not found") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {
+        "goal": goal.as_dict(),
+        "state": get_autonomy_runtime().snapshot(),
+    }
+
+
+@app.post("/autonomy/goals/{goal_id}/pause")
+async def pause_autonomy_goal(goal_id: str) -> dict:
+    return _transition_autonomy_goal(goal_id, "pause")
+
+
+@app.post("/autonomy/goals/{goal_id}/resume")
+async def resume_autonomy_goal(goal_id: str) -> dict:
+    return _transition_autonomy_goal(goal_id, "resume")
+
+
+@app.post("/autonomy/goals/{goal_id}/dismiss")
+async def dismiss_autonomy_goal(goal_id: str) -> dict:
+    return _transition_autonomy_goal(goal_id, "dismiss")
+
+
 @app.get("/latex/environment")
 async def latex_environment(force: bool = False) -> dict:
     """Report local LaTeX/TikZ readiness; never downloads or installs anything."""

@@ -2,13 +2,22 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from collections import deque
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 from inknote_agent.core.settings import AgentSettings
 
-from .models import Drive, ExplorationCandidate, PerceptEvent
+from .models import (
+    Drive,
+    ExplorationCandidate,
+    GoalBudget,
+    GoalSeed,
+    GoalStatus,
+    PerceptEvent,
+)
 from .reflex import ReflexConfig, ReflexState, RuleReflexEngine
 
 
@@ -29,6 +38,7 @@ class AutonomyRuntime:
         self.events_path = self.data_dir / "events.jsonl"
         self.state_path = self.data_dir / "reflex-state.json"
         self._lock = threading.RLock()
+        self._goals: list[GoalSeed] = []
         self.engine = RuleReflexEngine(config=config, state=self._load_state())
 
     def ingest(self, event: PerceptEvent) -> ExplorationCandidate | None:
@@ -37,6 +47,8 @@ class AutonomyRuntime:
             with self.events_path.open("a", encoding="utf-8") as handle:
                 handle.write(json.dumps(normalized.as_dict(), ensure_ascii=False) + "\n")
             candidate = self.engine.ingest(normalized)
+            if candidate is not None:
+                candidate = self._promote_candidate(candidate, normalized)
             self._save_state()
             return candidate
 
@@ -60,10 +72,159 @@ class AutonomyRuntime:
                 "candidates": [
                     candidate.as_dict() for candidate in state.candidates
                 ],
+                "goals": [goal.as_dict() for goal in self._goals],
                 "seen_event_keys": len(state.seen_counts),
                 "last_updated_at": state.last_updated_at,
                 "recent_events": self._load_recent_events(),
             }
+
+    def transition_goal(self, goal_id: str, action: str) -> GoalSeed:
+        transitions = {
+            "pause": (
+                {
+                    GoalStatus.PROPOSED,
+                    GoalStatus.QUEUED,
+                    GoalStatus.ACTIVE,
+                    GoalStatus.WAITING,
+                },
+                GoalStatus.PAUSED,
+            ),
+            "resume": ({GoalStatus.PAUSED}, GoalStatus.PROPOSED),
+            "dismiss": (
+                {
+                    GoalStatus.PROPOSED,
+                    GoalStatus.QUEUED,
+                    GoalStatus.ACTIVE,
+                    GoalStatus.WAITING,
+                    GoalStatus.PAUSED,
+                },
+                GoalStatus.DISMISSED,
+            ),
+        }
+        if action not in transitions:
+            raise ValueError(f"unsupported goal action: {action}")
+        allowed, target = transitions[action]
+        with self._lock:
+            for index, goal in enumerate(self._goals):
+                if goal.id != goal_id:
+                    continue
+                if goal.status not in allowed:
+                    raise ValueError(
+                        f"cannot {action} goal in {goal.status.value} state"
+                    )
+                updated = replace(
+                    goal,
+                    status=target,
+                    updated_at=time.time(),
+                )
+                self._goals[index] = updated
+                self._sort_goals()
+                self._save_state()
+                return updated
+        raise KeyError(goal_id)
+
+    def _promote_candidate(
+        self,
+        candidate: ExplorationCandidate,
+        event: PerceptEvent,
+    ) -> ExplorationCandidate:
+        evidence_ref = event.payload_ref or f"event:{event.id}"
+        existing_index = next(
+            (
+                index
+                for index, goal in enumerate(self._goals)
+                if goal.dedupe_key == candidate.dedupe_key
+            ),
+            None,
+        )
+        candidate_status = "promoted"
+        if existing_index is None:
+            goal = GoalSeed(
+                dedupe_key=candidate.dedupe_key,
+                drive=candidate.drive,
+                title=candidate.title,
+                reason=candidate.reason,
+                observation_intent=candidate.observation_intent,
+                evidence_refs=(evidence_ref,),
+                expected_value=round(
+                    candidate.activation * candidate.expected_information_gain,
+                    6,
+                ),
+                urgency=candidate.activation,
+                estimated_cost=event.cost,
+                budget=GoalBudget(),
+                stop_conditions=self._stop_conditions(candidate.drive),
+                candidate_ids=(candidate.id,),
+                created_at=candidate.created_at,
+                updated_at=candidate.created_at,
+            )
+            self._goals.insert(0, goal)
+            del self._goals[self.engine.config.max_candidates :]
+        else:
+            candidate_status = "merged"
+            goal = self._goals[existing_index]
+            evidence_refs = tuple(dict.fromkeys((*goal.evidence_refs, evidence_ref)))
+            candidate_ids = tuple(dict.fromkeys((*goal.candidate_ids, candidate.id)))
+            updated = replace(
+                goal,
+                evidence_refs=evidence_refs,
+                candidate_ids=candidate_ids,
+                expected_value=max(
+                    goal.expected_value,
+                    round(
+                        candidate.activation * candidate.expected_information_gain,
+                        6,
+                    ),
+                ),
+                urgency=max(goal.urgency, candidate.activation),
+                estimated_cost=max(goal.estimated_cost, event.cost),
+                updated_at=candidate.created_at,
+            )
+            self._goals.pop(existing_index)
+            self._goals.insert(0, updated)
+
+        self._sort_goals()
+
+        promoted = replace(candidate, status=candidate_status)
+        self.engine.state.candidates = [
+            promoted if item.id == candidate.id else item
+            for item in self.engine.state.candidates
+        ]
+        return promoted
+
+    def _sort_goals(self) -> None:
+        status_rank = {
+            GoalStatus.PROPOSED: 0,
+            GoalStatus.QUEUED: 0,
+            GoalStatus.ACTIVE: 0,
+            GoalStatus.WAITING: 0,
+            GoalStatus.PAUSED: 1,
+            GoalStatus.COMPLETED: 2,
+            GoalStatus.DISMISSED: 2,
+        }
+        self._goals.sort(
+            key=lambda goal: (
+                status_rank[goal.status],
+                -(goal.expected_value + goal.urgency - goal.estimated_cost),
+                -goal.updated_at,
+            )
+        )
+
+    @staticmethod
+    def _stop_conditions(drive: Drive) -> tuple[str, ...]:
+        drive_condition = {
+            Drive.FAILURE: "The smallest reproducible cause is isolated or cannot be reproduced.",
+            Drive.CONTRADICTION: "The conflicting claims are reconciled or require a user decision.",
+            Drive.STALENESS: "One authoritative source confirms whether a material update exists.",
+            Drive.UNFINISHED: "A next executable step or an external blocker is identified.",
+            Drive.OPPORTUNITY: "The signal is validated against an active long-term goal.",
+            Drive.UNCERTAINTY: "The minimum evidence needed to reduce uncertainty is acquired.",
+        }[drive]
+        return (
+            drive_condition,
+            "The goal budget is exhausted.",
+            "New evidence becomes repetitive or no longer changes the conclusion.",
+        )
 
     def _load_recent_events(self, limit: int = 20) -> list[dict[str, Any]]:
         """Return a bounded audit tail without loading an unbounded event log."""
@@ -104,11 +265,14 @@ class AutonomyRuntime:
                     expected_information_gain=float(
                         item["expected_information_gain"]
                     ),
+                    dedupe_key=str(item.get("dedupe_key", "")),
                     created_at=float(item["created_at"]),
                     status=item.get("status", "proposed"),
                 )
                 for item in raw.get("candidates", [])
             ]
+            self._goals = [self._goal_from_dict(item) for item in raw.get("goals", [])]
+            self._sort_goals()
             return ReflexState(
                 drives=drives,
                 seen_counts={
@@ -123,7 +287,42 @@ class AutonomyRuntime:
                 last_updated_at=float(raw.get("last_updated_at", 0.0)),
             )
         except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError):
+            self._goals = []
             return ReflexState()
+
+    @staticmethod
+    def _goal_from_dict(item: dict[str, Any]) -> GoalSeed:
+        budget = item.get("budget", {})
+        return GoalSeed(
+            id=str(item["id"]),
+            dedupe_key=str(item["dedupe_key"]),
+            drive=Drive(item["drive"]),
+            title=str(item["title"]),
+            reason=str(item["reason"]),
+            observation_intent=str(item["observation_intent"]),
+            evidence_refs=tuple(str(value) for value in item.get("evidence_refs", [])),
+            expected_value=float(item["expected_value"]),
+            urgency=float(item["urgency"]),
+            estimated_cost=float(item["estimated_cost"]),
+            budget=GoalBudget(
+                max_wall_seconds=int(budget.get("max_wall_seconds", 300)),
+                max_tokens=int(budget.get("max_tokens", 4000)),
+                max_tool_calls=int(budget.get("max_tool_calls", 5)),
+                max_network_requests=int(budget.get("max_network_requests", 0)),
+            ),
+            stop_conditions=tuple(
+                str(value) for value in item.get("stop_conditions", [])
+            ),
+            candidate_ids=tuple(str(value) for value in item.get("candidate_ids", [])),
+            created_at=float(item["created_at"]),
+            updated_at=float(item["updated_at"]),
+            next_check_at=(
+                float(item["next_check_at"])
+                if item.get("next_check_at") is not None
+                else None
+            ),
+            status=GoalStatus(item.get("status", GoalStatus.PROPOSED.value)),
+        )
 
     def _save_state(self) -> None:
         state = self.engine.state
@@ -137,6 +336,7 @@ class AutonomyRuntime:
             "candidates": [
                 candidate.as_dict() for candidate in state.candidates
             ],
+            "goals": [goal.as_dict() for goal in self._goals],
             "last_updated_at": state.last_updated_at,
         }
         temporary = self.state_path.with_suffix(".tmp")

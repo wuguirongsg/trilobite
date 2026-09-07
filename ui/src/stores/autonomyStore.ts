@@ -1,12 +1,18 @@
 import { create } from "zustand";
-import { fetchAutonomySnapshot, type AutonomySnapshot } from "../lib/autonomy";
+import {
+  fetchAutonomySnapshot,
+  transitionAutonomyGoal,
+  type AutonomySnapshot,
+} from "../lib/autonomy";
 
 interface AutonomyStore {
   snapshot: AutonomySnapshot | null;
   loading: boolean;
   error: string | null;
   refreshedAt: number | null;
+  goalActionId: string | null;
   refresh: () => Promise<void>;
+  transitionGoal: (goalId: string, action: "pause" | "resume" | "dismiss") => Promise<void>;
 }
 
 let refreshInFlight: Promise<void> | null = null;
@@ -16,6 +22,7 @@ export const useAutonomyStore = create<AutonomyStore>((set) => ({
   loading: false,
   error: null,
   refreshedAt: null,
+  goalActionId: null,
   refresh: async () => {
     if (refreshInFlight) return refreshInFlight;
     set({ loading: true });
@@ -32,5 +39,15 @@ export const useAutonomyStore = create<AutonomyStore>((set) => ({
       });
     return refreshInFlight;
   },
+  transitionGoal: async (goalId, action) => {
+    set({ goalActionId: goalId, error: null });
+    try {
+      const snapshot = await transitionAutonomyGoal(goalId, action);
+      set({ snapshot, refreshedAt: Date.now() });
+    } catch (error) {
+      set({ error: String(error) });
+    } finally {
+      set({ goalActionId: null });
+    }
+  },
 }));
-

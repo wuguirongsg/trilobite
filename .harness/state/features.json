@@ -56,7 +56,7 @@
       "description": "结构化 GoalSeed 与自主议程：证据、价值、预算、停止条件、合并去重和生命周期操作",
       "acceptance": "相同问题只形成一个可解释目标，用户能暂停、忽略和继续，重启后目标仍存在",
       "depends_on": ["feat-autonomy-control-center"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-app-control-contract",

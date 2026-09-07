@@ -4,12 +4,19 @@ import {
   BrainCircuit,
   Clock3,
   Eye,
+  Pause,
+  Play,
   RefreshCw,
   Sparkles,
+  X,
 } from "lucide-react";
 import { useEffect } from "react";
 import { useT, type I18nKey } from "../../i18n";
-import { strongestDrives, type AutonomyDrive } from "../../lib/autonomy";
+import {
+  strongestDrives,
+  type AutonomyDrive,
+  type AutonomyGoalStatus,
+} from "../../lib/autonomy";
 import { useAutonomyStore } from "../../stores/autonomyStore";
 
 const DRIVE_LABEL_KEYS: Record<AutonomyDrive, I18nKey> = {
@@ -19,6 +26,16 @@ const DRIVE_LABEL_KEYS: Record<AutonomyDrive, I18nKey> = {
   unfinished: "autonomy.drive.unfinished",
   failure: "autonomy.drive.failure",
   opportunity: "autonomy.drive.opportunity",
+};
+
+const GOAL_STATUS_LABEL_KEYS: Record<AutonomyGoalStatus, I18nKey> = {
+  proposed: "autonomy.goal_status.proposed",
+  queued: "autonomy.goal_status.queued",
+  active: "autonomy.goal_status.active",
+  waiting: "autonomy.goal_status.waiting",
+  paused: "autonomy.goal_status.paused",
+  completed: "autonomy.goal_status.completed",
+  dismissed: "autonomy.goal_status.dismissed",
 };
 
 function formatTime(timestamp: number, emptyLabel: string): string {
@@ -33,7 +50,7 @@ function formatTime(timestamp: number, emptyLabel: string): string {
 
 export function AutonomyDashboard() {
   const t = useT();
-  const { snapshot, loading, error, refresh } = useAutonomyStore();
+  const { snapshot, loading, error, goalActionId, refresh, transitionGoal } = useAutonomyStore();
 
   useEffect(() => {
     void refresh();
@@ -64,6 +81,9 @@ export function AutonomyDashboard() {
 
   const drives = strongestDrives(snapshot.drives);
   const proposedCandidates = snapshot.candidates.filter((candidate) => candidate.status === "proposed");
+  const visibleGoals = (snapshot.goals ?? []).filter(
+    (goal) => goal.status !== "dismissed" && goal.status !== "completed",
+  );
 
   return (
     <div className="absolute inset-0 overflow-y-auto bg-background p-4 cyber-scrollbar">
@@ -86,14 +106,76 @@ export function AutonomyDashboard() {
         </div>
         <div className="mt-3 grid grid-cols-2 gap-2 text-2xs">
           <div className="rounded-lg bg-surface/80 px-2.5 py-2">
-            <div className="text-on-surface-variant/45">{t("autonomy.candidates")}</div>
-            <div className="mt-0.5 font-mono text-sm font-semibold text-on-surface">{proposedCandidates.length}</div>
+            <div className="text-on-surface-variant/45">{t("autonomy.goals")}</div>
+            <div className="mt-0.5 font-mono text-sm font-semibold text-on-surface">{visibleGoals.length}</div>
           </div>
           <div className="rounded-lg bg-surface/80 px-2.5 py-2">
             <div className="text-on-surface-variant/45">{t("autonomy.seen_topics")}</div>
             <div className="mt-0.5 font-mono text-sm font-semibold text-on-surface">{snapshot.seen_event_keys}</div>
           </div>
         </div>
+      </section>
+
+      {error && (
+        <div className="mt-3 rounded-lg border border-error/20 bg-error/5 px-3 py-2 text-2xs text-error">
+          {error}
+        </div>
+      )}
+
+      <section className="mt-4">
+        <div className="mb-2 flex items-center gap-1.5 text-2xs font-semibold uppercase tracking-wider text-on-surface-variant/55">
+          <Sparkles size={13} /> {t("autonomy.goals")}
+        </div>
+        {visibleGoals.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-outline-variant/30 px-4 py-5 text-center text-xs text-on-surface-variant/45">
+            {t("autonomy.no_goals")}
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {visibleGoals.map((goal) => {
+              const busy = goalActionId === goal.id;
+              return (
+                <article key={goal.id} className="rounded-xl border border-primary/20 bg-surface p-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="text-xs font-medium leading-snug text-on-surface">{goal.title}</div>
+                    <span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-[9px] font-mono uppercase text-primary">
+                      {t(GOAL_STATUS_LABEL_KEYS[goal.status])}
+                    </span>
+                  </div>
+                  <p className="mt-2 text-2xs leading-relaxed text-on-surface-variant/70">{goal.observation_intent}</p>
+                  <div className="mt-2 grid grid-cols-3 gap-1.5 text-[10px] text-on-surface-variant/50">
+                    <span>{t("autonomy.expected_value", { value: Math.round(goal.expected_value * 100) })}</span>
+                    <span>{t("autonomy.urgency", { value: Math.round(goal.urgency * 100) })}</span>
+                    <span>{t("autonomy.evidence_count", { count: goal.evidence_refs.length })}</span>
+                  </div>
+                  <div className="mt-2 rounded-lg bg-surface-container-low px-2.5 py-2 text-[10px] leading-relaxed text-on-surface-variant/60">
+                    {t("autonomy.goal_budget", {
+                      tools: goal.budget.max_tool_calls,
+                      tokens: goal.budget.max_tokens,
+                    })}
+                    {goal.stop_conditions[0] && (
+                      <div className="mt-1">{t("autonomy.stop_when", { condition: goal.stop_conditions[0] })}</div>
+                    )}
+                  </div>
+                  <div className="mt-2 flex justify-end gap-1.5 border-t border-outline-variant/15 pt-2">
+                    {goal.status === "paused" ? (
+                      <button type="button" disabled={busy} onClick={() => void transitionGoal(goal.id, "resume")} className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[10px] text-primary hover:bg-primary/10 disabled:opacity-40">
+                        <Play size={10} /> {t("autonomy.resume_goal")}
+                      </button>
+                    ) : (
+                      <button type="button" disabled={busy} onClick={() => void transitionGoal(goal.id, "pause")} className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[10px] text-on-surface-variant hover:bg-surface-container disabled:opacity-40">
+                        <Pause size={10} /> {t("autonomy.pause_goal")}
+                      </button>
+                    )}
+                    <button type="button" disabled={busy} onClick={() => void transitionGoal(goal.id, "dismiss")} className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[10px] text-error hover:bg-error/10 disabled:opacity-40">
+                      <X size={10} /> {t("autonomy.dismiss_goal")}
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
       </section>
 
       <section className="mt-4">

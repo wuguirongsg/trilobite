@@ -116,6 +116,7 @@ class RuleReflexEngine:
                 0.0,
                 min(1.0, event.novelty * event.confidence),
             ),
+            dedupe_key=key,
             created_at=current,
         )
         self.state.candidates.insert(0, candidate)

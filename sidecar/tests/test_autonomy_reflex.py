@@ -67,6 +67,133 @@ def test_runtime_persists_state_and_events(tmp_path) -> None:
     assert restored.snapshot()["seen_event_keys"] == 1
     assert restored.snapshot()["drives"]["unfinished"] > 0
     assert restored.snapshot()["recent_events"][0]["summary"] == "missing capability"
+    assert len(restored.snapshot()["goals"]) == 1
+    assert restored.snapshot()["goals"][0]["evidence_refs"] == [
+        "event:" + restored.snapshot()["recent_events"][0]["id"]
+    ]
+
+
+def test_runtime_merges_equivalent_candidates_into_one_goal(tmp_path) -> None:
+    runtime = AutonomyRuntime(
+        tmp_path,
+        config=ReflexConfig(threshold=0.5, cooldown_seconds=0),
+    )
+    runtime.ingest(
+        PerceptEvent(
+            source="tool",
+            kind="tool_failure",
+            summary="browser timed out",
+            salience=1,
+            novelty=1,
+            confidence=1,
+            dedupe_key="browser-timeout",
+            payload_ref="trace:100",
+            observed_at=100.0,
+        )
+    )
+    runtime = AutonomyRuntime(
+        tmp_path,
+        config=ReflexConfig(threshold=0.5, cooldown_seconds=0),
+    )
+    runtime.ingest(
+        PerceptEvent(
+            source="tool",
+            kind="tool_failure",
+            summary="browser timed out",
+            salience=1,
+            novelty=1,
+            confidence=1,
+            dedupe_key="browser-timeout",
+            payload_ref="trace:101",
+            observed_at=101.0,
+        )
+    )
+
+    snapshot = runtime.snapshot()
+
+    assert len(snapshot["goals"]) == 1
+    assert snapshot["goals"][0]["evidence_refs"] == ["trace:100", "trace:101"]
+    assert len(snapshot["goals"][0]["candidate_ids"]) == 2
+    assert snapshot["goals"][0]["budget"]["max_tool_calls"] == 5
+    assert len(snapshot["goals"][0]["stop_conditions"]) >= 2
+
+
+def test_goal_lifecycle_persists_pause_resume_and_dismiss(tmp_path) -> None:
+    runtime = AutonomyRuntime(tmp_path, config=ReflexConfig(threshold=0.5))
+    runtime.ingest(
+        PerceptEvent(
+            source="self",
+            kind="task_blocked",
+            summary="missing capability",
+            salience=1,
+            novelty=1,
+            confidence=1,
+            dedupe_key="missing-capability",
+        )
+    )
+    goal_id = runtime.snapshot()["goals"][0]["id"]
+
+    assert runtime.transition_goal(goal_id, "pause").status.value == "paused"
+    assert AutonomyRuntime(tmp_path).snapshot()["goals"][0]["status"] == "paused"
+    assert runtime.transition_goal(goal_id, "resume").status.value == "proposed"
+    assert runtime.transition_goal(goal_id, "dismiss").status.value == "dismissed"
+    assert AutonomyRuntime(tmp_path).snapshot()["goals"][0]["status"] == "dismissed"
+
+
+def test_dismissed_goal_is_not_recreated_by_equivalent_event(tmp_path) -> None:
+    runtime = AutonomyRuntime(
+        tmp_path,
+        config=ReflexConfig(threshold=0.5, cooldown_seconds=0),
+    )
+    event = PerceptEvent(
+        source="tool",
+        kind="tool_failure",
+        summary="browser timed out",
+        salience=1,
+        novelty=1,
+        confidence=1,
+        dedupe_key="browser-timeout",
+    )
+    runtime.ingest(event)
+    goal_id = runtime.snapshot()["goals"][0]["id"]
+    runtime.transition_goal(goal_id, "dismiss")
+
+    runtime.ingest(event)
+
+    goals = runtime.snapshot()["goals"]
+    assert len(goals) == 1
+    assert goals[0]["status"] == "dismissed"
+    assert len(goals[0]["candidate_ids"]) == 2
+
+
+def test_goal_agenda_is_sorted_by_explainable_utility(tmp_path) -> None:
+    runtime = AutonomyRuntime(
+        tmp_path,
+        config=ReflexConfig(threshold=0.1, cooldown_seconds=0),
+    )
+    for key, cost in (("costly", 0.8), ("cheap", 0.0)):
+        runtime.ingest(
+            PerceptEvent(
+                source="tool",
+                kind="tool_failure",
+                summary=key,
+                salience=1,
+                novelty=1,
+                confidence=1,
+                cost=cost,
+                dedupe_key=key,
+            )
+        )
+
+    restored = AutonomyRuntime(tmp_path)
+    goals = restored.snapshot()["goals"]
+    utilities = [
+        goal["expected_value"] + goal["urgency"] - goal["estimated_cost"]
+        for goal in goals
+    ]
+
+    assert len(goals) == 2
+    assert utilities == sorted(utilities, reverse=True)
 
 
 def test_runtime_recent_events_are_newest_first_and_bounded(tmp_path) -> None:

@@ -21,6 +21,42 @@ export interface AutonomyCandidate {
   status: string;
 }
 
+export type AutonomyGoalStatus =
+  | "proposed"
+  | "queued"
+  | "active"
+  | "waiting"
+  | "paused"
+  | "completed"
+  | "dismissed";
+
+export interface AutonomyGoalBudget {
+  max_wall_seconds: number;
+  max_tokens: number;
+  max_tool_calls: number;
+  max_network_requests: number;
+}
+
+export interface AutonomyGoal {
+  id: string;
+  dedupe_key: string;
+  drive: AutonomyDrive;
+  title: string;
+  reason: string;
+  observation_intent: string;
+  evidence_refs: string[];
+  expected_value: number;
+  urgency: number;
+  estimated_cost: number;
+  budget: AutonomyGoalBudget;
+  stop_conditions: string[];
+  candidate_ids: string[];
+  created_at: number;
+  updated_at: number;
+  next_check_at: number | null;
+  status: AutonomyGoalStatus;
+}
+
 export interface AutonomyEvent {
   id: string;
   source: string;
@@ -43,6 +79,7 @@ export interface AutonomySnapshot {
   automatic_execution: boolean;
   drives: Record<AutonomyDrive, number>;
   candidates: AutonomyCandidate[];
+  goals: AutonomyGoal[];
   recent_events: AutonomyEvent[];
   seen_event_keys: number;
   last_updated_at: number;
@@ -59,11 +96,14 @@ export function deriveAutonomyPresentation(
   snapshot: AutonomySnapshot | null,
 ): AutonomyPresentation {
   if (!snapshot) return { status: "offline", count: 0 };
-  const active = snapshot.candidates.filter((candidate) => candidate.status === "active").length;
+  const goals = snapshot.goals ?? [];
+  const active = goals.filter((goal) => goal.status === "active").length;
   if (snapshot.automatic_execution && active > 0) {
     return { status: "exploring", count: active };
   }
-  const proposed = snapshot.candidates.filter((candidate) => candidate.status === "proposed").length;
+  const proposed = goals.length > 0
+    ? goals.filter((goal) => goal.status === "proposed" || goal.status === "queued").length
+    : snapshot.candidates.filter((candidate) => candidate.status === "proposed").length;
   if (proposed > 0) return { status: "candidates", count: proposed };
   return { status: "observing", count: 0 };
 }
@@ -82,3 +122,15 @@ export async function fetchAutonomySnapshot(): Promise<AutonomySnapshot> {
   return requestSidecarJson<AutonomySnapshot>(port, "/autonomy/state");
 }
 
+export async function transitionAutonomyGoal(
+  goalId: string,
+  action: "pause" | "resume" | "dismiss",
+): Promise<AutonomySnapshot> {
+  const port = await resolveSidecarPort();
+  const result = await requestSidecarJson<{ state: AutonomySnapshot }>(
+    port,
+    `/autonomy/goals/${encodeURIComponent(goalId)}/${action}`,
+    { method: "POST" },
+  );
+  return result.state;
+}

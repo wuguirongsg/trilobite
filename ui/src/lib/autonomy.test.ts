@@ -19,6 +19,7 @@ function snapshot(overrides: Partial<AutonomySnapshot> = {}): AutonomySnapshot {
       opportunity: 0,
     },
     candidates: [],
+    goals: [],
     recent_events: [],
     seen_event_keys: 0,
     last_updated_at: 0,
@@ -50,6 +51,71 @@ describe("autonomy presentation", () => {
     expect(deriveAutonomyPresentation(state)).toEqual({ status: "candidates", count: 1 });
   });
 
+  it("uses structured proposed goals for the candidate count", () => {
+    const state = snapshot({
+      goals: [{
+        id: "goal-1",
+        dedupe_key: "failure:test",
+        drive: "failure",
+        title: "Investigate failure",
+        reason: "failure pressure",
+        observation_intent: "Inspect the failure",
+        evidence_refs: ["trace:1"],
+        expected_value: 0.7,
+        urgency: 0.8,
+        estimated_cost: 0.1,
+        budget: {
+          max_wall_seconds: 300,
+          max_tokens: 4000,
+          max_tool_calls: 5,
+          max_network_requests: 0,
+        },
+        stop_conditions: ["Cause isolated"],
+        candidate_ids: ["candidate-1"],
+        created_at: 1,
+        updated_at: 1,
+        next_check_at: null,
+        status: "proposed",
+      }],
+    });
+
+    expect(deriveAutonomyPresentation(state)).toEqual({ status: "candidates", count: 1 });
+  });
+
+  it("does not count paused or dismissed goals as candidates", () => {
+    const baseGoal = {
+      id: "goal-1",
+      dedupe_key: "failure:test",
+      drive: "failure" as const,
+      title: "Investigate failure",
+      reason: "failure pressure",
+      observation_intent: "Inspect the failure",
+      evidence_refs: ["trace:1"],
+      expected_value: 0.7,
+      urgency: 0.8,
+      estimated_cost: 0.1,
+      budget: {
+        max_wall_seconds: 300,
+        max_tokens: 4000,
+        max_tool_calls: 5,
+        max_network_requests: 0,
+      },
+      stop_conditions: ["Cause isolated"],
+      candidate_ids: ["candidate-1"],
+      created_at: 1,
+      updated_at: 1,
+      next_check_at: null,
+    };
+    const state = snapshot({
+      goals: [
+        { ...baseGoal, id: "paused", status: "paused" },
+        { ...baseGoal, id: "dismissed", status: "dismissed" },
+      ],
+    });
+
+    expect(deriveAutonomyPresentation(state)).toEqual({ status: "observing", count: 0 });
+  });
+
   it("sorts the strongest drives", () => {
     expect(strongestDrives({
       uncertainty: 0.2,
@@ -61,4 +127,3 @@ describe("autonomy presentation", () => {
     }, 2)).toEqual([["failure", 0.9], ["contradiction", 0.7]]);
   });
 });
-
