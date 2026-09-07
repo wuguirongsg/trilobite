@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-07 14:10] PLAN 确认交错迭代并纳入当前 Sprint：Goal Agenda 后增加应用动作协议与用户委托 L0 控制，再继续 Scheduler 主线 → decisions/2026-09-07-agent-self-operation-control-plane.md
+
 [2026-09-07 14:04] PLAN 建议自主闭环与自操作交错迭代：先议程，再插入 L0 控制层，主动消息待 Scheduler 与 Outcome 后接入 → decisions/2026-09-07-agent-self-operation-control-plane.md
 
 [2026-09-07 12:24] DECISION 完成智能体自操作控制平面的详细规划设计：动作协议、权限分级、自发消息 Outbox、阶段计划与验收 → decisions/2026-09-07-agent-self-operation-control-plane.md

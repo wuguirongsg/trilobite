@@ -2,7 +2,7 @@
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
   "_project": "Trilobite",
   "_sprint": "Generation 0 → Generation 1 · 最小自主探索闭环",
-  "_updated": "2026-09-05",
+  "_updated": "2026-09-07",
   "features": [
     {
       "id": "feat-workspace-fs",
@@ -59,10 +59,24 @@
       "passes": false
     },
     {
+      "id": "feat-app-control-contract",
+      "description": "受监督的应用动作基础协议：Host 端固定动作注册表与风险分级、脱敏 AppStateSnapshot、AppAction/Receipt schema、TTL 和幂等校验",
+      "acceptance": "未知动作、伪造风险等级、敏感状态读取和过期请求均被 Host 拒绝；已接受不等于已完成，每个动作可查询结构化终态回执",
+      "depends_on": ["feat-autonomy-goal-agenda"],
+      "passes": false
+    },
+    {
+      "id": "feat-app-control-l0",
+      "description": "用户委托的 L0 应用内控制：查询脱敏状态，打开页面、工作区文件、设置栏目和自主面板，使用 React Action Bridge 调用现有 store/service",
+      "acceptance": "Agent 可打开当前项目 README 与指定设置栏目；后台来源不能抢占前台；未保存内容不会被自动丢弃；所有动作都有 Host 回执和审计",
+      "depends_on": ["feat-app-control-contract"],
+      "passes": false
+    },
+    {
       "id": "feat-autonomy-scheduler",
       "description": "后台调度与时间连续性：drive tick、到期扫描、并发上限、全局暂停和跨重启恢复",
       "acceptance": "没有聊天消息时可按 next_check_at 唤醒；重启后不会遗漏或重复唤醒",
-      "depends_on": ["feat-autonomy-goal-agenda"],
+      "depends_on": ["feat-autonomy-goal-agenda", "feat-app-control-l0"],
       "passes": false
     },
     {
