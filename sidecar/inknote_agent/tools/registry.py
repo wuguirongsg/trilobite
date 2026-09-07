@@ -55,6 +55,7 @@ from inknote_agent.tools.documents import (
 from inknote_agent.tools.database import DATABASE_TOOLS  # re-export for research_agent
 from inknote_agent.tools.files import edit_file, list_dir, read_file, search_files, write_file
 from inknote_agent.tools.app_control import (
+    get_app_config,
     get_app_state,
     open_autonomy_panel,
     open_settings_tab,
@@ -78,6 +79,7 @@ ALWAYS_ON_EXTRA: list[BaseTool] = [
     write_file,
     edit_file,
     get_app_state,
+    get_app_config,
     open_view,
     open_workspace_file,
     open_settings_tab,

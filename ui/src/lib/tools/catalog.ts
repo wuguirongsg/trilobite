@@ -47,6 +47,7 @@ export function toolsCatalogErrorReason(err: unknown): ToolsCatalogErrorReason {
 
 const GROUP_NAME_KEYS: Record<string, I18nKey> = {
   core: "settings.tools.groups.core.name",
+  app_control: "settings.tools.groups.app_control.name",
   auth_required: "settings.tools.groups.auth_required.name",
   "pack:academic": "settings.tools.groups.pack_academic.name",
   "pack:media": "settings.tools.groups.pack_media.name",
@@ -59,6 +60,7 @@ const GROUP_NAME_KEYS: Record<string, I18nKey> = {
 
 const GROUP_DESC_KEYS: Record<string, I18nKey> = {
   core: "settings.tools.groups.core.description",
+  app_control: "settings.tools.groups.app_control.description",
   auth_required: "settings.tools.groups.auth_required.description",
   "pack:academic": "settings.tools.groups.pack_academic.description",
   "pack:media": "settings.tools.groups.pack_media.description",

@@ -91,5 +91,85 @@ class AppStateSnapshot(StrictCamelModel):
     supported_actions: list[str] = Field(alias="supportedActions")
 
 
+class LlmProfileSnapshot(StrictCamelModel):
+    model: str
+    base_url: str | None = Field(default=None, alias="baseUrl")
+    reasoning_effort: str = Field(alias="reasoningEffort")
+    max_output_tokens: int | None = Field(default=None, alias="maxOutputTokens")
+    temperature: float | None = None
+    api_key_configured: bool = Field(alias="apiKeyConfigured")
+
+
+class LlmConfigSnapshot(StrictCamelModel):
+    active_provider: str = Field(alias="activeProvider")
+    active_model: str = Field(alias="activeModel")
+    base_url: str | None = Field(default=None, alias="baseUrl")
+    api_key_configured: bool = Field(alias="apiKeyConfigured")
+    reasoning_effort: str = Field(alias="reasoningEffort")
+    profiles: dict[str, LlmProfileSnapshot] = Field(default_factory=dict)
+
+
+class GitConfigSnapshot(StrictCamelModel):
+    remote: str
+    branch: str
+    commit_message_template: str = Field(alias="commitMessageTemplate")
+    ssh_key_configured: bool = Field(alias="sshKeyConfigured")
+    is_git_repo: bool = Field(alias="isGitRepo")
+    auto_commit_interval_minutes: int = Field(alias="autoCommitIntervalMinutes")
+    auto_push_interval_minutes: int = Field(alias="autoPushIntervalMinutes")
+
+
+class SearchConfigSnapshot(StrictCamelModel):
+    primary_engine: str = Field(alias="primaryEngine")
+    google_cse_id_configured: bool = Field(alias="googleCseIdConfigured")
+    duckduckgo_available: bool = Field(alias="duckduckgoAvailable")
+    providers_configured: dict[str, bool] = Field(
+        default_factory=dict, alias="providersConfigured"
+    )
+
+
+class EnvironmentConfigSnapshot(StrictCamelModel):
+    workspace_path: str = Field(alias="workspacePath")
+    app_data_dir: str = Field(alias="appDataDir")
+    project_id: str = Field(alias="projectId")
+    language: str
+    theme: str
+
+
+class VisionConfigSnapshot(StrictCamelModel):
+    enabled: bool
+    provider: str
+    model: str
+    base_url: str | None = Field(default=None, alias="baseUrl")
+    api_key_configured: bool = Field(alias="apiKeyConfigured")
+
+
+class ImageGenConfigSnapshot(StrictCamelModel):
+    provider: str
+    model: str
+    size: str
+    quality: str
+    api_key_configured: bool = Field(alias="apiKeyConfigured")
+
+
+class FeaturesConfigSnapshot(StrictCamelModel):
+    science_enabled: bool = Field(alias="scienceEnabled")
+    solvers_enabled: bool = Field(alias="solversEnabled")
+    max_tool_rounds: int = Field(alias="maxToolRounds")
+    reflection_before_save: bool = Field(alias="reflectionBeforeSave")
+    vision: VisionConfigSnapshot
+    image_generation: ImageGenConfigSnapshot = Field(alias="imageGeneration")
+
+
+class AppConfigSnapshot(StrictCamelModel):
+    schema_version: int = Field(alias="schemaVersion")
+    captured_at: str = Field(alias="capturedAt")
+    llm: LlmConfigSnapshot
+    git: GitConfigSnapshot
+    search: SearchConfigSnapshot
+    environment: EnvironmentConfigSnapshot
+    features: FeaturesConfigSnapshot
+
+
 def is_terminal_receipt(receipt: AppActionReceipt) -> bool:
     return receipt.status != "accepted"

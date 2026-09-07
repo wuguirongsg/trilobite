@@ -76,6 +76,13 @@ def get_app_state() -> str:
 
 
 @tool
+def get_app_config() -> str:
+    """读取当前应用的脱敏配置信息：大模型(LLM)、Git、搜索引擎、工作区环境及扩展开关。不含密钥明文。"""
+    snapshot = host_client.get_app_config()
+    return json.dumps(snapshot, ensure_ascii=False)
+
+
+@tool
 def open_view(view: str, reason: str = "") -> str:
     """打开应用内页面。view: workspace / gallery / projects / agent / capture / git / settings。"""
     return submit_and_wait(

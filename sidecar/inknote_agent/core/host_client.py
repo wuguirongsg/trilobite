@@ -188,6 +188,16 @@ def get_app_state() -> dict[str, Any]:
     return AppStateSnapshot.model_validate(data).model_dump(by_alias=True)
 
 
+def get_app_config() -> dict[str, Any]:
+    """读取 Host 脱敏应用配置（大模型、Git、搜索引擎、环境及扩展开关）。拒绝未授权/敏感信息。"""
+    from inknote_agent.core.app_control import AppConfigSnapshot
+
+    data = _get("/app/config")
+    if not isinstance(data, dict):
+        raise RuntimeError("app config 响应格式错误")
+    return AppConfigSnapshot.model_validate(data).model_dump(by_alias=True)
+
+
 def submit_app_action(action: dict[str, Any]) -> dict[str, Any]:
     """提交 AppAction。HTTP 400 仍返回结构化回执，不把入队当成完成。"""
     from inknote_agent.core.app_control import AppAction, AppActionReceipt

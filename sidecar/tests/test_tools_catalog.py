@@ -6,6 +6,7 @@ def test_catalog_has_expected_groups():
     data = build_tools_catalog()
     ids = [g["id"] for g in data["groups"]]
     assert ids[0] == "core"
+    assert ids[1] == "app_control"
     assert "auth_required" in ids
     for pid in ("academic", "media", "database"):
         assert f"pack:{pid}" in ids
@@ -14,16 +15,24 @@ def test_catalog_has_expected_groups():
     assert "conditional:project" in ids
 
 
-def test_project_group_lists_bound_only_tools():
+def test_app_control_group_contains_perception_and_navigation_tools():
     data = build_tools_catalog()
-    group = next(g for g in data["groups"] if g["id"] == "conditional:project")
+    group = next(g for g in data["groups"] if g["id"] == "app_control")
+    assert group["name"] == "应用感知与操作"
+    assert group["kind"] == "always_on"
     names = {t["name"] for t in group["tools"]}
-    assert "get_project_map" in names
-    assert "add_project_requirements" in names
-    assert "create_project_tasks" in names
-    assert "propose_project_changes" in names
-    assert group["kind"] == "conditional"
-    assert all("project_bound" in t["badges"] for t in group["tools"])
+    expected = {
+        "get_app_state",
+        "get_app_config",
+        "open_view",
+        "open_workspace_file",
+        "open_settings_tab",
+        "open_autonomy_panel",
+    }
+    assert expected.issubset(names)
+    config_tool = next(t for t in group["tools"] if t["name"] == "get_app_config")
+    assert "always_on" in config_tool["badges"]
+    assert "required" in config_tool["badges"]
 
 
 def test_core_contains_file_tools_and_load_tool_pack():
@@ -36,11 +45,18 @@ def test_core_contains_file_tools_and_load_tool_pack():
         "search_files",
         "write_file",
         "edit_file",
-        "get_app_state",
-        "open_workspace_file",
-        "open_settings_tab",
     ):
         assert name in names
+    # 应用感知与控制工具已独立分组，不再混入核心工具
+    for app_tool in (
+        "get_app_state",
+        "get_app_config",
+        "open_view",
+        "open_workspace_file",
+        "open_settings_tab",
+        "open_autonomy_panel",
+    ):
+        assert app_tool not in names
     for gone in (
         "list_notes",
         "read_note",

@@ -3,6 +3,7 @@
 //! 本模块只定义 Host 侧不可绕过的边界。React Action Bridge 在后续迭代中
 //! 消费 `accepted` 动作并回写终态；入队本身永远不等于执行完成。
 
+use std::collections::HashMap;
 use std::path::{Component, Path};
 use std::sync::{Arc, Mutex};
 
@@ -174,6 +175,102 @@ impl Default for UiSnapshot {
             settings_tab: None,
         }
     }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LlmProfileSnapshot {
+    pub model: String,
+    pub base_url: Option<String>,
+    pub reasoning_effort: String,
+    pub max_output_tokens: Option<u32>,
+    pub temperature: Option<f32>,
+    pub api_key_configured: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LlmConfigSnapshot {
+    pub active_provider: String,
+    pub active_model: String,
+    pub base_url: Option<String>,
+    pub api_key_configured: bool,
+    pub reasoning_effort: String,
+    pub profiles: HashMap<String, LlmProfileSnapshot>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitConfigSnapshot {
+    pub remote: String,
+    pub branch: String,
+    pub commit_message_template: String,
+    pub ssh_key_configured: bool,
+    pub is_git_repo: bool,
+    pub auto_commit_interval_minutes: u32,
+    pub auto_push_interval_minutes: u32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchConfigSnapshot {
+    pub primary_engine: String,
+    pub google_cse_id_configured: bool,
+    pub duckduckgo_available: bool,
+    pub providers_configured: HashMap<String, bool>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnvironmentConfigSnapshot {
+    pub workspace_path: String,
+    pub app_data_dir: String,
+    pub project_id: String,
+    pub language: String,
+    pub theme: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VisionConfigSnapshot {
+    pub enabled: bool,
+    pub provider: String,
+    pub model: String,
+    pub base_url: Option<String>,
+    pub api_key_configured: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageGenConfigSnapshot {
+    pub provider: String,
+    pub model: String,
+    pub size: String,
+    pub quality: String,
+    pub api_key_configured: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FeaturesConfigSnapshot {
+    pub science_enabled: bool,
+    pub solvers_enabled: bool,
+    pub max_tool_rounds: u32,
+    pub reflection_before_save: bool,
+    pub vision: VisionConfigSnapshot,
+    pub image_generation: ImageGenConfigSnapshot,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppConfigSnapshot {
+    pub schema_version: u8,
+    pub captured_at: String,
+    pub llm: LlmConfigSnapshot,
+    pub git: GitConfigSnapshot,
+    pub search: SearchConfigSnapshot,
+    pub environment: EnvironmentConfigSnapshot,
+    pub features: FeaturesConfigSnapshot,
 }
 
 #[derive(Clone)]
@@ -415,6 +512,119 @@ pub async fn state_snapshot(
         },
         ui,
         supported_actions: action_names(),
+    }))
+}
+
+pub async fn app_config_snapshot(
+    State(host): State<HostState>,
+) -> Result<Json<AppConfigSnapshot>, (StatusCode, String)> {
+    let state = host.app.state::<AppState>();
+    let config = state
+        .config
+        .read()
+        .map_err(|error| internal_error(error.to_string()))?
+        .clone();
+    let vault = state
+        .vault
+        .lock()
+        .map_err(|error| internal_error(error.to_string()))?;
+    let workspace_path = vault.fs.notes_dir.clone();
+    let is_git_repo = workspace_path.join(".git").exists();
+    let app_data_dir = state.app_data_dir.to_string_lossy().to_string();
+    let project_id = vault.id.clone();
+
+    let active_provider = config.llm.provider.clone();
+    let active_key_configured = config.api_key_providers.contains(&active_provider);
+
+    let active_profile = config.llm_profiles.get(&active_provider);
+    let reasoning_effort = active_profile
+        .map(|p| p.reasoning_effort.clone())
+        .unwrap_or_else(inknote_core::config::default_reasoning_effort);
+
+    let mut profiles = HashMap::new();
+    for (name, p) in &config.llm_profiles {
+        profiles.insert(
+            name.clone(),
+            LlmProfileSnapshot {
+                model: p.model.clone(),
+                base_url: p.base_url.clone(),
+                reasoning_effort: p.reasoning_effort.clone(),
+                max_output_tokens: p.max_output_tokens,
+                temperature: p.temperature,
+                api_key_configured: config.api_key_providers.contains(name),
+            },
+        );
+    }
+
+    let mut search_providers = HashMap::new();
+    for sp in [
+        "tavily",
+        "serper",
+        "google",
+        "bing",
+        "github",
+        "openalex",
+        "semantic_scholar",
+    ] {
+        search_providers.insert(sp.to_string(), config.api_key_providers.contains(sp));
+    }
+
+    let vision_key_configured = config.api_key_providers.contains(&config.vision.provider);
+    let image_key_configured = config.api_key_providers.contains(&config.image_generation.provider);
+
+    Ok(Json(AppConfigSnapshot {
+        schema_version: SCHEMA_VERSION,
+        captured_at: iso(Utc::now()),
+        llm: LlmConfigSnapshot {
+            active_provider: active_provider.clone(),
+            active_model: config.llm.model.clone(),
+            base_url: config.llm.base_url.clone(),
+            api_key_configured: active_key_configured,
+            reasoning_effort,
+            profiles,
+        },
+        git: GitConfigSnapshot {
+            remote: config.git.remote.clone(),
+            branch: config.git.branch.clone(),
+            commit_message_template: config.git.commit_message_template.clone(),
+            ssh_key_configured: config.git.ssh_key_path.is_some(),
+            is_git_repo,
+            auto_commit_interval_minutes: config.auto_commit_interval_minutes,
+            auto_push_interval_minutes: config.auto_push_interval_minutes,
+        },
+        search: SearchConfigSnapshot {
+            primary_engine: config.search.engine.clone(),
+            google_cse_id_configured: !config.search.google_cse_id.is_empty(),
+            duckduckgo_available: true,
+            providers_configured: search_providers,
+        },
+        environment: EnvironmentConfigSnapshot {
+            workspace_path: workspace_path.to_string_lossy().to_string(),
+            app_data_dir,
+            project_id,
+            language: config.language.clone(),
+            theme: config.theme.clone(),
+        },
+        features: FeaturesConfigSnapshot {
+            science_enabled: config.science_enabled,
+            solvers_enabled: config.solvers_enabled,
+            max_tool_rounds: config.max_tool_rounds,
+            reflection_before_save: config.reflection_before_save,
+            vision: VisionConfigSnapshot {
+                enabled: config.vision.enabled,
+                provider: config.vision.provider.clone(),
+                model: config.vision.model.clone(),
+                base_url: config.vision.base_url.clone(),
+                api_key_configured: vision_key_configured,
+            },
+            image_generation: ImageGenConfigSnapshot {
+                provider: config.image_generation.provider.clone(),
+                model: config.image_generation.model.clone(),
+                size: config.image_generation.size.clone(),
+                quality: config.image_generation.quality.clone(),
+                api_key_configured: image_key_configured,
+            },
+        },
     }))
 }
 
@@ -910,5 +1120,69 @@ mod tests {
             .unwrap()
             .to_lowercase()
             .contains("readme.md"));
+    }
+
+    #[test]
+    fn config_snapshot_has_no_secrets() {
+        let snapshot = AppConfigSnapshot {
+            schema_version: SCHEMA_VERSION,
+            captured_at: iso(Utc::now()),
+            llm: LlmConfigSnapshot {
+                active_provider: "anthropic".to_string(),
+                active_model: "claude-sonnet-4-6".to_string(),
+                base_url: None,
+                api_key_configured: true,
+                reasoning_effort: "provider_default".to_string(),
+                profiles: HashMap::new(),
+            },
+            git: GitConfigSnapshot {
+                remote: "https://github.com/user/repo.git".to_string(),
+                branch: "main".to_string(),
+                commit_message_template: "feat: update".to_string(),
+                ssh_key_configured: false,
+                is_git_repo: true,
+                auto_commit_interval_minutes: 0,
+                auto_push_interval_minutes: 30,
+            },
+            search: SearchConfigSnapshot {
+                primary_engine: "duckduckgo".to_string(),
+                google_cse_id_configured: false,
+                duckduckgo_available: true,
+                providers_configured: HashMap::new(),
+            },
+            environment: EnvironmentConfigSnapshot {
+                workspace_path: "/test/workspace".to_string(),
+                app_data_dir: "/test/.trilobite".to_string(),
+                project_id: "test-proj".to_string(),
+                language: "zh-CN".to_string(),
+                theme: "system".to_string(),
+            },
+            features: FeaturesConfigSnapshot {
+                science_enabled: false,
+                solvers_enabled: false,
+                max_tool_rounds: 24,
+                reflection_before_save: true,
+                vision: VisionConfigSnapshot {
+                    enabled: false,
+                    provider: "gemini".to_string(),
+                    model: "gemini-2.5-flash".to_string(),
+                    base_url: None,
+                    api_key_configured: false,
+                },
+                image_generation: ImageGenConfigSnapshot {
+                    provider: "gemini".to_string(),
+                    model: "gemini-3.1-flash-image".to_string(),
+                    size: "1K".to_string(),
+                    quality: "auto".to_string(),
+                    api_key_configured: false,
+                },
+            },
+        };
+        let raw = serde_json::to_string(&snapshot).unwrap().to_lowercase();
+        for forbidden in ["bearer", "secret", "password", "sk-", "keychain"] {
+            assert!(!raw.contains(forbidden), "config snapshot leaked {forbidden}");
+        }
+        assert!(raw.contains("apikeyconfigured"));
+        assert!(raw.contains("isgitrepo"));
     }
 }
