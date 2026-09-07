@@ -50,7 +50,7 @@ export function SettingsGitTab() {
   const [savedCredKind, setSavedCredKind] = useState<CredKind>("");
   const [credDirty, setCredDirty] = useState(false);
 
-  const [autoCommitMin, setAutoCommitMin] = useState(10);
+  const [autoCommitMin, setAutoCommitMin] = useState(0);
   const [autoPushMin, setAutoPushMin] = useState(30);
   const [savingTimer, setSavingTimer] = useState(false);
   const [timerSaved, setTimerSaved] = useState(false);
@@ -65,7 +65,7 @@ export function SettingsGitTab() {
     });
     api.getConfig().then((c) => {
       setBranch(c.git?.branch ?? "main");
-      setAutoCommitMin(c.auto_commit_interval_minutes ?? 10);
+      setAutoCommitMin(c.auto_commit_interval_minutes ?? 0);
       setAutoPushMin(c.auto_push_interval_minutes ?? 30);
     });
     api.gitGetCredKind()

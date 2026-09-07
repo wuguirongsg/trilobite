@@ -55,16 +55,6 @@ pub async fn ingest_url(
     // 8. 写入文件
     vault.fs.write_note(&note).map_err(|e| e.to_string())?;
 
-    // 9. Git commit
-    let msg = format!(
-        "feat: add note \"{}\" from webpage",
-        note.front_matter.title
-    );
-    vault
-        .git
-        .auto_commit(&abs_path, &msg)
-        .map_err(|e| e.to_string())?;
-
     Ok(note)
 }
 

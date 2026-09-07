@@ -151,7 +151,7 @@ def create_note(
     source:  来源说明，如原始 URL 或文件名（可选）
     folder:  保存到 vault 内的子目录（可选，默认根目录）
 
-    调用成功后，vault 中会出现对应 .md 文件，并自动完成 git commit 和索引更新。
+    调用成功后，vault 中会出现对应 .md 文件，并自动完成索引更新。
     """
     try:
         from inknote_agent.memory.pre_save_reflect import pre_save_check

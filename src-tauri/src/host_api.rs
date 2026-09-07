@@ -2,7 +2,6 @@
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
-use std::path::Path;
 use std::sync::Arc;
 
 use axum::extract::State;
@@ -150,18 +149,7 @@ async fn draft_save(
     Json(input): Json<NoteInput>,
 ) -> Result<Json<SaveNoteResponse>, (StatusCode, String)> {
     let state = host.app.state::<AppState>();
-    let title = input.front_matter.title.clone();
-    let is_new = input.id.is_empty();
     let saved = persist_note_from_input(&state, input).map_err(internal_err)?;
-
-    let vault = state.vault.lock().map_err(|e| internal_err(e.to_string()))?;
-    let commit_msg = if is_new {
-        format!("agent: create note \"{title}\"")
-    } else {
-        format!("agent: update note \"{title}\"")
-    };
-    let _ = vault.git.auto_commit(&saved.path, &commit_msg);
-    drop(vault);
 
     let _ = host.app.emit("inknote:notes-changed", ());
     Ok(Json(SaveNoteResponse {
@@ -271,11 +259,6 @@ async fn apply_note_body_draft(
     )
     .map_err(internal_err)?;
 
-    let vault = state.vault.lock().map_err(|e| internal_err(e.to_string()))?;
-    let _ = vault
-        .git
-        .auto_commit(&saved.path, &format!("agent: apply note operation to \"{}\"", saved.front_matter.title));
-    drop(vault);
     let revision = file_revision(&saved.path).map_err(internal_err)?;
     let _ = host.app.emit("inknote:notes-changed", ());
 
@@ -292,14 +275,7 @@ async fn draft_handwriting(
     Json(input): Json<HandwritingDraftInput>,
 ) -> Result<Json<AgentDraftResponse>, (StatusCode, String)> {
     let state = host.app.state::<AppState>();
-    let title = input.title.clone();
-    let (saved, commit_paths) = create_handwriting_draft(&state, input).map_err(internal_err)?;
-
-    let vault = state.vault.lock().map_err(|e| internal_err(e.to_string()))?;
-    let refs: Vec<&Path> = commit_paths.iter().map(|p| p.as_path()).collect();
-    let msg = format!("agent: create handwriting note \"{title}\"");
-    let _ = vault.git.auto_commit_paths(&refs, &msg);
-    drop(vault);
+    let (saved, _commit_paths) = create_handwriting_draft(&state, input).map_err(internal_err)?;
 
     let _ = host.app.emit("inknote:notes-changed", ());
     Ok(Json(AgentDraftResponse {

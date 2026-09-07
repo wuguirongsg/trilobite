@@ -51,7 +51,7 @@ fn default_theme() -> String {
     "system".into()
 }
 fn default_auto_commit_interval() -> u32 {
-    10
+    0
 }
 fn default_auto_push_interval() -> u32 {
     30
@@ -205,7 +205,7 @@ impl Default for AppConfig {
             theme: "system".into(),
             auto_push: false,
             push_interval_minutes: 30,
-            auto_commit_interval_minutes: 10,
+            auto_commit_interval_minutes: 0,
             auto_push_interval_minutes: 30,
             git: GitConfig {
                 remote: "origin".into(),

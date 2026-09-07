@@ -497,52 +497,16 @@ pub fn git_log(limit: Option<usize>, offset: Option<usize>, state: State<'_, App
 // ──────────────────────────────────────────────────────────────
 
 pub fn spawn_git_timers(app_handle: tauri::AppHandle) {
-    // — 自动提交 timer —
-    let handle1 = app_handle.clone();
-    tauri::async_runtime::spawn(async move {
-        // 首次等待 1 分钟后才开始（避免启动时立即触发）
-        tokio::time::sleep(std::time::Duration::from_secs(60)).await;
-        loop {
-            let interval_min = {
-                use tauri::Manager;
-                let state = handle1.state::<AppState>();
-                let cfg = state.config.read().unwrap();
-                cfg.auto_commit_interval_minutes
-            };
-            if interval_min == 0 {
-                tokio::time::sleep(std::time::Duration::from_secs(60)).await;
-                continue;
-            }
-            tokio::time::sleep(std::time::Duration::from_secs(interval_min as u64 * 60)).await;
-
-            use tauri::{Emitter, Manager};
-            let committed = {
-                let state = handle1.state::<AppState>();
-                let vault = state.vault.lock().unwrap();
-                if let Some(workdir) = vault.git.workdir() {
-                    let msg = format!("auto-save at {}", Local::now().format("%Y-%m-%d %H:%M:%S"));
-                    match vault.git.commit_all(&workdir, &msg) {
-                        Ok(_) => true,
-                        Err(e) => { tracing::warn!("auto-commit failed: {e}"); false }
-                    }
-                } else {
-                    false
-                }
-            };
-            if committed {
-                let _ = handle1.emit("inknote:git-committed", ());
-            }
-        }
-    });
+    // 自动提交 timer 已移除：项目不再在后台自动提交 Git，交由智能体显式控制或用户手动提交。
 
     // — 自动推送 timer —
-    let handle2 = app_handle;
+    let handle = app_handle;
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(std::time::Duration::from_secs(120)).await;
         loop {
             let (interval_min, remote, branch, remote_url, workdir) = {
                 use tauri::Manager;
-                let state = handle2.state::<AppState>();
+                let state = handle.state::<AppState>();
                 let cfg = state.config.read().unwrap();
                 let remote = cfg.git.remote.clone();
                 let r = (
@@ -569,7 +533,7 @@ pub fn spawn_git_timers(app_handle: tauri::AppHandle) {
                 }
                 _ => None,
             };
-            let state = handle2.state::<AppState>();
+            let state = handle.state::<AppState>();
             let vault = state.vault.lock().unwrap();
             if !vault.git.list_remotes().is_empty() {
                 if let Err(e) = vault.git.push_with_cred(&remote, &branch, cred.as_ref()) {
