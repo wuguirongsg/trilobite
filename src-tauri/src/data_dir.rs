@@ -167,7 +167,12 @@ pub fn resolve_logical_inknote(
 }
 
 fn map_logical_to_project(relative: &str) -> PathBuf {
-    let path = relative.trim_start_matches('/');
+    let normalized = relative.replace('\\', "/");
+    let trimmed = normalized.trim_start_matches('/');
+    let path = match trimmed.find(".inknote/") {
+        Some(idx) => &trimmed[idx..],
+        None => trimmed,
+    };
     if let Some(rest) = path.strip_prefix(".inknote/agent-scratch/") {
         return PathBuf::from("scratch").join(rest);
     }
@@ -341,6 +346,14 @@ mod tests {
 
         let resolved = resolve_logical_inknote(&vault, &project, ".inknote/assets/x.png");
         assert_eq!(resolved, project.join("assets").join("x.png"));
+
+        let nested = resolve_logical_inknote(
+            &vault,
+            &project,
+            "../../.inknote/assets/x.png",
+        );
+        assert_eq!(nested, project.join("assets").join("x.png"));
+
         fs::remove_dir_all(root).unwrap();
     }
 }

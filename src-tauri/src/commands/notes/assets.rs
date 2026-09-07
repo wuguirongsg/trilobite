@@ -380,6 +380,12 @@ fn resolve_resource_absolute(
     relative_path: &str,
 ) -> Result<PathBuf, String> {
     let cleaned = relative_path.replace('\\', "/");
+    if Path::new(&cleaned).is_absolute() {
+        let absolute = PathBuf::from(&cleaned);
+        if absolute.is_file() {
+            return Ok(absolute);
+        }
+    }
     if cleaned.contains(".inknote/") {
         let mapped =
             crate::data_dir::resolve_logical_inknote(vault_dir, project_data, &cleaned);

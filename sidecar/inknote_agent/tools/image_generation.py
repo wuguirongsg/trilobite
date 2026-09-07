@@ -242,7 +242,26 @@ def _openai_compatible_generate(
     raise ValueError(f"{provider_label} 图片生成接口未返回 b64_json 或 url")
 
 
-def _dashscope_size_for(aspect_ratio: str) -> str:
+_ALIYUN_LEGACY_ENDPOINT = (
+    "https://dashscope.aliyuncs.com/api/v1/services/aigc/text2image/image-synthesis"
+)
+_ALIYUN_WAN26_ASYNC_ENDPOINT = (
+    "https://dashscope.aliyuncs.com/api/v1/services/aigc/image-generation/generation"
+)
+
+
+def _is_wan26_model(model: str) -> bool:
+    return model.strip().lower().startswith("wan2.6")
+
+
+def _dashscope_size_for(aspect_ratio: str, model: str = "") -> str:
+    if _is_wan26_model(model):
+        return {
+            "16:9": "1696*960",
+            "4:3": "1472*1104",
+            "9:16": "960*1696",
+            "3:4": "1104*1472",
+        }.get(aspect_ratio, "1280*1280")
     if aspect_ratio in ("16:9", "4:3"):
         return "1280*720"
     if aspect_ratio in ("9:16", "3:4"):
@@ -257,34 +276,99 @@ def _dashscope_task_base(endpoint: str) -> str:
     return endpoint.rstrip("/") + "/tasks"
 
 
+def _aliyun_rewrite_endpoint(configured: str, model: str) -> str:
+    url = (configured or "").strip().rstrip("/")
+    if _is_wan26_model(model):
+        if not url:
+            return _ALIYUN_WAN26_ASYNC_ENDPOINT
+        if "text2image/image-synthesis" in url:
+            return url.replace("text2image/image-synthesis", "image-generation/generation")
+        return url
+    return url or _ALIYUN_LEGACY_ENDPOINT
+
+
+def _aliyun_prepare_request(
+    *,
+    model: str,
+    configured_endpoint: str,
+    prompt: str,
+    aspect_ratio: str,
+) -> tuple[str, dict[str, Any], bool]:
+    endpoint = _aliyun_rewrite_endpoint(configured_endpoint, model)
+    size = _dashscope_size_for(aspect_ratio, model)
+    async_mode = "multimodal-generation" not in endpoint
+    if _is_wan26_model(model):
+        payload: dict[str, Any] = {
+            "model": model,
+            "input": {
+                "messages": [
+                    {"role": "user", "content": [{"text": prompt}]},
+                ]
+            },
+            "parameters": {"size": size, "n": 1},
+        }
+    else:
+        payload = {
+            "model": model,
+            "input": {"prompt": prompt},
+            "parameters": {"size": size, "n": 1},
+        }
+    return endpoint, payload, async_mode
+
+
+def _aliyun_result_url(output: dict[str, Any]) -> str | None:
+    results = output.get("results") or output.get("result") or []
+    if isinstance(results, dict):
+        results = [results]
+    if isinstance(results, list):
+        for item in results:
+            if isinstance(item, dict) and item.get("url"):
+                return str(item["url"])
+    for choice in output.get("choices") or []:
+        if not isinstance(choice, dict):
+            continue
+        content = ((choice.get("message") or {}).get("content")) or []
+        if isinstance(content, dict):
+            content = [content]
+        for part in content:
+            if not isinstance(part, dict):
+                continue
+            if part.get("image"):
+                return str(part["image"])
+            if part.get("url"):
+                return str(part["url"])
+    return None
+
+
 def _aliyun_generate(prompt: str, aspect_ratio: str, settings: AgentSettings) -> tuple[bytes, str]:
     api_key = settings.inknote_image_api_key.strip()
     if not api_key:
         raise ValueError("尚未保存阿里云 API Key")
 
-    endpoint = (
-        settings.inknote_image_base_url
-        or "https://dashscope.aliyuncs.com/api/v1/services/aigc/text2image/image-synthesis"
-    ).rstrip("/")
     model = settings.inknote_image_model or "wanx2.1-t2i-turbo"
-    response = requests.post(
-        endpoint,
-        headers={
-            "Authorization": f"Bearer {api_key}",
-            "Content-Type": "application/json",
-            "X-DashScope-Async": "enable",
-        },
-        json={
-            "model": model,
-            "input": {"prompt": prompt},
-            "parameters": {"size": _dashscope_size_for(aspect_ratio), "n": 1},
-        },
-        timeout=60,
+    endpoint, payload, async_mode = _aliyun_prepare_request(
+        model=model,
+        configured_endpoint=settings.inknote_image_base_url,
+        prompt=prompt,
+        aspect_ratio=aspect_ratio,
     )
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+    }
+    if async_mode:
+        headers["X-DashScope-Async"] = "enable"
+    response = requests.post(endpoint, headers=headers, json=payload, timeout=60)
     if response.status_code >= 400:
         detail = response.text[:500]
         raise ValueError(f"阿里云图片任务创建失败：HTTP {response.status_code} {detail}")
     data = response.json()
+    if not async_mode:
+        url = _aliyun_result_url(data.get("output") or data)
+        if not url:
+            raise ValueError("阿里云图片生成接口未返回图片 URL")
+        return _download_url(url)
+
     task_id = (data.get("output") or {}).get("task_id") or data.get("task_id")
     if not task_id:
         raise ValueError("阿里云图片生成接口未返回 task_id")
@@ -300,9 +384,7 @@ def _aliyun_generate(prompt: str, aspect_ratio: str, settings: AgentSettings) ->
         output = payload.get("output") or {}
         status = str(output.get("task_status") or output.get("status") or "").upper()
         if status in ("SUCCEEDED", "SUCCESS"):
-            results = output.get("results") or output.get("result") or []
-            first = results[0] if isinstance(results, list) and results else results
-            url = first.get("url") if isinstance(first, dict) else None
+            url = _aliyun_result_url(output)
             if not url:
                 raise ValueError("阿里云图片任务成功但未返回图片 URL")
             return _download_url(url)
