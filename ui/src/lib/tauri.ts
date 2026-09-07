@@ -221,6 +221,21 @@ export const api = {
     invoke<void>("write_workspace_file", { path, content }),
   resolveWorkspacePath: (path: string) =>
     invoke<string>("resolve_workspace_path", { path }),
+  ackAppAction: (input: {
+    actionId: string;
+    status: string;
+    code: string;
+    summary: string;
+    result?: Record<string, unknown>;
+  }) => invoke<unknown>("ack_app_action", { input }),
+  listPendingAppActions: () => invoke<unknown[]>("list_pending_app_actions"),
+  reportAppUiState: (snapshot: {
+    bridgeConnected: boolean;
+    view: string | null;
+    currentFile: string | null;
+    pendingUnsavedDecision: boolean | null;
+    settingsTab: string | null;
+  }) => invoke<void>("report_app_ui_state", { snapshot }),
 
   openVaultResource: (relativePath: string, noteId?: string, draftFolder?: string) =>
     invoke<void>("open_vault_resource", { relativePath, noteId, draftFolder }),

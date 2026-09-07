@@ -30,7 +30,16 @@ def test_core_contains_file_tools_and_load_tool_pack():
     data = build_tools_catalog()
     core = next(g for g in data["groups"] if g["id"] == "core")
     names = {t["name"] for t in core["tools"]}
-    for name in ("list_dir", "read_file", "search_files", "write_file", "edit_file"):
+    for name in (
+        "list_dir",
+        "read_file",
+        "search_files",
+        "write_file",
+        "edit_file",
+        "get_app_state",
+        "open_workspace_file",
+        "open_settings_tab",
+    ):
         assert name in names
     for gone in (
         "list_notes",

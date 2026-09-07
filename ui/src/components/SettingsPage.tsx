@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import {
   BookOpen,
   Brain,
@@ -16,6 +16,7 @@ import {
   Sparkles,
   Wrench,
 } from "lucide-react";
+import { useUiStore } from "../stores/uiStore";
 import { useT, type I18nKey } from "../i18n";
 import { SettingsLlmTab } from "./settings/SettingsLlmTab";
 import { SettingsVaultTab } from "./settings/SettingsVaultTab";
@@ -62,7 +63,15 @@ function readTabFromUrl(): TabId {
 
 export default function SettingsPage() {
   const t = useT();
-  const [active, setActive] = useState<TabId>(readTabFromUrl);
+  const active = useUiStore((state) => state.settingsTab) as TabId;
+  const setActive = useUiStore((state) => state.setSettingsTab);
+
+  useEffect(() => {
+    const fromUrl = readTabFromUrl();
+    if (fromUrl !== "llm" && useUiStore.getState().settingsTab === "llm") {
+      setActive(fromUrl);
+    }
+  }, [setActive]);
 
   useEffect(() => {
     const url = new URL(window.location.href);

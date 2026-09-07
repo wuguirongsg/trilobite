@@ -484,10 +484,7 @@ pub async fn start(app: AppHandle) -> Result<(u16, String), String> {
         *state.host_token.lock().map_err(|e| e.to_string())? = Some(token.clone());
     }
 
-    let app_control = {
-        let state = app.state::<AppState>();
-        crate::app_control::AppControlStore::open(state.open_db()?)?
-    };
+    let app_control = app.state::<AppState>().app_control.clone();
     let host_state = HostState {
         app: app.clone(),
         token: token.clone(),

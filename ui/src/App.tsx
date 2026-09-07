@@ -16,6 +16,7 @@ import ProjectsPage from "./components/ProjectsPage";
 import SearchPanel from "./components/SearchPanel";
 import { FileWorkspace } from "./components/workspace/FileWorkspace";
 import SettingsPage from "./components/SettingsPage";
+import { startAppActionBridge } from "./lib/appActions";
 import AppTitleBar from "./components/AppTitleBar";
 import Sidebar from "./components/Sidebar";
 import TopBar from "./components/TopBar";
@@ -121,7 +122,11 @@ function MainApp() {
     const id = setInterval(refreshGitStatus, 30_000);
     // 迁移旧 localStorage 对话历史到 vault 文件系统，然后加载索引缓存
     void migrateFromLocalStorage().then(() => refreshConvIndex());
-    return () => clearInterval(id);
+    const stopBridge = startAppActionBridge();
+    return () => {
+      clearInterval(id);
+      stopBridge();
+    };
   }, []);
 
   // 全局链接路由：本地笔记在应用内打开，外部链接用系统浏览器

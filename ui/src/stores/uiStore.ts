@@ -35,6 +35,7 @@ interface UiStore {
   sidebarPinned: boolean;
   agentPanelOpen: boolean;
   agentPanelMode: AgentPanelMode;
+  settingsTab: string;
   rightPanelOpen: boolean;
   rightPanelMode: RightPanelMode;
   gitStatus: GitStatus | null;
@@ -59,6 +60,7 @@ interface UiStore {
   openAgentPanel: () => void;
   openAutonomyPanel: () => void;
   setAgentPanelMode: (mode: AgentPanelMode) => void;
+  setSettingsTab: (tab: string) => void;
   toggleSidebarPinned: () => void;
   toggleAgentPanel: () => void;
   toggleRightPanel: () => void;
@@ -94,6 +96,7 @@ export const useUiStore = create<UiStore>((set, get) => ({
   sidebarPinned: localStorage.getItem("inknote-sidebar-pinned") !== "false",
   agentPanelOpen: false,
   agentPanelMode: "chat",
+  settingsTab: "llm",
   rightPanelOpen: false,
   rightPanelMode: "outline",
   gitStatus: null,
@@ -221,6 +224,7 @@ export const useUiStore = create<UiStore>((set, get) => ({
   openAgentPanel: () => set({ agentPanelOpen: true }),
   openAutonomyPanel: () => set({ agentPanelOpen: true, agentPanelMode: "autonomy" }),
   setAgentPanelMode: (mode) => set({ agentPanelMode: mode }),
+  setSettingsTab: (tab) => set({ settingsTab: tab }),
   toggleSidebarPinned: () => set((state) => {
     const sidebarPinned = !state.sidebarPinned;
     localStorage.setItem("inknote-sidebar-pinned", String(sidebarPinned));

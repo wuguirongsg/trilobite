@@ -1,0 +1,189 @@
+import { api } from "./tauri";
+import {
+  parseAppAction,
+  type ActionStatus,
+  type AppAction,
+  type ReceiptCode,
+} from "./appControl";
+import { useFileStore } from "../stores/fileStore";
+import { useUiStore, type AppView } from "../stores/uiStore";
+
+export interface ActionOutcome {
+  status: Exclude<ActionStatus, "accepted">;
+  code: ReceiptCode;
+  summary: string;
+  result?: Record<string, unknown>;
+}
+
+const VIEWS = new Set<AppView>([
+  "workspace",
+  "gallery",
+  "projects",
+  "agent",
+  "capture",
+  "git",
+  "settings",
+]);
+
+function outcome(
+  status: ActionOutcome["status"],
+  code: ReceiptCode,
+  summary: string,
+  result?: Record<string, unknown>,
+): ActionOutcome {
+  return { status, code, summary, result };
+}
+
+function wouldLeaveWorkspace(nextView: string | undefined): boolean {
+  const ui = useUiStore.getState();
+  return ui.view === "workspace" && nextView !== "workspace";
+}
+
+function dirtyBlocksNavigation(): boolean {
+  return useFileStore.getState().dirty;
+}
+
+export async function executeAppAction(action: AppAction): Promise<ActionOutcome> {
+  if (action.origin !== "user_delegated" || action.visibility !== "foreground") {
+    return outcome(
+      "rejected",
+      "policy_denied",
+      "background actions cannot take the foreground",
+    );
+  }
+
+  switch (action.actionType) {
+    case "navigation.open_view": {
+      const view = String(action.args.view ?? "");
+      if (!VIEWS.has(view as AppView)) {
+        return outcome("rejected", "invalid_args", "view is not registered");
+      }
+      if (wouldLeaveWorkspace(view) && dirtyBlocksNavigation()) {
+        return outcome(
+          "needs_user",
+          "dirty_document",
+          "unsaved file changes must be saved or discarded first",
+        );
+      }
+      await useUiStore.getState().setView(view as AppView);
+      return outcome("completed", "ok", `opened view ${view}`, { view });
+    }
+    case "workspace.open_file": {
+      const path = String(action.args.path ?? "");
+      const current = useFileStore.getState().current?.relativePath;
+      if (current !== path && dirtyBlocksNavigation()) {
+        return outcome(
+          "needs_user",
+          "dirty_document",
+          "unsaved file changes must be saved or discarded first",
+        );
+      }
+      const opened = await useFileStore.getState().openFile(path);
+      if (!opened) {
+        return outcome(
+          "failed",
+          "not_found",
+          useFileStore.getState().openError || "file could not be opened",
+        );
+      }
+      await useUiStore.getState().setView("workspace");
+      return outcome("completed", "ok", `opened ${path}`, {
+        path,
+        line: action.args.line,
+      });
+    }
+    case "settings.open_tab": {
+      const tab = String(action.args.tab ?? "");
+      if (wouldLeaveWorkspace("settings") && dirtyBlocksNavigation()) {
+        return outcome(
+          "needs_user",
+          "dirty_document",
+          "unsaved file changes must be saved or discarded first",
+        );
+      }
+      useUiStore.getState().setSettingsTab(tab);
+      await useUiStore.getState().setView("settings");
+      return outcome("completed", "ok", `opened settings tab ${tab}`, { tab });
+    }
+    case "autonomy.open_panel": {
+      useUiStore.getState().openAutonomyPanel();
+      return outcome("completed", "ok", "opened autonomy panel");
+    }
+    default:
+      return outcome("rejected", "policy_denied", "action type is not registered");
+  }
+}
+
+export function currentUiSnapshot() {
+  const ui = useUiStore.getState();
+  const files = useFileStore.getState();
+  return {
+    bridgeConnected: true,
+    view: ui.view,
+    currentFile: files.current?.relativePath ?? null,
+    pendingUnsavedDecision: Boolean(files.pendingLeave) || files.dirty,
+    settingsTab: ui.settingsTab,
+  };
+}
+
+async function acknowledge(actionId: string, result: ActionOutcome): Promise<void> {
+  await api.ackAppAction({
+    actionId,
+    status: result.status,
+    code: result.code,
+    summary: result.summary,
+    result: result.result,
+  });
+}
+
+async function handleAction(raw: unknown, seen: Set<string>): Promise<void> {
+  const action = parseAppAction(raw);
+  if (seen.has(action.id)) return;
+  seen.add(action.id);
+  const result = await executeAppAction(action);
+  await acknowledge(action.id, result);
+}
+
+export function startAppActionBridge(): () => void {
+  if (!("__TAURI_INTERNALS__" in window)) {
+    return () => {};
+  }
+
+  let stopped = false;
+  const seen = new Set<string>();
+  const unsubs = [
+    useUiStore.subscribe(() => {
+      void api.reportAppUiState(currentUiSnapshot()).catch(() => undefined);
+    }),
+    useFileStore.subscribe(() => {
+      void api.reportAppUiState(currentUiSnapshot()).catch(() => undefined);
+    }),
+  ];
+
+  void api.reportAppUiState(currentUiSnapshot()).catch(() => undefined);
+  void api
+    .listPendingAppActions()
+    .then(async (pending) => {
+      for (const action of pending) {
+        if (stopped) return;
+        await handleAction(action, seen);
+      }
+    })
+    .catch(() => undefined);
+
+  let unlisten: (() => void) | undefined;
+  void import("@tauri-apps/api/event").then(({ listen }) => {
+    if (stopped) return;
+    void listen<AppAction>("inknote:app-action", (event) => {
+      void handleAction(event.payload, seen);
+    }).then((fn) => {
+      unlisten = fn;
+    });
+  });
+
+  return () => {
+    stopped = true;
+    unlisten?.();
+    unsubs.forEach((unsub) => unsub());
+  };
+}

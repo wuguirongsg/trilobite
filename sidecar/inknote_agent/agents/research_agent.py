@@ -230,6 +230,8 @@ _LIGHT_TOOL_NAMES = frozenset({
     "get_current_time", "calculator",
     "list_dir", "read_file", "search_files",
     "write_file", "edit_file", "web_search",
+    "get_app_state", "open_view", "open_workspace_file",
+    "open_settings_tab", "open_autonomy_panel",
     "remember", "recall",
     "shell_exec", "python_repl",
     "note_graph_status", "search_entities", "get_related_notes",
@@ -313,6 +315,14 @@ def _build_capability_guidance(tools: list) -> str:
             )
         else:
             lines.append("- **工作区文件**：定位并读取必要范围；当前只读或能力受限时不要声称已修改。")
+
+    if {"get_app_state", "open_workspace_file", "open_settings_tab", "open_view"} & names:
+        lines.append(
+            "- **应用内导航**：用户要求打开页面、工作区文件、设置栏目或自主面板时，"
+            "使用 get_app_state / open_view / open_workspace_file / open_settings_tab / "
+            "open_autonomy_panel，不要模拟点击。工具返回 needs_user 时表示有未保存内容，"
+            "不要当作已经打开。"
+        )
 
     research_tools = {
         "web_search",

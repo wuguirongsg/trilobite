@@ -13,7 +13,7 @@ use chrono::{DateTime, Duration, SecondsFormat, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use tauri::Manager;
+use tauri::{Emitter, Manager, State as TauriState};
 use uuid::Uuid;
 
 use crate::host_api::HostState;
@@ -154,7 +154,7 @@ pub struct RuntimeSnapshot {
 
 /// UI details remain unknown until the React bridge starts reporting state.
 /// Optional fields avoid manufacturing a false current view or dirty state.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UiSnapshot {
     pub bridge_connected: bool,
@@ -164,9 +164,22 @@ pub struct UiSnapshot {
     pub settings_tab: Option<String>,
 }
 
+impl Default for UiSnapshot {
+    fn default() -> Self {
+        Self {
+            bridge_connected: false,
+            view: None,
+            current_file: None,
+            pending_unsaved_decision: None,
+            settings_tab: None,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct AppControlStore {
     connection: Arc<Mutex<Connection>>,
+    ui: Arc<Mutex<UiSnapshot>>,
 }
 
 impl AppControlStore {
@@ -194,7 +207,37 @@ impl AppControlStore {
             .map_err(|error| format!("initialize app action store: {error}"))?;
         Ok(Self {
             connection: Arc::new(Mutex::new(connection)),
+            ui: Arc::new(Mutex::new(UiSnapshot::default())),
         })
+    }
+
+    pub fn set_ui(&self, snapshot: UiSnapshot) -> Result<(), String> {
+        *self.ui.lock().map_err(|error| error.to_string())? = snapshot;
+        Ok(())
+    }
+
+    pub fn ui_snapshot(&self) -> Result<UiSnapshot, String> {
+        Ok(self.ui.lock().map_err(|error| error.to_string())?.clone())
+    }
+
+    pub fn list_pending(&self) -> Result<Vec<AppAction>, String> {
+        let connection = self.connection.lock().map_err(|error| error.to_string())?;
+        let mut statement = connection
+            .prepare(
+                "SELECT request_json FROM app_actions
+                 WHERE status='accepted'
+                 ORDER BY created_at ASC",
+            )
+            .map_err(|error| error.to_string())?;
+        let rows = statement
+            .query_map([], |row| row.get::<_, String>(0))
+            .map_err(|error| error.to_string())?;
+        let mut actions = Vec::new();
+        for raw in rows {
+            let value = raw.map_err(|error| error.to_string())?;
+            actions.push(serde_json::from_str(&value).map_err(|error| error.to_string())?);
+        }
+        Ok(actions)
     }
 
     pub fn submit(
@@ -355,6 +398,10 @@ pub async fn state_snapshot(
         .lock()
         .map(|port| port.is_some())
         .unwrap_or(false);
+    let ui = host
+        .app_control
+        .ui_snapshot()
+        .map_err(internal_error)?;
     Ok(Json(AppStateSnapshot {
         schema_version: SCHEMA_VERSION,
         captured_at: iso(Utc::now()),
@@ -366,13 +413,7 @@ pub async fn state_snapshot(
             host_online: true,
             sidecar_online,
         },
-        ui: UiSnapshot {
-            bridge_connected: false,
-            view: None,
-            current_file: None,
-            pending_unsaved_decision: None,
-            settings_tab: None,
-        },
+        ui,
         supported_actions: action_names(),
     }))
 }
@@ -381,10 +422,14 @@ pub async fn submit_action(
     State(host): State<HostState>,
     Json(action): Json<AppAction>,
 ) -> Result<(StatusCode, Json<AppActionReceipt>), (StatusCode, String)> {
+    let dispatched = action.clone();
     let receipt = host
         .app_control
         .submit(action, Utc::now())
         .map_err(internal_error)?;
+    if receipt.status == ActionStatus::Accepted {
+        let _ = host.app.emit("inknote:app-action", dispatched);
+    }
     let status = match receipt.status {
         ActionStatus::Accepted => StatusCode::ACCEPTED,
         ActionStatus::Expired | ActionStatus::Rejected => StatusCode::BAD_REQUEST,
@@ -402,6 +447,49 @@ pub async fn get_action(
         .map_err(internal_error)?
         .map(Json)
         .ok_or((StatusCode::NOT_FOUND, "action not found".to_string()))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AckAppActionInput {
+    action_id: String,
+    status: ActionStatus,
+    code: ReceiptCode,
+    summary: String,
+    result: Option<Map<String, Value>>,
+}
+
+#[tauri::command]
+pub fn ack_app_action(
+    state: TauriState<'_, AppState>,
+    input: AckAppActionInput,
+) -> Result<AppActionReceipt, String> {
+    state
+        .app_control
+        .acknowledge(
+            &input.action_id,
+            input.status,
+            input.code,
+            input.summary,
+            input.result,
+            Utc::now(),
+        )?
+        .ok_or_else(|| "action not found".to_string())
+}
+
+#[tauri::command]
+pub fn list_pending_app_actions(state: TauriState<'_, AppState>) -> Result<Vec<AppAction>, String> {
+    state.app_control.list_pending()
+}
+
+#[tauri::command]
+pub fn report_app_ui_state(
+    state: TauriState<'_, AppState>,
+    snapshot: UiSnapshot,
+) -> Result<(), String> {
+    let mut next = snapshot;
+    next.bridge_connected = true;
+    state.app_control.set_ui(next)
 }
 
 fn validate_action(
@@ -778,5 +866,49 @@ mod tests {
         ] {
             assert!(!raw.contains(forbidden), "snapshot leaked {forbidden}");
         }
+    }
+
+    #[test]
+    fn pending_actions_are_listed_until_acked() {
+        let now = Utc::now();
+        let candidate = action("autonomy.open_panel", serde_json::json!({}), now);
+        let id = candidate.id.clone();
+        let store = store();
+        store.submit(candidate, now).unwrap();
+        let pending = store.list_pending().unwrap();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].id, id);
+        store
+            .acknowledge(
+                &id,
+                ActionStatus::Completed,
+                ReceiptCode::Ok,
+                "done",
+                None,
+                now,
+            )
+            .unwrap();
+        assert!(store.list_pending().unwrap().is_empty());
+    }
+
+    #[test]
+    fn ui_snapshot_can_be_reported_without_secrets() {
+        let store = store();
+        store
+            .set_ui(UiSnapshot {
+                bridge_connected: true,
+                view: Some("settings".to_string()),
+                current_file: Some("README.md".to_string()),
+                pending_unsaved_decision: Some(false),
+                settings_tab: Some("tools".to_string()),
+            })
+            .unwrap();
+        let snapshot = store.ui_snapshot().unwrap();
+        assert_eq!(snapshot.view.as_deref(), Some("settings"));
+        assert_eq!(snapshot.settings_tab.as_deref(), Some("tools"));
+        assert!(serde_json::to_string(&snapshot)
+            .unwrap()
+            .to_lowercase()
+            .contains("readme.md"));
     }
 }

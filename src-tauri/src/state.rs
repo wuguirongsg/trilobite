@@ -52,6 +52,8 @@ pub struct AppState {
     pub runtime_verifications: Mutex<HashSet<String>>,
     /// llama.cpp 进程唯一 owner；不允许 Python sidecar 或 UI 直接 spawn。
     pub local_ai: LocalAiSupervisor,
+    /// 应用动作协议：Host API 与 React Bridge 共享同一 store。
+    pub app_control: crate::app_control::AppControlStore,
 }
 
 impl AppState {
@@ -87,6 +89,10 @@ impl AppState {
             }
         }
 
+        let app_control = crate::app_control::AppControlStore::open(
+            crate::commands::projects::open_trilobite_db(&app_data_dir)?,
+        )?;
+
         Ok(AppState {
             vault: Mutex::new(vault),
             config: RwLock::new(config),
@@ -104,6 +110,7 @@ impl AppState {
             runtime_downloads: Mutex::new(HashMap::new()),
             runtime_verifications: Mutex::new(HashSet::new()),
             local_ai: LocalAiSupervisor::new()?,
+            app_control,
         })
     }
 

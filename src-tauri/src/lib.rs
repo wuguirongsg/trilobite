@@ -599,6 +599,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             show_quick_capture_window,
             hide_quick_capture_window,
+            crate::app_control::ack_app_action,
+            crate::app_control::list_pending_app_actions,
+            crate::app_control::report_app_ui_state,
             commands::notes::list_notes,
             commands::notes::get_note_link_graph,
             commands::notes::get_note,

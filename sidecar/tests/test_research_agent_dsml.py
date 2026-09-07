@@ -203,6 +203,7 @@ def test_capability_guidance_does_not_advertise_unbound_tools():
 
     assert "工作区文件" in guidance
     assert "数据处理" in guidance
+    assert "应用内导航" not in guidance
     assert "数据与科学分析" not in guidance
     assert "create_plan" not in guidance
     assert "run_deep_analysis" not in guidance

@@ -54,6 +54,13 @@ from inknote_agent.tools.documents import (
 )
 from inknote_agent.tools.database import DATABASE_TOOLS  # re-export for research_agent
 from inknote_agent.tools.files import edit_file, list_dir, read_file, search_files, write_file
+from inknote_agent.tools.app_control import (
+    get_app_state,
+    open_autonomy_panel,
+    open_settings_tab,
+    open_view,
+    open_workspace_file,
+)
 from inknote_agent.tools.memory_tools import MEMORY_TOOLS
 from inknote_agent.tools.graph_tools import GRAPH_FULL_EXTRA, GRAPH_LIGHT_TOOLS  # re-export
 from inknote_agent.tools.search import (
@@ -70,6 +77,11 @@ ALWAYS_ON_EXTRA: list[BaseTool] = [
     search_files,
     write_file,
     edit_file,
+    get_app_state,
+    open_view,
+    open_workspace_file,
+    open_settings_tab,
+    open_autonomy_panel,
     *MEMORY_TOOLS,
     # 文件读取
     fetch_webpage,

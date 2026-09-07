@@ -70,7 +70,7 @@
       "description": "用户委托的 L0 应用内控制：查询脱敏状态，打开页面、工作区文件、设置栏目和自主面板，使用 React Action Bridge 调用现有 store/service",
       "acceptance": "Agent 可打开当前项目 README 与指定设置栏目；后台来源不能抢占前台；未保存内容不会被自动丢弃；所有动作都有 Host 回执和审计",
       "depends_on": ["feat-app-control-contract"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-autonomy-scheduler",
