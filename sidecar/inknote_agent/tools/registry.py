@@ -1,7 +1,7 @@
 """工具注册表：按 allowlist 动态返回可选工具列表。
 
 内置工具（always-on，不可关闭）：
-  get_current_time, calculator, search_notes_semantic
+  get_current_time, calculator, search_workspace_semantic
   list_dir, read_file, search_files, write_file, edit_file
   fetch_webpage, read_pdf, read_word, read_excel, read_pptx, read_text
   web_search, search_arxiv, search_github, search_wikipedia

@@ -18,7 +18,7 @@
   materials/{project_id}/
   trilobite-autonomy/
   projects/{project_id}/
-    search-index/  databases/  history/  assets/
+    retrieval/     databases/  history/  assets/
     scratch/       memory/     traces/   skills/
     video-scripts/ annotations/
     onboarding-guide-initialized
@@ -44,7 +44,7 @@
 | `agent-scratch/` | `projects/{id}/scratch/` |
 | `agent-history/` | `projects/{id}/history/` |
 | `databases/` + `databases.json` | `projects/{id}/databases/` |
-| `search-index/` | `projects/{id}/search-index/` |
+| `search-index/` | 不搬（旧 Markdown 派生索引；按当前工作区重建） |
 | `skills/` | `projects/{id}/skills/` |
 | `video-scripts/` | `projects/{id}/video-scripts/` |
 | `annotations/` | `projects/{id}/annotations/` |
@@ -58,6 +58,16 @@
 ## 图谱
 
 下线工具包 `graph`、默认预加载和 GraphStore 落盘。HTTP `/graph/*` 返回空结果。源码可暂留，不再创建 `graphdb`。
+
+## 工作区检索投影
+
+全文与语义索引均是可重建投影，不属于用户工作区的权威数据：
+
+- Tantivy 全文索引：`projects/{id}/retrieval/lexical-v1/`
+- LanceDB 语义索引：`projects/{id}/retrieval/vector-v1/`
+- 索引 Markdown、常见源码与文本配置文件；跳过隐藏目录、依赖/构建目录、`.env*`、符号链接、超大文件和非 UTF-8 文件
+- 应用内写入即时增量更新；全文搜索时同步外部增删改，语义搜索时按 manifest 同步外部增删改
+- 搜索结果统一使用工作区相对路径，并由通用文件编辑器打开
 
 ## 非目标
 

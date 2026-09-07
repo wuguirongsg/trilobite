@@ -70,13 +70,13 @@ def _base_meta_tools() -> list[BaseTool]:
         list_skills,
         load_skill,
         load_tool_pack,
-        search_notes_semantic,
+        search_workspace_semantic,
     )
 
     return [
         get_current_time,
         calculator,
-        search_notes_semantic,
+        search_workspace_semantic,
         list_skills,
         load_skill,
         create_skill_tool,

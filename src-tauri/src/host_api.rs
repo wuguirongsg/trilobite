@@ -26,7 +26,9 @@ use crate::commands::notes::{
     create_handwriting_draft, persist_note_from_input, save_agent_asset, AgentDraftResponse,
     HandwritingDraftInput, NoteInput, SavedAsset,
 };
-use crate::commands::workspace_fs::{write_text_create, WorkspaceWriteResult};
+use crate::commands::workspace_fs::{
+    schedule_semantic_index, write_text_create, WorkspaceWriteResult,
+};
 use crate::state::AppState;
 
 #[derive(Clone)]
@@ -171,8 +173,15 @@ async fn workspace_write(
 ) -> Result<Json<WorkspaceWriteResult>, (StatusCode, String)> {
     let state = host.app.state::<AppState>();
     let vault = state.vault.lock().map_err(|e| internal_err(e.to_string()))?;
-    let result = write_text_create(&vault.fs.notes_dir, &req.path, &req.content)
+    let root = vault.fs.notes_dir.clone();
+    let result = write_text_create(&root, &req.path, &req.content)
         .map_err(bad_request)?;
+    let absolute = root.join(&result.path);
+    drop(vault);
+    if let Ok(mut index) = state.search.lock() {
+        let _ = index.index_workspace_file(&root, &absolute);
+    }
+    schedule_semantic_index(&state, result.path.clone(), req.content);
     Ok(Json(result))
 }
 

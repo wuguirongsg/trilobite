@@ -514,19 +514,11 @@ def calculator(expression: str) -> str:
         return f"计算错误: {e}"
 
 
-@tool
-def search_notes_semantic(query: str) -> str:
-    """仅用于主题模糊查找（如「关于机器学习的笔记」），每次对话只应调用一次。
-
-    ⚠️ 用户提到具体笔记标题时不要调本工具，改用 list_dir。
-    ⚠️ 本工具返回无结果时，立即改用 list_dir + read_file，不要重试。
-
-    query: 主题描述或关键词。返回相关片段，含路径，可传给 read_file 读全文。
-    """
-    from inknote_agent.rag.store import NoteIndex
+def _search_workspace_semantic(query: str) -> str:
+    from inknote_agent.rag.store import WorkspaceSemanticIndex
 
     try:
-        results = NoteIndex.get().search(query, k=5)
+        results = WorkspaceSemanticIndex.get().search(query, k=5)
     except Exception as e:
         return f"检索失败：{e}"
     if not results:
@@ -535,13 +527,31 @@ def search_notes_semantic(query: str) -> str:
             "1. 调用 list_dir 列出目录\n"
             "2. 在列表中找到目标文件的路径\n"
             "3. 调用 read_file(path) 读取内容\n"
-            "不要再次调用 search_notes_semantic 或 search_files。"
+            "不要再次调用语义搜索或 search_files。"
         )
     blocks = [
-        f"【{r['title']}】（路径：{r['note_id']}，可传给 read_file）\n{r['text']}"
+        f"【{r['title']}】（路径：{r['path']}，可传给 read_file）\n{r['text']}"
         for r in results
     ]
     return "\n\n---\n\n".join(blocks)
+
+
+@tool
+def search_workspace_semantic(query: str) -> str:
+    """仅用于按主题模糊查找工作区文本与代码，每次对话只应调用一次。
+
+    ⚠️ 用户提到具体文件名时不要调本工具，改用 list_dir。
+    ⚠️ 本工具返回无结果时，立即改用 list_dir + read_file，不要重试。
+
+    query: 主题描述或关键词。返回相关片段，含路径，可传给 read_file 读全文。
+    """
+    return _search_workspace_semantic(query)
+
+
+@tool
+def search_notes_semantic(query: str) -> str:
+    """兼容旧调用；新任务请使用 search_workspace_semantic。"""
+    return _search_workspace_semantic(query)
 
 
 # Request-local state for dynamic skill/tool-pack loading. ContextVar keeps concurrent
@@ -725,7 +735,7 @@ def load_tool_pack(pack_id: str) -> str:
     )
 
 
-_BASE_TOOLS = [get_current_time, calculator, search_notes_semantic, list_skills, load_skill, create_skill_tool, edit_skill_tool, load_tool_pack]
+_BASE_TOOLS = [get_current_time, calculator, search_workspace_semantic, list_skills, load_skill, create_skill_tool, edit_skill_tool, load_tool_pack]
 
 
 def _build_full_parent_tools(

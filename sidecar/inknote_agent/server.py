@@ -23,8 +23,10 @@ from inknote_agent.core.models import (
     ChatRequest,
     ChatTitleRequest,
     ChatTitleResponse,
+    DeleteIndexedDocumentRequest,
     EpubChapterOut,
     EpubImportRequest,
+    IndexDocumentRequest,
     IndexNoteRequest,
     IngestRequest,
     LatexExportRequest,
@@ -42,7 +44,7 @@ from inknote_agent.plans.executor import run_plan_executor
 from inknote_agent.plans.models import PlanCreateRequest, PlanListItem, PlanRun, PlanRunRequest, PlanStepRunRequest, PlanStepStatusUpdate
 from inknote_agent.plans.runner import run_plan_step
 from inknote_agent.plans.storage import PlanStore
-from inknote_agent.rag.store import NoteIndex
+from inknote_agent.rag.store import WorkspaceSemanticIndex
 from inknote_agent.rag.index_scheduler import NoteIndexScheduler
 from inknote_agent.rag.zim_library import ZimBook, ZimLibrary
 from inknote_agent.skills_loader import (
@@ -200,7 +202,10 @@ async def _observe_chat(req: ChatRequest):
 async def _index_note_in_background(req: IndexNoteRequest) -> int:
     """Run the CPU-bound embedder off FastAPI's event loop."""
     return await asyncio.to_thread(
-        NoteIndex.get().index_note, req.note_id, req.title, req.content
+        WorkspaceSemanticIndex.get().index_document,
+        req.note_id,
+        req.title,
+        req.content,
     )
 
 
@@ -802,6 +807,25 @@ async def index_note(req: IndexNoteRequest) -> dict:
     embedding 为 CPU 阻塞操作，放线程池执行，避免阻塞事件循环。
     """
     status = await _note_index_scheduler.enqueue(req)
+    return {"status": status}
+
+
+@app.post("/index/document")
+async def index_document(req: IndexDocumentRequest) -> dict:
+    """Queue an incremental semantic update for a workspace text file."""
+    status = await _note_index_scheduler.enqueue(
+        IndexNoteRequest(note_id=req.path, title=req.title, content=req.content)
+    )
+    return {"status": status}
+
+
+@app.post("/index/document/delete")
+async def delete_indexed_document(req: DeleteIndexedDocumentRequest) -> dict:
+    # Queue an empty latest revision so a pending/in-flight autosave cannot
+    # recreate stale vectors after a delete or move.
+    status = await _note_index_scheduler.enqueue(
+        IndexNoteRequest(note_id=req.path, title="", content="")
+    )
     return {"status": status}
 
 

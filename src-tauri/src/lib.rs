@@ -697,6 +697,7 @@ pub fn run() {
             commands::local_ai::start_local_ai,
             commands::local_ai::stop_local_ai,
             commands::notes::search_notes,
+            commands::notes::search_workspace,
             commands::notes::export_note_md,
             commands::notes::export_note_html,
             commands::notes::export_folder_zip,

@@ -94,6 +94,16 @@ class IndexNoteRequest(BaseModel):
     content: str
 
 
+class IndexDocumentRequest(BaseModel):
+    path: str
+    title: str
+    content: str
+
+
+class DeleteIndexedDocumentRequest(BaseModel):
+    path: str
+
+
 class NoteDraft(BaseModel):
     title: str
     summary: str

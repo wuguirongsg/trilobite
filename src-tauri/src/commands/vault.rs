@@ -174,22 +174,13 @@ pub async fn switch_vault(
         .allow_directory(project_data.join("scratch"), true);
 
     if let Ok(index_dir) = crate::data_dir::ensure_project_dir(&state.app_data_dir, &project_id) {
-        let search_dir = index_dir.join("search-index");
+        let search_dir = index_dir.join("retrieval").join("lexical-v1");
         if let Ok(mut search) = inknote_storage::SearchIndex::open_or_create(&search_dir) {
-            let _ = search.clear();
             let notes_dir = {
                 let vault = state.vault.lock().unwrap();
                 vault.fs.notes_dir.clone()
             };
-            if let Ok(fs) = inknote_storage::FsStorage::new(notes_dir) {
-                if let Ok(all_notes) = fs.list_notes(None) {
-                    for meta in &all_notes {
-                        if let Ok(note) = fs.read_note(&meta.path) {
-                            let _ = search.index_note(&note);
-                        }
-                    }
-                }
-            }
+            let _ = search.rebuild_workspace(&notes_dir);
             *state.search.lock().unwrap() = search;
         }
     }

@@ -20,7 +20,19 @@ pub struct SearchInput {
 }
 
 #[tauri::command]
-pub fn search_notes(input: SearchInput, state: State<'_, AppState>) -> Result<Vec<SearchHit>, String> {
+pub fn search_notes(
+    input: SearchInput,
+    state: State<'_, AppState>,
+) -> Result<Vec<SearchHit>, String> {
+    search_workspace(input, state)
+}
+
+/// 搜索当前工作区的安全 UTF-8 文本与代码文件；查询前校准外部编辑产生的变化。
+#[tauri::command]
+pub fn search_workspace(
+    input: SearchInput,
+    state: State<'_, AppState>,
+) -> Result<Vec<SearchHit>, String> {
     let query = SearchQuery {
         text: input.text,
         tags: input.tags.unwrap_or_default(),
@@ -28,6 +40,8 @@ pub fn search_notes(input: SearchInput, state: State<'_, AppState>) -> Result<Ve
         date_to: input.date_to,
     };
     let limit = input.limit.unwrap_or(50).min(200);
-    let idx = state.search.lock().unwrap();
+    let root = state.vault.lock().unwrap().fs.notes_dir.clone();
+    let mut idx = state.search.lock().unwrap();
+    idx.sync_workspace(&root).map_err(|e| e.to_string())?;
     idx.search(&query, limit).map_err(|e| e.to_string())
 }

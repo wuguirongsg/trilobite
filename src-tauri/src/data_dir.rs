@@ -17,7 +17,6 @@ const VAULT_DIR_MAP: &[(&str, &str)] = &[
     ("agent-scratch", "scratch"),
     ("agent-history", "history"),
     ("databases", "databases"),
-    ("search-index", "search-index"),
     ("skills", "skills"),
     ("video-scripts", "video-scripts"),
     ("annotations", "annotations"),

@@ -42,7 +42,7 @@ _NOTE_WRITE_TOOLS = frozenset({
 })
 _SEARCH_TOOLS = frozenset({
     "web_search",
-    "search_notes_semantic",
+    "search_workspace_semantic",
     "search_files",
     "search_arxiv",
     "search_github",

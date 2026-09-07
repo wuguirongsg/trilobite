@@ -183,28 +183,20 @@ pub(crate) fn persist_note_from_input(state: &AppState, note: NoteInput) -> Resu
         let _ = idx.index_note(&saved);
     }
 
-    // feat-023：非加密笔记保存后，异步推送 sidecar 建立/更新语义索引（fire-and-forget，
-    // sidecar 未启动则跳过）。加密笔记 body 为密文，不索引。
-    if !saved.front_matter.encrypted {
-        let port = *state.sidecar_port.lock().unwrap();
-        if let Some(port) = port {
-            let note_id = saved.id.clone();
-            let title = saved.front_matter.title.clone();
-            let content = saved.body.clone();
-            tauri::async_runtime::spawn(async move {
-                let url = format!("http://127.0.0.1:{port}/index/note");
-                let _ = reqwest::Client::new()
-                    .post(&url)
-                    .json(&serde_json::json!({
-                        "note_id": note_id,
-                        "title": title,
-                        "content": content,
-                    }))
-                    .timeout(std::time::Duration::from_secs(60))
-                    .send()
-                    .await;
-            });
+    // 语义索引按工作区相对路径维护；改名或改为加密笔记时清理旧投影。
+    if let Some(ref previous_id) = old_id {
+        if *previous_id != saved.id {
+            crate::commands::workspace_fs::schedule_semantic_delete(&state, previous_id.clone());
         }
+    }
+    if saved.front_matter.encrypted {
+        crate::commands::workspace_fs::schedule_semantic_delete(&state, saved.id.clone());
+    } else {
+        crate::commands::workspace_fs::schedule_semantic_index(
+            &state,
+            saved.id.clone(),
+            saved.body.clone(),
+        );
     }
 
     // 加密笔记：返回明文内容（key 在内存中），避免前端持有密文
@@ -231,6 +223,7 @@ pub fn delete_note(id: String, state: State<'_, AppState>) -> Result<(), String>
     if let Ok(mut idx) = state.search.lock() {
         let _ = idx.delete_note(&id);
     }
+    crate::commands::workspace_fs::schedule_semantic_delete(&state, id);
     Ok(())
 }
 
@@ -286,6 +279,10 @@ pub fn move_note(
         if let Some(ref n) = moved {
             let _ = idx.index_note(n);
         }
+    }
+    crate::commands::workspace_fs::schedule_semantic_delete(&state, id);
+    if let Some(n) = moved.filter(|note| !note.front_matter.encrypted) {
+        crate::commands::workspace_fs::schedule_semantic_index(&state, n.id, n.body);
     }
 
     Ok(new_id)

@@ -494,6 +494,14 @@ export const api = {
       },
     }),
 
+  searchWorkspace: (params: { text: string; limit?: number }) =>
+    invoke<SearchHit[]>("search_workspace", {
+      input: {
+        text: params.text,
+        limit: params.limit,
+      },
+    }),
+
   exportNoteMd: (id: string, savePath: string) =>
     invoke<void>("export_note_md", { id, savePath }),
 

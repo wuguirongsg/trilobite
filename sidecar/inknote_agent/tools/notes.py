@@ -379,7 +379,7 @@ def search_notes_text(query: str, folder: str = "", case_sensitive: bool = False
     folder:         限定搜索范围到某个子目录（默认搜索全部笔记）
     case_sensitive: 是否区分大小写（默认不区分）
 
-    适合精确查找笔记名称、特定概念、代码片段等，与 search_notes_semantic 互补。
+    兼容旧笔记流程；通用工作区应优先使用 search_files / search_workspace_semantic。
     返回格式：每条匹配显示文件路径、行号和上下文（前后各 1 行）。
     """
     try:

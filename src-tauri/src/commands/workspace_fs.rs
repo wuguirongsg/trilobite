@@ -234,6 +234,37 @@ pub fn write_text(vault_root: &Path, relative: &str, content: &str) -> Result<()
     fs::write(&path, content).map_err(|e| e.to_string())
 }
 
+pub fn schedule_semantic_index(state: &AppState, path: String, content: String) {
+    let port = *state.sidecar_port.lock().unwrap();
+    let Some(port) = port else { return };
+    let title = Path::new(&path)
+        .file_name()
+        .and_then(|value| value.to_str())
+        .unwrap_or(&path)
+        .to_string();
+    tauri::async_runtime::spawn(async move {
+        let _ = reqwest::Client::new()
+            .post(format!("http://127.0.0.1:{port}/index/document"))
+            .json(&serde_json::json!({ "path": path, "title": title, "content": content }))
+            .timeout(std::time::Duration::from_secs(60))
+            .send()
+            .await;
+    });
+}
+
+pub fn schedule_semantic_delete(state: &AppState, path: String) {
+    let port = *state.sidecar_port.lock().unwrap();
+    let Some(port) = port else { return };
+    tauri::async_runtime::spawn(async move {
+        let _ = reqwest::Client::new()
+            .post(format!("http://127.0.0.1:{port}/index/document/delete"))
+            .json(&serde_json::json!({ "path": path }))
+            .timeout(std::time::Duration::from_secs(30))
+            .send()
+            .await;
+    });
+}
+
 #[tauri::command]
 pub fn list_workspace_dir(
     path: Option<String>,
@@ -256,7 +287,15 @@ pub fn write_workspace_file(
     state: State<'_, AppState>,
 ) -> Result<(), String> {
     let vault = state.vault.lock().unwrap();
-    write_text(&vault.fs.notes_dir, &path, &content)
+    let root = vault.fs.notes_dir.clone();
+    let absolute = resolve_in_vault(&root, &path)?;
+    write_text(&root, &path, &content)?;
+    drop(vault);
+    if let Ok(mut index) = state.search.lock() {
+        let _ = index.index_workspace_file(&root, &absolute);
+    }
+    schedule_semantic_index(&state, path, content);
+    Ok(())
 }
 
 #[tauri::command]

@@ -85,20 +85,13 @@ impl AppState {
             &onboard_marker,
         )?;
 
-        let index_dir = crate::data_dir::project_subdir(&app_data_dir, &active.id, "search-index");
+        let index_dir =
+            crate::data_dir::project_subdir(&app_data_dir, &active.id, "retrieval/lexical-v1");
         let mut search = SearchIndex::open_or_create(&index_dir)
             .map_err(|e| format!("failed to init search index: {e}"))?;
 
-        // 启动时全量建索引（跳过错误）。先清空，剔除改名/移动遗留的旧 id 残留文档，
-        // 使索引与磁盘上的笔记严格一致（否则全局搜索会出现同一笔记的多个历史副本）。
-        let _ = search.clear();
-        if let Ok(all_notes) = vault.fs.list_notes(None) {
-            for meta in &all_notes {
-                if let Ok(note) = vault.fs.read_note(&meta.path) {
-                    let _ = search.index_note(&note);
-                }
-            }
-        }
+        // 全文搜索是可重建的项目派生索引，覆盖安全的 UTF-8 文本与代码文件。
+        let _ = search.rebuild_workspace(&vault.fs.notes_dir);
 
         let app_control = crate::app_control::AppControlStore::open(
             crate::commands::projects::open_trilobite_db(&app_data_dir)?,
