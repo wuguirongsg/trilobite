@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import json
+import logging
 import threading
 import time
 from collections import deque
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -20,11 +22,17 @@ from .models import (
 )
 from .reflex import ReflexConfig, ReflexState, RuleReflexEngine
 
+logger = logging.getLogger(__name__)
+
+_WAKEABLE = {GoalStatus.PROPOSED, GoalStatus.WAITING}
+_BUSY = {GoalStatus.QUEUED, GoalStatus.ACTIVE}
+
 
 class AutonomyRuntime:
     """Persistent side-channel observer.
 
     Generation 0 records and scores events but never executes a candidate.
+    The scheduler may queue due goals; it does not run observations.
     """
 
     def __init__(
@@ -32,13 +40,19 @@ class AutonomyRuntime:
         data_dir: Path,
         *,
         config: ReflexConfig | None = None,
+        clock: Callable[[], float] = time.time,
+        max_concurrent_wakes: int = 1,
     ) -> None:
         self.data_dir = data_dir
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.events_path = self.data_dir / "events.jsonl"
         self.state_path = self.data_dir / "reflex-state.json"
+        self._clock = clock
+        self._max_concurrent_wakes = max(1, int(max_concurrent_wakes))
         self._lock = threading.RLock()
         self._goals: list[GoalSeed] = []
+        self._paused = False
+        self._wake_leases: dict[str, float] = {}
         self.engine = RuleReflexEngine(config=config, state=self._load_state())
 
     def ingest(self, event: PerceptEvent) -> ExplorationCandidate | None:
@@ -53,30 +67,92 @@ class AutonomyRuntime:
             return candidate
 
     def tick(self, now: float | None = None) -> dict[str, Any]:
+        current = float(now if now is not None else self._clock())
         with self._lock:
-            self.engine.decay(now)
+            self.engine.decay(current)
+            if not self._paused:
+                self._wake_due_goals(current)
             self._save_state()
-            return self.snapshot()
+            return self._snapshot_unlocked(current)
+
+    def set_scheduler_paused(self, paused: bool) -> dict[str, Any]:
+        with self._lock:
+            self._paused = bool(paused)
+            self._save_state()
+            return self._snapshot_unlocked()
 
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
-            state = self.engine.state
-            return {
-                "mode": "observe_only",
-                "implemented": True,
-                "automatic_execution": False,
-                "drives": {
-                    drive.value: round(state.drives[drive], 6)
-                    for drive in Drive
-                },
-                "candidates": [
-                    candidate.as_dict() for candidate in state.candidates
-                ],
-                "goals": [goal.as_dict() for goal in self._goals],
-                "seen_event_keys": len(state.seen_counts),
-                "last_updated_at": state.last_updated_at,
-                "recent_events": self._load_recent_events(),
-            }
+            return self._snapshot_unlocked()
+
+    def _snapshot_unlocked(self, now: float | None = None) -> dict[str, Any]:
+        current = float(now if now is not None else self._clock())
+        state = self.engine.state
+        next_wake_at, wait_reason = self._scheduler_view(current)
+        return {
+            "mode": "observe_only",
+            "implemented": True,
+            "automatic_execution": False,
+            "paused": self._paused,
+            "next_wake_at": next_wake_at,
+            "wait_reason": wait_reason,
+            "drives": {
+                drive.value: round(state.drives[drive], 6)
+                for drive in Drive
+            },
+            "candidates": [
+                candidate.as_dict() for candidate in state.candidates
+            ],
+            "goals": [goal.as_dict() for goal in self._goals],
+            "seen_event_keys": len(state.seen_counts),
+            "last_updated_at": state.last_updated_at,
+            "recent_events": self._load_recent_events(),
+        }
+
+    def _wake_due_goals(self, now: float) -> None:
+        busy = sum(1 for goal in self._goals if goal.status in _BUSY)
+        for index, goal in enumerate(self._goals):
+            if busy >= self._max_concurrent_wakes:
+                break
+            if not self._is_due(goal, now):
+                continue
+            self._goals[index] = replace(
+                goal,
+                status=GoalStatus.QUEUED,
+                updated_at=now,
+            )
+            if goal.next_check_at is not None:
+                self._wake_leases[goal.id] = float(goal.next_check_at)
+            busy += 1
+        self._sort_goals()
+
+    def _is_due(self, goal: GoalSeed, now: float) -> bool:
+        if goal.status not in _WAKEABLE:
+            return False
+        if goal.next_check_at is None or goal.next_check_at > now:
+            return False
+        return self._wake_leases.get(goal.id) != goal.next_check_at
+
+    def _scheduler_view(self, now: float) -> tuple[float | None, str | None]:
+        pending = [
+            goal
+            for goal in self._goals
+            if goal.status in _WAKEABLE
+            and goal.next_check_at is not None
+            and self._wake_leases.get(goal.id) != goal.next_check_at
+        ]
+        if not pending:
+            return None, None
+        due = [goal for goal in pending if goal.next_check_at is not None and goal.next_check_at <= now]
+        future = [goal for goal in pending if goal.next_check_at is not None and goal.next_check_at > now]
+        if self._paused:
+            return min(goal.next_check_at for goal in pending if goal.next_check_at is not None), "paused"
+        busy = sum(1 for goal in self._goals if goal.status in _BUSY)
+        if due and busy >= self._max_concurrent_wakes:
+            return min(goal.next_check_at for goal in due if goal.next_check_at is not None), "concurrency"
+        if future and not due:
+            return min(goal.next_check_at for goal in future if goal.next_check_at is not None), "scheduled"
+        return None, None
 
     def transition_goal(self, goal_id: str, action: str) -> GoalSeed:
         transitions = {
@@ -115,7 +191,7 @@ class AutonomyRuntime:
                 updated = replace(
                     goal,
                     status=target,
-                    updated_at=time.time(),
+                    updated_at=self._clock(),
                 )
                 self._goals[index] = updated
                 self._sort_goals()
@@ -157,6 +233,7 @@ class AutonomyRuntime:
                 candidate_ids=(candidate.id,),
                 created_at=candidate.created_at,
                 updated_at=candidate.created_at,
+                next_check_at=candidate.created_at,
             )
             self._goals.insert(0, goal)
             del self._goals[self.engine.config.max_candidates :]
@@ -273,6 +350,11 @@ class AutonomyRuntime:
             ]
             self._goals = [self._goal_from_dict(item) for item in raw.get("goals", [])]
             self._sort_goals()
+            self._paused = bool(raw.get("paused", False))
+            self._wake_leases = {
+                str(key): float(value)
+                for key, value in raw.get("wake_leases", {}).items()
+            }
             return ReflexState(
                 drives=drives,
                 seen_counts={
@@ -288,6 +370,8 @@ class AutonomyRuntime:
             )
         except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError):
             self._goals = []
+            self._paused = False
+            self._wake_leases = {}
             return ReflexState()
 
     @staticmethod
@@ -337,6 +421,8 @@ class AutonomyRuntime:
                 candidate.as_dict() for candidate in state.candidates
             ],
             "goals": [goal.as_dict() for goal in self._goals],
+            "paused": self._paused,
+            "wake_leases": self._wake_leases,
             "last_updated_at": state.last_updated_at,
         }
         temporary = self.state_path.with_suffix(".tmp")
@@ -358,7 +444,12 @@ def _default_data_dir() -> Path:
     elif settings.inknote_vault_path:
         root = Path(settings.inknote_vault_path) / ".inknote" / "agent-scratch"
     else:
-        root = Path.cwd() / ".trilobite"
+        logger.warning(
+            "autonomy persistence disabled: missing INKNOTE_APP_DATA_DIR and INKNOTE_VAULT_PATH"
+        )
+        raise RuntimeError(
+            "autonomy persistence requires INKNOTE_APP_DATA_DIR or INKNOTE_VAULT_PATH"
+        )
     return root / "trilobite-autonomy"
 
 

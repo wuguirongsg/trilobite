@@ -1,7 +1,9 @@
 import asyncio
 import json
+import logging
 import os
 import traceback
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query
@@ -12,6 +14,7 @@ from pydantic import BaseModel, Field
 from inknote_agent.agents.ingest_agent import run_ingest
 from inknote_agent.agents.research_agent import generate_chat_title, run_chat
 from inknote_agent.autonomy import PerceptEvent, get_autonomy_runtime
+from inknote_agent.autonomy.scheduler import AutonomyScheduler
 from inknote_agent.core.auth_gate import resolve_auth
 from inknote_agent.core.inference import get_reasoning_capabilities
 from inknote_agent.core.settings import AgentSettings
@@ -56,7 +59,25 @@ from inknote_agent.tools.latex_export import run_latex_export
 from inknote_agent.tools.latex_runtime import detect_latex_environment
 from inknote_agent.solver_worker_client import get_solver_status
 
-app = FastAPI(title="Trilobite Agent", version="0.1.0")
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    scheduler: AutonomyScheduler | None = None
+    try:
+        scheduler = AutonomyScheduler(get_autonomy_runtime())
+        await scheduler.start()
+    except RuntimeError:
+        logger.warning("autonomy scheduler disabled: app data directory is not configured")
+    try:
+        yield
+    finally:
+        if scheduler is not None:
+            await scheduler.stop()
+
+
+app = FastAPI(title="Trilobite Agent", version="0.1.0", lifespan=_lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -222,8 +243,18 @@ async def autonomy_event(req: AutonomyEventRequest) -> dict:
 
 @app.post("/autonomy/tick")
 async def autonomy_tick() -> dict:
-    """Apply time decay without waking the cognitive Agent."""
+    """Apply time decay and wake due goals without running the cognitive Agent."""
     return get_autonomy_runtime().tick()
+
+
+@app.post("/autonomy/scheduler/pause")
+async def pause_autonomy_scheduler() -> dict:
+    return get_autonomy_runtime().set_scheduler_paused(True)
+
+
+@app.post("/autonomy/scheduler/resume")
+async def resume_autonomy_scheduler() -> dict:
+    return get_autonomy_runtime().set_scheduler_paused(False)
 
 
 def _transition_autonomy_goal(goal_id: str, action: str) -> dict:

@@ -24,9 +24,13 @@ export function BottomStatusBar() {
     ? "OFFLINE"
     : autonomy.status === "observing"
       ? "OBSERVING"
-      : autonomy.status === "exploring"
-        ? `EXPLORING ${autonomy.count}`
-        : `CANDIDATES ${autonomy.count}`;
+      : autonomy.status === "paused"
+        ? "PAUSED"
+        : autonomy.status === "waiting"
+          ? "WAITING"
+          : autonomy.status === "exploring"
+            ? `EXPLORING ${autonomy.count}`
+            : `CANDIDATES ${autonomy.count}`;
 
   useEffect(() => {
     void refreshAutonomy();

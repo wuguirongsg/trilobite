@@ -77,6 +77,9 @@ export interface AutonomySnapshot {
   mode: "observe_only" | string;
   implemented: boolean;
   automatic_execution: boolean;
+  paused?: boolean;
+  next_wake_at?: number | null;
+  wait_reason?: "paused" | "scheduled" | "concurrency" | null;
   drives: Record<AutonomyDrive, number>;
   candidates: AutonomyCandidate[];
   goals: AutonomyGoal[];
@@ -85,7 +88,13 @@ export interface AutonomySnapshot {
   last_updated_at: number;
 }
 
-export type AutonomyStatus = "offline" | "observing" | "candidates" | "exploring";
+export type AutonomyStatus =
+  | "offline"
+  | "observing"
+  | "candidates"
+  | "exploring"
+  | "paused"
+  | "waiting";
 
 export interface AutonomyPresentation {
   status: AutonomyStatus;
@@ -101,10 +110,15 @@ export function deriveAutonomyPresentation(
   if (snapshot.automatic_execution && active > 0) {
     return { status: "exploring", count: active };
   }
+  if (snapshot.paused) {
+    return { status: "paused", count: 0 };
+  }
   const proposed = goals.length > 0
     ? goals.filter((goal) => goal.status === "proposed" || goal.status === "queued").length
     : snapshot.candidates.filter((candidate) => candidate.status === "proposed").length;
   if (proposed > 0) return { status: "candidates", count: proposed };
+  const waiting = goals.filter((goal) => goal.status === "waiting").length;
+  if (waiting > 0) return { status: "waiting", count: waiting };
   return { status: "observing", count: 0 };
 }
 

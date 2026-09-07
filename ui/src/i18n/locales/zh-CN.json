@@ -409,6 +409,13 @@
     "reconnect": "重新连接",
     "observe_mode": "观察模式",
     "observe_mode_desc": "正在记录和评分事件，不会自动唤醒 Agent 或执行候选目标。",
+    "next_wake": "下次唤醒",
+    "no_wake": "暂无计划",
+    "wait_reason": {
+      "paused": "调度已暂停",
+      "scheduled": "等待检查时间",
+      "concurrency": "已达并发上限"
+    },
     "refresh": "刷新自主状态",
     "candidates": "探索候选",
     "goals": "自主议程",

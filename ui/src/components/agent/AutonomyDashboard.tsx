@@ -28,6 +28,12 @@ const DRIVE_LABEL_KEYS: Record<AutonomyDrive, I18nKey> = {
   opportunity: "autonomy.drive.opportunity",
 };
 
+const WAIT_REASON_KEYS = {
+  paused: "autonomy.wait_reason.paused",
+  scheduled: "autonomy.wait_reason.scheduled",
+  concurrency: "autonomy.wait_reason.concurrency",
+} as const;
+
 const GOAL_STATUS_LABEL_KEYS: Record<AutonomyGoalStatus, I18nKey> = {
   proposed: "autonomy.goal_status.proposed",
   queued: "autonomy.goal_status.queued",
@@ -113,6 +119,19 @@ export function AutonomyDashboard() {
             <div className="text-on-surface-variant/45">{t("autonomy.seen_topics")}</div>
             <div className="mt-0.5 font-mono text-sm font-semibold text-on-surface">{snapshot.seen_event_keys}</div>
           </div>
+        </div>
+        <div className="mt-2 rounded-lg bg-surface/80 px-2.5 py-2 text-2xs">
+          <div className="flex items-center gap-1.5 text-on-surface-variant/45">
+            <Clock3 size={11} /> {t("autonomy.next_wake")}
+          </div>
+          <div className="mt-0.5 font-mono text-sm font-semibold text-on-surface">
+            {snapshot.next_wake_at ? formatTime(snapshot.next_wake_at, t("autonomy.no_wake")) : t("autonomy.no_wake")}
+          </div>
+          {snapshot.wait_reason && (
+            <div className="mt-0.5 text-[10px] text-on-surface-variant/55">
+              {t(WAIT_REASON_KEYS[snapshot.wait_reason])}
+            </div>
+          )}
         </div>
       </section>
 

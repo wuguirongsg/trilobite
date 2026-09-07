@@ -409,6 +409,13 @@
     "reconnect": "Reconnect",
     "observe_mode": "Observe only",
     "observe_mode_desc": "Events are recorded and scored, but candidates cannot wake the Agent or execute automatically.",
+    "next_wake": "Next wake",
+    "no_wake": "None scheduled",
+    "wait_reason": {
+      "paused": "Scheduler paused",
+      "scheduled": "Waiting for check time",
+      "concurrency": "Concurrency limit reached"
+    },
     "refresh": "Refresh autonomy state",
     "candidates": "Exploration candidates",
     "goals": "Goal agenda",

@@ -77,7 +77,7 @@
       "description": "后台调度与时间连续性：drive tick、到期扫描、并发上限、全局暂停和跨重启恢复",
       "acceptance": "没有聊天消息时可按 next_check_at 唤醒；重启后不会遗漏或重复唤醒",
       "depends_on": ["feat-autonomy-goal-agenda", "feat-app-control-l0"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-autonomy-test-sensor",

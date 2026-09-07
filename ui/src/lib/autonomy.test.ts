@@ -23,6 +23,9 @@ function snapshot(overrides: Partial<AutonomySnapshot> = {}): AutonomySnapshot {
     recent_events: [],
     seen_event_keys: 0,
     last_updated_at: 0,
+    paused: false,
+    next_wake_at: null,
+    wait_reason: null,
     ...overrides,
   };
 }
@@ -114,6 +117,77 @@ describe("autonomy presentation", () => {
     });
 
     expect(deriveAutonomyPresentation(state)).toEqual({ status: "observing", count: 0 });
+  });
+
+  it("reports paused when the scheduler is globally paused", () => {
+    expect(deriveAutonomyPresentation(snapshot({ paused: true }))).toEqual({
+      status: "paused",
+      count: 0,
+    });
+  });
+
+  it("reports waiting when a goal is waiting for the next check", () => {
+    const state = snapshot({
+      next_wake_at: 999,
+      wait_reason: "scheduled",
+      goals: [{
+        id: "goal-1",
+        dedupe_key: "failure:test",
+        drive: "failure",
+        title: "Investigate failure",
+        reason: "failure pressure",
+        observation_intent: "Inspect the failure",
+        evidence_refs: ["trace:1"],
+        expected_value: 0.7,
+        urgency: 0.8,
+        estimated_cost: 0.1,
+        budget: {
+          max_wall_seconds: 300,
+          max_tokens: 4000,
+          max_tool_calls: 5,
+          max_network_requests: 0,
+        },
+        stop_conditions: ["Cause isolated"],
+        candidate_ids: ["candidate-1"],
+        created_at: 1,
+        updated_at: 1,
+        next_check_at: 999,
+        status: "waiting",
+      }],
+    });
+
+    expect(deriveAutonomyPresentation(state)).toEqual({ status: "waiting", count: 1 });
+  });
+
+  it("does not describe queued observe-only goals as executing", () => {
+    const state = snapshot({
+      goals: [{
+        id: "goal-1",
+        dedupe_key: "failure:test",
+        drive: "failure",
+        title: "Investigate failure",
+        reason: "failure pressure",
+        observation_intent: "Inspect the failure",
+        evidence_refs: ["trace:1"],
+        expected_value: 0.7,
+        urgency: 0.8,
+        estimated_cost: 0.1,
+        budget: {
+          max_wall_seconds: 300,
+          max_tokens: 4000,
+          max_tool_calls: 5,
+          max_network_requests: 0,
+        },
+        stop_conditions: ["Cause isolated"],
+        candidate_ids: ["candidate-1"],
+        created_at: 1,
+        updated_at: 1,
+        next_check_at: 1,
+        status: "queued",
+      }],
+    });
+
+    expect(deriveAutonomyPresentation(state)).toEqual({ status: "candidates", count: 1 });
   });
 
   it("sorts the strongest drives", () => {
