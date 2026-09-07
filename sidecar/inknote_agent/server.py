@@ -883,6 +883,21 @@ def _is_cn_user() -> bool:
     return False
 
 
+def _ensure_pip_available() -> bool:
+    """确保当前 Python 运行环境中存在 pip，若不存在则尝试 ensurepip 自愈。"""
+    import importlib.util
+
+    if importlib.util.find_spec("pip") is not None:
+        return True
+    try:
+        import ensurepip
+
+        ensurepip.bootstrap(upgrade=True, default_pip=True)
+        return importlib.util.find_spec("pip") is not None
+    except Exception:
+        return False
+
+
 def _exec_smart_pip_install(
     kind: str,
     packages: list[str],
@@ -890,6 +905,13 @@ def _exec_smart_pip_install(
 ) -> tuple[bool, str]:
     """智能选择 pip 安装源：国内环境优先使用清华镜像源，海外优先使用官方 PyPI 源，自动回退保底。"""
     import subprocess
+
+    if not _ensure_pip_available():
+        return (
+            False,
+            "失败: Python 环境缺少 pip 模块且无法自动补齐。请在 sidecar 目录执行 'uv pip install pip' 后重试。",
+        )
+
     is_cn = _is_cn_user()
     if is_cn:
         attempts = [
@@ -921,6 +943,11 @@ def _exec_smart_pip_install(
         except Exception as e:  # noqa: BLE001
             last_err = str(e)
 
+    if "No module named pip" in last_err:
+        return (
+            False,
+            f"失败 ({last_err})。Python 环境缺少 pip 模块，请在 sidecar 目录执行 'uv pip install pip' 后重试。",
+        )
     return False, f"失败 ({last_err})。请检查网络后重试"
 
 

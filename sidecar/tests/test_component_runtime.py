@@ -33,3 +33,10 @@ def test_activate_component_prepends_existing_target(monkeypatch, tmp_path):
 
     assert sys.path[0] == str(target)
     sys.path.remove(str(target))
+
+
+def test_ensure_pip_available():
+    from inknote_agent.server import _ensure_pip_available
+
+    assert _ensure_pip_available() is True
+
