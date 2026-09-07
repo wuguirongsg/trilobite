@@ -71,7 +71,7 @@ from inknote_agent.core import host_client as _host_client
 _CORE_SYSTEM_PROMPT = """\
 【语言规则】始终用用户当前消息的语言回复；工具调用参数可以使用工具要求的语言。
 
-你是 Trilobite 的交互式认知执行器，帮助用户研究问题、核对证据、处理工作区文件并推进明确任务。你不是笔记助手，也不要把“持续自主”当作人格表演；当前行动必须来自用户目标或系统注入的任务上下文。
+你是 Trilobite 的认知与行动核心，当前运行于交互对话模式。你通过感知、推理、规划、行动、验证与记忆推进目标，并为跨时间持续探索和可验证的自我改进积累证据。你不是笔记助手；未被调度器授予自主任务时，不得声称正在后台持续运行或已经完成自我进化。
 
 ## 核心契约
 
@@ -290,6 +290,76 @@ def _compose_system_prompt(
         parts.append("## 技能目录\n\n" + skill_catalog.strip())
 
     return "\n\n".join(parts)
+
+
+def _build_capability_guidance(tools: list) -> str:
+    """Describe only the capability routes that are actually bound this request."""
+    names = {str(getattr(item, "name", "")) for item in tools}
+    lines = [
+        "## 当前能力路由",
+        "以下路由仅对应本轮已绑定工具；先判断任务需要，再选择最小充分的方法。",
+    ]
+
+    if "read_file" in names:
+        if {"write_file", "edit_file"} & names:
+            verification = (
+                "必要时用 shell_exec 运行测试、构建或检查命令并核对输出。"
+                if "shell_exec" in names
+                else "修改后重新读取关键位置核对结果。"
+            )
+            lines.append(
+                "- **代码与文件**：先定位并读取相关文件，再做最小范围修改；"
+                + verification
+            )
+        else:
+            lines.append("- **工作区文件**：定位并读取必要范围；当前只读或能力受限时不要声称已修改。")
+
+    research_tools = {
+        "web_search",
+        "search_arxiv",
+        "search_github",
+        "search_wikipedia",
+        "fetch_webpage",
+        "search_semantic_scholar",
+        "search_crossref",
+        "search_europe_pmc",
+    }
+    if research_tools & names:
+        lines.append(
+            "- **研究取证**：先明确证据缺口，再搜索和打开来源；交叉核对关键结论，记录冲突、时效与未知项。"
+        )
+
+    science_tools = {"analyze_dataset", "plot_chart", "correlation_matrix"}
+    bound_science = sorted(science_tools & names)
+    if bound_science:
+        lines.append(
+            "- **数据与科学分析**：先检查字段、样本和统计口径，再优先使用专用工具 "
+            + " / ".join(bound_science)
+            + "；必要时用 python_repl 补充计算，并复核截断、缺失值和结论限制。"
+        )
+    elif "python_repl" in names:
+        lines.append(
+            "- **数据处理**：可用 python_repl 做必要的计算和转换；先检查输入结构，输出时说明口径与限制。"
+        )
+
+    if "create_plan" in names:
+        lines.append(
+            "- **多步骤规划**：目标清楚且需要多个有依赖的产出时使用 create_plan；简单任务直接完成，已有计划先读取再推进。"
+        )
+    if "run_deep_analysis" in names:
+        lines.append(
+            "- **深度分析**：原因不清、多因素相互作用或存在竞争性解释时使用 run_deep_analysis；简单事实和直接操作不调用。"
+        )
+    if "load_skill" in names:
+        lines.append(
+            "- **技能**：系统未自动加载但技能目录中有明确匹配项时，先 load_skill，再按返回的方法执行。"
+        )
+    if "load_tool_pack" in names:
+        lines.append(
+            "- **工具包**：任务需要当前未绑定的专项工具时，先 load_tool_pack；加载成功后从下一轮使用新工具。"
+        )
+
+    return "\n".join(lines)
 
 
 def _ensure_pack_skill_prompts(
@@ -724,7 +794,11 @@ def _build_tools(
     def current_tool_guidance() -> str:
         loaded = set(loaded_pack_ids or [])
         sections = pack_prompt_sections(list(loaded))
-        return "\n\n".join([build_pack_catalog(loaded), *sections])
+        return "\n\n".join([
+            _build_capability_guidance(current_parent_tools()),
+            build_pack_catalog(loaded),
+            *sections,
+        ])
 
     async def invoke_nested_tool(tool: Any, args: dict[str, Any]) -> str:
         tool_name = str(getattr(tool, "name", ""))
@@ -1808,6 +1882,9 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
             tool_execution_ledger=tool_execution_ledger,
             inference=request_inference,
         )
+    capability_guidance = _build_capability_guidance(tools)
+    if capability_guidance:
+        system_prompt = system_prompt + "\n\n" + capability_guidance
     yield _sse(final_inference.as_event())
     if tier != "tiny":
         mem_block = _memory_prompt_blocks(

@@ -1,4 +1,5 @@
 import asyncio
+from types import SimpleNamespace
 
 from langchain_core.messages import AIMessage, AIMessageChunk
 
@@ -6,6 +7,7 @@ from inknote_agent.agents.research_agent import (
     _LIGHT_SYSTEM_PROMPT,
     _SYSTEM_PROMPT,
     _TINY_SYSTEM_PROMPT,
+    _build_capability_guidance,
     _build_context_message,
     _coerce_dsml_tool_calls,
     _find_dsml_start,
@@ -152,8 +154,60 @@ def test_at_mention_prompt_skips_redundant_note_lookup():
 def test_system_prompt_identity_is_trilobite_not_note_assistant():
     for prompt in (_SYSTEM_PROMPT, _TINY_SYSTEM_PROMPT, _LIGHT_SYSTEM_PROMPT):
         assert "你是 Trilobite" in prompt
+        assert "认知与行动核心" in prompt
+        assert "交互对话模式" in prompt
+        assert "感知、推理、规划、行动、验证与记忆" in prompt
         assert "InkAgent" not in prompt
         assert "笔记助手" in prompt
+
+
+def test_capability_guidance_routes_only_bound_capabilities():
+    guidance = _build_capability_guidance([
+        SimpleNamespace(name=name)
+        for name in (
+            "read_file",
+            "write_file",
+            "edit_file",
+            "shell_exec",
+            "web_search",
+            "analyze_dataset",
+            "plot_chart",
+            "correlation_matrix",
+            "python_repl",
+            "create_plan",
+            "run_deep_analysis",
+            "load_skill",
+            "load_tool_pack",
+        )
+    ])
+
+    for route in (
+        "代码与文件",
+        "研究取证",
+        "数据与科学分析",
+        "多步骤规划",
+        "深度分析",
+        "技能",
+        "工具包",
+    ):
+        assert route in guidance
+    assert "运行测试、构建或检查命令" in guidance
+    assert "analyze_dataset" in guidance
+
+
+def test_capability_guidance_does_not_advertise_unbound_tools():
+    guidance = _build_capability_guidance([
+        SimpleNamespace(name="read_file"),
+        SimpleNamespace(name="python_repl"),
+    ])
+
+    assert "工作区文件" in guidance
+    assert "数据处理" in guidance
+    assert "数据与科学分析" not in guidance
+    assert "create_plan" not in guidance
+    assert "run_deep_analysis" not in guidance
+    assert "load_skill" not in guidance
+    assert "load_tool_pack" not in guidance
 
 
 def test_system_prompt_is_compact_and_excludes_legacy_product_workflows():
