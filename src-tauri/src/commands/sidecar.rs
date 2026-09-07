@@ -110,6 +110,7 @@ pub async fn restart_sidecar_internal(
         .notes_dir
         .to_string_lossy()
         .into_owned();
+    let project_id = state.active_project_id();
     let app_data_dir = state.app_data_dir.to_string_lossy().into_owned();
 
     let (
@@ -156,6 +157,7 @@ pub async fn restart_sidecar_internal(
         api_key.as_deref(),
         &vault_path,
         &app_data_dir,
+        &project_id,
         &state.resource_dir,
         host_port,
         &host_token,

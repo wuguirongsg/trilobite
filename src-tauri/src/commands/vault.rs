@@ -87,11 +87,13 @@ pub fn add_vault(name: String, path: String, state: State<'_, AppState>) -> Resu
     };
     let new_vault = build_active_vault(&entry)?;
     let language = state.config.read().map_err(|e| e.to_string())?.language.clone();
+    let project_data = crate::data_dir::migrate_vault_inknote(&vault_path, &state.app_data_dir, &id)?;
     ensure_getting_started_guide(
         &new_vault.fs,
         &new_vault.git,
         &state.resource_dir,
         &language,
+        &project_data.join("onboarding-guide-initialized"),
     )?;
 
     let now = crate::commands::projects::now_iso();
@@ -139,11 +141,14 @@ pub async fn switch_vault(
 
     let new_vault = build_active_vault(&entry)?;
     let language = state.config.read().map_err(|e| e.to_string())?.language.clone();
+    let project_data =
+        crate::data_dir::migrate_vault_inknote(&path, &state.app_data_dir, &project_id)?;
     ensure_getting_started_guide(
         &new_vault.fs,
         &new_vault.git,
         &state.resource_dir,
         &language,
+        &project_data.join("onboarding-guide-initialized"),
     )?;
 
     // 原子更新活跃状态
@@ -164,9 +169,30 @@ pub async fn switch_vault(
     // 原子替换 vault 状态
     *state.vault.lock().unwrap() = new_vault;
     let _ = app.asset_protocol_scope()
-        .allow_directory(path.join(".inknote").join("assets"), true);
+        .allow_directory(project_data.join("assets"), true);
     let _ = app.asset_protocol_scope()
-        .allow_directory(path.join(".inknote").join("agent-scratch"), true);
+        .allow_directory(project_data.join("scratch"), true);
+
+    if let Ok(index_dir) = crate::data_dir::ensure_project_dir(&state.app_data_dir, &project_id) {
+        let search_dir = index_dir.join("search-index");
+        if let Ok(mut search) = inknote_storage::SearchIndex::open_or_create(&search_dir) {
+            let _ = search.clear();
+            let notes_dir = {
+                let vault = state.vault.lock().unwrap();
+                vault.fs.notes_dir.clone()
+            };
+            if let Ok(fs) = inknote_storage::FsStorage::new(notes_dir) {
+                if let Ok(all_notes) = fs.list_notes(None) {
+                    for meta in &all_notes {
+                        if let Ok(note) = fs.read_note(&meta.path) {
+                            let _ = search.index_note(&note);
+                        }
+                    }
+                }
+            }
+            *state.search.lock().unwrap() = search;
+        }
+    }
 
     // sidecar 进程内缓存了 vault 路径（LanceDB / PlanStore 等），切换后需重启
     if let Err(e) = crate::commands::sidecar::restart_sidecar_internal(&state, false).await {

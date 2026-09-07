@@ -431,7 +431,7 @@ export function SettingsSkillsTab() {
         <div className="rounded-lg border border-outline-variant/20 bg-surface-container/40 p-4 space-y-3">
           <h3 className="text-sm font-semibold text-on-surface">新建技能</h3>
           <p className="text-xs text-on-surface-variant/70">
-            技能将作为 SKILL.md 文件保存到 vault 的 <code>.inknote/skills/</code> 目录，可随 Git 同步。
+            技能将作为 SKILL.md 文件保存到 <code>~/.trilobite/projects/&lt;项目&gt;/skills/</code>，不进入工作区 Git。
             内容区可填写 Markdown 格式的技能指引（YAML frontmatter 可选，未提供会自动生成）。
           </p>
           <div className="grid grid-cols-2 gap-3">
@@ -584,7 +584,7 @@ export function SettingsSkillsTab() {
           <div className="text-sm font-medium text-on-surface">下次对话生效</div>
           <div className="mt-0.5 text-xs text-on-surface-variant/70">
             已启用技能的 prompt 内容将在发送下一条 Agent 消息时自动注入系统提示词。
-            内置技能存放在 sidecar skills/ 目录，本地技能存放在 vault .inknote/skills/ 目录。
+            内置技能存放在 sidecar skills/ 目录，本地技能存放在 ~/.trilobite/projects/&lt;项目&gt;/skills/。
           </div>
         </div>
       </div>

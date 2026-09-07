@@ -19,7 +19,10 @@ def _builtin_skills_dir() -> Path:
 
 
 def _vault_skills_dir(vault_path: str) -> Path:
-    return Path(vault_path) / ".inknote" / "skills"
+    from inknote_agent.core.paths import project_dir
+
+    _ = vault_path
+    return project_dir() / "skills"
 
 
 def _enabled_config_path(vault_path: str) -> Path:
@@ -192,9 +195,7 @@ def install_skills_from_github(
         installed: list[dict] = []
         requested_ids = {_sanitize_skill_id(skill_id) for skill_id in (skill_ids or [])}
         found_requested_ids: set[str] = set()
-        vault_skills = _vault_skills_dir(vault_path)
-        vault_skills.mkdir(parents=True, exist_ok=True)
-
+        candidates: list[tuple[str, Path, dict]] = []
         for skill_md in sorted(root.rglob("SKILL.md")):
             parsed = _parse_skill_md(skill_md)
             if parsed is None:
@@ -206,14 +207,21 @@ def install_skills_from_github(
             if requested_ids and skill_id not in requested_ids and directory_id not in requested_ids:
                 continue
             found_requested_ids.update({skill_id, directory_id} & requested_ids)
+            candidates.append((skill_id, skill_md, fm))
+
+        if requested_ids:
+            missing_ids = requested_ids - found_requested_ids
+            if missing_ids:
+                raise ValueError(f"Requested skills not found: {', '.join(sorted(missing_ids))}")
+
+        if not candidates:
+            raise RuntimeError("No valid SKILL.md files found in the repository")
+
+        vault_skills = _vault_skills_dir(vault_path)
+        vault_skills.mkdir(parents=True, exist_ok=True)
+
+        for skill_id, skill_md, fm in candidates:
             target_dir = vault_skills / skill_id
-
-            # 如果已存在且是内置技能同名，跳过（不覆盖内置）
-            builtin_dir = _builtin_skills_dir() / skill_id
-            if builtin_dir.exists() and not target_dir.exists():
-                # 内置同名但 vault 没有 → 创建 vault 级覆盖
-                pass
-
             if target_dir.exists():
                 shutil.rmtree(target_dir)
 
@@ -228,14 +236,6 @@ def install_skills_from_github(
                 "source": "vault",
                 "enabled": True,
             })
-
-        if requested_ids:
-            missing_ids = requested_ids - found_requested_ids
-            if missing_ids:
-                raise ValueError(f"Requested skills not found: {', '.join(sorted(missing_ids))}")
-
-        if not installed:
-            raise RuntimeError("No valid SKILL.md files found in the repository")
 
         # 自动启用新安装的技能
         config = load_enabled_config(vault_path)

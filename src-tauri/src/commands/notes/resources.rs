@@ -23,12 +23,20 @@ pub fn list_vault_resources(state: State<'_, AppState>) -> Result<Vec<VaultResou
         let vault = state.vault.lock().unwrap();
         vault.fs.notes_dir.clone()
     };
+    let project_dir = state.project_data_dir();
 
     let mut resources = Vec::new();
 
-    for (root, category) in resource_scan_roots(&vault_dir) {
-        scan_resource_tree(&vault_dir, root, category, &mut resources);
+    for (root, category) in resource_scan_roots(&project_dir) {
+        scan_resource_tree(&project_dir, root, category, &mut resources);
     }
+
+    scan_resource_tree(
+        &state.app_data_dir,
+        state.app_data_dir.join("materials"),
+        "project_material",
+        &mut resources,
+    );
 
     for folder_name in ["ASSETS", "assets", "Materials", "materials"] {
         scan_resource_tree(
@@ -45,34 +53,12 @@ pub fn list_vault_resources(state: State<'_, AppState>) -> Result<Vec<VaultResou
 
 const MAX_RESOURCE_FILES: usize = 2000;
 
-fn resource_scan_roots(vault_dir: &Path) -> Vec<(PathBuf, &'static str)> {
+fn resource_scan_roots(project_dir: &Path) -> Vec<(PathBuf, &'static str)> {
     vec![
-        (vault_dir.join(".inknote").join("assets"), "assets"),
-        (
-            vault_dir
-                .join(".inknote")
-                .join("agent-scratch")
-                .join("data"),
-            "agent_data",
-        ),
-        (
-            vault_dir
-                .join(".inknote")
-                .join("agent-scratch")
-                .join("charts"),
-            "agent_charts",
-        ),
-        (
-            vault_dir
-                .join(".inknote")
-                .join("agent-scratch")
-                .join("paste"),
-            "agent_paste",
-        ),
-        (
-            vault_dir.join(".inknote").join("materials"),
-            "project_material",
-        ),
+        (project_dir.join("assets"), "assets"),
+        (project_dir.join("scratch").join("data"), "agent_data"),
+        (project_dir.join("scratch").join("charts"), "agent_charts"),
+        (project_dir.join("scratch").join("paste"), "agent_paste"),
     ]
 }
 
@@ -127,7 +113,12 @@ fn collect_files(
             Ok(value) => value,
             Err(_) => continue,
         };
-        let relative_path = relative.to_string_lossy().replace('\\', "/");
+        let mut relative_path = relative.to_string_lossy().replace('\\', "/");
+        if let Some(rest) = relative_path.strip_prefix("assets/") {
+            relative_path = format!(".inknote/assets/{rest}");
+        } else if let Some(rest) = relative_path.strip_prefix("scratch/") {
+            relative_path = format!(".inknote/agent-scratch/{rest}");
+        }
         if relative_path.starts_with(".git/") || relative_path.contains("/.git/") {
             continue;
         }
@@ -196,9 +187,9 @@ mod tests {
             .map(|(path, category)| (path.to_string_lossy().replace('\\', "/"), *category))
             .collect::<Vec<_>>();
 
-        assert!(roots.contains(&("/vault/.inknote/materials".to_string(), "project_material")));
+        assert!(roots.contains(&("/vault/assets".to_string(), "assets")));
         assert!(roots.contains(&(
-            "/vault/.inknote/agent-scratch/paste".to_string(),
+            "/vault/scratch/paste".to_string(),
             "agent_paste"
         )));
     }

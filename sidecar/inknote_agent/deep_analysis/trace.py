@@ -70,11 +70,9 @@ class DeepAnalysisTraceRecorder:
         self.model = model
         self._events: dict[str, list[dict[str, Any]]] = {}
         self._started_at: dict[str, float] = {}
-        self._dir = (
-            Path(vault_path) / ".inknote" / "agent-scratch" / "run-traces"
-            if vault_path
-            else None
-        )
+        from inknote_agent.core.paths import scratch_dir
+
+        self._dir = scratch_dir() / "run-traces" if vault_path else None
 
     def event(self, run_id: str, event: str, **fields: Any) -> None:
         """Print one safe JSON line and retain it for the final trace file."""

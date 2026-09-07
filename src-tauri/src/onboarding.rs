@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use inknote_storage::{FsStorage, GitStorage};
 
-const MARKER_RELATIVE_PATH: &str = ".inknote/onboarding-guide-initialized";
+const LEGACY_MARKER_RELATIVE_PATH: &str = ".inknote/onboarding-guide-initialized";
 const GUIDE_ZH: &str = "getting-started.zh-CN.md";
 const GUIDE_EN: &str = "getting-started.en-US.md";
 const NOTE_ZH: &str = "欢迎使用 InkNote.md";
@@ -18,9 +18,10 @@ pub fn ensure_getting_started_guide(
     git: &GitStorage,
     resource_dir: &Path,
     language: &str,
+    marker: &Path,
 ) -> Result<bool, String> {
-    let marker = storage.notes_dir.join(MARKER_RELATIVE_PATH);
-    if marker.exists() {
+    let legacy_marker = storage.notes_dir.join(LEGACY_MARKER_RELATIVE_PATH);
+    if marker.exists() || legacy_marker.exists() {
         return Ok(false);
     }
 
@@ -58,7 +59,7 @@ pub fn ensure_getting_started_guide(
     }
 
     let destination = storage.notes_dir.join(note_name);
-    let temporary = marker_parent.join("onboarding-guide.tmp");
+    let temporary = storage.notes_dir.join(".onboarding-guide.tmp");
     fs::write(&temporary, content).map_err(|e| format!("failed to stage onboarding guide: {e}"))?;
     fs::rename(&temporary, &destination).map_err(|e| {
         let _ = fs::remove_file(&temporary);
@@ -155,10 +156,11 @@ mod tests {
         let storage = FsStorage::new(vault_dir.clone()).unwrap();
         let git = GitStorage::open_or_init(&vault_dir).unwrap();
 
-        assert!(ensure_getting_started_guide(&storage, &git, &root, "zh-CN").unwrap());
+        let marker = root.join("onboarding-marker");
+        assert!(ensure_getting_started_guide(&storage, &git, &root, "zh-CN", &marker).unwrap());
         assert!(vault_dir.join(NOTE_ZH).is_file());
-        assert!(vault_dir.join(MARKER_RELATIVE_PATH).is_file());
-        assert!(!ensure_getting_started_guide(&storage, &git, &root, "zh-CN").unwrap());
+        assert!(marker.is_file());
+        assert!(!ensure_getting_started_guide(&storage, &git, &root, "zh-CN", &marker).unwrap());
 
         fs::remove_dir_all(root).unwrap();
     }
@@ -173,10 +175,11 @@ mod tests {
         let storage = FsStorage::new(vault_dir.clone()).unwrap();
         let git = GitStorage::open_or_init(&vault_dir).unwrap();
 
-        assert!(!ensure_getting_started_guide(&storage, &git, &root, "en-US").unwrap());
+        let marker = root.join("onboarding-marker");
+        assert!(!ensure_getting_started_guide(&storage, &git, &root, "en-US", &marker).unwrap());
         assert!(!vault_dir.join(NOTE_EN).exists());
         fs::remove_file(vault_dir.join("folder").join("Existing.md")).unwrap();
-        assert!(!ensure_getting_started_guide(&storage, &git, &root, "en-US").unwrap());
+        assert!(!ensure_getting_started_guide(&storage, &git, &root, "en-US", &marker).unwrap());
         assert!(!vault_dir.join(NOTE_EN).exists());
 
         fs::remove_dir_all(root).unwrap();
@@ -191,7 +194,8 @@ mod tests {
         let storage = FsStorage::new(vault_dir.clone()).unwrap();
         let git = GitStorage::open_or_init(&vault_dir).unwrap();
 
-        assert!(ensure_getting_started_guide(&storage, &git, &root, "en-US").unwrap());
+        let marker = root.join("onboarding-marker");
+        assert!(ensure_getting_started_guide(&storage, &git, &root, "en-US", &marker).unwrap());
         assert!(vault_dir.join(NOTE_EN).is_file());
         assert!(!vault_dir.join(NOTE_ZH).exists());
 

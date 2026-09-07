@@ -34,10 +34,12 @@ class AgentSettings(BaseSettings):
     inknote_vision_base_url: str = ""
     inknote_vision_api_key: str = ""
 
-    # 当前 vault 笔记目录（Rust spawn 时注入），LanceDB 落在其 .inknote/agent-scratch/lancedb
+    # 当前 vault 工作区目录（Rust spawn 时注入）
     inknote_vault_path: str = ""
-    # 应用数据目录（Rust spawn 时注入），ZIM 知识库注册表等全局配置落盘于此
+    # 全局数据根 ~/.trilobite（Rust spawn 时注入）
     inknote_app_data_dir: str = ""
+    # 当前项目 id，对应 ~/.trilobite/projects/{id}/
+    inknote_project_id: str = ""
 
     # 可选工具允许列表（逗号分隔）；高权限工具 shell/python_repl 不在默认列表中
     # 可选值: shell, python_repl, filesystem_read, filesystem_write, filesystem_list

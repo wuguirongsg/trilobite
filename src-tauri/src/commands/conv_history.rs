@@ -343,8 +343,7 @@ pub(crate) fn read_conversation_project_scope(
 }
 
 fn history_dir_from_state(state: &AppState) -> std::path::PathBuf {
-    let vault = state.vault.lock().unwrap();
-    vault.fs.notes_dir.join(".inknote").join("agent-history")
+    state.project_subdir("history")
 }
 
 /// 更新对话标题（仅改索引，不动消息文件）

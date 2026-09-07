@@ -12,7 +12,10 @@ from typing import Any
 
 
 def _memory_dir(vault_path: str) -> Path:
-    root = Path(vault_path or ".") / ".inknote" / "agent-scratch" / "memory"
+    from inknote_agent.core.paths import scratch_dir
+
+    _ = vault_path
+    root = scratch_dir() / "memory"
     root.mkdir(parents=True, exist_ok=True)
     return root
 

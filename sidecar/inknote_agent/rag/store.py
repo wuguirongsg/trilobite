@@ -11,10 +11,7 @@ fastembed 缓存目录，符合「核心功能离线即用、AI 资源按需下�
 from __future__ import annotations
 
 import threading
-from pathlib import Path
 from typing import Optional
-
-from inknote_agent.core.settings import AgentSettings
 
 _MODEL_NAME = "BAAI/bge-small-zh-v1.5"
 _VECTOR_DIM = 512
@@ -38,9 +35,9 @@ class NoteIndex:
         import pyarrow as pa
         from fastembed import TextEmbedding
 
-        settings = AgentSettings()
-        vault = Path(settings.inknote_vault_path or ".")
-        db_dir = vault / ".inknote" / "agent-scratch" / "lancedb"
+        from inknote_agent.core.paths import scratch_dir
+
+        db_dir = scratch_dir() / "lancedb"
         db_dir.mkdir(parents=True, exist_ok=True)
 
         self._embedder = TextEmbedding(model_name=_MODEL_NAME)

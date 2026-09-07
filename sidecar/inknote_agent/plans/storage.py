@@ -7,7 +7,6 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from inknote_agent.core.settings import AgentSettings
 from inknote_agent.plans.models import (
     PlanArtifact,
     PlanCreateRequest,
@@ -534,7 +533,6 @@ class PlanStore:
 
     @staticmethod
     def _default_db_path() -> Path:
-        settings = AgentSettings()
-        if settings.inknote_vault_path:
-            return Path(settings.inknote_vault_path) / ".inknote" / "agent-scratch" / "plans.db"
-        return Path.cwd() / ".inknote-agent-scratch" / "plans.db"
+        from inknote_agent.core.paths import scratch_dir
+
+        return scratch_dir() / "plans.db"

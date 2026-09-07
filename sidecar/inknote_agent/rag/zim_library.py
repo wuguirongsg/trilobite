@@ -190,17 +190,11 @@ class ZimLibrary:
 
     @staticmethod
     def _resolve_registry_path() -> Path:
-        settings = AgentSettings()
-        if settings.inknote_app_data_dir:
-            app_data = Path(settings.inknote_app_data_dir)
-            app_data.mkdir(parents=True, exist_ok=True)
-            return app_data / _REGISTRY_NAME
+        from inknote_agent.core.paths import data_root
 
-        # 兼容旧版：未注入 app data 目录时仍落在当前 vault
-        vault = Path(settings.inknote_vault_path or ".")
-        scratch = vault / ".inknote" / "agent-scratch"
-        scratch.mkdir(parents=True, exist_ok=True)
-        return scratch / _REGISTRY_NAME
+        app_data = data_root()
+        app_data.mkdir(parents=True, exist_ok=True)
+        return app_data / _REGISTRY_NAME
 
     @staticmethod
     def _legacy_registry_paths() -> list[Path]:

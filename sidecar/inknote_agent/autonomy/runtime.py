@@ -456,15 +456,9 @@ def _default_data_dir() -> Path:
     settings = AgentSettings()
     if settings.inknote_app_data_dir:
         root = Path(settings.inknote_app_data_dir)
-    elif settings.inknote_vault_path:
-        root = Path(settings.inknote_vault_path) / ".inknote" / "agent-scratch"
     else:
-        logger.warning(
-            "autonomy persistence disabled: missing INKNOTE_APP_DATA_DIR and INKNOTE_VAULT_PATH"
-        )
-        raise RuntimeError(
-            "autonomy persistence requires INKNOTE_APP_DATA_DIR or INKNOTE_VAULT_PATH"
-        )
+        logger.warning("autonomy persistence disabled: missing INKNOTE_APP_DATA_DIR")
+        raise RuntimeError("autonomy persistence requires INKNOTE_APP_DATA_DIR")
     return root / "trilobite-autonomy"
 
 

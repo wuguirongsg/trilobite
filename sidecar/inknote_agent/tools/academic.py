@@ -280,14 +280,14 @@ def save_data_file(
     if not safe_name:
         return "文件名无效"
     try:
-        vault = _vault_path()
-        data_dir = vault / ".inknote" / "agent-scratch" / "data"
+        from inknote_agent.core.paths import scratch_dir
+
+        data_dir = scratch_dir() / "data"
         data_dir.mkdir(parents=True, exist_ok=True)
         filepath = data_dir / f"{safe_name}.{format}"
         filepath.write_text(content, encoding="utf-8")
-        rel = str(filepath.relative_to(vault))
         size_kb = len(content.encode("utf-8")) / 1024
-        return f"已保存: {rel}（{size_kb:.1f} KB）"
+        return f"已保存: {filepath}（{size_kb:.1f} KB）"
     except ValueError as e:
         return str(e)
     except OSError as e:

@@ -75,18 +75,23 @@ pub fn save_note_annotation(
         .map(str::to_owned)
         .unwrap_or_else(|| format!("ann-{}", now.format("%Y%m%d%H%M%S%3f")));
     let note_stem = safe_annotation_stem(&input.note_id);
-    let relative_dir = PathBuf::from(".inknote")
+    let year = now.format("%Y").to_string();
+    let month = now.format("%m").to_string();
+    let logical_dir = PathBuf::from(".inknote")
         .join("annotations")
-        .join(now.format("%Y").to_string())
-        .join(now.format("%m").to_string());
-    let absolute_dir = vault.fs.notes_dir.join(&relative_dir);
-    std::fs::create_dir_all(&absolute_dir).map_err(|e| e.to_string())?;
+        .join(&year)
+        .join(&month);
+    let store_dir = crate::data_dir::project_dir(&state.app_data_dir, &vault.id)
+        .join("annotations")
+        .join(&year)
+        .join(&month);
+    std::fs::create_dir_all(&store_dir).map_err(|e| e.to_string())?;
 
     let filename_base = format!("{note_stem}-{annotation_id}");
-    let json_relative = relative_dir.join(format!("{filename_base}.json"));
-    let svg_relative = relative_dir.join(format!("{filename_base}.svg"));
-    let json_absolute = vault.fs.notes_dir.join(&json_relative);
-    let svg_absolute = vault.fs.notes_dir.join(&svg_relative);
+    let json_relative = logical_dir.join(format!("{filename_base}.json"));
+    let svg_relative = logical_dir.join(format!("{filename_base}.svg"));
+    let json_absolute = store_dir.join(format!("{filename_base}.json"));
+    let svg_absolute = store_dir.join(format!("{filename_base}.svg"));
     atomic_write_text(&json_absolute, &json_to_write)?;
     atomic_write_text(&svg_absolute, &svg_to_write)?;
 
@@ -127,7 +132,12 @@ pub fn get_note_annotation(
         return Ok(None);
     };
     let relative_path = validate_annotation_relative_path(Path::new(&annotation.json_path))?;
-    let json_path = vault.fs.notes_dir.join(relative_path);
+    let project_data = crate::data_dir::project_dir(&state.app_data_dir, &vault.id);
+    let json_path = crate::data_dir::resolve_logical_inknote(
+        &vault.fs.notes_dir,
+        &project_data,
+        &relative_path.to_string_lossy(),
+    );
     drop(vault);
 
     let mut json = std::fs::read_to_string(&json_path).map_err(|e| e.to_string())?;

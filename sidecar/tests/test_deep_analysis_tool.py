@@ -355,7 +355,9 @@ def test_tool_with_supporting_lenses_emits_events_and_preserves_lens_outputs() -
 
 
 
-def test_auto_method_selection_reaches_planner_executor_parent_result_and_trace(tmp_path) -> None:
+def test_auto_method_selection_reaches_planner_executor_parent_result_and_trace(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("INKNOTE_APP_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("INKNOTE_PROJECT_ID", "t")
     captured: dict = {}
 
     class _CapturingPlanner(_Planner):
@@ -396,7 +398,7 @@ def test_auto_method_selection_reaches_planner_executor_parent_result_and_trace(
     assert captured["executor_spec"] is FIRST_PRINCIPLES_SPEC
     assert events[0][0] == "deep_analysis_start"
     assert events[0][1]["selection_source"] == "structured:function_calling"
-    trace_path = next((tmp_path / ".inknote" / "agent-scratch" / "run-traces").glob("*.json"))
+    trace_path = next((tmp_path / "projects" / "t" / "scratch" / "run-traces").glob("*.json"))
     trace_payload = json.loads(trace_path.read_text(encoding="utf-8"))
     assert trace_payload["events"][0]["selected_method"] == "first_principles"
 
@@ -587,7 +589,9 @@ class _WaitingPlanner:
             raise
 
 
-def test_parent_cancellation_propagates_into_subrun_and_is_traced(tmp_path) -> None:
+def test_parent_cancellation_propagates_into_subrun_and_is_traced(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("INKNOTE_APP_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("INKNOTE_PROJECT_ID", "t")
     async def scenario():
         planner = _WaitingPlanner()
         tool = build_deep_analysis_tool(
@@ -610,7 +614,7 @@ def test_parent_cancellation_propagates_into_subrun_and_is_traced(tmp_path) -> N
 
     assert asyncio.run(scenario()) is True
     traces = list(
-        (tmp_path / ".inknote" / "agent-scratch" / "run-traces").glob(
+        (tmp_path / "projects" / "t" / "scratch" / "run-traces").glob(
             "deep-analysis-*.json"
         )
     )

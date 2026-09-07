@@ -1,4 +1,4 @@
-"""Agent 工具包定义：academic / media / database / graph / logic 按需加载。"""
+"""Agent 工具包定义：academic / media / database / logic 按需加载。"""
 
 from __future__ import annotations
 
@@ -18,7 +18,6 @@ from inknote_agent.tools.academic import (
     search_semantic_scholar,
 )
 from inknote_agent.tools.database import DATABASE_TOOLS
-from inknote_agent.tools.graph_tools import GRAPH_FULL_EXTRA, GRAPH_LIGHT_TOOLS
 from inknote_agent.tools.image_generation import generate_image
 from inknote_agent.tools.image_search import search_image
 from inknote_agent.tools.logic import LOGIC_TOOLS
@@ -68,15 +67,6 @@ DATABASE_PACK_PROMPT = """## 用户数据库（本对话已加载）
 - insert_rows / update_rows / delete_rows：批量行操作
   - agent 表直接写；user 表需用户授权，本对话内对该表后续免再问
 - 分析流程：schema → query_database → 必要时 python_repl
-"""
-
-GRAPH_PACK_PROMPT = """## 知识图谱（本对话已加载）
-
-- 图谱按**笔记**生成；用户需在右侧面板手动「生成图谱」后才有数据
-- 先用 note_graph_status 确认目标笔记是否已有图谱
-- search_entities / get_related_notes：跨笔记实体搜索与关联发现
-- get_entity_profile / query_graph_cypher（full 档）：实体画像与只读 Cypher 查询
-- 细节见 `knowledge-graph` 技能
 """
 
 LOGIC_PACK_PROMPT = """## 逻辑推理（本对话已加载）
@@ -190,24 +180,6 @@ PACK_CATALOG: dict[str, ToolPack] = {
             "数据分析",
         ),
         prompt=DATABASE_PACK_PROMPT,
-    ),
-    "graph": ToolPack(
-        id="graph",
-        name="知识图谱",
-        description="笔记知识图谱查询",
-        tools=tuple(GRAPH_LIGHT_TOOLS),
-        keywords=(
-            "知识图谱",
-            "图谱",
-            "实体",
-            "关联笔记",
-            "cypher",
-            "实体画像",
-            "graph",
-            "entity",
-            "related notes",
-        ),
-        prompt=GRAPH_PACK_PROMPT,
     ),
     "logic": ToolPack(
         id="logic",
@@ -333,10 +305,8 @@ def build_pack_catalog(loaded_ids: set[str]) -> str:
 
 
 def _tools_for_pack(pack_id: str, tier: str) -> list[BaseTool]:
-    pack = PACK_CATALOG[pack_id]
-    if pack_id == "graph" and tier == "full":
-        return list(GRAPH_LIGHT_TOOLS) + list(GRAPH_FULL_EXTRA)
-    return list(pack.tools)
+    _ = tier
+    return list(PACK_CATALOG[pack_id].tools)
 
 
 def tools_for_packs(pack_ids: list[str], tier: str = "full") -> list[BaseTool]:

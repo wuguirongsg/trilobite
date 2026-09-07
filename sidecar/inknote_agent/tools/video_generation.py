@@ -1057,9 +1057,10 @@ def _save_script_files(
     返回 {script_path, preview_path, video_path, absolute_dir, relative_dir, render_logs}。
     video_path 若为空表示 MP4 正在后台渲染，稍后刷新查看。
     """
-    vault = _vault_path()
+    from inknote_agent.core.paths import project_dir
+
     script_id = f"{_sanitize_filename(title)}-{int(time.time())}"
-    script_dir = vault / ".inknote" / "video-scripts" / script_id
+    script_dir = project_dir() / "video-scripts" / script_id
     script_dir.mkdir(parents=True, exist_ok=True)
 
     # 保存 JSON 脚本

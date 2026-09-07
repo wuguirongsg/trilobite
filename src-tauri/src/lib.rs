@@ -1,5 +1,6 @@
 pub mod app_control;
 pub mod commands;
+pub mod data_dir;
 pub mod host_api;
 pub mod host_projects;
 pub mod keychain;
@@ -282,12 +283,22 @@ pub fn run() {
             setup_platform_window(app)?;
             setup_app_menu(app)?;
             // ── 应用状态初始化 ────────────────────────────────────────
-            let data_dir = app.path().app_data_dir().map_err(|e| {
+            let tauri_data_dir = app.path().app_data_dir().map_err(|e| {
                 tauri::Error::Io(std::io::Error::new(
                     std::io::ErrorKind::Other,
                     e.to_string(),
                 ))
             })?;
+            let home_dir = app.path().home_dir().map_err(|e| {
+                tauri::Error::Io(std::io::Error::new(
+                    std::io::ErrorKind::Other,
+                    e.to_string(),
+                ))
+            })?;
+            let data_dir = crate::data_dir::resolve_and_absorb(&home_dir, &tauri_data_dir)
+                .map_err(|e| {
+                    tauri::Error::Io(std::io::Error::new(std::io::ErrorKind::Other, e))
+                })?;
             let resource_dir = app.path().resource_dir().map_err(|e| {
                 tauri::Error::Io(std::io::Error::new(
                     std::io::ErrorKind::Other,
@@ -301,28 +312,11 @@ pub fn run() {
             let app_state = AppState::init(data_dir, resource_dir)
                 .map_err(|e| tauri::Error::Io(std::io::Error::new(std::io::ErrorKind::Other, e)))?;
             app.manage(app_state);
-            let asset_dir = app
-                .state::<AppState>()
-                .vault
-                .lock()
-                .unwrap()
-                .fs
-                .notes_dir
-                .join(".inknote")
-                .join("assets");
-            let agent_scratch_dir = app
-                .state::<AppState>()
-                .vault
-                .lock()
-                .unwrap()
-                .fs
-                .notes_dir
-                .join(".inknote")
-                .join("agent-scratch");
+            let project_data = app.state::<AppState>().project_data_dir();
             app.asset_protocol_scope()
-                .allow_directory(asset_dir, true)?;
+                .allow_directory(project_data.join("assets"), true)?;
             app.asset_protocol_scope()
-                .allow_directory(agent_scratch_dir, true)?;
+                .allow_directory(project_data.join("scratch"), true)?;
 
             // ── 系统托盘 ────────────────────────────────────────────
             let capture_item =
@@ -464,6 +458,7 @@ pub fn run() {
                     .notes_dir
                     .to_string_lossy()
                     .into_owned();
+                let project_id = app_state.vault.lock().unwrap().id.clone();
                 let app_data_dir = app_state.app_data_dir.to_string_lossy().into_owned();
                 let resource_dir = app_state.resource_dir.clone();
                 let (search_engine, google_cse_id) = {
@@ -497,6 +492,7 @@ pub fn run() {
                         api_key.as_deref(),
                         &vault_path,
                         &app_data_dir,
+                        &project_id,
                         &resource_dir,
                         host_port,
                         &host_token,

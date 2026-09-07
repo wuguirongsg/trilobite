@@ -125,13 +125,11 @@ struct DatabaseRegistryEntry {
 }
 
 fn registry_path(state: &AppState) -> PathBuf {
-    let vault = state.vault.lock().unwrap();
-    vault.fs.notes_dir.join(".inknote").join("databases.json")
+    state.project_data_dir().join("databases.json")
 }
 
 fn databases_dir(state: &AppState) -> PathBuf {
-    let vault = state.vault.lock().unwrap();
-    vault.fs.notes_dir.join(".inknote").join("databases")
+    state.project_subdir("databases")
 }
 
 fn ensure_databases_dir(state: &AppState) -> PathBuf {

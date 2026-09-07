@@ -7,7 +7,7 @@ def test_catalog_has_expected_groups():
     ids = [g["id"] for g in data["groups"]]
     assert ids[0] == "core"
     assert "auth_required" in ids
-    for pid in ("academic", "media", "database", "graph"):
+    for pid in ("academic", "media", "database"):
         assert f"pack:{pid}" in ids
     assert "conditional:science" in ids
     assert "conditional:zim" in ids
@@ -75,13 +75,6 @@ def test_database_pack_has_query():
     assert "query_database" in names
     assert pack["kind"] == "pack"
     assert all("on_demand" in t["badges"] for t in pack["tools"])
-
-
-def test_graph_full_includes_cypher():
-    data = build_tools_catalog()
-    pack = next(g for g in data["groups"] if g["id"] == "pack:graph")
-    names = {t["name"] for t in pack["tools"]}
-    assert "query_graph_cypher" in names
 
 
 def test_high_privilege_on_shell_exec():

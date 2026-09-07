@@ -27,6 +27,7 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 已知约束与坑
 
+- [2026-09-07] 应用数据根为 `~/.trilobite`（可用 `TRILOBITE_DATA_DIR` 覆盖）；工作区禁止创建 `.inknote/` 或 `.trilobite/`。历史 Markdown `![](.inknote/assets/...)` 为逻辑前缀，文件在 `~/.trilobite/projects/{id}/`。图谱库（LadybugDB）退役，不迁不兼容。 — 源码安装无安装包身份，且工程 Git 树不得混入应用私有状态。
 - [2026-09-06] 空间即项目 (1 Space = 1 Project)；项目敏捷与工作区元数据统一收敛至全局 `app_data_dir/trilobite.db`，禁止向用户外部工程目录写入 `.inknote/projects.db` 等二进制持久化文件，以兼容源码安装自进化与 Git 回退。
 - [2026-09-05] Codex 项目 Hook 必须使用 `.codex/config.toml` 与 `.codex/hooks.json`，JSON 包含顶层 `hooks`，首次加载或内容变化后还需在 `/hooks` 中信任。
 - 新自主能力必须旁路接入，不阻塞现有 `/chat`。

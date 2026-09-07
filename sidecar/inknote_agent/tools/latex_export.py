@@ -444,6 +444,13 @@ def _resolve_image_path(
         candidates.append(work_dir / lookup)
 
     if lookup.startswith(".inknote/"):
+        from inknote_agent.core.paths import project_dir
+
+        rest = lookup[len(".inknote/") :]
+        if rest.startswith("agent-scratch/"):
+            candidates.append(project_dir() / "scratch" / rest[len("agent-scratch/") :])
+        else:
+            candidates.append(project_dir() / rest)
         candidates.append(vault_root / lookup)
     elif Path(lookup).is_absolute():
         candidates.append(Path(lookup))

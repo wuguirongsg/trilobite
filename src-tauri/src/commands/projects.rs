@@ -1,5 +1,4 @@
-//! Project Workspace 权威数据层：`.inknote/projects.db`（Rust 单写入）。
-//! 与用户自建 `.inknote/databases/` 隔离；默认纳入 Git。
+//! Project Workspace 权威数据层：`~/.trilobite/trilobite.db`（Rust 单写入）。
 
 use chrono::Utc;
 use rusqlite::{params, Connection, OptionalExtension};

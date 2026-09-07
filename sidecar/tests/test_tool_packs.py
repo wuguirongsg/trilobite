@@ -11,7 +11,7 @@ from inknote_agent.tools.tool_packs import (
 
 def test_catalog_lists_five_packs():
     md = build_pack_catalog(loaded_ids=set())
-    for pid in ("academic", "media", "database", "graph", "logic"):
+    for pid in ("academic", "media", "database", "logic"):
         assert pid in md
     assert "load_tool_pack" in md
 
@@ -20,17 +20,6 @@ def test_tools_for_database():
     names = {t.name for t in tools_for_packs(["database"], tier="full")}
     assert "query_database" in names
     assert "insert_rows" in names
-
-
-def test_full_graph_has_cypher():
-    names = {t.name for t in tools_for_packs(["graph"], tier="full")}
-    assert "query_graph_cypher" in names
-
-
-def test_light_graph_no_cypher():
-    names = {t.name for t in tools_for_packs(["graph"], tier="light")}
-    assert "note_graph_status" in names
-    assert "query_graph_cypher" not in names
 
 
 def test_database_prompt_has_auth_rules():
@@ -73,7 +62,7 @@ def test_open_ended_analysis_does_not_match_logic():
 
 
 def test_pack_catalog_constant():
-    assert set(PACK_CATALOG) == {"academic", "media", "database", "graph", "logic", "operations_research", "game_theory"}
+    assert set(PACK_CATALOG) == {"academic", "media", "database", "logic", "operations_research", "game_theory"}
 
 
 def test_tools_for_logic():

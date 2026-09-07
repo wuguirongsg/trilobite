@@ -19,9 +19,9 @@ class RunTraceRecorder:
         self.rounds: list[dict[str, Any]] = []
         self.final_answer = ""
         self.violations: list[str] = []
-        self._dir = (
-            Path(vault_path or ".") / ".inknote" / "agent-scratch" / "run-traces"
-        )
+        from inknote_agent.core.paths import scratch_dir
+
+        self._dir = scratch_dir() / "run-traces"
         self._dir.mkdir(parents=True, exist_ok=True)
         self.created_at = time.time()
 

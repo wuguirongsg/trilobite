@@ -45,7 +45,6 @@ from inknote_agent.plans.storage import PlanStore
 from inknote_agent.rag.store import NoteIndex
 from inknote_agent.rag.index_scheduler import NoteIndexScheduler
 from inknote_agent.rag.zim_library import ZimBook, ZimLibrary
-from inknote_agent.rag.graph_store import GraphStore
 from inknote_agent.skills_loader import (
     create_skill,
     delete_skill,
@@ -1156,15 +1155,14 @@ class NoteGraphResponse(BaseModel):
 
 @app.post("/graph/extract")
 async def extract_graph(req: GraphExtractRequest) -> StreamingResponse:
-    from inknote_agent.agents.graph_extraction import extract_note_graph
+    _ = req
+
+    async def retired():
+        yield f"data: {json.dumps({'type': 'error', 'message': '知识图谱已下线'}, ensure_ascii=False)}\n\n"
+        yield f"data: {json.dumps({'type': 'done'})}\n\n"
 
     return StreamingResponse(
-        extract_note_graph(
-            note_id=req.note_id,
-            title=req.title,
-            content=req.content,
-            generation_focus=req.generation_focus,
-        ),
+        retired(),
         media_type="text/event-stream",
         headers=_SSE_HEADERS,
     )
@@ -1172,34 +1170,8 @@ async def extract_graph(req: GraphExtractRequest) -> StreamingResponse:
 
 @app.get("/graph/note/{note_id:path}")
 async def get_note_graph(note_id: str) -> NoteGraphResponse:
-    try:
-        data = GraphStore.get().get_note_entities(note_id)
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"{type(exc).__name__}: {exc}") from exc
-    if not data["entities"] and not data["relations"]:
-        return NoteGraphResponse(entities=[], relations=[])
-    return NoteGraphResponse(
-        entities=[
-            GraphEntity(
-                id=e["id"],
-                name=e["name"],
-                type=e["type"],
-                subtype_label=e.get("subtype_label", ""),
-                source_quote=e.get("source_quote", ""),
-            )
-            for e in data["entities"]
-        ],
-        relations=[
-            GraphRelation(
-                from_id=r["from_id"],
-                to_id=r["to_id"],
-                type=r["type"],
-                confidence=r.get("confidence", 0.5),
-                evidence=r.get("evidence", ""),
-            )
-            for r in data["relations"]
-        ],
-    )
+    _ = note_id
+    return NoteGraphResponse(entities=[], relations=[])
 
 
 # ── 图谱实体描述 ──────────────────────────────────────────────────────────────

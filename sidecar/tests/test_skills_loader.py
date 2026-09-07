@@ -33,6 +33,8 @@ class _Response:
 
 
 def test_install_skills_from_github_can_select_specific_skills(tmp_path, monkeypatch):
+    monkeypatch.setenv("INKNOTE_APP_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("INKNOTE_PROJECT_ID", "proj")
     monkeypatch.setattr(skills_loader.requests, "get", lambda *_args, **_kwargs: _Response(_archive()))
 
     installed = skills_loader.install_skills_from_github(
@@ -42,11 +44,13 @@ def test_install_skills_from_github_can_select_specific_skills(tmp_path, monkeyp
     )
 
     assert [skill["id"] for skill in installed] == ["customer-research"]
-    assert (tmp_path / ".inknote" / "skills" / "customer-research" / "SKILL.md").exists()
-    assert not (tmp_path / ".inknote" / "skills" / "copywriting").exists()
+    assert (tmp_path / "projects" / "proj" / "skills" / "customer-research" / "SKILL.md").exists()
+    assert not (tmp_path / "projects" / "proj" / "skills" / "copywriting").exists()
 
 
 def test_install_skills_from_github_rejects_unknown_selected_skill(tmp_path, monkeypatch):
+    monkeypatch.setenv("INKNOTE_APP_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("INKNOTE_PROJECT_ID", "proj")
     monkeypatch.setattr(skills_loader.requests, "get", lambda *_args, **_kwargs: _Response(_archive()))
 
     with pytest.raises(ValueError, match="Requested skills not found: unknown-skill"):

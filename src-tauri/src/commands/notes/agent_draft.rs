@@ -90,19 +90,24 @@ pub(crate) fn create_handwriting_draft(
 
     let vault = state.vault.lock().unwrap();
     let note_stem = safe_annotation_stem(&saved.id);
+    let year = now.format("%Y").to_string();
+    let month = now.format("%m").to_string();
     let relative_dir = PathBuf::from(".inknote")
         .join("annotations")
-        .join(now.format("%Y").to_string())
-        .join(now.format("%m").to_string());
-    let absolute_dir = vault.fs.notes_dir.join(&relative_dir);
+        .join(&year)
+        .join(&month);
+    let absolute_dir = crate::data_dir::project_dir(&state.app_data_dir, &vault.id)
+        .join("annotations")
+        .join(&year)
+        .join(&month);
+    drop(vault);
     std::fs::create_dir_all(&absolute_dir).map_err(|e| e.to_string())?;
 
     let filename_base = format!("{note_stem}-{annotation_id}");
     let json_relative = relative_dir.join(format!("{filename_base}.json"));
     let svg_relative = relative_dir.join(format!("{filename_base}.svg"));
-    let json_absolute = vault.fs.notes_dir.join(&json_relative);
-    let svg_absolute = vault.fs.notes_dir.join(&svg_relative);
-    drop(vault);
+    let json_absolute = absolute_dir.join(format!("{filename_base}.json"));
+    let svg_absolute = absolute_dir.join(format!("{filename_base}.svg"));
 
     atomic_write_text(&json_absolute, &annotation_json)?;
     atomic_write_text(&svg_absolute, &input.annotation_svg)?;

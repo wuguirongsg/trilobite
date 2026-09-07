@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-07 16:45] DONE 完成 ~/.trilobite 数据根迁移：吸收 Application Support，搬走工作区 .inknote，图谱下线 → sessions/2026-09-07-1645.md
+
 [2026-09-07 15:40] DONE 完成测试失败传感器：结构化退出码进入议程，不解析日志 → sessions/2026-09-07-1540.md
 
 [2026-09-07 15:34] PLAN 记录轻量外感知与兴趣门控：订阅源 + 词表/embedding，当前不上 SNN → docs/requirements/2026-09-07-lightweight-external-perception.md

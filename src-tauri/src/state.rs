@@ -71,10 +71,21 @@ impl AppState {
             .ok_or("no workspace configured in trilobite.db")?;
 
         let vault = build_active_vault(&active)?;
-        ensure_getting_started_guide(&vault.fs, &vault.git, &resource_dir, &config.language)?;
+        let project_data = crate::data_dir::migrate_vault_inknote(
+            &active.path,
+            &app_data_dir,
+            &active.id,
+        )?;
+        let onboard_marker = project_data.join("onboarding-guide-initialized");
+        ensure_getting_started_guide(
+            &vault.fs,
+            &vault.git,
+            &resource_dir,
+            &config.language,
+            &onboard_marker,
+        )?;
 
-        // 初始化 tantivy 索引（存放在 vault notes_dir/.inknote/search-index/）
-        let index_dir = active.path.join(".inknote").join("search-index");
+        let index_dir = crate::data_dir::project_subdir(&app_data_dir, &active.id, "search-index");
         let mut search = SearchIndex::open_or_create(&index_dir)
             .map_err(|e| format!("failed to init search index: {e}"))?;
 
@@ -145,6 +156,18 @@ impl AppState {
 
     pub fn open_db(&self) -> Result<rusqlite::Connection, String> {
         crate::commands::projects::open_trilobite_db(&self.app_data_dir)
+    }
+
+    pub fn active_project_id(&self) -> String {
+        self.vault.lock().unwrap().id.clone()
+    }
+
+    pub fn project_data_dir(&self) -> PathBuf {
+        crate::data_dir::project_dir(&self.app_data_dir, &self.active_project_id())
+    }
+
+    pub fn project_subdir(&self, name: &str) -> PathBuf {
+        crate::data_dir::project_subdir(&self.app_data_dir, &self.active_project_id(), name)
     }
 }
 

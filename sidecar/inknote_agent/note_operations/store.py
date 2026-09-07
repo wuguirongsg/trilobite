@@ -8,7 +8,10 @@ from .models import NoteOperation
 
 
 def operation_root(vault_path: str) -> Path:
-    return Path(vault_path).resolve() / ".inknote" / "agent-scratch" / "note-operations"
+    from inknote_agent.core.paths import scratch_dir
+
+    _ = vault_path
+    return scratch_dir() / "note-operations"
 
 
 class NoteOperationStore:

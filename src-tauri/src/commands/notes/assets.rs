@@ -20,11 +20,7 @@ pub fn save_paste_image(
     if bytes.is_empty() {
         return Err("空图片数据".to_string());
     }
-    let vault = state.vault.lock().unwrap();
-    let paste_dir = vault.fs.notes_dir
-        .join(".inknote")
-        .join("agent-scratch")
-        .join("paste");
+    let paste_dir = state.project_subdir("scratch").join("paste");
     std::fs::create_dir_all(&paste_dir).map_err(|e| e.to_string())?;
     let safe_ext: String = extension
         .chars()
@@ -157,13 +153,7 @@ pub fn stage_reference_file(path: String, state: State<'_, AppState>) -> Result<
         return Err(format!("不支持的文件类型：.{extension}"));
     }
 
-    let vault = state.vault.lock().unwrap();
-    let staging_dir = vault
-        .fs
-        .notes_dir
-        .join(".inknote")
-        .join("agent-scratch")
-        .join("reference-preview");
+    let staging_dir = state.project_subdir("scratch").join("reference-preview");
     std::fs::create_dir_all(&staging_dir).map_err(|e| e.to_string())?;
 
     let digest = hash_file(source)?;
@@ -233,10 +223,10 @@ pub fn save_asset(
     draft_folder: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<SavedAsset, String> {
-    let vault = state.vault.lock().unwrap();
+    let data_root = state.project_data_dir();
     let extension = asset_extension(&mime_type, original_name.as_deref());
-    save_asset_to_vault(
-        &vault.fs.notes_dir,
+    save_asset_to_root(
+        &data_root,
         &bytes,
         &mime_type,
         &extension,
@@ -254,9 +244,13 @@ pub fn resolve_asset_path(
     state: State<'_, AppState>,
     app: tauri::AppHandle,
 ) -> Result<String, String> {
-    let vault = state.vault.lock().unwrap();
+    let vault_dir = {
+        let vault = state.vault.lock().unwrap();
+        vault.fs.notes_dir.clone()
+    };
+    let project_data = state.project_data_dir();
     let note_dir = note_directory(note_id.as_deref(), draft_folder.as_deref())?;
-    let absolute = resolve_resource_absolute(&vault.fs.notes_dir, &note_dir, &relative_path)?;
+    let absolute = resolve_resource_absolute(&vault_dir, &project_data, &note_dir, &relative_path)?;
     // 动态添加到 asset protocol scope，确保前端 convertFileSrc 后能访问
     app.asset_protocol_scope()
         .allow_file(&absolute)
@@ -286,12 +280,19 @@ pub fn open_vault_resource(
         } else {
             let vault = state.vault.lock().unwrap();
             let note_dir = note_directory(note_id.as_deref(), draft_folder.as_deref())?;
-            resolve_resource_absolute(&vault.fs.notes_dir, &note_dir, raw_path)?
+            let vault_dir = vault.fs.notes_dir.clone();
+            drop(vault);
+            let project_data = state.project_data_dir();
+            resolve_resource_absolute(&vault_dir, &project_data, &note_dir, raw_path)?
         }
     } else {
-        let vault = state.vault.lock().unwrap();
+        let vault_dir = {
+            let vault = state.vault.lock().unwrap();
+            vault.fs.notes_dir.clone()
+        };
         let note_dir = note_directory(note_id.as_deref(), draft_folder.as_deref())?;
-        resolve_resource_absolute(&vault.fs.notes_dir, &note_dir, raw_path)?
+        let project_data = state.project_data_dir();
+        resolve_resource_absolute(&vault_dir, &project_data, &note_dir, raw_path)?
     };
 
     let file_url = format!("file://{}", absolute.display());
@@ -336,7 +337,11 @@ pub fn resolve_asset_paths(
     state: State<'_, AppState>,
     app: tauri::AppHandle,
 ) -> Result<Vec<AssetResolveResult>, String> {
-    let vault = state.vault.lock().map_err(|e| e.to_string())?;
+    let vault_dir = {
+        let vault = state.vault.lock().map_err(|e| e.to_string())?;
+        vault.fs.notes_dir.clone()
+    };
+    let project_data = state.project_data_dir();
     let mut results = Vec::with_capacity(requests.len());
     for req in requests {
         let note_dir = match note_directory(req.note_id.as_deref(), req.draft_folder.as_deref()) {
@@ -349,7 +354,7 @@ pub fn resolve_asset_paths(
                 continue;
             }
         };
-        match resolve_resource_absolute(&vault.fs.notes_dir, &note_dir, &req.relative_path) {
+        match resolve_resource_absolute(&vault_dir, &project_data, &note_dir, &req.relative_path) {
             Ok(absolute) => {
                 let _ = app.asset_protocol_scope().allow_file(&absolute);
                 results.push(AssetResolveResult {
@@ -370,10 +375,27 @@ pub fn resolve_asset_paths(
 
 fn resolve_resource_absolute(
     vault_dir: &Path,
+    project_data: &Path,
     note_dir: &Path,
     relative_path: &str,
 ) -> Result<PathBuf, String> {
+    let cleaned = relative_path.replace('\\', "/");
+    if cleaned.contains(".inknote/") {
+        let mapped =
+            crate::data_dir::resolve_logical_inknote(vault_dir, project_data, &cleaned);
+        if mapped.is_file() {
+            return Ok(mapped);
+        }
+    }
     for relative in resolve_resource_path_candidates(note_dir, relative_path) {
+        let in_project = crate::data_dir::resolve_logical_inknote(
+            vault_dir,
+            project_data,
+            &relative.to_string_lossy(),
+        );
+        if in_project.is_file() {
+            return Ok(in_project);
+        }
         let absolute = vault_dir.join(&relative);
         if absolute.is_file() {
             return Ok(absolute);
@@ -398,8 +420,8 @@ fn resolve_resource_path_candidates(note_dir: &Path, markdown_path: &str) -> Vec
     candidates
 }
 
-fn save_asset_to_vault(
-    vault_dir: &Path,
+fn save_asset_to_root(
+    data_root: &Path,
     bytes: &[u8],
     mime_type: &str,
     extension: &str,
@@ -416,24 +438,25 @@ fn save_asset_to_vault(
     }
 
     let now = Utc::now();
-    let relative_dir = PathBuf::from(".inknote")
-        .join("assets")
-        .join(now.format("%Y").to_string())
-        .join(now.format("%m").to_string());
-    let absolute_dir = vault_dir.join(&relative_dir);
-    std::fs::create_dir_all(&absolute_dir).map_err(|e| e.to_string())?;
+    let year = now.format("%Y").to_string();
+    let month = now.format("%m").to_string();
+    let store_dir = data_root.join("assets").join(&year).join(&month);
+    std::fs::create_dir_all(&store_dir).map_err(|e| e.to_string())?;
 
     let digest = format!("{:x}", Sha256::digest(bytes));
     let hash_prefix = &digest[..16];
-    if let Some(existing) = find_existing_asset(&absolute_dir, hash_prefix) {
-        let relative_path = relative_dir.join(existing.file_name().unwrap());
-        return saved_asset(vault_dir, relative_path);
+    if let Some(existing) = find_existing_asset(&store_dir, hash_prefix) {
+        let filename = existing
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        return saved_logical_asset(data_root, &year, &month, &filename);
     }
 
     let stem = sanitize_asset_stem(original_name.unwrap_or("attachment"));
     let filename = format!("{hash_prefix}-{stem}.{extension}");
-    let relative_path = relative_dir.join(filename);
-    let absolute_path = vault_dir.join(&relative_path);
+    let absolute_path = store_dir.join(&filename);
     let temporary_path = absolute_path.with_extension(format!("{extension}.tmp"));
 
     std::fs::write(&temporary_path, bytes).map_err(|e| e.to_string())?;
@@ -442,20 +465,20 @@ fn save_asset_to_vault(
         e.to_string()
     })?;
 
-    saved_asset(vault_dir, relative_path)
+    saved_logical_asset(data_root, &year, &month, &filename)
 }
 
-/// Agent host API：保存资源到 vault（与 save_asset Tauri command 逻辑一致）
+/// Agent host API：保存资源到项目数据目录（逻辑路径仍为 `.inknote/assets/...`）
 pub(crate) fn save_agent_asset(
-    vault_dir: &Path,
+    data_root: &Path,
     bytes: &[u8],
     mime_type: &str,
     original_name: Option<&str>,
     note_folder: Option<&str>,
 ) -> Result<SavedAsset, String> {
     let extension = asset_extension(mime_type, original_name);
-    let mut saved = save_asset_to_vault(
-        vault_dir,
+    let mut saved = save_asset_to_root(
+        data_root,
         bytes,
         mime_type,
         &extension,
@@ -555,11 +578,7 @@ pub fn save_video(
         ));
     }
 
-    let vault = state.vault.lock().unwrap();
-    let vault_dir = vault.fs.notes_dir.clone();
-    drop(vault);
-
-    // 用 SHA256 前 16 位做去重：同一文件多次插入只拷一份
+    let data_root = state.project_data_dir();
     let digest = hash_file(src)?;
     let hash_prefix = &digest[..16];
     let original_name = src
@@ -568,22 +587,19 @@ pub fn save_video(
         .unwrap_or("video");
 
     let now = chrono::Utc::now();
-    let relative_dir = PathBuf::from(".inknote")
-        .join("assets")
-        .join(now.format("%Y").to_string())
-        .join(now.format("%m").to_string());
-    let absolute_dir = vault_dir.join(&relative_dir);
-    std::fs::create_dir_all(&absolute_dir).map_err(|e| e.to_string())?;
+    let year = now.format("%Y").to_string();
+    let month = now.format("%m").to_string();
+    let store_dir = data_root.join("assets").join(&year).join(&month);
+    std::fs::create_dir_all(&store_dir).map_err(|e| e.to_string())?;
 
-    if let Some(existing) = find_existing_asset(&absolute_dir, hash_prefix) {
-        let relative_path = relative_dir.join(existing.file_name().unwrap());
-        return saved_asset(&vault_dir, relative_path);
+    if let Some(existing) = find_existing_asset(&store_dir, hash_prefix) {
+        let filename = existing.file_name().unwrap().to_string_lossy().into_owned();
+        return saved_logical_asset(&data_root, &year, &month, &filename);
     }
 
     let stem = sanitize_asset_stem(original_name);
     let filename = format!("{hash_prefix}-{stem}.{extension}");
-    let relative_path = relative_dir.join(&filename);
-    let absolute_path = vault_dir.join(&relative_path);
+    let absolute_path = store_dir.join(&filename);
     let tmp_path = absolute_path.with_extension(format!("{extension}.tmp"));
 
     std::fs::copy(src, &tmp_path).map_err(|e| e.to_string())?;
@@ -592,7 +608,7 @@ pub fn save_video(
         e.to_string()
     })?;
 
-    saved_asset(&vault_dir, relative_path)
+    saved_logical_asset(&data_root, &year, &month, &filename)
 }
 
 fn sanitize_asset_stem(original_name: &str) -> String {
@@ -644,16 +660,14 @@ fn validate_asset_relative_path(path: &Path) -> Result<PathBuf, String> {
     Ok(path.to_path_buf())
 }
 
-fn saved_asset(
-    vault_dir: &Path,
-    relative_path: PathBuf,
+fn saved_logical_asset(
+    data_root: &Path,
+    year: &str,
+    month: &str,
+    filename: &str,
 ) -> Result<SavedAsset, String> {
-    let absolute_path = vault_dir.join(&relative_path);
-    let markdown_path = relative_path
-        .to_str()
-        .ok_or_else(|| "图片资源路径不是有效 UTF-8".to_string())?
-        .replace('\\', "/");
-    // markdown_path 始终为 vault 根相对路径（.inknote/assets/...），不依赖笔记位置
+    let markdown_path = format!(".inknote/assets/{year}/{month}/{filename}");
+    let absolute_path = data_root.join("assets").join(year).join(month).join(filename);
     Ok(SavedAsset {
         relative_path: markdown_path.clone(),
         markdown_path,
@@ -747,7 +761,7 @@ mod tests {
 
     use super::{
         asset_markdown_prefix, normalize_asset_markdown_path, normalize_resource_markdown_path, sanitize_asset_stem,
-        save_asset_to_vault, validate_asset_relative_path,
+        save_asset_to_root, validate_asset_relative_path,
     };
 
     #[test]
@@ -816,7 +830,7 @@ mod tests {
         std::fs::create_dir_all(&root).unwrap();
 
         let first =
-            save_asset_to_vault(
+            save_asset_to_root(
                 &root,
                 b"png-data",
                 "image/png",
@@ -827,7 +841,7 @@ mod tests {
             )
             .unwrap();
         let second =
-            save_asset_to_vault(
+            save_asset_to_root(
                 &root,
                 b"png-data",
                 "image/png",
@@ -841,6 +855,7 @@ mod tests {
         assert_eq!(first.relative_path, second.relative_path);
         assert!(first.markdown_path.starts_with(".inknote/assets/"));
         assert!(Path::new(&first.absolute_path).is_file());
+        assert!(first.absolute_path.contains("/assets/"));
         std::fs::remove_dir_all(root).unwrap();
     }
 

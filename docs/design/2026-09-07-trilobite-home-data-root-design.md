@@ -1,0 +1,66 @@
+# Trilobite 全局数据根迁移
+
+- **状态**：implemented（与代码同步）
+- **日期**：2026-09-07
+- **前提**：1 Space = 1 Project；`trilobite.db` 已从工作区 `.inknote/projects.db` 迁出
+
+## 目标
+
+源码安装、编译、运行是主发布形态。用户工程目录和工作区 Git 树里不得再出现 `.inknote/` 或其它 Trilobite 私有状态。图谱库（LadybugDB）退役，不迁、不兼容。
+
+## 唯一数据根
+
+```text
+~/.trilobite/
+  trilobite.db
+  config.json
+  runtime-catalog/     components/
+  materials/{project_id}/
+  trilobite-autonomy/
+  projects/{project_id}/
+    search-index/  databases/  history/  assets/
+    scratch/       memory/     traces/   skills/
+    video-scripts/ annotations/
+    onboarding-guide-initialized
+```
+
+解析顺序：
+
+1. `TRILOBITE_DATA_DIR`（测试 / 评测沙箱）
+2. `$HOME/.trilobite`（Windows 为 `%USERPROFILE%\.trilobite`）
+3. 若 2 尚无 `trilobite.db`，而 Tauri `app_data_dir`（`~/Library/Application Support/com.trilobite.agent` 等）已有，则把该目录内容吸收进 `~/.trilobite`，并留下迁移标记，之后只认 `~/.trilobite`
+
+`INKNOTE_APP_DATA_DIR` 注入值改为上述根；另注入 `INKNOTE_PROJECT_ID`。
+
+禁止在用户工作区创建 `.trilobite/`。
+
+## 工作区 `.inknote` 一次性吸收
+
+打开项目时，若存在 `{vault}/.inknote/` 且尚未标记完成：
+
+| 旧路径 | 新路径 |
+|--------|--------|
+| `assets/` | `projects/{id}/assets/` |
+| `agent-scratch/` | `projects/{id}/scratch/` |
+| `agent-history/` | `projects/{id}/history/` |
+| `databases/` + `databases.json` | `projects/{id}/databases/` |
+| `search-index/` | `projects/{id}/search-index/` |
+| `skills/` | `projects/{id}/skills/` |
+| `video-scripts/` | `projects/{id}/video-scripts/` |
+| `annotations/` | `projects/{id}/annotations/` |
+| `onboarding-guide-initialized` | `projects/{id}/onboarding-guide-initialized` |
+| `projects.db` | 不搬（已由 trilobite.db 导入） |
+
+完成后尽量删除工作区 `.inknote/`。读取仍回退旧路径，避免历史 Markdown `![](.inknote/assets/...)` 在应用内断裂。新写入只进 `~/.trilobite`；逻辑前缀可暂留 `.inknote/assets/`，磁盘文件不在工作区。
+
+嵌入工作区文档、且用户希望进 Git 的配图，应走普通 `write_file` 相对路径（后续增强，本次不改 Agent 写文档策略）。
+
+## 图谱
+
+下线工具包 `graph`、默认预加载和 GraphStore 落盘。HTTP `/graph/*` 返回空结果。源码可暂留，不再创建 `graphdb`。
+
+## 非目标
+
+- 不重命名 `inknote_agent` 包与 `INKNOTE_*` 环境变量
+- 不把 Chromium / 本地模型放进源码树（仍在 `~/.trilobite`）
+- 不为每个 Git worktree 复制用户状态；代际评测用 `TRILOBITE_DATA_DIR`

@@ -243,6 +243,7 @@ pub async fn spawn_sidecar(
     api_key: Option<&str>,
     vault_path: &str,
     app_data_dir: &str,
+    project_id: &str,
     resource_dir: &std::path::Path,
     host_port: u16,
     host_token: &str,
@@ -353,6 +354,7 @@ pub async fn spawn_sidecar(
         .env("INKNOTE_API_KEY", api_key.unwrap_or(""))
         .env("INKNOTE_VAULT_PATH", vault_path)
         .env("INKNOTE_APP_DATA_DIR", app_data_dir)
+        .env("INKNOTE_PROJECT_ID", project_id)
         .env("PYTHONNOUSERSITE", "1")
         .env("PYTHONDONTWRITEBYTECODE", "1")
         .env("INKNOTE_IMAGE_PROVIDER", image_provider)

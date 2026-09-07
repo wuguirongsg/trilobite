@@ -1,5 +1,5 @@
 use std::io::{Cursor, Write as _};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use base64::Engine as _;
 use image::GenericImageView as _;
@@ -224,6 +224,42 @@ fn collect_runs_from_node<'a>(
 struct DocxImageContext<'a> {
     note_dir: &'a Path,
     vault_root: &'a Path,
+    project_data: &'a Path,
+}
+
+fn resolve_export_asset(
+    src: &str,
+    note_dir: &Path,
+    vault_root: &Path,
+    project_data: &Path,
+) -> PathBuf {
+    let cleaned = decode_percent_path(src.split(['?', '#']).next().unwrap_or(src));
+    let relative = cleaned.strip_prefix("file://").unwrap_or(&cleaned);
+    let normalized = relative.replace('\\', "/");
+    let stripped = normalized.strip_prefix("./").unwrap_or(&normalized);
+    if let Some(idx) = stripped.find(".inknote/") {
+        return crate::data_dir::resolve_logical_inknote(
+            vault_root,
+            project_data,
+            &stripped[idx..],
+        );
+    }
+    let path = Path::new(stripped);
+    if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        note_dir.join(path)
+    }
+}
+
+fn is_allowed_export_path(canonical: &Path, vault_root: &Path, project_data: &Path) -> bool {
+    let vault = vault_root
+        .canonicalize()
+        .unwrap_or_else(|_| vault_root.to_path_buf());
+    let project = project_data
+        .canonicalize()
+        .unwrap_or_else(|_| project_data.to_path_buf());
+    canonical.starts_with(&vault) || canonical.starts_with(&project)
 }
 
 fn decode_percent_path(value: &str) -> String {
@@ -268,24 +304,16 @@ fn load_docx_image(src: &str, context: &DocxImageContext<'_>) -> Result<Vec<u8>,
 
     let clean = decode_percent_path(src.split(['?', '#']).next().unwrap_or(src));
     let relative = clean.strip_prefix("file://").unwrap_or(&clean);
-    let candidate = if relative.starts_with(".inknote/") {
-        context.vault_root.join(relative)
-    } else {
-        let path = Path::new(relative);
-        if path.is_absolute() {
-            path.to_path_buf()
-        } else {
-            context.note_dir.join(path)
-        }
-    };
+    let candidate = resolve_export_asset(
+        relative,
+        context.note_dir,
+        context.vault_root,
+        context.project_data,
+    );
     let canonical = candidate
         .canonicalize()
         .map_err(|e| format!("读取图片 {} 失败: {e}", candidate.display()))?;
-    let canonical_root = context
-        .vault_root
-        .canonicalize()
-        .unwrap_or_else(|_| context.vault_root.to_path_buf());
-    if !canonical.starts_with(&canonical_root) {
+    if !is_allowed_export_path(&canonical, context.vault_root, context.project_data) {
         return Err("图片路径超出当前 Vault".to_string());
     }
     std::fs::read(&canonical).map_err(|e| format!("读取图片 {} 失败: {e}", canonical.display()))
@@ -333,6 +361,7 @@ fn build_docx_bytes(
     body: &str,
     note_dir: &Path,
     vault_root: &Path,
+    project_data: &Path,
 ) -> Result<Vec<u8>, String> {
     use comrak::nodes::{ListType, NodeValue};
     use comrak::{parse_document, Arena};
@@ -345,6 +374,7 @@ fn build_docx_bytes(
     let image_context = DocxImageContext {
         note_dir,
         vault_root,
+        project_data,
     };
 
     let mut docx = Docx::new();
@@ -490,7 +520,12 @@ fn build_docx_bytes(
 /// 将 HTML 中相对路径的 <img src="..."> 替换为 base64 data URI。
 /// - `.inknote/` 开头（vault 根相对路径）→ 从 vault_root 解析
 /// - 其他相对路径（如 `../.inknote/`）→ 从 note_dir 解析
-fn embed_note_images(html: String, note_dir: &Path, vault_root: &Path) -> String {
+fn embed_note_images(
+    html: String,
+    note_dir: &Path,
+    vault_root: &Path,
+    project_data: &Path,
+) -> String {
     let mut result = String::with_capacity(html.len() * 2);
     let mut remaining = html.as_str();
 
@@ -502,11 +537,7 @@ fn embed_note_images(html: String, note_dir: &Path, vault_root: &Path) -> String
             let src = &remaining[..end];
             let data_uri =
                 if !src.starts_with("http") && !src.starts_with("data:") && !src.is_empty() {
-                    let abs = if src.starts_with(".inknote/") {
-                        vault_root.join(src)
-                    } else {
-                        note_dir.join(src)
-                    };
+                    let abs = resolve_export_asset(src, note_dir, vault_root, project_data);
                     std::fs::read(&abs).ok().map(|bytes| {
                         let ext = Path::new(src)
                             .extension()
@@ -632,16 +663,17 @@ pub fn export_note_html(
     preprocessed_body: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
-    let (note, vault_root) = {
+    let (note, vault_root, project_data) = {
         let vault = state.vault.lock().unwrap();
         let path = vault.fs.id_to_path(&id);
         let note = vault.fs.read_note(&path).map_err(|e| e.to_string())?;
         let vault_root = vault.fs.notes_dir.clone();
-        (note, vault_root)
+        let project_data = crate::data_dir::project_dir(&state.app_data_dir, &vault.id);
+        (note, vault_root, project_data)
     };
     let note_dir = note.path.parent().unwrap_or(Path::new(".")).to_path_buf();
     let content = render_html_export(&note, preprocessed_body.as_deref());
-    let content = embed_note_images(content, &note_dir, &vault_root);
+    let content = embed_note_images(content, &note_dir, &vault_root, &project_data);
     std::fs::write(&save_path, content).map_err(|e| e.to_string())
 }
 
@@ -691,15 +723,19 @@ pub fn export_note_docx(
     preprocessed_body: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
-    let (note, vault_root) = {
+    let (note, vault_root, project_data) = {
         let vault = state.vault.lock().unwrap();
         let path = vault.fs.id_to_path(&id);
         let note = vault.fs.read_note(&path).map_err(|e| e.to_string())?;
-        (note, vault.fs.notes_dir.clone())
+        (
+            note,
+            vault.fs.notes_dir.clone(),
+            crate::data_dir::project_dir(&state.app_data_dir, &vault.id),
+        )
     };
     let note_dir = note.path.parent().unwrap_or(Path::new("."));
     let body = preprocessed_body.as_deref().unwrap_or(&note.body);
-    let bytes = build_docx_bytes(&note, body, note_dir, &vault_root)?;
+    let bytes = build_docx_bytes(&note, body, note_dir, &vault_root, &project_data)?;
     std::fs::write(&save_path, bytes).map_err(|e| e.to_string())
 }
 
@@ -709,11 +745,12 @@ pub fn export_folder_docx_zip(
     save_path: String,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
-    let (notes, vault_root) = {
+    let (notes, vault_root, project_data) = {
         let vault = state.vault.lock().unwrap();
         (
             load_notes_in_folder(&vault.fs, &folder_path)?,
             vault.fs.notes_dir.clone(),
+            crate::data_dir::project_dir(&state.app_data_dir, &vault.id),
         )
     };
 
@@ -726,7 +763,7 @@ pub fn export_folder_docx_zip(
         let safe_name = sanitize_filename(&note.front_matter.title);
         let filename = format!("{safe_name}.docx");
         let note_dir = note.path.parent().unwrap_or(Path::new("."));
-        let bytes = build_docx_bytes(note, &note.body, note_dir, &vault_root)?;
+        let bytes = build_docx_bytes(note, &note.body, note_dir, &vault_root, &project_data)?;
         zip.start_file(&filename, options)
             .map_err(|e| e.to_string())?;
         zip.write_all(&bytes).map_err(|e| e.to_string())?;
@@ -828,16 +865,17 @@ pub fn open_note_print_preview(
 ) -> Result<(), String> {
     use tauri_plugin_shell::ShellExt;
 
-    let (note, vault_root) = {
+    let (note, vault_root, project_data) = {
         let vault = state.vault.lock().unwrap();
         let path = vault.fs.id_to_path(&id);
         let note = vault.fs.read_note(&path).map_err(|e| e.to_string())?;
         let vault_root = vault.fs.notes_dir.clone();
-        (note, vault_root)
+        let project_data = crate::data_dir::project_dir(&state.app_data_dir, &vault.id);
+        (note, vault_root, project_data)
     };
     let note_dir = note.path.parent().unwrap_or(Path::new(".")).to_path_buf();
     let html = render_print_html_export(&note, preprocessed_body.as_deref());
-    let html = embed_note_images(html, &note_dir, &vault_root);
+    let html = embed_note_images(html, &note_dir, &vault_root, &project_data);
     let safe = sanitize_filename(&note.front_matter.title);
     let file_url = write_temp_html(&html, &format!("inknote-print-{safe}.html"))?;
     app.shell().open(&file_url, None).map_err(|e| e.to_string())
@@ -851,11 +889,12 @@ pub fn open_folder_print_preview(
 ) -> Result<(), String> {
     use tauri_plugin_shell::ShellExt;
 
-    let (notes, vault_root) = {
+    let (notes, vault_root, project_data) = {
         let vault = state.vault.lock().unwrap();
         let notes = load_notes_in_folder(&vault.fs, &folder_path)?;
         let vault_root = vault.fs.notes_dir.clone();
-        (notes, vault_root)
+        let project_data = crate::data_dir::project_dir(&state.app_data_dir, &vault.id);
+        (notes, vault_root, project_data)
     };
 
     // 直接复用 render_folder_for_print 的 HTML 构建逻辑
@@ -871,7 +910,7 @@ pub fn open_folder_print_preview(
             " style=\"page-break-before:always\""
         };
         let note_dir = note.path.parent().unwrap_or(Path::new(".")).to_path_buf();
-        let body = embed_note_images(render_html_body(note, None), &note_dir, &vault_root);
+        let body = embed_note_images(render_html_body(note, None), &note_dir, &vault_root, &project_data);
         sections.push_str(&format!(
             "<section id=\"{anchor}\"{page_break}>\n<h1>{title}</h1>\n{body}\n</section>\n"
         ));
@@ -1037,7 +1076,7 @@ mod tests {
             updated_at: now,
         };
 
-        let bytes = build_docx_bytes(&note, &body, &note_dir, &root).unwrap();
+        let bytes = build_docx_bytes(&note, &body, &note_dir, &root, &root).unwrap();
         let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
         let media_count = (0..archive.len())
             .filter_map(|index| {
@@ -1084,17 +1123,16 @@ pub fn get_note_latex_info(
     let path = vault.fs.id_to_path(&id);
     let note = vault.fs.read_note(&path).map_err(|e| e.to_string())?;
     let vault_root = vault.fs.notes_dir.to_string_lossy().into_owned();
+    let project_id = vault.id.clone();
+    drop(vault);
     let note_dir = note
         .path
         .parent()
         .unwrap_or(std::path::Path::new("."))
         .to_string_lossy()
         .into_owned();
-    // agent-scratch/latex 目录
-    let scratch_dir = vault
-        .fs
-        .notes_dir
-        .join(".inknote/agent-scratch/latex")
+    let scratch_dir = crate::data_dir::project_subdir(&state.app_data_dir, &project_id, "scratch")
+        .join("latex")
         .to_string_lossy()
         .into_owned();
 

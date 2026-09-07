@@ -255,9 +255,6 @@ impl FsStorage {
         let mut additions = String::new();
         let entries = [
             (".trash", &[".trash", ".trash/"] as &[&str]),
-            (".inknote/search-index/", &[".inknote/search-index", ".inknote/search-index/"]),
-            (".inknote/agent-scratch/", &[".inknote/agent-scratch", ".inknote/agent-scratch/"]),
-            (".inknote/databases/", &[".inknote/databases", ".inknote/databases/"]),
         ];
         for (line, variants) in &entries {
             if !content.lines().any(|l| variants.contains(&l.trim())) {

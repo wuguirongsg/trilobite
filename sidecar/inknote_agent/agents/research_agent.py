@@ -234,7 +234,6 @@ _LIGHT_TOOL_NAMES = frozenset({
     "open_settings_tab", "open_autonomy_panel",
     "remember", "recall",
     "shell_exec", "python_repl",
-    "note_graph_status", "search_entities", "get_related_notes",
     "solve_with_z3", "start_z3_job", "check_job", "kill_job",
 })
 _TITLE_SYSTEM_PROMPT = """\
@@ -698,8 +697,8 @@ def edit_skill_tool(skill_id: str, content: str) -> str:
 @tool
 def load_tool_pack(pack_id: str) -> str:
     """按需加载工具包，使本对话后续轮次可以使用该包内的工具。
-    pack_id 必须来自系统提示「工具包目录」：academic|media|database|graph|logic|
-    operations_research|game_theory。需要数据库/图谱/学术 API/生图视频、
+    pack_id 必须来自系统提示「工具包目录」：academic|media|database|logic|
+    operations_research|game_theory。需要数据库/学术 API/生图视频、
     Z3 形式化逻辑、运筹优化或博弈分析时，必须先调用本工具再调用包内工具。
     logic 仅适合有限变量和明确约束下的可行性、矛盾、蕴含或唯一性问题，
     不适合开放式定性分析。
@@ -869,7 +868,7 @@ def _build_light_tools(
     """Light 档工具集：核心能力 + 高置信预加载的 logic 工具。"""
     from inknote_agent.tools.project_tools import append_project_tools
 
-    pack_ids = ["graph"] + [
+    pack_ids = [
         pack_id for pack_id in (loaded_pack_ids or [])
         if pack_id == "logic"
     ]

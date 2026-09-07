@@ -293,9 +293,9 @@ async fn draft_asset(
         .decode(input.bytes_b64.trim())
         .map_err(|e| bad_request(format!("bytes_b64 解码失败: {e}")))?;
     let state = host.app.state::<AppState>();
-    let vault = state.vault.lock().map_err(|e| internal_err(e.to_string()))?;
+    let data_root = state.project_data_dir();
     let saved = save_agent_asset(
-        &vault.fs.notes_dir,
+        &data_root,
         &bytes,
         &input.mime_type,
         input.original_name.as_deref(),
