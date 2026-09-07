@@ -652,7 +652,17 @@ Agent 判断当前模型不支持所需能力，读取脱敏模型配置后生�
 
 ## 19. 推荐决策与下一步
 
-推荐先把 Phase 0–1 作为一个独立、最小增量，不依赖未完成的 Scheduler，也不改变现有 `/chat`。它能先交付最直观的“智能体可以操作自己的界面”体验，并建立后续所有高风险动作都必须经过的 Supervisor 边界。
+不建议暂停当前自主闭环、优先完成全部自操作功能；也不建议等当前 Sprint 全部结束后才建立控制边界。推荐采用“自主闭环为主线，中间插入一个窄切片”的顺序：
+
+1. **先完成 `feat-autonomy-goal-agenda`**：让每个自主动作能归属于真实 Goal、证据、预算和停止条件，而不是无来源地操作界面；
+2. **插入自操作 Phase 0–1**：只实现协议、Supervisor、状态读取、打开页面/文件/设置栏目；首版只接受 `origin=user_delegated`，不开放自主前台动作；
+3. **回到 `feat-autonomy-scheduler`**：建立跨时间唤醒、互斥、暂停和恢复；
+4. **继续 `feat-autonomy-test-sensor` → `feat-autonomy-bounded-observation` → `feat-autonomy-outcome-feedback`**：先形成真实事件、有限调查和有证据的结果；
+5. **接入自操作 Phase 2–3**：在已有 Scheduler 与 Outcome 上实现低打扰策略、`chat.post_notice` 和 `chat.queue_turn`；
+6. **再做自操作 Phase 4**：设置读取与变更提案，保持凭据和监督边界不可访问；
+7. **最后统一完成 `feat-autonomy-long-run-hardening`**：将应用动作、Outbox、自发 turn 一并纳入循环检测、状态恢复和 24 小时虚拟回放。
+
+这条顺序保留当前 Sprint 的产品主线，同时用一个有限切片提前建立 Supervisor 边界并交付可见体验。Phase 0–1 不依赖 Scheduler，也不改变现有 `/chat`；Phase 2–4 不得越过各自依赖提前实现。
 
 `chat.queue_turn` 不应提前用前端事件或递归 HTTP 临时实现。应在自主议程和调度器完成后进入 Phase 3，与预算、停止条件、恢复和 Outcome 一起验收。
 
