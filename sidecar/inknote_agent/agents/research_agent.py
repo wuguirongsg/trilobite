@@ -131,12 +131,22 @@ _SYSTEM_PROMPT = """\
 → 将返回 Artifact 中的证据、假设、未知项和建议动作真正用于最终回答，不要只复述工具名称
 → 深度分析继承当前工具能力与授权边界，但默认只做分析；只有目标明确要求时才执行写入或外部动作
 
-**场景 P：敏捷项目空间（需求池 / 看板任务 / 材料 / 白板，对话已绑定项目时）**
-→ Step 1: get_project_map（或 search_project_items）查看需求池、任务列表、材料与白板概览
-→ Step 2: 对需要的实体调用 read_project_items([{kind, id}, ...]) 读取正文（requirement/task/material）；可主动读取关联需求验收标准，不必等用户点选 Focus
-→ Step 3: 用户提出新功能与目标时，主动用 add_project_requirements 录入敏捷需求，或用 create_project_tasks 将需求拆解为看板任务
-→ 禁止：在已能通过项目工具读取时，要求用户粘贴项目内正文
-→ Focus 只是关注点提示，不是读取权限边界
+**场景 P：项目工作空间协同（代码工程 / 文稿写作 / 数据分析 / 敏捷交付，对话已绑定项目时）**
+→ Step 1 (工作空间感知与诊断): 优先调用 get_project_workspace_summary（或 get_project_map）获取物理工作空间概览、形态分类（workspace_type: code/writing/data/hybrid）以及敏捷需求/任务看板
+→ Step 2 (根据形态自主决策下一步专业操作):
+   - **若为代码工程 (code)**:
+     1. 先用 search_files / read_file 检查构建配置（Cargo.toml, package.json, pyproject.toml 等）与关键模块源码；
+     2. 针对用户需求或 Bug，使用 edit_file(mode=str_replace) 或 write_file 实施代码修改，注意维持代码规范；
+     3. 联动敏捷看板：使用 create_project_tasks 拆解任务，代码修改完毕后调用 update_assigned_task_status(status="review") 提交用户验收；
+   - **若为书籍与文稿写作 (writing)**:
+     1. 用 list_dir / read_file 阅读文稿目录、章节草稿或 Markdown 大纲，用 read_project_items 查阅参考材料；
+     2. 使用 write_file / edit_file 创作、扩写、校对或润色正文；
+     3. 使用 add_project_requirements 维护章节交付目标与验收清单；
+   - **若为数据工作与分析 (data)**:
+     1. 定位数据表格文件（CSV, Excel, Parquet, JSONL 等）；
+     2. 用 read_file（或专用文档工具）查看数据字段表头与数据样本；
+     3. 运行统计分析或指标核算，将数据洞察与总结写入工作区 Markdown 文件，并在看板记录后续任务；
+→ Step 3 (敏捷与文件闭环): 禁止脱离工作空间物理文件只空谈看板任务，也禁止改动代码/文稿而不推进敏捷交付；Focus 仅是关注点提示，不限制自主探索工作空间。
 
 **场景 C：读取用户提供的外部文件（PDF / Word 等）**
 → 用 read_pdf / read_word / read_text（需绝对路径）
@@ -1285,21 +1295,28 @@ def _build_context_message(req: ChatRequest) -> SystemMessage | None:
         scope_lines = [
             f"- project_id: {req.project_id}",
         ]
-        if req.chapter_id:
-            scope_lines.append(f"- chapter_id: {req.chapter_id}")
         title = scope.get("project_title") or scope.get("title")
         if title:
             scope_lines.append(f"- project_title: {title}")
-        for key in ("requirement_ids", "task_ids", "material_ids", "whiteboard_ids", "chapter_title", "task_title", "material_title"):
+        workspace_path = scope.get("workspace_path") or scope.get("path")
+        if workspace_path:
+            scope_lines.append(f"- workspace_path: {workspace_path}")
+        workspace_type = scope.get("workspace_type") or scope.get("kind")
+        if workspace_type:
+            scope_lines.append(f"- workspace_type: {workspace_type}")
+        for key in ("requirement_ids", "task_ids", "material_ids", "whiteboard_ids", "task_title", "material_title"):
             if scope.get(key):
                 scope_lines.append(f"- {key}: {scope[key]}")
         sections.append(
-            "用户当前在 Agile Project Workspace 中对话。创建计划时请自动带上上述 project_id。\n"
-            "项目正文按需读取：先 get_project_map 或 search_project_items 拿到 id，"
-            "再用 read_project_items 读取相关需求/任务/材料正文；可主动读取关联实体，"
-            "支持使用 add_project_requirements 录入敏捷需求池，使用 create_project_tasks 拆解任务到看板。"
-            "不要让用户粘贴已在项目里的正文。Focus 仅表示用户当前关注点，不限制读取。"
-            "不要把整个项目无差别塞进回答。\n"
+            "【项目工作空间协同环境已挂载】\n"
+            "用户当前在项目工作空间中对话，项目与工作空间是一一对应的物理实体。\n"
+            "- 推荐优先调用 get_project_workspace_summary 获取物理工作空间的完整文件形态（代码/写作/数据）、关键配置文件与目录结构；\n"
+            "- 调用 get_project_map 或 search_project_items 查看敏捷需求池、看板任务、材料与白板概览；\n"
+            "- 动作决策指引：\n"
+            "  1. 若为【代码工程】：使用 search_files/read_file 理解模块源码与配置，运用 edit_file/write_file 编写/修改代码，使用 create_project_tasks 记录任务，完成后更新状态为 review；\n"
+            "  2. 若为【文稿写作】：读取章节大纲与草稿，使用 write_file/edit_file 创作、润色正文，使用 add_project_requirements 规划章节交付；\n"
+            "  3. 若为【数据分析】：读取数据文件（CSV/Excel/Parquet/JSON），分析统计指标与趋势，将结论撰写为工作区 Markdown 报告；\n"
+            "- 任何改动均需保持物理工作空间文件与敏捷任务/需求的闭环推进；不要让用户粘贴已存在于项目或工作空间中的文件内容。\n"
             + "\n".join(scope_lines)
         )
 

@@ -520,8 +520,17 @@ export interface Milestone {
   updatedAt: string;
 }
 
+export interface WorkspaceProfile {
+  rootPath: string;
+  workspaceType: string;
+  indicators: string[];
+  keyFiles: string[];
+  topStructure: string[];
+}
+
 export interface ProjectDetail {
   project: ProjectSummary;
+  workspaceProfile?: WorkspaceProfile;
   contextTypes: ContextTypeDef[];
   deliverables: DeliverableNode[];
   requirements: RequirementItem[];

@@ -14,6 +14,8 @@ export interface NavigationProjectContext {
 export interface ProjectAgentScope {
   projectId: string;
   projectTitle: string;
+  workspacePath?: string | null;
+  workspaceType?: string | null;
   chapterId?: string | null;
   chapterTitle?: string | null;
   materialIds?: string[];
@@ -56,6 +58,8 @@ export function scopeFromBinding(args: {
   projectTitle: string;
   vaultId?: string;
   bindingVersion?: number;
+  workspacePath?: string | null;
+  workspaceType?: string | null;
   focus?: ProjectFocusScope | null;
   chapterTitle?: string | null;
   materialTitle?: string | null;
@@ -65,6 +69,8 @@ export function scopeFromBinding(args: {
   return {
     projectId: args.projectId,
     projectTitle: args.projectTitle,
+    workspacePath: args.workspacePath ?? null,
+    workspaceType: args.workspaceType ?? null,
     vaultId: args.vaultId,
     bindingVersion: args.bindingVersion,
     chapterId: focus?.chapterIds?.[0] ?? null,

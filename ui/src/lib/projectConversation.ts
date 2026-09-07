@@ -29,6 +29,8 @@ export function hydrateScopeFromMeta(args: {
   projectTitle: string;
   vaultId?: string;
   bindingVersion?: number;
+  workspacePath?: string | null;
+  workspaceType?: string | null;
   focus?: ProjectFocusScope | null;
 }): void {
   const next = scopeFromBinding({
@@ -36,6 +38,8 @@ export function hydrateScopeFromMeta(args: {
     projectTitle: args.projectTitle,
     vaultId: args.vaultId,
     bindingVersion: args.bindingVersion,
+    workspacePath: args.workspacePath,
+    workspaceType: args.workspaceType,
     focus: args.focus,
   });
   const cur = useProjectAgentStore.getState().scope;
@@ -104,6 +108,8 @@ export type EnsureProjectResult = {
 export async function ensureProjectBoundConversation(args: {
   projectId: string;
   projectTitle: string;
+  workspacePath?: string | null;
+  workspaceType?: string | null;
   preferCurrentIfCompatible?: boolean;
   t?: TFunction;
 }): Promise<EnsureProjectResult> {
@@ -124,6 +130,8 @@ export async function ensureProjectBoundConversation(args: {
       projectTitle: args.projectTitle,
       vaultId: currentBinding.vaultId,
       bindingVersion: currentBinding.bindingVersion,
+      workspacePath: args.workspacePath,
+      workspaceType: args.workspaceType,
       focus: currentMeta?.projectFocus,
     });
     return { convId: agent.convId, messages: currentMessages, created: false };
@@ -137,6 +145,8 @@ export async function ensureProjectBoundConversation(args: {
       projectTitle: args.projectTitle,
       vaultId: entry.projectBinding?.vaultId,
       bindingVersion: entry.projectBinding?.bindingVersion,
+      workspacePath: args.workspacePath,
+      workspaceType: args.workspaceType,
       focus: entry.projectFocus,
     });
     return { convId: agent.convId, messages: currentMessages, created: false };
@@ -159,6 +169,8 @@ export async function ensureProjectBoundConversation(args: {
       projectTitle: args.projectTitle,
       vaultId: latest.projectBinding?.vaultId,
       bindingVersion: latest.projectBinding?.bindingVersion,
+      workspacePath: args.workspacePath,
+      workspaceType: args.workspaceType,
       focus: latest.projectFocus,
     });
     return { convId: latest.id, messages: nextMessages, created: false };
@@ -174,6 +186,8 @@ export async function ensureProjectBoundConversation(args: {
     projectTitle: args.projectTitle,
     vaultId: entry.projectBinding?.vaultId,
     bindingVersion: entry.projectBinding?.bindingVersion,
+    workspacePath: args.workspacePath,
+    workspaceType: args.workspaceType,
     focus: entry.projectFocus,
   });
   return { convId: newId, messages: nextMessages, created: true };

@@ -47,6 +47,8 @@ pub struct MaterialContentQuery {
 #[serde(rename_all = "camelCase")]
 pub struct ProjectSnapshot {
     pub project: ProjectSummary,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub workspace_profile: Option<crate::commands::projects::WorkspaceProfile>,
     pub deliverables: Vec<DeliverableNode>,
     #[serde(default)]
     pub requirements: Vec<RequirementMapItem>,
@@ -281,6 +283,7 @@ pub async fn project_snapshot(
         project_revision: detail.project.updated_at.clone(),
         scope_revision: focus.as_ref().map(|f| f.scope_revision),
         project: detail.project,
+        workspace_profile: detail.workspace_profile,
         deliverables: detail.deliverables,
         requirements: requirements_map,
         materials: detail

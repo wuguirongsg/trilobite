@@ -576,6 +576,8 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
         context_scope: projectScope
           ? {
               project_title: projectScope.projectTitle,
+              workspace_path: projectScope.workspacePath ?? undefined,
+              workspace_type: projectScope.workspaceType ?? undefined,
               chapter_title: projectScope.chapterTitle ?? undefined,
               material_ids: projectScope.materialIds,
               material_title: projectScope.materialTitle ?? undefined,
@@ -1021,10 +1023,20 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                   <ProjectAgentPicker />
                   <ProjectCapabilityHint model={activeLlm?.model} />
                   {projectScope && (
-                    <div className="mb-2 flex flex-wrap gap-1.5">
+                    <div className="mb-2 flex flex-wrap items-center gap-1.5">
                       <span className="max-w-full truncate rounded-full border border-primary/15 bg-primary/5 px-2.5 py-1 text-2xs font-medium text-primary">
                         {projectScope.projectTitle}
                       </span>
+                      {projectScope.workspaceType && (
+                        <span className="rounded-full bg-blue-500/10 border border-blue-500/30 px-2 py-0.5 text-2xs font-mono uppercase text-blue-600 dark:text-blue-400 font-semibold">
+                          {projectScope.workspaceType}
+                        </span>
+                      )}
+                      {projectScope.workspacePath && (
+                        <span className="max-w-[240px] truncate text-2xs font-mono text-on-surface-variant/50">
+                          {projectScope.workspacePath}
+                        </span>
+                      )}
                     </div>
                   )}
                   {loadedSkills.length > 0 && (
@@ -1257,13 +1269,13 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
             <div className="text-2xs font-medium text-primary">{t("agent.project_scope")}</div>
             <div className="text-2xs text-on-surface-variant/45">{t("agent.project_scope_edit")}</div>
           </div>
-          <div className="mt-2 flex flex-wrap gap-1.5">
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
             <span className="max-w-full truncate rounded-full border border-primary/15 bg-surface px-2.5 py-1 text-2xs font-medium text-on-surface">
               {projectScope.projectTitle}
             </span>
-            {projectScope.chapterTitle && (
-              <span className="max-w-full truncate rounded-full bg-surface-container px-2.5 py-1 text-2xs text-on-surface-variant">
-                {projectScope.chapterTitle}
+            {projectScope.workspaceType && (
+              <span className="rounded-full bg-blue-500/10 border border-blue-500/30 px-2 py-0.5 text-2xs font-mono uppercase text-blue-600 dark:text-blue-400 font-semibold">
+                {projectScope.workspaceType}
               </span>
             )}
             {projectScope.taskTitle && (
@@ -1276,9 +1288,9 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                 {projectScope.materialTitle}
               </span>
             )}
-            {(projectScope.contextIds?.length ?? 0) > 0 && (
-              <span className="rounded-full bg-surface-container px-2.5 py-1 text-2xs text-on-surface-variant">
-                {t("agent.project_scope_context_count", { count: projectScope.contextIds?.length ?? 0 })}
+            {projectScope.workspacePath && (
+              <span className="max-w-[200px] truncate text-2xs font-mono text-on-surface-variant/50">
+                {projectScope.workspacePath}
               </span>
             )}
           </div>

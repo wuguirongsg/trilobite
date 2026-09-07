@@ -749,6 +749,8 @@ function ProjectHome({
     void ensureProjectBoundConversation({
       projectId: project.id,
       projectTitle: project.title,
+      workspacePath: project.path,
+      workspaceType: detail?.workspaceProfile?.workspaceType,
       preferCurrentIfCompatible: true,
       t,
     });
@@ -809,6 +811,11 @@ function ProjectHome({
                     {project.isActive && (
                       <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-2xs font-semibold text-emerald-600 dark:text-emerald-400 font-mono">
                         ACTIVE WORKSPACE
+                      </span>
+                    )}
+                    {detail?.workspaceProfile?.workspaceType && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-blue-500/10 border border-blue-500/30 px-2 py-0.5 text-2xs font-semibold text-blue-600 dark:text-blue-400 font-mono uppercase">
+                        {detail.workspaceProfile.workspaceType}
                       </span>
                     )}
                   </div>

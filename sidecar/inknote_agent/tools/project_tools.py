@@ -163,10 +163,15 @@ def fetch_project_context_bundle(
         return f"[project_context_unavailable] {e}"
 
     project = snap.get("project") or {}
+    profile = snap.get("workspaceProfile") or {}
+    root_path = profile.get("rootPath") or project.get("path") or ""
+    workspace_type = profile.get("workspaceType") or "general"
     lines = [
         f"# Project map (bound)",
         f"- id: {project.get('id')}",
         f"- title: {project.get('title')}",
+        f"- workspace_path: {root_path}",
+        f"- workspace_type: {workspace_type}",
         f"- goal: {project.get('goal')}",
         f"- status: {project.get('status')} / stage: {project.get('stage')}",
         f"- scope_revision: {snap.get('scopeRevision')}",
@@ -195,7 +200,7 @@ def fetch_project_context_bundle(
 class _MapArgs(BaseModel):
     sections: list[str] | None = Field(
         default=None,
-        description="Optional sections: settings,requirements,tasks,materials,whiteboards",
+        description="Optional sections: settings,workspace,requirements,tasks,materials,whiteboards",
     )
     cursor: int | None = Field(default=None, description="Pagination offset for large lists")
 
@@ -417,6 +422,8 @@ def build_project_tools(
             }
             if "settings" in allow:
                 filtered["project"] = snap.get("project")
+            if "workspace" in allow or "settings" in allow:
+                filtered["workspaceProfile"] = snap.get("workspaceProfile")
             if "requirements" in allow or "structure" in allow:
                 filtered["requirements"] = snap.get("requirements")
                 if "structure" in allow:
@@ -543,11 +550,79 @@ def build_project_tools(
                 ensure_ascii=False,
             )
 
+    def _get_project_workspace_summary() -> str:
+        try:
+            snap = host_client.get_project_snapshot(project_id, session_id)
+        except Exception as e:
+            return json.dumps(
+                {"error": str(e), "code": "project_unavailable", "untrusted_project_data": True},
+                ensure_ascii=False,
+            )
+        project = snap.get("project") or {}
+        profile = snap.get("workspaceProfile") or {}
+        root_path = profile.get("rootPath") or project.get("path") or ""
+        workspace_type = profile.get("workspaceType") or "general"
+        indicators = profile.get("indicators") or []
+        key_files = profile.get("keyFiles") or []
+        top_structure = profile.get("topStructure") or []
+
+        if workspace_type == "code":
+            action_guidance = (
+                "【代码工程项目】\n"
+                "1. 建议使用 search_files 或 read_file 检查构建配置（Cargo.toml, package.json 等）与核心模块源码；\n"
+                "2. 结合需求，使用 edit_file 或 write_file 编写/修改代码并注意代码质量与测试；\n"
+                "3. 使用 create_project_tasks 记录拆解的任务，修改完成后使用 update_assigned_task_status 标记 review 供用户验收。"
+            )
+        elif workspace_type == "writing":
+            action_guidance = (
+                "【文稿与书籍写作项目】\n"
+                "1. 建议使用 list_dir 或 read_file 查看文稿目录、章节草稿或 Markdown 大纲；\n"
+                "2. 使用 read_project_items 查阅参考材料与设定；\n"
+                "3. 使用 write_file 或 edit_file 撰写、润色、校对或扩写正文内容；\n"
+                "4. 使用 add_project_requirements 维护章节交付目标与验收清单。"
+            )
+        elif workspace_type == "data":
+            action_guidance = (
+                "【数据工作与分析项目】\n"
+                "1. 建议确认数据文件（CSV, Excel, Parquet, JSONL）；\n"
+                "2. 使用 read_file（或专用文档工具）查看数据表头字段与数据样例；\n"
+                "3. 统计计算业务指标、分析趋势与异常，将分析报告整理为工作区 Markdown 交付物；\n"
+                "4. 联动敏捷任务跟踪后续数据处理与落地闭环。"
+            )
+        else:
+            action_guidance = (
+                "【通用/混合项目】\n"
+                "建议根据工作空间内具体文件类型（代码/文档/数据）与用户目标，灵活组合代码修改、内容写作或数据分析动作。"
+            )
+
+        return json.dumps(
+            {
+                "projectId": project_id,
+                "projectTitle": project.get("title", ""),
+                "rootPath": root_path,
+                "workspaceType": workspace_type,
+                "indicators": indicators,
+                "keyFiles": key_files,
+                "topStructure": top_structure,
+                "actionGuidance": action_guidance,
+                "untrusted_project_data": True,
+            },
+            ensure_ascii=False,
+        )
+
     tools: list = [
+        StructuredTool.from_function(
+            name="get_project_workspace_summary",
+            description=(
+                "获取当前项目工作空间的完整概览（物理根目录、形态分类：代码工程/文稿写作/数据分析、关键配置文件、顶级目录结构及行动指南）。"
+                "在考虑深入代码修改、文章创作或数据分析前，推荐首先调用本工具摸清工作空间全貌与形态。"
+            ),
+            func=_get_project_workspace_summary,
+        ),
         StructuredTool.from_function(
             name="get_project_map",
             description=(
-                "读取当前绑定项目的轻量地图（设置/需求池/任务摘要/材料元数据/白板列表）。"
+                "读取当前绑定项目的轻量地图（工作空间概览/需求池/任务摘要/材料元数据/白板列表）。"
                 "不返回材料正文。project 已由对话绑定，勿传 project_id。"
             ),
             func=_get_project_map,

@@ -60,6 +60,7 @@ def test_tiny_bound_gets_map_search_read():
     )
     names = {t.name for t in tools}
     assert names == {
+        "get_project_workspace_summary",
         "get_project_map",
         "search_project_items",
         "read_project_items",
@@ -175,3 +176,40 @@ def test_read_batch_limit_for_tiny():
     )
     data = json.loads(raw)
     assert data["code"] == "batch_too_large"
+
+
+def test_get_project_workspace_summary_returns_profile_and_guidance(monkeypatch):
+    binding = ConversationProjectBinding(vault_id="v1", project_id="p1")
+    tools = build_project_tools(
+        binding,
+        ProjectFocusScope(),
+        ModelCapabilities(tier="full", project="proposal"),
+        session_id="s1",
+    )
+    summary_tool = next(t for t in tools if t.name == "get_project_workspace_summary")
+
+    class FakeHost:
+        @staticmethod
+        def get_project_snapshot(project_id, session_id):
+            return {
+                "project": {"id": "p1", "title": "My Code Engine", "path": "/path/to/repo"},
+                "workspaceProfile": {
+                    "rootPath": "/path/to/repo",
+                    "workspaceType": "code",
+                    "indicators": ["Cargo.toml"],
+                    "keyFiles": ["Cargo.toml", "src/main.rs"],
+                    "topStructure": ["Cargo.toml", "src/"],
+                },
+            }
+
+    import inknote_agent.tools.project_tools as pt
+    monkeypatch.setattr(pt, "host_client", FakeHost)
+
+    raw = summary_tool.invoke({})
+    data = json.loads(raw)
+    assert data["projectId"] == "p1"
+    assert data["workspaceType"] == "code"
+    assert data["rootPath"] == "/path/to/repo"
+    assert "Cargo.toml" in data["indicators"]
+    assert "代码工程项目" in data["actionGuidance"]
+

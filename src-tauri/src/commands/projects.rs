@@ -209,8 +209,20 @@ pub struct Milestone {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct WorkspaceProfile {
+    pub root_path: String,
+    pub workspace_type: String, // "code" | "writing" | "data" | "hybrid" | "general"
+    pub indicators: Vec<String>,
+    pub key_files: Vec<String>,
+    pub top_structure: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ProjectDetail {
     pub project: ProjectSummary,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub workspace_profile: Option<WorkspaceProfile>,
     pub context_types: Vec<ContextTypeDef>,
     pub deliverables: Vec<DeliverableNode>,
     pub requirements: Vec<RequirementItem>,
@@ -1505,11 +1517,143 @@ fn load_whiteboards(conn: &Connection, project_id: &str) -> Result<Vec<Whiteboar
     rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
 }
 
+pub fn inspect_workspace_profile(path_str: &str) -> WorkspaceProfile {
+    let trimmed = path_str.trim();
+    let path = std::path::Path::new(trimmed);
+    if trimmed.is_empty() || !path.exists() || !path.is_dir() {
+        return WorkspaceProfile {
+            root_path: trimmed.to_string(),
+            workspace_type: "general".to_string(),
+            indicators: Vec::new(),
+            key_files: Vec::new(),
+            top_structure: Vec::new(),
+        };
+    }
+
+    let mut indicators = Vec::new();
+    let mut key_files = Vec::new();
+    let mut top_structure = Vec::new();
+    let mut code_score = 0;
+    let mut writing_score = 0;
+    let mut data_score = 0;
+
+    let entries = match std::fs::read_dir(path) {
+        Ok(e) => e,
+        Err(_) => {
+            return WorkspaceProfile {
+                root_path: trimmed.to_string(),
+                workspace_type: "general".to_string(),
+                indicators: Vec::new(),
+                key_files: Vec::new(),
+                top_structure: Vec::new(),
+            };
+        }
+    };
+
+    let ignore_names = [
+        ".git", "node_modules", "target", "dist", ".venv", "venv", ".cargo",
+        "__pycache__", ".DS_Store", ".idea", ".vscode", "build", "coverage", ".inknote",
+    ];
+
+    let mut collected = Vec::new();
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if ignore_names.contains(&name.as_str()) {
+            continue;
+        }
+        let is_dir = entry.file_type().map(|t| t.is_dir()).unwrap_or(false);
+        collected.push((name, is_dir));
+    }
+
+    collected.sort_by(|a, b| match (a.1, b.1) {
+        (true, false) => std::cmp::Ordering::Less,
+        (false, true) => std::cmp::Ordering::Greater,
+        _ => a.0.to_lowercase().cmp(&b.0.to_lowercase()),
+    });
+
+    for (name, is_dir) in &collected {
+        let entry_str = if *is_dir {
+            format!("{}/", name)
+        } else {
+            name.clone()
+        };
+        if top_structure.len() < 30 {
+            top_structure.push(entry_str);
+        }
+
+        let lower = name.to_lowercase();
+        // Check code indicators
+        if [
+            "package.json", "cargo.toml", "pyproject.toml", "go.mod", "tsconfig.json",
+            "pom.xml", "build.gradle", "cmakelists.txt", "makefile", "gemfile",
+            "composer.json", "requirements.txt",
+        ].contains(&lower.as_str()) {
+            indicators.push(name.clone());
+            key_files.push(name.clone());
+            code_score += 10;
+        } else if *is_dir && ["src", "crates", "pkg", "cmd", "lib", "app", "ui"].contains(&lower.as_str()) {
+            code_score += 5;
+        }
+
+        // Check data indicators
+        if lower.ends_with(".csv") || lower.ends_with(".tsv") || lower.ends_with(".parquet")
+            || lower.ends_with(".xlsx") || lower.ends_with(".xls") || lower.ends_with(".jsonl")
+            || lower.ends_with(".sqlite") || lower.ends_with(".db") {
+            data_score += 3;
+            if key_files.len() < 10 {
+                key_files.push(name.clone());
+            }
+            if !indicators.iter().any(|i| i.starts_with("data files")) {
+                indicators.push(format!("data files ({})", name));
+            }
+        } else if *is_dir && ["data", "datasets", "raw_data", "tables"].contains(&lower.as_str()) {
+            data_score += 8;
+            indicators.push(format!("dir: {}/", name));
+        }
+
+        // Check writing indicators
+        if lower.ends_with(".md") || lower.ends_with(".markdown") || lower.ends_with(".txt")
+            || lower.ends_with(".docx") {
+            writing_score += 2;
+            if ["readme.md", "summary.md", "intro.md"].contains(&lower.as_str()) {
+                key_files.push(name.clone());
+            }
+        } else if *is_dir && ["chapters", "drafts", "manuscript", "docs", "notes", "articles"].contains(&lower.as_str()) {
+            writing_score += 6;
+            indicators.push(format!("dir: {}/", name));
+        }
+    }
+
+    let workspace_type = if code_score >= 10 || (code_score > 0 && code_score >= writing_score + data_score) {
+        if data_score >= 6 {
+            "hybrid".to_string()
+        } else {
+            "code".to_string()
+        }
+    } else if data_score > writing_score && data_score >= 3 {
+        "data".to_string()
+    } else if writing_score > 0 {
+        "writing".to_string()
+    } else {
+        "general".to_string()
+    };
+
+    WorkspaceProfile {
+        root_path: trimmed.to_string(),
+        workspace_type,
+        indicators,
+        key_files,
+        top_structure,
+    }
+}
+
 fn load_detail(conn: &Connection, project_id: &str) -> Result<ProjectDetail, String> {
     let project = load_project(conn, project_id)?;
+    let workspace_profile = project.path.as_deref().map(inspect_workspace_profile);
     let flat = load_flat_nodes(conn, project_id)?;
     Ok(ProjectDetail {
         project,
+        workspace_profile,
         context_types: load_context_types(conn, project_id)?,
         deliverables: build_tree(flat),
         requirements: load_requirements(conn, project_id)?,
@@ -3239,6 +3383,21 @@ mod tests {
             .unwrap();
         assert!(columns.iter().any(|name| name == "cover_path"));
         assert!(columns.iter().any(|name| name == "source_material_ids"));
+    }
+
+    #[test]
+    fn inspect_workspace_profile_detects_types() {
+        let temp = std::env::temp_dir().join(format!("trilobite-test-profile-{}", COUNTER.fetch_add(1, Ordering::SeqCst)));
+        let _ = fs::remove_dir_all(&temp);
+        fs::create_dir_all(temp.join("src")).unwrap();
+        fs::write(temp.join("Cargo.toml"), "[package]\nname=\"test\"\n").unwrap();
+        fs::write(temp.join("src/main.rs"), "fn main() {}\n").unwrap();
+
+        let profile = inspect_workspace_profile(temp.to_str().unwrap());
+        assert_eq!(profile.workspace_type, "code");
+        assert!(profile.indicators.contains(&"Cargo.toml".to_string()));
+        assert!(profile.key_files.contains(&"Cargo.toml".to_string()));
+        let _ = fs::remove_dir_all(&temp);
     }
 }
 
