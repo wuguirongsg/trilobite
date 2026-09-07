@@ -620,7 +620,13 @@ def test_parent_cancellation_propagates_into_subrun_and_is_traced(tmp_path) -> N
     assert payload["parent_run_id"] == "parent-cancel"
 
 
-def test_full_prompt_documents_positive_and_negative_routing() -> None:
-    assert "深度分析（系统思考）" in research_agent._SYSTEM_PROMPT
-    assert "简单事实查询" in research_agent._SYSTEM_PROMPT
-    assert "run_deep_analysis" in research_agent._SYSTEM_PROMPT
+def test_deep_analysis_routing_lives_in_tool_description_not_base_prompt() -> None:
+    tool = next(
+        item
+        for item in research_agent._build_tools("deep-analysis-description-test")
+        if item.name == "run_deep_analysis"
+    )
+
+    assert "复杂、模糊、多因素因果" in tool.description
+    assert "简单事实查询" in tool.description
+    assert "run_deep_analysis" not in research_agent._SYSTEM_PROMPT

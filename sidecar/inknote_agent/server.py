@@ -263,8 +263,8 @@ async def chat(req: ChatRequest) -> StreamingResponse:
     """普通 Agent 对话，SSE 流式返回 token、工具调用事件和最终消息。
 
     调用时机：AgentPanel 用户发送消息时由前端直接调用，是唯一的发送入口——
-    是否需要先调研/反问、是否要建计划/改计划/推进计划，均由 Agent 在循环内
-    自主判断并调用相应工具（见 research_agent._SYSTEM_PROMPT「计划能力」一节），
+    是否需要先调研/反问、是否要建计划/改计划/推进计划，均由 Agent 根据
+    research_agent 的核心契约、档位策略和当前绑定工具在循环内自主判断，
     不再有外部分类器预先分流。
     流事件格式：{"type": "token"|"tool_start"|"tool_end"|"auth_required"|"done", ...}
     """

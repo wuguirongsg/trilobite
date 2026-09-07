@@ -143,11 +143,10 @@ def test_plain_tool_narration_remains_visible_as_thought():
 
 
 def test_at_mention_prompt_skips_redundant_note_lookup():
-    assert "不得再次调用 list_dir/read_file" in _SYSTEM_PROMPT
-    assert "【引用笔记读取失败】" in _SYSTEM_PROMPT
-    assert "【引用笔记过长已截取】" in _SYSTEM_PROMPT
-    assert "不再搜索或读取" in _TINY_SYSTEM_PROMPT
-    assert "不再调用 list_dir/read_file" in _LIGHT_SYSTEM_PROMPT
+    for prompt in (_SYSTEM_PROMPT, _TINY_SYSTEM_PROMPT, _LIGHT_SYSTEM_PROMPT):
+        assert "不得再次调用 list_dir/read_file" in prompt
+        assert "【引用笔记读取失败】" in prompt
+        assert "【引用笔记过长已截取】" in prompt
 
 
 def test_system_prompt_identity_is_trilobite_not_note_assistant():
@@ -155,6 +154,41 @@ def test_system_prompt_identity_is_trilobite_not_note_assistant():
         assert "你是 Trilobite" in prompt
         assert "InkAgent" not in prompt
         assert "笔记助手" in prompt
+
+
+def test_system_prompt_is_compact_and_excludes_legacy_product_workflows():
+    assert len(_SYSTEM_PROMPT) < 4000
+    assert "不要默认先搜索工作区" in _SYSTEM_PROMPT
+    assert "只调一次" not in _SYSTEM_PROMPT
+    for legacy_section in (
+        "长文本拆分策略",
+        "写入工作区文件时的格式规范",
+        "创建手写风格视觉笔记",
+        "创建程序化视频",
+        "场景 P",
+        "Z3 逻辑推理",
+        "深度分析（系统思考）",
+    ):
+        assert legacy_section not in _SYSTEM_PROMPT
+
+
+def test_project_guidance_is_injected_only_for_bound_conversations():
+    unbound = _build_context_message(
+        ChatRequest(messages=[ChatMessage(role="user", content="查看项目")])
+    )
+    bound = _build_context_message(
+        ChatRequest(
+            messages=[ChatMessage(role="user", content="查看项目")],
+            project_id="project-1",
+            context_scope={"project_title": "Trilobite", "workspace_type": "code"},
+        )
+    )
+
+    assert unbound is None
+    assert bound is not None
+    assert "【项目工作空间协同环境已挂载】" in bound.content
+    assert "update_project_overview" in bound.content
+    assert "【项目工作空间协同环境已挂载】" not in _SYSTEM_PROMPT
 
 
 def test_at_mention_long_note_injects_summary_not_full_body(tmp_path, monkeypatch):

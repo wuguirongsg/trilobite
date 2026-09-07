@@ -83,9 +83,11 @@ def test_tiny_tools_never_include_z3():
     assert "start_z3_job" not in names
 
 
-def test_logic_is_documented_in_system_and_tool_prompts():
-    assert "Z3 逻辑推理" in research_agent._SYSTEM_PROMPT
-    assert "开放式定性分析" in research_agent._SYSTEM_PROMPT
+def test_logic_guidance_is_injected_by_tool_pack_not_base_prompt():
+    logic_guidance = "\n".join(research_agent.pack_prompt_sections(["logic"]))
+
+    assert "solve_with_z3" in logic_guidance
+    assert "Z3 逻辑推理" not in research_agent._SYSTEM_PROMPT
     assert "academic|media|database|graph|logic" in research_agent.load_tool_pack.description
 
 
