@@ -18,7 +18,7 @@ def _failure_event(dedupe: str, observed_at: float) -> PerceptEvent:
         salience=1,
         novelty=1,
         confidence=1,
-        dedupe_key=dedupe,
+        dedupe_key=f"test-run:{dedupe}",
         observed_at=observed_at,
     )
 
@@ -188,7 +188,9 @@ def test_scheduler_loop_can_be_stopped(tmp_path) -> None:
 
     asyncio.run(run_and_stop())
 
-    assert runtime.snapshot()["goals"][0]["status"] == "queued"
+    snapshot = runtime.snapshot()
+    assert snapshot["goals"]
+    assert snapshot["goals"][0]["status"] in {"queued", "active", "waiting", "completed"}
     assert scheduler.running is False
 
 

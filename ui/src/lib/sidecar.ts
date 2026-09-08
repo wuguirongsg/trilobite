@@ -75,7 +75,7 @@ export function postSidecar(
 export async function requestSidecarJson<T>(
   port: number,
   path: string,
-  options: { method?: "GET" | "POST" | "PATCH" | "DELETE"; body?: unknown } = {},
+  options: { method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; body?: unknown } = {},
 ): Promise<T> {
   const response = await fetch(sidecarUrl(port, path), {
     method: options.method ?? "GET",

@@ -1,9 +1,8 @@
 import {
-  Activity,
   AlertTriangle,
   BrainCircuit,
   Clock3,
-  Eye,
+  Globe,
   Pause,
   Play,
   RefreshCw,
@@ -11,15 +10,207 @@ import {
   X,
 } from "lucide-react";
 import { useEffect } from "react";
-import { useT, type I18nKey } from "../../i18n";
+import { useLocale, useT, type I18nKey } from "../../i18n";
 import {
+  agendaGoals,
+  isInvestigableDedupe,
   strongestDrives,
+  visibleSituationFacts,
   type AutonomyDrive,
   type AutonomyGoal,
   type AutonomyGoalStatus,
   type AutonomyObservation,
+  type SituationChannel,
+  type SituationCoverage,
+  type SituationDisposition,
+  type SituationFact,
+  type SituationFreshness,
+  type WebWorldTopic,
 } from "../../lib/autonomy";
 import { useAutonomyStore } from "../../stores/autonomyStore";
+
+const COVERAGE_LABEL_KEYS: Record<SituationCoverage, I18nKey> = {
+  active: "autonomy.coverage.active",
+  quiet: "autonomy.coverage.quiet",
+  unplugged: "autonomy.coverage.unplugged",
+};
+
+const CHANNEL_LABEL_KEYS: Record<string, I18nKey> = {
+  user: "autonomy.channel.user",
+  tool: "autonomy.channel.tool",
+  process: "autonomy.channel.process",
+  self: "autonomy.channel.self",
+  web: "autonomy.channel.web",
+  filesystem: "autonomy.channel.filesystem",
+  physical: "autonomy.channel.physical",
+};
+
+const FRESHNESS_LABEL_KEYS: Record<SituationFreshness, I18nKey> = {
+  fresh: "autonomy.freshness.fresh",
+  aging: "autonomy.freshness.aging",
+  stale: "autonomy.freshness.stale",
+};
+
+const DISPOSITION_LABEL_KEYS: Record<SituationDisposition, I18nKey> = {
+  recorded: "autonomy.disposition.recorded",
+  investigable: "autonomy.disposition.investigable",
+};
+
+function channelLabel(
+  source: string,
+  t: (key: I18nKey) => string,
+): string {
+  const key = CHANNEL_LABEL_KEYS[source];
+  return key ? t(key) : source;
+}
+
+function ChannelPills({
+  channels,
+  t,
+}: {
+  channels: SituationChannel[];
+  t: (key: I18nKey) => string;
+}) {
+  return (
+    <div className="mt-3 flex flex-wrap gap-1.5">
+      {channels.map((channel) => {
+        const active = channel.coverage === "active";
+        const unplugged = channel.coverage === "unplugged";
+        return (
+          <span
+            key={channel.source}
+            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] ${
+              active
+                ? "bg-primary/10 text-primary"
+                : unplugged
+                  ? "border border-dashed border-outline-variant/40 text-on-surface-variant/45"
+                  : "bg-surface/80 text-on-surface-variant/55"
+            }`}
+          >
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                active ? "bg-primary" : unplugged ? "bg-on-surface-variant/25" : "bg-on-surface-variant/40"
+              }`}
+            />
+            {channelLabel(channel.source, t)}
+            <span className="text-[9px] opacity-70">{t(COVERAGE_LABEL_KEYS[channel.coverage])}</span>
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
+function InterestChips({
+  catalog,
+  busy,
+  onToggle,
+  t,
+}: {
+  catalog: WebWorldTopic[];
+  busy: boolean;
+  onToggle: (topicId: string) => void;
+  t: (key: I18nKey, vars?: Record<string, string | number>) => string;
+}) {
+  const locale = useLocale();
+  if (catalog.length === 0) return null;
+  const selected = catalog.filter((topic) => topic.selected);
+  const sourceNames = [...new Set(selected.flatMap((topic) => topic.source_names))];
+  return (
+    <div className="mt-3">
+      <div className="text-[10px] font-semibold uppercase tracking-wider text-on-surface-variant/55">
+        {t("autonomy.interests")}
+      </div>
+      <p className="mt-1 text-[10px] leading-relaxed text-on-surface-variant/45">
+        {t("autonomy.interests_hint")}
+      </p>
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        {catalog.map((topic) => {
+          const label = locale.startsWith("zh") ? topic.label_zh : topic.label_en;
+          return (
+            <button
+              key={topic.id}
+              type="button"
+              disabled={busy}
+              aria-pressed={topic.selected}
+              onClick={() => onToggle(topic.id)}
+              className={`rounded-full px-2.5 py-1 text-[10px] ${
+                topic.selected
+                  ? "bg-primary/15 text-primary ring-1 ring-primary/30"
+                  : "bg-surface/80 text-on-surface-variant hover:bg-primary/10"
+              } disabled:opacity-40`}
+            >
+              {label}
+            </button>
+          );
+        })}
+      </div>
+      {sourceNames.length > 0 && (
+        <div className="mt-1.5 text-[10px] text-on-surface-variant/45">
+          {t("autonomy.watching_sources", { sources: sourceNames.join(" · ") })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SituationFacts({
+  facts,
+  t,
+}: {
+  facts: SituationFact[];
+  t: (key: I18nKey, vars?: Record<string, string | number>) => string;
+}) {
+  if (facts.length === 0) {
+    return (
+      <div className="rounded-xl border border-dashed border-outline-variant/30 px-4 py-5 text-center text-xs text-on-surface-variant/45">
+        {t("autonomy.no_situation")}
+      </div>
+    );
+  }
+  return (
+    <div className="rounded-xl border border-outline-variant/20 bg-surface px-3">
+      {facts.slice(0, 12).map((fact, index) => (
+        <div key={fact.id} className={`py-2.5 ${index ? "border-t border-outline-variant/15" : ""}`}>
+          <div className="flex items-center justify-between gap-2 text-[10px] text-on-surface-variant/45">
+            <span className="font-mono uppercase">
+              {channelLabel(fact.channel, t)} · {fact.kind}
+            </span>
+            <span className="flex shrink-0 items-center gap-1">
+              <Clock3 size={10} />
+              {formatTime(fact.observed_at, t("autonomy.never_active"))}
+            </span>
+          </div>
+          <p className="mt-1 line-clamp-2 text-2xs leading-relaxed text-on-surface-variant/75">
+            {fact.summary}
+          </p>
+          <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[9px]">
+            <span className={`rounded px-1.5 py-0.5 ${
+              fact.disposition === "investigable"
+                ? "bg-primary/10 text-primary"
+                : "bg-surface-container text-on-surface-variant/55"
+            }`}>
+              {t(DISPOSITION_LABEL_KEYS[fact.disposition])}
+            </span>
+            <span className="text-on-surface-variant/40">
+              {t(FRESHNESS_LABEL_KEYS[fact.freshness])}
+            </span>
+            {fact.occurrences > 1 && (
+              <span className="text-on-surface-variant/40">
+                {t("autonomy.occurrences", { count: fact.occurrences })}
+              </span>
+            )}
+            {fact.evidence_ref && (
+              <span className="truncate font-mono text-on-surface-variant/35" title={fact.evidence_ref}>
+                {fact.evidence_ref}
+              </span>
+            )}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 const DRIVE_LABEL_KEYS: Record<AutonomyDrive, I18nKey> = {
   uncertainty: "autonomy.drive.uncertainty",
@@ -113,7 +304,7 @@ function formatTime(timestamp: number, emptyLabel: string): string {
 
 export function AutonomyDashboard() {
   const t = useT();
-  const { snapshot, loading, error, goalActionId, refresh, transitionGoal, feedbackAttention } = useAutonomyStore();
+  const { snapshot, loading, error, goalActionId, refresh, transitionGoal, feedbackAttention, setInterests } = useAutonomyStore();
 
   useEffect(() => {
     void refresh();
@@ -143,8 +334,12 @@ export function AutonomyDashboard() {
   }
 
   const drives = strongestDrives(snapshot.drives);
-  const proposedCandidates = snapshot.candidates.filter((candidate) => candidate.status === "proposed");
-  const visibleGoals = (snapshot.goals ?? []).filter(
+  const situation = snapshot.situation;
+  const visibleFacts = visibleSituationFacts(snapshot);
+  const proposedCandidates = snapshot.candidates.filter(
+    (candidate) => candidate.status === "proposed" && isInvestigableDedupe(candidate.dedupe_key),
+  );
+  const visibleGoals = agendaGoals(snapshot).filter(
     (goal) => goal.status !== "dismissed" && goal.status !== "completed",
   );
 
@@ -154,7 +349,7 @@ export function AutonomyDashboard() {
         <div className="flex items-start justify-between gap-3">
           <div className="flex min-w-0 items-start gap-2.5">
             <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-              <Eye size={16} />
+              <Globe size={16} />
             </div>
             <div className="min-w-0">
               <div className="text-xs font-semibold text-on-surface">{t("autonomy.observe_mode")}</div>
@@ -169,14 +364,33 @@ export function AutonomyDashboard() {
         </div>
         <div className="mt-3 grid grid-cols-2 gap-2 text-2xs">
           <div className="rounded-lg bg-surface/80 px-2.5 py-2">
-            <div className="text-on-surface-variant/45">{t("autonomy.goals")}</div>
-            <div className="mt-0.5 font-mono text-sm font-semibold text-on-surface">{visibleGoals.length}</div>
+            <div className="text-on-surface-variant/45">{t("autonomy.recorded_count")}</div>
+            <div className="mt-0.5 font-mono text-sm font-semibold text-on-surface">
+              {visibleFacts.length}
+            </div>
           </div>
           <div className="rounded-lg bg-surface/80 px-2.5 py-2">
-            <div className="text-on-surface-variant/45">{t("autonomy.seen_topics")}</div>
-            <div className="mt-0.5 font-mono text-sm font-semibold text-on-surface">{snapshot.seen_event_keys}</div>
+            <div className="text-on-surface-variant/45">{t("autonomy.gap_count")}</div>
+            <div className="mt-0.5 font-mono text-sm font-semibold text-on-surface">
+              {situation?.gap_count ?? 0}
+            </div>
           </div>
         </div>
+        {situation?.channels && <ChannelPills channels={situation.channels} t={t} />}
+        <InterestChips
+          catalog={snapshot.web_world?.catalog ?? []}
+          busy={loading}
+          t={t}
+          onToggle={(topicId) => {
+            const selected = new Set(snapshot.web_world?.selected_topics ?? []);
+            if (selected.has(topicId)) selected.delete(topicId);
+            else selected.add(topicId);
+            void setInterests([...selected]);
+          }}
+        />
+        <p className="mt-2 text-[10px] leading-relaxed text-on-surface-variant/45">
+          {t("autonomy.gaps_hint")}
+        </p>
         <div className="mt-2 rounded-lg bg-surface/80 px-2.5 py-2 text-2xs">
           <div className="flex items-center gap-1.5 text-on-surface-variant/45">
             <Clock3 size={11} /> {t("autonomy.next_wake")}
@@ -197,6 +411,16 @@ export function AutonomyDashboard() {
           {error}
         </div>
       )}
+
+      <section className="mt-4">
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 text-2xs font-semibold uppercase tracking-wider text-on-surface-variant/55">
+            <Globe size={13} /> {t("autonomy.situation")}
+          </div>
+          <span className="text-[10px] text-on-surface-variant/40">{t("autonomy.situation_window")}</span>
+        </div>
+        <SituationFacts facts={visibleFacts} t={t} />
+      </section>
 
       <section className="mt-4">
         <div className="mb-2 flex items-center gap-1.5 text-2xs font-semibold uppercase tracking-wider text-on-surface-variant/55">
@@ -320,7 +544,7 @@ export function AutonomyDashboard() {
         )}
       </section>
 
-      <section className="mt-4">
+      <section className="mt-4 pb-3">
         <div className="mb-2 flex items-center gap-1.5 text-2xs font-semibold uppercase tracking-wider text-on-surface-variant/55">
           <BrainCircuit size={13} /> {t("autonomy.drives")}
         </div>
@@ -339,53 +563,28 @@ export function AutonomyDashboard() {
         </div>
       </section>
 
+      {proposedCandidates.length > 0 && (
       <section className="mt-4">
         <div className="mb-2 flex items-center gap-1.5 text-2xs font-semibold uppercase tracking-wider text-on-surface-variant/55">
           <Sparkles size={13} /> {t("autonomy.candidates")}
         </div>
-        {proposedCandidates.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-outline-variant/30 px-4 py-5 text-center text-xs text-on-surface-variant/45">
-            {t("autonomy.no_candidates")}
-          </div>
-        ) : (
-          <div className="space-y-2">
-            {proposedCandidates.map((candidate) => (
-              <article key={candidate.id} className="rounded-xl border border-outline-variant/25 bg-surface p-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="text-xs font-medium leading-snug text-on-surface">{candidate.title}</div>
-                  <span className="shrink-0 rounded bg-secondary/10 px-1.5 py-0.5 text-[9px] font-mono uppercase text-secondary">{t(DRIVE_LABEL_KEYS[candidate.drive])}</span>
-                </div>
-                <p className="mt-2 text-2xs leading-relaxed text-on-surface-variant/65">{candidate.observation_intent}</p>
-                <div className="mt-2 flex items-center justify-between border-t border-outline-variant/15 pt-2 text-[10px] text-on-surface-variant/45">
-                  <span>{t("autonomy.activation", { value: Math.round(candidate.activation * 100) })}</span>
-                  <span>{t("autonomy.information_gain", { value: Math.round(candidate.expected_information_gain * 100) })}</span>
-                </div>
-              </article>
-            ))}
-          </div>
-        )}
-      </section>
-
-      <section className="mt-4 pb-3">
-        <div className="mb-2 flex items-center gap-1.5 text-2xs font-semibold uppercase tracking-wider text-on-surface-variant/55">
-          <Activity size={13} /> {t("autonomy.recent_activity")}
-        </div>
-        {snapshot.recent_events.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-outline-variant/30 px-4 py-5 text-center text-xs text-on-surface-variant/45">{t("autonomy.no_activity")}</div>
-        ) : (
-          <div className="rounded-xl border border-outline-variant/20 bg-surface px-3">
-            {snapshot.recent_events.slice(0, 10).map((event, index) => (
-              <div key={event.id} className={`py-2.5 ${index ? "border-t border-outline-variant/15" : ""}`}>
-                <div className="flex items-center justify-between gap-2 text-[10px] text-on-surface-variant/45">
-                  <span className="font-mono uppercase">{event.source} · {event.kind}</span>
-                  <span className="flex shrink-0 items-center gap-1"><Clock3 size={10} />{formatTime(event.observed_at, t("autonomy.never_active"))}</span>
-                </div>
-                <p className="mt-1 line-clamp-2 text-2xs leading-relaxed text-on-surface-variant/75">{event.summary}</p>
+        <div className="space-y-2">
+          {proposedCandidates.map((candidate) => (
+            <article key={candidate.id} className="rounded-xl border border-outline-variant/25 bg-surface p-3">
+              <div className="flex items-start justify-between gap-2">
+                <div className="text-xs font-medium leading-snug text-on-surface">{candidate.title}</div>
+                <span className="shrink-0 rounded bg-secondary/10 px-1.5 py-0.5 text-[9px] font-mono uppercase text-secondary">{t(DRIVE_LABEL_KEYS[candidate.drive])}</span>
               </div>
-            ))}
-          </div>
-        )}
+              <p className="mt-2 text-2xs leading-relaxed text-on-surface-variant/65">{candidate.observation_intent}</p>
+              <div className="mt-2 flex items-center justify-between border-t border-outline-variant/15 pt-2 text-[10px] text-on-surface-variant/45">
+                <span>{t("autonomy.activation", { value: Math.round(candidate.activation * 100) })}</span>
+                <span>{t("autonomy.information_gain", { value: Math.round(candidate.expected_information_gain * 100) })}</span>
+              </div>
+            </article>
+          ))}
+        </div>
       </section>
+      )}
     </div>
   );
 }

@@ -21,7 +21,7 @@ def _runtime_with_goal(tmp_path) -> AutonomyRuntime:
             salience=1,
             novelty=1,
             confidence=1,
-            dedupe_key="browser-timeout",
+            dedupe_key="test-run:browser-timeout",
         )
     )
     return runtime

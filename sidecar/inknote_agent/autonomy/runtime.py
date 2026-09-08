@@ -28,6 +28,12 @@ from .models import (
 from .observer import TestDiagnosticObserver
 from .reflex import ReflexConfig, ReflexState, RuleReflexEngine
 from .sensors.test_run import TestRunReport, adapt_test_run
+from .sensors.web_world import WebWorldSensor
+from .situation import (
+    SITUATION_EVENT_LIMIT,
+    compile_situation,
+    is_investigable_key,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +57,7 @@ class AutonomyRuntime:
         max_concurrent_wakes: int = 1,
         workspace_dir: Path | None = None,
         observer: TestDiagnosticObserver | None = None,
+        web_world: WebWorldSensor | None = None,
     ) -> None:
         self.data_dir = data_dir
         self.data_dir.mkdir(parents=True, exist_ok=True)
@@ -70,6 +77,7 @@ class AutonomyRuntime:
         self._tool_calls_total = 0
         self.workspace_dir = Path(workspace_dir) if workspace_dir else None
         self._observer = observer
+        self._web_world = web_world or WebWorldSensor(self.data_dir, clock=self._clock)
         self.engine = RuleReflexEngine(config=config, state=self._load_state())
 
     def ingest(self, event: PerceptEvent) -> ExplorationCandidate | None:
@@ -77,7 +85,11 @@ class AutonomyRuntime:
         with self._lock:
             with self.events_path.open("a", encoding="utf-8") as handle:
                 handle.write(json.dumps(normalized.as_dict(), ensure_ascii=False) + "\n")
-            candidate = self.engine.ingest(normalized)
+            investigable = is_investigable_key(normalized.dedupe_key)
+            candidate = self.engine.ingest(
+                normalized,
+                form_candidate=investigable,
+            )
             if candidate is not None:
                 candidate = self._promote_candidate(candidate, normalized)
             self._save_state()
@@ -133,10 +145,30 @@ class AutonomyRuntime:
         with self._lock:
             return self._snapshot_unlocked()
 
+    def set_web_interests(self, topic_ids: list[str]) -> dict[str, Any]:
+        self._web_world.set_topics(topic_ids)
+        return self.snapshot()
+
+    def poll_web_world(self, now: float | None = None) -> dict[str, Any]:
+        current = float(now if now is not None else self._clock())
+        if self._paused:
+            return self.snapshot()
+        try:
+            events = self._web_world.poll(current)
+        except Exception:  # noqa: BLE001 — web poll must not stop the autonomy loop
+            logger.exception("web world poll failed")
+            return self.snapshot()
+        for event in events:
+            self.ingest(event)
+        return self.snapshot()
+
     def _snapshot_unlocked(self, now: float | None = None) -> dict[str, Any]:
         current = float(now if now is not None else self._clock())
         state = self.engine.state
         next_wake_at, wait_reason = self._scheduler_view(current)
+        recent_events = self._load_recent_events(limit=SITUATION_EVENT_LIMIT)
+        web_world = self._web_world.snapshot()
+        connected = ("web",) if web_world.get("connected") else ()
         return {
             "mode": "observe_only",
             "implemented": True,
@@ -159,7 +191,13 @@ class AutonomyRuntime:
             "metrics": self._metrics(),
             "seen_event_keys": len(state.seen_counts),
             "last_updated_at": state.last_updated_at,
-            "recent_events": self._load_recent_events(),
+            "recent_events": recent_events[:20],
+            "situation": compile_situation(
+                recent_events,
+                now=current,
+                connected_channels=connected,
+            ),
+            "web_world": web_world,
         }
 
     def _wake_due_goals(self, now: float) -> None:

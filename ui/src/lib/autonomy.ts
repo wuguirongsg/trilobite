@@ -19,6 +19,7 @@ export interface AutonomyCandidate {
   expected_information_gain: number;
   created_at: number;
   status: string;
+  dedupe_key?: string;
 }
 
 export type AutonomyGoalStatus =
@@ -139,6 +140,56 @@ export interface AutonomyAttentionItem {
   enter_chat: boolean;
 }
 
+export type SituationFreshness = "fresh" | "aging" | "stale";
+export type SituationDisposition = "recorded" | "investigable";
+export type SituationCoverage = "active" | "quiet" | "unplugged";
+
+export interface SituationFact {
+  id: string;
+  channel: string;
+  kind: string;
+  summary: string;
+  evidence_ref: string;
+  event_id: string;
+  dedupe_key: string;
+  observed_at: number;
+  occurrences: number;
+  freshness: SituationFreshness;
+  disposition: SituationDisposition;
+}
+
+export interface SituationChannel {
+  source: string;
+  coverage: SituationCoverage;
+  fact_count: number;
+  last_observed_at: number | null;
+}
+
+export interface WebWorldTopic {
+  id: string;
+  label_zh: string;
+  label_en: string;
+  source_names: string[];
+  selected: boolean;
+}
+
+export interface AutonomyWebWorld {
+  selected_topics: string[];
+  connected: boolean;
+  catalog: WebWorldTopic[];
+  last_poll_at: number | null;
+}
+
+export interface AutonomySituation {
+  window_seconds: number;
+  compiled_at: number;
+  facts: SituationFact[];
+  channels: SituationChannel[];
+  recorded_count: number;
+  stale_count: number;
+  gap_count: number;
+}
+
 export interface AutonomySnapshot {
   mode: "observe_only" | string;
   implemented: boolean;
@@ -153,6 +204,8 @@ export interface AutonomySnapshot {
   outcomes?: AutonomyOutcome[];
   attention_items?: AutonomyAttentionItem[];
   recent_events: AutonomyEvent[];
+  situation?: AutonomySituation;
+  web_world?: AutonomyWebWorld;
   seen_event_keys: number;
   last_updated_at: number;
 }
@@ -162,11 +215,41 @@ export interface AutonomyPresentation {
   count: number;
 }
 
+export function isInvestigableDedupe(dedupeKey: string | undefined): boolean {
+  return Boolean(dedupeKey?.startsWith("test-run:"));
+}
+
+export function factsFromEvents(events: AutonomyEvent[]): SituationFact[] {
+  return events.map((event) => ({
+    id: event.id,
+    channel: event.source,
+    kind: event.kind,
+    summary: event.summary,
+    evidence_ref: event.payload_ref || `event:${event.id}`,
+    event_id: event.id,
+    dedupe_key: event.dedupe_key,
+    observed_at: event.observed_at,
+    occurrences: 1,
+    freshness: "fresh",
+    disposition: isInvestigableDedupe(event.dedupe_key) ? "investigable" : "recorded",
+  }));
+}
+
+export function visibleSituationFacts(snapshot: AutonomySnapshot): SituationFact[] {
+  const compiled = snapshot.situation?.facts ?? [];
+  if (compiled.length > 0) return compiled;
+  return factsFromEvents(snapshot.recent_events ?? []);
+}
+
+export function agendaGoals(snapshot: AutonomySnapshot): AutonomyGoal[] {
+  return (snapshot.goals ?? []).filter((goal) => isInvestigableDedupe(goal.dedupe_key));
+}
+
 export function deriveAutonomyPresentation(
   snapshot: AutonomySnapshot | null,
 ): AutonomyPresentation {
   if (!snapshot) return { status: "offline", count: 0 };
-  const goals = snapshot.goals ?? [];
+  const goals = agendaGoals(snapshot);
   const active = goals.filter((goal) => goal.status === "active").length;
   const running = (snapshot.observations ?? []).filter(
     (item) => item.status === "running",
@@ -185,7 +268,10 @@ export function deriveAutonomyPresentation(
   }
   const proposed = goals.length > 0
     ? goals.filter((goal) => goal.status === "proposed" || goal.status === "queued").length
-    : snapshot.candidates.filter((candidate) => candidate.status === "proposed").length;
+    : snapshot.candidates.filter(
+      (candidate) =>
+        candidate.status === "proposed" && isInvestigableDedupe(candidate.dedupe_key),
+    ).length;
   if (proposed > 0) return { status: "candidates", count: proposed };
   const waiting = goals.filter((goal) => goal.status === "waiting").length;
   if (waiting > 0) return { status: "waiting", count: waiting };
@@ -217,6 +303,15 @@ export async function transitionAutonomyGoal(
     { method: "POST" },
   );
   return result.state;
+}
+
+export async function setAutonomyInterests(topics: string[]): Promise<AutonomySnapshot> {
+  const port = await resolveSidecarPort();
+  return requestSidecarJson<AutonomySnapshot>(
+    port,
+    "/autonomy/interests",
+    { method: "PUT", body: { topics } },
+  );
 }
 
 export async function feedbackAutonomyAttention(

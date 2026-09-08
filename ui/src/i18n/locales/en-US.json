@@ -408,8 +408,8 @@
     "unavailable_desc": "The sidecar has not started or its autonomy state cannot be read.",
     "loading": "Loading autonomy state…",
     "reconnect": "Reconnect",
-    "observe_mode": "Bounded observation",
-    "observe_mode_desc": "A test failure can read logs, inspect the related diff, and run one allowlisted target test under budget. It will not edit code or use the network.",
+    "observe_mode": "World now",
+    "observe_mode_desc": "Record what actually happened in this window first. Only test failures that need another look enter the agenda. Nothing here edits code or uses the network.",
     "observation_step": "Current step: {{step}}",
     "observation_budget_used": "{{used}} / {{max}} tool calls used",
     "observation_stop": "Stopped: {{reason}}",
@@ -468,6 +468,39 @@
       "dismissed": "Ignored"
     },
     "seen_topics": "Observed event topics",
+    "recorded_count": "Recorded",
+    "gap_count": "Coverage gaps",
+    "situation": "Observations",
+    "no_situation": "Nothing has been observed in this window yet. Chat, tools, and test results will show up here.",
+    "situation_window": "Last 24 hours",
+    "occurrences": "{{count}}×",
+    "disposition": {
+      "recorded": "Recorded",
+      "investigable": "Can re-observe"
+    },
+    "freshness": {
+      "fresh": "Fresh",
+      "aging": "Aging",
+      "stale": "Stale"
+    },
+    "channel": {
+      "user": "Chat",
+      "tool": "Tools",
+      "process": "Process",
+      "self": "Self",
+      "web": "Web",
+      "filesystem": "Workspace",
+      "physical": "Physical"
+    },
+    "coverage": {
+      "active": "Active",
+      "quiet": "Quiet",
+      "unplugged": "Not connected"
+    },
+    "gaps_hint": "Workspace and physical sensors are still disconnected. Web observation uses the topics you pick: recommended sites plus budgeted search.",
+    "interests": "Interests",
+    "interests_hint": "Selected topics poll recommended sites and run a budgeted search. Titles and links are recorded; pages are not saved as notes.",
+    "watching_sources": "Sources: {{sources}}",
     "drives": "Drive state",
     "no_candidates": "No exploration candidate has crossed the threshold",
     "activation": "Activation {{value}}%",

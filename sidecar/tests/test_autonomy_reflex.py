@@ -62,15 +62,18 @@ def test_runtime_persists_state_and_events(tmp_path) -> None:
     )
 
     restored = AutonomyRuntime(tmp_path)
+    snapshot = restored.snapshot()
 
     assert runtime.events_path.exists()
-    assert restored.snapshot()["seen_event_keys"] == 1
-    assert restored.snapshot()["drives"]["unfinished"] > 0
-    assert restored.snapshot()["recent_events"][0]["summary"] == "missing capability"
-    assert len(restored.snapshot()["goals"]) == 1
-    assert restored.snapshot()["goals"][0]["evidence_refs"] == [
-        "event:" + restored.snapshot()["recent_events"][0]["id"]
-    ]
+    assert snapshot["seen_event_keys"] == 1
+    assert snapshot["drives"]["unfinished"] > 0
+    assert snapshot["recent_events"][0]["summary"] == "missing capability"
+    assert snapshot["goals"] == []
+    assert snapshot["situation"]["recorded_count"] == 1
+    assert snapshot["situation"]["facts"][0]["disposition"] == "recorded"
+    assert snapshot["situation"]["facts"][0]["evidence_ref"] == (
+        "event:" + snapshot["recent_events"][0]["id"]
+    )
 
 
 def test_runtime_merges_equivalent_candidates_into_one_goal(tmp_path) -> None:
@@ -86,7 +89,7 @@ def test_runtime_merges_equivalent_candidates_into_one_goal(tmp_path) -> None:
             salience=1,
             novelty=1,
             confidence=1,
-            dedupe_key="browser-timeout",
+            dedupe_key="test-run:browser-timeout",
             payload_ref="trace:100",
             observed_at=100.0,
         )
@@ -103,7 +106,7 @@ def test_runtime_merges_equivalent_candidates_into_one_goal(tmp_path) -> None:
             salience=1,
             novelty=1,
             confidence=1,
-            dedupe_key="browser-timeout",
+            dedupe_key="test-run:browser-timeout",
             payload_ref="trace:101",
             observed_at=101.0,
         )
@@ -128,7 +131,7 @@ def test_goal_lifecycle_persists_pause_resume_and_dismiss(tmp_path) -> None:
             salience=1,
             novelty=1,
             confidence=1,
-            dedupe_key="missing-capability",
+            dedupe_key="test-run:missing-capability",
         )
     )
     goal_id = runtime.snapshot()["goals"][0]["id"]
@@ -152,7 +155,7 @@ def test_dismissed_goal_is_not_recreated_by_equivalent_event(tmp_path) -> None:
         salience=1,
         novelty=1,
         confidence=1,
-        dedupe_key="browser-timeout",
+        dedupe_key="test-run:browser-timeout",
     )
     runtime.ingest(event)
     goal_id = runtime.snapshot()["goals"][0]["id"]
@@ -181,7 +184,7 @@ def test_goal_agenda_is_sorted_by_explainable_utility(tmp_path) -> None:
                 novelty=1,
                 confidence=1,
                 cost=cost,
-                dedupe_key=key,
+                dedupe_key=f"test-run:{key}",
             )
         )
 

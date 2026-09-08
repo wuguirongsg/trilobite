@@ -57,6 +57,13 @@ def fetch_webpage(url: str, use_stealth: bool = False) -> str:
         return f"ERROR: {e}"
 
 
+def fetch_page_excerpt(url: str, max_chars: int = 800) -> tuple[str, str]:
+    """Reuse the ingest crawler without assembling a NoteDraft."""
+    title, markdown = _fetch_with_scrapling(url)
+    text = (markdown or "").strip()
+    return (title or "").strip(), text[: max(80, int(max_chars))]
+
+
 def _extract_title_and_markdown(page) -> tuple[str, str]:
     """优先用 trafilatura 提取正文（剔除导航/广告/评论/推荐），失败回退整页转换。"""
     # 预处理：修复懒加载图片属性

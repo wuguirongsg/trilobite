@@ -112,6 +112,10 @@ class TestRunRequest(BaseModel):
     log_ref: str | None = None
 
 
+class WebInterestsRequest(BaseModel):
+    topics: list[str] = Field(default_factory=list)
+
+
 def _record_autonomy_event(**kwargs) -> dict | None:
     """Best-effort observer: autonomy telemetry must never break /chat."""
     try:
@@ -268,6 +272,16 @@ async def pause_autonomy_scheduler() -> dict:
 @app.post("/autonomy/scheduler/resume")
 async def resume_autonomy_scheduler() -> dict:
     return get_autonomy_runtime().set_scheduler_paused(False)
+
+
+@app.put("/autonomy/interests")
+async def set_autonomy_interests(req: WebInterestsRequest) -> dict:
+    return get_autonomy_runtime().set_web_interests(req.topics)
+
+
+@app.post("/autonomy/sensors/web-world/poll")
+async def poll_web_world_sensor() -> dict:
+    return get_autonomy_runtime().poll_web_world()
 
 
 @app.post("/autonomy/sensors/test-run")

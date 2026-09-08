@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   deriveAutonomyPresentation,
   strongestDrives,
+  visibleSituationFacts,
   type AutonomySnapshot,
 } from "./autonomy";
 
@@ -36,7 +37,7 @@ describe("autonomy presentation", () => {
     expect(deriveAutonomyPresentation(null)).toEqual({ status: "offline", count: 0 });
   });
 
-  it("does not describe observe-only candidates as executing", () => {
+  it("does not treat chat-side candidates as an agenda", () => {
     const state = snapshot({
       candidates: [{
         id: "candidate-1",
@@ -49,6 +50,27 @@ describe("autonomy presentation", () => {
         expected_information_gain: 0.7,
         created_at: 1,
         status: "proposed",
+        dedupe_key: "tool:search_files:failure",
+      }],
+    });
+
+    expect(deriveAutonomyPresentation(state)).toEqual({ status: "observing", count: 0 });
+  });
+
+  it("counts investigable candidates as an agenda", () => {
+    const state = snapshot({
+      candidates: [{
+        id: "candidate-1",
+        event_id: "event-1",
+        drive: "failure",
+        title: "Investigate failure",
+        reason: "failure pressure",
+        observation_intent: "Inspect the failure",
+        activation: 0.8,
+        expected_information_gain: 0.7,
+        created_at: 1,
+        status: "proposed",
+        dedupe_key: "test-run:pytest tests/test_foo.py",
       }],
     });
 
@@ -59,7 +81,7 @@ describe("autonomy presentation", () => {
     const state = snapshot({
       goals: [{
         id: "goal-1",
-        dedupe_key: "failure:test",
+        dedupe_key: "test-run:pytest tests/test_foo.py",
         drive: "failure",
         title: "Investigate failure",
         reason: "failure pressure",
@@ -133,7 +155,7 @@ describe("autonomy presentation", () => {
       wait_reason: "scheduled",
       goals: [{
         id: "goal-1",
-        dedupe_key: "failure:test",
+        dedupe_key: "test-run:pytest tests/test_foo.py",
         drive: "failure",
         title: "Investigate failure",
         reason: "failure pressure",
@@ -214,7 +236,7 @@ describe("autonomy presentation", () => {
     const state = snapshot({
       goals: [{
         id: "goal-1",
-        dedupe_key: "failure:test",
+        dedupe_key: "test-run:pytest tests/test_foo.py",
         drive: "failure",
         title: "Investigate failure",
         reason: "failure pressure",
@@ -239,6 +261,31 @@ describe("autonomy presentation", () => {
     });
 
     expect(deriveAutonomyPresentation(state)).toEqual({ status: "candidates", count: 1 });
+  });
+
+  it("shows recent events when the sidecar has not compiled a situation yet", () => {
+    const state = snapshot({
+      recent_events: [{
+        id: "e1",
+        source: "tool",
+        kind: "tool_result",
+        summary: "search_files found 50 matches",
+        salience: 0.45,
+        novelty: 0.65,
+        confidence: 0.9,
+        cost: 0,
+        risk: 0,
+        dedupe_key: "tool:search_files:result",
+        payload_ref: "chat:1",
+        related_goal_ids: [],
+        observed_at: 1,
+      }],
+    });
+
+    const facts = visibleSituationFacts(state);
+    expect(facts).toHaveLength(1);
+    expect(facts[0]?.summary).toBe("search_files found 50 matches");
+    expect(facts[0]?.disposition).toBe("recorded");
   });
 
   it("sorts the strongest drives", () => {

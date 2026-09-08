@@ -408,8 +408,8 @@
     "unavailable_desc": "Sidecar 尚未启动或无法读取自主状态。",
     "loading": "正在读取自主运行状态…",
     "reconnect": "重新连接",
-    "observe_mode": "有界观察",
-    "observe_mode_desc": "测试失败会在预算内读取日志、检查相关 diff，并运行一次白名单目标测试；不会自动改代码或访问网络。",
+    "observe_mode": "当下世界",
+    "observe_mode_desc": "先记录这段时间实际发生了什么。只有需要再取证的测试失败才会进入议程；不会自动改代码或访问网络。",
     "observation_step": "当前步骤：{{step}}",
     "observation_budget_used": "已用 {{used}} / {{max}} 次工具",
     "observation_stop": "停止原因：{{reason}}",
@@ -468,6 +468,39 @@
       "dismissed": "已忽略"
     },
     "seen_topics": "已见事件主题",
+    "recorded_count": "已记录",
+    "gap_count": "感知缺口",
+    "situation": "观察",
+    "no_situation": "这段时间还没有外部观察。对话、工具和测试结果会显示在这里。",
+    "situation_window": "最近 24 小时",
+    "occurrences": "{{count}} 次",
+    "disposition": {
+      "recorded": "已记录",
+      "investigable": "可再观察"
+    },
+    "freshness": {
+      "fresh": "新鲜",
+      "aging": "变旧",
+      "stale": "过期"
+    },
+    "channel": {
+      "user": "对话",
+      "tool": "工具",
+      "process": "进程",
+      "self": "自身",
+      "web": "网络",
+      "filesystem": "工作区",
+      "physical": "物理世界"
+    },
+    "coverage": {
+      "active": "有观察",
+      "quiet": "安静",
+      "unplugged": "未接入"
+    },
+    "gaps_hint": "工作区和物理传感尚未接入。网络观察来自你勾选的领域：预置知名源 + 有预算的搜索补漏。",
+    "interests": "关注领域",
+    "interests_hint": "勾选后会定期看这些领域的推荐站点，并用搜索补漏。不爬成笔记，只记标题和链接。",
+    "watching_sources": "来源：{{sources}}",
     "drives": "驱动状态",
     "no_candidates": "当前没有越过阈值的探索候选",
     "activation": "激活 {{value}}%",

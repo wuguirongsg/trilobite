@@ -68,6 +68,8 @@ class RuleReflexEngine:
         self,
         raw_event: PerceptEvent,
         now: float | None = None,
+        *,
+        form_candidate: bool = True,
     ) -> ExplorationCandidate | None:
         event = raw_event.normalized()
         current = float(now or event.observed_at or time.time())
@@ -97,6 +99,8 @@ class RuleReflexEngine:
         )
         activation = max(0.0, min(1.0, activation))
 
+        if not form_candidate:
+            return None
         if activation < self.config.threshold:
             return None
         if self.state.cooldown_until.get(key, 0.0) > current:
