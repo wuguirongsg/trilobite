@@ -23,6 +23,7 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 已规划
 
+- [2026-09-08] [用户确认·待排期] 历史会话作为独立情景记忆：不按数量自动删除，以无损归档管理活跃列表；补充消息 ID/时间/actor，建立独立对话向量索引，并提供候选搜索与受控原文回读两阶段工具。详见 `docs/design/2026-09-08-conversation-memory-retrieval.md`。
 - [2026-09-07] [用户确认] 当前 Sprint 仍按测试失败传感器 → 有界观察 → Outcome。之后补第一只轻量外感受器（显式订阅源）以及反射门的兴趣相关度（词表 + fastembed，不上 SNN）。详见 `docs/requirements/2026-09-07-lightweight-external-perception.md`。
 - [2026-09-07] [用户确认] 智能体自操作采用交错迭代：Goal Agenda 后插入类型化动作协议与 L0 应用内控制；主动消息 Outbox、设置变更提案在 Scheduler 与 Outcome 具备后再进入当前开发队列。详见 `docs/design/2026-09-07-agent-self-operation-control-plane-design.md`。
 
