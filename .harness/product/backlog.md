@@ -33,6 +33,7 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 已知约束与坑
 
+- [2026-09-08] 普通 `pnpm build` 不是可分发的开箱即用构建：release 编译必须提供运行时清单公钥，且仓库内 `resources/sidecar` / `resources/runtime` 默认只有占位文件；完整构建还需签名私钥并通过 `scripts/build-local-release.py` 生成 bundled CPython、sidecar 与 Chromium。 — 避免把能编译 Tauri 外壳误判为可脱离开发环境运行的完整 Agent。
 - [2026-09-08] 全文与语义索引是项目级可重建投影，分别放在 `projects/{id}/retrieval/lexical-v1` 与 `vector-v2`；语义索引仅收录自然语言文档，源码/配置由全文与代码工具处理。不得迁移旧索引，路径必须使用工作区相对路径并排除隐私/生成目录。 — 通用文本 embedding 不适合无结构地向量化整个代码仓库，且权威文件与派生索引必须分离。
 - [2026-09-07] OpenCode Go 请求必须带 `x-opencode-session` 和自定义 User-Agent，否则返回 400 `MissingSessionID`。 — 官方要求按对话稳定会话 ID 做路由和缓存；LLM 工厂已对 `opencode` provider 与 `opencode.ai/zen/go` 端点自动注入。
 - [2026-09-06] 空间即项目 (1 Space = 1 Project)；项目敏捷与工作区元数据统一收敛至全局 `app_data_dir/trilobite.db`，禁止向用户外部工程目录写入 `.inknote/projects.db` 等二进制持久化文件，以兼容源码安装自进化与 Git 回退。
