@@ -847,7 +847,6 @@ fn validate_settings_tab(args: &Map<String, Value>) -> Result<(), &'static str> 
         "skills",
         "memory",
         "tools",
-        "plugins",
         "appearance",
         "trash",
         "about",

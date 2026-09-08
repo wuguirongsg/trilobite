@@ -2,7 +2,6 @@ import chartPlugin from "@inknote/plugin-chart";
 import excalidrawPlugin from "@inknote/plugin-excalidraw";
 import mapPlugin from "@inknote/plugin-map";
 import { createPluginFallbackBlockSpec } from "./fallbackBlock";
-import { isPluginEnabled } from "./settings";
 import type {
   InkStaticBlockPlugin,
   PluginCodeFenceContext,
@@ -34,14 +33,14 @@ export function getAllPlugins(): InkStaticBlockPlugin[] {
 }
 
 export function getEnabledPlugins(): InkStaticBlockPlugin[] {
-  return getAllPlugins().filter(isPluginEnabled);
+  return getAllPlugins().filter((plugin) => plugin.manifest.defaultEnabled);
 }
 
 export function buildPluginBlockSpecs(): Record<string, any> {
   const specs: Record<string, any> = {};
   for (const plugin of getAllPlugins()) {
     const { blockType, name } = plugin.manifest;
-    specs[blockType] = isPluginEnabled(plugin)
+    specs[blockType] = plugin.manifest.defaultEnabled
       ? plugin.blockSpec
       : plugin.fallbackBlockSpec ?? createPluginFallbackBlockSpec(blockType, name);
   }

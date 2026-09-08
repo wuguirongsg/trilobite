@@ -218,7 +218,6 @@ The same tab separately configures **Vision** for image understanding, **Image G
 | Skills | enable, disable, create, edit, or install Agent methods from GitHub |
 | Memory | inspect or delete remembered preferences; saying “remember…” creates one |
 | Tools | read-only catalog of always-on, on-demand, authorized, and Project-bound tools |
-| Plugins | enable or disable bundled plugins and their editor capabilities |
 | Appearance | theme, language, UI font/size, note typography, line numbers, HTML copy theme, diagrams, and pen behavior |
 | Trash | restore within seven days, permanently delete, or empty Trash |
 | About | version, stack, and documentation |
