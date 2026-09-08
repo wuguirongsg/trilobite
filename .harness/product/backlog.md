@@ -23,7 +23,7 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 已规划
 
-- [2026-09-08] [用户确认] 网络观察：领域芯片 + 预置知名源 + 有预算搜索；抓取复用 crawler，不走笔记 ingest。详见 `docs/design/2026-09-08-autonomy-web-world.md`。
+- [2026-09-08] [用户确认] 对话接地：领域/实体检索注入少量观察 + consult_world；本地任务不注入。详见 `docs/design/2026-09-08-chat-world-grounding.md`。
 - [2026-09-08] [用户确认] 自主主对象改为情境图：事件默认记录当下世界，聊天噪声不进议程；第一版只编译已有 PerceptEvent，网络/工作区/物理通道标为未接入。详见 `docs/design/2026-09-08-autonomy-situation.md`。
 - [2026-09-08] [用户确认·待排期] 历史会话作为独立情景记忆：不按数量自动删除，以无损归档管理活跃列表；补充消息 ID/时间/actor，建立独立对话向量索引，并提供候选搜索与受控原文回读两阶段工具。详见 `docs/design/2026-09-08-conversation-memory-retrieval.md`。
 - [2026-09-07] [用户确认] 当前 Sprint 仍按测试失败传感器 → 有界观察 → Outcome。之后补第一只轻量外感受器（显式订阅源）以及反射门的兴趣相关度（词表 + fastembed，不上 SNN）。详见 `docs/requirements/2026-09-07-lightweight-external-perception.md`。

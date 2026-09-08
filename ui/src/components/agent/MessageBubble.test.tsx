@@ -165,3 +165,73 @@ describe("MessageBubble inference status", () => {
     expect(html).not.toContain("已回退");
   });
 });
+
+describe("MessageBubble world grounding", () => {
+  it("lists offered observation titles and urls", () => {
+    const message: Message = {
+      role: "assistant",
+      content: "回答",
+      worldGrounding: {
+        offered: true,
+        silent: false,
+        facts: [
+          {
+            summary: "[ai/Hacker News AI] Anthropic proves theorems",
+            url: "https://example.com/a",
+            topic_id: "ai",
+          },
+        ],
+      },
+    };
+
+    const html = renderToStaticMarkup(<MessageBubble msg={message} />);
+    expect(html).toContain("当下世界");
+    expect(html).toContain("提供了 1 条观察");
+    expect(html).toContain("Anthropic proves theorems");
+    expect(html).toContain("https://example.com/a");
+  });
+
+  it("shows an explicit miss when no collected observation matched", () => {
+    const message: Message = {
+      role: "assistant",
+      content: "回答",
+      worldGrounding: {
+        offered: false,
+        silent: false,
+        facts: [],
+      },
+    };
+
+    const html = renderToStaticMarkup(<MessageBubble msg={message} />);
+    expect(html).toContain("当下世界");
+    expect(html).toContain("未匹配到相关采集观察");
+  });
+
+  it("hides grounding on local tasks", () => {
+    const message: Message = {
+      role: "assistant",
+      content: "回答",
+      worldGrounding: {
+        offered: false,
+        silent: true,
+        facts: [],
+      },
+    };
+
+    const html = renderToStaticMarkup(<MessageBubble msg={message} />);
+    expect(html).not.toContain("当下世界");
+  });
+});
+
+describe("MessageBubble mermaid", () => {
+  it("renders a mermaid fence as a diagram slot instead of a raw code block", () => {
+    const message: Message = {
+      role: "assistant",
+      content: "```mermaid\ngraph TD\n  A[基础模型] --> B[垂直 Agent]\n```",
+    };
+    const html = renderToStaticMarkup(<MessageBubble msg={message} />);
+    expect(html).toContain("mermaid");
+    expect(html).toContain("渲染中");
+    expect(html).not.toContain("```mermaid");
+  });
+});

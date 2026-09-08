@@ -90,12 +90,13 @@ _REFERENCE_CONTEXT_POLICY = """\
 - 若含【引用笔记过长已截取】，使用 read_file(path, offset, limit) 分段续读，并依据 has_more/next_offset 判断是否完整；未读完不得声称已读全文。
 - 若含【引用笔记读取失败】，明确告知用户，不得假装看过内容。
 - 工作区文件使用相对路径和 read_file；外部附件使用系统消息指定的文档读取工具。需要结构时可用 outline_only=true。
+- 需要表达流程、分层、时序或结构关系时，用 mermaid 代码围栏画图，不要用 ASCII 框图。节点文字过长时用 <br/> 换行。
 """
 
 _FULL_TIER_POLICY = """\
 ## Full 档执行策略
 
-- 按证据所在位置路由：已提供的正文直接使用；明确的工作区问题使用 list_dir/search_files/read_file；外部事实使用合适的网络或专项搜索；不需要外部证据的解释直接回答。不要默认先搜索工作区。
+- 按证据所在位置路由：已提供的正文直接使用；明确的工作区问题使用 list_dir/search_files/read_file；需要结合当下事态时先看已注入观察或 consult_world，不够再用合适的网络或专项搜索；不需要外部证据的解释直接回答。不要默认先搜索工作区。
 - 查找具体路径时优先 list_dir 或 search_files，不用语义检索替代明确路径查找。研究检索可以逐步细化，但每次调用都应验证新的问题或补足证据缺口。
 - 新建文件使用 write_file；局部修改优先 edit_file(mode=str_replace|insert|append)。修改前先读取相关内容，长文件按段读取和定位；不要用 shell 修改工作区文本。
 - 目标清楚且确实需要跨多个步骤、跨时间推进时，可调用 create_plan 创建 3–8 个有产出的步骤。创建后等待用户确认，除非用户已经明确授权直接执行。已有计划优先读取和推进，不重复创建。
@@ -207,7 +208,7 @@ _TINY_SYSTEM_PROMPT = "\n\n".join(
 _LIGHT_TIER_POLICY = """\
 ## Light 档执行策略
 
-- 按证据所在位置路由：工作区问题使用 list_dir/search_files/read_file，外部事实使用 web_search，简单解释直接回答；不要默认先搜索工作区。
+- 按证据所在位置路由：工作区问题使用 list_dir/search_files/read_file；需要结合当下事态时先 consult_world，不够再 web_search；简单解释直接回答。不要默认先搜索工作区。
 - 查询可以在获得新信息时调整，但不要重复同参数、同目标的无进展调用。
 - 新建文件使用 write_file；局部修改优先 edit_file(mode=str_replace|insert|append)。修改前先读取相关内容，长文件分段处理；不要用 shell 修改工作区文本。
 - 数据处理可使用 python_repl。专项能力只在系统已加载相应工具包时使用，以注入的工具包指引为准。
@@ -232,7 +233,7 @@ _LIGHT_TOOL_NAMES = frozenset({
     "write_file", "edit_file", "web_search",
     "get_app_state", "get_app_config", "open_view", "open_workspace_file",
     "open_settings_tab", "open_autonomy_panel",
-    "remember", "recall",
+    "remember", "recall", "consult_world",
     "shell_exec", "python_repl",
     "solve_with_z3", "start_z3_job", "check_job", "kill_job",
 })
@@ -339,6 +340,20 @@ def _build_capability_guidance(tools: list) -> str:
         "search_crossref",
         "search_europe_pmc",
     }
+    if "consult_world" in names:
+        if research_tools & names:
+            extra = (
+                "记录没有命中、不够具体或需要当场核实时，再使用 web_search / fetch_webpage。"
+            )
+        else:
+            extra = "当前没有实时搜索时，只依据已记录观察，并标明未知。"
+        lines.append(
+            "- **当下世界**：回答前先判断这个问题的结论是否会随近期外部事态变化。"
+            "改代码、看报错、动工作区文件则不结合。"
+            "需要结合时：已注入的观察直接用；不够再用 consult_world 查阅记录。"
+            + extra
+            + "不要把预训练知识当成刚发生的新闻。"
+        )
     if research_tools & names:
         lines.append(
             "- **研究取证**：先明确证据缺口，再搜索和打开来源；交叉核对关键结论，记录冲突、时效与未知项。"
@@ -1171,6 +1186,32 @@ def _load_at_mention_note(path: str) -> tuple[str, str]:
         return "【引用笔记读取失败】", f"(读取失败: {e})"
 
 
+def _world_grounding_event(user_text: str) -> dict:
+    try:
+        from inknote_agent.autonomy import get_autonomy_runtime
+        from inknote_agent.autonomy.world_context import grounding_payload
+
+        return grounding_payload(user_text, get_autonomy_runtime().snapshot())
+    except Exception:
+        return {
+            "type": "world_grounding",
+            "offered": False,
+            "silent": True,
+            "facts": [],
+        }
+
+
+def _world_context_section(user_text: str) -> str | None:
+    try:
+        from inknote_agent.autonomy import get_autonomy_runtime
+        from inknote_agent.autonomy.world_context import format_injected_world, select_for_chat
+
+        snapshot = get_autonomy_runtime().snapshot()
+        return format_injected_world(select_for_chat(user_text, snapshot))
+    except Exception:
+        return None
+
+
 def _build_context_message(req: ChatRequest) -> SystemMessage | None:
     """根据最后一条用户消息的 mentions/attachments 构建补充上下文系统消息。"""
     last_user = None
@@ -1268,6 +1309,10 @@ def _build_context_message(req: ChatRequest) -> SystemMessage | None:
             "- 任何改动均需保持物理工作空间文件与敏捷任务/需求的闭环推进；不要让用户粘贴已存在于项目或工作空间中的文件内容。\n"
             + "\n".join(scope_lines)
         )
+
+    world_section = _world_context_section(last_user.content)
+    if world_section:
+        sections.append(world_section)
 
     if not sections:
         return None
@@ -1623,6 +1668,26 @@ def _find_dsml_start(text: str) -> int | None:
     return match.start() if match else None
 
 
+def _visible_answer_from_ai_message(message: AIMessage) -> str:
+    """Recover the user-facing reply from a no-tool round.
+
+    Tool-selection streaming shows narration as thought. Thinking models such as
+    DeepSeek often then emit an empty ``content`` on the second final-answer
+    pass, leaving the chat bubble blank. Reuse the first round's visible text,
+    or reasoning if that is all the model returned.
+    """
+    splitter = _ThinkTagSplitter()
+    _, visible = splitter.feed(_content_str(getattr(message, "content", "")))
+    _, flushed = splitter.flush()
+    text = f"{visible}{flushed}".strip()
+    idx = _find_dsml_start(text)
+    if idx is not None:
+        text = text[:idx].rstrip()
+    if text:
+        return text
+    return _reasoning_str_from_chunk(message).strip()
+
+
 async def _astream_filtered_events(llm, messages):
     """流式输出 LLM 文本，遇到 DeepSeek DSML 工具调用标记时截断丢弃。
 
@@ -1941,6 +2006,7 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
     if capability_guidance:
         system_prompt = system_prompt + "\n\n" + capability_guidance
     yield _sse(final_inference.as_event())
+    yield _sse(_world_grounding_event(user_text))
     if tier != "tiny":
         mem_block = _memory_prompt_blocks(
             vault_path, user_text, settings.inknote_llm_provider
@@ -2034,9 +2100,13 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
             response = _coerce_dsml_tool_calls(response)
 
             if not response.tool_calls:
-                # 无工具调用 → 先做协议自检，再做任务完成复盘，最后才流式输出
-                final_preview = response.content if isinstance(response.content, str) else str(response.content or "")
+                # 无工具调用 → 先做协议自检，再做任务完成复盘，最后才输出正文。
+                # 工具选择轮已把可见正文当成 thought 流过；思考模型第二次生成常
+                # 只剩 reasoning、content 为空，导致气泡空白。有可复用正文时直接发出。
+                final_preview = _visible_answer_from_ai_message(response)
+                had_invariant_fix = False
                 for v in checker.check_final_answer(final_preview):
+                    had_invariant_fix = True
                     yield _sse({
                         "type": "reflection",
                         "kind": "invariant",
@@ -2087,7 +2157,9 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
                         messages.append(HumanMessage(content=review["continue_prompt"]))
                         continue
 
-                if _should_use_ollama_thinking(final_inference):
+                if final_preview and not had_invariant_fix:
+                    yield _sse({"type": "token", "content": final_preview})
+                elif _should_use_ollama_thinking(final_inference):
                     try:
                         async for event in _astream_ollama_thinking_events(
                             messages, request_inference, final_inference

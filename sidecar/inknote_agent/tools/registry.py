@@ -63,6 +63,7 @@ from inknote_agent.tools.app_control import (
     open_workspace_file,
 )
 from inknote_agent.tools.memory_tools import MEMORY_TOOLS
+from inknote_agent.tools.world_tools import consult_world
 from inknote_agent.tools.graph_tools import GRAPH_FULL_EXTRA, GRAPH_LIGHT_TOOLS  # re-export
 from inknote_agent.tools.search import (
     search_arxiv,
@@ -85,6 +86,7 @@ ALWAYS_ON_EXTRA: list[BaseTool] = [
     open_settings_tab,
     open_autonomy_panel,
     *MEMORY_TOOLS,
+    consult_world,
     # 文件读取
     fetch_webpage,
     read_pdf,

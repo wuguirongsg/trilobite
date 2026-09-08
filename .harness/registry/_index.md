@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-08 14:30] DONE 对话按领域/实体注入少量世界观察，并提供 consult_world → docs/design/2026-09-08-chat-world-grounding.md
+
 [2026-09-08 12:52] DONE 网络观察：领域芯片 + 预置源 + 有预算搜索，抓取复用 crawler 不写笔记 → docs/design/2026-09-08-autonomy-web-world.md
 
 [2026-09-08 12:26] DONE 情境图第一版：事件默认记录当下世界，聊天噪声不再进议程 → sessions/2026-09-08-1226.md

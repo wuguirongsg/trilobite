@@ -120,6 +120,13 @@
       "acceptance": "勾选领域后网络通道不再是未接入；RSS/搜索新标题进入情境图且不形成议程；抓取复用 crawler，不写 NoteDraft",
       "depends_on": ["feat-autonomy-situation"],
       "passes": true
+    },
+    {
+      "id": "feat-chat-world-grounding",
+      "description": "对话按领域/实体检索注入少量当下世界观察，并提供 consult_world；本地任务不注入",
+      "acceptance": "改代码类消息不带新闻；命中已选领域或实体时最多注入 5 条带 URL 的观察；consult_world 可在未自动注入时查阅记录",
+      "depends_on": ["feat-autonomy-web-world"],
+      "passes": true
     }
   ]
 }

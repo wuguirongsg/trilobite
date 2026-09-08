@@ -113,6 +113,18 @@ export interface Attachment {
   mimeType: string;
 }
 
+export interface WorldGroundingFact {
+  summary: string;
+  url: string;
+  topic_id?: string;
+}
+
+export interface WorldGrounding {
+  offered: boolean;
+  silent?: boolean;
+  facts: WorldGroundingFact[];
+}
+
 export interface Message {
   role: "user" | "assistant" | "plan";
   content: string;
@@ -125,6 +137,7 @@ export interface Message {
   streaming?: boolean;
   planId?: string;
   inference?: import("../../lib/sidecar").InferenceConfigEvent;
+  worldGrounding?: WorldGrounding;
 }
 
 export interface AuthRequest {

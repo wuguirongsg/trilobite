@@ -634,6 +634,22 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
             ...last,
             deepAnalysis: applyDeepAnalysisEvent(last.deepAnalysis ?? [], evt),
           }));
+        } else if (evt.type === "world_grounding") {
+          const facts = Array.isArray(evt.facts)
+            ? (evt.facts as Array<{ summary?: unknown; url?: unknown; topic_id?: unknown }>).map((fact) => ({
+                summary: String(fact.summary ?? ""),
+                url: String(fact.url ?? ""),
+                topic_id: String(fact.topic_id ?? ""),
+              }))
+            : [];
+          updateLastAssistant((last) => ({
+            ...last,
+            worldGrounding: {
+              offered: Boolean(evt.offered),
+              silent: Boolean(evt.silent),
+              facts,
+            },
+          }));
         } else if (evt.type === "tool_start") {
           // 先在外部同步记录索引，再进 updater
           const toolIdx = nextToolIdx++;

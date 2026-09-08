@@ -318,6 +318,7 @@
         "get_current_time": "Getting the current time",
         "calculator": "Calculating",
         "web_search": "Searching the web",
+        "consult_world": "Consulting current-world observations",
         "search_arxiv": "Searching academic papers",
         "search_github": "Searching GitHub",
         "search_wikipedia": "Looking up encyclopedia sources",

@@ -1,8 +1,10 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { marked } from "marked";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api } from "../../lib/tauri";
 import { AnimatedEllipsis } from "./AnimatedEllipsis";
+import { ChatMermaid } from "./ChatMermaid";
+import { splitChatMarkdown } from "./chatMarkdown";
 import {
   applyResolvedImageSrcs,
   collectLocalImageSrcs,
@@ -41,21 +43,21 @@ async function resolveLocalImageUrls(srcs: string[]): Promise<Map<string, string
   return resolved;
 }
 
-export function MarkdownContent({ content, streaming }: { content: string; streaming?: boolean }) {
+function MarkdownHtml({ markdown }: { markdown: string }) {
   const [html, setHtml] = useState("");
 
   useEffect(() => {
     let cancelled = false;
-    if (!content) {
+    if (!markdown) {
       setHtml("");
       return;
     }
 
     let raw: string;
     try {
-      raw = marked.parse(content) as string;
+      raw = marked.parse(markdown) as string;
     } catch {
-      setHtml(content);
+      setHtml(markdown);
       return;
     }
 
@@ -76,17 +78,37 @@ export function MarkdownContent({ content, streaming }: { content: string; strea
     return () => {
       cancelled = true;
     };
-  }, [content]);
+  }, [markdown]);
+
+  if (!html) return null;
+  return (
+    <div
+      className="history-rendered agent-md text-sm"
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
+  );
+}
+
+export function MarkdownContent({ content, streaming }: { content: string; streaming?: boolean }) {
+  const segments = useMemo(() => splitChatMarkdown(content), [content]);
 
   if (!content && !streaming) return null;
 
   return (
     <div className="relative">
-      {html ? (
-        <div
-          className="history-rendered agent-md text-sm"
-          dangerouslySetInnerHTML={{ __html: html }}
-        />
+      {content ? (
+        segments.map((segment, index) => {
+          if (segment.kind === "mermaid") {
+            return (
+              <ChatMermaid
+                key={`mermaid-${index}`}
+                code={segment.text}
+                pending={Boolean(segment.pending && streaming)}
+              />
+            );
+          }
+          return <MarkdownHtml key={`md-${index}`} markdown={segment.text} />;
+        })
       ) : (
         <AnimatedEllipsis />
       )}

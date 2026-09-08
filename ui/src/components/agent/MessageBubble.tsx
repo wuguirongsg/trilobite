@@ -1,4 +1,4 @@
-import { Brain, CheckCircle2, ChevronDown, ChevronUp, FileText } from "lucide-react";
+import { Brain, CheckCircle2, ChevronDown, ChevronUp, FileText, Globe } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useNoteStore } from "../../stores/noteStore";
 import { AttachmentChip } from "./AttachmentChip";
@@ -7,7 +7,7 @@ import { PlanCard } from "./PlanCard";
 import { NoteOperationCard } from "./NoteOperationCard";
 import { ToolCallBlock } from "./ToolCallBlock";
 import { DeepAnalysisCard } from "./DeepAnalysisCard";
-import type { Message, ToolCall } from "./types";
+import type { Message, ToolCall, WorldGrounding } from "./types";
 
 function tryParsePlanId(output: string): string | null {
   try {
@@ -99,12 +99,65 @@ function ReflectionBlock({ reflection }: { reflection: string }) {
   );
 }
 
+function WorldGroundingBlock({ grounding }: { grounding: WorldGrounding }) {
+  const [open, setOpen] = useState(true);
+  if (grounding.silent) return null;
+
+  if (!grounding.offered || grounding.facts.length === 0) {
+    return (
+      <div className="w-full rounded-lg border border-outline-variant/30 bg-surface px-3 py-1.5 text-[10px] font-mono text-on-surface-variant/80">
+        <div className="flex items-center gap-1.5">
+          <Globe size={12} className="text-secondary shrink-0" />
+          <span className="font-semibold tracking-wider">当下世界</span>
+          <span className="text-on-surface-variant/60">未匹配到相关采集观察</span>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="w-full rounded-lg border border-secondary/30 bg-surface text-on-surface-variant overflow-hidden font-mono text-xs shadow-sm">
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        className="w-full flex items-center justify-between px-3 py-1.5 text-[10px] font-semibold tracking-wider hover:bg-surface-container/60 transition-colors text-secondary cursor-pointer select-none"
+      >
+        <div className="flex items-center gap-1.5">
+          <Globe size={12} className="shrink-0" />
+          <span>当下世界</span>
+          <span className="text-on-surface-variant/70 font-normal">
+            提供了 {grounding.facts.length} 条观察
+          </span>
+        </div>
+        {open ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+      </button>
+      {open && (
+        <ol className="px-3 pb-2 space-y-1.5 border-t border-outline-variant/20 pt-1.5 text-[11px] leading-relaxed">
+          {grounding.facts.map((fact, index) => (
+            <li key={`${fact.url}-${index}`} className="text-on-surface/85">
+              <span className="text-on-surface-variant/50 mr-1">{index + 1}.</span>
+              {fact.url ? (
+                <a href={fact.url} className="hover:underline text-secondary">
+                  {fact.summary}
+                </a>
+              ) : (
+                <span>{fact.summary}</span>
+              )}
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+}
+
 export function MessageBubble({ msg }: { msg: Message }) {
   const isUser = msg.role === "user";
   const isPlan = msg.role === "plan";
   const hasTools = !isUser && !isPlan && msg.toolCalls && msg.toolCalls.length > 0;
   const hasDeepAnalysis = !isUser && !isPlan && Boolean(msg.deepAnalysis?.length);
   const hasThought = !isUser && !isPlan && Boolean(msg.thought?.trim());
+  const hasWorldGrounding = !isUser && !isPlan && Boolean(msg.worldGrounding) && !msg.worldGrounding?.silent;
   const hasReflection = !isUser && !isPlan && Boolean(msg.reflection?.trim());
   const inferenceFellBack = Boolean(
     msg.inference
@@ -167,6 +220,10 @@ export function MessageBubble({ msg }: { msg: Message }) {
 
       {hasThought && (
         <ThoughtBlock thought={msg.thought!} streaming={msg.streaming} />
+      )}
+
+      {hasWorldGrounding && (
+        <WorldGroundingBlock grounding={msg.worldGrounding!} />
       )}
 
       {hasReflection && (

@@ -16,6 +16,7 @@ from inknote_agent.agents.research_agent import (
     _astream_message_with_thought,
     _tool_binding_kwargs,
     _user_text_with_mentions,
+    _visible_answer_from_ai_message,
 )
 from inknote_agent.core.models import ChatMessage, ChatRequest, Mention
 
@@ -144,11 +145,36 @@ def test_plain_tool_narration_remains_visible_as_thought():
     assert thoughts == "我会直接阅读你 @ 的 Marketing Plan。"
 
 
+def test_visible_answer_reuses_tool_round_content_instead_of_leaving_bubble_empty():
+    message = AIMessage(content="先确认你说的 OPC 是一人公司还是工业协议。")
+    assert _visible_answer_from_ai_message(message) == (
+        "先确认你说的 OPC 是一人公司还是工业协议。"
+    )
+
+
+def test_visible_answer_falls_back_to_reasoning_when_content_empty():
+    message = AIMessage(
+        content="",
+        additional_kwargs={"reasoning_content": "目标市场还不清楚，需要先问用户。"},
+    )
+    assert _visible_answer_from_ai_message(message) == "目标市场还不清楚，需要先问用户。"
+
+
+def test_visible_answer_strips_think_tags_and_dsml():
+    message = AIMessage(content=(
+        "<think>内部推理</think>"
+        "这是给用户的回复。"
+        "<tool_calls><invoke name=\"web_search\"></invoke></tool_calls>"
+    ))
+    assert _visible_answer_from_ai_message(message) == "这是给用户的回复。"
+
+
 def test_at_mention_prompt_skips_redundant_note_lookup():
     for prompt in (_SYSTEM_PROMPT, _TINY_SYSTEM_PROMPT, _LIGHT_SYSTEM_PROMPT):
         assert "不得再次调用 list_dir/read_file" in prompt
         assert "【引用笔记读取失败】" in prompt
         assert "【引用笔记过长已截取】" in prompt
+        assert "mermaid 代码围栏" in prompt
 
 
 def test_system_prompt_identity_is_trilobite_not_note_assistant():
@@ -193,6 +219,20 @@ def test_capability_guidance_routes_only_bound_capabilities():
         assert route in guidance
     assert "运行测试、构建或检查命令" in guidance
     assert "analyze_dataset" in guidance
+
+
+def test_capability_guidance_asks_to_combine_world_then_choose_lookup():
+    guidance = _build_capability_guidance([
+        SimpleNamespace(name="consult_world"),
+        SimpleNamespace(name="web_search"),
+        SimpleNamespace(name="fetch_webpage"),
+    ])
+
+    assert "当下世界" in guidance
+    assert "是否会随近期外部事态变化" in guidance
+    assert "consult_world" in guidance
+    assert "web_search" in guidance
+    assert "改代码、看报错、动工作区文件则不结合" in guidance
 
 
 def test_capability_guidance_does_not_advertise_unbound_tools():
