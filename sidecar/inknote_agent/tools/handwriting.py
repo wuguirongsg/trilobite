@@ -1810,7 +1810,6 @@ def create_handwriting_note(
             arrow(from/to/label连接命名元素), divider(水平分隔线), columns(多列,含columns数组各列items)。
             根 JSON 可选 theme（violet/ocean/warm；整页统一主题，默认 violet）和 font_scheme（mixed/playful/editorial；按标题/分区/正文/标签分配内置字体，默认 mixed）。
             文字元素均可设 fontFamily（如 "Wawati SC"/"娃娃体"、"Ma Shan Zheng"/"马善政"、"Caveat"）。
-            完整用法示例和视觉排版原则见 handwriting-notes 技能（未加载时先调用 load_skill("handwriting-notes")）。
         paper: 底纹样式 grid/lined/dot/cornell
         tags: 标签列表
         folder: vault子目录

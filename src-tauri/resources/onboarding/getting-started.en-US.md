@@ -153,7 +153,7 @@ InkAgent supports research, planning, writing, and review around the current Vau
 ### Memory, Skills, and Tool Packs
 
 - Ask InkAgent to remember stable preferences; review or delete them under **Settings → Memory**.
-- Skills are on-demand methods such as deep research, data analysis, handwriting notes, and logic reasoning; manage them under **Settings → Skills**.
+- Skills are on-demand methods such as deep research, data analysis, and logic reasoning; manage them under **Settings → Skills**.
 - Tool Packs provide professional tools for academic search, media, graphs, databases, logic, operations research, and game analysis.
 
 ## 7. Projects for long-running work

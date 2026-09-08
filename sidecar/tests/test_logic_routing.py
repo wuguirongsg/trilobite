@@ -109,10 +109,10 @@ def test_request_tool_pack_state_is_isolated_between_concurrent_tasks():
     async def scenario() -> tuple[tuple[set[str], set[str]], tuple[set[str], set[str]]]:
         logic_state, media_state = await asyncio.gather(
             worker("logic", "logic-reasoning"),
-            worker("media", "handwriting-notes"),
+            worker("media", "data-analysis"),
         )
         return logic_state, media_state
 
     logic_state, media_state = asyncio.run(scenario())
     assert logic_state == ({"logic"}, {"logic-reasoning"})
-    assert media_state == ({"media"}, {"handwriting-notes"})
+    assert media_state == ({"media"}, {"data-analysis"})
