@@ -235,6 +235,16 @@ pub fn write_text(vault_root: &Path, relative: &str, content: &str) -> Result<()
 }
 
 pub fn schedule_semantic_index(state: &AppState, path: String, content: String) {
+    let extension = Path::new(&path)
+        .extension()
+        .and_then(|value| value.to_str())
+        .map(str::to_ascii_lowercase);
+    if !matches!(
+        extension.as_deref(),
+        Some("md" | "markdown" | "txt" | "rst" | "adoc" | "asciidoc" | "org" | "tex")
+    ) {
+        return;
+    }
     let port = *state.sidecar_port.lock().unwrap();
     let Some(port) = port else { return };
     let title = Path::new(&path)

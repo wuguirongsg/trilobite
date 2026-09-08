@@ -64,6 +64,23 @@ def extract_word_markdown(file_path: str) -> str:
     return "\n\n".join(parts)
 
 
+def extract_pptx_text(file_path: str) -> str:
+    """读取 PowerPoint (.pptx) 文件，返回带幻灯片标记的文本。"""
+    from pptx import Presentation
+
+    presentation = Presentation(file_path)
+    slides: list[str] = []
+    for index, slide in enumerate(presentation.slides, 1):
+        texts = [
+            shape.text.strip()
+            for shape in slide.shapes
+            if shape.has_text_frame and shape.text.strip()
+        ]
+        if texts:
+            slides.append(f"### Slide {index}\n" + "\n".join(texts))
+    return "\n\n".join(slides)
+
+
 @tool
 def read_pdf(file_path: str) -> str:
     """读取本地 PDF 文件，返回全文纯文本。"""
@@ -106,18 +123,7 @@ def read_excel(file_path: str) -> str:
 def read_pptx(file_path: str) -> str:
     """读取本地 PowerPoint (.pptx) 文件，返回各幻灯片文字内容。"""
     try:
-        from pptx import Presentation
-        prs = Presentation(file_path)
-        slides: list[str] = []
-        for i, slide in enumerate(prs.slides, 1):
-            texts = [
-                shape.text.strip()
-                for shape in slide.shapes
-                if shape.has_text_frame and shape.text.strip()
-            ]
-            if texts:
-                slides.append(f"### Slide {i}\n" + "\n".join(texts))
-        return "\n\n".join(slides)
+        return extract_pptx_text(file_path)
     except Exception as e:
         return f"ERROR: {e}"
 

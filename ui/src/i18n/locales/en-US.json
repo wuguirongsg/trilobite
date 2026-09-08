@@ -338,7 +338,7 @@
         "write_file": "Writing a file",
         "edit_file": "Editing a file",
         "search_notes_semantic": "Searching notes by meaning",
-        "search_workspace_semantic": "Searching the workspace by meaning",
+        "search_workspace_semantic": "Searching workspace documents by meaning",
         "python_repl": "Running data analysis",
         "shell_exec": "Running a vault command",
         "shell_exec_global": "Running a system command",

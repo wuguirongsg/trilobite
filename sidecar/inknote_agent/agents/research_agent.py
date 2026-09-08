@@ -518,32 +518,61 @@ def _search_workspace_semantic(query: str) -> str:
     from inknote_agent.rag.store import WorkspaceSemanticIndex
 
     try:
-        results = WorkspaceSemanticIndex.get().search(query, k=5)
+        index = WorkspaceSemanticIndex.get()
+        results = index.search(query, k=5)
+        status = index.status()
     except Exception as e:
         return f"检索失败：{e}"
     if not results:
+        if status.get("state") == "failed":
+            return (
+                f"【文档语义索引后台构建失败：{status.get('error') or 'unknown error'}】"
+                "请改用 search_files，或按文件类型使用对应读取工具；"
+                "不要重复调用语义搜索。"
+            )
+        if status.get("state") == "running":
+            total_files = int(status.get("total_files") or 0)
+            progress = (
+                f"已扫描 {status.get('processed_files', 0)}/{total_files} 个文档，"
+                if total_files
+                else "正在准备文档清单，"
+            )
+            return (
+                "【文档语义索引正在后台构建】"
+                f"{progress}"
+                "当前尚无可用结果。文本与源码请改用 search_files；PDF/Word/PPT "
+                "请用 list_dir 定位后调用对应读取工具。"
+                "不要等待或重复调用语义搜索。"
+            )
         return (
             "【语义索引无结果 — 停止搜索，立即执行以下步骤】\n"
             "1. 调用 list_dir 列出目录\n"
             "2. 在列表中找到目标文件的路径\n"
-            "3. 调用 read_file(path) 读取内容\n"
+            "3. 按类型调用 read_file/read_pdf/read_word/read_pptx 读取内容\n"
             "不要再次调用语义搜索或 search_files。"
         )
     blocks = [
         f"【{r['title']}】（路径：{r['path']}，可传给 read_file）\n{r['text']}"
         for r in results
     ]
-    return "\n\n---\n\n".join(blocks)
+    prefix = ""
+    if status.get("state") == "running":
+        prefix = (
+            f"【以下为部分索引结果；后台进度 {status.get('processed_files', 0)}/"
+            f"{status.get('total_files', 0)} 个文档】\n\n"
+        )
+    return prefix + "\n\n---\n\n".join(blocks)
 
 
 @tool
 def search_workspace_semantic(query: str) -> str:
-    """仅用于按主题模糊查找工作区文本与代码，每次对话只应调用一次。
+    """仅用于按主题模糊查找工作区自然语言文档，每次对话只应调用一次。
 
     ⚠️ 用户提到具体文件名时不要调本工具，改用 list_dir。
     ⚠️ 本工具返回无结果时，立即改用 list_dir + read_file，不要重试。
 
-    query: 主题描述或关键词。返回相关片段，含路径，可传给 read_file 读全文。
+    支持 Markdown、文本、RST、AsciiDoc、Org、LaTeX、PDF、DOCX、PPTX。
+    源码、配置和结构化数据请用 search_files。query: 主题描述或关键词。
     """
     return _search_workspace_semantic(query)
 
