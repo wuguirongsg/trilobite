@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-08 21:24] DECISION 将纯源码冷启动修订为官方 Seed Runtime + 可信源码同步 + 按需工具链 + 本地全栈代际 → decisions/2026-09-08-official-seed-runtime-and-local-evolution.md
+
 [2026-09-08 21:02] DONE 完成旧笔记域第一批清理：移除 BlockNote/手写 UI/旧右栏/图谱前端及 33 个依赖 → sessions/2026-09-08-2102.md
 
 [2026-09-08 20:40] DECISION 确定源码唯一发布下的冷启动、本地 Supervisor、全栈代际构建与分层回退方案 → decisions/2026-09-08-source-only-bootstrap-and-generation-runtime.md

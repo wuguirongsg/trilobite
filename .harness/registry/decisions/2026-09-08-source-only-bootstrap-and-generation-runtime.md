@@ -1,7 +1,8 @@
-# ADR：源码唯一发布下的本地构建、全栈代际运行与回退
+# ADR：源码唯一发布下的本地构建、全栈代际运行与回退（已被替代）
 
 - 日期：2026-09-08
-- 状态：Proposed
+- 状态：Superseded
+- 替代方案：`2026-09-08-official-seed-runtime-and-local-evolution.md`
 - 关联：`docs/architecture/evolution-system.md`
 
 ## 背景
