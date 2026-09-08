@@ -84,7 +84,7 @@ def get_app_config() -> str:
 
 @tool
 def open_view(view: str, reason: str = "") -> str:
-    """打开应用内页面。view: workspace / gallery / projects / agent / capture / git / settings。"""
+    """打开应用内页面。view: workspace / gallery / projects / agent / git / settings。"""
     return submit_and_wait(
         build_user_action("navigation.open_view", {"view": view}, reason)
     )

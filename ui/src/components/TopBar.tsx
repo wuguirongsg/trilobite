@@ -11,7 +11,6 @@ const VIEW_LABEL_KEYS: Record<Exclude<AppView, "workspace">, I18nKey> = {
   gallery: "nav.gallery",
   projects: "nav.projects",
   agent: "nav.agent",
-  capture: "nav.capture",
   git: "nav.git",
   settings: "nav.settings",
 };

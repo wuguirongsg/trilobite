@@ -5,8 +5,8 @@ import { useEditorRefStore } from "./editorRefStore";
 import { useFileStore } from "./fileStore";
 import type { GitStatus, SyncResult } from "../types";
 
-export type AppView = "workspace" | "gallery" | "projects" | "agent" | "capture" | "git" | "settings";
-export type GallerySection = "notes" | "knowledge" | "resources" | "databases";
+export type AppView = "workspace" | "gallery" | "projects" | "agent" | "git" | "settings";
+export type GallerySection = "resources" | "knowledge" | "databases";
 export type RightPanelMode = "outline" | "minimap" | "history" | "graph";
 export type AgentPanelMode = "chat" | "autonomy";
 
@@ -79,13 +79,13 @@ interface UiStore {
 
 export const useUiStore = create<UiStore>((set, get) => ({
   view: "agent",
-  gallerySection: "notes",
+  gallerySection: "resources",
   galleryKnowledgeBookId: null,
   activeProjectId: null,
   activeProjectTab: "overview",
   navHistory: [{
     view: "agent",
-    gallerySection: "notes",
+    gallerySection: "resources",
     galleryKnowledgeBookId: null,
     activeNoteTabId: null,
     activeProjectId: null,

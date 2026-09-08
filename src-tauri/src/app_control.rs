@@ -801,7 +801,6 @@ fn validate_open_view(args: &Map<String, Value>) -> Result<(), &'static str> {
         "gallery",
         "projects",
         "agent",
-        "capture",
         "git",
         "settings",
     ];

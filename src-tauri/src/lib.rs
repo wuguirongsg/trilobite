@@ -233,14 +233,13 @@ fn setup_app_menu(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>
     let workspace = MenuItem::with_id(app, "open-workspace", "工作区", true, None::<&str>)?;
     let gallery = MenuItem::with_id(app, "open-gallery", "Gallery", true, None::<&str>)?;
     let agent = MenuItem::with_id(app, "open-agent", "Agent", true, None::<&str>)?;
-    let capture = MenuItem::with_id(app, "open-capture", "文章采集", true, None::<&str>)?;
     let git = MenuItem::with_id(app, "open-git", "Git", true, None::<&str>)?;
     let settings = MenuItem::with_id(app, "open-settings", "设置", true, None::<&str>)?;
     let view = Submenu::with_items(
         app,
         "查看",
         true,
-        &[&workspace, &gallery, &agent, &capture, &git, &settings],
+        &[&workspace, &gallery, &agent, &git, &settings],
     )?;
 
     let right_panel = MenuItem::with_id(

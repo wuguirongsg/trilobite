@@ -8,7 +8,6 @@ import { api } from "./lib/tauri";
 import { parseZimReferenceHref } from "./lib/zim";
 import "./App.css";
 import AgentPanel from "./components/AgentPanel";
-import AgentPage from "./components/AgentPage";
 import { CommitDialog } from "./components/CommitDialog";
 import GalleryView from "./components/GalleryView";
 import GitDashboard from "./components/GitDashboard";
@@ -246,7 +245,6 @@ function MainApp() {
         ui.setView("workspace");
       } else if (action === "open-gallery") ui.setView("gallery");
       else if (action === "open-agent") ui.setView("agent");
-      else if (action === "open-capture") ui.setView("capture");
       else if (action === "quick-capture") {
         const { invoke } = await import("@tauri-apps/api/core");
         await invoke("show_quick_capture_window").catch(console.error);
@@ -299,8 +297,6 @@ function MainApp() {
                 <ProjectsPage />
               ) : view === "agent" ? (
                 <AgentPanel fullPage />
-              ) : view === "capture" ? (
-                <AgentPage />
               ) : view === "git" ? (
                 <GitDashboard />
               ) : (

@@ -20,7 +20,6 @@ const VIEWS = new Set<AppView>([
   "gallery",
   "projects",
   "agent",
-  "capture",
   "git",
   "settings",
 ]);

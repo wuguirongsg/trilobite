@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import {
-  ArrowUpRight, Bot, Bookmark, Clock3, FileText, Globe,
+  ArrowUpRight, Bot, Bookmark, Clock3, FileText,
   HelpCircle, Lock, PenLine, RefreshCw, Search,
 } from "lucide-react";
 import { useLocale, useT } from "../i18n";
@@ -101,7 +101,6 @@ export default function WorkspaceHome() {
         <section className="workspace-home-actions" aria-label={t("home.quick_actions")}>
           <button onClick={() => newNote()}><FileText size={20} /><span>{t("home.new_text")}</span></button>
           <button onClick={() => newNote("", undefined, "handwriting")}><PenLine size={20} /><span>{t("home.new_handwriting")}</span></button>
-          <button onClick={() => setView("capture")}><Globe size={20} /><span>{t("home.capture")}</span></button>
           <button onClick={() => setView("agent")}><Bot size={20} /><span>{t("home.ask_agent")}</span></button>
         </section>
 

@@ -5,7 +5,6 @@ import {
   Cloud,
   CloudOff,
   CloudUpload,
-  Globe,
   Loader2,
   Minus,
   PanelLeft,
@@ -44,7 +43,6 @@ function viewLabel(view: AppView, t: ReturnType<typeof useT>) {
   if (view === "gallery") return t("nav.gallery");
   if (view === "projects") return t("nav.projects");
   if (view === "agent") return t("nav.agent");
-  if (view === "capture") return t("nav.capture");
   if (view === "git") return t("nav.git");
   return t("nav.settings");
 }
@@ -209,7 +207,6 @@ export default function AppTitleBar() {
     } else if (action === "open-workspace") openWorkspaceHome();
     else if (action === "open-gallery") setView("gallery");
     else if (action === "open-agent") setView("agent");
-    else if (action === "open-capture") setView("capture");
     else if (action === "quick-capture") {
       void import("@tauri-apps/api/core")
         .then(({ invoke }) => invoke("show_quick_capture_window"))
@@ -400,9 +397,6 @@ export default function AppTitleBar() {
         <div className="flex items-center gap-0.5 border-l border-outline-variant/30 pl-2">
           <button className="app-titlebar-icon-btn" title={t("topbar.search")} onClick={openSearchPanel}>
             <Search size={15} />
-          </button>
-          <button className="app-titlebar-icon-btn" title={t("topbar.capture_btn")} onClick={() => setView("capture")}>
-            <Globe size={15} />
           </button>
           <button className="app-titlebar-icon-btn" title={t("topbar.settings_btn")} onClick={() => setView("settings")}>
             <Settings size={15} />
