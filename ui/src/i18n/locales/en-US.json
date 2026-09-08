@@ -408,8 +408,37 @@
     "unavailable_desc": "The sidecar has not started or its autonomy state cannot be read.",
     "loading": "Loading autonomy state…",
     "reconnect": "Reconnect",
-    "observe_mode": "Observe only",
-    "observe_mode_desc": "Events are recorded and scored, but candidates cannot wake the Agent or execute automatically.",
+    "observe_mode": "Bounded observation",
+    "observe_mode_desc": "A test failure can read logs, inspect the related diff, and run one allowlisted target test under budget. It will not edit code or use the network.",
+    "observation_step": "Current step: {{step}}",
+    "observation_budget_used": "{{used}} / {{max}} tool calls used",
+    "observation_stop": "Stopped: {{reason}}",
+    "stop_reason": {
+      "completed": "Investigation finished",
+      "budget_exhausted": "Budget exhausted",
+      "cancelled": "Cancelled",
+      "tool_error": "Tool error",
+      "stop_condition": "Stop condition met"
+    },
+    "step": {
+      "read_log": "Read log",
+      "read_diff": "Inspect diff",
+      "run_whitelist_test": "Run allowlisted test"
+    },
+    "attention": "Needs attention",
+    "no_attention": "Nothing needs your decision",
+    "adopt": "Adopt",
+    "ignore": "Ignore",
+    "outcomes": "Recent outcomes",
+    "no_outcomes": "No investigation outcomes yet",
+    "outcome_result": {
+      "useful": "Useful",
+      "inconclusive": "Inconclusive",
+      "blocked": "Blocked",
+      "failed": "Failed"
+    },
+    "uncertainty_delta": "Uncertainty {{before}}% → {{after}}%",
+    "chat_notice": "Autonomy result",
     "next_wake": "Next wake",
     "no_wake": "None scheduled",
     "wait_reason": {

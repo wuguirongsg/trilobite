@@ -2,7 +2,7 @@
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
   "_project": "Trilobite",
   "_sprint": "Generation 0 → Generation 1 · 最小自主探索闭环",
-  "_updated": "2026-09-07",
+  "_updated": "2026-09-08",
   "features": [
     {
       "id": "feat-workspace-fs",
@@ -91,21 +91,21 @@
       "description": "受预算的最小主动观察：读取日志、检查相关 diff、运行一次白名单目标测试",
       "acceptance": "测试失败可完成一次只读、有限、可暂停的调查，并在预算或停止条件满足时结束",
       "depends_on": ["feat-autonomy-test-sensor"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-autonomy-outcome-feedback",
       "description": "Outcome 与反馈：证据、置信度变化、目标推进、下一检查、用户注意力和采纳反馈",
       "acceptance": "探索结果会更新后续目标与唤醒；只有高价值结果或待决事项进入聊天",
       "depends_on": ["feat-autonomy-bounded-observation"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-autonomy-long-run-hardening",
       "description": "长期运行硬化：日志保留、状态损坏恢复、循环检测、资源指标和虚拟时间回放",
       "acceptance": "通过 24 小时虚拟回放，重启、重复事件和损坏状态不会导致失忆、重复通知或无限调用",
       "depends_on": ["feat-autonomy-outcome-feedback"],
-      "passes": false
+      "passes": true
     }
   ]
 }

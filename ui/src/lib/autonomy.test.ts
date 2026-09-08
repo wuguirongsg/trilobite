@@ -26,6 +26,7 @@ function snapshot(overrides: Partial<AutonomySnapshot> = {}): AutonomySnapshot {
     paused: false,
     next_wake_at: null,
     wait_reason: null,
+    observations: [],
     ...overrides,
   };
 }
@@ -157,6 +158,56 @@ describe("autonomy presentation", () => {
     });
 
     expect(deriveAutonomyPresentation(state)).toEqual({ status: "waiting", count: 1 });
+  });
+
+  it("reports exploring while a bounded observation is active", () => {
+    const state = snapshot({
+      automatic_execution: false,
+      goals: [{
+        id: "goal-1",
+        dedupe_key: "test-run:pytest tests/test_foo.py",
+        drive: "failure",
+        title: "Investigate failure",
+        reason: "failure pressure",
+        observation_intent: "Inspect the failure",
+        evidence_refs: ["test-log:1"],
+        expected_value: 0.7,
+        urgency: 0.8,
+        estimated_cost: 0.1,
+        budget: {
+          max_wall_seconds: 300,
+          max_tokens: 4000,
+          max_tool_calls: 5,
+          max_network_requests: 0,
+        },
+        stop_conditions: ["Cause isolated"],
+        candidate_ids: ["candidate-1"],
+        created_at: 1,
+        updated_at: 1,
+        next_check_at: 1,
+        status: "active",
+      }],
+    });
+
+    expect(deriveAutonomyPresentation(state)).toEqual({ status: "exploring", count: 1 });
+  });
+
+  it("reports attention for pending high-value outcomes", () => {
+    const state = snapshot({
+      attention_items: [{
+        id: "att-1",
+        title: "Test passed",
+        summary: "whitelist test exited 0",
+        kind: "result",
+        outcome_id: "out-1",
+        goal_id: "goal-1",
+        created_at: 1,
+        status: "pending",
+        enter_chat: true,
+      }],
+    });
+
+    expect(deriveAutonomyPresentation(state)).toEqual({ status: "attention", count: 1 });
   });
 
   it("does not describe queued observe-only goals as executing", () => {

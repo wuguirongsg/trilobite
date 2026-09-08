@@ -408,8 +408,37 @@
     "unavailable_desc": "Sidecar 尚未启动或无法读取自主状态。",
     "loading": "正在读取自主运行状态…",
     "reconnect": "重新连接",
-    "observe_mode": "观察模式",
-    "observe_mode_desc": "正在记录和评分事件，不会自动唤醒 Agent 或执行候选目标。",
+    "observe_mode": "有界观察",
+    "observe_mode_desc": "测试失败会在预算内读取日志、检查相关 diff，并运行一次白名单目标测试；不会自动改代码或访问网络。",
+    "observation_step": "当前步骤：{{step}}",
+    "observation_budget_used": "已用 {{used}} / {{max}} 次工具",
+    "observation_stop": "停止原因：{{reason}}",
+    "stop_reason": {
+      "completed": "调查完成",
+      "budget_exhausted": "预算耗尽",
+      "cancelled": "已取消",
+      "tool_error": "工具异常",
+      "stop_condition": "满足停止条件"
+    },
+    "step": {
+      "read_log": "读取日志",
+      "read_diff": "检查 diff",
+      "run_whitelist_test": "运行白名单测试"
+    },
+    "attention": "待处理",
+    "no_attention": "没有需要你决定的事项",
+    "adopt": "采纳",
+    "ignore": "忽略",
+    "outcomes": "最近结果",
+    "no_outcomes": "尚无调查结果",
+    "outcome_result": {
+      "useful": "有价值",
+      "inconclusive": "尚无定论",
+      "blocked": "受阻",
+      "failed": "失败"
+    },
+    "uncertainty_delta": "不确定性 {{before}}% → {{after}}%",
+    "chat_notice": "自主结果",
     "next_wake": "下次唤醒",
     "no_wake": "暂无计划",
     "wait_reason": {

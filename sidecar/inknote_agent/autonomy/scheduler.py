@@ -45,6 +45,7 @@ class AutonomyScheduler:
             while not self._stop.is_set():
                 now = self._clock() if self._clock is not None else None
                 self.runtime.tick(now=now)
+                self.runtime.observe_due(now=now)
                 try:
                     await asyncio.wait_for(
                         self._stop.wait(),

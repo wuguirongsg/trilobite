@@ -15,7 +15,9 @@ import { useT, type I18nKey } from "../../i18n";
 import {
   strongestDrives,
   type AutonomyDrive,
+  type AutonomyGoal,
   type AutonomyGoalStatus,
+  type AutonomyObservation,
 } from "../../lib/autonomy";
 import { useAutonomyStore } from "../../stores/autonomyStore";
 
@@ -44,6 +46,61 @@ const GOAL_STATUS_LABEL_KEYS: Record<AutonomyGoalStatus, I18nKey> = {
   dismissed: "autonomy.goal_status.dismissed",
 };
 
+const STEP_LABEL_KEYS: Record<string, I18nKey> = {
+  read_log: "autonomy.step.read_log",
+  read_diff: "autonomy.step.read_diff",
+  run_whitelist_test: "autonomy.step.run_whitelist_test",
+};
+
+const STOP_REASON_KEYS: Record<string, I18nKey> = {
+  completed: "autonomy.stop_reason.completed",
+  budget_exhausted: "autonomy.stop_reason.budget_exhausted",
+  cancelled: "autonomy.stop_reason.cancelled",
+  tool_error: "autonomy.stop_reason.tool_error",
+  stop_condition: "autonomy.stop_reason.stop_condition",
+  loop_detected: "autonomy.stop_reason.completed",
+};
+
+const OUTCOME_RESULT_KEYS = {
+  useful: "autonomy.outcome_result.useful",
+  inconclusive: "autonomy.outcome_result.inconclusive",
+  blocked: "autonomy.outcome_result.blocked",
+  failed: "autonomy.outcome_result.failed",
+} as const;
+
+function latestObservation(
+  observations: AutonomyObservation[] | undefined,
+  goalId: string,
+): AutonomyObservation | undefined {
+  return (observations ?? []).find((item) => item.goal_id === goalId);
+}
+
+function ObservationTrace({
+  goal,
+  observation,
+  t,
+}: {
+  goal: AutonomyGoal;
+  observation?: AutonomyObservation;
+  t: (key: I18nKey, vars?: Record<string, string | number>) => string;
+}) {
+  if (!observation) return null;
+  const stepKey = observation.current_step && STEP_LABEL_KEYS[observation.current_step];
+  const stopKey = observation.stop_reason && STOP_REASON_KEYS[observation.stop_reason];
+  return (
+    <div className="mt-2 space-y-1 rounded-lg bg-surface-container-low px-2.5 py-2 text-[10px] leading-relaxed text-on-surface-variant/60">
+      {stepKey && <div>{t("autonomy.observation_step", { step: t(stepKey) })}</div>}
+      <div>
+        {t("autonomy.observation_budget_used", {
+          used: observation.usage.tool_calls,
+          max: observation.budget?.max_tool_calls ?? goal.budget.max_tool_calls,
+        })}
+      </div>
+      {stopKey && <div>{t("autonomy.observation_stop", { reason: t(stopKey) })}</div>}
+    </div>
+  );
+}
+
 function formatTime(timestamp: number, emptyLabel: string): string {
   if (!timestamp) return emptyLabel;
   return new Intl.DateTimeFormat(undefined, {
@@ -56,7 +113,7 @@ function formatTime(timestamp: number, emptyLabel: string): string {
 
 export function AutonomyDashboard() {
   const t = useT();
-  const { snapshot, loading, error, goalActionId, refresh, transitionGoal } = useAutonomyStore();
+  const { snapshot, loading, error, goalActionId, refresh, transitionGoal, feedbackAttention } = useAutonomyStore();
 
   useEffect(() => {
     void refresh();
@@ -143,6 +200,67 @@ export function AutonomyDashboard() {
 
       <section className="mt-4">
         <div className="mb-2 flex items-center gap-1.5 text-2xs font-semibold uppercase tracking-wider text-on-surface-variant/55">
+          <AlertTriangle size={13} /> {t("autonomy.attention")}
+        </div>
+        {(snapshot.attention_items ?? []).filter((item) => item.status === "pending").length === 0 ? (
+          <div className="rounded-xl border border-dashed border-outline-variant/30 px-4 py-5 text-center text-xs text-on-surface-variant/45">
+            {t("autonomy.no_attention")}
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {(snapshot.attention_items ?? []).filter((item) => item.status === "pending").map((item) => {
+              const busy = goalActionId === item.id;
+              return (
+                <article key={item.id} className="rounded-xl border border-secondary/25 bg-surface p-3">
+                  <div className="text-xs font-medium leading-snug text-on-surface">{item.title}</div>
+                  <p className="mt-1 text-2xs leading-relaxed text-on-surface-variant/70">{item.summary}</p>
+                  <div className="mt-2 flex justify-end gap-1.5">
+                    <button type="button" disabled={busy} onClick={() => void feedbackAttention(item.id, "adopt")} className="rounded-md px-2 py-1 text-[10px] text-primary hover:bg-primary/10 disabled:opacity-40">
+                      {t("autonomy.adopt")}
+                    </button>
+                    <button type="button" disabled={busy} onClick={() => void feedbackAttention(item.id, "ignore")} className="rounded-md px-2 py-1 text-[10px] text-on-surface-variant hover:bg-surface-container disabled:opacity-40">
+                      {t("autonomy.ignore")}
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      <section className="mt-4">
+        <div className="mb-2 flex items-center gap-1.5 text-2xs font-semibold uppercase tracking-wider text-on-surface-variant/55">
+          <Sparkles size={13} /> {t("autonomy.outcomes")}
+        </div>
+        {(snapshot.outcomes ?? []).length === 0 ? (
+          <div className="rounded-xl border border-dashed border-outline-variant/30 px-4 py-5 text-center text-xs text-on-surface-variant/45">
+            {t("autonomy.no_outcomes")}
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {(snapshot.outcomes ?? []).slice(0, 5).map((outcome) => (
+              <article key={outcome.id} className="rounded-xl border border-outline-variant/25 bg-surface p-3">
+                <div className="flex items-start justify-between gap-2">
+                  <p className="text-2xs leading-relaxed text-on-surface-variant/75">{outcome.summary}</p>
+                  <span className="shrink-0 rounded bg-secondary/10 px-1.5 py-0.5 text-[9px] font-mono uppercase text-secondary">
+                    {t(OUTCOME_RESULT_KEYS[outcome.result])}
+                  </span>
+                </div>
+                <div className="mt-2 text-[10px] text-on-surface-variant/50">
+                  {t("autonomy.uncertainty_delta", {
+                    before: Math.round(outcome.uncertainty_before * 100),
+                    after: Math.round(outcome.uncertainty_after * 100),
+                  })}
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="mt-4">
+        <div className="mb-2 flex items-center gap-1.5 text-2xs font-semibold uppercase tracking-wider text-on-surface-variant/55">
           <Sparkles size={13} /> {t("autonomy.goals")}
         </div>
         {visibleGoals.length === 0 ? (
@@ -176,6 +294,11 @@ export function AutonomyDashboard() {
                       <div className="mt-1">{t("autonomy.stop_when", { condition: goal.stop_conditions[0] })}</div>
                     )}
                   </div>
+                  <ObservationTrace
+                    goal={goal}
+                    observation={latestObservation(snapshot.observations, goal.id)}
+                    t={t}
+                  />
                   <div className="mt-2 flex justify-end gap-1.5 border-t border-outline-variant/15 pt-2">
                     {goal.status === "paused" ? (
                       <button type="button" disabled={busy} onClick={() => void transitionGoal(goal.id, "resume")} className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[10px] text-primary hover:bg-primary/10 disabled:opacity-40">
@@ -263,6 +386,28 @@ export function AutonomyDashboard() {
           </div>
         )}
       </section>
+    </div>
+  );
+}
+
+export function AutonomyChatNotices() {
+  const t = useT();
+  const snapshot = useAutonomyStore((state) => state.snapshot);
+  const notices = (snapshot?.attention_items ?? []).filter(
+    (item) => item.status === "pending" && item.enter_chat,
+  );
+  if (notices.length === 0) return null;
+  return (
+    <div className="space-y-2">
+      {notices.map((item) => (
+        <article key={item.id} className="rounded-xl border border-secondary/25 bg-secondary/5 p-3">
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-secondary">
+            {t("autonomy.chat_notice")}
+          </div>
+          <div className="mt-1 text-xs font-medium text-on-surface">{item.title}</div>
+          <p className="mt-1 text-2xs leading-relaxed text-on-surface-variant/70">{item.summary}</p>
+        </article>
+      ))}
     </div>
   );
 }

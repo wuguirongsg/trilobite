@@ -73,6 +73,72 @@ export interface AutonomyEvent {
   observed_at: number;
 }
 
+export type AutonomyStatus =
+  | "offline"
+  | "observing"
+  | "candidates"
+  | "exploring"
+  | "paused"
+  | "waiting"
+  | "attention";
+
+export interface AutonomyObservationStep {
+  action: string;
+  status: string;
+  summary: string;
+  evidence_ref: string;
+}
+
+export interface AutonomyBudgetUsage {
+  wall_seconds: number;
+  tokens: number;
+  tool_calls: number;
+  network_requests: number;
+}
+
+export interface AutonomyObservation {
+  id: string;
+  goal_id: string;
+  intent_id: string;
+  steps: AutonomyObservationStep[];
+  usage: AutonomyBudgetUsage;
+  stop_reason: string | null;
+  status: string;
+  current_step: string | null;
+  budget: AutonomyGoalBudget;
+  started_at: number;
+  finished_at: number | null;
+}
+
+export interface AutonomyOutcome {
+  id: string;
+  goal_id: string;
+  intent_id: string;
+  evidence_refs: string[];
+  uncertainty_before: number;
+  uncertainty_after: number;
+  goal_progress: number;
+  result: "useful" | "inconclusive" | "blocked" | "failed";
+  capability_gaps: string[];
+  next_check_at: number | null;
+  user_attention_required: boolean;
+  summary: string;
+  created_at: number;
+  user_feedback: string | null;
+}
+
+export interface AutonomyAttentionItem {
+  id: string;
+  title: string;
+  summary: string;
+  kind: string;
+  outcome_id: string;
+  goal_id: string;
+  created_at: number;
+  status: string;
+  enter_chat: boolean;
+}
+
 export interface AutonomySnapshot {
   mode: "observe_only" | string;
   implemented: boolean;
@@ -83,18 +149,13 @@ export interface AutonomySnapshot {
   drives: Record<AutonomyDrive, number>;
   candidates: AutonomyCandidate[];
   goals: AutonomyGoal[];
+  observations?: AutonomyObservation[];
+  outcomes?: AutonomyOutcome[];
+  attention_items?: AutonomyAttentionItem[];
   recent_events: AutonomyEvent[];
   seen_event_keys: number;
   last_updated_at: number;
 }
-
-export type AutonomyStatus =
-  | "offline"
-  | "observing"
-  | "candidates"
-  | "exploring"
-  | "paused"
-  | "waiting";
 
 export interface AutonomyPresentation {
   status: AutonomyStatus;
@@ -107,8 +168,17 @@ export function deriveAutonomyPresentation(
   if (!snapshot) return { status: "offline", count: 0 };
   const goals = snapshot.goals ?? [];
   const active = goals.filter((goal) => goal.status === "active").length;
-  if (snapshot.automatic_execution && active > 0) {
-    return { status: "exploring", count: active };
+  const running = (snapshot.observations ?? []).filter(
+    (item) => item.status === "running",
+  ).length;
+  if (active > 0 || running > 0) {
+    return { status: "exploring", count: Math.max(active, running) };
+  }
+  const pendingAttention = (snapshot.attention_items ?? []).filter(
+    (item) => item.status === "pending",
+  ).length;
+  if (pendingAttention > 0) {
+    return { status: "attention", count: pendingAttention };
   }
   if (snapshot.paused) {
     return { status: "paused", count: 0 };
@@ -147,4 +217,16 @@ export async function transitionAutonomyGoal(
     { method: "POST" },
   );
   return result.state;
+}
+
+export async function feedbackAutonomyAttention(
+  itemId: string,
+  action: "adopt" | "ignore",
+): Promise<AutonomySnapshot> {
+  const port = await resolveSidecarPort();
+  return requestSidecarJson<AutonomySnapshot>(
+    port,
+    `/autonomy/attention/${encodeURIComponent(itemId)}/${action}`,
+    { method: "POST" },
+  );
 }

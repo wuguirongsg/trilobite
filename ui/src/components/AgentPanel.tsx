@@ -46,7 +46,7 @@ import { MessageBubble } from "./agent/MessageBubble";
 import { isNearScrollBottom } from "./agent/autoScroll";
 import { applyDeepAnalysisEvent } from "./agent/deepAnalysis";
 import { HistoryPanel } from "./agent/HistoryPanel";
-import { AutonomyDashboard } from "./agent/AutonomyDashboard";
+import { AutonomyChatNotices, AutonomyDashboard } from "./agent/AutonomyDashboard";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { NoteMentionPicker } from "./agent/NoteMentionPicker";
@@ -992,6 +992,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                   className="absolute inset-0 overflow-y-auto py-8"
                 >
                   <div className="max-w-[820px] mx-auto px-6 space-y-4">
+                    <AutonomyChatNotices />
                     {messages.map((msg, i) => (
                       <MessageBubble key={i} msg={msg} />
                     ))}
@@ -1309,6 +1310,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
               onWheel={handleMessageWheel}
               className="absolute inset-0 overflow-y-auto p-4 space-y-3.5 cyber-scrollbar"
             >
+              <AutonomyChatNotices />
               {messages.map((msg, i) => (
                 <MessageBubble key={i} msg={msg} />
               ))}

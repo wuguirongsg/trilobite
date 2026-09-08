@@ -123,3 +123,70 @@ class GoalSeed:
         data["stop_conditions"] = list(self.stop_conditions)
         data["candidate_ids"] = list(self.candidate_ids)
         return data
+
+
+@dataclass(frozen=True)
+class ObservationIntent:
+    question: str
+    belief_to_update: str
+    acceptable_sources: tuple[str, ...]
+    expected_information_gain: float
+    budget: GoalBudget
+    allowed_actions: tuple[str, ...]
+    stop_conditions: tuple[str, ...]
+    id: str = field(default_factory=lambda: str(uuid.uuid4()))
+
+    def as_dict(self) -> dict[str, Any]:
+        data = asdict(self)
+        data["acceptable_sources"] = list(self.acceptable_sources)
+        data["allowed_actions"] = list(self.allowed_actions)
+        data["stop_conditions"] = list(self.stop_conditions)
+        return data
+
+
+class OutcomeResult(StrEnum):
+    USEFUL = "useful"
+    INCONCLUSIVE = "inconclusive"
+    BLOCKED = "blocked"
+    FAILED = "failed"
+
+
+@dataclass(frozen=True)
+class OutcomeEvent:
+    goal_id: str
+    intent_id: str
+    evidence_refs: tuple[str, ...]
+    uncertainty_before: float
+    uncertainty_after: float
+    goal_progress: float
+    result: OutcomeResult
+    capability_gaps: tuple[str, ...]
+    next_check_at: float | None
+    user_attention_required: bool
+    summary: str
+    created_at: float = field(default_factory=time.time)
+    id: str = field(default_factory=lambda: str(uuid.uuid4()))
+    user_feedback: str | None = None
+
+    def as_dict(self) -> dict[str, Any]:
+        data = asdict(self)
+        data["result"] = self.result.value
+        data["evidence_refs"] = list(self.evidence_refs)
+        data["capability_gaps"] = list(self.capability_gaps)
+        return data
+
+
+@dataclass(frozen=True)
+class AttentionItem:
+    title: str
+    summary: str
+    kind: str
+    outcome_id: str
+    goal_id: str
+    created_at: float = field(default_factory=time.time)
+    id: str = field(default_factory=lambda: str(uuid.uuid4()))
+    status: str = "pending"
+    enter_chat: bool = False
+
+    def as_dict(self) -> dict[str, Any]:
+        return asdict(self)

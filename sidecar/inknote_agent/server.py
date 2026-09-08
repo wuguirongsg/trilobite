@@ -320,6 +320,25 @@ async def dismiss_autonomy_goal(goal_id: str) -> dict:
     return _transition_autonomy_goal(goal_id, "dismiss")
 
 
+def _feedback_attention(item_id: str, action: str) -> dict:
+    try:
+        return get_autonomy_runtime().feedback_attention(item_id, action)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Attention item not found") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.post("/autonomy/attention/{item_id}/adopt")
+async def adopt_autonomy_attention(item_id: str) -> dict:
+    return _feedback_attention(item_id, "adopt")
+
+
+@app.post("/autonomy/attention/{item_id}/ignore")
+async def ignore_autonomy_attention(item_id: str) -> dict:
+    return _feedback_attention(item_id, "ignore")
+
+
 @app.get("/latex/environment")
 async def latex_environment(force: bool = False) -> dict:
     """Report local LaTeX/TikZ readiness; never downloads or installs anything."""

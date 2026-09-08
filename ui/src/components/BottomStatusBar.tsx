@@ -30,7 +30,9 @@ export function BottomStatusBar() {
           ? "WAITING"
           : autonomy.status === "exploring"
             ? `EXPLORING ${autonomy.count}`
-            : `CANDIDATES ${autonomy.count}`;
+            : autonomy.status === "attention"
+              ? `NEEDS ATTENTION ${autonomy.count}`
+              : `CANDIDATES ${autonomy.count}`;
 
   useEffect(() => {
     void refreshAutonomy();

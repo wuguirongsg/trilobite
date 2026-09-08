@@ -6,6 +6,7 @@ from .models import (
     GoalBudget,
     GoalSeed,
     GoalStatus,
+    ObservationIntent,
     PerceptEvent,
 )
 from .runtime import AutonomyRuntime, get_autonomy_runtime
@@ -17,6 +18,7 @@ __all__ = [
     "GoalBudget",
     "GoalSeed",
     "GoalStatus",
+    "ObservationIntent",
     "PerceptEvent",
     "get_autonomy_runtime",
 ]
