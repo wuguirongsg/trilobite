@@ -9,8 +9,6 @@ import {
   Minus,
   PanelLeft,
   PanelLeftClose,
-  PenLine,
-  Plus,
   Search,
   Settings,
   Square,
@@ -18,7 +16,6 @@ import {
 } from "lucide-react";
 import { getWindowMenu, type AppMenuAction, type AppMenuSection } from "../appMenu";
 import { useT } from "../i18n";
-import { useNoteStore } from "../stores/noteStore";
 import { useFileStore } from "../stores/fileStore";
 import { useUiStore, type AppView } from "../stores/uiStore";
 import { detectPlatformKind, type PlatformKind } from "../utils/platform";
@@ -47,80 +44,6 @@ function viewLabel(view: AppView, t: ReturnType<typeof useT>) {
   return t("nav.settings");
 }
 
-function NoteTitleTabs({
-  label,
-}: {
-  label: string;
-}) {
-  const {
-    noteTabs,
-    activeNoteTabId,
-    openNote,
-    closeNoteTab,
-    newNote,
-  } = useNoteStore();
-  const { setView } = useUiStore();
-
-  if (noteTabs.length === 0) {
-    return <span className="app-titlebar-context">{label}</span>;
-  }
-
-  return (
-    <div className="app-titlebar-tabs" role="tablist" aria-label="打开的笔记">
-      <div className="app-titlebar-tabs-scroll">
-        {noteTabs.map((tab) => {
-          const active = tab.id === activeNoteTabId;
-          return (
-            <div
-              key={tab.id}
-              className={`app-titlebar-tab${active ? " active" : ""}`}
-              role="tab"
-              aria-selected={active}
-            >
-              <button
-                type="button"
-                className="app-titlebar-tab-main"
-                title={tab.title || "无标题"}
-                onClick={() => {
-                  setView("workspace");
-                  if (tab.noteId) void openNote(tab.noteId);
-                }}
-              >
-                {tab.noteType === "handwriting" && <PenLine size={12} className="app-titlebar-tab-icon" />}
-                <span className="app-titlebar-tab-title">{tab.title || "无标题"}</span>
-              </button>
-              <button
-                type="button"
-                className="app-titlebar-tab-close"
-                aria-label={`关闭 ${tab.title || "无标题"}`}
-                title="关闭标签"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  closeNoteTab(tab.id);
-                }}
-              >
-                <X size={12} />
-              </button>
-            </div>
-          );
-        })}
-      </div>
-      <button
-        type="button"
-        className="app-titlebar-tab-new"
-        title="新建笔记"
-        aria-label="新建笔记"
-        onClick={() => {
-          newNote();
-          setView("workspace");
-        }}
-      >
-        <Plus size={16} />
-      </button>
-    </div>
-  );
-}
-
 export default function AppTitleBar() {
   const t = useT();
   const [platform] = useState<PlatformKind>(() => detectPlatformKind());
@@ -141,13 +64,11 @@ export default function AppTitleBar() {
     openCommitDialog,
     openSearchPanel,
     toggleAgentPanel,
-    toggleRightPanel,
     goBack,
     goForward,
     canGoBack,
     canGoForward,
   } = useUiStore();
-  const { newNote, showWorkspaceHome } = useNoteStore();
   const currentFilePath = useFileStore((s) => s.current?.relativePath);
   const [activeLlm, setActiveLlm] = useState<ActiveLlm | null>(null);
 
@@ -156,7 +77,6 @@ export default function AppTitleBar() {
   }, []);
 
   const openWorkspaceHome = () => {
-    showWorkspaceHome();
     setView("workspace");
   };
 
@@ -199,10 +119,7 @@ export default function AppTitleBar() {
 
   const runAction = (action: AppMenuAction) => {
     setOpenMenu(null);
-    if (action === "new-note") {
-      newNote();
-      setView("workspace");
-    } else if (action === "new-folder") {
+    if (action === "new-folder") {
       window.dispatchEvent(new CustomEvent("inknote:new-folder-root"));
     } else if (action === "open-workspace") openWorkspaceHome();
     else if (action === "open-gallery") setView("gallery");
@@ -216,7 +133,6 @@ export default function AppTitleBar() {
     else if (action === "open-settings") setView("settings");
     else if (action === "search") openSearchPanel();
     else if (action === "find-in-page") window.dispatchEvent(new CustomEvent("inknote:find-in-page"));
-    else if (action === "toggle-right-panel") toggleRightPanel();
     else if (action === "toggle-agent-panel") toggleAgentPanel();
     else if (action === "commit") openCommitDialog();
     else if (action === "sync") void handleCloudClick();
@@ -363,7 +279,7 @@ export default function AppTitleBar() {
             </span>
           </div>
         ) : (
-          <NoteTitleTabs label={viewLabel(view, t)} />
+          <span className="app-titlebar-context">{viewLabel(view, t)}</span>
         )}
       </div>
 

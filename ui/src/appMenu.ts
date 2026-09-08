@@ -3,7 +3,6 @@ import type { PlatformKind } from "./utils/platform";
 import { shouldShowWindowMenu } from "./utils/platform";
 
 export type AppMenuAction =
-  | "new-note"
   | "new-folder"
   | "open-workspace"
   | "open-gallery"
@@ -14,7 +13,6 @@ export type AppMenuAction =
   | "find-in-page"
   | "commit"
   | "sync"
-  | "toggle-right-panel"
   | "toggle-agent-panel"
   | "quick-capture"
   | "hide-window"
@@ -52,7 +50,6 @@ export function getAppMenu(platform: PlatformKind, t: TFunction): AppMenuSection
     {
       label: t("menu.file"),
       items: [
-        { label: t("menu.new_note"), action: "new-note", shortcut: shortcut(platform, "N") },
         { label: t("menu.new_folder"), action: "new-folder" },
         { label: t("menu.quick_capture"), action: "quick-capture", shortcut: shiftedShortcut(platform, "Space") },
         { label: t("menu.commit"), action: "commit" },
@@ -73,12 +70,6 @@ export function getAppMenu(platform: PlatformKind, t: TFunction): AppMenuSection
         { label: t("menu.agent"), action: "open-agent" },
         { label: t("menu.git"), action: "open-git" },
         { label: t("menu.settings"), action: "open-settings" },
-      ],
-    },
-    {
-      label: t("menu.note"),
-      items: [
-        { label: t("menu.right_panel"), action: "toggle-right-panel" },
         { label: t("menu.ai_panel"), action: "toggle-agent-panel" },
       ],
     },

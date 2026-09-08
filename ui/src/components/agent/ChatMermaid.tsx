@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { renderDiagram } from "../../lib/blocks/MermaidBlock";
+import { renderDiagram } from "../../lib/diagrams/mermaidRenderer";
 import { DiagramLightbox } from "../../lib/blocks/DiagramLightbox";
 import { useDiagramStyleStore } from "../../stores/diagramStyleStore";
 import { useThemeStore } from "../../stores/themeStore";

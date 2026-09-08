@@ -7,7 +7,6 @@ import type { GitStatus, SyncResult } from "../types";
 
 export type AppView = "workspace" | "gallery" | "projects" | "agent" | "git" | "settings";
 export type GallerySection = "resources" | "knowledge" | "databases";
-export type RightPanelMode = "outline" | "minimap" | "history" | "graph";
 export type AgentPanelMode = "chat" | "autonomy";
 
 export type EncryptionDialogMode = "encrypt" | "unlock" | "decrypt";
@@ -36,8 +35,6 @@ interface UiStore {
   agentPanelOpen: boolean;
   agentPanelMode: AgentPanelMode;
   settingsTab: string;
-  rightPanelOpen: boolean;
-  rightPanelMode: RightPanelMode;
   gitStatus: GitStatus | null;
   hasRemote: boolean;
   commitDialogOpen: boolean;
@@ -63,8 +60,6 @@ interface UiStore {
   setSettingsTab: (tab: string) => void;
   toggleSidebarPinned: () => void;
   toggleAgentPanel: () => void;
-  toggleRightPanel: () => void;
-  setRightPanelMode: (mode: RightPanelMode) => void;
   refreshGitStatus: () => Promise<void>;
   refreshRemoteStatus: () => Promise<void>;
   commitAllChanges: (message?: string) => Promise<void>;
@@ -97,8 +92,6 @@ export const useUiStore = create<UiStore>((set, get) => ({
   agentPanelOpen: false,
   agentPanelMode: "chat",
   settingsTab: "llm",
-  rightPanelOpen: false,
-  rightPanelMode: "outline",
   gitStatus: null,
   hasRemote: false,
   commitDialogOpen: false,
@@ -231,8 +224,6 @@ export const useUiStore = create<UiStore>((set, get) => ({
     return { sidebarPinned };
   }),
   toggleAgentPanel: () => set((s) => ({ agentPanelOpen: !s.agentPanelOpen })),
-  toggleRightPanel: () => set((s) => ({ rightPanelOpen: !s.rightPanelOpen })),
-  setRightPanelMode: (mode) => set({ rightPanelMode: mode }),
   openCommitDialog: () => set({ commitDialogOpen: true }),
   closeCommitDialog: () => set({ commitDialogOpen: false }),
   openEncryptionDialog: (mode) => set({ encryptionDialogMode: mode }),

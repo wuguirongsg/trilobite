@@ -234,14 +234,9 @@ function MainApp() {
 
     const runMenuAction = async (action: AppMenuAction) => {
       const ui = useUiStore.getState();
-      const notes = useNoteStore.getState();
-      if (action === "new-note") {
-        notes.newNote();
-        ui.setView("workspace");
-      } else if (action === "new-folder") {
+      if (action === "new-folder") {
         window.dispatchEvent(new CustomEvent("inknote:new-folder-root"));
       } else if (action === "open-workspace") {
-        notes.showWorkspaceHome();
         ui.setView("workspace");
       } else if (action === "open-gallery") ui.setView("gallery");
       else if (action === "open-agent") ui.setView("agent");
@@ -261,8 +256,7 @@ function MainApp() {
         } else {
           await ui.syncGit().catch(console.error);
         }
-      } else if (action === "toggle-right-panel") ui.toggleRightPanel();
-      else if (action === "toggle-agent-panel") ui.toggleAgentPanel();
+      } else if (action === "toggle-agent-panel") ui.toggleAgentPanel();
     };
 
     let unlisten: (() => void) | undefined;

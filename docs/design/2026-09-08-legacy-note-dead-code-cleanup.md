@@ -1,7 +1,16 @@
 # 旧笔记代码清理审计
 
 日期：2026-09-08  
-状态：analysis complete，尚未执行删除
+状态：第一批 A+B 已完成；C+D 与第二批迁移待执行
+
+## 2026-09-08 实施结果
+
+- 已删除生产入口不可达的 BlockNote 编辑器、手写/批注、旧右栏、旧笔记树、退役笔记图谱及其专用测试与样式。
+- 已删除 chart、map、excalidraw 三个旧 BlockNote 插件包，并清理 Vite、TypeScript、Vitest 与 pnpm workspace 配置。
+- 已移除 33 个直接前端依赖；保留项目白板使用的 X6、聊天/设置使用的 Mermaid、D2、marked，以及当前文件工作区使用的 Monaco。
+- Mermaid/D2 渲染器、聊天笔记引用树和知识库网页预览已拆到中性模块，避免为复用少量能力保留整棵旧编辑器依赖树。
+- 当前批次共删除约 4.7 万行（含锁文件变化），生产构建通过，17 个测试文件的 85 项测试通过。
+- 快速录入、PlanCard、聊天引用、项目 note id、Trash 及后端 Note CRUD 仍按兼容层保留，待第二批迁移后再删。
 
 ## 结论
 
@@ -56,7 +65,7 @@
 - `turndown`、`turndown-plugin-gfm`、`@types/turndown`
 - `@mantine/hooks`、`@floating-ui/react`
 
-`@mantine/core/styles.css` 目前仍由 `main.tsx` 引入，但没有存活组件直接使用 Mantine；应与 BlockNote 一起复核移除。`mermaid`、`marked`、CodeMirror、X6 等仍被聊天 Markdown、设置页或项目白板使用，不能按“旧编辑器依赖”一并删除。
+`@mantine/core/styles.css` 已随 BlockNote 一起移除。`mermaid`、`marked`、D2、Monaco、X6 等仍被聊天 Markdown、设置页、文件工作区或项目白板使用，不能按“旧编辑器依赖”一并删除。
 
 ### C. Agent 手写生成链
 

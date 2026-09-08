@@ -11,11 +11,8 @@ import {
 
 /** Unified theme: light / dark / Vivid / glass / follow system / custom shell. */
 export type Theme = "light" | "dark" | "cyberpunk" | "glass" | "system" | "custom";
-export type LayoutStyle = "modern" | "classic" | "zen" | "custom";
 
 const STORAGE_KEY = "inknote:theme";
-const LAYOUT_STYLE_KEY = "inknote:layout-style";
-const LINE_NUMBERS_KEY = "inknote:show-line-numbers";
 const LEGACY_SKIN_KEY = "inknote:appearance-skin";
 
 function getSystemTheme(): "light" | "dark" {
@@ -23,7 +20,7 @@ function getSystemTheme(): "light" | "dark" {
   return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 
-/** Contrast semantic for BlockNote / plugins / bypass components. */
+/** Resolve the effective contrast mode for theme consumers. */
 function resolveForConsumers(theme: Theme, custom: CustomAppearance): "light" | "dark" {
   if (theme === "system") return getSystemTheme();
   if (theme === "cyberpunk" || theme === "glass") return "light";
@@ -77,34 +74,16 @@ function loadInitial(): Theme {
   return "system";
 }
 
-function loadInitialLayout(): LayoutStyle {
-  if (typeof localStorage === "undefined") return "modern";
-  const stored = localStorage.getItem(LAYOUT_STYLE_KEY);
-  if (stored === "modern" || stored === "classic" || stored === "zen" || stored === "custom") {
-    return stored;
-  }
-  return "modern";
-}
-
-function loadInitialLineNumbers(): boolean {
-  if (typeof localStorage === "undefined") return false;
-  return localStorage.getItem(LINE_NUMBERS_KEY) === "true";
-}
-
 interface ThemeStore {
   theme: Theme;
   resolved: "light" | "dark";
   customAppearance: CustomAppearance;
-  layoutStyle: LayoutStyle;
-  showLineNumbers: boolean;
   setTheme: (t: Theme) => void;
   setCustomAppearance: (patch: {
     colors?: Partial<CustomAppearance["colors"]>;
     ui?: Partial<CustomAppearance["ui"]>;
   }) => void;
   resetCustomAppearance: () => void;
-  setLayoutStyle: (l: LayoutStyle) => void;
-  setShowLineNumbers: (v: boolean) => void;
 }
 
 function reapply(get: () => ThemeStore, set: (p: Partial<ThemeStore>) => void): void {
@@ -117,8 +96,6 @@ export const useThemeStore = create<ThemeStore>((set, get) => ({
   theme: loadInitial(),
   resolved: "light",
   customAppearance: loadCustomAppearance(),
-  layoutStyle: loadInitialLayout(),
-  showLineNumbers: loadInitialLineNumbers(),
   setTheme: (t) => {
     if (typeof localStorage !== "undefined") {
       localStorage.setItem(STORAGE_KEY, t);
@@ -142,14 +119,6 @@ export const useThemeStore = create<ThemeStore>((set, get) => ({
     saveCustomAppearance(next);
     set({ customAppearance: next });
     if (get().theme === "custom") reapply(get, set);
-  },
-  setLayoutStyle: (l) => {
-    if (typeof localStorage !== "undefined") localStorage.setItem(LAYOUT_STYLE_KEY, l);
-    set({ layoutStyle: l });
-  },
-  setShowLineNumbers: (v) => {
-    if (typeof localStorage !== "undefined") localStorage.setItem(LINE_NUMBERS_KEY, String(v));
-    set({ showLineNumbers: v });
   },
 }));
 

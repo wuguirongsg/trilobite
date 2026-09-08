@@ -6,14 +6,6 @@
     "module": "ESNext",
     "skipLibCheck": true,
     "moduleResolution": "bundler",
-    "baseUrl": ".",
-    "paths": {
-      "@inknote/plugin-chart": ["../plugins/chart/src/index.tsx"],
-      "@inknote/plugin-excalidraw": ["../plugins/excalidraw/src/index.tsx"],
-      "@inknote/plugin-map": ["../plugins/map/src/index.tsx"],
-      "@inknote/plugin-host": ["src/lib/plugin/host.ts"],
-      "@inknote/plugin-sdk": ["src/lib/plugin/index.ts"]
-    },
     "allowImportingTsExtensions": true,
     "resolveJsonModule": true,
     "isolatedModules": true,
@@ -24,5 +16,5 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src", "../plugins/*/src"]
+  "include": ["src"]
 }

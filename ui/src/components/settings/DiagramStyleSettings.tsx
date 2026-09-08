@@ -1,8 +1,8 @@
 import { ReactNode, useEffect, useState } from "react";
 import { Brush, RotateCcw, Sparkles, Workflow } from "lucide-react";
 import { useT } from "../../i18n";
-import { D2RenderResult, renderD2 } from "../../lib/blocks/D2Block";
-import { renderDiagram } from "../../lib/blocks/MermaidBlock";
+import { type D2RenderResult, renderD2 } from "../../lib/diagrams/d2Renderer";
+import { renderDiagram } from "../../lib/diagrams/mermaidRenderer";
 import {
   D2Output,
   D2Theme,

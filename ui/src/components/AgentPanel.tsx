@@ -18,7 +18,6 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useT, type I18nKey } from "../i18n";
-import { getEnabledPluginAgentPrompts } from "../lib/plugin";
 import { fetchSkills, getEnabledSkillIds } from "../lib/skill/registry";
 import { api, type ActiveLlm, type ReasoningEffort } from "../lib/tauri";
 import {
@@ -569,7 +568,6 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
           max_output_tokens: activeLlm?.max_output_tokens ?? null,
           temperature: activeLlm?.temperature ?? null,
         },
-        plugin_prompts: getEnabledPluginAgentPrompts(),
         enabled_skills: getEnabledSkillIds(),
         project_id: projectScope?.projectId ?? null,
         chapter_id: projectScope?.chapterId ?? null,

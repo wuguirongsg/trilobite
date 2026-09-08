@@ -11,7 +11,7 @@ import {
   type ZimSearchHit,
 } from "../lib/zim";
 import { useUiStore } from "../stores/uiStore";
-import { WebViewer } from "./editor/reference/WebViewer";
+import { WebViewer } from "./knowledge/WebViewer";
 
 function formatArticleCount(count: number, t: ReturnType<typeof useT>) {
   return t("gallery.knowledge_article_count", { count });

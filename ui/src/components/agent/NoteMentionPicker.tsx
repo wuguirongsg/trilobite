@@ -1,7 +1,6 @@
 import { useMemo, useState } from "react";
 import { ChevronRight, FileText, Folder, Search } from "lucide-react";
-import { buildTree } from "../sidebar/buildTree";
-import type { TreeNode, TreeNote } from "../sidebar/types";
+import { buildTree, type TreeNode, type TreeNote } from "./noteTree";
 import type { NoteMetadata } from "../../types";
 import { useT } from "../../i18n";
 
