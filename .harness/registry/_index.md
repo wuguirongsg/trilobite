@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-08 20:40] DECISION 确定源码唯一发布下的冷启动、本地 Supervisor、全栈代际构建与分层回退方案 → decisions/2026-09-08-source-only-bootstrap-and-generation-runtime.md
+
 [2026-09-08 20:23] DECISION 完成旧笔记死代码审计：先删不可达 BlockNote/手写/图谱孤岛，活跃兼容层迁移后再删 → ../../docs/design/2026-09-08-legacy-note-dead-code-cleanup.md
 
 [2026-09-08 16:10] DONE 彻底删除文章采集页面与入口，Gallery 移除笔记页并将资源设为首选项 → sessions/2026-09-08-1610.md
