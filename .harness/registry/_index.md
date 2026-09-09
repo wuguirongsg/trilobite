@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-09 15:35] DISCOVER 评估 SeedRealtime 类全双工音视频模型接入：技术可行，待确认公开 API 与隐私、成本、区域约束
+
 [2026-09-08 22:28] VERIFY 确认普通 release build 因缺少运行时清单公钥失败，完整开箱即用包必须走带签名与 bundled sidecar 的本机构建链路
 
 [2026-09-08 21:24] DECISION 将纯源码冷启动修订为官方 Seed Runtime + 可信源码同步 + 按需工具链 + 本地全栈代际 → decisions/2026-09-08-official-seed-runtime-and-local-evolution.md
