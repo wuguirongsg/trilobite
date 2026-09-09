@@ -89,7 +89,7 @@ _REFERENCE_CONTEXT_POLICY = """\
 - 若系统消息含【引用笔记正文已加载】，正文已经在上下文中，直接使用，不得再次调用 list_dir/read_file，也不再搜索或读取同一文件。
 - 若含【引用笔记过长已截取】，使用 read_file(path, offset, limit) 分段续读，并依据 has_more/next_offset 判断是否完整；未读完不得声称已读全文。
 - 若含【引用笔记读取失败】，明确告知用户，不得假装看过内容。
-- 工作区文件使用相对路径和 read_file；外部附件使用系统消息指定的文档读取工具。需要结构时可用 outline_only=true。
+- 工作区文件使用相对路径和 read_file；外部附件使用系统消息指定的文档读取工具；查看或分析图片（.png/.jpg/.webp 等）使用 read_image；查看或分析当前屏幕使用 inspect_screen。需要结构时可用 outline_only=true。
 - 需要表达流程、分层、时序或结构关系时，用 mermaid 代码围栏画图，不要用 ASCII 框图。节点文字过长时用 <br/> 换行。
 """
 
@@ -234,6 +234,8 @@ _LIGHT_TOOL_NAMES = frozenset({
     "get_app_state", "get_app_config", "open_view", "open_workspace_file",
     "open_settings_tab", "open_autonomy_panel",
     "remember", "recall", "consult_world",
+    "read_image",
+    "capture_screen", "inspect_screen",
     "shell_exec", "python_repl",
     "solve_with_z3", "start_z3_job", "check_job", "kill_job",
 })
@@ -315,6 +317,19 @@ def _build_capability_guidance(tools: list) -> str:
             )
         else:
             lines.append("- **工作区文件**：定位并读取必要范围；当前只读或能力受限时不要声称已修改。")
+
+    if "read_image" in names:
+        lines.append(
+            "- **图片与视觉**：遇到图片文件（.png, .jpg, .webp 等）或用户要求查看/分析图片时，"
+            "使用 read_image 进行视觉识别，不要尝试用 read_file 读取二进制图片。"
+        )
+
+    if {"inspect_screen", "capture_screen"} & names:
+        lines.append(
+            "- **屏幕感知与截图**：需要查看外部桌面、IDE 代码、终端报错、浏览器或其他软件时，"
+            "使用 inspect_screen(target='desktop')，会自动将本窗口避让后再截取；"
+            "仅当明确要求检查智能体自身 UI、当前渲染效果或聊天界面时，才传 target='app'。"
+        )
 
     if {"get_app_state", "get_app_config", "open_workspace_file", "open_settings_tab", "open_view"} & names:
         parts = [
@@ -2335,7 +2350,7 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
                         if grant_error:
                             output = grant_error
                         else:
-                            output = fn.invoke(tc["args"]) if fn else f"未知工具: {tc['name']}"
+                            output = await fn.ainvoke(tc["args"]) if fn else f"未知工具: {tc['name']}"
                 except Exception as exc:
                     execution_error = exc
                     output = f"工具执行错误: {exc}"

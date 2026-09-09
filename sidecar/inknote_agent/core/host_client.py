@@ -591,3 +591,9 @@ def delete_rows(
             "row_ids": row_ids,
         },
     )
+
+
+def set_app_window_visibility(visible: bool) -> dict[str, Any]:
+    """通过 Rust Host API 控制主窗口显示与隐藏。"""
+    return _post("/app/window/visibility", {"visible": visible})
+

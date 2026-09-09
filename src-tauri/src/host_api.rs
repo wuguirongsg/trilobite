@@ -477,6 +477,33 @@ async fn require_host_token(
     Ok(next.run(request).await)
 }
 
+#[derive(Debug, Deserialize)]
+struct WindowVisibilityRequest {
+    visible: bool,
+}
+
+#[derive(Debug, Serialize)]
+struct WindowVisibilityResponse {
+    ok: bool,
+}
+
+async fn set_window_visibility(
+    State(host): State<HostState>,
+    Json(req): Json<WindowVisibilityRequest>,
+) -> Result<Json<WindowVisibilityResponse>, (StatusCode, String)> {
+    if let Some(w) = host.app.get_webview_window("main") {
+        let res = if req.visible {
+            w.show().and_then(|_| w.set_focus())
+        } else {
+            w.hide()
+        };
+        if let Err(e) = res {
+            return Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string()));
+        }
+    }
+    Ok(Json(WindowVisibilityResponse { ok: true }))
+}
+
 /// 绑定 127.0.0.1:0 启动 host API，返回 `(port, bearer_token)`。
 pub async fn start(app: AppHandle) -> Result<(u16, String), String> {
     let listener = TcpListener::bind("127.0.0.1:0")
@@ -506,6 +533,7 @@ pub async fn start(app: AppHandle) -> Result<(u16, String), String> {
         .route("/workspace/write", post(workspace_write))
         .route("/app/state", get(crate::app_control::state_snapshot))
         .route("/app/config", get(crate::app_control::app_config_snapshot))
+        .route("/app/window/visibility", post(set_window_visibility))
         .route("/app/actions", post(crate::app_control::submit_action))
         .route(
             "/app/actions/:action_id",

@@ -54,6 +54,8 @@ from inknote_agent.tools.documents import (
 )
 from inknote_agent.tools.database import DATABASE_TOOLS  # re-export for research_agent
 from inknote_agent.tools.files import edit_file, list_dir, read_file, search_files, write_file
+from inknote_agent.tools.vision import read_image
+from inknote_agent.tools.device_capture import capture_screen, inspect_screen
 from inknote_agent.tools.app_control import (
     get_app_config,
     get_app_state,
@@ -94,6 +96,7 @@ ALWAYS_ON_EXTRA: list[BaseTool] = [
     read_excel,
     read_pptx,
     read_text,
+    read_image,
     # 网络搜索
     web_search,
     search_arxiv,
@@ -113,6 +116,8 @@ ALWAYS_ON_EXTRA: list[BaseTool] = [
     curl_fetch,
     wget_download,
     playwright_interact,
+    capture_screen,
+    inspect_screen,
 ]
 
 # 需要用户实时授权的工具名集合（research_agent 根据此集合决定是否弹授权窗）
@@ -121,6 +126,8 @@ AUTH_REQUIRED_TOOLS: frozenset[str] = frozenset({
     "curl_fetch",
     "wget_download",
     "playwright_interact",
+    "capture_screen",
+    "inspect_screen",
 })
 
 # 高权限工具集合（供审计/日志使用）
@@ -129,6 +136,8 @@ HIGH_PRIVILEGE: frozenset[str] = frozenset({
     "shell_exec_global",
     "python_repl",
     "start_python_job",
+    "capture_screen",
+    "inspect_screen",
 })
 
 # 可选工具（legacy，已基本被 always-on 工具取代）

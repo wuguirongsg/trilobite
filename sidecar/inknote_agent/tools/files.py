@@ -97,7 +97,7 @@ def read_file(
     """读取 Vault 内 UTF-8 文本。默认分段 offset/limit（默认 8000，上限 12000）。
 
     长文看 has_more / next_offset。outline_only 仅对 Markdown 返回标题大纲。
-    超大或非 UTF-8 请改用 read_pdf / read_word / read_excel / read_pptx。
+    超大或非 UTF-8 请改用 read_pdf / read_word / read_excel / read_pptx，图片请改用 read_image。
     """
     try:
         target = _safe(path)
@@ -114,6 +114,8 @@ def read_file(
         try:
             text = raw.decode("utf-8")
         except UnicodeDecodeError:
+            if target.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}:
+                return "not utf-8：检测到图片文件，请改用 read_image 视觉工具进行识别"
             return "not utf-8：请改用 read_pdf / read_word 等文档工具"
         if outline_only:
             if _is_text_name(target.name) and target.suffix.lower() in {".md", ".markdown"}:
