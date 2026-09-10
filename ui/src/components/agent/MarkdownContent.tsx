@@ -43,8 +43,17 @@ async function resolveLocalImageUrls(srcs: string[]): Promise<Map<string, string
   return resolved;
 }
 
+function parseMarkdown(markdown: string): string {
+  if (!markdown) return "";
+  try {
+    return marked.parse(markdown) as string;
+  } catch {
+    return markdown;
+  }
+}
+
 function MarkdownHtml({ markdown }: { markdown: string }) {
-  const [html, setHtml] = useState("");
+  const [html, setHtml] = useState(() => parseMarkdown(markdown));
 
   useEffect(() => {
     let cancelled = false;
@@ -53,14 +62,7 @@ function MarkdownHtml({ markdown }: { markdown: string }) {
       return;
     }
 
-    let raw: string;
-    try {
-      raw = marked.parse(markdown) as string;
-    } catch {
-      setHtml(markdown);
-      return;
-    }
-
+    const raw = parseMarkdown(markdown);
     const localSrcs = collectLocalImageSrcs(raw);
     setHtml(raw);
     if (localSrcs.length === 0) {

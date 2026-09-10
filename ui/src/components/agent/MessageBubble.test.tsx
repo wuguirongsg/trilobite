@@ -235,3 +235,102 @@ describe("MessageBubble mermaid", () => {
     expect(html).not.toContain("```mermaid");
   });
 });
+
+describe("MessageBubble timeline", () => {
+  const planSnapshot = (completed: boolean) => ({
+    id: "plan-1",
+    title: "调研方案",
+    goal: "写对比",
+    rationale: "",
+    mode: "mixed" as const,
+    status: completed ? "completed" as const : "ready" as const,
+    context_scope: {},
+    steps: [
+      {
+        id: "s1",
+        index: 1,
+        title: "检索资料",
+        description: "搜索来源",
+        status: completed ? "completed" as const : "pending" as const,
+        artifact_refs: [],
+        created_at: 1,
+        updated_at: 1,
+      },
+    ],
+    artifacts: [],
+    created_at: 1,
+    updated_at: 1,
+  });
+
+  it("renders thought then tool then later thought then plan then text in block order", () => {
+    const html = renderToStaticMarkup(
+      <MessageBubble
+        msg={{
+          role: "assistant",
+          content: "最终结论",
+          thought: "旧字段不应单独成块",
+          toolCalls: [{ name: "list_dir", input: {}, output: "[]", status: "done" }],
+          blocks: [
+            { type: "thought", text: "先看目录" },
+            { type: "tool", tool: { name: "list_dir", input: { path: "." }, output: "[]", status: "done" } },
+            { type: "thought", text: "可以建计划了" },
+            { type: "tool", tool: { name: "create_plan", input: {}, output: '{"plan_id":"plan-1"}', status: "done" } },
+            { type: "plan", planId: "plan-1", snapshot: planSnapshot(false) },
+            { type: "text", text: "请确认后开始" },
+          ],
+        }}
+      />,
+    );
+    const thought1 = html.indexOf("先看目录");
+    const tool = html.indexOf("list_dir");
+    const thought2 = html.indexOf("可以建计划了");
+    const plan = html.indexOf("调研方案");
+    const text = html.indexOf("请确认后开始");
+    expect(thought1).toBeGreaterThan(-1);
+    expect(tool).toBeGreaterThan(thought1);
+    expect(thought2).toBeGreaterThan(tool);
+    expect(plan).toBeGreaterThan(thought2);
+    expect(text).toBeGreaterThan(plan);
+    expect(html).not.toContain("旧字段不应单独成块");
+    expect(html).toContain("回复确认后开始");
+    expect(html).not.toContain("create_plan");
+  });
+
+  it("freezes earlier plan snapshots when a later snapshot is complete", () => {
+    const html = renderToStaticMarkup(
+      <MessageBubble
+        msg={{
+          role: "assistant",
+          content: "",
+          blocks: [
+            { type: "plan", planId: "plan-1", snapshot: planSnapshot(false) },
+            { type: "plan", planId: "plan-1", snapshot: planSnapshot(true) },
+          ],
+        }}
+      />,
+    );
+    expect(html).toContain("检索资料");
+    expect((html.match(/调研方案/g) ?? []).length).toBe(2);
+    expect(html).toContain("0/1");
+    expect(html).toContain("1/1");
+  });
+
+  it("keeps the bucket layout when blocks are missing", () => {
+    const html = renderToStaticMarkup(
+      <MessageBubble
+        msg={{
+          role: "assistant",
+          content: "正文",
+          thought: "分桶思考",
+          toolCalls: [{ name: "read_file", input: { path: "a.md" }, output: "x", status: "done" }],
+        }}
+      />,
+    );
+    const tool = html.indexOf("read_file");
+    const thought = html.indexOf("分桶思考");
+    const text = html.indexOf("正文");
+    expect(tool).toBeGreaterThan(-1);
+    expect(thought).toBeGreaterThan(tool);
+    expect(text).toBeGreaterThan(thought);
+  });
+});

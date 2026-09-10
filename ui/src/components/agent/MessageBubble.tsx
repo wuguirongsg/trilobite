@@ -3,10 +3,11 @@ import { useEffect, useState } from "react";
 import { useNoteStore } from "../../stores/noteStore";
 import { AttachmentChip } from "./AttachmentChip";
 import { MarkdownContent } from "./MarkdownContent";
-import { PlanCard } from "./PlanCard";
+import { PlanCard, PlanChecklist } from "./PlanCard";
 import { NoteOperationCard } from "./NoteOperationCard";
 import { ToolCallBlock } from "./ToolCallBlock";
 import { DeepAnalysisCard } from "./DeepAnalysisCard";
+import { shouldRenderToolBlock } from "./streamBlocks";
 import type { Message, ToolCall, WorldGrounding } from "./types";
 
 function tryParsePlanId(output: string): string | null {
@@ -50,11 +51,11 @@ function ThoughtBlock({ thought, streaming }: { thought: string; streaming?: boo
           {open ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
         </div>
       </button>
-      {open && (
-        <div className="px-3 pb-2 text-[11px] leading-relaxed whitespace-pre-wrap max-h-48 overflow-y-auto border-t border-outline-variant/20 pt-1 text-on-surface/80 font-mono cyber-scrollbar">
-          {thought}
-        </div>
-      )}
+      <div
+        className={`px-3 pb-2 text-[11px] leading-relaxed whitespace-pre-wrap max-h-48 overflow-y-auto border-t border-outline-variant/20 pt-1 text-on-surface/80 font-mono cyber-scrollbar ${open ? "" : "hidden"}`}
+      >
+        {thought}
+      </div>
     </div>
   );
 }
@@ -173,6 +174,68 @@ export function MessageBubble({ msg }: { msg: Message }) {
     return (
       <div className="flex flex-col items-start w-full">
         <PlanCard planId={msg.planId} />
+      </div>
+    );
+  }
+
+  if (!isUser && !isPlan && msg.blocks && msg.blocks.length > 0) {
+    return (
+      <div className="flex flex-col gap-2 w-full items-start">
+        {hasDeepAnalysis && (
+          <div className="w-full space-y-2">
+            {msg.deepAnalysis!.map((run) => <DeepAnalysisCard key={run.runId} run={run} />)}
+          </div>
+        )}
+        {msg.inference && (
+          <div
+            className="flex items-center justify-between px-1 py-0.5 text-on-surface-variant/60 text-[10px] font-mono w-full"
+            title={msg.inference.warnings.join("\n") || `${msg.inference.provider} · ${msg.inference.model}`}
+          >
+            <div className="flex items-center gap-1.5 text-secondary">
+              <Brain size={12} className="text-secondary" />
+              <span>推理：{msg.inference.effective_effort}</span>
+              {inferenceFellBack && <span className="text-amber-500">· 已回退</span>}
+              {!inferenceFellBack && msg.inference.warnings.length > 0 && (
+                <span className="text-amber-500">· 参数提示</span>
+              )}
+            </div>
+          </div>
+        )}
+        {hasWorldGrounding && (
+          <WorldGroundingBlock grounding={msg.worldGrounding!} />
+        )}
+        {msg.blocks.map((block, i) => {
+          if (block.type === "thought") {
+            const live = Boolean(msg.streaming) && i === msg.blocks!.length - 1;
+            return <ThoughtBlock key={i} thought={block.text} streaming={live} />;
+          }
+          if (block.type === "tool") {
+            if (!shouldRenderToolBlock(msg.blocks!, i)) return null;
+            if (block.tool.name === "run_deep_analysis" && hasDeepAnalysis) return null;
+            if ((block.tool.name === "analyze_note" || block.tool.name === "transform_note") && block.tool.status === "done" && block.tool.output) {
+              const operationId = tryParseNoteOperationId(block.tool.output);
+              if (operationId) return <NoteOperationCard key={i} operationId={operationId} />;
+            }
+            return <ToolCallBlock key={i} tc={block.tool} />;
+          }
+          if (block.type === "plan") {
+            return <PlanChecklist key={i} plan={block.snapshot} />;
+          }
+          if (block.type === "reflection") {
+            return <ReflectionBlock key={i} reflection={block.text} />;
+          }
+          if (block.type === "text") {
+            return (
+              <div
+                key={i}
+                className="relative leading-relaxed w-full bg-surface border border-outline-variant/40 rounded-lg p-3.5 sm:p-4 text-on-surface text-xs sm:text-[13px] shadow-sm chamfer-tr overflow-hidden"
+              >
+                <MarkdownContent content={block.text} streaming={Boolean(msg.streaming) && i === msg.blocks!.length - 1} />
+              </div>
+            );
+          }
+          return null;
+        })}
       </div>
     );
   }
