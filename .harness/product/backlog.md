@@ -14,6 +14,7 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-09-10] [用户·架构提案] 评估只发布预编译 Rust Host/Supervisor，UI 与 Python sidecar 保留为可演进源码：Python 解释运行，UI 由受管 Node/Vite 即时转译或按代际快速构建，从而避免 UI/sidecar 变更触发 Rust 重编译；详见 `.harness/registry/decisions/2026-09-10-source-driven-ui-sidecar-runtime.md`。
 - [2026-09-10] [用户·架构提案] 建立智能体动态工作流运行时：Agent 按目标生成声明式 WorkflowSpec，流程可混合 Agent、注册工具、外部 API、受限代码和持久化人工任务，并支持手动/定时/事件触发、跨重启恢复、版本、预算与审计；短剧和电商维护作为领域工作流。详见 `.harness/registry/decisions/2026-09-10-dynamic-agent-workflow-runtime.md`。
 - [2026-09-10] [用户] 评估将现有媒体工具与自主闭环扩展为 AI 短剧生产智能体；不仅接入视频生成 Provider，还需设计剧本/分镜、角色与场景一致性、异步任务编排、配音口型字幕、成片合成、质量评估、预算和人工审批闭环。
 - [2026-09-09] [用户] 评估接入 SeedRealtime 类原生音视频全双工模型，将持续摄像头/麦克风感知作为 physical 通道接入情境图，并经既有受监督动作协议驱动智能体工作；正式排期前需确认第三方 API、实时会话协议、隐私留存、成本与区域可用性。
@@ -36,6 +37,7 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 已知约束与坑
 
+- [2026-09-10] React/TypeScript UI 不能像 Python 一样由 WebView 直接解释源码；源码运行模式仍需要 Node/Vite 转译，或在切换代际前执行 UI-only build。 — “只编译 Rust”可以避免 Cargo 重编译，但不能消除前端构建/runtime 依赖。
 - [2026-09-09] SeedRealtime 尚未向开发者开放实时音视频模型 API，官方建议以 RTC + 视觉抽帧 + Seed LLM + 工具调用替代。 — 当前不能把 SeedRealtime 作为可调用 Provider，实时物理感知层必须保持供应商可替换，并允许级联与原生全双工两种实现。
 - [2026-09-08] 普通 `pnpm build` 不是可分发的开箱即用构建：release 编译必须提供运行时清单公钥，且仓库内 `resources/sidecar` / `resources/runtime` 默认只有占位文件；完整构建还需签名私钥并通过 `scripts/build-local-release.py` 生成 bundled CPython、sidecar 与 Chromium。 — 避免把能编译 Tauri 外壳误判为可脱离开发环境运行的完整 Agent。
 - [2026-09-08] 全文与语义索引是项目级可重建投影，分别放在 `projects/{id}/retrieval/lexical-v1` 与 `vector-v2`；语义索引仅收录自然语言文档，源码/配置由全文与代码工具处理。不得迁移旧索引，路径必须使用工作区相对路径并排除隐私/生成目录。 — 通用文本 embedding 不适合无结构地向量化整个代码仓库，且权威文件与派生索引必须分离。
