@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-10 16:21] FIX 修复 source runtime 从仓库根启动导致 Tailwind 未扫描 UI 源码、布局 utility 缺失的问题
+
 [2026-09-10 16:14] FIX source runtime 启动器兼容 pnpm 透传的独立 `--` 参数分隔符
 
 [2026-09-10 16:01] DONE 完成隔离 source runtime Phase 0：Rust-only Host、随机 UI 端口、源码 sidecar 与独立数据目录 → sessions/2026-09-10-1601.md
