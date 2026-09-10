@@ -85,4 +85,25 @@ describe("toSidecarChatHistory", () => {
     expect(JSON.stringify(history)).not.toContain("原始阶段思考");
     expect(JSON.stringify(history)).not.toContain("内部模型过程");
   });
+
+  it("does not send blocks or toolCalls to the sidecar", () => {
+    const messages: Message[] = [
+      { role: "user", content: "开始" },
+      {
+        role: "assistant",
+        content: "请确认",
+        thought: "先建计划",
+        toolCalls: [{ name: "create_plan", input: {}, output: "{}", status: "done" }],
+        blocks: [
+          { type: "thought", text: "先建计划" },
+          { type: "text", text: "请确认" },
+        ],
+      },
+    ];
+    const history = toSidecarChatHistory(messages);
+    expect(history[1]).not.toHaveProperty("blocks");
+    expect(history[1]).not.toHaveProperty("toolCalls");
+    expect(history[1].content).toBe("请确认");
+    expect(history[1].thought).toBe("先建计划");
+  });
 });
