@@ -11,7 +11,6 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
-from inknote_agent.agents.ingest_agent import run_ingest
 from inknote_agent.agents.research_agent import generate_chat_title, run_chat
 from inknote_agent.autonomy import PerceptEvent, get_autonomy_runtime
 from inknote_agent.autonomy.scheduler import AutonomyScheduler
@@ -28,7 +27,6 @@ from inknote_agent.core.models import (
     EpubImportRequest,
     IndexDocumentRequest,
     IndexNoteRequest,
-    IngestRequest,
     LatexExportRequest,
 )
 from inknote_agent.core.run_cancellation import cancelable_stream, run_cancellation_registry
@@ -367,18 +365,6 @@ async def llm_capabilities(
         provider or settings.inknote_llm_provider,
         model or settings.inknote_llm_model,
     ).as_dict()
-
-
-# ── 采集 ──────────────────────────────────────────────────────────────────────
-
-@app.post("/ingest")
-async def ingest(req: IngestRequest) -> StreamingResponse:
-    """触发 URL/文件采集任务，SSE 流式返回进度与结果。
-
-    调用时机：用户在采集面板提交链接或文件路径，Rust 转发到此接口。
-    流事件格式：{"type": "progress"|"result"|"error", ...}
-    """
-    return StreamingResponse(run_ingest(req), media_type="text/event-stream", headers=_SSE_HEADERS)
 
 
 # ── 对话 ──────────────────────────────────────────────────────────────────────

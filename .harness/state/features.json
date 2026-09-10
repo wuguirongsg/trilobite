@@ -196,7 +196,7 @@
       "description": "删除文章采集链：commands/agent.rs、lib 注册、ui ingestUrl、inknote-ingestion 与 inknote-agent 两个 crate 及 Cargo 依赖",
       "acceptance": "全仓无 ingest_url/inknote_ingestion/inknote_agent/build_note_from_raw 引用；cargo 与 UI 构建通过；/chat、工作区写文件、sidecar 重启正常",
       "depends_on": [],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-legacy-handwriting-graph-removal",

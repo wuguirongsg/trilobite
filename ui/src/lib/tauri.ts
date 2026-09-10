@@ -46,10 +46,6 @@ import type {
   UpdateWhiteboardInput,
 } from "../types";
 
-export interface IngestOptions {
-  folder?: string;
-}
-
 export interface ActiveLlm {
   provider: string;
   model: string;
@@ -340,9 +336,6 @@ export const api = {
       autoPushIntervalMinutes: params.autoPushIntervalMinutes,
       sshKeyPath: params.sshKeyPath,
     }),
-
-  ingestUrl: (url: string, options?: IngestOptions) =>
-    invoke<Note>("ingest_url", { url, options }),
 
   hasApiKey: (provider: string) =>
     invoke<boolean>("has_api_key", { provider }),

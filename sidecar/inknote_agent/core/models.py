@@ -70,24 +70,6 @@ class ChatTitleResponse(BaseModel):
     title: str
 
 
-class IngestOptions(BaseModel):
-    use_playwright: bool = False
-    language: str = "zh"
-    mode: Literal["summarize", "preserve"] = "summarize"
-
-
-class IngestRequest(BaseModel):
-    source_type: Literal["url", "file"]
-    source: str
-    options: IngestOptions = Field(default_factory=IngestOptions)
-
-
-class LLMSummary(BaseModel):
-    title: str
-    summary: str
-    body_markdown: str
-
-
 class IndexNoteRequest(BaseModel):
     note_id: str
     title: str
@@ -102,14 +84,6 @@ class IndexDocumentRequest(BaseModel):
 
 class DeleteIndexedDocumentRequest(BaseModel):
     path: str
-
-
-class NoteDraft(BaseModel):
-    title: str
-    summary: str
-    body: str           # 完整 Markdown（front matter + 正文），供调试
-    body_markdown: str  # 纯正文 Markdown，前端用于组装 NoteInput
-    source: str
 
 
 class EpubImportRequest(BaseModel):

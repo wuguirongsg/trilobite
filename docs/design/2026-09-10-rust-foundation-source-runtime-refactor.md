@@ -30,8 +30,8 @@
 | `src-tauri/src` | 24,900 | Tauri 适配、进程管理、运行时下载、数据库和旧笔记命令混在一起，过重 |
 | `inknote-core` | 520 | 同时承载通用配置和旧 Note 模型，应拆分 |
 | `inknote-storage` | 2,100 | 文件、Git、加密、全文索引仍被 Host 使用，不应直接删除 |
-| `inknote-ingestion` | 540 | 只服务遗留 `ingest_url` 路径，迁移后可删除 |
-| `inknote-agent` | 60 | 只是采集内容转 Note 的遗留 formatter，迁移后可删除 |
+| `inknote-ingestion` | 540 | 只服务遗留 `ingest_url` 路径；Phase 3 已删除 |
+| `inknote-agent` | 60 | 只是采集内容转 Note 的遗留 formatter；Phase 3 已删除 |
 
 多个 library crate 最终仍静态链接成一个 Rust 可执行文件，不会增加用户安装项。把它们全部并入 `src-tauri` 只会扩大重编译范围、削弱无 UI 单测和不可变边界，因此不删除 `crates/`；应重命名并重画职责。
 
@@ -107,7 +107,7 @@ crates/trilobite-legacy/    尚未迁走的 Note/采集兼容代码；最终删�
 ### Phase 3：Rust 包边界迁移（planned）
 
 - 先创建 runtime/protocol/capability 接口，再逐模块搬迁，避免一次性大改；
-- `inknote-agent` 与 `inknote-ingestion` 在 `ingest_url` 替代入口完成后删除；
+- `inknote-agent` 与 `inknote-ingestion` 在 `ingest_url` 替代入口完成后删除（Phase 3 已完成）；
 - `inknote-core` 的配置模型进入 protocol/runtime，Note 模型进入 legacy；
 - `inknote-storage` 中仍通用的文件、Git、加密与搜索能力迁入 capability；
 - 最后让 `src-tauri` 只保留平台适配和 command wiring。

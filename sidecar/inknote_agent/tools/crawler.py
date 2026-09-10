@@ -58,7 +58,7 @@ def fetch_webpage(url: str, use_stealth: bool = False) -> str:
 
 
 def fetch_page_excerpt(url: str, max_chars: int = 800) -> tuple[str, str]:
-    """Reuse the ingest crawler without assembling a NoteDraft."""
+    """Fetch a page and return a short excerpt for world observation."""
     title, markdown = _fetch_with_scrapling(url)
     text = (markdown or "").strip()
     return (title or "").strip(), text[: max(80, int(max_chars))]

@@ -732,7 +732,6 @@ pub fn run() {
             commands::git::git_log,
             commands::git::git_set_cred,
             commands::git::git_get_cred_kind,
-            commands::agent::ingest_url,
             commands::config::set_api_key,
             commands::config::delete_api_key,
             commands::config::get_config,

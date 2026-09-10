@@ -3,8 +3,6 @@ members = [
     "src-tauri",
     "crates/inknote-core",
     "crates/inknote-storage",
-    "crates/inknote-ingestion",
-    "crates/inknote-agent",
 ]
 resolver = "2"
 
@@ -19,5 +17,3 @@ chrono      = { version = "0.4", features = ["serde"] }
 
 inknote-core      = { path = "crates/inknote-core" }
 inknote-storage   = { path = "crates/inknote-storage" }
-inknote-ingestion = { path = "crates/inknote-ingestion" }
-inknote-agent     = { path = "crates/inknote-agent" }
