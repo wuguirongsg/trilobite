@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
-use inknote_core::config::{ImageGenerationConfig, LlmProfile, VisionConfig};
-use inknote_core::{AppConfig, SearchConfig};
+use trilobite_runtime::config::{ImageGenerationConfig, LlmProfile, VisionConfig};
+use trilobite_runtime::{AppConfig, SearchConfig};
 use tauri::State;
 
 use crate::keychain;
@@ -99,7 +99,7 @@ pub fn set_active_llm(
                 base_url: cfg.llm.base_url.clone(),
                 reasoning_effort: reasoning_effort
                     .clone()
-                    .unwrap_or_else(inknote_core::config::default_reasoning_effort),
+                    .unwrap_or_else(trilobite_runtime::config::default_reasoning_effort),
                 max_output_tokens,
                 temperature,
             },
@@ -126,7 +126,7 @@ pub fn get_active_llm(state: State<'_, AppState>) -> ActiveLlm {
         base_url: cfg.llm.base_url.clone(),
         reasoning_effort: profile
             .map(|value| value.reasoning_effort.clone())
-            .unwrap_or_else(inknote_core::config::default_reasoning_effort),
+            .unwrap_or_else(trilobite_runtime::config::default_reasoning_effort),
         max_output_tokens: profile.and_then(|value| value.max_output_tokens),
         temperature: profile.and_then(|value| value.temperature),
     }
@@ -154,7 +154,7 @@ pub fn save_llm_profile(
                 model,
                 base_url: base_url.filter(|s| !s.is_empty()),
                 reasoning_effort: reasoning_effort
-                    .unwrap_or_else(inknote_core::config::default_reasoning_effort),
+                    .unwrap_or_else(trilobite_runtime::config::default_reasoning_effort),
                 max_output_tokens,
                 temperature,
             },

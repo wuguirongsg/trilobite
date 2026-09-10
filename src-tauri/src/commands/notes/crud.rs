@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use chrono::Utc;
-use inknote_core::{FrontMatter, Note, NoteMetadata};
+use trilobite_legacy::{FrontMatter, Note, NoteMetadata};
 use trilobite_capability::encrypt_with_raw_key;
 use serde::{Deserialize, Serialize};
 use tauri::State;

@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Utc};
-use inknote_core::{FrontMatter, Note, NoteMetadata, TrashNote};
+use crate::note::{FrontMatter, Note, NoteMetadata, TrashNote};
 use walkdir::WalkDir;
 
 use crate::error::{Result, StorageError};

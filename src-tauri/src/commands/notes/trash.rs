@@ -1,4 +1,4 @@
-use inknote_core::{NoteMetadata, TrashNote};
+use trilobite_legacy::{NoteMetadata, TrashNote};
 use tauri::State;
 
 use crate::state::AppState;

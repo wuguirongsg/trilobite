@@ -1,10 +1,9 @@
 [package]
-name    = "inknote-storage"
+name    = "trilobite-legacy"
 version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-inknote-core = { workspace = true }
 serde        = { workspace = true }
 thiserror    = { workspace = true }
 tracing      = { workspace = true }

@@ -9,7 +9,7 @@ use crate::state::AppState;
 
 // ── Markdown 渲染 ────────────────────────────────────────────────────────────
 
-fn render_md_export(note: &inknote_core::Note) -> String {
+fn render_md_export(note: &trilobite_legacy::Note) -> String {
     let mut fm = note.front_matter.clone();
     fm.blocknote_content = None;
     fm.trash_original_id = None;
@@ -34,7 +34,7 @@ fn comrak_options() -> comrak::Options<'static> {
     options
 }
 
-fn render_html_body(note: &inknote_core::Note, preprocessed_body: Option<&str>) -> String {
+fn render_html_body(note: &trilobite_legacy::Note, preprocessed_body: Option<&str>) -> String {
     let preprocessed = match preprocessed_body {
         Some(body) => body.to_string(),
         None => note.body.replace(
@@ -45,13 +45,13 @@ fn render_html_body(note: &inknote_core::Note, preprocessed_body: Option<&str>) 
     comrak::markdown_to_html(&preprocessed, &comrak_options())
 }
 
-fn render_html_export(note: &inknote_core::Note, preprocessed_body: Option<&str>) -> String {
+fn render_html_export(note: &trilobite_legacy::Note, preprocessed_body: Option<&str>) -> String {
     let html_body = render_html_body(note, preprocessed_body);
     let title = html_escape(&note.front_matter.title);
     html_page_template(&title, &html_body, true)
 }
 
-fn render_print_html_export(note: &inknote_core::Note, preprocessed_body: Option<&str>) -> String {
+fn render_print_html_export(note: &trilobite_legacy::Note, preprocessed_body: Option<&str>) -> String {
     let html_body = render_html_body(note, preprocessed_body);
     let title = html_escape(&note.front_matter.title);
     let print_button = r#"<div class="no-print print-actions">
@@ -357,7 +357,7 @@ fn extract_html_image_sources(html: &str) -> Vec<String> {
 }
 
 fn build_docx_bytes(
-    note: &inknote_core::Note,
+    note: &trilobite_legacy::Note,
     body: &str,
     note_dir: &Path,
     vault_root: &Path,
@@ -620,9 +620,9 @@ fn sanitize_filename(name: &str) -> String {
 }
 
 fn load_notes_in_folder(
-    fs: &inknote_storage::FsStorage,
+    fs: &trilobite_legacy::FsStorage,
     folder_path: &str,
-) -> Result<Vec<inknote_core::Note>, String> {
+) -> Result<Vec<trilobite_legacy::Note>, String> {
     let folder = if folder_path.is_empty() {
         None
     } else {
@@ -1064,10 +1064,10 @@ mod tests {
             "普通图片：![本地](local.png)\n\n<div class=\"diagram-image\"><img src=\"{data_uri}\" alt=\"Diagram\"></div>"
         );
         let now = Utc::now();
-        let note = inknote_core::Note {
+        let note = trilobite_legacy::Note {
             id: "notes/test.md".into(),
             path: note_dir.join("test.md"),
-            front_matter: inknote_core::FrontMatter {
+            front_matter: trilobite_legacy::FrontMatter {
                 title: "图片导出测试".into(),
                 ..Default::default()
             },

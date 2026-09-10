@@ -2,8 +2,8 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, RwLock};
 
-use inknote_core::AppConfig;
-use inknote_storage::FsStorage;
+use trilobite_legacy::FsStorage;
+use trilobite_runtime::AppConfig;
 use trilobite_capability::{GitStorage, SearchIndex};
 
 use crate::generation::GenerationPointer;

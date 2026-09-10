@@ -1,6 +1,6 @@
 //! 本地 llama.cpp 生命周期的窄 Tauri 接口。
 
-use inknote_core::config::LlmProfile;
+use trilobite_runtime::config::LlmProfile;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::local_ai::LocalAiStatus;
@@ -80,7 +80,7 @@ async fn activate_local_ai(state: &AppState, status: &LocalAiStatus) -> Result<(
             LlmProfile {
                 model: alias.to_string(),
                 base_url: Some(base_url.to_string()),
-                reasoning_effort: inknote_core::config::default_reasoning_effort(),
+                reasoning_effort: trilobite_runtime::config::default_reasoning_effort(),
                 max_output_tokens: None,
                 temperature: None,
             },

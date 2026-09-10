@@ -1,11 +1,10 @@
 [workspace]
 members = [
     "src-tauri",
-    "crates/inknote-core",
-    "crates/inknote-storage",
     "crates/trilobite-protocol",
     "crates/trilobite-runtime",
     "crates/trilobite-capability",
+    "crates/trilobite-legacy",
 ]
 resolver = "2"
 
@@ -18,8 +17,7 @@ thiserror   = "2"
 tracing     = "0.1"
 chrono      = { version = "0.4", features = ["serde"] }
 
-inknote-core      = { path = "crates/inknote-core" }
-inknote-storage   = { path = "crates/inknote-storage" }
 trilobite-protocol = { path = "crates/trilobite-protocol" }
 trilobite-runtime  = { path = "crates/trilobite-runtime" }
 trilobite-capability = { path = "crates/trilobite-capability" }
+trilobite-legacy   = { path = "crates/trilobite-legacy" }

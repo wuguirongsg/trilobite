@@ -2678,29 +2678,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "inknote-core"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "serde",
- "serde_json",
- "thiserror 2.0.18",
-]
-
-[[package]]
-name = "inknote-storage"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "inknote-core",
- "serde",
- "serde_yaml",
- "thiserror 2.0.18",
- "tracing",
- "walkdir",
-]
-
-[[package]]
 name = "inknote-tauri"
 version = "0.1.0"
 dependencies = [
@@ -2714,8 +2691,6 @@ dependencies = [
  "encoding_rs",
  "flate2",
  "image",
- "inknote-core",
- "inknote-storage",
  "keyring",
  "libc",
  "objc2",
@@ -2738,6 +2713,7 @@ dependencies = [
  "tokio",
  "tracing",
  "trilobite-capability",
+ "trilobite-legacy",
  "trilobite-protocol",
  "trilobite-runtime",
  "uuid",
@@ -6758,6 +6734,18 @@ dependencies = [
  "tracing",
  "walkdir",
  "zip 2.4.2",
+]
+
+[[package]]
+name = "trilobite-legacy"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "serde",
+ "serde_yaml",
+ "thiserror 2.0.18",
+ "tracing",
+ "walkdir",
 ]
 
 [[package]]

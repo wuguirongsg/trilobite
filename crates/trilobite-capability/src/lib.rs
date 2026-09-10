@@ -1,7 +1,7 @@
 //! Trilobite 底层能力边界：文件、Git、加密、搜索与文档预览。
 //!
 //! 这里只承载与产品域无关的通用实现；Tauri command 只做参数反序列化与 wiring。
-//! Note CRUD 及其存储仍留在 `inknote-storage` / `src-tauri`，后续迁入 legacy。
+//! Note 域模型与存储位于 `trilobite-legacy`，Host 配置位于 `trilobite-runtime`。
 
 pub mod encryption;
 pub mod error;

@@ -1,7 +1,7 @@
 use std::path::{Component, Path, PathBuf};
 
 use chrono::Utc;
-use inknote_core::{AnnotationStatus, NoteAnnotation};
+use trilobite_legacy::{AnnotationStatus, NoteAnnotation};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 

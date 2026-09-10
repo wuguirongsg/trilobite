@@ -535,7 +535,7 @@ pub async fn app_config_snapshot(
     let active_profile = config.llm_profiles.get(&active_provider);
     let reasoning_effort = active_profile
         .map(|p| p.reasoning_effort.clone())
-        .unwrap_or_else(inknote_core::config::default_reasoning_effort);
+        .unwrap_or_else(trilobite_runtime::config::default_reasoning_effort);
 
     let mut profiles = HashMap::new();
     for (name, p) in &config.llm_profiles {
