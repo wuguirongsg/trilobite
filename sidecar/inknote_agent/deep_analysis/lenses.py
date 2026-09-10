@@ -112,9 +112,10 @@ class Compositor:
             phase.id: set(phase.semantic_hooks) for phase in guide.planning_phases
         }
 
-        # Clone stages for mutation
+        # Clone stages for mutation, resetting lens_requirements so planner hallucinations do not leak
         new_stages: list[PlannedStage] = [
-            stage.model_copy(deep=True) for stage in plan.stages
+            stage.model_copy(update={"lens_requirements": []}, deep=True)
+            for stage in plan.stages
         ]
 
         for spec in lens_specs:

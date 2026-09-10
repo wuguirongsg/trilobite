@@ -38,7 +38,17 @@ _PLANNER_SYSTEM_PROMPT = """你是 InkNote Deep Analysis Planner。
 - 标记为 optional 的方法阶段可以在目标不需要时省略；省略时不在 method_phases 中列出。
 - 纯分析型问题（如"为什么会出现X"、"分析一下Y的原因"）通常可以省略设计干预或最终综合阶段。
 - 只有当目标明确涉及该可选阶段的产出时才保留（如"给出解决方案"需要保留干预设计阶段）。
+- lens_requirements 必须保持为空列表 []；辅助视角由系统在规划后统一编排挂载，严禁在此阶段自行填充。
 """
+
+
+def _clean_plan(plan: AnalysisPlan) -> AnalysisPlan:
+    """Strip any lens_requirements hallucinated by the planner LLM."""
+    cleaned_stages = [
+        stage.model_copy(update={"lens_requirements": []})
+        for stage in plan.stages
+    ]
+    return plan.model_copy(update={"stages": cleaned_stages, "supporting_lenses": []})
 
 
 class DeepAnalysisPlanner:
@@ -120,7 +130,7 @@ class DeepAnalysisPlanner:
                 event_sink=event_sink,
                 plan_pass="initial",
             )
-            return validate_analysis_plan(plan, resolved_guide)
+            return validate_analysis_plan(_clean_plan(plan), resolved_guide)
         except Exception as first_error:
             if isinstance(first_error, StructuredOutputError) and not first_error.retryable:
                 raise
@@ -142,4 +152,4 @@ class DeepAnalysisPlanner:
                 event_sink=event_sink,
                 plan_pass="repair",
             )
-            return validate_analysis_plan(repaired, resolved_guide)
+            return validate_analysis_plan(_clean_plan(repaired), resolved_guide)

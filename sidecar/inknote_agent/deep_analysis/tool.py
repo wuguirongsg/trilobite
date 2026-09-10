@@ -60,11 +60,32 @@ ToolGuidanceProvider = Callable[[], str]
 
 
 class DeepAnalysisToolInput(BaseModel):
-    problem: str = Field(min_length=1, max_length=8000)
-    objective: str = Field(min_length=1, max_length=2000)
-    method: str = Field(default="auto", min_length=1, max_length=80)
-    context_refs: list[str] | None = Field(default=None, max_length=20)
-    supporting_lenses: list[str] | None = Field(default=None, max_length=2)
+    problem: str = Field(
+        min_length=1,
+        max_length=8000,
+        description="待分析的核心问题，应详细描述背景、现象与矛盾点",
+    )
+    objective: str = Field(
+        min_length=1,
+        max_length=2000,
+        description="本次深度分析的具体目标（如：定位反馈回路根因、评估方案可行性等）",
+    )
+    method: str = Field(
+        default="auto",
+        min_length=1,
+        max_length=80,
+        description="主分析方法。可选值：auto（自动推荐）、systems_thinking（系统思考）、first_principles（第一性原理）、critical_thinking（批判性思维）。默认为 auto",
+    )
+    context_refs: list[str] | None = Field(
+        default=None,
+        max_length=20,
+        description="前序检索到的关键背景事实或数据参考列表",
+    )
+    supporting_lenses: list[str] | None = Field(
+        default=None,
+        max_length=2,
+        description="可选辅助视角（最多2个）。可选值：steelman（钢人化反方立场）、premortem（失败预演隐患推演）。仅在确需视角审查时填写，默认不填或为 None",
+    )
 
 
 _deep_analysis_active: ContextVar[bool] = ContextVar(
