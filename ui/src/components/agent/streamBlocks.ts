@@ -121,3 +121,25 @@ export function syncLegacyFields(blocks: StreamBlock[]): {
 export function patchMessageBlocks(message: Message, blocks: StreamBlock[]): Message {
   return { ...message, blocks, ...syncLegacyFields(blocks) };
 }
+
+export function thoughtPreview(text: string, maxLen = 56): string {
+  const compact = text.trim().replace(/\s+/g, " ");
+  if (!compact) return "";
+  const sentenceEnd = compact.search(/[。！？!?]/);
+  const first = sentenceEnd >= 0 ? compact.slice(0, sentenceEnd + 1) : compact;
+  if (first.length <= maxLen) return first;
+  return `${first.slice(0, maxLen).trimEnd()}…`;
+}
+
+export function summarizeToolCalls(tools: { name: string }[]): string {
+  if (tools.length === 0) return "";
+  const counts = new Map<string, number>();
+  for (const tool of tools) {
+    counts.set(tool.name, (counts.get(tool.name) ?? 0) + 1);
+  }
+  const parts = [...counts.entries()].map(([name, count]) =>
+    count > 1 ? `${name} ×${count}` : name,
+  );
+  if (counts.size === 1) return parts[0] ?? "";
+  return `${tools.length} 次工具调用 · ${parts.join(" · ")}`;
+}

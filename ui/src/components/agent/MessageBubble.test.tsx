@@ -333,4 +333,38 @@ describe("MessageBubble timeline", () => {
     expect(thought).toBeGreaterThan(tool);
     expect(text).toBeGreaterThan(thought);
   });
+
+  it("shows a first-sentence preview on collapsed thought headers", () => {
+    const html = renderToStaticMarkup(
+      <MessageBubble
+        msg={{
+          role: "assistant",
+          content: "",
+          blocks: [
+            { type: "thought", text: "先核对工具注册表。然后再读实现。" },
+          ],
+        }}
+      />,
+    );
+    expect(html).toContain("先核对工具注册表。");
+    expect(html).toContain("INTENT_OBSERVATION");
+  });
+
+  it("collapses consecutive tool calls into a counted summary", () => {
+    const html = renderToStaticMarkup(
+      <MessageBubble
+        msg={{
+          role: "assistant",
+          content: "",
+          blocks: [
+            { type: "tool", tool: { name: "read_file", input: { path: "a.md" }, output: "a", status: "done" } },
+            { type: "tool", tool: { name: "read_file", input: { path: "b.md" }, output: "b", status: "done" } },
+            { type: "tool", tool: { name: "read_file", input: { path: "c.md" }, output: "c", status: "done" } },
+          ],
+        }}
+      />,
+    );
+    expect(html).toContain("read_file ×3");
+    expect(html).toContain("3 次");
+  });
 });

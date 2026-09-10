@@ -1,14 +1,14 @@
 import { Brain, CheckCircle2, ChevronDown, ChevronUp, FileText, Globe } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useNoteStore } from "../../stores/noteStore";
 import { AttachmentChip } from "./AttachmentChip";
 import { MarkdownContent } from "./MarkdownContent";
 import { PlanCard, PlanChecklist } from "./PlanCard";
 import { NoteOperationCard } from "./NoteOperationCard";
-import { ToolCallBlock } from "./ToolCallBlock";
+import { ToolCallBlock, ToolCallGroup } from "./ToolCallBlock";
 import { DeepAnalysisCard } from "./DeepAnalysisCard";
-import { shouldRenderToolBlock } from "./streamBlocks";
-import type { Message, ToolCall, WorldGrounding } from "./types";
+import { shouldRenderToolBlock, thoughtPreview } from "./streamBlocks";
+import type { Message, StreamBlock, ToolCall, WorldGrounding } from "./types";
 
 function tryParsePlanId(output: string): string | null {
   try {
@@ -30,6 +30,7 @@ function tryParseNoteOperationId(output: string): string | null {
 
 function ThoughtBlock({ thought, streaming }: { thought: string; streaming?: boolean }) {
   const [open, setOpen] = useState(Boolean(streaming));
+  const preview = thoughtPreview(thought);
 
   useEffect(() => {
     setOpen(Boolean(streaming));
@@ -40,13 +41,18 @@ function ThoughtBlock({ thought, streaming }: { thought: string; streaming?: boo
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="w-full flex items-center justify-between px-3 py-1.5 text-[10px] font-semibold tracking-wider hover:bg-surface-container/60 transition-colors text-secondary cursor-pointer select-none"
+        className="w-full flex items-center justify-between gap-2 px-3 py-1.5 text-[10px] font-semibold tracking-wider hover:bg-surface-container/60 transition-colors text-secondary cursor-pointer select-none"
       >
-        <div className="flex items-center gap-1.5">
-          <span className="w-1.5 h-1.5 rounded-full bg-secondary animate-pulse" />
-          <span>{streaming ? "INTENT_THINKING..." : "INTENT_OBSERVATION"}</span>
+        <div className="flex items-center gap-1.5 min-w-0 flex-1">
+          <span className={`w-1.5 h-1.5 rounded-full bg-secondary shrink-0 ${streaming ? "animate-pulse" : ""}`} />
+          <span className="shrink-0">{streaming ? "INTENT_THINKING..." : "INTENT_OBSERVATION"}</span>
+          {!open && preview && (
+            <span className="min-w-0 flex-1 font-normal tracking-normal text-on-surface/70 truncate text-left">
+              {preview}
+            </span>
+          )}
         </div>
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1 shrink-0">
           <span className="text-[10px] text-on-surface-variant/60">思考过程</span>
           {open ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
         </div>
@@ -152,6 +158,98 @@ function WorldGroundingBlock({ grounding }: { grounding: WorldGrounding }) {
   );
 }
 
+function isNoteOperationTool(tc: ToolCall): boolean {
+  return (tc.name === "analyze_note" || tc.name === "transform_note") && tc.status === "done" && Boolean(tc.output);
+}
+
+function isRegularVisibleTool(
+  blocks: StreamBlock[],
+  index: number,
+  hasDeepAnalysis: boolean,
+): boolean {
+  const block = blocks[index];
+  if (block?.type !== "tool") return false;
+  if (!shouldRenderToolBlock(blocks, index)) return false;
+  if (block.tool.name === "run_deep_analysis" && hasDeepAnalysis) return false;
+  if (isNoteOperationTool(block.tool)) return false;
+  return true;
+}
+
+function renderRegularTools(tools: ToolCall[], key: string, streaming?: boolean) {
+  if (tools.length >= 2) {
+    return <ToolCallGroup key={key} tools={tools} streaming={streaming} />;
+  }
+  return <ToolCallBlock key={key} tc={tools[0]!} />;
+}
+
+function renderTimelineBlocks(
+  blocks: StreamBlock[],
+  streaming: boolean | undefined,
+  hasDeepAnalysis: boolean,
+) {
+  const nodes: ReactNode[] = [];
+  let i = 0;
+  while (i < blocks.length) {
+    if (isRegularVisibleTool(blocks, i, hasDeepAnalysis)) {
+      const start = i;
+      const tools: ToolCall[] = [];
+      while (i < blocks.length && isRegularVisibleTool(blocks, i, hasDeepAnalysis)) {
+        const block = blocks[i];
+        if (block.type === "tool") tools.push(block.tool);
+        i += 1;
+      }
+      nodes.push(renderRegularTools(tools, `tools-${start}`, Boolean(streaming) && i === blocks.length));
+      continue;
+    }
+
+    const block = blocks[i];
+    const key = i;
+    i += 1;
+    if (block.type === "thought") {
+      nodes.push(
+        <ThoughtBlock
+          key={key}
+          thought={block.text}
+          streaming={Boolean(streaming) && key === blocks.length - 1}
+        />,
+      );
+      continue;
+    }
+    if (block.type === "tool") {
+      if (!shouldRenderToolBlock(blocks, key)) continue;
+      if (block.tool.name === "run_deep_analysis" && hasDeepAnalysis) continue;
+      if (isNoteOperationTool(block.tool)) {
+        const operationId = tryParseNoteOperationId(block.tool.output ?? "");
+        if (operationId) {
+          nodes.push(<NoteOperationCard key={key} operationId={operationId} />);
+        }
+        continue;
+      }
+      nodes.push(<ToolCallBlock key={key} tc={block.tool} />);
+      continue;
+    }
+    if (block.type === "plan") {
+      nodes.push(<PlanChecklist key={key} plan={block.snapshot} />);
+      continue;
+    }
+    if (block.type === "reflection") {
+      nodes.push(<ReflectionBlock key={key} reflection={block.text} />);
+      continue;
+    }
+    if (block.type === "text") {
+      nodes.push(
+        <div
+          key={key}
+          className="relative leading-relaxed w-full bg-surface border border-outline-variant/40 rounded-lg p-3.5 sm:p-4 text-on-surface text-xs sm:text-[13px] shadow-sm chamfer-tr overflow-hidden"
+        >
+          <MarkdownContent content={block.text} streaming={Boolean(streaming) && key === blocks.length - 1} />
+        </div>,
+      );
+    }
+  }
+  return nodes;
+}
+
 export function MessageBubble({ msg }: { msg: Message }) {
   const isUser = msg.role === "user";
   const isPlan = msg.role === "plan";
@@ -204,38 +302,7 @@ export function MessageBubble({ msg }: { msg: Message }) {
         {hasWorldGrounding && (
           <WorldGroundingBlock grounding={msg.worldGrounding!} />
         )}
-        {msg.blocks.map((block, i) => {
-          if (block.type === "thought") {
-            const live = Boolean(msg.streaming) && i === msg.blocks!.length - 1;
-            return <ThoughtBlock key={i} thought={block.text} streaming={live} />;
-          }
-          if (block.type === "tool") {
-            if (!shouldRenderToolBlock(msg.blocks!, i)) return null;
-            if (block.tool.name === "run_deep_analysis" && hasDeepAnalysis) return null;
-            if ((block.tool.name === "analyze_note" || block.tool.name === "transform_note") && block.tool.status === "done" && block.tool.output) {
-              const operationId = tryParseNoteOperationId(block.tool.output);
-              if (operationId) return <NoteOperationCard key={i} operationId={operationId} />;
-            }
-            return <ToolCallBlock key={i} tc={block.tool} />;
-          }
-          if (block.type === "plan") {
-            return <PlanChecklist key={i} plan={block.snapshot} />;
-          }
-          if (block.type === "reflection") {
-            return <ReflectionBlock key={i} reflection={block.text} />;
-          }
-          if (block.type === "text") {
-            return (
-              <div
-                key={i}
-                className="relative leading-relaxed w-full bg-surface border border-outline-variant/40 rounded-lg p-3.5 sm:p-4 text-on-surface text-xs sm:text-[13px] shadow-sm chamfer-tr overflow-hidden"
-              >
-                <MarkdownContent content={block.text} streaming={Boolean(msg.streaming) && i === msg.blocks!.length - 1} />
-              </div>
-            );
-          }
-          return null;
-        })}
+        {renderTimelineBlocks(msg.blocks, msg.streaming, hasDeepAnalysis)}
       </div>
     );
   }
@@ -249,19 +316,46 @@ export function MessageBubble({ msg }: { msg: Message }) {
       )}
       {hasTools && (
         <div className="w-full space-y-1.5">
-          {msg.toolCalls!.filter((tc): tc is ToolCall => tc != null).map((tc, i) => {
-            if (tc.name === "run_deep_analysis" && hasDeepAnalysis) return null;
-            // create_plan 调用成功后直接内联展示计划卡片，而非通用工具调用摘要
-            if (tc.name === "create_plan" && tc.status === "done" && tc.output) {
-              const planId = tryParsePlanId(tc.output);
-              if (planId) return <PlanCard key={i} planId={planId} />;
+          {(() => {
+            const nodes: ReactNode[] = [];
+            const toolCalls = msg.toolCalls!.filter((tc): tc is ToolCall => tc != null);
+            let i = 0;
+            while (i < toolCalls.length) {
+              const tc = toolCalls[i];
+              if (tc.name === "run_deep_analysis" && hasDeepAnalysis) {
+                i += 1;
+                continue;
+              }
+              if (tc.name === "create_plan" && tc.status === "done" && tc.output) {
+                const planId = tryParsePlanId(tc.output);
+                if (planId) {
+                  nodes.push(<PlanCard key={i} planId={planId} />);
+                  i += 1;
+                  continue;
+                }
+              }
+              if (isNoteOperationTool(tc)) {
+                const operationId = tryParseNoteOperationId(tc.output ?? "");
+                if (operationId) {
+                  nodes.push(<NoteOperationCard key={i} operationId={operationId} />);
+                  i += 1;
+                  continue;
+                }
+              }
+              const start = i;
+              const tools: ToolCall[] = [];
+              while (i < toolCalls.length) {
+                const next = toolCalls[i];
+                if (next.name === "run_deep_analysis" && hasDeepAnalysis) break;
+                if (next.name === "create_plan" && next.status === "done" && next.output && tryParsePlanId(next.output)) break;
+                if (isNoteOperationTool(next)) break;
+                tools.push(next);
+                i += 1;
+              }
+              if (tools.length > 0) nodes.push(renderRegularTools(tools, `legacy-${start}`));
             }
-            if ((tc.name === "analyze_note" || tc.name === "transform_note") && tc.status === "done" && tc.output) {
-              const operationId = tryParseNoteOperationId(tc.output);
-              if (operationId) return <NoteOperationCard key={i} operationId={operationId} />;
-            }
-            return <ToolCallBlock key={i} tc={tc} />;
-          })}
+            return nodes;
+          })()}
         </div>
       )}
 

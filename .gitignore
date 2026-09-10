@@ -57,3 +57,4 @@ target-agent-check/
 .inknote/search-index/
 .inknote/agent-scratch/
 .inknote/databases/
+tmp/

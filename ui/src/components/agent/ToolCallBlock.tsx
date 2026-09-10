@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useT } from "../../i18n";
 import { AnimatedEllipsis } from "./AnimatedEllipsis";
 import { TOOL_ACTION_KEYS, TOOL_ICONS } from "./toolMeta";
+import { summarizeToolCalls } from "./streamBlocks";
 import type { ToolCall } from "./types";
 
 // ── 可折叠工具调用块 ──────────────────────────────────────────
@@ -74,6 +75,53 @@ export function ToolCallBlock({ tc }: { tc: ToolCall }) {
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+export function ToolCallGroup({ tools, streaming }: { tools: ToolCall[]; streaming?: boolean }) {
+  const anyRunning = tools.some((tool) => tool.status === "running");
+  const [open, setOpen] = useState(anyRunning || Boolean(streaming));
+
+  useEffect(() => {
+    if (anyRunning) {
+      setOpen(true);
+      return;
+    }
+    if (!streaming) {
+      const timeout = setTimeout(() => setOpen(false), 800);
+      return () => clearTimeout(timeout);
+    }
+  }, [anyRunning, streaming]);
+
+  const summary = summarizeToolCalls(tools);
+
+  return (
+    <div className="w-full rounded-lg border border-outline-variant/40 bg-surface text-xs overflow-hidden font-mono shadow-sm">
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        className="w-full flex items-center gap-2 p-2 hover:bg-surface-container transition-colors text-left"
+      >
+        <Bot size={13} className="text-secondary flex-shrink-0" />
+        <span className="flex-1 text-[11px] text-on-surface truncate font-sans">
+          {summary}
+        </span>
+        {anyRunning ? (
+          <AnimatedEllipsis />
+        ) : (
+          <span className="text-[10px] text-on-surface-variant/55 shrink-0">{tools.length} 次</span>
+        )}
+        <ChevronDown
+          size={11}
+          className={`text-on-surface-variant/40 transition-transform duration-200 ${open ? "rotate-180" : ""}`}
+        />
+      </button>
+      <div className={`border-t border-outline-variant/20 p-1.5 space-y-1.5 bg-surface-container-lowest/50 ${open ? "" : "hidden"}`}>
+        {tools.map((tool, index) => (
+          <ToolCallBlock key={`${tool.name}-${index}`} tc={tool} />
+        ))}
+      </div>
     </div>
   );
 }

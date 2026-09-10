@@ -11,7 +11,9 @@ import {
   parsePlanId,
   patchMessageBlocks,
   shouldRenderToolBlock,
+  summarizeToolCalls,
   syncLegacyFields,
+  thoughtPreview,
 } from "./streamBlocks";
 import type { Message, StreamBlock } from "./types";
 
@@ -119,5 +121,21 @@ describe("streamBlocks", () => {
     expect(next.blocks?.[0]).toEqual({ type: "thought", text: "hello" });
     expect(next.thought).toBe("hello");
     expect(next.streaming).toBe(true);
+  });
+
+  it("takes the first sentence of a thought as the collapsed preview", () => {
+    expect(thoughtPreview("先看目录结构。然后再读文件。")).toBe("先看目录结构。");
+    expect(thoughtPreview("短句")).toBe("短句");
+    expect(thoughtPreview("  ")).toBe("");
+    expect(thoughtPreview("a".repeat(80)).endsWith("…")).toBe(true);
+  });
+
+  it("summarizes repeated and mixed tool names", () => {
+    expect(summarizeToolCalls([{ name: "read_file" }, { name: "read_file" }])).toBe("read_file ×2");
+    expect(summarizeToolCalls([
+      { name: "read_file" },
+      { name: "read_file" },
+      { name: "list_dir" },
+    ])).toBe("3 次工具调用 · read_file ×2 · list_dir");
   });
 });
