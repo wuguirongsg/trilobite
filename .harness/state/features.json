@@ -259,7 +259,7 @@
       "description": "AgentPanel @笔记与 MessageBubble/历史引用改为工作区文件 picker/reference，移除 noteStore 依赖",
       "acceptance": "聊天可引用工作区相对路径文件；消息与计划产物引用可打开文件；无 noteStore/@笔记 Note 概念",
       "depends_on": [],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-project-file-reference",
