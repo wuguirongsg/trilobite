@@ -242,7 +242,7 @@ impl Drop for RuntimeInstanceManager {
     }
 }
 
-fn now_millis() -> u64 {
+pub(crate) fn now_millis() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|elapsed| elapsed.as_millis() as u64)
@@ -254,7 +254,7 @@ pub fn receipt_path(data_root: &Path) -> PathBuf {
     data_root.join("run").join("instance-receipt.json")
 }
 
-fn write_json_atomic(path: &Path, value: &impl Serialize) {
+pub(crate) fn write_json_atomic(path: &Path, value: &impl Serialize) {
     let Some(parent) = path.parent() else {
         return;
     };

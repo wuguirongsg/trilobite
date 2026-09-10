@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use inknote_core::AppConfig;
 use inknote_storage::{FsStorage, GitStorage, SearchIndex};
 
+use crate::generation::GenerationPointer;
 use crate::local_ai::LocalAiSupervisor;
 use crate::onboarding::ensure_getting_started_guide;
 use crate::runtime::RuntimeInstanceManager;
@@ -40,6 +41,8 @@ pub struct AppState {
     pub host_token: Mutex<Option<String>>,
     /// 实例与子进程唯一 owner：登记 instance id、数据根与 sidecar/本地 AI 子进程。
     pub runtime: Arc<RuntimeInstanceManager>,
+    /// UI generation 指针（baseline/active/previous-good），启动时校验。
+    pub generations: GenerationPointer,
     /// tantivy 全文搜索索引
     pub search: Mutex<SearchIndex>,
     /// Agent 本对话对用户表的行写授权：key = "session_id\0db_id\0table"
@@ -95,6 +98,10 @@ impl AppState {
             crate::commands::projects::open_trilobite_db(&app_data_dir)?,
         )?;
         let runtime = crate::runtime::instance_manager_for_process(&app_data_dir)?;
+        let generations = GenerationPointer::load(&app_data_dir).unwrap_or_else(|error| {
+            tracing::warn!("generation pointer ignored: {error}");
+            GenerationPointer::default()
+        });
 
         Ok(AppState {
             vault: Mutex::new(vault),
@@ -107,6 +114,7 @@ impl AppState {
             host_port: Mutex::new(None),
             host_token: Mutex::new(None),
             runtime: runtime.clone(),
+            generations,
             search: Mutex::new(search),
             db_row_grants: Mutex::new(HashSet::new()),
             runtime_downloads: Mutex::new(HashMap::new()),

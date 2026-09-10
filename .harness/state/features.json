@@ -175,7 +175,7 @@
       "description": "持久化 generation 指针（baseline/active/previous-good）+ 路径与校验信息，原子写、启动校验",
       "acceptance": "指针跨重启保留；切换原子；candidate 不能写基线或指针到自身数据根之外",
       "depends_on": ["feat-runtime-instance-manager"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-runtime-ui-build-switch",

@@ -1,6 +1,7 @@
 pub mod app_control;
 pub mod commands;
 pub mod data_dir;
+pub mod generation;
 pub mod host_api;
 pub mod host_projects;
 pub mod keychain;
