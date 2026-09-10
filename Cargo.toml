@@ -4,6 +4,7 @@ members = [
     "crates/inknote-core",
     "crates/inknote-storage",
     "crates/trilobite-protocol",
+    "crates/trilobite-runtime",
 ]
 resolver = "2"
 
@@ -19,3 +20,4 @@ chrono      = { version = "0.4", features = ["serde"] }
 inknote-core      = { path = "crates/inknote-core" }
 inknote-storage   = { path = "crates/inknote-storage" }
 trilobite-protocol = { path = "crates/trilobite-protocol" }
+trilobite-runtime  = { path = "crates/trilobite-runtime" }

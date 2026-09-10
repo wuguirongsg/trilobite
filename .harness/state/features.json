@@ -224,7 +224,7 @@
       "description": "新建 crates/trilobite-runtime：迁移 generation 指针逻辑与 RuntimeInstanceManager（经 ManagedChild trait 解耦 sidecar 句柄）、实例身份与 receipt/端口辅助函数",
       "acceptance": "runtime crate 有独立单测；src-tauri 仍可运行且行为不变；cargo test/clippy 通过",
       "depends_on": ["feat-rust-protocol-crate"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-rust-capability-crate",

@@ -178,7 +178,7 @@ pub async fn restart_sidecar_internal(
     )
     .await?;
     let port = handle.port;
-    state.runtime.install_sidecar(handle).await;
+    state.runtime.install_sidecar(Box::new(handle)).await;
     Ok(port)
 }
 

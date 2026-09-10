@@ -610,7 +610,7 @@ pub fn run() {
                     {
                         Ok(sc) => {
                             let state = handle.state::<AppState>();
-                            state.runtime.install_sidecar(sc).await;
+                            state.runtime.install_sidecar(Box::new(sc)).await;
                         }
                         Err(e) => {
                             tracing::warn!("sidecar not started: {e}");

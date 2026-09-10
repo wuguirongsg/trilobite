@@ -2748,6 +2748,7 @@ dependencies = [
  "tokio",
  "tracing",
  "trilobite-protocol",
+ "trilobite-runtime",
  "uuid",
  "windows-sys 0.59.0",
  "zip 2.4.2",
@@ -6753,6 +6754,17 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "trilobite-runtime"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "serde",
+ "serde_json",
+ "tokio",
+ "trilobite-protocol",
 ]
 
 [[package]]
