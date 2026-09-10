@@ -66,8 +66,9 @@ const PAGE_SUGGESTION_KEYS = [
 const PLAN_MUTATING_TOOLS = new Set([
   "create_plan",
   "update_plan",
+  "start_plan",
+  "cancel_plan",
   "mark_step_complete",
-  "save_step_artifact",
 ]);
 
 const EFFORT_LABELS: Record<ReasoningEffort, string> = {

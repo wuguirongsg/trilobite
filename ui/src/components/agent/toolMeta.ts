@@ -23,6 +23,7 @@ import {
   Package,
   Pencil,
   PenTool,
+  PlayCircle,
   PlusCircle,
   Save,
   Search,
@@ -36,6 +37,7 @@ import {
   TrendingUp,
   User,
   Video,
+  XCircle,
 } from "lucide-react";
 import type { I18nKey } from "../../i18n";
 
@@ -76,7 +78,6 @@ export const TOOL_ICONS: Record<string, React.ElementType> = {
   filesystem_list: FileText,
   get_plan_steps: ListTodo,
   mark_step_complete: CheckCircle2,
-  save_step_artifact: NotebookPen,
   // 元工具 / 技能
   load_tool_pack: Package,
   load_skill: BookOpen,
@@ -113,6 +114,8 @@ export const TOOL_ICONS: Record<string, React.ElementType> = {
   // 计划
   create_plan: ListTodo,
   update_plan: ListChecks,
+  start_plan: PlayCircle,
+  cancel_plan: XCircle,
   list_conversation_plans: ClipboardList,
   get_plan_artifacts: FileText,
   create_handwriting_note: PenTool,
@@ -158,7 +161,6 @@ export const TOOL_ACTION_KEYS: Record<string, I18nKey> = {
   filesystem_list: "agent.tools.actions.filesystem_list",
   get_plan_steps: "agent.tools.actions.get_plan_steps",
   mark_step_complete: "agent.tools.actions.mark_step_complete",
-  save_step_artifact: "agent.tools.actions.save_step_artifact",
   // 元工具 / 技能
   load_tool_pack: "agent.tools.actions.load_tool_pack",
   load_skill: "agent.tools.actions.load_skill",
@@ -195,6 +197,8 @@ export const TOOL_ACTION_KEYS: Record<string, I18nKey> = {
   // 计划
   create_plan: "agent.tools.actions.create_plan",
   update_plan: "agent.tools.actions.update_plan",
+  start_plan: "agent.tools.actions.start_plan",
+  cancel_plan: "agent.tools.actions.cancel_plan",
   list_conversation_plans: "agent.tools.actions.list_conversation_plans",
   get_plan_artifacts: "agent.tools.actions.get_plan_artifacts",
   create_handwriting_note: "agent.tools.actions.create_handwriting_note",
