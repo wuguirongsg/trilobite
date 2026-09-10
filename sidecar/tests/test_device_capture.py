@@ -10,11 +10,17 @@ import pytest
 from inknote_agent.core import host_client
 from inknote_agent.tools import device_capture as cap_mod
 from inknote_agent.tools.device_capture import (
+    MacOSCameraCapture,
     MacOSScreenCapture,
+    WindowsCameraCapture,
     WindowsScreenCapture,
+    LinuxCameraCapture,
     LinuxScreenCapture,
+    get_camera_backend,
     get_screen_backend,
+    capture_camera,
     capture_screen,
+    inspect_camera,
     inspect_screen,
     set_window_visibility,
 )
@@ -28,6 +34,9 @@ def _vault(tmp_path, monkeypatch):
     vault = tmp_path / "vault"
     vault.mkdir()
     monkeypatch.setenv("INKNOTE_VAULT_PATH", str(vault))
+    data = tmp_path / "user_home" / ".trilobite"
+    data.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("TRILOBITE_DATA_DIR", str(data))
     return vault
 
 
@@ -150,4 +159,92 @@ def test_capture_and_inspect_screen_sync_invocation(tmp_path, monkeypatch):
 
     out_insp = inspect_screen.invoke({"prompt": "测试同步", "target": "desktop"})
     assert "### 图片识别结果: 同步正常" in out_insp
+
+
+def test_get_camera_backend(monkeypatch):
+    monkeypatch.setattr(cap_mod.sys, "platform", "darwin")
+    assert isinstance(get_camera_backend(), MacOSCameraCapture)
+
+    monkeypatch.setattr(cap_mod.sys, "platform", "win32")
+    assert isinstance(get_camera_backend(), WindowsCameraCapture)
+
+    monkeypatch.setattr(cap_mod.sys, "platform", "linux")
+    assert isinstance(get_camera_backend(), LinuxCameraCapture)
+
+
+def test_macos_camera_capture_ffmpeg_success(tmp_path, monkeypatch):
+    out_file = tmp_path / "camera.jpg"
+
+    monkeypatch.setattr(cap_mod.shutil, "which", lambda cmd: "/usr/local/bin/ffmpeg" if cmd == "ffmpeg" else None)
+
+    async def fake_subprocess(*cmd, **kwargs):
+        out_file.write_bytes(TINY_PNG)
+        proc = MagicMock()
+        proc.returncode = 0
+        proc.communicate = AsyncMock(return_value=(b"", b""))
+        return proc
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_subprocess)
+
+    backend = MacOSCameraCapture()
+    res = asyncio.run(backend.capture(out_file, device_index=0))
+    assert res == out_file
+    assert out_file.exists()
+
+
+def test_macos_camera_capture_not_ready(tmp_path, monkeypatch):
+    out_file = tmp_path / "camera.jpg"
+    monkeypatch.setattr(cap_mod.shutil, "which", lambda cmd: None)
+    monkeypatch.setattr(cap_mod, "_try_cv2_capture", AsyncMock(return_value=False))
+
+    backend = MacOSCameraCapture()
+    with pytest.raises(RuntimeError) as exc_info:
+        asyncio.run(backend.capture(out_file))
+    assert "macOS 摄像头捕获工具未就绪" in str(exc_info.value)
+
+
+def test_capture_camera_tool(tmp_path, monkeypatch):
+    vault = _vault(tmp_path, monkeypatch)
+    dummy_img = vault / "cam.jpg"
+    dummy_img.write_bytes(TINY_PNG)
+
+    async def fake_do_cam(device_index=0):
+        return dummy_img
+
+    monkeypatch.setattr(cap_mod, "_do_camera_capture", fake_do_cam)
+
+    res_async = asyncio.run(capture_camera.ainvoke({"device_index": 0}))
+    assert "摄像头照片已保存" in res_async
+    assert "cam.jpg" in res_async
+
+    res_sync = capture_camera.invoke({"device_index": 0})
+    assert "摄像头照片已保存" in res_sync
+
+
+def test_inspect_camera_tool(tmp_path, monkeypatch):
+    vault = _vault(tmp_path, monkeypatch)
+    dummy_img = vault / "cam.jpg"
+    dummy_img.write_bytes(TINY_PNG)
+
+    async def fake_do_cam(device_index=0):
+        return dummy_img
+
+    monkeypatch.setattr(cap_mod, "_do_camera_capture", fake_do_cam)
+
+    mock_tool = MagicMock()
+    mock_tool.ainvoke = AsyncMock(return_value="### 图片识别结果: cam.jpg\n\n镜头前出现了一本书籍。")
+    monkeypatch.setattr(cap_mod, "read_image", mock_tool)
+
+    res = asyncio.run(inspect_camera.ainvoke({"prompt": "看下镜头前有什么", "device_index": 0}))
+    assert "镜头前出现了一本书籍" in res
+    mock_tool.ainvoke.assert_called_once_with({
+        "path": str(dummy_img),
+        "prompt": "看下镜头前有什么",
+    })
+
+    # 同步调用测试
+    mock_tool.ainvoke.reset_mock()
+    res_sync = inspect_camera.invoke({"prompt": "同步分析"})
+    assert "镜头前出现了一本书籍" in res_sync
+
 

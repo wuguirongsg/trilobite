@@ -236,6 +236,7 @@ _LIGHT_TOOL_NAMES = frozenset({
     "remember", "recall", "consult_world",
     "read_image",
     "capture_screen", "inspect_screen",
+    "capture_camera", "inspect_camera",
     "shell_exec", "python_repl",
     "solve_with_z3", "start_z3_job", "check_job", "kill_job",
 })
@@ -329,6 +330,12 @@ def _build_capability_guidance(tools: list) -> str:
             "- **屏幕感知与截图**：需要查看外部桌面、IDE 代码、终端报错、浏览器或其他软件时，"
             "使用 inspect_screen(target='desktop')，会自动将本窗口避让后再截取；"
             "仅当明确要求检查智能体自身 UI、当前渲染效果或聊天界面时，才传 target='app'。"
+        )
+
+    if {"inspect_camera", "capture_camera"} & names:
+        lines.append(
+            "- **摄像头画面感知**：需要观察物理现实环境、手持物品、人像姿态、纸质文档或现实场景时，"
+            "优先使用 inspect_camera 进行实时拍照与多模态分析；若仅需保存拍照图片文件，使用 capture_camera。"
         )
 
     if {"get_app_state", "get_app_config", "open_workspace_file", "open_settings_tab", "open_view"} & names:
@@ -461,6 +468,12 @@ def _auth_detail(tool_name: str, args: dict) -> str:
     if tool_name == "delete_rows":
         n = len(args.get("row_ids") or [])
         return f"数据库写入：删除表「{args.get('table_name', '?')}」中 {n} 行（db={args.get('db_id', '?')}）"
+    if tool_name in {"capture_screen", "inspect_screen"}:
+        target = args.get("target", "desktop")
+        return f"截取屏幕画面（目标: {target}）"
+    if tool_name in {"capture_camera", "inspect_camera"}:
+        idx = args.get("device_index", 0)
+        return f"拍摄设备摄像头画面（设备序号: {idx}）"
     return f"{tool_name}({args})"
 
 
