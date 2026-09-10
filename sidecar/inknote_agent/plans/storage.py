@@ -103,6 +103,7 @@ class PlanStore:
             goal=goal,
             rationale=rationale,
             mode=mode if mode in ("research", "plan", "write", "review", "mixed") else "mixed",
+            status="ready",
             conversation_id=conversation_id,
             project_id=project_id,
             chapter_id=chapter_id,
@@ -181,8 +182,8 @@ class PlanStore:
         """整体替换计划的步骤列表（Agent 自主判断如何调整），可选顺带更新标题/规划思路。"""
         now = int(time.time() * 1000)
         with self._connect() as conn:
-            exists = conn.execute("SELECT id FROM plans WHERE id = ?", (plan_id,)).fetchone()
-            if exists is None:
+            plan_row = conn.execute("SELECT id, status FROM plans WHERE id = ?", (plan_id,)).fetchone()
+            if plan_row is None:
                 return None
             conn.execute("DELETE FROM plan_steps WHERE plan_id = ?", (plan_id,))
             conn.executemany(
@@ -208,21 +209,18 @@ class PlanStore:
                     for i, s in enumerate(steps[:8])
                 ],
             )
-            if title or rationale:
-                sets = []
-                params: list[Any] = []
-                if title:
-                    sets.append("title = ?")
-                    params.append(title)
-                if rationale:
-                    sets.append("rationale = ?")
-                    params.append(rationale)
-                sets.append("updated_at = ?")
-                params.append(now)
-                params.append(plan_id)
-                conn.execute(f"UPDATE plans SET {', '.join(sets)} WHERE id = ?", params)
-            else:
-                conn.execute("UPDATE plans SET updated_at = ? WHERE id = ?", (now, plan_id))
+            sets = ["updated_at = ?"]
+            params: list[Any] = [now]
+            if title:
+                sets.append("title = ?")
+                params.append(title)
+            if rationale:
+                sets.append("rationale = ?")
+                params.append(rationale)
+            if plan_row["status"] not in ("cancelled", "completed"):
+                sets.append("status = 'ready'")
+            params.append(plan_id)
+            conn.execute(f"UPDATE plans SET {', '.join(sets)} WHERE id = ?", params)
             self._record_event(conn, plan_id, "plan_steps_replaced", {"step_count": len(steps)})
         return self.get_plan(plan_id)
 
@@ -318,10 +316,42 @@ class PlanStore:
             if result.rowcount == 0:
                 raise ValueError("plan step not found")
             conn.execute("UPDATE plans SET updated_at = ? WHERE id = ?", (now, plan_id))
+            step_rows = conn.execute(
+                "SELECT status FROM plan_steps WHERE plan_id = ?",
+                (plan_id,),
+            ).fetchall()
+            if step_rows and all(row["status"] in ("completed", "cancelled") for row in step_rows):
+                conn.execute(
+                    "UPDATE plans SET status = 'completed', updated_at = ? WHERE id = ?",
+                    (now, plan_id),
+                )
             event_payload = {"step_id": step_id, "status": status}
             if payload:
                 event_payload.update(payload)
             self._record_event(conn, plan_id, "step_status_updated", event_payload)
+
+    def start_plan(self, plan_id: str) -> PlanRun | None:
+        plan = self.get_plan(plan_id)
+        if plan is None:
+            return None
+        if plan.status == "running":
+            return plan
+        if plan.status != "ready":
+            return None
+        now = int(time.time() * 1000)
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE plans SET status = 'running', updated_at = ? WHERE id = ?",
+                (now, plan_id),
+            )
+            self._record_event(conn, plan_id, "plan_started", {})
+        return self.get_plan(plan_id)
+
+    def has_running_plan(self, conversation_id: str) -> bool:
+        return any(
+            plan.status == "running"
+            for plan in self.list_plans_by_conversation(conversation_id)
+        )
 
     def cancel_plan(self, plan_id: str) -> PlanRun | None:
         """将计划标记为已取消：用户否决计划或改回普通对话时调用，不删除已有步骤/产物。"""

@@ -127,6 +127,13 @@
       "acceptance": "改代码类消息不带新闻；命中已选领域或实体时最多注入 5 条带 URL 的观察；consult_world 可在未自动注入时查阅记录",
       "depends_on": ["feat-autonomy-web-world"],
       "passes": true
+    },
+    {
+      "id": "feat-conversational-plan-mode",
+      "description": "Plan 在同一条 /chat 对话中生成、批准和执行；计划块只读；产物走工作区文件；running 计划当轮上限 100",
+      "acceptance": "建计划后同一轮不能执行；用户对话批准后工具与步骤出现在后续消息；无保存到笔记/执行全部按钮；running 计划当轮上限 100",
+      "depends_on": ["feat-chat-world-grounding"],
+      "passes": false
     }
   ]
 }
