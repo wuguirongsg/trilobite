@@ -48,28 +48,6 @@ class PlanRun(BaseModel):
     updated_at: int
 
 
-class PlanCreateRequest(BaseModel):
-    goal: str
-    mode: PlanMode | None = None   # None = backend infers from goal
-    title: str | None = None       # None = backend generates from goal
-    project_id: str | None = None
-    chapter_id: str | None = None
-    context_scope: dict[str, Any] = Field(default_factory=dict)
-
-
-class PlanStepStatusUpdate(BaseModel):
-    status: PlanStepStatus
-
-
-class PlanStepRunRequest(BaseModel):
-    instruction: str = ""
-    run_id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-
-
-class PlanRunRequest(BaseModel):
-    run_id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-
-
 class PlanListItem(BaseModel):
     id: str
     title: str

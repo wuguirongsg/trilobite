@@ -48,7 +48,11 @@ from inknote_agent.skills_loader import (
     load_skill_prompt,
     smart_load_skills,
 )
-from inknote_agent.plans.plan_tools import PLAN_TOOLS, build_conversation_plan_tools
+from inknote_agent.plans.plan_tools import (
+    PLAN_TOOLS,
+    build_conversation_plan_tools,
+    reset_plan_turn_guard,
+)
 from inknote_agent.tools.notes import (
     AT_MENTION_FULL_BODY_LIMIT,
     build_outline,
@@ -146,6 +150,19 @@ def _chat_max_tool_rounds(conversation_id: str) -> int:
     if conversation_id and PlanStore.get().has_running_plan(conversation_id):
         return PLAN_EXECUTION_MAX_TOOL_ROUNDS
     return _full_max_tool_rounds()
+
+
+def _raise_rounds_after_start_plan(max_rounds: int, tool_name: str, output: str) -> int:
+    """start_plan 成功后放宽本轮 max_rounds，避免计划执行中途被截断。"""
+    if tool_name != "start_plan":
+        return max_rounds
+    try:
+        payload = json.loads(output)
+    except Exception:
+        return max_rounds
+    if payload.get("ok"):
+        return max(max_rounds, PLAN_EXECUTION_MAX_TOOL_ROUNDS)
+    return max_rounds
 
 
 def _collect_mention_statuses(req: ChatRequest) -> list[dict[str, str]]:
@@ -1925,8 +1942,6 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
         tier=tier,
         loaded_pack_ids=preloaded_pack_ids,
     )
-    from inknote_agent.plans.plan_tools import reset_plan_turn_guard
-
     reset_plan_turn_guard()
     from inknote_agent.deep_analysis.tool import DeepAnalysisRunGuard
 
@@ -2321,13 +2336,7 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
                         "output": output,
                     })
                     yield _sse({"type": "tool_end", "name": tc["name"], "output": output})
-                    if tc["name"] == "start_plan":
-                        try:
-                            payload = json.loads(output)
-                        except Exception:
-                            payload = {}
-                        if payload.get("ok"):
-                            max_rounds = max(max_rounds, PLAN_EXECUTION_MAX_TOOL_ROUNDS)
+                    max_rounds = _raise_rounds_after_start_plan(max_rounds, tc["name"], output)
                     # 技能加载事件：让前端知道 Agent 动态加载了某个技能
                     if tc["name"] == "load_skill":
                         import re

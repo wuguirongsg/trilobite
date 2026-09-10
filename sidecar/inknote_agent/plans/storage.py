@@ -12,7 +12,6 @@ from inknote_agent.plans.models import (
     PlanListItem,
     PlanRun,
     PlanStep,
-    PlanStepStatusUpdate,
 )
 
 
@@ -212,23 +211,6 @@ class PlanStore:
                 (plan_id,),
             ).fetchall()
         return self._hydrate_plan(plan_row, step_rows, artifact_rows)
-
-    def update_step_status(self, plan_id: str, step_id: str, req: PlanStepStatusUpdate) -> PlanRun | None:
-        now = int(time.time() * 1000)
-        with self._connect() as conn:
-            result = conn.execute(
-                """
-                UPDATE plan_steps
-                SET status = ?, updated_at = ?
-                WHERE plan_id = ? AND id = ?
-                """,
-                (req.status, now, plan_id, step_id),
-            )
-            if result.rowcount == 0:
-                return None
-            conn.execute("UPDATE plans SET updated_at = ? WHERE id = ?", (now, plan_id))
-            self._record_event(conn, plan_id, "step_status_updated", {"step_id": step_id, "status": req.status})
-        return self.get_plan(plan_id)
 
     def get_step(self, plan_id: str, step_id: str) -> PlanStep | None:
         with self._connect() as conn:

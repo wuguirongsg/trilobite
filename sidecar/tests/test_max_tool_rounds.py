@@ -61,3 +61,30 @@ def test_tier_hard_caps_unchanged() -> None:
 
     assert _TINY_MAX_TOOL_ROUNDS == 2
     assert _LIGHT_MAX_TOOL_ROUNDS == 3
+
+
+def test_raise_rounds_after_start_plan_success_raises_to_100() -> None:
+    from inknote_agent.agents.research_agent import _raise_rounds_after_start_plan
+
+    output = '{"ok": true, "plan_id": "p1", "status": "running"}'
+    assert _raise_rounds_after_start_plan(24, "start_plan", output) == 100
+
+
+def test_raise_rounds_after_start_plan_failure_stays_24() -> None:
+    from inknote_agent.agents.research_agent import _raise_rounds_after_start_plan
+
+    output = '{"ok": false, "plan_id": "p1", "error": "计划不存在或当前状态不可开始"}'
+    assert _raise_rounds_after_start_plan(24, "start_plan", output) == 24
+
+
+def test_raise_rounds_after_start_plan_ignores_other_tools() -> None:
+    from inknote_agent.agents.research_agent import _raise_rounds_after_start_plan
+
+    output = '{"ok": true}'
+    assert _raise_rounds_after_start_plan(24, "mark_step_complete", output) == 24
+
+
+def test_raise_rounds_after_start_plan_invalid_json_stays_24() -> None:
+    from inknote_agent.agents.research_agent import _raise_rounds_after_start_plan
+
+    assert _raise_rounds_after_start_plan(24, "start_plan", "not json") == 24
