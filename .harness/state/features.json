@@ -245,7 +245,7 @@
       "description": "QuickCaptureWindow 改为工作区文件写入（明确新建文件名与目标目录），不再写隐藏 inbox 笔记",
       "acceptance": "快速录入产物作为 workspace Markdown 文件出现且可被文件树/搜索看到；无 noteStore/inbox 写入；取消不产生文件",
       "depends_on": [],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-workspace-plan-artifact",
