@@ -38,6 +38,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 已知约束与坑
 
+- [2026-09-10] 同一数据根同一时间只允许一个宿主实例：RuntimeInstanceManager 启动时若在 receipt 中发现存活的 host_pid 会拒绝启动；force-quit 后 PID 复用可能造成偶发误判。并行实例必须使用不同 `TRILOBITE_DATA_DIR`（source runner 已保证）。 — 这是防止 candidate 与 baseline 共享数据根/子进程的强隔离代价。
+- [2026-09-10] 崩溃残留的进程组跨进程回收目前仅在 Unix 实现；Windows 依赖 Job Object 与句柄销毁，不读取 receipt 回收。 — 平台差异，待后续补齐。
 - [2026-09-10] 端口改由子进程自绑定 `127.0.0.1:0` 后回报：Python sidecar 经 `INKNOTE_PORT_FILE` 写端口文件，llama-server 由 Host 从其自身日志解析实际端口。 — bundled sidecar 必须用本仓库新版 `sidecar/main.py` 重建，否则旧 sidecar 不写端口文件，Host 会等待上报超时；Phase 4 重建发布运行时需同步。
 
 - [2026-09-10] 以 Node API 启动候选 Vite 时必须把进程工作目录切到代际 `ui/`；只设置 Vite `root` 不足以让 Tailwind 3 的相对 content glob 扫描到源码。 — 否则手写 CSS 会生效，但 `flex`、尺寸和 overflow 等 utility 不生成，整个界面表现为挤在左上角。

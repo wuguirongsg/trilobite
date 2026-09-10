@@ -154,14 +154,14 @@
       "description": "candidate 实例禁用托盘、全局快捷键和默认外部副作用",
       "acceptance": "candidate 启动不注册托盘/快捷键；baseline 与 candidate 并行互不抢占；candidate 不产生外部不可逆副作用",
       "depends_on": ["feat-runtime-instance-manager"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-runtime-process-tree-cleanup",
       "description": "保存 instance receipt；崩溃或父进程退出时按进程树完整清理",
       "acceptance": "父进程退出/崩溃后 sidecar 与 llama 进程组被完整回收，无僵尸进程；receipt 可用于诊断残留",
       "depends_on": ["feat-runtime-instance-manager", "feat-runtime-child-bind-port"],
-      "passes": false
+      "passes": true
     }
   ]
 }

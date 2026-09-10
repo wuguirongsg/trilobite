@@ -213,6 +213,9 @@ impl LocalAiSupervisor {
         if let Some(template) = chat_template_override(&model.id) {
             command.arg("--chat-template").arg(template);
         }
+        // 让 llama-server 成为进程组组长，便于退出/残留清理时整组回收。
+        #[cfg(unix)]
+        command.process_group(0);
         let mut child = command
             .spawn()
             .map_err(|error| format!("启动受管 llama-server 失败: {error}"))?;
@@ -513,7 +516,9 @@ mod tests {
             RuntimeInstanceManager::new(crate::runtime::InstanceIdentity {
                 instance_id: "test-local-ai-start".to_string(),
                 generation: "test".to_string(),
-                data_root: std::path::PathBuf::from("/tmp/trilobite-test"),
+                data_root: std::env::temp_dir()
+                    .join("trilobite-runtime-test")
+                    .join("test-local-ai-start"),
                 started_at_millis: 0,
             })
             .expect("runtime manager"),

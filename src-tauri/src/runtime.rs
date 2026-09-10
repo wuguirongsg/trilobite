@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex as AsyncMutex;
 
 use crate::runtime_mode::SourceRuntimeConfig;
@@ -43,14 +43,14 @@ impl InstanceIdentity {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ChildKind {
     Sidecar,
     LocalAi,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChildRecord {
     pub kind: ChildKind,
     pub pid: Option<u32>,
@@ -60,11 +60,12 @@ pub struct ChildRecord {
     pub started_at_millis: u64,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InstanceReceipt {
     pub instance_id: String,
     pub generation: String,
     pub data_root: String,
+    pub host_pid: u32,
     pub started_at_millis: u64,
     pub sidecar: Option<ChildRecord>,
     pub local_ai: Option<ChildRecord>,
@@ -82,19 +83,28 @@ struct InstanceChildren {
 /// `LocalAiSupervisor` 持有，但必须经本结构登记其 PID 与 endpoint。
 pub struct RuntimeInstanceManager {
     identity: InstanceIdentity,
+    receipt_path: PathBuf,
     children: Mutex<InstanceChildren>,
     sidecar: AsyncMutex<Option<SidecarHandle>>,
 }
 
 impl RuntimeInstanceManager {
-    /// 创建实例管理器。同一进程内重复使用同一 `instance_id` 会被拒绝。
+    /// 创建实例管理器。
+    ///
+    /// 创建前会回收同一数据根中上次崩溃残留的子进程（依据 instance receipt）。
+    /// 同一进程内重复使用同一 `instance_id`，或同一数据根仍被存活进程持有时，会被拒绝。
     pub fn new(identity: InstanceIdentity) -> Result<Self, String> {
+        let receipt_path = receipt_path(&identity.data_root);
+        cleanup_stale_receipt(&receipt_path)?;
         claim_instance_id(&identity.instance_id)?;
-        Ok(Self {
+        let manager = Self {
             identity,
+            receipt_path,
             children: Mutex::new(InstanceChildren::default()),
             sidecar: AsyncMutex::new(None),
-        })
+        };
+        manager.persist_receipt();
+        Ok(manager)
     }
 
     pub fn identity(&self) -> &InstanceIdentity {
@@ -103,6 +113,11 @@ impl RuntimeInstanceManager {
 
     pub fn instance_id(&self) -> &str {
         &self.identity.instance_id
+    }
+
+    /// candidate/source 实例：需要禁用托盘、全局快捷键和默认外部副作用。
+    pub fn is_candidate(&self) -> bool {
+        self.identity.generation == "source"
     }
 
     /// 安装由本管理器拥有的 sidecar 句柄；若已有句柄，旧句柄被丢弃并清理进程组。
@@ -117,6 +132,7 @@ impl RuntimeInstanceManager {
         };
         *self.sidecar.lock().await = Some(handle);
         self.children().sidecar = Some(record);
+        self.persist_receipt();
     }
 
     /// 终止并移除 sidecar；幂等。
@@ -126,6 +142,7 @@ impl RuntimeInstanceManager {
             handle.kill().await;
         }
         self.children().sidecar = None;
+        self.persist_receipt();
     }
 
     /// 退出路径专用：无法 await，直接丢弃句柄触发同步进程组清理。
@@ -134,6 +151,23 @@ impl RuntimeInstanceManager {
             *guard = None;
         }
         self.children().sidecar = None;
+        self.persist_receipt();
+    }
+
+    /// 退出路径专用：同步终止本地 AI 进程组；其句柄随 supervisor 析构回收。
+    pub fn shutdown_local_ai_now(&self) {
+        let record = self.children().local_ai.take();
+        #[cfg(unix)]
+        if let Some(record) = record {
+            if let Some(pgid) = record.process_group_id.filter(|pgid| *pgid > 0) {
+                unsafe {
+                    libc::kill(-pgid, libc::SIGKILL);
+                }
+            }
+        }
+        #[cfg(not(unix))]
+        let _ = record;
+        self.persist_receipt();
     }
 
     pub fn sidecar_port(&self) -> Option<u16> {
@@ -150,19 +184,27 @@ impl RuntimeInstanceManager {
     }
 
     /// 登记由 `LocalAiSupervisor` 持有的本地 AI 子进程。
+    ///
+    /// 该子进程以自身为进程组组长启动，因此 Unix 下进程组 id 等于其 PID。
     pub fn register_local_ai(&self, pid: Option<u32>, port: u16) {
+        #[cfg(unix)]
+        let process_group_id = pid.and_then(|pid| i32::try_from(pid).ok());
+        #[cfg(not(unix))]
+        let process_group_id: Option<i32> = None;
         self.children().local_ai = Some(ChildRecord {
             kind: ChildKind::LocalAi,
             pid,
-            process_group_id: None,
+            process_group_id,
             port: Some(port),
             endpoint: Some(format!("http://127.0.0.1:{port}/v1")),
             started_at_millis: now_millis(),
         });
+        self.persist_receipt();
     }
 
     pub fn clear_local_ai(&self) {
         self.children().local_ai = None;
+        self.persist_receipt();
     }
 
     pub fn receipt(&self) -> InstanceReceipt {
@@ -174,10 +216,16 @@ impl RuntimeInstanceManager {
             instance_id: self.identity.instance_id.clone(),
             generation: self.identity.generation.clone(),
             data_root: self.identity.data_root.to_string_lossy().into_owned(),
+            host_pid: std::process::id(),
             started_at_millis: self.identity.started_at_millis,
             sidecar: children.sidecar.clone(),
             local_ai: children.local_ai.clone(),
         }
+    }
+
+    /// 将当前 receipt 原子写入数据根，供下次启动诊断与清理残留子进程。
+    fn persist_receipt(&self) {
+        write_json_atomic(&self.receipt_path, &self.receipt());
     }
 
     fn children(&self) -> std::sync::MutexGuard<'_, InstanceChildren> {
@@ -189,6 +237,7 @@ impl RuntimeInstanceManager {
 
 impl Drop for RuntimeInstanceManager {
     fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.receipt_path);
         release_instance_id(&self.identity.instance_id);
     }
 }
@@ -198,6 +247,105 @@ fn now_millis() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|elapsed| elapsed.as_millis() as u64)
         .unwrap_or(0)
+}
+
+/// instance receipt 的持久化路径，位于实例数据根内。
+pub fn receipt_path(data_root: &Path) -> PathBuf {
+    data_root.join("run").join("instance-receipt.json")
+}
+
+fn write_json_atomic(path: &Path, value: &impl Serialize) {
+    let Some(parent) = path.parent() else {
+        return;
+    };
+    if std::fs::create_dir_all(parent).is_err() {
+        return;
+    }
+    let Ok(bytes) = serde_json::to_vec_pretty(value) else {
+        return;
+    };
+    let tmp = path.with_extension("json.tmp");
+    if std::fs::write(&tmp, bytes).is_err() {
+        return;
+    }
+    let _ = std::fs::rename(&tmp, path);
+}
+
+/// 启动时回收上次崩溃残留的子进程。
+///
+/// 若 receipt 的宿主进程仍存活，说明数据根正在被另一个实例使用，直接拒绝启动，
+/// 避免两个宿主共享同一数据根与子进程。否则尽力终止其记录的进程组。
+fn cleanup_stale_receipt(path: &Path) -> Result<(), String> {
+    let Ok(contents) = std::fs::read_to_string(path) else {
+        return Ok(());
+    };
+    let Ok(receipt) = serde_json::from_str::<InstanceReceipt>(&contents) else {
+        // 损坏的 receipt 无法用于清理，直接丢弃。
+        let _ = std::fs::remove_file(path);
+        return Ok(());
+    };
+    if receipt.host_pid != 0 && host_process_alive(receipt.host_pid) {
+        return Err(format!(
+            "data root {} is already owned by running host pid {}",
+            receipt.data_root, receipt.host_pid
+        ));
+    }
+    if let Some(record) = &receipt.sidecar {
+        terminate_recorded_child(record);
+    }
+    if let Some(record) = &receipt.local_ai {
+        terminate_recorded_child(record);
+    }
+    let _ = std::fs::remove_file(path);
+    Ok(())
+}
+
+#[cfg(unix)]
+fn host_process_alive(pid: u32) -> bool {
+    if pid == 0 || pid > i32::MAX as u32 {
+        return false;
+    }
+    unsafe {
+        if libc::kill(pid as i32, 0) == 0 {
+            return true;
+        }
+        std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+    }
+}
+
+// 非 Unix 平台暂不做跨进程残留回收：子进程由 Job Object 与句柄销毁保证清理。
+#[cfg(not(unix))]
+fn host_process_alive(pid: u32) -> bool {
+    let _ = pid;
+    true
+}
+
+#[cfg(unix)]
+fn terminate_recorded_child(record: &ChildRecord) {
+    if let Some(pgid) = record.process_group_id.filter(|pgid| *pgid > 0) {
+        unsafe {
+            if libc::kill(-pgid, 0) == 0 {
+                libc::kill(-pgid, libc::SIGTERM);
+                std::thread::sleep(Duration::from_millis(200));
+                libc::kill(-pgid, libc::SIGKILL);
+            }
+        }
+        return;
+    }
+    if let Some(pid) = record.pid.filter(|pid| *pid > 0 && *pid <= i32::MAX as u32) {
+        unsafe {
+            if libc::kill(pid as i32, 0) == 0 {
+                libc::kill(pid as i32, libc::SIGTERM);
+                std::thread::sleep(Duration::from_millis(200));
+                libc::kill(pid as i32, libc::SIGKILL);
+            }
+        }
+    }
+}
+
+#[cfg(not(unix))]
+fn terminate_recorded_child(record: &ChildRecord) {
+    let _ = record;
 }
 
 /// 受管子进程回报监听端口的文件路径，位于实例数据根内，不进入全局配置。
@@ -277,7 +425,9 @@ mod tests {
         InstanceIdentity {
             instance_id: instance_id.to_string(),
             generation: "test".to_string(),
-            data_root: PathBuf::from("/tmp/trilobite-test"),
+            data_root: std::env::temp_dir()
+                .join("trilobite-runtime-test")
+                .join(instance_id),
             started_at_millis: now_millis(),
         }
     }
@@ -298,6 +448,43 @@ mod tests {
     fn distinct_instance_ids_coexist() {
         let _a = RuntimeInstanceManager::new(identity("test-coexist-a")).expect("a");
         let _b = RuntimeInstanceManager::new(identity("test-coexist-b")).expect("b");
+    }
+
+    #[test]
+    fn stale_receipt_from_dead_host_is_reclaimed() {
+        let id = "test-stale-receipt";
+        let dir = std::env::temp_dir().join("trilobite-runtime-test").join(id);
+        let path = receipt_path(&dir);
+        std::fs::create_dir_all(dir.join("run")).expect("create run dir");
+        let stale = InstanceReceipt {
+            instance_id: id.to_string(),
+            generation: "test".to_string(),
+            data_root: dir.to_string_lossy().into_owned(),
+            host_pid: i32::MAX as u32,
+            started_at_millis: 0,
+            sidecar: None,
+            local_ai: None,
+        };
+        std::fs::write(&path, serde_json::to_vec(&stale).expect("serialize")).expect("write");
+
+        let manager = RuntimeInstanceManager::new(identity(id)).expect("mgr");
+        let written: InstanceReceipt =
+            serde_json::from_slice(&std::fs::read(&path).expect("read")).expect("parse");
+        assert_eq!(written.host_pid, std::process::id());
+        drop(manager);
+        assert!(!path.exists(), "receipt is removed on clean shutdown");
+    }
+
+    #[test]
+    fn live_host_blocks_second_manager_on_same_data_root() {
+        let id = "test-live-host";
+        let first = RuntimeInstanceManager::new(identity(id)).expect("first");
+        let second = RuntimeInstanceManager::new(identity(id));
+        assert!(
+            second.is_err(),
+            "a live host must block another host from the same data root"
+        );
+        drop(first);
     }
 
     #[tokio::test]

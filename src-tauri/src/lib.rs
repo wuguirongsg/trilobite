@@ -341,6 +341,8 @@ pub fn run() {
             let app_state = AppState::init(data_dir, resource_dir)
                 .map_err(|e| tauri::Error::Io(std::io::Error::new(std::io::ErrorKind::Other, e)))?;
             app.manage(app_state);
+            // candidate/source 实例不得注册全局快捷键、托盘或默认外部副作用。
+            let is_candidate = app.state::<AppState>().runtime.is_candidate();
             let project_data = app.state::<AppState>().project_data_dir();
             app.asset_protocol_scope()
                 .allow_directory(project_data.join("assets"), true)?;
@@ -348,30 +350,34 @@ pub fn run() {
                 .allow_directory(project_data.join("scratch"), true)?;
 
             // ── 系统托盘 ────────────────────────────────────────────
-            let capture_item =
-                MenuItem::with_id(app, "quick-capture", "快速录入", true, None::<&str>)?;
-            let open_item =
-                MenuItem::with_id(app, "open-main", "打开 Trilobite", true, None::<&str>)?;
-            let sep = PredefinedMenuItem::separator(app)?;
-            let quit_item = MenuItem::with_id(app, "quit", "退出 Trilobite", true, None::<&str>)?;
-            let tray_menu = Menu::with_items(app, &[&capture_item, &open_item, &sep, &quit_item])?;
+            if !is_candidate {
+                let capture_item =
+                    MenuItem::with_id(app, "quick-capture", "快速录入", true, None::<&str>)?;
+                let open_item =
+                    MenuItem::with_id(app, "open-main", "打开 Trilobite", true, None::<&str>)?;
+                let sep = PredefinedMenuItem::separator(app)?;
+                let quit_item =
+                    MenuItem::with_id(app, "quit", "退出 Trilobite", true, None::<&str>)?;
+                let tray_menu =
+                    Menu::with_items(app, &[&capture_item, &open_item, &sep, &quit_item])?;
 
-            let _tray = TrayIconBuilder::new()
-                .icon(app.default_window_icon().unwrap().clone())
-                .menu(&tray_menu)
-                .show_menu_on_left_click(false)
-                .on_menu_event(|app, event| match event.id().as_ref() {
-                    "quick-capture" => show_quick_capture(app),
-                    "open-main" => {
-                        if let Some(w) = app.get_webview_window("main") {
-                            let _ = w.show();
-                            let _ = w.set_focus();
+                let _tray = TrayIconBuilder::new()
+                    .icon(app.default_window_icon().unwrap().clone())
+                    .menu(&tray_menu)
+                    .show_menu_on_left_click(false)
+                    .on_menu_event(|app, event| match event.id().as_ref() {
+                        "quick-capture" => show_quick_capture(app),
+                        "open-main" => {
+                            if let Some(w) = app.get_webview_window("main") {
+                                let _ = w.show();
+                                let _ = w.set_focus();
+                            }
                         }
-                    }
-                    "quit" => app.exit(0),
-                    _ => {}
-                })
-                .build(app)?;
+                        "quit" => app.exit(0),
+                        _ => {}
+                    })
+                    .build(app)?;
+            }
 
             // ── 主窗口关闭 → hide 到托盘（不退出） ──────────────────
             // Windows 上 set_decorations / 初次布局可能误发 CloseRequested，
@@ -405,12 +411,7 @@ pub fn run() {
             let shortcut = Shortcut::new(Some(Modifiers::SUPER | Modifiers::SHIFT), Code::Space);
             #[cfg(not(target_os = "macos"))]
             let shortcut = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Space);
-            let is_source_instance = runtime_mode::SourceRuntimeConfig::from_env()
-                .map_err(|error| {
-                    tauri::Error::Io(std::io::Error::new(std::io::ErrorKind::InvalidInput, error))
-                })?
-                .is_some();
-            if !is_source_instance {
+            if !is_candidate {
                 app.global_shortcut().register(shortcut)?;
             }
 
@@ -584,23 +585,27 @@ pub fn run() {
                 });
             }
 
-            // ── 定时 commit / push ──────────────────────────────────
-            commands::git::spawn_git_timers(app.handle().clone());
+            // ── 定时 commit / push（candidate 不自动产生外部副作用） ─
+            if !is_candidate {
+                commands::git::spawn_git_timers(app.handle().clone());
+            }
 
-            // ── 定期清理回收站 ───────────────────────────────────────
-            let handle_trash = app.handle().clone();
-            tauri::async_runtime::spawn(async move {
-                loop {
-                    tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
-                    let state = handle_trash.state::<AppState>();
-                    let vault = state.vault.lock().unwrap();
-                    if let Ok(n) = vault.fs.cleanup_old_trash() {
-                        if n > 0 {
-                            tracing::info!("trash cleanup: removed {} expired note(s)", n);
+            // ── 定期清理回收站（candidate 不删除任何文件） ───────────
+            if !is_candidate {
+                let handle_trash = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    loop {
+                        tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+                        let state = handle_trash.state::<AppState>();
+                        let vault = state.vault.lock().unwrap();
+                        if let Ok(n) = vault.fs.cleanup_old_trash() {
+                            if n > 0 {
+                                tracing::info!("trash cleanup: removed {} expired note(s)", n);
+                            }
                         }
                     }
-                }
-            });
+                });
+            }
 
             Ok(())
         })
@@ -826,6 +831,7 @@ pub fn run() {
                 tauri::RunEvent::ExitRequested { .. } => {
                     let state = app_handle.state::<AppState>();
                     state.runtime.shutdown_sidecar_now();
+                    state.runtime.shutdown_local_ai_now();
                 }
                 // macOS：Dock 图标点击时若无可见窗口则恢复主窗口
                 #[cfg(target_os = "macos")]
