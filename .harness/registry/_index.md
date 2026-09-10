@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-10 22:14] DISCOVER 明确以人为中心的意图理解：从字面请求追溯下游目的与人的体验，先做提示词和正反例评测 → ../../docs/requirements/2026-09-10-human-centered-intent-reasoning.md
+
 [2026-09-10 22:09] DISCOVER 记录做梦模式：定时证据反思 → 经验候选验证 → 受监督改进提案，后续接隔离代际评测 → ../../docs/requirements/2026-09-10-dream-reflection-mode.md
 
 [2026-09-10 16:27] VERIFY source candidate 因完整数据根隔离未继承正式模型配置；API Key 本体仍在 Keychain，需补配置快照与只读凭据代理

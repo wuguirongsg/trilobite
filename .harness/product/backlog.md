@@ -14,6 +14,7 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-09-10] [用户] 增强对话 Agent 的以人为中心意图理解：除字面问题外，结合前因后果推断用户为何现在提出、希望获得的直接结果及其下游目的，并据此优化完整用户体验；未确认动机只能作为可修正假设，不得心理诊断或越界。建议先做核心提示词 + 正反例行为评测。详见 `docs/requirements/2026-09-10-human-centered-intent-reasoning.md`。
 - [2026-09-10] [用户] 增加“做梦”模式：在夜间或可配置周期内增量回顾历史对话、世界观察、Outcome 与反馈，形成带证据和反例的经验候选，再生成可评测的自我改进/进化提案；第一版只产出提案，不直接自改，后续接入隔离 generation 评测与回退。详见 `docs/requirements/2026-09-10-dream-reflection-mode.md`。
 - [2026-09-10] [VERIFY] source candidate 隔离 `TRILOBITE_DATA_DIR` 后不会继承正式 `~/.trilobite/config.json` 的模型 profile 与 `api_key_providers` 标记；需要实现“复制非敏感配置快照 + Host 只读凭据代理”，不能通过共享正式数据根解决。
 - [2026-09-10] [用户·架构提案] 建立智能体动态工作流运行时：Agent 按目标生成声明式 WorkflowSpec，流程可混合 Agent、注册工具、外部 API、受限代码和持久化人工任务，并支持手动/定时/事件触发、跨重启恢复、版本、预算与审计；短剧和电商维护作为领域工作流。详见 `.harness/registry/decisions/2026-09-10-dynamic-agent-workflow-runtime.md`。
