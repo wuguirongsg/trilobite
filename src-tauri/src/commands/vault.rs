@@ -175,7 +175,7 @@ pub async fn switch_vault(
 
     if let Ok(index_dir) = crate::data_dir::ensure_project_dir(&state.app_data_dir, &project_id) {
         let search_dir = index_dir.join("retrieval").join("lexical-v1");
-        if let Ok(mut search) = inknote_storage::SearchIndex::open_or_create(&search_dir) {
+        if let Ok(mut search) = trilobite_capability::SearchIndex::open_or_create(&search_dir) {
             let notes_dir = {
                 let vault = state.vault.lock().unwrap();
                 vault.fs.notes_dir.clone()

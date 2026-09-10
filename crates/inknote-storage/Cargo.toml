@@ -6,17 +6,8 @@ edition = "2021"
 [dependencies]
 inknote-core = { workspace = true }
 serde        = { workspace = true }
-serde_json   = { workspace = true }
-tokio        = { workspace = true }
-anyhow       = { workspace = true }
 thiserror    = { workspace = true }
 tracing      = { workspace = true }
 serde_yaml   = "0.9"
 walkdir      = "2"
 chrono       = { workspace = true }
-git2         = { version = "0.19", default-features = false, features = ["vendored-libgit2", "https", "ssh"] }
-aes-gcm      = "0.10"
-argon2       = "0.5"
-base64       = "0.22"
-rand         = "0.8"
-tantivy      = "0.22"

@@ -1,4 +1,4 @@
-use inknote_storage::{SearchHit, SearchQuery};
+use trilobite_capability::{SearchHit, SearchQuery};
 use serde::Deserialize;
 use tauri::State;
 

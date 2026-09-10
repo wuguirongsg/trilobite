@@ -1,7 +1,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use inknote_storage::{FsStorage, GitStorage};
+use inknote_storage::FsStorage;
+use trilobite_capability::GitStorage;
 
 const LEGACY_MARKER_RELATIVE_PATH: &str = ".inknote/onboarding-guide-initialized";
 const GUIDE_ZH: &str = "getting-started.zh-CN.md";

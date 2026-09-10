@@ -25,10 +25,9 @@ use crate::commands::database::{
 use crate::commands::notes::{
     persist_note_from_input, save_agent_asset, NoteInput, SavedAsset,
 };
-use crate::commands::workspace_fs::{
-    schedule_semantic_index, write_text_create, WorkspaceWriteResult,
-};
+use crate::commands::workspace_fs::schedule_semantic_index;
 use crate::state::AppState;
+use trilobite_capability::{write_text_create, WorkspaceWriteResult};
 
 #[derive(Clone)]
 pub struct HostState {

@@ -7,7 +7,7 @@ use tauri::State;
 
 use crate::state::AppState;
 
-use inknote_storage::encrypt_with_raw_key;
+use trilobite_capability::encrypt_with_raw_key;
 
 use super::encryption::{try_decrypt_annotation_content, ANNOTATION_ENC_PREFIX};
 

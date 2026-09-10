@@ -1,7 +1,7 @@
 # Rust 基础运行时与源码代际重构
 
 - 日期：2026-09-10
-- 状态：experimental（Phase 0–2 已实现；Phase 3 已完成 legacy 清理、`trilobite-protocol` 与 `trilobite-runtime`；capability crate 与 tauri 收敛待续；Phase 4 planned）
+- 状态：experimental（Phase 0–2 已实现；Phase 3 已完成 legacy 清理、`trilobite-protocol`、`trilobite-runtime` 与 `trilobite-capability` 核心能力迁移；tauri 收敛与 Note CRUD 入 legacy 待续；Phase 4 planned）
 - 关联：`.harness/registry/decisions/2026-09-10-source-driven-ui-sidecar-runtime.md`
 
 ## 目标
@@ -104,7 +104,7 @@ crates/trilobite-legacy/    尚未迁走的 Note/采集兼容代码；最终删�
 - 对动态 UI origin 建立实例 token/nonce，Rust 不信任 UI 输入。
 - 将当前按 loopback origin 授权的过渡方案收紧为每实例认证，防止其他本机 HTTP 服务借用 IPC 权限。
 
-### Phase 3：Rust 包边界迁移（planned）
+### Phase 3：Rust 包边界迁移（in progress：protocol/runtime/capability 已建；tauri 收敛待续）
 
 - 先创建 runtime/protocol/capability 接口，再逐模块搬迁，避免一次性大改；
 - `inknote-agent` 与 `inknote-ingestion` 在 `ingest_url` 替代入口完成后删除（Phase 3 已完成）；

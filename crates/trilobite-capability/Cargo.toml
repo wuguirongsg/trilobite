@@ -1,0 +1,21 @@
+[package]
+name    = "trilobite-capability"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+serde        = { workspace = true }
+anyhow       = { workspace = true }
+thiserror    = { workspace = true }
+tracing      = { workspace = true }
+chrono       = { workspace = true }
+walkdir      = "2"
+git2         = { version = "0.19", default-features = false, features = ["vendored-libgit2", "https", "ssh"] }
+aes-gcm      = "0.10"
+argon2       = "0.5"
+base64       = "0.22"
+rand         = "0.8"
+tantivy      = "0.22"
+quick-xml    = { version = "0.37", features = ["serialize"] }
+zip          = "2"
+pdf-extract  = "0.12"

@@ -1,4 +1,4 @@
-use inknote_storage::{decrypt_with_key, NoteCommitInfo};
+use trilobite_capability::{decrypt_with_key, NoteCommitInfo};
 use tauri::State;
 
 use crate::state::AppState;

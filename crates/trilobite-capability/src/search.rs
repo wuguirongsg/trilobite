@@ -11,7 +11,6 @@ use tantivy::schema::{
 use tantivy::tokenizer::NgramTokenizer;
 use tantivy::{doc, Index, IndexWriter, ReloadPolicy, TantivyDocument, Term};
 
-use inknote_core::Note;
 use walkdir::{DirEntry, WalkDir};
 
 /// CJK 友好的 tokenizer 名称（1-gram ~ 2-gram 字符切割）
@@ -205,23 +204,18 @@ impl SearchIndex {
         Ok(())
     }
 
-    /// 索引或更新一篇笔记（先删后增，幂等）
-    pub fn index_note(&mut self, note: &Note) -> Result<()> {
-        // 若是加密笔记，只索引元数据，不索引正文
-        let body_text = if note.front_matter.encrypted {
-            String::new()
-        } else {
-            note.body.clone()
-        };
-
-        let updated_ts = note.updated_at.timestamp();
-        self.add_document(
-            &note.id,
-            &note.front_matter.title,
-            &body_text,
-            &note.front_matter.tags,
-            updated_ts,
-        )?;
+    /// 索引或更新一个文档（先删后增，幂等）。加密文档只索引元数据，不索引正文。
+    pub fn index_document(
+        &mut self,
+        id: &str,
+        title: &str,
+        body: &str,
+        tags: &[String],
+        updated_at: i64,
+        encrypted: bool,
+    ) -> Result<()> {
+        let body_text = if encrypted { "" } else { body };
+        self.add_document(id, title, body_text, tags, updated_at)?;
         self.writer.commit()?;
         Ok(())
     }
@@ -314,8 +308,8 @@ impl SearchIndex {
         Ok(true)
     }
 
-    /// 从索引删除一篇笔记
-    pub fn delete_note(&mut self, note_id: &str) -> Result<()> {
+    /// 从索引删除一个文档
+    pub fn delete_document(&mut self, note_id: &str) -> Result<()> {
         let id_term = Term::from_field_text(self.f_id, note_id);
         self.writer.delete_term(id_term);
         self.writer.commit()?;

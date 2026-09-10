@@ -2691,20 +2691,11 @@ dependencies = [
 name = "inknote-storage"
 version = "0.1.0"
 dependencies = [
- "aes-gcm",
- "anyhow",
- "argon2",
- "base64 0.22.1",
  "chrono",
- "git2",
  "inknote-core",
- "rand 0.8.6",
  "serde",
- "serde_json",
  "serde_yaml",
- "tantivy",
  "thiserror 2.0.18",
- "tokio",
  "tracing",
  "walkdir",
 ]
@@ -2730,7 +2721,6 @@ dependencies = [
  "objc2",
  "objc2-app-kit",
  "pdf-extract",
- "quick-xml 0.37.5",
  "reqwest 0.12.28",
  "ring",
  "rusqlite",
@@ -2747,6 +2737,7 @@ dependencies = [
  "tauri-plugin-shell",
  "tokio",
  "tracing",
+ "trilobite-capability",
  "trilobite-protocol",
  "trilobite-runtime",
  "uuid",
@@ -6746,6 +6737,27 @@ dependencies = [
  "memchr",
  "nom 8.0.0",
  "petgraph",
+]
+
+[[package]]
+name = "trilobite-capability"
+version = "0.1.0"
+dependencies = [
+ "aes-gcm",
+ "anyhow",
+ "argon2",
+ "base64 0.22.1",
+ "chrono",
+ "git2",
+ "pdf-extract",
+ "quick-xml 0.37.5",
+ "rand 0.8.6",
+ "serde",
+ "tantivy",
+ "thiserror 2.0.18",
+ "tracing",
+ "walkdir",
+ "zip 2.4.2",
 ]
 
 [[package]]

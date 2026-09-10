@@ -1,5 +1,5 @@
 use chrono::Local;
-use inknote_storage::{GitCommit, GitCred, GitStatus, SyncResult};
+use trilobite_capability::{GitCommit, GitCred, GitStatus, SyncResult};
 use serde::Serialize;
 use std::io::Write;
 use std::path::{Path, PathBuf};

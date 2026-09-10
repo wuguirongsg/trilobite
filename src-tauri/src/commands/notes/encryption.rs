@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use inknote_core::Note;
-use inknote_storage::{decrypt_with_key, derive_key_from_salt_b64, encrypt, encrypt_with_raw_key};
+use trilobite_capability::{decrypt_with_key, derive_key_from_salt_b64, encrypt, encrypt_with_raw_key};
 use tauri::State;
 
 use crate::state::AppState;

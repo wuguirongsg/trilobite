@@ -8,9 +8,6 @@ pub enum StorageError {
     #[error("YAML error: {0}")]
     Yaml(String),
 
-    #[error("Git error: {0}")]
-    Git(#[from] git2::Error),
-
     #[error("Note not found: {0}")]
     NotFound(String),
 

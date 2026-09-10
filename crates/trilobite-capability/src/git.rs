@@ -4,7 +4,7 @@ use std::process::Command;
 use git2::{ErrorCode, Oid, Repository, Signature, Sort};
 use serde::{Deserialize, Serialize};
 
-use crate::error::{Result, StorageError};
+use crate::error::{Result, CapabilityError};
 
 /// git 远端认证凭证
 #[derive(Debug, Clone)]
@@ -85,7 +85,7 @@ impl GitStorage {
         let workdir = self
             .repo
             .workdir()
-            .ok_or_else(|| StorageError::Other("bare repository not supported".into()))?
+            .ok_or_else(|| CapabilityError::Other("bare repository not supported".into()))?
             .to_path_buf();
 
         let relative = file_path
@@ -124,12 +124,12 @@ impl GitStorage {
     /// 暂存多个指定文件并提交（Agent 落盘等需一次提交多文件的场景）
     pub fn auto_commit_paths(&self, file_paths: &[&Path], message: &str) -> Result<String> {
         if file_paths.is_empty() {
-            return Err(StorageError::Other("no files to commit".into()));
+            return Err(CapabilityError::Other("no files to commit".into()));
         }
         let workdir = self
             .repo
             .workdir()
-            .ok_or_else(|| StorageError::Other("bare repository not supported".into()))?
+            .ok_or_else(|| CapabilityError::Other("bare repository not supported".into()))?
             .to_path_buf();
 
         let mut index = self.repo.index()?;
@@ -279,7 +279,7 @@ impl GitStorage {
         let workdir = self
             .repo
             .workdir()
-            .ok_or_else(|| StorageError::Other("bare repository not supported".into()))?
+            .ok_or_else(|| CapabilityError::Other("bare repository not supported".into()))?
             .to_path_buf();
         let relative = file_path.strip_prefix(&workdir).unwrap_or(file_path);
 
@@ -295,7 +295,7 @@ impl GitStorage {
         let workdir = self
             .repo
             .workdir()
-            .ok_or_else(|| StorageError::Other("bare repository not supported".into()))?
+            .ok_or_else(|| CapabilityError::Other("bare repository not supported".into()))?
             .to_path_buf();
         let rel_from = from.strip_prefix(&workdir).unwrap_or(from);
         let rel_to = to.strip_prefix(&workdir).unwrap_or(to);
@@ -333,7 +333,7 @@ impl GitStorage {
 
     fn make_signature(&self) -> Result<Signature<'_>> {
         self.repo.signature().or_else(|_| {
-            Signature::now("InkNote", "inknote@local").map_err(StorageError::Git)
+            Signature::now("InkNote", "inknote@local").map_err(CapabilityError::Git)
         })
     }
 
@@ -462,16 +462,16 @@ impl GitStorage {
     /// 读取某次提交时该文件的完整内容（原始 markdown 文本）
     pub fn note_content_at_commit(&self, note_relative_path: &str, commit_hash: &str) -> Result<String> {
         let oid = Oid::from_str(commit_hash)
-            .map_err(|e| StorageError::Other(format!("无效 commit hash: {e}")))?;
+            .map_err(|e| CapabilityError::Other(format!("无效 commit hash: {e}")))?;
         let commit = self.repo.find_commit(oid)?;
         let tree = commit.tree()?;
         let components = path_components(note_relative_path);
         let blob_id = self
             .find_blob_in_tree(&tree, &components)
-            .ok_or_else(|| StorageError::Other("该提交中不存在此文件".to_string()))?;
+            .ok_or_else(|| CapabilityError::Other("该提交中不存在此文件".to_string()))?;
         let blob = self.repo.find_blob(blob_id)?;
         let content = std::str::from_utf8(blob.content())
-            .map_err(|e| StorageError::Other(format!("内容解码失败: {e}")))?;
+            .map_err(|e| CapabilityError::Other(format!("内容解码失败: {e}")))?;
 
         Ok(content.to_string())
     }
@@ -483,13 +483,13 @@ impl GitStorage {
         let workdir = self
             .repo
             .workdir()
-            .ok_or_else(|| StorageError::Other("bare repository 不支持".to_string()))?
+            .ok_or_else(|| CapabilityError::Other("bare repository 不支持".to_string()))?
             .to_path_buf();
 
         // 读取当前文件内容（加密版），稍后重新写入
         let abs_path = workdir.join(note_relative_path);
         let current_content = std::fs::read_to_string(&abs_path)
-            .map_err(|e| StorageError::Other(format!("读取文件失败: {e}")))?;
+            .map_err(|e| CapabilityError::Other(format!("读取文件失败: {e}")))?;
 
         // 用 git filter-branch 将该文件从所有历史提交中抹去
         let filter_cmd = format!(
@@ -511,17 +511,17 @@ impl GitStorage {
                 "--all",
             ])
             .status()
-            .map_err(|e| StorageError::Other(format!("无法执行 git filter-branch: {e}")))?;
+            .map_err(|e| CapabilityError::Other(format!("无法执行 git filter-branch: {e}")))?;
 
         if !status.success() {
-            return Err(StorageError::Other(
+            return Err(CapabilityError::Other(
                 "git filter-branch 执行失败，请检查 git 环境".to_string(),
             ));
         }
 
         // 写回当前加密内容
         std::fs::write(&abs_path, &current_content)
-            .map_err(|e| StorageError::Other(format!("写回文件失败: {e}")))?;
+            .map_err(|e| CapabilityError::Other(format!("写回文件失败: {e}")))?;
 
         // 重新暂存并提交加密版
         self.auto_commit(
@@ -590,7 +590,7 @@ impl GitStorage {
         let url_changed = effective_url != base_url;
         if url_changed {
             self.repo.remote_set_url(remote_name, &effective_url)
-                .map_err(|e| StorageError::Other(e.to_string()))?;
+                .map_err(|e| CapabilityError::Other(e.to_string()))?;
         }
 
         let result = self.do_push(remote_name, branch, cred);
@@ -607,14 +607,14 @@ impl GitStorage {
 
     fn do_push_inner(&self, remote_name: &str, branch: &str, cred: Option<&GitCred>, force: bool) -> Result<()> {
         let mut remote = self.repo.find_remote(remote_name)
-            .map_err(|e| StorageError::Other(format!("remote not found: {e}")))?;
+            .map_err(|e| CapabilityError::Other(format!("remote not found: {e}")))?;
         let callbacks = full_callbacks(cred);
         let mut opts = git2::PushOptions::new();
         opts.remote_callbacks(callbacks);
         let prefix = if force { "+" } else { "" };
         let refspec = format!("{prefix}refs/heads/{branch}:refs/heads/{branch}");
         remote.push(&[&refspec], Some(&mut opts))
-            .map_err(|e| StorageError::Other(format!("push failed: {e}")))
+            .map_err(|e| CapabilityError::Other(format!("push failed: {e}")))
     }
 
     pub fn force_push_with_cred(&self, remote_name: &str, branch: &str, cred: Option<&GitCred>) -> Result<()> {
@@ -624,7 +624,7 @@ impl GitStorage {
         let url_changed = effective_url != base_url;
         if url_changed {
             self.repo.remote_set_url(remote_name, &effective_url)
-                .map_err(|e| StorageError::Other(e.to_string()))?;
+                .map_err(|e| CapabilityError::Other(e.to_string()))?;
         }
 
         let result = self.do_push_inner(remote_name, branch, cred, true);
@@ -643,7 +643,7 @@ impl GitStorage {
         let url_changed = effective_url != base_url;
         if url_changed {
             self.repo.remote_set_url(remote_name, &effective_url)
-                .map_err(|e| StorageError::Other(e.to_string()))?;
+                .map_err(|e| CapabilityError::Other(e.to_string()))?;
         }
 
         let result = self.do_fetch(remote_name, branch, cred);
@@ -656,18 +656,18 @@ impl GitStorage {
 
     fn do_fetch(&self, remote_name: &str, branch: &str, cred: Option<&GitCred>) -> Result<()> {
         let mut remote = self.repo.find_remote(remote_name)
-            .map_err(|e| StorageError::Other(format!("remote not found: {e}")))?;
-        let mut callbacks = full_callbacks(cred);
+            .map_err(|e| CapabilityError::Other(format!("remote not found: {e}")))?;
+        let callbacks = full_callbacks(cred);
         let mut fo = git2::FetchOptions::new();
         fo.remote_callbacks(callbacks);
         let refspec = format!("refs/heads/{branch}:refs/remotes/{remote_name}/{branch}");
         remote.fetch(&[&refspec], Some(&mut fo), None)
-            .map_err(|e| StorageError::Other(format!("fetch failed: {e}")))
+            .map_err(|e| CapabilityError::Other(format!("fetch failed: {e}")))
     }
 
     fn remote_url(&self, remote_name: &str) -> Result<String> {
         let remote = self.repo.find_remote(remote_name)
-            .map_err(|e| StorageError::Other(format!("remote not found: {e}")))?;
+            .map_err(|e| CapabilityError::Other(format!("remote not found: {e}")))?;
         Ok(remote.url().unwrap_or("").to_string())
     }
 
@@ -694,7 +694,7 @@ impl GitStorage {
     pub fn sync(&self, remote_name: &str, branch: &str, cred: Option<&GitCred>) -> Result<SyncResult> {
         // ① 提交未保存的本地变更
         let workdir = self.repo.workdir()
-            .ok_or_else(|| StorageError::Other("bare repo not supported".into()))?
+            .ok_or_else(|| CapabilityError::Other("bare repo not supported".into()))?
             .to_path_buf();
 
         let pushed_pre = self.count_ahead().unwrap_or(0);
@@ -727,10 +727,10 @@ impl GitStorage {
         };
 
         let fetch_commit = self.repo.find_annotated_commit(remote_oid)
-            .map_err(|e| StorageError::Other(e.to_string()))?;
+            .map_err(|e| CapabilityError::Other(e.to_string()))?;
 
         let (analysis, _) = self.repo.merge_analysis(&[&fetch_commit])
-            .map_err(|e| StorageError::Other(e.to_string()))?;
+            .map_err(|e| CapabilityError::Other(e.to_string()))?;
 
         let pulled;
         let mut auto_resolved = vec![];
@@ -744,31 +744,31 @@ impl GitStorage {
             let refname = format!("refs/heads/{branch}");
             self.repo
                 .find_reference(&refname)
-                .map_err(|e| StorageError::Other(e.to_string()))?
+                .map_err(|e| CapabilityError::Other(e.to_string()))?
                 .set_target(remote_oid, "fast-forward sync")
-                .map_err(|e| StorageError::Other(e.to_string()))?;
+                .map_err(|e| CapabilityError::Other(e.to_string()))?;
             self.repo
                 .set_head(&refname)
-                .map_err(|e| StorageError::Other(e.to_string()))?;
+                .map_err(|e| CapabilityError::Other(e.to_string()))?;
             self.repo
                 .checkout_head(Some(git2::build::CheckoutBuilder::default().force()))
-                .map_err(|e| StorageError::Other(e.to_string()))?;
+                .map_err(|e| CapabilityError::Other(e.to_string()))?;
             pulled = behind;
         } else {
             // Normal merge 需要三方合并
             let behind = self.count_behind_remote(branch, remote_name).unwrap_or(0);
             self.repo
                 .merge(&[&fetch_commit], None, None)
-                .map_err(|e| StorageError::Other(format!("merge failed: {e}")))?;
+                .map_err(|e| CapabilityError::Other(format!("merge failed: {e}")))?;
 
             let mut index = self.repo.index()
-                .map_err(|e| StorageError::Other(e.to_string()))?;
+                .map_err(|e| CapabilityError::Other(e.to_string()))?;
 
             if index.has_conflicts() {
                 // 以 local wins 解决所有冲突：将 our blob 写回 workdir + 重新 add
                 let conflict_entries: Vec<(String, git2::Oid)> = index
                     .conflicts()
-                    .map_err(|e: git2::Error| StorageError::Other(e.to_string()))?
+                    .map_err(|e: git2::Error| CapabilityError::Other(e.to_string()))?
                     .filter_map(|c| c.ok())
                     .filter_map(|c| {
                         c.our.map(|e| {
@@ -785,22 +785,22 @@ impl GitStorage {
                     index.add_path(Path::new(path_str)).ok();
                 }
                 index.write()
-                    .map_err(|e| StorageError::Other(e.to_string()))?;
+                    .map_err(|e| CapabilityError::Other(e.to_string()))?;
                 auto_resolved = conflict_entries.into_iter().map(|(p, _)| p).collect();
             }
 
             // 创建 merge commit
             let tree_id = index.write_tree()
-                .map_err(|e| StorageError::Other(e.to_string()))?;
+                .map_err(|e| CapabilityError::Other(e.to_string()))?;
             let tree = self.repo.find_tree(tree_id)
-                .map_err(|e| StorageError::Other(e.to_string()))?;
+                .map_err(|e| CapabilityError::Other(e.to_string()))?;
             let sig = self.make_signature()?;
             let head_commit = self.repo.head()
-                .map_err(|e| StorageError::Other(e.to_string()))?
+                .map_err(|e| CapabilityError::Other(e.to_string()))?
                 .peel_to_commit()
-                .map_err(|e| StorageError::Other(e.to_string()))?;
+                .map_err(|e| CapabilityError::Other(e.to_string()))?;
             let remote_commit = self.repo.find_commit(remote_oid)
-                .map_err(|e| StorageError::Other(e.to_string()))?;
+                .map_err(|e| CapabilityError::Other(e.to_string()))?;
             self.repo
                 .commit(
                     Some("HEAD"),
@@ -810,11 +810,11 @@ impl GitStorage {
                     &tree,
                     &[&head_commit, &remote_commit],
                 )
-                .map_err(|e| StorageError::Other(e.to_string()))?;
+                .map_err(|e| CapabilityError::Other(e.to_string()))?;
 
             // 清理 merge 状态
             self.repo.cleanup_state()
-                .map_err(|e| StorageError::Other(e.to_string()))?;
+                .map_err(|e| CapabilityError::Other(e.to_string()))?;
             pulled = behind;
         }
 

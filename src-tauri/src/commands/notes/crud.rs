@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use chrono::Utc;
 use inknote_core::{FrontMatter, Note, NoteMetadata};
-use inknote_storage::encrypt_with_raw_key;
+use trilobite_capability::encrypt_with_raw_key;
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
@@ -177,10 +177,17 @@ pub(crate) fn persist_note_from_input(state: &AppState, note: NoteInput) -> Resu
         // 标题改名导致 id（路径）变化时，先删除旧 id 的残留文档，避免搜索出现重复
         if let Some(ref old_id) = old_id {
             if *old_id != saved.id {
-                let _ = idx.delete_note(old_id);
+                let _ = idx.delete_document(old_id);
             }
         }
-        let _ = idx.index_note(&saved);
+        let _ = idx.index_document(
+            &saved.id,
+            &saved.front_matter.title,
+            &saved.body,
+            &saved.front_matter.tags,
+            saved.updated_at.timestamp(),
+            saved.front_matter.encrypted,
+        );
     }
 
     // 语义索引按工作区相对路径维护；改名或改为加密笔记时清理旧投影。
@@ -221,7 +228,7 @@ pub fn delete_note(id: String, state: State<'_, AppState>) -> Result<(), String>
 
     // 从全文索引删除（feat-027）
     if let Ok(mut idx) = state.search.lock() {
-        let _ = idx.delete_note(&id);
+        let _ = idx.delete_document(&id);
     }
     crate::commands::workspace_fs::schedule_semantic_delete(&state, id);
     Ok(())
@@ -275,9 +282,16 @@ pub fn move_note(
     let moved = vault.fs.read_note(&to).ok();
     drop(vault);
     if let Ok(mut idx) = state.search.lock() {
-        let _ = idx.delete_note(&id);
+        let _ = idx.delete_document(&id);
         if let Some(ref n) = moved {
-            let _ = idx.index_note(n);
+            let _ = idx.index_document(
+                &n.id,
+                &n.front_matter.title,
+                &n.body,
+                &n.front_matter.tags,
+                n.updated_at.timestamp(),
+                n.front_matter.encrypted,
+            );
         }
     }
     crate::commands::workspace_fs::schedule_semantic_delete(&state, id);

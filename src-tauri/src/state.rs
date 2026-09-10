@@ -3,7 +3,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, RwLock};
 
 use inknote_core::AppConfig;
-use inknote_storage::{FsStorage, GitStorage, SearchIndex};
+use inknote_storage::FsStorage;
+use trilobite_capability::{GitStorage, SearchIndex};
 
 use crate::generation::GenerationPointer;
 use crate::local_ai::LocalAiSupervisor;
