@@ -297,7 +297,7 @@ pub fn load_cached_release_manifest(app_data_dir: &Path) -> Result<RuntimeManife
 
 /// 开发版的本机测试入口。文件位置固定在仓库内、且只在 debug 构建读取；文件
 /// 仍必须由本次构建内嵌的公钥验签，不能借此绕过 catalog 信任边界。
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "source-runtime"))]
 pub fn cache_development_manifest_if_present(app_data_dir: &Path) -> Result<bool, String> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(".runtime-manifest-dev.json");
     if !path.is_file() {

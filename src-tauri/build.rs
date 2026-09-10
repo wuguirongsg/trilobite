@@ -4,6 +4,7 @@ fn main() {
     let dev_key_file = std::path::Path::new(".runtime-manifest-dev.env");
     println!("cargo:rerun-if-changed={}", dev_key_file.display());
     let profile = std::env::var("PROFILE").unwrap_or_default();
+    let source_runtime = std::env::var_os("CARGO_FEATURE_SOURCE_RUNTIME").is_some();
     let configured_key = std::env::var("INKNOTE_RUNTIME_MANIFEST_PUBLIC_KEY_B64")
         .ok()
         .filter(|value| !value.trim().is_empty())
@@ -16,7 +17,7 @@ fn main() {
         Some(public_key) => {
             println!("cargo:rustc-env=INKNOTE_RUNTIME_MANIFEST_PUBLIC_KEY_B64={public_key}");
         }
-        _ if profile == "release" => panic!(
+        _ if profile == "release" && !source_runtime => panic!(
             "release 构建必须设置 INKNOTE_RUNTIME_MANIFEST_PUBLIC_KEY_B64；否则应用无法验证按需下载制品"
         ),
         _ => {}
@@ -28,7 +29,7 @@ fn main() {
         Some(manifest_url) => {
             println!("cargo:rustc-env=INKNOTE_RUNTIME_MANIFEST_URL={manifest_url}");
         }
-        _ if profile == "release" => panic!(
+        _ if profile == "release" && !source_runtime => panic!(
             "release 构建必须设置 INKNOTE_RUNTIME_MANIFEST_URL；否则应用无法获取按需下载制品清单"
         ),
         _ => {}

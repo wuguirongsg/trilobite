@@ -10,6 +10,7 @@ pub mod runtime_download;
 pub mod runtime_hardware;
 pub mod runtime_install;
 pub mod runtime_manifest;
+pub mod runtime_mode;
 pub mod sidecar;
 pub mod state;
 pub mod vault;
@@ -28,13 +29,25 @@ use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut,
 fn show_quick_capture(app: &tauri::AppHandle) {
     let window = app.get_webview_window("quick-capture").or_else(|| {
         // 平台 conf 若用 windows 数组整表替换且漏写 quick-capture，启动时不会建窗；此处按 config 补建
-        let cfg = app
+        let mut cfg = app
             .config()
             .app
             .windows
             .iter()
             .find(|w| w.label == "quick-capture")
             .cloned()?;
+        match runtime_mode::SourceRuntimeConfig::from_env().and_then(|config| {
+            config
+                .map(|value| value.webview_url("quick-capture.html"))
+                .transpose()
+        }) {
+            Ok(Some(url)) => cfg.url = url,
+            Ok(None) => {}
+            Err(error) => {
+                eprintln!("[trilobite] invalid source runtime quick-capture URL: {error}");
+                return None;
+            }
+        }
         match WebviewWindowBuilder::from_config(app, &cfg) {
             Ok(builder) => builder.build().ok(),
             Err(e) => {
@@ -101,7 +114,7 @@ async fn hide_quick_capture_window(app: tauri::AppHandle) {
 
 fn setup_platform_window(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     // 从 config 读取 main 窗口配置（create=false，此处手动创建以便附加 on_navigation）
-    let main_config = app
+    let mut main_config = app
         .config()
         .app
         .windows
@@ -109,7 +122,21 @@ fn setup_platform_window(app: &mut tauri::App) -> Result<(), Box<dyn std::error:
         .find(|w| w.label == "main")
         .cloned()
         .ok_or("main window config not found")?;
+    let source_runtime = runtime_mode::SourceRuntimeConfig::from_env()
+        .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidInput, error))?;
+    if let Some(source_runtime) = source_runtime.as_ref() {
+        tracing::info!(
+            "source runtime instance={} root={} ui={}",
+            source_runtime.instance_id,
+            source_runtime.source_root.display(),
+            source_runtime.ui_url
+        );
+        main_config.url = source_runtime
+            .webview_url("")
+            .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidInput, error))?;
+    }
 
+    let source_ui_origin = source_runtime.map(|runtime| runtime.ui_url.origin());
     let navigation_app_handle = app.handle().clone();
     let new_window_app_handle = app.handle().clone();
     let _win = WebviewWindowBuilder::from_config(app, &main_config)?
@@ -117,14 +144,16 @@ fn setup_platform_window(app: &mut tauri::App) -> Result<(), Box<dyn std::error:
             // 只允许应用内 URL；外部链接由 JS 层通过 shell:open 处理
             let scheme = url.scheme();
             let host = url.host_str().unwrap_or("");
+            let loopback_http = (scheme == "http" || scheme == "https")
+                && (host == "localhost" || host == "127.0.0.1" || host == "tauri.localhost");
+            let allowed_http = source_ui_origin
+                .as_ref()
+                .map_or(loopback_http, |origin| url.origin() == *origin);
             let allowed = scheme == "tauri"
                 || scheme == "asset"
                 || scheme == "blob"
                 || scheme == "data"
-                || (scheme == "http"
-                    && (host == "localhost" || host == "127.0.0.1" || host == "tauri.localhost"))
-                || (scheme == "https"
-                    && (host == "localhost" || host == "127.0.0.1" || host == "tauri.localhost"));
+                || allowed_http;
             if !allowed {
                 let _ = navigation_app_handle.emit("inknote:route-link", url.to_string());
             }
@@ -304,7 +333,7 @@ pub fn run() {
                     e.to_string(),
                 ))
             })?;
-            #[cfg(debug_assertions)]
+            #[cfg(any(debug_assertions, feature = "source-runtime"))]
             if let Err(error) = runtime_manifest::cache_development_manifest_if_present(&data_dir) {
                 tracing::warn!("development runtime manifest ignored: {error}");
             }
@@ -375,12 +404,19 @@ pub fn run() {
             let shortcut = Shortcut::new(Some(Modifiers::SUPER | Modifiers::SHIFT), Code::Space);
             #[cfg(not(target_os = "macos"))]
             let shortcut = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Space);
-            app.global_shortcut().register(shortcut)?;
+            let is_source_instance = runtime_mode::SourceRuntimeConfig::from_env()
+                .map_err(|error| {
+                    tauri::Error::Io(std::io::Error::new(std::io::ErrorKind::InvalidInput, error))
+                })?
+                .is_some();
+            if !is_source_instance {
+                app.global_shortcut().register(shortcut)?;
+            }
 
             // ── Python sidecar ──────────────────────────────────────
             // 发行版的 sidecar 由前端首次启动准备页在校验并部署运行时后显式启动。
             // 此处只启动 Host API，避免首次启动时 sidecar 与运行时部署发生竞态。
-            #[cfg(not(debug_assertions))]
+            #[cfg(all(not(debug_assertions), not(feature = "source-runtime")))]
             {
                 let handle = app.handle().clone();
                 tauri::async_runtime::spawn(async move {
@@ -394,7 +430,7 @@ pub fn run() {
                     }
                 });
             }
-            #[cfg(debug_assertions)]
+            #[cfg(any(debug_assertions, feature = "source-runtime"))]
             {
                 let app_state = app.state::<AppState>();
                 let (

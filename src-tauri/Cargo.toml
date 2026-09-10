@@ -7,6 +7,11 @@ default-run = "inknote-tauri"
 [lib]
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[features]
+# Builds the signed Rust host so a Supervisor can attach an isolated UI and
+# Python source generation at runtime. The normal release stays bundled-only.
+source-runtime = []
+
 [dependencies]
 tauri            = { version = "2", features = ["protocol-asset", "tray-icon"] }
 tauri-plugin-dialog = "2"

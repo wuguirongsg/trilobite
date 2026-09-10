@@ -166,13 +166,64 @@ async fn pick_free_port() -> Result<u16, String> {
     Ok(listener.local_addr().map_err(|e| e.to_string())?.port())
 }
 
-/// dev 构建：从编译期 CARGO_MANIFEST_DIR 推导 sidecar/ 根路径。
-#[cfg(debug_assertions)]
-fn sidecar_root() -> std::path::PathBuf {
-    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("project root")
-        .join("sidecar")
+fn source_sidecar_command(root: &std::path::Path) -> Result<Command, String> {
+    let script = root.join("main.py");
+    if !script.is_file() {
+        return Err(format!("sidecar script not found: {}", script.display()));
+    }
+    #[cfg(windows)]
+    let venv_python = root.join(".venv/Scripts/python.exe");
+    #[cfg(not(windows))]
+    let venv_python = root.join(".venv/bin/python3");
+
+    let python = if venv_python.is_file() {
+        venv_python.to_string_lossy().into_owned()
+    } else {
+        #[cfg(windows)]
+        {
+            "python".to_string()
+        }
+        #[cfg(not(windows))]
+        {
+            "python3".to_string()
+        }
+    };
+    let mut command = Command::new(python);
+    command.arg(script).current_dir(root);
+    Ok(command)
+}
+
+fn bundled_sidecar_command(resource_dir: &std::path::Path) -> Result<Command, String> {
+    let root = [
+        resource_dir.join("sidecar"),
+        resource_dir.join("resources").join("sidecar"),
+        resource_dir.to_path_buf(),
+    ]
+    .into_iter()
+    .find(|candidate| candidate.join("bundle-metadata.json").is_file())
+    .ok_or_else(|| {
+        format!(
+            "bundled sidecar resources not found under {}",
+            resource_dir.display()
+        )
+    })?;
+    #[cfg(windows)]
+    let python = root.join("python").join("python.exe");
+    #[cfg(not(windows))]
+    let python = root.join("python").join("bin").join("python3");
+    let script = root.join("app").join("main.py");
+    if !python.is_file() {
+        return Err(format!("bundled Python not found: {}", python.display()));
+    }
+    if !script.is_file() {
+        return Err(format!(
+            "bundled sidecar script not found: {}",
+            script.display()
+        ));
+    }
+    let mut command = Command::new(python);
+    command.arg(script).current_dir(root.join("app"));
+    Ok(command)
 }
 
 fn key_to_env_var(key_name: &str) -> Option<&'static str> {
@@ -268,71 +319,10 @@ pub async fn spawn_sidecar(
 ) -> Result<SidecarHandle, String> {
     let port = pick_free_port().await?;
 
-    #[cfg(debug_assertions)]
-    let mut cmd = {
-        let root = sidecar_root();
-        let script = root.join("main.py");
-        if !script.exists() {
-            return Err(format!("sidecar script not found: {}", script.display()));
-        }
-        // 优先使用 .venv 虚拟环境，路径因平台不同
-        #[cfg(windows)]
-        let venv_python = root.join(".venv/Scripts/python.exe");
-        #[cfg(not(windows))]
-        let venv_python = root.join(".venv/bin/python3");
-
-        let python = if venv_python.exists() {
-            venv_python.to_string_lossy().into_owned()
-        } else {
-            // Windows 系统 python3 是 Store 占位符，用 python
-            #[cfg(windows)]
-            {
-                "python".to_string()
-            }
-            #[cfg(not(windows))]
-            {
-                "python3".to_string()
-            }
-        };
-        let mut c = Command::new(&python);
-        c.arg(&script);
-        c
-    };
-
-    // prod: 直接执行安装包资源中的原生 CPython + sidecar 源码。
-    // 资源在 Windows/macOS/Linux 各自的原生主机上构建，不跨平台复用。
-    #[cfg(not(debug_assertions))]
-    let mut cmd = {
-        let root = [
-            resource_dir.join("sidecar"),
-            resource_dir.join("resources").join("sidecar"),
-            resource_dir.to_path_buf(),
-        ]
-        .into_iter()
-        .find(|candidate| candidate.join("bundle-metadata.json").is_file())
-        .ok_or_else(|| {
-            format!(
-                "bundled sidecar resources not found under {}",
-                resource_dir.display()
-            )
-        })?;
-        #[cfg(windows)]
-        let python = root.join("python").join("python.exe");
-        #[cfg(not(windows))]
-        let python = root.join("python").join("bin").join("python3");
-        let script = root.join("app").join("main.py");
-        if !python.is_file() {
-            return Err(format!("bundled Python not found: {}", python.display()));
-        }
-        if !script.is_file() {
-            return Err(format!(
-                "bundled sidecar script not found: {}",
-                script.display()
-            ));
-        }
-        let mut command = Command::new(python);
-        command.arg(script).current_dir(root.join("app"));
-        command
+    let mut cmd = if let Some(root) = crate::runtime_mode::source_sidecar_root()? {
+        source_sidecar_command(&root)?
+    } else {
+        bundled_sidecar_command(resource_dir)?
     };
 
     // Windows：所有构建都隐藏 sidecar 控制台窗口，并脱离父进程的

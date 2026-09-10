@@ -5,6 +5,8 @@
   "scripts": {
     "dev": "tauri dev",
     "build": "tauri build",
+    "build:source-host": "node scripts/build-source-host.mjs",
+    "source:run": "node scripts/run-source-runtime.mjs",
     "tauri": "tauri"
   },
   "devDependencies": {
