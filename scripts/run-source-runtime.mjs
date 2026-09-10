@@ -96,6 +96,9 @@ async function main() {
   }
   mkdirSync(dataDir, { recursive: true });
 
+  // Match `pnpm --filter ui dev`: Tailwind resolves relative content globs from
+  // the process cwd, not from Vite's `root` option.
+  process.chdir(uiRoot);
   const { createServer: createViteServer } = await import(pathToFileURL(viteEntry).href);
   let viteMiddleware = (_request, response) => {
     response.statusCode = 503;
