@@ -215,6 +215,8 @@ export const api = {
     invoke<string>("read_workspace_file", { path }),
   writeWorkspaceFile: (path: string, content: string) =>
     invoke<void>("write_workspace_file", { path, content }),
+  createWorkspaceFile: (path: string, content: string) =>
+    invoke<void>("create_workspace_file", { path, content }),
   resolveWorkspacePath: (path: string) =>
     invoke<string>("resolve_workspace_path", { path }),
   ackAppAction: (input: {

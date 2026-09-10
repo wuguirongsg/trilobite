@@ -19,6 +19,6 @@ pub use git::{GitCommit, GitCred, GitStatus, GitStorage, NoteCommitInfo, SyncRes
 pub use preview::{preview_document, DocumentPreview};
 pub use search::{SearchHit, SearchIndex, SearchQuery};
 pub use workspace::{
-    list_dir, read_text, resolve_for_create, resolve_in_vault, write_text, write_text_create,
-    WorkspaceEntry, WorkspaceWriteResult, MAX_TEXT_BYTES,
+    create_text_file, list_dir, read_text, resolve_for_create, resolve_in_vault, write_text,
+    write_text_create, WorkspaceEntry, WorkspaceWriteResult, MAX_TEXT_BYTES,
 };

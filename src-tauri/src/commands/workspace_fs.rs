@@ -1,7 +1,10 @@
 use std::path::Path;
 
 use tauri::{Manager, State};
-use trilobite_capability::{list_dir, read_text, resolve_in_vault, write_text, WorkspaceEntry};
+use trilobite_capability::{
+    create_text_file, list_dir, read_text, resolve_for_create, resolve_in_vault, write_text,
+    WorkspaceEntry,
+};
 
 use crate::state::AppState;
 
@@ -73,6 +76,25 @@ pub fn write_workspace_file(
     let root = vault.fs.notes_dir.clone();
     let absolute = resolve_in_vault(&root, &path)?;
     write_text(&root, &path, &content)?;
+    drop(vault);
+    if let Ok(mut index) = state.search.lock() {
+        let _ = index.index_workspace_file(&root, &absolute);
+    }
+    schedule_semantic_index(&state, path, content);
+    Ok(())
+}
+
+/// 显式创建工作区新文件（如快速录入）。目标已存在则拒绝，不覆盖。
+#[tauri::command]
+pub fn create_workspace_file(
+    path: String,
+    content: String,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let vault = state.vault.lock().unwrap();
+    let root = vault.fs.notes_dir.clone();
+    let absolute = resolve_for_create(&root, &path)?;
+    create_text_file(&root, &path, &content)?;
     drop(vault);
     if let Ok(mut index) = state.search.lock() {
         let _ = index.index_workspace_file(&root, &absolute);

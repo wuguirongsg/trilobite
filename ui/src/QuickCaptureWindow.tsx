@@ -7,6 +7,22 @@ async function closeWindow() {
   await invoke("hide_quick_capture_window");
 }
 
+function sanitizeFileStem(input: string): string {
+  const cleaned = input
+    .replace(/[\\/:*?"<>|]/g, "-")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 80)
+    .replace(/[. ]+$/, "");
+  return cleaned || "capture";
+}
+
+function timeSuffix(): string {
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+}
+
 export default function QuickCaptureWindow() {
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
@@ -19,21 +35,21 @@ export default function QuickCaptureWindow() {
   }, []);
 
   async function handleSave() {
-    const noteTitle = title.trim() || new Date().toLocaleString();
+    const fileTitle = title.trim() || new Date().toLocaleString();
+    const content = body.trim().length > 0 ? body : `# ${fileTitle}\n`;
+    const stem = sanitizeFileStem(fileTitle);
     setSaving(true);
     setError(null);
     try {
-      await api.saveNote({
-        id: "",
-        target_folder: "inbox",
-        front_matter: {
-          title: noteTitle,
-          source_type: "manual",
-          auto_generated: false,
-          tags: ["inbox"],
-        },
-        body,
-      });
+      try {
+        await api.createWorkspaceFile(`inbox/${stem}.md`, content);
+      } catch (e) {
+        if (String(e).includes("exists")) {
+          await api.createWorkspaceFile(`inbox/${stem}-${timeSuffix()}.md`, content);
+        } else {
+          throw e;
+        }
+      }
       setTitle("");
       setBody("");
       await closeWindow();

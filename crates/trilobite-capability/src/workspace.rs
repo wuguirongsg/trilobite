@@ -149,6 +149,19 @@ pub fn write_text_create(
     })
 }
 
+/// 创建新文件并写入；目标已存在则报错，不覆盖。必要时创建父目录。
+pub fn create_text_file(
+    vault_root: &Path,
+    relative: &str,
+    content: &str,
+) -> Result<WorkspaceWriteResult, String> {
+    let path = resolve_for_create(vault_root, relative)?;
+    if path.exists() {
+        return Err("exists".into());
+    }
+    write_text_create(vault_root, relative, content)
+}
+
 fn to_unix_rel(path: &Path) -> String {
     path.iter()
         .map(|c| c.to_string_lossy().into_owned())
@@ -377,6 +390,24 @@ mod tests {
         assert_eq!(
             write_text(&vault, "missing.md", "x").unwrap_err(),
             "not found"
+        );
+        fs::remove_dir_all(&vault).ok();
+    }
+
+    #[test]
+    fn create_text_file_refuses_to_overwrite_existing() {
+        let vault = temp_vault("create-only");
+        let first = create_text_file(&vault, "inbox/note.md", "one").unwrap();
+        assert_eq!(first.path, "inbox/note.md");
+        assert!(first.created);
+        assert_eq!(
+            create_text_file(&vault, "inbox/note.md", "two").unwrap_err(),
+            "exists"
+        );
+        assert_eq!(fs::read_to_string(vault.join("inbox/note.md")).unwrap(), "one");
+        assert_eq!(
+            create_text_file(&vault, "inbox", "x").unwrap_err(),
+            "is a directory"
         );
         fs::remove_dir_all(&vault).ok();
     }
