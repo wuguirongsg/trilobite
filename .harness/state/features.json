@@ -238,7 +238,7 @@
       "description": "src-tauri 收敛为平台适配 + command wiring；Note CRUD 移入 trilobite-legacy；inknote-core 配置入 protocol/runtime、Note 模型入 legacy",
       "acceptance": "src-tauri 只保留平台适配与 wiring；/chat、文件、项目、数据库、回退链路持续可用",
       "depends_on": ["feat-rust-capability-crate"],
-      "passes": false
+      "passes": true
     }
   ]
 }

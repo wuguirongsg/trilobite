@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-10 23:10] DONE 完成 Phase 3b 收口：Note 模型+FsStorage 迁入 trilobite-legacy、配置入 trilobite-runtime、删除 inknote-core/inknote-storage，src-tauri 改引新 crate → sessions/2026-09-10-2310.md
+
 [2026-09-10 22:57] DONE 完成 Phase 3b 第二步：新建 trilobite-capability 迁入文件/Git/加密/搜索/预览，inknote-storage 收敛为 Note fs，命令改 wiring → sessions/2026-09-10-2257.md
 
 [2026-09-10 22:14] DISCOVER 明确以人为中心的意图理解：从字面请求追溯下游目的与人的体验，先做提示词和正反例评测 → ../../docs/requirements/2026-09-10-human-centered-intent-reasoning.md
