@@ -3,6 +3,7 @@
 - 日期：2026-09-10
 - 状态：Proposed
 - 关联能力：Plan Mode、自主调度、工具注册表、异步任务、AppAction、项目变更提案
+- 交互设计：`docs/design/2026-09-10-dynamic-workflow-experience.md`
 
 ## 背景
 

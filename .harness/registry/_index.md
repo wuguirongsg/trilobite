@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-10 14:13] DECISION 工作流采用项目页与对话双入口、图形化编辑器、WorkflowPatch 变更审阅、不可变版本和运行态流程图 → ../../docs/design/2026-09-10-dynamic-workflow-experience.md
+
 [2026-09-10 13:25] DONE 深度分析规划模式自适应深度裁剪、工具并发去重与综合总结重构 → sessions/2026-09-10-1325.md
 
 [2026-09-10 12:00] DECISION 工作流定义采用 JSON 规范化 IR + YAML 文本 DSL，发布版本和运行状态进数据库，不保存可执行 Python 脚本 → decisions/2026-09-10-dynamic-agent-workflow-runtime.md
