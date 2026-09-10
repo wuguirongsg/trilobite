@@ -15,7 +15,11 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-10 22:09] DISCOVER 记录做梦模式：定时证据反思 → 经验候选验证 → 受监督改进提案，后续接隔离代际评测 → ../../docs/requirements/2026-09-10-dream-reflection-mode.md
+
 [2026-09-10 16:27] VERIFY source candidate 因完整数据根隔离未继承正式模型配置；API Key 本体仍在 Keychain，需补配置快照与只读凭据代理
+
+[2026-09-10 22:08] DONE 完成 Phase 3 首批：删除文章采集/Agent 手写/退役图谱/note_operations 遗留链，新建 trilobite-protocol crate → sessions/2026-09-10-2208.md
 
 [2026-09-10 21:40] PLAN Phase 3：先删文章采集/Agent 手写/退役图谱/note_operations 遗留链，再建 trilobite-protocol crate；runtime/capability 迁移推迟 → decisions/2026-09-10-phase3-legacy-cleanup-scope.md
 
