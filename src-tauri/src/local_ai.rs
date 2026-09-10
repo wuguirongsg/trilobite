@@ -7,6 +7,7 @@
 use std::fs::OpenOptions;
 use std::path::Path;
 use std::process::Stdio;
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde::Serialize;
@@ -14,6 +15,7 @@ use tokio::net::TcpListener;
 use tokio::process::{Child, Command};
 use tokio::sync::Mutex;
 
+use crate::runtime::RuntimeInstanceManager;
 use crate::runtime_install::{resolve_installed_artifact, runtime_executable_path};
 use crate::runtime_manifest::ArtifactKind;
 use crate::runtime_hardware::{probe_hardware, recommended_context_tokens};
@@ -79,10 +81,11 @@ struct LocalAiInner {
 pub struct LocalAiSupervisor {
     inner: Mutex<LocalAiInner>,
     client: reqwest::Client,
+    runtime: Arc<RuntimeInstanceManager>,
 }
 
 impl LocalAiSupervisor {
-    pub fn new() -> Result<Self, String> {
+    pub fn new(runtime: Arc<RuntimeInstanceManager>) -> Result<Self, String> {
         let client = reqwest::Client::builder()
             .timeout(REQUEST_TIMEOUT)
             .build()
@@ -93,12 +96,13 @@ impl LocalAiSupervisor {
                 status: LocalAiStatus::stopped(),
             }),
             client,
+            runtime,
         })
     }
 
     pub async fn status(&self) -> LocalAiStatus {
         let mut inner = self.inner.lock().await;
-        refresh_crash_state(&mut inner);
+        refresh_crash_state(&mut inner, &self.runtime);
         inner.status.clone()
     }
 
@@ -214,6 +218,7 @@ impl LocalAiSupervisor {
         let mut child = command
             .spawn()
             .map_err(|error| format!("启动受管 llama-server 失败: {error}"))?;
+        let child_pid = child.id();
 
         {
             let mut inner = self.inner.lock().await;
@@ -252,6 +257,7 @@ impl LocalAiSupervisor {
         let mut inner = self.inner.lock().await;
         status.recent_logs = std::mem::take(&mut inner.status.recent_logs);
         status.recent_logs.push("本地 AI 服务已准备就绪".to_string());
+        self.runtime.register_local_ai(child_pid, port);
         inner.running = Some(RunningServer { child });
         inner.status = status.clone();
         Ok(status)
@@ -276,6 +282,7 @@ impl LocalAiSupervisor {
                 .map_err(|error| format!("停止受管 llama-server 失败: {error}"))?;
             let _ = running.child.wait().await;
         }
+        self.runtime.clear_local_ai();
         let mut inner = self.inner.lock().await;
         inner.status = LocalAiStatus::stopped();
         Ok(inner.status.clone())
@@ -349,22 +356,20 @@ async fn resolve_installed_artifact_by_kind(
     resolve_installed_artifact(app_data_dir, &artifact.id).await
 }
 
-fn refresh_crash_state(inner: &mut LocalAiInner) {
-    let Some(running) = inner.running.as_mut() else {
-        return;
+fn refresh_crash_state(inner: &mut LocalAiInner, runtime: &RuntimeInstanceManager) {
+    let crash = match inner.running.as_mut() {
+        Some(running) => match running.child.try_wait() {
+            Ok(Some(exit_status)) => Some(format!("llama-server 意外退出：{exit_status}")),
+            Ok(None) => None,
+            Err(error) => Some(format!("检查 llama-server 状态失败: {error}")),
+        },
+        None => None,
     };
-    match running.child.try_wait() {
-        Ok(Some(exit_status)) => {
-            inner.running = None;
-            inner.status.state = LocalAiState::Crashed;
-            inner.status.error = Some(format!("llama-server 意外退出：{exit_status}"));
-        }
-        Ok(None) => {}
-        Err(error) => {
-            inner.running = None;
-            inner.status.state = LocalAiState::Crashed;
-            inner.status.error = Some(format!("检查 llama-server 状态失败: {error}"));
-        }
+    if let Some(error) = crash {
+        inner.running = None;
+        inner.status.state = LocalAiState::Crashed;
+        inner.status.error = Some(error);
+        runtime.clear_local_ai();
     }
 }
 
@@ -440,7 +445,16 @@ mod tests {
 
     #[tokio::test]
     async fn begin_start_persists_starting_status() {
-        let supervisor = LocalAiSupervisor::new().expect("supervisor");
+        let manager = Arc::new(
+            RuntimeInstanceManager::new(crate::runtime::InstanceIdentity {
+                instance_id: "test-local-ai-start".to_string(),
+                generation: "test".to_string(),
+                data_root: std::path::PathBuf::from("/tmp/trilobite-test"),
+                started_at_millis: 0,
+            })
+            .expect("runtime manager"),
+        );
+        let supervisor = LocalAiSupervisor::new(manager).expect("supervisor");
         let (status, should_start) = supervisor.begin_start("demo-model").await.expect("start");
         assert!(should_start);
         assert_eq!(status.state, LocalAiState::Starting);

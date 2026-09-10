@@ -144,11 +144,7 @@ pub async fn restart_sidecar_internal(
         .clone()
         .ok_or_else(|| "host api token 未就绪，请重启应用".to_string())?;
 
-    let old = state.sidecar.lock().map_err(|e| e.to_string())?.take();
-    *state.sidecar_port.lock().map_err(|e| e.to_string())? = None;
-    if let Some(handle) = old {
-        handle.kill().await;
-    }
+    state.runtime.kill_sidecar().await;
 
     let handle = sidecar::spawn_sidecar(
         &provider,
@@ -182,8 +178,7 @@ pub async fn restart_sidecar_internal(
     )
     .await?;
     let port = handle.port;
-    *state.sidecar.lock().map_err(|e| e.to_string())? = Some(handle);
-    *state.sidecar_port.lock().map_err(|e| e.to_string())? = Some(port);
+    state.runtime.install_sidecar(handle).await;
     Ok(port)
 }
 
@@ -210,13 +205,13 @@ pub async fn test_llm_endpoint(base_url: String) -> Result<(), String> {
 /// 返回 sidecar 监听端口，未启动时返回 null。
 #[tauri::command]
 pub async fn get_sidecar_port(state: State<'_, AppState>) -> Result<Option<u16>, String> {
-    Ok(*state.sidecar_port.lock().unwrap())
+    Ok(state.runtime.sidecar_port())
 }
 
 /// 向 sidecar /health 发送 ping，返回是否可达。
 #[tauri::command]
 pub async fn ping_sidecar(state: State<'_, AppState>) -> Result<bool, String> {
-    let port = match *state.sidecar_port.lock().unwrap() {
+    let port = match state.runtime.sidecar_port() {
         Some(p) => p,
         None => return Ok(false),
     };

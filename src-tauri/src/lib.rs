@@ -6,6 +6,7 @@ pub mod host_projects;
 pub mod keychain;
 pub mod local_ai;
 pub mod onboarding;
+pub mod runtime;
 pub mod runtime_download;
 pub mod runtime_hardware;
 pub mod runtime_install;
@@ -553,10 +554,8 @@ pub fn run() {
                     .await
                     {
                         Ok(sc) => {
-                            let port = sc.port;
                             let state = handle.state::<AppState>();
-                            *state.sidecar_port.lock().unwrap() = Some(port);
-                            *state.sidecar.lock().unwrap() = Some(sc);
+                            state.runtime.install_sidecar(sc).await;
                         }
                         Err(e) => {
                             tracing::warn!("sidecar not started: {e}");
@@ -576,10 +575,7 @@ pub fn run() {
                     {
                         stream.recv().await;
                         let state = handle_sig.state::<AppState>();
-                        let h = state.sidecar.lock().unwrap().take();
-                        if let Some(h) = h {
-                            h.kill().await;
-                        }
+                        state.runtime.kill_sidecar().await;
                         if let Err(error) = state.local_ai.stop().await {
                             tracing::warn!("failed to stop local AI on SIGTERM: {error}");
                         }
@@ -728,6 +724,7 @@ pub fn run() {
             commands::runtime::install_runtime_artifact,
             commands::runtime::cancel_runtime_artifact_download,
             commands::runtime::get_local_hardware_profile,
+            commands::runtime::get_runtime_instance_receipt,
             commands::runtime::list_local_model_recommendations,
             commands::local_ai::get_local_ai_status,
             commands::local_ai::start_local_ai,
@@ -828,7 +825,7 @@ pub fn run() {
                 // server 及其工作进程，而不只杀直接子进程。
                 tauri::RunEvent::ExitRequested { .. } => {
                     let state = app_handle.state::<AppState>();
-                    let _ = state.sidecar.lock().unwrap().take();
+                    state.runtime.shutdown_sidecar_now();
                 }
                 // macOS：Dock 图标点击时若无可见窗口则恢复主窗口
                 #[cfg(target_os = "macos")]

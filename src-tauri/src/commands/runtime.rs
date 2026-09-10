@@ -108,6 +108,14 @@ pub fn get_local_hardware_profile(state: State<'_, AppState>) -> HardwareProfile
     probe_hardware(&state.app_data_dir)
 }
 
+/// 返回当前实例的身份与已登记子进程回执（instance id、generation、数据根、PID、endpoint）。
+#[tauri::command]
+pub fn get_runtime_instance_receipt(
+    state: State<'_, AppState>,
+) -> crate::runtime::InstanceReceipt {
+    state.runtime.receipt()
+}
+
 #[tauri::command]
 pub async fn list_local_model_recommendations(
     state: State<'_, AppState>,

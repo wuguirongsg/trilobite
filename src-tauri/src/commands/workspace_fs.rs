@@ -245,8 +245,9 @@ pub fn schedule_semantic_index(state: &AppState, path: String, content: String) 
     ) {
         return;
     }
-    let port = *state.sidecar_port.lock().unwrap();
-    let Some(port) = port else { return };
+    let Some(port) = state.runtime.sidecar_port() else {
+        return;
+    };
     let title = Path::new(&path)
         .file_name()
         .and_then(|value| value.to_str())
@@ -263,8 +264,9 @@ pub fn schedule_semantic_index(state: &AppState, path: String, content: String) 
 }
 
 pub fn schedule_semantic_delete(state: &AppState, path: String) {
-    let port = *state.sidecar_port.lock().unwrap();
-    let Some(port) = port else { return };
+    let Some(port) = state.runtime.sidecar_port() else {
+        return;
+    };
     tauri::async_runtime::spawn(async move {
         let _ = reqwest::Client::new()
             .post(format!("http://127.0.0.1:{port}/index/document/delete"))

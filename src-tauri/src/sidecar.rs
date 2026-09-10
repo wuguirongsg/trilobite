@@ -81,6 +81,7 @@ mod windows_job {
 
 pub struct SidecarHandle {
     pub port: u16,
+    pid: Option<u32>,
     child: Mutex<Option<Child>>,
     #[cfg(unix)]
     process_group_id: AtomicI32,
@@ -89,6 +90,23 @@ pub struct SidecarHandle {
 }
 
 impl SidecarHandle {
+    pub fn pid(&self) -> Option<u32> {
+        self.pid
+    }
+
+    /// 进程组 id（仅 Unix 有效）；未注册进程组时为 None。
+    pub fn process_group_id(&self) -> Option<i32> {
+        #[cfg(unix)]
+        {
+            let process_group_id = self.process_group_id.load(Ordering::Acquire);
+            (process_group_id > 0).then_some(process_group_id)
+        }
+        #[cfg(not(unix))]
+        {
+            None
+        }
+    }
+
     pub async fn kill(&self) {
         let mut guard = self.child.lock().await;
         if let Some(mut child) = guard.take() {
@@ -155,6 +173,27 @@ impl Drop for SidecarHandle {
         }
         // On Windows, dropping `job` closes the Job Object and applies its
         // KILL_ON_JOB_CLOSE policy to the complete process tree.
+    }
+}
+
+#[cfg(test)]
+impl SidecarHandle {
+    /// 仅测试用：包装一个已 spawn 的子进程，避免依赖真实 Python sidecar。
+    pub(crate) fn from_test_child(child: Child, port: u16) -> Self {
+        let pid = child.id();
+        #[cfg(unix)]
+        let process_group_id = pid
+            .and_then(|pid| i32::try_from(pid).ok())
+            .unwrap_or(0);
+        Self {
+            port,
+            pid,
+            child: Mutex::new(Some(child)),
+            #[cfg(unix)]
+            process_group_id: AtomicI32::new(process_group_id),
+            #[cfg(windows)]
+            job: Mutex::new(None),
+        }
     }
 }
 
@@ -399,9 +438,9 @@ pub async fn spawn_sidecar(
         .spawn()
         .map_err(|e| format!("failed to spawn sidecar: {e}"))?;
 
+    let child_pid = child.id();
     #[cfg(unix)]
-    let process_group_id = child
-        .id()
+    let process_group_id = child_pid
         .and_then(|pid| i32::try_from(pid).ok())
         .ok_or_else(|| "sidecar exited before process group registration".to_string())?;
     #[cfg(windows)]
@@ -417,6 +456,7 @@ pub async fn spawn_sidecar(
     };
     let handle = SidecarHandle {
         port,
+        pid: child_pid,
         child: Mutex::new(Some(child)),
         #[cfg(unix)]
         process_group_id: AtomicI32::new(process_group_id),
@@ -492,11 +532,7 @@ mod tests {
                 .kill_on_drop(true);
             let child = command.spawn().expect("spawn isolated test process group");
             let process_group_id = child.id().expect("child pid") as i32;
-            let handle = SidecarHandle {
-                port: 0,
-                child: Mutex::new(Some(child)),
-                process_group_id: AtomicI32::new(process_group_id),
-            };
+            let handle = SidecarHandle::from_test_child(child, 0);
 
             tokio::time::sleep(Duration::from_millis(25)).await;
             handle.kill().await;
@@ -517,11 +553,7 @@ mod tests {
             .kill_on_drop(true);
         let child = command.spawn().expect("spawn isolated test process group");
         let process_group_id = child.id().expect("child pid") as i32;
-        let handle = SidecarHandle {
-            port: 0,
-            child: Mutex::new(Some(child)),
-            process_group_id: AtomicI32::new(process_group_id),
-        };
+        let handle = SidecarHandle::from_test_child(child, 0);
 
         tokio::time::sleep(Duration::from_millis(25)).await;
         drop(handle);

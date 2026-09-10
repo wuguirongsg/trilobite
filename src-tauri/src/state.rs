@@ -1,13 +1,13 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::{Mutex, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 
 use inknote_core::AppConfig;
 use inknote_storage::{FsStorage, GitStorage, SearchIndex};
 
 use crate::local_ai::LocalAiSupervisor;
 use crate::onboarding::ensure_getting_started_guide;
-use crate::sidecar::SidecarHandle;
+use crate::runtime::RuntimeInstanceManager;
 use crate::vault::VaultEntry;
 
 /// 当前活跃 vault 的存储层（可整体替换以实现 vault 切换）
@@ -34,14 +34,12 @@ pub struct AppState {
     pub resource_dir: PathBuf,
     /// 内存中的加密密钥：note_id → AES-256 key（32字节）
     pub encryption_keys: Mutex<HashMap<String, [u8; 32]>>,
-    /// Python sidecar 监听端口（spawn 成功后写入，未启动时为 None）
-    pub sidecar_port: Mutex<Option<u16>>,
     /// Rust host API 端口（供 Python sidecar 回调落盘）
     pub host_port: Mutex<Option<u16>>,
     /// Rust host API bearer token（spawn sidecar 时注入，不落盘）
     pub host_token: Mutex<Option<String>>,
-    /// Python sidecar 进程句柄，支持 LLM 配置变更后热重启。
-    pub sidecar: Mutex<Option<SidecarHandle>>,
+    /// 实例与子进程唯一 owner：登记 instance id、数据根与 sidecar/本地 AI 子进程。
+    pub runtime: Arc<RuntimeInstanceManager>,
     /// tantivy 全文搜索索引
     pub search: Mutex<SearchIndex>,
     /// Agent 本对话对用户表的行写授权：key = "session_id\0db_id\0table"
@@ -96,6 +94,7 @@ impl AppState {
         let app_control = crate::app_control::AppControlStore::open(
             crate::commands::projects::open_trilobite_db(&app_data_dir)?,
         )?;
+        let runtime = crate::runtime::instance_manager_for_process(&app_data_dir)?;
 
         Ok(AppState {
             vault: Mutex::new(vault),
@@ -105,15 +104,14 @@ impl AppState {
             app_data_dir: app_data_dir.clone(),
             resource_dir,
             encryption_keys: Mutex::new(HashMap::new()),
-            sidecar_port: Mutex::new(None),
             host_port: Mutex::new(None),
             host_token: Mutex::new(None),
-            sidecar: Mutex::new(None),
+            runtime: runtime.clone(),
             search: Mutex::new(search),
             db_row_grants: Mutex::new(HashSet::new()),
             runtime_downloads: Mutex::new(HashMap::new()),
             runtime_verifications: Mutex::new(HashSet::new()),
-            local_ai: LocalAiSupervisor::new()?,
+            local_ai: LocalAiSupervisor::new(runtime)?,
             app_control,
         })
     }

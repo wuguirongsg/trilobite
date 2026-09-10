@@ -490,11 +490,7 @@ pub async fn state_snapshot(
         .vault
         .lock()
         .map_err(|error| internal_error(error.to_string()))?;
-    let sidecar_online = state
-        .sidecar_port
-        .lock()
-        .map(|port| port.is_some())
-        .unwrap_or(false);
+    let sidecar_online = state.runtime.sidecar_online();
     let ui = host
         .app_control
         .ui_snapshot()
