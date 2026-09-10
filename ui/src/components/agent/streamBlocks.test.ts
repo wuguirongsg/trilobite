@@ -9,10 +9,11 @@ import {
   applyToolEnd,
   applyToolStart,
   parsePlanId,
+  patchMessageBlocks,
   shouldRenderToolBlock,
   syncLegacyFields,
 } from "./streamBlocks";
-import type { StreamBlock } from "./types";
+import type { Message, StreamBlock } from "./types";
 
 const snapshot = (completed: number): PlanRun => ({
   id: "plan-1",
@@ -110,5 +111,13 @@ describe("streamBlocks", () => {
       content: "好了",
       reflection: "任务复盘通过",
     });
+  });
+
+  it("patchMessageBlocks writes blocks and legacy fields together", () => {
+    const last: Message = { role: "assistant", content: "", streaming: true };
+    const next = patchMessageBlocks(last, applyThought(last.blocks, "hello"));
+    expect(next.blocks?.[0]).toEqual({ type: "thought", text: "hello" });
+    expect(next.thought).toBe("hello");
+    expect(next.streaming).toBe(true);
   });
 });

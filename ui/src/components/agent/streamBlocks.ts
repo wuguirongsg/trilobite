@@ -1,5 +1,5 @@
 import type { PlanRun } from "../../lib/agentPlans";
-import type { StreamBlock, ToolCall } from "./types";
+import type { Message, StreamBlock, ToolCall } from "./types";
 
 export const PLAN_LIFECYCLE_TOOLS: ReadonlySet<string> = new Set([
   "create_plan",
@@ -116,4 +116,8 @@ export function syncLegacyFields(blocks: StreamBlock[]): {
     }
   }
   return { thought, toolCalls, content, reflection: reflection || undefined };
+}
+
+export function patchMessageBlocks(message: Message, blocks: StreamBlock[]): Message {
+  return { ...message, blocks, ...syncLegacyFields(blocks) };
 }

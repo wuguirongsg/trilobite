@@ -53,7 +53,19 @@ import {
   ProjectAgentPicker,
   ProjectCapabilityHint,
 } from "./agent/ProjectAgentPicker";
+import { loadAgentPlan } from "../lib/agentPlans";
 import type { AuthRequest, Attachment, Mention, Message } from "./agent/types";
+import {
+  PLAN_LIFECYCLE_TOOLS,
+  appendPlanSnapshot,
+  applyReflection,
+  applyThought,
+  applyToken,
+  applyToolEnd,
+  applyToolStart,
+  parsePlanId,
+  patchMessageBlocks,
+} from "./agent/streamBlocks";
 
 const PAGE_SUGGESTION_KEYS = [
   { Icon: Search, key: "agent.quick_search" as I18nKey },
@@ -61,15 +73,6 @@ const PAGE_SUGGESTION_KEYS = [
   { Icon: NotebookPen, key: "agent.quick_notes" as I18nKey },
   { Icon: Globe, key: "agent.quick_capture" as I18nKey },
 ];
-
-// 工具调用完成后会改变计划数据的工具名——用于通知已挂载的 PlanCard 重新拉取。
-const PLAN_MUTATING_TOOLS = new Set([
-  "create_plan",
-  "update_plan",
-  "start_plan",
-  "cancel_plan",
-  "mark_step_complete",
-]);
 
 const EFFORT_LABELS: Record<ReasoningEffort, string> = {
   provider_default: "默认",
@@ -519,11 +522,10 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
     };
 
     const markRequestStopped = () => {
-      updateLastAssistant((last) => ({
-        ...last,
-        content: `${last.content ?? ""}${last.content ? "\n\n" : ""}_已停止执行。_`,
-        streaming: false,
-      }));
+      updateLastAssistant((last) => {
+        const note = `${last.content ? "\n\n" : ""}_已停止执行。_`;
+        return { ...patchMessageBlocks(last, applyToken(last.blocks, note)), streaming: false };
+      });
     };
 
     setMessages(baseMessages);
@@ -554,7 +556,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
 
     streamMessages = [
       ...baseMessages,
-      { role: "assistant", content: "", thought: "", toolCalls: [], streaming: true },
+      { role: "assistant", content: "", thought: "", toolCalls: [], blocks: [], streaming: true },
     ];
     syncVisibleMessages();
 
@@ -598,10 +600,6 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
       return;
     }
 
-    // 工具调用索引跟踪：保持在 setMessages updater 外部，确保同步读写
-    const runningTools = new Map<string, number>();
-    let nextToolIdx = 0;
-
     try {
       for await (const evt of parseSse(response)) {
         if (evt.type === "inference_config") {
@@ -610,13 +608,13 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
             inference: evt as unknown as InferenceConfigEvent,
           }));
         } else if (evt.type === "token") {
-          updateLastAssistant((last) => {
-            return { ...last, content: (last.content ?? "") + (evt.content as string) };
-          });
+          updateLastAssistant((last) =>
+            patchMessageBlocks(last, applyToken(last.blocks, evt.content as string)),
+          );
         } else if (evt.type === "thought") {
-          updateLastAssistant((last) => {
-            return { ...last, thought: (last.thought ?? "") + String(evt.content ?? "") };
-          });
+          updateLastAssistant((last) =>
+            patchMessageBlocks(last, applyThought(last.blocks, String(evt.content ?? ""))),
+          );
         } else if (evt.type === "reflection") {
           const kind = String(evt.kind ?? "invariant");
           const text = String(evt.content ?? "");
@@ -624,10 +622,9 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
             kind === "task_review" && !text.includes("任务复盘")
               ? `任务复盘：${text}`
               : text;
-          updateLastAssistant((last) => {
-            const prev = last.reflection?.trim() ? `${last.reflection}\n` : "";
-            return { ...last, reflection: prev + labeled };
-          });
+          updateLastAssistant((last) =>
+            patchMessageBlocks(last, applyReflection(last.blocks, labeled, kind)),
+          );
         } else if (String(evt.type).startsWith("deep_analysis_")) {
           updateLastAssistant((last) => ({
             ...last,
@@ -650,45 +647,33 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
             },
           }));
         } else if (evt.type === "tool_start") {
-          // 先在外部同步记录索引，再进 updater
-          const toolIdx = nextToolIdx++;
-          runningTools.set(evt.name as string, toolIdx);
           const toolInput = (evt.input as Record<string, unknown>) ?? {};
           const toolName = evt.name as string;
-          updateLastAssistant((last) => {
-            const toolCalls = [...(last.toolCalls ?? [])];
-            toolCalls.push({ name: toolName, input: toolInput, status: "running" });
-            return { ...last, toolCalls };
-          });
+          updateLastAssistant((last) =>
+            patchMessageBlocks(last, applyToolStart(last.blocks, {
+              name: toolName,
+              input: toolInput,
+              status: "running",
+            })),
+          );
         } else if (evt.type === "tool_end") {
-          // 先在外部同步读取/删除，再把捕获的 idx 传入 updater
-          const mappedIdx = runningTools.get(evt.name as string);
-          runningTools.delete(evt.name as string);
           const toolOutput = evt.output as string | undefined;
           const toolName = evt.name as string;
-          updateLastAssistant((last) => {
-            const toolCalls = [...(last.toolCalls ?? [])];
-            const idx =
-              mappedIdx !== undefined
-                ? mappedIdx
-                : toolCalls.reduce(
-                    (found, t, i) =>
-                      t?.name === toolName && t?.status === "running" ? i : found,
-                    -1,
-                  );
-            if (idx >= 0 && idx < toolCalls.length) {
-              toolCalls[idx] = { ...toolCalls[idx], output: toolOutput, status: "done" };
-            }
-            return { ...last, toolCalls };
-          });
-          if (PLAN_MUTATING_TOOLS.has(toolName) && toolOutput) {
-            try {
-              const planId = (JSON.parse(toolOutput) as { plan_id?: unknown }).plan_id;
-              if (typeof planId === "string") {
-                window.dispatchEvent(new CustomEvent("inknote:plan-updated", { detail: { planId } }));
+          updateLastAssistant((last) =>
+            patchMessageBlocks(last, applyToolEnd(last.blocks, toolName, toolOutput)),
+          );
+          if (PLAN_LIFECYCLE_TOOLS.has(toolName) && toolOutput) {
+            const planId = parsePlanId(toolOutput);
+            if (planId) {
+              window.dispatchEvent(new CustomEvent("inknote:plan-updated", { detail: { planId } }));
+              try {
+                const snapshot = await loadAgentPlan(planId);
+                updateLastAssistant((last) =>
+                  patchMessageBlocks(last, appendPlanSnapshot(last.blocks, planId, snapshot)),
+                );
+              } catch {
+                // GET 失败：不插 plan 块，生命周期工具条保持可见
               }
-            } catch {
-              // 工具输出非 JSON 或不含 plan_id，忽略
             }
           }
         } else if (evt.type === "auth_required") {
@@ -734,13 +719,11 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
     } finally {
       const last = streamMessages[streamMessages.length - 1];
       if (last?.role === "assistant" && last.streaming) {
-        updateLastAssistant((message) => stopRequestedRef.current
-          ? {
-              ...message,
-              content: `${message.content ?? ""}${message.content ? "\n\n" : ""}_已停止执行。_`,
-              streaming: false,
-            }
-          : { ...message, streaming: false });
+        updateLastAssistant((message) => {
+          if (!stopRequestedRef.current) return { ...message, streaming: false };
+          const note = `${message.content ? "\n\n" : ""}_已停止执行。_`;
+          return { ...patchMessageBlocks(message, applyToken(message.blocks, note)), streaming: false };
+        });
         void saveConv(requestConvId, streamMessages, t("agent.new_conv"));
       }
       setLoading(false);
