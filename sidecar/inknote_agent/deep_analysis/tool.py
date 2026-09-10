@@ -48,7 +48,8 @@ DEEP_ANALYSIS_EXCLUDED_TOOL_NAMES: frozenset[str] = frozenset(
         "list_conversation_plans",
         "get_plan_steps",
         "mark_step_complete",
-        "save_step_artifact",
+        "start_plan",
+        "cancel_plan",
         "get_plan_artifacts",
     }
 )

@@ -7,11 +7,15 @@ from inknote_agent.plans.storage import PlanStore
 
 @pytest.fixture
 def store(tmp_path):
+    from inknote_agent.plans import plan_tools as pt
+
     PlanStore._instance = None
     instance = PlanStore(db_path=tmp_path / "plans.db")
     PlanStore._instance = instance
+    pt.reset_plan_turn_guard()
     yield instance
     PlanStore._instance = None
+    pt.reset_plan_turn_guard()
 
 
 def _create(store: PlanStore) -> object:
@@ -80,3 +84,106 @@ def test_has_running_plan(store: PlanStore) -> None:
     store.start_plan(plan.id)
     assert store.has_running_plan("conv-1") is True
     assert store.has_running_plan("other") is False
+
+
+import json
+
+from inknote_agent.plans import plan_tools as pt
+
+
+def test_create_plan_blocks_start_and_complete_same_request(store: PlanStore) -> None:
+    tools = {tool.name: tool for tool in pt.build_conversation_plan_tools("conv-1")}
+    created = json.loads(
+        tools["create_plan"].invoke({
+            "title": "T",
+            "goal": "G",
+            "rationale": "R",
+            "steps": [
+                {"title": "一步", "description": "说明"},
+                {"title": "二步", "description": "说明"},
+                {"title": "三步", "description": "说明"},
+            ],
+        })
+    )
+    plan_id = created["plan_id"]
+    started = json.loads(tools["start_plan"].invoke({"plan_id": plan_id}))
+    assert started["ok"] is False
+    assert "等待" in started["error"]
+    complete = json.loads(
+        pt.mark_step_complete.invoke({
+            "plan_id": plan_id,
+            "step_id": store.get_plan(plan_id).steps[0].id,
+            "summary": "不应发生",
+        })
+    )
+    assert complete["ok"] is False
+
+
+def test_update_then_start_same_request_allowed(store: PlanStore) -> None:
+    tools = {tool.name: tool for tool in pt.build_conversation_plan_tools("conv-1")}
+    created = json.loads(
+        tools["create_plan"].invoke({
+            "title": "T",
+            "goal": "G",
+            "rationale": "R",
+            "steps": [
+                {"title": "一步", "description": "说明"},
+                {"title": "二步", "description": "说明"},
+                {"title": "三步", "description": "说明"},
+            ],
+        })
+    )
+    plan_id = created["plan_id"]
+    pt.reset_plan_turn_guard()
+    updated = json.loads(
+        tools["update_plan"].invoke({
+            "plan_id": plan_id,
+            "steps": [{"title": "新一步", "description": "改过了"}],
+            "title": "",
+            "rationale": "",
+        })
+    )
+    assert updated["ok"] is True
+    started = json.loads(tools["start_plan"].invoke({"plan_id": plan_id}))
+    assert started["ok"] is True
+    assert started["status"] == "running"
+
+
+def test_mark_step_complete_requires_running(store: PlanStore) -> None:
+    plan = _create(store)
+    pt.reset_plan_turn_guard()
+    result = json.loads(
+        pt.mark_step_complete.invoke({
+            "plan_id": plan.id,
+            "step_id": plan.steps[0].id,
+            "summary": "太早了",
+        })
+    )
+    assert result["ok"] is False
+
+
+def test_cancel_plan_tool(store: PlanStore) -> None:
+    tools = {tool.name: tool for tool in pt.build_conversation_plan_tools("conv-1")}
+    created = json.loads(
+        tools["create_plan"].invoke({
+            "title": "T",
+            "goal": "G",
+            "rationale": "R",
+            "steps": [
+                {"title": "一步", "description": "说明"},
+                {"title": "二步", "description": "说明"},
+                {"title": "三步", "description": "说明"},
+            ],
+        })
+    )
+    pt.reset_plan_turn_guard()
+    cancelled = json.loads(tools["cancel_plan"].invoke({"plan_id": created["plan_id"]}))
+    assert cancelled["ok"] is True
+    assert store.get_plan(created["plan_id"]).status == "cancelled"
+
+
+def test_save_step_artifact_removed_from_plan_tools() -> None:
+    assert "save_step_artifact" not in {tool.name for tool in pt.PLAN_TOOLS}
+    names = {tool.name for tool in pt.build_conversation_plan_tools("conv-1")}
+    assert "start_plan" in names
+    assert "cancel_plan" in names

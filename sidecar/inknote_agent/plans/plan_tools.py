@@ -6,10 +6,35 @@
 from __future__ import annotations
 
 import json
+from contextvars import ContextVar
 
 from langchain_core.tools import tool
 
 from inknote_agent.plans.storage import PlanStore
+
+_created_plan_ids: ContextVar[set[str]] = ContextVar(
+    "created_plan_ids_this_request",
+    default=set(),
+)
+
+
+def reset_plan_turn_guard() -> None:
+    """清空"本轮已创建计划"的记录，每次新的一轮 /chat 请求开始时调用。
+
+    绑定一个全新的可变 set：LangChain 的 BaseTool.run 会在 copy_context() 出的
+    子 context 里执行工具体，子 context 内对同一个 set 对象的原地修改（note_plan_created）
+    对外层可见，但 reset 时换成新对象可保证不同轮次/请求互不污染。
+    """
+    _created_plan_ids.set(set())
+
+
+def note_plan_created(plan_id: str) -> None:
+    """记录某个计划是本轮刚创建的，用于阻止同一轮内 start_plan / mark_step_complete。"""
+    _created_plan_ids.get().add(plan_id)
+
+
+def _created_this_turn(plan_id: str) -> bool:
+    return plan_id in _created_plan_ids.get()
 
 
 @tool
@@ -53,8 +78,20 @@ def mark_step_complete(plan_id: str, step_id: str, summary: str) -> str:
 
     每完成一个步骤后必须调用此工具。summary 中简要说明本步骤实际完成了什么。
     如果步骤因信息不足无法完成，也应调用此工具并在 summary 中说明原因。
+    计划刚创建或尚未 running 时不能调用。
     """
+    if _created_this_turn(plan_id):
+        return json.dumps(
+            {"ok": False, "plan_id": plan_id, "step_id": step_id, "error": "计划刚创建，必须等待用户下一条消息确认后再执行步骤"},
+            ensure_ascii=False,
+        )
     store = PlanStore.get()
+    plan = store.get_plan(plan_id)
+    if plan is None or plan.status != "running":
+        return json.dumps(
+            {"ok": False, "plan_id": plan_id, "step_id": step_id, "error": "计划未处于 running 状态，不能标记步骤完成"},
+            ensure_ascii=False,
+        )
     try:
         store.mark_step_status(plan_id, step_id, "completed")
         store.record_event(
@@ -62,9 +99,12 @@ def mark_step_complete(plan_id: str, step_id: str, summary: str) -> str:
             "step_completed_by_agent",
             {"step_id": step_id, "summary": summary},
         )
-        return json.dumps({"ok": True, "step_id": step_id, "message": "步骤已标记完成"})
+        return json.dumps(
+            {"ok": True, "plan_id": plan_id, "step_id": step_id, "message": "步骤已标记完成"},
+            ensure_ascii=False,
+        )
     except Exception as e:
-        return json.dumps({"ok": False, "error": str(e)})
+        return json.dumps({"ok": False, "plan_id": plan_id, "step_id": step_id, "error": str(e)}, ensure_ascii=False)
 
 
 @tool
@@ -100,42 +140,8 @@ def get_plan_artifacts(plan_id: str) -> str:
     )
 
 
-@tool
-def save_step_artifact(plan_id: str, step_id: str, title: str, content: str) -> str:
-    """保存步骤执行产出的内容（草稿、研究结果、提纲等）。
-
-    有实质性产出时调用此工具，在 mark_step_complete 之前调用。
-    content 为 Markdown 格式文本。产物将自动保存到用户笔记库。
-    返回 JSON，包含 artifact_id 和 artifact 内容，供前端触发保存。
-    """
-    store = PlanStore.get()
-    try:
-        artifact = store.add_artifact(
-            plan_id,
-            step_id,
-            kind="draft",
-            title=title,
-            content={
-                "format": "markdown",
-                "markdown": content,
-                "step_id": step_id,
-            },
-        )
-        # 返回完整 artifact 数据，executor 会将其作为 SSE artifact 事件转发给前端
-        return json.dumps(
-            {
-                "ok": True,
-                "artifact_id": artifact.id,
-                "artifact": artifact.model_dump(),
-            },
-            ensure_ascii=False,
-        )
-    except Exception as e:
-        return json.dumps({"ok": False, "error": str(e)})
-
-
 # 供 executor 使用的工具列表
-PLAN_TOOLS = [get_plan_steps, mark_step_complete, save_step_artifact, get_plan_artifacts]
+PLAN_TOOLS = [get_plan_steps, mark_step_complete, get_plan_artifacts]
 
 
 def build_conversation_plan_tools(
@@ -174,8 +180,15 @@ def build_conversation_plan_tools(
             chapter_id=chapter_id,
             context_scope=context_scope,
         )
+        note_plan_created(plan.id)
         return json.dumps(
-            {"ok": True, "plan_id": plan.id, "title": plan.title, "step_count": len(plan.steps)},
+            {
+                "ok": True,
+                "plan_id": plan.id,
+                "title": plan.title,
+                "step_count": len(plan.steps),
+                "message": "计划已创建，请等待用户确认后再调用 start_plan。",
+            },
             ensure_ascii=False,
         )
 
@@ -219,4 +232,33 @@ def build_conversation_plan_tools(
             ensure_ascii=False,
         )
 
-    return [create_plan, update_plan, list_conversation_plans]
+    @tool
+    def start_plan(plan_id: str) -> str:
+        """用户已在对话中批准该计划后调用，将计划标为 running 并开始按步骤执行。
+
+        刚用 create_plan 建好的同一轮不能调用。计划已是 running 时再调用会成功并提示继续执行。
+        """
+        if _created_this_turn(plan_id):
+            return json.dumps(
+                {"ok": False, "plan_id": plan_id, "error": "计划刚创建，必须等待用户下一条消息确认后再 start_plan"},
+                ensure_ascii=False,
+            )
+        store = PlanStore.get()
+        plan = store.start_plan(plan_id)
+        if plan is None:
+            return json.dumps(
+                {"ok": False, "plan_id": plan_id, "error": "计划不存在或当前状态不可开始"},
+                ensure_ascii=False,
+            )
+        return json.dumps({"ok": True, "plan_id": plan.id, "status": plan.status}, ensure_ascii=False)
+
+    @tool
+    def cancel_plan(plan_id: str) -> str:
+        """用户否决计划或改回普通对话时调用，将计划标记为已取消（不删除已有步骤/产物）。"""
+        store = PlanStore.get()
+        plan = store.cancel_plan(plan_id)
+        if plan is None:
+            return json.dumps({"ok": False, "plan_id": plan_id, "error": f"plan {plan_id} not found"}, ensure_ascii=False)
+        return json.dumps({"ok": True, "plan_id": plan.id, "status": plan.status}, ensure_ascii=False)
+
+    return [create_plan, update_plan, list_conversation_plans, start_plan, cancel_plan]

@@ -188,7 +188,7 @@ def test_plan_executor_tools_are_included_in_review() -> None:
         output="返回调研结果",
     )
     ledger.record_result(
-        "save_step_artifact",
+        "write_file",
         source="plan",
         output='{"ok": true, "artifact": {"id": "a1"}}',
     )
