@@ -1,7 +1,7 @@
 {
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
   "_project": "Trilobite",
-  "_sprint": "Runtime Foundation · Phase 3（legacy 清理 + protocol crate）",
+  "_sprint": "Runtime Foundation · Phase 3b（runtime/capability crate 与 tauri 收敛）",
   "_updated": "2026-09-10",
   "features": [
     {
@@ -218,6 +218,27 @@
       "acceptance": "新 crate 编译；src-tauri 改用它且现有命令行为不变；cargo test 通过",
       "depends_on": [],
       "passes": true
+    },
+    {
+      "id": "feat-rust-runtime-crate",
+      "description": "新建 crates/trilobite-runtime：迁移 generation 指针逻辑与 RuntimeInstanceManager（经 ManagedChild trait 解耦 sidecar 句柄）、实例身份与 receipt/端口辅助函数",
+      "acceptance": "runtime crate 有独立单测；src-tauri 仍可运行且行为不变；cargo test/clippy 通过",
+      "depends_on": ["feat-rust-protocol-crate"],
+      "passes": false
+    },
+    {
+      "id": "feat-rust-capability-crate",
+      "description": "新建 crates/trilobite-capability，把仍通用的文件/Git/加密/搜索/资源/预览从 inknote-storage 与 commands/notes 迁入",
+      "acceptance": "能力有独立单测；命令只做 wiring；现有工作区/项目/搜索流程可用",
+      "depends_on": ["feat-rust-runtime-crate"],
+      "passes": false
+    },
+    {
+      "id": "feat-rust-tauri-thin-legacy",
+      "description": "src-tauri 收敛为平台适配 + command wiring；Note CRUD 移入 trilobite-legacy；inknote-core 配置入 protocol/runtime、Note 模型入 legacy",
+      "acceptance": "src-tauri 只保留平台适配与 wiring；/chat、文件、项目、数据库、回退链路持续可用",
+      "depends_on": ["feat-rust-capability-crate"],
+      "passes": false
     }
   ]
 }
