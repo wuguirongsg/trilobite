@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-10 23:41] DONE Note 域退场起步：完成 quick-capture/plan-artifact/chat-file-reference 三项；项目引用、App 路由、回收站与后端收缩待续 → sessions/2026-09-10-2341.md
+
 [2026-09-10 23:29] PLAN 切换 Sprint 到「Note 域退场」：6 项前端迁移到工作区文件语义 + 后端死命令收缩 + trilobite-legacy 退场（8 项）
 
 [2026-09-10 23:10] DONE 完成 Phase 3b 收口：Note 模型+FsStorage 迁入 trilobite-legacy、配置入 trilobite-runtime、删除 inknote-core/inknote-storage，src-tauri 改引新 crate → sessions/2026-09-10-2310.md
