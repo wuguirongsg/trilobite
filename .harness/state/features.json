@@ -231,7 +231,7 @@
       "description": "新建 crates/trilobite-capability，把仍通用的文件/Git/加密/搜索/资源/预览从 inknote-storage 与 commands/notes 迁入",
       "acceptance": "能力有独立单测；命令只做 wiring；现有工作区/项目/搜索流程可用",
       "depends_on": ["feat-rust-runtime-crate"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-rust-tauri-thin-legacy",
