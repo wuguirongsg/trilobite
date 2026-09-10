@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-10 16:14] FIX source runtime 启动器兼容 pnpm 透传的独立 `--` 参数分隔符
+
 [2026-09-10 16:01] DONE 完成隔离 source runtime Phase 0：Rust-only Host、随机 UI 端口、源码 sidecar 与独立数据目录 → sessions/2026-09-10-1601.md
 
 [2026-09-10 15:03] DECISION 预编译 Rust Host + 源码 UI/Sidecar 技术可行；推荐 Python 解释运行、UI 按代际快速构建并保留 bundled baseline → decisions/2026-09-10-source-driven-ui-sidecar-runtime.md
