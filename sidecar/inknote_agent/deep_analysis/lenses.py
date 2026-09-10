@@ -294,7 +294,13 @@ STEELMAN_LENS = SupportingLensSpec(
     name="钢人化",
     description="寻找对立或被分析论点的最强合理版本，构建最有说服力的支持论据，指出结论的调整空间而非简单挑错。",
     compatible_methods=("critical_thinking", "systems_thinking", "first_principles"),
-    semantic_hooks=("claim_review", "synthesis_review"),
+    semantic_hooks=(
+        "claim_review",
+        "synthesis_review",
+        "risk_review",
+        "assumption_review",
+        "dynamics_review",
+    ),
     instructions=(
         "【辅助视角：钢人化（steelman）要求】\n"
         "在当前阶段输出的 lens_outputs.steelman 中，必须提交：\n"
@@ -314,7 +320,7 @@ PREMORTEM_LENS = SupportingLensSpec(
     name="失败预演",
     description="假设所提方案或判断在未来已彻底失败，反推关键致败路径、隐蔽诱因和提前预防熔断机制。",
     compatible_methods=("systems_thinking", "first_principles", "critical_thinking"),
-    semantic_hooks=("option_review", "risk_review"),
+    semantic_hooks=("option_review", "risk_review", "synthesis_review"),
     instructions=(
         "【辅助视角：失败预演（premortem）要求】\n"
         "在当前阶段输出的 lens_outputs.premortem 中，必须提交：\n"

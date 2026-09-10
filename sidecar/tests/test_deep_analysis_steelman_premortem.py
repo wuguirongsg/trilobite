@@ -195,6 +195,42 @@ def test_composition_systems_thinking_with_premortem() -> None:
     assert composed.stages[0].lens_requirements[0].lens_id == "premortem"
 
 
+def test_composition_systems_thinking_with_steelman_and_premortem() -> None:
+    plan = AnalysisPlan(
+        primary_method="systems_thinking",
+        selection_reason="动态分析与视角审查",
+        stages=[
+            PlannedStage(
+                id="system_stage",
+                title="系统分析与验证",
+                objective="因果回路与风险审查",
+                method_phases=[
+                    "frame_system",
+                    "model_dynamics",
+                    "validate_model",
+                ],
+                questions=["核心因果？"],
+                strategy=AnalysisStrategy.SEQUENTIAL,
+                depends_on=[],
+                expected_output="系统产物",
+                exit_condition=StageExitCondition.OBJECTIVE_SATISFIED,
+            )
+        ],
+        expected_artifact="产物",
+    )
+    composed = Compositor.attach_lenses(
+        plan,
+        SYSTEMS_THINKING,
+        ["steelman", "premortem"],
+        LENS_REGISTRY,
+    )
+    assert composed.supporting_lenses == ["steelman", "premortem"]
+    assert len(composed.stages[0].lens_requirements) == 2
+    lens_ids = [req.lens_id for req in composed.stages[0].lens_requirements]
+    assert "steelman" in lens_ids
+    assert "premortem" in lens_ids
+
+
 class _BoundTools:
     def __init__(self, owner: "_FakeLlm") -> None:
         self.owner = owner

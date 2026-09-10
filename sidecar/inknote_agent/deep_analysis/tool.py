@@ -141,8 +141,18 @@ def build_deep_analysis_tool(
     capabilities = StructuredOutputCapabilities()
     # Deep Analysis 的规划与阶段执行属于 final_answer 类型调用（需要最高强度推理），
     # 方法选择属于 background 调用（用轻量推理即可）。
-    _da_llm = get_llm(inference=inference, purpose="final_answer")
-    _da_bg_llm = get_llm(inference=inference, purpose="background")
+    _da_llm = None
+    if planner is None or executor is None:
+        try:
+            _da_llm = get_llm(inference=inference, purpose="final_answer")
+        except Exception:
+            _da_llm = None
+    _da_bg_llm = None
+    if method_selector is None:
+        try:
+            _da_bg_llm = get_llm(inference=inference, purpose="background")
+        except Exception:
+            _da_bg_llm = None
     runtime_planner = planner or DeepAnalysisPlanner(llm=_da_llm, capabilities=capabilities)
     runtime_executor = executor or DeepAnalysisExecutor(
         llm=_da_llm,
@@ -307,6 +317,17 @@ def build_deep_analysis_tool(
                         plan, spec.guide, supporting_lenses, lens_registry
                     )
                 except CompositionError as exc:
+                    trace.failure(
+                        run_id,
+                        error=str(exc),
+                        elapsed_seconds=time.monotonic() - started_at,
+                    )
+                    emit_stream(
+                        "deep_analysis_error",
+                        status="error",
+                        error=str(exc)[:500],
+                        elapsed_seconds=round(time.monotonic() - started_at, 3),
+                    )
                     return json.dumps(
                         {
                             "ok": False,
