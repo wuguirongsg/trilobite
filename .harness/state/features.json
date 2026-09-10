@@ -182,7 +182,7 @@
       "description": "UI-only build 到临时目录 → 校验 → 原子切换；失败回退 candidate → previous-good → baseline，窗口重载",
       "acceptance": "坏 candidate 自动回退；换 UI 不触发 Cargo；运行中窗口重载到新 generation",
       "depends_on": ["feat-runtime-ui-custom-protocol", "feat-runtime-generation-pointer"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-runtime-ui-auth-tighten",

@@ -3,6 +3,7 @@ pub mod config;
 pub mod conv_history;
 pub mod database;
 pub mod fonts;
+pub mod generation;
 pub mod git;
 pub mod local_ai;
 pub mod notes;

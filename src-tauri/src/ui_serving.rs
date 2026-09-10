@@ -7,6 +7,7 @@
 //! 路径解析严格限制在 dist 根内：拒绝 nonce 不匹配、路径逃逸、绝对路径和空段。
 
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, RwLock};
 
 use tauri::http::{header, Request, Response, StatusCode};
 use tauri::Url;
@@ -17,7 +18,7 @@ pub const UI_SCHEME: &str = "trilobite-ui";
 #[derive(Clone, Debug)]
 pub struct UiServingConfig {
     nonce: String,
-    dist_root: PathBuf,
+    dist_root: Arc<RwLock<PathBuf>>,
 }
 
 impl UiServingConfig {
@@ -26,30 +27,38 @@ impl UiServingConfig {
         let Some(raw) = non_empty_env(ENV_UI_DIST) else {
             return Ok(None);
         };
-        let dist_root = Path::new(&raw)
-            .canonicalize()
-            .map_err(|error| format!("cannot resolve {ENV_UI_DIST}: {error}"))?;
-        if !dist_root.is_dir() {
-            return Err(format!("{ENV_UI_DIST} is not a directory: {}", dist_root.display()));
-        }
-        if !dist_root.join("index.html").is_file() {
-            return Err(format!(
-                "{ENV_UI_DIST} must contain index.html: {}",
-                dist_root.display()
-            ));
-        }
-        Ok(Some(Self {
+        Ok(Some(Self::from_dist_root(Path::new(&raw))?))
+    }
+
+    /// 校验并构造 serving 配置；`dist_root` 必须含 index.html。
+    pub fn from_dist_root(dist_root: &Path) -> Result<Self, String> {
+        let root = validate_dist_root(dist_root)?;
+        Ok(Self {
             nonce: generate_nonce(),
-            dist_root,
-        }))
+            dist_root: Arc::new(RwLock::new(root)),
+        })
+    }
+
+    /// 原子切换当前服务的 dist 根目录；新根必须通过校验。
+    pub fn set_dist_root(&self, dist_root: &Path) -> Result<(), String> {
+        let root = validate_dist_root(dist_root)?;
+        let mut guard = self
+            .dist_root
+            .write()
+            .map_err(|_| "UI serving root lock poisoned".to_string())?;
+        *guard = root;
+        Ok(())
     }
 
     pub fn nonce(&self) -> &str {
         &self.nonce
     }
 
-    pub fn dist_root(&self) -> &Path {
-        &self.dist_root
+    pub fn dist_root(&self) -> PathBuf {
+        self.dist_root
+            .read()
+            .map(|guard| guard.clone())
+            .unwrap_or_default()
     }
 
     pub fn scheme(&self) -> &'static str {
@@ -64,7 +73,8 @@ impl UiServingConfig {
 
     /// 处理一个自定义协议请求。永远返回响应，不向上抛错。
     pub fn handle_request(&self, request: Request<Vec<u8>>) -> Response<Vec<u8>> {
-        match self.resolve(request.uri().path()) {
+        let root = self.dist_root();
+        match self.resolve(&root, request.uri().path()) {
             Resolution::File(path) => match std::fs::read(&path) {
                 Ok(body) => response(StatusCode::OK, mime_for(&path), body),
                 Err(_) => response(StatusCode::NOT_FOUND, "text/plain", b"not found".to_vec()),
@@ -80,7 +90,7 @@ impl UiServingConfig {
         }
     }
 
-    fn resolve(&self, uri_path: &str) -> Resolution {
+    fn resolve(&self, dist_root: &Path, uri_path: &str) -> Resolution {
         let Some(rest) = uri_path.strip_prefix('/') else {
             return Resolution::Forbidden;
         };
@@ -114,16 +124,16 @@ impl UiServingConfig {
         }
 
         if relative.as_os_str().is_empty() {
-            return Resolution::File(self.dist_root.join("index.html"));
+            return Resolution::File(dist_root.join("index.html"));
         }
 
-        let candidate = self.dist_root.join(&relative);
+        let candidate = dist_root.join(&relative);
         if candidate.is_file() {
             return Resolution::File(candidate);
         }
         // SPA：无扩展名的未知路径回退到 index.html；缺失的静态资源返回 404。
         if !has_extension {
-            let index = self.dist_root.join("index.html");
+            let index = dist_root.join("index.html");
             if index.is_file() {
                 return Resolution::File(index);
             }
@@ -136,6 +146,22 @@ enum Resolution {
     File(PathBuf),
     Forbidden,
     NotFound,
+}
+
+fn validate_dist_root(dist_root: &Path) -> Result<PathBuf, String> {
+    let root = dist_root
+        .canonicalize()
+        .map_err(|error| format!("cannot resolve UI dist root: {error}"))?;
+    if !root.is_dir() {
+        return Err(format!("UI dist root is not a directory: {}", root.display()));
+    }
+    if !root.join("index.html").is_file() {
+        return Err(format!(
+            "UI dist root must contain index.html: {}",
+            root.display()
+        ));
+    }
+    Ok(root)
 }
 
 fn non_empty_env(name: &str) -> Option<String> {
@@ -223,16 +249,15 @@ mod tests {
         std::fs::create_dir_all(root.join("assets")).expect("create dist");
         std::fs::write(root.join("index.html"), b"<html>index</html>").expect("index");
         std::fs::write(root.join("assets/app.js"), b"console.log(1)").expect("asset");
-        (
-            UiServingConfig {
-                nonce: nonce.to_string(),
-                dist_root: root.canonicalize().expect("canonicalize"),
-            },
-            root,
-        )
+        let config = UiServingConfig::from_dist_root(&root).expect("serving config");
+        (config, root)
     }
 
-    fn get(config: &UiServingConfig, path: &str) -> Response<Vec<u8>> {
+    fn get(config: &UiServingConfig, subpath: &str) -> Response<Vec<u8>> {
+        raw_request(config, &format!("/{}/{}", config.nonce(), subpath))
+    }
+
+    fn raw_request(config: &UiServingConfig, path: &str) -> Response<Vec<u8>> {
         let request = Request::builder()
             .uri(path)
             .body(Vec::new())
@@ -243,7 +268,7 @@ mod tests {
     #[test]
     fn serves_existing_asset_with_mime() {
         let (config, root) = config_with_index("serve-asset");
-        let response = get(&config, "/serve-asset/assets/app.js");
+        let response = get(&config, "assets/app.js");
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(
             response.headers().get(header::CONTENT_TYPE).unwrap(),
@@ -256,7 +281,7 @@ mod tests {
     #[test]
     fn falls_back_to_index_for_extensionless_route() {
         let (config, root) = config_with_index("spa-fallback");
-        let response = get(&config, "/spa-fallback/settings/profile");
+        let response = get(&config, "settings/profile");
         assert_eq!(response.status(), StatusCode::OK);
         assert!(String::from_utf8_lossy(response.body()).contains("index"));
         let _ = std::fs::remove_dir_all(root);
@@ -265,7 +290,7 @@ mod tests {
     #[test]
     fn rejects_wrong_nonce() {
         let (config, root) = config_with_index("good-nonce");
-        let response = get(&config, "/bad-nonce/assets/app.js");
+        let response = raw_request(&config, "/bad-nonce/assets/app.js");
         assert_eq!(response.status(), StatusCode::FORBIDDEN);
         let _ = std::fs::remove_dir_all(root);
     }
@@ -273,26 +298,44 @@ mod tests {
     #[test]
     fn rejects_path_traversal_and_absolute_paths() {
         let (config, root) = config_with_index("traversal");
+        let nonce = config.nonce();
         assert_eq!(
-            get(&config, "/traversal/../secret").status(),
+            raw_request(&config, &format!("/{nonce}/../secret")).status(),
             StatusCode::FORBIDDEN
         );
         assert_eq!(
-            get(&config, "/traversal/%2e%2e/secret").status(),
+            raw_request(&config, &format!("/{nonce}/%2e%2e/secret")).status(),
             StatusCode::FORBIDDEN
         );
         assert_eq!(
-            get(&config, "/traversal/%2fetc%2fpasswd").status(),
+            raw_request(&config, &format!("/{nonce}/%2fetc%2fpasswd")).status(),
             StatusCode::FORBIDDEN
         );
         let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
+    fn switches_served_root_without_new_nonce() {
+        let (config, root_a) = config_with_index("switch-a");
+        let root_b = std::env::temp_dir().join("trilobite-ui-serving-switch-b");
+        let _ = std::fs::remove_dir_all(&root_b);
+        std::fs::create_dir_all(&root_b).expect("root b");
+        std::fs::write(root_b.join("index.html"), b"<html>B</html>").expect("index b");
+
+        config.set_dist_root(&root_b).expect("switch root");
+        let response = get(&config, "");
+        assert_eq!(response.status(), StatusCode::OK);
+        assert!(String::from_utf8_lossy(response.body()).contains('B'));
+
+        let _ = std::fs::remove_dir_all(root_a);
+        let _ = std::fs::remove_dir_all(root_b);
+    }
+
+    #[test]
     fn missing_static_asset_is_not_found_not_index() {
         let (config, root) = config_with_index("missing-asset");
         assert_eq!(
-            get(&config, "/missing-asset/assets/missing.js").status(),
+            get(&config, "assets/missing.js").status(),
             StatusCode::NOT_FOUND
         );
         let _ = std::fs::remove_dir_all(root);

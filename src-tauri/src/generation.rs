@@ -5,6 +5,7 @@
 //! 不能把基线或指针写到根之外。启动时校验，损坏的指针不会阻止应用启动。
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 
@@ -56,6 +57,112 @@ pub struct GenerationPointer {
 
 pub fn pointer_path(data_root: &Path) -> PathBuf {
     data_root.join("run").join("generation-pointer.json")
+}
+
+/// 生成一个可用于路径的 generation id。
+pub fn next_generation_id() -> String {
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let sequence = COUNTER.fetch_add(1, Ordering::Relaxed);
+    format!("g{}-{sequence}", now_millis())
+}
+
+/// 校验 UI dist 可用：必须是目录且含非空 index.html。
+pub fn verify_dist(dist: &Path) -> Result<(), String> {
+    if !dist.is_dir() {
+        return Err(format!("UI dist 不是目录: {}", dist.display()));
+    }
+    let index = dist.join("index.html");
+    if !index.is_file() {
+        return Err(format!("UI dist 缺少 index.html: {}", dist.display()));
+    }
+    let size = std::fs::metadata(&index)
+        .map_err(|error| format!("读取 index.html 失败: {error}"))?
+        .len();
+    if size == 0 {
+        return Err("UI dist 的 index.html 为空".to_string());
+    }
+    Ok(())
+}
+
+/// UI-only build 到临时目录 → 校验 → 原子切换继承为 active。
+///
+/// `build` 负责把产物写入传入的 staging 目录。构建或校验失败时清理 staging 并保持
+/// 指针不变，从而自动停留在 previous-good / baseline。
+pub fn promote_generation<F>(
+    data_root: &Path,
+    id: &str,
+    build: F,
+) -> Result<GenerationRecord, String>
+where
+    F: FnOnce(&Path) -> Result<(), String>,
+{
+    if id.trim().is_empty() || id.contains(['/', '\\', '.']) {
+        return Err("generation id 含非法字符".to_string());
+    }
+    let generations = data_root.join("generations");
+    let staging = generations.join(format!(".staging-{id}"));
+    let dist = generations.join(id).join("ui").join("dist");
+
+    let _ = std::fs::remove_dir_all(&staging);
+    std::fs::create_dir_all(&staging)
+        .map_err(|error| format!("创建 UI 构建暂存目录失败: {error}"))?;
+
+    let build_result = build(&staging).and_then(|_| verify_dist(&staging));
+    if let Err(error) = build_result {
+        let _ = std::fs::remove_dir_all(&staging);
+        return Err(error);
+    }
+
+    if let Some(parent) = dist.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|error| format!("创建 generation 目录失败: {error}"))?;
+    }
+    let _ = std::fs::remove_dir_all(&dist);
+    std::fs::rename(&staging, &dist).map_err(|error| {
+        let _ = std::fs::remove_dir_all(&staging);
+        format!("切换 UI dist 失败: {error}")
+    })?;
+
+    let record = GenerationRecord::scoped(data_root, id, &dist)?;
+    let mut pointer = GenerationPointer::load(data_root)?;
+    pointer.promote(record.clone());
+    pointer.save(data_root)?;
+    Ok(record)
+}
+
+/// 用可用的本地 Node/Vite 执行 UI-only build，输出到 `out_dir`。
+///
+/// 只构建 UI，不触发 Cargo。Node 与依赖恢复属于发布运行时职责，缺失时明确报错。
+pub fn build_ui_dist(ui_source_root: &Path, out_dir: &Path) -> Result<(), String> {
+    let vite = ui_source_root
+        .join("node_modules")
+        .join("vite")
+        .join("bin")
+        .join("vite.js");
+    if !vite.is_file() {
+        return Err(format!(
+            "未找到本地 Vite，无法执行 UI-only build: {}",
+            vite.display()
+        ));
+    }
+    std::fs::create_dir_all(out_dir)
+        .map_err(|error| format!("创建 UI 输出目录失败: {error}"))?;
+    let status = std::process::Command::new("node")
+        .arg(&vite)
+        .arg("build")
+        // 相对 base：自定义协议 URL 带 nonce 路径前缀，绝对 /assets 会丢掉 nonce。
+        .arg("--base")
+        .arg("./")
+        .arg("--outDir")
+        .arg(out_dir)
+        .arg("--emptyOutDir")
+        .current_dir(ui_source_root)
+        .status()
+        .map_err(|error| format!("启动 node/vite 失败: {error}"))?;
+    if !status.success() {
+        return Err(format!("UI-only build 失败，退出码 {:?}", status.code()));
+    }
+    Ok(())
 }
 
 impl GenerationPointer {
@@ -194,6 +301,51 @@ mod tests {
             GenerationPointer::load(&root).expect("load"),
             GenerationPointer::default()
         );
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn verify_dist_requires_non_empty_index() {
+        let root = workspace("verify");
+        let dist = root.join("dist");
+        std::fs::create_dir_all(&dist).expect("dist");
+        assert!(verify_dist(&dist).is_err());
+        std::fs::write(dist.join("index.html"), b"").expect("empty index");
+        assert!(verify_dist(&dist).is_err());
+        std::fs::write(dist.join("index.html"), b"<html></html>").expect("index");
+        assert!(verify_dist(&dist).is_ok());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn promote_generation_builds_and_switches() {
+        let root = workspace("promote-build");
+        let record = promote_generation(&root, "g000001", |staging| {
+            std::fs::create_dir_all(staging).map_err(|error| error.to_string())?;
+            std::fs::write(staging.join("index.html"), b"<html>v1</html>")
+                .map_err(|error| error.to_string())
+        })
+        .expect("promote");
+        assert!(record.ui_dist.join("index.html").is_file());
+        let pointer = GenerationPointer::load(&root).expect("load");
+        assert_eq!(pointer.active.as_ref().unwrap().id, "g000001");
+        assert!(!root.join("generations/.staging-g000001").exists());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn failed_build_leaves_pointer_untouched() {
+        let root = workspace("failed-build");
+        let mut seeded = GenerationPointer::default();
+        seeded.set_baseline(usable_record(&root, "baseline"));
+        seeded.save(&root).expect("save seed");
+
+        let result = promote_generation(&root, "g-bad", |_staging| Err("boom".to_string()));
+        assert!(result.is_err());
+        let reloaded = GenerationPointer::load(&root).expect("load");
+        assert!(reloaded.active.is_none());
+        assert_eq!(reloaded, seeded);
+        assert!(!root.join("generations/.staging-g-bad").exists());
         let _ = std::fs::remove_dir_all(root);
     }
 }

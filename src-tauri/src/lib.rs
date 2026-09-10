@@ -18,6 +18,8 @@ pub mod state;
 pub mod ui_serving;
 pub mod vault;
 
+use std::sync::Arc;
+
 use state::AppState;
 #[cfg(target_os = "macos")]
 use tauri::TitleBarStyle;
@@ -316,7 +318,8 @@ fn setup_app_menu(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let ui_serving = match ui_serving::UiServingConfig::from_env() {
-        Ok(config) => config,
+        Ok(Some(config)) => Some(Arc::new(config)),
+        Ok(None) => None,
         Err(error) => {
             eprintln!("[trilobite] invalid UI serving config: {error}");
             None
@@ -344,7 +347,7 @@ pub fn run() {
 
     builder
         .setup(move |app| {
-            setup_platform_window(app, ui_serving.as_ref())?;
+            setup_platform_window(app, ui_serving.as_deref())?;
             setup_app_menu(app)?;
             // ── 应用状态初始化 ────────────────────────────────────────
             let tauri_data_dir = app.path().app_data_dir().map_err(|e| {
@@ -376,6 +379,9 @@ pub fn run() {
             let app_state = AppState::init(data_dir, resource_dir)
                 .map_err(|e| tauri::Error::Io(std::io::Error::new(std::io::ErrorKind::Other, e)))?;
             app.manage(app_state);
+            if let Some(config) = ui_serving.as_ref() {
+                *app.state::<AppState>().ui_serving.lock().unwrap() = Some(config.clone());
+            }
             // candidate/source 实例不得注册全局快捷键、托盘或默认外部副作用。
             let is_candidate = app.state::<AppState>().runtime.is_candidate();
             let project_data = app.state::<AppState>().project_data_dir();
@@ -765,6 +771,8 @@ pub fn run() {
             commands::runtime::cancel_runtime_artifact_download,
             commands::runtime::get_local_hardware_profile,
             commands::runtime::get_runtime_instance_receipt,
+            commands::generation::promote_ui_generation,
+            commands::generation::rollback_ui_generation,
             commands::runtime::list_local_model_recommendations,
             commands::local_ai::get_local_ai_status,
             commands::local_ai::start_local_ai,

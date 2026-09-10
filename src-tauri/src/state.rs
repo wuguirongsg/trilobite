@@ -9,6 +9,7 @@ use crate::generation::GenerationPointer;
 use crate::local_ai::LocalAiSupervisor;
 use crate::onboarding::ensure_getting_started_guide;
 use crate::runtime::RuntimeInstanceManager;
+use crate::ui_serving::UiServingConfig;
 use crate::vault::VaultEntry;
 
 /// 当前活跃 vault 的存储层（可整体替换以实现 vault 切换）
@@ -43,6 +44,8 @@ pub struct AppState {
     pub runtime: Arc<RuntimeInstanceManager>,
     /// UI generation 指针（baseline/active/previous-good），启动时校验。
     pub generations: GenerationPointer,
+    /// 当前实例的 UI 自定义协议服务；仅在提供外部 dist 时存在。
+    pub ui_serving: Mutex<Option<Arc<UiServingConfig>>>,
     /// tantivy 全文搜索索引
     pub search: Mutex<SearchIndex>,
     /// Agent 本对话对用户表的行写授权：key = "session_id\0db_id\0table"
@@ -115,6 +118,7 @@ impl AppState {
             host_token: Mutex::new(None),
             runtime: runtime.clone(),
             generations,
+            ui_serving: Mutex::new(None),
             search: Mutex::new(search),
             db_row_grants: Mutex::new(HashSet::new()),
             runtime_downloads: Mutex::new(HashMap::new()),
