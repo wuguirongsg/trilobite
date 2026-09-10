@@ -189,7 +189,7 @@
       "description": "移除 http://127.0.0.1:* broad remote 授权；仅 host 服务的 generation origin 可 invoke；Vite 模式显式 gated 为实验",
       "acceptance": "另一本机 HTTP 页面无法调用 Tauri 命令；active generation 经自定义协议加载；Vite 仅显式开发开关",
       "depends_on": ["feat-runtime-ui-custom-protocol"],
-      "passes": false
+      "passes": true
     }
   ]
 }

@@ -41,12 +41,15 @@ fn show_quick_capture(app: &tauri::AppHandle) {
             .iter()
             .find(|w| w.label == "quick-capture")
             .cloned()?;
-        match runtime_mode::SourceRuntimeConfig::from_env().and_then(|config| {
-            config
-                .map(|value| value.webview_url("quick-capture.html"))
-                .transpose()
-        }) {
-            Ok(Some(url)) => cfg.url = url,
+        match runtime_mode::SourceRuntimeConfig::from_env() {
+            Ok(Some(source)) => match source.webview_url("quick-capture.html") {
+                Ok(Some(url)) => cfg.url = url,
+                Ok(None) => {}
+                Err(error) => {
+                    eprintln!("[trilobite] invalid source runtime quick-capture URL: {error}");
+                    return None;
+                }
+            },
             Ok(None) => {}
             Err(error) => {
                 eprintln!("[trilobite] invalid source runtime quick-capture URL: {error}");
@@ -145,18 +148,23 @@ fn setup_platform_window(
                 .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidInput, error))?,
         );
     } else if let Some(source_runtime) = source_runtime.as_ref() {
-        tracing::info!(
-            "source runtime instance={} root={} ui={}",
-            source_runtime.instance_id,
-            source_runtime.source_root.display(),
-            source_runtime.ui_url
-        );
-        main_config.url = source_runtime
+        if let Some(url) = source_runtime
             .webview_url("")
-            .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidInput, error))?;
+            .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidInput, error))?
+        {
+            tracing::info!(
+                "source runtime instance={} root={:?} ui={url}",
+                source_runtime.instance_id,
+                source_runtime.source_root
+            );
+            main_config.url = url;
+        }
     }
 
-    let source_ui_origin = source_runtime.map(|runtime| runtime.ui_url.origin());
+    let source_ui_origin = source_runtime
+        .as_ref()
+        .and_then(|runtime| runtime.ui_url.as_ref())
+        .map(|url| url.origin());
     let custom_ui_scheme = ui_serving.map(|ui| ui.scheme());
     let navigation_app_handle = app.handle().clone();
     let new_window_app_handle = app.handle().clone();
@@ -167,9 +175,14 @@ fn setup_platform_window(
             let host = url.host_str().unwrap_or("");
             let loopback_http = (scheme == "http" || scheme == "https")
                 && (host == "localhost" || host == "127.0.0.1" || host == "tauri.localhost");
-            let allowed_http = source_ui_origin
-                .as_ref()
-                .map_or(loopback_http, |origin| url.origin() == *origin);
+            // 自定义协议实例只在 app 内导航；不再把任意 loopback 页面视为可信 UI。
+            let allowed_http = if custom_ui_scheme.is_some() {
+                false
+            } else if let Some(origin) = source_ui_origin.as_ref() {
+                url.origin() == *origin
+            } else {
+                loopback_http
+            };
             let allowed_custom = custom_ui_scheme.is_some_and(|allowed| scheme == allowed);
             let allowed = scheme == "tauri"
                 || scheme == "asset"

@@ -28,7 +28,10 @@ Options:
   --data-dir <path>      Isolated data root
                          (default: ~/.trilobite/evolution/instances/<id>)
   --ui-dist <path>       Prebuilt UI dist directory; skips Vite and serves it
-                         through the host's custom protocol
+                         through the host's custom protocol (recommended)
+  --dev-ui               EXPERIMENTAL: run a Vite HMR server and grant it Tauri
+                         IPC. Requires a host built with build:source-host:dev.
+                         Never use this for a promoted/active generation.
   --probe                Validate the UI, print it, then exit
   --help                 Show this message
 `;
@@ -40,7 +43,7 @@ function parseArgs(argv) {
     const argument = argv[index];
     // pnpm may forward its conventional separator to the child script.
     if (argument === "--") continue;
-    if (argument === "--help" || argument === "--probe") {
+    if (argument === "--help" || argument === "--probe" || argument === "--dev-ui") {
       values[argument.slice(2)] = true;
       continue;
     }
@@ -134,6 +137,15 @@ async function main() {
     args["data-dir"] ?? join(homedir(), ".trilobite", "evolution", "instances", instanceId),
   );
   const uiDist = args["ui-dist"] ? realpathSync(absolutePath(args["ui-dist"])) : null;
+  const devUi = Boolean(args["dev-ui"]);
+  if (!uiDist && !devUi) {
+    throw new Error(
+      "pass --ui-dist <path> for a prebuilt UI, or --dev-ui for the experimental Vite mode",
+    );
+  }
+  if (uiDist && devUi) {
+    throw new Error("--ui-dist and --dev-ui are mutually exclusive");
+  }
   const uiRoot = join(sourceRoot, "ui");
 
   const requiredFiles = [join(sourceRoot, "sidecar", "main.py")];
@@ -154,6 +166,9 @@ async function main() {
 
   let ui = { uiUrl: null, close: async () => {} };
   if (!uiDist) {
+    process.stderr.write(
+      "[source-runtime] WARNING: --dev-ui runs an experimental Vite UI with loopback Tauri IPC; do not promote it\n",
+    );
     ui = await startVite(uiRoot);
   }
 

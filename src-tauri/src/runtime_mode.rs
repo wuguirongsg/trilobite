@@ -9,15 +9,17 @@ pub const ENV_INSTANCE_ID: &str = "TRILOBITE_INSTANCE_ID";
 #[derive(Clone, Debug)]
 pub struct SourceRuntimeConfig {
     pub instance_id: String,
-    pub source_root: PathBuf,
-    pub ui_url: Url,
+    /// 受信源码根；用于按代际解释 Python sidecar。UI 可改用自定义协议 dist。
+    pub source_root: Option<PathBuf>,
+    /// 可选的外部 Vite/HTTP UI origin（实验性开发模式）。
+    pub ui_url: Option<Url>,
 }
 
 impl SourceRuntimeConfig {
     pub fn from_env() -> Result<Option<Self>, String> {
-        let source_root = non_empty_env(ENV_SOURCE_ROOT);
-        let ui_url = non_empty_env(ENV_UI_URL);
-        if source_root.is_none() && ui_url.is_none() {
+        let source_root_raw = non_empty_env(ENV_SOURCE_ROOT);
+        let ui_url_raw = non_empty_env(ENV_UI_URL);
+        if source_root_raw.is_none() && ui_url_raw.is_none() {
             return Ok(None);
         }
         if !source_runtime_supported() {
@@ -26,14 +28,12 @@ impl SourceRuntimeConfig {
             );
         }
 
-        let source_root = source_root.ok_or_else(|| {
-            format!("{ENV_SOURCE_ROOT} is required when {ENV_UI_URL} is configured")
-        })?;
-        let ui_url = ui_url.ok_or_else(|| {
-            format!("{ENV_UI_URL} is required when {ENV_SOURCE_ROOT} is configured")
-        })?;
-        let source_root = validate_source_root(Path::new(&source_root))?;
-        let ui_url = validate_ui_url(&ui_url)?;
+        let source_root = source_root_raw
+            .map(|value| validate_source_root(Path::new(&value)))
+            .transpose()?;
+        let ui_url = ui_url_raw
+            .map(|value| validate_ui_url(&value))
+            .transpose()?;
         let instance_id = non_empty_env(ENV_INSTANCE_ID).unwrap_or_else(|| "source".to_string());
         validate_instance_id(&instance_id)?;
 
@@ -44,25 +44,30 @@ impl SourceRuntimeConfig {
         }))
     }
 
-    pub fn webview_url(&self, relative_path: &str) -> Result<WebviewUrl, String> {
+    /// 可选的外部 UI WebView URL；未配置 `TRILOBITE_UI_URL` 时返回 None。
+    pub fn webview_url(&self, relative_path: &str) -> Result<Option<WebviewUrl>, String> {
+        let Some(base) = self.ui_url.as_ref() else {
+            return Ok(None);
+        };
         let url = if relative_path.is_empty() {
-            self.ui_url.clone()
+            base.clone()
         } else {
-            self.ui_url
-                .join(relative_path)
+            base.join(relative_path)
                 .map_err(|error| format!("invalid source UI path {relative_path}: {error}"))?
         };
-        Ok(WebviewUrl::External(url))
+        Ok(Some(WebviewUrl::External(url)))
     }
 
-    pub fn sidecar_root(&self) -> PathBuf {
-        self.source_root.join("sidecar")
+    pub fn sidecar_root(&self) -> Option<PathBuf> {
+        self.source_root.as_ref().map(|root| root.join("sidecar"))
     }
 }
 
 pub fn source_sidecar_root() -> Result<Option<PathBuf>, String> {
     if let Some(config) = SourceRuntimeConfig::from_env()? {
-        return Ok(Some(config.sidecar_root()));
+        if let Some(root) = config.sidecar_root() {
+            return Ok(Some(root));
+        }
     }
     if cfg!(debug_assertions) {
         return Ok(Some(
