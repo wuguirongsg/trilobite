@@ -38,6 +38,13 @@ export interface ToolCall {
   status: "running" | "done";
 }
 
+export type StreamBlock =
+  | { type: "thought"; text: string }
+  | { type: "tool"; tool: ToolCall }
+  | { type: "plan"; planId: string; snapshot: import("../../lib/agentPlans").PlanRun }
+  | { type: "text"; text: string }
+  | { type: "reflection"; text: string; kind?: string };
+
 export type DeepAnalysisStatus =
   | "planning"
   | "running"
@@ -133,6 +140,7 @@ export interface Message {
   mentions?: Mention[];
   attachments?: Attachment[];
   toolCalls?: ToolCall[];
+  blocks?: StreamBlock[];
   deepAnalysis?: DeepAnalysisRun[];
   streaming?: boolean;
   planId?: string;

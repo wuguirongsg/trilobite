@@ -1,0 +1,114 @@
+import { describe, expect, it } from "vitest";
+import type { PlanRun } from "../../lib/agentPlans";
+import {
+  PLAN_LIFECYCLE_TOOLS,
+  appendPlanSnapshot,
+  applyReflection,
+  applyThought,
+  applyToken,
+  applyToolEnd,
+  applyToolStart,
+  parsePlanId,
+  shouldRenderToolBlock,
+  syncLegacyFields,
+} from "./streamBlocks";
+import type { StreamBlock } from "./types";
+
+const snapshot = (completed: number): PlanRun => ({
+  id: "plan-1",
+  title: "调研",
+  goal: "写对比",
+  rationale: "",
+  mode: "mixed",
+  status: completed >= 2 ? "completed" : "running",
+  context_scope: {},
+  steps: [
+    {
+      id: "s1",
+      index: 1,
+      title: "检索",
+      description: "",
+      status: completed >= 1 ? "completed" : "pending",
+      artifact_refs: [],
+      created_at: 1,
+      updated_at: 1,
+    },
+    {
+      id: "s2",
+      index: 2,
+      title: "撰写",
+      description: "",
+      status: completed >= 2 ? "completed" : "pending",
+      artifact_refs: [],
+      created_at: 1,
+      updated_at: 1,
+    },
+  ],
+  artifacts: [],
+  created_at: 1,
+  updated_at: 1,
+});
+
+describe("streamBlocks", () => {
+  it("merges consecutive thought chunks then starts a new thought after a tool", () => {
+    let blocks: StreamBlock[] = [];
+    blocks = applyThought(blocks, "先看目录");
+    blocks = applyThought(blocks, "再读文件");
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0]).toEqual({ type: "thought", text: "先看目录再读文件" });
+    blocks = applyToolStart(blocks, { name: "list_dir", input: { path: "." }, status: "running" });
+    blocks = applyThought(blocks, "接下来写入");
+    expect(blocks.map((b) => b.type)).toEqual(["thought", "tool", "thought"]);
+    expect(blocks[2]).toEqual({ type: "thought", text: "接下来写入" });
+  });
+
+  it("completes the matching running tool and appends tokens as text", () => {
+    let blocks = applyToolStart(undefined, { name: "read_file", input: { path: "a.md" }, status: "running" });
+    blocks = applyToolEnd(blocks, "read_file", "ok");
+    blocks = applyToken(blocks, "结论");
+    blocks = applyToken(blocks, "如下");
+    expect(blocks[0]).toMatchObject({ type: "tool", tool: { status: "done", output: "ok" } });
+    expect(blocks[1]).toEqual({ type: "text", text: "结论如下" });
+  });
+
+  it("parses plan_id and hides lifecycle tools only when the next block is a plan snapshot", () => {
+    expect(parsePlanId('{"ok":true,"plan_id":"abc"}')).toBe("abc");
+    expect(parsePlanId("not-json")).toBeNull();
+    expect(PLAN_LIFECYCLE_TOOLS.has("mark_step_complete")).toBe(true);
+    expect(PLAN_LIFECYCLE_TOOLS.has("get_plan_steps")).toBe(false);
+
+    let blocks = applyToolStart(undefined, { name: "create_plan", input: {}, status: "running" });
+    blocks = applyToolEnd(blocks, "create_plan", '{"plan_id":"plan-1"}');
+    expect(shouldRenderToolBlock(blocks, 0)).toBe(true);
+    blocks = appendPlanSnapshot(blocks, "plan-1", snapshot(0));
+    expect(shouldRenderToolBlock(blocks, 0)).toBe(false);
+    expect(blocks[1]).toMatchObject({ type: "plan", planId: "plan-1" });
+    expect(blocks[1].type === "plan" && blocks[1].snapshot.steps[0].status).toBe("pending");
+  });
+
+  it("keeps two plan snapshots independent", () => {
+    let blocks: StreamBlock[] = [];
+    blocks = appendPlanSnapshot(blocks, "plan-1", snapshot(0));
+    blocks = appendPlanSnapshot(blocks, "plan-1", snapshot(2));
+    expect(blocks).toHaveLength(2);
+    if (blocks[0].type !== "plan" || blocks[1].type !== "plan") throw new Error("expected plan blocks");
+    expect(blocks[0].snapshot.steps.filter((s) => s.status === "completed")).toHaveLength(0);
+    expect(blocks[1].snapshot.steps.filter((s) => s.status === "completed")).toHaveLength(2);
+  });
+
+  it("syncs concatenated thought, tools, content, and reflection without plan blocks", () => {
+    let blocks: StreamBlock[] = [];
+    blocks = applyThought(blocks, "想");
+    blocks = applyToolStart(blocks, { name: "list_dir", input: {}, status: "running" });
+    blocks = applyToolEnd(blocks, "list_dir", "[]");
+    blocks = applyReflection(blocks, "任务复盘通过", "task_review");
+    blocks = applyToken(blocks, "好了");
+    blocks = appendPlanSnapshot(blocks, "plan-1", snapshot(0));
+    expect(syncLegacyFields(blocks)).toEqual({
+      thought: "想",
+      toolCalls: [{ name: "list_dir", input: {}, output: "[]", status: "done" }],
+      content: "好了",
+      reflection: "任务复盘通过",
+    });
+  });
+});
