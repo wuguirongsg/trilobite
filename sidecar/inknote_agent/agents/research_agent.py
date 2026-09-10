@@ -126,16 +126,26 @@ _LOCAL_PROVIDERS = frozenset({"ollama", "llamacpp", "lmstudio", "vllm", "sglang"
 _TINY_MAX_TOOL_ROUNDS = 2
 _LIGHT_MAX_TOOL_ROUNDS = 3
 _MIN_TOOL_ROUNDS = 5
-_MAX_TOOL_ROUNDS_CAP = 50
+_MAX_TOOL_ROUNDS_CAP = 100
+PLAN_EXECUTION_MAX_TOOL_ROUNDS = 100
 
 
 def _full_max_tool_rounds() -> int:
-    """full 档上限：读配置，clamp 到 5..50，缺省 24。"""
+    """full 档上限：读配置，clamp 到 5..100，缺省 24。"""
     try:
         raw = int(AgentSettings().inknote_max_tool_rounds)
     except Exception:
         raw = _MAX_TOOL_ROUNDS
     return max(_MIN_TOOL_ROUNDS, min(_MAX_TOOL_ROUNDS_CAP, raw))
+
+
+def _chat_max_tool_rounds(conversation_id: str) -> int:
+    """有 running 计划时放宽到 100 轮，避免多步骤计划执行中途被截断。"""
+    from inknote_agent.plans.storage import PlanStore
+
+    if conversation_id and PlanStore.get().has_running_plan(conversation_id):
+        return PLAN_EXECUTION_MAX_TOOL_ROUNDS
+    return _full_max_tool_rounds()
 
 
 def _collect_mention_statuses(req: ChatRequest) -> list[dict[str, str]]:
@@ -1948,7 +1958,7 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
     else:
         # tools 将在 request_inference 计算后构建，此处先占位
         tools = None
-        max_rounds = _full_max_tool_rounds()
+        max_rounds = _chat_max_tool_rounds(req.session_id)
         system_prompt = _SYSTEM_PROMPT
         use_compress = True
 

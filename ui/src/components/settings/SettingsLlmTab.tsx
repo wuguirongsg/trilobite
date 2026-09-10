@@ -744,7 +744,7 @@ export function SettingsLlmTab() {
   }
 
   async function saveAgentBehavior() {
-    const rounds = Math.min(50, Math.max(5, Math.round(Number(maxToolRounds) || 24)));
+    const rounds = Math.min(100, Math.max(5, Math.round(Number(maxToolRounds) || 24)));
 
     setMaxToolRounds(rounds);
     setAgentBehaviorState("saving");
@@ -1269,7 +1269,7 @@ export function SettingsLlmTab() {
             <input
               type="number"
               min={5}
-              max={50}
+              max={100}
               value={maxToolRounds}
               onChange={(event) => setMaxToolRounds(Number(event.target.value))}
               className="h-10 w-full text-xs font-mono bg-surface-container border border-outline-variant/25 rounded-md px-3 outline-none focus:border-primary/45"

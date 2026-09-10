@@ -271,10 +271,10 @@ pub fn get_max_tool_rounds(state: State<'_, AppState>) -> u32 {
     state.config.read().unwrap().max_tool_rounds
 }
 
-/// 设置 Agent 单轮最大工具调用次数（5..=50）
+/// 设置 Agent 单轮最大工具调用次数（5..=100）
 #[tauri::command]
 pub fn set_max_tool_rounds(rounds: u32, state: State<'_, AppState>) -> Result<(), String> {
-    let clamped = rounds.clamp(5, 50);
+    let clamped = rounds.clamp(5, 100);
     state.update_config(|cfg| {
         cfg.max_tool_rounds = clamped;
     })

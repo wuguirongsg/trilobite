@@ -348,10 +348,13 @@ class PlanStore:
         return self.get_plan(plan_id)
 
     def has_running_plan(self, conversation_id: str) -> bool:
-        return any(
-            plan.status == "running"
-            for plan in self.list_plans_by_conversation(conversation_id)
-        )
+        """独立查询而非复用受 limit 约束的 list_plans_by_conversation，避免旧计划挤出 running 计划。"""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM plans WHERE conversation_id = ? AND status = 'running' LIMIT 1",
+                (conversation_id,),
+            ).fetchone()
+        return row is not None
 
     def cancel_plan(self, plan_id: str) -> PlanRun | None:
         """将计划标记为已取消：用户否决计划或改回普通对话时调用，不删除已有步骤/产物。"""
