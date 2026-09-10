@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-10 16:01] DONE 完成隔离 source runtime Phase 0：Rust-only Host、随机 UI 端口、源码 sidecar 与独立数据目录 → sessions/2026-09-10-1601.md
+
 [2026-09-10 15:03] DECISION 预编译 Rust Host + 源码 UI/Sidecar 技术可行；推荐 Python 解释运行、UI 按代际快速构建并保留 bundled baseline → decisions/2026-09-10-source-driven-ui-sidecar-runtime.md
 
 [2026-09-10 14:13] DECISION 工作流采用项目页与对话双入口、图形化编辑器、WorkflowPatch 变更审阅、不可变版本和运行态流程图 → ../../docs/design/2026-09-10-dynamic-workflow-experience.md

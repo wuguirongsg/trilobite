@@ -1,7 +1,7 @@
 # ADR：预编译 Rust Host 与源码驱动的 UI/Sidecar
 
 - 日期：2026-09-10
-- 状态：Proposed
+- 状态：Accepted（Phase 0 implemented，后续分阶段迁移）
 - 关联：`2026-09-08-official-seed-runtime-and-local-evolution.md`
 
 ## 问题
@@ -53,3 +53,7 @@ signed Rust Host / Supervisor
 ## 结果
 
 该模式能让绝大多数 UI、Prompt、Skill、工具和 Python Agent 变更避开耗时的 Rust 重编译，同时保留稳定的权限与回退边界。它仍不是“零构建”：Python 是解释运行，React UI 至少需要即时转译或 UI-only build。
+
+Phase 0 已实现独立的 `source-runtime` Host 构建、随机 loopback UI 端口、隔离数据目录、源码 sidecar 选择与候选快捷键隔离。受管 Node/CPython、子进程端口握手、实例 receipt、外部 UI dist 晋升以及 crate 边界搬迁仍按后续阶段实施。
+
+详细审计、端口模型、Rust crate 边界和迁移顺序见 `../../../docs/design/2026-09-10-rust-foundation-source-runtime-refactor.md`。
