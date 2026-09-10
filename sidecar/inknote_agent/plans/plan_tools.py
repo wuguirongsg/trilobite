@@ -12,9 +12,9 @@ from langchain_core.tools import tool
 
 from inknote_agent.plans.storage import PlanStore
 
-_created_plan_ids: ContextVar[set[str]] = ContextVar(
+_created_plan_ids: ContextVar[set[str] | None] = ContextVar(
     "created_plan_ids_this_request",
-    default=set(),
+    default=None,
 )
 
 
@@ -23,18 +23,26 @@ def reset_plan_turn_guard() -> None:
 
     绑定一个全新的可变 set：LangChain 的 BaseTool.run 会在 copy_context() 出的
     子 context 里执行工具体，子 context 内对同一个 set 对象的原地修改（note_plan_created）
-    对外层可见，但 reset 时换成新对象可保证不同轮次/请求互不污染。
+    对外层可见，但 reset 时换成新对象可保证不同轮次/请求互不污染。这是唯一的初始化路径——
+    ContextVar 的 default 保持为 None（不可变哨兵），避免多个请求共享同一个进程级 set。
     """
     _created_plan_ids.set(set())
 
 
 def note_plan_created(plan_id: str) -> None:
     """记录某个计划是本轮刚创建的，用于阻止同一轮内 start_plan / mark_step_complete。"""
-    _created_plan_ids.get().add(plan_id)
+    ids = _created_plan_ids.get()
+    if ids is None:
+        ids = set()
+        _created_plan_ids.set(ids)
+    ids.add(plan_id)
 
 
 def _created_this_turn(plan_id: str) -> bool:
-    return plan_id in _created_plan_ids.get()
+    ids = _created_plan_ids.get()
+    if ids is None:
+        return False
+    return plan_id in ids
 
 
 @tool

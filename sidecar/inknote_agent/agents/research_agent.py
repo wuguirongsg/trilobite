@@ -1915,6 +1915,9 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
         tier=tier,
         loaded_pack_ids=preloaded_pack_ids,
     )
+    from inknote_agent.plans.plan_tools import reset_plan_turn_guard
+
+    reset_plan_turn_guard()
     from inknote_agent.deep_analysis.tool import DeepAnalysisRunGuard
 
     deep_analysis_guard = DeepAnalysisRunGuard()

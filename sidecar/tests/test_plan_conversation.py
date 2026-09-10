@@ -119,6 +119,40 @@ def test_create_plan_blocks_start_and_complete_same_request(store: PlanStore) ->
     assert complete["ok"] is False
 
 
+def test_reset_plan_turn_guard_isolates_across_requests(store: PlanStore) -> None:
+    """reset_plan_turn_guard 必须按请求隔离：新请求 reset 后，旧请求创建的 plan_id
+    不应再被"本轮刚创建"阻塞，且不会残留到下一次 reset 之后。"""
+    tools = {tool.name: tool for tool in pt.build_conversation_plan_tools("conv-1")}
+    created = json.loads(
+        tools["create_plan"].invoke({
+            "title": "T",
+            "goal": "G",
+            "rationale": "R",
+            "steps": [
+                {"title": "一步", "description": "说明"},
+                {"title": "二步", "description": "说明"},
+                {"title": "三步", "description": "说明"},
+            ],
+        })
+    )
+    plan_id = created["plan_id"]
+
+    # 同一轮内 start_plan 应被阻止（复现既有行为）
+    blocked = json.loads(tools["start_plan"].invoke({"plan_id": plan_id}))
+    assert blocked["ok"] is False
+    assert "等待" in blocked["error"]
+
+    # 模拟下一次 /chat 请求开始时调用 reset：同一个 plan_id 不应再被视为"本轮刚创建"
+    pt.reset_plan_turn_guard()
+    started = json.loads(tools["start_plan"].invoke({"plan_id": plan_id}))
+    assert started["ok"] is True
+    assert started["status"] == "running"
+
+    # 再模拟一次新请求的 reset：guard 不应残留上一个 plan_id
+    pt.reset_plan_turn_guard()
+    assert pt._created_this_turn(plan_id) is False
+
+
 def test_update_then_start_same_request_allowed(store: PlanStore) -> None:
     tools = {tool.name: tool for tool in pt.build_conversation_plan_tools("conv-1")}
     created = json.loads(
