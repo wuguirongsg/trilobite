@@ -14,6 +14,7 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-09-10] [用户] 评估将现有媒体工具与自主闭环扩展为 AI 短剧生产智能体；不仅接入视频生成 Provider，还需设计剧本/分镜、角色与场景一致性、异步任务编排、配音口型字幕、成片合成、质量评估、预算和人工审批闭环。
 - [2026-09-09] [用户] 评估接入 SeedRealtime 类原生音视频全双工模型，将持续摄像头/麦克风感知作为 physical 通道接入情境图，并经既有受监督动作协议驱动智能体工作；正式排期前需确认第三方 API、实时会话协议、隐私留存、成本与区域可用性。
 - [2026-09-08] [用户·方案修订] 官方定期发布开箱即用的 Seed Runtime；基础版从 GitHub/Gitee 拉取验签源码、按需安装开发环境，并管理 Python/React/Rust 全栈本地代际与 baseline 回退；详见 `.harness/registry/decisions/2026-09-08-official-seed-runtime-and-local-evolution.md`。
 - [2026-09-08] [用户·第一批已完成] 分阶段清理旧笔记域：已删除生产入口不可达的 BlockNote/手写 UI/旧右栏与退役图谱前端；下一步把快速录入、PlanCard、聊天引用和项目 note id 迁移为工作区文件语义，并清理后端手写生成与图谱空壳。详见 `docs/design/2026-09-08-legacy-note-dead-code-cleanup.md`。
