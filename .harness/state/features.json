@@ -252,7 +252,7 @@
       "description": "PlanCard 产物改为工作区 Markdown artifact，不再经 saveNote 保存为 Note",
       "acceptance": "计划产物落为工作区文件；聊天中可引用；无 Note 存储路径",
       "depends_on": [],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-chat-file-reference",
