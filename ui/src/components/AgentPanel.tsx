@@ -30,7 +30,6 @@ import {
   resolveSidecarPort,
 } from "../lib/sidecar";
 import { useUiStore } from "../stores/uiStore";
-import { useNoteStore } from "../stores/noteStore";
 import { genId, makeWelcomeMsg, markConvCompressed, saveConv, toSidecarChatHistory } from "./agent/convStorage";
 import { useAgentStore } from "../stores/agentStore"
 import {
@@ -48,7 +47,7 @@ import { HistoryPanel } from "./agent/HistoryPanel";
 import { AutonomyChatNotices, AutonomyDashboard } from "./agent/AutonomyDashboard";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { NoteMentionPicker } from "./agent/NoteMentionPicker";
+import { FileMentionPicker } from "./agent/FileMentionPicker";
 import {
   ProjectAgentPicker,
   ProjectCapabilityHint,
@@ -191,7 +190,6 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
   const projectScope = useProjectAgentStore((s) => s.scope);
 
   const { convId, messages, streaming, setConvId, setMessages, setStreaming } = useAgentStore();
-  const notes = useNoteStore((s) => s.notes);
   const loading = streaming;
   const setLoading = setStreaming;
   const [input, setInput] = useState("");
@@ -248,11 +246,11 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
     setAttachments((prev) => [...prev, ...newAttachments]);
   }
 
-  function handleSelectMention(note: { id: string; title: string }) {
+  function handleSelectMention(file: { path: string; title: string }) {
     setInput((prev) => (prev.endsWith("@") ? prev.slice(0, -1) : prev));
     setMentions((prev) => {
-      if (prev.some((m) => m.path === note.id)) return prev;
-      return [...prev, { path: note.id, title: note.title || note.id }];
+      if (prev.some((m) => m.path === file.path)) return prev;
+      return [...prev, { path: file.path, title: file.title || file.path }];
     });
     setShowMentionPicker(false);
     setTimeout(() => textareaRef.current?.focus(), 0);
@@ -831,8 +829,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                 <ProjectAgentPicker />
                 <ProjectCapabilityHint model={activeLlm?.model} />
                 {showMentionPicker && (
-                  <NoteMentionPicker
-                    notes={notes}
+                  <FileMentionPicker
                     onSelect={handleSelectMention}
                     onClose={() => setShowMentionPicker(false)}
                   />
@@ -1065,8 +1062,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                     </div>
                   )}
                   {showMentionPicker && (
-                    <NoteMentionPicker
-                      notes={notes}
+                    <FileMentionPicker
                       onSelect={handleSelectMention}
                       onClose={() => setShowMentionPicker(false)}
                     />
@@ -1369,8 +1365,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
             </div>
           )}
           {showMentionPicker && (
-            <NoteMentionPicker
-              notes={notes}
+            <FileMentionPicker
               onSelect={handleSelectMention}
               onClose={() => setShowMentionPicker(false)}
             />

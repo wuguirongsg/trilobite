@@ -1,6 +1,6 @@
 import { Brain, CheckCircle2, ChevronDown, ChevronUp, FileText, Globe } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { useNoteStore } from "../../stores/noteStore";
+import { useFileStore } from "../../stores/fileStore";
 import { AttachmentChip } from "./AttachmentChip";
 import { MarkdownContent } from "./MarkdownContent";
 import { PlanCard, PlanChecklist } from "./PlanCard";
@@ -242,7 +242,7 @@ export function MessageBubble({ msg }: { msg: Message }) {
     msg.inference
     && msg.inference.requested_effort !== msg.inference.effective_effort,
   );
-  const openNote = useNoteStore((s) => s.openNote);
+  const openFile = useFileStore((s) => s.openFile);
 
   const hasMentions = isUser && msg.mentions && msg.mentions.length > 0;
   const hasAttachments = isUser && msg.attachments && msg.attachments.length > 0;
@@ -364,7 +364,12 @@ export function MessageBubble({ msg }: { msg: Message }) {
           {msg.mentions!.map((m, i) => (
             <button
               key={i}
-              onClick={() => void openNote(m.path)}
+              onClick={() => {
+                void import("../../stores/uiStore").then(({ useUiStore }) => {
+                  useUiStore.getState().setView("workspace");
+                });
+                void openFile(m.path);
+              }}
               className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/15 text-primary text-xs hover:bg-primary/25 transition-colors font-mono"
             >
               <FileText size={11} />
