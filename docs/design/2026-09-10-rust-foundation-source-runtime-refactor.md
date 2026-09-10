@@ -1,7 +1,7 @@
 # Rust 基础运行时与源码代际重构
 
 - 日期：2026-09-10
-- 状态：experimental（Phase 0 已实现；其余为 planned）
+- 状态：experimental（Phase 0–1 已实现；Phase 2–4 为 planned）
 - 关联：`.harness/registry/decisions/2026-09-10-source-driven-ui-sidecar-runtime.md`
 
 ## 目标
@@ -89,7 +89,7 @@ crates/trilobite-legacy/    尚未迁走的 Note/采集兼容代码；最终删�
 - candidate 跳过全局快捷键注册；
 - `run-source-runtime.mjs` 让 Vite 绑定端口 `0`，并为候选设置独立 `TRILOBITE_DATA_DIR`。
 
-### Phase 1：RuntimeInstanceManager（planned）
+### Phase 1：RuntimeInstanceManager（implemented）
 
 - 从 `lib.rs`、`sidecar.rs`、`local_ai.rs` 抽出统一实例与子进程所有权；
 - sidecar/llama 由子进程自身绑定端口 `0` 并通过控制通道回报，消除“探测后释放”的竞争窗口；
