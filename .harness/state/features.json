@@ -1,7 +1,7 @@
 {
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
   "_project": "Trilobite",
-  "_sprint": "Runtime Foundation · Phase 3b（runtime/capability crate 与 tauri 收敛）",
+  "_sprint": "Note 域退场（Workspace 文件语义收口）",
   "_updated": "2026-09-10",
   "features": [
     {
@@ -239,6 +239,62 @@
       "acceptance": "src-tauri 只保留平台适配与 wiring；/chat、文件、项目、数据库、回退链路持续可用",
       "depends_on": ["feat-rust-capability-crate"],
       "passes": true
+    },
+    {
+      "id": "feat-workspace-quick-capture",
+      "description": "QuickCaptureWindow 改为工作区文件写入（明确新建文件名与目标目录），不再写隐藏 inbox 笔记",
+      "acceptance": "快速录入产物作为 workspace Markdown 文件出现且可被文件树/搜索看到；无 noteStore/inbox 写入；取消不产生文件",
+      "depends_on": [],
+      "passes": false
+    },
+    {
+      "id": "feat-workspace-plan-artifact",
+      "description": "PlanCard 产物改为工作区 Markdown artifact，不再经 saveNote 保存为 Note",
+      "acceptance": "计划产物落为工作区文件；聊天中可引用；无 Note 存储路径",
+      "depends_on": [],
+      "passes": false
+    },
+    {
+      "id": "feat-chat-file-reference",
+      "description": "AgentPanel @笔记与 MessageBubble/历史引用改为工作区文件 picker/reference，移除 noteStore 依赖",
+      "acceptance": "聊天可引用工作区相对路径文件；消息与计划产物引用可打开文件；无 noteStore/@笔记 Note 概念",
+      "depends_on": [],
+      "passes": false
+    },
+    {
+      "id": "feat-project-file-reference",
+      "description": "项目材料/任务/结构/交付物的 note id 改为 workspace-relative 文件引用，含旧 note id 数据迁移",
+      "acceptance": "项目页可绑定/打开工作区文件；旧 note id 记录迁移为文件路径且不丢数据；无 noteStore 绑定",
+      "depends_on": [],
+      "passes": false
+    },
+    {
+      "id": "feat-app-file-router",
+      "description": "删除 newNote/showWorkspaceHome/routeAppLink 等旧菜单与内部链接动作，改走工作区文件路由",
+      "acceptance": "菜单与内部链接不再调用 noteStore；打开外部/内部链接落到文件工作区；无失效动作",
+      "depends_on": [],
+      "passes": false
+    },
+    {
+      "id": "feat-settings-trash-migration",
+      "description": "Settings 回收站迁移为工作区文件回收站（或明确保留兼容入口），决定删除语义",
+      "acceptance": "文件删除可恢复或明确不可恢复；设置页不再需要 Note trash 概念；旧 .trash 数据有明确处理",
+      "depends_on": [],
+      "passes": false
+    },
+    {
+      "id": "feat-legacy-note-backend-removal",
+      "description": "删除 commands/notes 中无调用命令（links/export/git_history/annotations 及 crud/encryption/search/assets 死部分），收敛 noteStore、types.ts Note 类型与 host /notes 端点",
+      "acceptance": "全仓无死命令与 noteStore/Note 类型引用；/chat、文件、项目、搜索、Agent 落盘持续可用；Rust/UI 构建与测试通过",
+      "depends_on": ["feat-workspace-quick-capture", "feat-workspace-plan-artifact", "feat-chat-file-reference", "feat-project-file-reference", "feat-app-file-router", "feat-settings-trash-migration"],
+      "passes": false
+    },
+    {
+      "id": "feat-legacy-crate-removal",
+      "description": "Note 模型/FsStorage 无引用后收敛或删除 trilobite-legacy，完成旧笔记域退场",
+      "acceptance": "trilobite-legacy 无生产引用或被删除；工作区/项目/搜索/Agent 流程不受影响；构建与测试通过",
+      "depends_on": ["feat-legacy-note-backend-removal"],
+      "passes": false
     }
   ]
 }
