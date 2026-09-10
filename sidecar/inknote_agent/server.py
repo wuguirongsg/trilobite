@@ -40,9 +40,7 @@ from inknote_agent.component_runtime import (
 )
 from inknote_agent.note_operations.models import NoteOperation, NoteOperationStartRequest
 from inknote_agent.note_operations.service import note_operation_service
-from inknote_agent.plans.executor import run_plan_executor
-from inknote_agent.plans.models import PlanCreateRequest, PlanListItem, PlanRun, PlanRunRequest, PlanStepRunRequest, PlanStepStatusUpdate
-from inknote_agent.plans.runner import run_plan_step
+from inknote_agent.plans.models import PlanListItem, PlanRun
 from inknote_agent.plans.storage import PlanStore
 from inknote_agent.rag.store import WorkspaceSemanticIndex
 from inknote_agent.rag.index_scheduler import NoteIndexScheduler
@@ -622,28 +620,11 @@ async def install_skills_endpoint(req: SkillInstallRequest) -> list[SkillInfo]:
 
 # ── 计划模式（Plan Mode） ─────────────────────────────────────────────────────
 #
-# 计划的读取/手动操作接口是共享的，但创建入口现在有两条：
-#   1. AgentPanel 对话面板：不再走 POST /plans，而是 Agent 在 /chat 循环里自主
-#      调用 create_plan 工具直接写入 PlanStore（见 plans/plan_tools.py）。
-#   2. Project Workspace 的 PlanModePanel（项目内独立入口，遗留设计）：仍调用
-#      本文件的 POST /plans，走 planner.py 的一次性 LLM 模板生成。
-#   GET  /plans/{id}   → 前端 PlanCard 加载计划详情
-#   PATCH /plans/{id}/steps/{step_id} → 用户手动勾选步骤完成
-#   POST /plans/{id}/steps/{step_id}/run → 执行单个步骤，SSE 流式输出
+# 计划只经 /chat 工具写入 PlanStore（Agent 自主调用 create_plan 工具，见
+# plans/plan_tools.py）；本文件只提供 GET 与 cancel。
 #
 # 运行时状态存 .inknote/agent-scratch/plans.db（Python 独占），
 # 正式写入笔记库必须通过 Rust 命令（经用户确认），不在此处直接落盘。
-
-@app.post("/plans")
-async def create_plan(req: PlanCreateRequest) -> PlanRun:
-    """调用 LLM 规划器根据用户目标生成计划，持久化到 plans.db 并返回完整 PlanRun。
-
-    调用时机：Project Workspace 的 PlanModePanel 用户点击发送时调用（遗留入口）。
-    AgentPanel 对话面板已改为 Agent 自主调用 create_plan 工具，不再经过此端点。
-    mode/title 字段可不传，后端从 goal 文本自动推断。
-    """
-    return await PlanStore.get().create_plan(req)
-
 
 @app.get("/plans")
 async def list_plans() -> list[PlanListItem]:
@@ -666,18 +647,6 @@ async def get_plan(plan_id: str) -> PlanRun:
     return plan
 
 
-@app.patch("/plans/{plan_id}/steps/{step_id}")
-async def update_plan_step(plan_id: str, step_id: str, req: PlanStepStatusUpdate) -> PlanRun:
-    """更新单个步骤的状态（如用户手动勾选完成），返回最新 PlanRun。
-
-    调用时机：用户在 PlanCard 里手动标记步骤完成/取消时。
-    """
-    plan = PlanStore.get().update_step_status(plan_id, step_id, req)
-    if plan is None:
-        raise HTTPException(status_code=404, detail="plan step not found")
-    return plan
-
-
 @app.post("/plans/{plan_id}/cancel")
 async def cancel_plan(plan_id: str) -> PlanRun:
     """将计划标记为已取消，用户不想按此计划推进、改回普通对话时调用。
@@ -689,38 +658,6 @@ async def cancel_plan(plan_id: str) -> PlanRun:
     if plan is None:
         raise HTTPException(status_code=404, detail="plan not found")
     return plan
-
-
-@app.post("/plans/{plan_id}/run")
-async def run_plan_all(plan_id: str, req: PlanRunRequest) -> StreamingResponse:
-    """用 LangGraph Agent 自驱动执行整个计划的所有待办步骤（单会话、上下文连续）。
-
-    调用时机：PlanCard 用户点击「执行全部」按钮时。
-    流事件格式：token | tool_start | tool_end | artifact | step_done | done | error
-    """
-    plan = PlanStore.get().get_plan(plan_id)
-    if plan is None:
-        raise HTTPException(status_code=404, detail="plan not found")
-    return StreamingResponse(
-        cancelable_stream(req.run_id, run_plan_executor(plan)),
-        media_type="text/event-stream",
-        headers=_SSE_HEADERS,
-    )
-
-
-@app.post("/plans/{plan_id}/steps/{step_id}/run")
-async def run_plan_step_endpoint(plan_id: str, step_id: str, req: PlanStepRunRequest) -> StreamingResponse:
-    """执行单个计划步骤，SSE 流式返回 token 和产物。
-
-    调用时机：用户在 PlanCard 点击步骤「运行」按钮时。
-    流事件格式：{"type": "step_running"|"token"|"artifact"|"done"|"error", ...}
-    步骤产物写入 plan_artifacts 表，正式保存到笔记库须另行确认（feat-093）。
-    """
-    return StreamingResponse(
-        cancelable_stream(req.run_id, run_plan_step(plan_id, step_id, req)),
-        media_type="text/event-stream",
-        headers=_SSE_HEADERS,
-    )
 
 
 # ── 授权门控 ──────────────────────────────────────────────────────────────────

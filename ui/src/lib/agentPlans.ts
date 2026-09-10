@@ -51,6 +51,7 @@ export interface CreatePlanInput {
   context_scope?: Record<string, unknown>;
 }
 
+// sidecar 已下线 POST /plans/create/run/patch 这条 HTTP 执行通道；Task 6 重写 PlanCard 后会删除此函数。
 export async function createAgentPlan(input: CreatePlanInput): Promise<PlanRun> {
   const port = await resolveSidecarPort();
   return requestSidecarJson<PlanRun>(port, "/plans", { method: "POST", body: input });
@@ -66,6 +67,7 @@ export async function loadAgentPlan(planId: string): Promise<PlanRun> {
   return requestSidecarJson<PlanRun>(port, `/plans/${planId}`);
 }
 
+// sidecar 已下线 POST /plans/create/run/patch 这条 HTTP 执行通道；Task 6 重写 PlanCard 后会删除此函数。
 export async function updateAgentPlanStepStatus(
   planId: string,
   stepId: string,
@@ -91,6 +93,7 @@ export async function cancelAgentRun(runId: string): Promise<void> {
   });
 }
 
+// sidecar 已下线 POST /plans/create/run/patch 这条 HTTP 执行通道；Task 6 重写 PlanCard 后会删除此函数。
 export async function runAgentPlanStep(
   planId: string,
   stepId: string,
@@ -110,6 +113,7 @@ export async function runAgentPlanStep(
 }
 
 /** LangGraph 单会话执行整个计划的所有待办步骤。 */
+// sidecar 已下线 POST /plans/create/run/patch 这条 HTTP 执行通道；Task 6 重写 PlanCard 后会删除此函数。
 export async function runAgentPlanFull(
   planId: string,
   onEvent: (event: SseEvent) => void | Promise<void>,

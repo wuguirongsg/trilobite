@@ -14,7 +14,6 @@ from inknote_agent.deep_analysis.tool import (
 )
 from inknote_agent.deep_analysis.method_registry import FIRST_PRINCIPLES_SPEC
 from inknote_agent.deep_analysis.method_selector import MethodSelection
-from inknote_agent.plans.executor import _build_executor_tools
 from inknote_agent.memory.tool_execution import ToolExecutionLedger
 
 
@@ -60,12 +59,10 @@ def test_deep_analysis_is_full_chat_only() -> None:
     full_names = {tool.name for tool in research_agent._build_tools("deep-analysis-test")}
     light_names = {tool.name for tool in research_agent._build_light_tools()}
     tiny_names = {tool.name for tool in research_agent._build_tiny_tools()}
-    plan_names = {tool.name for tool in _build_executor_tools()}
 
     assert "run_deep_analysis" in full_names
     assert "run_deep_analysis" not in light_names
     assert "run_deep_analysis" not in tiny_names
-    assert "run_deep_analysis" not in plan_names
 
 
 def test_parent_tool_surface_refreshes_from_request_local_pack_state() -> None:

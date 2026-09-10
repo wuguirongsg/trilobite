@@ -9,13 +9,11 @@ from typing import Any
 
 from inknote_agent.plans.models import (
     PlanArtifact,
-    PlanCreateRequest,
     PlanListItem,
     PlanRun,
     PlanStep,
     PlanStepStatusUpdate,
 )
-from inknote_agent.plans.planner import create_initial_plan
 
 
 class PlanStore:
@@ -31,57 +29,6 @@ class PlanStore:
         if cls._instance is None:
             cls._instance = PlanStore()
         return cls._instance
-
-    async def create_plan(self, req: PlanCreateRequest) -> PlanRun:
-        plan = await create_initial_plan(req)
-        with self._connect() as conn:
-            conn.execute(
-                """
-                INSERT INTO plans (
-                    id, title, goal, rationale, mode, status, project_id, chapter_id,
-                    context_json, created_at, updated_at
-                )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    plan.id,
-                    plan.title,
-                    plan.goal,
-                    plan.rationale,
-                    plan.mode,
-                    plan.status,
-                    plan.project_id,
-                    plan.chapter_id,
-                    json.dumps(plan.context_scope, ensure_ascii=False),
-                    plan.created_at,
-                    plan.updated_at,
-                ),
-            )
-            conn.executemany(
-                """
-                INSERT INTO plan_steps (
-                    plan_id, id, step_index, title, description, status,
-                    artifact_refs_json, created_at, updated_at
-                )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                [
-                    (
-                        plan.id,
-                        step.id,
-                        step.index,
-                        step.title,
-                        step.description,
-                        step.status,
-                        json.dumps(step.artifact_refs, ensure_ascii=False),
-                        step.created_at,
-                        step.updated_at,
-                    )
-                    for step in plan.steps
-                ],
-            )
-            self._record_event(conn, plan.id, "plan_created", plan.model_dump())
-        return plan
 
     def create_plan_from_steps(
         self,
