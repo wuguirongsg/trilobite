@@ -587,3 +587,87 @@ def test_evidence_tool_failure_does_not_crash_analysis() -> None:
     assert len(result.evidence) == 0
     assert result.tool_calls == 1
     assert [item.stage_id for item in result.stages] == ["scope", "dynamics"]
+
+
+class _FakeSynthesisLlm:
+    def __init__(self, output: str) -> None:
+        self.output = output
+        self.calls: list[Any] = []
+
+    async def ainvoke(self, messages):
+        self.calls.append(messages)
+        return AIMessage(content=self.output)
+
+
+def test_tool_concurrency_and_caching() -> None:
+    invoked_args = []
+
+    class _SlowTool:
+        name = "fetch_data"
+
+        async def ainvoke(self, args):
+            invoked_args.append(args)
+            await asyncio.sleep(0.01)
+            return f"result for {args.get('key')}"
+
+    tool = _SlowTool()
+    call_1 = AIMessage(
+        content="",
+        tool_calls=[
+            {"name": "fetch_data", "args": {"key": "A"}, "id": "c1"},
+            {"name": "fetch_data", "args": {"key": "B"}, "id": "c2"},
+        ],
+    )
+    call_2 = AIMessage(
+        content="",
+        tool_calls=[
+            {"name": "fetch_data", "args": {"key": "A"}, "id": "c3"},
+        ],
+    )
+    llm = _FakeLlm([call_1, call_2, _submit_message("scope"), _submit_message("dynamics")])
+    events = []
+    executor = DeepAnalysisExecutor(
+        llm=llm,
+        evidence_tools={"fetch_data": tool},
+    )
+    result = asyncio.run(
+        executor.run(
+            problem="问题",
+            objective="目标",
+            plan=_plan(evidence=True),
+            event_sink=lambda ev, fields: events.append((ev, fields)),
+        )
+    )
+    assert result.artifact.partial is False
+    # key=A should only be invoked once by tool.ainvoke, second time was cache hit!
+    assert invoked_args == [{"key": "A"}, {"key": "B"}]
+    assert len(result.evidence) == 3
+    # Check that the 3rd evidence call had duration 0 (cache hit)
+    done_events = [f for ev, f in events if ev == "evidence.done" and f.get("tool_name") == "fetch_data"]
+    assert len(done_events) == 3
+    assert done_events[2]["duration_ms"] == 0.0
+
+
+def test_llm_enhanced_synthesis() -> None:
+    synthesis_llm = _FakeSynthesisLlm("这是通过 LLM 深度综合得出的跨阶段系统性结论，明确了核心原因与机制。")
+    llm = _FakeLlm([_submit_message("scope"), _submit_message("dynamics")])
+    events = []
+    executor = DeepAnalysisExecutor(
+        llm=llm,
+        synthesis_llm=synthesis_llm,
+    )
+    result = asyncio.run(
+        executor.run(
+            problem="为什么指标下滑",
+            objective="深入定位系统动态原因",
+            plan=_plan(),
+            event_sink=lambda ev, f: events.append((ev, f)),
+        )
+    )
+    assert result.artifact.partial is False
+    assert result.artifact.conclusion == "这是通过 LLM 深度综合得出的跨阶段系统性结论，明确了核心原因与机制。"
+    assert len(synthesis_llm.calls) == 1
+    synthesis_done = [f for ev, f in events if ev == "synthesis.done"]
+    assert len(synthesis_done) == 1
+    assert synthesis_done[0]["mode"] == "llm_enhanced"
+    assert synthesis_done[0]["model_calls_used"] == 1

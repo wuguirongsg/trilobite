@@ -54,19 +54,52 @@ def validate_analysis_plan(
     if not 1 <= len(plan.stages) <= MAX_ANALYSIS_STEPS:
         errors.append(f"步骤数必须在 1～{MAX_ANALYSIS_STEPS} 之间")
 
-    expected_phases = [phase.id for phase in guide.planning_phases]
+    # Phase coverage: required phases must all appear in order; optional phases may be skipped.
+    required_phases = [phase.id for phase in guide.planning_phases if not phase.optional]
+    optional_phase_ids = {phase.id for phase in guide.planning_phases if phase.optional}
+    all_phase_ids = {phase.id for phase in guide.planning_phases}
     actual_phases = [phase for stage in plan.stages for phase in stage.method_phases]
-    if len(plan.stages) > len(expected_phases):
+    
+    # No unknown phases
+    unknown = set(actual_phases) - all_phase_ids
+    if unknown:
+        errors.append(f"method_phases 包含未知阶段：{sorted(unknown)}")
+    
+    # Required phases must all appear exactly once and in order
+    actual_required = [p for p in actual_phases if p in set(required_phases)]
+    if actual_required != required_phases:
         errors.append(
-            f"{guide.name} 只有 {len(expected_phases)} 个方法阶段，"
+            "必选 method_phases 必须按顺序且恰好覆盖一次："
+            f"期望 {required_phases}，实际 {actual_required}"
+        )
+    
+    # Optional phases may appear at most once, and must maintain relative order with all phases
+    full_order = [phase.id for phase in guide.planning_phases]
+    actual_positions = []
+    for phase_id in actual_phases:
+        if phase_id in all_phase_ids:
+            expected_pos = full_order.index(phase_id)
+            actual_positions.append(expected_pos)
+    if actual_positions != sorted(actual_positions):
+        errors.append("method_phases 的相对顺序必须与方法定义一致")
+    
+    # Duplicates check
+    if len(actual_phases) != len(set(actual_phases)):
+        errors.append("每个 method_phase 只能出现一次")
+    
+    # Stage count: cannot exceed the total number of method phases, nor actual phases included
+    if len(plan.stages) > len(full_order):
+        errors.append(
+            f"{guide.name} 只有 {len(full_order)} 个方法阶段，"
             "应合并相邻分析内容而不是按变量拆分步骤"
         )
-    if actual_phases != expected_phases:
+    elif len(plan.stages) > len(actual_phases):
         errors.append(
-            "method_phases 必须按顺序且恰好覆盖一次方法阶段："
-            f"期望 {expected_phases}，实际 {actual_phases}"
+            f"步骤数 ({len(plan.stages)}) 不得超过实际包含的方法阶段数 ({len(actual_phases)})"
         )
-    if len(plan.stages) == len(expected_phases) and guide.evidence_validation_phase_id:
+
+    # 4-step hardlock only applies when ALL phases (including optional) are present
+    if len(actual_phases) == len(full_order) and guide.evidence_validation_phase_id:
         validation_stage = next(
             (
                 stage

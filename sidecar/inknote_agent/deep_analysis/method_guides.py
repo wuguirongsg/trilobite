@@ -62,6 +62,7 @@ SYSTEMS_THINKING = MethodGuide(
             "analytical_moves": ["test_leverage_point_hypotheses"],
             "required_coverage": ["possible_side_effects"],
             "semantic_hooks": ["option_review", "risk_review"],
+            "optional": True,
         },
     ],
     required_coverage=[
@@ -142,6 +143,7 @@ FIRST_PRINCIPLES = MethodGuide(
             "analytical_moves": ["design_minimal_validation"],
             "required_coverage": ["minimal_validation_steps"],
             "semantic_hooks": ["option_review", "risk_review"],
+            "optional": True,
         },
     ],
     required_coverage=[
@@ -228,6 +230,7 @@ CRITICAL_THINKING = MethodGuide(
             "analytical_moves": ["assess_confidence_and_falsification"],
             "required_coverage": ["confidence_assessment", "falsification_conditions"],
             "semantic_hooks": ["synthesis_review"],
+            "optional": True,
         },
     ],
     required_coverage=[

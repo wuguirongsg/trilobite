@@ -7,7 +7,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from typing import Any, TypedDict
 
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.messages.tool import invalid_tool_call
 
 from inknote_agent.core.llm import get_llm
@@ -54,6 +54,24 @@ class DeepAnalysisState(TypedDict):
     tool_calls: int
     evidence_rounds: int
     started_at: float
+
+
+class _ToolCache:
+    """Run-scoped tool result cache keyed by (tool_name, args_hash)."""
+
+    def __init__(self) -> None:
+        self._store: dict[str, str] = {}
+
+    @staticmethod
+    def _key(tool_name: str, args: dict[str, Any]) -> str:
+        normalized = json.dumps(args, sort_keys=True, ensure_ascii=False)
+        return f"{tool_name}:{normalized}"
+
+    def get(self, tool_name: str, args: dict[str, Any]) -> str | None:
+        return self._store.get(self._key(tool_name, args))
+
+    def put(self, tool_name: str, args: dict[str, Any], result: str) -> None:
+        self._store[self._key(tool_name, args)] = result
 
 
 def _raw_tool_call_fields(raw_call: Any) -> tuple[str | None, str | None, str | None]:
@@ -505,6 +523,7 @@ class DeepAnalysisExecutor:
         self,
         *,
         llm: Any | None = None,
+        synthesis_llm: Any | None = None,
         evidence_tools: dict[str, Any] | None = None,
         tool_provider: Callable[[], dict[str, Any]] | None = None,
         tool_invoker: Callable[[Any, dict[str, Any]], Awaitable[Any]] | None = None,
@@ -523,6 +542,7 @@ class DeepAnalysisExecutor:
         if max_elapsed_seconds <= 0:
             raise ValueError("max_elapsed_seconds 必须大于 0")
         self._llm = llm
+        self._synthesis_llm = synthesis_llm
         self._evidence_tools = evidence_tools or {}
         self._tool_provider = tool_provider
         self._tool_invoker = tool_invoker
@@ -531,6 +551,11 @@ class DeepAnalysisExecutor:
         self._max_stage_model_turns = max_stage_model_turns
         self._max_model_calls = max_model_calls
         self._max_elapsed_seconds = max_elapsed_seconds
+        self.stage_model_timeout_seconds = stage_model_timeout_seconds
+        self.max_stage_model_turns = max_stage_model_turns
+        self.max_model_calls = max_model_calls
+        self.max_elapsed_seconds = max_elapsed_seconds
+        self._cache = _ToolCache()
 
     def _current_tools(self) -> dict[str, Any]:
         if self._tool_provider is None:
@@ -582,6 +607,7 @@ class DeepAnalysisExecutor:
             "started_at": run_started_at,
         }
 
+        self._cache = _ToolCache()
         stop_reason: str | None = None
         llm = self._llm or get_llm()
 
@@ -908,21 +934,33 @@ class DeepAnalysisExecutor:
                         error_summary="本轮部分工具参数无法解析，合法调用继续执行",
                         duration_ms=round((time.monotonic() - stage_started) * 1000, 1),
                     )
-                for tool_index, tool_call in enumerate(tool_calls, start=1):
+                # ── 工具并发执行 ────────────────────────────────────────
+                async def _run_single_tool(
+                    tool_call: dict[str, Any],
+                    tool_index: int,
+                ) -> tuple[dict[str, Any], int, str | None, str | None, float]:
+                    """Execute one tool call, return (tool_call, index, result, error, duration_ms)."""
                     tool_name = tool_call.get("name")
-                    if tool_name not in current_tools:
-                        stage_messages.append(
-                            ToolMessage(
-                                content=f"工具 {tool_name} 当前不可用或未授权，已跳过。",
-                                tool_call_id=tool_call["id"],
-                            )
-                        )
-                        continue
-                    tool = current_tools[tool_name]
-                    evidence_started = time.monotonic()
-                    tool_interaction_id = f"{stage.id}:tool:{turn_idx}:{tool_index}"
                     tool_args = tool_call.get("args") or {}
-                    state["tool_calls"] += 1
+                    tool_interaction_id = f"{stage.id}:tool:{turn_idx}:{tool_index}"
+                    
+                    cached = self._cache.get(tool_name, tool_args)
+                    if cached is not None:
+                        duration_ms = 0.0
+                        _emit_event(
+                            event_sink,
+                            "evidence.done",
+                            operation="evidence",
+                            stage_id=stage.id,
+                            interaction_id=tool_interaction_id,
+                            turn=turn_idx,
+                            tool_name=tool_name,
+                            output=cached[:1000],
+                            duration_ms=duration_ms,
+                        )
+                        return tool_call, tool_index, cached, None, duration_ms
+
+                    evidence_started = time.monotonic()
                     _emit_event(
                         event_sink,
                         "evidence.start",
@@ -934,19 +972,11 @@ class DeepAnalysisExecutor:
                         input=tool_args,
                     )
                     try:
+                        tool = current_tools[tool_name]
                         tool_out = await self._invoke_tool(tool, tool_args)
-                        state["evidence"].append(
-                            EvidenceRef(
-                                id=f"ev-{len(state['evidence']) + 1}",
-                                stage_id=stage.id,
-                                tool_name=tool_name,
-                                query=json.dumps(tool_args, ensure_ascii=False)[:200],
-                                summary=str(tool_out)[:4000],
-                            )
-                        )
-                        stage_messages.append(
-                            ToolMessage(content=str(tool_out)[:4000], tool_call_id=tool_call["id"])
-                        )
+                        duration_ms = round((time.monotonic() - evidence_started) * 1000, 1)
+                        result_str = str(tool_out)[:4000]
+                        self._cache.put(tool_name, tool_args, result_str)
                         _emit_event(
                             event_sink,
                             "evidence.done",
@@ -956,13 +986,12 @@ class DeepAnalysisExecutor:
                             turn=turn_idx,
                             tool_name=tool_name,
                             output=str(tool_out)[:1000],
-                            duration_ms=round((time.monotonic() - evidence_started) * 1000, 1),
+                            duration_ms=duration_ms,
                         )
+                        return tool_call, tool_index, result_str, None, duration_ms
                     except Exception as exc:
+                        duration_ms = round((time.monotonic() - evidence_started) * 1000, 1)
                         reason = f"evidence_error: {exc}"
-                        stage_messages.append(
-                            ToolMessage(content=f"工具执行失败：{reason}", tool_call_id=tool_call["id"])
-                        )
                         _emit_event(
                             event_sink,
                             "evidence.error",
@@ -973,15 +1002,60 @@ class DeepAnalysisExecutor:
                             tool_name=tool_name,
                             reason=reason,
                             error_summary=str(exc),
-                            duration_ms=round((time.monotonic() - evidence_started) * 1000, 1),
+                            duration_ms=duration_ms,
                         )
+                        return tool_call, tool_index, None, reason, duration_ms
+
+                # Separate unavailable tools, handle immediately
+                available_calls: list[tuple[dict[str, Any], int]] = []
+                for tool_index, tool_call in enumerate(tool_calls, start=1):
+                    tool_name = tool_call.get("name")
+                    if tool_name not in current_tools:
+                        stage_messages.append(
+                            ToolMessage(
+                                content=f"工具 {tool_name} 当前不可用或未授权，已跳过。",
+                                tool_call_id=tool_call["id"],
+                            )
+                        )
+                        continue
+                    state["tool_calls"] += 1
+                    available_calls.append((tool_call, tool_index))
+
+                # Execute available tools concurrently
+                if available_calls:
+                    gather_results = await asyncio.gather(
+                        *[_run_single_tool(tc, idx) for tc, idx in available_calls],
+                    )
+                    for tool_call, tool_index, result, error, duration_ms in gather_results:
+                        tool_name = tool_call.get("name")
+                        tool_args = tool_call.get("args") or {}
+                        if result is not None:
+                            state["evidence"].append(
+                                EvidenceRef(
+                                    id=f"ev-{len(state['evidence']) + 1}",
+                                    stage_id=stage.id,
+                                    tool_name=tool_name,
+                                    query=json.dumps(tool_args, ensure_ascii=False)[:200],
+                                    summary=result,
+                                )
+                            )
+                            stage_messages.append(
+                                ToolMessage(content=result, tool_call_id=tool_call["id"])
+                            )
+                        else:
+                            stage_messages.append(
+                                ToolMessage(
+                                    content=f"工具执行失败：{error}",
+                                    tool_call_id=tool_call["id"],
+                                )
+                            )
 
             if completed is not None:
                 state["stage_results"].append(completed)
             if stop_reason:
                 break
 
-        # ── 确定性成果组装 ─────────────────────────────────────────────────────────
+        # ── 成果组装与 LLM 综合总结 ──────────────────────────────────────────────────
         if stop_reason:
             artifact = _partial_artifact(state, resolved_spec, stop_reason)
         else:
@@ -990,21 +1064,14 @@ class DeepAnalysisExecutor:
                 event_sink,
                 "synthesis.start",
                 operation="synthesis",
-                mode="deterministic",
+                mode="llm_enhanced",
             )
+            # 第一步：确定性拼装（保留为兜底）
             artifact = resolved_spec.artifact_assembler(state, False, None)
             try:
                 if not isinstance(artifact, resolved_spec.artifact_schema):
                     raise ArtifactValidationError(["Artifact 不符合方法注册的 Schema"])
                 resolved_spec.artifact_validator(artifact, resolved_guide, state["evidence"])
-                _emit_event(
-                    event_sink,
-                    "synthesis.done",
-                    operation="synthesis",
-                    mode="deterministic",
-                    duration_ms=round((time.monotonic() - synthesis_started) * 1000, 1),
-                    model_calls_used=0,
-                )
             except ArtifactValidationError as exc:
                 _emit_event(
                     event_sink,
@@ -1021,6 +1088,93 @@ class DeepAnalysisExecutor:
                     f"artifact_validation_failed: {exc}",
                 )
 
+            # 第二步：LLM 综合总结——将各阶段发现融汇为统一结论
+            if not getattr(artifact, "partial", False):
+                try:
+                    synthesis_llm = self._synthesis_llm or get_llm(purpose="background")
+                    synthesis_payload = {
+                        "problem": problem,
+                        "objective": objective,
+                        "method": resolved_spec.id,
+                        "stage_findings": [
+                            {
+                                "stage_id": sr.stage_id,
+                                "summary": sr.summary,
+                                "assumptions": sr.assumptions[:5],
+                                "unknowns": sr.unknowns[:5],
+                            }
+                            for sr in state["stage_results"]
+                        ],
+                        "evidence_highlights": [
+                            {
+                                "id": ev.id,
+                                "tool": ev.tool_name,
+                                "query": ev.query[:100],
+                                "finding": ev.summary[:300],
+                            }
+                            for ev in state["evidence"][:8]
+                        ],
+                        "draft_conclusion": artifact.conclusion[:500],
+                        "key_findings": artifact.key_findings[:5],
+                    }
+                    synthesis_messages = [
+                        SystemMessage(content=(
+                            "你是深度分析的综合总结引擎。根据各阶段发现和证据，生成一段统一、连贯的最终结论。\n"
+                            "规则：\n"
+                            "- 结论必须跨阶段整合，不是简单重复某个阶段的小结\n"
+                            "- 明确区分已证实的事实、合理推断和未解决的问题\n"
+                            "- 引用关键证据支撑核心判断（用 ev-X 编号）\n"
+                            "- 保持简洁，300字以内\n"
+                            "- 只输出结论文本，不要输出 JSON 或其他格式"
+                        )),
+                        HumanMessage(content=json.dumps(synthesis_payload, ensure_ascii=False)),
+                    ]
+                    synthesis_response = await asyncio.wait_for(
+                        synthesis_llm.ainvoke(synthesis_messages),
+                        timeout=90.0,
+                    )
+                    synthesis_text = str(getattr(synthesis_response, "content", synthesis_response) or "").strip()
+                    if synthesis_text and len(synthesis_text) > 20:
+                        # 用 LLM 综合结论替换机械截取的结论
+                        artifact = artifact.model_copy(update={"conclusion": synthesis_text})
+                        state["model_calls"] += 1
+                        _emit_event(
+                            event_sink,
+                            "synthesis.done",
+                            operation="synthesis",
+                            mode="llm_enhanced",
+                            duration_ms=round((time.monotonic() - synthesis_started) * 1000, 1),
+                            model_calls_used=1,
+                        )
+                    else:
+                        _emit_event(
+                            event_sink,
+                            "synthesis.done",
+                            operation="synthesis",
+                            mode="deterministic_fallback",
+                            duration_ms=round((time.monotonic() - synthesis_started) * 1000, 1),
+                            model_calls_used=1,
+                        )
+                except Exception:
+                    # LLM 总结失败时静默回退到确定性结论，不影响整体结果
+                    _emit_event(
+                        event_sink,
+                        "synthesis.done",
+                        operation="synthesis",
+                        mode="deterministic_fallback",
+                        duration_ms=round((time.monotonic() - synthesis_started) * 1000, 1),
+                        model_calls_used=0,
+                    )
+            else:
+                _emit_event(
+                    event_sink,
+                    "synthesis.done",
+                    operation="synthesis",
+                    mode="partial_skip",
+                    duration_ms=round((time.monotonic() - synthesis_started) * 1000, 1),
+                    model_calls_used=0,
+                )
+
         return DeepAnalysisExecutionResult(
             run_id=state["run_id"],
             plan=plan,
@@ -1032,3 +1186,4 @@ class DeepAnalysisExecutor:
             evidence_rounds=state["evidence_rounds"],
             elapsed_seconds=time.monotonic() - run_started_at,
         )
+

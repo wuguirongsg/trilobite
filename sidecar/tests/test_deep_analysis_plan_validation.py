@@ -187,26 +187,101 @@ def test_first_principles_four_steps_follow_the_same_evidence_validation_rule() 
 
 
 @pytest.mark.parametrize(
-    "method_phases",
+    ("method_phases", "match"),
     [
-        ["frame_system", "model_dynamics", "design_interventions"],
-        [
-            "frame_system",
-            "validate_model",
-            "model_dynamics",
-            "design_interventions",
-        ],
-        [
-            "frame_system",
-            "model_dynamics",
-            "model_dynamics",
-            "validate_model",
-            "design_interventions",
-        ],
+        # Missing required phase validate_model
+        (["frame_system", "model_dynamics", "design_interventions"], "覆盖"),
+        # Wrong order
+        (
+            [
+                "frame_system",
+                "validate_model",
+                "model_dynamics",
+                "design_interventions",
+            ],
+            "顺序",
+        ),
+        # Duplicate phase
+        (
+            [
+                "frame_system",
+                "model_dynamics",
+                "model_dynamics",
+                "validate_model",
+                "design_interventions",
+            ],
+            "只能出现一次",
+        ),
     ],
 )
-def test_method_phases_must_be_complete_ordered_and_unique(method_phases: list[str]) -> None:
+def test_method_phases_must_be_complete_ordered_and_unique(
+    method_phases: list[str], match: str,
+) -> None:
     base = _plan().stages[0].model_dump(mode="json")
     plan = _plan(stages=[{**base, "method_phases": method_phases, "depends_on": []}])
-    with pytest.raises(PlanValidationError, match="恰好覆盖一次"):
+    with pytest.raises(PlanValidationError, match=match):
         validate_analysis_plan(plan, SYSTEMS_THINKING)
+
+
+def test_optional_phase_can_be_skipped() -> None:
+    """Plans that skip the optional design_interventions phase should pass."""
+    plan = _plan(
+        stages=[
+            {
+                "id": "scope",
+                "title": "界定边界",
+                "objective": "明确系统范围",
+                "method_phases": ["frame_system"],
+                "questions": ["边界是什么？"],
+                "strategy": "sequential_analysis",
+                "depends_on": [],
+                "expected_output": "边界",
+                "exit_condition": "questions_answered",
+            },
+            {
+                "id": "dynamics",
+                "title": "分析动态",
+                "objective": "形成因果假设",
+                "method_phases": ["model_dynamics", "validate_model"],
+                "questions": ["变量如何影响？"],
+                "strategy": "sequential_analysis",
+                "depends_on": ["scope"],
+                "expected_output": "因果假设",
+                "exit_condition": "objective_satisfied",
+            },
+        ],
+    )
+    assert validate_analysis_plan(plan, SYSTEMS_THINKING) is plan
+
+
+def test_required_phase_cannot_be_skipped() -> None:
+    """Plans that skip a required phase (validate_model) should fail."""
+    plan = _plan(
+        stages=[
+            {
+                "id": "scope",
+                "title": "界定边界",
+                "objective": "明确系统范围",
+                "method_phases": ["frame_system"],
+                "questions": ["边界是什么？"],
+                "strategy": "sequential_analysis",
+                "depends_on": [],
+                "expected_output": "边界",
+                "exit_condition": "questions_answered",
+            },
+            {
+                "id": "dynamics",
+                "title": "分析动态",
+                "objective": "形成因果假设",
+                "method_phases": ["model_dynamics", "design_interventions"],
+                "questions": ["变量如何影响？"],
+                "strategy": "sequential_analysis",
+                "depends_on": ["scope"],
+                "expected_output": "因果假设",
+                "exit_condition": "objective_satisfied",
+            },
+        ],
+    )
+    with pytest.raises(PlanValidationError, match="覆盖"):
+        validate_analysis_plan(plan, SYSTEMS_THINKING)
+

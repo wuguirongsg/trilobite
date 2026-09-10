@@ -28,6 +28,7 @@ class MethodPhase(StrictModel):
     analytical_moves: list[str] = Field(min_length=1)
     required_coverage: list[str] = Field(default_factory=list)
     semantic_hooks: list[str] = Field(default_factory=list)
+    optional: bool = False
 
 
 class MethodGuide(StrictModel):

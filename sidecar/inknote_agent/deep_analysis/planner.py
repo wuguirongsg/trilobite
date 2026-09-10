@@ -35,6 +35,9 @@ _PLANNER_SYSTEM_PROMPT = """你是 InkNote Deep Analysis Planner。
 - 明确区分事实、假设和未知项，并确保整体计划覆盖 MethodGuide.required_coverage。
 - 不按工具名称拆步骤，也不把调用工具本身当成方法阶段；具体工具由阶段智能体自主选择。
 - 不生成普通聊天、最终排版、计划管理或递归分析步骤。
+- 标记为 optional 的方法阶段可以在目标不需要时省略；省略时不在 method_phases 中列出。
+- 纯分析型问题（如"为什么会出现X"、"分析一下Y的原因"）通常可以省略设计干预或最终综合阶段。
+- 只有当目标明确涉及该可选阶段的产出时才保留（如"给出解决方案"需要保留干预设计阶段）。
 """
 
 
@@ -105,6 +108,7 @@ class DeepAnalysisPlanner:
                 "global_safety_max_steps": 10,
                 "rule": "覆盖全部有序方法阶段所需的最少步骤",
             },
+            "optional_phases": [p.id for p in resolved_guide.planning_phases if p.optional],
         }
         messages: list[Any] = [
             SystemMessage(content=_PLANNER_SYSTEM_PROMPT),

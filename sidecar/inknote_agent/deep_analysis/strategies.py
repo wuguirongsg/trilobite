@@ -18,9 +18,9 @@ from inknote_agent.deep_analysis.structured_output import invoke_bound_with_thou
 # the list only grows as a run advances, both a per-item and a total budget
 # keep the context bounded; the prior stage summaries already carry the
 # conclusions, so full tool outputs are redundant here.
-_EVIDENCE_SUMMARY_CHARS = 800
-_EVIDENCE_MAX_ITEMS = 12
-_EVIDENCE_INJECTION_BUDGET = 12000
+_EVIDENCE_SUMMARY_CHARS = 500
+_EVIDENCE_MAX_ITEMS = 6
+_EVIDENCE_INJECTION_BUDGET = 6000
 
 
 _STAGE_SYSTEM_PROMPT = """你是 InkNote 的 Deep Analysis 子智能体，负责围绕给定目标形成可验证、可审计的分析，
