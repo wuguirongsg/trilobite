@@ -2,14 +2,16 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 import time
 from dataclasses import dataclass
-from typing import Any, Callable, Generic, TypeVar
+from typing import Any, AsyncGenerator, Callable, Generic, TypeVar
 
 from langchain_core.messages import AIMessage, HumanMessage
 from pydantic import BaseModel, ValidationError
 
+logger = logging.getLogger(__name__)
 
 T = TypeVar("T", bound=BaseModel)
 EventSink = Callable[[str, dict[str, Any]], None]
@@ -208,19 +210,41 @@ def _emit_thought(
     _emit_event(event_sink, event, context, content=text)
 
 
+_DEFAULT_CHUNK_IDLE_TIMEOUT_SECONDS = 35.0
+
+
+async def _stream_with_idle_timeout(
+    stream: Any,
+    idle_timeout: float,
+) -> AsyncGenerator[Any, None]:
+    """Yield items from an async stream, raising asyncio.TimeoutError if idle for too long."""
+    aiter = stream.__aiter__()
+    while True:
+        try:
+            item = await asyncio.wait_for(aiter.__anext__(), timeout=idle_timeout)
+        except StopAsyncIteration:
+            break
+        yield item
+
+
 async def invoke_bound_with_thought(
     bound: Any,
     messages: list[Any],
     *,
     timeout_seconds: float | None,
     on_thought: Callable[[str], None] | None = None,
+    chunk_idle_timeout: float = _DEFAULT_CHUNK_IDLE_TIMEOUT_SECONDS,
 ) -> Any:
     """Invoke a chat model, streaming thought deltas when astream is available.
 
     Fake test doubles that only implement ainvoke keep working. Live providers
     with thinking/reasoner modes stream reasoning_content through the same
     splitter the parent ReAct loop already uses.
+
+    Includes a chunk-level idle timeout watchdog and automatic non-streaming fallback
+    if streaming stalls or times out while sufficient budget remains.
     """
+    start_time = time.monotonic()
 
     async def _run() -> Any:
         astream = getattr(bound, "astream", None)
@@ -237,8 +261,13 @@ async def invoke_bound_with_thought(
                 on_thought("".join(pending))
                 pending.clear()
 
+        effective_idle = chunk_idle_timeout
+        if timeout_seconds is not None:
+            effective_idle = min(chunk_idle_timeout, timeout_seconds)
+
         try:
-            async for event in _astream_message_with_thought(bound, messages):
+            stream = _astream_message_with_thought(bound, messages)
+            async for event in _stream_with_idle_timeout(stream, effective_idle):
                 if event["type"] == "thought":
                     text = str(event.get("content") or "")
                     if text:
@@ -246,6 +275,39 @@ async def invoke_bound_with_thought(
                         flush()
                 elif event["type"] == "__message__":
                     message = event["message"]
+        except asyncio.CancelledError:
+            flush()
+            raise
+        except (asyncio.TimeoutError, Exception) as stream_err:
+            flush()
+            elapsed = time.monotonic() - start_time
+            remaining = (timeout_seconds - elapsed) if timeout_seconds is not None else None
+            # Only attempt non-streaming fallback if at least 15s remain and bound supports ainvoke
+            if (remaining is None or remaining >= 15.0) and hasattr(bound, "ainvoke"):
+                logger.warning(
+                    "invoke_bound_with_thought: stream stalled or failed (%s: %s). "
+                    "Attempting non-streaming ainvoke fallback (remaining: %ss)...",
+                    type(stream_err).__name__,
+                    stream_err,
+                    round(remaining, 1) if remaining else "inf",
+                )
+                try:
+                    if remaining is not None:
+                        fallback_msg = await asyncio.wait_for(bound.ainvoke(messages), timeout=remaining)
+                    else:
+                        fallback_msg = await bound.ainvoke(messages)
+                    if fallback_msg is not None:
+                        reasoning = (
+                            getattr(fallback_msg, "additional_kwargs", {}).get("reasoning_content")
+                            or ""
+                        )
+                        if reasoning and on_thought:
+                            on_thought(f"\n[流式中断，已自动转非流式完成]\n{reasoning}")
+                        return fallback_msg
+                except Exception as fb_err:
+                    logger.warning("invoke_bound_with_thought: non-streaming fallback also failed: %s", fb_err)
+                    raise fb_err from stream_err
+            raise
         finally:
             flush()
         return message if message is not None else AIMessage(content="")

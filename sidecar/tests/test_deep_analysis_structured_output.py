@@ -230,3 +230,65 @@ def test_invoke_bound_with_thought_streams_reasoning_deltas() -> None:
 
     assert "先看系统边界" in "".join(thoughts)
     assert getattr(message, "content", "") == "ok"
+
+
+def test_invoke_bound_with_thought_stalled_stream_falls_back_to_ainvoke() -> None:
+    from langchain_core.messages import AIMessage, AIMessageChunk
+
+    from inknote_agent.deep_analysis.structured_output import invoke_bound_with_thought
+
+    class _StalledStreamBound:
+        def __init__(self):
+            self.ainvoke_called = False
+
+        async def astream(self, _messages):
+            yield AIMessageChunk(content="", additional_kwargs={"reasoning_content": "分析中..."})
+            # Simulate a network stall mid-stream
+            await asyncio.sleep(10)
+            yield AIMessageChunk(content="should_not_reach")
+
+        async def ainvoke(self, _messages):
+            self.ainvoke_called = True
+            return AIMessage(content="from_ainvoke_fallback")
+
+    bound = _StalledStreamBound()
+    thoughts: list[str] = []
+    message = asyncio.run(
+        invoke_bound_with_thought(
+            bound,
+            [HumanMessage(content="分析")],
+            timeout_seconds=30,
+            chunk_idle_timeout=0.05,
+            on_thought=thoughts.append,
+        )
+    )
+
+    assert bound.ainvoke_called is True
+    assert getattr(message, "content", "") == "from_ainvoke_fallback"
+    assert "分析中..." in "".join(thoughts)
+
+
+def test_invoke_bound_with_thought_stalled_stream_raises_when_budget_low() -> None:
+    import pytest
+    from langchain_core.messages import AIMessageChunk
+
+    from inknote_agent.deep_analysis.structured_output import invoke_bound_with_thought
+
+    class _StalledStreamBound:
+        async def astream(self, _messages):
+            await asyncio.sleep(10)
+            yield AIMessageChunk(content="never")
+
+        async def ainvoke(self, _messages):
+            return AIMessage(content="should_not_call")
+
+    with pytest.raises(asyncio.TimeoutError):
+        asyncio.run(
+            invoke_bound_with_thought(
+                _StalledStreamBound(),
+                [HumanMessage(content="分析")],
+                timeout_seconds=2,  # Low budget (< 15s) skips fallback
+                chunk_idle_timeout=0.05,
+            )
+        )
+

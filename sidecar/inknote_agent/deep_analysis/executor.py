@@ -36,7 +36,7 @@ from inknote_agent.deep_analysis.validators import (
 # Deep analysis is intentionally more deliberate than a normal chat turn, but
 # must still return control to the user. These limits cover provider calls,
 # not tool execution: a timeout always produces a truthful partial artifact.
-_DEFAULT_STAGE_MODEL_TIMEOUT_SECONDS = 360.0
+_DEFAULT_STAGE_MODEL_TIMEOUT_SECONDS = 120.0
 _DEFAULT_MAX_STAGE_MODEL_TURNS = 3
 _DEFAULT_MAX_MODEL_CALLS = 20
 # 深度分析允许跨多个阶段检索、计算和收束；保留单轮限制以隔离卡死调用，
@@ -751,7 +751,7 @@ class DeepAnalysisExecutor:
                     timeout_summary = (
                         "深度分析总时间预算已耗尽"
                         if stop_reason == "deep_analysis_time_budget_exhausted"
-                        else str(exc) or "模型调用超过单轮时间预算"
+                        else str(exc) or f"模型单轮响应超时（超过 {int(self._stage_model_timeout_seconds)}s 或流式连接中断）"
                     )
                     _emit_event(
                         event_sink,
