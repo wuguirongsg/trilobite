@@ -34,6 +34,8 @@ function parseArgs(argv) {
   const values = {};
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
+    // pnpm may forward its conventional separator to the child script.
+    if (argument === "--") continue;
     if (argument === "--help" || argument === "--probe") {
       values[argument.slice(2)] = true;
       continue;
