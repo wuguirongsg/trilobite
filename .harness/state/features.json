@@ -168,7 +168,7 @@
       "description": "每实例注册带 nonce 的 UI 自定义协议，Host 服务外部 generation ui/dist，不依赖编译期 frontendDist",
       "acceptance": "指定任意外部 dist 即可渲染，无需重编 Rust；路径逃逸/绝对路径被拒；未知路径回退 index.html；错误 nonce 被拒",
       "depends_on": ["feat-runtime-instance-manager"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-runtime-generation-pointer",

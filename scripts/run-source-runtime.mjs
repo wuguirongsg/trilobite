@@ -14,9 +14,11 @@ const DEFAULT_SOURCE_ROOT = resolve(SCRIPT_DIR, "..");
 function usage() {
   return `Usage: node scripts/run-source-runtime.mjs [options]
 
-Starts one isolated source runtime using a precompiled Rust host. Vite binds an
-OS-assigned loopback port, so baseline and candidate generations can run at the
-same time without sharing UI ports or data directories.
+Starts one isolated source runtime using a precompiled Rust host. By default a
+Vite dev server binds an OS-assigned loopback port. With --ui-dist the host
+instead serves a prebuilt UI directory through a per-instance custom protocol,
+so baseline and candidate generations can run at the same time without sharing
+UI ports or data directories.
 
 Options:
   --source-root <path>   Generation source root (default: repository root)
@@ -25,7 +27,9 @@ Options:
   --instance <id>        Safe instance id (default: candidate-<pid>)
   --data-dir <path>      Isolated data root
                          (default: ~/.trilobite/evolution/instances/<id>)
-  --probe                Start Vite, print its allocated port, then exit
+  --ui-dist <path>       Prebuilt UI dist directory; skips Vite and serves it
+                         through the host's custom protocol
+  --probe                Validate the UI, print it, then exit
   --help                 Show this message
 `;
 }
@@ -40,7 +44,7 @@ function parseArgs(argv) {
       values[argument.slice(2)] = true;
       continue;
     }
-    if (!["--source-root", "--host", "--instance", "--data-dir"].includes(argument)) {
+    if (!["--source-root", "--host", "--instance", "--data-dir", "--ui-dist"].includes(argument)) {
       throw new Error(`unknown option: ${argument}`);
     }
     const value = argv[index + 1];
@@ -64,41 +68,14 @@ function absolutePath(value) {
   return isAbsolute(value) ? value : resolve(process.cwd(), value);
 }
 
-async function main() {
-  const args = parseArgs(process.argv.slice(2));
-  if (args.help) {
-    process.stdout.write(usage());
-    return;
-  }
-
-  const sourceRoot = realpathSync(absolutePath(args["source-root"] ?? DEFAULT_SOURCE_ROOT));
-  const instanceId = safeInstanceId(args.instance ?? `candidate-${process.pid}`);
-  const executableName = process.platform === "win32" ? "inknote-tauri.exe" : "inknote-tauri";
-  const host = absolutePath(
-    args.host ?? join(DEFAULT_SOURCE_ROOT, "target", "release", executableName),
-  );
-  const dataDir = absolutePath(
-    args["data-dir"] ?? join(homedir(), ".trilobite", "evolution", "instances", instanceId),
-  );
-  const uiRoot = join(sourceRoot, "ui");
-  const viteEntry = join(uiRoot, "node_modules", "vite", "dist", "node", "index.js");
-
-  const requiredFiles = [
-    join(uiRoot, "package.json"),
-    join(sourceRoot, "sidecar", "main.py"),
-    viteEntry,
-  ];
-  if (!args.probe) requiredFiles.unshift(host);
-  for (const required of requiredFiles) {
-    if (!existsSync(required)) {
-      throw new Error(`required source-runtime file is missing: ${required}`);
-    }
-  }
-  mkdirSync(dataDir, { recursive: true });
-
+async function startVite(uiRoot) {
   // Match `pnpm --filter ui dev`: Tailwind resolves relative content globs from
   // the process cwd, not from Vite's `root` option.
   process.chdir(uiRoot);
+  const viteEntry = join(uiRoot, "node_modules", "vite", "dist", "node", "index.js");
+  if (!existsSync(viteEntry)) {
+    throw new Error(`required source-runtime file is missing: ${viteEntry}`);
+  }
   const { createServer: createViteServer } = await import(pathToFileURL(viteEntry).href);
   let viteMiddleware = (_request, response) => {
     response.statusCode = 503;
@@ -131,32 +108,82 @@ async function main() {
     await vite.close();
     throw new Error("Vite did not report its allocated loopback port");
   }
-  const uiUrl = `http://127.0.0.1:${address.port}/`;
-  const closeUi = async () => {
+  const close = async () => {
     if (httpServer.listening) {
       await new Promise((resolveClose) => httpServer.close(resolveClose));
     }
     await vite.close();
   };
+  return { uiUrl: `http://127.0.0.1:${address.port}/`, close };
+}
+
+async function main() {
+  const args = parseArgs(process.argv.slice(2));
+  if (args.help) {
+    process.stdout.write(usage());
+    return;
+  }
+
+  const sourceRoot = realpathSync(absolutePath(args["source-root"] ?? DEFAULT_SOURCE_ROOT));
+  const instanceId = safeInstanceId(args.instance ?? `candidate-${process.pid}`);
+  const executableName = process.platform === "win32" ? "inknote-tauri.exe" : "inknote-tauri";
+  const host = absolutePath(
+    args.host ?? join(DEFAULT_SOURCE_ROOT, "target", "release", executableName),
+  );
+  const dataDir = absolutePath(
+    args["data-dir"] ?? join(homedir(), ".trilobite", "evolution", "instances", instanceId),
+  );
+  const uiDist = args["ui-dist"] ? realpathSync(absolutePath(args["ui-dist"])) : null;
+  const uiRoot = join(sourceRoot, "ui");
+
+  const requiredFiles = [join(sourceRoot, "sidecar", "main.py")];
+  if (!args.probe) requiredFiles.unshift(host);
+  if (uiDist) {
+    if (!existsSync(join(uiDist, "index.html"))) {
+      throw new Error(`--ui-dist must contain index.html: ${uiDist}`);
+    }
+  } else {
+    requiredFiles.push(join(uiRoot, "package.json"));
+  }
+  for (const required of requiredFiles) {
+    if (!existsSync(required)) {
+      throw new Error(`required source-runtime file is missing: ${required}`);
+    }
+  }
+  mkdirSync(dataDir, { recursive: true });
+
+  let ui = { uiUrl: null, close: async () => {} };
+  if (!uiDist) {
+    ui = await startVite(uiRoot);
+  }
 
   try {
-    const response = await fetch(uiUrl);
-    if (!response.ok) {
-      throw new Error(`source UI health check failed: HTTP ${response.status}`);
+    if (uiDist) {
+      process.stdout.write(
+        `[source-runtime] instance=${instanceId} ui-dist=${uiDist} data=${dataDir}\n`,
+      );
+    } else {
+      const response = await fetch(ui.uiUrl);
+      if (!response.ok) {
+        throw new Error(`source UI health check failed: HTTP ${response.status}`);
+      }
+      process.stdout.write(
+        `[source-runtime] instance=${instanceId} ui=${ui.uiUrl} data=${dataDir}\n`,
+      );
     }
-    process.stdout.write(
-      `[source-runtime] instance=${instanceId} ui=${uiUrl} data=${dataDir}\n`,
-    );
     if (args.probe) return;
 
+    const uiEnv = uiDist
+      ? { TRILOBITE_UI_DIST: uiDist }
+      : { TRILOBITE_UI_URL: ui.uiUrl };
     const child = spawn(host, [], {
       cwd: sourceRoot,
       env: {
         ...process.env,
         TRILOBITE_INSTANCE_ID: instanceId,
         TRILOBITE_SOURCE_ROOT: sourceRoot,
-        TRILOBITE_UI_URL: uiUrl,
         TRILOBITE_DATA_DIR: dataDir,
+        ...uiEnv,
       },
       stdio: "inherit",
     });
@@ -178,7 +205,7 @@ async function main() {
       });
     });
   } finally {
-    await closeUi();
+    await ui.close();
   }
 }
 

@@ -14,6 +14,7 @@ pub mod runtime_manifest;
 pub mod runtime_mode;
 pub mod sidecar;
 pub mod state;
+pub mod ui_serving;
 pub mod vault;
 
 use state::AppState;
@@ -113,7 +114,10 @@ async fn hide_quick_capture_window(app: tauri::AppHandle) {
     }
 }
 
-fn setup_platform_window(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+fn setup_platform_window(
+    app: &mut tauri::App,
+    ui_serving: Option<&crate::ui_serving::UiServingConfig>,
+) -> Result<(), Box<dyn std::error::Error>> {
     // 从 config 读取 main 窗口配置（create=false，此处手动创建以便附加 on_navigation）
     let mut main_config = app
         .config()
@@ -125,7 +129,19 @@ fn setup_platform_window(app: &mut tauri::App) -> Result<(), Box<dyn std::error:
         .ok_or("main window config not found")?;
     let source_runtime = runtime_mode::SourceRuntimeConfig::from_env()
         .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidInput, error))?;
-    if let Some(source_runtime) = source_runtime.as_ref() {
+    if let Some(ui_serving) = ui_serving {
+        // 外部 generation dist：经带 nonce 的自定义协议加载，不经过 loopback HTTP。
+        tracing::info!(
+            "ui serving nonce={} root={}",
+            ui_serving.nonce(),
+            ui_serving.dist_root().display()
+        );
+        main_config.url = tauri::WebviewUrl::CustomProtocol(
+            ui_serving
+                .window_url()
+                .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidInput, error))?,
+        );
+    } else if let Some(source_runtime) = source_runtime.as_ref() {
         tracing::info!(
             "source runtime instance={} root={} ui={}",
             source_runtime.instance_id,
@@ -138,6 +154,7 @@ fn setup_platform_window(app: &mut tauri::App) -> Result<(), Box<dyn std::error:
     }
 
     let source_ui_origin = source_runtime.map(|runtime| runtime.ui_url.origin());
+    let custom_ui_scheme = ui_serving.map(|ui| ui.scheme());
     let navigation_app_handle = app.handle().clone();
     let new_window_app_handle = app.handle().clone();
     let _win = WebviewWindowBuilder::from_config(app, &main_config)?
@@ -150,11 +167,13 @@ fn setup_platform_window(app: &mut tauri::App) -> Result<(), Box<dyn std::error:
             let allowed_http = source_ui_origin
                 .as_ref()
                 .map_or(loopback_http, |origin| url.origin() == *origin);
+            let allowed_custom = custom_ui_scheme.is_some_and(|allowed| scheme == allowed);
             let allowed = scheme == "tauri"
                 || scheme == "asset"
                 || scheme == "blob"
                 || scheme == "data"
-                || allowed_http;
+                || allowed_http
+                || allowed_custom;
             if !allowed {
                 let _ = navigation_app_handle.emit("inknote:route-link", url.to_string());
             }
@@ -295,7 +314,15 @@ fn setup_app_menu(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let ui_serving = match ui_serving::UiServingConfig::from_env() {
+        Ok(config) => config,
+        Err(error) => {
+            eprintln!("[trilobite] invalid UI serving config: {error}");
+            None
+        }
+    };
+
+    let mut builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_clipboard_manager::init())
@@ -307,9 +334,16 @@ pub fn run() {
                     }
                 })
                 .build(),
-        )
-        .setup(|app| {
-            setup_platform_window(app)?;
+        );
+    if let Some(config) = ui_serving.clone() {
+        builder = builder.register_uri_scheme_protocol(ui_serving::UI_SCHEME, move |_ctx, request| {
+            config.handle_request(request)
+        });
+    }
+
+    builder
+        .setup(move |app| {
+            setup_platform_window(app, ui_serving.as_ref())?;
             setup_app_menu(app)?;
             // ── 应用状态初始化 ────────────────────────────────────────
             let tauri_data_dir = app.path().app_data_dir().map_err(|e| {
