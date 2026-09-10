@@ -4,7 +4,6 @@ use std::path::PathBuf;
 #[cfg(unix)]
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::time::Duration;
-use tokio::net::TcpListener;
 use tokio::process::{Child, Command};
 use tokio::sync::Mutex;
 
@@ -12,6 +11,10 @@ use tokio::sync::Mutex;
 use crate::runtime_install::resolve_installed_browser_dir;
 
 const SIDECAR_GRACEFUL_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(3);
+/// Python 导入与初始化可能较慢，端口上报覆盖首次冷启动。
+const SIDECAR_PORT_REPORT_TIMEOUT: Duration = Duration::from_secs(90);
+/// 端口上报后服务已开始监听，健康检查只需覆盖最后一小段初始化。
+const SIDECAR_HEALTH_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[cfg(windows)]
 mod windows_job {
@@ -197,14 +200,6 @@ impl SidecarHandle {
     }
 }
 
-/// 绑定 127.0.0.1:0 拿到系统分配的空闲端口，立即释放绑定让 Python 占用。
-async fn pick_free_port() -> Result<u16, String> {
-    let listener = TcpListener::bind("127.0.0.1:0")
-        .await
-        .map_err(|e| format!("failed to bind for free port: {e}"))?;
-    Ok(listener.local_addr().map_err(|e| e.to_string())?.port())
-}
-
 fn source_sidecar_command(root: &std::path::Path) -> Result<Command, String> {
     let script = root.join("main.py");
     if !script.is_file() {
@@ -356,7 +351,8 @@ pub async fn spawn_sidecar(
     reflection_before_save: bool,
     all_keys: &HashMap<String, String>,
 ) -> Result<SidecarHandle, String> {
-    let port = pick_free_port().await?;
+    // 子进程自行绑定 127.0.0.1:0，并通过实例数据根内的端口文件回报实际端口。
+    let port_file = crate::runtime::reset_managed_port_file(std::path::Path::new(app_data_dir), "sidecar")?;
 
     let mut cmd = if let Some(root) = crate::runtime_mode::source_sidecar_root()? {
         source_sidecar_command(&root)?
@@ -373,7 +369,7 @@ pub async fn spawn_sidecar(
         cmd.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
     }
 
-    cmd.env("INKNOTE_PORT", port.to_string())
+    cmd.env("INKNOTE_PORT_FILE", &port_file)
         .env("INKNOTE_PARENT_PID", std::process::id().to_string())
         .env("INKNOTE_HOST_PORT", host_port.to_string())
         .env("INKNOTE_HOST_TOKEN", host_token)
@@ -454,6 +450,17 @@ pub async fn spawn_sidecar(
             None
         }
     };
+
+    let port = match crate::runtime::await_port_file(&port_file, SIDECAR_PORT_REPORT_TIMEOUT).await {
+        Ok(port) => port,
+        Err(error) => {
+            #[cfg(unix)]
+            unsafe {
+                libc::kill(-process_group_id, libc::SIGKILL);
+            }
+            return Err(error);
+        }
+    };
     let handle = SidecarHandle {
         port,
         pid: child_pid,
@@ -464,8 +471,7 @@ pub async fn spawn_sidecar(
         job: Mutex::new(job),
     };
 
-    // 完整 CPython 已由安装器解压，无自解压冷启动；仍保留
-    // 90 秒上限以覆盖低速磁盘上的首次导入和安全软件扫描。
+    // 端口已上报，服务进入最后初始化；健康检查只需覆盖这一小段。
     let health_url = format!("http://127.0.0.1:{port}/health");
     let client = match reqwest::Client::builder()
         .timeout(Duration::from_millis(500))
@@ -478,7 +484,8 @@ pub async fn spawn_sidecar(
         }
     };
 
-    for _ in 0..450u16 {
+    let health_deadline = tokio::time::Instant::now() + SIDECAR_HEALTH_TIMEOUT;
+    loop {
         tokio::time::sleep(Duration::from_millis(200)).await;
         if let Ok(resp) = client.get(&health_url).send().await {
             if resp.status().is_success() {
@@ -486,11 +493,15 @@ pub async fn spawn_sidecar(
                 return Ok(handle);
             }
         }
+        if tokio::time::Instant::now() >= health_deadline {
+            break;
+        }
     }
 
     handle.kill().await;
     Err(format!(
-        "sidecar failed to start within 90 seconds (port {port})"
+        "sidecar reported port {port} but failed health check within {}s",
+        SIDECAR_HEALTH_TIMEOUT.as_secs()
     ))
 }
 

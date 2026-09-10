@@ -1,12 +1,50 @@
 """InkNote Agent sidecar entry point.
 
-Reads INKNOTE_PORT from env (injected by Rust sidecar.rs) and starts uvicorn.
+The Rust host passes ``INKNOTE_PORT_FILE``. The sidecar binds an OS-assigned
+loopback port (``127.0.0.1:0``) itself, writes the actual port to that file,
+and only then starts serving — eliminating the host-side
+"probe free port, release, let the child bind" race.
 """
 import os
 import signal
+import socket
 import sys
 import threading
 import time
+
+
+def _write_port_file(path: str, port: int) -> None:
+    """Atomically publish the bound port so the host never reads a partial value."""
+    directory = os.path.dirname(path)
+    if directory:
+        os.makedirs(directory, exist_ok=True)
+    tmp = f"{path}.{os.getpid()}.tmp"
+    with open(tmp, "w", encoding="ascii") as handle:
+        handle.write(str(port))
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(tmp, path)
+
+
+def _serve(app, context: str) -> None:
+    import uvicorn
+
+    port_file = os.environ.get("INKNOTE_PORT_FILE", "").strip()
+    if not port_file:
+        # Backward-compatible fallback for launchers that still pin a port.
+        port = int(os.environ.get("INKNOTE_PORT", 8765))
+        print(f"[sidecar] port={port} {context}", flush=True)
+        uvicorn.run(app, host="127.0.0.1", port=port, log_level="info")
+        return
+
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    _write_port_file(port_file, port)
+    print(f"[sidecar] port={port} {context}", flush=True)
+    uvicorn.Server(uvicorn.Config(app, log_level="info")).run(sockets=[sock])
+
 
 def _watch_parents(tauri_pid: int, bootstrap_pid: int) -> None:
     """Terminate self when Tauri or the process that launched this server is gone.
@@ -78,14 +116,12 @@ def main() -> int:
     from inknote_agent.component_runtime import activate_component
 
     activate_component("science")
-    import uvicorn
     from inknote_agent.server import app
 
-    port = int(os.environ.get("INKNOTE_PORT", 8765))
     provider = os.environ.get("INKNOTE_LLM_PROVIDER", "(unset)")
     model = os.environ.get("INKNOTE_LLM_MODEL", "(unset)")
     has_key = bool(os.environ.get("INKNOTE_API_KEY", "").strip())
-    print(f"[sidecar] port={port} provider={provider} model={model} has_api_key={has_key}", flush=True)
+    context = f"provider={provider} model={model} has_api_key={has_key}"
 
     bootstrap_pid = os.getppid()
     tauri_pid = _resolve_tauri_pid(
@@ -98,7 +134,7 @@ def main() -> int:
         daemon=True,
     ).start()
 
-    uvicorn.run(app, host="127.0.0.1", port=port, log_level="info")
+    _serve(app, context)
     return 0
 
 

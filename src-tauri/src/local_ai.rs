@@ -8,10 +8,9 @@ use std::fs::OpenOptions;
 use std::path::Path;
 use std::process::Stdio;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
-use tokio::net::TcpListener;
 use tokio::process::{Child, Command};
 use tokio::sync::Mutex;
 
@@ -187,12 +186,11 @@ impl LocalAiSupervisor {
             ));
         }
         let alias = model_alias(&model.id);
-        let port = pick_free_port().await?;
         if !self.is_start_requested(&model.id).await {
             return Err("本地 AI 启动已取消或已切换模型".to_string());
         }
         self.append_log("正在启动本地 AI 服务…").await;
-        let log_path = log_path(app_data_dir, &model.id, port);
+        let log_path = log_path(app_data_dir, &model.id);
         let (stdout, stderr) = open_log_streams(&log_path)?;
 
         let mut command = Command::new(&runtime);
@@ -200,7 +198,7 @@ impl LocalAiSupervisor {
             .arg("--host")
             .arg("127.0.0.1")
             .arg("--port")
-            .arg(port.to_string())
+            .arg("0")
             .arg("--model")
             .arg(&model_path)
             .arg("--alias")
@@ -220,6 +218,26 @@ impl LocalAiSupervisor {
             .map_err(|error| format!("启动受管 llama-server 失败: {error}"))?;
         let child_pid = child.id();
 
+        {
+            let mut inner = self.inner.lock().await;
+            let recent_logs = std::mem::take(&mut inner.status.recent_logs);
+            inner.status = LocalAiStatus {
+                recent_logs,
+                ..LocalAiStatus::starting(&model.id, &alias, None)
+            };
+        }
+
+        // 子进程自行绑定 127.0.0.1:0，并从其自身日志回报实际端口，避免 host 侧
+        // “探测后释放再绑定”的竞争窗口。
+        self.append_log("正在等待本地 AI 服务上报端口…").await;
+        let port = match await_reported_port(&log_path, START_TIMEOUT).await {
+            Ok(port) => port,
+            Err(error) => {
+                let _ = child.kill().await;
+                self.fail_start(error.clone()).await;
+                return Err(error);
+            }
+        };
         {
             let mut inner = self.inner.lock().await;
             let recent_logs = std::mem::take(&mut inner.status.recent_logs);
@@ -373,14 +391,43 @@ fn refresh_crash_state(inner: &mut LocalAiInner, runtime: &RuntimeInstanceManage
     }
 }
 
-async fn pick_free_port() -> Result<u16, String> {
-    let listener = TcpListener::bind("127.0.0.1:0")
-        .await
-        .map_err(|error| format!("分配 llama-server localhost 端口失败: {error}"))?;
-    listener
-        .local_addr()
-        .map(|address| address.port())
-        .map_err(|error| format!("读取 llama-server 端口失败: {error}"))
+/// 从 llama-server 自身日志解析实际监听的 loopback 端口。
+fn parse_reported_port(contents: &str) -> Option<u16> {
+    const MARKER: &str = "server is listening on http://";
+    for line in contents.lines().rev() {
+        let Some(index) = line.find(MARKER) else {
+            continue;
+        };
+        let address = line[index + MARKER.len()..]
+            .split_whitespace()
+            .next()
+            .unwrap_or("");
+        if let Some(port) = address.rsplit(':').next().and_then(|port| port.parse::<u16>().ok()) {
+            if port > 0 {
+                return Some(port);
+            }
+        }
+    }
+    None
+}
+
+/// 轮询等待 llama-server 在其日志中回报实际监听端口。
+async fn await_reported_port(path: &Path, timeout: Duration) -> Result<u16, String> {
+    let deadline = tokio::time::Instant::now() + timeout;
+    loop {
+        if let Ok(contents) = std::fs::read_to_string(path) {
+            if let Some(port) = parse_reported_port(&contents) {
+                return Ok(port);
+            }
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!(
+                "llama-server 未能在 {}s 内上报监听端口",
+                timeout.as_secs()
+            ));
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
 }
 
 fn open_log_streams(path: &Path) -> Result<(std::fs::File, std::fs::File), String> {
@@ -400,11 +447,16 @@ fn open_log_streams(path: &Path) -> Result<(std::fs::File, std::fs::File), Strin
     Ok((stdout, stderr))
 }
 
-fn log_path(app_data_dir: &Path, model_id: &str, port: u16) -> std::path::PathBuf {
+/// 每次启动使用独立日志文件：既保留历史，又避免从旧日志读到过期端口。
+fn log_path(app_data_dir: &Path, model_id: &str) -> std::path::PathBuf {
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_millis())
+        .unwrap_or(0);
     app_data_dir
         .join("local-ai")
         .join("logs")
-        .join(format!("llama-server-{model_id}-{port}.log"))
+        .join(format!("llama-server-{model_id}-{stamp}.log"))
 }
 
 fn base_url(port: u16) -> String {
@@ -441,6 +493,18 @@ mod tests {
         assert_eq!(chat_template_override("gemma3-4b-q4km"), Some("chatml"));
         assert_eq!(chat_template_override("gemma3-12b-q4km"), Some("chatml"));
         assert_eq!(chat_template_override("qwen3-8b-q4km"), None);
+    }
+
+    #[test]
+    fn parses_actual_port_from_llama_log() {
+        let log = "0.00 I srv start: binding port with default address family\n\
+                   0.03 I srv llama_server: server is listening on http://127.0.0.1:65492\n";
+        assert_eq!(parse_reported_port(log), Some(65492));
+        assert_eq!(parse_reported_port("no port here"), None);
+        assert_eq!(
+            parse_reported_port("server is listening on http://127.0.0.1:0"),
+            None
+        );
     }
 
     #[tokio::test]

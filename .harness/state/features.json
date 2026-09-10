@@ -147,7 +147,7 @@
       "description": "sidecar/llama-server 自行绑定 127.0.0.1:0 并经控制通道回报实际端口，移除 pick_free_port() 探测后释放的窗口",
       "acceptance": "不存在 host 侧探测→释放→子进程再绑定的竞争；实际端口只从子进程回报取得；端口不写入全局配置",
       "depends_on": ["feat-runtime-instance-manager"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-runtime-candidate-isolation",

@@ -38,6 +38,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 已知约束与坑
 
+- [2026-09-10] 端口改由子进程自绑定 `127.0.0.1:0` 后回报：Python sidecar 经 `INKNOTE_PORT_FILE` 写端口文件，llama-server 由 Host 从其自身日志解析实际端口。 — bundled sidecar 必须用本仓库新版 `sidecar/main.py` 重建，否则旧 sidecar 不写端口文件，Host 会等待上报超时；Phase 4 重建发布运行时需同步。
+
 - [2026-09-10] 以 Node API 启动候选 Vite 时必须把进程工作目录切到代际 `ui/`；只设置 Vite `root` 不足以让 Tailwind 3 的相对 content glob 扫描到源码。 — 否则手写 CSS 会生效，但 `flex`、尺寸和 overflow 等 utility 不生成，整个界面表现为挤在左上角。
 - [2026-09-10] source Host 为随机 loopback UI 开放 Tauri remote capability，窗口导航已锁定到启动 origin，但最终仍需每实例 token/nonce；不能把任意本机 HTTP 页面视为可信 UI。 — 动态端口无法在编译时逐端口列入 ACL，本机恶意服务是需要继续收紧的边界。
 - [2026-09-10] React/TypeScript UI 不能像 Python 一样由 WebView 直接解释源码；源码运行模式仍需要 Node/Vite 转译，或在切换代际前执行 UI-only build。 — “只编译 Rust”可以避免 Cargo 重编译，但不能消除前端构建/runtime 依赖。
