@@ -617,6 +617,7 @@ pub fn run() {
             commands::notes::resolve_asset_paths,
             commands::notes::open_vault_resource,
             commands::notes::list_vault_resources,
+            commands::notes::delete_vault_resource,
             commands::notes::delete_note,
             commands::notes::move_note,
             commands::notes::create_folder,

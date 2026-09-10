@@ -240,6 +240,9 @@ export const api = {
   openVaultResource: (relativePath: string, noteId?: string, draftFolder?: string) =>
     invoke<void>("open_vault_resource", { relativePath, noteId, draftFolder }),
 
+  deleteVaultResource: (relativePath: string) =>
+    invoke<void>("delete_vault_resource", { relativePath }),
+
   saveNoteAnnotation: (
     noteId: string,
     contentHash: string,

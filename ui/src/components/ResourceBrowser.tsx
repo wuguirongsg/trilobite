@@ -7,11 +7,13 @@ import {
   Image as ImageIcon,
   Loader2,
   Table2,
+  Trash2,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useT } from "../i18n";
 import { api } from "../lib/tauri";
 import type { VaultResource } from "../types";
+import { ConfirmDialog } from "./ConfirmDialog";
 
 type ResourceFilter = "all" | "image" | "dataset" | "document";
 
@@ -76,10 +78,12 @@ function ImageCard({
   resource,
   onOpen,
   onCopy,
+  onDelete,
 }: {
   resource: VaultResource;
   onOpen: () => void;
   onCopy: () => void;
+  onDelete: () => void;
 }) {
   const t = useT();
   return (
@@ -119,6 +123,15 @@ function ImageCard({
             <ExternalLink size={11} />
             {t("gallery.resources_open")}
           </button>
+          <button
+            type="button"
+            onClick={onDelete}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] border border-outline-variant/40 hover:border-error/40 hover:text-error text-on-surface-variant transition-colors"
+            title={t("gallery.resources_delete")}
+          >
+            <Trash2 size={11} />
+            {t("gallery.resources_delete")}
+          </button>
         </div>
       </div>
     </div>
@@ -129,10 +142,12 @@ function ResourceRow({
   resource,
   onOpen,
   onCopy,
+  onDelete,
 }: {
   resource: VaultResource;
   onOpen: () => void;
   onCopy: () => void;
+  onDelete: () => void;
 }) {
   const t = useT();
   const categoryLabel = t(`gallery.resources_category_${resource.category}` as "gallery.resources_category_assets");
@@ -168,6 +183,14 @@ function ResourceRow({
         >
           <ExternalLink size={14} />
         </button>
+        <button
+          type="button"
+          onClick={onDelete}
+          className="p-1.5 rounded hover:bg-surface-container text-on-surface-variant hover:text-error"
+          title={t("gallery.resources_delete")}
+        >
+          <Trash2 size={14} />
+        </button>
       </div>
     </div>
   );
@@ -179,6 +202,8 @@ export default function ResourceBrowser() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState<ResourceFilter>("all");
+  const [pendingDelete, setPendingDelete] = useState<VaultResource | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const loadResources = useCallback(async () => {
     setLoading(true);
@@ -225,6 +250,22 @@ export default function ResourceBrowser() {
       await api.openVaultResource(path);
     } catch (e) {
       setError(String(e));
+    }
+  };
+
+  const confirmDelete = async () => {
+    if (!pendingDelete) return;
+    setDeleting(true);
+    try {
+      await api.deleteVaultResource(pendingDelete.relative_path);
+      setResources((prev) =>
+        prev.filter((item) => item.relative_path !== pendingDelete.relative_path),
+      );
+      setPendingDelete(null);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -288,6 +329,7 @@ export default function ResourceBrowser() {
                     resource={item}
                     onOpen={() => void openResource(item.relative_path)}
                     onCopy={() => void copyPath(item.relative_path)}
+                    onDelete={() => setPendingDelete(item)}
                   />
                 ))}
               </div>
@@ -306,12 +348,25 @@ export default function ResourceBrowser() {
                     resource={item}
                     onOpen={() => void openResource(item.relative_path)}
                     onCopy={() => void copyPath(item.relative_path)}
+                    onDelete={() => setPendingDelete(item)}
                   />
                 ))}
               </div>
             </section>
           )}
         </>
+      )}
+
+      {pendingDelete && (
+        <ConfirmDialog
+          title={t("gallery.resources_delete_confirm_title")}
+          message={t("gallery.resources_delete_confirm_message", { name: pendingDelete.name })}
+          confirmLabel={t("gallery.resources_delete")}
+          cancelLabel={t("common.cancel")}
+          busy={deleting}
+          onCancel={() => !deleting && setPendingDelete(null)}
+          onConfirm={() => void confirmDelete()}
+        />
       )}
     </div>
   );
