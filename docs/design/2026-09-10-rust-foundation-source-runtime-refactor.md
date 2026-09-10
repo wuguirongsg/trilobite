@@ -1,7 +1,7 @@
 # Rust 基础运行时与源码代际重构
 
 - 日期：2026-09-10
-- 状态：experimental（Phase 0–1 已实现；Phase 2–4 为 planned）
+- 状态：experimental（Phase 0–2 已实现；Phase 3–4 为 planned）
 - 关联：`.harness/registry/decisions/2026-09-10-source-driven-ui-sidecar-runtime.md`
 
 ## 目标
@@ -96,7 +96,7 @@ crates/trilobite-legacy/    尚未迁走的 Note/采集兼容代码；最终删�
 - candidate 禁用托盘、快捷键和默认外部副作用；
 - 保存 instance receipt，崩溃或父进程退出时清理完整进程树。
 
-### Phase 2：外部 UI dist 与代际切换（planned）
+### Phase 2：外部 UI dist 与代际切换（implemented）
 
 - Host 支持加载已校验 generation `ui/dist`，不依赖编译期 `frontendDist`；
 - UI-only build 输出临时目录，验收后原子切换；

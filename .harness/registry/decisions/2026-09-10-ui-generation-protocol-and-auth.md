@@ -1,7 +1,7 @@
 # ADR：UI 代际使用自定义协议加载，并收紧 IPC 授权
 
 - 日期：2026-09-10
-- 状态：Accepted（Phase 2 planned）
+- 状态：Accepted（Phase 2 implemented）
 - 关联：`2026-09-10-source-driven-ui-sidecar-runtime.md`、`docs/design/2026-09-10-rust-foundation-source-runtime-refactor.md`
 
 ## 问题
