@@ -2,14 +2,15 @@
 
 > 由 HARNESS_SETUP 初始化时填写。阶段切换时人工更新。
 
-**阶段**：Runtime Foundation · Phase 1
-**目标**：把散落在 `lib.rs`/`sidecar.rs`/`local_ai.rs` 的实例与子进程所有权收敛为 RuntimeInstanceManager；消除端口探测竞争，隔离 candidate 的托盘/快捷键/外部副作用，并保证进程树可完整清理。
+**阶段**：Runtime Foundation · Phase 2
+**目标**：让 Host 通过带 per-instance nonce 的自定义协议加载外部、已校验的 generation `ui/dist`；支持 UI-only build、原子切换与 `candidate → previous-good → baseline` 回退；删除 loopback broad remote IPC 授权，Vite 仅作显式开发模式。
 **完成标准**：features.json 中本阶段所有条目 passes = true
 **默认 Session 阶段**：BUILD
 **当前版本**：（由 RELEASE 阶段更新）
 **规格**：`docs/design/2026-09-10-rust-foundation-source-runtime-refactor.md`
-**计划**：（Phase 1 条目见 features.json）
-**上一阶段**：Generation 0 → Generation 1 · 最小自主探索闭环
+**决策**：`.harness/registry/decisions/2026-09-10-ui-generation-protocol-and-auth.md`
+**计划**：（Phase 2 条目见 features.json）
+**上一阶段**：Runtime Foundation · Phase 1
 
 ---
 

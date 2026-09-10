@@ -1,7 +1,7 @@
 {
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
   "_project": "Trilobite",
-  "_sprint": "Runtime Foundation · Phase 1",
+  "_sprint": "Runtime Foundation · Phase 2",
   "_updated": "2026-09-10",
   "features": [
     {
@@ -162,6 +162,34 @@
       "acceptance": "父进程退出/崩溃后 sidecar 与 llama 进程组被完整回收，无僵尸进程；receipt 可用于诊断残留",
       "depends_on": ["feat-runtime-instance-manager", "feat-runtime-child-bind-port"],
       "passes": true
+    },
+    {
+      "id": "feat-runtime-ui-custom-protocol",
+      "description": "每实例注册带 nonce 的 UI 自定义协议，Host 服务外部 generation ui/dist，不依赖编译期 frontendDist",
+      "acceptance": "指定任意外部 dist 即可渲染，无需重编 Rust；路径逃逸/绝对路径被拒；未知路径回退 index.html；错误 nonce 被拒",
+      "depends_on": ["feat-runtime-instance-manager"],
+      "passes": false
+    },
+    {
+      "id": "feat-runtime-generation-pointer",
+      "description": "持久化 generation 指针（baseline/active/previous-good）+ 路径与校验信息，原子写、启动校验",
+      "acceptance": "指针跨重启保留；切换原子；candidate 不能写基线或指针到自身数据根之外",
+      "depends_on": ["feat-runtime-instance-manager"],
+      "passes": false
+    },
+    {
+      "id": "feat-runtime-ui-build-switch",
+      "description": "UI-only build 到临时目录 → 校验 → 原子切换；失败回退 candidate → previous-good → baseline，窗口重载",
+      "acceptance": "坏 candidate 自动回退；换 UI 不触发 Cargo；运行中窗口重载到新 generation",
+      "depends_on": ["feat-runtime-ui-custom-protocol", "feat-runtime-generation-pointer"],
+      "passes": false
+    },
+    {
+      "id": "feat-runtime-ui-auth-tighten",
+      "description": "移除 http://127.0.0.1:* broad remote 授权；仅 host 服务的 generation origin 可 invoke；Vite 模式显式 gated 为实验",
+      "acceptance": "另一本机 HTTP 页面无法调用 Tauri 命令；active generation 经自定义协议加载；Vite 仅显式开发开关",
+      "depends_on": ["feat-runtime-ui-custom-protocol"],
+      "passes": false
     }
   ]
 }

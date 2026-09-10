@@ -17,6 +17,8 @@
 
 [2026-09-10 16:27] VERIFY source candidate 因完整数据根隔离未继承正式模型配置；API Key 本体仍在 Keychain，需补配置快照与只读凭据代理
 
+[2026-09-10 21:09] PLAN Phase 2：自定义协议加载 generation dist、generation 指针、UI-only build 原子切换/回退、收紧 loopback IPC 授权（Vite 仅开发） → decisions/2026-09-10-ui-generation-protocol-and-auth.md
+
 [2026-09-10 20:52] DONE 完成 Runtime Foundation Phase 1：统一实例/子进程所有权、子进程自绑定并回报端口、candidate 副作用隔离、receipt 进程树清理 → sessions/2026-09-10-2052.md
 
 [2026-09-10 16:21] FIX 修复 source runtime 从仓库根启动导致 Tailwind 未扫描 UI 源码、布局 utility 缺失的问题
