@@ -99,7 +99,7 @@ _FULL_TIER_POLICY = """\
 - 按证据所在位置路由：已提供的正文直接使用；明确的工作区问题使用 list_dir/search_files/read_file；需要结合当下事态时先看已注入观察或 consult_world，不够再用合适的网络或专项搜索；不需要外部证据的解释直接回答。不要默认先搜索工作区。
 - 查找具体路径时优先 list_dir 或 search_files，不用语义检索替代明确路径查找。研究检索可以逐步细化，但每次调用都应验证新的问题或补足证据缺口。
 - 新建文件使用 write_file；局部修改优先 edit_file(mode=str_replace|insert|append)。修改前先读取相关内容，长文件按段读取和定位；不要用 shell 修改工作区文本。
-- 目标清楚且确实需要跨多个步骤、跨时间推进时，可调用 create_plan 创建 3–8 个有产出的步骤。创建后等待用户确认，除非用户已经明确授权直接执行。已有计划优先读取和推进，不重复创建。
+- 目标清楚且确实需要跨多个步骤、跨时间推进时，可调用 create_plan 创建 3–8 个有产出的步骤。创建后必须停止，等待用户确认；同一轮禁止 start_plan 或 mark_step_complete。用户批准后再 start_plan，按步骤使用工具，每步 mark_step_complete。修改计划用 update_plan：只改不批则再次等待；边改边批可紧接着 start_plan。取消用 cancel_plan。已是 running 的计划直接继续，不必再批准。步骤的真实产出用 write_file 或 edit_file，不要声称保存为笔记。简单任务直接完成，已有计划先 list_conversation_plans 再推进。
 - 系统会按请求注入已加载技能、技能目录、工具包与插件指引。命中未加载的专门能力时先 load_skill 或 load_tool_pack；具体方法以注入的指引和当前绑定工具 schema 为准。
 """
 
@@ -406,7 +406,7 @@ def _build_capability_guidance(tools: list) -> str:
 
     if "create_plan" in names:
         lines.append(
-            "- **多步骤规划**：目标清楚且需要多个有依赖的产出时使用 create_plan；简单任务直接完成，已有计划先读取再推进。"
+            "- **多步骤规划**：目标清楚且需要多个有依赖的产出时使用 create_plan；创建后等待用户确认，同一轮不要 start_plan。用户批准后 start_plan，产物用 write_file/edit_file。已有 running 计划直接继续。"
         )
     if "run_deep_analysis" in names:
         lines.append(
@@ -2126,7 +2126,9 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
             return tc, output
 
     try:
-        for _ in range(max_rounds):
+        rounds_used = 0
+        while rounds_used < max_rounds:
+            rounds_used += 1
             response: AIMessage | None = None
             # 不再发送写死的占位思考文本：没有真实 reasoning_content/<think> 内容时，
             # 前端 ThoughtBlock 本就不会渲染，靠 AnimatedEllipsis 打字指示器提示处理中即可。
@@ -2319,6 +2321,13 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
                         "output": output,
                     })
                     yield _sse({"type": "tool_end", "name": tc["name"], "output": output})
+                    if tc["name"] == "start_plan":
+                        try:
+                            payload = json.loads(output)
+                        except Exception:
+                            payload = {}
+                        if payload.get("ok"):
+                            max_rounds = max(max_rounds, PLAN_EXECUTION_MAX_TOOL_ROUNDS)
                     # 技能加载事件：让前端知道 Agent 动态加载了某个技能
                     if tc["name"] == "load_skill":
                         import re

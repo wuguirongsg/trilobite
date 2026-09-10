@@ -219,6 +219,7 @@ def test_capability_guidance_routes_only_bound_capabilities():
         assert route in guidance
     assert "运行测试、构建或检查命令" in guidance
     assert "analyze_dataset" in guidance
+    assert "start_plan" in guidance
 
 
 def test_capability_guidance_asks_to_combine_world_then_choose_lookup():
