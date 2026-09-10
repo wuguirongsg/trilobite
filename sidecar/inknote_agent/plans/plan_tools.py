@@ -45,10 +45,35 @@ def _created_this_turn(plan_id: str) -> bool:
     return plan_id in ids
 
 
+def format_conversation_plans_block(conversation_id: str) -> str:
+    """把当前对话已有计划的完整 plan_id 注入系统提示。
+
+    前端历史不回传 toolCalls，模型看不到 create_plan 返回的 UUID，
+    容易用短前缀去调 get_plan_steps / start_plan 并得到 not found。
+    """
+    if not conversation_id:
+        return ""
+    store = PlanStore.get()
+    plans = store.list_plans_by_conversation(conversation_id, limit=10)
+    if not plans:
+        return ""
+    lines = [
+        "【当前对话计划】",
+        "调用 get_plan_steps / start_plan / update_plan / cancel_plan / mark_step_complete 时，必须原样复制下面的完整 plan_id，禁止截断或猜测。",
+    ]
+    for plan in plans:
+        done = sum(1 for step in plan.steps if step.status == "completed")
+        lines.append(
+            f"- plan_id={plan.id} | {plan.title} | {plan.status} | {done}/{len(plan.steps)}"
+        )
+    return "\n".join(lines)
+
+
 @tool
 def get_plan_steps(plan_id: str) -> str:
     """读取计划的步骤列表和各步骤当前状态。
 
+    plan_id 必须是完整 UUID（见系统提示【当前对话计划】），不要用短前缀。
     在开始执行或需要确认进度时调用此工具。
     返回步骤编号、状态（pending/in_progress/completed/blocked）、标题和描述。
     """

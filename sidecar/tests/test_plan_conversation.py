@@ -221,3 +221,15 @@ def test_save_step_artifact_removed_from_plan_tools() -> None:
     names = {tool.name for tool in pt.build_conversation_plan_tools("conv-1")}
     assert "start_plan" in names
     assert "cancel_plan" in names
+
+
+def test_conversation_plans_block_includes_full_plan_id(store: PlanStore) -> None:
+    plan = _create(store)
+    block = pt.format_conversation_plans_block("conv-1")
+    assert "【当前对话计划】" in block
+    assert plan.id in block
+    assert plan.title in block
+    assert "ready" in block
+    assert "禁止截断" in block
+    assert pt.format_conversation_plans_block("other") == ""
+    assert pt.format_conversation_plans_block("") == ""

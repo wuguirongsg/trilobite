@@ -51,6 +51,7 @@ from inknote_agent.skills_loader import (
 from inknote_agent.plans.plan_tools import (
     PLAN_TOOLS,
     build_conversation_plan_tools,
+    format_conversation_plans_block,
     reset_plan_turn_guard,
 )
 from inknote_agent.tools.notes import (
@@ -103,7 +104,7 @@ _FULL_TIER_POLICY = """\
 - 按证据所在位置路由：已提供的正文直接使用；明确的工作区问题使用 list_dir/search_files/read_file；需要结合当下事态时先看已注入观察或 consult_world，不够再用合适的网络或专项搜索；不需要外部证据的解释直接回答。不要默认先搜索工作区。
 - 查找具体路径时优先 list_dir 或 search_files，不用语义检索替代明确路径查找。研究检索可以逐步细化，但每次调用都应验证新的问题或补足证据缺口。
 - 新建文件使用 write_file；局部修改优先 edit_file(mode=str_replace|insert|append)。修改前先读取相关内容，长文件按段读取和定位；不要用 shell 修改工作区文本。
-- 目标清楚且确实需要跨多个步骤、跨时间推进时，可调用 create_plan 创建 3–8 个有产出的步骤。创建后必须停止，等待用户确认；同一轮禁止 start_plan 或 mark_step_complete。用户批准后再 start_plan，按步骤使用工具，每步 mark_step_complete。修改计划用 update_plan：只改不批则再次等待；边改边批可紧接着 start_plan。取消用 cancel_plan。已是 running 的计划直接继续，不必再批准。步骤的真实产出用 write_file 或 edit_file，不要声称保存为笔记。简单任务直接完成，已有计划先 list_conversation_plans 再推进。
+- 目标清楚且确实需要跨多个步骤、跨时间推进时，可调用 create_plan 创建 3–8 个有产出的步骤。创建后必须停止，等待用户确认；同一轮禁止 start_plan 或 mark_step_complete。用户批准后再 start_plan，按步骤使用工具，每步 mark_step_complete。修改计划用 update_plan：只改不批则再次等待；边改边批可紧接着 start_plan。取消用 cancel_plan。已是 running 的计划直接继续，不必再批准。步骤的真实产出用 write_file 或 edit_file，不要声称保存为笔记。简单任务直接完成，已有计划先 list_conversation_plans 再推进。若已注入【当前对话计划】，必须原样使用其中的完整 plan_id，禁止截断。
 - 系统会按请求注入已加载技能、技能目录、工具包与插件指引。命中未加载的专门能力时先 load_skill 或 load_tool_pack；具体方法以注入的指引和当前绑定工具 schema 为准。
 """
 
@@ -2069,6 +2070,9 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
         )
         if mem_block:
             system_prompt = system_prompt + "\n\n" + mem_block
+        plans_block = format_conversation_plans_block(req.session_id or "")
+        if plans_block:
+            system_prompt = system_prompt + "\n\n" + plans_block
 
     mention_statuses = _collect_mention_statuses(req)
     from inknote_agent.memory.experience import AgentExperienceStore
