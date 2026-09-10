@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-10 11:19] DECISION 动态工作流采用声明式 WorkflowSpec + 持久化运行时 + LangGraph 混合架构 → decisions/2026-09-10-dynamic-agent-workflow-runtime.md
+
 [2026-09-10 11:15] DONE Gallery 资源支持安全删除与确认对话框 → sessions/2026-09-10-1115.md
 
 [2026-09-10 11:08] DECISION 评估 AI 短剧智能体：现有编排与媒体底座可复用，但完整 MVP 仍需多阶段生产流水线，非仅接入视频接口

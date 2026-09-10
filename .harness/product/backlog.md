@@ -14,6 +14,7 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-09-10] [用户·架构提案] 建立智能体动态工作流运行时：Agent 按目标生成声明式 WorkflowSpec，流程可混合 Agent、注册工具、外部 API、受限代码和持久化人工任务，并支持手动/定时/事件触发、跨重启恢复、版本、预算与审计；短剧和电商维护作为领域工作流。详见 `.harness/registry/decisions/2026-09-10-dynamic-agent-workflow-runtime.md`。
 - [2026-09-10] [用户] 评估将现有媒体工具与自主闭环扩展为 AI 短剧生产智能体；不仅接入视频生成 Provider，还需设计剧本/分镜、角色与场景一致性、异步任务编排、配音口型字幕、成片合成、质量评估、预算和人工审批闭环。
 - [2026-09-09] [用户] 评估接入 SeedRealtime 类原生音视频全双工模型，将持续摄像头/麦克风感知作为 physical 通道接入情境图，并经既有受监督动作协议驱动智能体工作；正式排期前需确认第三方 API、实时会话协议、隐私留存、成本与区域可用性。
 - [2026-09-08] [用户·方案修订] 官方定期发布开箱即用的 Seed Runtime；基础版从 GitHub/Gitee 拉取验签源码、按需安装开发环境，并管理 Python/React/Rust 全栈本地代际与 baseline 回退；详见 `.harness/registry/decisions/2026-09-08-official-seed-runtime-and-local-evolution.md`。
