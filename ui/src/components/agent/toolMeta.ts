@@ -22,7 +22,6 @@ import {
   NotebookPen,
   Package,
   Pencil,
-  PenTool,
   PlayCircle,
   PlusCircle,
   Save,
@@ -118,7 +117,6 @@ export const TOOL_ICONS: Record<string, React.ElementType> = {
   cancel_plan: XCircle,
   list_conversation_plans: ClipboardList,
   get_plan_artifacts: FileText,
-  create_handwriting_note: PenTool,
   // 科学分析 / ZIM
   analyze_dataset: TrendingUp,
   plot_chart: Image,
@@ -201,7 +199,6 @@ export const TOOL_ACTION_KEYS: Record<string, I18nKey> = {
   cancel_plan: "agent.tools.actions.cancel_plan",
   list_conversation_plans: "agent.tools.actions.list_conversation_plans",
   get_plan_artifacts: "agent.tools.actions.get_plan_artifacts",
-  create_handwriting_note: "agent.tools.actions.create_handwriting_note",
   // 科学分析 / ZIM
   analyze_dataset: "agent.tools.actions.analyze_dataset",
   plot_chart: "agent.tools.actions.plot_chart",

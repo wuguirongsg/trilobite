@@ -5,7 +5,6 @@
 //! 用 `*` 而非具名导出，是为了一并带出 `#[tauri::command]` 生成的隐藏
 //! `__cmd__<name>` 宏（generate_handler! 依赖它），具名 `pub use` 不会带出该宏。
 
-mod agent_draft;
 mod annotations;
 mod assets;
 mod crud;
@@ -30,6 +29,5 @@ pub use resources::*;
 pub use search::*;
 pub use trash::*;
 
-pub(crate) use agent_draft::{create_handwriting_draft, AgentDraftResponse, HandwritingDraftInput};
 pub(crate) use assets::{save_agent_asset, SavedAsset};
 pub(crate) use crud::{persist_note_from_input, NoteInput};

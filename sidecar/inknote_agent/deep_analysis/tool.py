@@ -40,7 +40,6 @@ from inknote_agent.deep_analysis.trace import (
 DEEP_ANALYSIS_EXCLUDED_TOOL_NAMES: frozenset[str] = frozenset(
     {
         "run_deep_analysis",
-        "create_handwriting_note",
         "create_skill_tool",
         "edit_skill_tool",
         "create_plan",

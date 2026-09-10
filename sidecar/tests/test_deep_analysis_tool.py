@@ -34,7 +34,6 @@ def test_tool_selection_inherits_parent_surface_and_only_excludes_role_tools() -
         _dummy("python_repl"),
         _dummy("playwright_interact"),
         _dummy("load_tool_pack"),
-        _dummy("create_handwriting_note"),
         _dummy("create_plan"),
         _dummy("run_deep_analysis"),
     ]
@@ -50,7 +49,7 @@ def test_tool_selection_inherits_parent_surface_and_only_excludes_role_tools() -
         "playwright_interact",
         "load_tool_pack",
     }
-    assert {"run_deep_analysis", "create_handwriting_note", "create_plan"} <= (
+    assert {"run_deep_analysis", "create_plan"} <= (
         DEEP_ANALYSIS_EXCLUDED_TOOL_NAMES
     )
 

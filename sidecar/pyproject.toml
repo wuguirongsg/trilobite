@@ -30,7 +30,6 @@ dependencies = [
     "tavily-python>=0.3",
     "langgraph>=0.2",
     "libzim>=3.10",
-    "ladybug>=0.18",
     "langchain-deepseek>=1.0",
 ]
 

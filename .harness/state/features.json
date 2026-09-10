@@ -203,7 +203,7 @@
       "description": "删除 Agent 手写链与退役图谱空壳：agent_draft、host API /draft/handwriting、tools/handwriting、graph_tools/graph_extraction/graph_store、ladybug、icon/i18n/tests",
       "acceptance": "sidecar 启动与工具 catalog 测试通过；无 create_handwriting_note 与 /graph/* 引用；/chat 正常",
       "depends_on": [],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-legacy-note-operations-removal",

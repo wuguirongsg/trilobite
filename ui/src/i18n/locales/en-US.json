@@ -394,7 +394,6 @@
         "cancel_plan": "Cancelling the plan",
         "list_conversation_plans": "Listing conversation plans",
         "get_plan_artifacts": "Checking plan artifacts",
-        "create_handwriting_note": "Creating a handwriting note",
         "analyze_dataset": "Analyzing a dataset",
         "plot_chart": "Plotting a chart",
         "correlation_matrix": "Computing a correlation matrix",

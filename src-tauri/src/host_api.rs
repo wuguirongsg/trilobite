@@ -23,8 +23,7 @@ use crate::commands::database::{
     ColumnDef, DatabaseMeta, QueryResult, TableMeta,
 };
 use crate::commands::notes::{
-    create_handwriting_draft, persist_note_from_input, save_agent_asset, AgentDraftResponse,
-    HandwritingDraftInput, NoteInput, SavedAsset,
+    persist_note_from_input, save_agent_asset, NoteInput, SavedAsset,
 };
 use crate::commands::workspace_fs::{
     schedule_semantic_index, write_text_create, WorkspaceWriteResult,
@@ -280,20 +279,6 @@ async fn apply_note_body_draft(
     }))
 }
 
-async fn draft_handwriting(
-    State(host): State<HostState>,
-    Json(input): Json<HandwritingDraftInput>,
-) -> Result<Json<AgentDraftResponse>, (StatusCode, String)> {
-    let state = host.app.state::<AppState>();
-    let (saved, _commit_paths) = create_handwriting_draft(&state, input).map_err(internal_err)?;
-
-    let _ = host.app.emit("inknote:notes-changed", ());
-    Ok(Json(AgentDraftResponse {
-        note_id: saved.id,
-        title: saved.front_matter.title,
-    }))
-}
-
 async fn draft_asset(
     State(host): State<HostState>,
     Json(input): Json<SaveAssetRequest>,
@@ -541,7 +526,6 @@ pub async fn start(app: AppHandle) -> Result<(u16, String), String> {
         )
         .route("/notes/snapshot", post(note_snapshot))
         .route("/notes/apply-body-draft", post(apply_note_body_draft))
-        .route("/draft/handwriting", post(draft_handwriting))
         .route("/draft/asset", post(draft_asset))
         .route("/databases", get(databases_list).post(databases_create))
         .route("/databases/:db_id/schema", get(databases_schema))

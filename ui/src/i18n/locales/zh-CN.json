@@ -394,7 +394,6 @@
         "cancel_plan": "取消计划",
         "list_conversation_plans": "查看对话计划",
         "get_plan_artifacts": "查看计划产物",
-        "create_handwriting_note": "创建手写笔记",
         "analyze_dataset": "分析数据集",
         "plot_chart": "绘制图表",
         "correlation_matrix": "计算相关性矩阵",

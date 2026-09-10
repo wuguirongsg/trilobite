@@ -71,7 +71,6 @@ from inknote_agent.tools.app_control import (
 )
 from inknote_agent.tools.memory_tools import MEMORY_TOOLS
 from inknote_agent.tools.world_tools import consult_world
-from inknote_agent.tools.graph_tools import GRAPH_FULL_EXTRA, GRAPH_LIGHT_TOOLS  # re-export
 from inknote_agent.tools.search import (
     search_arxiv,
     search_github,

@@ -94,32 +94,6 @@ def apply_note_body_draft(
     )
 
 
-def save_handwriting_note(
-    *,
-    title: str,
-    annotation_json: str,
-    annotation_svg: str,
-    content_hash: str,
-    folder: str = "",
-    paper: str = "grid",
-    tags: list[str] | None = None,
-    annotation_id: str | None = None,
-) -> dict[str, Any]:
-    """通过 Rust 创建手写笔记（含 annotation 资源与 front matter）。"""
-    payload: dict[str, Any] = {
-        "title": title,
-        "folder": folder or None,
-        "paper": paper,
-        "tags": tags or [],
-        "content_hash": content_hash,
-        "annotation_json": annotation_json,
-        "annotation_svg": annotation_svg,
-    }
-    if annotation_id:
-        payload["annotation_id"] = annotation_id
-    return _post("/draft/handwriting", payload, timeout=60)
-
-
 def save_asset(
     image_bytes: bytes,
     mime_type: str,
