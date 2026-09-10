@@ -29,6 +29,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 已规划
 
+- [2026-09-10] [用户确认·Phase 3 分两段] 先做遗留清理（文章采集、Agent 手写、退役图谱、note_operations）与 `crates/trilobite-protocol`；后续再做 `trilobite-runtime`/`trilobite-capability` crate 迁移与 `src-tauri` 收敛，Note CRUD 移入 `trilobite-legacy`。详见 `.harness/registry/decisions/2026-09-10-phase3-legacy-cleanup-scope.md`。
+
 - [2026-09-10] [用户确认·Phase 0 已完成] 预编译 Rust source Host 已支持随机端口 UI、源码 Python sidecar、隔离数据目录和候选快捷键隔离；后续实施 RuntimeInstanceManager、代际 UI dist 晋升、Rust crate 边界迁移和受管 Node/CPython 发布层。详见 `docs/design/2026-09-10-rust-foundation-source-runtime-refactor.md`。
 - [2026-09-08] [用户确认] 对话接地：领域/实体检索注入少量观察 + consult_world；本地任务不注入。详见 `docs/design/2026-09-08-chat-world-grounding.md`。
 - [2026-09-08] [用户确认] 自主主对象改为情境图：事件默认记录当下世界，聊天噪声不进议程；第一版只编译已有 PerceptEvent，网络/工作区/物理通道标为未接入。详见 `docs/design/2026-09-08-autonomy-situation.md`。

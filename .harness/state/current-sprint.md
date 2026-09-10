@@ -2,15 +2,16 @@
 
 > 由 HARNESS_SETUP 初始化时填写。阶段切换时人工更新。
 
-**阶段**：Runtime Foundation · Phase 2
-**目标**：让 Host 通过带 per-instance nonce 的自定义协议加载外部、已校验的 generation `ui/dist`；支持 UI-only build、原子切换与 `candidate → previous-good → baseline` 回退；删除 loopback broad remote IPC 授权，Vite 仅作显式开发模式。
+**阶段**：Runtime Foundation · Phase 3（legacy 清理 + protocol crate）
+**目标**：删除已无生产调用的 inknote 遗留链路（文章采集、Agent 手写、退役图谱、note_operations）；创建 `crates/trilobite-protocol` 承载版本化 DTO/协议，先建接口不改行为。runtime/capability crate 迁移与 tauri 收敛记入 backlog 待后续。
 **完成标准**：features.json 中本阶段所有条目 passes = true
 **默认 Session 阶段**：BUILD
 **当前版本**：（由 RELEASE 阶段更新）
 **规格**：`docs/design/2026-09-10-rust-foundation-source-runtime-refactor.md`
-**决策**：`.harness/registry/decisions/2026-09-10-ui-generation-protocol-and-auth.md`
-**计划**：（Phase 2 条目见 features.json）
-**上一阶段**：Runtime Foundation · Phase 1
+**清理审计**：`docs/design/2026-09-08-legacy-note-dead-code-cleanup.md`
+**决策**：`.harness/registry/decisions/2026-09-10-phase3-legacy-cleanup-scope.md`
+**计划**：（Phase 3 条目见 features.json）
+**上一阶段**：Runtime Foundation · Phase 2
 
 ---
 

@@ -1,7 +1,7 @@
 {
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
   "_project": "Trilobite",
-  "_sprint": "Runtime Foundation · Phase 2",
+  "_sprint": "Runtime Foundation · Phase 3（legacy 清理 + protocol crate）",
   "_updated": "2026-09-10",
   "features": [
     {
@@ -190,6 +190,34 @@
       "acceptance": "另一本机 HTTP 页面无法调用 Tauri 命令；active generation 经自定义协议加载；Vite 仅显式开发开关",
       "depends_on": ["feat-runtime-ui-custom-protocol"],
       "passes": true
+    },
+    {
+      "id": "feat-legacy-ingest-removal",
+      "description": "删除文章采集链：commands/agent.rs、lib 注册、ui ingestUrl、inknote-ingestion 与 inknote-agent 两个 crate 及 Cargo 依赖",
+      "acceptance": "全仓无 ingest_url/inknote_ingestion/inknote_agent/build_note_from_raw 引用；cargo 与 UI 构建通过；/chat、工作区写文件、sidecar 重启正常",
+      "depends_on": [],
+      "passes": false
+    },
+    {
+      "id": "feat-legacy-handwriting-graph-removal",
+      "description": "删除 Agent 手写链与退役图谱空壳：agent_draft、host API /draft/handwriting、tools/handwriting、graph_tools/graph_extraction/graph_store、ladybug、icon/i18n/tests",
+      "acceptance": "sidecar 启动与工具 catalog 测试通过；无 create_handwriting_note 与 /graph/* 引用；/chat 正常",
+      "depends_on": [],
+      "passes": false
+    },
+    {
+      "id": "feat-legacy-note-operations-removal",
+      "description": "删除无生产创建者的 note_operations 链：sidecar note_operations 包与路由、ui noteOperations.ts、NoteOperationCard 及 MessageBubble 历史渲染",
+      "acceptance": "无 note_operations/NoteOperation 引用；历史消息不再渲染 operation 卡片且不报错；sidecar 与 UI 测试通过",
+      "depends_on": [],
+      "passes": false
+    },
+    {
+      "id": "feat-rust-protocol-crate",
+      "description": "新建 crates/trilobite-protocol，承载版本化 DTO 与协议（AppAction/Receipt、AppStateSnapshot、generation/receipt schema）",
+      "acceptance": "新 crate 编译；src-tauri 改用它且现有命令行为不变；cargo test 通过",
+      "depends_on": [],
+      "passes": false
     }
   ]
 }

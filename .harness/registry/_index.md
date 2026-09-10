@@ -17,6 +17,8 @@
 
 [2026-09-10 16:27] VERIFY source candidate 因完整数据根隔离未继承正式模型配置；API Key 本体仍在 Keychain，需补配置快照与只读凭据代理
 
+[2026-09-10 21:40] PLAN Phase 3：先删文章采集/Agent 手写/退役图谱/note_operations 遗留链，再建 trilobite-protocol crate；runtime/capability 迁移推迟 → decisions/2026-09-10-phase3-legacy-cleanup-scope.md
+
 [2026-09-10 21:30] DONE 完成 Runtime Foundation Phase 2：自定义协议加载外部 UI dist、generation 指针与 UI-only build 原子切换/回退、移除 broad loopback IPC 授权（Vite 仅 dev） → sessions/2026-09-10-2130.md
 
 [2026-09-10 21:09] PLAN Phase 2：自定义协议加载 generation dist、generation 指针、UI-only build 原子切换/回退、收紧 loopback IPC 授权（Vite 仅开发） → decisions/2026-09-10-ui-generation-protocol-and-auth.md
