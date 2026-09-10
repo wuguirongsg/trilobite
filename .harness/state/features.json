@@ -217,7 +217,7 @@
       "description": "新建 crates/trilobite-protocol，承载版本化 DTO 与协议（AppAction/Receipt、AppStateSnapshot、generation/receipt schema）",
       "acceptance": "新 crate 编译；src-tauri 改用它且现有命令行为不变；cargo test 通过",
       "depends_on": [],
-      "passes": false
+      "passes": true
     }
   ]
 }

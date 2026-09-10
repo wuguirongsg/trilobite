@@ -1,7 +1,7 @@
 # ADR：Phase 3 范围与遗留链路清理裁决
 
 - 日期：2026-09-10
-- 状态：Accepted（Phase 3 planned）
+- 状态：Accepted（Phase 3 首批已实现：legacy 清理 + `trilobite-protocol` crate）
 - 关联：`docs/design/2026-09-10-rust-foundation-source-runtime-refactor.md`、`docs/design/2026-09-08-legacy-note-dead-code-cleanup.md`
 
 ## 问题

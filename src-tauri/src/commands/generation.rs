@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use tauri::{AppHandle, Manager, State};
 
-use crate::generation::{self, GenerationPointer, GenerationRecord};
+use crate::generation::{self, GenerationRecord};
 use crate::state::AppState;
 
 /// 对指定 generation 的 `ui/` 源码执行 UI-only build，校验后原子晋升为 active。
@@ -41,11 +41,11 @@ pub async fn rollback_ui_generation(
     app: AppHandle,
 ) -> Result<Option<GenerationRecord>, String> {
     let data_root = state.app_data_dir.clone();
-    let mut pointer = GenerationPointer::load(&data_root)?;
-    if !pointer.rollback() {
+    let mut pointer = generation::load_pointer(&data_root)?;
+    if !generation::rollback(&mut pointer) {
         return Ok(None);
     }
-    pointer.save(&data_root)?;
+    generation::save_pointer(&pointer, &data_root)?;
     let record = pointer.active.clone();
     if let Some(active) = record.as_ref() {
         apply_serving_root(&state, active)?;

@@ -9,11 +9,13 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use tokio::sync::Mutex as AsyncMutex;
 
 use crate::runtime_mode::SourceRuntimeConfig;
 use crate::sidecar::SidecarHandle;
+
+pub use trilobite_protocol::instance::{ChildKind, ChildRecord, InstanceReceipt};
 
 #[derive(Debug, Clone)]
 pub struct InstanceIdentity {
@@ -41,34 +43,6 @@ impl InstanceIdentity {
             started_at_millis: now_millis(),
         })
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ChildKind {
-    Sidecar,
-    LocalAi,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ChildRecord {
-    pub kind: ChildKind,
-    pub pid: Option<u32>,
-    pub process_group_id: Option<i32>,
-    pub port: Option<u16>,
-    pub endpoint: Option<String>,
-    pub started_at_millis: u64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct InstanceReceipt {
-    pub instance_id: String,
-    pub generation: String,
-    pub data_root: String,
-    pub host_pid: u32,
-    pub started_at_millis: u64,
-    pub sidecar: Option<ChildRecord>,
-    pub local_ai: Option<ChildRecord>,
 }
 
 #[derive(Default)]

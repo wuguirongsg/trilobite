@@ -1,7 +1,7 @@
 # Rust 基础运行时与源码代际重构
 
 - 日期：2026-09-10
-- 状态：experimental（Phase 0–2 已实现；Phase 3–4 为 planned）
+- 状态：experimental（Phase 0–2 已实现；Phase 3 首批 legacy 清理与 `trilobite-protocol` crate 已实现，runtime/capability 迁移待续；Phase 4 planned）
 - 关联：`.harness/registry/decisions/2026-09-10-source-driven-ui-sidecar-runtime.md`
 
 ## 目标

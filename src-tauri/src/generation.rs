@@ -7,52 +7,40 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use serde::{Deserialize, Serialize};
-
 use crate::runtime::{now_millis, write_json_atomic};
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct GenerationRecord {
-    pub id: String,
-    pub ui_dist: PathBuf,
-    pub updated_at_millis: u64,
+pub use trilobite_protocol::generation::{GenerationPointer, GenerationRecord};
+
+/// 构造一个限定在实例数据根内的 generation 记录。
+pub fn scoped_record(
+    data_root: &Path,
+    id: &str,
+    ui_dist: &Path,
+) -> Result<GenerationRecord, String> {
+    if id.trim().is_empty() {
+        return Err("generation id 不能为空".to_string());
+    }
+    let root = data_root
+        .canonicalize()
+        .map_err(|error| format!("cannot resolve instance data root: {error}"))?;
+    let dist = ui_dist
+        .canonicalize()
+        .map_err(|error| format!("cannot resolve generation ui_dist: {error}"))?;
+    if !dist.starts_with(&root) {
+        return Err(format!(
+            "generation ui_dist escapes the instance data root: {}",
+            dist.display()
+        ));
+    }
+    Ok(GenerationRecord {
+        id: id.to_string(),
+        ui_dist: dist,
+        updated_at_millis: now_millis(),
+    })
 }
 
-impl GenerationRecord {
-    /// 构造一个限定在实例数据根内的 generation 记录。
-    pub fn scoped(data_root: &Path, id: &str, ui_dist: &Path) -> Result<Self, String> {
-        if id.trim().is_empty() {
-            return Err("generation id 不能为空".to_string());
-        }
-        let root = data_root
-            .canonicalize()
-            .map_err(|error| format!("cannot resolve instance data root: {error}"))?;
-        let dist = ui_dist
-            .canonicalize()
-            .map_err(|error| format!("cannot resolve generation ui_dist: {error}"))?;
-        if !dist.starts_with(&root) {
-            return Err(format!(
-                "generation ui_dist escapes the instance data root: {}",
-                dist.display()
-            ));
-        }
-        Ok(Self {
-            id: id.to_string(),
-            ui_dist: dist,
-            updated_at_millis: now_millis(),
-        })
-    }
-
-    fn is_usable(&self) -> bool {
-        self.ui_dist.join("index.html").is_file()
-    }
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct GenerationPointer {
-    pub baseline: Option<GenerationRecord>,
-    pub active: Option<GenerationRecord>,
-    pub previous_good: Option<GenerationRecord>,
+fn is_usable(record: &GenerationRecord) -> bool {
+    record.ui_dist.join("index.html").is_file()
 }
 
 pub fn pointer_path(data_root: &Path) -> PathBuf {
@@ -123,10 +111,10 @@ where
         format!("切换 UI dist 失败: {error}")
     })?;
 
-    let record = GenerationRecord::scoped(data_root, id, &dist)?;
-    let mut pointer = GenerationPointer::load(data_root)?;
-    pointer.promote(record.clone());
-    pointer.save(data_root)?;
+    let record = scoped_record(data_root, id, &dist)?;
+    let mut pointer = load_pointer(data_root)?;
+    promote(&mut pointer, record.clone());
+    save_pointer(&pointer, data_root)?;
     Ok(record)
 }
 
@@ -165,58 +153,63 @@ pub fn build_ui_dist(ui_source_root: &Path, out_dir: &Path) -> Result<(), String
     Ok(())
 }
 
-impl GenerationPointer {
-    /// 读取指针；不存在返回默认值，损坏返回错误（调用方可回退到默认值继续启动）。
-    pub fn load(data_root: &Path) -> Result<Self, String> {
-        let path = pointer_path(data_root);
-        match std::fs::read(&path) {
-            Ok(bytes) => serde_json::from_slice(&bytes)
-                .map_err(|error| format!("读取 generation 指针失败: {error}")),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
-            Err(error) => Err(format!("读取 generation 指针失败: {error}")),
+/// 读取指针；不存在返回默认值，损坏返回错误（调用方可回退到默认值继续启动）。
+pub fn load_pointer(data_root: &Path) -> Result<GenerationPointer, String> {
+    let path = pointer_path(data_root);
+    match std::fs::read(&path) {
+        Ok(bytes) => {
+            serde_json::from_slice(&bytes).map_err(|error| format!("读取 generation 指针失败: {error}"))
         }
-    }
-
-    pub fn save(&self, data_root: &Path) -> Result<(), String> {
-        let path = pointer_path(data_root);
-        write_json_atomic(&path, self);
-        if path.is_file() {
-            Ok(())
-        } else {
-            Err(format!("写入 generation 指针失败: {}", path.display()))
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            Ok(GenerationPointer::default())
         }
+        Err(error) => Err(format!("读取 generation 指针失败: {error}")),
     }
+}
 
-    /// 晋升新 active；原 active 变为 previous-good。
-    pub fn promote(&mut self, record: GenerationRecord) {
-        if let Some(active) = self.active.take() {
-            self.previous_good = Some(active);
+pub fn save_pointer(pointer: &GenerationPointer, data_root: &Path) -> Result<(), String> {
+    let path = pointer_path(data_root);
+    write_json_atomic(&path, pointer);
+    if path.is_file() {
+        Ok(())
+    } else {
+        Err(format!("写入 generation 指针失败: {}", path.display()))
+    }
+}
+
+/// 晋升新 active；原 active 变为 previous-good。
+pub fn promote(pointer: &mut GenerationPointer, record: GenerationRecord) {
+    if let Some(active) = pointer.active.take() {
+        pointer.previous_good = Some(active);
+    }
+    pointer.active = Some(record);
+}
+
+/// 回退 active 到 previous-good；没有可回退记录时返回 false。
+pub fn rollback(pointer: &mut GenerationPointer) -> bool {
+    match pointer.previous_good.take() {
+        Some(previous) => {
+            pointer.active = Some(previous);
+            true
         }
-        self.active = Some(record);
+        None => false,
     }
+}
 
-    /// 回退 active 到 previous-good；没有可回退记录时返回 false。
-    pub fn rollback(&mut self) -> bool {
-        match self.previous_good.take() {
-            Some(previous) => {
-                self.active = Some(previous);
-                true
-            }
-            None => false,
-        }
-    }
+pub fn set_baseline(pointer: &mut GenerationPointer, record: GenerationRecord) {
+    pointer.baseline = Some(record);
+}
 
-    pub fn set_baseline(&mut self, record: GenerationRecord) {
-        self.baseline = Some(record);
-    }
-
-    /// 返回第一个可用的 generation：active → previous-good → baseline。
-    pub fn resolved_active(&self) -> Option<&GenerationRecord> {
-        [self.active.as_ref(), self.previous_good.as_ref(), self.baseline.as_ref()]
-            .into_iter()
-            .flatten()
-            .find(|record| record.is_usable())
-    }
+/// 返回第一个可用的 generation：active → previous-good → baseline。
+pub fn resolved_active(pointer: &GenerationPointer) -> Option<&GenerationRecord> {
+    [
+        pointer.active.as_ref(),
+        pointer.previous_good.as_ref(),
+        pointer.baseline.as_ref(),
+    ]
+    .into_iter()
+    .flatten()
+    .find(|record| is_usable(record))
 }
 
 #[cfg(test)]
@@ -234,18 +227,18 @@ mod tests {
         let dist = data_root.join("generations").join(id).join("ui").join("dist");
         std::fs::create_dir_all(&dist).expect("dist dir");
         std::fs::write(dist.join("index.html"), b"<html></html>").expect("index");
-        GenerationRecord::scoped(data_root, id, &dist).expect("scoped record")
+        scoped_record(data_root, id, &dist).expect("scoped record")
     }
 
     #[test]
     fn round_trips_pointer_across_restart() {
         let root = workspace("round-trip");
         let mut pointer = GenerationPointer::default();
-        pointer.set_baseline(usable_record(&root, "baseline"));
-        pointer.promote(usable_record(&root, "g000001"));
-        pointer.save(&root).expect("save");
+        set_baseline(&mut pointer, usable_record(&root, "baseline"));
+        promote(&mut pointer, usable_record(&root, "g000001"));
+        save_pointer(&pointer, &root).expect("save");
 
-        let loaded = GenerationPointer::load(&root).expect("load");
+        let loaded = load_pointer(&root).expect("load");
         assert_eq!(loaded, pointer);
         let _ = std::fs::remove_dir_all(root);
     }
@@ -254,14 +247,14 @@ mod tests {
     fn promote_and_rollback_track_previous_good() {
         let root = workspace("promote");
         let mut pointer = GenerationPointer::default();
-        pointer.promote(usable_record(&root, "g000001"));
-        pointer.promote(usable_record(&root, "g000002"));
+        promote(&mut pointer, usable_record(&root, "g000001"));
+        promote(&mut pointer, usable_record(&root, "g000002"));
         assert_eq!(pointer.active.as_ref().unwrap().id, "g000002");
         assert_eq!(pointer.previous_good.as_ref().unwrap().id, "g000001");
 
-        assert!(pointer.rollback());
+        assert!(rollback(&mut pointer));
         assert_eq!(pointer.active.as_ref().unwrap().id, "g000001");
-        assert!(!pointer.rollback());
+        assert!(!rollback(&mut pointer));
         let _ = std::fs::remove_dir_all(root);
     }
 
@@ -270,7 +263,7 @@ mod tests {
         let root = workspace("scoped");
         let outside = std::env::temp_dir().join("trilobite-generation-outside");
         std::fs::create_dir_all(&outside).expect("outside dir");
-        assert!(GenerationRecord::scoped(&root, "evil", &outside).is_err());
+        assert!(scoped_record(&root, "evil", &outside).is_err());
 
         let inside = usable_record(&root, "ok");
         let canonical_root = root.canonicalize().expect("canonical root");
@@ -290,7 +283,7 @@ mod tests {
         };
         pointer.active = Some(missing);
         pointer.previous_good = Some(usable_record(&root, "previous"));
-        assert_eq!(pointer.resolved_active().unwrap().id, "previous");
+        assert_eq!(resolved_active(&pointer).unwrap().id, "previous");
         let _ = std::fs::remove_dir_all(root);
     }
 
@@ -298,7 +291,7 @@ mod tests {
     fn load_missing_file_returns_default() {
         let root = workspace("missing-file");
         assert_eq!(
-            GenerationPointer::load(&root).expect("load"),
+            load_pointer(&root).expect("load"),
             GenerationPointer::default()
         );
         let _ = std::fs::remove_dir_all(root);
@@ -327,7 +320,7 @@ mod tests {
         })
         .expect("promote");
         assert!(record.ui_dist.join("index.html").is_file());
-        let pointer = GenerationPointer::load(&root).expect("load");
+        let pointer = load_pointer(&root).expect("load");
         assert_eq!(pointer.active.as_ref().unwrap().id, "g000001");
         assert!(!root.join("generations/.staging-g000001").exists());
         let _ = std::fs::remove_dir_all(root);
@@ -337,12 +330,12 @@ mod tests {
     fn failed_build_leaves_pointer_untouched() {
         let root = workspace("failed-build");
         let mut seeded = GenerationPointer::default();
-        seeded.set_baseline(usable_record(&root, "baseline"));
-        seeded.save(&root).expect("save seed");
+        set_baseline(&mut seeded, usable_record(&root, "baseline"));
+        save_pointer(&seeded, &root).expect("save seed");
 
         let result = promote_generation(&root, "g-bad", |_staging| Err("boom".to_string()));
         assert!(result.is_err());
-        let reloaded = GenerationPointer::load(&root).expect("load");
+        let reloaded = load_pointer(&root).expect("load");
         assert!(reloaded.active.is_none());
         assert_eq!(reloaded, seeded);
         assert!(!root.join("generations/.staging-g-bad").exists());

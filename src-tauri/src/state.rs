@@ -101,7 +101,7 @@ impl AppState {
             crate::commands::projects::open_trilobite_db(&app_data_dir)?,
         )?;
         let runtime = crate::runtime::instance_manager_for_process(&app_data_dir)?;
-        let generations = GenerationPointer::load(&app_data_dir).unwrap_or_else(|error| {
+        let generations = crate::generation::load_pointer(&app_data_dir).unwrap_or_else(|error| {
             tracing::warn!("generation pointer ignored: {error}");
             GenerationPointer::default()
         });

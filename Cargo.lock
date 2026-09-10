@@ -2747,6 +2747,7 @@ dependencies = [
  "tauri-plugin-shell",
  "tokio",
  "tracing",
+ "trilobite-protocol",
  "uuid",
  "windows-sys 0.59.0",
  "zip 2.4.2",
@@ -6744,6 +6745,14 @@ dependencies = [
  "memchr",
  "nom 8.0.0",
  "petgraph",
+]
+
+[[package]]
+name = "trilobite-protocol"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
