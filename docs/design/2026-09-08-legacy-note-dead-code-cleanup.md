@@ -121,7 +121,7 @@
 
 ## 可独立追加的一小批
 
-- 旧 `note_operations` 后台长笔记操作约 445 行，当前没有生产创建者；但历史对话可能仍渲染 `NoteOperationCard`。可在决定是否保留历史卡片兼容后删除服务、路由、UI 卡片和 scratch 存储。
+- 旧 `note_operations` 后台长笔记操作已于 Phase 3 删除（服务、路由、UI 卡片与 scratch 存储）；没有生产创建者，历史消息不再渲染 operation 卡片。
 - 文章采集 UI 已删除；`/ingest`、Rust `ingest_url`、`inknote-ingestion`、`inknote-agent` formatter 与 sidecar `ingest_agent` 已于 Phase 3 一并删除；保留被自主网络观察复用的 crawler。
 
 ## 推荐执行顺序与验收

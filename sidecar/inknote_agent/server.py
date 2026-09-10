@@ -36,8 +36,6 @@ from inknote_agent.component_runtime import (
     activate_component,
     pip_install_command,
 )
-from inknote_agent.note_operations.models import NoteOperation, NoteOperationStartRequest
-from inknote_agent.note_operations.service import note_operation_service
 from inknote_agent.plans.models import PlanListItem, PlanRun
 from inknote_agent.plans.storage import PlanStore
 from inknote_agent.rag.store import WorkspaceSemanticIndex
@@ -399,46 +397,6 @@ async def chat_title(req: ChatTitleRequest) -> ChatTitleResponse:
     调用时机：对话第一轮结束后，前端异步调用以更新侧边栏标题。
     """
     return ChatTitleResponse(title=await generate_chat_title(req))
-
-
-# ── 长笔记操作 ───────────────────────────────────────────────────────────────
-
-@app.post("/note-operations")
-async def start_note_operation(req: NoteOperationStartRequest) -> NoteOperation:
-    """Create a background note operation. Drafts remain in agent-scratch until applied."""
-    return await note_operation_service.start(req)
-
-
-@app.get("/note-operations/{operation_id}")
-async def get_note_operation(operation_id: str) -> NoteOperation:
-    operation = note_operation_service.get(operation_id)
-    if operation is None:
-        raise HTTPException(status_code=404, detail="note operation not found")
-    return operation
-
-
-@app.post("/note-operations/{operation_id}/cancel")
-async def cancel_note_operation(operation_id: str) -> NoteOperation:
-    operation = await note_operation_service.cancel(operation_id)
-    if operation is None:
-        raise HTTPException(status_code=404, detail="note operation not found")
-    return operation
-
-
-@app.post("/note-operations/{operation_id}/retry")
-async def retry_note_operation(operation_id: str) -> NoteOperation:
-    operation = await note_operation_service.retry(operation_id)
-    if operation is None:
-        raise HTTPException(status_code=404, detail="note operation not found")
-    return operation
-
-
-@app.post("/note-operations/{operation_id}/apply")
-async def apply_note_operation(operation_id: str) -> NoteOperation:
-    operation = await note_operation_service.apply(operation_id)
-    if operation is None:
-        raise HTTPException(status_code=404, detail="note operation not found")
-    return operation
 
 
 # ── 技能 ──────────────────────────────────────────────────────────────────────

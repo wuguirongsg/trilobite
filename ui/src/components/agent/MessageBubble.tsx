@@ -4,7 +4,6 @@ import { useNoteStore } from "../../stores/noteStore";
 import { AttachmentChip } from "./AttachmentChip";
 import { MarkdownContent } from "./MarkdownContent";
 import { PlanCard, PlanChecklist } from "./PlanCard";
-import { NoteOperationCard } from "./NoteOperationCard";
 import { ToolCallBlock, ToolCallGroup } from "./ToolCallBlock";
 import { DeepAnalysisCard } from "./DeepAnalysisCard";
 import { shouldRenderToolBlock, thoughtPreview } from "./streamBlocks";
@@ -17,13 +16,6 @@ function tryParsePlanId(output: string): string | null {
   } catch {
     return null;
   }
-}
-
-function tryParseNoteOperationId(output: string): string | null {
-  try {
-    const parsed = JSON.parse(output) as { task_id?: unknown };
-    return typeof parsed.task_id === "string" ? parsed.task_id : null;
-  } catch { return null; }
 }
 
 // ── 消息气泡 ──────────────────────────────────────────────────
@@ -158,10 +150,6 @@ function WorldGroundingBlock({ grounding }: { grounding: WorldGrounding }) {
   );
 }
 
-function isNoteOperationTool(tc: ToolCall): boolean {
-  return (tc.name === "analyze_note" || tc.name === "transform_note") && tc.status === "done" && Boolean(tc.output);
-}
-
 function isRegularVisibleTool(
   blocks: StreamBlock[],
   index: number,
@@ -171,7 +159,6 @@ function isRegularVisibleTool(
   if (block?.type !== "tool") return false;
   if (!shouldRenderToolBlock(blocks, index)) return false;
   if (block.tool.name === "run_deep_analysis" && hasDeepAnalysis) return false;
-  if (isNoteOperationTool(block.tool)) return false;
   return true;
 }
 
@@ -218,13 +205,6 @@ function renderTimelineBlocks(
     if (block.type === "tool") {
       if (!shouldRenderToolBlock(blocks, key)) continue;
       if (block.tool.name === "run_deep_analysis" && hasDeepAnalysis) continue;
-      if (isNoteOperationTool(block.tool)) {
-        const operationId = tryParseNoteOperationId(block.tool.output ?? "");
-        if (operationId) {
-          nodes.push(<NoteOperationCard key={key} operationId={operationId} />);
-        }
-        continue;
-      }
       nodes.push(<ToolCallBlock key={key} tc={block.tool} />);
       continue;
     }
@@ -334,21 +314,12 @@ export function MessageBubble({ msg }: { msg: Message }) {
                   continue;
                 }
               }
-              if (isNoteOperationTool(tc)) {
-                const operationId = tryParseNoteOperationId(tc.output ?? "");
-                if (operationId) {
-                  nodes.push(<NoteOperationCard key={i} operationId={operationId} />);
-                  i += 1;
-                  continue;
-                }
-              }
               const start = i;
               const tools: ToolCall[] = [];
               while (i < toolCalls.length) {
                 const next = toolCalls[i];
                 if (next.name === "run_deep_analysis" && hasDeepAnalysis) break;
                 if (next.name === "create_plan" && next.status === "done" && next.output && tryParsePlanId(next.output)) break;
-                if (isNoteOperationTool(next)) break;
                 tools.push(next);
                 i += 1;
               }

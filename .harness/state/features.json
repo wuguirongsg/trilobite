@@ -210,7 +210,7 @@
       "description": "删除无生产创建者的 note_operations 链：sidecar note_operations 包与路由、ui noteOperations.ts、NoteOperationCard 及 MessageBubble 历史渲染",
       "acceptance": "无 note_operations/NoteOperation 引用；历史消息不再渲染 operation 卡片且不报错；sidecar 与 UI 测试通过",
       "depends_on": [],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-rust-protocol-crate",
