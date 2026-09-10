@@ -34,6 +34,20 @@ LLM 通过结构化输出生成受版本控制的 `WorkflowSpec`。规格必须�
 - `WorkflowEvent`：append-only 审计事件和恢复依据；
 - `ArtifactRef`：工作流数据只保存引用，较大文件仍由工作区/素材层管理。
 
+#### 2.1 定义格式与持久化策略
+
+Workflow 的语义权威是由 Python Pydantic 模型表达的规范化 `WorkflowSpec`，不是可执行 Python 对象、lambda、闭包或临时 LangGraph 实例。
+
+- Agent 和 API 使用 JSON 结构化输出生成 `WorkflowSpec`；
+- 面向用户的文本 DSL 首选 YAML，可由规范化 JSON 无损渲染，用于预览、编辑、导入、导出、测试和 Git 评审；
+- 发布后的 `WorkflowVersion` 在 `trilobite.db` 同时保存原始 `source_text`、规范化 `spec_json`、`source_format`、schema/runtime version、content hash、校验结果和能力依赖；
+- Run 只引用不可变的 `workflow_version_id`，不在运行时重新读取可能已变化的脚本；
+- 工作流运行状态必须以数据库表持久化：`workflow_runs`、`node_runs`、`workflow_events`、`human_tasks`、`workflow_triggers` 和外部 job correlation；
+- 大型产物保存为工作区/素材文件，数据库只保存 `ArtifactRef`；密钥永远只保存 credential reference；
+- 默认 app-managed 工作流以数据库中的不可变版本为权威；可选 repo-managed 模式允许 `.workflow.yaml` 作为开发源文件，但每次变更必须导入成新的数据库版本后才能运行，避免文件和数据库双向同步形成两个权威来源。
+
+因此不保存、反序列化或 `eval` 一份可执行 `.py` 工作流脚本。Python 只实现固定的解析器、校验器、编译器和节点执行器，运行时根据数据库中的规范化 IR 构建 LangGraph。
+
 首批节点类型：
 
 - `agent.task`：目标、上下文、允许工具、结构化输出 schema；
@@ -92,6 +106,8 @@ LLM 通过结构化输出生成受版本控制的 `WorkflowSpec`。规格必须�
 
 ## 与现有模块的关系
 
+- AgentDSL 中 `DSL script → WorkflowSpec/StepSpec → Validator → WorkflowExecutor` 的分层可以迁移；其 agent/execute/tool/skill/MCP 与顺序/并行/条件/循环语义也可作为首版 WorkflowSpec 参考；
+- 不直接迁移 Groovy Closure：AgentDSL 当前将 WorkflowSpec 注册在进程内 map，并同步执行；闭包、内存上下文和脚本热加载不能承担 Trilobite 的跨重启等待、版本固定和外部副作用幂等；
 - 新增旁路 `sidecar/inknote_agent/workflows/`，不直接把现有 `plans/` 一次性改造成通用引擎；
 - Plan 可先作为 `agent.task` 线性工作流的兼容投影，后续逐步迁移；
 - 复用工具注册表和按需工具包，但增加稳定 capability id、版本、风险和 schema 元数据；

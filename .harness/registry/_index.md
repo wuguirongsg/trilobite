@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-10 12:00] DECISION 工作流定义采用 JSON 规范化 IR + YAML 文本 DSL，发布版本和运行状态进数据库，不保存可执行 Python 脚本 → decisions/2026-09-10-dynamic-agent-workflow-runtime.md
+
 [2026-09-10 11:19] DECISION 动态工作流采用声明式 WorkflowSpec + 持久化运行时 + LangGraph 混合架构 → decisions/2026-09-10-dynamic-agent-workflow-runtime.md
 
 [2026-09-10 11:15] DONE Gallery 资源支持安全删除与确认对话框 → sessions/2026-09-10-1115.md
