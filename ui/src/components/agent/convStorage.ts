@@ -30,7 +30,7 @@ export async function refreshConvIndex(): Promise<ConvMeta[]> {
 // ── 工具函数 ─────────────────────────────────────────────────────────
 
 function emitConvIndexChanged() {
-  window.dispatchEvent(new CustomEvent("inknote:conv-index-changed"));
+  window.dispatchEvent(new CustomEvent("tlb:conv-index-changed"));
 }
 
 export function makeWelcomeMsg(t: TFunction): Message {
@@ -227,8 +227,8 @@ export function findLatestProjectConversation(projectId: string): ConvMeta | und
 
 // ── 启动时从 localStorage 迁移旧数据 ──────────────────────────────────
 
-const LEGACY_INDEX_KEY = "inknote:conv-index";
-const LEGACY_PREFIX = "inknote:conv:";
+const LEGACY_INDEX_KEY = "tlb:conv-index";
+const LEGACY_PREFIX = "tlb:conv:";
 
 export async function migrateFromLocalStorage() {
   const raw = localStorage.getItem(LEGACY_INDEX_KEY);

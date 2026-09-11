@@ -359,7 +359,7 @@ pub fn assign_project_task_to_agent(
     state: State<'_, AppState>,
 ) -> Result<AssignTaskResult, String> {
     let result = assign_task(&state, &project_id, &task_id, input)?;
-    let _ = app.emit("inknote:projects-changed", ());
+    let _ = app.emit("tlb:projects-changed", ());
     Ok(result)
 }
 
@@ -371,7 +371,7 @@ pub fn accept_project_task_review(
     state: State<'_, AppState>,
 ) -> Result<String, String> {
     let status = accept_task_review(&state, &project_id, &task_id)?;
-    let _ = app.emit("inknote:projects-changed", ());
+    let _ = app.emit("tlb:projects-changed", ());
     Ok(status)
 }
 
@@ -383,7 +383,7 @@ pub fn revoke_project_task_delegation(
     state: State<'_, AppState>,
 ) -> Result<usize, String> {
     let n = revoke_grants_for_task(&state, &project_id, &task_id)?;
-    let _ = app.emit("inknote:projects-changed", ());
+    let _ = app.emit("tlb:projects-changed", ());
     Ok(n)
 }
 

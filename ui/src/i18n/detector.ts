@@ -1,6 +1,6 @@
 import type { Locale } from "./types";
 
-const STORAGE_KEY = "inknote:locale";
+const STORAGE_KEY = "tlb:locale";
 
 export function detectInitialLocale(): Locale {
   try {

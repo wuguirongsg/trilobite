@@ -636,7 +636,7 @@ mod tests {
     #[test]
     fn saving_same_asset_reuses_existing_file() {
         let root = std::env::temp_dir().join(format!(
-            "inknote-asset-test-{}",
+            "tlb-asset-test-{}",
             std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&root);

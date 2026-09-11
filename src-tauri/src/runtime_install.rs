@@ -503,7 +503,7 @@ mod tests {
             license_url: "https://example.test/license".to_string(),
             license_acceptance_required: false,
             sources: vec![ArtifactSource {
-                provider: ArtifactSourceProvider::InkNote,
+                provider: ArtifactSourceProvider::Tlb,
                 url: "https://example.test/tlb-agent-sidecar".to_string(),
             }],
             model: None,
@@ -517,7 +517,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
 
         let path =
-            std::env::temp_dir().join(format!("inknote-runtime-install-{}", uuid::Uuid::new_v4()));
+            std::env::temp_dir().join(format!("tlb-runtime-install-{}", uuid::Uuid::new_v4()));
         std::fs::write(&path, b"runtime").expect("fixture");
         let mut permissions = std::fs::metadata(&path).expect("metadata").permissions();
         permissions.set_mode(0o600);
@@ -530,7 +530,7 @@ mod tests {
     #[test]
     fn unpacks_signed_entrypoint_to_managed_directory() {
         let root =
-            std::env::temp_dir().join(format!("inknote-runtime-zip-{}", uuid::Uuid::new_v4()));
+            std::env::temp_dir().join(format!("tlb-runtime-zip-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir(&root).expect("fixture directory");
         let archive_path = root.join("llama-server.zip");
         {
@@ -556,7 +556,7 @@ mod tests {
     #[test]
     fn unpacks_tar_gz_signed_entrypoint_to_managed_directory() {
         let root =
-            std::env::temp_dir().join(format!("inknote-runtime-tar-{}", uuid::Uuid::new_v4()));
+            std::env::temp_dir().join(format!("tlb-runtime-tar-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir(&root).expect("fixture directory");
         let archive_path = root.join("llama-server.tar.gz");
         {

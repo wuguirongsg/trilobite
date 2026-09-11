@@ -4,7 +4,7 @@ from tlb_agent.skills_loader import list_all_skills, smart_load_skills
 def test_trilobite_help_is_builtin_and_enabled_by_default(tmp_path):
     skills = {skill["id"]: skill for skill in list_all_skills(str(tmp_path))}
 
-    assert "inknote-help" not in skills
+    assert "tlb-help" not in skills
     assert "handwriting-notes" not in skills
     assert "knowledge-graph" not in skills
     assert "video" not in skills

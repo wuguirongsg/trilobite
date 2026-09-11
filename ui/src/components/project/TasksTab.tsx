@@ -100,7 +100,7 @@ export function TasksTab({
       setHandoffTaskId(task.id);
       window.setTimeout(() => {
         window.dispatchEvent(
-          new CustomEvent("inknote:agent-draft", {
+          new CustomEvent("tlb:agent-draft", {
             detail: {
               text: `请基于当前项目上下文处理任务「${task.title}」。\n\n任务说明：${task.description || "（暂无补充说明）"}`,
             },

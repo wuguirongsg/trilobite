@@ -29,14 +29,14 @@ export default function TopBar() {
   const hideForEmptyWorkspace = view === "workspace" && !current;
 
   const [topbarPinned, setTopbarPinned] = useState(
-    () => localStorage.getItem("inknote-topbar-pinned") !== "false"
+    () => localStorage.getItem("tlb-topbar-pinned") !== "false"
   );
   const [topbarHovered, setTopbarHovered] = useState(false);
   const topbarExpanded = topbarPinned || topbarHovered;
 
   const toggleTopbarPin = () => {
     const next = !topbarPinned;
-    localStorage.setItem("inknote-topbar-pinned", String(next));
+    localStorage.setItem("tlb-topbar-pinned", String(next));
     setTopbarPinned(next);
     if (next) setTopbarHovered(false);
   };

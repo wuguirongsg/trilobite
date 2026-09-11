@@ -26,7 +26,7 @@ TAURI = ROOT / "src-tauri"
 DEV_ENV = TAURI / ".runtime-manifest-dev.env"
 UNSIGNED = TAURI / ".runtime-manifest-dev.unsigned.json"
 SIGNED = TAURI / ".runtime-manifest-dev.json"
-PROVIDERS = {"ink_note", "hugging_face", "model_scope", "mirror"}
+PROVIDERS = {"tlb", "hugging_face", "model_scope", "mirror"}
 
 
 def sha256(path: Path) -> str:

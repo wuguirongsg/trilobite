@@ -20,7 +20,7 @@ SAFE_BUILTIN_NAMES = {
 }
 
 _SOLVER_INSTALL_HINT = (
-    "请在 InkNote Settings →「推理求解器」中安装可选组件，"
+    "请在 Trilobite Settings →「推理求解器」中安装可选组件，"
     "安装完成后重启 AI 引擎。"
 )
 

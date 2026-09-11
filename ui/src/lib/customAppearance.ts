@@ -214,7 +214,7 @@ export function clearCustomAppearanceInline(): void {
 export function loadCustomAppearance(): CustomAppearance {
   if (typeof localStorage === "undefined") return defaultCustomAppearance();
   try {
-    const raw = localStorage.getItem("inknote:custom-appearance:v1");
+    const raw = localStorage.getItem("tlb:custom-appearance:v1");
     if (!raw) return defaultCustomAppearance();
     const parsed = JSON.parse(raw) as Partial<CustomAppearance>;
     const d = defaultCustomAppearance();
@@ -229,5 +229,5 @@ export function loadCustomAppearance(): CustomAppearance {
 
 export function saveCustomAppearance(appearance: CustomAppearance): void {
   if (typeof localStorage === "undefined") return;
-  localStorage.setItem("inknote:custom-appearance:v1", JSON.stringify(appearance));
+  localStorage.setItem("tlb:custom-appearance:v1", JSON.stringify(appearance));
 }

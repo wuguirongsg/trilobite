@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Build a native, source-based InkNote sidecar bundle.
+"""Build a native, source-based Trilobite sidecar bundle.
 
 Run this script on each target platform. It creates a self-contained directory
-with the host's CPython 3.11 runtime, locked base dependencies, InkNote source,
+with the host's CPython 3.11 runtime, locked base dependencies, Trilobite source,
 and pip. Optional solver/science components are intentionally installed later
 under the user's app-data directory.
 """

@@ -69,8 +69,8 @@ export function PlanCard({ planId }: { planId: string }) {
           // 刷新失败不影响当前已展示的内容
         });
     }
-    window.addEventListener("inknote:plan-updated", handlePlanUpdated);
-    return () => window.removeEventListener("inknote:plan-updated", handlePlanUpdated);
+    window.addEventListener("tlb:plan-updated", handlePlanUpdated);
+    return () => window.removeEventListener("tlb:plan-updated", handlePlanUpdated);
   }, [planId]);
 
   if (loading) {

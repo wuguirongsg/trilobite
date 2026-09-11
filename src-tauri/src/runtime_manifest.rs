@@ -29,7 +29,8 @@ pub enum ArtifactKind {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum ArtifactSourceProvider {
-    InkNote,
+    #[serde(rename = "tlb", alias = "ink_note")]
+    Tlb,
     HuggingFace,
     ModelScope,
     Mirror,
@@ -452,7 +453,7 @@ mod tests {
                     .to_string(),
                 license_acceptance_required: false,
                 sources: vec![ArtifactSource {
-                    provider: ArtifactSourceProvider::InkNote,
+                    provider: ArtifactSourceProvider::Tlb,
                     url: "https://downloads.inknote.app/runtime/llama-cpp-darwin-arm64.tar.gz"
                         .to_string(),
                 }],
@@ -485,7 +486,7 @@ mod tests {
         signed.verify(&public_key).expect("signature should verify");
 
         let app_dir =
-            std::env::temp_dir().join(format!("inknote-runtime-manifest-{}", uuid::Uuid::new_v4()));
+            std::env::temp_dir().join(format!("tlb-runtime-manifest-{}", uuid::Uuid::new_v4()));
         let cached =
             cache_verified_manifest(&app_dir, &signed, &public_key).expect("cache manifest");
         assert!(cached.exists());

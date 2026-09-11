@@ -136,7 +136,7 @@ function MainApp() {
     if (kbRef) {
       setView("workspace");
       setTimeout(() => {
-        window.dispatchEvent(new CustomEvent("inknote:open-kb-reference", { detail: kbRef }));
+        window.dispatchEvent(new CustomEvent("tlb:open-kb-reference", { detail: kbRef }));
       }, 0);
       return;
     }
@@ -207,7 +207,7 @@ function MainApp() {
 
   useEffect(() => {
     if (!("__TAURI_INTERNALS__" in window)) return;
-    const unlisten = listen<string>("inknote:route-link", (event) => {
+    const unlisten = listen<string>("tlb:route-link", (event) => {
       routeLink(event.payload);
     });
     return () => { void unlisten.then((f) => f()); };

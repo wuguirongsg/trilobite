@@ -397,7 +397,7 @@ mod tests {
     fn temp_dir() -> PathBuf {
         let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
         let dir = std::env::temp_dir().join(format!(
-            "inknote-conv-history-{}-{}-{}",
+            "tlb-conv-history-{}-{}-{}",
             std::process::id(),
             now_ms(),
             seq

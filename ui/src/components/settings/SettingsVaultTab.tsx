@@ -30,7 +30,7 @@ export function SettingsVaultTab() {
       setVaults((vs) => vs.map((v) => ({ ...v, active: v.id === id })));
       useFileStore.getState().resetVault();
       void useFileStore.getState().loadDir("");
-      window.dispatchEvent(new Event("inknote:vault-changed"));
+      window.dispatchEvent(new Event("tlb:vault-changed"));
     } catch (e) {
       console.error("switch failed", e);
     }

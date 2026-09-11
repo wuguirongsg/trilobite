@@ -133,7 +133,7 @@ def main() -> None:
                 "license_url": "https://playwright.dev/docs/browsers",
                 "sources": [
                     {
-                        "provider": "ink_note",
+                        "provider": "tlb",
                         "url": f"https://github.com/{args.repository}/releases/download/{tag}/{chromium_path.name}",
                     }
                 ],

@@ -39,7 +39,7 @@ export function ProposalReviewQueue({
   useEffect(() => {
     let unlisten: (() => void) | undefined;
     void import("@tauri-apps/api/event").then(({ listen }) =>
-      listen("inknote:projects-changed", () => {
+      listen("tlb:projects-changed", () => {
         void reload();
       }).then((fn) => {
         unlisten = fn;

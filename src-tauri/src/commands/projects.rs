@@ -3249,7 +3249,7 @@ mod tests {
     fn open_mem() -> Connection {
         let n = COUNTER.fetch_add(1, Ordering::SeqCst);
         // 独立临时文件，避免并行测试互相干扰
-        let path = std::env::temp_dir().join(format!("inknote-projects-test-{n}.db"));
+        let path = std::env::temp_dir().join(format!("tlb-projects-test-{n}.db"));
         let _ = fs::remove_file(&path);
         let conn = Connection::open(&path).unwrap();
         conn.execute_batch("PRAGMA foreign_keys=ON; PRAGMA journal_mode=DELETE;")

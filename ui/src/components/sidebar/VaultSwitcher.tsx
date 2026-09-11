@@ -35,7 +35,7 @@ export function VaultSwitcher({ placement = "down" }: { placement?: "down" | "up
       setOpen(false);
       resetFileVault();
       void loadDir("");
-      window.dispatchEvent(new Event("inknote:vault-changed"));
+      window.dispatchEvent(new Event("tlb:vault-changed"));
     } catch (e) {
       setAddError(t("settings.vault.switch_failed", { error: String(e) }));
     }

@@ -14,7 +14,7 @@ from tlb_agent.memory.user_memory import UserMemoryStore
 def test_user_memory_remember_and_recall(tmp_path: Path) -> None:
     store = UserMemoryStore(str(tmp_path))
     store.remember("我喜欢用中文输出研究结论", kind="preference")
-    store.remember("正在研究 InkNote Agent 架构", kind="topic")
+    store.remember("正在研究 Trilobite Agent 架构", kind="topic")
     hits = store.recall("中文输出", k=3)
     assert hits
     assert "中文" in hits[0]["content"]

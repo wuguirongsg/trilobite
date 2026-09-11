@@ -52,7 +52,7 @@ def _check_packages() -> str | None:
     if missing:
         return (
             f"科学数据分析工具未安装，缺少: {', '.join(missing)}。\n"
-            f"请在 InkNote Settings 中启用「科学数据分析工具」自动安装，"
+            f"请在 Trilobite Settings 中启用「科学数据分析工具」自动安装，"
             f"或手动在 sidecar 目录执行: pip install pandas numpy matplotlib"
         )
     return None

@@ -243,7 +243,7 @@ export function MaterialsTab({
     void patchAndPersistFocus({ materialIds: [material.id], materialTitle: material.title });
     openAgentPanel();
     window.setTimeout(() => {
-      window.dispatchEvent(new CustomEvent("inknote:agent-draft", {
+      window.dispatchEvent(new CustomEvent("tlb:agent-draft", {
         detail: { text: t("project.materials.extract_prompt", { title: material.title }) },
       }));
     }, 0);

@@ -40,7 +40,7 @@ def search_local_kb(query: str) -> str:
             f"【{hit['book_title']} / {hit['title']}】\n"
             f"book_id={hit['book_id']}\n"
             f"path={hit['path']}\n"
-            f"在参考面板打开：[打开来源](inknote://kb/{quote(str(hit['book_id']))}/{quote(str(hit['path']), safe='/')})\n"
+            f"在参考面板打开：[打开来源](tlb://kb/{quote(str(hit['book_id']))}/{quote(str(hit['path']), safe='/')})\n"
             f"{hit.get('snippet') or hit['title']}"
         )
         for hit in results
@@ -69,7 +69,7 @@ def read_local_kb_article(book_id: str, path: str) -> str:
     if not stripped:
         return "文章内容为空或无法解析为文本。"
     return (
-        f"来源链接：[在参考面板打开](inknote://kb/{quote(book_id)}/{quote(path, safe='/')})\n\n"
+        f"来源链接：[在参考面板打开](tlb://kb/{quote(book_id)}/{quote(path, safe='/')})\n\n"
         f"{stripped}"
     )
 

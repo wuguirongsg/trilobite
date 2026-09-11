@@ -240,7 +240,7 @@ export function RequirementsTab({
     openAgentPanel();
     setTimeout(() => {
       window.dispatchEvent(
-        new CustomEvent("inknote:agent-draft", {
+        new CustomEvent("tlb:agent-draft", {
           detail: {
             text: `请审阅并协助推进当前项目的需求「${req.reqNo}: ${req.title}」。\n\n需求说明：\n${req.description || "（暂无详细说明）"}\n\n验收标准：\n${req.acceptanceCriteria || "（暂无验收标准）"}`,
           },

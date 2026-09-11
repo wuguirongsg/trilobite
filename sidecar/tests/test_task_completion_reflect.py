@@ -53,7 +53,7 @@ def test_create_note_requested_but_not_called() -> None:
 
 def test_empty_draft_after_tools_incomplete() -> None:
     result = review_task_completion(
-        user_goal="搜索一下 InkNote 是什么并总结",
+        user_goal="搜索一下 Trilobite 是什么并总结",
         tool_names=["web_search"],
         draft_answer="",
         enabled=True,

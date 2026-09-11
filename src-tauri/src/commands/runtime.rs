@@ -83,7 +83,7 @@ pub async fn start_bundled_sidecar(state: State<'_, AppState>) -> Result<u16, St
         }
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
-    Err("Host API 启动超时，请退出 InkNote 后重新打开".to_string())
+    Err("Host API 启动超时，请退出 Trilobite 后重新打开".to_string())
 }
 
 #[tauri::command]
@@ -454,7 +454,7 @@ mod tests {
             license_url: "https://example.test/license".to_string(),
             license_acceptance_required: false,
             sources: vec![ArtifactSource {
-                provider: ArtifactSourceProvider::InkNote,
+                provider: ArtifactSourceProvider::Tlb,
                 url: "https://example.test/releases/llama-server.tar.gz".to_string(),
             }],
             model: None,

@@ -144,7 +144,7 @@ export function SettingsRuntimeTab() {
   }, [load]);
 
   const install = useCallback(async (artifact: RuntimeArtifactStatus) => {
-    const licenseKey = `inknote.runtime-license.${artifact.id}.${artifact.version}`;
+    const licenseKey = `tlb.runtime-license.${artifact.id}.${artifact.version}`;
     let licenseAccepted = localStorage.getItem(licenseKey) === "accepted";
     if (artifact.license_acceptance_required && !licenseAccepted) {
       licenseAccepted = window.confirm(`下载 ${artifact.model?.display_name ?? artifact.id} 前，请确认你已阅读并同意其使用条款。\n\n${artifact.license_url}`);

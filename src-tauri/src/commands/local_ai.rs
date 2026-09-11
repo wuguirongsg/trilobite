@@ -46,7 +46,7 @@ pub async fn start_local_ai(
                 } else {
                     state
                         .local_ai
-                        .append_log("已设为 InkNote 当前 AI 服务")
+                        .append_log("已设为 Trilobite 当前 AI 服务")
                         .await;
                 }
             }

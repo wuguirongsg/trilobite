@@ -587,15 +587,15 @@
   },
   "startup": {
     "failed_title": "Trilobite setup failed",
-    "failed_description": "InkNote needs to deploy its bundled Agent and Chromium on first launch. Please retry; if it still fails, copy the error details and send feedback.",
+    "failed_description": "Trilobite needs to deploy its bundled Agent and Chromium on first launch. Please retry; if it still fails, copy the error details and send feedback.",
     "retry": "Try again",
     "preparing_title": "Preparing Trilobite",
-    "preparing_description": "InkNote is installing the runtime components bundled with the app. Your notes will open once this is complete.",
+    "preparing_description": "Trilobite is installing the runtime components bundled with the app. Your notes will open once this is complete.",
     "verify_manifest": "Verifying bundled runtime manifest",
     "deploy_runtime": "Deploying the Agent sidecar and Chromium",
     "start_agent": "Starting and checking the Agent service",
     "starting_hint": "Starting the Agent. The first extraction can take about a minute.",
-    "deploying_hint": "Verifying and extracting components. Please keep InkNote open."
+    "deploying_hint": "Verifying and extracting components. Please keep Trilobite open."
   },
   "settings": {
     "title": "Settings",
@@ -743,7 +743,7 @@
       "cred_secured": "Credentials secured",
       "no_cred": "No credentials saved",
       "no_key_required": "No API key required",
-      "local_no_key_hint": "Local model services do not require an API key; InkNote checks the endpoint before enabling it.",
+      "local_no_key_hint": "Local model services do not require an API key; Trilobite checks the endpoint before enabling it.",
       "key_label": "API Key",
       "key_saved": "Key saved",
       "key_save_first": "Save API Key first",

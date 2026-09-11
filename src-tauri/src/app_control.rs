@@ -634,7 +634,7 @@ pub async fn submit_action(
         .submit(action, Utc::now())
         .map_err(internal_error)?;
     if receipt.status == ActionStatus::Accepted {
-        let _ = host.app.emit("inknote:app-action", dispatched);
+        let _ = host.app.emit("tlb:app-action", dispatched);
     }
     let status = match receipt.status {
         ActionStatus::Accepted => StatusCode::ACCEPTED,

@@ -847,7 +847,7 @@ pub async fn post_structure_nodes(
     let state = host.app.state::<AppState>();
     let (_binding, _) = require_bound_project(&state, &input.session_id, &project_id)?;
     let result = add_structure_nodes(&state, &project_id, input).map_err(map_write_err)?;
-    let _ = host.app.emit("inknote:projects-changed", ());
+    let _ = host.app.emit("tlb:projects-changed", ());
     Ok(Json(result))
 }
 
@@ -863,7 +863,7 @@ pub async fn post_context_candidate(
     // Force pending path — ignore any client status field (not on struct).
     input.session_id = session_id;
     let result = create_context_candidate(&state, &project_id, input).map_err(map_write_err)?;
-    let _ = host.app.emit("inknote:projects-changed", ());
+    let _ = host.app.emit("tlb:projects-changed", ());
     Ok(Json(result))
 }
 
@@ -876,7 +876,7 @@ pub async fn post_change_proposal(
     let state = host.app.state::<AppState>();
     let (_binding, _) = require_bound_project(&state, &input.session_id, &project_id)?;
     let result = create_change_proposal(&state, &project_id, input).map_err(map_write_err)?;
-    let _ = host.app.emit("inknote:projects-changed", ());
+    let _ = host.app.emit("tlb:projects-changed", ());
     Ok(Json(result))
 }
 
@@ -912,7 +912,7 @@ pub async fn post_requirements(
             .map_err(|e| err(StatusCode::BAD_REQUEST, "create_requirement_failed", &e))?;
         created.push(item);
     }
-    let _ = host.app.emit("inknote:projects-changed", ());
+    let _ = host.app.emit("tlb:projects-changed", ());
     let count = created.len();
     Ok(Json(AddRequirementsResult {
         count,
@@ -953,7 +953,7 @@ pub async fn post_project_tasks(
             .map_err(|e| err(StatusCode::BAD_REQUEST, "create_task_failed", &e))?;
         created.push(item);
     }
-    let _ = host.app.emit("inknote:projects-changed", ());
+    let _ = host.app.emit("tlb:projects-changed", ());
     let count = created.len();
     Ok(Json(AddTasksResult {
         count,
@@ -1009,7 +1009,7 @@ pub async fn post_project_overview(
     let updated = update_project_in_db(&conn, &project_id, update_input)
         .map_err(|e| err(StatusCode::BAD_REQUEST, "update_project_failed", &e))?;
 
-    let _ = host.app.emit("inknote:projects-changed", ());
+    let _ = host.app.emit("tlb:projects-changed", ());
 
     Ok(Json(UpdateProjectOverviewResult {
         project: updated,
@@ -1054,7 +1054,7 @@ pub async fn post_assigned_task_status(
             err(status, code, &e)
         },
     )?;
-    let _ = host.app.emit("inknote:projects-changed", ());
+    let _ = host.app.emit("tlb:projects-changed", ());
     Ok(Json(result))
 }
 

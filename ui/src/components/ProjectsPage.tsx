@@ -182,7 +182,7 @@ export default function ProjectsPage() {
 
   useEffect(() => {
     let unlisten: (() => void) | undefined;
-    void listen("inknote:projects-changed", () => {
+    void listen("tlb:projects-changed", () => {
       void loadList();
       if (activeProjectId) void loadDetail(activeProjectId);
     }).then((fn) => {
@@ -201,7 +201,7 @@ export default function ProjectsPage() {
         await api.switchVault(project.id);
         resetFileVault();
         void loadDir("");
-        window.dispatchEvent(new Event("inknote:vault-changed"));
+        window.dispatchEvent(new Event("tlb:vault-changed"));
         await loadList();
       } catch (e) {
         setError(String(e));
@@ -225,7 +225,7 @@ export default function ProjectsPage() {
         await api.switchVault(proj.id);
         resetFileVault();
         void loadDir("");
-        window.dispatchEvent(new Event("inknote:vault-changed"));
+        window.dispatchEvent(new Event("tlb:vault-changed"));
         await loadList();
         setActiveProjectId(proj.id);
       }
@@ -269,7 +269,7 @@ export default function ProjectsPage() {
         await api.switchVault(created.project.id);
         resetFileVault();
         void loadDir("");
-        window.dispatchEvent(new Event("inknote:vault-changed"));
+        window.dispatchEvent(new Event("tlb:vault-changed"));
       } catch (err) {
         console.warn("Auto switch vault after create failed:", err);
       }

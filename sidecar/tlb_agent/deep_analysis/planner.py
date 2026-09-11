@@ -17,7 +17,7 @@ from tlb_agent.deep_analysis.structured_output import (
 from tlb_agent.deep_analysis.validators import PlanValidationError, validate_analysis_plan
 
 
-_PLANNER_SYSTEM_PROMPT = """你是 InkNote Deep Analysis Planner。
+_PLANNER_SYSTEM_PROMPT = """你是 Trilobite Deep Analysis Planner。
 你只负责根据当前问题生成短小、动态、可执行的分析计划，不直接回答问题。
 
 规则：

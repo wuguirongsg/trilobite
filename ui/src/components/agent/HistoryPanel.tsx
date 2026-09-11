@@ -29,8 +29,8 @@ export function HistoryPanel({
 
   useEffect(() => {
     const refresh = () => setIndex(getConvIndexSync());
-    window.addEventListener("inknote:conv-index-changed", refresh);
-    return () => window.removeEventListener("inknote:conv-index-changed", refresh);
+    window.addEventListener("tlb:conv-index-changed", refresh);
+    return () => window.removeEventListener("tlb:conv-index-changed", refresh);
   }, []);
 
   useEffect(() => {

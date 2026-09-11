@@ -26,7 +26,7 @@ from typing import Any
 import requests
 from langchain_core.tools import tool
 
-_UA = "InkNote/0.1 (research assistant; https://github.com/inknode)"
+_UA = "Trilobite/0.1 (research assistant; https://github.com/inknode)"
 
 
 def _settings():

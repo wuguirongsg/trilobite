@@ -55,7 +55,7 @@ class MethodSelection:
         }
 
 
-_ROUTER_SYSTEM_PROMPT = """你是 InkNote Deep Analysis 的主方法路由器。
+_ROUTER_SYSTEM_PROMPT = """你是 Trilobite Deep Analysis 的主方法路由器。
 只在任务确实复杂、需要多阶段分析时选择 should_run=true；简单计算、明确事实查询、
 直接文件操作或格式转换必须 should_run=false。显式用户选择不由你处理。
 

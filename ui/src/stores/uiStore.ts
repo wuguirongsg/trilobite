@@ -87,7 +87,7 @@ export const useUiStore = create<UiStore>((set, get) => ({
   }],
   navPointer: 0,
   isReplayingHistory: false,
-  sidebarPinned: localStorage.getItem("inknote-sidebar-pinned") !== "false",
+  sidebarPinned: localStorage.getItem("tlb-sidebar-pinned") !== "false",
   agentPanelOpen: false,
   agentPanelMode: "chat",
   settingsTab: "llm",
@@ -217,7 +217,7 @@ export const useUiStore = create<UiStore>((set, get) => ({
   setSettingsTab: (tab) => set({ settingsTab: tab }),
   toggleSidebarPinned: () => set((state) => {
     const sidebarPinned = !state.sidebarPinned;
-    localStorage.setItem("inknote-sidebar-pinned", String(sidebarPinned));
+    localStorage.setItem("tlb-sidebar-pinned", String(sidebarPinned));
     return { sidebarPinned };
   }),
   toggleAgentPanel: () => set((s) => ({ agentPanelOpen: !s.agentPanelOpen })),

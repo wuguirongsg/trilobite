@@ -59,7 +59,7 @@ fn show_quick_capture(app: &tauri::AppHandle) {
         match WebviewWindowBuilder::from_config(app, &cfg) {
             Ok(builder) => builder.build().ok(),
             Err(e) => {
-                eprintln!("[inknote] quick-capture from_config failed: {e}");
+                eprintln!("[tlb] quick-capture from_config failed: {e}");
                 None
             }
         }
@@ -69,7 +69,7 @@ fn show_quick_capture(app: &tauri::AppHandle) {
         let _ = w.show();
         let _ = w.set_focus();
     } else {
-        eprintln!("[inknote] quick-capture window missing");
+        eprintln!("[tlb] quick-capture window missing");
     }
 }
 
@@ -191,7 +191,7 @@ fn setup_platform_window(
                 || allowed_http
                 || allowed_custom;
             if !allowed {
-                let _ = navigation_app_handle.emit("inknote:route-link", url.to_string());
+                let _ = navigation_app_handle.emit("tlb:route-link", url.to_string());
             }
             allowed
         })
@@ -199,7 +199,7 @@ fn setup_platform_window(
             // 阻止 WKWebView createWebViewWith 打开系统浏览器。
             // target="_blank" 锚点点击会在 JS 事件之前触发此回调；
             // 同时把 URL 发回前端，继续走统一链接路由。
-            let _ = new_window_app_handle.emit("inknote:route-link", url.to_string());
+            let _ = new_window_app_handle.emit("tlb:route-link", url.to_string());
             NewWindowResponse::Deny
         })
         .build()?;
@@ -445,7 +445,7 @@ pub fn run() {
                         api.prevent_close();
                         if started_at.elapsed() < std::time::Duration::from_secs(3) {
                             eprintln!(
-                                "[inknote] ignore CloseRequested during startup grace period"
+                                "[tlb] ignore CloseRequested during startup grace period"
                             );
                             if let Some(w) = handle.get_webview_window("main") {
                                 let _ = w.show();
@@ -814,7 +814,7 @@ pub fn run() {
             commands::projects::delete_project_whiteboard,
         ])
         .build(tauri::generate_context!())
-        .expect("error while running inknote application")
+        .expect("error while running tlb application")
         .run(|app_handle, event| {
             match event {
                 // 退出前显式 drop SidecarHandle：Unix 同步终止隔离进程组，

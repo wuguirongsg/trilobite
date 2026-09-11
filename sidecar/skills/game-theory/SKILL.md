@@ -5,7 +5,7 @@ description: 使用 OpenSpiel 进行博弈论分析、纳什均衡求解、扑�
 
 # 博弈决策分析技能指南 (Game Theory with OpenSpiel)
 
-在 InkNote 中，当遇到涉及**竞争对手、谈判决策、博弈论分析、拍卖报价、扑克复盘**等存在多方自主决策权的问题时，使用 `solve_with_openspiel`（或后台任务 `start_openspiel_job`）进行数值求解。
+在 Trilobite 中，当遇到涉及**竞争对手、谈判决策、博弈论分析、拍卖报价、扑克复盘**等存在多方自主决策权的问题时，使用 `solve_with_openspiel`（或后台任务 `start_openspiel_job`）进行数值求解。
 
 ---
 

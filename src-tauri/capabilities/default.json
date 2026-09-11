@@ -1,6 +1,6 @@
 {
   "identifier": "default",
-  "description": "Default capabilities for InkNote",
+  "description": "Default capabilities for Trilobite",
   "windows": ["main", "quick-capture"],
   "permissions": [
     "dialog:default",

@@ -6,8 +6,8 @@ use trilobite_capability::GitStorage;
 const LEGACY_MARKER_RELATIVE_PATH: &str = ".inknote/onboarding-guide-initialized";
 const GUIDE_ZH: &str = "getting-started.zh-CN.md";
 const GUIDE_EN: &str = "getting-started.en-US.md";
-const NOTE_ZH: &str = "欢迎使用 InkNote.md";
-const NOTE_EN: &str = "Welcome to InkNote.md";
+const NOTE_ZH: &str = "欢迎使用 Trilobite.md";
+const NOTE_EN: &str = "Welcome to Trilobite.md";
 
 /// Seed the built-in guide exactly once for an empty Vault.
 ///
@@ -53,7 +53,7 @@ pub fn ensure_getting_started_guide(
         .map_err(|e| format!("failed to read onboarding guide {}: {e}", source.display()))?;
     if !content.starts_with("---\n") || !content.contains("\n# ") {
         return Err(format!(
-            "bundled onboarding guide is not valid InkNote Markdown: {}",
+            "bundled onboarding guide is not valid Trilobite Markdown: {}",
             source.display()
         ));
     }
@@ -68,7 +68,7 @@ pub fn ensure_getting_started_guide(
 
     if let Err(error) = git.auto_commit(
         Path::new(note_name),
-        "docs: add InkNote getting started guide",
+        "docs: add Trilobite getting started guide",
     ) {
         let _ = fs::remove_file(&destination);
         return Err(format!("failed to commit onboarding guide: {error}"));
@@ -127,7 +127,7 @@ mod tests {
 
     fn test_root(label: &str) -> PathBuf {
         std::env::temp_dir().join(format!(
-            "inknote-onboarding-{label}-{}",
+            "tlb-onboarding-{label}-{}",
             uuid::Uuid::new_v4()
         ))
     }
@@ -137,12 +137,12 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         fs::write(
             dir.join(GUIDE_ZH),
-            "---\ntitle: 欢迎使用 InkNote\nsource_type: manual\n---\n\n# 欢迎使用 InkNote\n",
+            "---\ntitle: 欢迎使用 Trilobite\nsource_type: manual\n---\n\n# 欢迎使用 Trilobite\n",
         )
         .unwrap();
         fs::write(
             dir.join(GUIDE_EN),
-            "---\ntitle: Welcome to InkNote\nsource_type: manual\n---\n\n# Welcome to InkNote\n",
+            "---\ntitle: Welcome to Trilobite\nsource_type: manual\n---\n\n# Welcome to Trilobite\n",
         )
         .unwrap();
     }
@@ -214,8 +214,8 @@ mod tests {
         fs::copy(bundled_dir.join(GUIDE_EN), &en_path).unwrap();
         let zh = fs::read_to_string(&zh_path).unwrap();
         let en = fs::read_to_string(&en_path).unwrap();
-        assert!(zh.contains("title: 欢迎使用 InkNote"));
-        assert!(en.contains("title: Welcome to InkNote"));
+        assert!(zh.contains("title: 欢迎使用 Trilobite"));
+        assert!(en.contains("title: Welcome to Trilobite"));
         assert!(zh.contains("## 先完成这 5 件事"));
         assert!(en.contains("## Start with these five actions"));
         assert!(zh.contains("## 8. 设置：应该配置哪些内容"));

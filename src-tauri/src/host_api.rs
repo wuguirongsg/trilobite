@@ -236,7 +236,7 @@ async fn databases_insert_rows(
     ensure_row_write_allowed(&state, &req.session_id, &req.db_id, &req.table_name)?;
     let rows = req.rows.unwrap_or_default();
     let row_ids = agent_insert_rows(&state, &req.db_id, &req.table_name, rows).map_err(bad_request)?;
-    let _ = host.app.emit("inknote:databases-changed", ());
+    let _ = host.app.emit("tlb:databases-changed", ());
     Ok(Json(MutateResponse {
         row_ids: Some(row_ids),
         updated: None,
@@ -253,7 +253,7 @@ async fn databases_update_rows(
     let updates = req.updates.unwrap_or_default();
     let updated =
         update_rows_inner(&state, &req.db_id, &req.table_name, updates).map_err(bad_request)?;
-    let _ = host.app.emit("inknote:databases-changed", ());
+    let _ = host.app.emit("tlb:databases-changed", ());
     Ok(Json(MutateResponse {
         row_ids: None,
         updated: Some(updated),
@@ -270,7 +270,7 @@ async fn databases_delete_rows(
     let row_ids = req.row_ids.unwrap_or_default();
     let deleted =
         agent_delete_rows(&state, &req.db_id, &req.table_name, row_ids).map_err(bad_request)?;
-    let _ = host.app.emit("inknote:databases-changed", ());
+    let _ = host.app.emit("tlb:databases-changed", ());
     Ok(Json(MutateResponse {
         row_ids: None,
         updated: None,

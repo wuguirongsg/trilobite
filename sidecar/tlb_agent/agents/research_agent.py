@@ -1091,7 +1091,7 @@ def _user_text_with_mentions(msg: ChatMessage) -> str:
         path = " ".join(mention.path.split())
         mention_lines.append(f"- {title}（路径：{path}）")
     anchor = (
-        "【InkNote 当前消息的 @ 引用】\n"
+        "【Trilobite 当前消息的 @ 引用】\n"
         + "\n".join(mention_lines)
         + "\n用户下文所说的“这篇文章 / 这篇笔记 / 该文”明确指上述 @ 条目。"
         "正文是否成功加载以系统消息中的引用状态为准；已加载时直接使用，"

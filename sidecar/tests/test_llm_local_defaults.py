@@ -4,7 +4,7 @@ from tlb_agent.core.llm import _openai_compatible_kwargs
 def test_local_qwen_requests_are_bounded_and_non_greedy():
     kwargs = _openai_compatible_kwargs(
         "llamacpp",
-        "inknote-qwen3-4b-q4km",
+        "tlb-qwen3-4b-q4km",
         None,
         "http://127.0.0.1:8080/v1",
     )

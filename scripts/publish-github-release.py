@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Publish prebuilt InkNote artifacts to the public release-only GitHub repo.
+"""Publish prebuilt Trilobite artifacts to the public release-only GitHub repo.
 
 This script is deliberately independent from GitHub Actions. It is intended to
 run after a build in Gitee Go or a trusted native runner, and reads the upload

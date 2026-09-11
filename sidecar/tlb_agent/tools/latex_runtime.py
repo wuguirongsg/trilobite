@@ -61,7 +61,7 @@ def detect_latex_environment(*, required_packages: Iterable[str] = ("tikz",), fo
         cjk_label = " 中文" if "ctex" in packages else ""
         source = "\\documentclass[tikz,border=2pt]{standalone}\n" + cjk_preamble + "\\begin{document}\n\\begin{tikzpicture}\\node {TikZ" + cjk_label + "};\\end{tikzpicture}\n\\end{document}\n"
         try:
-            with tempfile.TemporaryDirectory(prefix="inknote-latex-check-") as temp_dir:
+            with tempfile.TemporaryDirectory(prefix="tlb-latex-check-") as temp_dir:
                 tex_path = Path(temp_dir) / "check.tex"
                 tex_path.write_text(source, encoding="utf-8")
                 completed = subprocess.run([compiler[1], "-no-shell-escape", "-interaction=nonstopmode", "-halt-on-error", tex_path.name], cwd=temp_dir, capture_output=True, text=True, timeout=20)

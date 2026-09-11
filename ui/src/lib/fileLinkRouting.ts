@@ -27,9 +27,9 @@ export function normalizeWorkspacePath(value: string): string {
   if (/^[a-z][a-z0-9+.-]*:/i.test(path)) {
     try {
       const url = new URL(path);
-      if (url.protocol === "https:" && url.hostname === "inknote.local") {
+      if (url.protocol === "https:" && url.hostname === "tlb.local") {
         path = url.pathname;
-      } else if (url.protocol === "inknote:" && url.hostname === "note") {
+      } else if (url.protocol === "tlb:" && url.hostname === "note") {
         path = url.pathname;
       } else if (url.protocol === "file:") {
         path = url.pathname;
@@ -64,11 +64,11 @@ export function isLikelyWorkspaceFileHref(href: string): boolean {
 
   try {
     const url = new URL(value);
-    if (url.protocol === "inknote:" || url.protocol === "file:" || url.protocol === "tauri:") return true;
+    if (url.protocol === "tlb:" || url.protocol === "file:" || url.protocol === "tauri:") return true;
     if (url.protocol !== "http:" && url.protocol !== "https:") return false;
 
     const host = url.hostname.toLowerCase();
-    return host === "inknote.local"
+    return host === "tlb.local"
       || host === "."
       || host === "localhost"
       || host.endsWith(".md")

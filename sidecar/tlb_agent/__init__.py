@@ -1,1 +1,1 @@
-"""InkNote Agent — Python sidecar for AI features."""
+"""Trilobite Agent — Python sidecar for AI features."""

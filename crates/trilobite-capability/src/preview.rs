@@ -255,7 +255,7 @@ mod tests {
 
     #[test]
     fn preview_rejects_missing_file() {
-        assert!(preview_document("/tmp/inknote-missing-preview-file.pdf".into()).is_err());
+        assert!(preview_document("/tmp/tlb-missing-preview-file.pdf".into()).is_err());
     }
 
     #[test]

@@ -53,7 +53,7 @@ def render_tikz(tikz_code: str, title: str = "TikZ 图", libraries: str = "", fo
         if libs:
             preamble += "\\usetikzlibrary{" + ",".join(libs) + "}\n"
         source = preamble + "\\begin{document}\n" + tikz_code + "\n\\end{document}\n"
-        with tempfile.TemporaryDirectory(prefix="inknote-tikz-") as temp_dir:
+        with tempfile.TemporaryDirectory(prefix="tlb-tikz-") as temp_dir:
             work_dir = Path(temp_dir)
             tex_path = work_dir / "diagram.tex"
             pdf_path = work_dir / "diagram.pdf"

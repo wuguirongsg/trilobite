@@ -100,7 +100,7 @@ export interface RuntimeArtifactStatus {
   verification_pending: boolean;
   path?: string;
   /** 由已签名 catalog 声明的可选镜像；不能传入任意 URL。 */
-  sources: ("ink_note" | "hugging_face" | "model_scope" | "mirror")[];
+  sources: ("tlb" | "hugging_face" | "model_scope" | "mirror")[];
   license_url: string;
   license_acceptance_required: boolean;
   model?: {

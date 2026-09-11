@@ -20,7 +20,7 @@ describe("normalizeWorkspacePath", () => {
   });
 
   it("extracts pathname from local wiki and tauri urls", () => {
-    expect(normalizeWorkspacePath("https://inknote.local/docs/a.md")).toBe("docs/a.md");
+    expect(normalizeWorkspacePath("https://tlb.local/docs/a.md")).toBe("docs/a.md");
     expect(normalizeWorkspacePath("tauri://localhost/docs/a.md")).toBe("docs/a.md");
   });
 });

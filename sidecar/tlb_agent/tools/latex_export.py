@@ -244,7 +244,7 @@ def _render_one_mermaid_ink(code: str, out_path: Path) -> None:
 
     encoded = base64.urlsafe_b64encode(code.encode("utf-8")).decode("ascii").rstrip("=")
     url = f"https://mermaid.ink/img/{encoded}"
-    req = urllib.request.Request(url, headers={"User-Agent": "InkNote-LaTeX-Export/1.0"})
+    req = urllib.request.Request(url, headers={"User-Agent": "Trilobite-LaTeX-Export/1.0"})
     with urllib.request.urlopen(req, timeout=30) as resp:
         data = resp.read()
     if not data or len(data) < 32:

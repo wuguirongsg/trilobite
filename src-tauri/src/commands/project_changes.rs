@@ -949,7 +949,7 @@ pub fn approve_project_change_proposal(
     state: State<'_, AppState>,
 ) -> Result<ProjectChangeProposal, String> {
     let result = approve_change_proposal(&state, &project_id, &proposal_id, selected_indices)?;
-    let _ = app.emit("inknote:projects-changed", ());
+    let _ = app.emit("tlb:projects-changed", ());
     Ok(result)
 }
 
@@ -961,7 +961,7 @@ pub fn reject_project_change_proposal(
     state: State<'_, AppState>,
 ) -> Result<ProjectChangeProposal, String> {
     let result = reject_change_proposal(&state, &project_id, &proposal_id)?;
-    let _ = app.emit("inknote:projects-changed", ());
+    let _ = app.emit("tlb:projects-changed", ());
     Ok(result)
 }
 

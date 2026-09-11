@@ -1,16 +1,16 @@
 ---
-title: Welcome to InkNote
+title: Welcome to Trilobite
 source_type: manual
 tags:
-  - InkNote
+  - Trilobite
   - Getting Started
 auto_generated: false
-summary: Learn InkNote notes, web capture, AI, projects, settings, sync, and data safety from your first entry onward.
+summary: Learn Trilobite notes, web capture, AI, projects, settings, sync, and data safety from your first entry onward.
 ---
 
-# Welcome to InkNote
+# Welcome to Trilobite
 
-InkNote is a **local-first, AI-enhanced Markdown notebook and long-form creation workspace**. Your note bodies remain ordinary `.md` files in the current Vault, while InkAgent can help collect, analyze, plan, write, and review within the scope you allow.
+Trilobite is a **local-first, AI-enhanced Markdown notebook and long-form creation workspace**. Your note bodies remain ordinary `.md` files in the current Vault, while Trilobite can help collect, analyze, plan, write, and review within the scope you allow.
 
 > You can create, edit, search, link, import, and export notes without configuring AI. Web research, document understanding, image generation, and professional solvers may require a model, network access, API credentials, or optional components.
 
@@ -32,9 +32,9 @@ Use the five actions below as a quick start, then keep the remaining chapters as
 - [ ] Type `/` and insert a formula, diagram, or columns block
 - [ ] Create another note and link it with `[[Note title]]`
 - [ ] Press `Cmd/Ctrl + K` and search for what you wrote
-- [ ] Open InkAgent and ask: “How should I organize reading notes in InkNote?”
+- [ ] Open Trilobite and ask: “How should I organize reading notes in Trilobite?”
 
-You have now practiced InkNote's essential loop: **capture → connect → retrieve → collaborate with AI**.
+You have now practiced Trilobite's essential loop: **capture → connect → retrieve → collaborate with AI**.
 
 ## 1. Your Vault
 
@@ -42,7 +42,7 @@ A Vault is an ordinary local folder and an independent notebook repository. You 
 
 ```text
 My Notes/
-├── Welcome to InkNote.md
+├── Welcome to Trilobite.md
 ├── Reading/
 │   └── Example.md
 ├── .git/                 # version history
@@ -52,7 +52,7 @@ My Notes/
 
 - Every regular note is a `.md` file; folders appear as sidebar folders.
 - Images, annotations, project materials, and internal indexes live in hidden Vault folders.
-- InkNote does not require an official cloud. Remote sync uses a Git remote that you configure.
+- Trilobite does not require an official cloud. Remote sync uses a Git remote that you configure.
 - Do not manually edit databases or indexes inside `.inknote/`. Regular Markdown files remain portable.
 
 ## 2. Create and edit notes
@@ -65,11 +65,11 @@ The New Note dialog offers three formats:
 | Multi-page A4 | reports, papers, and paginated printing |
 | Handwriting | free-form canvases, sketches, and visual summaries |
 
-Regular notes support headings, lists, tasks, quotes, tables, code, colors, and images. Drag an image or paste a screenshot and InkNote stores it in the Vault with a portable relative Markdown path.
+Regular notes support headings, lists, tasks, quotes, tables, code, colors, and images. Drag an image or paste a screenshot and Trilobite stores it in the Vault with a portable relative Markdown path.
 
 ### Insert blocks with `/`
 
-Type `/` on an empty line to open the block menu. Besides common text blocks, InkNote supports Mermaid, D2, math, Chart, maps, Excalidraw, video, columns, writing comments, SQL snapshots, and manual page breaks.
+Type `/` on an empty line to open the block menu. Besides common text blocks, Trilobite supports Mermaid, D2, math, Chart, maps, Excalidraw, video, columns, writing comments, SQL snapshots, and manual page breaks.
 
 This is an editable Mermaid block; double-click it to inspect the source:
 
@@ -77,7 +77,7 @@ This is an editable Mermaid block; double-click it to inspect the source:
 flowchart LR
   A[Capture] --> B[Connect]
   B --> C[Search]
-  C --> D[Collaborate with InkAgent]
+  C --> D[Collaborate with Trilobite]
   D --> A
 ```
 
@@ -95,9 +95,9 @@ The explicit note-link graph is built from Wiki Links. The AI semantic knowledge
 
 ## 4. Find information
 
-Press `Cmd/Ctrl + K` for local full-text search across titles, bodies, and tags, with tag and date filters. Ask InkAgent for semantic retrieval when you remember the meaning but not the original words.
+Press `Cmd/Ctrl + K` for local full-text search across titles, bodies, and tags, with tag and date filters. Ask Trilobite for semantic retrieval when you remember the meaning but not the original words.
 
-Use `@` in the InkAgent composer to reference a specific note:
+Use `@` in the Trilobite composer to reference a specific note:
 
 - “Turn @Meeting notes into an action list.”
 - “Compare the risks in @Option A and @Option B.”
@@ -124,13 +124,13 @@ AI Deep Capture offers **AI Summary**, which produces a structured note, and **P
 4. Wait for fetch, extraction, processing, save, and Git steps.
 5. Review the title, path, source, and summary, then choose **Open note**.
 
-Captured notes retain the source URL. Fast Capture does not need a model. If AI Deep Capture says the AI engine is unavailable, check **Settings → LLM Service** and test the active Provider. Login-only pages, CAPTCHAs, paywalls, client-side rendering, and anti-bot protection may prevent complete extraction; saving the page as PDF and attaching it to InkAgent is a useful fallback.
+Captured notes retain the source URL. Fast Capture does not need a model. If AI Deep Capture says the AI engine is unavailable, check **Settings → LLM Service** and test the active Provider. Login-only pages, CAPTCHAs, paywalls, client-side rendering, and anti-bot protection may prevent complete extraction; saving the page as PDF and attaching it to Trilobite is a useful fallback.
 
 > Web Capture is different from Quick Capture. `Cmd/Ctrl + Shift + Space` opens a small window for typing a text note; it does not extract an article URL.
 
 ### Search and read attachments in Agent
 
-InkAgent can search and read pages, local PDF, Word, Excel, PowerPoint, text, and images. Attach, drag, paste, or provide a local path.
+Trilobite can search and read pages, local PDF, Word, Excel, PowerPoint, text, and images. Attach, drag, paste, or provide a local path.
 
 - “Analyze this URL only; do not create a note.”
 - “Analyze this PDF and list conclusions, evidence, and limitations.”
@@ -139,20 +139,20 @@ InkAgent can search and read pages, local PDF, Word, Excel, PowerPoint, text, an
 
 Reading or analysis is not saving. Content enters the Vault only when you explicitly request a note, click **Save to note**, or approve the relevant artifact.
 
-## 6. Work with InkAgent
+## 6. Work with Trilobite
 
-InkAgent supports research, planning, writing, and review around the current Vault or bound project.
+Trilobite supports research, planning, writing, and review around the current Vault or bound project.
 
 ### Save and approval boundaries
 
-- When you explicitly request a new note, InkAgent can ask Rust to create the Markdown file, indexes, and Git record.
+- When you explicitly request a new note, Trilobite can ask Rust to create the Markdown file, indexes, and Git record.
 - Plan steps first produce reviewable Artifacts; you normally click **Save to note** before they become formal notes.
 - Long-note edits and project changes use drafts, proposals, or delegated permissions.
 - Shell and global file operations remain disabled or require authorization.
 
 ### Memory, Skills, and Tool Packs
 
-- Ask InkAgent to remember stable preferences; review or delete them under **Settings → Memory**.
+- Ask Trilobite to remember stable preferences; review or delete them under **Settings → Memory**.
 - Skills are on-demand methods such as deep research, data analysis, and logic reasoning; manage them under **Settings → Skills**.
 - Tool Packs provide professional tools for academic search, media, graphs, databases, logic, operations research, and game analysis.
 
@@ -189,7 +189,7 @@ A good sequence is: define goal → import materials → build structure → ext
 
 ## 8. Settings reference
 
-You do not need to fill every setting. A minimal setup is appearance/language, plus one LLM Provider if you want InkAgent.
+You do not need to fill every setting. A minimal setup is appearance/language, plus one LLM Provider if you want Trilobite.
 
 ### LLM Service
 
@@ -224,9 +224,9 @@ The same tab separately configures **Vision** for image understanding, **Image G
 
 ## 9. Export, history, and safety
 
-InkNote can copy Markdown or themed HTML; export Markdown, HTML, DOCX, and PDF; print notes or folders; and export handwriting as SVG or PNG.
+Trilobite can copy Markdown or themed HTML; export Markdown, HTML, DOCX, and PDF; print notes or folders; and export handwriting as SVG or PNG.
 
-InkNote auto-saves note content and records Git history by operation or interval. Configure remotes, branches, credentials, and push behavior under **Settings → Git & Sync**. Auto-save does not mean every keystroke immediately creates a commit; an interval of `0` disables that timer. Without a Remote you still have local history, but nothing can be pushed. Git is not an InkNote cloud service: you decide whether and where to push.
+Trilobite auto-saves note content and records Git history by operation or interval. Configure remotes, branches, credentials, and push behavior under **Settings → Git & Sync**. Auto-save does not mean every keystroke immediately creates a commit; an interval of `0` disables that timer. Without a Remote you still have local history, but nothing can be pushed. Git is not an Trilobite cloud service: you decide whether and where to push.
 
 Whole-note encryption stores the body and annotations as ciphertext. Encrypted content is excluded from semantic indexing. Keep the password safe, and review the note's Git history if an earlier revision may contain plaintext.
 
@@ -243,9 +243,9 @@ Some capabilities require extra setup:
 
 ## 11. Ask for help
 
-Try asking InkAgent:
+Try asking Trilobite:
 
-- “How do I create backlinks in InkNote?”
+- “How do I create backlinks in Trilobite?”
 - “Why is this encrypted note missing from search?”
 - “My model is configured but Agent cannot connect. What should I check?”
 - “Why did a plan artifact not appear in my note list?”
@@ -253,8 +253,8 @@ Try asking InkAgent:
 - “Why did Web Capture save navigation but not the article body?”
 - “What is the difference between Project Materials, Context, and Structure?”
 
-For troubleshooting, include your operating system, installed or development build, the UI path you used, the visible error, and the expected result. InkAgent should start with non-destructive checks and ask for state it cannot actually inspect.
+For troubleshooting, include your operating system, installed or development build, the UI path you used, the visible error, and the expected result. Trilobite should start with non-destructive checks and ask for state it cannot actually inspect.
 
 ---
 
-This guide is an ordinary note. You may edit, move, or delete it; InkNote will not overwrite your version.
+This guide is an ordinary note. You may edit, move, or delete it; Trilobite will not overwrite your version.

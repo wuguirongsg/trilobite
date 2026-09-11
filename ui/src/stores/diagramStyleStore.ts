@@ -27,7 +27,7 @@ export interface DiagramStyleConfig {
   };
 }
 
-const STORAGE_KEY = "inknote:diagram-style:v1";
+const STORAGE_KEY = "tlb:diagram-style:v1";
 
 export const DEFAULT_DIAGRAM_STYLE: DiagramStyleConfig = {
   d2: {

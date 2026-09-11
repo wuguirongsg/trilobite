@@ -17,7 +17,7 @@ from langchain_core.tools import tool
 from tlb_agent.core.settings import AgentSettings
 from tlb_agent.tools.image_generation import _save_asset
 
-_UA = "InkNote/0.1 (research assistant)"
+_UA = "Trilobite/0.1 (research assistant)"
 _DOWNLOAD_TIMEOUT = 30
 _MAX_DOWNLOAD_BYTES = 10 * 1024 * 1024  # 10 MB
 
@@ -55,7 +55,7 @@ def _search_unsplash(query: str, n: int, api_key: str) -> list[dict]:
         out.append({
             "url": urls.get("regular") or urls.get("full") or "",
             "author": author,
-            "attribution": f"Photo by {author} on Unsplash ({profile}?utm_source=InkNote&utm_medium=referral)",
+            "attribution": f"Photo by {author} on Unsplash ({profile}?utm_source=Trilobite&utm_medium=referral)",
             "source": "unsplash",
         })
     return out

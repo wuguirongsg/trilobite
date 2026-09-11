@@ -92,14 +92,14 @@ export function zimReferenceHref(bookId: string, entryPath: string): string {
     .split("/")
     .map((segment) => encodeURIComponent(segment))
     .join("/");
-  return `inknote://kb/${encodeURIComponent(bookId)}/${encodedPath}`;
+  return `tlb://kb/${encodeURIComponent(bookId)}/${encodedPath}`;
 }
 
 export function parseZimReferenceHref(href: string): { bookId: string; path: string } | null {
-  if (!href.trim().toLowerCase().startsWith("inknote://kb/")) return null;
+  if (!href.trim().toLowerCase().startsWith("tlb://kb/")) return null;
   try {
     const url = new URL(href);
-    if (url.protocol !== "inknote:" || url.hostname !== "kb") return null;
+    if (url.protocol !== "tlb:" || url.hostname !== "kb") return null;
     const segments = url.pathname.replace(/^\/+/, "").split("/");
     const bookId = decodeURIComponent(segments.shift() ?? "");
     const path = segments.map((segment) => decodeURIComponent(segment)).join("/");

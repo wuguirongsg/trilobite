@@ -96,7 +96,7 @@ def _restore_deepseek_reasoning_content(
 def _deepseek_chat_model(**kwargs: Any) -> BaseChatModel:
     from langchain_deepseek import ChatDeepSeek
 
-    class InkNoteChatDeepSeek(ChatDeepSeek):
+    class TrilobiteChatDeepSeek(ChatDeepSeek):
         def _get_request_payload(
             self,
             input_: LanguageModelInput,
@@ -109,7 +109,7 @@ def _deepseek_chat_model(**kwargs: Any) -> BaseChatModel:
             )
             return _restore_deepseek_reasoning_content(input_, payload, self)
 
-    return InkNoteChatDeepSeek(**kwargs)
+    return TrilobiteChatDeepSeek(**kwargs)
 
 
 def _normalize_vision_model(model: str) -> str:

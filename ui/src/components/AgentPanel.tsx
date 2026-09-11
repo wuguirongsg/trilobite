@@ -120,7 +120,7 @@ function ReasoningSelector({
 
 // ── 主组件 ────────────────────────────────────────────────────
 
-const STORAGE_KEY = "inknote-agent-panel-width";
+const STORAGE_KEY = "tlb-agent-panel-width";
 const DEFAULT_WIDTH = 360;
 const MIN_WIDTH = 320;
 const MAX_WIDTH_PX = 480;
@@ -314,8 +314,8 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
       setInput(text);
       setTimeout(() => textareaRef.current?.focus(), 0);
     };
-    window.addEventListener("inknote:agent-draft", handleDraft);
-    return () => window.removeEventListener("inknote:agent-draft", handleDraft);
+    window.addEventListener("tlb:agent-draft", handleDraft);
+    return () => window.removeEventListener("tlb:agent-draft", handleDraft);
   }, []);
 
   useEffect(() => {
@@ -357,11 +357,11 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
     void loadStatus();
     const refresh = () => void loadStatus();
     window.addEventListener("focus", refresh);
-    window.addEventListener("inknote:llm-config-changed", refresh);
+    window.addEventListener("tlb:llm-config-changed", refresh);
     return () => {
       cancelled = true;
       window.removeEventListener("focus", refresh);
-      window.removeEventListener("inknote:llm-config-changed", refresh);
+      window.removeEventListener("tlb:llm-config-changed", refresh);
     };
   }, []);
 
@@ -663,7 +663,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
           if (PLAN_LIFECYCLE_TOOLS.has(toolName) && toolOutput) {
             const planId = parsePlanId(toolOutput);
             if (planId) {
-              window.dispatchEvent(new CustomEvent("inknote:plan-updated", { detail: { planId } }));
+              window.dispatchEvent(new CustomEvent("tlb:plan-updated", { detail: { planId } }));
               try {
                 const snapshot = await loadAgentPlan(planId);
                 updateLastAssistant((last) =>
@@ -705,7 +705,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
           });
           await saveConv(requestConvId, streamMessages, t("agent.new_conv"));
           finishRequest();
-          window.dispatchEvent(new CustomEvent("inknote:notes-changed"));
+          window.dispatchEvent(new CustomEvent("tlb:notes-changed"));
         } else if (evt.type === "error") {
           appendRequestError((evt.message as string) ?? t("errors.unknown"));
         }

@@ -333,7 +333,7 @@ impl GitStorage {
 
     fn make_signature(&self) -> Result<Signature<'_>> {
         self.repo.signature().or_else(|_| {
-            Signature::now("InkNote", "inknote@local").map_err(CapabilityError::Git)
+            Signature::now("Trilobite", "tlb@local").map_err(CapabilityError::Git)
         })
     }
 
@@ -940,7 +940,7 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let repo_dir = std::env::temp_dir().join(format!("inknote-git-history-{unique}"));
+        let repo_dir = std::env::temp_dir().join(format!("tlb-git-history-{unique}"));
         fs::create_dir_all(&repo_dir).unwrap();
         let repo_dir = repo_dir.canonicalize().unwrap();
 

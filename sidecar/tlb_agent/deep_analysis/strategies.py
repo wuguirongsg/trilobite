@@ -23,7 +23,7 @@ _EVIDENCE_MAX_ITEMS = 6
 _EVIDENCE_INJECTION_BUDGET = 6000
 
 
-_STAGE_SYSTEM_PROMPT = """你是 InkNote 的 Deep Analysis 子智能体，负责围绕给定目标形成可验证、可审计的分析，
+_STAGE_SYSTEM_PROMPT = """你是 Trilobite 的 Deep Analysis 子智能体，负责围绕给定目标形成可验证、可审计的分析，
 而不是复刻主 Agent 的普通聊天、计划管理或最终排版流程。
 只提交结构化结果，不输出隐藏思维链或连续内心独白。
 

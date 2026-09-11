@@ -12,8 +12,8 @@ import {
 /** Unified theme: light / dark / Vivid / glass / follow system / custom shell. */
 export type Theme = "light" | "dark" | "cyberpunk" | "glass" | "system" | "custom";
 
-const STORAGE_KEY = "inknote:theme";
-const LEGACY_SKIN_KEY = "inknote:appearance-skin";
+const STORAGE_KEY = "tlb:theme";
+const LEGACY_SKIN_KEY = "tlb:appearance-skin";
 
 function getSystemTheme(): "light" | "dark" {
   if (typeof window === "undefined") return "light";

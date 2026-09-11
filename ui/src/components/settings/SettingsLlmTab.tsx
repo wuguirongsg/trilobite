@@ -609,7 +609,7 @@ export function SettingsLlmTab() {
           max_output_tokens: generationOptions.maxOutputTokens,
           temperature: generationOptions.temperature,
         });
-        window.dispatchEvent(new Event("inknote:llm-config-changed"));
+        window.dispatchEvent(new Event("tlb:llm-config-changed"));
         setFeedback(online ? t("settings.llm.feedback_agent_switched") : t("settings.llm.feedback_agent_not_ready"));
       } else {
         setFeedback(t("settings.llm.feedback_saved"));

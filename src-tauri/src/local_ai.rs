@@ -467,10 +467,10 @@ fn base_url(port: u16) -> String {
 }
 
 fn model_alias(model_id: &str) -> String {
-    format!("inknote-{model_id}")
+    format!("tlb-{model_id}")
 }
 
-/// Gemma 3 GGUF 附带的模板只允许 user/model 交替。InkNote 的 Agent 会在首条
+/// Gemma 3 GGUF 附带的模板只允许 user/model 交替。Trilobite 的 Agent 会在首条
 /// 用户消息前附带系统提示和上下文，因此使用 llama.cpp 自带的通用 ChatML 模板，
 /// 以保留 OpenAI 兼容接口中的 system 消息。
 fn chat_template_override(model_id: &str) -> Option<&'static str> {
@@ -483,7 +483,7 @@ mod tests {
 
     #[test]
     fn model_alias_is_not_a_disk_path() {
-        assert_eq!(model_alias("demo-4b-q4"), "inknote-demo-4b-q4");
+        assert_eq!(model_alias("demo-4b-q4"), "tlb-demo-4b-q4");
     }
 
     #[test]

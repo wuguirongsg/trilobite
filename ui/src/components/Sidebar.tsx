@@ -116,15 +116,15 @@ export default function Sidebar() {
       resetVault();
       void loadDir("");
     };
-    window.addEventListener("inknote:vault-changed", onVaultChanged);
+    window.addEventListener("tlb:vault-changed", onVaultChanged);
 
     let unlisten: (() => void) | undefined;
-    listen("inknote:git-committed", () => { void refreshGitStatus(); })
+    listen("tlb:git-committed", () => { void refreshGitStatus(); })
       .then((fn) => { unlisten = fn; })
       .catch(console.error);
 
     return () => {
-      window.removeEventListener("inknote:vault-changed", onVaultChanged);
+      window.removeEventListener("tlb:vault-changed", onVaultChanged);
       unlisten?.();
     };
   }, [loadDir, refreshGitStatus, refreshRemoteStatus, resetVault]);

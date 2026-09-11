@@ -1,4 +1,4 @@
-"""InkNote Agent sidecar entry point.
+"""Trilobite Agent sidecar entry point.
 
 The Rust host passes ``TLB_PORT_FILE``. The sidecar binds an OS-assigned
 loopback port (``127.0.0.1:0``) itself, writes the actual port to that file,

@@ -218,7 +218,7 @@ def main() -> None:
             for chunk in iter(lambda: stream.read(1024 * 1024), b""):
                 value.update(chunk)
         return value.hexdigest()
-    artifacts = [{"id": chromium_metadata["id"], "kind": "chromium", "target": target, "version": version, "size_bytes": chromium_archive.stat().st_size, "sha256": digest(chromium_archive), "license_url": "https://playwright.dev/docs/browsers", "sources": [{"provider": "ink_note", "url": f"https://github.com/{args.repository}/releases/download/v{version}/{chromium_archive.name}"}], "archive": {"format": chromium_metadata["archive_format"], "entrypoint": chromium_metadata["entrypoint"]}}]
+    artifacts = [{"id": chromium_metadata["id"], "kind": "chromium", "target": target, "version": version, "size_bytes": chromium_archive.stat().st_size, "sha256": digest(chromium_archive), "license_url": "https://playwright.dev/docs/browsers", "sources": [{"provider": "tlb", "url": f"https://github.com/{args.repository}/releases/download/v{version}/{chromium_archive.name}"}], "archive": {"format": chromium_metadata["archive_format"], "entrypoint": chromium_metadata["entrypoint"]}}]
     artifacts.extend([llama_cpp_artifact(target), *local_model_artifacts()])
     unsigned = resources / "runtime-manifest.unsigned.json"
     unsigned.write_text(json.dumps({"schema_version": 1, "generated_at": "beta-bundled", "artifacts": artifacts}, indent=2) + "\n", encoding="utf-8")

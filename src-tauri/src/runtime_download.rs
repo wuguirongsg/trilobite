@@ -16,7 +16,7 @@ use tokio::sync::watch;
 use crate::runtime_manifest::{ArtifactSource, RuntimeArtifact};
 
 pub const DOWNLOAD_CANCELLED: &str = "下载已暂停，可继续下载";
-const DOWNLOAD_USER_AGENT: &str = concat!("InkNote/", env!("CARGO_PKG_VERSION"));
+const DOWNLOAD_USER_AGENT: &str = concat!("Trilobite/", env!("CARGO_PKG_VERSION"));
 const HASH_BUFFER_SIZE: usize = 1024 * 1024;
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -318,7 +318,7 @@ fn verification_receipt_path(path: &Path) -> PathBuf {
         .file_name()
         .and_then(|name| name.to_str())
         .unwrap_or("artifact");
-    path.with_file_name(format!(".{file_name}.inknote-verified.json"))
+    path.with_file_name(format!(".{file_name}.tlb-verified.json"))
 }
 
 fn modified_unix_millis(metadata: &std::fs::Metadata) -> Option<u128> {
@@ -354,7 +354,7 @@ mod tests {
     #[tokio::test]
     async fn accepts_existing_file_only_when_hash_matches() {
         let path =
-            std::env::temp_dir().join(format!("inknote-runtime-download-{}", uuid::Uuid::new_v4()));
+            std::env::temp_dir().join(format!("tlb-runtime-download-{}", uuid::Uuid::new_v4()));
         tokio::fs::write(&path, b"abc").await.expect("fixture");
         assert!(sha256_matches(&path, &artifact().sha256)
             .await
@@ -366,7 +366,7 @@ mod tests {
     #[tokio::test]
     async fn cached_verification_is_invalidated_when_file_changes() {
         let path = std::env::temp_dir().join(format!(
-            "inknote-runtime-verification-{}",
+            "tlb-runtime-verification-{}",
             uuid::Uuid::new_v4()
         ));
         let expected = format!("{:x}", Sha256::digest(b"abc"));

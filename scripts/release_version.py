@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Resolve one InkNote release version for every native build host.
+"""Resolve one Trilobite release version for every native build host.
 
 Resolution order:
 1. An explicit compatibility override.
@@ -25,7 +25,7 @@ def normalize_version(value: str, source: str) -> str:
         normalized = normalized[1:]
     if not VERSION_RE.fullmatch(normalized):
         raise ValueError(
-            f"invalid InkNote version from {source}: {value!r}; expected X.Y.Z or X.Y.Z-prerelease"
+            f"invalid Trilobite version from {source}: {value!r}; expected X.Y.Z or X.Y.Z-prerelease"
         )
     return normalized
 
@@ -49,9 +49,9 @@ def configured_version(root: Path = ROOT) -> str:
         config = json.loads(config_path.read_text(encoding="utf-8"))
         value = config["version"]
     except (OSError, KeyError, TypeError, json.JSONDecodeError) as error:
-        raise ValueError(f"cannot read InkNote version from {config_path}: {error}") from error
+        raise ValueError(f"cannot read Trilobite version from {config_path}: {error}") from error
     if not isinstance(value, str):
-        raise ValueError(f"InkNote version in {config_path} must be a string")
+        raise ValueError(f"Trilobite version in {config_path} must be a string")
     return normalize_version(value, str(config_path))
 
 

@@ -57,7 +57,7 @@ def archive_directory(source: Path, destination: Path, use_zip: bool) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", required=True, help="InkNote runtime version")
+    parser.add_argument("--version", required=True, help="Trilobite runtime version")
     parser.add_argument("--target", default=current_target())
     parser.add_argument("--output-dir", type=Path, default=ROOT / "dist" / "chromium")
     args = parser.parse_args()

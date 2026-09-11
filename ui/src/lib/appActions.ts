@@ -173,7 +173,7 @@ export function startAppActionBridge(): () => void {
   let unlisten: (() => void) | undefined;
   void import("@tauri-apps/api/event").then(({ listen }) => {
     if (stopped) return;
-    void listen<AppAction>("inknote:app-action", (event) => {
+    void listen<AppAction>("tlb:app-action", (event) => {
       void handleAction(event.payload, seen);
     }).then((fn) => {
       unlisten = fn;
