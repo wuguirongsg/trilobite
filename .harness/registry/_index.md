@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-11 11:57] DECISION 协作浏览器建议采用一等应用视图 + 持久浏览器会话 + 单一控制租约 + 可恢复人工接管，成熟后再插件化 → decisions/2026-09-11-shared-browser-workspace.md
+
 [2026-09-11 11:25] RELEASE v0.1.0 Runtime Foundation + Note 域退场 + tlb 重命名 → ../../docs/releases/v0.1.0.md
 
 [2026-09-11 11:01] DONE 全量重命名 inknote→tlb/Trilobite：Python 包 tlb_agent、TLB_ 环境变量、tlb-tauri crate/产物、UI 事件/协议/品牌；保留 .inknote 数据目录与 Keychain service → sessions/2026-09-11-1101.md
