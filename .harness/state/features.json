@@ -266,7 +266,7 @@
       "description": "项目材料/任务/结构/交付物的 note id 改为 workspace-relative 文件引用，含旧 note id 数据迁移",
       "acceptance": "项目页可绑定/打开工作区文件；旧 note id 记录迁移为文件路径且不丢数据；无 noteStore 绑定",
       "depends_on": [],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-app-file-router",
