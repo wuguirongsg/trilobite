@@ -110,10 +110,10 @@ def main() -> None:
     except ValueError as error:
         raise SystemExit(str(error)) from error
     assets_dir = args.assets_dir or ROOT / "dist" / "release" / f"v{version}"
-    signing_key = os.environ.get("INKNOTE_RUNTIME_MANIFEST_SIGNING_KEY_B64", "").strip()
-    public_key = os.environ.get("INKNOTE_RUNTIME_MANIFEST_PUBLIC_KEY_B64", "").strip()
+    signing_key = os.environ.get("TLB_RUNTIME_MANIFEST_SIGNING_KEY_B64", "").strip()
+    public_key = os.environ.get("TLB_RUNTIME_MANIFEST_PUBLIC_KEY_B64", "").strip()
     if not signing_key or not public_key:
-        raise SystemExit("INKNOTE_RUNTIME_MANIFEST_SIGNING_KEY_B64 and INKNOTE_RUNTIME_MANIFEST_PUBLIC_KEY_B64 are required")
+        raise SystemExit("TLB_RUNTIME_MANIFEST_SIGNING_KEY_B64 and TLB_RUNTIME_MANIFEST_PUBLIC_KEY_B64 are required")
 
     tag = f"v{version}"
     artifacts = []
@@ -155,7 +155,7 @@ def main() -> None:
     environment = os.environ.copy()
     try:
         subprocess.run(
-            ["cargo", "run", "-p", "inknote-tauri", "--bin", "sign_runtime_manifest", "--quiet", "--", str(unsigned_path), str(manifest_path)],
+            ["cargo", "run", "-p", "tlb-tauri", "--bin", "sign_runtime_manifest", "--quiet", "--", str(unsigned_path), str(manifest_path)],
             cwd=ROOT,
             env=environment,
             check=True,

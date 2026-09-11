@@ -1,5 +1,5 @@
 [project]
-name = "inknote-agent"
+name = "tlb-agent"
 version = "0.1.0"
 requires-python = ">=3.11"
 dependencies = [
@@ -45,4 +45,4 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["inknote_agent"]
+packages = ["tlb_agent"]

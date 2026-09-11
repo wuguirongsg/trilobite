@@ -1,4 +1,4 @@
-from inknote_agent.tools.image_generation import (
+from tlb_agent.tools.image_generation import (
     _aliyun_prepare_request,
     _aliyun_result_url,
 )

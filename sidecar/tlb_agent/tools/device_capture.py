@@ -1,0 +1,479 @@
+"""跨平台设备捕获工具：屏幕截图（带智能体窗口避让）、摄像头快照与视觉多模态分析。"""
+
+from __future__ import annotations
+
+import asyncio
+from abc import ABC, abstractmethod
+from datetime import datetime
+import os
+from pathlib import Path
+import shutil
+import sys
+
+from langchain_core.tools import tool
+
+from tlb_agent.core import host_client
+from tlb_agent.core.paths import data_root
+from tlb_agent.tools.vision import read_image
+
+
+# ── 1. 窗口可见性与避让控制 ──
+
+async def set_window_visibility(visible: bool) -> bool:
+    """控制 Trilobite 宿主主窗口的显示与隐藏。
+
+    优先通过 Rust Host API 发送请求；在非 Host 环境下（如独立运行测试或 macOS 脚本），
+    降级调用系统脚本。
+    """
+    try:
+        res = host_client.set_app_window_visibility(visible)
+        if isinstance(res, dict) and res.get("ok"):
+            return True
+    except Exception:
+        pass
+
+    # macOS 降级：通过 osascript 控制当前应用或 Trilobite 窗口
+    if sys.platform == "darwin":
+        val = "true" if visible else "false"
+        script = f'''
+        tell application "System Events"
+            set visible of (every process whose name contains "Trilobite") to {val}
+        end tell
+        '''
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                "osascript", "-e", script,
+                stdout=asyncio.subprocess.DEVNULL,
+                stderr=asyncio.subprocess.DEVNULL,
+            )
+            await asyncio.wait_for(proc.wait(), timeout=1.0)
+            return True
+        except Exception:
+            pass
+
+    return False
+
+
+# ── 2. 跨平台屏幕捕获驱动抽象 ──
+
+class ScreenCaptureBackend(ABC):
+    @abstractmethod
+    async def capture(self, output_path: Path) -> Path:
+        """捕获屏幕并保存至 output_path。"""
+        pass
+
+
+class MacOSScreenCapture(ScreenCaptureBackend):
+    async def capture(self, output_path: Path) -> Path:
+        # -x: 静音，-C: 捕获鼠标指针（保留用户焦点位置）
+        proc = await asyncio.create_subprocess_exec(
+            "screencapture", "-x", "-C", str(output_path),
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        _, stderr = await proc.communicate()
+        if proc.returncode != 0 or not output_path.exists():
+            err_msg = stderr.decode("utf-8", errors="replace").strip()
+            raise RuntimeError(
+                f"macOS 屏幕截图失败 (code {proc.returncode}): {err_msg or '请检查「系统设置 → 隐私与安全性 → 屏幕录制」是否已授权'}"
+            )
+        return output_path
+
+
+class WindowsScreenCapture(ScreenCaptureBackend):
+    async def capture(self, output_path: Path) -> Path:
+        try:
+            from PIL import ImageGrab
+            loop = asyncio.get_running_loop()
+            img = await loop.run_in_executor(None, lambda: ImageGrab.grab(all_screens=True))
+            await loop.run_in_executor(None, lambda: img.save(output_path, "PNG"))
+            return output_path
+        except ImportError:
+            raise RuntimeError("Windows 环境需要安装 Pillow 库以支持屏幕截图")
+        except Exception as e:
+            raise RuntimeError(f"Windows 屏幕截图失败: {e}")
+
+
+class LinuxScreenCapture(ScreenCaptureBackend):
+    async def capture(self, output_path: Path) -> Path:
+        is_wayland = "wayland" in os.environ.get("XDG_SESSION_TYPE", "").lower()
+        if is_wayland and shutil.which("grim"):
+            cmd = ["grim", str(output_path)]
+        elif shutil.which("scrot"):
+            cmd = ["scrot", str(output_path)]
+        elif shutil.which("import"):
+            cmd = ["import", "-window", "root", str(output_path)]
+        else:
+            try:
+                from PIL import ImageGrab
+                loop = asyncio.get_running_loop()
+                img = await loop.run_in_executor(None, ImageGrab.grab)
+                await loop.run_in_executor(None, lambda: img.save(output_path, "PNG"))
+                return output_path
+            except Exception:
+                raise RuntimeError("Linux 截图工具未就绪（请安装 grim 或 scrot，或在 X11 下安装 Pillow）")
+
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        _, stderr = await proc.communicate()
+        if proc.returncode != 0 or not output_path.exists():
+            err_msg = stderr.decode("utf-8", errors="replace").strip()
+            raise RuntimeError(f"Linux 截图命令执行失败: {err_msg}")
+        return output_path
+
+
+def get_screen_backend() -> ScreenCaptureBackend:
+    if sys.platform == "darwin":
+        return MacOSScreenCapture()
+    elif sys.platform == "win32":
+        return WindowsScreenCapture()
+    elif sys.platform.startswith("linux"):
+        return LinuxScreenCapture()
+    return WindowsScreenCapture()
+
+
+# ── 3. 跨平台摄像头捕获驱动抽象 ──
+
+async def _try_cv2_capture(output_path: Path, device_index: int) -> bool:
+    """尝试使用 OpenCV (cv2) 捕获摄像头单帧。"""
+    try:
+        import cv2  # type: ignore
+        loop = asyncio.get_running_loop()
+
+        def _read():
+            cap = cv2.VideoCapture(device_index)
+            if not cap.isOpened():
+                return False
+            # 丢弃前几帧以允许摄像头完成自动曝光/白平衡调整
+            for _ in range(5):
+                ret, frame = cap.read()
+            if not ret or frame is None:
+                cap.release()
+                return False
+            cv2.imwrite(str(output_path), frame)
+            cap.release()
+            return output_path.exists()
+
+        return await loop.run_in_executor(None, _read)
+    except Exception:
+        return False
+
+
+class CameraCaptureBackend(ABC):
+    @abstractmethod
+    async def capture(self, output_path: Path, device_index: int = 0) -> Path:
+        """捕获指定摄像头的单帧画面并保存至 output_path。"""
+        pass
+
+
+class MacOSCameraCapture(CameraCaptureBackend):
+    async def capture(self, output_path: Path, device_index: int = 0) -> Path:
+        # 1. 优先尝试 ffmpeg（结合 macOS AVFoundation 原生驱动）
+        if shutil.which("ffmpeg"):
+            cmd = [
+                "ffmpeg", "-hide_banner", "-loglevel", "warning", "-y",
+                "-f", "avfoundation",
+                "-framerate", "30",
+                "-video_size", "1280x720",
+                "-i", str(device_index),
+                "-frames:v", "1",
+                "-update", "1",
+                str(output_path),
+            ]
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            _, stderr = await proc.communicate()
+            if proc.returncode == 0 and output_path.exists():
+                return output_path
+            err_msg = stderr.decode("utf-8", errors="replace").strip()
+            if "Permission" in err_msg or "denied" in err_msg.lower():
+                raise RuntimeError(
+                    f"macOS 摄像头权限不足: {err_msg}。请在「系统设置 → 隐私与安全性 → 摄像头」中允许访问。"
+                )
+
+        # 2. 尝试 imagesnap (brew install imagesnap)
+        if shutil.which("imagesnap"):
+            cmd = ["imagesnap", "-w", "1.0", str(output_path)]
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            _, stderr = await proc.communicate()
+            if proc.returncode == 0 and output_path.exists():
+                return output_path
+
+        # 3. 尝试 Python cv2
+        if await _try_cv2_capture(output_path, device_index):
+            return output_path
+
+        raise RuntimeError(
+            "macOS 摄像头捕获工具未就绪。请确认系统已安装 ffmpeg 或 imagesnap（可通过 brew install ffmpeg 安装），"
+            "并检查「系统设置 → 隐私与安全性 → 摄像头」权限已开启。"
+        )
+
+
+class LinuxCameraCapture(CameraCaptureBackend):
+    async def capture(self, output_path: Path, device_index: int = 0) -> Path:
+        dev_path = f"/dev/video{device_index}"
+
+        # 1. 尝试 ffmpeg (v4l2)
+        if shutil.which("ffmpeg"):
+            cmd = [
+                "ffmpeg", "-hide_banner", "-loglevel", "warning", "-y",
+                "-f", "v4l2",
+                "-framerate", "30",
+                "-video_size", "1280x720",
+                "-i", dev_path,
+                "-frames:v", "1",
+                "-update", "1",
+                str(output_path),
+            ]
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            _, stderr = await proc.communicate()
+            if proc.returncode == 0 and output_path.exists():
+                return output_path
+
+        # 2. 尝试 fswebcam (sudo apt install fswebcam)
+        if shutil.which("fswebcam"):
+            cmd = ["fswebcam", "-d", dev_path, "-r", "1280x720", "--no-banner", str(output_path)]
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            _, stderr = await proc.communicate()
+            if proc.returncode == 0 and output_path.exists():
+                return output_path
+
+        # 3. 尝试 cv2
+        if await _try_cv2_capture(output_path, device_index):
+            return output_path
+
+        raise RuntimeError(
+            f"Linux 摄像头捕获工具未就绪或未找到设备「{dev_path}」。"
+            "请安装 ffmpeg 或 fswebcam（例如 sudo apt install ffmpeg 或 sudo apt install fswebcam），"
+            "并确认当前用户对 /dev/video* 具有访问权限（如加入 video 用户组）。"
+        )
+
+
+class WindowsCameraCapture(CameraCaptureBackend):
+    async def capture(self, output_path: Path, device_index: int = 0) -> Path:
+        # 1. 优先尝试 cv2
+        if await _try_cv2_capture(output_path, device_index):
+            return output_path
+
+        # 2. 尝试 ffmpeg (dshow)
+        if shutil.which("ffmpeg"):
+            cmd = [
+                "ffmpeg", "-hide_banner", "-loglevel", "warning", "-y",
+                "-f", "dshow",
+                "-i", f"video={device_index}",
+                "-frames:v", "1",
+                "-update", "1",
+                str(output_path),
+            ]
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            _, stderr = await proc.communicate()
+            if proc.returncode == 0 and output_path.exists():
+                return output_path
+
+        raise RuntimeError(
+            "Windows 摄像头捕获工具未就绪。推荐安装 ffmpeg 并加入 PATH 环境变量，"
+            "或在 Python 环境中安装 opencv-python，并确保系统「设置 → 隐私和安全性 → 相机」已允许应用访问。"
+        )
+
+
+def get_camera_backend() -> CameraCaptureBackend:
+    if sys.platform == "darwin":
+        return MacOSCameraCapture()
+    elif sys.platform == "win32":
+        return WindowsCameraCapture()
+    elif sys.platform.startswith("linux"):
+        return LinuxCameraCapture()
+    return MacOSCameraCapture()
+
+
+def _get_capture_dir() -> Path:
+    cache_dir = data_root() / "cache" / "captures"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    return cache_dir
+
+
+# ── 3. 智能体工具暴露 ──
+
+async def _do_screen_capture(target: str = "desktop") -> Path:
+    is_desktop = target.lower().strip() != "app"
+    capture_dir = _get_capture_dir()
+    filename = f"screen_{datetime.now().strftime('%Y%m%d_%H%M%S_%f')[:19]}.png"
+    output_path = capture_dir / filename
+
+    if is_desktop:
+        # 避让逻辑：短暂隐藏智能体窗口
+        await set_window_visibility(False)
+        # 等待 250ms 让操作系统合成器消除窗口
+        await asyncio.sleep(0.25)
+        try:
+            backend = get_screen_backend()
+            await backend.capture(output_path)
+        finally:
+            # 无论截图成功与否，恢复窗口
+            await set_window_visibility(True)
+    else:
+        # 直接截屏，保留自身窗口
+        backend = get_screen_backend()
+        await backend.capture(output_path)
+
+    return output_path
+
+
+def _run_coroutine_sync(coro):
+    import concurrent.futures
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        loop = None
+    if loop and loop.is_running():
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
+            return executor.submit(asyncio.run, coro).result()
+    return asyncio.run(coro)
+
+
+async def _async_capture_screen(target: str = "desktop") -> str:
+    try:
+        out_path = await _do_screen_capture(target=target)
+        return f"屏幕截图已保存: {out_path.as_posix()}"
+    except Exception as e:
+        return f"屏幕截图失败: {e}"
+
+
+def _sync_capture_screen(target: str = "desktop") -> str:
+    return _run_coroutine_sync(_async_capture_screen(target=target))
+
+
+from langchain_core.tools import StructuredTool
+
+capture_screen = StructuredTool.from_function(
+    func=_sync_capture_screen,
+    coroutine=_async_capture_screen,
+    name="capture_screen",
+    description="截取设备当前屏幕画面并保存为图片文件。\n\ntarget:\n  - \"desktop\": （默认）用于查看外部桌面、IDE、终端、浏览器或其他应用。自动将智能体窗口短暂隐藏避让后再截屏。\n  - \"app\": 用于查看智能体自身软件界面，不隐藏当前窗口。",
+)
+
+
+async def _async_inspect_screen(
+    prompt: str = "请详细分析当前屏幕上的活动窗口、文字、代码或报错信息。",
+    target: str = "desktop",
+) -> str:
+    try:
+        out_path = await _do_screen_capture(target=target)
+    except Exception as e:
+        return f"屏幕截图失败: {e}"
+
+    clean_prompt = prompt.strip() if prompt and prompt.strip() else "请详细分析当前屏幕上的活动窗口、文字、代码或报错信息。"
+    return await read_image.ainvoke({
+        "path": str(out_path),
+        "prompt": clean_prompt,
+    })
+
+
+def _sync_inspect_screen(
+    prompt: str = "请详细分析当前屏幕上的活动窗口、文字、代码或报错信息。",
+    target: str = "desktop",
+) -> str:
+    return _run_coroutine_sync(_async_inspect_screen(prompt=prompt, target=target))
+
+
+inspect_screen = StructuredTool.from_function(
+    func=_sync_inspect_screen,
+    coroutine=_async_inspect_screen,
+    name="inspect_screen",
+    description="截取设备屏幕画面，并自动使用 Vision 视觉模型进行多模态内容识别与分析。\n\nprompt: 指定希望视觉模型重点观察或提取的内容（例如“提取终端里的报错日志”、“检查右侧网页布局”）。\ntarget:\n  - \"desktop\": （默认）用于查看外部桌面、IDE、终端、浏览器或其他应用。自动将智能体窗口短暂隐藏避让后再截屏。\n  - \"app\": 用于查看智能体自身软件界面，不隐藏当前窗口。",
+)
+
+
+async def _do_camera_capture(device_index: int = 0) -> Path:
+    capture_dir = _get_capture_dir()
+    filename = f"camera_{datetime.now().strftime('%Y%m%d_%H%M%S_%f')[:19]}.jpg"
+    output_path = capture_dir / filename
+    backend = get_camera_backend()
+    await backend.capture(output_path, device_index=device_index)
+    return output_path
+
+
+async def _async_capture_camera(device_index: int = 0) -> str:
+    try:
+        out_path = await _do_camera_capture(device_index=device_index)
+        return f"摄像头照片已保存: {out_path.as_posix()}"
+    except Exception as e:
+        return f"摄像头拍摄失败: {e}"
+
+
+def _sync_capture_camera(device_index: int = 0) -> str:
+    return _run_coroutine_sync(_async_capture_camera(device_index=device_index))
+
+
+capture_camera = StructuredTool.from_function(
+    func=_sync_capture_camera,
+    coroutine=_async_capture_camera,
+    name="capture_camera",
+    description=(
+        "调用当前设备的物理摄像头拍摄单张照片并保存为图片文件。\n\n"
+        "device_index: 可选。摄像头设备序号，默认 0（前置/主摄）。若有多摄或外接 USB 摄像头可指定 1、2 等。"
+    ),
+)
+
+
+async def _async_inspect_camera(
+    prompt: str = "请详细描述当前摄像头拍摄到的画面内容，包括人物动作、手持物体、环境与关键细节。",
+    device_index: int = 0,
+) -> str:
+    try:
+        out_path = await _do_camera_capture(device_index=device_index)
+    except Exception as e:
+        return f"摄像头拍摄失败: {e}"
+
+    clean_prompt = (
+        prompt.strip()
+        if prompt and prompt.strip()
+        else "请详细描述当前摄像头拍摄到的画面内容，包括人物动作、手持物体、环境与关键细节。"
+    )
+    return await read_image.ainvoke({
+        "path": str(out_path),
+        "prompt": clean_prompt,
+    })
+
+
+def _sync_inspect_camera(
+    prompt: str = "请详细描述当前摄像头拍摄到的画面内容，包括人物动作、手持物体、环境与关键细节。",
+    device_index: int = 0,
+) -> str:
+    return _run_coroutine_sync(
+        _async_inspect_camera(prompt=prompt, device_index=device_index)
+    )
+
+
+inspect_camera = StructuredTool.from_function(
+    func=_sync_inspect_camera,
+    coroutine=_async_inspect_camera,
+    name="inspect_camera",
+    description=(
+        "调用当前设备的物理摄像头拍摄画面，并自动使用 Vision 视觉模型进行多模态内容识别与分析。\n\n"
+        "prompt: 可选。指定希望视觉模型重点观察或提取的内容（例如“分析画面中手持的书本内容”、“检查白板上的手写文字”）。\n"
+        "device_index: 可选。摄像头设备序号，默认 0（主摄）。"
+    ),
+)

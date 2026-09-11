@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from inknote_agent.memory.tool_execution import ToolExecutionLedger, classify_tool_result
+from tlb_agent.memory.tool_execution import ToolExecutionLedger, classify_tool_result
 
 
 def test_classifies_explicit_tool_failures_and_denials() -> None:

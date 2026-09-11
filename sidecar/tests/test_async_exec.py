@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 
-from inknote_agent.tools import async_exec as async_mod
+from tlb_agent.tools import async_exec as async_mod
 
 
 def _clean():

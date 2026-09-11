@@ -3,8 +3,8 @@ import pytest
 
 from langchain_core.messages import AIMessage
 
-from inknote_agent.deep_analysis.executor import DeepAnalysisExecutor
-from inknote_agent.deep_analysis.lenses import (
+from tlb_agent.deep_analysis.executor import DeepAnalysisExecutor
+from tlb_agent.deep_analysis.lenses import (
     CompositionError,
     CompositionValidator,
     Compositor,
@@ -14,17 +14,17 @@ from inknote_agent.deep_analysis.lenses import (
     validate_premortem_output,
     validate_steelman_output,
 )
-from inknote_agent.deep_analysis.method_guides import (
+from tlb_agent.deep_analysis.method_guides import (
     CRITICAL_THINKING,
     FIRST_PRINCIPLES,
     SYSTEMS_THINKING,
 )
-from inknote_agent.deep_analysis.method_registry import (
+from tlb_agent.deep_analysis.method_registry import (
     CRITICAL_THINKING_SPEC,
     FIRST_PRINCIPLES_SPEC,
     SYSTEMS_THINKING_SPEC,
 )
-from inknote_agent.deep_analysis.models import (
+from tlb_agent.deep_analysis.models import (
     AnalysisPlan,
     AnalysisStrategy,
     CriticalThinkingArtifact,
@@ -35,7 +35,7 @@ from inknote_agent.deep_analysis.models import (
     StageExitCondition,
     SteelmanLensOutput,
 )
-from inknote_agent.deep_analysis.validators import (
+from tlb_agent.deep_analysis.validators import (
     validate_critical_thinking_artifact,
     validate_first_principles_artifact,
     validate_systems_artifact,

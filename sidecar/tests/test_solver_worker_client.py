@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sys
 
-from inknote_agent import solver_worker_client as client
+from tlb_agent import solver_worker_client as client
 
 
 def test_development_uses_python_worker(monkeypatch):
@@ -15,5 +15,5 @@ def test_development_uses_python_worker(monkeypatch):
     assert command.args == (
         sys.executable,
         "-m",
-        "inknote_agent.tools.sandbox_worker",
+        "tlb_agent.tools.sandbox_worker",
     )

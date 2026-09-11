@@ -3,11 +3,11 @@ import asyncio
 
 from langchain_core.messages import AIMessage
 
-from inknote_agent.deep_analysis.executor import DeepAnalysisExecutor
-from inknote_agent.deep_analysis.method_guides import FIRST_PRINCIPLES
-from inknote_agent.deep_analysis.method_registry import FIRST_PRINCIPLES_SPEC
-from inknote_agent.deep_analysis.models import AnalysisPlan, FirstPrinciplesArtifact
-from inknote_agent.deep_analysis.validators import (
+from tlb_agent.deep_analysis.executor import DeepAnalysisExecutor
+from tlb_agent.deep_analysis.method_guides import FIRST_PRINCIPLES
+from tlb_agent.deep_analysis.method_registry import FIRST_PRINCIPLES_SPEC
+from tlb_agent.deep_analysis.models import AnalysisPlan, FirstPrinciplesArtifact
+from tlb_agent.deep_analysis.validators import (
     ArtifactValidationError,
     validate_analysis_plan,
     validate_first_principles_artifact,

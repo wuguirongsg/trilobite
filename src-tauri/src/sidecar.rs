@@ -263,16 +263,16 @@ fn bundled_sidecar_command(resource_dir: &std::path::Path) -> Result<Command, St
 fn key_to_env_var(key_name: &str) -> Option<&'static str> {
     if let Some(name) = key_name.strip_prefix("search_") {
         return match name {
-            "tavily" => Some("INKNOTE_TAVILY_API_KEY"),
-            "serper" => Some("INKNOTE_SERPER_API_KEY"),
-            "google" => Some("INKNOTE_GOOGLE_API_KEY"),
-            "bing" => Some("INKNOTE_BING_API_KEY"),
-            "github" => Some("INKNOTE_GITHUB_TOKEN"),
-            "nasa" => Some("INKNOTE_NASA_API_KEY"),
-            "openalex" => Some("INKNOTE_OPENALEX_API_KEY"),
-            "unsplash" => Some("INKNOTE_UNSPLASH_API_KEY"),
-            "pexels" => Some("INKNOTE_PEXELS_API_KEY"),
-            "pixabay" => Some("INKNOTE_PIXABAY_API_KEY"),
+            "tavily" => Some("TLB_TAVILY_API_KEY"),
+            "serper" => Some("TLB_SERPER_API_KEY"),
+            "google" => Some("TLB_GOOGLE_API_KEY"),
+            "bing" => Some("TLB_BING_API_KEY"),
+            "github" => Some("TLB_GITHUB_TOKEN"),
+            "nasa" => Some("TLB_NASA_API_KEY"),
+            "openalex" => Some("TLB_OPENALEX_API_KEY"),
+            "unsplash" => Some("TLB_UNSPLASH_API_KEY"),
+            "pexels" => Some("TLB_PEXELS_API_KEY"),
+            "pixabay" => Some("TLB_PIXABAY_API_KEY"),
             _ => None,
         };
     }
@@ -369,52 +369,52 @@ pub async fn spawn_sidecar(
         cmd.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
     }
 
-    cmd.env("INKNOTE_PORT_FILE", &port_file)
-        .env("INKNOTE_PARENT_PID", std::process::id().to_string())
-        .env("INKNOTE_HOST_PORT", host_port.to_string())
-        .env("INKNOTE_HOST_TOKEN", host_token)
-        .env("INKNOTE_LLM_PROVIDER", provider)
-        .env("INKNOTE_LLM_MODEL", model)
-        .env("INKNOTE_LLM_BASE_URL", base_url.unwrap_or(""))
-        .env("INKNOTE_API_KEY", api_key.unwrap_or(""))
-        .env("INKNOTE_VAULT_PATH", vault_path)
-        .env("INKNOTE_APP_DATA_DIR", app_data_dir)
-        .env("INKNOTE_PROJECT_ID", project_id)
+    cmd.env("TLB_PORT_FILE", &port_file)
+        .env("TLB_PARENT_PID", std::process::id().to_string())
+        .env("TLB_HOST_PORT", host_port.to_string())
+        .env("TLB_HOST_TOKEN", host_token)
+        .env("TLB_LLM_PROVIDER", provider)
+        .env("TLB_LLM_MODEL", model)
+        .env("TLB_LLM_BASE_URL", base_url.unwrap_or(""))
+        .env("TLB_API_KEY", api_key.unwrap_or(""))
+        .env("TLB_VAULT_PATH", vault_path)
+        .env("TLB_APP_DATA_DIR", app_data_dir)
+        .env("TLB_PROJECT_ID", project_id)
         .env("PYTHONNOUSERSITE", "1")
         .env("PYTHONDONTWRITEBYTECODE", "1")
-        .env("INKNOTE_IMAGE_PROVIDER", image_provider)
-        .env("INKNOTE_IMAGE_MODEL", image_model)
-        .env("INKNOTE_IMAGE_BASE_URL", image_base_url.unwrap_or(""))
-        .env("INKNOTE_IMAGE_API_KEY", image_api_key.unwrap_or(""))
-        .env("INKNOTE_IMAGE_SIZE", image_size)
-        .env("INKNOTE_IMAGE_QUALITY", image_quality)
+        .env("TLB_IMAGE_PROVIDER", image_provider)
+        .env("TLB_IMAGE_MODEL", image_model)
+        .env("TLB_IMAGE_BASE_URL", image_base_url.unwrap_or(""))
+        .env("TLB_IMAGE_API_KEY", image_api_key.unwrap_or(""))
+        .env("TLB_IMAGE_SIZE", image_size)
+        .env("TLB_IMAGE_QUALITY", image_quality)
         .env(
-            "INKNOTE_VISION_ENABLED",
+            "TLB_VISION_ENABLED",
             if vision_enabled { "true" } else { "false" },
         )
-        .env("INKNOTE_VISION_PROVIDER", vision_provider)
-        .env("INKNOTE_VISION_MODEL", vision_model)
-        .env("INKNOTE_VISION_BASE_URL", vision_base_url.unwrap_or(""))
-        .env("INKNOTE_VISION_API_KEY", vision_api_key.unwrap_or(""))
+        .env("TLB_VISION_PROVIDER", vision_provider)
+        .env("TLB_VISION_MODEL", vision_model)
+        .env("TLB_VISION_BASE_URL", vision_base_url.unwrap_or(""))
+        .env("TLB_VISION_API_KEY", vision_api_key.unwrap_or(""))
         .env(
-            "INKNOTE_SCIENCE_ENABLED",
+            "TLB_SCIENCE_ENABLED",
             if science_enabled { "true" } else { "false" },
         )
         .env(
-            "INKNOTE_SOLVERS_ENABLED",
+            "TLB_SOLVERS_ENABLED",
             if solvers_enabled { "true" } else { "false" },
         )
-        .env("INKNOTE_MAX_TOOL_ROUNDS", max_tool_rounds.to_string())
+        .env("TLB_MAX_TOOL_ROUNDS", max_tool_rounds.to_string())
         .env(
-            "INKNOTE_REFLECTION_BEFORE_SAVE",
+            "TLB_REFLECTION_BEFORE_SAVE",
             if reflection_before_save {
                 "true"
             } else {
                 "false"
             },
         )
-        .env("INKNOTE_SEARCH_ENGINE", search_engine)
-        .env("INKNOTE_GOOGLE_CSE_ID", google_cse_id)
+        .env("TLB_SEARCH_ENGINE", search_engine)
+        .env("TLB_GOOGLE_CSE_ID", google_cse_id)
         .env("PATH", sidecar_path())
         .kill_on_drop(true);
     #[cfg(unix)]
@@ -425,7 +425,7 @@ pub async fn spawn_sidecar(
         cmd.env("PLAYWRIGHT_BROWSERS_PATH", browser_dir);
     }
     cmd.env(
-        "INKNOTE_COMPONENTS_ROOT",
+        "TLB_COMPONENTS_ROOT",
         std::path::Path::new(app_data_dir).join("components"),
     );
     apply_all_api_keys(&mut cmd, all_keys);

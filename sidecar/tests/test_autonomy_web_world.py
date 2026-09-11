@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from inknote_agent.autonomy.reflex import ReflexConfig
-from inknote_agent.autonomy.runtime import AutonomyRuntime
-from inknote_agent.autonomy.sensors.web_world import WebWorldSensor, parse_feed_items
-from inknote_agent.autonomy.situation import compile_situation
+from tlb_agent.autonomy.reflex import ReflexConfig
+from tlb_agent.autonomy.runtime import AutonomyRuntime
+from tlb_agent.autonomy.sensors.web_world import WebWorldSensor, parse_feed_items
+from tlb_agent.autonomy.situation import compile_situation
 
 _RSS = """
 <rss version="2.0"><channel>

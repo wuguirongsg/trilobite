@@ -2,8 +2,8 @@ import asyncio
 
 from langchain_core.messages import AIMessage
 
-from inknote_agent.deep_analysis.models import AnalysisPlan
-from inknote_agent.deep_analysis.planner import DeepAnalysisPlanner
+from tlb_agent.deep_analysis.models import AnalysisPlan
+from tlb_agent.deep_analysis.planner import DeepAnalysisPlanner
 
 
 def _valid_plan(prefix: str = "scope") -> dict:

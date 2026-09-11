@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from inknote_agent.memory.task_completion_reflect import review_task_completion
-from inknote_agent.memory.tool_execution import ToolExecutionLedger
+from tlb_agent.memory.task_completion_reflect import review_task_completion
+from tlb_agent.memory.tool_execution import ToolExecutionLedger
 
 
 def test_disabled_always_ok() -> None:

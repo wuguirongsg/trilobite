@@ -1,8 +1,8 @@
 import pytest
 from pydantic import ValidationError
 
-from inknote_agent.core import app_control as contract
-from inknote_agent.core import host_client
+from tlb_agent.core import app_control as contract
+from tlb_agent.core import host_client
 
 
 def _action(**overrides):

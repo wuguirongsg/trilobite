@@ -4,7 +4,7 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 from pydantic import BaseModel, Field
 
-from inknote_agent.deep_analysis.structured_output import (
+from tlb_agent.deep_analysis.structured_output import (
     StructuredOutputCapabilities,
     StructuredOutputError,
     invoke_structured_compat,
@@ -211,7 +211,7 @@ def test_unsupported_tool_calling_is_cached_for_later_steps() -> None:
 def test_invoke_bound_with_thought_streams_reasoning_deltas() -> None:
     from langchain_core.messages import AIMessageChunk
 
-    from inknote_agent.deep_analysis.structured_output import invoke_bound_with_thought
+    from tlb_agent.deep_analysis.structured_output import invoke_bound_with_thought
 
     class _StreamBound:
         async def astream(self, _messages):
@@ -235,7 +235,7 @@ def test_invoke_bound_with_thought_streams_reasoning_deltas() -> None:
 def test_invoke_bound_with_thought_stalled_stream_falls_back_to_ainvoke() -> None:
     from langchain_core.messages import AIMessage, AIMessageChunk
 
-    from inknote_agent.deep_analysis.structured_output import invoke_bound_with_thought
+    from tlb_agent.deep_analysis.structured_output import invoke_bound_with_thought
 
     class _StalledStreamBound:
         def __init__(self):
@@ -272,7 +272,7 @@ def test_invoke_bound_with_thought_stalled_stream_raises_when_budget_low() -> No
     import pytest
     from langchain_core.messages import AIMessageChunk
 
-    from inknote_agent.deep_analysis.structured_output import invoke_bound_with_thought
+    from tlb_agent.deep_analysis.structured_output import invoke_bound_with_thought
 
     class _StalledStreamBound:
         async def astream(self, _messages):

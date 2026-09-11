@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
-from inknote_agent.tools.academic import (
+from tlb_agent.tools.academic import (
     _normalize_openalex_sort,
     search_openalex,
     search_semantic_scholar,

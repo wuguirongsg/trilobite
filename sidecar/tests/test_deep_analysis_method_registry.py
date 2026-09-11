@@ -1,4 +1,4 @@
-from inknote_agent.deep_analysis.method_registry import (
+from tlb_agent.deep_analysis.method_registry import (
     FIRST_PRINCIPLES_SPEC,
     METHOD_REGISTRY,
     SYSTEMS_THINKING_SPEC,

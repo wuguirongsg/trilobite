@@ -1,0 +1,525 @@
+"""Python sidecar → Rust host API 客户端（单写入者落盘通道）。"""
+
+from __future__ import annotations
+
+import base64
+from typing import Any
+
+import requests
+
+from tlb_agent.core.settings import AgentSettings
+
+
+def _host_port() -> int:
+    port = AgentSettings().tlb_host_port
+    if not port:
+        raise ValueError("Rust host API 未就绪（TLB_HOST_PORT 未设置）")
+    return port
+
+
+def _host_headers() -> dict[str, str]:
+    token = AgentSettings().tlb_host_token.strip()
+    if not token:
+        raise ValueError("Rust host API token 未就绪（TLB_HOST_TOKEN 未设置）")
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _post(path: str, payload: dict[str, Any], *, timeout: float = 30) -> dict[str, Any]:
+    port = _host_port()
+    response = requests.post(
+        f"http://127.0.0.1:{port}{path}",
+        json=payload,
+        headers=_host_headers(),
+        timeout=timeout,
+    )
+    if response.status_code >= 400:
+        detail = response.text[:500]
+        raise RuntimeError(f"Rust 落盘失败 HTTP {response.status_code}: {detail}")
+    data = response.json()
+    if not isinstance(data, dict):
+        raise RuntimeError("Rust 落盘响应格式错误")
+    return data
+
+
+def write_workspace_file(*, path: str, content: str) -> dict[str, Any]:
+    """通过 Rust /workspace/write 新建或覆盖 Vault 文本文件。"""
+    return _post("/workspace/write", {"path": path, "content": content})
+
+
+def save_asset(
+    image_bytes: bytes,
+    mime_type: str,
+    *,
+    original_name: str = "",
+    folder: str = "",
+) -> dict[str, str]:
+    """通过 Rust 保存 vault 图片资源。"""
+    payload: dict[str, Any] = {
+        "bytes_b64": base64.b64encode(image_bytes).decode("ascii"),
+        "mime_type": mime_type,
+    }
+    if original_name:
+        payload["original_name"] = original_name
+    if folder:
+        payload["folder"] = folder
+    data = _post("/draft/asset", payload, timeout=60)
+    return {
+        "relative_path": str(data["relative_path"]),
+        "markdown_path": str(data["markdown_path"]),
+        "absolute_path": str(data["absolute_path"]),
+    }
+
+
+def _send(
+    method: str,
+    path: str,
+    payload: dict[str, Any] | None = None,
+    *,
+    timeout: float = 30,
+) -> tuple[int, Any]:
+    port = _host_port()
+    url = f"http://127.0.0.1:{port}{path}"
+    if method == "GET":
+        response = requests.get(url, headers=_host_headers(), timeout=timeout)
+    elif method == "POST":
+        response = requests.post(
+            url,
+            json=payload,
+            headers=_host_headers(),
+            timeout=timeout,
+        )
+    else:
+        raise ValueError(f"unsupported host method: {method}")
+    try:
+        data = response.json()
+    except ValueError:
+        data = response.text[:500]
+    return response.status_code, data
+
+
+def _get(path: str, *, timeout: float = 30) -> Any:
+    status, data = _send("GET", path, timeout=timeout)
+    if status >= 400:
+        raise RuntimeError(f"Rust host GET 失败 HTTP {status}: {data}")
+    return data
+
+
+def get_app_state() -> dict[str, Any]:
+    """读取 Host 脱敏应用状态。拒绝响应中的未知/敏感字段。"""
+    from tlb_agent.core.app_control import AppStateSnapshot
+
+    data = _get("/app/state")
+    if not isinstance(data, dict):
+        raise RuntimeError("app state 响应格式错误")
+    return AppStateSnapshot.model_validate(data).model_dump(by_alias=True)
+
+
+def get_app_config() -> dict[str, Any]:
+    """读取 Host 脱敏应用配置（大模型、Git、搜索引擎、环境及扩展开关）。拒绝未授权/敏感信息。"""
+    from tlb_agent.core.app_control import AppConfigSnapshot
+
+    data = _get("/app/config")
+    if not isinstance(data, dict):
+        raise RuntimeError("app config 响应格式错误")
+    return AppConfigSnapshot.model_validate(data).model_dump(by_alias=True)
+
+
+def submit_app_action(action: dict[str, Any]) -> dict[str, Any]:
+    """提交 AppAction。HTTP 400 仍返回结构化回执，不把入队当成完成。"""
+    from tlb_agent.core.app_control import AppAction, AppActionReceipt
+
+    payload = AppAction.model_validate(action).model_dump(by_alias=True, exclude_none=True)
+    status, data = _send("POST", "/app/actions", payload)
+    if not isinstance(data, dict):
+        raise RuntimeError(f"app action 响应格式错误 HTTP {status}: {data}")
+    if status >= 500:
+        raise RuntimeError(f"Rust host POST /app/actions 失败 HTTP {status}")
+    return AppActionReceipt.model_validate(data).model_dump(by_alias=True, exclude_none=True)
+
+
+def get_app_action(action_id: str) -> dict[str, Any]:
+    """按 id 查询结构化回执。accepted 表示仍在等待 UI 确认。"""
+    from tlb_agent.core.app_control import AppActionReceipt
+
+    data = _get(f"/app/actions/{action_id}")
+    if not isinstance(data, dict):
+        raise RuntimeError("app action receipt 响应格式错误")
+    return AppActionReceipt.model_validate(data).model_dump(by_alias=True, exclude_none=True)
+
+
+def get_conversation_project_scope(session_id: str) -> dict[str, Any]:
+    data = _get(f"/conversations/{session_id}/project-scope")
+    if not isinstance(data, dict):
+        raise RuntimeError("project-scope 响应格式错误")
+    return data
+
+
+def get_project_snapshot(project_id: str, session_id: str) -> dict[str, Any]:
+    from urllib.parse import quote
+
+    data = _get(
+        f"/projects/{quote(project_id, safe='')}/snapshot?session_id={quote(session_id, safe='')}"
+    )
+    if not isinstance(data, dict):
+        raise RuntimeError("project snapshot 响应格式错误")
+    return data
+
+
+def get_material_content(
+    project_id: str,
+    material_id: str,
+    session_id: str,
+    *,
+    page: int | None = None,
+    max_chars: int | None = None,
+) -> dict[str, Any]:
+    from urllib.parse import quote, urlencode
+
+    query: dict[str, Any] = {"session_id": session_id}
+    if page is not None:
+        query["page"] = page
+    if max_chars is not None:
+        query["max_chars"] = max_chars
+    path = (
+        f"/projects/{quote(project_id, safe='')}/materials/"
+        f"{quote(material_id, safe='')}/content?{urlencode(query)}"
+    )
+    data = _get(path)
+    if not isinstance(data, dict):
+        raise RuntimeError("material content 响应格式错误")
+    return data
+
+
+def get_whiteboard_flow(
+    project_id: str,
+    whiteboard_id: str,
+    session_id: str,
+) -> dict[str, Any]:
+    from urllib.parse import quote
+
+    data = _get(
+        f"/projects/{quote(project_id, safe='')}/whiteboards/"
+        f"{quote(whiteboard_id, safe='')}/flow?session_id={quote(session_id, safe='')}"
+    )
+    if not isinstance(data, dict):
+        raise RuntimeError("whiteboard flow 响应格式错误")
+    return data
+
+
+def get_focus_item_content(
+    project_id: str,
+    kind: str,
+    item_id: str,
+    session_id: str,
+) -> dict[str, Any]:
+    from urllib.parse import quote
+
+    data = _get(
+        f"/projects/{quote(project_id, safe='')}/items/"
+        f"{quote(kind, safe='')}/{quote(item_id, safe='')}"
+        f"?session_id={quote(session_id, safe='')}"
+    )
+    if not isinstance(data, dict):
+        raise RuntimeError("focus item 响应格式错误")
+    return data
+
+
+def add_structure_nodes(
+    project_id: str,
+    session_id: str,
+    *,
+    nodes: list[dict[str, Any]],
+    plan_run_id: str | None = None,
+) -> dict[str, Any]:
+    from urllib.parse import quote
+
+    return _post(
+        f"/projects/{quote(project_id, safe='')}/structure-nodes",
+        {
+            "nodes": nodes,
+            "sessionId": session_id,
+            "planRunId": plan_run_id,
+        },
+    )
+
+
+def add_requirements(
+    project_id: str,
+    session_id: str,
+    *,
+    requirements: list[dict[str, Any]],
+) -> dict[str, Any]:
+    from urllib.parse import quote
+
+    return _post(
+        f"/projects/{quote(project_id, safe='')}/requirements",
+        {
+            "requirements": requirements,
+            "sessionId": session_id,
+        },
+    )
+
+
+def create_project_tasks(
+    project_id: str,
+    session_id: str,
+    *,
+    tasks: list[dict[str, Any]],
+) -> dict[str, Any]:
+    from urllib.parse import quote
+
+    return _post(
+        f"/projects/{quote(project_id, safe='')}/tasks",
+        {
+            "tasks": tasks,
+            "sessionId": session_id,
+        },
+    )
+
+
+def update_project_overview(
+    project_id: str,
+    session_id: str,
+    *,
+    title: str | None = None,
+    kind: str | None = None,
+    goal: str | None = None,
+    audience: str | None = None,
+    target_scale: str | None = None,
+    deadline: str | None = None,
+    description: str | None = None,
+    stage: str | None = None,
+    status: str | None = None,
+) -> dict[str, Any]:
+    from urllib.parse import quote
+
+    payload: dict[str, Any] = {"sessionId": session_id}
+    if title is not None:
+        payload["title"] = title
+    if kind is not None:
+        payload["kind"] = kind
+    if goal is not None:
+        payload["goal"] = goal
+    if audience is not None:
+        payload["audience"] = audience
+    if target_scale is not None:
+        payload["targetScale"] = target_scale
+    if deadline is not None:
+        payload["deadline"] = deadline
+    if description is not None:
+        payload["description"] = description
+    if stage is not None:
+        payload["stage"] = stage
+    if status is not None:
+        payload["status"] = status
+
+    return _post(
+        f"/projects/{quote(project_id, safe='')}/overview",
+        payload,
+    )
+
+
+def create_context_candidate(
+    project_id: str,
+    session_id: str,
+    *,
+    type_key: str,
+    title: str,
+    content: str = "",
+    tags: list[str] | None = None,
+    linked_node_ids: list[str] | None = None,
+    source_material_ids: list[str] | None = None,
+    idempotency_key: str,
+    plan_run_id: str | None = None,
+) -> dict[str, Any]:
+    from urllib.parse import quote
+
+    return _post(
+        f"/projects/{quote(project_id, safe='')}/context-candidates",
+        {
+            "typeKey": type_key,
+            "title": title,
+            "content": content,
+            "tags": tags or [],
+            "linkedNodeIds": linked_node_ids or [],
+            "sourceMaterialIds": source_material_ids or [],
+            "idempotencyKey": idempotency_key,
+            "sessionId": session_id,
+            "planRunId": plan_run_id,
+        },
+    )
+
+
+def create_change_proposal(
+    project_id: str,
+    session_id: str,
+    *,
+    operations: list[dict[str, Any]],
+    reason: str,
+    idempotency_key: str,
+    plan_run_id: str | None = None,
+    evidence_refs: list[str] | None = None,
+) -> dict[str, Any]:
+    from urllib.parse import quote
+
+    return _post(
+        f"/projects/{quote(project_id, safe='')}/change-proposals",
+        {
+            "operations": operations,
+            "reason": reason,
+            "idempotencyKey": idempotency_key,
+            "sessionId": session_id,
+            "planRunId": plan_run_id,
+            "evidenceRefs": evidence_refs or [],
+        },
+    )
+
+
+def get_change_proposal_status(
+    project_id: str,
+    session_id: str,
+    proposal_ids: list[str] | None = None,
+) -> list[dict[str, Any]]:
+    from urllib.parse import quote, urlencode
+
+    query: dict[str, Any] = {"session_id": session_id}
+    if proposal_ids:
+        query["ids"] = ",".join(proposal_ids)
+    path = (
+        f"/projects/{quote(project_id, safe='')}/change-proposals/status"
+        f"?{urlencode(query)}"
+    )
+    data = _get(path)
+    if not isinstance(data, list):
+        raise RuntimeError("proposal status 响应格式错误")
+    return data
+
+
+def update_assigned_task_status(
+    project_id: str,
+    task_id: str,
+    session_id: str,
+    *,
+    status: str,
+    reason: str = "",
+    plan_run_id: str | None = None,
+) -> dict[str, Any]:
+    from urllib.parse import quote
+
+    return _post(
+        f"/projects/{quote(project_id, safe='')}/tasks/"
+        f"{quote(task_id, safe='')}/status",
+        {
+            "sessionId": session_id,
+            "status": status,
+            "reason": reason,
+            "planRunId": plan_run_id,
+        },
+    )
+
+
+def list_databases() -> list[dict[str, Any]]:
+    data = _get("/databases")
+    if not isinstance(data, list):
+        raise RuntimeError("databases 列表格式错误")
+    return data
+
+
+def get_database_schema(db_id: str) -> list[dict[str, Any]]:
+    data = _get(f"/databases/{db_id}/schema")
+    if not isinstance(data, list):
+        raise RuntimeError("schema 格式错误")
+    return data
+
+
+def query_database(db_id: str, sql: str) -> dict[str, Any]:
+    return _post("/databases/query", {"db_id": db_id, "sql": sql})
+
+
+def create_database(name: str) -> dict[str, Any]:
+    return _post("/databases", {"name": name})
+
+
+def create_table(
+    db_id: str,
+    table_name: str,
+    columns: list[dict[str, Any]],
+    description: str = "",
+) -> dict[str, Any]:
+    return _post(
+        "/databases/tables",
+        {
+            "db_id": db_id,
+            "table_name": table_name,
+            "description": description or None,
+            "columns": columns,
+        },
+    )
+
+
+def grant_table_write(session_id: str, db_id: str, table_name: str) -> None:
+    _post(
+        "/databases/grant",
+        {
+            "session_id": session_id,
+            "db_id": db_id,
+            "table_name": table_name,
+        },
+    )
+
+
+def insert_rows(
+    db_id: str,
+    table_name: str,
+    rows: list[dict[str, Any]],
+    session_id: str,
+) -> dict[str, Any]:
+    return _post(
+        "/databases/rows/insert",
+        {
+            "db_id": db_id,
+            "table_name": table_name,
+            "session_id": session_id,
+            "rows": rows,
+        },
+    )
+
+
+def update_rows(
+    db_id: str,
+    table_name: str,
+    updates: list[dict[str, Any]],
+    session_id: str,
+) -> dict[str, Any]:
+    return _post(
+        "/databases/rows/update",
+        {
+            "db_id": db_id,
+            "table_name": table_name,
+            "session_id": session_id,
+            "updates": updates,
+        },
+    )
+
+
+def delete_rows(
+    db_id: str,
+    table_name: str,
+    row_ids: list[str],
+    session_id: str,
+) -> dict[str, Any]:
+    return _post(
+        "/databases/rows/delete",
+        {
+            "db_id": db_id,
+            "table_name": table_name,
+            "session_id": session_id,
+            "row_ids": row_ids,
+        },
+    )
+
+
+def set_app_window_visibility(visible: bool) -> dict[str, Any]:
+    """通过 Rust Host API 控制主窗口显示与隐藏。"""
+    return _post("/app/window/visibility", {"visible": visible})
+

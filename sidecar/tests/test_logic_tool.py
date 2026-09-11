@@ -3,7 +3,7 @@
 设计文档：docs/design/agent-logic-reasoning-z3.md
 """
 
-from inknote_agent.tools import logic as logic_mod
+from tlb_agent.tools import logic as logic_mod
 
 _SMALL_PUZZLE_CODE = """
 from z3 import *

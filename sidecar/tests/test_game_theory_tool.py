@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import pytest
-from inknote_agent.tools.game_theory import solve_with_openspiel
-from inknote_agent.tools.sandbox_common import (
+from tlb_agent.tools.game_theory import solve_with_openspiel
+from tlb_agent.tools.sandbox_common import (
     build_openspiel_builtins,
     check_solver_installed,
 )
-from inknote_agent.tools.tool_packs import is_game_theory_candidate, match_pack_ids
+from tlb_agent.tools.tool_packs import is_game_theory_candidate, match_pack_ids
 
 
 def test_openspiel_installation_check():

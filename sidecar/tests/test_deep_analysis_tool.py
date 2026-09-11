@@ -3,18 +3,18 @@ import json
 
 from langchain_core.tools import StructuredTool
 
-from inknote_agent.agents import research_agent
-from inknote_agent.deep_analysis import tool as deep_analysis_tool_module
-from inknote_agent.deep_analysis.tool import (
+from tlb_agent.agents import research_agent
+from tlb_agent.deep_analysis import tool as deep_analysis_tool_module
+from tlb_agent.deep_analysis.tool import (
     DEEP_ANALYSIS_EXCLUDED_TOOL_NAMES,
     DeepAnalysisRunGuard,
     _deep_analysis_active,
     build_deep_analysis_tool,
     select_deep_analysis_tools,
 )
-from inknote_agent.deep_analysis.method_registry import FIRST_PRINCIPLES_SPEC
-from inknote_agent.deep_analysis.method_selector import MethodSelection
-from inknote_agent.memory.tool_execution import ToolExecutionLedger
+from tlb_agent.deep_analysis.method_registry import FIRST_PRINCIPLES_SPEC
+from tlb_agent.deep_analysis.method_selector import MethodSelection
+from tlb_agent.memory.tool_execution import ToolExecutionLedger
 
 
 def _dummy(name: str) -> StructuredTool:
@@ -286,7 +286,7 @@ def test_tool_returns_compact_artifact_for_parent_react() -> None:
 
 
 def test_tool_with_supporting_lenses_emits_events_and_preserves_lens_outputs() -> None:
-    from inknote_agent.deep_analysis.models import (
+    from tlb_agent.deep_analysis.models import (
         AnalysisPlan,
         AnalysisStrategy,
         PlannedStage,
@@ -352,8 +352,8 @@ def test_tool_with_supporting_lenses_emits_events_and_preserves_lens_outputs() -
 
 
 def test_auto_method_selection_reaches_planner_executor_parent_result_and_trace(tmp_path, monkeypatch) -> None:
-    monkeypatch.setenv("INKNOTE_APP_DATA_DIR", str(tmp_path))
-    monkeypatch.setenv("INKNOTE_PROJECT_ID", "t")
+    monkeypatch.setenv("TLB_APP_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("TLB_PROJECT_ID", "t")
     captured: dict = {}
 
     class _CapturingPlanner(_Planner):
@@ -586,8 +586,8 @@ class _WaitingPlanner:
 
 
 def test_parent_cancellation_propagates_into_subrun_and_is_traced(tmp_path, monkeypatch) -> None:
-    monkeypatch.setenv("INKNOTE_APP_DATA_DIR", str(tmp_path))
-    monkeypatch.setenv("INKNOTE_PROJECT_ID", "t")
+    monkeypatch.setenv("TLB_APP_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("TLB_PROJECT_ID", "t")
     async def scenario():
         planner = _WaitingPlanner()
         tool = build_deep_analysis_tool(

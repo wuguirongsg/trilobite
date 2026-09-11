@@ -1,7 +1,7 @@
 import asyncio
 from contextlib import suppress
 
-from inknote_agent.core.run_cancellation import (
+from tlb_agent.core.run_cancellation import (
     cancelable_stream,
     run_cancellation_registry,
 )

@@ -1,12 +1,12 @@
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
-from inknote_agent.agents.research_agent import (
+from tlb_agent.agents.research_agent import (
     _assistant_from_history,
     _chat_history_for_model,
 )
-from inknote_agent.core.inference import InferenceOptions
-from inknote_agent.core.llm import _build_chat_model
-from inknote_agent.core.models import ChatMessage
+from tlb_agent.core.inference import InferenceOptions
+from tlb_agent.core.llm import _build_chat_model
+from tlb_agent.core.models import ChatMessage
 
 
 def _deepseek_model():

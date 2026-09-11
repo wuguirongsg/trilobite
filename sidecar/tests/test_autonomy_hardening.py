@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import json
 
-from inknote_agent.autonomy.observer import TestDiagnosticObserver
-from inknote_agent.autonomy.reflex import ReflexConfig
-from inknote_agent.autonomy.runtime import AutonomyRuntime
-from inknote_agent.autonomy.sensors.test_run import TestRunReport
+from tlb_agent.autonomy.observer import TestDiagnosticObserver
+from tlb_agent.autonomy.reflex import ReflexConfig
+from tlb_agent.autonomy.runtime import AutonomyRuntime
+from tlb_agent.autonomy.sensors.test_run import TestRunReport
 
 
 def _runtime(tmp_path, clock=lambda: 100.0, **kwargs) -> AutonomyRuntime:

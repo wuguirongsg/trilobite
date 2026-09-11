@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 
-from inknote_agent.agents.research_agent import _FULL_TIER_POLICY, _build_capability_guidance
+from tlb_agent.agents.research_agent import _FULL_TIER_POLICY, _build_capability_guidance
 
 
 def test_plan_policy_requires_user_confirmation() -> None:

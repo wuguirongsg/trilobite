@@ -155,7 +155,7 @@ def validate_bundle(bundle_dir: Path) -> None:
     code = (
         "import importlib.util, json, sys;"
         f"sys.path.insert(0, {str(app_dir)!r});"
-        "import fastapi, inknote_agent.server, pip;"
+        "import fastapi, tlb_agent.server, pip;"
         "optional={name:importlib.util.find_spec(name) is not None "
         "for name in ('z3','ortools','pyspiel','open_spiel','matplotlib')};"
         "print(json.dumps({'python':sys.version,'optional':optional}))"
@@ -201,7 +201,7 @@ def main() -> None:
         raise RuntimeError(f"sidecar requires Python 3.11, got {version}")
 
     target_root = args.output_dir / target
-    bundle_dir = target_root / "inknote-sidecar"
+    bundle_dir = target_root / "tlb-sidecar"
     target_root.mkdir(parents=True, exist_ok=True)
     clean_directory(bundle_dir, target_root)
 
@@ -216,7 +216,7 @@ def main() -> None:
     app_dir = bundle_dir / "app"
     app_dir.mkdir(parents=True)
     shutil.copy2(SIDECAR / "main.py", app_dir / "main.py")
-    copy_tree(SIDECAR / "inknote_agent", app_dir / "inknote_agent")
+    copy_tree(SIDECAR / "tlb_agent", app_dir / "tlb_agent")
     copy_tree(SIDECAR / "skills", app_dir / "skills")
     (bundle_dir / "bundle-metadata.json").write_text(
         json.dumps(

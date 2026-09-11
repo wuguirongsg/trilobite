@@ -1,4 +1,4 @@
-from inknote_agent.skills_loader import list_all_skills, smart_load_skills
+from tlb_agent.skills_loader import list_all_skills, smart_load_skills
 
 
 def test_trilobite_help_is_builtin_and_enabled_by_default(tmp_path):

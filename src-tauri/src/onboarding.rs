@@ -200,7 +200,7 @@ mod tests {
     }
 
     #[test]
-    fn bundled_guides_parse_as_inknote_notes() {
+    fn bundled_guides_parse_as_tlb_notes() {
         let root = test_root("parse");
         let vault_dir = root.join("vault");
         fs::create_dir_all(&vault_dir).unwrap();

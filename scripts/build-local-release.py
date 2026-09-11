@@ -123,7 +123,7 @@ def main() -> None:
     )
     parser.add_argument(
         "--public-key-b64",
-        default=os.environ.get("INKNOTE_RUNTIME_MANIFEST_PUBLIC_KEY_B64", ""),
+        default=os.environ.get("TLB_RUNTIME_MANIFEST_PUBLIC_KEY_B64", ""),
         help="Ed25519 manifest public key; it is embedded in the release desktop build",
     )
     parser.add_argument("--output-dir", type=Path, default=ROOT / "dist" / "release")
@@ -139,17 +139,17 @@ def main() -> None:
         raise SystemExit(str(error)) from error
 
     if not args.public_key_b64.strip():
-        raise SystemExit("--public-key-b64 (or INKNOTE_RUNTIME_MANIFEST_PUBLIC_KEY_B64) is required")
-    if not os.environ.get("INKNOTE_RUNTIME_MANIFEST_SIGNING_KEY_B64", "").strip():
-        raise SystemExit("INKNOTE_RUNTIME_MANIFEST_SIGNING_KEY_B64 is required for the self-contained beta bundle")
+        raise SystemExit("--public-key-b64 (or TLB_RUNTIME_MANIFEST_PUBLIC_KEY_B64) is required")
+    if not os.environ.get("TLB_RUNTIME_MANIFEST_SIGNING_KEY_B64", "").strip():
+        raise SystemExit("TLB_RUNTIME_MANIFEST_SIGNING_KEY_B64 is required for the self-contained beta bundle")
     target = host_target()
     bundle, installer_pattern = bundle_kind(target)
     output_dir = args.output_dir / f"v{version}" / target
     output_dir.mkdir(parents=True, exist_ok=True)
 
     environment = os.environ.copy()
-    environment["INKNOTE_RUNTIME_MANIFEST_PUBLIC_KEY_B64"] = args.public_key_b64.strip()
-    environment["INKNOTE_RUNTIME_MANIFEST_URL"] = (
+    environment["TLB_RUNTIME_MANIFEST_PUBLIC_KEY_B64"] = args.public_key_b64.strip()
+    environment["TLB_RUNTIME_MANIFEST_URL"] = (
         f"https://github.com/{args.repository}/releases/download/v{version}/runtime-manifest.json"
     )
     cargo_target_dir = ROOT / ".build" / "tauri" / target
@@ -171,7 +171,7 @@ def main() -> None:
         ],
         environment,
     )
-    sidecar_bundle = output_dir / "sidecar-build" / target / "inknote-sidecar"
+    sidecar_bundle = output_dir / "sidecar-build" / target / "tlb-sidecar"
     if not (sidecar_bundle / "app" / "main.py").is_file():
         raise RuntimeError(f"sidecar build did not produce {sidecar_bundle}")
 
@@ -193,7 +193,7 @@ def main() -> None:
     resources = ROOT / "src-tauri" / "resources" / "runtime"
     resources.mkdir(parents=True, exist_ok=True)
     # 只替换构建产物；保留 Git 跟踪的占位文件，避免每次本机打包污染工作区。
-    for pattern in ("inknote-agent-sidecar*", "inknote-chromium-*", "runtime-manifest*"):
+    for pattern in ("tlb-agent-sidecar*", "tlb-chromium-*", "runtime-manifest*"):
         for generated in resources.glob(pattern):
             if generated.is_file():
                 generated.unlink()
@@ -222,7 +222,7 @@ def main() -> None:
     artifacts.extend([llama_cpp_artifact(target), *local_model_artifacts()])
     unsigned = resources / "runtime-manifest.unsigned.json"
     unsigned.write_text(json.dumps({"schema_version": 1, "generated_at": "beta-bundled", "artifacts": artifacts}, indent=2) + "\n", encoding="utf-8")
-    run(["cargo", "run", "-p", "inknote-tauri", "--bin", "sign_runtime_manifest", "--quiet", "--", str(unsigned), str(resources / "runtime-manifest.json")], environment)
+    run(["cargo", "run", "-p", "tlb-tauri", "--bin", "sign_runtime_manifest", "--quiet", "--", str(unsigned), str(resources / "runtime-manifest.json")], environment)
     unsigned.unlink()
 
     # The release label intentionally includes a beta prerelease suffix while

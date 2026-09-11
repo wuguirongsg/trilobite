@@ -303,7 +303,7 @@ mod tests {
     }
 
     #[test]
-    fn migrates_vault_inknote_once() {
+    fn migrates_vault_tlb_once() {
         let root = temp_root("vault");
         let vault = root.join("vault");
         let data = root.join("data");

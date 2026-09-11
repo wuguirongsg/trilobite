@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from inknote_agent.memory.experience import AgentExperienceStore
-from inknote_agent.memory.invariants import InvariantChecker
-from inknote_agent.memory.pre_save_reflect import pre_save_check
-from inknote_agent.memory.run_trace import RunTraceRecorder
-from inknote_agent.memory.user_memory import UserMemoryStore
+from tlb_agent.memory.experience import AgentExperienceStore
+from tlb_agent.memory.invariants import InvariantChecker
+from tlb_agent.memory.pre_save_reflect import pre_save_check
+from tlb_agent.memory.run_trace import RunTraceRecorder
+from tlb_agent.memory.user_memory import UserMemoryStore
 
 
 def test_user_memory_remember_and_recall(tmp_path: Path) -> None:

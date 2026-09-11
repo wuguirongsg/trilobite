@@ -1,5 +1,5 @@
 # sidecar/tests/test_tools_catalog.py
-from inknote_agent.tools.catalog import build_tools_catalog
+from tlb_agent.tools.catalog import build_tools_catalog
 
 
 def test_catalog_has_expected_groups():

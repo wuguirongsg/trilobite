@@ -1,6 +1,6 @@
 """InkNote Agent sidecar entry point.
 
-The Rust host passes ``INKNOTE_PORT_FILE``. The sidecar binds an OS-assigned
+The Rust host passes ``TLB_PORT_FILE``. The sidecar binds an OS-assigned
 loopback port (``127.0.0.1:0``) itself, writes the actual port to that file,
 and only then starts serving — eliminating the host-side
 "probe free port, release, let the child bind" race.
@@ -29,10 +29,10 @@ def _write_port_file(path: str, port: int) -> None:
 def _serve(app, context: str) -> None:
     import uvicorn
 
-    port_file = os.environ.get("INKNOTE_PORT_FILE", "").strip()
+    port_file = os.environ.get("TLB_PORT_FILE", "").strip()
     if not port_file:
         # Backward-compatible fallback for launchers that still pin a port.
-        port = int(os.environ.get("INKNOTE_PORT", 8765))
+        port = int(os.environ.get("TLB_PORT", 8765))
         print(f"[sidecar] port={port} {context}", flush=True)
         uvicorn.run(app, host="127.0.0.1", port=port, log_level="info")
         return
@@ -113,19 +113,19 @@ def _parents_alive(
 
 
 def main() -> int:
-    from inknote_agent.component_runtime import activate_component
+    from tlb_agent.component_runtime import activate_component
 
     activate_component("science")
-    from inknote_agent.server import app
+    from tlb_agent.server import app
 
-    provider = os.environ.get("INKNOTE_LLM_PROVIDER", "(unset)")
-    model = os.environ.get("INKNOTE_LLM_MODEL", "(unset)")
-    has_key = bool(os.environ.get("INKNOTE_API_KEY", "").strip())
+    provider = os.environ.get("TLB_LLM_PROVIDER", "(unset)")
+    model = os.environ.get("TLB_LLM_MODEL", "(unset)")
+    has_key = bool(os.environ.get("TLB_API_KEY", "").strip())
     context = f"provider={provider} model={model} has_api_key={has_key}"
 
     bootstrap_pid = os.getppid()
     tauri_pid = _resolve_tauri_pid(
-        os.environ.get("INKNOTE_PARENT_PID"),
+        os.environ.get("TLB_PARENT_PID"),
         bootstrap_pid,
     )
     threading.Thread(

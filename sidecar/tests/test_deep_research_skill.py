@@ -1,7 +1,7 @@
-from inknote_agent.skills_loader import list_all_skills, smart_load_skills
+from tlb_agent.skills_loader import list_all_skills, smart_load_skills
 
 
-def test_deep_research_is_builtin_and_replaces_inknote_name(tmp_path):
+def test_deep_research_is_builtin_and_replaces_tlb_name(tmp_path):
     skills = {skill["id"]: skill for skill in list_all_skills(str(tmp_path))}
 
     assert "inknote-deep-research" not in skills

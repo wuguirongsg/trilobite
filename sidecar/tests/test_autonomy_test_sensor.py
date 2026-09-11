@@ -4,9 +4,9 @@ import asyncio
 
 import pytest
 
-from inknote_agent.autonomy.reflex import ReflexConfig
-from inknote_agent.autonomy.runtime import AutonomyRuntime
-from inknote_agent.autonomy.sensors.test_run import TestRunReport, adapt_test_run
+from tlb_agent.autonomy.reflex import ReflexConfig
+from tlb_agent.autonomy.runtime import AutonomyRuntime
+from tlb_agent.autonomy.sensors.test_run import TestRunReport, adapt_test_run
 
 
 def _runtime(tmp_path) -> AutonomyRuntime:
@@ -153,7 +153,7 @@ def test_log_excerpt_is_truncated_to_a_reference(tmp_path) -> None:
 
 
 def test_test_run_endpoint_ingests_without_chat(tmp_path, monkeypatch) -> None:
-    from inknote_agent import server
+    from tlb_agent import server
 
     runtime = _runtime(tmp_path)
     monkeypatch.setattr(server, "get_autonomy_runtime", lambda: runtime)

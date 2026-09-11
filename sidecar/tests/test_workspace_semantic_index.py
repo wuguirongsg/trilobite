@@ -2,15 +2,15 @@ import threading
 import time
 from pathlib import Path
 
-from inknote_agent.rag import store as store_module
-from inknote_agent.rag.store import (
+from tlb_agent.rag import store as store_module
+from tlb_agent.rag.store import (
     _chunk_text,
     _extract_document_text,
     _is_indexable_relative_path,
     _workspace_files,
     WorkspaceSemanticIndex,
 )
-from inknote_agent.tools.documents import extract_pptx_text, extract_word_markdown
+from tlb_agent.tools.documents import extract_pptx_text, extract_word_markdown
 
 
 class _FakeTable:
@@ -134,7 +134,7 @@ def test_real_lancedb_batches_documents_and_checkpoints_manifest(
     tmp_path: Path,
     monkeypatch,
 ) -> None:
-    from inknote_agent.core import paths
+    from tlb_agent.core import paths
 
     monkeypatch.setattr(paths, "project_dir", lambda: tmp_path / "project-data")
     workspace = tmp_path / "workspace"

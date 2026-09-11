@@ -1,5 +1,5 @@
 # sidecar/tests/test_tool_packs.py
-from inknote_agent.tools.tool_packs import (
+from tlb_agent.tools.tool_packs import (
     PACK_CATALOG,
     build_pack_catalog,
     is_logic_reasoning_candidate,
@@ -84,7 +84,7 @@ def test_tools_for_game_theory():
 
 
 def test_always_on_excludes_pack_tools():
-    from inknote_agent.tools.registry import ALWAYS_ON_EXTRA
+    from tlb_agent.tools.registry import ALWAYS_ON_EXTRA
     names = {t.name for t in ALWAYS_ON_EXTRA}
     for banned in (
         "search_datacite", "generate_image", "list_databases",
@@ -98,6 +98,6 @@ def test_always_on_excludes_pack_tools():
 
 
 def test_start_python_job_is_high_privilege():
-    from inknote_agent.tools.registry import HIGH_PRIVILEGE
+    from tlb_agent.tools.registry import HIGH_PRIVILEGE
     assert "start_python_job" in HIGH_PRIVILEGE
     assert "python_repl" in HIGH_PRIVILEGE

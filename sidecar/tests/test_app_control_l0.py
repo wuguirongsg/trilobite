@@ -1,5 +1,5 @@
-from inknote_agent.core import host_client
-from inknote_agent.tools import app_control as tools
+from tlb_agent.core import host_client
+from tlb_agent.tools import app_control as tools
 
 
 def test_get_app_state_tool_reads_host_snapshot(monkeypatch):

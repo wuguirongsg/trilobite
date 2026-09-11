@@ -52,7 +52,7 @@ const child = spawn(
   [
     "build",
     "-p",
-    "inknote-tauri",
+    "tlb-tauri",
     "--release",
     "--features",
     "source-runtime",

@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from inknote_agent.core.inference import (
+from tlb_agent.core.inference import (
     InferenceOptions,
     get_reasoning_capabilities,
     resolve_inference_options,
@@ -252,7 +252,7 @@ def test_claude_thinking_none_effort_does_not_send_thinking_param():
 
 def test_claude_budget_scales_with_effort():
     """不同 effort 档位对应不同 budget_tokens。"""
-    from inknote_agent.core.inference import _CLAUDE_BUDGET_TOKENS
+    from tlb_agent.core.inference import _CLAUDE_BUDGET_TOKENS
 
     for effort, expected_budget in _CLAUDE_BUDGET_TOKENS.items():
         resolved = resolve_inference_options(

@@ -2,7 +2,7 @@
 
 import json
 
-from inknote_agent.tools.project_tools import (
+from tlb_agent.tools.project_tools import (
     ConversationProjectBinding,
     ModelCapabilities,
     ProjectFocusScope,
@@ -132,11 +132,11 @@ def test_read_allows_items_outside_focus(monkeypatch):
         return {"kind": kind, "id": item_id, "content": {"body": "ctx"}}
 
     monkeypatch.setattr(
-        "inknote_agent.tools.project_tools.host_client.get_material_content",
+        "tlb_agent.tools.project_tools.host_client.get_material_content",
         fake_material,
     )
     monkeypatch.setattr(
-        "inknote_agent.tools.project_tools.host_client.get_focus_item_content",
+        "tlb_agent.tools.project_tools.host_client.get_focus_item_content",
         fake_focus,
     )
 
@@ -203,7 +203,7 @@ def test_get_project_workspace_summary_returns_profile_and_guidance(monkeypatch)
                 },
             }
 
-    import inknote_agent.tools.project_tools as pt
+    import tlb_agent.tools.project_tools as pt
     monkeypatch.setattr(pt, "host_client", FakeHost)
 
     raw = summary_tool.invoke({})
@@ -244,7 +244,7 @@ def test_update_project_overview_calls_host(monkeypatch):
                 "untrusted_project_data": True,
             }
 
-    import inknote_agent.tools.project_tools as pt
+    import tlb_agent.tools.project_tools as pt
     monkeypatch.setattr(pt, "host_client", FakeHost)
 
     res_raw = update_tool.invoke({

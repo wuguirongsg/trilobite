@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from inknote_agent.autonomy.world_context import consult_facts, grounding_payload, select_for_chat
+from tlb_agent.autonomy.world_context import consult_facts, grounding_payload, select_for_chat
 
 
 def _snapshot(facts: list[dict], selected: list[str]) -> dict:

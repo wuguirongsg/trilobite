@@ -7,7 +7,7 @@ from unittest.mock import patch
 import ebooklib
 from ebooklib import epub
 
-from inknote_agent.importers.epub import parse_epub
+from tlb_agent.importers.epub import parse_epub
 
 
 def create_sample_epub(epub_path: str) -> None:
@@ -84,7 +84,7 @@ def test_epub_parse_with_images():
                 "absolute_path": f"/tmp/vault/.inknote/assets/2026/08/saved_{original_name}",
             }
 
-        with patch("inknote_agent.core.host_client.save_asset", side_effect=fake_save_asset):
+        with patch("tlb_agent.core.host_client.save_asset", side_effect=fake_save_asset):
             chapters = parse_epub(epub_file)
 
         assert len(chapters) == 2

@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import sys
 
-from inknote_agent import component_runtime
+from tlb_agent import component_runtime
 
 
 def test_pip_install_targets_app_data(monkeypatch, tmp_path):
-    monkeypatch.setenv("INKNOTE_COMPONENTS_ROOT", str(tmp_path))
+    monkeypatch.setenv("TLB_COMPONENTS_ROOT", str(tmp_path))
 
     command = component_runtime.pip_install_command(
         "solvers",
@@ -25,7 +25,7 @@ def test_pip_install_targets_app_data(monkeypatch, tmp_path):
 
 
 def test_activate_component_prepends_existing_target(monkeypatch, tmp_path):
-    monkeypatch.setenv("INKNOTE_COMPONENTS_ROOT", str(tmp_path))
+    monkeypatch.setenv("TLB_COMPONENTS_ROOT", str(tmp_path))
     target = tmp_path / "science"
     target.mkdir()
 
@@ -36,7 +36,7 @@ def test_activate_component_prepends_existing_target(monkeypatch, tmp_path):
 
 
 def test_ensure_pip_available():
-    from inknote_agent.server import _ensure_pip_available
+    from tlb_agent.server import _ensure_pip_available
 
     assert _ensure_pip_available() is True
 

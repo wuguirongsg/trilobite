@@ -1,8 +1,8 @@
 import asyncio
 import time
 
-from inknote_agent.core.models import IndexNoteRequest
-from inknote_agent.rag.index_scheduler import NoteIndexScheduler
+from tlb_agent.core.models import IndexNoteRequest
+from tlb_agent.rag.index_scheduler import NoteIndexScheduler
 
 
 def test_scheduler_coalesces_autosave_revisions() -> None:

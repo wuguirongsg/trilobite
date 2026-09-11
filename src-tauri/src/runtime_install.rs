@@ -504,7 +504,7 @@ mod tests {
             license_acceptance_required: false,
             sources: vec![ArtifactSource {
                 provider: ArtifactSourceProvider::InkNote,
-                url: "https://example.test/inknote-agent-sidecar".to_string(),
+                url: "https://example.test/tlb-agent-sidecar".to_string(),
             }],
             model: None,
             archive: None,

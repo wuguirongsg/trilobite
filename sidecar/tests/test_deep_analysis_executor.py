@@ -3,8 +3,8 @@ import json
 
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
-from inknote_agent.deep_analysis.executor import DeepAnalysisExecutor
-from inknote_agent.deep_analysis.models import AnalysisPlan, SystemsThinkingStageOutput
+from tlb_agent.deep_analysis.executor import DeepAnalysisExecutor
+from tlb_agent.deep_analysis.models import AnalysisPlan, SystemsThinkingStageOutput
 
 
 def _plan(evidence: bool = False) -> AnalysisPlan:

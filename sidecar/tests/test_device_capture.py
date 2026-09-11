@@ -7,9 +7,9 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from inknote_agent.core import host_client
-from inknote_agent.tools import device_capture as cap_mod
-from inknote_agent.tools.device_capture import (
+from tlb_agent.core import host_client
+from tlb_agent.tools import device_capture as cap_mod
+from tlb_agent.tools.device_capture import (
     MacOSCameraCapture,
     MacOSScreenCapture,
     WindowsCameraCapture,
@@ -33,7 +33,7 @@ TINY_PNG = base64.b64decode(
 def _vault(tmp_path, monkeypatch):
     vault = tmp_path / "vault"
     vault.mkdir()
-    monkeypatch.setenv("INKNOTE_VAULT_PATH", str(vault))
+    monkeypatch.setenv("TLB_VAULT_PATH", str(vault))
     data = tmp_path / "user_home" / ".trilobite"
     data.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("TRILOBITE_DATA_DIR", str(data))

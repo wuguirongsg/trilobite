@@ -3,14 +3,14 @@ from __future__ import annotations
 import asyncio
 import pytest
 
-from inknote_agent.autonomy.models import GoalBudget, ObservationIntent
-from inknote_agent.autonomy.observer import (
+from tlb_agent.autonomy.models import GoalBudget, ObservationIntent
+from tlb_agent.autonomy.observer import (
     TestDiagnosticObserver,
     whitelist_test_command,
 )
-from inknote_agent.autonomy.reflex import ReflexConfig
-from inknote_agent.autonomy.runtime import AutonomyRuntime
-from inknote_agent.autonomy.sensors.test_run import TestRunReport
+from tlb_agent.autonomy.reflex import ReflexConfig
+from tlb_agent.autonomy.runtime import AutonomyRuntime
+from tlb_agent.autonomy.sensors.test_run import TestRunReport
 
 
 def _runtime(tmp_path, **kwargs) -> AutonomyRuntime:
@@ -216,7 +216,7 @@ def test_pause_stops_an_in_flight_observation(tmp_path) -> None:
 
 
 def test_scheduler_runs_observation_without_a_chat_message(tmp_path) -> None:
-    from inknote_agent.autonomy.scheduler import AutonomyScheduler
+    from tlb_agent.autonomy.scheduler import AutonomyScheduler
 
     runs: list[str] = []
     runtime = _runtime(

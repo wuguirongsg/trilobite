@@ -1,9 +1,9 @@
-from inknote_agent.core import host_client
-from inknote_agent.tools import files as files_mod
+from tlb_agent.core import host_client
+from tlb_agent.tools import files as files_mod
 
 
 def _vault(tmp_path, monkeypatch):
-    monkeypatch.setenv("INKNOTE_VAULT_PATH", str(tmp_path))
+    monkeypatch.setenv("TLB_VAULT_PATH", str(tmp_path))
     return tmp_path
 
 

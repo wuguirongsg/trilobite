@@ -3,16 +3,16 @@ import pytest
 
 from langchain_core.messages import AIMessage
 
-from inknote_agent.deep_analysis.executor import DeepAnalysisExecutor
-from inknote_agent.deep_analysis.method_guides import CRITICAL_THINKING
-from inknote_agent.deep_analysis.method_registry import CRITICAL_THINKING_SPEC, METHOD_REGISTRY
-from inknote_agent.deep_analysis.method_selector import DeepAnalysisMethodSelector
-from inknote_agent.deep_analysis.models import (
+from tlb_agent.deep_analysis.executor import DeepAnalysisExecutor
+from tlb_agent.deep_analysis.method_guides import CRITICAL_THINKING
+from tlb_agent.deep_analysis.method_registry import CRITICAL_THINKING_SPEC, METHOD_REGISTRY
+from tlb_agent.deep_analysis.method_selector import DeepAnalysisMethodSelector
+from tlb_agent.deep_analysis.models import (
     AnalysisPlan,
     CriticalThinkingArtifact,
     EvidenceRef,
 )
-from inknote_agent.deep_analysis.validators import (
+from tlb_agent.deep_analysis.validators import (
     ArtifactValidationError,
     PlanValidationError,
     validate_analysis_plan,

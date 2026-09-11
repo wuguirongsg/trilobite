@@ -1,12 +1,12 @@
 import json
 
-from inknote_agent.deep_analysis.models import (
+from tlb_agent.deep_analysis.models import (
     AnalysisPlan,
     DeepAnalysisArtifact,
     DeepAnalysisExecutionResult,
     DeepAnalysisStageResult,
 )
-from inknote_agent.deep_analysis.trace import DeepAnalysisTraceRecorder
+from tlb_agent.deep_analysis.trace import DeepAnalysisTraceRecorder
 
 
 def test_trace_records_structured_metadata_without_prompts(tmp_path, capsys) -> None:
@@ -149,7 +149,7 @@ def test_trace_records_supporting_lenses_and_lens_outputs(tmp_path) -> None:
             "expected_artifact": "审查产物",
         }
     )
-    from inknote_agent.deep_analysis.models import CriticalThinkingArtifact
+    from tlb_agent.deep_analysis.models import CriticalThinkingArtifact
     artifact = CriticalThinkingArtifact.model_validate(
         {
             "run_id": "da-trace-lens",

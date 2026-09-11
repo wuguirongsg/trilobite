@@ -67,10 +67,10 @@ def read_dev_env() -> dict[str, str]:
 
 def ensure_development_key() -> dict[str, str]:
     env = read_dev_env()
-    if {"INKNOTE_RUNTIME_MANIFEST_SIGNING_KEY_B64", "INKNOTE_RUNTIME_MANIFEST_PUBLIC_KEY_B64"} <= env.keys():
+    if {"TLB_RUNTIME_MANIFEST_SIGNING_KEY_B64", "TLB_RUNTIME_MANIFEST_PUBLIC_KEY_B64"} <= env.keys():
         return env
     result = subprocess.run(
-        ["cargo", "run", "-p", "inknote-tauri", "--bin", "generate_runtime_manifest_key", "--quiet"],
+        ["cargo", "run", "-p", "tlb-tauri", "--bin", "generate_runtime_manifest_key", "--quiet"],
         cwd=ROOT,
         check=True,
         capture_output=True,
@@ -81,7 +81,7 @@ def ensure_development_key() -> dict[str, str]:
         if "=" in line:
             key, value = line.split("=", 1)
             generated[key] = value
-    required = {"INKNOTE_RUNTIME_MANIFEST_SIGNING_KEY_B64", "INKNOTE_RUNTIME_MANIFEST_PUBLIC_KEY_B64"}
+    required = {"TLB_RUNTIME_MANIFEST_SIGNING_KEY_B64", "TLB_RUNTIME_MANIFEST_PUBLIC_KEY_B64"}
     if not required <= generated.keys():
         raise RuntimeError("开发密钥生成器未返回完整密钥")
     DEV_ENV.write_text(
@@ -261,7 +261,7 @@ def main() -> None:
     env.update(ensure_development_key())
     try:
         subprocess.run(
-            ["cargo", "run", "-p", "inknote-tauri", "--bin", "sign_runtime_manifest", "--quiet", "--", str(UNSIGNED), str(SIGNED)],
+            ["cargo", "run", "-p", "tlb-tauri", "--bin", "sign_runtime_manifest", "--quiet", "--", str(UNSIGNED), str(SIGNED)],
             cwd=ROOT,
             env=env,
             check=True,

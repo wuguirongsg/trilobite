@@ -5,9 +5,9 @@ from dataclasses import replace
 
 import pytest
 
-from inknote_agent.autonomy.models import Drive, GoalStatus, PerceptEvent
-from inknote_agent.autonomy.reflex import ReflexConfig
-from inknote_agent.autonomy.runtime import AutonomyRuntime, _default_data_dir
+from tlb_agent.autonomy.models import Drive, GoalStatus, PerceptEvent
+from tlb_agent.autonomy.reflex import ReflexConfig
+from tlb_agent.autonomy.runtime import AutonomyRuntime, _default_data_dir
 
 
 def _failure_event(dedupe: str, observed_at: float) -> PerceptEvent:
@@ -164,18 +164,18 @@ def test_concurrent_wake_cap_keeps_extra_due_goals_waiting(tmp_path) -> None:
 
 
 def test_default_data_dir_does_not_fall_back_to_cwd(tmp_path, monkeypatch) -> None:
-    monkeypatch.delenv("INKNOTE_APP_DATA_DIR", raising=False)
-    monkeypatch.delenv("INKNOTE_VAULT_PATH", raising=False)
+    monkeypatch.delenv("TLB_APP_DATA_DIR", raising=False)
+    monkeypatch.delenv("TLB_VAULT_PATH", raising=False)
     monkeypatch.chdir(tmp_path)
 
-    with pytest.raises(RuntimeError, match="INKNOTE_APP_DATA_DIR"):
+    with pytest.raises(RuntimeError, match="TLB_APP_DATA_DIR"):
         _default_data_dir()
 
     assert not (tmp_path / ".trilobite").exists()
 
 
 def test_scheduler_loop_can_be_stopped(tmp_path) -> None:
-    from inknote_agent.autonomy.scheduler import AutonomyScheduler
+    from tlb_agent.autonomy.scheduler import AutonomyScheduler
 
     runtime = _runtime(tmp_path)
     _ingest(runtime, "browser-timeout", 100.0)
@@ -195,7 +195,7 @@ def test_scheduler_loop_can_be_stopped(tmp_path) -> None:
 
 
 def test_scheduler_pause_endpoint_returns_snapshot(tmp_path, monkeypatch) -> None:
-    from inknote_agent import server
+    from tlb_agent import server
 
     runtime = _runtime(tmp_path)
     _ingest(runtime, "browser-timeout", 100.0)

@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from inknote_agent.autonomy.models import PerceptEvent
-from inknote_agent.autonomy.reflex import ReflexConfig
-from inknote_agent.autonomy.runtime import AutonomyRuntime
-from inknote_agent.autonomy.situation import compile_situation
+from tlb_agent.autonomy.models import PerceptEvent
+from tlb_agent.autonomy.reflex import ReflexConfig
+from tlb_agent.autonomy.runtime import AutonomyRuntime
+from tlb_agent.autonomy.situation import compile_situation
 
 
 def test_compile_situation_groups_repeats_and_marks_unplugged_channels() -> None:

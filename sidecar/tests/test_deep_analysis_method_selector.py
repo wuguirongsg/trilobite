@@ -2,9 +2,9 @@ import asyncio
 
 from langchain_core.messages import AIMessage
 
-from inknote_agent.deep_analysis.method_registry import METHOD_REGISTRY
-from inknote_agent.deep_analysis.method_selector import DeepAnalysisMethodSelector
-from inknote_agent.deep_analysis.models import MethodSelectionOutput
+from tlb_agent.deep_analysis.method_registry import METHOD_REGISTRY
+from tlb_agent.deep_analysis.method_selector import DeepAnalysisMethodSelector
+from tlb_agent.deep_analysis.models import MethodSelectionOutput
 
 
 class _BoundTools:

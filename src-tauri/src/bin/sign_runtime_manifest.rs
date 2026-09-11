@@ -1,14 +1,14 @@
 //! Release-only manifest signer.
 //!
 //! Input is an unsigned RuntimeManifest JSON. The private PKCS#8 key is read
-//! from `INKNOTE_RUNTIME_MANIFEST_SIGNING_KEY_B64` and never written to disk.
+//! from `TLB_RUNTIME_MANIFEST_SIGNING_KEY_B64` and never written to disk.
 
 use std::env;
 use std::fs;
 use std::path::PathBuf;
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
-use inknote_tauri::runtime_manifest::{RuntimeManifest, SignedRuntimeManifest};
+use tlb_tauri::runtime_manifest::{RuntimeManifest, SignedRuntimeManifest};
 use ring::signature::{Ed25519KeyPair, KeyPair};
 
 fn main() -> Result<(), String> {
@@ -25,17 +25,17 @@ fn main() -> Result<(), String> {
         return Err("usage: sign_runtime_manifest <input> <output>".to_string());
     }
 
-    let key_b64 = env::var("INKNOTE_RUNTIME_MANIFEST_SIGNING_KEY_B64")
-        .map_err(|_| "缺少 INKNOTE_RUNTIME_MANIFEST_SIGNING_KEY_B64".to_string())?;
+    let key_b64 = env::var("TLB_RUNTIME_MANIFEST_SIGNING_KEY_B64")
+        .map_err(|_| "缺少 TLB_RUNTIME_MANIFEST_SIGNING_KEY_B64".to_string())?;
     let pkcs8 = STANDARD
         .decode(key_b64)
         .map_err(|_| "签名私钥不是有效 base64".to_string())?;
     let key_pair = Ed25519KeyPair::from_pkcs8(&pkcs8)
         .map_err(|_| "签名私钥不是有效 Ed25519 PKCS#8 数据".to_string())?;
-    if let Ok(expected_public_key) = env::var("INKNOTE_RUNTIME_MANIFEST_PUBLIC_KEY_B64") {
+    if let Ok(expected_public_key) = env::var("TLB_RUNTIME_MANIFEST_PUBLIC_KEY_B64") {
         let actual_public_key = STANDARD.encode(key_pair.public_key().as_ref());
         if expected_public_key.trim() != actual_public_key {
-            return Err("签名私钥与 INKNOTE_RUNTIME_MANIFEST_PUBLIC_KEY_B64 不匹配".to_string());
+            return Err("签名私钥与 TLB_RUNTIME_MANIFEST_PUBLIC_KEY_B64 不匹配".to_string());
         }
     }
     let manifest: RuntimeManifest = serde_json::from_slice(

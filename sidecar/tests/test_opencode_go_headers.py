@@ -1,4 +1,4 @@
-from inknote_agent.core.llm import (
+from tlb_agent.core.llm import (
     _build_chat_model,
     _openai_compatible_kwargs,
 )
@@ -79,7 +79,7 @@ def test_official_deepseek_endpoint_does_not_inject_opencode_headers():
 
 
 def test_bound_llm_session_is_used_when_session_id_omitted():
-    from inknote_agent.core.llm import bind_llm_session, reset_llm_session
+    from tlb_agent.core.llm import bind_llm_session, reset_llm_session
 
     token = bind_llm_session("conv-bound")
     try:

@@ -3,7 +3,7 @@ import zipfile
 
 import pytest
 
-from inknote_agent import skills_loader
+from tlb_agent import skills_loader
 
 
 def _skill(name: str) -> str:
@@ -33,8 +33,8 @@ class _Response:
 
 
 def test_install_skills_from_github_can_select_specific_skills(tmp_path, monkeypatch):
-    monkeypatch.setenv("INKNOTE_APP_DATA_DIR", str(tmp_path))
-    monkeypatch.setenv("INKNOTE_PROJECT_ID", "proj")
+    monkeypatch.setenv("TLB_APP_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("TLB_PROJECT_ID", "proj")
     monkeypatch.setattr(skills_loader.requests, "get", lambda *_args, **_kwargs: _Response(_archive()))
 
     installed = skills_loader.install_skills_from_github(
@@ -49,8 +49,8 @@ def test_install_skills_from_github_can_select_specific_skills(tmp_path, monkeyp
 
 
 def test_install_skills_from_github_rejects_unknown_selected_skill(tmp_path, monkeypatch):
-    monkeypatch.setenv("INKNOTE_APP_DATA_DIR", str(tmp_path))
-    monkeypatch.setenv("INKNOTE_PROJECT_ID", "proj")
+    monkeypatch.setenv("TLB_APP_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("TLB_PROJECT_ID", "proj")
     monkeypatch.setattr(skills_loader.requests, "get", lambda *_args, **_kwargs: _Response(_archive()))
 
     with pytest.raises(ValueError, match="Requested skills not found: unknown-skill"):

@@ -68,7 +68,7 @@ def main() -> None:
     args.output_dir.mkdir(parents=True, exist_ok=True)
     use_zip = platform.system() == "Windows"
     suffix = ".zip" if use_zip else ".tar.gz"
-    archive_path = args.output_dir / f"inknote-chromium-{args.target}{suffix}"
+    archive_path = args.output_dir / f"tlb-chromium-{args.target}{suffix}"
     metadata_path = args.output_dir / "chromium-metadata.json"
     if archive_path.is_file() and archive_path.stat().st_size > 1024 and metadata_path.is_file():
         try:

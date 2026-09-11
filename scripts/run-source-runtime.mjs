@@ -23,7 +23,7 @@ UI ports or data directories.
 Options:
   --source-root <path>   Generation source root (default: repository root)
   --host <path>          Precompiled source-runtime host
-                         (default: target/release/inknote-tauri[.exe])
+                         (default: target/release/tlb-tauri[.exe])
   --instance <id>        Safe instance id (default: candidate-<pid>)
   --data-dir <path>      Isolated data root
                          (default: ~/.trilobite/evolution/instances/<id>)
@@ -129,7 +129,7 @@ async function main() {
 
   const sourceRoot = realpathSync(absolutePath(args["source-root"] ?? DEFAULT_SOURCE_ROOT));
   const instanceId = safeInstanceId(args.instance ?? `candidate-${process.pid}`);
-  const executableName = process.platform === "win32" ? "inknote-tauri.exe" : "inknote-tauri";
+  const executableName = process.platform === "win32" ? "tlb-tauri.exe" : "tlb-tauri";
   const host = absolutePath(
     args.host ?? join(DEFAULT_SOURCE_ROOT, "target", "release", executableName),
   );

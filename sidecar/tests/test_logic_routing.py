@@ -1,7 +1,7 @@
 import asyncio
 
-from inknote_agent.agents import research_agent
-from inknote_agent.core.models import ChatMessage
+from tlb_agent.agents import research_agent
+from tlb_agent.core.models import ChatMessage
 
 
 def _tool_names(tools: list) -> set[str]:

@@ -1,6 +1,6 @@
 """latex_export 规则预处理与局部补丁修错的纯函数测试。"""
 
-from inknote_agent.tools.latex_export import (
+from tlb_agent.tools.latex_export import (
     _apply_fix_patches,
     _ensure_essential_definitions,
     _error_line_numbers,
@@ -93,7 +93,7 @@ def test_apply_patches_missing_old_returns_none():
 
 
 def test_copy_images_finds_workdir_data_uri_files(tmp_path):
-    from inknote_agent.tools.latex_export import _copy_images_to_workdir
+    from tlb_agent.tools.latex_export import _copy_images_to_workdir
 
     work = tmp_path / "work"
     work.mkdir()
@@ -112,7 +112,7 @@ def test_copy_images_finds_workdir_data_uri_files(tmp_path):
 
 
 def test_copy_images_unescapes_underscores(tmp_path):
-    from inknote_agent.tools.latex_export import _copy_images_to_workdir
+    from tlb_agent.tools.latex_export import _copy_images_to_workdir
 
     work = tmp_path / "work"
     work.mkdir()
@@ -128,7 +128,7 @@ def test_copy_images_unescapes_underscores(tmp_path):
 
 
 def test_normalize_includegraphics_opts_caps_size():
-    from inknote_agent.tools.latex_export import _normalize_includegraphics_opts
+    from tlb_agent.tools.latex_export import _normalize_includegraphics_opts
 
     out = _normalize_includegraphics_opts(r"[keepaspectratio,alt={diagram}]")
     assert r"width=\linewidth" in out
@@ -138,7 +138,7 @@ def test_normalize_includegraphics_opts_caps_size():
 
 
 def test_sanitize_mermaid_strips_br():
-    from inknote_agent.tools.latex_export import _sanitize_mermaid_code
+    from tlb_agent.tools.latex_export import _sanitize_mermaid_code
 
     out = _sanitize_mermaid_code("A[生成器<br>Generator] --> B")
     assert "<br>" not in out
@@ -146,7 +146,7 @@ def test_sanitize_mermaid_strips_br():
 
 
 def test_mermaid_fence_regex_finds_blocks():
-    from inknote_agent.tools.latex_export import _MERMAID_FENCE_RE
+    from tlb_agent.tools.latex_export import _MERMAID_FENCE_RE
 
     md = """# t
 

@@ -4,14 +4,14 @@ import json
 import pytest
 from langchain_core.messages import AIMessage
 
-from inknote_agent.deep_analysis.executor import DeepAnalysisExecutor
-from inknote_agent.deep_analysis.method_registry import (
+from tlb_agent.deep_analysis.executor import DeepAnalysisExecutor
+from tlb_agent.deep_analysis.method_registry import (
     FIRST_PRINCIPLES_SPEC,
     SYSTEMS_THINKING_SPEC,
     AnalysisMethodSpec,
 )
-from inknote_agent.deep_analysis.models import AnalysisPlan
-from inknote_agent.deep_analysis.trace import DeepAnalysisTraceRecorder
+from tlb_agent.deep_analysis.models import AnalysisPlan
+from tlb_agent.deep_analysis.trace import DeepAnalysisTraceRecorder
 
 
 def _plan(spec: AnalysisMethodSpec) -> AnalysisPlan:

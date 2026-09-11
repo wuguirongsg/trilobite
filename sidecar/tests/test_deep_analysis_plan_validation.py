@@ -1,8 +1,8 @@
 import pytest
 
-from inknote_agent.deep_analysis.method_guides import FIRST_PRINCIPLES, SYSTEMS_THINKING
-from inknote_agent.deep_analysis.models import AnalysisPlan
-from inknote_agent.deep_analysis.validators import PlanValidationError, validate_analysis_plan
+from tlb_agent.deep_analysis.method_guides import FIRST_PRINCIPLES, SYSTEMS_THINKING
+from tlb_agent.deep_analysis.models import AnalysisPlan
+from tlb_agent.deep_analysis.validators import PlanValidationError, validate_analysis_plan
 
 
 def _plan(**changes) -> AnalysisPlan:

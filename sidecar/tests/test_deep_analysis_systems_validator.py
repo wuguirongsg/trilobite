@@ -1,8 +1,8 @@
 import pytest
 
-from inknote_agent.deep_analysis.method_guides import SYSTEMS_THINKING
-from inknote_agent.deep_analysis.models import DeepAnalysisArtifact
-from inknote_agent.deep_analysis.validators import ArtifactValidationError, validate_systems_artifact
+from tlb_agent.deep_analysis.method_guides import SYSTEMS_THINKING
+from tlb_agent.deep_analysis.models import DeepAnalysisArtifact
+from tlb_agent.deep_analysis.validators import ArtifactValidationError, validate_systems_artifact
 
 
 def _artifact() -> DeepAnalysisArtifact:

@@ -2,26 +2,26 @@ import asyncio
 import json
 import pytest
 
-from inknote_agent.deep_analysis.lenses import (
+from tlb_agent.deep_analysis.lenses import (
     CompositionError,
     CompositionValidator,
     Compositor,
     LensRegistry,
     SupportingLensSpec,
 )
-from inknote_agent.deep_analysis.method_guides import (
+from tlb_agent.deep_analysis.method_guides import (
     CRITICAL_THINKING,
     FIRST_PRINCIPLES,
     SYSTEMS_THINKING,
 )
-from inknote_agent.deep_analysis.models import (
+from tlb_agent.deep_analysis.models import (
     AnalysisPlan,
     AnalysisStrategy,
     LensRequirement,
     PlannedStage,
     StageExitCondition,
 )
-from inknote_agent.deep_analysis.tool import build_deep_analysis_tool
+from tlb_agent.deep_analysis.tool import build_deep_analysis_tool
 
 
 def _sample_plan(primary_method: str = "systems_thinking") -> AnalysisPlan:

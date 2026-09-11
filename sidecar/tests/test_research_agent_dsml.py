@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 from langchain_core.messages import AIMessage, AIMessageChunk
 
-from inknote_agent.agents.research_agent import (
+from tlb_agent.agents.research_agent import (
     _LIGHT_SYSTEM_PROMPT,
     _SYSTEM_PROMPT,
     _TINY_SYSTEM_PROMPT,
@@ -18,7 +18,7 @@ from inknote_agent.agents.research_agent import (
     _user_text_with_mentions,
     _visible_answer_from_ai_message,
 )
-from inknote_agent.core.models import ChatMessage, ChatRequest, Mention
+from tlb_agent.core.models import ChatMessage, ChatRequest, Mention
 
 
 def test_parse_deepseek_namespaced_dsml_tool_call():
@@ -84,7 +84,7 @@ def test_at_mention_loads_note_body_into_context(tmp_path, monkeypatch):
     note_dir = tmp_path / "skills"
     note_dir.mkdir()
     (note_dir / "Marketing Plan.md").write_text("marketing body", encoding="utf-8")
-    monkeypatch.setenv("INKNOTE_VAULT_PATH", str(tmp_path))
+    monkeypatch.setenv("TLB_VAULT_PATH", str(tmp_path))
     request = ChatRequest(messages=[ChatMessage(
         role="user",
         content="翻译这篇文章",
@@ -292,7 +292,7 @@ def test_at_mention_long_note_injects_summary_not_full_body(tmp_path, monkeypatc
     note_dir.mkdir()
     body = "# Skill\n\n" + ("长" * 9000)
     (note_dir / "Big.md").write_text(body, encoding="utf-8")
-    monkeypatch.setenv("INKNOTE_VAULT_PATH", str(tmp_path))
+    monkeypatch.setenv("TLB_VAULT_PATH", str(tmp_path))
     request = ChatRequest(messages=[ChatMessage(
         role="user",
         content="翻译这篇文章",

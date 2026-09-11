@@ -30,7 +30,7 @@
 2. `$HOME/.trilobite`（Windows 为 `%USERPROFILE%\.trilobite`）
 3. 若 2 尚无 `trilobite.db`，而 Tauri `app_data_dir`（`~/Library/Application Support/com.trilobite.agent` 等）已有，则把该目录内容吸收进 `~/.trilobite`，并留下迁移标记，之后只认 `~/.trilobite`
 
-`INKNOTE_APP_DATA_DIR` 注入值改为上述根；另注入 `INKNOTE_PROJECT_ID`。
+`TLB_APP_DATA_DIR` 注入值改为上述根；另注入 `TLB_PROJECT_ID`。
 
 禁止在用户工作区创建 `.trilobite/`。
 
@@ -73,6 +73,6 @@
 
 ## 非目标
 
-- 不重命名 `inknote_agent` 包与 `INKNOTE_*` 环境变量
+- 不重命名 `inknote_agent` 包与 `TLB_*` 环境变量
 - 不把 Chromium / 本地模型放进源码树（仍在 `~/.trilobite`）
 - 不为每个 Git worktree 复制用户状态；代际评测用 `TRILOBITE_DATA_DIR`

@@ -1,6 +1,6 @@
 from fastapi.routing import APIRoute
 
-from inknote_agent.server import app
+from tlb_agent.server import app
 
 
 def _methods(path: str) -> set[str]:

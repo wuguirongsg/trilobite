@@ -13,11 +13,11 @@
 
 > 架构 2.0（2026-06-04）将 Agent/采集层 Python 化。详见 `docs/inknote-prd-architecture-v2.md` 与 ADR `registry/decisions/2026-06-04-python-agent-layer.md`。
 
-- **双进程**：Tauri(Rust) 桌面壳 + Python sidecar（智能层），通过 sidecar spawn（端口握手 `INKNOTE_PORT=`）+ HTTP/SSE 协作
+- **双进程**：Tauri(Rust) 桌面壳 + Python sidecar（智能层），通过 sidecar spawn（端口握手 `TLB_PORT=`）+ HTTP/SSE 协作
 - **技术栈**：Rust 域 — Tauri 2 · React · TS · BlockNote · git2 · tantivy；Python 域 — Python 3.11 · LangGraph · LangChain · Scrapling · Playwright · LanceDB
 - **单写入者**：笔记 `.md` 落盘 / git commit / tantivy 索引**只走 Rust**；Python 产出 `NoteDraft` 交回 Rust 保存，仅独占 LanceDB，不直接写笔记库（只写 `.inknote/agent-scratch/`）
 - **LLM 调用统一走 Python LangChain `get_llm()` 工厂**（不再用 rig-core，不直接调 Anthropic/OpenAI SDK）
-- **Rust crate 分层**：`inknote-core`（无依赖）← `inknote-storage` ← `inknote-tauri`（含 sidecar 生命周期）。`inknote-agent` / `inknote-ingestion` 已下沉 Python，不再保留
+- **Rust crate 分层**：`inknote-core`（无依赖）← `inknote-storage` ← `tlb-tauri`（含 sidecar 生命周期）。`inknote-agent` / `inknote-ingestion` 已下沉 Python，不再保留
 - **Python 包分层**：`core`（llm/base_agent/settings）← `agents` / `tools` / `rag` ← `server`
 - API Key 存系统 Keychain（`keyring` crate），Rust 读后 spawn 时注入 sidecar env，不写明文、不进 Python 端 keychain
 - **安装包轻量化**：sidecar 二进制 + Playwright Chromium **不打进安装包**，首次用 AI 功能时按需下载到 app data 目录（校验 SHA256）；核心笔记/编辑/Git/全文搜索离线即用

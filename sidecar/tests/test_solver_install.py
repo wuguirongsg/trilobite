@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 
-from inknote_agent import server
+from tlb_agent import server
 
 
 def test_solver_install_skips_pip_when_all_components_are_ready(monkeypatch):

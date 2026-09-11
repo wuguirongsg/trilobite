@@ -105,7 +105,7 @@ Prompt 与 `create_plan` 返回值写明：创建/修改后停止；用户确认
 
 执行已批准计划时（本轮开始时对话里存在 `running` 计划，或本轮 `start_plan` 已成功）该次 `/chat` 上限为 **100**。
 
-`_MAX_TOOL_ROUNDS_CAP` 从 50 提到 100，环境变量 `INKNOTE_MAX_TOOL_ROUNDS` 的 clamp 改为 5..100。设置页若展示该上限，文案与校验跟着改。
+`_MAX_TOOL_ROUNDS_CAP` 从 50 提到 100，环境变量 `TLB_MAX_TOOL_ROUNDS` 的 clamp 改为 5..100。设置页若展示该上限，文案与校验跟着改。
 
 规划当轮（本轮刚 `create_plan`、硬闸拦住执行）不提升到 100。
 

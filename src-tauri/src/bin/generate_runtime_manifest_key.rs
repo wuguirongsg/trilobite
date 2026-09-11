@@ -14,11 +14,11 @@ fn main() -> Result<(), String> {
     let key_pair = Ed25519KeyPair::from_pkcs8(pkcs8.as_ref())
         .map_err(|_| "读取刚生成的 Ed25519 私钥失败".to_string())?;
     println!(
-        "INKNOTE_RUNTIME_MANIFEST_SIGNING_KEY_B64={}",
+        "TLB_RUNTIME_MANIFEST_SIGNING_KEY_B64={}",
         STANDARD.encode(pkcs8.as_ref())
     );
     println!(
-        "INKNOTE_RUNTIME_MANIFEST_PUBLIC_KEY_B64={}",
+        "TLB_RUNTIME_MANIFEST_PUBLIC_KEY_B64={}",
         STANDARD.encode(key_pair.public_key().as_ref())
     );
     Ok(())

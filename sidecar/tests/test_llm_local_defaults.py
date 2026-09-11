@@ -1,4 +1,4 @@
-from inknote_agent.core.llm import _openai_compatible_kwargs
+from tlb_agent.core.llm import _openai_compatible_kwargs
 
 
 def test_local_qwen_requests_are_bounded_and_non_greedy():

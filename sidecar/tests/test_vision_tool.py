@@ -8,15 +8,15 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from langchain_core.messages import AIMessage
 
-from inknote_agent.core import llm as llm_mod
-from inknote_agent.tools import vision as vision_mod
-from inknote_agent.tools.vision import read_image
+from tlb_agent.core import llm as llm_mod
+from tlb_agent.tools import vision as vision_mod
+from tlb_agent.tools.vision import read_image
 
 
 def _vault(tmp_path, monkeypatch):
     vault = tmp_path / "vault"
     vault.mkdir()
-    monkeypatch.setenv("INKNOTE_VAULT_PATH", str(vault))
+    monkeypatch.setenv("TLB_VAULT_PATH", str(vault))
     return vault
 
 
@@ -67,9 +67,9 @@ def test_read_image_main_llm_failure_suggests_vision_config(tmp_path, monkeypatc
     img.write_bytes(TINY_PNG_BYTES)
 
     # 未开启 vision，且主模型调用失败（例如纯文本模型报错）
-    monkeypatch.setenv("INKNOTE_VISION_ENABLED", "0")
-    monkeypatch.setenv("INKNOTE_LLM_PROVIDER", "deepseek")
-    monkeypatch.setenv("INKNOTE_LLM_MODEL", "deepseek-chat")
+    monkeypatch.setenv("TLB_VISION_ENABLED", "0")
+    monkeypatch.setenv("TLB_LLM_PROVIDER", "deepseek")
+    monkeypatch.setenv("TLB_LLM_MODEL", "deepseek-chat")
 
     mock_llm = MagicMock()
     mock_llm.ainvoke = AsyncMock(side_effect=RuntimeError("400 Bad Request: Model does not support image input"))
@@ -86,8 +86,8 @@ def test_read_image_success_with_vision_llm(tmp_path, monkeypatch):
     img = vault / "sample.png"
     img.write_bytes(TINY_PNG_BYTES)
 
-    monkeypatch.setenv("INKNOTE_VISION_ENABLED", "1")
-    monkeypatch.setenv("INKNOTE_VISION_MODEL", "gemini-2.5-flash")
+    monkeypatch.setenv("TLB_VISION_ENABLED", "1")
+    monkeypatch.setenv("TLB_VISION_MODEL", "gemini-2.5-flash")
 
     mock_llm = MagicMock()
     mock_llm.ainvoke = AsyncMock(return_value=AIMessage(content="这是一张测试图片，包含单像素黑色。"))
@@ -112,9 +112,9 @@ def test_read_image_success_fallback_to_main_llm(tmp_path, monkeypatch):
     img.write_bytes(TINY_PNG_BYTES)
 
     # 未开启独立 vision，主模型是 doubao（支持多模态，不再受 provider 白名单拦截）
-    monkeypatch.setenv("INKNOTE_VISION_ENABLED", "0")
-    monkeypatch.setenv("INKNOTE_LLM_PROVIDER", "doubao")
-    monkeypatch.setenv("INKNOTE_LLM_MODEL", "doubao-seed-2-1-turbo-260628")
+    monkeypatch.setenv("TLB_VISION_ENABLED", "0")
+    monkeypatch.setenv("TLB_LLM_PROVIDER", "doubao")
+    monkeypatch.setenv("TLB_LLM_MODEL", "doubao-seed-2-1-turbo-260628")
 
     mock_llm = MagicMock()
     mock_llm.ainvoke = AsyncMock(return_value=AIMessage(content="由主模型直接识别成功。"))
@@ -126,7 +126,7 @@ def test_read_image_success_fallback_to_main_llm(tmp_path, monkeypatch):
 
 
 def test_read_file_redirects_image_to_read_image(tmp_path, monkeypatch):
-    from inknote_agent.tools import files as files_mod
+    from tlb_agent.tools import files as files_mod
 
     vault = _vault(tmp_path, monkeypatch)
     img = vault / "logo.png"

@@ -14,8 +14,8 @@ use sha2::{Digest, Sha256};
 pub const MANIFEST_SCHEMA_VERSION: u32 = 1;
 const CACHE_FILE_NAME: &str = "runtime-manifest.json";
 const EMBEDDED_PUBLIC_KEY_B64: Option<&str> =
-    option_env!("INKNOTE_RUNTIME_MANIFEST_PUBLIC_KEY_B64");
-const EMBEDDED_MANIFEST_URL: Option<&str> = option_env!("INKNOTE_RUNTIME_MANIFEST_URL");
+    option_env!("TLB_RUNTIME_MANIFEST_PUBLIC_KEY_B64");
+const EMBEDDED_MANIFEST_URL: Option<&str> = option_env!("TLB_RUNTIME_MANIFEST_URL");
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]

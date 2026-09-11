@@ -2,12 +2,12 @@ from __future__ import annotations
 
 import pytest
 
-from inknote_agent.plans.storage import PlanStore
+from tlb_agent.plans.storage import PlanStore
 
 
 @pytest.fixture
 def store(tmp_path):
-    from inknote_agent.plans import plan_tools as pt
+    from tlb_agent.plans import plan_tools as pt
 
     PlanStore._instance = None
     instance = PlanStore(db_path=tmp_path / "plans.db")
@@ -88,7 +88,7 @@ def test_has_running_plan(store: PlanStore) -> None:
 
 import json
 
-from inknote_agent.plans import plan_tools as pt
+from tlb_agent.plans import plan_tools as pt
 
 
 def test_create_plan_blocks_start_and_complete_same_request(store: PlanStore) -> None:

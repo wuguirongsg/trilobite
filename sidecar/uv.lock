@@ -1002,7 +1002,7 @@ wheels = [
 ]
 
 [[package]]
-name = "inknote-agent"
+name = "tlb-agent"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [

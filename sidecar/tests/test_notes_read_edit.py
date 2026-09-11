@@ -1,4 +1,4 @@
-from inknote_agent.tools.notes import (
+from tlb_agent.tools.notes import (
     DEFAULT_READ_LIMIT,
     MAX_READ_LIMIT,
     apply_insert,

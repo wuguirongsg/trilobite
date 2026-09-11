@@ -5,10 +5,10 @@ import asyncio
 import pytest
 from fastapi import HTTPException
 
-from inknote_agent import server
-from inknote_agent.autonomy.models import PerceptEvent
-from inknote_agent.autonomy.reflex import ReflexConfig
-from inknote_agent.autonomy.runtime import AutonomyRuntime
+from tlb_agent import server
+from tlb_agent.autonomy.models import PerceptEvent
+from tlb_agent.autonomy.reflex import ReflexConfig
+from tlb_agent.autonomy.runtime import AutonomyRuntime
 
 
 def _runtime_with_goal(tmp_path) -> AutonomyRuntime:

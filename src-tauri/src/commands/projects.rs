@@ -444,14 +444,14 @@ pub struct UpdateTaskInput {
 
 // ── Paths / connection ───────────────────────────────────────────────────────
 
-fn inknote_dir(state: &AppState) -> PathBuf {
+fn tlb_dir(state: &AppState) -> PathBuf {
     let vault = state.vault.lock().unwrap();
     vault.root.join(".inknote")
 }
 
 #[allow(dead_code)]
 fn projects_db_path(state: &AppState) -> PathBuf {
-    inknote_dir(state).join("projects.db")
+    tlb_dir(state).join("projects.db")
 }
 
 fn materials_dir(state: &AppState, project_id: &str) -> PathBuf {

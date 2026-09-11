@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from inknote_agent.autonomy.models import Drive, PerceptEvent
-from inknote_agent.autonomy.reflex import ReflexConfig, ReflexState, RuleReflexEngine
-from inknote_agent.autonomy.runtime import AutonomyRuntime
+from tlb_agent.autonomy.models import Drive, PerceptEvent
+from tlb_agent.autonomy.reflex import ReflexConfig, ReflexState, RuleReflexEngine
+from tlb_agent.autonomy.runtime import AutonomyRuntime
 
 
 def test_failure_event_creates_one_candidate_then_cools_down() -> None:
