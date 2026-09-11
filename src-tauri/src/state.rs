@@ -68,7 +68,11 @@ impl AppState {
 
         // 初始化全局权威数据库 trilobite.db 并执行冷启动迁移（吸收旧 vaults.json / .inknote/projects.db）
         let db_conn = crate::commands::projects::open_trilobite_db(&app_data_dir)?;
-        crate::commands::projects::auto_migrate_legacy_data(&app_data_dir, &db_conn, &config.notes_dir);
+        crate::commands::projects::auto_migrate_legacy_data(
+            &app_data_dir,
+            &db_conn,
+            &default_workspace_path(&config),
+        );
 
         // 获取当前在数据库中处于活跃状态的项目工作空间
         let active = crate::commands::projects::get_active_workspace_entry(&db_conn)
@@ -174,9 +178,22 @@ impl AppState {
     }
 }
 
+/// 首个默认项目路径。
+///
+/// 源码运行时以源码根（`TRILOBITE_SOURCE_ROOT`，开发态为仓库根）作为第一个项目，
+/// 让 Agent 的初始工作区就是自身源码，而不是旧的笔记目录。未提供源码根时回退
+/// `config.notes_dir`。
+fn default_workspace_path(config: &AppConfig) -> PathBuf {
+    crate::runtime_mode::source_sidecar_root()
+        .ok()
+        .flatten()
+        .and_then(|sidecar| sidecar.parent().map(PathBuf::from))
+        .filter(|root| root.is_dir())
+        .unwrap_or_else(|| config.notes_dir.clone())
+}
+
 /// 根据 VaultEntry 初始化工作区根路径 + GitStorage
-pub fn build_active_vault(entry: &VaultEntry) -> Result<ActiveVault, String> {
-    std::fs::create_dir_all(&entry.path).map_err(|e| {
+pub fn build_active_vault(entry: &VaultEntry) -> Result<ActiveVault, String> {    std::fs::create_dir_all(&entry.path).map_err(|e| {
         format!(
             "failed to init vault dir \"{}\": {e}",
             entry.path.display()
