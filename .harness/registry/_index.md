@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-11 10:38] DONE Note 域退场收尾：vault 句柄改纯路径、删除 trilobite-legacy；本阶段 8 项全部完成 → sessions/2026-09-11-1038.md
+
 [2026-09-11 10:29] DONE 完成 Note 后端收缩：删死命令/host note 端点/noteStore/Note 类型/sidecar note 工具；仅剩 trilobite-legacy crate 退场 → sessions/2026-09-11-1029.md
 
 [2026-09-11 10:13] DONE Note 域退场：完成项目文件引用、App 文件路由与失效菜单清理、回收站退场（含删除语义决策）；后端收缩与 legacy 退场待续 → sessions/2026-09-11-1013.md

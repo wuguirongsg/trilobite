@@ -294,7 +294,7 @@
       "description": "Note 模型/FsStorage 无引用后收敛或删除 trilobite-legacy，完成旧笔记域退场",
       "acceptance": "trilobite-legacy 无生产引用或被删除；工作区/项目/搜索/Agent 流程不受影响；构建与测试通过",
       "depends_on": ["feat-legacy-note-backend-removal"],
-      "passes": false
+      "passes": true
     }
   ]
 }
