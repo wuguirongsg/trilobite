@@ -357,7 +357,7 @@
       "description": "GET /autonomy/events：时间范围/通道/类型/关键词筛选 + keyset 游标分页，返回完整事件字段",
       "acceptance": "可按 from/to/source/kind/q 过滤；游标翻页稳定不重不漏；limit 上限受控；不使用 OFFSET",
       "depends_on": ["feat-autonomy-event-store"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-autonomy-observations-page",

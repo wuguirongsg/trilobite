@@ -227,6 +227,34 @@ async def autonomy_state() -> dict:
     return get_autonomy_runtime().snapshot()
 
 
+@app.get("/autonomy/events")
+async def autonomy_events(
+    from_ts: float | None = Query(None, alias="from"),
+    to_ts: float | None = Query(None, alias="to"),
+    source: str | None = None,
+    kind: str | None = None,
+    disposition: str | None = None,
+    q: str | None = None,
+    limit: int = 50,
+    cursor: str | None = None,
+) -> dict:
+    """Paginated, filterable history of recorded percept events."""
+    try:
+        items, next_cursor = get_autonomy_runtime().query_events(
+            from_ts=from_ts,
+            to_ts=to_ts,
+            sources=source.split(",") if source else None,
+            kinds=kind.split(",") if kind else None,
+            disposition=disposition,
+            q=q,
+            limit=limit,
+            cursor=cursor,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"items": items, "next_cursor": next_cursor}
+
+
 @app.post("/autonomy/events")
 async def autonomy_event(req: AutonomyEventRequest) -> dict:
     """Accept a normalized event from a future sensor adapter."""

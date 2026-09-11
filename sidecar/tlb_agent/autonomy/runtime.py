@@ -12,7 +12,7 @@ from typing import Any
 
 from tlb_agent.core.settings import AgentSettings
 
-from .event_store import MAX_EVENTS, RETENTION_DAYS, EventStore
+from .event_store import EVENTS_DB_NAME, MAX_EVENTS, RETENTION_DAYS, EventStore
 from .models import (
     AttentionItem,
     Drive,
@@ -63,7 +63,7 @@ class AutonomyRuntime:
         self.data_dir = data_dir
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.events_path = self.data_dir / "events.jsonl"
-        self.event_store = EventStore(self.data_dir / "events.db")
+        self.event_store = EventStore(self.data_dir / EVENTS_DB_NAME)
         self.event_store.migrate_jsonl(self.events_path)
         self._last_prune_at = 0.0
         self.state_path = self.data_dir / "reflex-state.json"
@@ -147,6 +147,9 @@ class AutonomyRuntime:
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
             return self._snapshot_unlocked()
+
+    def query_events(self, **filters: Any) -> tuple[list[dict[str, Any]], str | None]:
+        return self.event_store.query(**filters)
 
     def set_web_interests(self, topic_ids: list[str]) -> dict[str, Any]:
         self._web_world.set_topics(topic_ids)

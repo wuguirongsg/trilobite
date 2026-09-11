@@ -4,7 +4,10 @@ import json
 import os
 import time
 
+import pytest
+
 from tlb_agent.autonomy.event_store import EventStore
+from tlb_agent.autonomy.models import PerceptEvent
 from tlb_agent.autonomy.reflex import ReflexConfig
 from tlb_agent.autonomy.runtime import AutonomyRuntime
 from tlb_agent.autonomy.sensors.test_run import TestRunReport
@@ -171,3 +174,84 @@ def test_runtime_prune_keeps_referenced_test_logs(tmp_path) -> None:
     runtime._prune_events(100.0)
 
     assert kept.exists()
+
+
+def test_query_filters_and_paginates(tmp_path) -> None:
+    store = EventStore(tmp_path / "events.db")
+    store.insert(_event("a", 300.0, source="web"))
+    store.insert(_event("b", 200.0, source="web"))
+    store.insert(_event("c", 100.0, source="tool"))
+    store.insert(_event("d", 50.0, source="web"))
+
+    page1, cursor = store.query(sources=["web"], limit=2)
+
+    assert [item["id"] for item in page1] == ["a", "b"]
+    assert cursor
+
+    page2, cursor2 = store.query(sources=["web"], limit=2, cursor=cursor)
+
+    assert [item["id"] for item in page2] == ["d"]
+    assert cursor2 is None
+
+
+def test_query_keyword_search(tmp_path) -> None:
+    store = EventStore(tmp_path / "events.db")
+    store.insert(_event("a", 300.0, summary="climate summit opens"))
+    store.insert(_event("b", 200.0, summary="stock market rally"))
+
+    hits, _ = store.query(q="climate")
+    short, _ = store.query(q="AI")
+
+    assert [item["id"] for item in hits] == ["a"]
+    assert short == []
+
+
+def test_query_disposition_filter(tmp_path) -> None:
+    store = EventStore(tmp_path / "events.db")
+    store.insert(_event("rec", 200.0))
+    store.insert(_event("inv", 100.0, dedupe_key="test-run:pytest tests/test_x.py"))
+
+    investigable, _ = store.query(disposition="investigable")
+    recorded, _ = store.query(disposition="recorded")
+
+    assert [item["id"] for item in investigable] == ["inv"]
+    assert [item["id"] for item in recorded] == ["rec"]
+
+
+def test_query_rejects_invalid_cursor(tmp_path) -> None:
+    store = EventStore(tmp_path / "events.db")
+    store.insert(_event("a", 300.0))
+
+    with pytest.raises(ValueError):
+        store.query(cursor="not-a-cursor!!")
+
+
+def test_runtime_query_events_end_to_end(tmp_path) -> None:
+    runtime = AutonomyRuntime(
+        tmp_path,
+        config=ReflexConfig(threshold=0.5),
+        clock=lambda: 100.0,
+    )
+    runtime.ingest(
+        PerceptEvent(
+            source="web",
+            kind="new_evidence",
+            summary="climate summit opens",
+            dedupe_key="web:1",
+            observed_at=100.0,
+        )
+    )
+    runtime.ingest(
+        PerceptEvent(
+            source="tool",
+            kind="test_failed",
+            summary="pytest failed",
+            dedupe_key="tool:1",
+            observed_at=99.0,
+        )
+    )
+
+    items, cursor = runtime.query_events(sources=["web"])
+
+    assert [item["source"] for item in items] == ["web"]
+    assert cursor is None
