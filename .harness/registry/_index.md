@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-11 11:01] DONE 全量重命名 inknote→tlb/Trilobite：Python 包 tlb_agent、TLB_ 环境变量、tlb-tauri crate/产物、UI 事件/协议/品牌；保留 .inknote 数据目录与 Keychain service → sessions/2026-09-11-1101.md
+
 [2026-09-11 10:38] DONE Note 域退场收尾：vault 句柄改纯路径、删除 trilobite-legacy；本阶段 8 项全部完成 → sessions/2026-09-11-1038.md
 
 [2026-09-11 10:29] DONE 完成 Note 后端收缩：删死命令/host note 端点/noteStore/Note 类型/sidecar note 工具；仅剩 trilobite-legacy crate 退场 → sessions/2026-09-11-1029.md
