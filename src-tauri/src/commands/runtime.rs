@@ -60,6 +60,11 @@ const RUNTIME_VERIFICATION_EVENT: &str = "runtime-artifact-verification";
 
 #[tauri::command]
 pub fn prepare_bundled_runtime(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    // 源码运行时使用源码 sidecar，不部署发行包内嵌 Agent/Chromium；此时也不在
+    // `.app` bundle 内，`resource_dir()` 会返回 unknown path。
+    if crate::runtime_mode::source_sidecar_root()?.is_some() {
+        return Ok(());
+    }
     let resource_dir = app
         .path()
         .resource_dir()
