@@ -29,9 +29,11 @@ WRAPPER = """#!/bin/sh
 set -e
 DIR="$(cd "$(dirname "$0")" && pwd)"
 RES="$DIR/../Resources"
-SOURCE_ROOT="${TRILOBITE_SOURCE_ROOT:-$(cat "$RES/source-root" 2>/dev/null)}"
+export TRILOBITE_MANAGED_SOURCE="${TRILOBITE_MANAGED_SOURCE:-1}"
+SEED="$(cat "$RES/seed-source-root" 2>/dev/null)"
+SOURCE_ROOT="${TRILOBITE_SOURCE_ROOT:-$SEED}"
 if [ ! -d "$SOURCE_ROOT" ]; then
-  osascript -e 'display alert "Trilobite 找不到源码目录" message "请重新打包或设置 TRILOBITE_SOURCE_ROOT。源码目录：'"$SOURCE_ROOT"'"' >/dev/null 2>&1 || true
+  osascript -e 'display alert "Trilobite 找不到引导源码目录" message "首次运行需要可用的源码根（含 ui/ 与 sidecar/）。请设置 TRILOBITE_SOURCE_ROOT。当前：'"$SOURCE_ROOT"'"' >/dev/null 2>&1 || true
   exit 1
 fi
 export TRILOBITE_SOURCE_ROOT="$SOURCE_ROOT"
@@ -104,7 +106,9 @@ def assemble_app(
     if icon.is_file():
         shutil.copy2(icon, resources / "app-icon.icns")
 
-    (resources / "source-root").write_text(str(source_root) + "\n", encoding="utf-8")
+    # 首次运行从该源码根引导（含 ui/、sidecar/ 与本机 .venv）到 `<数据根>/self`。
+    (resources / "seed-source-root").write_text(str(source_root) + "\n", encoding="utf-8")
+
     (resources / "manifest.json").write_text(
         json.dumps(
             {
@@ -112,8 +116,9 @@ def assemble_app(
                 "version": version,
                 "target": target,
                 "built_at": dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat(),
-                "source_root": str(source_root),
+                "seed_source_root": str(source_root),
                 "source_runtime": True,
+                "managed_source": True,
                 "signed": "ad-hoc",
                 "distributable": False,
             },

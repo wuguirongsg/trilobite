@@ -200,31 +200,76 @@ impl SidecarHandle {
     }
 }
 
-fn source_sidecar_command(root: &std::path::Path) -> Result<Command, String> {
+fn source_sidecar_command(root: &std::path::Path, app_data_dir: &str) -> Result<Command, String> {
     let script = root.join("main.py");
     if !script.is_file() {
         return Err(format!("sidecar script not found: {}", script.display()));
     }
-    #[cfg(windows)]
-    let venv_python = root.join(".venv/Scripts/python.exe");
-    #[cfg(not(windows))]
-    let venv_python = root.join(".venv/bin/python3");
-
-    let python = if venv_python.is_file() {
-        venv_python.to_string_lossy().into_owned()
-    } else {
-        #[cfg(windows)]
-        {
-            "python".to_string()
-        }
-        #[cfg(not(windows))]
-        {
-            "python3".to_string()
-        }
-    };
+    let python = resolve_source_python(root, app_data_dir)?;
     let mut command = Command::new(python);
     command.arg(script).current_dir(root);
     Ok(command)
+}
+
+fn venv_python(root: &std::path::Path) -> PathBuf {
+    #[cfg(windows)]
+    {
+        root.join(".venv/Scripts/python.exe")
+    }
+    #[cfg(not(windows))]
+    {
+        root.join(".venv/bin/python3")
+    }
+}
+
+/// 解析源码 sidecar 的 Python：优先受管环境，其次随包环境，最后受管引导（uv sync）
+/// 或系统解释器。受管模式首次运行没有环境时用 `uv sync` 建立到 `<self>/sidecar/.venv`。
+fn resolve_source_python(root: &std::path::Path, app_data_dir: &str) -> Result<PathBuf, String> {
+    let venv = venv_python(root);
+    if venv.is_file() {
+        return Ok(venv);
+    }
+    if let Ok(Some(payload)) = crate::runtime_mode::payload_source_root() {
+        let payload_venv = venv_python(&payload.join("sidecar"));
+        if payload_venv.is_file() {
+            return Ok(payload_venv);
+        }
+    }
+    if crate::runtime_mode::managed_source_root(std::path::Path::new(app_data_dir)).is_some() {
+        if let Err(error) = ensure_uv_environment(root) {
+            tracing::warn!("managed sidecar environment bootstrap failed: {error}");
+        }
+        if venv.is_file() {
+            return Ok(venv);
+        }
+    }
+    #[cfg(windows)]
+    {
+        Ok(PathBuf::from("python"))
+    }
+    #[cfg(not(windows))]
+    {
+        Ok(PathBuf::from("python3"))
+    }
+}
+
+fn ensure_uv_environment(sidecar_root: &std::path::Path) -> Result<(), String> {
+    if !sidecar_root.join("pyproject.toml").is_file() {
+        return Err(format!(
+            "sidecar pyproject.toml not found: {}",
+            sidecar_root.display()
+        ));
+    }
+    let status = std::process::Command::new("uv")
+        .args(["sync", "--frozen", "--no-dev", "--project"])
+        .arg(sidecar_root)
+        .args(["--python", "3.11", "--managed-python"])
+        .status()
+        .map_err(|error| format!("启动 uv sync 失败: {error}"))?;
+    if !status.success() {
+        return Err(format!("uv sync 退出码 {:?}", status.code()));
+    }
+    Ok(())
 }
 
 fn bundled_sidecar_command(resource_dir: &std::path::Path) -> Result<Command, String> {
@@ -354,8 +399,8 @@ pub async fn spawn_sidecar(
     // 子进程自行绑定 127.0.0.1:0，并通过实例数据根内的端口文件回报实际端口。
     let port_file = crate::runtime::reset_managed_port_file(std::path::Path::new(app_data_dir), "sidecar")?;
 
-    let mut cmd = if let Some(root) = crate::runtime_mode::source_sidecar_root()? {
-        source_sidecar_command(&root)?
+    let mut cmd = if let Some(root) = crate::runtime_mode::source_sidecar_root(std::path::Path::new(app_data_dir))? {
+        source_sidecar_command(&root, app_data_dir)?
     } else {
         bundled_sidecar_command(resource_dir)?
     };

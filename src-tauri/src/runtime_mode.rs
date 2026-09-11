@@ -5,6 +5,8 @@ use tauri::{Url, WebviewUrl};
 pub const ENV_SOURCE_ROOT: &str = "TRILOBITE_SOURCE_ROOT";
 pub const ENV_UI_URL: &str = "TRILOBITE_UI_URL";
 pub const ENV_INSTANCE_ID: &str = "TRILOBITE_INSTANCE_ID";
+/// 置位时 Host 把随包源码引导进 `<数据根>/self` 并以此为演进源码根。
+pub const ENV_MANAGED_SOURCE: &str = "TRILOBITE_MANAGED_SOURCE";
 
 #[derive(Clone, Debug)]
 pub struct SourceRuntimeConfig {
@@ -63,21 +65,143 @@ impl SourceRuntimeConfig {
     }
 }
 
-pub fn source_sidecar_root() -> Result<Option<PathBuf>, String> {
+pub fn source_sidecar_root(app_data_dir: &Path) -> Result<Option<PathBuf>, String> {
+    Ok(effective_source_root(app_data_dir)?.map(|root| root.join("sidecar")))
+}
+
+/// 受管自身源码是否启用（由启动器显式置位；开发态不启用，继续用仓库源码）。
+pub fn managed_source_enabled() -> bool {
+    std::env::var(ENV_MANAGED_SOURCE)
+        .map(|value| matches!(value.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
+        .unwrap_or(false)
+}
+
+/// 随包/安装提供的可引导源码根（只读）。开发态为仓库根。
+pub fn payload_source_root() -> Result<Option<PathBuf>, String> {
     if let Some(config) = SourceRuntimeConfig::from_env()? {
-        if let Some(root) = config.sidecar_root() {
+        if let Some(root) = config.source_root.clone() {
             return Ok(Some(root));
         }
     }
     if cfg!(debug_assertions) {
-        return Ok(Some(
-            Path::new(env!("CARGO_MANIFEST_DIR"))
-                .parent()
-                .expect("project root")
-                .join("sidecar"),
-        ));
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .map(PathBuf::from)
+            .ok_or("cannot resolve project root")?;
+        return Ok(Some(root));
     }
     Ok(None)
+}
+
+/// 已引导的受管自身源码根：`<数据根>/self`。
+pub fn managed_source_root(app_data_dir: &Path) -> Option<PathBuf> {
+    let root = app_data_dir.join("self");
+    root.join("sidecar").join("main.py").is_file().then_some(root)
+}
+
+/// 实际使用的演进源码根：受管模式优先 `<数据根>/self`，否则回退随包源码。
+pub fn effective_source_root(app_data_dir: &Path) -> Result<Option<PathBuf>, String> {
+    if managed_source_enabled() {
+        if let Some(root) = managed_source_root(app_data_dir) {
+            return Ok(Some(root));
+        }
+    }
+    payload_source_root()
+}
+
+/// 首次运行把可进化源码（`ui/`、`sidecar/` 源码）从随包根引导进 `<数据根>/self`。
+///
+/// 已引导则跳过。引导后 `git init`，使代际演进有版本与回退基础。仅受管模式执行。
+pub fn bootstrap_managed_source(app_data_dir: &Path, payload_root: &Path) -> Result<bool, String> {
+    if !managed_source_enabled() {
+        return Ok(false);
+    }
+    let self_root = app_data_dir.join("self");
+    if self_root.join("sidecar").join("main.py").is_file() {
+        return Ok(false);
+    }
+    std::fs::create_dir_all(&self_root).map_err(|e| format!("创建受管源码目录失败: {e}"))?;
+    for name in ["ui", "sidecar"] {
+        let source = payload_root.join(name);
+        if source.is_dir() {
+            copy_source_tree(&source, &self_root.join(name))?;
+        }
+    }
+    // 复用本机已有虚拟环境，避免首次启动联网安装整套依赖。缺失时由 sidecar
+    // 启动路径回退到系统解释器或受管 uv 环境。
+    let payload_venv = payload_root.join("sidecar").join(".venv");
+    let self_venv = self_root.join("sidecar").join(".venv");
+    if payload_venv.is_dir() && !self_venv.exists() {
+        if let Err(error) = copy_venv(&payload_venv, &self_venv) {
+            tracing::warn!("copy sidecar venv failed: {error}");
+        }
+    }
+    trilobite_capability::GitStorage::open_or_init(&self_root)
+        .map_err(|e| format!("初始化受管源码 Git 失败: {e}"))?;
+    Ok(true)
+}
+
+/// 复制虚拟环境并保留符号链接（`bin/python` 等指向外部解释器）。
+#[cfg(unix)]
+fn copy_venv(source: &Path, destination: &Path) -> Result<(), String> {
+    if let Some(parent) = destination.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("创建 venv 目录失败: {e}"))?;
+    }
+    let status = std::process::Command::new("cp")
+        .arg("-RP")
+        .arg(source)
+        .arg(destination)
+        .status()
+        .map_err(|e| format!("复制虚拟环境失败: {e}"))?;
+    if !status.success() {
+        return Err(format!("复制虚拟环境退出码 {:?}", status.code()));
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn copy_venv(_source: &Path, _destination: &Path) -> Result<(), String> {
+    Err("当前平台暂不支持复制虚拟环境".to_string())
+}
+
+fn copy_source_tree(source: &Path, destination: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(destination)
+        .map_err(|error| format!("创建受管源码子目录失败: {error}"))?;
+    let entries =
+        std::fs::read_dir(source).map_err(|error| format!("读取源码目录失败: {error}"))?;
+    for entry in entries {
+        let entry = entry.map_err(|error| format!("读取源码条目失败: {error}"))?;
+        let name = entry.file_name();
+        let skip = matches!(
+            name.to_str(),
+            Some(
+                "node_modules"
+                    | "dist"
+                    | ".venv"
+                    | "__pycache__"
+                    | ".git"
+                    | ".pytest_cache"
+                    | ".mypy_cache"
+                    | ".ruff_cache"
+                    | ".inknote"
+                    | ".DS_Store"
+            )
+        );
+        if skip {
+            continue;
+        }
+        let file_type = entry
+            .file_type()
+            .map_err(|error| format!("读取源码条目类型失败: {error}"))?;
+        let target = destination.join(&name);
+        if file_type.is_dir() {
+            copy_source_tree(&entry.path(), &target)?;
+        } else if file_type.is_file() {
+            std::fs::copy(entry.path(), &target)
+                .map_err(|error| format!("复制源码文件失败: {error}"))?;
+        }
+    }
+    Ok(())
 }
 
 pub fn source_runtime_supported() -> bool {

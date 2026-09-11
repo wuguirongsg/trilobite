@@ -204,6 +204,7 @@ def main() -> None:
         """#!/bin/sh
 set -e
 DIR="$(cd "$(dirname "$0")" && pwd)"
+export TRILOBITE_MANAGED_SOURCE="${TRILOBITE_MANAGED_SOURCE:-1}"
 export TRILOBITE_SOURCE_ROOT="$DIR/source"
 export TRILOBITE_UI_DIST="$DIR/source/ui/dist"
 export TRILOBITE_INSTANCE_ID="${TRILOBITE_INSTANCE_ID:-source-main}"

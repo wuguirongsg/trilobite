@@ -66,12 +66,21 @@ impl AppState {
         let config = AppConfig::load(&config_path);
         let vaults_config_path = app_data_dir.join("vaults.json");
 
+        // 受管模式：首次运行把随包源码引导进 `<数据根>/self`，作为演进的自身源码。
+        if let Ok(Some(payload_root)) = crate::runtime_mode::payload_source_root() {
+            match crate::runtime_mode::bootstrap_managed_source(&app_data_dir, &payload_root) {
+                Ok(true) => tracing::info!("managed self source bootstrapped into <data>/self"),
+                Ok(false) => {}
+                Err(error) => tracing::warn!("managed self source bootstrap failed: {error}"),
+            }
+        }
+
         // 初始化全局权威数据库 trilobite.db 并执行冷启动迁移（吸收旧 vaults.json / .inknote/projects.db）
         let db_conn = crate::commands::projects::open_trilobite_db(&app_data_dir)?;
         crate::commands::projects::auto_migrate_legacy_data(
             &app_data_dir,
             &db_conn,
-            &default_workspace_path(&config),
+            &default_workspace_path(&app_data_dir, &config),
         );
 
         // 获取当前在数据库中处于活跃状态的项目工作空间
@@ -180,14 +189,13 @@ impl AppState {
 
 /// 首个默认项目路径。
 ///
-/// 源码运行时以源码根（`TRILOBITE_SOURCE_ROOT`，开发态为仓库根）作为第一个项目，
-/// 让 Agent 的初始工作区就是自身源码，而不是旧的笔记目录。未提供源码根时回退
-/// `config.notes_dir`。
-fn default_workspace_path(config: &AppConfig) -> PathBuf {
-    crate::runtime_mode::source_sidecar_root()
+/// 源码运行时以实际演进源码根作为第一个项目，让 Agent 的初始工作区就是自身源码：
+/// 受管模式为 `<数据根>/self`，否则为随包的 `TRILOBITE_SOURCE_ROOT`（开发态为仓库）。
+/// 都没有时回退 `config.notes_dir`。
+fn default_workspace_path(app_data_dir: &PathBuf, config: &AppConfig) -> PathBuf {
+    crate::runtime_mode::effective_source_root(app_data_dir)
         .ok()
         .flatten()
-        .and_then(|sidecar| sidecar.parent().map(PathBuf::from))
         .filter(|root| root.is_dir())
         .unwrap_or_else(|| config.notes_dir.clone())
 }

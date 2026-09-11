@@ -126,7 +126,13 @@
 - 首个项目 = 受管自身源码根；sidecar 与 UI 代际都从受管根运行/构建。
 - 源码根解析优先受管根，其次 `TRILOBITE_SOURCE_ROOT`；`.app` 因此不依赖开发者仓库。
 
-当前为临时实现：首个项目直接取 `TRILOBITE_SOURCE_ROOT`（打包时写死为开发仓库）。**这不符设计**，需按上述引导逻辑修正。
+当前为实现状态（A 最小可用）：
+
+- 由启动器置位 `TRILOBITE_MANAGED_SOURCE`；Host 首次运行把随包引导源码的 `ui/`、`sidecar/`（含本机 `.venv`，排除 `node_modules`/`dist`/缓存）复制到 `<数据根>/self` 并 `git init`。
+- 实际源码根解析：受管模式优先 `<数据根>/self`，否则回退 `TRILOBITE_SOURCE_ROOT` / 仓库。sidecar 与 UI 代际都从受管根运行/构建。
+- 首个项目 = 实际源码根（受管模式为 `<数据根>/self`）。
+- 开发态（`pnpm tauri dev`）不置位开关，继续直接用仓库源码，行为不变。
+- 局限：首次引导仍从本机源码副本复制（A 的定义），且复用本机 `.venv`；真正 bundled CPython 与官方签名 source manifest（Phase B/C）仍为 planned。
 
 ## 11. 官方基础版升级与本地代际迁移
 
