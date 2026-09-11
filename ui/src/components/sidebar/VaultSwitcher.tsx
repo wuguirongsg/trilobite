@@ -2,7 +2,6 @@ import { ChevronDown, Folder, FolderKanban, Plus } from "lucide-react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { useEffect, useState } from "react";
 import { api } from "../../lib/tauri";
-import { useNoteStore } from "../../stores/noteStore";
 import { useFileStore } from "../../stores/fileStore";
 import { useT } from "../../i18n";
 import type { VaultInfo } from "../../types";
@@ -16,7 +15,6 @@ export function VaultSwitcher({ placement = "down" }: { placement?: "down" | "up
   const [addPath, setAddPath] = useState("");
   const [addName, setAddName] = useState("");
   const [addError, setAddError] = useState("");
-  const { resetVault } = useNoteStore();
   const resetFileVault = useFileStore((s) => s.resetVault);
   const loadDir = useFileStore((s) => s.loadDir);
   const confirmLeave = useFileStore((s) => s.confirmLeave);
@@ -35,7 +33,6 @@ export function VaultSwitcher({ placement = "down" }: { placement?: "down" | "up
       setActive(info);
       setVaults((vs) => vs.map((v) => ({ ...v, active: v.id === id })));
       setOpen(false);
-      resetVault();
       resetFileVault();
       void loadDir("");
       window.dispatchEvent(new Event("inknote:vault-changed"));

@@ -13,12 +13,12 @@ import {
 import { useEffect, useMemo, useState } from "react";
 import { useT, type I18nKey } from "../../i18n";
 import { api } from "../../lib/tauri";
-import { useNoteStore } from "../../stores/noteStore";
+import { useFileStore } from "../../stores/fileStore";
 import { patchAndPersistFocus } from "../../lib/projectConversation";
 import { useUiStore } from "../../stores/uiStore";
 import type { DeliverableNode, MaterialItem, ProjectDetail } from "../../types";
 import { ConfirmDialog } from "../ConfirmDialog";
-import { NoteMentionPicker } from "../agent/NoteMentionPicker";
+import { FileMentionPicker } from "../agent/FileMentionPicker";
 
 type Filter = "all" | "note" | "pdf" | "image" | "web";
 
@@ -94,7 +94,7 @@ export function MaterialsTab({
   onChanged: () => Promise<void> | void;
 }) {
   const t = useT();
-  const { notes, loadNotes, openNote } = useNoteStore();
+  const openFile = useFileStore((s) => s.openFile);
   const setView = useUiStore((s) => s.setView);
   const openAgentPanel = useUiStore((s) => s.openAgentPanel);
   const [filter, setFilter] = useState<Filter>("all");
@@ -154,16 +154,16 @@ export function MaterialsTab({
     }
   }
 
-  async function addNote(noteId: string) {
+  async function addNote(notePath: string) {
     setNotePicker(false);
     setAddMenu(false);
     setBusy(true);
     setError(null);
     try {
-      const note = notes.find((n) => n.id === noteId);
+      const title = notePath.split("/").pop() || notePath;
       const item = await api.addNoteMaterial(detail.project.id, {
-        notePath: noteId,
-        title: note?.title || noteId,
+        notePath,
+        title,
       });
       await refresh();
       setSelectedId(item.id);
@@ -204,7 +204,7 @@ export function MaterialsTab({
 
   async function openMaterialPreview(material: MaterialItem) {
     if (material.sourceType === "note" && material.refPath) {
-      void openNote(material.refPath);
+      void openFile(material.refPath);
       setView("workspace");
       return;
     }
@@ -294,7 +294,6 @@ export function MaterialsTab({
                 type="button"
                 className="w-full text-left px-3 py-2 text-sm hover:bg-surface-container"
                 onClick={() => {
-                  void loadNotes();
                   setNotePicker(true);
                   setAddMenu(false);
                 }}
@@ -426,11 +425,10 @@ export function MaterialsTab({
               </button>
             </div>
             <div className="flex-1 overflow-hidden relative">
-              <NoteMentionPicker
-                notes={notes}
+              <FileMentionPicker
                 className="relative w-full flex-1 flex flex-col"
-                onSelect={(note) => {
-                  void addNote(note.id);
+                onSelect={(file) => {
+                  void addNote(file.path);
                   setNotePicker(false);
                 }}
                 onClose={() => setNotePicker(false)}

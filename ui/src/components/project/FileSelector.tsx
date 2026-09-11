@@ -1,27 +1,28 @@
-import { useState, useRef, useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChevronDown, X } from "lucide-react";
-import { NoteMentionPicker } from "../agent/NoteMentionPicker";
-import type { NoteMetadata } from "../../types";
+import { FileMentionPicker } from "../agent/FileMentionPicker";
 
-interface NoteSelectorProps {
-  notes: NoteMetadata[];
+interface FileSelectorProps {
   value?: string | null;
-  onChange: (noteId: string | null) => void;
+  onChange: (path: string | null) => void;
   placeholder?: string;
   disabled?: boolean;
   className?: string;
   align?: "left" | "right";
 }
 
-export function NoteSelector({
-  notes,
+function fileName(path: string): string {
+  return path.split("/").pop() || path;
+}
+
+export function FileSelector({
   value,
   onChange,
-  placeholder = "选择笔记…",
+  placeholder = "选择工作区文件…",
   disabled = false,
   className = "",
   align = "left",
-}: NoteSelectorProps) {
+}: FileSelectorProps) {
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -36,8 +37,7 @@ export function NoteSelector({
     return () => document.removeEventListener("mousedown", handleOutsideClick);
   }, [isOpen]);
 
-  const selectedNote = value ? notes.find((n) => n.id === value) : null;
-  const displayLabel = selectedNote ? (selectedNote.title || selectedNote.id) : placeholder;
+  const displayLabel = value ? fileName(value) : placeholder;
 
   return (
     <div ref={containerRef} className="relative w-full">
@@ -64,13 +64,12 @@ export function NoteSelector({
       </button>
 
       {isOpen && (
-        <NoteMentionPicker
-          notes={notes}
+        <FileMentionPicker
           className={`absolute top-full mt-1 ${
             align === "right" ? "right-0" : "left-0"
           } w-72 max-h-80 bg-surface-container-lowest border border-outline-variant/30 rounded-xl shadow-lg flex flex-col z-[100]`}
-          onSelect={(note) => {
-            onChange(note.id);
+          onSelect={(file) => {
+            onChange(file.path);
             setIsOpen(false);
           }}
           onClose={() => setIsOpen(false)}

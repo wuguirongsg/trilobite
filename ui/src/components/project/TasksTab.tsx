@@ -6,11 +6,10 @@ import { getStableCardTintClass } from "../../lib/cardTints";
 import { ensureProjectBoundConversation, patchAndPersistFocus } from "../../lib/projectConversation";
 import { api } from "../../lib/tauri";
 import { useAgentStore } from "../../stores/agentStore";
-import { useNoteStore } from "../../stores/noteStore";
 import { useUiStore } from "../../stores/uiStore";
-import type { NoteMetadata, ProjectDetail, ProjectTask } from "../../types";
+import type { ProjectDetail, ProjectTask } from "../../types";
 import { ConfirmDialog } from "../ConfirmDialog";
-import { NoteSelector } from "./NoteSelector";
+import { FileSelector } from "./FileSelector";
 
 const COLUMNS = [
   "backlog",
@@ -52,7 +51,6 @@ export function TasksTab({
 }) {
   const t = useT();
   const openAgentPanel = useUiStore((s) => s.openAgentPanel);
-  const { notes, loadNotes } = useNoteStore();
   const [view, setView] = useState<"kanban" | "list">("kanban");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -65,10 +63,6 @@ export function TasksTab({
 
   const selected = detail.tasks.find((task) => task.id === selectedId) ?? null;
   const dragTask = detail.tasks.find((task) => task.id === dragId) ?? null;
-
-  useEffect(() => {
-    void loadNotes();
-  }, [loadNotes]);
 
   const byStatus = useMemo(() => {
     const map: Record<string, ProjectTask[]> = {};
@@ -439,7 +433,6 @@ export function TasksTab({
           onSave={(patch) => void saveTask(selected.id, patch)}
           onDelete={() => setPendingDeleteId(selected.id)}
           detail={detail}
-          notes={notes}
           onAssignAgent={() => void assignTaskToAgent(selected)}
           onAcceptReview={() => {
             void (async () => {
@@ -508,7 +501,6 @@ function TaskDetail({
   onSave,
   onDelete,
   detail,
-  notes,
   onAssignAgent,
   onAcceptReview,
   t,
@@ -528,7 +520,6 @@ function TaskDetail({
   }) => void;
   onDelete: () => void;
   detail: ProjectDetail;
-  notes: NoteMetadata[];
   onAssignAgent: () => void;
   onAcceptReview: () => void;
   t: (key: I18nKey, vars?: Record<string, string | number>) => string;
@@ -541,7 +532,7 @@ function TaskDetail({
   const linkGroups = [
     { type: "requirement", label: "关联需求", items: (detail.requirements || []).map((item) => ({ id: item.id, title: `${item.reqNo}: ${item.title}` })) },
     { type: "material", label: t("project.tasks.link_material"), items: detail.materials.map((item) => ({ id: item.id, title: item.title })) },
-    { type: "note", label: t("project.tasks.link_note"), items: notes.map((n) => ({ id: n.id, title: n.title || n.id })) },
+    { type: "note", label: t("project.tasks.link_note"), items: [] },
   ];
 
   function saveChecklist(checklist: ProjectTask["checklist"]) {
@@ -669,10 +660,9 @@ function TaskDetail({
               {group.items.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
             </select>
           ))}
-          <NoteSelector
-            notes={notes}
-            onChange={(noteId) => {
-              if (noteId) addLink("note", noteId);
+          <FileSelector
+            onChange={(path) => {
+              if (path) addLink("note", path);
             }}
             placeholder={t("project.tasks.link_note")}
             disabled={busy}

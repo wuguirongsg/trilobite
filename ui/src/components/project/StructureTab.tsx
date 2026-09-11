@@ -14,12 +14,12 @@ import {
 import { useEffect, useMemo, useState } from "react";
 import { useT, type I18nKey } from "../../i18n";
 import { api } from "../../lib/tauri";
-import { useNoteStore } from "../../stores/noteStore";
+import { useFileStore } from "../../stores/fileStore";
 import { patchAndPersistFocus } from "../../lib/projectConversation";
 import { useUiStore } from "../../stores/uiStore";
 import type { ContextItem, DeliverableNode, ProjectDetail } from "../../types";
 import { ConfirmDialog } from "../ConfirmDialog";
-import { NoteSelector } from "./NoteSelector";
+import { FileSelector } from "./FileSelector";
 
 const NODE_STATUSES = ["planning", "writing", "revising", "done"] as const;
 type StructureDrop = { targetId: string; intent: "before" | "child" };
@@ -62,7 +62,7 @@ export function StructureTab({
   onChanged: () => Promise<void> | void;
 }) {
   const t = useT();
-  const { notes, loadNotes, openNote } = useNoteStore();
+  const openFile = useFileStore((s) => s.openFile);
   const setView = useUiStore((s) => s.setView);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
@@ -76,10 +76,6 @@ export function StructureTab({
   const projectId = detail.project.id;
   const selected = selectedId ? findNode(detail.deliverables, selectedId) : null;
   const dragNode = dragId ? findNode(detail.deliverables, dragId) : null;
-
-  useEffect(() => {
-    void loadNotes();
-  }, [loadNotes]);
 
   useEffect(() => {
     // Expand first level by default
@@ -385,10 +381,9 @@ export function StructureTab({
 
               <label className="block">
                 <span className="text-xs text-on-surface-variant/55">{t("project.structure.note")}</span>
-                <NoteSelector
-                  notes={notes}
+                <FileSelector
                   value={selected.notePath}
-                  onChange={(noteId) => void saveNode({ notePath: noteId })}
+                  onChange={(path) => void saveNode({ notePath: path })}
                   placeholder={t("project.structure.pick_note")}
                   disabled={busy}
                   className="mt-1 w-full h-9 rounded-lg border border-outline-variant/25 bg-surface px-3 text-sm focus:outline-none focus:border-primary/45 hover:bg-surface-container/30"
@@ -484,7 +479,7 @@ export function StructureTab({
                   disabled={busy || !selected.notePath}
                   onClick={() => {
                     if (!selected.notePath) return;
-                    void openNote(selected.notePath);
+                    void openFile(selected.notePath);
                     setView("workspace");
                   }}
                   className="h-9 px-3 rounded-lg bg-primary text-on-primary text-xs font-medium disabled:opacity-40"

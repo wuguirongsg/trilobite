@@ -26,7 +26,6 @@ import { useLocale, useT, type I18nKey } from "../i18n";
 import { ensureProjectBoundConversation } from "../lib/projectConversation";
 import { useProjectAgentStore } from "../stores/projectAgentStore";
 import { useUiStore } from "../stores/uiStore";
-import { useNoteStore } from "../stores/noteStore";
 import { useFileStore } from "../stores/fileStore";
 import { api } from "../lib/tauri";
 import { ProposalReviewQueue } from "./project/ProposalReviewQueue";
@@ -107,7 +106,6 @@ export default function ProjectsPage() {
   const setActiveProjectId = useUiStore((s) => s.setActiveProjectId);
   const [detail, setDetail] = useState<ProjectDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
-  const { resetVault } = useNoteStore();
   const resetFileVault = useFileStore((s) => s.resetVault);
   const loadDir = useFileStore((s) => s.loadDir);
   const confirmLeave = useFileStore((s) => s.confirmLeave);
@@ -201,7 +199,6 @@ export default function ProjectsPage() {
       if (!canLeave) return;
       try {
         await api.switchVault(project.id);
-        resetVault();
         resetFileVault();
         void loadDir("");
         window.dispatchEvent(new Event("inknote:vault-changed"));
@@ -226,7 +223,6 @@ export default function ProjectsPage() {
         if (!canLeave) return;
         const proj = await api.openProjectWorkspace(selected.trim());
         await api.switchVault(proj.id);
-        resetVault();
         resetFileVault();
         void loadDir("");
         window.dispatchEvent(new Event("inknote:vault-changed"));
@@ -271,7 +267,6 @@ export default function ProjectsPage() {
 
       try {
         await api.switchVault(created.project.id);
-        resetVault();
         resetFileVault();
         void loadDir("");
         window.dispatchEvent(new Event("inknote:vault-changed"));
