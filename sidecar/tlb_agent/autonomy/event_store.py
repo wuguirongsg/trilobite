@@ -15,6 +15,9 @@ from typing import Any
 
 EVENTS_DB_NAME = "events.db"
 
+RETENTION_DAYS = 730
+MAX_EVENTS = 100_000
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS percept_events (
     id               TEXT PRIMARY KEY,
@@ -110,6 +113,50 @@ class EventStore:
     def count(self) -> int:
         with self._connect() as conn:
             return int(conn.execute("SELECT COUNT(*) FROM percept_events").fetchone()[0])
+
+    def prune(
+        self,
+        *,
+        now: float,
+        retention_days: int = RETENTION_DAYS,
+        max_events: int = MAX_EVENTS,
+    ) -> int:
+        """Drop events older than the window or beyond the newest ``max_events``."""
+        cutoff = float(now) - max(0, int(retention_days)) * 86_400.0
+        with self._connect() as conn:
+            deleted = int(
+                conn.execute(
+                    "DELETE FROM percept_events WHERE observed_at < ?",
+                    (cutoff,),
+                ).rowcount
+                or 0
+            )
+            total = int(
+                conn.execute("SELECT COUNT(*) FROM percept_events").fetchone()[0]
+            )
+            excess = total - max(1, int(max_events))
+            if excess > 0:
+                deleted += int(
+                    conn.execute(
+                        """
+                        DELETE FROM percept_events WHERE id IN (
+                            SELECT id FROM percept_events
+                            ORDER BY observed_at ASC, id ASC
+                            LIMIT ?
+                        )
+                        """,
+                        (excess,),
+                    ).rowcount
+                    or 0
+                )
+        return deleted
+
+    def referenced_test_log_ids(self) -> set[str]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT payload_ref FROM percept_events WHERE payload_ref LIKE 'test-log:%'"
+            ).fetchall()
+        return {str(row["payload_ref"]).removeprefix("test-log:") for row in rows}
 
     def migrate_jsonl(self, jsonl_path: Path) -> int:
         """Import a legacy ``events.jsonl`` once, then archive it.

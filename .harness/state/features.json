@@ -350,7 +350,7 @@
       "description": "事件保留策略 min(最近 2 年, 10 万条)，tick 节流裁剪，并同步清理超期 test-logs",
       "acceptance": "超过 2 年或 10 万条时裁剪最旧；裁剪不阻塞每次写入；被裁事件对应的测试日志文件被清理",
       "depends_on": ["feat-autonomy-event-store"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-autonomy-events-api",

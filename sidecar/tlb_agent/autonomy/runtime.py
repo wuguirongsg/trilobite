@@ -12,7 +12,7 @@ from typing import Any
 
 from tlb_agent.core.settings import AgentSettings
 
-from .event_store import EventStore
+from .event_store import MAX_EVENTS, RETENTION_DAYS, EventStore
 from .models import (
     AttentionItem,
     Drive,
@@ -39,6 +39,7 @@ logger = logging.getLogger(__name__)
 
 _WAKEABLE = {GoalStatus.PROPOSED, GoalStatus.WAITING}
 _BUSY = {GoalStatus.QUEUED, GoalStatus.ACTIVE}
+_PRUNE_INTERVAL_SECONDS = 3600.0
 
 
 class AutonomyRuntime:
@@ -64,6 +65,7 @@ class AutonomyRuntime:
         self.events_path = self.data_dir / "events.jsonl"
         self.event_store = EventStore(self.data_dir / "events.db")
         self.event_store.migrate_jsonl(self.events_path)
+        self._last_prune_at = 0.0
         self.state_path = self.data_dir / "reflex-state.json"
         self._clock = clock
         self._max_concurrent_wakes = max(1, int(max_concurrent_wakes))
@@ -880,7 +882,10 @@ class AutonomyRuntime:
         )
 
     def _compact_history(self, now: float | None = None) -> None:
-        _ = now
+        current = float(now if now is not None else self._clock())
+        if current - self._last_prune_at >= _PRUNE_INTERVAL_SECONDS:
+            self._prune_events(current)
+            self._last_prune_at = current
         seen = self.engine.state.seen_counts
         if len(seen) > 200:
             self.engine.state.seen_counts = dict(list(seen.items())[-200:])
@@ -893,6 +898,30 @@ class AutonomyRuntime:
             self._goals = (active + finished)[:20]
             self._sort_goals()
         self._save_state()
+
+    def _prune_events(self, now: float) -> None:
+        self.event_store.prune(
+            now=now,
+            retention_days=RETENTION_DAYS,
+            max_events=MAX_EVENTS,
+        )
+        self._cleanup_test_logs()
+
+    def _cleanup_test_logs(self) -> None:
+        log_dir = self.data_dir / "test-logs"
+        if not log_dir.is_dir():
+            return
+        keep = self.event_store.referenced_test_log_ids()
+        grace_cutoff = time.time() - _PRUNE_INTERVAL_SECONDS
+        for path in log_dir.glob("*.log"):
+            if path.stem in keep:
+                continue
+            try:
+                if path.stat().st_mtime >= grace_cutoff:
+                    continue
+                path.unlink()
+            except OSError:
+                continue
 
     def _metrics(self) -> dict[str, float | int]:
         total = len(self._outcomes)

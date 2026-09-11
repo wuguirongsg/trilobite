@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import os
+import time
 
 from tlb_agent.autonomy.event_store import EventStore
 from tlb_agent.autonomy.reflex import ReflexConfig
@@ -109,3 +111,63 @@ def test_runtime_persists_events_to_sqlite(tmp_path) -> None:
     assert runtime.event_store.count() == 1
     assert not (tmp_path / "events.jsonl").exists()
     assert runtime.snapshot()["situation"]["facts"]
+
+
+def test_prune_drops_events_outside_retention(tmp_path) -> None:
+    store = EventStore(tmp_path / "events.db")
+    now = 1_000_000_000.0
+    store.insert(_event("old", now - 731 * 86_400))
+    store.insert(_event("fresh", now))
+
+    deleted = store.prune(now=now)
+
+    assert deleted == 1
+    assert [item["id"] for item in store.recent(10)] == ["fresh"]
+
+
+def test_prune_enforces_max_events_keeping_newest(tmp_path) -> None:
+    store = EventStore(tmp_path / "events.db")
+    for index in range(6):
+        store.insert(_event(f"e{index}", 100.0 + index))
+
+    deleted = store.prune(now=1000.0, max_events=4)
+
+    assert deleted == 2
+    assert [item["id"] for item in store.recent(10)] == ["e5", "e4", "e3", "e2"]
+
+
+def test_runtime_prune_removes_orphan_test_logs(tmp_path) -> None:
+    runtime = AutonomyRuntime(
+        tmp_path,
+        config=ReflexConfig(threshold=0.5),
+        clock=lambda: 100.0,
+    )
+    log_dir = tmp_path / "test-logs"
+    log_dir.mkdir()
+    orphan = log_dir / "orphan.log"
+    orphan.write_text("old", encoding="utf-8")
+    stale = time.time() - 7200
+    os.utime(orphan, (stale, stale))
+
+    runtime._prune_events(100.0)
+
+    assert not orphan.exists()
+
+
+def test_runtime_prune_keeps_referenced_test_logs(tmp_path) -> None:
+    runtime = AutonomyRuntime(
+        tmp_path,
+        config=ReflexConfig(threshold=0.5),
+        clock=lambda: 100.0,
+    )
+    log_dir = tmp_path / "test-logs"
+    log_dir.mkdir()
+    kept = log_dir / "kept.log"
+    kept.write_text("boom", encoding="utf-8")
+    stale = time.time() - 7200
+    os.utime(kept, (stale, stale))
+    runtime.event_store.insert(_event("evt", 100.0, payload_ref="test-log:kept"))
+
+    runtime._prune_events(100.0)
+
+    assert kept.exists()
