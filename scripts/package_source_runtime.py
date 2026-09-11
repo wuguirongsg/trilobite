@@ -56,9 +56,9 @@ UI / Python。
 
 可选环境变量：
 
-- `TRILOBITE_DATA_DIR`：数据根，默认 `$HOME/.trilobite`。首次测试建议用
-  `TRILOBITE_DATA_DIR="$HOME/.trilobite-snapshot" ./start.sh`，避免与 `pnpm tauri dev`
-  或已安装版本争用同一数据根。
+- `TRILOBITE_DATA_DIR`：数据根，默认 `$HOME/.trilobite-source`（隔离，避免与
+  `pnpm tauri dev` 或已安装版本争用同一数据根，也避免复用旧的 generation 指针）。
+  想接入正式数据时显式传 `TRILOBITE_DATA_DIR="$HOME/.trilobite"`。
 - `TRILOBITE_INSTANCE_ID`：实例 id，默认 `source-main`。
 
 ## 前置
@@ -207,7 +207,7 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 export TRILOBITE_SOURCE_ROOT="$DIR/source"
 export TRILOBITE_UI_DIST="$DIR/source/ui/dist"
 export TRILOBITE_INSTANCE_ID="${TRILOBITE_INSTANCE_ID:-source-main}"
-export TRILOBITE_DATA_DIR="${TRILOBITE_DATA_DIR:-$HOME/.trilobite}"
+export TRILOBITE_DATA_DIR="${TRILOBITE_DATA_DIR:-$HOME/.trilobite-source}"
 exec "$DIR/tlb-tauri" "$@"
 """,
         encoding="utf-8",
