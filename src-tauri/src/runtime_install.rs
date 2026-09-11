@@ -92,6 +92,25 @@ pub async fn resolve_managed_node(app_data_dir: &Path) -> Option<PathBuf> {
         .ok()
 }
 
+/// 返回受管 UI 工具链解压后的根目录（其下含 `node_modules`）。未安装时返回错误。
+pub async fn resolve_installed_ui_toolchain(app_data_dir: &Path) -> Result<PathBuf, String> {
+    let (artifact, path) =
+        resolve_installed_artifact_by_kind(app_data_dir, ArtifactKind::UiToolchain).await?;
+    let archive = artifact
+        .archive
+        .as_ref()
+        .ok_or_else(|| format!("UI 工具链 artifact {} 缺少 archive 声明", artifact.id))?;
+    let entrypoint = runtime_executable_path(&artifact, &path)?;
+    if !entrypoint.is_file() {
+        return Err(format!(
+            "受管 UI 工具链缺少 entrypoint {}: {}",
+            archive.entrypoint,
+            entrypoint.display()
+        ));
+    }
+    Ok(archive_install_dir(&path))
+}
+
 async fn resolve_installed_artifact_by_kind(
     app_data_dir: &Path,
     kind: ArtifactKind,

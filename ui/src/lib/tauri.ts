@@ -93,7 +93,7 @@ export interface SearchConfig {
 
 export interface RuntimeArtifactStatus {
   id: string;
-  kind: "sidecar" | "llama_cpp" | "model" | "chromium" | "node";
+  kind: "sidecar" | "llama_cpp" | "model" | "chromium" | "node" | "ui_toolchain";
   version: string;
   target: string;
   installed: boolean;

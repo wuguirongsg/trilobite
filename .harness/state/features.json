@@ -308,7 +308,7 @@
       "description": "UI-only build 优先通过受管 Node 执行，缺失系统 Node 也能构建 generation dist；回退源码 node_modules；仍不触发 Cargo",
       "acceptance": "无系统 Node 与源码 node_modules 时用受管 Node 完成构建并原子晋升；受管 Node 缺失且无回退时明确报错且指针不变",
       "depends_on": ["feat-runtime-node-artifact"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-runtime-baseline-generation",

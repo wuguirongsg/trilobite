@@ -118,25 +118,21 @@ where
     Ok(record)
 }
 
-/// 用 Node/Vite 执行 UI-only build 的命令构造（不执行）。
+/// 构造 UI-only build 命令（不执行）。
 ///
 /// `node_executable` 为受管 Node 的绝对路径；`None` 时回退 PATH 上的 `node`。
-/// Vite 入口仍来自代际源码树的 `node_modules`；构建依赖层由发布运行时补齐。
-/// 与执行分离，便于在无 Node 环境单测命令选择。
+/// `vite_entry` 是实际执行的 Vite JS 入口：无工具链时来自代际源码树，有受管工具链
+/// 时来自工具链的 `node_modules`。与执行分离，便于在无 Node 环境单测。
 pub fn ui_build_command(
-    ui_source_root: &Path,
+    build_root: &Path,
     out_dir: &Path,
     node_executable: Option<&Path>,
+    vite_entry: &Path,
 ) -> Result<std::process::Command, String> {
-    let vite = ui_source_root
-        .join("node_modules")
-        .join("vite")
-        .join("bin")
-        .join("vite.js");
-    if !vite.is_file() {
+    if !vite_entry.is_file() {
         return Err(format!(
-            "未找到本地 Vite，无法执行 UI-only build: {}",
-            vite.display()
+            "未找到 Vite 入口，无法执行 UI-only build: {}",
+            vite_entry.display()
         ));
     }
     let program = match node_executable {
@@ -150,7 +146,7 @@ pub fn ui_build_command(
     };
     let mut command = std::process::Command::new(program);
     command
-        .arg(&vite)
+        .arg(vite_entry)
         .arg("build")
         // 相对 base：自定义协议 URL 带 nonce 路径前缀，绝对 /assets 会丢掉 nonce。
         .arg("--base")
@@ -159,27 +155,116 @@ pub fn ui_build_command(
         .arg(out_dir)
         .arg("--emptyOutDir")
         // Tailwind 相对 content glob 依赖进程工作目录，而非 Vite root。
-        .current_dir(ui_source_root);
+        .current_dir(build_root);
     Ok(command)
 }
 
-/// 用受管或系统 Node 执行 UI-only build，输出到 `out_dir`。
+/// 为一次 UI-only build 准备可用的源码根。
 ///
-/// 只构建 UI，不触发 Cargo。Node 与依赖恢复属于发布运行时职责，缺失时明确报错。
+/// 无受管工具链时直接返回代际源码根（沿用其 `node_modules`）。有工具链时把源码
+/// 拷贝到 `scratch_root`（排除 `node_modules`/`dist`/`.git`），再把 `node_modules`
+/// 软链到受管工具链，使 Vite 与插件解析正确而代际源码树保持只读。
+pub fn prepare_ui_build_root(
+    ui_source_root: &Path,
+    toolchain_node_modules: Option<&Path>,
+    scratch_root: &Path,
+) -> Result<PathBuf, String> {
+    let Some(node_modules) = toolchain_node_modules else {
+        return Ok(ui_source_root.to_path_buf());
+    };
+    if !node_modules.is_dir() {
+        return Err(format!(
+            "受管 UI 工具链 node_modules 不存在: {}",
+            node_modules.display()
+        ));
+    }
+    let _ = std::fs::remove_dir_all(scratch_root);
+    copy_ui_source(ui_source_root, scratch_root)?;
+    link_node_modules(node_modules, &scratch_root.join("node_modules"))?;
+    Ok(scratch_root.to_path_buf())
+}
+
+fn copy_ui_source(source: &Path, destination: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(destination)
+        .map_err(|error| format!("创建 UI 构建暂存目录失败: {error}"))?;
+    let entries =
+        std::fs::read_dir(source).map_err(|error| format!("读取 UI 源码目录失败: {error}"))?;
+    for entry in entries {
+        let entry = entry.map_err(|error| format!("读取 UI 源码条目失败: {error}"))?;
+        let name = entry.file_name();
+        if matches!(name.to_str(), Some("node_modules" | "dist" | ".git")) {
+            continue;
+        }
+        let file_type = entry
+            .file_type()
+            .map_err(|error| format!("读取 UI 源码条目类型失败: {error}"))?;
+        let target = destination.join(&name);
+        if file_type.is_dir() {
+            copy_ui_source(&entry.path(), &target)?;
+        } else if file_type.is_file() {
+            std::fs::copy(entry.path(), &target)
+                .map_err(|error| format!("复制 UI 源码文件失败: {error}"))?;
+        }
+        // 软链与其他特殊文件不复制，保持构建副本自包含且安全。
+    }
+    Ok(())
+}
+
+fn link_node_modules(source: &Path, link: &Path) -> Result<(), String> {
+    if link.symlink_metadata().is_ok() {
+        let _ = std::fs::remove_file(link);
+        let _ = std::fs::remove_dir_all(link);
+    }
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(source, link)
+        .map_err(|error| format!("链接受管 UI 工具链失败: {error}"))?;
+    #[cfg(windows)]
+    std::os::windows::fs::symlink_dir(source, link)
+        .map_err(|error| format!("链接受管 UI 工具链失败: {error}"))?;
+    Ok(())
+}
+
+/// 用受管 Node/Vite 执行 UI-only build，输出到 `out_dir`。
+///
+/// `toolchain_node_modules` 为受管 UI 工具链的 `node_modules` 目录；缺省时回退代际
+/// 源码树的 `node_modules`。只构建 UI，不触发 Cargo。
 pub fn build_ui_dist(
     ui_source_root: &Path,
     out_dir: &Path,
     node_executable: Option<&Path>,
+    toolchain_node_modules: Option<&Path>,
 ) -> Result<(), String> {
     std::fs::create_dir_all(out_dir).map_err(|error| format!("创建 UI 输出目录失败: {error}"))?;
-    let mut command = ui_build_command(ui_source_root, out_dir, node_executable)?;
-    let status = command
-        .status()
-        .map_err(|error| format!("启动 node/vite 失败: {error}"))?;
-    if !status.success() {
-        return Err(format!("UI-only build 失败，退出码 {:?}", status.code()));
+    let scratch = out_dir.with_file_name(format!(
+        "{}.build",
+        out_dir
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("ui")
+    ));
+    let build_root = prepare_ui_build_root(ui_source_root, toolchain_node_modules, &scratch)?;
+    let vite_entry = match toolchain_node_modules {
+        Some(node_modules) => node_modules.join("vite").join("bin").join("vite.js"),
+        None => ui_source_root
+            .join("node_modules")
+            .join("vite")
+            .join("bin")
+            .join("vite.js"),
+    };
+    let result = (|| {
+        let mut command = ui_build_command(&build_root, out_dir, node_executable, &vite_entry)?;
+        let status = command
+            .status()
+            .map_err(|error| format!("启动 node/vite 失败: {error}"))?;
+        if !status.success() {
+            return Err(format!("UI-only build 失败，退出码 {:?}", status.code()));
+        }
+        Ok(())
+    })();
+    if toolchain_node_modules.is_some() {
+        let _ = std::fs::remove_dir_all(&scratch);
     }
-    Ok(())
+    result
 }
 
 /// 读取指针；不存在返回默认值，损坏返回错误（调用方可回退到默认值继续启动）。
@@ -381,7 +466,8 @@ mod tests {
     fn ui_build_command_rejects_missing_vite() {
         let root = workspace("no-vite");
         let out = root.join("out");
-        assert!(ui_build_command(&root, &out, None).is_err());
+        let missing = root.join("node_modules/vite/bin/vite.js");
+        assert!(ui_build_command(&root, &out, None, &missing).is_err());
         let _ = std::fs::remove_dir_all(root);
     }
 
@@ -393,11 +479,10 @@ mod tests {
         std::fs::create_dir_all(node.parent().expect("node parent")).expect("node dir");
         std::fs::write(&node, b"node").expect("node file");
         let out = root.join("out");
-        let command = ui_build_command(&root, &out, Some(&node)).expect("command");
+        let vite = root.join("node_modules/vite/bin/vite.js");
+        let command = ui_build_command(&root, &out, Some(&node), &vite).expect("command");
         assert_eq!(command.get_program(), node.as_os_str());
-        assert!(command
-            .get_args()
-            .any(|arg| arg == root.join("node_modules/vite/bin/vite.js").as_os_str()));
+        assert!(command.get_args().any(|arg| arg == vite.as_os_str()));
         assert_eq!(command.get_current_dir(), Some(root.as_path()));
         let _ = std::fs::remove_dir_all(root);
     }
@@ -408,7 +493,8 @@ mod tests {
         seed_vite(&root);
         let out = root.join("out");
         let missing = root.join("managed/node");
-        assert!(ui_build_command(&root, &out, Some(&missing)).is_err());
+        let vite = root.join("node_modules/vite/bin/vite.js");
+        assert!(ui_build_command(&root, &out, Some(&missing), &vite).is_err());
         let _ = std::fs::remove_dir_all(root);
     }
 
@@ -417,8 +503,63 @@ mod tests {
         let root = workspace("path-node");
         seed_vite(&root);
         let out = root.join("out");
-        let command = ui_build_command(&root, &out, None).expect("command");
+        let vite = root.join("node_modules/vite/bin/vite.js");
+        let command = ui_build_command(&root, &out, None, &vite).expect("command");
         assert_eq!(command.get_program(), "node");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn prepare_ui_build_root_copies_source_and_links_toolchain() {
+        let root = workspace("toolchain-prepare");
+        let source = root.join("ui");
+        std::fs::create_dir_all(source.join("src")).expect("src");
+        std::fs::write(source.join("src/App.tsx"), b"app").expect("app");
+        std::fs::write(source.join("package.json"), b"{}").expect("pkg");
+        std::fs::create_dir_all(source.join("node_modules/dep")).expect("source deps");
+        std::fs::create_dir_all(source.join("dist")).expect("dist");
+        std::fs::write(source.join("dist/index.html"), b"old").expect("old dist");
+        let toolchain = root.join("toolchain/node_modules");
+        std::fs::create_dir_all(toolchain.join("vite/bin")).expect("toolchain");
+        std::fs::write(toolchain.join("vite/bin/vite.js"), b"// vite").expect("vite");
+        let scratch = root.join("scratch");
+
+        let build_root =
+            prepare_ui_build_root(&source, Some(&toolchain), &scratch).expect("prepare");
+        assert_eq!(build_root, scratch);
+        assert!(scratch.join("src/App.tsx").is_file());
+        assert!(scratch.join("package.json").is_file());
+        assert!(!scratch.join("dist").exists());
+        assert!(!scratch.join("node_modules/dep").exists());
+        let link = scratch.join("node_modules");
+        assert!(link.symlink_metadata().expect("symlink").file_type().is_symlink());
+        assert_eq!(std::fs::read_link(&link).expect("link target"), toolchain);
+        // 代际源码树保持只读：原 node_modules 未被改动。
+        assert!(source.join("node_modules/dep").is_dir());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn prepare_ui_build_root_without_toolchain_uses_source() {
+        let root = workspace("no-toolchain");
+        let source = root.join("ui");
+        std::fs::create_dir_all(&source).expect("ui");
+        let scratch = root.join("scratch");
+        let build_root =
+            prepare_ui_build_root(&source, None, &scratch).expect("prepare");
+        assert_eq!(build_root, source);
+        assert!(!scratch.exists());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn prepare_ui_build_root_rejects_missing_toolchain_node_modules() {
+        let root = workspace("bad-toolchain");
+        let source = root.join("ui");
+        std::fs::create_dir_all(&source).expect("ui");
+        let scratch = root.join("scratch");
+        let missing = root.join("toolchain/node_modules");
+        assert!(prepare_ui_build_root(&source, Some(&missing), &scratch).is_err());
         let _ = std::fs::remove_dir_all(root);
     }
 }

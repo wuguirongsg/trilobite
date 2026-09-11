@@ -26,6 +26,8 @@ pub enum ArtifactKind {
     Chromium,
     /// 按需下载的受管 Node 运行时，只在首次 UI 进化构建时使用；baseline 不携带。
     Node,
+    /// 按需下载的受管 UI 构建工具链（裁剪的 node_modules + lock），只在 UI 进化时使用。
+    UiToolchain,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -383,7 +385,10 @@ fn validate_manifest(manifest: &RuntimeManifest) -> Result<(), String> {
         if let Some(archive) = &artifact.archive {
             if !matches!(
                 artifact.kind,
-                ArtifactKind::LlamaCpp | ArtifactKind::Chromium | ArtifactKind::Node
+                ArtifactKind::LlamaCpp
+                    | ArtifactKind::Chromium
+                    | ArtifactKind::Node
+                    | ArtifactKind::UiToolchain
             ) || !safe_relative_path(&archive.entrypoint)
             {
                 return Err(format!(
@@ -403,6 +408,12 @@ fn validate_manifest(manifest: &RuntimeManifest) -> Result<(), String> {
             {
                 return Err(format!("模型 artifact {} 的元数据无效", artifact.id));
             }
+        }
+        if artifact.kind == ArtifactKind::UiToolchain && artifact.archive.is_none() {
+            return Err(format!(
+                "UI 工具链 artifact {} 必须声明 archive",
+                artifact.id
+            ));
         }
     }
     Ok(())
@@ -540,6 +551,43 @@ mod tests {
             ..manifest
         };
         assert!(validate_manifest(&tampered).is_err());
+    }
+
+    #[test]
+    fn requires_archive_for_ui_toolchain() {
+        let mut artifact = RuntimeArtifact {
+            id: "ui-toolchain-darwin-arm64".to_string(),
+            kind: ArtifactKind::UiToolchain,
+            target: "darwin-arm64".to_string(),
+            version: "v20.11.0".to_string(),
+            size_bytes: 42,
+            sha256: "c".repeat(64),
+            license_url: "https://nodejs.org/en/about/previous-releases".to_string(),
+            license_acceptance_required: false,
+            sources: vec![ArtifactSource {
+                provider: ArtifactSourceProvider::Tlb,
+                url: "https://downloads.trilobite.app/runtime/ui-toolchain-darwin-arm64.tar.gz"
+                    .to_string(),
+            }],
+            model: None,
+            archive: None,
+        };
+        let manifest = RuntimeManifest {
+            schema_version: MANIFEST_SCHEMA_VERSION,
+            generated_at: "2026-09-11T00:00:00Z".to_string(),
+            artifacts: vec![artifact.clone()],
+        };
+        assert!(validate_manifest(&manifest).is_err());
+
+        artifact.archive = Some(RuntimeArchive {
+            format: RuntimeArchiveFormat::TarGz,
+            entrypoint: "toolchain.json".to_string(),
+        });
+        let manifest = RuntimeManifest {
+            artifacts: vec![artifact],
+            ..manifest
+        };
+        assert!(validate_manifest(&manifest).is_ok());
     }
 
     #[test]
