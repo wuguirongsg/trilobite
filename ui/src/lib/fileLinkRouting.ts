@@ -1,10 +1,9 @@
 import { open } from "@tauri-apps/plugin-shell";
-import type { NoteMetadata } from "../types";
+import { api } from "./tauri";
 
-type RouteNoteLinkOptions = {
+type RouteFileLinkOptions = {
   href: string;
-  notes: NoteMetadata[];
-  openNote: (id: string) => Promise<void>;
+  openFile: (path: string) => Promise<boolean>;
   setView: (view: "workspace") => void;
 };
 
@@ -20,7 +19,8 @@ function decodeUrl(value: string): string {
   }
 }
 
-function normalizePath(value: string): string {
+/// 把链接 href 规范化为 workspace 相对路径。
+export function normalizeWorkspacePath(value: string): string {
   let path = decodeUrl(value.trim());
   if (!path) return "";
 
@@ -37,8 +37,8 @@ function normalizePath(value: string): string {
         const host = decodeUrl(url.hostname);
         const pathname = decodeUrl(url.pathname);
         const pathLooksEmpty = pathname === "" || pathname === "/";
-        const hostLooksLikeNote = host.endsWith(".md") || host === ".";
-        path = pathLooksEmpty && hostLooksLikeNote ? host : pathname;
+        const hostLooksLikeFile = host.endsWith(".md") || host === ".";
+        path = pathLooksEmpty && hostLooksLikeFile ? host : pathname;
       }
     } catch {
       path = path.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/]*/i, "");
@@ -52,36 +52,12 @@ function normalizePath(value: string): string {
     .replace(/\\/g, "/");
 }
 
-function withoutMdExtension(value: string): string {
-  return value.toLowerCase().replace(/\.md$/i, "");
-}
-
-function noteCandidates(note: NoteMetadata): string[] {
-  const path = normalizePath(note.path);
-  const file = path.split("/").pop() ?? path;
-  const title = note.title.trim();
-  return [note.id, path, file, withoutMdExtension(path), withoutMdExtension(file), title]
-    .filter(Boolean)
-    .map((v) => decodeUrl(v).toLowerCase());
-}
-
-export function findNoteByHref(href: string, notes: NoteMetadata[]): NoteMetadata | undefined {
-  const normalized = normalizePath(href);
-  if (!normalized) return undefined;
-
-  const direct = withoutMdExtension(normalized).toLowerCase();
-  const file = withoutMdExtension(normalized.split("/").pop() ?? normalized).toLowerCase();
-  return notes.find((note) => {
-    const candidates = noteCandidates(note);
-    return candidates.includes(direct) || candidates.includes(file);
-  });
-}
-
 export function isExternalHttpLink(href: string): boolean {
   return /^https?:\/\//i.test(href.trim());
 }
 
-export function isLikelyNoteHref(href: string): boolean {
+/// 判断 href 是否可能指向 workspace 内的文件（相对路径或已知的本地协议）。
+export function isLikelyWorkspaceFileHref(href: string): boolean {
   const value = href.trim();
   if (!value || value.startsWith("#")) return false;
   if (!/^[a-z][a-z0-9+.-]*:/i.test(value)) return true;
@@ -96,24 +72,32 @@ export function isLikelyNoteHref(href: string): boolean {
       || host === "."
       || host === "localhost"
       || host.endsWith(".md")
-      || normalizePath(value).endsWith(".md");
+      || normalizeWorkspacePath(value).endsWith(".md");
   } catch {
     return false;
   }
 }
 
-export function routeNoteLink(options: RouteNoteLinkOptions): boolean {
-  const match = findNoteByHref(options.href, options.notes);
-  if (!match) return false;
+/// 内部链接路由到工作区文件：仅当目标文件存在时才打开，避免清空当前文件。
+export function routeFileLink(options: RouteFileLinkOptions): boolean {
+  if (!isLikelyWorkspaceFileHref(options.href)) return false;
+  const path = normalizeWorkspacePath(options.href);
+  if (!path) return false;
 
-  options.setView("workspace");
-  options.openNote(match.id).catch(console.error);
+  void (async () => {
+    try {
+      await api.resolveWorkspacePath(path);
+    } catch {
+      return;
+    }
+    options.setView("workspace");
+    void options.openFile(path);
+  })();
   return true;
 }
 
-export function routeAppLink(options: RouteNoteLinkOptions): boolean {
-  if (routeNoteLink(options)) return true;
-  if (isLikelyNoteHref(options.href)) return true;
+export function routeAppLink(options: RouteFileLinkOptions): boolean {
+  if (routeFileLink(options)) return true;
   if (isExternalHttpLink(options.href)) {
     open(options.href).catch(console.error);
     return true;

@@ -1,10 +1,10 @@
 import { Component, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import type { AppMenuAction } from "./appMenu";
-import { useNoteStore } from "./stores/noteStore";
 import { migrateFromLocalStorage, refreshConvIndex } from "./components/agent/convStorage";
-import { routeAppLink } from "./lib/noteLinkRouting";
+import { routeAppLink } from "./lib/fileLinkRouting";
 import { api } from "./lib/tauri";
+import { useFileStore } from "./stores/fileStore";
 import { parseZimReferenceHref } from "./lib/zim";
 import "./App.css";
 import AgentPanel from "./components/AgentPanel";
@@ -140,8 +140,7 @@ function MainApp() {
       }, 0);
       return;
     }
-    const { notes, openNote } = useNoteStore.getState();
-    routeAppLink({ href, notes, openNote, setView });
+    routeAppLink({ href, openFile: useFileStore.getState().openFile, setView });
   };
 
   // 捕获阶段拦截所有 <a> 点击：在 WKWebView 原生导航决策之前阻止默认行为。
@@ -166,15 +165,13 @@ function MainApp() {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     (window as any).open = (url?: string | URL, target?: string, features?: string): Window | null => {
       if (typeof url === "string") {
-        const { notes, openNote } = useNoteStore.getState();
-        if (routeAppLink({ href: url, notes, openNote, setView })) {
+        if (routeAppLink({ href: url, openFile: useFileStore.getState().openFile, setView })) {
           handledByWindowOpen.current = url;
           return null;
         }
       }
       if (url instanceof URL) {
-        const { notes, openNote } = useNoteStore.getState();
-        if (routeAppLink({ href: url.toString(), notes, openNote, setView })) {
+        if (routeAppLink({ href: url.toString(), openFile: useFileStore.getState().openFile, setView })) {
           handledByWindowOpen.current = url.toString();
           return null;
         }
@@ -234,9 +231,7 @@ function MainApp() {
 
     const runMenuAction = async (action: AppMenuAction) => {
       const ui = useUiStore.getState();
-      if (action === "new-folder") {
-        window.dispatchEvent(new CustomEvent("inknote:new-folder-root"));
-      } else if (action === "open-workspace") {
+      if (action === "open-workspace") {
         ui.setView("workspace");
       } else if (action === "open-gallery") ui.setView("gallery");
       else if (action === "open-agent") ui.setView("agent");
@@ -247,7 +242,6 @@ function MainApp() {
       else if (action === "open-git") ui.setView("git");
       else if (action === "open-settings") ui.setView("settings");
       else if (action === "search") ui.openSearchPanel();
-      else if (action === "find-in-page") window.dispatchEvent(new CustomEvent("inknote:find-in-page"));
       else if (action === "commit") ui.openCommitDialog();
       else if (action === "sync") {
         if (!ui.hasRemote) ui.setView("settings");

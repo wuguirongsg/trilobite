@@ -1,6 +1,5 @@
 import { create } from "zustand";
 import { api } from "../lib/tauri";
-import { useNoteStore } from "./noteStore";
 import { useEditorRefStore } from "./editorRefStore";
 import { useFileStore } from "./fileStore";
 import type { GitStatus, SyncResult } from "../types";
@@ -17,7 +16,7 @@ export interface NavState {
   view: AppView;
   gallerySection?: GallerySection;
   galleryKnowledgeBookId?: string | null;
-  activeNoteTabId?: string | null;
+  activeFilePath?: string | null;
   activeProjectId?: string | null;
   activeProjectTab?: ProjectTab;
 }
@@ -82,7 +81,7 @@ export const useUiStore = create<UiStore>((set, get) => ({
     view: "agent",
     gallerySection: "resources",
     galleryKnowledgeBookId: null,
-    activeNoteTabId: null,
+    activeFilePath: null,
     activeProjectId: null,
     activeProjectTab: "overview"
   }],
@@ -143,12 +142,12 @@ export const useUiStore = create<UiStore>((set, get) => ({
   recordNavigation: (nextState) => {
     if (get().isReplayingHistory) return;
     const current = get();
-    const activeNoteTabId = useNoteStore.getState().activeNoteTabId;
+    const activeFilePath = useFileStore.getState().current?.relativePath ?? null;
     const fullState: NavState = {
       view: current.view,
       gallerySection: current.gallerySection,
       galleryKnowledgeBookId: current.galleryKnowledgeBookId,
-      activeNoteTabId,
+      activeFilePath,
       activeProjectId: current.activeProjectId,
       activeProjectTab: current.activeProjectTab,
       ...nextState,
@@ -162,7 +161,7 @@ export const useUiStore = create<UiStore>((set, get) => ({
         head.view === fullState.view &&
         head.gallerySection === fullState.gallerySection &&
         head.galleryKnowledgeBookId === fullState.galleryKnowledgeBookId &&
-        head.activeNoteTabId === fullState.activeNoteTabId &&
+        head.activeFilePath === fullState.activeFilePath &&
         head.activeProjectId === fullState.activeProjectId &&
         head.activeProjectTab === fullState.activeProjectTab) {
       return;
@@ -182,10 +181,8 @@ export const useUiStore = create<UiStore>((set, get) => ({
       activeProjectId: state.activeProjectId,
       activeProjectTab: state.activeProjectTab || "overview",
     });
-    if (state.activeNoteTabId) {
-      void useNoteStore.getState().openNote(state.activeNoteTabId);
-    } else {
-      useNoteStore.getState().showWorkspaceHome();
+    if (state.activeFilePath) {
+      void useFileStore.getState().openFile(state.activeFilePath);
     }
   },
   goBack: () => {
@@ -273,13 +270,14 @@ export const useUiStore = create<UiStore>((set, get) => ({
   },
 }));
 
-useNoteStore.subscribe((state, prevState) => {
+useFileStore.subscribe((state, prevState) => {
   if (useUiStore.getState().isReplayingHistory) return;
-  if (state.activeNoteTabId !== prevState.activeNoteTabId) {
-    const uiState = useUiStore.getState();
-    uiState.recordNavigation({
+  const path = state.current?.relativePath ?? null;
+  const prevPath = prevState.current?.relativePath ?? null;
+  if (path !== prevPath) {
+    useUiStore.getState().recordNavigation({
       view: "workspace",
-      activeNoteTabId: state.activeNoteTabId,
+      activeFilePath: path,
     });
   }
 });

@@ -119,9 +119,7 @@ export default function AppTitleBar() {
 
   const runAction = (action: AppMenuAction) => {
     setOpenMenu(null);
-    if (action === "new-folder") {
-      window.dispatchEvent(new CustomEvent("inknote:new-folder-root"));
-    } else if (action === "open-workspace") openWorkspaceHome();
+    if (action === "open-workspace") openWorkspaceHome();
     else if (action === "open-gallery") setView("gallery");
     else if (action === "open-agent") setView("agent");
     else if (action === "quick-capture") {
@@ -132,7 +130,6 @@ export default function AppTitleBar() {
     else if (action === "open-git") setView("git");
     else if (action === "open-settings") setView("settings");
     else if (action === "search") openSearchPanel();
-    else if (action === "find-in-page") window.dispatchEvent(new CustomEvent("inknote:find-in-page"));
     else if (action === "toggle-agent-panel") toggleAgentPanel();
     else if (action === "commit") openCommitDialog();
     else if (action === "sync") void handleCloudClick();

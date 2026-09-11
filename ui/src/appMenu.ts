@@ -3,14 +3,12 @@ import type { PlatformKind } from "./utils/platform";
 import { shouldShowWindowMenu } from "./utils/platform";
 
 export type AppMenuAction =
-  | "new-folder"
   | "open-workspace"
   | "open-gallery"
   | "open-agent"
   | "open-git"
   | "open-settings"
   | "search"
-  | "find-in-page"
   | "commit"
   | "sync"
   | "toggle-agent-panel"
@@ -50,16 +48,9 @@ export function getAppMenu(platform: PlatformKind, t: TFunction): AppMenuSection
     {
       label: t("menu.file"),
       items: [
-        { label: t("menu.new_folder"), action: "new-folder" },
         { label: t("menu.quick_capture"), action: "quick-capture", shortcut: shiftedShortcut(platform, "Space") },
         { label: t("menu.commit"), action: "commit" },
         { label: t("menu.sync"), action: "sync" },
-      ],
-    },
-    {
-      label: t("menu.edit"),
-      items: [
-        { label: t("menu.find_in_page"), action: "find-in-page", shortcut: shortcut(platform, "F") },
       ],
     },
     {
