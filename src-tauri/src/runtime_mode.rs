@@ -117,18 +117,18 @@ pub fn bootstrap_managed_source(app_data_dir: &Path, payload_root: &Path) -> Res
         return Ok(false);
     }
     let self_root = app_data_dir.join("self");
-    if self_root.join("sidecar").join("main.py").is_file() {
-        return Ok(false);
-    }
-    std::fs::create_dir_all(&self_root).map_err(|e| format!("创建受管源码目录失败: {e}"))?;
-    for name in ["ui", "sidecar"] {
-        let source = payload_root.join(name);
-        if source.is_dir() {
-            copy_source_tree(&source, &self_root.join(name))?;
+    let needs_source = !self_root.join("sidecar").join("main.py").is_file();
+    if needs_source {
+        std::fs::create_dir_all(&self_root).map_err(|e| format!("创建受管源码目录失败: {e}"))?;
+        for name in ["ui", "sidecar"] {
+            let source = payload_root.join(name);
+            if source.is_dir() {
+                copy_source_tree(&source, &self_root.join(name))?;
+            }
         }
     }
-    // 复用本机已有虚拟环境，避免首次启动联网安装整套依赖。缺失时由 sidecar
-    // 启动路径回退到系统解释器或受管 uv 环境。
+    // 复用本机已有虚拟环境，避免首次启动联网安装整套依赖。即使源码已存在也要补齐
+    // venv，避免上次中断留下“有源码无环境”的受管根。
     let payload_venv = payload_root.join("sidecar").join(".venv");
     let self_venv = self_root.join("sidecar").join(".venv");
     if payload_venv.is_dir() && !self_venv.exists() {
@@ -136,9 +136,11 @@ pub fn bootstrap_managed_source(app_data_dir: &Path, payload_root: &Path) -> Res
             tracing::warn!("copy sidecar venv failed: {error}");
         }
     }
-    trilobite_capability::GitStorage::open_or_init(&self_root)
-        .map_err(|e| format!("初始化受管源码 Git 失败: {e}"))?;
-    Ok(true)
+    if needs_source {
+        trilobite_capability::GitStorage::open_or_init(&self_root)
+            .map_err(|e| format!("初始化受管源码 Git 失败: {e}"))?;
+    }
+    Ok(needs_source)
 }
 
 /// 复制虚拟环境并保留符号链接（`bin/python` 等指向外部解释器）。
