@@ -371,7 +371,7 @@
       "description": "consult_world(query, days=7, k=5) 直接查询事件库历史网络观察；对话自动注入仍只用最近窗口",
       "acceptance": "consult_world 可返回指定天数内的历史 web 观察；不指定默认 7 天；自动注入行为与延迟不回归",
       "depends_on": ["feat-autonomy-event-store"],
-      "passes": false
+      "passes": true
     }
   ]
 }

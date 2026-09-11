@@ -100,6 +100,21 @@ def is_generic_news_query(text: str) -> bool:
     return remainder == ""
 
 
+def _to_web_fact(summary: str, url: str, observed_at: float) -> dict[str, Any]:
+    text = summary.strip()
+    topic_id = ""
+    match = _TOPIC_IN_SUMMARY.match(text)
+    if match:
+        topic_id = match.group("topic")
+    return {
+        "summary": text,
+        "url": url,
+        "topic_id": topic_id,
+        "observed_at": observed_at,
+        "tokens": tokenize(text),
+    }
+
+
 def parse_web_facts(snapshot: dict[str, Any] | None) -> list[dict[str, Any]]:
     if not snapshot:
         return []
@@ -107,19 +122,31 @@ def parse_web_facts(snapshot: dict[str, Any] | None) -> list[dict[str, Any]]:
     for item in snapshot.get("situation", {}).get("facts") or []:
         if str(item.get("channel") or "") != "web":
             continue
-        summary = str(item.get("summary") or "").strip()
-        topic_id = ""
-        match = _TOPIC_IN_SUMMARY.match(summary)
-        if match:
-            topic_id = match.group("topic")
         facts.append(
-            {
-                "summary": summary,
-                "url": str(item.get("evidence_ref") or ""),
-                "topic_id": topic_id,
-                "observed_at": float(item.get("observed_at") or 0.0),
-                "tokens": tokenize(summary),
-            }
+            _to_web_fact(
+                str(item.get("summary") or ""),
+                str(item.get("evidence_ref") or ""),
+                float(item.get("observed_at") or 0.0),
+            )
+        )
+    facts.sort(key=lambda item: -float(item["observed_at"]))
+    return facts
+
+
+def parse_web_events(events: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    """Map stored percept events (``source="web"``) to consultable facts."""
+    if not events:
+        return []
+    facts: list[dict[str, Any]] = []
+    for item in events:
+        if str(item.get("source") or "") != "web":
+            continue
+        facts.append(
+            _to_web_fact(
+                str(item.get("summary") or ""),
+                str(item.get("payload_ref") or ""),
+                float(item.get("observed_at") or 0.0),
+            )
         )
     facts.sort(key=lambda item: -float(item["observed_at"]))
     return facts
@@ -175,19 +202,18 @@ def select_for_chat(
     return [item[1] for item in ranked[: max(1, int(limit))]]
 
 
-def consult_facts(
+def rank_consult_facts(
     query: str,
-    snapshot: dict[str, Any] | None,
+    facts: list[dict[str, Any]],
+    selected: list[str],
     *,
     limit: int = MAX_CONSULT,
 ) -> list[dict[str, Any]]:
-    """Explicit lookup: no local-task gate. Used by the consult_world tool."""
+    """Rank candidate facts for an explicit lookup, with no local-task gate."""
     text = (query or "").strip()
     if not text:
         return []
-    selected = list((snapshot or {}).get("web_world", {}).get("selected_topics") or [])
     topic_hits = matched_topics(text, selected) or set(selected)
-    facts = parse_web_facts(snapshot)
     message_tokens = tokenize(text)
     ranked: list[tuple[int, dict[str, Any]]] = []
     for fact in facts:
@@ -202,6 +228,17 @@ def consult_facts(
     if selected:
         return [fact for fact in facts if fact.get("topic_id") in selected][: max(1, int(limit))]
     return facts[: max(1, int(limit))]
+
+
+def consult_facts(
+    query: str,
+    snapshot: dict[str, Any] | None,
+    *,
+    limit: int = MAX_CONSULT,
+) -> list[dict[str, Any]]:
+    """Explicit lookup against the recent situation snapshot."""
+    selected = list((snapshot or {}).get("web_world", {}).get("selected_topics") or [])
+    return rank_consult_facts(query, parse_web_facts(snapshot), selected, limit=limit)
 
 
 def serialize_world_facts(facts: list[dict[str, Any]]) -> list[dict[str, str]]:
