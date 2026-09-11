@@ -325,3 +325,107 @@ export async function feedbackAutonomyAttention(
     { method: "POST" },
   );
 }
+
+export interface AutonomyEventRecord {
+  id: string;
+  source: string;
+  kind: string;
+  summary: string;
+  salience: number;
+  novelty: number;
+  confidence: number;
+  cost: number;
+  risk: number;
+  dedupe_key: string;
+  payload_ref: string;
+  related_goal_ids: string[];
+  observed_at: number;
+}
+
+export interface AutonomyEventPage {
+  items: AutonomyEventRecord[];
+  next_cursor: string | null;
+}
+
+export interface AutonomyEventQuery {
+  from?: number;
+  to?: number;
+  source?: string;
+  kind?: string;
+  disposition?: SituationDisposition;
+  q?: string;
+  limit?: number;
+  cursor?: string | null;
+}
+
+export async function fetchAutonomyEvents(
+  query: AutonomyEventQuery = {},
+): Promise<AutonomyEventPage> {
+  const port = await resolveSidecarPort();
+  const params = new URLSearchParams();
+  if (query.from !== undefined) params.set("from", String(query.from));
+  if (query.to !== undefined) params.set("to", String(query.to));
+  if (query.source) params.set("source", query.source);
+  if (query.kind) params.set("kind", query.kind);
+  if (query.disposition) params.set("disposition", query.disposition);
+  if (query.q) params.set("q", query.q);
+  if (query.limit !== undefined) params.set("limit", String(query.limit));
+  if (query.cursor) params.set("cursor", query.cursor);
+  const search = params.size ? `?${params.toString()}` : "";
+  return requestSidecarJson<AutonomyEventPage>(port, `/autonomy/events${search}`);
+}
+
+export async function fetchAutonomyTestLog(runId: string): Promise<string> {
+  const port = await resolveSidecarPort();
+  const result = await requestSidecarJson<{ run_id: string; content: string }>(
+    port,
+    `/autonomy/test-logs/${encodeURIComponent(runId)}`,
+  );
+  return result.content;
+}
+
+export type EvidenceTarget =
+  | { kind: "url"; href: string }
+  | { kind: "test-log"; runId: string }
+  | { kind: "workspace"; path: string }
+  | { kind: "none"; ref: string };
+
+export function evidenceTarget(
+  payloadRef: string,
+  eventId: string,
+): EvidenceTarget {
+  const ref = (payloadRef || "").trim();
+  if (!ref || ref.startsWith("event:")) {
+    return { kind: "none", ref: ref || `event:${eventId}` };
+  }
+  if (/^https?:\/\//i.test(ref)) return { kind: "url", href: ref };
+  if (ref.startsWith("test-log:")) {
+    return { kind: "test-log", runId: ref.slice("test-log:".length) };
+  }
+  if (/^[a-z][a-z0-9+.-]*:/i.test(ref)) return { kind: "none", ref };
+  return { kind: "workspace", path: ref };
+}
+
+export function isInvestigableEvent(event: AutonomyEventRecord): boolean {
+  return event.dedupe_key.startsWith("test-run:");
+}
+
+export function eventDayKey(observedAt: number): string {
+  const date = new Date(observedAt * 1000);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(
+    date.getDate(),
+  ).padStart(2, "0")}`;
+}
+
+export function groupEventsByDay(
+  events: AutonomyEventRecord[],
+): Array<{ key: string; items: AutonomyEventRecord[] }> {
+  const groups: Array<{ key: string; items: AutonomyEventRecord[] }> = [];
+  for (const event of events) {
+    const key = eventDayKey(event.observed_at);
+    const last = groups[groups.length - 1];
+    if (last && last.key === key) last.items.push(event);
+    else groups.push({ key, items: [event] });
+  }
+  return groups;
+}

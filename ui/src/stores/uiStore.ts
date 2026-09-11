@@ -41,6 +41,7 @@ interface UiStore {
   lastSyncResult: SyncResult | null;
   encryptionDialogMode: EncryptionDialogMode | null;
   searchPanelOpen: boolean;
+  observationsOpen: boolean;
 
   setView: (view: AppView) => Promise<void>;
   setGallerySection: (section: GallerySection) => void;
@@ -69,6 +70,8 @@ interface UiStore {
   closeEncryptionDialog: () => void;
   openSearchPanel: () => void;
   closeSearchPanel: () => void;
+  openObservations: () => void;
+  closeObservations: () => void;
 }
 
 export const useUiStore = create<UiStore>((set, get) => ({
@@ -98,6 +101,7 @@ export const useUiStore = create<UiStore>((set, get) => ({
   lastSyncResult: null,
   encryptionDialogMode: null,
   searchPanelOpen: false,
+  observationsOpen: false,
 
   setView: async (view) => {
     // 离开 workspace 视图会把 <Editor/> 整体卸载（App.tsx 用三元渲染，不像
@@ -227,6 +231,8 @@ export const useUiStore = create<UiStore>((set, get) => ({
   closeEncryptionDialog: () => set({ encryptionDialogMode: null }),
   openSearchPanel: () => set({ searchPanelOpen: true }),
   closeSearchPanel: () => set({ searchPanelOpen: false }),
+  openObservations: () => set({ observationsOpen: true }),
+  closeObservations: () => set({ observationsOpen: false }),
 
   refreshGitStatus: async () => {
     try {

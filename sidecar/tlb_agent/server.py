@@ -255,6 +255,15 @@ async def autonomy_events(
     return {"items": items, "next_cursor": next_cursor}
 
 
+@app.get("/autonomy/test-logs/{run_id}")
+async def autonomy_test_log(run_id: str) -> dict:
+    """Return a stored test-failure log excerpt referenced by an event."""
+    content = get_autonomy_runtime().read_test_log(run_id)
+    if content is None:
+        raise HTTPException(status_code=404, detail="test log not found")
+    return {"run_id": run_id, "content": content}
+
+
 @app.post("/autonomy/events")
 async def autonomy_event(req: AutonomyEventRequest) -> dict:
     """Accept a normalized event from a future sensor adapter."""

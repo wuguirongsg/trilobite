@@ -151,6 +151,15 @@ class AutonomyRuntime:
     def query_events(self, **filters: Any) -> tuple[list[dict[str, Any]], str | None]:
         return self.event_store.query(**filters)
 
+    def read_test_log(self, run_id: str) -> str | None:
+        safe = "".join(ch for ch in str(run_id) if ch.isalnum() or ch in "-_")
+        if not safe or safe != str(run_id):
+            return None
+        path = self.data_dir / "test-logs" / f"{safe}.log"
+        if not path.is_file():
+            return None
+        return path.read_text(encoding="utf-8")[:65_536]
+
     def set_web_interests(self, topic_ids: list[str]) -> dict[str, Any]:
         self._web_world.set_topics(topic_ids)
         return self.snapshot()

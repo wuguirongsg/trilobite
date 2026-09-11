@@ -1,6 +1,7 @@
 import {
   AlertTriangle,
   BrainCircuit,
+  ChevronRight,
   Clock3,
   Globe,
   Pause,
@@ -28,6 +29,7 @@ import {
   type WebWorldTopic,
 } from "../../lib/autonomy";
 import { useAutonomyStore } from "../../stores/autonomyStore";
+import { useUiStore } from "../../stores/uiStore";
 
 const COVERAGE_LABEL_KEYS: Record<SituationCoverage, I18nKey> = {
   active: "autonomy.coverage.active",
@@ -305,6 +307,7 @@ function formatTime(timestamp: number, emptyLabel: string): string {
 export function AutonomyDashboard() {
   const t = useT();
   const { snapshot, loading, error, goalActionId, refresh, transitionGoal, feedbackAttention, setInterests } = useAutonomyStore();
+  const openObservations = useUiStore((state) => state.openObservations);
 
   useEffect(() => {
     void refresh();
@@ -417,7 +420,14 @@ export function AutonomyDashboard() {
           <div className="flex items-center gap-1.5 text-2xs font-semibold uppercase tracking-wider text-on-surface-variant/55">
             <Globe size={13} /> {t("autonomy.situation")}
           </div>
-          <span className="text-[10px] text-on-surface-variant/40">{t("autonomy.situation_window")}</span>
+          <button
+            type="button"
+            onClick={openObservations}
+            className="inline-flex items-center gap-0.5 text-[10px] text-primary hover:underline"
+          >
+            {t("autonomy.situation_window")}
+            <ChevronRight size={11} />
+          </button>
         </div>
         <SituationFacts facts={visibleFacts} t={t} />
       </section>

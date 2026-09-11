@@ -255,3 +255,18 @@ def test_runtime_query_events_end_to_end(tmp_path) -> None:
 
     assert [item["source"] for item in items] == ["web"]
     assert cursor is None
+
+
+def test_read_test_log_only_allows_existing_run_ids(tmp_path) -> None:
+    runtime = AutonomyRuntime(
+        tmp_path,
+        config=ReflexConfig(threshold=0.5),
+        clock=lambda: 100.0,
+    )
+    log_dir = tmp_path / "test-logs"
+    log_dir.mkdir()
+    (log_dir / "run1.log").write_text("boom", encoding="utf-8")
+
+    assert runtime.read_test_log("run1") == "boom"
+    assert runtime.read_test_log("missing") is None
+    assert runtime.read_test_log("../run1") is None

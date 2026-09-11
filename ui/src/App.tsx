@@ -13,6 +13,7 @@ import GalleryView from "./components/GalleryView";
 import GitDashboard from "./components/GitDashboard";
 import ProjectsPage from "./components/ProjectsPage";
 import SearchPanel from "./components/SearchPanel";
+import { ObservationsOverlay } from "./components/observations/ObservationsOverlay";
 import { FileWorkspace } from "./components/workspace/FileWorkspace";
 import SettingsPage from "./components/SettingsPage";
 import { startAppActionBridge } from "./lib/appActions";
@@ -308,6 +309,7 @@ function MainApp() {
       {/* 全局弹窗 */}
       <CommitDialog />
       <SearchPanel open={searchPanelOpen} onClose={closeSearchPanel} />
+      <ObservationsOverlay />
     </div>
   );
 }

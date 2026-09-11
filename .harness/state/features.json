@@ -364,7 +364,7 @@
       "description": "自主面板观察区「查看全部」入口 + 应用级全屏观察详情页：时间/通道/类型筛选、关键词搜索、游标分页、完整字段与证据跳转",
       "acceptance": "面板入口可打开全屏详情页并关闭返回；筛选/搜索改变重置分页；证据按类型跳转（URL/工作区文件/日志）；离线与空态明确",
       "depends_on": ["feat-autonomy-events-api"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-world-consult-time-range",

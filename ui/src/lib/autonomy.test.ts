@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   deriveAutonomyPresentation,
+  eventDayKey,
+  evidenceTarget,
+  groupEventsByDay,
+  isInvestigableEvent,
   strongestDrives,
   visibleSituationFacts,
+  type AutonomyEventRecord,
   type AutonomySnapshot,
 } from "./autonomy";
 
@@ -297,5 +302,64 @@ describe("autonomy presentation", () => {
       failure: 0.9,
       opportunity: 0.3,
     }, 2)).toEqual([["failure", 0.9], ["contradiction", 0.7]]);
+  });
+});
+
+function event(overrides: Partial<AutonomyEventRecord>): AutonomyEventRecord {
+  return {
+    id: "e1",
+    source: "web",
+    kind: "new_evidence",
+    summary: "title",
+    salience: 0.5,
+    novelty: 0.5,
+    confidence: 0.5,
+    cost: 0.1,
+    risk: 0.1,
+    dedupe_key: "web:1",
+    payload_ref: "https://example.com/a",
+    related_goal_ids: [],
+    observed_at: 1_700_000_000,
+    ...overrides,
+  };
+}
+
+describe("observation evidence", () => {
+  it("classifies urls, test logs, workspace paths and event refs", () => {
+    expect(evidenceTarget("https://a.com/x", "e1")).toEqual({
+      kind: "url",
+      href: "https://a.com/x",
+    });
+    expect(evidenceTarget("test-log:abc", "e1")).toEqual({
+      kind: "test-log",
+      runId: "abc",
+    });
+    expect(evidenceTarget("docs/a.md", "e1")).toEqual({
+      kind: "workspace",
+      path: "docs/a.md",
+    });
+    expect(evidenceTarget("", "e1")).toEqual({ kind: "none", ref: "event:e1" });
+    expect(evidenceTarget("event:e1", "e1")).toEqual({
+      kind: "none",
+      ref: "event:e1",
+    });
+  });
+
+  it("groups consecutive observations by calendar day", () => {
+    const day1 = Date.UTC(2024, 0, 1, 12) / 1000;
+    const day2 = Date.UTC(2024, 0, 2, 12) / 1000;
+    const groups = groupEventsByDay([
+      event({ id: "a", observed_at: day1 }),
+      event({ id: "b", observed_at: day1 }),
+      event({ id: "c", observed_at: day2 }),
+    ]);
+
+    expect(groups.map((group) => group.items.length)).toEqual([2, 1]);
+    expect(groups[0].key).toBe(eventDayKey(day1));
+  });
+
+  it("only treats test-run dedupe keys as investigable", () => {
+    expect(isInvestigableEvent(event({ dedupe_key: "test-run:pytest" }))).toBe(true);
+    expect(isInvestigableEvent(event({ dedupe_key: "web:1" }))).toBe(false);
   });
 });
