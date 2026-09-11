@@ -1,20 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
-  AnnotationStatus,
   AppConfig,
   ColumnDef,
   DatabaseMeta,
   GitCommit,
   GitStatus,
   ImportResult,
-  Note,
-  NoteAnnotation,
-  NoteAnnotationPayload,
   NoteAsset,
-  NoteCommitInfo,
-  NoteInput,
-  NoteMetadata,
-  NoteLinkGraph,
   PaginatedRows,
   PaginationParams,
   QueryResult,
@@ -136,15 +128,6 @@ export interface LocalAiStatus {
 }
 
 export const api = {
-  listNotes: (folder?: string) =>
-    invoke<NoteMetadata[]>("list_notes", { folder }),
-
-  getNoteLinkGraph: () => invoke<NoteLinkGraph>("get_note_link_graph"),
-
-  getNote: (id: string) => invoke<Note>("get_note", { id }),
-
-  saveNote: (note: NoteInput) => invoke<Note>("save_note", { note }),
-
   saveAsset: (
     bytes: number[],
     mimeType: string,
@@ -160,25 +143,11 @@ export const api = {
       draftFolder,
     }),
 
-  /** 通过本地文件路径把视频拷贝到 vault（fs::copy，不走 IPC 字节传输）。 */
-  saveVideo: (sourcePath: string) =>
-    invoke<NoteAsset>("save_video", { sourcePath }),
-
-
   savePasteImage: (bytes: number[], extension: string) =>
     invoke<string>("save_paste_image", { bytes, extension }),
 
   readImageDataUrl: (path: string) =>
     invoke<string>("read_image_data_url", { path }),
-
-  readReferenceFileBytes: (path: string) =>
-    invoke<number[]>("read_reference_file_bytes", { path }),
-
-  stageReferenceFile: (path: string) =>
-    invoke<string>("stage_reference_file", { path }),
-
-  prepareReferenceHtml: (path: string) =>
-    invoke<string>("prepare_reference_html", { path }),
 
   previewDocument: (path: string) =>
     invoke<{
@@ -239,51 +208,6 @@ export const api = {
 
   deleteVaultResource: (relativePath: string) =>
     invoke<void>("delete_vault_resource", { relativePath }),
-
-  saveNoteAnnotation: (
-    noteId: string,
-    contentHash: string,
-    json: string,
-    svg: string,
-    annotationId?: string,
-    status?: AnnotationStatus,
-  ) =>
-    invoke<NoteAnnotation>("save_note_annotation", {
-      input: {
-        note_id: noteId,
-        annotation_id: annotationId,
-        content_hash: contentHash,
-        json,
-        svg,
-        status,
-      },
-    }),
-
-  getNoteAnnotation: (noteId: string) =>
-    invoke<NoteAnnotationPayload | null>("get_note_annotation", { noteId }),
-
-  getAnnotationSvgContent: (svgAbsPath: string) =>
-    invoke<string | null>("get_annotation_svg_content", { svgAbsPath }),
-
-  deleteNote: (id: string) => invoke<void>("delete_note", { id }),
-
-  moveNote: (id: string, targetFolder: string) =>
-    invoke<string>("move_note", { id, targetFolder }),
-
-  createFolder: (path: string) =>
-    invoke<void>("create_folder", { path }),
-
-  listFolders: () =>
-    invoke<string[]>("list_folders"),
-
-  deleteFolder: (path: string) =>
-    invoke<void>("delete_folder", { path }),
-
-  renameFolder: (oldPath: string, newName: string) =>
-    invoke<void>("rename_folder", { oldPath, newName }),
-
-  moveFolder: (folderPath: string, targetParent: string) =>
-    invoke<void>("move_folder", { folderPath, targetParent }),
 
   gitStatus: () => invoke<GitStatus>("git_status"),
 
@@ -400,22 +324,6 @@ export const api = {
   removeVault: (id: string) => invoke<void>("remove_vault", { id }),
   getActiveVault: () => invoke<VaultInfo>("get_active_vault"),
 
-  encryptNote: (id: string, password: string) =>
-    invoke<void>("encrypt_note", { id, password }),
-  unlockNote: (id: string, password: string) =>
-    invoke<Note>("unlock_note", { id, password }),
-  lockNote: (id: string) =>
-    invoke<void>("lock_note", { id }),
-  decryptNote: (id: string, password: string) =>
-    invoke<Note>("decrypt_note", { id, password }),
-
-  getNoteGitLog: (id: string) =>
-    invoke<NoteCommitInfo[]>("get_note_git_log", { id }),
-  getNoteContentAtCommit: (id: string, commitHash: string) =>
-    invoke<string>("get_note_content_at_commit", { id, commitHash }),
-  purgeNoteGitHistory: (id: string) =>
-    invoke<void>("purge_note_git_history", { id }),
-
   getSidecarPort: () => invoke<number | null>("get_sidecar_port"),
   pingSidecar: () => invoke<boolean>("ping_sidecar"),
   testLlmEndpoint: (baseUrl: string) =>
@@ -465,23 +373,6 @@ export const api = {
   setReflectionBeforeSave: (enabled: boolean) =>
     invoke<void>("set_reflection_before_save", { enabled }),
 
-  searchNotes: (params: {
-    text?: string;
-    tags?: string[];
-    dateFrom?: number;
-    dateTo?: number;
-    limit?: number;
-  }) =>
-    invoke<SearchHit[]>("search_notes", {
-      input: {
-        text: params.text,
-        tags: params.tags,
-        date_from: params.dateFrom,
-        date_to: params.dateTo,
-        limit: params.limit,
-      },
-    }),
-
   searchWorkspace: (params: { text: string; limit?: number }) =>
     invoke<SearchHit[]>("search_workspace", {
       input: {
@@ -489,73 +380,6 @@ export const api = {
         limit: params.limit,
       },
     }),
-
-  exportNoteMd: (id: string, savePath: string) =>
-    invoke<void>("export_note_md", { id, savePath }),
-
-  exportNoteHtml: (id: string, savePath: string, preprocessedBody?: string) =>
-    invoke<void>("export_note_html", { id, savePath, preprocessedBody }),
-
-  exportFolderZip: (folderPath: string, format: "md" | "html", savePath: string) =>
-    invoke<void>("export_folder_zip", { folderPath, format, savePath }),
-
-  exportNoteDocx: (id: string, savePath: string, preprocessedBody?: string) =>
-    invoke<void>("export_note_docx", { id, savePath, preprocessedBody }),
-
-  exportFolderDocxZip: (folderPath: string, savePath: string) =>
-    invoke<void>("export_folder_docx_zip", { folderPath, savePath }),
-
-  renderNoteForPrint: (id: string, preprocessedBody?: string) =>
-    invoke<string>("render_note_for_print", { id, preprocessedBody }),
-
-  renderFolderForPrint: (folderPath: string) =>
-    invoke<string>("render_folder_for_print", { folderPath }),
-
-  openNotePrintPreview: (id: string, preprocessedBody?: string) =>
-    invoke<void>("open_note_print_preview", { id, preprocessedBody }),
-
-  openFolderPrintPreview: (folderPath: string) =>
-    invoke<void>("open_folder_print_preview", { folderPath }),
-
-  getHwSvgContent: (noteId: string) =>
-    invoke<string | null>("get_hw_svg_content", { noteId }),
-
-  exportHwSvg: (noteId: string, savePath: string) =>
-    invoke<void>("export_hw_svg", { noteId, savePath }),
-
-  openHwPrintPreview: (noteId: string) =>
-    invoke<void>("open_hw_print_preview", { noteId }),
-
-  openHwPrintHtml: (noteId: string, svgContent: string) =>
-    invoke<void>("open_hw_print_html", { noteId, svgContent }),
-
-  /** 读取笔记元信息（body / title / paths），供前端构建 LaTeX 导出请求。 */
-  getNoteLatexInfo: (id: string) =>
-    invoke<{
-      note_id: string;
-      markdown_body: string;
-      note_title: string;
-      vault_root: string;
-      note_dir: string;
-      scratch_dir: string;
-    }>("get_note_latex_info", { id }),
-
-  /** 将 sidecar 编译产物（.tex/.pdf）拷贝到用户选定目录，返回最终保存路径。 */
-  exportLatexSave: (
-    texSrc: string,
-    pdfSrc: string,
-    saveDir: string,
-    fileStem: string,
-  ) =>
-    invoke<{ tex_path: string; pdf_path: string }>("export_latex_save", {
-      texSrc,
-      pdfSrc,
-      saveDir,
-      fileStem,
-    }),
-
-  saveBytesToFile: (path: string, bytes: Uint8Array) =>
-    invoke<void>("save_bytes_to_file", { path, bytes: Array.from(bytes) }),
 
   // ── Database ──
   listDatabases: () => invoke<DatabaseMeta[]>("list_databases"),

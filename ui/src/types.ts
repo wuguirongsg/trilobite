@@ -1,153 +1,8 @@
-export type NoteColor = "red" | "orange" | "yellow" | "green" | "cyan" | "blue" | "purple" | "gray";
-export type PaperStyle = "lined" | "grid" | "dot" | "cornell";
-export type PageMode = "single" | "multi";
-export type NoteType = "handwriting";
-
-export interface FrontMatter {
-  title: string;
-  date?: string;
-  created_at?: string;
-  source?: string;
-  source_type: "manual" | "webpage" | "video";
-  tags?: string[];
-  color?: NoteColor;
-  paper?: PaperStyle;
-  auto_generated: boolean;
-  summary?: string;
-  blocknote_content?: string;
-  annotation?: NoteAnnotation;
-  encrypted?: boolean;
-  page_mode?: PageMode;
-  note_type?: NoteType;
-}
-
-export type AnnotationStatus = "valid" | "invalid";
-
-export interface NoteAnnotation {
-  id: string;
-  status: AnnotationStatus;
-  content_hash: string;
-  json_path: string;
-  svg_path: string;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface AnnotationPoint {
-  x: number;
-  y: number;
-  p?: number;
-  t: number;
-}
-
-export interface AnnotationBox {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
-export interface AnnotationStroke {
-  id: string;
-  tool: "pen" | "highlighter" | "line" | "arrow" | "rectangle" | "ellipse" | "text" | "plaintext" | "curve" | "image" | "table";
-  lineStyle?: "solid" | "dashed" | "wavy";
-  color: string;
-  width: number;
-  opacity: number;
-  points: AnnotationPoint[];
-  box?: AnnotationBox;
-  text?: string;
-  fontSize?: number;
-  fontWeight?: "normal" | "bold";
-  fontFamily?: string;
-  rotation?: number;
-  src?: string;
-  /** 由手写工具栏插入的 Tabler 图标名；用于主题色和线宽的后续编辑。 */
-  iconName?: string;
-  borderColor?: string;
-  borderStyle?: "solid" | "dashed" | "dotted" | "none";
-  borderWidth?: number;
-  backgroundColor?: string;
-  backgroundStyle?: "none" | "solid" | "grid" | "slash";
-  tableRows?: number;
-  tableCols?: number;
-  tableData?: string[][];
-}
-
-export interface AnnotationDocument {
-  version: 1;
-  note_id: string;
-  annotation_id: string;
-  content_hash: string;
-  canvas: {
-    coordinate_space: "editor-content";
-    base_width: number;
-    content_height: number;
-  };
-  strokes: AnnotationStroke[];
-}
-
-export interface NoteAnnotationPayload {
-  annotation: NoteAnnotation;
-  json: string;
-}
-
 export interface VaultInfo {
   id: string;
   name: string;
   path: string;
   active: boolean;
-}
-
-export interface NoteMetadata {
-  id: string;
-  title: string;
-  path: string;
-  tags: string[];
-  color?: NoteColor;
-  paper?: PaperStyle;
-  updated_at: string;
-  summary?: string;
-  encrypted?: boolean;
-  note_type?: NoteType;
-  /** 手写批注 SVG 绝对路径，仅手写笔记有值，用于 Gallery 卡片预览 */
-  annotation_svg_path?: string;
-}
-
-export interface Note {
-  id: string;
-  path: string;
-  front_matter: FrontMatter;
-  body: string;
-  created_at: string;
-  updated_at: string;
-  is_locked?: boolean;
-}
-
-export interface NoteInput {
-  id: string;
-  target_folder?: string;
-  front_matter: FrontMatter;
-  body: string;
-}
-
-export interface NoteLinkNode {
-  id: string;
-  title: string;
-  path: string;
-  tags: string[];
-}
-
-export interface NoteLinkEdge {
-  source_id: string;
-  target_id: string | null;
-  target: string;
-  display_text: string;
-}
-
-export interface NoteLinkGraph {
-  nodes: NoteLinkNode[];
-  edges: NoteLinkEdge[];
 }
 
 export interface NoteAsset {
@@ -219,15 +74,6 @@ export interface GitFileStatus {
   staged: boolean;
 }
 
-export interface TrashNote {
-  trash_id: string;
-  original_id: string;
-  title: string;
-  deleted_at: string;
-  tags: string[];
-  summary?: string;
-}
-
 export interface GitCommit {
   hash: string;
   message: string;
@@ -241,16 +87,6 @@ export interface SearchHit {
   tags: string[];
   updated_at: number;
   snippet: string;
-}
-
-export interface NoteCommitInfo {
-  hash: string;
-  short_hash: string;
-  message: string;
-  author: string;
-  timestamp: number;
-  /** true = 该提交版本为明文（存在安全风险） */
-  is_plaintext: boolean;
 }
 
 // ── Database types ──

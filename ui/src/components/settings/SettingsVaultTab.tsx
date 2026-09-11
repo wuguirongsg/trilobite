@@ -3,7 +3,7 @@ import { Database, Plus, Trash2, X } from "lucide-react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { api } from "../../lib/tauri";
 import { useT } from "../../i18n";
-import { useNoteStore } from "../../stores/noteStore";
+import { useFileStore } from "../../stores/fileStore";
 import type { VaultInfo } from "../../types";
 
 export function SettingsVaultTab() {
@@ -16,7 +16,6 @@ export function SettingsVaultTab() {
   const [addError, setAddError] = useState("");
   const [removeTarget, setRemoveTarget] = useState<VaultInfo | null>(null);
   const [removeError, setRemoveError] = useState("");
-  const { loadNotes } = useNoteStore();
 
   useEffect(() => {
     api.listVaults().then(setVaults).catch(() => {});
@@ -29,7 +28,9 @@ export function SettingsVaultTab() {
       const info = await api.switchVault(id);
       setActive(info);
       setVaults((vs) => vs.map((v) => ({ ...v, active: v.id === id })));
-      loadNotes();
+      useFileStore.getState().resetVault();
+      void useFileStore.getState().loadDir("");
+      window.dispatchEvent(new Event("inknote:vault-changed"));
     } catch (e) {
       console.error("switch failed", e);
     }
