@@ -24,6 +24,8 @@ pub enum ArtifactKind {
     LlamaCpp,
     Model,
     Chromium,
+    /// 按需下载的受管 Node 运行时，只在首次 UI 进化构建时使用；baseline 不携带。
+    Node,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -379,8 +381,10 @@ fn validate_manifest(manifest: &RuntimeManifest) -> Result<(), String> {
             return Err(format!("模型 artifact {} 不能使用 archive", artifact.id));
         }
         if let Some(archive) = &artifact.archive {
-            if !matches!(artifact.kind, ArtifactKind::LlamaCpp | ArtifactKind::Chromium)
-                || !safe_relative_path(&archive.entrypoint)
+            if !matches!(
+                artifact.kind,
+                ArtifactKind::LlamaCpp | ArtifactKind::Chromium | ArtifactKind::Node
+            ) || !safe_relative_path(&archive.entrypoint)
             {
                 return Err(format!(
                     "artifact {} 的 archive/entrypoint 无效",
@@ -500,6 +504,53 @@ mod tests {
         let (mut signed, public_key) = signed_fixture();
         signed.manifest.artifacts[0].version = "b10000".to_string();
         assert!(signed.verify(&public_key).is_err());
+    }
+
+    #[test]
+    fn accepts_managed_node_archive_and_rejects_unsafe_entrypoint() {
+        let mut artifact = RuntimeArtifact {
+            id: "node-darwin-arm64".to_string(),
+            kind: ArtifactKind::Node,
+            target: "darwin-arm64".to_string(),
+            version: "v20.11.0".to_string(),
+            size_bytes: 42,
+            sha256: "b".repeat(64),
+            license_url: "https://nodejs.org/en/about/previous-releases".to_string(),
+            license_acceptance_required: false,
+            sources: vec![ArtifactSource {
+                provider: ArtifactSourceProvider::Tlb,
+                url: "https://downloads.trilobite.app/runtime/node-darwin-arm64.tar.gz".to_string(),
+            }],
+            model: None,
+            archive: Some(RuntimeArchive {
+                format: RuntimeArchiveFormat::TarGz,
+                entrypoint: "node-v20.11.0-darwin-arm64/bin/node".to_string(),
+            }),
+        };
+        let manifest = RuntimeManifest {
+            schema_version: MANIFEST_SCHEMA_VERSION,
+            generated_at: "2026-09-11T00:00:00Z".to_string(),
+            artifacts: vec![artifact.clone()],
+        };
+        assert!(validate_manifest(&manifest).is_ok());
+
+        artifact.archive.as_mut().unwrap().entrypoint = "../bin/node".to_string();
+        let tampered = RuntimeManifest {
+            artifacts: vec![artifact],
+            ..manifest
+        };
+        assert!(validate_manifest(&tampered).is_err());
+    }
+
+    #[test]
+    fn rejects_archive_on_non_archivable_kinds() {
+        let (mut signed, _public_key) = signed_fixture();
+        signed.manifest.artifacts[0].kind = ArtifactKind::Sidecar;
+        signed.manifest.artifacts[0].archive = Some(RuntimeArchive {
+            format: RuntimeArchiveFormat::TarGz,
+            entrypoint: "bin/sidecar".to_string(),
+        });
+        assert!(validate_manifest(&signed.manifest).is_err());
     }
 
     #[test]

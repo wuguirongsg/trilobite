@@ -421,7 +421,10 @@ fn safe_archive_path(path: &Path) -> bool {
 fn requires_executable(artifact: &RuntimeArtifact) -> bool {
     matches!(
         artifact.kind,
-        ArtifactKind::Sidecar | ArtifactKind::LlamaCpp | ArtifactKind::Chromium
+        ArtifactKind::Sidecar
+            | ArtifactKind::LlamaCpp
+            | ArtifactKind::Chromium
+            | ArtifactKind::Node
     )
 }
 
@@ -616,6 +619,40 @@ mod tests {
                 .file_type()
                 .is_symlink()
         );
+        std::fs::remove_dir_all(root).expect("cleanup");
+    }
+
+    #[test]
+    fn prepares_managed_node_archive_entrypoint() {
+        let root =
+            std::env::temp_dir().join(format!("tlb-runtime-node-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&root).expect("fixture directory");
+        let archive_path = root.join("node-darwin-arm64.tar.gz");
+        {
+            let file = std::fs::File::create(&archive_path).expect("archive");
+            let encoder = flate2::write::GzEncoder::new(file, flate2::Compression::default());
+            let mut writer = tar::Builder::new(encoder);
+            let mut header = tar::Header::new_gnu();
+            header.set_size(b"node".len() as u64);
+            header.set_mode(0o755);
+            header.set_cksum();
+            writer
+                .append_data(&mut header, "node-v20/bin/node", &b"node"[..])
+                .expect("node entry");
+            writer
+                .into_inner()
+                .expect("tar finish")
+                .finish()
+                .expect("gzip finish");
+        }
+        let mut artifact = executable_artifact();
+        artifact.kind = ArtifactKind::Node;
+        artifact.archive = Some(crate::runtime_manifest::RuntimeArchive {
+            format: crate::runtime_manifest::RuntimeArchiveFormat::TarGz,
+            entrypoint: "node-v20/bin/node".to_string(),
+        });
+        prepare_runtime_artifact(&artifact, &archive_path).expect("safe unpack");
+        assert!(is_runtime_artifact_ready(&artifact, &archive_path));
         std::fs::remove_dir_all(root).expect("cleanup");
     }
 

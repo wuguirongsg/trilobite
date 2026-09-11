@@ -301,7 +301,7 @@
       "description": "运行时签名 manifest 支持 node kind（归档 entrypoint/校验/激活），可按需下载并解析受管 Node 可执行文件",
       "acceptance": "签名 catalog 可含 node artifact；仅 node/llama_cpp/chromium 允许 archive 且 entrypoint 安全；篡改或错误平台被拒；受管 Node 可被解析为可执行路径",
       "depends_on": [],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-runtime-node-ui-build",
