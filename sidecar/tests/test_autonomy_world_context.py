@@ -167,6 +167,22 @@ def test_rank_consult_facts_prefers_entity_overlap() -> None:
     assert "Anthropic" in ranked[0]["summary"]
 
 
+def test_rank_consult_facts_pages_with_offset() -> None:
+    facts = parse_web_events(
+        [
+            {"source": "web", "summary": "[ai] Anthropic alpha", "payload_ref": "u1", "observed_at": 300.0},
+            {"source": "web", "summary": "[ai] Anthropic beta", "payload_ref": "u2", "observed_at": 200.0},
+            {"source": "web", "summary": "[ai] Anthropic gamma", "payload_ref": "u3", "observed_at": 100.0},
+        ]
+    )
+
+    first = rank_consult_facts("Anthropic", facts, ["ai"], limit=1, offset=0)
+    second = rank_consult_facts("Anthropic", facts, ["ai"], limit=1, offset=1)
+
+    assert "alpha" in first[0]["summary"]
+    assert "beta" in second[0]["summary"]
+
+
 def test_consult_world_reads_only_the_requested_window(tmp_path, monkeypatch) -> None:
     import tlb_agent.autonomy as autonomy_pkg
 
@@ -203,3 +219,35 @@ def test_consult_world_reads_only_the_requested_window(tmp_path, monkeypatch) ->
 
     assert "Anthropic theorem" in result
     assert "old Anthropic bulletin" not in result
+
+
+def test_consult_world_reports_total_and_pages(tmp_path, monkeypatch) -> None:
+    import tlb_agent.autonomy as autonomy_pkg
+
+    now = time.time()
+    runtime = AutonomyRuntime(
+        tmp_path,
+        config=ReflexConfig(threshold=0.5),
+        clock=lambda: now,
+    )
+    runtime.set_web_interests(["ai"])
+    for index, age in enumerate([100, 200, 300]):
+        runtime.ingest(
+            PerceptEvent(
+                source="web",
+                kind="new_evidence",
+                summary=f"[ai/HN] Anthropic item {index}",
+                payload_ref=f"https://example.com/{index}",
+                dedupe_key=f"web:{index}",
+                observed_at=now - age,
+            )
+        )
+    monkeypatch.setattr(autonomy_pkg, "get_autonomy_runtime", lambda: runtime)
+
+    first = consult_world.func("Anthropic", days=2, k=1, offset=0)
+    second = consult_world.func("Anthropic", days=2, k=1, offset=1)
+
+    assert "命中 3 条" in first
+    assert "offset=1" in first
+    assert "item 0" in first
+    assert "item 1" in second

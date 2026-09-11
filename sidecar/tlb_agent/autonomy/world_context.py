@@ -4,7 +4,7 @@ import re
 from typing import Any
 
 MAX_INJECT = 5
-MAX_CONSULT = 8
+MAX_CONSULT = 30
 
 _LOCAL_RE = re.compile(
     r"(这段代码|这个文件|帮我改|报错|traceback|pytest|typescript|"
@@ -202,14 +202,12 @@ def select_for_chat(
     return [item[1] for item in ranked[: max(1, int(limit))]]
 
 
-def rank_consult_facts(
+def order_consult_facts(
     query: str,
     facts: list[dict[str, Any]],
     selected: list[str],
-    *,
-    limit: int = MAX_CONSULT,
 ) -> list[dict[str, Any]]:
-    """Rank candidate facts for an explicit lookup, with no local-task gate."""
+    """Return every matching fact, best first, with no local-task gate."""
     text = (query or "").strip()
     if not text:
         return []
@@ -223,11 +221,25 @@ def rank_consult_facts(
         ranked.append((score, fact))
     ranked.sort(key=lambda item: (-item[0], -item[1]["observed_at"]))
     if ranked:
-        return [item[1] for item in ranked[: max(1, int(limit))]]
+        return [item[1] for item in ranked]
     # If the query is too vague, return newest selected-topic facts.
     if selected:
-        return [fact for fact in facts if fact.get("topic_id") in selected][: max(1, int(limit))]
-    return facts[: max(1, int(limit))]
+        return [fact for fact in facts if fact.get("topic_id") in selected]
+    return list(facts)
+
+
+def rank_consult_facts(
+    query: str,
+    facts: list[dict[str, Any]],
+    selected: list[str],
+    *,
+    limit: int = MAX_CONSULT,
+    offset: int = 0,
+) -> list[dict[str, Any]]:
+    """Slice an ordered consult result into a page."""
+    ordered = order_consult_facts(query, facts, selected)
+    start = max(0, int(offset or 0))
+    return ordered[start : start + max(1, int(limit))]
 
 
 def consult_facts(
