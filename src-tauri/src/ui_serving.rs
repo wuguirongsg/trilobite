@@ -13,6 +13,7 @@ use tauri::http::{header, Request, Response, StatusCode};
 use tauri::Url;
 
 pub const ENV_UI_DIST: &str = "TRILOBITE_UI_DIST";
+pub const ENV_BASELINE_UI_DIST: &str = "TRILOBITE_BASELINE_UI_DIST";
 pub const UI_SCHEME: &str = "trilobite-ui";
 
 #[derive(Clone, Debug)]
@@ -23,11 +24,31 @@ pub struct UiServingConfig {
 
 impl UiServingConfig {
     /// 从 `TRILOBITE_UI_DIST` 构造；未设置时返回 `None`。
+    ///
+    /// 仅设置 `TRILOBITE_BASELINE_UI_DIST` 时返回延迟配置：nonce 立即可用，实际
+    /// dist 根在 `configure_generation_serving` 中按 generation 指针解析。
     pub fn from_env() -> Result<Option<Self>, String> {
-        let Some(raw) = non_empty_env(ENV_UI_DIST) else {
+        let dist = non_empty_env(ENV_UI_DIST);
+        let baseline = non_empty_env(ENV_BASELINE_UI_DIST);
+        if dist.is_none() && baseline.is_none() {
             return Ok(None);
-        };
-        Ok(Some(Self::from_dist_root(Path::new(&raw))?))
+        }
+        match dist {
+            Some(raw) => Ok(Some(Self::from_dist_root(Path::new(&raw))?)),
+            None => Ok(Some(Self::deferred())),
+        }
+    }
+
+    /// 延迟配置：nonce 已生成，dist 根为空，待 generation 指针解析后写入。
+    pub fn deferred() -> Self {
+        Self {
+            nonce: generate_nonce(),
+            dist_root: Arc::new(RwLock::new(PathBuf::new())),
+        }
+    }
+
+    pub fn is_configured(&self) -> bool {
+        !self.dist_root().as_os_str().is_empty()
     }
 
     /// 校验并构造 serving 配置；`dist_root` 必须含 index.html。
@@ -162,6 +183,39 @@ fn validate_dist_root(dist_root: &Path) -> Result<PathBuf, String> {
         ));
     }
     Ok(root)
+}
+
+/// 在 generation 服务模式下解析实际服务的 UI 根。
+///
+/// 1. 若提供 `TRILOBITE_BASELINE_UI_DIST`，复制进实例数据根并登记为 baseline；
+/// 2. 若 `TRILOBITE_UI_DIST` 位于实例数据根内，登记为 active；
+/// 3. 服务根取 `resolved_active`（active → previous-good → baseline），
+///    没有可用 generation 时保持 `from_env` 的显式 dist。
+pub fn configure_generation_serving(
+    config: &UiServingConfig,
+    data_root: &Path,
+) -> Result<(), String> {
+    if let Some(raw) = non_empty_env(ENV_BASELINE_UI_DIST) {
+        crate::generation::register_baseline(data_root, Path::new(&raw))?;
+    }
+    if let Some(raw) = non_empty_env(ENV_UI_DIST) {
+        if let Ok(canonical) = Path::new(&raw).canonicalize() {
+            if let Ok(root) = data_root.canonicalize() {
+                if canonical.starts_with(&root) {
+                    crate::generation::register_active(data_root, &canonical)?;
+                }
+            }
+        }
+    }
+    let pointer = crate::generation::load_pointer(data_root)?;
+    if let Some(record) = crate::generation::resolved_active(&pointer) {
+        config.set_dist_root(&record.ui_dist)?;
+        return Ok(());
+    }
+    if config.is_configured() {
+        return Ok(());
+    }
+    Err("没有可用的 UI generation，且未配置 TRILOBITE_UI_DIST".to_string())
 }
 
 fn non_empty_env(name: &str) -> Option<String> {
@@ -337,6 +391,24 @@ mod tests {
         assert_eq!(
             get(&config, "assets/missing.js").status(),
             StatusCode::NOT_FOUND
+        );
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn deferred_config_becomes_configured_after_root_set() {
+        let config = UiServingConfig::deferred();
+        assert!(!config.is_configured());
+        let root = std::env::temp_dir().join("trilobite-ui-serving-deferred");
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("root");
+        std::fs::write(root.join("index.html"), b"<html>deferred</html>").expect("index");
+        config.set_dist_root(&root).expect("configure root");
+        assert!(config.is_configured());
+        assert_eq!(
+            get(&config, "").status(),
+            StatusCode::OK,
+            "deferred config should serve once root is set"
         );
         let _ = std::fs::remove_dir_all(root);
     }

@@ -315,7 +315,7 @@
       "description": "启动把随安装包内嵌的 UI dist 注册为 baseline generation 并持久化指针，窗口加载经 resolved_active 回退",
       "acceptance": "指针跨重启保留；candidate/active 不可用时回退 previous-good→baseline；baseline 指向包内资源且不被 candidate 覆盖",
       "depends_on": [],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-runtime-ui-build-catalog",

@@ -4,6 +4,7 @@
 //! 记录，切换用临时文件 + rename 原子完成。所有路径都限定在实例数据根内，candidate
 //! 不能把基线或指针写到根之外。启动时校验，损坏的指针不会阻止应用启动。
 
+use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -326,6 +327,117 @@ pub fn resolved_active(pointer: &GenerationPointer) -> Option<&GenerationRecord>
     .find(|record| is_usable(record))
 }
 
+/// 用目录内相对路径与文件大小生成稳定指纹；仅用于去重与命名，不是安全摘要。
+pub fn dist_fingerprint(dist: &Path) -> String {
+    let mut entries: Vec<(PathBuf, u64)> = Vec::new();
+    collect_dist_files(dist, dist, &mut entries);
+    entries.sort();
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    for (path, size) in entries {
+        path.hash(&mut hasher);
+        size.hash(&mut hasher);
+    }
+    format!("{:016x}", hasher.finish())
+}
+
+fn collect_dist_files(root: &Path, directory: &Path, out: &mut Vec<(PathBuf, u64)>) {
+    let Ok(entries) = std::fs::read_dir(directory) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_dist_files(root, &path, out);
+        } else if let Ok(metadata) = entry.metadata() {
+            if let Ok(relative) = path.strip_prefix(root) {
+                out.push((relative.to_path_buf(), metadata.len()));
+            }
+        }
+    }
+}
+
+fn copy_dist_tree(source: &Path, destination: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(destination)
+        .map_err(|error| format!("创建 baseline dist 目录失败: {error}"))?;
+    let entries =
+        std::fs::read_dir(source).map_err(|error| format!("读取 baseline dist 失败: {error}"))?;
+    for entry in entries {
+        let entry = entry.map_err(|error| format!("读取 baseline dist 条目失败: {error}"))?;
+        let target = destination.join(entry.file_name());
+        let file_type = entry
+            .file_type()
+            .map_err(|error| format!("读取 baseline dist 条目类型失败: {error}"))?;
+        if file_type.is_dir() {
+            copy_dist_tree(&entry.path(), &target)?;
+        } else if file_type.is_file() {
+            std::fs::copy(entry.path(), &target)
+                .map_err(|error| format!("复制 baseline dist 文件失败: {error}"))?;
+        }
+    }
+    Ok(())
+}
+
+/// 把随包的不可变 baseline UI dist 复制进实例数据根并登记为 baseline。
+///
+/// 幂等：同一内容指纹且已可用时直接复用。baseline 只在 generation 服务模式的启动
+/// 路径调用，运行于实例自身数据根，因此 candidate 无法覆盖它。
+pub fn register_baseline(
+    data_root: &Path,
+    source_dist: &Path,
+) -> Result<GenerationRecord, String> {
+    verify_dist(source_dist)?;
+    let root = data_root
+        .canonicalize()
+        .map_err(|error| format!("cannot resolve instance data root: {error}"))?;
+    let source = source_dist
+        .canonicalize()
+        .map_err(|error| format!("cannot resolve baseline ui_dist: {error}"))?;
+    let id = format!("baseline-{}", dist_fingerprint(&source));
+    let mut pointer = load_pointer(&root)?;
+    if let Some(existing) = pointer.baseline.as_ref() {
+        if existing.id == id && is_usable(existing) {
+            return Ok(existing.clone());
+        }
+    }
+    let dist = root.join("generations").join(&id).join("ui").join("dist");
+    if dist != source {
+        let _ = std::fs::remove_dir_all(&dist);
+        copy_dist_tree(&source, &dist)?;
+    }
+    let record = scoped_record(&root, &id, &dist)?;
+    set_baseline(&mut pointer, record.clone());
+    save_pointer(&pointer, &root)?;
+    Ok(record)
+}
+
+/// 把一个已位于实例数据根内的 dist 登记为 active（前一个 active 变为 previous-good）。
+pub fn register_active(
+    data_root: &Path,
+    source_dist: &Path,
+) -> Result<GenerationRecord, String> {
+    verify_dist(source_dist)?;
+    let root = data_root
+        .canonicalize()
+        .map_err(|error| format!("cannot resolve instance data root: {error}"))?;
+    let source = source_dist
+        .canonicalize()
+        .map_err(|error| format!("cannot resolve active ui_dist: {error}"))?;
+    if !source.starts_with(&root) {
+        return Err("active ui_dist 必须位于实例数据根内".to_string());
+    }
+    let id = format!("active-{}", dist_fingerprint(&source));
+    let mut pointer = load_pointer(&root)?;
+    if let Some(active) = pointer.active.as_ref() {
+        if active.id == id && active.ui_dist == source {
+            return Ok(active.clone());
+        }
+    }
+    let record = scoped_record(&root, &id, &source)?;
+    promote(&mut pointer, record.clone());
+    save_pointer(&pointer, &root)?;
+    Ok(record)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -561,5 +673,62 @@ mod tests {
         let missing = root.join("toolchain/node_modules");
         assert!(prepare_ui_build_root(&source, Some(&missing), &scratch).is_err());
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn register_baseline_copies_and_is_idempotent() {
+        let root = workspace("register-baseline");
+        let source =
+            std::env::temp_dir().join(format!("trilobite-baseline-src-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&source);
+        std::fs::create_dir_all(source.join("assets")).expect("assets");
+        std::fs::write(source.join("index.html"), b"<html>baseline</html>").expect("index");
+        std::fs::write(source.join("assets/app.js"), b"app").expect("app");
+
+        let record = register_baseline(&root, &source).expect("register");
+        let canonical_root = root.canonicalize().expect("canonical root");
+        assert!(record.ui_dist.starts_with(&canonical_root));
+        assert!(record.ui_dist.join("index.html").is_file());
+        let pointer = load_pointer(&root).expect("load");
+        assert_eq!(pointer.baseline.as_ref().unwrap().id, record.id);
+        assert_eq!(resolved_active(&pointer).unwrap().id, record.id);
+
+        let again = register_baseline(&root, &source).expect("idempotent");
+        assert_eq!(again, record);
+
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&source);
+    }
+
+    #[test]
+    fn register_baseline_rejects_invalid_dist() {
+        let root = workspace("baseline-missing");
+        assert!(register_baseline(&root, &root.join("nope")).is_err());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn register_active_requires_data_root_and_is_idempotent() {
+        let root = workspace("register-active");
+        let first = usable_record(&root, "g-first");
+        let record = register_active(&root, &first.ui_dist).expect("register active");
+        assert_eq!(
+            record.id,
+            format!("active-{}", dist_fingerprint(&first.ui_dist))
+        );
+        let pointer = load_pointer(&root).expect("load");
+        assert_eq!(pointer.active.as_ref().unwrap().id, record.id);
+
+        let again = register_active(&root, &first.ui_dist).expect("idempotent");
+        assert_eq!(again, record);
+
+        let outside = std::env::temp_dir().join("trilobite-active-outside");
+        let _ = std::fs::remove_dir_all(&outside);
+        std::fs::create_dir_all(&outside).expect("outside");
+        std::fs::write(outside.join("index.html"), b"x").expect("outside index");
+        assert!(register_active(&root, &outside).is_err());
+
+        let _ = std::fs::remove_dir_all(root);
+        let _ = std::fs::remove_dir_all(outside);
     }
 }

@@ -360,8 +360,6 @@ pub fn run() {
 
     builder
         .setup(move |app| {
-            setup_platform_window(app, ui_serving.as_deref())?;
-            setup_app_menu(app)?;
             // ── 应用状态初始化 ────────────────────────────────────────
             let tauri_data_dir = app.path().app_data_dir().map_err(|e| {
                 tauri::Error::Io(std::io::Error::new(
@@ -389,12 +387,21 @@ pub fn run() {
             if let Err(error) = runtime_manifest::cache_development_manifest_if_present(&data_dir) {
                 tracing::warn!("development runtime manifest ignored: {error}");
             }
+            // generation 服务模式在创建窗口前解析 baseline/active 指针，避免首帧
+            // 命中空 dist。
+            if let Some(config) = ui_serving.as_ref() {
+                if let Err(error) = ui_serving::configure_generation_serving(config, &data_dir) {
+                    tracing::warn!("UI generation serving not configured: {error}");
+                }
+            }
             let app_state = AppState::init(data_dir, resource_dir)
                 .map_err(|e| tauri::Error::Io(std::io::Error::new(std::io::ErrorKind::Other, e)))?;
             app.manage(app_state);
             if let Some(config) = ui_serving.as_ref() {
                 *app.state::<AppState>().ui_serving.lock().unwrap() = Some(config.clone());
             }
+            setup_platform_window(app, ui_serving.as_deref())?;
+            setup_app_menu(app)?;
             // candidate/source 实例不得注册全局快捷键、托盘或默认外部副作用。
             let is_candidate = app.state::<AppState>().runtime.is_candidate();
             let project_data = app.state::<AppState>().project_data_dir();
