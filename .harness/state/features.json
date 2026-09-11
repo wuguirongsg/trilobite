@@ -280,7 +280,7 @@
       "description": "Settings 回收站迁移为工作区文件回收站（或明确保留兼容入口），决定删除语义",
       "acceptance": "文件删除可恢复或明确不可恢复；设置页不再需要 Note trash 概念；旧 .trash 数据有明确处理",
       "depends_on": [],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-legacy-note-backend-removal",
