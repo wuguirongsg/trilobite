@@ -507,9 +507,29 @@ pub fn open_trilobite_db(app_data_dir: &Path) -> Result<Connection, String> {
     Ok(conn)
 }
 
+/// 受管模式下，把以“随包源码根（仓库）”为路径的历史项目迁移到 `<数据根>/self`。
+///
+/// 这是就地自愈：只有路径恰好等于随包源码根的项目会被改到受管自身源码，已迁移
+/// 项目不再命中；开发态（非受管）不执行。
+pub fn migrate_legacy_source_project(
+    conn: &Connection,
+    from: &Path,
+    to: &Path,
+) -> Result<usize, String> {
+    let from = from.to_string_lossy().to_string();
+    let to = to.to_string_lossy().to_string();
+    if from.is_empty() || from == to {
+        return Ok(0);
+    }
+    conn.execute(
+        "UPDATE projects SET path=?1, updated_at=?2 WHERE path=?3",
+        params![to, now_iso(), from],
+    )
+    .map_err(|e| e.to_string())
+}
+
 /// 冷启动自动迁移：无损吸收旧有的 vaults.json 以及各个项目的 .inknote/projects.db
-pub fn auto_migrate_legacy_data(app_data_dir: &Path, conn: &Connection, default_notes_dir: &Path) {
-    let vaults_config_path = app_data_dir.join("vaults.json");
+pub fn auto_migrate_legacy_data(app_data_dir: &Path, conn: &Connection, default_notes_dir: &Path) {    let vaults_config_path = app_data_dir.join("vaults.json");
     let now = now_iso();
     let mut imported = false;
 

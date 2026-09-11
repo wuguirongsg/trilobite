@@ -83,6 +83,26 @@ impl AppState {
             &db_conn,
             &default_workspace_path(&app_data_dir, &config),
         );
+        // 受管模式：把历史上指向随包源码根（仓库）的项目迁移到 `<数据根>/self`。
+        if crate::runtime_mode::managed_source_enabled() {
+            if let Some(self_root) = crate::runtime_mode::managed_source_root(&app_data_dir) {
+                if let Ok(Some(payload_root)) = crate::runtime_mode::payload_source_root() {
+                    match crate::commands::projects::migrate_legacy_source_project(
+                        &db_conn,
+                        &payload_root,
+                        &self_root,
+                    ) {
+                        Ok(count) if count > 0 => tracing::info!(
+                            "migrated {count} legacy source project(s) to <data>/self"
+                        ),
+                        Ok(_) => {}
+                        Err(error) => {
+                            tracing::warn!("legacy source project migration failed: {error}")
+                        }
+                    }
+                }
+            }
+        }
 
         // 获取当前在数据库中处于活跃状态的项目工作空间
         let active = crate::commands::projects::get_active_workspace_entry(&db_conn)
