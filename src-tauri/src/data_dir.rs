@@ -1,8 +1,7 @@
-//! Canonical Trilobite data root: `~/.trilobite`.
-//!
-//! Source-first installs have no packaged-app identity, so Tauri
-//! `app_data_dir` (Application Support / APPDATA) is only a legacy source
-//! to absorb once.
+//! Canonical Trilobite data root: `~/.trilobite` for release builds and
+//! `~/.trilobite-dev` for debug builds (`pnpm tauri dev`). Source-first installs
+//! have no packaged-app identity, so Tauri `app_data_dir` (Application Support /
+//! APPDATA) is only a legacy source to absorb once.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -30,7 +29,13 @@ pub fn user_home() -> PathBuf {
 }
 
 pub fn canonical_root(home: &Path) -> PathBuf {
-    home.join(".trilobite")
+    // 开发/调试构建与正式发行版隔离数据根，避免相互污染与单实例冲突。
+    let name = if cfg!(debug_assertions) {
+        ".trilobite-dev"
+    } else {
+        ".trilobite"
+    };
+    home.join(name)
 }
 
 /// Resolve the live data root, absorbing a legacy Tauri app_data_dir once.
@@ -42,7 +47,7 @@ pub fn resolve_and_absorb(home: &Path, tauri_app_data: &Path) -> Result<PathBuf,
     }
 
     let dest = canonical_root(home);
-    fs::create_dir_all(&dest).map_err(|e| format!("创建 ~/.trilobite 失败: {e}"))?;
+    fs::create_dir_all(&dest).map_err(|e| format!("创建数据根 {} 失败: {e}", dest.display()))?;
     absorb_tauri_app_data(tauri_app_data, &dest)?;
     Ok(dest)
 }
@@ -274,7 +279,7 @@ mod tests {
         fs::write(tauri.join("config.json"), b"{}").unwrap();
 
         let dest = resolve_and_absorb(&home, &tauri).unwrap();
-        assert_eq!(dest, home.join(".trilobite"));
+        assert_eq!(dest, canonical_root(&home));
         assert!(dest.join("trilobite.db").is_file());
         assert!(dest.join("config.json").is_file());
         assert!(tauri.join(MOVED_MARKER).is_file());

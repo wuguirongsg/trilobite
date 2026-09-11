@@ -134,6 +134,8 @@
 - 开发态（`pnpm tauri dev`）不置位开关，继续直接用仓库源码，行为不变。
 - 局限：首次引导仍从本机源码副本复制（A 的定义），且复用本机 `.venv`；真正 bundled CPython 与官方签名 source manifest（Phase B/C）仍为 planned。
 
+数据根策略：**正式发行（release）用 `~/.trilobite`，开发（debug / `pnpm tauri dev`）用 `~/.trilobite-dev`**，按构建类型自动区分，避免相互污染与同数据根单实例冲突；仍可用 `TRILOBITE_DATA_DIR` 显式覆盖。
+
 ## 11. 官方基础版升级与本地代际迁移
 
 升级的核心问题是：本地源码已被进化，安装新 APP 时不能覆盖，也不会冲突——因为本地源码是一个**代际**，不属于 APP。

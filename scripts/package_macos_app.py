@@ -39,7 +39,7 @@ fi
 export TRILOBITE_SOURCE_ROOT="$SOURCE_ROOT"
 export TRILOBITE_UI_DIST="${TRILOBITE_UI_DIST:-$RES/ui-dist}"
 export TRILOBITE_INSTANCE_ID="${TRILOBITE_INSTANCE_ID:-app-main}"
-export TRILOBITE_DATA_DIR="${TRILOBITE_DATA_DIR:-$HOME/.trilobite-app}"
+export TRILOBITE_DATA_DIR="${TRILOBITE_DATA_DIR:-$HOME/.trilobite}"
 exec "$DIR/tlb-tauri" "$@"
 """
 

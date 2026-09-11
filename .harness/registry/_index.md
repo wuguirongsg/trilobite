@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-11 16:12] DONE 数据根策略：正式 app 用 `~/.trilobite`、开发用 `~/.trilobite-dev`（按 debug/release 自动区分）；`.app` launcher 默认改 `~/.trilobite`；清理 `.trilobite-app/-snapshot/-source` 测试残留；重装 /Applications 并刷新 LaunchServices
+
 [2026-09-11 15:55] DONE 智能体自我认知：Host 注入运行身份（`TLB_RUNTIME_MODE`/`TLB_MANAGED_SOURCE`/`TLB_SOURCE_ROOT`/`TLB_GENERATION_ID`）；系统提示注入【自身运行上下文】与【用户指导】；新增 `self-evolution` 技能；`<数据根>/self-guidance.md` 用户指导模板
 
 [2026-09-11 15:43] DONE 实现受管自身源码 A：`TRILOBITE_MANAGED_SOURCE` 门控下首次把 `ui/`+`sidecar/`(+本机 `.venv`) 引导到 `<数据根>/self` 并 git init；源码根与首个项目切到受管根；开发态行为不变。`.app`/快照置位该开关并本机验证（首个项目=self、sidecar 从 self 运行、无联网安装）
