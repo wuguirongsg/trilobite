@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-11 11:25] RELEASE v0.1.0 Runtime Foundation + Note 域退场 + tlb 重命名 → ../../docs/releases/v0.1.0.md
+
 [2026-09-11 11:01] DONE 全量重命名 inknote→tlb/Trilobite：Python 包 tlb_agent、TLB_ 环境变量、tlb-tauri crate/产物、UI 事件/协议/品牌；保留 .inknote 数据目录与 Keychain service → sessions/2026-09-11-1101.md
 
 [2026-09-11 10:38] DONE Note 域退场收尾：vault 句柄改纯路径、删除 trilobite-legacy；本阶段 8 项全部完成 → sessions/2026-09-11-1038.md

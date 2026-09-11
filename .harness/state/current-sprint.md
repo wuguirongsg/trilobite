@@ -6,7 +6,7 @@
 **目标**：把仍依赖 Note 概念的前端流程（快速录入、PlanCard、`@笔记`/消息引用、项目 note id、旧菜单动作、回收站）迁移到工作区文件语义，随后删除 `commands/notes` 无调用命令、收敛 `noteStore`/`types.ts` Note 类型与 host `/notes` 端点，最后收敛或删除 `trilobite-legacy`。
 **完成标准**：features.json 中本阶段所有条目 passes = true
 **默认 Session 阶段**：BUILD
-**当前版本**：（由 RELEASE 阶段更新）
+**当前版本**：v0.1.0（Runtime Foundation + Note 域退场，见 `docs/releases/v0.1.0.md`）
 **规格**：`docs/design/2026-09-08-legacy-note-dead-code-cleanup.md`
 **决策**：`.harness/registry/decisions/2026-09-10-phase3-legacy-cleanup-scope.md`
 **计划**：（Note 域退场条目见 features.json）
