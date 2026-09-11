@@ -57,13 +57,13 @@ pub fn list_workspace_dir(
     state: State<'_, AppState>,
 ) -> Result<Vec<WorkspaceEntry>, String> {
     let vault = state.vault.lock().unwrap();
-    list_dir(&vault.fs.notes_dir, path.as_deref())
+    list_dir(&vault.root, path.as_deref())
 }
 
 #[tauri::command]
 pub fn read_workspace_file(path: String, state: State<'_, AppState>) -> Result<String, String> {
     let vault = state.vault.lock().unwrap();
-    read_text(&vault.fs.notes_dir, &path)
+    read_text(&vault.root, &path)
 }
 
 #[tauri::command]
@@ -73,7 +73,7 @@ pub fn write_workspace_file(
     state: State<'_, AppState>,
 ) -> Result<(), String> {
     let vault = state.vault.lock().unwrap();
-    let root = vault.fs.notes_dir.clone();
+    let root = vault.root.clone();
     let absolute = resolve_in_vault(&root, &path)?;
     write_text(&root, &path, &content)?;
     drop(vault);
@@ -92,7 +92,7 @@ pub fn create_workspace_file(
     state: State<'_, AppState>,
 ) -> Result<(), String> {
     let vault = state.vault.lock().unwrap();
-    let root = vault.fs.notes_dir.clone();
+    let root = vault.root.clone();
     let absolute = resolve_for_create(&root, &path)?;
     create_text_file(&root, &path, &content)?;
     drop(vault);
@@ -110,7 +110,7 @@ pub fn resolve_workspace_path(
     app: tauri::AppHandle,
 ) -> Result<String, String> {
     let vault = state.vault.lock().unwrap();
-    let absolute = resolve_in_vault(&vault.fs.notes_dir, &path)?;
+    let absolute = resolve_in_vault(&vault.root, &path)?;
     if !absolute.is_file() {
         return Err(if absolute.is_dir() {
             "is a directory".into()

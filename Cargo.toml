@@ -4,7 +4,6 @@ members = [
     "crates/trilobite-protocol",
     "crates/trilobite-runtime",
     "crates/trilobite-capability",
-    "crates/trilobite-legacy",
 ]
 resolver = "2"
 
@@ -20,4 +19,3 @@ chrono      = { version = "0.4", features = ["serde"] }
 trilobite-protocol = { path = "crates/trilobite-protocol" }
 trilobite-runtime  = { path = "crates/trilobite-runtime" }
 trilobite-capability = { path = "crates/trilobite-capability" }
-trilobite-legacy   = { path = "crates/trilobite-legacy" }

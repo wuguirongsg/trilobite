@@ -129,7 +129,7 @@ pub fn resolve_asset_path(
 ) -> Result<String, String> {
     let vault_dir = {
         let vault = state.vault.lock().unwrap();
-        vault.fs.notes_dir.clone()
+        vault.root.clone()
     };
     let project_data = state.project_data_dir();
     let note_dir = note_directory(note_id.as_deref(), draft_folder.as_deref())?;
@@ -163,7 +163,7 @@ pub fn open_vault_resource(
         } else {
             let vault = state.vault.lock().unwrap();
             let note_dir = note_directory(note_id.as_deref(), draft_folder.as_deref())?;
-            let vault_dir = vault.fs.notes_dir.clone();
+            let vault_dir = vault.root.clone();
             drop(vault);
             let project_data = state.project_data_dir();
             resolve_resource_absolute(&vault_dir, &project_data, &note_dir, raw_path)?
@@ -171,7 +171,7 @@ pub fn open_vault_resource(
     } else {
         let vault_dir = {
             let vault = state.vault.lock().unwrap();
-            vault.fs.notes_dir.clone()
+            vault.root.clone()
         };
         let note_dir = note_directory(note_id.as_deref(), draft_folder.as_deref())?;
         let project_data = state.project_data_dir();
@@ -222,7 +222,7 @@ pub fn resolve_asset_paths(
 ) -> Result<Vec<AssetResolveResult>, String> {
     let vault_dir = {
         let vault = state.vault.lock().map_err(|e| e.to_string())?;
-        vault.fs.notes_dir.clone()
+        vault.root.clone()
     };
     let project_data = state.project_data_dir();
     let mut results = Vec::with_capacity(requests.len());

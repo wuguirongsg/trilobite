@@ -1,7 +1,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use trilobite_legacy::FsStorage;
 use trilobite_capability::GitStorage;
 
 const LEGACY_MARKER_RELATIVE_PATH: &str = ".inknote/onboarding-guide-initialized";
@@ -15,13 +14,13 @@ const NOTE_EN: &str = "Welcome to InkNote.md";
 /// A stable marker records that the Vault has already been considered. Existing Vaults are
 /// marked without receiving a guide, so deleting all of their notes later does not recreate it.
 pub fn ensure_getting_started_guide(
-    storage: &FsStorage,
+    root: &Path,
     git: &GitStorage,
     resource_dir: &Path,
     language: &str,
     marker: &Path,
 ) -> Result<bool, String> {
-    let legacy_marker = storage.notes_dir.join(LEGACY_MARKER_RELATIVE_PATH);
+    let legacy_marker = root.join(LEGACY_MARKER_RELATIVE_PATH);
     if marker.exists() || legacy_marker.exists() {
         return Ok(false);
     }
@@ -32,7 +31,7 @@ pub fn ensure_getting_started_guide(
     fs::create_dir_all(marker_parent)
         .map_err(|e| format!("failed to create onboarding state directory: {e}"))?;
 
-    if contains_visible_markdown(&storage.notes_dir)? {
+    if contains_visible_markdown(root)? {
         fs::write(&marker, "skipped-existing-vault\n")
             .map_err(|e| format!("failed to record onboarding state: {e}"))?;
         return Ok(false);
@@ -59,8 +58,8 @@ pub fn ensure_getting_started_guide(
         ));
     }
 
-    let destination = storage.notes_dir.join(note_name);
-    let temporary = storage.notes_dir.join(".onboarding-guide.tmp");
+    let destination = root.join(note_name);
+    let temporary = root.join(".onboarding-guide.tmp");
     fs::write(&temporary, content).map_err(|e| format!("failed to stage onboarding guide: {e}"))?;
     fs::rename(&temporary, &destination).map_err(|e| {
         let _ = fs::remove_file(&temporary);
@@ -154,14 +153,13 @@ mod tests {
         let vault_dir = root.join("vault");
         fs::create_dir_all(&vault_dir).unwrap();
         write_test_resources(&root);
-        let storage = FsStorage::new(vault_dir.clone()).unwrap();
         let git = GitStorage::open_or_init(&vault_dir).unwrap();
 
         let marker = root.join("onboarding-marker");
-        assert!(ensure_getting_started_guide(&storage, &git, &root, "zh-CN", &marker).unwrap());
+        assert!(ensure_getting_started_guide(&vault_dir, &git, &root, "zh-CN", &marker).unwrap());
         assert!(vault_dir.join(NOTE_ZH).is_file());
         assert!(marker.is_file());
-        assert!(!ensure_getting_started_guide(&storage, &git, &root, "zh-CN", &marker).unwrap());
+        assert!(!ensure_getting_started_guide(&vault_dir, &git, &root, "zh-CN", &marker).unwrap());
 
         fs::remove_dir_all(root).unwrap();
     }
@@ -173,14 +171,13 @@ mod tests {
         fs::create_dir_all(vault_dir.join("folder")).unwrap();
         fs::write(vault_dir.join("folder").join("Existing.md"), "# Existing\n").unwrap();
         write_test_resources(&root);
-        let storage = FsStorage::new(vault_dir.clone()).unwrap();
         let git = GitStorage::open_or_init(&vault_dir).unwrap();
 
         let marker = root.join("onboarding-marker");
-        assert!(!ensure_getting_started_guide(&storage, &git, &root, "en-US", &marker).unwrap());
+        assert!(!ensure_getting_started_guide(&vault_dir, &git, &root, "en-US", &marker).unwrap());
         assert!(!vault_dir.join(NOTE_EN).exists());
         fs::remove_file(vault_dir.join("folder").join("Existing.md")).unwrap();
-        assert!(!ensure_getting_started_guide(&storage, &git, &root, "en-US", &marker).unwrap());
+        assert!(!ensure_getting_started_guide(&vault_dir, &git, &root, "en-US", &marker).unwrap());
         assert!(!vault_dir.join(NOTE_EN).exists());
 
         fs::remove_dir_all(root).unwrap();
@@ -192,11 +189,10 @@ mod tests {
         let vault_dir = root.join("vault");
         fs::create_dir_all(&vault_dir).unwrap();
         write_test_resources(&root);
-        let storage = FsStorage::new(vault_dir.clone()).unwrap();
         let git = GitStorage::open_or_init(&vault_dir).unwrap();
 
         let marker = root.join("onboarding-marker");
-        assert!(ensure_getting_started_guide(&storage, &git, &root, "en-US", &marker).unwrap());
+        assert!(ensure_getting_started_guide(&vault_dir, &git, &root, "en-US", &marker).unwrap());
         assert!(vault_dir.join(NOTE_EN).is_file());
         assert!(!vault_dir.join(NOTE_ZH).exists());
 
@@ -208,27 +204,26 @@ mod tests {
         let root = test_root("parse");
         let vault_dir = root.join("vault");
         fs::create_dir_all(&vault_dir).unwrap();
-        let storage = FsStorage::new(vault_dir).unwrap();
         let bundled_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("resources")
             .join("onboarding");
 
-        let zh_path = storage.notes_dir.join(NOTE_ZH);
-        let en_path = storage.notes_dir.join(NOTE_EN);
+        let zh_path = vault_dir.join(NOTE_ZH);
+        let en_path = vault_dir.join(NOTE_EN);
         fs::copy(bundled_dir.join(GUIDE_ZH), &zh_path).unwrap();
         fs::copy(bundled_dir.join(GUIDE_EN), &en_path).unwrap();
-        let zh = storage.read_note(&zh_path).unwrap();
-        let en = storage.read_note(&en_path).unwrap();
-        assert_eq!(zh.front_matter.title, "欢迎使用 InkNote");
-        assert_eq!(en.front_matter.title, "Welcome to InkNote");
-        assert!(zh.body.contains("## 先完成这 5 件事"));
-        assert!(en.body.contains("## Start with these five actions"));
-        assert!(zh.body.contains("## 8. 设置：应该配置哪些内容"));
-        assert!(zh.body.contains("AI 深度采集"));
-        assert!(zh.body.contains("六个项目页面分别做什么"));
-        assert!(en.body.contains("## 8. Settings reference"));
-        assert!(en.body.contains("AI Deep Capture"));
-        assert!(en.body.contains("The six Project tabs"));
+        let zh = fs::read_to_string(&zh_path).unwrap();
+        let en = fs::read_to_string(&en_path).unwrap();
+        assert!(zh.contains("title: 欢迎使用 InkNote"));
+        assert!(en.contains("title: Welcome to InkNote"));
+        assert!(zh.contains("## 先完成这 5 件事"));
+        assert!(en.contains("## Start with these five actions"));
+        assert!(zh.contains("## 8. 设置：应该配置哪些内容"));
+        assert!(zh.contains("AI 深度采集"));
+        assert!(zh.contains("六个项目页面分别做什么"));
+        assert!(en.contains("## 8. Settings reference"));
+        assert!(en.contains("AI Deep Capture"));
+        assert!(en.contains("The six Project tabs"));
 
         fs::remove_dir_all(root).unwrap();
     }

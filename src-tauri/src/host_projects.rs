@@ -588,26 +588,14 @@ fn read_material_text(
 
     match material.source_type.as_str() {
         "note" | "md" | "markdown" => {
-            let vault = state.vault.lock().map_err(|e| ("vault_lock", e.to_string()))?;
-            let note = vault
-                .fs
-                .read_note(FsPath::new(ref_path))
-                .or_else(|_| vault.fs.read_note(&abs));
-            match note {
-                Ok(n) => {
-                    if n.front_matter.encrypted {
-                        // V1：材料绑定加密笔记一律 item_locked，不把密文交给模型
-                        return Err(("item_locked", "note is locked".into()));
-                    }
-                    Ok(truncate(n.body, max_chars))
-                }
-                Err(_) => {
-                    drop(vault);
-                    let raw = std::fs::read_to_string(&abs)
-                        .map_err(|e| ("item_not_found", e.to_string()))?;
-                    Ok(truncate(raw, max_chars))
-                }
+            let raw = std::fs::read_to_string(&abs)
+                .map_err(|e| ("item_not_found", e.to_string()))?;
+            let (encrypted, body) = parse_front_matter(&raw);
+            if encrypted {
+                // 材料绑定加密笔记一律 item_locked，不把密文交给模型
+                return Err(("item_locked", "note is locked".into()));
             }
+            Ok(truncate(body.to_string(), max_chars))
         }
         "pdf" => {
             let bytes = std::fs::read(&abs).map_err(|e| ("item_not_found", e.to_string()))?;
@@ -648,6 +636,21 @@ fn read_material_text(
     }
 }
 
+/// 轻量解析 Markdown front matter：返回 (是否加密, 正文)。仅用于材料读取的加密门控。
+fn parse_front_matter(text: &str) -> (bool, &str) {
+    if let Some(rest) = text.strip_prefix("---\n") {
+        if let Some(end) = rest.find("\n---") {
+            let encrypted = rest[..end].lines().any(|line| {
+                let line = line.trim();
+                line == "encrypted: true" || line == "encrypted:true"
+            });
+            let body = rest[end + 4..].trim_start_matches('\n');
+            return (encrypted, body);
+        }
+    }
+    (false, text)
+}
+
 fn truncate(text: String, max_chars: usize) -> (String, bool, Option<u32>) {
     if text.chars().count() <= max_chars {
         (text, false, None)
@@ -667,12 +670,11 @@ fn resolve_vault_path(state: &AppState, ref_path: &str) -> Result<PathBuf, (&'st
             "absolute paths are not allowed".into(),
         ));
     }
-    let abs = vault.fs.notes_dir.join(ref_path);
+    let abs = vault.root.join(ref_path);
     let canon_vault = vault
-        .fs
-        .notes_dir
+        .root
         .canonicalize()
-        .unwrap_or_else(|_| vault.fs.notes_dir.clone());
+        .unwrap_or_else(|_| vault.root.clone());
     if let Ok(canon) = abs.canonicalize() {
         if !canon.starts_with(&canon_vault) {
             return Err(("invalid_path", "path escapes vault".into()));

@@ -111,7 +111,7 @@ async fn workspace_write(
 ) -> Result<Json<WorkspaceWriteResult>, (StatusCode, String)> {
     let state = host.app.state::<AppState>();
     let vault = state.vault.lock().map_err(|e| internal_err(e.to_string()))?;
-    let root = vault.fs.notes_dir.clone();
+    let root = vault.root.clone();
     let result = write_text_create(&root, &req.path, &req.content)
         .map_err(bad_request)?;
     let absolute = root.join(&result.path);

@@ -106,8 +106,7 @@ pub async fn restart_sidecar_internal(
         .vault
         .lock()
         .map_err(|e| e.to_string())?
-        .fs
-        .notes_dir
+        .root
         .to_string_lossy()
         .into_owned();
     let project_id = state.active_project_id();

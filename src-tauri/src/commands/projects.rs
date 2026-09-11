@@ -446,7 +446,7 @@ pub struct UpdateTaskInput {
 
 fn inknote_dir(state: &AppState) -> PathBuf {
     let vault = state.vault.lock().unwrap();
-    vault.fs.notes_dir.join(".inknote")
+    vault.root.join(".inknote")
 }
 
 #[allow(dead_code)]
@@ -1867,14 +1867,14 @@ pub fn create_project(
         let p_buf = PathBuf::from(p.trim());
         if p_buf.as_os_str().is_empty() {
             let vault = state.vault.lock().unwrap();
-            vault.fs.notes_dir.clone()
+            vault.root.clone()
         } else {
             fs::create_dir_all(&p_buf).map_err(|e| format!("创建工作空间目录失败: {e}"))?;
             p_buf
         }
     } else {
         let vault = state.vault.lock().unwrap();
-        vault.fs.notes_dir.clone()
+        vault.root.clone()
     };
 
     let title = input.title.trim();
@@ -2955,7 +2955,7 @@ pub fn delete_material(
         if let Some(ref_path) = item.ref_path {
             if ref_path.starts_with(".inknote/materials/") {
                 let vault = state.vault.lock().unwrap();
-                let full = vault.fs.notes_dir.join(&ref_path);
+                let full = vault.root.join(&ref_path);
                 let _ = fs::remove_file(full);
             }
         }

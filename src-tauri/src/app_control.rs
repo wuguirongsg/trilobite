@@ -524,7 +524,7 @@ pub async fn app_config_snapshot(
         .vault
         .lock()
         .map_err(|error| internal_error(error.to_string()))?;
-    let workspace_path = vault.fs.notes_dir.clone();
+    let workspace_path = vault.root.clone();
     let is_git_repo = workspace_path.join(".git").exists();
     let app_data_dir = state.app_data_dir.to_string_lossy().to_string();
     let project_id = vault.id.clone();

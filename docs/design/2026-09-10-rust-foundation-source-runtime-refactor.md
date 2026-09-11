@@ -1,7 +1,7 @@
 # Rust 基础运行时与源码代际重构
 
 - 日期：2026-09-10
-- 状态：experimental（Phase 0–2 已实现；Phase 3 已完成 legacy 清理、`trilobite-protocol`、`trilobite-runtime`、`trilobite-capability` 核心能力迁移与 `trilobite-legacy`（Note 模型 + FsStorage），旧 `inknote-core`/`inknote-storage` 已删除；Phase 4 planned）
+- 状态：experimental（Phase 0–2 已实现；Phase 3 已完成 legacy 清理与 `trilobite-protocol`/`trilobite-runtime`/`trilobite-capability` 三个边界 crate，Note 域与 `inknote-core`/`inknote-storage`/`trilobite-legacy` 全部退场；Phase 4 planned）
 - 关联：`.harness/registry/decisions/2026-09-10-source-driven-ui-sidecar-runtime.md`
 
 ## 目标
@@ -72,8 +72,9 @@ src-tauri/                  Tauri 窗口、菜单、事件和 command 薄适配�
 crates/trilobite-runtime/   实例、进程、端口、代际、健康检查、晋升/回退
 crates/trilobite-protocol/  UI/Host/sidecar 的版本化 DTO 与协议
 crates/trilobite-capability/文件、Git、数据库、搜索及审计后的能力实现
-crates/trilobite-legacy/    尚未迁走的 Note/采集兼容代码；最终删除
 ```
+
+`crates/trilobite-legacy/`（Note 模型 + `FsStorage`）已在 Note 域退场后删除；vault 句柄现为纯 `PathBuf`。
 
 长期应把凭据、generation 指针、评测基线和不可逆副作用授权放在不可变 runtime/Host 边界。Tauri command 只做参数反序列化、调用 capability、返回 receipt。
 

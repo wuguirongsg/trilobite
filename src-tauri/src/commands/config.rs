@@ -71,7 +71,7 @@ pub fn has_api_key(provider: String, state: State<'_, AppState>) -> Result<bool,
 #[tauri::command]
 pub fn get_config(state: State<'_, AppState>) -> AppConfig {
     let mut config = state.config.read().unwrap().clone();
-    config.notes_dir = state.vault.lock().unwrap().fs.notes_dir.clone();
+    config.notes_dir = state.vault.lock().unwrap().root.clone();
     config
 }
 

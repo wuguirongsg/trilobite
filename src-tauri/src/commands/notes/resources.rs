@@ -21,7 +21,7 @@ pub struct VaultResource {
 pub fn list_vault_resources(state: State<'_, AppState>) -> Result<Vec<VaultResource>, String> {
     let vault_dir = {
         let vault = state.vault.lock().unwrap();
-        vault.fs.notes_dir.clone()
+        vault.root.clone()
     };
     let project_dir = state.project_data_dir();
 
@@ -58,7 +58,7 @@ pub fn delete_vault_resource(
 ) -> Result<(), String> {
     let vault_dir = {
         let vault = state.vault.lock().unwrap();
-        vault.fs.notes_dir.clone()
+        vault.root.clone()
     };
     let project_dir = state.project_data_dir();
     let app_data_dir = state.app_data_dir.clone();

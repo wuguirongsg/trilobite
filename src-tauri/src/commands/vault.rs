@@ -89,7 +89,7 @@ pub fn add_vault(name: String, path: String, state: State<'_, AppState>) -> Resu
     let language = state.config.read().map_err(|e| e.to_string())?.language.clone();
     let project_data = crate::data_dir::migrate_vault_inknote(&vault_path, &state.app_data_dir, &id)?;
     ensure_getting_started_guide(
-        &new_vault.fs,
+        &new_vault.root,
         &new_vault.git,
         &state.resource_dir,
         &language,
@@ -144,7 +144,7 @@ pub async fn switch_vault(
     let project_data =
         crate::data_dir::migrate_vault_inknote(&path, &state.app_data_dir, &project_id)?;
     ensure_getting_started_guide(
-        &new_vault.fs,
+        &new_vault.root,
         &new_vault.git,
         &state.resource_dir,
         &language,
@@ -178,7 +178,7 @@ pub async fn switch_vault(
         if let Ok(mut search) = trilobite_capability::SearchIndex::open_or_create(&search_dir) {
             let notes_dir = {
                 let vault = state.vault.lock().unwrap();
-                vault.fs.notes_dir.clone()
+                vault.root.clone()
             };
             let _ = search.rebuild_workspace(&notes_dir);
             *state.search.lock().unwrap() = search;
@@ -231,7 +231,7 @@ pub fn get_active_vault(state: State<'_, AppState>) -> VaultInfo {
     VaultInfo {
         id: vault.id.clone(),
         name: vault.name.clone(),
-        path: vault.fs.notes_dir.display().to_string(),
+        path: vault.root.display().to_string(),
         active: true,
         project_id: Some(vault.id.clone()),
     }

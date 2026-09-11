@@ -32,7 +32,7 @@ pub fn search_workspace(
         date_to: input.date_to,
     };
     let limit = input.limit.unwrap_or(50).min(200);
-    let root = state.vault.lock().unwrap().fs.notes_dir.clone();
+    let root = state.vault.lock().unwrap().root.clone();
     let mut idx = state.search.lock().unwrap();
     idx.sync_workspace(&root).map_err(|e| e.to_string())?;
     idx.search(&query, limit).map_err(|e| e.to_string())

@@ -28,7 +28,6 @@ chrono           = { workspace = true }
 trilobite-protocol = { workspace = true }
 trilobite-runtime = { workspace = true }
 trilobite-capability = { workspace = true }
-trilobite-legacy = { workspace = true }
 keyring           = { version = "3", features = ["apple-native", "windows-native"] }
 reqwest           = { version = "0.12", features = ["json"] }
 axum              = "0.7"

@@ -2,9 +2,8 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, RwLock};
 
-use trilobite_legacy::FsStorage;
-use trilobite_runtime::AppConfig;
 use trilobite_capability::{GitStorage, SearchIndex};
+use trilobite_runtime::AppConfig;
 
 use crate::generation::GenerationPointer;
 use crate::local_ai::LocalAiSupervisor;
@@ -13,9 +12,9 @@ use crate::runtime::RuntimeInstanceManager;
 use crate::ui_serving::UiServingConfig;
 use crate::vault::VaultEntry;
 
-/// 当前活跃 vault 的存储层（可整体替换以实现 vault 切换）
+/// 当前活跃 vault 的根路径与 Git 存储（可整体替换以实现 vault 切换）
 pub struct ActiveVault {
-    pub fs: FsStorage,
+    pub root: PathBuf,
     pub git: GitStorage,
     pub id: String,
     pub name: String,
@@ -83,7 +82,7 @@ impl AppState {
         )?;
         let onboard_marker = project_data.join("onboarding-guide-initialized");
         ensure_getting_started_guide(
-            &vault.fs,
+            &vault.root,
             &vault.git,
             &resource_dir,
             &config.language,
@@ -96,7 +95,7 @@ impl AppState {
             .map_err(|e| format!("failed to init search index: {e}"))?;
 
         // 全文搜索是可重建的项目派生索引，覆盖安全的 UTF-8 文本与代码文件。
-        let _ = search.rebuild_workspace(&vault.fs.notes_dir);
+        let _ = search.rebuild_workspace(&vault.root);
 
         let app_control = crate::app_control::AppControlStore::open(
             crate::commands::projects::open_trilobite_db(&app_data_dir)?,
@@ -175,16 +174,20 @@ impl AppState {
     }
 }
 
-/// 根据 VaultEntry 初始化 FsStorage + GitStorage
+/// 根据 VaultEntry 初始化工作区根路径 + GitStorage
 pub fn build_active_vault(entry: &VaultEntry) -> Result<ActiveVault, String> {
-    let fs = FsStorage::new(entry.path.clone())
-        .map_err(|e| format!("failed to init vault dir \"{}\": {e}", entry.path.display()))?;
+    std::fs::create_dir_all(&entry.path).map_err(|e| {
+        format!(
+            "failed to init vault dir \"{}\": {e}",
+            entry.path.display()
+        )
+    })?;
 
     let git = GitStorage::open_or_init(&entry.path)
         .map_err(|e| format!("failed to init git repo \"{}\": {e}", entry.path.display()))?;
 
     Ok(ActiveVault {
-        fs,
+        root: entry.path.clone(),
         git,
         id: entry.id.clone(),
         name: entry.name.clone(),

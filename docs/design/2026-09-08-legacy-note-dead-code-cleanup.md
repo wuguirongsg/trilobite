@@ -1,7 +1,7 @@
 # 旧笔记代码清理审计
 
 日期：2026-09-08  
-状态：第一批与第二批迁移均已完成——前端已迁移到工作区文件语义，Note 后端命令、`noteStore`、`types.ts` Note 类型与 sidecar note 工具已移除；仅剩 `trilobite-legacy` crate 待收尾删除
+状态：第一批与第二批迁移均已完成——前端已迁移到工作区文件语义，Note 后端命令、`noteStore`、`types.ts` Note 类型、sidecar note 工具与 `trilobite-legacy` crate 均已移除；vault 句柄现为纯路径
 
 ## 2026-09-08 实施结果
 

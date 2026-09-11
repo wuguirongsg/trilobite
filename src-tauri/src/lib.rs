@@ -545,8 +545,7 @@ pub fn run() {
                     .vault
                     .lock()
                     .unwrap()
-                    .fs
-                    .notes_dir
+                    .root
                     .to_string_lossy()
                     .into_owned();
                 let project_id = app_state.vault.lock().unwrap().id.clone();
@@ -642,23 +641,6 @@ pub fn run() {
             // ── 定时 commit / push（candidate 不自动产生外部副作用） ─
             if !is_candidate {
                 commands::git::spawn_git_timers(app.handle().clone());
-            }
-
-            // ── 定期清理回收站（candidate 不删除任何文件） ───────────
-            if !is_candidate {
-                let handle_trash = app.handle().clone();
-                tauri::async_runtime::spawn(async move {
-                    loop {
-                        tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
-                        let state = handle_trash.state::<AppState>();
-                        let vault = state.vault.lock().unwrap();
-                        if let Ok(n) = vault.fs.cleanup_old_trash() {
-                            if n > 0 {
-                                tracing::info!("trash cleanup: removed {} expired note(s)", n);
-                            }
-                        }
-                    }
-                });
             }
 
             Ok(())
