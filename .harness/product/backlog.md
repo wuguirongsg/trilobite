@@ -31,6 +31,7 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 已规划
 
+- [2026-09-11] [用户确认·Phase 4] 发布运行时采用「Node 只服务进化构建」：baseline 用 Rust 内嵌 `ui/dist`，不随包携带 Node；仅首次 UI 进化时按签名 catalog 按需下载受管 Node + 构建依赖层。功能集为 node-artifact / node-ui-build / baseline-generation / ui-build-catalog / release-bundle-verify / node-windows。平台：先 darwin-arm64，windows-x64 随后。**Linux 平台支持推迟待评估**（不进 features.json）。
 - [2026-09-10] [用户确认·Phase 3 分两段] 先做遗留清理（文章采集、Agent 手写、退役图谱、note_operations）与 `crates/trilobite-protocol`；后续再做 `trilobite-runtime`/`trilobite-capability` crate 迁移与 `src-tauri` 收敛，Note CRUD 移入 `trilobite-legacy`。详见 `.harness/registry/decisions/2026-09-10-phase3-legacy-cleanup-scope.md`。
 
 - [2026-09-10] [用户确认·Phase 0 已完成] 预编译 Rust source Host 已支持随机端口 UI、源码 Python sidecar、隔离数据目录和候选快捷键隔离；后续实施 RuntimeInstanceManager、代际 UI dist 晋升、Rust crate 边界迁移和受管 Node/CPython 发布层。详见 `docs/design/2026-09-10-rust-foundation-source-runtime-refactor.md`。

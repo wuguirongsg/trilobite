@@ -1,8 +1,8 @@
 {
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
   "_project": "Trilobite",
-  "_sprint": "Note 域退场（Workspace 文件语义收口）",
-  "_updated": "2026-09-10",
+  "_sprint": "Phase 4 · 发布运行时（Release Runtime）",
+  "_updated": "2026-09-11",
   "features": [
     {
       "id": "feat-workspace-fs",
@@ -295,6 +295,48 @@
       "acceptance": "trilobite-legacy 无生产引用或被删除；工作区/项目/搜索/Agent 流程不受影响；构建与测试通过",
       "depends_on": ["feat-legacy-note-backend-removal"],
       "passes": true
+    },
+    {
+      "id": "feat-runtime-node-artifact",
+      "description": "运行时签名 manifest 支持 node kind（归档 entrypoint/校验/激活），可按需下载并解析受管 Node 可执行文件",
+      "acceptance": "签名 catalog 可含 node artifact；仅 node/llama_cpp/chromium 允许 archive 且 entrypoint 安全；篡改或错误平台被拒；受管 Node 可被解析为可执行路径",
+      "depends_on": [],
+      "passes": false
+    },
+    {
+      "id": "feat-runtime-node-ui-build",
+      "description": "UI-only build 优先通过受管 Node 执行，缺失系统 Node 也能构建 generation dist；回退源码 node_modules；仍不触发 Cargo",
+      "acceptance": "无系统 Node 与源码 node_modules 时用受管 Node 完成构建并原子晋升；受管 Node 缺失且无回退时明确报错且指针不变",
+      "depends_on": ["feat-runtime-node-artifact"],
+      "passes": false
+    },
+    {
+      "id": "feat-runtime-baseline-generation",
+      "description": "启动把随安装包内嵌的 UI dist 注册为 baseline generation 并持久化指针，窗口加载经 resolved_active 回退",
+      "acceptance": "指针跨重启保留；candidate/active 不可用时回退 previous-good→baseline；baseline 指向包内资源且不被 candidate 覆盖",
+      "depends_on": [],
+      "passes": false
+    },
+    {
+      "id": "feat-runtime-ui-build-catalog",
+      "description": "发布流水线生成平台化、锁定、裁剪并验签的 UI 构建依赖层（受管 Node + Vite 依赖），写入签名 catalog",
+      "acceptance": "构建产出可发布 artifact 与哈希；下载后无开发环境即可构建 UI；体积不含未裁剪开发目录",
+      "depends_on": ["feat-runtime-node-artifact"],
+      "passes": false
+    },
+    {
+      "id": "feat-release-bundle-verify",
+      "description": "在无 Node/Python/Rust 的受支持机器安装发布包后验证 baseline 可用、进化时才按需拉取受管运行时、失败可回退",
+      "acceptance": "baseline 聊天与 sidecar 可用；未启用进化不下载工具链；下载/构建失败 baseline 仍可启动；运行时版本与哈希可诊断",
+      "depends_on": ["feat-runtime-node-ui-build", "feat-runtime-baseline-generation", "feat-runtime-ui-build-catalog"],
+      "passes": false
+    },
+    {
+      "id": "feat-runtime-node-windows",
+      "description": "Windows x64 受管 Node artifact、依赖层与 UI 构建验收，复用跨平台 catalog 与构建路径",
+      "acceptance": "Windows 无系统 Node 时可由受管 Node 构建 UI；artifact 校验、解压与可执行权限路径通过",
+      "depends_on": ["feat-runtime-node-artifact", "feat-runtime-node-ui-build", "feat-runtime-ui-build-catalog"],
+      "passes": false
     }
   ]
 }
