@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-11 10:13] DONE Note 域退场：完成项目文件引用、App 文件路由与失效菜单清理、回收站退场（含删除语义决策）；后端收缩与 legacy 退场待续 → sessions/2026-09-11-1013.md
+
 [2026-09-10 23:41] DONE Note 域退场起步：完成 quick-capture/plan-artifact/chat-file-reference 三项；项目引用、App 路由、回收站与后端收缩待续 → sessions/2026-09-10-2341.md
 
 [2026-09-10 23:29] PLAN 切换 Sprint 到「Note 域退场」：6 项前端迁移到工作区文件语义 + 后端死命令收缩 + trilobite-legacy 退场（8 项）
