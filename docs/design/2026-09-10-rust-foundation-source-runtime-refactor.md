@@ -1,7 +1,7 @@
 # Rust 基础运行时与源码代际重构
 
 - 日期：2026-09-10
-- 状态：experimental（Phase 0–2 已实现；Phase 3 已完成 legacy 清理与 `trilobite-protocol`/`trilobite-runtime`/`trilobite-capability` 三个边界 crate，Note 域与 `inknote-core`/`inknote-storage`/`trilobite-legacy` 全部退场；Phase 4 planned）
+- 状态：experimental（Phase 0–2 已实现；Phase 3 已完成 legacy 清理与 `trilobite-protocol`/`trilobite-runtime`/`trilobite-capability` 三个边界 crate，Note 域与 `inknote-core`/`inknote-storage`/`trilobite-legacy` 全部退场；Phase 4 进行中：受管 Node、UI 构建工具链、baseline generation 已实现，Windows 与整包端到端验证待外部环境）
 - 关联：`.harness/registry/decisions/2026-09-10-source-driven-ui-sidecar-runtime.md`
 
 ## 目标
@@ -113,11 +113,13 @@ crates/trilobite-capability/文件、Git、数据库、搜索及审计后的能�
 - `inknote-storage` 中仍通用的文件、Git、加密与搜索能力迁入 capability；
 - 最后让 `src-tauri` 只保留平台适配和 command wiring。
 
-### Phase 4：发布运行时（planned）
+### Phase 4：发布运行时（进行中）
 
-- Python：baseline 必须自带固定 CPython 与基础依赖，因为正常 Agent 启动就需要它；
-- Node：如果每次启动都跑 Vite，则发布包必须自带 Node 和前端构建依赖；推荐 baseline/active 使用已构建 dist，首次 UI 演进时再按签名 catalog 下载受管 Node；
-- 不复制当前开发 `node_modules`/`.venv`：本机审计体积已超过 1 GB。发布流水线应生成平台化、锁定、裁剪并验签的 runtime layer。
+- Python：baseline 自带固定 CPython 与基础依赖（`scripts/build-sidecar.py`，bundled resource），正常 Agent 启动不依赖开发环境；
+- Node：baseline/active 使用已构建 dist，不随安装包携带 Node；首次 UI 演进时按签名 catalog 下载受管 Node（`ArtifactKind::Node`）与 UI 构建工具链（`ArtifactKind::UiToolchain`），`scripts/build_ui_toolchain.py` 打包锁定、裁剪的 `ui/node_modules`，`scripts/node_runtime_catalog.json` pin 官方 Node 版本/大小/哈希；
+- UI-only build（`trilobite-runtime::build_ui_dist`）优先用受管 Node + 工具链：把代际源码拷到暂存目录并把 `node_modules` 链接到工具链（Unix symlink / Windows junction），保持代际源码树只读；缺省回退源码 `node_modules` 与系统 `node`；
+- baseline generation：generation 服务模式下 Host 用 `TRILOBITE_BASELINE_UI_DIST` 把不可变 baseline dist 登记进实例数据根，`TRILOBITE_UI_DIST` 位于数据根内时登记为 active，服务根经 `resolved_active`（active → previous-good → baseline）解析；
+- 未完成（planned/待验证）：Windows x64 实机验收、无 Node/Python/Rust 机器的整包端到端验证；不复制当前开发 `node_modules`/`.venv`（本机审计体积已超过 1 GB），工具链仍不含 Rust/系统原生构建依赖。
 
 ## Phase 0 使用方式
 
@@ -128,7 +130,7 @@ pnpm source:run -- --instance candidate-g000001
 
 第一条命令只执行 Cargo；构建时使用 `src-tauri/source-host-ui/index.html`，不会构建 `ui/dist`。启动器从 Vite 取得实际随机端口，再把 UI URL、源码根和隔离数据根传给预编译 Host。并行启动另一个 `--instance` 会获得不同 UI、Host API 和 sidecar endpoint。
 
-Phase 0 的启动器仍从候选源码树加载已安装的 Vite，并从 `sidecar/.venv`（没有时回退系统 Python）启动 Python。发布版的受管 Node/CPython 层、依赖恢复和验签属于 Phase 4，尚未完成。
+Phase 0 的启动器仍从候选源码树加载已安装的 Vite，并从 `sidecar/.venv`（没有时回退系统 Python）启动 Python。发布版的受管 Node/CPython 层与 UI 构建工具链已在 Phase 4 实现（`ArtifactKind::Node`/`UiToolchain` + `build_ui_dist` 受管路径），依赖恢复与整包验签仍待完成。
 
 ## 验收边界
 

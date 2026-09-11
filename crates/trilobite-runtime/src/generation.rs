@@ -217,11 +217,24 @@ fn link_node_modules(source: &Path, link: &Path) -> Result<(), String> {
         let _ = std::fs::remove_dir_all(link);
     }
     #[cfg(unix)]
-    std::os::unix::fs::symlink(source, link)
-        .map_err(|error| format!("链接受管 UI 工具链失败: {error}"))?;
+    {
+        std::os::unix::fs::symlink(source, link)
+            .map_err(|error| format!("链接受管 UI 工具链失败: {error}"))?;
+    }
     #[cfg(windows)]
-    std::os::windows::fs::symlink_dir(source, link)
-        .map_err(|error| format!("链接受管 UI 工具链失败: {error}"))?;
+    {
+        // 目录联接（junction）不需要开发者模式或管理员权限；`mklink /J` 由 cmd 提供。
+        let joined = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(link)
+            .arg(source)
+            .status()
+            .map_err(|error| format!("创建受管 UI 工具链目录联接失败: {error}"))?;
+        if !joined.success() {
+            std::os::windows::fs::symlink_dir(source, link)
+                .map_err(|error| format!("链接受管 UI 工具链失败: {error}"))?;
+        }
+    }
     Ok(())
 }
 
@@ -644,8 +657,13 @@ mod tests {
         assert!(!scratch.join("dist").exists());
         assert!(!scratch.join("node_modules/dep").exists());
         let link = scratch.join("node_modules");
-        assert!(link.symlink_metadata().expect("symlink").file_type().is_symlink());
-        assert_eq!(std::fs::read_link(&link).expect("link target"), toolchain);
+        #[cfg(unix)]
+        {
+            assert!(link.symlink_metadata().expect("symlink").file_type().is_symlink());
+            assert_eq!(std::fs::read_link(&link).expect("link target"), toolchain);
+        }
+        #[cfg(not(unix))]
+        assert!(link.exists());
         // 代际源码树保持只读：原 node_modules 未被改动。
         assert!(source.join("node_modules/dep").is_dir());
         let _ = std::fs::remove_dir_all(root);
