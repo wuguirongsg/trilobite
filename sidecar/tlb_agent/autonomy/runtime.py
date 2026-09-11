@@ -5,7 +5,6 @@ import logging
 import threading
 import time
 import uuid
-from collections import deque
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -13,6 +12,7 @@ from typing import Any
 
 from tlb_agent.core.settings import AgentSettings
 
+from .event_store import EventStore
 from .models import (
     AttentionItem,
     Drive,
@@ -62,6 +62,8 @@ class AutonomyRuntime:
         self.data_dir = data_dir
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.events_path = self.data_dir / "events.jsonl"
+        self.event_store = EventStore(self.data_dir / "events.db")
+        self.event_store.migrate_jsonl(self.events_path)
         self.state_path = self.data_dir / "reflex-state.json"
         self._clock = clock
         self._max_concurrent_wakes = max(1, int(max_concurrent_wakes))
@@ -83,8 +85,7 @@ class AutonomyRuntime:
     def ingest(self, event: PerceptEvent) -> ExplorationCandidate | None:
         normalized = event.normalized()
         with self._lock:
-            with self.events_path.open("a", encoding="utf-8") as handle:
-                handle.write(json.dumps(normalized.as_dict(), ensure_ascii=False) + "\n")
+            self.event_store.insert(normalized.as_dict())
             investigable = is_investigable_key(normalized.dedupe_key)
             candidate = self.engine.ingest(
                 normalized,
@@ -615,21 +616,7 @@ class AutonomyRuntime:
 
     def _load_recent_events(self, limit: int = 20) -> list[dict[str, Any]]:
         """Return a bounded audit tail without loading an unbounded event log."""
-        if not self.events_path.exists():
-            return []
-        items: deque[dict[str, Any]] = deque(maxlen=max(1, limit))
-        try:
-            with self.events_path.open("r", encoding="utf-8") as handle:
-                for line in handle:
-                    try:
-                        item = json.loads(line)
-                    except json.JSONDecodeError:
-                        continue
-                    if isinstance(item, dict):
-                        items.append(item)
-        except OSError:
-            return []
-        return list(reversed(items))
+        return self.event_store.recent(limit)
 
     def _load_state(self) -> ReflexState:
         if not self.state_path.exists():
@@ -894,10 +881,6 @@ class AutonomyRuntime:
 
     def _compact_history(self, now: float | None = None) -> None:
         _ = now
-        if self.events_path.exists():
-            lines = self.events_path.read_text(encoding="utf-8").splitlines()
-            if len(lines) > 200:
-                self.events_path.write_text("\n".join(lines[-200:]) + "\n", encoding="utf-8")
         seen = self.engine.state.seen_counts
         if len(seen) > 200:
             self.engine.state.seen_counts = dict(list(seen.items())[-200:])

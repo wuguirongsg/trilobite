@@ -64,7 +64,8 @@ def test_runtime_persists_state_and_events(tmp_path) -> None:
     restored = AutonomyRuntime(tmp_path)
     snapshot = restored.snapshot()
 
-    assert runtime.events_path.exists()
+    assert not runtime.events_path.exists()
+    assert restored.event_store.count() == 1
     assert snapshot["seen_event_keys"] == 1
     assert snapshot["drives"]["unfinished"] > 0
     assert snapshot["recent_events"][0]["summary"] == "missing capability"

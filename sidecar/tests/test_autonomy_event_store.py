@@ -1,0 +1,111 @@
+from __future__ import annotations
+
+import json
+
+from tlb_agent.autonomy.event_store import EventStore
+from tlb_agent.autonomy.reflex import ReflexConfig
+from tlb_agent.autonomy.runtime import AutonomyRuntime
+from tlb_agent.autonomy.sensors.test_run import TestRunReport
+
+
+def _event(event_id: str, observed_at: float, **overrides) -> dict:
+    payload = {
+        "id": event_id,
+        "source": "web",
+        "kind": "new_evidence",
+        "summary": f"title {event_id}",
+        "salience": 0.5,
+        "novelty": 0.5,
+        "confidence": 0.8,
+        "cost": 0.1,
+        "risk": 0.1,
+        "dedupe_key": f"web:{event_id}",
+        "payload_ref": f"https://example.com/{event_id}",
+        "related_goal_ids": [],
+        "observed_at": observed_at,
+    }
+    payload.update(overrides)
+    return payload
+
+
+def test_insert_and_recent_returns_newest_first(tmp_path) -> None:
+    store = EventStore(tmp_path / "events.db")
+    for index in range(5):
+        store.insert(_event(f"e{index}", 100.0 + index))
+
+    recent = store.recent(limit=3)
+
+    assert [item["id"] for item in recent] == ["e4", "e3", "e2"]
+    assert store.count() == 5
+    assert recent[0]["related_goal_ids"] == []
+
+
+def test_insert_is_idempotent_on_id(tmp_path) -> None:
+    store = EventStore(tmp_path / "events.db")
+    store.insert(_event("dup", 100.0))
+    store.insert(_event("dup", 200.0))
+
+    assert store.count() == 1
+
+
+def test_migrate_jsonl_imports_and_archives(tmp_path) -> None:
+    jsonl = tmp_path / "events.jsonl"
+    jsonl.write_text(
+        "\n".join(json.dumps(_event(f"e{index}", 100.0 + index)) for index in range(4)) + "\n",
+        encoding="utf-8",
+    )
+    store = EventStore(tmp_path / "events.db")
+
+    imported = store.migrate_jsonl(jsonl)
+
+    assert imported == 4
+    assert store.count() == 4
+    assert not jsonl.exists()
+    assert list(tmp_path.glob("events.jsonl.migrated-*"))
+
+
+def test_migrate_is_idempotent_across_restarts(tmp_path) -> None:
+    jsonl = tmp_path / "events.jsonl"
+    jsonl.write_text(json.dumps(_event("e1", 100.0)) + "\n", encoding="utf-8")
+
+    first = EventStore(tmp_path / "events.db")
+    first.migrate_jsonl(jsonl)
+
+    jsonl.write_text(
+        json.dumps(_event("e1", 100.0)) + "\n" + json.dumps(_event("e2", 200.0)) + "\n",
+        encoding="utf-8",
+    )
+    second = EventStore(tmp_path / "events.db")
+    second.migrate_jsonl(jsonl)
+
+    assert second.count() == 2
+
+
+def test_runtime_migrates_legacy_jsonl_on_init(tmp_path) -> None:
+    jsonl = tmp_path / "events.jsonl"
+    jsonl.write_text(json.dumps(_event("legacy", 100.0)) + "\n", encoding="utf-8")
+
+    runtime = AutonomyRuntime(tmp_path, config=ReflexConfig(threshold=0.5))
+
+    assert runtime.event_store.count() == 1
+    assert not jsonl.exists()
+
+
+def test_runtime_persists_events_to_sqlite(tmp_path) -> None:
+    runtime = AutonomyRuntime(
+        tmp_path,
+        config=ReflexConfig(threshold=0.5),
+        clock=lambda: 100.0,
+    )
+    runtime.ingest_test_run(
+        TestRunReport(
+            command="pytest tests/test_foo.py",
+            exit_code=1,
+            log_excerpt="fail",
+            observed_at=100.0,
+        )
+    )
+
+    assert runtime.event_store.count() == 1
+    assert not (tmp_path / "events.jsonl").exists()
+    assert runtime.snapshot()["situation"]["facts"]

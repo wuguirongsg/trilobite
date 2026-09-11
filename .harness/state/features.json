@@ -1,7 +1,7 @@
 {
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
   "_project": "Trilobite",
-  "_sprint": "Phase 4 · 发布运行时（Release Runtime）",
+  "_sprint": "Phase 5 · 自主事件存储与观察详情（Autonomy Event Store）",
   "_updated": "2026-09-11",
   "features": [
     {
@@ -336,6 +336,41 @@
       "description": "Windows x64 受管 Node artifact、依赖层与 UI 构建验收，复用跨平台 catalog 与构建路径",
       "acceptance": "Windows 无系统 Node 时可由受管 Node 构建 UI；artifact 校验、解压与可执行权限路径通过",
       "depends_on": ["feat-runtime-node-artifact", "feat-runtime-node-ui-build", "feat-runtime-ui-build-catalog"],
+      "passes": false
+    },
+    {
+      "id": "feat-autonomy-event-store",
+      "description": "自主事件迁入 sidecar 自有 SQLite（<数据根>/trilobite-autonomy/events.db）：percept_events 表、时间/通道/去重索引与 FTS5；替换 events.jsonl 全量重写；旧 events.jsonl 幂等迁移",
+      "acceptance": "事件以 INSERT 落库；ingest/snapshot 不随历史增长变慢；旧 events.jsonl 自动导入且重复启动不重复；迁移失败原文件保留",
+      "depends_on": [],
+      "passes": true
+    },
+    {
+      "id": "feat-autonomy-event-retention",
+      "description": "事件保留策略 min(最近 2 年, 10 万条)，tick 节流裁剪，并同步清理超期 test-logs",
+      "acceptance": "超过 2 年或 10 万条时裁剪最旧；裁剪不阻塞每次写入；被裁事件对应的测试日志文件被清理",
+      "depends_on": ["feat-autonomy-event-store"],
+      "passes": false
+    },
+    {
+      "id": "feat-autonomy-events-api",
+      "description": "GET /autonomy/events：时间范围/通道/类型/关键词筛选 + keyset 游标分页，返回完整事件字段",
+      "acceptance": "可按 from/to/source/kind/q 过滤；游标翻页稳定不重不漏；limit 上限受控；不使用 OFFSET",
+      "depends_on": ["feat-autonomy-event-store"],
+      "passes": false
+    },
+    {
+      "id": "feat-autonomy-observations-page",
+      "description": "自主面板观察区「查看全部」入口 + 应用级全屏观察详情页：时间/通道/类型筛选、关键词搜索、游标分页、完整字段与证据跳转",
+      "acceptance": "面板入口可打开全屏详情页并关闭返回；筛选/搜索改变重置分页；证据按类型跳转（URL/工作区文件/日志）；离线与空态明确",
+      "depends_on": ["feat-autonomy-events-api"],
+      "passes": false
+    },
+    {
+      "id": "feat-world-consult-time-range",
+      "description": "consult_world(query, days=7, k=5) 直接查询事件库历史网络观察；对话自动注入仍只用最近窗口",
+      "acceptance": "consult_world 可返回指定天数内的历史 web 观察；不指定默认 7 天；自动注入行为与延迟不回归",
+      "depends_on": ["feat-autonomy-event-store"],
       "passes": false
     }
   ]

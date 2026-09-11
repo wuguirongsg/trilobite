@@ -47,7 +47,7 @@ def test_corrupt_state_is_quarantined_and_healthy_snapshot_restored(tmp_path) ->
     assert snapshot["health_alerts"][0]["kind"] == "state_corrupt"
 
 
-def test_event_log_and_finished_goals_are_retained_not_unbounded(tmp_path) -> None:
+def test_events_are_persisted_to_sqlite_and_goals_stay_bounded(tmp_path) -> None:
     runtime = _runtime(tmp_path)
     for index in range(30):
         runtime.ingest_test_run(
@@ -61,8 +61,8 @@ def test_event_log_and_finished_goals_are_retained_not_unbounded(tmp_path) -> No
     runtime._compact_history(now=100.0 + 86_400)
 
     snapshot = runtime.snapshot()
-    lines = (tmp_path / "events.jsonl").read_text(encoding="utf-8").count("\n")
-    assert lines <= 200
+    assert not (tmp_path / "events.jsonl").exists()
+    assert runtime.event_store.count() == 30
     assert snapshot["seen_event_keys"] <= 200
     assert len(snapshot["goals"]) <= 20
 

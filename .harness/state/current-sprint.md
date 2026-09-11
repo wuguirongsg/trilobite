@@ -2,16 +2,15 @@
 
 > 由 HARNESS_SETUP 初始化时填写。阶段切换时人工更新。
 
-**阶段**：Phase 4 · 发布运行时（Release Runtime）
-**目标**：让发布包成为可脱离开发环境的完整发行版：baseline 用 Rust 内嵌 `ui/dist` + bundled CPython sidecar 直接可跑；受管 Node 与 UI 构建依赖层作为**按需下载**的签名 artifact，只在首次 UI 进化时拉取；注册 bundled baseline generation 并接通 `active → previous-good → baseline` 回退；在无 Node/Python/Rust 机器上端到端验证。
-**完成标准**：features.json 中本阶段所有条目 passes = true
+**阶段**：Phase 5 · 自主事件存储与观察详情（Autonomy Event Store）
+**目标**：把自主事件从"200 条上限的扁平 JSONL"迁到 sidecar 自有 SQLite（保留 `min(2 年, 10 万条)`），提供游标分页的观察详情页，并让 `consult_world` 支持按时间范围查询历史观察。
+**完成标准**：features.json 中本阶段条目 passes = true
 **默认 Session 阶段**：BUILD
 **当前版本**：v0.1.0（Runtime Foundation + Note 域退场，见 `docs/releases/v0.1.0.md`）
-**规格**：`docs/design/2026-09-10-rust-foundation-source-runtime-refactor.md`（Phase 4）
-**决策**：（本阶段功能集由 2026-09-11 Session 确认）
-**计划**：`feat-runtime-node-artifact`、`feat-runtime-node-ui-build`、`feat-runtime-baseline-generation`、`feat-runtime-ui-build-catalog`、`feat-release-bundle-verify`、`feat-runtime-node-windows`
-**平台策略**：架构跨平台设计，实现与验收先 darwin-arm64；windows-x64 为紧随功能；linux 留 backlog 待评估
-**上一阶段**：Note 域退场（Workspace 文件语义收口）
+**规格**：`docs/design/2026-09-11-autonomy-event-store.md`
+**决策**：2026-09-11 用户确认（面板入口全屏页 / 硬编码保留常量 / `days` 参数 / 独立阶段）
+**计划**：`feat-autonomy-event-store`、`feat-autonomy-event-retention`、`feat-autonomy-events-api`、`feat-autonomy-observations-page`、`feat-world-consult-time-range`
+**上一阶段**：Phase 4 · 发布运行时（`feat-release-bundle-verify`、`feat-runtime-node-windows` 阻塞于外部环境，暂停待具备条件后继续）
 
 ---
 
@@ -27,4 +26,5 @@
 | Runtime Foundation · Phase 3（首批） | 2026-09-10 | 删除采集/手写/退役图谱/note_operations 遗留链；新建 trilobite-protocol crate（instance/generation schema） |
 | Runtime Foundation · Phase 3b | 2026-09-10 | trilobite-runtime/capability/legacy 三个 crate；配置入 runtime；Note 模型+FsStorage 入 legacy；删除 inknote-core/inknote-storage |
 | Note 域退场（Workspace 文件语义收口） | 2026-09-11 | 前端迁移到工作区文件语义（quick capture/plan/chat 引用/项目引用/app 路由/回收站）；删除 Note 后端命令、noteStore、types.ts Note 类型、sidecar note 工具与 trilobite-legacy |
-| Phase 4 · 发布运行时（Release Runtime） | — | 进行中 |
+| Phase 4 · 发布运行时（Release Runtime） | — | 部分完成：受管 Node/工具链、baseline generation、catalog 已就绪；`feat-release-bundle-verify`、`feat-runtime-node-windows` 阻塞于外部环境，暂停 |
+| Phase 5 · 自主事件存储与观察详情（Autonomy Event Store） | — | 进行中 |
