@@ -21,7 +21,6 @@ import type {
   SearchHit,
   SyncResult,
   TableMeta,
-  TrashNote,
   VaultInfo,
   VaultResource,
   WorkspaceEntry,
@@ -285,15 +284,6 @@ export const api = {
 
   moveFolder: (folderPath: string, targetParent: string) =>
     invoke<void>("move_folder", { folderPath, targetParent }),
-
-  listTrash: () =>
-    invoke<TrashNote[]>("list_trash"),
-
-  restoreFromTrash: (trashId: string) =>
-    invoke<NoteMetadata>("restore_from_trash", { trashId }),
-
-  purgeTrashNote: (trashId: string) =>
-    invoke<void>("purge_trash_note", { trashId }),
 
   gitStatus: () => invoke<GitStatus>("git_status"),
 

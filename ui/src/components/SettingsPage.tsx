@@ -8,7 +8,6 @@ import {
   Info,
   Palette,
   Search,
-  Trash2,
   Zap,
   Beaker,
   Download,
@@ -22,7 +21,6 @@ import { SettingsVaultTab } from "./settings/SettingsVaultTab";
 import { SettingsGitTab } from "./settings/SettingsGitTab";
 import { SettingsAppearanceTab } from "./settings/SettingsAppearanceTab";
 import { SettingsAboutTab } from "./settings/SettingsAboutTab";
-import { SettingsTrashTab } from "./settings/SettingsTrashTab";
 import { SettingsSearchTab } from "./settings/SettingsSearchTab";
 import { SettingsKnowledgeTab } from "./settings/SettingsKnowledgeTab";
 import { SettingsScienceTab } from "./settings/SettingsScienceTab";
@@ -32,7 +30,7 @@ import { SettingsMemoryTab } from "./settings/SettingsMemoryTab";
 import { SettingsToolsTab } from "./settings/SettingsToolsTab";
 import { SettingsRuntimeTab } from "./settings/SettingsRuntimeTab";
 
-type TabId = "llm" | "runtime" | "vault" | "git" | "search" | "knowledge" | "science" | "solvers" | "skills" | "memory" | "tools" | "appearance" | "trash" | "about";
+type TabId = "llm" | "runtime" | "vault" | "git" | "search" | "knowledge" | "science" | "solvers" | "skills" | "memory" | "tools" | "appearance" | "about";
 
 const TABS: { id: TabId; i18nKey: I18nKey; icon: React.ReactNode }[] = [
   { id: "llm", i18nKey: "settings.tabs.llm", icon: <Zap size={14} /> },
@@ -47,7 +45,6 @@ const TABS: { id: TabId; i18nKey: I18nKey; icon: React.ReactNode }[] = [
   { id: "memory", i18nKey: "settings.tabs.memory", icon: <Brain size={14} /> },
   { id: "tools", i18nKey: "settings.tabs.tools", icon: <Wrench size={14} /> },
   { id: "appearance", i18nKey: "settings.tabs.appearance", icon: <Palette size={14} /> },
-  { id: "trash", i18nKey: "settings.tabs.trash", icon: <Trash2 size={14} /> },
   { id: "about", i18nKey: "settings.tabs.about", icon: <Info size={14} /> },
 ];
 
@@ -129,7 +126,6 @@ export default function SettingsPage() {
             {active === "memory" && <SettingsMemoryTab />}
             {active === "tools" && <SettingsToolsTab />}
             {active === "appearance" && <SettingsAppearanceTab />}
-            {active === "trash" && <SettingsTrashTab />}
             {active === "about" && <SettingsAboutTab />}
           </div>
         </div>

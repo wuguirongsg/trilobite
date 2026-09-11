@@ -132,3 +132,9 @@
 4. PR/提交 4：拆出通用 assets/search/preview/resources，最后收缩 notes backend/crates。
 
 每批都验证：workspace 文件打开/保存、聊天发送与附件、项目页、搜索、设置、网络情境观察、Sidecar 重启。不要一次性删除整个旧产品域。
+
+## 2026-09-10 决定：删除语义与旧 `.trash`
+
+- 工作区文件删除采用文件系统语义，不做应用内回收站；误删恢复依赖 Git 提交历史（Git Dashboard / `git_log`）。
+- 设置页移除 Note 回收站入口（`SettingsTrashTab` 及 `list_trash`/`restore_from_trash`/`purge_trash_note` 前端调用）；对应 Rust 命令与 `FsStorage` trash 逻辑随 `feat-legacy-note-backend-removal` 一并删除。
+- 旧 `.trash` 目录保留为工作区内普通隐藏文件夹：可在文件树中浏览或删除，应用不再专门管理，也不阻塞工作区文件语义。
