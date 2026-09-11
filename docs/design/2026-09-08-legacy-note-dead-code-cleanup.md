@@ -1,7 +1,7 @@
 # 旧笔记代码清理审计
 
 日期：2026-09-08  
-状态：第一批 A+B、C+D、采集链与 note_operations 已完成删除；第二批迁移待执行
+状态：第一批与第二批迁移均已完成——前端已迁移到工作区文件语义，Note 后端命令、`noteStore`、`types.ts` Note 类型与 sidecar note 工具已移除；仅剩 `trilobite-legacy` crate 待收尾删除
 
 ## 2026-09-08 实施结果
 
@@ -10,7 +10,7 @@
 - 已移除 33 个直接前端依赖；保留项目白板使用的 X6、聊天/设置使用的 Mermaid、D2、marked，以及当前文件工作区使用的 Monaco。
 - Mermaid/D2 渲染器、聊天笔记引用树和知识库网页预览已拆到中性模块，避免为复用少量能力保留整棵旧编辑器依赖树。
 - 当前批次共删除约 4.7 万行（含锁文件变化），生产构建通过，17 个测试文件的 85 项测试通过。
-- 快速录入、PlanCard、聊天引用、项目 note id、Trash 及后端 Note CRUD 仍按兼容层保留，待第二批迁移后再删。
+- 快速录入、PlanCard、聊天引用、项目 note id、Trash 及后端 Note CRUD 已按第二批迁移到工作区文件语义；Note 后端命令与 `noteStore` 已删除。
 
 ## 结论
 

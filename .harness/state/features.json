@@ -287,7 +287,7 @@
       "description": "删除 commands/notes 中无调用命令（links/export/git_history/annotations 及 crud/encryption/search/assets 死部分），收敛 noteStore、types.ts Note 类型与 host /notes 端点",
       "acceptance": "全仓无死命令与 noteStore/Note 类型引用；/chat、文件、项目、搜索、Agent 落盘持续可用；Rust/UI 构建与测试通过",
       "depends_on": ["feat-workspace-quick-capture", "feat-workspace-plan-artifact", "feat-chat-file-reference", "feat-project-file-reference", "feat-app-file-router", "feat-settings-trash-migration"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-legacy-crate-removal",
