@@ -322,7 +322,7 @@
       "description": "发布流水线生成平台化、锁定、裁剪并验签的 UI 构建依赖层（受管 Node + Vite 依赖），写入签名 catalog",
       "acceptance": "构建产出可发布 artifact 与哈希；下载后无开发环境即可构建 UI；体积不含未裁剪开发目录",
       "depends_on": ["feat-runtime-node-artifact"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-release-bundle-verify",

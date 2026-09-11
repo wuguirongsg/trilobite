@@ -20,6 +20,7 @@ import sys
 from pathlib import Path
 
 from release_version import resolve_release_version
+from node_runtime_catalog import node_artifact
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -219,7 +220,46 @@ def main() -> None:
                 value.update(chunk)
         return value.hexdigest()
     artifacts = [{"id": chromium_metadata["id"], "kind": "chromium", "target": target, "version": version, "size_bytes": chromium_archive.stat().st_size, "sha256": digest(chromium_archive), "license_url": "https://playwright.dev/docs/browsers", "sources": [{"provider": "tlb", "url": f"https://github.com/{args.repository}/releases/download/v{version}/{chromium_archive.name}"}], "archive": {"format": chromium_metadata["archive_format"], "entrypoint": chromium_metadata["entrypoint"]}}]
-    artifacts.extend([llama_cpp_artifact(target), *local_model_artifacts()])
+    # UI 构建工具链按需下载：打包锁定、裁剪的 ui/node_modules，绝不进入安装包。
+    run(
+        [
+            sys.executable,
+            "scripts/build_ui_toolchain.py",
+            "--version",
+            version,
+            "--target",
+            target,
+            "--output-dir",
+            str(output_dir),
+        ],
+        environment,
+    )
+    toolchain_file = output_dir / "ui-toolchain-metadata.json"
+    if not toolchain_file.is_file():
+        raise RuntimeError(f"UI toolchain build did not produce {toolchain_file}")
+    toolchain = json.loads(toolchain_file.read_text(encoding="utf-8"))
+    artifacts.append(
+        {
+            "id": toolchain["id"],
+            "kind": "ui_toolchain",
+            "target": target,
+            "version": toolchain["version"],
+            "size_bytes": toolchain["size_bytes"],
+            "sha256": toolchain["sha256"],
+            "license_url": "https://github.com/nodejs/node/blob/main/LICENSE",
+            "sources": [
+                {
+                    "provider": "tlb",
+                    "url": f"https://github.com/{args.repository}/releases/download/v{version}/{toolchain['file']}",
+                }
+            ],
+            "archive": {
+                "format": toolchain["archive_format"],
+                "entrypoint": toolchain["entrypoint"],
+            },
+        }
+    )
+    artifacts.extend([node_artifact(target), llama_cpp_artifact(target), *local_model_artifacts()])
     unsigned = resources / "runtime-manifest.unsigned.json"
     unsigned.write_text(json.dumps({"schema_version": 1, "generated_at": "beta-bundled", "artifacts": artifacts}, indent=2) + "\n", encoding="utf-8")
     run(["cargo", "run", "-p", "tlb-tauri", "--bin", "sign_runtime_manifest", "--quiet", "--", str(unsigned), str(resources / "runtime-manifest.json")], environment)
