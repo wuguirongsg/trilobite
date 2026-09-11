@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-11 14:50] DECISION 可安装应用采用「不可变信任根 + 外部可演进代际」分层：安装包只读可签名，UI/Python 代际与指针在数据根；跨平台安装形态不同但分层同构 → ../../docs/design/2026-09-11-installable-app-and-external-generations.md
+
 [2026-09-11 13:04] FIX 修复源码快照包白屏：打包脚本改用相对 base（`vite build --base ./`）重建 UI dist，避免自定义协议 nonce 前缀丢失导致 `/assets` 403
 
 [2026-09-11 12:51] DECISION Trilobite 应用图标直接复用原 UI 标题栏线稿标志，系统图标仅增加浅色底与安全留白 → ../../docs/design/2026-09-11-trilobite-app-icon.md

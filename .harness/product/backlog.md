@@ -32,6 +32,7 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 已规划
 
+- [2026-09-11] [用户·方案记录] 可安装应用采用「不可变信任根 + 外部可演进代际」分层；落地需补三块：①平台安装包（macOS `.app`/`.dmg`、Windows NSIS、Linux AppImage，自用可先 ad-hoc）；②Host 启动路径内建 Supervisor 自动代际解析（不依赖环境变量，含 bundled baseline 注册）；③bundled CPython sidecar 与 Python 蓝绿代际。详见 `docs/design/2026-09-11-installable-app-and-external-generations.md`（尚未进 features.json）。
 - [2026-09-11] [用户确认·Phase 4] 发布运行时采用「Node 只服务进化构建」：baseline 用 Rust 内嵌 `ui/dist`，不随包携带 Node；仅首次 UI 进化时按签名 catalog 按需下载受管 Node + 构建依赖层。功能集为 node-artifact / node-ui-build / baseline-generation / ui-build-catalog / release-bundle-verify / node-windows。平台：先 darwin-arm64，windows-x64 随后。**Linux 平台支持推迟待评估**（不进 features.json）。
 - [2026-09-10] [用户确认·Phase 3 分两段] 先做遗留清理（文章采集、Agent 手写、退役图谱、note_operations）与 `crates/trilobite-protocol`；后续再做 `trilobite-runtime`/`trilobite-capability` crate 迁移与 `src-tauri` 收敛，Note CRUD 移入 `trilobite-legacy`。详见 `.harness/registry/decisions/2026-09-10-phase3-legacy-cleanup-scope.md`。
 
