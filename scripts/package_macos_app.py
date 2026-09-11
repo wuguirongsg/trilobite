@@ -144,6 +144,7 @@ def main() -> None:
     parser.add_argument("--source-root", type=Path, default=ROOT)
     parser.add_argument("--output-dir", type=Path, default=ROOT / "dist" / "macos-app")
     parser.add_argument("--zip", action="store_true", help="also produce a zip for drag-install")
+    parser.add_argument("--dmg", action="store_true", help="also produce a drag-install .dmg")
     args = parser.parse_args()
 
     target = current_target()
@@ -167,6 +168,34 @@ def main() -> None:
             ["ditto", "-c", "-k", "--keepParent", str(app), str(archive)], check=True
         )
         print(f"zip={archive}")
+    if args.dmg:
+        stage = args.output_dir / "dmg-stage"
+        shutil.rmtree(stage, ignore_errors=True)
+        stage.mkdir(parents=True)
+        shutil.copytree(app, stage / f"{APP_NAME}.app", symlinks=True)
+        applications = stage / "Applications"
+        if not applications.exists():
+            applications.symlink_to("/Applications")
+        dmg = args.output_dir / f"{APP_NAME}-{args.version}-{target}.dmg"
+        if dmg.exists():
+            dmg.unlink()
+        subprocess.run(
+            [
+                "hdiutil",
+                "create",
+                "-volname",
+                APP_NAME,
+                "-srcfolder",
+                str(stage),
+                "-ov",
+                "-format",
+                "UDZO",
+                str(dmg),
+            ],
+            check=True,
+        )
+        shutil.rmtree(stage, ignore_errors=True)
+        print(f"dmg={dmg}")
     print("drag the .app to /Applications; not code-signed for distribution")
 
 

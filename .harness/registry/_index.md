@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-11 15:10] FIX macOS 打包脚本增加 `--dmg`（hdiutil 生成含 Applications 软链的拖拽安装盘），并验证 `open Trilobite.app` 双击可启动
+
 [2026-09-11 15:03] FIX 源码运行时首个默认项目改用源码根（不再用 `~/notes`）；新增 `scripts/package_macos_app.py` 手工组装可拖入 /Applications 的 `Trilobite.app`（launcher 注入 `TRILOBITE_SOURCE_ROOT`/`TRILOBITE_UI_DIST`、ad-hoc 签名），本机验证首个项目=源码目录
 
 [2026-09-11 14:50] DECISION 可安装应用采用「不可变信任根 + 外部可演进代际」分层：安装包只读可签名，UI/Python 代际与指针在数据根；跨平台安装形态不同但分层同构 → ../../docs/design/2026-09-11-installable-app-and-external-generations.md
