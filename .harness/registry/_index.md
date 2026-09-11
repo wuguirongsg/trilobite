@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-11 12:48] FIX 修复 release source host 在 `.app`/Cargo `target` 目录外 `resource_dir()` 返回 UnknownPath 导致 setup panic；新增 `scripts/package_source_runtime.py` 源码快照打包并本机验证可运行（host+sidecar+UI 正常、退出无残留）
+
 [2026-09-11 12:04] DONE Phase 4 首批：受管 Node artifact、受管 Node+工具链 UI 构建、baseline generation 解析、Node/工具链 catalog 发布；剩 Windows 与整包端到端待外部环境 → sessions/2026-09-11-1204.md
 
 [2026-09-11 11:57] DECISION 协作浏览器建议采用一等应用视图 + 持久浏览器会话 + 单一控制租约 + 可恢复人工接管，成熟后再插件化 → decisions/2026-09-11-shared-browser-workspace.md

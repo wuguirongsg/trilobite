@@ -132,6 +132,12 @@ pnpm source:run -- --instance candidate-g000001
 
 Phase 0 的启动器仍从候选源码树加载已安装的 Vite，并从 `sidecar/.venv`（没有时回退系统 Python）启动 Python。发布版的受管 Node/CPython 层与 UI 构建工具链已在 Phase 4 实现（`ArtifactKind::Node`/`UiToolchain` + `build_ui_dist` 受管路径），依赖恢复与整包验签仍待完成。
 
+### 本机源码快照包（experimental）
+
+`scripts/package_source_runtime.py` 把一个预编译 source-runtime Host、预构建 `ui/dist` 和源码树打成本机可解压运行的 tar.gz（`--with-venv` 会携带 `sidecar/.venv`）。它是技术用户快照，**未签名、不可分发、仅限同一原生主机**，用于在没有 Vite dev server 的情况下运行并可手动迭代 UI/Python。真正的开箱即用发行包仍需 bundled CPython 与签名密钥（`feat-release-bundle-verify`，planned）。
+
+运行 release source Host 需要容忍不在 `.app`/Cargo `target` 目录内的情形：Host 现在会回退 `resource_dir()` 到可执行文件目录（源码 sidecar 与内嵌 manifest 不依赖 bundle 资源）。
+
 ## 验收边界
 
 - baseline 与至少两个 candidate 可同时运行，端口和数据互不覆盖；

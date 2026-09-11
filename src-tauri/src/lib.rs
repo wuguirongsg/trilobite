@@ -377,12 +377,15 @@ pub fn run() {
                 .map_err(|e| {
                     tauri::Error::Io(std::io::Error::new(std::io::ErrorKind::Other, e))
                 })?;
-            let resource_dir = app.path().resource_dir().map_err(|e| {
-                tauri::Error::Io(std::io::Error::new(
-                    std::io::ErrorKind::Other,
-                    e.to_string(),
-                ))
-            })?;
+            // 源码运行时可能不在 `.app`/Cargo `target` 目录内，此时 Tauri
+            // `resource_dir()` 会返回 UnknownPath。回退到可执行文件目录（或数据根），
+            // 源码 sidecar 与内嵌 manifest 不依赖 bundle 资源。
+            let resource_dir = app.path().resource_dir().unwrap_or_else(|_| {
+                std::env::current_exe()
+                    .ok()
+                    .and_then(|exe| exe.parent().map(std::path::Path::to_path_buf))
+                    .unwrap_or_else(|| data_dir.clone())
+            });
             #[cfg(any(debug_assertions, feature = "source-runtime"))]
             if let Err(error) = runtime_manifest::cache_development_manifest_if_present(&data_dir) {
                 tracing::warn!("development runtime manifest ignored: {error}");
