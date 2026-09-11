@@ -108,7 +108,7 @@
 
 ## 9. 现状与缺口
 
-- **implemented**：Host 自定义协议、generation 指针、UI-only build 晋升/回退、受管 Node/UI 工具链 catalog 与按需下载、candidate 隔离、源码运行时快照。
+- **implemented**：Host 自定义协议、generation 指针、UI-only build 晋升/回退、受管 Node/UI 工具链 catalog 与按需下载、candidate 隔离、源码运行时快照、源码运行时首个项目指向源码根（临时：外部源码根，见 §11）。
 - **experimental**：baseline 经自定义协议加载（当前依赖 `TRILOBITE_BASELINE_UI_DIST` 等环境变量；双击场景需 Supervisor 自动接线）；Windows 目录联接回退（未实机验收）。
 - **planned**：
   1. 平台安装包（macOS `.app`/`.dmg`、Windows NSIS、Linux AppImage）与签名/公证；
@@ -117,7 +117,55 @@
   4. 评测基线、隔离工作树、官方源码/工具链 manifest；
   5. Rust Host 演进（官方基础版升级路径，非本地代际）。
 
-## 10. 下一步建议
+## 10. 受管自身源码与首次引导
+
+「Agent 的第一个项目是它自己」意味着首个项目应指向 **数据根下的受管自身源码**，而不是开发者仓库或旧笔记目录：
+
+- 受管自身源码根：`<数据根>/self`（或 `sources/<name>`）。
+- 首次运行引导：把可进化面（`sidecar/`、`ui/` 源码 + 配置，排除 `node_modules`/`.venv`/`dist`）复制进受管根并 `git init`。
+- 首个项目 = 受管自身源码根；sidecar 与 UI 代际都从受管根运行/构建。
+- 源码根解析优先受管根，其次 `TRILOBITE_SOURCE_ROOT`；`.app` 因此不依赖开发者仓库。
+
+当前为临时实现：首个项目直接取 `TRILOBITE_SOURCE_ROOT`（打包时写死为开发仓库）。**这不符设计**，需按上述引导逻辑修正。
+
+## 11. 官方基础版升级与本地代际迁移
+
+升级的核心问题是：本地源码已被进化，安装新 APP 时不能覆盖，也不会冲突——因为本地源码是一个**代际**，不属于 APP。
+
+### 三层版本
+
+```text
+baseline        官方基础版（随 APP 安装，按 foundation_version 存放，不可变）
+active          当前本地健康代际
+previous-good   上一个健康代际
+```
+
+每个本地代际记录其 **foundation 血缘**（派生自哪个官方版本/commit），升级时据此迁移。
+
+### 升级流程（迁移而非覆盖）
+
+1. 安装新 APP：只更新 Supervisor/Host 与新的 baseline；`sources/<新 foundation_version>` 作为新目录加入，旧目录保留。
+2. 旧 `active` 继续运行（前提是与新 Supervisor 协议兼容）。
+3. Supervisor 从新 foundation 创建**迁移候选**：把本地相对旧 foundation 的**结构化变更集**重放到新源码（不是盲目 rebase 整个工作树）。
+4. 重新构建 + 跑完整基线评测。
+5. 通过 → 晋升为新 active；冲突或回归 → 保留旧 active，由 baseline Agent 协助处理。
+
+因此每次进化必须记录**结构化 mutation/diff**（generation manifest：`parent`、`foundation_commit`、`mutable_surfaces`、patch stack），而不只是最终 commit，否则无法判断哪些改动要重放、哪些已被官方吸收、哪些真冲突。
+
+### 冲突、回退与兼容
+
+- 冲突：不静默删除本地代际；保留旧 `active`，保留迁移候选与差异。
+- 回退：`active → previous-good → baseline` 始终可用；baseline 永不删除。
+- 兼容性：manifest 声明 `supervisor_protocol` / `host_api` / `data_schema` 版本范围；不兼容时旧代际不能跑在新 Supervisor 上，必须迁移。
+
+### 首次安装 vs 升级
+
+- 首次：数据根无 `self`/generations → 从 baseline seed。
+- 升级：`self`/generations 已存在 → **只加新 foundation，不动它们**，生成迁移候选。
+
+现状：仓库目前只有 Git + generation 指针，没有 generation manifest / patch stack / 迁移流程；官方升级迁移为 planned。
+
+## 12. 下一步建议
 
 优先补三块，即可实现「装进系统 + 自迭代」：
 
