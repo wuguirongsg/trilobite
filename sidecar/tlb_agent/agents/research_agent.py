@@ -325,6 +325,55 @@ def _compose_system_prompt(
     return "\n\n".join(parts)
 
 
+def _self_runtime_block(settings) -> str:
+    """让 Agent 知道自身运行模式、源码位置与当前代际，从而能自我迭代。"""
+    mode = (getattr(settings, "tlb_runtime_mode", "") or "bundled").strip() or "bundled"
+    source_root = (getattr(settings, "tlb_source_root", "") or "").strip()
+    data_dir = (getattr(settings, "tlb_app_data_dir", "") or "").strip()
+    generation = (
+        getattr(settings, "tlb_generation_id", "") or ""
+    ).strip() or "（无 active 代际，使用内嵌 baseline）"
+    managed = bool(getattr(settings, "tlb_managed_source", False))
+    lines = [
+        "## 自身运行上下文",
+        "- 运行模式：" + mode + ("（受管自身源码）" if managed else ""),
+        "- 数据根：" + (data_dir or "未知"),
+        "- 自身源码根：" + (source_root or "（bundled 模式，无可写自身源码）"),
+        "- 当前 UI 代际：" + generation,
+    ]
+    if source_root:
+        lines.append(
+            "该源码根就是你可以自我迭代、更新与升级的自身代码：提示词、技能、工具路由、"
+            "Agent 编排、UI 与 Python 都在其中。改动前先阅读相关文件，只做最小可回退修改；"
+            "UI 与 Python 的构建/晋升/回退流程见 `self-evolution` 技能。不得修改监督层边界"
+            "（凭据、代际指针、评测基线、回退实现、监督器自身、不可逆副作用授权）。"
+        )
+    else:
+        lines.append(
+            "当前为 bundled 模式，没有可写自身源码；不要声称已修改或升级自身源码。"
+        )
+    return "\n".join(lines)
+
+
+def _self_guidance_block(settings) -> str:
+    """注入用户在 `<数据根>/self-guidance.md` 写下的长期指导。"""
+    from pathlib import Path
+
+    data_dir = (getattr(settings, "tlb_app_data_dir", "") or "").strip()
+    if not data_dir:
+        return ""
+    path = Path(data_dir) / "self-guidance.md"
+    try:
+        text = path.read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+    if not text:
+        return ""
+    if len(text) > 6000:
+        text = text[:6000] + f"\n…（已截断，完整内容见 {path}）"
+    return f"## 用户对自身进化的指导（必须遵守）\n\n文件：{path}\n\n{text}"
+
+
 def _build_capability_guidance(tools: list) -> str:
     """Describe only the capability routes that are actually bound this request."""
     names = {str(getattr(item, "name", "")) for item in tools}
@@ -2062,6 +2111,11 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
     capability_guidance = _build_capability_guidance(tools)
     if capability_guidance:
         system_prompt = system_prompt + "\n\n" + capability_guidance
+    if tier != "tiny":
+        system_prompt = system_prompt + "\n\n" + _self_runtime_block(settings)
+        self_guidance = _self_guidance_block(settings)
+        if self_guidance:
+            system_prompt = system_prompt + "\n\n" + self_guidance
     yield _sse(final_inference.as_event())
     yield _sse(_world_grounding_event(user_text))
     if tier != "tiny":

@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-11 15:55] DONE 智能体自我认知：Host 注入运行身份（`TLB_RUNTIME_MODE`/`TLB_MANAGED_SOURCE`/`TLB_SOURCE_ROOT`/`TLB_GENERATION_ID`）；系统提示注入【自身运行上下文】与【用户指导】；新增 `self-evolution` 技能；`<数据根>/self-guidance.md` 用户指导模板
+
 [2026-09-11 15:43] DONE 实现受管自身源码 A：`TRILOBITE_MANAGED_SOURCE` 门控下首次把 `ui/`+`sidecar/`(+本机 `.venv`) 引导到 `<数据根>/self` 并 git init；源码根与首个项目切到受管根；开发态行为不变。`.app`/快照置位该开关并本机验证（首个项目=self、sidecar 从 self 运行、无联网安装）
 
 [2026-09-11 15:18] DECISION 官方升级不覆盖本地代际：新 APP 只加新 baseline，按 foundation 血缘把本地结构化变更重放生成迁移候选，通过评测才晋升，否则保留旧 active；受管自身源码引导到 `<数据根>/self` → ../../docs/design/2026-09-11-installable-app-and-external-generations.md

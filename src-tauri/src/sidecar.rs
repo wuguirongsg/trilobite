@@ -414,10 +414,35 @@ pub async fn spawn_sidecar(
         cmd.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
     }
 
+    // 自身运行身份：让 Agent 知道运行模式、源码位置与当前代际，从而能自我迭代。
+    let app_data_path = std::path::Path::new(app_data_dir);
+    let source_root = crate::runtime_mode::effective_source_root(app_data_path)
+        .ok()
+        .flatten();
+    let runtime_mode = if source_root.is_some() { "source" } else { "bundled" };
+    let managed_source = crate::runtime_mode::managed_source_enabled();
+    let generation_id = crate::generation::load_pointer(app_data_path)
+        .ok()
+        .and_then(|pointer| crate::generation::resolved_active(&pointer).map(|r| r.id.clone()))
+        .unwrap_or_default();
+
     cmd.env("TLB_PORT_FILE", &port_file)
         .env("TLB_PARENT_PID", std::process::id().to_string())
         .env("TLB_HOST_PORT", host_port.to_string())
         .env("TLB_HOST_TOKEN", host_token)
+        .env("TLB_RUNTIME_MODE", runtime_mode)
+        .env(
+            "TLB_MANAGED_SOURCE",
+            if managed_source { "true" } else { "false" },
+        )
+        .env(
+            "TLB_SOURCE_ROOT",
+            source_root
+                .as_ref()
+                .map(|path| path.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+        )
+        .env("TLB_GENERATION_ID", generation_id)
         .env("TLB_LLM_PROVIDER", provider)
         .env("TLB_LLM_MODEL", model)
         .env("TLB_LLM_BASE_URL", base_url.unwrap_or(""))

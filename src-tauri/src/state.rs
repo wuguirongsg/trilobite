@@ -74,6 +74,7 @@ impl AppState {
                 Err(error) => tracing::warn!("managed self source bootstrap failed: {error}"),
             }
         }
+        ensure_self_guidance(&app_data_dir);
 
         // 初始化全局权威数据库 trilobite.db 并执行冷启动迁移（吸收旧 vaults.json / .inknote/projects.db）
         let db_conn = crate::commands::projects::open_trilobite_db(&app_data_dir)?;
@@ -200,8 +201,31 @@ fn default_workspace_path(app_data_dir: &PathBuf, config: &AppConfig) -> PathBuf
         .unwrap_or_else(|| config.notes_dir.clone())
 }
 
+/// 用户指导 Agent 自我进化的可编辑文件；不存在时写入模板，之后不覆盖。
+const SELF_GUIDANCE_TEMPLATE: &str = "\
+# 对 Trilobite 自我进化的指导
+
+在这里写下你希望智能体遵守的长期指导（例如：优先改哪些方面、禁止改哪些、风格要求、
+验收标准）。智能体每次对话都会读取本文件并按其约束行动；留空表示无额外约束。
+
+- 允许：提示词、技能、工具路由、记忆策略、Agent 编排、UI 与 Python 源码。
+- 不允许：凭据/Keychain 读取边界、generation 指针与回退实现、评测基线与晋升规则、
+  监督器自身、外部不可逆副作用的授权边界。
+";
+
+fn ensure_self_guidance(app_data_dir: &std::path::Path) {
+    let path = app_data_dir.join("self-guidance.md");
+    if path.exists() {
+        return;
+    }
+    if let Err(error) = std::fs::write(&path, SELF_GUIDANCE_TEMPLATE) {
+        tracing::warn!("failed to write self guidance template: {error}");
+    }
+}
+
 /// 根据 VaultEntry 初始化工作区根路径 + GitStorage
-pub fn build_active_vault(entry: &VaultEntry) -> Result<ActiveVault, String> {    std::fs::create_dir_all(&entry.path).map_err(|e| {
+pub fn build_active_vault(entry: &VaultEntry) -> Result<ActiveVault, String> {
+    std::fs::create_dir_all(&entry.path).map_err(|e| {
         format!(
             "failed to init vault dir \"{}\": {e}",
             entry.path.display()

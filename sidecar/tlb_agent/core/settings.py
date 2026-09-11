@@ -41,6 +41,12 @@ class AgentSettings(BaseSettings):
     # 当前项目 id，对应 ~/.trilobite/projects/{id}/
     tlb_project_id: str = ""
 
+    # 自身运行身份（Rust spawn 时注入）：让 Agent 知道自己如何运行、源码在哪、当前代际。
+    tlb_runtime_mode: str = ""      # source | bundled
+    tlb_managed_source: bool = False
+    tlb_source_root: str = ""       # 可迭代的自身源码根
+    tlb_generation_id: str = ""     # 当前 active UI 代际（无则为空）
+
     # 可选工具允许列表（逗号分隔）；高权限工具 shell/python_repl 不在默认列表中
     # 可选值: shell, python_repl, filesystem_read, filesystem_write, filesystem_list
     tlb_tool_allowlist: str = ""
