@@ -12,7 +12,6 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use base64::Engine;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::net::TcpListener;
 use uuid::Uuid;
@@ -22,9 +21,7 @@ use crate::commands::database::{
     agent_insert_rows, agent_list_databases, agent_query_raw, agent_table_owner, update_rows_inner,
     ColumnDef, DatabaseMeta, QueryResult, TableMeta,
 };
-use crate::commands::notes::{
-    persist_note_from_input, save_agent_asset, NoteInput, SavedAsset,
-};
+use crate::commands::notes::{save_agent_asset, SavedAsset};
 use crate::commands::workspace_fs::schedule_semantic_index;
 use crate::state::AppState;
 use trilobite_capability::{write_text_create, WorkspaceWriteResult};
@@ -34,9 +31,6 @@ pub struct HostState {
     pub app: AppHandle,
     pub token: String,
     pub app_control: crate::app_control::AppControlStore,
-    /// Serializes compare-and-apply draft commits so two agent operations cannot
-    /// both pass the same revision check and overwrite one another.
-    pub note_apply_lock: Arc<tokio::sync::Mutex<()>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -50,46 +44,6 @@ struct SaveAssetRequest {
     mime_type: String,
     original_name: Option<String>,
     folder: Option<String>,
-}
-
-#[derive(Debug, Serialize)]
-struct SaveNoteResponse {
-    note_id: String,
-    title: String,
-}
-
-/// Sidecar 读取笔记时使用的稳定快照。revision 覆盖文件的原始字节，
-/// 因而正文或 front matter 被用户修改都会让后续草稿提交产生冲突。
-#[derive(Debug, Deserialize)]
-struct NoteSnapshotRequest {
-    note_id: String,
-}
-
-#[derive(Debug, Serialize)]
-struct NoteSnapshotResponse {
-    note_id: String,
-    title: String,
-    body: String,
-    revision: String,
-    body_chars: usize,
-    encrypted: bool,
-    locked: bool,
-}
-
-#[derive(Debug, Deserialize)]
-struct ApplyNoteBodyDraftRequest {
-    note_id: String,
-    expected_revision: String,
-    body: String,
-    tags: Option<Vec<String>>,
-}
-
-#[derive(Debug, Serialize)]
-struct ApplyNoteBodyDraftResponse {
-    note_id: String,
-    title: String,
-    revision: String,
-    body_chars: usize,
 }
 
 #[derive(Debug, Deserialize)]
@@ -145,20 +99,6 @@ async fn health() -> Json<HealthResponse> {
     Json(HealthResponse { status: "ok" })
 }
 
-async fn draft_save(
-    State(host): State<HostState>,
-    Json(input): Json<NoteInput>,
-) -> Result<Json<SaveNoteResponse>, (StatusCode, String)> {
-    let state = host.app.state::<AppState>();
-    let saved = persist_note_from_input(&state, input).map_err(internal_err)?;
-
-    let _ = host.app.emit("inknote:notes-changed", ());
-    Ok(Json(SaveNoteResponse {
-        note_id: saved.id,
-        title: saved.front_matter.title,
-    }))
-}
-
 #[derive(Debug, Deserialize)]
 struct WorkspaceWriteRequest {
     path: String,
@@ -181,101 +121,6 @@ async fn workspace_write(
     }
     schedule_semantic_index(&state, result.path.clone(), req.content);
     Ok(Json(result))
-}
-
-fn safe_note_path(state: &AppState, note_id: &str) -> Result<std::path::PathBuf, String> {
-    use std::path::Component;
-
-    if note_id.is_empty()
-        || !note_id.ends_with(".md")
-        || std::path::Path::new(note_id).is_absolute()
-        || std::path::Path::new(note_id)
-            .components()
-            .any(|part| matches!(part, Component::ParentDir | Component::RootDir | Component::Prefix(_)))
-    {
-        return Err("invalid note_id".to_string());
-    }
-    let vault = state.vault.lock().map_err(|e| e.to_string())?;
-    Ok(vault.fs.id_to_path(note_id))
-}
-
-fn file_revision(path: &std::path::Path) -> Result<String, String> {
-    let raw = std::fs::read(path).map_err(|e| e.to_string())?;
-    Ok(format!("{:x}", Sha256::digest(raw)))
-}
-
-async fn note_snapshot(
-    State(host): State<HostState>,
-    Json(req): Json<NoteSnapshotRequest>,
-) -> Result<Json<NoteSnapshotResponse>, (StatusCode, String)> {
-    let state = host.app.state::<AppState>();
-    let path = safe_note_path(&state, &req.note_id).map_err(bad_request)?;
-    let vault = state.vault.lock().map_err(|e| internal_err(e.to_string()))?;
-    let note = vault.fs.read_note(&path).map_err(|e| bad_request(e.to_string()))?;
-    let revision = file_revision(&path).map_err(internal_err)?;
-    let encrypted = note.front_matter.encrypted;
-
-    Ok(Json(NoteSnapshotResponse {
-        note_id: note.id,
-        title: note.front_matter.title,
-        body: if encrypted { String::new() } else { note.body.clone() },
-        revision,
-        body_chars: if encrypted { 0 } else { note.body.chars().count() },
-        encrypted,
-        locked: encrypted,
-    }))
-}
-
-async fn apply_note_body_draft(
-    State(host): State<HostState>,
-    Json(req): Json<ApplyNoteBodyDraftRequest>,
-) -> Result<Json<ApplyNoteBodyDraftResponse>, (StatusCode, String)> {
-    let _apply_guard = host.note_apply_lock.lock().await;
-    let state = host.app.state::<AppState>();
-    let path = safe_note_path(&state, &req.note_id).map_err(bad_request)?;
-    let current_revision = file_revision(&path).map_err(|e| bad_request(e))?;
-    if current_revision != req.expected_revision {
-        return Err((
-            StatusCode::CONFLICT,
-            "note revision conflict; reload before applying draft".to_string(),
-        ));
-    }
-
-    let vault = state.vault.lock().map_err(|e| internal_err(e.to_string()))?;
-    let mut existing = vault.fs.read_note(&path).map_err(|e| bad_request(e.to_string()))?;
-    drop(vault);
-    if existing.front_matter.encrypted {
-        return Err((
-            StatusCode::CONFLICT,
-            "encrypted note must be unlocked and saved through the editor".to_string(),
-        ));
-    }
-    if let Some(tags) = req.tags {
-        existing.front_matter.tags = tags;
-    }
-
-    // 复用 Rust 的单写入/索引路径，同时携带原有完整 front matter，避免 Agent
-    // 编辑正文时丢失 blocknote、layout、annotation 等元数据。
-    let saved = persist_note_from_input(
-        &state,
-        NoteInput {
-            id: req.note_id,
-            target_folder: None,
-            front_matter: existing.front_matter,
-            body: req.body,
-        },
-    )
-    .map_err(internal_err)?;
-
-    let revision = file_revision(&saved.path).map_err(internal_err)?;
-    let _ = host.app.emit("inknote:notes-changed", ());
-
-    Ok(Json(ApplyNoteBodyDraftResponse {
-        note_id: saved.id,
-        title: saved.front_matter.title,
-        revision,
-        body_chars: saved.body.chars().count(),
-    }))
 }
 
 async fn draft_asset(
@@ -509,11 +354,9 @@ pub async fn start(app: AppHandle) -> Result<(u16, String), String> {
         app: app.clone(),
         token: token.clone(),
         app_control,
-        note_apply_lock: Arc::new(tokio::sync::Mutex::new(())),
     };
     let router = Router::new()
         .route("/health", get(health))
-        .route("/draft/save", post(draft_save))
         .route("/workspace/write", post(workspace_write))
         .route("/app/state", get(crate::app_control::state_snapshot))
         .route("/app/config", get(crate::app_control::app_config_snapshot))
@@ -523,8 +366,6 @@ pub async fn start(app: AppHandle) -> Result<(u16, String), String> {
             "/app/actions/:action_id",
             get(crate::app_control::get_action),
         )
-        .route("/notes/snapshot", post(note_snapshot))
-        .route("/notes/apply-body-draft", post(apply_note_body_draft))
         .route("/draft/asset", post(draft_asset))
         .route("/databases", get(databases_list).post(databases_create))
         .route("/databases/:db_id/schema", get(databases_schema))

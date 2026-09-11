@@ -19,14 +19,6 @@ pub struct SearchInput {
     pub limit: Option<usize>,
 }
 
-#[tauri::command]
-pub fn search_notes(
-    input: SearchInput,
-    state: State<'_, AppState>,
-) -> Result<Vec<SearchHit>, String> {
-    search_workspace(input, state)
-}
-
 /// 搜索当前工作区的安全 UTF-8 文本与代码文件；查询前校准外部编辑产生的变化。
 #[tauri::command]
 pub fn search_workspace(
