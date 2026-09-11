@@ -17,6 +17,7 @@ import os
 import platform
 import shutil
 import stat
+import subprocess
 import sys
 import tarfile
 from pathlib import Path
@@ -26,6 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 UI_EXCLUDE = {
     "node_modules",
+    "dist",
     ".git",
     "__pycache__",
     ".DS_Store",
@@ -114,6 +116,45 @@ def copy_tree(source: Path, destination: Path, exclude: set[str], keep_sidecar_v
     )
 
 
+def build_relative_ui_dist(ui_root: Path, out_dir: Path) -> bool:
+    """用相对 base 构建 UI dist；自定义协议带 nonce 前缀，绝对 /assets 会丢前缀。"""
+    vite = ui_root / "node_modules" / "vite" / "bin" / "vite.js"
+    if not vite.is_file():
+        return False
+    subprocess.run(
+        [
+            "node",
+            str(vite),
+            "build",
+            "--base",
+            "./",
+            "--outDir",
+            str(out_dir),
+            "--emptyOutDir",
+        ],
+        cwd=ui_root,
+        check=True,
+    )
+    return True
+
+
+def stage_ui_dist(ui_root: Path, out_dir: Path) -> None:
+    if build_relative_ui_dist(ui_root, out_dir):
+        return
+    source_dist = ui_root / "dist"
+    if not (source_dist / "index.html").is_file():
+        raise SystemExit(
+            f"无法构建 UI dist，且没有现成产物：{source_dist}（先 `pnpm install` 或 `pnpm --filter ui build`）"
+        )
+    shutil.copytree(source_dist, out_dir)
+    index = (out_dir / "index.html").read_text(encoding="utf-8")
+    if 'src="/assets' in index or 'href="/assets' in index:
+        raise SystemExit(
+            "现成 ui/dist 使用绝对 /assets 路径，源码运行时自定义协议会白屏；"
+            "请安装 ui 依赖后重跑（脚本会用 --base ./ 重建）"
+        )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--version", default=f"0.1.0-snapshot-{dt.date.today().isoformat()}")
@@ -135,9 +176,6 @@ def main() -> None:
     host = args.host
     if not host.is_file():
         raise SystemExit(f"source-runtime host not found: {host} (run `pnpm build:source-host`)")
-    dist = args.ui_root / "dist"
-    if not (dist / "index.html").is_file():
-        raise SystemExit(f"UI dist not built: {dist} (run `pnpm --filter ui build`)")
     if not (args.sidecar_root / "main.py").is_file():
         raise SystemExit(f"sidecar main.py not found: {args.sidecar_root / 'main.py'}")
 
@@ -153,6 +191,7 @@ def main() -> None:
     )
     source_root = staging / "source"
     copy_tree(args.ui_root, source_root / "ui", UI_EXCLUDE, False)
+    stage_ui_dist(args.ui_root, source_root / "ui" / "dist")
     copy_tree(
         args.sidecar_root,
         source_root / "sidecar",

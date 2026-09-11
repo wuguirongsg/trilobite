@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-11 13:04] FIX 修复源码快照包白屏：打包脚本改用相对 base（`vite build --base ./`）重建 UI dist，避免自定义协议 nonce 前缀丢失导致 `/assets` 403
+
 [2026-09-11 12:51] DECISION Trilobite 应用图标改为奶白底圆润单线三叶虫，以三段体节表达跨时间演进，以克制表情提升亲和力 → ../../docs/design/2026-09-11-trilobite-app-icon.md
 
 [2026-09-11 12:48] FIX 修复 release source host 在 `.app`/Cargo `target` 目录外 `resource_dir()` 返回 UnknownPath 导致 setup panic；新增 `scripts/package_source_runtime.py` 源码快照打包并本机验证可运行（host+sidecar+UI 正常、退出无残留）
