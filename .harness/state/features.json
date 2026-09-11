@@ -273,7 +273,7 @@
       "description": "删除 newNote/showWorkspaceHome/routeAppLink 等旧菜单与内部链接动作，改走工作区文件路由",
       "acceptance": "菜单与内部链接不再调用 noteStore；打开外部/内部链接落到文件工作区；无失效动作",
       "depends_on": [],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-settings-trash-migration",
