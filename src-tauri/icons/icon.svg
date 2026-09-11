@@ -1,32 +1,30 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-labelledby="title desc">
   <title id="title">Trilobite app icon</title>
-  <desc id="desc">A friendly trilobite drawn with a few rounded lines.</desc>
+  <desc id="desc">The compact trilobite line mark used in the application's original title bar design.</desc>
 
-  <rect x="32" y="32" width="960" height="960" rx="224" fill="#F7F5F0"/>
-  <rect x="54" y="54" width="916" height="916" rx="204" fill="none" stroke="#E7E3DB" stroke-width="12"/>
+  <defs>
+    <linearGradient id="mark" x1="224" y1="152" x2="800" y2="872" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#18B981"/>
+      <stop offset="1" stop-color="#269FC4"/>
+    </linearGradient>
+  </defs>
 
-  <g fill="none" stroke="#17211F" stroke-width="34" stroke-linecap="round" stroke-linejoin="round">
-    <!-- Short antennae make the mark feel curious without adding visual noise. -->
-    <path d="M402 270c-24-39-58-58-94-55"/>
-    <path d="M622 270c24-39 58-58 94-55"/>
+  <rect x="32" y="32" width="960" height="960" rx="224" fill="#F7F9F7"/>
+  <rect x="54" y="54" width="916" height="916" rx="204" fill="none" stroke="#E2E9E5" stroke-width="12"/>
 
-    <!-- One continuous shell keeps the silhouette readable at small sizes. -->
-    <path d="M512 238c-157 0-278 126-278 292 0 174 113 315 278 390 165-75 278-216 278-390 0-166-121-292-278-292Z"/>
-
-    <!-- Three simple arcs represent memory across time and successive generations. -->
-    <path d="M276 520c64-44 143-66 236-66s172 22 236 66"/>
-    <path d="M267 632c67-40 149-60 245-60s178 20 245 60"/>
-    <path d="M300 744c60-34 131-51 212-51s152 17 212 51"/>
-
-    <!-- A tiny expression adds warmth while leaving the shell as the main idea. -->
-    <path d="M477 390c20 20 50 20 70 0"/>
+  <!-- This is the same compact mark used by AppTitleBar, enlarged without adding detail. -->
+  <g transform="translate(80 80) scale(18)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path
+      d="M24 4 C14 4 8 11 8 19 C8 24 11 28 14 31 L14 42 L18 44 L20 38 L24 42 L28 38 L30 44 L34 42 L34 31 C37 28 40 24 40 19 C40 11 34 4 24 4 Z"
+      fill="#E3F6EE"
+      stroke="url(#mark)"
+      stroke-width="2.5"
+    />
+    <path d="M12 18 Q24 14 36 18" stroke="#18B981" stroke-width="2"/>
+    <path d="M14 24 Q24 20 34 24" stroke="#269FC4" stroke-width="2" stroke-dasharray="3 2"/>
+    <path d="M16 30 Q24 26 32 30" stroke="#18B981" stroke-width="2"/>
+    <line x1="24" y1="9" x2="24" y2="36" stroke="#18B981" stroke-width="2"/>
+    <circle cx="24" cy="14" r="2" fill="#18B981" stroke="none"/>
+    <circle cx="24" cy="22" r="1.6" fill="#269FC4" stroke="none"/>
   </g>
-
-  <circle cx="437" cy="350" r="17" fill="#17211F"/>
-  <circle cx="587" cy="350" r="17" fill="#17211F"/>
-  <circle cx="397" cy="397" r="13" fill="#D9826A"/>
-  <circle cx="627" cy="397" r="13" fill="#D9826A"/>
-
-  <!-- One restrained signal accent connects the mascot to Trilobite's perception loop. -->
-  <path d="M450 840c20 15 41 28 62 39 21-11 42-24 62-39" fill="none" stroke="#63C7A5" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>
