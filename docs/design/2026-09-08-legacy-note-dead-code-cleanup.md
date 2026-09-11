@@ -71,7 +71,7 @@
 
 删除：
 
-- `sidecar/inknote_agent/tools/handwriting.py`
+- `sidecar/tlb_agent/tools/handwriting.py`
 - `tools/__init__.py` 中的导出
 - `host_client.save_handwriting_note`
 - `src-tauri/src/commands/notes/agent_draft.rs`

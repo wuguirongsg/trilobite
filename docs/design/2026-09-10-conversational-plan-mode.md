@@ -122,9 +122,9 @@ Prompt 与 `create_plan` 返回值写明：创建/修改后停止；用户确认
 
 | 区域 | 文件 |
 |---|---|
-| 计划工具与硬闸 | `sidecar/inknote_agent/plans/plan_tools.py`、`storage.py`、`models.py` |
-| 对话 Agent | `sidecar/inknote_agent/agents/research_agent.py`（prompt、轮次、去掉 executor 依赖） |
-| HTTP | `sidecar/inknote_agent/server.py` |
+| 计划工具与硬闸 | `sidecar/tlb_agent/plans/plan_tools.py`、`storage.py`、`models.py` |
+| 对话 Agent | `sidecar/tlb_agent/agents/research_agent.py`（prompt、轮次、去掉 executor 依赖） |
+| HTTP | `sidecar/tlb_agent/server.py` |
 | 计划块 UI | `ui/src/components/agent/PlanCard.tsx`、`MessageBubble.tsx` |
 | 对话流 | `ui/src/components/AgentPanel.tsx`（可保留 `inknote:plan-updated`） |
 | 删除 | `PlanModePanel.tsx`、`planExecutionStore.ts`、`executor.py`、`runner.py`、`planner.py`；`agentPlans.ts` 中的 run API |

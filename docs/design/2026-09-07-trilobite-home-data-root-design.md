@@ -73,6 +73,6 @@
 
 ## 非目标
 
-- 不重命名 `inknote_agent` 包与 `TLB_*` 环境变量
+- 不重命名 `tlb_agent` 包与 `TLB_*` 环境变量
 - 不把 Chromium / 本地模型放进源码树（仍在 `~/.trilobite`）
 - 不为每个 Git worktree 复制用户状态；代际评测用 `TRILOBITE_DATA_DIR`

@@ -50,8 +50,8 @@ generation_id: g0007
 parent: g0006
 hypothesis: 减少重复网页搜索能降低成本且不损失证据覆盖
 mutable_surfaces:
-  - sidecar/inknote_agent/tools/search.py
-  - sidecar/inknote_agent/agents/research_agent.py
+  - sidecar/tlb_agent/tools/search.py
+  - sidecar/tlb_agent/agents/research_agent.py
 evaluation:
   baseline: evals/core-v1
   targeted: evals/search-dedup-v1
@@ -60,7 +60,7 @@ result:
 rollback_to: g0006
 ```
 
-Generation 0 仍使用过渡包名 `inknote_agent`，这不代表产品边界；命名迁移要在主流程稳定后单独进行。
+Generation 0 仍使用过渡包名 `tlb_agent`，这不代表产品边界；命名迁移要在主流程稳定后单独进行。
 
 ## 5. 晋升规则
 

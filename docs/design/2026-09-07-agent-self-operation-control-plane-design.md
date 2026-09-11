@@ -564,7 +564,7 @@ ui/src/
   components/SettingsPage.tsx  # active tab 接入可命令状态
   components/agent/            # 动作时间线、建议卡、Notice/Outbox 状态
 
-sidecar/inknote_agent/
+sidecar/tlb_agent/
   core/host_client.py          # 增加状态、动作、回执客户端
   tools/app_control.py         # 新增窄工具
   autonomy/outbox.py           # Scheduler 阶段新增自主 turn 队列
