@@ -163,13 +163,13 @@ def filesystem_write(path: str, content: str) -> str:
     path: 相对于 vault 根目录的路径
     content: 要写入的文本内容
 
-    注意：笔记 .md 与 .inknote/ 下资源须通过 create_note / edit_note 等专用工具，
-    由 Rust 单写入者落盘；本工具仅用于 agent-scratch 等临时文件。
+    注意：此工具已弃用；写入应优先使用 always-on 的 write_file / edit_file
+    （走 Rust 单写入者与索引），本工具仅用于 agent-scratch 等临时文件。
     """
     try:
         rel = path.replace("\\", "/").lstrip("/")
         if rel.endswith(".md") or rel.endswith(".markdown"):
-            return "禁止直接写入笔记 .md 文件，请使用 create_note 或 edit_note"
+            return "禁止用本工具写入 .md 文件，请使用 write_file 或 edit_file"
         if rel.startswith(".inknote/"):
             return "禁止写入工作区 .inknote/ 目录，应用数据已迁移到 ~/.trilobite"
         target = _safe_path(path)

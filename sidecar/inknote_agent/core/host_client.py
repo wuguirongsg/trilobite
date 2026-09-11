@@ -41,57 +41,9 @@ def _post(path: str, payload: dict[str, Any], *, timeout: float = 30) -> dict[st
     return data
 
 
-def save_note(
-    *,
-    note_id: str = "",
-    title: str,
-    body: str,
-    folder: str = "",
-    tags: list[str] | None = None,
-    source: str = "",
-) -> dict[str, Any]:
-    """通过 Rust save_note 落盘笔记（含 tantivy + LanceDB 索引）。"""
-    front_matter: dict[str, Any] = {
-        "title": title,
-        "tags": tags or [],
-        "source_type": "manual",
-        "auto_generated": True,
-    }
-    if source:
-        front_matter["source"] = source
-    payload: dict[str, Any] = {
-        "id": note_id,
-        "front_matter": front_matter,
-        "body": body,
-    }
-    if folder:
-        payload["target_folder"] = folder
-    return _post("/draft/save", payload)
-
-
 def write_workspace_file(*, path: str, content: str) -> dict[str, Any]:
     """通过 Rust /workspace/write 新建或覆盖 Vault 文本文件。"""
     return _post("/workspace/write", {"path": path, "content": content})
-
-
-def get_note_snapshot(note_id: str) -> dict[str, Any]:
-    """读取可用于长笔记 operation 的正文快照与 revision。"""
-    return _post("/notes/snapshot", {"note_id": note_id})
-
-
-def apply_note_body_draft(
-    *, note_id: str, expected_revision: str, body: str, tags: list[str] | None = None
-) -> dict[str, Any]:
-    """由 Rust 保留元数据、检查 revision 后原子应用 operation 草稿。"""
-    return _post(
-        "/notes/apply-body-draft",
-        {
-            "note_id": note_id,
-            "expected_revision": expected_revision,
-            "body": body,
-            "tags": tags,
-        },
-    )
 
 
 def save_asset(
