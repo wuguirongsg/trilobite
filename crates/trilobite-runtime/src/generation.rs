@@ -118,10 +118,16 @@ where
     Ok(record)
 }
 
-/// 用可用的本地 Node/Vite 执行 UI-only build，输出到 `out_dir`。
+/// 用 Node/Vite 执行 UI-only build 的命令构造（不执行）。
 ///
-/// 只构建 UI，不触发 Cargo。Node 与依赖恢复属于发布运行时职责，缺失时明确报错。
-pub fn build_ui_dist(ui_source_root: &Path, out_dir: &Path) -> Result<(), String> {
+/// `node_executable` 为受管 Node 的绝对路径；`None` 时回退 PATH 上的 `node`。
+/// Vite 入口仍来自代际源码树的 `node_modules`；构建依赖层由发布运行时补齐。
+/// 与执行分离，便于在无 Node 环境单测命令选择。
+pub fn ui_build_command(
+    ui_source_root: &Path,
+    out_dir: &Path,
+    node_executable: Option<&Path>,
+) -> Result<std::process::Command, String> {
     let vite = ui_source_root
         .join("node_modules")
         .join("vite")
@@ -133,9 +139,17 @@ pub fn build_ui_dist(ui_source_root: &Path, out_dir: &Path) -> Result<(), String
             vite.display()
         ));
     }
-    std::fs::create_dir_all(out_dir)
-        .map_err(|error| format!("创建 UI 输出目录失败: {error}"))?;
-    let status = std::process::Command::new("node")
+    let program = match node_executable {
+        Some(path) => {
+            if !path.is_file() {
+                return Err(format!("受管 Node 可执行文件不存在: {}", path.display()));
+            }
+            path.to_path_buf()
+        }
+        None => PathBuf::from("node"),
+    };
+    let mut command = std::process::Command::new(program);
+    command
         .arg(&vite)
         .arg("build")
         // 相对 base：自定义协议 URL 带 nonce 路径前缀，绝对 /assets 会丢掉 nonce。
@@ -144,7 +158,22 @@ pub fn build_ui_dist(ui_source_root: &Path, out_dir: &Path) -> Result<(), String
         .arg("--outDir")
         .arg(out_dir)
         .arg("--emptyOutDir")
-        .current_dir(ui_source_root)
+        // Tailwind 相对 content glob 依赖进程工作目录，而非 Vite root。
+        .current_dir(ui_source_root);
+    Ok(command)
+}
+
+/// 用受管或系统 Node 执行 UI-only build，输出到 `out_dir`。
+///
+/// 只构建 UI，不触发 Cargo。Node 与依赖恢复属于发布运行时职责，缺失时明确报错。
+pub fn build_ui_dist(
+    ui_source_root: &Path,
+    out_dir: &Path,
+    node_executable: Option<&Path>,
+) -> Result<(), String> {
+    std::fs::create_dir_all(out_dir).map_err(|error| format!("创建 UI 输出目录失败: {error}"))?;
+    let mut command = ui_build_command(ui_source_root, out_dir, node_executable)?;
+    let status = command
         .status()
         .map_err(|error| format!("启动 node/vite 失败: {error}"))?;
     if !status.success() {
@@ -339,6 +368,57 @@ mod tests {
         assert!(reloaded.active.is_none());
         assert_eq!(reloaded, seeded);
         assert!(!root.join("generations/.staging-g-bad").exists());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    fn seed_vite(root: &Path) {
+        let vite = root.join("node_modules/vite/bin/vite.js");
+        std::fs::create_dir_all(vite.parent().expect("vite parent")).expect("vite dir");
+        std::fs::write(&vite, b"// vite").expect("vite file");
+    }
+
+    #[test]
+    fn ui_build_command_rejects_missing_vite() {
+        let root = workspace("no-vite");
+        let out = root.join("out");
+        assert!(ui_build_command(&root, &out, None).is_err());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn ui_build_command_prefers_managed_node() {
+        let root = workspace("managed-node");
+        seed_vite(&root);
+        let node = root.join("managed/node");
+        std::fs::create_dir_all(node.parent().expect("node parent")).expect("node dir");
+        std::fs::write(&node, b"node").expect("node file");
+        let out = root.join("out");
+        let command = ui_build_command(&root, &out, Some(&node)).expect("command");
+        assert_eq!(command.get_program(), node.as_os_str());
+        assert!(command
+            .get_args()
+            .any(|arg| arg == root.join("node_modules/vite/bin/vite.js").as_os_str()));
+        assert_eq!(command.get_current_dir(), Some(root.as_path()));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn ui_build_command_rejects_missing_managed_node() {
+        let root = workspace("missing-managed-node");
+        seed_vite(&root);
+        let out = root.join("out");
+        let missing = root.join("managed/node");
+        assert!(ui_build_command(&root, &out, Some(&missing)).is_err());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn ui_build_command_falls_back_to_path_node() {
+        let root = workspace("path-node");
+        seed_vite(&root);
+        let out = root.join("out");
+        let command = ui_build_command(&root, &out, None).expect("command");
+        assert_eq!(command.get_program(), "node");
         let _ = std::fs::remove_dir_all(root);
     }
 }

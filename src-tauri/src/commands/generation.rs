@@ -21,9 +21,11 @@ pub async fn promote_ui_generation(
     let data_root = state.app_data_dir.clone();
     let id = generation::next_generation_id();
     let build_root = ui_root.clone();
+    // 受管 Node 优先；未安装时回退到系统 node（见 build_ui_dist）。
+    let managed_node = crate::runtime_install::resolve_managed_node(&data_root).await;
     let record = tauri::async_runtime::spawn_blocking(move || {
         generation::promote_generation(&data_root, &id, |staging| {
-            generation::build_ui_dist(&build_root, staging)
+            generation::build_ui_dist(&build_root, staging, managed_node.as_deref())
         })
     })
     .await

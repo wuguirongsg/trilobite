@@ -84,6 +84,14 @@ pub async fn resolve_installed_browser_dir(app_data_dir: &Path) -> Result<PathBu
     Ok(archive_install_dir(&path))
 }
 
+/// 解析已安装的受管 Node；未安装、未验签或此构建无公钥时返回 `None`，
+/// 由调用方回退到系统 `node`。受管 Node 只在 UI 进化构建时需要。
+pub async fn resolve_managed_node(app_data_dir: &Path) -> Option<PathBuf> {
+    resolve_installed_executable(app_data_dir, ArtifactKind::Node)
+        .await
+        .ok()
+}
+
 async fn resolve_installed_artifact_by_kind(
     app_data_dir: &Path,
     kind: ArtifactKind,
