@@ -10,7 +10,7 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 当前 Sprint
 
-- 最小自主探索闭环：见 `.harness/state/current-sprint.md` 和 `.harness/state/features.json`。
+- Phase 4 · 发布运行时（Release Runtime）：见 `.harness/state/current-sprint.md` 和 `.harness/state/features.json`。
 
 ## 待评估
 
@@ -44,6 +44,9 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 已知约束与坑
 
+- [2026-09-11] 受管 UI 工具链在 Windows 用目录联接（`mklink /J`）回退，尚未在 Windows 实机验收；工具链 zip 归档对 pnpm 符号链接/junction 的保真也待验证。 — 本机为 macOS，Windows 分支只能静态审查。
+- [2026-09-11] 发布运行时整包端到端验收（无 Node/Python/Rust 机器安装、进化时按需拉取、失败回退）需要签名密钥与 bundled CPython，开发环境无法完成，须在受信原生 runner 执行。 — 与 `feat-release-bundle-verify` 对应。
+- [2026-09-11] 受管 `ui/node_modules` 工具链依赖 pnpm 安装布局（内部符号链接）；若改用 npm 或不同包管理器，链接/归档逻辑需重新验证。 — 发布流水线目前假定 pnpm workspace。
 - [2026-09-10] 同一数据根同一时间只允许一个宿主实例：RuntimeInstanceManager 启动时若在 receipt 中发现存活的 host_pid 会拒绝启动；force-quit 后 PID 复用可能造成偶发误判。并行实例必须使用不同 `TRILOBITE_DATA_DIR`（source runner 已保证）。 — 这是防止 candidate 与 baseline 共享数据根/子进程的强隔离代价。
 - [2026-09-10] 崩溃残留的进程组跨进程回收目前仅在 Unix 实现；Windows 依赖 Job Object 与句柄销毁，不读取 receipt 回收。 — 平台差异，待后续补齐。
 - [2026-09-10] 端口改由子进程自绑定 `127.0.0.1:0` 后回报：Python sidecar 经 `INKNOTE_PORT_FILE` 写端口文件，llama-server 由 Host 从其自身日志解析实际端口。 — bundled sidecar 必须用本仓库新版 `sidecar/main.py` 重建，否则旧 sidecar 不写端口文件，Host 会等待上报超时；Phase 4 重建发布运行时需同步。
