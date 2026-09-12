@@ -723,6 +723,7 @@ class OrganismService:
             "mode": "organism",
             "implemented": True,
             "available": self._enabled,
+            "adapter": self._executor.schema().get("adapter") if self._executor else None,
             "lifecycle": self._lifecycle.value,
             "paused": self._paused,
             "policy_version": self.policy_version,

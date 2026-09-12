@@ -125,6 +125,11 @@ export function OrganismView({
             {t(LIFECYCLE_KEYS[lifecycle])}
           </span>
           <span className="rounded-full bg-surface/80 px-2.5 py-1 text-[10px] text-on-surface-variant/60">
+            {snapshot?.adapter === "organism-workspace"
+              ? t("autonomy.organism.adapter_workspace")
+              : t("autonomy.organism.adapter_lab")}
+          </span>
+          <span className="rounded-full bg-surface/80 px-2.5 py-1 text-[10px] text-on-surface-variant/60">
             {snapshot?.budget_enforced
               ? t("autonomy.organism.budget_enforced")
               : t("autonomy.organism.budget_unlimited")}

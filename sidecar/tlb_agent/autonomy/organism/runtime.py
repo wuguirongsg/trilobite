@@ -16,11 +16,15 @@ _service: OrganismService | None = None
 _service_lock = threading.Lock()
 
 
-def default_organism_dir() -> Path:
+def _organism_root() -> Path:
     settings = AgentSettings()
     if not settings.tlb_app_data_dir:
         raise RuntimeError("organism persistence requires TLB_APP_DATA_DIR")
-    return Path(settings.tlb_app_data_dir) / "trilobite-autonomy" / "organism" / "default"
+    return Path(settings.tlb_app_data_dir) / "trilobite-autonomy" / "organism"
+
+
+def default_organism_dir() -> Path:
+    return _organism_root() / "default"
 
 
 def build_lab_service(data_dir: Path, *, seed: int = 0) -> OrganismService:
@@ -36,13 +40,50 @@ def build_lab_service(data_dir: Path, *, seed: int = 0) -> OrganismService:
     )
 
 
+def build_workspace_service(
+    data_dir: Path,
+    workspace_root: Path,
+    *,
+    seed: int = 0,
+    planner=None,
+) -> OrganismService:
+    from .adapters.workspace import WorkspaceExecutor
+    from .explorer import LlmInvestigationPlanner
+
+    if not dependencies_available():
+        return OrganismService(data_dir, executor=None, enabled=False)
+    executor = WorkspaceExecutor(
+        Path(workspace_root), planner=planner or LlmInvestigationPlanner()
+    )
+    return OrganismService(
+        data_dir,
+        executor=executor,
+        policy=SnnDecisionPolicy(seed=seed),
+        enabled=False,
+    )
+
+
+def _workspace_root() -> Path | None:
+    configured = AgentSettings().tlb_vault_path
+    if not configured:
+        return None
+    root = Path(configured)
+    return root if root.is_dir() else None
+
+
 def get_organism_service() -> OrganismService:
     global _service
     if _service is not None:
         return _service
     with _service_lock:
         if _service is None:
-            _service = build_lab_service(default_organism_dir())
+            workspace_root = _workspace_root()
+            if workspace_root is not None:
+                _service = build_workspace_service(
+                    _organism_root() / "workspace", workspace_root
+                )
+            else:
+                _service = build_lab_service(default_organism_dir())
     return _service
 
 

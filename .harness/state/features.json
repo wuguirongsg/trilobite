@@ -469,7 +469,7 @@
       "description": "真实工作区端到端：UI 启用后无聊天、无手动 run 由 SNN 发起合法探索，至少一条源自真实工作区且证据可打开的 episode",
       "acceptance": "展示对象选择/实际取样/问题或未决结果/反馈记录/后续决定；非固定 pipeline 回放；真实模式仅验收参与与可追溯，不声称学习",
       "depends_on": ["feat-organism-workspace-explorer", "feat-organism-process-ui"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-organism-restart-recovery",

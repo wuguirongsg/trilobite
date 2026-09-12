@@ -564,6 +564,8 @@
       "resume": "恢复",
       "budget_enforced": "预算已启用",
       "budget_unlimited": "未限制（MVP）",
+      "adapter_workspace": "真实工作区",
+      "adapter_lab": "探索实验室",
       "decisions": "决策",
       "completed": "已完成",
       "objects": "对象",

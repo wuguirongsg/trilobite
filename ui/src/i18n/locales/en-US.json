@@ -564,6 +564,8 @@
       "resume": "Resume",
       "budget_enforced": "Budget enforced",
       "budget_unlimited": "Unlimited (MVP)",
+      "adapter_workspace": "Real workspace",
+      "adapter_lab": "Exploration lab",
       "decisions": "Decisions",
       "completed": "Completed",
       "objects": "Objects",

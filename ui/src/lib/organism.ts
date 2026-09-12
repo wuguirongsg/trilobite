@@ -85,6 +85,7 @@ export interface OrganismSnapshot {
   mode: string;
   implemented: boolean;
   available: boolean;
+  adapter?: string | null;
   lifecycle: OrganismLifecycle;
   paused: boolean;
   policy_version: string;
