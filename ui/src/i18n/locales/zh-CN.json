@@ -586,12 +586,20 @@
         "disabled": "已停止",
         "timeout": "调用超时",
         "failed": "执行失败",
-        "cancelled": "已取消"
+        "cancelled": "已取消",
+        "inconclusive": "无法形成可检验问题",
+        "discovery": "形成发现"
       },
       "interest": "兴趣变化",
       "insufficient": "样本不足",
       "discoveries": "发现卡片",
       "no_discoveries": "尚无发现",
+      "discovery_status": {
+        "pending": "待验证",
+        "verified": "已支持",
+        "refuted": "已否定"
+      },
+      "discovery_evidence": "证据 {{evidence}} · 反证 {{counter}}",
       "learning": "学习证据",
       "learning_note": "概率变化只说明这次反馈改变了分布，不代表下一次一定这样选；长期能力仍需固定评测。",
       "lab": "探索实验室",

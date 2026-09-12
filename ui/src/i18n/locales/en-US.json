@@ -586,12 +586,20 @@
         "disabled": "Stopped",
         "timeout": "Call timed out",
         "failed": "Execution failed",
-        "cancelled": "Cancelled"
+        "cancelled": "Cancelled",
+        "inconclusive": "No checkable question",
+        "discovery": "Discovery formed"
       },
       "interest": "Interest shifts",
       "insufficient": "Insufficient samples",
       "discoveries": "Discovery cards",
       "no_discoveries": "No discoveries yet",
+      "discovery_status": {
+        "pending": "Pending",
+        "verified": "Supported",
+        "refuted": "Refuted"
+      },
+      "discovery_evidence": "Evidence {{evidence}} · counter {{counter}}",
       "learning": "Learning evidence",
       "learning_note": "A probability shift only means this feedback changed the distribution, not that the next choice is fixed; long-term ability still needs a fixed evaluation.",
       "lab": "Exploration lab",

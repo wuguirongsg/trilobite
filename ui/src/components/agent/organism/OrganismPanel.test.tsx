@@ -52,6 +52,7 @@ function snapshot(overrides: Partial<OrganismSnapshot> = {}): OrganismSnapshot {
     ],
     last_impulse: null,
     last_outcome: null,
+    discoveries: [],
     timeline: [
       { at: 1_700_000_000, kind: "selected", summary: "selected sample", clock: 1 },
       { at: 1_700_000_001, kind: "observed", summary: "obs-1", clock: 2 },
@@ -106,5 +107,29 @@ describe("OrganismView", () => {
     expect(html).toContain("缺少可探索对象");
     expect(html).toContain("启用探索");
     expect(html).toContain("还没有探索过程");
+  });
+
+  it("renders discovery cards with evidence counts", () => {
+    useI18n.setState({ locale: "zh-CN" });
+
+    const html = render(
+      snapshot({
+        discoveries: [
+          {
+            id: "d1",
+            question: "两处路径描述是否对应不同模式？",
+            status: "pending",
+            evidence_refs: ["docs/a.md", "docs/b.md"],
+            counterevidence_refs: [],
+            supersedes: null,
+            created_at: 1_700_000_000,
+          },
+        ],
+      }),
+    );
+
+    expect(html).toContain("两处路径描述是否对应不同模式？");
+    expect(html).toContain("待验证");
+    expect(html).toContain("docs/a.md");
   });
 });

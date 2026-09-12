@@ -43,6 +43,14 @@ const TIMELINE_KEYS: Record<string, I18nKey> = {
   timeout: "autonomy.organism.timeline.timeout",
   failed: "autonomy.organism.timeline.failed",
   cancelled: "autonomy.organism.timeline.cancelled",
+  inconclusive: "autonomy.organism.timeline.inconclusive",
+  discovery: "autonomy.organism.timeline.discovery",
+};
+
+const DISCOVERY_STATUS_KEYS: Record<string, I18nKey> = {
+  pending: "autonomy.organism.discovery_status.pending",
+  verified: "autonomy.organism.discovery_status.verified",
+  refuted: "autonomy.organism.discovery_status.refuted",
 };
 
 function formatTime(timestamp: number | null | undefined, empty: string): string {
@@ -275,9 +283,46 @@ export function OrganismView({
         <div className="mb-2 flex items-center gap-1.5 text-2xs font-semibold uppercase tracking-wider text-on-surface-variant/55">
           <Lightbulb size={13} /> {t("autonomy.organism.discoveries")}
         </div>
-        <div className="rounded-lg border border-dashed border-outline-variant/30 px-3 py-4 text-center text-[11px] text-on-surface-variant/45">
-          {t("autonomy.organism.no_discoveries")}
-        </div>
+        {(snapshot?.discoveries?.length ?? 0) === 0 ? (
+          <div className="rounded-lg border border-dashed border-outline-variant/30 px-3 py-4 text-center text-[11px] text-on-surface-variant/45">
+            {t("autonomy.organism.no_discoveries")}
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {snapshot!.discoveries!.map((discovery) => (
+              <article
+                key={discovery.id}
+                className="rounded-lg border border-outline-variant/20 bg-surface-container-low px-2.5 py-2"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <p className="text-[11px] leading-snug text-on-surface-variant/85">
+                    {discovery.question}
+                  </p>
+                  <span className="shrink-0 rounded bg-secondary/10 px-1.5 py-0.5 text-[9px] uppercase text-secondary">
+                    {t(
+                      DISCOVERY_STATUS_KEYS[discovery.status] ??
+                        "autonomy.organism.discovery_status.pending",
+                    )}
+                  </span>
+                </div>
+                <div className="mt-1 text-[9px] text-on-surface-variant/45">
+                  {t("autonomy.organism.discovery_evidence", {
+                    evidence: discovery.evidence_refs.length,
+                    counter: discovery.counterevidence_refs.length,
+                  })}
+                </div>
+                {discovery.evidence_refs[0] && (
+                  <div
+                    className="mt-0.5 truncate font-mono text-[9px] text-on-surface-variant/35"
+                    title={discovery.evidence_refs.join(", ")}
+                  >
+                    {discovery.evidence_refs[0]}
+                  </div>
+                )}
+              </article>
+            ))}
+          </div>
+        )}
       </section>
 
       <section className="rounded-xl border border-outline-variant/20 bg-surface p-3">

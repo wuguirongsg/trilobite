@@ -259,3 +259,51 @@ def test_summarize_observation_is_readable() -> None:
     assert "value=0.5" in summary
     assert _summarize_observation("") == "probe returned no content"
     assert _summarize_observation("not json") == "not json"
+
+
+def test_investigate_outcome_records_discovery(tmp_path) -> None:
+    service = _service(tmp_path, FakeExecutor())
+    impulse = service.next_decision()
+    assert impulse is not None
+
+    service.complete_probe(
+        ProbeOutcome(
+            episode_id=impulse["episode_id"],
+            observation_after='{"question":"Do the two paths differ?","source_ref":"README.md"}',
+            tool_receipt={
+                "question": "Do the two paths differ?",
+                "evidence_refs": ["docs/a.md", "docs/b.md"],
+                "status": "pending",
+                "verification": "unverified",
+            },
+        )
+    )
+
+    discoveries = service._store.list_discoveries()
+    assert discoveries[0].question == "Do the two paths differ?"
+    assert discoveries[0].evidence_refs == ("docs/a.md", "docs/b.md")
+    assert discoveries[0].status.value == "pending"
+    assert service.snapshot()["discoveries"]
+
+
+def test_refuted_discovery_keeps_counterevidence(tmp_path) -> None:
+    service = _service(tmp_path, FakeExecutor())
+    impulse = service.next_decision()
+    assert impulse is not None
+
+    service.complete_probe(
+        ProbeOutcome(
+            episode_id=impulse["episode_id"],
+            observation_after="{}",
+            tool_receipt={
+                "question": "Is the doc out of date?",
+                "evidence_refs": ["docs/a.md"],
+                "counterevidence_refs": ["docs/b.md"],
+                "status": "refuted",
+            },
+        )
+    )
+
+    discovery = service._store.list_discoveries()[0]
+    assert discovery.status.value == "refuted"
+    assert discovery.counterevidence_refs == ("docs/b.md",)

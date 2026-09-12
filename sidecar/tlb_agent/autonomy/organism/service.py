@@ -30,6 +30,8 @@ from .models import (
     ActionKind,
     BudgetPolicy,
     Decision,
+    Discovery,
+    DiscoveryStatus,
     Episode,
     EpisodeStatus,
     ExplorationImpulse,
@@ -370,6 +372,7 @@ class OrganismService:
     def complete_probe(self, outcome: ProbeOutcome) -> dict[str, Any]:
         with self._lock:
             self._settle(outcome, self._clock())
+            self._refresh_snapshot(self._clock())
             return copy.deepcopy(self._snapshot)
 
     def snapshot(self) -> dict[str, Any]:
@@ -552,6 +555,7 @@ class OrganismService:
                 created_at=time.time(),
             )
         )
+        self._record_discovery(episode, outcome)
 
         if self._paused:
             self._store.update_episode_status(
@@ -610,6 +614,37 @@ class OrganismService:
         self._in_flight = None
         self._lifecycle = OrganismLifecycle.OBSERVING
         self._next_decision_at = now + self.decision_interval
+
+    def _record_discovery(self, episode: Episode, outcome: ProbeOutcome) -> None:
+        receipt = outcome.tool_receipt or {}
+        question = str(receipt.get("question") or "").strip()
+        if not question:
+            return
+        raw_status = str(receipt.get("status") or "pending")
+        try:
+            status = DiscoveryStatus(raw_status)
+        except ValueError:
+            status = DiscoveryStatus.PENDING
+        evidence = tuple(
+            str(ref) for ref in receipt.get("evidence_refs", []) if str(ref)
+        )
+        counterevidence = tuple(
+            str(ref) for ref in receipt.get("counterevidence_refs", []) if str(ref)
+        )
+        self._store.insert_discovery(
+            Discovery(
+                question=question,
+                status=status,
+                evidence_refs=evidence,
+                counterevidence_refs=counterevidence,
+            )
+        )
+        self._record_timeline(
+            "discovery",
+            question[:200],
+            episode_id=episode.id,
+            frontier_id=episode.frontier_id,
+        )
 
     # --- worker thread ---------------------------------------------------
 
@@ -702,6 +737,9 @@ class OrganismService:
                 "in_flight": self._in_flight,
             },
             "frontiers": frontiers,
+            "discoveries": [
+                item.as_dict() for item in self._store.list_discoveries(limit=20)
+            ],
             "last_impulse": self._last_impulse,
             "last_outcome": self._last_outcome,
             "timeline": list(self._timeline),

@@ -69,6 +69,18 @@ export interface OrganismTimelineEntry {
   origin?: string;
 }
 
+export type OrganismDiscoveryStatus = "pending" | "verified" | "refuted";
+
+export interface OrganismDiscovery {
+  id: string;
+  question: string;
+  status: OrganismDiscoveryStatus;
+  evidence_refs: string[];
+  counterevidence_refs: string[];
+  supersedes: string | null;
+  created_at: number;
+}
+
 export interface OrganismSnapshot {
   mode: string;
   implemented: boolean;
@@ -83,6 +95,7 @@ export interface OrganismSnapshot {
   decisions: number;
   episodes: { total: number; completed: number; in_flight: string | null };
   frontiers: OrganismFrontier[];
+  discoveries?: OrganismDiscovery[];
   last_impulse: OrganismImpulse | null;
   last_outcome: OrganismOutcomeSummary | null;
   timeline: OrganismTimelineEntry[];

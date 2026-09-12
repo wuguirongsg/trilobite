@@ -108,6 +108,23 @@ def test_llm_claims_do_not_score() -> None:
     assert measurement.lp == 0.0
 
 
+def test_unverified_or_refuted_proposition_does_not_score() -> None:
+    evaluator = FrontierEvaluator(n_features=2)
+    record = EvidenceRecord(
+        frontier_id="f1",
+        content_version="v1",
+        key="s0",
+        source="fact",
+        verified=False,
+        question_id="q1",
+        evidence_hash="h1",
+    )
+
+    measurement = evaluator.measure(episode_id="e1", records=[record])
+
+    assert measurement.v == 0.0
+
+
 def test_verified_proposition_scores_once() -> None:
     evaluator = FrontierEvaluator(n_features=2)
     record = EvidenceRecord(

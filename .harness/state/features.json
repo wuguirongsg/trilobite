@@ -462,7 +462,7 @@
       "description": "发现卡：question、支持/反对证据、verified/pending/refuted、下次可观察条件、supersedes",
       "acceptance": "每条发现可追溯到证据引用；反证被保存；被否定发现不产生正 V；语义命题未经程序校验标 unverified",
       "depends_on": ["feat-organism-workspace-explorer", "feat-organism-predictor-evaluator"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-organism-workspace-e2e",
