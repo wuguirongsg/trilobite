@@ -188,6 +188,21 @@ class SnnPolicy:
             return "saturated"
         return "ok"
 
+    def reset_readout_slot(self, slot: int) -> None:
+        """Reset a slot's 4 readout rows and the short-term neural state.
+
+        Called on slot rotation so a new object cannot inherit the previous
+        object's learned preference (section 5). The global reservoir is
+        cleared; V1 accepts losing short-term memory on rotation.
+        """
+        start = int(slot) * N_ACTIONS
+        end = start + N_ACTIONS
+        self.w_out[start:end] = 0.0
+        self.b_out[start:end] = 0.0
+        self.mem.zero_()
+        self.spk.zero_()
+        self.rate.zero_()
+
     # --- serialisation ---------------------------------------------------
 
     def readout_rate_bytes(self) -> bytes:

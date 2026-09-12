@@ -496,6 +496,9 @@ class OrganismService:
         self._episodes_total += 1
         self._in_flight = episode.id
         self._last_impulse = impulse.as_dict()
+        note_sampled = getattr(self._policy, "note_sampled", None)
+        if callable(note_sampled):
+            note_sampled(choice.frontier_id, now)
         self._record_timeline(
             "selected",
             f"selected {choice.action.value} on {choice.frontier_id}",

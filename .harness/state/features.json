@@ -427,7 +427,7 @@
       "description": "真实工作区白名单扫描（≤200 文件、单文件 256KiB、排除凭据/隐藏/构建产物）+ FrontierPool 128 / 8 槽 + slot_epoch 轮换与理由记录",
       "acceptance": "只纳入白名单文本；episode 未结束不换槽；轮换重置对应读出与短时状态但保留旧对象统计；空池不制造疑惑并显示缺少可探索对象",
       "depends_on": ["feat-organism-action-space"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-organism-readout-learning",

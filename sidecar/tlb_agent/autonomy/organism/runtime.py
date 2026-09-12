@@ -8,7 +8,9 @@ from pathlib import Path
 from tlb_agent.core.settings import AgentSettings
 
 from .adapters.lab import LabEnvironment, LabExecutor
+from .policy import dependencies_available
 from .service import OrganismService
+from .snn_policy import SnnDecisionPolicy
 
 _service: OrganismService | None = None
 _service_lock = threading.Lock()
@@ -22,9 +24,14 @@ def default_organism_dir() -> Path:
 
 
 def build_lab_service(data_dir: Path, *, seed: int = 0) -> OrganismService:
+    executor = LabExecutor(LabEnvironment(seed=seed))
+    if not dependencies_available():
+        # Missing SNN dependencies means unavailable, never a rule-based fake.
+        return OrganismService(data_dir, executor=None, enabled=False)
     return OrganismService(
         data_dir,
-        executor=LabExecutor(LabEnvironment(seed=seed)),
+        executor=executor,
+        policy=SnnDecisionPolicy(seed=seed),
         enabled=False,
     )
 
