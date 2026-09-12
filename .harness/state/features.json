@@ -455,7 +455,7 @@
       "description": "真实模式基础工具 read_scoped_text/query_scoped_events/compare_structured_values/follow_scoped_reference；INVESTIGATE 经 get_llm() 固定 planner 契约，至多 3 步",
       "acceptance": "只读、受限、不执行任意 shell；planner 无可执行问题记 inconclusive 并结束；LLM 不能改写 SNN 选定的领地/对象；取样足够时可不调用 LLM",
       "depends_on": ["feat-organism-frontier-scan"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-organism-discoveries",

@@ -108,6 +108,7 @@ class ProbeOutcome:
     evidence_hash: str = ""
     tool_receipt: dict[str, Any] = field(default_factory=dict)
     timed_out: bool = False
+    inconclusive: bool = False
     error: str = ""
 
     def as_dict(self) -> dict[str, Any]:
@@ -117,6 +118,7 @@ class ProbeOutcome:
             "observation_after": self.observation_after,
             "evidence_hash": self.evidence_hash,
             "timed_out": self.timed_out,
+            "inconclusive": self.inconclusive,
             "error": self.error,
         }
 
@@ -569,6 +571,19 @@ class OrganismService:
                 "timeout",
                 "probe exceeded its liveness timeout",
                 episode_id=outcome.episode_id,
+            )
+        elif outcome.inconclusive:
+            self._store.update_episode_status(
+                outcome.episode_id, EpisodeStatus.COMPLETED, finished_at=now
+            )
+            self._completed_total += 1
+            self._record_timeline(
+                "inconclusive",
+                _summarize_observation(outcome.observation_after)
+                or "no executable question",
+                episode_id=outcome.episode_id,
+                action=episode.action.value,
+                frontier_id=episode.frontier_id,
             )
         elif outcome.error:
             self._store.update_episode_status(

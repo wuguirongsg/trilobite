@@ -1,0 +1,156 @@
+from __future__ import annotations
+
+import json
+
+from tlb_agent.autonomy.organism.adapters.workspace import WorkspaceExecutor
+from tlb_agent.autonomy.organism.explorer import (
+    InvestigationPlan,
+    parse_plan,
+)
+from tlb_agent.autonomy.organism.models import (
+    ActionKind,
+    Decision,
+    ExplorationImpulse,
+)
+from tlb_agent.autonomy.organism.frontiers import WorkspaceScanner
+
+
+class FakePlanner:
+    def __init__(self, plan: InvestigationPlan | None) -> None:
+        self.plan_value = plan
+        self.calls = 0
+
+    def plan(self, *, object_ref, excerpt, evidence_refs=(), open_questions=()):
+        self.calls += 1
+        return self.plan_value
+
+
+def _workspace(tmp_path):
+    root = tmp_path / "ws"
+    (root / "docs").mkdir(parents=True)
+    (root / "README.md").write_text("# Readme\nline two\n", encoding="utf-8")
+    (root / "docs" / "a.md").write_text("alpha\nbeta\n", encoding="utf-8")
+    (root / "docs" / "b.md").write_text("alpha\ngamma\n", encoding="utf-8")
+    (root / "secret.md").write_text("token=abc", encoding="utf-8")
+    (root / "pic.png").write_bytes(b"\x89PNG")
+    return root
+
+
+def _impulse(frontier_id: str, action: ActionKind) -> ExplorationImpulse:
+    return ExplorationImpulse(
+        episode_id="ep1",
+        frontier_id=frontier_id,
+        slot_epoch=0,
+        action_kind=action,
+    )
+
+
+def _decision() -> Decision:
+    return Decision(seq=0)
+
+
+def test_read_scoped_text_returns_excerpt_and_hash(tmp_path) -> None:
+    executor = WorkspaceExecutor(_workspace(tmp_path))
+
+    read = executor.read_scoped_text("docs/a.md")
+
+    assert read["availability"] == "ok"
+    assert "alpha" in read["content"]
+    assert read["evidence_hash"]
+    assert read["line_count"] >= 2
+
+
+def test_read_scoped_text_denies_escape_and_secrets(tmp_path) -> None:
+    executor = WorkspaceExecutor(_workspace(tmp_path))
+
+    assert executor.read_scoped_text("../outside.md")["availability"] == "denied"
+    assert executor.read_scoped_text("/etc/passwd")["availability"] == "denied"
+    assert executor.read_scoped_text("secret.md")["availability"] == "denied"
+    assert executor.read_scoped_text("pic.png")["availability"] == "denied"
+
+
+def test_sample_does_not_call_planner(tmp_path) -> None:
+    planner = FakePlanner(None)
+    executor = WorkspaceExecutor(_workspace(tmp_path), planner=planner)
+    frontiers = executor.initial_frontiers()
+    target = next(item for item in frontiers if item.source_ref == "README.md")
+
+    outcome = executor.execute(
+        _impulse(target.id, ActionKind.SAMPLE), _decision()
+    )
+
+    assert outcome.inconclusive is False
+    assert planner.calls == 0
+    payload = json.loads(outcome.observation_after)
+    assert payload["source_ref"] == "README.md"
+
+
+def test_investigate_uses_planner_but_keeps_selected_object(tmp_path) -> None:
+    plan = InvestigationPlan(
+        question="Do the two paths describe different modes?",
+        prediction="They differ",
+        probe_steps=("docs/a.md", "docs/b.md"),
+    )
+    planner = FakePlanner(plan)
+    executor = WorkspaceExecutor(_workspace(tmp_path), planner=planner)
+    frontiers = executor.initial_frontiers()
+    target = next(item for item in frontiers if item.source_ref == "README.md")
+
+    outcome = executor.execute(
+        _impulse(target.id, ActionKind.INVESTIGATE), _decision()
+    )
+
+    assert outcome.inconclusive is False
+    payload = json.loads(outcome.observation_after)
+    assert payload["source_ref"] == "README.md"
+    assert payload["question"] == plan.question
+    assert outcome.tool_receipt["verification"] == "unverified"
+    assert outcome.tool_receipt["evidence_refs"] == ["docs/a.md", "docs/b.md"]
+
+
+def test_investigate_is_inconclusive_without_executable_steps(tmp_path) -> None:
+    executor = WorkspaceExecutor(_workspace(tmp_path), planner=FakePlanner(None))
+    frontiers = executor.initial_frontiers()
+    target = frontiers[0]
+
+    outcome = executor.execute(
+        _impulse(target.id, ActionKind.INVESTIGATE), _decision()
+    )
+
+    assert outcome.inconclusive is True
+
+
+def test_investigate_cannot_escape_scope(tmp_path) -> None:
+    plan = InvestigationPlan(
+        question="Leak?",
+        prediction="",
+        probe_steps=("../etc/passwd", "secret.md"),
+    )
+    executor = WorkspaceExecutor(_workspace(tmp_path), planner=FakePlanner(plan))
+    target = executor.initial_frontiers()[0]
+
+    outcome = executor.execute(
+        _impulse(target.id, ActionKind.INVESTIGATE), _decision()
+    )
+
+    assert outcome.inconclusive is True
+
+
+def test_compare_reports_differences(tmp_path) -> None:
+    executor = WorkspaceExecutor(_workspace(tmp_path))
+
+    comparison = executor.compare_structured_values("docs/a.md", "docs/b.md")
+
+    assert comparison["availability"] == "ok"
+    assert comparison["same_lines"] >= 1
+    assert comparison["different_lines"] >= 2
+
+
+def test_parse_plan_rejects_empty_or_malformed() -> None:
+    assert parse_plan("not json") is None
+    assert parse_plan('{"question":"q","probe_steps":[]}') is None
+    plan = parse_plan(
+        'noise {"question":"q","prediction":"p","probe_steps":["a.md","b.md","c.md","d.md"]} tail'
+    )
+    assert plan is not None
+    assert plan.probe_steps == ("a.md", "b.md", "c.md")
