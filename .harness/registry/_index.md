@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-12 10:54] DECISION 直觉中心采用可插拔 ReflexCore；SNN 先做影子推理并与规则、常规时序模型同集评测，不直接控制高风险动作 → decisions/2026-09-12-snn-intuition-center-reassessment.md
+
 [2026-09-11 21:41] FIX 受管模式把历史遗留的“随包源码根=仓库”项目路径迁移为 `<数据根>/self`（`migrate_legacy_source_project`）；`~/.trilobite` 的 trilobite 项目已自愈为 `~/.trilobite/self`；配置已复制到 `~/.trilobite-dev`
 
 [2026-09-11 16:12] DONE 数据根策略：正式 app 用 `~/.trilobite`、开发用 `~/.trilobite-dev`（按 debug/release 自动区分）；`.app` launcher 默认改 `~/.trilobite`；清理 `.trilobite-app/-snapshot/-source` 测试残留；重装 /Applications 并刷新 LaunchServices
