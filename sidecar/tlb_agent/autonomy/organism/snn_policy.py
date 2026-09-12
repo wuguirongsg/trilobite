@@ -70,6 +70,11 @@ class SnnDecisionPolicy:
             "probabilities": result.probabilities,
         }
         target = self.space.decode(result.index, self._slots)
+        if target.slot is not None:
+            start = target.slot * 16
+            self._last["slot_vector"] = list(features[start : start + 16])
+        else:
+            self._last["slot_vector"] = [0.0] * 16
         if target.is_wait:
             return PolicyChoice(
                 frontier_id="", action=ActionKind.WAIT, origin=TriggerOrigin.SNN

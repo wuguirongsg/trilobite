@@ -17,6 +17,7 @@ import hashlib
 import json
 import logging
 import queue
+import struct
 import threading
 import time
 from collections import deque
@@ -25,6 +26,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
+from .evaluator import EvidenceRecord, MeasurementEngine
+from .learning import ReadoutLearner
 from .models import (
     POLICY_VERSION,
     ActionKind,
@@ -140,6 +143,29 @@ def _hash_payload(payload: str) -> str:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
+def _floats_to_bytes(values) -> bytes:
+    data = [float(value) for value in values]
+    return struct.pack(f"<{len(data)}f", *data) if data else b""
+
+
+def _evidence_target(outcome: ProbeOutcome) -> float:
+    """Measurable outcome for the live predictor; adapter-aware and factual."""
+    try:
+        payload = json.loads(outcome.observation_after or "{}")
+    except (TypeError, ValueError):
+        payload = {}
+    if not isinstance(payload, dict):
+        return 1.0
+    value = payload.get("value")
+    if isinstance(value, (int, float)):
+        return float(value)
+    if payload.get("changed") is True:
+        return 1.0
+    if payload.get("question") or payload.get("evidence"):
+        return 1.0
+    return 1.0 if payload.get("availability") == "ok" else 0.0
+
+
 def _summarize_observation(payload: str) -> str:
     """Human-readable one-liner for the process timeline."""
     if not payload:
@@ -241,6 +267,17 @@ class OrganismService:
         if self._paused and self._enabled:
             self._lifecycle = OrganismLifecycle.PAUSED
         self._scope = _load_scope(self._store.get_meta("scope"))
+        adapter = (
+            (executor.schema() or {}).get("adapter") if executor is not None else None
+        )
+        self._engine = MeasurementEngine(
+            kind="binary" if adapter == "organism-workspace" else "continuous",
+            n_features=16,
+        )
+        self._learner = ReadoutLearner()
+        self._last_measurement: dict[str, Any] | None = None
+        self._learn_target = self._resolve_learn_target()
+        self._last_decision_context: dict[str, Any] | None = None
         self._in_flight: str | None = None
         self._decision_seq = 0
         self._next_decision_at = 0.0
@@ -491,18 +528,29 @@ class OrganismService:
             started_at=now,
         )
         self._store.insert_episode(episode)
+        context = None
+        last_decision = getattr(self._policy, "last_decision", None)
+        if callable(last_decision):
+            context = last_decision()
+        self._last_decision_context = context
         decision = Decision(
             seq=self._decision_seq,
             input_snapshot=b"",
             neural_state_ref="",
-            readout_r=b"",
+            readout_r=(
+                _floats_to_bytes(context.get("rate", ())) if context else b""
+            ),
             slot_mapping={choice.frontier_id: choice.slot_epoch},
-            mask=(),
-            probabilities=(),
-            sampled_action=0,
+            mask=tuple(bool(value) for value in context.get("mask", ())) if context else (),
+            probabilities=(
+                tuple(float(value) for value in context.get("probabilities", ()))
+                if context
+                else ()
+            ),
+            sampled_action=int(context.get("index", 0)) if context else 0,
             rng_state="",
             eligibility=b"",
-            baseline=0.0,
+            baseline=float(self._learner.baseline),
             policy_version=self.policy_version,
         )
         self._store.insert_decision(decision)
@@ -610,6 +658,9 @@ class OrganismService:
                 frontier_id=episode.frontier_id,
             )
 
+        if not self._paused and not outcome.timed_out and not outcome.error:
+            self._learn(episode, outcome)
+
         self._last_outcome = outcome.as_dict()
         self._in_flight = None
         self._lifecycle = OrganismLifecycle.OBSERVING
@@ -631,6 +682,16 @@ class OrganismService:
         counterevidence = tuple(
             str(ref) for ref in receipt.get("counterevidence_refs", []) if str(ref)
         )
+        existing = next(
+            (
+                item
+                for item in self._store.list_discoveries(limit=200)
+                if item.question == question
+            ),
+            None,
+        )
+        if existing is not None:
+            return
         self._store.insert_discovery(
             Discovery(
                 question=question,
@@ -645,6 +706,71 @@ class OrganismService:
             episode_id=episode.id,
             frontier_id=episode.frontier_id,
         )
+
+    def _resolve_learn_target(self):
+        inner = getattr(self._policy, "policy", None)
+        if inner is not None and hasattr(inner, "w_out"):
+            return inner
+        if hasattr(self._policy, "w_out"):
+            return self._policy
+        return None
+
+    def _learn(self, episode: Episode, outcome: ProbeOutcome) -> None:
+        """Compute measurement and apply one readout update for this episode."""
+        frontier = self._store.get_frontier(episode.frontier_id)
+        version = frontier.content_version if frontier else "v1"
+        context = self._last_decision_context or {}
+        features = tuple(context.get("slot_vector", ())) or tuple([0.0] * 16)
+        receipt = outcome.tool_receipt or {}
+        question = str(receipt.get("question") or "").strip()
+        record = EvidenceRecord(
+            frontier_id=episode.frontier_id,
+            content_version=version,
+            key=outcome.evidence_hash or episode.id,
+            features=features,
+            target=_evidence_target(outcome),
+            source="fact",
+            verified=str(receipt.get("status") or "") == "verified",
+            question_id=(
+                hashlib.sha256(question.encode("utf-8")).hexdigest()[:12]
+                if question
+                else ""
+            ),
+            evidence_hash=outcome.evidence_hash,
+            observed_at=time.time(),
+        )
+        self._engine.observe(record)
+        try:
+            measurement = self._engine.measure(
+                episode_id=episode.id,
+                frontier_id=episode.frontier_id,
+                records=[record],
+                cost=0.0,
+            )
+        except Exception:  # noqa: BLE001 - measurement must not stop the loop
+            logger.exception("organism measurement failed")
+            return
+        self._store.insert_measurement(measurement)
+        self._last_measurement = measurement.as_dict()
+        if self._learn_target is None or not context:
+            return
+        update = self._learner.settle(
+            episode_id=episode.id,
+            policy=self._learn_target,
+            rate=context.get("rate", ()),
+            mask=context.get("mask", ()),
+            sampled_action=int(context.get("index", 0)),
+            reward=measurement.reward,
+        )
+        if update is not None:
+            self._store.insert_update(update)
+            self._record_timeline(
+                "learning",
+                f"reward={measurement.reward:.3f} baseline={self._learner.baseline:.3f}",
+                episode_id=episode.id,
+                action=episode.action.value,
+                frontier_id=episode.frontier_id,
+            )
 
     # --- worker thread ---------------------------------------------------
 
@@ -741,6 +867,11 @@ class OrganismService:
             "discoveries": [
                 item.as_dict() for item in self._store.list_discoveries(limit=20)
             ],
+            "learning": {
+                "baseline": round(self._learner.baseline, 6),
+                "updates": self._learner.updates,
+                "last_measurement": self._last_measurement,
+            },
             "last_impulse": self._last_impulse,
             "last_outcome": self._last_outcome,
             "timeline": list(self._timeline),

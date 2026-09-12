@@ -81,6 +81,26 @@ export interface OrganismDiscovery {
   created_at: number;
 }
 
+export interface OrganismMeasurement {
+  episode_id: string;
+  schema_version: number;
+  lp: number;
+  v: number;
+  n: number;
+  c: number;
+  d: number;
+  validation_set_id: string;
+  reward: number;
+  availability: "ok" | "insufficient_data" | "unavailable";
+  confidence: number;
+}
+
+export interface OrganismLearning {
+  baseline: number;
+  updates: number;
+  last_measurement: OrganismMeasurement | null;
+}
+
 export interface OrganismSnapshot {
   mode: string;
   implemented: boolean;
@@ -97,6 +117,7 @@ export interface OrganismSnapshot {
   episodes: { total: number; completed: number; in_flight: string | null };
   frontiers: OrganismFrontier[];
   discoveries?: OrganismDiscovery[];
+  learning?: OrganismLearning;
   last_impulse: OrganismImpulse | null;
   last_outcome: OrganismOutcomeSummary | null;
   timeline: OrganismTimelineEntry[];

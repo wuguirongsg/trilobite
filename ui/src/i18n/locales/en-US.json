@@ -590,7 +590,8 @@
         "failed": "Execution failed",
         "cancelled": "Cancelled",
         "inconclusive": "No checkable question",
-        "discovery": "Discovery formed"
+        "discovery": "Discovery formed",
+        "learning": "Readout update"
       },
       "interest": "Interest shifts",
       "insufficient": "Insufficient samples",
@@ -604,6 +605,8 @@
       "discovery_evidence": "Evidence {{evidence}} · counter {{counter}}",
       "learning": "Learning evidence",
       "learning_note": "A probability shift only means this feedback changed the distribution, not that the next choice is fixed; long-term ability still needs a fixed evaluation.",
+      "learning_last": "Last reward {{reward}} · LP {{lp}} · V {{v}}",
+      "learning_avail": "Measurement {{state}} · {{updates}} updates · baseline {{baseline}}",
       "lab": "Exploration lab",
       "lab_hint": "Run repeated trials on deterministic anonymous objects without touching the real workspace.",
       "lab_seed": "Seed",

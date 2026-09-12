@@ -45,6 +45,7 @@ const TIMELINE_KEYS: Record<string, I18nKey> = {
   cancelled: "autonomy.organism.timeline.cancelled",
   inconclusive: "autonomy.organism.timeline.inconclusive",
   discovery: "autonomy.organism.timeline.discovery",
+  learning: "autonomy.organism.timeline.learning",
 };
 
 const DISCOVERY_STATUS_KEYS: Record<string, I18nKey> = {
@@ -334,9 +335,28 @@ export function OrganismView({
         <div className="mb-2 flex items-center gap-1.5 text-2xs font-semibold uppercase tracking-wider text-on-surface-variant/55">
           <Activity size={13} /> {t("autonomy.organism.learning")}
         </div>
-        <div className="rounded-lg border border-dashed border-outline-variant/30 px-3 py-4 text-center text-[11px] text-on-surface-variant/45">
-          {t("autonomy.organism.insufficient")}
-        </div>
+        {snapshot?.learning?.last_measurement ? (
+          <div className="space-y-1.5">
+            <div className="rounded-lg bg-surface-container-low px-2.5 py-2 text-[10px] text-on-surface-variant/70">
+              {t("autonomy.organism.learning_last", {
+                reward: snapshot.learning.last_measurement.reward,
+                lp: snapshot.learning.last_measurement.lp,
+                v: snapshot.learning.last_measurement.v,
+              })}
+            </div>
+            <div className="text-[10px] text-on-surface-variant/50">
+              {t("autonomy.organism.learning_avail", {
+                state: snapshot.learning.last_measurement.availability,
+                updates: snapshot.learning.updates,
+                baseline: snapshot.learning.baseline,
+              })}
+            </div>
+          </div>
+        ) : (
+          <div className="rounded-lg border border-dashed border-outline-variant/30 px-3 py-4 text-center text-[11px] text-on-surface-variant/45">
+            {t("autonomy.organism.insufficient")}
+          </div>
+        )}
         <p className="mt-2 text-[10px] leading-relaxed text-on-surface-variant/40">
           {t("autonomy.organism.learning_note")}
         </p>

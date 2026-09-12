@@ -590,7 +590,8 @@
         "failed": "执行失败",
         "cancelled": "已取消",
         "inconclusive": "无法形成可检验问题",
-        "discovery": "形成发现"
+        "discovery": "形成发现",
+        "learning": "读出更新"
       },
       "interest": "兴趣变化",
       "insufficient": "样本不足",
@@ -604,6 +605,8 @@
       "discovery_evidence": "证据 {{evidence}} · 反证 {{counter}}",
       "learning": "学习证据",
       "learning_note": "概率变化只说明这次反馈改变了分布，不代表下一次一定这样选；长期能力仍需固定评测。",
+      "learning_last": "最近奖励 {{reward}} · LP {{lp}} · V {{v}}",
+      "learning_avail": "测量 {{state}} · 已更新 {{updates}} 次 · baseline {{baseline}}",
       "lab": "探索实验室",
       "lab_hint": "在确定性匿名对象上重复试验，不触达真实工作区。",
       "lab_seed": "种子",

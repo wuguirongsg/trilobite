@@ -96,3 +96,34 @@ def test_real_workspace_e2e_produces_openable_evidence(tmp_path) -> None:
     payload = json.loads(probes[0].observation_after)
     assert payload.get("source_ref")
     assert (root / payload["source_ref"]).is_file()
+
+    # Learning is wired into the live loop: measurement + readout update exist.
+    completed = [
+        item
+        for item in service._store.list_episodes()
+        if item.status.value == "completed"
+    ]
+    measured = [
+        item
+        for item in completed
+        if service._store.get_measurement(item.id) is not None
+    ]
+    assert measured
+    assert any(
+        service._store.get_update(item.id) is not None for item in measured
+    )
+    assert service.snapshot()["learning"]["updates"] >= 1
+
+    # The same question is not recorded twice.
+    for _ in range(40):
+        impulse = service.next_decision()
+        if impulse is None:
+            continue
+        outcome = executor.execute(
+            _rebuild(impulse), Decision(seq=impulse["decision_seq"])
+        )
+        service.complete_probe(outcome)
+        if impulse["action_kind"] == ActionKind.INVESTIGATE.value:
+            break
+    questions = [item.question for item in service._store.list_discoveries()]
+    assert questions.count(plan.question) == 1
