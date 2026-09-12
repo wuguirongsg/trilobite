@@ -6,6 +6,8 @@
 
 ## 背景
 
+> 首版实施取舍更新：见 `docs/design/2026-09-12-organism-core-v1.md` 及 `2026-09-12-organism-v1-visible-exploration.md`。新提案先在Python以snntorch交付真实探索闭环，固定循环SNN+在线读出学习；Rust迁移和R-STDP不再是V1前置。下文保留为早期HabitCore选型背景。
+
 > 2026-09-12 用户再次澄清：将 SNN 定位为“熟悉情境→已注册技能”的习惯快捷方式仍然过窄，这些行为大多能由提示词、规则或工作流实现。真正目标是让 Agent 具有持续的内部动力、自发探索、自生成目标、允许试错并从真实后果中发展能力。本文的 HabitCore 仍可作为程序性记忆子系统，但不再被视为“灵性/直觉中心”的完整定义；后续决策须以 `docs/requirements/2026-09-12-intrinsic-agency-developmental-exploration.md` 为主需求重新设计。
 
 用户提出：大模型更像慢速“思考中心”，Trilobite 还需要一个持续在线、对感觉输入进行时序积累并触发反射动作的“直觉中心”，SNN 可能适合承担这一角色。

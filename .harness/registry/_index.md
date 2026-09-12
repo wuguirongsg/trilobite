@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-12 16:45] DECISION 首版可见SNN自驱探索：Python混合SNN策略，同版真实工作区+实验室；独立奖励测量、在线读出学习、可审计过程与闭环消融，详见设计实现规格 → decisions/2026-09-12-organism-v1-visible-exploration.md
+
 [2026-09-12 16:26] DISCOVER 用户纠正“习惯快捷方式”方向；主需求改为持续 OrganismCore，以内部驱动、世界预测、有预算试错和真实后果形成自发探索及个体发展，LLM 降为按需认知器官 → ../../docs/requirements/2026-09-12-intrinsic-agency-developmental-exploration.md
 
 [2026-09-12 16:08] DISCOVER 习惯神经反射用例聚焦“熟悉情境→注册技能”，优先验证修改后检查、失败诊断准备与感知习惯化，并划定高风险/开放式行为禁区 → ../../docs/requirements/2026-09-12-habit-reflex-use-cases.md
