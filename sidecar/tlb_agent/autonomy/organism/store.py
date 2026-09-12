@@ -7,6 +7,7 @@ iteration can enforce budgets without a migration, but MVP never writes to it.
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import sqlite3
@@ -367,6 +368,38 @@ class OrganismStore:
                 ).fetchall()
         return [_row_to_episode(row) for row in rows]
 
+    def query_episodes(
+        self,
+        *,
+        status: EpisodeStatus | None = None,
+        limit: int = 50,
+        cursor: str | None = None,
+    ) -> tuple[list[Episode], str | None]:
+        """Keyset-paginated episodes ordered newest first."""
+        bounded = max(1, min(200, int(limit)))
+        clauses: list[str] = []
+        params: list[Any] = []
+        if status is not None:
+            clauses.append("status = ?")
+            params.append(status.value)
+        if cursor:
+            at, last_id = _decode_cursor(cursor)
+            clauses.append("(created_at < ? OR (created_at = ? AND id < ?))")
+            params.extend([at, at, last_id])
+        sql = "SELECT * FROM episodes"
+        if clauses:
+            sql += " WHERE " + " AND ".join(clauses)
+        sql += " ORDER BY created_at DESC, id DESC LIMIT ?"
+        params.append(bounded + 1)
+        with self._connect() as conn:
+            rows = conn.execute(sql, params).fetchall()
+        has_more = len(rows) > bounded
+        page = rows[:bounded]
+        next_cursor = None
+        if has_more and page:
+            next_cursor = _encode_cursor(page[-1]["created_at"], page[-1]["id"])
+        return [_row_to_episode(row) for row in page], next_cursor
+
     # --- decisions -------------------------------------------------------
 
     def insert_decision(self, decision: Decision) -> None:
@@ -651,6 +684,22 @@ class OrganismStore:
 
 def _dump(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def _encode_cursor(created_at: float, episode_id: str) -> str:
+    raw = json.dumps(
+        {"t": float(created_at), "i": str(episode_id)}, separators=(",", ":")
+    )
+    return base64.urlsafe_b64encode(raw.encode("utf-8")).decode("ascii")
+
+
+def _decode_cursor(cursor: str) -> tuple[float, str]:
+    try:
+        raw = base64.urlsafe_b64decode(cursor.encode("ascii")).decode("utf-8")
+        data = json.loads(raw)
+        return float(data["t"]), str(data["i"])
+    except (ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
+        raise ValueError("invalid cursor") from exc
 
 
 def _load(raw: Any, fallback: Any) -> Any:

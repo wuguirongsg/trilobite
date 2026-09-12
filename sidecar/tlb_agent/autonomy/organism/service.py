@@ -136,6 +136,35 @@ def _hash_payload(payload: str) -> str:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
+def _load_scope(raw: str | None) -> list[str]:
+    if not raw:
+        return []
+    try:
+        data = json.loads(raw)
+    except (TypeError, ValueError):
+        return []
+    if not isinstance(data, list):
+        return []
+    return [str(item) for item in data]
+
+
+def _decision_view(decision: Decision) -> dict[str, Any]:
+    """Decision metadata without the heavy eligibility/readout blobs."""
+    return {
+        "id": decision.id,
+        "seq": decision.seq,
+        "neural_state_ref": decision.neural_state_ref,
+        "slot_mapping": decision.slot_mapping,
+        "mask": list(decision.mask),
+        "probabilities": list(decision.probabilities),
+        "sampled_action": decision.sampled_action,
+        "rng_state": decision.rng_state,
+        "baseline": decision.baseline,
+        "policy_version": decision.policy_version,
+        "created_at": decision.created_at,
+    }
+
+
 class OrganismService:
     """Single-writer control loop for exploratory episodes."""
 
@@ -164,7 +193,12 @@ class OrganismService:
         self.operation_timeout = operation_timeout
         self.budget = budget or BudgetPolicy(enforced=False)
         self.policy_version = policy_version
-        self._enabled = bool(enabled) and executor is not None
+        has_executor = executor is not None
+        stored_enabled = self._store.get_meta("enabled")
+        if stored_enabled is None:
+            self._enabled = bool(enabled) and has_executor
+        else:
+            self._enabled = has_executor and stored_enabled == "true"
 
         self._lock = threading.RLock()
         self._job_queue: queue.Queue[tuple[ExplorationImpulse, Decision]] = queue.Queue(
@@ -183,6 +217,7 @@ class OrganismService:
         self._paused = self._store.get_meta("paused") == "true"
         if self._paused and self._enabled:
             self._lifecycle = OrganismLifecycle.PAUSED
+        self._scope = _load_scope(self._store.get_meta("scope"))
         self._in_flight: str | None = None
         self._decision_seq = 0
         self._next_decision_at = 0.0
@@ -250,6 +285,45 @@ class OrganismService:
     def lifecycle(self) -> OrganismLifecycle:
         return self._lifecycle
 
+    def set_enabled(self, enabled: bool) -> dict[str, Any]:
+        """Enable/disable exploration; budget enforcement stays off in MVP."""
+        want = bool(enabled) and self._executor is not None
+        if want == self._enabled:
+            with self._lock:
+                self._refresh_snapshot(self._clock())
+                return copy.deepcopy(self._snapshot)
+        self._enabled = want
+        with self._lock:
+            self._store.set_meta("enabled", "true" if want else "false")
+            if want:
+                self._lifecycle = (
+                    OrganismLifecycle.PAUSED if self._paused else OrganismLifecycle.OBSERVING
+                )
+                self._next_decision_at = 0.0
+            else:
+                self._lifecycle = OrganismLifecycle.DISABLED
+            self._record_timeline(
+                "enabled" if want else "disabled",
+                "exploration enabled by user"
+                if want
+                else "exploration disabled by user",
+            )
+            self._refresh_snapshot(self._clock())
+        if want:
+            self.start()
+        else:
+            self.stop()
+        return self.snapshot()
+
+    def set_scope(self, scope: Sequence[str]) -> dict[str, Any]:
+        """Persist the exploratory scope; real scanning lands in a later slice."""
+        cleaned = [str(item).strip() for item in scope if str(item).strip()]
+        with self._lock:
+            self._scope = cleaned
+            self._store.set_meta("scope", json.dumps(cleaned, ensure_ascii=False))
+            self._refresh_snapshot(self._clock())
+            return copy.deepcopy(self._snapshot)
+
     # --- inputs ----------------------------------------------------------
 
     def observe(self, event: dict[str, Any]) -> None:
@@ -280,6 +354,36 @@ class OrganismService:
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
             return copy.deepcopy(self._snapshot)
+
+    def list_episodes_page(
+        self,
+        *,
+        limit: int = 50,
+        cursor: str | None = None,
+        status: EpisodeStatus | None = None,
+    ) -> tuple[list[dict[str, Any]], str | None]:
+        with self._lock:
+            episodes, next_cursor = self._store.query_episodes(
+                status=status, limit=limit, cursor=cursor
+            )
+        return [episode.as_dict() for episode in episodes], next_cursor
+
+    def episode_detail(self, episode_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            episode = self._store.get_episode(episode_id)
+            if episode is None:
+                return None
+            decision = self._store.get_decision_by_seq(episode.decision_seq)
+            probes = self._store.list_probes(episode_id)
+            measurement = self._store.get_measurement(episode_id)
+            update = self._store.get_update(episode_id)
+        return {
+            "episode": episode.as_dict(),
+            "decision": _decision_view(decision) if decision else None,
+            "probes": [probe.as_dict() for probe in probes],
+            "measurement": measurement.as_dict() if measurement else None,
+            "update": update.as_dict() if update else None,
+        }
 
     def close(self) -> None:
         self.stop()
@@ -548,6 +652,7 @@ class OrganismService:
             "lifecycle": self._lifecycle.value,
             "paused": self._paused,
             "policy_version": self.policy_version,
+            "scope": list(self._scope),
             "budget": self.budget.as_dict(),
             "budget_enforced": self.budget.enforced,
             "automatic_execution": self._enabled,

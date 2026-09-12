@@ -9,10 +9,12 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response, StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from tlb_agent.agents.research_agent import generate_chat_title, run_chat
 from tlb_agent.autonomy import PerceptEvent, get_autonomy_runtime
+from tlb_agent.autonomy.organism.lab_runs import create_lab_run, get_lab_run
+from tlb_agent.autonomy.organism.runtime import get_organism_service
 from tlb_agent.autonomy.scheduler import AutonomyScheduler
 from tlb_agent.autonomy.sensors.test_run import TestRunReport
 from tlb_agent.core.auth_gate import resolve_auth
@@ -61,14 +63,21 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
     scheduler: AutonomyScheduler | None = None
+    organism = None
     try:
         scheduler = AutonomyScheduler(get_autonomy_runtime())
         await scheduler.start()
     except RuntimeError:
         logger.warning("autonomy scheduler disabled: app data directory is not configured")
     try:
+        organism = get_organism_service()
+    except RuntimeError:
+        logger.warning("organism service disabled: app data directory is not configured")
+    try:
         yield
     finally:
+        if organism is not None:
+            organism.close()
         if scheduler is not None:
             await scheduler.stop()
 
@@ -108,6 +117,21 @@ class TestRunRequest(BaseModel):
 
 class WebInterestsRequest(BaseModel):
     topics: list[str] = Field(default_factory=list)
+
+
+class OrganismConfigRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool
+    scope: list[str] = Field(default_factory=list)
+
+
+class OrganismLabRunRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    seed: int = 0
+    scenario: str = "default"
+    steps: int = Field(default=20, ge=1, le=2000)
 
 
 def _record_autonomy_event(**kwargs) -> dict | None:
@@ -382,6 +406,78 @@ async def adopt_autonomy_attention(item_id: str) -> dict:
 @app.post("/autonomy/attention/{item_id}/ignore")
 async def ignore_autonomy_attention(item_id: str) -> dict:
     return _feedback_attention(item_id, "ignore")
+
+
+def _organism_service():
+    try:
+        return get_organism_service()
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@app.get("/autonomy/organism/state")
+async def organism_state() -> dict:
+    """Read the cached exploration snapshot; never advances the network."""
+    return _organism_service().snapshot()
+
+
+@app.put("/autonomy/organism/config")
+async def organism_config(req: OrganismConfigRequest) -> dict:
+    """Enable/disable exploration and set scope. Weights cannot be set here."""
+    service = _organism_service()
+    service.set_scope(req.scope)
+    return service.set_enabled(req.enabled)
+
+
+@app.post("/autonomy/organism/pause")
+async def organism_pause() -> dict:
+    return _organism_service().pause()
+
+
+@app.post("/autonomy/organism/resume")
+async def organism_resume() -> dict:
+    return _organism_service().resume()
+
+
+@app.get("/autonomy/organism/episodes")
+async def organism_episodes(
+    limit: int = 50,
+    cursor: str | None = None,
+) -> dict:
+    try:
+        items, next_cursor = _organism_service().list_episodes_page(
+            limit=limit, cursor=cursor
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"items": items, "next_cursor": next_cursor}
+
+
+@app.get("/autonomy/organism/episodes/{episode_id}")
+async def organism_episode(episode_id: str) -> dict:
+    detail = _organism_service().episode_detail(episode_id)
+    if detail is None:
+        raise HTTPException(status_code=404, detail="organism episode not found")
+    return detail
+
+
+@app.post("/autonomy/organism/lab/runs")
+async def organism_lab_run(req: OrganismLabRunRequest) -> dict:
+    service = _organism_service()
+    return create_lab_run(
+        service.data_dir,
+        seed=req.seed,
+        scenario=req.scenario,
+        steps=req.steps,
+    )
+
+
+@app.get("/autonomy/organism/lab/runs/{run_id}")
+async def organism_lab_run_detail(run_id: str) -> dict:
+    run = get_lab_run(_organism_service().data_dir, run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="lab run not found")
+    return run
 
 
 @app.get("/latex/environment")

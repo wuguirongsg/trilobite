@@ -399,7 +399,7 @@
       "description": "复用 sidecar 授权的 organism API：GET state、PUT config、POST pause/resume、GET episodes 列表与详情、POST lab/runs、GET lab/runs/{id}",
       "acceptance": "无新公共端口；config 不含任意权重改写；episodes 游标分页不重不漏；lab run 不触达真实工作区",
       "depends_on": ["feat-organism-service-loop"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-organism-process-ui",
