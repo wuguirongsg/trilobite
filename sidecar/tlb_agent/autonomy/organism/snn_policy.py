@@ -43,6 +43,7 @@ class SnnDecisionPolicy:
         self._epochs: dict[str, int] = {}
         self._attempts: dict[str, int] = {}
         self._last_visit: dict[str, float] = {}
+        self._last: dict[str, object] | None = None
 
     def choose(self, frontiers: Sequence[FrontierView]) -> PolicyChoice | None:
         if not frontiers:
@@ -62,6 +63,12 @@ class SnnDecisionPolicy:
         }
         mask = self.space.mask(self._slots, capabilities)
         result = self.policy.decide(mask)
+        self._last = {
+            "rate": result.rate,
+            "mask": mask,
+            "index": result.index,
+            "probabilities": result.probabilities,
+        }
         target = self.space.decode(result.index, self._slots)
         if target.is_wait:
             return PolicyChoice(
@@ -91,6 +98,9 @@ class SnnDecisionPolicy:
 
     def health(self) -> str:
         return self.policy.health()
+
+    def last_decision(self) -> dict[str, object] | None:
+        return self._last
 
     # --- internals -------------------------------------------------------
 

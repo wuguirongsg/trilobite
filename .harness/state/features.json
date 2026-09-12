@@ -448,7 +448,7 @@
       "description": "无头闭环实验室：学习 SNN 与冻结 SNN、随机、线性策略共享环境闭环对照，输出总成本/探针数/访问分布与配对差值",
       "acceptance": "可离线复现决策与更新；对照组共享感知、Frontier、预测器与预算（关闭）；输出失败 seed 如实报告，不挑选成功 seed",
       "depends_on": ["feat-organism-readout-learning", "feat-organism-predictor-evaluator", "feat-organism-lab-adapter"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-organism-workspace-explorer",
