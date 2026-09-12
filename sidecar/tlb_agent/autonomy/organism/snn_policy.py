@@ -11,6 +11,7 @@ import hashlib
 import math
 import time
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 
 from .actions import ActionCapabilities, ActionSpace
 from .encoding import GlobalFeatures, OrganismEncoder, SlotFeatures
@@ -19,6 +20,26 @@ from .policy import OrganismDependencyError, SnnPolicy, dependencies_available
 from .service import FrontierView, PolicyChoice
 
 VISIT_NORMALISE_SECONDS = 600.0
+
+
+def _clamp(value: float) -> float:
+    return max(0.0, min(1.0, float(value)))
+
+
+@dataclass
+class FrontierStats:
+    """Per-frontier motivational state fed back into the SNN input."""
+
+    new_content_ratio: float = 1.0
+    prediction_loss: float = 0.0
+    uncertainty: float = 0.0
+    positive_lp: float = 0.0
+    negative_lp: float = 0.0
+    repeat_ratio: float = 0.0
+    failure_rate: float = 0.0
+    unresolved_ratio: float = 0.0
+    attempts: int = 0
+    last_visit: float | None = None
 
 
 class SnnDecisionPolicy:
@@ -41,9 +62,46 @@ class SnnDecisionPolicy:
         self._clock = clock
         self._slots: list[str | None] = [None] * self.space.n_slots
         self._epochs: dict[str, int] = {}
-        self._attempts: dict[str, int] = {}
-        self._last_visit: dict[str, float] = {}
+        self._stats: dict[str, FrontierStats] = {}
+        self._global: dict[str, float] = {}
         self._last: dict[str, object] | None = None
+
+    def set_global_context(self, **values: float) -> None:
+        for key, value in values.items():
+            self._global[key] = _clamp(value)
+
+    def observe_outcome(
+        self,
+        frontier_id: str,
+        *,
+        lp: float = 0.0,
+        prediction_loss: float = 0.0,
+        uncertainty: float = 0.0,
+        duplicate: bool = False,
+        failed: bool = False,
+        new_content: bool = False,
+        unresolved: float = 0.0,
+    ) -> None:
+        """Update the motivational state that the encoder feeds back."""
+        if not frontier_id:
+            return
+        stats = self._stats.setdefault(frontier_id, FrontierStats())
+        stats.prediction_loss = 0.5 * stats.prediction_loss + 0.5 * max(
+            0.0, float(prediction_loss)
+        )
+        stats.uncertainty = 0.5 * stats.uncertainty + 0.5 * _clamp(uncertainty)
+        stats.positive_lp = 0.7 * stats.positive_lp + 0.3 * max(0.0, float(lp))
+        stats.negative_lp = 0.7 * stats.negative_lp + 0.3 * max(0.0, -float(lp))
+        stats.repeat_ratio = 0.6 * stats.repeat_ratio + 0.4 * (
+            1.0 if duplicate else 0.0
+        )
+        stats.failure_rate = 0.6 * stats.failure_rate + 0.4 * (
+            1.0 if failed else 0.0
+        )
+        stats.new_content_ratio = 0.5 * stats.new_content_ratio + 0.5 * (
+            1.0 if new_content else 0.0
+        )
+        stats.unresolved_ratio = _clamp(unresolved)
 
     def choose(self, frontiers: Sequence[FrontierView]) -> PolicyChoice | None:
         if not frontiers:
@@ -53,7 +111,18 @@ class SnnDecisionPolicy:
             self._epochs[view.id] = view.slot_epoch
         features = self.encoder.encode(
             [self._slot_features(frontier_id) for frontier_id in self._slots],
-            GlobalFeatures(),
+            GlobalFeatures(
+                unserved_frontier_ratio=self._global.get("unserved_frontier_ratio", 0.0),
+                time_since_active_observation=self._global.get(
+                    "time_since_active_observation", 0.0
+                ),
+                recent_invalid_action_ratio=self._global.get(
+                    "recent_invalid_action_ratio", 0.0
+                ),
+                execution_busy=self._global.get("execution_busy", 0.0),
+                user_busy=self._global.get("user_busy", 0.0),
+                new_external_event=self._global.get("new_external_event", 0.0),
+            ),
         )
         self.policy.forward(features)
         capabilities = {
@@ -90,8 +159,9 @@ class SnnDecisionPolicy:
     def note_sampled(self, frontier_id: str, now: float | None = None) -> None:
         if not frontier_id:
             return
-        self._attempts[frontier_id] = self._attempts.get(frontier_id, 0) + 1
-        self._last_visit[frontier_id] = float(now if now is not None else self._clock())
+        stats = self._stats.setdefault(frontier_id, FrontierStats())
+        stats.attempts += 1
+        stats.last_visit = float(now if now is not None else self._clock())
 
     def reset_slot(self, slot: int) -> None:
         self.policy.reset_readout_slot(slot)
@@ -128,8 +198,8 @@ class SnnDecisionPolicy:
     def _slot_features(self, frontier_id: str | None) -> SlotFeatures:
         if frontier_id is None:
             return SlotFeatures()
-        attempts = self._attempts.get(frontier_id, 0)
-        last_visit = self._last_visit.get(frontier_id)
+        stats = self._stats.get(frontier_id, FrontierStats())
+        last_visit = stats.last_visit
         if last_visit is None:
             time_since = 0.0
         else:
@@ -137,9 +207,16 @@ class SnnDecisionPolicy:
                 1.0, max(0.0, (self._clock() - last_visit)) / VISIT_NORMALISE_SECONDS
             )
         return SlotFeatures(
-            new_content_ratio=1.0 if attempts == 0 else 0.1,
+            new_content_ratio=stats.new_content_ratio,
+            recent_prediction_loss=stats.prediction_loss,
+            prediction_uncertainty=stats.uncertainty,
+            positive_learning_progress=stats.positive_lp,
+            negative_learning_progress=stats.negative_lp,
             time_since_last_visit=time_since,
-            attempts_log_scaled=min(1.0, math.log1p(attempts) / 5.0),
+            unresolved_proposition_ratio=stats.unresolved_ratio,
+            recent_repeat_ratio=stats.repeat_ratio,
+            recent_tool_failure_rate=stats.failure_rate,
+            attempts_log_scaled=min(1.0, math.log1p(stats.attempts) / 5.0),
             adapter=_identity_dims(frontier_id),
         )
 

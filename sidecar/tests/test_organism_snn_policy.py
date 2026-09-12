@@ -61,6 +61,43 @@ def test_reset_slot_clears_readout_and_binding() -> None:
     assert policy.visible_slots()[0] is None
 
 
+def test_observe_outcome_feeds_motivational_features() -> None:
+    policy = SnnDecisionPolicy(seed=0)
+    policy.note_sampled("f0", now=0.0)
+    before = policy._slot_features("f0")
+
+    policy.observe_outcome(
+        "f0",
+        lp=0.5,
+        prediction_loss=0.8,
+        uncertainty=0.9,
+        duplicate=True,
+        new_content=False,
+        unresolved=1.0,
+    )
+
+    after = policy._slot_features("f0")
+    assert after.positive_learning_progress > before.positive_learning_progress
+    assert after.recent_prediction_loss > 0.0
+    assert after.recent_repeat_ratio > 0.0
+    assert after.unresolved_proposition_ratio == 1.0
+    assert after.recent_tool_failure_rate == 0.0
+
+
+def test_global_context_is_clamped_and_stored() -> None:
+    policy = SnnDecisionPolicy(seed=0)
+
+    policy.set_global_context(
+        unserved_frontier_ratio=0.5,
+        execution_busy=2.0,
+        new_external_event=-1.0,
+    )
+
+    assert policy._global["unserved_frontier_ratio"] == 0.5
+    assert policy._global["execution_busy"] == 1.0
+    assert policy._global["new_external_event"] == 0.0
+
+
 def test_service_with_snn_policy_produces_snn_episode(tmp_path) -> None:
     service = OrganismService(
         tmp_path,

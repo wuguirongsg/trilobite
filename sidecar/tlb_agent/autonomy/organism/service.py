@@ -278,6 +278,8 @@ class OrganismService:
         self._last_measurement: dict[str, Any] | None = None
         self._learn_target = self._resolve_learn_target()
         self._last_decision_context: dict[str, Any] | None = None
+        self._last_settle_at = 0.0
+        self._pending_external_events = 0
         self._in_flight: str | None = None
         self._decision_seq = 0
         self._next_decision_at = 0.0
@@ -394,6 +396,7 @@ class OrganismService:
         """Buffer an already-persisted percept event for later features."""
         with self._lock:
             self._events.append(dict(event))
+            self._pending_external_events += 1
 
     def tick(self, now: float | None = None) -> dict[str, Any]:
         with self._lock:
@@ -514,6 +517,36 @@ class OrganismService:
             for item in frontiers
         ]
         self._lifecycle = OrganismLifecycle.DECIDING
+        set_globals = getattr(self._policy, "set_global_context", None)
+        if callable(set_globals):
+            bound = min(len(views), self._policy.space.n_slots) if hasattr(
+                self._policy, "space"
+            ) else min(len(views), 8)
+            unserved = (len(views) - bound) / len(views) if views else 0.0
+            recent = list(self._timeline)[:10]
+            invalid = (
+                sum(
+                    1
+                    for entry in recent
+                    if entry.get("kind") in ("inconclusive", "failed")
+                )
+                / len(recent)
+                if recent
+                else 0.0
+            )
+            set_globals(
+                unserved_frontier_ratio=unserved,
+                execution_busy=0.0,
+                new_external_event=1.0 if self._pending_external_events > 0 else 0.0,
+                time_since_active_observation=(
+                    min(1.0, (now - self._last_settle_at) / 600.0)
+                    if self._last_settle_at
+                    else 0.0
+                ),
+                recent_invalid_action_ratio=invalid,
+                user_busy=0.0,
+            )
+            self._pending_external_events = 0
         choice = self._policy.choose(views)
         if choice is None or choice.action is ActionKind.WAIT:
             self._lifecycle = OrganismLifecycle.OBSERVING
@@ -664,7 +697,12 @@ class OrganismService:
 
         if not self._paused and not outcome.timed_out and not outcome.error:
             self._learn(episode, outcome)
+        elif outcome.timed_out or outcome.error:
+            observe_outcome = getattr(self._policy, "observe_outcome", None)
+            if callable(observe_outcome):
+                observe_outcome(episode.frontier_id, failed=True)
 
+        self._last_settle_at = now
         self._last_outcome = outcome.as_dict()
         self._in_flight = None
         self._lifecycle = OrganismLifecycle.OBSERVING
@@ -786,6 +824,22 @@ class OrganismService:
             return
         self._store.insert_measurement(measurement)
         self._last_measurement = measurement.as_dict()
+        observe_outcome = getattr(self._policy, "observe_outcome", None)
+        if callable(observe_outcome):
+            open_questions = (
+                len(frontier.prediction_task.get("open_questions", []))
+                if frontier is not None
+                else 0
+            )
+            observe_outcome(
+                episode.frontier_id,
+                lp=measurement.lp,
+                prediction_loss=measurement.prediction_loss,
+                uncertainty=1.0 - measurement.confidence,
+                duplicate=measurement.d > 0.5,
+                new_content=_evidence_target(outcome) > 0.5,
+                unresolved=min(1.0, open_questions / 5.0),
+            )
         if self._learn_target is None or not context:
             return
         update = self._learner.settle(

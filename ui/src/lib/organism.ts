@@ -92,6 +92,7 @@ export interface OrganismMeasurement {
   d: number;
   validation_set_id: string;
   reward: number;
+  prediction_loss?: number;
   availability: "ok" | "insufficient_data" | "unavailable";
   confidence: number;
 }

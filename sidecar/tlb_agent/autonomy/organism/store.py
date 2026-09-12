@@ -116,6 +116,7 @@ CREATE TABLE IF NOT EXISTS measurements (
     d                 REAL NOT NULL DEFAULT 0,
     validation_set_id TEXT NOT NULL DEFAULT '',
     reward            REAL NOT NULL DEFAULT 0,
+    prediction_loss   REAL NOT NULL DEFAULT 0,
     availability      TEXT NOT NULL DEFAULT 'insufficient_data',
     confidence        REAL NOT NULL DEFAULT 0,
     created_at        REAL NOT NULL,
@@ -217,6 +218,15 @@ class OrganismStore:
             if "theme" not in columns:
                 conn.execute(
                     "ALTER TABLE discoveries ADD COLUMN theme TEXT NOT NULL DEFAULT ''"
+                )
+        if from_version < 3:
+            columns = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(measurements)").fetchall()
+            }
+            if "prediction_loss" not in columns:
+                conn.execute(
+                    "ALTER TABLE measurements ADD COLUMN prediction_loss REAL NOT NULL DEFAULT 0"
                 )
 
     @property
@@ -491,8 +501,9 @@ class OrganismStore:
                 """
                 INSERT OR IGNORE INTO measurements (
                     id, episode_id, schema_version, lp, v, n, c, d,
-                    validation_set_id, reward, availability, confidence, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    validation_set_id, reward, prediction_loss, availability,
+                    confidence, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     measurement.id,
@@ -505,6 +516,7 @@ class OrganismStore:
                     float(measurement.d),
                     measurement.validation_set_id,
                     float(measurement.reward),
+                    float(measurement.prediction_loss),
                     measurement.availability.value,
                     float(measurement.confidence),
                     float(measurement.created_at),
@@ -793,6 +805,11 @@ def _row_to_measurement(row: sqlite3.Row) -> Measurement:
         d=float(row["d"]),
         validation_set_id=row["validation_set_id"],
         reward=float(row["reward"]),
+        prediction_loss=(
+            float(row["prediction_loss"])
+            if "prediction_loss" in row.keys()
+            else 0.0
+        ),
         availability=MeasurementAvailability(row["availability"]),
         confidence=float(row["confidence"]),
         created_at=float(row["created_at"]),

@@ -505,6 +505,13 @@
       "acceptance": "同一对象的后续调查收到上一轮的未决问题；同一主题的新发现 supersede 旧待验证发现；无问题不重复插入",
       "depends_on": ["feat-organism-discoveries"],
       "passes": true
+    },
+    {
+      "id": "feat-organism-motivation-feedback",
+      "description": "动机特征回填：evaluator 的 LP/预测损失/不确定性/未决命题/重复/失败率写回 SNN 编码器；全局背景（未服务对象比例、繁忙、新事件、无效动作率）进入输入；measurements 增 prediction_loss（schema v3）",
+      "acceptance": "调查结算后对应对象的动机特征发生可观察变化；全局背景进入 136 维输入；schema 从 v2 自动迁移到 v3",
+      "depends_on": ["feat-organism-predictor-evaluator", "feat-organism-readout-learning"],
+      "passes": true
     }
   ]
 }

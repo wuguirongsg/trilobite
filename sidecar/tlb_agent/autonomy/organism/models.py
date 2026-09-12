@@ -15,7 +15,7 @@ from dataclasses import asdict, dataclass, field
 from enum import StrEnum
 from typing import Any
 
-ORGANISM_SCHEMA_VERSION = 2
+ORGANISM_SCHEMA_VERSION = 3
 ENCODER_VERSION = 1
 REWARD_VERSION = 1
 POLICY_VERSION = "v1"
@@ -190,6 +190,7 @@ class Measurement(_Serializable):
     d: float = 0.0
     validation_set_id: str = ""
     reward: float = 0.0
+    prediction_loss: float = 0.0
     availability: MeasurementAvailability = MeasurementAvailability.INSUFFICIENT_DATA
     confidence: float = 0.0
     created_at: float = field(default_factory=time.time)

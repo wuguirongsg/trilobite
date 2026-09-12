@@ -113,6 +113,9 @@ def test_real_workspace_e2e_produces_openable_evidence(tmp_path) -> None:
         service._store.get_update(item.id) is not None for item in measured
     )
     assert service.snapshot()["learning"]["updates"] >= 1
+    # Motivational features are fed back into the SNN input.
+    assert service._policy._stats
+    assert any(stats.attempts > 0 for stats in service._policy._stats.values())
 
     # The same question is not recorded twice.
     for _ in range(40):

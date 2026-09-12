@@ -130,6 +130,10 @@ class FrontierEvaluator:
             self.predictor.loss(item.features, item.target) for item in validation
         ) / len(validation)
 
+    def current_loss(self) -> float:
+        validation = [item for item in self.samples if item.key in self.validation_keys]
+        return self._validation_loss(validation)
+
     def measure(
         self,
         *,
@@ -153,6 +157,7 @@ class FrontierEvaluator:
             d=round(d, 6),
             validation_set_id=self.version or "",
             reward=round(reward, 6),
+            prediction_loss=round(self.current_loss(), 6),
             availability=availability,
             confidence=round(min(1.0, len(self.samples) / (MIN_SAMPLES * 2)), 6),
         )
