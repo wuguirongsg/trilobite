@@ -1,0 +1,1 @@
+cd /Users/wuguirong/sourceCode/trilobite && rtk cargo test -p tlb-tauri --lib 2>&1 | tail -3 && rtk pnpm build:source-host 2>&1 | tail -2 && rtk python3 scripts/package_macos_app.py --dmg --zip 2>&1 | tail -4
