@@ -420,7 +420,7 @@
       "description": "动作空间 SAMPLE/COMPARE/INVESTIGATE/REVISIT/WAIT 与有效性 mask；ExplorationImpulse 投影含 id/episode/frontier/slot_epoch/action/policy_version/decision_seq/evidence_refs/created_at",
       "acceptance": "无效动作被 mask 且采样概率为 0；动作选择为 (frontier_id, action_kind) 或 WAIT；mask 由对象状态/权限产生而非模型兴趣",
       "depends_on": ["feat-organism-snn-policy"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-organism-frontier-scan",
