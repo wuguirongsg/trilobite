@@ -9,6 +9,7 @@ from tlb_agent.autonomy.organism.service import (
     OrganismService,
     ProbeOutcome,
     RoundRobinPolicy,
+    _summarize_observation,
 )
 
 
@@ -238,3 +239,23 @@ def test_lab_executor_wires_frontiers_and_probes(tmp_path) -> None:
     assert len(service.snapshot()["frontiers"]) == 4
     service.complete_probe(outcome)
     assert service._store.get_episode(impulse["episode_id"]) is not None
+
+
+def test_next_decision_at_is_wall_clock(tmp_path) -> None:
+    service = _service(tmp_path, FakeExecutor())
+    service._next_decision_at = 105.0
+
+    snapshot = service.tick(now=100.0)
+
+    assert abs(snapshot["next_decision_at"] - (time.time() + 5.0)) < 1.0
+
+
+def test_summarize_observation_is_readable() -> None:
+    summary = _summarize_observation(
+        '{"object_id":"obj-1","probe_index":2,"value":0.5,"availability":"ok"}'
+    )
+
+    assert "object_id=obj-1" in summary
+    assert "value=0.5" in summary
+    assert _summarize_observation("") == "probe returned no content"
+    assert _summarize_observation("not json") == "not json"

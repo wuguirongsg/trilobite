@@ -136,6 +136,25 @@ def _hash_payload(payload: str) -> str:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
+def _summarize_observation(payload: str) -> str:
+    """Human-readable one-liner for the process timeline."""
+    if not payload:
+        return "probe returned no content"
+    try:
+        data = json.loads(payload)
+    except (TypeError, ValueError):
+        return payload[:200]
+    if not isinstance(data, dict):
+        return payload[:200]
+    parts: list[str] = []
+    for key in ("source_ref", "object_id", "path", "value", "probe_index"):
+        if key in data and data[key] is not None:
+            parts.append(f"{key}={data[key]}")
+    if parts:
+        return " · ".join(parts)[:200]
+    return payload[:200]
+
+
 def _load_scope(raw: str | None) -> list[str]:
     if not raw:
         return []
@@ -566,8 +585,10 @@ class OrganismService:
             self._completed_total += 1
             self._record_timeline(
                 "observed",
-                outcome.observation_after[:200] or "probe returned no content",
+                _summarize_observation(outcome.observation_after),
                 episode_id=outcome.episode_id,
+                action=episode.action.value,
+                frontier_id=episode.frontier_id,
             )
 
         self._last_outcome = outcome.as_dict()
@@ -671,7 +692,11 @@ class OrganismService:
             "timeline": list(self._timeline),
             "ticks": self._tick_count,
             "last_tick_at": self._last_tick_at,
-            "next_decision_at": self._next_decision_at if not self._paused else None,
+            "next_decision_at": (
+                None
+                if self._paused
+                else time.time() + max(0.0, self._next_decision_at - now)
+            ),
             "updated_at": time.time(),
         }
 
