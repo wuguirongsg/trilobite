@@ -15,10 +15,15 @@ Design constraints (section 10):
 
 from __future__ import annotations
 
+import hashlib
+import json
 import random
 import uuid
 from dataclasses import dataclass, field
 from typing import Any
+
+from ..models import Decision, ExplorationImpulse, Frontier
+from ..service import ProbeOutcome
 
 OBJECT_KINDS = ("stable", "multi_step", "noise", "drift")
 
@@ -168,4 +173,50 @@ class LabEnvironment:
         return _clamp(value)
 
 
-__all__ = ["LabEnvironment", "LabObservation", "OBJECT_KINDS"]
+class LabExecutor:
+    """ProbeExecutor backed by a :class:`LabEnvironment`."""
+
+    INPUT_CYCLE = (0.0, 0.25, 0.5, 0.75, 1.0)
+
+    def __init__(self, environment: LabEnvironment) -> None:
+        self.environment = environment
+
+    def initial_frontiers(self) -> list[Frontier]:
+        frontiers = []
+        for index, descriptor in enumerate(self.environment.objects()):
+            frontiers.append(
+                Frontier(
+                    id=descriptor["id"],
+                    source_ref=f"lab:{descriptor['id']}",
+                    content_version="v1",
+                    slot_epoch=index,
+                )
+            )
+        return frontiers
+
+    def schema(self) -> dict[str, Any]:
+        return self.environment.schema()
+
+    def execute(
+        self, impulse: ExplorationImpulse, decision: Decision
+    ) -> ProbeOutcome:
+        del decision  # lab value selection is deterministic per decision_seq
+        value = self.INPUT_CYCLE[impulse.decision_seq % len(self.INPUT_CYCLE)]
+        observation = self.environment.probe(impulse.frontier_id, value)
+        payload = json.dumps(observation.as_dict(), sort_keys=True)
+        return ProbeOutcome(
+            episode_id=impulse.episode_id,
+            step=0,
+            observation_after=payload,
+            evidence_hash=hashlib.sha256(payload.encode("utf-8")).hexdigest(),
+            tool_receipt={
+                "adapter": "organism-lab",
+                "object_id": observation.object_id,
+                "probe_index": observation.probe_index,
+                "input": value,
+                "value": observation.value,
+            },
+        )
+
+
+__all__ = ["LabEnvironment", "LabExecutor", "LabObservation", "OBJECT_KINDS"]

@@ -219,6 +219,23 @@ class OrganismStore:
             ).fetchone()
         return int(row["value"]) if row else 0
 
+    def set_meta(self, key: str, value: str) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO meta(key, value) VALUES(?, ?)
+                ON CONFLICT(key) DO UPDATE SET value=excluded.value
+                """,
+                (str(key), str(value)),
+            )
+
+    def get_meta(self, key: str) -> str | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT value FROM meta WHERE key=?", (str(key),)
+            ).fetchone()
+        return str(row["value"]) if row else None
+
     # --- frontiers -------------------------------------------------------
 
     def upsert_frontier(self, frontier: Frontier) -> None:

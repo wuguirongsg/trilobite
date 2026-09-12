@@ -25,6 +25,15 @@ from .models import (
     TriggerOrigin,
 )
 from .store import ORGANISM_DB_NAME, OrganismStore, SchemaVersionMismatch
+from .service import (
+    DecisionPolicy,
+    FrontierView,
+    OrganismService,
+    PolicyChoice,
+    ProbeExecutor,
+    ProbeOutcome,
+    RoundRobinPolicy,
+)
 
 __all__ = [
     "ORGANISM_SCHEMA_VERSION",
@@ -32,6 +41,7 @@ __all__ = [
     "ActionKind",
     "BudgetPolicy",
     "Decision",
+    "DecisionPolicy",
     "Discovery",
     "DiscoveryStatus",
     "Episode",
@@ -39,12 +49,18 @@ __all__ = [
     "ExplorationImpulse",
     "Frontier",
     "FrontierStatus",
+    "FrontierView",
     "Measurement",
     "MeasurementAvailability",
     "OrganismLifecycle",
+    "OrganismService",
     "OrganismStore",
+    "PolicyChoice",
     "Probe",
+    "ProbeExecutor",
+    "ProbeOutcome",
     "ReadoutUpdate",
+    "RoundRobinPolicy",
     "SchemaVersionMismatch",
     "TriggerOrigin",
 ]

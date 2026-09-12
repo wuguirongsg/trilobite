@@ -392,7 +392,7 @@
       "description": "OrganismService 单控制线程：生命周期状态机、capacity-1 队列、observe/tick/next_decision/complete_probe/snapshot/pause/resume，独立 1s 节拍，不启用预算门控",
       "acceptance": "无聊天时按 1s 推进并产生决策；同一时刻仅一个 episode；pause/resume 生效；snapshot 为只读缓存；慢操作经 worker 不阻塞节拍；关闭预算不触发 budget_wait",
       "depends_on": ["feat-organism-models-store"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-organism-api",
