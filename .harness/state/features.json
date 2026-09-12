@@ -385,7 +385,7 @@
       "description": "确定性探索实验室：4 个匿名对象（稳定/多步可学/纯噪声/中途漂移），probe_object(id,input) 返回真实计算，外生随机按对象ID+探针序号派生，标签不进入特征",
       "acceptance": "同 seed 同动作序列结果可复现；噪声/漂移行为与标签一致且标签不出现在输出 schema；漂移仅改变隐藏关系并暴露为普通观测偏差",
       "depends_on": ["feat-organism-models-store"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-organism-service-loop",
