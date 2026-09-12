@@ -47,6 +47,7 @@ class WorkspaceExecutor:
         self._by_id: dict[str, str] = {}
         self._events: dict[str, dict[str, Any]] = {}
         self._hashes: dict[str, str] = {}
+        self._open_questions: dict[str, list[str]] = {}
 
     # --- executor contract ----------------------------------------------
 
@@ -238,9 +239,14 @@ class WorkspaceExecutor:
             return ProbeOutcome(episode_id=impulse.episode_id, inconclusive=True)
         base = self.read_scoped_text(ref)
         excerpt = base.get("content", "") if base.get("availability") == "ok" else ""
-        plan = self.planner.plan(object_ref=ref, excerpt=excerpt)
+        plan = self.planner.plan(
+            object_ref=ref,
+            excerpt=excerpt,
+            open_questions=tuple(self._open_questions.get(ref, ())),
+        )
         if plan is None or not plan.probe_steps:
             return ProbeOutcome(episode_id=impulse.episode_id, inconclusive=True)
+        self._open_questions[ref] = list(plan.follow_up_questions)[:5]
 
         evidence: list[dict[str, Any]] = []
         for step in plan.probe_steps[:STEP_LIMIT]:
@@ -260,18 +266,22 @@ class WorkspaceExecutor:
         payload = {
             "source_ref": ref,
             "availability": "ok",
+            "theme": plan.theme,
             "question": plan.question,
             "prediction": plan.prediction,
             "expected_observable": plan.expected_observable,
             "stop_condition": plan.stop_condition,
+            "follow_up_questions": list(plan.follow_up_questions),
             "evidence": evidence,
         }
         receipt = {
             "tool": "investigate",
             "verification": "unverified",
+            "theme": plan.theme,
             "question": plan.question,
             "prediction": plan.prediction,
             "evidence_refs": [item["ref"] for item in evidence],
+            "follow_up_questions": list(plan.follow_up_questions),
             "status": "pending",
         }
         return self._outcome(impulse, payload, tool_receipt=receipt)

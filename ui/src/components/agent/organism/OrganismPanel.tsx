@@ -311,6 +311,11 @@ export function OrganismView({
                     )}
                   </span>
                 </div>
+                {discovery.theme && (
+                  <div className="mt-0.5 text-[9px] text-primary/70">
+                    {t("autonomy.organism.discovery_theme", { theme: discovery.theme })}
+                  </div>
+                )}
                 <div className="mt-1 text-[9px] text-on-surface-variant/45">
                   {t("autonomy.organism.discovery_evidence", {
                     evidence: discovery.evidence_refs.length,

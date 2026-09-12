@@ -686,6 +686,7 @@ class OrganismService:
         counterevidence = tuple(
             str(ref) for ref in receipt.get("counterevidence_refs", []) if str(ref)
         )
+        theme = str(receipt.get("theme") or "").strip()
         existing = next(
             (
                 item
@@ -696,14 +697,43 @@ class OrganismService:
         )
         if existing is not None:
             return
+        supersedes = None
+        if theme:
+            prior = next(
+                (
+                    item
+                    for item in self._store.list_discoveries(limit=200)
+                    if item.theme == theme
+                    and item.question != question
+                    and item.status is DiscoveryStatus.PENDING
+                ),
+                None,
+            )
+            if prior is not None:
+                supersedes = prior.id
         self._store.insert_discovery(
             Discovery(
                 question=question,
                 status=status,
                 evidence_refs=evidence,
                 counterevidence_refs=counterevidence,
+                theme=theme,
+                supersedes=supersedes,
             )
         )
+        follow_ups = [
+            str(item).strip()
+            for item in receipt.get("follow_up_questions", [])
+            if str(item).strip()
+        ]
+        frontier = self._store.get_frontier(episode.frontier_id)
+        if frontier is not None:
+            task = dict(frontier.prediction_task)
+            if theme:
+                task["theme"] = theme
+            if follow_ups:
+                task["open_questions"] = follow_ups[:5]
+            self._store.upsert_frontier(replace(frontier, prediction_task=task))
         self._record_timeline(
             "discovery",
             question[:200],

@@ -603,6 +603,7 @@
         "refuted": "Refuted"
       },
       "discovery_evidence": "Evidence {{evidence}} · counter {{counter}}",
+      "discovery_theme": "Theme: {{theme}}",
       "learning": "Learning evidence",
       "learning_note": "A probability shift only means this feedback changed the distribution, not that the next choice is fixed; long-term ability still needs a fixed evaluation.",
       "learning_last": "Last reward {{reward}} · LP {{lp}} · V {{v}}",

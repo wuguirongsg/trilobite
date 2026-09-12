@@ -15,7 +15,7 @@ from dataclasses import asdict, dataclass, field
 from enum import StrEnum
 from typing import Any
 
-ORGANISM_SCHEMA_VERSION = 1
+ORGANISM_SCHEMA_VERSION = 2
 ENCODER_VERSION = 1
 REWARD_VERSION = 1
 POLICY_VERSION = "v1"
@@ -214,6 +214,7 @@ class Discovery(_Serializable):
     status: DiscoveryStatus = DiscoveryStatus.PENDING
     evidence_refs: tuple[str, ...] = ()
     counterevidence_refs: tuple[str, ...] = ()
+    theme: str = ""
     supersedes: str | None = None
     created_at: float = field(default_factory=time.time)
     id: str = field(default_factory=lambda: str(uuid.uuid4()))

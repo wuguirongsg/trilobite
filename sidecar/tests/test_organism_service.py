@@ -307,3 +307,49 @@ def test_refuted_discovery_keeps_counterevidence(tmp_path) -> None:
     discovery = service._store.list_discoveries()[0]
     assert discovery.status.value == "refuted"
     assert discovery.counterevidence_refs == ("docs/b.md",)
+
+
+def test_theme_persists_and_supersedes_previous(tmp_path) -> None:
+    service = _service(tmp_path, FakeExecutor())
+    first = service.next_decision()
+    assert first is not None
+    service.complete_probe(
+        ProbeOutcome(
+            episode_id=first["episode_id"],
+            observation_after="{}",
+            tool_receipt={
+                "question": "q1",
+                "theme": "run modes",
+                "evidence_refs": ["docs/a.md"],
+                "status": "pending",
+                "follow_up_questions": ["which mode is current?"],
+            },
+        )
+    )
+
+    frontier = service._store.get_frontier(first["frontier_id"])
+    assert frontier is not None
+    assert frontier.prediction_task.get("theme") == "run modes"
+    assert frontier.prediction_task.get("open_questions") == [
+        "which mode is current?"
+    ]
+
+    second = service.next_decision()
+    assert second is not None
+    service.complete_probe(
+        ProbeOutcome(
+            episode_id=second["episode_id"],
+            observation_after="{}",
+            tool_receipt={
+                "question": "q2",
+                "theme": "run modes",
+                "evidence_refs": ["docs/b.md"],
+                "status": "pending",
+            },
+        )
+    )
+
+    discoveries = service._store.list_discoveries()
+    latest = next(item for item in discoveries if item.question == "q2")
+    assert latest.theme == "run modes"
+    assert latest.supersedes is not None

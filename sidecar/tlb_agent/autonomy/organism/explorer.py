@@ -26,6 +26,8 @@ class InvestigationPlan:
     probe_steps: tuple[str, ...]
     expected_observable: str = ""
     stop_condition: str = ""
+    theme: str = ""
+    follow_up_questions: tuple[str, ...] = ()
 
     def as_dict(self) -> dict[str, object]:
         return {
@@ -34,6 +36,8 @@ class InvestigationPlan:
             "probe_steps": list(self.probe_steps),
             "expected_observable": self.expected_observable,
             "stop_condition": self.stop_condition,
+            "theme": self.theme,
+            "follow_up_questions": list(self.follow_up_questions),
         }
 
 
@@ -73,23 +77,31 @@ def parse_plan(text: str) -> InvestigationPlan | None:
         probe_steps=tuple(steps),
         expected_observable=str(data.get("expected_observable", "")).strip(),
         stop_condition=str(data.get("stop_condition", "")).strip(),
+        theme=str(data.get("theme", "")).strip(),
+        follow_up_questions=tuple(
+            str(item).strip()
+            for item in data.get("follow_up_questions", [])
+            if str(item).strip()
+        )[:5],
     )
 
 
 _PROMPT = """You are the investigation planner for a self-driven agent.
 The agent has ALREADY chosen the object below; you must not change it.
-Propose at most {max_steps} read steps that could test one checkable question.
-Only reference files inside the workspace; never propose shell commands.
+Continue the existing theme when one is given, and propose at most {max_steps}
+read steps that could test one checkable question. Only reference files inside
+the workspace or event ids; never propose shell commands.
 
 Object: {object_ref}
 Excerpt:
 {excerpt}
 Existing evidence: {evidence}
-Open questions: {questions}
+Open questions from previous rounds: {questions}
 
 Respond with a single JSON object:
-{{"question": "...", "prediction": "...", "probe_steps": ["relative/path"], \
-"expected_observable": "...", "stop_condition": "..."}}"""
+{{"theme": "short direction", "question": "...", "prediction": "...", \
+"probe_steps": ["relative/path"], "expected_observable": "...", \
+"stop_condition": "...", "follow_up_questions": ["..."]}}"""
 
 
 class LlmInvestigationPlanner:

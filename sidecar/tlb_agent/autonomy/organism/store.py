@@ -139,6 +139,7 @@ CREATE TABLE IF NOT EXISTS discoveries (
     status               TEXT NOT NULL DEFAULT 'pending',
     evidence_refs        TEXT NOT NULL DEFAULT '[]',
     counterevidence_refs TEXT NOT NULL DEFAULT '[]',
+    theme                TEXT NOT NULL DEFAULT '',
     supersedes           TEXT,
     created_at           REAL NOT NULL
 );
@@ -208,9 +209,15 @@ class OrganismStore:
 
     @staticmethod
     def _apply_migrations(conn: sqlite3.Connection, from_version: int) -> None:
-        # Version 1 is the first schema; no step migrations exist yet.
-        if from_version >= ORGANISM_SCHEMA_VERSION:
-            return
+        if from_version < 2:
+            columns = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(discoveries)").fetchall()
+            }
+            if "theme" not in columns:
+                conn.execute(
+                    "ALTER TABLE discoveries ADD COLUMN theme TEXT NOT NULL DEFAULT ''"
+                )
 
     @property
     def schema_version(self) -> int:
@@ -554,8 +561,8 @@ class OrganismStore:
                 """
                 INSERT OR IGNORE INTO discoveries (
                     id, question, status, evidence_refs, counterevidence_refs,
-                    supersedes, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    theme, supersedes, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     discovery.id,
@@ -563,6 +570,7 @@ class OrganismStore:
                     discovery.status.value,
                     _dump(list(discovery.evidence_refs)),
                     _dump(list(discovery.counterevidence_refs)),
+                    discovery.theme,
                     discovery.supersedes,
                     float(discovery.created_at),
                 ),
@@ -815,6 +823,7 @@ def _row_to_discovery(row: sqlite3.Row) -> Discovery:
         counterevidence_refs=tuple(
             str(value) for value in _load(row["counterevidence_refs"], [])
         ),
+        theme=row["theme"] if "theme" in row.keys() else "",
         supersedes=row["supersedes"],
         created_at=float(row["created_at"]),
     )

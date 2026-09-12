@@ -491,6 +491,20 @@
       "acceptance": "缺依赖显示 unavailable；配置/安装/回退可诊断；报告成功与失败两类 seed 结果；预算与统计优越性不在本 gate 内",
       "depends_on": ["feat-organism-workspace-e2e", "feat-organism-lab-closed-loop", "feat-organism-restart-recovery", "feat-organism-participation-verification"],
       "passes": false
+    },
+    {
+      "id": "feat-organism-multi-source-frontier",
+      "description": "多来源 Frontier：工作区白名单文件 + 世界观察事件；scope 过滤生效并可重新扫描；同源不重复且越界对象退役",
+      "acceptance": "世界观察（web/带 URL 事件）进入探索对象且可取样读取；scope 改变后仅保留范围内对象；重复扫描不产生重复对象",
+      "depends_on": ["feat-organism-workspace-explorer"],
+      "passes": true
+    },
+    {
+      "id": "feat-organism-exploration-theme",
+      "description": "深度主题：INVESTIGATE 产出 theme + follow_up_questions，跨轮次把未决问题带回 planner，Discovery 支持 theme/supersedes 并写回 frontier",
+      "acceptance": "同一对象的后续调查收到上一轮的未决问题；同一主题的新发现 supersede 旧待验证发现；无问题不重复插入",
+      "depends_on": ["feat-organism-discoveries"],
+      "passes": true
     }
   ]
 }

@@ -603,6 +603,7 @@
         "refuted": "已否定"
       },
       "discovery_evidence": "证据 {{evidence}} · 反证 {{counter}}",
+      "discovery_theme": "主题：{{theme}}",
       "learning": "学习证据",
       "learning_note": "概率变化只说明这次反馈改变了分布，不代表下一次一定这样选；长期能力仍需固定评测。",
       "learning_last": "最近奖励 {{reward}} · LP {{lp}} · V {{v}}",

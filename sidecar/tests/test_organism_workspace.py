@@ -21,9 +21,11 @@ class FakePlanner:
     def __init__(self, plan: InvestigationPlan | None) -> None:
         self.plan_value = plan
         self.calls = 0
+        self.open_questions_calls: list[tuple[str, ...]] = []
 
     def plan(self, *, object_ref, excerpt, evidence_refs=(), open_questions=()):
         self.calls += 1
+        self.open_questions_calls.append(tuple(open_questions))
         return self.plan_value
 
 
@@ -156,6 +158,41 @@ def test_parse_plan_rejects_empty_or_malformed() -> None:
     )
     assert plan is not None
     assert plan.probe_steps == ("a.md", "b.md", "c.md")
+
+
+def test_parse_plan_reads_theme_and_follow_ups() -> None:
+    plan = parse_plan(
+        '{"theme":"run modes","question":"q","probe_steps":["a.md"],'
+        '"follow_up_questions":["next?"]}'
+    )
+
+    assert plan is not None
+    assert plan.theme == "run modes"
+    assert plan.follow_up_questions == ("next?",)
+
+
+def test_investigate_carries_open_questions_between_rounds(tmp_path) -> None:
+    plan = InvestigationPlan(
+        question="Do the two paths differ?",
+        prediction="yes",
+        probe_steps=("docs/a.md",),
+        theme="run modes",
+        follow_up_questions=("Which mode is current?",),
+    )
+    planner = FakePlanner(plan)
+    executor = WorkspaceExecutor(_workspace(tmp_path), planner=planner)
+    target = next(
+        item for item in executor.initial_frontiers() if item.source_ref == "README.md"
+    )
+
+    first = executor.execute(_impulse(target.id, ActionKind.INVESTIGATE), _decision())
+    executor.execute(_impulse(target.id, ActionKind.INVESTIGATE), _decision())
+
+    payload = json.loads(first.observation_after)
+    assert payload["theme"] == "run modes"
+    assert payload["follow_up_questions"] == ["Which mode is current?"]
+    assert planner.open_questions_calls[0] == ()
+    assert planner.open_questions_calls[1] == ("Which mode is current?",)
 
 
 def test_scanner_scope_filters_paths(tmp_path) -> None:

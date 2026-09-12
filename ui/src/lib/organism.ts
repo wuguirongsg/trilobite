@@ -77,6 +77,7 @@ export interface OrganismDiscovery {
   status: OrganismDiscoveryStatus;
   evidence_refs: string[];
   counterevidence_refs: string[];
+  theme?: string;
   supersedes: string | null;
   created_at: number;
 }
