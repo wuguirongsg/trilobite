@@ -441,7 +441,7 @@
       "description": "每适配器独立预测器与 LP/V/N/C/D 测量；C=0（预算关闭）；无程序校验器的语义命题标 unverified 不计 LP/V；同集验证与内容版本固定",
       "acceptance": "LP 仅在 ≥8 独立样本且 ≥4 验证样本时计算，否则 insufficient_data；不得奖励高误差；LLM 自评不计分；测量与事实观测、LLM 假设分列保存",
       "depends_on": ["feat-organism-models-store", "feat-organism-lab-adapter"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-organism-lab-closed-loop",
