@@ -413,7 +413,7 @@
       "description": "可选 organism 依赖组 + lazy import + snnTorch recurrent LIF(128) + 可学习读出(33) + 136 维编码 + masked softmax + 固定 seed reservoir；缺依赖显示 unavailable",
       "acceptance": "LIF 发放/泄漏/复位数值单测通过；参考步与 snnTorch 时序一致；masked 动作概率为 0；缺依赖不静默用规则冒充 SNN",
       "depends_on": ["feat-organism-service-loop"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-organism-action-space",

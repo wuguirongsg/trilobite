@@ -36,6 +36,8 @@ dependencies = [
 [project.optional-dependencies]
 # 推理求解器（按需安装，走 /solvers/install 端点）
 solvers = ["z3-solver>=4.13", "ortools>=9.10"]
+# OrganismCore SNN 策略（可选；缺失时探索显示 unavailable，不得用规则冒充）
+organism = ["torch>=2.14,<3", "snntorch>=1.0,<2"]
 
 [dependency-groups]
 dev = ["pytest>=8", "pyinstaller>=6.0"]
