@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-12 11:10] DECISION 将直觉中心修订为固定反射 + 可学习 HabitCore + LLM 慢思考；成功轨迹蒸馏为带启动/终止边界的程序性技能，SNN 可学习时序关联与奖励调制 → decisions/2026-09-12-snn-intuition-center-reassessment.md
+
 [2026-09-12 10:54] DECISION 直觉中心采用可插拔 ReflexCore；SNN 先做影子推理并与规则、常规时序模型同集评测，不直接控制高风险动作 → decisions/2026-09-12-snn-intuition-center-reassessment.md
 
 [2026-09-11 21:41] FIX 受管模式把历史遗留的“随包源码根=仓库”项目路径迁移为 `<数据根>/self`（`migrate_legacy_source_project`）；`~/.trilobite` 的 trilobite 项目已自愈为 `~/.trilobite/self`；配置已复制到 `~/.trilobite-dev`
