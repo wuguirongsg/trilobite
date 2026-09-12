@@ -22,7 +22,7 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -376,11 +376,15 @@ class OrganismService:
         return self.snapshot()
 
     def set_scope(self, scope: Sequence[str]) -> dict[str, Any]:
-        """Persist the exploratory scope; real scanning lands in a later slice."""
+        """Persist the exploratory scope and rescan the allowed sources."""
         cleaned = [str(item).strip() for item in scope if str(item).strip()]
         with self._lock:
             self._scope = cleaned
             self._store.set_meta("scope", json.dumps(cleaned, ensure_ascii=False))
+            setter = getattr(self._executor, "set_scope", None)
+            if callable(setter):
+                setter(tuple(cleaned))
+            self._reseed_frontiers()
             self._refresh_snapshot(self._clock())
             return copy.deepcopy(self._snapshot)
 
@@ -816,13 +820,27 @@ class OrganismService:
     # --- internals -------------------------------------------------------
 
     def _seed_frontiers(self) -> None:
+        self._reseed_frontiers()
+
+    def _reseed_frontiers(self) -> None:
         if self._executor is None:
             return
-        existing = {item.id for item in self._store.list_frontiers()}
-        for frontier in self._executor.initial_frontiers():
-            if frontier.id in existing:
-                continue
+        try:
+            frontiers = self._executor.initial_frontiers()
+        except Exception:  # noqa: BLE001 - scanning must not break startup
+            logger.exception("organism frontier scan failed")
+            return
+        scanned_refs = {frontier.source_ref for frontier in frontiers}
+        for frontier in frontiers:
             self._store.upsert_frontier(frontier)
+        for existing in self._store.list_frontiers():
+            if (
+                existing.status is FrontierStatus.ACTIVE
+                and existing.source_ref not in scanned_refs
+            ):
+                self._store.upsert_frontier(
+                    replace(existing, status=FrontierStatus.RETIRED)
+                )
 
     def _record_timeline(self, kind: str, summary: str, **extra: Any) -> None:
         entry = {
@@ -843,7 +861,7 @@ class OrganismService:
                 "slot_epoch": item.slot_epoch,
                 "status": item.status.value,
             }
-            for item in self._store.list_frontiers()
+            for item in self._store.list_frontiers(status=FrontierStatus.ACTIVE)
         ]
         self._snapshot = {
             "mode": "organism",

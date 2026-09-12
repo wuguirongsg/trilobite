@@ -97,11 +97,13 @@ class WorkspaceScanner:
         max_files: int = MAX_FILES,
         max_file_bytes: int = MAX_FILE_BYTES,
         seed: int = 0,
+        scope: tuple[str, ...] = (),
     ) -> None:
         self.root = Path(root)
         self.max_files = max(1, int(max_files))
         self.max_file_bytes = max(1, int(max_file_bytes))
         self.seed = int(seed)
+        self.scope = tuple(str(item).strip() for item in scope if str(item).strip())
 
     def scan(self) -> list[Frontier]:
         candidates = self._candidates()
@@ -126,9 +128,20 @@ class WorkspaceScanner:
                 continue
             if path.suffix.lower() not in TEXT_SUFFIXES:
                 continue
+            if not self._in_scope(path):
+                continue
             found.append(path)
         found.sort(key=lambda item: item.relative_to(self.root).as_posix())
         return found
+
+    def _in_scope(self, path: Path) -> bool:
+        if not self.scope:
+            return True
+        relative = path.relative_to(self.root).as_posix()
+        return any(
+            relative == prefix or relative.startswith(prefix.rstrip("/") + "/")
+            for prefix in self.scope
+        )
 
     def _excluded(self, path: Path) -> bool:
         try:
@@ -151,6 +164,7 @@ class WorkspaceScanner:
             return None
         digest = hashlib.sha256(raw).hexdigest()
         return Frontier(
+            id="ws-" + hashlib.sha1(relative.encode("utf-8")).hexdigest()[:16],
             source_ref=relative,
             content_version=f"sha256:{digest}",
             slot_epoch=0,

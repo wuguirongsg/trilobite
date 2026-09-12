@@ -33,23 +33,55 @@ class WorkspaceExecutor:
         scanner: WorkspaceScanner | None = None,
         planner: InvestigationPlanner | None = None,
         event_query: Callable[[str], dict[str, Any]] | None = None,
+        event_source: Callable[[], list[dict[str, Any]]] | None = None,
+        scope: tuple[str, ...] = (),
         max_read_bytes: int = 256 * 1024,
     ) -> None:
         self.root = Path(root)
-        self.scanner = scanner or WorkspaceScanner(self.root)
+        self.scope = tuple(str(item).strip() for item in scope if str(item).strip())
+        self.scanner = scanner or WorkspaceScanner(self.root, scope=self.scope)
         self.planner = planner
         self.event_query = event_query
+        self.event_source = event_source
         self.max_read_bytes = max(1, int(max_read_bytes))
         self._by_id: dict[str, str] = {}
+        self._events: dict[str, dict[str, Any]] = {}
         self._hashes: dict[str, str] = {}
 
     # --- executor contract ----------------------------------------------
 
     def initial_frontiers(self) -> list[Frontier]:
+        self.scanner = self.scanner or WorkspaceScanner(self.root, scope=self.scope)
         frontiers = self.scanner.scan()
+        frontier_refs = {item.source_ref for item in frontiers}
         for frontier in frontiers:
             self._by_id[frontier.id] = frontier.source_ref
+        for event in self._events_from_source():
+            source_ref = f"event:{event.get('id', '')}"
+            if source_ref in frontier_refs:
+                continue
+            frontier = _event_frontier(event)
+            self._by_id[frontier.id] = frontier.source_ref
+            self._events[frontier.source_ref] = event
+            frontiers.append(frontier)
         return frontiers
+
+    def set_scope(self, scope: tuple[str, ...]) -> None:
+        self.scope = tuple(str(item).strip() for item in scope if str(item).strip())
+        self.scanner = WorkspaceScanner(self.root, scope=self.scope)
+
+    def _events_from_source(self) -> list[dict[str, Any]]:
+        if self.event_source is None:
+            return []
+        try:
+            items = self.event_source()
+        except Exception:  # noqa: BLE001 - world source must not break scanning
+            return []
+        return [
+            item
+            for item in items
+            if isinstance(item, dict) and str(item.get("id") or "")
+        ]
 
     def schema(self) -> dict[str, Any]:
         return {
@@ -58,6 +90,8 @@ class WorkspaceExecutor:
             "read_only": True,
             "shell": False,
             "network": False,
+            "sources": ["workspace"]
+            + (["world_events"] if self.event_source is not None else []),
         }
 
     def execute(
@@ -85,6 +119,9 @@ class WorkspaceExecutor:
     # --- scoped tools ----------------------------------------------------
 
     def read_scoped_text(self, ref: str) -> dict[str, Any]:
+        value = str(ref)
+        if value.startswith("event:"):
+            return self._read_event(value)
         resolved = self._resolve(ref)
         if resolved is None:
             return {"ref": str(ref), "availability": "denied"}
@@ -101,6 +138,25 @@ class WorkspaceExecutor:
             "content": text,
             "bytes": len(raw),
             "line_count": text.count("\n") + 1,
+            "evidence_hash": digest,
+        }
+
+    def _read_event(self, ref: str) -> dict[str, Any]:
+        event = self._events.get(ref)
+        if event is None:
+            return {"ref": ref, "availability": "unavailable"}
+        content = str(event.get("summary") or "")
+        payload_ref = str(event.get("payload_ref") or "")
+        if payload_ref:
+            content = f"{content}\n{payload_ref}".strip()
+        digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
+        self._hashes[ref] = digest
+        return {
+            "ref": ref,
+            "availability": "ok",
+            "content": content,
+            "bytes": len(content.encode("utf-8")),
+            "line_count": content.count("\n") + 1,
             "evidence_hash": digest,
         }
 
@@ -239,9 +295,9 @@ class WorkspaceExecutor:
 
     def _other_ref(self, ref: str) -> str | None:
         refs = sorted(
-            item.source_ref
-            for item in self._by_id.values()
-            if item != ref and item
+            value
+            for value in self._by_id.values()
+            if value and value != ref and not value.startswith("event:")
         )
         if not refs:
             return None
@@ -282,6 +338,18 @@ def _extract_reference(raw: str) -> str:
         if separator in value:
             value = value.split(separator, 1)[0]
     return value
+
+
+def _event_frontier(event: dict[str, Any]) -> Frontier:
+    event_id = str(event.get("id") or "")
+    source_ref = f"event:{event_id}"
+    content_version = "event:" + hashlib.sha256(source_ref.encode("utf-8")).hexdigest()[:16]
+    return Frontier(
+        id="ev-" + hashlib.sha1(event_id.encode("utf-8")).hexdigest()[:16],
+        source_ref=source_ref,
+        content_version=content_version,
+        slot_epoch=0,
+    )
 
 
 __all__ = ["EXCERPT_CHARS", "STEP_LIMIT", "WorkspaceExecutor"]

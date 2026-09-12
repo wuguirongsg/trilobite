@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from tlb_agent.autonomy.organism.adapters.workspace import WorkspaceExecutor
 from tlb_agent.autonomy.organism.explorer import (
     InvestigationPlan,
@@ -154,3 +156,61 @@ def test_parse_plan_rejects_empty_or_malformed() -> None:
     )
     assert plan is not None
     assert plan.probe_steps == ("a.md", "b.md", "c.md")
+
+
+def test_scanner_scope_filters_paths(tmp_path) -> None:
+    scanner = WorkspaceScanner(_workspace(tmp_path), scope=("docs",))
+
+    refs = {frontier.source_ref for frontier in scanner.scan()}
+
+    assert refs == {"docs/a.md", "docs/b.md"}
+
+
+def test_executor_exposes_world_event_frontiers(tmp_path) -> None:
+    events = [
+        {
+            "id": "ev1",
+            "source": "web",
+            "summary": "AI summit opens",
+            "payload_ref": "https://example.com/1",
+            "dedupe_key": "web:1",
+        }
+    ]
+    executor = WorkspaceExecutor(
+        _workspace(tmp_path), event_source=lambda: events
+    )
+    frontiers = executor.initial_frontiers()
+    refs = {item.source_ref for item in frontiers}
+    assert "event:ev1" in refs
+    event_frontier = next(item for item in frontiers if item.source_ref == "event:ev1")
+
+    read = executor.read_scoped_text("event:ev1")
+    assert read["availability"] == "ok"
+    assert "AI summit opens" in read["content"]
+    outcome = executor.execute(
+        _impulse(event_frontier.id, ActionKind.SAMPLE), _decision()
+    )
+    payload = json.loads(outcome.observation_after)
+    assert payload["source_ref"] == "event:ev1"
+
+
+def test_set_scope_reseeds_without_duplicates(tmp_path) -> None:
+    pytest.importorskip("torch")
+    pytest.importorskip("snntorch")
+    from tlb_agent.autonomy.organism.service import OrganismService
+    from tlb_agent.autonomy.organism.snn_policy import SnnDecisionPolicy
+
+    executor = WorkspaceExecutor(_workspace(tmp_path))
+    service = OrganismService(
+        tmp_path / "data",
+        executor=executor,
+        policy=SnnDecisionPolicy(seed=0),
+        enabled=True,
+    )
+
+    service.set_scope(["docs"])
+    first = {item["source_ref"] for item in service.snapshot()["frontiers"]}
+    service.set_scope(["docs"])
+    second = {item["source_ref"] for item in service.snapshot()["frontiers"]}
+
+    assert first == second == {"docs/a.md", "docs/b.md"}
