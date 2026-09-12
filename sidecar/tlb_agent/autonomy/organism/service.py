@@ -668,6 +668,7 @@ class OrganismService:
             "timeline": list(self._timeline),
             "ticks": self._tick_count,
             "last_tick_at": self._last_tick_at,
+            "next_decision_at": self._next_decision_at if not self._paused else None,
             "updated_at": time.time(),
         }
 

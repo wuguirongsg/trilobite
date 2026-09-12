@@ -10,7 +10,7 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useLocale, useT, type I18nKey } from "../../i18n";
 import {
   agendaGoals,
@@ -30,6 +30,7 @@ import {
 } from "../../lib/autonomy";
 import { useAutonomyStore } from "../../stores/autonomyStore";
 import { useUiStore } from "../../stores/uiStore";
+import { OrganismPanel } from "./organism/OrganismPanel";
 
 const COVERAGE_LABEL_KEYS: Record<SituationCoverage, I18nKey> = {
   active: "autonomy.coverage.active",
@@ -308,6 +309,7 @@ export function AutonomyDashboard() {
   const t = useT();
   const { snapshot, loading, error, goalActionId, refresh, transitionGoal, feedbackAttention, setInterests } = useAutonomyStore();
   const openObservations = useUiStore((state) => state.openObservations);
+  const [tab, setTab] = useState<"world" | "organism">("world");
 
   useEffect(() => {
     void refresh();
@@ -347,7 +349,30 @@ export function AutonomyDashboard() {
   );
 
   return (
-    <div className="absolute inset-0 overflow-y-auto bg-background p-4 cyber-scrollbar">
+    <div className="absolute inset-0 flex flex-col bg-background">
+      <div className="flex shrink-0 items-center gap-1 border-b border-outline-variant/20 px-3 pt-3">
+        {(["world", "organism"] as const).map((key) => (
+          <button
+            key={key}
+            type="button"
+            aria-pressed={tab === key}
+            onClick={() => setTab(key)}
+            className={`rounded-t-md px-3 py-1.5 text-2xs font-medium ${
+              tab === key
+                ? "border-b-2 border-primary text-primary"
+                : "text-on-surface-variant/55 hover:text-on-surface"
+            }`}
+          >
+            {key === "world" ? t("autonomy.tab_world") : t("autonomy.tab_explore")}
+          </button>
+        ))}
+      </div>
+      {tab === "organism" ? (
+        <div className="flex-1 overflow-y-auto p-4 cyber-scrollbar">
+          <OrganismPanel />
+        </div>
+      ) : (
+        <div className="flex-1 overflow-y-auto p-4 cyber-scrollbar">
       <section className="rounded-xl border border-primary/20 bg-primary/5 p-3.5">
         <div className="flex items-start justify-between gap-3">
           <div className="flex min-w-0 items-start gap-2.5">
@@ -594,6 +619,8 @@ export function AutonomyDashboard() {
           ))}
         </div>
       </section>
+      )}
+        </div>
       )}
     </div>
   );

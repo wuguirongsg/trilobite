@@ -406,7 +406,7 @@
       "description": "自主面板「探索」页签：正在关注、过程时间线、兴趣变化、发现卡片、暂停/恢复/查看实验室；用户可见文案由事件模板生成",
       "acceptance": "面板可见真实对象/动作/工具结果/学习更新/下次选择；样本不足显示不足；不把概率变化等同既定决策；不因 UI 轮询触发采样",
       "depends_on": ["feat-organism-api"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-organism-snn-policy",
