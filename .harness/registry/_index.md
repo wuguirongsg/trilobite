@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-12 16:26] DISCOVER 用户纠正“习惯快捷方式”方向；主需求改为持续 OrganismCore，以内部驱动、世界预测、有预算试错和真实后果形成自发探索及个体发展，LLM 降为按需认知器官 → ../../docs/requirements/2026-09-12-intrinsic-agency-developmental-exploration.md
+
 [2026-09-12 16:08] DISCOVER 习惯神经反射用例聚焦“熟悉情境→注册技能”，优先验证修改后检查、失败诊断准备与感知习惯化，并划定高风险/开放式行为禁区 → ../../docs/requirements/2026-09-12-habit-reflex-use-cases.md
 
 [2026-09-12 11:25] DECISION SNN 框架采用“snnTorch 原型 + Brian2 方程参考 + 验证后最小 Rust 常驻核心”；现有 Rust SNN crate 仅作审计参考，不将 PyTorch 或早期 crate 锁入默认发布包 → decisions/2026-09-12-snn-intuition-center-reassessment.md

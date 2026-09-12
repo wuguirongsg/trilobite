@@ -1,9 +1,11 @@
 # 习惯神经反射用例分析
 
-**状态**：planned / discovery  
+**状态**：superseded（用户明确指出该方案仍是可由提示词/自动化覆盖的“习惯快捷方式”，没有表达所需的内生探索）  
 **日期**：2026-09-12  
 **来源**：用户希望分析 `HabitCore` 可以形成哪些类似“准备吃饭→自然拿起筷子”的习惯性操作。  
 **关联决策**：`.harness/registry/decisions/2026-09-12-snn-intuition-center-reassessment.md`
+
+> 2026-09-12 复议：本文保留为“程序性习惯”子能力的用例集，但不再代表用户所说的“灵性”中心。新的主需求是持续的内生动力、自发探索、自生成目标和发育式学习，见 `2026-09-12-intrinsic-agency-developmental-exploration.md`。
 
 ## 1. 要解决的不是普通自动化
 
