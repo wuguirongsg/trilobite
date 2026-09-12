@@ -2,15 +2,21 @@
 
 > 由 HARNESS_SETUP 初始化时填写。阶段切换时人工更新。
 
-**阶段**：Phase 5 · 自主事件存储与观察详情（Autonomy Event Store）
-**目标**：把自主事件从"200 条上限的扁平 JSONL"迁到 sidecar 自有 SQLite（保留 `min(2 年, 10 万条)`），提供游标分页的观察详情页，并让 `consult_world` 支持按时间范围查询历史观察。
-**完成标准**：features.json 中本阶段条目 passes = true
+**阶段**：OrganismCore V1 · 可见的 SNN 自驱探索（MVP 闭环优先）
+**目标**：交付可见的 SNN 自驱探索闭环 MVP：真实工作区探索 + 探索实验室同版，SNN 选择对象/动作、反馈改变读出与后续选择、过程与证据可审计。MVP 暂不启用运行时间/token 预算门控（仅预留接口），保留单次调用存活性超时；学习证据只在实验室验收，统计优越性推迟为后续 gate。
+**完成标准**：features.json 中本阶段条目 passes = true（feat-organism-mvp-verify 收口）
 **默认 Session 阶段**：BUILD
 **当前版本**：v0.1.0（Runtime Foundation + Note 域退场，见 `docs/releases/v0.1.0.md`）
-**规格**：`docs/design/2026-09-11-autonomy-event-store.md`
-**决策**：2026-09-11 用户确认（面板入口全屏页 / 硬编码保留常量 / `days` 参数 / 独立阶段）
-**计划**：`feat-autonomy-event-store`、`feat-autonomy-event-retention`、`feat-autonomy-events-api`、`feat-autonomy-observations-page`、`feat-world-consult-time-range`
-**上一阶段**：Phase 4 · 发布运行时（`feat-release-bundle-verify`、`feat-runtime-node-windows` 阻塞于外部环境，暂停待具备条件后继续）
+**规格**：`docs/design/2026-09-12-organism-core-v1.md`（第 19 节 MVP 修订）
+**决策**：`.harness/registry/decisions/2026-09-12-organism-v1-mvp-scope.md`
+**计划（Slice A→E，17 项）**：
+- A 基础：`feat-organism-models-store`、`feat-organism-lab-adapter`、`feat-organism-service-loop`、`feat-organism-api`、`feat-organism-process-ui`
+- B SNN：`feat-organism-snn-policy`、`feat-organism-action-space`、`feat-organism-frontier-scan`
+- C 学习：`feat-organism-readout-learning`、`feat-organism-predictor-evaluator`、`feat-organism-lab-closed-loop`
+- D 真实接入：`feat-organism-workspace-explorer`、`feat-organism-discoveries`、`feat-organism-workspace-e2e`
+- E 硬化：`feat-organism-restart-recovery`、`feat-organism-participation-verification`、`feat-organism-mvp-verify`
+**分支**：`feat-organism-core-v1`
+**上一阶段**：Phase 5 · 自主事件存储与观察详情（5 项已通过）；Phase 4 · 发布运行时（`feat-release-bundle-verify`、`feat-runtime-node-windows` 阻塞于外部环境，暂停待具备条件后继续）
 
 ---
 
@@ -27,4 +33,5 @@
 | Runtime Foundation · Phase 3b | 2026-09-10 | trilobite-runtime/capability/legacy 三个 crate；配置入 runtime；Note 模型+FsStorage 入 legacy；删除 inknote-core/inknote-storage |
 | Note 域退场（Workspace 文件语义收口） | 2026-09-11 | 前端迁移到工作区文件语义（quick capture/plan/chat 引用/项目引用/app 路由/回收站）；删除 Note 后端命令、noteStore、types.ts Note 类型、sidecar note 工具与 trilobite-legacy |
 | Phase 4 · 发布运行时（Release Runtime） | — | 部分完成：受管 Node/工具链、baseline generation、catalog 已就绪；`feat-release-bundle-verify`、`feat-runtime-node-windows` 阻塞于外部环境，暂停 |
-| Phase 5 · 自主事件存储与观察详情（Autonomy Event Store） | — | 进行中 |
+| Phase 5 · 自主事件存储与观察详情（Autonomy Event Store） | 2026-09-11 | 事件迁入 SQLite（`events.db`）、保留策略、游标分页 API、全屏观察详情页、`consult_world` 时间范围查询（5 项全部通过） |
+| OrganismCore V1 · 可见的 SNN 自驱探索（MVP） | — | 进行中：Slice A 起步（协议/存储/实验室/服务/API/UI）；无预算门控，学习证据实验室验收 |

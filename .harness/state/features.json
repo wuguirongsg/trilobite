@@ -1,8 +1,8 @@
 {
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
   "_project": "Trilobite",
-  "_sprint": "Phase 5 · 自主事件存储与观察详情（Autonomy Event Store）",
-  "_updated": "2026-09-11",
+  "_sprint": "OrganismCore V1 · 可见的 SNN 自驱探索（MVP 闭环优先）",
+  "_updated": "2026-09-12",
   "features": [
     {
       "id": "feat-workspace-fs",
@@ -372,6 +372,125 @@
       "acceptance": "consult_world 可返回指定天数内的历史 web 观察；不指定默认 7 天；自动注入行为与延迟不回归",
       "depends_on": ["feat-autonomy-event-store"],
       "passes": true
+    },
+    {
+      "id": "feat-organism-models-store",
+      "description": "Organism 版本化 DTO 与 organism.db：frontiers/episodes/decisions/probes/measurements/updates/discoveries 表，WAL、迁移、checkpoint（纯张量/受限数值）；budget_ledger 预留但不启用",
+      "acceptance": "organism.db 可创建并按版本迁移；decision/probe/measurement/update 可幂等写入与读取；checkpoint 原子提交且缺文件退回上一版本；budget_ledger 无写入",
+      "depends_on": [],
+      "passes": false
+    },
+    {
+      "id": "feat-organism-lab-adapter",
+      "description": "确定性探索实验室：4 个匿名对象（稳定/多步可学/纯噪声/中途漂移），probe_object(id,input) 返回真实计算，外生随机按对象ID+探针序号派生，标签不进入特征",
+      "acceptance": "同 seed 同动作序列结果可复现；噪声/漂移行为与标签一致且标签不出现在输出 schema；漂移仅改变隐藏关系并暴露为普通观测偏差",
+      "depends_on": ["feat-organism-models-store"],
+      "passes": false
+    },
+    {
+      "id": "feat-organism-service-loop",
+      "description": "OrganismService 单控制线程：生命周期状态机、capacity-1 队列、observe/tick/next_decision/complete_probe/snapshot/pause/resume，独立 1s 节拍，不启用预算门控",
+      "acceptance": "无聊天时按 1s 推进并产生决策；同一时刻仅一个 episode；pause/resume 生效；snapshot 为只读缓存；慢操作经 worker 不阻塞节拍；关闭预算不触发 budget_wait",
+      "depends_on": ["feat-organism-models-store"],
+      "passes": false
+    },
+    {
+      "id": "feat-organism-api",
+      "description": "复用 sidecar 授权的 organism API：GET state、PUT config、POST pause/resume、GET episodes 列表与详情、POST lab/runs、GET lab/runs/{id}",
+      "acceptance": "无新公共端口；config 不含任意权重改写；episodes 游标分页不重不漏；lab run 不触达真实工作区",
+      "depends_on": ["feat-organism-service-loop"],
+      "passes": false
+    },
+    {
+      "id": "feat-organism-process-ui",
+      "description": "自主面板「探索」页签：正在关注、过程时间线、兴趣变化、发现卡片、暂停/恢复/查看实验室；用户可见文案由事件模板生成",
+      "acceptance": "面板可见真实对象/动作/工具结果/学习更新/下次选择；样本不足显示不足；不把概率变化等同既定决策；不因 UI 轮询触发采样",
+      "depends_on": ["feat-organism-api"],
+      "passes": false
+    },
+    {
+      "id": "feat-organism-snn-policy",
+      "description": "可选 organism 依赖组 + lazy import + snnTorch recurrent LIF(128) + 可学习读出(33) + 136 维编码 + masked softmax + 固定 seed reservoir；缺依赖显示 unavailable",
+      "acceptance": "LIF 发放/泄漏/复位数值单测通过；参考步与 snnTorch 时序一致；masked 动作概率为 0；缺依赖不静默用规则冒充 SNN",
+      "depends_on": ["feat-organism-service-loop"],
+      "passes": false
+    },
+    {
+      "id": "feat-organism-action-space",
+      "description": "动作空间 SAMPLE/COMPARE/INVESTIGATE/REVISIT/WAIT 与有效性 mask；ExplorationImpulse 投影含 id/episode/frontier/slot_epoch/action/policy_version/decision_seq/evidence_refs/created_at",
+      "acceptance": "无效动作被 mask 且采样概率为 0；动作选择为 (frontier_id, action_kind) 或 WAIT；mask 由对象状态/权限产生而非模型兴趣",
+      "depends_on": ["feat-organism-snn-policy"],
+      "passes": false
+    },
+    {
+      "id": "feat-organism-frontier-scan",
+      "description": "真实工作区白名单扫描（≤200 文件、单文件 256KiB、排除凭据/隐藏/构建产物）+ FrontierPool 128 / 8 槽 + slot_epoch 轮换与理由记录",
+      "acceptance": "只纳入白名单文本；episode 未结束不换槽；轮换重置对应读出与短时状态但保留旧对象统计；空池不制造疑惑并显示缺少可探索对象",
+      "depends_on": ["feat-organism-action-space"],
+      "passes": false
+    },
+    {
+      "id": "feat-organism-readout-learning",
+      "description": "三因子 eligibility 读出更新、baseline EMA（决策时快照）、反事实概率重算、单次结算幂等（episode_id+measurement_version 唯一）",
+      "acceptance": "有限差分与公式一致；正 advantage 提高所选动作概率；相同结果投递两次不重复更新；反事实重算使用克隆状态不推进真实网络",
+      "depends_on": ["feat-organism-snn-policy", "feat-organism-models-store"],
+      "passes": false
+    },
+    {
+      "id": "feat-organism-predictor-evaluator",
+      "description": "每适配器独立预测器与 LP/V/N/C/D 测量；C=0（预算关闭）；无程序校验器的语义命题标 unverified 不计 LP/V；同集验证与内容版本固定",
+      "acceptance": "LP 仅在 ≥8 独立样本且 ≥4 验证样本时计算，否则 insufficient_data；不得奖励高误差；LLM 自评不计分；测量与事实观测、LLM 假设分列保存",
+      "depends_on": ["feat-organism-models-store", "feat-organism-lab-adapter"],
+      "passes": false
+    },
+    {
+      "id": "feat-organism-lab-closed-loop",
+      "description": "无头闭环实验室：学习 SNN 与冻结 SNN、随机、线性策略共享环境闭环对照，输出总成本/探针数/访问分布与配对差值",
+      "acceptance": "可离线复现决策与更新；对照组共享感知、Frontier、预测器与预算（关闭）；输出失败 seed 如实报告，不挑选成功 seed",
+      "depends_on": ["feat-organism-readout-learning", "feat-organism-predictor-evaluator", "feat-organism-lab-adapter"],
+      "passes": false
+    },
+    {
+      "id": "feat-organism-workspace-explorer",
+      "description": "真实模式基础工具 read_scoped_text/query_scoped_events/compare_structured_values/follow_scoped_reference；INVESTIGATE 经 get_llm() 固定 planner 契约，至多 3 步",
+      "acceptance": "只读、受限、不执行任意 shell；planner 无可执行问题记 inconclusive 并结束；LLM 不能改写 SNN 选定的领地/对象；取样足够时可不调用 LLM",
+      "depends_on": ["feat-organism-frontier-scan"],
+      "passes": false
+    },
+    {
+      "id": "feat-organism-discoveries",
+      "description": "发现卡：question、支持/反对证据、verified/pending/refuted、下次可观察条件、supersedes",
+      "acceptance": "每条发现可追溯到证据引用；反证被保存；被否定发现不产生正 V；语义命题未经程序校验标 unverified",
+      "depends_on": ["feat-organism-workspace-explorer", "feat-organism-predictor-evaluator"],
+      "passes": false
+    },
+    {
+      "id": "feat-organism-workspace-e2e",
+      "description": "真实工作区端到端：UI 启用后无聊天、无手动 run 由 SNN 发起合法探索，至少一条源自真实工作区且证据可打开的 episode",
+      "acceptance": "展示对象选择/实际取样/问题或未决结果/反馈记录/后续决定；非固定 pipeline 回放；真实模式仅验收参与与可追溯，不声称学习",
+      "depends_on": ["feat-organism-workspace-explorer", "feat-organism-process-ui"],
+      "passes": false
+    },
+    {
+      "id": "feat-organism-restart-recovery",
+      "description": "checkpoint 与恢复：动作投递前/结果后/checkpoint 前后杀进程不重复收费或训练；重启恢复 probing 为 interrupted，仅幂等读操作可重试一次",
+      "acceptance": "updates 唯一约束阻止重复加权；无结果不得虚构 LP；缺 checkpoint 文件退回上个已验证版本；schema 不兼容保留旧检查点并明示重置",
+      "depends_on": ["feat-organism-readout-learning", "feat-organism-models-store"],
+      "passes": false
+    },
+    {
+      "id": "feat-organism-participation-verification",
+      "description": "参与/学习证据工具：删除脉冲输入后选择分布变化、更新前后同状态反事实分布、重复结果不更新；分别报告参与与学习两层",
+      "acceptance": "有因果链 输入状态→脉冲→选择分布→采样动作→工具执行；仅显示脉冲波形不算通过；单次概率变化不宣称为长期能力",
+      "depends_on": ["feat-organism-readout-learning", "feat-organism-process-ui"],
+      "passes": false
+    },
+    {
+      "id": "feat-organism-mvp-verify",
+      "description": "MVP 收口：实验发行 organism 可选依赖配置与从 UI 启用路径；MVP 验收报告（真实参与 + 实验室学习闭环）；统计优越性单列后续 gate",
+      "acceptance": "缺依赖显示 unavailable；配置/安装/回退可诊断；报告成功与失败两类 seed 结果；预算与统计优越性不在本 gate 内",
+      "depends_on": ["feat-organism-workspace-e2e", "feat-organism-lab-closed-loop", "feat-organism-restart-recovery", "feat-organism-participation-verification"],
+      "passes": false
     }
   ]
 }
