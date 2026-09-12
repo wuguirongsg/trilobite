@@ -434,7 +434,7 @@
       "description": "三因子 eligibility 读出更新、baseline EMA（决策时快照）、反事实概率重算、单次结算幂等（episode_id+measurement_version 唯一）",
       "acceptance": "有限差分与公式一致；正 advantage 提高所选动作概率；相同结果投递两次不重复更新；反事实重算使用克隆状态不推进真实网络",
       "depends_on": ["feat-organism-snn-policy", "feat-organism-models-store"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-organism-predictor-evaluator",
