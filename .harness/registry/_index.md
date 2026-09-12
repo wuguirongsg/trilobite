@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-12 11:25] DECISION SNN 框架采用“snnTorch 原型 + Brian2 方程参考 + 验证后最小 Rust 常驻核心”；现有 Rust SNN crate 仅作审计参考，不将 PyTorch 或早期 crate 锁入默认发布包 → decisions/2026-09-12-snn-intuition-center-reassessment.md
+
 [2026-09-12 11:10] DECISION 将直觉中心修订为固定反射 + 可学习 HabitCore + LLM 慢思考；成功轨迹蒸馏为带启动/终止边界的程序性技能，SNN 可学习时序关联与奖励调制 → decisions/2026-09-12-snn-intuition-center-reassessment.md
 
 [2026-09-12 10:54] DECISION 直觉中心采用可插拔 ReflexCore；SNN 先做影子推理并与规则、常规时序模型同集评测，不直接控制高风险动作 → decisions/2026-09-12-snn-intuition-center-reassessment.md

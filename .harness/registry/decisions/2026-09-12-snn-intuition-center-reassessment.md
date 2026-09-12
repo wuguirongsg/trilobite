@@ -62,7 +62,24 @@ SNN 若进入 `HabitCore`，可学习规则难以稳定表达的时间结构和�
 
 文本、页面和工作区状态必须先由稳定编码器变成概念/实体/目标相似度等数值特征。SNN 不直接理解原始文本，不生成自然语言目标，不决定 generation 晋升，也不绕过 Supervisor/动作授权边界。输出空间必须包含显式的 `defer_to_cognitive`，避免被迫在不熟悉的动作中选一个。
 
-### 5. 影子运行后再决定是否晋升
+### 5. 框架只服务于验证，不成为产品架构边界
+
+首个可运行原型使用 snnTorch 1.0。理由不是它“最接近生物大脑”，而是它已直接提供 STDP、reward-modulated STDP 和带 eligibility trace 的 mSTDPET，能最短路径验证本项目真正关心的“此前活跃的情境—动作连接，如何被稍后到达的 Outcome 强化或削弱”。它依赖 PyTorch，因此只进入可选的 research/eval 环境，不进入默认桌面发布包。
+
+Brian2 作为学习方程的参考实验室：用显式微分方程和其 dopamine-modulated STDP 示例交叉验证脉冲、trace、奖励延迟和权重更新是否符合预期，但不承担产品运行时。Norse 适合需要自定义 PyTorch 神经元动力学时替换 snnTorch；SpikingJelly 适合大规模 GPU/event-camera 实验；Rockpool 仅在明确采用 SynSense/Xylo 硬件后评估。上述框架均通过 `HabitBackend` 适配，不向上泄漏张量、时间步或框架类型。
+
+Rust 已存在 `spiking_neural_networks`、`neuromod`、`irithyll` 和 `oxicuda-snn` 等实现，但截至本决策时间都不足以作为默认生产基础：前两者更偏生物仿真且生态较小，`neuromod` 文档还明确 eligibility trace 尚未接入 live engine path；`irithyll` 与 `oxicuda-snn` 提供在线/e-prop 或训练能力但仍属早期项目。可以审计和借鉴其实现，不直接锁定依赖。
+
+若 SNN 在影子评测中胜出，产品运行时优先在 Rust Host 侧实现最小 `trilobite-habit` 核心，而不是移植一个完整深度学习框架。范围仅包括 LIF/ALIF 状态步进、稀疏连接、pre/post trace、eligibility trace、reward-modulated 更新、动作群体竞争、快照恢复和确定性回放。Python 侧负责特征编码、离线实验和参数导出；Rust 侧负责常驻在线状态与学习。二者通过版本化 `HabitNetworkSpec` 和事件协议连接，该规范除拓扑/权重外还必须保存可塑性状态、时间常数、奖励参数及 `HabitOption` 元数据；NIR 可作为拓扑交换参考，但不能假定它覆盖这些产品语义。
+
+稳定接口至少包含：
+
+- `observe(features, timestamp) -> HabitProposal`；
+- `reinforce(trace_id, reward, outcome)`；
+- `snapshot()/restore()`；
+- 输出仅为已注册的 `skill_id` 或 `defer_to_cognitive`。
+
+### 6. 影子运行后再决定是否晋升
 
 当事件存储和 Outcome 反馈能形成可回放数据后，增加可选实验后端：
 
@@ -71,9 +88,9 @@ SNN 若进入 `HabitCore`，可学习规则难以稳定表达的时间结构和�
 3. 以漏掉重要事件、无效唤醒次数/天、提前量、校准、p95 延迟、常驻内存、CPU 唤醒与真实能耗为指标；
 4. 只有在时序质量或配套硬件能耗上稳定超过更简单基线，才进入可切换生产后端。
 
-首个实验优先使用 MIT 许可、PyTorch 集成和 NIR 支持较好的 snnTorch。PyTorch 不进入默认发布包；实验依赖放在可选 research/eval 环境。若未来明确采用 SynSense Xylo，再评估 Rockpool 及其 AGPL/商业许可。
+首个实验按上一节采用 snnTorch，Brian2 作为方程参考；不论实验后端为何，评测数据、特征、随机种子、参数和中间可塑性状态都必须能版本化与回放。
 
-### 6. 自动动作仍由确定性策略约束
+### 7. 自动动作仍由确定性策略约束
 
 `HabitCore` 的输出首先进入确定性 `ReflexPolicy`。允许直接触发的动作仅限低风险、可逆、可去重的 L0 操作，例如记录事件、排队候选、调整下次观察时间、抑制重复任务、打开已知视图或调用已注册的只读技能。消息发送、交易、删除、权限和自我修改等高风险动作仍需既有类型化动作协议和授权。
 
@@ -83,9 +100,16 @@ SNN 若进入 `HabitCore`，可学习规则难以稳定表达的时间结构和�
 
 ## 参考
 
-- snnTorch：<https://snntorch.readthedocs.io/en/latest/>
+- snnTorch STDP/mSTDP/mSTDPET：<https://snntorch.readthedocs.io/en/latest/snntorch.functional.html>
+- Norse STDP：<https://norse.github.io/norse/auto_api/norse.torch.functional.stdp.html>
 - SpikingJelly：<https://github.com/fangwei123456/spikingjelly>
+- Brian2 dopamine-modulated STDP：<https://brian2.readthedocs.io/en/2.9.0/examples/frompapers.Izhikevich_2007.html>
 - Rockpool：<https://rockpool.ai/>
+- NIR：<https://neuroir.org/docs/>
+- Rust `spiking_neural_networks`：<https://docs.rs/spiking_neural_networks/latest/spiking_neural_networks/>
+- Rust `neuromod`：<https://docs.rs/neuromod/latest/neuromod/>
+- Rust `irithyll`：<https://github.com/evilrat420/irithyll>
+- Rust `oxicuda-snn`：<https://github.com/cool-japan/oxicuda>
 - Intel Lava 归档说明：<https://github.com/lava-nc/lava/blob/main/README.md>
 - NeuroBench：<https://www.nature.com/articles/s41467-025-56739-4>
 - 基底神经节与习惯形成：<https://www.nature.com/articles/nrn1919>
