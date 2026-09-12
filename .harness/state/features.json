@@ -378,7 +378,7 @@
       "description": "Organism 版本化 DTO 与 organism.db：frontiers/episodes/decisions/probes/measurements/updates/discoveries 表，WAL、迁移、checkpoint（纯张量/受限数值）；budget_ledger 预留但不启用",
       "acceptance": "organism.db 可创建并按版本迁移；decision/probe/measurement/update 可幂等写入与读取；checkpoint 原子提交且缺文件退回上一版本；budget_ledger 无写入",
       "depends_on": [],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-organism-lab-adapter",

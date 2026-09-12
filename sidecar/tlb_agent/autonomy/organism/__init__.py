@@ -1,0 +1,50 @@
+"""OrganismCore: a visible, self-driven exploration loop.
+
+MVP scope: the loop is wired end-to-end but budget enforcement is disabled and
+learning evidence is only claimed in the deterministic lab. See
+``docs/design/2026-09-12-organism-core-v1.md`` section 19.
+"""
+
+from .models import (
+    ORGANISM_SCHEMA_VERSION,
+    ActionKind,
+    BudgetPolicy,
+    Decision,
+    Discovery,
+    DiscoveryStatus,
+    Episode,
+    EpisodeStatus,
+    ExplorationImpulse,
+    Frontier,
+    FrontierStatus,
+    Measurement,
+    MeasurementAvailability,
+    OrganismLifecycle,
+    Probe,
+    ReadoutUpdate,
+    TriggerOrigin,
+)
+from .store import ORGANISM_DB_NAME, OrganismStore, SchemaVersionMismatch
+
+__all__ = [
+    "ORGANISM_SCHEMA_VERSION",
+    "ORGANISM_DB_NAME",
+    "ActionKind",
+    "BudgetPolicy",
+    "Decision",
+    "Discovery",
+    "DiscoveryStatus",
+    "Episode",
+    "EpisodeStatus",
+    "ExplorationImpulse",
+    "Frontier",
+    "FrontierStatus",
+    "Measurement",
+    "MeasurementAvailability",
+    "OrganismLifecycle",
+    "OrganismStore",
+    "Probe",
+    "ReadoutUpdate",
+    "SchemaVersionMismatch",
+    "TriggerOrigin",
+]
