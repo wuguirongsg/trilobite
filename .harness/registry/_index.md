@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-13 16:57] DECISION 核对 INVESTIGATE 已读取但缺证据后综合；提案接入 research_agent 执行内核、用户持久主题及结果派生 frontier，由 SNN 决定后续关注；仅设计，未改运行代码/功能状态 → decisions/2026-09-13-directed-research-loop.md
+
 [2026-09-12 19:40] PLAN 切换 Sprint 到 OrganismCore V1 MVP；评审修订设计（预算只预留不启用、独立 1s 控制线程、学习证据仅实验室、统计验收推迟），完成 Slice A 5 项（models/store、lab、service、API、探索 UI）→ sessions/2026-09-12-1940.md
 
 [2026-09-12 16:45] DECISION 首版可见SNN自驱探索：Python混合SNN策略，同版真实工作区+实验室；独立奖励测量、在线读出学习、可审计过程与闭环消融，详见设计实现规格 → decisions/2026-09-12-organism-v1-visible-exploration.md
