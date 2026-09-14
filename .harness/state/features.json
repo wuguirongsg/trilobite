@@ -560,7 +560,7 @@
       "description": "Slice A 验收：两个 conversation 同时 running、切换与重挂不丢、单独取消、独立授权、并发保存不丢索引",
       "acceptance": "A、B 同时 running 且事件只进入各自消息；停 A 后 B 继续；重复停止与重复创建幂等；同 conversation 第二次发送被拒或排队；并发保存无索引丢失",
       "depends_on": ["feat-chat-run-client", "feat-chat-auth-attention-queue", "feat-chat-admission-control", "feat-conv-history-atomic-write"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-chat-run-supervisor",

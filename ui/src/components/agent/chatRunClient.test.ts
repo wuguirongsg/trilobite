@@ -52,6 +52,48 @@ function neverStream() {
   };
 }
 
+function controllableStream() {
+  const queue: StreamEvent[] = [];
+  let resolveNext: ((result: IteratorResult<StreamEvent>) => void) | null = null;
+  let done = false;
+  const iterator = {
+    [Symbol.asyncIterator]() {
+      return this;
+    },
+    next(): Promise<IteratorResult<StreamEvent>> {
+      if (queue.length > 0) {
+        return Promise.resolve({ value: queue.shift() as StreamEvent, done: false });
+      }
+      if (done) {
+        return Promise.resolve({ value: undefined as never, done: true });
+      }
+      return new Promise((resolve) => {
+        resolveNext = resolve;
+      });
+    },
+  };
+  return {
+    iterator,
+    push(event: StreamEvent) {
+      if (resolveNext) {
+        const resolve = resolveNext;
+        resolveNext = null;
+        resolve({ value: event, done: false });
+      } else {
+        queue.push(event);
+      }
+    },
+    end() {
+      done = true;
+      if (resolveNext) {
+        const resolve = resolveNext;
+        resolveNext = null;
+        resolve({ value: undefined as never, done: true });
+      }
+    },
+  };
+}
+
 async function flush() {
   await Promise.resolve();
   await Promise.resolve();
@@ -139,5 +181,44 @@ describe("stopConversationRun", () => {
 
     expect(mocks.postSidecar).toHaveBeenCalledWith(1234, `/runs/${runC1}/cancel`, {});
     expect(mocks.postSidecar).not.toHaveBeenCalledWith(1234, `/runs/${runC2}/cancel`, {});
+  });
+});
+
+describe("parallel conversations", () => {
+  it("routes concurrent runs to their own conversations and stops one independently", async () => {
+    const streams = new Map<string, ReturnType<typeof controllableStream>>();
+    mocks.postSidecar.mockImplementation(async (_port, _path, body) => body);
+    mocks.parseSse.mockImplementation((response: { session_id?: string }) => {
+      const stream = controllableStream();
+      streams.set(response.session_id ?? "", stream);
+      return stream.iterator;
+    });
+
+    void startChatRun(startArgs("c1", userMessage("u1")));
+    void startChatRun(startArgs("c2", userMessage("u2")));
+    await flush();
+
+    const state = () => useAgentStore.getState();
+    expect(state().activeRunByConversation.c1).toBeTruthy();
+    expect(state().activeRunByConversation.c2).toBeTruthy();
+
+    streams.get("c1")?.push({ type: "token", content: "alpha" });
+    streams.get("c2")?.push({ type: "token", content: "beta" });
+    await flush();
+    expect(state().conversationsById.c1.messages[1].content).toBe("alpha");
+    expect(state().conversationsById.c2.messages[1].content).toBe("beta");
+
+    stopConversationRun("c1");
+    streams.get("c1")?.end();
+    await flush();
+
+    expect(state().activeRunByConversation.c1).toBeUndefined();
+    expect(state().activeRunByConversation.c2).toBeTruthy();
+    expect(state().conversationsById.c1.messages[1].streaming).toBe(false);
+    expect(stopConversationRun("c1")).toBe(false);
+
+    streams.get("c2")?.end();
+    await flush();
+    expect(state().activeRunByConversation.c2).toBeUndefined();
   });
 });

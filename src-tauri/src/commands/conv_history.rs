@@ -504,6 +504,31 @@ mod tests {
     }
 
     #[test]
+    fn concurrent_index_updates_do_not_lose_entries() {
+        let dir = temp_dir();
+        let spawn_writer = |prefix: &'static str, dir: PathBuf| {
+            std::thread::spawn(move || {
+                for i in 0..50 {
+                    let _guard = history_lock();
+                    let mut index = read_index(&dir);
+                    let id = format!("{prefix}-{i}");
+                    index.retain(|entry| entry.id != id);
+                    index.push(entry(&id, prefix, i as i64));
+                    write_index(&dir, &index).unwrap();
+                }
+            })
+        };
+        let first = spawn_writer("t1", dir.clone());
+        let second = spawn_writer("t2", dir.clone());
+        first.join().unwrap();
+        second.join().unwrap();
+
+        let index = read_index(&dir);
+        assert_eq!(index.len(), 100);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn atomic_write_replaces_file_without_leaving_temp() {
         let dir = temp_dir();
         let path = dir.join("data.json");
