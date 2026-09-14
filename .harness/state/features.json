@@ -518,7 +518,7 @@
       "description": "Message 增加稳定 messageId、turnId 与可选 runId；新消息生成、旧历史加载自动补全、持久化向后兼容",
       "acceptance": "每条 user/assistant 消息有稳定 messageId；旧对话加载后补齐 id 且再次保存不改变既有 id；SSE 按 messageId 定位目标消息",
       "depends_on": [],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-chat-conversation-store",

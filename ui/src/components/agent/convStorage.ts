@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { TFunction } from "../../i18n";
 import { postSidecar, resolveSidecarPort } from "../../lib/sidecar";
+import { ensureMessageIdentity, newMessageId } from "./messageIdentity";
 import type {
   ConversationProjectScope,
   ConvMeta,
@@ -34,7 +35,7 @@ function emitConvIndexChanged() {
 }
 
 export function makeWelcomeMsg(t: TFunction): Message {
-  return { role: "assistant", content: t("agent.welcome"), createdAt: Date.now() };
+  return { role: "assistant", messageId: newMessageId(), content: t("agent.welcome"), createdAt: Date.now() };
 }
 
 export function toSidecarChatHistory(messages: Message[]) {
@@ -105,7 +106,7 @@ export function convContentUnchanged(id: string, messages: Message[]): boolean {
 export async function loadConvMessages(id: string): Promise<Message[]> {
   try {
     const raw = await invoke<string>("load_conv", { id });
-    const messages = JSON.parse(raw) as Message[];
+    const messages = ensureMessageIdentity(JSON.parse(raw) as Message[]);
     rememberConvContent(id, messages);
     return messages;
   } catch {

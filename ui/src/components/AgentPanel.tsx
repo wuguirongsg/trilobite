@@ -30,6 +30,7 @@ import {
 } from "../lib/sidecar";
 import { useUiStore } from "../stores/uiStore";
 import { makeWelcomeMsg, markConvCompressed, saveConv, toSidecarChatHistory } from "./agent/convStorage";
+import { newMessageId } from "./agent/messageIdentity";
 import { NEW_CONVERSATION_EVENT, startNewConversation } from "./agent/conversationActions";
 import { useAgentStore } from "../stores/agentStore"
 import {
@@ -458,6 +459,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
     setLoadedSkills([]);
     setLoadedPacks([]);
     const requestConvId = convId;
+    const turnId = newMessageId();
     stopRequestedRef.current = false;
     setInput("");
     const pendingMentions = mentions;
@@ -466,6 +468,8 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
     setAttachments([]);
     const userMsg: Message = {
       role: "user",
+      messageId: newMessageId(),
+      turnId,
       content: text,
       createdAt: Date.now(),
       mentions: pendingMentions.length ? pendingMentions : undefined,
@@ -488,7 +492,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
     };
 
     const appendRequestError = (msg: string) => {
-      streamMessages = [...baseMessages, { role: "assistant", content: `⚠️ ${msg}`, createdAt: Date.now() }];
+      streamMessages = [...baseMessages, { role: "assistant", messageId: newMessageId(), turnId, content: `⚠️ ${msg}`, createdAt: Date.now() }];
       void saveConv(requestConvId, streamMessages, t("agent.new_conv"));
       finishRequest();
     };
@@ -535,7 +539,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
 
     streamMessages = [
       ...baseMessages,
-      { role: "assistant", content: "", thought: "", toolCalls: [], blocks: [], streaming: true, createdAt: Date.now() },
+      { role: "assistant", messageId: newMessageId(), turnId, runId, content: "", thought: "", toolCalls: [], blocks: [], streaming: true, createdAt: Date.now() },
     ];
     syncVisibleMessages();
 

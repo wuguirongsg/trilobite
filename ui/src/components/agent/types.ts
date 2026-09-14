@@ -134,6 +134,9 @@ export interface WorldGrounding {
 
 export interface Message {
   role: "user" | "assistant" | "plan";
+  messageId?: string;
+  turnId?: string;
+  runId?: string;
   content: string;
   thought?: string;
   reflection?: string;
