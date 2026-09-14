@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-14 23:57] DONE 新建 Sprint「Chat 并行运行」并完成 Slice A（7 项）：stable message id、per-conversation store + 应用级 chatRunClient、全局授权队列、sidecar 准入（per-conversation 单回合 + provider 并发 + turn_id 幂等）、Host 历史加锁与原子写、Slice A 验收；Slice B（RunSupervisor/SQLite 账本/可重连 API/UI）待续 → sessions/2026-09-14-2357.md
+
 [2026-09-14 22:28] DECISION 多对话并行采用“跨 conversation 并行、单 conversation 单活动回合”；建议 sidecar RunSupervisor + 可重连事件账本 + Provider 配额 + 资源冲突控制，未排期 → decisions/2026-09-14-multi-conversation-parallel-runs.md
 
 [2026-09-14 22:22] VERIFY 核对多对话并行能力：会话历史可多开，但前端共享单一 streaming/active run 状态，只能串行执行；sidecar 已具备按 run_id 隔离的并发基础
