@@ -1,0 +1,143 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { emptyBucket, useAgentStore } from "../../stores/agentStore";
+import type { Message } from "./types";
+
+const mocks = vi.hoisted(() => ({
+  postSidecar: vi.fn(),
+  resolveSidecarPort: vi.fn(),
+  parseSse: vi.fn(),
+  saveConv: vi.fn(),
+  markConvCompressed: vi.fn(),
+}));
+
+vi.mock("../../lib/sidecar", () => ({
+  SidecarNotReadyError: class SidecarNotReadyError extends Error {
+    reason: string;
+    constructor(reason: string) {
+      super(reason);
+      this.reason = reason;
+    }
+  },
+  resolveSidecarPort: (...args: unknown[]) => mocks.resolveSidecarPort(...args),
+  postSidecar: (...args: unknown[]) => mocks.postSidecar(...args),
+  parseSse: (...args: unknown[]) => mocks.parseSse(...args),
+}));
+
+vi.mock("../../lib/agentPlans", () => ({ loadAgentPlan: vi.fn() }));
+
+vi.mock("./convStorage", () => ({
+  saveConv: (...args: unknown[]) => mocks.saveConv(...args),
+  markConvCompressed: (...args: unknown[]) => mocks.markConvCompressed(...args),
+  toSidecarChatHistory: () => [],
+}));
+
+import { startChatRun, stopConversationRun } from "./chatRunClient";
+
+type StreamEvent = { type: string; [key: string]: unknown };
+
+function fromEvents(events: StreamEvent[]) {
+  return (async function* () {
+    for (const event of events) yield event;
+  })();
+}
+
+function neverStream() {
+  return {
+    [Symbol.asyncIterator]() {
+      return this;
+    },
+    next(): Promise<IteratorResult<StreamEvent>> {
+      return new Promise(() => undefined);
+    },
+  };
+}
+
+async function flush() {
+  await Promise.resolve();
+  await Promise.resolve();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+function userMessage(id: string, content = "hello"): Message {
+  return { role: "user", messageId: id, turnId: `turn-${id}`, content };
+}
+
+function startArgs(conversationId: string, user: Message) {
+  return {
+    conversationId,
+    userMessage: user,
+    historyMessages: [user],
+    inference: { reasoning_effort: "provider_default", max_output_tokens: null, temperature: null },
+    enabledSkills: [],
+    projectScope: null,
+    t: ((key: string, params?: Record<string, unknown>) =>
+      params?.error ? `${key}: ${params.error}` : key) as never,
+  };
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.stubGlobal("window", {
+    dispatchEvent: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  });
+  mocks.resolveSidecarPort.mockResolvedValue(1234);
+  useAgentStore.setState({
+    selectedConversationId: "c1",
+    conversationsById: { c1: emptyBucket(), c2: emptyBucket() },
+    runsById: {},
+    activeRunByConversation: {},
+    pendingAuthByRun: {},
+  });
+});
+
+describe("startChatRun", () => {
+  it("routes stream events into the target conversation only", async () => {
+    mocks.postSidecar.mockResolvedValue({ ok: true });
+    mocks.parseSse.mockImplementation(() => fromEvents([{ type: "token", content: "hi" }, { type: "done" }]));
+
+    await startChatRun(startArgs("c1", userMessage("u1")));
+
+    const state = useAgentStore.getState();
+    const messages = state.conversationsById.c1.messages;
+    expect(messages).toHaveLength(2);
+    expect(messages[1].role).toBe("assistant");
+    expect(messages[1].content).toBe("hi");
+    expect(messages[1].streaming).toBe(false);
+    expect(state.activeRunByConversation.c1).toBeUndefined();
+    expect(state.conversationsById.c2.messages).toEqual([]);
+  });
+
+  it("records an error without leaving the conversation running", async () => {
+    mocks.parseSse.mockImplementation(() => fromEvents([{ type: "error", message: "boom" }]));
+
+    await startChatRun(startArgs("c1", userMessage("u1")));
+
+    const state = useAgentStore.getState();
+    expect(state.conversationsById.c1.messages[1].content).toContain("boom");
+    expect(state.activeRunByConversation.c1).toBeUndefined();
+  });
+});
+
+describe("stopConversationRun", () => {
+  it("cancels only the selected conversation's run", async () => {
+    mocks.postSidecar.mockImplementation(async (_port, path) => ({ path }));
+    mocks.parseSse.mockImplementation(() => neverStream());
+
+    void startChatRun(startArgs("c1", userMessage("u1")));
+    void startChatRun(startArgs("c2", userMessage("u2")));
+    await flush();
+
+    const runC1 = useAgentStore.getState().activeRunByConversation.c1;
+    const runC2 = useAgentStore.getState().activeRunByConversation.c2;
+    expect(runC1).toBeTruthy();
+    expect(runC2).toBeTruthy();
+
+    stopConversationRun("c1");
+    await flush();
+
+    expect(mocks.postSidecar).toHaveBeenCalledWith(1234, `/runs/${runC1}/cancel`, {});
+    expect(mocks.postSidecar).not.toHaveBeenCalledWith(1234, `/runs/${runC2}/cancel`, {});
+  });
+});

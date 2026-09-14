@@ -6,7 +6,7 @@ import {
   unbindCurrentConversationProject,
 } from "../../lib/projectConversation";
 import { api } from "../../lib/tauri";
-import { useAgentStore } from "../../stores/agentStore";
+import { selectedConversationMessages, useAgentStore } from "../../stores/agentStore";
 import { useProjectAgentStore } from "../../stores/projectAgentStore";
 import type { ProjectSummary } from "../../types";
 import { genId, makeWelcomeMsg, saveConv } from "./convStorage";
@@ -57,11 +57,10 @@ export function ProjectAgentPicker({ compact = false }: { compact?: boolean }) {
       const unbound = await unbindCurrentConversationProject();
       if (unbound) return;
       // 已有用户消息：不能解绑，新建一条无项目对话
-      const agent = useAgentStore.getState();
-      await saveConv(agent.convId, agent.messages, t("agent.new_conv"));
+      const state = useAgentStore.getState();
+      await saveConv(state.selectedConversationId, selectedConversationMessages(), t("agent.new_conv"));
       const newId = genId();
-      useAgentStore.getState().setConvId(newId);
-      useAgentStore.getState().setMessages([makeWelcomeMsg(t)]);
+      state.selectConversation(newId, [makeWelcomeMsg(t)]);
       useProjectAgentStore.getState().clearLocalScope();
     } finally {
       setBusy(false);

@@ -90,7 +90,7 @@ export function TasksTab({
         projectTitle: detail.project.title,
         t,
       });
-      const sessionId = useAgentStore.getState().convId;
+      const sessionId = useAgentStore.getState().selectedConversationId;
       await api.assignProjectTaskToAgent(detail.project.id, task.id, {
         sessionId,
       });

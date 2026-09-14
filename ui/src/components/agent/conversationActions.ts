@@ -3,7 +3,7 @@ import {
   bindNewConversationIfNavigatingProject,
   hydrateScopeForConversation,
 } from "../../lib/projectConversation";
-import { useAgentStore } from "../../stores/agentStore";
+import { selectedConversationMessages, useAgentStore } from "../../stores/agentStore";
 import { useUiStore } from "../../stores/uiStore";
 import { genId, makeWelcomeMsg, saveConv } from "./convStorage";
 import type { Message } from "./types";
@@ -26,10 +26,9 @@ export async function openConversation(
   messages: Message[],
 ): Promise<void> {
   const store = useAgentStore.getState();
-  if (store.convId !== id) {
-    await saveConv(store.convId, store.messages, t("agent.new_conv"));
-    store.setConvId(id);
-    store.setMessages(messages);
+  if (store.selectedConversationId !== id) {
+    await saveConv(store.selectedConversationId, selectedConversationMessages(), t("agent.new_conv"));
+    store.selectConversation(id, messages);
     hydrateScopeForConversation(id);
   }
   goToAgentView();
@@ -37,10 +36,9 @@ export async function openConversation(
 
 export async function startNewConversation(t: TFunction): Promise<void> {
   const store = useAgentStore.getState();
-  await saveConv(store.convId, store.messages, t("agent.new_conv"));
+  await saveConv(store.selectedConversationId, selectedConversationMessages(), t("agent.new_conv"));
   const newId = genId();
-  store.setConvId(newId);
-  store.setMessages([makeWelcomeMsg(t)]);
+  store.selectConversation(newId, [makeWelcomeMsg(t)]);
   await bindNewConversationIfNavigatingProject(newId);
   emitNewConversation();
   goToAgentView();
@@ -48,10 +46,9 @@ export async function startNewConversation(t: TFunction): Promise<void> {
 
 export function afterDeleteConversation(deletedId: string, t: TFunction): void {
   const store = useAgentStore.getState();
-  if (deletedId !== store.convId) return;
+  if (deletedId !== store.selectedConversationId) return;
   const newId = genId();
-  store.setConvId(newId);
-  store.setMessages([makeWelcomeMsg(t)]);
+  store.selectConversation(newId, [makeWelcomeMsg(t)]);
   void bindNewConversationIfNavigatingProject(newId);
   emitNewConversation();
 }

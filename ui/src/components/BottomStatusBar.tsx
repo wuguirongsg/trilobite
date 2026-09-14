@@ -12,7 +12,7 @@ export function BottomStatusBar() {
   const view = useUiStore((s) => s.view);
   const setView = useUiStore((s) => s.setView);
   const openAutonomyPanel = useUiStore((s) => s.openAutonomyPanel);
-  const streaming = useAgentStore((s) => s.streaming);
+  const streaming = useAgentStore((s) => Boolean(s.activeRunByConversation[s.selectedConversationId]));
   const autonomySnapshot = useAutonomyStore((s) => s.snapshot);
   const refreshAutonomy = useAutonomyStore((s) => s.refresh);
   const currentFile = useFileStore((s) => s.current);

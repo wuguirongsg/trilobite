@@ -10,7 +10,7 @@ import type { ConvMeta } from "./types";
 
 export function HistoryPanel() {
   const t = useT();
-  const currentId = useAgentStore((s) => s.convId);
+  const currentId = useAgentStore((s) => s.selectedConversationId);
   const navigationProjectId = useProjectAgentStore((s) => s.navigation?.projectId ?? null);
   const scopeProjectId = useProjectAgentStore((s) => s.scope?.projectId ?? null);
   const preferProjectId = navigationProjectId ?? scopeProjectId;

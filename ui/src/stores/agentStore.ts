@@ -1,24 +1,251 @@
 import { create } from "zustand";
-import type { Message } from "../components/agent/types";
-import { genId } from "../components/agent/convStorage";
+import type {
+  Attachment,
+  AuthRequest,
+  Mention,
+  Message,
+} from "../components/agent/types";
+import { newMessageId } from "../components/agent/messageIdentity";
 
-interface AgentStore {
-  convId: string;
-  messages: Message[];
-  streaming: boolean;
-  setConvId: (id: string) => void;
-  setMessages: (updater: Message[] | ((prev: Message[]) => Message[])) => void;
-  setStreaming: (v: boolean) => void;
+export interface AgentDraft {
+  text: string;
+  mentions: Mention[];
+  attachments: Attachment[];
 }
 
+export interface AgentResourceRef {
+  id: string;
+  name: string;
+}
+
+export interface ConversationBucket {
+  messages: Message[];
+  draft: AgentDraft;
+  loadedSkills: AgentResourceRef[];
+  loadedPacks: AgentResourceRef[];
+}
+
+export type AgentRunStatus = "queued" | "running" | "awaiting_auth";
+
+export interface AgentRunState {
+  runId: string;
+  conversationId: string;
+  targetMessageId: string;
+  status: AgentRunStatus;
+  port?: number;
+}
+
+export function emptyDraft(): AgentDraft {
+  return { text: "", mentions: [], attachments: [] };
+}
+
+export function emptyBucket(messages: Message[] = []): ConversationBucket {
+  return { messages, draft: emptyDraft(), loadedSkills: [], loadedPacks: [] };
+}
+
+interface AgentStore {
+  selectedConversationId: string;
+  conversationsById: Record<string, ConversationBucket>;
+  runsById: Record<string, AgentRunState>;
+  activeRunByConversation: Record<string, string>;
+  pendingAuthByRun: Record<string, AuthRequest[]>;
+
+  selectConversation: (id: string, messages?: Message[]) => void;
+  ensureConversation: (id: string, messages?: Message[]) => void;
+  setMessages: (
+    id: string,
+    updater: Message[] | ((prev: Message[]) => Message[]),
+  ) => void;
+  setDraft: (id: string, patch: Partial<AgentDraft>) => void;
+  resetDraft: (id: string) => void;
+  setLoadedSkills: (id: string, skills: AgentResourceRef[]) => void;
+  addLoadedSkill: (id: string, skill: AgentResourceRef) => void;
+  setLoadedPacks: (id: string, packs: AgentResourceRef[]) => void;
+  mergeLoadedPacks: (id: string, packs: AgentResourceRef[]) => void;
+
+  startRun: (run: AgentRunState) => void;
+  updateRun: (
+    runId: string,
+    patch: Partial<Omit<AgentRunState, "runId" | "conversationId" | "targetMessageId">>,
+  ) => void;
+  finishRun: (runId: string) => void;
+  pushPendingAuth: (runId: string, auth: AuthRequest) => void;
+  resolvePendingAuth: (runId: string, requestId: string) => void;
+}
+
+const initialConversationId = newMessageId();
+
 export const useAgentStore = create<AgentStore>((set) => ({
-  convId: genId(),
-  messages: [],
-  streaming: false,
-  setConvId: (id) => set({ convId: id }),
-  setMessages: (updater) =>
+  selectedConversationId: initialConversationId,
+  conversationsById: { [initialConversationId]: emptyBucket() },
+  runsById: {},
+  activeRunByConversation: {},
+  pendingAuthByRun: {},
+
+  selectConversation: (id, messages) =>
+    set((state) => {
+      const existing = state.conversationsById[id];
+      const bucket = existing
+        ? messages
+          ? { ...existing, messages }
+          : existing
+        : emptyBucket(messages ?? []);
+      return {
+        selectedConversationId: id,
+        conversationsById: { ...state.conversationsById, [id]: bucket },
+      };
+    }),
+
+  ensureConversation: (id, messages) =>
+    set((state) => {
+      if (state.conversationsById[id]) return state;
+      return {
+        conversationsById: {
+          ...state.conversationsById,
+          [id]: emptyBucket(messages ?? []),
+        },
+      };
+    }),
+
+  setMessages: (id, updater) =>
+    set((state) => {
+      const bucket = state.conversationsById[id] ?? emptyBucket();
+      const messages =
+        typeof updater === "function" ? updater(bucket.messages) : updater;
+      return {
+        conversationsById: {
+          ...state.conversationsById,
+          [id]: { ...bucket, messages },
+        },
+      };
+    }),
+
+  setDraft: (id, patch) =>
+    set((state) => {
+      const bucket = state.conversationsById[id] ?? emptyBucket();
+      return {
+        conversationsById: {
+          ...state.conversationsById,
+          [id]: { ...bucket, draft: { ...bucket.draft, ...patch } },
+        },
+      };
+    }),
+
+  resetDraft: (id) =>
+    set((state) => {
+      const bucket = state.conversationsById[id] ?? emptyBucket();
+      return {
+        conversationsById: {
+          ...state.conversationsById,
+          [id]: { ...bucket, draft: emptyDraft() },
+        },
+      };
+    }),
+
+  setLoadedSkills: (id, skills) =>
+    set((state) => {
+      const bucket = state.conversationsById[id] ?? emptyBucket();
+      return {
+        conversationsById: {
+          ...state.conversationsById,
+          [id]: { ...bucket, loadedSkills: skills },
+        },
+      };
+    }),
+
+  addLoadedSkill: (id, skill) =>
+    set((state) => {
+      const bucket = state.conversationsById[id] ?? emptyBucket();
+      if (bucket.loadedSkills.some((s) => s.id === skill.id)) return state;
+      return {
+        conversationsById: {
+          ...state.conversationsById,
+          [id]: { ...bucket, loadedSkills: [...bucket.loadedSkills, skill] },
+        },
+      };
+    }),
+
+  mergeLoadedPacks: (id, packs) =>
+    set((state) => {
+      const bucket = state.conversationsById[id] ?? emptyBucket();
+      const map = new Map(bucket.loadedPacks.map((p) => [p.id, p]));
+      for (const p of packs) map.set(p.id, p);
+      return {
+        conversationsById: {
+          ...state.conversationsById,
+          [id]: { ...bucket, loadedPacks: [...map.values()] },
+        },
+      };
+    }),
+
+  setLoadedPacks: (id, packs) =>
+    set((state) => {
+      const bucket = state.conversationsById[id] ?? emptyBucket();
+      return {
+        conversationsById: {
+          ...state.conversationsById,
+          [id]: { ...bucket, loadedPacks: packs },
+        },
+      };
+    }),
+
+  startRun: (run) =>
     set((state) => ({
-      messages: typeof updater === "function" ? updater(state.messages) : updater,
+      runsById: { ...state.runsById, [run.runId]: run },
+      activeRunByConversation: {
+        ...state.activeRunByConversation,
+        [run.conversationId]: run.runId,
+      },
     })),
-  setStreaming: (streaming) => set({ streaming }),
+
+  updateRun: (runId, patch) =>
+    set((state) => {
+      const current = state.runsById[runId];
+      if (!current) return state;
+      return {
+        runsById: { ...state.runsById, [runId]: { ...current, ...patch } },
+      };
+    }),
+
+  finishRun: (runId) =>
+    set((state) => {
+      const run = state.runsById[runId];
+      const runsById = { ...state.runsById };
+      delete runsById[runId];
+      const activeRunByConversation = { ...state.activeRunByConversation };
+      if (run && activeRunByConversation[run.conversationId] === runId) {
+        delete activeRunByConversation[run.conversationId];
+      }
+      const pendingAuthByRun = { ...state.pendingAuthByRun };
+      delete pendingAuthByRun[runId];
+      return { runsById, activeRunByConversation, pendingAuthByRun };
+    }),
+
+  pushPendingAuth: (runId, auth) =>
+    set((state) => ({
+      pendingAuthByRun: {
+        ...state.pendingAuthByRun,
+        [runId]: [...(state.pendingAuthByRun[runId] ?? []), auth],
+      },
+    })),
+
+  resolvePendingAuth: (runId, requestId) =>
+    set((state) => {
+      const remaining = (state.pendingAuthByRun[runId] ?? []).filter(
+        (a) => a.requestId !== requestId,
+      );
+      const pendingAuthByRun = { ...state.pendingAuthByRun };
+      if (remaining.length > 0) pendingAuthByRun[runId] = remaining;
+      else delete pendingAuthByRun[runId];
+      return { pendingAuthByRun };
+    }),
 }));
+
+export function conversationMessages(id: string): Message[] {
+  return useAgentStore.getState().conversationsById[id]?.messages ?? [];
+}
+
+export function selectedConversationMessages(): Message[] {
+  const state = useAgentStore.getState();
+  return state.conversationsById[state.selectedConversationId]?.messages ?? [];
+}

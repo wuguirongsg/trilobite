@@ -525,14 +525,14 @@
       "description": "agentStore 拆为 selectedConversationId、conversationsById[messages,draft]、runsById、activeRunByConversation、pendingAuthByRun；AgentPanel 只派生当前 conversation 的 isRunning",
       "acceptance": "任一 conversation 运行不影响其他 conversation 输入可用；切换 conversation 保留各自消息与草稿；无活动 run 的 conversation 输入立即可用",
       "depends_on": ["feat-chat-message-identity"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-chat-run-client",
       "description": "把 AgentPanel 内 SSE 执行闭包抽为应用级 ChatRunClient/Manager，生命周期独立于组件挂载；按 runId/targetMessageId 路由事件，每个 run 独立 AbortController 与取消",
       "acceptance": "组件卸载/重挂不停止运行；停止只取消目标 run；token/tool/auth 事件只进入对应 conversation 的目标 assistant 消息",
       "depends_on": ["feat-chat-conversation-store"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-chat-auth-attention-queue",

@@ -21,18 +21,14 @@ import { fetchSkills, getEnabledSkillIds } from "../lib/skill/registry";
 import { api, type ActiveLlm, type ReasoningEffort } from "../lib/tauri";
 import {
   getLlmCapabilities,
-  type InferenceConfigEvent,
   type LlmCapabilities,
-  SidecarNotReadyError,
-  parseSse,
-  postSidecar,
   resolveSidecarPort,
 } from "../lib/sidecar";
 import { useUiStore } from "../stores/uiStore";
-import { makeWelcomeMsg, markConvCompressed, saveConv, toSidecarChatHistory } from "./agent/convStorage";
+import { makeWelcomeMsg } from "./agent/convStorage";
 import { newMessageId } from "./agent/messageIdentity";
-import { NEW_CONVERSATION_EVENT, startNewConversation } from "./agent/conversationActions";
-import { useAgentStore } from "../stores/agentStore"
+import { startNewConversation } from "./agent/conversationActions";
+import { useAgentStore } from "../stores/agentStore";
 import {
   ensureGlobalAgentDefaultUnbound,
 } from "../lib/projectConversation";
@@ -41,7 +37,6 @@ import { AuthDialog } from "./agent/AuthDialog";
 import { AttachmentChip } from "./agent/AttachmentChip";
 import { MessageBubble } from "./agent/MessageBubble";
 import { isNearScrollBottom } from "./agent/autoScroll";
-import { applyDeepAnalysisEvent } from "./agent/deepAnalysis";
 import { AutonomyChatNotices, AutonomyDashboard } from "./agent/AutonomyDashboard";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -50,19 +45,8 @@ import {
   ProjectAgentPicker,
   ProjectCapabilityHint,
 } from "./agent/ProjectAgentPicker";
-import { loadAgentPlan } from "../lib/agentPlans";
-import type { AuthRequest, Attachment, Mention, Message } from "./agent/types";
-import {
-  PLAN_LIFECYCLE_TOOLS,
-  appendPlanSnapshot,
-  applyReflection,
-  applyThought,
-  applyToken,
-  applyToolEnd,
-  applyToolStart,
-  parsePlanId,
-  patchMessageBlocks,
-} from "./agent/streamBlocks";
+import { startChatRun, stopConversationRun } from "./agent/chatRunClient";
+import type { Attachment, Mention, Message } from "./agent/types";
 
 const PAGE_SUGGESTION_KEYS = [
   { Icon: Search, key: "agent.quick_search" as I18nKey },
@@ -181,31 +165,72 @@ function useAgentPanelWidth() {
   return { width, onResizeStart };
 }
 
+const EMPTY_MESSAGES: Message[] = [];
+const EMPTY_MENTIONS: Mention[] = [];
+const EMPTY_ATTACHMENTS: Attachment[] = [];
+const EMPTY_RESOURCES: { id: string; name: string }[] = [];
+
 export default function AgentPanel({ fullPage = false }: { fullPage?: boolean }) {
   const { toggleAgentPanel, setView, agentPanelMode, setAgentPanelMode } = useUiStore();
   const { width, onResizeStart } = useAgentPanelWidth();
   const t = useT();
   const projectScope = useProjectAgentStore((s) => s.scope);
 
-  const { convId, messages, streaming, setMessages, setStreaming } = useAgentStore();
+  const convId = useAgentStore((s) => s.selectedConversationId);
+  const messages = useAgentStore((s) => s.conversationsById[s.selectedConversationId]?.messages) ?? EMPTY_MESSAGES;
+  const input = useAgentStore((s) => s.conversationsById[s.selectedConversationId]?.draft.text) ?? "";
+  const mentions = useAgentStore((s) => s.conversationsById[s.selectedConversationId]?.draft.mentions) ?? EMPTY_MENTIONS;
+  const attachments = useAgentStore((s) => s.conversationsById[s.selectedConversationId]?.draft.attachments) ?? EMPTY_ATTACHMENTS;
+  const loadedSkills = useAgentStore((s) => s.conversationsById[s.selectedConversationId]?.loadedSkills) ?? EMPTY_RESOURCES;
+  const loadedPacks = useAgentStore((s) => s.conversationsById[s.selectedConversationId]?.loadedPacks) ?? EMPTY_RESOURCES;
+  const streaming = useAgentStore((s) => Boolean(s.activeRunByConversation[s.selectedConversationId]));
+  const runsById = useAgentStore((s) => s.runsById);
+  const pendingAuthByRun = useAgentStore((s) => s.pendingAuthByRun);
+  const setMessages = useAgentStore((s) => s.setMessages);
+  const setDraft = useAgentStore((s) => s.setDraft);
+  const resolvePendingAuth = useAgentStore((s) => s.resolvePendingAuth);
+  const updateRun = useAgentStore((s) => s.updateRun);
   const loading = streaming;
-  const setLoading = setStreaming;
-  const [input, setInput] = useState("");
-  const [mentions, setMentions] = useState<Mention[]>([]);
-  const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [showMentionPicker, setShowMentionPicker] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
   const [activeLlm, setActiveLlm] = useState<ActiveLlm | null>(null);
   const [agentOnline, setAgentOnline] = useState(false);
   const [hasCredential, setHasCredential] = useState(false);
-  const [authRequest, setAuthRequest] = useState<AuthRequest | null>(null);
   const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>("provider_default");
   const [llmCapabilities, setLlmCapabilities] = useState<LlmCapabilities | null>(null);
-  const [loadedSkills, setLoadedSkills] = useState<{ id: string; name: string }[]>([]);
-  const [loadedPacks, setLoadedPacks] = useState<{ id: string; name: string }[]>([]);
-  const sidecarPortRef = useRef<number | null>(null);
-  const activeRunRef = useRef<{ runId: string; port: number; controller: AbortController } | null>(null);
-  const stopRequestedRef = useRef(false);
+
+  const pendingAuthEntry = Object.entries(pendingAuthByRun)
+    .map(([runId, requests]) => ({ runId, auth: requests[0], port: runsById[runId]?.port }))
+    .find((entry) => entry.auth && entry.port != null);
+  const pendingAuth = pendingAuthEntry?.auth;
+  const pendingAuthPort = pendingAuthEntry?.port;
+  const pendingAuthRunId = pendingAuthEntry?.runId;
+  function resolveAuthDialog() {
+    if (pendingAuthRunId && pendingAuth) {
+      resolvePendingAuth(pendingAuthRunId, pendingAuth.requestId);
+      updateRun(pendingAuthRunId, { status: "running" });
+    }
+  }
+
+  function currentConversationId(): string {
+    return useAgentStore.getState().selectedConversationId;
+  }
+
+  function addAttachments(newAttachments: Attachment[]) {
+    const id = currentConversationId();
+    const current = useAgentStore.getState().conversationsById[id]?.draft.attachments ?? [];
+    setDraft(id, { attachments: [...current, ...newAttachments] });
+  }
+
+  function removeMention(index: number) {
+    const id = currentConversationId();
+    setDraft(id, { mentions: mentions.filter((_, j) => j !== index) });
+  }
+
+  function removeAttachment(index: number) {
+    const id = currentConversationId();
+    setDraft(id, { attachments: attachments.filter((_, j) => j !== index) });
+  }
 
   const messageScrollRef = useRef<HTMLDivElement>(null);
   const shouldAutoScrollRef = useRef(true);
@@ -240,23 +265,30 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
       name: p.split("/").pop() ?? p,
       mimeType: guessMime(p),
     }));
-    setAttachments((prev) => [...prev, ...newAttachments]);
+    addAttachments(newAttachments);
   }
 
   function handleSelectMention(file: { path: string; title: string }) {
-    setInput((prev) => (prev.endsWith("@") ? prev.slice(0, -1) : prev));
-    setMentions((prev) => {
-      if (prev.some((m) => m.path === file.path)) return prev;
-      return [...prev, { path: file.path, title: file.title || file.path }];
-    });
+    const id = currentConversationId();
+    const current = useAgentStore.getState().conversationsById[id]?.draft;
+    const text = current?.text ?? "";
+    setDraft(id, { text: text.endsWith("@") ? text.slice(0, -1) : text });
+    const currentMentions = current?.mentions ?? [];
+    if (!currentMentions.some((m) => m.path === file.path)) {
+      setDraft(id, {
+        mentions: [...currentMentions, { path: file.path, title: file.title || file.path }],
+      });
+    }
     setShowMentionPicker(false);
     setTimeout(() => textareaRef.current?.focus(), 0);
   }
 
   // 首次挂载时若 store 为空（首次启动），注入欢迎消息
   useEffect(() => {
-    if (useAgentStore.getState().messages.length === 0) {
-      setMessages([makeWelcomeMsg(t)]);
+    const id = useAgentStore.getState().selectedConversationId;
+    const current = useAgentStore.getState().conversationsById[id]?.messages ?? [];
+    if (current.length === 0) {
+      setMessages(id, [makeWelcomeMsg(t)]);
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -308,21 +340,12 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
       const detail = (event as CustomEvent<{ text?: string }>).detail;
       const text = detail?.text?.trim();
       if (!text) return;
-      setInput(text);
+      const id = useAgentStore.getState().selectedConversationId;
+      useAgentStore.getState().setDraft(id, { text });
       setTimeout(() => textareaRef.current?.focus(), 0);
     };
     window.addEventListener("tlb:agent-draft", handleDraft);
     return () => window.removeEventListener("tlb:agent-draft", handleDraft);
-  }, []);
-
-  useEffect(() => {
-    const resetComposer = () => {
-      setInput("");
-      setMentions([]);
-      setAttachments([]);
-    };
-    window.addEventListener(NEW_CONVERSATION_EVENT, resetComposer);
-    return () => window.removeEventListener(NEW_CONVERSATION_EVENT, resetComposer);
   }, []);
 
   useEffect(() => {
@@ -384,14 +407,11 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
         if (!inputDisabled) {
           const paths: string[] = (event.payload as { paths?: string[] }).paths ?? [];
           if (paths.length > 0) {
-            setAttachments((prev) => [
-              ...prev,
-              ...paths.map((p) => ({
-                path: p,
-                name: p.split("/").pop() ?? p,
-                mimeType: guessMime(p),
-              })),
-            ]);
+            addAttachments(paths.map((p) => ({
+              path: p,
+              name: p.split("/").pop() ?? p,
+              mimeType: guessMime(p),
+            })));
           }
         }
       } else if (type === "leave") {
@@ -417,7 +437,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
           name: p.split("/").pop() ?? p,
           mimeType: guessMime(p),
         }));
-        setAttachments((prev) => [...prev, ...newAttachments]);
+        addAttachments(newAttachments);
         return;
       }
     }
@@ -434,7 +454,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
       try {
         const path = await api.savePasteImage(bytes, ext);
         const name = `paste-${Date.now()}.${ext}`;
-        setAttachments((prev) => [...prev, { path, name, mimeType: item.type }]);
+        addAttachments([{ path, name, mimeType: item.type }]);
       } catch {
         // 保存失败时静默忽略
       }
@@ -456,273 +476,38 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
     const text = input.trim();
     if (!text || loading) return;
 
-    setLoadedSkills([]);
-    setLoadedPacks([]);
     const requestConvId = convId;
-    const turnId = newMessageId();
-    stopRequestedRef.current = false;
-    setInput("");
     const pendingMentions = mentions;
     const pendingAttachments = attachments;
-    setMentions([]);
-    setAttachments([]);
     const userMsg: Message = {
       role: "user",
       messageId: newMessageId(),
-      turnId,
+      turnId: newMessageId(),
       content: text,
       createdAt: Date.now(),
       mentions: pendingMentions.length ? pendingMentions : undefined,
       attachments: pendingAttachments.length ? pendingAttachments : undefined,
     };
-    const baseMessages = [...messages, userMsg];
-    let streamMessages: Message[] = baseMessages;
+    const historyMessages = [...messages, userMsg];
+    useAgentStore.getState().resetDraft(requestConvId);
 
-    const syncVisibleMessages = () => {
-      if (useAgentStore.getState().convId === requestConvId) {
-        setMessages(streamMessages);
-      }
-    };
-
-    const finishRequest = () => {
-      setLoading(false);
-      if (useAgentStore.getState().convId === requestConvId) {
-        syncVisibleMessages();
-      }
-    };
-
-    const appendRequestError = (msg: string) => {
-      streamMessages = [...baseMessages, { role: "assistant", messageId: newMessageId(), turnId, content: `⚠️ ${msg}`, createdAt: Date.now() }];
-      void saveConv(requestConvId, streamMessages, t("agent.new_conv"));
-      finishRequest();
-    };
-
-    const updateLastAssistant = (updater: (message: Message) => Message) => {
-      const last = streamMessages[streamMessages.length - 1];
-      if (last?.role !== "assistant") return;
-      streamMessages = [...streamMessages.slice(0, -1), updater(last)];
-      syncVisibleMessages();
-    };
-
-    const markRequestStopped = () => {
-      updateLastAssistant((last) => {
-        const note = `${last.content ? "\n\n" : ""}_已停止执行。_`;
-        return { ...patchMessageBlocks(last, applyToken(last.blocks, note)), streaming: false };
-      });
-    };
-
-    setMessages(baseMessages);
-    setLoading(true);
-
-    let port: number;
-    try {
-      port = await resolveSidecarPort();
-    } catch (e) {
-      appendRequestError(
-        e instanceof SidecarNotReadyError && e.reason === "no_port"
-          ? t("agent.err_no_port")
-          : t("agent.err_not_started"),
-      );
-      return;
-    }
-    sidecarPortRef.current = port;
-    const runId = crypto.randomUUID();
-    const controller = new AbortController();
-    activeRunRef.current = { runId, port, controller };
-
-    const firstUserMessage = !messages.some((m) => m.role === "user");
-    if (firstUserMessage) {
-      await saveConv(requestConvId, baseMessages, t("agent.new_conv"));
-    }
-
-    const history = toSidecarChatHistory(baseMessages);
-
-    streamMessages = [
-      ...baseMessages,
-      { role: "assistant", messageId: newMessageId(), turnId, runId, content: "", thought: "", toolCalls: [], blocks: [], streaming: true, createdAt: Date.now() },
-    ];
-    syncVisibleMessages();
-
-    let response: Response;
-    try {
-      response = await postSidecar(port, "/chat", {
-      messages: history,
-      session_id: requestConvId,
-      run_id: runId,
-        inference: {
-          reasoning_effort: reasoningEffort,
-          max_output_tokens: activeLlm?.max_output_tokens ?? null,
-          temperature: activeLlm?.temperature ?? null,
-        },
-        enabled_skills: getEnabledSkillIds(),
-        project_id: projectScope?.projectId ?? null,
-        chapter_id: projectScope?.chapterId ?? null,
-        context_scope: projectScope
-          ? {
-              project_title: projectScope.projectTitle,
-              workspace_path: projectScope.workspacePath ?? undefined,
-              workspace_type: projectScope.workspaceType ?? undefined,
-              chapter_title: projectScope.chapterTitle ?? undefined,
-              material_ids: projectScope.materialIds,
-              material_title: projectScope.materialTitle ?? undefined,
-              context_ids: projectScope.contextIds,
-              task_ids: projectScope.taskIds,
-              task_title: projectScope.taskTitle ?? undefined,
-            }
-          : {},
-      }, { signal: controller.signal });
-    } catch (e) {
-      if (!stopRequestedRef.current) {
-        appendRequestError(t("agent.err_connect", { error: String(e) }));
-      } else {
-        markRequestStopped();
-        void saveConv(requestConvId, streamMessages, t("agent.new_conv"));
-        setLoading(false);
-      }
-      if (activeRunRef.current?.runId === runId) activeRunRef.current = null;
-      return;
-    }
-
-    try {
-      for await (const evt of parseSse(response)) {
-        if (evt.type === "inference_config") {
-          updateLastAssistant((last) => ({
-            ...last,
-            inference: evt as unknown as InferenceConfigEvent,
-          }));
-        } else if (evt.type === "token") {
-          updateLastAssistant((last) =>
-            patchMessageBlocks(last, applyToken(last.blocks, evt.content as string)),
-          );
-        } else if (evt.type === "thought") {
-          updateLastAssistant((last) =>
-            patchMessageBlocks(last, applyThought(last.blocks, String(evt.content ?? ""))),
-          );
-        } else if (evt.type === "reflection") {
-          const kind = String(evt.kind ?? "invariant");
-          const text = String(evt.content ?? "");
-          const labeled =
-            kind === "task_review" && !text.includes("任务复盘")
-              ? `任务复盘：${text}`
-              : text;
-          updateLastAssistant((last) =>
-            patchMessageBlocks(last, applyReflection(last.blocks, labeled, kind)),
-          );
-        } else if (String(evt.type).startsWith("deep_analysis_")) {
-          updateLastAssistant((last) => ({
-            ...last,
-            deepAnalysis: applyDeepAnalysisEvent(last.deepAnalysis ?? [], evt),
-          }));
-        } else if (evt.type === "world_grounding") {
-          const facts = Array.isArray(evt.facts)
-            ? (evt.facts as Array<{ summary?: unknown; url?: unknown; topic_id?: unknown }>).map((fact) => ({
-                summary: String(fact.summary ?? ""),
-                url: String(fact.url ?? ""),
-                topic_id: String(fact.topic_id ?? ""),
-              }))
-            : [];
-          updateLastAssistant((last) => ({
-            ...last,
-            worldGrounding: {
-              offered: Boolean(evt.offered),
-              silent: Boolean(evt.silent),
-              facts,
-            },
-          }));
-        } else if (evt.type === "tool_start") {
-          const toolInput = (evt.input as Record<string, unknown>) ?? {};
-          const toolName = evt.name as string;
-          updateLastAssistant((last) =>
-            patchMessageBlocks(last, applyToolStart(last.blocks, {
-              name: toolName,
-              input: toolInput,
-              status: "running",
-            })),
-          );
-        } else if (evt.type === "tool_end") {
-          const toolOutput = evt.output as string | undefined;
-          const toolName = evt.name as string;
-          updateLastAssistant((last) =>
-            patchMessageBlocks(last, applyToolEnd(last.blocks, toolName, toolOutput)),
-          );
-          if (PLAN_LIFECYCLE_TOOLS.has(toolName) && toolOutput) {
-            const planId = parsePlanId(toolOutput);
-            if (planId) {
-              window.dispatchEvent(new CustomEvent("tlb:plan-updated", { detail: { planId } }));
-              try {
-                const snapshot = await loadAgentPlan(planId);
-                updateLastAssistant((last) =>
-                  patchMessageBlocks(last, appendPlanSnapshot(last.blocks, planId, snapshot)),
-                );
-              } catch {
-                // GET 失败：不插 plan 块，生命周期工具条保持可见
-              }
-            }
-          }
-        } else if (evt.type === "auth_required") {
-          setAuthRequest({
-            requestId: evt.request_id as string,
-            name: evt.name as string,
-            detail: evt.detail as string,
-          });
-        } else if (evt.type === "skills_preloaded") {
-          const skills = (evt.skills as { id: string; name: string }[]) ?? [];
-          setLoadedSkills(skills);
-        } else if (evt.type === "skill_loaded") {
-          const skillId = evt.skill_id as string;
-          const skillName = evt.skill_name as string;
-          setLoadedSkills((prev) => {
-            if (prev.some((s) => s.id === skillId)) return prev;
-            return [...prev, { id: skillId, name: skillName }];
-          });
-        } else if (evt.type === "tool_packs_loaded") {
-          const packs = (evt.packs as { id: string; name: string }[]) ?? [];
-          setLoadedPacks((prev) => {
-            const map = new Map(prev.map((p) => [p.id, p]));
-            for (const p of packs) map.set(p.id, p);
-            return [...map.values()];
-          });
-        } else if (evt.type === "history_compressed") {
-          await markConvCompressed(requestConvId);
-        } else if (evt.type === "done") {
-          updateLastAssistant((last) => {
-            return { ...last, streaming: false };
-          });
-          await saveConv(requestConvId, streamMessages, t("agent.new_conv"));
-          finishRequest();
-          window.dispatchEvent(new CustomEvent("tlb:notes-changed"));
-        } else if (evt.type === "error") {
-          appendRequestError((evt.message as string) ?? t("errors.unknown"));
-        }
-      }
-    } catch (e) {
-      if (!stopRequestedRef.current) {
-        appendRequestError(t("agent.err_chat_failed", { error: String(e) }));
-      }
-    } finally {
-      const last = streamMessages[streamMessages.length - 1];
-      if (last?.role === "assistant" && last.streaming) {
-        updateLastAssistant((message) => {
-          if (!stopRequestedRef.current) return { ...message, streaming: false };
-          const note = `${message.content ? "\n\n" : ""}_已停止执行。_`;
-          return { ...patchMessageBlocks(message, applyToken(message.blocks, note)), streaming: false };
-        });
-        void saveConv(requestConvId, streamMessages, t("agent.new_conv"));
-      }
-      setLoading(false);
-      if (activeRunRef.current?.runId === runId) activeRunRef.current = null;
-    }
+    await startChatRun({
+      conversationId: requestConvId,
+      userMessage: userMsg,
+      historyMessages,
+      inference: {
+        reasoning_effort: reasoningEffort,
+        max_output_tokens: activeLlm?.max_output_tokens ?? null,
+        temperature: activeLlm?.temperature ?? null,
+      },
+      enabledSkills: getEnabledSkillIds(),
+      projectScope: projectScope ?? null,
+      t,
+    });
   }
 
   function handleStop() {
-    const activeRun = activeRunRef.current;
-    if (!activeRun) return;
-    stopRequestedRef.current = true;
-    // Abort the browser stream immediately, while the explicit request stops
-    // the sidecar task (which may be blocked in an LLM or tool await).
-    void postSidecar(activeRun.port, `/runs/${encodeURIComponent(activeRun.runId)}/cancel`, {}).catch(() => undefined);
-    activeRun.controller.abort();
-    setLoading(false);
+    stopConversationRun(convId);
   }
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
@@ -738,7 +523,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
 
   function handleInput(e: React.ChangeEvent<HTMLTextAreaElement>) {
     const val = e.target.value;
-    setInput(val);
+    setDraft(convId, { text: val });
     if (val.endsWith("@")) {
       setShowMentionPicker(true);
     } else if (!val.includes("@")) {
@@ -754,11 +539,11 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
     const isEmpty = messages.every((m) => m.role === "assistant");
     return (
       <>
-        {authRequest && sidecarPortRef.current && (
+        {pendingAuth && pendingAuthPort != null && (
           <AuthDialog
-            auth={authRequest}
-            port={sidecarPortRef.current}
-            onDone={() => setAuthRequest(null)}
+            auth={pendingAuth}
+            port={pendingAuthPort}
+            onDone={resolveAuthDialog}
           />
         )}
         <div className="h-full flex flex-col bg-background overflow-hidden">
@@ -827,7 +612,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                   {(mentions.length > 0 || attachments.length > 0) && (
                     <div className="px-5 pb-1 flex flex-wrap gap-1.5">
                       {mentions.map((m, i) => (
-                        <button key={`m${i}`} onClick={() => setMentions((p) => p.filter((_, j) => j !== i))} disabled={inputDisabled}
+                        <button key={`m${i}`} onClick={() => removeMention(i)} disabled={inputDisabled}
                           className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/15 text-primary text-xs hover:bg-primary/25 transition-colors disabled:opacity-50">
                           <FileText size={11} /><span className="max-w-[140px] truncate">{m.title}</span><X size={10} />
                         </button>
@@ -838,7 +623,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                           attachment={a}
                           removable
                           disabled={inputDisabled}
-                          onRemove={() => setAttachments((p) => p.filter((_, j) => j !== i))}
+                          onRemove={() => removeAttachment(i)}
                         />
                       ))}
                     </div>
@@ -893,7 +678,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                   <button
                     key={key}
                     onClick={() => {
-                      setInput(t(key));
+                      setDraft(convId, { text: t(key) });
                       setTimeout(() => textareaRef.current?.focus(), 0);
                     }}
                     className="flex items-center gap-2 px-4 py-2 rounded-lg border border-outline-variant/20 bg-surface-container-lowest text-sm text-on-surface-variant/60 hover:bg-surface-container hover:text-on-surface hover:border-outline-variant/40 transition-colors"
@@ -1036,7 +821,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                     {(mentions.length > 0 || attachments.length > 0) && (
                       <div className="px-3 pb-1 flex flex-wrap gap-1.5">
                         {mentions.map((m, i) => (
-                          <button key={`m${i}`} onClick={() => setMentions((p) => p.filter((_, j) => j !== i))} disabled={inputDisabled}
+                          <button key={`m${i}`} onClick={() => removeMention(i)} disabled={inputDisabled}
                             className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/15 text-primary text-xs hover:bg-primary/25 transition-colors disabled:opacity-50">
                             <FileText size={11} /><span className="max-w-[140px] truncate">{m.title}</span><X size={10} />
                           </button>
@@ -1047,7 +832,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                             attachment={a}
                             removable
                             disabled={inputDisabled}
-                            onRemove={() => setAttachments((p) => p.filter((_, j) => j !== i))}
+                            onRemove={() => removeAttachment(i)}
                           />
                         ))}
                       </div>
@@ -1112,11 +897,11 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
 
   return (
     <>
-    {authRequest && sidecarPortRef.current && (
+    {pendingAuth && pendingAuthPort != null && (
       <AuthDialog
-        auth={authRequest}
-        port={sidecarPortRef.current}
-        onDone={() => setAuthRequest(null)}
+        auth={pendingAuth}
+        port={pendingAuthPort}
+        onDone={resolveAuthDialog}
       />
     )}
     <aside
@@ -1317,7 +1102,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
             {(mentions.length > 0 || attachments.length > 0) && (
               <div className="px-2 pb-1 flex flex-wrap gap-1.5">
                 {mentions.map((m, i) => (
-                  <button key={`m${i}`} onClick={() => setMentions((p) => p.filter((_, j) => j !== i))} disabled={inputDisabled}
+                  <button key={`m${i}`} onClick={() => removeMention(i)} disabled={inputDisabled}
                     className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/15 text-primary text-xs hover:bg-primary/25 transition-colors disabled:opacity-50 font-mono">
                     <FileText size={11} /><span className="max-w-[120px] truncate">{m.title}</span><X size={10} />
                   </button>
@@ -1329,7 +1114,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                     removable
                     disabled={inputDisabled}
                     maxNameWidth="120px"
-                    onRemove={() => setAttachments((p) => p.filter((_, j) => j !== i))}
+                    onRemove={() => removeAttachment(i)}
                   />
                 ))}
               </div>
