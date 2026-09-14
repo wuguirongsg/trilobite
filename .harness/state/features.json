@@ -539,7 +539,7 @@
       "description": "授权请求改为全局 Attention 队列并按 run 分桶；每条标注来源 conversation、run、工具与参数摘要，决定路由到正确 run",
       "acceptance": "两个并发授权同时可见互不覆盖；对某条的决定只作用于其 run；run 结束时清理其待决授权",
       "depends_on": ["feat-chat-run-client"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-chat-admission-control",

@@ -25,7 +25,7 @@ import {
   resolveSidecarPort,
 } from "../lib/sidecar";
 import { useUiStore } from "../stores/uiStore";
-import { makeWelcomeMsg } from "./agent/convStorage";
+import { getConvIndexSync, makeWelcomeMsg } from "./agent/convStorage";
 import { newMessageId } from "./agent/messageIdentity";
 import { startNewConversation } from "./agent/conversationActions";
 import { useAgentStore } from "../stores/agentStore";
@@ -33,7 +33,7 @@ import {
   ensureGlobalAgentDefaultUnbound,
 } from "../lib/projectConversation";
 import { useProjectAgentStore } from "../stores/projectAgentStore";
-import { AuthDialog } from "./agent/AuthDialog";
+import { AuthAttentionQueue, type AuthAttentionItem } from "./agent/AuthAttentionQueue";
 import { AttachmentChip } from "./agent/AttachmentChip";
 import { MessageBubble } from "./agent/MessageBubble";
 import { isNearScrollBottom } from "./agent/autoScroll";
@@ -199,17 +199,25 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
   const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>("provider_default");
   const [llmCapabilities, setLlmCapabilities] = useState<LlmCapabilities | null>(null);
 
-  const pendingAuthEntry = Object.entries(pendingAuthByRun)
-    .map(([runId, requests]) => ({ runId, auth: requests[0], port: runsById[runId]?.port }))
-    .find((entry) => entry.auth && entry.port != null);
-  const pendingAuth = pendingAuthEntry?.auth;
-  const pendingAuthPort = pendingAuthEntry?.port;
-  const pendingAuthRunId = pendingAuthEntry?.runId;
-  function resolveAuthDialog() {
-    if (pendingAuthRunId && pendingAuth) {
-      resolvePendingAuth(pendingAuthRunId, pendingAuth.requestId);
-      updateRun(pendingAuthRunId, { status: "running" });
-    }
+  const conversationTitles = new Map(getConvIndexSync().map((c) => [c.id, c.title]));
+  const pendingAuthItems: AuthAttentionItem[] = Object.entries(pendingAuthByRun).flatMap(
+    ([runId, requests]) => {
+      const run = runsById[runId];
+      const port = run?.port;
+      if (!run || port == null) return [];
+      return requests.map((auth) => ({
+        runId,
+        conversationId: run.conversationId,
+        conversationLabel:
+          conversationTitles.get(run.conversationId) ?? run.conversationId.slice(0, 8),
+        auth,
+        port,
+      }));
+    },
+  );
+  function handleAuthResolved(item: AuthAttentionItem) {
+    resolvePendingAuth(item.runId, item.auth.requestId);
+    updateRun(item.runId, { status: "running" });
   }
 
   function currentConversationId(): string {
@@ -539,13 +547,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
     const isEmpty = messages.every((m) => m.role === "assistant");
     return (
       <>
-        {pendingAuth && pendingAuthPort != null && (
-          <AuthDialog
-            auth={pendingAuth}
-            port={pendingAuthPort}
-            onDone={resolveAuthDialog}
-          />
-        )}
+        <AuthAttentionQueue items={pendingAuthItems} onResolved={handleAuthResolved} />
         <div className="h-full flex flex-col bg-background overflow-hidden">
           {isEmpty ? (
             /* ── 空状态：居中欢迎 UI ── */
@@ -897,13 +899,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
 
   return (
     <>
-    {pendingAuth && pendingAuthPort != null && (
-      <AuthDialog
-        auth={pendingAuth}
-        port={pendingAuthPort}
-        onDone={resolveAuthDialog}
-      />
-    )}
+    <AuthAttentionQueue items={pendingAuthItems} onResolved={handleAuthResolved} />
     <aside
       style={fullPage ? undefined : { width }}
       className={fullPage ? "flex-1 flex flex-col bg-background overflow-hidden" : "relative flex-shrink-0 flex flex-col bg-background border-l border-outline-variant/30 h-full"}
