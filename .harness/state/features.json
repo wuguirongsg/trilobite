@@ -553,7 +553,7 @@
       "description": "Host 对话历史所有写操作（save/bind/unbind/title/compress/delete/index）共用 Host 级锁，正文与 _index.json 使用临时文件+原子 rename",
       "acceptance": "并发保存两个 conversation 不丢索引；杀进程不留半写 JSON；旧 _index.json 与消息文件格式兼容",
       "depends_on": [],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-chat-parallel-slice-a-verify",

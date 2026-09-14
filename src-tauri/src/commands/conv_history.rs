@@ -6,6 +6,24 @@ use crate::state::AppState;
 
 const MAX_CONVS: usize = 200;
 
+static HISTORY_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn history_lock() -> std::sync::MutexGuard<'static, ()> {
+    HISTORY_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn atomic_write(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
+    let file_name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().to_string())
+        .ok_or_else(|| format!("invalid path: {}", path.display()))?;
+    let tmp = path.with_file_name(format!("{file_name}.tmp"));
+    fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
+    fs::rename(&tmp, path).map_err(|e| e.to_string())
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ConversationProjectBinding {
@@ -56,7 +74,9 @@ pub struct ConvMetaEntry {
 }
 
 fn history_dir(state: &State<'_, AppState>) -> std::path::PathBuf {
-    history_dir_from_state(state)
+    let dest = history_dir_from_state(state);
+    migrate_project_histories_once(&state.app_data_dir, &dest);
+    dest
 }
 
 fn index_path(dir: &std::path::Path) -> std::path::PathBuf {
@@ -74,7 +94,7 @@ fn read_index(dir: &std::path::Path) -> Vec<ConvMetaEntry> {
 fn write_index(dir: &std::path::Path, index: &[ConvMetaEntry]) -> Result<(), String> {
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let json = serde_json::to_string(index).map_err(|e| e.to_string())?;
-    fs::write(index_path(dir), json).map_err(|e| e.to_string())
+    atomic_write(&index_path(dir), json.as_bytes())
 }
 
 fn now_ms() -> i64 {
@@ -166,6 +186,7 @@ fn ensure_entry(index: &mut Vec<ConvMetaEntry>, id: &str, now: i64) -> usize {
 /// 列出全部对话（按 updatedAt 降序）。会话与当前项目工作区无关。
 #[tauri::command]
 pub fn list_convs(state: State<'_, AppState>) -> Result<Vec<ConvMetaEntry>, String> {
+    let _guard = history_lock();
     let dir = history_dir(&state);
     Ok(read_index(&dir))
 }
@@ -173,6 +194,7 @@ pub fn list_convs(state: State<'_, AppState>) -> Result<Vec<ConvMetaEntry>, Stri
 /// 读取单条对话的消息数组（原始 JSON 字符串）
 #[tauri::command]
 pub fn load_conv(id: String, state: State<'_, AppState>) -> Result<String, String> {
+    let _guard = history_lock();
     let dir = history_dir(&state);
     let path = dir.join(format!("{id}.json"));
     fs::read_to_string(&path).map_err(|e| format!("load_conv failed: {e}"))
@@ -190,10 +212,11 @@ pub fn save_conv(
     messages_json: String,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
+    let _guard = history_lock();
     let dir = history_dir(&state);
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
 
-    fs::write(dir.join(format!("{id}.json")), &messages_json).map_err(|e| e.to_string())?;
+    atomic_write(&dir.join(format!("{id}.json")), messages_json.as_bytes())?;
 
     let mut index = read_index(&dir);
     let (project_binding, project_focus) = index
@@ -245,6 +268,7 @@ pub fn bind_conversation_project(
         let vault = state.vault.lock().unwrap();
         vault.id.clone()
     };
+    let _guard = history_lock();
     let dir = history_dir(&state);
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
 
@@ -271,6 +295,7 @@ pub fn unbind_conversation_project(
     id: String,
     state: State<'_, AppState>,
 ) -> Result<ConvMetaEntry, String> {
+    let _guard = history_lock();
     let dir = history_dir(&state);
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let mut index = read_index(&dir);
@@ -296,6 +321,7 @@ pub fn update_conversation_project_focus(
     focus: ProjectFocusScope,
     state: State<'_, AppState>,
 ) -> Result<ProjectFocusScope, String> {
+    let _guard = history_lock();
     let dir = history_dir(&state);
     let mut index = read_index(&dir);
     let entry = index
@@ -333,7 +359,9 @@ pub(crate) fn read_conversation_project_scope(
     state: &AppState,
     id: &str,
 ) -> ConversationProjectScope {
+    let _guard = history_lock();
     let dir = history_dir_from_state(state);
+    migrate_project_histories_once(&state.app_data_dir, &dir);
     let index = read_index(&dir);
     let entry = index.iter().find(|c| c.id == id);
     ConversationProjectScope {
@@ -343,9 +371,7 @@ pub(crate) fn read_conversation_project_scope(
 }
 
 fn history_dir_from_state(state: &AppState) -> std::path::PathBuf {
-    let dest = crate::data_dir::conversations_dir(&state.app_data_dir);
-    migrate_project_histories_once(&state.app_data_dir, &dest);
-    dest
+    crate::data_dir::conversations_dir(&state.app_data_dir)
 }
 
 const HISTORY_MIGRATE_MARKER: &str = ".migrated-from-projects";
@@ -365,7 +391,7 @@ fn migrate_project_histories_once(data_root: &std::path::Path, dest: &std::path:
         }
     }
     let _ = write_index(dest, &index);
-    let _ = fs::write(&marker, "ok\n");
+    let _ = atomic_write(&marker, b"ok\n");
 }
 
 fn merge_history_dir(
@@ -403,6 +429,7 @@ pub fn update_conv_title(
     title: String,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
+    let _guard = history_lock();
     let dir = history_dir(&state);
     let mut index = read_index(&dir);
     if let Some(entry) = index.iter_mut().find(|c| c.id == id) {
@@ -415,6 +442,7 @@ pub fn update_conv_title(
 /// 标记对话历史已压缩
 #[tauri::command]
 pub fn mark_conv_compressed(id: String, state: State<'_, AppState>) -> Result<(), String> {
+    let _guard = history_lock();
     let dir = history_dir(&state);
     let mut index = read_index(&dir);
     if let Some(entry) = index.iter_mut().find(|c| c.id == id) {
@@ -426,6 +454,7 @@ pub fn mark_conv_compressed(id: String, state: State<'_, AppState>) -> Result<()
 /// 删除单条对话
 #[tauri::command]
 pub fn delete_conv(id: String, state: State<'_, AppState>) -> Result<(), String> {
+    let _guard = history_lock();
     let dir = history_dir(&state);
     let _ = fs::remove_file(dir.join(format!("{id}.json")));
     let mut index = read_index(&dir);
@@ -472,6 +501,35 @@ mod tests {
             project_binding: None,
             project_focus: None,
         }
+    }
+
+    #[test]
+    fn atomic_write_replaces_file_without_leaving_temp() {
+        let dir = temp_dir();
+        let path = dir.join("data.json");
+        atomic_write(&path, b"first").unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "first");
+        atomic_write(&path, b"second").unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "second");
+        let leftovers = fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .filter(|entry| entry.file_name().to_string_lossy().ends_with(".tmp"))
+            .count();
+        assert_eq!(leftovers, 0);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn write_index_is_atomic_and_round_trips() {
+        let dir = temp_dir();
+        let index = vec![entry("c1", "first", 10), entry("c2", "second", 20)];
+        write_index(&dir, &index).unwrap();
+        let loaded = read_index(&dir);
+        assert_eq!(loaded.len(), 2);
+        assert_eq!(loaded[0].id, "c1");
+        assert_eq!(loaded[1].id, "c2");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
