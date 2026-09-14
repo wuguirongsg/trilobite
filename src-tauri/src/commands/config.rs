@@ -12,8 +12,6 @@ use crate::state::AppState;
 pub fn set_git_config(
     remote: Option<String>,
     branch: Option<String>,
-    auto_commit_interval_minutes: Option<u32>,
-    auto_push_interval_minutes: Option<u32>,
     ssh_key_path: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
@@ -23,12 +21,6 @@ pub fn set_git_config(
         }
         if let Some(b) = branch {
             cfg.git.branch = b;
-        }
-        if let Some(i) = auto_commit_interval_minutes {
-            cfg.auto_commit_interval_minutes = i;
-        }
-        if let Some(i) = auto_push_interval_minutes {
-            cfg.auto_push_interval_minutes = i;
         }
         cfg.git.ssh_key_path = ssh_key_path;
     })

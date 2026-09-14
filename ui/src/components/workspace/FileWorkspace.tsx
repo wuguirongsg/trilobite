@@ -3,7 +3,6 @@ import { useT } from "../../i18n";
 import { FileEditor } from "./FileEditor";
 import { ImagePreview } from "./ImagePreview";
 import { ExternalFileCard } from "./ExternalFileCard";
-import { UnsavedChangesDialog } from "./UnsavedChangesDialog";
 
 export function FileWorkspace() {
   const t = useT();
@@ -34,7 +33,6 @@ export function FileWorkspace() {
       {current?.kind === "text" && <FileEditor />}
       {current?.kind === "image" && <ImagePreview />}
       {current?.kind === "external" && <ExternalFileCard />}
-      <UnsavedChangesDialog />
     </div>
   );
 }

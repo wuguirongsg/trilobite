@@ -50,11 +50,6 @@ export function SettingsGitTab() {
   const [savedCredKind, setSavedCredKind] = useState<CredKind>("");
   const [credDirty, setCredDirty] = useState(false);
 
-  const [autoCommitMin, setAutoCommitMin] = useState(0);
-  const [autoPushMin, setAutoPushMin] = useState(30);
-  const [savingTimer, setSavingTimer] = useState(false);
-  const [timerSaved, setTimerSaved] = useState(false);
-
   const [pushing, setPushing] = useState(false);
   const [pushMsg, setPushMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -65,8 +60,6 @@ export function SettingsGitTab() {
     });
     api.getConfig().then((c) => {
       setBranch(c.git?.branch ?? "main");
-      setAutoCommitMin(c.auto_commit_interval_minutes ?? 0);
-      setAutoPushMin(c.auto_push_interval_minutes ?? 30);
     });
     api.gitGetCredKind()
       .then((kind) => {
@@ -136,20 +129,6 @@ export function SettingsGitTab() {
       setTimeout(() => setPushMsg(null), 5000);
     } finally {
       setSavingCred(false);
-    }
-  }
-
-  async function handleSaveTimers() {
-    setSavingTimer(true);
-    try {
-      await api.setGitConfig({
-        autoCommitIntervalMinutes: autoCommitMin,
-        autoPushIntervalMinutes: autoPushMin,
-      });
-      setTimerSaved(true);
-      setTimeout(() => setTimerSaved(false), 2000);
-    } finally {
-      setSavingTimer(false);
     }
   }
 
@@ -334,56 +313,6 @@ export function SettingsGitTab() {
             {credSaved ? t("settings.git_section.cred_saved_ok") : t("settings.git_section.save_cred")}
           </button>
         )}
-      </div>
-
-      <div className="space-y-3">
-        <label className="text-2xs text-on-surface-variant/50 uppercase tracking-wider">
-          {t("settings.git_section.timer_title")}
-        </label>
-        <div className="space-y-2">
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <p className="text-xs text-on-surface">{t("settings.git_section.auto_commit")}</p>
-              <p className="text-2xs text-on-surface-variant/40">{t("settings.git_section.timer_disabled")}</p>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <input
-                type="number"
-                min={0}
-                max={240}
-                value={autoCommitMin}
-                onChange={(e) => setAutoCommitMin(Math.max(0, Number(e.target.value)))}
-                className="w-16 text-xs font-mono bg-surface-container border border-outline-variant/20 rounded-lg px-2 py-1.5 text-center focus:outline-none focus:border-primary/50"
-              />
-              <span className="text-2xs text-on-surface-variant/50">{t("settings.git_section.minutes")}</span>
-            </div>
-          </div>
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <p className="text-xs text-on-surface">{t("settings.git_section.auto_push_label")}</p>
-              <p className="text-2xs text-on-surface-variant/40">{t("settings.git_section.timer_disabled")}</p>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <input
-                type="number"
-                min={0}
-                max={1440}
-                value={autoPushMin}
-                onChange={(e) => setAutoPushMin(Math.max(0, Number(e.target.value)))}
-                className="w-16 text-xs font-mono bg-surface-container border border-outline-variant/20 rounded-lg px-2 py-1.5 text-center focus:outline-none focus:border-primary/50"
-              />
-              <span className="text-2xs text-on-surface-variant/50">{t("settings.git_section.minutes")}</span>
-            </div>
-          </div>
-        </div>
-        <button
-          onClick={handleSaveTimers}
-          disabled={savingTimer}
-          className="w-full py-2 rounded-lg text-xs font-medium bg-surface-container border border-outline-variant/20 text-on-surface hover:bg-surface-container-high disabled:opacity-40 transition-all flex items-center justify-center gap-1.5"
-        >
-          {savingTimer ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />}
-          {timerSaved ? t("settings.git_section.saved_ok") : t("settings.git_section.save_timer")}
-        </button>
       </div>
 
       <div className="flex items-center gap-2">

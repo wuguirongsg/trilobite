@@ -166,7 +166,8 @@ pub async fn switch_vault(
         project_id: Some(project_id.clone()),
     };
 
-    // 原子替换 vault 状态
+    // 原子替换 vault 状态。检索索引在 app data 的 projects/{id}/ 下，
+    // 打开已有投影即可；不要再全量扫工作区重建。
     *state.vault.lock().unwrap() = new_vault;
     let _ = app.asset_protocol_scope()
         .allow_directory(project_data.join("assets"), true);
@@ -175,20 +176,12 @@ pub async fn switch_vault(
 
     if let Ok(index_dir) = crate::data_dir::ensure_project_dir(&state.app_data_dir, &project_id) {
         let search_dir = index_dir.join("retrieval").join("lexical-v1");
-        if let Ok(mut search) = trilobite_capability::SearchIndex::open_or_create(&search_dir) {
-            let notes_dir = {
-                let vault = state.vault.lock().unwrap();
-                vault.root.clone()
-            };
-            let _ = search.rebuild_workspace(&notes_dir);
+        if let Ok(search) = trilobite_capability::SearchIndex::open_or_create(&search_dir) {
             *state.search.lock().unwrap() = search;
         }
     }
 
-    // sidecar 进程内缓存了 vault 路径（LanceDB / PlanStore 等），切换后需重启
-    if let Err(e) = crate::commands::sidecar::restart_sidecar_internal(&state, false).await {
-        tracing::warn!("sidecar restart after vault switch failed: {e}");
-    }
+    crate::commands::sidecar::notify_sidecar_workspace(&state, &path_str, &project_id).await;
 
     Ok(info)
 }

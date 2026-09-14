@@ -8,7 +8,7 @@ import type {
   ProjectFocusScope,
 } from "./types";
 
-// ── 对话历史 — Tauri 文件系统（{vault}/.inknote/agent-history/） ─────────
+// ── 对话历史 — 全局目录（{appData}/conversations/），与项目工作区无关 ──
 
 // 模块级缓存，供 HistoryPanel 的 useState 初始化器同步读取
 let _indexCache: ConvMeta[] = [];
@@ -34,7 +34,7 @@ function emitConvIndexChanged() {
 }
 
 export function makeWelcomeMsg(t: TFunction): Message {
-  return { role: "assistant", content: t("agent.welcome") };
+  return { role: "assistant", content: t("agent.welcome"), createdAt: Date.now() };
 }
 
 export function toSidecarChatHistory(messages: Message[]) {
@@ -76,11 +76,40 @@ export function genId(): string {
   return crypto.randomUUID();
 }
 
+/** Stable snapshot of conversational content; ignores streaming flags and display timestamps. */
+export function convContentFingerprint(messages: Message[]): string {
+  return JSON.stringify(messages.map((m) => ({
+    role: m.role,
+    content: m.content,
+    thought: m.thought ?? "",
+    mentions: m.mentions ?? [],
+    attachments: (m.attachments ?? []).map((a) => ({ path: a.path, name: a.name })),
+    toolCalls: (m.toolCalls ?? []).map((c) => ({
+      name: c.name,
+      status: c.status,
+      output: c.output ?? "",
+    })),
+  })));
+}
+
+const lastSavedFingerprint = new Map<string, string>();
+
+export function rememberConvContent(id: string, messages: Message[]): void {
+  lastSavedFingerprint.set(id, convContentFingerprint(messages));
+}
+
+export function convContentUnchanged(id: string, messages: Message[]): boolean {
+  return lastSavedFingerprint.get(id) === convContentFingerprint(messages);
+}
+
 export async function loadConvMessages(id: string): Promise<Message[]> {
   try {
     const raw = await invoke<string>("load_conv", { id });
-    return JSON.parse(raw) as Message[];
+    const messages = JSON.parse(raw) as Message[];
+    rememberConvContent(id, messages);
+    return messages;
   } catch {
+    rememberConvContent(id, []);
     return [];
   }
 }
@@ -123,6 +152,20 @@ export async function saveConv(id: string, messages: Message[], defaultTitle: st
   if (userMsgs.length === 0) return;
 
   const toSave = messages.map((m) => ({ ...m, streaming: false }));
+  if (convContentUnchanged(id, toSave)) return;
+
+  if (!lastSavedFingerprint.has(id)) {
+    try {
+      const raw = await invoke<string>("load_conv", { id });
+      const onDisk = JSON.parse(raw) as Message[];
+      if (convContentFingerprint(onDisk) === convContentFingerprint(toSave)) {
+        rememberConvContent(id, toSave);
+        return;
+      }
+    } catch {
+      // no existing file — fall through and create
+    }
+  }
 
   const existing = _indexCache.find((c) => c.id === id);
   const now = Date.now();
@@ -141,6 +184,7 @@ export async function saveConv(id: string, messages: Message[], defaultTitle: st
       compressed: existing?.compressed ?? false,
       messagesJson: JSON.stringify(toSave),
     });
+    rememberConvContent(id, toSave);
     await refreshConvIndex();
   } catch (e) {
     console.error("saveConv failed:", e);
@@ -175,6 +219,7 @@ export async function markConvCompressed(id: string) {
 export async function deleteConv(id: string) {
   try {
     await invoke("delete_conv", { id });
+    lastSavedFingerprint.delete(id);
     _indexCache = _indexCache.filter((c) => c.id !== id);
     emitConvIndexChanged();
   } catch (e) {

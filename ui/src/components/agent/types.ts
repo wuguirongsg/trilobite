@@ -143,6 +143,7 @@ export interface Message {
   blocks?: StreamBlock[];
   deepAnalysis?: DeepAnalysisRun[];
   streaming?: boolean;
+  createdAt?: number;
   planId?: string;
   inference?: import("../../lib/sidecar").InferenceConfigEvent;
   worldGrounding?: WorldGrounding;

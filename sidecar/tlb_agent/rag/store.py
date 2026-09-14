@@ -102,6 +102,12 @@ class WorkspaceSemanticIndex:
                     cls._instance = cls()
         return cls._instance
 
+    @classmethod
+    def reset(cls) -> None:
+        """Drop the cached connection so the next get() uses the active project."""
+        with cls._instance_lock:
+            cls._instance = None
+
     def _load_manifest(self) -> dict[str, dict]:
         try:
             raw = json.loads(self._manifest_path.read_text(encoding="utf-8"))

@@ -210,7 +210,7 @@ The same tab separately configures **Vision** for image understanding, **Image G
 | --- | --- |
 | Local AI | install, pause, resume, retry, and verify the AI engine, local runner, models, and browser support available in this release |
 | Vault Repositories | add a local path and optional name, switch Vaults, or remove an inactive Vault; removal does not delete note files |
-| Git & Sync | Remote URL/branch, HTTPS token/user-password or SSH, auto-commit/push intervals; `0` disables an interval |
+| Git & Sync | Remote URL/branch, HTTPS token/user-password or SSH, and manual push/sync |
 | Search Engine | DuckDuckGo, Baidu, Bing, Google, Tavily, or Serper; Google CSE ID, GitHub Token, and image-library keys |
 | Local Knowledge Base | register and search Kiwix `.zim` files; source files stay at their original paths |
 | Scientific Analysis | enable, install dependencies, and restart for CSV/Excel/JSON statistics and charts |
@@ -226,7 +226,7 @@ The same tab separately configures **Vision** for image understanding, **Image G
 
 Trilobite can copy Markdown or themed HTML; export Markdown, HTML, DOCX, and PDF; print notes or folders; and export handwriting as SVG or PNG.
 
-Trilobite auto-saves note content and records Git history by operation or interval. Configure remotes, branches, credentials, and push behavior under **Settings → Git & Sync**. Auto-save does not mean every keystroke immediately creates a commit; an interval of `0` disables that timer. Without a Remote you still have local history, but nothing can be pushed. Git is not an Trilobite cloud service: you decide whether and where to push.
+Trilobite auto-saves note content. Git commits and pushes are manual: use the Git sidebar to review status and commit, then configure remotes, branches, and credentials under **Settings → Git & Sync** and click **Push now** when you want to sync. Without a Remote you still have local history, but nothing can be pushed. Git is not an Trilobite cloud service: you decide whether and where to push.
 
 Whole-note encryption stores the body and annotations as ciphertext. Encrypted content is excluded from semantic indexing. Keep the password safe, and review the note's Git history if an earlier revision may contain plaintext.
 

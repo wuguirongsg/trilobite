@@ -648,11 +648,6 @@ pub fn run() {
                 });
             }
 
-            // ── 定时 commit / push（candidate 不自动产生外部副作用） ─
-            if !is_candidate {
-                commands::git::spawn_git_timers(app.handle().clone());
-            }
-
             Ok(())
         })
         .on_menu_event(|app, event| match event.id().as_ref() {

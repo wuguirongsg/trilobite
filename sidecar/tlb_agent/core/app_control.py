@@ -115,8 +115,6 @@ class GitConfigSnapshot(StrictCamelModel):
     commit_message_template: str = Field(alias="commitMessageTemplate")
     ssh_key_configured: bool = Field(alias="sshKeyConfigured")
     is_git_repo: bool = Field(alias="isGitRepo")
-    auto_commit_interval_minutes: int = Field(alias="autoCommitIntervalMinutes")
-    auto_push_interval_minutes: int = Field(alias="autoPushIntervalMinutes")
 
 
 class SearchConfigSnapshot(StrictCamelModel):

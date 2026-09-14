@@ -68,6 +68,13 @@ pub fn project_subdir(data_root: &Path, project_id: &str, name: &str) -> PathBuf
     dir
 }
 
+/// Agent conversations are app-global, not tied to the active workspace.
+pub fn conversations_dir(data_root: &Path) -> PathBuf {
+    let dir = data_root.join("conversations");
+    let _ = fs::create_dir_all(&dir);
+    dir
+}
+
 fn absorb_tauri_app_data(src: &Path, dest: &Path) -> Result<(), String> {
     if !src.exists() {
         return Ok(());

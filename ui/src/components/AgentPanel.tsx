@@ -4,7 +4,6 @@ import {
   AtSign,
   Bot,
   Brain,
-  Clock,
   FileText,
   Globe,
   Loader2,
@@ -30,12 +29,11 @@ import {
   resolveSidecarPort,
 } from "../lib/sidecar";
 import { useUiStore } from "../stores/uiStore";
-import { genId, makeWelcomeMsg, markConvCompressed, saveConv, toSidecarChatHistory } from "./agent/convStorage";
+import { makeWelcomeMsg, markConvCompressed, saveConv, toSidecarChatHistory } from "./agent/convStorage";
+import { NEW_CONVERSATION_EVENT, startNewConversation } from "./agent/conversationActions";
 import { useAgentStore } from "../stores/agentStore"
 import {
-  bindNewConversationIfNavigatingProject,
   ensureGlobalAgentDefaultUnbound,
-  hydrateScopeForConversation,
 } from "../lib/projectConversation";
 import { useProjectAgentStore } from "../stores/projectAgentStore";
 import { AuthDialog } from "./agent/AuthDialog";
@@ -43,7 +41,6 @@ import { AttachmentChip } from "./agent/AttachmentChip";
 import { MessageBubble } from "./agent/MessageBubble";
 import { isNearScrollBottom } from "./agent/autoScroll";
 import { applyDeepAnalysisEvent } from "./agent/deepAnalysis";
-import { HistoryPanel } from "./agent/HistoryPanel";
 import { AutonomyChatNotices, AutonomyDashboard } from "./agent/AutonomyDashboard";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -189,7 +186,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
   const t = useT();
   const projectScope = useProjectAgentStore((s) => s.scope);
 
-  const { convId, messages, streaming, setConvId, setMessages, setStreaming } = useAgentStore();
+  const { convId, messages, streaming, setMessages, setStreaming } = useAgentStore();
   const loading = streaming;
   const setLoading = setStreaming;
   const [input, setInput] = useState("");
@@ -200,7 +197,6 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
   const [activeLlm, setActiveLlm] = useState<ActiveLlm | null>(null);
   const [agentOnline, setAgentOnline] = useState(false);
   const [hasCredential, setHasCredential] = useState(false);
-  const [showHistory, setShowHistory] = useState(false);
   const [authRequest, setAuthRequest] = useState<AuthRequest | null>(null);
   const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>("provider_default");
   const [llmCapabilities, setLlmCapabilities] = useState<LlmCapabilities | null>(null);
@@ -316,6 +312,16 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
     };
     window.addEventListener("tlb:agent-draft", handleDraft);
     return () => window.removeEventListener("tlb:agent-draft", handleDraft);
+  }, []);
+
+  useEffect(() => {
+    const resetComposer = () => {
+      setInput("");
+      setMentions([]);
+      setAttachments([]);
+    };
+    window.addEventListener(NEW_CONVERSATION_EVENT, resetComposer);
+    return () => window.removeEventListener(NEW_CONVERSATION_EVENT, resetComposer);
   }, []);
 
   useEffect(() => {
@@ -442,33 +448,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
   };
 
   async function handleNewConversation() {
-    await saveConv(convId, messages, t("agent.new_conv"));
-    const newId = genId();
-    setConvId(newId);
-    setMessages([makeWelcomeMsg(t)]);
-    setInput("");
-    setMentions([]);
-    setAttachments([]);
-    setShowHistory(false);
-    await bindNewConversationIfNavigatingProject(newId);
-  }
-
-  async function handleSelectHistory(id: string, msgs: Message[]) {
-    await saveConv(convId, messages, t("agent.new_conv"));
-    setConvId(id);
-    setMessages(msgs);
-    setShowHistory(false);
-    // 恢复该对话自身 binding，不套用当前页面项目
-    hydrateScopeForConversation(id);
-  }
-
-  function handleDeleteHistory(deletedId: string) {
-    if (deletedId === convId) {
-      const newId = genId();
-      setConvId(newId);
-      setMessages([makeWelcomeMsg(t)]);
-      void bindNewConversationIfNavigatingProject(newId);
-    }
+    await startNewConversation(t);
   }
 
   async function handleSend() {
@@ -487,6 +467,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
     const userMsg: Message = {
       role: "user",
       content: text,
+      createdAt: Date.now(),
       mentions: pendingMentions.length ? pendingMentions : undefined,
       attachments: pendingAttachments.length ? pendingAttachments : undefined,
     };
@@ -507,7 +488,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
     };
 
     const appendRequestError = (msg: string) => {
-      streamMessages = [...baseMessages, { role: "assistant", content: `⚠️ ${msg}` }];
+      streamMessages = [...baseMessages, { role: "assistant", content: `⚠️ ${msg}`, createdAt: Date.now() }];
       void saveConv(requestConvId, streamMessages, t("agent.new_conv"));
       finishRequest();
     };
@@ -554,7 +535,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
 
     streamMessages = [
       ...baseMessages,
-      { role: "assistant", content: "", thought: "", toolCalls: [], blocks: [], streaming: true },
+      { role: "assistant", content: "", thought: "", toolCalls: [], blocks: [], streaming: true, createdAt: Date.now() },
     ];
     syncVisibleMessages();
 
@@ -783,13 +764,6 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
               {/* 右上角操作按钮 */}
               <div className="absolute top-3 right-3 z-10 flex items-center gap-0.5">
                 <button
-                  onClick={() => setShowHistory((v) => !v)}
-                  className={`p-2 rounded-lg transition-colors ${showHistory ? "bg-primary/10 text-primary" : "text-on-surface-variant/40 hover:bg-surface-container hover:text-on-surface"}`}
-                  title={t("agent.history")}
-                >
-                  <Clock size={14} />
-                </button>
-                <button
                   onClick={handleNewConversation}
                   className="p-2 rounded-lg text-on-surface-variant/40 hover:bg-surface-container hover:text-on-surface transition-colors"
                   title={t("agent.new_chat")}
@@ -926,15 +900,6 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                 ))}
               </div>
 
-              {/* 历史对话覆盖层（相对于本容器，有 relative） */}
-              {showHistory && (
-                <HistoryPanel
-                  currentId={convId}
-                  onSelect={handleSelectHistory}
-                  onDelete={handleDeleteHistory}
-                  onClose={() => setShowHistory(false)}
-                />
-              )}
             </div>
           ) : (
             /* ── 对话状态 ── */
@@ -954,13 +919,6 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                   )}
                 </div>
                 <div className="flex items-center gap-0.5">
-                  <button
-                    onClick={() => setShowHistory((v) => !v)}
-                    className={`p-2 rounded-lg transition-colors ${showHistory ? "bg-primary/10 text-primary" : "text-on-surface-variant/40 hover:bg-surface-container hover:text-on-surface"}`}
-                    title={t("agent.history")}
-                  >
-                    <Clock size={14} />
-                  </button>
                   <button
                     onClick={handleNewConversation}
                     className="p-2 rounded-lg text-on-surface-variant/40 hover:bg-surface-container hover:text-on-surface transition-colors"
@@ -993,7 +951,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                     ))}
                   </div>
                 </div>
-                {showJumpToLatest && !showHistory && (
+                {showJumpToLatest && (
                   <button
                     type="button"
                     onClick={() => scrollToLatest()}
@@ -1002,14 +960,6 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                     <ArrowDown size={13} />
                     {t("agent.jump_to_latest")}
                   </button>
-                )}
-                {showHistory && (
-                  <HistoryPanel
-                    currentId={convId}
-                    onSelect={handleSelectHistory}
-                    onDelete={handleDeleteHistory}
-                    onClose={() => setShowHistory(false)}
-                  />
                 )}
               </div>
 
@@ -1200,26 +1150,13 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
         </div>
         <div className="flex items-center gap-0.5">
           {agentPanelMode === "chat" && (
-            <>
-              <button
-                onClick={() => setShowHistory((v) => !v)}
-                className={`p-2 rounded-lg transition-colors ${
-                  showHistory
-                    ? "bg-primary/10 text-primary"
-                    : "hover:bg-surface-container text-on-surface-variant/40 hover:text-primary"
-                }`}
-                title={t("agent.history")}
-              >
-                <Clock size={14} />
-              </button>
-              <button
-                onClick={handleNewConversation}
-                className="p-2 rounded-lg hover:bg-surface-container text-on-surface-variant/40 hover:text-primary transition-colors"
-                title={t("agent.new_chat")}
-              >
-                <SquarePen size={14} />
-              </button>
-            </>
+            <button
+              onClick={handleNewConversation}
+              className="p-2 rounded-lg hover:bg-surface-container text-on-surface-variant/40 hover:text-primary transition-colors"
+              title={t("agent.new_chat")}
+            >
+              <SquarePen size={14} />
+            </button>
           )}
           <button
             onClick={() => setView("settings")}
@@ -1250,7 +1187,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
           </button>
           <button
             type="button"
-            onClick={() => { setShowHistory(false); setAgentPanelMode("autonomy"); }}
+            onClick={() => { setAgentPanelMode("autonomy"); }}
             className={`flex-1 rounded-md px-2 py-1 text-2xs font-medium transition-colors ${agentPanelMode === "autonomy" ? "bg-primary/10 text-primary" : "text-on-surface-variant/55 hover:bg-surface-container"}`}
           >
             {t("autonomy.autonomy_tab")}
@@ -1310,7 +1247,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
               ))}
             </div>
 
-            {showJumpToLatest && !showHistory && (
+            {showJumpToLatest && (
               <button
                 type="button"
                 onClick={() => scrollToLatest()}
@@ -1319,15 +1256,6 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                 <ArrowDown size={13} />
                 {t("agent.jump_to_latest")}
               </button>
-            )}
-
-            {showHistory && (
-              <HistoryPanel
-                currentId={convId}
-                onSelect={handleSelectHistory}
-                onDelete={handleDeleteHistory}
-                onClose={() => setShowHistory(false)}
-              />
             )}
           </>
         )}

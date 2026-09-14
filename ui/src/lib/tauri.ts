@@ -241,15 +241,11 @@ export const api = {
   setGitConfig: (params: {
     remote?: string;
     branch?: string;
-    autoCommitIntervalMinutes?: number;
-    autoPushIntervalMinutes?: number;
     sshKeyPath?: string | null;
   }) =>
     invoke<void>("set_git_config", {
       remote: params.remote,
       branch: params.branch,
-      autoCommitIntervalMinutes: params.autoCommitIntervalMinutes,
-      autoPushIntervalMinutes: params.autoPushIntervalMinutes,
       sshKeyPath: params.sshKeyPath,
     }),
 

@@ -207,8 +207,6 @@ pub struct GitConfigSnapshot {
     pub commit_message_template: String,
     pub ssh_key_configured: bool,
     pub is_git_repo: bool,
-    pub auto_commit_interval_minutes: u32,
-    pub auto_push_interval_minutes: u32,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -585,8 +583,6 @@ pub async fn app_config_snapshot(
             commit_message_template: config.git.commit_message_template.clone(),
             ssh_key_configured: config.git.ssh_key_path.is_some(),
             is_git_repo,
-            auto_commit_interval_minutes: config.auto_commit_interval_minutes,
-            auto_push_interval_minutes: config.auto_push_interval_minutes,
         },
         search: SearchConfigSnapshot {
             primary_engine: config.search.engine.clone(),
@@ -1135,8 +1131,6 @@ mod tests {
                 commit_message_template: "feat: update".to_string(),
                 ssh_key_configured: false,
                 is_git_repo: true,
-                auto_commit_interval_minutes: 0,
-                auto_push_interval_minutes: 30,
             },
             search: SearchConfigSnapshot {
                 primary_engine: "duckduckgo".to_string(),

@@ -225,6 +225,33 @@ pub async fn ping_sidecar(state: State<'_, AppState>) -> Result<bool, String> {
     Ok(ok)
 }
 
+pub async fn notify_sidecar_workspace(
+    state: &AppState,
+    vault_path: &str,
+    project_id: &str,
+) {
+    let Some(port) = state.runtime.sidecar_port() else {
+        return;
+    };
+    match reqwest::Client::new()
+        .post(format!("http://127.0.0.1:{port}/workspace/activate"))
+        .json(&serde_json::json!({
+            "vault_path": vault_path,
+            "project_id": project_id,
+        }))
+        .timeout(std::time::Duration::from_secs(2))
+        .send()
+        .await
+    {
+        Ok(response) if response.status().is_success() => {}
+        Ok(response) => tracing::warn!(
+            "sidecar workspace activate HTTP {}",
+            response.status()
+        ),
+        Err(error) => tracing::warn!("sidecar workspace activate failed: {error}"),
+    }
+}
+
 /// 使用当前 config + Keychain 凭据重启 sidecar，使 Agent 立即应用新模型。
 #[tauri::command]
 pub async fn restart_sidecar(state: State<'_, AppState>) -> Result<u16, String> {

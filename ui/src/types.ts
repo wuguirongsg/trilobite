@@ -39,10 +39,6 @@ export interface AppConfig {
   notes_dir: string;
   language: string;
   theme: "light" | "dark" | "system";
-  auto_push: boolean;
-  push_interval_minutes: number;
-  auto_commit_interval_minutes: number;
-  auto_push_interval_minutes: number;
   git: {
     remote: string;
     branch: string;

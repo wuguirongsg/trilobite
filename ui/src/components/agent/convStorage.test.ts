@@ -1,6 +1,40 @@
 import { describe, expect, it } from "vitest";
-import { toSidecarChatHistory } from "./convStorage";
+import {
+  convContentFingerprint,
+  convContentUnchanged,
+  rememberConvContent,
+  toSidecarChatHistory,
+} from "./convStorage";
 import type { Message } from "./types";
+
+describe("convContentFingerprint", () => {
+  it("ignores streaming flags so merely opening a chat is not a content change", () => {
+    const stored: Message[] = [{ role: "user", content: "你好" }];
+    const opened: Message[] = [{ role: "user", content: "你好", streaming: false }];
+    expect(convContentFingerprint(stored)).toBe(convContentFingerprint(opened));
+  });
+
+  it("changes when conversational content changes", () => {
+    const before: Message[] = [{ role: "user", content: "你好" }];
+    const after: Message[] = [
+      { role: "user", content: "你好" },
+      { role: "assistant", content: "在的" },
+    ];
+    expect(convContentFingerprint(before)).not.toBe(convContentFingerprint(after));
+  });
+});
+
+describe("convContentUnchanged", () => {
+  it("treats remembered messages as unchanged", () => {
+    const messages: Message[] = [{ role: "user", content: "打开但不改" }];
+    rememberConvContent("conv-open-only", messages);
+    expect(convContentUnchanged("conv-open-only", messages)).toBe(true);
+    expect(convContentUnchanged("conv-open-only", [
+      ...messages,
+      { role: "assistant", content: "新回复" },
+    ])).toBe(false);
+  });
+});
 
 describe("toSidecarChatHistory", () => {
   it("drops the welcome turn and keeps later thought text", () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { MessageBubble } from "./MessageBubble";
+import { MessageBubble, formatMessageTime } from "./MessageBubble";
 import type { Message } from "./types";
 
 function renderReflection(reflection: string): string {
@@ -366,5 +366,49 @@ describe("MessageBubble timeline", () => {
     );
     expect(html).toContain("read_file ×3");
     expect(html).toContain("3 次");
+  });
+});
+
+describe("MessageBubble meta bar", () => {
+  it("shows copy action for messages with content", () => {
+    const html = renderToStaticMarkup(
+      <MessageBubble msg={{ role: "assistant", content: "分析结论" }} />,
+    );
+    expect(html).toMatch(/复制|Copy/);
+  });
+
+  it("shows formatted time when createdAt is set", () => {
+    const html = renderToStaticMarkup(
+      <MessageBubble
+        msg={{
+          role: "user",
+          content: "你好",
+          createdAt: Date.UTC(2026, 7, 1, 13, 4),
+        }}
+      />,
+    );
+    expect(html).toMatch(/复制|Copy/);
+    expect(html).toMatch(/8月1日|Aug 1|8\/1/);
+  });
+
+  it("hides copy when there is no message text", () => {
+    const html = renderToStaticMarkup(
+      <MessageBubble msg={{ role: "assistant", content: "", reflection: "任务复盘通过：ok" }} />,
+    );
+    expect(html).not.toMatch(/aria-label="(?:复制|Copy)"/);
+  });
+});
+
+describe("formatMessageTime", () => {
+  it("uses clock time for the same day", () => {
+    const now = Date.UTC(2026, 8, 14, 15, 0);
+    const label = formatMessageTime(Date.UTC(2026, 8, 14, 13, 4), "en-US", now);
+    expect(label).toMatch(/1:04|13:04|9:04|09:04/);
+  });
+
+  it("includes the date on a different day", () => {
+    const now = Date.UTC(2026, 8, 14, 15, 0);
+    const label = formatMessageTime(Date.UTC(2026, 7, 1, 5, 4), "en-US", now);
+    expect(label).toMatch(/Aug/);
   });
 });

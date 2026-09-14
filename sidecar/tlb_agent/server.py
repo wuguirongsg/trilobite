@@ -20,6 +20,7 @@ from tlb_agent.autonomy.sensors.test_run import TestRunReport
 from tlb_agent.core.auth_gate import resolve_auth
 from tlb_agent.core.inference import get_reasoning_capabilities
 from tlb_agent.core.settings import AgentSettings
+from tlb_agent.core.workspace import activate_workspace
 from tlb_agent.core.models import (
     ChatRequest,
     ChatTitleRequest,
@@ -496,6 +497,25 @@ async def llm_capabilities(
         provider or settings.tlb_llm_provider,
         model or settings.tlb_llm_model,
     ).as_dict()
+
+
+class WorkspaceActivateRequest(BaseModel):
+    vault_path: str
+    project_id: str
+
+
+@app.post("/workspace/activate")
+async def workspace_activate(req: WorkspaceActivateRequest) -> dict:
+    """Point this sidecar at another project without a process restart.
+
+    Lexical/vector indexes live under ~/.trilobite/projects/{id}/, not in the
+    git workspace. Switching only updates env pointers and drops process-local
+    caches that were bound to the previous project id.
+    """
+    try:
+        return {"ok": True, **activate_workspace(vault_path=req.vault_path, project_id=req.project_id)}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 # ── 对话 ──────────────────────────────────────────────────────────────────────

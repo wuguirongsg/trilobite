@@ -163,7 +163,7 @@ fn ensure_entry(index: &mut Vec<ConvMetaEntry>, id: &str, now: i64) -> usize {
     0
 }
 
-/// 列出当前 vault 的所有对话（按 updatedAt 降序）
+/// 列出全部对话（按 updatedAt 降序）。会话与当前项目工作区无关。
 #[tauri::command]
 pub fn list_convs(state: State<'_, AppState>) -> Result<Vec<ConvMetaEntry>, String> {
     let dir = history_dir(&state);
@@ -343,7 +343,57 @@ pub(crate) fn read_conversation_project_scope(
 }
 
 fn history_dir_from_state(state: &AppState) -> std::path::PathBuf {
-    state.project_subdir("history")
+    let dest = crate::data_dir::conversations_dir(&state.app_data_dir);
+    migrate_project_histories_once(&state.app_data_dir, &dest);
+    dest
+}
+
+const HISTORY_MIGRATE_MARKER: &str = ".migrated-from-projects";
+
+fn migrate_project_histories_once(data_root: &std::path::Path, dest: &std::path::Path) {
+    let marker = dest.join(HISTORY_MIGRATE_MARKER);
+    if marker.exists() {
+        return;
+    }
+    let mut index = read_index(dest);
+    if let Ok(entries) = fs::read_dir(data_root.join("projects")) {
+        for entry in entries.flatten() {
+            let src = entry.path().join("history");
+            if src.is_dir() {
+                merge_history_dir(&src, dest, &mut index);
+            }
+        }
+    }
+    let _ = write_index(dest, &index);
+    let _ = fs::write(&marker, "ok\n");
+}
+
+fn merge_history_dir(
+    src: &std::path::Path,
+    dest: &std::path::Path,
+    index: &mut Vec<ConvMetaEntry>,
+) {
+    for meta in read_index(src) {
+        let newer = index
+            .iter()
+            .find(|existing| existing.id == meta.id)
+            .map(|existing| meta.updated_at > existing.updated_at)
+            .unwrap_or(true);
+        if !newer {
+            continue;
+        }
+        let file_name = format!("{}.json", meta.id);
+        let src_file = src.join(&file_name);
+        if src_file.is_file() {
+            let _ = fs::copy(&src_file, dest.join(&file_name));
+        }
+        index.retain(|existing| existing.id != meta.id);
+        index.push(meta);
+    }
+    index.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    if index.len() > MAX_CONVS {
+        index.truncate(MAX_CONVS);
+    }
 }
 
 /// 更新对话标题（仅改索引，不动消息文件）
@@ -409,6 +459,19 @@ mod tests {
     fn write_user_message(dir: &std::path::Path, id: &str) {
         let msgs = serde_json::json!([{ "role": "user", "content": "hello" }]);
         fs::write(dir.join(format!("{id}.json")), msgs.to_string()).unwrap();
+    }
+
+    fn entry(id: &str, title: &str, updated_at: i64) -> ConvMetaEntry {
+        ConvMetaEntry {
+            id: id.into(),
+            title: title.into(),
+            created_at: 1,
+            updated_at,
+            title_generated: None,
+            compressed: None,
+            project_binding: None,
+            project_focus: None,
+        }
     }
 
     #[test]
@@ -588,5 +651,68 @@ mod tests {
         assert_eq!(loaded[0].project_binding.as_ref().unwrap().project_id, "p1");
         assert_eq!(loaded[0].project_focus.as_ref().unwrap().scope_revision, 4);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn merge_history_prefers_newer_copy() {
+        let dest = temp_dir();
+        let src = temp_dir();
+        let mut index = vec![entry("shared", "dest", 10)];
+        write_index(&dest, &index).unwrap();
+        fs::write(dest.join("shared.json"), b"dest-body").unwrap();
+        write_index(
+            &src,
+            &[entry("shared", "src", 20), entry("only-src", "only", 2)],
+        )
+        .unwrap();
+        fs::write(src.join("shared.json"), b"src-body").unwrap();
+        fs::write(src.join("only-src.json"), b"only-body").unwrap();
+
+        merge_history_dir(&src, &dest, &mut index);
+        assert_eq!(index.len(), 2);
+        assert_eq!(index[0].id, "shared");
+        assert_eq!(index[0].title, "src");
+        assert_eq!(fs::read_to_string(dest.join("shared.json")).unwrap(), "src-body");
+        assert_eq!(fs::read_to_string(dest.join("only-src.json")).unwrap(), "only-body");
+        let _ = fs::remove_dir_all(&dest);
+        let _ = fs::remove_dir_all(&src);
+    }
+
+    #[test]
+    fn migrate_project_histories_is_idempotent() {
+        let data_root = temp_dir();
+        let dest = crate::data_dir::conversations_dir(&data_root);
+        let project_history = crate::data_dir::project_subdir(&data_root, "p1", "history");
+        write_index(&project_history, &[entry("from-project", "project", 3)]).unwrap();
+        fs::write(project_history.join("from-project.json"), b"body").unwrap();
+
+        migrate_project_histories_once(&data_root, &dest);
+        migrate_project_histories_once(&data_root, &dest);
+        let index = read_index(&dest);
+        assert_eq!(index.len(), 1);
+        assert_eq!(index[0].id, "from-project");
+        assert!(dest.join(HISTORY_MIGRATE_MARKER).exists());
+        let _ = fs::remove_dir_all(&data_root);
+    }
+
+    #[test]
+    fn migrate_merges_histories_from_multiple_projects() {
+        let data_root = temp_dir();
+        let dest = crate::data_dir::conversations_dir(&data_root);
+        let p1 = crate::data_dir::project_subdir(&data_root, "p1", "history");
+        let p2 = crate::data_dir::project_subdir(&data_root, "p2", "history");
+        write_index(&p1, &[entry("c1", "from-p1", 5)]).unwrap();
+        fs::write(p1.join("c1.json"), b"p1").unwrap();
+        write_index(&p2, &[entry("c2", "from-p2", 9)]).unwrap();
+        fs::write(p2.join("c2.json"), b"p2").unwrap();
+
+        migrate_project_histories_once(&data_root, &dest);
+        let index = read_index(&dest);
+        assert_eq!(index.len(), 2);
+        assert_eq!(index[0].id, "c2");
+        assert_eq!(index[1].id, "c1");
+        assert_eq!(fs::read_to_string(dest.join("c1.json")).unwrap(), "p1");
+        assert_eq!(fs::read_to_string(dest.join("c2.json")).unwrap(), "p2");
+        let _ = fs::remove_dir_all(&data_root);
     }
 }

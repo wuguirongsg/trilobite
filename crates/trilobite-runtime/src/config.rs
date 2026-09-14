@@ -8,14 +8,6 @@ pub struct AppConfig {
     pub language: String,
     #[serde(default = "default_theme")]
     pub theme: String,
-    pub auto_push: bool,
-    pub push_interval_minutes: u32,
-    /// 自动本地提交间隔（分钟），0 表示禁用
-    #[serde(default = "default_auto_commit_interval")]
-    pub auto_commit_interval_minutes: u32,
-    /// 自动推送间隔（分钟），0 表示禁用
-    #[serde(default = "default_auto_push_interval")]
-    pub auto_push_interval_minutes: u32,
     pub git: GitConfig,
     pub llm: LlmConfig,
     /// 各 Provider 的非敏感配置。API Key 始终只存系统安全存储。
@@ -49,12 +41,6 @@ pub struct AppConfig {
 
 fn default_theme() -> String {
     "system".into()
-}
-fn default_auto_commit_interval() -> u32 {
-    0
-}
-fn default_auto_push_interval() -> u32 {
-    30
 }
 fn default_max_tool_rounds() -> u32 {
     24
@@ -203,10 +189,6 @@ impl Default for AppConfig {
             notes_dir: dirs_next_default(),
             language: "zh-CN".into(),
             theme: "system".into(),
-            auto_push: false,
-            push_interval_minutes: 30,
-            auto_commit_interval_minutes: 0,
-            auto_push_interval_minutes: 30,
             git: GitConfig {
                 remote: "origin".into(),
                 branch: "main".into(),
@@ -266,5 +248,38 @@ mod tests {
         assert_eq!(profile.reasoning_effort, "provider_default");
         assert_eq!(profile.max_output_tokens, None);
         assert_eq!(profile.temperature, None);
+    }
+
+    #[test]
+    fn old_auto_sync_fields_are_ignored() {
+        let config: super::AppConfig = serde_json::from_str(
+            r#"{
+                "notes_dir": "/tmp/notes",
+                "language": "zh-CN",
+                "theme": "system",
+                "auto_push": true,
+                "push_interval_minutes": 30,
+                "auto_commit_interval_minutes": 15,
+                "auto_push_interval_minutes": 30,
+                "git": {
+                    "remote": "origin",
+                    "branch": "main",
+                    "commit_message_template": "chore: auto-save"
+                },
+                "llm": {
+                    "provider": "anthropic",
+                    "model": "claude-sonnet-4-6",
+                    "api_key_env": "ANTHROPIC_API_KEY"
+                }
+            }"#,
+        )
+        .expect("legacy auto-push/commit fields should remain readable");
+
+        assert_eq!(config.git.remote, "origin");
+        let serialized = serde_json::to_string(&config).unwrap();
+        assert!(!serialized.contains("auto_push"));
+        assert!(!serialized.contains("auto_commit_interval"));
+        assert!(!serialized.contains("auto_push_interval"));
+        assert!(!serialized.contains("push_interval_minutes"));
     }
 }

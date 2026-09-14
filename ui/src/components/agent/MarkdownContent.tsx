@@ -1,18 +1,16 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { marked } from "marked";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../../lib/tauri";
 import { AnimatedEllipsis } from "./AnimatedEllipsis";
 import { ChatMermaid } from "./ChatMermaid";
 import { splitChatMarkdown } from "./chatMarkdown";
+import { parseChatMarkdown } from "./highlightChatCode";
 import {
   applyResolvedImageSrcs,
   collectLocalImageSrcs,
   isRemoteImageSrc,
   normalizeChatImageSrc,
 } from "./markdownImages";
-
-marked.setOptions({ breaks: true });
 
 const resolvedSrcCache = new Map<string, string>();
 
@@ -46,7 +44,7 @@ async function resolveLocalImageUrls(srcs: string[]): Promise<Map<string, string
 function parseMarkdown(markdown: string): string {
   if (!markdown) return "";
   try {
-    return marked.parse(markdown) as string;
+    return parseChatMarkdown(markdown);
   } catch {
     return markdown;
   }

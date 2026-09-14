@@ -30,8 +30,6 @@ def test_get_app_config_tool_calls_host_and_returns_json(monkeypatch):
             "commitMessageTemplate": "feat: update",
             "sshKeyConfigured": False,
             "isGitRepo": True,
-            "autoCommitIntervalMinutes": 0,
-            "autoPushIntervalMinutes": 30,
         },
         "search": {
             "primaryEngine": "duckduckgo",
@@ -115,8 +113,6 @@ def test_get_app_config_tool_has_no_plaintext_keys(monkeypatch):
             "commitMessageTemplate": "",
             "sshKeyConfigured": False,
             "isGitRepo": False,
-            "autoCommitIntervalMinutes": 0,
-            "autoPushIntervalMinutes": 0,
         },
         "search": {
             "primaryEngine": "duckduckgo",

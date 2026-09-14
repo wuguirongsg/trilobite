@@ -15,6 +15,7 @@ import ProjectsPage from "./components/ProjectsPage";
 import SearchPanel from "./components/SearchPanel";
 import { ObservationsOverlay } from "./components/observations/ObservationsOverlay";
 import { FileWorkspace } from "./components/workspace/FileWorkspace";
+import { UnsavedChangesDialog } from "./components/workspace/UnsavedChangesDialog";
 import SettingsPage from "./components/SettingsPage";
 import { startAppActionBridge } from "./lib/appActions";
 import AppTitleBar from "./components/AppTitleBar";
@@ -308,6 +309,7 @@ function MainApp() {
 
       {/* 全局弹窗 */}
       <CommitDialog />
+      <UnsavedChangesDialog />
       <SearchPanel open={searchPanelOpen} onClose={closeSearchPanel} />
       <ObservationsOverlay />
     </div>

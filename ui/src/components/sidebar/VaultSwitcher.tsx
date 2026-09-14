@@ -92,9 +92,10 @@ export function VaultSwitcher({ placement = "down" }: { placement?: "down" | "up
 
       {open && (
         <div
-          className={`absolute left-0 right-0 z-50 bg-surface border border-outline-variant/20 rounded-xl shadow-lg overflow-hidden ${
-            placement === "up" ? "bottom-full mb-1" : "top-full mt-1"
+          className={`absolute z-50 w-56 max-w-[calc(100vw-2rem)] bg-surface border border-outline-variant/20 rounded-xl shadow-lg overflow-hidden ${
+            placement === "up" ? "bottom-full right-0 mb-1" : "top-full left-0 mt-1"
           }`}
+          onPointerDown={(e) => e.stopPropagation()}
         >
           {/* vault 列表 */}
           {!addMode && vaults.map((v) => (

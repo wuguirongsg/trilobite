@@ -1,5 +1,7 @@
-import { Brain, CheckCircle2, ChevronDown, ChevronUp, FileText, Globe } from "lucide-react";
+import { Brain, Check, CheckCircle2, ChevronDown, ChevronUp, Copy, FileText, Globe } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
+import { useLocale, useT } from "../../i18n";
 import { useFileStore } from "../../stores/fileStore";
 import { AttachmentChip } from "./AttachmentChip";
 import { MarkdownContent } from "./MarkdownContent";
@@ -16,6 +18,66 @@ function tryParsePlanId(output: string): string | null {
   } catch {
     return null;
   }
+}
+
+export function formatMessageTime(createdAt: number, locale: string, now = Date.now()): string {
+  const date = new Date(createdAt);
+  if (Number.isNaN(date.getTime())) return "";
+  const sameDay = new Date(now).toDateString() === date.toDateString();
+  return new Intl.DateTimeFormat(locale, sameDay
+    ? { hour: "2-digit", minute: "2-digit" }
+    : { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }
+  ).format(date);
+}
+
+function MessageMetaBar({ msg, align }: { msg: Message; align: "start" | "end" }) {
+  const t = useT();
+  const locale = useLocale();
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "error">("idle");
+  const text = msg.content.trim();
+  const timeLabel = msg.createdAt ? formatMessageTime(msg.createdAt, locale) : "";
+  if (!text && !timeLabel) return null;
+
+  async function handleCopy() {
+    try {
+      await writeText(msg.content);
+      setCopyState("copied");
+    } catch {
+      try {
+        await navigator.clipboard.writeText(msg.content);
+        setCopyState("copied");
+      } catch {
+        setCopyState("error");
+      }
+    }
+    window.setTimeout(() => setCopyState("idle"), 1600);
+  }
+
+  const copyLabel = copyState === "copied"
+    ? t("agent.copied")
+    : copyState === "error"
+      ? t("agent.copy_failed")
+      : t("agent.copy");
+
+  return (
+    <div className={`flex items-center gap-1.5 px-0.5 ${align === "end" ? "justify-end" : "justify-start"}`}>
+      {text ? (
+        <button
+          type="button"
+          onClick={() => void handleCopy()}
+          className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-on-surface-variant/55 hover:bg-surface-container hover:text-on-surface transition-colors"
+          title={copyLabel}
+          aria-label={copyLabel}
+        >
+          {copyState === "copied" ? <Check size={12} /> : <Copy size={12} />}
+          <span>{copyLabel}</span>
+        </button>
+      ) : null}
+      {timeLabel ? (
+        <span className="text-[11px] text-on-surface-variant/45 tabular-nums">{timeLabel}</span>
+      ) : null}
+    </div>
+  );
 }
 
 // ── 消息气泡 ──────────────────────────────────────────────────
@@ -283,6 +345,7 @@ export function MessageBubble({ msg }: { msg: Message }) {
           <WorldGroundingBlock grounding={msg.worldGrounding!} />
         )}
         {renderTimelineBlocks(msg.blocks, msg.streaming, hasDeepAnalysis)}
+        <MessageMetaBar msg={msg} align="start" />
       </div>
     );
   }
@@ -408,6 +471,7 @@ export function MessageBubble({ msg }: { msg: Message }) {
           )}
         </div>
       )}
+      <MessageMetaBar msg={msg} align={isUser ? "end" : "start"} />
     </div>
   );
 }

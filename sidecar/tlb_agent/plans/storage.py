@@ -29,6 +29,10 @@ class PlanStore:
             cls._instance = PlanStore()
         return cls._instance
 
+    @classmethod
+    def reset(cls) -> None:
+        cls._instance = None
+
     def create_plan_from_steps(
         self,
         *,
