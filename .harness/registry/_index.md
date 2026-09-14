@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-14 22:28] DECISION 多对话并行采用“跨 conversation 并行、单 conversation 单活动回合”；建议 sidecar RunSupervisor + 可重连事件账本 + Provider 配额 + 资源冲突控制，未排期 → decisions/2026-09-14-multi-conversation-parallel-runs.md
+
 [2026-09-14 22:22] VERIFY 核对多对话并行能力：会话历史可多开，但前端共享单一 streaming/active run 状态，只能串行执行；sidecar 已具备按 run_id 隔离的并发基础
 
 [2026-09-14 14:44] DONE 只读状态梳理：Sprint 剩 restart-recovery / participation-verification / mvp-verify 三项依赖链；Phase 4 两项仍卡外部环境；两次伙伴方向设计提案已在待评估区，未排期 → sessions/2026-09-14-1444.md
