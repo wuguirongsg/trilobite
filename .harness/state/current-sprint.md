@@ -2,21 +2,23 @@
 
 > 由 HARNESS_SETUP 初始化时填写。阶段切换时人工更新。
 
-**阶段**：OrganismCore V1 · 可见的 SNN 自驱探索（MVP 闭环优先）
-**目标**：交付可见的 SNN 自驱探索闭环 MVP：真实工作区探索 + 探索实验室同版，SNN 选择对象/动作、反馈改变读出与后续选择、过程与证据可审计。MVP 暂不启用运行时间/token 预算门控（仅预留接口），保留单次调用存活性超时；学习证据只在实验室验收，统计优越性推迟为后续 gate。
-**完成标准**：features.json 中本阶段条目 passes = true（feat-organism-mvp-verify 收口）
+**阶段**：Chat 并行运行 · 跨 conversation 并行与可重连后台运行（Slice A+B）
+**目标**：不同 conversation 可并行执行，同一 conversation 同一时刻只允许一个活动回合；每个运行有独立 run_id、状态、事件序列、取消句柄与授权请求。首版不支持同一 conversation 内多个回答同时生成。交付 Slice A（进程内可用并行：前端 per-conversation run map、应用级 ChatRunClient、独立授权队列、Host 历史原子写、sidecar 准入）+ Slice B（可重连后台运行：ChatRunSupervisor、SQLite run/event 账本、可重放 SSE API、重启 interrupted 语义）。
+**完成标准**：features.json 中本阶段条目 passes = true（feat-chat-parallel-slice-b-verify 收口）
 **默认 Session 阶段**：BUILD
 **当前版本**：v0.1.0（Runtime Foundation + Note 域退场，见 `docs/releases/v0.1.0.md`）
-**规格**：`docs/design/2026-09-12-organism-core-v1.md`（第 19 节 MVP 修订）
-**决策**：`.harness/registry/decisions/2026-09-12-organism-v1-mvp-scope.md`
-**计划（Slice A→E，17 项）**：
-- A 基础：`feat-organism-models-store`、`feat-organism-lab-adapter`、`feat-organism-service-loop`、`feat-organism-api`、`feat-organism-process-ui`
-- B SNN：`feat-organism-snn-policy`、`feat-organism-action-space`、`feat-organism-frontier-scan`
-- C 学习：`feat-organism-readout-learning`、`feat-organism-predictor-evaluator`、`feat-organism-lab-closed-loop`
-- D 真实接入：`feat-organism-workspace-explorer`、`feat-organism-discoveries`、`feat-organism-workspace-e2e`
-- E 硬化：`feat-organism-restart-recovery`、`feat-organism-participation-verification`、`feat-organism-mvp-verify`
-**分支**：`feat-organism-core-v1`
-**上一阶段**：Phase 5 · 自主事件存储与观察详情（5 项已通过）；Phase 4 · 发布运行时（`feat-release-bundle-verify`、`feat-runtime-node-windows` 阻塞于外部环境，暂停待具备条件后继续）
+**规格/决策**：`.harness/registry/decisions/2026-09-14-multi-conversation-parallel-runs.md`
+**计划（Slice A+B，11 项）**：
+- A0 身份：`feat-chat-message-identity`
+- A1-A3 前端：`feat-chat-conversation-store`、`feat-chat-run-client`、`feat-chat-auth-attention-queue`
+- A4-A5 后端/宿主：`feat-chat-admission-control`、`feat-conv-history-atomic-write`
+- A 收口：`feat-chat-parallel-slice-a-verify`
+- B 运行账本：`feat-chat-run-supervisor`、`feat-chat-run-events-api`
+- B 重连 UI：`feat-chat-run-reconnect-ui`
+- B 收口：`feat-chat-parallel-slice-b-verify`
+**后续（不在本轮）**：Slice C 共享资源并发安全（工作区写冲突、JSON store 并发、Provider 限流诊断）记入 backlog「待评估」，另立迭代。
+**分支**：`feat/chat-parallel-runs`
+**上一阶段**：OrganismCore V1 · 可见的 SNN 自驱探索（**暂停**：Slice A+C 已完成，`feat-organism-restart-recovery`、`feat-organism-participation-verification`、`feat-organism-mvp-verify` 仍 passes=false，待恢复）；Phase 5 · 自主事件存储与观察详情（5 项已通过）；Phase 4 · 发布运行时（`feat-release-bundle-verify`、`feat-runtime-node-windows` 阻塞于外部环境，暂停）
 
 ---
 
@@ -34,4 +36,5 @@
 | Note 域退场（Workspace 文件语义收口） | 2026-09-11 | 前端迁移到工作区文件语义（quick capture/plan/chat 引用/项目引用/app 路由/回收站）；删除 Note 后端命令、noteStore、types.ts Note 类型、sidecar note 工具与 trilobite-legacy |
 | Phase 4 · 发布运行时（Release Runtime） | — | 部分完成：受管 Node/工具链、baseline generation、catalog 已就绪；`feat-release-bundle-verify`、`feat-runtime-node-windows` 阻塞于外部环境，暂停 |
 | Phase 5 · 自主事件存储与观察详情（Autonomy Event Store） | 2026-09-11 | 事件迁入 SQLite（`events.db`）、保留策略、游标分页 API、全屏观察详情页、`consult_world` 时间范围查询（5 项全部通过） |
-| OrganismCore V1 · 可见的 SNN 自驱探索（MVP） | — | 进行中：Slice A 起步（协议/存储/实验室/服务/API/UI）；无预算门控，学习证据实验室验收 |
+| OrganismCore V1 · 可见的 SNN 自驱探索（MVP） | — | **暂停**：Slice A+C 完成（协议/存储/实验室/服务/API/UI/学习/发现）；剩 restart-recovery / participation-verification / mvp-verify 未完成，待恢复 |
+| Chat 并行运行 · 跨 conversation 并行与可重连后台运行（Slice A+B） | — | 进行中：新建 Sprint，11 项规划完成待开发；Slice C 记入 backlog |

@@ -14,8 +14,6 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
-- [2026-09-14] [用户·架构提案] 增加多对话任务并行：不同 conversation 可同时运行、同一 conversation 维持单活动回合；采用 sidecar `ChatRunSupervisor`、可重连事件流、全局/Provider 并发上限和按资源冲突控制，前端按 conversation/run 分桶展示运行及授权状态。当前仅 Proposed，未排期；详见 `.harness/registry/decisions/2026-09-14-multi-conversation-parallel-runs.md`。
-
 - [2026-09-14] [用户·伙伴定位修订] 伙伴能力的核心可见纵向用例前移到自主探索 INVESTIGATE：基于 research_agent 执行内核，结合用户明确目标、实际处境和可追溯记忆，实际取证、判断并推进问题；结果回流 frontier 后仍由 SNN 决定继续/转向/等待。伙伴上下文需跨 chat 与后台共享，不能只改一段调查提示词；价值取舍、权限扩大与不可逆动作交还用户。评审见 `.harness/registry/decisions/2026-09-14-companion-investigator-boundary.md`，待确认后修订主设计。
 
 - [2026-09-14] [用户·伙伴定位/设计提案] Trilobite 优先理解用户目标、处境、约束与习惯，帮助提出关键问题和下一步；增量接入所有模型档位的精简用户背景、历史会话无损归档与证据检索、Concern 当前事项、对话策略及纠正/时机反馈。保留 OrganismCore 的实验性探索角色，后续用用户目标关联候选，不把脉冲/检索命中/聊天 done 当作伙伴有效性。已核对 tiny 跳过用户记忆注入、save_conv 超 200 条删除原始会话等缺口；仅 Proposed，未实现/未排期。详见 `.harness/registry/decisions/2026-09-14-user-companion-context.md`。
@@ -43,6 +41,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 已规划
 
+- [2026-09-14] [用户确认·Chat 并行运行 Sprint] 不同 conversation 可并行执行、同一 conversation 单活动回合；新建独立 Sprint 交付 Slice A（进程内并行：per-conversation store、应用级 ChatRunClient、独立授权队列、Host 历史原子写、sidecar 准入）+ Slice B（可重连后台运行：ChatRunSupervisor + SQLite 事件账本、可重放 SSE API、重启 interrupted 语义），共 11 项。**Slice C**（工作区写冲突、JSON store 并发、Provider 限流诊断）延后待评估。详见 `.harness/registry/decisions/2026-09-14-multi-conversation-parallel-runs.md`。
+- [2026-09-14] [待评估·Slice C] 共享资源并发安全：工作区路径锁或 expected_hash/revision 冲突检测、JSON/JSONL 全局 store 进程级共享锁、Provider 速率限制/退避/诊断 UI。 — 依赖 Slice A+B 的 run_id 审计与 supervisor。
 - [2026-09-11] [用户确认·Phase 5] 自主事件迁入 sidecar 自有 SQLite（`<数据根>/trilobite-autonomy/events.db`），保留 `min(2 年, 10 万条)`；新增游标分页的观察详情全屏页（仅自主面板入口）；`consult_world` 支持按 `days` 查询历史观察。详见 `docs/design/2026-09-11-autonomy-event-store.md`。
 - [2026-09-11] [用户·方案记录] 可安装应用采用「不可变信任根 + 外部可演进代际」分层；落地需补三块：①平台安装包（macOS `.app`/`.dmg`、Windows NSIS、Linux AppImage，自用可先 ad-hoc）；②Host 启动路径内建 Supervisor 自动代际解析（不依赖环境变量，含 bundled baseline 注册）；③bundled CPython sidecar 与 Python 蓝绿代际。详见 `docs/design/2026-09-11-installable-app-and-external-generations.md`（尚未进 features.json）。
 - [2026-09-11] [用户确认·Phase 4] 发布运行时采用「Node 只服务进化构建」：baseline 用 Rust 内嵌 `ui/dist`，不随包携带 Node；仅首次 UI 进化时按签名 catalog 按需下载受管 Node + 构建依赖层。功能集为 node-artifact / node-ui-build / baseline-generation / ui-build-catalog / release-bundle-verify / node-windows。平台：先 darwin-arm64，windows-x64 随后。**Linux 平台支持推迟待评估**（不进 features.json）。

@@ -1,8 +1,8 @@
 {
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
   "_project": "Trilobite",
-  "_sprint": "OrganismCore V1 · 可见的 SNN 自驱探索（MVP 闭环优先）",
-  "_updated": "2026-09-12",
+  "_sprint": "Chat 并行运行 · 跨 conversation 并行与可重连后台运行（Slice A+B）",
+  "_updated": "2026-09-14",
   "features": [
     {
       "id": "feat-workspace-fs",
@@ -512,6 +512,83 @@
       "acceptance": "调查结算后对应对象的动机特征发生可观察变化；全局背景进入 136 维输入；schema 从 v2 自动迁移到 v3",
       "depends_on": ["feat-organism-predictor-evaluator", "feat-organism-readout-learning"],
       "passes": true
+    },
+    {
+      "id": "feat-chat-message-identity",
+      "description": "Message 增加稳定 messageId、turnId 与可选 runId；新消息生成、旧历史加载自动补全、持久化向后兼容",
+      "acceptance": "每条 user/assistant 消息有稳定 messageId；旧对话加载后补齐 id 且再次保存不改变既有 id；SSE 按 messageId 定位目标消息",
+      "depends_on": [],
+      "passes": false
+    },
+    {
+      "id": "feat-chat-conversation-store",
+      "description": "agentStore 拆为 selectedConversationId、conversationsById[messages,draft]、runsById、activeRunByConversation、pendingAuthByRun；AgentPanel 只派生当前 conversation 的 isRunning",
+      "acceptance": "任一 conversation 运行不影响其他 conversation 输入可用；切换 conversation 保留各自消息与草稿；无活动 run 的 conversation 输入立即可用",
+      "depends_on": ["feat-chat-message-identity"],
+      "passes": false
+    },
+    {
+      "id": "feat-chat-run-client",
+      "description": "把 AgentPanel 内 SSE 执行闭包抽为应用级 ChatRunClient/Manager，生命周期独立于组件挂载；按 runId/targetMessageId 路由事件，每个 run 独立 AbortController 与取消",
+      "acceptance": "组件卸载/重挂不停止运行；停止只取消目标 run；token/tool/auth 事件只进入对应 conversation 的目标 assistant 消息",
+      "depends_on": ["feat-chat-conversation-store"],
+      "passes": false
+    },
+    {
+      "id": "feat-chat-auth-attention-queue",
+      "description": "授权请求改为全局 Attention 队列并按 run 分桶；每条标注来源 conversation、run、工具与参数摘要，决定路由到正确 run",
+      "acceptance": "两个并发授权同时可见互不覆盖；对某条的决定只作用于其 run；run 结束时清理其待决授权",
+      "depends_on": ["feat-chat-run-client"],
+      "passes": false
+    },
+    {
+      "id": "feat-chat-admission-control",
+      "description": "sidecar 准入控制：per-conversation 单活动回合约束、全局/Provider 并发 semaphore（云默认 3、本地默认 1、profile 覆盖）、queued 状态与 turn_id 幂等",
+      "acceptance": "同一 conversation 第二个请求被拒或排队不产生交错回答；超出容量的 run 明确 queued 且可诊断；相同 turn_id 重试幂等返回原 run",
+      "depends_on": [],
+      "passes": false
+    },
+    {
+      "id": "feat-conv-history-atomic-write",
+      "description": "Host 对话历史所有写操作（save/bind/unbind/title/compress/delete/index）共用 Host 级锁，正文与 _index.json 使用临时文件+原子 rename",
+      "acceptance": "并发保存两个 conversation 不丢索引；杀进程不留半写 JSON；旧 _index.json 与消息文件格式兼容",
+      "depends_on": [],
+      "passes": false
+    },
+    {
+      "id": "feat-chat-parallel-slice-a-verify",
+      "description": "Slice A 验收：两个 conversation 同时 running、切换与重挂不丢、单独取消、独立授权、并发保存不丢索引",
+      "acceptance": "A、B 同时 running 且事件只进入各自消息；停 A 后 B 继续；重复停止与重复创建幂等；同 conversation 第二次发送被拒或排队；并发保存无索引丢失",
+      "depends_on": ["feat-chat-run-client", "feat-chat-auth-attention-queue", "feat-chat-admission-control", "feat-conv-history-atomic-write"],
+      "passes": false
+    },
+    {
+      "id": "feat-chat-run-supervisor",
+      "description": "ChatRunSupervisor 运行账本：SQLite chat_runs/chat_run_events（(run_id,seq) 主键、(conversation_id,status) 索引）、状态机、单调事件 seq、后台 task、订阅断开不取消",
+      "acceptance": "run 状态与事件可持久化并按 seq 回放；浏览器断开只移除 subscriber；sidecar 重启把非终态 run 标 interrupted",
+      "depends_on": ["feat-chat-admission-control"],
+      "passes": false
+    },
+    {
+      "id": "feat-chat-run-events-api",
+      "description": "运行事件 API：POST /chat/runs（幂等）、GET /chat/runs/{id}、GET events?after_seq=N（回放+SSE 不重不漏）、GET runs?status=active、POST cancel；旧 /chat 兼容包装",
+      "acceptance": "after_seq 重连不重不漏；重复 turn_id 返回原 run；active 列表可恢复任务；旧 /chat 前端行为不回归",
+      "depends_on": ["feat-chat-run-supervisor"],
+      "passes": false
+    },
+    {
+      "id": "feat-chat-run-reconnect-ui",
+      "description": "可重连运行 UI：页面卸载/重挂恢复、应用启动恢复 active runs、非终态 interrupted 明示、历史列表 running/queued/awaiting-auth/failed 徽标与定位/取消",
+      "acceptance": "切视图或重挂不遗失任务；重启后非终态显示 interrupted 且保留已产生事件；可对列表中的 run 定位与取消",
+      "depends_on": ["feat-chat-run-events-api", "feat-chat-run-client"],
+      "passes": false
+    },
+    {
+      "id": "feat-chat-parallel-slice-b-verify",
+      "description": "Slice B 验收：重连回放、页面/应用恢复、sidecar 重启 interrupted 语义与副作用审计保留",
+      "acceptance": "重连不重不漏；重启后不自动重放可能有副作用的回合；已产生事件与 run_id 审计保留可查",
+      "depends_on": ["feat-chat-run-reconnect-ui"],
+      "passes": false
     }
   ]
 }
