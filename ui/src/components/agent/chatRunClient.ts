@@ -221,6 +221,7 @@ export async function startChatRun(args: StartChatRunArgs): Promise<void> {
         messages: toSidecarChatHistory(historyMessages),
         session_id: conversationId,
         run_id: runId,
+        turn_id: turnId,
         inference: {
           reasoning_effort: inference.reasoning_effort,
           max_output_tokens: inference.max_output_tokens,
@@ -317,6 +318,10 @@ export async function startChatRun(args: StartChatRunArgs): Promise<void> {
           }
         }
       }
+    } else if (type === "queued") {
+      useAgentStore.getState().updateRun(runId, { status: "queued" });
+    } else if (type === "running") {
+      useAgentStore.getState().updateRun(runId, { status: "running" });
     } else if (type === "auth_required") {
       useAgentStore.getState().pushPendingAuth(runId, {
         requestId: evt.request_id as string,

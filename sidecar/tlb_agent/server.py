@@ -32,6 +32,7 @@ from tlb_agent.core.models import (
     IndexNoteRequest,
     LatexExportRequest,
 )
+from tlb_agent.core.chat_admission import chat_admission
 from tlb_agent.core.run_cancellation import cancelable_stream, run_cancellation_registry
 from tlb_agent.component_runtime import (
     SCIENCE_PACKAGES,
@@ -156,6 +157,10 @@ def _parse_sse_payload(chunk: str) -> dict | None:
             except json.JSONDecodeError:
                 return None
     return None
+
+
+def _sse_event(event: dict) -> str:
+    return f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
 
 
 async def _observe_chat(req: ChatRequest):
@@ -520,6 +525,37 @@ async def workspace_activate(req: WorkspaceActivateRequest) -> dict:
 
 # ── 对话 ──────────────────────────────────────────────────────────────────────
 
+async def _admitted_chat(req: ChatRequest, result):
+    try:
+        if result.status == "queued":
+            yield _sse_event({"type": "queued", "position": result.position})
+            await chat_admission.acquire(req.run_id)
+            yield _sse_event({"type": "running"})
+        async for chunk in _observe_chat(req):
+            yield chunk
+    finally:
+        await chat_admission.release(req.run_id)
+
+
+def _rejection_stream(result):
+    async def generate():
+        if result.status == "busy":
+            yield _sse_event({
+                "type": "error",
+                "code": "conversation_busy",
+                "message": "该对话已有进行中的回合，请等待完成或新建对话。",
+            })
+        else:
+            yield _sse_event({
+                "type": "duplicate",
+                "run_id": result.duplicate_of,
+                "status": result.duplicate_status,
+            })
+        yield _sse_event({"type": "done"})
+
+    return generate()
+
+
 @app.post("/chat")
 async def chat(req: ChatRequest) -> StreamingResponse:
     """普通 Agent 对话，SSE 流式返回 token、工具调用事件和最终消息。
@@ -529,12 +565,35 @@ async def chat(req: ChatRequest) -> StreamingResponse:
     research_agent 的核心契约、档位策略和当前绑定工具在循环内自主判断，
     不再有外部分类器预先分流。
     流事件格式：{"type": "token"|"tool_start"|"tool_end"|"auth_required"|"done", ...}
+
+    准入：跨 conversation 可并行，同一 conversation 单活动回合；超出 Provider
+    并发额度的请求先收到 queued 事件并等待，重复 turn_id 幂等返回原 run。
     """
+    settings = AgentSettings()
+    result = await chat_admission.reserve(
+        run_id=req.run_id,
+        conversation_id=req.session_id,
+        turn_id=req.turn_id,
+        provider=settings.tlb_llm_provider,
+        base_url=settings.tlb_llm_base_url,
+    )
+    if result.status in {"duplicate", "busy"}:
+        return StreamingResponse(
+            _rejection_stream(result),
+            media_type="text/event-stream",
+            headers=_SSE_HEADERS,
+        )
     return StreamingResponse(
-        cancelable_stream(req.run_id, _observe_chat(req)),
+        cancelable_stream(req.run_id, _admitted_chat(req, result)),
         media_type="text/event-stream",
         headers=_SSE_HEADERS,
     )
+
+
+@app.get("/chat/admission")
+async def chat_admission_state() -> dict:
+    """Diagnostics for queued and running chat runs."""
+    return {"runs": chat_admission.snapshot()}
 
 
 @app.post("/runs/{run_id}/cancel")

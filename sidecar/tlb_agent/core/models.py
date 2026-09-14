@@ -52,6 +52,7 @@ class ChatRequest(BaseModel):
     messages: list[ChatMessage]
     session_id: str = Field(default_factory=lambda: str(uuid.uuid4()))  # 前端传入 convId，用于关联同一对话内创建的计划
     run_id: str = Field(default_factory=lambda: str(uuid.uuid4()))  # 本次 SSE 前台执行的取消句柄
+    turn_id: str = ""  # 同一对话内的回合标识；重复请求据此幂等
     thinking_enabled: bool = False
     inference: InferenceOptions = Field(default_factory=InferenceOptions)
     plugin_prompts: list[str] = Field(default_factory=list)

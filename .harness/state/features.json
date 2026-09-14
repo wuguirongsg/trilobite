@@ -546,7 +546,7 @@
       "description": "sidecar 准入控制：per-conversation 单活动回合约束、全局/Provider 并发 semaphore（云默认 3、本地默认 1、profile 覆盖）、queued 状态与 turn_id 幂等",
       "acceptance": "同一 conversation 第二个请求被拒或排队不产生交错回答；超出容量的 run 明确 queued 且可诊断；相同 turn_id 重试幂等返回原 run",
       "depends_on": [],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-conv-history-atomic-write",

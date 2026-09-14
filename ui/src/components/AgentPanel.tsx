@@ -170,6 +170,15 @@ const EMPTY_MENTIONS: Mention[] = [];
 const EMPTY_ATTACHMENTS: Attachment[] = [];
 const EMPTY_RESOURCES: { id: string; name: string }[] = [];
 
+function QueuedNotice({ status }: { status?: string }) {
+  if (status !== "queued") return null;
+  return (
+    <div className="mb-2 rounded-lg border border-warning/25 bg-warning/5 px-2.5 py-1.5 text-2xs text-warning">
+      排队中：等待可用并发额度
+    </div>
+  );
+}
+
 export default function AgentPanel({ fullPage = false }: { fullPage?: boolean }) {
   const { toggleAgentPanel, setView, agentPanelMode, setAgentPanelMode } = useUiStore();
   const { width, onResizeStart } = useAgentPanelWidth();
@@ -184,6 +193,10 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
   const loadedSkills = useAgentStore((s) => s.conversationsById[s.selectedConversationId]?.loadedSkills) ?? EMPTY_RESOURCES;
   const loadedPacks = useAgentStore((s) => s.conversationsById[s.selectedConversationId]?.loadedPacks) ?? EMPTY_RESOURCES;
   const streaming = useAgentStore((s) => Boolean(s.activeRunByConversation[s.selectedConversationId]));
+  const activeRunStatus = useAgentStore((s) => {
+    const runId = s.activeRunByConversation[s.selectedConversationId];
+    return runId ? s.runsById[runId]?.status : undefined;
+  });
   const runsById = useAgentStore((s) => s.runsById);
   const pendingAuthByRun = useAgentStore((s) => s.pendingAuthByRun);
   const setMessages = useAgentStore((s) => s.setMessages);
@@ -759,6 +772,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                 <div className="max-w-[820px] mx-auto relative" {...dragHandlers}>
                   <ProjectAgentPicker />
                   <ProjectCapabilityHint model={activeLlm?.model} />
+                  <QueuedNotice status={activeRunStatus} />
                   {projectScope && (
                     <div className="mb-2 flex flex-wrap items-center gap-1.5">
                       <span className="max-w-full truncate rounded-full border border-primary/15 bg-primary/5 px-2.5 py-1 text-2xs font-medium text-primary">
@@ -1051,6 +1065,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
         <div className="relative" {...dragHandlers}>
           <ProjectAgentPicker />
           <ProjectCapabilityHint model={activeLlm?.model} />
+          <QueuedNotice status={activeRunStatus} />
           {loadedSkills.length > 0 && (
             <div className="mb-2 flex flex-wrap gap-1.5 items-center">
               <span className="text-2xs font-mono text-on-surface-variant/40">已加载技能</span>
