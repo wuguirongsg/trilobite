@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-14 22:22] VERIFY 核对多对话并行能力：会话历史可多开，但前端共享单一 streaming/active run 状态，只能串行执行；sidecar 已具备按 run_id 隔离的并发基础
+
 [2026-09-14 14:44] DONE 只读状态梳理：Sprint 剩 restart-recovery / participation-verification / mvp-verify 三项依赖链；Phase 4 两项仍卡外部环境；两次伙伴方向设计提案已在待评估区，未排期 → sessions/2026-09-14-1444.md
 
 [2026-09-14 11:55] DECISION 伙伴能力重点前移到 INVESTIGATE：共享可纠正用户上下文，抽取 research_agent 执行内核做实际调查与局部推进，结果回流后由 SNN 再决策；不能只改提示词 → decisions/2026-09-14-companion-investigator-boundary.md
