@@ -14,6 +14,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-09-14] [用户·伙伴定位/设计提案] Trilobite 优先理解用户目标、处境、约束与习惯，帮助提出关键问题和下一步；增量接入所有模型档位的精简用户背景、历史会话无损归档与证据检索、Concern 当前事项、对话策略及纠正/时机反馈。保留 OrganismCore 的实验性探索角色，后续用用户目标关联候选，不把脉冲/检索命中/聊天 done 当作伙伴有效性。已核对 tiny 跳过用户记忆注入、save_conv 超 200 条删除原始会话等缺口；仅 Proposed，未实现/未排期。详见 `.harness/registry/decisions/2026-09-14-user-companion-context.md`。
+
 - [2026-09-13] [用户·闭环方向修订] INVESTIGATE 复用 research_agent 实际取证与综合，用户主题贯穿探索方向；结果更新原问题，并把有证据关联的未解决问题/新线索生成派生 frontier，再由 SNN 决定继续、转向或等待。区分现有行为反馈与尚未完成的认知研究闭环，避免研究报告自我刺激。提案见 `.harness/registry/decisions/2026-09-13-directed-research-loop.md`；未实施/未排期。
 - [2026-09-12] [用户·首版要求/设计提案] 内生探索首版必须在应用中可见SNN主动选对象、实际尝试、反馈学习与后续选择变化；设计为snntorch CPU混合策略，同版交付真实工作区探索+实验室，补独立学习测量、过程UI、持久化和闭环对照。具体设计为Proposed，未切换Sprint。详见 `docs/design/2026-09-12-organism-core-v1.md`。
 - [2026-09-12] [用户·方向纠正] “灵性中心”不是可由提示词/规则覆盖的习惯快捷方式，而是持续的 `OrganismCore`：在无用户指令时仍由预测惊讶、学习进展、能力欲、未完成张力、挫败/厌倦和资源状态产生内生探索冲动；允许有预算的试错与无用功，以真实 Outcome 塑造世界模型、偏好和技能，必要时唤醒 LLM 形成假设与最小实验。先在可控微型生态验证发育现象，再接真实工具。详见 `docs/requirements/2026-09-12-intrinsic-agency-developmental-exploration.md`。

@@ -13,6 +13,8 @@
 
 ---
 
+[2026-09-14 11:31] DECISION 伙伴架构提案：复用记忆/对话/Attention/Organism，先补 tiny 用户背景与历史证据，再建 Concern 和可纠正对话策略；仅设计，未改运行代码/Sprint/功能状态 → decisions/2026-09-14-user-companion-context.md
+
 <!-- 新条目追加到这里（上方） -->
 
 [2026-09-13 16:57] DECISION 核对 INVESTIGATE 已读取但缺证据后综合；提案接入 research_agent 执行内核、用户持久主题及结果派生 frontier，由 SNN 决定后续关注；仅设计，未改运行代码/功能状态 → decisions/2026-09-13-directed-research-loop.md
