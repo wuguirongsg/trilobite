@@ -6,6 +6,7 @@ pub mod host_api;
 pub mod host_projects;
 pub mod keychain;
 pub mod local_ai;
+pub mod logging;
 pub mod onboarding;
 pub mod runtime;
 pub mod runtime_download;
@@ -377,6 +378,7 @@ pub fn run() {
                 .map_err(|e| {
                     tauri::Error::Io(std::io::Error::new(std::io::ErrorKind::Other, e))
                 })?;
+            crate::logging::init(&data_dir);
             // 源码运行时可能不在 `.app`/Cargo `target` 目录内，此时 Tauri
             // `resource_dir()` 会返回 UnknownPath。回退到可执行文件目录（或数据根），
             // 源码 sidecar 与内嵌 manifest 不依赖 bundle 资源。

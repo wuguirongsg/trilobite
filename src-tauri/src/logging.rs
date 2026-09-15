@@ -1,0 +1,298 @@
+//! Host-side unified JSONL logging.
+//!
+//! Mirrors the sidecar contract (see
+//! `.harness/registry/decisions/2026-09-15-unified-logging.md`):
+//! `<data root>/logs/host/trilobite.jsonl`, size-based rotation, secret
+//! redaction, and a human-readable stderr layer for development.
+
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
+
+use chrono::Local;
+use regex::Regex;
+use tracing::field::{Field, Visit};
+use tracing_subscriber::fmt::format::Writer;
+use tracing_subscriber::fmt::{FmtContext, FormatEvent, FormatFields};
+use tracing_subscriber::prelude::*;
+use tracing_subscriber::registry::LookupSpan;
+use tracing_subscriber::EnvFilter;
+
+pub const SCHEMA_VERSION: u32 = 1;
+pub const LOG_FILE_NAME: &str = "trilobite.jsonl";
+pub const MAX_BYTES: u64 = 5 * 1024 * 1024;
+pub const BACKUP_COUNT: usize = 5;
+const REDACTED: &str = "[REDACTED]";
+
+fn redact_patterns() -> &'static [Regex] {
+    static PATTERNS: OnceLock<Vec<Regex>> = OnceLock::new();
+    PATTERNS.get_or_init(|| {
+        vec![
+            Regex::new(r"(?i)\bbearer\s+[A-Za-z0-9._\-]+").unwrap(),
+            Regex::new(r"\bsk-[A-Za-z0-9_\-]{8,}").unwrap(),
+            Regex::new(
+                r"(?i)\b(api[_-]?key|apikey|authorization|access[_-]?token|refresh[_-]?token|token|password|passwd|secret)\b\s*[:=]\s*\S+",
+            )
+            .unwrap(),
+        ]
+    })
+}
+
+pub fn redact_text(text: &str) -> String {
+    let mut redacted = text.to_string();
+    for pattern in redact_patterns() {
+        redacted = pattern.replace_all(&redacted, REDACTED).to_string();
+    }
+    redacted
+}
+
+pub fn logs_root(data_root: &Path) -> PathBuf {
+    data_root.join("logs")
+}
+
+pub fn host_log_path(data_root: &Path) -> PathBuf {
+    logs_root(data_root).join("host").join(LOG_FILE_NAME)
+}
+
+fn backup_path(base: &Path, index: usize) -> PathBuf {
+    let mut name = base.file_name().unwrap_or_default().to_os_string();
+    name.push(format!(".{index}"));
+    base.with_file_name(name)
+}
+
+pub struct RotatingWriter {
+    path: PathBuf,
+    file: File,
+    written: u64,
+    max_bytes: u64,
+    backups: usize,
+}
+
+impl RotatingWriter {
+    pub fn open(path: &Path, max_bytes: u64, backups: usize) -> io::Result<Self> {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let file = OpenOptions::new().create(true).append(true).open(path)?;
+        let written = file.metadata().map(|meta| meta.len()).unwrap_or(0);
+        Ok(Self {
+            path: path.to_path_buf(),
+            file,
+            written,
+            max_bytes,
+            backups,
+        })
+    }
+
+    fn rotate(&mut self) -> io::Result<()> {
+        self.file.flush()?;
+        if self.backups > 0 {
+            let _ = fs::remove_file(backup_path(&self.path, self.backups));
+            for index in (1..self.backups).rev() {
+                let from = backup_path(&self.path, index);
+                if from.exists() {
+                    let _ = fs::rename(&from, backup_path(&self.path, index + 1));
+                }
+            }
+            if self.path.exists() {
+                fs::rename(&self.path, backup_path(&self.path, 1))?;
+            }
+        }
+        self.file = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&self.path)?;
+        self.written = 0;
+        Ok(())
+    }
+}
+
+impl Write for RotatingWriter {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        if self.max_bytes > 0 && self.written > 0 && self.written + buf.len() as u64 > self.max_bytes {
+            self.rotate()?;
+        }
+        let written = self.file.write(buf)?;
+        self.written += written as u64;
+        Ok(written)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.file.flush()
+    }
+}
+
+#[derive(Clone)]
+struct SharedWriter(Arc<Mutex<RotatingWriter>>);
+
+struct SharedWriterGuard(Arc<Mutex<RotatingWriter>>);
+
+impl Write for SharedWriterGuard {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.0.lock().unwrap().write(buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.0.lock().unwrap().flush()
+    }
+}
+
+impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for SharedWriter {
+    type Writer = SharedWriterGuard;
+
+    fn make_writer(&'a self) -> Self::Writer {
+        SharedWriterGuard(self.0.clone())
+    }
+}
+
+#[derive(Default)]
+struct MessageVisitor {
+    message: String,
+}
+
+impl MessageVisitor {
+    fn push(&mut self, key: &str, value: String) {
+        if !self.message.is_empty() {
+            self.message.push(' ');
+        }
+        if key == "message" {
+            self.message.push_str(&value);
+        } else {
+            self.message.push_str(&format!("{key}={value}"));
+        }
+    }
+}
+
+impl Visit for MessageVisitor {
+    fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
+        self.push(field.name(), format!("{value:?}"));
+    }
+
+    fn record_str(&mut self, field: &Field, value: &str) {
+        self.push(field.name(), value.to_string());
+    }
+}
+
+struct JsonlEventFormat;
+
+impl<S, N> FormatEvent<S, N> for JsonlEventFormat
+where
+    S: tracing::Subscriber + for<'a> LookupSpan<'a>,
+    N: for<'a> FormatFields<'a> + 'static,
+{
+    fn format_event(
+        &self,
+        _ctx: &FmtContext<'_, S, N>,
+        mut writer: Writer<'_>,
+        event: &tracing::Event<'_>,
+    ) -> std::fmt::Result {
+        let mut visitor = MessageVisitor::default();
+        event.record(&mut visitor);
+        let metadata = event.metadata();
+        let ts = Local::now().to_rfc3339();
+        let level = metadata.level().as_str();
+        let message = redact_text(&visitor.message);
+        let logger = metadata.target();
+        write!(
+            writer,
+            "{{\"schema_version\":{SCHEMA_VERSION},\"ts\":{},\"level\":{},\"source\":\"host\",\"logger\":{},\"message\":{}}}",
+            json_string(&ts),
+            json_string(level),
+            json_string(logger),
+            json_string(&message),
+        )?;
+        writeln!(writer)
+    }
+}
+
+fn json_string(value: &str) -> String {
+    serde_json::to_string(value).unwrap_or_else(|_| "\"\"".to_string())
+}
+
+/// Install the host logging subscriber. Falls back to stderr-only when the
+/// log file cannot be opened so a logging failure never blocks startup.
+pub fn init(data_root: &Path) {
+    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
+
+    match RotatingWriter::open(&host_log_path(data_root), MAX_BYTES, BACKUP_COUNT) {
+        Ok(writer) => {
+            let file_writer = SharedWriter(Arc::new(Mutex::new(writer)));
+            let _ = tracing_subscriber::registry()
+                .with(filter)
+                .with(
+                    tracing_subscriber::fmt::layer()
+                        .event_format(JsonlEventFormat)
+                        .with_writer(file_writer),
+                )
+                .with(tracing_subscriber::fmt::layer().with_writer(std::io::stderr))
+                .try_init();
+        }
+        Err(_) => {
+            let _ = tracing_subscriber::registry()
+                .with(filter)
+                .with(tracing_subscriber::fmt::layer().with_writer(std::io::stderr))
+                .try_init();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir() -> PathBuf {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|elapsed| elapsed.as_nanos())
+            .unwrap_or(0);
+        let dir = std::env::temp_dir().join(format!("tlb-logging-{}-{stamp}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn redact_text_masks_secrets() {
+        let text = "api_key=sk-abcdefgh12345 Authorization: Bearer abc.def token=xyz password: hunter2";
+        let redacted = redact_text(text);
+        assert!(!redacted.contains("sk-abcdefgh12345"));
+        assert!(!redacted.contains("abc.def"));
+        assert!(!redacted.contains("hunter2"));
+        assert!(redacted.contains(REDACTED));
+    }
+
+    #[test]
+    fn host_log_path_lives_under_data_root() {
+        let root = Path::new("/tmp/tlb-root");
+        assert_eq!(
+            host_log_path(root),
+            root.join("logs").join("host").join(LOG_FILE_NAME)
+        );
+    }
+
+    #[test]
+    fn rotating_writer_bounds_size_and_keeps_backups() {
+        let dir = temp_dir();
+        let path = dir.join("trilobite.jsonl");
+        let mut writer = RotatingWriter::open(&path, 200, 2).unwrap();
+        for index in 0..40 {
+            writeln!(writer, "{{\"n\":{index},\"pad\":\"{}\"}}", "x".repeat(40)).unwrap();
+        }
+        writer.flush().unwrap();
+        drop(writer);
+
+        let mut files: Vec<PathBuf> = fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.path())
+            .collect();
+        files.sort();
+        assert!(files.len() >= 2, "expected rotation backups, got {files:?}");
+        let total: u64 = files
+            .iter()
+            .map(|file| fs::metadata(file).unwrap().len())
+            .sum();
+        assert!(total <= 200 * 4);
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

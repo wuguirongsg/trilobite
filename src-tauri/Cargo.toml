@@ -24,6 +24,8 @@ serde_yaml       = "0.9"
 tokio            = { workspace = true }
 anyhow           = { workspace = true }
 tracing          = { workspace = true }
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+regex            = "1"
 chrono           = { workspace = true }
 trilobite-protocol = { workspace = true }
 trilobite-runtime = { workspace = true }

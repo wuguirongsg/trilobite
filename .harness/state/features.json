@@ -602,7 +602,7 @@
       "description": "Rust 安装 tracing-subscriber，Host 日志以 JSONL 落盘（并保留 stderr 人读输出）；启动记录版本、运行模式、generation、数据根",
       "acceptance": "启动后 host 日志目录出现 JSONL；tracing info/warn/error 均落盘；不再出现日志被丢弃；写失败降级 stderr 不影响启动",
       "depends_on": ["feat-log-schema-paths"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-sidecar-logging",
