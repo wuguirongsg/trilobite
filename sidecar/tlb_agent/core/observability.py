@@ -105,3 +105,29 @@ def build_handler(
 def correlation(**fields: object) -> dict[str, object]:
     """Build ``extra=`` for a log call, dropping empty correlation values."""
     return {key: value for key, value in fields.items() if key in CORRELATION_FIELDS and value}
+
+
+def configure_logging(
+    source: str = "sidecar",
+    level: int = logging.INFO,
+    *,
+    root: Path | None = None,
+) -> RotatingFileHandler:
+    """Route the root logger and uvicorn loggers to the JSONL file handler.
+
+    Uvicorn must be started with ``log_config=None`` so it does not replace these
+    handlers with its own text configuration.
+    """
+    handler = build_handler((root or logs_root()) / source / LOG_FILE_NAME)
+    handler.setLevel(level)
+
+    root_logger = logging.getLogger()
+    root_logger.handlers = [handler]
+    root_logger.setLevel(level)
+
+    for name in ("uvicorn", "uvicorn.error", "uvicorn.access"):
+        uvicorn_logger = logging.getLogger(name)
+        uvicorn_logger.handlers = [handler]
+        uvicorn_logger.propagate = False
+        uvicorn_logger.setLevel(level)
+    return handler

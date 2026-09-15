@@ -211,6 +211,15 @@ fn source_sidecar_command(root: &std::path::Path, app_data_dir: &str) -> Result<
     Ok(command)
 }
 
+fn sidecar_raw_log_file(app_data_dir: &str) -> Option<PathBuf> {
+    let dir = crate::logging::logs_root(std::path::Path::new(app_data_dir)).join("sidecar");
+    if let Err(error) = std::fs::create_dir_all(&dir) {
+        tracing::warn!("sidecar raw log directory unavailable: {error}");
+        return None;
+    }
+    Some(dir.join("process.log"))
+}
+
 fn venv_python(root: &std::path::Path) -> PathBuf {
     #[cfg(windows)]
     {
@@ -498,6 +507,18 @@ pub async fn spawn_sidecar(
         "TLB_COMPONENTS_ROOT",
         std::path::Path::new(app_data_dir).join("components"),
     );
+    if let Some(raw_log) = sidecar_raw_log_file(app_data_dir) {
+        if let Ok(file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&raw_log)
+        {
+            if let Ok(stderr) = file.try_clone() {
+                cmd.stdout(std::process::Stdio::from(file));
+                cmd.stderr(std::process::Stdio::from(stderr));
+            }
+        }
+    }
     apply_all_api_keys(&mut cmd, all_keys);
 
     let child = cmd

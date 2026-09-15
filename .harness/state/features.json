@@ -609,7 +609,7 @@
       "description": "Python logging 以 JSONL FileHandler 落盘并捕获 uvicorn 日志；Rust spawn sidecar 时把 stdout/stderr 重定向到同一日志文件作为兜底",
       "acceptance": "sidecar 日志目录出现 JSONL；uvicorn 启动/访问/错误在文件中；Python 初始化前崩溃仍有 stderr 兜底文件；轮转生效",
       "depends_on": ["feat-log-schema-paths"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-ui-logging",

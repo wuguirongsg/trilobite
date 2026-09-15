@@ -6,6 +6,7 @@ from tlb_agent.core.observability import (
     SCHEMA_VERSION,
     JsonlFormatter,
     build_handler,
+    configure_logging,
     log_file_path,
     redact_text,
 )
@@ -73,3 +74,22 @@ def test_build_handler_rotates_and_bounds_size(tmp_path) -> None:
 def test_log_file_path_uses_data_root(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("TRILOBITE_DATA_DIR", str(tmp_path))
     assert log_file_path("sidecar") == tmp_path / "logs" / "sidecar" / "trilobite.jsonl"
+
+
+def test_configure_logging_captures_uvicorn(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("TRILOBITE_DATA_DIR", str(tmp_path))
+    handler = configure_logging("sidecar")
+    try:
+        logging.getLogger("uvicorn.error").warning("boom")
+        handler.flush()
+        path = tmp_path / "logs" / "sidecar" / "trilobite.jsonl"
+        lines = path.read_text(encoding="utf-8").strip().splitlines()
+        payload = json.loads(lines[-1])
+        assert payload["source"] == "sidecar"
+        assert payload["logger"] == "uvicorn.error"
+        assert payload["message"] == "boom"
+    finally:
+        logging.getLogger().handlers = []
+        logging.getLogger("uvicorn.error").handlers = []
+        logging.getLogger("uvicorn.access").handlers = []
+        logging.getLogger("uvicorn").handlers = []

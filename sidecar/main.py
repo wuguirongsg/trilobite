@@ -5,12 +5,15 @@ loopback port (``127.0.0.1:0``) itself, writes the actual port to that file,
 and only then starts serving — eliminating the host-side
 "probe free port, release, let the child bind" race.
 """
+import logging
 import os
 import signal
 import socket
 import sys
 import threading
 import time
+
+logger = logging.getLogger("tlb_agent.sidecar")
 
 
 def _write_port_file(path: str, port: int) -> None:
@@ -33,8 +36,14 @@ def _serve(app, context: str) -> None:
     if not port_file:
         # Backward-compatible fallback for launchers that still pin a port.
         port = int(os.environ.get("TLB_PORT", 8765))
-        print(f"[sidecar] port={port} {context}", flush=True)
-        uvicorn.run(app, host="127.0.0.1", port=port, log_level="info")
+        logger.info("sidecar serving port=%s %s", port, context)
+        uvicorn.run(
+            app,
+            host="127.0.0.1",
+            port=port,
+            log_level="info",
+            log_config=None,
+        )
         return
 
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -42,8 +51,10 @@ def _serve(app, context: str) -> None:
     sock.bind(("127.0.0.1", 0))
     port = sock.getsockname()[1]
     _write_port_file(port_file, port)
-    print(f"[sidecar] port={port} {context}", flush=True)
-    uvicorn.Server(uvicorn.Config(app, log_level="info")).run(sockets=[sock])
+    logger.info("sidecar serving port=%s %s", port, context)
+    uvicorn.Server(
+        uvicorn.Config(app, log_level="info", log_config=None)
+    ).run(sockets=[sock])
 
 
 def _watch_parents(tauri_pid: int, bootstrap_pid: int) -> None:
@@ -113,6 +124,9 @@ def _parents_alive(
 
 
 def main() -> int:
+    from tlb_agent.core.observability import configure_logging
+
+    configure_logging()
     from tlb_agent.component_runtime import activate_component
 
     activate_component("science")
