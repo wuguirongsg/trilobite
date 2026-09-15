@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-15 12:57] VERIFY pnpm dev 启动失败根因：Windows TCP 保留范围 `1385–1484` 包含固定 Vite 端口 1420，IPv4/IPv6 loopback 均复现 EACCES；1514 已验证可绑定，待用户确认后同步三处开发配置
+
 [2026-09-15 12:45] FIX 移除被 Git 跟踪的 `ui/node_modules` 旧 macOS symlink，pnpm 重新生成 Windows workspace junction；`pnpm install` 与 UI production build 均通过
 
 [2026-09-15 12:39] VERIFY pnpm install 的 EEXIST 根因：仓库跟踪了指向旧 macOS 绝对路径的 `ui/node_modules` symlink；Windows `core.symlinks=false` 将其检出为 51 字节普通文件，阻塞 workspace 链接目录创建
