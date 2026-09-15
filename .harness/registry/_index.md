@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-15 10:46] FIX Agent 连不上根因：sidecar lifespan 在 OrganismCore `WorkspaceScanner._candidates` 用 `rglob("*")` 全量遍历后才过滤，进入 `.git/node_modules/target/.venv` 导致启动阻塞、host ping 超时；改为 `os.walk` 遍历时就地剪枝排除目录。新增不遍历排除目录的回归测试（含 scandir 断言）
+
 [2026-09-15 10:26] DONE Chat 并行运行 Whole Sprint 收口：完成 Slice B（ChatRunSupervisor + SQLite 事件账本、可回放 events API、旧 /chat 兼容、断线重连与 interrupted UI、Slice B 验收）；Slice A+B 共 11 项全部 passes=true → sessions/2026-09-15-1026.md
 
 [2026-09-14 23:57] DONE 新建 Sprint「Chat 并行运行」并完成 Slice A（7 项）：stable message id、per-conversation store + 应用级 chatRunClient、全局授权队列、sidecar 准入（per-conversation 单回合 + provider 并发 + turn_id 幂等）、Host 历史加锁与原子写、Slice A 验收；Slice B（RunSupervisor/SQLite 账本/可重连 API/UI）待续 → sessions/2026-09-14-2357.md
