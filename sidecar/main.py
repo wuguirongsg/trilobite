@@ -127,6 +127,9 @@ def main() -> int:
     from tlb_agent.core.observability import configure_logging
 
     configure_logging()
+    from tlb_agent.autonomy.sensors.log_errors import install_log_error_sensor
+
+    install_log_error_sensor()
     from tlb_agent.component_runtime import activate_component
 
     activate_component("science")

@@ -637,7 +637,7 @@
       "description": "error/fatal 日志（有界、去重）接入自主事件，形成情境观察/议程候选；不产生外部副作用",
       "acceptance": "重复错误只形成一个议程项；日志噪声不刷屏；不触发写操作；可解释来源（文件/logger/摘要）",
       "depends_on": ["feat-sidecar-logging", "feat-host-logging"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-logging-verify",
