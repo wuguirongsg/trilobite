@@ -6,7 +6,7 @@
   "build": {
     "beforeDevCommand": "pnpm --filter ui dev",
     "beforeBuildCommand": "pnpm --filter ui build",
-    "devUrl": "http://localhost:1420",
+    "devUrl": "http://localhost:31420",
     "frontendDist": "../ui/dist"
   },
   "app": {

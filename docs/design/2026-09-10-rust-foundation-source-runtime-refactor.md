@@ -14,7 +14,7 @@
 
 | 服务 | 当前分配方式 | 并行实例风险 |
 |---|---|---|
-| Vite UI | 固定 `localhost:1420` | 必然冲突 |
+| Vite UI | 固定 `localhost:31420` | 必然冲突 |
 | Rust Host API | 直接持有 `127.0.0.1:0` listener | 安全 |
 | Python sidecar | Rust 先取空闲端口、释放后再由 Python 绑定 | 低概率 TOCTOU 竞争 |
 | llama-server | Rust 先取空闲端口、释放后再启动进程 | 低概率 TOCTOU 竞争 |
