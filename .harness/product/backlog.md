@@ -58,6 +58,7 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 已知约束与坑
 
+- [2026-09-15] `ui/node_modules` 不能作为 Git symlink 跟踪；Windows 在 `core.symlinks=false` 时会把 symlink 目标检出为普通文本文件，导致 pnpm 创建 workspace 链接时报 `EEXIST`，且 `.gitignore` 不会忽略已跟踪条目。 — 当前条目仍指向旧 macOS 路径 `/Users/wuguirong/sourceCode/inknode/ui/node_modules`，修复需从 Git 索引删除该条目后重装依赖。
 - [2026-09-11] 源码运行时的自定义协议 URL 带 per-instance nonce 前缀（`trilobite-ui://localhost/<nonce>/`），UI `dist` 必须用相对 base（`vite build --base ./`）构建；直接复制 `pnpm --filter ui build` 的绝对 `/assets` 产物会丢掉 nonce → 403 白屏。 — 打包/晋升 UI 时必须走 `build_ui_dist` 或相对 base 构建。
 - [2026-09-11] 受管 UI 工具链在 Windows 用目录联接（`mklink /J`）回退，尚未在 Windows 实机验收；工具链 zip 归档对 pnpm 符号链接/junction 的保真也待验证。 — 本机为 macOS，Windows 分支只能静态审查。
 - [2026-09-11] 发布运行时整包端到端验收（无 Node/Python/Rust 机器安装、进化时按需拉取、失败回退）需要签名密钥与 bundled CPython，开发环境无法完成，须在受信原生 runner 执行。 — 与 `feat-release-bundle-verify` 对应。
