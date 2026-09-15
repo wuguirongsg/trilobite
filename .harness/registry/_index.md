@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-15 18:05] DECISION 过程模型补充裁决：生命周期沿用七段 discover→retro；独立验证者定为**分层**（程序化→运行时机械门控 / 语义→独立验证运行须证伪 / 高风险→人工验收，执行者永不置完成标记）；留痕**新建独立"开发日志"**（不扩展 change_proposals）。仅剩 §8 五条增量方向优先级待定 → ../../docs/design/2026-09-15-project-development-process-model.md
+
 [2026-09-15 17:45] DECISION 项目开发过程模型（借鉴 harness-kit 思想，非搬运）：用户澄清只借流程管理方法与思想，不引入 `.harness/` 产物。定义五层关注点（方向/规划/执行/证据完成/留痕学习）+ 项目级生命周期阶段 + 完成合约（证据门控、不可自评、完成标记只前进）+ 决策/约束注册表 + 需求池方向分区；6 条不变量 I1–I6；废止上一版"权威源分层/投影"（前提消失）。本文件仅过程模型不含实现 → ../../docs/design/2026-09-15-project-development-process-model.md；上一版 `harness-kit-product-integration-kiss.md` 标为 Superseded
 
 [2026-09-15 17:10] DECISION harness-kit 产品侧整合 KISS 版设计：确认本仓 `.harness/` 已与 harness-kit-v2 逐字节一致，仅做产品侧——内置钉扎 pack + `harness.*` 工具 + 非破坏 ensure（复用现有授权/提案队列）+ 产品 DB↔.harness 单向投影；完成状态按执行者分层（trilobite 模式产品 DB 权威、external 模式 .harness 权威），禁止双向同步；明确不照搬 tuicode 的 supervisor/autopilot 机器 → ../../docs/design/2026-09-15-harness-kit-product-integration-kiss.md
