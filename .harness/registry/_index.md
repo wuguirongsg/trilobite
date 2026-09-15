@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-15 17:10] DECISION harness-kit 产品侧整合 KISS 版设计：确认本仓 `.harness/` 已与 harness-kit-v2 逐字节一致，仅做产品侧——内置钉扎 pack + `harness.*` 工具 + 非破坏 ensure（复用现有授权/提案队列）+ 产品 DB↔.harness 单向投影；完成状态按执行者分层（trilobite 模式产品 DB 权威、external 模式 .harness 权威），禁止双向同步；明确不照搬 tuicode 的 supervisor/autopilot 机器 → ../../docs/design/2026-09-15-harness-kit-product-integration-kiss.md
+
 [2026-09-15 16:30] DECISION 软件工程智能体运行时 KISS 版设计：四处小改动（项目规则发现/注入、read_file content_hash + edit_file expected_hash、search_files ignore+regex、shell_exec 进程组终止）+ 一条验证提示词规则；零新增表/模块/Rust 端点，复用 chat_runs 事件账本；git 状态与建议命令探测随只读 Bootstrap 交付；OS 沙箱与命令流式输出明确排除并附触发条件；原 6 项待确认给出建议 → ../../docs/design/2026-09-15-software-engineering-agent-runtime-kiss.md
 
 [2026-09-15 15:49] DECISION 软件工程智能体运行时 KISS 评审：原设计把最终形态当第一版，收窄为单增量（指令发现 + hash 乐观并发写 + search 升级 + 命令边界）；否决 §12 独立 coding.db（复用 chat_runs 账本）与 §10 typed argv（保留 shell 语法、边界放 OS 层）；代码图谱/评测平台降未排期，6 项待确认 → decisions/2026-09-15-se-runtime-kiss-review.md
