@@ -1,6 +1,10 @@
 # harness-kit 产品侧整合（KISS 版）
 
-- **状态**：Proposed
+> **状态**：**Superseded / 作废（2026-09-15）**
+> **作废原因**：用户澄清只是**借鉴 harness-kit 对项目流程的管理方法与思想**，并未要求搬运 `.harness/` 协议文件、vendor pack、ensure/投影等产物。本文档把"借鉴思想"过度实现成"搬运产物"，前提不成立。
+> **取代者**：`docs/design/2026-09-15-project-development-process-model.md`。本文档保留仅作审计。
+
+- **原状态**：Proposed（已作废）
 - **日期**：2026-09-15
 - **主题**：把 harness 协议作为**产品能力**，让 Trilobite 管理用户软件项目的开发过程；与现有产品 PM（projects/requirements/tasks）分层共存
 - **参照**：`/Users/wuguirong/sourceCode/tuicode`（产品侧整合先例）、`harness-kit-v2`（协议发行源）
