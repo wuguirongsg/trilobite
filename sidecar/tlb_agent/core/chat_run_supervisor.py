@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 import sqlite3
 import time
 from collections.abc import AsyncIterator, Callable
@@ -20,7 +19,6 @@ from pathlib import Path
 from tlb_agent.core.chat_admission import chat_admission
 from tlb_agent.core.chat_observer import observe_chat
 from tlb_agent.core.paths import data_root
-from tlb_agent.core.settings import AgentSettings
 
 ACTIVE_STATUSES = ("queued", "running", "awaiting_auth")
 TERMINAL_STATUSES = ("completed", "failed", "cancelled", "interrupted")
@@ -361,9 +359,6 @@ def supervisor_db_path() -> Path:
 def get_chat_supervisor() -> ChatRunSupervisor:
     global _supervisor
     if _supervisor is None:
-        settings = AgentSettings()
-        if not settings.tlb_app_data_dir.strip() and not os.environ.get("TRILOBITE_DATA_DIR", "").strip():
-            raise RuntimeError("chat run supervisor requires an app data directory")
         _supervisor = ChatRunSupervisor(supervisor_db_path())
     return _supervisor
 

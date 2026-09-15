@@ -32,10 +32,8 @@ from tlb_agent.core.models import (
     IndexNoteRequest,
     LatexExportRequest,
 )
-from tlb_agent.core.chat_observer import observe_chat
-from tlb_agent.core.chat_run_supervisor import get_chat_supervisor
 from tlb_agent.core.chat_admission import chat_admission
-from tlb_agent.core.run_cancellation import cancelable_stream, run_cancellation_registry
+from tlb_agent.core.chat_run_supervisor import TERMINAL_STATUSES, get_chat_supervisor
 from tlb_agent.component_runtime import (
     SCIENCE_PACKAGES,
     SOLVER_PACKAGES,
@@ -449,21 +447,47 @@ async def workspace_activate(req: WorkspaceActivateRequest) -> dict:
 
 # ── 对话 ──────────────────────────────────────────────────────────────────────
 
-async def _admitted_chat(req: ChatRequest, result):
-    try:
-        if result.status == "queued":
-            yield _sse_event({"type": "queued", "position": result.position})
-            await chat_admission.acquire(req.run_id)
-            yield _sse_event({"type": "running"})
-        async for event in observe_chat(req):
-            yield _sse_event(event)
-    finally:
-        await chat_admission.release(req.run_id)
+def _run_event_stream(run_id: str, after_seq: int = 0):
+    """Replay persisted events then follow the live run without gaps or duplicates."""
 
-
-def _rejection_stream(result):
     async def generate():
-        if result.status == "busy":
+        supervisor = get_chat_supervisor()
+        queue = supervisor.subscribe(run_id)
+        last_seq = after_seq
+        try:
+            for event in supervisor.events_after(run_id, after_seq):
+                last_seq = max(last_seq, int(event.get("seq", last_seq)))
+                yield _sse_event(event)
+            current = supervisor.get_run(run_id)
+            if current is None or current.status in TERMINAL_STATUSES:
+                for event in supervisor.events_after(run_id, last_seq):
+                    yield _sse_event(event)
+                return
+            while True:
+                item = await queue.get()
+                if item is None:
+                    return
+                seq = int(item.get("seq", 0))
+                if seq <= last_seq:
+                    continue
+                last_seq = seq
+                yield _sse_event(item)
+                if item.get("type") in ("done", "error", "cancelled"):
+                    return
+        finally:
+            supervisor.unsubscribe(run_id, queue)
+
+    return generate()
+
+
+def _rejection_stream(
+    kind: str,
+    *,
+    duplicate_of: str | None = None,
+    duplicate_status: str | None = None,
+):
+    async def generate():
+        if kind == "busy":
             yield _sse_event({
                 "type": "error",
                 "code": "conversation_busy",
@@ -472,43 +496,92 @@ def _rejection_stream(result):
         else:
             yield _sse_event({
                 "type": "duplicate",
-                "run_id": result.duplicate_of,
-                "status": result.duplicate_status,
+                "run_id": duplicate_of,
+                "status": duplicate_status,
             })
         yield _sse_event({"type": "done"})
 
     return generate()
 
 
-@app.post("/chat")
-async def chat(req: ChatRequest) -> StreamingResponse:
-    """普通 Agent 对话，SSE 流式返回 token、工具调用事件和最终消息。
-
-    调用时机：AgentPanel 用户发送消息时由前端直接调用，是唯一的发送入口——
-    是否需要先调研/反问、是否要建计划/改计划/推进计划，均由 Agent 根据
-    research_agent 的核心契约、档位策略和当前绑定工具在循环内自主判断，
-    不再有外部分类器预先分流。
-    流事件格式：{"type": "token"|"tool_start"|"tool_end"|"auth_required"|"done", ...}
-
-    准入：跨 conversation 可并行，同一 conversation 单活动回合；超出 Provider
-    并发额度的请求先收到 queued 事件并等待，重复 turn_id 幂等返回原 run。
-    """
+async def _start_run(req: ChatRequest):
     settings = AgentSettings()
-    result = await chat_admission.reserve(
-        run_id=req.run_id,
-        conversation_id=req.session_id,
-        turn_id=req.turn_id,
+    return await get_chat_supervisor().start(
+        req,
         provider=settings.tlb_llm_provider,
         base_url=settings.tlb_llm_base_url,
     )
-    if result.status in {"duplicate", "busy"}:
+
+
+@app.post("/chat/runs")
+async def create_chat_run(req: ChatRequest) -> dict:
+    """Create or idempotently fetch a run; returns status and queue position."""
+    result = await _start_run(req)
+    if result.kind == "busy":
+        raise HTTPException(status_code=409, detail="conversation_busy")
+    return {"status": result.kind, "run": result.run.as_dict() if result.run else None}
+
+
+@app.get("/chat/runs")
+async def list_chat_runs(status: str = Query("active")) -> dict:
+    """List non-terminal runs so the app can restore tasks after a reload."""
+    runs = [record.as_dict() for record in get_chat_supervisor().active_runs()]
+    return {"runs": runs, "status": status}
+
+
+@app.get("/chat/runs/{run_id}")
+async def get_chat_run(run_id: str) -> dict:
+    record = get_chat_supervisor().get_run(run_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="run_not_found")
+    return record.as_dict()
+
+
+@app.get("/chat/runs/{run_id}/events")
+async def chat_run_events(run_id: str, after_seq: int = Query(0, ge=0)) -> StreamingResponse:
+    """Replay events after_seq then stream live; reconnect is gap-free."""
+    if get_chat_supervisor().get_run(run_id) is None:
+        raise HTTPException(status_code=404, detail="run_not_found")
+    return StreamingResponse(
+        _run_event_stream(run_id, after_seq),
+        media_type="text/event-stream",
+        headers=_SSE_HEADERS,
+    )
+
+
+@app.post("/chat/runs/{run_id}/cancel")
+async def cancel_chat_run(run_id: str) -> dict:
+    cancelled = await get_chat_supervisor().cancel(run_id)
+    return {"run_id": run_id, "cancelled": cancelled}
+
+
+@app.post("/chat")
+async def chat(req: ChatRequest) -> StreamingResponse:
+    """Compatibility wrapper: create the run, then subscribe to its events.
+
+    跨 conversation 可并行，同一 conversation 单活动回合；超出 Provider 并发额度的
+    请求先收到 queued 事件并等待，重复 turn_id 幂等返回原 run。
+    """
+    result = await _start_run(req)
+    if result.kind == "busy":
         return StreamingResponse(
-            _rejection_stream(result),
+            _rejection_stream("busy"),
+            media_type="text/event-stream",
+            headers=_SSE_HEADERS,
+        )
+    if result.kind == "duplicate" or result.run is None:
+        run = result.run
+        return StreamingResponse(
+            _rejection_stream(
+                "duplicate",
+                duplicate_of=run.run_id if run else None,
+                duplicate_status=run.status if run else None,
+            ),
             media_type="text/event-stream",
             headers=_SSE_HEADERS,
         )
     return StreamingResponse(
-        cancelable_stream(req.run_id, _admitted_chat(req, result)),
+        _run_event_stream(result.run.run_id, 0),
         media_type="text/event-stream",
         headers=_SSE_HEADERS,
     )
@@ -516,14 +589,15 @@ async def chat(req: ChatRequest) -> StreamingResponse:
 
 @app.get("/chat/admission")
 async def chat_admission_state() -> dict:
-    """Diagnostics for queued and running chat runs."""
+    """Diagnostics for in-process admission (queued/running runs)."""
     return {"runs": chat_admission.snapshot()}
 
 
 @app.post("/runs/{run_id}/cancel")
 async def cancel_run(run_id: str) -> dict:
-    """Stop one foreground SSE task; completed work is intentionally retained."""
-    return {"run_id": run_id, "cancelled": run_cancellation_registry.cancel(run_id)}
+    """Backward-compatible single-run cancel."""
+    cancelled = await get_chat_supervisor().cancel(run_id)
+    return {"run_id": run_id, "cancelled": cancelled}
 
 
 @app.post("/chat/title")

@@ -574,7 +574,7 @@
       "description": "运行事件 API：POST /chat/runs（幂等）、GET /chat/runs/{id}、GET events?after_seq=N（回放+SSE 不重不漏）、GET runs?status=active、POST cancel；旧 /chat 兼容包装",
       "acceptance": "after_seq 重连不重不漏；重复 turn_id 返回原 run；active 列表可恢复任务；旧 /chat 前端行为不回归",
       "depends_on": ["feat-chat-run-supervisor"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-chat-run-reconnect-ui",
