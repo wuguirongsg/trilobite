@@ -1,0 +1,373 @@
+"""Persistent ledger and supervisor for foreground chat runs.
+
+Different conversations may run in parallel; every run owns a monotonic event
+sequence persisted in SQLite so a browser can reconnect with ``after_seq`` and
+replay without gaps or duplicates. A disconnected subscriber never cancels the
+run, and sidecar restarts mark leftover non-terminal runs as ``interrupted``.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import sqlite3
+import time
+from collections.abc import AsyncIterator, Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+from tlb_agent.core.chat_admission import chat_admission
+from tlb_agent.core.chat_observer import observe_chat
+from tlb_agent.core.paths import data_root
+from tlb_agent.core.settings import AgentSettings
+
+ACTIVE_STATUSES = ("queued", "running", "awaiting_auth")
+TERMINAL_STATUSES = ("completed", "failed", "cancelled", "interrupted")
+_UPDATABLE_COLUMNS = {"status", "started_at", "finished_at", "cancel_requested", "error"}
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS chat_runs (
+  run_id TEXT PRIMARY KEY,
+  conversation_id TEXT NOT NULL,
+  turn_id TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL,
+  created_at REAL NOT NULL,
+  started_at REAL,
+  finished_at REAL,
+  last_event_seq INTEGER NOT NULL DEFAULT 0,
+  cancel_requested INTEGER NOT NULL DEFAULT 0,
+  error TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_chat_runs_conversation_status
+  ON chat_runs(conversation_id, status);
+CREATE TABLE IF NOT EXISTS chat_run_events (
+  run_id TEXT NOT NULL,
+  seq INTEGER NOT NULL,
+  event TEXT NOT NULL,
+  created_at REAL NOT NULL,
+  PRIMARY KEY (run_id, seq)
+);
+"""
+
+
+@dataclass
+class ChatRunRecord:
+    run_id: str
+    conversation_id: str
+    turn_id: str
+    status: str
+    created_at: float
+    started_at: float | None = None
+    finished_at: float | None = None
+    last_event_seq: int = 0
+    cancel_requested: bool = False
+    error: str | None = None
+
+    def as_dict(self) -> dict:
+        return {
+            "run_id": self.run_id,
+            "conversation_id": self.conversation_id,
+            "turn_id": self.turn_id,
+            "status": self.status,
+            "created_at": self.created_at,
+            "started_at": self.started_at,
+            "finished_at": self.finished_at,
+            "last_event_seq": self.last_event_seq,
+            "cancel_requested": self.cancel_requested,
+            "error": self.error,
+        }
+
+
+def _row_to_record(row: sqlite3.Row) -> ChatRunRecord:
+    return ChatRunRecord(
+        run_id=row["run_id"],
+        conversation_id=row["conversation_id"],
+        turn_id=row["turn_id"],
+        status=row["status"],
+        created_at=row["created_at"],
+        started_at=row["started_at"],
+        finished_at=row["finished_at"],
+        last_event_seq=row["last_event_seq"],
+        cancel_requested=bool(row["cancel_requested"]),
+        error=row["error"],
+    )
+
+
+class ChatRunStore:
+    def __init__(self, db_path: Path) -> None:
+        self.db_path = Path(db_path)
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        with self._connect() as conn:
+            conn.executescript(_SCHEMA)
+
+    def _connect(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(self.db_path)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL")
+        return conn
+
+    def create_run(self, record: ChatRunRecord) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO chat_runs (
+                    run_id, conversation_id, turn_id, status, created_at,
+                    started_at, finished_at, last_event_seq, cancel_requested, error
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    record.run_id,
+                    record.conversation_id,
+                    record.turn_id,
+                    record.status,
+                    record.created_at,
+                    record.started_at,
+                    record.finished_at,
+                    record.last_event_seq,
+                    1 if record.cancel_requested else 0,
+                    record.error,
+                ),
+            )
+
+    def update_run(self, run_id: str, **fields) -> None:
+        updates = {key: value for key, value in fields.items() if key in _UPDATABLE_COLUMNS}
+        if not updates:
+            return
+        assignments = ", ".join(f"{key} = ?" for key in updates)
+        values = [1 if key == "cancel_requested" and value else value for key, value in updates.items()]
+        with self._connect() as conn:
+            conn.execute(
+                f"UPDATE chat_runs SET {assignments} WHERE run_id = ?",
+                (*values, run_id),
+            )
+
+    def get_run(self, run_id: str) -> ChatRunRecord | None:
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM chat_runs WHERE run_id = ?", (run_id,)).fetchone()
+        return _row_to_record(row) if row else None
+
+    def find_by_turn(self, conversation_id: str, turn_id: str) -> ChatRunRecord | None:
+        if not turn_id:
+            return None
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT * FROM chat_runs
+                WHERE conversation_id = ? AND turn_id = ?
+                ORDER BY created_at DESC LIMIT 1
+                """,
+                (conversation_id, turn_id),
+            ).fetchone()
+        return _row_to_record(row) if row else None
+
+    def active_runs(self) -> list[ChatRunRecord]:
+        placeholders = ", ".join("?" for _ in ACTIVE_STATUSES)
+        with self._connect() as conn:
+            rows = conn.execute(
+                f"SELECT * FROM chat_runs WHERE status IN ({placeholders}) ORDER BY created_at",
+                ACTIVE_STATUSES,
+            ).fetchall()
+        return [_row_to_record(row) for row in rows]
+
+    def append_event(self, run_id: str, event: dict) -> int:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT COALESCE(MAX(seq), 0) AS seq FROM chat_run_events WHERE run_id = ?",
+                (run_id,),
+            ).fetchone()
+            seq = int(row["seq"]) + 1
+            conn.execute(
+                "INSERT INTO chat_run_events (run_id, seq, event, created_at) VALUES (?, ?, ?, ?)",
+                (run_id, seq, json.dumps(event, ensure_ascii=False), time.time()),
+            )
+            conn.execute(
+                "UPDATE chat_runs SET last_event_seq = ? WHERE run_id = ?",
+                (seq, run_id),
+            )
+            return seq
+
+    def events_after(self, run_id: str, after_seq: int = 0) -> list[dict]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT seq, event FROM chat_run_events
+                WHERE run_id = ? AND seq > ?
+                ORDER BY seq
+                """,
+                (run_id, after_seq),
+            ).fetchall()
+        events: list[dict] = []
+        for row in rows:
+            payload = json.loads(row["event"])
+            if isinstance(payload, dict):
+                payload["seq"] = row["seq"]
+                events.append(payload)
+        return events
+
+    def mark_interrupted(self) -> int:
+        placeholders = ", ".join("?" for _ in ACTIVE_STATUSES)
+        with self._connect() as conn:
+            cursor = conn.execute(
+                f"""
+                UPDATE chat_runs SET status = 'interrupted', finished_at = ?
+                WHERE status IN ({placeholders})
+                """,
+                (time.time(), *ACTIVE_STATUSES),
+            )
+            return cursor.rowcount
+
+
+@dataclass
+class StartResult:
+    kind: str
+    run: ChatRunRecord | None
+
+
+class ChatRunSupervisor:
+    def __init__(
+        self,
+        db_path: Path,
+        runner: Callable[[object], AsyncIterator[dict]] | None = None,
+    ) -> None:
+        self._store = ChatRunStore(db_path)
+        self._runner = runner or observe_chat
+        self._tasks: dict[str, asyncio.Task[None]] = {}
+        self._subscribers: dict[str, set[asyncio.Queue]] = {}
+        self.interrupted_count = self._store.mark_interrupted()
+
+    async def start(self, req, *, provider: str = "", base_url: str = "") -> StartResult:
+        run_id = req.run_id
+        conversation_id = req.session_id
+        turn_id = getattr(req, "turn_id", "") or ""
+
+        existing = self._store.find_by_turn(conversation_id, turn_id)
+        if existing is not None:
+            return StartResult(kind="duplicate", run=existing)
+
+        admission = await chat_admission.reserve(
+            run_id=run_id,
+            conversation_id=conversation_id,
+            turn_id=turn_id,
+            provider=provider,
+            base_url=base_url,
+        )
+        if admission.status == "duplicate":
+            duplicate = self._store.get_run(admission.duplicate_of or "")
+            return StartResult(kind="duplicate", run=duplicate)
+        if admission.status == "busy":
+            return StartResult(kind="busy", run=None)
+
+        record = ChatRunRecord(
+            run_id=run_id,
+            conversation_id=conversation_id,
+            turn_id=turn_id,
+            status="queued" if admission.status == "queued" else "running",
+            created_at=time.time(),
+            started_at=time.time() if admission.status != "queued" else None,
+        )
+        self._store.create_run(record)
+        self._tasks[run_id] = asyncio.create_task(self._run(req, admission))
+        return StartResult(kind="started", run=record)
+
+    async def _run(self, req, admission) -> None:
+        run_id = req.run_id
+        try:
+            if admission.status == "queued":
+                self._emit(run_id, {"type": "queued", "position": admission.position})
+                await chat_admission.acquire(run_id)
+                self._store.update_run(run_id, status="running", started_at=time.time())
+                self._emit(run_id, {"type": "running"})
+
+            async for event in self._runner(req):
+                current = self._store.get_run(run_id)
+                if current is None or current.status == "cancelled":
+                    break
+                self._emit(run_id, event)
+                event_type = event.get("type")
+                if event_type == "auth_required":
+                    self._store.update_run(run_id, status="awaiting_auth")
+                elif event_type == "done":
+                    self._store.update_run(run_id, status="completed", finished_at=time.time())
+
+            record = self._store.get_run(run_id)
+            if record is not None and record.status in ACTIVE_STATUSES:
+                self._store.update_run(run_id, status="completed", finished_at=time.time())
+        except asyncio.CancelledError:
+            self._store.update_run(run_id, status="cancelled", finished_at=time.time())
+            self._emit(run_id, {"type": "cancelled"})
+        except Exception as exc:  # noqa: BLE001 - surface any runner failure as a run error
+            self._store.update_run(
+                run_id, status="failed", finished_at=time.time(), error=str(exc)
+            )
+            self._emit(run_id, {"type": "error", "message": str(exc)})
+        finally:
+            await chat_admission.release(run_id)
+            self._tasks.pop(run_id, None)
+            self._close_subscribers(run_id)
+
+    def _emit(self, run_id: str, event: dict) -> int:
+        seq = self._store.append_event(run_id, event)
+        payload = {**event, "seq": seq}
+        for queue in list(self._subscribers.get(run_id, ())):
+            queue.put_nowait(payload)
+        return seq
+
+    def _close_subscribers(self, run_id: str) -> None:
+        for queue in list(self._subscribers.get(run_id, ())):
+            queue.put_nowait(None)
+
+    def subscribe(self, run_id: str) -> asyncio.Queue:
+        queue: asyncio.Queue = asyncio.Queue()
+        self._subscribers.setdefault(run_id, set()).add(queue)
+        return queue
+
+    def unsubscribe(self, run_id: str, queue: asyncio.Queue) -> None:
+        subscribers = self._subscribers.get(run_id)
+        if subscribers is None:
+            return
+        subscribers.discard(queue)
+        if not subscribers:
+            self._subscribers.pop(run_id, None)
+
+    async def cancel(self, run_id: str) -> bool:
+        record = self._store.get_run(run_id)
+        if record is None or record.cancel_requested:
+            return False
+        task = self._tasks.get(run_id)
+        if task is None or task.done():
+            return False
+        self._store.update_run(run_id, cancel_requested=True)
+        task.cancel()
+        return True
+
+    def get_run(self, run_id: str) -> ChatRunRecord | None:
+        return self._store.get_run(run_id)
+
+    def active_runs(self) -> list[ChatRunRecord]:
+        return self._store.active_runs()
+
+    def events_after(self, run_id: str, after_seq: int = 0) -> list[dict]:
+        return self._store.events_after(run_id, after_seq)
+
+
+_supervisor: ChatRunSupervisor | None = None
+
+
+def supervisor_db_path() -> Path:
+    return data_root() / "trilobite-chat" / "runs.db"
+
+
+def get_chat_supervisor() -> ChatRunSupervisor:
+    global _supervisor
+    if _supervisor is None:
+        settings = AgentSettings()
+        if not settings.tlb_app_data_dir.strip() and not os.environ.get("TRILOBITE_DATA_DIR", "").strip():
+            raise RuntimeError("chat run supervisor requires an app data directory")
+        _supervisor = ChatRunSupervisor(supervisor_db_path())
+    return _supervisor
+
+
+def reset_chat_supervisor() -> None:
+    global _supervisor
+    _supervisor = None

@@ -11,7 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from tlb_agent.agents.research_agent import generate_chat_title, run_chat
+from tlb_agent.agents.research_agent import generate_chat_title
 from tlb_agent.autonomy import PerceptEvent, get_autonomy_runtime
 from tlb_agent.autonomy.organism.lab_runs import create_lab_run, get_lab_run
 from tlb_agent.autonomy.organism.runtime import get_organism_service
@@ -32,6 +32,8 @@ from tlb_agent.core.models import (
     IndexNoteRequest,
     LatexExportRequest,
 )
+from tlb_agent.core.chat_observer import observe_chat
+from tlb_agent.core.chat_run_supervisor import get_chat_supervisor
 from tlb_agent.core.chat_admission import chat_admission
 from tlb_agent.core.run_cancellation import cancelable_stream, run_cancellation_registry
 from tlb_agent.component_runtime import (
@@ -75,6 +77,15 @@ async def _lifespan(_app: FastAPI):
         organism = get_organism_service()
     except RuntimeError:
         logger.warning("organism service disabled: app data directory is not configured")
+    try:
+        supervisor = get_chat_supervisor()
+        if supervisor.interrupted_count:
+            logger.warning(
+                "chat run supervisor marked %d interrupted runs",
+                supervisor.interrupted_count,
+            )
+    except RuntimeError:
+        logger.warning("chat run supervisor disabled: app data directory is not configured")
     try:
         yield
     finally:
@@ -136,95 +147,8 @@ class OrganismLabRunRequest(BaseModel):
     steps: int = Field(default=20, ge=1, le=2000)
 
 
-def _record_autonomy_event(**kwargs) -> dict | None:
-    """Best-effort observer: autonomy telemetry must never break /chat."""
-    try:
-        candidate = get_autonomy_runtime().ingest(PerceptEvent(**kwargs))
-        return candidate.as_dict() if candidate else None
-    except Exception:
-        traceback.print_exc()
-        return None
-
-
-def _parse_sse_payload(chunk: str) -> dict | None:
-    if not isinstance(chunk, str):
-        return None
-    for line in chunk.splitlines():
-        if line.startswith("data:"):
-            try:
-                value = json.loads(line[5:].strip())
-                return value if isinstance(value, dict) else None
-            except json.JSONDecodeError:
-                return None
-    return None
-
-
 def _sse_event(event: dict) -> str:
     return f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
-
-
-async def _observe_chat(req: ChatRequest):
-    """Mirror chat events into the Generation-0 reflex engine."""
-    user_message = next(
-        (message for message in reversed(req.messages) if message.role == "user"),
-        None,
-    )
-    if user_message is not None:
-        _record_autonomy_event(
-            source="user",
-            kind="user_input",
-            summary=user_message.content[:1000],
-            salience=0.55,
-            novelty=0.55,
-            confidence=1.0,
-            dedupe_key=f"chat:{req.session_id}:{user_message.content[:160]}",
-            payload_ref=f"chat:{req.session_id}",
-        )
-
-    async for chunk in run_chat(req):
-        payload = _parse_sse_payload(chunk)
-        event_type = str((payload or {}).get("type") or "")
-        if event_type == "tool_end":
-            tool_name = str(payload.get("name") or "unknown")
-            output = str(payload.get("output") or "")
-            lowered = output.lower()
-            failed = any(
-                marker in lowered
-                for marker in ("error", "exception", "failed", "失败", "错误", "超时")
-            )
-            _record_autonomy_event(
-                source="tool",
-                kind="tool_failure" if failed else "tool_result",
-                summary=f"{tool_name}: {output[:600]}",
-                salience=0.85 if failed else 0.45,
-                novelty=0.65,
-                confidence=0.9,
-                dedupe_key=f"tool:{tool_name}:{'failure' if failed else 'result'}",
-                payload_ref=f"chat:{req.session_id}",
-            )
-        elif event_type == "done":
-            _record_autonomy_event(
-                source="self",
-                kind="task_completed",
-                summary="Chat run completed",
-                salience=0.35,
-                novelty=0.25,
-                confidence=1.0,
-                dedupe_key=f"chat-completed:{req.session_id}",
-                payload_ref=f"chat:{req.session_id}",
-            )
-        elif event_type == "error":
-            _record_autonomy_event(
-                source="self",
-                kind="task_blocked",
-                summary=str(payload.get("message") or "Chat run failed")[:1000],
-                salience=0.95,
-                novelty=0.75,
-                confidence=1.0,
-                dedupe_key="chat-runtime-error",
-                payload_ref=f"chat:{req.session_id}",
-            )
-        yield chunk
 
 
 async def _index_note_in_background(req: IndexNoteRequest) -> int:
@@ -531,8 +455,8 @@ async def _admitted_chat(req: ChatRequest, result):
             yield _sse_event({"type": "queued", "position": result.position})
             await chat_admission.acquire(req.run_id)
             yield _sse_event({"type": "running"})
-        async for chunk in _observe_chat(req):
-            yield chunk
+        async for event in observe_chat(req):
+            yield _sse_event(event)
     finally:
         await chat_admission.release(req.run_id)
 

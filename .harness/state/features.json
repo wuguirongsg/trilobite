@@ -567,7 +567,7 @@
       "description": "ChatRunSupervisor 运行账本：SQLite chat_runs/chat_run_events（(run_id,seq) 主键、(conversation_id,status) 索引）、状态机、单调事件 seq、后台 task、订阅断开不取消",
       "acceptance": "run 状态与事件可持久化并按 seq 回放；浏览器断开只移除 subscriber；sidecar 重启把非终态 run 标 interrupted",
       "depends_on": ["feat-chat-admission-control"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-chat-run-events-api",

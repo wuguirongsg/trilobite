@@ -180,6 +180,14 @@ class ChatAdmissionController:
                 self._active_by_conversation.pop(record.conversation_id, None)
             self._condition.notify_all()
 
+    def reset(self) -> None:
+        self._condition = asyncio.Condition()
+        self._pools.clear()
+        self._runs.clear()
+        self._turn_index.clear()
+        self._completed_turns.clear()
+        self._active_by_conversation.clear()
+
     def snapshot(self) -> list[dict]:
         return [
             {
