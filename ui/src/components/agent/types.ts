@@ -132,6 +132,20 @@ export interface WorldGrounding {
   facts: WorldGroundingFact[];
 }
 
+export interface ProjectInstructionSource {
+  path: string;
+  bytes: number;
+  truncated: boolean;
+}
+
+export interface ProjectInstructions {
+  repoRoot: string;
+  cwd: string;
+  truncated: boolean;
+  warnings: string[];
+  sources: ProjectInstructionSource[];
+}
+
 export interface Message {
   role: "user" | "assistant" | "plan";
   messageId?: string;
@@ -150,6 +164,7 @@ export interface Message {
   planId?: string;
   inference?: import("../../lib/sidecar").InferenceConfigEvent;
   worldGrounding?: WorldGrounding;
+  projectInstructions?: ProjectInstructions;
 }
 
 export interface AuthRequest {

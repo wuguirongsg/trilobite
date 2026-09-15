@@ -9,7 +9,7 @@ import { PlanCard, PlanChecklist } from "./PlanCard";
 import { ToolCallBlock, ToolCallGroup } from "./ToolCallBlock";
 import { DeepAnalysisCard } from "./DeepAnalysisCard";
 import { shouldRenderToolBlock, thoughtPreview } from "./streamBlocks";
-import type { Message, StreamBlock, ToolCall, WorldGrounding } from "./types";
+import type { Message, ProjectInstructions, StreamBlock, ToolCall, WorldGrounding } from "./types";
 
 function tryParsePlanId(output: string): string | null {
   try {
@@ -212,6 +212,45 @@ function WorldGroundingBlock({ grounding }: { grounding: WorldGrounding }) {
   );
 }
 
+function ProjectInstructionsBlock({ instructions }: { instructions: ProjectInstructions }) {
+  const [open, setOpen] = useState(false);
+  const total = instructions.sources.reduce((sum, source) => sum + source.bytes, 0);
+  return (
+    <div className="w-full rounded-lg border border-outline-variant/30 bg-surface text-on-surface-variant overflow-hidden font-mono text-xs shadow-sm">
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        className="w-full flex items-center justify-between px-3 py-1.5 text-[10px] font-semibold tracking-wider hover:bg-surface-container/60 transition-colors text-secondary cursor-pointer select-none"
+      >
+        <div className="flex items-center gap-1.5">
+          <FileText size={12} className="shrink-0" />
+          <span>项目规则</span>
+          <span className="text-on-surface-variant/70 font-normal">
+            已加载 {instructions.sources.length} 个来源 · {total} B
+          </span>
+          {instructions.truncated && <span className="text-amber-500">· 已截断</span>}
+        </div>
+        {open ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+      </button>
+      {open && (
+        <ul className="px-3 pb-2 pt-1.5 space-y-1 border-t border-outline-variant/20 text-[11px] leading-relaxed">
+          {instructions.sources.map((source) => (
+            <li key={source.path} className="flex items-center justify-between gap-2 text-on-surface/85">
+              <span className="truncate" title={source.path}>{source.path}</span>
+              <span className="text-on-surface-variant/60 shrink-0">
+                {source.bytes} B{source.truncated ? " · 截断" : ""}
+              </span>
+            </li>
+          ))}
+          {instructions.warnings.length > 0 && (
+            <li className="text-amber-500/90 whitespace-pre-wrap">{instructions.warnings.join("\n")}</li>
+          )}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function isRegularVisibleTool(
   blocks: StreamBlock[],
   index: number,
@@ -299,6 +338,7 @@ export function MessageBubble({ msg }: { msg: Message }) {
   const hasDeepAnalysis = !isUser && !isPlan && Boolean(msg.deepAnalysis?.length);
   const hasThought = !isUser && !isPlan && Boolean(msg.thought?.trim());
   const hasWorldGrounding = !isUser && !isPlan && Boolean(msg.worldGrounding) && !msg.worldGrounding?.silent;
+  const hasProjectInstructions = !isUser && !isPlan && Boolean(msg.projectInstructions?.sources.length);
   const hasReflection = !isUser && !isPlan && Boolean(msg.reflection?.trim());
   const inferenceFellBack = Boolean(
     msg.inference
@@ -343,6 +383,9 @@ export function MessageBubble({ msg }: { msg: Message }) {
         )}
         {hasWorldGrounding && (
           <WorldGroundingBlock grounding={msg.worldGrounding!} />
+        )}
+        {hasProjectInstructions && (
+          <ProjectInstructionsBlock instructions={msg.projectInstructions!} />
         )}
         {renderTimelineBlocks(msg.blocks, msg.streaming, hasDeepAnalysis)}
         <MessageMetaBar msg={msg} align="start" />
@@ -415,6 +458,10 @@ export function MessageBubble({ msg }: { msg: Message }) {
 
       {hasWorldGrounding && (
         <WorldGroundingBlock grounding={msg.worldGrounding!} />
+      )}
+
+      {hasProjectInstructions && (
+        <ProjectInstructionsBlock instructions={msg.projectInstructions!} />
       )}
 
       {hasReflection && (

@@ -42,6 +42,11 @@ from tlb_agent.core.inference import (
 )
 from tlb_agent.core.models import ChatMessage, ChatRequest, ChatTitleRequest
 from tlb_agent.core.settings import AgentSettings
+from tlb_agent.context.project_instructions import (
+    format_instruction_section,
+    instruction_event,
+    resolve_instruction_bundle,
+)
 from tlb_agent.memory.tool_execution import ToolExecutionLedger
 from tlb_agent.skills_loader import (
     load_enabled_skill_prompts,
@@ -2127,6 +2132,16 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
         plans_block = format_conversation_plans_block(req.session_id or "")
         if plans_block:
             system_prompt = system_prompt + "\n\n" + plans_block
+        if vault_path:
+            try:
+                instruction_bundle = resolve_instruction_bundle(vault_path)
+            except Exception:  # noqa: BLE001 - discovery must never break chat
+                instruction_bundle = None
+            if instruction_bundle is not None and instruction_bundle.sources:
+                section = format_instruction_section(instruction_bundle)
+                if section:
+                    system_prompt = system_prompt + "\n\n" + section
+                yield _sse(instruction_event(instruction_bundle))
 
     mention_statuses = _collect_mention_statuses(req)
     from tlb_agent.memory.experience import AgentExperienceStore

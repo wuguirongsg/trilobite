@@ -226,6 +226,24 @@ async function applyRunEvent(
         facts,
       },
     }));
+  } else if (type === "project_instructions_loaded") {
+    const sources = Array.isArray(evt.sources)
+      ? (evt.sources as Array<Record<string, unknown>>).map((source) => ({
+          path: String(source.path ?? ""),
+          bytes: Number(source.bytes ?? 0),
+          truncated: Boolean(source.truncated),
+        }))
+      : [];
+    patchTarget(conversationId, targetMessageId, (last) => ({
+      ...last,
+      projectInstructions: {
+        repoRoot: String(evt.repoRoot ?? ""),
+        cwd: String(evt.cwd ?? ""),
+        truncated: Boolean(evt.truncated),
+        warnings: Array.isArray(evt.warnings) ? evt.warnings.map((w) => String(w)) : [],
+        sources,
+      },
+    }));
   } else if (type === "tool_start") {
     patchTarget(conversationId, targetMessageId, (last) =>
       patchMessageBlocks(last, applyToolStart(last.blocks, {

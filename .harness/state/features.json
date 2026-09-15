@@ -658,7 +658,7 @@
       "description": "Git root→cwd 逐层发现 AGENTS.override.md/AGENTS.md/CLAUDE.md 并注入代码任务系统段；广播 project_instructions_loaded；UI 展示来源列表",
       "acceptance": "代码项目对话可列出加载的规则文件、相对路径与字节数；32KiB 上限触发截断并产生 warnings；symlink 逃逸被拒；无 git 仓库降级不报错；UI 可展开来源列表",
       "depends_on": ["feat-code-doc-truth"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-code-repo-probe",
