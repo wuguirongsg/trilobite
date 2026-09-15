@@ -125,3 +125,33 @@ def test_restart_marks_active_runs_interrupted(tmp_path):
         await asyncio.sleep(0.02)
 
     asyncio.run(exercise())
+
+
+def test_restart_retains_events_without_replaying_side_effects(tmp_path):
+    async def exercise() -> None:
+        chat_admission.reset()
+        gate = asyncio.Event()
+        calls = {"count": 0}
+
+        async def runner(_req):
+            calls["count"] += 1
+            yield {"type": "token", "content": "side-effect"}
+            await gate.wait()
+            yield {"type": "done"}
+
+        db_path = tmp_path / "runs.db"
+        first = ChatRunSupervisor(db_path, runner)
+        await first.start(make_req("r1", "c1", "t1"), provider="openai")
+        await asyncio.sleep(0.02)
+        assert [event["type"] for event in first.events_after("r1", 0)] == ["token"]
+
+        second = ChatRunSupervisor(db_path, runner)
+        assert second.get_run("r1").status == "interrupted"
+        assert [event["type"] for event in second.events_after("r1", 0)] == ["token"]
+        assert second.active_runs() == []
+        assert calls["count"] == 1
+
+        await first.cancel("r1")
+        await asyncio.sleep(0.02)
+
+    asyncio.run(exercise())

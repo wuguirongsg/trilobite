@@ -588,7 +588,7 @@
       "description": "Slice B 验收：重连回放、页面/应用恢复、sidecar 重启 interrupted 语义与副作用审计保留",
       "acceptance": "重连不重不漏；重启后不自动重放可能有副作用的回合；已产生事件与 run_id 审计保留可查",
       "depends_on": ["feat-chat-run-reconnect-ui"],
-      "passes": false
+      "passes": true
     }
   ]
 }
