@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-15 18:40] DECISION 项目开发过程实现设计（七阶段·领域通用）：discover=需求/分析（读写 requirements）、design=设计（缺文档落点）、plan=拆任务、build=执行、verify=用证据确认验收（≠仅单测）、release=集成打包、retro=回顾；阶段**可选/可迭代**；落点=扩展 `materials` 承载各阶段产物（正文入工作区、DB 只索引）+ 新 `project_dev_log` + 完成合约（evidence_kind/completion 只前进、执行者不可置 verified）；指导技能可进化 + 运行时门控不可进化；首批 Profile 软件/数据/金融/写作；增量1=开发日志+完成门控 → ../../docs/design/2026-09-15-project-process-implementation.md
+
 [2026-09-15 18:05] DECISION 过程模型补充裁决：生命周期沿用七段 discover→retro；独立验证者定为**分层**（程序化→运行时机械门控 / 语义→独立验证运行须证伪 / 高风险→人工验收，执行者永不置完成标记）；留痕**新建独立"开发日志"**（不扩展 change_proposals）。仅剩 §8 五条增量方向优先级待定 → ../../docs/design/2026-09-15-project-development-process-model.md
 
 [2026-09-15 17:45] DECISION 项目开发过程模型（借鉴 harness-kit 思想，非搬运）：用户澄清只借流程管理方法与思想，不引入 `.harness/` 产物。定义五层关注点（方向/规划/执行/证据完成/留痕学习）+ 项目级生命周期阶段 + 完成合约（证据门控、不可自评、完成标记只前进）+ 决策/约束注册表 + 需求池方向分区；6 条不变量 I1–I6；废止上一版"权威源分层/投影"（前提消失）。本文件仅过程模型不含实现 → ../../docs/design/2026-09-15-project-development-process-model.md；上一版 `harness-kit-product-integration-kiss.md` 标为 Superseded
