@@ -10,6 +10,7 @@ active and a slot is due.
 from __future__ import annotations
 
 import hashlib
+import os
 import random
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -121,16 +122,22 @@ class WorkspaceScanner:
         if not self.root.is_dir():
             return []
         found: list[Path] = []
-        for path in self.root.rglob("*"):
-            if not path.is_file():
-                continue
-            if self._excluded(path):
-                continue
-            if path.suffix.lower() not in TEXT_SUFFIXES:
-                continue
-            if not self._in_scope(path):
-                continue
-            found.append(path)
+        for dirpath, dirnames, filenames in os.walk(self.root):
+            dirnames[:] = [
+                name
+                for name in dirnames
+                if not name.startswith(".") and name not in EXCLUDED_DIRS
+            ]
+            base = Path(dirpath)
+            for filename in filenames:
+                path = base / filename
+                if self._excluded(path):
+                    continue
+                if path.suffix.lower() not in TEXT_SUFFIXES:
+                    continue
+                if not self._in_scope(path):
+                    continue
+                found.append(path)
         found.sort(key=lambda item: item.relative_to(self.root).as_posix())
         return found
 

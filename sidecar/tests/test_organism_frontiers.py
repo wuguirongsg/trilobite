@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from tlb_agent.autonomy.organism import frontiers
 from tlb_agent.autonomy.organism.frontiers import FrontierPool, WorkspaceScanner
 from tlb_agent.autonomy.organism.models import Frontier
 
@@ -27,6 +28,31 @@ def test_scanner_includes_only_whitelist_text(tmp_path) -> None:
 
     assert refs == {"README.md", "docs/a.md", "big.md"}
     assert all(frontier.content_version.startswith("sha256:") for frontier in scanner.scan())
+
+
+def test_scanner_does_not_descend_into_excluded_dirs(tmp_path, monkeypatch) -> None:
+    root = tmp_path / "ws"
+    (root / "docs").mkdir(parents=True)
+    (root / "node_modules" / "pkg").mkdir(parents=True)
+    (root / "target" / "debug").mkdir(parents=True)
+    (root / "docs" / "a.md").write_text("a", encoding="utf-8")
+    (root / "node_modules" / "pkg" / "x.js").write_text("x", encoding="utf-8")
+    (root / "target" / "debug" / "artifact.rs").write_text("fn main() {}", encoding="utf-8")
+
+    real_scandir = frontiers.os.scandir
+    visited: list[str] = []
+
+    def spy(path="."):
+        visited.append(str(path))
+        return real_scandir(path)
+
+    monkeypatch.setattr(frontiers.os, "scandir", spy)
+
+    refs = {frontier.source_ref for frontier in WorkspaceScanner(root).scan()}
+
+    assert refs == {"docs/a.md"}
+    assert any("docs" in path for path in visited)
+    assert not any("node_modules" in path or "target" in path for path in visited)
 
 
 def test_scanner_is_deterministic_and_capped(tmp_path) -> None:
