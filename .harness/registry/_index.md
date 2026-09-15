@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-15 22:56] DONE 软件工程运行时（KISS）Sprint 收口：9 项 `feat-code-*` 全部通过（文档真相源、AGENTS/CLAUDE 分层发现注入、repo 只读探测、content_hash+expected_hash、search ignore+regex、shell_exec 进程组硬化、验证提示词、bootstrap 验收）；UI/侧车测试与断链检查通过，全量 7 项失败均为既有环境问题（缺 z3、user_memory 全局泄漏）；下一阶段=项目开发过程模型 → sessions/2026-09-15-2256.md
+
 [2026-09-15 22:45] FIX 将左边栏各区域（顶部导航、分栏标题、会话历史、文件树、底部状态栏与工作区切换器）字体字号调大一档（text-xs→text-sm，辅助文字相应调大），并按比例协调图标尺寸，前端 141 项测试与生产构建通过
 
 [2026-09-15 19:40] PLAN 新建 Sprint「软件工程运行时（Software Engineering Runtime · KISS）」：9 项 `feat-code-*`（文档真相→AGENTS/CLAUDE 发现→git/manifest 探测→content_hash→expected_hash→search 升级→shell_exec 进程组→验证提示词→收口），分支 `feat/se-runtime`，默认阶段 BUILD；`shell_exec` 输出流式明确不进本增量；下一阶段=项目开发过程模型（harness-kit 思想，增量1=开发日志+完成合约门控）→ specs `docs/design/2026-09-15-software-engineering-agent-runtime-kiss.md`

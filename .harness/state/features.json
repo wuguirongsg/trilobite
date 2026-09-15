@@ -707,7 +707,7 @@
       "description": "只读 Bootstrap 退出条件与安全验收：规则来源/repo 状态/并发 stale/搜索/命令进程组",
       "acceptance": "不修改文件时任何代码项目对话能说明 repo、规则、Git 状态、验证命令；并发 stale 被拒；node_modules 不被遍历；超时无残留进程；未沙箱声明为真",
       "depends_on": ["feat-code-doc-truth", "feat-code-project-instructions", "feat-code-repo-probe", "feat-code-read-revision", "feat-code-edit-expected-hash", "feat-code-search-upgrade", "feat-code-command-hardening", "feat-code-verify-prompt"],
-      "passes": false
+      "passes": true
     }
   ]
 }
