@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-15 12:45] FIX 移除被 Git 跟踪的 `ui/node_modules` 旧 macOS symlink，pnpm 重新生成 Windows workspace junction；`pnpm install` 与 UI production build 均通过
+
 [2026-09-15 12:39] VERIFY pnpm install 的 EEXIST 根因：仓库跟踪了指向旧 macOS 绝对路径的 `ui/node_modules` symlink；Windows `core.symlinks=false` 将其检出为 51 字节普通文件，阻塞 workspace 链接目录创建
 
 [2026-09-15 12:06] DONE 可观测性 Sprint 完成（8 项）：统一 JSONL 契约与脱敏轮转、Host/Python/UI 三层落盘、跨层 run_id 关联、只读 read_logs API 与 Agent 工具、error 日志接入自主事件；另有独立 FIX 修复 OrganismCore frontier 扫描启动 hang → sessions/2026-09-15-1206.md
