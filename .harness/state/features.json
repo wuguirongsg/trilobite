@@ -581,7 +581,7 @@
       "description": "可重连运行 UI：页面卸载/重挂恢复、应用启动恢复 active runs、非终态 interrupted 明示、历史列表 running/queued/awaiting-auth/failed 徽标与定位/取消",
       "acceptance": "切视图或重挂不遗失任务；重启后非终态显示 interrupted 且保留已产生事件；可对列表中的 run 定位与取消",
       "depends_on": ["feat-chat-run-events-api", "feat-chat-run-client"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-chat-parallel-slice-b-verify",

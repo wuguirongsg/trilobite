@@ -45,7 +45,7 @@ import {
   ProjectAgentPicker,
   ProjectCapabilityHint,
 } from "./agent/ProjectAgentPicker";
-import { startChatRun, stopConversationRun } from "./agent/chatRunClient";
+import { startChatRun, stopConversationRun, restoreChatRuns } from "./agent/chatRunClient";
 import type { Attachment, Mention, Message } from "./agent/types";
 
 const PAGE_SUGGESTION_KEYS = [
@@ -303,6 +303,12 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
     setShowMentionPicker(false);
     setTimeout(() => textareaRef.current?.focus(), 0);
   }
+
+  // 挂载时恢复上次未完成的运行（页面重挂 / sidecar 重启）
+  useEffect(() => {
+    void restoreChatRuns(t);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // 首次挂载时若 store 为空（首次启动），注入欢迎消息
   useEffect(() => {

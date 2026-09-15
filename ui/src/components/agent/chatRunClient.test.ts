@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { emptyBucket, useAgentStore } from "../../stores/agentStore";
 import type { Message } from "./types";
 
@@ -6,8 +6,10 @@ const mocks = vi.hoisted(() => ({
   postSidecar: vi.fn(),
   resolveSidecarPort: vi.fn(),
   parseSse: vi.fn(),
+  requestSidecarJson: vi.fn(),
   saveConv: vi.fn(),
   markConvCompressed: vi.fn(),
+  loadConvMessages: vi.fn(),
 }));
 
 vi.mock("../../lib/sidecar", () => ({
@@ -21,6 +23,8 @@ vi.mock("../../lib/sidecar", () => ({
   resolveSidecarPort: (...args: unknown[]) => mocks.resolveSidecarPort(...args),
   postSidecar: (...args: unknown[]) => mocks.postSidecar(...args),
   parseSse: (...args: unknown[]) => mocks.parseSse(...args),
+  requestSidecarJson: (...args: unknown[]) => mocks.requestSidecarJson(...args),
+  sidecarUrl: (port: number, path: string) => `http://localhost:${port}${path}`,
 }));
 
 vi.mock("../../lib/agentPlans", () => ({ loadAgentPlan: vi.fn() }));
@@ -29,9 +33,10 @@ vi.mock("./convStorage", () => ({
   saveConv: (...args: unknown[]) => mocks.saveConv(...args),
   markConvCompressed: (...args: unknown[]) => mocks.markConvCompressed(...args),
   toSidecarChatHistory: () => [],
+  loadConvMessages: (...args: unknown[]) => mocks.loadConvMessages(...args),
 }));
 
-import { startChatRun, stopConversationRun } from "./chatRunClient";
+import { restoreChatRuns, startChatRun, stopConversationRun } from "./chatRunClient";
 
 type StreamEvent = { type: string; [key: string]: unknown };
 
@@ -134,6 +139,10 @@ beforeEach(() => {
   });
 });
 
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
 describe("startChatRun", () => {
   it("routes stream events into the target conversation only", async () => {
     mocks.postSidecar.mockResolvedValue({ ok: true });
@@ -220,5 +229,65 @@ describe("parallel conversations", () => {
     streams.get("c2")?.end();
     await flush();
     expect(state().activeRunByConversation.c2).toBeUndefined();
+  });
+});
+
+describe("restoreChatRuns", () => {
+  it("replays an interrupted run into its conversation and marks it", async () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => (store.has(key) ? (store.get(key) as string) : null),
+      setItem: (key: string, value: string) => store.set(key, value),
+      removeItem: (key: string) => store.delete(key),
+    });
+    store.set(
+      "tlb:pending-chat-runs",
+      JSON.stringify([{ runId: "r1", conversationId: "c1", turnId: "t1" }]),
+    );
+    vi.stubGlobal("fetch", vi.fn(async () => ({})));
+
+    mocks.resolveSidecarPort.mockResolvedValue(1234);
+    mocks.requestSidecarJson.mockResolvedValue({ status: "interrupted" });
+    mocks.parseSse.mockImplementation(() => fromEvents([{ type: "token", content: "partial", seq: 1 }]));
+    mocks.loadConvMessages.mockResolvedValue([{ role: "user", messageId: "u1", content: "hi" }]);
+
+    await restoreChatRuns(((key: string) => key) as never);
+
+    const messages = useAgentStore.getState().conversationsById.c1.messages;
+    const assistant = messages.find((message) => message.runId === "r1");
+    expect(assistant?.content).toContain("partial");
+    expect(assistant?.content).toContain("运行已中断");
+    expect(assistant?.streaming).toBe(false);
+    expect(store.get("tlb:pending-chat-runs")).toBe("[]");
+  });
+
+  it("reconnects a still-running run and follows it to completion", async () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => (store.has(key) ? (store.get(key) as string) : null),
+      setItem: (key: string, value: string) => store.set(key, value),
+      removeItem: (key: string) => store.delete(key),
+    });
+    store.set(
+      "tlb:pending-chat-runs",
+      JSON.stringify([{ runId: "r2", conversationId: "c2", turnId: "t2" }]),
+    );
+    vi.stubGlobal("fetch", vi.fn(async () => ({})));
+
+    mocks.resolveSidecarPort.mockResolvedValue(1234);
+    mocks.requestSidecarJson.mockResolvedValue({ status: "running" });
+    mocks.parseSse.mockImplementation(() => fromEvents([
+      { type: "token", content: "resumed", seq: 1 },
+      { type: "done", seq: 2 },
+    ]));
+    mocks.loadConvMessages.mockResolvedValue([]);
+
+    await restoreChatRuns(((key: string) => key) as never);
+
+    const state = useAgentStore.getState();
+    const assistant = state.conversationsById.c2.messages.find((message) => message.runId === "r2");
+    expect(assistant?.content).toBe("resumed");
+    expect(assistant?.streaming).toBe(false);
+    expect(state.activeRunByConversation.c2).toBeUndefined();
   });
 });

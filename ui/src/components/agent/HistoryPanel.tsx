@@ -1,16 +1,19 @@
-import { FolderKanban, MessageCircle, Trash2 } from "lucide-react";
+import { FolderKanban, MessageCircle, Square, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useT } from "../../i18n";
 import { api } from "../../lib/tauri";
 import { useAgentStore } from "../../stores/agentStore";
 import { useProjectAgentStore } from "../../stores/projectAgentStore";
 import { afterDeleteConversation, openConversation } from "./conversationActions";
+import { stopConversationRun } from "./chatRunClient";
 import { deleteConv, fmtDate, getConvIndexSync, loadConvMessages, makeWelcomeMsg, refreshConvIndex } from "./convStorage";
 import type { ConvMeta } from "./types";
 
 export function HistoryPanel() {
   const t = useT();
   const currentId = useAgentStore((s) => s.selectedConversationId);
+  const runsById = useAgentStore((s) => s.runsById);
+  const activeRunByConversation = useAgentStore((s) => s.activeRunByConversation);
   const navigationProjectId = useProjectAgentStore((s) => s.navigation?.projectId ?? null);
   const scopeProjectId = useProjectAgentStore((s) => s.scope?.projectId ?? null);
   const preferProjectId = navigationProjectId ?? scopeProjectId;
@@ -81,6 +84,8 @@ export function HistoryPanel() {
         const isCurrent = conv.id === currentId;
         const projectId = conv.projectBinding?.projectId;
         const bound = Boolean(projectId);
+        const runId = activeRunByConversation[conv.id];
+        const runStatus = runId ? runsById[runId]?.status : undefined;
         const badge =
           (projectId && projectTitles[projectId]) ||
           (bound ? t("agent.project_scope") : null);
@@ -114,10 +119,36 @@ export function HistoryPanel() {
                   {t("agent.history_compressed")}
                 </span>
               )}
+              {runStatus && (
+                <span
+                  className={`shrink-0 rounded px-1 py-0.5 text-[9px] font-semibold leading-tight ${
+                    runStatus === "awaiting_auth"
+                      ? "bg-warning/15 text-warning"
+                      : runStatus === "queued"
+                        ? "bg-on-surface-variant/15 text-on-surface-variant"
+                        : "bg-primary/15 text-primary"
+                  }`}
+                >
+                  {runStatus === "running" ? "RUN" : runStatus === "queued" ? "QUEUE" : "AUTH"}
+                </span>
+              )}
               <span className="shrink-0 text-[10px] text-on-surface-variant/50">
                 {fmtDate(conv.updatedAt, t)}
               </span>
             </button>
+            {runStatus && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  stopConversationRun(conv.id);
+                }}
+                className="p-0.5 rounded hover:bg-error/10 hover:text-error text-on-surface-variant/50 transition-all flex-shrink-0"
+                title="停止"
+              >
+                <Square size={9} fill="currentColor" strokeWidth={0} />
+              </button>
+            )}
             <button
               type="button"
               onClick={(e) => handleDelete(e, conv.id)}

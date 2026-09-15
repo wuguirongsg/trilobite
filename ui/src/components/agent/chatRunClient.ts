@@ -3,14 +3,21 @@ import type { TFunction } from "../../i18n";
 import {
   parseSse,
   postSidecar,
+  requestSidecarJson,
   resolveSidecarPort,
+  sidecarUrl,
   SidecarNotReadyError,
   type InferenceConfigEvent,
   type SseEvent,
 } from "../../lib/sidecar";
 import { useAgentStore } from "../../stores/agentStore";
 import type { ProjectAgentScope } from "../../stores/projectAgentStore";
-import { markConvCompressed, saveConv, toSidecarChatHistory } from "./convStorage";
+import {
+  loadConvMessages,
+  markConvCompressed,
+  saveConv,
+  toSidecarChatHistory,
+} from "./convStorage";
 import { applyDeepAnalysisEvent } from "./deepAnalysis";
 import { newMessageId } from "./messageIdentity";
 import {
@@ -42,6 +49,12 @@ export interface StartChatRunArgs {
   t: TFunction;
 }
 
+export interface PendingChatRun {
+  runId: string;
+  conversationId: string;
+  turnId: string;
+}
+
 interface ActiveChatRun {
   runId: string;
   conversationId: string;
@@ -51,7 +64,41 @@ interface ActiveChatRun {
   stopped: boolean;
 }
 
+const TERMINAL_EVENTS = new Set(["done", "error", "cancelled"]);
+const INTERRUPTED_STATUSES = new Set(["interrupted", "failed", "cancelled"]);
+const PENDING_RUNS_KEY = "tlb:pending-chat-runs";
+
 const activeRuns = new Map<string, ActiveChatRun>();
+
+function storage(): Storage | null {
+  return typeof localStorage === "undefined" ? null : localStorage;
+}
+
+function readPendingRuns(): PendingChatRun[] {
+  const store = storage();
+  if (!store) return [];
+  try {
+    const raw = store.getItem(PENDING_RUNS_KEY);
+    return raw ? (JSON.parse(raw) as PendingChatRun[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writePendingRun(ref: PendingChatRun): void {
+  const store = storage();
+  if (!store) return;
+  const list = readPendingRuns().filter((item) => item.runId !== ref.runId);
+  list.push(ref);
+  store.setItem(PENDING_RUNS_KEY, JSON.stringify(list));
+}
+
+function clearPendingRun(runId: string): void {
+  const store = storage();
+  if (!store) return;
+  const list = readPendingRuns().filter((item) => item.runId !== runId);
+  store.setItem(PENDING_RUNS_KEY, JSON.stringify(list));
+}
 
 export function stopChatRun(runId: string): void {
   const run = activeRuns.get(runId);
@@ -97,6 +144,14 @@ function targetMessage(
     );
 }
 
+async function persistConversation(conversationId: string, t: TFunction): Promise<void> {
+  await saveConv(
+    conversationId,
+    useAgentStore.getState().conversationsById[conversationId]?.messages ?? [],
+    t("agent.new_conv"),
+  );
+}
+
 function buildContextScope(scope: ProjectAgentScope | null) {
   if (!scope) return {};
   return {
@@ -110,6 +165,180 @@ function buildContextScope(scope: ProjectAgentScope | null) {
     task_ids: scope.taskIds,
     task_title: scope.taskTitle ?? undefined,
   };
+}
+
+function appendNote(message: Message, note: string): Message {
+  const text = `${message.content ? "\n\n" : ""}${note}`;
+  return {
+    ...patchMessageBlocks(message, applyToken(message.blocks, text)),
+    streaming: false,
+  };
+}
+
+async function applyRunEvent(
+  conversationId: string,
+  targetMessageId: string,
+  runId: string,
+  evt: SseEvent,
+  t: TFunction,
+): Promise<void> {
+  const type = evt.type;
+  if (type === "inference_config") {
+    patchTarget(conversationId, targetMessageId, (last) => ({
+      ...last,
+      inference: evt as unknown as InferenceConfigEvent,
+    }));
+  } else if (type === "token") {
+    patchTarget(conversationId, targetMessageId, (last) =>
+      patchMessageBlocks(last, applyToken(last.blocks, evt.content as string)),
+    );
+  } else if (type === "thought") {
+    patchTarget(conversationId, targetMessageId, (last) =>
+      patchMessageBlocks(last, applyThought(last.blocks, String(evt.content ?? ""))),
+    );
+  } else if (type === "reflection") {
+    const kind = String(evt.kind ?? "invariant");
+    const text = String(evt.content ?? "");
+    const labeled =
+      kind === "task_review" && !text.includes("任务复盘") ? `任务复盘：${text}` : text;
+    patchTarget(conversationId, targetMessageId, (last) =>
+      patchMessageBlocks(last, applyReflection(last.blocks, labeled, kind)),
+    );
+  } else if (type.startsWith("deep_analysis_")) {
+    patchTarget(conversationId, targetMessageId, (last) => ({
+      ...last,
+      deepAnalysis: applyDeepAnalysisEvent(last.deepAnalysis ?? [], evt),
+    }));
+  } else if (type === "world_grounding") {
+    const facts = Array.isArray(evt.facts)
+      ? (evt.facts as Array<Record<string, unknown>>).map((fact) => ({
+          summary: String(fact.summary ?? ""),
+          url: String(fact.url ?? ""),
+          topic_id: String(fact.topic_id ?? ""),
+        }))
+      : [];
+    patchTarget(conversationId, targetMessageId, (last) => ({
+      ...last,
+      worldGrounding: {
+        offered: Boolean(evt.offered),
+        silent: Boolean(evt.silent),
+        facts,
+      },
+    }));
+  } else if (type === "tool_start") {
+    patchTarget(conversationId, targetMessageId, (last) =>
+      patchMessageBlocks(last, applyToolStart(last.blocks, {
+        name: evt.name as string,
+        input: (evt.input as Record<string, unknown>) ?? {},
+        status: "running",
+      })),
+    );
+  } else if (type === "tool_end") {
+    const toolName = evt.name as string;
+    const toolOutput = evt.output as string | undefined;
+    patchTarget(conversationId, targetMessageId, (last) =>
+      patchMessageBlocks(last, applyToolEnd(last.blocks, toolName, toolOutput)),
+    );
+    if (PLAN_LIFECYCLE_TOOLS.has(toolName) && toolOutput) {
+      const planId = parsePlanId(toolOutput);
+      if (planId) {
+        window.dispatchEvent(new CustomEvent("tlb:plan-updated", { detail: { planId } }));
+        try {
+          const snapshot = await loadAgentPlan(planId);
+          patchTarget(conversationId, targetMessageId, (last) =>
+            patchMessageBlocks(last, appendPlanSnapshot(last.blocks, planId, snapshot)),
+          );
+        } catch {
+        }
+      }
+    }
+  } else if (type === "queued") {
+    useAgentStore.getState().updateRun(runId, { status: "queued" });
+  } else if (type === "running") {
+    useAgentStore.getState().updateRun(runId, { status: "running" });
+  } else if (type === "auth_required") {
+    useAgentStore.getState().pushPendingAuth(runId, {
+      requestId: evt.request_id as string,
+      name: evt.name as string,
+      detail: evt.detail as string,
+    });
+    useAgentStore.getState().updateRun(runId, { status: "awaiting_auth" });
+  } else if (type === "skills_preloaded") {
+    useAgentStore
+      .getState()
+      .setLoadedSkills(conversationId, (evt.skills as { id: string; name: string }[]) ?? []);
+  } else if (type === "skill_loaded") {
+    useAgentStore.getState().addLoadedSkill(conversationId, {
+      id: evt.skill_id as string,
+      name: evt.skill_name as string,
+    });
+  } else if (type === "tool_packs_loaded") {
+    useAgentStore
+      .getState()
+      .mergeLoadedPacks(conversationId, (evt.packs as { id: string; name: string }[]) ?? []);
+  } else if (type === "history_compressed") {
+    await markConvCompressed(conversationId);
+  } else if (type === "done") {
+    patchTarget(conversationId, targetMessageId, (last) => ({ ...last, streaming: false }));
+    await persistConversation(conversationId, t);
+    window.dispatchEvent(new CustomEvent("tlb:notes-changed"));
+  } else if (type === "cancelled") {
+    patchTarget(conversationId, targetMessageId, (last) => appendNote(last, "_已停止执行。_"));
+    await persistConversation(conversationId, t);
+  } else if (type === "error") {
+    patchTarget(conversationId, targetMessageId, (last) => ({
+      ...last,
+      content: `⚠️ ${(evt.message as string) ?? t("errors.unknown")}`,
+      streaming: false,
+    }));
+    await persistConversation(conversationId, t);
+  }
+}
+
+async function finalizeRun(
+  conversationId: string,
+  targetMessageId: string,
+  runId: string,
+  t: TFunction,
+  wasStopped: boolean,
+): Promise<void> {
+  const current = targetMessage(conversationId, targetMessageId);
+  if (current?.streaming) {
+    patchTarget(conversationId, targetMessageId, (message) =>
+      wasStopped ? appendNote(message, "_已停止执行。_") : { ...message, streaming: false },
+    );
+    await persistConversation(conversationId, t);
+  }
+  useAgentStore.getState().finishRun(runId);
+  activeRuns.delete(runId);
+  clearPendingRun(runId);
+}
+
+async function consumeRunStream(args: {
+  runId: string;
+  conversationId: string;
+  targetMessageId: string;
+  response: Response;
+  t: TFunction;
+}): Promise<void> {
+  const { runId, conversationId, targetMessageId, response, t } = args;
+  try {
+    for await (const evt of parseSse(response)) {
+      await applyRunEvent(conversationId, targetMessageId, runId, evt, t);
+      if (TERMINAL_EVENTS.has(evt.type)) break;
+    }
+  } catch (e) {
+    if (!activeRuns.get(runId)?.stopped) {
+      patchTarget(conversationId, targetMessageId, (last) => ({
+        ...last,
+        content: `⚠️ ${t("agent.err_chat_failed", { error: String(e) })}`,
+        streaming: false,
+      }));
+      await persistConversation(conversationId, t);
+    }
+  } finally {
+    await finalizeRun(conversationId, targetMessageId, runId, t, activeRuns.get(runId)?.stopped ?? false);
+  }
 }
 
 export async function startChatRun(args: StartChatRunArgs): Promise<void> {
@@ -135,6 +364,7 @@ export async function startChatRun(args: StartChatRunArgs): Promise<void> {
     stopped: false,
   };
   activeRuns.set(runId, run);
+  writePendingRun({ runId, conversationId, turnId });
 
   store.setMessages(conversationId, [
     ...historyMessages,
@@ -155,40 +385,16 @@ export async function startChatRun(args: StartChatRunArgs): Promise<void> {
   store.setLoadedPacks(conversationId, []);
   store.startRun({ runId, conversationId, targetMessageId, status: "running" });
 
-  const persist = () =>
-    saveConv(
-      conversationId,
-      useAgentStore.getState().conversationsById[conversationId]?.messages ?? [],
-      t("agent.new_conv"),
-    );
-
   const appendError = async (message: string) => {
     patchTarget(conversationId, targetMessageId, (current) => ({
       ...current,
       content: `⚠️ ${message}`,
       streaming: false,
     }));
-    await persist();
-  };
-
-  const finalize = async () => {
-    const current = targetMessage(conversationId, targetMessageId);
-    if (current?.streaming) {
-      const stopped = run.stopped;
-      patchTarget(conversationId, targetMessageId, (message) => {
-        if (stopped) {
-          const note = `${message.content ? "\n\n" : ""}_已停止执行。_`;
-          return {
-            ...patchMessageBlocks(message, applyToken(message.blocks, note)),
-            streaming: false,
-          };
-        }
-        return { ...message, streaming: false };
-      });
-      await persist();
-    }
+    await persistConversation(conversationId, t);
     useAgentStore.getState().finishRun(runId);
     activeRuns.delete(runId);
+    clearPendingRun(runId);
   };
 
   let port: number;
@@ -200,8 +406,6 @@ export async function startChatRun(args: StartChatRunArgs): Promise<void> {
         ? t("agent.err_no_port")
         : t("agent.err_not_started");
     await appendError(message);
-    useAgentStore.getState().finishRun(runId);
-    activeRuns.delete(runId);
     return;
   }
   run.port = port;
@@ -209,7 +413,7 @@ export async function startChatRun(args: StartChatRunArgs): Promise<void> {
 
   const userCount = historyMessages.filter((m) => m.role === "user").length;
   if (userCount <= 1) {
-    await persist();
+    await persistConversation(conversationId, t);
   }
 
   let response: Response;
@@ -237,131 +441,133 @@ export async function startChatRun(args: StartChatRunArgs): Promise<void> {
   } catch (e) {
     if (!run.stopped) {
       await appendError(t("agent.err_connect", { error: String(e) }));
-      useAgentStore.getState().finishRun(runId);
-      activeRuns.delete(runId);
       return;
     }
-    await finalize();
+    await finalizeRun(conversationId, targetMessageId, runId, t, true);
     return;
   }
 
-  const handleEvent = async (evt: SseEvent) => {
-    const type = evt.type;
-    if (type === "inference_config") {
-      patchTarget(conversationId, targetMessageId, (last) => ({
-        ...last,
-        inference: evt as unknown as InferenceConfigEvent,
-      }));
-    } else if (type === "token") {
-      patchTarget(conversationId, targetMessageId, (last) =>
-        patchMessageBlocks(last, applyToken(last.blocks, evt.content as string)),
-      );
-    } else if (type === "thought") {
-      patchTarget(conversationId, targetMessageId, (last) =>
-        patchMessageBlocks(last, applyThought(last.blocks, String(evt.content ?? ""))),
-      );
-    } else if (type === "reflection") {
-      const kind = String(evt.kind ?? "invariant");
-      const text = String(evt.content ?? "");
-      const labeled =
-        kind === "task_review" && !text.includes("任务复盘")
-          ? `任务复盘：${text}`
-          : text;
-      patchTarget(conversationId, targetMessageId, (last) =>
-        patchMessageBlocks(last, applyReflection(last.blocks, labeled, kind)),
-      );
-    } else if (type.startsWith("deep_analysis_")) {
-      patchTarget(conversationId, targetMessageId, (last) => ({
-        ...last,
-        deepAnalysis: applyDeepAnalysisEvent(last.deepAnalysis ?? [], evt),
-      }));
-    } else if (type === "world_grounding") {
-      const facts = Array.isArray(evt.facts)
-        ? (evt.facts as Array<Record<string, unknown>>).map((fact) => ({
-            summary: String(fact.summary ?? ""),
-            url: String(fact.url ?? ""),
-            topic_id: String(fact.topic_id ?? ""),
-          }))
-        : [];
-      patchTarget(conversationId, targetMessageId, (last) => ({
-        ...last,
-        worldGrounding: {
-          offered: Boolean(evt.offered),
-          silent: Boolean(evt.silent),
-          facts,
-        },
-      }));
-    } else if (type === "tool_start") {
-      patchTarget(conversationId, targetMessageId, (last) =>
-        patchMessageBlocks(last, applyToolStart(last.blocks, {
-          name: evt.name as string,
-          input: (evt.input as Record<string, unknown>) ?? {},
-          status: "running",
-        })),
-      );
-    } else if (type === "tool_end") {
-      const toolName = evt.name as string;
-      const toolOutput = evt.output as string | undefined;
-      patchTarget(conversationId, targetMessageId, (last) =>
-        patchMessageBlocks(last, applyToolEnd(last.blocks, toolName, toolOutput)),
-      );
-      if (PLAN_LIFECYCLE_TOOLS.has(toolName) && toolOutput) {
-        const planId = parsePlanId(toolOutput);
-        if (planId) {
-          window.dispatchEvent(new CustomEvent("tlb:plan-updated", { detail: { planId } }));
-          try {
-            const snapshot = await loadAgentPlan(planId);
-            patchTarget(conversationId, targetMessageId, (last) =>
-              patchMessageBlocks(last, appendPlanSnapshot(last.blocks, planId, snapshot)),
-            );
-          } catch {
-          }
-        }
-      }
-    } else if (type === "queued") {
-      useAgentStore.getState().updateRun(runId, { status: "queued" });
-    } else if (type === "running") {
-      useAgentStore.getState().updateRun(runId, { status: "running" });
-    } else if (type === "auth_required") {
-      useAgentStore.getState().pushPendingAuth(runId, {
-        requestId: evt.request_id as string,
-        name: evt.name as string,
-        detail: evt.detail as string,
-      });
-      useAgentStore.getState().updateRun(runId, { status: "awaiting_auth" });
-    } else if (type === "skills_preloaded") {
-      useAgentStore
-        .getState()
-        .setLoadedSkills(conversationId, (evt.skills as { id: string; name: string }[]) ?? []);
-    } else if (type === "skill_loaded") {
-      useAgentStore.getState().addLoadedSkill(conversationId, {
-        id: evt.skill_id as string,
-        name: evt.skill_name as string,
-      });
-    } else if (type === "tool_packs_loaded") {
-      useAgentStore
-        .getState()
-        .mergeLoadedPacks(conversationId, (evt.packs as { id: string; name: string }[]) ?? []);
-    } else if (type === "history_compressed") {
-      await markConvCompressed(conversationId);
-    } else if (type === "done") {
-      patchTarget(conversationId, targetMessageId, (last) => ({ ...last, streaming: false }));
-      await persist();
-      window.dispatchEvent(new CustomEvent("tlb:notes-changed"));
-    } else if (type === "error") {
-      await appendError((evt.message as string) ?? t("errors.unknown"));
-    }
-  };
+  await consumeRunStream({ runId, conversationId, targetMessageId, response, t });
+}
 
+async function ensureConversationMessages(conversationId: string): Promise<Message[]> {
+  const state = useAgentStore.getState();
+  const existing = state.conversationsById[conversationId];
+  if (existing) return existing.messages;
+  const loaded = await loadConvMessages(conversationId);
+  useAgentStore.getState().ensureConversation(conversationId, loaded);
+  return loaded;
+}
+
+async function fetchRunRecord(port: number, runId: string): Promise<{ status: string } | null> {
   try {
-    for await (const evt of parseSse(response)) {
-      await handleEvent(evt);
+    return await requestSidecarJson<{ status: string }>(
+      port,
+      `/chat/runs/${encodeURIComponent(runId)}`,
+    );
+  } catch {
+    return null;
+  }
+}
+
+export async function reconnectChatRun(ref: PendingChatRun, t: TFunction): Promise<void> {
+  let port: number;
+  try {
+    port = await resolveSidecarPort();
+  } catch {
+    clearPendingRun(ref.runId);
+    return;
+  }
+  const messages = await ensureConversationMessages(ref.conversationId);
+  const existing = messages.find(
+    (message) => message.runId === ref.runId && message.role === "assistant",
+  );
+  let targetMessageId = existing?.messageId;
+  if (!existing) {
+    targetMessageId = newMessageId();
+    useAgentStore.getState().setMessages(ref.conversationId, [
+      ...messages,
+      {
+        role: "assistant",
+        messageId: targetMessageId,
+        turnId: ref.turnId,
+        runId: ref.runId,
+        content: "",
+        thought: "",
+        toolCalls: [],
+        blocks: [],
+        streaming: true,
+        createdAt: Date.now(),
+      },
+    ]);
+  } else {
+    patchTarget(ref.conversationId, targetMessageId as string, (message) => ({
+      ...message,
+      streaming: true,
+    }));
+  }
+  if (!targetMessageId) return;
+
+  activeRuns.set(ref.runId, {
+    runId: ref.runId,
+    conversationId: ref.conversationId,
+    targetMessageId,
+    controller: new AbortController(),
+    port,
+    stopped: false,
+  });
+  useAgentStore.getState().startRun({
+    runId: ref.runId,
+    conversationId: ref.conversationId,
+    targetMessageId,
+    status: "running",
+    port,
+  });
+
+  let response: Response;
+  try {
+    response = await fetch(
+      sidecarUrl(port, `/chat/runs/${encodeURIComponent(ref.runId)}/events?after_seq=0`),
+    );
+  } catch {
+    clearPendingRun(ref.runId);
+    useAgentStore.getState().finishRun(ref.runId);
+    activeRuns.delete(ref.runId);
+    return;
+  }
+
+  await consumeRunStream({
+    runId: ref.runId,
+    conversationId: ref.conversationId,
+    targetMessageId,
+    response,
+    t,
+  });
+
+  const record = await fetchRunRecord(port, ref.runId);
+  if (record && INTERRUPTED_STATUSES.has(record.status)) {
+    patchTarget(ref.conversationId, targetMessageId, (message) =>
+      appendNote(message, `_运行已中断（${record.status}）。_`),
+    );
+    await persistConversation(ref.conversationId, t);
+  }
+}
+
+export async function restoreChatRuns(t: TFunction): Promise<void> {
+  const refs = readPendingRuns();
+  if (refs.length === 0) return;
+  let port: number;
+  try {
+    port = await resolveSidecarPort();
+  } catch {
+    return;
+  }
+  for (const ref of refs) {
+    const record = await fetchRunRecord(port, ref.runId);
+    if (!record) {
+      clearPendingRun(ref.runId);
+      continue;
     }
-  } catch (e) {
-    if (!run.stopped) {
-      await appendError(t("agent.err_chat_failed", { error: String(e) }));
-    }
-  } finally {
-    await finalize();
+    await reconnectChatRun(ref, t);
   }
 }
