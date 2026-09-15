@@ -644,7 +644,7 @@
       "description": "日志能力验收：三层落盘、崩溃前日志保留、跨层关联、Agent 可读、敏感信息不落盘",
       "acceptance": "杀进程崩溃场景有日志可查；run_id 可跨三层追踪；read_logs 可定位一次失败；扫描日志确认无 API key/token",
       "depends_on": ["feat-log-schema-paths", "feat-host-logging", "feat-sidecar-logging", "feat-ui-logging", "feat-log-correlation", "feat-log-reader-api", "feat-log-error-sensor"],
-      "passes": false
+      "passes": true
     }
   ]
 }
