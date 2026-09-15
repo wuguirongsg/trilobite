@@ -1,7 +1,7 @@
 {
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
   "_project": "Trilobite",
-  "_sprint": "可观测性与统一日志（Observability & Unified Logging）",
+  "_sprint": "软件工程运行时（Software Engineering Runtime · KISS）",
   "_updated": "2026-09-15",
   "features": [
     {
@@ -645,6 +645,69 @@
       "acceptance": "杀进程崩溃场景有日志可查；run_id 可跨三层追踪；read_logs 可定位一次失败；扫描日志确认无 API key/token",
       "depends_on": ["feat-log-schema-paths", "feat-host-logging", "feat-sidecar-logging", "feat-ui-logging", "feat-log-correlation", "feat-log-reader-api", "feat-log-error-sensor"],
       "passes": true
+    },
+    {
+      "id": "feat-code-doc-truth",
+      "description": "修正 README/CLAUDE/AGENTS 文档真相源漂移与断链；README 不复制生命周期状态，CLAUDE 仅兼容导入与 Claude 专属差异",
+      "acceptance": "全仓文档无指向不存在文件的链接；README 不再把已实现功能写成未实现；AGENTS/CLAUDE 不重复 features.json 状态；断链检查通过",
+      "depends_on": [],
+      "passes": false
+    },
+    {
+      "id": "feat-code-project-instructions",
+      "description": "Git root→cwd 逐层发现 AGENTS.override.md/AGENTS.md/CLAUDE.md 并注入代码任务系统段；广播 project_instructions_loaded；UI 展示来源列表",
+      "acceptance": "代码项目对话可列出加载的规则文件、相对路径与字节数；32KiB 上限触发截断并产生 warnings；symlink 逃逸被拒；无 git 仓库降级不报错；UI 可展开来源列表",
+      "depends_on": ["feat-code-doc-truth"],
+      "passes": false
+    },
+    {
+      "id": "feat-code-repo-probe",
+      "description": "只读 git 探测（toplevel/branch/HEAD/status）+ manifest 检测 + 建议验证命令（标注来源）；广播 repo_status；UI Repo 状态块",
+      "acceptance": "代码项目对话能说明所在 repo、分支、HEAD、未提交改动数与建议验证命令及来源；非 git 仓库 vcs.kind=none 不报错；git 缺失降级；不自动执行建议命令",
+      "depends_on": ["feat-code-project-instructions"],
+      "passes": false
+    },
+    {
+      "id": "feat-code-read-revision",
+      "description": "read_file 返回整文件 content_hash(sha256)",
+      "acceptance": "read_file 输出包含 content_hash 且同一文件多次读取一致；分片读取的 hash 基于整文件；文件变化后 hash 变化",
+      "depends_on": ["feat-code-repo-probe"],
+      "passes": false
+    },
+    {
+      "id": "feat-code-edit-expected-hash",
+      "description": "edit_file/write_file 接受可选 expected_hash；不匹配返回 stale_revision 且不写入；保留 old_string→new_string，不引入 patch 格式",
+      "acceptance": "读取后外部修改文件再 edit_file 指定旧 hash → 返回 stale_revision 且文件未被覆盖；不传 expected_hash 行为不变；stale overwrite rate = 0",
+      "depends_on": ["feat-code-read-revision"],
+      "passes": false
+    },
+    {
+      "id": "feat-code-search-upgrade",
+      "description": "search_files 升级：.gitignore 语义 + regex + glob + 行号 + 遍历剪枝 + 结果/字节上限",
+      "acceptance": "支持 regex 与 glob；遵守 .gitignore 且不遍历 node_modules/.git/target/.venv（含 scandir 断言）；返回 path:line；结果与耗时受上限约束",
+      "depends_on": ["feat-code-repo-probe"],
+      "passes": false
+    },
+    {
+      "id": "feat-code-command-hardening",
+      "description": "shell_exec 改 Popen + start_new_session：超时/取消 killpg 整个进程组 + 输出上限；保留 blocklist 与 vault cwd；如实声明未沙箱化",
+      "acceptance": "超时后无残留子进程（含子 shell）；Run 取消能终止命令；输出超限被截断；UI/日志不出现已沙箱/已隔离表述",
+      "depends_on": [],
+      "passes": false
+    },
+    {
+      "id": "feat-code-verify-prompt",
+      "description": "代码任务上下文加入修改后验证与诚实完成规则",
+      "acceptance": "无法验证时输出包含具体原因与未验证范围；不出现虚假已完成/测试通过；优先使用探测到的验证命令",
+      "depends_on": ["feat-code-read-revision"],
+      "passes": false
+    },
+    {
+      "id": "feat-code-bootstrap-verify",
+      "description": "只读 Bootstrap 退出条件与安全验收：规则来源/repo 状态/并发 stale/搜索/命令进程组",
+      "acceptance": "不修改文件时任何代码项目对话能说明 repo、规则、Git 状态、验证命令；并发 stale 被拒；node_modules 不被遍历；超时无残留进程；未沙箱声明为真",
+      "depends_on": ["feat-code-doc-truth", "feat-code-project-instructions", "feat-code-repo-probe", "feat-code-read-revision", "feat-code-edit-expected-hash", "feat-code-search-upgrade", "feat-code-command-hardening", "feat-code-verify-prompt"],
+      "passes": false
     }
   ]
 }

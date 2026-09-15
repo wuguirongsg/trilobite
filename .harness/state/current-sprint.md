@@ -2,21 +2,23 @@
 
 > 由 HARNESS_SETUP 初始化时填写。阶段切换时人工更新。
 
-**阶段**：可观测性与统一日志（Observability & Unified Logging）
-**目标**：让 Host/Python/UI 三层日志以统一 JSONL 契约落盘到 `<数据根>/logs/`，带跨层关联 id 与统一脱敏；提供只读查询 API 与 `read_logs` Agent 工具，并把 error/fatal 日志有界、去重地接入自主事件，支撑人工排查与智能体自我诊断。
-**完成标准**：features.json 中本阶段条目 passes = true（feat-logging-verify 收口）
+**阶段**：软件工程运行时（Software Engineering Runtime · KISS）
+**目标**：用最小增量让代码对话"知道自己在哪个仓库、加载了哪些规则、Git 状态如何、该用哪些验证命令"，并让"读→改→验证"具备内容级并发安全与真实命令边界。
+**完成标准**：features.json 中本阶段条目 passes = true（feat-code-bootstrap-verify 收口）
 **默认 Session 阶段**：BUILD
 **当前版本**：v0.1.0（Runtime Foundation + Note 域退场，见 `docs/releases/v0.1.0.md`）
-**规格/决策**：`.harness/registry/sessions/2026-09-15-1102.md`（PLAN）；实现前补 DESIGN 决策文档
-**计划（8 项）**：
-- 契约：`feat-log-schema-paths`
-- 落盘：`feat-host-logging`、`feat-sidecar-logging`、`feat-ui-logging`
-- 关联：`feat-log-correlation`
-- 读取：`feat-log-reader-api`
-- 自主：`feat-log-error-sensor`
-- 收口：`feat-logging-verify`
-**分支**：`feat/observability-logging`
-**上一阶段**：Chat 并行运行 Slice A+B（11 项通过，2026-09-15；Slice C 记入 backlog）；OrganismCore V1 暂停；Phase 4 两项阻塞于外部环境
+**规格/决策**：`docs/design/2026-09-15-software-engineering-agent-runtime-kiss.md`
+**计划（9 项）**：
+- 文档真相：`feat-code-doc-truth`
+- 只读 Bootstrap：`feat-code-project-instructions`、`feat-code-repo-probe`
+- 并发安全写：`feat-code-read-revision`、`feat-code-edit-expected-hash`
+- 搜索：`feat-code-search-upgrade`
+- 命令边界：`feat-code-command-hardening`
+- 验证纪律：`feat-code-verify-prompt`
+- 收口：`feat-code-bootstrap-verify`
+**分支**：`feat/se-runtime`
+**下一阶段（待规划）**：项目开发过程模型（借鉴 harness-kit 思想，见 `docs/design/2026-09-15-project-process-implementation.md`）
+**上一阶段**：可观测性与统一日志（8 项通过，2026-09-15；Chat 并行 Slice C 记入 backlog）
 
 ---
 

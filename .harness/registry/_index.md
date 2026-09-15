@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-15 19:40] PLAN 新建 Sprint「软件工程运行时（Software Engineering Runtime · KISS）」：9 项 `feat-code-*`（文档真相→AGENTS/CLAUDE 发现→git/manifest 探测→content_hash→expected_hash→search 升级→shell_exec 进程组→验证提示词→收口），分支 `feat/se-runtime`，默认阶段 BUILD；`shell_exec` 输出流式明确不进本增量；下一阶段=项目开发过程模型（harness-kit 思想，增量1=开发日志+完成合约门控）→ specs `docs/design/2026-09-15-software-engineering-agent-runtime-kiss.md`
+
 [2026-09-15 19:10] DECISION 过程实现设计裁决：产物落点=扩展现有 `materials`（"参考材料"栏，加 origin/phase/kind/status/content_hash，正文入工作区、DB 只索引）；`run_summary`=运行时自动兜底 + Agent 可补充；`phase`=需求级（`requirements.phase` 为 owner，任务经 req_id 关联，项目为派生视图）；Profile=开放可配置（非枚举、不授权限）。仅 Profile 字段结构留待增量3细化 → ../../docs/design/2026-09-15-project-process-implementation.md
 
 [2026-09-15 18:40] DECISION 项目开发过程实现设计（七阶段·领域通用）：discover=需求/分析（读写 requirements）、design=设计（缺文档落点）、plan=拆任务、build=执行、verify=用证据确认验收（≠仅单测）、release=集成打包、retro=回顾；阶段**可选/可迭代**；落点=扩展 `materials` 承载各阶段产物（正文入工作区、DB 只索引）+ 新 `project_dev_log` + 完成合约（evidence_kind/completion 只前进、执行者不可置 verified）；指导技能可进化 + 运行时门控不可进化；首批 Profile 软件/数据/金融/写作；增量1=开发日志+完成门控 → ../../docs/design/2026-09-15-project-process-implementation.md
