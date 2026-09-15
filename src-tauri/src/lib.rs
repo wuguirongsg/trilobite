@@ -675,6 +675,7 @@ pub fn run() {
             show_quick_capture_window,
             hide_quick_capture_window,
             commands::app_logs::write_ui_logs,
+            commands::app_logs::read_logs,
             crate::app_control::ack_app_action,
             crate::app_control::list_pending_app_actions,
             crate::app_control::report_app_ui_state,

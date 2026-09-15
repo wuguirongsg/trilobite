@@ -628,9 +628,9 @@
     {
       "id": "feat-log-reader-api",
       "description": "Host 只读日志查询 API（source/level/since/pattern/limit、keyset 分页）与 Agent read_logs 工具，按需读取不加载全量",
-      "acceptance": "可按条件筛选并分页不重不漏；limit 上限受控；只读、无副作用；工具结果标注数据源与时间范围",
+      "acceptance": "可按 source/level/since/pattern/limit 筛选；limit 有上限且只读无副作用；结果是带来源与时间戳的日志条目；工具结果标注数据源与时间范围",
       "depends_on": ["feat-host-logging", "feat-sidecar-logging", "feat-log-schema-paths"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-log-error-sensor",

@@ -23,7 +23,20 @@ pub const SCHEMA_VERSION: u32 = 1;
 pub const LOG_FILE_NAME: &str = "trilobite.jsonl";
 pub const MAX_BYTES: u64 = 5 * 1024 * 1024;
 pub const BACKUP_COUNT: usize = 5;
+pub const SOURCES: [&str; 3] = ["host", "sidecar", "ui"];
+const READ_LIMIT_MAX: usize = 200;
 const REDACTED: &str = "[REDACTED]";
+
+fn level_rank(level: &str) -> u8 {
+    match level.to_ascii_uppercase().as_str() {
+        "DEBUG" => 10,
+        "INFO" => 20,
+        "WARNING" => 30,
+        "ERROR" => 40,
+        "CRITICAL" => 50,
+        _ => 0,
+    }
+}
 
 fn redact_patterns() -> &'static [Regex] {
     static PATTERNS: OnceLock<Vec<Regex>> = OnceLock::new();
@@ -118,6 +131,78 @@ pub fn append_ui_entries(data_root: &Path, entries: &[UiLogEntry]) -> Result<(),
         writer.write_all(b"\n").map_err(|error| error.to_string())?;
     }
     writer.flush().map_err(|error| error.to_string())
+}
+
+/// Read matching entries newest-first, bounded by `limit` (max 200).
+pub fn read_recent_entries(
+    data_root: &Path,
+    source: Option<&str>,
+    level: Option<&str>,
+    pattern: Option<&str>,
+    limit: usize,
+) -> Result<Vec<serde_json::Value>, String> {
+    let capped = limit.clamp(1, READ_LIMIT_MAX);
+    let min_rank = level_rank(level.unwrap_or(""));
+    let matcher = match pattern {
+        Some(value) if !value.is_empty() => Some(Regex::new(value).map_err(|e| e.to_string())?),
+        _ => None,
+    };
+
+    let sources: Vec<&str> = match source {
+        Some(value) if !value.is_empty() => vec![value],
+        _ => SOURCES.to_vec(),
+    };
+
+    let mut files: Vec<PathBuf> = Vec::new();
+    for name in sources {
+        let dir = logs_root(data_root).join(name);
+        let Ok(dir_entries) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in dir_entries.flatten() {
+            let path = entry.path();
+            let matches_name = path
+                .file_name()
+                .map(|name| name.to_string_lossy().starts_with(LOG_FILE_NAME))
+                .unwrap_or(false);
+            if matches_name {
+                files.push(path);
+            }
+        }
+    }
+    files.sort_by_key(|path| fs::metadata(path).and_then(|meta| meta.modified()).ok());
+
+    let mut collected: Vec<serde_json::Value> = Vec::new();
+    for path in files.iter().rev() {
+        let content = match fs::read_to_string(path) {
+            Ok(content) => content,
+            Err(_) => continue,
+        };
+        for line in content.lines().rev() {
+            let line = line.trim();
+            if line.is_empty() {
+                continue;
+            }
+            let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else {
+                continue;
+            };
+            let entry_level = value.get("level").and_then(|item| item.as_str()).unwrap_or("");
+            if level_rank(entry_level) < min_rank {
+                continue;
+            }
+            if let Some(matcher) = &matcher {
+                let message = value.get("message").and_then(|item| item.as_str()).unwrap_or("");
+                if !matcher.is_match(message) {
+                    continue;
+                }
+            }
+            collected.push(value);
+            if collected.len() >= capped {
+                return Ok(collected);
+            }
+        }
+    }
+    Ok(collected)
 }
 
 fn backup_path(base: &Path, index: usize) -> PathBuf {
@@ -374,6 +459,33 @@ mod tests {
         assert_eq!(payload["level"], "error");
         assert_eq!(payload["session_id"], "s1");
         assert!(!payload["message"].as_str().unwrap().contains("secretvalue"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn read_recent_entries_filters_by_level_and_limit() {
+        let dir = temp_dir();
+        let make = |level: &str, message: &str| UiLogEntry {
+            level: level.into(),
+            message: message.into(),
+            logger: None,
+            session_id: None,
+            run_id: None,
+            conversation_id: None,
+            project_id: None,
+            generation_id: None,
+            event: None,
+        };
+        append_ui_entries(&dir, &[make("info", "hello"), make("error", "boom")]).unwrap();
+
+        let all = read_recent_entries(&dir, Some("ui"), None, None, 50).unwrap();
+        assert_eq!(all.len(), 2);
+        let only_errors = read_recent_entries(&dir, Some("ui"), Some("error"), None, 50).unwrap();
+        assert_eq!(only_errors.len(), 1);
+        assert_eq!(only_errors[0]["message"], "boom");
+        let limited = read_recent_entries(&dir, Some("ui"), None, None, 1).unwrap();
+        assert_eq!(limited.len(), 1);
+        assert_eq!(limited[0]["message"], "boom");
         let _ = fs::remove_dir_all(&dir);
     }
 

@@ -54,6 +54,7 @@ from tlb_agent.tools.documents import (
 )
 from tlb_agent.tools.database import DATABASE_TOOLS  # re-export for research_agent
 from tlb_agent.tools.files import edit_file, list_dir, read_file, search_files, write_file
+from tlb_agent.tools.logs import read_logs
 from tlb_agent.tools.vision import read_image
 from tlb_agent.tools.device_capture import (
     capture_camera,
@@ -93,6 +94,7 @@ ALWAYS_ON_EXTRA: list[BaseTool] = [
     open_autonomy_panel,
     *MEMORY_TOOLS,
     consult_world,
+    read_logs,
     # 文件读取
     fetch_webpage,
     read_pdf,
