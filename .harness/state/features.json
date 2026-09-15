@@ -616,7 +616,7 @@
       "description": "UI logger shim 接管 console.* 并批量转发到 Host command 落盘；防递归、限频、异常不阻断 UI",
       "acceptance": "UI 关键 console 输出出现在 ui 日志；转发失败不影响功能；无无限递归；批量且有限频",
       "depends_on": ["feat-log-schema-paths", "feat-host-logging"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-log-correlation",

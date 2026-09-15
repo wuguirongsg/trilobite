@@ -1,3 +1,4 @@
+pub mod app_logs;
 pub mod config;
 pub mod conv_history;
 pub mod database;

@@ -55,6 +55,71 @@ pub fn host_log_path(data_root: &Path) -> PathBuf {
     logs_root(data_root).join("host").join(LOG_FILE_NAME)
 }
 
+pub fn ui_log_path(data_root: &Path) -> PathBuf {
+    logs_root(data_root).join("ui").join(LOG_FILE_NAME)
+}
+
+#[derive(serde::Deserialize)]
+pub struct UiLogEntry {
+    pub level: String,
+    pub message: String,
+    #[serde(default)]
+    pub logger: Option<String>,
+    #[serde(default)]
+    pub session_id: Option<String>,
+    #[serde(default)]
+    pub run_id: Option<String>,
+    #[serde(default)]
+    pub conversation_id: Option<String>,
+    #[serde(default)]
+    pub project_id: Option<String>,
+    #[serde(default)]
+    pub generation_id: Option<String>,
+    #[serde(default)]
+    pub event: Option<String>,
+}
+
+/// Append UI console entries to `<data root>/logs/ui/trilobite.jsonl`.
+pub fn append_ui_entries(data_root: &Path, entries: &[UiLogEntry]) -> Result<(), String> {
+    if entries.is_empty() {
+        return Ok(());
+    }
+    let mut writer = RotatingWriter::open(&ui_log_path(data_root), MAX_BYTES, BACKUP_COUNT)
+        .map_err(|error| error.to_string())?;
+    for entry in entries {
+        let mut payload = serde_json::json!({
+            "schema_version": SCHEMA_VERSION,
+            "ts": Local::now().to_rfc3339(),
+            "level": entry.level,
+            "source": "ui",
+            "logger": entry.logger.clone().unwrap_or_else(|| "ui.console".to_string()),
+            "message": redact_text(&entry.message),
+        });
+        let object = payload.as_object_mut().expect("object payload");
+        let correlation = [
+            ("session_id", &entry.session_id),
+            ("run_id", &entry.run_id),
+            ("conversation_id", &entry.conversation_id),
+            ("project_id", &entry.project_id),
+            ("generation_id", &entry.generation_id),
+            ("event", &entry.event),
+        ];
+        for (key, value) in correlation {
+            if let Some(value) = value {
+                if !value.is_empty() {
+                    object.insert(key.to_string(), serde_json::Value::String(redact_text(value)));
+                }
+            }
+        }
+        let line = serde_json::to_string(&payload).map_err(|error| error.to_string())?;
+        writer
+            .write_all(line.as_bytes())
+            .map_err(|error| error.to_string())?;
+        writer.write_all(b"\n").map_err(|error| error.to_string())?;
+    }
+    writer.flush().map_err(|error| error.to_string())
+}
+
 fn backup_path(base: &Path, index: usize) -> PathBuf {
     let mut name = base.file_name().unwrap_or_default().to_os_string();
     name.push(format!(".{index}"));
@@ -259,6 +324,30 @@ mod tests {
         assert!(!redacted.contains("abc.def"));
         assert!(!redacted.contains("hunter2"));
         assert!(redacted.contains(REDACTED));
+    }
+
+    #[test]
+    fn append_ui_entries_writes_redacted_jsonl() {
+        let dir = temp_dir();
+        let entries = vec![UiLogEntry {
+            level: "error".into(),
+            message: "failed api_key=secretvalue".into(),
+            logger: Some("ui.test".into()),
+            session_id: Some("s1".into()),
+            run_id: None,
+            conversation_id: None,
+            project_id: None,
+            generation_id: None,
+            event: None,
+        }];
+        append_ui_entries(&dir, &entries).unwrap();
+        let content = fs::read_to_string(ui_log_path(&dir)).unwrap();
+        let payload: serde_json::Value = serde_json::from_str(content.trim()).unwrap();
+        assert_eq!(payload["source"], "ui");
+        assert_eq!(payload["level"], "error");
+        assert_eq!(payload["session_id"], "s1");
+        assert!(!payload["message"].as_str().unwrap().contains("secretvalue"));
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
