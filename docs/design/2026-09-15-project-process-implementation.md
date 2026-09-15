@@ -39,10 +39,11 @@
 | **retro** 回顾 | 沉淀经验、约束、决策、下一步 | 开发日志 + 文档(资料) | 有可复用的经验/约束条目 | 开发日志条目 |
 
 **阶段性质**
+- **归属**：七阶段是**需求的生命周期**（需求从 discover 流到 retro）；任务在 plan 阶段被拆出、在 build/verify 执行；项目的"当前阶段"是**派生视图**（活跃需求阶段聚合 + 用户声明的焦点），**不单独存字段**。
 - **可选**：项目按类型启用子集（如一次性分析可无 release）。
 - **可迭代**：`verify → build` 允许回环；回环受修复预算约束。
 - **闸门**：进入 build/release 与高风险动作需人工授权（复用现有 `change_proposals`/授权）。
-- **与运行区分**：阶段是项目的；一次运行只推进阶段内的一步。
+- **与运行区分**：阶段属于工作项（主要是需求）；一次运行只推进阶段内的一步。
 
 ---
 
@@ -59,6 +60,8 @@
 
 Profile 内容 = 阶段启用集合 + 每阶段证据要求 + 禁忌 + 推荐技能。
 
+**开放可扩展**：Profile 是**配置数据**，不是固定枚举；随包提供上述 4 个预设，允许自定义（含由 Agent 提议、经授权后落盘）。**红线：Profile 只描述"怎么做"，不得授予权限**——权限始终由运行时门控与授权链决定。
+
 ---
 
 ## 4. 实体与落点映射
@@ -70,7 +73,8 @@ Profile 内容 = 阶段启用集合 + 每阶段证据要求 + 禁忌 + 推荐技
 | **各阶段产物**（design/verify/release/retro 文档） | **扩展 `materials`**：新增 `origin(imported\|authored)`、`phase`、`kind`、`status`、`content_hash`；正文存工作区文件，DB 存索引/元数据 | 扩展 |
 | **完成合约** | `tasks`/`requirements` 上扩展：`evidence_kind`、`completion`（只前进）、验证状态 | 扩展 |
 | **开发日志** | 新表 `project_dev_log`（append-only） | 新增 |
-| 阶段 | `projects` 上扩展 `process_profile` + `phase` | 扩展 |
+| **阶段** | `requirements.phase`（生命周期 owner）；任务经已有 `req_id` 关联、处于 build/verify；项目"当前阶段"为派生视图 | 扩展 |
+| **过程 Profile** | `projects.process_profile`（引用开放可扩展的 profile 配置） | 扩展 |
 | 项目方向/不做 | 复用 `projects` 元数据 + 需求池分区视图 | 扩展视图 |
 
 > 原则：**正文一律落工作区文件**，DB 只存索引与元数据（对齐"1 Space = 1 Project"与路径不依赖 CWD）。
@@ -108,7 +112,10 @@ Profile 内容 = 阶段启用集合 + 每阶段证据要求 + 禁忌 + 推荐技
 - 表 `project_dev_log`：`id, project_id, ts, type, title, body, refs(json), author(user|agent), run_id`。
 - `type`：`decision | constraint | run_summary | rejected | milestone`。
 - append-only；可按 `type/时间/关键词` 检索；Agent 开工按需回读（不全量注入）。
-- **运行纪律**：运行开始 → `brief`（当前阶段 + 未完成合约 + 最近日志）；运行结束 → 追加 `run_summary`（做了什么/未完成/下一步）。
+- **运行纪律**：运行开始 → `brief`（当前阶段 + 未完成合约 + 最近日志）；运行结束 → 追加 `run_summary`。
+- **`run_summary` 写入方式（已定）**：**运行时自动写为兜底 + Agent 可补充**。
+  - 兜底：运行到终态时，运行时**确定性**生成一条 `run_summary`（由 `chat_run` 事件 + 证据推导：跑了什么、改了哪些文件、验证证据、终态），**不依赖模型记得**（符合 I1）。
+  - 补充：Agent 可另追加一条更丰富的意图/下一步条目（`author=agent`），与兜底条目链接或合并。
 - 与 `change_proposals` 分工：提案=审批动作；日志=记录与知识。
 
 ---
@@ -186,14 +193,17 @@ Profile 内容 = 阶段启用集合 + 每阶段证据要求 + 禁忌 + 推荐技
 | 门控过重拖慢轻任务 | 门控强度按 evidence_kind/风险缩放；轻任务用 programmatic 档 |
 | 语义验证流于形式（互相背书） | 独立运行新上下文、须证伪、不看执行者结论 |
 | 文档/资料与工作区文件双写 | 正文只在工作区；DB 只索引；hash 校验 |
-| Profile 爆炸 | 先固定 4 类；其余归到"通用" |
+| Profile 爆炸 / 领域写死 | Profile **开放可扩展**（配置数据，非枚举）；随包 4 预设，可自定义 |
 | 与 SE runtime 职责重叠 | 本文件管过程/合约；SE runtime 管软件域执行基质 |
 
 ---
 
-## 13. 待确认
+## 13. 已确认决策
 
-1. 扩展 `materials` 承载各阶段产物（推荐）还是新建独立 `project_documents` 表；
-2. 开发日志是否需要 Agent 之外的自动写入（如运行结束自动落 `run_summary`，还是仅 Agent 显式写）；
-3. 阶段 `phase` 是单值（当前段）还是每个需求/任务各自带阶段；
-4. 过程 Profile 首批是否固定为"软件/数据/金融/写作"四类。
+1. **各阶段产物落点**：**扩展现有 `materials`**（"参考材料"栏），新增 `origin(imported|authored)` + `phase/kind/status/content_hash`；正文存工作区文件、DB 只索引。不新建 `project_documents`。
+2. **`run_summary` 写入**：**运行时自动写为兜底 + Agent 可补充**（§6）。
+3. **`phase` 归属**：**需求级**（`requirements.phase` 为生命周期 owner）；任务经 `req_id` 关联、处于 build/verify；项目"当前阶段"为**派生视图**，不单独存字段。
+4. **过程 Profile**：**开放可扩展**（配置数据，非固定枚举）；随包 4 个预设，允许自定义/Agent 提议；**不得授予权限**。
+
+**仍待确认**
+5. Profile 预设的**具体字段结构**（阶段启用集合、证据要求、禁忌、推荐技能）——留待增量 3 细设计。
