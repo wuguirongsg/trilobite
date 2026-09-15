@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-15 23:40] PLAN 新建 Sprint「项目开发过程模型 · 增量 1（开发日志 + 完成合约门控）」：8 项 `feat-proc-*`（开发日志 store/api/tools → 运行纪律 brief+兜底 run_summary → 完成合约字段 → 运行时门控 → 开发日志 UI → 收口），分支 `feat/proc-model`，默认阶段 BUILD；门控 v1 仅做 programmatic 机械档 + 执行者不可自评（语义档推增量 2）；任务↔需求沿用 `task_links` 分离表不加 `tasks.req_id` 列；UI 纳入本增量。Phase 4 两项外部环境依赖本阶段不处理 → specs `docs/design/2026-09-15-project-process-implementation.md`
+
 [2026-09-15 22:56] DONE 软件工程运行时（KISS）Sprint 收口：9 项 `feat-code-*` 全部通过（文档真相源、AGENTS/CLAUDE 分层发现注入、repo 只读探测、content_hash+expected_hash、search ignore+regex、shell_exec 进程组硬化、验证提示词、bootstrap 验收）；UI/侧车测试与断链检查通过，全量 7 项失败均为既有环境问题（缺 z3、user_memory 全局泄漏）；下一阶段=项目开发过程模型 → sessions/2026-09-15-2256.md
 
 [2026-09-15 22:45] FIX 将左边栏各区域（顶部导航、分栏标题、会话历史、文件树、底部状态栏与工作区切换器）字体字号调大一档（text-xs→text-sm，辅助文字相应调大），并按比例协调图标尺寸，前端 141 项测试与生产构建通过

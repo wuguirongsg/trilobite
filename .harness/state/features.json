@@ -1,7 +1,7 @@
 {
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
   "_project": "Trilobite",
-  "_sprint": "软件工程运行时（Software Engineering Runtime · KISS）",
+  "_sprint": "项目开发过程模型 · 增量 1（开发日志 + 完成合约门控）",
   "_updated": "2026-09-15",
   "features": [
     {
@@ -708,6 +708,62 @@
       "acceptance": "不修改文件时任何代码项目对话能说明 repo、规则、Git 状态、验证命令；并发 stale 被拒；node_modules 不被遍历；超时无残留进程；未沙箱声明为真",
       "depends_on": ["feat-code-doc-truth", "feat-code-project-instructions", "feat-code-repo-probe", "feat-code-read-revision", "feat-code-edit-expected-hash", "feat-code-search-upgrade", "feat-code-command-hardening", "feat-code-verify-prompt"],
       "passes": true
+    },
+    {
+      "id": "feat-proc-dev-log-store",
+      "description": "新增 append-only 表 project_dev_log：type（decision/constraint/run_summary/rejected/milestone）、author、refs(json)、run_id、project_id、created_at；仅追加不修改不删除",
+      "acceptance": "表可按现有 CREATE TABLE IF NOT EXISTS 风格幂等创建；每条日志含 type/author/时间戳与来源引用；无 UPDATE/DELETE 路径；重启后日志仍在",
+      "depends_on": [],
+      "passes": false
+    },
+    {
+      "id": "feat-proc-dev-log-api",
+      "description": "项目侧开发日志读写 API 与只读查询（type/时间/关键词筛选 + keyset 游标分页，不使用 OFFSET）",
+      "acceptance": "可按 type/from/to/q 过滤；游标翻页稳定不重不漏；limit 有上限；写入仅追加；查询无副作用",
+      "depends_on": ["feat-proc-dev-log-store"],
+      "passes": false
+    },
+    {
+      "id": "feat-proc-dev-log-tools",
+      "description": "Agent 工具 append_dev_log 与 search_dev_log：按需回读日志，不全量注入上下文",
+      "acceptance": "Agent 可写入一条带 refs 的日志并按其内容检回；工具结果标注来源与时间范围；不因日志增长而拖慢每次对话",
+      "depends_on": ["feat-proc-dev-log-api"],
+      "passes": false
+    },
+    {
+      "id": "feat-proc-run-discipline",
+      "description": "运行纪律：运行开始输出 brief（当前阶段 + 未完成合约 + 最近日志）；运行结束由运行时按 chat_run 事件确定性兜底写 run_summary，Agent 可补充",
+      "acceptance": "brief 能反映当前阶段与未完成合约；每次运行的 run_summary 不依赖模型即写出；Agent 补充不覆盖兜底记录；中断的运行也有兜底记录",
+      "depends_on": ["feat-proc-dev-log-api"],
+      "passes": false
+    },
+    {
+      "id": "feat-proc-completion-fields",
+      "description": "完成合约字段：tasks/requirements 扩展 evidence_kind（programmatic/semantic/manual）、completion（open→submitted→verified 只前进）、evidence_refs；任务与需求沿用 task_links（link_type=requirement）关联，一任务一需求由唯一性校验保证",
+      "acceptance": "completion 只能单向前进，回退被拒；evidence_kind 与 evidence_refs 可读写；沿用 task_links 不加 tasks.req_id 列；若要求一任务一需求则 task_links 唯一性校验生效",
+      "depends_on": [],
+      "passes": false
+    },
+    {
+      "id": "feat-proc-verifier-gate",
+      "description": "运行时完成门控（不可进化层）：执行者永不置 verified；programmatic 档校验真实命令退出码且证据晚于最后一次修改；未通过退回 build 并记开发日志",
+      "acceptance": "执行者提交后 completion 最多为 submitted，置 verified 被拒；programmatic 证据校验退出码为 0 且时间戳晚于最后修改；陈旧的证据被退回 build 且写入 rejected 日志",
+      "depends_on": ["feat-proc-completion-fields"],
+      "passes": false
+    },
+    {
+      "id": "feat-proc-dev-log-ui",
+      "description": "项目页开发日志区：按类型/关键词浏览日志；任务卡显示 submitted/verified 徽标与未覆盖的验收项",
+      "acceptance": "可在项目页按类型与关键词查看日志并跳转证据引用；任务卡区分 open/submitted/verified；未覆盖的验收项可见；空态明确",
+      "depends_on": ["feat-proc-dev-log-tools"],
+      "passes": false
+    },
+    {
+      "id": "feat-proc-completion-verify",
+      "description": "增量 1 验收：执行者无法自评、陈旧证据被拒、中断后新运行可经 brief + 日志恢复上下文",
+      "acceptance": "执行者无法把任务置 verified；陈旧证据被拒并退回 build；中断后新运行能依据 brief 与开发日志恢复阶段、合约与上次决策",
+      "depends_on": ["feat-proc-run-discipline", "feat-proc-verifier-gate", "feat-proc-dev-log-ui"],
+      "passes": false
     }
   ]
 }

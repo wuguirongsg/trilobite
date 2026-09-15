@@ -2,23 +2,27 @@
 
 > 由 HARNESS_SETUP 初始化时填写。阶段切换时人工更新。
 
-**阶段**：软件工程运行时（Software Engineering Runtime · KISS）
-**目标**：用最小增量让代码对话"知道自己在哪个仓库、加载了哪些规则、Git 状态如何、该用哪些验证命令"，并让"读→改→验证"具备内容级并发安全与真实命令边界。
-**完成标准**：features.json 中本阶段条目 passes = true（feat-code-bootstrap-verify 收口）
+**阶段**：项目开发过程模型 · 增量 1（开发日志 + 完成合约门控）
+**目标**：为项目开发补上可追溯的"留痕"与不可自欺的"完成合约"——引入 append-only 开发日志（决策/约束/运行摘要/拒收/里程碑）与运行纪律（brief + 运行时兜底 run_summary）；为任务/需求引入完成合约字段（证据类型、只前进的完成状态、证据引用）并由**不可进化的运行时门控**保证执行者永不置 verified、程序化证据必须新鲜且退出码为真。
+**完成标准**：features.json 中本阶段 8 项 `feat-proc-*` 全部 passes = true（feat-proc-completion-verify 收口）
 **默认 Session 阶段**：BUILD
 **当前版本**：v0.1.0（Runtime Foundation + Note 域退场，见 `docs/releases/v0.1.0.md`）
-**规格/决策**：`docs/design/2026-09-15-software-engineering-agent-runtime-kiss.md`
-**计划（9 项）**：
-- 文档真相：`feat-code-doc-truth`
-- 只读 Bootstrap：`feat-code-project-instructions`、`feat-code-repo-probe`
-- 并发安全写：`feat-code-read-revision`、`feat-code-edit-expected-hash`
-- 搜索：`feat-code-search-upgrade`
-- 命令边界：`feat-code-command-hardening`
-- 验证纪律：`feat-code-verify-prompt`
-- 收口：`feat-code-bootstrap-verify`
-**分支**：`feat/se-runtime`
-**下一阶段（待规划）**：项目开发过程模型（借鉴 harness-kit 思想，见 `docs/design/2026-09-15-project-process-implementation.md`）
-**上一阶段**：可观测性与统一日志（8 项通过，2026-09-15；Chat 并行 Slice C 记入 backlog）
+**规格/决策**：
+- 过程模型总纲：`docs/design/2026-09-15-project-development-process-model.md`
+- 实现设计：`docs/design/2026-09-15-project-process-implementation.md`
+**计划（8 项）**：
+- 开发日志：`feat-proc-dev-log-store`、`feat-proc-dev-log-api`、`feat-proc-dev-log-tools`
+- 运行纪律：`feat-proc-run-discipline`
+- 完成合约：`feat-proc-completion-fields`、`feat-proc-verifier-gate`
+- 界面：`feat-proc-dev-log-ui`
+- 收口：`feat-proc-completion-verify`
+**分支**：`feat/proc-model`
+**本增量边界（已裁决）**：
+- 门控 v1 仅做 **programmatic 机械档 + 执行者不可自评**；语义档（独立验证运行）推到**增量 2**。
+- 任务↔需求沿用现有分离表 `task_links`（link_type=requirement），**不新增 `tasks.req_id` 列**，零数据迁移；"一任务一需求"按需加唯一性校验。
+- UI 纳入本增量（条目 `feat-proc-dev-log-ui`）。
+**下一增量（待规划）**：增量 2 = 阶段 + 方向区 + 资料扩展；增量 3 = 阶段技能 + Profile；增量 4 = 发布/回顾产物。见 backlog `待评估`。
+**上一阶段**：软件工程运行时（KISS）（9 项通过，2026-09-15）
 
 ---
 
@@ -34,7 +38,7 @@
 | Runtime Foundation · Phase 3（首批） | 2026-09-10 | 删除采集/手写/退役图谱/note_operations 遗留链；新建 trilobite-protocol crate（instance/generation schema） |
 | Runtime Foundation · Phase 3b | 2026-09-10 | trilobite-runtime/capability/legacy 三个 crate；配置入 runtime；Note 模型+FsStorage 入 legacy；删除 inknote-core/inknote-storage |
 | Note 域退场（Workspace 文件语义收口） | 2026-09-11 | 前端迁移到工作区文件语义（quick capture/plan/chat 引用/项目引用/app 路由/回收站）；删除 Note 后端命令、noteStore、types.ts Note 类型、sidecar note 工具与 trilobite-legacy |
-| Phase 4 · 发布运行时（Release Runtime） | — | 部分完成：受管 Node/工具链、baseline generation、catalog 已就绪；`feat-release-bundle-verify`、`feat-runtime-node-windows` 阻塞于外部环境，暂停 |
+| Phase 4 · 发布运行时（Release Runtime） | — | 部分完成：受管 Node/工具链、baseline generation、catalog 已就绪；`feat-release-bundle-verify`、`feat-runtime-node-windows` 阻塞于外部环境，暂停（本阶段不处理） |
 | Phase 5 · 自主事件存储与观察详情（Autonomy Event Store） | 2026-09-11 | 事件迁入 SQLite（`events.db`）、保留策略、游标分页 API、全屏观察详情页、`consult_world` 时间范围查询（5 项全部通过） |
 | OrganismCore V1 · 可见的 SNN 自驱探索（MVP） | — | **暂停**：Slice A+C 完成（协议/存储/实验室/服务/API/UI/学习/发现）；剩 restart-recovery / participation-verification / mvp-verify 未完成，待恢复 |
 | Chat 并行运行 · 跨 conversation 并行与可重连后台运行（Slice A+B） | 2026-09-15 | **完成**：11 项全部通过（stable id / per-conversation store + 应用级 chatRunClient / 授权队列 / sidecar 准入 / Host 历史原子写 / ChatRunSupervisor + SQLite 账本 / 可重放 events API / 断线重连与 interrupted UI）；Slice C 记入 backlog 待评估 |
