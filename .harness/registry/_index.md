@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-15 12:58] VERIFY 完成深信服企业管控 Windows 环境兼容性静态诊断：高风险集中于应用/子进程信任、本地随机端口、企业代理与 CA、WebView2 及用户目录执行策略；未在目标机器复现
+
 [2026-09-15 12:57] VERIFY pnpm dev 启动失败根因：Windows TCP 保留范围 `1385–1484` 包含固定 Vite 端口 1420，IPv4/IPv6 loopback 均复现 EACCES；1514 已验证可绑定，待用户确认后同步三处开发配置
 
 [2026-09-15 12:45] FIX 移除被 Git 跟踪的 `ui/node_modules` 旧 macOS symlink，pnpm 重新生成 Windows workspace junction；`pnpm install` 与 UI production build 均通过
