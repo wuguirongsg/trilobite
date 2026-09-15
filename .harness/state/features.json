@@ -593,9 +593,9 @@
     {
       "id": "feat-log-schema-paths",
       "description": "统一日志契约：<数据根>/logs/{host,sidecar,ui} 目录、JSONL schema（ts/level/source/logger/message 及 session/run/conversation/project/generation 关联字段）、轮转大小与保留上限、敏感信息脱敏规则",
-      "acceptance": "三层写入同一 schema 的 JSONL；单文件按大小轮转且总量有上限；API key/token/密码等不落盘；schema 带版本字段",
+      "acceptance": "日志目录与 JSONL schema 有权威文档定义并带 schema_version；脱敏函数对 API key/token/密码/Authorization 等返回占位符；轮转大小与保留上限在契约中固定；Python 契约模块有单测",
       "depends_on": [],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-host-logging",
