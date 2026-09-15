@@ -14,6 +14,7 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-09-15] [KISS 设计·软件工程智能体运行时] 收窄版设计已落笔 `docs/design/2026-09-15-software-engineering-agent-runtime-kiss.md`：四处小改动（AGENTS/CLAUDE 分层发现与注入、`read_file` content_hash + `edit_file` expected_hash、`search_files` ignore+regex、`shell_exec` 进程组终止）+ 修改后验证提示词；零新增表/模块/Rust 端点，复用 `chat_run_events`。原 6 项待确认均给出建议（全部收敛），仅剩一项范围问题待用户拍板：`shell_exec` 输出是否必须流式到时间线（建议不进，另立工具进度事件通道）。确认后进入 PLAN。
 - [2026-09-15] [KISS 评审·软件工程智能体运行时] 用户判断原设计过度复杂。评审结论：方向正确，但把 Codex 最终形态当第一版；收窄为单增量——指令发现 + hash 乐观并发写 + search 升级 + 命令边界，不新增模块/表。两个关键修正：① 复用 `chat_run_supervisor` 既有 `chat_runs`/`chat_run_events` 账本，不建 §12 的 `coding.db`；② 保留 shell 语法，边界放 OS 沙箱层，不采用 §10 的 typed argv。§13 代码图谱/LSP、§16 评测平台降为未排期。评审见 `.harness/registry/decisions/2026-09-15-se-runtime-kiss-review.md`，含 6 项待确认，确认后进入 PLAN。
 - [2026-09-15] [用户·软件工程智能体设计提案] 新增旁路 `SoftwareEngineeringRuntime`：先治理项目文档真相源，再实现 AGENTS/CLAUDE 分层指令发现、RepoSnapshot、revision-aware patch、Host typed command/Git capability、编码 Run 状态机与固定仓库评测；MVP 为 Sprint A+B+C，代码图谱/LSP、多 Agent/worktree 后置。设计见 `docs/design/2026-09-15-software-engineering-agent-runtime.md`；**范围已被上一条 KISS 评审收窄，以评审结论为准**，待确认 6 项边界后再进入 PLAN。
 
