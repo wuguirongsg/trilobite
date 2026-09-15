@@ -16,6 +16,8 @@ from tlb_agent.core.inference import (
         ("openai", "gpt-5.2", True),
         ("openai", "gpt-4o-mini", False),
         ("deepseek", "deepseek-v4-flash", True),
+        ("deepseek", "deepseek-flash", True),
+        ("opencode", "deepseek-v4-flash", True),
         ("aliyun", "qwen-turbo", True),
         ("glm", "glm-4.5", True),
         ("glm", "glm-5.3-flash", True),
@@ -37,6 +39,19 @@ def test_deepseek_max_maps_to_thinking_and_effort():
     assert resolved.model_kwargs["reasoning_effort"] == "max"
     assert "temperature" not in resolved.model_kwargs
     assert resolved.warnings
+
+
+def test_opencode_deepseek_maps_effort_to_compatible_request_fields():
+    resolved = resolve_inference_options(
+        "opencode",
+        "deepseek-v4-flash",
+        InferenceOptions(reasoning_effort="high", temperature=0.4),
+    )
+
+    assert resolved.capabilities.supported is True
+    assert resolved.model_kwargs["extra_body"]["thinking"]["type"] == "enabled"
+    assert resolved.model_kwargs["reasoning_effort"] == "high"
+    assert "temperature" not in resolved.model_kwargs
 
 
 def test_qwen_turbo_uses_enable_thinking():

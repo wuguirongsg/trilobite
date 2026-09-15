@@ -41,9 +41,12 @@ export function ProjectAgentPicker({ compact = false }: { compact?: boolean }) {
     if (!project) return;
     setBusy(true);
     try {
+      const detail = await api.getProject(project.id).catch(() => null);
       await ensureProjectBoundConversation({
         projectId: project.id,
-        projectTitle: project.title,
+        projectTitle: detail?.project.title ?? project.title,
+        workspacePath: detail?.project.path ?? detail?.workspaceProfile?.rootPath,
+        workspaceType: detail?.workspaceProfile?.workspaceType,
         t,
       });
     } finally {

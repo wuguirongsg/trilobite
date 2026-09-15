@@ -116,6 +116,16 @@ def _version_at_least(model: str, major: int, minor: int) -> bool:
     return found >= (major, minor)
 
 
+def _is_deepseek_variable_reasoning_model(model: str) -> bool:
+    return bool(
+        re.search(
+            r"deepseek-(?:(?:v\d+(?:\.\d+)?)-)?(?:flash|pro)(?:-|$)",
+            model,
+            re.I,
+        )
+    )
+
+
 def get_reasoning_capabilities(provider: str, model: str) -> ReasoningCapabilities:
     provider = provider.strip().lower()
     model_l = model.strip().lower()
@@ -164,7 +174,7 @@ def get_reasoning_capabilities(provider: str, model: str) -> ReasoningCapabiliti
         )
 
     if provider == "deepseek":
-        if re.search(r"deepseek-v4-(?:flash|pro)", model_l):
+        if _is_deepseek_variable_reasoning_model(model_l):
             return ReasoningCapabilities(
                 provider,
                 model,
@@ -179,6 +189,21 @@ def get_reasoning_capabilities(provider: str, model: str) -> ReasoningCapabiliti
             return ReasoningCapabilities(
                 provider, model, True, ("provider_default", "high"), "high", False, True, "full"
             )
+
+    if provider == "opencode" and _is_deepseek_variable_reasoning_model(model_l):
+        nested_caps = get_reasoning_capabilities("deepseek", model)
+        return ReasoningCapabilities(
+            provider,
+            model,
+            nested_caps.supported,
+            nested_caps.efforts,
+            nested_caps.default_effort,
+            nested_caps.can_disable,
+            nested_caps.mandatory,
+            nested_caps.stream_visibility,
+            nested_caps.budget_min,
+            nested_caps.budget_max,
+        )
 
     if provider == "aliyun" and re.search(
         r"(?:qwen(?:3(?:\.\d+)?)?[-_]?(?:turbo|plus|max|flash)|qwen3[-_]|qwq)", model_l
@@ -360,13 +385,16 @@ def resolve_inference_options(
     kwargs: dict = {}
     provider_l = provider.lower()
     model_l = model.lower()
+    deepseek_style = provider_l == "deepseek" or (
+        provider_l == "opencode" and _is_deepseek_variable_reasoning_model(model_l)
+    )
     active = caps.supported and effort not in {"provider_default", "none"}
 
     if requested.max_output_tokens is not None:
         kwargs["max_output_tokens" if provider_l == "gemini" else "max_tokens"] = requested.max_output_tokens
 
     temperature_allowed = requested.temperature is not None
-    if active and provider_l in {"anthropic", "deepseek", "openai"}:
+    if active and (provider_l in {"anthropic", "openai"} or deepseek_style):
         temperature_allowed = False
         warnings.append("当前推理模式由模型控制 temperature，已忽略自定义值")
     if temperature_allowed:
@@ -410,7 +438,7 @@ def resolve_inference_options(
         kwargs["reasoning"] = {"effort": mapped, "summary": "auto"}
         return ResolvedInference(requested, effort, caps, kwargs, warnings)
 
-    if provider_l == "deepseek":
+    if deepseek_style:
         _merge_extra_body(kwargs, {"thinking": {"type": "disabled" if effort == "none" else "enabled"}})
         if effort not in {"none", "auto"}:
             kwargs["reasoning_effort"] = effort
