@@ -36,4 +36,4 @@
 | Phase 5 · 自主事件存储与观察详情（Autonomy Event Store） | 2026-09-11 | 事件迁入 SQLite（`events.db`）、保留策略、游标分页 API、全屏观察详情页、`consult_world` 时间范围查询（5 项全部通过） |
 | OrganismCore V1 · 可见的 SNN 自驱探索（MVP） | — | **暂停**：Slice A+C 完成（协议/存储/实验室/服务/API/UI/学习/发现）；剩 restart-recovery / participation-verification / mvp-verify 未完成，待恢复 |
 | Chat 并行运行 · 跨 conversation 并行与可重连后台运行（Slice A+B） | 2026-09-15 | **完成**：11 项全部通过（stable id / per-conversation store + 应用级 chatRunClient / 授权队列 / sidecar 准入 / Host 历史原子写 / ChatRunSupervisor + SQLite 账本 / 可重放 events API / 断线重连与 interrupted UI）；Slice C 记入 backlog 待评估 |
-| 可观测性与统一日志（Observability & Unified Logging） | — | 进行中：三层 JSONL 落盘、跨层关联、只读查询 API 与 Agent `read_logs` 工具、error 日志传感器（8 项） |
+| 可观测性与统一日志（Observability & Unified Logging） | 2026-09-15 | **完成**：8 项全部通过（JSONL 契约/脱敏/轮转、Host+Sidecar+UI 三层落盘、跨层 run_id 关联、read_logs API 与 Agent 工具、error 日志传感器） |
