@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-15 13:37] FIX 修复历史对话 projectId 泄露并恢复工作区元数据；补齐 DeepSeek Flash 与 OpenCode DeepSeek Flash 的思考深度选择及请求映射，前端 141 项、sidecar 37 项测试与生产构建通过
+
 [2026-09-15 13:19] VERIFY 确认 Agent 输入框上方 16 位字符串是历史对话项目作用域恢复时泄露的 projectId；标题 fallback 错误且 workspace 元数据未恢复，已登记 backlog，未改运行代码
 
 [2026-09-15 12:35] FIX UI 日志接管三个缺陷：`installUiLogging` 补回转发到 original console（此前 devtools 输出被吞）、`defaultSink` 首次失败经原 console 告警一次（此前静默）、安装时写 `ui.boot` 记录让 `logs/ui/` 每次启动即验证；补 3 项测试
