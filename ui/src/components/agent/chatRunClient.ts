@@ -12,6 +12,7 @@ import {
 } from "../../lib/sidecar";
 import { useAgentStore } from "../../stores/agentStore";
 import type { ProjectAgentScope } from "../../stores/projectAgentStore";
+import { setUiLogContext } from "../../lib/uiLogger";
 import {
   loadConvMessages,
   markConvCompressed,
@@ -312,6 +313,7 @@ async function finalizeRun(
   useAgentStore.getState().finishRun(runId);
   activeRuns.delete(runId);
   clearPendingRun(runId);
+  setUiLogContext({ run_id: undefined });
 }
 
 async function consumeRunStream(args: {
@@ -365,6 +367,7 @@ export async function startChatRun(args: StartChatRunArgs): Promise<void> {
   };
   activeRuns.set(runId, run);
   writePendingRun({ runId, conversationId, turnId });
+  setUiLogContext({ run_id: runId, conversation_id: conversationId, session_id: conversationId });
 
   store.setMessages(conversationId, [
     ...historyMessages,

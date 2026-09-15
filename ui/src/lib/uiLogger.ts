@@ -41,12 +41,17 @@ export class UiLogBuffer {
     private readonly max = MAX_BUFFER,
   ) {}
 
-  push(level: UiLogLevel, args: unknown[], logger?: string): void {
+  push(
+    level: UiLogLevel,
+    args: unknown[],
+    logger?: string,
+    base?: Partial<UiLogEntry>,
+  ): void {
     if (this.entries.length >= this.max) {
       this.dropped += 1;
       return;
     }
-    this.entries.push({ level, message: formatLogArgs(args), logger });
+    this.entries.push({ ...base, level, message: formatLogArgs(args), logger });
   }
 
   flush(): void {
@@ -68,6 +73,11 @@ export class UiLogBuffer {
 let buffer: UiLogBuffer | null = null;
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 const originals = new Map<UiLogLevel, (...args: unknown[]) => void>();
+let context: Partial<UiLogEntry> = {};
+
+export function setUiLogContext(next: Partial<UiLogEntry>): void {
+  context = { ...context, ...next };
+}
 
 function scheduleFlush(): void {
   if (flushTimer !== null) return;
@@ -88,7 +98,7 @@ export function installUiLogging(sink: (entries: UiLogEntry[]) => void = default
   for (const level of LEVELS) {
     originals.set(level, consoleObj[level]);
     consoleObj[level] = (...args: unknown[]) => {
-      buffer?.push(level, args);
+      buffer?.push(level, args, undefined, context);
       scheduleFlush();
     };
   }
@@ -113,4 +123,5 @@ export function resetUiLoggingForTests(): void {
   }
   originals.clear();
   buffer = null;
+  context = {};
 }

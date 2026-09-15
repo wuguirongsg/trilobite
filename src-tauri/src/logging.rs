@@ -211,31 +211,56 @@ impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for SharedWriter {
     }
 }
 
+const CORRELATION_KEYS: [&str; 6] = [
+    "session_id",
+    "run_id",
+    "conversation_id",
+    "project_id",
+    "generation_id",
+    "event",
+];
+
 #[derive(Default)]
 struct MessageVisitor {
     message: String,
+    fields: Vec<(String, String)>,
 }
 
 impl MessageVisitor {
-    fn push(&mut self, key: &str, value: String) {
-        if !self.message.is_empty() {
-            self.message.push(' ');
-        }
+    fn push_field(&mut self, key: &str, value: String) {
         if key == "message" {
-            self.message.push_str(&value);
-        } else {
-            self.message.push_str(&format!("{key}={value}"));
+            self.message = value;
+            return;
         }
+        self.fields.push((key.to_string(), value));
+    }
+
+    fn correlation(&self) -> Vec<(&str, &str)> {
+        let mut found = Vec::new();
+        for key in CORRELATION_KEYS {
+            if let Some((_, value)) = self.fields.iter().find(|(name, _)| name == key) {
+                found.push((key, value.as_str()));
+            }
+        }
+        found
+    }
+
+    fn extras(&self) -> Vec<(&str, &str)> {
+        self.fields
+            .iter()
+            .filter(|(name, _)| !CORRELATION_KEYS.contains(&name.as_str()))
+            .map(|(name, value)| (name.as_str(), value.as_str()))
+            .collect()
     }
 }
 
 impl Visit for MessageVisitor {
     fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
-        self.push(field.name(), format!("{value:?}"));
+        self.push_field(field.name(), format!("{value:?}"));
     }
 
     fn record_str(&mut self, field: &Field, value: &str) {
-        self.push(field.name(), value.to_string());
+        self.push_field(field.name(), value.to_string());
     }
 }
 
@@ -255,24 +280,26 @@ where
         let mut visitor = MessageVisitor::default();
         event.record(&mut visitor);
         let metadata = event.metadata();
-        let ts = Local::now().to_rfc3339();
-        let level = metadata.level().as_str();
-        let message = redact_text(&visitor.message);
-        let logger = metadata.target();
-        write!(
-            writer,
-            "{{\"schema_version\":{SCHEMA_VERSION},\"ts\":{},\"level\":{},\"source\":\"host\",\"logger\":{},\"message\":{}}}",
-            json_string(&ts),
-            json_string(level),
-            json_string(logger),
-            json_string(&message),
-        )?;
+        let mut payload = serde_json::json!({
+            "schema_version": SCHEMA_VERSION,
+            "ts": Local::now().to_rfc3339(),
+            "level": metadata.level().as_str(),
+            "source": "host",
+            "logger": metadata.target(),
+            "message": redact_text(&visitor.message),
+        });
+        if let Some(object) = payload.as_object_mut() {
+            for (key, value) in visitor.correlation().into_iter().chain(visitor.extras()) {
+                object.insert(
+                    key.to_string(),
+                    serde_json::Value::String(redact_text(value)),
+                );
+            }
+        }
+        let line = serde_json::to_string(&payload).map_err(|_| std::fmt::Error)?;
+        write!(writer, "{line}")?;
         writeln!(writer)
     }
-}
-
-fn json_string(value: &str) -> String {
-    serde_json::to_string(value).unwrap_or_else(|_| "\"\"".to_string())
 }
 
 /// Install the host logging subscriber. Falls back to stderr-only when the

@@ -43,4 +43,17 @@ describe("UiLogBuffer", () => {
     buffer.push("info", ["x"]);
     expect(() => buffer.flush()).not.toThrow();
   });
+
+  it("attaches correlation context to entries", () => {
+    const batches: UiLogEntry[][] = [];
+    const buffer = new UiLogBuffer((entries) => batches.push(entries));
+    buffer.push("info", ["correlated"], undefined, {
+      run_id: "r1",
+      conversation_id: "c1",
+    });
+    buffer.flush();
+
+    expect(batches[0][0].run_id).toBe("r1");
+    expect(batches[0][0].conversation_id).toBe("c1");
+  });
 });

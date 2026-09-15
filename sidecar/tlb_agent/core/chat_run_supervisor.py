@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import sqlite3
 import time
 from collections.abc import AsyncIterator, Callable
@@ -18,7 +19,10 @@ from pathlib import Path
 
 from tlb_agent.core.chat_admission import chat_admission
 from tlb_agent.core.chat_observer import observe_chat
+from tlb_agent.core.observability import correlation
 from tlb_agent.core.paths import data_root
+
+logger = logging.getLogger("tlb_agent.chat_runs")
 
 ACTIVE_STATUSES = ("queued", "running", "awaiting_auth")
 TERMINAL_STATUSES = ("completed", "failed", "cancelled", "interrupted")
@@ -266,6 +270,15 @@ class ChatRunSupervisor:
         )
         self._store.create_run(record)
         self._tasks[run_id] = asyncio.create_task(self._run(req, admission))
+        logger.info(
+            "chat run started",
+            extra=correlation(
+                run_id=run_id,
+                conversation_id=conversation_id,
+                session_id=conversation_id,
+                event="chat.run.started",
+            ),
+        )
         return StartResult(kind="started", run=record)
 
     async def _run(self, req, admission) -> None:
@@ -287,22 +300,38 @@ class ChatRunSupervisor:
                     self._store.update_run(run_id, status="awaiting_auth")
                 elif event_type == "done":
                     self._store.update_run(run_id, status="completed", finished_at=time.time())
+                    self._log_terminal(run_id, req, "chat.run.completed")
 
             record = self._store.get_run(run_id)
             if record is not None and record.status in ACTIVE_STATUSES:
                 self._store.update_run(run_id, status="completed", finished_at=time.time())
+                self._log_terminal(run_id, req, "chat.run.completed")
         except asyncio.CancelledError:
             self._store.update_run(run_id, status="cancelled", finished_at=time.time())
             self._emit(run_id, {"type": "cancelled"})
+            self._log_terminal(run_id, req, "chat.run.cancelled")
         except Exception as exc:  # noqa: BLE001 - surface any runner failure as a run error
             self._store.update_run(
                 run_id, status="failed", finished_at=time.time(), error=str(exc)
             )
             self._emit(run_id, {"type": "error", "message": str(exc)})
+            self._log_terminal(run_id, req, "chat.run.failed")
         finally:
             await chat_admission.release(run_id)
             self._tasks.pop(run_id, None)
             self._close_subscribers(run_id)
+
+    def _log_terminal(self, run_id: str, req, event: str) -> None:
+        conversation_id = getattr(req, "session_id", "")
+        logger.info(
+            event,
+            extra=correlation(
+                run_id=run_id,
+                conversation_id=conversation_id,
+                session_id=conversation_id,
+                event=event,
+            ),
+        )
 
     def _emit(self, run_id: str, event: dict) -> int:
         seq = self._store.append_event(run_id, event)
@@ -337,6 +366,15 @@ class ChatRunSupervisor:
             return False
         self._store.update_run(run_id, cancel_requested=True)
         task.cancel()
+        logger.info(
+            "chat run cancel requested",
+            extra=correlation(
+                run_id=run_id,
+                conversation_id=record.conversation_id,
+                session_id=record.conversation_id,
+                event="chat.run.cancel_requested",
+            ),
+        )
         return True
 
     def get_run(self, run_id: str) -> ChatRunRecord | None:

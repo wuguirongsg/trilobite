@@ -1,8 +1,11 @@
 import asyncio
+import json
+import logging
 from types import SimpleNamespace
 
 from tlb_agent.core.chat_admission import chat_admission
 from tlb_agent.core.chat_run_supervisor import ChatRunSupervisor
+from tlb_agent.core.observability import configure_logging
 
 
 def make_req(run_id: str, conversation_id: str, turn_id: str) -> SimpleNamespace:
@@ -125,6 +128,33 @@ def test_restart_marks_active_runs_interrupted(tmp_path):
         await asyncio.sleep(0.02)
 
     asyncio.run(exercise())
+
+
+def test_run_lifecycle_logs_carry_correlation_ids(tmp_path, monkeypatch):
+    monkeypatch.setenv("TRILOBITE_DATA_DIR", str(tmp_path))
+    handler = configure_logging("sidecar")
+    try:
+        async def exercise() -> None:
+            chat_admission.reset()
+            supervisor = ChatRunSupervisor(
+                tmp_path / "runs.db", runner_from([{"type": "done"}])
+            )
+            await supervisor.start(make_req("r1", "c1", "t1"), provider="openai")
+            await asyncio.sleep(0.05)
+
+        asyncio.run(exercise())
+        handler.flush()
+
+        path = tmp_path / "logs" / "sidecar" / "trilobite.jsonl"
+        events = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+        started = [event for event in events if event.get("event") == "chat.run.started"]
+        completed = [event for event in events if event.get("event") == "chat.run.completed"]
+        assert started and started[0]["run_id"] == "r1"
+        assert started[0]["conversation_id"] == "c1"
+        assert completed and completed[0]["run_id"] == "r1"
+    finally:
+        logging.getLogger().handlers = []
+        logging.getLogger("tlb_agent.chat_runs").handlers = []
 
 
 def test_restart_retains_events_without_replaying_side_effects(tmp_path):

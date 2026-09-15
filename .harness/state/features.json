@@ -623,7 +623,7 @@
       "description": "跨层关联 id：session_id/run_id/conversation_id/project_id/generation_id 在 UI→Host→sidecar 透传并写入日志行",
       "acceptance": "同一次 chat run 的 UI/host/sidecar 日志可用 run_id 关联；无关联时字段为空而不是报错；关联不泄露凭据",
       "depends_on": ["feat-host-logging", "feat-sidecar-logging", "feat-ui-logging"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-log-reader-api",
