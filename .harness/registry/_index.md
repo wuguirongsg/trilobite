@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-15 13:19] VERIFY 确认 Agent 输入框上方 16 位字符串是历史对话项目作用域恢复时泄露的 projectId；标题 fallback 错误且 workspace 元数据未恢复，已登记 backlog，未改运行代码
+
 [2026-09-15 12:35] FIX UI 日志接管三个缺陷：`installUiLogging` 补回转发到 original console（此前 devtools 输出被吞）、`defaultSink` 首次失败经原 console 告警一次（此前静默）、安装时写 `ui.boot` 记录让 `logs/ui/` 每次启动即验证；补 3 项测试
 
 [2026-09-15 12:06] DONE 可观测性 Sprint 完成（8 项）：统一 JSONL 契约与脱敏轮转、Host/Python/UI 三层落盘、跨层 run_id 关联、只读 read_logs API 与 Agent 工具、error 日志接入自主事件；另有独立 FIX 修复 OrganismCore frontier 扫描启动 hang → sessions/2026-09-15-1206.md
