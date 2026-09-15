@@ -76,7 +76,7 @@ export function HistoryPanel() {
   return (
     <div className="px-1.5 pb-2">
       {index.length === 0 && (
-        <div className="px-2 py-6 text-center text-[11px] text-on-surface-variant/45">
+        <div className="px-2 py-6 text-center text-xs text-on-surface-variant/45">
           {t("agent.no_history")}
         </div>
       )}
@@ -92,7 +92,7 @@ export function HistoryPanel() {
         return (
           <div
             key={conv.id}
-            className={`group/conv relative flex items-center gap-1.5 rounded-md px-1.5 py-1 text-xs ${
+            className={`group/conv relative flex items-center gap-1.5 rounded-md px-1.5 py-1 text-sm ${
               isCurrent
                 ? "bg-primary/10 text-primary font-medium"
                 : "text-on-surface hover:bg-surface-container"
@@ -104,24 +104,24 @@ export function HistoryPanel() {
               onClick={() => { void handleSelect(conv); }}
             >
               {bound ? (
-                <FolderKanban size={12} className="flex-shrink-0 opacity-70" />
+                <FolderKanban size={14} className="flex-shrink-0 opacity-70" />
               ) : (
-                <MessageCircle size={12} className="flex-shrink-0 opacity-70" />
+                <MessageCircle size={14} className="flex-shrink-0 opacity-70" />
               )}
               <span className="min-w-0 flex-1 truncate">{conv.title}</span>
               {badge && (
-                <span className="max-w-[4.5rem] truncate text-[9px] text-primary/70 font-medium leading-tight shrink-0">
+                <span className="max-w-[4.5rem] truncate text-[10px] text-primary/70 font-medium leading-tight shrink-0">
                   {badge}
                 </span>
               )}
               {conv.compressed && (
-                <span className="text-[9px] text-tertiary/60 font-medium leading-tight shrink-0">
+                <span className="text-[10px] text-tertiary/60 font-medium leading-tight shrink-0">
                   {t("agent.history_compressed")}
                 </span>
               )}
               {runStatus && (
                 <span
-                  className={`shrink-0 rounded px-1 py-0.5 text-[9px] font-semibold leading-tight ${
+                  className={`shrink-0 rounded px-1 py-0.5 text-[10px] font-semibold leading-tight ${
                     runStatus === "awaiting_auth"
                       ? "bg-warning/15 text-warning"
                       : runStatus === "queued"
@@ -132,7 +132,7 @@ export function HistoryPanel() {
                   {runStatus === "running" ? "RUN" : runStatus === "queued" ? "QUEUE" : "AUTH"}
                 </span>
               )}
-              <span className="shrink-0 text-[10px] text-on-surface-variant/50">
+              <span className="shrink-0 text-[11px] text-on-surface-variant/50">
                 {fmtDate(conv.updatedAt, t)}
               </span>
             </button>
@@ -146,7 +146,7 @@ export function HistoryPanel() {
                 className="p-0.5 rounded hover:bg-error/10 hover:text-error text-on-surface-variant/50 transition-all flex-shrink-0"
                 title="停止"
               >
-                <Square size={9} fill="currentColor" strokeWidth={0} />
+                <Square size={10} fill="currentColor" strokeWidth={0} />
               </button>
             )}
             <button
@@ -155,7 +155,7 @@ export function HistoryPanel() {
               className="opacity-0 group-hover/conv:opacity-100 p-0.5 rounded hover:bg-error/10 hover:text-error text-on-surface-variant/40 transition-all flex-shrink-0"
               title={t("agent.delete_conv")}
             >
-              <Trash2 size={11} />
+              <Trash2 size={12} />
             </button>
           </div>
         );

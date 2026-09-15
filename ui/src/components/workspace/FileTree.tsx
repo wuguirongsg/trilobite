@@ -24,12 +24,12 @@ function TreeNode({ entry, depth }: { entry: WorkspaceEntry; depth: number }) {
       <div>
         <button
           type="button"
-          className="flex items-center gap-1.5 w-full px-2 py-1 rounded-md text-left text-xs text-on-surface hover:bg-surface-container transition-colors"
+          className="flex items-center gap-1.5 w-full px-2 py-1 rounded-md text-left text-sm text-on-surface hover:bg-surface-container transition-colors"
           style={{ paddingLeft: 8 + depth * 12 }}
           onClick={() => setExpanded((v) => !v)}
         >
           <ChevronDown
-            size={12}
+            size={13}
             className={`flex-shrink-0 text-on-surface-variant/50 transition-transform ${expanded ? "" : "-rotate-90"}`}
           />
           <FileKindIcon name={entry.name} folder opened={expanded} />
@@ -49,7 +49,7 @@ function TreeNode({ entry, depth }: { entry: WorkspaceEntry; depth: number }) {
   return (
     <button
       type="button"
-      className={`flex items-center justify-between w-full px-2 py-1 rounded-md text-left text-xs transition-all ${
+      className={`flex items-center justify-between w-full px-2 py-1 rounded-md text-left text-sm transition-all ${
         selected
           ? "bg-primary/10 text-primary font-medium border border-primary/30 glow-green-sm my-0.5"
           : "text-on-surface hover:bg-surface-container"
@@ -82,7 +82,7 @@ export function FileTree() {
 
   if (treeError) {
     return (
-      <div className="px-3 py-2 text-2xs text-error">
+      <div className="px-3 py-2 text-xs text-error">
         <div>{t("workspace_fs.tree_error")}</div>
         <button type="button" className="underline mt-1" onClick={() => void loadDir("")}>
           {t("workspace_fs.retry")}

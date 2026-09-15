@@ -83,11 +83,11 @@ export function VaultSwitcher({ placement = "down" }: { placement?: "down" | "up
         className="flex items-center gap-2 w-full px-3 py-1.5 hover:bg-surface-container-low rounded-lg transition-colors text-left"
         title={t("sidebar.switch_vault")}
       >
-        <FolderKanban size={13} className="text-on-surface-variant/50 flex-shrink-0" />
-        <span className="text-xs text-on-surface-variant/70 truncate flex-1">
+        <FolderKanban size={14} className="text-on-surface-variant/50 flex-shrink-0" />
+        <span className="text-sm text-on-surface-variant/70 truncate flex-1">
           {active?.name ?? t("sidebar.loading_vault")}
         </span>
-        <ChevronDown size={11} className={`text-on-surface-variant/40 flex-shrink-0 transition-transform ${open ? "" : "-rotate-90"}`} />
+        <ChevronDown size={12} className={`text-on-surface-variant/40 flex-shrink-0 transition-transform ${open ? "" : "-rotate-90"}`} />
       </button>
 
       {open && (
