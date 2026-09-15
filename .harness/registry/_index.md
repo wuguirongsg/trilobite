@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-15 22:45] FIX 将左边栏各区域（顶部导航、分栏标题、会话历史、文件树、底部状态栏与工作区切换器）字体字号调大一档（text-xs→text-sm，辅助文字相应调大），并按比例协调图标尺寸，前端 141 项测试与生产构建通过
+
 [2026-09-15 19:40] PLAN 新建 Sprint「软件工程运行时（Software Engineering Runtime · KISS）」：9 项 `feat-code-*`（文档真相→AGENTS/CLAUDE 发现→git/manifest 探测→content_hash→expected_hash→search 升级→shell_exec 进程组→验证提示词→收口），分支 `feat/se-runtime`，默认阶段 BUILD；`shell_exec` 输出流式明确不进本增量；下一阶段=项目开发过程模型（harness-kit 思想，增量1=开发日志+完成合约门控）→ specs `docs/design/2026-09-15-software-engineering-agent-runtime-kiss.md`
 
 [2026-09-15 19:10] DECISION 过程实现设计裁决：产物落点=扩展现有 `materials`（"参考材料"栏，加 origin/phase/kind/status/content_hash，正文入工作区、DB 只索引）；`run_summary`=运行时自动兜底 + Agent 可补充；`phase`=需求级（`requirements.phase` 为 owner，任务经 req_id 关联，项目为派生视图）；Profile=开放可配置（非枚举、不授权限）。仅 Profile 字段结构留待增量3细化 → ../../docs/design/2026-09-15-project-process-implementation.md
