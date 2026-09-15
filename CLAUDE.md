@@ -1,37 +1,14 @@
-# Trilobite — Agent 工作规范
+# Trilobite — Claude Code 工作规范（兼容导入）
 
-> 由 HARNESS_SETUP 生成。只包含 AI 自己发现不了的信息。
+> 本文件**只保留 Claude 专属差异**。通用工作规范、架构约束与工程规则以 `AGENTS.md` 为**唯一权威**，请先读它。
+> 不要在本文件重复 `AGENTS.md` 或 `.harness/` 的内容；任何功能状态以 `.harness/state/features.json` 为准。
 
----
+@AGENTS.md
 
-## Session 协议（每次必须遵守）
+## Claude 专属补充
 
-- **开始前**：读 `.harness/SESSION_START.md` 并执行检查清单
-- **结束前**：读 `.harness/SESSION_END.md` 并执行总结清单
-
-## 架构约束（以架构 2.0 文档为准，不可推翻）
-
-> 架构 2.0（2026-06-04）将 Agent/采集层 Python 化。详见 `docs/inknote-prd-architecture-v2.md` 与 ADR `registry/decisions/2026-06-04-python-agent-layer.md`。
-
-- **双进程**：Tauri(Rust) 桌面壳 + Python sidecar（智能层），通过 sidecar spawn（端口握手 `TLB_PORT=`）+ HTTP/SSE 协作
-- **技术栈**：Rust 域 — Tauri 2 · React · TS · BlockNote · git2 · tantivy；Python 域 — Python 3.11 · LangGraph · LangChain · Scrapling · Playwright · LanceDB
-- **单写入者**：笔记 `.md` 落盘 / git commit / tantivy 索引**只走 Rust**；Python 产出 `NoteDraft` 交回 Rust 保存，仅独占 LanceDB，不直接写笔记库（只写 `.inknote/agent-scratch/`）
-- **LLM 调用统一走 Python LangChain `get_llm()` 工厂**（不再用 rig-core，不直接调 Anthropic/OpenAI SDK）
-- **Rust crate 分层**：`trilobite-protocol` / `trilobite-runtime` / `trilobite-capability` ← `tlb-tauri`（含 sidecar 生命周期）；旧笔记域 crate 已全部退场
-- **Python 包分层**：`core`（llm/base_agent/settings）← `agents` / `tools` / `rag` ← `server`
-- API Key 存系统 Keychain（`keyring` crate），Rust 读后 spawn 时注入 sidecar env，不写明文、不进 Python 端 keychain
-- **安装包轻量化**：sidecar 二进制 + Playwright Chromium **不打进安装包**，首次用 AI 功能时按需下载到 app data 目录（校验 SHA256）；核心笔记/编辑/Git/全文搜索离线即用
-- 高权限工具（`shell` / `python_repl`）默认关闭，allowlist + 沙箱
-
-## 文件索引
-
-| 文件 | 说明 |
-|------|------|
-| `.harness/SESSION_START.md` | 每次 Session 开始必读 |
-| `.harness/SESSION_END.md` | 每次 Session 结束必做 |
-| `.harness/state/current-sprint.md` | 当前阶段目标 |
-| `.harness/state/features.json` | 功能完成合约 |
-| `.harness/state/constraints.md` | 已知约束（持续更新） |
-| `.harness/registry/_index.md` | 决策索引（读最近 5 条） |
-| `docs/inknote-prd-architecture-v2.md` | **当前架构（2.0）** — Python 智能层重构版，以此为准 |
-| `docs/inknote-prd-architecture.md` | v0.1 原始 PRD（产品/UI/数据模型仍有效，后端架构已被 2.0 取代） |
+- Session 边界：开始前读并执行 `.harness/SESSION_START.md`，结束前读并执行 `.harness/SESSION_END.md`。
+- 文档真相源：`README.md` = 产品与开发入口（不复制生命周期状态）；`AGENTS.md` = 项目规则主权威；`docs/` = 需求与设计文档；`.harness/` = 过程状态。
+- 代码主目录：桌面层 `src-tauri/` + `crates/`；智能层 `sidecar/tlb_agent/`；前端 `ui/src/`。
+- 中文优先：用户面对话、commit message、文档默认简体中文；标识符与代码注释用英文。
+- 修改代码后运行相关验证（见 `AGENTS.md` 的工程规则）；无法验证时如实说明未验证范围。

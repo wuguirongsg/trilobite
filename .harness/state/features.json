@@ -651,7 +651,7 @@
       "description": "修正 README/CLAUDE/AGENTS 文档真相源漂移与断链；README 不复制生命周期状态，CLAUDE 仅兼容导入与 Claude 专属差异",
       "acceptance": "全仓文档无指向不存在文件的链接；README 不再把已实现功能写成未实现；AGENTS/CLAUDE 不重复 features.json 状态；断链检查通过",
       "depends_on": [],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-code-project-instructions",
