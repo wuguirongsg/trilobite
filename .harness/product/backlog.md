@@ -14,7 +14,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
-- [2026-09-15] [用户·软件工程智能体设计提案] 新增旁路 `SoftwareEngineeringRuntime`：先治理项目文档真相源，再实现 AGENTS/CLAUDE 分层指令发现、RepoSnapshot、revision-aware patch、Host typed command/Git capability、编码 Run 状态机与固定仓库评测；MVP 为 Sprint A+B+C，代码图谱/LSP、多 Agent/worktree 后置。设计见 `docs/design/2026-09-15-software-engineering-agent-runtime.md`；Proposed，待确认 6 项边界后再进入 PLAN。
+- [2026-09-15] [KISS 评审·软件工程智能体运行时] 用户判断原设计过度复杂。评审结论：方向正确，但把 Codex 最终形态当第一版；收窄为单增量——指令发现 + hash 乐观并发写 + search 升级 + 命令边界，不新增模块/表。两个关键修正：① 复用 `chat_run_supervisor` 既有 `chat_runs`/`chat_run_events` 账本，不建 §12 的 `coding.db`；② 保留 shell 语法，边界放 OS 沙箱层，不采用 §10 的 typed argv。§13 代码图谱/LSP、§16 评测平台降为未排期。评审见 `.harness/registry/decisions/2026-09-15-se-runtime-kiss-review.md`，含 6 项待确认，确认后进入 PLAN。
+- [2026-09-15] [用户·软件工程智能体设计提案] 新增旁路 `SoftwareEngineeringRuntime`：先治理项目文档真相源，再实现 AGENTS/CLAUDE 分层指令发现、RepoSnapshot、revision-aware patch、Host typed command/Git capability、编码 Run 状态机与固定仓库评测；MVP 为 Sprint A+B+C，代码图谱/LSP、多 Agent/worktree 后置。设计见 `docs/design/2026-09-15-software-engineering-agent-runtime.md`；**范围已被上一条 KISS 评审收窄，以评审结论为准**，待确认 6 项边界后再进入 PLAN。
 
 - [2026-09-14] [用户·伙伴定位修订] 伙伴能力的核心可见纵向用例前移到自主探索 INVESTIGATE：基于 research_agent 执行内核，结合用户明确目标、实际处境和可追溯记忆，实际取证、判断并推进问题；结果回流 frontier 后仍由 SNN 决定继续/转向/等待。伙伴上下文需跨 chat 与后台共享，不能只改一段调查提示词；价值取舍、权限扩大与不可逆动作交还用户。评审见 `.harness/registry/decisions/2026-09-14-companion-investigator-boundary.md`，待确认后修订主设计。
 
@@ -59,6 +60,9 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 - [2026-09-07] [用户确认] 智能体自操作采用交错迭代：Goal Agenda 后插入类型化动作协议与 L0 应用内控制；主动消息 Outbox、设置变更提案在 Scheduler 与 Outcome 具备后再进入当前开发队列。详见 `docs/design/2026-09-07-agent-self-operation-control-plane-design.md`。
 
 ## 已知约束与坑
+
+- [2026-09-15] 新增 Agent 领域状态（如"编码 Run"）时不要新建独立 SQLite 账本：`sidecar/tlb_agent/core/chat_run_supervisor.py` 的 `chat_runs`/`chat_run_events` 已提供 `(run_id, seq)` 事件主键、断线重连、取消与重启 interrupted 语义；建第二套库会带来两套恢复语义、两套重连逻辑和 schema 漂移。 — 原软件工程智能体设计的 §12 `coding.db` 即此坑，已在 KISS 评审中否决。
+- [2026-09-15] 用"结构化 argv + 禁止 shell 解析"做命令边界会砍掉大量天生 shell 形态的开发命令（管道、`&&`、循环、重定向、环境变量前缀），导致工具轮数与 token 暴涨；且模型在 argv 形式上的表现弱于 shell 字符串。边界应放在"进程能写到哪"（OS 沙箱 / 进程组 / cwd），而非"命令长什么样"。 — 原设计 §10.2 的 typed command 方案已据此修正。
 
 - [2026-09-11] 源码运行时的自定义协议 URL 带 per-instance nonce 前缀（`trilobite-ui://localhost/<nonce>/`），UI `dist` 必须用相对 base（`vite build --base ./`）构建；直接复制 `pnpm --filter ui build` 的绝对 `/assets` 产物会丢掉 nonce → 403 白屏。 — 打包/晋升 UI 时必须走 `build_ui_dist` 或相对 base 构建。
 - [2026-09-11] 受管 UI 工具链在 Windows 用目录联接（`mklink /J`）回退，尚未在 Windows 实机验收；工具链 zip 归档对 pnpm 符号链接/junction 的保真也待验证。 — 本机为 macOS，Windows 分支只能静态审查。

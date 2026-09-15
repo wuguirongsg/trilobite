@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-15 15:49] DECISION 软件工程智能体运行时 KISS 评审：原设计把最终形态当第一版，收窄为单增量（指令发现 + hash 乐观并发写 + search 升级 + 命令边界）；否决 §12 独立 coding.db（复用 chat_runs 账本）与 §10 typed argv（保留 shell 语法、边界放 OS 层）；代码图谱/评测平台降未排期，6 项待确认 → decisions/2026-09-15-se-runtime-kiss-review.md
+
 [2026-09-15 15:22] DECISION 软件工程智能体采用旁路 SoftwareEngineeringRuntime：项目规则/RepoSnapshot 启动上下文、Host 受监督 patch/command/Git、编码状态机与固定评测分阶段落地；Proposed，未切 Sprint → ../../docs/design/2026-09-15-software-engineering-agent-runtime.md
 
 [2026-09-15 13:37] FIX 修复历史对话 projectId 泄露并恢复工作区元数据；补齐 DeepSeek Flash 与 OpenCode DeepSeek Flash 的思考深度选择及请求映射，前端 141 项、sidecar 37 项测试与生产构建通过
