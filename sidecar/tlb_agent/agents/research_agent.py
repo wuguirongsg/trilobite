@@ -47,6 +47,7 @@ from tlb_agent.context.project_instructions import (
     instruction_event,
     resolve_instruction_bundle,
 )
+from tlb_agent.context.repo_probe import format_repo_section, probe_repo, repo_event
 from tlb_agent.memory.tool_execution import ToolExecutionLedger
 from tlb_agent.skills_loader import (
     load_enabled_skill_prompts,
@@ -273,6 +274,13 @@ _LIGHT_TOOL_NAMES = frozenset({
     "shell_exec", "python_repl",
     "solve_with_z3", "start_z3_job", "check_job", "kill_job",
 })
+_CODE_VERIFY_GUIDANCE = """\
+【代码任务验证与诚实完成】
+- 修改代码后，优先运行与影响范围匹配的最小验证命令（可参考上方 suggested_verify，但仍需判断是否合适）。
+- 无法运行验证时，必须给出具体原因和未验证范围；不得笼统声称“测试通过”或“已完成”。
+- “工具返回成功”不等于“任务完成”：完成时说明改了什么、为什么、验证了什么、未验证什么。
+"""
+
 _TITLE_SYSTEM_PROMPT = """\
 你是 Trilobite 的对话标题生成器。
 根据用户和助手的对话内容，生成一个简短、具体、适合出现在历史列表里的中文标题。
@@ -2142,6 +2150,17 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
                 if section:
                     system_prompt = system_prompt + "\n\n" + section
                 yield _sse(instruction_event(instruction_bundle))
+            try:
+                probe = probe_repo(vault_path)
+            except Exception:  # noqa: BLE001 - probe must never break chat
+                probe = None
+            if probe is not None and (probe.vcs_kind == "git" or probe.manifests):
+                repo_section = format_repo_section(probe)
+                if repo_section:
+                    system_prompt = system_prompt + "\n\n" + repo_section
+                yield _sse(repo_event(probe))
+                if probe.candidate_commands:
+                    system_prompt = system_prompt + "\n\n" + _CODE_VERIFY_GUIDANCE
 
     mention_statuses = _collect_mention_statuses(req)
     from tlb_agent.memory.experience import AgentExperienceStore

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import os
 from pathlib import Path
 
 from langchain_core.tools import tool
@@ -58,6 +60,49 @@ def _is_text_name(name: str) -> bool:
     return ext in TEXT_EXTS
 
 
+def _sha256(raw: bytes) -> str:
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _normalize_hash(value: str) -> str:
+    return (value or "").strip().removeprefix("sha256:").lower()
+
+
+_PRUNE_DIRS = frozenset({
+    ".git", "node_modules", "target", ".venv", "venv", "dist", "build",
+    "__pycache__", ".mypy_cache", ".pytest_cache", ".next", ".turbo",
+    ".idea", ".vscode", ".gradle", ".tox",
+})
+
+
+def _gitignore_spec(vault: Path):
+    try:
+        import pathspec
+    except ImportError:
+        return None
+    gitignore = vault / ".gitignore"
+    if not gitignore.is_file():
+        return None
+    try:
+        lines = gitignore.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return None
+    try:
+        return pathspec.PathSpec.from_lines("gitignore", lines)
+    except (KeyError, ValueError):
+        return pathspec.PathSpec.from_lines("gitwildmatch", lines)
+
+
+def _ignored(spec, rel_dir: str, name: str) -> bool:
+    if spec is None:
+        return False
+    rel = name if rel_dir in (".", "") else f"{rel_dir.replace(os.sep, '/')}/{name}"
+    try:
+        return bool(spec.match_file(rel) or spec.match_file(rel + "/"))
+    except Exception:
+        return False
+
+
 @tool
 def list_dir(path: str = "") -> str:
     """列出 Vault 一层文件和目录（不递归）。
@@ -111,6 +156,7 @@ def read_file(
         if size > MAX_TEXT_BYTES:
             return "too large：请改用 read_pdf / read_word 等文档工具或缩小范围"
         raw = target.read_bytes()
+        digest = _sha256(raw)
         try:
             text = raw.decode("utf-8")
         except UnicodeDecodeError:
@@ -119,7 +165,7 @@ def read_file(
             return "not utf-8：请改用 read_pdf / read_word 等文档工具"
         if outline_only:
             if _is_text_name(target.name) and target.suffix.lower() in {".md", ".markdown"}:
-                return format_read_result(
+                outline_result = format_read_result(
                     {
                         "content": "",
                         "offset": 0,
@@ -130,10 +176,12 @@ def read_file(
                     },
                     outline=build_outline(text),
                 )
+                return f"{outline_result}\ncontent_hash=sha256:{digest}"
             return "无大纲"
         if limit > MAX_READ_LIMIT:
             return f"limit exceeds max {MAX_READ_LIMIT}"
-        return format_read_result(slice_text(text, offset, limit))
+        body = format_read_result(slice_text(text, offset, limit))
+        return f"{body}\ncontent_hash=sha256:{digest}"
     except ValueError as e:
         return str(e)
     except Exception as e:
@@ -141,44 +189,76 @@ def read_file(
 
 
 @tool
-def search_files(query: str, folder: str = "", case_sensitive: bool = False) -> str:
-    """在 Vault 文本文件中做关键词搜索（不限 .md），返回路径、行号和前后各 1 行。"""
+def search_files(
+    query: str,
+    folder: str = "",
+    case_sensitive: bool = False,
+    regex: bool = False,
+    glob: str = "",
+    limit: int = 50,
+) -> str:
+    """在 Vault 文本文件中搜索（遵守 .gitignore），返回 `路径:行号: 文本`。
+
+    query: 关键词或正则（regex=True 时）
+    folder: 相对 Vault 根的起始目录
+    regex: 按正则解释 query（默认按字面量）
+    glob: 文件名/相对路径 glob 过滤，如 "*.py"
+    limit: 最多返回条数（默认 50，上限 200）
+    """
     try:
-        import re
+        import fnmatch
+        import re as _re
 
         vault = _vault()
         base = _safe(folder) if folder else vault
         if not base.exists() or not base.is_dir():
             return "not found"
-        flags = 0 if case_sensitive else re.IGNORECASE
-        pattern = re.compile(re.escape(query), flags)
+        flags = 0 if case_sensitive else _re.IGNORECASE
+        try:
+            pattern = _re.compile(query if regex else _re.escape(query), flags)
+        except _re.error as exc:
+            return f"正则无效: {exc}"
+
+        spec = _gitignore_spec(vault)
+        limit = max(1, min(limit, 200))
+        max_scan = 20000
         results: list[str] = []
-        for path in sorted(base.rglob("*")):
-            if not path.is_file() or not _is_text_name(path.name):
-                continue
-            if path.stat().st_size > MAX_TEXT_BYTES:
-                continue
-            try:
-                lines = path.read_text(encoding="utf-8").splitlines()
-            except Exception:
-                continue
-            for i, line in enumerate(lines):
-                if pattern.search(line):
-                    rel = path.relative_to(vault).as_posix()
-                    ctx_start = max(0, i - 1)
-                    ctx_end = min(len(lines), i + 2)
-                    ctx = "\n".join(
-                        f"  {'>' if j == i else ' '} L{j+1}: {lines[j]}"
-                        for j in range(ctx_start, ctx_end)
-                    )
-                    results.append(f"[{rel}]\n{ctx}")
-                    if len(results) >= 50:
-                        break
-            if len(results) >= 50:
+        scanned = 0
+        for dirpath, dirnames, filenames in os.walk(base):
+            rel_dir = os.path.relpath(dirpath, vault)
+            dirnames[:] = sorted(
+                d for d in dirnames
+                if d not in _PRUNE_DIRS and not _ignored(spec, rel_dir, d)
+            )
+            for name in sorted(filenames):
+                if _ignored(spec, rel_dir, name) or not _is_text_name(name):
+                    continue
+                rel_posix = (name if rel_dir == "." else f"{rel_dir.replace(os.sep, '/')}/{name}")
+                if glob and not (fnmatch.fnmatch(name, glob) or fnmatch.fnmatch(rel_posix, glob)):
+                    continue
+                path = Path(dirpath) / name
+                try:
+                    if not path.is_file() or path.stat().st_size > MAX_TEXT_BYTES:
+                        continue
+                    lines = path.read_text(encoding="utf-8").splitlines()
+                except Exception:
+                    continue
+                scanned += 1
+                for i, line in enumerate(lines):
+                    if pattern.search(line):
+                        results.append(f"{rel_posix}:{i + 1}: {line.strip()[:300]}")
+                        if len(results) >= limit:
+                            break
+                if len(results) >= limit or scanned >= max_scan:
+                    break
+            if len(results) >= limit or scanned >= max_scan:
                 break
         if not results:
-            return f"没有找到包含「{query}」的文件。"
-        return f"搜索「{query}」，共找到 {len(results)} 处匹配：\n\n" + "\n\n".join(results)
+            return f"没有找到匹配「{query}」的内容。"
+        header = f"搜索「{query}」，返回 {len(results)} 条"
+        if len(results) >= limit:
+            header += "（已达上限，可能被截断）"
+        return header + "：\n" + "\n".join(results)
     except ValueError as e:
         return str(e)
     except Exception as e:
@@ -186,12 +266,22 @@ def search_files(query: str, folder: str = "", case_sensitive: bool = False) -> 
 
 
 @tool
-def write_file(path: str, content: str) -> str:
+def write_file(path: str, content: str, expected_hash: str = "") -> str:
     """新建或整文件覆盖 Vault 文本文件。缺失父目录会一并创建。
 
     path: 相对 Vault 根。content: UTF-8 文本。不做 git / 索引。
+    expected_hash: 覆盖已有文件时可选传入 read_file 返回的 content_hash；不一致则拒绝（stale_revision）。
     """
     try:
+        if expected_hash:
+            target = _safe(path)
+            if target.exists() and target.is_file():
+                current = _sha256(target.read_bytes())
+                if _normalize_hash(expected_hash) != current:
+                    return (
+                        f"stale_revision: 文件已被修改（当前 content_hash=sha256:{current}）。"
+                        "请重新 read_file 后重试。"
+                    )
         saved = host_client.write_workspace_file(path=path, content=content)
         created = bool(saved.get("created"))
         return (
@@ -214,16 +304,25 @@ def edit_file(
     replace_all: bool = False,
     anchor: str = "",
     position: str = "after",
+    expected_hash: str = "",
 ) -> str:
     """编辑已存在的 Vault 文本文件。mode=replace|append|str_replace|insert。
 
     文件不存在时不要改用本工具创建，改用 write_file。
+    expected_hash: read_file 返回的 content_hash；传入后与当前文件不一致则拒绝（stale_revision）。
     """
     try:
         target = _safe(path)
         if not target.exists() or not target.is_file():
             return "文件不存在，请用 write_file 创建"
-        old = target.read_text(encoding="utf-8")
+        raw = target.read_bytes()
+        current_hash = _sha256(raw)
+        if expected_hash and _normalize_hash(expected_hash) != current_hash:
+            return (
+                f"stale_revision: 文件已在读取后被修改（当前 content_hash=sha256:{current_hash}）。"
+                "请重新 read_file 获取最新内容后再编辑。"
+            )
+        old = raw.decode("utf-8")
         if mode not in {"replace", "append", "str_replace", "insert"}:
             return f"未知 mode: {mode}（支持 replace|append|str_replace|insert）"
         hint = None

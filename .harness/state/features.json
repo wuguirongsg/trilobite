@@ -665,42 +665,42 @@
       "description": "只读 git 探测（toplevel/branch/HEAD/status）+ manifest 检测 + 建议验证命令（标注来源）；广播 repo_status；UI Repo 状态块",
       "acceptance": "代码项目对话能说明所在 repo、分支、HEAD、未提交改动数与建议验证命令及来源；非 git 仓库 vcs.kind=none 不报错；git 缺失降级；不自动执行建议命令",
       "depends_on": ["feat-code-project-instructions"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-code-read-revision",
       "description": "read_file 返回整文件 content_hash(sha256)",
       "acceptance": "read_file 输出包含 content_hash 且同一文件多次读取一致；分片读取的 hash 基于整文件；文件变化后 hash 变化",
       "depends_on": ["feat-code-repo-probe"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-code-edit-expected-hash",
       "description": "edit_file/write_file 接受可选 expected_hash；不匹配返回 stale_revision 且不写入；保留 old_string→new_string，不引入 patch 格式",
       "acceptance": "读取后外部修改文件再 edit_file 指定旧 hash → 返回 stale_revision 且文件未被覆盖；不传 expected_hash 行为不变；stale overwrite rate = 0",
       "depends_on": ["feat-code-read-revision"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-code-search-upgrade",
       "description": "search_files 升级：.gitignore 语义 + regex + glob + 行号 + 遍历剪枝 + 结果/字节上限",
       "acceptance": "支持 regex 与 glob；遵守 .gitignore 且不遍历 node_modules/.git/target/.venv（含 scandir 断言）；返回 path:line；结果与耗时受上限约束",
       "depends_on": ["feat-code-repo-probe"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-code-command-hardening",
       "description": "shell_exec 改 Popen + start_new_session：超时/取消 killpg 整个进程组 + 输出上限；保留 blocklist 与 vault cwd；如实声明未沙箱化",
       "acceptance": "超时后无残留子进程（含子 shell）；Run 取消能终止命令；输出超限被截断；UI/日志不出现已沙箱/已隔离表述",
       "depends_on": [],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-code-verify-prompt",
       "description": "代码任务上下文加入修改后验证与诚实完成规则",
       "acceptance": "无法验证时输出包含具体原因与未验证范围；不出现虚假已完成/测试通过；优先使用探测到的验证命令",
       "depends_on": ["feat-code-read-revision"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-code-bootstrap-verify",

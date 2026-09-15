@@ -12,6 +12,10 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
+import os
+import signal
 import subprocess
 from pathlib import Path
 from threading import Thread
@@ -57,37 +61,74 @@ _SHELL_BLOCKLIST = [
     "reboot",
 ]
 
+MAX_SHELL_OUTPUT = 200_000
+
+
+def _kill_process_group(pid: int, sig: int) -> None:
+    try:
+        pgid = os.getpgid(pid)
+    except OSError:
+        pgid = pid
+    with contextlib.suppress(OSError):
+        os.killpg(pgid, sig)
+
+
+async def _terminate_process_group(proc) -> None:
+    """Terminate the whole process group so child shells do not survive."""
+    _kill_process_group(proc.pid, signal.SIGTERM)
+    try:
+        await asyncio.wait_for(proc.wait(), timeout=1.0)
+        return
+    except (asyncio.TimeoutError, ProcessLookupError):
+        pass
+    _kill_process_group(proc.pid, signal.SIGKILL)
+    with contextlib.suppress(Exception):
+        await proc.wait()
+
+
+def _truncate_output(text: str) -> str:
+    if len(text) <= MAX_SHELL_OUTPUT:
+        return text
+    return text[:MAX_SHELL_OUTPUT] + f"\n…[输出已截断，共 {len(text)} 字符]"
+
 
 @tool
-def shell_exec(command: str) -> str:
-    """在 vault 目录内执行 shell 命令（沙箱：仅限 vault 目录，30s 超时，禁用高危命令）。
+async def shell_exec(command: str) -> str:
+    """在 vault 目录内执行 shell 命令。
+
+    边界说明：**未沙箱化**。仅做 cwd 限定（vault 根）、高危模式拦截、30s 超时后终止
+    整个进程组；命令仍可能读取父目录、写工作区外路径或联网，未做 OS 级隔离。
 
     command: 要执行的 shell 命令（工作目录自动设为 vault 根目录）
     """
     cmd_lower = command.lower()
     for blocked in _SHELL_BLOCKLIST:
         if blocked in cmd_lower:
-            return f"命令被沙箱拦截：包含禁用模式 '{blocked}'"
+            return f"命令被安全策略拦截：包含禁用模式 '{blocked}'"
     try:
         vault = _vault_path()
-        result = subprocess.run(
-            command,
-            shell=True,  # noqa: S602
-            cwd=str(vault),
-            capture_output=True,
-            text=True,
-            timeout=30,
-        )
-        output = result.stdout or ""
-        if result.stderr:
-            output += f"\n[stderr]: {result.stderr}"
-        return output.strip() or "(无输出)"
-    except subprocess.TimeoutExpired:
-        return "命令执行超时（30s）"
     except ValueError as e:
         return str(e)
+    try:
+        proc = await asyncio.create_subprocess_shell(
+            command,
+            cwd=str(vault),
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
+            start_new_session=True,
+        )
     except Exception as e:
         return f"执行错误: {e}"
+    try:
+        out, _ = await asyncio.wait_for(proc.communicate(), timeout=30)
+    except asyncio.TimeoutError:
+        await _terminate_process_group(proc)
+        return "命令执行超时（30s，已终止整个进程组）"
+    except asyncio.CancelledError:
+        await _terminate_process_group(proc)
+        raise
+    output = (out or b"").decode("utf-8", errors="replace")
+    return _truncate_output(output).strip() or "(无输出)"
 
 
 # ── python_repl ─────────────────────────────────────────────────────────────
@@ -223,7 +264,7 @@ def shell_exec_global(command: str, cwd: str = "") -> str:
     cmd_lower = command.lower()
     for blocked in _SHELL_BLOCKLIST:
         if blocked in cmd_lower:
-            return f"命令被沙箱拦截：包含禁用模式 '{blocked}'"
+            return f"命令被安全策略拦截：包含禁用模式 '{blocked}'"
     work_dir = cwd if cwd else tempfile.gettempdir()
     try:
         result = subprocess.run(

@@ -1,4 +1,4 @@
-import { Brain, Check, CheckCircle2, ChevronDown, ChevronUp, Copy, FileText, Globe } from "lucide-react";
+import { Brain, Check, CheckCircle2, ChevronDown, ChevronUp, Copy, FileText, GitBranch, Globe } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { useLocale, useT } from "../../i18n";
@@ -9,7 +9,7 @@ import { PlanCard, PlanChecklist } from "./PlanCard";
 import { ToolCallBlock, ToolCallGroup } from "./ToolCallBlock";
 import { DeepAnalysisCard } from "./DeepAnalysisCard";
 import { shouldRenderToolBlock, thoughtPreview } from "./streamBlocks";
-import type { Message, ProjectInstructions, StreamBlock, ToolCall, WorldGrounding } from "./types";
+import type { Message, ProjectInstructions, RepoStatus, StreamBlock, ToolCall, WorldGrounding } from "./types";
 
 function tryParsePlanId(output: string): string | null {
   try {
@@ -251,6 +251,51 @@ function ProjectInstructionsBlock({ instructions }: { instructions: ProjectInstr
   );
 }
 
+function RepoStatusBlock({ status }: { status: RepoStatus }) {
+  const [open, setOpen] = useState(false);
+  const { vcs } = status;
+  const isGit = vcs.kind === "git";
+  const summary: string[] = [];
+  if (isGit) {
+    summary.push(vcs.branch || "unknown");
+    if (vcs.head) summary.push(vcs.head.slice(0, 8));
+    summary.push(`${vcs.dirty} 项未提交`);
+  }
+  if (status.candidateCommands.length) summary.push(`${status.candidateCommands.length} 条建议命令`);
+  return (
+    <div className="w-full rounded-lg border border-outline-variant/30 bg-surface text-on-surface-variant overflow-hidden font-mono text-xs shadow-sm">
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        className="w-full flex items-center justify-between px-3 py-1.5 text-[10px] font-semibold tracking-wider hover:bg-surface-container/60 transition-colors text-secondary cursor-pointer select-none"
+      >
+        <div className="flex items-center gap-1.5">
+          <GitBranch size={12} className="shrink-0" />
+          <span>代码仓库</span>
+          <span className="text-on-surface-variant/70 font-normal">{summary.join(" · ")}</span>
+        </div>
+        {open ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+      </button>
+      {open && (
+        <ul className="px-3 pb-2 pt-1.5 space-y-1 border-t border-outline-variant/20 text-[11px] leading-relaxed">
+          <li className="truncate text-on-surface/85" title={status.repoRoot}>repo: {status.repoRoot}</li>
+          {isGit && vcs.dirtyPaths.length > 0 && (
+            <li className="text-on-surface/85 whitespace-pre-wrap">dirty: {vcs.dirtyPaths.join(", ")}</li>
+          )}
+          {status.manifests.length > 0 && (
+            <li className="text-on-surface/85">manifests: {status.manifests.join(", ")}</li>
+          )}
+          {status.candidateCommands.map((candidate, index) => (
+            <li key={`${candidate.command}-${index}`} className="text-on-surface/85">
+              {candidate.command} <span className="text-on-surface-variant/60">({candidate.source})</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function isRegularVisibleTool(
   blocks: StreamBlock[],
   index: number,
@@ -339,6 +384,8 @@ export function MessageBubble({ msg }: { msg: Message }) {
   const hasThought = !isUser && !isPlan && Boolean(msg.thought?.trim());
   const hasWorldGrounding = !isUser && !isPlan && Boolean(msg.worldGrounding) && !msg.worldGrounding?.silent;
   const hasProjectInstructions = !isUser && !isPlan && Boolean(msg.projectInstructions?.sources.length);
+  const hasRepoStatus = !isUser && !isPlan && Boolean(msg.repoStatus)
+    && (msg.repoStatus!.vcs.kind === "git" || msg.repoStatus!.manifests.length > 0);
   const hasReflection = !isUser && !isPlan && Boolean(msg.reflection?.trim());
   const inferenceFellBack = Boolean(
     msg.inference
@@ -386,6 +433,9 @@ export function MessageBubble({ msg }: { msg: Message }) {
         )}
         {hasProjectInstructions && (
           <ProjectInstructionsBlock instructions={msg.projectInstructions!} />
+        )}
+        {hasRepoStatus && (
+          <RepoStatusBlock status={msg.repoStatus!} />
         )}
         {renderTimelineBlocks(msg.blocks, msg.streaming, hasDeepAnalysis)}
         <MessageMetaBar msg={msg} align="start" />
@@ -462,6 +512,10 @@ export function MessageBubble({ msg }: { msg: Message }) {
 
       {hasProjectInstructions && (
         <ProjectInstructionsBlock instructions={msg.projectInstructions!} />
+      )}
+
+      {hasRepoStatus && (
+        <RepoStatusBlock status={msg.repoStatus!} />
       )}
 
       {hasReflection && (

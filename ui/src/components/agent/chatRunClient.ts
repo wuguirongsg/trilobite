@@ -244,6 +244,30 @@ async function applyRunEvent(
         sources,
       },
     }));
+  } else if (type === "repo_status") {
+    const vcs = (evt.vcs as Record<string, unknown>) ?? {};
+    patchTarget(conversationId, targetMessageId, (last) => ({
+      ...last,
+      repoStatus: {
+        repoRoot: String(evt.repoRoot ?? ""),
+        vcs: {
+          kind: String(vcs.kind ?? "none"),
+          branch: String(vcs.branch ?? ""),
+          head: String(vcs.head ?? ""),
+          dirty: Number(vcs.dirty ?? 0),
+          dirtyPaths: Array.isArray(vcs.dirtyPaths) ? vcs.dirtyPaths.map((p) => String(p)) : [],
+        },
+        manifests: Array.isArray(evt.manifests) ? evt.manifests.map((m) => String(m)) : [],
+        candidateCommands: Array.isArray(evt.candidateCommands)
+          ? (evt.candidateCommands as Array<Record<string, unknown>>).map((c) => ({
+              kind: String(c.kind ?? ""),
+              command: String(c.command ?? ""),
+              source: String(c.source ?? ""),
+            }))
+          : [],
+        warnings: Array.isArray(evt.warnings) ? evt.warnings.map((w) => String(w)) : [],
+      },
+    }));
   } else if (type === "tool_start") {
     patchTarget(conversationId, targetMessageId, (last) =>
       patchMessageBlocks(last, applyToolStart(last.blocks, {

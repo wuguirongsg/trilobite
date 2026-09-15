@@ -146,6 +146,26 @@ export interface ProjectInstructions {
   sources: ProjectInstructionSource[];
 }
 
+export interface RepoCandidateCommand {
+  kind: string;
+  command: string;
+  source: string;
+}
+
+export interface RepoStatus {
+  repoRoot: string;
+  vcs: {
+    kind: string;
+    branch: string;
+    head: string;
+    dirty: number;
+    dirtyPaths: string[];
+  };
+  manifests: string[];
+  candidateCommands: RepoCandidateCommand[];
+  warnings: string[];
+}
+
 export interface Message {
   role: "user" | "assistant" | "plan";
   messageId?: string;
@@ -165,6 +185,7 @@ export interface Message {
   inference?: import("../../lib/sidecar").InferenceConfigEvent;
   worldGrounding?: WorldGrounding;
   projectInstructions?: ProjectInstructions;
+  repoStatus?: RepoStatus;
 }
 
 export interface AuthRequest {

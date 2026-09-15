@@ -1,5 +1,6 @@
 from tlb_agent.core import host_client
 from tlb_agent.tools import files as files_mod
+import hashlib
 
 
 def _vault(tmp_path, monkeypatch):
@@ -120,3 +121,89 @@ def test_edit_file_str_replace(tmp_path, monkeypatch):
     })
     assert saved["content"] == "aaa ccc aaa"
     assert "updated=true" in out
+
+
+def test_read_file_includes_content_hash(tmp_path, monkeypatch):
+    root = _vault(tmp_path, monkeypatch)
+    (root / "a.md").write_text("hello", encoding="utf-8")
+    digest = hashlib.sha256(b"hello").hexdigest()
+    out = files_mod.read_file.invoke({"path": "a.md"})
+    assert f"content_hash=sha256:{digest}" in out
+
+
+def test_edit_file_rejects_stale_expected_hash(tmp_path, monkeypatch):
+    root = _vault(tmp_path, monkeypatch)
+    (root / "a.md").write_text("hello", encoding="utf-8")
+    called = {"n": 0}
+
+    def boom(**_kw):
+        called["n"] += 1
+        raise AssertionError("host must not be called on stale revision")
+
+    monkeypatch.setattr(files_mod.host_client, "write_workspace_file", boom)
+    out = files_mod.edit_file.invoke({
+        "path": "a.md",
+        "mode": "str_replace",
+        "old_str": "hello",
+        "new_str": "hi",
+        "expected_hash": "deadbeef",
+    })
+    assert "stale_revision" in out
+    assert called["n"] == 0
+
+
+def test_edit_file_accepts_matching_expected_hash(tmp_path, monkeypatch):
+    root = _vault(tmp_path, monkeypatch)
+    (root / "a.md").write_text("hello", encoding="utf-8")
+    digest = hashlib.sha256(b"hello").hexdigest()
+    monkeypatch.setattr(
+        files_mod.host_client,
+        "write_workspace_file",
+        lambda **kw: {"path": kw["path"], "created": False, "bytes": len(kw["content"])},
+    )
+    out = files_mod.edit_file.invoke({
+        "path": "a.md",
+        "mode": "str_replace",
+        "old_str": "hello",
+        "new_str": "hi",
+        "expected_hash": f"sha256:{digest}",
+    })
+    assert "updated=true" in out
+
+
+def test_write_file_rejects_stale_expected_hash(tmp_path, monkeypatch):
+    root = _vault(tmp_path, monkeypatch)
+    (root / "a.md").write_text("hello", encoding="utf-8")
+    called = {"n": 0}
+
+    def boom(**_kw):
+        called["n"] += 1
+        raise AssertionError("host must not be called on stale revision")
+
+    monkeypatch.setattr(files_mod.host_client, "write_workspace_file", boom)
+    out = files_mod.write_file.invoke({"path": "a.md", "content": "x", "expected_hash": "deadbeef"})
+    assert "stale_revision" in out
+    assert called["n"] == 0
+
+
+def test_search_files_prunes_and_honors_gitignore(tmp_path, monkeypatch):
+    root = _vault(tmp_path, monkeypatch)
+    (root / ".gitignore").write_text("ignored/\n", encoding="utf-8")
+    (root / "node_modules").mkdir()
+    (root / "node_modules" / "x.js").write_text("findme", encoding="utf-8")
+    (root / "ignored").mkdir()
+    (root / "ignored" / "y.md").write_text("findme", encoding="utf-8")
+    (root / "keep.md").write_text("findme here", encoding="utf-8")
+    out = files_mod.search_files.invoke({"query": "findme"})
+    assert "keep.md" in out
+    assert "node_modules" not in out
+    assert "ignored/" not in out
+
+
+def test_search_files_regex_and_glob(tmp_path, monkeypatch):
+    root = _vault(tmp_path, monkeypatch)
+    (root / "a.py").write_text("value = 123\n", encoding="utf-8")
+    (root / "b.md").write_text("value = 123\n", encoding="utf-8")
+    out = files_mod.search_files.invoke({"query": r"value = \d+", "regex": True, "glob": "*.py"})
+    assert "a.py" in out
+    assert "b.md" not in out
