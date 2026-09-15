@@ -2,23 +2,21 @@
 
 > 由 HARNESS_SETUP 初始化时填写。阶段切换时人工更新。
 
-**阶段**：Chat 并行运行 · 跨 conversation 并行与可重连后台运行（Slice A+B）
-**目标**：不同 conversation 可并行执行，同一 conversation 同一时刻只允许一个活动回合；每个运行有独立 run_id、状态、事件序列、取消句柄与授权请求。首版不支持同一 conversation 内多个回答同时生成。交付 Slice A（进程内可用并行：前端 per-conversation run map、应用级 ChatRunClient、独立授权队列、Host 历史原子写、sidecar 准入）+ Slice B（可重连后台运行：ChatRunSupervisor、SQLite run/event 账本、可重放 SSE API、重启 interrupted 语义）。
-**完成标准**：features.json 中本阶段条目 passes = true（feat-chat-parallel-slice-b-verify 收口）
+**阶段**：可观测性与统一日志（Observability & Unified Logging）
+**目标**：让 Host/Python/UI 三层日志以统一 JSONL 契约落盘到 `<数据根>/logs/`，带跨层关联 id 与统一脱敏；提供只读查询 API 与 `read_logs` Agent 工具，并把 error/fatal 日志有界、去重地接入自主事件，支撑人工排查与智能体自我诊断。
+**完成标准**：features.json 中本阶段条目 passes = true（feat-logging-verify 收口）
 **默认 Session 阶段**：BUILD
 **当前版本**：v0.1.0（Runtime Foundation + Note 域退场，见 `docs/releases/v0.1.0.md`）
-**规格/决策**：`.harness/registry/decisions/2026-09-14-multi-conversation-parallel-runs.md`
-**计划（Slice A+B，11 项）**：
-- A0 身份：`feat-chat-message-identity`
-- A1-A3 前端：`feat-chat-conversation-store`、`feat-chat-run-client`、`feat-chat-auth-attention-queue`
-- A4-A5 后端/宿主：`feat-chat-admission-control`、`feat-conv-history-atomic-write`
-- A 收口：`feat-chat-parallel-slice-a-verify`
-- B 运行账本：`feat-chat-run-supervisor`、`feat-chat-run-events-api`
-- B 重连 UI：`feat-chat-run-reconnect-ui`
-- B 收口：`feat-chat-parallel-slice-b-verify`
-**后续（不在本轮）**：Slice C 共享资源并发安全（工作区写冲突、JSON store 并发、Provider 限流诊断）记入 backlog「待评估」，另立迭代。
-**分支**：`feat/chat-parallel-runs`
-**上一阶段**：OrganismCore V1 · 可见的 SNN 自驱探索（**暂停**：Slice A+C 已完成，`feat-organism-restart-recovery`、`feat-organism-participation-verification`、`feat-organism-mvp-verify` 仍 passes=false，待恢复）；Phase 5 · 自主事件存储与观察详情（5 项已通过）；Phase 4 · 发布运行时（`feat-release-bundle-verify`、`feat-runtime-node-windows` 阻塞于外部环境，暂停）
+**规格/决策**：`.harness/registry/sessions/2026-09-15-1102.md`（PLAN）；实现前补 DESIGN 决策文档
+**计划（8 项）**：
+- 契约：`feat-log-schema-paths`
+- 落盘：`feat-host-logging`、`feat-sidecar-logging`、`feat-ui-logging`
+- 关联：`feat-log-correlation`
+- 读取：`feat-log-reader-api`
+- 自主：`feat-log-error-sensor`
+- 收口：`feat-logging-verify`
+**分支**：`feat/observability-logging`
+**上一阶段**：Chat 并行运行 Slice A+B（11 项通过，2026-09-15；Slice C 记入 backlog）；OrganismCore V1 暂停；Phase 4 两项阻塞于外部环境
 
 ---
 
@@ -38,3 +36,4 @@
 | Phase 5 · 自主事件存储与观察详情（Autonomy Event Store） | 2026-09-11 | 事件迁入 SQLite（`events.db`）、保留策略、游标分页 API、全屏观察详情页、`consult_world` 时间范围查询（5 项全部通过） |
 | OrganismCore V1 · 可见的 SNN 自驱探索（MVP） | — | **暂停**：Slice A+C 完成（协议/存储/实验室/服务/API/UI/学习/发现）；剩 restart-recovery / participation-verification / mvp-verify 未完成，待恢复 |
 | Chat 并行运行 · 跨 conversation 并行与可重连后台运行（Slice A+B） | 2026-09-15 | **完成**：11 项全部通过（stable id / per-conversation store + 应用级 chatRunClient / 授权队列 / sidecar 准入 / Host 历史原子写 / ChatRunSupervisor + SQLite 账本 / 可重放 events API / 断线重连与 interrupted UI）；Slice C 记入 backlog 待评估 |
+| 可观测性与统一日志（Observability & Unified Logging） | — | 进行中：三层 JSONL 落盘、跨层关联、只读查询 API 与 Agent `read_logs` 工具、error 日志传感器（8 项） |

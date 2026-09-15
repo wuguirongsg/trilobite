@@ -41,6 +41,7 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 已规划
 
+- [2026-09-15] [用户确认·可观测性 Sprint] 统一日志与可观测性：Host/Python/UI 三层以统一 JSONL 契约落盘到 `<数据根>/logs/`，跨层关联 id（session/run/conversation/project/generation）与统一脱敏；提供只读查询 API 与 Agent `read_logs` 工具；error/fatal 日志有界去重接入自主事件。共 8 项（`feat-log-*`），分支 `feat/observability-logging`。
 - [2026-09-14] [用户确认·Chat 并行运行 Sprint] 不同 conversation 可并行执行、同一 conversation 单活动回合；新建独立 Sprint 交付 Slice A（进程内并行：per-conversation store、应用级 ChatRunClient、独立授权队列、Host 历史原子写、sidecar 准入）+ Slice B（可重连后台运行：ChatRunSupervisor + SQLite 事件账本、可重放 SSE API、重启 interrupted 语义），共 11 项。**Slice C**（工作区写冲突、JSON store 并发、Provider 限流诊断）延后待评估。详见 `.harness/registry/decisions/2026-09-14-multi-conversation-parallel-runs.md`。
 - [2026-09-14] [待评估·Slice C] 共享资源并发安全：工作区路径锁或 expected_hash/revision 冲突检测、JSON/JSONL 全局 store 进程级共享锁、Provider 速率限制/退避/诊断 UI。 — 依赖 Slice A+B 的 run_id 审计与 supervisor。
 - [2026-09-11] [用户确认·Phase 5] 自主事件迁入 sidecar 自有 SQLite（`<数据根>/trilobite-autonomy/events.db`），保留 `min(2 年, 10 万条)`；新增游标分页的观察详情全屏页（仅自主面板入口）；`consult_world` 支持按 `days` 查询历史观察。详见 `docs/design/2026-09-11-autonomy-event-store.md`。

@@ -1,8 +1,8 @@
 {
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
   "_project": "Trilobite",
-  "_sprint": "Chat 并行运行 · 跨 conversation 并行与可重连后台运行（Slice A+B）",
-  "_updated": "2026-09-14",
+  "_sprint": "可观测性与统一日志（Observability & Unified Logging）",
+  "_updated": "2026-09-15",
   "features": [
     {
       "id": "feat-workspace-fs",
@@ -589,6 +589,62 @@
       "acceptance": "重连不重不漏；重启后不自动重放可能有副作用的回合；已产生事件与 run_id 审计保留可查",
       "depends_on": ["feat-chat-run-reconnect-ui"],
       "passes": true
+    },
+    {
+      "id": "feat-log-schema-paths",
+      "description": "统一日志契约：<数据根>/logs/{host,sidecar,ui} 目录、JSONL schema（ts/level/source/logger/message 及 session/run/conversation/project/generation 关联字段）、轮转大小与保留上限、敏感信息脱敏规则",
+      "acceptance": "三层写入同一 schema 的 JSONL；单文件按大小轮转且总量有上限；API key/token/密码等不落盘；schema 带版本字段",
+      "depends_on": [],
+      "passes": false
+    },
+    {
+      "id": "feat-host-logging",
+      "description": "Rust 安装 tracing-subscriber，Host 日志以 JSONL 落盘（并保留 stderr 人读输出）；启动记录版本、运行模式、generation、数据根",
+      "acceptance": "启动后 host 日志目录出现 JSONL；tracing info/warn/error 均落盘；不再出现日志被丢弃；写失败降级 stderr 不影响启动",
+      "depends_on": ["feat-log-schema-paths"],
+      "passes": false
+    },
+    {
+      "id": "feat-sidecar-logging",
+      "description": "Python logging 以 JSONL FileHandler 落盘并捕获 uvicorn 日志；Rust spawn sidecar 时把 stdout/stderr 重定向到同一日志文件作为兜底",
+      "acceptance": "sidecar 日志目录出现 JSONL；uvicorn 启动/访问/错误在文件中；Python 初始化前崩溃仍有 stderr 兜底文件；轮转生效",
+      "depends_on": ["feat-log-schema-paths"],
+      "passes": false
+    },
+    {
+      "id": "feat-ui-logging",
+      "description": "UI logger shim 接管 console.* 并批量转发到 Host command 落盘；防递归、限频、异常不阻断 UI",
+      "acceptance": "UI 关键 console 输出出现在 ui 日志；转发失败不影响功能；无无限递归；批量且有限频",
+      "depends_on": ["feat-log-schema-paths", "feat-host-logging"],
+      "passes": false
+    },
+    {
+      "id": "feat-log-correlation",
+      "description": "跨层关联 id：session_id/run_id/conversation_id/project_id/generation_id 在 UI→Host→sidecar 透传并写入日志行",
+      "acceptance": "同一次 chat run 的 UI/host/sidecar 日志可用 run_id 关联；无关联时字段为空而不是报错；关联不泄露凭据",
+      "depends_on": ["feat-host-logging", "feat-sidecar-logging", "feat-ui-logging"],
+      "passes": false
+    },
+    {
+      "id": "feat-log-reader-api",
+      "description": "Host 只读日志查询 API（source/level/since/pattern/limit、keyset 分页）与 Agent read_logs 工具，按需读取不加载全量",
+      "acceptance": "可按条件筛选并分页不重不漏；limit 上限受控；只读、无副作用；工具结果标注数据源与时间范围",
+      "depends_on": ["feat-host-logging", "feat-sidecar-logging", "feat-log-schema-paths"],
+      "passes": false
+    },
+    {
+      "id": "feat-log-error-sensor",
+      "description": "error/fatal 日志（有界、去重）接入自主事件，形成情境观察/议程候选；不产生外部副作用",
+      "acceptance": "重复错误只形成一个议程项；日志噪声不刷屏；不触发写操作；可解释来源（文件/logger/摘要）",
+      "depends_on": ["feat-sidecar-logging", "feat-host-logging"],
+      "passes": false
+    },
+    {
+      "id": "feat-logging-verify",
+      "description": "日志能力验收：三层落盘、崩溃前日志保留、跨层关联、Agent 可读、敏感信息不落盘",
+      "acceptance": "杀进程崩溃场景有日志可查；run_id 可跨三层追踪；read_logs 可定位一次失败；扫描日志确认无 API key/token",
+      "depends_on": ["feat-log-schema-paths", "feat-host-logging", "feat-sidecar-logging", "feat-ui-logging", "feat-log-correlation", "feat-log-reader-api", "feat-log-error-sensor"],
+      "passes": false
     }
   ]
 }
