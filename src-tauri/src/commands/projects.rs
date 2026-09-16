@@ -168,6 +168,11 @@ pub struct ProjectTask {
     pub checklist: Vec<ChecklistItem>,
     pub links: Vec<TaskLink>,
     pub req_id: Option<String>,
+    // Completion contract (process model increment 1)
+    pub evidence_kind: String,
+    pub completion: String,
+    /// 证据引用：与写入侧 `EvidenceRef` 同构，保证 round-trip 不丢字段。
+    pub evidence_refs: Vec<EvidenceRef>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -487,6 +492,9 @@ pub struct UpdateTaskInput {
     pub plan_run_id: Option<Option<String>>,
     pub checklist: Option<Vec<ChecklistItem>>,
     pub links: Option<Vec<TaskLink>>,
+    /// 可选：更新证据档（programmatic | semantic | manual）。非法值被拒。
+    #[serde(default)]
+    pub evidence_kind: Option<String>,
 }
 
 // ── Paths / connection ───────────────────────────────────────────────────────
@@ -1588,13 +1596,15 @@ fn load_task_links(conn: &Connection, task_id: &str) -> Result<Vec<TaskLink>, St
 pub(crate) fn load_tasks(conn: &Connection, project_id: &str) -> Result<Vec<ProjectTask>, String> {
     let mut stmt = conn
         .prepare(
-            "SELECT id, title, description, status, priority, due_at, plan_run_id, checklist, created_at, updated_at
+            "SELECT id, title, description, status, priority, due_at, plan_run_id, checklist,
+                    evidence_kind, completion, evidence_refs, created_at, updated_at
              FROM tasks WHERE project_id=?1 ORDER BY priority DESC, updated_at DESC",
         )
         .map_err(|e| e.to_string())?;
     let rows = stmt
         .query_map(params![project_id], |row| {
             let checklist_json: String = row.get(7)?;
+            let evidence_json: String = row.get(10)?;
             Ok(ProjectTask {
                 id: row.get(0)?,
                 title: row.get(1)?,
@@ -1606,8 +1616,11 @@ pub(crate) fn load_tasks(conn: &Connection, project_id: &str) -> Result<Vec<Proj
                 checklist: parse_json_vec(&checklist_json),
                 links: vec![],
                 req_id: None,
-                created_at: row.get(8)?,
-                updated_at: row.get(9)?,
+                evidence_kind: row.get(8)?,
+                completion: row.get(9)?,
+                evidence_refs: parse_json_vec(&evidence_json),
+                created_at: row.get(11)?,
+                updated_at: row.get(12)?,
             })
         })
         .map_err(|e| e.to_string())?;
@@ -1623,6 +1636,190 @@ pub(crate) fn load_tasks(conn: &Connection, project_id: &str) -> Result<Vec<Proj
             .map(|l| l.target_id.clone());
     }
     Ok(items)
+}
+
+// ── Completion contract (process model increment 1) ──────────────────────────
+//
+// completion 状态机：open -> submitted -> verified，只前进不回退。
+// 门控规则（运行时强制）：
+//   - 执行者（executor）永远不能把 completion 置为 verified；
+//     verified 只能由独立验证步骤（verifier）达成。
+//   - evidence_kind = programmatic 时，必须至少提供一条带退出码 0
+//     且时间戳晚于任务最后修改时间的证据；否则拒绝提交。
+
+/// 允许的执行者角色。
+pub(crate) const ACTOR_EXECUTOR: &str = "executor";
+pub(crate) const ACTOR_VERIFIER: &str = "verifier";
+
+fn completion_rank(value: &str) -> i32 {
+    match value {
+        "open" => 0,
+        "submitted" => 1,
+        "verified" => 2,
+        _ => -1,
+    }
+}
+
+/// 校验 completion 字符串是否为合法值。
+pub(crate) fn is_valid_completion(value: &str) -> bool {
+    completion_rank(value) >= 0
+}
+
+/// 校验 evidence_kind 是否为合法值。
+pub(crate) fn is_valid_evidence_kind(value: &str) -> bool {
+    matches!(value, "programmatic" | "semantic" | "manual")
+}
+
+/// 归一化证据项：要求含 exitCode 与 at（ISO 字符串）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EvidenceRef {
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub command: Option<String>,
+    #[serde(default)]
+    pub exit_code: Option<i64>,
+    #[serde(default)]
+    pub at: Option<String>,
+    #[serde(default)]
+    pub note: Option<String>,
+    #[serde(default)]
+    pub ref_id: Option<String>,
+}
+
+/// 一条证据是否“通过”programmatic 档要求。
+/// 规则：exitCode == 0 且 at 存在。
+fn evidence_is_passing(e: &EvidenceRef) -> bool {
+    e.exit_code == Some(0) && e.at.as_deref().map(|s| !s.trim().is_empty()).unwrap_or(false)
+}
+
+/// 证据时间是否晚于（>=）给定基线时间。
+/// 采用字符串比较（ISO-8601 同一格式下字典序等价于时间序）。
+fn evidence_after_baseline(e: &EvidenceRef, baseline: &str) -> bool {
+    match e.at.as_deref() {
+        Some(at) if !baseline.trim().is_empty() => at >= baseline,
+        _ => false,
+    }
+}
+
+/// 门控错误。
+#[derive(Debug)]
+pub(crate) struct GateError {
+    pub code: &'static str,
+    pub message: String,
+}
+
+/// 判定一次 completion 迁移是否被允许。
+///
+/// - `current`：当前 completion
+/// - `target`：目标 completion
+/// - `actor`：发起者角色（executor | verifier）
+/// - `evidence_kind`：任务证据档
+/// - `evidence`：随本次迁移提交的证据
+/// - `task_updated_at`：任务最后修改时间（用于时序校验）
+pub(crate) fn check_completion_transition(
+    current: &str,
+    target: &str,
+    actor: &str,
+    evidence_kind: &str,
+    evidence: &[EvidenceRef],
+    task_updated_at: &str,
+) -> Result<(), GateError> {
+    let cur = completion_rank(current);
+    let tgt = completion_rank(target);
+    if cur < 0 {
+        return Err(GateError {
+            code: "invalid_current_completion",
+            message: format!("当前 completion 非法: {current}"),
+        });
+    }
+    if tgt < 0 {
+        return Err(GateError {
+            code: "invalid_target_completion",
+            message: format!("目标 completion 非法: {target}"),
+        });
+    }
+    // 只前进：允许停留原地（幂等），禁止回退。
+    if tgt < cur {
+        return Err(GateError {
+            code: "completion_regression",
+            message: format!("completion 只能前进，不能从 {current} 回退到 {target}"),
+        });
+    }
+    // 执行者不可自评：executor 永远不能置 verified。
+    if target == "verified" && actor != ACTOR_VERIFIER {
+        return Err(GateError {
+            code: "self_verification_forbidden",
+            message: "执行者不能将 completion 置为 verified；verified 只能由独立验证达成".into(),
+        });
+    }
+    // programmatic 档：提交/验证时必须存在“通过且不早于最后修改”的证据。
+    if evidence_kind == "programmatic" && tgt >= 1 {
+        let passing: Vec<&EvidenceRef> = evidence.iter().filter(|e| evidence_is_passing(e)).collect();
+        if passing.is_empty() {
+            return Err(GateError {
+                code: "missing_programmatic_evidence",
+                message: "programmatic 档要求至少一条 exitCode=0 且带时间戳的证据".into(),
+            });
+        }
+        if !passing
+            .iter()
+            .any(|e| evidence_after_baseline(e, task_updated_at))
+        {
+            return Err(GateError {
+                code: "stale_evidence",
+                message: "证据早于任务最后修改时间，视为陈旧证据，拒绝采纳".into(),
+            });
+        }
+    }
+    Ok(())
+}
+
+/// 应用 completion 迁移（校验通过后写库）。
+/// 返回更新后的 completion。
+pub(crate) fn apply_task_completion(
+    conn: &Connection,
+    project_id: &str,
+    task_id: &str,
+    target: &str,
+    actor: &str,
+    evidence: &[EvidenceRef],
+) -> Result<String, String> {
+    let row: Option<(String, String, String, String)> = conn
+        .query_row(
+            "SELECT completion, evidence_kind, evidence_refs, updated_at FROM tasks
+             WHERE id=?1 AND project_id=?2",
+            params![task_id, project_id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .ok();
+    let (current, evidence_kind, existing_json, updated_at) = row
+        .ok_or_else(|| format!("task not found: {task_id}"))?;
+
+    let mut all_evidence: Vec<EvidenceRef> = parse_json_vec(&existing_json);
+    all_evidence.extend_from_slice(evidence);
+
+    check_completion_transition(
+        &current,
+        target,
+        actor,
+        &evidence_kind,
+        &all_evidence,
+        &updated_at,
+    )
+    .map_err(|e| format!("{}: {}", e.code, e.message))?;
+
+    let evidence_json =
+        serde_json::to_string(&all_evidence).unwrap_or_else(|_| "[]".into());
+    let now = now_iso();
+    conn.execute(
+        "UPDATE tasks SET completion=?1, evidence_refs=?2, updated_at=?3
+         WHERE id=?4 AND project_id=?5",
+        params![target, evidence_json, now, task_id, project_id],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(target.to_string())
 }
 
 fn load_flat_requirements(
@@ -3279,6 +3476,9 @@ pub(crate) fn insert_task(
         checklist: input.checklist,
         links: input.links,
         req_id,
+        evidence_kind: "manual".into(),
+        completion: "open".into(),
+        evidence_refs: vec![],
         created_at: now.clone(),
         updated_at: now,
     })
@@ -3337,12 +3537,19 @@ pub fn update_project_task(
     if let Some(v) = input.links {
         task.links = v;
     }
+    if let Some(v) = input.evidence_kind {
+        let kind = v.trim();
+        if !is_valid_evidence_kind(kind) {
+            return Err(format!("invalid_evidence_kind: {kind}"));
+        }
+        task.evidence_kind = kind.to_string();
+    }
     task.updated_at = now_iso();
     let checklist_json =
         serde_json::to_string(&task.checklist).unwrap_or_else(|_| "[]".into());
     conn.execute(
         "UPDATE tasks SET title=?1, description=?2, status=?3, priority=?4, due_at=?5,
-         plan_run_id=?6, checklist=?7, updated_at=?8 WHERE id=?9 AND project_id=?10",
+         plan_run_id=?6, checklist=?7, evidence_kind=?8, updated_at=?9 WHERE id=?10 AND project_id=?11",
         params![
             task.title,
             task.description,
@@ -3351,6 +3558,7 @@ pub fn update_project_task(
             task.due_at,
             task.plan_run_id,
             checklist_json,
+            task.evidence_kind,
             task.updated_at,
             task_id,
             project_id,
@@ -3712,6 +3920,179 @@ mod tests {
         assert_eq!(updated.stage, "development");
         assert_eq!(updated.description, "New Description");
         assert_eq!(updated.deadline, Some("2026-10-01".into()));
+    }
+
+    // ── 完成合约门控（feat-proc-completion-fields / feat-proc-verifier-gate）──
+
+    fn ev(exit_code: Option<i64>, at: Option<&str>) -> EvidenceRef {
+        EvidenceRef {
+            kind: "command".into(),
+            command: Some("cargo test".into()),
+            exit_code,
+            at: at.map(|s| s.to_string()),
+            note: None,
+            ref_id: None,
+        }
+    }
+
+    #[test]
+    fn completion_is_forward_only() {
+        // open -> submitted -> verified 允许；回退被拒。
+        assert!(check_completion_transition(
+            "open", "submitted", ACTOR_EXECUTOR, "manual", &[], ""
+        )
+        .is_ok());
+        assert!(check_completion_transition(
+            "submitted", "verified", ACTOR_VERIFIER, "manual", &[], ""
+        )
+        .is_ok());
+        // 幂等：停留原地允许
+        assert!(check_completion_transition(
+            "submitted", "submitted", ACTOR_EXECUTOR, "manual", &[], ""
+        )
+        .is_ok());
+        // 回退被拒
+        let err = check_completion_transition(
+            "verified", "submitted", ACTOR_VERIFIER, "manual", &[], "",
+        )
+        .unwrap_err();
+        assert_eq!(err.code, "completion_regression");
+    }
+
+    #[test]
+    fn executor_can_never_set_verified() {
+        // 执行者即使证据齐全，也不能自评 verified。
+        let good = vec![ev(Some(0), Some("2026-09-16T10:00:00Z"))];
+        let err = check_completion_transition(
+            "submitted",
+            "verified",
+            ACTOR_EXECUTOR,
+            "programmatic",
+            &good,
+            "2026-09-16T09:00:00Z",
+        )
+        .unwrap_err();
+        assert_eq!(err.code, "self_verification_forbidden");
+        // 同一场景换成 verifier 即通过
+        assert!(check_completion_transition(
+            "submitted",
+            "verified",
+            ACTOR_VERIFIER,
+            "programmatic",
+            &good,
+            "2026-09-16T09:00:00Z",
+        )
+        .is_ok());
+    }
+
+    #[test]
+    fn programmatic_requires_passing_fresh_evidence() {
+        let baseline = "2026-09-16T09:00:00Z";
+        // 无证据 -> 缺证据
+        let err = check_completion_transition(
+            "open", "submitted", ACTOR_EXECUTOR, "programmatic", &[], baseline,
+        )
+        .unwrap_err();
+        assert_eq!(err.code, "missing_programmatic_evidence");
+        // 失败退出码不算通过
+        let failed = vec![ev(Some(1), Some("2026-09-16T10:00:00Z"))];
+        let err = check_completion_transition(
+            "open", "submitted", ACTOR_EXECUTOR, "programmatic", &failed, baseline,
+        )
+        .unwrap_err();
+        assert_eq!(err.code, "missing_programmatic_evidence");
+        // 陈旧证据（早于最后修改）被拒
+        let stale = vec![ev(Some(0), Some("2026-09-16T08:00:00Z"))];
+        let err = check_completion_transition(
+            "open", "submitted", ACTOR_EXECUTOR, "programmatic", &stale, baseline,
+        )
+        .unwrap_err();
+        assert_eq!(err.code, "stale_evidence");
+        // 新鲜且退出码 0 -> 通过
+        let fresh = vec![ev(Some(0), Some("2026-09-16T10:00:00Z"))];
+        assert!(check_completion_transition(
+            "open", "submitted", ACTOR_EXECUTOR, "programmatic", &fresh, baseline,
+        )
+        .is_ok());
+    }
+
+    #[test]
+    fn invalid_values_are_rejected() {
+        assert!(is_valid_completion("open"));
+        assert!(is_valid_completion("submitted"));
+        assert!(is_valid_completion("verified"));
+        assert!(!is_valid_completion("done"));
+        assert!(is_valid_evidence_kind("programmatic"));
+        assert!(is_valid_evidence_kind("semantic"));
+        assert!(is_valid_evidence_kind("manual"));
+        assert!(!is_valid_evidence_kind("automagic"));
+        let err =
+            check_completion_transition("open", "bogus", ACTOR_EXECUTOR, "manual", &[], "")
+                .unwrap_err();
+        assert_eq!(err.code, "invalid_target_completion");
+    }
+
+    /// DB 级：executor 提交 submitted 后，verifier 才能推进 verified；
+    /// 且 verified 时再次要求新鲜证据。
+    #[test]
+    fn apply_task_completion_end_to_end() {
+        let conn = open_mem();
+        let now = now_iso();
+        conn.execute(
+            "INSERT INTO projects (id, title, kind, goal, audience, status, stage, description, target_scale, created_at, updated_at)
+             VALUES ('p1','t','code','','','active','build','','',?1,?1)",
+            params![now],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO tasks (id, project_id, title, description, status, priority, checklist, evidence_kind, created_at, updated_at)
+             VALUES ('t1','p1','任务','','in_progress',10,'[]','programmatic',?1,?1)",
+            params![now],
+        )
+        .unwrap();
+
+        // 执行者提交（带新鲜证据）
+        let submit = vec![ev(Some(0), Some("2999-01-01T00:00:00Z"))];
+        let applied = apply_task_completion(
+            &conn, "p1", "t1", "submitted", ACTOR_EXECUTOR, &submit,
+        )
+        .unwrap();
+        assert_eq!(applied, "submitted");
+
+        // 执行者不能自评 verified
+        let err = apply_task_completion(
+            &conn,
+            "p1",
+            "t1",
+            "verified",
+            ACTOR_EXECUTOR,
+            &vec![ev(Some(0), Some("2999-01-01T00:00:00Z"))],
+        )
+        .unwrap_err();
+        assert!(err.starts_with("self_verification_forbidden"), "got: {err}");
+
+        // verifier 可以推进到 verified
+        let applied = apply_task_completion(
+            &conn,
+            "p1",
+            "t1",
+            "verified",
+            ACTOR_VERIFIER,
+            &vec![ev(Some(0), Some("2999-01-01T00:00:00Z"))],
+        )
+        .unwrap();
+        assert_eq!(applied, "verified");
+
+        // 回退被拒，且库中 completion 保持 verified
+        let err = apply_task_completion(
+            &conn, "p1", "t1", "submitted", ACTOR_VERIFIER, &[],
+        )
+        .unwrap_err();
+        assert!(err.starts_with("completion_regression"), "got: {err}");
+        let tasks = load_tasks(&conn, "p1").unwrap();
+        assert_eq!(tasks[0].completion, "verified");
+        // 证据被持久化
+        assert!(!tasks[0].evidence_refs.is_empty());
     }
 }
 
