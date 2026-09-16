@@ -15,6 +15,14 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-16 15:40] DONE 完成优先优化三项：①运行抖动/重复渲染（客户端 seq 去重 + 重连重置 + activeRuns/幂等锁；chatRunClient 9 通过）；②跨回合工具历史进上下文（有界 tool_trace 回传 + 运行时回放文本块，UI/sidecar 测试通过）；③规则/仓库按会话只全量注入一次（session_cache + stub，事件仅在首轮/变化广播，6 测试通过）。三项 passes=true；收口 `feat-opt-context-verify` 待真实应用冒烟。UI 149 passed/2 failed（既有 locale）、sidecar 684 passed/7 failed（既有 z3+user_memory） → sessions/2026-09-16-1540.md
+
+[2026-09-16 14:49] PLAN 把「优先优化」三项插入当前 Sprint（`feat-opt-*`，优先级高于剩余 `feat-proc-*`）：①`feat-opt-chat-run-no-duplication` 修复运行抖动/重复渲染（先做）；②`feat-opt-tool-history-context`；③`feat-opt-session-context-once`；④`feat-opt-context-verify` 收口。更新 `features.json`（+4 项）与 `current-sprint.md`（阶段/完成标准/优先顺序），backlog 待评估条目标注已排期 → spec `current-sprint.md`
+
+[2026-09-16 14:49] VERIFY 定位"运行输出抖动/重复"根因在 UI 侧而非模型/侧车：抽查事件账本 `<数据根>/trilobite-chat/runs.db` 的 token/thought 事件干净无重复，而截图中乱码（NoNoNo/comLogTab…）不存在于账本；触发链=AgentPanel 挂载 `restoreChatRuns` 在 Vite HMR/重挂时再次执行 + `reconnectChatRun` 以 `after_seq=0` 重放且不清空消息 + `consumeRunStream` 不按 seq 去重 + 旧 consume 未 abort（activeRuns 被覆盖）→ 双消费者并发/重放。据此在 backlog 插入「优先优化（Next）」P0 清单（抖动修复 / 跨回合工具历史 / 规则按会话注入） → ../product/backlog.md
+
+[2026-09-16 14:49] DECISION 重定定位：长程智能体跨回合必须携带工具调用轨迹与结果，取代 2026-09-10「不回传 toolCalls/blocks」旧决策（InkNote 轻量问答遗留）；诊断确认同回合内正常、跨回合被前端 toSidecarChatHistory 剥离导致重复读取（如 .harness）与证据链断裂；设计要求有界化（近 N 回合原文 + 更早摘要）、压缩器感知 tool 消息、配对完整、大产物落 artifact；Proposed，实现未排期 → decisions/2026-09-16-tool-history-in-context.md
+
 [2026-09-16 14:30] DONE 完成合约字段 + 运行时验证门控：修复 evidence_refs 类型不一致（Vec<String> vs EvidenceRef 对象导致读取恒空）；接线 verifier 侧路径（ACTOR_VERIFIER 此前定义未用、verified 不可达）；门控拒绝写 rejected 开发日志；新增 6 项 Rust 单测（96 passed），条目5/6 passes=true → sessions/2026-09-16-1430.md
 
 [2026-09-16 12:40] FIX 支持未绑定项目对话原地绑定项目且不跳转；已绑定项目对话锁定选择器（只读禁用+Lock图标），禁止改绑与解绑；前端 147 项测试与生产构建通过

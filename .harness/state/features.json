@@ -1,7 +1,7 @@
 {
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
   "_project": "Trilobite",
-  "_sprint": "项目开发过程模型 · 增量 1（开发日志 + 完成合约门控）",
+  "_sprint": "项目开发过程模型 · 增量 1（开发日志 + 完成合约门控）+ 优先优化（运行抖动 / 跨回合工具历史 / 会话上下文只注入一次）",
   "_updated": "2026-09-16",
   "features": [
     {
@@ -763,6 +763,38 @@
       "description": "增量 1 验收：执行者无法自评、陈旧证据被拒、中断后新运行可经 brief + 日志恢复上下文",
       "acceptance": "执行者无法把任务置 verified；陈旧证据被拒并退回 build；中断后新运行能依据 brief 与开发日志恢复阶段、合约与上次决策",
       "depends_on": ["feat-proc-run-discipline", "feat-proc-verifier-gate", "feat-proc-dev-log-ui"],
+      "passes": false
+    },
+    {
+      "id": "feat-opt-chat-run-no-duplication",
+      "priority": "P0",
+      "description": "修复对话运行输出的重复/抖动（UI 侧）：客户端按 seq 去重；重连前重置目标消息或按 lastSeq 增量续传；restoreChatRuns/reconnectChatRun 对已在 activeRuns 的 run 跳过并 abort 旧消费者；挂载恢复幂等，防 StrictMode/HMR 二次触发",
+      "acceptance": "运行中经 HMR/重连/重挂后文字与工具块不重复、不抖动；同一 run 不产生并发消费者；重连按 seq 增量续传；补前端回归测试",
+      "depends_on": [],
+      "passes": true
+    },
+    {
+      "id": "feat-opt-tool-history-context",
+      "priority": "P0",
+      "description": "跨回合对话历史携带 assistant tool_calls 与 role=tool 结果；有界化（近 N 回合原文 + 更早摘要、单条字节上限、总预算）；_maybe_compress 感知 tool 消息；保持调用/结果配对完整；大产物落工作区 artifact",
+      "acceptance": "跨回合模型可见此前工具调用与结果；历史体积有界；压缩不破坏 tool 配对；convStorage.test.ts 由「不回传」反转为「回传有界工具轨迹」",
+      "depends_on": [],
+      "passes": true
+    },
+    {
+      "id": "feat-opt-session-context-once",
+      "priority": "P0",
+      "description": "按 session 缓存 AGENTS/CLAUDE 规则与 repo 探测渲染块（含内容 hash）；首轮全量注入，未变化时后续轮只注入「已加载」摘要并停止重播事件；仅在首轮/变化时广播 project_instructions_loaded/repo_status",
+      "acceptance": "同一对话内规则/仓库上下文只全量注入一次；内容变化时可重新注入并更新来源；不再诱发跨回合重复读取同一文件；SSE 事件不每轮重播",
+      "depends_on": [],
+      "passes": true
+    },
+    {
+      "id": "feat-opt-context-verify",
+      "priority": "P0",
+      "description": "优先优化收口：真实长任务对话中跨回合不重复读取同一文件；运行过程（含 HMR/重连）文字与工具块不重复、不抖动；单对话规则/仓库上下文只全量注入一次",
+      "acceptance": "三条端到端可复现验证通过，且 UI 与 sidecar 相关测试通过",
+      "depends_on": ["feat-opt-chat-run-no-duplication", "feat-opt-tool-history-context", "feat-opt-session-context-once"],
       "passes": false
     }
   ]

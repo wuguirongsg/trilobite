@@ -10,9 +10,29 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 当前 Sprint
 
-- Phase 5 · 自主事件存储与观察详情（Autonomy Event Store）：见 `.harness/state/current-sprint.md` 和 `.harness/state/features.json`。
+- 项目开发过程模型 · 增量 1（开发日志 + 完成合约门控）+ 优先优化（运行抖动 / 跨回合工具历史 / 会话上下文只注入一次）：见 `.harness/state/current-sprint.md` 和 `.harness/state/features.json`。
+
+## 优先优化（Next，2026-09-16 起）
+
+> **已排入当前 Sprint（2026-09-16），优先级高于剩余 `feat-proc-*` 功能项。** 定位重定后的一组"先修正确性/连续性，再继续堆功能"的优化项；追踪 id 为 `feat-opt-*`（见 `.harness/state/features.json`）。
+
+**P0（正确性/体验，先做）**
+
+1. **运行输出抖动/重复渲染（已定位，用户可见）** — 证据：会话事件账本 `<数据根>/trilobite-chat/runs.db` 中 token/thought 事件**干净无重复**（抽查 14:32/14:21 两次运行，无连续重复 chunk，也无截图中 `NoNoNo`/`comLogTab comLogTab` 等乱码），说明侧车输出正常，异常在 UI 侧。触发链：`AgentPanel` 挂载时 `restoreChatRuns`（`AgentPanel.tsx:308`）在 Vite HMR 热更新 / React 重挂时再次执行；`reconnectChatRun` 以 `after_seq=0` 重放全部事件（`chatRunClient.ts:575`）且**不清空**已渲染消息；`consumeRunStream` 又**不按 `seq` 去重**（`chatRunClient.ts:370`）；旧 consume 循环未 abort，`activeRuns` 被覆盖（`chatRunClient.ts:556`）→ 两个消费者并发追加/重放 → 乱码式重复文字 + 重复工具块（UI 日志佐证：14:37:38 HMR 热更新了 `AgentPanel` 等组件）。修复：① 客户端按 `seq` 去重（每 run 维护 lastSeq，忽略 `<= lastSeq`）；② 重连前重置目标消息或用 lastSeq 增量续传；③ `restoreChatRuns`/`reconnectChatRun` 对已在 `activeRuns` 的 run 跳过并 abort 旧 controller；④ 挂载效果幂等，防 StrictMode/HMR 二次触发；⑤ 补前端回归测试（重连/HMR 不重复）。
+
+2. **跨回合工具调用历史与结果进入上下文** — 见 `.harness/registry/decisions/2026-09-16-tool-history-in-context.md`。当前 `toSidecarChatHistory`（`convStorage.ts:41-73`）剥离 `toolCalls/blocks`，模型跨回合丢失工具轨迹与结果，导致重复读取/重复执行、证据链断裂（与 P0-1 同源）。范围：`ChatMessage` 扩展支持 assistant `tool_calls` + `role=tool`；有界化（近 N 回合原文 + 更早摘要，单条上限/总预算）；`_maybe_compress` 感知 tool 消息；保持调用/结果配对；反转 `convStorage.test.ts:123`。
+
+3. **项目规则/仓库上下文按会话缓存，只全量注入一次** — `research_agent.py:2174-2194` 每轮重新发现 `AGENTS.md` 并重跑 repo 探测、重播 `project_instructions_loaded`/`repo_status`；因 system prompt 不入历史，规则每轮像"新会话"出现，诱发对 `.harness` 协议文件的重复读取。修复：按 session 缓存渲染块 + 内容 hash，未变化时后续轮只注入"已加载"摘要，事件仅在首轮/变化时广播。
+
+**P1（依赖/后续）**
+
+4. 把 P0-2/P0-3 合并为同一个「会话上下文装配」增量：统一会话级上下文（项目规则、仓库快照、工具轨迹）与有界预算。
+
+**验收**：一次真实长任务对话中，跨回合不重复读取同一文件；运行过程中（含 HMR/重连）文字与工具块不重复、不抖动；单对话的项目规则/仓库上下文只全量注入一次。
 
 ## 待评估
+
+- [2026-09-16] [用户·定位重定/DESIGN] **已排入当前 Sprint（2026-09-16），追踪 id `feat-opt-tool-history-context`**。长程智能体跨回合工具调用历史与结果必须进入上下文：诊断确认同回合内 ReAct 正常，但跨回合被前端 `toSidecarChatHistory` 剥离（仅回传 content/thought/deep_analysis/mentions/attachments），导致模型每轮重复读取（如 `.harness` 协议）、重复执行与证据链断裂；原决策 `docs/design/2026-09-10-chat-timeline.md`「不回传 toolCalls」为 InkNote 轻量问答遗留，已标记 superseded。**要求**：`ChatMessage` 扩展支持 assistant `tool_calls` + `role=tool`；有界化（近 N 回合原文 + 更早回合摘要/丢弃结果，单条上限、总预算）；改造 `_maybe_compress` 感知 tool 消息；大产物落工作区 artifact；保持调用/结果配对完整；反转 `convStorage.test.ts:123`。**未排期**，待确认：N 与字节上限、早年摘要 vs 只留调用、是否与"项目规则按会话缓存"合并为同一增量。决策记录见 `.harness/registry/decisions/2026-09-16-tool-history-in-context.md`。
 
 - [2026-09-15] [用户·过程实现设计] 用户给出七阶段映射想法并要求写详细实现文档。已出 `docs/design/2026-09-15-project-process-implementation.md`：①七阶段**域无关**（discover 需求/分析、design 设计、plan 拆任务、build 执行、**verify=用证据确认验收而非仅单测**、release 集成打包、retro 回顾），阶段**可选/可迭代**；②产出落点=扩展现有 `materials` 承载设计/验证/发布/回顾产物（正文存工作区文件、DB 只索引）+ 新 `project_dev_log`；③完成合约（`evidence_kind` programmatic/semantic/manual + `completion` 只前进 + 执行者不可置 verified）+ 分层验证；④指导技能（可进化）与运行时门控（不可进化）分离；⑤过程 Profile 首批软件/数据/金融/写作。交付切片：增量1=开发日志+完成合约门控（**已排入当前 Sprint，见「已规划」**），增量2=阶段+方向区+资料扩展，增量3=阶段技能+Profile，增量4=发布/回顾产物。§13 已裁决：①产物落点=**扩展现有 materials**（参考材料栏）+origin/phase/kind；②`run_summary`=**运行时自动兜底 + Agent 可补充**；③`phase`=**需求级**（requirements.phase 为 owner，任务经 req_id 关联，项目为派生视图）；④Profile=**开放可配置**（非枚举、不授权限）。仅 Profile 字段结构留待增量3。
 - [2026-09-15] [用户澄清·harness-kit] 用户明确：只**借鉴 harness-kit 对项目流程的管理方法与思想**，不搬运 `.harness/` 文件/hooks/install/vendor pack 等产物。据此重写为过程模型总纲 `docs/design/2026-09-15-project-development-process-model.md`：五层关注点（方向/规划/执行/证据完成/留痕学习）+ 项目级生命周期阶段 + 完成合约（验收标准+证据+不可自评+完成标记只前进）+ 决策/约束注册表 + 需求池方向分区，含 6 条不变量。上一版 `harness-kit-product-integration-kiss.md`（vendor pack/ensure/投影、按执行者分层）**已作废**——其前提是把 `.harness/` 文件真正铺进项目，与用户意图不符。5 条增量方向待 PLAN，4 项待确认见新文档 §11。
