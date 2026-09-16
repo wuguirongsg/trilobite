@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-16 16:35] FIX 优化对话流式渲染：连续 token/thought 以 50ms 窗口合并，工具/授权/终止边界立即 flush；memo 隔离历史消息，Markdown 消除同内容二次解析；200 chunk 回归仅 ≤3 次助手消息更新，UI 166 passed、生产构建通过（`984bc33`）
+
 [2026-09-16 16:29] VERIFY 定位对话输出整页卡顿：最新运行 803 个 thought 小块平均 14.2ms 到达，前端逐事件 setMessages 导致 AgentPanel/全部消息重渲染 + 自动滚动布局；token 路径还会反复全量 Markdown/高亮。根因是缺少客户端帧级批处理与渲染隔离，非 sidecar 慢或重连重复消费；待修项已入 backlog
 
 [2026-09-16 15:45] DONE 开发日志 UI + 增量 1 收口：新增项目页 DevLogTab（类型/关键词筛选 + keyset 翻页 + 引用跳转）；任务卡 open/submitted/verified 徽标与「未覆盖验收项」对照；补 16 项前端单测（162 passed）、tsc 与生产构建通过、Rust 96 passed、sidecar 20 passed；八项 feat-proc-* 全部 passes=true → sessions/2026-09-16-1545.md
