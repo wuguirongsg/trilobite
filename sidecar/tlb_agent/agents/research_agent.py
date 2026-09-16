@@ -2310,28 +2310,28 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
             "也不要要求用户回复任何特定词句。"
         )))
 
-    async def _run_tool(tc: dict) -> tuple[dict, str]:
-        """执行单个非授权工具，返回 (tool_call, output)。"""
+    async def _run_tool(tc: dict) -> tuple[dict, str, bool]:
+        """执行单个非授权工具，返回 (tool_call, output, ok)。"""
         fn = tool_map.get(tc["name"])
         if fn is None:
             output = f"未知工具: {tc['name']}"
             tool_execution_ledger.record_result(
                 tc["name"], source="parent", output=output
             )
-            return tc, output
+            return tc, output, False
         try:
             output = await fn.ainvoke(tc["args"])
             output_str = str(output)
             tool_execution_ledger.record_result(
                 tc["name"], source="parent", output=output_str
             )
-            return tc, output_str
+            return tc, output_str, True
         except Exception as e:
             output = f"工具执行错误: {e}"
             tool_execution_ledger.record_error(
                 tc["name"], source="parent", error=e
             )
-            return tc, output
+            return tc, output, False
 
     try:
         rounds_used = 0
@@ -2546,13 +2546,13 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
                             await asyncio.gather(collector, return_exceptions=True)
                     while not deep_analysis_event_queue.empty():
                         yield _sse(deep_analysis_event_queue.get_nowait())
-                for tc, output in results:
+                for tc, output, ok in results:
                     round_executions.append({
                         "name": tc["name"],
                         "args": tc.get("args") or {},
                         "output": output,
                     })
-                    yield _sse({"type": "tool_end", "name": tc["name"], "output": output})
+                    yield _sse({"type": "tool_end", "name": tc["name"], "output": output, "ok": ok})
                     # 技能加载事件：让前端知道 Agent 动态加载了某个技能
                     if tc["name"] == "load_skill":
                         import re
@@ -2600,20 +2600,27 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
                 })
                 approved = await request_auth(request_id)
                 execution_error: Exception | None = None
+                ok = True
                 try:
                     if not approved:
                         output = "用户拒绝了执行授权，该操作已取消。"
+                        ok = False
                     else:
                         grant_error = _register_approved_tool_scope(
                             tc["name"], tc["args"], req.session_id
                         )
                         if grant_error:
                             output = grant_error
+                            ok = False
+                        elif fn is None:
+                            output = f"未知工具: {tc['name']}"
+                            ok = False
                         else:
-                            output = await fn.ainvoke(tc["args"]) if fn else f"未知工具: {tc['name']}"
+                            output = await fn.ainvoke(tc["args"])
                 except Exception as exc:
                     execution_error = exc
                     output = f"工具执行错误: {exc}"
+                    ok = False
                 if execution_error is None:
                     tool_execution_ledger.record_result(
                         tc["name"], source="parent", output=output
@@ -2622,7 +2629,7 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
                     tool_execution_ledger.record_error(
                         tc["name"], source="parent", error=execution_error
                     )
-                yield _sse({"type": "tool_end", "name": tc["name"], "output": str(output)})
+                yield _sse({"type": "tool_end", "name": tc["name"], "output": str(output), "ok": ok})
                 round_executions.append({
                     "name": tc["name"],
                     "args": tc.get("args") or {},

@@ -281,8 +281,9 @@ async function applyRunEvent(
   } else if (type === "tool_end") {
     const toolName = evt.name as string;
     const toolOutput = evt.output as string | undefined;
+    const toolOk = evt.ok !== false;
     patchTarget(conversationId, targetMessageId, (last) =>
-      patchMessageBlocks(last, applyToolEnd(last.blocks, toolName, toolOutput)),
+      patchMessageBlocks(last, applyToolEnd(last.blocks, toolName, toolOutput, toolOk)),
     );
     if (PLAN_LIFECYCLE_TOOLS.has(toolName) && toolOutput) {
       const planId = parsePlanId(toolOutput);

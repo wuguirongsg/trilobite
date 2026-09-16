@@ -169,6 +169,23 @@ describe("startChatRun", () => {
     expect(state.conversationsById.c1.messages[1].content).toContain("boom");
     expect(state.activeRunByConversation.c1).toBeUndefined();
   });
+
+  it("marks a tool as error from tool_end ok=false", async () => {
+    mocks.postSidecar.mockResolvedValue({ ok: true });
+    mocks.parseSse.mockImplementation(() =>
+      fromEvents([
+        { type: "tool_start", name: "shell_command", input: { command: "ls" } },
+        { type: "tool_end", name: "shell_command", output: "未知工具: shell_command", ok: false },
+        { type: "done" },
+      ]),
+    );
+
+    await startChatRun(startArgs("c1", userMessage("u1")));
+
+    const assistant = useAgentStore.getState().conversationsById.c1.messages[1];
+    const toolBlock = assistant.blocks?.find((block) => block.type === "tool");
+    expect(toolBlock && toolBlock.type === "tool" ? toolBlock.tool.status : null).toBe("error");
+  });
 });
 
 describe("stopConversationRun", () => {

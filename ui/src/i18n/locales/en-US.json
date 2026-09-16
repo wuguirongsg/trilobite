@@ -319,7 +319,9 @@
     "tools": {
       "running_description": "{{action}}",
       "completed_description": "Completed: {{action}}",
+      "failed_description": "Failed: {{action}}",
       "done": "Done",
+      "failed": "Failed",
       "input": "Input",
       "output": "Output",
       "actions": {
@@ -355,7 +357,7 @@
         "search_notes_semantic": "Searching notes by meaning",
         "search_workspace_semantic": "Searching workspace documents by meaning",
         "python_repl": "Running data analysis",
-        "shell_exec": "Running a vault command",
+        "shell_exec": "Running a shell command",
         "shell_exec_global": "Running a system command",
         "curl_fetch": "Requesting a network resource",
         "wget_download": "Downloading a file",

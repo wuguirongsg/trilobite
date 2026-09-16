@@ -74,6 +74,16 @@ describe("streamBlocks", () => {
     expect(blocks[1]).toEqual({ type: "text", text: "结论如下" });
   });
 
+  it("marks a tool as error when the runtime reports ok=false", () => {
+    let blocks = applyToolStart(undefined, {
+      name: "shell_command",
+      input: { command: "ls" },
+      status: "running",
+    });
+    blocks = applyToolEnd(blocks, "shell_command", "未知工具: shell_command", false);
+    expect(blocks[0]).toMatchObject({ type: "tool", tool: { status: "error" } });
+  });
+
   it("parses plan_id and hides lifecycle tools only when the next block is a plan snapshot", () => {
     expect(parsePlanId('{"ok":true,"plan_id":"abc"}')).toBe("abc");
     expect(parsePlanId("not-json")).toBeNull();

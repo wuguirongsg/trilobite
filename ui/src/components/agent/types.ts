@@ -35,7 +35,7 @@ export interface ToolCall {
   name: string;
   input: Record<string, unknown>;
   output?: string;
-  status: "running" | "done";
+  status: "running" | "done" | "error";
 }
 
 export type StreamBlock =

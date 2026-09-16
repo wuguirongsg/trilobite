@@ -319,7 +319,9 @@
     "tools": {
       "running_description": "正在{{action}}",
       "completed_description": "已完成：{{action}}",
+      "failed_description": "执行失败：{{action}}",
       "done": "已完成",
+      "failed": "失败",
       "input": "输入",
       "output": "输出",
       "actions": {
@@ -355,7 +357,7 @@
         "search_notes_semantic": "语义检索笔记",
         "search_workspace_semantic": "语义检索工作区文档",
         "python_repl": "运行数据分析",
-        "shell_exec": "执行笔记库命令",
+        "shell_exec": "执行shell命令",
         "shell_exec_global": "执行系统命令",
         "curl_fetch": "请求网络资源",
         "wget_download": "下载网络文件",

@@ -43,12 +43,13 @@ export function applyToolEnd(
   blocks: StreamBlock[] | undefined,
   name: string,
   output: string | undefined,
+  ok = true,
 ): StreamBlock[] {
   const next = cloneBlocks(blocks);
   for (let i = next.length - 1; i >= 0; i--) {
     const block = next[i];
     if (block.type === "tool" && block.tool.name === name && block.tool.status === "running") {
-      next[i] = { type: "tool", tool: { ...block.tool, output, status: "done" } };
+      next[i] = { type: "tool", tool: { ...block.tool, output, status: ok ? "done" : "error" } };
       break;
     }
   }
