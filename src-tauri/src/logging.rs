@@ -130,7 +130,13 @@ pub fn append_ui_entries(data_root: &Path, entries: &[UiLogEntry]) -> Result<(),
             .map_err(|error| error.to_string())?;
         writer.write_all(b"\n").map_err(|error| error.to_string())?;
     }
-    writer.flush().map_err(|error| error.to_string())
+    writer.flush().map_err(|error| error.to_string())?;
+    tracing::debug!(
+        target: "trilobite::logging",
+        entries = entries.len(),
+        "appended ui log entries"
+    );
+    Ok(())
 }
 
 /// Read matching entries newest-first, bounded by `limit` (max 200).
@@ -390,7 +396,8 @@ where
 /// Install the host logging subscriber. Falls back to stderr-only when the
 /// log file cannot be opened so a logging failure never blocks startup.
 pub fn init(data_root: &Path) {
-    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
+    let filter = EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| EnvFilter::new("info,trilobite::logging=debug"));
 
     match RotatingWriter::open(&host_log_path(data_root), MAX_BYTES, BACKUP_COUNT) {
         Ok(writer) => {
