@@ -105,6 +105,11 @@ async function flush() {
   await new Promise((resolve) => setTimeout(resolve, 0));
 }
 
+async function flushStreamChunks() {
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  await flush();
+}
+
 function userMessage(id: string, content = "hello"): Message {
   return { role: "user", messageId: id, turnId: `turn-${id}`, content };
 }
@@ -230,7 +235,7 @@ describe("parallel conversations", () => {
 
     streams.get("c1")?.push({ type: "token", content: "alpha" });
     streams.get("c2")?.push({ type: "token", content: "beta" });
-    await flush();
+    await flushStreamChunks();
     expect(state().conversationsById.c1.messages[1].content).toBe("alpha");
     expect(state().conversationsById.c2.messages[1].content).toBe("beta");
 
@@ -407,5 +412,60 @@ describe("duplicate suppression", () => {
       .getState()
       .conversationsById.c1.messages.find((message) => message.runId === "r3");
     expect(assistant?.content).toBe("XY");
+  });
+});
+
+describe("stream chunk batching", () => {
+  it("coalesces high-frequency thought chunks into one message update", async () => {
+    mocks.postSidecar.mockResolvedValue({ ok: true });
+    mocks.parseSse.mockImplementation(() =>
+      fromEvents([
+        ...Array.from({ length: 200 }, (_, index) => ({
+          type: "thought",
+          content: String(index % 10),
+          seq: index + 1,
+        })),
+        { type: "done", seq: 201 },
+      ]),
+    );
+
+    let assistantMessageUpdates = 0;
+    const unsubscribe = useAgentStore.subscribe((state, previous) => {
+      const messages = state.conversationsById.c1.messages;
+      const previousMessages = previous.conversationsById.c1.messages;
+      if (messages !== previousMessages && messages.some((message) => message.role === "assistant")) {
+        assistantMessageUpdates += 1;
+      }
+    });
+
+    await startChatRun(startArgs("c1", userMessage("u1")));
+    unsubscribe();
+
+    const assistant = useAgentStore.getState().conversationsById.c1.messages[1];
+    expect(assistant.thought).toHaveLength(200);
+    expect(assistantMessageUpdates).toBeLessThanOrEqual(3);
+  });
+
+  it("flushes buffered text before a tool boundary", async () => {
+    mocks.postSidecar.mockResolvedValue({ ok: true });
+    mocks.parseSse.mockImplementation(() =>
+      fromEvents([
+        { type: "thought", content: "plan", seq: 1 },
+        { type: "tool_start", name: "read_file", input: { path: "a.md" }, seq: 2 },
+        { type: "tool_end", name: "read_file", output: "ok", seq: 3 },
+        { type: "token", content: "answer", seq: 4 },
+        { type: "done", seq: 5 },
+      ]),
+    );
+
+    await startChatRun(startArgs("c1", userMessage("u1")));
+
+    const assistant = useAgentStore.getState().conversationsById.c1.messages[1];
+    expect(assistant.blocks?.map((block) => block.type)).toEqual([
+      "thought",
+      "tool",
+      "text",
+    ]);
+    expect(assistant.content).toBe("answer");
   });
 });

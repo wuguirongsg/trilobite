@@ -51,35 +51,37 @@ function parseMarkdown(markdown: string): string {
 }
 
 function MarkdownHtml({ markdown }: { markdown: string }) {
-  const [html, setHtml] = useState(() => parseMarkdown(markdown));
+  const rawHtml = useMemo(() => parseMarkdown(markdown), [markdown]);
+  const [resolved, setResolved] = useState<{ markdown: string; html: string } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     if (!markdown) {
-      setHtml("");
       return;
     }
 
-    const raw = parseMarkdown(markdown);
-    const localSrcs = collectLocalImageSrcs(raw);
-    setHtml(raw);
+    const localSrcs = collectLocalImageSrcs(rawHtml);
     if (localSrcs.length === 0) {
       return;
     }
 
     void resolveLocalImageUrls(localSrcs)
-      .then((resolved) => {
-        if (!cancelled) setHtml(applyResolvedImageSrcs(raw, resolved));
+      .then((resolvedSrcs) => {
+        if (!cancelled) {
+          setResolved({
+            markdown,
+            html: applyResolvedImageSrcs(rawHtml, resolvedSrcs),
+          });
+        }
       })
-      .catch(() => {
-        if (!cancelled) setHtml(raw);
-      });
+      .catch(() => undefined);
 
     return () => {
       cancelled = true;
     };
-  }, [markdown]);
+  }, [markdown, rawHtml]);
 
+  const html = resolved?.markdown === markdown ? resolved.html : rawHtml;
   if (!html) return null;
   return (
     <div

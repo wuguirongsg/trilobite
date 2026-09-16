@@ -69,6 +69,7 @@ interface ActiveChatRun {
 const TERMINAL_EVENTS = new Set(["done", "error", "cancelled"]);
 const INTERRUPTED_STATUSES = new Set(["interrupted", "failed", "cancelled"]);
 const PENDING_RUNS_KEY = "tlb:pending-chat-runs";
+const STREAM_CHUNK_FLUSH_MS = 50;
 
 const activeRuns = new Map<string, ActiveChatRun>();
 let restoreInFlight = false;
@@ -370,6 +371,38 @@ async function consumeRunStream(args: {
 }): Promise<void> {
   const { runId, conversationId, targetMessageId, response, t } = args;
   const run = activeRuns.get(runId);
+  let bufferedType: "token" | "thought" | null = null;
+  let bufferedContent = "";
+  let flushTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const flushBufferedChunks = async () => {
+    if (flushTimer != null) {
+      clearTimeout(flushTimer);
+      flushTimer = null;
+    }
+    if (!bufferedType || !bufferedContent) return;
+    const evt: SseEvent = { type: bufferedType, content: bufferedContent };
+    bufferedType = null;
+    bufferedContent = "";
+    await applyRunEvent(conversationId, targetMessageId, runId, evt, t);
+  };
+
+  const bufferStreamChunk = async (evt: SseEvent) => {
+    const type = evt.type as "token" | "thought";
+    const content = String(evt.content ?? "");
+    if (!content) return;
+    if (bufferedType && bufferedType !== type) {
+      await flushBufferedChunks();
+    }
+    bufferedType = type;
+    bufferedContent += content;
+    if (flushTimer == null) {
+      flushTimer = setTimeout(() => {
+        void flushBufferedChunks();
+      }, STREAM_CHUNK_FLUSH_MS);
+    }
+  };
+
   try {
     for await (const evt of parseSse(response)) {
       const seq = Number(evt.seq);
@@ -381,10 +414,16 @@ async function consumeRunStream(args: {
         }
         run.lastSeq = seq;
       }
+      if (evt.type === "token" || evt.type === "thought") {
+        await bufferStreamChunk(evt);
+        continue;
+      }
+      await flushBufferedChunks();
       await applyRunEvent(conversationId, targetMessageId, runId, evt, t);
       if (TERMINAL_EVENTS.has(evt.type)) break;
     }
   } catch (e) {
+    await flushBufferedChunks();
     if (!activeRuns.get(runId)?.stopped) {
       patchTarget(conversationId, targetMessageId, (last) => ({
         ...last,
@@ -394,6 +433,7 @@ async function consumeRunStream(args: {
       await persistConversation(conversationId, t);
     }
   } finally {
+    await flushBufferedChunks();
     await finalizeRun(conversationId, targetMessageId, runId, t, activeRuns.get(runId)?.stopped ?? false);
   }
 }
