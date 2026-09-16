@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-16 14:30] DONE 完成合约字段 + 运行时验证门控：修复 evidence_refs 类型不一致（Vec<String> vs EvidenceRef 对象导致读取恒空）；接线 verifier 侧路径（ACTOR_VERIFIER 此前定义未用、verified 不可达）；门控拒绝写 rejected 开发日志；新增 6 项 Rust 单测（96 passed），条目5/6 passes=true → sessions/2026-09-16-1430.md
+
 [2026-09-16 12:40] FIX 支持未绑定项目对话原地绑定项目且不跳转；已绑定项目对话锁定选择器（只读禁用+Lock图标），禁止改绑与解绑；前端 147 项测试与生产构建通过
 
 [2026-09-16 12:24] FIX 修复左侧会话历史在切换对话时顺序跳变：preferProjectId 仅在项目页导航（navigationProjectId）时生效，日常切换会话保持稳定的更新时间倒序；补充单元测试，前端 143 项测试与生产构建通过
