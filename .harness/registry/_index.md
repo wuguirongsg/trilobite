@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-16 12:40] FIX 支持未绑定项目对话原地绑定项目且不跳转；已绑定项目对话锁定选择器（只读禁用+Lock图标），禁止改绑与解绑；前端 147 项测试与生产构建通过
+
 [2026-09-16 12:24] FIX 修复左侧会话历史在切换对话时顺序跳变：preferProjectId 仅在项目页导航（navigationProjectId）时生效，日常切换会话保持稳定的更新时间倒序；补充单元测试，前端 143 项测试与生产构建通过
 
 [2026-09-15 23:40] PLAN 新建 Sprint「项目开发过程模型 · 增量 1（开发日志 + 完成合约门控）」：8 项 `feat-proc-*`（开发日志 store/api/tools → 运行纪律 brief+兜底 run_summary → 完成合约字段 → 运行时门控 → 开发日志 UI → 收口），分支 `feat/proc-model`，默认阶段 BUILD；门控 v1 仅做 programmatic 机械档 + 执行者不可自评（语义档推增量 2）；任务↔需求沿用 `task_links` 分离表不加 `tasks.req_id` 列；UI 纳入本增量。Phase 4 两项外部环境依赖本阶段不处理 → specs `docs/design/2026-09-15-project-process-implementation.md`
