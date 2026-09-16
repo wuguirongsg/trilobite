@@ -821,6 +821,9 @@ pub fn run() {
             commands::projects::create_project_whiteboard,
             commands::projects::update_project_whiteboard,
             commands::projects::delete_project_whiteboard,
+            commands::projects::list_dev_log,
+            commands::projects::append_dev_log_entry,
+            commands::projects::search_dev_log,
         ])
         .build(tauri::generate_context!())
         .expect("error while running tlb application")

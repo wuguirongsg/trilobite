@@ -174,6 +174,53 @@ pub struct ProjectTask {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct DevLogEntry {
+    pub id: String,
+    pub project_id: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub summary: String,
+    pub detail: String,
+    pub author: String,
+    pub refs: Vec<String>,
+    pub run_id: Option<String>,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppendDevLogInput {
+    pub project_id: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub summary: String,
+    #[serde(default)]
+    pub detail: String,
+    #[serde(default)]
+    pub author: Option<String>,
+    #[serde(default)]
+    pub refs: Vec<String>,
+    #[serde(default)]
+    pub run_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchDevLogInput {
+    pub project_id: String,
+    #[serde(rename = "type", default)]
+    pub kind: Option<String>,
+    #[serde(default)]
+    pub query: Option<String>,
+    #[serde(default)]
+    pub limit: Option<i64>,
+    /// Keyset pagination: return entries strictly older than this created_at.
+    #[serde(default)]
+    pub before: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ChecklistItem {
     pub id: String,
     pub text: String,
@@ -946,6 +993,25 @@ fn migrate(conn: &Connection) -> Result<(), String> {
             ON delegation_grants(session_id, status);
         CREATE INDEX IF NOT EXISTS idx_delegation_task
             ON delegation_grants(project_id, task_id, status);
+
+        -- Append-only development log (process model increment 1).
+        -- type: decision | constraint | run_summary | rejected | milestone
+        CREATE TABLE IF NOT EXISTS project_dev_log (
+            id TEXT PRIMARY KEY,
+            project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+            type TEXT NOT NULL,
+            summary TEXT NOT NULL DEFAULT '',
+            detail TEXT NOT NULL DEFAULT '',
+            author TEXT NOT NULL DEFAULT 'agent',
+            refs TEXT NOT NULL DEFAULT '[]',
+            run_id TEXT,
+            created_at TEXT NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_dev_log_project
+            ON project_dev_log(project_id, created_at DESC, id DESC);
+        CREATE INDEX IF NOT EXISTS idx_dev_log_type
+            ON project_dev_log(project_id, type, created_at DESC);
         "#,
     )
     .map_err(|e| format!("迁移 projects.db 失败: {e}"))?;
@@ -964,6 +1030,22 @@ fn migrate(conn: &Connection) -> Result<(), String> {
     );
     let _ = conn.execute("ALTER TABLE projects ADD COLUMN path TEXT NOT NULL DEFAULT ''", []);
     let _ = conn.execute("ALTER TABLE projects ADD COLUMN is_active INTEGER NOT NULL DEFAULT 0", []);
+
+    // Completion-contract fields (process model increment 1).
+    // evidence_kind: programmatic | semantic | manual
+    // completion:    open -> submitted -> verified (forward-only, enforced in runtime gate)
+    let _ = conn.execute(
+        "ALTER TABLE tasks ADD COLUMN evidence_kind TEXT NOT NULL DEFAULT 'manual'",
+        [],
+    );
+    let _ = conn.execute(
+        "ALTER TABLE tasks ADD COLUMN completion TEXT NOT NULL DEFAULT 'open'",
+        [],
+    );
+    let _ = conn.execute(
+        "ALTER TABLE tasks ADD COLUMN evidence_refs TEXT NOT NULL DEFAULT '[]'",
+        [],
+    );
     Ok(())
 }
 
@@ -1366,6 +1448,124 @@ pub(crate) fn load_context_items(conn: &Connection, project_id: &str) -> Result<
         item.linked_node_ids = load_context_node_ids(conn, &item.id)?;
     }
     Ok(items)
+}
+
+const DEV_LOG_TYPES: [&str; 5] = [
+    "decision",
+    "constraint",
+    "run_summary",
+    "rejected",
+    "milestone",
+];
+
+fn map_dev_log(row: &rusqlite::Row<'_>) -> Result<DevLogEntry, rusqlite::Error> {
+    let refs_json: String = row.get("refs")?;
+    Ok(DevLogEntry {
+        id: row.get("id")?,
+        project_id: row.get("project_id")?,
+        kind: row.get("type")?,
+        summary: row.get("summary")?,
+        detail: row.get("detail")?,
+        author: row.get("author")?,
+        refs: parse_json_vec(&refs_json),
+        run_id: row.get("run_id")?,
+        created_at: row.get("created_at")?,
+    })
+}
+
+pub(crate) fn load_dev_log(
+    conn: &Connection,
+    project_id: &str,
+    kind: Option<&str>,
+    query: Option<&str>,
+    before: Option<&str>,
+    limit: i64,
+) -> Result<Vec<DevLogEntry>, String> {
+    let limit = limit.clamp(1, 200);
+    let mut sql = String::from(
+        "SELECT id, project_id, type, summary, detail, author, refs, run_id, created_at \
+         FROM project_dev_log WHERE project_id = ?1",
+    );
+    let mut owned: Vec<String> = vec![project_id.to_string()];
+    if let Some(k) = kind {
+        owned.push(k.to_string());
+        sql.push_str(&format!(" AND type = ?{}", owned.len()));
+    }
+    if let Some(q) = query {
+        owned.push(format!("%{}%", q));
+        let i = owned.len();
+        sql.push_str(&format!(
+            " AND (summary LIKE ?{i} OR detail LIKE ?{i})",
+            i = i
+        ));
+    }
+    if let Some(b) = before {
+        owned.push(b.to_string());
+        sql.push_str(&format!(" AND created_at < ?{}", owned.len()));
+    }
+    sql.push_str(" ORDER BY created_at DESC, id DESC LIMIT ?");
+    owned.push(limit.to_string());
+
+    let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
+    let params: Vec<&dyn rusqlite::ToSql> =
+        owned.iter().map(|s| s as &dyn rusqlite::ToSql).collect();
+    let rows = stmt
+        .query_map(params.as_slice(), map_dev_log)
+        .map_err(|e| e.to_string())?;
+    let mut out = Vec::new();
+    for r in rows {
+        out.push(r.map_err(|e| e.to_string())?);
+    }
+    Ok(out)
+}
+
+pub(crate) fn append_dev_log(
+    conn: &Connection,
+    input: &AppendDevLogInput,
+) -> Result<DevLogEntry, String> {
+    let kind = input.kind.trim();
+    if !DEV_LOG_TYPES.contains(&kind) {
+        return Err(format!(
+            "invalid dev-log type {:?}; expected one of {:?}",
+            kind, DEV_LOG_TYPES
+        ));
+    }
+    let id = uuid::Uuid::new_v4().to_string();
+    let now = now_iso();
+    let author = input
+        .author
+        .clone()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "agent".to_string());
+    let refs_json = serde_json::to_string(&input.refs).unwrap_or_else(|_| "[]".into());
+    conn.execute(
+        "INSERT INTO project_dev_log \
+         (id, project_id, type, summary, detail, author, refs, run_id, created_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        rusqlite::params![
+            id,
+            input.project_id,
+            kind,
+            input.summary,
+            input.detail,
+            author,
+            refs_json,
+            input.run_id,
+            now
+        ],
+    )
+    .map_err(|e| format!("append dev log failed: {e}"))?;
+    Ok(DevLogEntry {
+        id,
+        project_id: input.project_id.clone(),
+        kind: kind.to_string(),
+        summary: input.summary.clone(),
+        detail: input.detail.clone(),
+        author,
+        refs: input.refs.clone(),
+        run_id: input.run_id.clone(),
+        created_at: now,
+    })
 }
 
 fn load_task_links(conn: &Connection, task_id: &str) -> Result<Vec<TaskLink>, String> {
@@ -1780,6 +1980,51 @@ fn sanitize_filename(name: &str) -> String {
 }
 
 // ── Commands: projects ───────────────────────────────────────────────────────
+
+#[tauri::command]
+pub fn list_dev_log(
+    project_id: String,
+    kind: Option<String>,
+    query: Option<String>,
+    limit: Option<i64>,
+    before: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<Vec<DevLogEntry>, String> {
+    let conn = open_projects_db(&state)?;
+    load_dev_log(
+        &conn,
+        &project_id,
+        kind.as_deref(),
+        query.as_deref(),
+        before.as_deref(),
+        limit.unwrap_or(50),
+    )
+}
+
+#[tauri::command]
+pub fn append_dev_log_entry(
+    input: AppendDevLogInput,
+    state: State<'_, AppState>,
+) -> Result<DevLogEntry, String> {
+    let conn = open_projects_db(&state)?;
+    append_dev_log(&conn, &input)
+}
+
+#[tauri::command]
+pub fn search_dev_log(
+    input: SearchDevLogInput,
+    state: State<'_, AppState>,
+) -> Result<Vec<DevLogEntry>, String> {
+    let conn = open_projects_db(&state)?;
+    load_dev_log(
+        &conn,
+        &input.project_id,
+        input.kind.as_deref(),
+        input.query.as_deref(),
+        input.before.as_deref(),
+        input.limit.unwrap_or(50),
+    )
+}
 
 #[tauri::command]
 pub fn list_projects(state: State<'_, AppState>) -> Result<Vec<ProjectSummary>, String> {
