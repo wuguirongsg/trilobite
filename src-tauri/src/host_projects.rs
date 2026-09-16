@@ -22,10 +22,11 @@ use crate::commands::project_delegation::{
     update_assigned_task_status, UpdateAssignedTaskStatusInput,
 };
 use crate::commands::projects::{
-    get_material, get_project_detail, get_whiteboard, insert_requirement, insert_task,
-    load_project, open_projects_db, update_project_in_db, ContextItem, CreateRequirementInput,
-    CreateTaskInput, DeliverableNode, MaterialItem, Milestone, ProjectSummary, ProjectTask,
-    RequirementItem, UpdateProjectInput, Whiteboard,
+    append_dev_log, get_material, get_project_detail, get_whiteboard, insert_requirement,
+    insert_task, load_dev_log, load_project, open_projects_db, update_project_in_db,
+    AppendDevLogInput, ContextItem, CreateRequirementInput, CreateTaskInput, DeliverableNode,
+    DevLogEntry, MaterialItem, Milestone, ProjectSummary, ProjectTask, RequirementItem,
+    UpdateProjectInput, Whiteboard,
 };
 use crate::host_api::HostState;
 use crate::state::AppState;
@@ -1021,6 +1022,79 @@ pub async fn post_project_overview(
 pub struct ProposalStatusQuery {
     pub session_id: String,
     pub ids: Option<String>,
+}
+
+/// GET /projects/:project_id/dev-log?session_id=&type=&query=&limit=&before=
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DevLogQuery {
+    pub session_id: String,
+    #[serde(rename = "type")]
+    pub kind: Option<String>,
+    pub query: Option<String>,
+    pub limit: Option<i64>,
+    pub before: Option<String>,
+}
+
+pub async fn list_dev_log_endpoint(
+    State(host): State<HostState>,
+    Path(project_id): Path<String>,
+    Query(q): Query<DevLogQuery>,
+) -> Result<Json<Vec<DevLogEntry>>, (StatusCode, Json<HostErrorBody>)> {
+    let state = host.app.state::<AppState>();
+    let (_binding, _) = require_bound_project(&state, &q.session_id, &project_id)?;
+    let conn = open_projects_db(&state)
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, "db_error", &e))?;
+    let rows = load_dev_log(
+        &conn,
+        &project_id,
+        q.kind.as_deref(),
+        q.query.as_deref(),
+        q.before.as_deref(),
+        q.limit.unwrap_or(50),
+    )
+    .map_err(|e| err(StatusCode::BAD_REQUEST, "dev_log_read_failed", &e))?;
+    Ok(Json(rows))
+}
+
+/// POST /projects/:project_id/dev-log
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppendDevLogBody {
+    pub session_id: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub summary: String,
+    #[serde(default)]
+    pub detail: String,
+    #[serde(default)]
+    pub refs: Vec<String>,
+    #[serde(default)]
+    pub run_id: Option<String>,
+}
+
+pub async fn post_dev_log(
+    State(host): State<HostState>,
+    Path(project_id): Path<String>,
+    Json(body): Json<AppendDevLogBody>,
+) -> Result<Json<DevLogEntry>, (StatusCode, Json<HostErrorBody>)> {
+    let state = host.app.state::<AppState>();
+    require_bound_project(&state, &body.session_id, &project_id)?;
+    let conn = open_projects_db(&state)
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, "db_error", &e))?;
+    let input = AppendDevLogInput {
+        project_id: project_id.clone(),
+        kind: body.kind,
+        summary: body.summary,
+        detail: body.detail,
+        author: Some(format!("agent:{}", body.session_id)),
+        refs: body.refs,
+        run_id: body.run_id,
+    };
+    let entry = append_dev_log(&conn, &input)
+        .map_err(|e| err(StatusCode::BAD_REQUEST, "dev_log_append_failed", &e))?;
+    let _ = host.app.emit("tlb:projects-changed", ());
+    Ok(Json(entry))
 }
 
 /// POST /projects/:project_id/tasks/:task_id/status

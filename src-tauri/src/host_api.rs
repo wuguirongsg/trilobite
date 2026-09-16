@@ -424,6 +424,11 @@ pub async fn start(app: AppHandle) -> Result<(u16, String), String> {
             get(crate::host_projects::change_proposal_status),
         )
         .route(
+            "/projects/:project_id/dev-log",
+            get(crate::host_projects::list_dev_log_endpoint)
+                .post(crate::host_projects::post_dev_log),
+        )
+        .route(
             "/projects/:project_id/tasks/:task_id/status",
             post(crate::host_projects::post_assigned_task_status),
         )
