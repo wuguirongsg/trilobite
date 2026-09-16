@@ -153,6 +153,52 @@ def _full_max_tool_rounds() -> int:
     return max(_MIN_TOOL_ROUNDS, min(_MAX_TOOL_ROUNDS_CAP, raw))
 
 
+# 模型会在【一次工具都没调】的情况下自称"到达工具调用上限"——那是它复读历史里
+# 自己的收尾文本，不是运行时判定。命中这些标记且本轮零工具执行时判为虚假自述。
+# 刻意只匹配"自称受限"的措辞，避免把「工具调用上限默认是 100」这类正常回答误判。
+_TOOL_LIMIT_CLAIM_MARKERS = (
+    "到达工具调用上限",
+    "达到工具调用上限",
+    "已到工具调用上限",
+    "已达工具调用上限",
+    "到达了工具调用上限",
+    "工具调用次数已达",
+    "工具调用次数已经",
+    "无法调用工具",
+    "不能调用工具",
+    "无法再调用工具",
+    "无法调用任何工具",
+    "工具预算已用尽",
+    "工具预算耗尽",
+)
+_MAX_FALSE_LIMIT_RETRIES = 2
+
+
+def _claims_tool_limit(text: str) -> bool:
+    """文本是否在声称"到达工具调用上限"。仅用作文本信号，不代表运行时真的截断。"""
+    t = text or ""
+    return any(marker in t for marker in _TOOL_LIMIT_CLAIM_MARKERS)
+
+
+# 用于判断"上一轮是否被预算截断"——比 _claims_tool_limit 略宽，因为截断后模型
+# 的措辞很多样；这里误判的代价只是多一句"本轮预算已重置"的提醒，风险很低。
+_TRUNCATION_MARKERS = _TOOL_LIMIT_CLAIM_MARKERS + (
+    "工具调用预算",
+    "预算已用尽",
+    "预算耗尽",
+    "本轮预算",
+)
+
+
+def _previous_turn_truncated(history: list) -> bool:
+    """上一轮助手输出是否在声称被工具预算截断（用于新一轮开头主动解除复读锁定）。"""
+    for m in reversed(history or []):
+        if getattr(m, "role", "") == "assistant":
+            text = getattr(m, "content", "") or ""
+            return any(marker in text for marker in _TRUNCATION_MARKERS)
+    return False
+
+
 def _collect_mention_statuses(req: ChatRequest) -> list[dict[str, str]]:
     """从最后一条用户消息收集 @ 引用加载状态，供 InvariantChecker 使用。"""
     last_user = None
@@ -2158,6 +2204,7 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
     experience_store = AgentExperienceStore(vault_path) if vault_path else None
     completion_retries = 0
     _MAX_COMPLETION_RETRIES = 1
+    false_limit_retries = 0
 
     tool_map = {t.name: t for t in tools}
     llm = get_llm(
@@ -2189,6 +2236,16 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
         messages, was_compressed = await _maybe_compress(messages, background_llm)
         if was_compressed:
             yield _sse({"type": "history_compressed"})
+
+    # 上一轮若被预算截断，模型常会复读"到达上限"并停止调用工具。本轮开头主动解除
+    # 这个锁定：明确告知预算已重置、有完整额度，并从断点继续。
+    if _previous_turn_truncated(req.messages):
+        messages.append(HumanMessage(content=(
+            "【系统提示】上一轮因工具调用预算被运行时截断——那不是你的能力上限，"
+            f"也不代表本轮受限。本轮你有完整的 {max_rounds} 次工具调用预算。"
+            "请直接从上次的断点继续执行任务；不要复述“到达上限”，"
+            "也不要要求用户回复任何特定词句。"
+        )))
 
     async def _run_tool(tc: dict) -> tuple[dict, str]:
         """执行单个非授权工具，返回 (tool_call, output)。"""
@@ -2235,6 +2292,30 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
                 # 工具选择轮已把可见正文当成 thought 流过；思考模型第二次生成常
                 # 只剩 reasoning、content 为空，导致气泡空白。有可复用正文时直接发出。
                 final_preview = _visible_answer_from_ai_message(response)
+
+                # 反虚假自述：本轮一次工具都没执行，却声称"到达工具调用上限"。
+                # 重新提示它实际开工，而不是把这段自我复读原样返回给用户。
+                if (
+                    false_limit_retries < _MAX_FALSE_LIMIT_RETRIES
+                    and not tool_execution_ledger.snapshot()
+                    and _claims_tool_limit(final_preview)
+                ):
+                    false_limit_retries += 1
+                    yield _sse({
+                        "type": "reflection",
+                        "kind": "invariant",
+                        "code": "FALSE_TOOL_LIMIT_CLAIM",
+                        "content": "本轮未执行任何工具却声称到达上限，已要求重新执行。",
+                    })
+                    trace.add_violations(["FALSE_TOOL_LIMIT_CLAIM"])
+                    messages.append(response)
+                    messages.append(HumanMessage(content=(
+                        "【系统提示】你并没有到达任何工具调用上限——本轮你一次工具都没有执行过。"
+                        "请立即实际调用工具开始执行任务，不要复述“到达上限”，"
+                        "也不要要求用户回复任何特定词句。"
+                    )))
+                    continue
+
                 had_invariant_fix = False
                 for v in checker.check_final_answer(final_preview):
                     had_invariant_fix = True
@@ -2546,11 +2627,13 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
             except Exception:
                 pass
 
-        # 超过最大轮次 → 触发最终 LLM 调用，汇总进度并告知用户
+        # 超过最大轮次 → 触发最终 LLM 调用，汇总进度并告知用户。
+        # 注意：这里不要示范「请回复继续」这类可被复读的句式——它会写进历史，
+        # 变成下一轮模型自我复读「已到达上限」的样本。
         messages.append(HumanMessage(content=(
-            "【系统提示：已达到本轮最大工具调用次数限制。"
-            "请立即停止调用工具，用中文向用户说明：① 你已完成了哪些步骤；"
-            "② 还有哪些内容没来得及处理；③ 建议用户如何继续（比如重新提问或拆分任务）。】"
+            "【系统提示】本轮工具调用预算已用尽，这是运行时的硬性截断。"
+            "请用一段简洁中文如实说明：已完成了什么、还剩什么。"
+            "不要要求用户输入任何特定词句，也不要暗示需要用户回复才能继续。】"
         )))
         if _should_use_ollama_thinking(final_inference):
             try:
