@@ -63,6 +63,7 @@ def test_tiny_bound_gets_map_search_read():
     assert names == {
         "get_project_workspace_summary",
         "get_project_map",
+        "search_dev_log",
         "search_project_items",
         "read_project_items",
         "get_project_whiteboard_flow",
@@ -79,6 +80,7 @@ def test_light_gets_delegated_status_not_proposal():
     )
     names = {t.name for t in tools}
     assert "update_assigned_task_status" in names
+    assert "append_dev_log" in names
     assert "propose_project_changes" not in names
     assert "add_project_requirements" not in names
     assert "create_project_tasks" not in names

@@ -1459,6 +1459,10 @@ def _build_context_message(req: ChatRequest) -> SystemMessage | None:
     if world_section:
         sections.append(world_section)
 
+    run_brief = getattr(req, "_run_brief", None)
+    if run_brief:
+        sections.append(run_brief)
+
     if not sections:
         return None
     return SystemMessage(content="\n\n".join(sections))
