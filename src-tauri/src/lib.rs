@@ -16,6 +16,7 @@ pub mod runtime_manifest;
 pub mod runtime_mode;
 pub mod sidecar;
 pub mod state;
+pub mod status_telemetry;
 pub mod ui_serving;
 pub mod vault;
 
@@ -735,6 +736,7 @@ pub fn run() {
             commands::vault::get_active_vault,
             commands::sidecar::get_sidecar_port,
             commands::sidecar::ping_sidecar,
+            commands::sidecar::get_status_telemetry,
             commands::sidecar::test_llm_endpoint,
             commands::sidecar::restart_sidecar,
             commands::runtime::list_runtime_artifacts,

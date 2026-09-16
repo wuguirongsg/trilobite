@@ -134,6 +134,15 @@ impl RuntimeInstanceManager {
             .and_then(|record| record.port)
     }
 
+    pub fn sidecar_pid(&self) -> Option<u32> {
+        self.children
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .sidecar
+            .as_ref()
+            .and_then(|record| record.pid)
+    }
+
     pub fn sidecar_online(&self) -> bool {
         self.sidecar_port().is_some()
     }
@@ -445,6 +454,7 @@ mod tests {
         let manager = RuntimeInstanceManager::new(identity("test-receipt-sidecar")).expect("mgr");
         manager.install_sidecar(Box::new(fake)).await;
         assert!(manager.sidecar_online());
+        assert_eq!(manager.sidecar_pid(), pid);
         let record = manager.receipt().sidecar.expect("sidecar record");
         assert_eq!(record.pid, pid);
 
