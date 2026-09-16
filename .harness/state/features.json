@@ -714,28 +714,28 @@
       "description": "新增 append-only 表 project_dev_log：type（decision/constraint/run_summary/rejected/milestone）、author、refs(json)、run_id、project_id、created_at；仅追加不修改不删除",
       "acceptance": "表可按现有 CREATE TABLE IF NOT EXISTS 风格幂等创建；每条日志含 type/author/时间戳与来源引用；无 UPDATE/DELETE 路径；重启后日志仍在",
       "depends_on": [],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-proc-dev-log-api",
       "description": "项目侧开发日志读写 API 与只读查询（type/时间/关键词筛选 + keyset 游标分页，不使用 OFFSET）",
       "acceptance": "可按 type/from/to/q 过滤；游标翻页稳定不重不漏；limit 有上限；写入仅追加；查询无副作用",
       "depends_on": ["feat-proc-dev-log-store"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-proc-dev-log-tools",
       "description": "Agent 工具 append_dev_log 与 search_dev_log：按需回读日志，不全量注入上下文",
       "acceptance": "Agent 可写入一条带 refs 的日志并按其内容检回；工具结果标注来源与时间范围；不因日志增长而拖慢每次对话",
       "depends_on": ["feat-proc-dev-log-api"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-proc-run-discipline",
       "description": "运行纪律：运行开始输出 brief（当前阶段 + 未完成合约 + 最近日志）；运行结束由运行时按 chat_run 事件确定性兜底写 run_summary，Agent 可补充",
       "acceptance": "brief 能反映当前阶段与未完成合约；每次运行的 run_summary 不依赖模型即写出；Agent 补充不覆盖兜底记录；中断的运行也有兜底记录",
       "depends_on": ["feat-proc-dev-log-api"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-proc-completion-fields",
