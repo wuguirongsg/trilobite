@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-16 16:50] DONE 开发日志运行摘要降噪（`feat-opt-devlog-run-summary-noise`）：①兜底 run_summary 仅异常运行写入（失败/有 error 事件），正常 completed 不访问 host；②开发日志默认视图「主要记录」排除 run_summary，all 保持字面全部；Rust load_dev_log 加 exclude_kind 并三处入口透传。验证：Rust 97 passed、sidecar 22 passed、前端 169 passed、tsc 通过、vite build EXIT 0 → sessions/2026-09-16-1650.md
+
 [2026-09-16 16:35] FIX 优化对话流式渲染：连续 token/thought 以 50ms 窗口合并，工具/授权/终止边界立即 flush；memo 隔离历史消息，Markdown 消除同内容二次解析；200 chunk 回归仅 ≤3 次助手消息更新，UI 166 passed、生产构建通过（`984bc33`）
 
 [2026-09-16 16:29] VERIFY 定位对话输出整页卡顿：最新运行 803 个 thought 小块平均 14.2ms 到达，前端逐事件 setMessages 导致 AgentPanel/全部消息重渲染 + 自动滚动布局；token 路径还会反复全量 Markdown/高亮。根因是缺少客户端帧级批处理与渲染隔离，非 sidecar 慢或重连重复消费；待修项已入 backlog
