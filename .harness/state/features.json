@@ -2,7 +2,7 @@
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
   "_project": "Trilobite",
   "_sprint": "项目开发过程模型 · 增量 1（开发日志 + 完成合约门控）",
-  "_updated": "2026-09-15",
+  "_updated": "2026-09-16",
   "features": [
     {
       "id": "feat-workspace-fs",
@@ -742,14 +742,14 @@
       "description": "完成合约字段：tasks/requirements 扩展 evidence_kind（programmatic/semantic/manual）、completion（open→submitted→verified 只前进）、evidence_refs；任务与需求沿用 task_links（link_type=requirement）关联，一任务一需求由唯一性校验保证",
       "acceptance": "completion 只能单向前进，回退被拒；evidence_kind 与 evidence_refs 可读写；沿用 task_links 不加 tasks.req_id 列；若要求一任务一需求则 task_links 唯一性校验生效",
       "depends_on": [],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-proc-verifier-gate",
       "description": "运行时完成门控（不可进化层）：执行者永不置 verified；programmatic 档校验真实命令退出码且证据晚于最后一次修改；未通过退回 build 并记开发日志",
       "acceptance": "执行者提交后 completion 最多为 submitted，置 verified 被拒；programmatic 证据校验退出码为 0 且时间戳晚于最后修改；陈旧的证据被退回 build 且写入 rejected 日志",
       "depends_on": ["feat-proc-completion-fields"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-proc-dev-log-ui",
