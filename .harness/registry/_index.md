@@ -278,3 +278,4 @@
 [初始化日期] DECISION 项目 harness 初始化，建立 Session 协议框架 → decisions/init.md
 [2026-09-16 21:45] DONE 对话上下文用量计 MVP → sessions/2026-09-16-2145.md
 [2026-09-16 22:00] DONE Qwen 上下文窗口自动解析 → sessions/2026-09-16-2200.md
+[2026-09-16 22:08] FIX 上下文用量条以电池图标替换 CTX 文本

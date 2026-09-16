@@ -1,4 +1,5 @@
 import type { MessageContextUsage } from "./types";
+import { BatteryMedium } from "lucide-react";
 
 function formatTokens(tokens: number | null | undefined): string {
   if (tokens == null) return "—";
@@ -24,6 +25,7 @@ export function ContextUsageMeter({ usage, fallbackWindowTokens }: {
     ? Math.min(100, Math.round(used / windowTokens * 1000) / 10)
     : null);
   const exact = current?.source === "exact";
+  const color = percent != null ? meterColor(percent) : undefined;
   const text = windowTokens && used != null
     ? `${exact ? "" : "≈"}${formatTokens(used)} / ${formatTokens(windowTokens)}`
     : "上下文未知";
@@ -33,7 +35,13 @@ export function ContextUsageMeter({ usage, fallbackWindowTokens }: {
 
   return (
     <div className="group relative flex items-center gap-1.5" tabIndex={0} aria-label={`上下文使用率：${text}`}>
-      <span className="text-on-surface-variant/45">CTX</span>
+      <BatteryMedium
+        size={14}
+        strokeWidth={1.8}
+        aria-hidden="true"
+        className="text-on-surface-variant/45"
+        style={color ? { color } : undefined}
+      />
       <div
         className="h-1.5 w-28 overflow-hidden rounded-full bg-outline-variant/20"
         role="progressbar"
@@ -45,7 +53,7 @@ export function ContextUsageMeter({ usage, fallbackWindowTokens }: {
         {percent != null && (
           <div
             className="h-full rounded-full transition-[width,background-color] duration-300"
-            style={{ width: `${percent}%`, backgroundColor: meterColor(percent) }}
+            style={{ width: `${percent}%`, backgroundColor: color }}
           />
         )}
       </div>
