@@ -1,4 +1,4 @@
-import { CalendarDays, CheckCircle2, CheckSquare2, Circle, Link2, Loader2, Plus, Trash2, X } from "lucide-react";
+import { CalendarDays, CheckCircle2, CheckSquare2, Circle, Link2, Loader2, Plus, ShieldCheck, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useT, type I18nKey } from "../../i18n";
 import { loadAgentPlan, type PlanRun } from "../../lib/agentPlans";
@@ -20,6 +20,37 @@ const COLUMNS = [
 ] as const;
 
 type TaskStatus = (typeof COLUMNS)[number];
+
+/** 完成合约徽标配色：只前进 open → submitted → verified。 */
+function completionBadgeClass(completion: string): string {
+  if (completion === "verified") {
+    return "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30";
+  }
+  if (completion === "submitted") {
+    return "bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/30";
+  }
+  return "bg-surface-container text-on-surface-variant/70 border-outline-variant/30";
+}
+
+function TaskCompletionBadge({
+  completion,
+  t,
+}: {
+  completion: string;
+  t: (key: I18nKey, vars?: Record<string, string | number>) => string;
+}) {
+  const state = ["open", "submitted", "verified"].includes(completion)
+    ? completion
+    : "open";
+  return (
+    <span
+      className={`inline-flex items-center rounded-full border px-1.5 py-0.5 text-3xs font-medium ${completionBadgeClass(state)}`}
+      title={t("project.tasks.completion")}
+    >
+      {t(`project.tasks.completion_state.${state}` as I18nKey)}
+    </span>
+  );
+}
 
 function normalizeTaskStatus(status: string): TaskStatus {
   if (status === "need_material") return "backlog";
@@ -373,8 +404,9 @@ export function TasksTab({
                             {task.description}
                           </p>
                         )}
-                        <div className="mt-2 text-2xs text-on-surface-variant/40">
-                          {t("project.tasks.priority")}: {task.priority}
+                        <div className="mt-2 flex items-center gap-2 text-2xs text-on-surface-variant/40">
+                          <span>{t("project.tasks.priority")}: {task.priority}</span>
+                          <TaskCompletionBadge completion={task.completion ?? "open"} t={t} />
                         </div>
                         {(task.dueAt || task.checklist.length > 0 || task.links.length > 0) && (
                           <div className="mt-2 flex flex-wrap gap-1.5 text-2xs text-on-surface-variant/55">
@@ -417,6 +449,7 @@ export function TasksTab({
                 }`}
               >
                 <span className="flex-1 text-sm font-medium text-on-surface truncate">{task.title}</span>
+                <TaskCompletionBadge completion={task.completion ?? "open"} t={t} />
                 <span className="text-xs text-on-surface-variant/55">{statusLabel(t, task.status)}</span>
               </button>
             ))
@@ -544,6 +577,25 @@ function TaskDetail({
     onSave({ links: [...task.links, { linkType, targetId }] });
   }
 
+  // 需求验收标准逐条与任务清单比对，列出尚未覆盖的验收项。
+  const linkedReq =
+    (task.reqId ? detail.requirements?.find((r) => r.id === task.reqId) : undefined) ??
+    detail.requirements?.find((r) =>
+      task.links.some((l) => l.linkType === "requirement" && l.targetId === r.id),
+    );
+  const uncoveredCriteria = useMemo(() => {
+    const raw = (linkedReq?.acceptanceCriteria ?? "").trim();
+    if (!raw) return [] as string[];
+    const items = raw
+      .split(/\r?\n/)
+      .map((line) => line.replace(/^\s*(?:[-*•]|\d+[.)、]|\[[ xX]\])\s*/, "").trim())
+      .filter(Boolean);
+    const checked = new Set(
+      task.checklist.filter((c) => c.done).map((c) => c.text.trim().toLowerCase()),
+    );
+    return items.filter((item) => !checked.has(item.toLowerCase()));
+  }, [linkedReq?.acceptanceCriteria, task.checklist]);
+
   return (
     <div className="max-h-[720px] overflow-y-auto rounded-xl border border-outline-variant/20 bg-surface-container-lowest p-4">
       <div className="flex items-center justify-between mb-3">
@@ -621,6 +673,67 @@ function TaskDetail({
         className="mt-3 w-full resize-none rounded-lg border border-outline-variant/25 bg-surface px-3 py-2 text-sm focus:outline-none focus:border-primary/45"
         placeholder={t("project.tasks.description")}
       />
+
+      <section className="mt-3 rounded-lg border border-outline-variant/20 p-3">
+        <div className="flex items-center justify-between">
+          <div className="text-xs font-medium text-on-surface inline-flex items-center gap-1.5">
+            <ShieldCheck size={13} />
+            {t("project.tasks.completion")}
+          </div>
+          <TaskCompletionBadge completion={task.completion ?? "open"} t={t} />
+        </div>
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-2xs text-on-surface-variant/60">
+          <span>
+            {t("project.tasks.evidence_kind")}:{" "}
+            {t(
+              `project.tasks.evidence_kind_value.${task.evidenceKind ?? "manual"}` as I18nKey,
+            )}
+          </span>
+        </div>
+        <div className="mt-2">
+          <div className="text-2xs text-on-surface-variant/45">{t("project.tasks.evidence_refs")}</div>
+          {(task.evidenceRefs ?? []).length === 0 ? (
+            <div className="mt-1 text-2xs text-on-surface-variant/35">{t("project.tasks.evidence_none")}</div>
+          ) : (
+            <ul className="mt-1 space-y-1">
+              {(task.evidenceRefs ?? []).map((ref, index) => (
+                <li
+                  key={`${ref.kind}-${ref.at ?? ""}-${index}`}
+                  className="flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded bg-surface-container/60 px-2 py-1 text-2xs text-on-surface-variant/75"
+                >
+                  <span className="font-mono text-3xs uppercase text-on-surface-variant/50">{ref.kind}</span>
+                  {ref.command && <span className="font-mono truncate max-w-full">{ref.command}</span>}
+                  {typeof ref.exitCode === "number" && (
+                    <span className={ref.exitCode === 0 ? "text-emerald-600 dark:text-emerald-400" : "text-error"}>
+                      {t("project.tasks.evidence_exit_code", { code: ref.exitCode })}
+                    </span>
+                  )}
+                  {ref.note && <span className="truncate">{ref.note}</span>}
+                  {ref.at && <span className="text-on-surface-variant/40">{ref.at.slice(0, 19).replace("T", " ")}</span>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        {uncoveredCriteria.length > 0 && (
+          <div className="mt-3 rounded-lg border border-amber-500/25 bg-amber-500/5 p-2.5">
+            <div className="text-2xs font-medium text-amber-700 dark:text-amber-400">
+              {t("project.tasks.uncovered_criteria")} · {uncoveredCriteria.length}
+            </div>
+            <div className="mt-0.5 text-3xs text-on-surface-variant/55">
+              {t("project.tasks.uncovered_criteria_hint", { count: uncoveredCriteria.length })}
+            </div>
+            <ul className="mt-1.5 space-y-1">
+              {uncoveredCriteria.map((item, index) => (
+                <li key={`${item}-${index}`} className="flex items-start gap-1.5 text-2xs text-on-surface-variant/75">
+                  <Circle size={10} className="mt-0.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                  <span>{item}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </section>
 
       <div className="mt-4 grid items-start gap-3 lg:grid-cols-2">
       <section className="rounded-lg border border-outline-variant/20 p-3">

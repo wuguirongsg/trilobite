@@ -35,14 +35,15 @@ import type {
   ProjectSummary,
 } from "../types";
 import AgentPanel from "./AgentPanel";
+import { DevLogTab } from "./project/DevLogTab";
 import { MaterialsTab } from "./project/MaterialsTab";
 import { RequirementsTab } from "./project/RequirementsTab";
 import { TasksTab } from "./project/TasksTab";
 import { WhiteboardsTab } from "./project/WhiteboardsTab";
 
-type ProjectTab = "overview" | "requirements" | "tasks" | "materials" | "whiteboards";
+type ProjectTab = "overview" | "requirements" | "tasks" | "materials" | "whiteboards" | "dev_log";
 
-const TABS: ProjectTab[] = ["overview", "requirements", "tasks", "materials", "whiteboards"];
+const TABS: ProjectTab[] = ["overview", "requirements", "tasks", "materials", "whiteboards", "dev_log"];
 
 function enumLabel(
   t: (key: I18nKey, vars?: Record<string, string | number>) => string,
@@ -885,6 +886,9 @@ function ProjectHome({
                 )}
                 {tab === "whiteboards" && detail && (
                   <WhiteboardsTab detail={detail} onChanged={onRefresh} />
+                )}
+                {tab === "dev_log" && detail && (
+                  <DevLogTab detail={detail} />
                 )}
               </div>
               {settingsOpen && detail && (

@@ -1433,7 +1433,8 @@
       "materials": "Materials",
       "whiteboards": "Whiteboards",
       "structure": "Structure",
-      "context": "Context"
+      "context": "Context",
+      "dev_log": "Dev log"
     },
     "status": {
       "active": "Active",
@@ -1664,7 +1665,24 @@
       "plan_load_failed": "Unable to load the linked Agent plan",
       "plan_artifacts": "plan artifacts",
       "created_at": "Created",
-      "updated_at": "Updated"
+      "updated_at": "Updated",
+      "completion": "Completion",
+      "evidence_kind": "Evidence kind",
+      "evidence_refs": "Evidence",
+      "evidence_none": "No evidence yet",
+      "uncovered_criteria": "Uncovered acceptance items",
+      "uncovered_criteria_hint": "{{count}} acceptance criteria are not checked in this task checklist",
+      "completion_state": {
+        "open": "Open",
+        "submitted": "Submitted",
+        "verified": "Verified"
+      },
+      "evidence_kind_value": {
+        "programmatic": "Programmatic",
+        "semantic": "Semantic",
+        "manual": "Manual"
+      },
+      "evidence_exit_code": "exit {{code}}"
     },
     "whiteboards": {
       "title": "Project Whiteboards",
@@ -1692,6 +1710,32 @@
       "create_failed": "Failed to create project",
       "save_failed": "Failed to save",
       "title_required": "Project title is required"
+    },
+    "dev_log": {
+      "title": "Development log",
+      "subtitle": "Read back decisions, constraints, run summaries and rejections by type and keyword. Append-only.",
+      "filter_all": "All types",
+      "filter_type": {
+        "decision": "Decision",
+        "constraint": "Constraint",
+        "run_summary": "Run summary",
+        "rejected": "Rejected",
+        "milestone": "Milestone"
+      },
+      "search_placeholder": "Search summary or detail…",
+      "clear_search": "Clear search",
+      "empty": "No development log yet",
+      "empty_hint": "Entries appear here once the agent or runtime records a decision, constraint or run summary.",
+      "no_matches": "No matching entries",
+      "no_matches_hint": "Try another type or keyword.",
+      "author": "Author",
+      "refs": "Refs",
+      "ref_open_failed": "Could not open this reference",
+      "load_more": "Load more",
+      "loading_more": "Loading…",
+      "all_loaded": "End of log",
+      "load_failed": "Failed to read development log",
+      "count": "{{count}}"
     }
   },
   "errors": {

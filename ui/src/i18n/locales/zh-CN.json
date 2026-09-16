@@ -1433,7 +1433,8 @@
       "materials": "材料",
       "whiteboards": "白板",
       "structure": "结构",
-      "context": "上下文"
+      "context": "上下文",
+      "dev_log": "开发日志"
     },
     "status": {
       "active": "进行中",
@@ -1664,7 +1665,24 @@
       "plan_load_failed": "无法读取关联的 Agent 计划",
       "plan_artifacts": "项计划产物",
       "created_at": "创建于",
-      "updated_at": "更新于"
+      "updated_at": "更新于",
+      "completion": "完成合约",
+      "evidence_kind": "证据类型",
+      "evidence_refs": "证据",
+      "evidence_none": "暂无证据",
+      "uncovered_criteria": "未覆盖的验收项",
+      "uncovered_criteria_hint": "需求验收标准中仍有 {{count}} 项未在任务清单中勾选",
+      "completion_state": {
+        "open": "未提交",
+        "submitted": "已提交待验证",
+        "verified": "已验证"
+      },
+      "evidence_kind_value": {
+        "programmatic": "程序化",
+        "semantic": "语义",
+        "manual": "人工"
+      },
+      "evidence_exit_code": "退出码 {{code}}"
     },
     "whiteboards": {
       "title": "项目白板",
@@ -1692,6 +1710,32 @@
       "create_failed": "创建项目失败",
       "save_failed": "保存失败",
       "title_required": "项目标题不能为空"
+    },
+    "dev_log": {
+      "title": "开发日志",
+      "subtitle": "按类型与关键词回读决策、约束、运行摘要与被拒记录。日志只追加、不修改。",
+      "filter_all": "全部类型",
+      "filter_type": {
+        "decision": "决策",
+        "constraint": "约束",
+        "run_summary": "运行摘要",
+        "rejected": "被拒",
+        "milestone": "里程碑"
+      },
+      "search_placeholder": "搜索摘要或详情…",
+      "clear_search": "清除搜索",
+      "empty": "暂无开发日志",
+      "empty_hint": "当 Agent 或运行时写入决策、约束或运行摘要后，这里会显示。",
+      "no_matches": "没有匹配的日志",
+      "no_matches_hint": "换一个类型或关键词试试。",
+      "author": "记录者",
+      "refs": "引用",
+      "ref_open_failed": "无法打开该引用",
+      "load_more": "加载更多",
+      "loading_more": "加载中…",
+      "all_loaded": "已到底",
+      "load_failed": "读取开发日志失败",
+      "count": "{{count}} 条"
     }
   },
   "errors": {

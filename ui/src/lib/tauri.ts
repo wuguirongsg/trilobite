@@ -35,6 +35,7 @@ import type {
   Whiteboard,
   CreateWhiteboardInput,
   UpdateWhiteboardInput,
+  DevLogEntry,
 } from "../types";
 
 export interface ActiveLlm {
@@ -674,4 +675,16 @@ export const api = {
 
   revokeProjectTaskDelegation: (projectId: string, taskId: string) =>
     invoke<number>("revoke_project_task_delegation", { projectId, taskId }),
+
+  listDevLog: (
+    projectId: string,
+    options?: { kind?: string; query?: string; limit?: number; before?: string },
+  ) =>
+    invoke<DevLogEntry[]>("list_dev_log", {
+      projectId,
+      kind: options?.kind ?? null,
+      query: options?.query ?? null,
+      limit: options?.limit ?? null,
+      before: options?.before ?? null,
+    }),
 };
