@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-16 21:11] DECISION 对话上下文用量计采用 sidecar 混合计量：Provider usage 精确值优先、完整 prompt/tool schema 估算兜底；窗口按本地有效值/Profile/Provider/内置表解析；输入区右下显示电池条，累计仅进悬浮详情；分窗口配置、计量事件、UI、token 压缩保护四切片，已设计未排期 → ../../docs/design/2026-09-16-chat-context-usage-meter.md
+
 [2026-09-16 16:50] DONE 开发日志运行摘要降噪（`feat-opt-devlog-run-summary-noise`）：①兜底 run_summary 仅异常运行写入（失败/有 error 事件），正常 completed 不访问 host；②开发日志默认视图「主要记录」排除 run_summary，all 保持字面全部；Rust load_dev_log 加 exclude_kind 并三处入口透传。验证：Rust 97 passed、sidecar 22 passed、前端 169 passed、tsc 通过、vite build EXIT 0 → sessions/2026-09-16-1650.md
 
 [2026-09-16 16:35] FIX 优化对话流式渲染：连续 token/thought 以 50ms 窗口合并，工具/授权/终止边界立即 flush；memo 隔离历史消息，Markdown 消除同内容二次解析；200 chunk 回归仅 ≤3 次助手消息更新，UI 166 passed、生产构建通过（`984bc33`）

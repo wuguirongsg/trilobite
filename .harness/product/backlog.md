@@ -32,6 +32,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-09-16] [用户确认·DESIGN] **Agent 对话上下文用量计**：在输入框下方提示行右侧（截图红框处）显示电池式上下文占用条，绿→黄→红渐变，悬停/聚焦显示最近调用输入/输出、窗口、run 累计、会话累计与精确/估算来源。上下文窗口按本地运行时有效值→Profile 覆盖→Provider 元数据→内置模型表→未知解析；token 统计由 sidecar 在完整 prompt/tool schema 装配后完成，Provider `usage_metadata` 优先、tokenizer/启发式估算兜底。分四个切片：窗口配置、计量事件、UI 持久化、token 预算压缩保护。**已设计、未排期**，见 `docs/design/2026-09-16-chat-context-usage-meter.md`。
+
 - [2026-09-16] [VERIFY→FIX·已完成] **对话流式输出导致 WebView 主线程卡顿**：已在 `984bc33` 修复——客户端以 50ms 窗口合并连续 token/thought，结构化边界立即 flush；历史 `MessageBubble` 使用 memo 隔离，Markdown 去掉同一内容的 effect 二次解析。回归测试证明 200 个连续 thought chunk 至多产生 3 次助手消息更新；UI 166 项测试与生产构建通过。原始证据：本机 `~/.trilobite-dev/trilobite-chat/runs.db` 最新运行在 28.4 秒内产生 803 个 `thought` 事件（1496 字，平均 1.9 字/事件、14.2ms/事件，738 次间隔小于 16.7ms）。
 
 - [2026-09-16] [用户·定位重定/DESIGN] **已排入当前 Sprint（2026-09-16），追踪 id `feat-opt-tool-history-context`**。长程智能体跨回合工具调用历史与结果必须进入上下文：诊断确认同回合内 ReAct 正常，但跨回合被前端 `toSidecarChatHistory` 剥离（仅回传 content/thought/deep_analysis/mentions/attachments），导致模型每轮重复读取（如 `.harness` 协议）、重复执行与证据链断裂；原决策 `docs/design/2026-09-10-chat-timeline.md`「不回传 toolCalls」为 InkNote 轻量问答遗留，已标记 superseded。**要求**：`ChatMessage` 扩展支持 assistant `tool_calls` + `role=tool`；有界化（近 N 回合原文 + 更早回合摘要/丢弃结果，单条上限、总预算）；改造 `_maybe_compress` 感知 tool 消息；大产物落工作区 artifact；保持调用/结果配对完整；反转 `convStorage.test.ts:123`。**未排期**，待确认：N 与字节上限、早年摘要 vs 只留调用、是否与"项目规则按会话缓存"合并为同一增量。决策记录见 `.harness/registry/decisions/2026-09-16-tool-history-in-context.md`。
