@@ -13,9 +13,12 @@ function meterColor(percent: number): string {
   return "#d85a54";
 }
 
-export function ContextUsageMeter({ usage }: { usage?: MessageContextUsage }) {
+export function ContextUsageMeter({ usage, fallbackWindowTokens }: {
+  usage?: MessageContextUsage;
+  fallbackWindowTokens?: number;
+}) {
   const current = usage?.current;
-  const windowTokens = usage?.windowTokens ?? null;
+  const windowTokens = usage?.windowTokens ?? fallbackWindowTokens ?? null;
   const used = current?.input_tokens ?? null;
   const percent = current?.percent ?? (windowTokens && used != null
     ? Math.min(100, Math.round(used / windowTokens * 1000) / 10)

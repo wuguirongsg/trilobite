@@ -40,7 +40,7 @@ from tlb_agent.core.inference import (
     ResolvedInference,
     resolve_inference_options,
 )
-from tlb_agent.core.context_usage import ContextUsageTracker
+from tlb_agent.core.context_usage import ContextUsageTracker, resolve_context_window
 from tlb_agent.core.models import ChatMessage, ChatRequest, ChatTitleRequest
 from tlb_agent.core.settings import AgentSettings
 from tlb_agent.context.project_instructions import (
@@ -2302,7 +2302,11 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
         else:
             messages.append(_assistant_from_history(msg))
 
-    context_usage = ContextUsageTracker(request_inference.context_window_tokens)
+    context_usage = ContextUsageTracker(resolve_context_window(
+        settings.tlb_llm_provider,
+        settings.tlb_llm_model,
+        request_inference.context_window_tokens,
+    ))
 
     async def _stream_foreground(events, phase: str, call_messages, call_tools=None):
         """Translate internal stream events and attach an accounting snapshot."""

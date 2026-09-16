@@ -13,6 +13,28 @@ from dataclasses import dataclass
 from typing import Any
 
 
+# Built-in entries are intentionally limited to official, model-ID-specific
+# limits.  Do not infer a limit from a family prefix: provider aliases and
+# regional deployments can expose different windows.
+_BUILTIN_CONTEXT_WINDOWS: dict[tuple[str, str], int] = {
+    ("aliyun", "qwen3.8-flash"): 1_000_000,
+}
+
+
+def resolve_context_window(
+    provider: str,
+    model: str,
+    manual_override: int | None = None,
+    local_runtime_window: int | None = None,
+) -> int | None:
+    """Resolve in precedence order without fabricating an unknown limit."""
+    if manual_override:
+        return manual_override
+    if local_runtime_window:
+        return local_runtime_window
+    return _BUILTIN_CONTEXT_WINDOWS.get((provider.strip().lower(), model.strip().lower()))
+
+
 def _token_estimate(value: Any) -> int:
     """A deliberately conservative, dependency-free token estimate."""
     if value is None:

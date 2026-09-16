@@ -1,6 +1,6 @@
 from langchain_core.messages import AIMessage, HumanMessage
 
-from tlb_agent.core.context_usage import ContextUsageTracker, estimate_prompt_tokens
+from tlb_agent.core.context_usage import ContextUsageTracker, estimate_prompt_tokens, resolve_context_window
 
 
 def test_estimate_includes_message_framing_and_text():
@@ -34,3 +34,9 @@ def test_exact_usage_replaces_estimate_and_accumulates_run_total():
 def test_unknown_window_omits_percent():
     event = ContextUsageTracker(window_tokens=None).begin("tool_selection", [HumanMessage(content="hello")])
     assert "percent" not in event["current"]
+
+
+def test_manual_override_wins_then_uses_official_qwen_catalog_entry():
+    assert resolve_context_window("aliyun", "qwen3.8-flash") == 1_000_000
+    assert resolve_context_window("aliyun", "qwen3.8-flash", 128_000) == 128_000
+    assert resolve_context_window("custom", "qwen3.8-flash") is None

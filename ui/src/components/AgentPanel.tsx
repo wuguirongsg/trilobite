@@ -19,6 +19,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useT, type I18nKey } from "../i18n";
 import { fetchSkills, getEnabledSkillIds } from "../lib/skill/registry";
 import { api, type ActiveLlm, type ReasoningEffort } from "../lib/tauri";
+import { resolveBuiltinContextWindow } from "../lib/contextWindowCatalog";
 import {
   getLlmCapabilities,
   type LlmCapabilities,
@@ -216,6 +217,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
     () => [...messages].reverse().find((message) => message.contextUsage)?.contextUsage,
     [messages],
   );
+  const builtinContextWindow = resolveBuiltinContextWindow(activeLlm?.provider, activeLlm?.model);
 
   const conversationTitles = new Map(getConvIndexSync().map((c) => [c.id, c.title]));
   const pendingAuthItems: AuthAttentionItem[] = Object.entries(pendingAuthByRun).flatMap(
@@ -909,7 +911,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                           : t("agent.save_provider_first")}
                     </span>
                     <div className="flex items-center gap-3">
-                      <ContextUsageMeter usage={latestContextUsage} />
+                      <ContextUsageMeter usage={latestContextUsage} fallbackWindowTokens={builtinContextWindow} />
                       {(!agentOnline || !hasCredential) && (
                         <button onClick={() => setView("settings")} className="text-primary hover:underline">
                           {t("agent.go_settings")}
@@ -1190,7 +1192,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                 : t("agent.save_provider_first")}
           </span>
           <div className="flex items-center gap-3">
-            <ContextUsageMeter usage={latestContextUsage} />
+            <ContextUsageMeter usage={latestContextUsage} fallbackWindowTokens={builtinContextWindow} />
             {(!agentOnline || !hasCredential) && (
               <button onClick={() => setView("settings")} className="text-primary hover:underline font-sans">
                 {t("agent.go_settings")}
