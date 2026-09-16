@@ -2222,6 +2222,7 @@ fn sanitize_filename(name: &str) -> String {
 pub fn list_dev_log(
     project_id: String,
     kind: Option<String>,
+    exclude_kind: Option<String>,
     query: Option<String>,
     limit: Option<i64>,
     before: Option<String>,
@@ -2232,7 +2233,7 @@ pub fn list_dev_log(
         &conn,
         &project_id,
         kind.as_deref(),
-        None,
+        exclude_kind.as_deref(),
         query.as_deref(),
         before.as_deref(),
         limit.unwrap_or(50),
@@ -4231,6 +4232,34 @@ mod tests {
         )
         .unwrap();
         assert_eq!(only_run.len(), 1);
+    }
+
+    /// 契约回归：`list_dev_log` Tauri command 必须接收并转发 `exclude_kind`。
+    ///
+    /// 背景（真实缺陷）：该 command 曾漏掉 `exclude_kind` 且对 `load_dev_log`
+    /// 硬编码传 `None`，导致前端「主要记录」视图（excludeKind=run_summary）
+    /// 与「全部类型」返回完全相同的数据。SQL 层测试 `exclude_kind_hides_...`
+    /// 一直通过——**测试通过不等于功能可用**，故在此锁住 command 层转发契约。
+    #[test]
+    fn list_dev_log_command_forwards_exclude_kind() {
+        let src = include_str!("projects.rs");
+        let start = src
+            .find("pub fn list_dev_log(")
+            .expect("list_dev_log command must exist");
+        // 只取该函数签名到下一个 `load_dev_log(` 调用之间的片段
+        let tail = &src[start..];
+        let end = tail
+            .find("pub fn append_dev_log_entry")
+            .unwrap_or(tail.len().min(1200));
+        let body = &tail[..end];
+        assert!(
+            body.contains("exclude_kind"),
+            "list_dev_log command 必须声明 exclude_kind 参数"
+        );
+        assert!(
+            body.contains("exclude_kind.as_deref()"),
+            "list_dev_log command 必须把 exclude_kind 转发给 load_dev_log（而非硬编码 None）"
+        );
     }
 }
 
