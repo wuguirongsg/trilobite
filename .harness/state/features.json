@@ -756,14 +756,14 @@
       "description": "项目页开发日志区：按类型/关键词浏览日志；任务卡显示 submitted/verified 徽标与未覆盖的验收项",
       "acceptance": "可在项目页按类型与关键词查看日志并跳转证据引用；任务卡区分 open/submitted/verified；未覆盖的验收项可见；空态明确",
       "depends_on": ["feat-proc-dev-log-tools"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-proc-completion-verify",
       "description": "增量 1 验收：执行者无法自评、陈旧证据被拒、中断后新运行可经 brief + 日志恢复上下文",
       "acceptance": "执行者无法把任务置 verified；陈旧证据被拒并退回 build；中断后新运行能依据 brief 与开发日志恢复阶段、合约与上次决策",
       "depends_on": ["feat-proc-run-discipline", "feat-proc-verifier-gate", "feat-proc-dev-log-ui"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-opt-chat-run-no-duplication",
