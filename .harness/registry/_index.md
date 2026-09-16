@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-16 15:45] DONE 开发日志 UI + 增量 1 收口：新增项目页 DevLogTab（类型/关键词筛选 + keyset 翻页 + 引用跳转）；任务卡 open/submitted/verified 徽标与「未覆盖验收项」对照；补 16 项前端单测（162 passed）、tsc 与生产构建通过、Rust 96 passed、sidecar 20 passed；八项 feat-proc-* 全部 passes=true → sessions/2026-09-16-1545.md
+
 [2026-09-16 15:40] DONE 完成优先优化三项：①运行抖动/重复渲染（客户端 seq 去重 + 重连重置 + activeRuns/幂等锁；chatRunClient 9 通过）；②跨回合工具历史进上下文（有界 tool_trace 回传 + 运行时回放文本块，UI/sidecar 测试通过）；③规则/仓库按会话只全量注入一次（session_cache + stub，事件仅在首轮/变化广播，6 测试通过）。三项 passes=true；收口 `feat-opt-context-verify` 待真实应用冒烟。UI 149 passed/2 failed（既有 locale）、sidecar 684 passed/7 failed（既有 z3+user_memory） → sessions/2026-09-16-1540.md
 
 [2026-09-16 14:49] PLAN 把「优先优化」三项插入当前 Sprint（`feat-opt-*`，优先级高于剩余 `feat-proc-*`）：①`feat-opt-chat-run-no-duplication` 修复运行抖动/重复渲染（先做）；②`feat-opt-tool-history-context`；③`feat-opt-session-context-once`；④`feat-opt-context-verify` 收口。更新 `features.json`（+4 项）与 `current-sprint.md`（阶段/完成标准/优先顺序），backlog 待评估条目标注已排期 → spec `current-sprint.md`
