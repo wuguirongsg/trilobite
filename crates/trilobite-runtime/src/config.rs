@@ -43,7 +43,7 @@ fn default_theme() -> String {
     "system".into()
 }
 fn default_max_tool_rounds() -> u32 {
-    24
+    100
 }
 fn default_true() -> bool {
     true

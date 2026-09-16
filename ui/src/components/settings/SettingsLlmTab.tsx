@@ -429,7 +429,7 @@ export function SettingsLlmTab() {
   const [visionBaseUrl, setVisionBaseUrl] = useState("");
   const [visionActionState, setVisionActionState] = useState<ActionState>("idle");
   const [visionFeedback, setVisionFeedback] = useState("");
-  const [maxToolRounds, setMaxToolRounds] = useState(24);
+  const [maxToolRounds, setMaxToolRounds] = useState(100);
   const [reflectionBeforeSave, setReflectionBeforeSave] = useState(true);
   const [agentBehaviorState, setAgentBehaviorState] = useState<ActionState>("idle");
   const [agentBehaviorFeedback, setAgentBehaviorFeedback] = useState("");
@@ -744,7 +744,7 @@ export function SettingsLlmTab() {
   }
 
   async function saveAgentBehavior() {
-    const rounds = Math.min(100, Math.max(5, Math.round(Number(maxToolRounds) || 24)));
+    const rounds = Math.min(100, Math.max(5, Math.round(Number(maxToolRounds) || 100)));
 
     setMaxToolRounds(rounds);
     setAgentBehaviorState("saving");

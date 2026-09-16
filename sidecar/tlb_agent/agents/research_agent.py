@@ -123,7 +123,7 @@ _SYSTEM_PROMPT = "\n\n".join(
 )
 
 
-_MAX_TOOL_ROUNDS = 24
+_MAX_TOOL_ROUNDS = 100
 _MAX_HISTORY_MSGS = 40  # 超过此条数时压缩中间历史
 _KEEP_RECENT = 8        # 压缩后保留最近 N 条完整消息
 _MAX_HISTORY_CHARS = 120_000  # 字符数阈值（≈60k tokens）
@@ -138,38 +138,19 @@ _TINY_MAX_TOOL_ROUNDS = 2
 _LIGHT_MAX_TOOL_ROUNDS = 3
 _MIN_TOOL_ROUNDS = 5
 _MAX_TOOL_ROUNDS_CAP = 100
-PLAN_EXECUTION_MAX_TOOL_ROUNDS = 100
 
 
 def _full_max_tool_rounds() -> int:
-    """full 档上限：读配置，clamp 到 5..100，缺省 24。"""
+    """full 档单轮工具轮次：读配置，clamp 到 5..100，缺省 100。
+
+    不再按「是否有运行中的计划」区分轮次——full 档统一走这个上限，
+    避免开发类长任务必须先进入计划模式才能拿到足够轮次。
+    """
     try:
         raw = int(AgentSettings().tlb_max_tool_rounds)
     except Exception:
         raw = _MAX_TOOL_ROUNDS
     return max(_MIN_TOOL_ROUNDS, min(_MAX_TOOL_ROUNDS_CAP, raw))
-
-
-def _chat_max_tool_rounds(conversation_id: str) -> int:
-    """有 running 计划时放宽到 100 轮，避免多步骤计划执行中途被截断。"""
-    from tlb_agent.plans.storage import PlanStore
-
-    if conversation_id and PlanStore.get().has_running_plan(conversation_id):
-        return PLAN_EXECUTION_MAX_TOOL_ROUNDS
-    return _full_max_tool_rounds()
-
-
-def _raise_rounds_after_start_plan(max_rounds: int, tool_name: str, output: str) -> int:
-    """start_plan 成功后放宽本轮 max_rounds，避免计划执行中途被截断。"""
-    if tool_name != "start_plan":
-        return max_rounds
-    try:
-        payload = json.loads(output)
-    except Exception:
-        return max_rounds
-    if payload.get("ok"):
-        return max(max_rounds, PLAN_EXECUTION_MAX_TOOL_ROUNDS)
-    return max_rounds
 
 
 def _collect_mention_statuses(req: ChatRequest) -> list[dict[str, str]]:
@@ -2036,7 +2017,7 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
     else:
         # tools 将在 request_inference 计算后构建，此处先占位
         tools = None
-        max_rounds = _chat_max_tool_rounds(req.session_id)
+        max_rounds = _full_max_tool_rounds()
         system_prompt = _SYSTEM_PROMPT
         use_compress = True
 
@@ -2428,7 +2409,6 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
                         "output": output,
                     })
                     yield _sse({"type": "tool_end", "name": tc["name"], "output": output})
-                    max_rounds = _raise_rounds_after_start_plan(max_rounds, tc["name"], output)
                     # 技能加载事件：让前端知道 Agent 动态加载了某个技能
                     if tc["name"] == "load_skill":
                         import re

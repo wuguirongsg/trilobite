@@ -937,7 +937,7 @@
       "agent_behavior_title": "Agent 行为",
       "agent_behavior_subtitle": "约束单次回复中的工具循环，以及任务结束前是否复盘完成度。对所有模型生效；本地小模型档位仍有更低硬顶。",
       "max_tool_rounds": "单轮最大工具调用次数",
-      "max_tool_rounds_hint": "范围 5–100，默认 24",
+      "max_tool_rounds_hint": "范围 5–100，默认 100",
       "max_tool_rounds_desc": "达到上限后 Agent 会停止调用工具并总结进度。tiny/light 本地档仍分别限制为 2/3 次。",
       "reflection_before_save": "任务结束前复盘",
       "reflection_before_save_hint": "模型准备结束本轮前，对照用户目标检查是否真的完成；未完成会要求补做（最多再续一轮）",
