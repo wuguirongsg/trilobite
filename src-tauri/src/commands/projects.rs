@@ -215,6 +215,9 @@ pub struct SearchDevLogInput {
     pub project_id: String,
     #[serde(rename = "type", default)]
     pub kind: Option<String>,
+    /// 排除某一类型（「主要记录」视图用于排除 run_summary）；与 kind 互斥。
+    #[serde(default, rename = "excludeType")]
+    pub exclude_kind: Option<String>,
     #[serde(default)]
     pub query: Option<String>,
     #[serde(default)]
@@ -1485,6 +1488,7 @@ pub(crate) fn load_dev_log(
     conn: &Connection,
     project_id: &str,
     kind: Option<&str>,
+    exclude_kind: Option<&str>,
     query: Option<&str>,
     before: Option<&str>,
     limit: i64,
@@ -1498,6 +1502,14 @@ pub(crate) fn load_dev_log(
     if let Some(k) = kind {
         owned.push(k.to_string());
         sql.push_str(&format!(" AND type = ?{}", owned.len()));
+    }
+    // 「主要记录」视图：排除高频低信息的 run_summary（仅异常运行才会写入）。
+    // 与 kind 互斥使用（kind 精确选一类时无需排除）。
+    if kind.is_none() {
+        if let Some(ex) = exclude_kind {
+            owned.push(ex.to_string());
+            sql.push_str(&format!(" AND type != ?{}", owned.len()));
+        }
     }
     if let Some(q) = query {
         owned.push(format!("%{}%", q));
@@ -2220,6 +2232,7 @@ pub fn list_dev_log(
         &conn,
         &project_id,
         kind.as_deref(),
+        None,
         query.as_deref(),
         before.as_deref(),
         limit.unwrap_or(50),
@@ -2245,6 +2258,7 @@ pub fn search_dev_log(
         &conn,
         &input.project_id,
         input.kind.as_deref(),
+        input.exclude_kind.as_deref(),
         input.query.as_deref(),
         input.before.as_deref(),
         input.limit.unwrap_or(50),
@@ -4125,7 +4139,7 @@ mod tests {
 
         // 每次门控拒绝都应留下 rejected 日志（自评被拒 + 回退被拒 = 2 条）。
         let rejected =
-            load_dev_log(&conn, "p1", Some("rejected"), None, None, 50).unwrap();
+            load_dev_log(&conn, "p1", Some("rejected"), None, None, None, 50).unwrap();
         assert_eq!(rejected.len(), 2, "rejected logs: {rejected:?}");
         assert!(rejected
             .iter()
@@ -4167,9 +4181,56 @@ mod tests {
         assert_eq!(tasks[0].status, "in_progress");
 
         let rejected =
-            load_dev_log(&conn, "p1", Some("rejected"), None, None, 50).unwrap();
+            load_dev_log(&conn, "p1", Some("rejected"), None, None, None, 50).unwrap();
         assert_eq!(rejected.len(), 1);
         assert!(rejected[0].summary.contains("stale_evidence"));
+    }
+
+    /// 降噪：「主要记录」视图（exclude_kind=run_summary）过滤高频运行摘要。
+    #[test]
+    fn exclude_kind_hides_run_summary_only() {
+        let conn = open_mem();
+        conn.execute(
+            "INSERT INTO projects (id, title, kind, goal, audience, status, stage, description, target_scale, created_at, updated_at)
+             VALUES ('p1','t','code','','','active','build','','','2026-09-16T10:00:00Z','2026-09-16T10:00:00Z')",
+            [],
+        )
+        .unwrap();
+        for (i, kind) in ["decision", "run_summary", "constraint"].iter().enumerate() {
+            conn.execute(
+                "INSERT INTO project_dev_log (id, project_id, type, summary, detail, author, refs, created_at)
+                 VALUES (?1,'p1',?2,?2,'','agent','[]',?3)",
+                rusqlite::params![
+                    format!("l{i}"),
+                    kind,
+                    format!("2026-09-16T10:00:0{}Z", i)
+                ],
+            )
+            .unwrap();
+        }
+
+        // 默认全部：3 条
+        let all = load_dev_log(&conn, "p1", None, None, None, None, 50).unwrap();
+        assert_eq!(all.len(), 3);
+
+        // 主要记录：排除 run_summary -> 2 条，且不含 run_summary
+        let primary =
+            load_dev_log(&conn, "p1", None, Some("run_summary"), None, None, 50).unwrap();
+        assert_eq!(primary.len(), 2);
+        assert!(primary.iter().all(|l| l.kind != "run_summary"));
+
+        // kind 与 exclude 同传时以 kind 精确为准（不叠加排除）
+        let only_run = load_dev_log(
+            &conn,
+            "p1",
+            Some("run_summary"),
+            Some("run_summary"),
+            None,
+            None,
+            50,
+        )
+        .unwrap();
+        assert_eq!(only_run.len(), 1);
     }
 }
 

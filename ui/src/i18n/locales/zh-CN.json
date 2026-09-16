@@ -1717,6 +1717,7 @@
       "title": "开发日志",
       "subtitle": "按类型与关键词回读决策、约束、运行摘要与被拒记录。日志只追加、不修改。",
       "filter_all": "全部类型",
+      "filter_primary": "主要记录",
       "filter_type": {
         "decision": "决策",
         "constraint": "约束",

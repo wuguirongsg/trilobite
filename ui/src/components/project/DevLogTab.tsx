@@ -4,6 +4,7 @@ import { useT, type I18nKey } from "../../i18n";
 import { api } from "../../lib/tauri";
 import { useFileStore } from "../../stores/fileStore";
 import { useUiStore } from "../../stores/uiStore";
+import { devLogListParams } from "../../lib/taskCompletion";
 import type { DevLogEntry, ProjectDetail } from "../../types";
 
 /** 开发日志类型：与 Rust DEV_LOG_TYPES 一致。 */
@@ -11,6 +12,13 @@ const DEV_LOG_TYPES = ["decision", "constraint", "run_summary", "rejected", "mil
 type DevLogType = (typeof DEV_LOG_TYPES)[number];
 
 const PAGE_SIZE = 30;
+
+/**
+ * 默认视图「主要记录」：排除高频、低信息量的 run_summary（仅异常运行才会写入）。
+ * `all` 保持字面全部，用户可显式切换查看运行摘要。
+ */
+const PRIMARY_FILTER = "primary" as const;
+type DevLogFilter = DevLogType | typeof PRIMARY_FILTER | "all";
 
 function relativeLabel(
   iso: string,
@@ -51,7 +59,7 @@ export function DevLogTab({ detail }: { detail: ProjectDetail }) {
   const setView = useUiStore((s) => s.setView);
   const projectId = detail.project.id;
 
-  const [typeFilter, setTypeFilter] = useState<DevLogType | "all">("all");
+  const [typeFilter, setTypeFilter] = useState<DevLogFilter>(PRIMARY_FILTER);
   const [searchInput, setSearchInput] = useState("");
   const [query, setQuery] = useState("");
   const [entries, setEntries] = useState<DevLogEntry[]>([]);
@@ -74,7 +82,7 @@ export function DevLogTab({ detail }: { detail: ProjectDetail }) {
     setError(null);
     try {
       const rows = await api.listDevLog(projectId, {
-        kind: typeFilter === "all" ? undefined : typeFilter,
+        ...devLogListParams(typeFilter),
         query: query || undefined,
         limit: PAGE_SIZE,
       });
@@ -102,7 +110,7 @@ export function DevLogTab({ detail }: { detail: ProjectDetail }) {
     setError(null);
     try {
       const rows = await api.listDevLog(projectId, {
-        kind: typeFilter === "all" ? undefined : typeFilter,
+        ...devLogListParams(typeFilter),
         query: query || undefined,
         limit: PAGE_SIZE,
         before: last.createdAt,
@@ -122,9 +130,9 @@ export function DevLogTab({ detail }: { detail: ProjectDetail }) {
     if (ok) await setView("workspace");
   }
 
-  const hasFilters = typeFilter !== "all" || query.length > 0;
+  const hasFilters = typeFilter !== PRIMARY_FILTER || query.length > 0;
   const filterOptions = useMemo(
-    () => ["all", ...DEV_LOG_TYPES] as const,
+    () => [PRIMARY_FILTER, "all", ...DEV_LOG_TYPES] as const,
     [],
   );
 
@@ -142,7 +150,9 @@ export function DevLogTab({ detail }: { detail: ProjectDetail }) {
             const label =
               option === "all"
                 ? t("project.dev_log.filter_all")
-                : t(`project.dev_log.filter_type.${option}` as I18nKey);
+                : option === PRIMARY_FILTER
+                  ? t("project.dev_log.filter_primary")
+                  : t(`project.dev_log.filter_type.${option}` as I18nKey);
             return (
               <button
                 key={option}

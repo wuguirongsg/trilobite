@@ -1031,6 +1031,9 @@ pub struct DevLogQuery {
     pub session_id: String,
     #[serde(rename = "type")]
     pub kind: Option<String>,
+    /// 排除某一类型（「主要记录」视图用于排除 run_summary）；与 type 互斥。
+    #[serde(rename = "excludeType")]
+    pub exclude_kind: Option<String>,
     pub query: Option<String>,
     pub limit: Option<i64>,
     pub before: Option<String>,
@@ -1049,6 +1052,7 @@ pub async fn list_dev_log_endpoint(
         &conn,
         &project_id,
         q.kind.as_deref(),
+        q.exclude_kind.as_deref(),
         q.query.as_deref(),
         q.before.as_deref(),
         q.limit.unwrap_or(50),

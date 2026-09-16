@@ -55,3 +55,27 @@ export function isOpenableRef(ref: string): boolean {
   if (!ref || ref.includes(":")) return false;
   return ref.includes("/") || /\.[a-z0-9]{1,6}$/i.test(ref);
 }
+
+/* ---------- 开发日志筛选（feat-opt-devlog-run-summary-noise） ---------- */
+
+/** 开发日志筛选态：`primary`=主要记录（默认，排除运行摘要）、`all`=全部类型、其余=精确类型。 */
+export type DevLogFilterValue = "primary" | "all" | string;
+
+export interface DevLogListParams {
+  /** 精确类型（kind 等值查询）；all/primary 时为 undefined。 */
+  kind?: string;
+  /** 排除类型；仅 primary 时排除 run_summary。 */
+  excludeKind?: string;
+}
+
+/**
+ * 把 UI 筛选态映射为后端查询参数。
+ * - `primary`：不限定 kind，排除 `run_summary`（降噪默认视图）
+ * - `all`：不限定，不排除（字面全部）
+ * - 其他：按类型精确查询（此时不叠加排除）
+ */
+export function devLogListParams(filter: DevLogFilterValue): DevLogListParams {
+  if (filter === "all") return {};
+  if (filter === "primary") return { excludeKind: "run_summary" };
+  return { kind: filter };
+}

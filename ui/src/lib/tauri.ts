@@ -678,11 +678,18 @@ export const api = {
 
   listDevLog: (
     projectId: string,
-    options?: { kind?: string; query?: string; limit?: number; before?: string },
+    options?: {
+      kind?: string;
+      excludeKind?: string;
+      query?: string;
+      limit?: number;
+      before?: string;
+    },
   ) =>
     invoke<DevLogEntry[]>("list_dev_log", {
       projectId,
       kind: options?.kind ?? null,
+      excludeKind: options?.excludeKind ?? null,
       query: options?.query ?? null,
       limit: options?.limit ?? null,
       before: options?.before ?? null,

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  devLogListParams,
   isOpenableRef,
   normalizeCompletion,
   parseAcceptanceCriteria,
@@ -94,5 +95,20 @@ describe("isOpenableRef", () => {
   it("rejects empty or extensionless non-path strings", () => {
     expect(isOpenableRef("")).toBe(false);
     expect(isOpenableRef("justaword")).toBe(false);
+  });
+});
+
+describe("devLogListParams", () => {
+  it("primary excludes run_summary and does not pin a kind", () => {
+    expect(devLogListParams("primary")).toEqual({ excludeKind: "run_summary" });
+  });
+
+  it("all means literal everything", () => {
+    expect(devLogListParams("all")).toEqual({});
+  });
+
+  it("explicit type pins kind without exclusion", () => {
+    expect(devLogListParams("decision")).toEqual({ kind: "decision" });
+    expect(devLogListParams("run_summary")).toEqual({ kind: "run_summary" });
   });
 });

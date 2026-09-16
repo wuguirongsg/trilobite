@@ -18,6 +18,7 @@
 - 收口：`feat-proc-completion-verify`
 **优先优化（插入本 Sprint，先做 · 2026-09-16）**：
 - **顺序**：先 `feat-opt-chat-run-no-duplication`（用户可见的运行抖动/重复渲染，P0），再 `feat-opt-tool-history-context` 与 `feat-opt-session-context-once`（可合并为「会话上下文装配」增量），最后 `feat-opt-context-verify` 收口。
+- **附加（2026-09-16 16:50）**：`feat-opt-devlog-run-summary-noise` 开发日志运行摘要降噪——兜底 run_summary 仅异常运行写入（失败 / 有 error 事件）；开发日志默认视图「主要记录」隐藏 run_summary，`all` 保持字面全部。已完成 passes=true。
 - 抖动根因（已定位，UI 侧）：`AgentPanel` 挂载 `restoreChatRuns` 在 HMR/重挂时重复执行 + `reconnectChatRun` 以 `after_seq=0` 重放且不清空消息 + `consumeRunStream` 不按 seq 去重 + 旧消费者未 abort。证据：`runs.db` 事件账本干净无重复。
 - 决策依据：`decisions/2026-09-16-tool-history-in-context.md`。
 - 详细背景与验收见 backlog「优先优化（Next）」区。

@@ -61,6 +61,41 @@ def test_summarize_run_is_deterministic():
     assert "failed" in f and "boom" in f
 
 
+def test_should_fallback_run_summary_only_on_abnormal_run():
+    # 降噪裁决：正常运行不写兜底
+    assert rd.should_fallback_run_summary(status="completed") is False
+    assert (
+        rd.should_fallback_run_summary(
+            status="completed", event_counts={"tool_end": 5}
+        )
+        is False
+    )
+    # status 非 completed
+    assert rd.should_fallback_run_summary(status="failed") is True
+    # 显式 error 文案
+    assert rd.should_fallback_run_summary(status="completed", error="boom") is True
+    # 有 error 事件（裁决 2：即使整体 completed 也算异常）
+    assert (
+        rd.should_fallback_run_summary(
+            status="completed", event_counts={"error": 1}
+        )
+        is True
+    )
+
+
+def test_write_run_summary_skips_normal_run_without_touching_host(monkeypatch):
+    """正常完成：完全不访问 host（不查重、不写）。"""
+    calls = {"list": 0, "append": 0}
+    monkeypatch.setattr(
+        rd.host_client, "list_dev_log", lambda *a, **k: calls.__setitem__("list", calls["list"] + 1)
+    )
+    monkeypatch.setattr(
+        rd.host_client, "append_dev_log", lambda *a, **k: calls.__setitem__("append", calls["append"] + 1)
+    )
+    assert rd.write_run_summary("p1", "s1", "abc", status="completed") is False
+    assert calls["list"] == 0 and calls["append"] == 0
+
+
 def test_write_run_summary_skips_when_agent_already_wrote(monkeypatch):
     monkeypatch.setattr(
         rd.host_client,
@@ -74,7 +109,8 @@ def test_write_run_summary_skips_when_agent_already_wrote(monkeypatch):
         return {}
 
     monkeypatch.setattr(rd.host_client, "append_dev_log", fake_append)
-    assert rd.write_run_summary("p1", "s1", "abc", status="completed") is False
+    # 用异常运行验证去重逻辑本身仍生效
+    assert rd.write_run_summary("p1", "s1", "abc", status="failed", error="e") is False
     assert called["n"] == 0
 
 

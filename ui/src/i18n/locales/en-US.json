@@ -1717,6 +1717,7 @@
       "title": "Development log",
       "subtitle": "Read back decisions, constraints, run summaries and rejections by type and keyword. Append-only.",
       "filter_all": "All types",
+      "filter_primary": "Key records",
       "filter_type": {
         "decision": "Decision",
         "constraint": "Constraint",

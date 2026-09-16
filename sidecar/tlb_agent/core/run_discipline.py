@@ -126,6 +126,33 @@ def summarize_run(
     return "；".join(parts)
 
 
+def should_fallback_run_summary(
+    *,
+    status: str,
+    error: str | None = None,
+    event_counts: dict[str, int] | None = None,
+) -> bool:
+    """是否值得写兜底 run_summary（**仅异常运行**）。
+
+    降噪裁决（feat-opt-devlog-run-summary-noise）：正常完成的一轮对话本身
+    无需兜底——其内容对用户零信息量，且真正的恢复依据是 run brief（任务快照 +
+    决策日志），不读 run_summary。因此只在本轮运行**异常**时留痕：
+
+    - status 非 "completed"（如 failed）；
+    - 显式 error 文案存在；
+    - 事件流中出现过 error 事件（工具报错但整体 completed 也算，见裁决 2）。
+
+    注意：硬杀进程（kill -9）时 finally 不会执行，本函数也无从触发——该场景
+    的恢复依据是 brief 与既有日志，不依赖 run_summary。
+    """
+    if status and status != "completed":
+        return True
+    if error:
+        return True
+    counts = event_counts or {}
+    return bool(counts.get("error"))
+
+
 def write_run_summary(
     project_id: str,
     session_id: str,
@@ -137,9 +164,14 @@ def write_run_summary(
 ) -> bool:
     """运行时兜底写 run_summary；返回是否已写入。
 
+    仅当 `should_fallback_run_summary` 判为异常时才写（降噪）。
     若本运行内 Agent 已用 append_dev_log 写过 run_summary，则跳过（避免重复）。
     """
     if not project_id or not session_id:
+        return False
+    if not should_fallback_run_summary(
+        status=status, error=error, event_counts=event_counts
+    ):
         return False
 
     existing = _safe(
