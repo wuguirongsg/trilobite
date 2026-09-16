@@ -207,3 +207,70 @@ def test_search_files_regex_and_glob(tmp_path, monkeypatch):
     out = files_mod.search_files.invoke({"query": r"value = \d+", "regex": True, "glob": "*.py"})
     assert "a.py" in out
     assert "b.md" not in out
+
+
+def _refuse_host(monkeypatch):
+    called = {"n": 0}
+
+    def boom(**_kw):
+        called["n"] += 1
+        raise AssertionError("host must not be called on refused write")
+
+    monkeypatch.setattr(files_mod.host_client, "write_workspace_file", boom)
+    return called
+
+
+def test_edit_file_refuses_empty_replace(tmp_path, monkeypatch):
+    root = _vault(tmp_path, monkeypatch)
+    (root / "a.md").write_text("hello world", encoding="utf-8")
+    called = _refuse_host(monkeypatch)
+    out = files_mod.edit_file.invoke({"path": "a.md", "mode": "replace", "content": ""})
+    assert "拒绝写入" in out
+    assert called["n"] == 0
+    assert (root / "a.md").read_text(encoding="utf-8") == "hello world"
+
+
+def test_edit_file_refuses_catastrophic_shrink(tmp_path, monkeypatch):
+    root = _vault(tmp_path, monkeypatch)
+    (root / "big.md").write_text("a" * 5000, encoding="utf-8")
+    called = _refuse_host(monkeypatch)
+    out = files_mod.edit_file.invoke({"path": "big.md", "mode": "replace", "content": "x"})
+    assert "拒绝写入" in out
+    assert called["n"] == 0
+
+
+def test_edit_file_str_replace_refuses_emptying_file(tmp_path, monkeypatch):
+    root = _vault(tmp_path, monkeypatch)
+    (root / "a.md").write_text("remove me", encoding="utf-8")
+    called = _refuse_host(monkeypatch)
+    out = files_mod.edit_file.invoke(
+        {"path": "a.md", "mode": "str_replace", "old_str": "remove me", "new_str": ""}
+    )
+    assert "拒绝写入" in out
+    assert called["n"] == 0
+
+
+def test_edit_file_force_allows_destructive_replace(tmp_path, monkeypatch):
+    root = _vault(tmp_path, monkeypatch)
+    (root / "big.md").write_text("a" * 5000, encoding="utf-8")
+    saved = {}
+
+    def fake_write(*, path, content):
+        saved["content"] = content
+        return {"path": path, "created": False, "bytes": len(content)}
+
+    monkeypatch.setattr(files_mod.host_client, "write_workspace_file", fake_write)
+    out = files_mod.edit_file.invoke(
+        {"path": "big.md", "mode": "replace", "content": "x", "force": True}
+    )
+    assert "updated=true" in out
+    assert saved["content"] == "x"
+
+
+def test_write_file_refuses_empty_overwrite(tmp_path, monkeypatch):
+    root = _vault(tmp_path, monkeypatch)
+    (root / "a.md").write_text("keep me", encoding="utf-8")
+    called = _refuse_host(monkeypatch)
+    out = files_mod.write_file.invoke({"path": "a.md", "content": ""})
+    assert "拒绝写入" in out
+    assert called["n"] == 0

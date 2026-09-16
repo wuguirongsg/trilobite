@@ -68,6 +68,30 @@ def _normalize_hash(value: str) -> str:
     return (value or "").strip().removeprefix("sha256:").lower()
 
 
+_DESTRUCTIVE_MIN_CHARS = 4000
+_DESTRUCTIVE_SHRINK_RATIO = 0.25
+_DESTRUCTIVE_HINT = "改用 mode=str_replace 做精确局部替换，"
+
+
+def _guard_destructive(old_text: str, new_text: str, *, force: bool) -> str | None:
+    """拦截几乎必然是误操作的整文件覆盖：清空、或大幅缩减。放行返回 None。"""
+    if force:
+        return None
+    old_len = len(old_text)
+    new_len = len(new_text)
+    if old_len > 0 and new_len == 0:
+        return (
+            f"拒绝写入：新内容为空，会清空原文件（{old_len} 字符）。"
+            f"{_DESTRUCTIVE_HINT}若确需清空，请传 force=true。"
+        )
+    if old_len >= _DESTRUCTIVE_MIN_CHARS and new_len < old_len * _DESTRUCTIVE_SHRINK_RATIO:
+        return (
+            f"拒绝写入：新内容从 {old_len} 字符骤减到 {new_len} 字符，疑似误删。"
+            f"{_DESTRUCTIVE_HINT}若确需大幅删除，请传 force=true。"
+        )
+    return None
+
+
 _PRUNE_DIRS = frozenset({
     ".git", "node_modules", "target", ".venv", "venv", "dist", "build",
     "__pycache__", ".mypy_cache", ".pytest_cache", ".next", ".turbo",
@@ -266,27 +290,36 @@ def search_files(
 
 
 @tool
-def write_file(path: str, content: str, expected_hash: str = "") -> str:
+def write_file(path: str, content: str, expected_hash: str = "", force: bool = False) -> str:
     """新建或整文件覆盖 Vault 文本文件。缺失父目录会一并创建。
 
     path: 相对 Vault 根。content: UTF-8 文本。不做 git / 索引。
     expected_hash: 覆盖已有文件时可选传入 read_file 返回的 content_hash；不一致则拒绝（stale_revision）。
+    force: 仅当确需清空或大幅缩减已有文件时才传 true，否则这类覆盖会被拒绝。
     """
     try:
-        if expected_hash:
-            target = _safe(path)
-            if target.exists() and target.is_file():
-                current = _sha256(target.read_bytes())
-                if _normalize_hash(expected_hash) != current:
-                    return (
-                        f"stale_revision: 文件已被修改（当前 content_hash=sha256:{current}）。"
-                        "请重新 read_file 后重试。"
-                    )
+        target = _safe(path)
+        old = ""
+        if target.exists() and target.is_file():
+            raw = target.read_bytes()
+            current = _sha256(raw)
+            if expected_hash and _normalize_hash(expected_hash) != current:
+                return (
+                    f"stale_revision: 文件已被修改（当前 content_hash=sha256:{current}）。"
+                    "请重新 read_file 后重试。"
+                )
+            try:
+                old = raw.decode("utf-8")
+            except UnicodeDecodeError:
+                old = ""
+        refusal = _guard_destructive(old, content, force=force)
+        if refusal:
+            return refusal
         saved = host_client.write_workspace_file(path=path, content=content)
         created = bool(saved.get("created"))
         return (
             f"已写入：{saved.get('path', path)} created={str(created).lower()} "
-            f"chars={len(content)}"
+            f"chars={len(content)} bytes_before={len(old)} delta={len(content) - len(old)}"
         )
     except ValueError as e:
         return str(e)
@@ -305,11 +338,14 @@ def edit_file(
     anchor: str = "",
     position: str = "after",
     expected_hash: str = "",
+    force: bool = False,
 ) -> str:
     """编辑已存在的 Vault 文本文件。mode=replace|append|str_replace|insert。
 
+    做局部替换请用 mode=str_replace + old_str/new_str；mode=replace 是整文件覆盖，慎用。
     文件不存在时不要改用本工具创建，改用 write_file。
     expected_hash: read_file 返回的 content_hash；传入后与当前文件不一致则拒绝（stale_revision）。
+    force: 仅当确需清空或大幅缩减已有文件时才传 true，否则这类覆盖会被拒绝。
     """
     try:
         target = _safe(path)
@@ -339,12 +375,17 @@ def edit_file(
                 hint = compute_hint_next_offset(old, old_str, new_str)
         else:
             new_body = apply_insert(old, anchor, content, position=position)
+        refusal = _guard_destructive(old, new_body, force=force)
+        if refusal:
+            return refusal
         saved = host_client.write_workspace_file(path=path, content=new_body)
         parts = [
             f"已更新：{saved.get('path', path)}",
             "updated=true",
             f"mode={mode}",
             f"body_chars={len(new_body)}",
+            f"bytes_before={len(old)}",
+            f"delta={len(new_body) - len(old)}",
         ]
         if matched is not None:
             parts.append(f"matched_count={matched}")
