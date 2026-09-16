@@ -413,6 +413,7 @@
     "project_scope_context_count": "{{count}} 项上下文",
     "project_picker_label": "附加项目",
     "project_picker_none": "未附加项目",
+    "project_picker_locked": "已绑定项目，对话中不可更改",
     "project_capability_tiny": "当前模型仅支持项目只读（地图与小批量正文），不能提交提案或更新任务状态。",
     "project_capability_light": "当前模型可读写已委派任务状态；复杂批量变更提案默认关闭。"
   },

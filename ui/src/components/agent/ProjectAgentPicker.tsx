@@ -1,4 +1,4 @@
-import { FolderKanban } from "lucide-react";
+import { FolderKanban, Lock } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useT } from "../../i18n";
 import {
@@ -6,19 +6,27 @@ import {
   unbindCurrentConversationProject,
 } from "../../lib/projectConversation";
 import { api } from "../../lib/tauri";
-import { selectedConversationMessages, useAgentStore } from "../../stores/agentStore";
+import { useAgentStore } from "../../stores/agentStore";
 import { useProjectAgentStore } from "../../stores/projectAgentStore";
 import type { ProjectSummary } from "../../types";
-import { genId, makeWelcomeMsg, saveConv } from "./convStorage";
+import { getConvIndexSync } from "./convStorage";
 
 /** 全局 Agent 输入区上方的项目选择器（feat-125）。项目页侧栏只显示绑定徽标，不显示此控件。 */
 export function ProjectAgentPicker({ compact = false }: { compact?: boolean }) {
   const t = useT();
   const scope = useProjectAgentStore((s) => s.scope);
   const navigation = useProjectAgentStore((s) => s.navigation);
+  const selectedId = useAgentStore((s) => s.selectedConversationId);
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [busy, setBusy] = useState(false);
+  const [, setIndexTick] = useState(0);
   const hideForProjectPage = Boolean(navigation?.projectId);
+
+  useEffect(() => {
+    const onIndexChanged = () => setIndexTick((tick) => tick + 1);
+    window.addEventListener("tlb:conv-index-changed", onIndexChanged);
+    return () => window.removeEventListener("tlb:conv-index-changed", onIndexChanged);
+  }, []);
 
   useEffect(() => {
     if (hideForProjectPage) return;
@@ -36,7 +44,18 @@ export function ProjectAgentPicker({ compact = false }: { compact?: boolean }) {
     };
   }, [hideForProjectPage]);
 
+  const currentMeta = getConvIndexSync().find((c) => c.id === selectedId);
+  const boundProjectId = currentMeta
+    ? (currentMeta.projectBinding?.projectId || "")
+    : (scope?.projectId || "");
+  const isBound = Boolean(boundProjectId);
+  const boundProjectTitle =
+    (scope?.projectId === boundProjectId ? scope.projectTitle : undefined) ||
+    projects.find((p) => p.id === boundProjectId)?.title ||
+    boundProjectId;
+
   async function bind(projectId: string) {
+    if (isBound) return;
     const project = projects.find((p) => p.id === projectId);
     if (!project) return;
     setBusy(true);
@@ -47,6 +66,7 @@ export function ProjectAgentPicker({ compact = false }: { compact?: boolean }) {
         projectTitle: detail?.project.title ?? project.title,
         workspacePath: detail?.project.path ?? detail?.workspaceProfile?.rootPath,
         workspaceType: detail?.workspaceProfile?.workspaceType,
+        bindCurrentIfUnbound: true,
         t,
       });
     } finally {
@@ -55,16 +75,10 @@ export function ProjectAgentPicker({ compact = false }: { compact?: boolean }) {
   }
 
   async function clearProject() {
+    if (isBound) return;
     setBusy(true);
     try {
-      const unbound = await unbindCurrentConversationProject();
-      if (unbound) return;
-      // 已有用户消息：不能解绑，新建一条无项目对话
-      const state = useAgentStore.getState();
-      await saveConv(state.selectedConversationId, selectedConversationMessages(), t("agent.new_conv"));
-      const newId = genId();
-      state.selectConversation(newId, [makeWelcomeMsg(t)]);
-      useProjectAgentStore.getState().clearLocalScope();
+      await unbindCurrentConversationProject();
     } finally {
       setBusy(false);
     }
@@ -76,26 +90,47 @@ export function ProjectAgentPicker({ compact = false }: { compact?: boolean }) {
   return (
     <div
       className={`mb-2 flex items-center gap-2 ${compact ? "" : "rounded-lg border border-outline-variant/20 bg-surface-container-lowest/80 px-2.5 py-1.5"}`}
+      title={isBound ? t("agent.project_picker_locked") : undefined}
     >
       <FolderKanban size={13} className="shrink-0 text-on-surface-variant/45" />
       <select
-        disabled={busy}
-        value={scope?.projectId ?? ""}
+        disabled={busy || isBound}
+        value={boundProjectId}
         onChange={(e) => {
+          if (isBound) return;
           const v = e.target.value;
           if (!v) void clearProject();
           else void bind(v);
         }}
-        className="min-w-0 flex-1 bg-transparent text-xs text-on-surface focus:outline-none disabled:opacity-50"
+        className={`min-w-0 flex-1 bg-transparent text-xs text-on-surface focus:outline-none ${
+          isBound
+            ? "cursor-not-allowed opacity-85 font-medium"
+            : "cursor-pointer disabled:opacity-50"
+        }`}
         aria-label={t("agent.project_picker_label")}
+        title={isBound ? t("agent.project_picker_locked") : undefined}
       >
-        <option value="">{t("agent.project_picker_none")}</option>
-        {projects.map((p) => (
-          <option key={p.id} value={p.id}>
-            {p.title}
-          </option>
-        ))}
+        {isBound ? (
+          <option value={boundProjectId}>{boundProjectTitle}</option>
+        ) : (
+          <>
+            <option value="">{t("agent.project_picker_none")}</option>
+            {projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.title}
+              </option>
+            ))}
+          </>
+        )}
       </select>
+      {isBound && (
+        <span
+          className="shrink-0 flex items-center text-on-surface-variant/40"
+          title={t("agent.project_picker_locked")}
+        >
+          <Lock size={12} />
+        </span>
+      )}
     </div>
   );
 }

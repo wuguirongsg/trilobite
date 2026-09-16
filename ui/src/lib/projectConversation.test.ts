@@ -3,19 +3,25 @@ import { emptyBucket, useAgentStore } from "../stores/agentStore";
 import { useProjectAgentStore } from "../stores/projectAgentStore";
 
 const mocks = vi.hoisted(() => ({
-  getConvIndexSync: vi.fn(),
-  getProject: vi.fn(),
-}));
-
-vi.mock("../components/agent/convStorage", () => ({
   bindConversationProject: vi.fn(),
   findLatestProjectConversation: vi.fn(),
   genId: vi.fn(),
-  getConvIndexSync: (...args: unknown[]) => mocks.getConvIndexSync(...args),
+  getConvIndexSync: vi.fn(),
+  getProject: vi.fn(),
   loadConvMessages: vi.fn(),
-  makeWelcomeMsg: vi.fn(),
   refreshConvIndex: vi.fn(),
   saveConv: vi.fn(),
+}));
+
+vi.mock("../components/agent/convStorage", () => ({
+  bindConversationProject: (...args: unknown[]) => mocks.bindConversationProject(...args),
+  findLatestProjectConversation: (...args: unknown[]) => mocks.findLatestProjectConversation(...args),
+  genId: (...args: unknown[]) => mocks.genId(...args),
+  getConvIndexSync: (...args: unknown[]) => mocks.getConvIndexSync(...args),
+  loadConvMessages: (...args: unknown[]) => mocks.loadConvMessages(...args),
+  makeWelcomeMsg: vi.fn(),
+  refreshConvIndex: (...args: unknown[]) => mocks.refreshConvIndex(...args),
+  saveConv: (...args: unknown[]) => mocks.saveConv(...args),
   unbindConversationProject: vi.fn(),
   updateConversationProjectFocus: vi.fn(),
 }));
@@ -26,7 +32,10 @@ vi.mock("./tauri", () => ({
   },
 }));
 
-import { hydrateScopeForConversation } from "./projectConversation";
+import {
+  ensureProjectBoundConversation,
+  hydrateScopeForConversation,
+} from "./projectConversation";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -80,5 +89,77 @@ describe("hydrateScopeForConversation", () => {
     const scope = useProjectAgentStore.getState().scope;
     expect(scope?.projectId).toBe("e751948de788ab6a");
     expect(scope?.projectTitle).toBe("");
+  });
+});
+
+describe("ensureProjectBoundConversation", () => {
+  it("binds unbound conversation in-place when bindCurrentIfUnbound is true even if user messages exist", async () => {
+    useAgentStore.setState({
+      selectedConversationId: "conv-unbound",
+      conversationsById: {
+        "conv-unbound": emptyBucket([
+          { role: "user", messageId: "m-1", content: "hello world", createdAt: 1000 },
+        ]),
+      },
+      runsById: {},
+      activeRunByConversation: {},
+      pendingAuthByRun: {},
+    });
+    mocks.getConvIndexSync.mockReturnValue([
+      { id: "conv-unbound", title: "hello world", projectBinding: undefined },
+    ]);
+    mocks.bindConversationProject.mockResolvedValue({
+      id: "conv-unbound",
+      projectBinding: { projectId: "proj-123", vaultId: "v-1", bindingVersion: 1 },
+      projectFocus: undefined,
+    });
+
+    const result = await ensureProjectBoundConversation({
+      projectId: "proj-123",
+      projectTitle: "Project Alpha",
+      bindCurrentIfUnbound: true,
+    });
+
+    expect(result.convId).toBe("conv-unbound");
+    expect(result.created).toBe(false);
+    expect(mocks.bindConversationProject).toHaveBeenCalledWith("conv-unbound", "proj-123");
+    expect(mocks.findLatestProjectConversation).not.toHaveBeenCalled();
+    expect(mocks.genId).not.toHaveBeenCalled();
+    expect(useProjectAgentStore.getState().scope?.projectId).toBe("proj-123");
+  });
+
+  it("switches to existing latest project conversation when bindCurrentIfUnbound is false and conversation has user messages", async () => {
+    useAgentStore.setState({
+      selectedConversationId: "conv-unbound",
+      conversationsById: {
+        "conv-unbound": emptyBucket([
+          { role: "user", messageId: "m-1", content: "hello", createdAt: 1000 },
+        ]),
+      },
+      runsById: {},
+      activeRunByConversation: {},
+      pendingAuthByRun: {},
+    });
+    mocks.getConvIndexSync.mockReturnValue([
+      { id: "conv-unbound", title: "hello", projectBinding: undefined },
+      { id: "conv-proj-latest", title: "proj chat", projectBinding: { projectId: "proj-123" } },
+    ]);
+    mocks.findLatestProjectConversation.mockReturnValue({
+      id: "conv-proj-latest",
+      projectBinding: { projectId: "proj-123", vaultId: "v-1", bindingVersion: 1 },
+    });
+    mocks.loadConvMessages.mockResolvedValue([
+      { role: "user", messageId: "m-old", content: "project task", createdAt: 500 },
+    ]);
+
+    const result = await ensureProjectBoundConversation({
+      projectId: "proj-123",
+      projectTitle: "Project Alpha",
+      bindCurrentIfUnbound: false,
+    });
+
+    expect(result.convId).toBe("conv-proj-latest");
+    expect(result.created).toBe(false);
+    expect(useAgentStore.getState().selectedConversationId).toBe("conv-proj-latest");
   });
 });

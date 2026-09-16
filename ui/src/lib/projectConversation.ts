@@ -114,6 +114,7 @@ export async function ensureProjectBoundConversation(args: {
   workspacePath?: string | null;
   workspaceType?: string | null;
   preferCurrentIfCompatible?: boolean;
+  bindCurrentIfUnbound?: boolean;
   t?: TFunction;
 }): Promise<EnsureProjectResult> {
   await refreshConvIndex();
@@ -142,8 +143,12 @@ export async function ensureProjectBoundConversation(args: {
     return { convId: selectedId, messages: currentMessages, created: false };
   }
 
-  // 空对话可直接绑定/改绑当前 id（有消息后禁止换项目，由 Rust 强制）
-  if (currentEmpty) {
+  // 空对话可直接绑定/改绑当前 id（有消息后禁止换项目，由 Rust 强制）；
+  // 未绑定项目的对话在显式请求 bindCurrentIfUnbound 时，直接原地绑定当前对话，不跳转
+  if (currentEmpty || (args.bindCurrentIfUnbound && !currentBinding)) {
+    if (args.t && !currentEmpty) {
+      await saveConv(selectedId, currentMessages, currentMeta?.title ?? args.t("agent.new_conv"));
+    }
     const entry = await bindConversationProject(selectedId, args.projectId);
     hydrateScopeFromMeta({
       projectId: args.projectId,

@@ -413,6 +413,7 @@
     "project_scope_context_count": "{{count}} context items",
     "project_picker_label": "Attach project",
     "project_picker_none": "No project attached",
+    "project_picker_locked": "Project bound to conversation (locked)",
     "project_capability_tiny": "This model only supports project read-only tools (map and small batch reads). Proposals and task status updates are unavailable.",
     "project_capability_light": "This model can update delegated task status. Complex batch change proposals stay off by default."
   },
