@@ -291,3 +291,104 @@ describe("restoreChatRuns", () => {
     expect(state.activeRunByConversation.c2).toBeUndefined();
   });
 });
+
+describe("duplicate suppression", () => {
+  it("ignores re-delivered events with an already-applied seq", async () => {
+    mocks.postSidecar.mockResolvedValue({ ok: true });
+    mocks.parseSse.mockImplementation(() =>
+      fromEvents([
+        { type: "token", content: "a", seq: 1 },
+        { type: "token", content: "a", seq: 1 },
+        { type: "token", content: "b", seq: 2 },
+        { type: "done", seq: 3 },
+      ]),
+    );
+
+    await startChatRun(startArgs("c1", userMessage("u1")));
+
+    const messages = useAgentStore.getState().conversationsById.c1.messages;
+    expect(messages[1].content).toBe("ab");
+  });
+
+  it("resets the target message before replaying on reconnect", async () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => (store.has(key) ? (store.get(key) as string) : null),
+      setItem: (key: string, value: string) => store.set(key, value),
+      removeItem: (key: string) => store.delete(key),
+    });
+    store.set(
+      "tlb:pending-chat-runs",
+      JSON.stringify([{ runId: "r1", conversationId: "c1", turnId: "t1" }]),
+    );
+    vi.stubGlobal("fetch", vi.fn(async () => ({})));
+
+    useAgentStore.getState().setMessages("c1", [
+      { role: "user", messageId: "u1", content: "hi" },
+      {
+        role: "assistant",
+        messageId: "a1",
+        runId: "r1",
+        content: "partial",
+        thought: "old",
+        toolCalls: [],
+        blocks: [{ type: "text", text: "partial" }],
+        streaming: true,
+        createdAt: Date.now(),
+      },
+    ]);
+    mocks.resolveSidecarPort.mockResolvedValue(1234);
+    mocks.requestSidecarJson.mockResolvedValue({ status: "running" });
+    mocks.parseSse.mockImplementation(() =>
+      fromEvents([
+        { type: "token", content: "full", seq: 1 },
+        { type: "done", seq: 2 },
+      ]),
+    );
+
+    await restoreChatRuns(((key: string) => key) as never);
+
+    const assistant = useAgentStore
+      .getState()
+      .conversationsById.c1.messages.find((message) => message.runId === "r1");
+    expect(assistant?.content).toBe("full");
+    expect(assistant?.blocks).toEqual([{ type: "text", text: "full" }]);
+  });
+
+  it("does not start a second consumer for a run already being restored", async () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => (store.has(key) ? (store.get(key) as string) : null),
+      setItem: (key: string, value: string) => store.set(key, value),
+      removeItem: (key: string) => store.delete(key),
+    });
+    store.set(
+      "tlb:pending-chat-runs",
+      JSON.stringify([{ runId: "r3", conversationId: "c1", turnId: "t3" }]),
+    );
+    vi.stubGlobal("fetch", vi.fn(async () => ({})));
+
+    const stream = controllableStream();
+    mocks.resolveSidecarPort.mockResolvedValue(1234);
+    mocks.requestSidecarJson.mockResolvedValue({ status: "running" });
+    mocks.parseSse.mockImplementation(() => stream.iterator);
+
+    const first = restoreChatRuns(((key: string) => key) as never);
+    await flush();
+    const second = restoreChatRuns(((key: string) => key) as never);
+    await flush();
+
+    stream.push({ type: "token", content: "X", seq: 1 });
+    stream.push({ type: "token", content: "Y", seq: 2 });
+    stream.push({ type: "done", seq: 3 });
+    stream.end();
+    await first;
+    await second;
+
+    expect(mocks.parseSse).toHaveBeenCalledTimes(1);
+    const assistant = useAgentStore
+      .getState()
+      .conversationsById.c1.messages.find((message) => message.runId === "r3");
+    expect(assistant?.content).toBe("XY");
+  });
+});

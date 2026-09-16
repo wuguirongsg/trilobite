@@ -38,12 +38,46 @@ export function makeWelcomeMsg(t: TFunction): Message {
   return { role: "assistant", messageId: newMessageId(), content: t("agent.welcome"), createdAt: Date.now() };
 }
 
+const TOOL_TRACE_RECENT_TURNS = 4;
+const TOOL_TRACE_MAX_ENTRIES = 12;
+const TOOL_TRACE_MAX_OUTPUT = 2000;
+
 export function toSidecarChatHistory(messages: Message[]) {
   const firstUser = messages.findIndex((message) => message.role === "user");
   if (firstUser < 0) return [];
-  return messages.slice(firstUser)
-    .filter((message) => message.role === "user" || message.role === "assistant")
-    .map((message) => ({
+  const kept = messages
+    .slice(firstUser)
+    .filter((message) => message.role === "user" || message.role === "assistant");
+
+  // Bounded tool history: keep the last N turns' outputs, older turns keep only
+  // the call names/args so the model still sees that the work happened.
+  const tracedIndices = kept
+    .map((message, index) =>
+      message.role === "assistant" && (message.toolCalls?.length ?? 0) > 0 ? index : -1,
+    )
+    .filter((index) => index >= 0);
+  const recentCutoff =
+    tracedIndices.length > TOOL_TRACE_RECENT_TURNS
+      ? tracedIndices[tracedIndices.length - TOOL_TRACE_RECENT_TURNS]
+      : 0;
+
+  return kept.map((message, index) => {
+    const tool_trace =
+      message.role === "assistant"
+        ? (message.toolCalls ?? [])
+            .filter((call) => call.status === "done")
+            .slice(-TOOL_TRACE_MAX_ENTRIES)
+            .map((call) => ({
+              name: call.name,
+              input: call.input ?? {},
+              output:
+                index >= recentCutoff
+                  ? (call.output ?? "").slice(0, TOOL_TRACE_MAX_OUTPUT)
+                  : "",
+              status: call.status,
+            }))
+        : [];
+    return {
       role: message.role as "user" | "assistant",
       content: message.content,
       thought: message.thought,
@@ -70,7 +104,9 @@ export function toSidecarChatHistory(messages: Message[]) {
         name: attachment.name,
         mime_type: attachment.mimeType,
       })),
-    }));
+      tool_trace,
+    };
+  });
 }
 
 export function genId(): string {

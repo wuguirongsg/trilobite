@@ -135,6 +135,20 @@ def format_repo_section(probe: RepoProbe) -> str:
     return "【代码仓库状态（只读探测，未执行任何命令）】\n" + "\n".join(lines)
 
 
+def format_repo_state(probe: RepoProbe) -> str:
+    """Compact state line for turns after the full repo section was injected."""
+    if probe.vcs_kind == "none" and not probe.manifests:
+        return ""
+    parts: list[str] = []
+    if probe.vcs_kind == "git":
+        parts.append(f"branch {probe.branch or 'unknown'}")
+        parts.append(f"HEAD {(probe.head[:12] if probe.head else 'unknown')}")
+        parts.append(f"dirty {len(probe.dirty_paths)}")
+    if probe.manifests:
+        parts.append("manifests " + ", ".join(probe.manifests))
+    return "【代码仓库状态（本对话已加载）】\n- " + "；".join(parts)
+
+
 def repo_event(probe: RepoProbe) -> dict:
     return {
         "type": "repo_status",

@@ -44,10 +44,17 @@ from tlb_agent.core.models import ChatMessage, ChatRequest, ChatTitleRequest
 from tlb_agent.core.settings import AgentSettings
 from tlb_agent.context.project_instructions import (
     format_instruction_section,
+    format_instruction_stub,
     instruction_event,
     resolve_instruction_bundle,
 )
-from tlb_agent.context.repo_probe import format_repo_section, probe_repo, repo_event
+from tlb_agent.context.repo_probe import (
+    format_repo_section,
+    format_repo_state,
+    probe_repo,
+    repo_event,
+)
+from tlb_agent.context import session_cache
 from tlb_agent.memory.tool_execution import ToolExecutionLedger
 from tlb_agent.skills_loader import (
     load_enabled_skill_prompts,
@@ -1480,6 +1487,30 @@ def _chat_history_for_model(messages: list[ChatMessage]) -> list[ChatMessage]:
     return []
 
 
+def _render_tool_trace(traces: list) -> str:
+    """Render a bounded, runtime-generated replay of prior-turn tool activity.
+
+    Kept as plain text inside the assistant history message so the provider
+    never sees an orphaned tool call (which would break OpenAI-style pairing).
+    """
+    if not traces:
+        return ""
+    lines = ["【历史工具轨迹（运行时回放，非新指令；输出可能被截断）】"]
+    for trace in traces:
+        name = getattr(trace, "name", "") or "tool"
+        args = getattr(trace, "input", None) or {}
+        try:
+            args_text = json.dumps(args, ensure_ascii=False)
+        except (TypeError, ValueError):
+            args_text = "{}"
+        output = str(getattr(trace, "output", "") or "").strip()
+        if output:
+            lines.append(f"- {name}({args_text}) →\n{output}")
+        else:
+            lines.append(f"- {name}({args_text}) →（输出已省略）")
+    return "\n".join(lines)
+
+
 def _assistant_from_history(msg: ChatMessage) -> AIMessage:
     additional_kwargs = {}
     if msg.thought:
@@ -1510,6 +1541,9 @@ def _assistant_from_history(msg: ChatMessage) -> AIMessage:
                 lines.append(f"  未解决问题：{'；'.join(run.unresolved_questions[:20])}")
         history_context = "\n".join(lines)
         content = f"{content}\n\n{history_context}" if content else history_context
+    trace_block = _render_tool_trace(msg.tool_trace)
+    if trace_block:
+        content = f"{content}\n\n{trace_block}" if content else trace_block
     return AIMessage(content=content, additional_kwargs=additional_kwargs)
 
 
@@ -2172,26 +2206,51 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
         if plans_block:
             system_prompt = system_prompt + "\n\n" + plans_block
         if vault_path:
+            session_id = req.session_id
             try:
                 instruction_bundle = resolve_instruction_bundle(vault_path)
             except Exception:  # noqa: BLE001 - discovery must never break chat
                 instruction_bundle = None
             if instruction_bundle is not None and instruction_bundle.sources:
-                section = format_instruction_section(instruction_bundle)
-                if section:
-                    system_prompt = system_prompt + "\n\n" + section
-                yield _sse(instruction_event(instruction_bundle))
+                instr_fp = session_cache.fingerprint(
+                    *(
+                        f"{source.path}:{source.bytes}:{int(source.truncated)}"
+                        for source in instruction_bundle.sources
+                    ),
+                    instruction_bundle.text,
+                )
+                if session_cache.changed(session_id, "instructions", instr_fp):
+                    section = format_instruction_section(instruction_bundle)
+                    if section:
+                        system_prompt = system_prompt + "\n\n" + section
+                    yield _sse(instruction_event(instruction_bundle))
+                else:
+                    stub = format_instruction_stub(instruction_bundle)
+                    if stub:
+                        system_prompt = system_prompt + "\n\n" + stub
             try:
                 probe = probe_repo(vault_path)
             except Exception:  # noqa: BLE001 - probe must never break chat
                 probe = None
             if probe is not None and (probe.vcs_kind == "git" or probe.manifests):
-                repo_section = format_repo_section(probe)
-                if repo_section:
-                    system_prompt = system_prompt + "\n\n" + repo_section
-                yield _sse(repo_event(probe))
-                if probe.candidate_commands:
-                    system_prompt = system_prompt + "\n\n" + _CODE_VERIFY_GUIDANCE
+                repo_fp = session_cache.fingerprint(
+                    probe.vcs_kind,
+                    probe.branch,
+                    probe.head,
+                    ",".join(probe.manifests),
+                    ";".join(c.command for c in probe.candidate_commands),
+                )
+                if session_cache.changed(session_id, "repo", repo_fp):
+                    repo_section = format_repo_section(probe)
+                    if repo_section:
+                        system_prompt = system_prompt + "\n\n" + repo_section
+                    yield _sse(repo_event(probe))
+                    if probe.candidate_commands:
+                        system_prompt = system_prompt + "\n\n" + _CODE_VERIFY_GUIDANCE
+                else:
+                    state = format_repo_state(probe)
+                    if state:
+                        system_prompt = system_prompt + "\n\n" + state
 
     mention_statuses = _collect_mention_statuses(req)
     from tlb_agent.memory.experience import AgentExperienceStore

@@ -63,6 +63,7 @@ interface ActiveChatRun {
   controller: AbortController;
   port: number | null;
   stopped: boolean;
+  lastSeq: number;
 }
 
 const TERMINAL_EVENTS = new Set(["done", "error", "cancelled"]);
@@ -70,6 +71,7 @@ const INTERRUPTED_STATUSES = new Set(["interrupted", "failed", "cancelled"]);
 const PENDING_RUNS_KEY = "tlb:pending-chat-runs";
 
 const activeRuns = new Map<string, ActiveChatRun>();
+let restoreInFlight = false;
 
 function storage(): Storage | null {
   return typeof localStorage === "undefined" ? null : localStorage;
@@ -366,8 +368,18 @@ async function consumeRunStream(args: {
   t: TFunction;
 }): Promise<void> {
   const { runId, conversationId, targetMessageId, response, t } = args;
+  const run = activeRuns.get(runId);
   try {
     for await (const evt of parseSse(response)) {
+      const seq = Number(evt.seq);
+      const hasSeq = Number.isFinite(seq) && seq > 0;
+      if (hasSeq && run) {
+        if (seq <= run.lastSeq) {
+          if (TERMINAL_EVENTS.has(evt.type)) break;
+          continue;
+        }
+        run.lastSeq = seq;
+      }
       await applyRunEvent(conversationId, targetMessageId, runId, evt, t);
       if (TERMINAL_EVENTS.has(evt.type)) break;
     }
@@ -406,6 +418,7 @@ export async function startChatRun(args: StartChatRunArgs): Promise<void> {
     controller: new AbortController(),
     port: null,
     stopped: false,
+    lastSeq: 0,
   };
   activeRuns.set(runId, run);
   writePendingRun({ runId, conversationId, turnId });
@@ -516,6 +529,7 @@ async function fetchRunRecord(port: number, runId: string): Promise<{ status: st
 }
 
 export async function reconnectChatRun(ref: PendingChatRun, t: TFunction): Promise<void> {
+  if (activeRuns.has(ref.runId)) return;
   let port: number;
   try {
     port = await resolveSidecarPort();
@@ -548,6 +562,10 @@ export async function reconnectChatRun(ref: PendingChatRun, t: TFunction): Promi
   } else {
     patchTarget(ref.conversationId, targetMessageId as string, (message) => ({
       ...message,
+      content: "",
+      thought: "",
+      toolCalls: [],
+      blocks: [],
       streaming: true,
     }));
   }
@@ -560,6 +578,7 @@ export async function reconnectChatRun(ref: PendingChatRun, t: TFunction): Promi
     controller: new AbortController(),
     port,
     stopped: false,
+    lastSeq: 0,
   });
   useAgentStore.getState().startRun({
     runId: ref.runId,
@@ -599,20 +618,27 @@ export async function reconnectChatRun(ref: PendingChatRun, t: TFunction): Promi
 }
 
 export async function restoreChatRuns(t: TFunction): Promise<void> {
+  if (restoreInFlight) return;
   const refs = readPendingRuns();
   if (refs.length === 0) return;
   let port: number;
+  restoreInFlight = true;
   try {
-    port = await resolveSidecarPort();
-  } catch {
-    return;
-  }
-  for (const ref of refs) {
-    const record = await fetchRunRecord(port, ref.runId);
-    if (!record) {
-      clearPendingRun(ref.runId);
-      continue;
+    try {
+      port = await resolveSidecarPort();
+    } catch {
+      return;
     }
-    await reconnectChatRun(ref, t);
+    for (const ref of refs) {
+      if (activeRuns.has(ref.runId)) continue;
+      const record = await fetchRunRecord(port, ref.runId);
+      if (!record) {
+        clearPendingRun(ref.runId);
+        continue;
+      }
+      await reconnectChatRun(ref, t);
+    }
+  } finally {
+    restoreInFlight = false;
   }
 }
