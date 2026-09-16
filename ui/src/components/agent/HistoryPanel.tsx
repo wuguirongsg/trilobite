@@ -15,8 +15,7 @@ export function HistoryPanel() {
   const runsById = useAgentStore((s) => s.runsById);
   const activeRunByConversation = useAgentStore((s) => s.activeRunByConversation);
   const navigationProjectId = useProjectAgentStore((s) => s.navigation?.projectId ?? null);
-  const scopeProjectId = useProjectAgentStore((s) => s.scope?.projectId ?? null);
-  const preferProjectId = navigationProjectId ?? scopeProjectId;
+  const preferProjectId = navigationProjectId;
   const [index, setIndex] = useState<ConvMeta[]>(() => getConvIndexSync());
   const [projectTitles, setProjectTitles] = useState<Record<string, string>>({});
 
