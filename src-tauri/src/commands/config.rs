@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 
+use tauri::State;
 use trilobite_runtime::config::{ImageGenerationConfig, LlmProfile, VisionConfig};
 use trilobite_runtime::{AppConfig, SearchConfig};
-use tauri::State;
 
 use crate::keychain;
 use crate::state::AppState;
@@ -76,6 +76,7 @@ pub fn set_active_llm(
     reasoning_effort: Option<String>,
     max_output_tokens: Option<u32>,
     temperature: Option<f32>,
+    context_window_tokens: Option<u32>,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
     // 写入 config 文件（供 sidecar spawn 读取，不依赖 Keychain）
@@ -94,6 +95,7 @@ pub fn set_active_llm(
                     .unwrap_or_else(trilobite_runtime::config::default_reasoning_effort),
                 max_output_tokens,
                 temperature,
+                context_window_tokens,
             },
         );
     })?;
@@ -121,6 +123,7 @@ pub fn get_active_llm(state: State<'_, AppState>) -> ActiveLlm {
             .unwrap_or_else(trilobite_runtime::config::default_reasoning_effort),
         max_output_tokens: profile.and_then(|value| value.max_output_tokens),
         temperature: profile.and_then(|value| value.temperature),
+        context_window_tokens: profile.and_then(|value| value.context_window_tokens),
     }
 }
 
@@ -137,6 +140,7 @@ pub fn save_llm_profile(
     reasoning_effort: Option<String>,
     max_output_tokens: Option<u32>,
     temperature: Option<f32>,
+    context_window_tokens: Option<u32>,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
     state.update_config(|cfg| {
@@ -149,6 +153,7 @@ pub fn save_llm_profile(
                     .unwrap_or_else(trilobite_runtime::config::default_reasoning_effort),
                 max_output_tokens,
                 temperature,
+                context_window_tokens,
             },
         );
     })
@@ -162,6 +167,7 @@ pub struct ActiveLlm {
     pub reasoning_effort: String,
     pub max_output_tokens: Option<u32>,
     pub temperature: Option<f32>,
+    pub context_window_tokens: Option<u32>,
 }
 
 #[tauri::command]

@@ -413,6 +413,7 @@ export function SettingsLlmTab() {
   const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>("provider_default");
   const [maxOutputTokens, setMaxOutputTokens] = useState("");
   const [temperature, setTemperature] = useState("");
+  const [contextWindowTokens, setContextWindowTokens] = useState("");
   const [keyVisible, setKeyVisible] = useState(false);
   const [actionState, setActionState] = useState<ActionState>("idle");
   const [feedback, setFeedback] = useState("");
@@ -515,6 +516,9 @@ export function SettingsLlmTab() {
     setTemperature(
       String(profile?.temperature ?? (isActive ? activeLlm?.temperature : undefined) ?? ""),
     );
+    setContextWindowTokens(
+      String(profile?.context_window_tokens ?? (isActive ? activeLlm?.context_window_tokens : undefined) ?? ""),
+    );
     setActionState("idle");
     setFeedback("");
   }, [activeLlm, profiles, selected]);
@@ -555,6 +559,13 @@ export function SettingsLlmTab() {
         return false;
       }
     }
+    if (contextWindowTokens.trim()) {
+      const value = Number(contextWindowTokens);
+      if (!Number.isInteger(value) || value < 1 || value > 10_000_000) {
+        setFeedback(t("settings.llm.err_context_window_tokens"));
+        return false;
+      }
+    }
     return true;
   }
 
@@ -573,6 +584,7 @@ export function SettingsLlmTab() {
         reasoningEffort,
         maxOutputTokens: maxOutputTokens.trim() ? Number(maxOutputTokens) : undefined,
         temperature: temperature.trim() ? Number(temperature) : undefined,
+        contextWindowTokens: contextWindowTokens.trim() ? Number(contextWindowTokens) : undefined,
       };
       await api.saveLlmProfile(selected.id, model.trim(), nextBaseUrl, generationOptions);
       setProfiles((current) => ({
@@ -583,6 +595,7 @@ export function SettingsLlmTab() {
           reasoning_effort: reasoningEffort,
           max_output_tokens: generationOptions.maxOutputTokens,
           temperature: generationOptions.temperature,
+          context_window_tokens: generationOptions.contextWindowTokens,
         },
       }));
 
@@ -608,6 +621,7 @@ export function SettingsLlmTab() {
           reasoning_effort: reasoningEffort,
           max_output_tokens: generationOptions.maxOutputTokens,
           temperature: generationOptions.temperature,
+          context_window_tokens: generationOptions.contextWindowTokens,
         });
         window.dispatchEvent(new Event("tlb:llm-config-changed"));
         setFeedback(online ? t("settings.llm.feedback_agent_switched") : t("settings.llm.feedback_agent_not_ready"));
@@ -1008,6 +1022,18 @@ export function SettingsLlmTab() {
                     step={0.1}
                     value={temperature}
                     onChange={(event) => setTemperature(event.target.value)}
+                    placeholder={t("settings.llm.provider_default_placeholder")}
+                    className="w-full text-xs font-mono bg-surface-container border rounded-md px-3 py-2.5"
+                  />
+                </Field>
+                <Field label={t("settings.llm.context_window_tokens")} hint={t("settings.llm.context_window_tokens_hint")}>
+                  <input
+                    type="number"
+                    min={1}
+                    max={10_000_000}
+                    step={1}
+                    value={contextWindowTokens}
+                    onChange={(event) => setContextWindowTokens(event.target.value)}
                     placeholder={t("settings.llm.provider_default_placeholder")}
                     className="w-full text-xs font-mono bg-surface-container border rounded-md px-3 py-2.5"
                   />

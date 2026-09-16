@@ -82,6 +82,9 @@ pub struct LlmProfile {
     pub max_output_tokens: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub temperature: Option<f32>,
+    /// 模型可接受的上下文窗口大小。未配置时不伪造用量百分比。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_window_tokens: Option<u32>,
 }
 
 pub fn default_reasoning_effort() -> String {

@@ -38,6 +38,14 @@ import type {
   DevLogEntry,
 } from "../types";
 
+export interface StatusTelemetry {
+  latency_ms: number | null;
+  sidecar_cpu_pct: number | null;
+  memory_mb: number | null;
+  error_count: number;
+  encoding: string;
+}
+
 export interface ActiveLlm {
   provider: string;
   model: string;
@@ -45,6 +53,7 @@ export interface ActiveLlm {
   reasoning_effort: ReasoningEffort;
   max_output_tokens?: number;
   temperature?: number;
+  context_window_tokens?: number;
 }
 
 export interface LlmProfile {
@@ -53,6 +62,7 @@ export interface LlmProfile {
   reasoning_effort: ReasoningEffort;
   max_output_tokens?: number;
   temperature?: number;
+  context_window_tokens?: number;
 }
 
 export type ReasoningEffort =
@@ -70,6 +80,7 @@ export interface LlmGenerationOptions {
   reasoningEffort?: ReasoningEffort;
   maxOutputTokens?: number;
   temperature?: number;
+  contextWindowTokens?: number;
 }
 
 export interface ImageGenerationConfig {
@@ -323,6 +334,11 @@ export const api = {
 
   getSidecarPort: () => invoke<number | null>("get_sidecar_port"),
   pingSidecar: () => invoke<boolean>("ping_sidecar"),
+  getStatusTelemetry: (filePath?: string) =>
+    invoke<StatusTelemetry>(
+      "get_status_telemetry",
+      filePath ? { filePath } : {},
+    ),
   testLlmEndpoint: (baseUrl: string) =>
     invoke<void>("test_llm_endpoint", { baseUrl }),
   restartSidecar: () => invoke<number>("restart_sidecar"),

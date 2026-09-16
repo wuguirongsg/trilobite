@@ -393,7 +393,7 @@
         "feat-runtime-baseline-generation",
         "feat-runtime-ui-build-catalog"
       ],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-runtime-node-windows",
@@ -1017,6 +1017,14 @@
         "feat-opt-tool-history-context",
         "feat-opt-session-context-once"
       ],
+      "passes": false
+    },
+    {
+      "id": "feat-chat-context-usage-meter",
+      "priority": "P1",
+      "description": "Agent 对话上下文用量计 MVP：LLM Profile 的上下文窗口自动/手动解析；sidecar 基于完整 prompt/tool schema 发出可重放的精确或估算 usage 事件；输入区右下角显示绿→黄→红电池条与悬浮 token 明细，并按 conversation 持久化",
+      "acceptance": "不同窗口的 Profile 对相同 token 用量显示不同百分比；Provider usage 可用时展示精确输入/输出/累计，不可用时明确为估算且对话不失败；未知窗口不伪造百分比；HMR/重连/重启不重复累计；全页和侧栏 Agent 均可访问 tooltip/ARIA 详情；不持久化 prompt、工具结果或凭据",
+      "depends_on": [],
       "passes": false
     }
   ]

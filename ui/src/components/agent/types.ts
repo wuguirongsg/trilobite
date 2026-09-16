@@ -166,6 +166,23 @@ export interface RepoStatus {
   warnings: string[];
 }
 
+export interface ContextUsageCounts {
+  input_tokens: number;
+  output_tokens: number | null;
+  total_tokens: number | null;
+}
+
+export interface ContextUsage extends ContextUsageCounts {
+  source: "exact" | "estimate";
+  percent?: number;
+}
+
+export interface MessageContextUsage {
+  windowTokens: number | null;
+  current: ContextUsage;
+  runTotal: Required<ContextUsageCounts>;
+}
+
 export interface Message {
   role: "user" | "assistant" | "plan";
   messageId?: string;
@@ -186,6 +203,7 @@ export interface Message {
   worldGrounding?: WorldGrounding;
   projectInstructions?: ProjectInstructions;
   repoStatus?: RepoStatus;
+  contextUsage?: MessageContextUsage;
 }
 
 export interface AuthRequest {

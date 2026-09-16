@@ -185,6 +185,7 @@ pub struct LlmProfileSnapshot {
     pub reasoning_effort: String,
     pub max_output_tokens: Option<u32>,
     pub temperature: Option<f32>,
+    pub context_window_tokens: Option<u32>,
     pub api_key_configured: bool,
 }
 
@@ -545,6 +546,7 @@ pub async fn app_config_snapshot(
                 reasoning_effort: p.reasoning_effort.clone(),
                 max_output_tokens: p.max_output_tokens,
                 temperature: p.temperature,
+                context_window_tokens: p.context_window_tokens,
                 api_key_configured: config.api_key_providers.contains(name),
             },
         );

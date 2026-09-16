@@ -97,6 +97,7 @@ class LlmProfileSnapshot(StrictCamelModel):
     reasoning_effort: str = Field(alias="reasoningEffort")
     max_output_tokens: int | None = Field(default=None, alias="maxOutputTokens")
     temperature: float | None = None
+    context_window_tokens: int | None = Field(default=None, alias="contextWindowTokens")
     api_key_configured: bool = Field(alias="apiKeyConfigured")
 
 

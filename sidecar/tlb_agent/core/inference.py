@@ -30,6 +30,8 @@ class InferenceOptions(BaseModel):
     reasoning_effort: ReasoningEffort = "provider_default"
     max_output_tokens: int | None = Field(default=None, ge=1, le=1_000_000)
     temperature: float | None = Field(default=None, ge=0, le=2)
+    # Display-only: it controls context accounting, never provider generation.
+    context_window_tokens: int | None = Field(default=None, ge=1, le=10_000_000)
 
 
 @dataclass(frozen=True)

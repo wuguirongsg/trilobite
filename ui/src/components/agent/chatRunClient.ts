@@ -32,12 +32,13 @@ import {
   patchMessageBlocks,
   PLAN_LIFECYCLE_TOOLS,
 } from "./streamBlocks";
-import type { Message } from "./types";
+import type { ContextUsage, Message, MessageContextUsage } from "./types";
 
 export interface ChatRunInference {
   reasoning_effort: string;
   max_output_tokens: number | null;
   temperature: number | null;
+  context_window_tokens?: number | null;
 }
 
 export interface StartChatRunArgs {
@@ -191,6 +192,29 @@ async function applyRunEvent(
     patchTarget(conversationId, targetMessageId, (last) => ({
       ...last,
       inference: evt as unknown as InferenceConfigEvent,
+    }));
+  } else if (type === "context_usage") {
+    const rawCurrent = (evt.current as Record<string, unknown>) ?? {};
+    const rawTotal = (evt.run_total as Record<string, unknown>) ?? {};
+    const current: ContextUsage = {
+      input_tokens: Number(rawCurrent.input_tokens ?? 0),
+      output_tokens: typeof rawCurrent.output_tokens === "number" ? rawCurrent.output_tokens : null,
+      total_tokens: typeof rawCurrent.total_tokens === "number" ? rawCurrent.total_tokens : null,
+      source: rawCurrent.source === "exact" ? "exact" : "estimate",
+      ...(typeof rawCurrent.percent === "number" ? { percent: rawCurrent.percent } : {}),
+    };
+    const runTotal: MessageContextUsage["runTotal"] = {
+      input_tokens: Number(rawTotal.input_tokens ?? 0),
+      output_tokens: Number(rawTotal.output_tokens ?? 0),
+      total_tokens: Number(rawTotal.total_tokens ?? 0),
+    };
+    patchTarget(conversationId, targetMessageId, (last) => ({
+      ...last,
+      contextUsage: {
+        windowTokens: typeof evt.window_tokens === "number" ? evt.window_tokens : null,
+        current,
+        runTotal,
+      },
     }));
   } else if (type === "token") {
     patchTarget(conversationId, targetMessageId, (last) =>
@@ -529,6 +553,7 @@ export async function startChatRun(args: StartChatRunArgs): Promise<void> {
           reasoning_effort: inference.reasoning_effort,
           max_output_tokens: inference.max_output_tokens,
           temperature: inference.temperature,
+          context_window_tokens: inference.context_window_tokens ?? null,
         },
         enabled_skills: enabledSkills,
         project_id: projectScope?.projectId ?? null,

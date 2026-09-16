@@ -83,6 +83,7 @@ async fn activate_local_ai(state: &AppState, status: &LocalAiStatus) -> Result<(
                 reasoning_effort: trilobite_runtime::config::default_reasoning_effort(),
                 max_output_tokens: None,
                 temperature: None,
+                context_window_tokens: None,
             },
         );
     })?;

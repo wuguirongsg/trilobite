@@ -15,7 +15,17 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-16 21:20] PLAN/BUILD 用户确认实现对话上下文用量计 MVP：追加 `feat-chat-context-usage-meter` 至当前 Sprint；范围=窗口配置、sidecar usage 事件、输入区电池条/持久化，token 预算压缩保护（Slice D）后置 → ../../docs/design/2026-09-16-chat-context-usage-meter.md
+
 [2026-09-16 21:11] DECISION 对话上下文用量计采用 sidecar 混合计量：Provider usage 精确值优先、完整 prompt/tool schema 估算兜底；窗口按本地有效值/Profile/Provider/内置表解析；输入区右下显示电池条，累计仅进悬浮详情；分窗口配置、计量事件、UI、token 压缩保护四切片，已设计未排期 → ../../docs/design/2026-09-16-chat-context-usage-meter.md
+
+[2026-09-16 17:54] FIX 标题栏/状态栏假指标改为真实遥测：延迟=sidecar `/health` 往返；CPU=sidecar 进程占用；内存=Host+Sidecar RSS；错误数=近期 error 日志条数；编码=当前文件探测否则 UTF-8。Rust 5+1 passed，前端 172 passed、tsc 通过
+
+
+[2026-09-16 17:45] FIX 精简标题栏/状态栏：去掉假的延迟、sidecar 占用、内存、编码与 EVO_CORE 文案；模型名、分支、对话运行态、自主状态改为图标 + 短标签。前端 171 passed、tsc 通过 → 无独立 session 文档
+
+
+[2026-09-16 16:55] VERIFY 记录待修 Bug：连接中断（HMR 重载/网络/切页）时前端 `consumeRunStream` 未收到终止事件也 finalize + clearPendingRun，误置 IDLE 并清掉待重连记录；sidecar 侧 run 仍在跑 → 再发送被 `conversation_busy` 拒绝（实测 HMR 重载，对照 `runs.db` run 仍流式产出）。修复方向：仅终止事件/用户停止才 finalize，断连保留 pending 并对齐 `/chat/runs`；busy 改瞬时提示不落历史。已入 backlog 待评估，关联 `feat-opt-context-verify` → ../product/backlog.md
 
 [2026-09-16 16:50] DONE 开发日志运行摘要降噪（`feat-opt-devlog-run-summary-noise`）：①兜底 run_summary 仅异常运行写入（失败/有 error 事件），正常 completed 不访问 host；②开发日志默认视图「主要记录」排除 run_summary，all 保持字面全部；Rust load_dev_log 加 exclude_kind 并三处入口透传。验证：Rust 97 passed、sidecar 22 passed、前端 169 passed、tsc 通过、vite build EXIT 0 → sessions/2026-09-16-1650.md
 
@@ -266,3 +276,4 @@
 [2026-09-05 22:28] FIX 修复项目级 Codex/HarnessKit 接线：标准配置文件名、Hook schema、脚本路径、环境注入及 AGENTS 兜底协议
 
 [初始化日期] DECISION 项目 harness 初始化，建立 Session 协议框架 → decisions/init.md
+[2026-09-16 21:45] DONE 对话上下文用量计 MVP → sessions/2026-09-16-2145.md

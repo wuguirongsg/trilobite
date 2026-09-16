@@ -40,6 +40,7 @@ from tlb_agent.core.inference import (
     ResolvedInference,
     resolve_inference_options,
 )
+from tlb_agent.core.context_usage import ContextUsageTracker
 from tlb_agent.core.models import ChatMessage, ChatRequest, ChatTitleRequest
 from tlb_agent.core.settings import AgentSettings
 from tlb_agent.context.project_instructions import (
@@ -1705,7 +1706,9 @@ async def _astream_message_with_thought(llm, messages):
     if aggregate is None:
         yield {"type": "__message__", "message": AIMessage(content="")}
     else:
-        yield {"type": "__message__", "message": message_chunk_to_message(aggregate)}
+        message = message_chunk_to_message(aggregate)
+        yield {"type": "__usage__", "message": message}
+        yield {"type": "__message__", "message": message}
 
 
 def _total_chars(messages: list) -> int:
@@ -1900,6 +1903,8 @@ async def _astream_filtered_events(llm, messages):
             if before:
                 yield {"type": "token", "content": before}
             _debug_raw_chunk("final_answer", aggregate)
+            if aggregate is not None:
+                yield {"type": "__usage__", "message": message_chunk_to_message(aggregate)}
             return  # 截断：后续 DSML 块全部丢弃
         # 安全刷出，尾部保留 _DSML_HOLD 个字符以捕捉跨 chunk 的标记
         if len(pending) > _DSML_HOLD:
@@ -1912,6 +1917,8 @@ async def _astream_filtered_events(llm, messages):
     pending += visible
     if pending:
         yield {"type": "token", "content": pending}
+    if aggregate is not None:
+        yield {"type": "__usage__", "message": message_chunk_to_message(aggregate)}
 
 
 async def _astream_filtered(llm, messages):
@@ -2295,6 +2302,17 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
         else:
             messages.append(_assistant_from_history(msg))
 
+    context_usage = ContextUsageTracker(request_inference.context_window_tokens)
+
+    async def _stream_foreground(events, phase: str, call_messages, call_tools=None):
+        """Translate internal stream events and attach an accounting snapshot."""
+        yield _sse(context_usage.begin(phase, call_messages, call_tools))
+        async for event in events:
+            if event["type"] == "__usage__":
+                yield _sse(context_usage.finish(phase, event["message"]))
+            else:
+                yield _sse(event)
+
     if use_compress:
         messages, was_compressed = await _maybe_compress(messages, background_llm)
         if was_compressed:
@@ -2340,9 +2358,12 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
             response: AIMessage | None = None
             # 不再发送写死的占位思考文本：没有真实 reasoning_content/<think> 内容时，
             # 前端 ThoughtBlock 本就不会渲染，靠 AnimatedEllipsis 打字指示器提示处理中即可。
+            yield _sse(context_usage.begin("tool_selection", messages, tools))
             async for event in _astream_message_with_thought(llm_with_tools, messages):
                 if event["type"] == "__message__":
                     response = event["message"]
+                elif event["type"] == "__usage__":
+                    yield _sse(context_usage.finish("tool_selection", event["message"]))
                 else:
                     yield _sse(event)
             if response is None:
@@ -2445,15 +2466,20 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
                             "type": "thought",
                             "content": f"Ollama thinking 流不可用，已回退普通输出：{exc}\n",
                         })
-                        async for event in _astream_filtered_events(llm, messages):
-                            yield _sse(event)
+                        async for event in _stream_foreground(
+                            _astream_filtered_events(llm, messages), "final_answer", messages
+                        ):
+                            yield event
                 else:
-                    async for event in _astream_filtered_events(llm, messages):
-                        yield _sse(event)
+                    async for event in _stream_foreground(
+                        _astream_filtered_events(llm, messages), "final_answer", messages
+                    ):
+                        yield event
                 try:
                     trace.finalize(final_preview)
                 except Exception:
                     pass
+                yield _sse(context_usage.final())
                 yield _sse({"type": "done"})
                 return
 
@@ -2716,15 +2742,20 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
                     "type": "thought",
                     "content": f"Ollama thinking 流不可用，已回退普通输出：{exc}\n",
                 })
-                async for event in _astream_filtered_events(llm, messages):
-                    yield _sse(event)
+                async for event in _stream_foreground(
+                    _astream_filtered_events(llm, messages), "final_answer", messages
+                ):
+                    yield event
         else:
-            async for event in _astream_filtered_events(llm, messages):
-                yield _sse(event)
+            async for event in _stream_foreground(
+                _astream_filtered_events(llm, messages), "final_answer", messages
+            ):
+                yield event
         try:
             trace.finalize("(max tool rounds reached)")
         except Exception:
             pass
+        yield _sse(context_usage.final())
         yield _sse({"type": "done"})
 
     except Exception as e:
