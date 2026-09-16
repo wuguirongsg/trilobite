@@ -1800,15 +1800,19 @@ pub(crate) fn apply_task_completion(
     let mut all_evidence: Vec<EvidenceRef> = parse_json_vec(&existing_json);
     all_evidence.extend_from_slice(evidence);
 
-    check_completion_transition(
+    if let Err(gate) = check_completion_transition(
         &current,
         target,
         actor,
         &evidence_kind,
         &all_evidence,
         &updated_at,
-    )
-    .map_err(|e| format!("{}: {}", e.code, e.message))?;
+    ) {
+        // 未通过：任务保持原状态（即停留在 build 阶段），并记一条 rejected 日志。
+        // 日志写入是 best-effort——绝不能因为日志失败而放行或改变门控结果。
+        log_gate_rejection(conn, project_id, task_id, target, actor, &gate);
+        return Err(format!("{}: {}", gate.code, gate.message));
+    }
 
     let evidence_json =
         serde_json::to_string(&all_evidence).unwrap_or_else(|_| "[]".into());
@@ -1820,6 +1824,30 @@ pub(crate) fn apply_task_completion(
     )
     .map_err(|e| e.to_string())?;
     Ok(target.to_string())
+}
+
+/// 完成门控未通过时写一条 rejected 开发日志（best-effort）。
+///
+/// 门控拒绝意味着任务留在 build 阶段（状态不变），此日志用于留痕与后续审计。
+/// 日志失败绝不影响门控结果：本函数吞掉错误。
+fn log_gate_rejection(
+    conn: &Connection,
+    project_id: &str,
+    task_id: &str,
+    target: &str,
+    actor: &str,
+    gate: &GateError,
+) {
+    let input = AppendDevLogInput {
+        project_id: project_id.to_string(),
+        kind: "rejected".to_string(),
+        summary: format!("完成合约门控拒绝：{}（目标 {target}）", gate.code),
+        detail: format!("actor={actor}；task={task_id}；{}", gate.message),
+        author: Some("runtime".to_string()),
+        refs: vec![format!("task:{task_id}")],
+        run_id: None,
+    };
+    let _ = append_dev_log(conn, &input);
 }
 
 fn load_flat_requirements(
@@ -4091,8 +4119,57 @@ mod tests {
         assert!(err.starts_with("completion_regression"), "got: {err}");
         let tasks = load_tasks(&conn, "p1").unwrap();
         assert_eq!(tasks[0].completion, "verified");
-        // 证据被持久化
+        // 证据被持久化（类型化 EvidenceRef，round-trip 不丢字段）
         assert!(!tasks[0].evidence_refs.is_empty());
+        assert_eq!(tasks[0].evidence_refs[0].exit_code, Some(0));
+
+        // 每次门控拒绝都应留下 rejected 日志（自评被拒 + 回退被拒 = 2 条）。
+        let rejected =
+            load_dev_log(&conn, "p1", Some("rejected"), None, None, 50).unwrap();
+        assert_eq!(rejected.len(), 2, "rejected logs: {rejected:?}");
+        assert!(rejected
+            .iter()
+            .any(|l| l.summary.contains("self_verification_forbidden")));
+        assert!(rejected
+            .iter()
+            .any(|l| l.summary.contains("completion_regression")));
+    }
+
+    /// 陈旧证据单独验证：任务状态与 completion 均不得改变，且有 rejected 日志。
+    #[test]
+    fn stale_evidence_blocks_submission() {
+        let conn = open_mem();
+        // 固定 updated_at 为过去时刻，制造"证据更早"的场景。
+        conn.execute(
+            "INSERT INTO projects (id, title, kind, goal, audience, status, stage, description, target_scale, created_at, updated_at)
+             VALUES ('p1','t','code','','','active','build','','','2026-09-16T10:00:00Z','2026-09-16T10:00:00Z')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO tasks (id, project_id, title, description, status, priority, checklist, evidence_kind, created_at, updated_at)
+             VALUES ('t1','p1','任务','','in_progress',10,'[]','programmatic','2026-09-16T10:00:00Z','2026-09-16T10:00:00Z')",
+            [],
+        )
+        .unwrap();
+
+        // 证据早于最后修改 -> 拒
+        let stale = vec![ev(Some(0), Some("2026-09-16T09:00:00Z"))];
+        let err = apply_task_completion(
+            &conn, "p1", "t1", "submitted", ACTOR_EXECUTOR, &stale,
+        )
+        .unwrap_err();
+        assert!(err.starts_with("stale_evidence"), "got: {err}");
+
+        // 状态与 completion 保持 open（退回 build 阶段语义）
+        let tasks = load_tasks(&conn, "p1").unwrap();
+        assert_eq!(tasks[0].completion, "open");
+        assert_eq!(tasks[0].status, "in_progress");
+
+        let rejected =
+            load_dev_log(&conn, "p1", Some("rejected"), None, None, 50).unwrap();
+        assert_eq!(rejected.len(), 1);
+        assert!(rejected[0].summary.contains("stale_evidence"));
     }
 }
 
