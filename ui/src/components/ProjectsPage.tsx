@@ -35,14 +35,15 @@ import type {
   ProjectSummary,
 } from "../types";
 import AgentPanel from "./AgentPanel";
+import { DevLogTab } from "./project/DevLogTab";
 import { MaterialsTab } from "./project/MaterialsTab";
 import { RequirementsTab } from "./project/RequirementsTab";
 import { TasksTab } from "./project/TasksTab";
 import { WhiteboardsTab } from "./project/WhiteboardsTab";
 
-type ProjectTab = "overview" | "requirements" | "tasks" | "materials" | "whiteboards";
+type ProjectTab = "overview" | "requirements" | "tasks" | "materials" | "whiteboards" | "dev_log";
 
-const TABS: ProjectTab[] = ["overview", "requirements", "tasks", "materials", "whiteboards"];
+const TABS: ProjectTab[] = ["overview", "requirements", "tasks", "materials", "whiteboards", "dev_log"];
 
 function enumLabel(
   t: (key: I18nKey, vars?: Record<string, string | number>) => string,
@@ -306,9 +307,9 @@ export default function ProjectsPage() {
 
   return (
     <div className="h-full overflow-y-auto bg-background">
-      <div className="mx-auto max-w-[1220px] px-6 py-8 sm:px-8 sm:py-10 lg:px-10">
+      <div className="mx-auto max-w-[1220px] px-6 py-6 sm:px-8 sm:py-8 lg:px-10">
         <section
-          className="relative overflow-hidden rounded-[28px] border border-outline-variant/15 px-6 py-7 shadow-[0_20px_60px_rgba(22,38,32,0.06)] sm:px-9 sm:py-9"
+          className="relative overflow-hidden rounded-[24px] border border-outline-variant/15 px-6 py-5 shadow-[0_20px_60px_rgba(22,38,32,0.06)] sm:px-8 sm:py-6"
           style={{
             background:
               "radial-gradient(circle at 88% 10%, color-mix(in srgb, var(--ink-primary) 18%, transparent) 0, transparent 27%), linear-gradient(125deg, color-mix(in srgb, var(--ink-primary-container) 72%, var(--ink-surface)) 0%, var(--ink-surface-container-lowest) 60%, color-mix(in srgb, var(--ink-secondary-container) 50%, var(--ink-surface)) 100%)",
@@ -323,13 +324,10 @@ export default function ProjectsPage() {
                 <FolderKanban size={13} />
                 {t("project.studio_label")}
               </div>
-              <h1 className="mt-4 max-w-2xl text-3xl font-semibold leading-[1.2] tracking-[-0.03em] text-on-surface sm:text-[38px]">
+              <h1 className="mt-3 max-w-2xl text-2xl font-semibold leading-[1.2] tracking-[-0.03em] text-on-surface sm:text-[30px]">
                 {t("project.hero_title")}
               </h1>
-              <p className="mt-3.5 max-w-xl text-sm leading-6 text-on-surface-variant/75 sm:text-[15px]">
-                {t("project.subtitle")}
-              </p>
-              <div className="mt-6 flex flex-wrap items-center gap-3">
+              <div className="mt-5 flex flex-wrap items-center gap-3">
                 <button
                   type="button"
                   onClick={() => setNewOpen(true)}
@@ -379,19 +377,9 @@ export default function ProjectsPage() {
           </div>
         )}
 
-        <section className="mt-10">
+        <section className="mt-7">
           <div className="flex flex-col gap-5">
-            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-              <div>
-                <div className="flex items-center gap-2 text-primary">
-                  <Layers3 size={15} />
-                  <span className="text-[11px] font-bold uppercase tracking-[0.18em]">{t("project.library_label")}</span>
-                </div>
-                <h2 className="mt-2 text-2xl font-semibold tracking-tight text-on-surface">{t("project.library_title")}</h2>
-                <p className="mt-1 text-sm text-on-surface-variant/55">
-                  {t("project.project_count", { count: filteredProjects.length })}
-                </p>
-              </div>
+            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
               <label className="flex h-10 w-full items-center gap-2 rounded-xl border border-outline-variant/20 bg-surface-container-lowest px-3 text-on-surface-variant/50 transition-colors focus-within:border-primary/35 focus-within:text-primary sm:w-64">
                 <Search size={15} />
                 <input
@@ -490,21 +478,19 @@ export default function ProjectsPage() {
                   >
                     <div>
                       {/* Card Top Banner */}
-                      <div className={`relative flex items-center justify-between border-b border-outline-variant/10 px-5 py-4 ${visual.banner}`}>
+                      <div className={`relative flex items-center justify-between border-b border-outline-variant/10 px-5 py-3.5 ${visual.banner}`}>
                         <div className="flex items-center gap-3">
                           <div className={`flex h-10 w-10 items-center justify-center rounded-xl border shadow-xs transition-transform group-hover:scale-105 ${visual.iconBg}`}>
                             <FolderKanban size={18} />
                           </div>
-                          <div>
+                          <div className="min-w-0">
                             <div className="flex items-center gap-1.5">
                               <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-on-surface-variant/50">
                                 WORKSPACE
                               </span>
-                              {project.isActive && (
-                                <span className="inline-flex items-center rounded-md bg-emerald-500/15 border border-emerald-500/30 px-1.5 py-0.2 font-mono text-[9px] font-bold text-emerald-600 dark:text-emerald-400">
-                                  ACTIVE
-                                </span>
-                              )}
+                            </div>
+                            <div className="mt-0.5 truncate text-base font-semibold tracking-tight text-on-surface transition-colors group-hover:text-primary">
+                              {project.title}
                             </div>
                           </div>
                         </div>
@@ -517,30 +503,15 @@ export default function ProjectsPage() {
                       </div>
 
                       {/* Card Content */}
-                      <div className="p-5">
+                      <div className="p-4">
                         <div className="flex items-start justify-between gap-3">
-                          <div className="min-w-0 flex-1">
-                            <div className="truncate text-base font-semibold tracking-tight text-on-surface transition-colors group-hover:text-primary">
-                              {project.title}
-                            </div>
-                            {project.path && (
-                              <div
-                                className="mt-1 flex items-center gap-1.5 font-mono text-[11px] text-on-surface-variant/55 truncate"
-                                title={project.path}
-                              >
-                                <Folder size={11} className="flex-shrink-0 text-on-surface-variant/40" />
-                                <span className="truncate">{project.path}</span>
-                              </div>
-                            )}
-                          </div>
+                          <p className="min-w-0 flex-1 text-xs leading-relaxed text-on-surface-variant/65 line-clamp-2">
+                            {project.goal || project.description || t("project.goal_default")}
+                          </p>
                           <span className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg text-on-surface-variant/30 transition-all group-hover:bg-primary group-hover:text-on-primary">
                             <ArrowUpRight size={14} />
                           </span>
                         </div>
-
-                        <p className="mt-2 min-h-[38px] text-xs leading-relaxed text-on-surface-variant/65 line-clamp-2">
-                          {project.goal || project.description || t("project.goal_default")}
-                        </p>
 
                         {/* Agile Metrics Mini Dashboard */}
                         <div className="mt-4 rounded-xl border border-outline-variant/15 bg-surface-container-low/40 p-3">
@@ -578,7 +549,7 @@ export default function ProjectsPage() {
                     </div>
 
                     {/* Card Footer */}
-                    <div className="flex items-center justify-between border-t border-outline-variant/12 bg-surface/30 px-5 py-3.5 text-[11px] text-on-surface-variant/45">
+                    <div className="flex items-center justify-between border-t border-outline-variant/12 bg-surface/30 px-5 py-3 text-[11px] text-on-surface-variant/45">
                       <span>{t("project.updated_at", { time: relativeLabel(project.updatedAt, t) })}</span>
                       <span className="inline-flex items-center gap-1 font-medium text-primary transition-transform group-hover:translate-x-0.5">
                         {t("project.open_project")}
@@ -885,6 +856,9 @@ function ProjectHome({
                 )}
                 {tab === "whiteboards" && detail && (
                   <WhiteboardsTab detail={detail} onChanged={onRefresh} />
+                )}
+                {tab === "dev_log" && detail && (
+                  <DevLogTab detail={detail} />
                 )}
               </div>
               {settingsOpen && detail && (

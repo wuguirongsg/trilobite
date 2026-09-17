@@ -15,10 +15,11 @@ import {
   SquarePen,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useT, type I18nKey } from "../i18n";
 import { fetchSkills, getEnabledSkillIds } from "../lib/skill/registry";
 import { api, type ActiveLlm, type ReasoningEffort } from "../lib/tauri";
+import { resolveBuiltinContextWindow } from "../lib/contextWindowCatalog";
 import {
   getLlmCapabilities,
   type LlmCapabilities,
@@ -46,6 +47,7 @@ import {
   ProjectCapabilityHint,
 } from "./agent/ProjectAgentPicker";
 import { startChatRun, stopConversationRun, restoreChatRuns } from "./agent/chatRunClient";
+import { ContextUsageMeter } from "./agent/ContextUsageMeter";
 import type { Attachment, Mention, Message } from "./agent/types";
 
 const PAGE_SUGGESTION_KEYS = [
@@ -211,6 +213,11 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
   const [hasCredential, setHasCredential] = useState(false);
   const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>("provider_default");
   const [llmCapabilities, setLlmCapabilities] = useState<LlmCapabilities | null>(null);
+  const latestContextUsage = useMemo(
+    () => [...messages].reverse().find((message) => message.contextUsage)?.contextUsage,
+    [messages],
+  );
+  const builtinContextWindow = resolveBuiltinContextWindow(activeLlm?.provider, activeLlm?.model);
 
   const conversationTitles = new Map(getConvIndexSync().map((c) => [c.id, c.title]));
   const pendingAuthItems: AuthAttentionItem[] = Object.entries(pendingAuthByRun).flatMap(
@@ -526,6 +533,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
         reasoning_effort: reasoningEffort,
         max_output_tokens: activeLlm?.max_output_tokens ?? null,
         temperature: activeLlm?.temperature ?? null,
+        context_window_tokens: activeLlm?.context_window_tokens ?? null,
       },
       enabledSkills: getEnabledSkillIds(),
       projectScope: projectScope ?? null,
@@ -902,11 +910,14 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                           ? t("agent.api_key_missing", { provider: activeLlm.provider })
                           : t("agent.save_provider_first")}
                     </span>
-                    {(!agentOnline || !hasCredential) && (
-                      <button onClick={() => setView("settings")} className="text-primary hover:underline">
-                        {t("agent.go_settings")}
-                      </button>
-                    )}
+                    <div className="flex items-center gap-3">
+                      <ContextUsageMeter usage={latestContextUsage} fallbackWindowTokens={builtinContextWindow} />
+                      {(!agentOnline || !hasCredential) && (
+                        <button onClick={() => setView("settings")} className="text-primary hover:underline">
+                          {t("agent.go_settings")}
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1180,11 +1191,14 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                 ? t("agent.api_key_missing", { provider: activeLlm.provider })
                 : t("agent.save_provider_first")}
           </span>
-          {(!agentOnline || !hasCredential) && (
-            <button onClick={() => setView("settings")} className="text-primary hover:underline font-sans">
-              {t("agent.go_settings")}
-            </button>
-          )}
+          <div className="flex items-center gap-3">
+            <ContextUsageMeter usage={latestContextUsage} fallbackWindowTokens={builtinContextWindow} />
+            {(!agentOnline || !hasCredential) && (
+              <button onClick={() => setView("settings")} className="text-primary hover:underline font-sans">
+                {t("agent.go_settings")}
+              </button>
+            )}
+          </div>
         </div>
       </div>}
     </aside>

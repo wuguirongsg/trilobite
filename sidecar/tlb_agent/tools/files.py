@@ -68,6 +68,31 @@ def _normalize_hash(value: str) -> str:
     return (value or "").strip().removeprefix("sha256:").lower()
 
 
+_DESTRUCTIVE_MIN_CHARS = 4000
+_DESTRUCTIVE_SHRINK_RATIO = 0.25
+_DESTRUCTIVE_HINT = "改用 mode=str_replace 做精确局部替换，"
+
+
+def _guard_destructive(old_text: str, new_text: str, *, force: bool) -> str | None:
+    """拦截几乎必然是误操作的整文件覆盖：清空、或大幅缩减。放行返回 None。"""
+    if force:
+        return None
+    old_len = len(old_text)
+    new_len = len(new_text)
+    if old_len > 0 and new_len == 0:
+        return (
+            f"拒绝写入：新内容为空，会清空原文件（{old_len} 字符）。"
+            "若你想做局部替换，请使用 mode='str_replace' + old_str/new_str（edit_file 默认已是此模式）；"
+            f"若确需清空文件，请传 force=true。"
+        )
+    if old_len >= _DESTRUCTIVE_MIN_CHARS and new_len < old_len * _DESTRUCTIVE_SHRINK_RATIO:
+        return (
+            f"拒绝写入：新内容从 {old_len} 字符骤减到 {new_len} 字符，疑似误删。"
+            f"{_DESTRUCTIVE_HINT}若确需大幅删除，请传 force=true。"
+        )
+    return None
+
+
 _PRUNE_DIRS = frozenset({
     ".git", "node_modules", "target", ".venv", "venv", "dist", "build",
     "__pycache__", ".mypy_cache", ".pytest_cache", ".next", ".turbo",
@@ -135,13 +160,20 @@ def list_dir(path: str = "") -> str:
 @tool
 def read_file(
     path: str,
-    offset: int = 0,
+    offset: int = 1,
     limit: int = DEFAULT_READ_LIMIT,
     outline_only: bool = False,
+    unit: str = "line",
+    char_offset: int = 0,
 ) -> str:
-    """读取 Vault 内 UTF-8 文本。默认分段 offset/limit（默认 8000，上限 12000）。
+    """读取 Vault 内 UTF-8 文本。默认按行分页（offset=起始行(1基), limit=行数）。
 
-    长文看 has_more / next_offset。outline_only 仅对 Markdown 返回标题大纲。
+    unit="line"（默认）：offset 为 1 基行号（0 或 1 均表示文件头），limit 为行数。
+      返回 meta 含 lines="起-止/总行数"、next_line；内容超字符预算时会截断并标 truncated_by_chars。
+      char_offset 仅在 truncated_by_chars 续读时使用：传 offset=next_line, char_offset=next_char_offset，
+      即可从该行内断点无缝续读，不重复、不遗漏。
+    unit="char"：offset/limit 为字符语义（兼容旧调用）。
+    长文看 has_more / next_line（或 unit=char 时的 next_offset）。outline_only 仅对 Markdown 返回标题大纲。
     超大或非 UTF-8 请改用 read_pdf / read_word / read_excel / read_pptx，图片请改用 read_image。
     """
     try:
@@ -173,14 +205,17 @@ def read_file(
                         "total_chars": len(text),
                         "has_more": False,
                         "truncated": False,
+                        "unit": "char",
                     },
                     outline=build_outline(text),
                 )
                 return f"{outline_result}\ncontent_hash=sha256:{digest}"
             return "无大纲"
-        if limit > MAX_READ_LIMIT:
+        if unit == "char" and limit > MAX_READ_LIMIT:
             return f"limit exceeds max {MAX_READ_LIMIT}"
-        body = format_read_result(slice_text(text, offset, limit))
+        body = format_read_result(
+            slice_text(text, offset, limit, unit=unit, char_offset=char_offset)
+        )
         return f"{body}\ncontent_hash=sha256:{digest}"
     except ValueError as e:
         return str(e)
@@ -266,27 +301,36 @@ def search_files(
 
 
 @tool
-def write_file(path: str, content: str, expected_hash: str = "") -> str:
+def write_file(path: str, content: str, expected_hash: str = "", force: bool = False) -> str:
     """新建或整文件覆盖 Vault 文本文件。缺失父目录会一并创建。
 
     path: 相对 Vault 根。content: UTF-8 文本。不做 git / 索引。
     expected_hash: 覆盖已有文件时可选传入 read_file 返回的 content_hash；不一致则拒绝（stale_revision）。
+    force: 仅当确需清空或大幅缩减已有文件时才传 true，否则这类覆盖会被拒绝。
     """
     try:
-        if expected_hash:
-            target = _safe(path)
-            if target.exists() and target.is_file():
-                current = _sha256(target.read_bytes())
-                if _normalize_hash(expected_hash) != current:
-                    return (
-                        f"stale_revision: 文件已被修改（当前 content_hash=sha256:{current}）。"
-                        "请重新 read_file 后重试。"
-                    )
+        target = _safe(path)
+        old = ""
+        if target.exists() and target.is_file():
+            raw = target.read_bytes()
+            current = _sha256(raw)
+            if expected_hash and _normalize_hash(expected_hash) != current:
+                return (
+                    f"stale_revision: 文件已被修改（当前 content_hash=sha256:{current}）。"
+                    "请重新 read_file 后重试。"
+                )
+            try:
+                old = raw.decode("utf-8")
+            except UnicodeDecodeError:
+                old = ""
+        refusal = _guard_destructive(old, content, force=force)
+        if refusal:
+            return refusal
         saved = host_client.write_workspace_file(path=path, content=content)
         created = bool(saved.get("created"))
         return (
             f"已写入：{saved.get('path', path)} created={str(created).lower()} "
-            f"chars={len(content)}"
+            f"chars={len(content)} bytes_before={len(old)} delta={len(content) - len(old)}"
         )
     except ValueError as e:
         return str(e)
@@ -298,18 +342,23 @@ def write_file(path: str, content: str, expected_hash: str = "") -> str:
 def edit_file(
     path: str,
     content: str = "",
-    mode: str = "replace",
+    mode: str = "str_replace",
     old_str: str = "",
     new_str: str = "",
     replace_all: bool = False,
     anchor: str = "",
     position: str = "after",
     expected_hash: str = "",
+    force: bool = False,
 ) -> str:
-    """编辑已存在的 Vault 文本文件。mode=replace|append|str_replace|insert。
+    """编辑已存在的 Vault 文本文件。mode=str_replace|insert|append|replace。
 
+    局部替换（默认）：mode=str_replace + old_str/new_str，无需显式传 mode。
+    其余模式：mode=insert（anchor+content）、mode=append（content）、
+    mode=replace（整文件覆盖 content，慎用；若同时传了 old_str/new_str 会被拒绝以防误操作）。
     文件不存在时不要改用本工具创建，改用 write_file。
     expected_hash: read_file 返回的 content_hash；传入后与当前文件不一致则拒绝（stale_revision）。
+    force: 仅当确需清空或大幅缩减已有文件时才传 true，否则这类覆盖会被拒绝。
     """
     try:
         target = _safe(path)
@@ -328,6 +377,12 @@ def edit_file(
         hint = None
         matched = None
         if mode == "replace":
+            if old_str or new_str:
+                return (
+                    "参数冲突：mode='replace' 是整文件覆盖，会忽略 old_str/new_str。"
+                    "若要做局部替换，请使用 mode='str_replace'；"
+                    "若确实要整文件覆盖，请改用 write_file 并仅传 content。"
+                )
             new_body = content
         elif mode == "append":
             new_body = (old.rstrip("\n") + "\n\n" + content) if content else old
@@ -339,12 +394,17 @@ def edit_file(
                 hint = compute_hint_next_offset(old, old_str, new_str)
         else:
             new_body = apply_insert(old, anchor, content, position=position)
+        refusal = _guard_destructive(old, new_body, force=force)
+        if refusal:
+            return refusal
         saved = host_client.write_workspace_file(path=path, content=new_body)
         parts = [
             f"已更新：{saved.get('path', path)}",
             "updated=true",
             f"mode={mode}",
             f"body_chars={len(new_body)}",
+            f"bytes_before={len(old)}",
+            f"delta={len(new_body) - len(old)}",
         ]
         if matched is not None:
             parts.append(f"matched_count={matched}")

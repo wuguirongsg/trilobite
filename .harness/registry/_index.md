@@ -15,6 +15,52 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-17 14:49] PLAN A/B 过程指导层并入当前 Sprint：新增 3 项 `feat-process-*`（`feat-process-guidance-prompt` 七阶段步骤规则+当前阶段注入 / `feat-process-skill` **单一** `project-process` 手册技能 / `feat-process-guidance-verify` 行为验收）；纯提示词+技能、无 DB/Host 改动。核对确认 C 运行纪律与 D 完成门控及开发日志**已实现**（`feat-proc-*` 全通过），本次只补"何时新增需求/拆任务/写文档/写日志/请验收"的指导 → specs `docs/design/2026-09-17-process-guidance-and-discipline.md`
+
+[2026-09-17 14:40] DECISION 项目开发过程指导与纪律详细设计：四层 **A 过程指导提示词（软·可进化）/ B 阶段技能 SKILL.md（软）/ C 运行纪律（开工 brief 注入 + 终态自动 run_summary 兜底）/ D 完成与阶段门控（硬·不可进化）**；明确 harness `SESSION_START/END` 靠 Hook 拦 CLI agent、sidecar 非 CLI session 只能原生等价（brief 于 run 开始注入、收尾靠 run 终态纪律）；含七阶段步骤规则表、数据/API/工具/UI、三增量切片（增量1 纯提示词+技能、无 DB 变更）→ ../../docs/design/2026-09-17-process-guidance-and-discipline.md
+
+[2026-09-17 14:29] FIX 持久化对话级项目规则/仓库上下文 fingerprint 到现有 runs.db，sidecar 重启后不再把旧 conversation 当首次注入；SQLite 故障时内存降级，新增重启恢复测试，相关 17 项通过（`45167fa`）
+
+[2026-09-17 14:17] VERIFY 确认“项目规则/仓库上下文按会话只注入一次”仅在单次 sidecar 进程内成立：缓存是进程内 `_STATE`，重启后同一 conversation 会再次广播两类上下文事件；运行账本与重启日志时间线吻合，现有测试未覆盖重启恢复。已入 backlog，关联 `feat-opt-context-verify` → ../product/backlog.md
+
+[2026-09-17 13:58] FIX 自我进化状态改为运行时确定性生命周期：自身源码 workspace 强制预载安全技能；源码写入/验证/晋升分别广播 modifying/validating/promoting，完成或失败收口；DNA 动画不再依赖模型是否主动加载技能。sidecar 14 tests、前端 175 tests、tsc 通过 → sessions/2026-09-17-1358.md
+
+[2026-09-17 13:33] DONE 自我迭代顶部 DNA 双螺旋动效：仅活动 run 加载 `self-evolution` 技能时显示，结束自动消失；支持减少动态效果。前端 174 tests passed、生产构建通过 → sessions/2026-09-17-1333.md
+
+[2026-09-17 13:07] DECISION 未绑定对话采用“项目可发现、内容不可见、写入前确认绑定”：新增按需项目摘要工具与结构化绑定建议；不预注入全部项目，不自动绑定，不把当前 vault 当默认项目 → decisions/2026-09-17-unbound-project-discovery-and-binding.md
+
+[2026-09-17 12:52] VERIFY 确认未附加项目的 Agent 对话仍隐式继承当前 vault：`project_id=null` 只关闭项目敏捷上下文/工具，`run_chat` 仍无条件注入 AGENTS/CLAUDE 与 Git 仓库快照，且 workspace 文件工具保持 always-on；这是作用域隔离缺陷而非单纯文案问题，已入 backlog 待评估 → ../product/backlog.md
+
+[2026-09-16 21:20] PLAN/BUILD 用户确认实现对话上下文用量计 MVP：追加 `feat-chat-context-usage-meter` 至当前 Sprint；范围=窗口配置、sidecar usage 事件、输入区电池条/持久化，token 预算压缩保护（Slice D）后置 → ../../docs/design/2026-09-16-chat-context-usage-meter.md
+
+[2026-09-16 21:11] DECISION 对话上下文用量计采用 sidecar 混合计量：Provider usage 精确值优先、完整 prompt/tool schema 估算兜底；窗口按本地有效值/Profile/Provider/内置表解析；输入区右下显示电池条，累计仅进悬浮详情；分窗口配置、计量事件、UI、token 压缩保护四切片，已设计未排期 → ../../docs/design/2026-09-16-chat-context-usage-meter.md
+
+[2026-09-16 17:54] FIX 标题栏/状态栏假指标改为真实遥测：延迟=sidecar `/health` 往返；CPU=sidecar 进程占用；内存=Host+Sidecar RSS；错误数=近期 error 日志条数；编码=当前文件探测否则 UTF-8。Rust 5+1 passed，前端 172 passed、tsc 通过
+
+
+[2026-09-16 17:45] FIX 精简标题栏/状态栏：去掉假的延迟、sidecar 占用、内存、编码与 EVO_CORE 文案；模型名、分支、对话运行态、自主状态改为图标 + 短标签。前端 171 passed、tsc 通过 → 无独立 session 文档
+
+
+[2026-09-16 16:55] VERIFY 记录待修 Bug：连接中断（HMR 重载/网络/切页）时前端 `consumeRunStream` 未收到终止事件也 finalize + clearPendingRun，误置 IDLE 并清掉待重连记录；sidecar 侧 run 仍在跑 → 再发送被 `conversation_busy` 拒绝（实测 HMR 重载，对照 `runs.db` run 仍流式产出）。修复方向：仅终止事件/用户停止才 finalize，断连保留 pending 并对齐 `/chat/runs`；busy 改瞬时提示不落历史。已入 backlog 待评估，关联 `feat-opt-context-verify` → ../product/backlog.md
+
+[2026-09-16 16:50] DONE 开发日志运行摘要降噪（`feat-opt-devlog-run-summary-noise`）：①兜底 run_summary 仅异常运行写入（失败/有 error 事件），正常 completed 不访问 host；②开发日志默认视图「主要记录」排除 run_summary，all 保持字面全部；Rust load_dev_log 加 exclude_kind 并三处入口透传。验证：Rust 97 passed、sidecar 22 passed、前端 169 passed、tsc 通过、vite build EXIT 0 → sessions/2026-09-16-1650.md
+
+[2026-09-16 16:35] FIX 优化对话流式渲染：连续 token/thought 以 50ms 窗口合并，工具/授权/终止边界立即 flush；memo 隔离历史消息，Markdown 消除同内容二次解析；200 chunk 回归仅 ≤3 次助手消息更新，UI 166 passed、生产构建通过（`984bc33`）
+
+[2026-09-16 16:29] VERIFY 定位对话输出整页卡顿：最新运行 803 个 thought 小块平均 14.2ms 到达，前端逐事件 setMessages 导致 AgentPanel/全部消息重渲染 + 自动滚动布局；token 路径还会反复全量 Markdown/高亮。根因是缺少客户端帧级批处理与渲染隔离，非 sidecar 慢或重连重复消费；待修项已入 backlog
+
+[2026-09-16 15:45] DONE 开发日志 UI + 增量 1 收口：新增项目页 DevLogTab（类型/关键词筛选 + keyset 翻页 + 引用跳转）；任务卡 open/submitted/verified 徽标与「未覆盖验收项」对照；补 16 项前端单测（162 passed）、tsc 与生产构建通过、Rust 96 passed、sidecar 20 passed；八项 feat-proc-* 全部 passes=true → sessions/2026-09-16-1545.md
+
+[2026-09-16 15:40] DONE 完成优先优化三项：①运行抖动/重复渲染（客户端 seq 去重 + 重连重置 + activeRuns/幂等锁；chatRunClient 9 通过）；②跨回合工具历史进上下文（有界 tool_trace 回传 + 运行时回放文本块，UI/sidecar 测试通过）；③规则/仓库按会话只全量注入一次（session_cache + stub，事件仅在首轮/变化广播，6 测试通过）。三项 passes=true；收口 `feat-opt-context-verify` 待真实应用冒烟。UI 149 passed/2 failed（既有 locale）、sidecar 684 passed/7 failed（既有 z3+user_memory） → sessions/2026-09-16-1540.md
+
+[2026-09-16 14:49] PLAN 把「优先优化」三项插入当前 Sprint（`feat-opt-*`，优先级高于剩余 `feat-proc-*`）：①`feat-opt-chat-run-no-duplication` 修复运行抖动/重复渲染（先做）；②`feat-opt-tool-history-context`；③`feat-opt-session-context-once`；④`feat-opt-context-verify` 收口。更新 `features.json`（+4 项）与 `current-sprint.md`（阶段/完成标准/优先顺序），backlog 待评估条目标注已排期 → spec `current-sprint.md`
+
+[2026-09-16 14:49] VERIFY 定位"运行输出抖动/重复"根因在 UI 侧而非模型/侧车：抽查事件账本 `<数据根>/trilobite-chat/runs.db` 的 token/thought 事件干净无重复，而截图中乱码（NoNoNo/comLogTab…）不存在于账本；触发链=AgentPanel 挂载 `restoreChatRuns` 在 Vite HMR/重挂时再次执行 + `reconnectChatRun` 以 `after_seq=0` 重放且不清空消息 + `consumeRunStream` 不按 seq 去重 + 旧 consume 未 abort（activeRuns 被覆盖）→ 双消费者并发/重放。据此在 backlog 插入「优先优化（Next）」P0 清单（抖动修复 / 跨回合工具历史 / 规则按会话注入） → ../product/backlog.md
+
+[2026-09-16 14:49] DECISION 重定定位：长程智能体跨回合必须携带工具调用轨迹与结果，取代 2026-09-10「不回传 toolCalls/blocks」旧决策（InkNote 轻量问答遗留）；诊断确认同回合内正常、跨回合被前端 toSidecarChatHistory 剥离导致重复读取（如 .harness）与证据链断裂；设计要求有界化（近 N 回合原文 + 更早摘要）、压缩器感知 tool 消息、配对完整、大产物落 artifact；Proposed，实现未排期 → decisions/2026-09-16-tool-history-in-context.md
+
+[2026-09-16 14:30] DONE 完成合约字段 + 运行时验证门控：修复 evidence_refs 类型不一致（Vec<String> vs EvidenceRef 对象导致读取恒空）；接线 verifier 侧路径（ACTOR_VERIFIER 此前定义未用、verified 不可达）；门控拒绝写 rejected 开发日志；新增 6 项 Rust 单测（96 passed），条目5/6 passes=true → sessions/2026-09-16-1430.md
+
 [2026-09-16 12:40] FIX 支持未绑定项目对话原地绑定项目且不跳转；已绑定项目对话锁定选择器（只读禁用+Lock图标），禁止改绑与解绑；前端 147 项测试与生产构建通过
 
 [2026-09-16 12:24] FIX 修复左侧会话历史在切换对话时顺序跳变：preferProjectId 仅在项目页导航（navigationProjectId）时生效，日常切换会话保持稳定的更新时间倒序；补充单元测试，前端 143 项测试与生产构建通过
@@ -246,3 +292,6 @@
 [2026-09-05 22:28] FIX 修复项目级 Codex/HarnessKit 接线：标准配置文件名、Hook schema、脚本路径、环境注入及 AGENTS 兜底协议
 
 [初始化日期] DECISION 项目 harness 初始化，建立 Session 协议框架 → decisions/init.md
+[2026-09-16 21:45] DONE 对话上下文用量计 MVP → sessions/2026-09-16-2145.md
+[2026-09-16 22:00] DONE Qwen 上下文窗口自动解析 → sessions/2026-09-16-2200.md
+[2026-09-16 22:08] FIX 上下文用量条以电池图标替换 CTX 文本

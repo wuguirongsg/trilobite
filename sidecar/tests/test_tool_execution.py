@@ -9,6 +9,11 @@ def test_classifies_explicit_tool_failures_and_denials() -> None:
     assert classify_tool_result("curl_fetch", "用户拒绝了执行授权，该操作已取消。") == "denied"
 
 
+def test_refused_destructive_write_is_not_a_success() -> None:
+    refusal = "拒绝写入：新内容为空，会清空原文件（3593 字符）。若确需清空，请传 force=true。"
+    assert classify_tool_result("edit_file", refusal) == "error"
+
+
 def test_deep_analysis_partial_is_preserved() -> None:
     status = classify_tool_result(
         "run_deep_analysis",

@@ -418,6 +418,54 @@ def update_assigned_task_status(
     )
 
 
+def list_dev_log(
+    project_id: str,
+    session_id: str,
+    *,
+    kind: str | None = None,
+    query: str | None = None,
+    limit: int = 50,
+    before: str | None = None,
+) -> list[dict[str, Any]]:
+    from urllib.parse import quote, urlencode
+
+    params: dict[str, str] = {"session_id": session_id, "limit": str(limit)}
+    if kind:
+        params["type"] = kind
+    if query:
+        params["query"] = query
+    if before:
+        params["before"] = before
+    return _get(
+        f"/projects/{quote(project_id, safe='')}/dev-log?{urlencode(params)}"
+    )
+
+
+def append_dev_log(
+    project_id: str,
+    session_id: str,
+    *,
+    kind: str,
+    summary: str,
+    detail: str = "",
+    refs: list[str] | None = None,
+    run_id: str | None = None,
+) -> dict[str, Any]:
+    from urllib.parse import quote
+
+    return _post(
+        f"/projects/{quote(project_id, safe='')}/dev-log",
+        {
+            "sessionId": session_id,
+            "type": kind,
+            "summary": summary,
+            "detail": detail,
+            "refs": refs or [],
+            "runId": run_id,
+        },
+    )
+
+
 def list_databases() -> list[dict[str, Any]]:
     data = _get("/databases")
     if not isinstance(data, list):

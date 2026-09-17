@@ -2,9 +2,9 @@
 
 > 由 HARNESS_SETUP 初始化时填写。阶段切换时人工更新。
 
-**阶段**：项目开发过程模型 · 增量 1（开发日志 + 完成合约门控）
-**目标**：为项目开发补上可追溯的"留痕"与不可自欺的"完成合约"——引入 append-only 开发日志（决策/约束/运行摘要/拒收/里程碑）与运行纪律（brief + 运行时兜底 run_summary）；为任务/需求引入完成合约字段（证据类型、只前进的完成状态、证据引用）并由**不可进化的运行时门控**保证执行者永不置 verified、程序化证据必须新鲜且退出码为真。
-**完成标准**：features.json 中本阶段 8 项 `feat-proc-*` 全部 passes = true（feat-proc-completion-verify 收口）
+**阶段**：项目开发过程模型 · 增量 1（开发日志 + 完成合约门控）+ 优先优化（运行抖动 / 跨回合工具历史 / 会话上下文只注入一次）+ 对话上下文用量计 MVP
+**目标**：为项目开发补上可追溯的"留痕"与不可自欺的"完成合约"——引入 append-only 开发日志（决策/约束/运行摘要/拒收/里程碑）与运行纪律（brief + 运行时兜底 run_summary）；为任务/需求引入完成合约字段（证据类型、只前进的完成状态、证据引用）并由**不可进化的运行时门控**保证执行者永不置 verified、程序化证据必须新鲜且退出码为真；并在 Agent 输入区显示由 sidecar 统计的模型上下文用量。
+**完成标准**：features.json 中本阶段 8 项 `feat-proc-*` 全部 passes = true（feat-proc-completion-verify 收口），4 项 `feat-opt-*` 全部 passes = true（feat-opt-context-verify 收口），`feat-chat-context-usage-meter` passes = true，以及 3 项 `feat-process-*`（A/B 指导层）全部 passes = true（feat-process-guidance-verify 收口）。
 **默认 Session 阶段**：BUILD
 **当前版本**：v0.1.0（Runtime Foundation + Note 域退场，见 `docs/releases/v0.1.0.md`）
 **规格/决策**：
@@ -16,6 +16,20 @@
 - 完成合约：`feat-proc-completion-fields`、`feat-proc-verifier-gate`
 - 界面：`feat-proc-dev-log-ui`
 - 收口：`feat-proc-completion-verify`
+**过程指导层（A/B，2026-09-17 追加）**：
+- 设计：`docs/design/2026-09-17-process-guidance-and-discipline.md`（C/D 已实现，本组只补 A/B）
+- 指导提示词：`feat-process-guidance-prompt`（七阶段步骤规则 + 当前阶段注入 + `process_guidance_loaded`）
+- 手册技能：`feat-process-skill`（**单一** `sidecar/skills/project-process/SKILL.md`，项目运行优先加载）
+- 收口：`feat-process-guidance-verify`（行为验收；纯提示词+技能，无 DB/Host 改动）
+**优先优化（插入本 Sprint，先做 · 2026-09-16）**：
+- **顺序**：先 `feat-opt-chat-run-no-duplication`（用户可见的运行抖动/重复渲染，P0），再 `feat-opt-tool-history-context` 与 `feat-opt-session-context-once`（可合并为「会话上下文装配」增量），最后 `feat-opt-context-verify` 收口。
+- **附加（2026-09-16 16:50）**：`feat-opt-devlog-run-summary-noise` 开发日志运行摘要降噪——兜底 run_summary 仅异常运行写入（失败 / 有 error 事件）；开发日志默认视图「主要记录」隐藏 run_summary，`all` 保持字面全部。已完成 passes=true。
+- 抖动根因（已定位，UI 侧）：`AgentPanel` 挂载 `restoreChatRuns` 在 HMR/重挂时重复执行 + `reconnectChatRun` 以 `after_seq=0` 重放且不清空消息 + `consumeRunStream` 不按 seq 去重 + 旧消费者未 abort。证据：`runs.db` 事件账本干净无重复。
+- 决策依据：`decisions/2026-09-16-tool-history-in-context.md`。
+- 详细背景与验收见 backlog「优先优化（Next）」区。
+**对话上下文用量计 MVP（用户确认 · 2026-09-16）**：
+- 条目：`feat-chat-context-usage-meter`；范围为设计文档 Slice A–C（窗口配置、计量事件、UI/持久化），不含 Slice D token 预算压缩保护。
+- 规格：`docs/design/2026-09-16-chat-context-usage-meter.md`。
 **分支**：`feat/proc-model`
 **本增量边界（已裁决）**：
 - 门控 v1 仅做 **programmatic 机械档 + 执行者不可自评**；语义档（独立验证运行）推到**增量 2**。

@@ -6,7 +6,8 @@ use tauri::{AppHandle, Emitter, State};
 use uuid::Uuid;
 
 use crate::commands::projects::{
-    load_project, load_tasks, now_iso, open_projects_db, touch_project,
+    apply_task_completion, is_valid_completion, load_project, load_tasks, now_iso,
+    open_projects_db, touch_project, EvidenceRef, ACTOR_EXECUTOR, ACTOR_VERIFIER,
 };
 use crate::state::AppState;
 
@@ -57,6 +58,12 @@ pub struct UpdateAssignedTaskStatusInput {
     #[serde(default)]
     pub reason: String,
     pub plan_run_id: Option<String>,
+    /// 可选：本次同时推进完成合约（open/submitted/verified）。
+    /// 若提供，将经由 completion 门控校验；执行者不能置 verified。
+    #[serde(default)]
+    pub completion: Option<String>,
+    #[serde(default)]
+    pub evidence: Vec<crate::commands::projects::EvidenceRef>,
 }
 
 fn current_vault_id(state: &AppState) -> Result<String, String> {
@@ -308,6 +315,24 @@ pub(crate) fn update_assigned_task_status(
         params![next, now, task_id, project_id],
     )
     .map_err(|e| e.to_string())?;
+
+    // 完成合约门控（条目5/6）：执行者角色恒为 executor，无法置 verified。
+    let mut completion_result: Option<String> = None;
+    if let Some(target) = input.completion.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if !is_valid_completion(target) {
+            return Err(format!("invalid_completion: {target}"));
+        }
+        let applied = apply_task_completion(
+            &conn,
+            project_id,
+            task_id,
+            target,
+            ACTOR_EXECUTOR,
+            &input.evidence,
+        )?;
+        completion_result = Some(applied);
+    }
+
     touch_project(&conn, project_id)?;
 
     // Agent 完成进 need_review 后保留 grant，直到用户接受或撤销
@@ -317,14 +342,21 @@ pub(crate) fn update_assigned_task_status(
         "previousStatus": task.status,
         "reason": input.reason,
         "grantId": grant.id,
+        "completion": completion_result,
         "updatedAt": now,
     }))
 }
 
+/// 独立验证者接受任务评审（条目6 verifier 侧路径）。
+///
+/// 这是**唯一**能把 completion 推进到 `verified` 的入口：调用者是独立的验证方
+/// （用户 / 验证会话），与执行者会话不同，故以 `ACTOR_VERIFIER` 身份行使门控。
+/// 执行者会话只能提交到 `submitted`（见 `update_assigned_task_status`）。
 pub(crate) fn accept_task_review(
     state: &AppState,
     project_id: &str,
     task_id: &str,
+    evidence: &[EvidenceRef],
 ) -> Result<String, String> {
     let conn = open_projects_db(state)?;
     ensure_writable(&conn, project_id)?;
@@ -335,6 +367,16 @@ pub(crate) fn accept_task_review(
     if task.status != "need_review" {
         return Err(format!("task_not_in_review: {}", task.status));
     }
+    // 先行使完成合约门控：programmatic 档要求新鲜且退出码为 0 的证据。
+    // 门控不通过则整个评审被拒、任务状态不变，避免"状态已 done 但未验证"的自欺。
+    apply_task_completion(
+        &conn,
+        project_id,
+        task_id,
+        "verified",
+        ACTOR_VERIFIER,
+        evidence,
+    )?;
     conn.execute(
         "UPDATE tasks SET status='done', updated_at=?1 WHERE id=?2 AND project_id=?3",
         params![now_iso(), task_id, project_id],
@@ -363,14 +405,17 @@ pub fn assign_project_task_to_agent(
     Ok(result)
 }
 
+/// 独立验证者接受评审。`evidence` 可选；programmatic 档任务必须随附新鲜证据。
 #[tauri::command]
 pub fn accept_project_task_review(
     app: AppHandle,
     project_id: String,
     task_id: String,
+    evidence: Option<Vec<crate::commands::projects::EvidenceRef>>,
     state: State<'_, AppState>,
 ) -> Result<String, String> {
-    let status = accept_task_review(&state, &project_id, &task_id)?;
+    let evidence = evidence.unwrap_or_default();
+    let status = accept_task_review(&state, &project_id, &task_id, &evidence)?;
     let _ = app.emit("tlb:projects-changed", ());
     Ok(status)
 }

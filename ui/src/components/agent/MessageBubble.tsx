@@ -1,5 +1,5 @@
 import { Brain, Check, CheckCircle2, ChevronDown, ChevronUp, Copy, FileText, GitBranch, Globe } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { memo, useEffect, useState, type ReactNode } from "react";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { useLocale, useT } from "../../i18n";
 import { useFileStore } from "../../stores/fileStore";
@@ -376,7 +376,7 @@ function renderTimelineBlocks(
   return nodes;
 }
 
-export function MessageBubble({ msg }: { msg: Message }) {
+export const MessageBubble = memo(function MessageBubble({ msg }: { msg: Message }) {
   const isUser = msg.role === "user";
   const isPlan = msg.role === "plan";
   const hasTools = !isUser && !isPlan && msg.toolCalls && msg.toolCalls.length > 0;
@@ -575,4 +575,4 @@ export function MessageBubble({ msg }: { msg: Message }) {
       <MessageMetaBar msg={msg} align={isUser ? "end" : "start"} />
     </div>
   );
-}
+});

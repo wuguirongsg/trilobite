@@ -10,10 +10,10 @@ import type { ToolCall } from "./types";
 
 export function ToolCallBlock({ tc }: { tc: ToolCall }) {
   const t = useT();
-  const [expanded, setExpanded] = useState(tc.status === "running");
+  const [expanded, setExpanded] = useState(tc.status !== "done");
 
   useEffect(() => {
-    if (tc.status === "running") setExpanded(true);
+    if (tc.status === "running" || tc.status === "error") setExpanded(true);
     if (tc.status === "done") {
       const t = setTimeout(() => setExpanded(false), 800);
       return () => clearTimeout(t);
@@ -21,12 +21,18 @@ export function ToolCallBlock({ tc }: { tc: ToolCall }) {
   }, [tc.status]);
 
   const Icon = TOOL_ICONS[tc.name] ?? Bot;
+  const isError = tc.status === "error";
   const isDone = tc.status === "done";
   const actionKey = TOOL_ACTION_KEYS[tc.name];
   const action = actionKey ? t(actionKey) : tc.name;
-  const description = t(isDone ? "agent.tools.completed_description" : "agent.tools.running_description", {
-    action,
-  });
+  const description = t(
+    isError
+      ? "agent.tools.failed_description"
+      : isDone
+        ? "agent.tools.completed_description"
+        : "agent.tools.running_description",
+    { action },
+  );
 
   return (
     <div className="rounded-lg border border-outline-variant/40 bg-surface text-xs overflow-hidden font-mono shadow-sm hover:border-secondary/50 transition">
@@ -35,12 +41,16 @@ export function ToolCallBlock({ tc }: { tc: ToolCall }) {
         title={tc.name}
         className="w-full flex items-center gap-2 p-2 hover:bg-surface-container transition-colors text-left"
       >
-        <Icon size={13} className="text-secondary flex-shrink-0" />
+        <Icon size={13} className={`flex-shrink-0 ${isError ? "text-error" : "text-secondary"}`} />
         <span className="text-[11px] text-on-surface-variant/60 shrink-0 font-semibold">{tc.name}</span>
         <span className="flex-1 text-[11px] text-on-surface truncate font-sans">{description}</span>
-        {isDone ? (
+        {isError ? (
+          <span className="flex items-center space-x-1 text-error text-[10px] bg-error/10 px-1.5 py-0.5 rounded border border-error/30 font-medium">
+            <span>{t("agent.tools.failed")}</span>
+          </span>
+        ) : isDone ? (
           <span className="flex items-center space-x-1 text-primary text-[10px] bg-primary/10 px-1.5 py-0.5 rounded border border-primary/30 font-medium">
-            <span>已完成</span>
+            <span>{t("agent.tools.done")}</span>
           </span>
         ) : (
           <AnimatedEllipsis />
@@ -81,10 +91,11 @@ export function ToolCallBlock({ tc }: { tc: ToolCall }) {
 
 export function ToolCallGroup({ tools, streaming }: { tools: ToolCall[]; streaming?: boolean }) {
   const anyRunning = tools.some((tool) => tool.status === "running");
-  const [open, setOpen] = useState(anyRunning || Boolean(streaming));
+  const anyError = tools.some((tool) => tool.status === "error");
+  const [open, setOpen] = useState(anyRunning || anyError || Boolean(streaming));
 
   useEffect(() => {
-    if (anyRunning) {
+    if (anyRunning || anyError) {
       setOpen(true);
       return;
     }
@@ -92,7 +103,7 @@ export function ToolCallGroup({ tools, streaming }: { tools: ToolCall[]; streami
       const timeout = setTimeout(() => setOpen(false), 800);
       return () => clearTimeout(timeout);
     }
-  }, [anyRunning, streaming]);
+  }, [anyRunning, anyError, streaming]);
 
   const summary = summarizeToolCalls(tools);
 

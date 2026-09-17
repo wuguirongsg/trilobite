@@ -52,6 +52,7 @@ describe("toSidecarChatHistory", () => {
         deep_analysis: [],
         mentions: [],
         attachments: [],
+        tool_trace: [],
       },
       {
         role: "assistant",
@@ -60,6 +61,7 @@ describe("toSidecarChatHistory", () => {
         deep_analysis: [],
         mentions: [],
         attachments: [],
+        tool_trace: [],
       },
     ]);
   });
@@ -120,14 +122,17 @@ describe("toSidecarChatHistory", () => {
     expect(JSON.stringify(history)).not.toContain("内部模型过程");
   });
 
-  it("does not send blocks or toolCalls to the sidecar", () => {
+  it("sends a bounded tool trace and still drops blocks", () => {
     const messages: Message[] = [
       { role: "user", content: "开始" },
       {
         role: "assistant",
         content: "请确认",
         thought: "先建计划",
-        toolCalls: [{ name: "create_plan", input: {}, output: "{}", status: "done" }],
+        toolCalls: [
+          { name: "create_plan", input: {}, output: "{}", status: "done" },
+          { name: "read_file", input: { path: "a.md" }, output: "running", status: "running" },
+        ],
         blocks: [
           { type: "thought", text: "先建计划" },
           { type: "text", text: "请确认" },
@@ -136,8 +141,27 @@ describe("toSidecarChatHistory", () => {
     ];
     const history = toSidecarChatHistory(messages);
     expect(history[1]).not.toHaveProperty("blocks");
-    expect(history[1]).not.toHaveProperty("toolCalls");
+    expect(history[1].tool_trace).toEqual([
+      { name: "create_plan", input: {}, output: "{}", status: "done" },
+    ]);
     expect(history[1].content).toBe("请确认");
-    expect(history[1].thought).toBe("先建计划");
+  });
+
+  it("keeps recent tool outputs and drops old ones beyond the recent window", () => {
+    const messages: Message[] = [{ role: "user", content: "start" }];
+    for (let turn = 0; turn < 6; turn += 1) {
+      messages.push({
+        role: "assistant",
+        content: `turn ${turn}`,
+        toolCalls: [
+          { name: "read_file", input: { path: `f${turn}` }, output: `out-${turn}`, status: "done" },
+        ],
+      });
+    }
+    const history = toSidecarChatHistory(messages);
+    const traces = history.slice(1).map((message) => message.tool_trace[0]);
+    expect(traces[0].output).toBe("");
+    expect(traces[5].output).toBe("out-5");
+    expect(traces[5].name).toBe("read_file");
   });
 });

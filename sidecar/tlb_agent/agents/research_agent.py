@@ -4,6 +4,7 @@ SSE 事件格式：
   {"type": "token",      "content": "..."}        流式文本 token
   {"type": "tool_start", "name": "...", "input": {...}}  工具调用开始
   {"type": "tool_end",   "name": "...", "output": "..."} 工具执行结果
+  {"type": "evolution_state", "active": true, "phase": "modifying|validating|promoting"}
   {"type": "done"}                                 流结束
   {"type": "error",      "message": "..."}         错误
 """
@@ -40,14 +41,25 @@ from tlb_agent.core.inference import (
     ResolvedInference,
     resolve_inference_options,
 )
+from tlb_agent.core.context_usage import ContextUsageTracker, resolve_context_window
+from tlb_agent.core.evolution_lifecycle import EvolutionLifecycle, is_self_source_workspace
 from tlb_agent.core.models import ChatMessage, ChatRequest, ChatTitleRequest
 from tlb_agent.core.settings import AgentSettings
 from tlb_agent.context.project_instructions import (
     format_instruction_section,
+    format_instruction_stub,
     instruction_event,
     resolve_instruction_bundle,
 )
-from tlb_agent.context.repo_probe import format_repo_section, probe_repo, repo_event
+from tlb_agent.context.repo_probe import (
+    format_repo_section,
+    format_repo_state,
+    probe_repo,
+    repo_context_identity,
+    repo_event,
+)
+from tlb_agent.context.process_guidance import build_process_section, process_event
+from tlb_agent.context import session_cache
 from tlb_agent.memory.tool_execution import ToolExecutionLedger
 from tlb_agent.skills_loader import (
     load_enabled_skill_prompts,
@@ -91,14 +103,16 @@ _CORE_SYSTEM_PROMPT = """\
 3. **真实执行**：只有工具成功返回后才能声称完成了读取、写入、运行或外部操作。失败、权限拒绝或结果不完整时如实说明。
 4. **副作用克制**：只有用户目标明确需要时才写入文件、修改项目或执行外部动作。优先局部、可恢复的修改，并遵守工具授权边界。
 5. **有效使用工具**：简单问题直接回答。需要证据或实际操作时选择最贴近目标的工具，检查返回结果；允许为获得新信息调整查询或参数，不重复没有信息增益的调用。
-6. **上下文与记忆**：系统消息中的用户记忆、运行经验、项目上下文和能力约束都必须遵守；用户明确要求长期记住信息时使用 remember，需要跨对话信息时使用 recall。
+6. **改文件用编辑工具**：修改工作区文件必须优先使用 write_file / edit_file（后者默认 mode=str_replace，配 old_str/new_str 做局部替换）。禁止用 shell 的 sed -i、heredoc、cat >、tee 等方式改工作区文本；shell_exec 只用于运行测试/构建/检查等命令。仅当编辑工具确实无法表达（如二进制、批量重命名、数据根等 vault 外路径）时才用 shell，并说明原因。
+7. **上下文与记忆**：系统消息中的用户记忆、运行经验、项目上下文和能力约束都必须遵守；用户明确要求长期记住信息时使用 remember，需要跨对话信息时使用 recall。
 """
 
 _REFERENCE_CONTEXT_POLICY = """\
 ## 引用与文件协议
 
 - 若系统消息含【引用笔记正文已加载】，正文已经在上下文中，直接使用，不得再次调用 list_dir/read_file，也不再搜索或读取同一文件。
-- 若含【引用笔记过长已截取】，使用 read_file(path, offset, limit) 分段续读，并依据 has_more/next_offset 判断是否完整；未读完不得声称已读全文。
+- 若含【引用笔记过长已截取】，使用 read_file(path, offset, limit) 分段续读，并依据 has_more/next_line 判断是否完整；未读完不得声称已读全文。
+- read_file 默认按行分页：offset 为 1 基起始行号（0 或 1 均表示文件头），limit 为行数，meta 里的 lines="起-止/总行数"、next_line 为续读行；`truncated_by_chars=true` 表示单次内容触达字符预算、已在该处截断（继续读该行仍会得到余下内容）。需要字符偏移时显式传 unit="char"。
 - 若含【引用笔记读取失败】，明确告知用户，不得假装看过内容。
 - 工作区文件使用相对路径和 read_file；外部附件使用系统消息指定的文档读取工具；查看或分析图片（.png/.jpg/.webp 等）使用 read_image；查看或分析当前屏幕使用 inspect_screen。需要结构时可用 outline_only=true。
 - 需要表达流程、分层、时序或结构关系时，用 mermaid 代码围栏画图，不要用 ASCII 框图。节点文字过长时用 <br/> 换行。
@@ -109,7 +123,7 @@ _FULL_TIER_POLICY = """\
 
 - 按证据所在位置路由：已提供的正文直接使用；明确的工作区问题使用 list_dir/search_files/read_file；需要结合当下事态时先看已注入观察或 consult_world，不够再用合适的网络或专项搜索；不需要外部证据的解释直接回答。不要默认先搜索工作区。
 - 查找具体路径时优先 list_dir 或 search_files，不用语义检索替代明确路径查找。研究检索可以逐步细化，但每次调用都应验证新的问题或补足证据缺口。
-- 新建文件使用 write_file；局部修改优先 edit_file(mode=str_replace|insert|append)。修改前先读取相关内容，长文件按段读取和定位；不要用 shell 修改工作区文本。
+- 新建文件使用 write_file；局部修改优先 edit_file（默认 mode=str_replace，配 old_str/new_str；其余 mode=insert/append/replace）。修改前先读取相关内容，长文件按行分段读取和定位（offset 为 1 基行号）。**禁止用 shell（sed -i / heredoc / cat > / tee）修改工作区文件**；shell_exec 只用于运行命令。仅当编辑工具无法表达时才用 shell 并说明原因；数据根等 vault 之外路径的写入本就必须走 shell，这是预期行为。
 - 目标清楚且确实需要跨多个步骤、跨时间推进时，可调用 create_plan 创建 3–8 个有产出的步骤。创建后必须停止，等待用户确认；同一轮禁止 start_plan 或 mark_step_complete。用户批准后再 start_plan，按步骤使用工具，每步 mark_step_complete。修改计划用 update_plan：只改不批则再次等待；边改边批可紧接着 start_plan。取消用 cancel_plan。已是 running 的计划直接继续，不必再批准。步骤的真实产出用 write_file 或 edit_file，不要声称保存为笔记。简单任务直接完成，已有计划先 list_conversation_plans 再推进。若已注入【当前对话计划】，必须原样使用其中的完整 plan_id，禁止截断。
 - 系统会按请求注入已加载技能、技能目录、工具包与插件指引。命中未加载的专门能力时先 load_skill 或 load_tool_pack；具体方法以注入的指引和当前绑定工具 schema 为准。
 """
@@ -123,7 +137,7 @@ _SYSTEM_PROMPT = "\n\n".join(
 )
 
 
-_MAX_TOOL_ROUNDS = 24
+_MAX_TOOL_ROUNDS = 100
 _MAX_HISTORY_MSGS = 40  # 超过此条数时压缩中间历史
 _KEEP_RECENT = 8        # 压缩后保留最近 N 条完整消息
 _MAX_HISTORY_CHARS = 120_000  # 字符数阈值（≈60k tokens）
@@ -138,11 +152,14 @@ _TINY_MAX_TOOL_ROUNDS = 2
 _LIGHT_MAX_TOOL_ROUNDS = 3
 _MIN_TOOL_ROUNDS = 5
 _MAX_TOOL_ROUNDS_CAP = 100
-PLAN_EXECUTION_MAX_TOOL_ROUNDS = 100
 
 
 def _full_max_tool_rounds() -> int:
-    """full 档上限：读配置，clamp 到 5..100，缺省 24。"""
+    """full 档单轮工具轮次：读配置，clamp 到 5..100，缺省 100。
+
+    不再按「是否有运行中的计划」区分轮次——full 档统一走这个上限，
+    避免开发类长任务必须先进入计划模式才能拿到足够轮次。
+    """
     try:
         raw = int(AgentSettings().tlb_max_tool_rounds)
     except Exception:
@@ -150,26 +167,50 @@ def _full_max_tool_rounds() -> int:
     return max(_MIN_TOOL_ROUNDS, min(_MAX_TOOL_ROUNDS_CAP, raw))
 
 
-def _chat_max_tool_rounds(conversation_id: str) -> int:
-    """有 running 计划时放宽到 100 轮，避免多步骤计划执行中途被截断。"""
-    from tlb_agent.plans.storage import PlanStore
+# 模型会在【一次工具都没调】的情况下自称"到达工具调用上限"——那是它复读历史里
+# 自己的收尾文本，不是运行时判定。命中这些标记且本轮零工具执行时判为虚假自述。
+# 刻意只匹配"自称受限"的措辞，避免把「工具调用上限默认是 100」这类正常回答误判。
+_TOOL_LIMIT_CLAIM_MARKERS = (
+    "到达工具调用上限",
+    "达到工具调用上限",
+    "已到工具调用上限",
+    "已达工具调用上限",
+    "到达了工具调用上限",
+    "工具调用次数已达",
+    "工具调用次数已经",
+    "无法调用工具",
+    "不能调用工具",
+    "无法再调用工具",
+    "无法调用任何工具",
+    "工具预算已用尽",
+    "工具预算耗尽",
+)
+_MAX_FALSE_LIMIT_RETRIES = 2
 
-    if conversation_id and PlanStore.get().has_running_plan(conversation_id):
-        return PLAN_EXECUTION_MAX_TOOL_ROUNDS
-    return _full_max_tool_rounds()
+
+def _claims_tool_limit(text: str) -> bool:
+    """文本是否在声称"到达工具调用上限"。仅用作文本信号，不代表运行时真的截断。"""
+    t = text or ""
+    return any(marker in t for marker in _TOOL_LIMIT_CLAIM_MARKERS)
 
 
-def _raise_rounds_after_start_plan(max_rounds: int, tool_name: str, output: str) -> int:
-    """start_plan 成功后放宽本轮 max_rounds，避免计划执行中途被截断。"""
-    if tool_name != "start_plan":
-        return max_rounds
-    try:
-        payload = json.loads(output)
-    except Exception:
-        return max_rounds
-    if payload.get("ok"):
-        return max(max_rounds, PLAN_EXECUTION_MAX_TOOL_ROUNDS)
-    return max_rounds
+# 用于判断"上一轮是否被预算截断"——比 _claims_tool_limit 略宽，因为截断后模型
+# 的措辞很多样；这里误判的代价只是多一句"本轮预算已重置"的提醒，风险很低。
+_TRUNCATION_MARKERS = _TOOL_LIMIT_CLAIM_MARKERS + (
+    "工具调用预算",
+    "预算已用尽",
+    "预算耗尽",
+    "本轮预算",
+)
+
+
+def _previous_turn_truncated(history: list) -> bool:
+    """上一轮助手输出是否在声称被工具预算截断（用于新一轮开头主动解除复读锁定）。"""
+    for m in reversed(history or []):
+        if getattr(m, "role", "") == "assistant":
+            text = getattr(m, "content", "") or ""
+            return any(marker in text for marker in _TRUNCATION_MARKERS)
+    return False
 
 
 def _collect_mention_statuses(req: ChatRequest) -> list[dict[str, str]]:
@@ -226,7 +267,7 @@ _TINY_TIER_POLICY = """\
 ## Tiny 档执行策略
 
 - 优先直接回答，只在确有必要时调用一个最相关的工具。
-- 工作区搜索使用 search_files；读取使用 read_file，并检查 has_more/next_offset。
+- 工作区搜索使用 search_files；读取使用 read_file（默认按行分页，offset 为 1 基起始行），并检查 has_more/next_line。
 - 只有用户明确要求创建文件时才使用 write_file。当前档位不提供编辑、Shell、计划或复杂专项能力；不要声称已经执行不可用操作。
 - 工具失败时说明限制，不循环重试。
 """
@@ -244,7 +285,7 @@ _LIGHT_TIER_POLICY = """\
 
 - 按证据所在位置路由：工作区问题使用 list_dir/search_files/read_file；需要结合当下事态时先 consult_world，不够再 web_search；简单解释直接回答。不要默认先搜索工作区。
 - 查询可以在获得新信息时调整，但不要重复同参数、同目标的无进展调用。
-- 新建文件使用 write_file；局部修改优先 edit_file(mode=str_replace|insert|append)。修改前先读取相关内容，长文件分段处理；不要用 shell 修改工作区文本。
+- 新建文件使用 write_file；局部修改优先 edit_file（默认 mode=str_replace，配 old_str/new_str）。修改前先读取相关内容，长文件按行分段处理（offset 为 1 基行号）；**禁止用 shell 修改工作区文件**。
 - 数据处理可使用 python_repl。专项能力只在系统已加载相应工具包时使用，以注入的工具包指引为准。
 """
 
@@ -1281,7 +1322,7 @@ def _load_at_mention_note(path: str) -> tuple[str, str]:
             return "【引用笔记正文已加载】", raw
 
         outline = build_outline(raw)
-        prefix = slice_text(raw, 0, AT_MENTION_FULL_BODY_LIMIT)
+        prefix = slice_text(raw, 0, AT_MENTION_FULL_BODY_LIMIT, unit="char")
         outline_block = format_read_result(
             {
                 "content": "",
@@ -1290,6 +1331,7 @@ def _load_at_mention_note(path: str) -> tuple[str, str]:
                 "total_chars": total,
                 "has_more": True,
                 "truncated": True,
+                "unit": "char",
             },
             outline=outline,
         )
@@ -1420,17 +1462,22 @@ def _build_context_message(req: ChatRequest) -> SystemMessage | None:
             "- 推荐优先调用 get_project_workspace_summary 获取物理工作空间的完整文件形态（代码/写作/数据）、关键配置文件与目录结构；\n"
             "- 若项目总览的目标、形态或阶段为空，或与已核对的工作区事实明显不符，使用 update_project_overview 对齐元数据；不要只凭目录名猜测；\n"
             "- 调用 get_project_map 或 search_project_items 查看敏捷需求池、看板任务、材料与白板概览；\n"
-            "- 动作决策指引：\n"
-            "  1. 若为【代码工程】：使用 search_files/read_file 理解模块源码与配置，运用 edit_file/write_file 编写/修改代码，使用 create_project_tasks 记录任务，完成后更新状态为 review；\n"
-            "  2. 若为【文稿写作】：读取章节大纲与草稿，使用 write_file/edit_file 创作、润色正文，使用 add_project_requirements 规划章节交付；\n"
-            "  3. 若为【数据分析】：读取数据文件（CSV/Excel/Parquet/JSON），分析统计指标与趋势，将结论撰写为工作区 Markdown 报告；\n"
-            "- 任何改动均需保持物理工作空间文件与敏捷任务/需求的闭环推进；不要让用户粘贴已存在于项目或工作空间中的文件内容。\n"
+            "- 动作决策指引（**先判断改动规模，再决定路径**）：\n"
+            "  1. 快修路径（直接做）：单点 bug 修复、文案/样式/字符调整、意图明确且无行为/接口/数据变更 → 直接用 edit_file/write_file 修改（带 expected_hash），改完简述即可；\n"
+            "  2. 正式路径（有实质变更）：新增功能、跨文件、改接口或数据模型、范围有歧义、多步骤、高风险 → 先 discover：用 add_project_requirements 登记需求（带验收标准），再 create_project_tasks 拆分，然后执行；\n"
+            "  3. 改完 → verify：运行相关验证命令，提交“请验收”（**不得自评完成**）；重要决策用 append_dev_log 留痕；\n"
+            "  4. 拿不准规模时，先问一句再动手；\n"
+            "- 不要让用户粘贴已存在于项目或工作空间中的文件内容。\n"
             + "\n".join(scope_lines)
         )
 
     world_section = _world_context_section(last_user.content)
     if world_section:
         sections.append(world_section)
+
+    run_brief = getattr(req, "_run_brief", None)
+    if run_brief:
+        sections.append(run_brief)
 
     if not sections:
         return None
@@ -1447,6 +1494,30 @@ def _chat_history_for_model(messages: list[ChatMessage]) -> list[ChatMessage]:
         if message.role == "user":
             return messages[index:]
     return []
+
+
+def _render_tool_trace(traces: list) -> str:
+    """Render a bounded, runtime-generated replay of prior-turn tool activity.
+
+    Kept as plain text inside the assistant history message so the provider
+    never sees an orphaned tool call (which would break OpenAI-style pairing).
+    """
+    if not traces:
+        return ""
+    lines = ["【历史工具轨迹（运行时回放，非新指令；输出可能被截断）】"]
+    for trace in traces:
+        name = getattr(trace, "name", "") or "tool"
+        args = getattr(trace, "input", None) or {}
+        try:
+            args_text = json.dumps(args, ensure_ascii=False)
+        except (TypeError, ValueError):
+            args_text = "{}"
+        output = str(getattr(trace, "output", "") or "").strip()
+        if output:
+            lines.append(f"- {name}({args_text}) →\n{output}")
+        else:
+            lines.append(f"- {name}({args_text}) →（输出已省略）")
+    return "\n".join(lines)
 
 
 def _assistant_from_history(msg: ChatMessage) -> AIMessage:
@@ -1479,6 +1550,9 @@ def _assistant_from_history(msg: ChatMessage) -> AIMessage:
                 lines.append(f"  未解决问题：{'；'.join(run.unresolved_questions[:20])}")
         history_context = "\n".join(lines)
         content = f"{content}\n\n{history_context}" if content else history_context
+    trace_block = _render_tool_trace(msg.tool_trace)
+    if trace_block:
+        content = f"{content}\n\n{trace_block}" if content else trace_block
     return AIMessage(content=content, additional_kwargs=additional_kwargs)
 
 
@@ -1640,7 +1714,9 @@ async def _astream_message_with_thought(llm, messages):
     if aggregate is None:
         yield {"type": "__message__", "message": AIMessage(content="")}
     else:
-        yield {"type": "__message__", "message": message_chunk_to_message(aggregate)}
+        message = message_chunk_to_message(aggregate)
+        yield {"type": "__usage__", "message": message}
+        yield {"type": "__message__", "message": message}
 
 
 def _total_chars(messages: list) -> int:
@@ -1835,6 +1911,8 @@ async def _astream_filtered_events(llm, messages):
             if before:
                 yield {"type": "token", "content": before}
             _debug_raw_chunk("final_answer", aggregate)
+            if aggregate is not None:
+                yield {"type": "__usage__", "message": message_chunk_to_message(aggregate)}
             return  # 截断：后续 DSML 块全部丢弃
         # 安全刷出，尾部保留 _DSML_HOLD 个字符以捕捉跨 chunk 的标记
         if len(pending) > _DSML_HOLD:
@@ -1847,6 +1925,8 @@ async def _astream_filtered_events(llm, messages):
     pending += visible
     if pending:
         yield {"type": "token", "content": pending}
+    if aggregate is not None:
+        yield {"type": "__usage__", "message": message_chunk_to_message(aggregate)}
 
 
 async def _astream_filtered(llm, messages):
@@ -1985,7 +2065,9 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
     """对话 ReAct 循环，yield SSE 字符串序列。"""
     bind_llm_session(req.session_id)
     tier = _get_model_tier()
-    vault_path = AgentSettings().tlb_vault_path
+    settings = AgentSettings()
+    vault_path = settings.tlb_vault_path
+    self_source_workspace = is_self_source_workspace(settings.tlb_source_root, vault_path)
 
     # 用户最后一条消息文本，供技能/工具包的关键词预加载使用
     user_text = ""
@@ -2036,7 +2118,7 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
     else:
         # tools 将在 request_inference 计算后构建，此处先占位
         tools = None
-        max_rounds = _chat_max_tool_rounds(req.session_id)
+        max_rounds = _full_max_tool_rounds()
         system_prompt = _SYSTEM_PROMPT
         use_compress = True
 
@@ -2056,6 +2138,21 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
             auto_skill_prompts,
             auto_loaded_ids,
         )
+        # 自身源码工作区的安全边界不是可选能力：无论 UI 是否启用、用户措辞是否
+        # 命中关键词，都要在任何潜在写入发生前加载。是否真的进入进化态仍由后续
+        # 工具路径的确定性 lifecycle 判定，避免只读讨论误触发顶部动画。
+        if self_source_workspace and "self-evolution" not in auto_loaded_ids:
+            self_evolution_prompt = load_skill_prompt("self-evolution", vault_path)
+            if self_evolution_prompt:
+                auto_skill_prompts.append(self_evolution_prompt)
+                auto_loaded_ids.add("self-evolution")
+        # 项目绑定对话：过程手册不是可选能力——无论关键词是否命中都加载，
+        # 让 Agent 明确各阶段该做什么（软引导；强制在运行时门控）。
+        if getattr(req, "project_id", None) and "project-process" not in auto_loaded_ids:
+            process_prompt = load_skill_prompt("project-process", vault_path)
+            if process_prompt:
+                auto_skill_prompts.append(process_prompt)
+                auto_loaded_ids.add("project-process")
     skill_state["loaded_ids"] = auto_loaded_ids
 
     # 向前端广播自动预加载的技能
@@ -2093,7 +2190,7 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
         pack_catalog,
     )
 
-    settings = AgentSettings()
+    evolution_lifecycle = EvolutionLifecycle(settings.tlb_source_root, vault_path)
     request_inference = req.inference
     if req.thinking_enabled and request_inference.reasoning_effort == "provider_default":
         request_inference = request_inference.model_copy(
@@ -2141,26 +2238,49 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
         if plans_block:
             system_prompt = system_prompt + "\n\n" + plans_block
         if vault_path:
+            session_id = req.session_id
             try:
                 instruction_bundle = resolve_instruction_bundle(vault_path)
             except Exception:  # noqa: BLE001 - discovery must never break chat
                 instruction_bundle = None
             if instruction_bundle is not None and instruction_bundle.sources:
-                section = format_instruction_section(instruction_bundle)
-                if section:
-                    system_prompt = system_prompt + "\n\n" + section
-                yield _sse(instruction_event(instruction_bundle))
+                instr_fp = session_cache.fingerprint(
+                    *(
+                        f"{source.path}:{source.bytes}:{int(source.truncated)}"
+                        for source in instruction_bundle.sources
+                    ),
+                    instruction_bundle.text,
+                )
+                if session_cache.changed(session_id, "instructions", instr_fp):
+                    section = format_instruction_section(instruction_bundle)
+                    if section:
+                        system_prompt = system_prompt + "\n\n" + section
+                    yield _sse(instruction_event(instruction_bundle))
+                else:
+                    stub = format_instruction_stub(instruction_bundle)
+                    if stub:
+                        system_prompt = system_prompt + "\n\n" + stub
             try:
                 probe = probe_repo(vault_path)
             except Exception:  # noqa: BLE001 - probe must never break chat
                 probe = None
             if probe is not None and (probe.vcs_kind == "git" or probe.manifests):
-                repo_section = format_repo_section(probe)
-                if repo_section:
-                    system_prompt = system_prompt + "\n\n" + repo_section
-                yield _sse(repo_event(probe))
-                if probe.candidate_commands:
-                    system_prompt = system_prompt + "\n\n" + _CODE_VERIFY_GUIDANCE
+                repo_fp = session_cache.fingerprint(*repo_context_identity(probe))
+                if session_cache.changed(session_id, "repo", repo_fp):
+                    repo_section = format_repo_section(probe)
+                    if repo_section:
+                        system_prompt = system_prompt + "\n\n" + repo_section
+                    yield _sse(repo_event(probe))
+                    if probe.candidate_commands:
+                        system_prompt = system_prompt + "\n\n" + _CODE_VERIFY_GUIDANCE
+                else:
+                    state = format_repo_state(probe)
+                    if state:
+                        system_prompt = system_prompt + "\n\n" + state
+        if getattr(req, "project_id", None):
+            phase = getattr(req, "_run_stage", "") or ""
+            system_prompt = system_prompt + "\n\n" + build_process_section(phase)
+            yield _sse(process_event(phase))
 
     mention_statuses = _collect_mention_statuses(req)
     from tlb_agent.memory.experience import AgentExperienceStore
@@ -2177,6 +2297,7 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
     experience_store = AgentExperienceStore(vault_path) if vault_path else None
     completion_retries = 0
     _MAX_COMPLETION_RETRIES = 1
+    false_limit_retries = 0
 
     tool_map = {t.name: t for t in tools}
     llm = get_llm(
@@ -2204,33 +2325,58 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
         else:
             messages.append(_assistant_from_history(msg))
 
+    context_usage = ContextUsageTracker(resolve_context_window(
+        settings.tlb_llm_provider,
+        settings.tlb_llm_model,
+        request_inference.context_window_tokens,
+    ))
+
+    async def _stream_foreground(events, phase: str, call_messages, call_tools=None):
+        """Translate internal stream events and attach an accounting snapshot."""
+        yield _sse(context_usage.begin(phase, call_messages, call_tools))
+        async for event in events:
+            if event["type"] == "__usage__":
+                yield _sse(context_usage.finish(phase, event["message"]))
+            else:
+                yield _sse(event)
+
     if use_compress:
         messages, was_compressed = await _maybe_compress(messages, background_llm)
         if was_compressed:
             yield _sse({"type": "history_compressed"})
 
-    async def _run_tool(tc: dict) -> tuple[dict, str]:
-        """执行单个非授权工具，返回 (tool_call, output)。"""
+    # 上一轮若被预算截断，模型常会复读"到达上限"并停止调用工具。本轮开头主动解除
+    # 这个锁定：明确告知预算已重置、有完整额度，并从断点继续。
+    if _previous_turn_truncated(req.messages):
+        messages.append(HumanMessage(content=(
+            "【系统提示】上一轮因工具调用预算被运行时截断——那不是你的能力上限，"
+            f"也不代表本轮受限。本轮你有完整的 {max_rounds} 次工具调用预算。"
+            "请直接从上次的断点继续执行任务；不要复述“到达上限”，"
+            "也不要要求用户回复任何特定词句。"
+        )))
+
+    async def _run_tool(tc: dict) -> tuple[dict, str, bool]:
+        """执行单个非授权工具，返回 (tool_call, output, ok)。"""
         fn = tool_map.get(tc["name"])
         if fn is None:
             output = f"未知工具: {tc['name']}"
             tool_execution_ledger.record_result(
                 tc["name"], source="parent", output=output
             )
-            return tc, output
+            return tc, output, False
         try:
             output = await fn.ainvoke(tc["args"])
             output_str = str(output)
             tool_execution_ledger.record_result(
                 tc["name"], source="parent", output=output_str
             )
-            return tc, output_str
+            return tc, output_str, True
         except Exception as e:
             output = f"工具执行错误: {e}"
             tool_execution_ledger.record_error(
                 tc["name"], source="parent", error=e
             )
-            return tc, output
+            return tc, output, False
 
     try:
         rounds_used = 0
@@ -2239,9 +2385,12 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
             response: AIMessage | None = None
             # 不再发送写死的占位思考文本：没有真实 reasoning_content/<think> 内容时，
             # 前端 ThoughtBlock 本就不会渲染，靠 AnimatedEllipsis 打字指示器提示处理中即可。
+            yield _sse(context_usage.begin("tool_selection", messages, tools))
             async for event in _astream_message_with_thought(llm_with_tools, messages):
                 if event["type"] == "__message__":
                     response = event["message"]
+                elif event["type"] == "__usage__":
+                    yield _sse(context_usage.finish("tool_selection", event["message"]))
                 else:
                     yield _sse(event)
             if response is None:
@@ -2254,6 +2403,30 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
                 # 工具选择轮已把可见正文当成 thought 流过；思考模型第二次生成常
                 # 只剩 reasoning、content 为空，导致气泡空白。有可复用正文时直接发出。
                 final_preview = _visible_answer_from_ai_message(response)
+
+                # 反虚假自述：本轮一次工具都没执行，却声称"到达工具调用上限"。
+                # 重新提示它实际开工，而不是把这段自我复读原样返回给用户。
+                if (
+                    false_limit_retries < _MAX_FALSE_LIMIT_RETRIES
+                    and not tool_execution_ledger.snapshot()
+                    and _claims_tool_limit(final_preview)
+                ):
+                    false_limit_retries += 1
+                    yield _sse({
+                        "type": "reflection",
+                        "kind": "invariant",
+                        "code": "FALSE_TOOL_LIMIT_CLAIM",
+                        "content": "本轮未执行任何工具却声称到达上限，已要求重新执行。",
+                    })
+                    trace.add_violations(["FALSE_TOOL_LIMIT_CLAIM"])
+                    messages.append(response)
+                    messages.append(HumanMessage(content=(
+                        "【系统提示】你并没有到达任何工具调用上限——本轮你一次工具都没有执行过。"
+                        "请立即实际调用工具开始执行任务，不要复述“到达上限”，"
+                        "也不要要求用户回复任何特定词句。"
+                    )))
+                    continue
+
                 had_invariant_fix = False
                 for v in checker.check_final_answer(final_preview):
                     had_invariant_fix = True
@@ -2320,15 +2493,23 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
                             "type": "thought",
                             "content": f"Ollama thinking 流不可用，已回退普通输出：{exc}\n",
                         })
-                        async for event in _astream_filtered_events(llm, messages):
-                            yield _sse(event)
+                        async for event in _stream_foreground(
+                            _astream_filtered_events(llm, messages), "final_answer", messages
+                        ):
+                            yield event
                 else:
-                    async for event in _astream_filtered_events(llm, messages):
-                        yield _sse(event)
+                    async for event in _stream_foreground(
+                        _astream_filtered_events(llm, messages), "final_answer", messages
+                    ):
+                        yield event
                 try:
                     trace.finalize(final_preview)
                 except Exception:
                     pass
+                yield _sse(context_usage.final())
+                evolution_event = evolution_lifecycle.finish(succeeded=True)
+                if evolution_event is not None:
+                    yield _sse(evolution_event)
                 yield _sse({"type": "done"})
                 return
 
@@ -2388,6 +2569,9 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
             # 非授权工具：先广播所有 tool_start。读取型调用可并行；含笔记
             # 写入的调用必须串行，避免同一轮中两个编辑覆盖彼此。
             for tc in non_auth_calls:
+                evolution_event = evolution_lifecycle.tool_started(tc["name"], tc["args"])
+                if evolution_event is not None:
+                    yield _sse(evolution_event)
                 yield _sse({"type": "tool_start", "name": tc["name"], "input": tc["args"]})
 
             packs_changed = False
@@ -2421,14 +2605,13 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
                             await asyncio.gather(collector, return_exceptions=True)
                     while not deep_analysis_event_queue.empty():
                         yield _sse(deep_analysis_event_queue.get_nowait())
-                for tc, output in results:
+                for tc, output, ok in results:
                     round_executions.append({
                         "name": tc["name"],
                         "args": tc.get("args") or {},
                         "output": output,
                     })
-                    yield _sse({"type": "tool_end", "name": tc["name"], "output": output})
-                    max_rounds = _raise_rounds_after_start_plan(max_rounds, tc["name"], output)
+                    yield _sse({"type": "tool_end", "name": tc["name"], "output": output, "ok": ok})
                     # 技能加载事件：让前端知道 Agent 动态加载了某个技能
                     if tc["name"] == "load_skill":
                         import re
@@ -2466,6 +2649,9 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
             # 授权类工具：逐个串行弹窗等待用户确认
             for tc in auth_calls:
                 fn = tool_map.get(tc["name"])
+                evolution_event = evolution_lifecycle.tool_started(tc["name"], tc["args"])
+                if evolution_event is not None:
+                    yield _sse(evolution_event)
                 yield _sse({"type": "tool_start", "name": tc["name"], "input": tc["args"]})
                 request_id = str(uuid.uuid4())
                 yield _sse({
@@ -2476,20 +2662,27 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
                 })
                 approved = await request_auth(request_id)
                 execution_error: Exception | None = None
+                ok = True
                 try:
                     if not approved:
                         output = "用户拒绝了执行授权，该操作已取消。"
+                        ok = False
                     else:
                         grant_error = _register_approved_tool_scope(
                             tc["name"], tc["args"], req.session_id
                         )
                         if grant_error:
                             output = grant_error
+                            ok = False
+                        elif fn is None:
+                            output = f"未知工具: {tc['name']}"
+                            ok = False
                         else:
-                            output = await fn.ainvoke(tc["args"]) if fn else f"未知工具: {tc['name']}"
+                            output = await fn.ainvoke(tc["args"])
                 except Exception as exc:
                     execution_error = exc
                     output = f"工具执行错误: {exc}"
+                    ok = False
                 if execution_error is None:
                     tool_execution_ledger.record_result(
                         tc["name"], source="parent", output=output
@@ -2498,7 +2691,7 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
                     tool_execution_ledger.record_error(
                         tc["name"], source="parent", error=execution_error
                     )
-                yield _sse({"type": "tool_end", "name": tc["name"], "output": str(output)})
+                yield _sse({"type": "tool_end", "name": tc["name"], "output": str(output), "ok": ok})
                 round_executions.append({
                     "name": tc["name"],
                     "args": tc.get("args") or {},
@@ -2566,11 +2759,13 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
             except Exception:
                 pass
 
-        # 超过最大轮次 → 触发最终 LLM 调用，汇总进度并告知用户
+        # 超过最大轮次 → 触发最终 LLM 调用，汇总进度并告知用户。
+        # 注意：这里不要示范「请回复继续」这类可被复读的句式——它会写进历史，
+        # 变成下一轮模型自我复读「已到达上限」的样本。
         messages.append(HumanMessage(content=(
-            "【系统提示：已达到本轮最大工具调用次数限制。"
-            "请立即停止调用工具，用中文向用户说明：① 你已完成了哪些步骤；"
-            "② 还有哪些内容没来得及处理；③ 建议用户如何继续（比如重新提问或拆分任务）。】"
+            "【系统提示】本轮工具调用预算已用尽，这是运行时的硬性截断。"
+            "请用一段简洁中文如实说明：已完成了什么、还剩什么。"
+            "不要要求用户输入任何特定词句，也不要暗示需要用户回复才能继续。】"
         )))
         if _should_use_ollama_thinking(final_inference):
             try:
@@ -2583,15 +2778,23 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
                     "type": "thought",
                     "content": f"Ollama thinking 流不可用，已回退普通输出：{exc}\n",
                 })
-                async for event in _astream_filtered_events(llm, messages):
-                    yield _sse(event)
+                async for event in _stream_foreground(
+                    _astream_filtered_events(llm, messages), "final_answer", messages
+                ):
+                    yield event
         else:
-            async for event in _astream_filtered_events(llm, messages):
-                yield _sse(event)
+            async for event in _stream_foreground(
+                _astream_filtered_events(llm, messages), "final_answer", messages
+            ):
+                yield event
         try:
             trace.finalize("(max tool rounds reached)")
         except Exception:
             pass
+        yield _sse(context_usage.final())
+        evolution_event = evolution_lifecycle.finish(succeeded=True)
+        if evolution_event is not None:
+            yield _sse(evolution_event)
         yield _sse({"type": "done"})
 
     except Exception as e:
@@ -2599,4 +2802,7 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
             trace.finalize(f"error: {e}")
         except Exception:
             pass
+        evolution_event = evolution_lifecycle.finish(succeeded=False)
+        if evolution_event is not None:
+            yield _sse(evolution_event)
         yield _sse({"type": "error", "message": str(e)})

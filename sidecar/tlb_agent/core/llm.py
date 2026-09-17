@@ -61,6 +61,55 @@ def _attach_opencode_headers(
     return kwargs
 
 
+# OpenCode Go 按模型把请求分发到三种不同协议的后端端点，客户端必须自行
+# 选择正确的协议，否则网关对该模型无对应路由会直接返回 500。
+# 参考 https://opencode.ai/docs/zh-cn/go/ 的「API 端点」表。
+#
+#   messages  -> https://opencode.ai/zen/go/v1/messages   （Anthropic Messages）
+#   responses -> https://opencode.ai/zen/go/v1/responses  （OpenAI Responses）
+#   chat      -> https://opencode.ai/zen/go/v1/chat/completions（OpenAI 兼容，默认）
+_OPENCODE_MESSAGES_PREFIXES: tuple[str, ...] = (
+    "union-alpha",
+    "minimax-",
+    "qwen3.6-plus",
+    "qwen3.7-",
+    "qwen3.8-",
+)
+_OPENCODE_RESPONSES_PREFIXES: tuple[str, ...] = (
+    "grok-",
+    "gpt-5.6-luna",
+    "muse-spark-",
+)
+
+
+def _opencode_protocol(model: str) -> str:
+    """按模型 ID 判断 OpenCode Go 应使用的协议：messages / responses / chat。
+
+    采用宽松前缀匹配，因为网关同时接受文档中的完整 ID（如 deepseek-v4-flash）
+    与短别名（如 deepseek-flash）。未命中任何特殊前缀时回落到 chat（OpenAI 兼容），
+    这也是绝大多数模型（GLM / Kimi / DeepSeek / MiMo / LongCat / Hy）的协议。
+    """
+    model_l = model.strip().lower()
+    if model_l.startswith(_OPENCODE_MESSAGES_PREFIXES):
+        return "messages"
+    if model_l.startswith(_OPENCODE_RESPONSES_PREFIXES):
+        return "responses"
+    return "chat"
+
+
+def _opencode_messages_base_url(base_url: str | None) -> str:
+    """把 OpenCode Go 的 base_url 归一化为 Anthropic SDK 期望的形式。
+
+    Anthropic SDK 会在 base_url 之后自动拼接 ``/v1/messages``，而配置里的
+    base_url 通常是 ``https://opencode.ai/zen/go/v1/``，直接传入会得到
+    ``…/v1/v1/messages``。因此这里剥掉结尾的 ``/v1``。
+    """
+    url = (base_url or "https://opencode.ai/zen/go/v1/").strip().rstrip("/")
+    if url.endswith("/v1"):
+        url = url[: -len("/v1")]
+    return url
+
+
 def _restore_deepseek_reasoning_content(
     input_: LanguageModelInput,
     payload: dict[str, Any],
@@ -196,11 +245,31 @@ def _build_chat_model(
         _attach_opencode_headers(kwargs, provider, base_url, session_id)
         return _deepseek_chat_model(**kwargs)
 
+    if provider == "opencode" and _opencode_protocol(model) == "messages":
+        # Union Alpha / MiniMax / Qwen 系列只提供 Anthropic Messages 协议，
+        # 用 OpenAI 兼容端点会 500。这里改走 ChatAnthropic，
+        # base_url 归一化为 …/zen/go，由 SDK 拼出 …/zen/go/v1/messages。
+        from langchain_anthropic import ChatAnthropic
+        kwargs = {
+            "model": model,
+            "base_url": _opencode_messages_base_url(base_url),
+            **resolved.model_kwargs,
+        }
+        if api_key:
+            kwargs["api_key"] = api_key
+        _attach_opencode_headers(kwargs, provider, base_url, session_id)
+        return ChatAnthropic(**kwargs)  # type: ignore[arg-type]
+
     from langchain_openai import ChatOpenAI
     kwargs = _openai_compatible_kwargs(
         provider, model, api_key, base_url, session_id=session_id
     )
     kwargs.update(resolved.model_kwargs)
+    if provider == "opencode" and _opencode_protocol(model) == "responses":
+        # Grok / GPT Luna / Muse Spark 只提供 OpenAI Responses 协议，用
+        # chat/completions 会报 401「not supported for format oa-compat」。
+        # ChatOpenAI 会在 base_url（…/zen/go/v1/）之后拼 /responses。
+        kwargs["use_responses_api"] = True
     return ChatOpenAI(**kwargs)
 
 

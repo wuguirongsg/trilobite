@@ -1,10 +1,101 @@
 import { useEffect } from "react";
-import { useT } from "../i18n";
-import { deriveAutonomyPresentation } from "../lib/autonomy";
+import { CircleAlert, Eye, FileCode, GitBranch, Loader2, MemoryStick } from "lucide-react";
+import { useT, type I18nKey, type TFunction } from "../i18n";
+import { deriveAutonomyPresentation, type AutonomyStatus } from "../lib/autonomy";
 import { useUiStore } from "../stores/uiStore";
 import { useAgentStore } from "../stores/agentStore";
 import { useAutonomyStore } from "../stores/autonomyStore";
 import { useFileStore } from "../stores/fileStore";
+import { formatMemoryMb, useStatusTelemetryStore } from "../stores/statusTelemetryStore";
+
+const AUTONOMY_LABEL: Record<AutonomyStatus, I18nKey> = {
+  offline: "statusbar.autonomy_offline",
+  observing: "statusbar.autonomy_observing",
+  paused: "statusbar.autonomy_paused",
+  waiting: "statusbar.autonomy_waiting",
+  exploring: "statusbar.autonomy_exploring",
+  attention: "statusbar.autonomy_attention",
+  candidates: "statusbar.autonomy_candidates",
+};
+
+export function BottomStatusBarView({
+  t,
+  branchName,
+  fileExt,
+  encoding,
+  errorCount,
+  memoryMb,
+  streaming,
+  autonomyStatus,
+  autonomyLabel,
+  onOpenAutonomy,
+}: {
+  t: TFunction;
+  branchName: string;
+  fileExt: string | null;
+  encoding: string;
+  errorCount: number;
+  memoryMb: number | null;
+  streaming: boolean;
+  autonomyStatus: AutonomyStatus;
+  autonomyLabel: string;
+  onOpenAutonomy: () => void;
+}) {
+  return (
+    <footer className="h-6 bg-surface-container-lowest/90 border-t border-outline-variant/20 flex items-center justify-between px-3 text-[11px] font-mono text-on-surface-variant/70 z-30 select-none flex-shrink-0">
+      <div className="flex items-center gap-3">
+        <span className="flex items-center gap-1" title={t("statusbar.branch")}>
+          <GitBranch size={12} className="shrink-0" />
+          <span className="text-on-surface">{branchName}</span>
+        </span>
+        <span className="hidden sm:flex items-center gap-1" title={t("statusbar.encoding")}>
+          <span className="text-on-surface">{encoding}</span>
+        </span>
+        {fileExt && (
+          <span className="hidden sm:flex items-center gap-1" title={t("statusbar.syntax")}>
+            <FileCode size={12} className="shrink-0" />
+            <span className="text-on-surface">{fileExt}</span>
+          </span>
+        )}
+        <span
+          className={`flex items-center gap-1 ${errorCount > 0 ? "text-error" : ""}`}
+          title={t("statusbar.errors")}
+        >
+          <CircleAlert size={12} className="shrink-0" />
+          <span className="text-on-surface">{errorCount}</span>
+        </span>
+      </div>
+      <div className="flex items-center gap-3">
+        <span className="hidden md:flex items-center gap-1" title={t("statusbar.memory")}>
+          <MemoryStick size={12} className="shrink-0" />
+          <span className="text-on-surface">{formatMemoryMb(memoryMb)}</span>
+        </span>
+        <span
+          className={`hidden sm:flex items-center gap-1${streaming ? " text-primary" : ""}`}
+          title={streaming ? t("statusbar.reasoning") : t("statusbar.idle")}
+        >
+          {streaming ? (
+            <Loader2 size={12} className="shrink-0 animate-spin" />
+          ) : (
+            <span className="w-1.5 h-1.5 rounded-full bg-on-surface-variant/50" />
+          )}
+          <span className={streaming ? "animate-pulse font-semibold" : "text-on-surface"}>
+            {streaming ? t("statusbar.reasoning") : t("statusbar.idle")}
+          </span>
+        </span>
+        <button
+          type="button"
+          onClick={onOpenAutonomy}
+          title={`${t("autonomy.open_center")} · ${autonomyLabel}`}
+          className={`flex items-center gap-1 rounded px-1 transition-colors hover:bg-secondary/10 ${autonomyStatus === "offline" ? "text-on-surface-variant/45" : "text-secondary"}`}
+        >
+          <Eye size={12} className="shrink-0" />
+          <span className="font-semibold">{autonomyLabel}</span>
+        </button>
+      </div>
+    </footer>
+  );
+}
 
 export function BottomStatusBar() {
   const t = useT();
@@ -16,23 +107,17 @@ export function BottomStatusBar() {
   const autonomySnapshot = useAutonomyStore((s) => s.snapshot);
   const refreshAutonomy = useAutonomyStore((s) => s.refresh);
   const currentFile = useFileStore((s) => s.current);
+  const telemetry = useStatusTelemetryStore((s) => s.snapshot);
+  const refreshTelemetry = useStatusTelemetryStore((s) => s.refresh);
+  const filePath = currentFile?.absolutePath ?? null;
 
   const branchName = gitStatus?.branch || "main";
-  const fileExt = currentFile?.relativePath.split(".").pop()?.toUpperCase() || "MD";
+  const fileExt = currentFile?.relativePath.split(".").pop()?.toUpperCase() || null;
   const autonomy = deriveAutonomyPresentation(autonomySnapshot);
-  const autonomyLabel = autonomy.status === "offline"
-    ? "OFFLINE"
-    : autonomy.status === "observing"
-      ? "OBSERVING"
-      : autonomy.status === "paused"
-        ? "PAUSED"
-        : autonomy.status === "waiting"
-          ? "WAITING"
-          : autonomy.status === "exploring"
-            ? `EXPLORING ${autonomy.count}`
-            : autonomy.status === "attention"
-              ? `NEEDS ATTENTION ${autonomy.count}`
-              : `CANDIDATES ${autonomy.count}`;
+  const autonomyLabel = t(AUTONOMY_LABEL[autonomy.status], { n: autonomy.count });
+  const encoding = telemetry?.encoding || "UTF-8";
+  const errorCount = telemetry?.error_count ?? 0;
+  const memoryMb = telemetry?.memory_mb ?? null;
 
   useEffect(() => {
     void refreshAutonomy();
@@ -40,54 +125,29 @@ export function BottomStatusBar() {
     return () => window.clearInterval(timer);
   }, [refreshAutonomy]);
 
+  useEffect(() => {
+    void refreshTelemetry(filePath);
+    const timer = window.setInterval(() => void refreshTelemetry(filePath), 5_000);
+    return () => window.clearInterval(timer);
+  }, [filePath, refreshTelemetry]);
+
   async function handleOpenAutonomy() {
     if (view !== "workspace") await setView("workspace");
     openAutonomyPanel();
   }
 
   return (
-    <footer className="h-6 bg-surface-container-lowest/90 border-t border-outline-variant/20 flex items-center justify-between px-3 text-[11px] font-mono text-on-surface-variant/70 z-30 select-none flex-shrink-0">
-      <div className="flex items-center space-x-4">
-        <div className="flex items-center space-x-1.5 text-primary">
-          <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />
-          <span className="font-semibold">EVO_CORE: 0 ERRORS</span>
-        </div>
-        <div className="flex items-center space-x-1">
-          <span className="text-on-surface-variant/40">BRANCH:</span>
-          <span className="text-on-surface">{branchName}</span>
-        </div>
-        <div className="flex items-center space-x-1">
-          <span className="text-on-surface-variant/40">ENCODING:</span>
-          <span className="text-on-surface">UTF-8</span>
-        </div>
-        {currentFile && (
-          <div className="hidden sm:flex items-center space-x-1">
-            <span className="text-on-surface-variant/40">SYNTAX:</span>
-            <span className="text-on-surface">{fileExt}</span>
-          </div>
-        )}
-      </div>
-      <div className="flex items-center space-x-4">
-        <div className="hidden md:flex items-center space-x-1">
-          <span className="text-on-surface-variant/40">MEMORY:</span>
-          <span className="text-on-surface">412 MB</span>
-        </div>
-        <div className="hidden sm:flex items-center space-x-1">
-          <span className="text-on-surface-variant/40">STATE:</span>
-          <span className={streaming ? "text-primary animate-pulse font-bold" : "text-on-surface"}>
-            {streaming ? "REASONING..." : "IDLE"}
-          </span>
-        </div>
-        <button
-          type="button"
-          onClick={() => void handleOpenAutonomy()}
-          title={t("autonomy.open_center")}
-          className={`flex items-center space-x-1.5 rounded px-1 transition-colors hover:bg-secondary/10 ${autonomy.status === "offline" ? "text-on-surface-variant/45" : "text-secondary"}`}
-        >
-          <span className={`w-1.5 h-1.5 rounded-full ${autonomy.status === "offline" ? "bg-on-surface-variant/30" : "bg-secondary animate-pulse"}`} />
-          <span className="font-semibold">AUTONOMY: {autonomyLabel}</span>
-        </button>
-      </div>
-    </footer>
+    <BottomStatusBarView
+      t={t}
+      branchName={branchName}
+      fileExt={fileExt}
+      encoding={encoding}
+      errorCount={errorCount}
+      memoryMb={memoryMb}
+      streaming={streaming}
+      autonomyStatus={autonomy.status}
+      autonomyLabel={autonomyLabel}
+      onOpenAutonomy={() => void handleOpenAutonomy()}
+    />
   );
 }

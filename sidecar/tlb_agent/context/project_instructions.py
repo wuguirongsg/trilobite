@@ -173,6 +173,19 @@ def format_instruction_section(bundle: InstructionBundle) -> str:
     )
 
 
+def format_instruction_stub(bundle: InstructionBundle) -> str:
+    """Compact replacement for the full section once already loaded in a session."""
+    if not bundle.sources:
+        return ""
+    names = "、".join(source.path for source in bundle.sources)
+    return (
+        "【项目规则（本对话已加载，内容未变化）】\n"
+        f"来源：{names}。上述规则仍然有效，本回合不再重复展开。"
+        "不要重复读取 AGENTS.override.md / AGENTS.md / CLAUDE.md 或 .harness 协议文件，"
+        "除非用户要求，或你判断内容可能已变化。"
+    )
+
+
 def instruction_event(bundle: InstructionBundle) -> dict:
     return {
         "type": "project_instructions_loaded",

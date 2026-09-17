@@ -1,6 +1,10 @@
+import pytest
+
 from tlb_agent.core.llm import (
     _build_chat_model,
     _openai_compatible_kwargs,
+    _opencode_messages_base_url,
+    _opencode_protocol,
 )
 
 
@@ -92,3 +96,153 @@ def test_bound_llm_session_is_used_when_session_id_omitted():
         assert kwargs["default_headers"]["x-opencode-session"] == "conv-bound"
     finally:
         reset_llm_session(token)
+
+
+# --- 协议路由：OpenCode Go 按模型分发到 messages / responses / chat 三种端点 ---
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        "union-alpha",
+        "minimax-m3",
+        "minimax-m2.7",
+        "minimax-m2.5",
+        "qwen3.6-plus",
+        "qwen3.7-max",
+        "qwen3.7-plus",
+        "qwen3.8-flash",
+        "qwen3.8-max",
+    ],
+)
+def test_opencode_messages_protocol_models(model):
+    assert _opencode_protocol(model) == "messages"
+
+
+@pytest.mark.parametrize(
+    "model",
+    ["grok-4.6", "gpt-5.6-luna", "muse-spark-1.3-contributor", "muse-spark-1.2-contributor"],
+)
+def test_opencode_responses_protocol_models(model):
+    assert _opencode_protocol(model) == "responses"
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        "deepseek-flash",
+        "deepseek-v4-flash",
+        "glm-5.3",
+        "kimi-k3",
+        "mimo-v2.5",
+        "longcat-2.0",
+        "hy3",
+        "hy4-preview",
+    ],
+)
+def test_opencode_chat_protocol_models(model):
+    assert _opencode_protocol(model) == "chat"
+
+
+def test_union_alpha_builds_anthropic_client_not_openai():
+    """回归：union-alpha 曾因走 OpenAI 兼容端点触发 500。"""
+    from langchain_anthropic import ChatAnthropic
+
+    model = _build_chat_model(
+        "opencode",
+        "union-alpha",
+        "sk-test",
+        "https://opencode.ai/zen/go/v1/",
+        session_id="conv-123",
+    )
+
+    assert isinstance(model, ChatAnthropic)
+    # SDK 会在 base_url 之后拼接 /v1/messages，故 base_url 需剥掉结尾 /v1
+    assert getattr(model, "anthropic_api_url", None) == "https://opencode.ai/zen/go"
+    headers = model.default_headers or {}
+    assert headers["x-opencode-session"] == "conv-123"
+    assert headers["User-Agent"].startswith("trilobite/")
+
+
+def test_chat_protocol_models_still_build_openai_client():
+    from langchain_openai import ChatOpenAI
+
+    model = _build_chat_model(
+        "opencode",
+        "deepseek-flash",
+        "sk-test",
+        "https://opencode.ai/zen/go/v1/",
+        session_id="conv-123",
+    )
+
+    assert isinstance(model, ChatOpenAI)
+
+
+def test_messages_base_url_normalization():
+    assert _opencode_messages_base_url("https://opencode.ai/zen/go/v1/") == "https://opencode.ai/zen/go"
+    assert _opencode_messages_base_url("https://opencode.ai/zen/go/v1") == "https://opencode.ai/zen/go"
+    assert _opencode_messages_base_url("https://opencode.ai/zen/go") == "https://opencode.ai/zen/go"
+    # 未配置时回落到 OpenCode Go 默认主机
+    assert _opencode_messages_base_url(None) == "https://opencode.ai/zen/go"
+
+
+def test_non_opencode_provider_unaffected_by_protocol_routing():
+    """非 opencode provider 的 union-alpha 之类名字不应被误路由到 Anthropic。"""
+    from langchain_openai import ChatOpenAI
+
+    model = _build_chat_model(
+        "custom",
+        "union-alpha",
+        "sk-test",
+        "http://localhost:8000/v1",
+    )
+
+    assert isinstance(model, ChatOpenAI)
+
+
+def test_responses_protocol_models_enable_responses_api():
+    """回归：grok-4.6 等走 chat/completions 会报 401「not supported for format oa-compat」。"""
+    from langchain_openai import ChatOpenAI
+
+    model = _build_chat_model(
+        "opencode",
+        "grok-4.6",
+        "sk-test",
+        "https://opencode.ai/zen/go/v1/",
+        session_id="conv-123",
+    )
+
+    assert isinstance(model, ChatOpenAI)
+    assert getattr(model, "use_responses_api", None) is True
+    # base_url 保持 …/v1/，由 SDK 拼出 …/v1/responses
+    assert str(model.root_client.base_url).rstrip("/") == "https://opencode.ai/zen/go/v1"
+
+
+def test_chat_protocol_models_do_not_enable_responses_api():
+    """chat 协议模型不应被误加上 use_responses_api。"""
+    from langchain_openai import ChatOpenAI
+
+    model = _build_chat_model(
+        "opencode",
+        "deepseek-flash",
+        "sk-test",
+        "https://opencode.ai/zen/go/v1/",
+    )
+
+    assert isinstance(model, ChatOpenAI)
+    assert not getattr(model, "use_responses_api", False)
+
+
+def test_non_opencode_provider_does_not_enable_responses_api():
+    """非 opencode 的 grok-x 之类名字不应被误加 use_responses_api。"""
+    from langchain_openai import ChatOpenAI
+
+    model = _build_chat_model(
+        "custom",
+        "grok-4.6",
+        "sk-test",
+        "http://localhost:8000/v1",
+    )
+
+    assert isinstance(model, ChatOpenAI)
+    assert not getattr(model, "use_responses_api", False)

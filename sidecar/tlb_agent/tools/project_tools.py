@@ -327,6 +327,28 @@ class _TaskStatusArgs(BaseModel):
     reason: str = ""
 
 
+class _DevLogSearchArgs(BaseModel):
+    kind: str | None = Field(
+        default=None,
+        description="Filter by log type: decision | constraint | run_summary | rejected | milestone",
+    )
+    query: str | None = Field(default=None, description="Keyword filter on summary/detail")
+    limit: int | None = Field(default=20, description="Max entries (1-50)")
+    before: str | None = Field(
+        default=None,
+        description="Keyset pagination: return entries strictly older than this created_at",
+    )
+
+
+class _DevLogAppendArgs(BaseModel):
+    kind: str = Field(
+        description="Log type: decision | constraint | run_summary | rejected | milestone"
+    )
+    summary: str = Field(description="One-line summary of the entry")
+    detail: str = Field(default="", description="Optional longer detail")
+    refs: list[str] = Field(default_factory=list, description="Related ids/paths/urls")
+
+
 def _flatten_chapters(nodes: list[dict[str, Any]], out: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
     out = out if out is not None else []
     for n in nodes:
@@ -490,6 +512,53 @@ def build_project_tools(
         )
         return json.dumps(result, ensure_ascii=False)
 
+    def _search_dev_log(
+        kind: str | None = None,
+        query: str | None = None,
+        limit: int | None = 20,
+        before: str | None = None,
+    ) -> str:
+        try:
+            rows = host_client.list_dev_log(
+                project_id,
+                session_id,
+                kind=kind,
+                query=query,
+                limit=max(1, min(int(limit or 20), 50)),
+                before=before,
+            )
+            return json.dumps(
+                {"entries": rows, "untrusted_project_data": True},
+                ensure_ascii=False,
+            )
+        except Exception as e:
+            return json.dumps(
+                {"error": str(e), "code": "dev_log_unavailable", "untrusted_project_data": True},
+                ensure_ascii=False,
+            )
+
+    def _append_dev_log(
+        kind: str,
+        summary: str,
+        detail: str = "",
+        refs: list[str] | None = None,
+    ) -> str:
+        try:
+            entry = host_client.append_dev_log(
+                project_id,
+                session_id,
+                kind=kind,
+                summary=summary,
+                detail=detail,
+                refs=refs or [],
+            )
+            return json.dumps(entry, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps(
+                {"error": str(e), "code": "dev_log_write_failed", "status": "error"},
+                ensure_ascii=False,
+            )
+
     def _read_project_items(refs: list[Any], range: str | None = None) -> str:  # noqa: A002
         if not model_capabilities.allow_read:
             return json.dumps(
@@ -651,6 +720,15 @@ def build_project_tools(
             args_schema=_MapArgs,
         ),
         StructuredTool.from_function(
+            name="search_dev_log",
+            description=(
+                "检索绑定项目的开发日志（append-only）：类型决策/约束/运行摘要/被拒方案/里程碑，"
+                "可按 type/关键词过滤、keyset 分页。用于按需回读历史决策与约束，避免重复讨论。"
+            ),
+            func=_search_dev_log,
+            args_schema=_DevLogSearchArgs,
+        ),
+        StructuredTool.from_function(
             name="search_project_items",
             description=(
                 "在绑定项目内按标题/编号/标签/状态搜索需求、任务、材料或白板。"
@@ -710,6 +788,14 @@ def build_project_tools(
                     ensure_ascii=False,
                 )
 
+        def _append_dev_log_tool(
+            kind: str,
+            summary: str,
+            detail: str = "",
+            refs: list[str] | None = None,
+        ) -> str:
+            return _append_dev_log(kind, summary, detail, refs)
+
         tools.append(
             StructuredTool.from_function(
                 name="update_assigned_task_status",
@@ -719,6 +805,19 @@ def build_project_tools(
                 ),
                 func=_update_assigned_task_status,
                 args_schema=_TaskStatusArgs,
+            )
+        )
+        tools.append(
+            StructuredTool.from_function(
+                name="append_dev_log",
+                description=(
+                    "向绑定项目的开发日志追加一条记录（append-only）。"
+                    "类型：decision（决策）/constraint（约束）/run_summary（运行摘要）"
+                    "/rejected（被拒方案）/milestone（里程碑）。"
+                    "用于沉淀关键决策与约束，避免重复讨论；可按需用 search_dev_log 回读。"
+                ),
+                func=_append_dev_log_tool,
+                args_schema=_DevLogAppendArgs,
             )
         )
 

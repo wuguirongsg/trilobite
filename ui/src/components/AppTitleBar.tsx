@@ -5,13 +5,16 @@ import {
   Cloud,
   CloudOff,
   CloudUpload,
+  Cpu,
   Loader2,
   Minus,
   PanelLeft,
   PanelLeftClose,
   Search,
   Settings,
+  Sparkles,
   Square,
+  Timer,
   X,
 } from "lucide-react";
 import { getWindowMenu, type AppMenuAction, type AppMenuSection } from "../appMenu";
@@ -20,6 +23,9 @@ import { useFileStore } from "../stores/fileStore";
 import { useUiStore, type AppView } from "../stores/uiStore";
 import { detectPlatformKind, type PlatformKind } from "../utils/platform";
 import { api, type ActiveLlm } from "../lib/tauri";
+import { formatCpuPct, formatLatencyMs, useStatusTelemetryStore } from "../stores/statusTelemetryStore";
+import { useAgentStore } from "../stores/agentStore";
+import SelfEvolutionIndicator, { selectSelfEvolutionPhase } from "./SelfEvolutionIndicator";
 
 async function withCurrentWindow(action: "minimize" | "toggleMaximize" | "close" | "startDragging" | "hide") {
   try {
@@ -71,6 +77,8 @@ export default function AppTitleBar() {
   } = useUiStore();
   const currentFilePath = useFileStore((s) => s.current?.relativePath);
   const [activeLlm, setActiveLlm] = useState<ActiveLlm | null>(null);
+  const telemetry = useStatusTelemetryStore((s) => s.snapshot);
+  const selfEvolutionPhase = useAgentStore(selectSelfEvolutionPhase);
 
   useEffect(() => {
     void api.getActiveLlm().then(setActiveLlm).catch(() => {});
@@ -264,7 +272,9 @@ export default function AppTitleBar() {
       </div>
 
       <div className="app-titlebar-center">
-        {view === "workspace" ? (
+        {selfEvolutionPhase ? (
+          <SelfEvolutionIndicator label={t(`topbar.self_evolution_${selfEvolutionPhase}`)} />
+        ) : view === "workspace" ? (
           <div className="flex items-center bg-surface-container-low/90 px-3.5 py-1 rounded-md border border-outline-variant/30 shadow-sm font-mono text-xs">
             <span className="w-2 h-2 rounded-full bg-primary animate-cyber-pulse mr-2 shadow-[0_0_6px_var(--ink-primary)]"></span>
             <span className="text-on-surface-variant/70 text-[11px]">WORKSPACE //</span>
@@ -281,30 +291,26 @@ export default function AppTitleBar() {
       </div>
 
       <div className="app-titlebar-actions">
-        {/* Neural Sidecar Engine Pill */}
-        <div
-          className="flex items-center space-x-2 px-2.5 py-1 bg-surface-container rounded-md border border-outline-variant/30 text-xs font-mono cursor-pointer hover:border-primary/40 transition shadow-sm"
+        <button
+          type="button"
+          className="flex items-center gap-1.5 px-2 py-1 bg-surface-container rounded-md border border-outline-variant/30 text-xs font-mono hover:border-primary/40 transition shadow-sm"
           onClick={() => setView("agent")}
-          title="点击打开智能体监控"
+          title={t("topbar.llm_title")}
         >
-          <span className="w-1.5 h-1.5 rounded-full bg-primary animate-ping inline-block"></span>
-          <span className="text-on-surface-variant/70 text-[11px]">LLM:</span>
-          <span className="text-primary font-medium text-[11px] flex items-center gap-1 truncate max-w-[130px]">
-            {activeLlm?.model || "deepseek-v4-flash"}
-            <span className="w-1.5 h-1.5 rounded-full bg-secondary"></span>
+          <Sparkles size={13} className="text-primary shrink-0" />
+          <span className="text-primary font-medium text-[11px] truncate max-w-[140px]">
+            {activeLlm?.model || t("topbar.llm_unknown")}
           </span>
-        </div>
-
-        {/* System Telemetry Metrics */}
-        <div className="hidden xl:flex items-center space-x-3 text-[11px] text-on-surface-variant/60 border-l border-outline-variant/30 pl-3 font-mono">
-          <div className="flex items-center space-x-1">
-            <span className="text-secondary font-semibold">4ms</span>
-            <span>LATENCY</span>
-          </div>
-          <div className="flex items-center space-x-1">
-            <span className="text-tertiary font-semibold">12.4%</span>
-            <span>SIDECAR</span>
-          </div>
+        </button>
+        <div className="hidden xl:flex items-center gap-2.5 text-[11px] font-mono text-on-surface-variant/70">
+          <span className="flex items-center gap-1" title={t("statusbar.latency")}>
+            <Timer size={12} className="shrink-0" />
+            <span className="text-on-surface">{formatLatencyMs(telemetry?.latency_ms)}</span>
+          </span>
+          <span className="flex items-center gap-1" title={t("statusbar.sidecar_cpu")}>
+            <Cpu size={12} className="shrink-0" />
+            <span className="text-on-surface">{formatCpuPct(telemetry?.sidecar_cpu_pct)}</span>
+          </span>
         </div>
 
         <div className="flex items-center gap-0.5 border-l border-outline-variant/30 pl-2">

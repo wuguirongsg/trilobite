@@ -39,6 +39,13 @@ class DeepAnalysisHistoryRun(BaseModel):
     stages: list[DeepAnalysisHistoryStage] = Field(default_factory=list)
 
 
+class ChatToolTrace(BaseModel):
+    name: str
+    input: dict = Field(default_factory=dict)
+    output: str = ""
+    status: str = ""
+
+
 class ChatMessage(BaseModel):
     role: Literal["user", "assistant"]
     content: str
@@ -46,6 +53,7 @@ class ChatMessage(BaseModel):
     deep_analysis: list[DeepAnalysisHistoryRun] = Field(default_factory=list)
     mentions: list[Mention] = Field(default_factory=list)
     attachments: list[Attachment] = Field(default_factory=list)
+    tool_trace: list[ChatToolTrace] = Field(default_factory=list)
 
 
 class ChatRequest(BaseModel):

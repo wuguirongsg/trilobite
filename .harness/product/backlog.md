@@ -10,9 +10,36 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 当前 Sprint
 
-- Phase 5 · 自主事件存储与观察详情（Autonomy Event Store）：见 `.harness/state/current-sprint.md` 和 `.harness/state/features.json`。
+- 项目开发过程模型 · 增量 1（开发日志 + 完成合约门控）+ 优先优化（运行抖动 / 跨回合工具历史 / 会话上下文只注入一次）：见 `.harness/state/current-sprint.md` 和 `.harness/state/features.json`。
+
+## 优先优化（Next，2026-09-16 起）
+
+> **已排入当前 Sprint（2026-09-16），优先级高于剩余 `feat-proc-*` 功能项。** 定位重定后的一组"先修正确性/连续性，再继续堆功能"的优化项；追踪 id 为 `feat-opt-*`（见 `.harness/state/features.json`）。
+
+**P0（正确性/体验，先做）**
+
+1. **运行输出抖动/重复渲染（已定位，用户可见）** — 证据：会话事件账本 `<数据根>/trilobite-chat/runs.db` 中 token/thought 事件**干净无重复**（抽查 14:32/14:21 两次运行，无连续重复 chunk，也无截图中 `NoNoNo`/`comLogTab comLogTab` 等乱码），说明侧车输出正常，异常在 UI 侧。触发链：`AgentPanel` 挂载时 `restoreChatRuns`（`AgentPanel.tsx:308`）在 Vite HMR 热更新 / React 重挂时再次执行；`reconnectChatRun` 以 `after_seq=0` 重放全部事件（`chatRunClient.ts:575`）且**不清空**已渲染消息；`consumeRunStream` 又**不按 `seq` 去重**（`chatRunClient.ts:370`）；旧 consume 循环未 abort，`activeRuns` 被覆盖（`chatRunClient.ts:556`）→ 两个消费者并发追加/重放 → 乱码式重复文字 + 重复工具块（UI 日志佐证：14:37:38 HMR 热更新了 `AgentPanel` 等组件）。修复：① 客户端按 `seq` 去重（每 run 维护 lastSeq，忽略 `<= lastSeq`）；② 重连前重置目标消息或用 lastSeq 增量续传；③ `restoreChatRuns`/`reconnectChatRun` 对已在 `activeRuns` 的 run 跳过并 abort 旧 controller；④ 挂载效果幂等，防 StrictMode/HMR 二次触发；⑤ 补前端回归测试（重连/HMR 不重复）。
+
+2. **跨回合工具调用历史与结果进入上下文** — 见 `.harness/registry/decisions/2026-09-16-tool-history-in-context.md`。当前 `toSidecarChatHistory`（`convStorage.ts:41-73`）剥离 `toolCalls/blocks`，模型跨回合丢失工具轨迹与结果，导致重复读取/重复执行、证据链断裂（与 P0-1 同源）。范围：`ChatMessage` 扩展支持 assistant `tool_calls` + `role=tool`；有界化（近 N 回合原文 + 更早摘要，单条上限/总预算）；`_maybe_compress` 感知 tool 消息；保持调用/结果配对；反转 `convStorage.test.ts:123`。
+
+3. **项目规则/仓库上下文按会话缓存，只全量注入一次** — `research_agent.py:2174-2194` 每轮重新发现 `AGENTS.md` 并重跑 repo 探测、重播 `project_instructions_loaded`/`repo_status`；因 system prompt 不入历史，规则每轮像"新会话"出现，诱发对 `.harness` 协议文件的重复读取。修复：按 session 缓存渲染块 + 内容 hash，未变化时后续轮只注入"已加载"摘要，事件仅在首轮/变化时广播。
+
+**P1（依赖/后续）**
+
+4. 把 P0-2/P0-3 合并为同一个「会话上下文装配」增量：统一会话级上下文（项目规则、仓库快照、工具轨迹）与有界预算。
+
+**验收**：一次真实长任务对话中，跨回合不重复读取同一文件；运行过程中（含 HMR/重连）文字与工具块不重复、不抖动；单对话的项目规则/仓库上下文只全量注入一次。
 
 ## 待评估
+
+- [2026-09-17] [用户反馈·过程指导缺口] SE runtime 只交付了执行基质，缺"什么时候该新增需求/拆任务/写文档/写日志/请验收"的过程指导与运行纪律，也缺强制规范。已出详细设计 `docs/design/2026-09-17-process-guidance-and-discipline.md`：四层 A 过程指导提示词（软·可进化）/ B 阶段技能 SKILL.md（软）/ C 运行纪律（开工 brief + 终态自动 run_summary 兜底）/ D 完成与阶段门控（硬·不可进化）；明确 harness `SESSION_START/END` 靠 Hook 拦 CLI agent、sidecar 非 CLI session 只能原生等价。**核对后收敛**：C 运行纪律、D 完成门控、开发日志（原增量 2/3）**已实现并通过**（`feat-proc-*` 8 项全 `passes=true`，含 brief/`run_discipline.py`/verifier gate/dev log UI）；**实际待做仅 A/B 指导层**——`feat-process-guidance-prompt`（步骤规则 + 当前阶段注入）+ `feat-process-skill`（1 份 `project-process` 手册技能），纯提示词 + 技能、无 DB 变更。§15 已定：A 层管"当前阶段+紧凑步骤规则"，**B 层只做 1 个 `project-process` 手册技能（不拆 7 份）**；`run_summary` 工具概览级、**仅异常运行才写**（与既有降噪实现一致）；brief 上限 合约 5 / 日志 5。待 PLAN。
+- [2026-09-16] [用户确认·PLAN/BUILD] **Agent 对话上下文用量计**：在输入框下方提示行右侧（截图红框处）显示电池式上下文占用条，绿→黄→红渐变，悬停/聚焦显示最近调用输入/输出、窗口、run 累计、会话累计与精确/估算来源。上下文窗口按本地运行时有效值→Profile 覆盖→Provider 元数据→内置模型表→未知解析；token 统计由 sidecar 在完整 prompt/tool schema 装配后完成，Provider `usage_metadata` 优先、tokenizer/启发式估算兜底。**已排入当前 Sprint，追踪 `feat-chat-context-usage-meter`；本次仅实现窗口配置、计量事件、UI/持久化（Slice A–C），token 预算压缩保护保留后续 Slice D**，见 `docs/design/2026-09-16-chat-context-usage-meter.md`。
+
+- [2026-09-16] [VERIFY] 连接中断后前端误判为空闲，导致后续发送被 `conversation_busy` 拒绝（**待修，2026-09-16 记录**）。根因：`consumeRunStream` 在未收到终止事件（done/error/cancelled）时也走 `finally → finalizeRun → clearPendingRun`，把用于重连的 pending 记录删掉；而 sidecar 设计为"订阅者断开不取消运行"，run 继续执行 → UI 显示 IDLE、发送键可点，发出去即被 `chat_admission` 拒。实测触发：Vite HMR 重载（对照 `runs.db` 中 run 仍在流式产出但前端已 IDLE）。修复方向：①仅终止事件或用户主动停止才 finalize/clear；否则保留 pending 并按 `/chat/runs` 状态重连或标记中断；②发送前若该对话有活动 run 则先重连跟随；③`conversation_busy` 改为瞬时提示，不落成助手消息、不写入历史。关联 `feat-opt-context-verify`（该收口验收应覆盖"断连后不丢失运行态"）。
+
+- [2026-09-16] [VERIFY→FIX·已完成] **对话流式输出导致 WebView 主线程卡顿**：已在 `984bc33` 修复——客户端以 50ms 窗口合并连续 token/thought，结构化边界立即 flush；历史 `MessageBubble` 使用 memo 隔离，Markdown 去掉同一内容的 effect 二次解析。回归测试证明 200 个连续 thought chunk 至多产生 3 次助手消息更新；UI 166 项测试与生产构建通过。原始证据：本机 `~/.trilobite-dev/trilobite-chat/runs.db` 最新运行在 28.4 秒内产生 803 个 `thought` 事件（1496 字，平均 1.9 字/事件、14.2ms/事件，738 次间隔小于 16.7ms）。
+
+- [2026-09-16] [用户·定位重定/DESIGN] **已排入当前 Sprint（2026-09-16），追踪 id `feat-opt-tool-history-context`**。长程智能体跨回合工具调用历史与结果必须进入上下文：诊断确认同回合内 ReAct 正常，但跨回合被前端 `toSidecarChatHistory` 剥离（仅回传 content/thought/deep_analysis/mentions/attachments），导致模型每轮重复读取（如 `.harness` 协议）、重复执行与证据链断裂；原决策 `docs/design/2026-09-10-chat-timeline.md`「不回传 toolCalls」为 InkNote 轻量问答遗留，已标记 superseded。**要求**：`ChatMessage` 扩展支持 assistant `tool_calls` + `role=tool`；有界化（近 N 回合原文 + 更早回合摘要/丢弃结果，单条上限、总预算）；改造 `_maybe_compress` 感知 tool 消息；大产物落工作区 artifact；保持调用/结果配对完整；反转 `convStorage.test.ts:123`。**未排期**，待确认：N 与字节上限、早年摘要 vs 只留调用、是否与"项目规则按会话缓存"合并为同一增量。决策记录见 `.harness/registry/decisions/2026-09-16-tool-history-in-context.md`。
 
 - [2026-09-15] [用户·过程实现设计] 用户给出七阶段映射想法并要求写详细实现文档。已出 `docs/design/2026-09-15-project-process-implementation.md`：①七阶段**域无关**（discover 需求/分析、design 设计、plan 拆任务、build 执行、**verify=用证据确认验收而非仅单测**、release 集成打包、retro 回顾），阶段**可选/可迭代**；②产出落点=扩展现有 `materials` 承载设计/验证/发布/回顾产物（正文存工作区文件、DB 只索引）+ 新 `project_dev_log`；③完成合约（`evidence_kind` programmatic/semantic/manual + `completion` 只前进 + 执行者不可置 verified）+ 分层验证；④指导技能（可进化）与运行时门控（不可进化）分离；⑤过程 Profile 首批软件/数据/金融/写作。交付切片：增量1=开发日志+完成合约门控（**已排入当前 Sprint，见「已规划」**），增量2=阶段+方向区+资料扩展，增量3=阶段技能+Profile，增量4=发布/回顾产物。§13 已裁决：①产物落点=**扩展现有 materials**（参考材料栏）+origin/phase/kind；②`run_summary`=**运行时自动兜底 + Agent 可补充**；③`phase`=**需求级**（requirements.phase 为 owner，任务经 req_id 关联，项目为派生视图）；④Profile=**开放可配置**（非枚举、不授权限）。仅 Profile 字段结构留待增量3。
 - [2026-09-15] [用户澄清·harness-kit] 用户明确：只**借鉴 harness-kit 对项目流程的管理方法与思想**，不搬运 `.harness/` 文件/hooks/install/vendor pack 等产物。据此重写为过程模型总纲 `docs/design/2026-09-15-project-development-process-model.md`：五层关注点（方向/规划/执行/证据完成/留痕学习）+ 项目级生命周期阶段 + 完成合约（验收标准+证据+不可自评+完成标记只前进）+ 决策/约束注册表 + 需求池方向分区，含 6 条不变量。上一版 `harness-kit-product-integration-kiss.md`（vendor pack/ensure/投影、按执行者分层）**已作废**——其前提是把 `.harness/` 文件真正铺进项目，与用户意图不符。5 条增量方向待 PLAN，4 项待确认见新文档 §11。
@@ -45,6 +72,12 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 - Generation Manifest、隔离工作树、固定评测、晋升与健康回退。
 - 在积累真实时序轨迹后比较规则积分器、bandit、普通时序模型与 SNN。
 - 自主目标跨多个工作区/项目的统一管理页面。
+
+- [2026-09-17] [VERIFY] **未附加项目的普通 Agent 对话仍隐式加载当前 vault 的代码项目上下文**。前端在无绑定时正确发送 `project_id=null`，项目敏捷数据/专属工具也会关闭；但 `run_chat` 仅以全局 `TLB_VAULT_PATH` 是否存在为条件，无视 `req.project_id`，仍发现并注入 `AGENTS.md`/`CLAUDE.md`、Git/manifest/验证命令并广播 `project_instructions_loaded`/`repo_status`。同时 `list_dir`、`read_file`、`search_files`、`write_file`、`edit_file` 属于 always-on 工具，未绑定对话仍可作用于当前 vault。结果是 UI 同时显示“未附加项目”和“项目规则/代码仓库”，并造成跨项目上下文泄露与意外文件操作风险。修复应建立单一显式作用域：未绑定时默认不注入 repo 规则、不暴露 workspace 文件工具；若保留独立“当前工作区”模式，则必须在 UI 明示其根目录/权限，且与“附加项目”区分，不能静默继承。
+
+- [2026-09-17] [用户·DESIGN] **未绑定对话的项目发现与绑定建议**：未绑定默认不加载项目/仓库/工作区内容，仅保留按需调用的低权限 `list_projects`（有界摘要，不含物理路径/正文）与 `suggest_project_binding`。用户询问项目时可展示摘要；用户明确要求修改、开发或需要读取项目正文时，Agent 必须先发出结构化绑定建议，由用户确认后调用现有会话绑定能力，禁止自动绑定或把当前 vault/最近项目当默认。无关对话不自动查询全部项目。设计见 `.harness/registry/decisions/2026-09-17-unbound-project-discovery-and-binding.md`。
+
+- [2026-09-17] [VERIFY→FIX·已完成] **“项目规则/仓库上下文按会话只注入一次”在 sidecar 重启后失效**。已在 `45167fa` 修复：将 conversation + context key 的 fingerprint 持久化到现有 `trilobite-chat/runs.db`，用事务保证比较与更新原子性；sidecar 重启后旧对话仍能识别已注入状态，规则/仓库内容 fingerprint 真正变化时仍会重新广播；SQLite 异常时降级为进程内缓存，不中断聊天。新增重启恢复回归测试，相关 sidecar 17 项测试通过。`feat-opt-context-verify` 保持 false，待真实应用重启冒烟收口。
 
 ## 已规划
 

@@ -35,7 +35,16 @@ import type {
   Whiteboard,
   CreateWhiteboardInput,
   UpdateWhiteboardInput,
+  DevLogEntry,
 } from "../types";
+
+export interface StatusTelemetry {
+  latency_ms: number | null;
+  sidecar_cpu_pct: number | null;
+  memory_mb: number | null;
+  error_count: number;
+  encoding: string;
+}
 
 export interface ActiveLlm {
   provider: string;
@@ -44,6 +53,7 @@ export interface ActiveLlm {
   reasoning_effort: ReasoningEffort;
   max_output_tokens?: number;
   temperature?: number;
+  context_window_tokens?: number;
 }
 
 export interface LlmProfile {
@@ -52,6 +62,7 @@ export interface LlmProfile {
   reasoning_effort: ReasoningEffort;
   max_output_tokens?: number;
   temperature?: number;
+  context_window_tokens?: number;
 }
 
 export type ReasoningEffort =
@@ -69,6 +80,7 @@ export interface LlmGenerationOptions {
   reasoningEffort?: ReasoningEffort;
   maxOutputTokens?: number;
   temperature?: number;
+  contextWindowTokens?: number;
 }
 
 export interface ImageGenerationConfig {
@@ -280,6 +292,12 @@ export const api = {
     options: LlmGenerationOptions = {},
   ) => invoke<void>("save_llm_profile", { provider, model, baseUrl, ...options }),
 
+  getLlmModelHistory: () =>
+    invoke<Record<string, string[]>>("get_llm_model_history"),
+
+  forgetLlmModel: (provider: string, model: string) =>
+    invoke<void>("forget_llm_model", { provider, model }),
+
   getImageGenerationConfig: () =>
     invoke<ImageGenerationConfig>("get_image_generation_config"),
 
@@ -322,6 +340,11 @@ export const api = {
 
   getSidecarPort: () => invoke<number | null>("get_sidecar_port"),
   pingSidecar: () => invoke<boolean>("ping_sidecar"),
+  getStatusTelemetry: (filePath?: string) =>
+    invoke<StatusTelemetry>(
+      "get_status_telemetry",
+      filePath ? { filePath } : {},
+    ),
   testLlmEndpoint: (baseUrl: string) =>
     invoke<void>("test_llm_endpoint", { baseUrl }),
   restartSidecar: () => invoke<number>("restart_sidecar"),
@@ -674,4 +697,23 @@ export const api = {
 
   revokeProjectTaskDelegation: (projectId: string, taskId: string) =>
     invoke<number>("revoke_project_task_delegation", { projectId, taskId }),
+
+  listDevLog: (
+    projectId: string,
+    options?: {
+      kind?: string;
+      excludeKind?: string;
+      query?: string;
+      limit?: number;
+      before?: string;
+    },
+  ) =>
+    invoke<DevLogEntry[]>("list_dev_log", {
+      projectId,
+      kind: options?.kind ?? null,
+      excludeKind: options?.excludeKind ?? null,
+      query: options?.query ?? null,
+      limit: options?.limit ?? null,
+      before: options?.before ?? null,
+    }),
 };

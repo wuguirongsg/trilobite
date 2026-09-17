@@ -16,6 +16,7 @@ pub mod runtime_manifest;
 pub mod runtime_mode;
 pub mod sidecar;
 pub mod state;
+pub mod status_telemetry;
 pub mod ui_serving;
 pub mod vault;
 
@@ -709,6 +710,8 @@ pub fn run() {
             commands::config::has_api_key,
             commands::config::get_llm_profiles,
             commands::config::save_llm_profile,
+            commands::config::get_llm_model_history,
+            commands::config::forget_llm_model,
             commands::config::get_image_generation_config,
             commands::config::set_image_generation_config,
             commands::config::get_vision_config,
@@ -735,6 +738,7 @@ pub fn run() {
             commands::vault::get_active_vault,
             commands::sidecar::get_sidecar_port,
             commands::sidecar::ping_sidecar,
+            commands::sidecar::get_status_telemetry,
             commands::sidecar::test_llm_endpoint,
             commands::sidecar::restart_sidecar,
             commands::runtime::list_runtime_artifacts,
@@ -821,6 +825,9 @@ pub fn run() {
             commands::projects::create_project_whiteboard,
             commands::projects::update_project_whiteboard,
             commands::projects::delete_project_whiteboard,
+            commands::projects::list_dev_log,
+            commands::projects::append_dev_log_entry,
+            commands::projects::search_dev_log,
         ])
         .build(tauri::generate_context!())
         .expect("error while running tlb application")

@@ -118,6 +118,25 @@ def probe_repo(workspace_root: str | Path) -> RepoProbe:
     return probe
 
 
+def repo_context_identity(probe: RepoProbe) -> tuple[str, ...]:
+    """Stable identity for the full repo context, excluding volatile Git state.
+
+    Branch, HEAD, and dirty paths are refreshed by ``format_repo_state`` every
+    turn. They must not make the full repository card look newly loaded after
+    each commit.
+    """
+    return (
+        probe.repo_root,
+        probe.vcs_kind,
+        ",".join(probe.manifests),
+        ";".join(
+            f"{candidate.kind}:{candidate.command}:{candidate.source}"
+            for candidate in probe.candidate_commands
+        ),
+        ";".join(probe.warnings),
+    )
+
+
 def format_repo_section(probe: RepoProbe) -> str:
     if probe.vcs_kind == "none" and not probe.manifests:
         return ""
@@ -133,6 +152,20 @@ def format_repo_section(probe: RepoProbe) -> str:
         rendered = "; ".join(f"{c.command}({c.source})" for c in probe.candidate_commands[:6])
         lines.append(f"- suggested_verify: {rendered}")
     return "【代码仓库状态（只读探测，未执行任何命令）】\n" + "\n".join(lines)
+
+
+def format_repo_state(probe: RepoProbe) -> str:
+    """Compact state line for turns after the full repo section was injected."""
+    if probe.vcs_kind == "none" and not probe.manifests:
+        return ""
+    parts: list[str] = []
+    if probe.vcs_kind == "git":
+        parts.append(f"branch {probe.branch or 'unknown'}")
+        parts.append(f"HEAD {(probe.head[:12] if probe.head else 'unknown')}")
+        parts.append(f"dirty {len(probe.dirty_paths)}")
+    if probe.manifests:
+        parts.append("manifests " + ", ".join(probe.manifests))
+    return "【代码仓库状态（本对话已加载）】\n- " + "；".join(parts)
 
 
 def repo_event(probe: RepoProbe) -> dict:

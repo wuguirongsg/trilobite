@@ -105,6 +105,11 @@ async function flush() {
   await new Promise((resolve) => setTimeout(resolve, 0));
 }
 
+async function flushStreamChunks() {
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  await flush();
+}
+
 function userMessage(id: string, content = "hello"): Message {
   return { role: "user", messageId: id, turnId: `turn-${id}`, content };
 }
@@ -169,6 +174,57 @@ describe("startChatRun", () => {
     expect(state.conversationsById.c1.messages[1].content).toContain("boom");
     expect(state.activeRunByConversation.c1).toBeUndefined();
   });
+
+  it("marks a tool as error from tool_end ok=false", async () => {
+    mocks.postSidecar.mockResolvedValue({ ok: true });
+    mocks.parseSse.mockImplementation(() =>
+      fromEvents([
+        { type: "tool_start", name: "shell_command", input: { command: "ls" } },
+        { type: "tool_end", name: "shell_command", output: "未知工具: shell_command", ok: false },
+        { type: "done" },
+      ]),
+    );
+
+    await startChatRun(startArgs("c1", userMessage("u1")));
+
+    const assistant = useAgentStore.getState().conversationsById.c1.messages[1];
+    const toolBlock = assistant.blocks?.find((block) => block.type === "tool");
+    expect(toolBlock && toolBlock.type === "tool" ? toolBlock.tool.status : null).toBe("error");
+  });
+
+  it("tracks explicit self-evolution lifecycle events while the run is active", async () => {
+    const stream = controllableStream();
+    mocks.postSidecar.mockResolvedValue({ session_id: "c1" });
+    mocks.parseSse.mockImplementation(() => stream.iterator);
+
+    const pending = startChatRun(startArgs("c1", userMessage("u1")));
+    await flush();
+    const runId = useAgentStore.getState().activeRunByConversation.c1;
+
+    stream.push({
+      type: "evolution_state",
+      active: true,
+      phase: "modifying",
+      detail: "ui/src/App.tsx",
+    });
+    await flush();
+    expect(useAgentStore.getState().runsById[runId].evolution).toEqual({
+      phase: "modifying",
+      detail: "ui/src/App.tsx",
+    });
+
+    stream.push({ type: "evolution_state", active: true, phase: "validating", detail: "pnpm test" });
+    await flush();
+    expect(useAgentStore.getState().runsById[runId].evolution?.phase).toBe("validating");
+
+    stream.push({ type: "evolution_state", active: false, phase: "completed" });
+    await flush();
+    expect(useAgentStore.getState().runsById[runId].evolution).toBeUndefined();
+
+    stream.push({ type: "done" });
+    stream.end();
+    await pending;
+  });
 });
 
 describe("stopConversationRun", () => {
@@ -213,7 +269,7 @@ describe("parallel conversations", () => {
 
     streams.get("c1")?.push({ type: "token", content: "alpha" });
     streams.get("c2")?.push({ type: "token", content: "beta" });
-    await flush();
+    await flushStreamChunks();
     expect(state().conversationsById.c1.messages[1].content).toBe("alpha");
     expect(state().conversationsById.c2.messages[1].content).toBe("beta");
 
@@ -289,5 +345,161 @@ describe("restoreChatRuns", () => {
     expect(assistant?.content).toBe("resumed");
     expect(assistant?.streaming).toBe(false);
     expect(state.activeRunByConversation.c2).toBeUndefined();
+  });
+});
+
+describe("duplicate suppression", () => {
+  it("ignores re-delivered events with an already-applied seq", async () => {
+    mocks.postSidecar.mockResolvedValue({ ok: true });
+    mocks.parseSse.mockImplementation(() =>
+      fromEvents([
+        { type: "token", content: "a", seq: 1 },
+        { type: "token", content: "a", seq: 1 },
+        { type: "token", content: "b", seq: 2 },
+        { type: "done", seq: 3 },
+      ]),
+    );
+
+    await startChatRun(startArgs("c1", userMessage("u1")));
+
+    const messages = useAgentStore.getState().conversationsById.c1.messages;
+    expect(messages[1].content).toBe("ab");
+  });
+
+  it("resets the target message before replaying on reconnect", async () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => (store.has(key) ? (store.get(key) as string) : null),
+      setItem: (key: string, value: string) => store.set(key, value),
+      removeItem: (key: string) => store.delete(key),
+    });
+    store.set(
+      "tlb:pending-chat-runs",
+      JSON.stringify([{ runId: "r1", conversationId: "c1", turnId: "t1" }]),
+    );
+    vi.stubGlobal("fetch", vi.fn(async () => ({})));
+
+    useAgentStore.getState().setMessages("c1", [
+      { role: "user", messageId: "u1", content: "hi" },
+      {
+        role: "assistant",
+        messageId: "a1",
+        runId: "r1",
+        content: "partial",
+        thought: "old",
+        toolCalls: [],
+        blocks: [{ type: "text", text: "partial" }],
+        streaming: true,
+        createdAt: Date.now(),
+      },
+    ]);
+    mocks.resolveSidecarPort.mockResolvedValue(1234);
+    mocks.requestSidecarJson.mockResolvedValue({ status: "running" });
+    mocks.parseSse.mockImplementation(() =>
+      fromEvents([
+        { type: "token", content: "full", seq: 1 },
+        { type: "done", seq: 2 },
+      ]),
+    );
+
+    await restoreChatRuns(((key: string) => key) as never);
+
+    const assistant = useAgentStore
+      .getState()
+      .conversationsById.c1.messages.find((message) => message.runId === "r1");
+    expect(assistant?.content).toBe("full");
+    expect(assistant?.blocks).toEqual([{ type: "text", text: "full" }]);
+  });
+
+  it("does not start a second consumer for a run already being restored", async () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => (store.has(key) ? (store.get(key) as string) : null),
+      setItem: (key: string, value: string) => store.set(key, value),
+      removeItem: (key: string) => store.delete(key),
+    });
+    store.set(
+      "tlb:pending-chat-runs",
+      JSON.stringify([{ runId: "r3", conversationId: "c1", turnId: "t3" }]),
+    );
+    vi.stubGlobal("fetch", vi.fn(async () => ({})));
+
+    const stream = controllableStream();
+    mocks.resolveSidecarPort.mockResolvedValue(1234);
+    mocks.requestSidecarJson.mockResolvedValue({ status: "running" });
+    mocks.parseSse.mockImplementation(() => stream.iterator);
+
+    const first = restoreChatRuns(((key: string) => key) as never);
+    await flush();
+    const second = restoreChatRuns(((key: string) => key) as never);
+    await flush();
+
+    stream.push({ type: "token", content: "X", seq: 1 });
+    stream.push({ type: "token", content: "Y", seq: 2 });
+    stream.push({ type: "done", seq: 3 });
+    stream.end();
+    await first;
+    await second;
+
+    expect(mocks.parseSse).toHaveBeenCalledTimes(1);
+    const assistant = useAgentStore
+      .getState()
+      .conversationsById.c1.messages.find((message) => message.runId === "r3");
+    expect(assistant?.content).toBe("XY");
+  });
+});
+
+describe("stream chunk batching", () => {
+  it("coalesces high-frequency thought chunks into one message update", async () => {
+    mocks.postSidecar.mockResolvedValue({ ok: true });
+    mocks.parseSse.mockImplementation(() =>
+      fromEvents([
+        ...Array.from({ length: 200 }, (_, index) => ({
+          type: "thought",
+          content: String(index % 10),
+          seq: index + 1,
+        })),
+        { type: "done", seq: 201 },
+      ]),
+    );
+
+    let assistantMessageUpdates = 0;
+    const unsubscribe = useAgentStore.subscribe((state, previous) => {
+      const messages = state.conversationsById.c1.messages;
+      const previousMessages = previous.conversationsById.c1.messages;
+      if (messages !== previousMessages && messages.some((message) => message.role === "assistant")) {
+        assistantMessageUpdates += 1;
+      }
+    });
+
+    await startChatRun(startArgs("c1", userMessage("u1")));
+    unsubscribe();
+
+    const assistant = useAgentStore.getState().conversationsById.c1.messages[1];
+    expect(assistant.thought).toHaveLength(200);
+    expect(assistantMessageUpdates).toBeLessThanOrEqual(3);
+  });
+
+  it("flushes buffered text before a tool boundary", async () => {
+    mocks.postSidecar.mockResolvedValue({ ok: true });
+    mocks.parseSse.mockImplementation(() =>
+      fromEvents([
+        { type: "thought", content: "plan", seq: 1 },
+        { type: "tool_start", name: "read_file", input: { path: "a.md" }, seq: 2 },
+        { type: "tool_end", name: "read_file", output: "ok", seq: 3 },
+        { type: "token", content: "answer", seq: 4 },
+        { type: "done", seq: 5 },
+      ]),
+    );
+
+    await startChatRun(startArgs("c1", userMessage("u1")));
+
+    const assistant = useAgentStore.getState().conversationsById.c1.messages[1];
+    expect(assistant.blocks?.map((block) => block.type)).toEqual([
+      "thought",
+      "tool",
+      "text",
+    ]);
+    expect(assistant.content).toBe("answer");
   });
 });

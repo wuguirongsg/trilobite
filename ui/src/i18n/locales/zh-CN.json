@@ -18,7 +18,7 @@
   "nav": {
     "workspace": "工作区",
     "gallery": "Gallery",
-    "projects": "项目",
+    "projects": "项目空间",
     "databases": "数据库",
     "agent": "Agent",
     "capture": "文章采集",
@@ -119,7 +119,31 @@
     "page_zoom": "页面缩放",
     "zoom_small": "小",
     "zoom_medium": "中",
-    "zoom_large": "大"
+    "zoom_large": "大",
+    "self_evolution_modifying": "自我进化 · 修改中",
+    "self_evolution_validating": "自我进化 · 验证中",
+    "self_evolution_promoting": "自我进化 · 晋升中",
+    "llm_title": "当前模型，点击打开 Agent",
+    "llm_unknown": "未选择"
+  },
+  "statusbar": {
+    "branch": "当前分支",
+    "syntax": "文件类型",
+    "idle": "空闲",
+    "reasoning": "思考中",
+    "latency": "Sidecar 往返延迟",
+    "sidecar_cpu": "Sidecar CPU",
+    "memory": "Host + Sidecar 内存",
+    "errors": "近期错误日志",
+    "encoding": "文件编码",
+    "offline": "Sidecar 未连接",
+    "autonomy_offline": "离线",
+    "autonomy_observing": "观察",
+    "autonomy_paused": "暂停",
+    "autonomy_waiting": "等待",
+    "autonomy_exploring": "探索 {{n}}",
+    "autonomy_attention": "需关注 {{n}}",
+    "autonomy_candidates": "候选 {{n}}"
   },
   "sidebar": {
     "my_notes": "My Notes",
@@ -230,7 +254,7 @@
   },
   "capture": {
     "title": "文章采集",
-    "subtitle": "粘贴 URL，抓取网页内容保存为笔记",
+    "subtitle": "",
     "mode_fast": "快速采集",
     "mode_ai": "AI 深度采集",
     "mode_fast_desc": "直接抓取保存原始内容，不调用 AI，速度快",
@@ -319,7 +343,9 @@
     "tools": {
       "running_description": "正在{{action}}",
       "completed_description": "已完成：{{action}}",
+      "failed_description": "执行失败：{{action}}",
       "done": "已完成",
+      "failed": "失败",
       "input": "输入",
       "output": "输出",
       "actions": {
@@ -355,7 +381,7 @@
         "search_notes_semantic": "语义检索笔记",
         "search_workspace_semantic": "语义检索工作区文档",
         "python_repl": "运行数据分析",
-        "shell_exec": "执行笔记库命令",
+        "shell_exec": "执行shell命令",
         "shell_exec_global": "执行系统命令",
         "curl_fetch": "请求网络资源",
         "wget_download": "下载网络文件",
@@ -863,6 +889,8 @@
       "model_label": "模型",
       "model_field": "模型",
       "model_hint": "填写服务商公开的模型 ID",
+      "model_history": "历史模型",
+      "model_history_remove": "从历史记录中删除",
       "endpoint_label": "Endpoint",
       "endpoint_placeholder": "https://api.example.com/v1",
       "endpoint_hint": "OpenAI 兼容接口需包含版本路径",
@@ -874,6 +902,9 @@
       "max_output_tokens_hint": "限制回答输出长度，不是上下文窗口大小",
       "temperature": "Temperature",
       "temperature_hint": "范围 0–2；部分推理模型会忽略该值",
+      "context_window_tokens": "上下文窗口（Token）",
+      "context_window_tokens_hint": "填入供应商或本地运行时的实际上下文上限；留空时不显示百分比",
+      "err_context_window_tokens": "上下文窗口必须是 1 到 10,000,000 之间的整数",
       "provider_default_placeholder": "服务商默认",
       "err_max_output_tokens": "最大输出 Token 必须是 1–1000000 的整数",
       "err_temperature": "Temperature 必须在 0–2 之间",
@@ -937,7 +968,7 @@
       "agent_behavior_title": "Agent 行为",
       "agent_behavior_subtitle": "约束单次回复中的工具循环，以及任务结束前是否复盘完成度。对所有模型生效；本地小模型档位仍有更低硬顶。",
       "max_tool_rounds": "单轮最大工具调用次数",
-      "max_tool_rounds_hint": "范围 5–100，默认 24",
+      "max_tool_rounds_hint": "范围 5–100，默认 100",
       "max_tool_rounds_desc": "达到上限后 Agent 会停止调用工具并总结进度。tiny/light 本地档仍分别限制为 2/3 次。",
       "reflection_before_save": "任务结束前复盘",
       "reflection_before_save_hint": "模型准备结束本轮前，对照用户目标检查是否真的完成；未完成会要求补做（最多再续一轮）",
@@ -1349,8 +1380,8 @@
   },
   "project": {
     "title": "项目",
-    "studio_label": "AGILE PROJECT WORKSPACE",
-    "hero_title": "以目标驱动演进，与智能体协同推进每一个项目。",
+    "studio_label": "项目空间",
+    "hero_title": "项目空间",
     "subtitle": "一个空间即一个项目。统一集成工作区文件、敏捷需求池、看板任务与智能体协作。",
     "create_hint": "定义核心目标与需求，开启智能体敏捷协同推进",
     "stats": {
@@ -1359,9 +1390,9 @@
       "recent": "近 7 天活跃"
     },
     "library_label": "PROJECT WORKSPACES",
-    "library_title": "项目工作区",
-    "project_count": "当前共有 {{count}} 个项目空间",
-    "search_placeholder": "搜索项目名称、目标愿景...",
+    "library_title": "项目空间",
+    "project_count": "",
+    "search_placeholder": "搜索空间名称、目标愿景...",
     "clear_search": "清除搜索",
     "filter_all": "全部",
     "no_matches": "没有找到匹配的项目空间",
@@ -1433,7 +1464,8 @@
       "materials": "材料",
       "whiteboards": "白板",
       "structure": "结构",
-      "context": "上下文"
+      "context": "上下文",
+      "dev_log": "开发日志"
     },
     "status": {
       "active": "进行中",
@@ -1664,7 +1696,24 @@
       "plan_load_failed": "无法读取关联的 Agent 计划",
       "plan_artifacts": "项计划产物",
       "created_at": "创建于",
-      "updated_at": "更新于"
+      "updated_at": "更新于",
+      "completion": "完成合约",
+      "evidence_kind": "证据类型",
+      "evidence_refs": "证据",
+      "evidence_none": "暂无证据",
+      "uncovered_criteria": "未覆盖的验收项",
+      "uncovered_criteria_hint": "需求验收标准中仍有 {{count}} 项未在任务清单中勾选",
+      "completion_state": {
+        "open": "未提交",
+        "submitted": "已提交待验证",
+        "verified": "已验证"
+      },
+      "evidence_kind_value": {
+        "programmatic": "程序化",
+        "semantic": "语义",
+        "manual": "人工"
+      },
+      "evidence_exit_code": "退出码 {{code}}"
     },
     "whiteboards": {
       "title": "项目白板",
@@ -1692,6 +1741,33 @@
       "create_failed": "创建项目失败",
       "save_failed": "保存失败",
       "title_required": "项目标题不能为空"
+    },
+    "dev_log": {
+      "title": "开发日志",
+      "subtitle": "按类型与关键词回读决策、约束、运行摘要与被拒记录。日志只追加、不修改。",
+      "filter_all": "全部类型",
+      "filter_primary": "主要记录",
+      "filter_type": {
+        "decision": "决策",
+        "constraint": "约束",
+        "run_summary": "运行摘要",
+        "rejected": "被拒",
+        "milestone": "里程碑"
+      },
+      "search_placeholder": "搜索摘要或详情…",
+      "clear_search": "清除搜索",
+      "empty": "暂无开发日志",
+      "empty_hint": "当 Agent 或运行时写入决策、约束或运行摘要后，这里会显示。",
+      "no_matches": "没有匹配的日志",
+      "no_matches_hint": "换一个类型或关键词试试。",
+      "author": "记录者",
+      "refs": "引用",
+      "ref_open_failed": "无法打开该引用",
+      "load_more": "加载更多",
+      "loading_more": "加载中…",
+      "all_loaded": "已到底",
+      "load_failed": "读取开发日志失败",
+      "count": "{{count}} 条"
     }
   },
   "errors": {

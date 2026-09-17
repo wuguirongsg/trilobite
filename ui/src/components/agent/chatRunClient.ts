@@ -32,12 +32,13 @@ import {
   patchMessageBlocks,
   PLAN_LIFECYCLE_TOOLS,
 } from "./streamBlocks";
-import type { Message } from "./types";
+import type { ContextUsage, Message, MessageContextUsage } from "./types";
 
 export interface ChatRunInference {
   reasoning_effort: string;
   max_output_tokens: number | null;
   temperature: number | null;
+  context_window_tokens?: number | null;
 }
 
 export interface StartChatRunArgs {
@@ -63,13 +64,16 @@ interface ActiveChatRun {
   controller: AbortController;
   port: number | null;
   stopped: boolean;
+  lastSeq: number;
 }
 
 const TERMINAL_EVENTS = new Set(["done", "error", "cancelled"]);
 const INTERRUPTED_STATUSES = new Set(["interrupted", "failed", "cancelled"]);
 const PENDING_RUNS_KEY = "tlb:pending-chat-runs";
+const STREAM_CHUNK_FLUSH_MS = 50;
 
 const activeRuns = new Map<string, ActiveChatRun>();
+let restoreInFlight = false;
 
 function storage(): Storage | null {
   return typeof localStorage === "undefined" ? null : localStorage;
@@ -189,6 +193,29 @@ async function applyRunEvent(
       ...last,
       inference: evt as unknown as InferenceConfigEvent,
     }));
+  } else if (type === "context_usage") {
+    const rawCurrent = (evt.current as Record<string, unknown>) ?? {};
+    const rawTotal = (evt.run_total as Record<string, unknown>) ?? {};
+    const current: ContextUsage = {
+      input_tokens: Number(rawCurrent.input_tokens ?? 0),
+      output_tokens: typeof rawCurrent.output_tokens === "number" ? rawCurrent.output_tokens : null,
+      total_tokens: typeof rawCurrent.total_tokens === "number" ? rawCurrent.total_tokens : null,
+      source: rawCurrent.source === "exact" ? "exact" : "estimate",
+      ...(typeof rawCurrent.percent === "number" ? { percent: rawCurrent.percent } : {}),
+    };
+    const runTotal: MessageContextUsage["runTotal"] = {
+      input_tokens: Number(rawTotal.input_tokens ?? 0),
+      output_tokens: Number(rawTotal.output_tokens ?? 0),
+      total_tokens: Number(rawTotal.total_tokens ?? 0),
+    };
+    patchTarget(conversationId, targetMessageId, (last) => ({
+      ...last,
+      contextUsage: {
+        windowTokens: typeof evt.window_tokens === "number" ? evt.window_tokens : null,
+        current,
+        runTotal,
+      },
+    }));
   } else if (type === "token") {
     patchTarget(conversationId, targetMessageId, (last) =>
       patchMessageBlocks(last, applyToken(last.blocks, evt.content as string)),
@@ -279,8 +306,9 @@ async function applyRunEvent(
   } else if (type === "tool_end") {
     const toolName = evt.name as string;
     const toolOutput = evt.output as string | undefined;
+    const toolOk = evt.ok !== false;
     patchTarget(conversationId, targetMessageId, (last) =>
-      patchMessageBlocks(last, applyToolEnd(last.blocks, toolName, toolOutput)),
+      patchMessageBlocks(last, applyToolEnd(last.blocks, toolName, toolOutput, toolOk)),
     );
     if (PLAN_LIFECYCLE_TOOLS.has(toolName) && toolOutput) {
       const planId = parsePlanId(toolOutput);
@@ -299,6 +327,15 @@ async function applyRunEvent(
     useAgentStore.getState().updateRun(runId, { status: "queued" });
   } else if (type === "running") {
     useAgentStore.getState().updateRun(runId, { status: "running" });
+  } else if (type === "evolution_state") {
+    const phase = String(evt.phase ?? "");
+    const active = evt.active === true;
+    const validPhase = phase === "modifying" || phase === "validating" || phase === "promoting";
+    useAgentStore.getState().updateRun(runId, {
+      evolution: active && validPhase
+        ? { phase, detail: String(evt.detail ?? "") }
+        : undefined,
+    });
   } else if (type === "auth_required") {
     useAgentStore.getState().pushPendingAuth(runId, {
       requestId: evt.request_id as string,
@@ -366,12 +403,60 @@ async function consumeRunStream(args: {
   t: TFunction;
 }): Promise<void> {
   const { runId, conversationId, targetMessageId, response, t } = args;
+  const run = activeRuns.get(runId);
+  let bufferedType: "token" | "thought" | null = null;
+  let bufferedContent = "";
+  let flushTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const flushBufferedChunks = async () => {
+    if (flushTimer != null) {
+      clearTimeout(flushTimer);
+      flushTimer = null;
+    }
+    if (!bufferedType || !bufferedContent) return;
+    const evt: SseEvent = { type: bufferedType, content: bufferedContent };
+    bufferedType = null;
+    bufferedContent = "";
+    await applyRunEvent(conversationId, targetMessageId, runId, evt, t);
+  };
+
+  const bufferStreamChunk = async (evt: SseEvent) => {
+    const type = evt.type as "token" | "thought";
+    const content = String(evt.content ?? "");
+    if (!content) return;
+    if (bufferedType && bufferedType !== type) {
+      await flushBufferedChunks();
+    }
+    bufferedType = type;
+    bufferedContent += content;
+    if (flushTimer == null) {
+      flushTimer = setTimeout(() => {
+        void flushBufferedChunks();
+      }, STREAM_CHUNK_FLUSH_MS);
+    }
+  };
+
   try {
     for await (const evt of parseSse(response)) {
+      const seq = Number(evt.seq);
+      const hasSeq = Number.isFinite(seq) && seq > 0;
+      if (hasSeq && run) {
+        if (seq <= run.lastSeq) {
+          if (TERMINAL_EVENTS.has(evt.type)) break;
+          continue;
+        }
+        run.lastSeq = seq;
+      }
+      if (evt.type === "token" || evt.type === "thought") {
+        await bufferStreamChunk(evt);
+        continue;
+      }
+      await flushBufferedChunks();
       await applyRunEvent(conversationId, targetMessageId, runId, evt, t);
       if (TERMINAL_EVENTS.has(evt.type)) break;
     }
   } catch (e) {
+    await flushBufferedChunks();
     if (!activeRuns.get(runId)?.stopped) {
       patchTarget(conversationId, targetMessageId, (last) => ({
         ...last,
@@ -381,6 +466,7 @@ async function consumeRunStream(args: {
       await persistConversation(conversationId, t);
     }
   } finally {
+    await flushBufferedChunks();
     await finalizeRun(conversationId, targetMessageId, runId, t, activeRuns.get(runId)?.stopped ?? false);
   }
 }
@@ -406,6 +492,7 @@ export async function startChatRun(args: StartChatRunArgs): Promise<void> {
     controller: new AbortController(),
     port: null,
     stopped: false,
+    lastSeq: 0,
   };
   activeRuns.set(runId, run);
   writePendingRun({ runId, conversationId, turnId });
@@ -475,6 +562,7 @@ export async function startChatRun(args: StartChatRunArgs): Promise<void> {
           reasoning_effort: inference.reasoning_effort,
           max_output_tokens: inference.max_output_tokens,
           temperature: inference.temperature,
+          context_window_tokens: inference.context_window_tokens ?? null,
         },
         enabled_skills: enabledSkills,
         project_id: projectScope?.projectId ?? null,
@@ -516,6 +604,7 @@ async function fetchRunRecord(port: number, runId: string): Promise<{ status: st
 }
 
 export async function reconnectChatRun(ref: PendingChatRun, t: TFunction): Promise<void> {
+  if (activeRuns.has(ref.runId)) return;
   let port: number;
   try {
     port = await resolveSidecarPort();
@@ -548,6 +637,10 @@ export async function reconnectChatRun(ref: PendingChatRun, t: TFunction): Promi
   } else {
     patchTarget(ref.conversationId, targetMessageId as string, (message) => ({
       ...message,
+      content: "",
+      thought: "",
+      toolCalls: [],
+      blocks: [],
       streaming: true,
     }));
   }
@@ -560,6 +653,7 @@ export async function reconnectChatRun(ref: PendingChatRun, t: TFunction): Promi
     controller: new AbortController(),
     port,
     stopped: false,
+    lastSeq: 0,
   });
   useAgentStore.getState().startRun({
     runId: ref.runId,
@@ -599,20 +693,27 @@ export async function reconnectChatRun(ref: PendingChatRun, t: TFunction): Promi
 }
 
 export async function restoreChatRuns(t: TFunction): Promise<void> {
+  if (restoreInFlight) return;
   const refs = readPendingRuns();
   if (refs.length === 0) return;
   let port: number;
+  restoreInFlight = true;
   try {
-    port = await resolveSidecarPort();
-  } catch {
-    return;
-  }
-  for (const ref of refs) {
-    const record = await fetchRunRecord(port, ref.runId);
-    if (!record) {
-      clearPendingRun(ref.runId);
-      continue;
+    try {
+      port = await resolveSidecarPort();
+    } catch {
+      return;
     }
-    await reconnectChatRun(ref, t);
+    for (const ref of refs) {
+      if (activeRuns.has(ref.runId)) continue;
+      const record = await fetchRunRecord(port, ref.runId);
+      if (!record) {
+        clearPendingRun(ref.runId);
+        continue;
+      }
+      await reconnectChatRun(ref, t);
+    }
+  } finally {
+    restoreInFlight = false;
   }
 }
