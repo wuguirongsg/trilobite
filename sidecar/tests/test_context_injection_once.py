@@ -14,20 +14,34 @@ from tlb_agent.context.repo_probe import format_repo_state, probe_repo
 from tlb_agent.core.models import ChatToolTrace
 
 
-def test_session_cache_reports_change_then_stability() -> None:
+def test_session_cache_reports_change_then_stability(tmp_path: Path) -> None:
+    cache = session_cache.SessionContextCache(tmp_path / "runs.db")
+    assert cache.changed("c1", "instructions", "fp-a") is True
+    assert cache.changed("c1", "instructions", "fp-a") is False
+    assert cache.changed("c1", "instructions", "fp-b") is True
+    # Independent keys and sessions never interfere.
+    assert cache.changed("c1", "repo", "fp-a") is True
+    assert cache.changed("c2", "instructions", "fp-a") is True
+
+
+def test_session_cache_survives_process_restart(tmp_path: Path, monkeypatch) -> None:
+    db_path = tmp_path / "runs.db"
+    monkeypatch.setattr(session_cache, "cache_db_path", lambda: db_path)
     session_cache.reset()
     assert session_cache.changed("c1", "instructions", "fp-a") is True
+
+    # A fresh module-level handle models a restarted sidecar process. The
+    # persisted fingerprint must still suppress a duplicate full injection.
+    session_cache.reset()
     assert session_cache.changed("c1", "instructions", "fp-a") is False
     assert session_cache.changed("c1", "instructions", "fp-b") is True
-    # Independent keys and sessions never interfere.
-    assert session_cache.changed("c1", "repo", "fp-a") is True
-    assert session_cache.changed("c2", "instructions", "fp-a") is True
-
-
-def test_anonymous_session_always_reports_change() -> None:
     session_cache.reset()
-    assert session_cache.changed("", "instructions", "fp") is True
-    assert session_cache.changed(None, "instructions", "fp") is True
+
+
+def test_anonymous_session_always_reports_change(tmp_path: Path) -> None:
+    cache = session_cache.SessionContextCache(tmp_path / "runs.db")
+    assert cache.changed("", "instructions", "fp") is True
+    assert cache.changed(None, "instructions", "fp") is True
 
 
 def test_instruction_stub_names_sources(tmp_path: Path) -> None:
