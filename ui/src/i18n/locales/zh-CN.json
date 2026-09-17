@@ -18,7 +18,7 @@
   "nav": {
     "workspace": "工作区",
     "gallery": "Gallery",
-    "projects": "项目",
+    "projects": "项目空间",
     "databases": "数据库",
     "agent": "Agent",
     "capture": "文章采集",
@@ -254,7 +254,7 @@
   },
   "capture": {
     "title": "文章采集",
-    "subtitle": "粘贴 URL，抓取网页内容保存为笔记",
+    "subtitle": "",
     "mode_fast": "快速采集",
     "mode_ai": "AI 深度采集",
     "mode_fast_desc": "直接抓取保存原始内容，不调用 AI，速度快",
@@ -1380,8 +1380,8 @@
   },
   "project": {
     "title": "项目",
-    "studio_label": "AGILE PROJECT WORKSPACE",
-    "hero_title": "以目标驱动演进，与智能体协同推进每一个项目。",
+    "studio_label": "项目空间",
+    "hero_title": "项目空间",
     "subtitle": "一个空间即一个项目。统一集成工作区文件、敏捷需求池、看板任务与智能体协作。",
     "create_hint": "定义核心目标与需求，开启智能体敏捷协同推进",
     "stats": {
@@ -1390,9 +1390,9 @@
       "recent": "近 7 天活跃"
     },
     "library_label": "PROJECT WORKSPACES",
-    "library_title": "项目工作区",
-    "project_count": "当前共有 {{count}} 个项目空间",
-    "search_placeholder": "搜索项目名称、目标愿景...",
+    "library_title": "项目空间",
+    "project_count": "",
+    "search_placeholder": "搜索空间名称、目标愿景...",
     "clear_search": "清除搜索",
     "filter_all": "全部",
     "no_matches": "没有找到匹配的项目空间",

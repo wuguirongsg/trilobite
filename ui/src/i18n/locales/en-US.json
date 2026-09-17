@@ -18,7 +18,7 @@
   "nav": {
     "workspace": "Workspace",
     "gallery": "Gallery",
-    "projects": "Projects",
+    "projects": "Workspace",
     "databases": "Databases",
     "agent": "Agent",
     "capture": "Web Capture",
@@ -254,7 +254,7 @@
   },
   "capture": {
     "title": "Web Capture",
-    "subtitle": "Paste a URL to capture and save as a note",
+    "subtitle": "",
     "mode_fast": "Quick Capture",
     "mode_ai": "AI Deep Capture",
     "mode_fast_desc": "Captures and saves raw content directly without AI, fast",
@@ -1234,7 +1234,7 @@
       "browse_book": "Browse",
       "remove_book": "Remove",
       "search_title": "Full-text Search",
-      "search_placeholder": "Enter keywords…",
+      "search_placeholder": "Search spaces, goals...",
       "search_action": "Search",
       "viewer_empty": "Article preview",
       "viewer_hint": "Open a book home page or pick a search result to read here",
@@ -1380,8 +1380,8 @@
   },
   "project": {
     "title": "Projects",
-    "studio_label": "AGILE PROJECT WORKSPACE",
-    "hero_title": "Turn every goal into continuous agile engineering.",
+    "studio_label": "Workspace",
+    "hero_title": "Workspace",
     "subtitle": "1 Space = 1 Project. Unified workspace with files, agile requirements, tasks, and autonomous agents.",
     "create_hint": "Define goals & requirements to start autonomous collaboration",
     "stats": {
@@ -1390,9 +1390,9 @@
       "recent": "Active in 7d"
     },
     "library_label": "PROJECT WORKSPACES",
-    "library_title": "Project Workspaces",
-    "project_count": "{{count}} project workspace(s)",
-    "search_placeholder": "Search project title, goal...",
+    "library_title": "Workspace",
+    "project_count": "",
+    "search_placeholder": "Search spaces, goals...",
     "clear_search": "Clear search",
     "filter_all": "All",
     "no_matches": "No matching projects",
