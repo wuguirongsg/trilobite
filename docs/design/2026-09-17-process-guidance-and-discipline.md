@@ -8,6 +8,18 @@
 
 ---
 
+## 0. 现状与本文档范围（2026-09-17 核对）
+
+本设计的 **C/D 两层及原增量 2/3 已实现并通过**（当前 Sprint `feat-proc-*` 8 项全 `passes=true`）：
+
+- **C 运行纪律**：`sidecar/tlb_agent/core/run_discipline.py` —— run-start brief（当前阶段 `project.stage` + 未完成合约 + 最近日志）+ 异常运行兜底 `run_summary`（`feat-proc-run-discipline`、`feat-opt-devlog-run-summary-noise`）。
+- **D 完成门控**：`feat-proc-completion-fields`、`feat-proc-verifier-gate`（执行者不可置 `verified`；programmatic 档校验真实退出码 + 证据晚于最后一次修改）。
+- **开发日志**：`feat-proc-dev-log-store` / `-api` / `-tools` / `-ui`。
+
+**实际缺口 = A 过程指导提示词 + B 项目过程手册技能**：Agent 拿到了日志工具，却**没有"何时新增需求 / 拆任务 / 写文档 / 写日志 / 请验收"的步骤指导**，也没有过程手册。本文档据此收敛：**§4 / §5 / §11 是待做部分**；§6 / §7 保留以实现对齐（已在代码中，不重复实现）。
+
+---
+
 ## 1. 问题与判断
 
 **现象**：SE runtime 给了 Agent"能干活的手"，但没给"什么时候该干什么"的过程指导——不知道哪一步新增需求、哪一步拆任务、哪一步写文档、哪一步写日志、哪一步请验收；也没有"开工对齐 / 收工落摘要"的运行纪律。**强制规范**同样缺失（全靠模型自觉）。
@@ -101,7 +113,7 @@
 
 ## 6. C：运行纪律
 
-### 6.1 开工 brief（C1）
+### 6.1 开工 brief（C1，已实现）
 
 - **触发**：run 开始且绑定项目。
 - **内容**（注入 + SSE `run_brief`）：
@@ -115,14 +127,16 @@
 ### 6.2 收工 run_summary（C2）
 
 - **触发**：run 进入终态（`chat_run_supervisor._run` 的 completed / failed / cancelled / interrupted 出口）。
-- **自动兜底（硬）**：运行时**确定性**生成一条 `run_summary`（由 `chat_run_events` + 证据推导：工具概览、涉及文件、验证证据、终态），写入 `project_dev_log`，`author=system`。**不依赖模型记得**。
+- **自动兜底（硬，已实现）**：运行时**确定性**生成 `run_summary`（由 `chat_run_events` 推导：工具调用、错误、终态），写入 `project_dev_log`。**不依赖模型记得**。降噪后**仅异常运行**（`status != completed` / 有 `error` / error 事件）才写，见 `run_discipline.should_fallback_run_summary`。
 - **Agent 补充（软）**：Agent 可调用 `append_dev_log` 追加意图/下一步，`author=agent`，与兜底条目关联。
 - **幂等**：以 `run_id` 为唯一键；重启后不重复写。
 - **落点**：新增 `sidecar/tlb_agent/context/run_discipline.py`（摘要生成），在 supervisor 终态调用。
 
 ---
 
-## 7. D：完成与阶段门控（硬）
+## 7. D：完成与阶段门控（硬，已实现 v1）
+
+> 现状：v1 已完成 programmatic 机械档 + 执行者不可自评（`feat-proc-verifier-gate`）；**语义档（独立验证运行）推到增量 2**。本节描述目标形态，供 A/B 指导层引用。
 
 ### 7.1 完成合约
 
@@ -188,25 +202,32 @@
 
 ---
 
-## 11. 交付切片（features 草案）
+## 11. 交付切片（features）
 
-| 增量 | Feature | 内容 | 依赖 |
-|---|---|---|---|
-| **1（软层，最快见效）** | `feat-process-guidance-prompt` | 七阶段步骤规则 + 当前阶段注入 + `process_guidance_loaded` | SE runtime |
-| | `feat-process-skill` | 1 份内置 `project-process` 手册技能 + 项目运行优先加载 | guidance-prompt |
-| **2（纪律层）** | `feat-dev-log` | `project_dev_log` 表 + `append_dev_log`/`search_dev_log` + UI 区 | 无 |
-| | `feat-run-brief` | 开工 brief（未完成合约 + 最近日志）+ `run_brief` | dev-log |
-| | `feat-run-summary` | 终态自动 run_summary（幂等）+ Agent 补充 | dev-log |
-| **3（硬门控）** | `feat-requirement-phase` | `requirements.phase` + 派生项目阶段视图 | 无 |
-| | `feat-completion-contract` | 合约字段 + `submit_verification` + 执行者不可 verified | dev-log |
-| | `feat-process-gate` | 阶段推进/越范围授权门控 | requirement-phase, completion-contract |
-| | `feat-process-discipline-verify` | 验收 | 全部 |
+**已完成（无需重做，引用既有条目）**
 
-> 增量 1 纯提示词+技能，无 DB 变更，可立即做；增量 2 需新表；增量 3 需 DB 扩展与授权接线。
+| 原切片 | 落地 Feature | 状态 |
+|---|---|---|
+| C 运行纪律 | `feat-proc-run-discipline`、`feat-opt-devlog-run-summary-noise` | ✅ |
+| C 开发日志 | `feat-proc-dev-log-store` / `-api` / `-tools` / `-ui` | ✅ |
+| D 完成合约 | `feat-proc-completion-fields`、`feat-proc-verifier-gate` | ✅（v1） |
+| 收口 | `feat-proc-completion-verify` | ✅ |
+
+**待做（本文档范围 = A/B 指导层，纯提示词 + 技能，无 DB 变更）**
+
+| Feature | 内容 | 依赖 |
+|---|---|---|
+| `feat-process-guidance-prompt` | 七阶段步骤规则表 + 当前阶段强调注入（`context/process_guidance.py`）+ `process_guidance_loaded` | SE runtime |
+| `feat-process-skill` | 1 份内置 `project-process` 手册技能（七阶段方法/模板/正反例）+ 项目运行优先加载 | guidance-prompt |
+| `feat-process-guidance-verify` | A/B 行为验收（见 §12） | 上述两项 |
+
+> A/B 不新增表、不改 Host，仅 sidecar 提示词与 `sidecar/skills/`，风险最低。可并入当前 Sprint 或单开小 Sprint。
 
 ---
 
 ## 12. 验收
+
+> C/D 相关（下列 2、3）已由 `feat-proc-completion-verify` 验收；A/B 指导层只需验收 1、4、5。
 
 1. **指导有效（软）**：discover 场景 Agent 会写入带验收标准的需求；plan 场景会拆任务；retro 场景会写日志（行为评测，允许模型不完美）。
 2. **纪律可靠（硬）**：任何项目运行到终态，**即使 Agent 未写**，也有 `run_summary`；新运行 brief 能列出未完成合约与最近日志。
@@ -243,5 +264,5 @@
 
 1. **B 层技能**：**只做 1 个** `project-process` 手册技能（不按阶段拆 7 份）；需要深度时再拆阶段子技能。
 2. **`run_summary` 粒度**：自动兜底为**工具概览级**（工具/文件/证据/终态），归纳与"为什么/下一步"交给 Agent 补充。
-3. **写入时机**：**仅有实质变更的运行**才写 `run_summary`（避免噪声）。
+3. **写入时机**：兜底 `run_summary` **仅异常运行**写入（实现比"有实质变更"更严格，见 `should_fallback_run_summary`）；正常运行靠 brief + Agent 主动记录。
 4. **brief 上限**：未完成合约 **5** 条、最近开发日志 **5** 条。
