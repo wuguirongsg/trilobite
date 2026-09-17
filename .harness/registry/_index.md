@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-17 23:15] VERIFY 核对 Vite 5.4.21 本地类型与官方配置：`server.hmr=false` 关闭 HMR，`server.watch=null` 关闭文件监听；建议通过独立 `vite --mode no-watch` + Tauri config overlay 提供自我迭代专用启动模式，避免影响日常开发热更新
+
 [2026-09-17 23:09] VERIFY 确认 `pnpm tauri dev --no-watch` 只禁用 Tauri/Rust 文件 watcher，不禁用 `beforeDevCommand` 启动的 Vite HMR；本仓仍运行 `pnpm --filter ui dev` 并监听 `ui/`，因此自我迭代修改前端仍会热更新。约束已记入 backlog → ../product/backlog.md
 
 [2026-09-17 22:24] VERIFY 确认自我迭代截图中的 `shell_exec ×3` 是 UI 三消费者重复追加、不是命令真实执行三次：运行账本对应命令仅一条 `tool_start`（seq=405），但 HMR 期间出现两次额外 `after_seq=0` 订阅；现有去重/幂等状态为 `chatRunClient` 模块局部，跨 HMR 实例失效，旧流也未 abort。已入 backlog，关联 `feat-opt-context-verify` → ../product/backlog.md
