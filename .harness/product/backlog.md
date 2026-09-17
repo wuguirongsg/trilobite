@@ -74,6 +74,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 - [2026-09-17] [用户·DESIGN] **未绑定对话的项目发现与绑定建议**：未绑定默认不加载项目/仓库/工作区内容，仅保留按需调用的低权限 `list_projects`（有界摘要，不含物理路径/正文）与 `suggest_project_binding`。用户询问项目时可展示摘要；用户明确要求修改、开发或需要读取项目正文时，Agent 必须先发出结构化绑定建议，由用户确认后调用现有会话绑定能力，禁止自动绑定或把当前 vault/最近项目当默认。无关对话不自动查询全部项目。设计见 `.harness/registry/decisions/2026-09-17-unbound-project-discovery-and-binding.md`。
 
+- [2026-09-17] [VERIFY] **“项目规则/仓库上下文按会话只注入一次”在 sidecar 重启后失效**（待修）。`feat-opt-session-context-once` 当前只用 `sidecar/tlb_agent/context/session_cache.py` 的进程内 `_STATE` 记录 fingerprint；sidecar 重启、应用重开或开发期频繁重载后缓存清空，旧 conversation 下一轮重新广播 `project_instructions_loaded` / `repo_status` 并在 UI 再次显示。运行账本实证：同一 conversation `a165e811…` 的 13:55 与 14:10 两次 run 都产生两类事件，期间 sidecar 多次重启；同进程内的后续轮则能抑制。现有测试只覆盖单进程连续调用，没有重启恢复。修复需将“已注入 fingerprint/版本”持久化到会话级权威状态（或从持久化历史恢复），并补 sidecar 重启 + 旧对话恢复回归测试；关联 `feat-opt-context-verify`。
+
 ## 已规划
 
 - [2026-09-15] [用户确认·项目开发过程模型 Sprint · 增量 1] **当前 Sprint**。按 `docs/design/2026-09-15-project-process-model.md`（总纲）+ `docs/design/2026-09-15-project-process-implementation.md`（实现）交付 8 项 `feat-proc-*`：开发日志 store/api/tools → 运行纪律（brief + 运行时确定性兜底 run_summary）→ 完成合约字段（evidence_kind / completion 只前进 / evidence_refs）→ 运行时门控（执行者不可自评 + programmatic 证据新鲜且退出码为真）→ 开发日志 UI → 收口。分支 `feat/proc-model`。**已裁决**：①门控 v1 仅 programmatic + 不可自评，语义档（独立验证运行）推增量 2；②任务↔需求沿用 `task_links` 分离表，不加 `tasks.req_id` 列，零迁移；③UI 纳入本增量。后续增量：增量 2=阶段+方向区+资料扩展、增量 3=阶段技能+Profile、增量 4=发布/回顾产物。
