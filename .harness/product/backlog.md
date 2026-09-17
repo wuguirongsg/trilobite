@@ -70,6 +70,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 - 在积累真实时序轨迹后比较规则积分器、bandit、普通时序模型与 SNN。
 - 自主目标跨多个工作区/项目的统一管理页面。
 
+- [2026-09-17] [VERIFY] **未附加项目的普通 Agent 对话仍隐式加载当前 vault 的代码项目上下文**。前端在无绑定时正确发送 `project_id=null`，项目敏捷数据/专属工具也会关闭；但 `run_chat` 仅以全局 `TLB_VAULT_PATH` 是否存在为条件，无视 `req.project_id`，仍发现并注入 `AGENTS.md`/`CLAUDE.md`、Git/manifest/验证命令并广播 `project_instructions_loaded`/`repo_status`。同时 `list_dir`、`read_file`、`search_files`、`write_file`、`edit_file` 属于 always-on 工具，未绑定对话仍可作用于当前 vault。结果是 UI 同时显示“未附加项目”和“项目规则/代码仓库”，并造成跨项目上下文泄露与意外文件操作风险。修复应建立单一显式作用域：未绑定时默认不注入 repo 规则、不暴露 workspace 文件工具；若保留独立“当前工作区”模式，则必须在 UI 明示其根目录/权限，且与“附加项目”区分，不能静默继承。
+
 ## 已规划
 
 - [2026-09-15] [用户确认·项目开发过程模型 Sprint · 增量 1] **当前 Sprint**。按 `docs/design/2026-09-15-project-process-model.md`（总纲）+ `docs/design/2026-09-15-project-process-implementation.md`（实现）交付 8 项 `feat-proc-*`：开发日志 store/api/tools → 运行纪律（brief + 运行时确定性兜底 run_summary）→ 完成合约字段（evidence_kind / completion 只前进 / evidence_refs）→ 运行时门控（执行者不可自评 + programmatic 证据新鲜且退出码为真）→ 开发日志 UI → 收口。分支 `feat/proc-model`。**已裁决**：①门控 v1 仅 programmatic + 不可自评，语义档（独立验证运行）推增量 2；②任务↔需求沿用 `task_links` 分离表，不加 `tasks.req_id` 列，零迁移；③UI 纳入本增量。后续增量：增量 2=阶段+方向区+资料扩展、增量 3=阶段技能+Profile、增量 4=发布/回顾产物。
