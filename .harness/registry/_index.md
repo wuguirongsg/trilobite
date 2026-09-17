@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-17 13:33] DONE 自我迭代顶部 DNA 双螺旋动效：仅活动 run 加载 `self-evolution` 技能时显示，结束自动消失；支持减少动态效果。前端 174 tests passed、生产构建通过 → sessions/2026-09-17-1333.md
+
 [2026-09-17 13:07] DECISION 未绑定对话采用“项目可发现、内容不可见、写入前确认绑定”：新增按需项目摘要工具与结构化绑定建议；不预注入全部项目，不自动绑定，不把当前 vault 当默认项目 → decisions/2026-09-17-unbound-project-discovery-and-binding.md
 
 [2026-09-17 12:52] VERIFY 确认未附加项目的 Agent 对话仍隐式继承当前 vault：`project_id=null` 只关闭项目敏捷上下文/工具，`run_chat` 仍无条件注入 AGENTS/CLAUDE 与 Git 仓库快照，且 workspace 文件工具保持 always-on；这是作用域隔离缺陷而非单纯文案问题，已入 backlog 待评估 → ../product/backlog.md

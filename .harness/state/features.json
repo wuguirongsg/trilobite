@@ -1026,6 +1026,14 @@
       "acceptance": "不同窗口的 Profile 对相同 token 用量显示不同百分比；Provider usage 可用时展示精确输入/输出/累计，不可用时明确为估算且对话不失败；未知窗口不伪造百分比；HMR/重连/重启不重复累计；全页和侧栏 Agent 均可访问 tooltip/ARIA 详情；不持久化 prompt、工具结果或凭据",
       "depends_on": [],
       "passes": false
+    },
+    {
+      "id": "feat-ui-self-evolution-dna-indicator",
+      "priority": "P2",
+      "description": "Agent 执行自我迭代时，在应用顶部显示 DNA 双螺旋旋转氛围动画；运行结束后自动恢复原标题栏内容",
+      "acceptance": "仅活动 run 已加载 self-evolution 技能时显示；普通对话不显示；运行结束即消失；支持中英文无障碍状态文案与 prefers-reduced-motion",
+      "depends_on": [],
+      "passes": true
     }
   ]
 }
