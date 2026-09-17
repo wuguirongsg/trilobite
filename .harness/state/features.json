@@ -1030,8 +1030,8 @@
     {
       "id": "feat-ui-self-evolution-dna-indicator",
       "priority": "P2",
-      "description": "Agent 执行自我迭代时，在应用顶部显示 DNA 双螺旋旋转氛围动画；运行结束后自动恢复原标题栏内容",
-      "acceptance": "仅活动 run 已加载 self-evolution 技能时显示；普通对话不显示；运行结束即消失；支持中英文无障碍状态文案与 prefers-reduced-motion",
+      "description": "Agent 执行自我迭代时，由 sidecar 根据自身源码写入/验证/晋升确定性广播生命周期，并在应用顶部显示对应阶段的 DNA 双螺旋动画",
+      "acceptance": "自身源码 workspace 在模型执行前自动加载 self-evolution 安全指引；写入 TLB_SOURCE_ROOT 触发 modifying，测试/构建触发 validating，代际工具触发 promoting，完成/失败显式收口；普通项目与只读讨论不显示；支持中英文无障碍文案与 prefers-reduced-motion",
       "depends_on": [],
       "passes": true
     }

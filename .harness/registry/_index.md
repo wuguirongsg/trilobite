@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-17 13:58] FIX 自我进化状态改为运行时确定性生命周期：自身源码 workspace 强制预载安全技能；源码写入/验证/晋升分别广播 modifying/validating/promoting，完成或失败收口；DNA 动画不再依赖模型是否主动加载技能。sidecar 14 tests、前端 175 tests、tsc 通过 → sessions/2026-09-17-1358.md
+
 [2026-09-17 13:33] DONE 自我迭代顶部 DNA 双螺旋动效：仅活动 run 加载 `self-evolution` 技能时显示，结束自动消失；支持减少动态效果。前端 174 tests passed、生产构建通过 → sessions/2026-09-17-1333.md
 
 [2026-09-17 13:07] DECISION 未绑定对话采用“项目可发现、内容不可见、写入前确认绑定”：新增按需项目摘要工具与结构化绑定建议；不预注入全部项目，不自动绑定，不把当前 vault 当默认项目 → decisions/2026-09-17-unbound-project-discovery-and-binding.md
