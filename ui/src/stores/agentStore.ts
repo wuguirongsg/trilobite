@@ -26,6 +26,12 @@ export interface ConversationBucket {
 }
 
 export type AgentRunStatus = "queued" | "running" | "awaiting_auth";
+export type EvolutionPhase = "modifying" | "validating" | "promoting";
+
+export interface AgentEvolutionState {
+  phase: EvolutionPhase;
+  detail?: string;
+}
 
 export interface AgentRunState {
   runId: string;
@@ -33,6 +39,7 @@ export interface AgentRunState {
   targetMessageId: string;
   status: AgentRunStatus;
   port?: number;
+  evolution?: AgentEvolutionState;
 }
 
 export function emptyDraft(): AgentDraft {

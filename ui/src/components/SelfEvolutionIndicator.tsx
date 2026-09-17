@@ -1,20 +1,17 @@
 import type { CSSProperties } from "react";
-import type { AgentRunState, ConversationBucket } from "../stores/agentStore";
+import type { AgentRunState, EvolutionPhase } from "../stores/agentStore";
 
-const SELF_EVOLUTION_SKILL_ID = "self-evolution";
 const HELIX_RUNG_COUNT = 9;
 
 interface SelfEvolutionState {
   runsById: Record<string, AgentRunState>;
-  conversationsById: Record<string, ConversationBucket>;
 }
 
-export function isSelfEvolutionActive(state: SelfEvolutionState): boolean {
-  return Object.values(state.runsById).some((run) =>
-    state.conversationsById[run.conversationId]?.loadedSkills.some(
-      (skill) => skill.id === SELF_EVOLUTION_SKILL_ID,
-    ),
-  );
+export function selectSelfEvolutionPhase(state: SelfEvolutionState): EvolutionPhase | null {
+  for (const run of Object.values(state.runsById)) {
+    if (run.evolution) return run.evolution.phase;
+  }
+  return null;
 }
 
 export default function SelfEvolutionIndicator({ label }: { label: string }) {

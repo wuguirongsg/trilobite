@@ -4,6 +4,7 @@ SSE 事件格式：
   {"type": "token",      "content": "..."}        流式文本 token
   {"type": "tool_start", "name": "...", "input": {...}}  工具调用开始
   {"type": "tool_end",   "name": "...", "output": "..."} 工具执行结果
+  {"type": "evolution_state", "active": true, "phase": "modifying|validating|promoting"}
   {"type": "done"}                                 流结束
   {"type": "error",      "message": "..."}         错误
 """
@@ -41,6 +42,7 @@ from tlb_agent.core.inference import (
     resolve_inference_options,
 )
 from tlb_agent.core.context_usage import ContextUsageTracker, resolve_context_window
+from tlb_agent.core.evolution_lifecycle import EvolutionLifecycle, is_self_source_workspace
 from tlb_agent.core.models import ChatMessage, ChatRequest, ChatTitleRequest
 from tlb_agent.core.settings import AgentSettings
 from tlb_agent.context.project_instructions import (
@@ -2057,7 +2059,9 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
     """对话 ReAct 循环，yield SSE 字符串序列。"""
     bind_llm_session(req.session_id)
     tier = _get_model_tier()
-    vault_path = AgentSettings().tlb_vault_path
+    settings = AgentSettings()
+    vault_path = settings.tlb_vault_path
+    self_source_workspace = is_self_source_workspace(settings.tlb_source_root, vault_path)
 
     # 用户最后一条消息文本，供技能/工具包的关键词预加载使用
     user_text = ""
@@ -2128,6 +2132,14 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
             auto_skill_prompts,
             auto_loaded_ids,
         )
+        # 自身源码工作区的安全边界不是可选能力：无论 UI 是否启用、用户措辞是否
+        # 命中关键词，都要在任何潜在写入发生前加载。是否真的进入进化态仍由后续
+        # 工具路径的确定性 lifecycle 判定，避免只读讨论误触发顶部动画。
+        if self_source_workspace and "self-evolution" not in auto_loaded_ids:
+            self_evolution_prompt = load_skill_prompt("self-evolution", vault_path)
+            if self_evolution_prompt:
+                auto_skill_prompts.append(self_evolution_prompt)
+                auto_loaded_ids.add("self-evolution")
     skill_state["loaded_ids"] = auto_loaded_ids
 
     # 向前端广播自动预加载的技能
@@ -2165,7 +2177,7 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
         pack_catalog,
     )
 
-    settings = AgentSettings()
+    evolution_lifecycle = EvolutionLifecycle(settings.tlb_source_root, vault_path)
     request_inference = req.inference
     if req.thinking_enabled and request_inference.reasoning_effort == "provider_default":
         request_inference = request_inference.model_copy(
@@ -2484,6 +2496,9 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
                 except Exception:
                     pass
                 yield _sse(context_usage.final())
+                evolution_event = evolution_lifecycle.finish(succeeded=True)
+                if evolution_event is not None:
+                    yield _sse(evolution_event)
                 yield _sse({"type": "done"})
                 return
 
@@ -2543,6 +2558,9 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
             # 非授权工具：先广播所有 tool_start。读取型调用可并行；含笔记
             # 写入的调用必须串行，避免同一轮中两个编辑覆盖彼此。
             for tc in non_auth_calls:
+                evolution_event = evolution_lifecycle.tool_started(tc["name"], tc["args"])
+                if evolution_event is not None:
+                    yield _sse(evolution_event)
                 yield _sse({"type": "tool_start", "name": tc["name"], "input": tc["args"]})
 
             packs_changed = False
@@ -2620,6 +2638,9 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
             # 授权类工具：逐个串行弹窗等待用户确认
             for tc in auth_calls:
                 fn = tool_map.get(tc["name"])
+                evolution_event = evolution_lifecycle.tool_started(tc["name"], tc["args"])
+                if evolution_event is not None:
+                    yield _sse(evolution_event)
                 yield _sse({"type": "tool_start", "name": tc["name"], "input": tc["args"]})
                 request_id = str(uuid.uuid4())
                 yield _sse({
@@ -2760,6 +2781,9 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
         except Exception:
             pass
         yield _sse(context_usage.final())
+        evolution_event = evolution_lifecycle.finish(succeeded=True)
+        if evolution_event is not None:
+            yield _sse(evolution_event)
         yield _sse({"type": "done"})
 
     except Exception as e:
@@ -2767,4 +2791,7 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
             trace.finalize(f"error: {e}")
         except Exception:
             pass
+        evolution_event = evolution_lifecycle.finish(succeeded=False)
+        if evolution_event is not None:
+            yield _sse(evolution_event)
         yield _sse({"type": "error", "message": str(e)})

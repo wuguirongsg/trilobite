@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { emptyBucket, type AgentRunState } from "../stores/agentStore";
-import SelfEvolutionIndicator, { isSelfEvolutionActive } from "./SelfEvolutionIndicator";
+import type { AgentRunState } from "../stores/agentStore";
+import SelfEvolutionIndicator, { selectSelfEvolutionPhase } from "./SelfEvolutionIndicator";
 
 const activeRun: AgentRunState = {
   runId: "run-1",
@@ -10,37 +10,22 @@ const activeRun: AgentRunState = {
   status: "running",
 };
 
-describe("isSelfEvolutionActive", () => {
-  it("is active only while a run has loaded the self-evolution skill", () => {
-    expect(isSelfEvolutionActive({
-      runsById: { [activeRun.runId]: activeRun },
-      conversationsById: {
-        [activeRun.conversationId]: {
-          ...emptyBucket(),
-          loadedSkills: [{ id: "self-evolution", name: "Self evolution" }],
+describe("selectSelfEvolutionPhase", () => {
+  it("uses the explicit runtime lifecycle instead of loaded skills", () => {
+    expect(selectSelfEvolutionPhase({
+      runsById: {
+        [activeRun.runId]: {
+          ...activeRun,
+          evolution: { phase: "modifying", detail: "ui/src/App.tsx" },
         },
       },
-    })).toBe(true);
+    })).toBe("modifying");
 
-    expect(isSelfEvolutionActive({
+    expect(selectSelfEvolutionPhase({
       runsById: { [activeRun.runId]: activeRun },
-      conversationsById: {
-        [activeRun.conversationId]: {
-          ...emptyBucket(),
-          loadedSkills: [{ id: "research", name: "Research" }],
-        },
-      },
-    })).toBe(false);
+    })).toBeNull();
 
-    expect(isSelfEvolutionActive({
-      runsById: {},
-      conversationsById: {
-        [activeRun.conversationId]: {
-          ...emptyBucket(),
-          loadedSkills: [{ id: "self-evolution", name: "Self evolution" }],
-        },
-      },
-    })).toBe(false);
+    expect(selectSelfEvolutionPhase({ runsById: {} })).toBeNull();
   });
 });
 

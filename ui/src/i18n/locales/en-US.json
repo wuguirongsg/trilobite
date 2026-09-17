@@ -120,7 +120,9 @@
     "zoom_small": "Small",
     "zoom_medium": "Medium",
     "zoom_large": "Large",
-    "self_evolution_active": "Self-evolving",
+    "self_evolution_modifying": "Self-evolution · Modifying",
+    "self_evolution_validating": "Self-evolution · Validating",
+    "self_evolution_promoting": "Self-evolution · Promoting",
     "llm_title": "Current model, click to open Agent",
     "llm_unknown": "None"
   },

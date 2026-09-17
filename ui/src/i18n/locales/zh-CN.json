@@ -120,7 +120,9 @@
     "zoom_small": "小",
     "zoom_medium": "中",
     "zoom_large": "大",
-    "self_evolution_active": "自我进化中",
+    "self_evolution_modifying": "自我进化 · 修改中",
+    "self_evolution_validating": "自我进化 · 验证中",
+    "self_evolution_promoting": "自我进化 · 晋升中",
     "llm_title": "当前模型，点击打开 Agent",
     "llm_unknown": "未选择"
   },

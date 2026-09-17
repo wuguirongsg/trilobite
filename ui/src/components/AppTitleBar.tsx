@@ -25,7 +25,7 @@ import { detectPlatformKind, type PlatformKind } from "../utils/platform";
 import { api, type ActiveLlm } from "../lib/tauri";
 import { formatCpuPct, formatLatencyMs, useStatusTelemetryStore } from "../stores/statusTelemetryStore";
 import { useAgentStore } from "../stores/agentStore";
-import SelfEvolutionIndicator, { isSelfEvolutionActive } from "./SelfEvolutionIndicator";
+import SelfEvolutionIndicator, { selectSelfEvolutionPhase } from "./SelfEvolutionIndicator";
 
 async function withCurrentWindow(action: "minimize" | "toggleMaximize" | "close" | "startDragging" | "hide") {
   try {
@@ -78,7 +78,7 @@ export default function AppTitleBar() {
   const currentFilePath = useFileStore((s) => s.current?.relativePath);
   const [activeLlm, setActiveLlm] = useState<ActiveLlm | null>(null);
   const telemetry = useStatusTelemetryStore((s) => s.snapshot);
-  const selfEvolutionActive = useAgentStore(isSelfEvolutionActive);
+  const selfEvolutionPhase = useAgentStore(selectSelfEvolutionPhase);
 
   useEffect(() => {
     void api.getActiveLlm().then(setActiveLlm).catch(() => {});
@@ -272,8 +272,8 @@ export default function AppTitleBar() {
       </div>
 
       <div className="app-titlebar-center">
-        {selfEvolutionActive ? (
-          <SelfEvolutionIndicator label={t("topbar.self_evolution_active")} />
+        {selfEvolutionPhase ? (
+          <SelfEvolutionIndicator label={t(`topbar.self_evolution_${selfEvolutionPhase}`)} />
         ) : view === "workspace" ? (
           <div className="flex items-center bg-surface-container-low/90 px-3.5 py-1 rounded-md border border-outline-variant/30 shadow-sm font-mono text-xs">
             <span className="w-2 h-2 rounded-full bg-primary animate-cyber-pulse mr-2 shadow-[0_0_6px_var(--ink-primary)]"></span>

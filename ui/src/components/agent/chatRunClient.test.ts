@@ -191,6 +191,40 @@ describe("startChatRun", () => {
     const toolBlock = assistant.blocks?.find((block) => block.type === "tool");
     expect(toolBlock && toolBlock.type === "tool" ? toolBlock.tool.status : null).toBe("error");
   });
+
+  it("tracks explicit self-evolution lifecycle events while the run is active", async () => {
+    const stream = controllableStream();
+    mocks.postSidecar.mockResolvedValue({ session_id: "c1" });
+    mocks.parseSse.mockImplementation(() => stream.iterator);
+
+    const pending = startChatRun(startArgs("c1", userMessage("u1")));
+    await flush();
+    const runId = useAgentStore.getState().activeRunByConversation.c1;
+
+    stream.push({
+      type: "evolution_state",
+      active: true,
+      phase: "modifying",
+      detail: "ui/src/App.tsx",
+    });
+    await flush();
+    expect(useAgentStore.getState().runsById[runId].evolution).toEqual({
+      phase: "modifying",
+      detail: "ui/src/App.tsx",
+    });
+
+    stream.push({ type: "evolution_state", active: true, phase: "validating", detail: "pnpm test" });
+    await flush();
+    expect(useAgentStore.getState().runsById[runId].evolution?.phase).toBe("validating");
+
+    stream.push({ type: "evolution_state", active: false, phase: "completed" });
+    await flush();
+    expect(useAgentStore.getState().runsById[runId].evolution).toBeUndefined();
+
+    stream.push({ type: "done" });
+    stream.end();
+    await pending;
+  });
 });
 
 describe("stopConversationRun", () => {

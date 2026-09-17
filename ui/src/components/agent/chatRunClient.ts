@@ -327,6 +327,15 @@ async function applyRunEvent(
     useAgentStore.getState().updateRun(runId, { status: "queued" });
   } else if (type === "running") {
     useAgentStore.getState().updateRun(runId, { status: "running" });
+  } else if (type === "evolution_state") {
+    const phase = String(evt.phase ?? "");
+    const active = evt.active === true;
+    const validPhase = phase === "modifying" || phase === "validating" || phase === "promoting";
+    useAgentStore.getState().updateRun(runId, {
+      evolution: active && validPhase
+        ? { phase, detail: String(evt.detail ?? "") }
+        : undefined,
+    });
   } else if (type === "auth_required") {
     useAgentStore.getState().pushPendingAuth(runId, {
       requestId: evt.request_id as string,
