@@ -2,7 +2,7 @@
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
   "_project": "Trilobite",
   "_sprint": "项目开发过程模型 · 增量 1（开发日志 + 完成合约门控）+ 优先优化（运行抖动 / 跨回合工具历史 / 会话上下文只注入一次）",
-  "_updated": "2026-09-16",
+  "_updated": "2026-09-17",
   "features": [
     {
       "id": "feat-workspace-fs",
@@ -1034,6 +1034,27 @@
       "acceptance": "自身源码 workspace 在模型执行前自动加载 self-evolution 安全指引；写入 TLB_SOURCE_ROOT 触发 modifying，测试/构建触发 validating，代际工具触发 promoting，完成/失败显式收口；普通项目与只读讨论不显示；支持中英文无障碍文案与 prefers-reduced-motion",
       "depends_on": [],
       "passes": true
+    },
+    {
+      "id": "feat-process-guidance-prompt",
+      "description": "项目开发过程指导提示词：七阶段步骤规则表（何时新增需求/拆任务/写文档/写日志/请验收）+ 当前阶段强调，项目运行注入并广播 process_guidance_loaded",
+      "acceptance": "项目对话运行注入紧凑步骤规则与当前阶段；无阶段时仅注入全局纪律与索引；不越权授予权限；不声称提示词已强制；SSE 事件含 phase 与规则摘要",
+      "depends_on": [],
+      "passes": false
+    },
+    {
+      "id": "feat-process-skill",
+      "description": "单一内置 project-process 过程手册技能（七阶段方法/检查清单/产出模板/正反例），项目运行优先加载；vault 同名可覆盖",
+      "acceptance": "sidecar/skills/project-process/SKILL.md 存在且含七阶段指导；项目运行优先加载；技能只写行为指导、不含权限；vault 同名覆盖生效",
+      "depends_on": ["feat-process-guidance-prompt"],
+      "passes": false
+    },
+    {
+      "id": "feat-process-guidance-verify",
+      "description": "A/B 指导层行为验收：步骤规则可观测生效，边界诚实",
+      "acceptance": "discover 场景会写入带验收标准的需求、plan 场景会拆任务、retro 场景会写日志（行为评测）；UI/文案不把指导表述为门控；不新增表/Host 改动",
+      "depends_on": ["feat-process-guidance-prompt", "feat-process-skill"],
+      "passes": false
     }
   ]
 }

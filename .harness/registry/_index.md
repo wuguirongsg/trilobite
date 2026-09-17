@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-17 14:49] PLAN A/B 过程指导层并入当前 Sprint：新增 3 项 `feat-process-*`（`feat-process-guidance-prompt` 七阶段步骤规则+当前阶段注入 / `feat-process-skill` **单一** `project-process` 手册技能 / `feat-process-guidance-verify` 行为验收）；纯提示词+技能、无 DB/Host 改动。核对确认 C 运行纪律与 D 完成门控及开发日志**已实现**（`feat-proc-*` 全通过），本次只补"何时新增需求/拆任务/写文档/写日志/请验收"的指导 → specs `docs/design/2026-09-17-process-guidance-and-discipline.md`
+
 [2026-09-17 14:40] DECISION 项目开发过程指导与纪律详细设计：四层 **A 过程指导提示词（软·可进化）/ B 阶段技能 SKILL.md（软）/ C 运行纪律（开工 brief 注入 + 终态自动 run_summary 兜底）/ D 完成与阶段门控（硬·不可进化）**；明确 harness `SESSION_START/END` 靠 Hook 拦 CLI agent、sidecar 非 CLI session 只能原生等价（brief 于 run 开始注入、收尾靠 run 终态纪律）；含七阶段步骤规则表、数据/API/工具/UI、三增量切片（增量1 纯提示词+技能、无 DB 变更）→ ../../docs/design/2026-09-17-process-guidance-and-discipline.md
 
 [2026-09-17 14:29] FIX 持久化对话级项目规则/仓库上下文 fingerprint 到现有 runs.db，sidecar 重启后不再把旧 conversation 当首次注入；SQLite 故障时内存降级，新增重启恢复测试，相关 17 项通过（`45167fa`）
