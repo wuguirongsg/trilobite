@@ -74,7 +74,7 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 - [2026-09-17] [用户·DESIGN] **未绑定对话的项目发现与绑定建议**：未绑定默认不加载项目/仓库/工作区内容，仅保留按需调用的低权限 `list_projects`（有界摘要，不含物理路径/正文）与 `suggest_project_binding`。用户询问项目时可展示摘要；用户明确要求修改、开发或需要读取项目正文时，Agent 必须先发出结构化绑定建议，由用户确认后调用现有会话绑定能力，禁止自动绑定或把当前 vault/最近项目当默认。无关对话不自动查询全部项目。设计见 `.harness/registry/decisions/2026-09-17-unbound-project-discovery-and-binding.md`。
 
-- [2026-09-17] [VERIFY] **“项目规则/仓库上下文按会话只注入一次”在 sidecar 重启后失效**（待修）。`feat-opt-session-context-once` 当前只用 `sidecar/tlb_agent/context/session_cache.py` 的进程内 `_STATE` 记录 fingerprint；sidecar 重启、应用重开或开发期频繁重载后缓存清空，旧 conversation 下一轮重新广播 `project_instructions_loaded` / `repo_status` 并在 UI 再次显示。运行账本实证：同一 conversation `a165e811…` 的 13:55 与 14:10 两次 run 都产生两类事件，期间 sidecar 多次重启；同进程内的后续轮则能抑制。现有测试只覆盖单进程连续调用，没有重启恢复。修复需将“已注入 fingerprint/版本”持久化到会话级权威状态（或从持久化历史恢复），并补 sidecar 重启 + 旧对话恢复回归测试；关联 `feat-opt-context-verify`。
+- [2026-09-17] [VERIFY→FIX·已完成] **“项目规则/仓库上下文按会话只注入一次”在 sidecar 重启后失效**。已在 `45167fa` 修复：将 conversation + context key 的 fingerprint 持久化到现有 `trilobite-chat/runs.db`，用事务保证比较与更新原子性；sidecar 重启后旧对话仍能识别已注入状态，规则/仓库内容 fingerprint 真正变化时仍会重新广播；SQLite 异常时降级为进程内缓存，不中断聊天。新增重启恢复回归测试，相关 sidecar 17 项测试通过。`feat-opt-context-verify` 保持 false，待真实应用重启冒烟收口。
 
 ## 已规划
 

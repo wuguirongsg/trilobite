@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-17 14:29] FIX 持久化对话级项目规则/仓库上下文 fingerprint 到现有 runs.db，sidecar 重启后不再把旧 conversation 当首次注入；SQLite 故障时内存降级，新增重启恢复测试，相关 17 项通过（`45167fa`）
+
 [2026-09-17 14:17] VERIFY 确认“项目规则/仓库上下文按会话只注入一次”仅在单次 sidecar 进程内成立：缓存是进程内 `_STATE`，重启后同一 conversation 会再次广播两类上下文事件；运行账本与重启日志时间线吻合，现有测试未覆盖重启恢复。已入 backlog，关联 `feat-opt-context-verify` → ../product/backlog.md
 
 [2026-09-17 13:58] FIX 自我进化状态改为运行时确定性生命周期：自身源码 workspace 强制预载安全技能；源码写入/验证/晋升分别广播 modifying/validating/promoting，完成或失败收口；DNA 动画不再依赖模型是否主动加载技能。sidecar 14 tests、前端 175 tests、tsc 通过 → sessions/2026-09-17-1358.md
