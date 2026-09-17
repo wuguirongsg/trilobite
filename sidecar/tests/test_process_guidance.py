@@ -37,6 +37,15 @@ def test_build_process_section_without_phase_instructs_self_assessment() -> None
         assert f"- {phase}:" in section
 
 
+def test_build_process_section_describes_proportional_paths() -> None:
+    section = build_process_section("")
+    assert "快修路径" in section
+    assert "正式路径" in section
+    assert "直接改" in section
+    assert "登记需求" in section
+    assert "拿不准规模" in section
+
+
 def test_process_event_shape() -> None:
     event = process_event("开发")
     assert event["type"] == "process_guidance_loaded"

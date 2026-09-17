@@ -30,7 +30,15 @@ version: "1.0.0"
 - 理解与修改代码：`search_files` / `read_file` → `edit_file` / `write_file`（带 `expected_hash`）
 - 对齐项目元数据：`update_project_overview`
 
-> **用户提出要新增/修改功能时，默认先进入 discover 登记需求（带验收标准），不要因为"看起来小"就直接改代码。**
+> **路径由你按规模判断**：不是所有改动都要走正式流程。
+
+## 路径选择（按规模判断）
+
+- **快修路径（直接做）**：单点 bug 修复、文案 / 样式 / 字符调整、意图明确且无行为 / 接口 / 数据变更。
+  → 直接改（`edit_file` / `write_file` 带 `expected_hash`），改完简要说明；不必登记需求或建任务。
+- **正式路径（走过程）**：新增功能、跨文件改动、改接口或数据模型、范围 / 成功标准有歧义、多步骤、高风险 / 不可逆。
+  → discover 登记需求（`add_project_requirements`，带验收标准）→ plan 拆任务（`create_project_tasks`）→ build → verify → retro（`append_dev_log`）。
+- **拿不准规模**：先问一句再动手。
 
 ## 关键纪律
 

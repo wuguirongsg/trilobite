@@ -1459,12 +1459,11 @@ def _build_context_message(req: ChatRequest) -> SystemMessage | None:
             "- 推荐优先调用 get_project_workspace_summary 获取物理工作空间的完整文件形态（代码/写作/数据）、关键配置文件与目录结构；\n"
             "- 若项目总览的目标、形态或阶段为空，或与已核对的工作区事实明显不符，使用 update_project_overview 对齐元数据；不要只凭目录名猜测；\n"
             "- 调用 get_project_map 或 search_project_items 查看敏捷需求池、看板任务、材料与白板概览；\n"
-            "- 动作决策指引（**先按【项目开发过程指导】判断当前阶段，再选工具**）：\n"
-            "  1. 用户提出新增/修改功能或目标 → discover：先澄清范围与成功标准，用 add_project_requirements 把需求登记进需求池（每条带验收标准）；**不要跳过需求登记直接改代码**；\n"
-            "  2. 需求确认后 → plan：用 create_project_tasks 拆成任务，绑定 req_id 与验收标准；\n"
-            "  3. 有已确认任务 → build：用 search_files/read_file 理解源码，用 edit_file/write_file 修改（带 expected_hash），保持范围；\n"
-            "  4. 改完 → verify：运行相关验证命令，提交“请验收”（**不得自评完成**）；重要决策用 append_dev_log 留痕；\n"
-            "  5. 【文稿写作】/【数据分析】同样先对齐需求与任务，再产出正文/分析报告并留痕；\n"
+            "- 动作决策指引（**先判断改动规模，再决定路径**）：\n"
+            "  1. 快修路径（直接做）：单点 bug 修复、文案/样式/字符调整、意图明确且无行为/接口/数据变更 → 直接用 edit_file/write_file 修改（带 expected_hash），改完简述即可；\n"
+            "  2. 正式路径（有实质变更）：新增功能、跨文件、改接口或数据模型、范围有歧义、多步骤、高风险 → 先 discover：用 add_project_requirements 登记需求（带验收标准），再 create_project_tasks 拆分，然后执行；\n"
+            "  3. 改完 → verify：运行相关验证命令，提交“请验收”（**不得自评完成**）；重要决策用 append_dev_log 留痕；\n"
+            "  4. 拿不准规模时，先问一句再动手；\n"
             "- 不要让用户粘贴已存在于项目或工作空间中的文件内容。\n"
             + "\n".join(scope_lines)
         )
