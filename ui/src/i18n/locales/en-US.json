@@ -120,6 +120,7 @@
     "zoom_small": "Small",
     "zoom_medium": "Medium",
     "zoom_large": "Large",
+    "self_evolution_active": "Self-evolving",
     "llm_title": "Current model, click to open Agent",
     "llm_unknown": "None"
   },
