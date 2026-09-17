@@ -1,4 +1,17 @@
-"""Deterministic lifecycle signals for runs that modify Trilobite's own source."""
+"""Deterministic lifecycle signals for runs inside Trilobite's own source repo.
+
+Simplified model (A+):
+  只要当前 workspace 就是 Trilobite 自身源码根，且本轮已经发生过至少一次
+  工具调用，就认为处于「自我进化」态并点亮顶部 DNA 动画。
+
+不再依赖模型选择的具体工具名或文件路径，避免路径解析漏判：
+
+  - 之前只有 edit_file/write_file 且 path 解析落在 source_root 内才触发，
+    导致 shell_exec 改文件、绝对路径、`./` 前缀、`sidecar/...` 等相对路径
+    全部漏判；
+  - 现在任何工具（读取、命令、写入）发生即视为「正在进化」，语义更贴近
+    「在自身仓库里跑东西」。
+"""
 
 from __future__ import annotations
 
@@ -6,8 +19,6 @@ import re
 from pathlib import Path
 from typing import Any
 
-
-_SELF_WRITE_TOOLS = frozenset({"edit_file", "write_file"})
 _PROMOTION_TOOLS = frozenset({"promote_ui_generation", "rollback_ui_generation"})
 _VALIDATION_COMMAND = re.compile(
     r"(?:^|[;&|\s])(?:cargo\s+(?:test|check|clippy|build)|"
@@ -44,44 +55,44 @@ class EvolutionLifecycle:
     def __init__(self, source_root: str, workspace_root: str):
         self.source_root = _resolved(source_root)
         self.workspace_root = _resolved(workspace_root)
+        self.is_self_source = is_self_source_workspace(source_root, workspace_root)
         self.active = False
         self.phase: str | None = None
 
-    def _self_source_path(self, raw_path: object) -> Path | None:
-        if self.source_root is None or self.workspace_root is None:
-            return None
-        text = str(raw_path or "").strip()
-        candidate = Path(text)
-        if not text or candidate.is_absolute() or ".." in candidate.parts:
-            return None
-        target = (self.workspace_root / candidate).resolve(strict=False)
-        try:
-            target.relative_to(self.source_root)
-        except ValueError:
-            return None
-        return target
+    def _detail(self, args: dict[str, Any]) -> str:
+        """从工具参数中取一个可读的细节用于展示（不参与判定）。"""
+        for key in ("path", "command", "file_path", "pattern", "query"):
+            value = args.get(key)
+            if isinstance(value, str) and value.strip():
+                return value.strip()[:240]
+        return ""
 
     def tool_started(self, name: str, args: dict[str, Any]) -> dict[str, object] | None:
+        # 非自身源码工作区：永远不进入进化态。
+        if not self.is_self_source:
+            return None
+
         phase: str | None = None
         detail = ""
 
-        if name in _SELF_WRITE_TOOLS:
-            target = self._self_source_path(args.get("path"))
-            if target is None:
-                return None
-            self.active = True
-            phase = "modifying"
-            detail = str(target.relative_to(self.source_root))
-        elif self.active and name in _PROMOTION_TOOLS:
+        if self.active and name in _PROMOTION_TOOLS:
             phase = "promoting"
         elif self.active and name == "shell_exec":
             command = str(args.get("command") or "")
             if _VALIDATION_COMMAND.search(command):
                 phase = "validating"
                 detail = command[:240]
+            else:
+                # 已激活后的普通命令：保持当前态，不重复发事件。
+                return None
+        else:
+            # 任意工具调用即可点亮进化态。
+            phase = "modifying"
+            detail = self._detail(args)
 
         if phase is None or phase == self.phase:
             return None
+        self.active = True
         self.phase = phase
         return {
             "type": "evolution_state",
