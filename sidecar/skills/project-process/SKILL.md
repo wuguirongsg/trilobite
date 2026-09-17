@@ -22,6 +22,16 @@ version: "1.0.0"
 
 阶段可选、可迭代（`verify → build` 允许回环），不强制流水线。
 
+## 常用工具速查
+
+- 登记 / 查询需求：`add_project_requirements`、`search_project_items`
+- 拆分 / 查询任务：`create_project_tasks`、`get_project_map`
+- 写 / 读开发日志：`append_dev_log`、`search_dev_log`
+- 理解与修改代码：`search_files` / `read_file` → `edit_file` / `write_file`（带 `expected_hash`）
+- 对齐项目元数据：`update_project_overview`
+
+> **用户提出要新增/修改功能时，默认先进入 discover 登记需求（带验收标准），不要因为"看起来小"就直接改代码。**
+
 ## 关键纪律
 
 - **完成由证据定义**：执行者不得自评完成；无法验证时如实给出原因与未验证范围。

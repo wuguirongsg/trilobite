@@ -60,7 +60,16 @@ def normalize_phase(raw: str) -> str:
 
 def build_process_section(phase: str = "") -> str:
     resolved = normalize_phase(phase)
-    lines = [_HEADER, f"过程：{_STEP_INDEX}"]
+    lines = [
+        _HEADER,
+        "判断入口（优先按此决定下一步，再选工具）：",
+        "- 用户提出新增/修改功能、目标或问题 → discover：先澄清并登记需求（带验收标准），**不要直接改代码**。",
+        "- 需求已确认、要落地 → plan：拆任务（绑定需求与验收标准）。",
+        "- 有任务要做 → build：按范围执行。",
+        "- 声称做完 → verify：用证据验证并提交“请验收”，不得自评完成。",
+        "- 一次工作收尾 → retro：写开发日志（决策 / 约束 / 下一步）。",
+        f"过程：{_STEP_INDEX}",
+    ]
     if resolved:
         lines.append(f"当前阶段：{resolved} —— {_STEPS[resolved]}")
     else:
