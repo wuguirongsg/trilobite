@@ -347,7 +347,8 @@ describe("MessageBubble timeline", () => {
       />,
     );
     expect(html).toContain("先核对工具注册表。");
-    expect(html).toContain("INTENT_OBSERVATION");
+    expect(html).toContain("✦");
+    expect(html).not.toContain("INTENT_OBSERVATION");
   });
 
   it("collapses consecutive tool calls into a counted summary", () => {

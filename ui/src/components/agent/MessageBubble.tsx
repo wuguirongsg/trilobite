@@ -98,8 +98,12 @@ function ThoughtBlock({ thought, streaming }: { thought: string; streaming?: boo
         className="w-full flex items-center justify-between gap-2 px-3 py-1.5 text-[10px] font-semibold tracking-wider hover:bg-surface-container/60 transition-colors text-secondary cursor-pointer select-none"
       >
         <div className="flex items-center gap-1.5 min-w-0 flex-1">
-          <span className={`w-1.5 h-1.5 rounded-full bg-secondary shrink-0 ${streaming ? "animate-pulse" : ""}`} />
-          <span className="shrink-0">{streaming ? "INTENT_THINKING..." : "INTENT_OBSERVATION"}</span>
+          <span
+            aria-hidden="true"
+            className={`shrink-0 text-secondary leading-none ${streaming ? "animate-pulse" : ""}`}
+          >
+            ✦
+          </span>
           {!open && preview && (
             <span className="min-w-0 flex-1 font-normal tracking-normal text-on-surface/70 truncate text-left">
               {preview}
