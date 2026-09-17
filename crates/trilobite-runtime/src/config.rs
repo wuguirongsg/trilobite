@@ -13,6 +13,10 @@ pub struct AppConfig {
     /// 各 Provider 的非敏感配置。API Key 始终只存系统安全存储。
     #[serde(default)]
     pub llm_profiles: HashMap<String, LlmProfile>,
+    /// 各 Provider 用过的模型 ID（最近使用置顶，去重，有上限）。
+    /// 仅作为设置界面的输入候选，不参与运行配置。
+    #[serde(default)]
+    pub llm_model_history: HashMap<String, Vec<String>>,
     /// 图片生成配置（非敏感部分；API Key 存 Keychain）
     #[serde(default)]
     pub image_generation: ImageGenerationConfig,
@@ -205,6 +209,7 @@ impl Default for AppConfig {
                 base_url: None,
             },
             llm_profiles: HashMap::new(),
+            llm_model_history: HashMap::new(),
             image_generation: ImageGenerationConfig::default(),
             vision: VisionConfig::default(),
             search: SearchConfig::default(),
@@ -284,5 +289,44 @@ mod tests {
         assert!(!serialized.contains("auto_commit_interval"));
         assert!(!serialized.contains("auto_push_interval"));
         assert!(!serialized.contains("push_interval_minutes"));
+    }
+
+    #[test]
+    fn legacy_config_without_model_history_still_loads() {
+        let config: super::AppConfig = serde_json::from_str(
+            r#"{
+                "notes_dir": "/tmp/notes",
+                "language": "zh-CN",
+                "theme": "system",
+                "git": {
+                    "remote": "origin",
+                    "branch": "main",
+                    "commit_message_template": "chore: auto-save"
+                },
+                "llm": {
+                    "provider": "anthropic",
+                    "model": "claude-sonnet-4-6",
+                    "api_key_env": "ANTHROPIC_API_KEY"
+                }
+            }"#,
+        )
+        .expect("config without llm_model_history should remain readable");
+
+        assert!(config.llm_model_history.is_empty());
+    }
+
+    #[test]
+    fn model_history_round_trips() {
+        let mut config = super::AppConfig::default();
+        config.llm_model_history.insert(
+            "deepseek".into(),
+            vec!["deepseek-chat".into(), "deepseek-reasoner".into()],
+        );
+        let json = serde_json::to_string(&config).unwrap();
+        let restored: super::AppConfig = serde_json::from_str(&json).unwrap();
+        assert_eq!(
+            restored.llm_model_history.get("deepseek").map(|v| v.len()),
+            Some(2)
+        );
     }
 }

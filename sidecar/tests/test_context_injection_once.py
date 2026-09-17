@@ -10,7 +10,13 @@ from tlb_agent.context.project_instructions import (
     format_instruction_stub,
     resolve_instruction_bundle,
 )
-from tlb_agent.context.repo_probe import format_repo_state, probe_repo
+from tlb_agent.context.repo_probe import (
+    CandidateCommand,
+    RepoProbe,
+    format_repo_state,
+    probe_repo,
+    repo_context_identity,
+)
 from tlb_agent.core.models import ChatToolTrace
 
 
@@ -57,6 +63,31 @@ def test_repo_state_is_compact(tmp_path: Path) -> None:
     probe = probe_repo(tmp_path)
     state = format_repo_state(probe)
     assert "pyproject.toml" in state
+
+
+def test_repo_context_identity_ignores_volatile_git_state() -> None:
+    first = RepoProbe(
+        repo_root="/repo",
+        vcs_kind="git",
+        branch="main",
+        head="aaa",
+        dirty_paths=["a.py"],
+        manifests=["pyproject.toml"],
+        candidate_commands=[CandidateCommand("test", "pytest", "ecosystem")],
+    )
+    after_commit = RepoProbe(
+        repo_root="/repo",
+        vcs_kind="git",
+        branch="feature/cache",
+        head="bbb",
+        dirty_paths=[],
+        manifests=["pyproject.toml"],
+        candidate_commands=[CandidateCommand("test", "pytest", "ecosystem")],
+    )
+    assert repo_context_identity(first) == repo_context_identity(after_commit)
+
+    after_commit.manifests.append("Cargo.toml")
+    assert repo_context_identity(first) != repo_context_identity(after_commit)
 
 
 def test_render_tool_trace_includes_calls_and_drops_omitted_output() -> None:

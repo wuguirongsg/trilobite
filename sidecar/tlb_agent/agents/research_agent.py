@@ -55,6 +55,7 @@ from tlb_agent.context.repo_probe import (
     format_repo_section,
     format_repo_state,
     probe_repo,
+    repo_context_identity,
     repo_event,
 )
 from tlb_agent.context import session_cache
@@ -2252,13 +2253,7 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
             except Exception:  # noqa: BLE001 - probe must never break chat
                 probe = None
             if probe is not None and (probe.vcs_kind == "git" or probe.manifests):
-                repo_fp = session_cache.fingerprint(
-                    probe.vcs_kind,
-                    probe.branch,
-                    probe.head,
-                    ",".join(probe.manifests),
-                    ";".join(c.command for c in probe.candidate_commands),
-                )
+                repo_fp = session_cache.fingerprint(*repo_context_identity(probe))
                 if session_cache.changed(session_id, "repo", repo_fp):
                     repo_section = format_repo_section(probe)
                     if repo_section:

@@ -32,7 +32,9 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
-- [2026-09-16] [用户确认·DESIGN] **Agent 对话上下文用量计**：在输入框下方提示行右侧（截图红框处）显示电池式上下文占用条，绿→黄→红渐变，悬停/聚焦显示最近调用输入/输出、窗口、run 累计、会话累计与精确/估算来源。上下文窗口按本地运行时有效值→Profile 覆盖→Provider 元数据→内置模型表→未知解析；token 统计由 sidecar 在完整 prompt/tool schema 装配后完成，Provider `usage_metadata` 优先、tokenizer/启发式估算兜底。分四个切片：窗口配置、计量事件、UI 持久化、token 预算压缩保护。**已设计、未排期**，见 `docs/design/2026-09-16-chat-context-usage-meter.md`。
+- [2026-09-16] [用户确认·PLAN/BUILD] **Agent 对话上下文用量计**：在输入框下方提示行右侧（截图红框处）显示电池式上下文占用条，绿→黄→红渐变，悬停/聚焦显示最近调用输入/输出、窗口、run 累计、会话累计与精确/估算来源。上下文窗口按本地运行时有效值→Profile 覆盖→Provider 元数据→内置模型表→未知解析；token 统计由 sidecar 在完整 prompt/tool schema 装配后完成，Provider `usage_metadata` 优先、tokenizer/启发式估算兜底。**已排入当前 Sprint，追踪 `feat-chat-context-usage-meter`；本次仅实现窗口配置、计量事件、UI/持久化（Slice A–C），token 预算压缩保护保留后续 Slice D**，见 `docs/design/2026-09-16-chat-context-usage-meter.md`。
+
+- [2026-09-16] [VERIFY] 连接中断后前端误判为空闲，导致后续发送被 `conversation_busy` 拒绝（**待修，2026-09-16 记录**）。根因：`consumeRunStream` 在未收到终止事件（done/error/cancelled）时也走 `finally → finalizeRun → clearPendingRun`，把用于重连的 pending 记录删掉；而 sidecar 设计为"订阅者断开不取消运行"，run 继续执行 → UI 显示 IDLE、发送键可点，发出去即被 `chat_admission` 拒。实测触发：Vite HMR 重载（对照 `runs.db` 中 run 仍在流式产出但前端已 IDLE）。修复方向：①仅终止事件或用户主动停止才 finalize/clear；否则保留 pending 并按 `/chat/runs` 状态重连或标记中断；②发送前若该对话有活动 run 则先重连跟随；③`conversation_busy` 改为瞬时提示，不落成助手消息、不写入历史。关联 `feat-opt-context-verify`（该收口验收应覆盖"断连后不丢失运行态"）。
 
 - [2026-09-16] [VERIFY→FIX·已完成] **对话流式输出导致 WebView 主线程卡顿**：已在 `984bc33` 修复——客户端以 50ms 窗口合并连续 token/thought，结构化边界立即 flush；历史 `MessageBubble` 使用 memo 隔离，Markdown 去掉同一内容的 effect 二次解析。回归测试证明 200 个连续 thought chunk 至多产生 3 次助手消息更新；UI 166 项测试与生产构建通过。原始证据：本机 `~/.trilobite-dev/trilobite-chat/runs.db` 最新运行在 28.4 秒内产生 803 个 `thought` 事件（1496 字，平均 1.9 字/事件、14.2ms/事件，738 次间隔小于 16.7ms）。
 

@@ -397,6 +397,7 @@ export function SettingsLlmTab() {
   const t = useT();
   const [activeLlm, setActiveLlm] = useState<ActiveLlm | null>(null);
   const [profiles, setProfiles] = useState<Record<string, LlmProfile>>({});
+  const [modelHistory, setModelHistory] = useState<Record<string, string[]>>({});
   const [imageConfig, setImageConfig] = useState<ImageGenerationConfig | null>(null);
   const [keyStatus, setKeyStatus] = useState<Record<string, boolean>>({});
   const [selectedId, setSelectedId] = useState("anthropic");
@@ -440,7 +441,7 @@ export function SettingsLlmTab() {
     let cancelled = false;
     async function load() {
       try {
-        const [active, savedProfiles, imageGen, vision, online, statuses, rounds, reflectSave] = await Promise.all([
+        const [active, savedProfiles, imageGen, vision, online, statuses, rounds, reflectSave, history] = await Promise.all([
           api.getActiveLlm(),
           api.getLlmProfiles(),
           api.getImageGenerationConfig(),
@@ -454,10 +455,12 @@ export function SettingsLlmTab() {
           ),
           api.getMaxToolRounds().catch(() => 24),
           api.getReflectionBeforeSave().catch(() => true),
+          api.getLlmModelHistory().catch(() => ({}) as Record<string, string[]>),
         ]);
         if (cancelled) return;
         setActiveLlm(active);
         setProfiles(savedProfiles);
+        setModelHistory(history);
         setImageConfig(imageGen);
         setImageProvider(imageGen.provider || "gemini");
         setImageModel(imageGen.model);
@@ -587,6 +590,11 @@ export function SettingsLlmTab() {
         contextWindowTokens: contextWindowTokens.trim() ? Number(contextWindowTokens) : undefined,
       };
       await api.saveLlmProfile(selected.id, model.trim(), nextBaseUrl, generationOptions);
+      setModelHistory((current) => {
+        const existing = current[selected.id] ?? [];
+        const deduped = [model.trim(), ...existing.filter((m) => m !== model.trim())];
+        return { ...current, [selected.id]: deduped.slice(0, 10) };
+      });
       setProfiles((current) => ({
         ...current,
         [selected.id]: {
@@ -646,6 +654,23 @@ export function SettingsLlmTab() {
     } catch (error) {
       setFeedback(`${t("settings.llm.save_failed")}：${String(error)}`);
       setActionState("error");
+    }
+  }
+
+  /** 仅删除该 Provider 历史记录里的这一个模型，不影响已保存的 profile。 */
+  async function handleForgetModel(historyModel: string) {
+    const providerId = selected.id;
+    setModelHistory((current) => {
+      const remaining = (current[providerId] ?? []).filter((m) => m !== historyModel);
+      const next = { ...current };
+      if (remaining.length > 0) next[providerId] = remaining;
+      else delete next[providerId];
+      return next;
+    });
+    try {
+      await api.forgetLlmModel(providerId, historyModel);
+    } catch (error) {
+      console.error("Failed to forget model history", error);
     }
   }
 
@@ -963,6 +988,37 @@ export function SettingsLlmTab() {
                 onChange={(event) => setModel(event.target.value)}
                 className="w-full text-xs font-mono bg-surface-container border rounded-md px-3 py-2.5"
               />
+              {(modelHistory[selected.id]?.length ?? 0) > 0 && (
+                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] text-on-surface-variant/60">
+                    {t("settings.llm.model_history")}
+                  </span>
+                  {modelHistory[selected.id].map((historyModel) => (
+                    <span
+                      key={historyModel}
+                      className="group inline-flex items-center gap-1 rounded-full border border-outline-variant/20 bg-surface-container-low px-2 py-0.5 text-[11px] font-mono text-on-surface-variant hover:border-primary/30 hover:text-on-surface transition-colors"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setModel(historyModel)}
+                        className="max-w-[180px] truncate"
+                        title={historyModel}
+                      >
+                        {historyModel}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleForgetModel(historyModel)}
+                        className="text-on-surface-variant/40 hover:text-error transition-colors"
+                        title={t("settings.llm.model_history_remove")}
+                        aria-label={t("settings.llm.model_history_remove")}
+                      >
+                        <Trash2 size={11} />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
             </Field>
 
             {selected.needsBaseUrl && (

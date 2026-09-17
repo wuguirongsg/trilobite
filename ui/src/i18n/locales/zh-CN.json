@@ -889,6 +889,8 @@
       "model_label": "模型",
       "model_field": "模型",
       "model_hint": "填写服务商公开的模型 ID",
+      "model_history": "历史模型",
+      "model_history_remove": "从历史记录中删除",
       "endpoint_label": "Endpoint",
       "endpoint_placeholder": "https://api.example.com/v1",
       "endpoint_hint": "OpenAI 兼容接口需包含版本路径",

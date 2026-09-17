@@ -118,6 +118,25 @@ def probe_repo(workspace_root: str | Path) -> RepoProbe:
     return probe
 
 
+def repo_context_identity(probe: RepoProbe) -> tuple[str, ...]:
+    """Stable identity for the full repo context, excluding volatile Git state.
+
+    Branch, HEAD, and dirty paths are refreshed by ``format_repo_state`` every
+    turn. They must not make the full repository card look newly loaded after
+    each commit.
+    """
+    return (
+        probe.repo_root,
+        probe.vcs_kind,
+        ",".join(probe.manifests),
+        ";".join(
+            f"{candidate.kind}:{candidate.command}:{candidate.source}"
+            for candidate in probe.candidate_commands
+        ),
+        ";".join(probe.warnings),
+    )
+
+
 def format_repo_section(probe: RepoProbe) -> str:
     if probe.vcs_kind == "none" and not probe.manifests:
         return ""

@@ -889,6 +889,8 @@
       "model_label": "Model",
       "model_field": "Model",
       "model_hint": "Enter the model ID provided by the service",
+      "model_history": "Recent models",
+      "model_history_remove": "Remove from history",
       "endpoint_label": "Endpoint",
       "endpoint_placeholder": "https://api.example.com/v1",
       "endpoint_hint": "OpenAI-compatible endpoints must include version path",

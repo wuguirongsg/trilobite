@@ -7,6 +7,22 @@ use trilobite_runtime::{AppConfig, SearchConfig};
 use crate::keychain;
 use crate::state::AppState;
 
+/// 每个 Provider 保留的历史模型条数上限。
+const MAX_MODEL_HISTORY: usize = 10;
+
+/// 记录一个用过的模型到对应 Provider 的历史列表：去重、最近使用置顶、截断。
+/// 仅用于设置界面的输入候选，不影响运行配置。
+fn remember_model(cfg: &mut AppConfig, provider: &str, model: &str) {
+    let model = model.trim();
+    if provider.trim().is_empty() || model.is_empty() {
+        return;
+    }
+    let list = cfg.llm_model_history.entry(provider.to_string()).or_default();
+    list.retain(|existing| existing != model);
+    list.insert(0, model.to_string());
+    list.truncate(MAX_MODEL_HISTORY);
+}
+
 /// 更新 Git 相关配置并持久化
 #[tauri::command]
 pub fn set_git_config(
@@ -98,6 +114,7 @@ pub fn set_active_llm(
                 context_window_tokens,
             },
         );
+        remember_model(cfg, &provider, &model);
     })?;
     // Keychain 同步（历史兼容，忽略错误）
     let _ = keyring::Entry::new("inknote", "_active_provider")
@@ -132,6 +149,29 @@ pub fn get_llm_profiles(state: State<'_, AppState>) -> HashMap<String, LlmProfil
     state.config.read().unwrap().llm_profiles.clone()
 }
 
+/// 读取各 Provider 的历史模型列表（最近使用置顶），供设置界面点选。
+#[tauri::command]
+pub fn get_llm_model_history(state: State<'_, AppState>) -> HashMap<String, Vec<String>> {
+    state.config.read().unwrap().llm_model_history.clone()
+}
+
+/// 删除某个 Provider 历史记录中的单个模型。仅影响历史候选，不改动已保存的 profile。
+#[tauri::command]
+pub fn forget_llm_model(
+    provider: String,
+    model: String,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    state.update_config(|cfg| {
+        if let Some(list) = cfg.llm_model_history.get_mut(&provider) {
+            list.retain(|existing| existing != &model);
+            if list.is_empty() {
+                cfg.llm_model_history.remove(&provider);
+            }
+        }
+    })
+}
+
 #[tauri::command]
 pub fn save_llm_profile(
     provider: String,
@@ -144,6 +184,7 @@ pub fn save_llm_profile(
     state: State<'_, AppState>,
 ) -> Result<(), String> {
     state.update_config(|cfg| {
+        remember_model(cfg, &provider, &model);
         cfg.llm_profiles.insert(
             provider,
             LlmProfile {

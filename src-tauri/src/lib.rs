@@ -710,6 +710,8 @@ pub fn run() {
             commands::config::has_api_key,
             commands::config::get_llm_profiles,
             commands::config::save_llm_profile,
+            commands::config::get_llm_model_history,
+            commands::config::forget_llm_model,
             commands::config::get_image_generation_config,
             commands::config::set_image_generation_config,
             commands::config::get_vision_config,

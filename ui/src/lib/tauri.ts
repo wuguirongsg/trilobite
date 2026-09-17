@@ -292,6 +292,12 @@ export const api = {
     options: LlmGenerationOptions = {},
   ) => invoke<void>("save_llm_profile", { provider, model, baseUrl, ...options }),
 
+  getLlmModelHistory: () =>
+    invoke<Record<string, string[]>>("get_llm_model_history"),
+
+  forgetLlmModel: (provider: string, model: string) =>
+    invoke<void>("forget_llm_model", { provider, model }),
+
   getImageGenerationConfig: () =>
     invoke<ImageGenerationConfig>("get_image_generation_config"),
 
