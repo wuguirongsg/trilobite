@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-17 14:40] DECISION 项目开发过程指导与纪律详细设计：四层 **A 过程指导提示词（软·可进化）/ B 阶段技能 SKILL.md（软）/ C 运行纪律（开工 brief 注入 + 终态自动 run_summary 兜底）/ D 完成与阶段门控（硬·不可进化）**；明确 harness `SESSION_START/END` 靠 Hook 拦 CLI agent、sidecar 非 CLI session 只能原生等价（brief 于 run 开始注入、收尾靠 run 终态纪律）；含七阶段步骤规则表、数据/API/工具/UI、三增量切片（增量1 纯提示词+技能、无 DB 变更）→ ../../docs/design/2026-09-17-process-guidance-and-discipline.md
+
 [2026-09-17 14:29] FIX 持久化对话级项目规则/仓库上下文 fingerprint 到现有 runs.db，sidecar 重启后不再把旧 conversation 当首次注入；SQLite 故障时内存降级，新增重启恢复测试，相关 17 项通过（`45167fa`）
 
 [2026-09-17 14:17] VERIFY 确认“项目规则/仓库上下文按会话只注入一次”仅在单次 sidecar 进程内成立：缓存是进程内 `_STATE`，重启后同一 conversation 会再次广播两类上下文事件；运行账本与重启日志时间线吻合，现有测试未覆盖重启恢复。已入 backlog，关联 `feat-opt-context-verify` → ../product/backlog.md

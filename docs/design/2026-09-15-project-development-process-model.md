@@ -5,6 +5,7 @@
 - **定位**：**过程模型与映射，不含实现**。作为后续增量设计的**总纲**
 - **适用范围**：**领域通用**——软件工程、数据分析、金融/财务分析、写作等；七阶段语义域无关，具体证据与禁忌按项目类型配置（见实现设计 §3 过程 Profile）
 - **实现设计**：`docs/design/2026-09-15-project-process-implementation.md`
+- **指导与纪律详细设计**：`docs/design/2026-09-17-process-guidance-and-discipline.md`
 - **来源**：借鉴 harness-kit 对项目流程的**管理方法与思想**；**不搬运**其 `.harness/` 文件、hooks、install/upgrade 等具体产物
 - **取代**：`docs/design/2026-09-15-harness-kit-product-integration-kiss.md`（已作废）
 - **关联**：

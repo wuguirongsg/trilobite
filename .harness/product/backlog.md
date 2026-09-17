@@ -32,6 +32,7 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-09-17] [用户反馈·过程指导缺口] SE runtime 只交付了执行基质，缺"什么时候该新增需求/拆任务/写文档/写日志/请验收"的过程指导与运行纪律，也缺强制规范。已出详细设计 `docs/design/2026-09-17-process-guidance-and-discipline.md`：四层 A 过程指导提示词（软·可进化）/ B 阶段技能 SKILL.md（软）/ C 运行纪律（开工 brief + 终态自动 run_summary 兜底）/ D 完成与阶段门控（硬·不可进化）；明确 harness `SESSION_START/END` 靠 Hook 拦 CLI agent、sidecar 非 CLI session 只能原生等价。三增量：增量1 纯提示词+技能（无 DB 变更）、增量2 开发日志+brief/摘要、增量3 完成合约+阶段门控。待 PLAN。
 - [2026-09-16] [用户确认·PLAN/BUILD] **Agent 对话上下文用量计**：在输入框下方提示行右侧（截图红框处）显示电池式上下文占用条，绿→黄→红渐变，悬停/聚焦显示最近调用输入/输出、窗口、run 累计、会话累计与精确/估算来源。上下文窗口按本地运行时有效值→Profile 覆盖→Provider 元数据→内置模型表→未知解析；token 统计由 sidecar 在完整 prompt/tool schema 装配后完成，Provider `usage_metadata` 优先、tokenizer/启发式估算兜底。**已排入当前 Sprint，追踪 `feat-chat-context-usage-meter`；本次仅实现窗口配置、计量事件、UI/持久化（Slice A–C），token 预算压缩保护保留后续 Slice D**，见 `docs/design/2026-09-16-chat-context-usage-meter.md`。
 
 - [2026-09-16] [VERIFY] 连接中断后前端误判为空闲，导致后续发送被 `conversation_busy` 拒绝（**待修，2026-09-16 记录**）。根因：`consumeRunStream` 在未收到终止事件（done/error/cancelled）时也走 `finally → finalizeRun → clearPendingRun`，把用于重连的 pending 记录删掉；而 sidecar 设计为"订阅者断开不取消运行"，run 继续执行 → UI 显示 IDLE、发送键可点，发出去即被 `chat_admission` 拒。实测触发：Vite HMR 重载（对照 `runs.db` 中 run 仍在流式产出但前端已 IDLE）。修复方向：①仅终止事件或用户主动停止才 finalize/clear；否则保留 pending 并按 `/chat/runs` 状态重连或标记中断；②发送前若该对话有活动 run 则先重连跟随；③`conversation_busy` 改为瞬时提示，不落成助手消息、不写入历史。关联 `feat-opt-context-verify`（该收口验收应覆盖"断连后不丢失运行态"）。
