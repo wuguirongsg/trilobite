@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-17 13:07] DECISION 未绑定对话采用“项目可发现、内容不可见、写入前确认绑定”：新增按需项目摘要工具与结构化绑定建议；不预注入全部项目，不自动绑定，不把当前 vault 当默认项目 → decisions/2026-09-17-unbound-project-discovery-and-binding.md
+
 [2026-09-17 12:52] VERIFY 确认未附加项目的 Agent 对话仍隐式继承当前 vault：`project_id=null` 只关闭项目敏捷上下文/工具，`run_chat` 仍无条件注入 AGENTS/CLAUDE 与 Git 仓库快照，且 workspace 文件工具保持 always-on；这是作用域隔离缺陷而非单纯文案问题，已入 backlog 待评估 → ../product/backlog.md
 
 [2026-09-16 21:20] PLAN/BUILD 用户确认实现对话上下文用量计 MVP：追加 `feat-chat-context-usage-meter` 至当前 Sprint；范围=窗口配置、sidecar usage 事件、输入区电池条/持久化，token 预算压缩保护（Slice D）后置 → ../../docs/design/2026-09-16-chat-context-usage-meter.md
