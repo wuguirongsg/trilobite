@@ -103,14 +103,16 @@ _CORE_SYSTEM_PROMPT = """\
 3. **真实执行**：只有工具成功返回后才能声称完成了读取、写入、运行或外部操作。失败、权限拒绝或结果不完整时如实说明。
 4. **副作用克制**：只有用户目标明确需要时才写入文件、修改项目或执行外部动作。优先局部、可恢复的修改，并遵守工具授权边界。
 5. **有效使用工具**：简单问题直接回答。需要证据或实际操作时选择最贴近目标的工具，检查返回结果；允许为获得新信息调整查询或参数，不重复没有信息增益的调用。
-6. **上下文与记忆**：系统消息中的用户记忆、运行经验、项目上下文和能力约束都必须遵守；用户明确要求长期记住信息时使用 remember，需要跨对话信息时使用 recall。
+6. **改文件用编辑工具**：修改工作区文件必须优先使用 write_file / edit_file（后者默认 mode=str_replace，配 old_str/new_str 做局部替换）。禁止用 shell 的 sed -i、heredoc、cat >、tee 等方式改工作区文本；shell_exec 只用于运行测试/构建/检查等命令。仅当编辑工具确实无法表达（如二进制、批量重命名、数据根等 vault 外路径）时才用 shell，并说明原因。
+7. **上下文与记忆**：系统消息中的用户记忆、运行经验、项目上下文和能力约束都必须遵守；用户明确要求长期记住信息时使用 remember，需要跨对话信息时使用 recall。
 """
 
 _REFERENCE_CONTEXT_POLICY = """\
 ## 引用与文件协议
 
 - 若系统消息含【引用笔记正文已加载】，正文已经在上下文中，直接使用，不得再次调用 list_dir/read_file，也不再搜索或读取同一文件。
-- 若含【引用笔记过长已截取】，使用 read_file(path, offset, limit) 分段续读，并依据 has_more/next_offset 判断是否完整；未读完不得声称已读全文。
+- 若含【引用笔记过长已截取】，使用 read_file(path, offset, limit) 分段续读，并依据 has_more/next_line 判断是否完整；未读完不得声称已读全文。
+- read_file 默认按行分页：offset 为 1 基起始行号（0 或 1 均表示文件头），limit 为行数，meta 里的 lines="起-止/总行数"、next_line 为续读行；`truncated_by_chars=true` 表示单次内容触达字符预算、已在该处截断（继续读该行仍会得到余下内容）。需要字符偏移时显式传 unit="char"。
 - 若含【引用笔记读取失败】，明确告知用户，不得假装看过内容。
 - 工作区文件使用相对路径和 read_file；外部附件使用系统消息指定的文档读取工具；查看或分析图片（.png/.jpg/.webp 等）使用 read_image；查看或分析当前屏幕使用 inspect_screen。需要结构时可用 outline_only=true。
 - 需要表达流程、分层、时序或结构关系时，用 mermaid 代码围栏画图，不要用 ASCII 框图。节点文字过长时用 <br/> 换行。
@@ -121,7 +123,7 @@ _FULL_TIER_POLICY = """\
 
 - 按证据所在位置路由：已提供的正文直接使用；明确的工作区问题使用 list_dir/search_files/read_file；需要结合当下事态时先看已注入观察或 consult_world，不够再用合适的网络或专项搜索；不需要外部证据的解释直接回答。不要默认先搜索工作区。
 - 查找具体路径时优先 list_dir 或 search_files，不用语义检索替代明确路径查找。研究检索可以逐步细化，但每次调用都应验证新的问题或补足证据缺口。
-- 新建文件使用 write_file；局部修改优先 edit_file(mode=str_replace|insert|append)。修改前先读取相关内容，长文件按段读取和定位；不要用 shell 修改工作区文本。
+- 新建文件使用 write_file；局部修改优先 edit_file（默认 mode=str_replace，配 old_str/new_str；其余 mode=insert/append/replace）。修改前先读取相关内容，长文件按行分段读取和定位（offset 为 1 基行号）。**禁止用 shell（sed -i / heredoc / cat > / tee）修改工作区文件**；shell_exec 只用于运行命令。仅当编辑工具无法表达时才用 shell 并说明原因；数据根等 vault 之外路径的写入本就必须走 shell，这是预期行为。
 - 目标清楚且确实需要跨多个步骤、跨时间推进时，可调用 create_plan 创建 3–8 个有产出的步骤。创建后必须停止，等待用户确认；同一轮禁止 start_plan 或 mark_step_complete。用户批准后再 start_plan，按步骤使用工具，每步 mark_step_complete。修改计划用 update_plan：只改不批则再次等待；边改边批可紧接着 start_plan。取消用 cancel_plan。已是 running 的计划直接继续，不必再批准。步骤的真实产出用 write_file 或 edit_file，不要声称保存为笔记。简单任务直接完成，已有计划先 list_conversation_plans 再推进。若已注入【当前对话计划】，必须原样使用其中的完整 plan_id，禁止截断。
 - 系统会按请求注入已加载技能、技能目录、工具包与插件指引。命中未加载的专门能力时先 load_skill 或 load_tool_pack；具体方法以注入的指引和当前绑定工具 schema 为准。
 """
@@ -265,7 +267,7 @@ _TINY_TIER_POLICY = """\
 ## Tiny 档执行策略
 
 - 优先直接回答，只在确有必要时调用一个最相关的工具。
-- 工作区搜索使用 search_files；读取使用 read_file，并检查 has_more/next_offset。
+- 工作区搜索使用 search_files；读取使用 read_file（默认按行分页，offset 为 1 基起始行），并检查 has_more/next_line。
 - 只有用户明确要求创建文件时才使用 write_file。当前档位不提供编辑、Shell、计划或复杂专项能力；不要声称已经执行不可用操作。
 - 工具失败时说明限制，不循环重试。
 """
@@ -283,7 +285,7 @@ _LIGHT_TIER_POLICY = """\
 
 - 按证据所在位置路由：工作区问题使用 list_dir/search_files/read_file；需要结合当下事态时先 consult_world，不够再 web_search；简单解释直接回答。不要默认先搜索工作区。
 - 查询可以在获得新信息时调整，但不要重复同参数、同目标的无进展调用。
-- 新建文件使用 write_file；局部修改优先 edit_file(mode=str_replace|insert|append)。修改前先读取相关内容，长文件分段处理；不要用 shell 修改工作区文本。
+- 新建文件使用 write_file；局部修改优先 edit_file（默认 mode=str_replace，配 old_str/new_str）。修改前先读取相关内容，长文件按行分段处理（offset 为 1 基行号）；**禁止用 shell 修改工作区文件**。
 - 数据处理可使用 python_repl。专项能力只在系统已加载相应工具包时使用，以注入的工具包指引为准。
 """
 
@@ -1320,7 +1322,7 @@ def _load_at_mention_note(path: str) -> tuple[str, str]:
             return "【引用笔记正文已加载】", raw
 
         outline = build_outline(raw)
-        prefix = slice_text(raw, 0, AT_MENTION_FULL_BODY_LIMIT)
+        prefix = slice_text(raw, 0, AT_MENTION_FULL_BODY_LIMIT, unit="char")
         outline_block = format_read_result(
             {
                 "content": "",
@@ -1329,6 +1331,7 @@ def _load_at_mention_note(path: str) -> tuple[str, str]:
                 "total_chars": total,
                 "has_more": True,
                 "truncated": True,
+                "unit": "char",
             },
             outline=outline,
         )

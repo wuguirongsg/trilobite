@@ -274,3 +274,76 @@ def test_write_file_refuses_empty_overwrite(tmp_path, monkeypatch):
     out = files_mod.write_file.invoke({"path": "a.md", "content": ""})
     assert "拒绝写入" in out
     assert called["n"] == 0
+
+
+# ── edit_file mode 默认值与参数冲突（REQ-TOOL-EDIT-01）──────────────────
+
+def test_edit_file_default_mode_is_str_replace(tmp_path, monkeypatch):
+    """省略 mode 时，old_str/new_str 应被当作 str_replace 执行，而非整文件覆盖。"""
+    root = _vault(tmp_path, monkeypatch)
+    (root / "a.md").write_text("aaa bbb aaa", encoding="utf-8")
+    saved = {}
+
+    def fake_write(*, path, content):
+        saved["content"] = content
+        return {"path": path, "created": False, "bytes": len(content)}
+
+    monkeypatch.setattr(files_mod.host_client, "write_workspace_file", fake_write)
+    out = files_mod.edit_file.invoke({"path": "a.md", "old_str": "bbb", "new_str": "ccc"})
+    assert saved.get("content") == "aaa ccc aaa", out
+    assert "mode=str_replace" in out
+
+
+def test_edit_file_replace_with_old_str_is_rejected(tmp_path, monkeypatch):
+    """显式 mode=replace 同时传 old_str/new_str：应明确报错，不得静默忽略。"""
+    root = _vault(tmp_path, monkeypatch)
+    (root / "a.md").write_text("aaa bbb aaa", encoding="utf-8")
+    called = _refuse_host(monkeypatch)
+    out = files_mod.edit_file.invoke({
+        "path": "a.md",
+        "mode": "replace",
+        "old_str": "bbb",
+        "new_str": "ccc",
+    })
+    assert "参数冲突" in out
+    assert "str_replace" in out
+    assert called["n"] == 0
+
+
+def test_edit_file_empty_replace_message_mentions_str_replace(tmp_path, monkeypatch):
+    """mode=replace 且内容为空：报错文案应引导使用 str_replace。"""
+    root = _vault(tmp_path, monkeypatch)
+    (root / "a.md").write_text("hello world", encoding="utf-8")
+    called = _refuse_host(monkeypatch)
+    out = files_mod.edit_file.invoke({"path": "a.md", "mode": "replace", "content": ""})
+    assert "拒绝写入" in out
+    assert "str_replace" in out
+    assert called["n"] == 0
+
+
+# ── read_file 行分页（REQ-TOOL-READ-01）──────────────────────────────
+
+def test_read_file_line_pagination_meta(tmp_path, monkeypatch):
+    root = _vault(tmp_path, monkeypatch)
+    (root / "n.md").write_text("L1\nL2\nL3\nL4\nL5\n", encoding="utf-8")
+    out = files_mod.read_file.invoke({"path": "n.md", "offset": 1, "limit": 2})
+    assert "unit=line" in out
+    assert "lines=1-2/5" in out
+    assert "next_line=3" in out
+    assert "L1" in out and "L2" in out and "L3" not in out
+
+
+def test_read_file_char_unit_keeps_legacy_behavior(tmp_path, monkeypatch):
+    root = _vault(tmp_path, monkeypatch)
+    (root / "n.md").write_text("abcdefghij", encoding="utf-8")
+    out = files_mod.read_file.invoke({"path": "n.md", "offset": 0, "limit": 4, "unit": "char"})
+    assert "unit=char" in out
+    assert "next_offset=4" in out
+
+
+def test_read_file_outline_only_still_works(tmp_path, monkeypatch):
+    root = _vault(tmp_path, monkeypatch)
+    (root / "n.md").write_text("# H1\n\nbody\n\n## H2\n", encoding="utf-8")
+    out = files_mod.read_file.invoke({"path": "n.md", "outline_only": True})
+    assert "path_meta:" in out
+    assert "H1" in out and "H2" in out

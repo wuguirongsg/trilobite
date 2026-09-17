@@ -82,7 +82,8 @@ def _guard_destructive(old_text: str, new_text: str, *, force: bool) -> str | No
     if old_len > 0 and new_len == 0:
         return (
             f"拒绝写入：新内容为空，会清空原文件（{old_len} 字符）。"
-            f"{_DESTRUCTIVE_HINT}若确需清空，请传 force=true。"
+            "若你想做局部替换，请使用 mode='str_replace' + old_str/new_str（edit_file 默认已是此模式）；"
+            f"若确需清空文件，请传 force=true。"
         )
     if old_len >= _DESTRUCTIVE_MIN_CHARS and new_len < old_len * _DESTRUCTIVE_SHRINK_RATIO:
         return (
@@ -159,13 +160,20 @@ def list_dir(path: str = "") -> str:
 @tool
 def read_file(
     path: str,
-    offset: int = 0,
+    offset: int = 1,
     limit: int = DEFAULT_READ_LIMIT,
     outline_only: bool = False,
+    unit: str = "line",
+    char_offset: int = 0,
 ) -> str:
-    """读取 Vault 内 UTF-8 文本。默认分段 offset/limit（默认 8000，上限 12000）。
+    """读取 Vault 内 UTF-8 文本。默认按行分页（offset=起始行(1基), limit=行数）。
 
-    长文看 has_more / next_offset。outline_only 仅对 Markdown 返回标题大纲。
+    unit="line"（默认）：offset 为 1 基行号（0 或 1 均表示文件头），limit 为行数。
+      返回 meta 含 lines="起-止/总行数"、next_line；内容超字符预算时会截断并标 truncated_by_chars。
+      char_offset 仅在 truncated_by_chars 续读时使用：传 offset=next_line, char_offset=next_char_offset，
+      即可从该行内断点无缝续读，不重复、不遗漏。
+    unit="char"：offset/limit 为字符语义（兼容旧调用）。
+    长文看 has_more / next_line（或 unit=char 时的 next_offset）。outline_only 仅对 Markdown 返回标题大纲。
     超大或非 UTF-8 请改用 read_pdf / read_word / read_excel / read_pptx，图片请改用 read_image。
     """
     try:
@@ -197,14 +205,17 @@ def read_file(
                         "total_chars": len(text),
                         "has_more": False,
                         "truncated": False,
+                        "unit": "char",
                     },
                     outline=build_outline(text),
                 )
                 return f"{outline_result}\ncontent_hash=sha256:{digest}"
             return "无大纲"
-        if limit > MAX_READ_LIMIT:
+        if unit == "char" and limit > MAX_READ_LIMIT:
             return f"limit exceeds max {MAX_READ_LIMIT}"
-        body = format_read_result(slice_text(text, offset, limit))
+        body = format_read_result(
+            slice_text(text, offset, limit, unit=unit, char_offset=char_offset)
+        )
         return f"{body}\ncontent_hash=sha256:{digest}"
     except ValueError as e:
         return str(e)
@@ -331,7 +342,7 @@ def write_file(path: str, content: str, expected_hash: str = "", force: bool = F
 def edit_file(
     path: str,
     content: str = "",
-    mode: str = "replace",
+    mode: str = "str_replace",
     old_str: str = "",
     new_str: str = "",
     replace_all: bool = False,
@@ -340,9 +351,11 @@ def edit_file(
     expected_hash: str = "",
     force: bool = False,
 ) -> str:
-    """编辑已存在的 Vault 文本文件。mode=replace|append|str_replace|insert。
+    """编辑已存在的 Vault 文本文件。mode=str_replace|insert|append|replace。
 
-    做局部替换请用 mode=str_replace + old_str/new_str；mode=replace 是整文件覆盖，慎用。
+    局部替换（默认）：mode=str_replace + old_str/new_str，无需显式传 mode。
+    其余模式：mode=insert（anchor+content）、mode=append（content）、
+    mode=replace（整文件覆盖 content，慎用；若同时传了 old_str/new_str 会被拒绝以防误操作）。
     文件不存在时不要改用本工具创建，改用 write_file。
     expected_hash: read_file 返回的 content_hash；传入后与当前文件不一致则拒绝（stale_revision）。
     force: 仅当确需清空或大幅缩减已有文件时才传 true，否则这类覆盖会被拒绝。
@@ -364,6 +377,12 @@ def edit_file(
         hint = None
         matched = None
         if mode == "replace":
+            if old_str or new_str:
+                return (
+                    "参数冲突：mode='replace' 是整文件覆盖，会忽略 old_str/new_str。"
+                    "若要做局部替换，请使用 mode='str_replace'；"
+                    "若确实要整文件覆盖，请改用 write_file 并仅传 content。"
+                )
             new_body = content
         elif mode == "append":
             new_body = (old.rstrip("\n") + "\n\n" + content) if content else old
