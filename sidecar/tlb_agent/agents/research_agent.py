@@ -58,6 +58,7 @@ from tlb_agent.context.repo_probe import (
     repo_context_identity,
     repo_event,
 )
+from tlb_agent.context.process_guidance import build_process_section, process_event
 from tlb_agent.context import session_cache
 from tlb_agent.memory.tool_execution import ToolExecutionLedger
 from tlb_agent.skills_loader import (
@@ -2141,6 +2142,13 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
             if self_evolution_prompt:
                 auto_skill_prompts.append(self_evolution_prompt)
                 auto_loaded_ids.add("self-evolution")
+        # 项目绑定对话：过程手册不是可选能力——无论关键词是否命中都加载，
+        # 让 Agent 明确各阶段该做什么（软引导；强制在运行时门控）。
+        if getattr(req, "project_id", None) and "project-process" not in auto_loaded_ids:
+            process_prompt = load_skill_prompt("project-process", vault_path)
+            if process_prompt:
+                auto_skill_prompts.append(process_prompt)
+                auto_loaded_ids.add("project-process")
     skill_state["loaded_ids"] = auto_loaded_ids
 
     # 向前端广播自动预加载的技能
@@ -2265,6 +2273,10 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
                     state = format_repo_state(probe)
                     if state:
                         system_prompt = system_prompt + "\n\n" + state
+        if getattr(req, "project_id", None):
+            phase = getattr(req, "_run_stage", "") or ""
+            system_prompt = system_prompt + "\n\n" + build_process_section(phase)
+            yield _sse(process_event(phase))
 
     mention_statuses = _collect_mention_statuses(req)
     from tlb_agent.memory.experience import AgentExperienceStore

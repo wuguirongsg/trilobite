@@ -35,13 +35,14 @@ def _safe(fn, default):
         return default
 
 
-def build_run_brief(project_id: str, session_id: str) -> str | None:
-    """拼装运行开始时的项目状态摘要；无数据或失败返回 None。
+def build_run_context(project_id: str, session_id: str) -> tuple[str | None, str]:
+    """拼装运行开始摘要，并返回 ``(brief, stage)``。
 
     确定性：只依赖 host 侧已持久化的快照与日志，不做任何模型推理。
+    ``stage`` 供过程指导层强调“当前阶段”；未知时为空字符串。
     """
     if not project_id or not session_id:
-        return None
+        return None, ""
 
     snapshot = _safe(
         lambda: host_client.get_project_snapshot(project_id, session_id), None
@@ -53,13 +54,14 @@ def build_run_brief(project_id: str, session_id: str) -> str | None:
         None,
     )
     if not snapshot and not logs:
-        return None
+        return None, ""
 
+    stage = ""
     lines: list[str] = ["【本次运行的起始状态（运行时自动汇总）】"]
 
     if isinstance(snapshot, dict):
         project = snapshot.get("project") or {}
-        stage = project.get("stage") or ""
+        stage = str(project.get("stage") or "")
         status = project.get("status") or ""
         if stage or status:
             lines.append(f"- 项目阶段: {stage or '（未标注）'} / 状态: {status or '（未标注）'}")
@@ -102,7 +104,13 @@ def build_run_brief(project_id: str, session_id: str) -> str | None:
         "如需回读更早的决策/约束，请调用 search_dev_log；"
         "重要决策请用 append_dev_log 沉淀。"
     )
-    return "\n".join(lines)
+    return "\n".join(lines), stage
+
+
+def build_run_brief(project_id: str, session_id: str) -> str | None:
+    """向后兼容：仅返回 brief 文本。"""
+    brief, _stage = build_run_context(project_id, session_id)
+    return brief
 
 
 def summarize_run(

@@ -13,7 +13,7 @@ from collections.abc import AsyncIterator
 from tlb_agent.agents.research_agent import run_chat
 from tlb_agent.autonomy import PerceptEvent, get_autonomy_runtime
 from tlb_agent.core.models import ChatRequest
-from tlb_agent.core.run_discipline import build_run_brief, write_run_summary
+from tlb_agent.core.run_discipline import build_run_context, write_run_summary
 
 
 def record_autonomy_event(**kwargs) -> dict | None:
@@ -64,9 +64,11 @@ async def observe_chat(req: ChatRequest) -> AsyncIterator[dict]:
     project_id = getattr(req, "project_id", None) or ""
     if project_id:
         try:
-            brief = build_run_brief(project_id, req.session_id)
+            brief, stage = build_run_context(project_id, req.session_id)
             if brief:
                 setattr(req, "_run_brief", brief)
+            if stage:
+                setattr(req, "_run_stage", stage)
         except Exception:  # noqa: BLE001
             traceback.print_exc()
 

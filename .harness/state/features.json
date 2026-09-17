@@ -1040,14 +1040,14 @@
       "description": "项目开发过程指导提示词：七阶段步骤规则表（何时新增需求/拆任务/写文档/写日志/请验收）+ 当前阶段强调，项目运行注入并广播 process_guidance_loaded",
       "acceptance": "项目对话运行注入紧凑步骤规则与当前阶段；无阶段时仅注入全局纪律与索引；不越权授予权限；不声称提示词已强制；SSE 事件含 phase 与规则摘要",
       "depends_on": [],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-process-skill",
       "description": "单一内置 project-process 过程手册技能（七阶段方法/检查清单/产出模板/正反例），项目运行优先加载；vault 同名可覆盖",
       "acceptance": "sidecar/skills/project-process/SKILL.md 存在且含七阶段指导；项目运行优先加载；技能只写行为指导、不含权限；vault 同名覆盖生效",
       "depends_on": ["feat-process-guidance-prompt"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-process-guidance-verify",

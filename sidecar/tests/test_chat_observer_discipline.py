@@ -35,7 +35,7 @@ def _make_req(project_id: str | None):
 
 def test_observer_injects_brief_and_writes_summary(monkeypatch):
     req = _make_req("p1")
-    monkeypatch.setattr(co, "build_run_brief", lambda p, s: "【brief】state")
+    monkeypatch.setattr(co, "build_run_context", lambda p, s: ("【brief】state", "development"))
     writes = []
     monkeypatch.setattr(
         co, "write_run_summary", lambda *a, **k: writes.append((a, k)) or True
@@ -57,7 +57,7 @@ def test_observer_injects_brief_and_writes_summary(monkeypatch):
 
 def test_observer_writes_summary_on_runner_failure(monkeypatch):
     req = _make_req("p1")
-    monkeypatch.setattr(co, "build_run_brief", lambda p, s: None)
+    monkeypatch.setattr(co, "build_run_context", lambda p, s: (None, ""))
     writes = []
     monkeypatch.setattr(
         co, "write_run_summary", lambda *a, **k: writes.append(k) or True
@@ -79,7 +79,7 @@ def test_observer_writes_summary_on_runner_failure(monkeypatch):
 
 def test_observer_error_event_sets_failed(monkeypatch):
     req = _make_req("p1")
-    monkeypatch.setattr(co, "build_run_brief", lambda p, s: None)
+    monkeypatch.setattr(co, "build_run_context", lambda p, s: (None, ""))
     writes = []
     monkeypatch.setattr(
         co, "write_run_summary", lambda *a, **k: writes.append(k) or True
@@ -99,7 +99,7 @@ def test_observer_no_project_no_devlog(monkeypatch):
     req = _make_req(None)
     called = {"brief": 0, "summary": 0}
     monkeypatch.setattr(
-        co, "build_run_brief", lambda p, s: called.__setitem__("brief", called["brief"] + 1)
+        co, "build_run_context", lambda p, s: (called.__setitem__("brief", called["brief"] + 1), "")
     )
     monkeypatch.setattr(
         co, "write_run_summary", lambda *a, **k: called.__setitem__("summary", called["summary"] + 1)

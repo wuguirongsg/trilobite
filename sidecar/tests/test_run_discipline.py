@@ -52,6 +52,22 @@ def test_build_run_brief_survives_host_failure(monkeypatch):
     assert rd.build_run_brief("p1", "s1") is None
 
 
+def test_build_run_context_returns_stage(monkeypatch):
+    monkeypatch.setattr(
+        rd.host_client,
+        "get_project_snapshot",
+        lambda p, s: {
+            "project": {"stage": "development", "status": "active"},
+            "tasks": [],
+            "requirements": [],
+        },
+    )
+    monkeypatch.setattr(rd.host_client, "list_dev_log", lambda p, s, **k: [])
+    brief, stage = rd.build_run_context("p1", "s1")
+    assert brief is not None and "development" in brief
+    assert stage == "development"
+
+
 def test_summarize_run_is_deterministic():
     s = rd.summarize_run(None, status="completed", event_counts={"tool_end": 3, "error": 1})
     assert "completed" in s
