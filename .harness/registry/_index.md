@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-17 23:09] VERIFY 确认 `pnpm tauri dev --no-watch` 只禁用 Tauri/Rust 文件 watcher，不禁用 `beforeDevCommand` 启动的 Vite HMR；本仓仍运行 `pnpm --filter ui dev` 并监听 `ui/`，因此自我迭代修改前端仍会热更新。约束已记入 backlog → ../product/backlog.md
+
 [2026-09-17 22:24] VERIFY 确认自我迭代截图中的 `shell_exec ×3` 是 UI 三消费者重复追加、不是命令真实执行三次：运行账本对应命令仅一条 `tool_start`（seq=405），但 HMR 期间出现两次额外 `after_seq=0` 订阅；现有去重/幂等状态为 `chatRunClient` 模块局部，跨 HMR 实例失效，旧流也未 abort。已入 backlog，关联 `feat-opt-context-verify` → ../product/backlog.md
 
 [2026-09-17 14:49] PLAN A/B 过程指导层并入当前 Sprint：新增 3 项 `feat-process-*`（`feat-process-guidance-prompt` 七阶段步骤规则+当前阶段注入 / `feat-process-skill` **单一** `project-process` 手册技能 / `feat-process-guidance-verify` 行为验收）；纯提示词+技能、无 DB/Host 改动。核对确认 C 运行纪律与 D 完成门控及开发日志**已实现**（`feat-proc-*` 全通过），本次只补"何时新增需求/拆任务/写文档/写日志/请验收"的指导 → specs `docs/design/2026-09-17-process-guidance-and-discipline.md`

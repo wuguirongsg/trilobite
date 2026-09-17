@@ -102,6 +102,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 已知约束与坑
 
+- [2026-09-17] `pnpm tauri dev --no-watch` 只关闭 Tauri CLI 对 Rust/宿主侧源码的文件监听，不会关闭 `build.beforeDevCommand` 启动的 Vite watcher/HMR；本仓 `beforeDevCommand` 为 `pnpm --filter ui dev`，且 Vite 仅忽略 `src-tauri/**`，因此自我迭代修改 `ui/` 仍会热更新并重挂 React 边界。 — 排查自我迭代期间重复消费者时确认，不能把 `--no-watch` 当作“整个开发栈禁用监听”。
+
 - [2026-09-15] 新增 Agent 领域状态（如"编码 Run"）时不要新建独立 SQLite 账本：`sidecar/tlb_agent/core/chat_run_supervisor.py` 的 `chat_runs`/`chat_run_events` 已提供 `(run_id, seq)` 事件主键、断线重连、取消与重启 interrupted 语义；建第二套库会带来两套恢复语义、两套重连逻辑和 schema 漂移。 — 原软件工程智能体设计的 §12 `coding.db` 即此坑，已在 KISS 评审中否决。
 - [2026-09-15] 用"结构化 argv + 禁止 shell 解析"做命令边界会砍掉大量天生 shell 形态的开发命令（管道、`&&`、循环、重定向、环境变量前缀），导致工具轮数与 token 暴涨；且模型在 argv 形式上的表现弱于 shell 字符串。边界应放在"进程能写到哪"（OS 沙箱 / 进程组 / cwd），而非"命令长什么样"。 — 原设计 §10.2 的 typed command 方案已据此修正。
 
