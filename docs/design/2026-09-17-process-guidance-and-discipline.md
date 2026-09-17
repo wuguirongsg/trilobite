@@ -2,7 +2,7 @@
 
 - **状态**：Proposed
 - **日期**：2026-09-17
-- **定位**：落地过程模型（`docs/design/2026-09-15-project-development-process-model.md`）的 **A/B/C/D 四层**——过程指导提示词、阶段技能、运行纪律、完成/阶段门控
+- **定位**：落地过程模型（`docs/design/2026-09-15-project-development-process-model.md`）的 **A/B/C/D 四层**——过程指导提示词、过程手册技能、运行纪律、完成/阶段门控
 - **配套**：`docs/design/2026-09-15-project-process-implementation.md`（实体与过程实现）
 - **前置**：SE runtime KISS（执行基质）已交付：规则发现/注入、repo 探测、`content_hash`/`expected_hash`、search 升级、`shell_exec` 进程组硬化、验证提示词
 
@@ -42,7 +42,7 @@
 | 层 | 内容 | 性质 | 载体 |
 |---|---|---|---|
 | **A 过程指导提示词** | 七阶段步骤规则（何时新增需求/拆任务/写文档/写日志/请验收） | 软 · 可进化 | system prompt（`research_agent`） |
-| **B 阶段技能** | 每阶段一份方法论 `SKILL.md` | 软 · 可进化 | `sidecar/skills/process-*` + vault 覆盖 |
+| **B 过程手册技能** | 一份项目过程手册 `SKILL.md`（七阶段方法/模板/正反例） | 软 · 可进化 | `sidecar/skills/project-process/` + vault 覆盖 |
 | **C 运行纪律** | 开工 brief、收工 run_summary | 半硬（brief 注入 + 摘要运行时兜底） | 注入通道 + `project_dev_log` |
 | **D 完成/阶段门控** | 完成合约、阶段推进闸门 | **硬 · 不可进化** | Host API + delegation/审批 |
 
@@ -85,15 +85,17 @@
 
 ---
 
-## 5. B：阶段技能
+## 5. B：项目过程手册技能
 
-- **位置**：内置 `sidecar/skills/process-{phase}/SKILL.md`（现有内置技能目录同址，如 `sidecar/skills/data-analysis/`）。
-- **内容**：该阶段的方法论、检查清单、产出模板；**domain-general**，具体证据要求由 profile 提供（技能写"怎么做"，profile 写"要什么证据"）。
-- **加载**：与 `smart_load_skills` 并列的**阶段优先加载**——当前阶段技能强制进入上下文（现有 `smart_load_skills` 在 `skills_loader.py:376`）。
+- **决策：只做**一个**技能**，不按阶段拆 7 份。
+  - 理由：七阶段是一条约 1–2KB 的短流水线，拆成 7 份会造成"只见本阶段、不见上下游"和跨文件漂移；一份手册反而给 Agent 全局过程意识，且维护成本最低。
+  - 若未来某阶段（如 verify/release）方法显著变厚，再拆出阶段子技能，属按需演进。
+- **位置**：内置 `sidecar/skills/project-process/SKILL.md`（现有内置技能目录同址，如 `sidecar/skills/data-analysis/`）。
+- **内容**：七阶段各阶段的方法、检查清单、产出模板、正/反例；**domain-general**，具体证据要求由 profile 提供（技能写"怎么做"，profile 写"要什么证据"）。
+- **与 A 层分工**：A 层注入**紧凑步骤规则 + 当前阶段强调**（always-on、动态）；B 层是**完整手册**（加载即得全局，含模板与细节）。
+- **加载**：项目运行优先加载（与 `smart_load_skills` 并列；现有实现见 `skills_loader.py:376`）。
 - **可进化**：技能可被评测/替换；vault 同名技能可覆盖内置（现有机制已支持 `source=vault`）。
 - **红线**：技能只写行为指导，**不得授予权限**（权限在 D）。
-
-七份内置技能草案：`process-discover` / `process-design` / `process-plan` / `process-build` / `process-verify` / `process-release` / `process-retro`。
 
 ---
 
@@ -191,7 +193,7 @@
 | 增量 | Feature | 内容 | 依赖 |
 |---|---|---|---|
 | **1（软层，最快见效）** | `feat-process-guidance-prompt` | 七阶段步骤规则 + 当前阶段注入 + `process_guidance_loaded` | SE runtime |
-| | `feat-process-skills` | 7 份内置阶段 `SKILL.md` + 阶段优先加载 | guidance-prompt |
+| | `feat-process-skill` | 1 份内置 `project-process` 手册技能 + 项目运行优先加载 | guidance-prompt |
 | **2（纪律层）** | `feat-dev-log` | `project_dev_log` 表 + `append_dev_log`/`search_dev_log` + UI 区 | 无 |
 | | `feat-run-brief` | 开工 brief（未完成合约 + 最近日志）+ `run_brief` | dev-log |
 | | `feat-run-summary` | 终态自动 run_summary（幂等）+ Agent 补充 | dev-log |
@@ -237,9 +239,9 @@
 
 ---
 
-## 15. 待确认
+## 15. 已确认决策
 
-1. 阶段技能首批是否就做 7 份（还是先做 discover/plan/verify/retro 四份高频）；
-2. `run_summary` 自动生成的内容粒度（工具概览级 vs 归纳级）；
-3. "每次运行"都写摘要，还是仅"有实质变更的运行"写；
-4. brief 注入的合约/日志条数上限（建议：合约 5、日志 5）。
+1. **B 层技能**：**只做 1 个** `project-process` 手册技能（不按阶段拆 7 份）；需要深度时再拆阶段子技能。
+2. **`run_summary` 粒度**：自动兜底为**工具概览级**（工具/文件/证据/终态），归纳与"为什么/下一步"交给 Agent 补充。
+3. **写入时机**：**仅有实质变更的运行**才写 `run_summary`（避免噪声）。
+4. **brief 上限**：未完成合约 **5** 条、最近开发日志 **5** 条。
