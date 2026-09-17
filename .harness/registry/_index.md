@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-17 23:18] FIX 新增自我迭代专用无监听启动模式：Vite `no-watch` mode 同时设置 `hmr=false` / `watch=null`，Tauri overlay 改用 `ui dev:no-watch`；普通开发模式保持 HMR。类型检查、配置解析与临时端口启动验证通过（`7b08f51`）
+
 [2026-09-17 23:15] VERIFY 核对 Vite 5.4.21 本地类型与官方配置：`server.hmr=false` 关闭 HMR，`server.watch=null` 关闭文件监听；建议通过独立 `vite --mode no-watch` + Tauri config overlay 提供自我迭代专用启动模式，避免影响日常开发热更新
 
 [2026-09-17 23:09] VERIFY 确认 `pnpm tauri dev --no-watch` 只禁用 Tauri/Rust 文件 watcher，不禁用 `beforeDevCommand` 启动的 Vite HMR；本仓仍运行 `pnpm --filter ui dev` 并监听 `ui/`，因此自我迭代修改前端仍会热更新。约束已记入 backlog → ../product/backlog.md
