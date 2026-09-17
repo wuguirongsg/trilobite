@@ -84,6 +84,46 @@ describe("streamBlocks", () => {
     expect(blocks[0]).toMatchObject({ type: "tool", tool: { status: "error" } });
   });
 
+  it("attaches file diff display data to the finished tool block", () => {
+    const display = {
+      files: [
+        {
+          path: "a/b.md",
+          added: 2,
+          removed: 1,
+          hunks: [
+            {
+              header: "@@ -1 +1 @@",
+              lines: [
+                { kind: "del" as const, text: "old", old_no: 1, new_no: null },
+                { kind: "add" as const, text: "new", old_no: null, new_no: 1 },
+              ],
+            },
+          ],
+          truncated: false,
+          omitted_hunks: 0,
+          omitted_lines: 0,
+          full_cover: false,
+        },
+      ],
+    };
+    let blocks = applyToolStart(undefined, {
+      name: "edit_file",
+      input: { path: "a/b.md" },
+      status: "running",
+    });
+    blocks = applyToolEnd(blocks, "edit_file", "已更新：a/b.md", true, display);
+    expect(blocks[0]).toMatchObject({ type: "tool", tool: { status: "done", display } });
+  });
+
+  it("omits display when not provided (no empty display field)", () => {
+    let blocks = applyToolStart(undefined, { name: "read_file", input: {}, status: "running" });
+    blocks = applyToolEnd(blocks, "read_file", "ok");
+    const tool = blocks[0].type === "tool" ? blocks[0].tool : null;
+    expect(tool).not.toBeNull();
+    expect(tool && "display" in tool).toBe(false);
+  });
+
   it("parses plan_id and hides lifecycle tools only when the next block is a plan snapshot", () => {
     expect(parsePlanId('{"ok":true,"plan_id":"abc"}')).toBe("abc");
     expect(parsePlanId("not-json")).toBeNull();

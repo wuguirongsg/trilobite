@@ -1,0 +1,94 @@
+import type { FileDisplay } from "./types";
+
+// ── 文件编辑 diff 展示（标题摘要 + 带行号/上下文的增删行） ──────────
+//
+// 数据来自 tool_end.display（仅前端可见，不进 LLM 上下文）。
+// 不引入第三方 diff 库，自行渲染 hunk，控制 bundle 体积。
+
+function linePrefix(kind: "context" | "add" | "del"): string {
+  if (kind === "add") return "+";
+  if (kind === "del") return "-";
+  return " ";
+}
+
+function lineClass(kind: "context" | "add" | "del"): string {
+  if (kind === "add") return "bg-primary/10 text-primary";
+  if (kind === "del") return "bg-error/10 text-error";
+  return "text-on-surface/70";
+}
+
+function noText(n: number | null): string {
+  return n === null ? "" : String(n);
+}
+
+export function DiffStat({ file }: { file: FileDisplay }) {
+  return (
+    <span className="shrink-0 text-[10px] font-mono whitespace-nowrap">
+      <span className="text-primary">+{file.added}</span>
+      {file.removed > 0 && <span className="text-error ml-1">-{file.removed}</span>}
+    </span>
+  );
+}
+
+export function FileDiffView({ file }: { file: FileDisplay }) {
+  return (
+    <div className="space-y-1">
+      <div className="flex items-center gap-1.5 text-[10px]">
+        <span className="text-on-surface truncate font-mono" title={file.path}>
+          {file.path}
+        </span>
+        <DiffStat file={file} />
+      </div>
+
+      <div className="rounded border border-outline-variant/30 overflow-hidden">
+        <div className="max-h-72 overflow-y-auto">
+          <table className="w-full border-collapse font-mono text-[10px] leading-relaxed">
+            <tbody>
+              {file.hunks.map((_hunk, hi) => (
+                <HunkRows key={hi} file={file} hunkIndex={hi} />
+              ))}
+            </tbody>
+          </table>
+          {file.truncated && (
+            <div className="px-2 py-1 text-[10px] text-on-surface-variant/60 bg-surface-container/60 border-t border-outline-variant/20">
+              {file.omitted_hunks > 0 && <>… 还有 {file.omitted_hunks} 个片段</>}
+              {file.omitted_lines > 0 && (
+                <>{file.omitted_hunks > 0 ? "、" : "… "}省略 {file.omitted_lines} 行</>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function HunkRows({ file, hunkIndex }: { file: FileDisplay; hunkIndex: number }) {
+  const hunk = file.hunks[hunkIndex];
+  const showHeader = hunk.header !== "" || (file.full_cover && hunkIndex === 0);
+  return (
+    <>
+      {showHeader && (
+        <tr>
+          <td colSpan={3} className="px-2 py-0.5 text-[9px] text-on-surface-variant/50 bg-surface-container/60 select-none">
+            {hunk.header || (file.created ? "新文件" : "全量覆盖")}
+          </td>
+        </tr>
+      )}
+      {hunk.lines.map((line, li) => (
+        <tr key={li} className={lineClass(line.kind)}>
+          <td className="w-9 px-1 text-right text-on-surface-variant/35 select-none align-top tabular-nums">
+            {noText(line.old_no)}
+          </td>
+          <td className="w-9 px-1 text-right text-on-surface-variant/35 select-none align-top tabular-nums">
+            {noText(line.new_no)}
+          </td>
+          <td className="pl-1 pr-2 whitespace-pre-wrap break-all align-top">
+            <span className="select-none mr-0.5 opacity-60">{linePrefix(line.kind)}</span>
+            {line.text}
+          </td>
+        </tr>
+      ))}
+    </>
+  );
+}

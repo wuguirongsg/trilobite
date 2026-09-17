@@ -2,6 +2,7 @@ import { Bot, ChevronDown } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useT } from "../../i18n";
 import { AnimatedEllipsis } from "./AnimatedEllipsis";
+import { FileDiffView } from "./DiffView";
 import { TOOL_ACTION_KEYS, TOOL_ICONS } from "./toolMeta";
 import { summarizeToolCalls } from "./streamBlocks";
 import type { ToolCall } from "./types";
@@ -34,6 +35,12 @@ export function ToolCallBlock({ tc }: { tc: ToolCall }) {
     { action },
   );
 
+  // 文件编辑展示数据（仅前端可见）：标题行显示首个文件路径 + 增删统计
+  const files = tc.display?.files ?? [];
+  const primaryFile = files[0];
+  const totalAdded = files.reduce((sum, f) => sum + f.added, 0);
+  const totalRemoved = files.reduce((sum, f) => sum + f.removed, 0);
+
   return (
     <div className="rounded-lg border border-outline-variant/40 bg-surface text-xs overflow-hidden font-mono shadow-sm hover:border-secondary/50 transition">
       <button
@@ -43,7 +50,22 @@ export function ToolCallBlock({ tc }: { tc: ToolCall }) {
       >
         <Icon size={13} className={`flex-shrink-0 ${isError ? "text-error" : "text-secondary"}`} />
         <span className="text-[11px] text-on-surface-variant/60 shrink-0 font-semibold">{tc.name}</span>
-        <span className="flex-1 text-[11px] text-on-surface truncate font-sans">{description}</span>
+        {primaryFile ? (
+          <>
+            <span className="flex-1 text-[11px] text-on-surface truncate font-sans" title={primaryFile.path}>
+              {primaryFile.path}
+              {files.length > 1 && (
+                <span className="text-on-surface-variant/50"> 等 {files.length} 个文件</span>
+              )}
+            </span>
+            <span className="shrink-0 text-[10px] font-mono whitespace-nowrap">
+              <span className="text-primary">+{totalAdded}</span>
+              {totalRemoved > 0 && <span className="text-error ml-1">-{totalRemoved}</span>}
+            </span>
+          </>
+        ) : (
+          <span className="flex-1 text-[11px] text-on-surface truncate font-sans">{description}</span>
+        )}
         {isError ? (
           <span className="flex items-center space-x-1 text-error text-[10px] bg-error/10 px-1.5 py-0.5 rounded border border-error/30 font-medium">
             <span>{t("agent.tools.failed")}</span>
@@ -63,6 +85,13 @@ export function ToolCallBlock({ tc }: { tc: ToolCall }) {
 
       {expanded && (
         <div className="border-t border-outline-variant/20 px-3 pb-2.5 pt-2 space-y-2 bg-surface-container-lowest/50">
+          {files.length > 0 && (
+            <div className="space-y-2">
+              {files.map((file, index) => (
+                <FileDiffView key={`${file.path}-${index}`} file={file} />
+              ))}
+            </div>
+          )}
           {Object.keys(tc.input ?? {}).length > 0 && (
             <div>
               <div className="text-[9px] font-medium tracking-widest text-on-surface-variant/40 mb-1">

@@ -78,6 +78,7 @@ from tlb_agent.tools.notes import (
     format_read_result,
     slice_text,
 )
+from tlb_agent.tools import file_diff_channel
 from tlb_agent.tools.registry import ALWAYS_ON_EXTRA, AUTH_REQUIRED_TOOLS, get_optional_tools, parse_allowlist
 from tlb_agent.tools.database import needs_user_table_auth, USER_TABLE_WRITE_TOOLS
 from tlb_agent.tools.tool_packs import (
@@ -2355,28 +2356,34 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
             "也不要要求用户回复任何特定词句。"
         )))
 
-    async def _run_tool(tc: dict) -> tuple[dict, str, bool]:
-        """执行单个非授权工具，返回 (tool_call, output, ok)。"""
+    async def _run_tool(tc: dict) -> tuple[dict, str, bool, dict | None]:
+        """执行单个非授权工具，返回 (tool_call, output, ok, display)。
+
+        display 仅用于前端展示（如文件编辑 diff），不进入 LLM 上下文。
+        """
         fn = tool_map.get(tc["name"])
         if fn is None:
             output = f"未知工具: {tc['name']}"
             tool_execution_ledger.record_result(
                 tc["name"], source="parent", output=output
             )
-            return tc, output, False
+            return tc, output, False, None
+        diff_token = file_diff_channel.begin()
         try:
             output = await fn.ainvoke(tc["args"])
             output_str = str(output)
             tool_execution_ledger.record_result(
                 tc["name"], source="parent", output=output_str
             )
-            return tc, output_str, True
+            return tc, output_str, True, file_diff_channel.collect()
         except Exception as e:
             output = f"工具执行错误: {e}"
             tool_execution_ledger.record_error(
                 tc["name"], source="parent", error=e
             )
-            return tc, output, False
+            return tc, output, False, None
+        finally:
+            file_diff_channel.reset(diff_token)
 
     try:
         rounds_used = 0
@@ -2605,13 +2612,19 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
                             await asyncio.gather(collector, return_exceptions=True)
                     while not deep_analysis_event_queue.empty():
                         yield _sse(deep_analysis_event_queue.get_nowait())
-                for tc, output, ok in results:
+                for tc, output, ok, display in results:
                     round_executions.append({
                         "name": tc["name"],
                         "args": tc.get("args") or {},
                         "output": output,
                     })
-                    yield _sse({"type": "tool_end", "name": tc["name"], "output": output, "ok": ok})
+                    end_event = {
+                        "type": "tool_end", "name": tc["name"],
+                        "output": output, "ok": ok,
+                    }
+                    if display:
+                        end_event["display"] = display
+                    yield _sse(end_event)
                     # 技能加载事件：让前端知道 Agent 动态加载了某个技能
                     if tc["name"] == "load_skill":
                         import re

@@ -32,7 +32,7 @@ import {
   patchMessageBlocks,
   PLAN_LIFECYCLE_TOOLS,
 } from "./streamBlocks";
-import type { ContextUsage, Message, MessageContextUsage } from "./types";
+import type { ContextUsage, Message, MessageContextUsage, ToolDisplay } from "./types";
 
 export interface ChatRunInference {
   reasoning_effort: string;
@@ -307,8 +307,9 @@ async function applyRunEvent(
     const toolName = evt.name as string;
     const toolOutput = evt.output as string | undefined;
     const toolOk = evt.ok !== false;
+    const toolDisplay = evt.display as ToolDisplay | undefined;
     patchTarget(conversationId, targetMessageId, (last) =>
-      patchMessageBlocks(last, applyToolEnd(last.blocks, toolName, toolOutput, toolOk)),
+      patchMessageBlocks(last, applyToolEnd(last.blocks, toolName, toolOutput, toolOk, toolDisplay)),
     );
     if (PLAN_LIFECYCLE_TOOLS.has(toolName) && toolOutput) {
       const planId = parsePlanId(toolOutput);

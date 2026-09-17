@@ -1,5 +1,5 @@
 import type { PlanRun } from "../../lib/agentPlans";
-import type { Message, StreamBlock, ToolCall } from "./types";
+import type { Message, StreamBlock, ToolCall, ToolDisplay } from "./types";
 
 export const PLAN_LIFECYCLE_TOOLS: ReadonlySet<string> = new Set([
   "create_plan",
@@ -44,12 +44,16 @@ export function applyToolEnd(
   name: string,
   output: string | undefined,
   ok = true,
+  display?: ToolDisplay,
 ): StreamBlock[] {
   const next = cloneBlocks(blocks);
   for (let i = next.length - 1; i >= 0; i--) {
     const block = next[i];
     if (block.type === "tool" && block.tool.name === name && block.tool.status === "running") {
-      next[i] = { type: "tool", tool: { ...block.tool, output, status: ok ? "done" : "error" } };
+      next[i] = {
+        type: "tool",
+        tool: { ...block.tool, output, status: ok ? "done" : "error", ...(display ? { display } : {}) },
+      };
       break;
     }
   }

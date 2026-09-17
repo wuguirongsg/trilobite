@@ -9,6 +9,8 @@ from pathlib import Path
 from langchain_core.tools import tool
 
 from tlb_agent.core import host_client
+from tlb_agent.tools import file_diff_channel
+from tlb_agent.tools.file_diff import build_cover_summary, build_diff
 from tlb_agent.tools.notes import (
     DEFAULT_READ_LIMIT,
     MAX_READ_LIMIT,
@@ -328,6 +330,12 @@ def write_file(path: str, content: str, expected_hash: str = "", force: bool = F
             return refusal
         saved = host_client.write_workspace_file(path=path, content=content)
         created = bool(saved.get("created"))
+        # 展示用 diff：只走 SSE display 通道，不进返回值、不进 LLM 上下文。
+        if created or not old:
+            display = build_cover_summary(content, created=created)
+        else:
+            display = build_diff(old, content)
+        file_diff_channel.emit(path=saved.get("path", path), display=display)
         return (
             f"已写入：{saved.get('path', path)} created={str(created).lower()} "
             f"chars={len(content)} bytes_before={len(old)} delta={len(content) - len(old)}"
@@ -398,6 +406,10 @@ def edit_file(
         if refusal:
             return refusal
         saved = host_client.write_workspace_file(path=path, content=new_body)
+        # 展示用 diff：只走 SSE display 通道，不进返回值、不进 LLM 上下文。
+        file_diff_channel.emit(
+            path=saved.get("path", path), display=build_diff(old, new_body)
+        )
         parts = [
             f"已更新：{saved.get('path', path)}",
             "updated=true",

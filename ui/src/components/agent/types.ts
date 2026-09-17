@@ -31,11 +31,40 @@ export interface ConvMeta {
   projectFocus?: ProjectFocusScope | null;
 }
 
+export interface DiffLine {
+  kind: "context" | "add" | "del";
+  text: string;
+  old_no: number | null;
+  new_no: number | null;
+}
+
+export interface DiffHunk {
+  header: string;
+  lines: DiffLine[];
+}
+
+export interface FileDisplay {
+  path: string;
+  added: number;
+  removed: number;
+  hunks: DiffHunk[];
+  truncated: boolean;
+  omitted_hunks: number;
+  omitted_lines: number;
+  full_cover: boolean;
+  created?: boolean;
+}
+
+export interface ToolDisplay {
+  files: FileDisplay[];
+}
+
 export interface ToolCall {
   name: string;
   input: Record<string, unknown>;
   output?: string;
   status: "running" | "done" | "error";
+  display?: ToolDisplay;
 }
 
 export type StreamBlock =
