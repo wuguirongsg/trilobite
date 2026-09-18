@@ -26,14 +26,18 @@ export function ToolCallBlock({ tc }: { tc: ToolCall }) {
   const isDone = tc.status === "done";
   const actionKey = TOOL_ACTION_KEYS[tc.name];
   const action = actionKey ? t(actionKey) : tc.name;
-  const description = t(
-    isError
-      ? "agent.tools.failed_description"
-      : isDone
-        ? "agent.tools.completed_description"
-        : "agent.tools.running_description",
-    { action },
-  );
+  // 工具自报意图（purpose）：模型在调用参数中填写，仅用于卡片标题展示
+  const purpose = typeof tc.input?.purpose === "string" ? tc.input.purpose.trim() : "";
+  const description = purpose
+    ? `${purpose} · ${action}`
+    : t(
+        isError
+          ? "agent.tools.failed_description"
+          : isDone
+            ? "agent.tools.completed_description"
+            : "agent.tools.running_description",
+        { action },
+      );
 
   // 文件编辑展示数据（仅前端可见）：标题行显示首个文件路径 + 增删统计
   const files = tc.display?.files ?? [];

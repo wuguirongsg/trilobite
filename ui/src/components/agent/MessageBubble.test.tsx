@@ -400,6 +400,36 @@ describe("MessageBubble meta bar", () => {
   });
 });
 
+describe("ToolCallBlock purpose", () => {
+  function renderTool(input: Record<string, unknown>): string {
+    const message: Message = {
+      role: "assistant",
+      content: "",
+      toolCalls: [
+        { name: "shell_exec", input, output: "ok", status: "done" },
+      ],
+    };
+    return renderToStaticMarkup(<MessageBubble msg={message} />);
+  }
+
+  it("prefixes the action title with purpose when present", () => {
+    const html = renderTool({ command: "pnpm test", purpose: "重跑后端测试" });
+    expect(html).toContain("重跑后端测试");
+    expect(html).toContain("·");
+  });
+
+  it("falls back to the static action title without purpose", () => {
+    const html = renderTool({ command: "pnpm test" });
+    expect(html).not.toContain("重跑后端测试");
+  });
+
+  it("ignores a non-string or blank purpose", () => {
+    const html = renderTool({ command: "pnpm test", purpose: "   " });
+    // 回退到静态文案：不得出现「用途 · 动作」拼接形式
+    expect(html).not.toMatch(/·\s*执行shell命令/);
+  });
+});
+
 describe("formatMessageTime", () => {
   it("uses clock time for the same day", () => {
     const now = Date.UTC(2026, 8, 14, 15, 0);

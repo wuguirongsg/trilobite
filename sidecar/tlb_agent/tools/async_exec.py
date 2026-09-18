@@ -150,12 +150,13 @@ def reset_jobs_for_tests() -> None:
 
 
 @tool
-async def start_z3_job(code: str) -> str:
+async def start_z3_job(code: str, purpose: str = "") -> str:
     """启动后台 Z3 沙箱任务（子进程，硬超时 300s，可 check_job / kill_job）。
 
     适用长耗时约束求解/出题生成；短任务（≤30s）优先用同步的 solve_with_z3。
     沙箱规则同 solve_with_z3：仅允许 import z3，代码按「翻译表→求解→复核」三段式。
     立即返回 job_id，不要声称已完成；用 check_job 轮询，必要时 kill_job 终止。
+    purpose: 一句话说明本次执行的目的（仅用于前端卡片展示，不影响执行）
     """
     job = await _spawn("z3", code)
     return json.dumps(
@@ -165,12 +166,13 @@ async def start_z3_job(code: str) -> str:
 
 
 @tool
-async def start_ortools_job(code: str) -> str:
+async def start_ortools_job(code: str, purpose: str = "") -> str:
     """启动后台 OR-Tools 沙箱任务（子进程，硬超时 300s，可 check_job / kill_job）。
 
     适用大规模 MIP/CP-SAT 问题；短任务（≤60s）优先用同步的 solve_with_ortools。
     沙箱规则同 solve_with_ortools：仅允许 import ortools / math，代码按「建模→求解→解读」三段式。
     立即返回 job_id，不要声称已完成；用 check_job 轮询，必要时 kill_job 终止。
+    purpose: 一句话说明本次执行的目的（仅用于前端卡片展示，不影响执行）
     """
     job = await _spawn("ortools", code)
     return json.dumps(
@@ -180,12 +182,13 @@ async def start_ortools_job(code: str) -> str:
 
 
 @tool
-async def start_openspiel_job(code: str) -> str:
+async def start_openspiel_job(code: str, purpose: str = "") -> str:
     """启动后台 OpenSpiel 沙箱任务（子进程，硬超时 300s，可 check_job / kill_job）。
 
     适用大规模/长耗时博弈模拟或复杂 CFR/MCTS 迭代；短任务（≤60s）优先用同步的 solve_with_openspiel。
     沙箱规则同 solve_with_openspiel：仅允许 import pyspiel / open_spiel / math / numpy，代码按「建模→求解→解读」三段式。
     立即返回 job_id，不要声称已完成；用 check_job 轮询，必要时 kill_job 终止。
+    purpose: 一句话说明本次执行的目的（仅用于前端卡片展示，不影响执行）
     """
     job = await _spawn("openspiel", code)
     return json.dumps(
@@ -195,11 +198,12 @@ async def start_openspiel_job(code: str) -> str:
 
 
 @tool
-async def start_python_job(code: str) -> str:
+async def start_python_job(code: str, purpose: str = "") -> str:
     """启动后台 Python 沙箱任务（子进程，硬超时 300s，可 check_job / kill_job）。
 
     适用长耗时 Python 脚本；短任务（≤10s）优先用同步的 python_repl。
     立即返回 job_id，不要声称已完成；用 check_job 轮询，必要时 kill_job 终止。
+    purpose: 一句话说明本次执行的目的（仅用于前端卡片展示，不影响执行）
     """
     job = await _spawn("python", code)
     return json.dumps(
