@@ -1,7 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, beforeAll } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MessageBubble, formatMessageTime } from "./MessageBubble";
 import type { Message } from "./types";
+import { useI18n } from "../../i18n";
+
+// 测试环境无浏览器语言，默认落到 en-US；统一固定为 zh-CN，
+// 使工具动作描述等断言稳定，贴合中文产品语境。
+beforeAll(() => {
+  useI18n.setState({ locale: "zh-CN" });
+});
 
 function renderReflection(reflection: string): string {
   const message: Message = {
@@ -427,6 +434,41 @@ describe("ToolCallBlock purpose", () => {
     const html = renderTool({ command: "pnpm test", purpose: "   " });
     // 回退到静态文案：不得出现「用途 · 动作」拼接形式
     expect(html).not.toMatch(/·\s*执行shell命令/);
+  });
+
+  it("shows the action description without any status prefix when done", () => {
+    const html = renderTool({ command: "pnpm test" });
+    // 标题应显示动作描述，且不再拼接「已完成：」等状态前缀
+    expect(html).toContain("执行shell命令");
+    expect(html).not.toContain("已完成：");
+    expect(html).not.toContain("正在");
+  });
+});
+
+describe("ToolCallBlock action mapping", () => {
+  function renderNamed(name: string, status: "done" | "error" | "running" = "done"): string {
+    const message: Message = {
+      role: "assistant",
+      content: "",
+      toolCalls: [{ name, input: {}, output: "ok", status }],
+    };
+    return renderToStaticMarkup(<MessageBubble msg={message} />);
+  }
+
+  it("renders a Chinese action description for a previously unmapped tool", () => {
+    const html = renderNamed("append_dev_log");
+    expect(html).toContain("记录开发日志");
+  });
+
+  it("renders a Chinese action description for a read tool", () => {
+    expect(renderNamed("read_file")).toContain("读取文件");
+    expect(renderNamed("list_dir")).toContain("浏览目录");
+  });
+
+  it("still renders the state badge on the right", () => {
+    // 状态由右侧胶囊表达，与标题解耦
+    expect(renderNamed("append_dev_log", "done")).toContain("已完成");
+    expect(renderNamed("append_dev_log", "error")).toContain("失败");
   });
 });
 

@@ -28,16 +28,9 @@ export function ToolCallBlock({ tc }: { tc: ToolCall }) {
   const action = actionKey ? t(actionKey) : tc.name;
   // 工具自报意图（purpose）：模型在调用参数中填写，仅用于卡片标题展示
   const purpose = typeof tc.input?.purpose === "string" ? tc.input.purpose.trim() : "";
-  const description = purpose
-    ? `${purpose} · ${action}`
-    : t(
-        isError
-          ? "agent.tools.failed_description"
-          : isDone
-            ? "agent.tools.completed_description"
-            : "agent.tools.running_description",
-        { action },
-      );
+  // 标题只显示「这个工具在干什么」：有 purpose 时前缀用途，否则用动作描述。
+  // 状态不再拼进标题（由右侧胶囊表达），避免「已完成：xxx 已完成」这类冗余。
+  const description = purpose ? `${purpose} · ${action}` : action;
 
   // 文件编辑展示数据（仅前端可见）：标题行显示首个文件路径 + 增删统计
   const files = tc.display?.files ?? [];
