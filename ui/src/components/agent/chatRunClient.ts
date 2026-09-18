@@ -295,6 +295,22 @@ async function applyRunEvent(
         warnings: Array.isArray(evt.warnings) ? evt.warnings.map((w) => String(w)) : [],
       },
     }));
+  } else if (type === "project_binding_suggested") {
+    const project = (evt.project as Record<string, unknown>) ?? {};
+    const projectId = String(project.id ?? "");
+    if (!projectId) return;
+    patchTarget(conversationId, targetMessageId, (last) => ({
+      ...last,
+      projectBindingSuggestion: {
+        projectId,
+        title: String(project.title ?? "未命名项目"),
+        kind: String(project.kind ?? "general"),
+        goal: String(project.goal ?? ""),
+        status: String(project.status ?? ""),
+        stage: String(project.stage ?? ""),
+        reason: String(evt.reason ?? ""),
+      },
+    }));
   } else if (type === "tool_start") {
     patchTarget(conversationId, targetMessageId, (last) =>
       patchMessageBlocks(last, applyToolStart(last.blocks, {

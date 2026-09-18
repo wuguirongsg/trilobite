@@ -272,15 +272,26 @@ def test_project_guidance_is_injected_only_for_bound_conversations():
     unbound = _build_context_message(
         ChatRequest(messages=[ChatMessage(role="user", content="查看项目")])
     )
+    spoofed_unbound = _build_context_message(
+        ChatRequest(
+            messages=[ChatMessage(role="user", content="查看项目")],
+            project_id="project-1",
+            context_scope={"workspace_path": "/not-authoritative"},
+        )
+    )
     bound = _build_context_message(
         ChatRequest(
             messages=[ChatMessage(role="user", content="查看项目")],
             project_id="project-1",
             context_scope={"project_title": "Trilobite", "workspace_type": "code"},
-        )
+        ),
+        is_project_bound=True,
+        project_id="project-1",
+        context_scope={"project_title": "Trilobite", "workspace_type": "code"},
     )
 
     assert unbound is None
+    assert spoofed_unbound is None
     assert bound is not None
     assert "【项目工作空间协同环境已挂载】" in bound.content
     assert "update_project_overview" in bound.content

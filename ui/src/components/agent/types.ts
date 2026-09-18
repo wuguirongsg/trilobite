@@ -195,6 +195,17 @@ export interface RepoStatus {
   warnings: string[];
 }
 
+export interface ProjectBindingSuggestion {
+  projectId: string;
+  title: string;
+  kind: string;
+  goal: string;
+  status: string;
+  stage: string;
+  reason: string;
+  decision?: "accepted" | "rejected" | "error";
+}
+
 export interface ContextUsageCounts {
   input_tokens: number;
   output_tokens: number | null;
@@ -232,6 +243,7 @@ export interface Message {
   worldGrounding?: WorldGrounding;
   projectInstructions?: ProjectInstructions;
   repoStatus?: RepoStatus;
+  projectBindingSuggestion?: ProjectBindingSuggestion;
   contextUsage?: MessageContextUsage;
 }
 

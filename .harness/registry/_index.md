@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-18 17:15] DONE 未绑定对话按 Host binding 收窄到无仓库/工作区上下文与无文件/Shell 工具；新增安全项目摘要目录、Agent 绑定建议 SSE 和用户确认卡，确认后下一轮才加载项目。Sidecar 33、前端 28 测试通过，UI build 与 Rust check 通过 → sessions/2026-09-18-1715.md
+
 [2026-09-17 23:18] FIX 新增自我迭代专用无监听启动模式：Vite `no-watch` mode 同时设置 `hmr=false` / `watch=null`，Tauri overlay 改用 `ui dev:no-watch`；普通开发模式保持 HMR。类型检查、配置解析与临时端口启动验证通过（`7b08f51`）
 
 [2026-09-17 23:15] VERIFY 核对 Vite 5.4.21 本地类型与官方配置：`server.hmr=false` 关闭 HMR，`server.watch=null` 关闭文件监听；建议通过独立 `vite --mode no-watch` + Tauri config overlay 提供自我迭代专用启动模式，避免影响日常开发热更新

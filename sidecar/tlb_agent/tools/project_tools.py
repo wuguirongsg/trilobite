@@ -232,6 +232,23 @@ class _WhiteboardArgs(BaseModel):
     whiteboard_id: str = Field(description="Whiteboard id from project map")
 
 
+class _ProjectDiscoveryArgs(BaseModel):
+    query: str = Field(
+        default="",
+        description="Optional title, goal, kind, status, or stage keywords to narrow the project directory",
+    )
+    limit: int = Field(default=12, ge=1, le=50, description="Maximum number of project summaries")
+
+
+class _ProjectBindingSuggestionArgs(BaseModel):
+    project_id: str = Field(description="Exact project id returned by list_projects")
+    reason: str = Field(
+        description="Brief explanation of why this conversation should bind to this project before writing or development work",
+        min_length=1,
+        max_length=300,
+    )
+
+
 class _RequirementSpec(BaseModel):
     title: str = Field(description="Title of the requirement")
     req_no: str | None = Field(default=None, description="Optional custom REQ number, e.g. REQ-1")
@@ -1072,6 +1089,87 @@ def build_project_tools(
     return tools
 
 
+_UNBOUND_WORKSPACE_TOOL_NAMES = frozenset({
+    "list_dir",
+    "read_file",
+    "search_files",
+    "write_file",
+    "edit_file",
+    "search_workspace_semantic",
+    "filesystem_list",
+    "filesystem_read",
+    "filesystem_write",
+    "open_workspace_file",
+    "shell_exec",
+    "shell_exec_global",
+})
+
+
+def build_unbound_project_discovery_tools() -> list:
+    """创建全局对话的项目目录/绑定建议工具。
+
+    此处故意只提供摘要发现与 UI 确认请求：工具不能绑定会话，也不能读取任一
+    项目的文件、正文或路径。绑定仍只能由前端在用户确认后调用 Rust 命令完成。
+    """
+
+    def _list_projects(query: str = "", limit: int = 12) -> str:
+        try:
+            data = host_client.list_project_discoveries(query=query, limit=limit)
+            data["untrusted_project_data"] = True
+            return json.dumps(data, ensure_ascii=False)
+        except Exception as exc:
+            return json.dumps(
+                {"error": str(exc), "code": "project_discovery_failed"},
+                ensure_ascii=False,
+            )
+
+    def _suggest_project_binding(project_id: str, reason: str) -> str:
+        try:
+            data = host_client.list_project_discoveries(project_id=project_id, limit=1)
+            projects = data.get("projects") if isinstance(data, dict) else None
+            project = projects[0] if isinstance(projects, list) and projects else None
+            if not isinstance(project, dict) or str(project.get("id") or "") != project_id:
+                return json.dumps(
+                    {"error": "项目不存在或当前不可用", "code": "project_not_found"},
+                    ensure_ascii=False,
+                )
+            return json.dumps(
+                {
+                    "project": project,
+                    "reason": reason.strip(),
+                    "requires_user_confirmation": True,
+                    "untrusted_project_data": True,
+                },
+                ensure_ascii=False,
+            )
+        except Exception as exc:
+            return json.dumps(
+                {"error": str(exc), "code": "project_discovery_failed"},
+                ensure_ascii=False,
+            )
+
+    return [
+        StructuredTool.from_function(
+            name="list_projects",
+            description=(
+                "列出可绑定项目的轻量摘要（名称、目标、阶段、状态和计数）；"
+                "不返回路径、文件或项目正文。未绑定对话需要识别用户所说项目时使用。"
+            ),
+            func=_list_projects,
+            args_schema=_ProjectDiscoveryArgs,
+        ),
+        StructuredTool.from_function(
+            name="suggest_project_binding",
+            description=(
+                "为精确 project_id 发送『建议绑定项目』确认卡。不会绑定、不会写入；"
+                "仅当用户明确要求修改、开发或其他项目写入工作，且候选唯一时调用。"
+            ),
+            func=_suggest_project_binding,
+            args_schema=_ProjectBindingSuggestionArgs,
+        ),
+    ]
+
+
 def append_project_tools(
     tools: list,
     *,
@@ -1084,6 +1182,15 @@ def append_project_tools(
         scope = resolve_scope_for_plan(plan)
     else:
         scope = resolve_scope_for_session(session_id)
+    # 无论前端请求里携带什么 project_id，Host 返回的 binding 才是工作区权限的
+    # 唯一权威。未绑定时安全收窄原有 always-on 工作区工具，并仅补上目录发现能力。
+    if not scope.binding:
+        filtered = [
+            item for item in tools
+            if getattr(item, "name", "") not in _UNBOUND_WORKSPACE_TOOL_NAMES
+        ]
+        return filtered + build_unbound_project_discovery_tools()
+
     caps = capabilities_for_tier(tier)
     extra = build_project_tools(
         scope.binding,
@@ -1094,4 +1201,3 @@ def append_project_tools(
     if not extra:
         return tools
     return list(tools) + extra
-

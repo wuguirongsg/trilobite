@@ -23,7 +23,7 @@ use crate::commands::project_delegation::{
 };
 use crate::commands::projects::{
     append_dev_log, get_material, get_project_detail, get_whiteboard, insert_requirement,
-    insert_task, load_dev_log, load_project, open_projects_db, update_project_in_db,
+    insert_task, list_projects, load_dev_log, load_project, open_projects_db, update_project_in_db,
     AppendDevLogInput, ContextItem, CreateRequirementInput, CreateTaskInput, DeliverableNode,
     DevLogEntry, MaterialItem, Milestone, ProjectSummary, ProjectTask, RequirementItem,
     UpdateProjectInput, Whiteboard,
@@ -34,6 +34,40 @@ use crate::state::AppState;
 #[derive(Debug, Deserialize)]
 pub struct SessionQuery {
     pub session_id: String,
+}
+
+/// 未绑定对话可见的项目目录查询。它刻意不暴露工作区物理路径、描述正文或项目内容。
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectDiscoveryQuery {
+    pub query: Option<String>,
+    pub project_id: Option<String>,
+    pub limit: Option<usize>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectDiscoveryItem {
+    pub id: String,
+    pub title: String,
+    pub kind: String,
+    pub goal: String,
+    pub status: String,
+    pub stage: String,
+    pub updated_at: String,
+    pub requirement_count: i64,
+    pub task_count: i64,
+    pub task_done_count: i64,
+    pub material_count: i64,
+    pub is_active: Option<bool>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectDiscoveryResponse {
+    pub projects: Vec<ProjectDiscoveryItem>,
+    pub total: usize,
+    pub untrusted_project_data: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -244,6 +278,72 @@ pub async fn conversation_project_scope(
 ) -> Result<Json<ConversationProjectScope>, (StatusCode, Json<HostErrorBody>)> {
     let state = host.app.state::<AppState>();
     Ok(Json(read_conversation_project_scope(&state, &session_id)))
+}
+
+/// 项目发现目录：不要求 conversation binding，供全局对话先确认目标项目。
+///
+/// 这个端点只能返回可用于消歧和绑定确认的轻量元数据，不能成为未绑定态读取
+/// 项目工作区或项目正文的旁路。
+pub async fn project_discovery(
+    State(host): State<HostState>,
+    Query(query): Query<ProjectDiscoveryQuery>,
+) -> Result<Json<ProjectDiscoveryResponse>, (StatusCode, Json<HostErrorBody>)> {
+    let state = host.app.state::<AppState>();
+    let mut projects = list_projects(state)
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, "project_list_failed", &e))?;
+
+    if let Some(project_id) = query
+        .project_id
+        .as_deref()
+        .filter(|id| !id.trim().is_empty())
+    {
+        projects.retain(|project| project.id == project_id);
+    } else if let Some(needle) = query
+        .query
+        .as_deref()
+        .map(str::trim)
+        .filter(|q| !q.is_empty())
+    {
+        let needle = needle.to_lowercase();
+        projects.retain(|project| {
+            [
+                project.title.as_str(),
+                project.kind.as_str(),
+                project.goal.as_str(),
+                project.status.as_str(),
+                project.stage.as_str(),
+            ]
+            .iter()
+            .any(|field| field.to_lowercase().contains(&needle))
+        });
+    }
+
+    let limit = query.limit.unwrap_or(12).clamp(1, 50);
+    let total = projects.len();
+    let items = projects
+        .into_iter()
+        .take(limit)
+        .map(|project| ProjectDiscoveryItem {
+            id: project.id,
+            title: project.title,
+            kind: project.kind,
+            goal: project.goal,
+            status: project.status,
+            stage: project.stage,
+            updated_at: project.updated_at,
+            requirement_count: project.requirement_count,
+            task_count: project.task_count,
+            task_done_count: project.task_done_count,
+            material_count: project.material_count,
+            is_active: project.is_active,
+        })
+        .collect();
+
+    Ok(Json(ProjectDiscoveryResponse {
+        projects: items,
+        total,
+        untrusted_project_data: true,
+    }))
 }
 
 pub async fn project_snapshot(

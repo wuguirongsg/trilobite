@@ -154,6 +154,26 @@ def get_conversation_project_scope(session_id: str) -> dict[str, Any]:
     return data
 
 
+def list_project_discoveries(
+    *,
+    query: str | None = None,
+    project_id: str | None = None,
+    limit: int = 12,
+) -> dict[str, Any]:
+    """返回未绑定态可安全使用的项目目录摘要（不含路径或正文）。"""
+    from urllib.parse import urlencode
+
+    params: dict[str, Any] = {"limit": max(1, min(int(limit), 50))}
+    if query and query.strip():
+        params["query"] = query.strip()
+    if project_id and project_id.strip():
+        params["project_id"] = project_id.strip()
+    data = _get(f"/projects/discovery?{urlencode(params)}")
+    if not isinstance(data, dict):
+        raise RuntimeError("project discovery 响应格式错误")
+    return data
+
+
 def get_project_snapshot(project_id: str, session_id: str) -> dict[str, Any]:
     from urllib.parse import quote
 
@@ -570,4 +590,3 @@ def delete_rows(
 def set_app_window_visibility(visible: bool) -> dict[str, Any]:
     """通过 Rust Host API 控制主窗口显示与隐藏。"""
     return _post("/app/window/visibility", {"visible": visible})
-

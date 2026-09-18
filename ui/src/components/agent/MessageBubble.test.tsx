@@ -40,6 +40,29 @@ describe("MessageBubble task review", () => {
   });
 });
 
+describe("MessageBubble project binding suggestion", () => {
+  it("renders a confirmation card without claiming the project is already bound", () => {
+    const html = renderToStaticMarkup(<MessageBubble msg={{
+      role: "assistant",
+      content: "",
+      messageId: "assistant-1",
+      projectBindingSuggestion: {
+        projectId: "project-1",
+        title: "Trilobite",
+        kind: "code",
+        goal: "Improve project scope",
+        status: "active",
+        stage: "development",
+        reason: "用户要求修改该项目。",
+      },
+    }} />);
+
+    expect(html).toContain("建议绑定项目：Trilobite");
+    expect(html).toContain("绑定此项目");
+    expect(html).not.toContain("已绑定到项目");
+  });
+});
+
 describe("MessageBubble deep analysis", () => {
   it("renders the dedicated dynamic plan card instead of the generic tool block", () => {
     const message: Message = {

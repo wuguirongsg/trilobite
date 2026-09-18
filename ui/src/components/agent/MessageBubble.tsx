@@ -1,15 +1,18 @@
-import { Brain, Check, CheckCircle2, ChevronDown, ChevronUp, Copy, FileText, GitBranch, Globe } from "lucide-react";
+import { Brain, Check, CheckCircle2, ChevronDown, ChevronUp, Copy, FileText, GitBranch, Globe, Link2 } from "lucide-react";
 import { memo, useEffect, useState, type ReactNode } from "react";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { useLocale, useT } from "../../i18n";
 import { useFileStore } from "../../stores/fileStore";
+import { useAgentStore } from "../../stores/agentStore";
+import { ensureProjectBoundConversation } from "../../lib/projectConversation";
+import { api } from "../../lib/tauri";
 import { AttachmentChip } from "./AttachmentChip";
 import { MarkdownContent } from "./MarkdownContent";
 import { PlanCard, PlanChecklist } from "./PlanCard";
 import { ToolCallBlock, ToolCallGroup } from "./ToolCallBlock";
 import { DeepAnalysisCard } from "./DeepAnalysisCard";
 import { shouldRenderToolBlock, thoughtPreview } from "./streamBlocks";
-import type { Message, ProjectInstructions, RepoStatus, StreamBlock, ToolCall, WorldGrounding } from "./types";
+import type { Message, ProjectBindingSuggestion, ProjectInstructions, RepoStatus, StreamBlock, ToolCall, WorldGrounding } from "./types";
 
 function tryParsePlanId(output: string): string | null {
   try {
@@ -380,6 +383,92 @@ function renderTimelineBlocks(
   return nodes;
 }
 
+function ProjectBindingSuggestionCard({
+  suggestion,
+  messageId,
+}: {
+  suggestion: ProjectBindingSuggestion;
+  messageId?: string;
+}) {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+
+  function setDecision(decision: ProjectBindingSuggestion["decision"]) {
+    if (!messageId || !decision) return;
+    const conversationId = useAgentStore.getState().selectedConversationId;
+    useAgentStore.getState().setMessages(conversationId, (messages) => messages.map((message) => (
+      message.messageId === messageId
+        ? { ...message, projectBindingSuggestion: { ...suggestion, decision } }
+        : message
+    )));
+  }
+
+  async function bindProject() {
+    setPending(true);
+    setError("");
+    try {
+      const detail = await api.getProject(suggestion.projectId);
+      await ensureProjectBoundConversation({
+        projectId: suggestion.projectId,
+        projectTitle: detail.project.title,
+        workspacePath: detail.project.path ?? detail.workspaceProfile?.rootPath,
+        workspaceType: detail.workspaceProfile?.workspaceType,
+        bindCurrentIfUnbound: true,
+      });
+      setDecision("accepted");
+    } catch (cause) {
+      setDecision("error");
+      setError(cause instanceof Error ? cause.message : "绑定失败，请稍后重试。");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  if (suggestion.decision === "accepted") {
+    return (
+      <div className="w-full rounded-lg border border-primary/25 bg-primary/5 px-3 py-2 text-xs text-primary">
+        已绑定到项目「{suggestion.title}」。从下一条消息开始，Agent 才会读取该项目上下文或执行项目工作。
+      </div>
+    );
+  }
+  if (suggestion.decision === "rejected") return null;
+
+  return (
+    <div className="w-full rounded-lg border border-secondary/30 bg-secondary/5 p-3 text-xs text-on-surface shadow-sm">
+      <div className="flex items-start gap-2">
+        <Link2 size={15} className="mt-0.5 shrink-0 text-secondary" />
+        <div className="min-w-0 flex-1">
+          <p className="font-semibold">建议绑定项目：{suggestion.title}</p>
+          <p className="mt-1 text-on-surface-variant">{suggestion.reason || "后续工作需要明确项目边界。"}</p>
+          <p className="mt-1.5 text-[11px] text-on-surface-variant/75">
+            {suggestion.kind} · {suggestion.stage || "未设阶段"} · {suggestion.status || "未设状态"}
+            {suggestion.goal ? ` · ${suggestion.goal}` : ""}
+          </p>
+          {error && <p className="mt-2 text-red-500">{error}</p>}
+          <div className="mt-3 flex gap-2">
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => void bindProject()}
+              className="rounded-md bg-primary px-2.5 py-1.5 text-xs font-medium text-on-primary disabled:opacity-60"
+            >
+              {pending ? "绑定中…" : "绑定此项目"}
+            </button>
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => setDecision("rejected")}
+              className="rounded-md border border-outline-variant/50 px-2.5 py-1.5 text-xs text-on-surface-variant disabled:opacity-60"
+            >
+              暂不绑定
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export const MessageBubble = memo(function MessageBubble({ msg }: { msg: Message }) {
   const isUser = msg.role === "user";
   const isPlan = msg.role === "plan";
@@ -390,6 +479,7 @@ export const MessageBubble = memo(function MessageBubble({ msg }: { msg: Message
   const hasProjectInstructions = !isUser && !isPlan && Boolean(msg.projectInstructions?.sources.length);
   const hasRepoStatus = !isUser && !isPlan && Boolean(msg.repoStatus)
     && (msg.repoStatus!.vcs.kind === "git" || msg.repoStatus!.manifests.length > 0);
+  const hasProjectBindingSuggestion = !isUser && !isPlan && Boolean(msg.projectBindingSuggestion);
   const hasReflection = !isUser && !isPlan && Boolean(msg.reflection?.trim());
   const inferenceFellBack = Boolean(
     msg.inference
@@ -440,6 +530,12 @@ export const MessageBubble = memo(function MessageBubble({ msg }: { msg: Message
         )}
         {hasRepoStatus && (
           <RepoStatusBlock status={msg.repoStatus!} />
+        )}
+        {hasProjectBindingSuggestion && (
+          <ProjectBindingSuggestionCard
+            suggestion={msg.projectBindingSuggestion!}
+            messageId={msg.messageId}
+          />
         )}
         {renderTimelineBlocks(msg.blocks, msg.streaming, hasDeepAnalysis)}
         <MessageMetaBar msg={msg} align="start" />
@@ -520,6 +616,13 @@ export const MessageBubble = memo(function MessageBubble({ msg }: { msg: Message
 
       {hasRepoStatus && (
         <RepoStatusBlock status={msg.repoStatus!} />
+      )}
+
+      {hasProjectBindingSuggestion && (
+        <ProjectBindingSuggestionCard
+          suggestion={msg.projectBindingSuggestion!}
+          messageId={msg.messageId}
+        />
       )}
 
       {hasReflection && (
