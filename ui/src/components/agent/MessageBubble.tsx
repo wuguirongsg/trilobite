@@ -12,7 +12,7 @@ import { PlanCard, PlanChecklist } from "./PlanCard";
 import { ToolCallBlock, ToolCallGroup } from "./ToolCallBlock";
 import { DeepAnalysisCard } from "./DeepAnalysisCard";
 import { shouldRenderToolBlock, thoughtPreview } from "./streamBlocks";
-import type { Message, ProjectBindingSuggestion, ProjectInstructions, RepoStatus, StreamBlock, ToolCall, WorldGrounding } from "./types";
+import type { Message, ProjectBindingSelection, ProjectBindingSuggestion, ProjectDiscoveryOption, ProjectInstructions, RepoStatus, StreamBlock, ToolCall, WorldGrounding } from "./types";
 
 function tryParsePlanId(output: string): string | null {
   try {
@@ -383,6 +383,17 @@ function renderTimelineBlocks(
   return nodes;
 }
 
+async function bindProjectToCurrentConversation(project: Pick<ProjectDiscoveryOption, "projectId">): Promise<void> {
+  const detail = await api.getProject(project.projectId);
+  await ensureProjectBoundConversation({
+    projectId: project.projectId,
+    projectTitle: detail.project.title,
+    workspacePath: detail.project.path ?? detail.workspaceProfile?.rootPath,
+    workspaceType: detail.workspaceProfile?.workspaceType,
+    bindCurrentIfUnbound: true,
+  });
+}
+
 function ProjectBindingSuggestionCard({
   suggestion,
   messageId,
@@ -407,14 +418,7 @@ function ProjectBindingSuggestionCard({
     setPending(true);
     setError("");
     try {
-      const detail = await api.getProject(suggestion.projectId);
-      await ensureProjectBoundConversation({
-        projectId: suggestion.projectId,
-        projectTitle: detail.project.title,
-        workspacePath: detail.project.path ?? detail.workspaceProfile?.rootPath,
-        workspaceType: detail.workspaceProfile?.workspaceType,
-        bindCurrentIfUnbound: true,
-      });
+      await bindProjectToCurrentConversation(suggestion);
       setDecision("accepted");
     } catch (cause) {
       setDecision("error");
@@ -469,6 +473,88 @@ function ProjectBindingSuggestionCard({
   );
 }
 
+function ProjectBindingSelectionCard({
+  selection,
+  messageId,
+}: {
+  selection: ProjectBindingSelection;
+  messageId?: string;
+}) {
+  const [pendingProjectId, setPendingProjectId] = useState("");
+  const [error, setError] = useState("");
+
+  function setDecision(decision: ProjectBindingSelection["decision"]) {
+    if (!messageId || !decision) return;
+    const conversationId = useAgentStore.getState().selectedConversationId;
+    useAgentStore.getState().setMessages(conversationId, (messages) => messages.map((message) => (
+      message.messageId === messageId
+        ? { ...message, projectBindingSelection: { ...selection, decision } }
+        : message
+    )));
+  }
+
+  async function chooseProject(project: ProjectDiscoveryOption) {
+    setPendingProjectId(project.projectId);
+    setError("");
+    try {
+      await bindProjectToCurrentConversation(project);
+      setDecision("accepted");
+    } catch (cause) {
+      setDecision("error");
+      setError(cause instanceof Error ? cause.message : "绑定失败，请稍后重试。");
+    } finally {
+      setPendingProjectId("");
+    }
+  }
+
+  if (selection.decision === "accepted") {
+    return (
+      <div className="w-full rounded-lg border border-primary/25 bg-primary/5 px-3 py-2 text-xs text-primary">
+        项目已绑定。从下一条消息开始，Agent 才会读取项目文件。
+      </div>
+    );
+  }
+  if (selection.decision === "rejected") return null;
+
+  return (
+    <div className="w-full rounded-lg border border-secondary/30 bg-secondary/5 p-3 text-xs text-on-surface shadow-sm">
+      <div className="flex items-start gap-2">
+        <Link2 size={15} className="mt-0.5 shrink-0 text-secondary" />
+        <div className="min-w-0 flex-1">
+          <p className="font-semibold">请选择要绑定的项目</p>
+          <p className="mt-1 text-on-surface-variant">{selection.reason}</p>
+          <div className="mt-3 grid gap-2">
+            {selection.projects.map((project) => (
+              <button
+                key={project.projectId}
+                type="button"
+                disabled={Boolean(pendingProjectId)}
+                onClick={() => void chooseProject(project)}
+                className="rounded-md border border-outline-variant/50 bg-surface px-3 py-2 text-left hover:border-secondary/60 disabled:opacity-60"
+              >
+                <span className="font-medium">{pendingProjectId === project.projectId ? "绑定中…" : project.title}</span>
+                <span className="mt-0.5 block text-[11px] text-on-surface-variant/75">
+                  {project.kind} · {project.stage || "未设阶段"} · {project.status || "未设状态"}
+                  {project.goal ? ` · ${project.goal}` : ""}
+                </span>
+              </button>
+            ))}
+          </div>
+          {error && <p className="mt-2 text-red-500">{error}</p>}
+          <button
+            type="button"
+            disabled={Boolean(pendingProjectId)}
+            onClick={() => setDecision("rejected")}
+            className="mt-3 rounded-md border border-outline-variant/50 px-2.5 py-1.5 text-xs text-on-surface-variant disabled:opacity-60"
+          >
+            暂不绑定
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export const MessageBubble = memo(function MessageBubble({ msg }: { msg: Message }) {
   const isUser = msg.role === "user";
   const isPlan = msg.role === "plan";
@@ -480,6 +566,7 @@ export const MessageBubble = memo(function MessageBubble({ msg }: { msg: Message
   const hasRepoStatus = !isUser && !isPlan && Boolean(msg.repoStatus)
     && (msg.repoStatus!.vcs.kind === "git" || msg.repoStatus!.manifests.length > 0);
   const hasProjectBindingSuggestion = !isUser && !isPlan && Boolean(msg.projectBindingSuggestion);
+  const hasProjectBindingSelection = !isUser && !isPlan && Boolean(msg.projectBindingSelection);
   const hasReflection = !isUser && !isPlan && Boolean(msg.reflection?.trim());
   const inferenceFellBack = Boolean(
     msg.inference
@@ -534,6 +621,12 @@ export const MessageBubble = memo(function MessageBubble({ msg }: { msg: Message
         {hasProjectBindingSuggestion && (
           <ProjectBindingSuggestionCard
             suggestion={msg.projectBindingSuggestion!}
+            messageId={msg.messageId}
+          />
+        )}
+        {hasProjectBindingSelection && (
+          <ProjectBindingSelectionCard
+            selection={msg.projectBindingSelection!}
             messageId={msg.messageId}
           />
         )}
@@ -621,6 +714,13 @@ export const MessageBubble = memo(function MessageBubble({ msg }: { msg: Message
       {hasProjectBindingSuggestion && (
         <ProjectBindingSuggestionCard
           suggestion={msg.projectBindingSuggestion!}
+          messageId={msg.messageId}
+        />
+      )}
+
+      {hasProjectBindingSelection && (
+        <ProjectBindingSelectionCard
+          selection={msg.projectBindingSelection!}
           messageId={msg.messageId}
         />
       )}

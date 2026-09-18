@@ -61,6 +61,29 @@ describe("MessageBubble project binding suggestion", () => {
     expect(html).toContain("绑定此项目");
     expect(html).not.toContain("已绑定到项目");
   });
+
+  it("renders project choices for an unbound file request", () => {
+    const html = renderToStaticMarkup(<MessageBubble msg={{
+      role: "assistant",
+      content: "请先选择项目。",
+      messageId: "assistant-2",
+      projectBindingSelection: {
+        reason: "要读取项目文件，请先选择要绑定的项目。",
+        projects: [{
+          projectId: "project-1",
+          title: "Trilobite",
+          kind: "code",
+          goal: "Improve project scope",
+          status: "active",
+          stage: "development",
+        }],
+      },
+    }} />);
+
+    expect(html).toContain("请选择要绑定的项目");
+    expect(html).toContain("Trilobite");
+    expect(html).toContain("要读取项目文件");
+  });
 });
 
 describe("MessageBubble deep analysis", () => {

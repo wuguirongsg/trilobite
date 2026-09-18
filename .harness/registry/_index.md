@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-18 17:31] FIX 未绑定会话遇到项目文件名/项目操作时，在模型调用前确定性查询安全项目摘要并显示选择卡；选前直接结束本轮，杜绝 `search_files` / `list_dir` 幻觉调用。Sidecar 34、前端 29 测试及 UI build 通过
+
 [2026-09-18 17:25] VERIFY 确认未绑定会话给出文件名时，模型仍受旧 full-tier 工作区提示词驱动调用已收起的 `search_files` / `list_dir`；这不是自动加载失败或用户误用，而是未绑定项目选择流程缺口，已入 backlog → ../product/backlog.md
 
 [2026-09-18 17:15] DONE 未绑定对话按 Host binding 收窄到无仓库/工作区上下文与无文件/Shell 工具；新增安全项目摘要目录、Agent 绑定建议 SSE 和用户确认卡，确认后下一轮才加载项目。Sidecar 33、前端 28 测试通过，UI build 与 Rust check 通过 → sessions/2026-09-18-1715.md

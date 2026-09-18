@@ -311,6 +311,27 @@ async function applyRunEvent(
         reason: String(evt.reason ?? ""),
       },
     }));
+  } else if (type === "project_selection_required") {
+    const projects = Array.isArray(evt.projects)
+      ? (evt.projects as Array<Record<string, unknown>>)
+        .map((project) => ({
+          projectId: String(project.id ?? ""),
+          title: String(project.title ?? "未命名项目"),
+          kind: String(project.kind ?? "general"),
+          goal: String(project.goal ?? ""),
+          status: String(project.status ?? ""),
+          stage: String(project.stage ?? ""),
+        }))
+        .filter((project) => project.projectId)
+      : [];
+    if (!projects.length) return;
+    patchTarget(conversationId, targetMessageId, (last) => ({
+      ...last,
+      projectBindingSelection: {
+        reason: String(evt.reason ?? "请先选择项目。"),
+        projects,
+      },
+    }));
   } else if (type === "tool_start") {
     patchTarget(conversationId, targetMessageId, (last) =>
       patchMessageBlocks(last, applyToolStart(last.blocks, {

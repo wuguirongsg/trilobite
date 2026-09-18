@@ -206,6 +206,21 @@ export interface ProjectBindingSuggestion {
   decision?: "accepted" | "rejected" | "error";
 }
 
+export interface ProjectDiscoveryOption {
+  projectId: string;
+  title: string;
+  kind: string;
+  goal: string;
+  status: string;
+  stage: string;
+}
+
+export interface ProjectBindingSelection {
+  reason: string;
+  projects: ProjectDiscoveryOption[];
+  decision?: "accepted" | "rejected" | "error";
+}
+
 export interface ContextUsageCounts {
   input_tokens: number;
   output_tokens: number | null;
@@ -244,6 +259,7 @@ export interface Message {
   projectInstructions?: ProjectInstructions;
   repoStatus?: RepoStatus;
   projectBindingSuggestion?: ProjectBindingSuggestion;
+  projectBindingSelection?: ProjectBindingSelection;
   contextUsage?: MessageContextUsage;
 }
 

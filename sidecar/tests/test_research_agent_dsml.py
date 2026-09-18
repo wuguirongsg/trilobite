@@ -13,12 +13,32 @@ from tlb_agent.agents.research_agent import (
     _find_dsml_start,
     _normalize_dsml_tags,
     _parse_dsml_tool_calls,
+    _needs_unbound_project_selection,
     _astream_message_with_thought,
     _tool_binding_kwargs,
     _user_text_with_mentions,
     _visible_answer_from_ai_message,
 )
 from tlb_agent.core.models import ChatMessage, ChatRequest, Mention
+
+
+def test_unbound_file_or_project_access_requires_project_selection():
+    file_request = ChatRequest(messages=[ChatMessage(
+        role="user",
+        content="2026-09-10-human-centered-intent-reasoning.md 看下这个需求文档并分析",
+    )])
+    project_request = ChatRequest(messages=[ChatMessage(
+        role="user",
+        content="帮我修改这个项目的登录页",
+    )])
+    plain_question = ChatRequest(messages=[ChatMessage(
+        role="user",
+        content="解释一下什么是依赖注入",
+    )])
+
+    assert _needs_unbound_project_selection(file_request, file_request.messages[0].content)
+    assert _needs_unbound_project_selection(project_request, project_request.messages[0].content)
+    assert not _needs_unbound_project_selection(plain_question, plain_question.messages[0].content)
 
 
 def test_parse_deepseek_namespaced_dsml_tool_call():
