@@ -43,6 +43,8 @@ Research Agent 是伙伴可调用的**执行智能体**：它在明确目标、�
 5. **伙伴跨前台与后台共享上下文**：用户在聊天中确认的目标、约束和纠正必须能被后台推进使用；后台得到的新证据也必须能在后续聊天中自然接续。
 6. **真实证据优先**：模型生成的报告、问题或摘要不是外部新事实，不能循环引用为新的发现或奖励。
 7. **自主不等于越权**：价值取舍、权限扩大、不可逆外部副作用和监督层变更仍交还用户。
+8. **方向模糊不是默认阻塞**：用户可以只给一个大致方向。伙伴应自行形成暂定目标树、识别关键未知、选择低风险可逆探索，并随着证据修订目标与路径；不能因为没有精确任务规格就停下来等待用户拆解。
+9. **达成只是里程碑，不是认知终点**：局部成功标准满足后，伙伴必须做成就复盘，判断残余问题、副作用、新机会和下一层目标，并继续推进或转入有唤醒条件的维护观察；不能把一次 `completed` 当作整个方向永久结束。
 
 ---
 
@@ -111,11 +113,13 @@ Research Agent 是伙伴可调用的**执行智能体**：它在明确目标、�
 ### 4.1 Companion Agent 的职责
 
 - 理解用户当前显式请求、长期目标、真实约束和已确认偏好。
+- 将用户给出的模糊方向自主展开为可检验的暂定目标、假设、优先级和最小行动，不要求用户先写出完整任务说明。
 - 从事件和历史中识别问题、机会、矛盾、失败、过期事实和停滞事项。
 - 维护当前值得关注的 Concern，并把可推进事项组织为 Workstream。
 - 决定当前做什么、为什么现在做、是否值得打扰用户。
 - 将局部取证或执行工作委派给 Research Agent。
 - 依据结果判断目标是否前进、假设是否被推翻、下一步是否仍值得继续。
+- 在阶段目标达成后进行成就复盘，形成下一层 Workstream、维护观察或有依据的停止决定。
 - 控制跨时间节奏：立即继续、等待条件、定时复查、暂停或结束。
 - 向用户展示可纠正的理解、进展、证据和阻塞。
 
@@ -155,9 +159,9 @@ Research Agent 针对一个明确任务进行多步取证或执行；达到成�
 
 ### 5.3 长期复查循环（小时到天）
 
-伙伴对等待中的 Workstream 检查唤醒条件：新事件到达、约定时间到期、依赖完成、用户纠正、事实过期或失败恢复。它不会为了“保持活跃”而空转。
+伙伴对等待中的 Workstream 和处于维护状态的长期方向检查唤醒条件：新事件到达、约定时间到期、依赖完成、用户纠正、事实过期、失败恢复或阶段成果出现退化。它不会为了“保持活跃”而空转。
 
-这三个循环必须有各自状态与账本。Research Agent 完成一次任务，不等于 Workstream 完成；Workstream 暂时没有下一步，也不等于被遗忘。
+这三个循环必须有各自状态与账本。Research Agent 完成一次任务，不等于 Workstream 完成；Workstream 完成不等于长期 Direction 完成；Workstream 暂时没有下一步，也不等于被遗忘。
 
 ---
 
@@ -189,11 +193,35 @@ UserClaim
 - 项目约束默认不跨项目；只有明确的用户级偏好可跨项目。
 - 用户纠正后，下一次前台和后台决策都必须使用新版本。
 
-### 6.2 Concern：伙伴持续牵挂的未解决事项
+### 6.2 Direction：允许模糊但持续有效的用户方向
+
+```text
+Direction
+- id, user_id, project_id?
+- statement
+- source_refs[]
+- status: active | maintaining | paused | retired
+- clarity: vague | emerging | operational
+- value_constraints[]
+- scope_boundary[]
+- autonomy_envelope_ref
+- success_signals[]
+- current_horizon?
+- horizon_history[]
+- working_hypotheses[]
+- next_review_at?
+- version, created_at, updated_at
+```
+
+Direction 表达“用户希望事情大致朝哪里变化”，它可以天然是开放和不完整的，例如“把这个项目持续做得更可靠”“帮我持续关注这个领域”“推进产品真正有人使用”。伙伴不得强迫用户先把它改写成精确 SMART 任务。
+
+`success_signals` 是判断方向是否改善的信号，不是宣称整个方向可以一次完成的终局条件。伙伴从 Direction 中自主选择当前 `horizon`（阶段性推进边界），再创建有明确成功标准的 Workstream。方向的解释必须带假设和版本；新证据可以修订 horizon，但不能悄悄改变用户明确的价值约束、作用域或授权边界。
+
+### 6.3 Concern：伙伴持续牵挂的未解决事项
 
 ```text
 Concern
-- id, user_id, project_id?
+- id, user_id, project_id?, direction_id?
 - title, desired_outcome
 - source_refs[]
 - related_goal_refs[]
@@ -211,23 +239,29 @@ Concern
 
 Concern 回答“为什么这件事仍值得关心”。它不是一条聊天问题，也不是执行步骤。
 
-### 6.3 Workstream：自主推进的最小持久单元
+### 6.4 Workstream：自主推进的最小持久单元
 
 ```text
 Workstream
-- id, concern_id, goal_ref?
+- id, concern_id, direction_id?, goal_ref?
 - objective
+- objective_origin: user_explicit | companion_derived
+- interpretation_confidence
+- framing_assumptions[]
 - success_criteria[]
 - scope_refs[]
 - autonomy_policy_ref
-- state: proposed | ready | running | evaluating | waiting |
-         needs_user | blocked | completed | failed | cancelled
+- state: proposed | orienting | ready | running | evaluating |
+         reflecting | waiting | needs_user | blocked |
+         completed | failed | cancelled | superseded
 - current_hypotheses[]
 - evidence_refs[]
 - counterevidence_refs[]
 - artifact_refs[]
 - current_step
 - next_action?
+- successor_workstream_refs[]
+- achievement_review_ref?
 - wake_condition?
 - active_delegation_id?
 - no_progress_count
@@ -235,17 +269,18 @@ Workstream
 - created_at, updated_at, completed_at?
 ```
 
-Workstream 回答“伙伴当前如何推进这件事”。用户看到的“自主探索发现卡片”应迁移为此对象的可视化。
+Workstream 回答“伙伴当前如何推进这个阶段目标”。它必须有固定的阶段性成功标准，因此可以真实完成；但它只是 Direction 的一个推进单元。用户看到的“自主探索发现卡片”应迁移为此对象的可视化。
 
-### 6.4 ManagerDecision：为什么做出这一步
+### 6.5 ManagerDecision：为什么做出这一步
 
 ```text
 ManagerDecision
-- id, workstream_id?, concern_id?
+- id, direction_id?, workstream_id?, concern_id?
 - trigger_event_refs[]
 - context_version
-- action: create_workstream | delegate | continue | replan |
-          wait | ask_user | pause | complete | abandon
+- action: frame_direction | select_horizon | create_workstream |
+          delegate | continue | replan | reflect | create_successor |
+          maintain | wait | ask_user | pause | complete | abandon
 - reason_code
 - evidence_refs[]
 - assumption_refs[]
@@ -257,7 +292,7 @@ ManagerDecision
 
 这是可审计的决策摘要，不保存隐藏思维链。
 
-### 6.5 DelegationTask：伙伴交给 Research Agent 的任务
+### 6.6 DelegationTask：伙伴交给 Research Agent 的任务
 
 ```text
 DelegationTask
@@ -281,7 +316,7 @@ DelegationTask
           failed | timed_out | cancelled | stale
 ```
 
-### 6.6 ResearchOutcome：执行结果而不是自然语言报告
+### 6.7 ResearchOutcome：执行结果而不是自然语言报告
 
 ```text
 ResearchOutcome
@@ -306,13 +341,33 @@ ResearchOutcome
 - started_at, finished_at
 ```
 
-### 6.7 Feedback：不能只剩 adopt / ignore
+### 6.8 AchievementReview：阶段达成后的强制反思
+
+```text
+AchievementReview
+- id, workstream_id, direction_id?
+- achieved_criteria[]
+- residual_gaps[]
+- regressions_or_side_effects[]
+- newly_visible_opportunities[]
+- invalidated_assumptions[]
+- direction_progress_assessment
+- candidate_successors[]
+- decision: create_successor | maintain | ask_user
+- evidence_refs[]
+- next_review_at?
+- created_at
+```
+
+成就复盘不能改写已经完成的 Workstream 成功标准，也不能用新目标否定刚完成的成果。它只判断：这个里程碑对更高层 Direction 意味着什么，以及下一步是否仍有足够的目标价值。
+
+### 6.9 Feedback：不能只剩 adopt / ignore
 
 ```text
 CompanionFeedback
 - id, interaction_ref, concern_id?, workstream_id?
 - kind: helped | correction | not_now | irrelevant |
-        completed | resume | dismiss
+        completed | good_enough | resume | dismiss
 - content?
 - created_at
 ```
@@ -323,6 +378,7 @@ CompanionFeedback
 - `irrelevant` 降低该事项与当前目标的相关度。
 - `correction` 更新或取代 UserClaim/Concern 假设。
 - `completed` 仍需区分用户报告与程序证据。
+- `good_enough` 表示用户认为当前方向已经达到足够水平；伙伴停止主动扩展，只保留用户允许的维护观察。
 - 沉默不是负反馈，聊天 `done` 不是目标完成。
 
 ---
@@ -331,10 +387,17 @@ CompanionFeedback
 
 ```text
 detected Concern
-      │ 资格检查：与用户有关、可推进、未重复、权限可满足
+      │ 资格检查：与用户方向有关、未重复、存在安全的定向或推进动作
       ▼
    proposed ──低价值/重复──► dismissed
       │
+      ▼
+  orienting ──低风险取证/形成暂定目标与成功标准──┐
+      │                                          │
+      │ 仅价值取舍/权限边界无法自主决定          │
+      ├──────────────────────────► needs_user     │
+      │                                          │
+      └──────────────────────────────────────────┘
       ▼
     ready
       │ delegate
@@ -347,14 +410,22 @@ detected Concern
    │    │      │       └─需要权限/价值判断─► needs_user
    │    │      └─等待外部条件────────────► waiting
    │    └─无可行路径────────────────────► blocked/failed
-   ├─已满足 success criteria────────────► completed
+   ├─已满足 success criteria────────────► reflecting
    └─仍可推进且有信息增益───────────────► ready
+
+reflecting
+   ├─仍有高价值下一层目标──► completed + successor Workstream
+   ├─成果需持续守护────────► completed + Direction maintaining
+   ├─下一层涉及用户价值────► completed + needs_user Concern
+   └─边际价值不足──────────► completed + Direction next_review_at
 ```
 
 状态迁移只能由确定性运行时规则应用，模型只能提交建议：
 
 - Research Agent 不能直接把 Workstream 标为 completed。
-- 伙伴的语义判断可把状态推进到 evaluating；完成仍需满足成功标准和证据要求。
+- 伙伴的语义判断可把状态推进到 evaluating；阶段达成仍需满足成功标准和证据要求，随后必须进入 reflecting。
+- `orienting` 不是等待用户补需求，而是伙伴主动读取背景、比较可能路径、选择可逆试探并形成暂定 framing；只有价值冲突或权限边界才进入 needs_user。
+- `reflecting` 必须产出 AchievementReview。旧 Workstream 完成后冻结成功标准和证据；继续推进通过 successor Workstream 表达，禁止偷偷移动完成线。
 - `needs_user` 必须说明缺少哪项决定或权限，以及不回答会发生什么。
 - `waiting` 必须有 `wake_condition` 或 `next_review_at`，否则属于遗忘而不是等待。
 - `blocked` 必须记录已尝试路径和重新开启条件。
@@ -373,7 +444,7 @@ detected Concern
 
 ContextAssembler 组合：
 
-1. 当前用户的显式目标和有效约束；
+1. 当前用户的 Direction、显式目标和有效约束；
 2. 当前项目与会话绑定；
 3. 活动 Concern / Workstream；
 4. 与触发事件相关的历史证据；
@@ -382,11 +453,35 @@ ContextAssembler 组合：
 
 所有模型档位都获得有界的精简上下文；工具权限仍由现有分档与 Host 授权决定。上下文索引失败时降级为显式事实和持久工作流，不阻塞基础聊天或管理循环。
 
-### 8.3 生成与筛选候选
+### 8.3 模糊方向的自主定向
+
+用户只给大致方向时，伙伴执行 `Orientation Loop`，而不是默认提出澄清问题：
+
+1. 从用户原话、已有目标、项目现状和约束形成 Direction；
+2. 列出少量互斥或互补的解释假设，并标记置信与依据；
+3. 区分模糊性的类型；
+4. 优先选择能同时为多个解释提供信息、低风险且可逆的观察或实验；
+5. 根据证据选定当前 horizon，生成暂定 objective 与固定的 Workstream success criteria；
+6. 在推进中持续校正 framing；若假设失效则显式 supersede/replan，而不是悄悄改目标。
+
+模糊性分流：
+
+| 类型 | 例子 | 默认行为 |
+|---|---|---|
+| 事实不清 | 不知道当前问题到底在哪 | 自主取证 |
+| 方法不清 | 有多种实现或研究路径 | 做低成本比较或最小实验 |
+| 优先级不清 | 多个候选都可能有价值 | 用用户相关度、阻塞度、可逆性和信息增益排序，先推进一项 |
+| 价值取舍不清 | 增长与隐私、速度与质量取舍 | 先收集能缩小选项的事实；仍会实质改变结果时询问用户 |
+| 权限边界不清 | 是否可写文件、发信或发布 | 不推断授权，停在授权边界 |
+
+默认自主原则是：**在不锁死用户选择的前提下，先做最能减少关键未知的可逆动作。** 伙伴可以自行决定“先做什么”，但不能把自己偏好的价值函数冒充用户意图。
+
+### 8.4 生成与筛选候选
 
 候选来源：
 
 - 新事件与用户目标之间出现高相关问题或机会；
+- 一个 active Direction 仍没有清晰 horizon，需要自主定向；
 - 活动 Workstream 收到新证据；
 - waiting 的唤醒条件成立；
 - 已知事实过期；
@@ -402,7 +497,7 @@ ContextAssembler 组合：
 - 预期进展高于成本、风险和打扰；
 - 没有仅靠模型自述制造“新发现”。
 
-### 8.4 决策
+### 8.5 决策
 
 Generation 0 使用可解释基线：
 
@@ -421,13 +516,13 @@ priority =
 
 显式用户当前请求优先于后台事项。高风险或不可逆动作不通过提高分数绕过授权。
 
-决策结果只能是：本地廉价更新、委派 Research Agent、继续既有 Workstream、重新规划、等待、请求用户、暂停或结束。
+决策结果只能是：自主定向、选择当前 horizon、本地廉价更新、委派 Research Agent、继续既有 Workstream、重新规划、成就复盘、创建后继 Workstream、进入维护、等待、请求用户或暂停。Direction 的永久退役不能仅由“伙伴认为完成”触发。
 
-### 8.5 委派与执行
+### 8.6 委派与执行
 
 伙伴生成 DelegationTask；运行时校验作用域、权限、幂等键和并发状态后进入 ResearchExecutor。Research Agent 在单任务内自主选择工具步骤，但不能修改任务的权限包络。
 
-### 8.6 结果校验与回写
+### 8.7 结果校验与回写
 
 OutcomeRouter 做确定性检查：
 
@@ -445,11 +540,11 @@ OutcomeRouter 做确定性检查：
 3. **候选线**：有证据因果来源的新 Concern / 下一步；
 4. **学习线**：重复率、有效进展、用户反馈和策略测量。
 
-### 8.7 自主再决定
+### 8.8 自主再决定
 
 结果写回后，伙伴自行判断：
 
-- 成功标准满足 → 完成并通知；
+- 成功标准满足 → 进入成就复盘，而不是直接结束 Direction；
 - 有清晰的低风险下一步且仍有信息增益 → 继续委派；
 - 需要等外部变化 → waiting；
 - 需要价值判断、缺用户独有信息或新权限 → needs_user；
@@ -458,12 +553,46 @@ OutcomeRouter 做确定性检查：
 
 这里不需要用户输入“继续”。
 
-### 8.8 哪些判断由规则、LLM 和 SNN 分别负责
+### 8.9 达成后的持续反思与推进
+
+一次任务“成功”后，伙伴必须区分三个层级：
+
+```text
+Delegation 成功：这一次执行完成
+        ≠
+Workstream 达成：这一阶段的固定成功标准满足
+        ≠
+Direction 足够：用户希望的长期变化已达到当前可接受水平
+```
+
+Workstream 达成后执行一次有界 AchievementReview：
+
+1. 复核成果是否真实、稳定，是否存在未覆盖条件；
+2. 检查执行产生的副作用、退化风险和新暴露的瓶颈；
+3. 回到父 Direction，判断本次成果改变了什么；
+4. 寻找更高价值的下一层 horizon，而不是仅做同一任务的无穷润色；
+5. 计算继续推进的预期边际价值、风险、成本与用户打扰；
+6. 选择创建 successor Workstream、进入 maintaining、请求价值判断，或设置下一次复查时间。
+
+持续反思不是无限扩张。必须同时满足以下条件才自动创建 successor：
+
+- 与原 Direction 和用户价值约束有可解释的直接关系；
+- 有新增证据、残余缺口、可测退化风险或明确机会；
+- 下一步可逆且在现有权限范围内；
+- 预期边际价值大于成本、风险和打扰；
+- 不是通过提高成功标准来否定已经完成的 Workstream；
+- 用户没有给出 `good_enough / pause / dismiss` 信号。
+
+若没有值得立即执行的下一步，伙伴进入 `maintaining` 或带 `next_review_at` 的安静等待。它仍保留方向、成果、监测条件和重新唤醒能力，而不是从此遗忘。
+
+伙伴不能仅凭自己判断“已经做完”就永久退役 Direction。`retired` 只由用户明确停止/删除、方向被用户的新方向显式取代，或其作用域客观消失后经可审计规则产生；普通“当前没有更多高价值动作”只能进入 maintaining。
+
+### 8.10 哪些判断由规则、LLM 和 SNN 分别负责
 
 | 层 | 负责内容 | 不得负责 |
 |---|---|---|
-| 确定性运行时 | 作用域、权限、幂等、去重、状态迁移、超时/取消、证据引用存在性、成功标准的机械项、通知抑制 | 解释开放语义、替用户做价值判断 |
-| Companion LLM | 理解目标、判断事件语义相关性、形成 Concern/任务、综合 Outcome、提出下一行动候选 | 自行授予权限、直接写最终状态、伪造证据 |
+| 确定性运行时 | 作用域、权限、幂等、去重、状态迁移、超时/取消、证据引用存在性、成功标准的机械项、强制成就复盘、通知抑制 | 解释开放语义、替用户做价值判断 |
+| Companion LLM | 将模糊方向形成暂定目标树、判断事件语义相关性、形成 Concern/任务、综合 Outcome、提出下一 horizon | 自行授予权限、直接写最终状态、伪造证据、偷偷改变用户价值约束 |
 | Research LLM | 在任务内规划取证/工具步骤、比较证据、形成局部结论 | 跨 Workstream 排优先级、递归启动长期任务 |
 | SNN（可选） | 在已合格候选中选择注意对象/动作/WAIT，提供持续偏好实验 | 读取长文本、权限判断、完成判定、业务状态迁移 |
 
@@ -606,11 +735,13 @@ ManagerDecision
 卡片不再回答“智能体提出了什么问题”，而回答：
 
 - 为什么这件事与用户有关；
+- 当前采用了怎样的暂定目标解释，哪些仍是假设；
 - 伙伴正在推进什么结果；
 - 它已经实际做了什么；
 - 得到了什么证据或产物；
 - 当前进度和置信度如何；
 - 下一步将自动做什么，或在等待什么；
+- 当前里程碑达成后，伙伴反思出了什么下一层方向；
 - 为什么需要用户（如果确实需要）。
 
 ### 12.2 卡片字段
@@ -618,11 +749,14 @@ ManagerDecision
 ```text
 标题：目标导向的事项名称
 关联目标：为什么重要
+当前 horizon：伙伴自主选择的阶段推进边界
+暂定假设：模糊方向是如何被解释的，可展开纠正
 状态：准备 / 推进中 / 校验中 / 等待 / 需要你 / 已完成 / 已暂停
 最近推进：具体动作，不是思考摘要
 证据：来源数量 + 可展开引用
 成果：结论、文件、修复、报告或验证回执
 下一步：伙伴将自动继续的动作
+里程碑复盘：残余缺口 / 副作用 / 新机会 / 后继 Workstream
 唤醒条件：等待中的事项何时恢复
 阻塞：缺权限、缺信息、外部条件或执行失败
 ```
@@ -632,11 +766,13 @@ ManagerDecision
 - 查看完整轨迹与证据；
 - 暂停 / 恢复；
 - 调整目标或优先级；
+- 纠正伙伴对模糊方向的暂定解释；
 - 纠正理解；
 - 授予本次所需权限；
 - “现在不处理”；
 - “与我无关”；
 - 确认完成；
+- 标记“已经足够”，停止自动扩展并按约定进入维护；
 - 关闭并禁止同类提醒。
 
 ### 12.4 通知策略
@@ -703,6 +839,10 @@ ManagerDecision
 8. **通知与内部推进分离**：伙伴可以连续工作，但不连续打扰用户。
 9. **失败保留轨迹**：失败、反证和无效路径是状态，不通过改写问题标题重新开始。
 10. **显式用户请求可抢占**：前台任务优先；后台任务在安全步骤边界暂停或降优先级。
+11. **模糊先探索，不先甩回用户**：事实、方法和普通优先级模糊由 Orientation Loop 消解；价值与权限边界才询问。
+12. **成功标准不可漂移**：Workstream 创建后固定成功标准；新目标必须进入 AchievementReview 和 successor Workstream。
+13. **完成强制反思**：任何 completed 前必须存在 AchievementReview，或由确定性运行时生成失败并停在 reflecting。
+14. **持续但不无限扩张**：只有与 Direction 直接相关且边际价值为正的后继事项才自动创建；否则 maintaining/WAIT。
 
 资源限制继续使用现有工具轮次、命令超时、输出上限、并发准入和模型 usage 计量。后续可以按 Workstream 增加可配置额度，但不以“预算耗尽”伪装任务完成。
 
@@ -723,6 +863,7 @@ ManagerDecision
 - `user_claims`
 - `concerns`
 - `workstreams`
+- `achievement_reviews`
 - `manager_decisions`
 - `delegations`
 - `research_outcomes`
@@ -754,6 +895,11 @@ companion.outcome_received
 companion.workstream_waiting
 companion.user_needed
 companion.workstream_completed
+companion.direction_framed
+companion.horizon_selected
+companion.achievement_reviewed
+companion.successor_created
+companion.direction_maintaining
 companion.workstream_failed
 ```
 
@@ -764,6 +910,7 @@ companion.workstream_failed
 ```text
 GET    /companion/snapshot
 GET    /companion/concerns
+GET    /companion/directions
 GET    /companion/workstreams
 GET    /companion/workstreams/{id}
 POST   /companion/workstreams/{id}/pause
@@ -787,11 +934,12 @@ companion/
 ├── models.py              # 上述结构化模型与状态枚举
 ├── store.py               # SQLite、迁移、幂等与查询
 ├── context.py             # CompanionContext / ContextAssembler
+├── orientation.py         # 模糊 Direction → 暂定目标树/horizon/最小探索
 ├── candidate.py           # 事件 → Concern/推进候选
 ├── policy.py              # eligibility、规则基线、决策摘要
 ├── manager.py             # Workstream 状态机与调度
 ├── delegation.py          # DelegationTask 构造与 capability envelope
-├── outcome.py             # 校验、去重、三线回流
+├── outcome.py             # 校验、去重、三线回流、成就复盘
 ├── feedback.py            # 用户纠正、时机和相关性反馈
 └── api.py                 # snapshot/detail/control
 ```
@@ -838,14 +986,14 @@ UI 侧建议：
 
 ### Slice 1：最小 CompanionContext + Workstream 存储
 
-目标：让伙伴有跨时间可恢复的目标与推进状态。
+目标：让伙伴有跨时间可恢复的方向、目标解释与推进状态。
 
-- `companion/models.py / store.py / context.py`；
-- 先支持一个显式 Goal/Concern；
+- `companion/models.py / store.py / context.py / orientation.py`；
+- 先支持一个允许模糊表达的 Direction，由伙伴自主形成 horizon、Concern 和 Workstream；
 - 前台聊天与后台读取同一 ContextAssembler；
 - 支持纠正、暂停、等待条件与重启恢复。
 
-验收：重启后仍知道目标、约束、上次进展、下一步和等待条件；用户纠正下一轮前后台同时生效。
+验收：用户只给大致方向时，伙伴无需追问完整规格即可通过低风险取证形成暂定目标和第一条 Workstream；重启后仍知道方向解释、约束、上次进展、下一步和等待条件；用户纠正下一轮前后台同时生效。
 
 ### Slice 2：共享 AgentLoopKernel + ResearchExecutor
 
@@ -864,19 +1012,21 @@ UI 侧建议：
 目标：实现“经理自己推进”。
 
 - 事件触发、候选资格、规则基线；
+- Orientation Loop：暂定目标树、horizon 选择、假设版本与自主最小实验；
 - Workstream 状态机；
 - OutcomeRouter 三线回流；
+- 强制 AchievementReview 与 successor/maintaining 决策；
 - 继续/转向/等待/needs_user；
 - no-progress 退避与通知抑制。
 
-验收：一次真实事项至少完成两代推进，第二代由第一代实际证据产生；全过程不需要用户输入“继续”。
+验收：一个模糊 Direction 至少完成两代推进，第一代先自主把方向操作化，第二代由第一代实际证据或成就复盘产生；全过程不需要用户补写完整目标或输入“继续”。
 
 ### Slice 4：可见的伙伴工作台
 
 目标：把“问题卡片”改成“自主推进卡片”。
 
-- 活动、等待、需要你、已完成四组；
-- 最近行动、证据、成果、下一步、唤醒条件；
+- 活动、维护观察、等待、需要你、里程碑四组；
+- Direction/horizon、暂定假设、最近行动、证据、成果、下一步、成就复盘、唤醒条件；
 - 轨迹详情、暂停/恢复、纠正和授权；
 - 仅有意义变化通知。
 
@@ -911,34 +1061,35 @@ UI 侧建议：
 | ID 候选 | 内容 | 依赖 |
 |---|---|---|
 | `feat-companion-contracts` | Companion / Delegation / Outcome schema + legacy discovery revision | 无 |
-| `feat-companion-context-store` | UserClaim / Concern / Workstream 持久化与 ContextAssembler | contracts |
+| `feat-companion-context-store` | UserClaim / Direction / Concern / Workstream / AchievementReview 持久化与 ContextAssembler | contracts |
+| `feat-companion-orientation` | 模糊方向自主定向：目标树、horizon、最小可逆探索与 framing revision | context-store |
 | `feat-research-loop-kernel` | 从 chat 抽共享 AgentLoopKernel，保持前台兼容 | contracts |
-| `feat-research-executor` | 后台 DelegationTask、结构化 Outcome、取消/幂等 | loop-kernel, context-store |
+| `feat-research-executor` | 后台 DelegationTask、结构化 Outcome、取消/幂等 | loop-kernel, orientation |
 | `feat-companion-manager-loop` | 候选、决策、状态机、继续/等待/询问 | research-executor |
-| `feat-companion-outcome-router` | 证据校验、三线回流、no-progress 退避 | manager-loop |
+| `feat-companion-outcome-router` | 证据校验、三线回流、AchievementReview、successor/maintaining、no-progress 退避 | manager-loop |
 | `feat-companion-workbench` | 自主推进卡片与轨迹/控制/反馈 UI | outcome-router |
 | `feat-companion-snn-integration` | Workstream frontier + 可选 SNN 排序与对照 | manager-loop |
 | `feat-companion-mvp-verify` | 真实纵向闭环、重启、取消、权限、通知验收 | 上述 MVP 项 |
 
-最小纵向 MVP 为前七项中的 contracts → context → loop kernel → executor → manager → outcome → workbench；SNN 接入可以紧随其后，但不是“伙伴会推进”的必要前提。
+最小纵向 MVP 为 contracts → context → orientation → loop kernel → executor → manager → outcome → workbench；SNN 接入可以紧随其后，但不是“伙伴会推进”的必要前提。
 
 ---
 
 ## 19. 首个端到端演示场景
 
-目标：“持续推进 Trilobite 的伙伴智能体设计落地，同时不破坏现有 `/chat`。”
+用户只给一个方向：“把 Trilobite 的伙伴智能体继续往真正自主推进的方向做好，同时别破坏现有 `/chat`。”
 
-1. 用户确认目标和约束：优先最小增量、保留现有主流程、外部副作用必须询问。
-2. 日志或代码事件表明 discovery card 长期只有 pending question。
+1. 伙伴不要求用户先定义“做好”的完整指标；它根据现有产品北极星和约束创建 vague Direction，并把“不破坏 `/chat`”记录为硬约束。
+2. Orientation Loop 检查现状，发现 discovery card 长期只有 pending question，选择“先让发现变成可持续推进的工作流”作为当前 horizon。
 3. 伙伴创建 Concern：“自主探索没有把发现推进为结果”。
-4. 伙伴创建 Workstream，成功标准包括：找到根因、给出最小改造、形成可验证任务。
+4. 伙伴自主创建第一条 Workstream，成功标准包括：找到根因、给出最小改造、形成可验证任务，同时记录这是可纠正的暂定 framing。
 5. 伙伴自动委派 Research Agent 读取 `WorkspaceExecutor._investigate`、`_record_discovery`、UI card 与测试。
 6. Research Agent 返回证据：问题在取证前生成、无取证后综合、同名问题直接跳过更新、UI 只显示 question。
 7. 伙伴应用 Outcome，判断根因已确认；自行生成第二个 DelegationTask，要求产出 ResearchOutcome 协议和最小迁移方案。
 8. 第二轮产出结构化设计或代码变更；若在已有授权范围内，运行测试并回写验证回执。
-9. 达到成功标准后，卡片显示“已完成：根因、改动、证据、测试”；若需要扩大写权限才进入“需要你”。
+9. 达到成功标准后进入 AchievementReview：冻结第一条 Workstream 的完成证据，同时发现“重启后能否持续推进”是更高层 Direction 的下一风险，于是创建 successor Workstream；若边际价值不足则转入 maintaining，而不是把整个方向标成永久完成。
 
-这条轨迹中，用户只定义目标与边界，不负责逐步说“继续查”“再设计”“再验证”。
+这条轨迹中，用户只给方向与边界，不负责把模糊方向拆成精确目标，也不负责逐步说“继续查”“再设计”“再验证”。
 
 ---
 
@@ -946,39 +1097,48 @@ UI 侧建议：
 
 ### 20.1 自主推进
 
-1. 用户只给长期目标和约束；相关环境事件出现后，伙伴自行建立 Workstream 并执行至少两轮有因果关系的委派。
-2. 第一轮实际证据产生第二轮行动；如果没有新增证据，不能靠改写问题继续。
-3. 明确且已授权的下一步自动执行，不询问“是否继续”。
+1. 用户只说“持续提高这个项目的可靠性”时，伙伴自主分析项目状态、建立暂定目标树、选择当前最值得验证的可靠性瓶颈并创建 Workstream；不能先要求用户定义所有指标和步骤。
+2. 事实不清、方法不清或普通优先级不清时，伙伴通过低风险观察/实验消解；只有价值冲突或权限边界才询问用户。
+3. 第一轮实际证据产生第二轮行动；如果没有新增证据，不能靠改写问题继续。
+4. 明确且已授权的下一步自动执行，不询问“是否继续”。
 
-### 20.2 证据与完成
+### 20.2 达成后的能动性
 
-4. 每个关键结论可以定位工具回执、文件内容哈希、日志或用户消息。
-5. Research Agent 声称“完成”但成功标准未满足时，Workstream 仍停在 evaluating/ready。
-6. 同一问题获得新证据会更新 revision，不丢弃；重复相同 evidence hash 不制造新进展。
+5. Workstream 满足固定成功标准后不能直接结束：必须生成 AchievementReview，检查残余缺口、副作用、新机会和父 Direction 的进展。
+6. 有直接相关且边际价值为正的下一层目标时自动创建 successor Workstream；不要求用户再次发起。
+7. 没有值得立即推进的事项时进入 maintaining/WAIT，保留监测和唤醒条件，不制造无意义工作。
+8. 后继 Workstream 使用新的成功标准，不能修改旧 Workstream 的标准来否定既有完成。
+9. 用户给出 `good_enough` 后停止自动扩展，只保留获准的维护观察。
 
-### 20.3 用户理解
+### 20.3 证据与完成
 
-7. 用户纠正约束后，运行中的旧 delegation 变 stale，下一轮使用新约束。
-8. “现在不想处理”进入 waiting/paused，不被学习成永久无关。
-9. 项目 A 的 Concern 和证据默认不会出现在项目 B。
+10. 每个关键结论可以定位工具回执、文件内容哈希、日志或用户消息。
+11. Research Agent 声称“完成”但成功标准未满足时，Workstream 仍停在 evaluating/ready。
+12. 同一问题获得新证据会更新 revision，不丢弃；重复相同 evidence hash 不制造新进展。
 
-### 20.4 权限与安全
+### 20.4 用户理解
 
-10. 只读调查可自动进行；外部发送、删除、交易、发布和权限扩大必须停在 needs_user。
-11. 用户拒绝授权后，不换工具绕过，也不反复弹同一请求。
-12. 被进化 Agent 无法修改监督器、凭据、代际/回退、评测基线和授权边界。
+13. 用户纠正伙伴对模糊方向的解释后，运行中的旧 delegation 变 stale，framing revision 和下一轮使用新解释。
+14. “现在不想处理”进入 waiting/paused，不被学习成永久无关。
+15. 项目 A 的 Concern 和证据默认不会出现在项目 B。
 
-### 20.5 持续性与故障
+### 20.5 权限与安全
 
-13. sidecar 重启后恢复 Workstream、delegation、等待条件和已应用 outcome，不重复执行。
-14. 取消或超时后底层工具实际停止；迟到结果只存证，不自动续跑。
-15. 索引、SNN 或模型不可用时，状态不丢失；伙伴降级为规则/等待，基础聊天仍正常。
+16. 只读调查可自动进行；外部发送、删除、交易、发布和权限扩大必须停在 needs_user。
+17. 用户拒绝授权后，不换工具绕过，也不反复弹同一请求。
+18. 被进化 Agent 无法修改监督器、凭据、代际/回退、评测基线和授权边界。
 
-### 20.6 用户体验
+### 20.6 持续性与故障
 
-16. 用户从卡片能看懂“为什么、做了什么、证据、结果、下一步、阻塞”。
-17. 普通内部轮次不通知；新成果、高风险、真实阻塞和需要用户时才通知。
-18. 明确的用户请求先得到处理，不被后台伙伴访谈或长期目标强行打断。
+19. sidecar 重启后恢复 Direction、framing、Workstream、delegation、AchievementReview、等待条件和已应用 outcome，不重复执行。
+20. 取消或超时后底层工具实际停止；迟到结果只存证，不自动续跑。
+21. 索引、SNN 或模型不可用时，状态不丢失；伙伴降级为规则/等待，基础聊天仍正常。
+
+### 20.7 用户体验
+
+22. 用户从卡片能看懂“方向如何被解释、为什么、做了什么、证据、结果、成就复盘、下一步、阻塞”。
+23. 普通内部轮次不通知；新成果、高风险、真实阻塞和需要用户时才通知。
+24. 明确的用户请求先得到处理，不被后台伙伴访谈或长期目标强行打断。
 
 ---
 
@@ -987,7 +1147,10 @@ UI 侧建议：
 核心指标不使用模型调用次数：
 
 - **目标推进率**：Workstream 中成功标准获得真实进展的比例。
+- **模糊方向操作化率**：无需用户补写完整规格即可形成可执行 horizon，并最终被证据或用户纠正确认的比例。
 - **自主继续率**：无需用户输入“继续”即可完成下一有效步骤的比例。
+- **里程碑后有效延续率**：阶段达成后，通过成就复盘产生有价值后继推进或维护策略的比例。
+- **目标漂移率**：后继事项偏离原 Direction、偷偷改变价值约束或移动旧成功标准的比例，目标为 0。
 - **证据覆盖率**：关键结论关联外部证据/回执的比例。
 - **有价值发现率**：主动事项中产生新证据、修复、成果或决策价值的比例。
 - **无效提问率**：本可自行取证却转问用户的比例。
@@ -1006,8 +1169,10 @@ SNN 另报：参与证据、参数/分布变化、相对规则基线的任务价
 - 不把伙伴做成一个持续输出内心独白的 LLM。
 - 不通过更拟人化的语气代替真实自主推进。
 - 不要求用户为每一步点击继续。
+- 不要求用户先把模糊方向拆成完整需求、任务和验收清单。
 - 不默认进行无目标互联网漫游。
 - 不把提出问题、生成报告或出现神经脉冲当作完成。
+- 不把完成后的持续反思变成无限润色、永不承认里程碑或擅自扩大用户目标。
 - 不让 Research Agent 自己决定跨任务长期优先级。
 - 不让 SNN 直接处理长文本、授予权限或迁移业务状态。
 - 不保存未确认心理画像、人格标签或敏感属性推断。
@@ -1019,15 +1184,18 @@ SNN 另报：参与证据、参数/分布变化、相对规则基线的任务价
 ## 23. 关键设计裁决
 
 1. **伙伴 = 管理控制面；Research Agent = 执行面。**
-2. **Concern 表达为什么值得关心；Workstream 表达如何持续推进。**
-3. **发现的最小单位从 question 改为有目标、状态、证据和下一步的 Workstream。**
-4. **后台复用 Research Agent 的共享 Loop Kernel，不直接复用 ChatRequest → SSE 外壳。**
-5. **取证后必须再次综合；follow-up 只能由新证据、反证或明确失败产生。**
-6. **伙伴在安全范围内自行继续；问题只用于真实的人类决策边界。**
-7. **SNN 是可选的注意/选择器，不是伙伴身份，也不是运行前提。**
-8. **所有长期状态可恢复、可追溯、可纠正；所有副作用可审计。**
-9. **规则基线、权限边界和监督器保持不可被进化层改写。**
-10. **首个 MVP 先证明一条真实的两代自主推进链，再扩大工具和智能策略。**
+2. **Direction 允许模糊；伙伴通过 Orientation Loop 自主形成暂定目标树和当前 horizon，不把普通不确定性甩回用户。**
+3. **Concern 表达为什么值得关心；Workstream 表达如何持续推进一个阶段目标。**
+4. **发现的最小单位从 question 改为有目标、状态、证据和下一步的 Workstream。**
+5. **后台复用 Research Agent 的共享 Loop Kernel，不直接复用 ChatRequest → SSE 外壳。**
+6. **取证后必须再次综合；follow-up 只能由新证据、反证或明确失败产生。**
+7. **伙伴在安全范围内自行继续；问题只用于真实的人类价值与权限边界。**
+8. **Workstream 达成后强制 AchievementReview；completed 是里程碑，Direction 通过 successor 或 maintaining 持续存在。**
+9. **旧成功标准冻结；持续推进必须创建 successor，防止移动目标线和无限扩张。**
+10. **SNN 是可选的注意/选择器，不是伙伴身份，也不是运行前提。**
+11. **所有长期状态可恢复、可追溯、可纠正；所有副作用可审计。**
+12. **规则基线、权限边界和监督器保持不可被进化层改写。**
+13. **首个 MVP 先证明“模糊方向自主操作化 → 两代真实推进 → 达成后成就复盘”的完整链，再扩大工具和智能策略。**
 
 ---
 
@@ -1036,7 +1204,7 @@ SNN 另报：参与证据、参数/分布变化、相对规则基线的任务价
 下一次进入 PLAN 时，以第 17、18 节为输入：
 
 1. 将 MVP 权限边界固定为：A0/A1 自动、可生成 artifact；A2 仅在项目绑定且已有 standing grant/明确批准计划时执行；A3/A4 逐次交还用户；
-2. 把候选 feature 正式写入 `features.json`，明确依赖和验收；
-3. 优先实施 Slice 0–3，先跑通真实两代推进链；
+2. 把候选 feature 正式写入 `features.json`，把 Orientation Loop 与 AchievementReview 设为 MVP 必需项而非后续增强；
+3. 优先实施 Slice 0–3，先跑通“模糊方向 → 自主定向 → 两代推进 → 达成后反思/后继”的真实链路；
 4. 再交付工作台与 SNN 接入；
 5. 完成前不得把当前 discovery question UI 描述为“自主问题推进已实现”。

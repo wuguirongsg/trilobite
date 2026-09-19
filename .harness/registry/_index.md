@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-19 22:42] DECISION 伙伴补充两项核心能动性：模糊 Direction 由 Orientation Loop 自主形成暂定目标树/horizon 并以低风险探索消解，不默认等待用户；Workstream 达成后强制 AchievementReview，冻结原成功标准并自主选择 successor/maintaining，避免完成即终止与无限移动目标线 → decisions/2026-09-19-companion-agent-executable-design.md
+
 [2026-09-19 22:20] DECISION 伙伴智能体统一为“管理控制面 + Research 执行面”：Concern/Workstream 持续状态驱动感知、委派、证据回流与自主再决策；discovery 从问题卡升级为推进卡，SNN 为可选选择器而非伙伴本身；形成详细切片、契约、权限和验收基线，待 PLAN → decisions/2026-09-19-companion-agent-executable-design.md
 
 [2026-09-18 17:31] FIX 未绑定会话遇到项目文件名/项目操作时，在模型调用前确定性查询安全项目摘要并显示选择卡；选前直接结束本轮，杜绝 `search_files` / `list_dir` 幻觉调用。Sidecar 34、前端 29 测试及 UI build 通过

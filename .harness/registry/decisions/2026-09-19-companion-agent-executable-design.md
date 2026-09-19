@@ -15,12 +15,13 @@
 3. 从现有 `run_chat` 抽取共享 `AgentLoopKernel`；后台不伪装成 ChatRequest，也不直接复用前台 SSE 外壳。
 4. discovery 的权威对象从 question 改为有目标、状态、证据、成果、下一步与唤醒条件的 Workstream；取证后必须重新综合，同名问题的新证据更新 revision。
 5. 在 A0/A1 和已有授权的低风险范围内，伙伴无需用户输入“继续”；价值判断、权限扩大、不可逆外部动作与监督层边界交还用户。
-6. SNN/OrganismCore 是可选的候选注意与选择器，不是伙伴本身；无 SNN 时规则基线仍须完成管理闭环。
-7. 首个 MVP 以一条真实的两代自主推进链验收，第二代必须由第一代实际证据产生。
+6. 用户可以只给模糊 Direction。伙伴必须通过 Orientation Loop 自主建立暂定目标树、选择当前 horizon、执行低风险最小探索并修订 framing；事实/方法/一般优先级不清不能默认变成用户澄清阻塞。
+7. Workstream 达成只是阶段里程碑。运行时强制 AchievementReview，检查残余缺口、副作用、新机会和父 Direction，再创建 successor、进入 maintaining 或带条件等待；旧成功标准冻结，禁止移动目标线。
+8. SNN/OrganismCore 是可选的候选注意与选择器，不是伙伴本身；无 SNN 时规则基线仍须完成管理闭环。
+9. 首个 MVP 以“模糊方向自主操作化 → 两代真实推进 → 达成后反思/后继”的完整链路验收。
 
 ## 结果
 
-- 后续进入 PLAN 时按 contracts → context/store → AgentLoopKernel → ResearchExecutor → manager/outcome loop → workbench → optional SNN 拆分。
+- 后续进入 PLAN 时按 contracts → context/store → orientation → AgentLoopKernel → ResearchExecutor → manager/outcome/achievement loop → workbench → optional SNN 拆分。
 - 四份来源文档保留为历史输入并标记已合并；本文与详细设计是当前基线。
 - 本次不修改 `features.json`，不宣称伙伴闭环已经实现。
-
