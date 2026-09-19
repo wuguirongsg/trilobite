@@ -1,0 +1,1 @@
+pnpm tauri dev --no-watch --config src-tauri/tauri.no-watch.conf.json
