@@ -39,12 +39,17 @@ class UserMemoryStore:
         if not text:
             raise ValueError("记忆内容不能为空")
         now = time.time()
+        kind = kind or "preference"
+        confidence = max(0.0, min(1.0, float(confidence)))
+        existing = self._find_duplicate(kind, text)
+        if existing is not None:
+            return self._refresh(existing, confidence=confidence, now=now)
         entry = {
             "id": str(uuid.uuid4()),
-            "kind": kind or "preference",
+            "kind": kind,
             "content": text,
             "source": source,
-            "confidence": max(0.0, min(1.0, float(confidence))),
+            "confidence": confidence,
             "created_at": now,
             "last_used_at": now,
             "disabled": False,
@@ -53,6 +58,47 @@ class UserMemoryStore:
             with self._path.open("a", encoding="utf-8") as f:
                 f.write(json.dumps(entry, ensure_ascii=False) + "\n")
         return entry
+
+    def _find_duplicate(self, kind: str, content: str) -> dict[str, Any] | None:
+        """按 (kind, content) 查找既有**有效**条目；用于写入幂等。"""
+        key_kind = (kind or "").strip().lower()
+        key_content = content.strip()
+        for row in self.list_all():
+            if str(row.get("content") or "").strip() != key_content:
+                continue
+            if str(row.get("kind") or "").strip().lower() != key_kind:
+                continue
+            return row
+        return None
+
+    def _refresh(self, row: dict[str, Any], *, confidence: float, now: float) -> dict[str, Any]:
+        """命中既有条目：只刷新 last_used_at（并取较高 confidence），不新增行。"""
+        target = row.get("id")
+        with self._lock:
+            if not self._path.exists():
+                return row
+            lines = self._path.read_text(encoding="utf-8").splitlines()
+            out: list[str] = []
+            for line in lines:
+                raw = line.strip()
+                if not raw:
+                    continue
+                try:
+                    current = json.loads(raw)
+                except json.JSONDecodeError:
+                    out.append(line)
+                    continue
+                if current.get("id") == target:
+                    current["last_used_at"] = now
+                    current["confidence"] = max(
+                        float(current.get("confidence") or 0.0), confidence
+                    )
+                    row = current
+                    out.append(json.dumps(current, ensure_ascii=False))
+                else:
+                    out.append(json.dumps(current, ensure_ascii=False))
+            self._path.write_text("\n".join(out) + ("\n" if out else ""), encoding="utf-8")
+        return row
 
     def list_all(self, *, include_disabled: bool = False) -> list[dict[str, Any]]:
         if not self._path.exists():

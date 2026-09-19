@@ -22,6 +22,23 @@ def test_user_memory_remember_and_recall(tmp_path: Path) -> None:
     assert "【用户相关记忆】" in prompt
 
 
+def test_user_memory_remember_is_idempotent(tmp_path: Path) -> None:
+    """相同 kind+content 重复写入不应新增行，只刷新 last_used_at。"""
+    store = UserMemoryStore(str(tmp_path))
+    first = store.remember("我喜欢用中文输出研究结论", kind="preference")
+    second = store.remember("我喜欢用中文输出研究结论", kind="preference")
+    assert first["id"] == second["id"]
+    assert len(store.list_all()) == 1
+    # 同内容不同 kind 视为两条不同记忆
+    store.remember("我喜欢用中文输出研究结论", kind="topic")
+    assert len(store.list_all()) == 2
+    # 空内容仍然报错
+    import pytest as _pytest
+
+    with _pytest.raises(ValueError):
+        store.remember("   ")
+
+
 def test_invariant_mention_contradiction() -> None:
     checker = InvariantChecker(
         mention_statuses=[{"path": "a.md", "title": "Marketing Plan", "status": "loaded"}]
@@ -116,6 +133,8 @@ def test_user_memory_delete_and_clear(tmp_path: Path) -> None:
     store = UserMemoryStore(str(tmp_path))
     a = store.remember("偏好 A", kind="preference")
     b = store.remember("主题 B", kind="topic")
+    # 重复写入同一内容不应再新增行（幂等）
+    store.remember("偏好 A", kind="preference")
     assert len(store.list_all()) == 2
     assert store.delete(a["id"]) is True
     remaining = store.list_all()
