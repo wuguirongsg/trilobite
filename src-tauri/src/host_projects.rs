@@ -1125,8 +1125,12 @@ pub struct ProposalStatusQuery {
 }
 
 /// GET /projects/:project_id/dev-log?session_id=&type=&query=&limit=&before=
+///
+/// 注意：GET 查询参数由 Python `host_client.list_dev_log` 以 snake_case 发送
+/// （`session_id`），因此这里**不能**用 `rename_all = "camelCase"`——否则
+/// `session_id` 会被期望为 `sessionId`，导致 `missing field sessionId` 400。
+/// 与同文件 `SessionQuery` / `MaterialContentQuery` / `ProposalStatusQuery` 保持一致。
 #[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct DevLogQuery {
     pub session_id: String,
     #[serde(rename = "type")]
@@ -1290,5 +1294,31 @@ mod tests {
         assert_eq!(nodes[0].config["description"], "secret bio");
         assert_eq!(nodes[0].config["contextId"], "ctx-1");
         assert_eq!(edges.len(), 1);
+    }
+
+    /// 回归：`search_dev_log` 工具曾因 `DevLogQuery` 标了
+    /// `rename_all = "camelCase"` 而把 `session_id` 期望成 `sessionId`，
+    /// 导致 Python 侧（发 snake_case）恒返回 `missing field sessionId` 400。
+    /// 这里锁定：snake_case 必须能反序列化，camelCase `sessionId` 必须被拒。
+    #[test]
+    fn dev_log_query_accepts_snake_case_session_id() {
+        let q: DevLogQuery =
+            serde_json::from_str(r#"{"session_id":"s1","query":"hello","limit":10}"#).unwrap();
+        assert_eq!(q.session_id, "s1");
+        assert_eq!(q.kind, None);
+        assert_eq!(q.exclude_kind, None);
+        assert_eq!(q.query.as_deref(), Some("hello"));
+        assert_eq!(q.limit, Some(10));
+
+        // `type` 与 `excludeType` 保持显式 rename，不受字段风格影响。
+        let q2: DevLogQuery = serde_json::from_str(
+            r#"{"session_id":"s1","type":"decision","excludeType":"run_summary"}"#,
+        )
+        .unwrap();
+        assert_eq!(q2.kind.as_deref(), Some("decision"));
+        assert_eq!(q2.exclude_kind.as_deref(), Some("run_summary"));
+
+        let camel = serde_json::from_str::<DevLogQuery>(r#"{"sessionId":"s1"}"#);
+        assert!(camel.is_err(), "camelCase sessionId 不应再被接受");
     }
 }

@@ -326,6 +326,14 @@
     "no_history": "暂无历史对话",
     "history_compressed": "已压缩",
     "jump_to_latest": "回到最新消息",
+    "note": {
+      "chip": "备注",
+      "toggle": "会话备注（手写便利贴）",
+      "label": "会话备注",
+      "clear": "清除",
+      "placeholder": "记下后续要做什么，防止忘记…",
+      "hint": "仅本地保存 · 不会自动带入对话"
+    },
     "copy": "复制",
     "copied": "已复制",
     "copy_failed": "复制失败",

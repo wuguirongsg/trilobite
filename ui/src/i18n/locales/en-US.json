@@ -326,6 +326,14 @@
     "no_history": "No conversation history",
     "history_compressed": "Compressed",
     "jump_to_latest": "Jump to latest",
+    "note": {
+      "chip": "Note",
+      "toggle": "Conversation note (sticky)",
+      "label": "Conversation note",
+      "clear": "Clear",
+      "placeholder": "Jot down what to do next so you don't forget…",
+      "hint": "Saved locally · not auto-added to the conversation"
+    },
     "copy": "Copy",
     "copied": "Copied",
     "copy_failed": "Copy failed",

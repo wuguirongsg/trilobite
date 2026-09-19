@@ -71,6 +71,12 @@ pub struct ConvMetaEntry {
     pub project_binding: Option<ConversationProjectBinding>,
     #[serde(rename = "projectFocus", skip_serializing_if = "Option::is_none")]
     pub project_focus: Option<ProjectFocusScope>,
+    /// 用户手写的会话备注（便利贴）。仅用户可写，不参与模型自动推理。
+    /// 空串等价于删除（序列化时省略）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    #[serde(rename = "noteUpdatedAt", skip_serializing_if = "Option::is_none")]
+    pub note_updated_at: Option<i64>,
 }
 
 fn history_dir(state: &State<'_, AppState>) -> std::path::PathBuf {
@@ -178,6 +184,8 @@ fn ensure_entry(index: &mut Vec<ConvMetaEntry>, id: &str, now: i64) -> usize {
             compressed: None,
             project_binding: None,
             project_focus: None,
+            note: None,
+            note_updated_at: None,
         },
     );
     0
@@ -219,11 +227,18 @@ pub fn save_conv(
     atomic_write(&dir.join(format!("{id}.json")), messages_json.as_bytes())?;
 
     let mut index = read_index(&dir);
-    let (project_binding, project_focus) = index
+    let (project_binding, project_focus, note, note_updated_at) = index
         .iter()
         .find(|c| c.id == id)
-        .map(|c| (c.project_binding.clone(), c.project_focus.clone()))
-        .unwrap_or((None, None));
+        .map(|c| {
+            (
+                c.project_binding.clone(),
+                c.project_focus.clone(),
+                c.note.clone(),
+                c.note_updated_at,
+            )
+        })
+        .unwrap_or((None, None, None, None));
 
     let entry = ConvMetaEntry {
         id: id.clone(),
@@ -234,6 +249,8 @@ pub fn save_conv(
         compressed,
         project_binding,
         project_focus,
+        note,
+        note_updated_at,
     };
 
     if let Some(pos) = index.iter().position(|c| c.id == id) {
@@ -309,6 +326,35 @@ pub fn unbind_conversation_project(
     index[pos].project_binding = None;
     index[pos].project_focus = None;
     index[pos].updated_at = now;
+    let entry = index[pos].clone();
+    write_index(&dir, &index)?;
+    Ok(entry)
+}
+
+/// 设置/清除对话备注（便利贴）。`note` 为空串或纯空白等价于删除。
+/// 备注由用户手写、按单个对话绑定，随会话生命周期增删（删除会话时一并消失）。
+#[tauri::command]
+pub fn set_conv_note(
+    id: String,
+    note: String,
+    state: State<'_, AppState>,
+) -> Result<ConvMetaEntry, String> {
+    let _guard = history_lock();
+    let dir = history_dir(&state);
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let mut index = read_index(&dir);
+    let now = now_ms();
+    let pos = ensure_entry(&mut index, &id, now);
+
+    let trimmed = note.trim();
+    if trimmed.is_empty() {
+        index[pos].note = None;
+        index[pos].note_updated_at = Some(now);
+    } else {
+        index[pos].note = Some(trimmed.to_string());
+        index[pos].note_updated_at = Some(now);
+    }
+    // 备注变更不改变消息内容，因此不更新 updated_at（避免影响列表排序语义）。
     let entry = index[pos].clone();
     write_index(&dir, &index)?;
     Ok(entry)
@@ -500,6 +546,8 @@ mod tests {
             compressed: None,
             project_binding: None,
             project_focus: None,
+            note: None,
+            note_updated_at: None,
         }
     }
 
@@ -585,6 +633,8 @@ mod tests {
                 scope_revision: 1,
                 ..Default::default()
             }),
+            note: None,
+            note_updated_at: None,
         };
         apply_project_bind(&mut entry, "v1", "p2", None, false, 99).unwrap();
         assert_eq!(entry.project_binding.as_ref().unwrap().project_id, "p2");
@@ -607,6 +657,8 @@ mod tests {
                 binding_version: 1,
             }),
             project_focus: None,
+            note: None,
+            note_updated_at: None,
         };
         let err = apply_project_bind(&mut entry, "v1", "p2", None, true, 99).unwrap_err();
         assert!(err.contains("cannot rebind"));
@@ -633,6 +685,8 @@ mod tests {
                 scope_revision: 2,
                 ..Default::default()
             }),
+            note: None,
+            note_updated_at: None,
         };
         let focus = ProjectFocusScope {
             material_ids: vec!["m1".into()],
@@ -675,6 +729,8 @@ mod tests {
                 scope_revision: 1,
                 ..Default::default()
             }),
+            note: None,
+            note_updated_at: None,
         }];
         write_index(&dir, &index).unwrap();
         assert!(!conversation_has_user_messages(&dir, "c1"));
@@ -708,6 +764,8 @@ mod tests {
                 scope_revision: 4,
                 ..Default::default()
             }),
+            note: None,
+            note_updated_at: None,
         }];
         write_index(&dir, &index).unwrap();
 
@@ -727,6 +785,8 @@ mod tests {
             compressed: None,
             project_binding: binding,
             project_focus: focus,
+            note: None,
+            note_updated_at: None,
         };
         write_index(&dir, &index).unwrap();
         let loaded = read_index(&dir);

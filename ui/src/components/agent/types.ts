@@ -29,6 +29,10 @@ export interface ConvMeta {
   compressed?: boolean;
   projectBinding?: ConversationProjectBinding | null;
   projectFocus?: ProjectFocusScope | null;
+  /** 用户手写的会话备注（便利贴）。仅用户可写，不参与模型自动推理。 */
+  note?: string | null;
+  /** 备注最后修改时间（毫秒）。 */
+  noteUpdatedAt?: number | null;
 }
 
 export interface DiffLine {

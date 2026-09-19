@@ -230,9 +230,15 @@ pub struct SearchDevLogInput {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChecklistItem {
+    /// 缺省时自动生成：UI 显式带 id，Agent 工具（只发 text/done）也能落库。
+    #[serde(default = "default_checklist_id")]
     pub id: String,
     pub text: String,
     pub done: bool,
+}
+
+fn default_checklist_id() -> String {
+    Uuid::new_v4().to_string()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -3772,6 +3778,33 @@ mod tests {
             .unwrap();
         migrate(&conn).unwrap();
         conn
+    }
+
+    #[test]
+    fn create_task_input_accepts_checklist_without_id() {
+        // Agent 工具只发 text/done，不带 id；Rust 侧应缺省生成 UUID 而不是反序列化失败。
+        let json = r#"{
+            "title": "示例任务",
+            "checklist": [{"text": "第一步", "done": false}, {"text": "第二步", "done": true}]
+        }"#;
+        let input: CreateTaskInput = serde_json::from_str(json).expect("checklist without id should deserialize");
+        assert_eq!(input.checklist.len(), 2);
+        assert!(!input.checklist[0].id.is_empty(), "default id should be generated");
+        assert!(!input.checklist[1].id.is_empty(), "default id should be generated");
+        assert_ne!(input.checklist[0].id, input.checklist[1].id, "ids should be unique");
+        assert_eq!(input.checklist[0].text, "第一步");
+        assert!(input.checklist[1].done);
+    }
+
+    #[test]
+    fn create_task_input_keeps_explicit_checklist_id() {
+        // UI 显式传 id 时必须原样保留，避免破坏既有前端契约。
+        let json = r#"{
+            "title": "示例任务",
+            "checklist": [{"id": "keep-me", "text": "第一步", "done": false}]
+        }"#;
+        let input: CreateTaskInput = serde_json::from_str(json).unwrap();
+        assert_eq!(input.checklist[0].id, "keep-me");
     }
 
     #[test]

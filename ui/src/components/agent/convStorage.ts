@@ -244,8 +244,39 @@ export async function updateConvTitle(id: string, title: string) {
   }
 }
 
-export async function markConvCompressed(id: string) {
+/**
+ * 归一化会话备注：前后空白裁剪；空串等价于「无备注」（返回 null）。
+ * 与 Rust `set_conv_note` 的语义保持一致（trim 后为空即删除）。
+ */
+export function normalizeConvNote(note: string): string | null {
+  const trimmed = note.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+/**
+ * 设置/清除会话备注（便利贴）。空串等价于删除。
+ * 备注由用户手写、按单个对话绑定，删除会话时一并消失。
+ */
+export async function updateConvNote(id: string, note: string): Promise<void> {
   try {
+    const entry = await invoke<ConvMeta>("set_conv_note", { id, note: normalizeConvNote(note) ?? "" });
+    const cached = _indexCache.find((c) => c.id === id);
+    if (cached) {
+      cached.note = entry.note ?? null;
+      cached.noteUpdatedAt = entry.noteUpdatedAt ?? null;
+    }
+    emitConvIndexChanged();
+  } catch (e) {
+    console.error("updateConvNote failed:", e);
+  }
+}
+
+/** 同步读取某会话的备注（供组件初始化）。 */
+export function getConvNoteSync(id: string): string {
+  return _indexCache.find((c) => c.id === id)?.note ?? "";
+}
+
+export async function markConvCompressed(id: string) {  try {
     await invoke("mark_conv_compressed", { id });
     await refreshConvIndex();
   } catch (e) {
