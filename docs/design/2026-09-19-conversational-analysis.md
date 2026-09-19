@@ -10,7 +10,7 @@
 
 1. 思考、检索、读文件出现在主时间线。
 2. 用户可随时改方向、推翻假设，不必等一张分析卡跑完。
-3. 需要结构时提交检查点（主张 / 证据 / 反例 / 未决问题），而不是填方法相位表。
+3. 先提交可改写的分析大纲（思维模型 + 2～6 步），按步 `mark_analysis_step`，再用检查点记录主张 / 证据 / 反例 / 未覆盖步骤。
 
 ## 非目标
 
@@ -23,10 +23,10 @@
 
 原因不清、多因素相互作用或存在竞争性解释时，Agent 在本对话里分析：
 
-1. 先区分事实、推断、假设和未知项。
-2. 证据不足再调用普通工具取证。
-3. 形成可审阅主张后调用 `submit_analysis_checkpoint`。
-4. 用户改方向、关键假设被推翻或证据不足时，先说明再继续；不要另起独立分析运行。
+1. `submit_analysis_outline` 写明方法（系统思考 / 第一性原理 / 批判性思维）和步骤。
+2. 按步骤在对话里取证；每步 `mark_analysis_step`（可 skipped 并写原因）。
+3. `submit_analysis_checkpoint` 记录主张、证据、反例、未决问题和未覆盖步骤。
+4. 用户改方向时改大纲或跳过步骤，不要另起独立分析运行。同一轮提交大纲后即可开始，不必等人批准。
 
 简单事实、直接读写、明确执行任务不必检查点。多步骤*产出*（写文件、改代码）仍走计划模式。
 
@@ -34,7 +34,11 @@
 
 ## 工具
 
-`submit_analysis_checkpoint`（仅 full 档）：
+`submit_analysis_outline` / `mark_analysis_step` / `submit_analysis_checkpoint`（仅 full 档）。
+
+大纲步骤是分析合同，不是 `create_plan` 工作步骤。时间线插入冻结的大纲快照，完成后再插一份带勾选的快照。
+
+`submit_analysis_checkpoint`：
 
 - `conclusion`：当前判断（可空，但与下列列表不能全空）
 - `claims`：`{text, kind}`，`kind` ∈ `fact | inference | assumption | unknown`

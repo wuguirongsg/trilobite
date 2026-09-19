@@ -3,8 +3,9 @@ import json
 from tlb_agent.analysis.checkpoint import (
     ANALYSIS_TOOLS,
     build_analysis_checkpoint,
-    submit_analysis_checkpoint,
+    build_analysis_tools,
 )
+from tlb_agent.analysis.outline import AnalysisOutlineStore, build_analysis_outline
 
 
 def test_build_analysis_checkpoint_normalizes_claims_and_evidence() -> None:
@@ -18,6 +19,7 @@ def test_build_analysis_checkpoint_normalizes_claims_and_evidence() -> None:
         objections=["也可能只是上游配额抖动"],
         unresolved_questions=["重试是否在网关层关闭"],
         method="systems_thinking",
+        uncovered_steps=["未核实网关配置"],
     )
 
     assert payload["ok"] is True
@@ -27,6 +29,7 @@ def test_build_analysis_checkpoint_normalizes_claims_and_evidence() -> None:
     assert payload["claims"][1]["kind"] == "inference"
     assert payload["evidence"][0]["source"] == "consult_world"
     assert payload["objections"] == ["也可能只是上游配额抖动"]
+    assert payload["uncovered_steps"] == ["未核实网关配置"]
 
 
 def test_build_analysis_checkpoint_rejects_empty_and_bad_kind() -> None:
@@ -43,12 +46,55 @@ def test_build_analysis_checkpoint_rejects_empty_and_bad_kind() -> None:
         assert "kind" in str(exc)
 
 
-def test_submit_analysis_checkpoint_tool_returns_json() -> None:
-    raw = submit_analysis_checkpoint.invoke({
-        "conclusion": "先验证重试回路",
-        "claims": [{"text": "重试放大了排队", "kind": "inference"}],
-    })
-    payload = json.loads(raw)
-    assert payload["ok"] is True
-    assert payload["conclusion"] == "先验证重试回路"
-    assert {tool.name for tool in ANALYSIS_TOOLS} == {"submit_analysis_checkpoint"}
+def test_analysis_outline_and_step_progress() -> None:
+    AnalysisOutlineStore.reset()
+    tools = {tool.name: tool for tool in build_analysis_tools("conv-outline")}
+    created = json.loads(tools["submit_analysis_outline"].invoke({
+        "method": "systems_thinking",
+        "title": "重试延迟",
+        "steps": [
+            {"id": "s1", "title": "界定系统", "purpose": "边界和变量"},
+            {"id": "s2", "title": "对打假设", "purpose": "竞争性解释"},
+            {"id": "s3", "title": "检查反馈", "purpose": "延迟与放大"},
+        ],
+    }))
+    assert created["ok"] is True
+    assert created["total"] == 3
+    assert created["completed"] == 0
+
+    marked = json.loads(tools["mark_analysis_step"].invoke({
+        "outline_id": created["outline_id"],
+        "step_id": "s1",
+        "summary": "系统是客户端重试与下游队列",
+    }))
+    assert marked["completed"] == 1
+    assert marked["steps"][0]["status"] == "completed"
+
+    checkpoint = json.loads(tools["submit_analysis_checkpoint"].invoke({
+        "conclusion": "重试放大了排队",
+        "claims": [{"text": "重试叠加", "kind": "inference"}],
+        "outline_id": created["outline_id"],
+        "uncovered_steps": ["s3 尚未取证"],
+    }))
+    assert checkpoint["ok"] is True
+    assert checkpoint["outline"]["completed"] == 1
+
+
+def test_analysis_outline_rejects_one_step() -> None:
+    try:
+        build_analysis_outline(
+            method="systems_thinking",
+            title="太短",
+            steps=[{"title": "只有一步"}],
+        )
+        raise AssertionError("one step should fail")
+    except ValueError as exc:
+        assert "2" in str(exc)
+
+
+def test_catalog_analysis_tools_include_outline() -> None:
+    assert {tool.name for tool in ANALYSIS_TOOLS} == {
+        "submit_analysis_outline",
+        "mark_analysis_step",
+        "submit_analysis_checkpoint",
+    }

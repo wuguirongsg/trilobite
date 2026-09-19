@@ -135,6 +135,10 @@ def review_task_completion(
         if record.get("name") in _ANALYSIS_CHECKPOINT_TOOLS
     ]
     if _DEEP_ANALYSIS_GOAL.search(goal):
+        if "submit_analysis_outline" not in tool_set and not any(
+            record.get("name") == "run_deep_analysis" for record in normalized_records
+        ):
+            issues.append("用户明确要求深度分析，但尚未提交分析大纲")
         if not deep_records:
             issues.append("用户明确要求深度分析，但尚未提交分析检查点")
         elif any(

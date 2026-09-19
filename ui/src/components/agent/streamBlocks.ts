@@ -1,5 +1,14 @@
 import type { PlanRun } from "../../lib/agentPlans";
-import type { AnalysisCheckpoint, AnalysisClaimKind, Message, StreamBlock, ToolCall, ToolDisplay } from "./types";
+import type {
+  AnalysisCheckpoint,
+  AnalysisClaimKind,
+  AnalysisOutline,
+  AnalysisStepStatus,
+  Message,
+  StreamBlock,
+  ToolCall,
+  ToolDisplay,
+} from "./types";
 
 export const PLAN_LIFECYCLE_TOOLS: ReadonlySet<string> = new Set([
   "create_plan",
@@ -10,6 +19,11 @@ export const PLAN_LIFECYCLE_TOOLS: ReadonlySet<string> = new Set([
 ]);
 
 export const ANALYSIS_CHECKPOINT_TOOL = "submit_analysis_checkpoint";
+
+export const ANALYSIS_OUTLINE_TOOLS: ReadonlySet<string> = new Set([
+  "submit_analysis_outline",
+  "mark_analysis_step",
+]);
 
 export function parsePlanId(output: string): string | null {
   try {
@@ -39,6 +53,9 @@ export function parseAnalysisCheckpoint(output: string): AnalysisCheckpoint | nu
       evidence?: unknown;
       objections?: unknown;
       unresolved_questions?: unknown;
+      outline_id?: unknown;
+      step_id?: unknown;
+      uncovered_steps?: unknown;
     };
     if (parsed.ok === false) return null;
     if (typeof parsed.checkpoint_id !== "string" || !parsed.checkpoint_id) return null;
@@ -71,11 +88,61 @@ export function parseAnalysisCheckpoint(output: string): AnalysisCheckpoint | nu
     return {
       checkpointId: parsed.checkpoint_id,
       method: typeof parsed.method === "string" ? parsed.method : null,
+      outlineId: typeof parsed.outline_id === "string" ? parsed.outline_id : null,
+      stepId: typeof parsed.step_id === "string" ? parsed.step_id : null,
       conclusion: typeof parsed.conclusion === "string" ? parsed.conclusion : "",
       claims,
       evidence,
       objections: asStringList(parsed.objections),
       unresolvedQuestions: asStringList(parsed.unresolved_questions),
+      uncoveredSteps: asStringList(parsed.uncovered_steps),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function asStepStatus(value: unknown): AnalysisStepStatus {
+  return value === "active" || value === "completed" || value === "skipped" ? value : "pending";
+}
+
+export function parseAnalysisOutline(output: string): AnalysisOutline | null {
+  try {
+    const parsed = JSON.parse(output) as {
+      ok?: unknown;
+      outline_id?: unknown;
+      method?: unknown;
+      title?: unknown;
+      steps?: unknown;
+      completed?: unknown;
+      total?: unknown;
+    };
+    if (parsed.ok === false) return null;
+    if (typeof parsed.outline_id !== "string" || !parsed.outline_id) return null;
+    if (typeof parsed.method !== "string" || typeof parsed.title !== "string") return null;
+    const steps = Array.isArray(parsed.steps)
+      ? parsed.steps.flatMap((item) => {
+          if (!item || typeof item !== "object") return [];
+          const id = String((item as { id?: unknown }).id ?? "").trim();
+          const title = String((item as { title?: unknown }).title ?? "").trim();
+          if (!id || !title) return [];
+          return [{
+            id,
+            title,
+            purpose: String((item as { purpose?: unknown }).purpose ?? "").trim() || undefined,
+            status: asStepStatus((item as { status?: unknown }).status),
+            summary: String((item as { summary?: unknown }).summary ?? "").trim() || undefined,
+          }];
+        })
+      : [];
+    if (steps.length < 2) return null;
+    return {
+      outlineId: parsed.outline_id,
+      method: parsed.method,
+      title: parsed.title,
+      steps,
+      completed: typeof parsed.completed === "number" ? parsed.completed : steps.filter((s) => s.status === "completed").length,
+      total: typeof parsed.total === "number" ? parsed.total : steps.length,
     };
   } catch {
     return null;
@@ -171,11 +238,26 @@ export function appendAnalysisSnapshot(
   return next;
 }
 
+export function appendAnalysisOutlineSnapshot(
+  blocks: StreamBlock[] | undefined,
+  snapshot: AnalysisOutline,
+): StreamBlock[] {
+  const next = cloneBlocks(blocks);
+  next.push({
+    type: "analysis_outline",
+    snapshot: structuredClone(snapshot),
+  });
+  return next;
+}
+
 export function shouldRenderToolBlock(blocks: StreamBlock[], index: number): boolean {
   const block = blocks[index];
   if (block?.type !== "tool") return false;
   if (PLAN_LIFECYCLE_TOOLS.has(block.tool.name)) {
     return blocks[index + 1]?.type !== "plan";
+  }
+  if (ANALYSIS_OUTLINE_TOOLS.has(block.tool.name)) {
+    return blocks[index + 1]?.type !== "analysis_outline";
   }
   if (block.tool.name === ANALYSIS_CHECKPOINT_TOOL) {
     return blocks[index + 1]?.type !== "analysis";

@@ -23,6 +23,8 @@ import { applyDeepAnalysisEvent } from "./deepAnalysis";
 import { newMessageId } from "./messageIdentity";
 import {
   ANALYSIS_CHECKPOINT_TOOL,
+  ANALYSIS_OUTLINE_TOOLS,
+  appendAnalysisOutlineSnapshot,
   appendAnalysisSnapshot,
   appendPlanSnapshot,
   applyReflection,
@@ -31,6 +33,7 @@ import {
   applyToolEnd,
   applyToolStart,
   parseAnalysisCheckpoint,
+  parseAnalysisOutline,
   parsePlanId,
   patchMessageBlocks,
   PLAN_LIFECYCLE_TOOLS,
@@ -362,6 +365,14 @@ async function applyRunEvent(
           );
         } catch {
         }
+      }
+    }
+    if (ANALYSIS_OUTLINE_TOOLS.has(toolName) && toolOutput) {
+      const outline = parseAnalysisOutline(toolOutput);
+      if (outline) {
+        patchTarget(conversationId, targetMessageId, (last) =>
+          patchMessageBlocks(last, appendAnalysisOutlineSnapshot(last.blocks, outline)),
+        );
       }
     }
     if (toolName === ANALYSIS_CHECKPOINT_TOOL && toolOutput) {

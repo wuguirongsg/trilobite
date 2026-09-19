@@ -59,6 +59,8 @@ def test_deep_analysis_is_full_chat_only() -> None:
     tiny_names = {tool.name for tool in research_agent._build_tiny_tools()}
 
     assert "submit_analysis_checkpoint" in full_names
+    assert "submit_analysis_outline" in full_names
+    assert "mark_analysis_step" in full_names
     assert "run_deep_analysis" not in full_names
     assert "submit_analysis_checkpoint" not in light_names
     assert "submit_analysis_checkpoint" not in tiny_names

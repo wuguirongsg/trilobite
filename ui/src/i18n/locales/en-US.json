@@ -431,6 +431,8 @@
         "search_europe_pmc": "Searching Europe PMC",
         "get_world_bank_indicator": "Fetching a World Bank indicator",
         "create_plan": "Creating a plan",
+        "submit_analysis_outline": "Submitting an analysis outline",
+        "mark_analysis_step": "Completing an analysis step",
         "submit_analysis_checkpoint": "Submitting an analysis checkpoint",
         "update_plan": "Updating the plan",
         "start_plan": "Starting the plan",

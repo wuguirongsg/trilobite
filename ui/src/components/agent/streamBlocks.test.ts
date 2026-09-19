@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import type { PlanRun } from "../../lib/agentPlans";
 import {
   ANALYSIS_CHECKPOINT_TOOL,
+  ANALYSIS_OUTLINE_TOOLS,
   PLAN_LIFECYCLE_TOOLS,
+  appendAnalysisOutlineSnapshot,
   appendAnalysisSnapshot,
   appendPlanSnapshot,
   applyReflection,
@@ -11,6 +13,7 @@ import {
   applyToolEnd,
   applyToolStart,
   parseAnalysisCheckpoint,
+  parseAnalysisOutline,
   parsePlanId,
   patchMessageBlocks,
   shouldRenderToolBlock,
@@ -164,6 +167,31 @@ describe("streamBlocks", () => {
     blocks = appendAnalysisSnapshot(blocks, parsed);
     expect(shouldRenderToolBlock(blocks, 0)).toBe(false);
     expect(blocks[1]).toMatchObject({ type: "analysis", snapshot: { checkpointId: "ck-1" } });
+  });
+
+  it("parses analysis outlines and hides outline tools after a snapshot", () => {
+    const output = JSON.stringify({
+      ok: true,
+      outline_id: "ol-1",
+      method: "systems_thinking",
+      title: "重试延迟",
+      completed: 0,
+      total: 2,
+      steps: [
+        { id: "s1", title: "界定系统", purpose: "边界", status: "pending" },
+        { id: "s2", title: "对打假设", purpose: "解释", status: "pending" },
+      ],
+    });
+    expect(parseAnalysisOutline(output)?.outlineId).toBe("ol-1");
+    expect(ANALYSIS_OUTLINE_TOOLS.has("mark_analysis_step")).toBe(true);
+
+    let blocks = applyToolStart(undefined, { name: "submit_analysis_outline", input: {}, status: "running" });
+    blocks = applyToolEnd(blocks, "submit_analysis_outline", output);
+    const parsed = parseAnalysisOutline(output);
+    if (!parsed) throw new Error("expected outline");
+    blocks = appendAnalysisOutlineSnapshot(blocks, parsed);
+    expect(shouldRenderToolBlock(blocks, 0)).toBe(false);
+    expect(blocks[1]).toMatchObject({ type: "analysis_outline", snapshot: { outlineId: "ol-1" } });
   });
 
   it("keeps two plan snapshots independent", () => {

@@ -113,6 +113,8 @@ export const TOOL_ICONS: Record<string, React.ElementType> = {
   get_world_bank_indicator: TrendingUp,
   // 计划
   create_plan: ListTodo,
+  submit_analysis_outline: BrainCircuit,
+  mark_analysis_step: CheckCircle2,
   submit_analysis_checkpoint: BrainCircuit,
   update_plan: ListChecks,
   start_plan: PlayCircle,
@@ -196,6 +198,8 @@ export const TOOL_ACTION_KEYS: Record<string, I18nKey> = {
   get_world_bank_indicator: "agent.tools.actions.get_world_bank_indicator",
   // 计划
   create_plan: "agent.tools.actions.create_plan",
+  submit_analysis_outline: "agent.tools.actions.submit_analysis_outline",
+  mark_analysis_step: "agent.tools.actions.mark_analysis_step",
   submit_analysis_checkpoint: "agent.tools.actions.submit_analysis_checkpoint",
   update_plan: "agent.tools.actions.update_plan",
   start_plan: "agent.tools.actions.start_plan",

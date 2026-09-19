@@ -221,6 +221,7 @@ def test_capability_guidance_routes_only_bound_capabilities():
             "correlation_matrix",
             "python_repl",
             "create_plan",
+            "submit_analysis_outline",
             "submit_analysis_checkpoint",
             "load_skill",
             "load_tool_pack",
@@ -267,7 +268,7 @@ def test_capability_guidance_does_not_advertise_unbound_tools():
     assert "应用内导航" not in guidance
     assert "数据与科学分析" not in guidance
     assert "create_plan" not in guidance
-    assert "submit_analysis_checkpoint" not in guidance
+    assert "submit_analysis_outline" not in guidance
     assert "load_skill" not in guidance
     assert "load_tool_pack" not in guidance
 

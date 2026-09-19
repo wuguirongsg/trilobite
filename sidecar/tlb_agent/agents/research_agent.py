@@ -66,7 +66,8 @@ from tlb_agent.skills_loader import (
     load_skill_prompt,
     smart_load_skills,
 )
-from tlb_agent.analysis.checkpoint import ANALYSIS_TOOLS
+from tlb_agent.analysis.checkpoint import build_analysis_tools
+from tlb_agent.analysis.outline import format_analysis_outline_block
 from tlb_agent.plans.plan_tools import (
     PLAN_TOOLS,
     build_conversation_plan_tools,
@@ -128,7 +129,7 @@ _FULL_TIER_POLICY = """\
 - 查找具体路径时优先 list_dir 或 search_files，不用语义检索替代明确路径查找。研究检索可以逐步细化，但每次调用都应验证新的问题或补足证据缺口。
 - 新建文件使用 write_file；局部修改优先 edit_file（默认 mode=str_replace，配 old_str/new_str；其余 mode=insert/append/replace）。修改前先读取相关内容，长文件按行分段读取和定位（offset 为 1 基行号）。**禁止用 shell（sed -i / heredoc / cat > / tee）修改工作区文件**；shell_exec 只用于运行命令。仅当编辑工具无法表达时才用 shell 并说明原因；数据根等 vault 之外路径的写入本就必须走 shell，这是预期行为。
 - 目标清楚且确实需要跨多个步骤、跨时间推进时，可调用 create_plan 创建 3–8 个有产出的步骤。创建后必须停止，等待用户确认；同一轮禁止 start_plan 或 mark_step_complete。用户批准后再 start_plan，按步骤使用工具，每步 mark_step_complete。修改计划用 update_plan：只改不批则再次等待；边改边批可紧接着 start_plan。取消用 cancel_plan。已是 running 的计划直接继续，不必再批准。步骤的真实产出用 write_file 或 edit_file，不要声称保存为笔记。简单任务直接完成，已有计划先 list_conversation_plans 再推进。若已注入【当前对话计划】，必须原样使用其中的完整 plan_id，禁止截断。
-- 原因不清、多因素相互作用或存在竞争性解释时，在本对话里分析：区分事实、推断、假设和未知项，取证后用 submit_analysis_checkpoint 记录主张、证据、反例和未决问题。不要另起独立分析运行，也不要把分析方法拆成计划步骤。用户可随时改方向。简单事实和直接操作不必检查点。
+- 原因不清、多因素相互作用或存在竞争性解释时，先 submit_analysis_outline 写出所用思维模型和 2～6 个分析步骤，再按步骤在本对话取证，每步 mark_analysis_step，最后 submit_analysis_checkpoint。不要另起独立分析运行，也不要把分析方法拆成 create_plan。用户可改大纲或跳过步骤。简单事实和直接操作不必大纲。
 - 系统会按请求注入已加载技能、技能目录、工具包与插件指引。命中未加载的专门能力时先 load_skill 或 load_tool_pack；具体方法以注入的指引和当前绑定工具 schema 为准。
 """
 
@@ -573,9 +574,9 @@ def _build_capability_guidance(tools: list) -> str:
         lines.append(
             "- **多步骤规划**：目标清楚且需要多个有依赖的产出时使用 create_plan；创建后等待用户确认，同一轮不要 start_plan。用户批准后 start_plan，产物用 write_file/edit_file。已有 running 计划直接继续。"
         )
-    if "submit_analysis_checkpoint" in names:
+    if "submit_analysis_outline" in names:
         lines.append(
-            "- **深度分析**：原因不清、多因素相互作用或存在竞争性解释时，在本对话取证并用 submit_analysis_checkpoint 记录检查点；不要调用 run_deep_analysis，也不要把分析方法拆成 create_plan。简单事实和直接操作不调用。"
+            "- **深度分析**：先 submit_analysis_outline 标明思维模型和步骤，再按步取证并用 mark_analysis_step 留下该步结论，最后 submit_analysis_checkpoint。不要调用 run_deep_analysis，也不要把分析方法拆成 create_plan。简单事实和直接操作不调用。"
         )
     if "load_skill" in names:
         lines.append(
@@ -1009,7 +1010,7 @@ def _build_full_parent_tools(
         + pack_tools
         + get_optional_tools(allowlist)
         + plan_tools
-        + ANALYSIS_TOOLS
+        + build_analysis_tools(conversation_id)
     )
     from tlb_agent.rag.zim_library import ZimLibrary
     from tlb_agent.tools.knowledge_base import ZIM_TOOLS
@@ -2272,6 +2273,9 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
         plans_block = format_conversation_plans_block(req.session_id or "")
         if plans_block:
             system_prompt = system_prompt + "\n\n" + plans_block
+        outline_block = format_analysis_outline_block(req.session_id or "")
+        if outline_block:
+            system_prompt = system_prompt + "\n\n" + outline_block
         if is_project_bound and vault_path:
             session_id = req.session_id
             try:

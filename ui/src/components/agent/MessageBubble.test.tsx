@@ -376,6 +376,7 @@ describe("MessageBubble timeline", () => {
                 evidence: [],
                 objections: [],
                 unresolvedQuestions: [],
+                uncoveredSteps: [],
               },
             },
             { type: "text", text: "结论在正文" },
@@ -388,6 +389,46 @@ describe("MessageBubble timeline", () => {
     expect(html).toContain("系统思考");
     expect(html).toContain("事实");
     expect(html).not.toContain("submit_analysis_checkpoint");
+  });
+
+  it("renders analysis outline steps and hides the outline tool chip", () => {
+    const html = renderToStaticMarkup(
+      <MessageBubble
+        msg={{
+          role: "assistant",
+          content: "",
+          blocks: [
+            {
+              type: "tool",
+              tool: {
+                name: "submit_analysis_outline",
+                input: {},
+                output: '{"ok":true,"outline_id":"ol-1"}',
+                status: "done",
+              },
+            },
+            {
+              type: "analysis_outline",
+              snapshot: {
+                outlineId: "ol-1",
+                method: "systems_thinking",
+                title: "重试延迟",
+                completed: 1,
+                total: 2,
+                steps: [
+                  { id: "s1", title: "界定系统", status: "completed", summary: "客户端重试与队列" },
+                  { id: "s2", title: "对打假设", status: "pending", purpose: "竞争性解释" },
+                ],
+              },
+            },
+          ],
+        }}
+      />,
+    );
+    expect(html).toContain("分析大纲");
+    expect(html).toContain("界定系统");
+    expect(html).toContain("对打假设");
+    expect(html).not.toContain("submit_analysis_outline");
   });
 
   it("freezes earlier plan snapshots when a later snapshot is complete", () => {

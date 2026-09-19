@@ -86,20 +86,43 @@ export interface AnalysisEvidence {
   source?: string;
 }
 
+export type AnalysisStepStatus = "pending" | "active" | "completed" | "skipped";
+
+export interface AnalysisOutlineStep {
+  id: string;
+  title: string;
+  purpose?: string;
+  status: AnalysisStepStatus;
+  summary?: string;
+}
+
+export interface AnalysisOutline {
+  outlineId: string;
+  method: string;
+  title: string;
+  steps: AnalysisOutlineStep[];
+  completed: number;
+  total: number;
+}
+
 export interface AnalysisCheckpoint {
   checkpointId: string;
   method?: string | null;
+  outlineId?: string | null;
+  stepId?: string | null;
   conclusion?: string;
   claims: AnalysisClaim[];
   evidence: AnalysisEvidence[];
   objections: string[];
   unresolvedQuestions: string[];
+  uncoveredSteps: string[];
 }
 
 export type StreamBlock =
   | { type: "thought"; text: string }
   | { type: "tool"; tool: ToolCall }
   | { type: "plan"; planId: string; snapshot: import("../../lib/agentPlans").PlanRun }
+  | { type: "analysis_outline"; snapshot: AnalysisOutline }
   | { type: "analysis"; snapshot: AnalysisCheckpoint }
   | { type: "text"; text: string }
   | { type: "reflection"; text: string; kind?: string };

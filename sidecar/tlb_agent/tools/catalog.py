@@ -6,7 +6,7 @@ from typing import Any
 
 from langchain_core.tools import BaseTool
 
-from tlb_agent.analysis.checkpoint import ANALYSIS_TOOLS
+from tlb_agent.analysis.checkpoint import build_analysis_tools
 from tlb_agent.plans.plan_tools import PLAN_TOOLS, build_conversation_plan_tools
 from tlb_agent.tools.knowledge_base import ZIM_TOOLS
 from tlb_agent.tools.logic import LOGIC_TOOLS
@@ -108,7 +108,7 @@ def build_tools_catalog() -> dict[str, Any]:
     ]
     auth_tools = [t for t in ALWAYS_ON_EXTRA if t.name in AUTH_REQUIRED_TOOLS]
     plan_tools = list(PLAN_TOOLS) + build_conversation_plan_tools("__catalog__")
-    core_tools = _base_meta_tools() + always_on + plan_tools + list(ANALYSIS_TOOLS)
+    core_tools = _base_meta_tools() + always_on + plan_tools + build_analysis_tools("__catalog__")
 
     seen_core: set[str] = set()
     core_entries: list[dict[str, Any]] = []

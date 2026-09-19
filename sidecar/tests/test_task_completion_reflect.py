@@ -183,12 +183,13 @@ def test_explicit_deep_analysis_requires_checkpoint() -> None:
         enabled=True,
     )
     assert result["ok"] is False
+    assert "尚未提交分析大纲" in result["summary"]
     assert "尚未提交分析检查点" in result["summary"]
 
     passed = review_task_completion(
         user_goal="请对这个问题做深度分析",
         draft_answer="检查点已记录当前判断。",
-        tool_names=["web_search", "submit_analysis_checkpoint"],
+        tool_names=["web_search", "submit_analysis_outline", "submit_analysis_checkpoint"],
         enabled=True,
     )
     assert passed["ok"] is True

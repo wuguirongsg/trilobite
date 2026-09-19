@@ -8,7 +8,7 @@ import { ensureProjectBoundConversation } from "../../lib/projectConversation";
 import { api } from "../../lib/tauri";
 import { AttachmentChip } from "./AttachmentChip";
 import { MarkdownContent } from "./MarkdownContent";
-import { AnalysisChecklist } from "./AnalysisCard";
+import { AnalysisChecklist, AnalysisOutlineCard } from "./AnalysisCard";
 import { PlanCard, PlanChecklist } from "./PlanCard";
 import { ToolCallBlock, ToolCallGroup } from "./ToolCallBlock";
 import { DeepAnalysisCard } from "./DeepAnalysisCard";
@@ -364,6 +364,10 @@ function renderTimelineBlocks(
     }
     if (block.type === "plan") {
       nodes.push(<PlanChecklist key={key} plan={block.snapshot} />);
+      continue;
+    }
+    if (block.type === "analysis_outline") {
+      nodes.push(<AnalysisOutlineCard key={key} snapshot={block.snapshot} />);
       continue;
     }
     if (block.type === "analysis") {
