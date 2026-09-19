@@ -1008,6 +1008,11 @@ def _build_full_parent_tools(
     if ZimLibrary.get().list_books():
         tools = tools + ZIM_TOOLS
 
+    # 历史会话情景记忆（REQ-CONV-MEMORY B4）：两阶段受控检索工具。
+    from tlb_agent.tools.conversation_memory import build_conversation_memory_tools
+
+    tools = tools + build_conversation_memory_tools(conversation_id)
+
     if settings.tlb_science_enabled:
         try:
             from tlb_agent.tools.science import SCIENCE_TOOLS

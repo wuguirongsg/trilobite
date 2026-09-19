@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 import os
+import threading
 import traceback
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -163,6 +164,51 @@ async def _index_note_in_background(req: IndexNoteRequest) -> int:
 # only the latest revision and run one embedding batch at a time so ONNX/FastEmbed
 # cannot build overlapping high-memory batches.
 _note_index_scheduler = NoteIndexScheduler(_index_note_in_background)
+
+
+# ── 历史会话情景记忆索引（REQ-CONV-MEMORY B3） ───────────────────────────────
+#
+# 会话结束后增量同步 conversations-v1 投影。与笔记索引一样，embedding 是 CPU
+# 密集操作，放到独立线程；同一时刻只允许一个同步任务，避免对话密集时叠加占用。
+
+_conv_index_sync_lock = threading.Lock()
+_conv_index_sync_running = False
+
+
+def _run_conversation_index_sync() -> None:
+    global _conv_index_sync_running
+    try:
+        from tlb_agent.rag.conversation_index import ConversationSemanticIndex
+
+        result = ConversationSemanticIndex.get().sync()
+        if result.get("indexed") or result.get("deleted"):
+            logger.info("conversation index synced: %s", result)
+    except Exception:
+        # 索引失败不得影响会话本身；原始会话才是权威源，可事后 rebuild。
+        logger.exception("conversation episodic-memory sync failed")
+    finally:
+        with _conv_index_sync_lock:
+            _conv_index_sync_running = False
+
+
+def _schedule_conversation_index_sync() -> None:
+    """回合结束后触发一次后台增量同步（已有任务在跑则跳过，下次收尾再补）。"""
+    global _conv_index_sync_running
+    with _conv_index_sync_lock:
+        if _conv_index_sync_running:
+            return
+        _conv_index_sync_running = True
+    try:
+        thread = threading.Thread(
+            target=_run_conversation_index_sync,
+            name="conversation-index-sync",
+            daemon=True,
+        )
+        thread.start()
+    except Exception:
+        with _conv_index_sync_lock:
+            _conv_index_sync_running = False
+        logger.exception("failed to start conversation index sync thread")
 
 
 # ── 基础 ──────────────────────────────────────────────────────────────────────
@@ -476,6 +522,9 @@ def _run_event_stream(run_id: str, after_seq: int = 0):
                     return
         finally:
             supervisor.unsubscribe(run_id, queue)
+            # REQ-CONV-MEMORY B3：回合结束后把最新会话增量同步进情景记忆索引。
+            # 后台线程执行（embedding 是 CPU 密集），失败不影响本轮结果。
+            _schedule_conversation_index_sync()
 
     return generate()
 
