@@ -246,6 +246,8 @@ export interface Message {
   role: "user" | "assistant" | "plan";
   messageId?: string;
   turnId?: string;
+  /** 说话者身份：单用户/单 Agent 阶段由 role 推导，为多用户/多 Agent 预留。 */
+  actorId?: string;
   runId?: string;
   content: string;
   thought?: string;

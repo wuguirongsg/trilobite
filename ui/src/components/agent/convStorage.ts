@@ -142,7 +142,7 @@ export function convContentUnchanged(id: string, messages: Message[]): boolean {
 export async function loadConvMessages(id: string): Promise<Message[]> {
   try {
     const raw = await invoke<string>("load_conv", { id });
-    const messages = ensureMessageIdentity(JSON.parse(raw) as Message[]);
+    const messages = ensureMessageIdentity(JSON.parse(raw) as Message[], id);
     rememberConvContent(id, messages);
     return messages;
   } catch {
