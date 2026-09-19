@@ -32,6 +32,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-09-19] [用户·伙伴定位重对齐/DESIGN] **伙伴智能体统一可执行设计待 PLAN**：伙伴定位为跨时间的目标管理者与推进者（理解用户、持续感知、主动发现、排优先级、委派、验收、继续/转向/等待），Research Agent 定位为受结构化 `DelegationTask` 驱动的研究与执行智能体。现有 discovery 从“问题卡片”升级为带目标/状态/证据/成果/下一步/唤醒条件的 Workstream；取证后必须再综合，同名问题的新证据更新 revision，伙伴在已有授权与低风险范围内无需用户说“继续”。SNN 保留为可选候选选择器而非伙伴本身；监督器、凭据、代际/回退、评测基线和不可逆授权边界不变。统一设计：`docs/design/2026-09-19-companion-agent-executable-design.md`；建议下一次 PLAN 按 contracts → context/store → shared AgentLoopKernel → ResearchExecutor → manager/outcome loop → workbench → optional SNN 拆分，当前未修改 `features.json`。
+
 - [2026-09-18] [VERIFY·用户截图] **未绑定对话的“按文件名阅读项目文档”未进入项目选择/绑定流程，反而调用已收起的 workspace 工具**。截图中用户只给出 `2026-09-10-human-centered-intent-reasoning.md` 并要求分析；会话保持“未附加项目”（正确），但模型仍按旧的通用工作区策略调用 `search_files` / `list_dir`，运行时返回“未知工具”。根因：未绑定策略只覆盖修改/开发等写入意图，且与更早的 full-tier “明确文件名→查工作区”提示词冲突；目录摘要也不能以文件名消歧项目。修复应让未绑定态优先规则覆盖通用工作区规则：文件名/项目文档读取请求在未点名项目时说明边界并展示/请求选择项目；已点名或目录可唯一匹配时先发绑定确认，确认后的下一轮才读取。补充行为验收：无可消歧项目时绝不调用 workspace 工具。
 
 - [2026-09-17] [VERIFY] **自我迭代期间同一工具调用被 UI 重复显示**：运行 `63e84f7b-c681-41eb-a1df-adc76256640b` 的账本中，截图对应的后台 `npx vite build` 仅有一条 `tool_start`（seq=405），但 sidecar 访问日志显示该 run 在原始 `/chat` 流之外又出现两次 `events?after_seq=0` 订阅（22:06:05、22:06:12），最终形成三个消费者；同期 UI 日志明确记录 `MessageBubble` Fast Refresh invalidate 与两轮 `AgentPanel` hot update。现有 `feat-opt-chat-run-no-duplication` 修复只在单个 `chatRunClient` 模块实例内维护 `activeRuns`、`restoreInFlight`、`lastSeq`，HMR 生成新模块实例后这些保护状态互不共享；旧消费者也未被 abort，且重连 `fetch` 未绑定保存的 `AbortController.signal`。因此三个消费者会各自接受同一个 seq 并向共享消息追加三次。需将 run 消费者所有权/lastSeq 提升到 HMR 稳定的单例状态（或 HMR dispose 主动 abort），重连从已提交 seq 增量续传，并补跨模块重载的真实 HMR 回归测试；关联 `feat-opt-context-verify`。

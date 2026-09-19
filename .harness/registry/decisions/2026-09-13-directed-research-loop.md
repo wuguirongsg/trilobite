@@ -1,9 +1,11 @@
 # 面向用户主题的 SNN 主动研究闭环
 
 - 日期：2026-09-13
-- 状态：Proposed / planned；本次仅代码核对与设计，不代表已实现或已排期。
+- 状态：Superseded as current design / 已于 2026-09-19 合并进统一设计；本次仅代码核对与设计，不代表已实现或已排期。
 - 来源：用户反馈当前探索止于提问，建议 INVESTIGATE 调用 research_agent，结果再次进入候选池，由 SNN 决定是否继续。
 - 关联：`docs/design/2026-09-12-organism-core-v1.md`；当前 Sprint 的 MVP 修订继续有效。
+
+> 当前基线：`docs/design/2026-09-19-companion-agent-executable-design.md`。本文保留研究闭环问题诊断与接口提案的历史依据。
 
 ## 判断
 

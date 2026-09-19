@@ -1,6 +1,8 @@
 # Trilobite：以用户理解为核心的伙伴能力增量设计
 
-日期：2026-09-14。状态：**Proposed / planned，待用户评审**。本次为 DESIGN，未实施运行代码，未修改 Sprint 或 features.json。
+日期：2026-09-14。状态：**Superseded as current design / 保留为历史输入**。本次为 DESIGN，未实施运行代码，未修改 Sprint 或 features.json。
+
+> 2026-09-19：本文已与伙伴/Research Agent 边界、主动研究闭环及 RSI 建议统一收敛到 `docs/design/2026-09-19-companion-agent-executable-design.md`。后续 PLAN 以新文档为设计基线；本文保留用户上下文方案的历史依据。
 
 核对范围：`/Users/wuguirong/sourceCode/trilobite`，分支 `feat-organism-core-v1`，提交 `07e1646f4bde2035064311be0afe3905e1aa1c42`。依据知识图谱、关键源码与 Harness 状态；未运行应用或执行行为评测。文中的代码位置基于该提交。
 

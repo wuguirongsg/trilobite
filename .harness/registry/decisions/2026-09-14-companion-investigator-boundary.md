@@ -1,9 +1,11 @@
 # 伙伴型智能体与 INVESTIGATE 的职责边界
 
 - 日期：2026-09-14
-- 状态：Proposed，待用户确认后合并修订主设计
+- 状态：Superseded as current design / 已于 2026-09-19 合并进统一设计
 - 关联：`2026-09-14-user-companion-context.md`、`2026-09-13-directed-research-loop.md`
 - 本次范围：设计评审；未改运行代码、Sprint 或 features.json
+
+> 当前基线：`docs/design/2026-09-19-companion-agent-executable-design.md`。本文保留职责边界裁决的历史依据。
 
 ## 判断
 

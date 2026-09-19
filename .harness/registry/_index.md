@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-19 22:20] DECISION 伙伴智能体统一为“管理控制面 + Research 执行面”：Concern/Workstream 持续状态驱动感知、委派、证据回流与自主再决策；discovery 从问题卡升级为推进卡，SNN 为可选选择器而非伙伴本身；形成详细切片、契约、权限和验收基线，待 PLAN → decisions/2026-09-19-companion-agent-executable-design.md
+
 [2026-09-18 17:31] FIX 未绑定会话遇到项目文件名/项目操作时，在模型调用前确定性查询安全项目摘要并显示选择卡；选前直接结束本轮，杜绝 `search_files` / `list_dir` 幻觉调用。Sidecar 34、前端 29 测试及 UI build 通过
 
 [2026-09-18 17:25] VERIFY 确认未绑定会话给出文件名时，模型仍受旧 full-tier 工作区提示词驱动调用已收起的 `search_files` / `list_dir`；这不是自动加载失败或用户误用，而是未绑定项目选择流程缺口，已入 backlog → ../product/backlog.md
