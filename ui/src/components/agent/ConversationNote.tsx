@@ -1,4 +1,4 @@
-import { StickyNote, X } from "lucide-react";
+import { Send, StickyNote, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useT } from "../../i18n";
 import { getConvNoteSync, updateConvNote } from "./convStorage";
@@ -11,7 +11,13 @@ import { getConvNoteSync, updateConvNote } from "./convStorage";
  * - 按 conversation_id 绑定，随会话生命周期增删。
  * - 默认收起为一个 chip（📌 备注 (n)），点击展开可编辑卡片；失焦/ESC 自动保存。
  */
-export function ConversationNote({ conversationId }: { conversationId: string }) {
+export function ConversationNote({
+  conversationId,
+  onContinueWithNote,
+}: {
+  conversationId: string;
+  onContinueWithNote?: (note: string) => void;
+}) {
   const t = useT();
   const [expanded, setExpanded] = useState(false);
   const [text, setText] = useState(() => getConvNoteSync(conversationId));
@@ -105,8 +111,25 @@ export function ConversationNote({ conversationId }: { conversationId: string })
             placeholder={t("agent.note.placeholder")}
             className="w-full resize-none bg-transparent text-xs text-on-surface outline-none placeholder:text-on-surface-variant/40 leading-relaxed"
           />
-          <div className="text-2xs text-on-surface-variant/40 font-mono">
-            {t("agent.note.hint")}
+          <div className="flex items-center justify-between mt-1.5">
+            <span className="text-2xs text-on-surface-variant/40 font-mono">
+              {t("agent.note.hint")}
+            </span>
+            {hasNote && onContinueWithNote && (
+              <button
+                type="button"
+                onClick={() => {
+                  void persist(text);
+                  onContinueWithNote(text.trim());
+                  setExpanded(false);
+                }}
+                className="flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500/20 text-amber-700 text-2xs font-mono font-medium hover:bg-amber-500/30 transition-colors"
+                title={t("agent.note.continue_hint")}
+              >
+                <Send size={10} />
+                {t("agent.note.continue")}
+              </button>
+            )}
           </div>
         </div>
       )}

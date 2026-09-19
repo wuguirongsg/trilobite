@@ -332,7 +332,9 @@
       "label": "会话备注",
       "clear": "清除",
       "placeholder": "记下后续要做什么，防止忘记…",
-      "hint": "仅本地保存 · 不会自动带入对话"
+      "hint": "仅本地保存 · 不会自动带入对话",
+      "continue": "带备注继续",
+      "continue_hint": "把备注作为本轮消息发给 Agent"
     },
     "copy": "复制",
     "copied": "已复制",

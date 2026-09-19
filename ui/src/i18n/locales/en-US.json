@@ -332,7 +332,9 @@
       "label": "Conversation note",
       "clear": "Clear",
       "placeholder": "Jot down what to do next so you don't forget…",
-      "hint": "Saved locally · not auto-added to the conversation"
+      "hint": "Saved locally · not auto-added to the conversation",
+      "continue": "Continue with note",
+      "continue_hint": "Send the note as this turn's message to the Agent"
     },
     "copy": "Copy",
     "copied": "Copied",

@@ -507,8 +507,8 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
     await startNewConversation(t);
   }
 
-  async function handleSend() {
-    const text = input.trim();
+  async function handleSend(overrideText?: string) {
+    const text = (overrideText ?? input).trim();
     if (!text || loading) return;
 
     const requestConvId = convId;
@@ -788,7 +788,12 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                   <ProjectAgentPicker />
                   <ProjectCapabilityHint model={activeLlm?.model} />
                   <QueuedNotice status={activeRunStatus} />
-                  {convId && <ConversationNote conversationId={convId} />}
+                  {convId && (
+                    <ConversationNote
+                      conversationId={convId}
+                      onContinueWithNote={(note) => void handleSend(note)}
+                    />
+                  )}
                   {projectScope && (
                     <div className="mb-2 flex flex-wrap items-center gap-1.5">
                       <span className="max-w-full truncate rounded-full border border-primary/15 bg-primary/5 px-2.5 py-1 text-2xs font-medium text-primary">
@@ -1085,7 +1090,12 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
           <ProjectAgentPicker />
           <ProjectCapabilityHint model={activeLlm?.model} />
           <QueuedNotice status={activeRunStatus} />
-          {convId && <ConversationNote conversationId={convId} />}
+          {convId && (
+            <ConversationNote
+              conversationId={convId}
+              onContinueWithNote={(note) => void handleSend(note)}
+            />
+          )}
           {loadedSkills.length > 0 && (
             <div className="mb-2 flex flex-wrap gap-1.5 items-center">
               <span className="text-2xs font-mono text-on-surface-variant/40">已加载技能</span>
