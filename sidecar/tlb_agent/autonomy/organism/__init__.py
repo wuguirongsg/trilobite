@@ -24,6 +24,13 @@ from .models import (
     ReadoutUpdate,
     TriggerOrigin,
 )
+from .participation import (
+    ParticipationCheck,
+    ParticipationReport,
+    verify_learning_effect,
+    verify_policy,
+    verify_spike_participation,
+)
 from .store import ORGANISM_DB_NAME, OrganismStore, SchemaVersionMismatch
 from .service import (
     DecisionPolicy,
@@ -55,6 +62,8 @@ __all__ = [
     "OrganismLifecycle",
     "OrganismService",
     "OrganismStore",
+    "ParticipationCheck",
+    "ParticipationReport",
     "PolicyChoice",
     "Probe",
     "ProbeExecutor",
@@ -63,4 +72,7 @@ __all__ = [
     "RoundRobinPolicy",
     "SchemaVersionMismatch",
     "TriggerOrigin",
+    "verify_learning_effect",
+    "verify_policy",
+    "verify_spike_participation",
 ]

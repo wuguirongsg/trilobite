@@ -484,6 +484,15 @@ class OrganismStore:
                 ),
             )
 
+    def has_probe(self, episode_id: str) -> bool:
+        """True when a probe result was already persisted for this episode."""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM probes WHERE episode_id=? LIMIT 1",
+                (str(episode_id),),
+            ).fetchone()
+        return row is not None
+
     def list_probes(self, episode_id: str) -> list[Probe]:
         with self._connect() as conn:
             rows = conn.execute(

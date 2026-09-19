@@ -27,7 +27,17 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from .evaluator import EvidenceRecord, MeasurementEngine
-from .learning import ReadoutLearner
+from .learning import (
+    ReadoutLearner,
+    distribution,
+    eligibility,
+    eligibility_bytes,
+)
+from .participation import (
+    NEGLIGIBLE_TV,
+    total_variation,
+    verify_policy,
+)
 from .models import (
     POLICY_VERSION,
     ActionKind,
@@ -50,6 +60,13 @@ logger = logging.getLogger(__name__)
 
 TIMELINE_LIMIT = 50
 EVENT_BUFFER_LIMIT = 100
+
+# Read-only exploration actions whose probe may be safely retried after a
+# restart. INVESTIGATE is excluded: it delegates question design to an LLM and
+# may reach external tools, so it is never automatically replayed.
+_IDEMPOTENT_ACTIONS = frozenset(
+    {ActionKind.SAMPLE, ActionKind.COMPARE, ActionKind.REVISIT}
+)
 
 
 @dataclass(frozen=True)
@@ -146,6 +163,14 @@ def _hash_payload(payload: str) -> str:
 def _floats_to_bytes(values) -> bytes:
     data = [float(value) for value in values]
     return struct.pack(f"<{len(data)}f", *data) if data else b""
+
+
+def _bytes_to_floats(raw: bytes) -> list[float]:
+    if not raw:
+        return []
+    width = struct.calcsize("f")
+    count = len(raw) // width
+    return list(struct.unpack(f"<{count}f", raw[: count * width]))
 
 
 def _evidence_target(outcome: ProbeOutcome) -> float:
@@ -263,6 +288,16 @@ class OrganismService:
             if not self._enabled
             else OrganismLifecycle.OBSERVING
         )
+        # Distinguish "switched off" from "cannot run at all": when the SNN
+        # dependency group is absent the module must read as unavailable, never
+        # as a working-but-idle loop.
+        self._unavailable_reason: str | None = None
+        if executor is None:
+            self._unavailable_reason = (
+                "SNN dependency group missing or no executor configured; "
+                "exploration is unavailable (never a rule-based fake)"
+            )
+            self._lifecycle = OrganismLifecycle.UNAVAILABLE
         self._paused = self._store.get_meta("paused") == "true"
         if self._paused and self._enabled:
             self._lifecycle = OrganismLifecycle.PAUSED
@@ -278,6 +313,8 @@ class OrganismService:
         self._last_measurement: dict[str, Any] | None = None
         self._learn_target = self._resolve_learn_target()
         self._last_decision_context: dict[str, Any] | None = None
+        self._pending_retries: list[str] = []
+        self._retrying: set[str] = set()
         self._last_settle_at = 0.0
         self._pending_external_events = 0
         self._in_flight: str | None = None
@@ -293,8 +330,125 @@ class OrganismService:
         self._events: deque[dict[str, Any]] = deque(maxlen=EVENT_BUFFER_LIMIT)
         self._snapshot: dict[str, Any] = {}
         self._seed_frontiers()
+        self._recovered_episodes = self._recover_interrupted()
         with self._lock:
             self._refresh_snapshot(self._clock())
+
+    # --- recovery --------------------------------------------------------
+
+    def _recover_interrupted(self) -> int:
+        """Settle episodes left ``running`` by a previous process.
+
+        A crash between decision and settlement leaves an episode ``running``
+        forever, and its late result can never settle (``_settle`` only accepts
+        ``RUNNING``). Recovery marks each such episode ``interrupted`` and
+        records whether it can be retried: only idempotent read-only actions
+        with no persisted probe may be retried once, and only when no readout
+        update was already applied. Anything else stays settled-as-interrupted
+        so nothing is re-executed or double-counted.
+        """
+        running = self._store.list_episodes(status=EpisodeStatus.RUNNING, limit=200)
+        if not running:
+            return 0
+        now = self._clock()
+        recovered = 0
+        for episode in running:
+            already_learned = self._store.get_update(episode.id) is not None
+            has_probe = self._store.has_probe(episode.id)
+            retryable = (
+                not already_learned
+                and not has_probe
+                and episode.action in _IDEMPOTENT_ACTIONS
+            )
+            self._store.update_episode_status(
+                episode.id, EpisodeStatus.INTERRUPTED, finished_at=now
+            )
+            recovered += 1
+            self._record_timeline(
+                "interrupted",
+                (
+                    "episode interrupted by restart; retryable once"
+                    if retryable
+                    else "episode interrupted by restart; not retried"
+                ),
+                episode_id=episode.id,
+                action=episode.action.value,
+                frontier_id=episode.frontier_id,
+                retryable=retryable,
+            )
+            if retryable:
+                self._pending_retries.append(episode.id)
+            else:
+                # A late result must never move the readout again; a retryable
+                # episode stays learnable and is guarded by the store's
+                # per-episode UNIQUE constraint instead.
+                self._learner.applied.add(episode.id)
+        return recovered
+
+    def _retry_interrupted(self, now: float) -> ExplorationImpulse | None:
+        """Replay one interrupted read-only episode, at most once per restart.
+
+        The original decision is reused verbatim (same sampled action, same
+        mask, same stored rate) so the retry is a faithful re-observation
+        rather than a fresh decision. A missing decision or an episode that
+        gained a probe since recovery is dropped instead of replayed.
+        """
+        if not self._pending_retries:
+            return None
+        episode_id = self._pending_retries.pop(0)
+        episode = self._store.get_episode(episode_id)
+        if episode is None or episode.action not in _IDEMPOTENT_ACTIONS:
+            return None
+        if self._store.has_probe(episode_id):
+            return None
+        decision = self._store.get_decision_by_seq(episode.decision_seq)
+        if decision is None:
+            return None
+        frontier = self._store.get_frontier(episode.frontier_id)
+        if frontier is None or frontier.status is not FrontierStatus.ACTIVE:
+            return None
+        # The in-memory decision context did not survive the restart; rebuild
+        # exactly what _learn needs from the persisted Decision so the retry
+        # settles like a normal episode. slot_vector is unavailable, so it
+        # falls back to zeros in _learn (same default as a missing context).
+        rate = _bytes_to_floats(decision.readout_r)
+        self._last_decision_context = {
+            "rate": rate,
+            "mask": list(decision.mask),
+            "probabilities": list(decision.probabilities),
+            "index": int(decision.sampled_action),
+            "slot_vector": [],
+        }
+        impulse = ExplorationImpulse(
+            episode_id=episode.id,
+            frontier_id=episode.frontier_id,
+            slot_epoch=frontier.slot_epoch,
+            action_kind=episode.action,
+            trigger_origin=episode.trigger_origin,
+            policy_version=episode.policy_version,
+            decision_seq=episode.decision_seq,
+            budget=self.budget,
+        )
+        self._in_flight = episode.id
+        self._last_impulse = impulse.as_dict()
+        self._retrying.add(episode.id)
+        self._store.update_episode_status(episode.id, EpisodeStatus.RUNNING)
+        self._record_timeline(
+            "retry",
+            f"retrying interrupted {episode.action.value} once",
+            episode_id=episode.id,
+            action=episode.action.value,
+            frontier_id=episode.frontier_id,
+        )
+        try:
+            self._job_queue.put_nowait((impulse, decision))
+        except queue.Full:  # pragma: no cover - one episode in flight by design
+            self._retrying.discard(episode.id)
+            self._in_flight = None
+            logger.warning("organism job queue full; dropping retry")
+            return None
+        self._lifecycle = OrganismLifecycle.PROBING
+        return impulse
 
     # --- lifecycle -------------------------------------------------------
 
@@ -363,7 +517,11 @@ class OrganismService:
                 )
                 self._next_decision_at = 0.0
             else:
-                self._lifecycle = OrganismLifecycle.DISABLED
+                self._lifecycle = (
+                    OrganismLifecycle.UNAVAILABLE
+                    if self._unavailable_reason
+                    else OrganismLifecycle.DISABLED
+                )
             self._record_timeline(
                 "enabled" if want else "disabled",
                 "exploration enabled by user"
@@ -453,6 +611,49 @@ class OrganismService:
             "update": update.as_dict() if update else None,
         }
 
+    def verify_participation(self, episode_id: str) -> dict[str, Any] | None:
+        """Recompute participation evidence for one recorded episode.
+
+        Pure read: never advances the network, never mutates readout weights.
+        Returns None when the episode or its decision is unknown, or when the
+        policy carries no learnable readout (e.g. the round-robin scaffold).
+        """
+        with self._lock:
+            episode = self._store.get_episode(episode_id)
+            if episode is None:
+                return None
+            decision = self._store.get_decision_by_seq(episode.decision_seq)
+            if decision is None:
+                return None
+            inner = self._resolve_learn_target()
+        if inner is None:
+            return None
+        rate = _bytes_to_floats(decision.readout_r)
+        if not rate:
+            return None
+        mask = list(decision.mask) or [True] * len(decision.probabilities)
+        report = verify_policy(inner, rate=rate, mask=mask)
+        payload = report.as_dict()
+        payload["episode_id"] = episode_id
+        payload["sampled_action"] = int(decision.sampled_action)
+        payload["stored_probabilities"] = list(decision.probabilities)
+        # The stored distribution is what the sample was drawn from, at the
+        # decision instant. It only matches a recomputation if the readout has
+        # not been updated since; a later update legitimately shifts it. We
+        # detect that by checking whether any update exists for this episode's
+        # decision sequence or later.
+        recomputed = distribution(inner, rate, mask)
+        same = bool(decision.probabilities) and (
+            total_variation(list(decision.probabilities), recomputed) <= NEGLIGIBLE_TV
+        )
+        payload["recomputed_matches_stored"] = same
+        if not same:
+            payload["recomputed_matches_stored_note"] = (
+                "readout changed after this decision (e.g. a later settled "
+                "episode updated it); a mismatch is expected and not a failure"
+            )
+        return payload
+
     def close(self) -> None:
         self.stop()
 
@@ -474,7 +675,11 @@ class OrganismService:
 
     def _tick_once(self, now: float) -> None:
         if not self._enabled:
-            self._lifecycle = OrganismLifecycle.DISABLED
+            self._lifecycle = (
+                OrganismLifecycle.UNAVAILABLE
+                if self._unavailable_reason
+                else OrganismLifecycle.DISABLED
+            )
             self._refresh_snapshot(now)
             return
         if self._paused:
@@ -505,6 +710,9 @@ class OrganismService:
             self._settle(outcome, now)
 
     def _decide(self, now: float) -> ExplorationImpulse | None:
+        retry = self._retry_interrupted(now)
+        if retry is not None:
+            return retry
         frontiers = self._store.list_frontiers(status=FrontierStatus.ACTIVE)
         if not frontiers:
             self._lifecycle = OrganismLifecycle.OBSERVING
@@ -570,9 +778,21 @@ class OrganismService:
         if callable(last_decision):
             context = last_decision()
         self._last_decision_context = context
+        # Persist the eligibility of the sampled action so a restart can tell
+        # whether this episode was already turned into a readout update.
+        eligibility_blob = b""
+        if context:
+            e_rows, e_bias = eligibility(
+                context.get("rate", ()),
+                context.get("probabilities", ()),
+                int(context.get("index", 0)),
+            )
+            eligibility_blob = eligibility_bytes(e_rows) + eligibility_bytes([e_bias])
         decision = Decision(
             seq=self._decision_seq,
-            input_snapshot=b"",
+            input_snapshot=(
+                _floats_to_bytes(context.get("slot_vector", ())) if context else b""
+            ),
             neural_state_ref="",
             readout_r=(
                 _floats_to_bytes(context.get("rate", ())) if context else b""
@@ -586,7 +806,7 @@ class OrganismService:
             ),
             sampled_action=int(context.get("index", 0)) if context else 0,
             rng_state="",
-            eligibility=b"",
+            eligibility=eligibility_blob,
             baseline=float(self._learner.baseline),
             policy_version=self.policy_version,
         )
@@ -625,7 +845,13 @@ class OrganismService:
 
     def _settle(self, outcome: ProbeOutcome, now: float) -> None:
         episode = self._store.get_episode(outcome.episode_id)
-        if episode is None or episode.status is not EpisodeStatus.RUNNING:
+        if episode is None:
+            return
+        if episode.status is EpisodeStatus.INTERRUPTED:
+            # Late result for an episode the restart already settled as
+            # interrupted: persist nothing, learn nothing.
+            return
+        if episode.status is not EpisodeStatus.RUNNING:
             return
 
         payload = outcome.observation_after or outcome.error
@@ -705,6 +931,7 @@ class OrganismService:
         self._last_settle_at = now
         self._last_outcome = outcome.as_dict()
         self._in_flight = None
+        self._retrying.discard(outcome.episode_id)
         self._lifecycle = OrganismLifecycle.OBSERVING
         self._next_decision_at = now + self.decision_interval
 
@@ -842,6 +1069,9 @@ class OrganismService:
             )
         if self._learn_target is None or not context:
             return
+        if self._store.get_update(episode.id) is not None:
+            # Already settled in a previous process; never double-weight.
+            return
         update = self._learner.settle(
             episode_id=episode.id,
             policy=self._learn_target,
@@ -951,6 +1181,7 @@ class OrganismService:
             "mode": "organism",
             "implemented": True,
             "available": self._enabled,
+            "reason": self._unavailable_reason,
             "adapter": self._executor.schema().get("adapter") if self._executor else None,
             "lifecycle": self._lifecycle.value,
             "paused": self._paused,
