@@ -6,6 +6,10 @@ use crate::state::AppState;
 
 const MAX_CONVS: usize = 200;
 
+/// 超过 MAX_CONVS 时触发自动归档（不删除任何原始记录）。
+/// 归档会话仍完整保留并参与检索，仅做轻微排序降权。
+const ARCHIVE_BATCH: usize = 20;
+
 static HISTORY_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn history_lock() -> std::sync::MutexGuard<'static, ()> {
@@ -77,6 +81,12 @@ pub struct ConvMetaEntry {
     pub note: Option<String>,
     #[serde(rename = "noteUpdatedAt", skip_serializing_if = "Option::is_none")]
     pub note_updated_at: Option<i64>,
+    /// 生命周期状态：`active`（缺省）/ `archived`。
+    /// 归档只是状态，不删除、不移动原始文件；归档会话仍参与历史检索。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
+    #[serde(rename = "archivedAt", skip_serializing_if = "Option::is_none")]
+    pub archived_at: Option<i64>,
 }
 
 fn history_dir(state: &State<'_, AppState>) -> std::path::PathBuf {
@@ -186,9 +196,37 @@ fn ensure_entry(index: &mut Vec<ConvMetaEntry>, id: &str, now: i64) -> usize {
             project_focus: None,
             note: None,
             note_updated_at: None,
+            status: None,
+            archived_at: None,
         },
     );
     0
+}
+
+fn is_archived(entry: &ConvMetaEntry) -> bool {
+    entry.status.as_deref() == Some("archived")
+}
+
+/// 活跃会话数超过 MAX_CONVS 时，把最旧的活跃会话标记为归档。
+/// 只改状态，不删除文件、不移除索引条目——归档会话仍参与历史检索。
+fn auto_archive_overflow(index: &mut [ConvMetaEntry], archived_at: i64) {
+    let active_count = index.iter().filter(|c| !is_archived(c)).count();
+    if active_count <= MAX_CONVS {
+        return;
+    }
+    let to_archive = (active_count - MAX_CONVS).min(ARCHIVE_BATCH);
+    // index 已按 updated_at 降序，末尾是最旧的活跃会话。
+    let mut archived = 0;
+    for entry in index.iter_mut().rev() {
+        if archived >= to_archive {
+            break;
+        }
+        if !is_archived(entry) {
+            entry.status = Some("archived".into());
+            entry.archived_at = Some(archived_at);
+            archived += 1;
+        }
+    }
 }
 
 /// 列出全部对话（按 updatedAt 降序）。会话与当前项目工作区无关。
@@ -227,7 +265,7 @@ pub fn save_conv(
     atomic_write(&dir.join(format!("{id}.json")), messages_json.as_bytes())?;
 
     let mut index = read_index(&dir);
-    let (project_binding, project_focus, note, note_updated_at) = index
+    let (project_binding, project_focus, note, note_updated_at, status, archived_at) = index
         .iter()
         .find(|c| c.id == id)
         .map(|c| {
@@ -236,9 +274,11 @@ pub fn save_conv(
                 c.project_focus.clone(),
                 c.note.clone(),
                 c.note_updated_at,
+                c.status.clone(),
+                c.archived_at,
             )
         })
-        .unwrap_or((None, None, None, None));
+        .unwrap_or((None, None, None, None, None, None));
 
     let entry = ConvMetaEntry {
         id: id.clone(),
@@ -251,6 +291,8 @@ pub fn save_conv(
         project_focus,
         note,
         note_updated_at,
+        status,
+        archived_at,
     };
 
     if let Some(pos) = index.iter().position(|c| c.id == id) {
@@ -260,12 +302,9 @@ pub fn save_conv(
     }
 
     index.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
-    if index.len() > MAX_CONVS {
-        let removed = index.split_off(MAX_CONVS);
-        for old in &removed {
-            let _ = fs::remove_file(dir.join(format!("{}.json", old.id)));
-        }
-    }
+    // 超过上限时自动归档最旧的活跃会话（不删除原始记录）；
+    // 归档会话仍完整保留并参与历史检索，仅做轻微排序降权。
+    auto_archive_overflow(&mut index, updated_at);
 
     write_index(&dir, &index)
 }
@@ -463,9 +502,8 @@ fn merge_history_dir(
         index.push(meta);
     }
     index.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
-    if index.len() > MAX_CONVS {
-        index.truncate(MAX_CONVS);
-    }
+    // 合并后可能超出上限：自动归档最旧活跃会话，而非丢弃索引条目。
+    auto_archive_overflow(index, now_ms());
 }
 
 /// 更新对话标题（仅改索引，不动消息文件）
@@ -497,12 +535,45 @@ pub fn mark_conv_compressed(id: String, state: State<'_, AppState>) -> Result<()
     write_index(&dir, &index)
 }
 
-/// 删除单条对话
+/// 归档单条对话：只改生命周期状态，保留原始记录并继续参与历史检索。
+#[tauri::command]
+pub fn archive_conv(id: String, state: State<'_, AppState>) -> Result<ConvMetaEntry, String> {
+    set_conv_archived(&id, true, &state)
+}
+
+/// 取消归档，恢复为活跃。
+#[tauri::command]
+pub fn unarchive_conv(id: String, state: State<'_, AppState>) -> Result<ConvMetaEntry, String> {
+    set_conv_archived(&id, false, &state)
+}
+
+fn set_conv_archived(id: &str, archived: bool, state: &State<'_, AppState>) -> Result<ConvMetaEntry, String> {
+    let _guard = history_lock();
+    let dir = history_dir(state);
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let mut index = read_index(&dir);
+    let now = now_ms();
+    let pos = ensure_entry(&mut index, id, now);
+    if archived {
+        index[pos].status = Some("archived".into());
+        index[pos].archived_at = Some(now);
+    } else {
+        index[pos].status = None;
+        index[pos].archived_at = None;
+    }
+    write_index(&dir, &index)?;
+    Ok(index[pos].clone())
+}
+
+/// 永久删除单条对话：级联清理原始消息文件、索引条目与派生记录。
+/// 这是唯一会真正移除原始会话的入口；归档不会。
 #[tauri::command]
 pub fn delete_conv(id: String, state: State<'_, AppState>) -> Result<(), String> {
     let _guard = history_lock();
     let dir = history_dir(&state);
+    // 级联：原始消息文件 + 该会话的压缩产物（若存在）
     let _ = fs::remove_file(dir.join(format!("{id}.json")));
+    let _ = fs::remove_file(dir.join(format!("{id}.compressed.json")));
     let mut index = read_index(&dir);
     index.retain(|c| c.id != id);
     write_index(&dir, &index)?;
@@ -548,7 +619,46 @@ mod tests {
             project_focus: None,
             note: None,
             note_updated_at: None,
+            status: None,
+            archived_at: None,
         }
+    }
+
+    #[test]
+    fn auto_archive_marks_oldest_active_without_deleting() {
+        let mut index: Vec<ConvMetaEntry> =
+            (0..(MAX_CONVS + 5)).map(|i| entry(&format!("c{i}"), "t", i as i64)).collect();
+        index.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+        auto_archive_overflow(&mut index, 999);
+        // 条目总数不变（没有物理删除）
+        assert_eq!(index.len(), MAX_CONVS + 5);
+        // 活跃数收敛到上限
+        assert_eq!(index.iter().filter(|c| !is_archived(c)).count(), MAX_CONVS);
+        // 最旧的被归档
+        assert!(is_archived(index.last().unwrap()));
+    }
+
+    #[test]
+    fn auto_archive_noop_below_limit() {
+        let mut index: Vec<ConvMetaEntry> =
+            (0..5).map(|i| entry(&format!("c{i}"), "t", i as i64)).collect();
+        auto_archive_overflow(&mut index, 999);
+        assert!(index.iter().all(|c| !is_archived(c)));
+    }
+
+    #[test]
+    fn archived_status_round_trips_and_legacy_defaults_active() {
+        let mut e = entry("c1", "t", 10);
+        e.status = Some("archived".into());
+        e.archived_at = Some(123);
+        let raw = serde_json::to_string(&e).unwrap();
+        let back: ConvMetaEntry = serde_json::from_str(&raw).unwrap();
+        assert_eq!(back.status.as_deref(), Some("archived"));
+        assert_eq!(back.archived_at, Some(123));
+        // 旧数据无 status 字段 → 视为活跃
+        let legacy = r#"[{"id":"c1","title":"t","createdAt":1,"updatedAt":2}]"#;
+        let parsed: Vec<ConvMetaEntry> = serde_json::from_str(legacy).unwrap();
+        assert!(!is_archived(&parsed[0]));
     }
 
     #[test]
@@ -635,6 +745,8 @@ mod tests {
             }),
             note: None,
             note_updated_at: None,
+            status: None,
+            archived_at: None,
         };
         apply_project_bind(&mut entry, "v1", "p2", None, false, 99).unwrap();
         assert_eq!(entry.project_binding.as_ref().unwrap().project_id, "p2");
@@ -659,6 +771,8 @@ mod tests {
             project_focus: None,
             note: None,
             note_updated_at: None,
+            status: None,
+            archived_at: None,
         };
         let err = apply_project_bind(&mut entry, "v1", "p2", None, true, 99).unwrap_err();
         assert!(err.contains("cannot rebind"));
@@ -687,6 +801,8 @@ mod tests {
             }),
             note: None,
             note_updated_at: None,
+            status: None,
+            archived_at: None,
         };
         let focus = ProjectFocusScope {
             material_ids: vec!["m1".into()],
@@ -731,6 +847,8 @@ mod tests {
             }),
             note: None,
             note_updated_at: None,
+            status: None,
+            archived_at: None,
         }];
         write_index(&dir, &index).unwrap();
         assert!(!conversation_has_user_messages(&dir, "c1"));
@@ -766,6 +884,8 @@ mod tests {
             }),
             note: None,
             note_updated_at: None,
+            status: None,
+            archived_at: None,
         }];
         write_index(&dir, &index).unwrap();
 
@@ -787,6 +907,8 @@ mod tests {
             project_focus: focus,
             note: None,
             note_updated_at: None,
+            status: None,
+            archived_at: None,
         };
         write_index(&dir, &index).unwrap();
         let loaded = read_index(&dir);

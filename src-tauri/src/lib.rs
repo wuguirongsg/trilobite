@@ -767,6 +767,8 @@ pub fn run() {
             commands::conv_history::get_conversation_project_scope,
             commands::conv_history::update_conv_title,
             commands::conv_history::mark_conv_compressed,
+            commands::conv_history::archive_conv,
+            commands::conv_history::unarchive_conv,
             commands::conv_history::delete_conv,
             commands::database::list_databases,
             commands::database::create_database,
