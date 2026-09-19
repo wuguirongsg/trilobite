@@ -32,9 +32,13 @@ _GREETING_GOAL = re.compile(
     re.I,
 )
 _DEEP_ANALYSIS_GOAL = re.compile(
-    r"(深度分析|deep\s*analysis|run_deep_analysis)",
+    r"(深度分析|deep\s*analysis|run_deep_analysis|submit_analysis_checkpoint)",
     re.I,
 )
+_ANALYSIS_CHECKPOINT_TOOLS = frozenset({
+    "submit_analysis_checkpoint",
+    "run_deep_analysis",
+})
 
 _NOTE_WRITE_TOOLS = frozenset({
     "write_file",
@@ -121,18 +125,18 @@ def review_task_completion(
         issues.append("已调用工具但最终回答为空，尚未向用户交代结果")
 
     if any(
-        record.get("name") == "run_deep_analysis" and record.get("status") == "partial"
+        record.get("name") in _ANALYSIS_CHECKPOINT_TOOLS and record.get("status") == "partial"
         for record in normalized_records
     ):
         issues.append("深度分析仅部分完成，仍有未完成阶段或未解决问题")
 
     deep_records = [
         record for record in normalized_records
-        if record.get("name") == "run_deep_analysis"
+        if record.get("name") in _ANALYSIS_CHECKPOINT_TOOLS
     ]
     if _DEEP_ANALYSIS_GOAL.search(goal):
         if not deep_records:
-            issues.append("用户明确要求深度分析，但尚未执行 run_deep_analysis")
+            issues.append("用户明确要求深度分析，但尚未提交分析检查点")
         elif any(
             record.get("status") in {"error", "denied", "cancelled"}
             for record in deep_records

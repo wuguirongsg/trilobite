@@ -349,6 +349,47 @@ describe("MessageBubble timeline", () => {
     expect(html).not.toContain("create_plan");
   });
 
+  it("renders analysis checkpoint after thought and hides the checkpoint tool chip", () => {
+    const html = renderToStaticMarkup(
+      <MessageBubble
+        msg={{
+          role: "assistant",
+          content: "结论在正文",
+          blocks: [
+            { type: "thought", text: "先核对重试" },
+            {
+              type: "tool",
+              tool: {
+                name: "submit_analysis_checkpoint",
+                input: {},
+                output: '{"ok":true,"checkpoint_id":"ck-1"}',
+                status: "done",
+              },
+            },
+            {
+              type: "analysis",
+              snapshot: {
+                checkpointId: "ck-1",
+                method: "systems_thinking",
+                conclusion: "重试放大了排队",
+                claims: [{ text: "p99 与重试同向上升", kind: "fact" }],
+                evidence: [],
+                objections: [],
+                unresolvedQuestions: [],
+              },
+            },
+            { type: "text", text: "结论在正文" },
+          ],
+        }}
+      />,
+    );
+    expect(html).toContain("先核对重试");
+    expect(html).toContain("重试放大了排队");
+    expect(html).toContain("系统思考");
+    expect(html).toContain("事实");
+    expect(html).not.toContain("submit_analysis_checkpoint");
+  });
+
   it("freezes earlier plan snapshots when a later snapshot is complete", () => {
     const html = renderToStaticMarkup(
       <MessageBubble

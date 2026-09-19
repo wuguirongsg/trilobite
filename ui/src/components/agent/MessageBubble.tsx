@@ -8,10 +8,11 @@ import { ensureProjectBoundConversation } from "../../lib/projectConversation";
 import { api } from "../../lib/tauri";
 import { AttachmentChip } from "./AttachmentChip";
 import { MarkdownContent } from "./MarkdownContent";
+import { AnalysisChecklist } from "./AnalysisCard";
 import { PlanCard, PlanChecklist } from "./PlanCard";
 import { ToolCallBlock, ToolCallGroup } from "./ToolCallBlock";
 import { DeepAnalysisCard } from "./DeepAnalysisCard";
-import { shouldRenderToolBlock, thoughtPreview } from "./streamBlocks";
+import { parseAnalysisCheckpoint, shouldRenderToolBlock, thoughtPreview } from "./streamBlocks";
 import type { Message, ProjectBindingSelection, ProjectBindingSuggestion, ProjectDiscoveryOption, ProjectInstructions, RepoStatus, StreamBlock, ToolCall, WorldGrounding } from "./types";
 
 function tryParsePlanId(output: string): string | null {
@@ -365,6 +366,10 @@ function renderTimelineBlocks(
       nodes.push(<PlanChecklist key={key} plan={block.snapshot} />);
       continue;
     }
+    if (block.type === "analysis") {
+      nodes.push(<AnalysisChecklist key={key} snapshot={block.snapshot} />);
+      continue;
+    }
     if (block.type === "reflection") {
       nodes.push(<ReflectionBlock key={key} reflection={block.text} />);
       continue;
@@ -663,12 +668,21 @@ export const MessageBubble = memo(function MessageBubble({ msg }: { msg: Message
                   continue;
                 }
               }
+              if (tc.name === "submit_analysis_checkpoint" && tc.status === "done" && tc.output) {
+                const snapshot = parseAnalysisCheckpoint(tc.output);
+                if (snapshot) {
+                  nodes.push(<AnalysisChecklist key={i} snapshot={snapshot} />);
+                  i += 1;
+                  continue;
+                }
+              }
               const start = i;
               const tools: ToolCall[] = [];
               while (i < toolCalls.length) {
                 const next = toolCalls[i];
                 if (next.name === "run_deep_analysis" && hasDeepAnalysis) break;
                 if (next.name === "create_plan" && next.status === "done" && next.output && tryParsePlanId(next.output)) break;
+                if (next.name === "submit_analysis_checkpoint" && next.status === "done" && next.output && parseAnalysisCheckpoint(next.output)) break;
                 tools.push(next);
                 i += 1;
               }

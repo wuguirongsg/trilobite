@@ -20,7 +20,7 @@ def test_deep_research_auto_loads_for_investigation_request(tmp_path):
     assert loaded == {"deep-research"}
     assert "证据链" in prompts[0]
     assert "create_plan" in prompts[0]
-    assert "run_deep_analysis" in prompts[0]
+    assert "submit_analysis_checkpoint" in prompts[0]
 
 
 def test_deep_research_does_not_load_for_product_help(tmp_path):

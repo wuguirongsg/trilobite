@@ -431,6 +431,7 @@
         "search_europe_pmc": "搜索 Europe PMC",
         "get_world_bank_indicator": "查询世界银行指标",
         "create_plan": "创建计划",
+        "submit_analysis_checkpoint": "提交分析检查点",
         "update_plan": "更新计划",
         "start_plan": "开始执行计划",
         "cancel_plan": "取消计划",

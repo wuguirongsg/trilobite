@@ -66,6 +66,7 @@ from tlb_agent.skills_loader import (
     load_skill_prompt,
     smart_load_skills,
 )
+from tlb_agent.analysis.checkpoint import ANALYSIS_TOOLS
 from tlb_agent.plans.plan_tools import (
     PLAN_TOOLS,
     build_conversation_plan_tools,
@@ -127,6 +128,7 @@ _FULL_TIER_POLICY = """\
 - 查找具体路径时优先 list_dir 或 search_files，不用语义检索替代明确路径查找。研究检索可以逐步细化，但每次调用都应验证新的问题或补足证据缺口。
 - 新建文件使用 write_file；局部修改优先 edit_file（默认 mode=str_replace，配 old_str/new_str；其余 mode=insert/append/replace）。修改前先读取相关内容，长文件按行分段读取和定位（offset 为 1 基行号）。**禁止用 shell（sed -i / heredoc / cat > / tee）修改工作区文件**；shell_exec 只用于运行命令。仅当编辑工具无法表达时才用 shell 并说明原因；数据根等 vault 之外路径的写入本就必须走 shell，这是预期行为。
 - 目标清楚且确实需要跨多个步骤、跨时间推进时，可调用 create_plan 创建 3–8 个有产出的步骤。创建后必须停止，等待用户确认；同一轮禁止 start_plan 或 mark_step_complete。用户批准后再 start_plan，按步骤使用工具，每步 mark_step_complete。修改计划用 update_plan：只改不批则再次等待；边改边批可紧接着 start_plan。取消用 cancel_plan。已是 running 的计划直接继续，不必再批准。步骤的真实产出用 write_file 或 edit_file，不要声称保存为笔记。简单任务直接完成，已有计划先 list_conversation_plans 再推进。若已注入【当前对话计划】，必须原样使用其中的完整 plan_id，禁止截断。
+- 原因不清、多因素相互作用或存在竞争性解释时，在本对话里分析：区分事实、推断、假设和未知项，取证后用 submit_analysis_checkpoint 记录主张、证据、反例和未决问题。不要另起独立分析运行，也不要把分析方法拆成计划步骤。用户可随时改方向。简单事实和直接操作不必检查点。
 - 系统会按请求注入已加载技能、技能目录、工具包与插件指引。命中未加载的专门能力时先 load_skill 或 load_tool_pack；具体方法以注入的指引和当前绑定工具 schema 为准。
 """
 
@@ -571,9 +573,9 @@ def _build_capability_guidance(tools: list) -> str:
         lines.append(
             "- **多步骤规划**：目标清楚且需要多个有依赖的产出时使用 create_plan；创建后等待用户确认，同一轮不要 start_plan。用户批准后 start_plan，产物用 write_file/edit_file。已有 running 计划直接继续。"
         )
-    if "run_deep_analysis" in names:
+    if "submit_analysis_checkpoint" in names:
         lines.append(
-            "- **深度分析**：原因不清、多因素相互作用或存在竞争性解释时使用 run_deep_analysis；简单事实和直接操作不调用。"
+            "- **深度分析**：原因不清、多因素相互作用或存在竞争性解释时，在本对话取证并用 submit_analysis_checkpoint 记录检查点；不要调用 run_deep_analysis，也不要把分析方法拆成 create_plan。简单事实和直接操作不调用。"
         )
     if "load_skill" in names:
         lines.append(
@@ -1001,7 +1003,14 @@ def _build_full_parent_tools(
         context_scope=context_scope,
     )
     pack_tools = tools_for_packs(list(loaded_pack_ids or []), tier="full")
-    tools = _BASE_TOOLS + ALWAYS_ON_EXTRA + pack_tools + get_optional_tools(allowlist) + plan_tools
+    tools = (
+        _BASE_TOOLS
+        + ALWAYS_ON_EXTRA
+        + pack_tools
+        + get_optional_tools(allowlist)
+        + plan_tools
+        + ANALYSIS_TOOLS
+    )
     from tlb_agent.rag.zim_library import ZimLibrary
     from tlb_agent.tools.knowledge_base import ZIM_TOOLS
 
@@ -1049,74 +1058,20 @@ def _build_tools(
     tool_execution_ledger: ToolExecutionLedger | None = None,
     inference: Any | None = None,
 ) -> list:
-    """组合父工具列表，并挂载可动态继承该列表的 Deep Analysis。
+    """组合 full 档父工具。深度分析走对话内检查点，不再挂嵌套子运行。
 
-    计划工具（创建/修改/推进）只在 full 档提供——建计划需要较强的任务拆解能力，
-    tiny/light 档模型容易误用工具反而帮倒忙。
+    计划与分析检查点只在 full 档提供——tiny/light 档模型容易误用工具反而帮倒忙。
+    兼容参数保留给旧调用点，不再驱动独立 Deep Analysis 执行器。
     """
-    settings = AgentSettings()
-    from tlb_agent.deep_analysis.tool import build_deep_analysis_tool
-
-    def current_parent_tools() -> list:
-        return _build_full_parent_tools(
-            conversation_id,
-            loaded_pack_ids,
-            project_id=project_id,
-            chapter_id=chapter_id,
-            context_scope=context_scope,
-        )
-
-    def current_tool_guidance() -> str:
-        loaded = set(loaded_pack_ids or [])
-        sections = pack_prompt_sections(list(loaded))
-        return "\n\n".join([
-            _build_capability_guidance(current_parent_tools()),
-            build_pack_catalog(loaded),
-            *sections,
-        ])
-
-    async def invoke_nested_tool(tool: Any, args: dict[str, Any]) -> str:
-        tool_name = str(getattr(tool, "name", ""))
-        try:
-            output = await _invoke_tool_with_parent_policy(
-                tool,
-                args,
-                session_id=conversation_id,
-                auth_event_sink=deep_analysis_event_sink,
-            )
-        except Exception as exc:
-            if tool_execution_ledger is not None:
-                tool_execution_ledger.record_error(
-                    tool_name,
-                    source="deep_analysis",
-                    error=exc,
-                )
-            raise
-        if tool_execution_ledger is not None:
-            tool_execution_ledger.record_result(
-                tool_name,
-                source="deep_analysis",
-                output=output,
-            )
-        return output
-
-    bound_tools = current_parent_tools()
-    return list(bound_tools) + [
-        build_deep_analysis_tool(
-            bound_tools,
-            guard=deep_analysis_guard,
-            trace_vault_path=settings.tlb_vault_path,
-            parent_run_id=parent_run_id or "",
-            conversation_id=conversation_id,
-            provider=settings.tlb_llm_provider,
-            model=settings.tlb_llm_model,
-            stream_event_sink=deep_analysis_event_sink,
-            tool_provider=current_parent_tools,
-            tool_invoker=invoke_nested_tool,
-            tool_guidance_provider=current_tool_guidance,
-            inference=inference,
-        )
-    ]
+    del parent_run_id, deep_analysis_guard, deep_analysis_event_sink
+    del tool_execution_ledger, inference
+    return _build_full_parent_tools(
+        conversation_id,
+        loaded_pack_ids,
+        project_id=project_id,
+        chapter_id=chapter_id,
+        context_scope=context_scope,
+    )
 
 
 def _build_tiny_tools(conversation_id: str | None = None) -> list:
@@ -2182,17 +2137,7 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
         loaded_pack_ids=preloaded_pack_ids,
     )
     reset_plan_turn_guard()
-    from tlb_agent.deep_analysis.tool import DeepAnalysisRunGuard
-
-    deep_analysis_guard = DeepAnalysisRunGuard()
     tool_execution_ledger = ToolExecutionLedger()
-    deep_analysis_event_queue: asyncio.Queue[dict] = asyncio.Queue(maxsize=500)
-
-    def _queue_deep_analysis_event(event: str, fields: dict) -> None:
-        try:
-            deep_analysis_event_queue.put_nowait({"type": event, **fields})
-        except asyncio.QueueFull:
-            pass
 
     if tier == "tiny":
         tools = _build_tiny_tools(req.session_id)
@@ -2297,8 +2242,7 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
         purpose="final_answer",
     )
 
-    # Full 档工具构建延迟到 request_inference 确定之后，使 Deep Analysis 子运行
-    # 能从第一轮开始就继承用户选择的 think 档位。
+    # Full 档工具构建延迟到 request_inference 确定之后。
     if tools is None:
         tools = _build_tools(
             req.session_id,
@@ -2306,11 +2250,6 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
             project_id=authoritative_project_id,
             chapter_id=req.chapter_id if is_project_bound else None,
             context_scope=authoritative_context_scope,
-            parent_run_id=req.run_id,
-            deep_analysis_guard=deep_analysis_guard,
-            deep_analysis_event_sink=_queue_deep_analysis_event,
-            tool_execution_ledger=tool_execution_ledger,
-            inference=request_inference,
         )
     capability_guidance = _build_capability_guidance(tools)
     if capability_guidance:
@@ -2692,26 +2631,7 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
                     for tc in non_auth_calls:
                         results.append(await _run_tool(tc))
                 else:
-                    collector = asyncio.ensure_future(
-                        asyncio.gather(*[_run_tool(tc) for tc in non_auth_calls])
-                    )
-                    try:
-                        while not collector.done():
-                            try:
-                                nested_event = await asyncio.wait_for(
-                                    deep_analysis_event_queue.get(),
-                                    timeout=0.1,
-                                )
-                            except TimeoutError:
-                                continue
-                            yield _sse(nested_event)
-                        results = await collector
-                    finally:
-                        if not collector.done():
-                            collector.cancel()
-                            await asyncio.gather(collector, return_exceptions=True)
-                    while not deep_analysis_event_queue.empty():
-                        yield _sse(deep_analysis_event_queue.get_nowait())
+                    results = await asyncio.gather(*[_run_tool(tc) for tc in non_auth_calls])
                 for tc, output, ok, display in results:
                     round_executions.append({
                         "name": tc["name"],
@@ -2866,11 +2786,6 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
                     project_id=authoritative_project_id,
                     chapter_id=req.chapter_id if is_project_bound else None,
                     context_scope=authoritative_context_scope,
-                    parent_run_id=req.run_id,
-                    deep_analysis_guard=deep_analysis_guard,
-                    deep_analysis_event_sink=_queue_deep_analysis_event,
-                    tool_execution_ledger=tool_execution_ledger,
-                    inference=request_inference,
                 )
                 tool_map.clear()
                 tool_map.update({t.name: t for t in tools})

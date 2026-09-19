@@ -1,5 +1,5 @@
 import type { PlanRun } from "../../lib/agentPlans";
-import type { Message, StreamBlock, ToolCall, ToolDisplay } from "./types";
+import type { AnalysisCheckpoint, AnalysisClaimKind, Message, StreamBlock, ToolCall, ToolDisplay } from "./types";
 
 export const PLAN_LIFECYCLE_TOOLS: ReadonlySet<string> = new Set([
   "create_plan",
@@ -9,10 +9,74 @@ export const PLAN_LIFECYCLE_TOOLS: ReadonlySet<string> = new Set([
   "mark_step_complete",
 ]);
 
+export const ANALYSIS_CHECKPOINT_TOOL = "submit_analysis_checkpoint";
+
 export function parsePlanId(output: string): string | null {
   try {
     const parsed = JSON.parse(output) as { plan_id?: unknown };
     return typeof parsed.plan_id === "string" ? parsed.plan_id : null;
+  } catch {
+    return null;
+  }
+}
+
+function asStringList(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => String(item ?? "").trim())
+    .filter(Boolean)
+    .slice(0, 12);
+}
+
+export function parseAnalysisCheckpoint(output: string): AnalysisCheckpoint | null {
+  try {
+    const parsed = JSON.parse(output) as {
+      ok?: unknown;
+      checkpoint_id?: unknown;
+      method?: unknown;
+      conclusion?: unknown;
+      claims?: unknown;
+      evidence?: unknown;
+      objections?: unknown;
+      unresolved_questions?: unknown;
+    };
+    if (parsed.ok === false) return null;
+    if (typeof parsed.checkpoint_id !== "string" || !parsed.checkpoint_id) return null;
+    const claims = Array.isArray(parsed.claims)
+      ? parsed.claims.flatMap((item) => {
+          if (!item || typeof item !== "object") return [];
+          const text = String((item as { text?: unknown }).text ?? "").trim();
+          if (!text) return [];
+          const rawKind = String((item as { kind?: unknown }).kind ?? "inference");
+          const kind: AnalysisClaimKind =
+            rawKind === "fact" || rawKind === "assumption" || rawKind === "unknown"
+              ? rawKind
+              : "inference";
+          return [{ text, kind }];
+        })
+      : [];
+    const evidence = Array.isArray(parsed.evidence)
+      ? parsed.evidence.flatMap((item) => {
+          if (typeof item === "string") {
+            const text = item.trim();
+            return text ? [{ text }] : [];
+          }
+          if (!item || typeof item !== "object") return [];
+          const text = String((item as { text?: unknown }).text ?? "").trim();
+          if (!text) return [];
+          const source = String((item as { source?: unknown }).source ?? "").trim();
+          return source ? [{ text, source }] : [{ text }];
+        })
+      : [];
+    return {
+      checkpointId: parsed.checkpoint_id,
+      method: typeof parsed.method === "string" ? parsed.method : null,
+      conclusion: typeof parsed.conclusion === "string" ? parsed.conclusion : "",
+      claims,
+      evidence,
+      objections: asStringList(parsed.objections),
+      unresolvedQuestions: asStringList(parsed.unresolved_questions),
+    };
   } catch {
     return null;
   }
@@ -95,11 +159,28 @@ export function appendPlanSnapshot(
   return next;
 }
 
+export function appendAnalysisSnapshot(
+  blocks: StreamBlock[] | undefined,
+  snapshot: AnalysisCheckpoint,
+): StreamBlock[] {
+  const next = cloneBlocks(blocks);
+  next.push({
+    type: "analysis",
+    snapshot: structuredClone(snapshot),
+  });
+  return next;
+}
+
 export function shouldRenderToolBlock(blocks: StreamBlock[], index: number): boolean {
   const block = blocks[index];
   if (block?.type !== "tool") return false;
-  if (!PLAN_LIFECYCLE_TOOLS.has(block.tool.name)) return true;
-  return blocks[index + 1]?.type !== "plan";
+  if (PLAN_LIFECYCLE_TOOLS.has(block.tool.name)) {
+    return blocks[index + 1]?.type !== "plan";
+  }
+  if (block.tool.name === ANALYSIS_CHECKPOINT_TOOL) {
+    return blocks[index + 1]?.type !== "analysis";
+  }
+  return true;
 }
 
 export function syncLegacyFields(blocks: StreamBlock[]): {

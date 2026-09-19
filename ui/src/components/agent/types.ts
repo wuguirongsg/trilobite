@@ -74,10 +74,33 @@ export interface ToolCall {
   display?: ToolDisplay;
 }
 
+export type AnalysisClaimKind = "fact" | "inference" | "assumption" | "unknown";
+
+export interface AnalysisClaim {
+  text: string;
+  kind: AnalysisClaimKind;
+}
+
+export interface AnalysisEvidence {
+  text: string;
+  source?: string;
+}
+
+export interface AnalysisCheckpoint {
+  checkpointId: string;
+  method?: string | null;
+  conclusion?: string;
+  claims: AnalysisClaim[];
+  evidence: AnalysisEvidence[];
+  objections: string[];
+  unresolvedQuestions: string[];
+}
+
 export type StreamBlock =
   | { type: "thought"; text: string }
   | { type: "tool"; tool: ToolCall }
   | { type: "plan"; planId: string; snapshot: import("../../lib/agentPlans").PlanRun }
+  | { type: "analysis"; snapshot: AnalysisCheckpoint }
   | { type: "text"; text: string }
   | { type: "reflection"; text: string; kind?: string };
 

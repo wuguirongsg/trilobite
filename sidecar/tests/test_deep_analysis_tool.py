@@ -14,7 +14,6 @@ from tlb_agent.deep_analysis.tool import (
 )
 from tlb_agent.deep_analysis.method_registry import FIRST_PRINCIPLES_SPEC
 from tlb_agent.deep_analysis.method_selector import MethodSelection
-from tlb_agent.memory.tool_execution import ToolExecutionLedger
 
 
 def _dummy(name: str) -> StructuredTool:
@@ -59,7 +58,10 @@ def test_deep_analysis_is_full_chat_only() -> None:
     light_names = {tool.name for tool in research_agent._build_light_tools()}
     tiny_names = {tool.name for tool in research_agent._build_tiny_tools()}
 
-    assert "run_deep_analysis" in full_names
+    assert "submit_analysis_checkpoint" in full_names
+    assert "run_deep_analysis" not in full_names
+    assert "submit_analysis_checkpoint" not in light_names
+    assert "submit_analysis_checkpoint" not in tiny_names
     assert "run_deep_analysis" not in light_names
     assert "run_deep_analysis" not in tiny_names
 
@@ -110,11 +112,11 @@ def test_nested_tool_invoker_uses_parent_auth_policy(monkeypatch) -> None:
     assert events[0][1]["name"] == "playwright_interact"
 
 
-def test_nested_tool_invoker_records_deep_execution(monkeypatch) -> None:
-    captured: dict = {}
+def test_build_tools_no_longer_mounts_nested_deep_analysis(monkeypatch) -> None:
+    calls: list[object] = []
 
-    def capture_builder(bound_tools, **kwargs):
-        captured.update(kwargs)
+    def capture_builder(*_args, **_kwargs):
+        calls.append(True)
         return _dummy("run_deep_analysis")
 
     monkeypatch.setattr(
@@ -122,20 +124,11 @@ def test_nested_tool_invoker_records_deep_execution(monkeypatch) -> None:
         "build_deep_analysis_tool",
         capture_builder,
     )
-    ledger = ToolExecutionLedger()
-    research_agent._build_tools(
-        "deep-analysis-ledger",
-        tool_execution_ledger=ledger,
-    )
+    names = {tool.name for tool in research_agent._build_tools("deep-analysis-ledger")}
 
-    result = asyncio.run(captured["tool_invoker"](_dummy("search_arxiv"), {}))
-
-    assert result == "search_arxiv"
-    records = ledger.snapshot()
-    assert len(records) == 1
-    assert records[0].name == "search_arxiv"
-    assert records[0].source == "deep_analysis"
-    assert records[0].status == "success"
+    assert calls == []
+    assert "run_deep_analysis" not in names
+    assert "submit_analysis_checkpoint" in names
 
 
 class _Planner:
@@ -624,9 +617,9 @@ def test_deep_analysis_routing_lives_in_tool_description_not_base_prompt() -> No
     tool = next(
         item
         for item in research_agent._build_tools("deep-analysis-description-test")
-        if item.name == "run_deep_analysis"
+        if item.name == "submit_analysis_checkpoint"
     )
 
-    assert "复杂、模糊、多因素因果" in tool.description
+    assert "另起独立分析运行" in tool.description
     assert "简单事实查询" in tool.description
     assert "run_deep_analysis" not in research_agent._SYSTEM_PROMPT

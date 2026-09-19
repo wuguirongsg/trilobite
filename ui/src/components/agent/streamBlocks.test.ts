@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
 import type { PlanRun } from "../../lib/agentPlans";
 import {
+  ANALYSIS_CHECKPOINT_TOOL,
   PLAN_LIFECYCLE_TOOLS,
+  appendAnalysisSnapshot,
   appendPlanSnapshot,
   applyReflection,
   applyThought,
   applyToken,
   applyToolEnd,
   applyToolStart,
+  parseAnalysisCheckpoint,
   parsePlanId,
   patchMessageBlocks,
   shouldRenderToolBlock,
@@ -137,6 +140,30 @@ describe("streamBlocks", () => {
     expect(shouldRenderToolBlock(blocks, 0)).toBe(false);
     expect(blocks[1]).toMatchObject({ type: "plan", planId: "plan-1" });
     expect(blocks[1].type === "plan" && blocks[1].snapshot.steps[0].status).toBe("pending");
+  });
+
+  it("parses analysis checkpoints and hides the tool chip after a snapshot", () => {
+    const output = JSON.stringify({
+      ok: true,
+      checkpoint_id: "ck-1",
+      method: "systems_thinking",
+      conclusion: "重试放大了排队",
+      claims: [{ text: "p99 与重试同向上升", kind: "fact" }],
+      evidence: [{ text: "近 7 天观察", source: "consult_world" }],
+      objections: ["也可能是配额抖动"],
+      unresolved_questions: ["网关层是否关闭重试"],
+    });
+    expect(parseAnalysisCheckpoint(output)?.checkpointId).toBe("ck-1");
+    expect(parseAnalysisCheckpoint('{"ok":false}')).toBeNull();
+
+    let blocks = applyToolStart(undefined, { name: ANALYSIS_CHECKPOINT_TOOL, input: {}, status: "running" });
+    blocks = applyToolEnd(blocks, ANALYSIS_CHECKPOINT_TOOL, output);
+    expect(shouldRenderToolBlock(blocks, 0)).toBe(true);
+    const parsed = parseAnalysisCheckpoint(output);
+    if (!parsed) throw new Error("expected checkpoint");
+    blocks = appendAnalysisSnapshot(blocks, parsed);
+    expect(shouldRenderToolBlock(blocks, 0)).toBe(false);
+    expect(blocks[1]).toMatchObject({ type: "analysis", snapshot: { checkpointId: "ck-1" } });
   });
 
   it("keeps two plan snapshots independent", () => {
