@@ -333,7 +333,21 @@ Conversation
 查看执行轨迹 · 取消 · 在主工作台接管
 ```
 
-但不能把 Research Agent 的内部模型轮次逐条复制成“伙伴发言”。最终由伙伴在收到 ResearchOutcome 后生成一条面向用户的综合消息，并附“查看证据与执行轨迹”入口。
+不能把 Research Agent 的运行轮次逐条复制成“伙伴发言”。最终由伙伴在收到 ResearchOutcome 后生成一条面向用户的综合消息，并附“查看协作记录与执行轨迹”入口；但这不意味着过程对用户隐藏。
+
+点击入口打开只读 `DelegationTrace Viewer`，提供五个视图：
+
+| 视图 | 内容 |
+|---|---|
+| 对话 | Companion 与 Research Agent 实际发送的 instruction/question/answer/amendment/outcome，按时间顺序展示 |
+| 上下文 | 创建任务时的目标、成功标准、停止条件、已注入指令、Context ref 清单及可展开快照 |
+| 工具 | 两个 Agent 的工具名、参数、状态、耗时、脱敏结果和错误 |
+| 证据 | Evidence/Artifact/receipt 引用及它们支持的结论 |
+| 运行信息 | run/delegation id、模型、usage、版本、取消/暂停/stale 原因 |
+
+默认视图只显示易读的协作往返；用户可以切换“全部事件”查看完整的持久化交互。所谓完整是指模型实际收到的可审计输入、Agent 对外发出的消息和工具事件，不包括模型供应商不返回的隐藏思维链、凭据、访问令牌或受保护监督指令；敏感字段显示脱敏占位与审计原因。
+
+`DelegationTrace` 不是第三套普通对话：它不可直接发送消息、不出现在对话列表，也不具有独立长期目标。用户要介入时可以在伙伴对话中补充要求，形成 TaskAmendment；或者选择“在主工作台接管”。
 
 Research Agent 在后台遇到阻塞时，UI 先显示为 Workstream 的 `BlockedRequest`。只有 Companion 判断确实需要用户时，才进入“需要你”队列；用户不会同时收到伙伴和 Research Agent 的两份澄清问题。
 
@@ -529,10 +543,12 @@ Orb 只表达“有状态变化”，不持续播放动画或弹文字气泡。�
 8. Research Agent 后台运行只出现在 Workstream Timeline，不自动生成伙伴对话。
 9. Delegated Research Run 的 BlockedRequest 先回到 Companion；只有 Companion 判断必要时才生成一项“需要你”，用户不会收到两个 Agent 的重复提问。
 10. 用户选择“在主工作台接管”时，后台 Delegation 先暂停，再创建独立 main_agent conversation；两边不会同时执行同一目标。
-11. 需要用户的事项独立排队，能说明伙伴已做的工作、为什么不能自主决定和不处理的后果。
-12. 关闭控制中心不会停止伙伴；暂停伙伴不会丢失 Workstream；重启不会重复外部副作用。
-13. 多屏、缩放、减少动画、键盘和读屏验收通过。
-14. UI 不把概念状态、模型自述或普通工具日志表述为真实进展。
+11. 用户可以从 Delegation 卡打开只读 Trace Viewer，查看完整的 Agent 往返、上下文清单、工具参数/结果、证据与运行元数据；敏感信息和隐藏思维链不会泄露。
+12. 伙伴自己调用工具和委派 Research 使用统一的工具事件 UI；每条记录清楚标出 actor，用户能够判断是谁执行了动作。
+13. 需要用户的事项独立排队，能说明伙伴已做的工作、为什么不能自主决定和不处理的后果。
+14. 关闭控制中心不会停止伙伴；暂停伙伴不会丢失 Workstream；重启不会重复外部副作用。
+15. 多屏、缩放、减少动画、键盘和读屏验收通过。
+16. UI 不把概念状态、模型自述或普通工具日志表述为真实进展。
 
 ---
 
@@ -545,4 +561,5 @@ Orb 只表达“有状态变化”，不持续播放动画或弹文字气泡。�
 5. Workstream 是控制中心主对象，对话是协作入口，Research Run 是活动轨迹。
 6. 伙伴对话使用统一 Conversation 协议下的独立 namespace，避免复制两套不兼容基础设施。
 7. 第一版同时实现托盘退路；用户隐藏 Orb 后仍可找到伙伴。
-8. 用户侧有两套对话，智能体之间没有第三套自由聊天：Companion ↔ Research Agent 使用可审计的任务协议与执行轨迹。
+8. 用户侧有两套可写对话；Companion ↔ Research Agent 的自然语言往返完整进入可审计的只读 DelegationTrace，不建立第三套普通 Conversation。
+9. Companion 与 Research Agent 使用同构 ReAct/工具 UI；具体任务优先委派是提示行为而非角色权限限制，轨迹必须标明实际 actor。
