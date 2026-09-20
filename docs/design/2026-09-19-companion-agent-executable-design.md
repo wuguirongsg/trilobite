@@ -147,6 +147,53 @@ Research Agent 是伙伴可调用的**执行智能体**：它在明确目标、�
 | 证据是否支持局部结论 | 复核与应用 | 收集与初判 |
 | 是否认为整个用户目标完成 | 主责但需证据/用户确认 | 只能报告局部完成 |
 
+### 4.4 三方关系：两类对话，一类委派
+
+系统中确实存在三条关系，但它们不能都使用相同的“聊天”语义：
+
+```text
+① 用户 ←→ Research Agent
+   main_agent Conversation
+   用户直接发起、面向一次研究或执行任务
+
+② 用户 ←→ Companion Agent
+   companion Conversation
+   讨论方向、需求、约束、进展、纠正与长期协作
+
+③ Companion Agent → Research Agent
+   DelegationTask / ProgressEvent / BlockedRequest / ResearchOutcome
+   经理—执行者协议，不是开放式 Conversation
+```
+
+如果第③条也允许两个通用智能体自由对谈、各自规划并各自调用同一组工具，会产生结构性冲突：
+
+- 两个 Agent 同时重写目标和成功标准；
+- 重复搜索、重复修改或重复产生外部副作用；
+- Research Agent 反向要求 Companion 再研究，形成递归委派或自我对话；
+- 两边都向用户提问，用户不知道谁在负责；
+- 自由文本在转述中丢失权限、证据来源和停止条件；
+- 一方认为完成、另一方继续扩张，无法确定 Workstream 状态；
+- 两套模型循环叠加 token、延迟和失败重试。
+
+因此第③条必须是**有状态但非聊天式的执行协议**。Companion 是 Workstream 的唯一 owner；Research Agent 是某个 Delegation 的唯一 executor。Research Agent 可以在 Delegation 内自主规划和调用工具，但不能改写父 Direction、创建新的长期 Workstream、扩大权限或把任务再次委派给 Companion。
+
+### 4.5 同一个 Research Agent 的两种运行身份
+
+现有用户—Research Agent 对话继续保留；后台执行复用同一 AgentLoopKernel，但创建不同 run mode：
+
+| 维度 | Foreground Research Chat | Delegated Research Run |
+|---|---|---|
+| 发起者 | 用户 | CompanionManager |
+| 协议 | ChatRequest / Conversation | DelegationTask |
+| 谁拥有目标 | 用户当前对话 | Companion Workstream |
+| 澄清对象 | 直接询问用户 | 返回 BlockedRequest 给 Companion |
+| 权限 | 可进入前台授权队列 | 只能使用 task 附带的 grant |
+| 输出 | 用户可读回答 | ResearchOutcome + evidence/receipt |
+| 是否进入对话列表 | main_agent 列表 | 否，进入 Workstream Timeline |
+| 能否产生下一长期目标 | 可建议给用户 | 只能返回 candidate_next_actions |
+
+两种身份不能在同一个 run 中途互换。用户若选择“接管”后台运行，运行时先在安全步骤边界暂停 Delegation，再创建新的 foreground conversation，并通过稳定引用带入目标、证据和剩余问题。
+
 ---
 
 ## 5. 三层循环，而不是一个无限 Agent Loop
@@ -342,6 +389,33 @@ ResearchOutcome
 - stop_reason
 - started_at, finished_at
 ```
+
+Delegation 运行期间只允许以下协议消息：
+
+```text
+ProgressEvent
+- delegation_id, seq, phase, summary, evidence_refs[], created_at
+
+BlockedRequest
+- delegation_id, code
+- missing_information[]
+- required_capabilities[]
+- options[]
+- safe_default?
+- current_evidence_refs[]
+
+TaskAmendment
+- delegation_id, expected_task_version, new_task_version
+- changed_constraints[]
+- added_context_refs[]
+- reason
+```
+
+- `ProgressEvent` 只用于可观测性，不能驱动 Companion 把未完成结果当作事实；
+- Research Agent 遇到不清楚之处先做任务范围内的最小取证，仍阻塞时返回 `BlockedRequest`，不得直接另开渠道询问用户；
+- Companion 优先用已确认 Context 回答；只有用户独有事实、价值取舍或新权限才生成 `needs_user`；
+- Companion 修改任务只能发送版本化 `TaskAmendment`。旧版本运行到下一个安全边界后停止或重装上下文，不能静默改变正在执行的目标；
+- 除这些结构化消息和最终 `ResearchOutcome` 外，不维护“伙伴与 Research Agent 的聊天记录”。
 
 ### 6.8 AchievementReview：阶段达成后的强制反思
 
@@ -651,6 +725,10 @@ AgentLoopKernel
 - 所有写操作沿用 `expected_hash`、项目绑定、capability grant 和工具回执。
 - `idempotency_key` 防止重启、订阅重连或重复事件造成二次副作用。
 - 迟到结果可以进入审计账本，但不得重新激活已暂停、已取消或版本过期的 Workstream。
+- 每个活动 Delegation 持有 `(project_scope, workstream_id, capability_scope)` 执行租约；同一作用域的冲突性写入只能有一个 executor。
+- Companion 不能在 Delegation 运行时绕过它执行同一目标的变更工具；需要调整时先 amend、pause 或 cancel。
+- 用户直接启动的 foreground Research run 若改变了同一项目状态，通过文件 revision/event 使旧 Delegation 变 stale；ResearchExecutor 必须重新读取或停止，不能覆盖用户的新结果。
+- Research Agent 不得调用 `delegate_research`、创建 Companion Workstream 或向自身递归委派。
 
 ### 9.3 工具边界
 
@@ -662,6 +740,19 @@ AgentLoopKernel
 - 确定性验证命令。
 
 不能从聊天工具全集自动继承：外部发信、交易、购买、删除、凭据读取、任意授权扩大或监督层修改。
+
+为避免两个 Agent 重复做同一件事，工具面按职责分层：
+
+| 工具面 | Companion | Research Agent |
+|---|---:|---:|
+| Direction/Concern/Workstream/记忆管理 | 主责 | 不可写，只读任务快照 |
+| 事件摘要、运行状态、低成本单次只读查询 | 可用 | 可在任务内使用 |
+| 多步搜索、证据综合、项目分析 | 应委派 | 主责 |
+| 文件修改、命令、Artifact 生成与验证 | 不直接执行该 Workstream 的动作 | 在 capability envelope 内主责 |
+| 外部副作用 | 不能绕过授权直接执行 | 获得逐次授权后执行 |
+| 授权、凭据、监督层 | 不可修改 | 不可修改 |
+
+“伙伴也能调用工具”主要用于感知、上下文装配、工作流管理和低成本只读判断；一旦需要多步研究、产物生成或环境变更，就转成 DelegationTask。这样两者都具有模型与工具能力，但不会成为争夺同一任务控制权的两个平级执行循环。
 
 ---
 
@@ -845,6 +936,9 @@ ManagerDecision
 12. **成功标准不可漂移**：Workstream 创建后固定成功标准；新目标必须进入 AchievementReview 和 successor Workstream。
 13. **完成强制反思**：任何 completed 前必须存在 AchievementReview，或由确定性运行时生成失败并停在 reflecting。
 14. **持续但不无限扩张**：只有与 Direction 直接相关且边际价值为正的后继事项才自动创建；否则 maintaining/WAIT。
+15. **单一控制权**：Companion 拥有 Workstream，Research Agent 拥有 Delegation 内部执行；同一动作不存在两个 planner 同时落地。
+16. **后台执行不直接找用户**：Delegated Research Run 只返回 BlockedRequest，由 Companion 结合长期上下文处理或转为 needs_user。
+17. **禁止智能体递归互聊**：Research Agent 不能再次委派 Companion/Research Agent；Companion 与 Research Agent 不维护自由文本聊天循环。
 
 资源限制继续使用现有工具轮次、命令超时、输出上限、并发准入和模型 usage 计量。后续可以按 Workstream 增加可配置额度，但不以“预算耗尽”伪装任务完成。
 
@@ -980,6 +1074,7 @@ UI 侧建议：
 目标：先固定协议，避免继续把 discovery question 当完成结果。
 
 - 定义 Companion/Delegation/Outcome schema 与版本；
+- 固定三方交互协议：两类 Conversation + 一类 Delegation，包含 ProgressEvent / BlockedRequest / TaskAmendment、单 owner 与禁止递归；
 - 为现有 discovery 增加 legacy 来源标识和新证据更新语义；
 - 补当前 INVESTIGATE“问题在取证前生成、同名问题不更新”的回归测试；
 - 固定权限分级和不可变边界。
@@ -1066,14 +1161,15 @@ UI 侧建议：
 | `feat-companion-context-store` | UserClaim / Direction / Concern / Workstream / AchievementReview 持久化与 ContextAssembler | contracts |
 | `feat-companion-orientation` | 模糊方向自主定向：目标树、horizon、最小可逆探索与 framing revision | context-store |
 | `feat-research-loop-kernel` | 从 chat 抽共享 AgentLoopKernel，保持前台兼容 | contracts |
-| `feat-research-executor` | 后台 DelegationTask、结构化 Outcome、取消/幂等 | loop-kernel, orientation |
+| `feat-companion-delegation-boundary` | 两类 Conversation + Delegation 协议、BlockedRequest 路由、执行租约、禁止递归和前台接管 | contracts, context-store |
+| `feat-research-executor` | 后台 DelegationTask、结构化 Outcome、取消/幂等 | loop-kernel, orientation, delegation-boundary |
 | `feat-companion-manager-loop` | 候选、决策、状态机、继续/等待/询问 | research-executor |
 | `feat-companion-outcome-router` | 证据校验、三线回流、AchievementReview、successor/maintaining、no-progress 退避 | manager-loop |
 | `feat-companion-workbench` | 自主推进卡片与轨迹/控制/反馈 UI | outcome-router |
 | `feat-companion-snn-integration` | Workstream frontier + 可选 SNN 排序与对照 | manager-loop |
 | `feat-companion-mvp-verify` | 真实纵向闭环、重启、取消、权限、通知验收 | 上述 MVP 项 |
 
-最小纵向 MVP 为 contracts → context → orientation → loop kernel → executor → manager → outcome → workbench；SNN 接入可以紧随其后，但不是“伙伴会推进”的必要前提。
+最小纵向 MVP 为 contracts → context → orientation → loop kernel + delegation boundary → executor → manager → outcome → workbench；SNN 接入可以紧随其后，但不是“伙伴会推进”的必要前提。
 
 ---
 
@@ -1130,17 +1226,26 @@ UI 侧建议：
 17. 用户拒绝授权后，不换工具绕过，也不反复弹同一请求。
 18. 被进化 Agent 无法修改监督器、凭据、代际/回退、评测基线和授权边界。
 
-### 20.6 持续性与故障
+### 20.6 三方协作与冲突
 
-19. sidecar 重启后恢复 Direction、framing、Workstream、delegation、AchievementReview、等待条件和已应用 outcome，不重复执行。
-20. 取消或超时后底层工具实际停止；迟到结果只存证，不自动续跑。
-21. 索引、SNN 或模型不可用时，状态不丢失；伙伴降级为规则/等待，基础聊天仍正常。
+19. 用户—Research Agent 与用户—Companion 各有独立 Conversation；Companion—Research Agent 只有 Delegation 协议，不产生第三套聊天历史。
+20. Delegated Research Run 遇到阻塞时只返回 BlockedRequest；Companion 能自行回答时不打扰用户，确需用户时只产生一项 needs_user。
+21. 同一 Workstream 的冲突写入只有一个执行租约；Companion 和 Research Agent 不会重复执行同一副作用。
+22. 用户 foreground Research run 修改同一文件后，旧 Delegation 因 revision/event 变 stale，不会覆盖用户的新结果。
+23. Research Agent 无法调用 delegate_research 或创建长期 Workstream，不会形成智能体递归互聊。
+24. 用户接管后台任务时先暂停 Delegation，再创建 foreground conversation；两边不会并发推进同一目标。
 
-### 20.7 用户体验
+### 20.7 持续性与故障
 
-22. 用户从卡片能看懂“方向如何被解释、为什么、做了什么、证据、结果、成就复盘、下一步、阻塞”。
-23. 普通内部轮次不通知；新成果、高风险、真实阻塞和需要用户时才通知。
-24. 明确的用户请求先得到处理，不被后台伙伴访谈或长期目标强行打断。
+25. sidecar 重启后恢复 Direction、framing、Workstream、delegation、AchievementReview、等待条件和已应用 outcome，不重复执行。
+26. 取消或超时后底层工具实际停止；迟到结果只存证，不自动续跑。
+27. 索引、SNN 或模型不可用时，状态不丢失；伙伴降级为规则/等待，基础聊天仍正常。
+
+### 20.8 用户体验
+
+28. 用户从卡片能看懂“方向如何被解释、为什么、做了什么、证据、结果、成就复盘、下一步、阻塞”。
+29. 普通内部轮次不通知；新成果、高风险、真实阻塞和需要用户时才通知。
+30. 明确的用户请求先得到处理，不被后台伙伴访谈或长期目标强行打断。
 
 ---
 

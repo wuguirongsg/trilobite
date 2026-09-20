@@ -314,6 +314,42 @@ Conversation
 - 不为每个后台 Research Run 自动创建一条伙伴对话；
 - 用户点击某次运行可以打开证据详情，但不会污染对话列表。
 
+### 6.4 三方消息在 UI 中如何出现
+
+用户实际看到两套对话和一套执行轨迹：
+
+| 关系 | UI 载体 | 是否是对话列表 |
+|---|---|---:|
+| 用户 ↔ Research Agent | 主窗口 `main_agent` conversation | 是 |
+| 用户 ↔ Companion | 伙伴窗口 `companion` conversation | 是 |
+| Companion → Research Agent | Workstream 中的 Delegation 卡、进度与 Outcome | 否 |
+
+伙伴对话中可以出现结构化系统卡：
+
+```text
+已委派给 Research Agent
+目标：验证重启后能否继续推进
+状态：正在读取运行账本
+查看执行轨迹 · 取消 · 在主工作台接管
+```
+
+但不能把 Research Agent 的内部模型轮次逐条复制成“伙伴发言”。最终由伙伴在收到 ResearchOutcome 后生成一条面向用户的综合消息，并附“查看证据与执行轨迹”入口。
+
+Research Agent 在后台遇到阻塞时，UI 先显示为 Workstream 的 `BlockedRequest`。只有 Companion 判断确实需要用户时，才进入“需要你”队列；用户不会同时收到伙伴和 Research Agent 的两份澄清问题。
+
+### 6.5 接管与返回
+
+用户可以从 Delegation 卡选择“在主工作台接管”：
+
+1. 后台 run 在安全边界暂停；
+2. 主窗口创建新的 `main_agent` conversation；
+3. 通过引用带入 DelegationTask、已有证据、工具回执和剩余问题；
+4. 用户与 Research Agent 直接协作；
+5. 完成后将 Outcome ref 返回原 Workstream；
+6. Companion 继续负责长期 Direction 和下一步，而不是与前台 Research Agent 同时执行。
+
+接管不是把一条伙伴 conversation 迁移成主 Agent conversation；两者 ID、所有者和历史保持独立。
+
 ---
 
 ## 7. 主动沟通规则
@@ -457,7 +493,8 @@ Orb 只表达“有状态变化”，不持续播放动画或弹文字气泡。�
 - Conversation namespace；
 - 伙伴专属列表、未读、归档和检索；
 - 主 Agent ↔ 伙伴显式 handoff；
-- Research Run 不进入对话列表。
+- Research Run 不进入对话列表；
+- Delegation/Progress/Blocked/Outcome 卡片和“主工作台接管”流程。
 
 ### Slice C：控制中心首页与 Workstream
 
@@ -490,10 +527,12 @@ Orb 只表达“有状态变化”，不持续播放动画或弹文字气泡。�
 6. 伙伴对话与主 Agent 对话列表、未读和默认检索严格隔离。
 7. 显式 handoff 后，两侧可以通过稳定引用查看来源与结果，不复制或混淆会话身份。
 8. Research Agent 后台运行只出现在 Workstream Timeline，不自动生成伙伴对话。
-9. 需要用户的事项独立排队，能说明伙伴已做的工作、为什么不能自主决定和不处理的后果。
-10. 关闭控制中心不会停止伙伴；暂停伙伴不会丢失 Workstream；重启不会重复外部副作用。
-11. 多屏、缩放、减少动画、键盘和读屏验收通过。
-12. UI 不把概念状态、模型自述或普通工具日志表述为真实进展。
+9. Delegated Research Run 的 BlockedRequest 先回到 Companion；只有 Companion 判断必要时才生成一项“需要你”，用户不会收到两个 Agent 的重复提问。
+10. 用户选择“在主工作台接管”时，后台 Delegation 先暂停，再创建独立 main_agent conversation；两边不会同时执行同一目标。
+11. 需要用户的事项独立排队，能说明伙伴已做的工作、为什么不能自主决定和不处理的后果。
+12. 关闭控制中心不会停止伙伴；暂停伙伴不会丢失 Workstream；重启不会重复外部副作用。
+13. 多屏、缩放、减少动画、键盘和读屏验收通过。
+14. UI 不把概念状态、模型自述或普通工具日志表述为真实进展。
 
 ---
 
@@ -506,3 +545,4 @@ Orb 只表达“有状态变化”，不持续播放动画或弹文字气泡。�
 5. Workstream 是控制中心主对象，对话是协作入口，Research Run 是活动轨迹。
 6. 伙伴对话使用统一 Conversation 协议下的独立 namespace，避免复制两套不兼容基础设施。
 7. 第一版同时实现托盘退路；用户隐藏 Orb 后仍可找到伙伴。
+8. 用户侧有两套对话，智能体之间没有第三套自由聊天：Companion ↔ Research Agent 使用可审计的任务协议与执行轨迹。
