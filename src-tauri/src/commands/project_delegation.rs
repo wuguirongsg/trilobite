@@ -323,7 +323,8 @@ pub(crate) fn update_assigned_task_status(
     )
     .map_err(|e| e.to_string())?;
 
-    // 完成合约门控（条目5/6）：执行者角色恒为 executor，无法置 verified。
+    // 完成合约门控（条目5/6）：Agent 以 executor 身份流转，可置 verified，
+    // 但必须提供通过性证据（REQ-AGENT-AUTO-DONE：用户显式放开执行者自评门控）。
     let mut completion_result: Option<String> = None;
     if let Some(target) = input.completion.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         if !is_valid_completion(target) {

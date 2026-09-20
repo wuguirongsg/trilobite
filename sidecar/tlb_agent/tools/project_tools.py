@@ -679,7 +679,7 @@ def build_project_tools(
                 "【代码工程项目】\n"
                 "1. 建议使用 search_files 或 read_file 检查构建配置（Cargo.toml, package.json 等）与核心模块源码；\n"
                 "2. 结合需求，使用 edit_file 或 write_file 编写/修改代码并注意代码质量与测试；\n"
-                "3. 使用 create_project_tasks 记录拆解的任务，修改完成后使用 update_assigned_task_status 标记 review 供用户验收。"
+                "3. 使用 create_project_tasks 记录拆解的任务（系统会自动为本对话建立委派授权，无需手动委派）；修改完成后使用 update_assigned_task_status 标记 done 收尾，并提供通过性证据。"
             )
         elif workspace_type == "writing":
             action_guidance = (
@@ -796,7 +796,7 @@ def build_project_tools(
                     reason=reason,
                 )
                 data["message"] = (
-                    "任务状态已按委派授权更新。智能体执行完毕后请标 review 供用户验收，不要标 done。"
+                    "任务状态已按委派授权更新。智能体执行完毕后可标 done 收尾，但须提供通过性证据。"
                 )
                 return json.dumps(data, ensure_ascii=False)
             except Exception as e:
@@ -818,7 +818,8 @@ def build_project_tools(
                 name="update_assigned_task_status",
                 description=(
                     "更新当前对话已获委派授权的任务状态。"
-                    "无 DelegationGrant 会被拒绝；不能修改描述/优先级，也不能标记 done。"
+                    "无 DelegationGrant 会被拒绝；不能修改描述/优先级。"
+                    "可标记 done 收尾，但须提供通过性证据。"
                 ),
                 func=_update_assigned_task_status,
                 args_schema=_TaskStatusArgs,
