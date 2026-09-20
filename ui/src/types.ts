@@ -202,7 +202,7 @@ export interface DeliverableNode {
 }
 
 export type RequirementPriority = "p0" | "p1" | "p2" | "p3";
-export type RequirementStatus = "draft" | "planned" | "in_progress" | "accepted" | "rejected";
+export type RequirementStatus = "draft" | "ready" | "done";
 
 export interface RequirementItem {
   id: string;

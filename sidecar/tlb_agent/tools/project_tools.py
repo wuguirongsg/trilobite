@@ -254,7 +254,7 @@ class _RequirementSpec(BaseModel):
     req_no: str | None = Field(default=None, description="Optional custom REQ number, e.g. REQ-1")
     description: str = Field(default="", description="User story / detailed requirement description")
     priority: str = Field(default="p1", description="p0 (urgent) | p1 (important) | p2 (normal) | p3 (low)")
-    status: str = Field(default="draft", description="draft | analyzing | ready | in_progress | reviewing | done | rejected")
+    status: str = Field(default="draft", description="draft | ready | done（草稿 / 已确认 / 已完成）")
     acceptance_criteria: str | None = Field(default="", description="Acceptance criteria checklist")
     parent_id: str | None = Field(default=None, description="Parent requirement ID if sub-requirement")
     temp_id: str | None = Field(default=None, description="Local ID for batch hierarchy")
@@ -270,7 +270,7 @@ class _AddRequirementsArgs(BaseModel):
 class _TaskSpec(BaseModel):
     title: str = Field(description="Task title")
     description: str = Field(default="", description="Task description and execution details")
-    status: str = Field(default="todo", description="backlog | todo | in_progress | review | done")
+    status: str = Field(default="todo", description="todo | in_progress | done（待排期 / 进行中 / 已完成）")
     priority: int = Field(default=1, description="1 (lowest) to 5 (highest)")
     due_at: str | None = Field(default=None, description="ISO date string for due date")
     checklist: list[str] | None = Field(default=None, description="Checklist item strings")

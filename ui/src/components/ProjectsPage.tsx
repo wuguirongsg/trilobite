@@ -1112,7 +1112,7 @@ function OverviewTab({
   const topRequirements = requirements.slice(0, 6);
   const recentMaterials = detail.materials.slice(0, 5);
 
-  const reqAccepted = requirements.filter((r) => r.status === "accepted").length;
+  const reqAccepted = requirements.filter((r) => r.status === "done").length;
 
   const tasks = detail.tasks || [];
   const taskDone = tasks.filter((t) => t.status === "done").length;

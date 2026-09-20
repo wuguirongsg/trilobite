@@ -24,7 +24,7 @@ logger = logging.getLogger("tlb_agent.run_discipline")
 # 运行开始时注入的日志条数上限
 _BRIEF_LOG_LIMIT = 5
 # 视为“未完成”的任务状态
-_OPEN_TASK_STATUSES = {"backlog", "todo", "in_progress", "review"}
+_OPEN_TASK_STATUSES = {"todo", "in_progress"}
 
 
 def _safe(fn, default):

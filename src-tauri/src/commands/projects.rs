@@ -962,7 +962,7 @@ fn migrate(conn: &Connection) -> Result<(), String> {
 
         INSERT OR IGNORE INTO requirements (id, project_id, parent_id, req_no, title, description, status, priority, acceptance_criteria, sort_order, created_at, updated_at)
         SELECT id, project_id, parent_id, 'REQ-' || substr(id, 1, 4), title, coalesce(summary, ''),
-               CASE status WHEN 'done' THEN 'accepted' WHEN 'writing' THEN 'in_progress' ELSE 'planned' END,
+               CASE status WHEN 'done' THEN 'done' WHEN 'writing' THEN 'ready' ELSE 'draft' END,
                'p1', '', sort_order, created_at, updated_at
         FROM deliverable_nodes
         WHERE id NOT IN (SELECT id FROM requirements);

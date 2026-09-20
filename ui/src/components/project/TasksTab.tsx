@@ -12,10 +12,8 @@ import { ConfirmDialog } from "../ConfirmDialog";
 import { FileSelector } from "./FileSelector";
 
 const COLUMNS = [
-  "backlog",
   "todo",
   "in_progress",
-  "review",
   "done",
 ] as const;
 
@@ -53,8 +51,10 @@ function TaskCompletionBadge({
 }
 
 function normalizeTaskStatus(status: string): TaskStatus {
-  if (status === "need_material") return "backlog";
-  if (status === "need_rewrite" || status === "need_review") return "review";
+  // 兼容存量旧状态：backlog/need_material 归入待排期；review/need_rewrite/need_review 归入进行中
+  if (status === "backlog" || status === "need_material") return "todo";
+  if (status === "review" || status === "need_rewrite" || status === "need_review")
+    return "in_progress";
   if (COLUMNS.includes(status as TaskStatus)) return status as TaskStatus;
   return "todo";
 }
@@ -63,11 +63,10 @@ function statusLabel(
   t: (key: I18nKey, vars?: Record<string, string | number>) => string,
   status: string,
 ): string {
-  if (status === "backlog") return "待排期";
-  if (status === "todo") return "待办";
-  if (status === "in_progress") return "进行中";
-  if (status === "review") return "待验收";
-  if (status === "done") return "已完成";
+  const normalized = normalizeTaskStatus(status);
+  if (normalized === "todo") return "待排期";
+  if (normalized === "in_progress") return "进行中";
+  if (normalized === "done") return "已完成";
   const key = `project.task_status.${status}` as I18nKey;
   const label = t(key);
   return label === key ? status : label;

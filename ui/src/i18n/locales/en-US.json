@@ -1526,10 +1526,8 @@
       "done": "Done"
     },
     "task_status": {
-      "backlog": "Backlog",
       "todo": "To do",
       "in_progress": "In progress",
-      "review": "In review",
       "done": "Done",
       "need_material": "Needs material",
       "need_rewrite": "Needs rewrite",
@@ -1537,12 +1535,8 @@
     },
     "requirement_status": {
       "draft": "Draft",
-      "in_analysis": "In analysis",
-      "ready": "Ready",
-      "in_progress": "In progress",
-      "in_review": "In review",
-      "accepted": "Accepted",
-      "rejected": "Rejected"
+      "ready": "Confirmed",
+      "done": "Done"
     },
     "requirement_priority": {
       "p0": "P0 - Blocker / Critical",

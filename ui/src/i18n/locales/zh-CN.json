@@ -1526,10 +1526,8 @@
       "done": "已完成"
     },
     "task_status": {
-      "backlog": "待规划",
-      "todo": "待办",
+      "todo": "待排期",
       "in_progress": "进行中",
-      "review": "评审中",
       "done": "已完成",
       "need_material": "待补材料",
       "need_rewrite": "待重写",
@@ -1537,12 +1535,8 @@
     },
     "requirement_status": {
       "draft": "草稿",
-      "in_analysis": "分析中",
-      "ready": "就绪",
-      "in_progress": "开发中",
-      "in_review": "评审中",
-      "accepted": "已验收",
-      "rejected": "已废弃"
+      "ready": "已确认",
+      "done": "已完成"
     },
     "requirement_priority": {
       "p0": "P0 - 紧急且核心",
