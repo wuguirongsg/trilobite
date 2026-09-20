@@ -467,9 +467,9 @@
         "open_autonomy_panel": "打开自主面板",
         "add_project_requirements": "登记项目需求",
         "create_project_tasks": "创建项目任务",
-        "propose_project_changes": "提交项目变更提案",
+        "update_project_requirement": "更新项目需求",
+        "update_project_task": "更新项目任务",
         "update_assigned_task_status": "更新委派任务状态",
-        "get_project_change_status": "查询变更提案状态",
         "get_project_map": "读取项目地图",
         "get_project_workspace_summary": "读取工作区概览",
         "get_project_whiteboard_flow": "读取白板流程",
@@ -1585,13 +1585,6 @@
       "manage": "管理",
       "no_milestones": "还没有里程碑",
       "view_all_context": "查看全部上下文"
-    },
-    "proposals": {
-      "title": "待审变更提案",
-      "pending_count": "{{count}} 项待审",
-      "ops_count": "{{count}} 项操作",
-      "approve": "批准",
-      "reject": "拒绝"
     },
     "structure": {
       "title": "项目结构",

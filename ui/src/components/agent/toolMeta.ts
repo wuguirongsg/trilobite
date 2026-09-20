@@ -250,9 +250,9 @@ export const TOOL_ACTION_KEYS: Record<string, I18nKey> = {
   // 项目 / 开发日志
   add_project_requirements: "agent.tools.actions.add_project_requirements",
   create_project_tasks: "agent.tools.actions.create_project_tasks",
-  propose_project_changes: "agent.tools.actions.propose_project_changes",
+  update_project_requirement: "agent.tools.actions.update_project_requirement",
+  update_project_task: "agent.tools.actions.update_project_task",
   update_assigned_task_status: "agent.tools.actions.update_assigned_task_status",
-  get_project_change_status: "agent.tools.actions.get_project_change_status",
   get_project_map: "agent.tools.actions.get_project_map",
   get_project_workspace_summary: "agent.tools.actions.get_project_workspace_summary",
   get_project_whiteboard_flow: "agent.tools.actions.get_project_whiteboard_flow",

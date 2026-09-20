@@ -27,7 +27,6 @@ import type {
   MaterialItem,
   ContextItem,
   ContextTypeDef,
-  ProjectChangeProposal,
   ProjectTask,
   TaskLink,
   ChecklistItem,
@@ -652,29 +651,6 @@ export const api = {
 
   deleteProjectWhiteboard: (projectId: string, whiteboardId: string) =>
     invoke<void>("delete_project_whiteboard", { projectId, whiteboardId }),
-
-  listProjectChangeProposals: (projectId: string, status?: string) =>
-    invoke<ProjectChangeProposal[]>("list_project_change_proposals", {
-      projectId,
-      status: status ?? null,
-    }),
-
-  approveProjectChangeProposal: (
-    projectId: string,
-    proposalId: string,
-    selectedIndices?: number[],
-  ) =>
-    invoke<ProjectChangeProposal>("approve_project_change_proposal", {
-      projectId,
-      proposalId,
-      selectedIndices: selectedIndices ?? null,
-    }),
-
-  rejectProjectChangeProposal: (projectId: string, proposalId: string) =>
-    invoke<ProjectChangeProposal>("reject_project_change_proposal", {
-      projectId,
-      proposalId,
-    }),
 
   assignProjectTaskToAgent: (
     projectId: string,

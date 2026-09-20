@@ -270,27 +270,6 @@ export interface ContextItem {
   updatedAt: string;
 }
 
-export interface ChangeOperation {
-  kind: string;
-  targetId?: string | null;
-  baseRevision?: string | null;
-  before?: unknown;
-  patch?: unknown;
-}
-
-export interface ProjectChangeProposal {
-  id: string;
-  projectId: string;
-  sessionId: string;
-  planRunId?: string | null;
-  operations: ChangeOperation[];
-  reason: string;
-  status: string;
-  idempotencyKey: string;
-  createdAt: string;
-  decidedAt?: string | null;
-}
-
 export interface TaskLink {
   linkType: string;
   targetId: string;

@@ -2892,7 +2892,17 @@ pub fn update_project_requirement(
     state: State<'_, AppState>,
 ) -> Result<RequirementItem, String> {
     let conn = open_projects_db(&state)?;
-    let flat = load_flat_requirements(&conn, &project_id)?;
+    update_requirement_in_db(&conn, &project_id, &requirement_id, input)
+}
+
+/// 直接更新已有需求（供 Tauri 命令与 Host HTTP 端点共用）。REQ-23。
+pub(crate) fn update_requirement_in_db(
+    conn: &Connection,
+    project_id: &str,
+    requirement_id: &str,
+    input: UpdateRequirementInput,
+) -> Result<RequirementItem, String> {
+    let flat = load_flat_requirements(conn, project_id)?;
     let mut item = flat
         .into_iter()
         .map(|(r, _)| r)
@@ -2953,7 +2963,7 @@ pub fn update_project_requirement(
     )
     .map_err(|e| e.to_string())?;
 
-    touch_project(&conn, &project_id)?;
+    touch_project(conn, project_id)?;
     Ok(item)
 }
 
@@ -3550,7 +3560,17 @@ pub fn update_project_task(
     state: State<'_, AppState>,
 ) -> Result<ProjectTask, String> {
     let conn = open_projects_db(&state)?;
-    let mut tasks = load_tasks(&conn, &project_id)?;
+    update_task_in_db(&conn, &project_id, &task_id, input)
+}
+
+/// 直接更新已有任务（供 Tauri 命令与 Host HTTP 端点共用）。REQ-23。
+pub(crate) fn update_task_in_db(
+    conn: &Connection,
+    project_id: &str,
+    task_id: &str,
+    input: UpdateTaskInput,
+) -> Result<ProjectTask, String> {
+    let mut tasks = load_tasks(conn, project_id)?;
     let task = tasks
         .iter_mut()
         .find(|t| t.id == task_id)
@@ -3612,7 +3632,7 @@ pub fn update_project_task(
         ],
     )
     .map_err(|e| e.to_string())?;
-    replace_task_links(&conn, &task_id, &task.links)?;
+    replace_task_links(conn, task_id, &task.links)?;
     if status_to_done {
         let _ = conn.execute(
             "UPDATE delegation_grants SET status='revoked', revoked_at=?1
@@ -3620,7 +3640,7 @@ pub fn update_project_task(
             params![now_iso(), project_id, task_id],
         );
     }
-    touch_project(&conn, &project_id)?;
+    touch_project(conn, project_id)?;
     Ok(task.clone())
 }
 

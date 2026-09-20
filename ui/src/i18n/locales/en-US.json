@@ -467,9 +467,9 @@
         "open_autonomy_panel": "Opening the autonomy panel",
         "add_project_requirements": "Adding project requirements",
         "create_project_tasks": "Creating project tasks",
-        "propose_project_changes": "Proposing project changes",
+        "update_project_requirement": "Updating a project requirement",
+        "update_project_task": "Updating a project task",
         "update_assigned_task_status": "Updating a delegated task",
-        "get_project_change_status": "Checking change proposal status",
         "get_project_map": "Reading the project map",
         "get_project_workspace_summary": "Reading the workspace overview",
         "get_project_whiteboard_flow": "Reading the whiteboard flow",
@@ -1585,13 +1585,6 @@
       "manage": "Manage",
       "no_milestones": "No milestones yet",
       "view_all_context": "View all context"
-    },
-    "proposals": {
-      "title": "Pending change proposals",
-      "pending_count": "{{count}} pending",
-      "ops_count": "{{count}} operations",
-      "approve": "Approve",
-      "reject": "Reject"
     },
     "structure": {
       "title": "Structure",

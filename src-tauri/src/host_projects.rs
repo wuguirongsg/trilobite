@@ -24,9 +24,10 @@ use crate::commands::project_delegation::{
 use crate::commands::projects::{
     append_dev_log, get_material, get_project_detail, get_whiteboard, insert_requirement,
     insert_task, list_projects, load_dev_log, load_project, open_projects_db, update_project_in_db,
-    AppendDevLogInput, ContextItem, CreateRequirementInput, CreateTaskInput, DeliverableNode,
-    DevLogEntry, MaterialItem, Milestone, ProjectSummary, ProjectTask, RequirementItem,
-    UpdateProjectInput, Whiteboard,
+    update_requirement_in_db, update_task_in_db, AppendDevLogInput, ContextItem,
+    CreateRequirementInput, CreateTaskInput, DeliverableNode, DevLogEntry, MaterialItem, Milestone,
+    ProjectSummary, ProjectTask, RequirementItem, UpdateProjectInput, UpdateRequirementInput,
+    UpdateTaskInput, Whiteboard,
 };
 use crate::host_api::HostState;
 use crate::state::AppState;
@@ -1074,6 +1075,78 @@ pub async fn post_project_tasks(
     Ok(Json(AddTasksResult {
         count,
         tasks: created,
+        untrusted_project_data: true,
+    }))
+}
+
+/// 直接更新已有需求（REQ-23：退役提案通道，Agent 直接落库）。
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateRequirementDirectInput {
+    pub session_id: String,
+    pub requirement_id: String,
+    #[serde(flatten)]
+    pub patch: UpdateRequirementInput,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateRequirementDirectResult {
+    pub requirement: RequirementItem,
+    pub untrusted_project_data: bool,
+}
+
+/// POST /projects/:project_id/requirements/:requirement_id
+pub async fn post_update_requirement(
+    State(host): State<HostState>,
+    Path((project_id, requirement_id)): Path<(String, String)>,
+    Json(input): Json<UpdateRequirementDirectInput>,
+) -> Result<Json<UpdateRequirementDirectResult>, (StatusCode, Json<HostErrorBody>)> {
+    let state = host.app.state::<AppState>();
+    let (_binding, _) = require_bound_project(&state, &input.session_id, &project_id)?;
+    let conn = open_projects_db(&state).map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, "db_error", &e))?;
+    let _ = load_project(&conn, &project_id).map_err(|e| err(StatusCode::NOT_FOUND, "project_not_found", &e))?;
+    let updated = update_requirement_in_db(&conn, &project_id, &requirement_id, input.patch)
+        .map_err(|e| err(StatusCode::BAD_REQUEST, "update_requirement_failed", &e))?;
+    let _ = host.app.emit("tlb:projects-changed", ());
+    Ok(Json(UpdateRequirementDirectResult {
+        requirement: updated,
+        untrusted_project_data: true,
+    }))
+}
+
+/// 直接更新已有任务（REQ-23：退役提案通道，Agent 直接落库）。
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateTaskDirectInput {
+    pub session_id: String,
+    pub task_id: String,
+    #[serde(flatten)]
+    pub patch: UpdateTaskInput,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateTaskDirectResult {
+    pub task: ProjectTask,
+    pub untrusted_project_data: bool,
+}
+
+/// POST /projects/:project_id/tasks/:task_id/update
+pub async fn post_update_task(
+    State(host): State<HostState>,
+    Path((project_id, task_id)): Path<(String, String)>,
+    Json(input): Json<UpdateTaskDirectInput>,
+) -> Result<Json<UpdateTaskDirectResult>, (StatusCode, Json<HostErrorBody>)> {
+    let state = host.app.state::<AppState>();
+    let (_binding, _) = require_bound_project(&state, &input.session_id, &project_id)?;
+    let conn = open_projects_db(&state).map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, "db_error", &e))?;
+    let _ = load_project(&conn, &project_id).map_err(|e| err(StatusCode::NOT_FOUND, "project_not_found", &e))?;
+    let updated = update_task_in_db(&conn, &project_id, &task_id, input.patch)
+        .map_err(|e| err(StatusCode::BAD_REQUEST, "update_task_failed", &e))?;
+    let _ = host.app.emit("tlb:projects-changed", ());
+    Ok(Json(UpdateTaskDirectResult {
+        task: updated,
         untrusted_project_data: true,
     }))
 }

@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import json
 import logging
-import uuid
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -263,7 +262,7 @@ class _RequirementSpec(BaseModel):
 
 class _AddRequirementsArgs(BaseModel):
     requirements: list[_RequirementSpec] = Field(
-        description="Agile requirements to create immediately (max 30). For modifying existing requirements use propose_project_changes.",
+        description="Agile requirements to create immediately (max 30). For modifying existing requirements use update_project_requirement.",
     )
 
 
@@ -305,32 +304,26 @@ class _UpdateProjectOverviewArgs(BaseModel):
     )
 
 
-class _ChangeOp(BaseModel):
-    kind: str = Field(
-        description=(
-            "Allowlist: requirement.update_title | requirement.update_description | "
-            "requirement.update_criteria | requirement.update_priority | requirement.update_status | "
-            "task.create | task.update_description | task.update_checklist | task.update_status. "
-            "To add new requirements use add_project_requirements; to create tasks use create_project_tasks."
-        )
-    )
-    target_id: str | None = None
-    base_revision: str | None = Field(
+class _UpdateRequirementArgs(BaseModel):
+    requirement_id: str = Field(description="要更新的需求 ID（来自 get_project_map / search_project_items）")
+    title: str | None = Field(default=None, description="新标题；留空表示不改")
+    description: str | None = Field(default=None, description="新描述；留空表示不改")
+    status: str | None = Field(default=None, description="draft | ready | done（草稿 / 已确认 / 已完成）")
+    priority: str | None = Field(default=None, description="p0 (urgent) | p1 (important) | p2 (normal) | p3 (low)")
+    acceptance_criteria: str | None = Field(default=None, description="新验收标准；留空表示不改")
+    req_no: str | None = Field(default=None, description="自定义需求编号，如 REQ-1")
+
+
+class _UpdateTaskArgs(BaseModel):
+    task_id: str = Field(description="要更新的任务 ID（来自 get_project_map / search_project_items）")
+    title: str | None = Field(default=None, description="新标题；留空表示不改")
+    description: str | None = Field(default=None, description="新描述；留空表示不改")
+    status: str | None = Field(default=None, description="todo | in_progress | done（待排期 / 进行中 / 已完成）")
+    priority: int | None = Field(default=None, description="1 (lowest) to 5 (highest)")
+    checklist: list[dict[str, Any]] | None = Field(
         default=None,
-        description="Target entity updatedAt from map/read; required for safe updates",
+        description="新 Checklist（对象数组，含 id/text/done）；留空表示不改",
     )
-    patch: dict[str, Any] = Field(default_factory=dict)
-
-
-class _ProposeArgs(BaseModel):
-    operations: list[_ChangeOp]
-    reason: str
-    evidence_refs: list[str] | None = None
-    idempotency_key: str | None = None
-
-
-class _StatusArgs(BaseModel):
-    proposal_ids: list[str] | None = None
 
 
 class _TaskStatusArgs(BaseModel):
@@ -975,45 +968,28 @@ def build_project_tools(
                     ensure_ascii=False,
                 )
 
-        def _propose_project_changes(
-            operations: list[Any],
-            reason: str,
-            evidence_refs: list[str] | None = None,
-            idempotency_key: str | None = None,
+        def _update_project_requirement(
+            requirement_id: str,
+            title: str | None = None,
+            description: str | None = None,
+            status: str | None = None,
+            priority: str | None = None,
+            acceptance_criteria: str | None = None,
+            req_no: str | None = None,
         ) -> str:
-            key = (idempotency_key or "").strip() or str(uuid.uuid4())
-            ops_payload: list[dict[str, Any]] = []
-            for op in operations or []:
-                if isinstance(op, dict):
-                    ops_payload.append(
-                        {
-                            "kind": op.get("kind"),
-                            "targetId": op.get("target_id") or op.get("targetId"),
-                            "baseRevision": op.get("base_revision") or op.get("baseRevision"),
-                            "patch": op.get("patch") or {},
-                        }
-                    )
-                else:
-                    ops_payload.append(
-                        {
-                            "kind": getattr(op, "kind", None),
-                            "targetId": getattr(op, "target_id", None),
-                            "baseRevision": getattr(op, "base_revision", None),
-                            "patch": getattr(op, "patch", {}) or {},
-                        }
-                    )
             try:
-                data = host_client.create_change_proposal(
+                data = host_client.update_project_requirement(
                     project_id,
                     session_id,
-                    operations=ops_payload,
-                    reason=reason,
-                    idempotency_key=key,
-                    evidence_refs=evidence_refs,
+                    requirement_id=requirement_id,
+                    title=title,
+                    description=description,
+                    status=status,
+                    priority=priority,
+                    acceptance_criteria=acceptance_criteria,
+                    req_no=req_no,
                 )
-                data["message"] = (
-                    "已提交修改建议（pending），尚未应用到项目；请用 get_project_change_status 查询，勿声称已修改。"
-                )
+                data["message"] = "需求已更新并落库。"
                 return json.dumps(data, ensure_ascii=False)
             except Exception as e:
                 return json.dumps(
@@ -1021,22 +997,30 @@ def build_project_tools(
                     ensure_ascii=False,
                 )
 
-        def _get_project_change_status(proposal_ids: list[str] | None = None) -> str:
+        def _update_project_task(
+            task_id: str,
+            title: str | None = None,
+            description: str | None = None,
+            status: str | None = None,
+            priority: int | None = None,
+            checklist: list[Any] | None = None,
+        ) -> str:
             try:
-                rows = host_client.get_change_proposal_status(
-                    project_id, session_id, proposal_ids
+                data = host_client.update_project_task(
+                    project_id,
+                    session_id,
+                    task_id=task_id,
+                    title=title,
+                    description=description,
+                    status=status,
+                    priority=priority,
+                    checklist=checklist,
                 )
-                return json.dumps(
-                    {
-                        "proposals": rows,
-                        "count": len(rows),
-                        "untrusted_project_data": True,
-                    },
-                    ensure_ascii=False,
-                )
+                data["message"] = "任务已更新并落库。"
+                return json.dumps(data, ensure_ascii=False)
             except Exception as e:
                 return json.dumps(
-                    {"error": str(e), "code": "read_failed"},
+                    {"error": str(e), "code": "write_failed", "status": "error"},
                     ensure_ascii=False,
                 )
 
@@ -1070,19 +1054,24 @@ def build_project_tools(
                     args_schema=_CreateTasksArgs,
                 ),
                 StructuredTool.from_function(
-                    name="propose_project_changes",
+                    name="update_project_requirement",
                     description=(
-                        "提交项目变更提案（需求更新 requirement.update_*、任务更新 task.update_*）。"
-                        "不会立即落库，需用户审核批准。直接新增需求请用 add_project_requirements，新建任务用 create_project_tasks。"
+                        "直接更新当前项目中已有的敏捷需求（立即落库，无需人工批准）。"
+                        "可改标题、描述、状态（draft/ready/done）、优先级（p0~p3）、验收标准。"
+                        "项目空间已由智能体主导管理，用户只查看，状态与内容由你直接维护。"
                     ),
-                    func=_propose_project_changes,
-                    args_schema=_ProposeArgs,
+                    func=_update_project_requirement,
+                    args_schema=_UpdateRequirementArgs,
                 ),
                 StructuredTool.from_function(
-                    name="get_project_change_status",
-                    description="查询 ProjectChangeProposal 状态（pending/approved/rejected/stale）。",
-                    func=_get_project_change_status,
-                    args_schema=_StatusArgs,
+                    name="update_project_task",
+                    description=(
+                        "直接更新当前项目中已有的任务（立即落库，无需人工批准）。"
+                        "可改标题、描述、状态（todo/in_progress/done）、优先级、Checklist。"
+                        "项目空间已由智能体主导管理，用户只查看，状态与内容由你直接维护。"
+                    ),
+                    func=_update_project_task,
+                    args_schema=_UpdateTaskArgs,
                 ),
             ]
         )

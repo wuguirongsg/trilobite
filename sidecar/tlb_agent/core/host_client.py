@@ -297,6 +297,79 @@ def create_project_tasks(
     )
 
 
+def update_project_requirement(
+    project_id: str,
+    session_id: str,
+    *,
+    requirement_id: str,
+    title: str | None = None,
+    description: str | None = None,
+    status: str | None = None,
+    priority: str | None = None,
+    acceptance_criteria: str | None = None,
+    req_no: str | None = None,
+) -> dict[str, Any]:
+    """直接更新已有需求（REQ-23：退役提案通道，落库即时生效）。"""
+    from urllib.parse import quote
+
+    payload: dict[str, Any] = {
+        "sessionId": session_id,
+        "requirementId": requirement_id,
+    }
+    if title is not None:
+        payload["title"] = title
+    if description is not None:
+        payload["description"] = description
+    if status is not None:
+        payload["status"] = status
+    if priority is not None:
+        payload["priority"] = priority
+    if acceptance_criteria is not None:
+        payload["acceptanceCriteria"] = acceptance_criteria
+    if req_no is not None:
+        payload["reqNo"] = req_no
+
+    return _post(
+        f"/projects/{quote(project_id, safe='')}/requirements/{quote(requirement_id, safe='')}",
+        payload,
+    )
+
+
+def update_project_task(
+    project_id: str,
+    session_id: str,
+    *,
+    task_id: str,
+    title: str | None = None,
+    description: str | None = None,
+    status: str | None = None,
+    priority: int | None = None,
+    checklist: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """直接更新已有任务（REQ-23：退役提案通道，落库即时生效）。"""
+    from urllib.parse import quote
+
+    payload: dict[str, Any] = {
+        "sessionId": session_id,
+        "taskId": task_id,
+    }
+    if title is not None:
+        payload["title"] = title
+    if description is not None:
+        payload["description"] = description
+    if status is not None:
+        payload["status"] = status
+    if priority is not None:
+        payload["priority"] = priority
+    if checklist is not None:
+        payload["checklist"] = checklist
+
+    return _post(
+        f"/projects/{quote(project_id, safe='')}/tasks/{quote(task_id, safe='')}/update",
+        payload,
+    )
+
+
 def update_project_overview(
     project_id: str,
     session_id: str,

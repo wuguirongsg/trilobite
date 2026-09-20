@@ -28,7 +28,6 @@ import { useProjectAgentStore } from "../stores/projectAgentStore";
 import { useUiStore } from "../stores/uiStore";
 import { useFileStore } from "../stores/fileStore";
 import { api } from "../lib/tauri";
-import { ProposalReviewQueue } from "./project/ProposalReviewQueue";
 import type {
   Milestone,
   ProjectDetail,
@@ -1164,8 +1163,6 @@ function OverviewTab({
             )}
           </div>
         </section>
-
-        <ProposalReviewQueue projectId={detail.project.id} onChanged={onChanged} />
 
         {/* 核心需求 */}
         <section>
