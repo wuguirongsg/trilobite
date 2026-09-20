@@ -1765,13 +1765,11 @@ pub(crate) fn check_completion_transition(
             message: format!("completion 只能前进，不能从 {current} 回退到 {target}"),
         });
     }
-    // 执行者不可自评：executor 永远不能置 verified。
-    if target == "verified" && actor != ACTOR_VERIFIER {
-        return Err(GateError {
-            code: "self_verification_forbidden",
-            message: "执行者不能将 completion 置为 verified；verified 只能由独立验证达成".into(),
-        });
-    }
+    // REQ-AGENT-AUTO-DONE：用户显式决定推翻「执行者不得自评完成」约束。
+    // 门控从「actor 必须为 verifier」改为「必须提供通过性证据」：
+    // 保留 evidence 维度作为自我声明的证据链，但不再强制换人验证。
+    // 注：`actor` 参数保留以兼容既有调用点与日志口径。
+    let _ = actor;
     // programmatic 档：提交/验证时必须存在“通过且不早于最后修改”的证据。
     if evidence_kind == "programmatic" && tgt >= 1 {
         let passing: Vec<&EvidenceRef> = evidence.iter().filter(|e| evidence_is_passing(e)).collect();
@@ -4036,10 +4034,11 @@ mod tests {
     }
 
     #[test]
-    fn executor_can_never_set_verified() {
-        // 执行者即使证据齐全，也不能自评 verified。
+    fn executor_can_set_verified_with_evidence() {
+        // REQ-AGENT-AUTO-DONE：执行者可在证据齐全时自评 verified
+        // （用户显式推翻此前的「执行者不得自评」约束）。
         let good = vec![ev(Some(0), Some("2026-09-16T10:00:00Z"))];
-        let err = check_completion_transition(
+        assert!(check_completion_transition(
             "submitted",
             "verified",
             ACTOR_EXECUTOR,
@@ -4047,9 +4046,19 @@ mod tests {
             &good,
             "2026-09-16T09:00:00Z",
         )
+        .is_ok());
+        // 但证据门控仍在：无通过性证据时 executor 仍被拒。
+        let err = check_completion_transition(
+            "submitted",
+            "verified",
+            ACTOR_EXECUTOR,
+            "programmatic",
+            &[],
+            "2026-09-16T09:00:00Z",
+        )
         .unwrap_err();
-        assert_eq!(err.code, "self_verification_forbidden");
-        // 同一场景换成 verifier 即通过
+        assert_eq!(err.code, "missing_programmatic_evidence");
+        // verifier 路径同样可用
         assert!(check_completion_transition(
             "submitted",
             "verified",
@@ -4135,8 +4144,9 @@ mod tests {
         .unwrap();
         assert_eq!(applied, "submitted");
 
-        // 执行者不能自评 verified
-        let err = apply_task_completion(
+        // REQ-AGENT-AUTO-DONE：用户显式推翻「执行者不得自评完成」。
+        // executor 现在可以置 verified，但仍须满足证据门控（programmatic 档需通过性证据）。
+        let applied = apply_task_completion(
             &conn,
             "p1",
             "t1",
@@ -4144,10 +4154,23 @@ mod tests {
             ACTOR_EXECUTOR,
             &vec![ev(Some(0), Some("2999-01-01T00:00:00Z"))],
         )
-        .unwrap_err();
-        assert!(err.starts_with("self_verification_forbidden"), "got: {err}");
+        .unwrap();
+        assert_eq!(applied, "verified");
 
-        // verifier 可以推进到 verified
+        // 但证据门控仍在：programmatic 档缺证据时 executor 置 verified 会被拒。
+        // （用新任务隔离，避免受上面 verified 状态影响）
+        let now2 = now_iso();
+        conn.execute(
+            "INSERT INTO tasks (id, project_id, title, description, status, priority, checklist, evidence_kind, created_at, updated_at)
+             VALUES ('t2','p1','任务2','','in_progress',10,'[]','programmatic',?1,?1)",
+            params![now2],
+        )
+        .unwrap();
+        let err = apply_task_completion(&conn, "p1", "t2", "verified", ACTOR_EXECUTOR, &[])
+            .unwrap_err();
+        assert!(err.starts_with("missing_programmatic_evidence"), "got: {err}");
+
+        // verifier 同样可以推进到 verified（路径未削弱）
         let applied = apply_task_completion(
             &conn,
             "p1",
@@ -4171,13 +4194,13 @@ mod tests {
         assert!(!tasks[0].evidence_refs.is_empty());
         assert_eq!(tasks[0].evidence_refs[0].exit_code, Some(0));
 
-        // 每次门控拒绝都应留下 rejected 日志（自评被拒 + 回退被拒 = 2 条）。
+        // 每次门控拒绝都应留下 rejected 日志（缺证据被拒 + 回退被拒 = 2 条）。
         let rejected =
             load_dev_log(&conn, "p1", Some("rejected"), None, None, None, 50).unwrap();
         assert_eq!(rejected.len(), 2, "rejected logs: {rejected:?}");
         assert!(rejected
             .iter()
-            .any(|l| l.summary.contains("self_verification_forbidden")));
+            .any(|l| l.summary.contains("missing_programmatic_evidence")));
         assert!(rejected
             .iter()
             .any(|l| l.summary.contains("completion_regression")));

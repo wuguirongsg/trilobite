@@ -18,6 +18,13 @@ const AGENT_TRANSITIONS: &[(&str, &str)] = &[
     ("in_progress", "need_review"),
     ("need_material", "in_progress"),
     ("need_rewrite", "in_progress"),
+    // REQ-AGENT-AUTO-DONE：用户显式决定允许 Agent 直接收尾置 done
+    // （推翻此前「执行者不得自评完成」约束，见开发日志 decision）。
+    ("todo", "done"),
+    ("in_progress", "done"),
+    ("need_material", "done"),
+    ("need_rewrite", "done"),
+    ("need_review", "done"),
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -276,9 +283,9 @@ pub(crate) fn update_assigned_task_status(
     if next.is_empty() {
         return Err("status required".into());
     }
-    if next == "done" {
-        return Err("agent_cannot_mark_done".into());
-    }
+    // REQ-AGENT-AUTO-DONE：允许 Agent 置 done（用户显式决定推翻
+    // 「执行者不得自评完成」约束）。授权模型本身不削弱——下方仍要求
+    // 存在 active DelegationGrant，无 grant 依旧 delegation_required。
 
     let vault_id = current_vault_id(state)?;
     let conn = open_projects_db(state)?;
@@ -441,8 +448,12 @@ mod tests {
         assert!(transition_allowed("todo", "in_progress"));
         assert!(transition_allowed("in_progress", "need_review"));
         assert!(transition_allowed("need_material", "in_progress"));
-        assert!(!transition_allowed("in_progress", "done"));
-        assert!(!transition_allowed("todo", "done"));
-        assert!(!transition_allowed("need_review", "done"));
+        // REQ-AGENT-AUTO-DONE：用户显式放开 Agent 直接置 done。
+        assert!(transition_allowed("in_progress", "done"));
+        assert!(transition_allowed("todo", "done"));
+        assert!(transition_allowed("need_review", "done"));
+        // 但非法回退仍被拒（授权与状态机仍有效）。
+        assert!(!transition_allowed("done", "in_progress"));
+        assert!(!transition_allowed("done", "todo"));
     }
 }

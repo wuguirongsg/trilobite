@@ -19,7 +19,7 @@ use crate::commands::project_changes::{
     CreateContextCandidateInput, ProjectChangeProposal,
 };
 use crate::commands::project_delegation::{
-    update_assigned_task_status, UpdateAssignedTaskStatusInput,
+    assign_task, update_assigned_task_status, AssignTaskInput, UpdateAssignedTaskStatusInput,
 };
 use crate::commands::projects::{
     append_dev_log, get_material, get_project_detail, get_whiteboard, insert_requirement,
@@ -1052,6 +1052,21 @@ pub async fn post_project_tasks(
     for task_in in input.tasks {
         let item = insert_task(&conn, &project_id, task_in)
             .map_err(|e| err(StatusCode::BAD_REQUEST, "create_task_failed", &e))?;
+        // REQ-AGENT-AUTO-DONE：Agent 通过本端点建的任务，自动为当前 session
+        // 建立 active DelegationGrant，免去手动委派。校验逻辑一行不改——
+        // 仍是「有 grant 才能改」，只是 grant 在创建时由系统自动授予。
+        if let Err(e) = assign_task(
+            &state,
+            &project_id,
+            &item.id,
+            AssignTaskInput {
+                session_id: input.session_id.clone(),
+                plan_run_id: None,
+            },
+        ) {
+            // 授权失败不阻断建任务本身，但记录以便排查。
+            eprintln!("auto_assign_task failed for {}: {e}", item.id);
+        }
         created.push(item);
     }
     let _ = host.app.emit("tlb:projects-changed", ());
