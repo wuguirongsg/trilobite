@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-20 16:08] DECISION 伙伴采用独立 Companion Orb / Quick Panel / Control Center 与 `companion` 对话 namespace；关闭主窗口继续由 Host/托盘管理常驻 Runtime，Workstream 为主、对话为协作入口、Research run 进入活动轨迹，概念图与完整交互规格已落地，待 PLAN → decisions/2026-09-20-companion-independent-ui.md
+
 [2026-09-19 22:42] DECISION 伙伴补充两项核心能动性：模糊 Direction 由 Orientation Loop 自主形成暂定目标树/horizon 并以低风险探索消解，不默认等待用户；Workstream 达成后强制 AchievementReview，冻结原成功标准并自主选择 successor/maintaining，避免完成即终止与无限移动目标线 → decisions/2026-09-19-companion-agent-executable-design.md
 
 [2026-09-19 22:20] DECISION 伙伴智能体统一为“管理控制面 + Research 执行面”：Concern/Workstream 持续状态驱动感知、委派、证据回流与自主再决策；discovery 从问题卡升级为推进卡，SNN 为可选选择器而非伙伴本身；形成详细切片、契约、权限和验收基线，待 PLAN → decisions/2026-09-19-companion-agent-executable-design.md

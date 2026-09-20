@@ -16,6 +16,8 @@
   - `docs/requirements/2026-09-10-human-centered-intent-reasoning.md`
   - `docs/design/2026-09-08-conversation-memory-retrieval.md`
 
+- 独立 UI 与常驻窗口系统：`docs/design/2026-09-20-companion-ui-and-window-system.md`
+
 本文是伙伴智能体方向的当前统一设计。上述四份来源文档继续保留为决策历史；若其局部表述与本文冲突，以本文为后续 PLAN 的设计基线。
 
 ---

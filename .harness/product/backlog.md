@@ -32,6 +32,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-09-20] [用户·伙伴独立 UI/DESIGN] **伙伴采用独立悬浮入口、完整控制中心和独立对话列表，待 PLAN**：桌面常驻 Companion Orb 单击打开 Quick Panel，完整“Trilobite 伙伴”窗口以 Direction/Workstream、需要用户、里程碑和维护观察为主，对话为次级协作入口；伙伴对话使用统一 Conversation 协议下的 `companion` namespace，与主 Agent 列表/未读/默认检索隔离；Research Agent 后台 run 进入 Workstream Timeline，不自动生成对话。关闭主窗口不停止伙伴，Host/托盘继续管理 Companion Runtime；退出应用终止全部受管进程。UI 独立但凭据、授权、审计和监督边界共享 Host。设计与概念图见 `docs/design/2026-09-20-companion-ui-and-window-system.md`、`docs/design/assets/2026-09-20-companion-ui-concept.png`。
+
 - [2026-09-19] [用户·伙伴定位重对齐/DESIGN] **伙伴智能体统一可执行设计待 PLAN**：伙伴定位为跨时间的目标管理者与推进者（理解用户、持续感知、主动发现、排优先级、委派、验收、继续/转向/等待），Research Agent 定位为受结构化 `DelegationTask` 驱动的研究与执行智能体。用户可只给模糊 Direction；伙伴须通过 Orientation Loop 自主形成暂定目标树、选择 horizon 并做低风险探索，不能因事实/方法/一般优先级不清就等待用户。现有 discovery 从“问题卡片”升级为带目标/状态/证据/成果/下一步/唤醒条件的 Workstream；取证后必须再综合，同名问题的新证据更新 revision，伙伴在已有授权与低风险范围内无需用户说“继续”。Workstream 达成后强制 AchievementReview：冻结原成功标准，检查残余缺口/副作用/新机会，再创建 successor 或转入 maintaining，不能把 completed 当作整个长期方向终结，也不能无限移动目标线。SNN 保留为可选候选选择器而非伙伴本身；监督器、凭据、代际/回退、评测基线和不可逆授权边界不变。统一设计：`docs/design/2026-09-19-companion-agent-executable-design.md`；建议下一次 PLAN 按 contracts → context/store → orientation → shared AgentLoopKernel → ResearchExecutor → manager/outcome/achievement loop → workbench → optional SNN 拆分，当前未修改 `features.json`。
 
 - [2026-09-18] [VERIFY·用户截图] **未绑定对话的“按文件名阅读项目文档”未进入项目选择/绑定流程，反而调用已收起的 workspace 工具**。截图中用户只给出 `2026-09-10-human-centered-intent-reasoning.md` 并要求分析；会话保持“未附加项目”（正确），但模型仍按旧的通用工作区策略调用 `search_files` / `list_dir`，运行时返回“未知工具”。根因：未绑定策略只覆盖修改/开发等写入意图，且与更早的 full-tier “明确文件名→查工作区”提示词冲突；目录摘要也不能以文件名消歧项目。修复应让未绑定态优先规则覆盖通用工作区规则：文件名/项目文档读取请求在未点名项目时说明边界并展示/请求选择项目；已点名或目录可唯一匹配时先发绑定确认，确认后的下一轮才读取。补充行为验收：无可消歧项目时绝不调用 workspace 工具。
