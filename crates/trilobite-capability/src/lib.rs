@@ -15,7 +15,9 @@ pub use encryption::{
     EncryptedPayload,
 };
 pub use error::{CapabilityError, Result};
-pub use git::{GitCommit, GitCred, GitStatus, GitStorage, NoteCommitInfo, SyncResult};
+pub use git::{
+    GitCommit, GitCred, GitFileDiff, GitStatus, GitStorage, NoteCommitInfo, SyncResult,
+};
 pub use preview::{preview_document, DocumentPreview};
 pub use search::{SearchHit, SearchIndex, SearchQuery};
 pub use workspace::{

@@ -72,6 +72,12 @@ interface UiStore {
   closeSearchPanel: () => void;
   openObservations: () => void;
   closeObservations: () => void;
+  /** 当前打开的 git diff 文件（主区覆盖层）；非空时 App.tsx 渲染 DiffView */
+  gitDiffPath: string | null;
+  /** 打开 diff 前的视图，关闭 diff 时恢复 */
+  gitDiffReturnView: AppView | null;
+  openGitDiff: (path: string) => void;
+  closeGitDiff: () => void;
 }
 
 export const useUiStore = create<UiStore>((set, get) => ({
@@ -102,6 +108,8 @@ export const useUiStore = create<UiStore>((set, get) => ({
   encryptionDialogMode: null,
   searchPanelOpen: false,
   observationsOpen: false,
+  gitDiffPath: null,
+  gitDiffReturnView: null,
 
   setView: async (view) => {
     // 离开 workspace 视图会把 <Editor/> 整体卸载（App.tsx 用三元渲染，不像
@@ -233,6 +241,18 @@ export const useUiStore = create<UiStore>((set, get) => ({
   closeSearchPanel: () => set({ searchPanelOpen: false }),
   openObservations: () => set({ observationsOpen: true }),
   closeObservations: () => set({ observationsOpen: false }),
+  openGitDiff: (path) =>
+    set((s) => ({
+      gitDiffPath: path,
+      // 只在首次打开时记录返回视图（在 diff 间切换不覆盖）
+      gitDiffReturnView:
+        s.gitDiffPath === null ? s.view : s.gitDiffReturnView,
+    })),
+  closeGitDiff: () =>
+    set((s) => {
+      const back = s.gitDiffReturnView;
+      return { gitDiffPath: null, gitDiffReturnView: null, view: back ?? s.view };
+    }),
 
   refreshGitStatus: async () => {
     try {

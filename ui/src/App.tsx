@@ -11,6 +11,7 @@ import AgentPanel from "./components/AgentPanel";
 import { CommitDialog } from "./components/CommitDialog";
 import GalleryView from "./components/GalleryView";
 import GitDashboard from "./components/GitDashboard";
+import { GitDiffView } from "./components/GitDiffView";
 import ProjectsPage from "./components/ProjectsPage";
 import SearchPanel from "./components/SearchPanel";
 import { ObservationsOverlay } from "./components/observations/ObservationsOverlay";
@@ -277,7 +278,7 @@ function MainApp() {
           <ErrorBoundary>
             <TopBar />
           </ErrorBoundary>
-          <div className="flex-1 overflow-hidden">
+          <div className="flex-1 overflow-hidden relative">
             <ErrorBoundary>
               {view === "workspace" ? (
                 <FileWorkspace />
@@ -292,6 +293,9 @@ function MainApp() {
               ) : (
                 <SettingsPage />
               )}
+            </ErrorBoundary>
+            <ErrorBoundary>
+              <GitDiffView />
             </ErrorBoundary>
           </div>
         </main>

@@ -1098,7 +1098,7 @@ function OverviewTab({
   nextTasks,
   onNavigate,
   onOpenSettings,
-  onChanged,
+  onChanged: _onChanged,
 }: {
   detail: ProjectDetail;
   nextTasks: ProjectDetail["tasks"];

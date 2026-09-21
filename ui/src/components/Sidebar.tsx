@@ -20,6 +20,7 @@ import { useFileStore } from "../stores/fileStore";
 import { useUiStore, type AppView } from "../stores/uiStore";
 import { useT, type I18nKey } from "../i18n";
 import { FileTree } from "./workspace/FileTree";
+import { ChangedFilesList } from "./sidebar/ChangedFilesList";
 import { VaultSwitcher } from "./sidebar/VaultSwitcher";
 import { HistoryPanel } from "./agent/HistoryPanel";
 import { startNewConversation } from "./agent/conversationActions";
@@ -133,6 +134,7 @@ export default function Sidebar() {
   const [width, setWidth] = useState(readSidebarWidth);
   const [chatsCollapsed, setChatsCollapsed] = useState(() => readStoredBool(CHATS_COLLAPSED_KEY, false));
   const [filesCollapsed, setFilesCollapsed] = useState(() => readStoredBool(FILES_COLLAPSED_KEY, false));
+  const [showChangedFiles, setShowChangedFiles] = useState(false);
   const [chatsRatio, setChatsRatio] = useState(readChatsRatio);
   const explorerRef = useRef<HTMLDivElement>(null);
 
@@ -159,7 +161,6 @@ export default function Sidebar() {
     refreshGitStatus,
     hasRemote,
     refreshRemoteStatus,
-    openCommitDialog,
     syncGit,
     syncing,
   } = useUiStore();
@@ -373,7 +374,15 @@ export default function Sidebar() {
           actions={(
             <>
               <button
-                onClick={() => openCommitDialog()}
+                onClick={() => {
+                  if (showChangedFiles) {
+                    setShowChangedFiles(false);
+                    return;
+                  }
+                  setShowChangedFiles(true);
+                  // 打开"更改"列表时刷新一次，避免用到过期的文件列表
+                  void refreshGitStatus();
+                }}
                 className={`relative p-1 rounded transition-colors ${
                   pendingCount > 0
                     ? "text-primary hover:bg-primary/10"
@@ -418,7 +427,11 @@ export default function Sidebar() {
               {syncMsg.text}
             </div>
           )}
-          <FileTree />
+          {showChangedFiles ? (
+            <ChangedFilesList onBack={() => setShowChangedFiles(false)} />
+          ) : (
+            <FileTree />
+          )}
         </div>
       </div>
 

@@ -4,6 +4,7 @@ import type {
   ColumnDef,
   DatabaseMeta,
   GitCommit,
+  GitFileDiff,
   GitStatus,
   ImportResult,
   NoteAsset,
@@ -242,6 +243,9 @@ export const api = {
     invoke<void>("delete_vault_resource", { relativePath }),
 
   gitStatus: () => invoke<GitStatus>("git_status"),
+
+  gitDiffFile: (path: string) =>
+    invoke<GitFileDiff>("git_diff_file", { path }),
 
   gitPush: () => invoke<void>("git_push"),
 

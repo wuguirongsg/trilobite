@@ -690,6 +690,7 @@ pub fn run() {
             commands::notes::list_vault_resources,
             commands::notes::delete_vault_resource,
             commands::git::git_status,
+            commands::git::git_diff_file,
             commands::git::git_push,
             commands::git::git_push_to,
             commands::git::git_force_push,

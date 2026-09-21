@@ -70,6 +70,14 @@ export interface GitFileStatus {
   staged: boolean;
 }
 
+export interface GitFileDiff {
+  path: string;
+  status: "added" | "modified" | "deleted";
+  old_content: string | null;
+  new_content: string | null;
+  binary: boolean;
+}
+
 export interface GitCommit {
   hash: string;
   message: string;

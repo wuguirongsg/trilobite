@@ -155,6 +155,9 @@
     "resize": "Resize sidebar",
     "resize_sections": "Resize sections",
     "files": "Files",
+    "changes": "Changes",
+    "back_to_tree": "Back to file tree",
+    "no_changes": "No uncommitted changes",
     "create": "Create",
     "new_folder": "New folder",
     "no_notes": "No notes yet, click + to create",
@@ -715,6 +718,8 @@
   },
   "git": {
     "title": "Git Dashboard",
+    "diff_binary": "Binary file, cannot compare",
+    "diff_close": "Close diff",
     "branch": "Branch",
     "ahead": "↓ {{n}} to push",
     "behind": "↑ {{n}} to pull",

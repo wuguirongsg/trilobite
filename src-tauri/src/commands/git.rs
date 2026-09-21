@@ -1,5 +1,5 @@
 use chrono::Local;
-use trilobite_capability::{GitCommit, GitCred, GitStatus, SyncResult};
+use trilobite_capability::{GitCommit, GitCred, GitFileDiff, GitStatus, SyncResult};
 use serde::Serialize;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -338,6 +338,21 @@ pub fn git_status(state: State<'_, AppState>) -> Result<GitStatus, String> {
         .unwrap()
         .git
         .status()
+        .map_err(|e| e.to_string())
+}
+
+/// 单文件 HEAD vs 工作区的内容差异（供 Monaco DiffEditor）
+#[tauri::command]
+pub fn git_diff_file(
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<GitFileDiff, String> {
+    state
+        .vault
+        .lock()
+        .unwrap()
+        .git
+        .file_diff(&path)
         .map_err(|e| e.to_string())
 }
 

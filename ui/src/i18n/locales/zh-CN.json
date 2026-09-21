@@ -155,6 +155,9 @@
     "resize": "调整侧栏宽度",
     "resize_sections": "调整分区高度",
     "files": "Files",
+    "changes": "更改",
+    "back_to_tree": "返回文件树",
+    "no_changes": "没有未提交的更改",
     "create": "新建",
     "new_folder": "新建文件夹",
     "no_notes": "还没有笔记，点击 + 新建",
@@ -715,6 +718,8 @@
   },
   "git": {
     "title": "Git Dashboard",
+    "diff_binary": "二进制文件，无法对比",
+    "diff_close": "关闭对比",
     "branch": "分支",
     "ahead": "↓ {{n}} 待推送",
     "behind": "↑ {{n}} 待拉取",
