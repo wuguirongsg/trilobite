@@ -487,7 +487,9 @@
     "project_picker_none": "No project attached",
     "project_picker_locked": "Project bound to conversation (locked)",
     "project_capability_tiny": "This model only supports project read-only tools (map and small batch reads). Proposals and task status updates are unavailable.",
-    "project_capability_light": "This model can update delegated task status. Complex batch change proposals stay off by default."
+    "project_capability_light": "This model can update delegated task status. Complex batch change proposals stay off by default.",
+    "archive_conv": "Archive",
+    "archived_empty": "No archived conversations"
   },
   "autonomy": {
     "chat_tab": "Chat",
@@ -835,7 +837,8 @@
       "solvers": "Solver Tools",
       "skills": "Skills",
       "tools": "Tools",
-      "memory": "Memory"
+      "memory": "Memory",
+      "archived": "Archived"
     },
     "tools": {
       "title": "Agent Tools",
@@ -1386,6 +1389,17 @@
       "disabled": "Disabled",
       "err_not_started": "AI engine is not running. Configure and start it in LLM settings first.",
       "err_no_port": "Cannot reach the AI engine port."
+    },
+    "archived": {
+      "title": "Archived conversations",
+      "subtitle": "Archiving deletes nothing: the original conversation is kept in full and stays searchable, it just stops taking up the left-hand list.",
+      "empty": "No archived conversations",
+      "empty_hint": "Hover a conversation in the left list and click the archive icon.",
+      "count": "{{count}} archived conversation(s)",
+      "at": "Archived",
+      "unarchive": "Unarchive",
+      "delete_title": "Permanently delete this conversation?",
+      "delete_message": "The messages and related records of \"{{title}}\" will be removed permanently and cannot be recovered. If you only want it out of the list, unarchive it instead."
     }
   },
   "slash_menu": {

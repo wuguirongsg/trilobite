@@ -1,11 +1,56 @@
 import { describe, expect, it } from "vitest";
 import {
+  activeConvs,
+  archivedConvs,
   convContentFingerprint,
   convContentUnchanged,
+  isArchived,
   rememberConvContent,
   toSidecarChatHistory,
 } from "./convStorage";
-import type { Message } from "./types";
+import type { ConvMeta, Message } from "./types";
+
+describe("conversation archive helpers", () => {
+  const meta = (id: string, extra: Partial<ConvMeta> = {}): ConvMeta => ({
+    id,
+    title: id,
+    createdAt: 1,
+    updatedAt: 10,
+    ...extra,
+  });
+
+  it("treats missing status as active and status=archived as archived", () => {
+    expect(isArchived(meta("a"))).toBe(false);
+    expect(isArchived(meta("b", { status: "active" }))).toBe(false);
+    expect(isArchived(meta("c", { status: "archived" }))).toBe(true);
+  });
+
+  it("keeps archived conversations out of the active list without dropping them", () => {
+    const index = [
+      meta("a"),
+      meta("b", { status: "archived", archivedAt: 50, updatedAt: 99 }),
+      meta("c"),
+    ];
+    expect(activeConvs(index).map((c) => c.id)).toEqual(["a", "c"]);
+    expect(archivedConvs(index).map((c) => c.id)).toEqual(["b"]);
+  });
+
+  it("orders archived conversations by archivedAt desc, falling back to updatedAt", () => {
+    const index = [
+      meta("old", { status: "archived", archivedAt: 10 }),
+      meta("new", { status: "archived", archivedAt: 90 }),
+      meta("legacy", { status: "archived", updatedAt: 500 }),
+    ];
+    expect(archivedConvs(index).map((c) => c.id)).toEqual(["legacy", "new", "old"]);
+  });
+
+  it("does not mutate the caller's index", () => {
+    const index = [meta("a"), meta("b", { status: "archived" })];
+    const active = activeConvs(index);
+    active.push(meta("injected"));
+    expect(index).toHaveLength(2);
+  });
+});
 
 describe("convContentFingerprint", () => {
   it("ignores streaming flags so merely opening a chat is not a content change", () => {

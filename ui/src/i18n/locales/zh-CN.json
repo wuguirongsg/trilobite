@@ -487,7 +487,9 @@
     "project_picker_none": "未附加项目",
     "project_picker_locked": "已绑定项目，对话中不可更改",
     "project_capability_tiny": "当前模型仅支持项目只读（地图与小批量正文），不能提交提案或更新任务状态。",
-    "project_capability_light": "当前模型可读写已委派任务状态；复杂批量变更提案默认关闭。"
+    "project_capability_light": "当前模型可读写已委派任务状态；复杂批量变更提案默认关闭。",
+    "archive_conv": "归档",
+    "archived_empty": "暂无已归档对话"
   },
   "autonomy": {
     "chat_tab": "对话",
@@ -835,7 +837,8 @@
       "solvers": "推理求解器",
       "skills": "技能",
       "tools": "工具",
-      "memory": "记忆"
+      "memory": "记忆",
+      "archived": "已归档对话"
     },
     "tools": {
       "title": "Agent 工具",
@@ -1386,6 +1389,17 @@
       "disabled": "已禁用",
       "err_not_started": "AI 引擎尚未启动，请先在 LLM 设置中配置并启动。",
       "err_no_port": "无法连接 AI 引擎端口。"
+    },
+    "archived": {
+      "title": "已归档对话",
+      "subtitle": "归档不会删除任何内容：原始会话完整保留，也仍参与历史检索，只是不再占用左侧对话列表。",
+      "empty": "暂无已归档对话",
+      "empty_hint": "在左侧对话列表悬浮某条对话，点击归档图标即可归档。",
+      "count": "共 {{count}} 条已归档对话",
+      "at": "归档于",
+      "unarchive": "取消归档",
+      "delete_title": "永久删除该对话？",
+      "delete_message": "「{{title}}」的原始消息与相关记录将被永久移除，无法恢复。若只是想让它离开列表，请改用「取消归档」后再归档。"
     }
   },
   "slash_menu": {

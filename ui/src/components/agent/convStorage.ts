@@ -245,6 +245,67 @@ export async function updateConvTitle(id: string, title: string) {
 }
 
 /**
+ * 是否已归档。
+ *
+ * 归档 = 生命周期状态，不是删除：原始消息文件、索引条目和检索能力都保留，
+ * 只是不再出现在左侧活跃列表里。
+ */
+export function isArchived(meta: Pick<ConvMeta, "status">): boolean {
+  return meta.status === "archived";
+}
+
+/** 活跃（未归档）会话，保持既有排序不变。 */
+export function activeConvs(index: ConvMeta[] = _indexCache): ConvMeta[] {
+  return index.filter((conv) => !isArchived(conv));
+}
+
+/** 已归档会话，按归档时间倒序（缺省回落到 updatedAt）。 */
+export function archivedConvs(index: ConvMeta[] = _indexCache): ConvMeta[] {
+  return index
+    .filter(isArchived)
+    .sort((a, b) => (b.archivedAt ?? b.updatedAt) - (a.archivedAt ?? a.updatedAt));
+}
+
+/**
+ * 归档单条对话：只改生命周期状态，不删除任何原始记录，仍参与历史检索。
+ * 成功后就地更新缓存条目，避免整表 refresh 带来的列表闪动。
+ */
+export async function archiveConv(id: string): Promise<void> {
+  try {
+    const entry = await invoke<ConvMeta>("archive_conv", { id });
+    applyConvMeta(id, entry, { status: "archived", archivedAt: Date.now() });
+  } catch (e) {
+    console.error("archiveConv failed:", e);
+  }
+}
+
+/** 取消归档，把会话恢复回活跃列表。 */
+export async function unarchiveConv(id: string): Promise<void> {
+  try {
+    const entry = await invoke<ConvMeta>("unarchive_conv", { id });
+    applyConvMeta(id, entry, { status: null, archivedAt: null });
+  } catch (e) {
+    console.error("unarchiveConv failed:", e);
+  }
+}
+
+/** 用命令返回值更新缓存条目；字段缺失时回落到调用方给定的期望值。 */
+function applyConvMeta(
+  id: string,
+  entry: ConvMeta | null | undefined,
+  fallback: Pick<ConvMeta, "status" | "archivedAt">,
+): void {
+  const cached = _indexCache.find((c) => c.id === id);
+  if (!cached) {
+    emitConvIndexChanged();
+    return;
+  }
+  cached.status = entry?.status ?? fallback.status;
+  cached.archivedAt = entry?.archivedAt ?? fallback.archivedAt;
+  emitConvIndexChanged();
+}
+
+/**
  * 归一化会话备注：前后空白裁剪；空串等价于「无备注」（返回 null）。
  * 与 Rust `set_conv_note` 的语义保持一致（trim 后为空即删除）。
  */

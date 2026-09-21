@@ -57,6 +57,13 @@ vi.mock("./convStorage", () => ({
   getConvIndexSync: () => convs,
   refreshConvIndex: vi.fn().mockResolvedValue(convs),
   deleteConv: vi.fn(),
+  archiveConv: vi.fn().mockResolvedValue(undefined),
+  unarchiveConv: vi.fn().mockResolvedValue(undefined),
+  isArchived: (meta: { status?: string | null }) => meta.status === "archived",
+  activeConvs: (list: { status?: string | null }[]) =>
+    list.filter((c) => c.status !== "archived"),
+  archivedConvs: (list: { status?: string | null }[]) =>
+    list.filter((c) => c.status === "archived"),
   fmtDate: () => "昨天",
   loadConvMessages: vi.fn().mockResolvedValue([]),
   makeWelcomeMsg: vi.fn(),
@@ -124,5 +131,20 @@ describe("HistoryPanel sorting", () => {
     // 项目 A 对话被置顶到最前
     expect(idx2).toBeLessThan(idx1);
     expect(idx1).toBeLessThan(idx3);
+  });
+
+  it("hides archived conversations from the active list", () => {
+    mockProjectState.navigation = null;
+    mockProjectState.scope = null;
+    convs[2].status = "archived";
+
+    try {
+      const html = renderToStaticMarkup(<HistoryPanel />);
+      expect(html).toContain("非项目对话 1");
+      expect(html).toContain("项目 A 对话");
+      expect(html).not.toContain("非项目对话 2");
+    } finally {
+      delete convs[2].status;
+    }
   });
 });

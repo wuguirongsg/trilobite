@@ -1,4 +1,4 @@
-import { FolderKanban, MessageCircle, Square, Trash2 } from "lucide-react";
+import { Archive, FolderKanban, MessageCircle, Square, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useT } from "../../i18n";
 import { api } from "../../lib/tauri";
@@ -6,7 +6,7 @@ import { useAgentStore } from "../../stores/agentStore";
 import { useProjectAgentStore } from "../../stores/projectAgentStore";
 import { afterDeleteConversation, openConversation } from "./conversationActions";
 import { stopConversationRun } from "./chatRunClient";
-import { deleteConv, fmtDate, getConvIndexSync, loadConvMessages, makeWelcomeMsg, refreshConvIndex } from "./convStorage";
+import { activeConvs, archiveConv, deleteConv, fmtDate, getConvIndexSync, loadConvMessages, makeWelcomeMsg, refreshConvIndex } from "./convStorage";
 import type { ConvMeta } from "./types";
 
 export function HistoryPanel() {
@@ -52,8 +52,10 @@ export function HistoryPanel() {
   }, []);
 
   const sortedIndex = useMemo(() => {
-    if (!preferProjectId) return index;
-    return [...index].sort((a, b) => {
+    // 已归档会话不再出现在活跃列表；归档管理在「设置 → 已归档对话」。
+    const visible = activeConvs(index);
+    if (!preferProjectId) return visible;
+    return [...visible].sort((a, b) => {
       const aMatch = a.projectBinding?.projectId === preferProjectId ? 0 : 1;
       const bMatch = b.projectBinding?.projectId === preferProjectId ? 0 : 1;
       if (aMatch !== bMatch) return aMatch - bMatch;
@@ -65,6 +67,12 @@ export function HistoryPanel() {
     e.stopPropagation();
     void deleteConv(id);
     afterDeleteConversation(id, t);
+  }
+
+  function handleArchive(e: React.MouseEvent, id: string) {
+    e.stopPropagation();
+    // 归档后该会话从活跃列表消失；若正是当前会话，按删除后的既有语义切到一个新会话。
+    void archiveConv(id).then(() => afterDeleteConversation(id, t));
   }
 
   async function handleSelect(conv: ConvMeta) {
@@ -148,6 +156,14 @@ export function HistoryPanel() {
                 <Square size={10} fill="currentColor" strokeWidth={0} />
               </button>
             )}
+            <button
+              type="button"
+              onClick={(e) => handleArchive(e, conv.id)}
+              className="opacity-0 group-hover/conv:opacity-100 p-0.5 rounded hover:bg-primary/10 hover:text-primary text-on-surface-variant/40 transition-all flex-shrink-0"
+              title={t("agent.archive_conv")}
+            >
+              <Archive size={12} />
+            </button>
             <button
               type="button"
               onClick={(e) => handleDelete(e, conv.id)}
