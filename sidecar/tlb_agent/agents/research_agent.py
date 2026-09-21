@@ -35,7 +35,13 @@ from langchain_core.messages import (
 from langchain_core.tools import tool
 
 from tlb_agent.core.auth_gate import request_auth
-from tlb_agent.core.llm import bind_llm_session, get_llm, get_vision_llm
+from tlb_agent.core.llm import (
+    bind_llm_override,
+    bind_llm_session,
+    current_llm_override,
+    get_llm,
+    get_vision_llm,
+)
 from tlb_agent.core.inference import (
     InferenceOptions,
     ResolvedInference,
@@ -2107,9 +2113,42 @@ def _bound_project_workspace(scope) -> str | None:
     return str(root) if root else None
 
 
+def _resolve_conversation_llm(req: ChatRequest) -> dict | None:
+    """解析本回合该对话的模型覆盖（下一轮生效由写侧保证）。
+
+    优先级：请求携带的 llm_override（前端已持有会话元数据，避免额外 IPC）
+    → Host API 按 session_id 读取权威绑定 → None（回落全局默认）。
+    Host 不可达时静默回落，不阻断对话。
+    """
+    ov = getattr(req, "llm_override", None)
+    if ov:
+        return ov
+    session_id = (req.session_id or "").strip()
+    if not session_id:
+        return None
+    try:
+        from tlb_agent.core import host_client
+
+        return host_client.get_conversation_llm_override(session_id)
+    except Exception:
+        return None
+
+
+def _context_window_target(settings) -> tuple[str, str]:
+    """context_window 解析目标：对话绑定优先，否则全局默认。"""
+    ov = current_llm_override()
+    if ov:
+        return (
+            str(ov.get("provider") or settings.tlb_llm_provider),
+            str(ov.get("model") or settings.tlb_llm_model),
+        )
+    return settings.tlb_llm_provider, settings.tlb_llm_model
+
+
 async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
     """对话 ReAct 循环，yield SSE 字符串序列。"""
     bind_llm_session(req.session_id)
+    bind_llm_override(_resolve_conversation_llm(req))
     tier = _get_model_tier()
     settings = AgentSettings()
     vault_path = settings.tlb_vault_path
@@ -2419,8 +2458,7 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
             messages.append(_assistant_from_history(msg))
 
     context_usage = ContextUsageTracker(resolve_context_window(
-        settings.tlb_llm_provider,
-        settings.tlb_llm_model,
+        *(_context_window_target(settings)),
         request_inference.context_window_tokens,
     ))
 

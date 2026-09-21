@@ -5,7 +5,7 @@ use crate::sidecar;
 use crate::state::AppState;
 use crate::status_telemetry;
 
-fn is_local_llm_provider(provider: &str) -> bool {
+pub(crate) fn is_local_llm_provider(provider: &str) -> bool {
     matches!(provider, "ollama" | "llamacpp" | "lmstudio" | "vllm" | "sglang")
 }
 

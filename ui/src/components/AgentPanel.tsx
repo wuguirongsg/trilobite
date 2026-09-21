@@ -189,6 +189,9 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
   const projectScope = useProjectAgentStore((s) => s.scope);
 
   const convId = useAgentStore((s) => s.selectedConversationId);
+  const convLlmOverride = useAgentStore(
+    (s) => getConvIndexSync().find((c) => c.id === s.selectedConversationId)?.llmOverride ?? null,
+  );
   const messages = useAgentStore((s) => s.conversationsById[s.selectedConversationId]?.messages) ?? EMPTY_MESSAGES;
   const input = useAgentStore((s) => s.conversationsById[s.selectedConversationId]?.draft.text) ?? "";
   const mentions = useAgentStore((s) => s.conversationsById[s.selectedConversationId]?.draft.mentions) ?? EMPTY_MENTIONS;
@@ -538,6 +541,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
       },
       enabledSkills: getEnabledSkillIds(),
       projectScope: projectScope ?? null,
+      llmOverride: convLlmOverride,
       t,
     });
   }

@@ -10,7 +10,8 @@ use std::path::{Path as FsPath, PathBuf};
 use tauri::{Emitter, Manager};
 
 use crate::commands::conv_history::{
-    read_conversation_project_scope, ConversationProjectScope, ProjectFocusScope,
+    read_conversation_llm_override, read_conversation_project_scope, ConversationLlmOverride,
+    ConversationProjectScope, ProjectFocusScope,
 };
 use crate::commands::project_changes::{
     add_structure_nodes, create_change_proposal, create_context_candidate,
@@ -279,6 +280,15 @@ pub async fn conversation_project_scope(
 ) -> Result<Json<ConversationProjectScope>, (StatusCode, Json<HostErrorBody>)> {
     let state = host.app.state::<AppState>();
     Ok(Json(read_conversation_project_scope(&state, &session_id)))
+}
+
+/// 读取对话的权威模型绑定（供 sidecar 回合开始时解析）。无绑定时返回 null。
+pub async fn conversation_llm_override(
+    State(host): State<HostState>,
+    Path(session_id): Path<String>,
+) -> Result<Json<Option<ConversationLlmOverride>>, (StatusCode, Json<HostErrorBody>)> {
+    let state = host.app.state::<AppState>();
+    Ok(Json(read_conversation_llm_override(&state, &session_id)))
 }
 
 /// 项目发现目录：不要求 conversation binding，供全局对话先确认目标项目。

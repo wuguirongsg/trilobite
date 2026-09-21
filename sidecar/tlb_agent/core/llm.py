@@ -1,3 +1,4 @@
+import json
 import uuid
 from contextvars import ContextVar, Token
 from typing import Any
@@ -20,6 +21,54 @@ _LOCAL_MAX_OUTPUT_TOKENS = 2048
 _LOCAL_REQUEST_TIMEOUT_SECONDS = 120
 _OPENCODE_USER_AGENT = "trilobite/0.1.0"
 _llm_session_id: ContextVar[str | None] = ContextVar("tlb_llm_session_id", default=None)
+# 对话级模型绑定：由 run_chat 在回合开始时按 session_id 解析后绑定。
+# 结构：{"provider", "model", "baseUrl"/"base_url", "reasoningEffort", ...} 的内联快照。
+# 未绑定（None）时回落到 AgentSettings 的全局配置。
+_llm_override: ContextVar[dict[str, Any] | None] = ContextVar(
+    "tlb_llm_override", default=None
+)
+
+
+def bind_llm_override(override: dict[str, Any] | None) -> Token[dict[str, Any] | None]:
+    """绑定当前回合的对话级模型覆盖（下一轮生效由调用方保证）。"""
+    return _llm_override.set(override or None)
+
+
+def reset_llm_override(token: Token[dict[str, Any] | None]) -> None:
+    _llm_override.reset(token)
+
+
+def current_llm_override() -> dict[str, Any] | None:
+    return _llm_override.get()
+
+
+def _load_llm_keys() -> dict[str, str]:
+    """解析 Rust spawn 时注入的 TLB_LLM_KEYS（JSON map: provider -> key）。
+
+    边界：Key 由 Host 从既有 Keychain 读取后一次性注入，Python 不新增读取路径。
+    """
+    raw = (AgentSettings().tlb_llm_keys or "").strip()
+    if not raw:
+        return {}
+    try:
+        data = json.loads(raw)
+    except (json.JSONDecodeError, TypeError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {str(k): str(v) for k, v in data.items() if v}
+
+
+def resolve_api_key(provider: str) -> str | None:
+    """按 Provider 取 API Key：优先多 Provider 表，回落全局单 Key。"""
+    provider = (provider or "").lower()
+    keys = _load_llm_keys()
+    if provider in keys:
+        return keys[provider]
+    settings = AgentSettings()
+    if provider == (settings.tlb_llm_provider or "").lower():
+        return settings.tlb_api_key or None
+    return None
 
 
 def bind_llm_session(session_id: str | None) -> Token[str | None]:
@@ -211,9 +260,11 @@ def _build_chat_model(
     inference: InferenceOptions | None = None,
     purpose: InvocationPurpose = "default",
     session_id: str | None = None,
+    generation_overrides: dict[str, Any] | None = None,
 ) -> BaseChatModel:
     provider = provider.lower()
     base_url = base_url or None
+    _ = generation_overrides  # context_window 等由调用方在 resolve_context_window 使用
 
     if provider == "deepseek" and not base_url:
         base_url = "https://api.deepseek.com"
@@ -284,9 +335,35 @@ def get_llm(
 
     Rust spawn 时通过 TLB_LLM_PROVIDER / TLB_LLM_MODEL /
     TLB_LLM_BASE_URL / TLB_API_KEY 注入配置，无需写 keychain。
+
+    对话级模型绑定：若当前回合已通过 ``bind_llm_override`` 绑定了该对话的
+    模型覆盖（provider/model/baseUrl/生成参数），优先使用之；未绑定时回落
+    到全局 settings。切换由会话索引驱动，下一轮生效，不重启 sidecar。
     """
     if settings is None:
         settings = AgentSettings()
+
+    ov = _llm_override.get()
+    if ov:
+        provider = str(ov.get("provider") or settings.tlb_llm_provider)
+        model = str(ov.get("model") or settings.tlb_llm_model)
+        base_url = ov.get("baseUrl") or ov.get("base_url") or None
+        api_key = resolve_api_key(provider)
+        if provider.lower() not in _LOCAL_PROVIDERS and not api_key:
+            raise LLMConfigError(
+                f"对话绑定的模型 {provider}/{model} 缺少 API Key，"
+                f"请在设置中为 {provider} 配置密钥"
+            )
+        return _build_chat_model(
+            provider,
+            model,
+            api_key,
+            base_url,
+            inference,
+            purpose,
+            session_id=session_id,
+            generation_overrides=_generation_overrides(ov),
+        )
 
     return _build_chat_model(
         settings.tlb_llm_provider,
@@ -297,6 +374,19 @@ def get_llm(
         purpose,
         session_id=session_id,
     )
+
+
+def _generation_overrides(ov: dict[str, Any]) -> dict[str, Any]:
+    """从对话覆盖快照中提取生成参数（camelCase 或 snake_case 均接受）。"""
+    out: dict[str, Any] = {}
+    ctx = ov.get("contextWindowTokens") or ov.get("context_window_tokens")
+    if ctx:
+        out["context_window_tokens"] = int(ctx)
+    return out
+
+
+class LLMConfigError(RuntimeError):
+    """模型配置不完整（如缺少 API Key）时抛出，避免静默回落。"""
 
 
 def get_vision_llm(

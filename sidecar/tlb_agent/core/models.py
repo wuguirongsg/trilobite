@@ -63,6 +63,9 @@ class ChatRequest(BaseModel):
     turn_id: str = ""  # 同一对话内的回合标识；重复请求据此幂等
     thinking_enabled: bool = False
     inference: InferenceOptions = Field(default_factory=InferenceOptions)
+    # 对话级模型绑定：该对话本回合应使用的模型覆盖（内联快照）。
+    # 缺省或 None 时回落服务端全局配置。由前端随请求下发（下一轮生效）。
+    llm_override: dict | None = None
     plugin_prompts: list[str] = Field(default_factory=list)
     enabled_skills: list[str] = Field(default_factory=list)
     # Project Workspace 可选上下文（由项目页 AgentPanel 注入）

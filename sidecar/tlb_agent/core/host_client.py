@@ -174,6 +174,16 @@ def get_conversation_project_scope(session_id: str) -> dict[str, Any]:
     return data
 
 
+def get_conversation_llm_override(session_id: str) -> dict[str, Any] | None:
+    """读取对话的权威模型绑定（内联快照）；无绑定时返回 None。"""
+    data = _get(f"/conversations/{session_id}/llm")
+    if data is None:
+        return None
+    if not isinstance(data, dict):
+        raise RuntimeError("conversation llm 响应格式错误")
+    return data
+
+
 def list_project_discoveries(
     *,
     query: str | None = None,

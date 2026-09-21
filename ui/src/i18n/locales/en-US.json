@@ -123,8 +123,12 @@
     "self_evolution_modifying": "Self-evolution · Modifying",
     "self_evolution_validating": "Self-evolution · Validating",
     "self_evolution_promoting": "Self-evolution · Promoting",
-    "llm_title": "Current model, click to open Agent",
-    "llm_unknown": "None"
+    "llm_title": "Conversation model — click to switch",
+    "llm_unknown": "None",
+    "llm_conv_scope": "Model for this conversation (next turn)",
+    "llm_no_conv": "No conversation selected",
+    "llm_no_key": "No API key",
+    "llm_clear": "Clear binding (fall back to global default)"
   },
   "statusbar": {
     "branch": "Current branch",

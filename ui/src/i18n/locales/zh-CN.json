@@ -123,8 +123,12 @@
     "self_evolution_modifying": "自我进化 · 修改中",
     "self_evolution_validating": "自我进化 · 验证中",
     "self_evolution_promoting": "自我进化 · 晋升中",
-    "llm_title": "当前模型，点击打开 Agent",
-    "llm_unknown": "未选择"
+    "llm_title": "当前对话模型，点击切换",
+    "llm_unknown": "未选择",
+    "llm_conv_scope": "本对话模型（下一轮生效）",
+    "llm_no_conv": "未选择对话，切换将作用于新对话",
+    "llm_no_key": "未配置密钥",
+    "llm_clear": "清除绑定（回落全局默认）"
   },
   "statusbar": {
     "branch": "当前分支",

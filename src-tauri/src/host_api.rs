@@ -380,6 +380,10 @@ pub async fn start(app: AppHandle) -> Result<(u16, String), String> {
             get(crate::host_projects::conversation_project_scope),
         )
         .route(
+            "/conversations/:session_id/llm",
+            get(crate::host_projects::conversation_llm_override),
+        )
+        .route(
             "/projects/discovery",
             get(crate::host_projects::project_discovery),
         )

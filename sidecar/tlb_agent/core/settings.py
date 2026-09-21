@@ -16,6 +16,10 @@ class AgentSettings(BaseSettings):
     tlb_llm_model: str = "claude-sonnet-4-6"
     tlb_llm_base_url: str = ""
 
+    # 全部 LLM Provider 的 Key（JSON map: provider -> key）。
+    # 供对话级模型绑定跨 Provider 取 Key；由 Rust 复用既有 Keychain 读取后注入。
+    tlb_llm_keys: str = ""
+
     # 通用 API Key（Rust 从 Keychain 读取对应 provider 的 key 后注入）
     tlb_api_key: str = ""
 

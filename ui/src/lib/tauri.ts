@@ -82,6 +82,27 @@ export interface LlmGenerationOptions {
   contextWindowTokens?: number;
 }
 
+/** 对话级模型绑定：该对话后续回合使用的模型内联快照（REQ-29）。 */
+export interface ConversationLlmOverride {
+  provider: string;
+  model: string;
+  baseUrl?: string;
+  reasoningEffort?: ReasoningEffort;
+  maxOutputTokens?: number;
+  temperature?: number;
+  contextWindowTokens?: number;
+  updatedAt: number;
+}
+
+/** 单个 Provider 的模型目录项（供对话级模型下拉渲染）。 */
+export interface LlmCatalogEntry {
+  provider: string;
+  profile?: LlmProfile;
+  models: string[];
+  apiKeyConfigured: boolean;
+  isLocal: boolean;
+}
+
 export interface ImageGenerationConfig {
   provider: string;
   model: string;
@@ -283,6 +304,14 @@ export const api = {
 
   getLlmProfiles: () =>
     invoke<Record<string, LlmProfile>>("get_llm_profiles"),
+
+  /** 全部已配置 Provider 的模型目录（profile + 历史模型 + 是否配 key）。 */
+  getLlmCatalog: () =>
+    invoke<LlmCatalogEntry[]>("get_llm_catalog"),
+
+  /** 设置/清除某对话的模型绑定；传 null 清除，回落全局默认。 */
+  setConvLlm: (id: string, llmOverride: ConversationLlmOverride | null) =>
+    invoke<unknown>("set_conv_llm", { id, llmOverride }),
 
   saveLlmProfile: (
     provider: string,

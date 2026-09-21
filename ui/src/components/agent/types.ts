@@ -1,5 +1,7 @@
 // ── Agent 面板数据类型 ─────────────────────────────────────────
 
+import type { ConversationLlmOverride } from "../../lib/tauri";
+
 export interface ConversationProjectBinding {
   vaultId: string;
   projectId: string;
@@ -36,6 +38,8 @@ export interface ConvMeta {
   note?: string | null;
   /** 备注最后修改时间（毫秒）。 */
   noteUpdatedAt?: number | null;
+  /** 对话级模型绑定（REQ-29）。缺省 = 回落全局默认模型。 */
+  llmOverride?: ConversationLlmOverride | null;
 }
 
 export interface DiffLine {

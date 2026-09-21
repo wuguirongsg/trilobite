@@ -12,6 +12,7 @@ import {
 } from "../../lib/sidecar";
 import { useAgentStore } from "../../stores/agentStore";
 import type { ProjectAgentScope } from "../../stores/projectAgentStore";
+import type { ConversationLlmOverride } from "../../lib/tauri";
 import { setUiLogContext } from "../../lib/uiLogger";
 import {
   loadConvMessages,
@@ -53,6 +54,8 @@ export interface StartChatRunArgs {
   historyMessages: Message[];
   inference: ChatRunInference;
   enabledSkills: string[];
+  /** 该对话的模型绑定（REQ-29）；缺省时服务端回落全局默认。 */
+  llmOverride?: ConversationLlmOverride | null;
   projectScope: ProjectAgentScope | null;
   t: TFunction;
 }
@@ -549,6 +552,7 @@ export async function startChatRun(args: StartChatRunArgs): Promise<void> {
     inference,
     enabledSkills,
     projectScope,
+    llmOverride,
     t,
   } = args;
   const store = useAgentStore.getState();
@@ -633,6 +637,7 @@ export async function startChatRun(args: StartChatRunArgs): Promise<void> {
           temperature: inference.temperature,
           context_window_tokens: inference.context_window_tokens ?? null,
         },
+        llm_override: llmOverride ?? null,
         enabled_skills: enabledSkills,
         project_id: projectScope?.projectId ?? null,
         chapter_id: projectScope?.chapterId ?? null,

@@ -59,6 +59,30 @@ pub struct ConversationProjectScope {
     pub focus: Option<ProjectFocusScope>,
 }
 
+/// 对话级模型绑定：该对话后续回合使用的模型配置（内联快照）。
+///
+/// 为什么内联快照而非只存 profileKey：`llm_profiles` 是按 provider 唯一的
+/// HashMap，同一个 provider 的多端点/多配置会互相覆盖；内联快照语义确定、
+/// 可回退、不依赖其他 map 的顺序。代价是设置页改 profile 后旧对话不自动跟随
+/// ——这是刻意设计：对话绑定的就是当时那个模型。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ConversationLlmOverride {
+    pub provider: String,
+    pub model: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub base_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reasoning_effort: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_output_tokens: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub temperature: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub context_window_tokens: Option<u32>,
+    pub updated_at: i64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ConvMetaEntry {
     pub id: String,
@@ -87,6 +111,10 @@ pub struct ConvMetaEntry {
     pub status: Option<String>,
     #[serde(rename = "archivedAt", skip_serializing_if = "Option::is_none")]
     pub archived_at: Option<i64>,
+    /// 对话级模型绑定（内联快照）。缺省 = 回落全局 cfg.llm。
+    /// Option + skip_serializing_if 保证老索引反序列化不受影响。
+    #[serde(rename = "llmOverride", skip_serializing_if = "Option::is_none")]
+    pub llm_override: Option<ConversationLlmOverride>,
 }
 
 fn history_dir(state: &State<'_, AppState>) -> std::path::PathBuf {
@@ -198,6 +226,7 @@ fn ensure_entry(index: &mut Vec<ConvMetaEntry>, id: &str, now: i64) -> usize {
             note_updated_at: None,
             status: None,
             archived_at: None,
+            llm_override: None,
         },
     );
     0
@@ -265,20 +294,22 @@ pub fn save_conv(
     atomic_write(&dir.join(format!("{id}.json")), messages_json.as_bytes())?;
 
     let mut index = read_index(&dir);
-    let (project_binding, project_focus, note, note_updated_at, status, archived_at) = index
-        .iter()
-        .find(|c| c.id == id)
-        .map(|c| {
-            (
-                c.project_binding.clone(),
-                c.project_focus.clone(),
-                c.note.clone(),
-                c.note_updated_at,
-                c.status.clone(),
-                c.archived_at,
-            )
-        })
-        .unwrap_or((None, None, None, None, None, None));
+    let (project_binding, project_focus, note, note_updated_at, status, archived_at, llm_override) =
+        index
+            .iter()
+            .find(|c| c.id == id)
+            .map(|c| {
+                (
+                    c.project_binding.clone(),
+                    c.project_focus.clone(),
+                    c.note.clone(),
+                    c.note_updated_at,
+                    c.status.clone(),
+                    c.archived_at,
+                    c.llm_override.clone(),
+                )
+            })
+            .unwrap_or((None, None, None, None, None, None, None));
 
     let entry = ConvMetaEntry {
         id: id.clone(),
@@ -293,6 +324,7 @@ pub fn save_conv(
         note_updated_at,
         status,
         archived_at,
+        llm_override,
     };
 
     if let Some(pos) = index.iter().position(|c| c.id == id) {
@@ -399,6 +431,33 @@ pub fn set_conv_note(
     Ok(entry)
 }
 
+/// 设置/清除对话级模型绑定。只写会话索引，不影响正在运行的回合（下一轮生效）。
+/// 传 `None` 表示清除绑定，回落全局默认模型。
+#[tauri::command]
+pub fn set_conv_llm(
+    id: String,
+    llm_override: Option<ConversationLlmOverride>,
+    state: State<'_, AppState>,
+) -> Result<ConvMetaEntry, String> {
+    let _guard = history_lock();
+    let dir = history_dir(&state);
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let mut index = read_index(&dir);
+    let now = now_ms();
+    let pos = ensure_entry(&mut index, &id, now);
+
+    index[pos].llm_override = llm_override.map(|mut ov| {
+        if ov.updated_at == 0 {
+            ov.updated_at = now;
+        }
+        ov
+    });
+    // 模型绑定变更不改变消息内容，不更新 updated_at，避免影响列表排序语义。
+    let entry = index[pos].clone();
+    write_index(&dir, &index)?;
+    Ok(entry)
+}
+
 /// 更新对话 FocusScope（同项目内），自动递增 scopeRevision
 #[tauri::command]
 pub fn update_conversation_project_focus(
@@ -437,6 +496,22 @@ pub fn get_conversation_project_scope(
     state: State<'_, AppState>,
 ) -> Result<ConversationProjectScope, String> {
     Ok(read_conversation_project_scope(&state, &id))
+}
+
+/// 读取对话的权威模型绑定（供 Python 回合开始时解析）。
+/// 返回原始 JSON value；无绑定时为 null。
+pub(crate) fn read_conversation_llm_override(
+    state: &AppState,
+    id: &str,
+) -> Option<ConversationLlmOverride> {
+    let _guard = history_lock();
+    let dir = history_dir_from_state(state);
+    migrate_project_histories_once(&state.app_data_dir, &dir);
+    let index = read_index(&dir);
+    index
+        .iter()
+        .find(|c| c.id == id)
+        .and_then(|c| c.llm_override.clone())
 }
 
 /// Host API / 内部：按 session_id 读取权威 scope。
@@ -621,6 +696,7 @@ mod tests {
             note_updated_at: None,
             status: None,
             archived_at: None,
+            llm_override: None,
         }
     }
 
@@ -722,6 +798,46 @@ mod tests {
         assert_eq!(index.len(), 1);
         assert!(index[0].project_binding.is_none());
         assert!(index[0].project_focus.is_none());
+        assert!(index[0].llm_override.is_none());
+    }
+
+    #[test]
+    fn llm_override_round_trips_with_camel_case_keys() {
+        let mut entry = ConvMetaEntry {
+            id: "c1".into(),
+            title: "t".into(),
+            created_at: 1,
+            updated_at: 2,
+            title_generated: None,
+            compressed: None,
+            project_binding: None,
+            project_focus: None,
+            note: None,
+            note_updated_at: None,
+            status: None,
+            archived_at: None,
+            llm_override: Some(ConversationLlmOverride {
+                provider: "openai".into(),
+                model: "gpt-4o".into(),
+                base_url: Some("https://api.openai.com/v1".into()),
+                reasoning_effort: Some("high".into()),
+                max_output_tokens: Some(4096),
+                temperature: Some(0.3),
+                context_window_tokens: Some(128000),
+                updated_at: 123,
+            }),
+        };
+        let json = serde_json::to_string(&entry).unwrap();
+        assert!(json.contains("\"llmOverride\""), "missing llmOverride: {json}");
+        assert!(json.contains("\"baseUrl\""), "missing baseUrl: {json}");
+        assert!(json.contains("\"contextWindowTokens\""), "missing contextWindowTokens: {json}");
+        assert!(json.contains("\"updatedAt\":123"), "missing updatedAt: {json}");
+        let back: ConvMetaEntry = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.llm_override, entry.llm_override);
+
+        entry.llm_override = None;
+        let json_none = serde_json::to_string(&entry).unwrap();
+        assert!(!json_none.contains("llmOverride"), "should be omitted: {json_none}");
     }
 
     #[test]
@@ -747,6 +863,7 @@ mod tests {
             note_updated_at: None,
             status: None,
             archived_at: None,
+            llm_override: None,
         };
         apply_project_bind(&mut entry, "v1", "p2", None, false, 99).unwrap();
         assert_eq!(entry.project_binding.as_ref().unwrap().project_id, "p2");
@@ -773,6 +890,7 @@ mod tests {
             note_updated_at: None,
             status: None,
             archived_at: None,
+            llm_override: None,
         };
         let err = apply_project_bind(&mut entry, "v1", "p2", None, true, 99).unwrap_err();
         assert!(err.contains("cannot rebind"));
@@ -803,6 +921,7 @@ mod tests {
             note_updated_at: None,
             status: None,
             archived_at: None,
+            llm_override: None,
         };
         let focus = ProjectFocusScope {
             material_ids: vec!["m1".into()],
@@ -849,6 +968,7 @@ mod tests {
             note_updated_at: None,
             status: None,
             archived_at: None,
+            llm_override: None,
         }];
         write_index(&dir, &index).unwrap();
         assert!(!conversation_has_user_messages(&dir, "c1"));
@@ -886,6 +1006,7 @@ mod tests {
             note_updated_at: None,
             status: None,
             archived_at: None,
+            llm_override: None,
         }];
         write_index(&dir, &index).unwrap();
 
@@ -909,6 +1030,7 @@ mod tests {
             note_updated_at: None,
             status: None,
             archived_at: None,
+            llm_override: None,
         };
         write_index(&dir, &index).unwrap();
         let loaded = read_index(&dir);

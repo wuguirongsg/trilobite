@@ -149,6 +149,62 @@ pub fn get_llm_profiles(state: State<'_, AppState>) -> HashMap<String, LlmProfil
     state.config.read().unwrap().llm_profiles.clone()
 }
 
+/// 单个 Provider 的目录项，供 UI 对话级模型下拉渲染。
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LlmCatalogEntry {
+    pub provider: String,
+    /// 该 Provider 已保存的 profile（含 model / baseUrl / 生成参数），未保存过则为 None。
+    pub profile: Option<LlmProfile>,
+    /// 该 Provider 的历史模型候选（最近使用置顶）。
+    pub models: Vec<String>,
+    /// 是否已保存 API Key（不读取 Keychain 内容，仅看配置标记）。
+    pub api_key_configured: bool,
+    /// 是否为本地 Provider（无需 API Key）。
+    pub is_local: bool,
+}
+
+/// 返回全部已配置 Provider 的模型目录：profile + 历史模型 + 是否配 key。
+///
+/// UI 据此渲染对话级模型下拉；`apiKeyConfigured=false` 且非本地的项应置灰。
+/// 不读取 Keychain 内容，避免触发 macOS 授权弹窗。
+#[tauri::command]
+pub fn get_llm_catalog(state: State<'_, AppState>) -> Vec<LlmCatalogEntry> {
+    let cfg = state.config.read().unwrap();
+    let mut providers: std::collections::HashSet<String> = std::collections::HashSet::new();
+    providers.insert(cfg.llm.provider.clone());
+    providers.extend(cfg.llm_profiles.keys().cloned());
+    providers.extend(cfg.llm_model_history.keys().cloned());
+    providers.extend(cfg.api_key_providers.iter().cloned());
+
+    let mut entries: Vec<LlmCatalogEntry> = providers
+        .into_iter()
+        .filter(|p| !p.trim().is_empty())
+        .map(|provider| {
+            let profile = cfg.llm_profiles.get(&provider).cloned();
+            let mut models = cfg
+                .llm_model_history
+                .get(&provider)
+                .cloned()
+                .unwrap_or_default();
+            if let Some(p) = &profile {
+                if !p.model.trim().is_empty() && !models.contains(&p.model) {
+                    models.insert(0, p.model.clone());
+                }
+            }
+            LlmCatalogEntry {
+                api_key_configured: cfg.api_key_providers.contains(&provider),
+                is_local: crate::commands::sidecar::is_local_llm_provider(&provider),
+                provider,
+                profile,
+                models,
+            }
+        })
+        .collect();
+    entries.sort_by(|a, b| a.provider.cmp(&b.provider));
+    entries
+}
+
 /// 读取各 Provider 的历史模型列表（最近使用置顶），供设置界面点选。
 #[tauri::command]
 pub fn get_llm_model_history(state: State<'_, AppState>) -> HashMap<String, Vec<String>> {
