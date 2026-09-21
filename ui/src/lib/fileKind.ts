@@ -10,6 +10,7 @@ const TEXT_EXT = new Set([
 ]);
 
 const IMAGE_EXT = new Set(["png", "jpg", "jpeg", "webp", "gif", "svg"]);
+const MARKDOWN_EXT = new Set(["md", "markdown"]);
 
 const LANG: Record<string, string> = {
   md: "markdown", markdown: "markdown", txt: "plaintext",
@@ -42,6 +43,43 @@ export function classifyWorkspaceFile(relativePath: string): WorkspaceFileKind {
 
 export function monacoLanguage(relativePath: string): string {
   return LANG[extname(relativePath)] ?? "plaintext";
+}
+
+export function isMarkdownFile(relativePath: string): boolean {
+  return MARKDOWN_EXT.has(extname(relativePath));
+}
+
+/**
+ * Resolve a Markdown relative reference against the Markdown file itself.
+ * The returned value is always a vault-relative path; paths that escape the
+ * vault or use a URI scheme are deliberately rejected.
+ */
+export function resolveWorkspaceMarkdownPath(
+  markdownPath: string,
+  reference: string,
+): string | null {
+  let path = reference.trim();
+  try {
+    path = decodeURIComponent(path);
+  } catch {
+    // Keep the original value: an undecodable path must still pass all checks.
+  }
+
+  path = path.split("#", 1)[0].split("?", 1)[0].replace(/\\/g, "/");
+  if (!path || path.startsWith("/") || /^[a-z][a-z0-9+.-]*:/i.test(path)) return null;
+
+  const parts = markdownPath.split("/").slice(0, -1);
+  for (const segment of path.split("/")) {
+    if (!segment || segment === ".") continue;
+    if (segment === "..") {
+      if (parts.length === 0) return null;
+      parts.pop();
+      continue;
+    }
+    if (segment.includes(":")) return null;
+    parts.push(segment);
+  }
+  return parts.length > 0 ? parts.join("/") : null;
 }
 
 export function workspaceErrorKind(message: string): "too_large" | "not_utf8" | "other" {

@@ -42,7 +42,9 @@
     "cancel": "Cancel",
     "saved": "Saved",
     "unsaved": "Unsaved",
-    "saving": "Saving"
+    "saving": "Saving",
+    "markdown_edit": "Edit Markdown",
+    "markdown_preview": "Preview Markdown"
   },
   "home": {
     "search": "Search all notes",

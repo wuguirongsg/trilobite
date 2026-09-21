@@ -952,6 +952,35 @@ h3 {
   margin: 10px 0;
 }
 
+/* ── 工作区 Markdown 预览 ─────────────────────────────────────── */
+.workspace-markdown {
+  max-width: 980px;
+  margin: 0 auto;
+}
+.workspace-markdown table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 14px 0;
+}
+.workspace-markdown th,
+.workspace-markdown td {
+  border: 1px solid var(--inknode-hairline);
+  padding: 7px 10px;
+  text-align: left;
+}
+.workspace-markdown th {
+  color: var(--inknode-ink);
+  font-weight: 600;
+  background: var(--inknode-surface-card);
+}
+.workspace-markdown input[type="checkbox"] {
+  margin-right: 6px;
+}
+.workspace-markdown-image-missing {
+  color: var(--inknode-coral);
+  font-style: italic;
+}
+
 /* 历史对比模式：旧版本稍暗 */
 .history-rendered.history-old {
   opacity: 0.72;
