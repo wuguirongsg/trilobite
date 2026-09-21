@@ -111,11 +111,13 @@ export interface AnalysisCheckpoint {
   outlineId?: string | null;
   stepId?: string | null;
   conclusion?: string;
-  claims: AnalysisClaim[];
-  evidence: AnalysisEvidence[];
-  objections: string[];
-  unresolvedQuestions: string[];
-  uncoveredSteps: string[];
+  // 下列数组字段可能缺失：历史会话由字段集更早的版本写入（如缺 uncoveredSteps），
+  // 且后端 `uncovered_steps` 为可选。消费端必须做空值容错，不能假定必然存在。
+  claims?: AnalysisClaim[];
+  evidence?: AnalysisEvidence[];
+  objections?: string[];
+  unresolvedQuestions?: string[];
+  uncoveredSteps?: string[];
 }
 
 export type StreamBlock =

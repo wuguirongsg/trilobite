@@ -27,6 +27,10 @@ function stepIcon(status: AnalysisStepStatus) {
 
 export function AnalysisOutlineCard({ snapshot }: { snapshot: AnalysisOutline }) {
   const method = methodLabel(snapshot.method);
+  // 防御历史/异常数据：字段可能缺失，兜底避免整块渲染崩溃。
+  const steps = snapshot.steps ?? [];
+  const completed = snapshot.completed ?? 0;
+  const total = snapshot.total ?? steps.length;
   return (
     <div className="w-full overflow-hidden rounded-xl border border-primary/20 bg-primary/5">
       <div className="px-3 py-2.5">
@@ -34,12 +38,12 @@ export function AnalysisOutlineCard({ snapshot }: { snapshot: AnalysisOutline })
           <BrainCircuit size={13} className="text-primary/80" aria-hidden />
           <span className="text-2xs font-bold uppercase tracking-widest text-primary/70">分析大纲</span>
           {method && <span className="text-2xs text-on-surface-variant/45">{method}</span>}
-          <span className="text-2xs text-on-surface-variant/45">{snapshot.completed}/{snapshot.total} 完成</span>
+          <span className="text-2xs text-on-surface-variant/45">{completed}/{total} 完成</span>
         </div>
         <div className="mt-0.5 text-sm font-medium">{snapshot.title}</div>
       </div>
       <div className="px-3 pb-2 divide-y divide-outline-variant/10">
-        {snapshot.steps.map((step) => (
+        {steps.map((step) => (
           <div key={step.id} className="flex gap-2.5 py-2">
             {stepIcon(step.status)}
             <div className="min-w-0">
@@ -63,6 +67,12 @@ export function AnalysisOutlineCard({ snapshot }: { snapshot: AnalysisOutline })
 
 export function AnalysisChecklist({ snapshot }: { snapshot: AnalysisCheckpoint }) {
   const method = methodLabel(snapshot.method);
+  // 防御历史/异常数据：数组字段可能缺失，统一在消费点兜底，避免整块渲染崩溃。
+  const claims = snapshot.claims ?? [];
+  const evidence = snapshot.evidence ?? [];
+  const objections = snapshot.objections ?? [];
+  const uncoveredSteps = snapshot.uncoveredSteps ?? [];
+  const unresolvedQuestions = snapshot.unresolvedQuestions ?? [];
   return (
     <div className="w-full overflow-hidden rounded-xl border border-primary/20 bg-primary/5">
       <div className="px-3 py-2.5">
@@ -75,11 +85,11 @@ export function AnalysisChecklist({ snapshot }: { snapshot: AnalysisCheckpoint }
           <div className="mt-0.5 text-sm font-medium">{snapshot.conclusion}</div>
         )}
       </div>
-      {snapshot.claims.length > 0 && (
+      {claims.length > 0 && (
         <div className="px-3 pb-2">
           <div className="text-2xs text-on-surface-variant/45">主张</div>
           <ul className="mt-1 space-y-1">
-            {snapshot.claims.map((claim, index) => (
+            {claims.map((claim, index) => (
               <li key={`${claim.kind}-${index}`} className="text-xs text-on-surface">
                 <span className="mr-1.5 text-2xs text-on-surface-variant/50">{KIND_LABELS[claim.kind]}</span>
                 {claim.text}
@@ -88,11 +98,11 @@ export function AnalysisChecklist({ snapshot }: { snapshot: AnalysisCheckpoint }
           </ul>
         </div>
       )}
-      {snapshot.evidence.length > 0 && (
+      {evidence.length > 0 && (
         <div className="border-t border-outline-variant/10 px-3 py-2">
           <div className="text-2xs text-on-surface-variant/45">证据</div>
           <ul className="mt-1 space-y-1">
-            {snapshot.evidence.map((item, index) => (
+            {evidence.map((item, index) => (
               <li key={`${item.text}-${index}`} className="text-xs text-on-surface">
                 {item.text}
                 {item.source && (
@@ -103,31 +113,31 @@ export function AnalysisChecklist({ snapshot }: { snapshot: AnalysisCheckpoint }
           </ul>
         </div>
       )}
-      {snapshot.objections.length > 0 && (
+      {objections.length > 0 && (
         <div className="border-t border-outline-variant/10 px-3 py-2">
           <div className="text-2xs text-on-surface-variant/45">反例 / 竞争性解释</div>
           <ul className="mt-1 space-y-1">
-            {snapshot.objections.map((item) => (
+            {objections.map((item) => (
               <li key={item} className="text-xs text-on-surface">{item}</li>
             ))}
           </ul>
         </div>
       )}
-      {snapshot.uncoveredSteps.length > 0 && (
+      {uncoveredSteps.length > 0 && (
         <div className="border-t border-outline-variant/10 px-3 py-2">
           <div className="text-2xs text-on-surface-variant/45">未覆盖步骤</div>
           <ul className="mt-1 space-y-1">
-            {snapshot.uncoveredSteps.map((item) => (
+            {uncoveredSteps.map((item) => (
               <li key={item} className="text-xs text-on-surface">{item}</li>
             ))}
           </ul>
         </div>
       )}
-      {snapshot.unresolvedQuestions.length > 0 && (
+      {unresolvedQuestions.length > 0 && (
         <div className="border-t border-outline-variant/10 px-3 py-2">
           <div className="text-2xs text-on-surface-variant/45">未决问题</div>
           <ul className="mt-1 space-y-1">
-            {snapshot.unresolvedQuestions.map((item) => (
+            {unresolvedQuestions.map((item) => (
               <li key={item} className="text-xs text-on-surface">{item}</li>
             ))}
           </ul>

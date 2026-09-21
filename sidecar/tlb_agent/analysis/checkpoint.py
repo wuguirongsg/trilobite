@@ -121,8 +121,9 @@ def build_analysis_checkpoint(
         or resolved_evidence
         or resolved_objections
         or resolved_questions
+        or resolved_uncovered
     ):
-        raise ValueError("检查点不能为空：至少提供结论、主张、证据、反例或未决问题")
+        raise ValueError("检查点不能为空：至少提供结论、主张、证据、反例、未决问题或未覆盖步骤")
     return {
         "ok": True,
         "checkpoint_id": str(uuid.uuid4()),

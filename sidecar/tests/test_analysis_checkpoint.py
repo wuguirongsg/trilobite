@@ -46,6 +46,13 @@ def test_build_analysis_checkpoint_rejects_empty_and_bad_kind() -> None:
         assert "kind" in str(exc)
 
 
+def test_build_analysis_checkpoint_accepts_uncovered_steps_only() -> None:
+    """只填 uncovered_steps 也应视为非空检查点（此前被漏掉，会产出全空快照）。"""
+    payload = build_analysis_checkpoint(uncovered_steps=["s3 尚未取证"])
+    assert payload["ok"] is True
+    assert payload["uncovered_steps"] == ["s3 尚未取证"]
+
+
 def test_analysis_outline_and_step_progress() -> None:
     AnalysisOutlineStore.reset()
     tools = {tool.name: tool for tool in build_analysis_tools("conv-outline")}
