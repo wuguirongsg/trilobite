@@ -186,6 +186,18 @@ function appendNote(message: Message, note: string): Message {
   };
 }
 
+/**
+ * 结束一次助手回复的收口补丁：统一打上 streaming=false 与 completedAt。
+ *
+ * `completedAt` 记录「回复完成」的时间，气泡时间标签改用它显示；同一个 run 可能有
+ * 多条收口路径（done 事件、停止、错误、finalizeRun 兜底），这里保证每条路径一致写入，
+ * 且不会在已收口后被重复刷新。`appendNote`（停止提示）与 `patchMessageBlocks`
+ * 都会保留 `...message`，所以对它们的结果再套一层即可覆盖到全部出口。
+ */
+function withCompletedAt(message: Message, at = Date.now()): Message {
+  return { ...message, streaming: false, completedAt: message.completedAt ?? at };
+}
+
 async function applyRunEvent(
   conversationId: string,
   targetMessageId: string,
@@ -419,17 +431,16 @@ async function applyRunEvent(
   } else if (type === "history_compressed") {
     await markConvCompressed(conversationId);
   } else if (type === "done") {
-    patchTarget(conversationId, targetMessageId, (last) => ({ ...last, streaming: false }));
+    patchTarget(conversationId, targetMessageId, (last) => withCompletedAt(last));
     await persistConversation(conversationId, t);
     window.dispatchEvent(new CustomEvent("tlb:notes-changed"));
   } else if (type === "cancelled") {
-    patchTarget(conversationId, targetMessageId, (last) => appendNote(last, "_已停止执行。_"));
+    patchTarget(conversationId, targetMessageId, (last) => withCompletedAt(appendNote(last, "_已停止执行。_")));
     await persistConversation(conversationId, t);
   } else if (type === "error") {
-    patchTarget(conversationId, targetMessageId, (last) => ({
+    patchTarget(conversationId, targetMessageId, (last) => withCompletedAt({
       ...last,
       content: `⚠️ ${(evt.message as string) ?? t("errors.unknown")}`,
-      streaming: false,
     }));
     await persistConversation(conversationId, t);
   }
@@ -444,9 +455,9 @@ async function finalizeRun(
 ): Promise<void> {
   const current = targetMessage(conversationId, targetMessageId);
   if (current?.streaming) {
-    patchTarget(conversationId, targetMessageId, (message) =>
-      wasStopped ? appendNote(message, "_已停止执行。_") : { ...message, streaming: false },
-    );
+    patchTarget(conversationId, targetMessageId, (message) => withCompletedAt(
+      wasStopped ? appendNote(message, "_已停止执行。_") : message,
+    ));
     await persistConversation(conversationId, t);
   }
   useAgentStore.getState().finishRun(runId);
@@ -518,10 +529,9 @@ async function consumeRunStream(args: {
   } catch (e) {
     await flushBufferedChunks();
     if (!activeRuns.get(runId)?.stopped) {
-      patchTarget(conversationId, targetMessageId, (last) => ({
+      patchTarget(conversationId, targetMessageId, (last) => withCompletedAt({
         ...last,
         content: `⚠️ ${t("agent.err_chat_failed", { error: String(e) })}`,
-        streaming: false,
       }));
       await persistConversation(conversationId, t);
     }
@@ -578,10 +588,9 @@ export async function startChatRun(args: StartChatRunArgs): Promise<void> {
   store.startRun({ runId, conversationId, targetMessageId, status: "running" });
 
   const appendError = async (message: string) => {
-    patchTarget(conversationId, targetMessageId, (current) => ({
+    patchTarget(conversationId, targetMessageId, (current) => withCompletedAt({
       ...current,
       content: `⚠️ ${message}`,
-      streaming: false,
     }));
     await persistConversation(conversationId, t);
     useAgentStore.getState().finishRun(runId);

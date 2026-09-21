@@ -1,6 +1,6 @@
 import { describe, expect, it, beforeAll } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { MessageBubble, formatMessageTime } from "./MessageBubble";
+import { MessageBubble, formatMessageTime, messageDisplayTime } from "./MessageBubble";
 import type { Message } from "./types";
 import { useI18n } from "../../i18n";
 
@@ -532,6 +532,50 @@ describe("MessageBubble meta bar", () => {
       <MessageBubble msg={{ role: "assistant", content: "", reflection: "任务复盘通过：ok" }} />,
     );
     expect(html).not.toMatch(/aria-label="(?:复制|Copy)"/);
+  });
+});
+
+describe("messageDisplayTime", () => {
+  it("prefers completedAt for assistant replies", () => {
+    expect(messageDisplayTime({
+      role: "assistant",
+      createdAt: Date.UTC(2026, 7, 1, 5, 0),
+      completedAt: Date.UTC(2026, 7, 1, 5, 7),
+    })).toBe(Date.UTC(2026, 7, 1, 5, 7));
+  });
+
+  it("falls back to createdAt for assistant messages without completedAt", () => {
+    const createdAt = Date.UTC(2026, 7, 1, 5, 0);
+    expect(messageDisplayTime({ role: "assistant", createdAt })).toBe(createdAt);
+  });
+
+  it("keeps createdAt for user messages even if completedAt is present", () => {
+    const createdAt = Date.UTC(2026, 7, 1, 5, 0);
+    expect(messageDisplayTime({
+      role: "user",
+      createdAt,
+      completedAt: Date.UTC(2026, 7, 1, 5, 7),
+    })).toBe(createdAt);
+  });
+
+  it("returns undefined when neither timestamp exists", () => {
+    expect(messageDisplayTime({ role: "assistant" })).toBeUndefined();
+  });
+
+  it("shows completedAt on the assistant bubble", () => {
+    const html = renderToStaticMarkup(
+      <MessageBubble
+        msg={{
+          role: "assistant",
+          content: "分析结论",
+          createdAt: Date.UTC(2026, 7, 1, 13, 4),
+          completedAt: Date.UTC(2026, 7, 1, 13, 9),
+        }}
+      />,
+    );
+    // 显示 13:09（完成）而非 13:04（开始）
+    expect(html).toContain("09:09");
+    expect(html).not.toContain("09:04");
   });
 });
 

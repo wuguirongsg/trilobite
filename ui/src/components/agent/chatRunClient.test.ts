@@ -161,6 +161,7 @@ describe("startChatRun", () => {
     expect(messages[1].role).toBe("assistant");
     expect(messages[1].content).toBe("hi");
     expect(messages[1].streaming).toBe(false);
+    expect(messages[1].completedAt).toEqual(expect.any(Number));
     expect(state.activeRunByConversation.c1).toBeUndefined();
     expect(state.conversationsById.c2.messages).toEqual([]);
   });
@@ -172,7 +173,21 @@ describe("startChatRun", () => {
 
     const state = useAgentStore.getState();
     expect(state.conversationsById.c1.messages[1].content).toContain("boom");
+    expect(state.conversationsById.c1.messages[1].completedAt).toEqual(expect.any(Number));
     expect(state.activeRunByConversation.c1).toBeUndefined();
+  });
+
+  it("marks completion time only on the assistant reply, never on the user message", async () => {
+    mocks.postSidecar.mockResolvedValue({ ok: true });
+    mocks.parseSse.mockImplementation(() => fromEvents([{ type: "token", content: "hi" }, { type: "done" }]));
+
+    await startChatRun(startArgs("c1", userMessage("u1")));
+
+    const messages = useAgentStore.getState().conversationsById.c1.messages;
+    expect(messages[1].completedAt).toEqual(expect.any(Number));
+    // 助手回复的完成时间不早于开始时间
+    expect(messages[1].completedAt as number).toBeGreaterThanOrEqual(messages[1].createdAt as number);
+    expect(messages[0].completedAt).toBeUndefined();
   });
 
   it("marks a tool as error from tool_end ok=false", async () => {

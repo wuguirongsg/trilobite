@@ -34,12 +34,24 @@ export function formatMessageTime(createdAt: number, locale: string, now = Date.
   ).format(date);
 }
 
+/**
+ * 气泡上显示的时间戳。
+ *
+ * 助手回复是流式产生的，`createdAt` 是「开始回复」的时刻；真正想展示的是「回复结束」。
+ * 因此助手消息优先取 `completedAt`，旧数据或未收口的消息回落到 `createdAt`。
+ */
+export function messageDisplayTime(msg: Pick<Message, "role" | "createdAt" | "completedAt">): number | undefined {
+  if (msg.role === "assistant" && msg.completedAt) return msg.completedAt;
+  return msg.createdAt;
+}
+
 function MessageMetaBar({ msg, align }: { msg: Message; align: "start" | "end" }) {
   const t = useT();
   const locale = useLocale();
   const [copyState, setCopyState] = useState<"idle" | "copied" | "error">("idle");
   const text = msg.content.trim();
-  const timeLabel = msg.createdAt ? formatMessageTime(msg.createdAt, locale) : "";
+  const displayTime = messageDisplayTime(msg);
+  const timeLabel = displayTime ? formatMessageTime(displayTime, locale) : "";
   if (!text && !timeLabel) return null;
 
   async function handleCopy() {

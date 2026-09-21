@@ -310,6 +310,11 @@ export interface Message {
   deepAnalysis?: DeepAnalysisRun[];
   streaming?: boolean;
   createdAt?: number;
+  /**
+   * 回复结束时的时间戳。仅 assistant 消息在运行收口（done / 取消 / 错误 / 停止）时写入，
+   * 用于把气泡上的时间显示成「回复完成」而非「回复开始」。旧数据缺省时回落到 createdAt。
+   */
+  completedAt?: number;
   planId?: string;
   inference?: import("../../lib/sidecar").InferenceConfigEvent;
   worldGrounding?: WorldGrounding;
