@@ -189,8 +189,17 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
   const projectScope = useProjectAgentStore((s) => s.scope);
 
   const convId = useAgentStore((s) => s.selectedConversationId);
-  const convLlmOverride = useAgentStore(
-    (s) => getConvIndexSync().find((c) => c.id === s.selectedConversationId)?.llmOverride ?? null,
+  // 会话索引是模块级缓存，set_conv_llm 后需订阅变更事件才能重读（否则下拉切换不反映）
+  const [convIndexTick, setConvIndexTick] = useState(0);
+  useEffect(() => {
+    const onIndexChanged = () => setConvIndexTick((n) => n + 1);
+    window.addEventListener("tlb:conv-index-changed", onIndexChanged);
+    return () => window.removeEventListener("tlb:conv-index-changed", onIndexChanged);
+  }, []);
+  const convLlmOverride = useMemo(
+    () => getConvIndexSync().find((c) => c.id === convId)?.llmOverride ?? null,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [convId, convIndexTick],
   );
   const messages = useAgentStore((s) => s.conversationsById[s.selectedConversationId]?.messages) ?? EMPTY_MESSAGES;
   const input = useAgentStore((s) => s.conversationsById[s.selectedConversationId]?.draft.text) ?? "";
@@ -222,6 +231,18 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
     [messages],
   );
   const builtinContextWindow = resolveBuiltinContextWindow(activeLlm?.provider, activeLlm?.model);
+
+  // 当前对话实际将使用的模型：优先对话绑定，无绑定回落全局配置。
+  // 消息头/输入区展示这一值，才能让「本对话用什么模型」在对话界面直接可见。
+  const effectiveModel = useMemo(
+    () =>
+      convLlmOverride
+        ? { provider: convLlmOverride.provider, model: convLlmOverride.model }
+        : activeLlm
+          ? { provider: activeLlm.provider, model: activeLlm.model }
+          : null,
+    [convLlmOverride, activeLlm],
+  );
 
   const conversationTitles = new Map(getConvIndexSync().map((c) => [c.id, c.title]));
   const pendingAuthItems: AuthAttentionItem[] = Object.entries(pendingAuthByRun).flatMap(
@@ -613,10 +634,15 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                 <p className="text-sm text-on-surface-variant/60 max-w-xs mx-auto leading-relaxed">
                   {t("agent.greeting_sub")}
                 </p>
-                {activeLlm && (
+                {effectiveModel && (
                   <div className="flex items-center justify-center gap-1.5 text-xs text-on-surface-variant/35">
                     <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${agentOnline && hasCredential ? "bg-primary" : "bg-on-surface-variant/25"}`} />
-                    {activeLlm.provider} · {activeLlm.model}
+                    {effectiveModel.provider} · {effectiveModel.model}
+                    {convLlmOverride && (
+                      <span className="ml-0.5 px-1 py-px rounded-sm bg-primary/10 text-primary/70 text-[9px] font-medium tracking-tight">
+                        {t("topbar.conv_model_bound")}
+                      </span>
+                    )}
                   </div>
                 )}
               </div>
@@ -624,7 +650,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
               {/* 居中输入框 */}
               <div className="w-full max-w-2xl relative" {...dragHandlers}>
                 <ProjectAgentPicker />
-                <ProjectCapabilityHint model={activeLlm?.model} />
+                <ProjectCapabilityHint model={effectiveModel?.model} />
                 {showMentionPicker && (
                   <FileMentionPicker
                     onSelect={handleSelectMention}
@@ -735,9 +761,17 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                     {t("agent.brand")}
                   </span>
                   <span className={`w-1.5 h-1.5 rounded-full ${agentOnline && hasCredential ? "bg-primary" : "bg-on-surface-variant/25"}`} />
-                  {activeLlm && (
+                  {effectiveModel && (
                     <span className="text-[10px] text-on-surface-variant/40 ml-0.5">
-                      {activeLlm.provider} · {activeLlm.model}
+                      {effectiveModel.provider} · {effectiveModel.model}
+                      {convLlmOverride && (
+                        <span
+                          className="ml-1 px-1 py-px rounded-sm bg-primary/10 text-primary/70 text-[9px] font-medium tracking-tight"
+                          title={t("topbar.conv_model_tooltip")}
+                        >
+                          {t("topbar.conv_model_bound")}
+                        </span>
+                      )}
                     </span>
                   )}
                 </div>
@@ -790,7 +824,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
               <div className="px-6 py-4 border-t border-outline-variant/15 bg-background flex-shrink-0">
                 <div className="max-w-[820px] mx-auto relative" {...dragHandlers}>
                   <ProjectAgentPicker />
-                  <ProjectCapabilityHint model={activeLlm?.model} />
+                  <ProjectCapabilityHint model={effectiveModel?.model} />
                   <QueuedNotice status={activeRunStatus} />
                   {convId && (
                     <ConversationNote
@@ -1092,7 +1126,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
       {(agentPanelMode === "chat" || fullPage) && <div className="p-4 bg-surface border-t border-outline-variant/20 flex-shrink-0">
         <div className="relative" {...dragHandlers}>
           <ProjectAgentPicker />
-          <ProjectCapabilityHint model={activeLlm?.model} />
+          <ProjectCapabilityHint model={effectiveModel?.model} />
           <QueuedNotice status={activeRunStatus} />
           {convId && (
             <ConversationNote

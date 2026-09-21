@@ -627,6 +627,9 @@ export const MessageBubble = memo(function MessageBubble({ msg }: { msg: Message
               {!inferenceFellBack && msg.inference.warnings.length > 0 && (
                 <span className="text-amber-500">· 参数提示</span>
               )}
+              <span className="text-on-surface-variant/40 font-normal">
+                · {msg.inference.provider} · {msg.inference.model}
+              </span>
             </div>
           </div>
         )}
@@ -721,6 +724,9 @@ export const MessageBubble = memo(function MessageBubble({ msg }: { msg: Message
             {!inferenceFellBack && msg.inference.warnings.length > 0 && (
               <span className="text-amber-500">· 参数提示</span>
             )}
+            <span className="text-on-surface-variant/40 font-normal">
+              · {msg.inference.provider} · {msg.inference.model}
+            </span>
           </div>
         </div>
       )}

@@ -2325,8 +2325,7 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
             update={"reasoning_effort": "auto"}
         )
     final_inference = resolve_inference_options(
-        settings.tlb_llm_provider,
-        settings.tlb_llm_model,
+        *_context_window_target(settings),
         request_inference,
         purpose="final_answer",
     )

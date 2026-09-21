@@ -128,6 +128,8 @@
     "llm_title": "Conversation model — click to switch",
     "llm_unknown": "None",
     "llm_conv_scope": "Model for this conversation (next turn)",
+    "conv_model_bound": "Conv-bound",
+    "conv_model_tooltip": "This conversation is bound to its own model; applies to this conversation only, effective next turn",
     "llm_no_conv": "No conversation selected",
     "llm_no_key": "No API key",
     "llm_clear": "Clear binding (fall back to global default)"
