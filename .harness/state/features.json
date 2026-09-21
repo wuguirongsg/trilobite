@@ -587,7 +587,7 @@
         "feat-organism-readout-learning",
         "feat-organism-models-store"
       ],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-organism-participation-verification",
@@ -597,7 +597,7 @@
         "feat-organism-readout-learning",
         "feat-organism-process-ui"
       ],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-organism-mvp-verify",
@@ -609,7 +609,7 @@
         "feat-organism-restart-recovery",
         "feat-organism-participation-verification"
       ],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-organism-multi-source-frontier",
@@ -1046,22 +1046,29 @@
       "id": "feat-process-skill",
       "description": "单一内置 project-process 过程手册技能（七阶段方法/检查清单/产出模板/正反例），项目运行优先加载；vault 同名可覆盖",
       "acceptance": "sidecar/skills/project-process/SKILL.md 存在且含七阶段指导；项目运行优先加载；技能只写行为指导、不含权限；vault 同名覆盖生效",
-      "depends_on": ["feat-process-guidance-prompt"],
+      "depends_on": [
+        "feat-process-guidance-prompt"
+      ],
       "passes": true
     },
     {
       "id": "feat-process-guidance-verify",
       "description": "A/B 指导层行为验收：步骤规则可观测生效，边界诚实",
       "acceptance": "discover 场景会写入带验收标准的需求、plan 场景会拆任务、retro 场景会写日志（行为评测）；UI/文案不把指导表述为门控；不新增表/Host 改动",
-      "depends_on": ["feat-process-guidance-prompt", "feat-process-skill"],
+      "depends_on": [
+        "feat-process-guidance-prompt",
+        "feat-process-skill"
+      ],
       "passes": false
     },
     {
       "id": "feat-conversational-analysis",
       "description": "深度分析改为对话内流式分析：同一 ReAct 思考/取证，submit_analysis_checkpoint 记录主张/证据/反例/未决问题；full 档不再挂载嵌套 run_deep_analysis",
       "acceptance": "full 档有 submit_analysis_checkpoint 且无 run_deep_analysis；时间线展示分析检查点；用户可中途改方向；旧 deepAnalysis 历史仍可渲染；相关 sidecar 与前端测试通过",
-      "depends_on": ["feat-conversational-plan-mode"],
-      "passes": false
+      "depends_on": [
+        "feat-conversational-plan-mode"
+      ],
+      "passes": true
     }
   ]
 }
