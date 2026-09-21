@@ -71,10 +71,16 @@ export function TrustedRootsSection() {
         <h3 className="text-sm font-semibold text-on-surface">可信工作根</h3>
       </div>
       <p className="text-xs text-on-surface-variant/70 leading-relaxed">
-        可信根内的目录可被智能体读取，scope=rw 的可信根还可写入；其内执行脚本命令（如
-        pnpm test）无需逐次授权。只读命令在任意目录均免授权。
+        可信根是「预授权」边界：仅影响智能体读写文件与执行命令时的<strong>逐次授权</strong>判定。
+        根内目录可被智能体读取，scope=rw 还可写入，且其内执行脚本命令（如 pnpm test）无需逐次授权；
+        只读命令（ls、cat、git status…）在任意目录均免授权。
         <span className="block mt-1 text-amber-600">
           ⚠️ 命令白名单是启发式匹配，<strong>并非沙箱</strong>，不会阻止命令读取父目录、写工作区外路径或联网。
+        </span>
+        <span className="block mt-1">
+          可信根<strong>不会</strong>替你完成网站或 SSH 的登录：需要账号密码的网站登录/验证码、SSH 主机密钥与
+          <code className="mx-0.5 rounded bg-surface-container px-1">sudo</code>
+          提权仍须你本人在场完成，密码不会被交给智能体。此边界不可由可信根放宽。
         </span>
       </p>
 
@@ -154,13 +160,22 @@ export function TrustedRootsSection() {
                 <div className="truncate text-xs font-mono text-on-surface-variant">{c.path}</div>
                 <div className="text-2xs text-on-surface-variant/50">{c.reason}</div>
               </div>
-              <button
-                disabled={busy}
-                onClick={() => void handleAdd(c.path, c.scope)}
-                className="flex-shrink-0 rounded border border-outline-variant/40 px-2 py-0.5 text-2xs hover:bg-surface-container"
-              >
-                加入
-              </button>
+              <div className="flex flex-shrink-0 items-center gap-1">
+                <button
+                  disabled={busy}
+                  onClick={() => void handleAdd(c.path, "ro")}
+                  className="rounded border border-outline-variant/40 px-2 py-0.5 text-2xs hover:bg-surface-container"
+                >
+                  加入（只读）
+                </button>
+                <button
+                  disabled={busy}
+                  onClick={() => void handleAdd(c.path, "rw")}
+                  className="rounded border border-outline-variant/40 px-2 py-0.5 text-2xs hover:bg-surface-container"
+                >
+                  加入（读写）
+                </button>
+              </div>
             </div>
           ))}
         </div>
