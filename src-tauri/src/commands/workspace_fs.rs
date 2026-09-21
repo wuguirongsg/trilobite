@@ -1,12 +1,20 @@
 use std::path::Path;
 
+use serde::Deserialize;
 use tauri::{Manager, State};
 use trilobite_capability::{
     create_text_file, list_dir, read_text, resolve_for_create, resolve_in_vault, write_text,
-    WorkspaceEntry,
+    write_text_in_roots, TrustedRootSpec, WorkspaceEntry,
 };
 
 use crate::state::AppState;
+
+#[derive(Debug, Deserialize)]
+pub struct TrustedRootArg {
+    pub path: String,
+    #[serde(default)]
+    pub writable: bool,
+}
 
 pub fn schedule_semantic_index(state: &AppState, path: String, content: String) {
     let extension = Path::new(&path)
@@ -81,6 +89,39 @@ pub fn write_workspace_file(
         let _ = index.index_workspace_file(&root, &absolute);
     }
     schedule_semantic_index(&state, path, content);
+    Ok(())
+}
+
+/// 写入 vault 或可写可信根内文件（REQ-27）。可信根外仍被拒；外部写入不索引。
+#[tauri::command]
+pub fn write_workspace_file_scoped(
+    path: String,
+    content: String,
+    trusted_roots: Option<Vec<TrustedRootArg>>,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let vault = state.vault.lock().unwrap();
+    let root = vault.root.clone();
+    let specs: Vec<TrustedRootSpec> = trusted_roots
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|r| r.writable && !r.path.trim().is_empty())
+        .map(|r| TrustedRootSpec {
+            path: std::path::PathBuf::from(r.path),
+            writable: r.writable,
+        })
+        .collect();
+    let (in_vault, _created, _bytes) = write_text_in_roots(&root, &specs, &path, &content)?;
+    if in_vault {
+        let absolute = resolve_in_vault(&root, &path)?;
+        drop(vault);
+        if let Ok(mut index) = state.search.lock() {
+            let _ = index.index_workspace_file(&root, &absolute);
+        }
+        schedule_semantic_index(&state, path, content);
+    } else {
+        drop(vault);
+    }
     Ok(())
 }
 

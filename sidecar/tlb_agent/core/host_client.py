@@ -46,6 +46,26 @@ def write_workspace_file(*, path: str, content: str) -> dict[str, Any]:
     return _post("/workspace/write", {"path": path, "content": content})
 
 
+def write_workspace_file_scoped(
+    *, path: str, content: str, trusted_roots: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """通过 Rust /workspace/write-scoped 写入 vault 或可写可信根内文件。
+
+    trusted_roots: [{path, scope}]，scope=rw 的可信根允许写入。外部写入不索引。
+    """
+    return _post(
+        "/workspace/write-scoped",
+        {
+            "path": path,
+            "content": content,
+            "trusted_roots": [
+                {"path": str(item.get("path", "")), "writable": item.get("scope") == "rw"}
+                for item in trusted_roots
+            ],
+        },
+    )
+
+
 def save_asset(
     image_bytes: bytes,
     mime_type: str,

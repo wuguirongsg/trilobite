@@ -736,6 +736,88 @@ async def tools_catalog() -> dict:
     return build_tools_catalog()
 
 
+@app.get("/trusted-roots")
+async def list_trusted_roots() -> dict:
+    """列出可信工作根（含未确认的 suggested 项）。"""
+    from tlb_agent.core.trusted_roots import load_roots
+
+    roots = load_roots(include_inactive=True)
+    return {
+        "roots": [
+            {"path": r.path, "scope": r.scope, "source": r.source, "active": r.active()}
+            for r in roots
+        ]
+    }
+
+
+@app.post("/trusted-roots")
+async def add_trusted_root(payload: dict) -> dict:
+    """新增/更新一条可信工作根。宽目录会被拒绝。"""
+    from tlb_agent.core.trusted_roots import add_root
+
+    path = str(payload.get("path", "")).strip()
+    scope = str(payload.get("scope", "rw")).strip() or "rw"
+    source = str(payload.get("source", "user")).strip() or "user"
+    try:
+        root = add_root(path, scope=scope, source=source)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {"path": root.path, "scope": root.scope, "source": root.source}
+
+
+@app.delete("/trusted-roots")
+async def delete_trusted_root(path: str = Query(...)) -> dict:
+    from tlb_agent.core.trusted_roots import remove_root
+
+    removed = remove_root(path)
+    if not removed:
+        raise HTTPException(status_code=404, detail="root not found")
+    return {"removed": True}
+
+
+@app.get("/trusted-roots/suggest")
+async def suggest_trusted_roots() -> dict:
+    """推断候选可信根（monorepo 兄弟目录、应用数据根），不自动生效。
+
+    仅返回建议项，需用户显式确认后才写入配置（source=user）。
+    """
+    import os
+    from pathlib import Path
+
+    from tlb_agent.core.paths import data_root
+    from tlb_agent.core.settings import AgentSettings
+    from tlb_agent.core.trusted_roots import is_wide_root, load_roots, _normalize
+
+    existing = {_normalize(r.path) for r in load_roots(include_inactive=True)}
+    candidates: list[dict] = []
+
+    def _offer(path: str, reason: str) -> None:
+        try:
+            normalized = _normalize(path)
+        except Exception:
+            return
+        if normalized in existing or is_wide_root(normalized):
+            return
+        if not Path(normalized).exists():
+            return
+        candidates.append({"path": normalized, "scope": "rw", "reason": reason})
+
+    vault = (AgentSettings().tlb_vault_path or "").strip()
+    if vault:
+        vault_path = Path(vault).resolve()
+        # 同 git 仓 / monorepo 根：向上找到最近的 .git 或 workspace 配置
+        cursor = vault_path.parent
+        for _ in range(6):
+            if cursor == cursor.parent:
+                break
+            if (cursor / ".git").exists() or (cursor / "pnpm-workspace.yaml").exists():
+                _offer(str(cursor), "monorepo / git 根")
+                break
+            cursor = cursor.parent
+    _offer(str(data_root()), "Trilobite 数据根")
+    return {"candidates": candidates}
+
+
 @app.get("/skills/{skill_id}")
 async def get_skill(skill_id: str, vault_path: str = Query("")) -> SkillContent:
     content = load_skill_prompt(skill_id, vault_path)

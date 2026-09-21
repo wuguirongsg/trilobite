@@ -66,6 +66,74 @@ pub struct WorkspaceWriteResult {
     pub bytes: usize,
 }
 
+/// 一条可信工作根（由 Python 侧配置注入）。
+#[derive(Debug, Clone)]
+pub struct TrustedRootSpec {
+    pub path: PathBuf,
+    pub writable: bool,
+}
+
+fn canonical_or_join(path: &Path) -> PathBuf {
+    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// 在 vault 或可写可信根内解析一个可覆盖写入的路径。
+///
+/// 与 `resolve_in_vault` 的差别：作用域扩展为 vault ∪ 可信根；仅 `writable`
+/// 的可信根允许写入。返回是否为 vault 内路径（供调用方决定是否索引）。
+pub fn resolve_in_roots(
+    vault_root: &Path,
+    trusted_roots: &[TrustedRootSpec],
+    absolute: &str,
+) -> Result<(PathBuf, bool), String> {
+    let candidate = Path::new(absolute);
+    if !candidate.is_absolute() {
+        // 非绝对路径仍按 vault 相对路径处理
+        let resolved = resolve_in_vault(vault_root, absolute)?;
+        return Ok((resolved, true));
+    }
+    let vault_canon = canonical_or_join(vault_root);
+    let target = canonical_or_join(candidate);
+    if target == vault_canon || target.starts_with(&vault_canon) {
+        return Ok((candidate.to_path_buf(), true));
+    }
+    for root in trusted_roots {
+        if !root.writable {
+            continue;
+        }
+        let root_canon = canonical_or_join(&root.path);
+        if target == root_canon || target.starts_with(&root_canon) {
+            return Ok((candidate.to_path_buf(), false));
+        }
+    }
+    Err("path outside vault and writable trusted roots".into())
+}
+
+/// 在 vault 或可写可信根内写入文本。返回 (是否 vault 内, 是否新建, 字节数)。
+///
+/// 调用方须据「是否 vault 内」决定是否触发索引：外部可信根写入**不索引**。
+pub fn write_text_in_roots(
+    vault_root: &Path,
+    trusted_roots: &[TrustedRootSpec],
+    absolute: &str,
+    content: &str,
+) -> Result<(bool, bool, usize), String> {
+    let bytes = content.as_bytes();
+    if bytes.len() as u64 > MAX_TEXT_BYTES {
+        return Err("too large".into());
+    }
+    let (path, in_vault) = resolve_in_roots(vault_root, trusted_roots, absolute)?;
+    if path.is_dir() {
+        return Err("is a directory".into());
+    }
+    let created = !path.is_file();
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    fs::write(&path, bytes).map_err(|e| e.to_string())?;
+    Ok((in_vault, created, bytes.len()))
+}
+
 fn parse_relative_parts(relative: &str) -> Result<Vec<String>, String> {
     let trimmed = relative.trim();
     if trimmed.is_empty() || trimmed == "." {

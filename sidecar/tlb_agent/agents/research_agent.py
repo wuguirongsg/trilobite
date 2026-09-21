@@ -661,6 +661,13 @@ def _prepare_tool_args(tool_name: str, args: dict, session_id: str) -> dict:
 
 
 def _tool_needs_auth(tool_name: str, args: dict, session_id: str) -> bool:
+    if tool_name == "shell_exec_global":
+        # 只读命令全局免授权；脚本命令仅可信根内免授权（启发式，非沙箱）
+        from tlb_agent.core.shell_policy import shell_global_needs_auth
+
+        command = str(args.get("command") or "")
+        cwd = str(args.get("cwd") or "")
+        return shell_global_needs_auth(command, cwd)
     if tool_name in AUTH_REQUIRED_TOOLS:
         return True
     if tool_name in USER_TABLE_WRITE_TOOLS:

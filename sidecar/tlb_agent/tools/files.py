@@ -54,6 +54,53 @@ def _safe(rel: str) -> Path:
     return target
 
 
+def _safe_any(path: str) -> Path:
+    """读取路径解析：相对路径仍相对 vault；绝对路径允许落在可信工作根内。
+
+    与 ``_safe`` 的区别：作用域从「单一 vault 前缀」扩展为「vault ∪ 生效可信根」。
+    相对路径语义保持不变；可信根外的路径仍被拒（REQ-26）。
+    """
+    from tlb_agent.core import trusted_roots
+
+    vault = _vault()
+    raw = (path or "").strip()
+    if raw in {"", "."}:
+        return vault
+    candidate = Path(raw).expanduser()
+    if candidate.is_absolute():
+        target = candidate.resolve()
+        if str(target) == str(vault) or str(target).startswith(str(vault) + os.sep):
+            return target
+        if trusted_roots.path_in_roots(str(target)):
+            return target
+        raise ValueError("path outside vault and trusted roots")
+    return _safe(raw)
+
+
+def _write_scoped(*, path: str, content: str, target: Path) -> dict:
+    """写入：vault 内走原命令；可信根内走 scoped 命令（不索引）。"""
+    vault = _vault()
+    in_vault = str(target.resolve()) == str(vault) or str(target.resolve()).startswith(
+        str(vault) + os.sep
+    )
+    if in_vault:
+        return host_client.write_workspace_file(path=path, content=content)
+    from tlb_agent.core import trusted_roots
+
+    if not trusted_roots.path_writable(str(target.resolve())):
+        raise ValueError("target trusted root is read-only or not trusted")
+    roots = [
+        {"path": r.path, "scope": r.scope}
+        for r in trusted_roots.active_roots()
+        if r.scope == "rw"
+    ]
+    saved = host_client.write_workspace_file_scoped(
+        path=str(target.resolve()), content=content, trusted_roots=roots
+    )
+    saved.setdefault("path", str(target.resolve()))
+    return saved
+
+
 def _is_text_name(name: str) -> bool:
     low = name.lower()
     if low.startswith(".") and "." not in low[1:]:
@@ -138,11 +185,15 @@ def list_dir(path: str = "") -> str:
     """
     try:
         vault = _vault()
-        target = _safe(path)
+        target = _safe_any(path)
         if not target.exists():
             return "not found"
         if not target.is_dir():
             return "不是目录"
+        try:
+            base = target.relative_to(vault)
+        except ValueError:
+            base = None
         items = list(target.iterdir())
         items.sort(key=lambda p: (not p.is_dir(), p.name.lower()))
         if not items:
@@ -150,7 +201,7 @@ def list_dir(path: str = "") -> str:
         lines = []
         for item in items:
             kind = "dir" if item.is_dir() else "file"
-            rel = item.relative_to(vault).as_posix()
+            rel = item.relative_to(vault).as_posix() if base is not None else item.resolve().as_posix()
             lines.append(f"[{kind}] {rel}")
         return "\n".join(lines)
     except ValueError as e:
@@ -179,7 +230,7 @@ def read_file(
     超大或非 UTF-8 请改用 read_pdf / read_word / read_excel / read_pptx，图片请改用 read_image。
     """
     try:
-        target = _safe(path)
+        target = _safe_any(path)
         if not target.exists():
             return "not found"
         if target.is_dir():
@@ -247,7 +298,7 @@ def search_files(
         import re as _re
 
         vault = _vault()
-        base = _safe(folder) if folder else vault
+        base = _safe_any(folder) if folder else vault
         if not base.exists() or not base.is_dir():
             return "not found"
         flags = 0 if case_sensitive else _re.IGNORECASE
@@ -261,8 +312,9 @@ def search_files(
         max_scan = 20000
         results: list[str] = []
         scanned = 0
+        base_is_vault = str(base.resolve()) == str(vault)
         for dirpath, dirnames, filenames in os.walk(base):
-            rel_dir = os.path.relpath(dirpath, vault)
+            rel_dir = os.path.relpath(dirpath, base)
             dirnames[:] = sorted(
                 d for d in dirnames
                 if d not in _PRUNE_DIRS and not _ignored(spec, rel_dir, d)
@@ -270,7 +322,10 @@ def search_files(
             for name in sorted(filenames):
                 if _ignored(spec, rel_dir, name) or not _is_text_name(name):
                     continue
-                rel_posix = (name if rel_dir == "." else f"{rel_dir.replace(os.sep, '/')}/{name}")
+                if base_is_vault:
+                    rel_posix = (name if rel_dir == "." else f"{rel_dir.replace(os.sep, '/')}/{name}")
+                else:
+                    rel_posix = (Path(dirpath) / name).resolve().as_posix()
                 if glob and not (fnmatch.fnmatch(name, glob) or fnmatch.fnmatch(rel_posix, glob)):
                     continue
                 path = Path(dirpath) / name
@@ -311,7 +366,7 @@ def write_file(path: str, content: str, expected_hash: str = "", force: bool = F
     force: 仅当确需清空或大幅缩减已有文件时才传 true，否则这类覆盖会被拒绝。
     """
     try:
-        target = _safe(path)
+        target = _safe_any(path)
         old = ""
         if target.exists() and target.is_file():
             raw = target.read_bytes()
@@ -328,7 +383,7 @@ def write_file(path: str, content: str, expected_hash: str = "", force: bool = F
         refusal = _guard_destructive(old, content, force=force)
         if refusal:
             return refusal
-        saved = host_client.write_workspace_file(path=path, content=content)
+        saved = _write_scoped(path=path, content=content, target=target)
         created = bool(saved.get("created"))
         # 展示用 diff：只走 SSE display 通道，不进返回值、不进 LLM 上下文。
         if created or not old:
@@ -369,7 +424,7 @@ def edit_file(
     force: 仅当确需清空或大幅缩减已有文件时才传 true，否则这类覆盖会被拒绝。
     """
     try:
-        target = _safe(path)
+        target = _safe_any(path)
         if not target.exists() or not target.is_file():
             return "文件不存在，请用 write_file 创建"
         raw = target.read_bytes()
@@ -405,7 +460,7 @@ def edit_file(
         refusal = _guard_destructive(old, new_body, force=force)
         if refusal:
             return refusal
-        saved = host_client.write_workspace_file(path=path, content=new_body)
+        saved = _write_scoped(path=path, content=new_body, target=target)
         # 展示用 diff：只走 SSE display 通道，不进返回值、不进 LLM 上下文。
         file_diff_channel.emit(
             path=saved.get("path", path), display=build_diff(old, new_body)
