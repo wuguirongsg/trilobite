@@ -42,7 +42,11 @@ from tlb_agent.core.inference import (
     resolve_inference_options,
 )
 from tlb_agent.core.context_usage import ContextUsageTracker, resolve_context_window
-from tlb_agent.core.evolution_lifecycle import EvolutionLifecycle, is_self_source_workspace
+from tlb_agent.core.evolution_lifecycle import (
+    EvolutionLifecycle,
+    is_self_source_workspace,
+    resolve_evolution_workspace,
+)
 from tlb_agent.core.models import ChatMessage, ChatRequest, ChatTitleRequest
 from tlb_agent.core.settings import AgentSettings
 from tlb_agent.context.project_instructions import (
@@ -2077,6 +2081,32 @@ async def generate_chat_title(req: ChatTitleRequest) -> str:
     return _clean_title(str(content))
 
 
+def _bound_project_workspace(scope) -> str | None:
+    """Resolve the conversation's bound project workspace root, if any.
+
+    Uses the authoritative conversation binding (never frontend-supplied
+    project ids). Returns the project workspace root path, or None when the
+    project is unknown/unreadable so the caller can fall back.
+    """
+    binding = getattr(scope, "binding", None)
+    project_id = getattr(binding, "project_id", None) if binding else None
+    if not project_id:
+        return None
+    try:
+        from tlb_agent.core import host_client
+
+        snap = host_client.get_project_snapshot(
+            project_id, getattr(scope, "session_id", "") or ""
+        )
+    except Exception as e:  # noqa: BLE001 - degrade to fallback, never block chat
+        logger.warning("_bound_project_workspace: snapshot failed for %s: %s", project_id, e)
+        return None
+    project = snap.get("project") or {}
+    profile = snap.get("workspaceProfile") or {}
+    root = profile.get("rootPath") or project.get("path") or ""
+    return str(root) if root else None
+
+
 async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
     """对话 ReAct 循环，yield SSE 字符串序列。"""
     bind_llm_session(req.session_id)
@@ -2094,7 +2124,19 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
     )
     # focus/path 等前端瞬时字段不是权限权威；绑定后的项目详情仍须经 Host 项目工具读取。
     authoritative_context_scope = None
-    self_source_workspace = is_self_source_workspace(settings.tlb_source_root, vault_path)
+    # 自我进化判据必须用「当前对话真实绑定的项目工作区」，而不是进程级
+    # TLB_VAULT_PATH（它在 sidecar 启动时固定，不随用户切换项目变化）。
+    # 否则开发态下 workspace==trilobite 仓库会让任何项目的对话都常亮动画。
+    bound_workspace = _bound_project_workspace(authoritative_scope)
+    evolution_workspace = resolve_evolution_workspace(
+        source_root=settings.tlb_source_root,
+        bound_workspace=bound_workspace,
+        is_project_bound=is_project_bound,
+        fallback_vault=vault_path,
+    )
+    self_source_workspace = is_self_source_workspace(
+        settings.tlb_source_root, evolution_workspace
+    )
 
     # 用户最后一条消息文本，供技能/工具包的关键词预加载使用
     user_text = ""
@@ -2237,7 +2279,7 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
         pack_catalog,
     )
 
-    evolution_lifecycle = EvolutionLifecycle(settings.tlb_source_root, vault_path)
+    evolution_lifecycle = EvolutionLifecycle(settings.tlb_source_root, evolution_workspace)
     request_inference = req.inference
     if req.thinking_enabled and request_inference.reasoning_effort == "provider_default":
         request_inference = request_inference.model_copy(

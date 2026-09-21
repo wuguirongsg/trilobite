@@ -49,6 +49,31 @@ def is_self_source_workspace(source_root: str, workspace_root: str) -> bool:
     return True
 
 
+def resolve_evolution_workspace(
+    *,
+    source_root: str,
+    bound_workspace: str | None,
+    is_project_bound: bool,
+    fallback_vault: str,
+) -> str:
+    """Decide which workspace path should drive the self-evolution verdict.
+
+    The authoritative signal is the *conversation's* bound project workspace,
+    not the process-wide ``TLB_VAULT_PATH`` (which is fixed at sidecar spawn
+    and never follows the user switching projects).
+
+    Rules:
+      - A bound conversation only ever evaluates its own project workspace.
+        This is what stops a TuiCode chat from lighting up the DNA animation.
+      - An unbound conversation falls back to the process vault, which for the
+        default (self-source) project is the repo itself; anything else is not
+        self-source and therefore yields no evolution.
+    """
+    if is_project_bound:
+        return bound_workspace or ""
+    return fallback_vault
+
+
 class EvolutionLifecycle:
     """Classify tool activity without relying on model-authored skill loading."""
 

@@ -13,6 +13,7 @@ const activeRun: AgentRunState = {
 describe("selectSelfEvolutionPhase", () => {
   it("uses the explicit runtime lifecycle instead of loaded skills", () => {
     expect(selectSelfEvolutionPhase({
+      selectedConversationId: "conversation-1",
       runsById: {
         [activeRun.runId]: {
           ...activeRun,
@@ -22,12 +23,32 @@ describe("selectSelfEvolutionPhase", () => {
     })).toBe("modifying");
 
     expect(selectSelfEvolutionPhase({
+      selectedConversationId: "conversation-1",
       runsById: { [activeRun.runId]: activeRun },
     })).toBeNull();
 
-    expect(selectSelfEvolutionPhase({ runsById: {} })).toBeNull();
+    expect(selectSelfEvolutionPhase({
+      selectedConversationId: "conversation-1",
+      runsById: {},
+    })).toBeNull();
+  });
+
+  it("ignores runs belonging to other conversations", () => {
+    // Regression: after switching to a non-source project (e.g. TuiCode), a
+    // leftover self-source run must not keep the indicator lit.
+    expect(selectSelfEvolutionPhase({
+      selectedConversationId: "conversation-tuicode",
+      runsById: {
+        [activeRun.runId]: {
+          ...activeRun,
+          conversationId: "conversation-trilobite",
+          evolution: { phase: "modifying" },
+        },
+      },
+    })).toBeNull();
   });
 });
+
 
 describe("SelfEvolutionIndicator", () => {
   it("renders an accessible animated DNA status", () => {

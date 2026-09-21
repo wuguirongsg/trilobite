@@ -1,6 +1,10 @@
 from pathlib import Path
 
-from tlb_agent.core.evolution_lifecycle import EvolutionLifecycle, is_self_source_workspace
+from tlb_agent.core.evolution_lifecycle import (
+    EvolutionLifecycle,
+    is_self_source_workspace,
+    resolve_evolution_workspace,
+)
 
 
 def test_any_tool_in_self_workspace_starts_then_validation_advances(tmp_path: Path):
@@ -102,3 +106,46 @@ def test_workspace_identity_is_deterministic(tmp_path: Path):
     assert is_self_source_workspace(str(source_root), str(nested_workspace))
     assert not is_self_source_workspace(str(source_root), str(other_workspace))
     assert not is_self_source_workspace("", str(nested_workspace))
+
+
+def test_bound_project_workspace_drives_verdict_not_process_vault(tmp_path: Path):
+    """回归：切到非自身源码项目（如 TuiCode）时不得点亮。
+
+    进程级 fallback_vault 恒为 trilobite 仓库，但对话绑定的是 tuicode；
+    应以绑定工作区为准 -> 判假 -> 不触发。
+    """
+    source = tmp_path / "trilobite"
+    tuicode = tmp_path / "tuicode"
+    source.mkdir()
+    tuicode.mkdir()
+
+    workspace = resolve_evolution_workspace(
+        source_root=str(source),
+        bound_workspace=str(tuicode),
+        is_project_bound=True,
+        fallback_vault=str(source),
+    )
+    assert workspace == str(tuicode)
+    assert not is_self_source_workspace(str(source), workspace)
+    assert EvolutionLifecycle(str(source), workspace).tool_started("read_file", {"path": "src/main.rs"}) is None
+
+
+def test_bound_self_project_still_lights_up(tmp_path: Path):
+    workspace = resolve_evolution_workspace(
+        source_root=str(tmp_path),
+        bound_workspace=str(tmp_path),
+        is_project_bound=True,
+        fallback_vault="/somewhere/else",
+    )
+    assert is_self_source_workspace(str(tmp_path), workspace)
+    assert EvolutionLifecycle(str(tmp_path), workspace).tool_started("read_file", {"path": "x.py"})["phase"] == "modifying"
+
+
+def test_unbound_conversation_falls_back_to_vault(tmp_path: Path):
+    workspace = resolve_evolution_workspace(
+        source_root=str(tmp_path),
+        bound_workspace=None,
+        is_project_bound=False,
+        fallback_vault=str(tmp_path),
+    )
+    assert workspace == str(tmp_path)
