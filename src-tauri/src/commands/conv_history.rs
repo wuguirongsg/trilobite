@@ -9,6 +9,7 @@ const MAX_CONVS: usize = 200;
 /// 超过 MAX_CONVS 时触发自动归档（不删除任何原始记录）。
 /// 归档会话仍完整保留并参与检索，仅做轻微排序降权。
 const ARCHIVE_BATCH: usize = 20;
+const COMPANION_ID_PREFIX: &str = "companion:";
 
 static HISTORY_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -59,6 +60,21 @@ pub struct ConversationProjectScope {
     pub focus: Option<ProjectFocusScope>,
 }
 
+/// Conversation 的用户侧 owner。它不是模型角色，也不决定工具权限；仅用于
+/// 强制隔离主 Research Agent 与伙伴窗口可见、可写的会话命名空间。
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ConversationOwner {
+    MainAgent,
+    Companion,
+}
+
+impl Default for ConversationOwner {
+    fn default() -> Self {
+        Self::MainAgent
+    }
+}
+
 /// 对话级模型绑定：该对话后续回合使用的模型配置（内联快照）。
 ///
 /// 为什么内联快照而非只存 profileKey：`llm_profiles` 是按 provider 唯一的
@@ -86,6 +102,9 @@ pub struct ConversationLlmOverride {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ConvMetaEntry {
     pub id: String,
+    /// 老索引没有该字段时默认归属主 Agent，保证迁移兼容。
+    #[serde(default)]
+    pub owner: ConversationOwner,
     pub title: String,
     #[serde(rename = "createdAt")]
     pub created_at: i64,
@@ -207,14 +226,37 @@ fn apply_project_bind(
     Ok(())
 }
 
-fn ensure_entry(index: &mut Vec<ConvMetaEntry>, id: &str, now: i64) -> usize {
+fn requested_owner(owner: Option<ConversationOwner>, id: &str) -> Result<ConversationOwner, String> {
+    let owner = owner.unwrap_or_default();
+    let is_companion_id = id.starts_with(COMPANION_ID_PREFIX);
+    match (owner, is_companion_id) {
+        (ConversationOwner::Companion, true) | (ConversationOwner::MainAgent, false) => Ok(owner),
+        (ConversationOwner::Companion, false) => Err("companion conversation id must start with companion:".into()),
+        (ConversationOwner::MainAgent, true) => Err("companion conversation is not accessible from main_agent".into()),
+    }
+}
+
+fn entry_belongs_to(entry: &ConvMetaEntry, owner: ConversationOwner) -> bool {
+    entry.owner == owner
+}
+
+fn ensure_entry(
+    index: &mut Vec<ConvMetaEntry>,
+    id: &str,
+    now: i64,
+    owner: ConversationOwner,
+) -> Result<usize, String> {
     if let Some(pos) = index.iter().position(|c| c.id == id) {
-        return pos;
+        if entry_belongs_to(&index[pos], owner) {
+            return Ok(pos);
+        }
+        return Err("conversation belongs to a different owner".into());
     }
     index.insert(
         0,
         ConvMetaEntry {
             id: id.to_string(),
+            owner,
             title: "New conversation".into(),
             created_at: now,
             updated_at: now,
@@ -229,7 +271,7 @@ fn ensure_entry(index: &mut Vec<ConvMetaEntry>, id: &str, now: i64) -> usize {
             llm_override: None,
         },
     );
-    0
+    Ok(0)
 }
 
 fn is_archived(entry: &ConvMetaEntry) -> bool {
@@ -260,17 +302,37 @@ fn auto_archive_overflow(index: &mut [ConvMetaEntry], archived_at: i64) {
 
 /// 列出全部对话（按 updatedAt 降序）。会话与当前项目工作区无关。
 #[tauri::command]
-pub fn list_convs(state: State<'_, AppState>) -> Result<Vec<ConvMetaEntry>, String> {
+pub fn list_convs(
+    owner: Option<ConversationOwner>,
+    state: State<'_, AppState>,
+) -> Result<Vec<ConvMetaEntry>, String> {
     let _guard = history_lock();
     let dir = history_dir(&state);
-    Ok(read_index(&dir))
+    let owner = owner.unwrap_or_default();
+    Ok(read_index(&dir)
+        .into_iter()
+        .filter(|entry| entry_belongs_to(entry, owner))
+        .collect())
 }
 
 /// 读取单条对话的消息数组（原始 JSON 字符串）
 #[tauri::command]
-pub fn load_conv(id: String, state: State<'_, AppState>) -> Result<String, String> {
+pub fn load_conv(
+    id: String,
+    owner: Option<ConversationOwner>,
+    state: State<'_, AppState>,
+) -> Result<String, String> {
     let _guard = history_lock();
     let dir = history_dir(&state);
+    let owner = requested_owner(owner, &id)?;
+    let index = read_index(&dir);
+    if let Some(entry) = index.iter().find(|entry| entry.id == id) {
+        if !entry_belongs_to(entry, owner) {
+            return Err("conversation belongs to a different owner".into());
+        }
+    } else if owner != ConversationOwner::MainAgent {
+        return Err("companion conversation not found".into());
+    }
     let path = dir.join(format!("{id}.json"));
     fs::read_to_string(&path).map_err(|e| format!("load_conv failed: {e}"))
 }
@@ -285,15 +347,21 @@ pub fn save_conv(
     title_generated: Option<bool>,
     compressed: Option<bool>,
     messages_json: String,
+    owner: Option<ConversationOwner>,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
     let _guard = history_lock();
     let dir = history_dir(&state);
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
 
-    atomic_write(&dir.join(format!("{id}.json")), messages_json.as_bytes())?;
-
     let mut index = read_index(&dir);
+    let owner = requested_owner(owner, &id)?;
+    if let Some(existing) = index.iter().find(|entry| entry.id == id) {
+        if !entry_belongs_to(existing, owner) {
+            return Err("conversation belongs to a different owner".into());
+        }
+    }
+    atomic_write(&dir.join(format!("{id}.json")), messages_json.as_bytes())?;
     let (project_binding, project_focus, note, note_updated_at, status, archived_at, llm_override) =
         index
             .iter()
@@ -313,6 +381,7 @@ pub fn save_conv(
 
     let entry = ConvMetaEntry {
         id: id.clone(),
+        owner,
         title,
         created_at,
         updated_at,
@@ -347,6 +416,7 @@ pub fn bind_conversation_project(
     id: String,
     project_id: String,
     focus: Option<ProjectFocusScope>,
+    owner: Option<ConversationOwner>,
     state: State<'_, AppState>,
 ) -> Result<ConvMetaEntry, String> {
     if project_id.trim().is_empty() {
@@ -362,7 +432,7 @@ pub fn bind_conversation_project(
 
     let mut index = read_index(&dir);
     let now = now_ms();
-    let pos = ensure_entry(&mut index, &id, now);
+    let pos = ensure_entry(&mut index, &id, now, requested_owner(owner, &id)?)?;
     let has_messages = conversation_has_user_messages(&dir, &id);
     apply_project_bind(
         &mut index[pos],
@@ -381,6 +451,7 @@ pub fn bind_conversation_project(
 #[tauri::command]
 pub fn unbind_conversation_project(
     id: String,
+    owner: Option<ConversationOwner>,
     state: State<'_, AppState>,
 ) -> Result<ConvMetaEntry, String> {
     let _guard = history_lock();
@@ -388,7 +459,7 @@ pub fn unbind_conversation_project(
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let mut index = read_index(&dir);
     let now = now_ms();
-    let pos = ensure_entry(&mut index, &id, now);
+    let pos = ensure_entry(&mut index, &id, now, requested_owner(owner, &id)?)?;
     if conversation_has_user_messages(&dir, &id) {
         return Err(
             "conversation already has messages; cannot unbind project — start a new chat".into(),
@@ -408,6 +479,7 @@ pub fn unbind_conversation_project(
 pub fn set_conv_note(
     id: String,
     note: String,
+    owner: Option<ConversationOwner>,
     state: State<'_, AppState>,
 ) -> Result<ConvMetaEntry, String> {
     let _guard = history_lock();
@@ -415,7 +487,7 @@ pub fn set_conv_note(
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let mut index = read_index(&dir);
     let now = now_ms();
-    let pos = ensure_entry(&mut index, &id, now);
+    let pos = ensure_entry(&mut index, &id, now, requested_owner(owner, &id)?)?;
 
     let trimmed = note.trim();
     if trimmed.is_empty() {
@@ -437,6 +509,7 @@ pub fn set_conv_note(
 pub fn set_conv_llm(
     id: String,
     llm_override: Option<ConversationLlmOverride>,
+    owner: Option<ConversationOwner>,
     state: State<'_, AppState>,
 ) -> Result<ConvMetaEntry, String> {
     let _guard = history_lock();
@@ -444,7 +517,7 @@ pub fn set_conv_llm(
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let mut index = read_index(&dir);
     let now = now_ms();
-    let pos = ensure_entry(&mut index, &id, now);
+    let pos = ensure_entry(&mut index, &id, now, requested_owner(owner, &id)?)?;
 
     index[pos].llm_override = llm_override.map(|mut ov| {
         if ov.updated_at == 0 {
@@ -463,14 +536,16 @@ pub fn set_conv_llm(
 pub fn update_conversation_project_focus(
     id: String,
     focus: ProjectFocusScope,
+    owner: Option<ConversationOwner>,
     state: State<'_, AppState>,
 ) -> Result<ProjectFocusScope, String> {
     let _guard = history_lock();
     let dir = history_dir(&state);
     let mut index = read_index(&dir);
+    let owner = requested_owner(owner, &id)?;
     let entry = index
         .iter_mut()
-        .find(|c| c.id == id)
+        .find(|c| c.id == id && entry_belongs_to(c, owner))
         .ok_or_else(|| format!("conversation not found: {id}"))?;
     if entry.project_binding.is_none() {
         return Err("conversation has no project binding".into());
@@ -493,9 +568,20 @@ pub fn update_conversation_project_focus(
 #[tauri::command]
 pub fn get_conversation_project_scope(
     id: String,
+    owner: Option<ConversationOwner>,
     state: State<'_, AppState>,
 ) -> Result<ConversationProjectScope, String> {
-    Ok(read_conversation_project_scope(&state, &id))
+    let owner = requested_owner(owner, &id)?;
+    let scope = read_conversation_project_scope(&state, &id);
+    let _guard = history_lock();
+    let dir = history_dir(&state);
+    let entry = read_index(&dir)
+        .into_iter()
+        .find(|entry| entry.id == id && entry_belongs_to(entry, owner));
+    if entry.is_none() && owner == ConversationOwner::Companion {
+        return Err("companion conversation not found".into());
+    }
+    Ok(scope)
 }
 
 /// 读取对话的权威模型绑定（供 Python 回合开始时解析）。
@@ -586,12 +672,14 @@ fn merge_history_dir(
 pub fn update_conv_title(
     id: String,
     title: String,
+    owner: Option<ConversationOwner>,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
     let _guard = history_lock();
     let dir = history_dir(&state);
     let mut index = read_index(&dir);
-    if let Some(entry) = index.iter_mut().find(|c| c.id == id) {
+    let owner = requested_owner(owner, &id)?;
+    if let Some(entry) = index.iter_mut().find(|c| c.id == id && entry_belongs_to(c, owner)) {
         entry.title = title;
         entry.title_generated = Some(true);
     }
@@ -600,11 +688,16 @@ pub fn update_conv_title(
 
 /// 标记对话历史已压缩
 #[tauri::command]
-pub fn mark_conv_compressed(id: String, state: State<'_, AppState>) -> Result<(), String> {
+pub fn mark_conv_compressed(
+    id: String,
+    owner: Option<ConversationOwner>,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
     let _guard = history_lock();
     let dir = history_dir(&state);
     let mut index = read_index(&dir);
-    if let Some(entry) = index.iter_mut().find(|c| c.id == id) {
+    let owner = requested_owner(owner, &id)?;
+    if let Some(entry) = index.iter_mut().find(|c| c.id == id && entry_belongs_to(c, owner)) {
         entry.compressed = Some(true);
     }
     write_index(&dir, &index)
@@ -612,23 +705,36 @@ pub fn mark_conv_compressed(id: String, state: State<'_, AppState>) -> Result<()
 
 /// 归档单条对话：只改生命周期状态，保留原始记录并继续参与历史检索。
 #[tauri::command]
-pub fn archive_conv(id: String, state: State<'_, AppState>) -> Result<ConvMetaEntry, String> {
-    set_conv_archived(&id, true, &state)
+pub fn archive_conv(
+    id: String,
+    owner: Option<ConversationOwner>,
+    state: State<'_, AppState>,
+) -> Result<ConvMetaEntry, String> {
+    set_conv_archived(&id, true, owner, &state)
 }
 
 /// 取消归档，恢复为活跃。
 #[tauri::command]
-pub fn unarchive_conv(id: String, state: State<'_, AppState>) -> Result<ConvMetaEntry, String> {
-    set_conv_archived(&id, false, &state)
+pub fn unarchive_conv(
+    id: String,
+    owner: Option<ConversationOwner>,
+    state: State<'_, AppState>,
+) -> Result<ConvMetaEntry, String> {
+    set_conv_archived(&id, false, owner, &state)
 }
 
-fn set_conv_archived(id: &str, archived: bool, state: &State<'_, AppState>) -> Result<ConvMetaEntry, String> {
+fn set_conv_archived(
+    id: &str,
+    archived: bool,
+    owner: Option<ConversationOwner>,
+    state: &State<'_, AppState>,
+) -> Result<ConvMetaEntry, String> {
     let _guard = history_lock();
     let dir = history_dir(state);
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let mut index = read_index(&dir);
     let now = now_ms();
-    let pos = ensure_entry(&mut index, id, now);
+    let pos = ensure_entry(&mut index, id, now, requested_owner(owner, id)?)?;
     if archived {
         index[pos].status = Some("archived".into());
         index[pos].archived_at = Some(now);
@@ -643,13 +749,24 @@ fn set_conv_archived(id: &str, archived: bool, state: &State<'_, AppState>) -> R
 /// 永久删除单条对话：级联清理原始消息文件、索引条目与派生记录。
 /// 这是唯一会真正移除原始会话的入口；归档不会。
 #[tauri::command]
-pub fn delete_conv(id: String, state: State<'_, AppState>) -> Result<(), String> {
+pub fn delete_conv(
+    id: String,
+    owner: Option<ConversationOwner>,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
     let _guard = history_lock();
     let dir = history_dir(&state);
+    let owner = requested_owner(owner, &id)?;
+    let mut index = read_index(&dir);
+    let Some(entry) = index.iter().find(|entry| entry.id == id) else {
+        return Ok(());
+    };
+    if !entry_belongs_to(entry, owner) {
+        return Err("conversation belongs to a different owner".into());
+    }
     // 级联：原始消息文件 + 该会话的压缩产物（若存在）
     let _ = fs::remove_file(dir.join(format!("{id}.json")));
     let _ = fs::remove_file(dir.join(format!("{id}.compressed.json")));
-    let mut index = read_index(&dir);
     index.retain(|c| c.id != id);
     write_index(&dir, &index)?;
     // 撤销该会话未结束的任务委派（feat-124）
@@ -685,6 +802,7 @@ mod tests {
     fn entry(id: &str, title: &str, updated_at: i64) -> ConvMetaEntry {
         ConvMetaEntry {
             id: id.into(),
+            owner: ConversationOwner::MainAgent,
             title: title.into(),
             created_at: 1,
             updated_at,
@@ -735,6 +853,38 @@ mod tests {
         let legacy = r#"[{"id":"c1","title":"t","createdAt":1,"updatedAt":2}]"#;
         let parsed: Vec<ConvMetaEntry> = serde_json::from_str(legacy).unwrap();
         assert!(!is_archived(&parsed[0]));
+        assert_eq!(parsed[0].owner, ConversationOwner::MainAgent);
+    }
+
+    #[test]
+    fn companion_owner_requires_prefixed_id_and_isolated_entry() {
+        assert_eq!(
+            requested_owner(Some(ConversationOwner::Companion), "companion:abc").unwrap(),
+            ConversationOwner::Companion
+        );
+        assert!(requested_owner(Some(ConversationOwner::Companion), "abc").is_err());
+        assert!(requested_owner(Some(ConversationOwner::MainAgent), "companion:abc").is_err());
+
+        let mut index = vec![entry("main-1", "main", 1)];
+        let pos = ensure_entry(
+            &mut index,
+            "companion:1",
+            2,
+            ConversationOwner::Companion,
+        )
+        .unwrap();
+        assert_eq!(index[pos].owner, ConversationOwner::Companion);
+        assert!(!entry_belongs_to(
+            index.iter().find(|entry| entry.id == "main-1").unwrap(),
+            ConversationOwner::Companion,
+        ));
+        assert!(ensure_entry(
+            &mut index,
+            "main-1",
+            3,
+            ConversationOwner::Companion,
+        )
+        .is_err());
     }
 
     #[test]
@@ -805,6 +955,7 @@ mod tests {
     fn llm_override_round_trips_with_camel_case_keys() {
         let mut entry = ConvMetaEntry {
             id: "c1".into(),
+            owner: ConversationOwner::MainAgent,
             title: "t".into(),
             created_at: 1,
             updated_at: 2,
@@ -844,6 +995,7 @@ mod tests {
     fn empty_conversation_can_rebind_project() {
         let mut entry = ConvMetaEntry {
             id: "c1".into(),
+            owner: ConversationOwner::MainAgent,
             title: "t".into(),
             created_at: 1,
             updated_at: 1,
@@ -874,6 +1026,7 @@ mod tests {
     fn conversation_with_messages_cannot_rebind_project() {
         let mut entry = ConvMetaEntry {
             id: "c1".into(),
+            owner: ConversationOwner::MainAgent,
             title: "t".into(),
             created_at: 1,
             updated_at: 1,
@@ -901,6 +1054,7 @@ mod tests {
     fn same_project_bind_updates_focus_revision() {
         let mut entry = ConvMetaEntry {
             id: "c1".into(),
+            owner: ConversationOwner::MainAgent,
             title: "t".into(),
             created_at: 1,
             updated_at: 1,
@@ -948,6 +1102,7 @@ mod tests {
         let dir = temp_dir();
         let mut index = vec![ConvMetaEntry {
             id: "c1".into(),
+            owner: ConversationOwner::MainAgent,
             title: "t".into(),
             created_at: 1,
             updated_at: 1,
@@ -986,6 +1141,7 @@ mod tests {
         let dir = temp_dir();
         let mut index = vec![ConvMetaEntry {
             id: "c1".into(),
+            owner: ConversationOwner::MainAgent,
             title: "old".into(),
             created_at: 1,
             updated_at: 1,
@@ -1019,6 +1175,7 @@ mod tests {
             .unwrap();
         index[0] = ConvMetaEntry {
             id: "c1".into(),
+            owner: ConversationOwner::MainAgent,
             title: "new".into(),
             created_at: 1,
             updated_at: 2,

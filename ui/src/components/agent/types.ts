@@ -24,6 +24,8 @@ export interface ConversationProjectScope {
 
 export interface ConvMeta {
   id: string;
+  /** Host 强制的用户侧会话 namespace。历史记录缺省为 main_agent。 */
+  owner?: "main_agent" | "companion";
   title: string;
   createdAt: number;
   updatedAt: number;

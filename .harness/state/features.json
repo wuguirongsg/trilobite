@@ -1075,7 +1075,7 @@
       "description": "在统一 Conversation 协议中增加 main_agent/companion namespace，由 Host 强制隔离列表、默认检索与自动归档；旧记录缺省迁移为 main_agent，伙伴 id 使用 companion:<uuid>",
       "acceptance": "主窗口只列 main_agent，伙伴窗口只列 companion；旧对话无迁移损失；两侧新建/读取/标题/项目绑定/模型绑定/归档/恢复/删除正常；任一前端绕过过滤也不能从 Host list 命令取到另一 namespace",
       "depends_on": [],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-companion-chat-ui",
