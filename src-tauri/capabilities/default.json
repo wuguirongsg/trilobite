@@ -1,7 +1,7 @@
 {
   "identifier": "default",
   "description": "Default capabilities for Trilobite",
-  "windows": ["main", "quick-capture"],
+  "windows": ["main", "quick-capture", "companion-control"],
   "permissions": [
     "dialog:default",
     "shell:allow-open",

@@ -33,6 +33,20 @@
         "visible": false,
         "resizable": false,
         "center": true
+      },
+      {
+        "label": "companion-control",
+        "title": "伙伴智能体 — Trilobite",
+        "url": "companion.html",
+        "width": 1180,
+        "height": 780,
+        "minWidth": 960,
+        "minHeight": 640,
+        "decorations": false,
+        "visible": false,
+        "resizable": true,
+        "center": true,
+        "create": false
       }
     ],
     "security": {

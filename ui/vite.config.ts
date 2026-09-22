@@ -18,6 +18,8 @@ export default defineConfig(({ mode }) => {
           },
     },
     envPrefix: ["VITE_", "TAURI_"],
+    // generation UI 通过带 nonce 的自定义协议加载；相对资源路径才能保留该 nonce。
+    base: "./",
     build: {
       target: ["es2021", "chrome100", "safari15"],
       minify: !process.env.TAURI_DEBUG ? "esbuild" : false,
@@ -26,6 +28,7 @@ export default defineConfig(({ mode }) => {
         input: {
           main: "index.html",
           "quick-capture": "quick-capture.html",
+          companion: "companion.html",
         },
       },
     },

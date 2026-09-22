@@ -195,6 +195,11 @@ export default function AppTitleBar() {
     if (action === "open-workspace") openWorkspaceHome();
     else if (action === "open-gallery") setView("gallery");
     else if (action === "open-agent") setView("agent");
+    else if (action === "open-companion") {
+      void import("@tauri-apps/api/core")
+        .then(({ invoke }) => invoke("show_companion_control_window"))
+        .catch((e) => console.error("show_companion_control_window failed:", e));
+    }
     else if (action === "quick-capture") {
       void import("@tauri-apps/api/core")
         .then(({ invoke }) => invoke("show_quick_capture_window"))

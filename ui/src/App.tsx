@@ -238,6 +238,10 @@ function MainApp() {
         ui.setView("workspace");
       } else if (action === "open-gallery") ui.setView("gallery");
       else if (action === "open-agent") ui.setView("agent");
+      else if (action === "open-companion") {
+        const { invoke } = await import("@tauri-apps/api/core");
+        await invoke("show_companion_control_window").catch(console.error);
+      }
       else if (action === "quick-capture") {
         const { invoke } = await import("@tauri-apps/api/core");
         await invoke("show_quick_capture_window").catch(console.error);

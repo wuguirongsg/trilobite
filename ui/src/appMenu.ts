@@ -6,6 +6,7 @@ export type AppMenuAction =
   | "open-workspace"
   | "open-gallery"
   | "open-agent"
+  | "open-companion"
   | "open-git"
   | "open-settings"
   | "search"
@@ -59,6 +60,7 @@ export function getAppMenu(platform: PlatformKind, t: TFunction): AppMenuSection
         { label: t("menu.workspace"), action: "open-workspace" },
         { label: t("menu.gallery"), action: "open-gallery" },
         { label: t("menu.agent"), action: "open-agent" },
+        { label: "伙伴智能体", action: "open-companion" },
         { label: t("menu.git"), action: "open-git" },
         { label: t("menu.settings"), action: "open-settings" },
         { label: t("menu.ai_panel"), action: "toggle-agent-panel" },

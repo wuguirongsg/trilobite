@@ -1067,7 +1067,7 @@
       "description": "真正独立的 Tauri 伙伴控制中心窗口：companion-control window label、独立前端入口、主窗口/托盘入口、单实例显示聚焦、关闭隐藏与统一退出语义",
       "acceptance": "开发与生产构建均能打开独立伙伴窗口；窗口默认 1180×780、最小 960×640；重复打开不创建第二个窗口；关闭伙伴窗口不退出应用；主窗口与托盘均可重新打开",
       "depends_on": [],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-companion-conversation-namespace",
