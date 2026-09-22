@@ -15,11 +15,11 @@ export function FileWorkspace() {
   const saveError = useFileStore((s) => s.saveError);
   const save = useFileStore((s) => s.save);
   const draft = useFileStore((s) => s.draft);
-  const [markdownMode, setMarkdownMode] = useState<"edit" | "preview">("edit");
+  const [markdownMode, setMarkdownMode] = useState<"edit" | "preview">("preview");
   const isMarkdown = current?.kind === "text" && isMarkdownFile(current.relativePath);
 
   useEffect(() => {
-    setMarkdownMode("edit");
+    setMarkdownMode("preview");
   }, [current?.relativePath]);
 
   return (
