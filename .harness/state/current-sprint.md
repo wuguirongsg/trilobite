@@ -2,41 +2,27 @@
 
 > 由 HARNESS_SETUP 初始化时填写。阶段切换时人工更新。
 
-**阶段**：项目开发过程模型 · 增量 1（开发日志 + 完成合约门控）+ 优先优化（运行抖动 / 跨回合工具历史 / 会话上下文只注入一次）+ 对话上下文用量计 MVP
-**目标**：为项目开发补上可追溯的"留痕"与不可自欺的"完成合约"——引入 append-only 开发日志（决策/约束/运行摘要/拒收/里程碑）与运行纪律（brief + 运行时兜底 run_summary）；为任务/需求引入完成合约字段（证据类型、只前进的完成状态、证据引用）并由**不可进化的运行时门控**保证执行者永不置 verified、程序化证据必须新鲜且退出码为真；并在 Agent 输入区显示由 sidecar 统计的模型上下文用量。
-**完成标准**：features.json 中本阶段 8 项 `feat-proc-*` 全部 passes = true（feat-proc-completion-verify 收口），4 项 `feat-opt-*` 全部 passes = true（feat-opt-context-verify 收口），`feat-chat-context-usage-meter` passes = true，以及 3 项 `feat-process-*`（A/B 指导层）全部 passes = true（feat-process-guidance-verify 收口）。
+**阶段**：伙伴独立对话 MVP（独立窗口 + 隔离会话 + 完整 ReAct）
+**目标**：从 `d9f2062` 基线重新建立最小可信伙伴入口：提供真正独立的 Tauri「Trilobite 伙伴」控制中心窗口；在统一 Conversation 协议中以 `companion` namespace 严格隔离伙伴与主 Research Agent 的对话列表；伙伴直接复用现有 `/chat/runs`、ChatRunSupervisor、Research Agent ReAct、工具、授权、停止和重连能力，先证明普通伙伴对话与工具执行完整可用。
+**完成标准**：`feat-companion-window-shell`、`feat-companion-conversation-namespace`、`feat-companion-chat-ui`、`feat-companion-react-runtime`、`feat-companion-chat-mvp-verify` 均为 passes=true，并完成真实 Tauri 应用中的项目绑定、多步工具 ReAct、关闭重开恢复与双 namespace 隔离冒烟。
 **默认 Session 阶段**：BUILD
 **当前版本**：v0.1.0（Runtime Foundation + Note 域退场，见 `docs/releases/v0.1.0.md`）
 **规格/决策**：
-- 过程模型总纲：`docs/design/2026-09-15-project-development-process-model.md`
-- 实现设计：`docs/design/2026-09-15-project-process-implementation.md`
-**计划（8 项）**：
-- 开发日志：`feat-proc-dev-log-store`、`feat-proc-dev-log-api`、`feat-proc-dev-log-tools`
-- 运行纪律：`feat-proc-run-discipline`
-- 完成合约：`feat-proc-completion-fields`、`feat-proc-verifier-gate`
-- 界面：`feat-proc-dev-log-ui`
-- 收口：`feat-proc-completion-verify`
-**过程指导层（A/B，2026-09-17 追加）**：
-- 设计：`docs/design/2026-09-17-process-guidance-and-discipline.md`（C/D 已实现，本组只补 A/B）
-- 指导提示词：`feat-process-guidance-prompt`（七阶段步骤规则 + 当前阶段注入 + `process_guidance_loaded`）
-- 手册技能：`feat-process-skill`（**单一** `sidecar/skills/project-process/SKILL.md`，项目运行优先加载）
-- 收口：`feat-process-guidance-verify`（行为验收；纯提示词+技能，无 DB/Host 改动）
-**优先优化（插入本 Sprint，先做 · 2026-09-16）**：
-- **顺序**：先 `feat-opt-chat-run-no-duplication`（用户可见的运行抖动/重复渲染，P0），再 `feat-opt-tool-history-context` 与 `feat-opt-session-context-once`（可合并为「会话上下文装配」增量），最后 `feat-opt-context-verify` 收口。
-- **附加（2026-09-16 16:50）**：`feat-opt-devlog-run-summary-noise` 开发日志运行摘要降噪——兜底 run_summary 仅异常运行写入（失败 / 有 error 事件）；开发日志默认视图「主要记录」隐藏 run_summary，`all` 保持字面全部。已完成 passes=true。
-- 抖动根因（已定位，UI 侧）：`AgentPanel` 挂载 `restoreChatRuns` 在 HMR/重挂时重复执行 + `reconnectChatRun` 以 `after_seq=0` 重放且不清空消息 + `consumeRunStream` 不按 seq 去重 + 旧消费者未 abort。证据：`runs.db` 事件账本干净无重复。
-- 决策依据：`decisions/2026-09-16-tool-history-in-context.md`。
-- 详细背景与验收见 backlog「优先优化（Next）」区。
-**对话上下文用量计 MVP（用户确认 · 2026-09-16）**：
-- 条目：`feat-chat-context-usage-meter`；范围为设计文档 Slice A–C（窗口配置、计量事件、UI/持久化），不含 Slice D token 预算压缩保护。
-- 规格：`docs/design/2026-09-16-chat-context-usage-meter.md`。
-**分支**：`feat/proc-model`
-**本增量边界（已裁决）**：
-- 门控 v1 仅做 **programmatic 机械档 + 执行者不可自评**；语义档（独立验证运行）推到**增量 2**。
-- 任务↔需求沿用现有分离表 `task_links`（link_type=requirement），**不新增 `tasks.req_id` 列**，零数据迁移；"一任务一需求"按需加唯一性校验。
-- UI 纳入本增量（条目 `feat-proc-dev-log-ui`）。
-**下一增量（待规划）**：增量 2 = 阶段 + 方向区 + 资料扩展；增量 3 = 阶段技能 + Profile；增量 4 = 发布/回顾产物。见 backlog `待评估`。
-**上一阶段**：软件工程运行时（KISS）（9 项通过，2026-09-15）
+- 最小实施计划：`docs/design/2026-09-22-companion-chat-mvp-plan.md`
+- 独立 UI 基线：`docs/design/2026-09-20-companion-ui-and-window-system.md`
+- 工具同构决策：`.harness/registry/decisions/2026-09-20-companion-tool-parity-visible-trace.md`
+**计划（5 项，严格串行收口）**：
+- 窗口壳：`feat-companion-window-shell`
+- 会话隔离：`feat-companion-conversation-namespace`
+- 对话界面：`feat-companion-chat-ui`
+- ReAct 执行：`feat-companion-react-runtime`
+- 真实应用验收：`feat-companion-chat-mvp-verify`
+**实现顺序**：先独立窗口和 Host namespace，再接对话 UI，最后复用现有 Chat Run；每项完成后独立提交，不同时引入自主域模型。
+**本阶段明确不做**：Research Agent 委派、Direction/Concern/Workstream、OutcomeRouter、AchievementReview、定时/事件触发、Orb、Quick Panel、主动通知、独立 Companion Runtime、SNN。
+**存储裁决**：使用统一 Conversation schema + Host 强制 namespace 隔离，不复制第二套不兼容存储；旧记录缺省为 `main_agent`，伙伴会话 id 为 `companion:<uuid>`。
+**回退记录**：过大的 P3 原型保存在 `codex/archive-companion-p3-prototype`；当前 `main` 从 `d9f2062` 重新实施。
+**分支**：`main`
+**上一阶段未收口（暂不阻塞）**：`feat-opt-context-verify`、`feat-chat-context-usage-meter`、`feat-process-guidance-verify`、`feat-runtime-node-windows` 仍为 passes=false，本 Sprint 不处理。
 
 ---
 

@@ -10,7 +10,7 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 当前 Sprint
 
-- 项目开发过程模型 · 增量 1（开发日志 + 完成合约门控）+ 优先优化（运行抖动 / 跨回合工具历史 / 会话上下文只注入一次）：见 `.harness/state/current-sprint.md` 和 `.harness/state/features.json`。
+- 伙伴独立对话 MVP：真正独立的 Control Center 窗口、`companion` Conversation namespace、独立对话列表，以及复用现有 Research Agent 基座的完整 ReAct 对话。Research 委派、Workstream、自主调度与系统事件触发全部后置。见 `.harness/state/current-sprint.md`、`.harness/state/features.json` 和 `docs/design/2026-09-22-companion-chat-mvp-plan.md`。
 
 ## 优先优化（Next，2026-09-16 起）
 
@@ -92,6 +92,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 - [2026-09-17] [VERIFY→FIX·已完成] **“项目规则/仓库上下文按会话只注入一次”在 sidecar 重启后失效**。已在 `45167fa` 修复：将 conversation + context key 的 fingerprint 持久化到现有 `trilobite-chat/runs.db`，用事务保证比较与更新原子性；sidecar 重启后旧对话仍能识别已注入状态，规则/仓库内容 fingerprint 真正变化时仍会重新广播；SQLite 异常时降级为进程内缓存，不中断聊天。新增重启恢复回归测试，相关 sidecar 17 项测试通过。`feat-opt-context-verify` 保持 false，待真实应用重启冒烟收口。
 
 ## 已规划
+
+- [2026-09-22] [用户确认·伙伴独立对话 MVP] 从 `d9f2062` 重新开始，当前 P3 原型保存在 `codex/archive-companion-p3-prototype`。本 Sprint 只交付真实 Tauri 独立伙伴窗口、严格隔离的 `companion` 对话列表和复用 `/chat/runs` 的完整 ReAct；不接 Research 委派、Workstream、自主调度、事件触发、Orb 或 Quick Panel。按 window shell → conversation namespace → chat UI → ReAct runtime → real-app verify 五项实施。规格：`docs/design/2026-09-22-companion-chat-mvp-plan.md`。
 
 - [2026-09-15] [用户确认·项目开发过程模型 Sprint · 增量 1] **当前 Sprint**。按 `docs/design/2026-09-15-project-process-model.md`（总纲）+ `docs/design/2026-09-15-project-process-implementation.md`（实现）交付 8 项 `feat-proc-*`：开发日志 store/api/tools → 运行纪律（brief + 运行时确定性兜底 run_summary）→ 完成合约字段（evidence_kind / completion 只前进 / evidence_refs）→ 运行时门控（执行者不可自评 + programmatic 证据新鲜且退出码为真）→ 开发日志 UI → 收口。分支 `feat/proc-model`。**已裁决**：①门控 v1 仅 programmatic + 不可自评，语义档（独立验证运行）推增量 2；②任务↔需求沿用 `task_links` 分离表，不加 `tasks.req_id` 列，零迁移；③UI 纳入本增量。后续增量：增量 2=阶段+方向区+资料扩展、增量 3=阶段技能+Profile、增量 4=发布/回顾产物。
 - [2026-09-15] [用户确认·软件工程运行时 Sprint] **当前 Sprint**。按 `docs/design/2026-09-15-software-engineering-agent-runtime-kiss.md` 交付 9 项 `feat-code-*`：文档真相源修正 → AGENTS/CLAUDE 分层发现注入 → git/manifest 只读探测与建议命令 → `read_file` content_hash → `edit_file` expected_hash → `search_files` ignore+regex → `shell_exec` 进程组终止 → 验证提示词 → 收口验收。分支 `feat/se-runtime`；`shell_exec` 输出流式明确不进本增量。**下一阶段**：项目开发过程模型（借鉴 harness-kit 思想，`docs/design/2026-09-15-project-process-implementation.md`，增量1=开发日志+完成合约门控）。

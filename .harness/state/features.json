@@ -1,8 +1,8 @@
 {
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
   "_project": "Trilobite",
-  "_sprint": "项目开发过程模型 · 增量 1（开发日志 + 完成合约门控）+ 优先优化（运行抖动 / 跨回合工具历史 / 会话上下文只注入一次）",
-  "_updated": "2026-09-17",
+  "_sprint": "伙伴独立对话 MVP：独立窗口 + 隔离会话 + 完整 ReAct",
+  "_updated": "2026-09-22",
   "features": [
     {
       "id": "feat-workspace-fs",
@@ -1058,6 +1058,56 @@
       "depends_on": [
         "feat-process-guidance-prompt",
         "feat-process-skill"
+      ],
+      "passes": false
+    },
+    {
+      "id": "feat-companion-window-shell",
+      "priority": "P0",
+      "description": "真正独立的 Tauri 伙伴控制中心窗口：companion-control window label、独立前端入口、主窗口/托盘入口、单实例显示聚焦、关闭隐藏与统一退出语义",
+      "acceptance": "开发与生产构建均能打开独立伙伴窗口；窗口默认 1180×780、最小 960×640；重复打开不创建第二个窗口；关闭伙伴窗口不退出应用；主窗口与托盘均可重新打开",
+      "depends_on": [],
+      "passes": false
+    },
+    {
+      "id": "feat-companion-conversation-namespace",
+      "priority": "P0",
+      "description": "在统一 Conversation 协议中增加 main_agent/companion namespace，由 Host 强制隔离列表、默认检索与自动归档；旧记录缺省迁移为 main_agent，伙伴 id 使用 companion:<uuid>",
+      "acceptance": "主窗口只列 main_agent，伙伴窗口只列 companion；旧对话无迁移损失；两侧新建/读取/标题/项目绑定/模型绑定/归档/恢复/删除正常；任一前端绕过过滤也不能从 Host list 命令取到另一 namespace",
+      "depends_on": [],
+      "passes": false
+    },
+    {
+      "id": "feat-companion-chat-ui",
+      "priority": "P0",
+      "description": "按既有 Control Center 视觉实现最小伙伴对话界面：独立伙伴对话列表、主消息流、输入区、新建/切换/重命名/归档/恢复/删除；不展示未实现的 Workstream 或自主状态",
+      "acceptance": "伙伴窗口可完整管理 companion 对话；MessageBubble、附件、项目作用域、模型选择和停止入口可用；窄窗口布局不遮挡；主 Agent UI 无伙伴会话入口污染",
+      "depends_on": [
+        "feat-companion-window-shell",
+        "feat-companion-conversation-namespace"
+      ],
+      "passes": false
+    },
+    {
+      "id": "feat-companion-react-runtime",
+      "priority": "P0",
+      "description": "伙伴会话以 companion:<uuid> 复用现有 /chat/runs、ChatRunSupervisor、research_agent.run_chat、工具注册表、授权、usage、停止与重连，只增加最小伙伴身份提示，不接 delegate_research",
+      "acceptance": "伙伴可完成至少两个工具步骤的真实 ReAct；token、thought、tool start/end/error、授权和 usage 正常显示；取消与断线重连可恢复；伙伴与主 Agent 不同会话可并行，同一会话保持单活动 Run",
+      "depends_on": [
+        "feat-companion-conversation-namespace"
+      ],
+      "passes": false
+    },
+    {
+      "id": "feat-companion-chat-mvp-verify",
+      "priority": "P0",
+      "description": "伙伴独立对话 MVP 收口：真实 Tauri 独立窗口中完成项目绑定、多步工具 ReAct、工具轨迹展示、关闭重开恢复，并证明主/伙伴对话列表严格隔离",
+      "acceptance": "真实应用冒烟通过；关闭重开伙伴窗口后消息与工具历史恢复；主列表无伙伴会话、伙伴列表无主会话；UI/Rust/sidecar 相关测试和生产 UI 构建全部通过",
+      "depends_on": [
+        "feat-companion-window-shell",
+        "feat-companion-conversation-namespace",
+        "feat-companion-chat-ui",
+        "feat-companion-react-runtime"
       ],
       "passes": false
     },

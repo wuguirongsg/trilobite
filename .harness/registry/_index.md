@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-22 16:44] PLAN 伙伴范围重置为独立对话 MVP：真实 Tauri 窗口、companion namespace、独立列表与完整 ReAct；委派和自主执行后置 → ../../docs/design/2026-09-22-companion-chat-mvp-plan.md
+
 [2026-09-22 10:46] DONE Markdown 预览支持 Mermaid 围栏图表，复用主题、错误回退与放大查看 → sessions/2026-09-22-1046.md
 
 [2026-09-22 09:55] DONE Markdown 文件默认以预览打开，可随时切换至编辑 → sessions/2026-09-22-0955.md
