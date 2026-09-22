@@ -1,8 +1,17 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-shell";
-import { type ComponentPropsWithoutRef, useEffect, useMemo, useState } from "react";
+import {
+  Children,
+  type ComponentPropsWithoutRef,
+  isValidElement,
+  type ReactNode,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import ReactMarkdown, { type Components, type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { ChatMermaid } from "../agent/ChatMermaid";
 import { isExternalHttpLink } from "../../lib/fileLinkRouting";
 import { resolveWorkspaceMarkdownPath } from "../../lib/fileKind";
 import { api } from "../../lib/tauri";
@@ -92,6 +101,21 @@ function WorkspaceMarkdownLink({
   return <a {...props} href={href} onClick={handleClick} />;
 }
 
+type MarkdownPreProps = ComponentPropsWithoutRef<"pre"> & ExtraProps;
+
+/** Replaces fenced ```mermaid blocks while leaving ordinary code blocks intact. */
+function WorkspaceMarkdownPre({ node: _node, children, ...props }: MarkdownPreProps) {
+  const [codeBlock] = Children.toArray(children);
+  if (isValidElement<{ className?: string; children?: ReactNode }>(codeBlock)) {
+    const className = codeBlock.props.className ?? "";
+    if (className.split(" ").includes("language-mermaid")) {
+      const code = typeof codeBlock.props.children === "string" ? codeBlock.props.children : "";
+      return <ChatMermaid code={code.trim()} />;
+    }
+  }
+  return <pre {...props}>{children}</pre>;
+}
+
 interface MarkdownPreviewProps {
   content: string;
   relativePath: string;
@@ -106,6 +130,7 @@ export function MarkdownPreview({ content, relativePath }: MarkdownPreviewProps)
         <WorkspaceMarkdownLink {...props} markdownPath={relativePath} openFile={openFile} />
       ),
       img: (props) => <WorkspaceMarkdownImage {...props} markdownPath={relativePath} />,
+      pre: WorkspaceMarkdownPre,
     }),
     [openFile, relativePath],
   );

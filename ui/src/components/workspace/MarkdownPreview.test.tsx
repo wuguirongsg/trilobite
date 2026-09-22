@@ -15,4 +15,16 @@ describe("MarkdownPreview", () => {
     expect(html).not.toContain("<script");
     expect(html).not.toContain("alert(1)");
   });
+
+  it("renders a Mermaid fence through the shared diagram component", () => {
+    const html = renderToStaticMarkup(
+      <MarkdownPreview
+        relativePath="docs/readme.md"
+        content={"```mermaid\ngraph LR\n  A --> B\n```"}
+      />,
+    );
+
+    expect(html).toContain("mermaid");
+    expect(html).not.toContain('class="language-mermaid"');
+  });
 });
