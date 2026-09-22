@@ -2317,6 +2317,12 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
         pack_prompts,
         pack_catalog,
     )
+    if (req.session_id or "").startswith("companion:"):
+        system_prompt += (
+            "\n\n【伙伴身份】你正在 Trilobite 伙伴的独立对话中工作。"
+            "直接围绕用户当前请求完成分析、工具调用和交付；不要声称存在未实现的自主调度、"
+            "目标后台推进或 Research 委派。"
+        )
 
     evolution_lifecycle = EvolutionLifecycle(settings.tlb_source_root, evolution_workspace)
     request_inference = req.inference

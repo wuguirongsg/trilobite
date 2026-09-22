@@ -80,7 +80,11 @@ interface AgentStore {
   resolvePendingAuth: (runId: string, requestId: string) => void;
 }
 
-const initialConversationId = newMessageId();
+const initialConversationId = (typeof window !== "undefined"
+  && (window.location?.pathname.endsWith("/companion.html")
+    || window.location?.pathname === "/companion.html"))
+  ? `companion:${newMessageId()}`
+  : newMessageId();
 
 export const useAgentStore = create<AgentStore>((set) => ({
   selectedConversationId: initialConversationId,

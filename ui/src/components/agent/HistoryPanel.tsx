@@ -1,4 +1,4 @@
-import { Archive, FolderKanban, MessageCircle, Square, Trash2 } from "lucide-react";
+import { Archive, FolderKanban, MessageCircle, Pencil, Square, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useT } from "../../i18n";
 import { api } from "../../lib/tauri";
@@ -6,7 +6,7 @@ import { useAgentStore } from "../../stores/agentStore";
 import { useProjectAgentStore } from "../../stores/projectAgentStore";
 import { afterDeleteConversation, openConversation } from "./conversationActions";
 import { stopConversationRun } from "./chatRunClient";
-import { activeConvs, archiveConv, deleteConv, fmtDate, getConvIndexSync, loadConvMessages, makeWelcomeMsg, refreshConvIndex } from "./convStorage";
+import { activeConvs, archiveConv, deleteConv, fmtDate, getConvIndexSync, loadConvMessages, makeWelcomeMsg, refreshConvIndex, updateConvTitle } from "./convStorage";
 import type { ConvMeta } from "./types";
 
 export function HistoryPanel() {
@@ -75,6 +75,12 @@ export function HistoryPanel() {
     void archiveConv(id).then(() => afterDeleteConversation(id, t));
   }
 
+  function handleRename(e: React.MouseEvent, conv: ConvMeta) {
+    e.stopPropagation();
+    const title = window.prompt("重命名对话", conv.title)?.trim();
+    if (title) void updateConvTitle(conv.id, title);
+  }
+
   async function handleSelect(conv: ConvMeta) {
     const msgs = await loadConvMessages(conv.id);
     await openConversation(t, conv.id, msgs.length > 0 ? msgs : [makeWelcomeMsg(t)]);
@@ -105,6 +111,14 @@ export function HistoryPanel() {
                 : "text-on-surface hover:bg-surface-container"
             }`}
           >
+            <button
+              type="button"
+              onClick={(e) => handleRename(e, conv)}
+              className="opacity-0 group-hover/conv:opacity-100 p-0.5 rounded hover:bg-primary/10 hover:text-primary text-on-surface-variant/40 transition-all flex-shrink-0"
+              title="重命名对话"
+            >
+              <Pencil size={12} />
+            </button>
             <button
               type="button"
               className="flex min-w-0 flex-1 items-center gap-1.5 text-left"

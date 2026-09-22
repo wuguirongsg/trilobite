@@ -1086,7 +1086,7 @@
         "feat-companion-window-shell",
         "feat-companion-conversation-namespace"
       ],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-companion-react-runtime",
@@ -1096,7 +1096,7 @@
       "depends_on": [
         "feat-companion-conversation-namespace"
       ],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-companion-chat-mvp-verify",
