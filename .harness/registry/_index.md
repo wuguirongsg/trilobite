@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-22 17:16] DONE 伙伴会话 Host namespace 隔离、独立聊天列表及共享 ReAct 工具运行链路 → sessions/2026-09-22-1716.md
+
 [2026-09-22 17:01] DONE 伙伴独立控制中心窗口：多入口、单实例聚焦、关闭隐藏与可信多入口 UI 加载 → sessions/2026-09-22-1701.md
 
 [2026-09-22 16:44] PLAN 伙伴范围重置为独立对话 MVP：真实 Tauri 窗口、companion namespace、独立列表与完整 ReAct；委派和自主执行后置 → ../../docs/design/2026-09-22-companion-chat-mvp-plan.md
