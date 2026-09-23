@@ -234,3 +234,50 @@ def test_b_request_carries_readonly_allowlist():
     assert "write_file" not in req.tool_allowlist
     assert "shell_exec" not in req.tool_allowlist
     assert "python_repl" in req.tool_allowlist  # 方案 Y
+
+
+
+def test_instruction_out_schema_matches_b_step_contract():
+    """回归：_InstructionOut 必须提供 b_step 消费的全部字段。
+
+    历史 bug：b_step 用 _InstructionOut 做结构化输出，却访问 out.desire_statement，
+    因 schema 缺该字段导致启动即 AttributeError（'_InstructionOut' object has no
+    attribute 'desire_statement'）。此处直接以真实 schema 驱动 b_step，防止再漂移。
+    """
+    from tlb_agent.core.inner_agent import _InstructionOut
+
+    for field in ("reflection", "desire_statement", "success_signal",
+                  "next_instruction", "terminate", "terminate_reason"):
+        assert field in _InstructionOut.model_fields, f"schema 缺少字段: {field}"
+
+    async def main():
+        # 结构化输出返回真实 schema 实例（而非 SimpleNamespace）
+        async def fake_structured(llm, schema, messages):
+            class _R:
+                value = _InstructionOut(
+                    reflection="细化方向",
+                    desire_statement="弄清 AB 循环是否稳定",
+                    success_signal="出现连续两轮可复现的进展",
+                    next_instruction="去读 inner_agent.py 的循环实现",
+                )
+
+            return _R()
+
+        ctrl = InnerAgentController(
+            runner=lambda req: None,  # b_step 不触发 runner
+            emit=lambda rid, ev: 0,
+            structured=fake_structured,
+        )
+        return await ctrl.b_step(
+            goal="优化 AB 循环驱动",
+            desire_statement="",
+            success_signal="",
+            last_narrative="",
+            cycle_no=1,
+            run_id="run1",
+        )
+
+    decision = asyncio.run(main())
+    assert decision.desire_statement == "弄清 AB 循环是否稳定"
+    assert decision.success_signal == "出现连续两轮可复现的进展"
+    assert decision.next_instruction == "去读 inner_agent.py 的循环实现"

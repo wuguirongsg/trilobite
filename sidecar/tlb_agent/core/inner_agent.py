@@ -114,10 +114,18 @@ class InnerDecision(BaseModel):
 
 
 class _InstructionOut(BaseModel):
-    reflection: str = ""
-    next_instruction: str = ""
-    terminate: TerminateReason = ""
-    terminate_reason: str = ""
+    """B 一轮决策的 LLM 结构化输出 schema。
+
+    必须与 ``b_step`` 的消费契约一致：第一轮依赖 desire_statement/success_signal
+    产出欲望与满足信号，缺失会导致 AttributeError（曾致启动即失败）。
+    """
+
+    reflection: str = Field(default="", description="可公开的思考摘要（面向用户）")
+    desire_statement: str = Field(default="", description="第一轮细化出的欲望陈述")
+    success_signal: str = Field(default="", description="什么证据出现即视为满足")
+    next_instruction: str = Field(default="", description="给 A 的一段文本目标")
+    terminate: TerminateReason = Field(default="", description="非空表示终止及理由类别")
+    terminate_reason: str = Field(default="", description="终止的人类可读说明")
 
 
 # ── 循环句柄 ─────────────────────────────────────────────────────────────────
@@ -240,17 +248,21 @@ class InnerAgentController:
                 "请分析进展：判断目标是否达成/无进展/应放弃；若继续，给出下一步给 A 的指令。"
             )
         out = await self._invoke_structured(_InstructionOut, B_SYSTEM_ROLE, user)
+        # 用 getattr 读取：结构化输出在测试中可能是等价 mock，字段可缺省。
         decision = InnerDecision(
-            reflection=out.reflection,
-            desire_statement=desire_statement if cycle_no > 1 else (out.desire_statement or ""),
-            success_signal=success_signal,
-            next_instruction=out.next_instruction,
-            terminate=out.terminate,
-            terminate_reason=out.terminate_reason,
+            reflection=getattr(out, "reflection", "") or "",
+            desire_statement=desire_statement if cycle_no > 1 else (getattr(out, "desire_statement", "") or ""),
+            success_signal=success_signal if cycle_no > 1 else (getattr(out, "success_signal", "") or ""),
+            next_instruction=getattr(out, "next_instruction", "") or "",
+            terminate=getattr(out, "terminate", "") or "",
+            terminate_reason=getattr(out, "terminate_reason", "") or "",
         )
         # 第一轮若模型没回填欲望，用原始方向兜底。
         if cycle_no == 1 and not decision.desire_statement:
             decision.desire_statement = goal
+        # 第一轮若模型没给满足信号，给一个显式占位（而非静默空串）。
+        if cycle_no == 1 and not decision.success_signal:
+            decision.success_signal = "由 B 在后续轮次根据进展自行判定"
         self._emit(run_id, {"type": B_DECISION, "cycle_no": cycle_no, "speaker": "B",
                             **decision.model_dump()})
         return decision
