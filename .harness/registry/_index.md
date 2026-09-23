@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-23 14:13] DECISION 伙伴智能体回到普通对话基线并重新定位；旧 Companion、OrganismCore/SNN、Research 委派与 UI 路线统一归档，仅作历史参考 → decisions/2026-09-23-companion-design-reset.md
+
 [2026-09-22 17:48] FIX 伙伴独立窗口的 full-page 聊天根节点改为 flex 自适应，消除右侧半窗空白；前端类型与差异检查通过
 
 [2026-09-22 17:16] DONE 伙伴会话 Host namespace 隔离、独立聊天列表及共享 ReAct 工具运行链路 → sessions/2026-09-22-1716.md

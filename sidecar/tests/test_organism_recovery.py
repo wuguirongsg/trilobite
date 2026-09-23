@@ -1,6 +1,6 @@
 """Restart-recovery tests for OrganismCore.
 
-Spec: docs/design/2026-09-12-organism-core-v1.md §12.3 (L275) and §15.4 (L332).
+Historical spec: docs/archive/companion-pre-reset-2026-09-23/design/2026-09-12-organism-core-v1.md §12.3 and §15.4.
 
 Crash points covered:
 1. after a decision was persisted but before the probe result arrived;

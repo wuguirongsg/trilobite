@@ -1,6 +1,6 @@
 """Participation and learning verification for OrganismCore.
 
-Spec: docs/design/2026-09-12-organism-core-v1.md §14 (L317).
+Historical spec: docs/archive/companion-pre-reset-2026-09-23/design/2026-09-12-organism-core-v1.md §14.
 
 The claim to justify is a causal chain:
 

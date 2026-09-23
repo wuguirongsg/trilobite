@@ -2,7 +2,7 @@
 
 MVP scope: the loop is wired end-to-end but budget enforcement is disabled and
 learning evidence is only claimed in the deterministic lab. See
-``docs/design/2026-09-12-organism-core-v1.md`` section 19.
+``docs/archive/companion-pre-reset-2026-09-23/design/2026-09-12-organism-core-v1.md`` section 19 (historical).
 """
 
 from .models import (

@@ -1,6 +1,6 @@
 """End-to-end participation verification through the service.
 
-Spec: docs/design/2026-09-12-organism-core-v1.md §14 (L317) and §15 (L356).
+Historical spec: docs/archive/companion-pre-reset-2026-09-23/design/2026-09-12-organism-core-v1.md §14 and §15.
 
 Real-workspace mode only claims *participation* and *traceability* in the MVP:
 the SNN output takes part in the choice and produces a real, openable episode.

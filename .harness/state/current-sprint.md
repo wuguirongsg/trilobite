@@ -2,27 +2,19 @@
 
 > 由 HARNESS_SETUP 初始化时填写。阶段切换时人工更新。
 
-**阶段**：伙伴独立对话 MVP（独立窗口 + 隔离会话 + 完整 ReAct）
-**目标**：从 `d9f2062` 基线重新建立最小可信伙伴入口：提供真正独立的 Tauri「Trilobite 伙伴」控制中心窗口；在统一 Conversation 协议中以 `companion` namespace 严格隔离伙伴与主 Research Agent 的对话列表；伙伴直接复用现有 `/chat/runs`、ChatRunSupervisor、Research Agent ReAct、工具、授权、停止和重连能力，先证明普通伙伴对话与工具执行完整可用。
-**完成标准**：`feat-companion-window-shell`、`feat-companion-conversation-namespace`、`feat-companion-chat-ui`、`feat-companion-react-runtime`、`feat-companion-chat-mvp-verify` 均为 passes=true，并完成真实 Tauri 应用中的项目绑定、多步工具 ReAct、关闭重开恢复与双 namespace 隔离冒烟。
-**默认 Session 阶段**：BUILD
+**阶段**：伙伴智能体核心重新定位（设计前置）
+**目标**：以 `f670af78d58f30ffa708d565fa65ed884a3e1bea` 的普通伙伴对话为代码基线，从第一性问题重新定义伙伴智能体：它如何在非用户消息驱动下持续感知、形成和维持记忆、产生内在驱动力、选择行动，并通过真实结果修正自己。
+**完成标准**：形成一份经用户确认的新定位与边界文档，明确核心闭环、最小纵向用例、已有基础设施的可复用/不可复用清单、权限与副作用边界以及可验证的首个增量；确认后再进入 PLAN 并新增功能条目。
+**默认 Session 阶段**：DESIGN
 **当前版本**：v0.1.0（Runtime Foundation + Note 域退场，见 `docs/releases/v0.1.0.md`）
-**规格/决策**：
-- 最小实施计划：`docs/design/2026-09-22-companion-chat-mvp-plan.md`
-- 独立 UI 基线：`docs/design/2026-09-20-companion-ui-and-window-system.md`
-- 工具同构决策：`.harness/registry/decisions/2026-09-20-companion-tool-parity-visible-trace.md`
-**计划（5 项，严格串行收口）**：
-- 窗口壳：`feat-companion-window-shell`
-- 会话隔离：`feat-companion-conversation-namespace`
-- 对话界面：`feat-companion-chat-ui`
-- ReAct 执行：`feat-companion-react-runtime`
-- 真实应用验收：`feat-companion-chat-mvp-verify`
-**实现顺序**：先独立窗口和 Host namespace，再接对话 UI，最后复用现有 Chat Run；每项完成后独立提交，不同时引入自主域模型。
-**本阶段明确不做**：Research Agent 委派、Direction/Concern/Workstream、OutcomeRouter、AchievementReview、定时/事件触发、Orb、Quick Panel、主动通知、独立 Companion Runtime、SNN。
-**存储裁决**：使用统一 Conversation schema + Host 强制 namespace 隔离，不复制第二套不兼容存储；旧记录缺省为 `main_agent`，伙伴会话 id 为 `companion:<uuid>`。
-**回退记录**：过大的 P3 原型保存在 `codex/archive-companion-p3-prototype`；当前 `main` 从 `d9f2062` 重新实施。
+**当前有效决策**：`.harness/registry/decisions/2026-09-23-companion-design-reset.md`。新的产品设计尚未建立；下一步从定位问题开始，不从旧方案继续扩写。
+**历史参考**：`docs/archive/companion-pre-reset-2026-09-23/README.md`。其中全部材料均已失效，不是实施依据。
+**现有代码基线**：独立 Tauri 伙伴窗口、Host 强制隔离的 `companion` Conversation namespace、普通对话列表，以及复用 `/chat/runs` 与现有 ReAct/工具链的对话能力。
+**本阶段明确不做**：直接实现 Research 委派；默认沿用 Direction/Concern/Workstream、Manager/Research、DelegationTrace、OrganismCore 或 SNN；在新定位确认前新增伙伴功能。
+**保留约束**：凭据、授权、审计、不可逆外部副作用、监督器和回退边界继续遵守项目不可变安全规则，但不预设新的伙伴内部架构。
+**回退记录**：当前 `main` 已直接回到普通对话基线 `f670af78d58f30ffa708d565fa65ed884a3e1bea`；其后的委派实现不再保留在当前分支。
 **分支**：`main`
-**上一阶段未收口（暂不阻塞）**：`feat-opt-context-verify`、`feat-chat-context-usage-meter`、`feat-process-guidance-verify`、`feat-runtime-node-windows` 仍为 passes=false，本 Sprint 不处理。
+**上一阶段未收口（暂不阻塞）**：`feat-companion-chat-mvp-verify` 仅代表普通对话基线的真机冒烟，是否继续保留由新设计决定；`feat-opt-context-verify`、`feat-chat-context-usage-meter`、`feat-process-guidance-verify`、`feat-runtime-node-windows` 仍为 passes=false，本阶段不处理。
 
 ---
 
@@ -40,7 +32,7 @@
 | Note 域退场（Workspace 文件语义收口） | 2026-09-11 | 前端迁移到工作区文件语义（quick capture/plan/chat 引用/项目引用/app 路由/回收站）；删除 Note 后端命令、noteStore、types.ts Note 类型、sidecar note 工具与 trilobite-legacy |
 | Phase 4 · 发布运行时（Release Runtime） | — | 部分完成：受管 Node/工具链、baseline generation、catalog 已就绪；`feat-release-bundle-verify`、`feat-runtime-node-windows` 阻塞于外部环境，暂停（本阶段不处理） |
 | Phase 5 · 自主事件存储与观察详情（Autonomy Event Store） | 2026-09-11 | 事件迁入 SQLite（`events.db`）、保留策略、游标分页 API、全屏观察详情页、`consult_world` 时间范围查询（5 项全部通过） |
-| OrganismCore V1 · 可见的 SNN 自驱探索（MVP） | — | **暂停**：Slice A+C 完成（协议/存储/实验室/服务/API/UI/学习/发现）；剩 restart-recovery / participation-verification / mvp-verify 未完成，待恢复 |
+| OrganismCore V1 · 可见的 SNN 自驱探索（MVP） | — | **历史方案已归档**：曾完成 Slice A+C；不再作为伙伴智能体的待恢复路线，新设计可独立评估现有代码是否保留或退役 |
 | Chat 并行运行 · 跨 conversation 并行与可重连后台运行（Slice A+B） | 2026-09-15 | **完成**：11 项全部通过（stable id / per-conversation store + 应用级 chatRunClient / 授权队列 / sidecar 准入 / Host 历史原子写 / ChatRunSupervisor + SQLite 账本 / 可重放 events API / 断线重连与 interrupted UI）；Slice C 记入 backlog 待评估 |
 | 可观测性与统一日志（Observability & Unified Logging） | 2026-09-15 | **完成**：8 项全部通过（JSONL 契约/脱敏/轮转、Host+Sidecar+UI 三层落盘、跨层 run_id 关联、read_logs API 与 Agent 工具、error 日志传感器） |
 | 软件工程运行时（Software Engineering Runtime · KISS） | 2026-09-15 | **完成**：9 项全部通过（文档真相源、AGENTS/CLAUDE 分层发现注入、repo 只读探测+建议命令、`read_file` content_hash、`edit_file` expected_hash/stale_revision、`search_files` ignore+regex+glob、`shell_exec` 进程组终止/取消/输出上限、验证提示词、bootstrap 验收） |

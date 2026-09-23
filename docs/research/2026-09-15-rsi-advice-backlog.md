@@ -6,7 +6,7 @@
 后续设计"伙伴型智能体"（companion agent）需求时一并评估融合，
 避免建议散落在对话里丢失。
 
-> 2026-09-19：R1–R3 已作为非阻塞的后续切片纳入 `docs/design/2026-09-19-companion-agent-executable-design.md`；R4 继续保留为开放问题，R5 红线继续有效。纳入设计不代表已经实现或排期。
+> 2026-09-23：此前将 R1–R3 纳入伙伴执行设计的方案已经归档，不能再据此排期；R4 仍是开放问题，R5 红线继续有效。历史方案入口：`docs/archive/companion-pre-reset-2026-09-23/README.md`。
 
 ---
 

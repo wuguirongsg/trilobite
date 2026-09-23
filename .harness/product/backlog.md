@@ -10,7 +10,7 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 当前 Sprint
 
-- 伙伴独立对话 MVP：真正独立的 Control Center 窗口、`companion` Conversation namespace、独立对话列表，以及复用现有 Research Agent 基座的完整 ReAct 对话。Research 委派、Workstream、自主调度与系统事件触发全部后置。见 `.harness/state/current-sprint.md`、`.harness/state/features.json` 和 `docs/design/2026-09-22-companion-chat-mvp-plan.md`。
+- 伙伴智能体核心重新定位（设计前置）：代码已回到普通伙伴对话基线 `f670af78d58f30ffa708d565fa65ed884a3e1bea`；旧伙伴/OrganismCore/委派方案统一归档，仅作历史参考。下一步从“非用户驱动的感知—记忆—内在驱力—行动—结果适应”重新定义产品与最小闭环，确认前不直接实现。见 `.harness/state/current-sprint.md` 与 `docs/archive/companion-pre-reset-2026-09-23/README.md`。
 
 ## 优先优化（Next，2026-09-16 起）
 
@@ -32,11 +32,15 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-09-23] [用户·伙伴核心重置/DESIGN] **伙伴智能体从普通对话基线重新定位**：Research 委派不是核心，不应成为当前实现主线。保留独立窗口、`companion` 会话隔离与普通 ReAct 对话代码；旧的 OrganismCore/SNN、Concern/Direction/Workstream、Manager/Research 双角色、委派/Trace 和 UI 路线图全部归档，不作为新设计的上位约束或直接实施依据。新设计须从自驱感知、长期记忆、内在驱力、自主行动与真实结果适应的闭环重新论证。历史材料见 `docs/archive/companion-pre-reset-2026-09-23/README.md`。
+
+> 2026-09-23 之前所有伙伴、OrganismCore、SNN 主动探索和 Research 委派相关待评估条目均属于旧方案背景；保留文字仅为历史追溯，不再进入计划，除非新设计重新论证后明确采纳。
+
 - [2026-09-20] [用户·伙伴工具同构与协作可见性/DESIGN] **伙伴不做角色级工具限制，Agent 间完整协作轨迹待 PLAN**：Companion 与 Research Agent 复用同一 `AgentLoopKernel`、工具注册表和执行机制；伙伴可自行搜索、分析、修改和验证，也可把具体重任务委派给 Research，“优先委派”只作为提示策略。工具准入仍服从项目作用域、用户授权和不可变系统安全边界；活动执行租约、stale/revision 与幂等属于并发正确性，不是角色 ACL。两者实际自然语言往返、上下文清单、工具参数/脱敏结果、证据、阻塞、修订、Outcome 和 usage 持久化为只读 `DelegationTrace`，可从 Workstream 展开查看但不进入第三套可写对话；隐藏思维链、凭据和受保护监督指令不展示。见 `.harness/registry/decisions/2026-09-20-companion-tool-parity-visible-trace.md`。
 
 - [2026-09-20] [用户·伙伴/Research 三方关系/DESIGN] **伙伴与 Research Agent 的交互边界待 PLAN**：用户侧保留两套独立对话——`main_agent` Research Conversation 与 `companion` Conversation；Companion—Research 不建立第三套可写 Conversation，而采用 `DelegationTask / DelegationMessage / ProgressEvent / BlockedRequest / TaskAmendment / ResearchOutcome` 协议，完整过程进入只读 Trace。Companion 是 Direction/Workstream 唯一 owner，Research 是单个 Delegation executor；后台阻塞先回伙伴，由伙伴利用长期上下文解决，确需用户时只生成一个 `needs_user`。同一冲突性作用域使用执行租约，前台用户修改使后台任务 stale，接管前先暂停后台 run；禁止 Research 反向委派或创建长期 Workstream。待实现候选 `feat-companion-delegation-boundary`，详细见 `.harness/registry/decisions/2026-09-20-companion-research-delegation-boundary.md` 与 `docs/design/2026-09-19-companion-agent-executable-design.md`。
 
-- [2026-09-20] [用户·伙伴独立 UI/DESIGN] **伙伴采用独立悬浮入口、完整控制中心和独立对话列表，待 PLAN**：桌面常驻 Companion Orb 单击打开 Quick Panel，完整“Trilobite 伙伴”窗口以 Direction/Workstream、需要用户、里程碑和维护观察为主，对话为次级协作入口；伙伴对话使用统一 Conversation 协议下的 `companion` namespace，与主 Agent 列表/未读/默认检索隔离；Research Agent 后台 run 进入 Workstream Timeline，不自动生成对话。关闭主窗口不停止伙伴，Host/托盘继续管理 Companion Runtime；退出应用终止全部受管进程。UI 独立但凭据、授权、审计和监督边界共享 Host。设计与概念图见 `docs/design/2026-09-20-companion-ui-and-window-system.md`、`docs/design/assets/2026-09-20-companion-ui-concept.png`。
+- [2026-09-20] [历史归档·伙伴独立 UI/DESIGN] **伙伴采用独立悬浮入口、完整控制中心和独立对话列表**：此方案已被 2026-09-23 的伙伴核心重置取代，仅供历史参考。原设计入口保留归档跳转，概念图位于 `docs/archive/companion-pre-reset-2026-09-23/assets/2026-09-20-companion-ui-concept.png`。
 
 - [2026-09-19] [用户·伙伴定位重对齐/DESIGN] **伙伴智能体统一可执行设计待 PLAN**：伙伴定位为跨时间的目标管理者与推进者（理解用户、持续感知、主动发现、排优先级、委派、验收、继续/转向/等待），Research Agent 定位为受结构化 `DelegationTask` 驱动的研究与执行智能体。用户可只给模糊 Direction；伙伴须通过 Orientation Loop 自主形成暂定目标树、选择 horizon 并做低风险探索，不能因事实/方法/一般优先级不清就等待用户。现有 discovery 从“问题卡片”升级为带目标/状态/证据/成果/下一步/唤醒条件的 Workstream；取证后必须再综合，同名问题的新证据更新 revision，伙伴在已有授权与低风险范围内无需用户说“继续”。Workstream 达成后强制 AchievementReview：冻结原成功标准，检查残余缺口/副作用/新机会，再创建 successor 或转入 maintaining，不能把 completed 当作整个长期方向终结，也不能无限移动目标线。SNN 保留为可选候选选择器而非伙伴本身；监督器、凭据、代际/回退、评测基线和不可逆授权边界不变。统一设计：`docs/design/2026-09-19-companion-agent-executable-design.md`；建议下一次 PLAN 按 contracts → context/store → orientation → shared AgentLoopKernel → ResearchExecutor → manager/outcome/achievement loop → workbench → optional SNN 拆分，当前未修改 `features.json`。
 
