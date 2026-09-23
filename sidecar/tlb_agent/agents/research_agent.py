@@ -2345,6 +2345,10 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
             chapter_id=req.chapter_id if is_project_bound else None,
             context_scope=authoritative_context_scope,
         )
+    # 工具白名单过滤（内在智能体 B 用它实现物理只读）：仅保留名单内的工具。
+    if req.tool_allowlist is not None:
+        allowed = set(req.tool_allowlist)
+        tools = [t for t in tools if t.name in allowed]
     capability_guidance = _build_capability_guidance(tools)
     if capability_guidance:
         system_prompt = system_prompt + "\n\n" + capability_guidance

@@ -129,3 +129,88 @@ export async function runCompanionLoop(
 }
 
 export { postSidecar };
+
+// ── 内在智能体 A/B 双智能体循环 ───────────────────────────────────────────────
+
+const INNER_TERMINAL_TYPES = new Set([
+  "inner_b_terminated",
+  "inner_ab_loop_stopped",
+  "inner_ab_loop_error",
+]);
+
+/** 启动 A/B 循环：POST /companion/inner-loop/start，返回 B/A 两条 run 的会话标识。 */
+export async function startInnerLoop(args: {
+  sessionId: string;
+  goal: string;
+  projectId?: string | null;
+  contextScope?: Record<string, unknown>;
+}): Promise<{ runId: string; bSessionId: string; aSessionId: string }> {
+  const port = await resolveSidecarPort();
+  const result = await requestSidecarJson<{
+    status: string;
+    run_id: string;
+    b_session_id: string;
+    a_session_id: string;
+  }>(port, "/companion/inner-loop/start", {
+    method: "POST",
+    body: {
+      sessionId: args.sessionId,
+      goal: args.goal,
+      projectId: args.projectId ?? null,
+      context_scope: args.contextScope ?? {},
+    },
+  });
+  return { runId: result.run_id, bSessionId: result.b_session_id, aSessionId: result.a_session_id };
+}
+
+export async function pauseInnerLoop(runId: string): Promise<void> {
+  const port = await resolveSidecarPort();
+  await requestSidecarJson(port, `/companion/inner-loop/${encodeURIComponent(runId)}/pause`, {
+    method: "POST",
+  });
+}
+
+export async function resumeInnerLoop(runId: string): Promise<void> {
+  const port = await resolveSidecarPort();
+  await requestSidecarJson(port, `/companion/inner-loop/${encodeURIComponent(runId)}/resume`, {
+    method: "POST",
+  });
+}
+
+export async function stopInnerLoop(runId: string): Promise<void> {
+  const port = await resolveSidecarPort();
+  await requestSidecarJson(port, `/companion/inner-loop/${encodeURIComponent(runId)}/stop`, {
+    method: "POST",
+  });
+}
+
+/**
+ * 订阅 A/B 循环的事件流，按 seq 去重后回调（复用 subscribeCompanionLoop 的原语与语义）。
+ */
+export async function subscribeInnerLoop(
+  runId: string,
+  afterSeq: number,
+  onEvent: LoopEventSink,
+  signal?: AbortSignal,
+): Promise<number> {
+  const port = await resolveSidecarPort();
+  const response = await fetch(
+    `http://localhost:${port}/chat/runs/${encodeURIComponent(runId)}/events?after_seq=${afterSeq}`,
+    { headers: { Accept: "text/event-stream" }, signal },
+  );
+  if (!response.ok || !response.body) {
+    throw new Error(`inner loop stream failed: ${response.status}`);
+  }
+  let lastSeq = afterSeq;
+  for await (const evt of parseSse(response)) {
+    const seq = Number(evt.seq);
+    const hasSeq = Number.isFinite(seq) && seq > 0;
+    if (hasSeq) {
+      if (seq <= lastSeq) continue;
+      lastSeq = seq;
+    }
+    onEvent(evt as CompanionLoopEvent);
+    if (INNER_TERMINAL_TYPES.has(evt.type)) break;
+  }
+  return lastSeq;
+}

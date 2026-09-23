@@ -41,6 +41,7 @@ from tlb_agent.core.companion_loop import (
     _LoopHandle,
     companion_loop_registry,
 )
+from tlb_agent.core.inner_agent import InnerLoopHandle
 from tlb_agent.component_runtime import (
     SCIENCE_PACKAGES,
     SOLVER_PACKAGES,
@@ -750,6 +751,124 @@ def _find_loop_by_run(run_id: str) -> _LoopHandle | None:
         if handle.run_id == run_id:
             return handle
     return None
+
+
+# --------------------------------------------------------------------------- #
+# 内在智能体 A/B 双智能体循环生命周期端点
+# --------------------------------------------------------------------------- #
+class InnerLoopStartRequest(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    session_id: str = Field(..., alias="sessionId")
+    goal: str = Field(default="")  # 用户填的初始方向（可模糊）
+    project_id: str | None = Field(default=None, alias="projectId")
+    context_scope: dict = Field(default_factory=dict)
+
+
+async def _inner_loop_runner(req: ChatRequest):
+    """把 A/B 循环挂到 supervisor 的 runner 上：B 的事件经 supervisor._emit 入账本。"""
+    from tlb_agent.core.inner_agent import InnerAgentController, inner_loop_registry
+
+    supervisor = get_chat_supervisor()
+    run_id = req.run_id
+    handle = inner_loop_registry.get(req.session_id)
+    if handle is None:
+        handle = InnerLoopHandle(
+            conversation_id=req.session_id,
+            run_id=run_id,
+            b_session_id=f"{req.session_id}:b",
+            a_session_id=f"{req.session_id}:a",
+        )
+        inner_loop_registry.register(handle)
+
+    controller = InnerAgentController(
+        emit=lambda _rid, event: supervisor._emit(run_id, event),
+    )
+    await controller.run_loop(req, handle, emit_loop_started=True)
+    yield {"type": "done"}
+
+
+@app.post("/companion/inner-loop/start")
+async def inner_loop_start(body: InnerLoopStartRequest) -> dict:
+    """启动 A/B 双智能体循环：B 先收到用户方向，细化欲望后驱动 A 执行。"""
+    from tlb_agent.core.inner_agent import inner_loop_registry
+
+    if inner_loop_registry.get(body.session_id) is not None:
+        raise HTTPException(status_code=409, detail="inner_loop_already_running")
+    goal = (body.goal or "").strip()
+    if not goal:
+        raise HTTPException(status_code=400, detail="goal_required")
+    # 用户方向作为 B 的第一条 user 消息；B run 使用只读工具白名单（物理只读）。
+    from tlb_agent.core.inner_agent import READ_ONLY_TOOL_NAMES
+
+    req = ChatRequest(
+        messages=[ChatMessage(role="user", content=goal)],
+        session_id=f"{body.session_id}:b",
+        project_id=body.project_id,
+        context_scope=body.context_scope,
+        origin="inner_b",
+        tool_allowlist=sorted(READ_ONLY_TOOL_NAMES),
+    )
+    settings = AgentSettings()
+    handle = InnerLoopHandle(
+        conversation_id=body.session_id,
+        run_id=req.run_id,
+        b_session_id=f"{body.session_id}:b",
+        a_session_id=f"{body.session_id}:a",
+    )
+    inner_loop_registry.register(handle)
+    result = await get_chat_supervisor().start(
+        req,
+        provider=settings.tlb_llm_provider,
+        base_url=settings.tlb_llm_base_url,
+        runner=_inner_loop_runner,
+    )
+    if result.kind == "busy":
+        inner_loop_registry.drop(body.session_id)
+        raise HTTPException(status_code=409, detail="conversation_busy")
+    if result.kind == "duplicate" or result.run is None:
+        inner_loop_registry.drop(body.session_id)
+        raise HTTPException(status_code=409, detail="inner_loop_duplicate")
+    handle.run_id = result.run.run_id
+    return {"status": "started", "run_id": result.run.run_id,
+            "b_session_id": handle.b_session_id, "a_session_id": handle.a_session_id}
+
+
+def _find_inner_loop_by_run(run_id: str):
+    from tlb_agent.core.inner_agent import inner_loop_registry
+
+    for handle in list(inner_loop_registry._loops.values()):
+        if handle.run_id == run_id:
+            return handle
+    return None
+
+
+@app.post("/companion/inner-loop/{run_id}/pause")
+async def inner_loop_pause(run_id: str) -> dict:
+    handle = _find_inner_loop_by_run(run_id)
+    if handle is None:
+        raise HTTPException(status_code=404, detail="inner_loop_not_found")
+    handle.pause_requested = True
+    return {"run_id": run_id, "pause_requested": True}
+
+
+@app.post("/companion/inner-loop/{run_id}/resume")
+async def inner_loop_resume(run_id: str) -> dict:
+    handle = _find_inner_loop_by_run(run_id)
+    if handle is None:
+        raise HTTPException(status_code=404, detail="inner_loop_not_found")
+    handle.pause_requested = False
+    return {"run_id": run_id, "pause_requested": False}
+
+
+@app.post("/companion/inner-loop/{run_id}/stop")
+async def inner_loop_stop(run_id: str) -> dict:
+    handle = _find_inner_loop_by_run(run_id)
+    if handle is not None:
+        handle.stop_requested = True
+    cancelled = await get_chat_supervisor().cancel(run_id)
+    return {"run_id": run_id, "stopped": cancelled or handle is not None}
+
 
 
 @app.post("/runs/{run_id}/cancel")

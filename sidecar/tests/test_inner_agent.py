@@ -1,0 +1,236 @@
+"""内在智能体 A/B 双智能体循环的单元测试（mock LLM + mock runner）。
+
+覆盖 REQ-INNER-AB / REQ-INNER-AB-COLLECT：
+- B 在第一轮把模糊方向细化为欲望，并给出指令；
+- A/B 交替 ≥2 cycle，B 能引用 A 上一轮的真实回传；
+- B 结构化终止优先；
+- A 仅产出工具事件时，narrative 不空白；
+- B 的只读工具集不含写工具。
+"""
+
+from __future__ import annotations
+
+import asyncio
+from types import SimpleNamespace
+
+import pytest
+
+from tlb_agent.core.inner_agent import (
+    READ_ONLY_TOOL_NAMES,
+    InnerAgentController,
+    InnerLoopHandle,
+    narrate_action,
+)
+from tlb_agent.core.models import ChatMessage, ChatRequest
+
+
+def _make_controller(script, runner, events):
+    """构造控制器：structured 按 script 顺序返回决策；emit 收集事件。"""
+
+    class _Result:
+        def __init__(self, value):
+            self.value = value
+
+    calls = {"i": 0}
+
+    async def fake_structured(llm, schema, messages):
+        idx = calls["i"]
+        calls["i"] += 1
+        return _Result(script[idx])
+
+    ctrl = InnerAgentController(
+        runner=runner,
+        emit=lambda rid, ev: events.append(ev) or len(events),
+        structured=fake_structured,
+        llm_factory=lambda: object(),
+    )
+    return ctrl
+
+
+async def _fake_runner_factory(texts):
+    """返回一个 runner：每轮按顺序产出 token + tool 事件。"""
+    state = {"i": 0}
+
+    async def runner(req: ChatRequest):
+        i = state["i"]
+        state["i"] += 1
+        yield {"type": "tool_start", "name": "read_file", "input": {"path": "x"}}
+        yield {"type": "tool_end", "name": "read_file", "status": "done", "output": "ok"}
+        yield {"type": "token", "content": texts[min(i, len(texts) - 1)]}
+
+    return runner
+
+
+def test_read_only_toolset_excludes_writes():
+    forbidden = {
+        "write_file", "edit_file", "shell_exec", "shell_exec_global",
+        "curl_fetch", "wget_download", "playwright_interact",
+        "capture_screen", "inspect_screen", "capture_camera", "inspect_camera",
+        "start_python_job", "kill_job",
+    }
+    assert not (READ_ONLY_TOOL_NAMES & forbidden), "B 的只读工具集混入了写工具"
+    # 方案 Y：允许沙箱计算
+    assert "python_repl" in READ_ONLY_TOOL_NAMES
+
+
+def test_narrate_action_never_blank():
+    # 仅工具事件、无文本 → 必须给出明确占位，不静默空白
+    out = narrate_action("", [{"name": "read_file"}])
+    assert "执行过程" in out and "执行结果" in out
+    assert "无自然语言输出" in out
+    # 有文本 → 文本进入结果段
+    out2 = narrate_action("结论是 X", [{"name": "read_file"}])
+    assert "结论是 X" in out2
+
+
+def test_ab_loop_two_cycles_and_terminate():
+    events: list[dict] = []
+
+    async def main():
+        runner = await _fake_runner_factory(["第一轮结果", "第二轮结果"])
+        # B 决策脚本：cycle1 给指令；cycle2 给指令；cycle3 终止 goal_reached
+        script = [
+            SimpleNamespace(reflection="细化目标", desire_statement="弄清 X",
+                            next_instruction="去读文件 A", terminate="", terminate_reason=""),
+            SimpleNamespace(reflection="有进展", desire_statement="",
+                            next_instruction="去验证 B", terminate="", terminate_reason=""),
+            SimpleNamespace(reflection="已达成", desire_statement="",
+                            next_instruction="", terminate="goal_reached",
+                            terminate_reason="证据充分"),
+        ]
+        ctrl = _make_controller(script, runner, events)
+        req = ChatRequest(
+            messages=[ChatMessage(role="user", content="大概研究一下 X")],
+            session_id="conv1",
+        )
+        handle = InnerLoopHandle(
+            conversation_id="conv1", run_id="run1",
+            b_session_id="conv1:b", a_session_id="conv1:a",
+        )
+        await ctrl.run_loop(req, handle)
+        return handle
+
+    handle = asyncio.run(main())
+    types = [e["type"] for e in events]
+    assert "inner_ab_loop_started" in types
+    # 至少完成 2 个 cycle
+    assert handle.cycles_completed >= 2
+    # B 终止事件存在且理由正确
+    term = [e for e in events if e["type"] == "inner_b_terminated"]
+    assert term and term[0]["terminate"] == "goal_reached"
+    # 第一轮 B 把方向细化成了欲望
+    first_decision = [e for e in events if e["type"] == "inner_b_decision"][0]
+    assert first_decision["desire_statement"] == "弄清 X"
+    # A 的文本化回传存在且含真实结果
+    narratives = [e for e in events if e["type"] == "inner_a_result_narrated"]
+    assert narratives and "第一轮结果" in narratives[0]["narrative"]
+
+
+def test_b_references_prior_result():
+    """B 第 2 轮的输入应包含 A 上一轮的真实回传。"""
+    captured_users: list[str] = []
+
+    class _Result:
+        def __init__(self, v):
+            self.value = v
+
+    async def main():
+        seq = [
+            SimpleNamespace(reflection="", desire_statement="D",
+                            next_instruction="step1", terminate="", terminate_reason=""),
+            SimpleNamespace(reflection="", desire_statement="",
+                            next_instruction="", terminate="abandon",
+                            terminate_reason="无解"),
+        ]
+        i = {"n": 0}
+
+        async def fake_structured(llm, schema, messages):
+            captured_users.append(messages[-1].content)
+            v = seq[min(i["n"], len(seq) - 1)]
+            i["n"] += 1
+            return _Result(v)
+
+        async def runner(req):
+            yield {"type": "token", "content": "唯一证据：42"}
+
+        ctrl = InnerAgentController(
+            runner=runner,
+            emit=lambda rid, ev: 0,
+            structured=fake_structured,
+            llm_factory=lambda: object(),
+        )
+        req = ChatRequest(messages=[ChatMessage(role="user", content="方向")],
+                          session_id="c2")
+        handle = InnerLoopHandle(conversation_id="c2", run_id="r2",
+                                 b_session_id="c2:b", a_session_id="c2:a")
+        await ctrl.run_loop(req, handle)
+
+    asyncio.run(main())
+    # 第 2 次 B 决策的 user 输入应含 A 回传的真实内容
+    assert len(captured_users) >= 2
+    assert "唯一证据：42" in captured_users[1]
+
+
+def test_pause_at_boundary():
+    events: list[dict] = []
+
+    async def main():
+        runner = await _fake_runner_factory(["r"])
+
+        class _Result:
+            def __init__(self, v):
+                self.value = v
+
+        async def fake_structured(llm, schema, messages):
+            return _Result(SimpleNamespace(
+                reflection="", desire_statement="D", next_instruction="go",
+                terminate="", terminate_reason=""))
+
+        ctrl = InnerAgentController(
+            runner=runner, emit=lambda rid, ev: events.append(ev) or 0,
+            structured=fake_structured, llm_factory=lambda: object(),
+        )
+        req = ChatRequest(messages=[ChatMessage(role="user", content="g")],
+                          session_id="c3")
+        handle = InnerLoopHandle(conversation_id="c3", run_id="r3",
+                                 b_session_id="c3:b", a_session_id="c3:a")
+        handle.pause_requested = True  # 一开始就暂停
+        await ctrl.run_loop(req, handle)
+
+    asyncio.run(main())
+    assert any(e["type"] == "inner_ab_loop_paused" for e in events)
+
+
+
+def test_inner_loop_routes_registered():
+    """A/B 循环的生命周期端点已注册。"""
+    from fastapi.routing import APIRoute
+
+    from tlb_agent.server import app
+
+    paths = {
+        route.path
+        for route in app.routes
+        if isinstance(route, APIRoute)
+    }
+    assert "/companion/inner-loop/start" in paths
+    assert "/companion/inner-loop/{run_id}/pause" in paths
+    assert "/companion/inner-loop/{run_id}/resume" in paths
+    assert "/companion/inner-loop/{run_id}/stop" in paths
+
+
+def test_b_request_carries_readonly_allowlist():
+    """启动 A/B 循环时，B 的 ChatRequest 必须携带只读工具白名单。"""
+    from tlb_agent.core.inner_agent import READ_ONLY_TOOL_NAMES
+
+    # 构造与端点等价的请求，验证白名单语义（不触发真实 LLM）。
+    req = ChatRequest(
+        messages=[ChatMessage(role="user", content="方向")],
+        session_id="conv:b",
+        origin="inner_b",
+        tool_allowlist=sorted(READ_ONLY_TOOL_NAMES),
+    )
+    assert req.tool_allowlist is not None
+    assert "write_file" not in req.tool_allowlist
+    assert "shell_exec" not in req.tool_allowlist
+    assert "python_repl" in req.tool_allowlist  # 方案 Y

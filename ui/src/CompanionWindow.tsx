@@ -1,8 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { Bot, Plus, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import AgentPanel from "./components/AgentPanel";
-import CompanionLoopView from "./components/companion/CompanionLoopView";
+import InnerAbView from "./components/companion/InnerAbView";
 import { refreshConvIndex } from "./components/agent/convStorage";
 import { startNewConversation } from "./components/agent/conversationActions";
 import { HistoryPanel } from "./components/agent/HistoryPanel";
@@ -20,6 +20,11 @@ export default function CompanionWindow() {
   const t = useT();
   const [tab, setTab] = useState<CompanionTab>("chat");
   const selectedConversationId = useAgentStore((s) => s.selectedConversationId);
+  // 自驱循环需要一个稳定的会话标识；无选中会话时用窗口级固定 id 兜底。
+  const loopSessionId = useMemo(
+    () => selectedConversationId || "companion-inner-loop",
+    [selectedConversationId],
+  );
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") void closeWindow();
@@ -104,10 +109,7 @@ export default function CompanionWindow() {
           <AgentPanel fullPage />
         ) : (
           <div className="min-w-0 flex-1">
-            <CompanionLoopView
-              sessionId={selectedConversationId}
-              contextScope={{}}
-            />
+            <InnerAbView sessionId={loopSessionId} contextScope={{}} />
           </div>
         )}
       </div>

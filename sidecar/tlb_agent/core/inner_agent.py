@@ -1,0 +1,420 @@
+"""内在智能体（B）与 A/B 双智能体循环协调器。
+
+命题：把「单控制器自问自答」的最小欲望自循环，改造为两个智能体互相驱动的闭环。
+
+- A = 伙伴智能体（现有 ReAct 链）：只接收 B 给出的一段文本目标，调用工具执行，
+  把执行过程与结果文本化回传。A 看不到 B 的分析、读文件、搜索过程。
+- B = 内在智能体（本模块新增）：持有欲望/目标，做只读的分析、读文件、搜索，
+  输出结构化决策（下一步指令 / 终止）。B 只能看到 A 回传的「文本化过程+结果」。
+
+信息隔离是物理保证而非逻辑过滤：A、B 各持一条独立 chat run，各自账本互不可见。
+
+设计文档：docs/design/2026-09-23-companion-minimal-desire-loop.md
+
+边界（刻意保持最小）：
+- 不新建第二套 Agent 内核；A 的执行复用 ``observe_chat`` 作为 runner。
+- 不新增数据库表；A/B 的事件各写入各自的 chat run 账本。
+- 多轮 run 串行复用同一 conversation 活动槽，绝不并发。
+- B 的工具集在 ``ChatRequest.tool_allowlist`` 层物理裁剪，不依赖提示词自律。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import uuid
+from collections.abc import AsyncIterator, Callable
+from dataclasses import dataclass, field
+from typing import Literal
+
+from langchain_core.messages import HumanMessage, SystemMessage
+from pydantic import BaseModel, Field
+
+from tlb_agent.core.chat_observer import observe_chat
+from tlb_agent.core.llm import get_llm
+from tlb_agent.core.models import ChatMessage, ChatRequest
+from tlb_agent.core.observability import correlation
+
+logger = logging.getLogger("tlb_agent.inner_agent")
+
+# ── B 的只读工具集（方案 Y：只读 + python_repl 沙箱计算） ──────────────────────
+# 显式列举，避免新增写工具时被误放行；B 在物理上拿不到 write/edit/shell 写。
+READ_ONLY_TOOL_NAMES: frozenset[str] = frozenset({
+    # 文件读取
+    "list_dir",
+    "read_file",
+    "search_files",
+    "search_workspace_semantic",
+    "read_pdf",
+    "read_word",
+    "read_excel",
+    "read_pptx",
+    "read_text",
+    # 网络只读
+    "web_search",
+    "search_arxiv",
+    "search_github",
+    "search_wikipedia",
+    "fetch_webpage",
+    "playwright_browse",
+    "consult_world",
+    "read_logs",
+    # 计算/查询（沙箱，不落盘）
+    "python_repl",
+    "get_current_time",
+    "calculator",
+    # 只读的应用状态
+    "get_app_state",
+    "get_app_config",
+})
+
+# ── 循环领域事件类型（A/B 各自的 run 内） ─────────────────────────────────────
+B_GOAL_RECEIVED = "inner_b_goal_received"
+B_DECISION = "inner_b_decision"
+B_TERMINATED = "inner_b_terminated"
+A_INSTRUCTION_SENT = "inner_a_instruction_sent"
+A_RESULT_NARRATED = "inner_a_result_narrated"
+LOOP_STARTED = "inner_ab_loop_started"
+LOOP_STOPPED = "inner_ab_loop_stopped"
+LOOP_PAUSED = "inner_ab_loop_paused"
+LOOP_ERROR = "inner_ab_loop_error"
+
+TerminateReason = Literal["", "goal_reached", "no_progress", "abandon"]
+
+# B 的角色定义：显式的 system role，明确它是「分析/思考/提出行动目标」的只读智能体。
+B_SYSTEM_ROLE = """你是「内在智能体」（B），一个负责分析、思考与提出行动目标的只读智能体。
+你不是执行者：你无法直接写文件、改代码或运行有副作用的命令。你的职责是思考与决策。
+
+你的工作方式：
+1. 你持有一个「欲望」——想达成的、可验证的目标状态。目标最初可能是模糊的方向，
+   把它细化成清晰、可验证的欲望，是你自己的职责。
+2. 你可以使用只读工具（读文件、搜索、查看状态、沙箱计算）来了解现状、收集证据。
+3. 每一轮你都必须做两件事之一：
+   a) 给执行伙伴（A）一条明确的、可执行的指令，让它去做一件具体的事；
+   b) 判断目标已达成 / 无进展 / 应放弃，终止循环。
+4. A 会把它执行的「过程与结果」以文本形式回传给你。你据此分析、调整，再决定下一步。
+
+重要约束：
+- 你只能看到 A 回传的文本叙述，看不到 A 的原始工具事件；不要臆造 A 未报告的结果。
+- 你的每一条指令都必须是单段、自足、可独立执行的文本，A 看不到你的思考过程。
+- 终止由你结构化决定：goal_reached（达成）/ no_progress（连续无进展）/ abandon（应放弃）。
+  不要为了"继续"而继续；当目标已满足或明显无解时，果断终止。"""
+
+
+# ── 结构化决策 schema ─────────────────────────────────────────────────────────
+class InnerDecision(BaseModel):
+    """B 一轮决策的结构化输出。"""
+
+    reflection: str = Field(default="", description="可公开的思考摘要（面向用户）")
+    desire_statement: str = Field(default="", description="B 维护的欲望陈述（第一轮细化产出）")
+    success_signal: str = Field(default="", description="什么证据出现即视为满足")
+    next_instruction: str = Field(default="", description="给 A 的一段文本目标（终止时可为空）")
+    terminate: TerminateReason = Field(default="", description="非空表示终止及理由类别")
+    terminate_reason: str = Field(default="", description="终止的人类可读说明")
+
+
+class _InstructionOut(BaseModel):
+    reflection: str = ""
+    next_instruction: str = ""
+    terminate: TerminateReason = ""
+    terminate_reason: str = ""
+
+
+# ── 循环句柄 ─────────────────────────────────────────────────────────────────
+@dataclass
+class InnerLoopHandle:
+    """一个会话上运行中的 A/B 循环句柄。"""
+
+    conversation_id: str
+    run_id: str  # 账本锚点（B 的首轮 run）
+    b_session_id: str = ""
+    a_session_id: str = ""
+    desire_id: str = ""
+    desire_statement: str = ""
+    success_signal: str = ""
+    task: asyncio.Task | None = None
+    pause_requested: bool = False
+    stop_requested: bool = False
+    cycles_completed: int = 0
+
+
+@dataclass
+class InnerLoopRegistry:
+    """进程内 A/B 循环注册表：一个 conversation 至多一个循环。"""
+
+    _loops: dict[str, InnerLoopHandle] = field(default_factory=dict)
+
+    def get(self, conversation_id: str) -> InnerLoopHandle | None:
+        return self._loops.get(conversation_id)
+
+    def register(self, handle: InnerLoopHandle) -> None:
+        self._loops[handle.conversation_id] = handle
+
+    def drop(self, conversation_id: str) -> None:
+        self._loops.pop(conversation_id, None)
+
+
+inner_loop_registry = InnerLoopRegistry()
+
+
+def narrate_action(text: str, tool_trace: list[dict]) -> str:
+    """把 A 的一轮产出归纳成一段可读叙述，供 B 消费（不含裸事件）。
+
+    修复「只看到工具名、看不到结果」：优先用 A 的自然语言产出，工具轨迹作为补充。
+    """
+    text = (text or "").strip()
+    lines: list[str] = []
+    if tool_trace:
+        names = [str(t.get("name") or "?") for t in tool_trace]
+        lines.append("【执行过程】调用了工具：" + "、".join(names))
+    if text:
+        lines.append("【执行结果】" + text)
+    else:
+        lines.append("【执行结果】（本轮无自然语言输出，仅产生了工具调用；如需结论请让它总结。）")
+    return "\n".join(lines)
+
+
+class InnerAgentController:
+    """A/B 双智能体循环协调器（薄编排层）。
+
+    默认 runner 为 ``observe_chat``（结构化 dict 事件），A 的执行完全复用现有
+    ReAct/工具/授权链；B 的决策通过结构化 LLM 调用完成。测试可注入 mock。
+    """
+
+    def __init__(
+        self,
+        *,
+        runner: Callable[[ChatRequest], AsyncIterator[dict]] | None = None,
+        emit: Callable[[str, dict], int] | None = None,
+        llm_factory: Callable[[], object] | None = None,
+        structured: Callable[..., object] | None = None,
+        max_cycles: int = 6,
+    ) -> None:
+        self._runner = runner or observe_chat
+        self._emit_impl = emit
+        self._llm_factory = llm_factory or (lambda: get_llm(purpose="default"))
+        if structured is None:
+            from tlb_agent.deep_analysis.structured_output import invoke_structured_compat
+
+            structured = invoke_structured_compat
+        self._structured = structured
+        self.max_cycles = max_cycles
+
+    def _emit(self, run_id: str, event: dict) -> int:
+        if self._emit_impl is None:
+            return 0
+        return self._emit_impl(run_id, event)
+
+    async def _invoke_structured(self, schema: type[BaseModel], system: str, user: str):
+        llm = self._llm_factory()
+        result = await self._structured(
+            llm,
+            schema,
+            [SystemMessage(content=system), HumanMessage(content=user)],
+        )
+        return result.value
+
+    # -- B 的决策轮 --------------------------------------------------------- #
+    async def b_step(
+        self,
+        *,
+        goal: str,
+        desire_statement: str,
+        success_signal: str,
+        last_narrative: str,
+        cycle_no: int,
+        run_id: str,
+    ) -> InnerDecision:
+        """B 做一次决策：细化欲望并给出指令，或终止。"""
+        if cycle_no == 1:
+            user = (
+                f"用户给出的初始方向（可能模糊，需要你细化为可验证的欲望）：\n{goal}\n\n"
+                "请：1) 把方向细化成清晰的欲望陈述；2) 给出可验证的满足信号；"
+                "3) 决定第一步要 A 去执行什么（next_instruction）。"
+            )
+        else:
+            user = (
+                f"当前欲望：{desire_statement}\n"
+                f"满足信号：{success_signal}\n"
+                f"这是第 {cycle_no} 轮。A 上一轮回传的过程与结果如下：\n{last_narrative}\n\n"
+                "请分析进展：判断目标是否达成/无进展/应放弃；若继续，给出下一步给 A 的指令。"
+            )
+        out = await self._invoke_structured(_InstructionOut, B_SYSTEM_ROLE, user)
+        decision = InnerDecision(
+            reflection=out.reflection,
+            desire_statement=desire_statement if cycle_no > 1 else (out.desire_statement or ""),
+            success_signal=success_signal,
+            next_instruction=out.next_instruction,
+            terminate=out.terminate,
+            terminate_reason=out.terminate_reason,
+        )
+        # 第一轮若模型没回填欲望，用原始方向兜底。
+        if cycle_no == 1 and not decision.desire_statement:
+            decision.desire_statement = goal
+        self._emit(run_id, {"type": B_DECISION, "cycle_no": cycle_no, "speaker": "B",
+                            **decision.model_dump()})
+        return decision
+
+    # -- A 的执行轮 --------------------------------------------------------- #
+    def _build_a_request(
+        self, req: ChatRequest, handle: InnerLoopHandle, instruction: str, cycle_no: int
+    ) -> ChatRequest:
+        """构造给 A 的单段文本指令。A 看不到 B 的推理与只读过程。"""
+        return ChatRequest(
+            messages=[ChatMessage(role="user", content=instruction)],
+            session_id=handle.a_session_id,
+            run_id=str(uuid.uuid4()),
+            turn_id=f"inner-a:{handle.desire_id}:{cycle_no}",
+            project_id=req.project_id,
+            context_scope=req.context_scope,
+            origin="inner_a",
+        )
+
+    async def run_a(
+        self, a_req: ChatRequest, *, run_id: str, cycle_no: int
+    ) -> tuple[str, list[dict], str | None]:
+        """执行 A 的一轮，返回 (文本产出, 工具轨迹, 中间态信号)。"""
+        text_parts: list[str] = []
+        tool_trace: list[dict] = []
+        signal: str | None = None
+
+        async for event in self._runner(a_req):
+            etype = event.get("type")
+            if etype == "token":
+                text_parts.append(str(event.get("content") or event.get("text") or ""))
+            elif etype == "tool_start":
+                tool_trace.append({
+                    "name": event.get("name") or event.get("tool") or "",
+                    "input": event.get("input") or {},
+                    "status": "running",
+                })
+                self._emit(run_id, {"type": "tool_start", "cycle_no": cycle_no,
+                                    "speaker": "A", **event})
+            elif etype == "tool_end":
+                if tool_trace:
+                    tool_trace[-1]["status"] = event.get("status") or "done"
+                    tool_trace[-1]["output"] = str(event.get("output") or "")[:600]
+                self._emit(run_id, {"type": "tool_end", "cycle_no": cycle_no,
+                                    "speaker": "A", **event})
+            elif etype in ("auth_required", "project_selection_required", "error"):
+                signal = etype
+                self._emit(run_id, {"type": etype, "cycle_no": cycle_no, "speaker": "A", **event})
+                break
+            elif etype == "cancelled":
+                signal = "cancelled"
+                break
+            # done / queued / running 等内部事件在此过滤，不外泄。
+        return "".join(text_parts).strip(), tool_trace, signal
+
+    # -- 主循环 ------------------------------------------------------------- #
+    async def run_loop(
+        self,
+        req: ChatRequest,
+        handle: InnerLoopHandle,
+        *,
+        emit_loop_started: bool = True,
+    ) -> None:
+        """A/B 交替循环，直到 B 终止 / 暂停 / 停止 / 达上限。串行复用活动槽。"""
+        run_id = handle.run_id
+        goal = req.messages[-1].content if req.messages else ""
+        if emit_loop_started:
+            self._emit(run_id, {
+                "type": LOOP_STARTED,
+                "run_id": run_id,
+                "conversation_id": handle.conversation_id,
+                "goal": goal,
+            })
+        self._emit(run_id, {"type": B_GOAL_RECEIVED, "goal": goal, "speaker": "B"})
+        try:
+            handle.desire_id = f"desire-{uuid.uuid4().hex[:12]}"
+            last_narrative = ""
+            while handle.cycles_completed < self.max_cycles:
+                if handle.stop_requested:
+                    self._emit(run_id, {"type": LOOP_STOPPED,
+                                        "cycle_no": handle.cycles_completed})
+                    return
+                if handle.pause_requested:
+                    self._emit(run_id, {"type": LOOP_PAUSED,
+                                        "cycle_no": handle.cycles_completed})
+                    return
+
+                cycle_no = handle.cycles_completed + 1
+
+                # 1) B 决策
+                decision = await self.b_step(
+                    goal=goal,
+                    desire_statement=handle.desire_statement,
+                    success_signal=handle.success_signal,
+                    last_narrative=last_narrative,
+                    cycle_no=cycle_no,
+                    run_id=run_id,
+                )
+                if cycle_no == 1:
+                    handle.desire_statement = decision.desire_statement
+                    handle.success_signal = decision.success_signal
+
+                # 2) B 终止判定（结构化优先）
+                if decision.terminate:
+                    self._emit(run_id, {
+                        "type": B_TERMINATED,
+                        "cycle_no": cycle_no,
+                        "terminate": decision.terminate,
+                        "reason": decision.terminate_reason,
+                        "speaker": "B",
+                    })
+                    return
+
+                instruction = (decision.next_instruction or "").strip()
+                if not instruction:
+                    self._emit(run_id, {
+                        "type": LOOP_ERROR,
+                        "cycle_no": cycle_no,
+                        "reason": "B 未给出指令也未终止（空指令）",
+                    })
+                    return
+
+                self._emit(run_id, {"type": A_INSTRUCTION_SENT, "cycle_no": cycle_no,
+                                    "instruction": instruction, "speaker": "B"})
+
+                # 3) A 执行
+                a_req = self._build_a_request(req, handle, instruction, cycle_no)
+                text, tool_trace, signal = await self.run_a(
+                    a_req, run_id=run_id, cycle_no=cycle_no
+                )
+                if signal == "auth_required":
+                    self._emit(run_id, {"type": LOOP_PAUSED, "cycle_no": cycle_no,
+                                        "reason": "auth_required"})
+                    return
+                if signal in ("project_selection_required", "error"):
+                    self._emit(run_id, {"type": LOOP_ERROR, "cycle_no": cycle_no,
+                                        "reason": signal})
+                    return
+                if signal == "cancelled":
+                    self._emit(run_id, {"type": LOOP_STOPPED, "cycle_no": cycle_no})
+                    return
+
+                # 4) 文本化回传给 B
+                narrative = narrate_action(text, tool_trace)
+                last_narrative = narrative
+                self._emit(run_id, {"type": A_RESULT_NARRATED, "cycle_no": cycle_no,
+                                    "narrative": narrative, "speaker": "A"})
+                handle.cycles_completed = cycle_no
+
+            self._emit(run_id, {"type": LOOP_STOPPED,
+                                "cycle_no": handle.cycles_completed, "reason": "max_cycles"})
+        except asyncio.CancelledError:
+            self._emit(run_id, {"type": LOOP_STOPPED, "reason": "cancelled"})
+            raise
+        except Exception as exc:  # noqa: BLE001 - 显式展示异常并终止循环
+            logger.warning(
+                "inner ab loop failed",
+                extra=correlation(
+                    run_id=run_id,
+                    conversation_id=handle.conversation_id,
+                    session_id=handle.conversation_id,
+                    event="inner_ab.loop.failed",
+                ),
+            )
+            self._emit(run_id, {"type": LOOP_ERROR, "reason": str(exc)})
+        finally:
+            inner_loop_registry.drop(handle.conversation_id)
