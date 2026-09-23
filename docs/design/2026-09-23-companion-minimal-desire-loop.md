@@ -122,7 +122,35 @@ CompanionWindow
 
 ### 5.1 不新建第二套 Agent 内核
 
-`CompanionLoopController` 只负责保存欲望、串联循环和发出结构化事件。行动阶段直接复用现有 `run_chat()`，因此伙伴已有的模型配置、项目作用域、技能、工具、授权和审计行为保持一致。
+`CompanionLoopController` 只负责保存欲望、串联循环和发出结构化事件。行动阶段复用现有 ReAct 循环，因此伙伴已有的模型配置、项目作用域、技能、工具、授权和审计行为保持一致。
+
+> **实现订正（评审发现）**：控制器拿结构化事件的真实复用点是 `chat_observer.observe_chat()`（`AsyncIterator[dict]`），而不是直接调 `run_chat()`（后者是 `AsyncIterator[str]`，yield SSE 字符串）。控制器构造 `ChatRequest` 后，把 `observe_chat` 作为 `ChatRunSupervisor` 的 runner 注入，即可拿到已解析的 dict 事件。
+
+#### 5.1.1 中间态事件处理（评审新增，必须实现）
+
+`run_chat` 除 `token/thought/tool_start/tool_end/done` 外，还会 yield `auth_required`、`project_selection_required`、`queued`、`error`、`cancelled`。自循环内没有用户实时应答，必须显式定义策略：
+
+- `auth_required`：**暂停循环**，发出 `companion_loop_paused`，等待用户在原“对话”页处理授权后手动“继续”。不自动拒绝、不自动批准。
+- `project_selection_required`：**终止本次循环**并显式展示，提示用户先完成项目绑定（4.1 已要求实验用已绑定项目的对话）。
+- `error`：终止循环，展示错误。
+- `cancelled`：正常结束（用户主动停止）。
+- `queued`：自循环首轮可能排队，正常等待；不视为异常。
+
+#### 5.1.2 每轮 run 与活动槽（评审新增，必须实现）
+
+`ChatRunSupervisor.start()` 先按 `(conversation_id, turn_id)` 查重，`chat_admission.reserve` 也按同样键幂等；`_active_by_conversation` 只允许一个活动 run。因此：
+
+- 循环内**每一轮**构造独立 `turn_id`，规则为 `companion-loop:{desireId}:{cycleNo}`，`run_id` 每轮独立生成；
+- 多轮 run **串行**复用同一 conversation 活动槽：第 N 轮 `done` 后再启动第 N+1 轮，绝不并发；
+- 若 `start()` 返回 `busy`（用户回合占用了槽），本轮等待或暂停，不得强占。
+
+#### 5.1.3 `origin` 字段与事件过滤
+
+`ChatRequest` 增加 `origin: "user" | "companion_loop"`（默认 `user`）。`origin=companion_loop` 时：
+
+- 内部指令**不进入用户对话历史**（前端不把 synthetic prompt 写成 assistant 消息）；
+- 过滤内部每轮的 `done`，只在整条自循环结束时发出最终 `done`；
+- `ChatRunSupervisor` 仍是唯一账本，但循环的领域事件（第 6 节）由控制器在 runner 内 `_emit` 进同一 run 的事件流，保证 `seq` 单调、可重放。
 
 ### 5.2 运行方式
 
@@ -169,9 +197,11 @@ origin: "user" | "companion_loop"
 
 ### 7.1 信息架构
 
-伙伴窗口在现有主区域增加两个一级页签：
+> **实现订正（评审发现）**：`ui/src/CompanionWindow.tsx` 当前只是壳层（仅有顶栏 + 关闭按钮，注释写明“对话数据与 ReAct 在后续切片接入”），**没有现成页签结构可“增加”**。本节实为在空壳上**新建**页签信息架构，工作量按新建计。
 
-- **对话**：保持当前普通伙伴对话，不把内部循环伪装成用户消息；
+伙伴窗口主区域新建两个一级页签：
+
+- **对话**：承载当前普通伙伴对话（复用 `AgentPanel`），不把内部循环伪装成用户消息；
 - **自驱轨迹**：专门展示欲望状态和循环因果链。
 
 循环运行时，顶栏显示状态与“暂停/继续”“单步”控制。切回“对话”不会终止循环。
@@ -201,11 +231,11 @@ origin: "user" | "companion_loop"
 
 | 现有能力 | 处理方式 | 原因 |
 |---|---|---|
-| `CompanionWindow.tsx` | 复用并增加页签/状态栏 | 已有独立窗口和对话列表 |
+| `CompanionWindow.tsx` | 复用壳层并**新建**页签信息架构 | 已有独立窗口；当前无页签结构，按新建计 |
 | `companion:<uuid>` 会话隔离 | 复用 | 保持伙伴与主 Agent 历史隔离 |
-| `run_chat()` | 复用 | 已具备模型、ReAct、工具、授权和项目作用域 |
+| `run_chat()` / `observe_chat()` | 复用 | `observe_chat` 提供结构化 dict 事件，作为 supervisor runner 注入 |
 | `ChatRunSupervisor` | 复用 | 已有异步运行、SQLite 事件账本、SSE 重放、取消 |
-| `chatRunClient` 的 seq 去重/恢复 | 抽取后复用 | 自循环同样需要刷新重连和无重复渲染 |
+| `chatRunClient` 的 seq 去重/恢复 | 抽取后复用（需先核实其当前是否可被 companion 直接引用） | 自循环同样需要刷新重连和无重复渲染 |
 | `thought` raw stream | 不作为轨迹真相源 | 阶段不可解析，且不能承诺展示隐藏思维链 |
 | 旧 OrganismCore/SNN | 不复用 | 不是本实验所需，且已归档 |
 | Research 委派/Trace | 不复用 | 与本实验核心无关 |

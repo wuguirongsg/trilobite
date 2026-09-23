@@ -72,6 +72,9 @@ class ChatRequest(BaseModel):
     project_id: str | None = None
     chapter_id: str | None = None
     context_scope: dict = Field(default_factory=dict)
+    # 运行来源：user=用户回合；companion_loop=伙伴自循环内部轮次。
+    # companion_loop 时内部指令不进入用户对话历史，且由控制器过滤内部 done。
+    origin: Literal["user", "companion_loop"] = "user"
 
 
 class ChatTitleRequest(BaseModel):

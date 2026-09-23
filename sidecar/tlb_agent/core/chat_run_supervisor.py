@@ -238,7 +238,14 @@ class ChatRunSupervisor:
         self._subscribers: dict[str, set[asyncio.Queue]] = {}
         self.interrupted_count = self._store.mark_interrupted()
 
-    async def start(self, req, *, provider: str = "", base_url: str = "") -> StartResult:
+    async def start(
+        self,
+        req,
+        *,
+        provider: str = "",
+        base_url: str = "",
+        runner: Callable[[object], AsyncIterator[dict]] | None = None,
+    ) -> StartResult:
         run_id = req.run_id
         conversation_id = req.session_id
         turn_id = getattr(req, "turn_id", "") or ""
@@ -269,7 +276,7 @@ class ChatRunSupervisor:
             started_at=time.time() if admission.status != "queued" else None,
         )
         self._store.create_run(record)
-        self._tasks[run_id] = asyncio.create_task(self._run(req, admission))
+        self._tasks[run_id] = asyncio.create_task(self._run(req, admission, runner))
         logger.info(
             "chat run started",
             extra=correlation(
@@ -281,7 +288,7 @@ class ChatRunSupervisor:
         )
         return StartResult(kind="started", run=record)
 
-    async def _run(self, req, admission) -> None:
+    async def _run(self, req, admission, runner=None) -> None:
         run_id = req.run_id
         try:
             if admission.status == "queued":
@@ -290,7 +297,7 @@ class ChatRunSupervisor:
                 self._store.update_run(run_id, status="running", started_at=time.time())
                 self._emit(run_id, {"type": "running"})
 
-            async for event in self._runner(req):
+            async for event in (runner or self._runner)(req):
                 current = self._store.get_run(run_id)
                 if current is None or current.status == "cancelled":
                     break

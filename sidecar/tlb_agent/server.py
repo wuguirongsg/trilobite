@@ -23,6 +23,7 @@ from tlb_agent.core.inference import get_reasoning_capabilities
 from tlb_agent.core.settings import AgentSettings
 from tlb_agent.core.workspace import activate_workspace
 from tlb_agent.core.models import (
+    ChatMessage,
     ChatRequest,
     ChatTitleRequest,
     ChatTitleResponse,
@@ -35,6 +36,11 @@ from tlb_agent.core.models import (
 )
 from tlb_agent.core.chat_admission import chat_admission
 from tlb_agent.core.chat_run_supervisor import TERMINAL_STATUSES, get_chat_supervisor
+from tlb_agent.core.companion_loop import (
+    CompanionLoopController,
+    _LoopHandle,
+    companion_loop_registry,
+)
 from tlb_agent.component_runtime import (
     SCIENCE_PACKAGES,
     SOLVER_PACKAGES,
@@ -640,6 +646,110 @@ async def chat(req: ChatRequest) -> StreamingResponse:
 async def chat_admission_state() -> dict:
     """Diagnostics for in-process admission (queued/running runs)."""
     return {"runs": chat_admission.snapshot()}
+
+
+# --------------------------------------------------------------------------- #
+# 伙伴自循环（最小欲望实验）生命周期端点
+# --------------------------------------------------------------------------- #
+class CompanionLoopStartRequest(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    session_id: str = Field(..., alias="sessionId")
+    project_id: str | None = Field(default=None, alias="projectId")
+    messages: list[dict] = Field(default_factory=list)
+    context_scope: dict = Field(default_factory=dict)
+
+
+async def _companion_loop_runner(req: ChatRequest):
+    """把自循环挂到 supervisor 的 runner 上：事件经 supervisor._emit 入账本。
+
+    run_id 使用外层 run，领域事件与工具事件共用同一 seq 序列，可重放。
+    """
+    supervisor = get_chat_supervisor()
+    run_id = req.run_id
+    handle = companion_loop_registry.get(req.session_id)
+    if handle is None:
+        handle = _LoopHandle(
+            conversation_id=req.session_id, desire_id="", run_id=run_id
+        )
+        companion_loop_registry.register(handle)
+
+    controller = CompanionLoopController(
+        emit=lambda _rid, event: supervisor._emit(run_id, event),
+    )
+    await controller.run_loop(req, handle, emit_loop_started=True)
+    # 整条自循环结束才发出最终 done（内部每轮 done 已被控制器过滤）。
+    yield {"type": "done"}
+
+
+@app.post("/companion/loop/start")
+async def companion_loop_start(body: CompanionLoopStartRequest) -> dict:
+    """启动伙伴自循环：绑定当前 conversation，占用其单活动 run。"""
+    if companion_loop_registry.get(body.session_id) is not None:
+        raise HTTPException(status_code=409, detail="companion_loop_already_running")
+    req = ChatRequest(
+        messages=[ChatMessage(role=m.get("role", "user"), content=m.get("content", ""))
+                  for m in body.messages],
+        session_id=body.session_id,
+        project_id=body.project_id,
+        context_scope=body.context_scope,
+        origin="companion_loop",
+    )
+    settings = AgentSettings()
+    # 先注册 handle，使 runner 执行时能取到（run_loop 在 finally 会 drop）。
+    handle = _LoopHandle(conversation_id=body.session_id, desire_id="", run_id=req.run_id)
+    companion_loop_registry.register(handle)
+    result = await get_chat_supervisor().start(
+        req,
+        provider=settings.tlb_llm_provider,
+        base_url=settings.tlb_llm_base_url,
+        runner=_companion_loop_runner,
+    )
+    if result.kind == "busy":
+        companion_loop_registry.drop(body.session_id)
+        raise HTTPException(status_code=409, detail="conversation_busy")
+    if result.kind == "duplicate" or result.run is None:
+        companion_loop_registry.drop(body.session_id)
+        raise HTTPException(status_code=409, detail="companion_loop_duplicate")
+    handle.run_id = result.run.run_id
+    return {"status": "started", "run_id": result.run.run_id}
+
+
+@app.post("/companion/loop/{run_id}/pause")
+async def companion_loop_pause(run_id: str) -> dict:
+    """在轮次边界暂停循环，不启动下一轮。"""
+    handle = _find_loop_by_run(run_id)
+    if handle is None:
+        raise HTTPException(status_code=404, detail="companion_loop_not_found")
+    handle.pause_requested = True
+    return {"run_id": run_id, "pause_requested": True}
+
+
+@app.post("/companion/loop/{run_id}/resume")
+async def companion_loop_resume(run_id: str) -> dict:
+    """从同一欲望继续：清除暂停标志，由控制器在下一轮边界继续。"""
+    handle = _find_loop_by_run(run_id)
+    if handle is None:
+        raise HTTPException(status_code=404, detail="companion_loop_not_found")
+    handle.pause_requested = False
+    return {"run_id": run_id, "pause_requested": False}
+
+
+@app.post("/companion/loop/{run_id}/stop")
+async def companion_loop_stop(run_id: str) -> dict:
+    """停止循环：置停止标志并取消底层 run。"""
+    handle = _find_loop_by_run(run_id)
+    if handle is not None:
+        handle.stop_requested = True
+    cancelled = await get_chat_supervisor().cancel(run_id)
+    return {"run_id": run_id, "stopped": cancelled or handle is not None}
+
+
+def _find_loop_by_run(run_id: str) -> _LoopHandle | None:
+    for handle in list(companion_loop_registry._loops.values()):
+        if handle.run_id == run_id:
+            return handle
+    return None
 
 
 @app.post("/runs/{run_id}/cancel")

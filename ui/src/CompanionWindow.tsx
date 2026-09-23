@@ -1,19 +1,25 @@
 import { invoke } from "@tauri-apps/api/core";
 import { Bot, Plus, X } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import AgentPanel from "./components/AgentPanel";
+import CompanionLoopView from "./components/companion/CompanionLoopView";
 import { refreshConvIndex } from "./components/agent/convStorage";
 import { startNewConversation } from "./components/agent/conversationActions";
 import { HistoryPanel } from "./components/agent/HistoryPanel";
+import { useAgentStore } from "./stores/agentStore";
 import { useT } from "./i18n";
 
 async function closeWindow() {
   await invoke("hide_companion_control_window");
 }
 
-/** 独立伙伴窗口的壳层；对话数据与 ReAct 在后续切片接入。 */
+type CompanionTab = "chat" | "loop";
+
+/** 独立伙伴窗口；「对话」与「自驱轨迹」两个一级页签。 */
 export default function CompanionWindow() {
   const t = useT();
+  const [tab, setTab] = useState<CompanionTab>("chat");
+  const selectedConversationId = useAgentStore((s) => s.selectedConversationId);
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") void closeWindow();
@@ -39,6 +45,30 @@ export default function CompanionWindow() {
           <h1 className="text-sm font-semibold">伙伴智能体</h1>
           <p className="text-2xs text-on-surface-variant">独立对话空间</p>
         </div>
+        <nav className="ml-4 flex items-center gap-1" data-tauri-drag-region="false">
+          <button
+            type="button"
+            onClick={() => setTab("chat")}
+            className={`rounded-md px-2.5 py-1 text-xs transition-colors ${
+              tab === "chat"
+                ? "bg-primary/10 font-medium text-primary"
+                : "text-on-surface-variant hover:bg-surface-container"
+            }`}
+          >
+            对话
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("loop")}
+            className={`rounded-md px-2.5 py-1 text-xs transition-colors ${
+              tab === "loop"
+                ? "bg-primary/10 font-medium text-primary"
+                : "text-on-surface-variant hover:bg-surface-container"
+            }`}
+          >
+            自驱轨迹
+          </button>
+        </nav>
         <span className="ml-auto rounded-full border border-primary/20 bg-primary/10 px-2 py-1 text-2xs font-medium text-primary pointer-events-none">
           MVP
         </span>
@@ -70,7 +100,16 @@ export default function CompanionWindow() {
             <HistoryPanel />
           </div>
         </aside>
-        <AgentPanel fullPage />
+        {tab === "chat" ? (
+          <AgentPanel fullPage />
+        ) : (
+          <div className="min-w-0 flex-1">
+            <CompanionLoopView
+              sessionId={selectedConversationId}
+              contextScope={{}}
+            />
+          </div>
+        )}
       </div>
     </main>
   );

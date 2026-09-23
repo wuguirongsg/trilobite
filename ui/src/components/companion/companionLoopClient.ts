@@ -1,0 +1,131 @@
+/**
+ * 伙伴自循环的轻量 SSE 客户端（设计文档 7.2 / 8）。
+ *
+ * 不复用 chatRunClient（它深度耦合 agentStore 与消息气泡渲染），而是复用底层
+ * 原语 parseSse / postSidecar / requestSidecarJson，自带 seq 去重与刷新重连，
+ * 把领域事件按 seq 有序交给轨迹视图渲染。
+ */
+
+import {
+  parseSse,
+  postSidecar,
+  requestSidecarJson,
+  resolveSidecarPort,
+  type SseEvent,
+} from "../../lib/sidecar";
+
+export interface CompanionLoopEvent extends SseEvent {
+  seq?: number;
+}
+
+export type LoopEventSink = (event: CompanionLoopEvent) => void;
+
+export interface StartLoopArgs {
+  sessionId: string;
+  projectId?: string | null;
+  messages: Array<{ role: string; content: string }>;
+  contextScope?: Record<string, unknown>;
+}
+
+export interface LoopRunHandle {
+  runId: string;
+  abort: () => void;
+}
+
+const TERMINAL_TYPES = new Set([
+  "companion_loop_stopped",
+  "desire_satisfied",
+  "companion_loop_error",
+]);
+
+/** 启动自循环：POST /companion/loop/start，返回 run_id。 */
+export async function startCompanionLoop(args: StartLoopArgs): Promise<string> {
+  const port = await resolveSidecarPort();
+  const result = await requestSidecarJson<{ status: string; run_id: string }>(
+    port,
+    "/companion/loop/start",
+    {
+      method: "POST",
+      body: {
+        sessionId: args.sessionId,
+        projectId: args.projectId ?? null,
+        messages: args.messages,
+        context_scope: args.contextScope ?? {},
+      },
+    },
+  );
+  return result.run_id;
+}
+
+export async function pauseCompanionLoop(runId: string): Promise<void> {
+  const port = await resolveSidecarPort();
+  await requestSidecarJson(port, `/companion/loop/${encodeURIComponent(runId)}/pause`, {
+    method: "POST",
+  });
+}
+
+export async function resumeCompanionLoop(runId: string): Promise<void> {
+  const port = await resolveSidecarPort();
+  await requestSidecarJson(port, `/companion/loop/${encodeURIComponent(runId)}/resume`, {
+    method: "POST",
+  });
+}
+
+export async function stopCompanionLoop(runId: string): Promise<void> {
+  const port = await resolveSidecarPort();
+  await requestSidecarJson(port, `/companion/loop/${encodeURIComponent(runId)}/stop`, {
+    method: "POST",
+  });
+}
+
+/**
+ * 订阅一个 run 的事件流（after_seq 起），按 seq 去重后回调。
+ *
+ * - seq 单调去重：重复或回退的事件被丢弃，保证刷新重连不重复渲染；
+ * - 收到终态事件后自动结束订阅；
+ * - 断线由调用方按需重新调用本函数（传回 lastSeq）即可无缝续读。
+ */
+export async function subscribeCompanionLoop(
+  runId: string,
+  afterSeq: number,
+  onEvent: LoopEventSink,
+  signal?: AbortSignal,
+): Promise<number> {
+  const port = await resolveSidecarPort();
+  const response = await fetch(
+    `http://localhost:${port}/chat/runs/${encodeURIComponent(runId)}/events?after_seq=${afterSeq}`,
+    { headers: { Accept: "text/event-stream" }, signal },
+  );
+  if (!response.ok || !response.body) {
+    throw new Error(`loop stream failed: ${response.status}`);
+  }
+
+  let lastSeq = afterSeq;
+  for await (const evt of parseSse(response)) {
+    const seq = Number(evt.seq);
+    const hasSeq = Number.isFinite(seq) && seq > 0;
+    if (hasSeq) {
+      if (seq <= lastSeq) continue; // 去重
+      lastSeq = seq;
+    }
+    onEvent(evt as CompanionLoopEvent);
+    if (TERMINAL_TYPES.has(evt.type)) break;
+  }
+  return lastSeq;
+}
+
+/** 便捷入口：启动并订阅，返回 run_id 与停止句柄。 */
+export async function runCompanionLoop(
+  args: StartLoopArgs,
+  onEvent: LoopEventSink,
+): Promise<LoopRunHandle> {
+  const runId = await startCompanionLoop(args);
+  const controller = new AbortController();
+  void subscribeCompanionLoop(runId, 0, onEvent, controller.signal).catch(() => undefined);
+  return {
+    runId,
+    abort: () => controller.abort(),
+  };
+}
+
+export { postSidecar };
