@@ -32,6 +32,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-09-23] [用户·最小欲望自循环/DESIGN] **先用单一认知张力跑通伙伴的非用户驱动闭环**：不引入 SNN、多欲望竞争、Research 委派或新调度体系；欲望作为持久 `DesireState`，由薄 `CompanionLoopController` 自动串联“形成欲望 → 可公开思考摘要 → 复用现有 ReAct/工具链行动 → 结果评价 → 继续/满足/重构”，运行和事件重放复用 `ChatRunSupervisor`。前端在伙伴窗口新增独立“自驱轨迹”页签，按循环展示欲望、思考摘要、工具行动、结果证据和张力变化，且不把内部循环写成聊天消息。首版候选取舍：自循环占用当前 conversation 的单活动 run，人工继续对话前先暂停；待用户确认后进入 PLAN。见 `docs/design/2026-09-23-companion-minimal-desire-loop.md`。
+
 - [2026-09-23] [用户·伙伴核心重置/DESIGN] **伙伴智能体从普通对话基线重新定位**：Research 委派不是核心，不应成为当前实现主线。保留独立窗口、`companion` 会话隔离与普通 ReAct 对话代码；旧的 OrganismCore/SNN、Concern/Direction/Workstream、Manager/Research 双角色、委派/Trace 和 UI 路线图全部归档，不作为新设计的上位约束或直接实施依据。新设计须从自驱感知、长期记忆、内在驱力、自主行动与真实结果适应的闭环重新论证。历史材料见 `docs/archive/companion-pre-reset-2026-09-23/README.md`。
 
 > 2026-09-23 之前所有伙伴、OrganismCore、SNN 主动探索和 Research 委派相关待评估条目均属于旧方案背景；保留文字仅为历史追溯，不再进入计划，除非新设计重新论证后明确采纳。

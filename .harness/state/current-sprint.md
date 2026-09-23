@@ -7,7 +7,8 @@
 **完成标准**：形成一份经用户确认的新定位与边界文档，明确核心闭环、最小纵向用例、已有基础设施的可复用/不可复用清单、权限与副作用边界以及可验证的首个增量；确认后再进入 PLAN 并新增功能条目。
 **默认 Session 阶段**：DESIGN
 **当前版本**：v0.1.0（Runtime Foundation + Note 域退场，见 `docs/releases/v0.1.0.md`）
-**当前有效决策**：`.harness/registry/decisions/2026-09-23-companion-design-reset.md`。新的产品设计尚未建立；下一步从定位问题开始，不从旧方案继续扩写。
+**当前有效决策**：`.harness/registry/decisions/2026-09-23-companion-design-reset.md`。新的候选方案已形成但尚未确认：`docs/design/2026-09-23-companion-minimal-desire-loop.md` / `.harness/registry/decisions/2026-09-23-companion-minimal-desire-loop.md`（Proposed）。
+**当前候选实验**：不用 SNN，先以单一认知张力 `DesireState` 驱动“可公开反思 → 现有 ReAct/工具行动 → 结果评价 → 下一轮”；前端用独立自驱轨迹展示完整因果链。待确认首版是否允许自循环独占当前 conversation 的活动 run。
 **历史参考**：`docs/archive/companion-pre-reset-2026-09-23/README.md`。其中全部材料均已失效，不是实施依据。
 **现有代码基线**：独立 Tauri 伙伴窗口、Host 强制隔离的 `companion` Conversation namespace、普通对话列表，以及复用 `/chat/runs` 与现有 ReAct/工具链的对话能力。
 **本阶段明确不做**：直接实现 Research 委派；默认沿用 Direction/Concern/Workstream、Manager/Research、DelegationTrace、OrganismCore 或 SNN；在新定位确认前新增伙伴功能。

@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-23 14:40] DECISION 提出伙伴最小欲望自循环：单一认知张力作为持久状态，薄控制器复用现有 ReAct 与 ChatRunSupervisor，前端独立展示思考摘要、行动、结果和张力反馈；不用 SNN/委派/新表，待确认 conversation 独占取舍 → decisions/2026-09-23-companion-minimal-desire-loop.md
+
 [2026-09-23 14:13] DECISION 伙伴智能体回到普通对话基线并重新定位；旧 Companion、OrganismCore/SNN、Research 委派与 UI 路线统一归档，仅作历史参考 → decisions/2026-09-23-companion-design-reset.md
 
 [2026-09-22 17:48] FIX 伙伴独立窗口的 full-page 聊天根节点改为 flex 自适应，消除右侧半窗空白；前端类型与差异检查通过
