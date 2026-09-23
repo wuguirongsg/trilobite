@@ -1,17 +1,32 @@
 /**
- * 内在智能体 A/B 双列对话流（REQ-INNER-AB-UI）。
+ * 内在智能体 A/B 双列对话流（REQ-INNER-AB-UI / REQ-INNER-AB-UI2）。
  *
- * 左列 = B（内在智能体）：公开思考摘要 + 发给 A 的指令文本；
- * 右列 = A（伙伴智能体）：收到的指令 + 文本化的过程与结果。
+ * 左列 = B（内在智能体）：公开思考摘要 + 发给 A 的指令文本 + 它自己的只读工具调用；
+ * 右列 = A（伙伴智能体）：收到的指令 + 思考过程/工具卡片/最终文本。
  *
- * 与旧「单 agent 三段」视图的区别：两侧始终有可读文本，不再出现长期空白段落；
- * 信息隔离在视觉上可见——A 列只显示 B 给的指令，看不到 B 的思考过程。
+ * 界面与 Agent 对话保持一致：复用 StreamBlock 模型与 ToolCallBlock/ToolCallGroup，
+ * 工具调用可折叠、显示增删行数与状态胶囊、思考过程可折叠。
+ *
+ * 两条通道彼此独立（这是关键设计）：
+ * - A→B 通道：narrate_action 文本化叙述，B 只消费这个，看不到裸事件；
+ * - A→UI 通道：原始结构化事件（thought/token/tool_start/tool_end），UI 用它渲染。
+ * 把两者混成一条，正是旧版「只看得到工具名、看不到结果」的根因。
  *
  * 事件全部来自 companionLoopClient 的 seq 去重流，刷新可无缝重连。
  */
 
-import { useMemo, useRef, useState } from "react";
-import { Brain, Pause, Play, Send, Square, Wrench } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Brain, FolderKanban, Pause, Play, Send, Square, Wrench } from "lucide-react";
+import { api } from "../../lib/tauri";
+import type { ProjectSummary } from "../../types";
+import { ToolCallBlock } from "../agent/ToolCallBlock";
+import {
+  applyThought,
+  applyToken,
+  applyToolEnd,
+  applyToolStart,
+} from "../agent/streamBlocks";
+import type { StreamBlock, ToolCall, ToolDisplay } from "../agent/types";
 import {
   pauseInnerLoop,
   resumeInnerLoop,
@@ -28,17 +43,29 @@ interface Turn {
   bInstruction: string;
   bTerminate: string;
   bTerminateReason: string;
+  bBlocks: StreamBlock[];
   // A 侧
   aInstruction: string;
-  aTools: Array<{ name: string; status: string }>;
-  aNarrative: string;
-  aRawText: string;
+  aBlocks: StreamBlock[];
 }
 
 export interface InnerAbViewProps {
   sessionId: string;
   projectId?: string | null;
   contextScope?: Record<string, unknown>;
+}
+
+function emptyTurn(cycleNo: number): Turn {
+  return {
+    cycleNo,
+    bReflection: "",
+    bInstruction: "",
+    bTerminate: "",
+    bTerminateReason: "",
+    bBlocks: [],
+    aInstruction: "",
+    aBlocks: [],
+  };
 }
 
 export default function InnerAbView({
@@ -50,27 +77,33 @@ export default function InnerAbView({
   const [desire, setDesire] = useState<string>("");
   const [turns, setTurns] = useState<Turn[]>([]);
   const [status, setStatus] = useState<string>("idle");
+  const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [runId, setRunId] = useState<string | null>(null);
+  const [projects, setProjects] = useState<ProjectSummary[]>([]);
+  const [selectedProjectId, setSelectedProjectId] = useState<string>(projectId ?? "");
   const lastSeqRef = useRef(0);
+
+  // 轻量项目列表：只读 api.listProjects，不触碰 agentStore / 会话绑定。
+  useEffect(() => {
+    let alive = true;
+    void api
+      .listProjects()
+      .then((list) => {
+        if (alive) setProjects(list.filter((p) => p.status === "active"));
+      })
+      .catch(() => {
+        if (alive) setProjects([]);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const patchTurn = (cycleNo: number, updater: (t: Turn) => Turn) => {
     setTurns((prev) => {
       const idx = prev.findIndex((t) => t.cycleNo === cycleNo);
-      if (idx < 0) {
-        const base: Turn = {
-          cycleNo,
-          bReflection: "",
-          bInstruction: "",
-          bTerminate: "",
-          bTerminateReason: "",
-          aInstruction: "",
-          aTools: [],
-          aNarrative: "",
-          aRawText: "",
-        };
-        return [...prev, updater(base)];
-      }
+      if (idx < 0) return [...prev, updater(emptyTurn(cycleNo))];
       const next = [...prev];
       next[idx] = updater(next[idx]);
       return next;
@@ -79,6 +112,7 @@ export default function InnerAbView({
 
   const applyEvent = (evt: CompanionLoopEvent) => {
     const cycleNo = Number(evt.cycle_no ?? 0);
+    const speaker = String(evt.speaker ?? "");
     switch (evt.type) {
       case "inner_ab_loop_started":
         setGoal(String(evt.goal ?? ""));
@@ -100,22 +134,69 @@ export default function InnerAbView({
           aInstruction: String(evt.instruction ?? ""),
         }));
         break;
-      case "tool_start":
-        patchTurn(cycleNo, (t) => ({
-          ...t,
-          aTools: [...t.aTools, { name: String(evt.name ?? evt.tool ?? ""), status: "running" }],
-        }));
+      // ── 原始结构化事件：按 speaker 落到对应列，用 StreamBlock 累积 ──
+      case "thought": {
+        const text = String(evt.content ?? evt.text ?? "");
+        if (!text) break;
+        patchTurn(cycleNo, (t) =>
+          speaker === "B"
+            ? { ...t, bBlocks: applyThought(t.bBlocks, text) }
+            : { ...t, aBlocks: applyThought(t.aBlocks, text) },
+        );
         break;
-      case "tool_end":
-        patchTurn(cycleNo, (t) => {
-          const tools = [...t.aTools];
-          const last = tools[tools.length - 1];
-          if (last) tools[tools.length - 1] = { ...last, status: String(evt.status ?? "done") };
-          return { ...t, aTools: tools };
-        });
+      }
+      case "token": {
+        const text = String(evt.content ?? evt.text ?? "");
+        if (!text) break;
+        patchTurn(cycleNo, (t) =>
+          speaker === "B"
+            ? { ...t, bBlocks: applyToken(t.bBlocks, text) }
+            : { ...t, aBlocks: applyToken(t.aBlocks, text) },
+        );
         break;
+      }
+      case "tool_start": {
+        const tool: ToolCall = {
+          name: String(evt.name ?? evt.tool ?? "tool"),
+          input: (evt.input as Record<string, unknown>) ?? {},
+          status: "running",
+        };
+        patchTurn(cycleNo, (t) =>
+          speaker === "B"
+            ? { ...t, bBlocks: applyToolStart(t.bBlocks, tool) }
+            : { ...t, aBlocks: applyToolStart(t.aBlocks, tool) },
+        );
+        break;
+      }
+      case "tool_end": {
+        const display = evt.display as ToolDisplay | undefined;
+        patchTurn(cycleNo, (t) =>
+          speaker === "B"
+            ? {
+                ...t,
+                bBlocks: applyToolEnd(
+                  t.bBlocks,
+                  String(evt.name ?? evt.tool ?? "tool"),
+                  evt.output === undefined ? undefined : String(evt.output),
+                  String(evt.status ?? "done") !== "error",
+                  display,
+                ),
+              }
+            : {
+                ...t,
+                aBlocks: applyToolEnd(
+                  t.aBlocks,
+                  String(evt.name ?? evt.tool ?? "tool"),
+                  evt.output === undefined ? undefined : String(evt.output),
+                  String(evt.status ?? "done") !== "error",
+                  display,
+                ),
+              },
+        );
+        break;
+      }
       case "inner_a_result_narrated":
-        patchTurn(cycleNo, (t) => ({ ...t, aNarrative: String(evt.narrative ?? "") }));
+        // 文本化叙述仅用于 A→B 通道；UI 侧已有原始事件，这里不重复渲染。
         break;
       case "inner_b_terminated":
         patchTurn(cycleNo, (t) => ({
@@ -127,14 +208,28 @@ export default function InnerAbView({
         break;
       case "inner_ab_loop_paused":
         setStatus("paused");
+        setNotice(
+          String(evt.reason ?? "") === "auth_required"
+            ? "循环已暂停：A 需要你的授权才能继续。"
+            : "循环已暂停。",
+        );
         break;
       case "inner_ab_loop_stopped":
         setStatus("stopped");
         break;
-      case "inner_ab_loop_error":
-        setError(String(evt.reason ?? "循环失败"));
-        setStatus("failed");
+      case "inner_ab_loop_error": {
+        const reason = String(evt.reason ?? "循环失败");
+        if (reason === "project_selection_required") {
+          setNotice(
+            String(evt.hint ?? "该自循环未指定项目。请在顶部选择项目后重新启动。"),
+          );
+          setStatus("stopped");
+        } else {
+          setError(reason);
+          setStatus("failed");
+        }
         break;
+      }
       default:
         break;
     }
@@ -145,7 +240,12 @@ export default function InnerAbView({
       setError("请先填写初始目标（可以是一个大概的方向）");
       return;
     }
+    if (!selectedProjectId) {
+      setError("请先选择项目：自循环的 A/B 两条会话需要继承同一个项目作用域。");
+      return;
+    }
     setError(null);
+    setNotice(null);
     setTurns([]);
     setDesire("");
     setStatus("starting");
@@ -153,7 +253,7 @@ export default function InnerAbView({
       const { runId: rid } = await startInnerLoop({
         sessionId,
         goal: goal.trim(),
-        projectId,
+        projectId: selectedProjectId,
         contextScope,
       });
       setRunId(rid);
@@ -175,6 +275,7 @@ export default function InnerAbView({
   const resume = async () => {
     if (!runId) return;
     await resumeInnerLoop(runId);
+    setNotice(null);
     void subscribeInnerLoop(runId, lastSeqRef.current, applyEvent).catch(() => undefined);
     setStatus("running");
   };
@@ -232,19 +333,36 @@ export default function InnerAbView({
         </div>
       </div>
 
-      {/* 初始目标输入框（启动前可编辑，启动后只读） */}
-      <div className="shrink-0 border-b border-outline-variant/20 px-4 py-2.5">
-        <label className="mb-1 block text-2xs font-semibold text-on-surface-variant">
-          初始目标（给内在智能体 B；可以是模糊方向，B 会自行细化）
-        </label>
-        <div className="flex items-center gap-2">
+      {/* 初始目标 + 项目选择（启动前可编辑，启动后只读） */}
+      <div className="shrink-0 space-y-2 border-b border-outline-variant/20 px-4 py-2.5">
+        <div>
+          <label className="mb-1 block text-2xs font-semibold text-on-surface-variant">
+            初始目标（给内在智能体 B；可以是模糊方向，B 会自行细化）
+          </label>
           <input
             value={goal}
             onChange={(e) => setGoal(e.target.value)}
             readOnly={running || !!runId}
             placeholder="例如：研究一下我的代码库里有没有重复实现"
-            className="flex-1 rounded-md border border-outline-variant/40 bg-surface px-2.5 py-1.5 text-xs read-only:opacity-70"
+            className="w-full rounded-md border border-outline-variant/40 bg-surface px-2.5 py-1.5 text-xs read-only:opacity-70"
           />
+        </div>
+        <div className="flex items-center gap-2">
+          <FolderKanban size={13} className="shrink-0 text-on-surface-variant/45" />
+          <select
+            value={selectedProjectId}
+            disabled={running || !!runId}
+            onChange={(e) => setSelectedProjectId(e.target.value)}
+            aria-label="选择项目"
+            className="min-w-0 flex-1 rounded-md border border-outline-variant/40 bg-surface px-2.5 py-1.5 text-xs disabled:opacity-70"
+          >
+            <option value="">未附加项目（自循环需要选择项目）</option>
+            {projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.title}
+              </option>
+            ))}
+          </select>
           {!running && !runId ? (
             <button
               type="button"
@@ -256,12 +374,18 @@ export default function InnerAbView({
           ) : null}
         </div>
         {desire ? (
-          <p className="mt-1.5 text-2xs text-on-surface-variant">
+          <p className="text-2xs text-on-surface-variant">
             <Brain size={11} className="mr-1 inline text-primary" />
             B 当前欲望：{desire}
           </p>
         ) : null}
       </div>
+
+      {notice ? (
+        <div className="shrink-0 border-b border-tertiary/25 bg-tertiary/10 px-4 py-2 text-xs text-tertiary">
+          {notice}
+        </div>
+      ) : null}
 
       {error ? (
         <div className="shrink-0 border-b border-error/20 bg-error/10 px-4 py-2 text-xs text-error">
@@ -271,7 +395,6 @@ export default function InnerAbView({
 
       {/* 双列对话流 */}
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
-        {/* 表头 */}
         <div className="mb-2 grid grid-cols-2 gap-3 text-2xs font-semibold text-on-surface-variant">
           <div className="flex items-center gap-1">
             <Brain size={12} className="text-primary" /> B 内在智能体（思考 / 指令）
@@ -283,7 +406,7 @@ export default function InnerAbView({
 
         {activeTurns.length === 0 ? (
           <div className="rounded-lg border border-dashed border-outline-variant/40 p-4 text-center text-xs text-on-surface-variant">
-            尚未开始。填写初始目标后点击「启动」。
+            尚未开始。填写初始目标、选择项目后点击「启动」。
           </div>
         ) : null}
 
@@ -299,8 +422,11 @@ export default function InnerAbView({
                   </span>
                 ) : null}
               </div>
-              <p className="text-xs text-on-surface">
-                {turn.bReflection || "（B 思考中…）"}
+              {turn.bBlocks.length ? (
+                <BlockStream blocks={turn.bBlocks} />
+              ) : null}
+              <p className="mt-1 text-xs text-on-surface">
+                {turn.bReflection || (turn.bBlocks.length ? "" : "（B 思考中…）")}
               </p>
               {turn.bInstruction ? (
                 <div className="mt-2 rounded border border-primary/20 bg-surface px-2 py-1.5">
@@ -324,26 +450,66 @@ export default function InnerAbView({
                   <p className="text-xs text-on-surface">{turn.aInstruction}</p>
                 </div>
               ) : null}
-              {turn.aTools.length ? (
-                <ul className="mb-1.5 space-y-1">
-                  {turn.aTools.map((tool, i) => (
-                    <li
-                      key={`${tool.name}-${i}`}
-                      className="rounded border border-outline-variant/25 bg-surface px-2 py-0.5 text-2xs"
-                    >
-                      <span className="font-mono text-on-surface">{tool.name}</span>
-                      <span className="ml-2 text-on-surface-variant">{tool.status}</span>
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-              <p className="whitespace-pre-wrap text-xs text-on-surface">
-                {turn.aNarrative || (turn.aInstruction ? "（A 执行中…）" : "（等待 B 下发指令）")}
-              </p>
+              {turn.aBlocks.length ? (
+                <BlockStream blocks={turn.aBlocks} />
+              ) : (
+                <p className="text-xs text-on-surface-variant">
+                  {turn.aInstruction ? "（A 执行中…）" : "（等待 B 下发指令）"}
+                </p>
+              )}
             </div>
           </div>
         ))}
       </div>
+    </div>
+  );
+}
+
+/** 用与 Agent 对话一致的组件渲染原始事件流：工具卡片 + 折叠思考 + 文本。 */
+function BlockStream({ blocks }: { blocks: StreamBlock[] }) {
+  const [openThoughts, setOpenThoughts] = useState<Record<number, boolean>>({});
+  return (
+    <div className="space-y-1.5">
+      {blocks.map((block, index) => {
+        if (block.type === "tool") {
+          return <ToolCallBlock key={`tool-${index}`} tc={block.tool} />;
+        }
+        if (block.type === "thought") {
+          const open = openThoughts[index] ?? false;
+          return (
+            <div
+              key={`thought-${index}`}
+              className="rounded-lg border border-outline-variant/30 bg-surface text-xs"
+            >
+              <button
+                type="button"
+                onClick={() => setOpenThoughts((s) => ({ ...s, [index]: !open }))}
+                className="flex w-full items-center gap-1.5 px-2 py-1.5 text-left text-2xs text-on-surface-variant hover:bg-surface-container"
+              >
+                <Brain size={11} className="text-primary" />
+                <span>思考过程</span>
+                <span className="ml-auto text-on-surface-variant/40">{open ? "收起" : "展开"}</span>
+              </button>
+              {open ? (
+                <div className="border-t border-outline-variant/20 px-2 py-1.5 text-[11px] leading-relaxed whitespace-pre-wrap text-on-surface/80">
+                  {block.text}
+                </div>
+              ) : null}
+            </div>
+          );
+        }
+        if (block.type === "text") {
+          return (
+            <p
+              key={`text-${index}`}
+              className="whitespace-pre-wrap text-xs text-on-surface"
+            >
+              {block.text}
+            </p>
+          );
+        }
+        return null;
+      })}
     </div>
   );
 }

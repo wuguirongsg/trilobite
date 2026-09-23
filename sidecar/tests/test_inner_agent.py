@@ -281,3 +281,110 @@ def test_instruction_out_schema_matches_b_step_contract():
     assert decision.desire_statement == "弄清 AB 循环是否稳定"
     assert decision.success_signal == "出现连续两轮可复现的进展"
     assert decision.next_instruction == "去读 inner_agent.py 的循环实现"
+
+
+
+def test_a_stream_exposes_thought_and_token():
+    """REQ-INNER-AB-UI2：A 的 thought/token 必须原样透传给 UI（带 speaker: A）。"""
+    events: list[dict] = []
+
+    async def main():
+        async def runner(req):
+            yield {"type": "thought", "content": "我先读文件"}
+            yield {"type": "tool_start", "name": "read_file", "input": {"path": "a"}}
+            yield {"type": "tool_end", "name": "read_file", "status": "done", "output": "ok"}
+            yield {"type": "token", "content": "结果是 X"}
+
+        ctrl = InnerAgentController(
+            runner=runner,
+            emit=lambda rid, ev: events.append(ev) or len(events),
+            llm_factory=lambda: object(),
+        )
+        req = ChatRequest(messages=[ChatMessage(role="user", content="去读 a")],
+                          session_id="c3:a", project_id="p1")
+        handle = InnerLoopHandle(conversation_id="c3", run_id="r3",
+                                 b_session_id="c3:b", a_session_id="c3:a")
+        await ctrl.run_a(
+            ctrl._build_a_request(req, handle, "去读 a", 1),
+            run_id="r3", cycle_no=1,
+        )
+
+    asyncio.run(main())
+    kinds = [e["type"] for e in events]
+    assert "thought" in kinds, "A 的思考过程应透传给 UI"
+    assert "token" in kinds, "A 的文本产出应透传给 UI"
+    assert all(e.get("speaker") == "A" for e in events)
+    thought = [e for e in events if e["type"] == "thought"][0]
+    assert thought["content"] == "我先读文件"
+
+
+def test_project_selection_required_gives_hint_not_generic_failure():
+    """REQ-INNER-AB-MID：无项目时给出明确提示，而非泛化失败。"""
+    events: list[dict] = []
+
+    class _Result:
+        def __init__(self, v):
+            self.value = v
+
+    async def fake_structured(llm, schema, messages):
+        return _Result(SimpleNamespace(
+            reflection="", desire_statement="D", success_signal="s",
+            next_instruction="去读项目", terminate="", terminate_reason="",
+        ))
+
+    async def main():
+        async def runner(req):
+            yield {"type": "project_selection_required"}
+
+        ctrl = InnerAgentController(
+            runner=runner,
+            emit=lambda rid, ev: events.append(ev) or len(events),
+            structured=fake_structured,
+            llm_factory=lambda: object(),
+        )
+        req = ChatRequest(messages=[ChatMessage(role="user", content="方向")],
+                          session_id="c4")
+        handle = InnerLoopHandle(conversation_id="c4", run_id="r4",
+                                 b_session_id="c4:b", a_session_id="c4:a")
+        await ctrl.run_loop(req, handle)
+
+    asyncio.run(main())
+    errs = [e for e in events if e["type"] == "inner_ab_loop_error"]
+    assert errs, "应发出错误事件"
+    assert errs[0]["reason"] == "project_selection_required"
+    assert "项目" in errs[0].get("hint", ""), "应给出『请选择项目』的明确提示"
+
+
+def test_auth_required_pauses_loop():
+    """REQ-INNER-AB-MID：A 需要授权时循环暂停（而非失败）。"""
+    events: list[dict] = []
+
+    class _Result:
+        def __init__(self, v):
+            self.value = v
+
+    async def fake_structured(llm, schema, messages):
+        return _Result(SimpleNamespace(
+            reflection="", desire_statement="D", success_signal="s",
+            next_instruction="执行", terminate="", terminate_reason="",
+        ))
+
+    async def main():
+        async def runner(req):
+            yield {"type": "auth_required", "name": "shell_exec_global"}
+
+        ctrl = InnerAgentController(
+            runner=runner,
+            emit=lambda rid, ev: events.append(ev) or len(events),
+            structured=fake_structured,
+            llm_factory=lambda: object(),
+        )
+        req = ChatRequest(messages=[ChatMessage(role="user", content="方向")],
+                          session_id="c5")
+        handle = InnerLoopHandle(conversation_id="c5", run_id="r5",
+                                 b_session_id="c5:b", a_session_id="c5:a")
+        await ctrl.run_loop(req, handle)
+
+    asyncio.run(main())
+    paused = [e for e in events if e["type"] == "inner_ab_loop_paused"]
+    assert paused and paused[0]["reason"] == "auth_required"

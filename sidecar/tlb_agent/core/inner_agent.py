@@ -294,6 +294,13 @@ class InnerAgentController:
             etype = event.get("type")
             if etype == "token":
                 text_parts.append(str(event.get("content") or event.get("text") or ""))
+                # 原样透传给 UI（带 speaker: A），让界面能用工具卡片/思考折叠还原过程。
+                self._emit(run_id, {"type": "token", "cycle_no": cycle_no,
+                                    "speaker": "A", **event})
+            elif etype == "thought":
+                # 思考过程同样透传：UI 折叠展示；A→B 通道不消费它（B 只看 narrative）。
+                self._emit(run_id, {"type": "thought", "cycle_no": cycle_no,
+                                    "speaker": "A", **event})
             elif etype == "tool_start":
                 tool_trace.append({
                     "name": event.get("name") or event.get("tool") or "",
@@ -397,7 +404,13 @@ class InnerAgentController:
                     self._emit(run_id, {"type": LOOP_PAUSED, "cycle_no": cycle_no,
                                         "reason": "auth_required"})
                     return
-                if signal in ("project_selection_required", "error"):
+                if signal == "project_selection_required":
+                    # 无项目可继承：不是错误，而是需要用户显式选择项目后重试。
+                    self._emit(run_id, {"type": LOOP_ERROR, "cycle_no": cycle_no,
+                                        "reason": "project_selection_required",
+                                        "hint": "该自循环未指定项目。请在顶部选择项目后重新启动。"})
+                    return
+                if signal == "error":
                     self._emit(run_id, {"type": LOOP_ERROR, "cycle_no": cycle_no,
                                         "reason": signal})
                     return
