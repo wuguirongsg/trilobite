@@ -88,18 +88,27 @@ export default function InnerAbView({
   const [selectedProjectId, setSelectedProjectId] = useState<string>(projectId ?? "");
   const lastSeqRef = useRef(0);
 
-  // 同时读取项目列表与 Host 权威会话绑定；切换伙伴对话时不能沿用旧选择。
+  // 项目目录与会话绑定是两条独立读取链：临时/尚未持久化的伙伴会话读取绑定
+  // 会返回 "companion conversation not found"，但不能因此抹掉已成功加载的项目。
   useEffect(() => {
     let alive = true;
-    void Promise.all([api.listProjects(), getConversationProjectScope(sessionId)])
-      .then(([list, scope]) => {
+    void api
+      .listProjects()
+      .then((list) => {
         if (!alive) return;
         setProjects(list.filter((p) => p.status === "active"));
-        setSelectedProjectId(projectId ?? scope.binding?.projectId ?? "");
       })
       .catch(() => {
         if (!alive) return;
         setProjects([]);
+      });
+    void getConversationProjectScope(sessionId)
+      .then((scope) => {
+        if (!alive) return;
+        setSelectedProjectId(projectId ?? scope.binding?.projectId ?? "");
+      })
+      .catch(() => {
+        if (!alive) return;
         setSelectedProjectId(projectId ?? "");
       });
     return () => {
