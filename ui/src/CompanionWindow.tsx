@@ -22,7 +22,7 @@ export default function CompanionWindow() {
   const selectedConversationId = useAgentStore((s) => s.selectedConversationId);
   // 自驱循环需要一个稳定的会话标识；无选中会话时用窗口级固定 id 兜底。
   const loopSessionId = useMemo(
-    () => selectedConversationId || "companion-inner-loop",
+    () => selectedConversationId || "companion:inner-loop",
     [selectedConversationId],
   );
   useEffect(() => {

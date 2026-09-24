@@ -19,6 +19,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Brain, FolderKanban, Pause, Play, Send, Square, Wrench } from "lucide-react";
 import { api } from "../../lib/tauri";
 import type { ProjectSummary } from "../../types";
+import {
+  bindConversationProject,
+  getConversationProjectScope,
+} from "../agent/convStorage";
 import { ToolCallBlock } from "../agent/ToolCallBlock";
 import {
   applyThought,
@@ -84,21 +88,24 @@ export default function InnerAbView({
   const [selectedProjectId, setSelectedProjectId] = useState<string>(projectId ?? "");
   const lastSeqRef = useRef(0);
 
-  // 轻量项目列表：只读 api.listProjects，不触碰 agentStore / 会话绑定。
+  // 同时读取项目列表与 Host 权威会话绑定；切换伙伴对话时不能沿用旧选择。
   useEffect(() => {
     let alive = true;
-    void api
-      .listProjects()
-      .then((list) => {
-        if (alive) setProjects(list.filter((p) => p.status === "active"));
+    void Promise.all([api.listProjects(), getConversationProjectScope(sessionId)])
+      .then(([list, scope]) => {
+        if (!alive) return;
+        setProjects(list.filter((p) => p.status === "active"));
+        setSelectedProjectId(projectId ?? scope.binding?.projectId ?? "");
       })
       .catch(() => {
-        if (alive) setProjects([]);
+        if (!alive) return;
+        setProjects([]);
+        setSelectedProjectId(projectId ?? "");
       });
     return () => {
       alive = false;
     };
-  }, []);
+  }, [projectId, sessionId]);
 
   const patchTurn = (cycleNo: number, updater: (t: Turn) => Turn) => {
     setTurns((prev) => {
@@ -205,6 +212,7 @@ export default function InnerAbView({
           bTerminateReason: String(evt.reason ?? ""),
         }));
         setStatus("terminated");
+        setRunId(null);
         break;
       case "inner_ab_loop_paused":
         setStatus("paused");
@@ -216,6 +224,7 @@ export default function InnerAbView({
         break;
       case "inner_ab_loop_stopped":
         setStatus("stopped");
+        setRunId(null);
         break;
       case "inner_ab_loop_error": {
         const reason = String(evt.reason ?? "循环失败");
@@ -224,9 +233,11 @@ export default function InnerAbView({
             String(evt.hint ?? "该自循环未指定项目。请在顶部选择项目后重新启动。"),
           );
           setStatus("stopped");
+          setRunId(null);
         } else {
           setError(reason);
           setStatus("failed");
+          setRunId(null);
         }
         break;
       }
@@ -248,8 +259,13 @@ export default function InnerAbView({
     setNotice(null);
     setTurns([]);
     setDesire("");
+    setRunId(null);
+    lastSeqRef.current = 0;
     setStatus("starting");
     try {
+      // 选择项目必须落到 Host 的 conversation binding；sidecar 不会把请求中的
+      // projectId 当成权限凭据。A 之后沿用此 session 执行 ReAct/工具链。
+      await bindConversationProject(sessionId, selectedProjectId);
       const { runId: rid } = await startInnerLoop({
         sessionId,
         goal: goal.trim(),
@@ -286,6 +302,7 @@ export default function InnerAbView({
   };
 
   const running = status === "running" || status === "starting";
+  const controlsLocked = running || status === "paused" || status === "pausing";
   const activeTurns = useMemo(() => turns, [turns]);
 
   return (
@@ -342,7 +359,7 @@ export default function InnerAbView({
           <input
             value={goal}
             onChange={(e) => setGoal(e.target.value)}
-            readOnly={running || !!runId}
+            readOnly={controlsLocked}
             placeholder="例如：研究一下我的代码库里有没有重复实现"
             className="w-full rounded-md border border-outline-variant/40 bg-surface px-2.5 py-1.5 text-xs read-only:opacity-70"
           />
@@ -351,7 +368,7 @@ export default function InnerAbView({
           <FolderKanban size={13} className="shrink-0 text-on-surface-variant/45" />
           <select
             value={selectedProjectId}
-            disabled={running || !!runId}
+            disabled={controlsLocked}
             onChange={(e) => setSelectedProjectId(e.target.value)}
             aria-label="选择项目"
             className="min-w-0 flex-1 rounded-md border border-outline-variant/40 bg-surface px-2.5 py-1.5 text-xs disabled:opacity-70"
@@ -363,7 +380,7 @@ export default function InnerAbView({
               </option>
             ))}
           </select>
-          {!running && !runId ? (
+          {!controlsLocked ? (
             <button
               type="button"
               onClick={() => void start()}

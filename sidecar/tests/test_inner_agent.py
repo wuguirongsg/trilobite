@@ -188,17 +188,26 @@ def test_pause_at_boundary():
 
         ctrl = InnerAgentController(
             runner=runner, emit=lambda rid, ev: events.append(ev) or 0,
-            structured=fake_structured, llm_factory=lambda: object(),
+            structured=fake_structured, llm_factory=lambda: object(), max_cycles=1,
         )
         req = ChatRequest(messages=[ChatMessage(role="user", content="g")],
                           session_id="c3")
         handle = InnerLoopHandle(conversation_id="c3", run_id="r3",
                                  b_session_id="c3:b", a_session_id="c3:a")
         handle.pause_requested = True  # 一开始就暂停
-        await ctrl.run_loop(req, handle)
+        task = asyncio.create_task(ctrl.run_loop(req, handle))
+        for _ in range(50):
+            if any(e["type"] == "inner_ab_loop_paused" for e in events):
+                break
+            await asyncio.sleep(0.01)
+        assert not task.done(), "暂停不应终止并销毁循环"
+        handle.pause_requested = False
+        await task
+        return handle
 
-    asyncio.run(main())
+    handle = asyncio.run(main())
     assert any(e["type"] == "inner_ab_loop_paused" for e in events)
+    assert handle.cycles_completed == 1
 
 
 
@@ -287,9 +296,11 @@ def test_instruction_out_schema_matches_b_step_contract():
 def test_a_stream_exposes_thought_and_token():
     """REQ-INNER-AB-UI2：A 的 thought/token 必须原样透传给 UI（带 speaker: A）。"""
     events: list[dict] = []
+    runner_sessions: list[str] = []
 
     async def main():
         async def runner(req):
+            runner_sessions.append(req.session_id)
             yield {"type": "thought", "content": "我先读文件"}
             yield {"type": "tool_start", "name": "read_file", "input": {"path": "a"}}
             yield {"type": "tool_end", "name": "read_file", "status": "done", "output": "ok"}
@@ -316,6 +327,52 @@ def test_a_stream_exposes_thought_and_token():
     assert all(e.get("speaker") == "A" for e in events)
     thought = [e for e in events if e["type"] == "thought"][0]
     assert thought["content"] == "我先读文件"
+    assert runner_sessions == ["c3"], "A 必须继承父会话的 Host 项目绑定"
+
+
+def test_inner_loop_start_uses_bound_parent_session(monkeypatch):
+    """回归：外层活动槽、registry 与 A 的授权作用域必须锚定同一父会话。"""
+    from tlb_agent import server
+    from tlb_agent.core.inner_agent import inner_loop_registry
+    from tlb_agent.server import InnerLoopStartRequest
+    from tlb_agent.tools import project_tools
+
+    parent = "companion:test-inner-parent"
+    captured: dict[str, ChatRequest] = {}
+
+    class _Supervisor:
+        async def start(self, req, **kwargs):
+            captured["req"] = req
+            return SimpleNamespace(
+                kind="started",
+                run=SimpleNamespace(run_id="ledger-run"),
+            )
+
+    monkeypatch.setattr(
+        project_tools,
+        "resolve_scope_for_session",
+        lambda session_id: SimpleNamespace(
+            binding=SimpleNamespace(project_id="project-1")
+        ),
+    )
+    monkeypatch.setattr(server, "get_chat_supervisor", lambda: _Supervisor())
+    inner_loop_registry.drop(parent)
+    inner_loop_registry.drop(f"{parent}:b")
+    try:
+        result = asyncio.run(server.inner_loop_start(InnerLoopStartRequest(
+            sessionId=parent,
+            goal="继续优化",
+            projectId="project-1",
+        )))
+        req = captured["req"]
+        assert req.session_id == parent
+        assert req.project_id == "project-1"
+        assert inner_loop_registry.get(parent) is not None
+        assert inner_loop_registry.get(f"{parent}:b") is None
+        assert result["run_id"] == "ledger-run"
+    finally:
+        inner_loop_registry.drop(parent)
+        inner_loop_registry.drop(f"{parent}:b")
 
 
 def test_project_selection_required_gives_hint_not_generic_failure():

@@ -792,19 +792,30 @@ async def _inner_loop_runner(req: ChatRequest):
 async def inner_loop_start(body: InnerLoopStartRequest) -> dict:
     """启动 A/B 双智能体循环：B 先收到用户方向，细化欲望后驱动 A 执行。"""
     from tlb_agent.core.inner_agent import inner_loop_registry
+    from tlb_agent.tools.project_tools import resolve_scope_for_session
 
     if inner_loop_registry.get(body.session_id) is not None:
         raise HTTPException(status_code=409, detail="inner_loop_already_running")
     goal = (body.goal or "").strip()
     if not goal:
         raise HTTPException(status_code=400, detail="goal_required")
+    # project_id 只是客户端展示值，不能作为工具权限来源。启动前要求当前伙伴
+    # 会话已由 Host 权威绑定，并拒绝 UI 选择值与真实绑定不一致的请求。
+    authoritative_scope = resolve_scope_for_session(body.session_id)
+    binding = authoritative_scope.binding
+    if binding is None:
+        raise HTTPException(status_code=409, detail="project_binding_required")
+    if body.project_id and body.project_id != binding.project_id:
+        raise HTTPException(status_code=409, detail="project_scope_mismatch")
     # 用户方向作为 B 的第一条 user 消息；B run 使用只读工具白名单（物理只读）。
     from tlb_agent.core.inner_agent import READ_ONLY_TOOL_NAMES
 
     req = ChatRequest(
         messages=[ChatMessage(role="user", content=goal)],
-        session_id=f"{body.session_id}:b",
-        project_id=body.project_id,
+        # 外层 run 必须占用原 conversation 的唯一活动槽。这样 runner 能取回
+        # 已注册 handle，普通伙伴对话也不会与自循环并发写同一作用域。
+        session_id=body.session_id,
+        project_id=binding.project_id,
         context_scope=body.context_scope,
         origin="inner_b",
         tool_allowlist=sorted(READ_ONLY_TOOL_NAMES),

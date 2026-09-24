@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-24 11:51] FIX 修复伙伴 A/B 自循环项目作用域与会话身份串线：所选项目先持久绑定到父伙伴会话，外层活动槽/registry/A 执行统一锚定父会话；暂停保留 handle 可继续，终态后解锁重试。Sidecar 12、前端 218 测试、TypeScript 与生产构建通过
+
 [2026-09-23 14:40] DECISION 提出伙伴最小欲望自循环：单一认知张力作为持久状态，薄控制器复用现有 ReAct 与 ChatRunSupervisor，前端独立展示思考摘要、行动、结果和张力反馈；不用 SNN/委派/新表，待确认 conversation 独占取舍 → decisions/2026-09-23-companion-minimal-desire-loop.md
 
 [2026-09-23 14:13] DECISION 伙伴智能体回到普通对话基线并重新定位；旧 Companion、OrganismCore/SNN、Research 委派与 UI 路线统一归档，仅作历史参考 → decisions/2026-09-23-companion-design-reset.md

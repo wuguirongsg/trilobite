@@ -271,10 +271,15 @@ class InnerAgentController:
     def _build_a_request(
         self, req: ChatRequest, handle: InnerLoopHandle, instruction: str, cycle_no: int
     ) -> ChatRequest:
-        """构造给 A 的单段文本指令。A 看不到 B 的推理与只读过程。"""
+        """构造给 A 的单段文本指令。A 看不到 B 的推理与只读过程。
+
+        A 必须沿用用户当前伙伴会话的 session id。项目工具把 Host 中持久化的
+        conversation binding 作为唯一权限来源；派生 ``:a`` session 没有该绑定，
+        即使请求里带了 project_id 也会被正确地视为未授权。
+        """
         return ChatRequest(
             messages=[ChatMessage(role="user", content=instruction)],
-            session_id=handle.a_session_id,
+            session_id=handle.conversation_id,
             run_id=str(uuid.uuid4()),
             turn_id=f"inner-a:{handle.desire_id}:{cycle_no}",
             project_id=req.project_id,
@@ -355,7 +360,14 @@ class InnerAgentController:
                 if handle.pause_requested:
                     self._emit(run_id, {"type": LOOP_PAUSED,
                                         "cycle_no": handle.cycles_completed})
-                    return
+                    # 暂停保持同一个 supervisor run 和 registry handle 存活；
+                    # resume 端点清掉标志后，循环从下一轮边界继续。
+                    while handle.pause_requested and not handle.stop_requested:
+                        await asyncio.sleep(0.1)
+                    if handle.stop_requested:
+                        self._emit(run_id, {"type": LOOP_STOPPED,
+                                            "cycle_no": handle.cycles_completed})
+                        return
 
                 cycle_no = handle.cycles_completed + 1
 
