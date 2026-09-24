@@ -182,6 +182,16 @@ def narrate_action(text: str, tool_trace: list[dict]) -> str:
     return "\n".join(lines)
 
 
+# A 的执行软约束：优先只读命令，避免触发授权而中断循环。
+# 物理隔离之外的双保险——真正卡点已由 shell_policy 的 fd 重定向修复解决。
+A_EXECUTION_GUIDE = (
+    "【执行偏好】你正在为内在智能体执行单步指令。请尽量使用**免授权的只读工具**"
+    "（read_file / list_dir / search_files 等）与**只读 shell 命令**（cat/ls/grep/git log 等）。"
+    "不要主动写文件、改代码或执行有副作用的命令——需要落盘时，先只汇报你打算做什么。"
+    "这样可避免触发用户授权确认而中断自动循环。"
+)
+
+
 class InnerAgentController:
     """A/B 双智能体循环协调器（薄编排层）。
 
@@ -284,6 +294,7 @@ class InnerAgentController:
             turn_id=f"inner-a:{handle.desire_id}:{cycle_no}",
             project_id=req.project_id,
             context_scope=req.context_scope,
+            plugin_prompts=[A_EXECUTION_GUIDE],
             origin="inner_a",
         )
 

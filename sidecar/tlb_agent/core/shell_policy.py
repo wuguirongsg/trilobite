@@ -40,11 +40,21 @@ _GIT_READONLY_SUBCOMMANDS = frozenset({
 })
 
 # 写意图标记：命中即不享受只读免授权。
+# 注意：裸 ">" 会误伤 fd 重定向（2>&1 / &> / 2>/dev/null），故不放入标记，
+# 改为由 _has_write_intent 先剔除「纯 fd 复制/丢弃」再检测重定向到文件。
 _WRITE_MARKERS = (
-    ">", ">>", "tee ", " -o ", "--output", " -i ", "sed -i",
+    "tee ", " -o ", "--output", " -i ", "sed -i",
     "rm ", "mv ", "cp ", "touch ", "mkdir ", "rmdir ", "chmod ",
     "chown ", "truncate ", "dd ", "ln ", "sudo", "install ",
 )
+
+# 无害的 fd 重定向：从命令中剔除后再看是否残留输出重定向。
+# 覆盖：2>&1、1>&2、N>&-、2>/dev/null、&>/dev/null、2>>/dev/null 等。
+_FD_REDIRECT_RE = re.compile(
+    r"(?:\d*&?>>?|&>>?)\s*(?:&\s*\d+|&\s*-|/dev/null)"
+)
+# 残留的「输出重定向到文件」标记。
+_OUTPUT_REDIRECT_RE = re.compile(r">>?")
 
 _WRITE_COMMAND_PREFIXES = frozenset({
     "rm", "mv", "cp", "touch", "mkdir", "rmdir", "chmod", "chown",
@@ -70,7 +80,10 @@ def _has_write_intent(command: str) -> bool:
     for marker in _WRITE_MARKERS:
         if marker in lowered:
             return True
-    return False
+    # 先剔除无害的 fd 复制/丢弃（2>&1、&>/dev/null 等），
+    # 再看是否残留「输出重定向到文件」（> file / >> file / >&file）。
+    stripped = _FD_REDIRECT_RE.sub(" ", lowered)
+    return _OUTPUT_REDIRECT_RE.search(stripped) is not None
 
 
 def _is_readonly_git(command: str) -> bool:
