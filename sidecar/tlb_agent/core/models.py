@@ -73,9 +73,10 @@ class ChatRequest(BaseModel):
     chapter_id: str | None = None
     context_scope: dict = Field(default_factory=dict)
     # 运行来源：user=用户回合；companion_loop=伙伴自循环内部轮次；
-    # inner_b=内在智能体 B 的决策轮次；inner_a=内在智能体派给伙伴 A 的执行轮次。
+    # inner_b=内在智能体 B 的决策轮次；inner_b_recon=B 的只读取证轮次；
+    # inner_a=内在智能体派给伙伴 A 的执行轮次。
     # 非 user 来源的内部指令不进入用户对话历史，且由控制器过滤内部 done。
-    origin: Literal["user", "companion_loop", "inner_b", "inner_a"] = "user"
+    origin: Literal["user", "companion_loop", "inner_b", "inner_b_recon", "inner_a"] = "user"
     # 工具白名单（按工具名过滤）。None 表示不限制；内在智能体 B 用它实现物理只读。
     tool_allowlist: list[str] | None = None
 

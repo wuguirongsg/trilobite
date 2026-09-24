@@ -24,8 +24,12 @@ from tlb_agent.core.inner_agent import (
 from tlb_agent.core.models import ChatMessage, ChatRequest
 
 
-def _make_controller(script, runner, events):
-    """构造控制器：structured 按 script 顺序返回决策；emit 收集事件。"""
+def _make_controller(script, runner, events, *, recon_enabled=False):
+    """构造控制器：structured 按 script 顺序返回决策；emit 收集事件。
+
+    默认关闭只读取证，让既有用例（只关注 A/B 交替与决策）不受 runner 调用顺序影响；
+    取证相关用例显式传 recon_enabled=True。
+    """
 
     class _Result:
         def __init__(self, value):
@@ -43,6 +47,7 @@ def _make_controller(script, runner, events):
         emit=lambda rid, ev: events.append(ev) or len(events),
         structured=fake_structured,
         llm_factory=lambda: object(),
+        recon_enabled=recon_enabled,
     )
     return ctrl
 
@@ -63,7 +68,7 @@ async def _fake_runner_factory(texts):
 
 def test_read_only_toolset_excludes_writes():
     forbidden = {
-        "write_file", "edit_file", "shell_exec", "shell_exec_global",
+        "write_file", "edit_file", "shell_exec_global",
         "curl_fetch", "wget_download", "playwright_interact",
         "capture_screen", "inspect_screen", "capture_camera", "inspect_camera",
         "start_python_job", "kill_job",
@@ -71,6 +76,12 @@ def test_read_only_toolset_excludes_writes():
     assert not (READ_ONLY_TOOL_NAMES & forbidden), "B 的只读工具集混入了写工具"
     # 方案 Y：允许沙箱计算
     assert "python_repl" in READ_ONLY_TOOL_NAMES
+    # REQ-INNER-B-TOOLNAMES：shell_exec 属只读命令策略通道，纳入 B 白名单；
+    # 但真正的写通道 shell_exec_global 必须仍被排除（见上方 forbidden）。
+    assert "shell_exec" in READ_ONLY_TOOL_NAMES
+    assert "shell_exec_global" not in READ_ONLY_TOOL_NAMES
+    # 工作区/需求池只读侦察工具
+    assert {"get_project_workspace_summary", "get_project_map", "search_project_items"} <= READ_ONLY_TOOL_NAMES
 
 
 def test_narrate_action_never_blank():
@@ -98,7 +109,8 @@ def test_ab_loop_two_cycles_and_terminate():
                             next_instruction="", terminate="goal_reached",
                             terminate_reason="证据充分"),
         ]
-        ctrl = _make_controller(script, runner, events)
+        # 关闭取证：本用例聚焦 A/B 交替与终止，取证由独立用例覆盖。
+        ctrl = _make_controller(script, runner, events, recon_enabled=False)
         req = ChatRequest(
             messages=[ChatMessage(role="user", content="大概研究一下 X")],
             session_id="conv1",
@@ -158,6 +170,7 @@ def test_b_references_prior_result():
             emit=lambda rid, ev: 0,
             structured=fake_structured,
             llm_factory=lambda: object(),
+            recon_enabled=False,
         )
         req = ChatRequest(messages=[ChatMessage(role="user", content="方向")],
                           session_id="c2")
@@ -189,6 +202,7 @@ def test_pause_at_boundary():
         ctrl = InnerAgentController(
             runner=runner, emit=lambda rid, ev: events.append(ev) or 0,
             structured=fake_structured, llm_factory=lambda: object(), max_cycles=1,
+            recon_enabled=False,
         )
         req = ChatRequest(messages=[ChatMessage(role="user", content="g")],
                           session_id="c3")
@@ -241,8 +255,153 @@ def test_b_request_carries_readonly_allowlist():
     )
     assert req.tool_allowlist is not None
     assert "write_file" not in req.tool_allowlist
-    assert "shell_exec" not in req.tool_allowlist
+    # REQ-INNER-B-TOOLNAMES：shell_exec 已纳入（只读命令策略），写通道仍被排除。
+    assert "shell_exec" in req.tool_allowlist
+    assert "shell_exec_global" not in req.tool_allowlist
     assert "python_repl" in req.tool_allowlist  # 方案 Y
+
+
+def test_b_recon_runs_readonly_react_before_decision():
+    """REQ-INNER-B-REACT：B 必须在决策前自己用只读工具取证一轮。
+
+    回归背景：B 的 tool_allowlist 曾挂在外层 run 上、从不进入 _build_tools，
+    导致 B 全库 0 次工具调用，只会盲发指令。本用例锁定新通路：
+    1) run_loop 每轮在 b_step 之前先跑一次 b_recon；
+    2) b_recon 的请求带只读白名单与 inner_b_recon origin；
+    3) B 的 tool_start/tool_end/thought/token 事件带 speaker='B' 入账。
+    """
+    events: list[dict] = []
+    seen: list[ChatRequest] = []
+
+    class _Result:
+        def __init__(self, v):
+            self.value = v
+
+    async def main():
+        async def fake_structured(llm, schema, messages):
+            # 第一轮给出指令，第二轮终止，避免循环拖长。
+            if not any(e["type"] == "inner_a_result_narrated" for e in events):
+                v = SimpleNamespace(reflection="", desire_statement="D", success_signal="s",
+                                    next_instruction="去改代码", terminate="",
+                                    terminate_reason="")
+            else:
+                v = SimpleNamespace(reflection="", desire_statement="", success_signal="",
+                                    next_instruction="", terminate="goal_reached",
+                                    terminate_reason="done")
+            return _Result(v)
+
+        async def runner(req):
+            seen.append(req)
+            if req.origin == "inner_b_recon":
+                # B 的取证轮：真实产生工具调用与观察
+                yield {"type": "thought", "content": "先列目录"}
+                yield {"type": "tool_start", "name": "list_dir", "input": {"path": "."}}
+                yield {"type": "tool_end", "name": "list_dir", "status": "done",
+                       "output": "sidecar/ docs/"}
+                yield {"type": "token", "content": "观察到仓库根含 sidecar/ 与 docs/"}
+            else:
+                yield {"type": "tool_start", "name": "edit_file", "input": {"path": "a"}}
+                yield {"type": "tool_end", "name": "edit_file", "status": "done", "output": "ok"}
+                yield {"type": "token", "content": "已完成修改"}
+
+        ctrl = InnerAgentController(
+            runner=runner,
+            emit=lambda rid, ev: events.append(ev) or len(events),
+            structured=fake_structured,
+            llm_factory=lambda: object(),
+            recon_enabled=True,
+            max_cycles=2,
+        )
+        req = ChatRequest(messages=[ChatMessage(role="user", content="优化项目")],
+                          session_id="conv-recon", project_id="p1")
+        handle = InnerLoopHandle(conversation_id="conv-recon", run_id="run-recon",
+                                 b_session_id="conv-recon:b", a_session_id="conv-recon:a")
+        await ctrl.run_loop(req, handle)
+
+    asyncio.run(main())
+
+    recon_reqs = [r for r in seen if r.origin == "inner_b_recon"]
+    assert recon_reqs, "B 必须在决策前发起只读取证请求"
+    b_req = recon_reqs[0]
+    assert b_req.tool_allowlist is not None, "B 的取证请求必须携带只读工具白名单"
+    assert "write_file" not in b_req.tool_allowlist
+    assert "shell_exec" in b_req.tool_allowlist
+    assert b_req.session_id == "conv-recon", "取证必须复用父会话以继承项目绑定"
+
+    # B 侧工具事件必须带 speaker='B'（UI 左侧 B 列据此渲染工具卡片）
+    b_tools = [e for e in events if e.get("speaker") == "B" and e["type"] == "tool_start"]
+    assert b_tools and b_tools[0]["name"] == "list_dir"
+    # A 侧事件仍为 speaker='A'，物理隔离不被打破
+    a_tools = [e for e in events if e.get("speaker") == "A" and e["type"] == "tool_start"]
+    assert a_tools and a_tools[0]["name"] == "edit_file"
+
+
+def test_b_recon_failure_is_non_fatal():
+    """REQ-INNER-B-REACT：取证阶段异常不得终止整个循环。"""
+    events: list[dict] = []
+
+    class _Result:
+        def __init__(self, v):
+            self.value = v
+
+    async def main():
+        async def fake_structured(llm, schema, messages):
+            return _Result(SimpleNamespace(
+                reflection="", desire_statement="D", success_signal="s",
+                next_instruction="", terminate="goal_reached", terminate_reason="done"))
+
+        async def runner(req):
+            if req.origin == "inner_b_recon":
+                raise RuntimeError("recon boom")
+            yield {"type": "token", "content": "x"}
+
+        ctrl = InnerAgentController(
+            runner=runner,
+            emit=lambda rid, ev: events.append(ev) or len(events),
+            structured=fake_structured,
+            llm_factory=lambda: object(),
+            recon_enabled=True,
+            max_cycles=1,
+        )
+        req = ChatRequest(messages=[ChatMessage(role="user", content="g")],
+                          session_id="c-recon-fail")
+        handle = InnerLoopHandle(conversation_id="c-recon-fail", run_id="r-recon-fail",
+                                 b_session_id="c-recon-fail:b", a_session_id="c-recon-fail:a")
+        await ctrl.run_loop(req, handle)
+
+    asyncio.run(main())
+    # 取证抛错后，B 仍能完成结构化决策并正常终止
+    assert any(e["type"] == "inner_b_terminated" for e in events), "取证失败不应阻断决策"
+
+
+def test_b_recon_request_uses_parent_session_binding():
+    """REQ-INNER-B-REACT：取证请求必须锚定父会话（宿主绑定=唯一权限来源）。"""
+    captured: list[ChatRequest] = []
+
+    async def fake_runner(req):
+        captured.append(req)
+        yield {"type": "token", "content": "观察"}
+
+    ctrl = InnerAgentController(
+        runner=fake_runner,
+        emit=lambda rid, ev: 0,
+        recon_enabled=True,
+    )
+
+    async def main():
+        req = ChatRequest(messages=[ChatMessage(role="user", content="g")],
+                          session_id="companion:x", project_id="p9")
+        handle = InnerLoopHandle(conversation_id="companion:x", run_id="r",
+                                 b_session_id="companion:x:b", a_session_id="companion:x:a")
+        return await ctrl.b_recon(
+            ctrl._build_b_recon_request(req, handle, 1), run_id="r", cycle_no=1)
+
+    result = asyncio.run(main())
+    req = captured[0]
+    assert req.session_id == "companion:x"
+    assert req.origin == "inner_b_recon"
+    assert req.tool_allowlist and "read_file" in req.tool_allowlist
+    assert result.text == "观察"
 
 
 
