@@ -88,7 +88,11 @@ def test_logic_guidance_is_injected_by_tool_pack_not_base_prompt():
 
     assert "solve_with_z3" in logic_guidance
     assert "Z3 逻辑推理" not in research_agent._SYSTEM_PROMPT
-    assert "academic|media|database|graph|logic" in research_agent.load_tool_pack.description
+    # 工具包目录为当前实际注册项（graph 包已在 tlb 重构中移除）。
+    description = research_agent.load_tool_pack.description
+    for pack_id in ("academic", "media", "database", "logic", "operations_research", "game_theory"):
+        assert pack_id in description
+    assert "graph" not in description
 
 
 def test_request_tool_pack_state_is_isolated_between_concurrent_tasks():

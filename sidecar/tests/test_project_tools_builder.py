@@ -102,9 +102,12 @@ def test_bound_session_gets_readonly_and_proposal_tools():
         "update_project_overview",
         "add_project_requirements",
         "create_project_tasks",
-        "propose_project_changes",
-        "get_project_change_status",
+        "update_project_requirement",
+        "update_project_task",
     } <= names
+    # REQ-23 已退役提案审批通道：proposal 档改为直连落库工具，不再是变更提案工具。
+    assert "propose_project_changes" not in names
+    assert "get_project_change_status" not in names
 
 
 def test_tiny_bound_gets_map_search_read():

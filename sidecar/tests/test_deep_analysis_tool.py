@@ -347,6 +347,8 @@ def test_tool_with_supporting_lenses_emits_events_and_preserves_lens_outputs() -
 
 
 def test_auto_method_selection_reaches_planner_executor_parent_result_and_trace(tmp_path, monkeypatch) -> None:
+    # 清掉 conftest 兜底的 TRILOBITE_DATA_DIR，使 trace 落到本测试指定的数据根。
+    monkeypatch.delenv("TRILOBITE_DATA_DIR", raising=False)
     monkeypatch.setenv("TLB_APP_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("TLB_PROJECT_ID", "t")
     captured: dict = {}
@@ -581,6 +583,8 @@ class _WaitingPlanner:
 
 
 def test_parent_cancellation_propagates_into_subrun_and_is_traced(tmp_path, monkeypatch) -> None:
+    # 清掉 conftest 兜底的 TRILOBITE_DATA_DIR，使 trace 落到本测试指定的数据根。
+    monkeypatch.delenv("TRILOBITE_DATA_DIR", raising=False)
     monkeypatch.setenv("TLB_APP_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("TLB_PROJECT_ID", "t")
     async def scenario():

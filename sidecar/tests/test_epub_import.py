@@ -104,8 +104,14 @@ def test_epub_parse_fallback_data_uri():
         epub_file = str(Path(tmpdir) / "sample.epub")
         create_sample_epub(epub_file)
 
-        # Without mock save_asset (will raise exception and trigger base64 data URI fallback)
-        chapters = parse_epub(epub_file)
+        # 显式让 save_asset 失败，确定性触发 base64 data URI 兜底。
+        # （不能依赖「运行环境没有 host」—— sidecar 真实运行时 host 是活的，
+        # 那样 save_asset 会成功，本用例就测不到 fallback 分支。）
+        with patch(
+            "tlb_agent.core.host_client.save_asset",
+            side_effect=RuntimeError("host unavailable"),
+        ):
+            chapters = parse_epub(epub_file)
         assert len(chapters) == 2
         assert "data:image/jpeg;base64," in chapters[0].content
         assert "data:image/png;base64," in chapters[1].content

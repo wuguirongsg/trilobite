@@ -19,7 +19,7 @@ def test_build_run_brief_includes_open_tasks_and_logs(monkeypatch):
         "tasks": [
             {"id": "t1", "title": "Do A", "status": "todo"},
             {"id": "t2", "title": "Done B", "status": "done"},
-            {"id": "t3", "title": "C", "status": "review"},
+            {"id": "t3", "title": "C", "status": "in_progress"},
         ],
         "requirements": [
             {"id": "r1", "status": "in_progress", "acceptance_criteria": "- [ ] x"},
@@ -38,7 +38,7 @@ def test_build_run_brief_includes_open_tasks_and_logs(monkeypatch):
     assert "development" in brief
     assert "Do A" in brief
     assert "Done B" not in brief  # done tasks excluded
-    assert "C" in brief  # review counts as open
+    assert "C" in brief  # in_progress counts as open（REQ-STATUS-SLIM 后 review 已并入 in_progress）
     assert "chose X" in brief and "must Y" in brief
     assert "search_dev_log" in brief
 

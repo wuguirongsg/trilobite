@@ -110,7 +110,12 @@ class _ReadTool:
 
 def test_executor_runs_dynamic_plan_and_validates_artifact() -> None:
     llm = _FakeLlm([_submit_message("scope"), _submit_message("dynamics")])
-    executor = DeepAnalysisExecutor(llm=llm)
+    executor = DeepAnalysisExecutor(
+        llm=llm,
+        synthesis_llm=_FakeSynthesisLlm(
+            "这是通过 LLM 深度综合得出的跨阶段系统性结论，明确了核心原因与机制。"
+        ),
+    )
 
     result = asyncio.run(
         executor.run(problem="问题", objective="目标", plan=_plan(), run_id="da-fixed")
@@ -118,7 +123,8 @@ def test_executor_runs_dynamic_plan_and_validates_artifact() -> None:
 
     assert [item.stage_id for item in result.stages] == ["scope", "dynamics"]
     assert result.artifact.partial is False
-    assert result.model_calls == 3  # planner (initial_model_calls=1) + two stage calls
+    # planner(initial_model_calls=1) + 两个 stage 提交 + 一次 LLM synthesis 综合
+    assert result.model_calls == 4
     assert llm.responses == []
     first_stage_payload = json.loads(llm.calls[0][-1].content)
     assert [item["id"] for item in first_stage_payload["method_phase_guidance"]] == [
