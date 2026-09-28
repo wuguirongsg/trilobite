@@ -32,6 +32,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-09-28] [用户·语音设置位置/DESIGN] **明确语音配置入口与文本 LLM 的关系**：建议设置侧栏新增独立“语音”（LLM 后），含豆包共享凭据、语音输入、输出、解说；全局配置由主/伙伴共用，会话保留即时静音/停播。解说文本跟随 run 的有效 LLM，第二阶段同页增加本地 provider/资源；保存/待生效/测试状态区分。已补入语音实施文档 §8，仍为设计建议/未实现，不改 Sprint/features。
+
 - [2026-09-28] [用户确认·语音两阶段/DESIGN] **先豆包云端 MVP，再 SenseVoice + Kokoro 本地化**：供应商与阶段顺序已确认；MVP 为按钮录音 → 转写预览/编辑 → 手动发送 → 现有 ChatRun → 开始/终态短解说 → 豆包 TTS 播放。下一阶段用 sherpa-onnx 本地音频 provider 复用同一契约；“小 T”唤醒、过程解说、自动发送和全双工后置。具体接口、凭据、文件拆分与验收见 `docs/design/2026-09-28-voice-cloud-mvp-and-local.md`；决策见 `.harness/registry/decisions/2026-09-28-voice-cloud-local.md`。**设计已产出，开发尚未排期/实现，不改 Sprint/features。** 下方两条为历史候选评估，供应商与排序以本条为准。
 
 - [2026-09-28] [用户·本地语音补充/DESIGN] **语音识别与合成可完全本地化**：候选一为 sherpa-onnx + SenseVoice int8 / Kokoro v1.1 中文；候选二为 Apple Silicon 上 MLX-Audio + Qwen3-ASR-0.6B / Qwen3-TTS-0.6B 的量化模型。保留事件驱动短解说；ASR/TTS 本地化与 Agent/解说 LLM 本地化独立。尚未实测硬件、性能或音质，未定案、未实现。补充见 `.harness/registry/decisions/2026-09-28-voice-interface.md`。

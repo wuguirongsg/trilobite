@@ -14,6 +14,8 @@
 ---
 
 <!-- 新条目追加到这里（上方） -->
+[2026-09-28 16:09] DECISION 补充语音设置设计：建议独立“语音”页与 LLM 并列，共享豆包凭据、分输入/输出/解说；解说跟随运行的文本模型，全局配置与会话静音分开，明确待生效与独立测试状态；仅文档、未实现 → decisions/2026-09-28-voice-cloud-local.md
+
 [2026-09-28 15:46] DECISION 用户确认语音两阶段：豆包云端按钮输入/短解说 MVP → sherpa-onnx + SenseVoice/Kokoro 本地化；实施文档包含真实接入点、协议/凭据、取消去重与验收，唤醒/全双工后置；仅设计、未实现/未改 Sprint/features → decisions/2026-09-28-voice-cloud-local.md
 
 [2026-09-28 15:29] DECISION 本地语音补充（Proposed）：SenseVoice/Kokoro 的 sherpa-onnx 路线与 Apple Silicon 的 MLX-Audio + Qwen3-ASR/TTS 路线均可评估；区分本地音频推理与整体 Agent 离线，未实现/未做性能测试 → decisions/2026-09-28-voice-interface.md
