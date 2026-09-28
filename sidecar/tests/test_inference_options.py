@@ -54,6 +54,21 @@ def test_opencode_deepseek_maps_effort_to_compatible_request_fields():
     assert "temperature" not in resolved.model_kwargs
 
 
+def test_kimi_does_not_advertise_unmapped_effort_controls():
+    caps = get_reasoning_capabilities("kimi", "kimi-k2.6")
+    resolved = resolve_inference_options(
+        "kimi",
+        "kimi-k2.6",
+        InferenceOptions(reasoning_effort="high"),
+    )
+
+    assert caps.supported is True
+    assert caps.efforts == ("provider_default",)
+    assert resolved.effective_effort == "provider_default"
+    assert resolved.model_kwargs == {}
+    assert resolved.warnings
+
+
 def test_qwen_turbo_uses_enable_thinking():
     resolved = resolve_inference_options(
         "aliyun",

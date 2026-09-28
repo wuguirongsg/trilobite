@@ -244,8 +244,18 @@ def get_reasoning_capabilities(provider: str, model: str) -> ReasoningCapabiliti
         )
 
     if provider == "kimi" and ("thinking" in model_l or re.search(r"kimi-k2\.[6-9]", model_l)):
+        # Kimi reasoning models may reason by default, but this integration has
+        # no verified request field that controls high/max.  Keep the UI honest:
+        # expose provider_default only until a provider-specific mapping exists.
         return ReasoningCapabilities(
-            provider, model, True, ("provider_default", "high", "max"), "high", False, True, "full"
+            provider,
+            model,
+            True,
+            ("provider_default",),
+            "provider_default",
+            False,
+            True,
+            "full",
         )
 
     if provider == "minimax" and re.search(r"minimax-m2\.[1-9]", model_l):

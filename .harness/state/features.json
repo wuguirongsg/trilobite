@@ -1146,7 +1146,7 @@
       "depends_on": [
         "feat-reasoning-normalization"
       ],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-reasoning-stream-contract-tests",
