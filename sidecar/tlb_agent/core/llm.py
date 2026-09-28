@@ -4,7 +4,7 @@ from contextvars import ContextVar, Token
 from typing import Any
 
 from langchain_core.language_models import BaseChatModel, LanguageModelInput
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, AIMessageChunk
 
 from .inference import InferenceOptions, InvocationPurpose, resolve_inference_options
 from .provider_adapters import (
@@ -13,6 +13,7 @@ from .provider_adapters import (
     opencode_protocol as _opencode_protocol,
     resolve_provider_adapter,
 )
+from .reasoning import reasoning_text_from_mapping
 from .settings import AgentSettings
 
 _DEPRECATED_VISION_MODELS: dict[str, str] = {
@@ -167,6 +168,35 @@ def _deepseek_chat_model(**kwargs: Any) -> BaseChatModel:
     return TrilobiteChatDeepSeek(**kwargs)
 
 
+def _openai_compatible_chat_model(**kwargs: Any) -> BaseChatModel:
+    """ChatOpenAI-compatible client that retains non-standard reasoning deltas."""
+    from langchain_openai import ChatOpenAI
+
+    class TrilobiteChatOpenAICompatible(ChatOpenAI):
+        def _convert_chunk_to_generation_chunk(
+            self,
+            chunk: dict,
+            default_chunk_class: type,
+            base_generation_info: dict | None,
+        ):
+            generation_chunk = super()._convert_chunk_to_generation_chunk(
+                chunk, default_chunk_class, base_generation_info
+            )
+            choices = chunk.get("choices")
+            if not choices or generation_chunk is None:
+                return generation_chunk
+            message = generation_chunk.message
+            if not isinstance(message, AIMessageChunk):
+                return generation_chunk
+            delta = choices[0].get("delta") or {}
+            reasoning = reasoning_text_from_mapping(delta)
+            if reasoning:
+                message.additional_kwargs["reasoning_content"] = reasoning
+            return generation_chunk
+
+    return TrilobiteChatOpenAICompatible(**kwargs)
+
+
 def _normalize_vision_model(model: str) -> str:
     cleaned = model.strip()
     return _DEPRECATED_VISION_MODELS.get(cleaned, cleaned)
@@ -273,6 +303,8 @@ def _build_chat_model(
         # chat/completions 会报 401「not supported for format oa-compat」。
         # ChatOpenAI 会在 base_url（…/zen/go/v1/）之后拼 /responses。
         kwargs["use_responses_api"] = True
+    if adapter.client == "openai_compatible":
+        return _openai_compatible_chat_model(**kwargs)
     return ChatOpenAI(**kwargs)
 
 

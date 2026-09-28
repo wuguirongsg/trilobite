@@ -95,6 +95,19 @@ def reasoning_text_from_content(content: Any) -> str:
     return _reasoning_value_text(content)
 
 
+def reasoning_text_from_mapping(source: Any) -> str:
+    """Extract provider reasoning fields from a raw response mapping."""
+    if not isinstance(source, dict):
+        return ""
+    return _unique_join(
+        [
+            _reasoning_value_text(source[key])
+            for key in REASONING_CONTENT_KEYS
+            if key in source
+        ]
+    )
+
+
 def reasoning_text_from_chunk(chunk: Any) -> str:
     """Extract one deduplicated reasoning delta from a provider message chunk."""
     parts: list[str] = []
@@ -102,9 +115,7 @@ def reasoning_text_from_chunk(chunk: Any) -> str:
         source = getattr(chunk, source_name, None) or {}
         if not isinstance(source, dict):
             continue
-        for key in REASONING_CONTENT_KEYS:
-            if key in source:
-                parts.append(_reasoning_value_text(source[key]))
+        parts.append(reasoning_text_from_mapping(source))
     parts.append(reasoning_text_from_content(getattr(chunk, "content", "")))
     return _unique_join(parts)
 
@@ -156,4 +167,3 @@ class ThinkTagSplitter:
             thought, visible = "", self._buffer
         self._buffer = ""
         return thought, visible
-

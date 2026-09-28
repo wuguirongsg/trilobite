@@ -1,0 +1,17 @@
+{
+  "id": "chunk-compatible-1",
+  "object": "chat.completion.chunk",
+  "created": 0,
+  "model": "glm-5.3",
+  "choices": [
+    {
+      "index": 0,
+      "delta": {
+        "role": "assistant",
+        "content": "准备检查依赖。",
+        "reasoning": "先比较当前配置与目标配置。"
+      },
+      "finish_reason": null
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "content": [
+    {
+      "type": "reasoning",
+      "reasoning": "先检查约束，再生成答案。"
+    },
+    {
+      "type": "text",
+      "text": "答案已生成。"
+    }
+  ]
+}
