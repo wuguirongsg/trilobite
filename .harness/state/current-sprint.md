@@ -2,10 +2,11 @@
 
 > 由 HARNESS_SETUP 初始化时填写。阶段切换时人工更新。
 
-**阶段**：豆包云端语音 MVP（2026-09-28，用户授权 PLAN → BUILD）
+**阶段**：豆包云端语音 MVP（2026-09-28，BUILD → 用户实机 VERIFY）
 **目标**：按钮录音 → 豆包 ASR → 可编辑转写 → 现有 ChatRun → 简短口语解说 → 豆包 TTS；独立语音设置，保持文字任务正常。
 **完成标准**：feat-voice-cloud-config/providers/settings/input/narration/verify 的验收全部满足；实现测试与真实桌面/云端证据分开记录。
-**默认 Session 阶段**：BUILD
+**默认 Session 阶段**：VERIFY
+**当前交接**：用户负责真实豆包账号/主与伙伴窗口音频测试，步骤见 `docs/testing/2026-09-28-voice-cloud-mvp.md`；测试结果确认后按验收标准更新功能账本。
 **当前版本**：v0.1.0（Runtime Foundation + Note 域退场，见 `docs/releases/v0.1.0.md`）
 **当前有效决策**：docs/design/2026-09-28-voice-cloud-mvp-and-local.md。第二阶段 SenseVoice/Kokoro，本期不做。
 **实现顺序**：配置与凭据 → 豆包协议 → 设置 → 按钮输入 → 短解说 → 实机验收。

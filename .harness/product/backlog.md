@@ -111,6 +111,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 已规划
 
+- [2026-09-28] [用户授权·云端语音 MVP / BUILD→VERIFY] 豆包云端实现与自动检查已完成，用户接手真实账号与桌面音频验收；步骤见 `docs/testing/2026-09-28-voice-cloud-mvp.md`，状态以 features 为准。前面语音 DESIGN 条目为历史背景，开发排期以当前 Sprint 为准。下一阶段 SenseVoice/Kokoro，唤醒词仍后置。
+
 - [2026-09-22] [用户确认·伙伴独立对话 MVP] 从 `d9f2062` 重新开始，当前 P3 原型保存在 `codex/archive-companion-p3-prototype`。本 Sprint 只交付真实 Tauri 独立伙伴窗口、严格隔离的 `companion` 对话列表和复用 `/chat/runs` 的完整 ReAct；不接 Research 委派、Workstream、自主调度、事件触发、Orb 或 Quick Panel。按 window shell → conversation namespace → chat UI → ReAct runtime → real-app verify 五项实施。规格：`docs/design/2026-09-22-companion-chat-mvp-plan.md`。
 
 - [2026-09-15] [用户确认·项目开发过程模型 Sprint · 增量 1] **当前 Sprint**。按 `docs/design/2026-09-15-project-process-model.md`（总纲）+ `docs/design/2026-09-15-project-process-implementation.md`（实现）交付 8 项 `feat-proc-*`：开发日志 store/api/tools → 运行纪律（brief + 运行时确定性兜底 run_summary）→ 完成合约字段（evidence_kind / completion 只前进 / evidence_refs）→ 运行时门控（执行者不可自评 + programmatic 证据新鲜且退出码为真）→ 开发日志 UI → 收口。分支 `feat/proc-model`。**已裁决**：①门控 v1 仅 programmatic + 不可自评，语义档（独立验证运行）推增量 2；②任务↔需求沿用 `task_links` 分离表，不加 `tasks.req_id` 列，零迁移；③UI 纳入本增量。后续增量：增量 2=阶段+方向区+资料扩展、增量 3=阶段技能+Profile、增量 4=发布/回顾产物。
@@ -131,6 +133,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 - [2026-09-07] [用户确认] 智能体自操作采用交错迭代：Goal Agenda 后插入类型化动作协议与 L0 应用内控制；主动消息 Outbox、设置变更提案在 Scheduler 与 Outcome 具备后再进入当前开发队列。详见 `docs/design/2026-09-07-agent-self-operation-control-plane-design.md`。
 
 ## 已知约束与坑
+
+- [2026-09-28] 首次启动与 onboarding 重启可能并发生成 sidecar，令牌/端口不匹配造成 `/voice/status` 401。已用共享启动锁串行化、一次返回匹配端口与语音 token；修复后实机连接待用户复测。重新构建的 debug 包可能等待系统钥匙串访问确认，本次线程栈停在既有 `load_all_keys` 的 Security.framework 读取；由用户完成系统确认，不改凭据边界。 — 真实桌面冒烟与进程采样证据。
 
 - [2026-09-28] 豆包录音文件极速版当前公开契约要求音频 URL；云端语音 MVP 改用一句话识别 WS 的实时 PCM 上传，结束后必须等最终包。TTS V3 是 chunked JSON/base64 音频，不能直接当 PCM body 播放。新增 `/voice/*` 须独立鉴权：现有 sidecar CORS 允许任意来源，而 `TLB_HOST_TOKEN` 是 sidecar → Rust 的高权限凭据，不能暴露给 UI。 — 官方接口与现有源码核对，详见语音实施文档。
 
