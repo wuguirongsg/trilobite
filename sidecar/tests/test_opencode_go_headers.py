@@ -302,3 +302,51 @@ def test_non_opencode_provider_does_not_enable_responses_api():
 
     assert isinstance(model, ChatOpenAI)
     assert not getattr(model, "use_responses_api", False)
+
+
+
+def test_responses_models_disable_server_store_and_drop_reasoning_replay():
+    """回归：OpenCode Go 无状态网关在工具轮后回放 reasoning item id 会报
+    400「Referenced reasoning item 'rs_…' was not found or has expired」，
+    导致 ReAct 循环一轮即断。responses 协议模型应设 store=False 剔除回放，
+    且该改动不得外溢到其他协议模型。"""
+    from langchain_core.messages import AIMessage, ToolMessage
+    from langchain_openai import ChatOpenAI
+
+    responses_model = _build_chat_model(
+        "opencode",
+        "muse-spark-1.3-contributor",
+        "sk-test",
+        "https://opencode.ai/zen/go/v1/",
+        session_id="conv-123",
+    )
+    assert isinstance(responses_model, ChatOpenAI)
+    assert getattr(responses_model, "store", None) is False
+
+    # chat 协议模型（glm-5.3）不受影响：不应被强制 store=False
+    chat_model = _build_chat_model(
+        "opencode",
+        "glm-5.3",
+        "sk-test",
+        "https://opencode.ai/zen/go/v1/",
+    )
+    assert getattr(chat_model, "store", None) is not False
+
+    # 工具轮后的回放载荷不应再包含带 id 的 reasoning item / 消息 id
+    ai = AIMessage(
+        content=[
+            {
+                "type": "reasoning",
+                "id": "rs_deadbeef",
+                "summary": [{"type": "summary_text", "text": "thinking"}],
+            },
+            {"type": "text", "text": "reading", "id": "msg_abc"},
+        ],
+        tool_calls=[{"name": "read_file", "args": {"path": "x"}, "id": "call_1"}],
+    )
+    ai.id = "msg_abc"
+    payload = responses_model._get_request_payload(
+        [ai, ToolMessage(content="ok", tool_call_id="call_1")]
+    )
+    assert "reasoning" not in [item.get("type") for item in payload["input"]]
+    assert payload.get("store") is False

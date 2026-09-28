@@ -303,6 +303,12 @@ def _build_chat_model(
         # chat/completions 会报 401「not supported for format oa-compat」。
         # ChatOpenAI 会在 base_url（…/zen/go/v1/）之后拼 /responses。
         kwargs["use_responses_api"] = True
+        # OpenCode Go 是无状态代理网关：工具轮后若把上一轮的 reasoning item / 消息 id
+        # 原样回放，网关查不到该 item 会报 400「Referenced reasoning item 'rs_…'
+        # was not found or has expired」，导致 ReAct 循环一轮即断。store=False 按
+        # 无状态语义丢弃这些不可解析的引用，与 provider_adapters.replay_reasoning=False
+        # 的既定语义一致。
+        kwargs["store"] = False
     if adapter.client == "openai_compatible":
         return _openai_compatible_chat_model(**kwargs)
     return ChatOpenAI(**kwargs)
