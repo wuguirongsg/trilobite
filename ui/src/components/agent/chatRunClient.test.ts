@@ -3,6 +3,8 @@ import { emptyBucket, useAgentStore } from "../../stores/agentStore";
 import type { Message } from "./types";
 
 const mocks = vi.hoisted(() => ({
+  narration: vi.fn(),
+  stopVoice: vi.fn(),
   postSidecar: vi.fn(),
   resolveSidecarPort: vi.fn(),
   parseSse: vi.fn(),
@@ -26,6 +28,8 @@ vi.mock("../../lib/sidecar", () => ({
   requestSidecarJson: (...args: unknown[]) => mocks.requestSidecarJson(...args),
   sidecarUrl: (port: number, path: string) => `http://localhost:${port}${path}`,
 }));
+
+vi.mock("../../lib/voice/controller", () => ({ narrateRun: mocks.narration, stopVoice: mocks.stopVoice }));
 
 vi.mock("../../lib/agentPlans", () => ({ loadAgentPlan: vi.fn() }));
 
@@ -360,6 +364,7 @@ describe("restoreChatRuns", () => {
     expect(assistant?.content).toBe("resumed");
     expect(assistant?.streaming).toBe(false);
     expect(state.activeRunByConversation.c2).toBeUndefined();
+    expect(mocks.narration).not.toHaveBeenCalled();
   });
 });
 
@@ -516,5 +521,20 @@ describe("stream chunk batching", () => {
       "text",
     ]);
     expect(assistant.content).toBe("answer");
+  });
+});
+
+
+describe("live voice commentary", () => {
+  it("does not await audio before committing the final text and ending the run", async () => {
+    mocks.narration.mockReturnValue(new Promise(() => undefined));
+    mocks.postSidecar.mockResolvedValue({ ok: true });
+    mocks.parseSse.mockImplementation(() => fromEvents([
+      { type: "token", content: "answer", seq: 1 },
+      { type: "done", seq: 2 },
+    ]));
+    await startChatRun(startArgs("c1", userMessage("voice-user")));
+    expect(useAgentStore.getState().conversationsById.c1.messages[1].streaming).toBe(false);
+    expect(mocks.narration.mock.calls.map((call) => call[3])).toEqual(["start", "done"]);
   });
 });

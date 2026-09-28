@@ -1,3 +1,4 @@
+import { narrateRun, stopVoice } from "../../lib/voice/controller";
 import { loadAgentPlan } from "../../lib/agentPlans";
 import type { TFunction } from "../../i18n";
 import {
@@ -118,6 +119,7 @@ export function stopChatRun(runId: string): void {
   const run = activeRuns.get(runId);
   if (!run) return;
   run.stopped = true;
+  stopVoice(run.conversationId);
   if (run.port != null) {
     void postSidecar(
       run.port,
@@ -474,10 +476,12 @@ async function consumeRunStream(args: {
   conversationId: string;
   targetMessageId: string;
   response: Response;
+  voiceLive?: boolean;
   t: TFunction;
 }): Promise<void> {
   const { runId, conversationId, targetMessageId, response, t } = args;
   const run = activeRuns.get(runId);
+  let narratedStart = false;
   let bufferedType: "token" | "thought" | null = null;
   let bufferedContent = "";
   let flushTimer: ReturnType<typeof setTimeout> | null = null;
@@ -521,12 +525,19 @@ async function consumeRunStream(args: {
         }
         run.lastSeq = seq;
       }
+      if (args.voiceLive && hasSeq && !narratedStart && !TERMINAL_EVENTS.has(evt.type)) {
+        narratedStart = true;
+        void narrateRun(runId, conversationId, 0, "start");
+      }
       if (evt.type === "token" || evt.type === "thought") {
         await bufferStreamChunk(evt);
         continue;
       }
       await flushBufferedChunks();
       await applyRunEvent(conversationId, targetMessageId, runId, evt, t);
+      if (args.voiceLive && hasSeq && (evt.type === "done" || evt.type === "error" || evt.type === "auth_required")) {
+        void narrateRun(runId, conversationId, seq, evt.type);
+      }
       if (TERMINAL_EVENTS.has(evt.type)) break;
     }
   } catch (e) {
@@ -654,7 +665,7 @@ export async function startChatRun(args: StartChatRunArgs): Promise<void> {
     return;
   }
 
-  await consumeRunStream({ runId, conversationId, targetMessageId, response, t });
+  await consumeRunStream({ runId, conversationId, targetMessageId, response, t, voiceLive: true });
 }
 
 async function ensureConversationMessages(conversationId: string): Promise<Message[]> {

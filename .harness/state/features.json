@@ -1207,7 +1207,7 @@
         "feat-voice-cloud-providers",
         "feat-voice-cloud-input"
       ],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-voice-cloud-verify",
