@@ -104,6 +104,35 @@ OpenAI 当前官方文档提供 GPT-Live：语音前台可以持续交谈，后�
 - [GPT-Live client delegation 与解说事件](https://developers.openai.com/api/docs/guides/live-delegation)
 - [CosyVoice 官方项目](https://github.com/QwenAudio/CosyVoice)
 
-## 本次范围
+## 本地语音补充评估（2026-09-28 15:29，Proposed）
+
+用户进一步询问是否能同时使用本地识别与本地合成。答案是可以；这不等于已决定替换云端方案，也不等于当前智能体推理已经离线。
+
+两组值得验证的本地组合：
+
+| 组合 | 识别 | 合成 | 使用场景 |
+| --- | --- | --- | --- |
+| ONNX/CPU 路线 | sherpa-onnx + SenseVoice int8 | sherpa-onnx + Kokoro v1.1 中文模型，提供 int8 版本 | 优先降低依赖复杂度；覆盖 macOS arm64/x64 与其他桌面平台 |
+| Apple Silicon 路线 | MLX-Audio + Qwen3-ASR-0.6B 8bit | MLX-Audio + Qwen3-TTS-12Hz-0.6B-CustomVoice 8bit | 利用 Apple MLX；更强语音模型的候选组合，须实测资源与中文效果 |
+
+补充事实与边界：
+
+- SenseVoice 支持中文、英文等语言；用 VAD 切出语音片段再识别，不能将这种分段转写直接等同于原生逐字流式 ASR。
+- Kokoro v1.1-zh 是 82M 模型，支持中文/英文并提供多种预置音色，适合作为轻量合成候选。自然度仍须真人试听。
+- Qwen3-ASR 有 0.6B 与 1.7B；官方流式示例依赖 vLLM，不能据此宣称 MLX 路径的流式行为完全一致。先验证整句识别。
+- Qwen3-TTS 有 0.6B 与 1.7B，支持中文与预置音色；MLX-Audio 项目提供 0.6B CustomVoice 的 8bit 运行与流式音频输出示例。高级语气控制应按具体模型版本验证。
+- 模型参数量不等于运行内存占用；权重、运行时、缓存与其他进程共同影响资源需求。本次硬件信息读取受环境限制，未确认本机芯片/内存，未作性能承诺。
+- 在预先下载并配置本地模型、词典/音色等资源后，ASR/TTS 推理可以不访问云端。若 Agent 或解说文本生成仍使用云端 LLM，整体产品仍会联网。
+- 保持现有输入、事件解说和播放契约，只替换音频 provider。模型放在受管绝对数据路径，不依赖 cwd；先通过可关闭的旁路模块试验，不直接给现有 sidecar 引入整套重依赖。
+
+补充来源：
+
+- [SenseVoice 在 sherpa-onnx 中的部署](https://k2-fsa.github.io/sherpa/onnx/sense-voice/index.html)
+- [Kokoro 中文模型与量化版本](https://k2-fsa.github.io/sherpa/onnx/tts/pretrained_models/kokoro.html)
+- [MLX-Audio：Apple Silicon 本地 ASR/TTS](https://github.com/Blaizzy/mlx-audio)
+- [Qwen3-ASR 官方项目](https://github.com/QwenLM/Qwen3-ASR)
+- [Qwen3-TTS 官方项目](https://github.com/QwenLM/Qwen3-TTS)
+
+## 实施状态
 
 只完成只读架构检查、官方资料调研与方案记录。未改运行代码、未新增 Sprint/feature、未修改 passes。供应商定案与实现需要后续明确任务。

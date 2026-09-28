@@ -14,6 +14,8 @@
 ---
 
 <!-- 新条目追加到这里（上方） -->
+[2026-09-28 15:29] DECISION 本地语音补充（Proposed）：SenseVoice/Kokoro 的 sherpa-onnx 路线与 Apple Silicon 的 MLX-Audio + Qwen3-ASR/TTS 路线均可评估；区分本地音频推理与整体 Agent 离线，未实现/未做性能测试 → decisions/2026-09-28-voice-interface.md
+
 [2026-09-28 14:58] DECISION 语音方案评估（Proposed）：按钮/本地“小 T”唤醒 → ASR → 现有 Agent；真实事件驱动的简短口语解说 → 云端 TTS，GPT-Live 作为后续全双工前台候选；未实现、未改 Sprint/feature → decisions/2026-09-28-voice-interface.md
 
 [2026-09-28 14:30] DONE Sprint 收口：Reasoning/Thinking 流兼容性修复四项全部通过——GUI 实机冒烟确认 OpenCode deepseek-v4.1-flash + high 真实 reasoning 持续输出、无串流；功能账本 126/131 → sessions/2026-09-28-1426.md

@@ -32,6 +32,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-09-28] [用户·本地语音补充/DESIGN] **语音识别与合成可完全本地化**：候选一为 sherpa-onnx + SenseVoice int8 / Kokoro v1.1 中文；候选二为 Apple Silicon 上 MLX-Audio + Qwen3-ASR-0.6B / Qwen3-TTS-0.6B 的量化模型。保留事件驱动短解说；ASR/TTS 本地化与 Agent/解说 LLM 本地化独立。尚未实测硬件、性能或音质，未定案、未实现。补充见 `.harness/registry/decisions/2026-09-28-voice-interface.md`。
+
 - [2026-09-28] [用户·语音交互/DESIGN] **按钮/“小 T”唤醒输入与智能体简短口语解说**：语音输入经 ASR 接现有会话；待机唤醒优先本地 KWS。输出根据真实运行事件、公开分析检查点和结果生成一两句日常解说，而非朗读全文或原始 reasoning。建议先验证按钮 + 豆包 ASR 2.0 + 豆包/MiniMax 流式 TTS，再加中英 KWS 与打断；GPT-Live client delegation 作为更自然全双工前台的后续候选。须验证“小 T”误唤醒/漏检、回声、播放去重与状态接地。**Proposed，未排期、未实现**。见 `.harness/registry/decisions/2026-09-28-voice-interface.md`。
 
 - [2026-09-28] [VERIFY] **OpenCode DeepSeek thinking 档位已生效但真实推理流在客户端适配层丢失**：运行账本确认 `deepseek-v4.1-flash` 的 `requested/effective=high` 且工具轮保持 `follow`；但 `opencode` 的 chat/completions 分支统一使用 `ChatOpenAI`，不会保留 DeepSeek/OpenAI-compatible 流式 chunk 的非标准 `reasoning_content`，而直连 DeepSeek 使用 `ChatDeepSeek` 可正常保留。当前 UI 所见“思考过程”还混入了工具选择轮普通可见文本，容易形成已输出 thinking 的假象。关联缺口：结构化 reasoning 解析只读取块内 `text/content`，会漏掉 Anthropic/Gemini/LangChain 新格式的 `thinking`、`reasoning` 与嵌套 `summary[].text`；Kimi 虽声明档位能力但没有请求参数映射；OpenCode 除 DeepSeek 外的 GLM/Kimi/MiniMax/Qwen 等模型能力尚未按实际协议登记。建议先修 OpenCode DeepSeek 专用适配、统一 reasoning 归一化与 provider/protocol 能力矩阵，并补 raw streaming chunk 端到端回归。
