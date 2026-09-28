@@ -15,6 +15,7 @@ import asyncio
 import base64
 import html
 import json
+import logging
 import os
 import re
 import sys
@@ -103,6 +104,8 @@ from tlb_agent.tools.tool_packs import (
 )
 from tlb_agent.core.db_grants import add_grant
 from tlb_agent.core import host_client as _host_client
+
+logger = logging.getLogger("tlb_agent.research_agent")
 
 _CORE_SYSTEM_PROMPT = """\
 【语言规则】始终用用户当前消息的语言回复；工具调用参数可以使用工具要求的语言。
@@ -2326,10 +2329,6 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
 
     evolution_lifecycle = EvolutionLifecycle(settings.tlb_source_root, evolution_workspace)
     request_inference = req.inference
-    if req.thinking_enabled and request_inference.reasoning_effort == "provider_default":
-        request_inference = request_inference.model_copy(
-            update={"reasoning_effort": "auto"}
-        )
     final_inference = resolve_inference_options(
         *_context_window_target(settings),
         request_inference,

@@ -61,7 +61,6 @@ class ChatRequest(BaseModel):
     session_id: str = Field(default_factory=lambda: str(uuid.uuid4()))  # 前端传入 convId，用于关联同一对话内创建的计划
     run_id: str = Field(default_factory=lambda: str(uuid.uuid4()))  # 本次 SSE 前台执行的取消句柄
     turn_id: str = ""  # 同一对话内的回合标识；重复请求据此幂等
-    thinking_enabled: bool = False
     inference: InferenceOptions = Field(default_factory=InferenceOptions)
     # 对话级模型绑定：该对话本回合应使用的模型覆盖（内联快照）。
     # 缺省或 None 时回落服务端全局配置。由前端随请求下发（下一轮生效）。
