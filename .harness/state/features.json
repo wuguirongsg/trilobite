@@ -1136,7 +1136,7 @@
       "depends_on": [
         "feat-reasoning-opencode-deepseek-adapter"
       ],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-reasoning-provider-adapter-registry",

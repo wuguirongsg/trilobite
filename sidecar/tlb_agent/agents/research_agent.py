@@ -55,6 +55,11 @@ from tlb_agent.core.evolution_lifecycle import (
     resolve_evolution_workspace,
 )
 from tlb_agent.core.models import ChatMessage, ChatRequest, ChatTitleRequest
+from tlb_agent.core.reasoning import (
+    ThinkTagSplitter as _ThinkTagSplitter,
+    reasoning_text_from_chunk as _reasoning_str_from_chunk,
+    visible_text_from_content as _content_str,
+)
 from tlb_agent.core.settings import AgentSettings
 from tlb_agent.context.project_instructions import (
     format_instruction_section,
@@ -1585,112 +1590,6 @@ def _assistant_from_history(msg: ChatMessage) -> AIMessage:
     return AIMessage(content=content, additional_kwargs=additional_kwargs)
 
 
-_REASONING_CONTENT_KEYS = (
-    "reasoning_content",
-    "reasoning",
-    "thinking",
-    "thinking_content",
-    "thought",
-)
-_REASONING_CONTENT_TYPES = {
-    "reasoning",
-    "reasoning_content",
-    "thinking",
-    "thinking_content",
-    "thinking_delta",
-    "thought",
-}
-
-
-class _ThinkTagSplitter:
-    """Split visible text from local-model <think>...</think> deltas."""
-
-    def __init__(self) -> None:
-        self._buffer = ""
-        self._in_think = False
-        self._hold = len("<think>") - 1
-
-    def feed(self, text: str) -> tuple[str, str]:
-        self._buffer += text
-        thought = ""
-        visible = ""
-        while self._buffer:
-            if self._in_think:
-                end = self._buffer.lower().find("</think>")
-                if end < 0:
-                    thought += self._buffer
-                    self._buffer = ""
-                    break
-                thought += self._buffer[:end]
-                self._buffer = self._buffer[end + len("</think>"):]
-                self._in_think = False
-                continue
-
-            start = self._buffer.lower().find("<think>")
-            if start >= 0:
-                visible += self._buffer[:start]
-                self._buffer = self._buffer[start + len("<think>"):]
-                self._in_think = True
-                continue
-
-            if len(self._buffer) <= self._hold:
-                break
-            visible += self._buffer[:-self._hold]
-            self._buffer = self._buffer[-self._hold:]
-            break
-        return thought, visible
-
-    def flush(self) -> tuple[str, str]:
-        if not self._buffer:
-            return "", ""
-        if self._in_think:
-            thought, visible = self._buffer, ""
-        else:
-            thought, visible = "", self._buffer
-        self._buffer = ""
-        return thought, visible
-
-
-def _content_str(content) -> str:
-    if isinstance(content, list):
-        parts: list[str] = []
-        for item in content:
-            if not isinstance(item, dict):
-                parts.append(str(item))
-                continue
-            if str(item.get("type", "")).lower() in _REASONING_CONTENT_TYPES:
-                continue
-            parts.append(str(item.get("text") or item.get("content") or ""))
-        return "".join(parts)
-    return str(content or "")
-
-
-def _reasoning_str_from_content(content) -> str:
-    if isinstance(content, list):
-        parts: list[str] = []
-        for item in content:
-            if not isinstance(item, dict):
-                continue
-            if str(item.get("type", "")).lower() in _REASONING_CONTENT_TYPES:
-                parts.append(str(item.get("text") or item.get("content") or ""))
-        return "".join(parts)
-    return ""
-
-
-def _reasoning_str_from_chunk(chunk) -> str:
-    parts: list[str] = []
-    for source_name in ("additional_kwargs", "response_metadata"):
-        source = getattr(chunk, source_name, None) or {}
-        if not isinstance(source, dict):
-            continue
-        for key in _REASONING_CONTENT_KEYS:
-            value = source.get(key)
-            if value:
-                parts.append(str(value))
-    parts.append(_reasoning_str_from_content(getattr(chunk, "content", "")))
-    return "".join(parts)
-
-
 _LLM_DEBUG = os.environ.get("TLB_LLM_DEBUG", "").strip().lower() in ("1", "true", "yes")
 
 
@@ -1718,27 +1617,27 @@ async def _astream_message_with_thought(llm, messages):
     async for chunk in llm.astream(messages):
         reasoning = _reasoning_str_from_chunk(chunk)
         if reasoning:
-            yield {"type": "thought", "content": reasoning}
+            yield {"type": "thought", "content": reasoning, "source": "model_reasoning"}
 
         text = _content_str(getattr(chunk, "content", ""))
         if text:
             thought, visible = splitter.feed(text)
             if thought:
-                yield {"type": "thought", "content": thought}
+                yield {"type": "thought", "content": thought, "source": "model_reasoning"}
             # 工具选择轮的 content 常是模型对"接下来打算做什么"的说明（非 <think>
             # 标签、也非 reasoning_content），同样当思考过程展示给用户；
             # 无工具调用时的正式回答由后续 final answer 流重新生成，不受影响。
             if visible:
-                yield {"type": "thought", "content": visible}
+                yield {"type": "thought", "content": visible, "source": "agent_narration"}
 
         aggregate = chunk if aggregate is None else aggregate + chunk
 
     _debug_raw_chunk("tool_selection", aggregate)
     thought, visible = splitter.flush()
     if thought:
-        yield {"type": "thought", "content": thought}
+        yield {"type": "thought", "content": thought, "source": "model_reasoning"}
     if visible:
-        yield {"type": "thought", "content": visible}
+        yield {"type": "thought", "content": visible, "source": "agent_narration"}
 
     if aggregate is None:
         yield {"type": "__message__", "message": AIMessage(content="")}
@@ -1924,13 +1823,13 @@ async def _astream_filtered_events(llm, messages):
         aggregate = chunk if aggregate is None else aggregate + chunk
         reasoning = _reasoning_str_from_chunk(chunk)
         if reasoning:
-            yield {"type": "thought", "content": reasoning}
+            yield {"type": "thought", "content": reasoning, "source": "model_reasoning"}
         text = _content_str(chunk.content if hasattr(chunk, "content") else "")
         if not text:
             continue
         thought, visible = splitter.feed(text)
         if thought:
-            yield {"type": "thought", "content": thought}
+            yield {"type": "thought", "content": thought, "source": "model_reasoning"}
         if not visible:
             continue
         pending += visible
@@ -1950,7 +1849,7 @@ async def _astream_filtered_events(llm, messages):
     _debug_raw_chunk("final_answer", aggregate)
     thought, visible = splitter.flush()
     if thought:
-        yield {"type": "thought", "content": thought}
+        yield {"type": "thought", "content": thought, "source": "model_reasoning"}
     pending += visible
     if pending:
         yield {"type": "token", "content": pending}
