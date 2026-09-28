@@ -1,8 +1,8 @@
 {
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
   "_project": "Trilobite",
-  "_sprint": "伙伴独立对话 MVP：独立窗口 + 隔离会话 + 完整 ReAct",
-  "_updated": "2026-09-22",
+  "_sprint": "豆包云端语音 MVP",
+  "_updated": "2026-09-28",
   "features": [
     {
       "id": "feat-workspace-fs",
@@ -1157,6 +1157,71 @@
         "feat-reasoning-provider-adapter-registry"
       ],
       "passes": true
+    },
+    {
+      "id": "feat-voice-cloud-config",
+      "priority": "P0",
+      "description": "语音配置与凭据边界",
+      "acceptance": "旧配置默认关闭；Keychain 语音 Key 显式注入；独立实例级语音 token 不暴露 Host token；配置/鉴权相关测试通过",
+      "depends_on": [],
+      "passes": false
+    },
+    {
+      "id": "feat-voice-cloud-providers",
+      "priority": "P0",
+      "description": "豆包 ASR/TTS 云端协议",
+      "acceptance": "ASR PCM/序号/尾包/full 覆盖，TTS JSON/base64/最终码/WAV 正确；超时、错误、取消关闭上游，离线协议契约通过",
+      "depends_on": [
+        "feat-voice-cloud-config"
+      ],
+      "passes": false
+    },
+    {
+      "id": "feat-voice-cloud-settings",
+      "priority": "P0",
+      "description": "独立语音设置",
+      "acceptance": "LLM 后语音页，凭据保存/删除、输入/输出状态、资源/音色、录音测试/试听、pending/即时关闭正确；UI 测试与构建通过",
+      "depends_on": [
+        "feat-voice-cloud-config",
+        "feat-voice-cloud-providers"
+      ],
+      "passes": false
+    },
+    {
+      "id": "feat-voice-cloud-input",
+      "priority": "P0",
+      "description": "按钮语音输入",
+      "acceptance": "16k mono PCM 分包、30秒上限、可取消；预览可修改/追加/替换；切会话/迟到结果无串线，发送复用现有 ChatRun；回归通过",
+      "depends_on": [
+        "feat-voice-cloud-providers",
+        "feat-voice-cloud-settings"
+      ],
+      "passes": false
+    },
+    {
+      "id": "feat-voice-cloud-narration",
+      "priority": "P0",
+      "description": "智能体简短语音解说",
+      "acceptance": "接受/终态公开内容生成短解说，经运行有效 get_llm；异步不阻塞 done；静音/停播/录音优先、跨窗口与重放去重；相关回归通过",
+      "depends_on": [
+        "feat-voice-cloud-providers",
+        "feat-voice-cloud-input"
+      ],
+      "passes": false
+    },
+    {
+      "id": "feat-voice-cloud-verify",
+      "priority": "P0",
+      "description": "云端语音 MVP 实机验收",
+      "acceptance": "真实 Tauri 主/伙伴窗口权限与录音→转写→发送→短解说播放；真实豆包账号资源/音色验证；错误/取消/恢复通过并记录证据",
+      "depends_on": [
+        "feat-voice-cloud-config",
+        "feat-voice-cloud-providers",
+        "feat-voice-cloud-settings",
+        "feat-voice-cloud-input",
+        "feat-voice-cloud-narration"
+      ],
+      "passes": false
     }
   ]
 }

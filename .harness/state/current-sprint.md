@@ -2,15 +2,15 @@
 
 > 由 HARNESS_SETUP 初始化时填写。阶段切换时人工更新。
 
-**阶段**：收口完成（2026-09-28）——Reasoning 修复四项验收全部通过；下一 Sprint 待选定
-**目标**：在保留 Python sidecar、LangChain `get_llm()` 与现有凭据边界的前提下，修复 OpenCode DeepSeek 真实 reasoning stream 丢失，并建立可覆盖多供应商的推理归一化、provider/protocol adapter registry 与原始流式契约回归。
-**完成标准**：`feat-reasoning-opencode-deepseek-adapter`、`feat-reasoning-normalization`、`feat-reasoning-provider-adapter-registry`、`feat-reasoning-stream-contract-tests` 四项验收全部通过；真实 OpenCode DeepSeek high 档能展示来自 provider 的 reasoning，且 thought/text/tool call 不串流、不重复。
+**阶段**：豆包云端语音 MVP（2026-09-28，用户授权 PLAN → BUILD）
+**目标**：按钮录音 → 豆包 ASR → 可编辑转写 → 现有 ChatRun → 简短口语解说 → 豆包 TTS；独立语音设置，保持文字任务正常。
+**完成标准**：feat-voice-cloud-config/providers/settings/input/narration/verify 的验收全部满足；实现测试与真实桌面/云端证据分开记录。
 **默认 Session 阶段**：BUILD
 **当前版本**：v0.1.0（Runtime Foundation + Note 域退场，见 `docs/releases/v0.1.0.md`）
-**当前有效决策**：`docs/design/2026-09-28-reasoning-stream-compatibility-plan.md`；不为本次修复引入 Node 模型网关或整体迁移到 Vercel AI SDK。
-**实现顺序**：OpenCode DeepSeek 专用适配 → canonical reasoning delta → provider/protocol adapter registry → raw streaming contract fixtures。
-**现有代码基线**：`core/llm.py` 已有 ChatDeepSeek/ChatAnthropic/ChatOpenAI 分派；`core/inference.py` 已能发送 DeepSeek high 档；`agents/research_agent.py` 已有 thought/token 流，但 reasoning 结构解析不完整。
-**本阶段明确不做**：重写 ReAct、改变凭据/授权边界、引入第二套 Node 推理进程、声称展示供应商未返回的隐藏思维链。
+**当前有效决策**：docs/design/2026-09-28-voice-cloud-mvp-and-local.md。第二阶段 SenseVoice/Kokoro，本期不做。
+**实现顺序**：配置与凭据 → 豆包协议 → 设置 → 按钮输入 → 短解说 → 实机验收。
+**现有代码基线**：Tauri/React、Python sidecar、现有 ChatRun 账本与 get_llm()。
+**本阶段明确不做**：本地模型、唤醒词、自动发送、声音复刻、全双工；不重写 ReAct 或 Keychain。
 **保留约束**：凭据、授权、审计、不可逆外部副作用、监督器和回退边界继续遵守项目不可变安全规则，但不预设新的伙伴内部架构。
 **回退记录**：当前 `main` 已直接回到普通对话基线 `f670af78d58f30ffa708d565fa65ed884a3e1bea`；其后的委派实现不再保留在当前分支。
 **分支**：`feat/companion-minimal-desire-loop`
