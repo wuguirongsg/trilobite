@@ -382,6 +382,10 @@ fn apply_llm_keys(cmd: &mut Command, all_keys: &HashMap<String, String>) {
     }
 }
 
+fn voice_api_key(all_keys: &HashMap<String, String>, allowed: bool) -> &str {
+    if allowed { all_keys.get("voice_doubao").map(String::as_str).unwrap_or("") } else { "" }
+}
+
 /// Finder 启动的 macOS 应用不会继承用户 shell 的 PATH。sidecar 要调用用户
 /// 已安装的 TeX / Pandoc 等本机工具，因此在不覆盖原 PATH 的前提下补齐系统
 /// 安装路径。这里不执行或下载任何程序，只影响子进程的查找顺序。
@@ -442,6 +446,9 @@ pub async fn spawn_sidecar(
     max_tool_rounds: u32,
     reflection_before_save: bool,
     all_keys: &HashMap<String, String>,
+    voice_config: &trilobite_runtime::config::VoiceConfig,
+    voice_token: &str,
+    voice_allowed: bool,
 ) -> Result<SidecarHandle, String> {
     // 子进程自行绑定 127.0.0.1:0，并通过实例数据根内的端口文件回报实际端口。
     let port_file = crate::runtime::reset_managed_port_file(std::path::Path::new(app_data_dir), "sidecar")?;
@@ -559,6 +566,10 @@ pub async fn spawn_sidecar(
     }
     apply_all_api_keys(&mut cmd, all_keys);
     apply_llm_keys(&mut cmd, all_keys);
+    cmd.env("TLB_VOICE_CONFIG", serde_json::to_string(voice_config).map_err(|e| e.to_string())?)
+        .env("TLB_VOICE_SESSION_TOKEN", voice_token)
+        .env("TLB_VOICE_ALLOWED", if voice_allowed { "true" } else { "false" })
+        .env("TLB_VOICE_DOUBAO_API_KEY", voice_api_key(all_keys, voice_allowed));
 
     let child = cmd
         .spawn()
@@ -638,6 +649,17 @@ pub async fn spawn_sidecar(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn voice_credential_is_separate_and_candidates_receive_none() {
+        let mut keys = HashMap::from([("bytedance".into(), "text-key".into())]);
+        assert_eq!(voice_api_key(&keys, true), "");
+        keys.insert("voice_doubao".into(), "voice-key".into());
+        assert_eq!(voice_api_key(&keys, true), "voice-key");
+        assert_eq!(voice_api_key(&keys, false), "");
+        assert!(!is_llm_key("voice_doubao"));
+        assert!(is_llm_key("bytedance"));
+    }
 
     #[test]
     fn preferred_paths_precede_and_deduplicate_inherited_path() {

@@ -133,6 +133,7 @@ fn show_companion_control(app: &tauri::AppHandle) {
                     window.on_window_event(move |event| {
                         if let WindowEvent::CloseRequested { api, .. } = event {
                             api.prevent_close();
+                            let _ = close_handle.emit("voice-window-hidden", "companion-control");
                             if let Some(window) = close_handle.get_webview_window("companion-control") {
                                 let _ = window.hide();
                             }
@@ -209,6 +210,7 @@ async fn hide_quick_capture_window(app: tauri::AppHandle) {
 
 #[tauri::command]
 async fn hide_companion_control_window(app: tauri::AppHandle) {
+    let _ = app.emit("voice-window-hidden", "companion-control");
     if let Some(window) = app.get_webview_window("companion-control") {
         let _ = window.hide();
     }
@@ -684,6 +686,12 @@ pub fn run() {
                             return;
                         }
                     };
+                    let (voice_config, voice_token, voice_allowed) = {
+                        let state = handle.state::<AppState>();
+                        let config = state.config.read().unwrap().voice.clone();
+                        let token = state.voice_token.read().unwrap().clone();
+                        (config, token, !state.runtime.is_candidate())
+                    };
                     match sidecar::spawn_sidecar(
                         &active_provider,
                         &active_model,
@@ -713,6 +721,9 @@ pub fn run() {
                         max_tool_rounds,
                         reflection_before_save,
                         &all_keys,
+                        &voice_config,
+                        &voice_token,
+                        voice_allowed,
                     )
                     .await
                     {
@@ -770,6 +781,10 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            commands::voice::get_voice_context,
+            commands::voice::set_voice_config,
+            commands::voice::claim_voice,
+            commands::voice::apply_voice_config,
             show_quick_capture_window,
             hide_quick_capture_window,
             show_companion_control_window,

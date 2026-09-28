@@ -41,6 +41,51 @@ pub struct AppConfig {
     /// 已保存 API Key 的 provider 标记。这里只存 provider 名，不存密钥内容。
     #[serde(default)]
     pub api_key_providers: BTreeSet<String>,
+    /// 音频服务配置，凭据仅存系统安全存储。
+    #[serde(default)]
+    pub voice: VoiceConfig,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct VoiceConfig {
+    pub enabled: bool,
+    pub narration_enabled: bool,
+    pub credential_revision: u64,
+    pub asr_provider: String,
+    pub tts_provider: String,
+    pub doubao: DoubaoVoiceConfig,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct DoubaoVoiceConfig {
+    pub asr_resource_id: String,
+    pub tts_resource_id: String,
+    pub speaker: String,
+}
+
+impl Default for DoubaoVoiceConfig {
+    fn default() -> Self {
+        Self {
+            asr_resource_id: "volc.seedasr.sauc.duration".into(),
+            tts_resource_id: "seed-tts-2.0".into(),
+            speaker: "zh_female_vv_uranus_bigtts".into(),
+        }
+    }
+}
+
+impl Default for VoiceConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            narration_enabled: false,
+            credential_revision: 0,
+            asr_provider: "doubao".into(),
+            tts_provider: "doubao".into(),
+            doubao: DoubaoVoiceConfig::default(),
+        }
+    }
 }
 
 fn default_theme() -> String {
@@ -214,6 +259,7 @@ impl Default for AppConfig {
             vision: VisionConfig::default(),
             search: SearchConfig::default(),
             api_key_providers: BTreeSet::new(),
+            voice: VoiceConfig::default(),
             science_enabled: false,
             solvers_enabled: false,
             max_tool_rounds: default_max_tool_rounds(),
@@ -313,6 +359,11 @@ mod tests {
         .expect("config without llm_model_history should remain readable");
 
         assert!(config.llm_model_history.is_empty());
+        assert!(!config.voice.enabled);
+        assert!(!config.voice.narration_enabled);
+        assert_eq!(config.voice.doubao.asr_resource_id, "volc.seedasr.sauc.duration");
+        assert_eq!(config.voice.doubao.tts_resource_id, "seed-tts-2.0");
+        assert_eq!(config.voice.credential_revision, 0);
     }
 
     #[test]

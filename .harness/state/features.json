@@ -1164,7 +1164,7 @@
       "description": "语音配置与凭据边界",
       "acceptance": "旧配置默认关闭；Keychain 语音 Key 显式注入；独立实例级语音 token 不暴露 Host token；配置/鉴权相关测试通过",
       "depends_on": [],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-voice-cloud-providers",

@@ -12,5 +12,6 @@ pub mod project_delegation;
 pub mod projects;
 pub mod runtime;
 pub mod sidecar;
+pub mod voice;
 pub mod vault;
 pub mod workspace_fs;
