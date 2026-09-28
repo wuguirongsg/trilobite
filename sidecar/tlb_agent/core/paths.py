@@ -20,9 +20,14 @@ def data_root() -> Path:
 
 
 def project_id() -> str:
-    settings = AgentSettings()
-    pid = (settings.tlb_project_id or "").strip()
-    return pid or "default"
+    """数据分桶 id（REQ-61）。
+
+    绑定对话 → 该项目 id；未绑定对话 → ``"default"``（应用级分桶）；
+    无 run 上下文（HTTP 端点、后台任务）→ 回落进程 TLB_PROJECT_ID，保持既有行为。
+    """
+    from tlb_agent.core.workspace_context import workspace_project_id
+
+    return workspace_project_id()
 
 
 def project_dir() -> Path:

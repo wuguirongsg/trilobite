@@ -34,12 +34,13 @@ TEXT_EXTS = {
 
 
 def _vault() -> Path:
-    from tlb_agent.core.settings import AgentSettings
+    """当前 run 的工作区根（REQ-61）。
 
-    raw = AgentSettings().tlb_vault_path
-    if not raw:
-        raise ValueError("vault path 未配置")
-    return Path(raw).resolve()
+    绑定对话 → 绑定项目的工作区；未绑定对话 → 应用级草稿根；无 run → 进程 vault。
+    """
+    from tlb_agent.core import workspace_context
+
+    return workspace_context.workspace_root()
 
 
 def _safe(rel: str) -> Path:
@@ -55,9 +56,9 @@ def _safe(rel: str) -> Path:
 
 
 def _safe_any(path: str) -> Path:
-    """读取路径解析：相对路径仍相对 vault；绝对路径允许落在可信工作根内。
+    """读取路径解析：相对路径相对当前 run 的工作区根；绝对路径允许落在可信工作根内。
 
-    与 ``_safe`` 的区别：作用域从「单一 vault 前缀」扩展为「vault ∪ 生效可信根」。
+    与 ``_safe`` 的区别：作用域从「单一工作区根前缀」扩展为「工作区根 ∪ 生效可信根」。
     相对路径语义保持不变；可信根外的路径仍被拒（REQ-26）。
     """
     from tlb_agent.core import trusted_roots
@@ -77,27 +78,42 @@ def _safe_any(path: str) -> Path:
     return _safe(raw)
 
 
-def _write_scoped(*, path: str, content: str, target: Path) -> dict:
-    """写入：vault 内走原命令；可信根内走 scoped 命令（不索引）。"""
-    vault = _vault()
-    in_vault = str(target.resolve()) == str(vault) or str(target.resolve()).startswith(
-        str(vault) + os.sep
-    )
-    if in_vault:
-        return host_client.write_workspace_file(path=path, content=content)
-    from tlb_agent.core import trusted_roots
+def _within(path: Path, root: Path) -> bool:
+    """判断 path 是否等于 root 或位于 root 之下（均为已解析的绝对路径）。"""
+    return path == root or str(path).startswith(str(root) + os.sep)
 
-    if not trusted_roots.path_writable(str(target.resolve())):
-        raise ValueError("target trusted root is read-only or not trusted")
+
+def _write_scoped(*, path: str, content: str, target: Path) -> dict:
+    """写入路由（REQ-61 / REQ-27）。
+
+    1. 目标在**宿主进程 vault** 内 → 走 /workspace/write（原命令路径，会索引）；
+    2. 否则若目标在**本次 run 的工作区根**内（绑定项目 ≠ 宿主工作区，或未绑定对话的
+       应用级草稿根）→ 走 /workspace/write-scoped，并把该根作为显式可写根交给 Host
+       （外部写入不索引）；
+    3. 其余情况沿用可信根判定（REQ-26/27）：仅可写信根内允许，否则拒绝。
+    """
+    from tlb_agent.core import trusted_roots, workspace_context
+
+    resolved = target.resolve()
+    process_vault = workspace_context.process_vault_root()
+    if process_vault is not None and _within(resolved, process_vault):
+        return host_client.write_workspace_file(path=path, content=content)
+
     roots = [
         {"path": r.path, "scope": r.scope}
         for r in trusted_roots.active_roots()
         if r.scope == "rw"
     ]
+    run_root = workspace_context.workspace_root_or_none()
+    if run_root is not None and _within(resolved, run_root):
+        roots.append({"path": str(run_root), "scope": "rw"})
+    elif not trusted_roots.path_writable(str(resolved)):
+        raise ValueError("target trusted root is read-only or not trusted")
+
     saved = host_client.write_workspace_file_scoped(
-        path=str(target.resolve()), content=content, trusted_roots=roots
+        path=str(resolved), content=content, trusted_roots=roots
     )
-    saved.setdefault("path", str(target.resolve()))
+    saved.setdefault("path", str(resolved))
     return saved
 
 

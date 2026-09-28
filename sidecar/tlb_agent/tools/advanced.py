@@ -30,12 +30,14 @@ from tlb_agent.tools.sandbox_common import (
 
 
 def _vault_path() -> Path:
-    from tlb_agent.core.settings import AgentSettings
+    """当前 run 的工作区根（REQ-61）。
 
-    s = AgentSettings()
-    if not s.tlb_vault_path:
-        raise ValueError("vault path 未配置（TLB_VAULT_PATH 未设置）")
-    return Path(s.tlb_vault_path).resolve()
+    绑定对话 → 绑定项目的工作区；未绑定对话 → 应用级草稿根（不指向任何项目仓）；
+    无 run 上下文 → 进程 vault。
+    """
+    from tlb_agent.core import workspace_context
+
+    return workspace_context.workspace_root()
 
 
 def _safe_path(rel: str) -> Path:

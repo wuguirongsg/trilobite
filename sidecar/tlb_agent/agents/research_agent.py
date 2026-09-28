@@ -20,6 +20,7 @@ import os
 import re
 import sys
 import uuid
+from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import datetime
 from pathlib import Path
@@ -1332,10 +1333,12 @@ async def _build_user_message_for_chat(
 def _load_at_mention_note(path: str) -> tuple[str, str]:
     """加载 @ 引用笔记：短文全文，长文摘要+前缀。返回 (status, payload)。"""
     try:
-        settings = AgentSettings()
-        if not settings.tlb_vault_path:
+        from tlb_agent.core import workspace_context
+
+        try:
+            vault = workspace_context.workspace_root()
+        except ValueError:
             return "【引用笔记读取失败】", "vault path 未配置"
-        vault = Path(settings.tlb_vault_path).resolve()
         target = (vault / path).resolve()
         if not str(target).startswith(str(vault)):
             return "【引用笔记读取失败】", f"路径不在 vault 范围内: {path}"
@@ -2065,8 +2068,65 @@ def _context_window_target(settings) -> tuple[str, str]:
     return settings.tlb_llm_provider, settings.tlb_llm_model
 
 
+def _resolve_run_workspace(req: ChatRequest) -> tuple[str, str, bool, str]:
+    """解析本次 run 的工作区根（REQ-61）。返回 (root, project_id, bound, title)。
+
+    Host 持久化的 conversation binding 是唯一权威：绑定对话取绑定项目的工作区；
+    未绑定（或绑定项目工作区不可读）时取**应用级草稿根**（数据根分桶，绝不指向任何
+    项目仓）。**不**回落到进程 TLB_VAULT_PATH——那正是「读了另一个项目」的来源。
+    解析结果同时挂在 ``req._run_scope_resolved`` 上，供主体复用，避免重复 Host 调用。
+    """
+    from tlb_agent.core import workspace_context
+    from tlb_agent.tools.project_tools import resolve_scope_for_session
+
+    try:
+        scope = resolve_scope_for_session(req.session_id)
+    except Exception as e:  # noqa: BLE001 - 解析失败不阻断对话
+        logger.warning("_resolve_run_workspace: scope resolve failed: %s", e)
+        scope = None
+    setattr(req, "_run_scope_resolved", scope)
+
+    bound_workspace = _bound_project_workspace(scope) if scope is not None else None
+    binding = getattr(scope, "binding", None)
+    project_id = str(getattr(binding, "project_id", "") or "") if binding else ""
+    root = _project_context_workspace(
+        bound_workspace=bound_workspace,
+        is_project_bound=bool(project_id),
+        fallback_vault=str(workspace_context.unbound_scratch_root()),
+    )
+    if project_id and bound_workspace:
+        return root, project_id, True, ""
+    return root, workspace_context.UNBOUND_PROJECT_ID, False, ""
+
+
+@contextmanager
+def _run_workspace_scope(req: ChatRequest):
+    """为整个 run 绑定工作区根；离开时（正常结束 / 异常 / 生成器被关闭）清理。"""
+    from tlb_agent.core import workspace_context
+
+    root, project_id, bound, title = _resolve_run_workspace(req)
+    token = workspace_context.set_run_workspace(
+        root=root, project_id=project_id, bound=bound, project_title=title
+    )
+    try:
+        yield
+    finally:
+        workspace_context.reset_run_workspace(token)
+
+
 async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
-    """对话 ReAct 循环，yield SSE 字符串序列。"""
+    """对话 ReAct 循环，yield SSE 字符串序列。
+
+    REQ-61：整个 run 期间绑定「本次 run 的工作区根」——绑定对话取其项目工作区，
+    未绑定对话取应用级草稿根；文件 / shell 工具与项目上下文注入均以它为准。
+    """
+    with _run_workspace_scope(req):
+        async for chunk in _run_chat_stream(req):
+            yield chunk
+
+
+async def _run_chat_stream(req: ChatRequest) -> AsyncIterator[str]:
+    """run_chat 主体：在 run 级工作区上下文内执行。"""
     bind_llm_session(req.session_id)
     bind_llm_override(_resolve_conversation_llm(req))
     tier = _get_model_tier()
@@ -2076,7 +2136,10 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
     # project_id 决定是否加载当前 Vault 的项目/仓库上下文。
     from tlb_agent.tools.project_tools import resolve_scope_for_session
 
-    authoritative_scope = resolve_scope_for_session(req.session_id)
+    # 复用 _run_workspace_scope 已解析的权威 scope（同一个 run，避免重复 Host 调用）。
+    authoritative_scope = getattr(req, "_run_scope_resolved", None)
+    if authoritative_scope is None:
+        authoritative_scope = resolve_scope_for_session(req.session_id)
     is_project_bound = authoritative_scope.binding is not None
     authoritative_project_id = (
         authoritative_scope.binding.project_id if authoritative_scope.binding else None
@@ -2096,14 +2159,13 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
     self_source_workspace = is_self_source_workspace(
         settings.tlb_source_root, evolution_workspace
     )
-    # 【项目规则】/【代码仓库状态】的来源工作区必须同样取「对话绑定项目的工作区」，
-    # 不能用进程级 TLB_VAULT_PATH：它只在 Host switch_vault 时更新，不随对话绑定项目
-    # 变化，否则 TuiCode 的对话会注入 trilobite 的 AGENTS.md 与仓库状态（REQ-59）。
-    project_context_workspace = _project_context_workspace(
-        bound_workspace=bound_workspace,
-        is_project_bound=is_project_bound,
-        fallback_vault=vault_path,
-    )
+    # 【项目规则】/【代码仓库状态】的来源工作区 = 本次 run 的工作区根（REQ-61）：
+    # 绑定对话 → 绑定项目工作区；未绑定对话 → 应用级草稿根。绝不取进程级
+    # TLB_VAULT_PATH——它只在 Host switch_vault 时更新，不随对话绑定项目变化，
+    # 否则 TuiCode 的对话会注入 trilobite 的 AGENTS.md 与仓库状态（REQ-59）。
+    from tlb_agent.core import workspace_context
+
+    project_context_workspace = str(workspace_context.workspace_root())
 
     # 用户最后一条消息文本，供技能/工具包的关键词预加载使用
     user_text = ""
