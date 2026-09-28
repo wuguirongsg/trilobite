@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-28 13:35] DONE Reasoning 修复 T1-T3 完成、T4 离线契约完成；948 项 sidecar 回归通过，真实 OpenCode high 冒烟待应用侧验证 → sessions/2026-09-28-1335.md
+
 [2026-09-28 13:05] VERIFY 定位 OpenCode DeepSeek thinking 丢失于通用 ChatOpenAI 响应适配层，并完成全量 SDK 迁移与 provider/protocol adapter 方案评估
 
 [2026-09-24 12:28] FIX 修复伙伴 A/B 项目下拉被会话绑定读取失败连带清空：项目目录与绑定改为独立加载，临时伙伴会话未落库时仍保留项目选项；新增回归测试，前端 219 测试、TypeScript 与生产构建通过
