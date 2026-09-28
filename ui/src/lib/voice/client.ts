@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { resolveSidecarPort, sidecarUrl } from "../sidecar";
+import { sidecarUrl } from "../sidecar";
 
 export interface VoiceConfig {
   enabled: boolean;
@@ -15,6 +15,7 @@ export interface VoiceContext {
   config: VoiceConfig;
   allowed: boolean;
   key_saved: boolean;
+  sidecar_port: number | null;
 }
 export interface VoiceStatus {
   config: VoiceConfig;
@@ -32,7 +33,8 @@ export const claimVoice = () => invoke<void>("claim_voice");
 export const applyVoiceConfig = () => invoke<number>("apply_voice_config");
 export async function voiceConnection() {
   const context = await getVoiceContext();
-  return { ...context, port: await resolveSidecarPort() };
+  if (!context.sidecar_port) throw new Error("语音服务未启动，请稍后重试");
+  return { ...context, port: context.sidecar_port };
 }
 export type VoiceConnection = Awaited<ReturnType<typeof voiceConnection>>;
 export class VoiceServiceError extends Error {

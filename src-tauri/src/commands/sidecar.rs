@@ -64,6 +64,7 @@ pub async fn restart_sidecar_internal(
     state: &AppState,
     require_api_key: bool,
 ) -> Result<u16, String> {
+    let _spawn_guard = state.sidecar_spawn_lock.lock().await;
     let (provider, model, base_url, image_config, vision_config) = {
         let cfg = state.config.read().map_err(|e| e.to_string())?;
         (

@@ -686,6 +686,9 @@ pub fn run() {
                             return;
                         }
                     };
+                    let startup_state = handle.state::<AppState>();
+                    let _spawn_guard = startup_state.sidecar_spawn_lock.lock().await;
+                    if startup_state.runtime.sidecar_port().is_some() { return; }
                     let (voice_config, voice_token, voice_allowed) = {
                         let state = handle.state::<AppState>();
                         let config = state.config.read().unwrap().voice.clone();

@@ -37,11 +37,13 @@ pub struct VoiceContext {
     config: VoiceConfig,
     allowed: bool,
     key_saved: bool,
+    sidecar_port: Option<u16>,
 }
 
 #[tauri::command]
-pub fn get_voice_context(window: WebviewWindow, state: State<'_, AppState>) -> Result<VoiceContext, String> {
+pub async fn get_voice_context(window: WebviewWindow, state: State<'_, AppState>) -> Result<VoiceContext, String> {
     require_voice_window(&window, &state)?;
+    let _spawn_guard = state.sidecar_spawn_lock.lock().await;
     let config = state.config.read().map_err(|e| e.to_string())?;
     Ok(VoiceContext {
         token: state.voice_token.read().map_err(|e| e.to_string())?.clone(),
@@ -49,6 +51,7 @@ pub fn get_voice_context(window: WebviewWindow, state: State<'_, AppState>) -> R
         config: config.voice.clone(),
         allowed: !state.runtime.is_candidate(),
         key_saved: config.api_key_providers.contains("voice_doubao"),
+        sidecar_port: state.runtime.sidecar_port(),
     })
 }
 
