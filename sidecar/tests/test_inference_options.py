@@ -80,7 +80,7 @@ def test_gemini_25_flash_tool_selection_disables_thinking():
     resolved = resolve_inference_options(
         "gemini",
         "gemini-2.5-flash",
-        InferenceOptions(reasoning_effort="high"),
+        InferenceOptions(reasoning_effort="high", tool_selection_reasoning="auto"),
         purpose="tool_selection",
     )
 
@@ -126,7 +126,7 @@ def test_gemini_37_flash_tool_selection_uses_low_not_minimal():
     resolved = resolve_inference_options(
         "gemini",
         "gemini-3.7-flash",
-        InferenceOptions(reasoning_effort="high"),
+        InferenceOptions(reasoning_effort="high", tool_selection_reasoning="auto"),
         purpose="tool_selection",
     )
 
@@ -162,7 +162,7 @@ def test_glm_53_flash_rejects_disable_and_clamps_tool_selection_to_low():
     resolved = resolve_inference_options(
         "glm",
         "glm-5.3-flash",
-        InferenceOptions(reasoning_effort="xhigh"),
+        InferenceOptions(reasoning_effort="xhigh", tool_selection_reasoning="auto"),
         purpose="tool_selection",
     )
 
@@ -183,16 +183,35 @@ def test_glm_53_flash_maps_supported_effort():
     assert resolved.model_kwargs["reasoning_effort"] == "high"
 
 
-def test_tool_selection_disables_optional_reasoning():
+def test_tool_selection_disables_optional_reasoning_with_auto_policy():
+    """auto 策略下，可关闭的模型在工具轮降级为 none（省时延）。"""
     resolved = resolve_inference_options(
         "deepseek",
         "deepseek-v4-flash",
-        InferenceOptions(reasoning_effort="max"),
+        InferenceOptions(reasoning_effort="max", tool_selection_reasoning="auto"),
         purpose="tool_selection",
     )
 
     assert resolved.effective_effort == "none"
     assert resolved.model_kwargs["extra_body"]["thinking"]["type"] == "disabled"
+
+
+def test_tool_selection_follows_requested_effort_by_default():
+    """默认 follow 策略：工具轮不降级，沿用用户所选档位（DeepSeek thinking 可全程开启）。
+
+    依据：实测 https://api.deepseek.com 下 thinking:{type:enabled} + tools + tool_choice
+    均可返回 200 且产生 reasoning_content，故工具轮无需强制关闭推理。
+    """
+    resolved = resolve_inference_options(
+        "deepseek",
+        "deepseek-v4-flash",
+        InferenceOptions(reasoning_effort="high"),
+        purpose="tool_selection",
+    )
+
+    assert resolved.effective_effort == "high"
+    assert resolved.model_kwargs["extra_body"]["thinking"]["type"] == "enabled"
+    assert resolved.model_kwargs["reasoning_effort"] == "high"
 
 
 def test_unsupported_effort_falls_back_without_sending_reasoning_fields():
@@ -293,7 +312,7 @@ def test_gemini_3_mandatory_none_via_tool_selection_gets_low_not_silent():
     resolved = resolve_inference_options(
         "gemini",
         "gemini-3-pro",
-        InferenceOptions(reasoning_effort="high"),
+        InferenceOptions(reasoning_effort="high", tool_selection_reasoning="auto"),
         purpose="tool_selection",
     )
 

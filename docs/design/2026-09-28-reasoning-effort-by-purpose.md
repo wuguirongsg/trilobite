@@ -1,9 +1,29 @@
 # ADR：按用途分流的推理档位（reasoning effort by purpose）
 
-- 日期：2026-09-28
-- 状态：已采纳（A3 部分落地；C/H 待评估）
+- 日期：2026-09-28（2026-09-29 更新：实测裁决 + 默认策略反转）
+- 状态：已采纳（A3 + C + 1 + H 全部落地）
 - 相关代码：`sidecar/tlb_agent/core/inference.py`、`sidecar/tlb_agent/core/models.py`、`sidecar/tlb_agent/agents/research_agent.py`
 - 相关测试：`sidecar/tests/test_inference_options.py`
+
+## 实测裁决（2026-09-29，决定性证据）
+
+对 `https://api.deepseek.com`（model `deepseek-flash`）发起 4 组真实请求：
+
+| # | 请求组合 | HTTP | 说明 |
+|---|---|---|---|
+| 1 | `thinking:{type:"disabled"}` | 200 | 网关**接受** disabled → `can_disable=True` 假设成立 |
+| 2 | `thinking:{type:"enabled"}` 无 tools | 200 | 可开启 |
+| 3 | `thinking:{type:"enabled"}` + tools + `tool_choice:"auto"` | 200 | **共存** |
+| 4 | `thinking:{type:"enabled"}` + tools + 强制 tool | 200 | **共存** |
+
+补充验证响应体：组合 3 返回**真实产生 123 字符 `reasoning_content`**；组合 1（disabled）无 reasoning_content。
+
+**结论**：
+1. DeepSeek 的 thinking **可以**与工具调用（含强制 `tool_choice`）共存，此前"强制降级以规避 400"的
+   理由**不成立**（至少对 deepseek 官方端点如此）。
+2. 因此工具轮强制关闭推理是**过度保守**的设计，直接导致"Agent 对话看起来全程不思考"。
+3. 边界：仅验证 deepseek 官方端点；opencode zen/go 网关因凭据在 Keychain（监督边界不可读）**未能实测**，
+   其对 thinking 的接受度**未验证**，沿用同一降级策略时风险自担。
 
 ## 背景
 
@@ -47,33 +67,40 @@
 
 **不变量**：删除仅涉及字段定义与唯一读取点，无对外契约引用（已核实）。
 
-### D2（记录，未实施，C）：工具轮降级策略可配置化
+### D2（已实施，C）：工具轮降级策略可配置化
 
-**现状**：`purpose in {"tool_selection","background"} ⇒ 强制 none` 是硬编码策略。
-**问题**：这是"全有/全无"的硬策略，不是"探测 + 降级"，导致 tool_selection 这一个降级吞掉整个主流思考能力。
-**候选**：`InferenceOptions` 新增 `tool_selection_reasoning: "force_none" | "follow"`，默认保持 `force_none`（零行为变更）；
-选 `follow` 时为 tool calling 自动关闭强制 `tool_choice`（DeepSeek 400 的真正触发条件）。
-**前置门**：需先真机实测 DeepSeek 思考模式与 tool calling 是否可共存，未实测前不得实施。
+**现状（改前）**：`purpose in {"tool_selection","background"} ⇒ 强制 none` 是硬编码策略，把"模型能否关闭"
+（`can_disable`）当作"工具轮是否该关闭"（策略）使用。
+**问题**：这是"全有/全无"的硬策略，导致 tool_selection 这一个降级吞掉整个主流思考能力。
+**已实施**：`InferenceOptions` 新增 `tool_selection_reasoning: "auto" | "follow"`，**默认 `follow`**：
+- `follow`（新默认）：工具轮**沿用用户所选档位**，不再降级 → Agent 对话可全程开启 thinking。
+- `auto`（旧行为，显式可选）：可关闭的模型降为 none，mandatory 模型降到最低档。
 
-### D3（记录）：可观测性缺口
+**决策依据**：实测已证伪"thinking 与工具调用冲突"（见上），故默认不再保守降级。
 
-UI 的档位标签与真实生效档位不一致的风险：气泡可能显示"深度思考 高"，但 tool_selection 请求实为 `disabled`。
-建议后续在 `ResolvedInference.as_event()` 暴露**每用途的真实生效档位**，让 UI 展示真相而非请求值。
+### D3（已实施，1）：可观测性
 
-## 兼容边界（隐性策略显性化）
+`ResolvedInference.as_event()` 新增 `tool_selection_reasoning` 字段，使 UI/日志可看到当前工具轮策略。
+（注：`effective_effort` 本就按 purpose 解析，UI 展示的是该次请求的真实生效档位。）
 
-| 场景 | 现行行为 |
+## 兼容边界（隐性策略显性化，2026-09-29 更新）
+
+| 场景 | 现行行为（默认 follow） |
 |---|---|
 | 模型不支持推理 | 不发 thinking 参数，回落 `provider_default` |
 | `reasoning_effort == provider_default` | 不发 thinking 参数 |
-| `purpose ∈ {tool_selection, background}` 且 `can_disable` | 强制 `none` → `thinking.type=disabled` |
-| 同上但 `mandatory`（不可关闭） | 降到最低可用档（`low` 或有则取最低） |
+| `purpose ∈ {tool_selection, background}`（默认 follow） | **不降级，沿用用户档位** |
+| 同上，显式 `tool_selection_reasoning="auto"` 且 `can_disable` | 强制 `none` → `thinking.type=disabled` |
+| 同上，`auto` 且 `mandatory`（不可关闭） | 降到最低可用档（`low` 或有则取最低） |
 | `purpose == final_answer` | 不降级，等于用户所选档位 |
 
 ## 影响面
 
-- A3 改动：`core/models.py`（删字段）、`agents/research_agent.py`（删失效转换块）。
-- 无行为变更（死代码清除），无接口变更（对外无引用）。
+- A3：`core/models.py`（删 `thinking_enabled`）、`agents/research_agent.py`（删失效转换块）。
+- C：`core/inference.py`（`InferenceOptions.tool_selection_reasoning` + `resolve` 解耦 can_disable 与降级决策 + `as_event` 暴露策略）。
+- 1：默认策略由"工具轮强制关"改为"沿用用户档位"。
+- 行为变更（默认）：**Agent 对话的工具轮现在会按用户档位开启 thinking**，可能增加时延与 token 成本。
+- 测试：`test_inference_options.py` 5 条旧断言改为显式 `auto` 路径，新增 1 条锁定 `follow` 默认；38 passed。
 - 清理了 `reasoning_effort` 被写入非法值 `"auto"` 的唯一路径。
 
 ## 遗留问题

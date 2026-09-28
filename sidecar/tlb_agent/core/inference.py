@@ -32,6 +32,10 @@ class InferenceOptions(BaseModel):
     temperature: float | None = Field(default=None, ge=0, le=2)
     # Display-only: it controls context accounting, never provider generation.
     context_window_tokens: int | None = Field(default=None, ge=1, le=10_000_000)
+    # 工具轮（tool_selection / background）的推理策略：
+    # - "auto"：可关闭的模型自动降为 none（省时延），不可关闭的降到最低档（历史默认行为）
+    # - "follow"：沿用用户所选档位，不在工具轮降级（用户显式要求全程思考时使用）
+    tool_selection_reasoning: Literal["auto", "follow"] = "follow"
 
 
 @dataclass(frozen=True)
@@ -77,6 +81,7 @@ class ResolvedInference:
             "model": self.capabilities.model,
             "requested_effort": self.requested.reasoning_effort,
             "effective_effort": self.effective_effort,
+            "tool_selection_reasoning": self.requested.tool_selection_reasoning,
             "max_output_tokens": self.requested.max_output_tokens,
             "temperature": self.requested.temperature,
             "stream_visibility": self.capabilities.stream_visibility,
@@ -369,7 +374,11 @@ def resolve_inference_options(
     effort: ReasoningEffort = requested.reasoning_effort
     warnings: list[str] = []
 
-    if purpose in {"tool_selection", "background"} and effort != "none":
+    if (
+        requested.tool_selection_reasoning == "auto"
+        and purpose in {"tool_selection", "background"}
+        and effort != "none"
+    ):
         if caps.can_disable:
             effort = "none"
         elif caps.mandatory:
