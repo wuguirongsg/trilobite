@@ -32,6 +32,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-09-28] [用户确认·语音两阶段/DESIGN] **先豆包云端 MVP，再 SenseVoice + Kokoro 本地化**：供应商与阶段顺序已确认；MVP 为按钮录音 → 转写预览/编辑 → 手动发送 → 现有 ChatRun → 开始/终态短解说 → 豆包 TTS 播放。下一阶段用 sherpa-onnx 本地音频 provider 复用同一契约；“小 T”唤醒、过程解说、自动发送和全双工后置。具体接口、凭据、文件拆分与验收见 `docs/design/2026-09-28-voice-cloud-mvp-and-local.md`；决策见 `.harness/registry/decisions/2026-09-28-voice-cloud-local.md`。**设计已产出，开发尚未排期/实现，不改 Sprint/features。** 下方两条为历史候选评估，供应商与排序以本条为准。
+
 - [2026-09-28] [用户·本地语音补充/DESIGN] **语音识别与合成可完全本地化**：候选一为 sherpa-onnx + SenseVoice int8 / Kokoro v1.1 中文；候选二为 Apple Silicon 上 MLX-Audio + Qwen3-ASR-0.6B / Qwen3-TTS-0.6B 的量化模型。保留事件驱动短解说；ASR/TTS 本地化与 Agent/解说 LLM 本地化独立。尚未实测硬件、性能或音质，未定案、未实现。补充见 `.harness/registry/decisions/2026-09-28-voice-interface.md`。
 
 - [2026-09-28] [用户·语音交互/DESIGN] **按钮/“小 T”唤醒输入与智能体简短口语解说**：语音输入经 ASR 接现有会话；待机唤醒优先本地 KWS。输出根据真实运行事件、公开分析检查点和结果生成一两句日常解说，而非朗读全文或原始 reasoning。建议先验证按钮 + 豆包 ASR 2.0 + 豆包/MiniMax 流式 TTS，再加中英 KWS 与打断；GPT-Live client delegation 作为更自然全双工前台的后续候选。须验证“小 T”误唤醒/漏检、回声、播放去重与状态接地。**Proposed，未排期、未实现**。见 `.harness/registry/decisions/2026-09-28-voice-interface.md`。
@@ -127,6 +129,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 - [2026-09-07] [用户确认] 智能体自操作采用交错迭代：Goal Agenda 后插入类型化动作协议与 L0 应用内控制；主动消息 Outbox、设置变更提案在 Scheduler 与 Outcome 具备后再进入当前开发队列。详见 `docs/design/2026-09-07-agent-self-operation-control-plane-design.md`。
 
 ## 已知约束与坑
+
+- [2026-09-28] 豆包录音文件极速版当前公开契约要求音频 URL；云端语音 MVP 改用一句话识别 WS 的实时 PCM 上传，结束后必须等最终包。TTS V3 是 chunked JSON/base64 音频，不能直接当 PCM body 播放。新增 `/voice/*` 须独立鉴权：现有 sidecar CORS 允许任意来源，而 `TLB_HOST_TOKEN` 是 sidecar → Rust 的高权限凭据，不能暴露给 UI。 — 官方接口与现有源码核对，详见语音实施文档。
 
 - [2026-09-17] `pnpm tauri dev --no-watch` 只关闭 Tauri CLI 对 Rust/宿主侧源码的文件监听，不会关闭 `build.beforeDevCommand` 启动的 Vite watcher/HMR；本仓 `beforeDevCommand` 为 `pnpm --filter ui dev`，且 Vite 仅忽略 `src-tauri/**`，因此自我迭代修改 `ui/` 仍会热更新并重挂 React 边界。 — 排查自我迭代期间重复消费者时确认，不能把 `--no-watch` 当作“整个开发栈禁用监听”。
 
