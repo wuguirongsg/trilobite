@@ -2015,6 +2015,24 @@ def _bound_project_workspace(scope) -> str | None:
     return str(root) if root else None
 
 
+def _project_context_workspace(
+    *, bound_workspace: str | None, is_project_bound: bool, fallback_vault: str
+) -> str:
+    """【项目规则】/【代码仓库状态】注入的来源工作区（REQ-59）。
+
+    绑定对话只能用「该对话绑定项目的工作区」；进程级 ``TLB_VAULT_PATH`` 在 sidecar
+    启动时固定、只在 Host switch_vault 时更新，不随对话绑定项目变化，用它会把别的
+    项目的 AGENTS.md 与仓库状态注入进来（与 REQ-30 同类根因）。
+
+    与 ``resolve_evolution_workspace`` 的差异：那里「绑定但取不到工作区」返回空串
+    （不点亮进化指示器）；这里必须回落 ``fallback_vault``，否则绑定快照失败会让
+    项目规则整体静默丢失。
+    """
+    if is_project_bound:
+        return bound_workspace or fallback_vault
+    return fallback_vault
+
+
 def _resolve_conversation_llm(req: ChatRequest) -> dict | None:
     """解析本回合该对话的模型覆盖（下一轮生效由写侧保证）。
 
@@ -2077,6 +2095,14 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
     )
     self_source_workspace = is_self_source_workspace(
         settings.tlb_source_root, evolution_workspace
+    )
+    # 【项目规则】/【代码仓库状态】的来源工作区必须同样取「对话绑定项目的工作区」，
+    # 不能用进程级 TLB_VAULT_PATH：它只在 Host switch_vault 时更新，不随对话绑定项目
+    # 变化，否则 TuiCode 的对话会注入 trilobite 的 AGENTS.md 与仓库状态（REQ-59）。
+    project_context_workspace = _project_context_workspace(
+        bound_workspace=bound_workspace,
+        is_project_bound=is_project_bound,
+        fallback_vault=vault_path,
     )
 
     # 用户最后一条消息文本，供技能/工具包的关键词预加载使用
@@ -2271,10 +2297,12 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
         outline_block = format_analysis_outline_block(req.session_id or "")
         if outline_block:
             system_prompt = system_prompt + "\n\n" + outline_block
-        if is_project_bound and vault_path:
+        if is_project_bound and project_context_workspace:
             session_id = req.session_id
             try:
-                instruction_bundle = resolve_instruction_bundle(vault_path)
+                instruction_bundle = resolve_instruction_bundle(
+                    project_context_workspace
+                )
             except Exception:  # noqa: BLE001 - discovery must never break chat
                 instruction_bundle = None
             if instruction_bundle is not None and instruction_bundle.sources:
@@ -2295,7 +2323,7 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
                     if stub:
                         system_prompt = system_prompt + "\n\n" + stub
             try:
-                probe = probe_repo(vault_path)
+                probe = probe_repo(project_context_workspace)
             except Exception:  # noqa: BLE001 - probe must never break chat
                 probe = None
             if probe is not None and (probe.vcs_kind == "git" or probe.manifests):

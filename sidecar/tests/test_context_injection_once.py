@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from tlb_agent.agents.research_agent import _render_tool_trace
+from tlb_agent.agents.research_agent import _project_context_workspace, _render_tool_trace
 from tlb_agent.context import session_cache
 from tlb_agent.context.project_instructions import (
     format_instruction_stub,
@@ -104,3 +104,38 @@ def test_render_tool_trace_includes_calls_and_drops_omitted_output() -> None:
 
 def test_render_tool_trace_empty() -> None:
     assert _render_tool_trace([]) == ""
+
+
+
+def test_project_context_workspace_prefers_bound_project_workspace() -> None:
+    """REQ-59 回归：项目规则/仓库状态取对话绑定项目工作区，而非进程级 vault。
+
+    复现「选了一个项目却读另一个项目」：进程级 TLB_VAULT_PATH 恒为 trilobite，
+    但对话绑定的是 tuicode，注入源必须跟随绑定。
+    """
+    assert (
+        _project_context_workspace(
+            bound_workspace="/ws/tuicode",
+            is_project_bound=True,
+            fallback_vault="/ws/trilobite",
+        )
+        == "/ws/tuicode"
+    )
+    # 绑定快照失败（bound_workspace=None）回落进程 vault，不能让项目规则静默丢失。
+    assert (
+        _project_context_workspace(
+            bound_workspace=None,
+            is_project_bound=True,
+            fallback_vault="/ws/trilobite",
+        )
+        == "/ws/trilobite"
+    )
+    # 未绑定对话不注入项目上下文，解析结果仍为进程 vault（由 is_project_bound 门控）。
+    assert (
+        _project_context_workspace(
+            bound_workspace=None,
+            is_project_bound=False,
+            fallback_vault="/ws/trilobite",
+        )
+        == "/ws/trilobite"
+    )
