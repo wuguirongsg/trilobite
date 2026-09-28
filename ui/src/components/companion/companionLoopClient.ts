@@ -163,6 +163,39 @@ export async function startInnerLoop(args: {
   return { runId: result.run_id, bSessionId: result.b_session_id, aSessionId: result.a_session_id };
 }
 
+/** 历史 A/B 循环 run 的摘要（供「自驱轨迹」页左侧列表回看）。 */
+export interface InnerRunSummary {
+  run_id: string;
+  conversation_id: string;
+  status: string;
+  created_at: number;
+  finished_at?: number | null;
+  last_event_seq: number;
+  goal: string;
+}
+
+/**
+ * 列出 A/B 自驱循环的历史 run（含已完成/已取消的终态），供回看与续跑。
+ *
+ * 与「活动 run」互补：这里专供自驱轨迹页把过去跑过的循环重新显示出来。
+ */
+export async function listInnerRuns(args?: {
+  conversationId?: string | null;
+  limit?: number;
+  offset?: number;
+}): Promise<InnerRunSummary[]> {
+  const port = await resolveSidecarPort();
+  const params = new URLSearchParams();
+  if (args?.conversationId) params.set("conversation_id", args.conversationId);
+  params.set("limit", String(args?.limit ?? 50));
+  params.set("offset", String(args?.offset ?? 0));
+  const result = await requestSidecarJson<{ runs: InnerRunSummary[] }>(
+    port,
+    `/chat/inner-runs?${params.toString()}`,
+  );
+  return result.runs ?? [];
+}
+
 export async function pauseInnerLoop(runId: string): Promise<void> {
   const port = await resolveSidecarPort();
   await requestSidecarJson(port, `/companion/inner-loop/${encodeURIComponent(runId)}/pause`, {

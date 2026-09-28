@@ -585,6 +585,24 @@ async def list_chat_runs(status: str = Query("active")) -> dict:
     return {"runs": runs, "status": status}
 
 
+@app.get("/chat/inner-runs")
+async def list_inner_runs(
+    conversation_id: str | None = Query(None),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+) -> dict:
+    """列出 A/B 自驱循环的历史 run（含终态），供「自驱轨迹」页回看。
+
+    只读接口：一次 A/B 循环对应一行，附初始目标摘要，便于点开后按 seq 回放。
+    不影响 /chat/runs 的「活动态」语义。
+    """
+    supervisor = get_chat_supervisor()
+    runs = supervisor.list_inner_runs(conversation_id, limit=limit, offset=offset)
+    for run in runs:
+        run["goal"] = supervisor.inner_run_goal(run["run_id"])
+    return {"runs": runs, "limit": limit, "offset": offset}
+
+
 @app.get("/chat/runs/{run_id}")
 async def get_chat_run(run_id: str) -> dict:
     record = get_chat_supervisor().get_run(run_id)

@@ -31,6 +31,11 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, Field
 
 from tlb_agent.core.chat_observer import observe_chat
+from tlb_agent.core.inner_context import (
+    BContextCompactor,
+    CycleRecord,
+    DEFAULT_COMPACT_THRESHOLD_TOKENS,
+)
 from tlb_agent.core.llm import get_llm
 from tlb_agent.core.models import ChatMessage, ChatRequest
 from tlb_agent.core.observability import correlation
@@ -246,6 +251,8 @@ class InnerAgentController:
         max_cycles: int = 6,
         recon_enabled: bool = True,
         max_recon_rounds: int = 2,
+        compact_threshold_tokens: int = DEFAULT_COMPACT_THRESHOLD_TOKENS,
+        compact_enabled: bool = True,
     ) -> None:
         self._runner = runner or observe_chat
         self._emit_impl = emit
@@ -260,11 +267,32 @@ class InnerAgentController:
         # 时退化为原「纯文本决策」行为（保留给离线/成本敏感场景与回归测试）。
         self.recon_enabled = recon_enabled and max_recon_rounds > 0
         self.max_recon_rounds = max_recon_rounds
+        # B 侧上下文的滚动压缩：仅在 B 决策边界生效，超阈值才折叠早期轮次。
+        # 关闭时退化为原「线性累积最近一轮叙述」行为（保留给回归测试）。
+        self.compact_enabled = compact_enabled
+        self.compact_threshold_tokens = compact_threshold_tokens
 
     def _emit(self, run_id: str, event: dict) -> int:
         if self._emit_impl is None:
             return 0
         return self._emit_impl(run_id, event)
+
+    def _make_compactor(self) -> BContextCompactor | None:
+        """为一次循环构造 B 上下文压缩器（关闭时返回 None，行为退回原状）。"""
+        if not self.compact_enabled:
+            return None
+        return BContextCompactor(
+            invoke_text=self._summarize_via_llm,
+            threshold_tokens=self.compact_threshold_tokens,
+        )
+
+    async def _summarize_via_llm(self, system: str, user: str) -> str:
+        """用主模型生成结构化摘要（压缩器注入的回调）。"""
+        llm = self._llm_factory()
+        result = await llm.ainvoke(
+            [SystemMessage(content=system), HumanMessage(content=user)]
+        )
+        return str(getattr(result, "content", result) or "")
 
     async def _invoke_structured(self, schema: type[BaseModel], system: str, user: str):
         llm = self._llm_factory()
@@ -286,6 +314,7 @@ class InnerAgentController:
         cycle_no: int,
         run_id: str,
         recon_text: str = "",
+        history_view: str = "",
     ) -> InnerDecision:
         """B 做一次决策：细化欲望并给出指令，或终止。"""
         if cycle_no == 1:
@@ -307,10 +336,12 @@ class InnerAgentController:
                 f"{recon_text}\n\n"
                 if recon_text else ""
             )
+            progress_block = history_view.strip() or last_narrative
             user = (
                 f"当前欲望：{desire_statement}\n"
                 f"满足信号：{success_signal}\n"
-                f"这是第 {cycle_no} 轮。A 上一轮回传的过程与结果如下：\n{last_narrative}\n\n"
+                f"这是第 {cycle_no} 轮。此前进展如下（早期轮次可能已被压缩为摘要）：\n"
+                f"{progress_block}\n\n"
                 f"{recon_block}"
                 "请分析进展：判断目标是否达成/无进展/应放弃；若继续，给出下一步给 A 的指令。"
                 "若要下指令而你自己还有未确认的关键事实，请先指出该证据缺口。"
@@ -496,6 +527,7 @@ class InnerAgentController:
         self._emit(run_id, {"type": B_GOAL_RECEIVED, "goal": goal, "speaker": "B"})
         try:
             handle.desire_id = f"desire-{uuid.uuid4().hex[:12]}"
+            compactor = self._make_compactor()
             last_narrative = ""
             while handle.cycles_completed < self.max_cycles:
                 if handle.stop_requested:
@@ -516,6 +548,11 @@ class InnerAgentController:
 
                 cycle_no = handle.cycles_completed + 1
 
+                # 0) 给 B 的上下文设上限：超阈值则折叠最老的一批早期轮次。
+                #    只影响喂给 B 的历史视图，不改 A 行为与决策协议。
+                if compactor is not None:
+                    await compactor.maybe_compact()
+
                 # 1) B 自己先只读取证（一手观察），再决策。
                 recon_text = ""
                 if self.recon_enabled:
@@ -524,6 +561,9 @@ class InnerAgentController:
                     recon_text = recon.text
 
                 # 2) B 决策
+                history_view = (
+                    compactor.snapshot().render() if compactor is not None else ""
+                )
                 decision = await self.b_step(
                     goal=goal,
                     desire_statement=handle.desire_statement,
@@ -532,6 +572,7 @@ class InnerAgentController:
                     cycle_no=cycle_no,
                     run_id=run_id,
                     recon_text=recon_text,
+                    history_view=history_view,
                 )
                 if cycle_no == 1:
                     handle.desire_statement = decision.desire_statement
@@ -588,6 +629,12 @@ class InnerAgentController:
                 last_narrative = narrative
                 self._emit(run_id, {"type": A_RESULT_NARRATED, "cycle_no": cycle_no,
                                     "narrative": narrative, "speaker": "A"})
+                if compactor is not None:
+                    compactor.add(CycleRecord(
+                        cycle_no=cycle_no,
+                        b_decision=instruction,
+                        a_narrative=narrative,
+                    ))
                 handle.cycles_completed = cycle_no
 
             self._emit(run_id, {"type": LOOP_STOPPED,

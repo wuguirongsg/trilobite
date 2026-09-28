@@ -16,7 +16,17 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Brain, FolderKanban, Pause, Play, Send, Square, Wrench } from "lucide-react";
+import {
+  Brain,
+  FolderKanban,
+  History,
+  Pause,
+  Play,
+  RefreshCw,
+  Send,
+  Square,
+  Wrench,
+} from "lucide-react";
 import { api } from "../../lib/tauri";
 import type { ProjectSummary } from "../../types";
 import {
@@ -32,12 +42,14 @@ import {
 } from "../agent/streamBlocks";
 import type { StreamBlock, ToolCall, ToolDisplay } from "../agent/types";
 import {
+  listInnerRuns,
   pauseInnerLoop,
   resumeInnerLoop,
   startInnerLoop,
   stopInnerLoop,
   subscribeInnerLoop,
   type CompanionLoopEvent,
+  type InnerRunSummary,
 } from "./companionLoopClient";
 
 interface Turn {
@@ -86,6 +98,9 @@ export default function InnerAbView({
   const [runId, setRunId] = useState<string | null>(null);
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState<string>(projectId ?? "");
+  const [history, setHistory] = useState<InnerRunSummary[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [viewingRunId, setViewingRunId] = useState<string | null>(null);
   const lastSeqRef = useRef(0);
 
   // 项目目录与会话绑定是两条独立读取链：临时/尚未持久化的伙伴会话读取绑定
@@ -222,6 +237,7 @@ export default function InnerAbView({
         }));
         setStatus("terminated");
         setRunId(null);
+        void loadHistory();
         break;
       case "inner_ab_loop_paused":
         setStatus("paused");
@@ -234,6 +250,7 @@ export default function InnerAbView({
       case "inner_ab_loop_stopped":
         setStatus("stopped");
         setRunId(null);
+        void loadHistory();
         break;
       case "inner_ab_loop_error": {
         const reason = String(evt.reason ?? "循环失败");
@@ -252,6 +269,47 @@ export default function InnerAbView({
       }
       default:
         break;
+    }
+  };
+
+  const loadHistory = async () => {
+    setHistoryLoading(true);
+    try {
+      // 按伙伴会话列出跑过的 A/B 循环（含终态）；失败不致命，仅不展示历史。
+      const runs = await listInnerRuns({ conversationId: sessionId, limit: 50 });
+      setHistory(Array.isArray(runs) ? runs : []);
+    } catch {
+      setHistory([]);
+    } finally {
+      setHistoryLoading(false);
+    }
+  };
+
+  // 挂载时恢复历史：过去跑过的循环不再「隐形」。绑定变更时也刷新一次。
+  useEffect(() => {
+    void loadHistory();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionId]);
+
+  /** 回看某次历史 run：按 seq 全量回放，重绘 A/B 双列。 */
+  const openHistoryRun = async (run: InnerRunSummary) => {
+    if (running) return;
+    setViewingRunId(run.run_id);
+    setTurns([]);
+    setDesire("");
+    setGoal(run.goal || "");
+    setNotice(null);
+    setError(null);
+    setRunId(null);
+    lastSeqRef.current = 0;
+    setStatus(run.status === "cancelled" ? "stopped" : run.status);
+    try {
+      await subscribeInnerLoop(run.run_id, 0, (evt) => {
+        lastSeqRef.current = evt.seq ?? lastSeqRef.current;
+        applyEvent(evt);
+      });
+    } catch {
+      /* 回放失败：保留已渲染的部分 */
     }
   };
 
@@ -282,6 +340,7 @@ export default function InnerAbView({
         contextScope,
       });
       setRunId(rid);
+      setViewingRunId(rid);
       void subscribeInnerLoop(rid, 0, (evt) => {
         lastSeqRef.current = evt.seq ?? lastSeqRef.current;
         applyEvent(evt);
@@ -315,7 +374,62 @@ export default function InnerAbView({
   const activeTurns = useMemo(() => turns, [turns]);
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="flex h-full min-h-0">
+      {/* 左栏：历次 A/B 自驱循环（点开即回看，等价于普通智能体的对话列表） */}
+      <aside className="flex w-56 shrink-0 flex-col border-r border-outline-variant/30">
+        <div className="flex shrink-0 items-center gap-1 px-3 py-2 text-2xs font-semibold text-on-surface-variant">
+          <History size={12} />
+          <span>自驱轨迹</span>
+          <button
+            type="button"
+            onClick={() => void loadHistory()}
+            className="ml-auto rounded p-0.5 hover:bg-surface-container"
+            title="刷新历史"
+          >
+            <RefreshCw size={11} className={historyLoading ? "animate-spin" : ""} />
+          </button>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+          {history.length === 0 ? (
+            <p className="px-1 py-2 text-2xs text-on-surface-variant/70">
+              {historyLoading ? "加载中…" : "暂无历史自驱循环。"}
+            </p>
+          ) : (
+            history.map((run) => {
+              const active = viewingRunId === run.run_id;
+              return (
+                <button
+                  key={run.run_id}
+                  type="button"
+                  onClick={() => void openHistoryRun(run)}
+                  disabled={running}
+                  className={
+                    "mb-1 w-full rounded-md border px-2 py-1.5 text-left text-2xs transition-colors "
+                    + (active
+                      ? "border-primary/50 bg-primary/10 text-on-surface"
+                      : "border-outline-variant/30 hover:bg-surface-container disabled:opacity-60")
+                  }
+                >
+                  <div className="flex items-center gap-1">
+                    <span className="truncate font-medium text-on-surface">
+                      {run.goal || "（未记录目标）"}
+                    </span>
+                  </div>
+                  <div className="mt-0.5 flex items-center gap-1 text-on-surface-variant/70">
+                    <span>{formatRunTime(run.created_at)}</span>
+                    <span className="ml-auto rounded-full border border-outline-variant/40 px-1">
+                      {runStatusLabel(run.status)}
+                    </span>
+                  </div>
+                </button>
+              );
+            })
+          )}
+        </div>
+      </aside>
+
+      {/* 右侧：当前/回看的 A/B 双列轨迹 */}
+      <div className="flex h-full min-h-0 flex-1 flex-col">
       {/* 顶栏：状态 + 控制 */}
       <div className="flex shrink-0 items-center gap-2 border-b border-outline-variant/30 px-4 py-2">
         <span className="text-xs text-on-surface-variant">状态：{statusLabel(status)}</span>
@@ -487,6 +601,7 @@ export default function InnerAbView({
           </div>
         ))}
       </div>
+      </div>
     </div>
   );
 }
@@ -538,6 +653,30 @@ function BlockStream({ blocks }: { blocks: StreamBlock[] }) {
       })}
     </div>
   );
+}
+
+function formatRunTime(ts: number): string {
+  if (!ts) return "";
+  const d = new Date(ts * 1000);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function runStatusLabel(status: string): string {
+  switch (status) {
+    case "completed":
+      return "已完成";
+    case "cancelled":
+      return "已停止";
+    case "interrupted":
+      return "已中断";
+    case "failed":
+      return "失败";
+    case "running":
+      return "运行中";
+    default:
+      return status;
+  }
 }
 
 function statusLabel(status: string): string {
