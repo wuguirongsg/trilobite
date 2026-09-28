@@ -14,6 +14,8 @@
 ---
 
 <!-- 新条目追加到这里（上方） -->
+[2026-09-28 14:58] DECISION 语音方案评估（Proposed）：按钮/本地“小 T”唤醒 → ASR → 现有 Agent；真实事件驱动的简短口语解说 → 云端 TTS，GPT-Live 作为后续全双工前台候选；未实现、未改 Sprint/feature → decisions/2026-09-28-voice-interface.md
+
 [2026-09-28 14:30] DONE Sprint 收口：Reasoning/Thinking 流兼容性修复四项全部通过——GUI 实机冒烟确认 OpenCode deepseek-v4.1-flash + high 真实 reasoning 持续输出、无串流；功能账本 126/131 → sessions/2026-09-28-1426.md
 
 
