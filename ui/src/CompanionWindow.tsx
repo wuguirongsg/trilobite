@@ -13,7 +13,9 @@ async function closeWindow() {
   await invoke("hide_companion_control_window");
 }
 
-type CompanionTab = "chat" | "loop";
+import { SettingsVoiceTab } from "./components/settings/SettingsVoiceTab";
+
+type CompanionTab = "chat" | "loop" | "voice";
 
 /** 独立伙伴窗口；「对话」与「自驱轨迹」两个一级页签。 */
 export default function CompanionWindow() {
@@ -31,6 +33,12 @@ export default function CompanionWindow() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  useEffect(() => {
+    const open = () => setTab("voice");
+    window.addEventListener("voice-open-settings", open);
+    return () => window.removeEventListener("voice-open-settings", open);
   }, []);
 
   useEffect(() => {
@@ -73,6 +81,7 @@ export default function CompanionWindow() {
           >
             自驱轨迹
           </button>
+          <button type="button" onClick={() => setTab("voice")} className={`rounded-md px-2.5 py-1 text-xs ${tab === "voice" ? "bg-primary/10 text-primary" : "text-on-surface-variant"}`}>语音设置</button>
         </nav>
         <span className="ml-auto rounded-full border border-primary/20 bg-primary/10 px-2 py-1 text-2xs font-medium text-primary pointer-events-none">
           MVP
@@ -107,6 +116,8 @@ export default function CompanionWindow() {
         </aside>
         {tab === "chat" ? (
           <AgentPanel fullPage />
+        ) : tab === "voice" ? (
+          <div className="min-w-0 flex-1 overflow-y-auto p-6"><SettingsVoiceTab /></div>
         ) : (
           <div className="min-w-0 flex-1">
             <InnerAbView sessionId={loopSessionId} contextScope={{}} />

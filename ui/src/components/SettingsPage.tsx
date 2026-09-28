@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import {
+  Mic,
   Archive,
   BookOpen,
   Brain,
@@ -32,10 +33,13 @@ import { SettingsToolsTab } from "./settings/SettingsToolsTab";
 import { SettingsRuntimeTab } from "./settings/SettingsRuntimeTab";
 import { SettingsArchivedTab } from "./settings/SettingsArchivedTab";
 
-type TabId = "llm" | "runtime" | "vault" | "git" | "search" | "knowledge" | "science" | "solvers" | "skills" | "memory" | "archived" | "tools" | "appearance" | "about";
+import { SettingsVoiceTab } from "./settings/SettingsVoiceTab";
+
+type TabId = "voice" | "llm" | "runtime" | "vault" | "git" | "search" | "knowledge" | "science" | "solvers" | "skills" | "memory" | "archived" | "tools" | "appearance" | "about";
 
 const TABS: { id: TabId; i18nKey: I18nKey; icon: React.ReactNode }[] = [
   { id: "llm", i18nKey: "settings.tabs.llm", icon: <Zap size={14} /> },
+  { id: "voice", i18nKey: "settings.tabs.voice", icon: <Mic size={14} /> },
   { id: "runtime", i18nKey: "settings.tabs.runtime", icon: <Download size={14} /> },
   { id: "vault", i18nKey: "settings.tabs.vault", icon: <Database size={14} /> },
   { id: "git", i18nKey: "settings.tabs.git", icon: <GitBranch size={14} /> },
@@ -118,6 +122,7 @@ export default function SettingsPage() {
 
           <div className="flex-1 min-w-0">
             {active === "llm" && <SettingsLlmTab />}
+            {active === "voice" && <SettingsVoiceTab />}
             {active === "runtime" && <SettingsRuntimeTab />}
             {active === "vault" && <SettingsVaultTab />}
             {active === "git" && <SettingsGitTab />}
