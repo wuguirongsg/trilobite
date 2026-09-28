@@ -1126,7 +1126,7 @@
       "description": "OpenCode DeepSeek chat/completions 复用 ChatDeepSeek 适配器，保留 reasoning_content、历史回放、OpenCode session header 与 high 档参数",
       "acceptance": "工厂返回 ChatDeepSeek 派生实例；OpenCode base URL/header 与 high 请求参数不变；合成 reasoning_content chunk 可保留；相关单测通过",
       "depends_on": [],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-reasoning-normalization",

@@ -1,7 +1,10 @@
 import pytest
+from langchain_core.messages import AIMessageChunk, HumanMessage
 
+from tlb_agent.core.inference import InferenceOptions
 from tlb_agent.core.llm import (
     _build_chat_model,
+    _is_opencode_deepseek_chat_model,
     _openai_compatible_kwargs,
     _opencode_messages_base_url,
     _opencode_protocol,
@@ -22,7 +25,7 @@ def test_opencode_provider_sends_session_and_user_agent():
     assert headers["User-Agent"].startswith("trilobite/")
 
 
-def test_opencode_chat_model_forwards_headers_to_openai_client():
+def test_opencode_deepseek_forwards_headers_to_provider_client():
     model = _build_chat_model(
         "opencode",
         "deepseek-v4-flash",
@@ -34,6 +37,46 @@ def test_opencode_chat_model_forwards_headers_to_openai_client():
     headers = model.root_async_client.default_headers
     assert headers["x-opencode-session"] == "conv-123"
     assert headers["User-Agent"].startswith("trilobite/")
+
+
+def test_opencode_deepseek_uses_provider_adapter_and_preserves_reasoning_chunk():
+    model = _build_chat_model(
+        "opencode",
+        "deepseek-v4.1-flash",
+        "sk-test",
+        "https://opencode.ai/zen/go/v1",
+        InferenceOptions(reasoning_effort="high"),
+        session_id="conv-reasoning",
+    )
+
+    assert model.__class__.__mro__[1].__name__ == "ChatDeepSeek"
+    payload = model._get_request_payload([HumanMessage(content="Solve it")])
+    assert payload["extra_body"]["thinking"] == {"type": "enabled"}
+    assert payload["reasoning_effort"] == "high"
+
+    raw_chunk = {
+        "id": "chunk-1",
+        "object": "chat.completion.chunk",
+        "created": 0,
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+            {
+                "index": 0,
+                "delta": {
+                    "role": "assistant",
+                    "content": "",
+                    "reasoning_content": "先分析工具边界",
+                },
+                "finish_reason": None,
+            }
+        ],
+    }
+    converted = model._convert_chunk_to_generation_chunk(
+        raw_chunk, AIMessageChunk, None
+    )
+
+    assert converted is not None
+    assert converted.message.additional_kwargs["reasoning_content"] == "先分析工具边界"
 
 
 def test_opencode_go_url_via_deepseek_provider_also_sends_session():
@@ -144,6 +187,19 @@ def test_opencode_chat_protocol_models(model):
     assert _opencode_protocol(model) == "chat"
 
 
+@pytest.mark.parametrize(
+    ("model", "expected"),
+    [
+        ("deepseek-flash", True),
+        ("deepseek-v4.1-flash", True),
+        ("glm-5.3", False),
+        ("grok-4.6", False),
+    ],
+)
+def test_opencode_deepseek_adapter_selection_is_narrow(model, expected):
+    assert _is_opencode_deepseek_chat_model(model) is expected
+
+
 def test_union_alpha_builds_anthropic_client_not_openai():
     """回归：union-alpha 曾因走 OpenAI 兼容端点触发 500。"""
     from langchain_anthropic import ChatAnthropic
@@ -164,12 +220,12 @@ def test_union_alpha_builds_anthropic_client_not_openai():
     assert headers["User-Agent"].startswith("trilobite/")
 
 
-def test_chat_protocol_models_still_build_openai_client():
+def test_non_deepseek_chat_protocol_models_still_build_openai_client():
     from langchain_openai import ChatOpenAI
 
     model = _build_chat_model(
         "opencode",
-        "deepseek-flash",
+        "glm-5.3",
         "sk-test",
         "https://opencode.ai/zen/go/v1/",
         session_id="conv-123",
@@ -224,7 +280,7 @@ def test_chat_protocol_models_do_not_enable_responses_api():
 
     model = _build_chat_model(
         "opencode",
-        "deepseek-flash",
+        "glm-5.3",
         "sk-test",
         "https://opencode.ai/zen/go/v1/",
     )

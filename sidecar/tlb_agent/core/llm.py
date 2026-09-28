@@ -146,6 +146,14 @@ def _opencode_protocol(model: str) -> str:
     return "chat"
 
 
+def _is_opencode_deepseek_chat_model(model: str) -> bool:
+    """Return whether an OpenCode model needs DeepSeek's chat adapter."""
+    return (
+        _opencode_protocol(model) == "chat"
+        and model.strip().lower().startswith("deepseek-")
+    )
+
+
 def _opencode_messages_base_url(base_url: str | None) -> str:
     """把 OpenCode Go 的 base_url 归一化为 Anthropic SDK 期望的形式。
 
@@ -288,6 +296,19 @@ def _build_chat_model(
         return ChatGoogleGenerativeAI(**kwargs)  # type: ignore[arg-type]
 
     if provider == "deepseek":
+        kwargs = {"model": model, **resolved.model_kwargs}
+        if api_key:
+            kwargs["api_key"] = api_key
+        if base_url:
+            kwargs["base_url"] = base_url
+        _attach_opencode_headers(kwargs, provider, base_url, session_id)
+        return _deepseek_chat_model(**kwargs)
+
+    if provider == "opencode" and _is_opencode_deepseek_chat_model(model):
+        # OpenCode exposes DeepSeek through an OpenAI-compatible chat endpoint,
+        # but its streaming response still carries DeepSeek's non-standard
+        # ``reasoning_content`` field.  ChatOpenAI intentionally ignores that
+        # field; ChatDeepSeek preserves it and also replays it on tool turns.
         kwargs = {"model": model, **resolved.model_kwargs}
         if api_key:
             kwargs["api_key"] = api_key
