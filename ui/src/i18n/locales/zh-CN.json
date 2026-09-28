@@ -26,6 +26,8 @@
     "settings": "设置"
   },
   "workspace_fs": {
+    "unbound_title": "未绑定项目",
+    "unbound_hint": "当前对话未绑定项目，文件与 Git 面板不显示内容。需要访问项目文件时，让智能体先确认并选择项目。",
     "empty": "从左侧选择一个文件",
     "tree_error": "无法列出文件",
     "retry": "重试",

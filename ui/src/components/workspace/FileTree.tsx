@@ -73,12 +73,23 @@ function TreeNode({ entry, depth }: { entry: WorkspaceEntry; depth: number }) {
 
 export function FileTree() {
   const t = useT();
-  const { childrenByDir, treeError, loadDir } = useFileStore();
+  const { childrenByDir, treeError, loadDir, projectId } = useFileStore();
   const root = childrenByDir[""] ?? [];
 
   useEffect(() => {
+    if (projectId === null) return;
     if (!childrenByDir[""] && !treeError) void loadDir("");
-  }, [childrenByDir, treeError, loadDir]);
+  }, [childrenByDir, treeError, loadDir, projectId]);
+
+  // REQ-63：未绑定项目的对话不回落到任何项目，面板显示空态。
+  if (projectId === null) {
+    return (
+      <div className="px-3 py-4 text-xs text-on-surface-variant/70">
+        <div className="font-medium text-on-surface-variant">{t("workspace_fs.unbound_title")}</div>
+        <p className="mt-1 leading-relaxed">{t("workspace_fs.unbound_hint")}</p>
+      </div>
+    );
+  }
 
   if (treeError) {
     return (

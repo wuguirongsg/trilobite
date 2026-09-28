@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { api } from "../lib/tauri";
+import { currentWorkspaceProjectId } from "../lib/workspaceProject";
 import { useEditorRefStore } from "./editorRefStore";
 import { useFileStore } from "./fileStore";
 import type { GitStatus, SyncResult } from "../types";
@@ -255,17 +256,29 @@ export const useUiStore = create<UiStore>((set, get) => ({
     }),
 
   refreshGitStatus: async () => {
+    // REQ-63：Git 面板的根 = 当前选中对话的绑定项目；未绑定不回落任何项目。
+    const projectId = currentWorkspaceProjectId();
+    if (!projectId) {
+      set({ gitStatus: null });
+      return;
+    }
     try {
-      const gitStatus = await api.gitStatus();
+      const gitStatus = await api.gitStatus(projectId);
       set({ gitStatus });
     } catch (e) {
       console.error("gitStatus failed:", e);
+      set({ gitStatus: null });
     }
   },
 
   refreshRemoteStatus: async () => {
+    const projectId = currentWorkspaceProjectId();
+    if (!projectId) {
+      set({ hasRemote: false });
+      return;
+    }
     try {
-      const hasRemote = await api.gitHasRemote();
+      const hasRemote = await api.gitHasRemote(projectId);
       set({ hasRemote });
     } catch (e) {
       console.error("gitHasRemote failed:", e);
@@ -273,8 +286,10 @@ export const useUiStore = create<UiStore>((set, get) => ({
   },
 
   commitAllChanges: async (message) => {
+    const projectId = currentWorkspaceProjectId();
+    if (!projectId) return;
     try {
-      const gitStatus = await api.gitCommitAll(message);
+      const gitStatus = await api.gitCommitAll(message, projectId);
       set({ gitStatus });
     } catch (e) {
       console.error("gitCommitAll failed:", e);

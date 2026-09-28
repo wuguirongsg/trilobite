@@ -26,6 +26,8 @@
     "settings": "Settings"
   },
   "workspace_fs": {
+    "unbound_title": "No project bound",
+    "unbound_hint": "This conversation is not bound to a project, so file and Git panels stay empty. Ask the agent to pick a project when you need its files.",
     "empty": "Select a file from the sidebar",
     "tree_error": "Could not list files",
     "retry": "Retry",

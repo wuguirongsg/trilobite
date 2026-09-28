@@ -4,6 +4,7 @@ import { X } from "lucide-react";
 import "../lib/monacoEnv";
 import { monacoLanguage } from "../lib/fileKind";
 import { api } from "../lib/tauri";
+import { useWorkspaceProjectId } from "../lib/workspaceProject";
 import type { GitFileDiff } from "../types";
 import { useThemeStore } from "../stores/themeStore";
 import { useUiStore } from "../stores/uiStore";
@@ -21,6 +22,8 @@ export function GitDiffView() {
   const t = useT();
   const path = useUiStore((s) => s.gitDiffPath);
   const closeDiff = useUiStore((s) => s.closeGitDiff);
+  // REQ-63：diff 也要取「当前选中对话的绑定项目」的仓库状态。
+  const projectId = useWorkspaceProjectId();
   const resolved = useThemeStore((s) => s.resolved);
   const prefs = useEditorPrefsStore();
   const monacoTheme = resolveMonacoTheme(prefs.theme, resolved);
@@ -38,7 +41,7 @@ export function GitDiffView() {
     setDiff(null);
     setError(null);
     api
-      .gitDiffFile(path)
+      .gitDiffFile(path, projectId)
       .then((d) => {
         if (!cancelled) setDiff(d);
       })
@@ -48,7 +51,7 @@ export function GitDiffView() {
     return () => {
       cancelled = true;
     };
-  }, [path]);
+  }, [path, projectId]);
 
   if (!path) return null;
 

@@ -22,6 +22,7 @@ import { useT, type I18nKey } from "../i18n";
 import { FileTree } from "./workspace/FileTree";
 import { ChangedFilesList } from "./sidebar/ChangedFilesList";
 import { VaultSwitcher } from "./sidebar/VaultSwitcher";
+import { currentWorkspaceProjectId, useWorkspaceProjectId } from "../lib/workspaceProject";
 import { HistoryPanel } from "./agent/HistoryPanel";
 import { startNewConversation } from "./agent/conversationActions";
 import {
@@ -164,7 +165,8 @@ export default function Sidebar() {
     syncGit,
     syncing,
   } = useUiStore();
-  const { refreshExpanded, resetVault, loadDir } = useFileStore();
+  const { refreshExpanded } = useFileStore();
+  const workspaceProjectId = useWorkspaceProjectId();
   const [syncMsg, setSyncMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const pendingCount = gitStatus
@@ -176,8 +178,11 @@ export default function Sidebar() {
     refreshRemoteStatus();
 
     const onVaultChanged = () => {
-      resetVault();
-      void loadDir("");
+      // REQ-63：面板根由「当前选中对话的绑定项目」决定；这里只重新拉取该根，
+      // 不回落任何项目（未绑定对话保持空态）。
+      void useFileStore
+        .getState()
+        .setProject(currentWorkspaceProjectId(), { force: true });
     };
     window.addEventListener("tlb:vault-changed", onVaultChanged);
 
@@ -190,7 +195,11 @@ export default function Sidebar() {
       window.removeEventListener("tlb:vault-changed", onVaultChanged);
       unlisten?.();
     };
-  }, [loadDir, refreshGitStatus, refreshRemoteStatus, resetVault]);
+  }, [refreshGitStatus, refreshRemoteStatus]);
+
+  useEffect(() => {
+    void useFileStore.getState().setProject(workspaceProjectId);
+  }, [workspaceProjectId]);
 
   const handleSync = async () => {
     try {

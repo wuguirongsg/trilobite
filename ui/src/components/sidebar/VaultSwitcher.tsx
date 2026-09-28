@@ -2,42 +2,65 @@ import { ChevronDown, Folder, FolderKanban, Plus } from "lucide-react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { useEffect, useState } from "react";
 import { api } from "../../lib/tauri";
-import { useFileStore } from "../../stores/fileStore";
+import { ensureProjectBoundConversation } from "../../lib/projectConversation";
+import { useWorkspaceProjectId } from "../../lib/workspaceProject";
 import { useT } from "../../i18n";
 import type { VaultInfo } from "../../types";
 
+/**
+ * 项目切换器（REQ-63）。
+ *
+ * 「活跃工作区」不再有全局语义：这里切换的是**当前对话绑定的项目**——未绑定的空对话
+ * 就地绑定，其他项目则复用/新建该项目最近对话。不再调用 switch_vault，也不再重置
+ * Files 面板（面板根由选中对话决定）。
+ */
 export function VaultSwitcher({ placement = "down" }: { placement?: "down" | "up" }) {
   const t = useT();
   const [vaults, setVaults] = useState<VaultInfo[]>([]);
-  const [active, setActive] = useState<VaultInfo | null>(null);
   const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [addMode, setAddMode] = useState(false);
   const [addPath, setAddPath] = useState("");
   const [addName, setAddName] = useState("");
   const [addError, setAddError] = useState("");
-  const resetFileVault = useFileStore((s) => s.resetVault);
-  const loadDir = useFileStore((s) => s.loadDir);
-  const confirmLeave = useFileStore((s) => s.confirmLeave);
+  const activeProjectId = useWorkspaceProjectId();
 
   useEffect(() => {
-    api.listVaults().then(setVaults).catch(() => {});
-    api.getActiveVault().then(setActive).catch(() => {});
+    const refresh = () => {
+      api.listVaults().then(setVaults).catch(() => {});
+    };
+    refresh();
+    window.addEventListener("tlb:conv-index-changed", refresh);
+    return () => window.removeEventListener("tlb:conv-index-changed", refresh);
   }, []);
 
-  const handleSwitch = async (id: string) => {
-    if (vaults.find((v) => v.id === id)?.active) { setOpen(false); return; }
-    const canLeave = await confirmLeave();
-    if (!canLeave) return;
-    try {
-      const info = await api.switchVault(id);
-      setActive(info);
-      setVaults((vs) => vs.map((v) => ({ ...v, active: v.id === id })));
+  const activeName =
+    vaults.find((v) => v.id === activeProjectId)?.name ?? t("sidebar.loading_vault");
+
+  const handleSwitch = async (vault: VaultInfo) => {
+    if (busy || vault.id === activeProjectId) {
       setOpen(false);
-      resetFileVault();
-      void loadDir("");
-      window.dispatchEvent(new Event("tlb:vault-changed"));
+      return;
+    }
+    setBusy(true);
+    setAddError("");
+    try {
+      const detail = await api.getProject(vault.id).catch(() => null);
+      await ensureProjectBoundConversation({
+        projectId: vault.id,
+        projectTitle: detail?.project.title ?? vault.name,
+        workspacePath: detail?.project.path ?? detail?.workspaceProfile?.rootPath,
+        workspaceType: detail?.workspaceProfile?.workspaceType,
+        preferCurrentIfCompatible: true,
+        bindCurrentIfUnbound: true,
+        t,
+      });
+      window.dispatchEvent(new Event("tlb:conv-index-changed"));
+      setOpen(false);
     } catch (e) {
-      setAddError(t("settings.vault.switch_failed", { error: String(e) }));
+      setAddError(String(e));
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -85,7 +108,7 @@ export function VaultSwitcher({ placement = "down" }: { placement?: "down" | "up
       >
         <FolderKanban size={14} className="text-on-surface-variant/50 flex-shrink-0" />
         <span className="text-sm text-on-surface-variant/70 truncate flex-1">
-          {active?.name ?? t("sidebar.loading_vault")}
+          {activeProjectId ? activeName : t("workspace_fs.unbound_title")}
         </span>
         <ChevronDown size={12} className={`text-on-surface-variant/40 flex-shrink-0 transition-transform ${open ? "" : "-rotate-90"}`} />
       </button>
@@ -97,25 +120,26 @@ export function VaultSwitcher({ placement = "down" }: { placement?: "down" | "up
           }`}
           onPointerDown={(e) => e.stopPropagation()}
         >
-          {/* vault 列表 */}
+          {/* 项目列表（切换的是当前对话的绑定项目） */}
           {!addMode && vaults.map((v) => (
             <button
               key={v.id}
-              onClick={() => handleSwitch(v.id)}
-              className={`flex items-center gap-2 w-full px-3 py-2 text-left text-sm hover:bg-surface-container transition-colors ${
-                v.active ? "text-primary font-medium" : "text-on-surface"
+              disabled={busy}
+              onClick={() => void handleSwitch(v)}
+              className={`flex items-center gap-2 w-full px-3 py-2 text-left text-sm hover:bg-surface-container transition-colors disabled:opacity-50 ${
+                v.id === activeProjectId ? "text-primary font-medium" : "text-on-surface"
               }`}
             >
-              <Folder size={13} className={v.active ? "text-primary" : "text-on-surface-variant/50"} />
+              <Folder size={13} className={v.id === activeProjectId ? "text-primary" : "text-on-surface-variant/50"} />
               <div className="flex-1 min-w-0">
                 <div className="truncate">{v.name}</div>
                 <div className="text-2xs text-on-surface-variant/50 truncate">{v.path}</div>
               </div>
-              {v.active && <span className="text-2xs text-primary">✓</span>}
+              {v.id === activeProjectId && <span className="text-2xs text-primary">✓</span>}
             </button>
           ))}
 
-          {/* 添加 vault 表单 */}
+          {/* 添加项目工作区表单 */}
           {addMode ? (
             <div className="p-3 space-y-2">
               <p className="text-xs font-semibold text-on-surface">{t("settings.vault.add_title")}</p>

@@ -210,16 +210,21 @@ export const api = {
 
   listVaultResources: () => invoke<VaultResource[]>("list_vault_resources"),
 
-  listWorkspaceDir: (path?: string) =>
-    invoke<WorkspaceEntry[]>("list_workspace_dir", { path: path ?? null }),
-  readWorkspaceFile: (path: string) =>
-    invoke<string>("read_workspace_file", { path }),
-  writeWorkspaceFile: (path: string, content: string) =>
-    invoke<void>("write_workspace_file", { path, content }),
-  createWorkspaceFile: (path: string, content: string) =>
-    invoke<void>("create_workspace_file", { path, content }),
-  resolveWorkspacePath: (path: string) =>
-    invoke<string>("resolve_workspace_path", { path }),
+  // REQ-63：面板的根 = 「当前选中对话的绑定项目」；projectId 为空时 Rust 回落到
+  // 默认工作区（兼容未绑定对话与旧调用点）。
+  listWorkspaceDir: (path?: string, projectId?: string | null) =>
+    invoke<WorkspaceEntry[]>("list_workspace_dir", {
+      path: path ?? null,
+      projectId: projectId ?? null,
+    }),
+  readWorkspaceFile: (path: string, projectId?: string | null) =>
+    invoke<string>("read_workspace_file", { path, projectId: projectId ?? null }),
+  writeWorkspaceFile: (path: string, content: string, projectId?: string | null) =>
+    invoke<void>("write_workspace_file", { path, content, projectId: projectId ?? null }),
+  createWorkspaceFile: (path: string, content: string, projectId?: string | null) =>
+    invoke<void>("create_workspace_file", { path, content, projectId: projectId ?? null }),
+  resolveWorkspacePath: (path: string, projectId?: string | null) =>
+    invoke<string>("resolve_workspace_path", { path, projectId: projectId ?? null }),
   ackAppAction: (input: {
     actionId: string;
     status: string;
@@ -242,10 +247,11 @@ export const api = {
   deleteVaultResource: (relativePath: string) =>
     invoke<void>("delete_vault_resource", { relativePath }),
 
-  gitStatus: () => invoke<GitStatus>("git_status"),
+  gitStatus: (projectId?: string | null) =>
+    invoke<GitStatus>("git_status", { projectId: projectId ?? null }),
 
-  gitDiffFile: (path: string) =>
-    invoke<GitFileDiff>("git_diff_file", { path }),
+  gitDiffFile: (path: string, projectId?: string | null) =>
+    invoke<GitFileDiff>("git_diff_file", { path, projectId: projectId ?? null }),
 
   gitPush: () => invoke<void>("git_push"),
 
@@ -258,16 +264,17 @@ export const api = {
   gitListRemotes: () =>
     invoke<Array<{ name: string; url: string }>>("git_list_remotes"),
 
-  gitHasRemote: () => invoke<boolean>("git_has_remote"),
+  gitHasRemote: (projectId?: string | null) =>
+    invoke<boolean>("git_has_remote", { projectId: projectId ?? null }),
 
-  gitCommitAll: (message?: string) =>
-    invoke<GitStatus>("git_commit_all", { message }),
+  gitCommitAll: (message?: string, projectId?: string | null) =>
+    invoke<GitStatus>("git_commit_all", { message, projectId: projectId ?? null }),
 
   gitSync: () => invoke<SyncResult>("git_sync"),
   gitForcePush: () => invoke<void>("git_force_push"),
 
-  gitLog: (limit?: number, offset?: number) =>
-    invoke<GitCommit[]>("git_log", { limit, offset }),
+  gitLog: (limit?: number, offset?: number, projectId?: string | null) =>
+    invoke<GitCommit[]>("git_log", { limit, offset, projectId: projectId ?? null }),
 
   gitSetCred: (kind: string, value?: string) =>
     invoke<void>("git_set_cred", { kind, value }),
