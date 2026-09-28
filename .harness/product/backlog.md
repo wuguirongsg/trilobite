@@ -32,6 +32,10 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-09-28] [VERIFY] **OpenCode DeepSeek thinking 档位已生效但真实推理流在客户端适配层丢失**：运行账本确认 `deepseek-v4.1-flash` 的 `requested/effective=high` 且工具轮保持 `follow`；但 `opencode` 的 chat/completions 分支统一使用 `ChatOpenAI`，不会保留 DeepSeek/OpenAI-compatible 流式 chunk 的非标准 `reasoning_content`，而直连 DeepSeek 使用 `ChatDeepSeek` 可正常保留。当前 UI 所见“思考过程”还混入了工具选择轮普通可见文本，容易形成已输出 thinking 的假象。关联缺口：结构化 reasoning 解析只读取块内 `text/content`，会漏掉 Anthropic/Gemini/LangChain 新格式的 `thinking`、`reasoning` 与嵌套 `summary[].text`；Kimi 虽声明档位能力但没有请求参数映射；OpenCode 除 DeepSeek 外的 GLM/Kimi/MiniMax/Qwen 等模型能力尚未按实际协议登记。建议先修 OpenCode DeepSeek 专用适配、统一 reasoning 归一化与 provider/protocol 能力矩阵，并补 raw streaming chunk 端到端回归。
+
+- [2026-09-28] [用户·SDK 统一/DESIGN] **评估把全部模型接入改为官方/推荐 SDK**：用户指出 OpenCode Go 对 DeepSeek V4.1 Flash 推荐 `@ai-sdk/openai-compatible`，希望提高兼容性与稳定性。初步结论：该包是 Vercel 的通用 OpenAI-compatible TypeScript 适配器，并非 DeepSeek 厂商 SDK；OpenCode 官方也按 endpoint 分别推荐 `@ai-sdk/openai`、`@ai-sdk/openai-compatible`、`@ai-sdk/anthropic`。现架构为 Python sidecar + LangChain `get_llm()`，且已使用 `langchain-deepseek` / `langchain-anthropic` / `langchain-google-genai` / `langchain-openai`，不宜仅为修 reasoning 引入 Node 模型网关或全量迁移。推荐建立 Python provider/protocol adapter registry，按协议负责请求映射、推理块归一化、历史回放、工具调用与 usage；只有在战略上决定把整个智能层迁到 TypeScript 时，再独立验证 AI SDK 方案。
+
 - [2026-09-23] [用户·最小欲望自循环/DESIGN] **先用单一认知张力跑通伙伴的非用户驱动闭环**：不引入 SNN、多欲望竞争、Research 委派或新调度体系；欲望作为持久 `DesireState`，由薄 `CompanionLoopController` 自动串联“形成欲望 → 可公开思考摘要 → 复用现有 ReAct/工具链行动 → 结果评价 → 继续/满足/重构”，运行和事件重放复用 `ChatRunSupervisor`。前端在伙伴窗口新增独立“自驱轨迹”页签，按循环展示欲望、思考摘要、工具行动、结果证据和张力变化，且不把内部循环写成聊天消息。首版候选取舍：自循环占用当前 conversation 的单活动 run，人工继续对话前先暂停；待用户确认后进入 PLAN。见 `docs/design/2026-09-23-companion-minimal-desire-loop.md`。
 
 - [2026-09-23] [用户·伙伴核心重置/DESIGN] **伙伴智能体从普通对话基线重新定位**：Research 委派不是核心，不应成为当前实现主线。保留独立窗口、`companion` 会话隔离与普通 ReAct 对话代码；旧的 OrganismCore/SNN、Concern/Direction/Workstream、Manager/Research 双角色、委派/Trace 和 UI 路线图全部归档，不作为新设计的上位约束或直接实施依据。新设计须从自驱感知、长期记忆、内在驱力、自主行动与真实结果适应的闭环重新论证。历史材料见 `docs/archive/companion-pre-reset-2026-09-23/README.md`。
