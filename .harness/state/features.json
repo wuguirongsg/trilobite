@@ -1196,7 +1196,7 @@
         "feat-voice-cloud-providers",
         "feat-voice-cloud-settings"
       ],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-voice-cloud-narration",
