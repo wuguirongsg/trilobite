@@ -1174,7 +1174,7 @@
       "depends_on": [
         "feat-voice-cloud-config"
       ],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-voice-cloud-settings",

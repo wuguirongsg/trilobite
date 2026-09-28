@@ -1,0 +1,168 @@
+import asyncio
+import json
+import gzip
+import struct
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+import pytest
+
+import tlb_agent.voice.routes as routes
+import tlb_agent.voice.service as module
+from tlb_agent.core.settings import AgentSettings
+from tlb_agent.voice.models import NarrationRequest, VoiceError
+from tlb_agent.voice.providers import wav_bytes
+from tlb_agent.voice.service import VoiceService
+
+
+@pytest.fixture
+def service(monkeypatch):
+    settings = AgentSettings(tlb_voice_config=json.dumps({"enabled": True, "narration_enabled": True}),
+                             tlb_voice_doubao_api_key="private-key", tlb_voice_session_token="instance-token")
+    instance = VoiceService(settings)
+    monkeypatch.setattr(module, "_service", instance)
+    return instance
+
+
+def make_request(**changes):
+    return NarrationRequest(**({"request_id": "q1", "window_id": "main", "run_id": "r1",
+                               "conversation_id": "c1", "source_seq": 4, "kind": "done"} | changes))
+
+
+def test_status_no_credentials_and_old_config_disabled(service):
+    value = json.dumps(service.status())
+    assert "private-key" not in value and "instance-token" not in value
+    assert not VoiceService(AgentSettings(tlb_voice_config="{}")).enabled
+    isolated = VoiceService(AgentSettings(tlb_voice_allowed=False, tlb_voice_config='{"enabled":true}', tlb_voice_doubao_api_key="key"))
+    with pytest.raises(VoiceError):
+        isolated.require_ready()
+
+
+def test_http_voice_token_independent_and_required(service, monkeypatch):
+    app = FastAPI(); app.include_router(routes.router)
+    speech = AsyncMock(return_value=wav_bytes(b"\x01\x00"))
+    monkeypatch.setattr(service, "tts", speech)
+    with TestClient(app) as client:
+        for token in ("", "host-token", "old-instance-token"):
+            assert client.post("/voice/tts", json={"request_id": "q", "window_id": "main", "text": "hello"},
+                               headers={"Authorization": f"Bearer {token}"}).status_code == 401
+        assert not speech.called
+        response = client.get("/voice/status", headers={"Authorization": "Bearer instance-token"})
+        assert response.status_code == 200
+        assert "private-key" not in response.text
+
+
+def test_narration_uses_run_snapshot_and_only_public_final_block(service, monkeypatch):
+    async def exercise():
+        override = {"provider": "deepseek", "model": "run-model"}
+        req = SimpleNamespace(origin="user", run_id="r1", llm_override=override,
+                              messages=[SimpleNamespace(role="user", content="分析当前项目")])
+        service.remember_run(req, service.settings)
+        override["model"] = "later-change"
+        events = [{"seq": 1, "type": "thought", "content": "private reasoning"},
+                  {"seq": 2, "type": "tool_end", "output": "private tool result"},
+                  {"seq": 3, "type": "token", "content": "公开结果：找到两个待验证问题。"},
+                  {"seq": 4, "type": "done"}]
+        supervisor = SimpleNamespace(get_run=lambda _: SimpleNamespace(conversation_id="c1", cancel_requested=False, status="completed"),
+                                     inner_run_events=lambda *_args, **_kwargs: events)
+        monkeypatch.setattr(module, "get_chat_supervisor", lambda: supervisor)
+        bound = []; monkeypatch.setattr(module, "bind_llm_override", lambda value: bound.append(value.copy()))
+        monkeypatch.setattr(module, "reset_llm_override", lambda _: None)
+        llm = SimpleNamespace(ainvoke=AsyncMock(return_value=SimpleNamespace(content="发现两个问题，还需要验证。详细内容在文字里。")))
+        monkeypatch.setattr(module, "get_llm", lambda *_args, **_kwargs: llm)
+        speech = AsyncMock(return_value=b"wav"); monkeypatch.setattr(service, "tts", speech)
+        assert await service.narration(make_request()) == ("发现两个问题，还需要验证。详细内容在文字里。", b"wav")
+        assert bound[0]["model"] == "run-model"
+        prompt = str(llm.ainvoke.call_args)
+        assert "公开结果" in prompt and "private reasoning" not in prompt and "private tool result" not in prompt
+        assert await service.narration(make_request()) is None
+        assert await service.narration(make_request(run_id="historical")) is None
+        assert await service.narration(make_request(source_seq=3)) is None
+        assert await service.narration(make_request(conversation_id="other")) is None
+        assert speech.await_count == 1
+    asyncio.run(exercise())
+
+
+def test_narration_cancel_is_silent_and_disable_cancels_jobs(service, monkeypatch):
+    async def exercise():
+        service.snapshots["r1"] = (None, service.settings, "task")
+        monkeypatch.setattr(module, "get_chat_supervisor", lambda: SimpleNamespace(
+            get_run=lambda _: SimpleNamespace(conversation_id="c1", cancel_requested=True)))
+        speech = AsyncMock(); monkeypatch.setattr(service, "tts", speech)
+        assert await service.narration(make_request()) is None
+        assert not speech.called
+        task = asyncio.create_task(asyncio.sleep(100))
+        service.jobs["q"] = task
+        service.control(False, False)
+        await asyncio.gather(task, return_exceptions=True)
+        assert task.cancelled()
+    asyncio.run(exercise())
+
+
+def test_asr_auth_and_audio_validation_before_upstream(service, monkeypatch):
+    connection = AsyncMock(); monkeypatch.setattr(routes.DoubaoAsr, "connection", connection)
+    app = FastAPI(); app.include_router(routes.router)
+    start = {"type": "start", "token": "instance-token", "capture_id": "c", "window_id": "main", "conversation_id": "c1",
+             "audio": {"sample_rate": 16000, "channels": 1, "encoding": "pcm_s16le"}}
+    with TestClient(app) as client:
+        for changes, code in [({"token": "host-token"}, "permission_denied"), ({"audio": {"sample_rate": 48000}}, "invalid_audio")]:
+            with client.websocket_connect("/voice/asr") as socket:
+                socket.send_json(start | changes)
+                assert socket.receive_json()["code"] == code
+    assert not connection.called
+
+
+def test_asr_full_replacement_waits_for_negative_tail_and_closes(service, monkeypatch):
+    class Upstream:
+        def __init__(self):
+            self.results = None
+            self.closed = False
+            self.sequences = []
+        async def __aenter__(self):
+            self.results = asyncio.Queue()
+            return self
+        async def __aexit__(self, *_args):
+            self.closed = True
+        async def send(self, data):
+            sequence = struct.unpack(">i", data[4:8])[0]
+            self.sequences.append(sequence)
+            if sequence < 0:
+                await self.results.put(frame("最终结果", True))
+            else:
+                await self.results.put(frame("中间结果", False))
+        async def recv(self):
+            return await self.results.get()
+        def __aiter__(self):
+            return self
+        async def __anext__(self):
+            return await self.results.get()
+    def frame(text, last):
+        payload = gzip.compress(json.dumps({"result": {"text": text}}).encode())
+        return bytes((0x11, 0x93 if last else 0x91, 0x11, 0)) + struct.pack(">iI", -2 if last else 1, len(payload)) + payload
+    upstreams = []
+    def connection(_self):
+        upstream = Upstream(); upstreams.append(upstream); return upstream
+    monkeypatch.setattr(routes.DoubaoAsr, "connection", connection)
+    app = FastAPI(); app.include_router(routes.router)
+    start = {"type": "start", "token": "instance-token", "capture_id": "capture", "window_id": "main", "conversation_id": "c1",
+             "audio": {"sample_rate": 16000, "channels": 1, "encoding": "pcm_s16le"}}
+    with TestClient(app) as client:
+        with client.websocket_connect("/voice/asr") as socket:
+            socket.send_json(start); assert socket.receive_json()["type"] == "ready"
+            socket.send_bytes(b"\x01\x00" * 3200)
+            socket.send_json({"type": "finish"})
+            result = socket.receive_json()
+            assert result["text"] == "最终结果"
+            assert result["duration_ms"] == 200
+        with client.websocket_connect("/voice/asr") as socket:
+            socket.send_json(start); assert socket.receive_json()["type"] == "ready"
+            socket.send_json({"type": "cancel"})
+        with client.websocket_connect("/voice/asr") as socket:
+            socket.send_json(start); assert socket.receive_json()["type"] == "ready"
+            socket.send_bytes(b"too large" * 800)
+            assert socket.receive_json()["code"] == "invalid_audio"
+    assert upstreams[0].sequences == [1, 2, -3]
+    assert all(upstream.closed for upstream in upstreams)
+    assert not service.asr_lock.locked()

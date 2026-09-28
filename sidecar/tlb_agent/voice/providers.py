@@ -1,0 +1,180 @@
+"""Doubao V3 audio protocols. No API keys or response bodies in errors/logs.
+
+Official reference: docs.volcengine.com/docs/DoubaoVoice/
+unidirectional-streaming-automatic-speech-recognition-websocket
+and HTTPChunkedSSEUnidirectionalStreaming-V3.
+"""
+from __future__ import annotations
+
+import asyncio
+import base64
+import gzip
+import io
+import json
+import struct
+import uuid
+import wave
+import zlib
+
+import httpx
+from websockets.asyncio.client import connect
+
+from .models import MAX_PCM_BYTES, VoiceError
+
+ASR_URL = "wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_nostream"
+TTS_URL = "https://openspeech.bytedance.com/api/v3/tts/unidirectional"
+
+
+def asr_frame(payload: bytes, sequence: int, *, init: bool = False, last: bool = False) -> bytes:
+    body = gzip.compress(payload, mtime=0)
+    kind, flags = (1 if init else 2), (3 if last else 1)
+    header = bytes((0x11, kind << 4 | flags, (0x10 if init else 0) | 1, 0))
+    return header + struct.pack(">iI", -abs(sequence) if last else sequence, len(body)) + body
+
+
+def parse_asr_frame(data: bytes) -> tuple[dict, bool]:
+    try:
+        if len(data) < 4 or data[0] >> 4 != 1:
+            raise ValueError("header")
+        offset = (data[0] & 15) * 4
+        if offset < 4 or offset > len(data):
+            raise ValueError("header length")
+        kind, flags = data[1] >> 4, data[1] & 15
+        if kind == 15:
+            raise VoiceError("provider_protocol_error", "语音识别服务拒绝了请求，请核对资源与音频格式", 502)
+        if kind not in (9, 11):
+            raise ValueError("response type")
+        if flags & 1:
+            struct.unpack_from(">i", data, offset)
+            offset += 4
+        if flags & 4:
+            offset += 4
+        if kind == 11 and offset == len(data):
+            return {}, bool(flags & 2)
+        size = struct.unpack_from(">I", data, offset)[0]
+        offset += 4
+        if size > MAX_PCM_BYTES or len(data) != offset + size:
+            raise ValueError("payload length")
+        payload = data[offset:]
+        compression = data[2] & 15
+        if compression == 1:
+            decoder = zlib.decompressobj(16 + zlib.MAX_WBITS)
+            payload = decoder.decompress(payload, MAX_PCM_BYTES + 1)
+            if len(payload) > MAX_PCM_BYTES or not decoder.eof:
+                raise ValueError("gzip limit")
+        elif compression != 0:
+            raise ValueError("compression")
+        value = json.loads(payload) if payload else {}
+        if not isinstance(value, dict) or value.get("code", 0) != 0:
+            raise ValueError("response")
+        return value, bool(flags & 2)
+    except VoiceError:
+        raise
+    except (ValueError, struct.error, zlib.error) as error:
+        raise VoiceError("provider_protocol_error", "语音识别响应格式异常", 502) from error
+
+
+def wav_bytes(pcm: bytes, sample_rate: int = 24000) -> bytes:
+    if not pcm or len(pcm) % 2 or len(pcm) > MAX_PCM_BYTES:
+        raise VoiceError("provider_protocol_error", "语音合成返回的音频无效", 502)
+    output = io.BytesIO()
+    with wave.open(output, "wb") as audio:
+        audio.setnchannels(1)
+        audio.setsampwidth(2)
+        audio.setframerate(sample_rate)
+        audio.writeframes(pcm)
+    return output.getvalue()
+
+
+class JsonStream:
+    """HTTP chunk boundaries are unrelated to JSON record boundaries."""
+    def __init__(self):
+        self.buffer = ""
+        self.decoder = json.JSONDecoder()
+
+    def feed(self, chunk: str) -> list[dict]:
+        self.buffer += chunk
+        if len(self.buffer) > 2 * MAX_PCM_BYTES:
+            raise VoiceError("provider_protocol_error", "语音响应超出大小限制", 502)
+        out = []
+        while self.buffer.strip():
+            self.buffer = self.buffer.lstrip()
+            try:
+                value, end = self.decoder.raw_decode(self.buffer)
+            except json.JSONDecodeError:
+                break
+            if not isinstance(value, dict):
+                raise VoiceError("provider_protocol_error", "语音响应格式异常", 502)
+            out.append(value)
+            self.buffer = self.buffer[end:]
+        return out
+
+
+class DoubaoAsr:
+    def __init__(self, key: str, resource_id: str):
+        self.key, self.resource_id = key, resource_id
+
+    def connection(self):
+        return connect(ASR_URL, additional_headers={
+            "X-Api-Key": self.key,
+            "X-Api-Resource-Id": self.resource_id,
+            "X-Api-Request-Id": str(uuid.uuid4()),
+        }, open_timeout=10, close_timeout=2, max_size=MAX_PCM_BYTES, max_queue=4)
+
+    async def initialize(self, socket):
+        request = {"audio": {"format": "pcm", "codec": "raw", "rate": 16000, "bits": 16, "channel": 1},
+                   "request": {"model_name": "bigmodel", "enable_itn": True, "enable_punc": True,
+                               "enable_ddc": False, "result_type": "full"}}
+        await socket.send(asr_frame(json.dumps(request).encode(), 1, init=True))
+        data = await asyncio.wait_for(socket.recv(), 10)
+        if not isinstance(data, bytes):
+            raise VoiceError("provider_protocol_error", "识别初始化响应异常", 502)
+        return parse_asr_frame(data)
+
+
+async def synthesize(key: str, config, text: str, *, client: httpx.AsyncClient | None = None) -> bytes:
+    headers = {"X-Api-Key": key, "X-Api-Resource-Id": config.tts_resource_id,
+               "X-Api-Request-Id": str(uuid.uuid4())}
+    body = {"user": {"uid": "trilobite"}, "req_params": {
+        "text": text, "speaker": config.speaker,
+        "audio_params": {"format": "pcm", "sample_rate": 24000, "speech_rate": 0},
+        "additions": json.dumps({"context_texts": ["自然、平静，像日常交流，简短解释任务结果。"]}, ensure_ascii=False),
+    }}
+    owned = client is None
+    client = client or httpx.AsyncClient(timeout=httpx.Timeout(20, connect=10))
+    try:
+        async with asyncio.timeout(20):
+            async with client.stream("POST", TTS_URL, headers=headers, json=body) as response:
+                if response.status_code in (401, 403):
+                    raise VoiceError("provider_auth_failed", "合成服务鉴权失败，请核对 Key 和开通资源", 502)
+                if response.status_code == 429:
+                    raise VoiceError("rate_limited", "语音服务繁忙，请稍后重试", 429)
+                if response.status_code != 200:
+                    raise VoiceError("provider_protocol_error", "合成服务请求失败", 502)
+                parser, pcm, complete = JsonStream(), bytearray(), False
+                async for chunk in response.aiter_text():
+                    for event in parser.feed(chunk):
+                        code = event.get("code")
+                        if code == 20000000:
+                            complete = True
+                        elif code != 0:
+                            raise VoiceError("provider_protocol_error", "合成服务拒绝了请求，请核对音色与资源", 502)
+                        if event.get("data"):
+                            if complete:
+                                raise VoiceError("provider_protocol_error", "合成结束后仍收到音频", 502)
+                            try:
+                                pcm.extend(base64.b64decode(event["data"], validate=True))
+                            except (ValueError, TypeError) as error:
+                                raise VoiceError("provider_protocol_error", "合成音频编码异常", 502) from error
+                            if len(pcm) > MAX_PCM_BYTES:
+                                raise VoiceError("provider_protocol_error", "合成音频过长", 502)
+                if not complete or parser.buffer.strip():
+                    raise VoiceError("provider_protocol_error", "语音合成未完整结束", 502)
+                return wav_bytes(bytes(pcm))
+    except (TimeoutError, httpx.TimeoutException) as error:
+        raise VoiceError("timeout", "语音合成超时", 504) from error
+    except httpx.HTTPError as error:
+        raise VoiceError("provider_protocol_error", "无法连接语音合成服务", 502) from error
+    finally:
+        if owned:
+            await client.aclose()
