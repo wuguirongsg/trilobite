@@ -257,6 +257,27 @@ class ChatRunStore:
             return ""
         return str(payload.get("goal") or "") if isinstance(payload, dict) else ""
 
+    def inner_run_events(self, run_id: str, limit: int = 4000) -> list[dict]:
+        """取一个 run 的全部事件（上限保护），供父 run 进度摘要聚合。"""
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT seq, event FROM chat_run_events
+                WHERE run_id = ? ORDER BY seq LIMIT ?
+                """,
+                (run_id, max(1, int(limit))),
+            ).fetchall()
+        out: list[dict] = []
+        for row in rows:
+            try:
+                payload = json.loads(row["event"])
+            except (TypeError, ValueError):
+                continue
+            if isinstance(payload, dict):
+                payload["seq"] = row["seq"]
+                out.append(payload)
+        return out
+
     def mark_interrupted(self) -> int:
         placeholders = ", ".join("?" for _ in ACTIVE_STATUSES)
         with self._connect() as conn:
@@ -450,6 +471,9 @@ class ChatRunSupervisor:
 
     def inner_run_goal(self, run_id: str) -> str:
         return self._store.inner_run_goal(run_id)
+
+    def inner_run_events(self, run_id: str, limit: int = 4000) -> list[dict]:
+        return self._store.inner_run_events(run_id, limit=limit)
 
 
 _supervisor: ChatRunSupervisor | None = None

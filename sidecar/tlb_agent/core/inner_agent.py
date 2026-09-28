@@ -92,6 +92,7 @@ LOOP_STARTED = "inner_ab_loop_started"
 LOOP_STOPPED = "inner_ab_loop_stopped"
 LOOP_PAUSED = "inner_ab_loop_paused"
 LOOP_ERROR = "inner_ab_loop_error"
+B_PARENT_CONTEXT_INJECTED = "inner_b_parent_context_injected"
 
 TerminateReason = Literal["", "goal_reached", "no_progress", "abandon"]
 
@@ -168,6 +169,11 @@ class InnerLoopHandle:
     pause_requested: bool = False
     stop_requested: bool = False
     cycles_completed: int = 0
+    # 续跑：来自父 run 的进度摘要（空串表示全新启动）。
+    # 新 run 首轮由 B 主动取证；若首轮 B 未取证，则在决策前兜底注入本摘要。
+    parent_summary: str = ""
+    parent_run_id: str = ""
+    parent_summary_consumed: bool = False
 
 
 @dataclass
@@ -315,6 +321,7 @@ class InnerAgentController:
         run_id: str,
         recon_text: str = "",
         history_view: str = "",
+        parent_context: str = "",
     ) -> InnerDecision:
         """B 做一次决策：细化欲望并给出指令，或终止。"""
         if cycle_no == 1:
@@ -323,8 +330,16 @@ class InnerAgentController:
                 f"{recon_text}\n\n"
                 if recon_text else ""
             )
+            parent_block = (
+                "你正在**续跑**上一次未完成的自驱循环。以下是父 run 的进度摘要，"
+                "你必须先读懂它，判断已经做到哪一步、哪些结论仍有效、还有哪些未决问题，"
+                "再决定后续动作；不要从头重复已完成的工作。\n"
+                f"{parent_context}\n\n"
+                if parent_context.strip() else ""
+            )
             user = (
                 f"用户给出的初始方向（可能模糊，需要你细化为可验证的欲望）：\n{goal}\n\n"
+                f"{parent_block}"
                 f"{recon_block}"
                 "请：1) 把方向细化成清晰的欲望陈述；2) 给出可验证的满足信号；"
                 "3) 决定第一步要 A 去执行什么（next_instruction）。"
@@ -367,15 +382,29 @@ class InnerAgentController:
         return decision
 
     # -- B 的取证轮（只读 ReAct） ------------------------------------------- #
-    def _build_b_recon_request(self, req: ChatRequest, handle: InnerLoopHandle, cycle_no: int) -> ChatRequest:
+    def _build_b_recon_request(
+        self,
+        req: ChatRequest,
+        handle: InnerLoopHandle,
+        cycle_no: int,
+        *,
+        parent_context: str = "",
+    ) -> ChatRequest:
         """构造 B 的只读取证请求。
 
         必须沿用父会话的 session id：Host 持久化的 conversation binding 是项目工具
         的唯一权限来源（派生 ``:b`` session 没有该绑定，会被正确地判为未授权）。
         工具面在 ``tool_allowlist`` 层物理裁剪，不依赖提示词自律。
         """
+        recon_prompt = "请对当前项目做一次只读取证，汇报你观察到的一手事实。"
+        if parent_context.strip():
+            recon_prompt = (
+                "你正在续跑上一次未完成的自驱循环。以下是父 run 的进度摘要，"
+                "请先读它，确认已经做到哪一步，再只读取证核实当前真实状态：\n"
+                f"{parent_context}\n\n" + recon_prompt
+            )
         return ChatRequest(
-            messages=[ChatMessage(role="user", content="请对当前项目做一次只读取证，汇报你观察到的一手事实。")],
+            messages=[ChatMessage(role="user", content=recon_prompt)],
             session_id=handle.conversation_id,
             run_id=str(uuid.uuid4()),
             turn_id=f"inner-b-recon:{handle.desire_id}:{cycle_no}",
@@ -556,9 +585,25 @@ class InnerAgentController:
                 # 1) B 自己先只读取证（一手观察），再决策。
                 recon_text = ""
                 if self.recon_enabled:
-                    b_req = self._build_b_recon_request(req, handle, cycle_no)
+                    b_req = self._build_b_recon_request(
+                        req, handle, cycle_no, parent_context=handle.parent_summary
+                    )
                     recon = await self.b_recon(b_req, run_id=run_id, cycle_no=cycle_no)
                     recon_text = recon.text
+
+                # 首轮兜底：B 主动取证后若未读到父 run 进度，则在决策前强制注入，
+                # 避免「失忆续跑」——续跑语义要求 B 必须先知道此前做到哪一步。
+                parent_context = ""
+                if handle.parent_summary and not handle.parent_summary_consumed:
+                    if cycle_no == 1:
+                        parent_context = handle.parent_summary
+                        handle.parent_summary_consumed = True
+                        self._emit(run_id, {
+                            "type": B_PARENT_CONTEXT_INJECTED,
+                            "cycle_no": cycle_no,
+                            "parent_run_id": handle.parent_run_id,
+                            "speaker": "B",
+                        })
 
                 # 2) B 决策
                 history_view = (
@@ -573,6 +618,7 @@ class InnerAgentController:
                     run_id=run_id,
                     recon_text=recon_text,
                     history_view=history_view,
+                    parent_context=parent_context,
                 )
                 if cycle_no == 1:
                     handle.desire_statement = decision.desire_statement

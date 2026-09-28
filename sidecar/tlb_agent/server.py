@@ -802,6 +802,15 @@ async def _inner_loop_runner(req: ChatRequest):
     controller = InnerAgentController(
         emit=lambda _rid, event: supervisor._emit(run_id, event),
     )
+    # 续跑时在新 run 的账本里显式记录父 run 关系（可追溯，不改写旧 run 记录）。
+    # 放在 runner 内而非端点内：与本文件既有的「事件经 supervisor._emit 入账本」
+    # 模式一致，也确保 run 已真正启动后才写入。
+    if handle.parent_run_id:
+        supervisor._emit(run_id, {
+            "type": "inner_ab_loop_continued_from",
+            "parent_run_id": handle.parent_run_id,
+            "goal": req.messages[0].content if req.messages else "",
+        })
     await controller.run_loop(req, handle, emit_loop_started=True)
     yield {"type": "done"}
 
@@ -870,6 +879,89 @@ def _find_inner_loop_by_run(run_id: str):
         if handle.run_id == run_id:
             return handle
     return None
+
+
+@app.post("/companion/inner-loop/{run_id}/continue")
+async def inner_loop_continue(run_id: str) -> dict:
+    """从一次已结束的 A/B 循环继续：新建 run，并让 B 先读父 run 的进度。
+
+    语义要点（REQ-58）：
+    - 续跑**新建 run_id**（不改写旧 run 记录），父 run 关系记入新 run 的事件；
+    - 新 run 首轮 B 先拿到父 run 进度摘要（取证提示 + 未取证时兜底注入），
+      不出现「失忆续跑」；
+    - 只读直接父 run 全量 + 祖先链摘要，不做全链路递归。
+    """
+    from tlb_agent.core.inner_agent import (
+        InnerLoopHandle,
+        READ_ONLY_TOOL_NAMES,
+        inner_loop_registry,
+    )
+    from tlb_agent.core.inner_resume import summarize_run_events
+    from tlb_agent.tools.project_tools import resolve_scope_for_session
+
+    supervisor = get_chat_supervisor()
+    parent = supervisor.get_run(run_id)
+    if parent is None:
+        raise HTTPException(status_code=404, detail="run_not_found")
+
+    session_id = parent.conversation_id
+    if inner_loop_registry.get(session_id) is not None:
+        raise HTTPException(status_code=409, detail="inner_loop_already_running")
+
+    goal = supervisor.inner_run_goal(run_id)
+    if not goal:
+        raise HTTPException(status_code=409, detail="parent_goal_missing")
+
+    authoritative_scope = resolve_scope_for_session(session_id)
+    binding = authoritative_scope.binding
+    if binding is None:
+        raise HTTPException(status_code=409, detail="project_binding_required")
+
+    # 父 run 全量事件 → 进度摘要（近 N 轮保留要点）
+    parent_events = supervisor.inner_run_events(run_id)
+    progress = summarize_run_events(run_id, parent_events)
+    progress.status = parent.status
+    parent_summary = progress.render()
+
+    settings = AgentSettings()
+    req = ChatRequest(
+        messages=[ChatMessage(role="user", content=goal)],
+        session_id=session_id,
+        project_id=binding.project_id,
+        origin="inner_b",
+        tool_allowlist=sorted(READ_ONLY_TOOL_NAMES),
+    )
+    handle = InnerLoopHandle(
+        conversation_id=session_id,
+        run_id=req.run_id,
+        b_session_id=f"{session_id}:b",
+        a_session_id=f"{session_id}:a",
+        parent_run_id=run_id,
+        parent_summary=parent_summary,
+    )
+    inner_loop_registry.register(handle)
+    result = await supervisor.start(
+        req,
+        provider=settings.tlb_llm_provider,
+        base_url=settings.tlb_llm_base_url,
+        runner=_inner_loop_runner,
+    )
+    if result.kind == "busy":
+        inner_loop_registry.drop(session_id)
+        raise HTTPException(status_code=409, detail="conversation_busy")
+    if result.kind == "duplicate" or result.run is None:
+        inner_loop_registry.drop(session_id)
+        raise HTTPException(status_code=409, detail="inner_loop_duplicate")
+    handle.run_id = result.run.run_id
+    # 父 run 关系由 _inner_loop_runner 在 run 真正启动后写入账本（见该函数），
+    # 此处不再直接访问 supervisor 的私有 _emit。
+    return {
+        "status": "started",
+        "run_id": result.run.run_id,
+        "parent_run_id": run_id,
+        "b_session_id": handle.b_session_id,
+        "a_session_id": handle.a_session_id,
+    }
 
 
 @app.post("/companion/inner-loop/{run_id}/pause")

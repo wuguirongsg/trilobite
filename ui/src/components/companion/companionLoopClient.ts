@@ -210,6 +210,35 @@ export async function resumeInnerLoop(runId: string): Promise<void> {
   });
 }
 
+/**
+ * 从一次已结束的 A/B 循环继续：新建 run，且新 run 的 B 会先读父 run 进度。
+ *
+ * 与 resume 的区别：resume 只对「暂停中且进程内 handle 仍存活」的循环有效；
+ * continue 面向任意终态历史 run，由服务端聚合父 run 摘要注入新 run。
+ */
+export async function continueInnerLoop(parentRunId: string): Promise<{
+  runId: string;
+  parentRunId: string;
+  bSessionId: string;
+  aSessionId: string;
+}> {
+  const port = await resolveSidecarPort();
+  const result = await requestSidecarJson<{
+    run_id: string;
+    parent_run_id: string;
+    b_session_id: string;
+    a_session_id: string;
+  }>(port, `/companion/inner-loop/${encodeURIComponent(parentRunId)}/continue`, {
+    method: "POST",
+  });
+  return {
+    runId: result.run_id,
+    parentRunId: result.parent_run_id,
+    bSessionId: result.b_session_id,
+    aSessionId: result.a_session_id,
+  };
+}
+
 export async function stopInnerLoop(runId: string): Promise<void> {
   const port = await resolveSidecarPort();
   await requestSidecarJson(port, `/companion/inner-loop/${encodeURIComponent(runId)}/stop`, {

@@ -42,6 +42,7 @@ import {
 } from "../agent/streamBlocks";
 import type { StreamBlock, ToolCall, ToolDisplay } from "../agent/types";
 import {
+  continueInnerLoop,
   listInnerRuns,
   pauseInnerLoop,
   resumeInnerLoop,
@@ -313,6 +314,40 @@ export default function InnerAbView({
     }
   };
 
+  /**
+   * 从一次已结束的历史 run 继续：新建 run，服务端会先让 B 读父 run 进度摘要。
+   * 与顶栏的 resume（仅对暂停中、进程内 handle 仍存活的循环有效）语义不同。
+   */
+  const continueFromHistory = async (parentRunId: string) => {
+    if (running) return;
+    if (!selectedProjectId) {
+      setError("请先选择项目：自循环的 A/B 两条会话需要继承同一个项目作用域。");
+      return;
+    }
+    setError(null);
+    setNotice(null);
+    setTurns([]);
+    setDesire("");
+    setRunId(null);
+    lastSeqRef.current = 0;
+    setStatus("starting");
+    try {
+      await bindConversationProject(sessionId, selectedProjectId);
+      const { runId: rid } = await continueInnerLoop(parentRunId);
+      setRunId(rid);
+      setViewingRunId(rid);
+      void subscribeInnerLoop(rid, 0, (evt) => {
+        lastSeqRef.current = evt.seq ?? lastSeqRef.current;
+        applyEvent(evt);
+      });
+      setStatus("running");
+      void loadHistory();
+    } catch (err) {
+      setStatus("idle");
+      setError(err instanceof Error ? err.message : "续跑失败");
+    }
+  };
+
   const start = async () => {
     if (!goal.trim()) {
       setError("请先填写初始目标（可以是一个大概的方向）");
@@ -434,6 +469,16 @@ export default function InnerAbView({
       <div className="flex shrink-0 items-center gap-2 border-b border-outline-variant/30 px-4 py-2">
         <span className="text-xs text-on-surface-variant">状态：{statusLabel(status)}</span>
         <div className="ml-auto flex items-center gap-1.5">
+          {!running && viewingRunId && viewingRunId !== runId ? (
+            <button
+              type="button"
+              onClick={() => void continueFromHistory(viewingRunId)}
+              title="新建一次自循环：B 会先读取该次运行的进度摘要，再从那里接着探索"
+              className="flex items-center gap-1 rounded-md border border-primary/40 px-2.5 py-1.5 text-xs text-primary hover:bg-primary/10"
+            >
+              <Play size={13} /> 从此继续
+            </button>
+          ) : null}
           {!running && status !== "paused" ? (
             <button
               type="button"
