@@ -1156,7 +1156,7 @@
       "depends_on": [
         "feat-reasoning-provider-adapter-registry"
       ],
-      "passes": false
+      "passes": true
     }
   ]
 }

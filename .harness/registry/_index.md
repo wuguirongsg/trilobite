@@ -14,6 +14,9 @@
 ---
 
 <!-- 新条目追加到这里（上方） -->
+[2026-09-28 14:30] DONE Sprint 收口：Reasoning/Thinking 流兼容性修复四项全部通过——GUI 实机冒烟确认 OpenCode deepseek-v4.1-flash + high 真实 reasoning 持续输出、无串流；功能账本 126/131 → sessions/2026-09-28-1426.md
+
+
 
 [2026-09-28 13:35] DONE Reasoning 修复 T1-T3 完成、T4 离线契约完成；948 项 sidecar 回归通过，真实 OpenCode high 冒烟待应用侧验证 → sessions/2026-09-28-1335.md
 

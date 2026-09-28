@@ -2,7 +2,7 @@
 
 > 由 HARNESS_SETUP 初始化时填写。阶段切换时人工更新。
 
-**阶段**：Reasoning / Thinking 流兼容性修复
+**阶段**：收口完成（2026-09-28）——Reasoning 修复四项验收全部通过；下一 Sprint 待选定
 **目标**：在保留 Python sidecar、LangChain `get_llm()` 与现有凭据边界的前提下，修复 OpenCode DeepSeek 真实 reasoning stream 丢失，并建立可覆盖多供应商的推理归一化、provider/protocol adapter registry 与原始流式契约回归。
 **完成标准**：`feat-reasoning-opencode-deepseek-adapter`、`feat-reasoning-normalization`、`feat-reasoning-provider-adapter-registry`、`feat-reasoning-stream-contract-tests` 四项验收全部通过；真实 OpenCode DeepSeek high 档能展示来自 provider 的 reasoning，且 thought/text/tool call 不串流、不重复。
 **默认 Session 阶段**：BUILD
@@ -36,3 +36,4 @@
 | Chat 并行运行 · 跨 conversation 并行与可重连后台运行（Slice A+B） | 2026-09-15 | **完成**：11 项全部通过（stable id / per-conversation store + 应用级 chatRunClient / 授权队列 / sidecar 准入 / Host 历史原子写 / ChatRunSupervisor + SQLite 账本 / 可重放 events API / 断线重连与 interrupted UI）；Slice C 记入 backlog 待评估 |
 | 可观测性与统一日志（Observability & Unified Logging） | 2026-09-15 | **完成**：8 项全部通过（JSONL 契约/脱敏/轮转、Host+Sidecar+UI 三层落盘、跨层 run_id 关联、read_logs API 与 Agent 工具、error 日志传感器） |
 | 软件工程运行时（Software Engineering Runtime · KISS） | 2026-09-15 | **完成**：9 项全部通过（文档真相源、AGENTS/CLAUDE 分层发现注入、repo 只读探测+建议命令、`read_file` content_hash、`edit_file` expected_hash/stale_revision、`search_files` ignore+regex+glob、`shell_exec` 进程组终止/取消/输出上限、验证提示词、bootstrap 验收） |
+| Reasoning / Thinking 流兼容性修复 | 2026-09-28 | **完成**：4 项全部通过（OpenCode DeepSeek 专用适配、canonical reasoning 归一化、provider/protocol adapter registry、raw 流契约 fixtures + GUI 实机冒烟）；OpenCode `deepseek-v4.1-flash` + high 真实 reasoning 持续输出，thought/text/tool 不串流不重复 |
