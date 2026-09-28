@@ -162,8 +162,12 @@ def test_write_route_prefers_process_vault(monkeypatch, tmp_path):
     assert "native" in calls and "scoped" not in calls
 
 
-def test_write_route_passes_run_root_as_explicit_writable_root(monkeypatch, tmp_path):
-    """绑定项目 ≠ 宿主工作区时：写入走 scoped，并把 run 根作为显式可写根交给 Host。"""
+def test_write_route_bound_project_uses_project_rooted_host_write(monkeypatch, tmp_path):
+    """绑定项目 ≠ 宿主工作区时：走 /workspace/write + project_id（REQ-62）。
+
+    S2 起这类写入不再退化为「外部写不索引」：Host 按该项目根写入，并把派生索引写进
+    该项目的桶。
+    """
     vault = tmp_path / "trilobite"
     vault.mkdir()
     bound = tmp_path / "tuicode"
@@ -188,10 +192,50 @@ def test_write_route_passes_run_root_as_explicit_writable_root(monkeypatch, tmp_
         wc.reset_run_workspace(token)
 
     assert "已写入" in out
+    assert "scoped" not in calls
+    assert calls["native"]["project_id"] == "tuicode-1"
+    assert calls["native"]["path"] == "src/app.py"
+
+
+def test_write_route_trusted_root_still_scoped(monkeypatch, tmp_path):
+    """可信根（既非进程 vault 也非 run 根）内的写入仍走 scoped 外部写（REQ-27）。"""
+    from tlb_agent.core import trusted_roots
+
+    vault = tmp_path / "trilobite"
+    vault.mkdir()
+    extra = tmp_path / "extra"
+    (extra / "sub").mkdir(parents=True)
+    monkeypatch.setenv("TLB_VAULT_PATH", str(vault))
+    monkeypatch.setattr(
+        trusted_roots, "path_in_roots", lambda path: str(path).startswith(str(extra))
+    )
+    monkeypatch.setattr(
+        trusted_roots, "path_writable", lambda path: str(path).startswith(str(extra))
+    )
+    monkeypatch.setattr(
+        trusted_roots,
+        "active_roots",
+        lambda *_, **__: [trusted_roots.TrustedRoot(path=str(extra), scope="rw")],
+    )
+    calls: dict[str, dict] = {}
+    monkeypatch.setattr(
+        files_tool.host_client,
+        "write_workspace_file",
+        lambda **kw: calls.setdefault("native", kw) or {"path": kw["path"], "created": True},
+    )
+    monkeypatch.setattr(
+        files_tool.host_client,
+        "write_workspace_file_scoped",
+        lambda **kw: calls.setdefault("scoped", kw) or {"path": kw["path"], "created": True},
+    )
+
+    out = files_tool.write_file.invoke(
+        {"path": str(extra / "sub" / "a.md"), "content": "x\n"}
+    )
+
+    assert "已写入" in out
     assert "scoped" in calls and "native" not in calls
-    roots = [item["path"] for item in calls["scoped"]["trusted_roots"]]
-    assert str(bound.resolve()) in roots
-    assert calls["scoped"]["path"] == str((bound / "src" / "app.py").resolve())
+    assert calls["scoped"]["path"] == str((extra / "sub" / "a.md").resolve())
 
 
 def test_write_outside_run_root_and_trusted_roots_is_rejected(monkeypatch, tmp_path):

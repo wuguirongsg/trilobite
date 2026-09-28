@@ -30,17 +30,23 @@ def project_id() -> str:
     return workspace_project_id()
 
 
-def project_dir() -> Path:
-    return data_root() / "projects" / project_id()
+def project_dir(target_project_id: str | None = None) -> Path:
+    """项目数据目录。
+
+    显式 ``target_project_id`` 优先（REQ-62：按目标项目落桶，例如索引/资产随写入方
+    指定的项目走）；未指定时沿用 :func:`project_id` 的解析结果。
+    """
+    explicit = (target_project_id or "").strip()
+    return data_root() / "projects" / (explicit or project_id())
 
 
-def scratch_dir() -> Path:
-    path = project_dir() / "scratch"
+def scratch_dir(target_project_id: str | None = None) -> Path:
+    path = project_dir(target_project_id) / "scratch"
     path.mkdir(parents=True, exist_ok=True)
     return path
 
 
-def assets_dir() -> Path:
-    path = project_dir() / "assets"
+def assets_dir(target_project_id: str | None = None) -> Path:
+    path = project_dir(target_project_id) / "assets"
     path.mkdir(parents=True, exist_ok=True)
     return path

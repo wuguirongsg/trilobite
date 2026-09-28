@@ -54,15 +54,17 @@ class WorkspaceSemanticIndex:
     """LanceDB projection with background, checkpointed workspace sync."""
 
     _instance: Optional["WorkspaceSemanticIndex"] = None
+    _instances: dict[str, "WorkspaceSemanticIndex"] = {}
     _instance_lock = threading.Lock()
 
-    def __init__(self) -> None:
+    def __init__(self, target_project_id: str | None = None) -> None:
         import lancedb
         import pyarrow as pa
 
         from tlb_agent.core.paths import project_dir
 
-        db_dir = project_dir() / "retrieval" / "vector-v2"
+        # REQ-62：显式项目优先（索引按目标项目落桶）；未指定时沿用进程/run 解析结果。
+        db_dir = project_dir(target_project_id) / "retrieval" / "vector-v2"
         db_dir.mkdir(parents=True, exist_ok=True)
         self._manifest_path = db_dir / "manifest.json"
         self._manifest = self._load_manifest()
@@ -95,18 +97,34 @@ class WorkspaceSemanticIndex:
             self._table = self._db.create_table(_TABLE, schema=schema)
 
     @classmethod
+    def for_project(cls, target_project_id: str | None = None) -> "WorkspaceSemanticIndex":
+        """按项目取索引实例（REQ-62）。
+
+        索引写入哪个项目，由调用方显式指定（Host 传来的 ``project_id``），不再只看进程
+        指针；空 id 时退回单一默认实例（兼容既有调用点）。
+        """
+        key = (target_project_id or "").strip()
+        with cls._instance_lock:
+            if key:
+                instance = cls._instances.get(key)
+                if instance is None:
+                    instance = cls(target_project_id=key)
+                    cls._instances[key] = instance
+                return instance
+            if cls._instance is None:
+                cls._instance = cls()
+            return cls._instance
+
+    @classmethod
     def get(cls) -> "WorkspaceSemanticIndex":
-        if cls._instance is None:
-            with cls._instance_lock:
-                if cls._instance is None:
-                    cls._instance = cls()
-        return cls._instance
+        return cls.for_project(None)
 
     @classmethod
     def reset(cls) -> None:
-        """Drop the cached connection so the next get() uses the active project."""
+        """Drop cached connections so the next get() uses the active project."""
         with cls._instance_lock:
             cls._instance = None
+            cls._instances.clear()
 
     def _load_manifest(self) -> dict[str, dict]:
         try:

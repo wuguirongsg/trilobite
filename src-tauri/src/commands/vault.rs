@@ -113,7 +113,11 @@ pub fn add_vault(name: String, path: String, state: State<'_, AppState>) -> Resu
     })
 }
 
-/// 切换活跃 vault / 工作空间（热切换，从全局 trilobite.db 读取对应项目路径）
+/// 切换活跃 vault / 工作空间（从全局 trilobite.db 读取对应项目路径）
+///
+/// REQ-62：自 S1/S2 起「活跃工作区」只是**默认值**（新对话未绑定项目时的回落，
+/// 以及未显式指定 project_id 的旧调用点），不再是唯一权威；数据访问以调用方传入的
+/// project_id（对话绑定项目）为准。
 #[tauri::command]
 pub async fn switch_vault(
     id: String,
@@ -217,7 +221,7 @@ pub fn remove_vault(id: String, state: State<'_, AppState>) -> Result<(), String
     Ok(())
 }
 
-/// 获取当前活跃 vault / 工作空间信息
+/// 获取当前活跃 vault / 工作空间信息（REQ-62：仅作为默认工作区，不再是数据访问权威）
 #[tauri::command]
 pub fn get_active_vault(state: State<'_, AppState>) -> VaultInfo {
     let vault = state.vault.lock().unwrap();

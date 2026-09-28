@@ -1,5 +1,5 @@
 use chrono::Local;
-use trilobite_capability::{GitCommit, GitCred, GitFileDiff, GitStatus, SyncResult};
+use trilobite_capability::{GitCommit, GitCred, GitFileDiff, GitStatus, GitStorage, SyncResult};
 use serde::Serialize;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -247,6 +247,28 @@ fn active_remote_context(state: &State<'_, AppState>) -> Result<(String, PathBuf
     remote_context(state, &remote_name)
 }
 
+/// 取目标项目的 Git 存储（REQ-62）。
+///
+/// 活跃工作区复用已打开的实例；其他项目按登记路径打开，且要求已是 Git 仓库
+/// （读取不会顺带 `git init`）。
+fn with_project_git<T>(
+    state: &State<'_, AppState>,
+    project_id: Option<&str>,
+    f: impl FnOnce(&GitStorage, &Path) -> Result<T, String>,
+) -> Result<T, String> {
+    let root = state.resolve_workspace_root(project_id)?;
+    let active = state.vault.lock().map_err(|e| e.to_string())?;
+    if active.root == root {
+        return f(&active.git, &root);
+    }
+    drop(active);
+    if !root.join(".git").exists() {
+        return Err(format!("该项目工作区不是 Git 仓库：{}", root.display()));
+    }
+    let git = GitStorage::open_or_init(&root).map_err(|e| e.to_string())?;
+    f(&git, &root)
+}
+
 /// 设置 Git 凭证
 /// kind: "https_token" | "https_userpass" | "ssh_key" | "ssh_agent"
 /// value: PAT（https_token）| "username\npassword"（https_userpass）| 路径（ssh_key）| None（ssh_agent）
@@ -331,14 +353,13 @@ fn load_cred_for_remote(remote_url: &str, workdir: &Path) -> Result<Option<GitCr
 // ──────────────────────────────────────────────────────────────
 
 #[tauri::command]
-pub fn git_status(state: State<'_, AppState>) -> Result<GitStatus, String> {
-    state
-        .vault
-        .lock()
-        .unwrap()
-        .git
-        .status()
-        .map_err(|e| e.to_string())
+pub fn git_status(
+    project_id: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<GitStatus, String> {
+    with_project_git(&state, project_id.as_deref(), |git, _root| {
+        git.status().map_err(|e| e.to_string())
+    })
 }
 
 /// 单文件 HEAD vs 工作区的内容差异（供 Monaco DiffEditor）
@@ -346,14 +367,11 @@ pub fn git_status(state: State<'_, AppState>) -> Result<GitStatus, String> {
 pub fn git_diff_file(
     state: State<'_, AppState>,
     path: String,
+    project_id: Option<String>,
 ) -> Result<GitFileDiff, String> {
-    state
-        .vault
-        .lock()
-        .unwrap()
-        .git
-        .file_diff(&path)
-        .map_err(|e| e.to_string())
+    with_project_git(&state, project_id.as_deref(), |git, _root| {
+        git.file_diff(&path).map_err(|e| e.to_string())
+    })
 }
 
 /// 旧版 git_push — 保留兼容入口
@@ -447,8 +465,11 @@ pub fn git_list_remotes(state: State<'_, AppState>) -> Result<Vec<RemoteInfo>, S
 
 /// 是否已配置远端仓库
 #[tauri::command]
-pub fn git_has_remote(state: State<'_, AppState>) -> bool {
-    !state.vault.lock().unwrap().git.list_remotes().is_empty()
+pub fn git_has_remote(project_id: Option<String>, state: State<'_, AppState>) -> bool {
+    with_project_git(&state, project_id.as_deref(), |git, _root| {
+        Ok(!git.list_remotes().is_empty())
+    })
+    .unwrap_or(false)
 }
 
 /// 手动提交所有变更
@@ -456,23 +477,20 @@ pub fn git_has_remote(state: State<'_, AppState>) -> bool {
 #[tauri::command]
 pub fn git_commit_all(
     message: Option<String>,
+    project_id: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<GitStatus, String> {
-    let vault = state.vault.lock().unwrap();
-    let workdir = vault
-        .git
-        .workdir()
-        .ok_or_else(|| "bare repository not supported".to_string())?;
     let message = message
         .filter(|m| !m.trim().is_empty())
         .unwrap_or_else(|| format!("commit: {}", Local::now().format("%Y-%m-%d %H:%M")));
-
-    vault
-        .git
-        .commit_all(&workdir, &message)
-        .map_err(|e| e.to_string())?;
-
-    vault.git.status().map_err(|e| e.to_string())
+    with_project_git(&state, project_id.as_deref(), |git, _root| {
+        let workdir = git
+            .workdir()
+            .ok_or_else(|| "bare repository not supported".to_string())?;
+        git.commit_all(&workdir, &message)
+            .map_err(|e| e.to_string())?;
+        git.status().map_err(|e| e.to_string())
+    })
 }
 
 /// Fetch + Merge + Push 一键同步
@@ -497,12 +515,14 @@ pub fn git_sync(state: State<'_, AppState>) -> Result<SyncResult, String> {
 }
 
 #[tauri::command]
-pub fn git_log(limit: Option<usize>, offset: Option<usize>, state: State<'_, AppState>) -> Result<Vec<GitCommit>, String> {
-    state
-        .vault
-        .lock()
-        .unwrap()
-        .git
-        .log(limit.unwrap_or(20), offset.unwrap_or(0))
-        .map_err(|e| e.to_string())
+pub fn git_log(
+    limit: Option<usize>,
+    offset: Option<usize>,
+    project_id: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<Vec<GitCommit>, String> {
+    with_project_git(&state, project_id.as_deref(), |git, _root| {
+        git.log(limit.unwrap_or(20), offset.unwrap_or(0))
+            .map_err(|e| e.to_string())
+    })
 }

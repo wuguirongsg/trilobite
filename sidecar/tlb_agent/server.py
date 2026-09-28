@@ -159,8 +159,9 @@ def _sse_event(event: dict) -> str:
 
 async def _index_note_in_background(req: IndexNoteRequest) -> int:
     """Run the CPU-bound embedder off FastAPI's event loop."""
+    index = WorkspaceSemanticIndex.for_project(req.project_id)
     return await asyncio.to_thread(
-        WorkspaceSemanticIndex.get().index_document,
+        index.index_document,
         req.note_id,
         req.title,
         req.content,
@@ -1417,9 +1418,17 @@ async def index_note(req: IndexNoteRequest) -> dict:
 
 @app.post("/index/document")
 async def index_document(req: IndexDocumentRequest) -> dict:
-    """Queue an incremental semantic update for a workspace text file."""
+    """Queue an incremental semantic update for a workspace text file.
+
+    ``project_id`` 非空时写入该项目的索引桶（REQ-62）；为空时沿用进程解析结果。
+    """
     status = await _note_index_scheduler.enqueue(
-        IndexNoteRequest(note_id=req.path, title=req.title, content=req.content)
+        IndexNoteRequest(
+            note_id=req.path,
+            title=req.title,
+            content=req.content,
+            project_id=req.project_id,
+        )
     )
     return {"status": status}
 
@@ -1429,7 +1438,12 @@ async def delete_indexed_document(req: DeleteIndexedDocumentRequest) -> dict:
     # Queue an empty latest revision so a pending/in-flight autosave cannot
     # recreate stale vectors after a delete or move.
     status = await _note_index_scheduler.enqueue(
-        IndexNoteRequest(note_id=req.path, title="", content="")
+        IndexNoteRequest(
+            note_id=req.path,
+            title="",
+            content="",
+            project_id=req.project_id,
+        )
     )
     return {"status": status}
 

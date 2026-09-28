@@ -84,18 +84,25 @@ def _within(path: Path, root: Path) -> bool:
 
 
 def _write_scoped(*, path: str, content: str, target: Path) -> dict:
-    """写入路由（REQ-61 / REQ-27）。
+    """写入路由（REQ-61 / REQ-62 / REQ-27）。
 
-    1. 目标在**宿主进程 vault** 内 → 走 /workspace/write（原命令路径，会索引）；
-    2. 否则若目标在**本次 run 的工作区根**内（绑定项目 ≠ 宿主工作区，或未绑定对话的
-       应用级草稿根）→ 走 /workspace/write-scoped，并把该根作为显式可写根交给 Host
-       （外部写入不索引）；
-    3. 其余情况沿用可信根判定（REQ-26/27）：仅可写信根内允许，否则拒绝。
+    1. 目标在**本次 run 的绑定项目工作区**内 → 走 /workspace/write 并带 project_id：
+       Host 按该项目根写入，并把派生索引写进**该项目的桶**（REQ-62，不再是外部写）；
+    2. 目标在**宿主进程 vault** 内 → 走 /workspace/write（原命令路径，会索引）；
+    3. 否则（未绑定对话的应用级草稿根、可信根）→ /workspace/write-scoped，并把该根作为
+       显式可写根交给 Host（外部写入不索引）；
+    4. 其余情况沿用可信根判定（REQ-26/27）：仅可写信根内允许，否则拒绝。
     """
     from tlb_agent.core import trusted_roots, workspace_context
 
     resolved = target.resolve()
+    run = workspace_context.current()
     process_vault = workspace_context.process_vault_root()
+    if run is not None and run.bound and _within(resolved, run.root):
+        relative = resolved.relative_to(run.root).as_posix()
+        return host_client.write_workspace_file(
+            path=relative, content=content, project_id=run.project_id
+        )
     if process_vault is not None and _within(resolved, process_vault):
         return host_client.write_workspace_file(path=path, content=content)
 

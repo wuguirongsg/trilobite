@@ -92,16 +92,20 @@ class IndexNoteRequest(BaseModel):
     note_id: str
     title: str
     content: str
+    # REQ-62：索引落桶的目标项目；空表示沿用进程/run 解析出的项目。
+    project_id: str = ""
 
 
 class IndexDocumentRequest(BaseModel):
     path: str
     title: str
     content: str
+    project_id: str = ""
 
 
 class DeleteIndexedDocumentRequest(BaseModel):
     path: str
+    project_id: str = ""
 
 
 class EpubImportRequest(BaseModel):

@@ -1,6 +1,8 @@
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
+
+use rusqlite::OptionalExtension;
 
 use trilobite_capability::{GitStorage, SearchIndex};
 use trilobite_runtime::AppConfig;
@@ -13,6 +15,9 @@ use crate::ui_serving::UiServingConfig;
 use crate::vault::VaultEntry;
 
 /// 当前活跃 vault 的根路径与 Git 存储（可整体替换以实现 vault 切换）
+///
+/// REQ-62：自工作区根随对话绑定后，本结构只是**默认工作区**（未显式指定 project_id
+/// 时的回落），数据访问的权威来源是「对话绑定项目」。
 pub struct ActiveVault {
     pub root: PathBuf,
     pub git: GitStorage,
@@ -193,6 +198,43 @@ impl AppState {
 
     pub fn open_db(&self) -> Result<rusqlite::Connection, String> {
         crate::commands::projects::open_trilobite_db(&self.app_data_dir)
+    }
+
+    /// 解析目标工作区根（REQ-62）。
+    ///
+    /// 显式 ``project_id`` → 该项目在 trilobite.db 中登记的路径（前端只传 id，不传路径，
+    /// 避免任意路径越权）；未传/空 → 当前活跃工作区。自 REQ-60/61 起「活跃工作区」只是
+    /// 默认值，不再是唯一权威。
+    pub fn resolve_workspace_root(&self, project_id: Option<&str>) -> Result<PathBuf, String> {
+        let wanted = project_id.map(str::trim).filter(|value| !value.is_empty());
+        let Some(id) = wanted else {
+            return Ok(self.vault.lock().map_err(|e| e.to_string())?.root.clone());
+        };
+        let conn = self.open_db()?;
+        let path: Option<String> = conn
+            .query_row(
+                "SELECT path FROM projects WHERE id=?1 AND status != 'deleted'",
+                rusqlite::params![id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+        path.map(PathBuf::from)
+            .ok_or_else(|| format!("项目不存在: {id}"))
+    }
+
+    /// 目标根是否就是当前活跃工作区（决定能否复用已打开的索引 / Git 实例）。
+    pub fn is_active_workspace_root(&self, root: &Path) -> bool {
+        self.vault
+            .lock()
+            .map(|vault| vault.root == root)
+            .unwrap_or(false)
+    }
+
+    /// 目标项目的检索索引目录（与启动时 ``state.search`` 使用的 layout 一致）。
+    pub fn project_index_dir(&self, project_id: &str) -> Result<PathBuf, String> {
+        let dir = crate::data_dir::ensure_project_dir(&self.app_data_dir, project_id)?;
+        Ok(dir.join("retrieval").join("lexical-v1"))
     }
 
     pub fn active_project_id(&self) -> String {

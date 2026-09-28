@@ -41,9 +41,16 @@ def _post(path: str, payload: dict[str, Any], *, timeout: float = 30) -> dict[st
     return data
 
 
-def write_workspace_file(*, path: str, content: str) -> dict[str, Any]:
-    """通过 Rust /workspace/write 新建或覆盖 Vault 文本文件。"""
-    return _post("/workspace/write", {"path": path, "content": content})
+def write_workspace_file(*, path: str, content: str, project_id: str = "") -> dict[str, Any]:
+    """通过 Rust /workspace/write 新建或覆盖工作区文本文件。
+
+    ``project_id`` 非空时按**该项目根**解析相对路径，并把派生索引写入该项目的桶
+    （REQ-62：写入哪个项目就索引到哪个项目）；为空时沿用活跃工作区（兼容）。
+    """
+    payload: dict[str, Any] = {"path": path, "content": content}
+    if project_id.strip():
+        payload["project_id"] = project_id.strip()
+    return _post("/workspace/write", payload)
 
 
 def write_workspace_file_scoped(

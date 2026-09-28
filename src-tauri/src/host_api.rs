@@ -22,7 +22,7 @@ use crate::commands::database::{
     ColumnDef, DatabaseMeta, QueryResult, TableMeta,
 };
 use crate::commands::notes::{save_agent_asset, SavedAsset};
-use crate::commands::workspace_fs::schedule_semantic_index;
+use crate::commands::workspace_fs::index_written;
 use crate::state::AppState;
 use trilobite_capability::{write_text_create, WorkspaceWriteResult};
 
@@ -103,6 +103,9 @@ async fn health() -> Json<HealthResponse> {
 struct WorkspaceWriteRequest {
     path: String,
     content: String,
+    /// REQ-62：可指定目标项目（Host 按该项目根解析路径，并把索引写进该项目的桶）。
+    #[serde(default)]
+    project_id: Option<String>,
 }
 
 async fn workspace_write(
@@ -110,16 +113,19 @@ async fn workspace_write(
     Json(req): Json<WorkspaceWriteRequest>,
 ) -> Result<Json<WorkspaceWriteResult>, (StatusCode, String)> {
     let state = host.app.state::<AppState>();
-    let vault = state.vault.lock().map_err(|e| internal_err(e.to_string()))?;
-    let root = vault.root.clone();
-    let result = write_text_create(&root, &req.path, &req.content)
+    let root = state
+        .resolve_workspace_root(req.project_id.as_deref())
         .map_err(bad_request)?;
+    let result = write_text_create(&root, &req.path, &req.content).map_err(bad_request)?;
     let absolute = root.join(&result.path);
-    drop(vault);
-    if let Ok(mut index) = state.search.lock() {
-        let _ = index.index_workspace_file(&root, &absolute);
-    }
-    schedule_semantic_index(&state, result.path.clone(), req.content);
+    index_written(
+        &state,
+        &root,
+        req.project_id.as_deref(),
+        &absolute,
+        &result.path,
+        &req.content,
+    );
     Ok(Json(result))
 }
 
