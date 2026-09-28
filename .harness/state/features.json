@@ -1119,6 +1119,44 @@
         "feat-conversational-plan-mode"
       ],
       "passes": true
+    },
+    {
+      "id": "feat-reasoning-opencode-deepseek-adapter",
+      "priority": "P0",
+      "description": "OpenCode DeepSeek chat/completions 复用 ChatDeepSeek 适配器，保留 reasoning_content、历史回放、OpenCode session header 与 high 档参数",
+      "acceptance": "工厂返回 ChatDeepSeek 派生实例；OpenCode base URL/header 与 high 请求参数不变；合成 reasoning_content chunk 可保留；相关单测通过",
+      "depends_on": [],
+      "passes": false
+    },
+    {
+      "id": "feat-reasoning-normalization",
+      "priority": "P0",
+      "description": "建立 canonical reasoning delta 归一化，覆盖 DeepSeek、Anthropic、Gemini/LangChain、OpenAI Responses 的结构化推理字段并与 visible text 分离",
+      "acceptance": "reasoning_content/thinking/reasoning/reasoning_details/summary 与内容块 fixture 均能归一化；普通正文不误判；同一 chunk 不重复发 thought",
+      "depends_on": [
+        "feat-reasoning-opencode-deepseek-adapter"
+      ],
+      "passes": false
+    },
+    {
+      "id": "feat-reasoning-provider-adapter-registry",
+      "priority": "P1",
+      "description": "用轻量 provider/protocol adapter registry 收拢客户端类型、URL/header、reasoning 策略与历史回放能力，并校准模型能力声明和实际请求映射",
+      "acceptance": "OpenCode chat/messages/responses 及 DeepSeek/Anthropic/OpenAI-compatible 路由为表驱动且测试通过；非 OpenCode provider 行为不变；能力声明与请求字段一致",
+      "depends_on": [
+        "feat-reasoning-normalization"
+      ],
+      "passes": false
+    },
+    {
+      "id": "feat-reasoning-stream-contract-tests",
+      "priority": "P0",
+      "description": "以脱敏 raw SSE/chunk fixtures 验证从供应商流式响应到 canonical reasoning、thought/token 与 tool call 的完整契约",
+      "acceptance": "覆盖 reasoning-only、reasoning+text、reasoning+tool call、多轮回放、无 reasoning 与未知字段；thought/text 不串流不重复；sidecar 回归全绿并完成 OpenCode DeepSeek 实机冒烟",
+      "depends_on": [
+        "feat-reasoning-provider-adapter-registry"
+      ],
+      "passes": false
     }
   ]
 }

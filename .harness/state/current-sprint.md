@@ -2,20 +2,19 @@
 
 > 由 HARNESS_SETUP 初始化时填写。阶段切换时人工更新。
 
-**阶段**：伙伴智能体核心重新定位（设计前置）
-**目标**：以 `f670af78d58f30ffa708d565fa65ed884a3e1bea` 的普通伙伴对话为代码基线，从第一性问题重新定义伙伴智能体：它如何在非用户消息驱动下持续感知、形成和维持记忆、产生内在驱动力、选择行动，并通过真实结果修正自己。
-**完成标准**：形成一份经用户确认的新定位与边界文档，明确核心闭环、最小纵向用例、已有基础设施的可复用/不可复用清单、权限与副作用边界以及可验证的首个增量；确认后再进入 PLAN 并新增功能条目。
-**默认 Session 阶段**：DESIGN
+**阶段**：Reasoning / Thinking 流兼容性修复
+**目标**：在保留 Python sidecar、LangChain `get_llm()` 与现有凭据边界的前提下，修复 OpenCode DeepSeek 真实 reasoning stream 丢失，并建立可覆盖多供应商的推理归一化、provider/protocol adapter registry 与原始流式契约回归。
+**完成标准**：`feat-reasoning-opencode-deepseek-adapter`、`feat-reasoning-normalization`、`feat-reasoning-provider-adapter-registry`、`feat-reasoning-stream-contract-tests` 四项验收全部通过；真实 OpenCode DeepSeek high 档能展示来自 provider 的 reasoning，且 thought/text/tool call 不串流、不重复。
+**默认 Session 阶段**：BUILD
 **当前版本**：v0.1.0（Runtime Foundation + Note 域退场，见 `docs/releases/v0.1.0.md`）
-**当前有效决策**：`.harness/registry/decisions/2026-09-23-companion-design-reset.md`。新的候选方案已形成但尚未确认：`docs/design/2026-09-23-companion-minimal-desire-loop.md` / `.harness/registry/decisions/2026-09-23-companion-minimal-desire-loop.md`（Proposed）。
-**当前候选实验**：不用 SNN，先以单一认知张力 `DesireState` 驱动“可公开反思 → 现有 ReAct/工具行动 → 结果评价 → 下一轮”；前端用独立自驱轨迹展示完整因果链。待确认首版是否允许自循环独占当前 conversation 的活动 run。
-**历史参考**：`docs/archive/companion-pre-reset-2026-09-23/README.md`。其中全部材料均已失效，不是实施依据。
-**现有代码基线**：独立 Tauri 伙伴窗口、Host 强制隔离的 `companion` Conversation namespace、普通对话列表，以及复用 `/chat/runs` 与现有 ReAct/工具链的对话能力。
-**本阶段明确不做**：直接实现 Research 委派；默认沿用 Direction/Concern/Workstream、Manager/Research、DelegationTrace、OrganismCore 或 SNN；在新定位确认前新增伙伴功能。
+**当前有效决策**：`docs/design/2026-09-28-reasoning-stream-compatibility-plan.md`；不为本次修复引入 Node 模型网关或整体迁移到 Vercel AI SDK。
+**实现顺序**：OpenCode DeepSeek 专用适配 → canonical reasoning delta → provider/protocol adapter registry → raw streaming contract fixtures。
+**现有代码基线**：`core/llm.py` 已有 ChatDeepSeek/ChatAnthropic/ChatOpenAI 分派；`core/inference.py` 已能发送 DeepSeek high 档；`agents/research_agent.py` 已有 thought/token 流，但 reasoning 结构解析不完整。
+**本阶段明确不做**：重写 ReAct、改变凭据/授权边界、引入第二套 Node 推理进程、声称展示供应商未返回的隐藏思维链。
 **保留约束**：凭据、授权、审计、不可逆外部副作用、监督器和回退边界继续遵守项目不可变安全规则，但不预设新的伙伴内部架构。
 **回退记录**：当前 `main` 已直接回到普通对话基线 `f670af78d58f30ffa708d565fa65ed884a3e1bea`；其后的委派实现不再保留在当前分支。
-**分支**：`main`
-**上一阶段未收口（暂不阻塞）**：`feat-companion-chat-mvp-verify` 仅代表普通对话基线的真机冒烟，是否继续保留由新设计决定；`feat-opt-context-verify`、`feat-chat-context-usage-meter`、`feat-process-guidance-verify`、`feat-runtime-node-windows` 仍为 passes=false，本阶段不处理。
+**分支**：`feat/companion-minimal-desire-loop`
+**上一阶段未收口（暂不阻塞）**：伙伴核心重新定位仍为 Proposed；`feat-companion-chat-mvp-verify`、`feat-opt-context-verify`、`feat-chat-context-usage-meter`、`feat-process-guidance-verify`、`feat-runtime-node-windows` 仍为 passes=false，本阶段不处理。
 
 ---
 
