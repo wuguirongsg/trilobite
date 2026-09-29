@@ -23,7 +23,13 @@ export function SettingsVoiceTab() {
   useEffect(() => {
     let disposed = false;
     const subscription = listen("voice-config-changed", () => { if (!disposed) void refresh().catch(() => undefined); });
-    void refresh().catch(() => setMessage("语音设置暂不可用，请确认桌面服务已启动"));
+    void refresh().catch((error) => {
+      if (disposed) return;
+      const reason = typeof error === "string" ? error : error instanceof Error ? error.message : "";
+      setMessage(reason === "untrusted voice UI"
+        ? "当前窗口未通过语音访问校验，请重新启动更新后的桌面程序"
+        : "语音设置暂不可用，请确认桌面服务已启动");
+    });
     return () => { disposed = true; void subscription.then((unlisten) => unlisten()); stopVoice("voice-settings-test"); };
   }, []);
   async function action(work: () => Promise<void>) {

@@ -2,6 +2,15 @@ use tauri::{Emitter, Manager, State, WebviewWindow};
 use trilobite_runtime::config::VoiceConfig;
 use crate::state::AppState;
 
+#[cfg(debug_assertions)]
+fn configured_dev_origin_matches(url: &tauri::Url, configured: Option<&tauri::Url>) -> bool {
+    configured.is_some_and(|expected| {
+        matches!(expected.scheme(), "http" | "https")
+            && matches!(expected.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))
+            && url.origin() == expected.origin()
+    })
+}
+
 fn require_voice_window(window: &WebviewWindow, state: &AppState) -> Result<(), String> {
     if !matches!(window.label(), "main" | "companion-control") {
         return Err("voice unavailable in this window".into());
@@ -25,8 +34,9 @@ fn require_voice_window(window: &WebviewWindow, state: &AppState) -> Result<(), 
         return Ok(());
     }
     #[cfg(debug_assertions)]
-    if url.scheme() == "http" && matches!(url.host_str(), Some("localhost" | "127.0.0.1"))
-        && url.port() == Some(1420) { return Ok(()); }
+    if configured_dev_origin_matches(&url, window.app_handle().config().build.dev_url.as_ref()) {
+        return Ok(());
+    }
     Err("untrusted voice UI".into())
 }
 
@@ -93,4 +103,34 @@ pub async fn apply_voice_config(window: WebviewWindow, state: State<'_, AppState
     }
     window.app_handle().emit("voice-config-changed", ()).map_err(|e| e.to_string())?;
     crate::commands::sidecar::restart_sidecar_internal(&state, false).await
+}
+
+#[cfg(all(test, debug_assertions))]
+mod tests {
+    use super::configured_dev_origin_matches;
+    use tauri::Url;
+
+    #[test]
+    fn voice_accepts_current_configured_development_origin() {
+        let config: serde_json::Value = serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
+        let dev_url = Url::parse(config["build"]["devUrl"].as_str().unwrap()).unwrap();
+        for page in ["/", "/companion.html", "/settings"] {
+            assert!(configured_dev_origin_matches(&dev_url.join(page).unwrap(), Some(&dev_url)));
+        }
+    }
+
+    #[test]
+    fn voice_tracks_configured_port_and_rejects_other_origins() {
+        let configured = Url::parse("http://localhost:31420").unwrap();
+        for untrusted in ["http://localhost:1420", "http://localhost:31421", "https://localhost:31420",
+                          "http://127.0.0.1:31420", "http://example.com:31420"] {
+            assert!(!configured_dev_origin_matches(&Url::parse(untrusted).unwrap(), Some(&configured)));
+        }
+        let changed = Url::parse("http://127.0.0.1:45678").unwrap();
+        assert!(configured_dev_origin_matches(&changed.join("/companion.html").unwrap(), Some(&changed)));
+        assert!(!configured_dev_origin_matches(&configured, Some(&changed)));
+        assert!(!configured_dev_origin_matches(&configured, None));
+        let remote = Url::parse("https://example.com:31420").unwrap();
+        assert!(!configured_dev_origin_matches(&remote, Some(&remote)));
+    }
 }

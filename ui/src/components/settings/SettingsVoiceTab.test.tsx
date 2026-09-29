@@ -32,6 +32,20 @@ beforeEach(() => {
 });
 afterEach(() => { act(() => root.unmount()); container.remove(); });
 describe("voice settings", () => {
+  it("identifies a rejected desktop origin without blaming the sidecar", async () => {
+    mocks.context.mockRejectedValueOnce("untrusted voice UI");
+    await mount();
+    expect(container.textContent).toContain("当前窗口未通过语音访问校验，请重新启动更新后的桌面程序");
+    expect(container.textContent).not.toContain("请确认桌面服务已启动");
+    expect(mocks.status).not.toHaveBeenCalled();
+  });
+  it("keeps saved settings visible when only the sidecar is unavailable", async () => {
+    mocks.status.mockRejectedValueOnce(new Error("connection refused"));
+    await mount();
+    expect(container.textContent).toContain("豆包语音凭据");
+    expect(container.textContent).toContain("有待应用配置");
+    expect(button("录音测试").disabled).toBe(true);
+  });
   it("shows independent ASR/TTS test states and never returns saved plaintext", async () => {
     await mount();
     expect(container.textContent).toContain("输入：尚未测试 · 输出：服务调用成功");
