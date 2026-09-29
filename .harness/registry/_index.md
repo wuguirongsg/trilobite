@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-29 17:57] FIX 实施自我改进误杀防护：共享 shell 启动前拒绝显式终止/包裹/编码操作并审计，失败状态可见；自身源码 Cargo target/build 隔离到数据根代际目录，取消沿用 Job。原生 178 项通过含离线 Cargo 模拟宿主存活；需重启 sidecar，完整应用/macOS 与 OS 权限隔离待验/待实施，features 未改 → ../../docs/testing/2026-09-29-self-host-process-protection.md
+
 [2026-09-29 17:51] DONE 应用菜单重规划：四段结构（Trilobite/编辑/查看/窗口），清掉 note 遗留死项与「关于→设置首页」，Win/Linux 与 macOS 一致 → sessions/2026-09-29-1751.md
 
 [2026-09-29 17:39] DECISION 提议分阶段防护自我改进误杀：统一 shell 入口拦显式进程终止、登记任务取消与独立 Cargo 输出目录先行；受限 worker/稳定 broker 再做 OS 权限隔离，区分防误操作与真实沙箱。Proposed/planned，未改运行代码/Sprint/features → decisions/2026-09-29-self-host-process-protection.md

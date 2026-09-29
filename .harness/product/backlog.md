@@ -32,6 +32,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-09-29] [用户授权·BUILD/FIX] 自我改进误杀最小修复已实施：共享 shell 执行层拒绝可识别进程终止（含包裹/编码），返回失败/审计；自身源码 cwd 注入独立绝对 Cargo target/build 目录，取消沿用私有 Job。原生 178 项通过，含真实离线 Cargo 模拟宿主存活验证；需重启 sidecar，完整 Tauri/macOS 实机与 OS 权限隔离仍待验/待实施。不新增 feature、不改 passes，见 `docs/testing/2026-09-29-self-host-process-protection.md`。
+
 - [2026-09-29] [VERIFY·菜单重规划] **快速录入的入口收敛待决**：应用菜单项已移除（其 `Ctrl+Shift+Space` 快捷键随之消失），现仅托盘菜单可打开该窗口；是否彻底下线该功能（窗口/命令/前端监听）需用户决定。见 `docs/design/2026-09-29-app-menu-rework.md`。
 
 - [2026-09-29] [VERIFY·菜单重规划] **标题栏品牌徽标版本号硬编码**：`ui/src/components/AppTitleBar.tsx:286` 固定显示 `OS 0.4.2`，而设置-关于页用 `getVersion()` 读真实版本（`tauri.conf.json` 为 `0.1.0`），属虚假状态展示；建议改为读取真实版本或移除该徽标。本次未改。
