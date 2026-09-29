@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-29 12:27] FIX 修复拉取后 ui/node_modules 缺失引发的 vite command not found：根目录执行 pnpm install --frozen-lockfile 恢复 452 个 workspace 依赖；原 no-watch 启动命令验证 Vite 5.4.21 监听 31420、Rust dev 构建与 Tauri 程序启动成功，随后停止验证进程释放端口；未修改源码、锁文件或功能状态。
+
 [2026-09-29 12:20] FIX 合并远端 main 至 95796b1，解决 backlog.md 约束区插入冲突，保留本地 Windows 开发端口/node_modules 约束与远端语音约束；合并提交 f461a42，冲突标记与 Git 未合并条目检查通过；本地两个生成 schema 改动仍保留未提交。
 
 [2026-09-29 12:13] DONE 在前两次基础上实现独立口语表达，复用 run 模型与旁白请求，字幕/语音同稿、限频超时迟到丢弃；后端 184/前端 248、UI/debug app 构建通过；真实口语/声音/时延待用户复测 → sessions/2026-09-29-1213.md
