@@ -64,7 +64,11 @@ class Pieces(httpx.AsyncByteStream):
         self.closed = True
 
 
-def test_tts_v3_chunked_json_contract():
+@pytest.mark.parametrize("tone,expected", [
+    ("自然", "亲切自然"), ("疑问", "好奇和疑问"), ("惊喜", "惊喜"),
+    ("轻松", "轻松舒展"), ("认真", "认真温和"), ("任意供应商指令", "亲切自然"),
+])
+def test_tts_v3_chunked_json_contract(tone, expected):
     async def exercise():
         pcm = b"\x01\x00\x02\x00"
         data = (json.dumps({"code": 0, "data": base64.b64encode(pcm).decode()}) + "\n" + json.dumps({"code": 20000000, "data": None})).encode()
@@ -77,10 +81,14 @@ def test_tts_v3_chunked_json_contract():
             body = json.loads(req.content)
             assert body["req_params"]["audio_params"] == {"format": "pcm", "sample_rate": 24000, "speech_rate": 0}
             assert isinstance(body["req_params"]["additions"], str)
+            instructions = json.loads(body["req_params"]["additions"])["context_texts"]
+            assert len(instructions) == 1 and expected in instructions[0]
+            assert "平静" not in instructions[0] and "任意供应商指令" not in instructions[0]
+            assert body["req_params"]["text"] == "你好"
             return httpx.Response(200, stream=stream)
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as client:
-            output = await synthesize("test-secret", DoubaoConfig(), "你好", client=client)
+            output = await synthesize("test-secret", DoubaoConfig(), "你好", tone=tone, client=client)
         with wave.open(io.BytesIO(output), "rb") as audio:
             assert (audio.getnchannels(), audio.getsampwidth(), audio.getframerate()) == (1, 2, 24000)
             assert audio.readframes(10) == pcm

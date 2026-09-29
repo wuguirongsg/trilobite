@@ -107,7 +107,7 @@ def test_commentary_uses_authoritative_event_directly_without_summary_llm(servic
         service.snapshots["r1"] = (None, service.settings, "task")
         run = SimpleNamespace(conversation_id="c1", cancel_requested=False, status="running")
         event = {"seq": 4500, "type": "commentary", "content": "我先核对配置，再检查启动流程。",
-                 "created_at_ms": int(time.time() * 1000)}
+                 "tone": "惊喜", "created_at_ms": int(time.time() * 1000)}
         supervisor = SimpleNamespace(get_run=lambda _: run, get_run_event=lambda _run, seq: event if seq == 4500 else None)
         monkeypatch.setattr(module, "get_chat_supervisor", lambda: supervisor)
         llm = AsyncMock(); monkeypatch.setattr(module, "get_llm", llm)
@@ -119,6 +119,60 @@ def test_commentary_uses_authoritative_event_directly_without_summary_llm(servic
         assert await service.narration(make_request(kind="commentary", source_seq=4500, conversation_id="other")) is None
         llm.assert_not_called()
         assert speech.await_count == 1
+        speech.assert_awaited_once_with(event["content"], tone="惊喜")
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("tone,expected", [
+    (None, "自然"), ("任意供应商指令", "自然"), ({"语气": "惊喜"}, "自然"), (["疑问"], "自然"),
+    ("自然", "自然"), ("疑问", "疑问"), ("惊喜", "惊喜"), ("轻松", "轻松"), ("认真", "认真"),
+])
+def test_commentary_tone_comes_from_event_and_client_cannot_override(service, monkeypatch, tone, expected):
+    async def exercise():
+        service.snapshots["r1"] = (None, service.settings, "task")
+        event = {"type": "commentary", "content": "我再核对一下这里。", "tone": tone,
+                 "created_at_ms": int(time.time() * 1000)}
+        monkeypatch.setattr(module, "get_chat_supervisor", lambda: SimpleNamespace(
+            get_run=lambda _: SimpleNamespace(conversation_id="c1", cancel_requested=False, status="running"),
+            get_run_event=lambda *_: event))
+        synthesize = AsyncMock(return_value=b"wav"); monkeypatch.setattr(module, "synthesize", synthesize)
+        llm = AsyncMock(); monkeypatch.setattr(module, "get_llm", llm)
+        # Extra client fields cannot replace the server event's tone.
+        result = await service.narration(make_request(kind="commentary", tone="惊喜"))
+        assert result == (event["content"], b"wav")
+        synthesize.assert_awaited_once_with("private-key", service.config.doubao, event["content"], tone=expected)
+        llm.assert_not_called()
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("kind", ["error", "auth_required"])
+def test_attention_narration_uses_calm_serious_delivery_without_summary_llm(service, monkeypatch, kind):
+    async def exercise():
+        service.snapshots["r1"] = (None, service.settings, "task")
+        monkeypatch.setattr(module, "get_chat_supervisor", lambda: SimpleNamespace(
+            get_run=lambda _: SimpleNamespace(conversation_id="c1", cancel_requested=False, status="running"),
+            inner_run_events=lambda *_args, **_kwargs: [{"type": kind, "seq": 4}]))
+        speech = AsyncMock(return_value=b"wav"); monkeypatch.setattr(service, "tts", speech)
+        llm = AsyncMock(); monkeypatch.setattr(module, "get_llm", llm)
+        text, _ = await service.narration(make_request(kind=kind))
+        speech.assert_awaited_once_with(text, tone="认真")
+        llm.assert_not_called()
+    asyncio.run(exercise())
+
+
+def test_summary_accidental_tone_tag_is_removed_from_speech(service, monkeypatch):
+    async def exercise():
+        service.snapshots["r1"] = (None, service.settings, "task")
+        events = [{"type": "token", "seq": 3, "content": "公开结果：仍有两处需要确认。"}, {"type": "done", "seq": 4}]
+        monkeypatch.setattr(module, "get_chat_supervisor", lambda: SimpleNamespace(
+            get_run=lambda _: SimpleNamespace(conversation_id="c1", cancel_requested=False, status="completed"),
+            inner_run_events=lambda *_args, **_kwargs: events))
+        llm = SimpleNamespace(ainvoke=AsyncMock(return_value=SimpleNamespace(content="[语气:轻松]还有两处需要确认，细节放在文字里了。")))
+        monkeypatch.setattr(module, "get_llm", lambda *_args, **_kwargs: llm)
+        speech = AsyncMock(return_value=b"wav"); monkeypatch.setattr(service, "tts", speech)
+        result = await service.narration(make_request())
+        assert result == ("还有两处需要确认，细节放在文字里了。", b"wav")
+        speech.assert_awaited_once_with(result[0], tone="自然")
     asyncio.run(exercise())
 
 

@@ -1253,7 +1253,7 @@
       "description": "旁白口语化、可选白名单语气与动态豆包合成指令",
       "acceptance": "公开工具轮自然/疑问/惊喜/轻松/认真标签经解析后成为事件元数据，正文与字幕不含标签；旧文本与非法标签兼容降级，reasoning/最终全文不采；服务端按权威事件映射动态 context_texts，不新增逐句 LLM 或说话工具；终态提示口语化；相关回归通过",
       "depends_on": ["feat-voice-live-commentary-playback"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-voice-expressive-commentary-verify",

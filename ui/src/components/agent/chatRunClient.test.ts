@@ -532,8 +532,8 @@ describe("live voice commentary", () => {
     mocks.postSidecar.mockResolvedValue({ ok: true });
     mocks.parseSse.mockImplementation(() => fromEvents([
       { type: "thought", content: "内部推理", source: "model_reasoning", seq: 1 },
-      { type: "commentary", content: "我先核对配置。", created_at_ms: Date.now(), seq: 2 },
-      { type: "commentary", content: "我先核对配置。", created_at_ms: Date.now(), seq: 2 },
+      { type: "commentary", content: "我先核对配置。", tone: "疑问", created_at_ms: Date.now(), seq: 2 },
+      { type: "commentary", content: "我先核对配置。", tone: "疑问", created_at_ms: Date.now(), seq: 2 },
       { type: "token", content: "answer", seq: 3 },
       { type: "done", seq: 4 },
     ]));

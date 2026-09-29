@@ -20,6 +20,7 @@ import httpx
 from websockets.asyncio.client import connect
 
 from .models import MAX_PCM_BYTES, VoiceError
+from .commentary import speech_instruction
 
 ASR_URL = "wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_nostream"
 TTS_URL = "https://openspeech.bytedance.com/api/v3/tts/unidirectional"
@@ -132,13 +133,13 @@ class DoubaoAsr:
         return parse_asr_frame(data)
 
 
-async def synthesize(key: str, config, text: str, *, client: httpx.AsyncClient | None = None) -> bytes:
+async def synthesize(key: str, config, text: str, *, tone: str = "自然", client: httpx.AsyncClient | None = None) -> bytes:
     headers = {"X-Api-Key": key, "X-Api-Resource-Id": config.tts_resource_id,
                "X-Api-Request-Id": str(uuid.uuid4())}
     body = {"user": {"uid": "trilobite"}, "req_params": {
         "text": text, "speaker": config.speaker,
         "audio_params": {"format": "pcm", "sample_rate": 24000, "speech_rate": 0},
-        "additions": json.dumps({"context_texts": ["自然、平静，像日常交流，简短解释任务结果。"]}, ensure_ascii=False),
+        "additions": json.dumps({"context_texts": [speech_instruction(tone)]}, ensure_ascii=False),
     }}
     owned = client is None
     client = client or httpx.AsyncClient(timeout=httpx.Timeout(20, connect=10))
