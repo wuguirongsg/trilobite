@@ -86,7 +86,7 @@ async def run_job(request_id: str, request: Request, factory):
 @router.post("/tts", dependencies=[Depends(require_token)])
 async def tts(req: TtsRequest, request: Request):
     try:
-        audio = await run_job(req.request_id, request, lambda: get_voice_service().tts(req.text))
+        audio = await run_job(req.request_id, request, lambda: get_voice_service().tts(req.text, tone=req.tone))
         return Response(audio, media_type="audio/wav", headers={"Cache-Control": "no-store"})
     except VoiceError as error:
         raise http_error(error) from error

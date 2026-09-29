@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
-  context: vi.fn(), status: vi.fn(), setConfig: vi.fn(), apply: vi.fn(), control: vi.fn(), deleteKey: vi.fn(), setKey: vi.fn(), stop: vi.fn(),
+  context: vi.fn(), status: vi.fn(), setConfig: vi.fn(), apply: vi.fn(), control: vi.fn(), deleteKey: vi.fn(), setKey: vi.fn(), stop: vi.fn(), testOutput: vi.fn(),
 }));
 vi.mock("../../lib/tauri", () => ({ api: { setApiKey: mocks.setKey, deleteApiKey: mocks.deleteKey } }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => undefined) }));
@@ -11,7 +11,7 @@ vi.mock("../../lib/voice/client", () => ({
   getVoiceContext: mocks.context, voiceStatus: mocks.status, setVoiceConfig: mocks.setConfig, applyVoiceConfig: mocks.apply,
   voiceConnection: vi.fn(async () => ({})), voiceFetch: mocks.control,
 }));
-vi.mock("../../lib/voice/controller", () => ({ stopVoice: mocks.stop, resumeVoice: vi.fn(), testVoiceOutput: vi.fn(),
+vi.mock("../../lib/voice/controller", () => ({ stopVoice: mocks.stop, resumeVoice: vi.fn(), testVoiceOutput: mocks.testOutput,
   useVoiceStore: () => ({ phase: "idle", error: "", speechText: "" }),
 }));
 vi.mock("../agent/VoiceControls", () => ({ VoiceControls: ({ disabled }: { disabled: boolean }) => <button disabled={disabled}>录音测试</button> }));
@@ -27,6 +27,7 @@ beforeEach(() => {
   container = document.createElement("div"); document.body.appendChild(container); root = createRoot(container);
   mocks.context.mockResolvedValue({ allowed: true, key_saved: true, config });
   mocks.status.mockResolvedValue({ config, enabled: true, narration_enabled: true, key_loaded: true, asr: "unverified", tts: "verified" });
+  mocks.testOutput.mockResolvedValue(undefined);
   mocks.control.mockImplementation(async (_conn, path) => path === "/status" ? { json: async () => ({ enabled: true, narration_enabled: true }) } : {});
 });
 afterEach(() => { act(() => root.unmount()); container.remove(); });
@@ -43,6 +44,19 @@ describe("voice settings", () => {
     expect(container.textContent).toContain("有待应用配置");
     expect(button("录音测试").disabled).toBe(true);
     expect(button("试听音色").disabled).toBe(true);
+    expect(container.querySelector<HTMLSelectElement>('[aria-label="试听语气"]')!.disabled).toBe(true);
+  });
+  it("uses a temporary tone for audition without saving it into voice configuration", async () => {
+    await mount();
+    const select = container.querySelector<HTMLSelectElement>('[aria-label="试听语气"]')!;
+    expect(select.value).toBe("自然");
+    expect([...select.options].map((option) => option.value)).toEqual(["自然", "疑问", "惊喜", "轻松", "认真"]);
+    await act(async () => { select.value = "惊喜"; select.dispatchEvent(new Event("change", { bubbles: true })); });
+    await act(async () => { button("试听音色").click(); });
+    expect(mocks.testOutput).toHaveBeenCalledWith("惊喜");
+    expect(mocks.setConfig).not.toHaveBeenCalled();
+    expect(mocks.apply).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("任务旁白由模型选择");
   });
   it("immediately closes speech before deleting a stored key", async () => {
     await mount(); await act(async () => { button("删除 Key").click(); });

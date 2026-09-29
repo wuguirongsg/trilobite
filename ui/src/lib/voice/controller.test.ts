@@ -17,7 +17,7 @@ vi.mock("./capture", () => ({ VoiceCapture: class {
   cancel = vi.fn(); start = vi.fn(async () => this.recording()); finish = vi.fn();
   constructor(_text: unknown, _error: unknown, private recording: () => void) { mocks.instances.push(this); }
 } }));
-import { beginCapture, initializeVoice, narrateRun, setVoiceMuted, stopVoice, useVoiceStore } from "./controller";
+import { beginCapture, initializeVoice, narrateRun, setVoiceMuted, stopVoice, testVoiceOutput, useVoiceStore } from "./controller";
 const config = { enabled: true, narration_enabled: true };
 const status = { enabled: true, narration_enabled: true, key_loaded: true, busy: false };
 async function settle() { for (let i = 0; i < 20; i++) await Promise.resolve(); }
@@ -46,6 +46,31 @@ beforeEach(() => {
 });
 afterEach(() => { stopVoice(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 describe("voice lifecycle", () => {
+  it("auditions the same text in different tones and stops the previous sample", async () => {
+    mocks.fetch.mockImplementation(async (_connection, path) => path === "/status" ? { json: async () => status }
+      : { blob: async () => new Blob(["wav"]) });
+    await testVoiceOutput();
+    await testVoiceOutput("惊喜");
+    const requests = mocks.fetch.mock.calls.filter((call) => call[1] === "/tts").map((call) => call[2]);
+    expect(requests).toHaveLength(2);
+    expect(requests[0].text).toBe(requests[1].text);
+    expect(requests.map((request) => request.tone)).toEqual(["自然", "惊喜"]);
+    expect(requests[0].request_id).not.toBe(requests[1].request_id);
+    expect(requests.every((request) => request.window_id === "main" && !("token" in request))).toBe(true);
+    expect(mocks.audios).toHaveLength(2);
+    expect(mocks.audios[0].pause).toHaveBeenCalled();
+  });
+  it("does not play an audition that finishes after the user stops it", async () => {
+    let deliver!: (response: unknown) => void;
+    mocks.fetch.mockImplementation(async (_connection, path) => path === "/status" ? { json: async () => status }
+      : path === "/tts" ? new Promise((resolve) => { deliver = resolve; }) : {});
+    const pending = testVoiceOutput("疑问");
+    await settle(); stopVoice();
+    deliver({ blob: async () => new Blob(["wav"]) });
+    await pending;
+    expect(mocks.audios).toHaveLength(0);
+    expect(useVoiceStore.getState().phase).toBe("idle");
+  });
   it("keeps muted runs and an active recording silent", async () => {
     setVoiceMuted(true); await narrateRun("muted", "c1", 2, "done");
     expect(mocks.connection).not.toHaveBeenCalled();

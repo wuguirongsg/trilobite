@@ -55,6 +55,37 @@ def test_http_voice_token_independent_and_required(service, monkeypatch):
         assert "private-key" not in response.text
 
 
+@pytest.mark.parametrize("tone", [None, "自然", "疑问", "惊喜", "轻松", "认真"])
+def test_http_tts_audition_accepts_only_named_tones_and_defaults_to_natural(service, monkeypatch, tone):
+    app = FastAPI(); app.include_router(routes.router)
+    audio = wav_bytes(b"\x01\x00")
+    speech = AsyncMock(return_value=audio)
+    monkeypatch.setattr(service, "tts", speech)
+    body = {"request_id": "audition", "window_id": "main", "text": "原来是这样，我再核对一下。"}
+    if tone is not None:
+        body["tone"] = tone
+    with TestClient(app) as client:
+        response = client.post("/voice/tts", json=body, headers={"Authorization": "Bearer instance-token"})
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "audio/wav"
+    assert response.headers["cache-control"] == "no-store"
+    assert response.content == audio
+    speech.assert_awaited_once_with(body["text"], tone=tone or "自然")
+    assert not service.jobs
+
+
+@pytest.mark.parametrize("tone", ["自定义指令", "", None, {"语气": "惊喜"}])
+def test_http_tts_audition_rejects_invalid_tones_before_synthesis(service, monkeypatch, tone):
+    app = FastAPI(); app.include_router(routes.router)
+    speech = AsyncMock(); monkeypatch.setattr(service, "tts", speech)
+    with TestClient(app) as client:
+        response = client.post("/voice/tts", json={"request_id": "q", "window_id": "main", "text": "你好", "tone": tone},
+                               headers={"Authorization": "Bearer instance-token"})
+    assert response.status_code == 422
+    speech.assert_not_called()
+    assert not service.jobs
+
+
 def test_narration_uses_run_snapshot_and_only_public_final_block(service, monkeypatch):
     async def exercise():
         override = {"provider": "deepseek", "model": "run-model"}

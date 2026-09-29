@@ -2309,8 +2309,6 @@ async def _run_chat_stream(req: ChatRequest) -> AsyncIterator[str]:
         pack_catalog,
     )
     live_commentary = req.origin == "user" and commentary_enabled(settings)
-    if live_commentary:
-        system_prompt += "\n\n" + COMMENTARY_PROMPT
     if (req.session_id or "").startswith("companion:"):
         system_prompt += (
             "\n\n【伙伴身份】你正在 Trilobite 伙伴的独立对话中工作。"
@@ -2443,6 +2441,9 @@ async def _run_chat_stream(req: ChatRequest) -> AsyncIterator[str]:
     )
     llm_with_tools = tool_llm.bind_tools(tools, **tool_binding_kwargs)
 
+    # Put the current public speech contract after project/skill/process context.
+    if live_commentary:
+        system_prompt += "\n\n" + COMMENTARY_PROMPT
     messages = [SystemMessage(content=system_prompt)]
     context_msg = _build_context_message(
         req,

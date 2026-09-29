@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api } from "../../lib/tauri";
 import { applyVoiceConfig, getVoiceContext, setVoiceConfig, voiceConnection, voiceFetch, voiceStatus, type VoiceConfig, type VoiceContext, type VoiceStatus } from "../../lib/voice/client";
-import { resumeVoice, stopVoice, testVoiceOutput, useVoiceStore } from "../../lib/voice/controller";
+import { resumeVoice, stopVoice, testVoiceOutput, useVoiceStore, type VoiceTone } from "../../lib/voice/controller";
 import { VoiceControls } from "../agent/VoiceControls";
 
 export function SettingsVoiceTab() {
@@ -13,6 +13,7 @@ export function SettingsVoiceTab() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [draft, setDraft] = useState("");
+  const [testTone, setTestTone] = useState<VoiceTone>("自然");
   const speech = useVoiceStore();
   async function refresh() {
     const saved = await getVoiceContext();
@@ -99,8 +100,13 @@ export function SettingsVoiceTab() {
       <p className="text-xs text-on-surface-variant">点击麦克风，说一句话后结束录音。录音会发送到豆包，不保存在应用中。</p>
       <VoiceControls test conversationId="voice-settings-test" draft={draft} onDraft={setDraft} disabled={!ready || busy} />
       {draft && <p className="rounded-md bg-surface-container p-2 text-sm whitespace-pre-wrap">{draft}</p>}
-      <div className="flex gap-2"><button className={button} disabled={!ready || busy || ["connecting", "recording", "transcribing"].includes(speech.phase)}
-        onClick={() => void testVoiceOutput().then(() => void voiceStatus().then(setRuntime).catch(() => undefined))}>试听音色</button>
+      <label className="block text-xs">试听语气<select aria-label="试听语气" className={`${input} mt-1`} value={testTone}
+        disabled={!ready || busy} onChange={(event) => setTestTone(event.target.value as VoiceTone)}>
+        {(["自然", "疑问", "惊喜", "轻松", "认真"] as const).map((tone) => <option key={tone} value={tone}>{tone}</option>)}
+      </select></label>
+      <p className="text-xs text-on-surface-variant">用同一句话比较当前音色的不同语气。只影响本次试听，任务旁白由模型选择。</p>
+      <div className="flex flex-wrap gap-2"><button className={button} disabled={!ready || busy || ["connecting", "recording", "transcribing"].includes(speech.phase)}
+        onClick={() => void testVoiceOutput(testTone).then(() => void voiceStatus().then(setRuntime).catch(() => undefined))}>试听音色</button>
         <button className={button} onClick={() => { stopVoice(); void voiceStatus().then(setRuntime).catch(() => undefined); }}>停止播放</button>
         {speech.phase === "ready" && <button className={button} onClick={resumeVoice}>播放语音</button>}
         <button className={button} onClick={() => void voiceStatus().then(setRuntime).catch(() => setMessage("服务不可用"))}>刷新测试状态</button></div>

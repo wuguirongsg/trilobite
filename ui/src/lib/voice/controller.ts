@@ -19,6 +19,7 @@ let cancellation: Promise<unknown> = Promise.resolve();
 let disposed = false;
 const heard = new Set<string>();
 type NarrationKind = "commentary" | "done" | "error" | "auth_required";
+export type VoiceTone = "自然" | "疑问" | "惊喜" | "轻松" | "认真";
 interface NarrationItem { runId: string; conversationId: string; sourceSeq: number; kind: NarrationKind; createdAtMs: number }
 const COMMENTARY_INTERVAL_MS = 8_000;
 const COMMENTARY_MAX_AGE_MS = 10_000;
@@ -122,7 +123,7 @@ export function resumeVoice() {
   useVoiceStore.setState({ phase: "playing", error: "" });
   void audio.play().catch(() => { if (version === epoch) useVoiceStore.setState({ phase: "ready", error: "无法播放语音，请检查系统音频设置" }); });
 }
-export async function testVoiceOutput() {
+export async function testVoiceOutput(tone: VoiceTone = "自然") {
   stopVoice();
   const version = epoch;
   useVoiceStore.setState({ phase: "generating", conversationId: "voice-settings-test" });
@@ -134,8 +135,8 @@ export async function testVoiceOutput() {
     if (version !== epoch) return;
     const id = crypto.randomUUID(), controller = new AbortController();
     job = { connection, id, controller };
-    const text = "你好，我是小 T。我会简短说明任务进展，详细结果请看文字。";
-    const response = await voiceFetch(connection, "/tts", { ...requestIdentity(connection, id), text }, controller.signal);
+    const text = "原来是这样，我再核对一下。详细结果会放在文字里。";
+    const response = await voiceFetch(connection, "/tts", { ...requestIdentity(connection, id), text, tone }, controller.signal);
     const blob = await response.blob();
     if (version !== epoch) return;
     job = undefined;

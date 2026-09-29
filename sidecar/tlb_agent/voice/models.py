@@ -36,6 +36,7 @@ class VoiceRequest(BaseModel):
 
 class TtsRequest(VoiceRequest):
     text: str = Field(min_length=1, max_length=120)
+    tone: Literal["自然", "疑问", "惊喜", "轻松", "认真"] = "自然"
 
 
 class NarrationRequest(VoiceRequest):
