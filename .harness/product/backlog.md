@@ -32,6 +32,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-09-29] [用户·DESIGN] **智能体帮我审批模式**：普通对话与伙伴 A/B 自驱循环可选人工审批/独立 ApprovalReviewer；复用工具审批入口，保持可信授权、不可变边界和审计。无人值守拒绝/超时返回真实失败供 A/B 有界重规划，无合法路径则阻塞目标，不回落到人工等待。Proposed/planned，未改运行代码/Sprint/features；详见 `docs/design/2026-09-29-agent-approval-reviewer.md`。
+
 - [2026-09-29] [VERIFY·Windows 后续批次] 设备可见性 API 当前只控制 main 窗口，尚未证明伙伴窗口避让/恢复前可见状态/多 DPI；W08 已修 DirectShow 名称、错误/超时与截图取消恢复，契约回归通过但真实设备验收保持 false。后续独立适配，不以本轮 mock 或 CI 配置代替实机证据。
 
 - [2026-09-29] [用户授权·BUILD/FIX] 自我改进误杀最小修复已实施：共享 shell 执行层拒绝可识别进程终止（含包裹/编码），返回失败/审计；自身源码 cwd 注入独立绝对 Cargo target/build 目录，取消沿用私有 Job。原生 178 项通过，含真实离线 Cargo 模拟宿主存活验证；需重启 sidecar，完整 Tauri/macOS 实机与 OS 权限隔离仍待验/待实施。不新增 feature、不改 passes，见 `docs/testing/2026-09-29-self-host-process-protection.md`。

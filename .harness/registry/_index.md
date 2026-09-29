@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-29 22:44] DECISION 用户提议普通/伙伴 A/B 共用帮我审批；建议独立审查智能体+可信授权/硬边界，无人值守拒绝/超时回传有界重规划或阻塞，不等人工。Proposed/planned，未改代码/Sprint/features → decisions/2026-09-29-agent-approval-reviewer.md
+
 [2026-09-29 21:44] DONE Windows 后续适配完成路径/可信根、脚本/编码/ignore、下载、真实环境/UA 与文件链接，原生 385/前端 27/TypeScript 通过；设备/CI 增量仍待实机与 macOS 验收；TikZ/LaTeX、视频延期，共享 Hook 试改全部撤回并核对无差异 → sessions/2026-09-29-2144.md
 
 [2026-09-29 17:57] FIX 实施自我改进误杀防护：共享 shell 启动前拒绝显式终止/包裹/编码操作并审计，失败状态可见；自身源码 Cargo target/build 隔离到数据根代际目录，取消沿用 Job。原生 178 项通过含离线 Cargo 模拟宿主存活；需重启 sidecar，完整应用/macOS 与 OS 权限隔离待验/待实施，features 未改 → ../../docs/testing/2026-09-29-self-host-process-protection.md
