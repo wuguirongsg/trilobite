@@ -118,13 +118,6 @@ pub fn set_active_llm(
         );
         remember_model(cfg, &provider, &model);
     })?;
-    // Keychain 同步（历史兼容，忽略错误）
-    let _ = keyring::Entry::new("inknote", "_active_provider")
-        .ok()
-        .map(|e| e.set_password(&provider));
-    let _ = keyring::Entry::new("inknote", "_active_model")
-        .ok()
-        .map(|e| e.set_password(&model));
     Ok(())
 }
 
