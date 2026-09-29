@@ -217,6 +217,12 @@ async function pumpNarration() {
     if (version !== epoch) return;
     job = undefined;
     if (!valid()) { finishAudio(version); return; }
+    if (kind === "commentary") {
+      useAgentStore.getState().setMessages(conversationId, (messages) => messages.map((message) =>
+        message.runId !== runId ? message : { ...message, blocks: message.blocks?.map((block) =>
+          block.type === "commentary" && block.sourceSeq === sourceSeq
+            ? { ...block, spokenText: result.speech_text, tone: result.tone } : block) }));
+    }
     const bytes = Uint8Array.from(atob(result.audio.data_base64), (char) => char.charCodeAt(0));
     await play(new Blob([bytes], { type: "audio/wav" }), version, result.speech_text);
   } catch (error) { if (version === epoch) {

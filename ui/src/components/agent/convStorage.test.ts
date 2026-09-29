@@ -53,6 +53,15 @@ describe("conversation archive helpers", () => {
 });
 
 describe("convContentFingerprint", () => {
+  it("persists a generated spoken caption without sending it into task history", () => {
+    const original: Message[] = [{ role: "assistant", content: "结果", blocks: [
+      { type: "commentary", text: "准备读取任务", sourceSeq: 2, expressionPending: true },
+    ] }];
+    const spoken: Message[] = [{ ...original[0], blocks: [{ type: "commentary", text: "准备读取任务",
+      sourceSeq: 2, expressionPending: true, spokenText: "好的，我看看这些任务。", tone: "自然" }] }];
+    expect(convContentFingerprint(original)).not.toBe(convContentFingerprint(spoken));
+    expect(toSidecarChatHistory(original)).toEqual(toSidecarChatHistory(spoken));
+  });
   it("ignores streaming flags so merely opening a chat is not a content change", () => {
     const stored: Message[] = [{ role: "user", content: "你好" }];
     const opened: Message[] = [{ role: "user", content: "你好", streaming: false }];

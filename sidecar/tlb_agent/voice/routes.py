@@ -98,8 +98,8 @@ async def narration(req: NarrationRequest, request: Request):
         result = await run_job(req.request_id, request, lambda: get_voice_service().narration(req))
         if result is None:
             return Response(status_code=204)
-        text, audio = result
-        return {"request_id": req.request_id, "speech_text": text,
+        text, audio, tone = result
+        return {"request_id": req.request_id, "speech_text": text, "tone": tone,
                 "audio": {"mime_type": "audio/wav", "data_base64": base64.b64encode(audio).decode()}}
     except VoiceError as error:
         raise http_error(error) from error

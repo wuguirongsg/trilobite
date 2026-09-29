@@ -30,7 +30,7 @@ class FakeAudio {
 }
 function enableAudioResponses() {
   mocks.fetch.mockImplementation(async (_connection, path) => path === "/status" ? { json: async () => status }
-    : { status: 200, json: async () => ({ speech_text: "我再核对一下配置。", audio: { data_base64: "AA==" } }) });
+    : { status: 200, json: async () => ({ speech_text: "哦，我再核对一下配置。", tone: "疑问", audio: { data_base64: "AA==" } }) });
 }
 function narrationSeqs() { return mocks.fetch.mock.calls.filter((call) => call[1] === "/narration").map((call) => call[2].source_seq); }
 beforeEach(() => {
@@ -41,11 +41,32 @@ beforeEach(() => {
   vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
   useVoiceStore.setState({ muted: false });
   useAgentStore.setState({ selectedConversationId: "c1" });
+  useAgentStore.getState().setMessages("c1", []);
   mocks.connection.mockResolvedValue({ token: "token", window_id: "main", allowed: true, port: 1234, config });
   mocks.fetch.mockImplementation(async (_connection, path) => path === "/status" ? { json: async () => status } : { status: 204 });
 });
 afterEach(() => { stopVoice(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 describe("voice lifecycle", () => {
+  it("updates only the matching run and source caption with the exact playback script", async () => {
+    enableAudioResponses();
+    useAgentStore.getState().setMessages("c1", [
+      { role: "assistant", content: "", runId: "script", blocks: [
+        { type: "commentary", text: "读取配置 ID", sourceSeq: 2, expressionPending: true },
+        { type: "commentary", text: "另一个进展", sourceSeq: 3, expressionPending: true },
+      ] },
+      { role: "assistant", content: "", runId: "other", blocks: [
+        { type: "commentary", text: "其他任务", sourceSeq: 2, expressionPending: true },
+      ] },
+    ]);
+    await narrateRun("script", "c1", 2, "commentary", Date.now());
+    const messages = useAgentStore.getState().conversationsById.c1.messages;
+    expect(messages[0].blocks![0]).toEqual({ type: "commentary", text: "读取配置 ID", sourceSeq: 2,
+      expressionPending: true, spokenText: "哦，我再核对一下配置。", tone: "疑问" });
+    expect(messages[0].blocks![1]).not.toHaveProperty("spokenText");
+    expect(messages[1].blocks![0]).not.toHaveProperty("spokenText");
+    expect(useVoiceStore.getState().speechText).toBe("哦，我再核对一下配置。");
+    expect(mocks.audios).toHaveLength(1);
+  });
   it("auditions the same text in different tones and stops the previous sample", async () => {
     mocks.fetch.mockImplementation(async (_connection, path) => path === "/status" ? { json: async () => status }
       : { blob: async () => new Blob(["wav"]) });
@@ -170,6 +191,9 @@ describe("voice lifecycle", () => {
 
   it("discards audio when cloud synthesis finishes after commentary has expired", async () => {
     vi.useFakeTimers(); vi.setSystemTime(new Date("2026-09-29T02:00:00Z"));
+    useAgentStore.getState().setMessages("c1", [{ role: "assistant", content: "", runId: "slow-cloud", blocks: [
+      { type: "commentary", text: "准备检查内容", sourceSeq: 1, expressionPending: true },
+    ] }]);
     let deliver!: (response: unknown) => void;
     mocks.fetch.mockImplementation(async (_connection, path) => path === "/status" ? { json: async () => status }
       : new Promise((resolve) => { deliver = resolve; }));
@@ -178,6 +202,7 @@ describe("voice lifecycle", () => {
     deliver({ status: 200, json: async () => ({ speech_text: "旧进度", audio: { data_base64: "AA==" } }) });
     await pending;
     expect(mocks.audios).toHaveLength(0);
+    expect(useAgentStore.getState().conversationsById.c1.messages[0].blocks![0]).not.toHaveProperty("spokenText");
     expect(useVoiceStore.getState().phase).toBe("idle");
   });
 

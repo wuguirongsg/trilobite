@@ -249,7 +249,8 @@ async function applyRunEvent(
     );
   } else if (type === "commentary") {
     patchTarget(conversationId, targetMessageId, (last) => patchMessageBlocks(last,
-      [...(last.blocks ?? []), { type: "commentary", text: String(evt.content ?? "") }],
+      [...(last.blocks ?? []), { type: "commentary", text: String(evt.content ?? ""),
+        sourceSeq: typeof evt.seq === "number" ? evt.seq : undefined, expressionPending: evt.expression_pending === true }],
     ));
   } else if (type === "reflection") {
     const kind = String(evt.kind ?? "invariant");

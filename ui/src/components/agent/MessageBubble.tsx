@@ -369,7 +369,9 @@ function renderTimelineBlocks(
       continue;
     }
     if (block.type === "commentary") {
-      nodes.push(<p key={key} className="text-xs text-on-surface-variant leading-relaxed" aria-label="执行旁白">{block.text}</p>);
+      if (!block.expressionPending || block.spokenText) {
+        nodes.push(<p key={key} className="text-xs text-on-surface-variant leading-relaxed" aria-label="执行旁白">{block.spokenText ?? block.text}</p>);
+      }
       continue;
     }
     if (block.type === "tool") {
