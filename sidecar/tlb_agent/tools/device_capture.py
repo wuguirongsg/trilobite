@@ -8,6 +8,8 @@ from datetime import datetime
 import os
 from pathlib import Path
 import shutil
+import re
+import subprocess
 import sys
 
 from langchain_core.tools import tool
@@ -15,6 +17,7 @@ from langchain_core.tools import tool
 from tlb_agent.core import host_client
 from tlb_agent.core.paths import data_root
 from tlb_agent.tools.vision import read_image
+from tlb_agent.tools.shell_runtime import _decode_output
 
 
 # ── 1. 窗口可见性与避让控制 ──
@@ -267,30 +270,57 @@ class LinuxCameraCapture(CameraCaptureBackend):
         )
 
 
+async def _dshow_command(argv: list[str], timeout: int = 12) -> tuple[int, str]:
+    proc = await asyncio.create_subprocess_exec(
+        *argv, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+        creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+    )
+    reader = asyncio.create_task(proc.communicate())
+    try:
+        raw, _ = await asyncio.wait_for(asyncio.shield(reader), timeout=timeout)
+        return proc.returncode, _decode_output(raw)[0]
+    except asyncio.TimeoutError as exc:
+        raise RuntimeError(f"Windows 摄像头命令超时（{timeout}s），检查设备占用/相机权限。") from exc
+    finally:
+        if proc.returncode is None:
+            proc.kill()
+        await asyncio.wait_for(proc.wait(), timeout=5)
+        await asyncio.wait_for(asyncio.shield(reader), timeout=5)
+
+
+async def _dshow_video_devices(ffmpeg: str) -> list[str]:
+    # Listing is written to stderr; dummy input normally exits nonzero.
+    _, output = await _dshow_command([ffmpeg, "-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy"])
+    names = re.findall(r'"([^"\r\n]+)"\s+\(video\)', output)
+    if not names:
+        raise RuntimeError("Windows 未枚举到 DirectShow 摄像头，检查 ffmpeg dshow 支持/设备/相机权限。\n" + output[-2000:])
+    return names
+
+
 class WindowsCameraCapture(CameraCaptureBackend):
     async def capture(self, output_path: Path, device_index: int = 0) -> Path:
         # 1. 优先尝试 cv2
         if await _try_cv2_capture(output_path, device_index):
             return output_path
 
-        # 2. 尝试 ffmpeg (dshow)
-        if shutil.which("ffmpeg"):
+        # 2. DirectShow requires an enumerated name, not an integer index.
+        ffmpeg = shutil.which("ffmpeg")
+        if ffmpeg:
+            names = await _dshow_video_devices(ffmpeg)
+            if device_index < 0 or device_index >= len(names):
+                raise RuntimeError(f"摄像头序号 {device_index} 超出范围，可用设备：{names}")
             cmd = [
-                "ffmpeg", "-hide_banner", "-loglevel", "warning", "-y",
+                ffmpeg, "-hide_banner", "-loglevel", "warning", "-y",
                 "-f", "dshow",
-                "-i", f"video={device_index}",
+                "-i", f"video={names[device_index]}",
                 "-frames:v", "1",
                 "-update", "1",
                 str(output_path),
             ]
-            proc = await asyncio.create_subprocess_exec(
-                *cmd,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-            )
-            _, stderr = await proc.communicate()
-            if proc.returncode == 0 and output_path.exists():
+            code, output = await _dshow_command(cmd)
+            if code == 0 and output_path.exists():
                 return output_path
+            raise RuntimeError(f"Windows 摄像头采集失败（设备 {names[device_index]!r}, code {code}），检查设备占用/相机权限：{output[-2000:]}")
 
         raise RuntimeError(
             "Windows 摄像头捕获工具未就绪。推荐安装 ffmpeg 并加入 PATH 环境变量，"
@@ -324,10 +354,12 @@ async def _do_screen_capture(target: str = "desktop") -> Path:
 
     if is_desktop:
         # 避让逻辑：短暂隐藏智能体窗口
-        await set_window_visibility(False)
-        # 等待 250ms 让操作系统合成器消除窗口
-        await asyncio.sleep(0.25)
+        hidden = await set_window_visibility(False)
+        if not hidden:
+            raise RuntimeError("窗口避让不可用，无法保证 desktop 截图隐藏自身；可明确使用 target='app' 截取包含自身的画面。")
         try:
+            # Cancellation during the compositor delay must restore the window.
+            await asyncio.sleep(0.25)
             backend = get_screen_backend()
             await backend.capture(output_path)
         finally:

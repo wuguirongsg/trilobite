@@ -1341,7 +1341,7 @@
       "description": "Windows curl/wget 可执行发现与参数适配",
       "acceptance": "缺失 wget 有明确结果或受控替代；Windows 反斜杠/空格参数保留；curl 不走 PowerShell alias，输出编码/超时可诊断；离线回归通过",
       "depends_on": ["feat-win-shell-runtime"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-win-device-tools",
