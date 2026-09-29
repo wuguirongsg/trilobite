@@ -32,6 +32,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-09-29] [用户·语音输出修正/DESIGN] **执行循环中的自然模型旁白**：希望复现工具调用之间的简短执行独白，而非只有固定开场与终态摘要。建议复用已区分的 agent_narration 公共 content，经工具轮分类发布 commentary，异步有界 TTS；不播原始 reasoning 或最终全文。report_progress 作为 content 不稳定模型的兼容候选，不能 await 播放。详见 `docs/design/2026-09-29-agent-live-commentary.md`；Proposed/未实现，基础云端验收继续待用户结果。
+
 - [2026-09-28] [用户·语音设置位置/DESIGN] **明确语音配置入口与文本 LLM 的关系**：建议设置侧栏新增独立“语音”（LLM 后），含豆包共享凭据、语音输入、输出、解说；全局配置由主/伙伴共用，会话保留即时静音/停播。解说文本跟随 run 的有效 LLM，第二阶段同页增加本地 provider/资源；保存/待生效/测试状态区分。已补入语音实施文档 §8，仍为设计建议/未实现，不改 Sprint/features。
 
 - [2026-09-28] [用户确认·语音两阶段/DESIGN] **先豆包云端 MVP，再 SenseVoice + Kokoro 本地化**：供应商与阶段顺序已确认；MVP 为按钮录音 → 转写预览/编辑 → 手动发送 → 现有 ChatRun → 开始/终态短解说 → 豆包 TTS 播放。下一阶段用 sherpa-onnx 本地音频 provider 复用同一契约；“小 T”唤醒、过程解说、自动发送和全双工后置。具体接口、凭据、文件拆分与验收见 `docs/design/2026-09-28-voice-cloud-mvp-and-local.md`；决策见 `.harness/registry/decisions/2026-09-28-voice-cloud-local.md`。**设计已产出，开发尚未排期/实现，不改 Sprint/features。** 下方两条为历史候选评估，供应商与排序以本条为准。

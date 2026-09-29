@@ -14,6 +14,8 @@
 ---
 
 <!-- 新条目追加到这里（上方） -->
+[2026-09-29 10:21] DECISION 用户修正为任务循环中的自然模型旁白：建议复用 agent_narration，经工具轮分类产生 commentary 与异步有界 TTS；report_progress 为模型兼容候选，仅设计/未实现，不改 Sprint/features → decisions/2026-09-29-agent-live-commentary.md
+
 [2026-09-28 22:48] DONE 豆包云端语音代码与自动验证完成，独立设置/转写预览/短解说已接入；修复并发启动鉴权问题，真实云端与桌面音频由用户按步骤验收 → sessions/2026-09-28-2248.md
 
 [2026-09-28 21:56] PLAN 用户授权启动豆包云端语音 MVP：登记配置/协议/设置/输入/解说/实机验收六项，依赖与验收入 features；本地与唤醒后置 → ../../docs/design/2026-09-28-voice-cloud-mvp-and-local.md

@@ -5,6 +5,7 @@
 - 选型：**用户已确认**第一阶段豆包 ASR/TTS，第二阶段本地 SenseVoice/Kokoro。
 - 实施状态：**experimental：云端 MVP 代码已实现、自动测试通过，真实录音/豆包调用待用户验收**。本地 SenseVoice/Kokoro 与唤醒词仍为 planned；不代表桌面音频权限、真实音质或发布运行时已通过。
 - 测试入口与逐步预期：[云端语音 MVP 手工测试](../testing/2026-09-28-voice-cloud-mvp.md)。功能完成状态只以 `.harness/state/features.json` 为准。
+- 2026-09-29 用户修正输出体验：希望任务循环期间的自然模型旁白，既有固定开场/终态摘要只作为代码基线。新增设计见 [执行中的模型旁白](2026-09-29-agent-live-commentary.md)，状态为 Proposed/未实现；下文“过程解说后置”记录原 MVP 边界，不再代表用户当前期望。
 - 前序评估：[语音输入与智能体口语解说](../../.harness/registry/decisions/2026-09-28-voice-interface.md)。供应商与实施顺序以本文为准。
 
 ## 1. 目标与阶段边界
