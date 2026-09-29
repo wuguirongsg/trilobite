@@ -32,6 +32,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-09-29] [用户·旁白听感反馈/DESIGN] **自然口语与适度情绪**：现有执行旁白偏工作汇报，希望惊喜、疑问等日常语气。核对到 TTS context_texts 固定“自然、平静”，建议文本提示口语化、可选白名单语气元数据→动态豆包 2.0 指令；情绪跟随真实发现，字幕不朗读标签，不新增说话工具或二次改写 LLM。详见 `docs/design/2026-09-29-expressive-agent-commentary.md`；Proposed/未实现，截图不能代替音频 A/B 或完整云端验收。
+
 - [2026-09-29] [用户确认·执行旁白 BUILD] **执行循环中的自然模型旁白**：已授权并实施 agent_narration 公共 content → 工具轮 commentary → 异步有界 TTS/字幕，移除固定开场，保留终态短解说；不播原始 reasoning 或最终全文。代码与自动验证完成（experimental），真实 DeepSeek/豆包生效率与延迟待用户按 `docs/testing/2026-09-29-agent-live-commentary.md` 验收。report_progress 仍为 content 不稳定模型的 planned 兼容候选，只在实测后评估，不等待播放。详见 `docs/design/2026-09-29-agent-live-commentary.md`；基础云端验收也待用户结果。
 
 - [2026-09-28] [用户·语音设置位置/DESIGN] **明确语音配置入口与文本 LLM 的关系**：建议设置侧栏新增独立“语音”（LLM 后），含豆包共享凭据、语音输入、输出、解说；全局配置由主/伙伴共用，会话保留即时静音/停播。解说文本跟随 run 的有效 LLM，第二阶段同页增加本地 provider/资源；保存/待生效/测试状态区分。已补入语音实施文档 §8，仍为设计建议/未实现，不改 Sprint/features。
@@ -135,6 +137,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 - [2026-09-07] [用户确认] 智能体自操作采用交错迭代：Goal Agenda 后插入类型化动作协议与 L0 应用内控制；主动消息 Outbox、设置变更提案在 Scheduler 与 Outcome 具备后再进入当前开发队列。详见 `docs/design/2026-09-07-agent-self-operation-control-plane-design.md`。
 
 ## 已知约束与坑
+
+- [2026-09-29] 当前豆包 TTS 对所有旁白发送固定“自然、平静”指令，可能限制情绪变化；2.0 的语气指令需要匹配支持的音色，不能直接套其他版本 emotion/emotion_scale 参数。动态语气与文字口语化需分别验证，截图只能证明字幕，不证明真实合成听感。 — 当前 providers.py 请求体与官方语音指令文档核对，尚未 A/B 音频验证。
 
 - [2026-09-29] 工具选择轮的 agent_narration 公开 content 不保证每个模型/轮次都有，无工具最终答复也会经过相同来源；必须在工具解析后分类，不能将所有 thought chunk 送 TTS。当前只接受短文本并设置 10 秒时效，快速完成或慢合成时可能只播放终态解说；需用真实多步任务测旁白生效率和延迟，再决定是否增加显式 report_progress。 — 本次流契约与调度回归；尚未获得真实 DeepSeek/豆包音频证据。
 
