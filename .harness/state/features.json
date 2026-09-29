@@ -1293,7 +1293,7 @@
       "description": "跨平台 shell 执行、按命令进程树监督、取消超时与输出诊断",
       "acceptance": "两个 shell 工具使用共享异步执行；Windows Job Object 在命令执行前绑定并隐藏窗口，POSIX 独立进程组；原生取消/超时后后代退出且父进程继续运行；输出有界，中文/emoji 和非零退出码/Shell 可诊断；相关回归通过",
       "depends_on": [],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-win-shell-policy",
