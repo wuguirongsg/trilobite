@@ -8,6 +8,7 @@
     "build:source-host": "node scripts/build-source-host.mjs",
     "build:source-host:dev": "node scripts/build-source-host.mjs --dev-ui",
     "source:run": "node scripts/run-source-runtime.mjs",
+    "check:doc-links": "python3 scripts/check-doc-links.py",
     "tauri": "tauri"
   },
   "devDependencies": {

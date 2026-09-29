@@ -71,6 +71,9 @@ def test_core_contains_file_tools_and_load_tool_pack():
     assert "load_tool_pack" in names
     assert "load_skill" in names
     assert "create_plan" in names
+    assert "submit_analysis_checkpoint" in names
+    assert "submit_analysis_outline" in names
+    assert "mark_analysis_step" in names
     read = next(t for t in core["tools"] if t["name"] == "read_file")
     assert "always_on" in read["badges"]
     assert "required" in read["badges"]

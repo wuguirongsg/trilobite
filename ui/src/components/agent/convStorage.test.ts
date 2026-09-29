@@ -1,11 +1,56 @@
 import { describe, expect, it } from "vitest";
 import {
+  activeConvs,
+  archivedConvs,
   convContentFingerprint,
   convContentUnchanged,
+  isArchived,
   rememberConvContent,
   toSidecarChatHistory,
 } from "./convStorage";
-import type { Message } from "./types";
+import type { ConvMeta, Message } from "./types";
+
+describe("conversation archive helpers", () => {
+  const meta = (id: string, extra: Partial<ConvMeta> = {}): ConvMeta => ({
+    id,
+    title: id,
+    createdAt: 1,
+    updatedAt: 10,
+    ...extra,
+  });
+
+  it("treats missing status as active and status=archived as archived", () => {
+    expect(isArchived(meta("a"))).toBe(false);
+    expect(isArchived(meta("b", { status: "active" }))).toBe(false);
+    expect(isArchived(meta("c", { status: "archived" }))).toBe(true);
+  });
+
+  it("keeps archived conversations out of the active list without dropping them", () => {
+    const index = [
+      meta("a"),
+      meta("b", { status: "archived", archivedAt: 50, updatedAt: 99 }),
+      meta("c"),
+    ];
+    expect(activeConvs(index).map((c) => c.id)).toEqual(["a", "c"]);
+    expect(archivedConvs(index).map((c) => c.id)).toEqual(["b"]);
+  });
+
+  it("orders archived conversations by archivedAt desc, falling back to updatedAt", () => {
+    const index = [
+      meta("old", { status: "archived", archivedAt: 10 }),
+      meta("new", { status: "archived", archivedAt: 90 }),
+      meta("legacy", { status: "archived", updatedAt: 500 }),
+    ];
+    expect(archivedConvs(index).map((c) => c.id)).toEqual(["legacy", "new", "old"]);
+  });
+
+  it("does not mutate the caller's index", () => {
+    const index = [meta("a"), meta("b", { status: "archived" })];
+    const active = activeConvs(index);
+    active.push(meta("injected"));
+    expect(index).toHaveLength(2);
+  });
+});
 
 describe("convContentFingerprint", () => {
   it("ignores streaming flags so merely opening a chat is not a content change", () => {
@@ -52,6 +97,7 @@ describe("toSidecarChatHistory", () => {
         deep_analysis: [],
         mentions: [],
         attachments: [],
+        tool_trace: [],
       },
       {
         role: "assistant",
@@ -60,6 +106,7 @@ describe("toSidecarChatHistory", () => {
         deep_analysis: [],
         mentions: [],
         attachments: [],
+        tool_trace: [],
       },
     ]);
   });
@@ -120,14 +167,17 @@ describe("toSidecarChatHistory", () => {
     expect(JSON.stringify(history)).not.toContain("内部模型过程");
   });
 
-  it("does not send blocks or toolCalls to the sidecar", () => {
+  it("sends a bounded tool trace and still drops blocks", () => {
     const messages: Message[] = [
       { role: "user", content: "开始" },
       {
         role: "assistant",
         content: "请确认",
         thought: "先建计划",
-        toolCalls: [{ name: "create_plan", input: {}, output: "{}", status: "done" }],
+        toolCalls: [
+          { name: "create_plan", input: {}, output: "{}", status: "done" },
+          { name: "read_file", input: { path: "a.md" }, output: "running", status: "running" },
+        ],
         blocks: [
           { type: "thought", text: "先建计划" },
           { type: "text", text: "请确认" },
@@ -136,8 +186,27 @@ describe("toSidecarChatHistory", () => {
     ];
     const history = toSidecarChatHistory(messages);
     expect(history[1]).not.toHaveProperty("blocks");
-    expect(history[1]).not.toHaveProperty("toolCalls");
+    expect(history[1].tool_trace).toEqual([
+      { name: "create_plan", input: {}, output: "{}", status: "done" },
+    ]);
     expect(history[1].content).toBe("请确认");
-    expect(history[1].thought).toBe("先建计划");
+  });
+
+  it("keeps recent tool outputs and drops old ones beyond the recent window", () => {
+    const messages: Message[] = [{ role: "user", content: "start" }];
+    for (let turn = 0; turn < 6; turn += 1) {
+      messages.push({
+        role: "assistant",
+        content: `turn ${turn}`,
+        toolCalls: [
+          { name: "read_file", input: { path: `f${turn}` }, output: `out-${turn}`, status: "done" },
+        ],
+      });
+    }
+    const history = toSidecarChatHistory(messages);
+    const traces = history.slice(1).map((message) => message.tool_trace[0]);
+    expect(traces[0].output).toBe("");
+    expect(traces[5].output).toBe("out-5");
+    expect(traces[5].name).toBe("read_file");
   });
 });

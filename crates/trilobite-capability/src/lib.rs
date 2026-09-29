@@ -15,10 +15,13 @@ pub use encryption::{
     EncryptedPayload,
 };
 pub use error::{CapabilityError, Result};
-pub use git::{GitCommit, GitCred, GitStatus, GitStorage, NoteCommitInfo, SyncResult};
+pub use git::{
+    GitCommit, GitCred, GitFileDiff, GitStatus, GitStorage, NoteCommitInfo, SyncResult,
+};
 pub use preview::{preview_document, DocumentPreview};
 pub use search::{SearchHit, SearchIndex, SearchQuery};
 pub use workspace::{
-    create_text_file, list_dir, read_text, resolve_for_create, resolve_in_vault, write_text,
-    write_text_create, WorkspaceEntry, WorkspaceWriteResult, MAX_TEXT_BYTES,
+    create_text_file, list_dir, read_text, resolve_for_create, resolve_in_vault,
+    resolve_in_roots, write_text, write_text_create, write_text_in_roots, TrustedRootSpec,
+    WorkspaceEntry, WorkspaceWriteResult, MAX_TEXT_BYTES,
 };

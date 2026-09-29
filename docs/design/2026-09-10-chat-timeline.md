@@ -1,5 +1,7 @@
 # 对话时间线（思考 / 工具 / 计划快照交错）
 
+> **部分 superseded（2026-09-16）**：本文中"不把 `blocks`/`toolCalls` 回传给模型"的决策已由 `.harness/registry/decisions/2026-09-16-tool-history-in-context.md` 取代（面向长程智能体，跨回合必须携带工具轨迹与结果）。时间线**展示**设计本身仍有效。
+
 - **状态**：planned
 - **日期**：2026-09-10
 - **决定**：一条 `/chat` 回复按 SSE 发生顺序渲染为时间线；计划在生命周期工具完成时于当前位置插入冻结快照。后端 ReAct 循环不改。
@@ -16,7 +18,7 @@
 ## 非目标
 
 - 不改 sidecar ReAct 循环、工具轮次、硬闸、prompt。
-- 不把 `blocks` 或完整 `toolCalls` 回传给模型（计划 id 仍走已有的系统提示注入）。
+- ~~不把 `blocks` 或完整 `toolCalls` 回传给模型（计划 id 仍走已有的系统提示注入）。~~ **已 superseded（2026-09-16）**：见 `decisions/2026-09-16-tool-history-in-context.md`，跨回合改为回传有界工具轨迹。
 - 不改深度分析卡内部的思考流。
 - 不把每一轮 ReAct 拆成多条 assistant 消息。
 - 不做输入栏 Plan/Build 开关，不改 tiny/light 轮次。
@@ -117,5 +119,5 @@ Sidecar 不改。
 - 规划轮：`create_plan` 成功后当前位置出现计划清单，无执行/保存按钮。
 - 执行轮：每次 `mark_step_complete`（以及 `start_plan` / `update_plan` / `cancel_plan`）在当前位置再列一份清单；更早的快照勾选不随后续进度改写。
 - 打开旧对话（无 `blocks`）仍能显示思考、工具、正文，不报错。
-- `toSidecarChatHistory` 行为不变：不发送 `blocks` / `toolCalls`。
+- ~~`toSidecarChatHistory` 行为不变：不发送 `blocks` / `toolCalls`。~~ **已 superseded（2026-09-16）**：见 `decisions/2026-09-16-tool-history-in-context.md`。
 - UI typecheck 与相关单测通过；对话内建计划 → 批准 → 执行冒烟时，能看到交错的思考与下移的计划清单。

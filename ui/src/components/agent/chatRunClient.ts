@@ -12,6 +12,7 @@ import {
 } from "../../lib/sidecar";
 import { useAgentStore } from "../../stores/agentStore";
 import type { ProjectAgentScope } from "../../stores/projectAgentStore";
+import type { ConversationLlmOverride } from "../../lib/tauri";
 import { setUiLogContext } from "../../lib/uiLogger";
 import {
   loadConvMessages,
@@ -22,22 +23,29 @@ import {
 import { applyDeepAnalysisEvent } from "./deepAnalysis";
 import { newMessageId } from "./messageIdentity";
 import {
+  ANALYSIS_CHECKPOINT_TOOL,
+  ANALYSIS_OUTLINE_TOOLS,
+  appendAnalysisOutlineSnapshot,
+  appendAnalysisSnapshot,
   appendPlanSnapshot,
   applyReflection,
   applyThought,
   applyToken,
   applyToolEnd,
   applyToolStart,
+  parseAnalysisCheckpoint,
+  parseAnalysisOutline,
   parsePlanId,
   patchMessageBlocks,
   PLAN_LIFECYCLE_TOOLS,
 } from "./streamBlocks";
-import type { Message } from "./types";
+import type { ContextUsage, Message, MessageContextUsage, ToolDisplay } from "./types";
 
 export interface ChatRunInference {
   reasoning_effort: string;
   max_output_tokens: number | null;
   temperature: number | null;
+  context_window_tokens?: number | null;
 }
 
 export interface StartChatRunArgs {
@@ -46,6 +54,8 @@ export interface StartChatRunArgs {
   historyMessages: Message[];
   inference: ChatRunInference;
   enabledSkills: string[];
+  /** 该对话的模型绑定（REQ-29）；缺省时服务端回落全局默认。 */
+  llmOverride?: ConversationLlmOverride | null;
   projectScope: ProjectAgentScope | null;
   t: TFunction;
 }
@@ -63,13 +73,16 @@ interface ActiveChatRun {
   controller: AbortController;
   port: number | null;
   stopped: boolean;
+  lastSeq: number;
 }
 
 const TERMINAL_EVENTS = new Set(["done", "error", "cancelled"]);
 const INTERRUPTED_STATUSES = new Set(["interrupted", "failed", "cancelled"]);
 const PENDING_RUNS_KEY = "tlb:pending-chat-runs";
+const STREAM_CHUNK_FLUSH_MS = 50;
 
 const activeRuns = new Map<string, ActiveChatRun>();
+let restoreInFlight = false;
 
 function storage(): Storage | null {
   return typeof localStorage === "undefined" ? null : localStorage;
@@ -176,6 +189,18 @@ function appendNote(message: Message, note: string): Message {
   };
 }
 
+/**
+ * 结束一次助手回复的收口补丁：统一打上 streaming=false 与 completedAt。
+ *
+ * `completedAt` 记录「回复完成」的时间，气泡时间标签改用它显示；同一个 run 可能有
+ * 多条收口路径（done 事件、停止、错误、finalizeRun 兜底），这里保证每条路径一致写入，
+ * 且不会在已收口后被重复刷新。`appendNote`（停止提示）与 `patchMessageBlocks`
+ * 都会保留 `...message`，所以对它们的结果再套一层即可覆盖到全部出口。
+ */
+function withCompletedAt(message: Message, at = Date.now()): Message {
+  return { ...message, streaming: false, completedAt: message.completedAt ?? at };
+}
+
 async function applyRunEvent(
   conversationId: string,
   targetMessageId: string,
@@ -188,6 +213,29 @@ async function applyRunEvent(
     patchTarget(conversationId, targetMessageId, (last) => ({
       ...last,
       inference: evt as unknown as InferenceConfigEvent,
+    }));
+  } else if (type === "context_usage") {
+    const rawCurrent = (evt.current as Record<string, unknown>) ?? {};
+    const rawTotal = (evt.run_total as Record<string, unknown>) ?? {};
+    const current: ContextUsage = {
+      input_tokens: Number(rawCurrent.input_tokens ?? 0),
+      output_tokens: typeof rawCurrent.output_tokens === "number" ? rawCurrent.output_tokens : null,
+      total_tokens: typeof rawCurrent.total_tokens === "number" ? rawCurrent.total_tokens : null,
+      source: rawCurrent.source === "exact" ? "exact" : "estimate",
+      ...(typeof rawCurrent.percent === "number" ? { percent: rawCurrent.percent } : {}),
+    };
+    const runTotal: MessageContextUsage["runTotal"] = {
+      input_tokens: Number(rawTotal.input_tokens ?? 0),
+      output_tokens: Number(rawTotal.output_tokens ?? 0),
+      total_tokens: Number(rawTotal.total_tokens ?? 0),
+    };
+    patchTarget(conversationId, targetMessageId, (last) => ({
+      ...last,
+      contextUsage: {
+        windowTokens: typeof evt.window_tokens === "number" ? evt.window_tokens : null,
+        current,
+        runTotal,
+      },
     }));
   } else if (type === "token") {
     patchTarget(conversationId, targetMessageId, (last) =>
@@ -226,6 +274,85 @@ async function applyRunEvent(
         facts,
       },
     }));
+  } else if (type === "project_instructions_loaded") {
+    const sources = Array.isArray(evt.sources)
+      ? (evt.sources as Array<Record<string, unknown>>).map((source) => ({
+          path: String(source.path ?? ""),
+          bytes: Number(source.bytes ?? 0),
+          truncated: Boolean(source.truncated),
+        }))
+      : [];
+    patchTarget(conversationId, targetMessageId, (last) => ({
+      ...last,
+      projectInstructions: {
+        repoRoot: String(evt.repoRoot ?? ""),
+        cwd: String(evt.cwd ?? ""),
+        truncated: Boolean(evt.truncated),
+        warnings: Array.isArray(evt.warnings) ? evt.warnings.map((w) => String(w)) : [],
+        sources,
+      },
+    }));
+  } else if (type === "repo_status") {
+    const vcs = (evt.vcs as Record<string, unknown>) ?? {};
+    patchTarget(conversationId, targetMessageId, (last) => ({
+      ...last,
+      repoStatus: {
+        repoRoot: String(evt.repoRoot ?? ""),
+        vcs: {
+          kind: String(vcs.kind ?? "none"),
+          branch: String(vcs.branch ?? ""),
+          head: String(vcs.head ?? ""),
+          dirty: Number(vcs.dirty ?? 0),
+          dirtyPaths: Array.isArray(vcs.dirtyPaths) ? vcs.dirtyPaths.map((p) => String(p)) : [],
+        },
+        manifests: Array.isArray(evt.manifests) ? evt.manifests.map((m) => String(m)) : [],
+        candidateCommands: Array.isArray(evt.candidateCommands)
+          ? (evt.candidateCommands as Array<Record<string, unknown>>).map((c) => ({
+              kind: String(c.kind ?? ""),
+              command: String(c.command ?? ""),
+              source: String(c.source ?? ""),
+            }))
+          : [],
+        warnings: Array.isArray(evt.warnings) ? evt.warnings.map((w) => String(w)) : [],
+      },
+    }));
+  } else if (type === "project_binding_suggested") {
+    const project = (evt.project as Record<string, unknown>) ?? {};
+    const projectId = String(project.id ?? "");
+    if (!projectId) return;
+    patchTarget(conversationId, targetMessageId, (last) => ({
+      ...last,
+      projectBindingSuggestion: {
+        projectId,
+        title: String(project.title ?? "未命名项目"),
+        kind: String(project.kind ?? "general"),
+        goal: String(project.goal ?? ""),
+        status: String(project.status ?? ""),
+        stage: String(project.stage ?? ""),
+        reason: String(evt.reason ?? ""),
+      },
+    }));
+  } else if (type === "project_selection_required") {
+    const projects = Array.isArray(evt.projects)
+      ? (evt.projects as Array<Record<string, unknown>>)
+        .map((project) => ({
+          projectId: String(project.id ?? ""),
+          title: String(project.title ?? "未命名项目"),
+          kind: String(project.kind ?? "general"),
+          goal: String(project.goal ?? ""),
+          status: String(project.status ?? ""),
+          stage: String(project.stage ?? ""),
+        }))
+        .filter((project) => project.projectId)
+      : [];
+    if (!projects.length) return;
+    patchTarget(conversationId, targetMessageId, (last) => ({
+      ...last,
+      projectBindingSelection: {
+        reason: String(evt.reason ?? "请先选择项目。"),
+        projects,
+      },
+    }));
   } else if (type === "tool_start") {
     patchTarget(conversationId, targetMessageId, (last) =>
       patchMessageBlocks(last, applyToolStart(last.blocks, {
@@ -237,8 +364,10 @@ async function applyRunEvent(
   } else if (type === "tool_end") {
     const toolName = evt.name as string;
     const toolOutput = evt.output as string | undefined;
+    const toolOk = evt.ok !== false;
+    const toolDisplay = evt.display as ToolDisplay | undefined;
     patchTarget(conversationId, targetMessageId, (last) =>
-      patchMessageBlocks(last, applyToolEnd(last.blocks, toolName, toolOutput)),
+      patchMessageBlocks(last, applyToolEnd(last.blocks, toolName, toolOutput, toolOk, toolDisplay)),
     );
     if (PLAN_LIFECYCLE_TOOLS.has(toolName) && toolOutput) {
       const planId = parsePlanId(toolOutput);
@@ -253,10 +382,35 @@ async function applyRunEvent(
         }
       }
     }
+    if (ANALYSIS_OUTLINE_TOOLS.has(toolName) && toolOutput) {
+      const outline = parseAnalysisOutline(toolOutput);
+      if (outline) {
+        patchTarget(conversationId, targetMessageId, (last) =>
+          patchMessageBlocks(last, appendAnalysisOutlineSnapshot(last.blocks, outline)),
+        );
+      }
+    }
+    if (toolName === ANALYSIS_CHECKPOINT_TOOL && toolOutput) {
+      const snapshot = parseAnalysisCheckpoint(toolOutput);
+      if (snapshot) {
+        patchTarget(conversationId, targetMessageId, (last) =>
+          patchMessageBlocks(last, appendAnalysisSnapshot(last.blocks, snapshot)),
+        );
+      }
+    }
   } else if (type === "queued") {
     useAgentStore.getState().updateRun(runId, { status: "queued" });
   } else if (type === "running") {
     useAgentStore.getState().updateRun(runId, { status: "running" });
+  } else if (type === "evolution_state") {
+    const phase = String(evt.phase ?? "");
+    const active = evt.active === true;
+    const validPhase = phase === "modifying" || phase === "validating" || phase === "promoting";
+    useAgentStore.getState().updateRun(runId, {
+      evolution: active && validPhase
+        ? { phase, detail: String(evt.detail ?? "") }
+        : undefined,
+    });
   } else if (type === "auth_required") {
     useAgentStore.getState().pushPendingAuth(runId, {
       requestId: evt.request_id as string,
@@ -280,17 +434,16 @@ async function applyRunEvent(
   } else if (type === "history_compressed") {
     await markConvCompressed(conversationId);
   } else if (type === "done") {
-    patchTarget(conversationId, targetMessageId, (last) => ({ ...last, streaming: false }));
+    patchTarget(conversationId, targetMessageId, (last) => withCompletedAt(last));
     await persistConversation(conversationId, t);
     window.dispatchEvent(new CustomEvent("tlb:notes-changed"));
   } else if (type === "cancelled") {
-    patchTarget(conversationId, targetMessageId, (last) => appendNote(last, "_已停止执行。_"));
+    patchTarget(conversationId, targetMessageId, (last) => withCompletedAt(appendNote(last, "_已停止执行。_")));
     await persistConversation(conversationId, t);
   } else if (type === "error") {
-    patchTarget(conversationId, targetMessageId, (last) => ({
+    patchTarget(conversationId, targetMessageId, (last) => withCompletedAt({
       ...last,
       content: `⚠️ ${(evt.message as string) ?? t("errors.unknown")}`,
-      streaming: false,
     }));
     await persistConversation(conversationId, t);
   }
@@ -305,9 +458,9 @@ async function finalizeRun(
 ): Promise<void> {
   const current = targetMessage(conversationId, targetMessageId);
   if (current?.streaming) {
-    patchTarget(conversationId, targetMessageId, (message) =>
-      wasStopped ? appendNote(message, "_已停止执行。_") : { ...message, streaming: false },
-    );
+    patchTarget(conversationId, targetMessageId, (message) => withCompletedAt(
+      wasStopped ? appendNote(message, "_已停止执行。_") : message,
+    ));
     await persistConversation(conversationId, t);
   }
   useAgentStore.getState().finishRun(runId);
@@ -324,21 +477,69 @@ async function consumeRunStream(args: {
   t: TFunction;
 }): Promise<void> {
   const { runId, conversationId, targetMessageId, response, t } = args;
+  const run = activeRuns.get(runId);
+  let bufferedType: "token" | "thought" | null = null;
+  let bufferedContent = "";
+  let flushTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const flushBufferedChunks = async () => {
+    if (flushTimer != null) {
+      clearTimeout(flushTimer);
+      flushTimer = null;
+    }
+    if (!bufferedType || !bufferedContent) return;
+    const evt: SseEvent = { type: bufferedType, content: bufferedContent };
+    bufferedType = null;
+    bufferedContent = "";
+    await applyRunEvent(conversationId, targetMessageId, runId, evt, t);
+  };
+
+  const bufferStreamChunk = async (evt: SseEvent) => {
+    const type = evt.type as "token" | "thought";
+    const content = String(evt.content ?? "");
+    if (!content) return;
+    if (bufferedType && bufferedType !== type) {
+      await flushBufferedChunks();
+    }
+    bufferedType = type;
+    bufferedContent += content;
+    if (flushTimer == null) {
+      flushTimer = setTimeout(() => {
+        void flushBufferedChunks();
+      }, STREAM_CHUNK_FLUSH_MS);
+    }
+  };
+
   try {
     for await (const evt of parseSse(response)) {
+      const seq = Number(evt.seq);
+      const hasSeq = Number.isFinite(seq) && seq > 0;
+      if (hasSeq && run) {
+        if (seq <= run.lastSeq) {
+          if (TERMINAL_EVENTS.has(evt.type)) break;
+          continue;
+        }
+        run.lastSeq = seq;
+      }
+      if (evt.type === "token" || evt.type === "thought") {
+        await bufferStreamChunk(evt);
+        continue;
+      }
+      await flushBufferedChunks();
       await applyRunEvent(conversationId, targetMessageId, runId, evt, t);
       if (TERMINAL_EVENTS.has(evt.type)) break;
     }
   } catch (e) {
+    await flushBufferedChunks();
     if (!activeRuns.get(runId)?.stopped) {
-      patchTarget(conversationId, targetMessageId, (last) => ({
+      patchTarget(conversationId, targetMessageId, (last) => withCompletedAt({
         ...last,
         content: `⚠️ ${t("agent.err_chat_failed", { error: String(e) })}`,
-        streaming: false,
       }));
       await persistConversation(conversationId, t);
     }
   } finally {
+    await flushBufferedChunks();
     await finalizeRun(conversationId, targetMessageId, runId, t, activeRuns.get(runId)?.stopped ?? false);
   }
 }
@@ -351,6 +552,7 @@ export async function startChatRun(args: StartChatRunArgs): Promise<void> {
     inference,
     enabledSkills,
     projectScope,
+    llmOverride,
     t,
   } = args;
   const store = useAgentStore.getState();
@@ -364,6 +566,7 @@ export async function startChatRun(args: StartChatRunArgs): Promise<void> {
     controller: new AbortController(),
     port: null,
     stopped: false,
+    lastSeq: 0,
   };
   activeRuns.set(runId, run);
   writePendingRun({ runId, conversationId, turnId });
@@ -389,10 +592,9 @@ export async function startChatRun(args: StartChatRunArgs): Promise<void> {
   store.startRun({ runId, conversationId, targetMessageId, status: "running" });
 
   const appendError = async (message: string) => {
-    patchTarget(conversationId, targetMessageId, (current) => ({
+    patchTarget(conversationId, targetMessageId, (current) => withCompletedAt({
       ...current,
       content: `⚠️ ${message}`,
-      streaming: false,
     }));
     await persistConversation(conversationId, t);
     useAgentStore.getState().finishRun(runId);
@@ -433,7 +635,9 @@ export async function startChatRun(args: StartChatRunArgs): Promise<void> {
           reasoning_effort: inference.reasoning_effort,
           max_output_tokens: inference.max_output_tokens,
           temperature: inference.temperature,
+          context_window_tokens: inference.context_window_tokens ?? null,
         },
+        llm_override: llmOverride ?? null,
         enabled_skills: enabledSkills,
         project_id: projectScope?.projectId ?? null,
         chapter_id: projectScope?.chapterId ?? null,
@@ -474,6 +678,7 @@ async function fetchRunRecord(port: number, runId: string): Promise<{ status: st
 }
 
 export async function reconnectChatRun(ref: PendingChatRun, t: TFunction): Promise<void> {
+  if (activeRuns.has(ref.runId)) return;
   let port: number;
   try {
     port = await resolveSidecarPort();
@@ -506,6 +711,10 @@ export async function reconnectChatRun(ref: PendingChatRun, t: TFunction): Promi
   } else {
     patchTarget(ref.conversationId, targetMessageId as string, (message) => ({
       ...message,
+      content: "",
+      thought: "",
+      toolCalls: [],
+      blocks: [],
       streaming: true,
     }));
   }
@@ -518,6 +727,7 @@ export async function reconnectChatRun(ref: PendingChatRun, t: TFunction): Promi
     controller: new AbortController(),
     port,
     stopped: false,
+    lastSeq: 0,
   });
   useAgentStore.getState().startRun({
     runId: ref.runId,
@@ -557,20 +767,27 @@ export async function reconnectChatRun(ref: PendingChatRun, t: TFunction): Promi
 }
 
 export async function restoreChatRuns(t: TFunction): Promise<void> {
+  if (restoreInFlight) return;
   const refs = readPendingRuns();
   if (refs.length === 0) return;
   let port: number;
+  restoreInFlight = true;
   try {
-    port = await resolveSidecarPort();
-  } catch {
-    return;
-  }
-  for (const ref of refs) {
-    const record = await fetchRunRecord(port, ref.runId);
-    if (!record) {
-      clearPendingRun(ref.runId);
-      continue;
+    try {
+      port = await resolveSidecarPort();
+    } catch {
+      return;
     }
-    await reconnectChatRun(ref, t);
+    for (const ref of refs) {
+      if (activeRuns.has(ref.runId)) continue;
+      const record = await fetchRunRecord(port, ref.runId);
+      if (!record) {
+        clearPendingRun(ref.runId);
+        continue;
+      }
+      await reconnectChatRun(ref, t);
+    }
+  } finally {
+    restoreInFlight = false;
   }
 }

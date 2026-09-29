@@ -4,6 +4,7 @@ import type {
   ColumnDef,
   DatabaseMeta,
   GitCommit,
+  GitFileDiff,
   GitStatus,
   ImportResult,
   NoteAsset,
@@ -27,7 +28,6 @@ import type {
   MaterialItem,
   ContextItem,
   ContextTypeDef,
-  ProjectChangeProposal,
   ProjectTask,
   TaskLink,
   ChecklistItem,
@@ -35,7 +35,16 @@ import type {
   Whiteboard,
   CreateWhiteboardInput,
   UpdateWhiteboardInput,
+  DevLogEntry,
 } from "../types";
+
+export interface StatusTelemetry {
+  latency_ms: number | null;
+  sidecar_cpu_pct: number | null;
+  memory_mb: number | null;
+  error_count: number;
+  encoding: string;
+}
 
 export interface ActiveLlm {
   provider: string;
@@ -44,6 +53,7 @@ export interface ActiveLlm {
   reasoning_effort: ReasoningEffort;
   max_output_tokens?: number;
   temperature?: number;
+  context_window_tokens?: number;
 }
 
 export interface LlmProfile {
@@ -52,6 +62,7 @@ export interface LlmProfile {
   reasoning_effort: ReasoningEffort;
   max_output_tokens?: number;
   temperature?: number;
+  context_window_tokens?: number;
 }
 
 export type ReasoningEffort =
@@ -69,6 +80,28 @@ export interface LlmGenerationOptions {
   reasoningEffort?: ReasoningEffort;
   maxOutputTokens?: number;
   temperature?: number;
+  contextWindowTokens?: number;
+}
+
+/** 对话级模型绑定：该对话后续回合使用的模型内联快照（REQ-29）。 */
+export interface ConversationLlmOverride {
+  provider: string;
+  model: string;
+  baseUrl?: string;
+  reasoningEffort?: ReasoningEffort;
+  maxOutputTokens?: number;
+  temperature?: number;
+  contextWindowTokens?: number;
+  updatedAt: number;
+}
+
+/** 单个 Provider 的模型目录项（供对话级模型下拉渲染）。 */
+export interface LlmCatalogEntry {
+  provider: string;
+  profile?: LlmProfile;
+  models: string[];
+  apiKeyConfigured: boolean;
+  isLocal: boolean;
 }
 
 export interface ImageGenerationConfig {
@@ -177,16 +210,21 @@ export const api = {
 
   listVaultResources: () => invoke<VaultResource[]>("list_vault_resources"),
 
-  listWorkspaceDir: (path?: string) =>
-    invoke<WorkspaceEntry[]>("list_workspace_dir", { path: path ?? null }),
-  readWorkspaceFile: (path: string) =>
-    invoke<string>("read_workspace_file", { path }),
-  writeWorkspaceFile: (path: string, content: string) =>
-    invoke<void>("write_workspace_file", { path, content }),
-  createWorkspaceFile: (path: string, content: string) =>
-    invoke<void>("create_workspace_file", { path, content }),
-  resolveWorkspacePath: (path: string) =>
-    invoke<string>("resolve_workspace_path", { path }),
+  // REQ-63：面板的根 = 「当前选中对话的绑定项目」；projectId 为空时 Rust 回落到
+  // 默认工作区（兼容未绑定对话与旧调用点）。
+  listWorkspaceDir: (path?: string, projectId?: string | null) =>
+    invoke<WorkspaceEntry[]>("list_workspace_dir", {
+      path: path ?? null,
+      projectId: projectId ?? null,
+    }),
+  readWorkspaceFile: (path: string, projectId?: string | null) =>
+    invoke<string>("read_workspace_file", { path, projectId: projectId ?? null }),
+  writeWorkspaceFile: (path: string, content: string, projectId?: string | null) =>
+    invoke<void>("write_workspace_file", { path, content, projectId: projectId ?? null }),
+  createWorkspaceFile: (path: string, content: string, projectId?: string | null) =>
+    invoke<void>("create_workspace_file", { path, content, projectId: projectId ?? null }),
+  resolveWorkspacePath: (path: string, projectId?: string | null) =>
+    invoke<string>("resolve_workspace_path", { path, projectId: projectId ?? null }),
   ackAppAction: (input: {
     actionId: string;
     status: string;
@@ -209,7 +247,11 @@ export const api = {
   deleteVaultResource: (relativePath: string) =>
     invoke<void>("delete_vault_resource", { relativePath }),
 
-  gitStatus: () => invoke<GitStatus>("git_status"),
+  gitStatus: (projectId?: string | null) =>
+    invoke<GitStatus>("git_status", { projectId: projectId ?? null }),
+
+  gitDiffFile: (path: string, projectId?: string | null) =>
+    invoke<GitFileDiff>("git_diff_file", { path, projectId: projectId ?? null }),
 
   gitPush: () => invoke<void>("git_push"),
 
@@ -222,16 +264,17 @@ export const api = {
   gitListRemotes: () =>
     invoke<Array<{ name: string; url: string }>>("git_list_remotes"),
 
-  gitHasRemote: () => invoke<boolean>("git_has_remote"),
+  gitHasRemote: (projectId?: string | null) =>
+    invoke<boolean>("git_has_remote", { projectId: projectId ?? null }),
 
-  gitCommitAll: (message?: string) =>
-    invoke<GitStatus>("git_commit_all", { message }),
+  gitCommitAll: (message?: string, projectId?: string | null) =>
+    invoke<GitStatus>("git_commit_all", { message, projectId: projectId ?? null }),
 
   gitSync: () => invoke<SyncResult>("git_sync"),
   gitForcePush: () => invoke<void>("git_force_push"),
 
-  gitLog: (limit?: number, offset?: number) =>
-    invoke<GitCommit[]>("git_log", { limit, offset }),
+  gitLog: (limit?: number, offset?: number, projectId?: string | null) =>
+    invoke<GitCommit[]>("git_log", { limit, offset, projectId: projectId ?? null }),
 
   gitSetCred: (kind: string, value?: string) =>
     invoke<void>("git_set_cred", { kind, value }),
@@ -273,12 +316,26 @@ export const api = {
   getLlmProfiles: () =>
     invoke<Record<string, LlmProfile>>("get_llm_profiles"),
 
+  /** 全部已配置 Provider 的模型目录（profile + 历史模型 + 是否配 key）。 */
+  getLlmCatalog: () =>
+    invoke<LlmCatalogEntry[]>("get_llm_catalog"),
+
+  /** 设置/清除某对话的模型绑定；传 null 清除，回落全局默认。 */
+  setConvLlm: (id: string, llmOverride: ConversationLlmOverride | null) =>
+    invoke<unknown>("set_conv_llm", { id, llmOverride }),
+
   saveLlmProfile: (
     provider: string,
     model: string,
     baseUrl?: string,
     options: LlmGenerationOptions = {},
   ) => invoke<void>("save_llm_profile", { provider, model, baseUrl, ...options }),
+
+  getLlmModelHistory: () =>
+    invoke<Record<string, string[]>>("get_llm_model_history"),
+
+  forgetLlmModel: (provider: string, model: string) =>
+    invoke<void>("forget_llm_model", { provider, model }),
 
   getImageGenerationConfig: () =>
     invoke<ImageGenerationConfig>("get_image_generation_config"),
@@ -322,6 +379,11 @@ export const api = {
 
   getSidecarPort: () => invoke<number | null>("get_sidecar_port"),
   pingSidecar: () => invoke<boolean>("ping_sidecar"),
+  getStatusTelemetry: (filePath?: string) =>
+    invoke<StatusTelemetry>(
+      "get_status_telemetry",
+      filePath ? { filePath } : {},
+    ),
   testLlmEndpoint: (baseUrl: string) =>
     invoke<void>("test_llm_endpoint", { baseUrl }),
   restartSidecar: () => invoke<number>("restart_sidecar"),
@@ -630,29 +692,6 @@ export const api = {
   deleteProjectWhiteboard: (projectId: string, whiteboardId: string) =>
     invoke<void>("delete_project_whiteboard", { projectId, whiteboardId }),
 
-  listProjectChangeProposals: (projectId: string, status?: string) =>
-    invoke<ProjectChangeProposal[]>("list_project_change_proposals", {
-      projectId,
-      status: status ?? null,
-    }),
-
-  approveProjectChangeProposal: (
-    projectId: string,
-    proposalId: string,
-    selectedIndices?: number[],
-  ) =>
-    invoke<ProjectChangeProposal>("approve_project_change_proposal", {
-      projectId,
-      proposalId,
-      selectedIndices: selectedIndices ?? null,
-    }),
-
-  rejectProjectChangeProposal: (projectId: string, proposalId: string) =>
-    invoke<ProjectChangeProposal>("reject_project_change_proposal", {
-      projectId,
-      proposalId,
-    }),
-
   assignProjectTaskToAgent: (
     projectId: string,
     taskId: string,
@@ -674,4 +713,23 @@ export const api = {
 
   revokeProjectTaskDelegation: (projectId: string, taskId: string) =>
     invoke<number>("revoke_project_task_delegation", { projectId, taskId }),
+
+  listDevLog: (
+    projectId: string,
+    options?: {
+      kind?: string;
+      excludeKind?: string;
+      query?: string;
+      limit?: number;
+      before?: string;
+    },
+  ) =>
+    invoke<DevLogEntry[]>("list_dev_log", {
+      projectId,
+      kind: options?.kind ?? null,
+      excludeKind: options?.excludeKind ?? null,
+      query: options?.query ?? null,
+      limit: options?.limit ?? null,
+      before: options?.before ?? null,
+    }),
 };

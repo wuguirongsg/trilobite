@@ -222,7 +222,10 @@ def test_unavailable_without_executor(tmp_path) -> None:
     snapshot = service.tick(now=1.0)
 
     assert snapshot["available"] is False
-    assert snapshot["lifecycle"] == "disabled"
+    # Without the organism dependency group / executor the loop must read as
+    # unavailable, not as a working-but-idle loop.
+    assert snapshot["lifecycle"] == "unavailable"
+    assert snapshot["reason"]
     service.start()
     time.sleep(0.02)
     assert service.snapshot()["decisions"] == 0

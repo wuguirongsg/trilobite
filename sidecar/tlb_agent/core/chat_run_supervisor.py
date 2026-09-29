@@ -207,6 +207,77 @@ class ChatRunStore:
                 events.append(payload)
         return events
 
+    def list_inner_runs(
+        self, conversation_id: str | None = None, limit: int = 50, offset: int = 0
+    ) -> list[dict]:
+        """列出「A/B 自驱循环」run 的历史（只读，含终态）。
+
+        与 ``active_runs`` 互补：后者只返回活动态 run，本方法专供「自驱轨迹」
+        页的历史列表——一次 A/B 循环对应一行，含初始目标与终态。
+
+        判定方式是「该 run 的账本里存在 inner_* 领域事件」，覆盖已完成/已取消
+        的历史 run；不改动任何 run 的生命周期状态。
+        """
+        limit = max(1, min(int(limit), 200))
+        offset = max(0, int(offset))
+        inner_marker = '"type": "inner_'
+        where = [
+            "EXISTS (SELECT 1 FROM chat_run_events e "
+            "WHERE e.run_id = r.run_id AND e.event LIKE ?)"
+        ]
+        params: list[object] = [f"%{inner_marker}%"]
+        if conversation_id:
+            where.append("r.conversation_id = ?")
+            params.append(conversation_id)
+        sql = (
+            "SELECT r.* FROM chat_runs r WHERE " + " AND ".join(where)
+            + " ORDER BY r.created_at DESC LIMIT ? OFFSET ?"
+        )
+        params.extend([limit, offset])
+        with self._connect() as conn:
+            rows = conn.execute(sql, params).fetchall()
+        return [_row_to_record(row).as_dict() for row in rows]
+
+    def inner_run_goal(self, run_id: str) -> str:
+        """取一个 A/B run 的初始目标（取自首个 inner_b_goal_received 事件）。"""
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT event FROM chat_run_events
+                WHERE run_id = ? AND event LIKE '%inner_b_goal_received%'
+                ORDER BY seq LIMIT 1
+                """,
+                (run_id,),
+            ).fetchone()
+        if row is None:
+            return ""
+        try:
+            payload = json.loads(row["event"])
+        except (TypeError, ValueError):
+            return ""
+        return str(payload.get("goal") or "") if isinstance(payload, dict) else ""
+
+    def inner_run_events(self, run_id: str, limit: int = 4000) -> list[dict]:
+        """取一个 run 的全部事件（上限保护），供父 run 进度摘要聚合。"""
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT seq, event FROM chat_run_events
+                WHERE run_id = ? ORDER BY seq LIMIT ?
+                """,
+                (run_id, max(1, int(limit))),
+            ).fetchall()
+        out: list[dict] = []
+        for row in rows:
+            try:
+                payload = json.loads(row["event"])
+            except (TypeError, ValueError):
+                continue
+            if isinstance(payload, dict):
+                payload["seq"] = row["seq"]
+                out.append(payload)
+        return out
+
     def mark_interrupted(self) -> int:
         placeholders = ", ".join("?" for _ in ACTIVE_STATUSES)
         with self._connect() as conn:
@@ -238,7 +309,14 @@ class ChatRunSupervisor:
         self._subscribers: dict[str, set[asyncio.Queue]] = {}
         self.interrupted_count = self._store.mark_interrupted()
 
-    async def start(self, req, *, provider: str = "", base_url: str = "") -> StartResult:
+    async def start(
+        self,
+        req,
+        *,
+        provider: str = "",
+        base_url: str = "",
+        runner: Callable[[object], AsyncIterator[dict]] | None = None,
+    ) -> StartResult:
         run_id = req.run_id
         conversation_id = req.session_id
         turn_id = getattr(req, "turn_id", "") or ""
@@ -269,7 +347,7 @@ class ChatRunSupervisor:
             started_at=time.time() if admission.status != "queued" else None,
         )
         self._store.create_run(record)
-        self._tasks[run_id] = asyncio.create_task(self._run(req, admission))
+        self._tasks[run_id] = asyncio.create_task(self._run(req, admission, runner))
         logger.info(
             "chat run started",
             extra=correlation(
@@ -281,7 +359,7 @@ class ChatRunSupervisor:
         )
         return StartResult(kind="started", run=record)
 
-    async def _run(self, req, admission) -> None:
+    async def _run(self, req, admission, runner=None) -> None:
         run_id = req.run_id
         try:
             if admission.status == "queued":
@@ -290,7 +368,7 @@ class ChatRunSupervisor:
                 self._store.update_run(run_id, status="running", started_at=time.time())
                 self._emit(run_id, {"type": "running"})
 
-            async for event in self._runner(req):
+            async for event in (runner or self._runner)(req):
                 current = self._store.get_run(run_id)
                 if current is None or current.status == "cancelled":
                     break
@@ -385,6 +463,17 @@ class ChatRunSupervisor:
 
     def events_after(self, run_id: str, after_seq: int = 0) -> list[dict]:
         return self._store.events_after(run_id, after_seq)
+
+    def list_inner_runs(
+        self, conversation_id: str | None = None, limit: int = 50, offset: int = 0
+    ) -> list[dict]:
+        return self._store.list_inner_runs(conversation_id, limit=limit, offset=offset)
+
+    def inner_run_goal(self, run_id: str) -> str:
+        return self._store.inner_run_goal(run_id)
+
+    def inner_run_events(self, run_id: str, limit: int = 4000) -> list[dict]:
+        return self._store.inner_run_events(run_id, limit=limit)
 
 
 _supervisor: ChatRunSupervisor | None = None

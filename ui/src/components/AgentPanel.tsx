@@ -15,10 +15,11 @@ import {
   SquarePen,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useT, type I18nKey } from "../i18n";
 import { fetchSkills, getEnabledSkillIds } from "../lib/skill/registry";
 import { api, type ActiveLlm, type ReasoningEffort } from "../lib/tauri";
+import { resolveBuiltinContextWindow } from "../lib/contextWindowCatalog";
 import {
   getLlmCapabilities,
   type LlmCapabilities,
@@ -46,6 +47,8 @@ import {
   ProjectCapabilityHint,
 } from "./agent/ProjectAgentPicker";
 import { startChatRun, stopConversationRun, restoreChatRuns } from "./agent/chatRunClient";
+import { ContextUsageMeter } from "./agent/ContextUsageMeter";
+import { ConversationNote } from "./agent/ConversationNote";
 import type { Attachment, Mention, Message } from "./agent/types";
 
 const PAGE_SUGGESTION_KEYS = [
@@ -186,6 +189,18 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
   const projectScope = useProjectAgentStore((s) => s.scope);
 
   const convId = useAgentStore((s) => s.selectedConversationId);
+  // 会话索引是模块级缓存，set_conv_llm 后需订阅变更事件才能重读（否则下拉切换不反映）
+  const [convIndexTick, setConvIndexTick] = useState(0);
+  useEffect(() => {
+    const onIndexChanged = () => setConvIndexTick((n) => n + 1);
+    window.addEventListener("tlb:conv-index-changed", onIndexChanged);
+    return () => window.removeEventListener("tlb:conv-index-changed", onIndexChanged);
+  }, []);
+  const convLlmOverride = useMemo(
+    () => getConvIndexSync().find((c) => c.id === convId)?.llmOverride ?? null,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [convId, convIndexTick],
+  );
   const messages = useAgentStore((s) => s.conversationsById[s.selectedConversationId]?.messages) ?? EMPTY_MESSAGES;
   const input = useAgentStore((s) => s.conversationsById[s.selectedConversationId]?.draft.text) ?? "";
   const mentions = useAgentStore((s) => s.conversationsById[s.selectedConversationId]?.draft.mentions) ?? EMPTY_MENTIONS;
@@ -211,6 +226,23 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
   const [hasCredential, setHasCredential] = useState(false);
   const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>("provider_default");
   const [llmCapabilities, setLlmCapabilities] = useState<LlmCapabilities | null>(null);
+  const latestContextUsage = useMemo(
+    () => [...messages].reverse().find((message) => message.contextUsage)?.contextUsage,
+    [messages],
+  );
+  const builtinContextWindow = resolveBuiltinContextWindow(activeLlm?.provider, activeLlm?.model);
+
+  // 当前对话实际将使用的模型：优先对话绑定，无绑定回落全局配置。
+  // 消息头/输入区展示这一值，才能让「本对话用什么模型」在对话界面直接可见。
+  const effectiveModel = useMemo(
+    () =>
+      convLlmOverride
+        ? { provider: convLlmOverride.provider, model: convLlmOverride.model }
+        : activeLlm
+          ? { provider: activeLlm.provider, model: activeLlm.model }
+          : null,
+    [convLlmOverride, activeLlm],
+  );
 
   const conversationTitles = new Map(getConvIndexSync().map((c) => [c.id, c.title]));
   const pendingAuthItems: AuthAttentionItem[] = Object.entries(pendingAuthByRun).flatMap(
@@ -499,8 +531,8 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
     await startNewConversation(t);
   }
 
-  async function handleSend() {
-    const text = input.trim();
+  async function handleSend(overrideText?: string) {
+    const text = (overrideText ?? input).trim();
     if (!text || loading) return;
 
     const requestConvId = convId;
@@ -526,9 +558,11 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
         reasoning_effort: reasoningEffort,
         max_output_tokens: activeLlm?.max_output_tokens ?? null,
         temperature: activeLlm?.temperature ?? null,
+        context_window_tokens: activeLlm?.context_window_tokens ?? null,
       },
       enabledSkills: getEnabledSkillIds(),
       projectScope: projectScope ?? null,
+      llmOverride: convLlmOverride,
       t,
     });
   }
@@ -567,7 +601,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
     return (
       <>
         <AuthAttentionQueue items={pendingAuthItems} onResolved={handleAuthResolved} />
-        <div className="h-full flex flex-col bg-background overflow-hidden">
+        <div className="h-full min-w-0 flex-1 flex flex-col bg-background overflow-hidden">
           {isEmpty ? (
             /* ── 空状态：居中欢迎 UI ── */
             <div className="flex-1 flex flex-col items-center justify-center px-8 gap-8 pb-6 relative">
@@ -600,10 +634,15 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                 <p className="text-sm text-on-surface-variant/60 max-w-xs mx-auto leading-relaxed">
                   {t("agent.greeting_sub")}
                 </p>
-                {activeLlm && (
+                {effectiveModel && (
                   <div className="flex items-center justify-center gap-1.5 text-xs text-on-surface-variant/35">
                     <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${agentOnline && hasCredential ? "bg-primary" : "bg-on-surface-variant/25"}`} />
-                    {activeLlm.provider} · {activeLlm.model}
+                    {effectiveModel.provider} · {effectiveModel.model}
+                    {convLlmOverride && (
+                      <span className="ml-0.5 px-1 py-px rounded-sm bg-primary/10 text-primary/70 text-[9px] font-medium tracking-tight">
+                        {t("topbar.conv_model_bound")}
+                      </span>
+                    )}
                   </div>
                 )}
               </div>
@@ -611,7 +650,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
               {/* 居中输入框 */}
               <div className="w-full max-w-2xl relative" {...dragHandlers}>
                 <ProjectAgentPicker />
-                <ProjectCapabilityHint model={activeLlm?.model} />
+                <ProjectCapabilityHint model={effectiveModel?.model} />
                 {showMentionPicker && (
                   <FileMentionPicker
                     onSelect={handleSelectMention}
@@ -722,9 +761,17 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                     {t("agent.brand")}
                   </span>
                   <span className={`w-1.5 h-1.5 rounded-full ${agentOnline && hasCredential ? "bg-primary" : "bg-on-surface-variant/25"}`} />
-                  {activeLlm && (
+                  {effectiveModel && (
                     <span className="text-[10px] text-on-surface-variant/40 ml-0.5">
-                      {activeLlm.provider} · {activeLlm.model}
+                      {effectiveModel.provider} · {effectiveModel.model}
+                      {convLlmOverride && (
+                        <span
+                          className="ml-1 px-1 py-px rounded-sm bg-primary/10 text-primary/70 text-[9px] font-medium tracking-tight"
+                          title={t("topbar.conv_model_tooltip")}
+                        >
+                          {t("topbar.conv_model_bound")}
+                        </span>
+                      )}
                     </span>
                   )}
                 </div>
@@ -777,8 +824,14 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
               <div className="px-6 py-4 border-t border-outline-variant/15 bg-background flex-shrink-0">
                 <div className="max-w-[820px] mx-auto relative" {...dragHandlers}>
                   <ProjectAgentPicker />
-                  <ProjectCapabilityHint model={activeLlm?.model} />
+                  <ProjectCapabilityHint model={effectiveModel?.model} />
                   <QueuedNotice status={activeRunStatus} />
+                  {convId && (
+                    <ConversationNote
+                      conversationId={convId}
+                      onContinueWithNote={(note) => void handleSend(note)}
+                    />
+                  )}
                   {projectScope && (
                     <div className="mb-2 flex flex-wrap items-center gap-1.5">
                       <span className="max-w-full truncate rounded-full border border-primary/15 bg-primary/5 px-2.5 py-1 text-2xs font-medium text-primary">
@@ -902,11 +955,14 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                           ? t("agent.api_key_missing", { provider: activeLlm.provider })
                           : t("agent.save_provider_first")}
                     </span>
-                    {(!agentOnline || !hasCredential) && (
-                      <button onClick={() => setView("settings")} className="text-primary hover:underline">
-                        {t("agent.go_settings")}
-                      </button>
-                    )}
+                    <div className="flex items-center gap-3">
+                      <ContextUsageMeter usage={latestContextUsage} fallbackWindowTokens={builtinContextWindow} />
+                      {(!agentOnline || !hasCredential) && (
+                        <button onClick={() => setView("settings")} className="text-primary hover:underline">
+                          {t("agent.go_settings")}
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1070,8 +1126,14 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
       {(agentPanelMode === "chat" || fullPage) && <div className="p-4 bg-surface border-t border-outline-variant/20 flex-shrink-0">
         <div className="relative" {...dragHandlers}>
           <ProjectAgentPicker />
-          <ProjectCapabilityHint model={activeLlm?.model} />
+          <ProjectCapabilityHint model={effectiveModel?.model} />
           <QueuedNotice status={activeRunStatus} />
+          {convId && (
+            <ConversationNote
+              conversationId={convId}
+              onContinueWithNote={(note) => void handleSend(note)}
+            />
+          )}
           {loadedSkills.length > 0 && (
             <div className="mb-2 flex flex-wrap gap-1.5 items-center">
               <span className="text-2xs font-mono text-on-surface-variant/40">已加载技能</span>
@@ -1180,11 +1242,14 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                 ? t("agent.api_key_missing", { provider: activeLlm.provider })
                 : t("agent.save_provider_first")}
           </span>
-          {(!agentOnline || !hasCredential) && (
-            <button onClick={() => setView("settings")} className="text-primary hover:underline font-sans">
-              {t("agent.go_settings")}
-            </button>
-          )}
+          <div className="flex items-center gap-3">
+            <ContextUsageMeter usage={latestContextUsage} fallbackWindowTokens={builtinContextWindow} />
+            {(!agentOnline || !hasCredential) && (
+              <button onClick={() => setView("settings")} className="text-primary hover:underline font-sans">
+                {t("agent.go_settings")}
+              </button>
+            )}
+          </div>
         </div>
       </div>}
     </aside>

@@ -38,6 +38,12 @@ class NoteIndexScheduler:
         self._inflight_hashes: dict[str, str] = {}
 
     @staticmethod
+    def _key(req: IndexNoteRequest) -> str:
+        """去重/排队键：同一相对路径在不同项目下是两个不同文档（REQ-62）。"""
+        project = (req.project_id or "").strip()
+        return f"{project}\0{req.note_id}" if project else req.note_id
+
+    @staticmethod
     def _content_hash(req: IndexNoteRequest) -> str:
         # The title is embedded into every chunk, so a title-only change must
         # also schedule a reindex.
@@ -47,26 +53,27 @@ class NoteIndexScheduler:
     async def enqueue(self, req: IndexNoteRequest) -> str:
         """Queue the latest revision and return its scheduling state."""
         content_hash = self._content_hash(req)
+        key = self._key(req)
         async with self._lock:
-            if self._indexed_hashes.get(req.note_id) == content_hash:
+            if self._indexed_hashes.get(key) == content_hash:
                 return "unchanged"
-            if self._inflight_hashes.get(req.note_id) == content_hash:
+            if self._inflight_hashes.get(key) == content_hash:
                 return "indexing"
 
-            self._pending[req.note_id] = (req, content_hash, time.monotonic())
-            task = self._tasks.get(req.note_id)
+            self._pending[key] = (req, content_hash, time.monotonic())
+            task = self._tasks.get(key)
             if task is None or task.done():
-                self._tasks[req.note_id] = asyncio.create_task(
-                    self._run_note(req.note_id),
-                    name=f"semantic-index:{req.note_id}",
+                self._tasks[key] = asyncio.create_task(
+                    self._run_note(key),
+                    name=f"semantic-index:{key}",
                 )
             return "queued"
 
-    async def _run_note(self, note_id: str) -> None:
+    async def _run_note(self, key: str) -> None:
         try:
             while True:
                 async with self._lock:
-                    pending = self._pending.get(note_id)
+                    pending = self._pending.get(key)
                     if pending is None:
                         return
                     _, _, last_update = pending
@@ -76,11 +83,11 @@ class NoteIndexScheduler:
                     continue
 
                 async with self._lock:
-                    pending = self._pending.pop(note_id, None)
+                    pending = self._pending.pop(key, None)
                     if pending is None:
                         return
                     req, content_hash, _ = pending
-                    self._inflight_hashes[note_id] = content_hash
+                    self._inflight_hashes[key] = content_hash
 
                 try:
                     async with self._embed_semaphore:
@@ -90,24 +97,24 @@ class NoteIndexScheduler:
                 except Exception:
                     # A subsequent save can retry; importantly, a failed job
                     # must not be recorded as the current indexed revision.
-                    logger.exception("semantic index update failed for %s", note_id)
+                    logger.exception("semantic index update failed for %s", key)
                 else:
                     async with self._lock:
-                        self._indexed_hashes[note_id] = content_hash
+                        self._indexed_hashes[key] = content_hash
                 finally:
                     async with self._lock:
-                        self._inflight_hashes.pop(note_id, None)
+                        self._inflight_hashes.pop(key, None)
 
                 async with self._lock:
                     if not self._pending:
                         return
-                    if self._pending.get(note_id, (None, None, None))[1] == self._indexed_hashes.get(note_id):
-                        self._pending.pop(note_id, None)
+                    if self._pending.get(key, (None, None, None))[1] == self._indexed_hashes.get(key):
+                        self._pending.pop(key, None)
                         return
         finally:
             async with self._lock:
-                if self._tasks.get(note_id) is asyncio.current_task():
-                    self._tasks.pop(note_id, None)
+                if self._tasks.get(key) is asyncio.current_task():
+                    self._tasks.pop(key, None)
 
     async def close(self) -> None:
         """Cancel queued work during sidecar shutdown."""

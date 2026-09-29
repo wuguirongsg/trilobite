@@ -136,7 +136,11 @@ def test_real_lancedb_batches_documents_and_checkpoints_manifest(
 ) -> None:
     from tlb_agent.core import paths
 
-    monkeypatch.setattr(paths, "project_dir", lambda: tmp_path / "project-data")
+    monkeypatch.setattr(
+        paths,
+        "project_dir",
+        lambda target_project_id=None: tmp_path / "project-data",
+    )
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     (workspace / "alpha.md").write_text("alpha concept", encoding="utf-8")

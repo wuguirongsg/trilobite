@@ -1,0 +1,13 @@
+{
+  "content": [
+    {
+      "type": "thinking",
+      "thinking": "先验证工具结果是否完整。",
+      "signature": "fixture-signature"
+    },
+    {
+      "type": "text",
+      "text": "验证完成。"
+    }
+  ]
+}

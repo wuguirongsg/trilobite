@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 import os
+import threading
 import traceback
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -22,6 +23,7 @@ from tlb_agent.core.inference import get_reasoning_capabilities
 from tlb_agent.core.settings import AgentSettings
 from tlb_agent.core.workspace import activate_workspace
 from tlb_agent.core.models import (
+    ChatMessage,
     ChatRequest,
     ChatTitleRequest,
     ChatTitleResponse,
@@ -34,6 +36,12 @@ from tlb_agent.core.models import (
 )
 from tlb_agent.core.chat_admission import chat_admission
 from tlb_agent.core.chat_run_supervisor import TERMINAL_STATUSES, get_chat_supervisor
+from tlb_agent.core.companion_loop import (
+    CompanionLoopController,
+    _LoopHandle,
+    companion_loop_registry,
+)
+from tlb_agent.core.inner_agent import InnerLoopHandle
 from tlb_agent.component_runtime import (
     SCIENCE_PACKAGES,
     SOLVER_PACKAGES,
@@ -151,8 +159,9 @@ def _sse_event(event: dict) -> str:
 
 async def _index_note_in_background(req: IndexNoteRequest) -> int:
     """Run the CPU-bound embedder off FastAPI's event loop."""
+    index = WorkspaceSemanticIndex.for_project(req.project_id)
     return await asyncio.to_thread(
-        WorkspaceSemanticIndex.get().index_document,
+        index.index_document,
         req.note_id,
         req.title,
         req.content,
@@ -163,6 +172,51 @@ async def _index_note_in_background(req: IndexNoteRequest) -> int:
 # only the latest revision and run one embedding batch at a time so ONNX/FastEmbed
 # cannot build overlapping high-memory batches.
 _note_index_scheduler = NoteIndexScheduler(_index_note_in_background)
+
+
+# ── 历史会话情景记忆索引（REQ-CONV-MEMORY B3） ───────────────────────────────
+#
+# 会话结束后增量同步 conversations-v1 投影。与笔记索引一样，embedding 是 CPU
+# 密集操作，放到独立线程；同一时刻只允许一个同步任务，避免对话密集时叠加占用。
+
+_conv_index_sync_lock = threading.Lock()
+_conv_index_sync_running = False
+
+
+def _run_conversation_index_sync() -> None:
+    global _conv_index_sync_running
+    try:
+        from tlb_agent.rag.conversation_index import ConversationSemanticIndex
+
+        result = ConversationSemanticIndex.get().sync()
+        if result.get("indexed") or result.get("deleted"):
+            logger.info("conversation index synced: %s", result)
+    except Exception:
+        # 索引失败不得影响会话本身；原始会话才是权威源，可事后 rebuild。
+        logger.exception("conversation episodic-memory sync failed")
+    finally:
+        with _conv_index_sync_lock:
+            _conv_index_sync_running = False
+
+
+def _schedule_conversation_index_sync() -> None:
+    """回合结束后触发一次后台增量同步（已有任务在跑则跳过，下次收尾再补）。"""
+    global _conv_index_sync_running
+    with _conv_index_sync_lock:
+        if _conv_index_sync_running:
+            return
+        _conv_index_sync_running = True
+    try:
+        thread = threading.Thread(
+            target=_run_conversation_index_sync,
+            name="conversation-index-sync",
+            daemon=True,
+        )
+        thread.start()
+    except Exception:
+        with _conv_index_sync_lock:
+            _conv_index_sync_running = False
+        logger.exception("failed to start conversation index sync thread")
 
 
 # ── 基础 ──────────────────────────────────────────────────────────────────────
@@ -476,6 +530,9 @@ def _run_event_stream(run_id: str, after_seq: int = 0):
                     return
         finally:
             supervisor.unsubscribe(run_id, queue)
+            # REQ-CONV-MEMORY B3：回合结束后把最新会话增量同步进情景记忆索引。
+            # 后台线程执行（embedding 是 CPU 密集），失败不影响本轮结果。
+            _schedule_conversation_index_sync()
 
     return generate()
 
@@ -527,6 +584,24 @@ async def list_chat_runs(status: str = Query("active")) -> dict:
     """List non-terminal runs so the app can restore tasks after a reload."""
     runs = [record.as_dict() for record in get_chat_supervisor().active_runs()]
     return {"runs": runs, "status": status}
+
+
+@app.get("/chat/inner-runs")
+async def list_inner_runs(
+    conversation_id: str | None = Query(None),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+) -> dict:
+    """列出 A/B 自驱循环的历史 run（含终态），供「自驱轨迹」页回看。
+
+    只读接口：一次 A/B 循环对应一行，附初始目标摘要，便于点开后按 seq 回放。
+    不影响 /chat/runs 的「活动态」语义。
+    """
+    supervisor = get_chat_supervisor()
+    runs = supervisor.list_inner_runs(conversation_id, limit=limit, offset=offset)
+    for run in runs:
+        run["goal"] = supervisor.inner_run_goal(run["run_id"])
+    return {"runs": runs, "limit": limit, "offset": offset}
 
 
 @app.get("/chat/runs/{run_id}")
@@ -591,6 +666,331 @@ async def chat(req: ChatRequest) -> StreamingResponse:
 async def chat_admission_state() -> dict:
     """Diagnostics for in-process admission (queued/running runs)."""
     return {"runs": chat_admission.snapshot()}
+
+
+# --------------------------------------------------------------------------- #
+# 伙伴自循环（最小欲望实验）生命周期端点
+# --------------------------------------------------------------------------- #
+class CompanionLoopStartRequest(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    session_id: str = Field(..., alias="sessionId")
+    project_id: str | None = Field(default=None, alias="projectId")
+    messages: list[dict] = Field(default_factory=list)
+    context_scope: dict = Field(default_factory=dict)
+
+
+async def _companion_loop_runner(req: ChatRequest):
+    """把自循环挂到 supervisor 的 runner 上：事件经 supervisor._emit 入账本。
+
+    run_id 使用外层 run，领域事件与工具事件共用同一 seq 序列，可重放。
+    """
+    supervisor = get_chat_supervisor()
+    run_id = req.run_id
+    handle = companion_loop_registry.get(req.session_id)
+    if handle is None:
+        handle = _LoopHandle(
+            conversation_id=req.session_id, desire_id="", run_id=run_id
+        )
+        companion_loop_registry.register(handle)
+
+    controller = CompanionLoopController(
+        emit=lambda _rid, event: supervisor._emit(run_id, event),
+    )
+    await controller.run_loop(req, handle, emit_loop_started=True)
+    # 整条自循环结束才发出最终 done（内部每轮 done 已被控制器过滤）。
+    yield {"type": "done"}
+
+
+@app.post("/companion/loop/start")
+async def companion_loop_start(body: CompanionLoopStartRequest) -> dict:
+    """启动伙伴自循环：绑定当前 conversation，占用其单活动 run。"""
+    if companion_loop_registry.get(body.session_id) is not None:
+        raise HTTPException(status_code=409, detail="companion_loop_already_running")
+    req = ChatRequest(
+        messages=[ChatMessage(role=m.get("role", "user"), content=m.get("content", ""))
+                  for m in body.messages],
+        session_id=body.session_id,
+        project_id=body.project_id,
+        context_scope=body.context_scope,
+        origin="companion_loop",
+    )
+    settings = AgentSettings()
+    # 先注册 handle，使 runner 执行时能取到（run_loop 在 finally 会 drop）。
+    handle = _LoopHandle(conversation_id=body.session_id, desire_id="", run_id=req.run_id)
+    companion_loop_registry.register(handle)
+    result = await get_chat_supervisor().start(
+        req,
+        provider=settings.tlb_llm_provider,
+        base_url=settings.tlb_llm_base_url,
+        runner=_companion_loop_runner,
+    )
+    if result.kind == "busy":
+        companion_loop_registry.drop(body.session_id)
+        raise HTTPException(status_code=409, detail="conversation_busy")
+    if result.kind == "duplicate" or result.run is None:
+        companion_loop_registry.drop(body.session_id)
+        raise HTTPException(status_code=409, detail="companion_loop_duplicate")
+    handle.run_id = result.run.run_id
+    return {"status": "started", "run_id": result.run.run_id}
+
+
+@app.post("/companion/loop/{run_id}/pause")
+async def companion_loop_pause(run_id: str) -> dict:
+    """在轮次边界暂停循环，不启动下一轮。"""
+    handle = _find_loop_by_run(run_id)
+    if handle is None:
+        raise HTTPException(status_code=404, detail="companion_loop_not_found")
+    handle.pause_requested = True
+    return {"run_id": run_id, "pause_requested": True}
+
+
+@app.post("/companion/loop/{run_id}/resume")
+async def companion_loop_resume(run_id: str) -> dict:
+    """从同一欲望继续：清除暂停标志，由控制器在下一轮边界继续。"""
+    handle = _find_loop_by_run(run_id)
+    if handle is None:
+        raise HTTPException(status_code=404, detail="companion_loop_not_found")
+    handle.pause_requested = False
+    return {"run_id": run_id, "pause_requested": False}
+
+
+@app.post("/companion/loop/{run_id}/stop")
+async def companion_loop_stop(run_id: str) -> dict:
+    """停止循环：置停止标志并取消底层 run。"""
+    handle = _find_loop_by_run(run_id)
+    if handle is not None:
+        handle.stop_requested = True
+    cancelled = await get_chat_supervisor().cancel(run_id)
+    return {"run_id": run_id, "stopped": cancelled or handle is not None}
+
+
+def _find_loop_by_run(run_id: str) -> _LoopHandle | None:
+    for handle in list(companion_loop_registry._loops.values()):
+        if handle.run_id == run_id:
+            return handle
+    return None
+
+
+# --------------------------------------------------------------------------- #
+# 内在智能体 A/B 双智能体循环生命周期端点
+# --------------------------------------------------------------------------- #
+class InnerLoopStartRequest(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    session_id: str = Field(..., alias="sessionId")
+    goal: str = Field(default="")  # 用户填的初始方向（可模糊）
+    project_id: str | None = Field(default=None, alias="projectId")
+    context_scope: dict = Field(default_factory=dict)
+
+
+async def _inner_loop_runner(req: ChatRequest):
+    """把 A/B 循环挂到 supervisor 的 runner 上：B 的事件经 supervisor._emit 入账本。"""
+    from tlb_agent.core.inner_agent import InnerAgentController, inner_loop_registry
+
+    supervisor = get_chat_supervisor()
+    run_id = req.run_id
+    handle = inner_loop_registry.get(req.session_id)
+    if handle is None:
+        handle = InnerLoopHandle(
+            conversation_id=req.session_id,
+            run_id=run_id,
+            b_session_id=f"{req.session_id}:b",
+            a_session_id=f"{req.session_id}:a",
+        )
+        inner_loop_registry.register(handle)
+
+    controller = InnerAgentController(
+        emit=lambda _rid, event: supervisor._emit(run_id, event),
+    )
+    # 续跑时在新 run 的账本里显式记录父 run 关系（可追溯，不改写旧 run 记录）。
+    # 放在 runner 内而非端点内：与本文件既有的「事件经 supervisor._emit 入账本」
+    # 模式一致，也确保 run 已真正启动后才写入。
+    if handle.parent_run_id:
+        supervisor._emit(run_id, {
+            "type": "inner_ab_loop_continued_from",
+            "parent_run_id": handle.parent_run_id,
+            "goal": req.messages[0].content if req.messages else "",
+        })
+    await controller.run_loop(req, handle, emit_loop_started=True)
+    yield {"type": "done"}
+
+
+@app.post("/companion/inner-loop/start")
+async def inner_loop_start(body: InnerLoopStartRequest) -> dict:
+    """启动 A/B 双智能体循环：B 先收到用户方向，细化欲望后驱动 A 执行。"""
+    from tlb_agent.core.inner_agent import inner_loop_registry
+    from tlb_agent.tools.project_tools import resolve_scope_for_session
+
+    if inner_loop_registry.get(body.session_id) is not None:
+        raise HTTPException(status_code=409, detail="inner_loop_already_running")
+    goal = (body.goal or "").strip()
+    if not goal:
+        raise HTTPException(status_code=400, detail="goal_required")
+    # project_id 只是客户端展示值，不能作为工具权限来源。启动前要求当前伙伴
+    # 会话已由 Host 权威绑定，并拒绝 UI 选择值与真实绑定不一致的请求。
+    authoritative_scope = resolve_scope_for_session(body.session_id)
+    binding = authoritative_scope.binding
+    if binding is None:
+        raise HTTPException(status_code=409, detail="project_binding_required")
+    if body.project_id and body.project_id != binding.project_id:
+        raise HTTPException(status_code=409, detail="project_scope_mismatch")
+    # 用户方向作为 B 的第一条 user 消息；B run 使用只读工具白名单（物理只读）。
+    from tlb_agent.core.inner_agent import READ_ONLY_TOOL_NAMES
+
+    req = ChatRequest(
+        messages=[ChatMessage(role="user", content=goal)],
+        # 外层 run 必须占用原 conversation 的唯一活动槽。这样 runner 能取回
+        # 已注册 handle，普通伙伴对话也不会与自循环并发写同一作用域。
+        session_id=body.session_id,
+        project_id=binding.project_id,
+        context_scope=body.context_scope,
+        origin="inner_b",
+        tool_allowlist=sorted(READ_ONLY_TOOL_NAMES),
+    )
+    settings = AgentSettings()
+    handle = InnerLoopHandle(
+        conversation_id=body.session_id,
+        run_id=req.run_id,
+        b_session_id=f"{body.session_id}:b",
+        a_session_id=f"{body.session_id}:a",
+    )
+    inner_loop_registry.register(handle)
+    result = await get_chat_supervisor().start(
+        req,
+        provider=settings.tlb_llm_provider,
+        base_url=settings.tlb_llm_base_url,
+        runner=_inner_loop_runner,
+    )
+    if result.kind == "busy":
+        inner_loop_registry.drop(body.session_id)
+        raise HTTPException(status_code=409, detail="conversation_busy")
+    if result.kind == "duplicate" or result.run is None:
+        inner_loop_registry.drop(body.session_id)
+        raise HTTPException(status_code=409, detail="inner_loop_duplicate")
+    handle.run_id = result.run.run_id
+    return {"status": "started", "run_id": result.run.run_id,
+            "b_session_id": handle.b_session_id, "a_session_id": handle.a_session_id}
+
+
+def _find_inner_loop_by_run(run_id: str):
+    from tlb_agent.core.inner_agent import inner_loop_registry
+
+    for handle in list(inner_loop_registry._loops.values()):
+        if handle.run_id == run_id:
+            return handle
+    return None
+
+
+@app.post("/companion/inner-loop/{run_id}/continue")
+async def inner_loop_continue(run_id: str) -> dict:
+    """从一次已结束的 A/B 循环继续：新建 run，并让 B 先读父 run 的进度。
+
+    语义要点（REQ-58）：
+    - 续跑**新建 run_id**（不改写旧 run 记录），父 run 关系记入新 run 的事件；
+    - 新 run 首轮 B 先拿到父 run 进度摘要（取证提示 + 未取证时兜底注入），
+      不出现「失忆续跑」；
+    - 只读直接父 run 全量 + 祖先链摘要，不做全链路递归。
+    """
+    from tlb_agent.core.inner_agent import (
+        InnerLoopHandle,
+        READ_ONLY_TOOL_NAMES,
+        inner_loop_registry,
+    )
+    from tlb_agent.core.inner_resume import summarize_run_events
+    from tlb_agent.tools.project_tools import resolve_scope_for_session
+
+    supervisor = get_chat_supervisor()
+    parent = supervisor.get_run(run_id)
+    if parent is None:
+        raise HTTPException(status_code=404, detail="run_not_found")
+
+    session_id = parent.conversation_id
+    if inner_loop_registry.get(session_id) is not None:
+        raise HTTPException(status_code=409, detail="inner_loop_already_running")
+
+    goal = supervisor.inner_run_goal(run_id)
+    if not goal:
+        raise HTTPException(status_code=409, detail="parent_goal_missing")
+
+    authoritative_scope = resolve_scope_for_session(session_id)
+    binding = authoritative_scope.binding
+    if binding is None:
+        raise HTTPException(status_code=409, detail="project_binding_required")
+
+    # 父 run 全量事件 → 进度摘要（近 N 轮保留要点）
+    parent_events = supervisor.inner_run_events(run_id)
+    progress = summarize_run_events(run_id, parent_events)
+    progress.status = parent.status
+    parent_summary = progress.render()
+
+    settings = AgentSettings()
+    req = ChatRequest(
+        messages=[ChatMessage(role="user", content=goal)],
+        session_id=session_id,
+        project_id=binding.project_id,
+        origin="inner_b",
+        tool_allowlist=sorted(READ_ONLY_TOOL_NAMES),
+    )
+    handle = InnerLoopHandle(
+        conversation_id=session_id,
+        run_id=req.run_id,
+        b_session_id=f"{session_id}:b",
+        a_session_id=f"{session_id}:a",
+        parent_run_id=run_id,
+        parent_summary=parent_summary,
+    )
+    inner_loop_registry.register(handle)
+    result = await supervisor.start(
+        req,
+        provider=settings.tlb_llm_provider,
+        base_url=settings.tlb_llm_base_url,
+        runner=_inner_loop_runner,
+    )
+    if result.kind == "busy":
+        inner_loop_registry.drop(session_id)
+        raise HTTPException(status_code=409, detail="conversation_busy")
+    if result.kind == "duplicate" or result.run is None:
+        inner_loop_registry.drop(session_id)
+        raise HTTPException(status_code=409, detail="inner_loop_duplicate")
+    handle.run_id = result.run.run_id
+    # 父 run 关系由 _inner_loop_runner 在 run 真正启动后写入账本（见该函数），
+    # 此处不再直接访问 supervisor 的私有 _emit。
+    return {
+        "status": "started",
+        "run_id": result.run.run_id,
+        "parent_run_id": run_id,
+        "b_session_id": handle.b_session_id,
+        "a_session_id": handle.a_session_id,
+    }
+
+
+@app.post("/companion/inner-loop/{run_id}/pause")
+async def inner_loop_pause(run_id: str) -> dict:
+    handle = _find_inner_loop_by_run(run_id)
+    if handle is None:
+        raise HTTPException(status_code=404, detail="inner_loop_not_found")
+    handle.pause_requested = True
+    return {"run_id": run_id, "pause_requested": True}
+
+
+@app.post("/companion/inner-loop/{run_id}/resume")
+async def inner_loop_resume(run_id: str) -> dict:
+    handle = _find_inner_loop_by_run(run_id)
+    if handle is None:
+        raise HTTPException(status_code=404, detail="inner_loop_not_found")
+    handle.pause_requested = False
+    return {"run_id": run_id, "pause_requested": False}
+
+
+@app.post("/companion/inner-loop/{run_id}/stop")
+async def inner_loop_stop(run_id: str) -> dict:
+    handle = _find_inner_loop_by_run(run_id)
+    if handle is not None:
+        handle.stop_requested = True
+    cancelled = await get_chat_supervisor().cancel(run_id)
+    return {"run_id": run_id, "stopped": cancelled or handle is not None}
+
 
 
 @app.post("/runs/{run_id}/cancel")
@@ -685,6 +1085,88 @@ async def tools_catalog() -> dict:
     from tlb_agent.tools.catalog import build_tools_catalog
 
     return build_tools_catalog()
+
+
+@app.get("/trusted-roots")
+async def list_trusted_roots() -> dict:
+    """列出可信工作根（含未确认的 suggested 项）。"""
+    from tlb_agent.core.trusted_roots import load_roots
+
+    roots = load_roots(include_inactive=True)
+    return {
+        "roots": [
+            {"path": r.path, "scope": r.scope, "source": r.source, "active": r.active()}
+            for r in roots
+        ]
+    }
+
+
+@app.post("/trusted-roots")
+async def add_trusted_root(payload: dict) -> dict:
+    """新增/更新一条可信工作根。宽目录会被拒绝。"""
+    from tlb_agent.core.trusted_roots import add_root
+
+    path = str(payload.get("path", "")).strip()
+    scope = str(payload.get("scope", "rw")).strip() or "rw"
+    source = str(payload.get("source", "user")).strip() or "user"
+    try:
+        root = add_root(path, scope=scope, source=source)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {"path": root.path, "scope": root.scope, "source": root.source}
+
+
+@app.delete("/trusted-roots")
+async def delete_trusted_root(path: str = Query(...)) -> dict:
+    from tlb_agent.core.trusted_roots import remove_root
+
+    removed = remove_root(path)
+    if not removed:
+        raise HTTPException(status_code=404, detail="root not found")
+    return {"removed": True}
+
+
+@app.get("/trusted-roots/suggest")
+async def suggest_trusted_roots() -> dict:
+    """推断候选可信根（monorepo 兄弟目录、应用数据根），不自动生效。
+
+    仅返回建议项，需用户显式确认后才写入配置（source=user）。
+    """
+    import os
+    from pathlib import Path
+
+    from tlb_agent.core.paths import data_root
+    from tlb_agent.core.settings import AgentSettings
+    from tlb_agent.core.trusted_roots import is_wide_root, load_roots, _normalize
+
+    existing = {_normalize(r.path) for r in load_roots(include_inactive=True)}
+    candidates: list[dict] = []
+
+    def _offer(path: str, reason: str) -> None:
+        try:
+            normalized = _normalize(path)
+        except Exception:
+            return
+        if normalized in existing or is_wide_root(normalized):
+            return
+        if not Path(normalized).exists():
+            return
+        candidates.append({"path": normalized, "scope": "rw", "reason": reason})
+
+    vault = (AgentSettings().tlb_vault_path or "").strip()
+    if vault:
+        vault_path = Path(vault).resolve()
+        # 同 git 仓 / monorepo 根：向上找到最近的 .git 或 workspace 配置
+        cursor = vault_path.parent
+        for _ in range(6):
+            if cursor == cursor.parent:
+                break
+            if (cursor / ".git").exists() or (cursor / "pnpm-workspace.yaml").exists():
+                _offer(str(cursor), "monorepo / git 根")
+                break
+            cursor = cursor.parent
+    _offer(str(data_root()), "Trilobite 数据根")
+    return {"candidates": candidates}
 
 
 @app.get("/skills/{skill_id}")
@@ -936,9 +1418,17 @@ async def index_note(req: IndexNoteRequest) -> dict:
 
 @app.post("/index/document")
 async def index_document(req: IndexDocumentRequest) -> dict:
-    """Queue an incremental semantic update for a workspace text file."""
+    """Queue an incremental semantic update for a workspace text file.
+
+    ``project_id`` 非空时写入该项目的索引桶（REQ-62）；为空时沿用进程解析结果。
+    """
     status = await _note_index_scheduler.enqueue(
-        IndexNoteRequest(note_id=req.path, title=req.title, content=req.content)
+        IndexNoteRequest(
+            note_id=req.path,
+            title=req.title,
+            content=req.content,
+            project_id=req.project_id,
+        )
     )
     return {"status": status}
 
@@ -948,7 +1438,12 @@ async def delete_indexed_document(req: DeleteIndexedDocumentRequest) -> dict:
     # Queue an empty latest revision so a pending/in-flight autosave cannot
     # recreate stale vectors after a delete or move.
     status = await _note_index_scheduler.enqueue(
-        IndexNoteRequest(note_id=req.path, title="", content="")
+        IndexNoteRequest(
+            note_id=req.path,
+            title="",
+            content="",
+            project_id=req.project_id,
+        )
     )
     return {"status": status}
 

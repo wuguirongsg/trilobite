@@ -12,6 +12,7 @@ import {
 } from "../components/agent/convStorage";
 import type { Message, ProjectFocusScope } from "../components/agent/types";
 import type { TFunction } from "../i18n";
+import { api } from "./tauri";
 import { useAgentStore } from "../stores/agentStore";
 import {
   focusFromScope,
@@ -47,6 +48,8 @@ export function hydrateScopeFromMeta(args: {
     cur &&
     cur.projectId === next.projectId &&
     cur.projectTitle === next.projectTitle &&
+    (cur.workspacePath ?? null) === (next.workspacePath ?? null) &&
+    (cur.workspaceType ?? null) === (next.workspaceType ?? null) &&
     cur.vaultId === next.vaultId &&
     cur.bindingVersion === next.bindingVersion &&
     cur.scopeRevision === next.scopeRevision &&
@@ -111,6 +114,7 @@ export async function ensureProjectBoundConversation(args: {
   workspacePath?: string | null;
   workspaceType?: string | null;
   preferCurrentIfCompatible?: boolean;
+  bindCurrentIfUnbound?: boolean;
   t?: TFunction;
 }): Promise<EnsureProjectResult> {
   await refreshConvIndex();
@@ -139,8 +143,12 @@ export async function ensureProjectBoundConversation(args: {
     return { convId: selectedId, messages: currentMessages, created: false };
   }
 
-  // 空对话可直接绑定/改绑当前 id（有消息后禁止换项目，由 Rust 强制）
-  if (currentEmpty) {
+  // 空对话可直接绑定/改绑当前 id（有消息后禁止换项目，由 Rust 强制）；
+  // 未绑定项目的对话在显式请求 bindCurrentIfUnbound 时，直接原地绑定当前对话，不跳转
+  if (currentEmpty || (args.bindCurrentIfUnbound && !currentBinding)) {
+    if (args.t && !currentEmpty) {
+      await saveConv(selectedId, currentMessages, currentMeta?.title ?? args.t("agent.new_conv"));
+    }
     const entry = await bindConversationProject(selectedId, args.projectId);
     hydrateScopeFromMeta({
       projectId: args.projectId,
@@ -194,7 +202,10 @@ export async function ensureProjectBoundConversation(args: {
 }
 
 /** 从历史 meta hydrate；无 binding 则清空本地 scope */
-export function hydrateScopeForConversation(convId: string, projectTitleFallback?: string): void {
+export async function hydrateScopeForConversation(
+  convId: string,
+  projectTitleFallback?: string,
+): Promise<void> {
   const meta = getConvIndexSync().find((c) => c.id === convId);
   const binding = meta?.projectBinding;
   if (!binding) {
@@ -202,15 +213,18 @@ export function hydrateScopeForConversation(convId: string, projectTitleFallback
     return;
   }
   const nav = useProjectAgentStore.getState().navigation;
-  const title =
-    nav?.projectId === binding.projectId
-      ? nav.projectTitle
-      : projectTitleFallback ?? binding.projectId;
+  const detail = await api.getProject(binding.projectId).catch(() => null);
+  if (useAgentStore.getState().selectedConversationId !== convId) return;
+  const title = detail?.project.title
+    ?? (nav?.projectId === binding.projectId ? nav.projectTitle : projectTitleFallback)
+    ?? "";
   hydrateScopeFromMeta({
     projectId: binding.projectId,
     projectTitle: title,
     vaultId: binding.vaultId,
     bindingVersion: binding.bindingVersion,
+    workspacePath: detail?.project.path ?? detail?.workspaceProfile?.rootPath,
+    workspaceType: detail?.workspaceProfile?.workspaceType,
     focus: meta?.projectFocus,
   });
 }

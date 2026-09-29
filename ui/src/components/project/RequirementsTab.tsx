@@ -35,11 +35,17 @@ const PRIORITIES: { id: RequirementPriority; label: string; tone: string; badge:
 
 const STATUSES: { id: RequirementStatus; label: string; tone: string; badge: string }[] = [
   { id: "draft", label: "草稿", tone: "text-on-surface-variant/60", badge: "bg-surface-container text-on-surface-variant" },
-  { id: "planned", label: "规划中", tone: "text-indigo-500", badge: "bg-indigo-500/10 text-indigo-500 border-indigo-500/20" },
-  { id: "in_progress", label: "实现中", tone: "text-amber-500", badge: "bg-amber-500/10 text-amber-500 border-amber-500/20" },
-  { id: "accepted", label: "已验收", tone: "text-emerald-500", badge: "bg-emerald-500/10 text-emerald-500 border-emerald-500/20" },
-  { id: "rejected", label: "已废弃", tone: "text-rose-500", badge: "bg-rose-500/10 text-rose-500 border-rose-500/20" },
+  { id: "ready", label: "已确认", tone: "text-indigo-500", badge: "bg-indigo-500/10 text-indigo-500 border-indigo-500/20" },
+  { id: "done", label: "已完成", tone: "text-emerald-500", badge: "bg-emerald-500/10 text-emerald-500 border-emerald-500/20" },
 ];
+
+/** 兼容存量旧状态值：映射到新的三态枚举。 */
+function normalizeRequirementStatus(status: string): RequirementStatus {
+  if (status === "ready" || status === "done" || status === "draft") return status;
+  if (status === "planned" || status === "in_progress") return "ready";
+  if (status === "accepted" || status === "rejected") return "done";
+  return "draft";
+}
 
 export function RequirementsTab({
   detail,
@@ -108,7 +114,8 @@ export function RequirementsTab({
         if (!hitTitle && !hitNo && !hitDesc) return false;
       }
       if (priorityFilter !== "all" && req.priority !== priorityFilter) return false;
-      if (statusFilter !== "all" && req.status !== statusFilter) return false;
+      if (statusFilter !== "all" && normalizeRequirementStatus(req.status) !== statusFilter)
+        return false;
       return true;
     });
   }, [requirements, search, priorityFilter, statusFilter]);
@@ -139,7 +146,7 @@ export function RequirementsTab({
     setFormTitle(req.title);
     setFormDescription(req.description || "");
     setFormPriority((req.priority as RequirementPriority) || "p1");
-    setFormStatus((req.status as RequirementStatus) || "draft");
+    setFormStatus(normalizeRequirementStatus(req.status));
     setFormCriteria(req.acceptanceCriteria || "");
     setEditReq(req);
     setIsCreating(false);
@@ -221,10 +228,10 @@ export function RequirementsTab({
           },
         ],
       });
-      // 将需求状态由 draft 自动置为 in_progress（若合适）
-      if (decomposingReq.status === "draft" || decomposingReq.status === "planned") {
+      // 将需求状态由 draft 自动置为 ready（若合适）
+      if (decomposingReq.status === "draft") {
         await api.updateProjectRequirement(detail.project.id, decomposingReq.id, {
-          status: "in_progress",
+          status: "ready",
         });
       }
       setDecomposingReq(null);
@@ -333,7 +340,8 @@ export function RequirementsTab({
             const reqTasks = tasksByReqId.get(req.id) || [];
             const doneTasks = reqTasks.filter((t) => t.status === "done").length;
             const priorityMeta = PRIORITIES.find((p) => p.id === req.priority) || PRIORITIES[1];
-            const statusMeta = STATUSES.find((s) => s.id === req.status) || STATUSES[0];
+            const statusMeta =
+              STATUSES.find((s) => s.id === normalizeRequirementStatus(req.status)) || STATUSES[0];
 
             return (
               <div

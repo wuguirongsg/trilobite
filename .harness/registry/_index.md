@@ -14,6 +14,147 @@
 ---
 
 <!-- 新条目追加到这里（上方） -->
+[2026-09-28 16:09] DECISION 补充语音设置设计：建议独立“语音”页与 LLM 并列，共享豆包凭据、分输入/输出/解说；解说跟随运行的文本模型，全局配置与会话静音分开，明确待生效与独立测试状态；仅文档、未实现 → decisions/2026-09-28-voice-cloud-local.md
+
+[2026-09-28 15:46] DECISION 用户确认语音两阶段：豆包云端按钮输入/短解说 MVP → sherpa-onnx + SenseVoice/Kokoro 本地化；实施文档包含真实接入点、协议/凭据、取消去重与验收，唤醒/全双工后置；仅设计、未实现/未改 Sprint/features → decisions/2026-09-28-voice-cloud-local.md
+
+[2026-09-28 15:29] DECISION 本地语音补充（Proposed）：SenseVoice/Kokoro 的 sherpa-onnx 路线与 Apple Silicon 的 MLX-Audio + Qwen3-ASR/TTS 路线均可评估；区分本地音频推理与整体 Agent 离线，未实现/未做性能测试 → decisions/2026-09-28-voice-interface.md
+
+[2026-09-28 14:58] DECISION 语音方案评估（Proposed）：按钮/本地“小 T”唤醒 → ASR → 现有 Agent；真实事件驱动的简短口语解说 → 云端 TTS，GPT-Live 作为后续全双工前台候选；未实现、未改 Sprint/feature → decisions/2026-09-28-voice-interface.md
+
+[2026-09-28 14:30] DONE Sprint 收口：Reasoning/Thinking 流兼容性修复四项全部通过——GUI 实机冒烟确认 OpenCode deepseek-v4.1-flash + high 真实 reasoning 持续输出、无串流；功能账本 126/131 → sessions/2026-09-28-1426.md
+
+
+
+[2026-09-28 13:35] DONE Reasoning 修复 T1-T3 完成、T4 离线契约完成；948 项 sidecar 回归通过，真实 OpenCode high 冒烟待应用侧验证 → sessions/2026-09-28-1335.md
+
+[2026-09-28 13:05] VERIFY 定位 OpenCode DeepSeek thinking 丢失于通用 ChatOpenAI 响应适配层，并完成全量 SDK 迁移与 provider/protocol adapter 方案评估
+
+[2026-09-24 12:28] FIX 修复伙伴 A/B 项目下拉被会话绑定读取失败连带清空：项目目录与绑定改为独立加载，临时伙伴会话未落库时仍保留项目选项；新增回归测试，前端 219 测试、TypeScript 与生产构建通过
+
+[2026-09-24 11:51] FIX 修复伙伴 A/B 自循环项目作用域与会话身份串线：所选项目先持久绑定到父伙伴会话，外层活动槽/registry/A 执行统一锚定父会话；暂停保留 handle 可继续，终态后解锁重试。Sidecar 12、前端 218 测试、TypeScript 与生产构建通过
+
+[2026-09-23 14:40] DECISION 提出伙伴最小欲望自循环：单一认知张力作为持久状态，薄控制器复用现有 ReAct 与 ChatRunSupervisor，前端独立展示思考摘要、行动、结果和张力反馈；不用 SNN/委派/新表，待确认 conversation 独占取舍 → decisions/2026-09-23-companion-minimal-desire-loop.md
+
+[2026-09-23 14:13] DECISION 伙伴智能体回到普通对话基线并重新定位；旧 Companion、OrganismCore/SNN、Research 委派与 UI 路线统一归档，仅作历史参考 → decisions/2026-09-23-companion-design-reset.md
+
+[2026-09-22 17:48] FIX 伙伴独立窗口的 full-page 聊天根节点改为 flex 自适应，消除右侧半窗空白；前端类型与差异检查通过
+
+[2026-09-22 17:16] DONE 伙伴会话 Host namespace 隔离、独立聊天列表及共享 ReAct 工具运行链路 → sessions/2026-09-22-1716.md
+
+[2026-09-22 17:01] DONE 伙伴独立控制中心窗口：多入口、单实例聚焦、关闭隐藏与可信多入口 UI 加载 → sessions/2026-09-22-1701.md
+
+[2026-09-22 16:44] PLAN 伙伴范围重置为独立对话 MVP：真实 Tauri 窗口、companion namespace、独立列表与完整 ReAct；委派和自主执行后置 → ../../docs/design/2026-09-22-companion-chat-mvp-plan.md
+
+[2026-09-22 10:46] DONE Markdown 预览支持 Mermaid 围栏图表，复用主题、错误回退与放大查看 → sessions/2026-09-22-1046.md
+
+[2026-09-22 09:55] DONE Markdown 文件默认以预览打开，可随时切换至编辑 → sessions/2026-09-22-0955.md
+
+[2026-09-21 22:58] DONE 工作区 Markdown 安全预览：react-markdown GFM、编辑/预览切换、本地资源与链接受控解析 → sessions/2026-09-21-2258.md
+
+[2026-09-20 16:26] DECISION Companion 与 Research 复用同构 ReAct 内核和工具注册表，伙伴可自行执行或按提示策略委派，不做角色级工具 ACL；Agent 间自然语言往返、上下文、工具事件和结果形成用户可展开的只读 DelegationTrace，隐藏思维链与敏感监督信息除外 → decisions/2026-09-20-companion-tool-parity-visible-trace.md
+
+[2026-09-20 16:16] DECISION 伙伴与 Research Agent 不作为两个平级通用智能体自由互聊：用户侧保留 `main_agent` / `companion` 两套 Conversation，智能体间使用结构化 Delegation 协议；Companion 唯一拥有 Workstream，Research 唯一执行单次任务，并以阻塞路由、执行租约、stale 检测、禁止递归和暂停后接管避免重复执行与控制权冲突 → decisions/2026-09-20-companion-research-delegation-boundary.md
+
+[2026-09-20 16:08] DECISION 伙伴采用独立 Companion Orb / Quick Panel / Control Center 与 `companion` 对话 namespace；关闭主窗口继续由 Host/托盘管理常驻 Runtime，Workstream 为主、对话为协作入口、Research run 进入活动轨迹，概念图与完整交互规格已落地，待 PLAN → decisions/2026-09-20-companion-independent-ui.md
+
+[2026-09-19 22:42] DECISION 伙伴补充两项核心能动性：模糊 Direction 由 Orientation Loop 自主形成暂定目标树/horizon 并以低风险探索消解，不默认等待用户；Workstream 达成后强制 AchievementReview，冻结原成功标准并自主选择 successor/maintaining，避免完成即终止与无限移动目标线 → decisions/2026-09-19-companion-agent-executable-design.md
+
+[2026-09-19 22:20] DECISION 伙伴智能体统一为“管理控制面 + Research 执行面”：Concern/Workstream 持续状态驱动感知、委派、证据回流与自主再决策；discovery 从问题卡升级为推进卡，SNN 为可选选择器而非伙伴本身；形成详细切片、契约、权限和验收基线，待 PLAN → decisions/2026-09-19-companion-agent-executable-design.md
+
+[2026-09-18 17:31] FIX 未绑定会话遇到项目文件名/项目操作时，在模型调用前确定性查询安全项目摘要并显示选择卡；选前直接结束本轮，杜绝 `search_files` / `list_dir` 幻觉调用。Sidecar 34、前端 29 测试及 UI build 通过
+
+[2026-09-18 17:25] VERIFY 确认未绑定会话给出文件名时，模型仍受旧 full-tier 工作区提示词驱动调用已收起的 `search_files` / `list_dir`；这不是自动加载失败或用户误用，而是未绑定项目选择流程缺口，已入 backlog → ../product/backlog.md
+
+[2026-09-18 17:15] DONE 未绑定对话按 Host binding 收窄到无仓库/工作区上下文与无文件/Shell 工具；新增安全项目摘要目录、Agent 绑定建议 SSE 和用户确认卡，确认后下一轮才加载项目。Sidecar 33、前端 28 测试通过，UI build 与 Rust check 通过 → sessions/2026-09-18-1715.md
+
+[2026-09-17 23:18] FIX 新增自我迭代专用无监听启动模式：Vite `no-watch` mode 同时设置 `hmr=false` / `watch=null`，Tauri overlay 改用 `ui dev:no-watch`；普通开发模式保持 HMR。类型检查、配置解析与临时端口启动验证通过（`7b08f51`）
+
+[2026-09-17 23:15] VERIFY 核对 Vite 5.4.21 本地类型与官方配置：`server.hmr=false` 关闭 HMR，`server.watch=null` 关闭文件监听；建议通过独立 `vite --mode no-watch` + Tauri config overlay 提供自我迭代专用启动模式，避免影响日常开发热更新
+
+[2026-09-17 23:09] VERIFY 确认 `pnpm tauri dev --no-watch` 只禁用 Tauri/Rust 文件 watcher，不禁用 `beforeDevCommand` 启动的 Vite HMR；本仓仍运行 `pnpm --filter ui dev` 并监听 `ui/`，因此自我迭代修改前端仍会热更新。约束已记入 backlog → ../product/backlog.md
+
+[2026-09-17 22:24] VERIFY 确认自我迭代截图中的 `shell_exec ×3` 是 UI 三消费者重复追加、不是命令真实执行三次：运行账本对应命令仅一条 `tool_start`（seq=405），但 HMR 期间出现两次额外 `after_seq=0` 订阅；现有去重/幂等状态为 `chatRunClient` 模块局部，跨 HMR 实例失效，旧流也未 abort。已入 backlog，关联 `feat-opt-context-verify` → ../product/backlog.md
+
+[2026-09-17 14:49] PLAN A/B 过程指导层并入当前 Sprint：新增 3 项 `feat-process-*`（`feat-process-guidance-prompt` 七阶段步骤规则+当前阶段注入 / `feat-process-skill` **单一** `project-process` 手册技能 / `feat-process-guidance-verify` 行为验收）；纯提示词+技能、无 DB/Host 改动。核对确认 C 运行纪律与 D 完成门控及开发日志**已实现**（`feat-proc-*` 全通过），本次只补"何时新增需求/拆任务/写文档/写日志/请验收"的指导 → specs `docs/design/2026-09-17-process-guidance-and-discipline.md`
+
+[2026-09-17 14:40] DECISION 项目开发过程指导与纪律详细设计：四层 **A 过程指导提示词（软·可进化）/ B 阶段技能 SKILL.md（软）/ C 运行纪律（开工 brief 注入 + 终态自动 run_summary 兜底）/ D 完成与阶段门控（硬·不可进化）**；明确 harness `SESSION_START/END` 靠 Hook 拦 CLI agent、sidecar 非 CLI session 只能原生等价（brief 于 run 开始注入、收尾靠 run 终态纪律）；含七阶段步骤规则表、数据/API/工具/UI、三增量切片（增量1 纯提示词+技能、无 DB 变更）→ ../../docs/design/2026-09-17-process-guidance-and-discipline.md
+
+[2026-09-17 14:29] FIX 持久化对话级项目规则/仓库上下文 fingerprint 到现有 runs.db，sidecar 重启后不再把旧 conversation 当首次注入；SQLite 故障时内存降级，新增重启恢复测试，相关 17 项通过（`45167fa`）
+
+[2026-09-17 14:17] VERIFY 确认“项目规则/仓库上下文按会话只注入一次”仅在单次 sidecar 进程内成立：缓存是进程内 `_STATE`，重启后同一 conversation 会再次广播两类上下文事件；运行账本与重启日志时间线吻合，现有测试未覆盖重启恢复。已入 backlog，关联 `feat-opt-context-verify` → ../product/backlog.md
+
+[2026-09-17 13:58] FIX 自我进化状态改为运行时确定性生命周期：自身源码 workspace 强制预载安全技能；源码写入/验证/晋升分别广播 modifying/validating/promoting，完成或失败收口；DNA 动画不再依赖模型是否主动加载技能。sidecar 14 tests、前端 175 tests、tsc 通过 → sessions/2026-09-17-1358.md
+
+[2026-09-17 13:33] DONE 自我迭代顶部 DNA 双螺旋动效：仅活动 run 加载 `self-evolution` 技能时显示，结束自动消失；支持减少动态效果。前端 174 tests passed、生产构建通过 → sessions/2026-09-17-1333.md
+
+[2026-09-17 13:07] DECISION 未绑定对话采用“项目可发现、内容不可见、写入前确认绑定”：新增按需项目摘要工具与结构化绑定建议；不预注入全部项目，不自动绑定，不把当前 vault 当默认项目 → decisions/2026-09-17-unbound-project-discovery-and-binding.md
+
+[2026-09-17 12:52] VERIFY 确认未附加项目的 Agent 对话仍隐式继承当前 vault：`project_id=null` 只关闭项目敏捷上下文/工具，`run_chat` 仍无条件注入 AGENTS/CLAUDE 与 Git 仓库快照，且 workspace 文件工具保持 always-on；这是作用域隔离缺陷而非单纯文案问题，已入 backlog 待评估 → ../product/backlog.md
+
+[2026-09-16 21:20] PLAN/BUILD 用户确认实现对话上下文用量计 MVP：追加 `feat-chat-context-usage-meter` 至当前 Sprint；范围=窗口配置、sidecar usage 事件、输入区电池条/持久化，token 预算压缩保护（Slice D）后置 → ../../docs/design/2026-09-16-chat-context-usage-meter.md
+
+[2026-09-16 21:11] DECISION 对话上下文用量计采用 sidecar 混合计量：Provider usage 精确值优先、完整 prompt/tool schema 估算兜底；窗口按本地有效值/Profile/Provider/内置表解析；输入区右下显示电池条，累计仅进悬浮详情；分窗口配置、计量事件、UI、token 压缩保护四切片，已设计未排期 → ../../docs/design/2026-09-16-chat-context-usage-meter.md
+
+[2026-09-16 17:54] FIX 标题栏/状态栏假指标改为真实遥测：延迟=sidecar `/health` 往返；CPU=sidecar 进程占用；内存=Host+Sidecar RSS；错误数=近期 error 日志条数；编码=当前文件探测否则 UTF-8。Rust 5+1 passed，前端 172 passed、tsc 通过
+
+
+[2026-09-16 17:45] FIX 精简标题栏/状态栏：去掉假的延迟、sidecar 占用、内存、编码与 EVO_CORE 文案；模型名、分支、对话运行态、自主状态改为图标 + 短标签。前端 171 passed、tsc 通过 → 无独立 session 文档
+
+
+[2026-09-16 16:55] VERIFY 记录待修 Bug：连接中断（HMR 重载/网络/切页）时前端 `consumeRunStream` 未收到终止事件也 finalize + clearPendingRun，误置 IDLE 并清掉待重连记录；sidecar 侧 run 仍在跑 → 再发送被 `conversation_busy` 拒绝（实测 HMR 重载，对照 `runs.db` run 仍流式产出）。修复方向：仅终止事件/用户停止才 finalize，断连保留 pending 并对齐 `/chat/runs`；busy 改瞬时提示不落历史。已入 backlog 待评估，关联 `feat-opt-context-verify` → ../product/backlog.md
+
+[2026-09-16 16:50] DONE 开发日志运行摘要降噪（`feat-opt-devlog-run-summary-noise`）：①兜底 run_summary 仅异常运行写入（失败/有 error 事件），正常 completed 不访问 host；②开发日志默认视图「主要记录」排除 run_summary，all 保持字面全部；Rust load_dev_log 加 exclude_kind 并三处入口透传。验证：Rust 97 passed、sidecar 22 passed、前端 169 passed、tsc 通过、vite build EXIT 0 → sessions/2026-09-16-1650.md
+
+[2026-09-16 16:35] FIX 优化对话流式渲染：连续 token/thought 以 50ms 窗口合并，工具/授权/终止边界立即 flush；memo 隔离历史消息，Markdown 消除同内容二次解析；200 chunk 回归仅 ≤3 次助手消息更新，UI 166 passed、生产构建通过（`984bc33`）
+
+[2026-09-16 16:29] VERIFY 定位对话输出整页卡顿：最新运行 803 个 thought 小块平均 14.2ms 到达，前端逐事件 setMessages 导致 AgentPanel/全部消息重渲染 + 自动滚动布局；token 路径还会反复全量 Markdown/高亮。根因是缺少客户端帧级批处理与渲染隔离，非 sidecar 慢或重连重复消费；待修项已入 backlog
+
+[2026-09-16 15:45] DONE 开发日志 UI + 增量 1 收口：新增项目页 DevLogTab（类型/关键词筛选 + keyset 翻页 + 引用跳转）；任务卡 open/submitted/verified 徽标与「未覆盖验收项」对照；补 16 项前端单测（162 passed）、tsc 与生产构建通过、Rust 96 passed、sidecar 20 passed；八项 feat-proc-* 全部 passes=true → sessions/2026-09-16-1545.md
+
+[2026-09-16 15:40] DONE 完成优先优化三项：①运行抖动/重复渲染（客户端 seq 去重 + 重连重置 + activeRuns/幂等锁；chatRunClient 9 通过）；②跨回合工具历史进上下文（有界 tool_trace 回传 + 运行时回放文本块，UI/sidecar 测试通过）；③规则/仓库按会话只全量注入一次（session_cache + stub，事件仅在首轮/变化广播，6 测试通过）。三项 passes=true；收口 `feat-opt-context-verify` 待真实应用冒烟。UI 149 passed/2 failed（既有 locale）、sidecar 684 passed/7 failed（既有 z3+user_memory） → sessions/2026-09-16-1540.md
+
+[2026-09-16 14:49] PLAN 把「优先优化」三项插入当前 Sprint（`feat-opt-*`，优先级高于剩余 `feat-proc-*`）：①`feat-opt-chat-run-no-duplication` 修复运行抖动/重复渲染（先做）；②`feat-opt-tool-history-context`；③`feat-opt-session-context-once`；④`feat-opt-context-verify` 收口。更新 `features.json`（+4 项）与 `current-sprint.md`（阶段/完成标准/优先顺序），backlog 待评估条目标注已排期 → spec `current-sprint.md`
+
+[2026-09-16 14:49] VERIFY 定位"运行输出抖动/重复"根因在 UI 侧而非模型/侧车：抽查事件账本 `<数据根>/trilobite-chat/runs.db` 的 token/thought 事件干净无重复，而截图中乱码（NoNoNo/comLogTab…）不存在于账本；触发链=AgentPanel 挂载 `restoreChatRuns` 在 Vite HMR/重挂时再次执行 + `reconnectChatRun` 以 `after_seq=0` 重放且不清空消息 + `consumeRunStream` 不按 seq 去重 + 旧 consume 未 abort（activeRuns 被覆盖）→ 双消费者并发/重放。据此在 backlog 插入「优先优化（Next）」P0 清单（抖动修复 / 跨回合工具历史 / 规则按会话注入） → ../product/backlog.md
+
+[2026-09-16 14:49] DECISION 重定定位：长程智能体跨回合必须携带工具调用轨迹与结果，取代 2026-09-10「不回传 toolCalls/blocks」旧决策（InkNote 轻量问答遗留）；诊断确认同回合内正常、跨回合被前端 toSidecarChatHistory 剥离导致重复读取（如 .harness）与证据链断裂；设计要求有界化（近 N 回合原文 + 更早摘要）、压缩器感知 tool 消息、配对完整、大产物落 artifact；Proposed，实现未排期 → decisions/2026-09-16-tool-history-in-context.md
+
+[2026-09-16 14:30] DONE 完成合约字段 + 运行时验证门控：修复 evidence_refs 类型不一致（Vec<String> vs EvidenceRef 对象导致读取恒空）；接线 verifier 侧路径（ACTOR_VERIFIER 此前定义未用、verified 不可达）；门控拒绝写 rejected 开发日志；新增 6 项 Rust 单测（96 passed），条目5/6 passes=true → sessions/2026-09-16-1430.md
+
+[2026-09-16 12:40] FIX 支持未绑定项目对话原地绑定项目且不跳转；已绑定项目对话锁定选择器（只读禁用+Lock图标），禁止改绑与解绑；前端 147 项测试与生产构建通过
+
+[2026-09-16 12:24] FIX 修复左侧会话历史在切换对话时顺序跳变：preferProjectId 仅在项目页导航（navigationProjectId）时生效，日常切换会话保持稳定的更新时间倒序；补充单元测试，前端 143 项测试与生产构建通过
+
+[2026-09-15 23:40] PLAN 新建 Sprint「项目开发过程模型 · 增量 1（开发日志 + 完成合约门控）」：8 项 `feat-proc-*`（开发日志 store/api/tools → 运行纪律 brief+兜底 run_summary → 完成合约字段 → 运行时门控 → 开发日志 UI → 收口），分支 `feat/proc-model`，默认阶段 BUILD；门控 v1 仅做 programmatic 机械档 + 执行者不可自评（语义档推增量 2）；任务↔需求沿用 `task_links` 分离表不加 `tasks.req_id` 列；UI 纳入本增量。Phase 4 两项外部环境依赖本阶段不处理 → specs `docs/design/2026-09-15-project-process-implementation.md`
+
+[2026-09-15 22:56] DONE 软件工程运行时（KISS）Sprint 收口：9 项 `feat-code-*` 全部通过（文档真相源、AGENTS/CLAUDE 分层发现注入、repo 只读探测、content_hash+expected_hash、search ignore+regex、shell_exec 进程组硬化、验证提示词、bootstrap 验收）；UI/侧车测试与断链检查通过，全量 7 项失败均为既有环境问题（缺 z3、user_memory 全局泄漏）；下一阶段=项目开发过程模型 → sessions/2026-09-15-2256.md
+
+[2026-09-15 22:45] FIX 将左边栏各区域（顶部导航、分栏标题、会话历史、文件树、底部状态栏与工作区切换器）字体字号调大一档（text-xs→text-sm，辅助文字相应调大），并按比例协调图标尺寸，前端 141 项测试与生产构建通过
+
+[2026-09-15 19:40] PLAN 新建 Sprint「软件工程运行时（Software Engineering Runtime · KISS）」：9 项 `feat-code-*`（文档真相→AGENTS/CLAUDE 发现→git/manifest 探测→content_hash→expected_hash→search 升级→shell_exec 进程组→验证提示词→收口），分支 `feat/se-runtime`，默认阶段 BUILD；`shell_exec` 输出流式明确不进本增量；下一阶段=项目开发过程模型（harness-kit 思想，增量1=开发日志+完成合约门控）→ specs `docs/design/2026-09-15-software-engineering-agent-runtime-kiss.md`
+
+[2026-09-15 19:10] DECISION 过程实现设计裁决：产物落点=扩展现有 `materials`（"参考材料"栏，加 origin/phase/kind/status/content_hash，正文入工作区、DB 只索引）；`run_summary`=运行时自动兜底 + Agent 可补充；`phase`=需求级（`requirements.phase` 为 owner，任务经 req_id 关联，项目为派生视图）；Profile=开放可配置（非枚举、不授权限）。仅 Profile 字段结构留待增量3细化 → ../../docs/design/2026-09-15-project-process-implementation.md
+
+[2026-09-15 18:40] DECISION 项目开发过程实现设计（七阶段·领域通用）：discover=需求/分析（读写 requirements）、design=设计（缺文档落点）、plan=拆任务、build=执行、verify=用证据确认验收（≠仅单测）、release=集成打包、retro=回顾；阶段**可选/可迭代**；落点=扩展 `materials` 承载各阶段产物（正文入工作区、DB 只索引）+ 新 `project_dev_log` + 完成合约（evidence_kind/completion 只前进、执行者不可置 verified）；指导技能可进化 + 运行时门控不可进化；首批 Profile 软件/数据/金融/写作；增量1=开发日志+完成门控 → ../../docs/design/2026-09-15-project-process-implementation.md
+
+[2026-09-15 18:05] DECISION 过程模型补充裁决：生命周期沿用七段 discover→retro；独立验证者定为**分层**（程序化→运行时机械门控 / 语义→独立验证运行须证伪 / 高风险→人工验收，执行者永不置完成标记）；留痕**新建独立"开发日志"**（不扩展 change_proposals）。仅剩 §8 五条增量方向优先级待定 → ../../docs/design/2026-09-15-project-development-process-model.md
+
+[2026-09-15 17:45] DECISION 项目开发过程模型（借鉴 harness-kit 思想，非搬运）：用户澄清只借流程管理方法与思想，不引入 `.harness/` 产物。定义五层关注点（方向/规划/执行/证据完成/留痕学习）+ 项目级生命周期阶段 + 完成合约（证据门控、不可自评、完成标记只前进）+ 决策/约束注册表 + 需求池方向分区；6 条不变量 I1–I6；废止上一版"权威源分层/投影"（前提消失）。本文件仅过程模型不含实现 → ../../docs/design/2026-09-15-project-development-process-model.md；上一版 `harness-kit-product-integration-kiss.md` 标为 Superseded
+
+[2026-09-15 17:10] DECISION harness-kit 产品侧整合 KISS 版设计：确认本仓 `.harness/` 已与 harness-kit-v2 逐字节一致，仅做产品侧——内置钉扎 pack + `harness.*` 工具 + 非破坏 ensure（复用现有授权/提案队列）+ 产品 DB↔.harness 单向投影；完成状态按执行者分层（trilobite 模式产品 DB 权威、external 模式 .harness 权威），禁止双向同步；明确不照搬 tuicode 的 supervisor/autopilot 机器 → ../../docs/design/2026-09-15-harness-kit-product-integration-kiss.md
+
+[2026-09-15 16:30] DECISION 软件工程智能体运行时 KISS 版设计：四处小改动（项目规则发现/注入、read_file content_hash + edit_file expected_hash、search_files ignore+regex、shell_exec 进程组终止）+ 一条验证提示词规则；零新增表/模块/Rust 端点，复用 chat_runs 事件账本；git 状态与建议命令探测随只读 Bootstrap 交付；OS 沙箱与命令流式输出明确排除并附触发条件；原 6 项待确认给出建议 → ../../docs/design/2026-09-15-software-engineering-agent-runtime-kiss.md
+
+[2026-09-15 15:49] DECISION 软件工程智能体运行时 KISS 评审：原设计把最终形态当第一版，收窄为单增量（指令发现 + hash 乐观并发写 + search 升级 + 命令边界）；否决 §12 独立 coding.db（复用 chat_runs 账本）与 §10 typed argv（保留 shell 语法、边界放 OS 层）；代码图谱/评测平台降未排期，6 项待确认 → decisions/2026-09-15-se-runtime-kiss-review.md
+
+[2026-09-15 15:22] DECISION 软件工程智能体采用旁路 SoftwareEngineeringRuntime：项目规则/RepoSnapshot 启动上下文、Host 受监督 patch/command/Git、编码状态机与固定评测分阶段落地；Proposed，未切 Sprint → ../../docs/design/2026-09-15-software-engineering-agent-runtime.md
+
+[2026-09-15 13:37] FIX 修复历史对话 projectId 泄露并恢复工作区元数据；补齐 DeepSeek Flash 与 OpenCode DeepSeek Flash 的思考深度选择及请求映射，前端 141 项、sidecar 37 项测试与生产构建通过
+
+[2026-09-15 13:19] VERIFY 确认 Agent 输入框上方 16 位字符串是历史对话项目作用域恢复时泄露的 projectId；标题 fallback 错误且 workspace 元数据未恢复，已登记 backlog，未改运行代码
+
+[2026-09-15 12:35] FIX UI 日志接管三个缺陷：`installUiLogging` 补回转发到 original console（此前 devtools 输出被吞）、`defaultSink` 首次失败经原 console 告警一次（此前静默）、安装时写 `ui.boot` 记录让 `logs/ui/` 每次启动即验证；补 3 项测试
 
 [2026-09-15 13:07] FIX 开发期 Vite/Tauri 端口统一从 1420 改为 31420，避开 Windows TCP 保留范围；实际 Vite 监听 `http://localhost:31420/` 验证通过
 
@@ -222,3 +363,6 @@
 [2026-09-05 22:28] FIX 修复项目级 Codex/HarnessKit 接线：标准配置文件名、Hook schema、脚本路径、环境注入及 AGENTS 兜底协议
 
 [初始化日期] DECISION 项目 harness 初始化，建立 Session 协议框架 → decisions/init.md
+[2026-09-16 21:45] DONE 对话上下文用量计 MVP → sessions/2026-09-16-2145.md
+[2026-09-16 22:00] DONE Qwen 上下文窗口自动解析 → sessions/2026-09-16-2200.md
+[2026-09-16 22:08] FIX 上下文用量条以电池图标替换 CTX 文本

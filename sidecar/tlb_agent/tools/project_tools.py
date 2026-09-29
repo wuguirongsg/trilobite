@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import json
 import logging
-import uuid
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -232,12 +231,29 @@ class _WhiteboardArgs(BaseModel):
     whiteboard_id: str = Field(description="Whiteboard id from project map")
 
 
+class _ProjectDiscoveryArgs(BaseModel):
+    query: str = Field(
+        default="",
+        description="Optional title, goal, kind, status, or stage keywords to narrow the project directory",
+    )
+    limit: int = Field(default=12, ge=1, le=50, description="Maximum number of project summaries")
+
+
+class _ProjectBindingSuggestionArgs(BaseModel):
+    project_id: str = Field(description="Exact project id returned by list_projects")
+    reason: str = Field(
+        description="Brief explanation of why this conversation should bind to this project before writing or development work",
+        min_length=1,
+        max_length=300,
+    )
+
+
 class _RequirementSpec(BaseModel):
     title: str = Field(description="Title of the requirement")
     req_no: str | None = Field(default=None, description="Optional custom REQ number, e.g. REQ-1")
     description: str = Field(default="", description="User story / detailed requirement description")
     priority: str = Field(default="p1", description="p0 (urgent) | p1 (important) | p2 (normal) | p3 (low)")
-    status: str = Field(default="draft", description="draft | analyzing | ready | in_progress | reviewing | done | rejected")
+    status: str = Field(default="draft", description="draft | ready | done（草稿 / 已确认 / 已完成）")
     acceptance_criteria: str | None = Field(default="", description="Acceptance criteria checklist")
     parent_id: str | None = Field(default=None, description="Parent requirement ID if sub-requirement")
     temp_id: str | None = Field(default=None, description="Local ID for batch hierarchy")
@@ -246,14 +262,14 @@ class _RequirementSpec(BaseModel):
 
 class _AddRequirementsArgs(BaseModel):
     requirements: list[_RequirementSpec] = Field(
-        description="Agile requirements to create immediately (max 30). For modifying existing requirements use propose_project_changes.",
+        description="Agile requirements to create immediately (max 30). For modifying existing requirements use update_project_requirement.",
     )
 
 
 class _TaskSpec(BaseModel):
     title: str = Field(description="Task title")
     description: str = Field(default="", description="Task description and execution details")
-    status: str = Field(default="todo", description="backlog | todo | in_progress | review | done")
+    status: str = Field(default="todo", description="todo | in_progress | done（待排期 / 进行中 / 已完成）")
     priority: int = Field(default=1, description="1 (lowest) to 5 (highest)")
     due_at: str | None = Field(default=None, description="ISO date string for due date")
     checklist: list[str] | None = Field(default=None, description="Checklist item strings")
@@ -288,32 +304,26 @@ class _UpdateProjectOverviewArgs(BaseModel):
     )
 
 
-class _ChangeOp(BaseModel):
-    kind: str = Field(
-        description=(
-            "Allowlist: requirement.update_title | requirement.update_description | "
-            "requirement.update_criteria | requirement.update_priority | requirement.update_status | "
-            "task.create | task.update_description | task.update_checklist | task.update_status. "
-            "To add new requirements use add_project_requirements; to create tasks use create_project_tasks."
-        )
-    )
-    target_id: str | None = None
-    base_revision: str | None = Field(
+class _UpdateRequirementArgs(BaseModel):
+    requirement_id: str = Field(description="要更新的需求 ID（来自 get_project_map / search_project_items）")
+    title: str | None = Field(default=None, description="新标题；留空表示不改")
+    description: str | None = Field(default=None, description="新描述；留空表示不改")
+    status: str | None = Field(default=None, description="draft | ready | done（草稿 / 已确认 / 已完成）")
+    priority: str | None = Field(default=None, description="p0 (urgent) | p1 (important) | p2 (normal) | p3 (low)")
+    acceptance_criteria: str | None = Field(default=None, description="新验收标准；留空表示不改")
+    req_no: str | None = Field(default=None, description="自定义需求编号，如 REQ-1")
+
+
+class _UpdateTaskArgs(BaseModel):
+    task_id: str = Field(description="要更新的任务 ID（来自 get_project_map / search_project_items）")
+    title: str | None = Field(default=None, description="新标题；留空表示不改")
+    description: str | None = Field(default=None, description="新描述；留空表示不改")
+    status: str | None = Field(default=None, description="todo | in_progress | done（待排期 / 进行中 / 已完成）")
+    priority: int | None = Field(default=None, description="1 (lowest) to 5 (highest)")
+    checklist: list[dict[str, Any]] | None = Field(
         default=None,
-        description="Target entity updatedAt from map/read; required for safe updates",
+        description="新 Checklist（对象数组，含 id/text/done）；留空表示不改",
     )
-    patch: dict[str, Any] = Field(default_factory=dict)
-
-
-class _ProposeArgs(BaseModel):
-    operations: list[_ChangeOp]
-    reason: str
-    evidence_refs: list[str] | None = None
-    idempotency_key: str | None = None
-
-
-class _StatusArgs(BaseModel):
-    proposal_ids: list[str] | None = None
 
 
 class _TaskStatusArgs(BaseModel):
@@ -325,6 +335,28 @@ class _TaskStatusArgs(BaseModel):
         )
     )
     reason: str = ""
+
+
+class _DevLogSearchArgs(BaseModel):
+    kind: str | None = Field(
+        default=None,
+        description="Filter by log type: decision | constraint | run_summary | rejected | milestone",
+    )
+    query: str | None = Field(default=None, description="Keyword filter on summary/detail")
+    limit: int | None = Field(default=20, description="Max entries (1-50)")
+    before: str | None = Field(
+        default=None,
+        description="Keyset pagination: return entries strictly older than this created_at",
+    )
+
+
+class _DevLogAppendArgs(BaseModel):
+    kind: str = Field(
+        description="Log type: decision | constraint | run_summary | rejected | milestone"
+    )
+    summary: str = Field(description="One-line summary of the entry")
+    detail: str = Field(default="", description="Optional longer detail")
+    refs: list[str] = Field(default_factory=list, description="Related ids/paths/urls")
 
 
 def _flatten_chapters(nodes: list[dict[str, Any]], out: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
@@ -490,6 +522,53 @@ def build_project_tools(
         )
         return json.dumps(result, ensure_ascii=False)
 
+    def _search_dev_log(
+        kind: str | None = None,
+        query: str | None = None,
+        limit: int | None = 20,
+        before: str | None = None,
+    ) -> str:
+        try:
+            rows = host_client.list_dev_log(
+                project_id,
+                session_id,
+                kind=kind,
+                query=query,
+                limit=max(1, min(int(limit or 20), 50)),
+                before=before,
+            )
+            return json.dumps(
+                {"entries": rows, "untrusted_project_data": True},
+                ensure_ascii=False,
+            )
+        except Exception as e:
+            return json.dumps(
+                {"error": str(e), "code": "dev_log_unavailable", "untrusted_project_data": True},
+                ensure_ascii=False,
+            )
+
+    def _append_dev_log(
+        kind: str,
+        summary: str,
+        detail: str = "",
+        refs: list[str] | None = None,
+    ) -> str:
+        try:
+            entry = host_client.append_dev_log(
+                project_id,
+                session_id,
+                kind=kind,
+                summary=summary,
+                detail=detail,
+                refs=refs or [],
+            )
+            return json.dumps(entry, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps(
+                {"error": str(e), "code": "dev_log_write_failed", "status": "error"},
+                ensure_ascii=False,
+            )
+
     def _read_project_items(refs: list[Any], range: str | None = None) -> str:  # noqa: A002
         if not model_capabilities.allow_read:
             return json.dumps(
@@ -593,7 +672,7 @@ def build_project_tools(
                 "【代码工程项目】\n"
                 "1. 建议使用 search_files 或 read_file 检查构建配置（Cargo.toml, package.json 等）与核心模块源码；\n"
                 "2. 结合需求，使用 edit_file 或 write_file 编写/修改代码并注意代码质量与测试；\n"
-                "3. 使用 create_project_tasks 记录拆解的任务，修改完成后使用 update_assigned_task_status 标记 review 供用户验收。"
+                "3. 使用 create_project_tasks 记录拆解的任务（系统会自动为本对话建立委派授权，无需手动委派）；修改完成后使用 update_assigned_task_status 标记 done 收尾，并提供通过性证据。"
             )
         elif workspace_type == "writing":
             action_guidance = (
@@ -651,6 +730,15 @@ def build_project_tools(
             args_schema=_MapArgs,
         ),
         StructuredTool.from_function(
+            name="search_dev_log",
+            description=(
+                "检索绑定项目的开发日志（append-only）：类型决策/约束/运行摘要/被拒方案/里程碑，"
+                "可按 type/关键词过滤、keyset 分页。用于按需回读历史决策与约束，避免重复讨论。"
+            ),
+            func=_search_dev_log,
+            args_schema=_DevLogSearchArgs,
+        ),
+        StructuredTool.from_function(
             name="search_project_items",
             description=(
                 "在绑定项目内按标题/编号/标签/状态搜索需求、任务、材料或白板。"
@@ -701,7 +789,7 @@ def build_project_tools(
                     reason=reason,
                 )
                 data["message"] = (
-                    "任务状态已按委派授权更新。智能体执行完毕后请标 review 供用户验收，不要标 done。"
+                    "任务状态已按委派授权更新。智能体执行完毕后可标 done 收尾，但须提供通过性证据。"
                 )
                 return json.dumps(data, ensure_ascii=False)
             except Exception as e:
@@ -710,15 +798,37 @@ def build_project_tools(
                     ensure_ascii=False,
                 )
 
+        def _append_dev_log_tool(
+            kind: str,
+            summary: str,
+            detail: str = "",
+            refs: list[str] | None = None,
+        ) -> str:
+            return _append_dev_log(kind, summary, detail, refs)
+
         tools.append(
             StructuredTool.from_function(
                 name="update_assigned_task_status",
                 description=(
                     "更新当前对话已获委派授权的任务状态。"
-                    "无 DelegationGrant 会被拒绝；不能修改描述/优先级，也不能标记 done。"
+                    "无 DelegationGrant 会被拒绝；不能修改描述/优先级。"
+                    "可标记 done 收尾，但须提供通过性证据。"
                 ),
                 func=_update_assigned_task_status,
                 args_schema=_TaskStatusArgs,
+            )
+        )
+        tools.append(
+            StructuredTool.from_function(
+                name="append_dev_log",
+                description=(
+                    "向绑定项目的开发日志追加一条记录（append-only）。"
+                    "类型：decision（决策）/constraint（约束）/run_summary（运行摘要）"
+                    "/rejected（被拒方案）/milestone（里程碑）。"
+                    "用于沉淀关键决策与约束，避免重复讨论；可按需用 search_dev_log 回读。"
+                ),
+                func=_append_dev_log_tool,
+                args_schema=_DevLogAppendArgs,
             )
         )
 
@@ -858,45 +968,28 @@ def build_project_tools(
                     ensure_ascii=False,
                 )
 
-        def _propose_project_changes(
-            operations: list[Any],
-            reason: str,
-            evidence_refs: list[str] | None = None,
-            idempotency_key: str | None = None,
+        def _update_project_requirement(
+            requirement_id: str,
+            title: str | None = None,
+            description: str | None = None,
+            status: str | None = None,
+            priority: str | None = None,
+            acceptance_criteria: str | None = None,
+            req_no: str | None = None,
         ) -> str:
-            key = (idempotency_key or "").strip() or str(uuid.uuid4())
-            ops_payload: list[dict[str, Any]] = []
-            for op in operations or []:
-                if isinstance(op, dict):
-                    ops_payload.append(
-                        {
-                            "kind": op.get("kind"),
-                            "targetId": op.get("target_id") or op.get("targetId"),
-                            "baseRevision": op.get("base_revision") or op.get("baseRevision"),
-                            "patch": op.get("patch") or {},
-                        }
-                    )
-                else:
-                    ops_payload.append(
-                        {
-                            "kind": getattr(op, "kind", None),
-                            "targetId": getattr(op, "target_id", None),
-                            "baseRevision": getattr(op, "base_revision", None),
-                            "patch": getattr(op, "patch", {}) or {},
-                        }
-                    )
             try:
-                data = host_client.create_change_proposal(
+                data = host_client.update_project_requirement(
                     project_id,
                     session_id,
-                    operations=ops_payload,
-                    reason=reason,
-                    idempotency_key=key,
-                    evidence_refs=evidence_refs,
+                    requirement_id=requirement_id,
+                    title=title,
+                    description=description,
+                    status=status,
+                    priority=priority,
+                    acceptance_criteria=acceptance_criteria,
+                    req_no=req_no,
                 )
-                data["message"] = (
-                    "已提交修改建议（pending），尚未应用到项目；请用 get_project_change_status 查询，勿声称已修改。"
-                )
+                data["message"] = "需求已更新并落库。"
                 return json.dumps(data, ensure_ascii=False)
             except Exception as e:
                 return json.dumps(
@@ -904,22 +997,30 @@ def build_project_tools(
                     ensure_ascii=False,
                 )
 
-        def _get_project_change_status(proposal_ids: list[str] | None = None) -> str:
+        def _update_project_task(
+            task_id: str,
+            title: str | None = None,
+            description: str | None = None,
+            status: str | None = None,
+            priority: int | None = None,
+            checklist: list[Any] | None = None,
+        ) -> str:
             try:
-                rows = host_client.get_change_proposal_status(
-                    project_id, session_id, proposal_ids
+                data = host_client.update_project_task(
+                    project_id,
+                    session_id,
+                    task_id=task_id,
+                    title=title,
+                    description=description,
+                    status=status,
+                    priority=priority,
+                    checklist=checklist,
                 )
-                return json.dumps(
-                    {
-                        "proposals": rows,
-                        "count": len(rows),
-                        "untrusted_project_data": True,
-                    },
-                    ensure_ascii=False,
-                )
+                data["message"] = "任务已更新并落库。"
+                return json.dumps(data, ensure_ascii=False)
             except Exception as e:
                 return json.dumps(
-                    {"error": str(e), "code": "read_failed"},
+                    {"error": str(e), "code": "write_failed", "status": "error"},
                     ensure_ascii=False,
                 )
 
@@ -953,24 +1054,110 @@ def build_project_tools(
                     args_schema=_CreateTasksArgs,
                 ),
                 StructuredTool.from_function(
-                    name="propose_project_changes",
+                    name="update_project_requirement",
                     description=(
-                        "提交项目变更提案（需求更新 requirement.update_*、任务更新 task.update_*）。"
-                        "不会立即落库，需用户审核批准。直接新增需求请用 add_project_requirements，新建任务用 create_project_tasks。"
+                        "直接更新当前项目中已有的敏捷需求（立即落库，无需人工批准）。"
+                        "可改标题、描述、状态（draft/ready/done）、优先级（p0~p3）、验收标准。"
+                        "项目空间已由智能体主导管理，用户只查看，状态与内容由你直接维护。"
                     ),
-                    func=_propose_project_changes,
-                    args_schema=_ProposeArgs,
+                    func=_update_project_requirement,
+                    args_schema=_UpdateRequirementArgs,
                 ),
                 StructuredTool.from_function(
-                    name="get_project_change_status",
-                    description="查询 ProjectChangeProposal 状态（pending/approved/rejected/stale）。",
-                    func=_get_project_change_status,
-                    args_schema=_StatusArgs,
+                    name="update_project_task",
+                    description=(
+                        "直接更新当前项目中已有的任务（立即落库，无需人工批准）。"
+                        "可改标题、描述、状态（todo/in_progress/done）、优先级、Checklist。"
+                        "项目空间已由智能体主导管理，用户只查看，状态与内容由你直接维护。"
+                    ),
+                    func=_update_project_task,
+                    args_schema=_UpdateTaskArgs,
                 ),
             ]
         )
 
     return tools
+
+
+_UNBOUND_WORKSPACE_TOOL_NAMES = frozenset({
+    "list_dir",
+    "read_file",
+    "search_files",
+    "write_file",
+    "edit_file",
+    "search_workspace_semantic",
+    "filesystem_list",
+    "filesystem_read",
+    "filesystem_write",
+    "open_workspace_file",
+    "shell_exec",
+    "shell_exec_global",
+})
+
+
+def build_unbound_project_discovery_tools() -> list:
+    """创建全局对话的项目目录/绑定建议工具。
+
+    此处故意只提供摘要发现与 UI 确认请求：工具不能绑定会话，也不能读取任一
+    项目的文件、正文或路径。绑定仍只能由前端在用户确认后调用 Rust 命令完成。
+    """
+
+    def _list_projects(query: str = "", limit: int = 12) -> str:
+        try:
+            data = host_client.list_project_discoveries(query=query, limit=limit)
+            data["untrusted_project_data"] = True
+            return json.dumps(data, ensure_ascii=False)
+        except Exception as exc:
+            return json.dumps(
+                {"error": str(exc), "code": "project_discovery_failed"},
+                ensure_ascii=False,
+            )
+
+    def _suggest_project_binding(project_id: str, reason: str) -> str:
+        try:
+            data = host_client.list_project_discoveries(project_id=project_id, limit=1)
+            projects = data.get("projects") if isinstance(data, dict) else None
+            project = projects[0] if isinstance(projects, list) and projects else None
+            if not isinstance(project, dict) or str(project.get("id") or "") != project_id:
+                return json.dumps(
+                    {"error": "项目不存在或当前不可用", "code": "project_not_found"},
+                    ensure_ascii=False,
+                )
+            return json.dumps(
+                {
+                    "project": project,
+                    "reason": reason.strip(),
+                    "requires_user_confirmation": True,
+                    "untrusted_project_data": True,
+                },
+                ensure_ascii=False,
+            )
+        except Exception as exc:
+            return json.dumps(
+                {"error": str(exc), "code": "project_discovery_failed"},
+                ensure_ascii=False,
+            )
+
+    return [
+        StructuredTool.from_function(
+            name="list_projects",
+            description=(
+                "列出可绑定项目的轻量摘要（名称、目标、阶段、状态和计数）；"
+                "不返回路径、文件或项目正文。未绑定对话需要识别用户所说项目时使用。"
+            ),
+            func=_list_projects,
+            args_schema=_ProjectDiscoveryArgs,
+        ),
+        StructuredTool.from_function(
+            name="suggest_project_binding",
+            description=(
+                "为精确 project_id 发送『建议绑定项目』确认卡。不会绑定、不会写入；"
+                "仅当用户明确要求修改、开发或其他项目写入工作，且候选唯一时调用。"
+            ),
+            func=_suggest_project_binding,
+            args_schema=_ProjectBindingSuggestionArgs,
+        ),
+    ]
 
 
 def append_project_tools(
@@ -985,6 +1172,15 @@ def append_project_tools(
         scope = resolve_scope_for_plan(plan)
     else:
         scope = resolve_scope_for_session(session_id)
+    # 无论前端请求里携带什么 project_id，Host 返回的 binding 才是工作区权限的
+    # 唯一权威。未绑定时安全收窄原有 always-on 工作区工具，并仅补上目录发现能力。
+    if not scope.binding:
+        filtered = [
+            item for item in tools
+            if getattr(item, "name", "") not in _UNBOUND_WORKSPACE_TOOL_NAMES
+        ]
+        return filtered + build_unbound_project_discovery_tools()
+
     caps = capabilities_for_tier(tier)
     extra = build_project_tools(
         scope.binding,
@@ -995,4 +1191,3 @@ def append_project_tools(
     if not extra:
         return tools
     return list(tools) + extra
-

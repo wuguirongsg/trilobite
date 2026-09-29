@@ -1,5 +1,14 @@
 import type { PlanRun } from "../../lib/agentPlans";
-import type { Message, StreamBlock, ToolCall } from "./types";
+import type {
+  AnalysisCheckpoint,
+  AnalysisClaimKind,
+  AnalysisOutline,
+  AnalysisStepStatus,
+  Message,
+  StreamBlock,
+  ToolCall,
+  ToolDisplay,
+} from "./types";
 
 export const PLAN_LIFECYCLE_TOOLS: ReadonlySet<string> = new Set([
   "create_plan",
@@ -9,10 +18,132 @@ export const PLAN_LIFECYCLE_TOOLS: ReadonlySet<string> = new Set([
   "mark_step_complete",
 ]);
 
+export const ANALYSIS_CHECKPOINT_TOOL = "submit_analysis_checkpoint";
+
+export const ANALYSIS_OUTLINE_TOOLS: ReadonlySet<string> = new Set([
+  "submit_analysis_outline",
+  "mark_analysis_step",
+]);
+
 export function parsePlanId(output: string): string | null {
   try {
     const parsed = JSON.parse(output) as { plan_id?: unknown };
     return typeof parsed.plan_id === "string" ? parsed.plan_id : null;
+  } catch {
+    return null;
+  }
+}
+
+function asStringList(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => String(item ?? "").trim())
+    .filter(Boolean)
+    .slice(0, 12);
+}
+
+export function parseAnalysisCheckpoint(output: string): AnalysisCheckpoint | null {
+  try {
+    const parsed = JSON.parse(output) as {
+      ok?: unknown;
+      checkpoint_id?: unknown;
+      method?: unknown;
+      conclusion?: unknown;
+      claims?: unknown;
+      evidence?: unknown;
+      objections?: unknown;
+      unresolved_questions?: unknown;
+      outline_id?: unknown;
+      step_id?: unknown;
+      uncovered_steps?: unknown;
+    };
+    if (parsed.ok === false) return null;
+    if (typeof parsed.checkpoint_id !== "string" || !parsed.checkpoint_id) return null;
+    const claims = Array.isArray(parsed.claims)
+      ? parsed.claims.flatMap((item) => {
+          if (!item || typeof item !== "object") return [];
+          const text = String((item as { text?: unknown }).text ?? "").trim();
+          if (!text) return [];
+          const rawKind = String((item as { kind?: unknown }).kind ?? "inference");
+          const kind: AnalysisClaimKind =
+            rawKind === "fact" || rawKind === "assumption" || rawKind === "unknown"
+              ? rawKind
+              : "inference";
+          return [{ text, kind }];
+        })
+      : [];
+    const evidence = Array.isArray(parsed.evidence)
+      ? parsed.evidence.flatMap((item) => {
+          if (typeof item === "string") {
+            const text = item.trim();
+            return text ? [{ text }] : [];
+          }
+          if (!item || typeof item !== "object") return [];
+          const text = String((item as { text?: unknown }).text ?? "").trim();
+          if (!text) return [];
+          const source = String((item as { source?: unknown }).source ?? "").trim();
+          return source ? [{ text, source }] : [{ text }];
+        })
+      : [];
+    return {
+      checkpointId: parsed.checkpoint_id,
+      method: typeof parsed.method === "string" ? parsed.method : null,
+      outlineId: typeof parsed.outline_id === "string" ? parsed.outline_id : null,
+      stepId: typeof parsed.step_id === "string" ? parsed.step_id : null,
+      conclusion: typeof parsed.conclusion === "string" ? parsed.conclusion : "",
+      claims,
+      evidence,
+      objections: asStringList(parsed.objections),
+      unresolvedQuestions: asStringList(parsed.unresolved_questions),
+      uncoveredSteps: asStringList(parsed.uncovered_steps),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function asStepStatus(value: unknown): AnalysisStepStatus {
+  return value === "active" || value === "completed" || value === "skipped" ? value : "pending";
+}
+
+export function parseAnalysisOutline(output: string): AnalysisOutline | null {
+  try {
+    const parsed = JSON.parse(output) as {
+      ok?: unknown;
+      outline_id?: unknown;
+      method?: unknown;
+      title?: unknown;
+      steps?: unknown;
+      completed?: unknown;
+      total?: unknown;
+    };
+    if (parsed.ok === false) return null;
+    if (typeof parsed.outline_id !== "string" || !parsed.outline_id) return null;
+    if (typeof parsed.method !== "string" || typeof parsed.title !== "string") return null;
+    const steps = Array.isArray(parsed.steps)
+      ? parsed.steps.flatMap((item) => {
+          if (!item || typeof item !== "object") return [];
+          const id = String((item as { id?: unknown }).id ?? "").trim();
+          const title = String((item as { title?: unknown }).title ?? "").trim();
+          if (!id || !title) return [];
+          return [{
+            id,
+            title,
+            purpose: String((item as { purpose?: unknown }).purpose ?? "").trim() || undefined,
+            status: asStepStatus((item as { status?: unknown }).status),
+            summary: String((item as { summary?: unknown }).summary ?? "").trim() || undefined,
+          }];
+        })
+      : [];
+    if (steps.length < 2) return null;
+    return {
+      outlineId: parsed.outline_id,
+      method: parsed.method,
+      title: parsed.title,
+      steps,
+      completed: typeof parsed.completed === "number" ? parsed.completed : steps.filter((s) => s.status === "completed").length,
+      total: typeof parsed.total === "number" ? parsed.total : steps.length,
+    };
   } catch {
     return null;
   }
@@ -43,12 +174,17 @@ export function applyToolEnd(
   blocks: StreamBlock[] | undefined,
   name: string,
   output: string | undefined,
+  ok = true,
+  display?: ToolDisplay,
 ): StreamBlock[] {
   const next = cloneBlocks(blocks);
   for (let i = next.length - 1; i >= 0; i--) {
     const block = next[i];
     if (block.type === "tool" && block.tool.name === name && block.tool.status === "running") {
-      next[i] = { type: "tool", tool: { ...block.tool, output, status: "done" } };
+      next[i] = {
+        type: "tool",
+        tool: { ...block.tool, output, status: ok ? "done" : "error", ...(display ? { display } : {}) },
+      };
       break;
     }
   }
@@ -90,11 +226,43 @@ export function appendPlanSnapshot(
   return next;
 }
 
+export function appendAnalysisSnapshot(
+  blocks: StreamBlock[] | undefined,
+  snapshot: AnalysisCheckpoint,
+): StreamBlock[] {
+  const next = cloneBlocks(blocks);
+  next.push({
+    type: "analysis",
+    snapshot: structuredClone(snapshot),
+  });
+  return next;
+}
+
+export function appendAnalysisOutlineSnapshot(
+  blocks: StreamBlock[] | undefined,
+  snapshot: AnalysisOutline,
+): StreamBlock[] {
+  const next = cloneBlocks(blocks);
+  next.push({
+    type: "analysis_outline",
+    snapshot: structuredClone(snapshot),
+  });
+  return next;
+}
+
 export function shouldRenderToolBlock(blocks: StreamBlock[], index: number): boolean {
   const block = blocks[index];
   if (block?.type !== "tool") return false;
-  if (!PLAN_LIFECYCLE_TOOLS.has(block.tool.name)) return true;
-  return blocks[index + 1]?.type !== "plan";
+  if (PLAN_LIFECYCLE_TOOLS.has(block.tool.name)) {
+    return blocks[index + 1]?.type !== "plan";
+  }
+  if (ANALYSIS_OUTLINE_TOOLS.has(block.tool.name)) {
+    return blocks[index + 1]?.type !== "analysis_outline";
+  }
+  if (block.tool.name === ANALYSIS_CHECKPOINT_TOOL) {
+    return blocks[index + 1]?.type !== "analysis";
+  }
+  return true;
 }
 
 export function syncLegacyFields(blocks: StreamBlock[]): {

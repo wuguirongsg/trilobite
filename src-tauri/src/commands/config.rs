@@ -1,11 +1,27 @@
 use std::collections::HashMap;
 
+use tauri::State;
 use trilobite_runtime::config::{ImageGenerationConfig, LlmProfile, VisionConfig};
 use trilobite_runtime::{AppConfig, SearchConfig};
-use tauri::State;
 
 use crate::keychain;
 use crate::state::AppState;
+
+/// 每个 Provider 保留的历史模型条数上限。
+const MAX_MODEL_HISTORY: usize = 10;
+
+/// 记录一个用过的模型到对应 Provider 的历史列表：去重、最近使用置顶、截断。
+/// 仅用于设置界面的输入候选，不影响运行配置。
+fn remember_model(cfg: &mut AppConfig, provider: &str, model: &str) {
+    let model = model.trim();
+    if provider.trim().is_empty() || model.is_empty() {
+        return;
+    }
+    let list = cfg.llm_model_history.entry(provider.to_string()).or_default();
+    list.retain(|existing| existing != model);
+    list.insert(0, model.to_string());
+    list.truncate(MAX_MODEL_HISTORY);
+}
 
 /// 更新 Git 相关配置并持久化
 #[tauri::command]
@@ -76,6 +92,7 @@ pub fn set_active_llm(
     reasoning_effort: Option<String>,
     max_output_tokens: Option<u32>,
     temperature: Option<f32>,
+    context_window_tokens: Option<u32>,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
     // 写入 config 文件（供 sidecar spawn 读取，不依赖 Keychain）
@@ -94,8 +111,10 @@ pub fn set_active_llm(
                     .unwrap_or_else(trilobite_runtime::config::default_reasoning_effort),
                 max_output_tokens,
                 temperature,
+                context_window_tokens,
             },
         );
+        remember_model(cfg, &provider, &model);
     })?;
     // Keychain 同步（历史兼容，忽略错误）
     let _ = keyring::Entry::new("inknote", "_active_provider")
@@ -121,12 +140,92 @@ pub fn get_active_llm(state: State<'_, AppState>) -> ActiveLlm {
             .unwrap_or_else(trilobite_runtime::config::default_reasoning_effort),
         max_output_tokens: profile.and_then(|value| value.max_output_tokens),
         temperature: profile.and_then(|value| value.temperature),
+        context_window_tokens: profile.and_then(|value| value.context_window_tokens),
     }
 }
 
 #[tauri::command]
 pub fn get_llm_profiles(state: State<'_, AppState>) -> HashMap<String, LlmProfile> {
     state.config.read().unwrap().llm_profiles.clone()
+}
+
+/// 单个 Provider 的目录项，供 UI 对话级模型下拉渲染。
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LlmCatalogEntry {
+    pub provider: String,
+    /// 该 Provider 已保存的 profile（含 model / baseUrl / 生成参数），未保存过则为 None。
+    pub profile: Option<LlmProfile>,
+    /// 该 Provider 的历史模型候选（最近使用置顶）。
+    pub models: Vec<String>,
+    /// 是否已保存 API Key（不读取 Keychain 内容，仅看配置标记）。
+    pub api_key_configured: bool,
+    /// 是否为本地 Provider（无需 API Key）。
+    pub is_local: bool,
+}
+
+/// 返回全部已配置 Provider 的模型目录：profile + 历史模型 + 是否配 key。
+///
+/// UI 据此渲染对话级模型下拉；`apiKeyConfigured=false` 且非本地的项应置灰。
+/// 不读取 Keychain 内容，避免触发 macOS 授权弹窗。
+#[tauri::command]
+pub fn get_llm_catalog(state: State<'_, AppState>) -> Vec<LlmCatalogEntry> {
+    let cfg = state.config.read().unwrap();
+    let mut providers: std::collections::HashSet<String> = std::collections::HashSet::new();
+    providers.insert(cfg.llm.provider.clone());
+    providers.extend(cfg.llm_profiles.keys().cloned());
+    providers.extend(cfg.llm_model_history.keys().cloned());
+    providers.extend(cfg.api_key_providers.iter().cloned());
+
+    let mut entries: Vec<LlmCatalogEntry> = providers
+        .into_iter()
+        .filter(|p| !p.trim().is_empty())
+        .map(|provider| {
+            let profile = cfg.llm_profiles.get(&provider).cloned();
+            let mut models = cfg
+                .llm_model_history
+                .get(&provider)
+                .cloned()
+                .unwrap_or_default();
+            if let Some(p) = &profile {
+                if !p.model.trim().is_empty() && !models.contains(&p.model) {
+                    models.insert(0, p.model.clone());
+                }
+            }
+            LlmCatalogEntry {
+                api_key_configured: cfg.api_key_providers.contains(&provider),
+                is_local: crate::commands::sidecar::is_local_llm_provider(&provider),
+                provider,
+                profile,
+                models,
+            }
+        })
+        .collect();
+    entries.sort_by(|a, b| a.provider.cmp(&b.provider));
+    entries
+}
+
+/// 读取各 Provider 的历史模型列表（最近使用置顶），供设置界面点选。
+#[tauri::command]
+pub fn get_llm_model_history(state: State<'_, AppState>) -> HashMap<String, Vec<String>> {
+    state.config.read().unwrap().llm_model_history.clone()
+}
+
+/// 删除某个 Provider 历史记录中的单个模型。仅影响历史候选，不改动已保存的 profile。
+#[tauri::command]
+pub fn forget_llm_model(
+    provider: String,
+    model: String,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    state.update_config(|cfg| {
+        if let Some(list) = cfg.llm_model_history.get_mut(&provider) {
+            list.retain(|existing| existing != &model);
+            if list.is_empty() {
+                cfg.llm_model_history.remove(&provider);
+            }
+        }
+    })
 }
 
 #[tauri::command]
@@ -137,9 +236,11 @@ pub fn save_llm_profile(
     reasoning_effort: Option<String>,
     max_output_tokens: Option<u32>,
     temperature: Option<f32>,
+    context_window_tokens: Option<u32>,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
     state.update_config(|cfg| {
+        remember_model(cfg, &provider, &model);
         cfg.llm_profiles.insert(
             provider,
             LlmProfile {
@@ -149,6 +250,7 @@ pub fn save_llm_profile(
                     .unwrap_or_else(trilobite_runtime::config::default_reasoning_effort),
                 max_output_tokens,
                 temperature,
+                context_window_tokens,
             },
         );
     })
@@ -162,6 +264,7 @@ pub struct ActiveLlm {
     pub reasoning_effort: String,
     pub max_output_tokens: Option<u32>,
     pub temperature: Option<f32>,
+    pub context_window_tokens: Option<u32>,
 }
 
 #[tauri::command]

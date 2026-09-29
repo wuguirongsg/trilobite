@@ -12,6 +12,10 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
+import os
+import signal
 import subprocess
 from pathlib import Path
 from threading import Thread
@@ -26,12 +30,14 @@ from tlb_agent.tools.sandbox_common import (
 
 
 def _vault_path() -> Path:
-    from tlb_agent.core.settings import AgentSettings
+    """当前 run 的工作区根（REQ-61）。
 
-    s = AgentSettings()
-    if not s.tlb_vault_path:
-        raise ValueError("vault path 未配置（TLB_VAULT_PATH 未设置）")
-    return Path(s.tlb_vault_path).resolve()
+    绑定对话 → 绑定项目的工作区；未绑定对话 → 应用级草稿根（不指向任何项目仓）；
+    无 run 上下文 → 进程 vault。
+    """
+    from tlb_agent.core import workspace_context
+
+    return workspace_context.workspace_root()
 
 
 def _safe_path(rel: str) -> Path:
@@ -57,43 +63,81 @@ _SHELL_BLOCKLIST = [
     "reboot",
 ]
 
+MAX_SHELL_OUTPUT = 200_000
+
+
+def _kill_process_group(pid: int, sig: int) -> None:
+    try:
+        pgid = os.getpgid(pid)
+    except OSError:
+        pgid = pid
+    with contextlib.suppress(OSError):
+        os.killpg(pgid, sig)
+
+
+async def _terminate_process_group(proc) -> None:
+    """Terminate the whole process group so child shells do not survive."""
+    _kill_process_group(proc.pid, signal.SIGTERM)
+    try:
+        await asyncio.wait_for(proc.wait(), timeout=1.0)
+        return
+    except (asyncio.TimeoutError, ProcessLookupError):
+        pass
+    _kill_process_group(proc.pid, signal.SIGKILL)
+    with contextlib.suppress(Exception):
+        await proc.wait()
+
+
+def _truncate_output(text: str) -> str:
+    if len(text) <= MAX_SHELL_OUTPUT:
+        return text
+    return text[:MAX_SHELL_OUTPUT] + f"\n…[输出已截断，共 {len(text)} 字符]"
+
 
 @tool
-def shell_exec(command: str) -> str:
-    """在 vault 目录内执行 shell 命令（沙箱：仅限 vault 目录，30s 超时，禁用高危命令）。
+async def shell_exec(command: str, purpose: str = "") -> str:
+    """在 vault 目录内执行 shell 命令。
+
+    边界说明：**未沙箱化**。仅做 cwd 限定（vault 根）、高危模式拦截、30s 超时后终止
+    整个进程组；命令仍可能读取父目录、写工作区外路径或联网，未做 OS 级隔离。
 
     command: 要执行的 shell 命令（工作目录自动设为 vault 根目录）
+    purpose: 一句话说明本次执行的目的（仅用于前端卡片展示，不影响执行）
     """
     cmd_lower = command.lower()
     for blocked in _SHELL_BLOCKLIST:
         if blocked in cmd_lower:
-            return f"命令被沙箱拦截：包含禁用模式 '{blocked}'"
+            return f"命令被安全策略拦截：包含禁用模式 '{blocked}'"
     try:
         vault = _vault_path()
-        result = subprocess.run(
-            command,
-            shell=True,  # noqa: S602
-            cwd=str(vault),
-            capture_output=True,
-            text=True,
-            timeout=30,
-        )
-        output = result.stdout or ""
-        if result.stderr:
-            output += f"\n[stderr]: {result.stderr}"
-        return output.strip() or "(无输出)"
-    except subprocess.TimeoutExpired:
-        return "命令执行超时（30s）"
     except ValueError as e:
         return str(e)
+    try:
+        proc = await asyncio.create_subprocess_shell(
+            command,
+            cwd=str(vault),
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
+            start_new_session=True,
+        )
     except Exception as e:
         return f"执行错误: {e}"
+    try:
+        out, _ = await asyncio.wait_for(proc.communicate(), timeout=30)
+    except asyncio.TimeoutError:
+        await _terminate_process_group(proc)
+        return "命令执行超时（30s，已终止整个进程组）"
+    except asyncio.CancelledError:
+        await _terminate_process_group(proc)
+        raise
+    output = (out or b"").decode("utf-8", errors="replace")
+    return _truncate_output(output).strip() or "(无输出)"
 
 
 # ── python_repl ─────────────────────────────────────────────────────────────
 
 @tool
-def python_repl(code: str) -> str:
+def python_repl(code: str, purpose: str = "") -> str:
     """执行 Python 代码（沙箱：受限内置函数 + 10s 超时，print() 输出会被捕获返回）。
 
     【重要：Matplotlib 绘图规范】
@@ -111,6 +155,7 @@ def python_repl(code: str) -> str:
     长耗时任务请改用 start_python_job + check_job / kill_job。
 
     code: 要执行的 Python 代码
+    purpose: 一句话说明本次执行的目的（仅用于前端卡片展示，不影响执行）
     """
     safe_builtins = build_python_builtins()
     result: dict = {"output": "", "error": None}
@@ -210,11 +255,12 @@ def filesystem_list(directory: str = "") -> str:
 # ── shell_exec_global ────────────────────────────────────────────────────────
 
 @tool
-def shell_exec_global(command: str, cwd: str = "") -> str:
+def shell_exec_global(command: str, cwd: str = "", purpose: str = "") -> str:
     """在任意目录执行 shell 命令（需用户授权；高危命令仍被拦截）。
 
     command: 要执行的 shell 命令
     cwd:     工作目录（绝对路径；为空则使用系统临时目录）
+    purpose: 一句话说明本次执行的目的（仅用于前端卡片展示，不影响执行）
 
     与 shell_exec 的区别：工作目录不限于 vault，可访问系统任意位置。
     调用前需通过用户授权对话框确认。
@@ -223,7 +269,7 @@ def shell_exec_global(command: str, cwd: str = "") -> str:
     cmd_lower = command.lower()
     for blocked in _SHELL_BLOCKLIST:
         if blocked in cmd_lower:
-            return f"命令被沙箱拦截：包含禁用模式 '{blocked}'"
+            return f"命令被安全策略拦截：包含禁用模式 '{blocked}'"
     work_dir = cwd if cwd else tempfile.gettempdir()
     try:
         result = subprocess.run(
@@ -247,11 +293,12 @@ def shell_exec_global(command: str, cwd: str = "") -> str:
 # ── curl_fetch ───────────────────────────────────────────────────────────────
 
 @tool
-def curl_fetch(url: str, extra_args: str = "") -> str:
+def curl_fetch(url: str, extra_args: str = "", purpose: str = "") -> str:
     """使用 curl 获取 URL 内容（需用户授权）。
 
     url:        目标 URL
     extra_args: 额外的 curl 参数（如 "-H 'Authorization: Bearer xxx'" 或 "-X POST -d '{...}'"）
+    purpose:    一句话说明本次请求的目的（仅用于前端卡片展示，不影响执行）
 
     适合需要自定义请求头、POST 数据、下载文件等场景。调用前需用户授权。
     """
@@ -283,12 +330,13 @@ def curl_fetch(url: str, extra_args: str = "") -> str:
 # ── wget_download ────────────────────────────────────────────────────────────
 
 @tool
-def wget_download(url: str, dest: str = "", extra_args: str = "") -> str:
+def wget_download(url: str, dest: str = "", extra_args: str = "", purpose: str = "") -> str:
     """使用 wget 下载文件到 vault 目录（需用户授权）。
 
     url:        下载 URL
     dest:       目标文件名（相对于 vault 根目录；为空则 wget 自动命名）
     extra_args: 额外 wget 参数（如 "--no-check-certificate"）
+    purpose:    一句话说明本次下载的目的（仅用于前端卡片展示，不影响执行）
 
     下载完成后文件保存在 vault 内，可用 read_text/read_pdf 等工具读取。调用前需用户授权。
     """

@@ -10,7 +10,8 @@ use std::path::{Path as FsPath, PathBuf};
 use tauri::{Emitter, Manager};
 
 use crate::commands::conv_history::{
-    read_conversation_project_scope, ConversationProjectScope, ProjectFocusScope,
+    read_conversation_llm_override, read_conversation_project_scope, ConversationLlmOverride,
+    ConversationProjectScope, ProjectFocusScope,
 };
 use crate::commands::project_changes::{
     add_structure_nodes, create_change_proposal, create_context_candidate,
@@ -19,13 +20,15 @@ use crate::commands::project_changes::{
     CreateContextCandidateInput, ProjectChangeProposal,
 };
 use crate::commands::project_delegation::{
-    update_assigned_task_status, UpdateAssignedTaskStatusInput,
+    assign_task, update_assigned_task_status, AssignTaskInput, UpdateAssignedTaskStatusInput,
 };
 use crate::commands::projects::{
-    get_material, get_project_detail, get_whiteboard, insert_requirement, insert_task,
-    load_project, open_projects_db, update_project_in_db, ContextItem, CreateRequirementInput,
-    CreateTaskInput, DeliverableNode, MaterialItem, Milestone, ProjectSummary, ProjectTask,
-    RequirementItem, UpdateProjectInput, Whiteboard,
+    append_dev_log, get_material, get_project_detail, get_whiteboard, insert_requirement,
+    insert_task, list_projects, load_dev_log, load_project, open_projects_db, update_project_in_db,
+    update_requirement_in_db, update_task_in_db, AppendDevLogInput, ContextItem,
+    CreateRequirementInput, CreateTaskInput, DeliverableNode, DevLogEntry, MaterialItem, Milestone,
+    ProjectSummary, ProjectTask, RequirementItem, UpdateProjectInput, UpdateRequirementInput,
+    UpdateTaskInput, Whiteboard,
 };
 use crate::host_api::HostState;
 use crate::state::AppState;
@@ -33,6 +36,40 @@ use crate::state::AppState;
 #[derive(Debug, Deserialize)]
 pub struct SessionQuery {
     pub session_id: String,
+}
+
+/// 未绑定对话可见的项目目录查询。它刻意不暴露工作区物理路径、描述正文或项目内容。
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectDiscoveryQuery {
+    pub query: Option<String>,
+    pub project_id: Option<String>,
+    pub limit: Option<usize>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectDiscoveryItem {
+    pub id: String,
+    pub title: String,
+    pub kind: String,
+    pub goal: String,
+    pub status: String,
+    pub stage: String,
+    pub updated_at: String,
+    pub requirement_count: i64,
+    pub task_count: i64,
+    pub task_done_count: i64,
+    pub material_count: i64,
+    pub is_active: Option<bool>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectDiscoveryResponse {
+    pub projects: Vec<ProjectDiscoveryItem>,
+    pub total: usize,
+    pub untrusted_project_data: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -243,6 +280,81 @@ pub async fn conversation_project_scope(
 ) -> Result<Json<ConversationProjectScope>, (StatusCode, Json<HostErrorBody>)> {
     let state = host.app.state::<AppState>();
     Ok(Json(read_conversation_project_scope(&state, &session_id)))
+}
+
+/// 读取对话的权威模型绑定（供 sidecar 回合开始时解析）。无绑定时返回 null。
+pub async fn conversation_llm_override(
+    State(host): State<HostState>,
+    Path(session_id): Path<String>,
+) -> Result<Json<Option<ConversationLlmOverride>>, (StatusCode, Json<HostErrorBody>)> {
+    let state = host.app.state::<AppState>();
+    Ok(Json(read_conversation_llm_override(&state, &session_id)))
+}
+
+/// 项目发现目录：不要求 conversation binding，供全局对话先确认目标项目。
+///
+/// 这个端点只能返回可用于消歧和绑定确认的轻量元数据，不能成为未绑定态读取
+/// 项目工作区或项目正文的旁路。
+pub async fn project_discovery(
+    State(host): State<HostState>,
+    Query(query): Query<ProjectDiscoveryQuery>,
+) -> Result<Json<ProjectDiscoveryResponse>, (StatusCode, Json<HostErrorBody>)> {
+    let state = host.app.state::<AppState>();
+    let mut projects = list_projects(state)
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, "project_list_failed", &e))?;
+
+    if let Some(project_id) = query
+        .project_id
+        .as_deref()
+        .filter(|id| !id.trim().is_empty())
+    {
+        projects.retain(|project| project.id == project_id);
+    } else if let Some(needle) = query
+        .query
+        .as_deref()
+        .map(str::trim)
+        .filter(|q| !q.is_empty())
+    {
+        let needle = needle.to_lowercase();
+        projects.retain(|project| {
+            [
+                project.title.as_str(),
+                project.kind.as_str(),
+                project.goal.as_str(),
+                project.status.as_str(),
+                project.stage.as_str(),
+            ]
+            .iter()
+            .any(|field| field.to_lowercase().contains(&needle))
+        });
+    }
+
+    let limit = query.limit.unwrap_or(12).clamp(1, 50);
+    let total = projects.len();
+    let items = projects
+        .into_iter()
+        .take(limit)
+        .map(|project| ProjectDiscoveryItem {
+            id: project.id,
+            title: project.title,
+            kind: project.kind,
+            goal: project.goal,
+            status: project.status,
+            stage: project.stage,
+            updated_at: project.updated_at,
+            requirement_count: project.requirement_count,
+            task_count: project.task_count,
+            task_done_count: project.task_done_count,
+            material_count: project.material_count,
+            is_active: project.is_active,
+        })
+        .collect();
+
+    Ok(Json(ProjectDiscoveryResponse {
+        projects: items,
+        total,
+        untrusted_project_data: true,
+    }))
 }
 
 pub async fn project_snapshot(
@@ -951,6 +1063,21 @@ pub async fn post_project_tasks(
     for task_in in input.tasks {
         let item = insert_task(&conn, &project_id, task_in)
             .map_err(|e| err(StatusCode::BAD_REQUEST, "create_task_failed", &e))?;
+        // REQ-AGENT-AUTO-DONE：Agent 通过本端点建的任务，自动为当前 session
+        // 建立 active DelegationGrant，免去手动委派。校验逻辑一行不改——
+        // 仍是「有 grant 才能改」，只是 grant 在创建时由系统自动授予。
+        if let Err(e) = assign_task(
+            &state,
+            &project_id,
+            &item.id,
+            AssignTaskInput {
+                session_id: input.session_id.clone(),
+                plan_run_id: None,
+            },
+        ) {
+            // 授权失败不阻断建任务本身，但记录以便排查。
+            eprintln!("auto_assign_task failed for {}: {e}", item.id);
+        }
         created.push(item);
     }
     let _ = host.app.emit("tlb:projects-changed", ());
@@ -958,6 +1085,78 @@ pub async fn post_project_tasks(
     Ok(Json(AddTasksResult {
         count,
         tasks: created,
+        untrusted_project_data: true,
+    }))
+}
+
+/// 直接更新已有需求（REQ-23：退役提案通道，Agent 直接落库）。
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateRequirementDirectInput {
+    pub session_id: String,
+    pub requirement_id: String,
+    #[serde(flatten)]
+    pub patch: UpdateRequirementInput,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateRequirementDirectResult {
+    pub requirement: RequirementItem,
+    pub untrusted_project_data: bool,
+}
+
+/// POST /projects/:project_id/requirements/:requirement_id
+pub async fn post_update_requirement(
+    State(host): State<HostState>,
+    Path((project_id, requirement_id)): Path<(String, String)>,
+    Json(input): Json<UpdateRequirementDirectInput>,
+) -> Result<Json<UpdateRequirementDirectResult>, (StatusCode, Json<HostErrorBody>)> {
+    let state = host.app.state::<AppState>();
+    let (_binding, _) = require_bound_project(&state, &input.session_id, &project_id)?;
+    let conn = open_projects_db(&state).map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, "db_error", &e))?;
+    let _ = load_project(&conn, &project_id).map_err(|e| err(StatusCode::NOT_FOUND, "project_not_found", &e))?;
+    let updated = update_requirement_in_db(&conn, &project_id, &requirement_id, input.patch)
+        .map_err(|e| err(StatusCode::BAD_REQUEST, "update_requirement_failed", &e))?;
+    let _ = host.app.emit("tlb:projects-changed", ());
+    Ok(Json(UpdateRequirementDirectResult {
+        requirement: updated,
+        untrusted_project_data: true,
+    }))
+}
+
+/// 直接更新已有任务（REQ-23：退役提案通道，Agent 直接落库）。
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateTaskDirectInput {
+    pub session_id: String,
+    pub task_id: String,
+    #[serde(flatten)]
+    pub patch: UpdateTaskInput,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateTaskDirectResult {
+    pub task: ProjectTask,
+    pub untrusted_project_data: bool,
+}
+
+/// POST /projects/:project_id/tasks/:task_id/update
+pub async fn post_update_task(
+    State(host): State<HostState>,
+    Path((project_id, task_id)): Path<(String, String)>,
+    Json(input): Json<UpdateTaskDirectInput>,
+) -> Result<Json<UpdateTaskDirectResult>, (StatusCode, Json<HostErrorBody>)> {
+    let state = host.app.state::<AppState>();
+    let (_binding, _) = require_bound_project(&state, &input.session_id, &project_id)?;
+    let conn = open_projects_db(&state).map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, "db_error", &e))?;
+    let _ = load_project(&conn, &project_id).map_err(|e| err(StatusCode::NOT_FOUND, "project_not_found", &e))?;
+    let updated = update_task_in_db(&conn, &project_id, &task_id, input.patch)
+        .map_err(|e| err(StatusCode::BAD_REQUEST, "update_task_failed", &e))?;
+    let _ = host.app.emit("tlb:projects-changed", ());
+    Ok(Json(UpdateTaskDirectResult {
+        task: updated,
         untrusted_project_data: true,
     }))
 }
@@ -1021,6 +1220,87 @@ pub async fn post_project_overview(
 pub struct ProposalStatusQuery {
     pub session_id: String,
     pub ids: Option<String>,
+}
+
+/// GET /projects/:project_id/dev-log?session_id=&type=&query=&limit=&before=
+///
+/// 注意：GET 查询参数由 Python `host_client.list_dev_log` 以 snake_case 发送
+/// （`session_id`），因此这里**不能**用 `rename_all = "camelCase"`——否则
+/// `session_id` 会被期望为 `sessionId`，导致 `missing field sessionId` 400。
+/// 与同文件 `SessionQuery` / `MaterialContentQuery` / `ProposalStatusQuery` 保持一致。
+#[derive(Debug, Deserialize)]
+pub struct DevLogQuery {
+    pub session_id: String,
+    #[serde(rename = "type")]
+    pub kind: Option<String>,
+    /// 排除某一类型（「主要记录」视图用于排除 run_summary）；与 type 互斥。
+    #[serde(rename = "excludeType")]
+    pub exclude_kind: Option<String>,
+    pub query: Option<String>,
+    pub limit: Option<i64>,
+    pub before: Option<String>,
+}
+
+pub async fn list_dev_log_endpoint(
+    State(host): State<HostState>,
+    Path(project_id): Path<String>,
+    Query(q): Query<DevLogQuery>,
+) -> Result<Json<Vec<DevLogEntry>>, (StatusCode, Json<HostErrorBody>)> {
+    let state = host.app.state::<AppState>();
+    let (_binding, _) = require_bound_project(&state, &q.session_id, &project_id)?;
+    let conn = open_projects_db(&state)
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, "db_error", &e))?;
+    let rows = load_dev_log(
+        &conn,
+        &project_id,
+        q.kind.as_deref(),
+        q.exclude_kind.as_deref(),
+        q.query.as_deref(),
+        q.before.as_deref(),
+        q.limit.unwrap_or(50),
+    )
+    .map_err(|e| err(StatusCode::BAD_REQUEST, "dev_log_read_failed", &e))?;
+    Ok(Json(rows))
+}
+
+/// POST /projects/:project_id/dev-log
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppendDevLogBody {
+    pub session_id: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub summary: String,
+    #[serde(default)]
+    pub detail: String,
+    #[serde(default)]
+    pub refs: Vec<String>,
+    #[serde(default)]
+    pub run_id: Option<String>,
+}
+
+pub async fn post_dev_log(
+    State(host): State<HostState>,
+    Path(project_id): Path<String>,
+    Json(body): Json<AppendDevLogBody>,
+) -> Result<Json<DevLogEntry>, (StatusCode, Json<HostErrorBody>)> {
+    let state = host.app.state::<AppState>();
+    require_bound_project(&state, &body.session_id, &project_id)?;
+    let conn = open_projects_db(&state)
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, "db_error", &e))?;
+    let input = AppendDevLogInput {
+        project_id: project_id.clone(),
+        kind: body.kind,
+        summary: body.summary,
+        detail: body.detail,
+        author: Some(format!("agent:{}", body.session_id)),
+        refs: body.refs,
+        run_id: body.run_id,
+    };
+    let entry = append_dev_log(&conn, &input)
+        .map_err(|e| err(StatusCode::BAD_REQUEST, "dev_log_append_failed", &e))?;
+    let _ = host.app.emit("tlb:projects-changed", ());
+    Ok(Json(entry))
 }
 
 /// POST /projects/:project_id/tasks/:task_id/status
@@ -1112,5 +1392,31 @@ mod tests {
         assert_eq!(nodes[0].config["description"], "secret bio");
         assert_eq!(nodes[0].config["contextId"], "ctx-1");
         assert_eq!(edges.len(), 1);
+    }
+
+    /// 回归：`search_dev_log` 工具曾因 `DevLogQuery` 标了
+    /// `rename_all = "camelCase"` 而把 `session_id` 期望成 `sessionId`，
+    /// 导致 Python 侧（发 snake_case）恒返回 `missing field sessionId` 400。
+    /// 这里锁定：snake_case 必须能反序列化，camelCase `sessionId` 必须被拒。
+    #[test]
+    fn dev_log_query_accepts_snake_case_session_id() {
+        let q: DevLogQuery =
+            serde_json::from_str(r#"{"session_id":"s1","query":"hello","limit":10}"#).unwrap();
+        assert_eq!(q.session_id, "s1");
+        assert_eq!(q.kind, None);
+        assert_eq!(q.exclude_kind, None);
+        assert_eq!(q.query.as_deref(), Some("hello"));
+        assert_eq!(q.limit, Some(10));
+
+        // `type` 与 `excludeType` 保持显式 rename，不受字段风格影响。
+        let q2: DevLogQuery = serde_json::from_str(
+            r#"{"session_id":"s1","type":"decision","excludeType":"run_summary"}"#,
+        )
+        .unwrap();
+        assert_eq!(q2.kind.as_deref(), Some("decision"));
+        assert_eq!(q2.exclude_kind.as_deref(), Some("run_summary"));
+
+        let camel = serde_json::from_str::<DevLogQuery>(r#"{"sessionId":"s1"}"#);
+        assert!(camel.is_err(), "camelCase sessionId 不应再被接受");
     }
 }

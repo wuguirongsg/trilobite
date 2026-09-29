@@ -51,6 +51,14 @@ Generation 0 暂时保留从 InkNote 导入的 UI 和产品域，以确保现有
 - 任何自动进化变体都必须有 generation id、父版本、假设、变更集、评测结果和回退点。
 - 保留高权限工具的审计记录；Git 只能回退代码，不能撤销邮件、交易、删除等外部副作用。
 
+## 文档真相源
+
+- `AGENTS.md`：项目规则**主权威**（本文件）。
+- `CLAUDE.md`：仅 `@AGENTS.md` 单向兼容导入 + Claude 专属差异，不重复本文件内容。
+- `README.md`：产品与开发入口，**不复制生命周期状态**。
+- `.harness/state/features.json`：功能完成状态的**唯一权威**；阶段目标见 `.harness/state/current-sprint.md`。
+- 文档必须区分 implemented / experimental / planned，不得展示虚假自主状态。
+
 ## 核心文档
 
 - `README.md`

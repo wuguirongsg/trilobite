@@ -7,7 +7,6 @@
 ## 背景
 
 用户希望在 Trilobite 内提供类似 Atlas 的左右分栏：左侧显示浏览器，右侧保留 Agent 对话。用户可以委托 Agent 在同一浏览器会话中执行跨境电商选品等任务；当网站需要登录、验证码或人工判断时，用户可直接接管，完成后把控制权交还 Agent。
-
 仓库已有 Playwright 浏览与交互工具、可分发 Chromium artifact、右侧可调整宽度的 AgentPanel、在线授权弹窗和 Host AppAction receipt。但当前 Playwright 工具每次调用都会以 `headless=True` 新建浏览器和 context，调用结束后关闭，因此不保留页面、标签页或登录态，也不存在共享控制权。
 
 ## 决策
@@ -97,3 +96,6 @@ Agent 优先使用 role/name/test-id 等稳定 locator 与短期 element ref。�
 ## 结果
 
 该方案能复用现有 Chromium 分发、Playwright、AgentPanel、授权与 AppAction 基础，同时补齐持久会话、人机接管、控制仲裁和可恢复等待。它是提高真实环境感知和受监督行动能力的产品主模块；插件化应发生在协议与权限模型稳定之后。
+
+# 状态
+需求待实现

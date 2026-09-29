@@ -29,7 +29,7 @@ export async function openConversation(
   if (store.selectedConversationId !== id) {
     await saveConv(store.selectedConversationId, selectedConversationMessages(), t("agent.new_conv"));
     store.selectConversation(id, messages);
-    hydrateScopeForConversation(id);
+    await hydrateScopeForConversation(id);
   }
   goToAgentView();
 }

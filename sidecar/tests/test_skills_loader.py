@@ -33,6 +33,9 @@ class _Response:
 
 
 def test_install_skills_from_github_can_select_specific_skills(tmp_path, monkeypatch):
+    # conftest 的 autouse fixture 兜底设置了 TRILOBITE_DATA_DIR；清除后才能让
+    # 本测试指定的 TLB_APP_DATA_DIR 决定 skills 落盘位置。
+    monkeypatch.delenv("TRILOBITE_DATA_DIR", raising=False)
     monkeypatch.setenv("TLB_APP_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("TLB_PROJECT_ID", "proj")
     monkeypatch.setattr(skills_loader.requests, "get", lambda *_args, **_kwargs: _Response(_archive()))

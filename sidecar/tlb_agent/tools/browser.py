@@ -80,6 +80,7 @@ def playwright_interact(
     url: str,
     actions: list[dict],
     wait_for_selector: str = "",
+    purpose: str = "",
 ) -> str:
     """使用 Playwright 对页面进行交互操作（需用户授权）。
 
@@ -90,6 +91,7 @@ def playwright_interact(
              - {"type": "fill", "selector": "...", "text": "..."}  填写输入框
              - {"type": "evaluate", "script": "..."}  执行 JavaScript
     wait_for_selector: 初始化等待的 CSS 选择器（可选）
+    purpose: 一句话说明本次交互的目的（仅用于前端卡片展示，不影响执行）
 
     适合需要登录、点击、填写表单等交互场景。调用前需用户授权。
     """

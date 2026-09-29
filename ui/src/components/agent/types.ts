@@ -1,5 +1,7 @@
 // ── Agent 面板数据类型 ─────────────────────────────────────────
 
+import type { ConversationLlmOverride } from "../../lib/tauri";
+
 export interface ConversationProjectBinding {
   vaultId: string;
   projectId: string;
@@ -22,26 +24,114 @@ export interface ConversationProjectScope {
 
 export interface ConvMeta {
   id: string;
+  /** Host 强制的用户侧会话 namespace。历史记录缺省为 main_agent。 */
+  owner?: "main_agent" | "companion";
   title: string;
   createdAt: number;
   updatedAt: number;
   titleGenerated?: boolean;
   compressed?: boolean;
+  /** 生命周期状态：缺省即活跃；`archived` 表示已归档（仍保留、仍可检索）。 */
+  status?: string | null;
+  archivedAt?: number | null;
   projectBinding?: ConversationProjectBinding | null;
   projectFocus?: ProjectFocusScope | null;
+  /** 用户手写的会话备注（便利贴）。仅用户可写，不参与模型自动推理。 */
+  note?: string | null;
+  /** 备注最后修改时间（毫秒）。 */
+  noteUpdatedAt?: number | null;
+  /** 对话级模型绑定（REQ-29）。缺省 = 回落全局默认模型。 */
+  llmOverride?: ConversationLlmOverride | null;
+}
+
+export interface DiffLine {
+  kind: "context" | "add" | "del";
+  text: string;
+  old_no: number | null;
+  new_no: number | null;
+}
+
+export interface DiffHunk {
+  header: string;
+  lines: DiffLine[];
+}
+
+export interface FileDisplay {
+  path: string;
+  added: number;
+  removed: number;
+  hunks: DiffHunk[];
+  truncated: boolean;
+  omitted_hunks: number;
+  omitted_lines: number;
+  full_cover: boolean;
+  created?: boolean;
+}
+
+export interface ToolDisplay {
+  files: FileDisplay[];
 }
 
 export interface ToolCall {
   name: string;
   input: Record<string, unknown>;
   output?: string;
-  status: "running" | "done";
+  status: "running" | "done" | "error";
+  display?: ToolDisplay;
+}
+
+export type AnalysisClaimKind = "fact" | "inference" | "assumption" | "unknown";
+
+export interface AnalysisClaim {
+  text: string;
+  kind: AnalysisClaimKind;
+}
+
+export interface AnalysisEvidence {
+  text: string;
+  source?: string;
+}
+
+export type AnalysisStepStatus = "pending" | "active" | "completed" | "skipped";
+
+export interface AnalysisOutlineStep {
+  id: string;
+  title: string;
+  purpose?: string;
+  status: AnalysisStepStatus;
+  summary?: string;
+}
+
+export interface AnalysisOutline {
+  outlineId: string;
+  method: string;
+  title: string;
+  steps: AnalysisOutlineStep[];
+  completed: number;
+  total: number;
+}
+
+export interface AnalysisCheckpoint {
+  checkpointId: string;
+  method?: string | null;
+  outlineId?: string | null;
+  stepId?: string | null;
+  conclusion?: string;
+  // 下列数组字段可能缺失：历史会话由字段集更早的版本写入（如缺 uncoveredSteps），
+  // 且后端 `uncovered_steps` 为可选。消费端必须做空值容错，不能假定必然存在。
+  claims?: AnalysisClaim[];
+  evidence?: AnalysisEvidence[];
+  objections?: string[];
+  unresolvedQuestions?: string[];
+  uncoveredSteps?: string[];
 }
 
 export type StreamBlock =
   | { type: "thought"; text: string }
   | { type: "tool"; tool: ToolCall }
   | { type: "plan"; planId: string; snapshot: import("../../lib/agentPlans").PlanRun }
+  | { type: "analysis_outline"; snapshot: AnalysisOutline }
+  | { type: "analysis"; snapshot: AnalysisCheckpoint }
   | { type: "text"; text: string }
   | { type: "reflection"; text: string; kind?: string };
 
@@ -132,10 +222,89 @@ export interface WorldGrounding {
   facts: WorldGroundingFact[];
 }
 
+export interface ProjectInstructionSource {
+  path: string;
+  bytes: number;
+  truncated: boolean;
+}
+
+export interface ProjectInstructions {
+  repoRoot: string;
+  cwd: string;
+  truncated: boolean;
+  warnings: string[];
+  sources: ProjectInstructionSource[];
+}
+
+export interface RepoCandidateCommand {
+  kind: string;
+  command: string;
+  source: string;
+}
+
+export interface RepoStatus {
+  repoRoot: string;
+  vcs: {
+    kind: string;
+    branch: string;
+    head: string;
+    dirty: number;
+    dirtyPaths: string[];
+  };
+  manifests: string[];
+  candidateCommands: RepoCandidateCommand[];
+  warnings: string[];
+}
+
+export interface ProjectBindingSuggestion {
+  projectId: string;
+  title: string;
+  kind: string;
+  goal: string;
+  status: string;
+  stage: string;
+  reason: string;
+  decision?: "accepted" | "rejected" | "error";
+}
+
+export interface ProjectDiscoveryOption {
+  projectId: string;
+  title: string;
+  kind: string;
+  goal: string;
+  status: string;
+  stage: string;
+}
+
+export interface ProjectBindingSelection {
+  reason: string;
+  projects: ProjectDiscoveryOption[];
+  decision?: "accepted" | "rejected" | "error";
+}
+
+export interface ContextUsageCounts {
+  input_tokens: number;
+  output_tokens: number | null;
+  total_tokens: number | null;
+}
+
+export interface ContextUsage extends ContextUsageCounts {
+  source: "exact" | "estimate";
+  percent?: number;
+}
+
+export interface MessageContextUsage {
+  windowTokens: number | null;
+  current: ContextUsage;
+  runTotal: Required<ContextUsageCounts>;
+}
+
 export interface Message {
   role: "user" | "assistant" | "plan";
   messageId?: string;
   turnId?: string;
+  /** 说话者身份：单用户/单 Agent 阶段由 role 推导，为多用户/多 Agent 预留。 */
+  actorId?: string;
   runId?: string;
   content: string;
   thought?: string;
@@ -147,9 +316,19 @@ export interface Message {
   deepAnalysis?: DeepAnalysisRun[];
   streaming?: boolean;
   createdAt?: number;
+  /**
+   * 回复结束时的时间戳。仅 assistant 消息在运行收口（done / 取消 / 错误 / 停止）时写入，
+   * 用于把气泡上的时间显示成「回复完成」而非「回复开始」。旧数据缺省时回落到 createdAt。
+   */
+  completedAt?: number;
   planId?: string;
   inference?: import("../../lib/sidecar").InferenceConfigEvent;
   worldGrounding?: WorldGrounding;
+  projectInstructions?: ProjectInstructions;
+  repoStatus?: RepoStatus;
+  projectBindingSuggestion?: ProjectBindingSuggestion;
+  projectBindingSelection?: ProjectBindingSelection;
+  contextUsage?: MessageContextUsage;
 }
 
 export interface AuthRequest {

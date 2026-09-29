@@ -18,7 +18,7 @@
   "nav": {
     "workspace": "Workspace",
     "gallery": "Gallery",
-    "projects": "Projects",
+    "projects": "Workspace",
     "databases": "Databases",
     "agent": "Agent",
     "capture": "Web Capture",
@@ -26,6 +26,8 @@
     "settings": "Settings"
   },
   "workspace_fs": {
+    "unbound_title": "No project bound",
+    "unbound_hint": "This conversation is not bound to a project, so file and Git panels stay empty. Ask the agent to pick a project when you need its files.",
     "empty": "Select a file from the sidebar",
     "tree_error": "Could not list files",
     "retry": "Retry",
@@ -42,7 +44,9 @@
     "cancel": "Cancel",
     "saved": "Saved",
     "unsaved": "Unsaved",
-    "saving": "Saving"
+    "saving": "Saving",
+    "markdown_edit": "Edit Markdown",
+    "markdown_preview": "Preview Markdown"
   },
   "home": {
     "search": "Search all notes",
@@ -119,7 +123,37 @@
     "page_zoom": "Page Zoom",
     "zoom_small": "Small",
     "zoom_medium": "Medium",
-    "zoom_large": "Large"
+    "zoom_large": "Large",
+    "self_evolution_modifying": "Self-evolution · Modifying",
+    "self_evolution_validating": "Self-evolution · Validating",
+    "self_evolution_promoting": "Self-evolution · Promoting",
+    "llm_title": "Conversation model — click to switch",
+    "llm_unknown": "None",
+    "llm_conv_scope": "Model for this conversation (next turn)",
+    "conv_model_bound": "Conv-bound",
+    "conv_model_tooltip": "This conversation is bound to its own model; applies to this conversation only, effective next turn",
+    "llm_no_conv": "No conversation selected",
+    "llm_no_key": "No API key",
+    "llm_clear": "Clear binding (fall back to global default)"
+  },
+  "statusbar": {
+    "branch": "Current branch",
+    "syntax": "File type",
+    "idle": "Idle",
+    "reasoning": "Thinking",
+    "latency": "Sidecar round-trip latency",
+    "sidecar_cpu": "Sidecar CPU",
+    "memory": "Host + Sidecar memory",
+    "errors": "Recent error logs",
+    "encoding": "File encoding",
+    "offline": "Sidecar offline",
+    "autonomy_offline": "Offline",
+    "autonomy_observing": "Observing",
+    "autonomy_paused": "Paused",
+    "autonomy_waiting": "Waiting",
+    "autonomy_exploring": "Exploring {{n}}",
+    "autonomy_attention": "Needs attention {{n}}",
+    "autonomy_candidates": "Candidates {{n}}"
   },
   "sidebar": {
     "my_notes": "My Notes",
@@ -127,6 +161,9 @@
     "resize": "Resize sidebar",
     "resize_sections": "Resize sections",
     "files": "Files",
+    "changes": "Changes",
+    "back_to_tree": "Back to file tree",
+    "no_changes": "No uncommitted changes",
     "create": "Create",
     "new_folder": "New folder",
     "no_notes": "No notes yet, click + to create",
@@ -230,7 +267,7 @@
   },
   "capture": {
     "title": "Web Capture",
-    "subtitle": "Paste a URL to capture and save as a note",
+    "subtitle": "",
     "mode_fast": "Quick Capture",
     "mode_ai": "AI Deep Capture",
     "mode_fast_desc": "Captures and saves raw content directly without AI, fast",
@@ -302,6 +339,16 @@
     "no_history": "No conversation history",
     "history_compressed": "Compressed",
     "jump_to_latest": "Jump to latest",
+    "note": {
+      "chip": "Note",
+      "toggle": "Conversation note (sticky)",
+      "label": "Conversation note",
+      "clear": "Clear",
+      "placeholder": "Jot down what to do next so you don't forget…",
+      "hint": "Saved locally · not auto-added to the conversation",
+      "continue": "Continue with note",
+      "continue_hint": "Send the note as this turn's message to the Agent"
+    },
     "copy": "Copy",
     "copied": "Copied",
     "copy_failed": "Copy failed",
@@ -319,7 +366,9 @@
     "tools": {
       "running_description": "{{action}}",
       "completed_description": "Completed: {{action}}",
+      "failed_description": "Failed: {{action}}",
       "done": "Done",
+      "failed": "Failed",
       "input": "Input",
       "output": "Output",
       "actions": {
@@ -355,7 +404,7 @@
         "search_notes_semantic": "Searching notes by meaning",
         "search_workspace_semantic": "Searching workspace documents by meaning",
         "python_repl": "Running data analysis",
-        "shell_exec": "Running a vault command",
+        "shell_exec": "Running a shell command",
         "shell_exec_global": "Running a system command",
         "curl_fetch": "Requesting a network resource",
         "wget_download": "Downloading a file",
@@ -395,6 +444,9 @@
         "search_europe_pmc": "Searching Europe PMC",
         "get_world_bank_indicator": "Fetching a World Bank indicator",
         "create_plan": "Creating a plan",
+        "submit_analysis_outline": "Submitting an analysis outline",
+        "mark_analysis_step": "Completing an analysis step",
+        "submit_analysis_checkpoint": "Submitting an analysis checkpoint",
         "update_plan": "Updating the plan",
         "start_plan": "Starting the plan",
         "cancel_plan": "Cancelling the plan",
@@ -405,7 +457,40 @@
         "correlation_matrix": "Computing a correlation matrix",
         "save_local_image_to_vault": "Importing a local image into the vault",
         "search_local_kb": "Searching the local knowledge base",
-        "read_local_kb_article": "Reading a local knowledge-base article"
+        "read_local_kb_article": "Reading a local knowledge-base article",
+        "check_job": "Checking a background job",
+        "kill_job": "Terminating a background job",
+        "start_python_job": "Starting a background Python job",
+        "start_z3_job": "Starting a Z3 solver job",
+        "start_ortools_job": "Starting an OR-Tools optimization job",
+        "start_openspiel_job": "Starting a game-theory simulation job",
+        "solve_with_z3": "Solving with Z3 constraints",
+        "solve_with_ortools": "Solving an optimization problem",
+        "solve_with_openspiel": "Solving a game equilibrium",
+        "recall": "Recalling long-term memory",
+        "remember": "Writing to long-term memory",
+        "read_logs": "Reading runtime logs",
+        "render_tikz": "Rendering a TikZ figure",
+        "run_deep_analysis": "Running deep analysis",
+        "get_app_state": "Reading app state",
+        "get_app_config": "Reading app configuration",
+        "open_view": "Opening an app page",
+        "open_workspace_file": "Opening a workspace file",
+        "open_settings_tab": "Opening a settings tab",
+        "open_autonomy_panel": "Opening the autonomy panel",
+        "add_project_requirements": "Adding project requirements",
+        "create_project_tasks": "Creating project tasks",
+        "update_project_requirement": "Updating a project requirement",
+        "update_project_task": "Updating a project task",
+        "update_assigned_task_status": "Updating a delegated task",
+        "get_project_map": "Reading the project map",
+        "get_project_workspace_summary": "Reading the workspace overview",
+        "get_project_whiteboard_flow": "Reading the whiteboard flow",
+        "read_project_items": "Reading project items",
+        "search_project_items": "Searching project items",
+        "search_dev_log": "Searching the dev log",
+        "append_dev_log": "Recording a dev log entry",
+        "update_project_overview": "Updating the project overview"
       }
     },
     "project_scope": "Project context",
@@ -413,8 +498,11 @@
     "project_scope_context_count": "{{count}} context items",
     "project_picker_label": "Attach project",
     "project_picker_none": "No project attached",
+    "project_picker_locked": "Project bound to conversation (locked)",
     "project_capability_tiny": "This model only supports project read-only tools (map and small batch reads). Proposals and task status updates are unavailable.",
-    "project_capability_light": "This model can update delegated task status. Complex batch change proposals stay off by default."
+    "project_capability_light": "This model can update delegated task status. Complex batch change proposals stay off by default.",
+    "archive_conv": "Archive",
+    "archived_empty": "No archived conversations"
   },
   "autonomy": {
     "chat_tab": "Chat",
@@ -636,6 +724,8 @@
   },
   "git": {
     "title": "Git Dashboard",
+    "diff_binary": "Binary file, cannot compare",
+    "diff_close": "Close diff",
     "branch": "Branch",
     "ahead": "↓ {{n}} to push",
     "behind": "↑ {{n}} to pull",
@@ -762,7 +852,8 @@
       "solvers": "Solver Tools",
       "skills": "Skills",
       "tools": "Tools",
-      "memory": "Memory"
+      "memory": "Memory",
+      "archived": "Archived"
     },
     "tools": {
       "title": "Agent Tools",
@@ -862,6 +953,8 @@
       "model_label": "Model",
       "model_field": "Model",
       "model_hint": "Enter the model ID provided by the service",
+      "model_history": "Recent models",
+      "model_history_remove": "Remove from history",
       "endpoint_label": "Endpoint",
       "endpoint_placeholder": "https://api.example.com/v1",
       "endpoint_hint": "OpenAI-compatible endpoints must include version path",
@@ -873,6 +966,9 @@
       "max_output_tokens_hint": "Limits answer length, not the context window",
       "temperature": "Temperature",
       "temperature_hint": "Range 0–2; some reasoning models ignore this value",
+      "context_window_tokens": "Context window (tokens)",
+      "context_window_tokens_hint": "Enter the provider or local runtime context limit; leave blank to hide the percentage",
+      "err_context_window_tokens": "Context window must be an integer between 1 and 10,000,000",
       "provider_default_placeholder": "Provider default",
       "err_max_output_tokens": "Max output tokens must be an integer from 1 to 1000000",
       "err_temperature": "Temperature must be between 0 and 2",
@@ -936,7 +1032,7 @@
       "agent_behavior_title": "Agent behavior",
       "agent_behavior_subtitle": "Limits tool loops per reply and whether to review task completion before ending the turn. Applies to all models; tiny/light local tiers keep lower hard caps.",
       "max_tool_rounds": "Max tool calls per turn",
-      "max_tool_rounds_hint": "Range 5–100, default 24",
+      "max_tool_rounds_hint": "Range 5–100, default 100",
       "max_tool_rounds_desc": "When the limit is reached, the agent stops calling tools and summarizes progress. Tiny/light local tiers stay capped at 2/3.",
       "reflection_before_save": "Review before ending the turn",
       "reflection_before_save_hint": "Before the final reply, check whether the user goal was actually met; if not, continue for one more attempt",
@@ -1202,7 +1298,7 @@
       "browse_book": "Browse",
       "remove_book": "Remove",
       "search_title": "Full-text Search",
-      "search_placeholder": "Enter keywords…",
+      "search_placeholder": "Search spaces, goals...",
       "search_action": "Search",
       "viewer_empty": "Article preview",
       "viewer_hint": "Open a book home page or pick a search result to read here",
@@ -1308,6 +1404,17 @@
       "disabled": "Disabled",
       "err_not_started": "AI engine is not running. Configure and start it in LLM settings first.",
       "err_no_port": "Cannot reach the AI engine port."
+    },
+    "archived": {
+      "title": "Archived conversations",
+      "subtitle": "Archiving deletes nothing: the original conversation is kept in full and stays searchable, it just stops taking up the left-hand list.",
+      "empty": "No archived conversations",
+      "empty_hint": "Hover a conversation in the left list and click the archive icon.",
+      "count": "{{count}} archived conversation(s)",
+      "at": "Archived",
+      "unarchive": "Unarchive",
+      "delete_title": "Permanently delete this conversation?",
+      "delete_message": "The messages and related records of \"{{title}}\" will be removed permanently and cannot be recovered. If you only want it out of the list, unarchive it instead."
     }
   },
   "slash_menu": {
@@ -1348,8 +1455,8 @@
   },
   "project": {
     "title": "Projects",
-    "studio_label": "AGILE PROJECT WORKSPACE",
-    "hero_title": "Turn every goal into continuous agile engineering.",
+    "studio_label": "Workspace",
+    "hero_title": "Workspace",
     "subtitle": "1 Space = 1 Project. Unified workspace with files, agile requirements, tasks, and autonomous agents.",
     "create_hint": "Define goals & requirements to start autonomous collaboration",
     "stats": {
@@ -1358,9 +1465,9 @@
       "recent": "Active in 7d"
     },
     "library_label": "PROJECT WORKSPACES",
-    "library_title": "Project Workspaces",
-    "project_count": "{{count}} project workspace(s)",
-    "search_placeholder": "Search project title, goal...",
+    "library_title": "Workspace",
+    "project_count": "",
+    "search_placeholder": "Search spaces, goals...",
     "clear_search": "Clear search",
     "filter_all": "All",
     "no_matches": "No matching projects",
@@ -1432,7 +1539,8 @@
       "materials": "Materials",
       "whiteboards": "Whiteboards",
       "structure": "Structure",
-      "context": "Context"
+      "context": "Context",
+      "dev_log": "Dev log"
     },
     "status": {
       "active": "Active",
@@ -1447,10 +1555,8 @@
       "done": "Done"
     },
     "task_status": {
-      "backlog": "Backlog",
       "todo": "To do",
       "in_progress": "In progress",
-      "review": "In review",
       "done": "Done",
       "need_material": "Needs material",
       "need_rewrite": "Needs rewrite",
@@ -1458,12 +1564,8 @@
     },
     "requirement_status": {
       "draft": "Draft",
-      "in_analysis": "In analysis",
-      "ready": "Ready",
-      "in_progress": "In progress",
-      "in_review": "In review",
-      "accepted": "Accepted",
-      "rejected": "Rejected"
+      "ready": "Confirmed",
+      "done": "Done"
     },
     "requirement_priority": {
       "p0": "P0 - Blocker / Critical",
@@ -1512,13 +1614,6 @@
       "manage": "Manage",
       "no_milestones": "No milestones yet",
       "view_all_context": "View all context"
-    },
-    "proposals": {
-      "title": "Pending change proposals",
-      "pending_count": "{{count}} pending",
-      "ops_count": "{{count}} operations",
-      "approve": "Approve",
-      "reject": "Reject"
     },
     "structure": {
       "title": "Structure",
@@ -1663,7 +1758,24 @@
       "plan_load_failed": "Unable to load the linked Agent plan",
       "plan_artifacts": "plan artifacts",
       "created_at": "Created",
-      "updated_at": "Updated"
+      "updated_at": "Updated",
+      "completion": "Completion",
+      "evidence_kind": "Evidence kind",
+      "evidence_refs": "Evidence",
+      "evidence_none": "No evidence yet",
+      "uncovered_criteria": "Uncovered acceptance items",
+      "uncovered_criteria_hint": "{{count}} acceptance criteria are not checked in this task checklist",
+      "completion_state": {
+        "open": "Open",
+        "submitted": "Submitted",
+        "verified": "Verified"
+      },
+      "evidence_kind_value": {
+        "programmatic": "Programmatic",
+        "semantic": "Semantic",
+        "manual": "Manual"
+      },
+      "evidence_exit_code": "exit {{code}}"
     },
     "whiteboards": {
       "title": "Project Whiteboards",
@@ -1691,6 +1803,33 @@
       "create_failed": "Failed to create project",
       "save_failed": "Failed to save",
       "title_required": "Project title is required"
+    },
+    "dev_log": {
+      "title": "Development log",
+      "subtitle": "Read back decisions, constraints, run summaries and rejections by type and keyword. Append-only.",
+      "filter_all": "All types",
+      "filter_primary": "Key records",
+      "filter_type": {
+        "decision": "Decision",
+        "constraint": "Constraint",
+        "run_summary": "Run summary",
+        "rejected": "Rejected",
+        "milestone": "Milestone"
+      },
+      "search_placeholder": "Search summary or detail…",
+      "clear_search": "Clear search",
+      "empty": "No development log yet",
+      "empty_hint": "Entries appear here once the agent or runtime records a decision, constraint or run summary.",
+      "no_matches": "No matching entries",
+      "no_matches_hint": "Try another type or keyword.",
+      "author": "Author",
+      "refs": "Refs",
+      "ref_open_failed": "Could not open this reference",
+      "load_more": "Load more",
+      "loading_more": "Loading…",
+      "all_loaded": "End of log",
+      "load_failed": "Failed to read development log",
+      "count": "{{count}}"
     }
   },
   "errors": {

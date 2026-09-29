@@ -3,8 +3,9 @@ use tauri::State;
 use crate::keychain;
 use crate::sidecar;
 use crate::state::AppState;
+use crate::status_telemetry;
 
-fn is_local_llm_provider(provider: &str) -> bool {
+pub(crate) fn is_local_llm_provider(provider: &str) -> bool {
     matches!(provider, "ollama" | "llamacpp" | "lmstudio" | "vllm" | "sglang")
 }
 
@@ -223,6 +224,58 @@ pub async fn ping_sidecar(state: State<'_, AppState>) -> Result<bool, String> {
         .map(|r| r.status().is_success())
         .unwrap_or(false);
     Ok(ok)
+}
+
+#[derive(serde::Serialize)]
+pub struct StatusTelemetry {
+    pub latency_ms: Option<u32>,
+    pub sidecar_cpu_pct: Option<f32>,
+    pub memory_mb: Option<u32>,
+    pub error_count: u32,
+    pub encoding: String,
+}
+
+#[tauri::command]
+pub async fn get_status_telemetry(
+    file_path: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<StatusTelemetry, String> {
+    let port = state.runtime.sidecar_port();
+    let sidecar_pid = state.runtime.sidecar_pid();
+    let latency_ms = match port {
+        Some(port) => status_telemetry::measure_health_latency(port).await,
+        None => None,
+    };
+    let sidecar_cpu_pct = sidecar_pid.and_then(status_telemetry::cpu_percent);
+    let sidecar_rss = sidecar_pid.and_then(status_telemetry::rss_bytes).unwrap_or(0);
+    let host_rss = status_telemetry::rss_bytes(std::process::id()).unwrap_or(0);
+    let total_rss = host_rss.saturating_add(sidecar_rss);
+    let memory_mb = if total_rss == 0 {
+        None
+    } else {
+        Some((total_rss / (1024 * 1024)) as u32)
+    };
+    let error_count = crate::logging::read_recent_entries(
+        &state.app_data_dir,
+        None,
+        Some("error"),
+        None,
+        200,
+    )
+    .map(|entries| entries.len() as u32)
+    .unwrap_or(0);
+    let encoding = file_path
+        .as_deref()
+        .and_then(status_telemetry::detect_file_encoding)
+        .unwrap_or("UTF-8")
+        .to_string();
+    Ok(StatusTelemetry {
+        latency_ms,
+        sidecar_cpu_pct,
+        memory_mb,
+        error_count,
+        encoding,
+    })
 }
 
 pub async fn notify_sidecar_workspace(

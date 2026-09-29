@@ -31,6 +31,7 @@ dependencies = [
     "langgraph>=0.2",
     "libzim>=3.10",
     "langchain-deepseek>=1.0",
+    "pathspec>=0.12",
 ]
 
 [project.optional-dependencies]

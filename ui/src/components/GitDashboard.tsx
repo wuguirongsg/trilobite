@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../lib/tauri";
+import { useWorkspaceProjectId } from "../lib/workspaceProject";
 import type { GitCommit, GitFileStatus } from "../types";
 import { useUiStore } from "../stores/uiStore";
 import { useT } from "../i18n";
@@ -47,10 +48,17 @@ export default function GitDashboard() {
   const [commits, setCommits] = useState<GitCommit[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+  // REQ-63：Git 面板的根 = 当前选中对话的绑定项目；未绑定不显示任何项目内容。
+  const projectId = useWorkspaceProjectId();
 
   const loadPage = async (offset: number, replace: boolean) => {
+    if (!projectId) {
+      setCommits([]);
+      setHasMore(false);
+      return;
+    }
     try {
-      const page = await api.gitLog(PAGE + 1, offset);
+      const page = await api.gitLog(PAGE + 1, offset, projectId);
       const more = page.length > PAGE;
       const slice = page.slice(0, PAGE);
       setCommits((prev) => (replace ? slice : [...prev, ...slice]));
@@ -73,7 +81,20 @@ export default function GitDashboard() {
 
   useEffect(() => {
     refresh();
-  }, []);
+  }, [projectId]);
+
+  if (projectId === null) {
+    return (
+      <div className="h-full overflow-y-auto bg-background">
+        <div className="max-w-[880px] mx-auto px-8 py-10">
+          <div className="font-medium text-on-surface">{t("workspace_fs.unbound_title")}</div>
+          <p className="mt-1 text-xs text-on-surface-variant leading-relaxed">
+            {t("workspace_fs.unbound_hint")}
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   const pendingCount = gitStatus
     ? gitStatus.staged + gitStatus.modified + gitStatus.untracked

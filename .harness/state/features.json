@@ -1,8 +1,8 @@
 {
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
   "_project": "Trilobite",
-  "_sprint": "可观测性与统一日志（Observability & Unified Logging）",
-  "_updated": "2026-09-15",
+  "_sprint": "伙伴独立对话 MVP：独立窗口 + 隔离会话 + 完整 ReAct",
+  "_updated": "2026-09-22",
   "features": [
     {
       "id": "feat-workspace-fs",
@@ -55,84 +55,109 @@
       "id": "feat-autonomy-goal-agenda",
       "description": "结构化 GoalSeed 与自主议程：证据、价值、预算、停止条件、合并去重和生命周期操作",
       "acceptance": "相同问题只形成一个可解释目标，用户能暂停、忽略和继续，重启后目标仍存在",
-      "depends_on": ["feat-autonomy-control-center"],
+      "depends_on": [
+        "feat-autonomy-control-center"
+      ],
       "passes": true
     },
     {
       "id": "feat-app-control-contract",
       "description": "受监督的应用动作基础协议：Host 端固定动作注册表与风险分级、脱敏 AppStateSnapshot、AppAction/Receipt schema、TTL 和幂等校验",
       "acceptance": "未知动作、伪造风险等级、敏感状态读取和过期请求均被 Host 拒绝；已接受不等于已完成，每个动作可查询结构化终态回执",
-      "depends_on": ["feat-autonomy-goal-agenda"],
+      "depends_on": [
+        "feat-autonomy-goal-agenda"
+      ],
       "passes": true
     },
     {
       "id": "feat-app-control-l0",
       "description": "用户委托的 L0 应用内控制：查询脱敏状态，打开页面、工作区文件、设置栏目和自主面板，使用 React Action Bridge 调用现有 store/service",
       "acceptance": "Agent 可打开当前项目 README 与指定设置栏目；后台来源不能抢占前台；未保存内容不会被自动丢弃；所有动作都有 Host 回执和审计",
-      "depends_on": ["feat-app-control-contract"],
+      "depends_on": [
+        "feat-app-control-contract"
+      ],
       "passes": true
     },
     {
       "id": "feat-autonomy-scheduler",
       "description": "后台调度与时间连续性：drive tick、到期扫描、并发上限、全局暂停和跨重启恢复",
       "acceptance": "没有聊天消息时可按 next_check_at 唤醒；重启后不会遗漏或重复唤醒",
-      "depends_on": ["feat-autonomy-goal-agenda", "feat-app-control-l0"],
+      "depends_on": [
+        "feat-autonomy-goal-agenda",
+        "feat-app-control-l0"
+      ],
       "passes": true
     },
     {
       "id": "feat-autonomy-test-sensor",
       "description": "第一只真实传感器：以结构化退出码和日志引用接入测试/进程失败事件",
       "acceptance": "真实测试失败无需用户发送聊天消息即可进入反射引擎并形成单一议程项",
-      "depends_on": ["feat-autonomy-scheduler"],
+      "depends_on": [
+        "feat-autonomy-scheduler"
+      ],
       "passes": true
     },
     {
       "id": "feat-autonomy-bounded-observation",
       "description": "受预算的最小主动观察：读取日志、检查相关 diff、运行一次白名单目标测试",
       "acceptance": "测试失败可完成一次只读、有限、可暂停的调查，并在预算或停止条件满足时结束",
-      "depends_on": ["feat-autonomy-test-sensor"],
+      "depends_on": [
+        "feat-autonomy-test-sensor"
+      ],
       "passes": true
     },
     {
       "id": "feat-autonomy-outcome-feedback",
       "description": "Outcome 与反馈：证据、置信度变化、目标推进、下一检查、用户注意力和采纳反馈",
       "acceptance": "探索结果会更新后续目标与唤醒；只有高价值结果或待决事项进入聊天",
-      "depends_on": ["feat-autonomy-bounded-observation"],
+      "depends_on": [
+        "feat-autonomy-bounded-observation"
+      ],
       "passes": true
     },
     {
       "id": "feat-autonomy-long-run-hardening",
       "description": "长期运行硬化：日志保留、状态损坏恢复、循环检测、资源指标和虚拟时间回放",
       "acceptance": "通过 24 小时虚拟回放，重启、重复事件和损坏状态不会导致失忆、重复通知或无限调用",
-      "depends_on": ["feat-autonomy-outcome-feedback"],
+      "depends_on": [
+        "feat-autonomy-outcome-feedback"
+      ],
       "passes": true
     },
     {
       "id": "feat-autonomy-situation",
       "description": "情境图为自主主视图：事件默认记录为当下世界，仅可取证的测试失败进入议程",
       "acceptance": "聊天工具噪声不再形成待处理目标；/autonomy/state 含 situation（事实、通道覆盖、缺口）；自主面板以观察列表为主，未接入通道显示为缺口",
-      "depends_on": ["feat-autonomy-long-run-hardening"],
+      "depends_on": [
+        "feat-autonomy-long-run-hardening"
+      ],
       "passes": true
     },
     {
       "id": "feat-autonomy-web-world",
       "description": "网络情境：用户勾选领域后，预置知名源 + 有预算搜索写入 source=web 观察，不经笔记采集管线",
       "acceptance": "勾选领域后网络通道不再是未接入；RSS/搜索新标题进入情境图且不形成议程；抓取复用 crawler，不写 NoteDraft",
-      "depends_on": ["feat-autonomy-situation"],
+      "depends_on": [
+        "feat-autonomy-situation"
+      ],
       "passes": true
     },
     {
       "id": "feat-chat-world-grounding",
       "description": "对话按领域/实体检索注入少量当下世界观察，并提供 consult_world；本地任务不注入",
       "acceptance": "改代码类消息不带新闻；命中已选领域或实体时最多注入 5 条带 URL 的观察；consult_world 可在未自动注入时查阅记录",
-      "depends_on": ["feat-autonomy-web-world"],
+      "depends_on": [
+        "feat-autonomy-web-world"
+      ],
       "passes": true
     },
     {
       "id": "feat-conversational-plan-mode",
       "description": "Plan 在同一条 /chat 对话中生成、批准和执行；计划块只读；产物走工作区文件；running 计划当轮上限 100",
       "acceptance": "建计划后同一轮不能执行；用户对话批准后工具与步骤出现在后续消息；无保存到笔记/执行全部按钮；running 计划当轮上限 100",
-      "depends_on": ["feat-chat-world-grounding"],
+      "depends_on": [
+        "feat-chat-world-grounding"
+      ],
       "passes": true
     },
     {
@@ -146,49 +171,65 @@
       "id": "feat-runtime-child-bind-port",
       "description": "sidecar/llama-server 自行绑定 127.0.0.1:0 并经控制通道回报实际端口，移除 pick_free_port() 探测后释放的窗口",
       "acceptance": "不存在 host 侧探测→释放→子进程再绑定的竞争；实际端口只从子进程回报取得；端口不写入全局配置",
-      "depends_on": ["feat-runtime-instance-manager"],
+      "depends_on": [
+        "feat-runtime-instance-manager"
+      ],
       "passes": true
     },
     {
       "id": "feat-runtime-candidate-isolation",
       "description": "candidate 实例禁用托盘、全局快捷键和默认外部副作用",
       "acceptance": "candidate 启动不注册托盘/快捷键；baseline 与 candidate 并行互不抢占；candidate 不产生外部不可逆副作用",
-      "depends_on": ["feat-runtime-instance-manager"],
+      "depends_on": [
+        "feat-runtime-instance-manager"
+      ],
       "passes": true
     },
     {
       "id": "feat-runtime-process-tree-cleanup",
       "description": "保存 instance receipt；崩溃或父进程退出时按进程树完整清理",
       "acceptance": "父进程退出/崩溃后 sidecar 与 llama 进程组被完整回收，无僵尸进程；receipt 可用于诊断残留",
-      "depends_on": ["feat-runtime-instance-manager", "feat-runtime-child-bind-port"],
+      "depends_on": [
+        "feat-runtime-instance-manager",
+        "feat-runtime-child-bind-port"
+      ],
       "passes": true
     },
     {
       "id": "feat-runtime-ui-custom-protocol",
       "description": "每实例注册带 nonce 的 UI 自定义协议，Host 服务外部 generation ui/dist，不依赖编译期 frontendDist",
       "acceptance": "指定任意外部 dist 即可渲染，无需重编 Rust；路径逃逸/绝对路径被拒；未知路径回退 index.html；错误 nonce 被拒",
-      "depends_on": ["feat-runtime-instance-manager"],
+      "depends_on": [
+        "feat-runtime-instance-manager"
+      ],
       "passes": true
     },
     {
       "id": "feat-runtime-generation-pointer",
       "description": "持久化 generation 指针（baseline/active/previous-good）+ 路径与校验信息，原子写、启动校验",
       "acceptance": "指针跨重启保留；切换原子；candidate 不能写基线或指针到自身数据根之外",
-      "depends_on": ["feat-runtime-instance-manager"],
+      "depends_on": [
+        "feat-runtime-instance-manager"
+      ],
       "passes": true
     },
     {
       "id": "feat-runtime-ui-build-switch",
       "description": "UI-only build 到临时目录 → 校验 → 原子切换；失败回退 candidate → previous-good → baseline，窗口重载",
       "acceptance": "坏 candidate 自动回退；换 UI 不触发 Cargo；运行中窗口重载到新 generation",
-      "depends_on": ["feat-runtime-ui-custom-protocol", "feat-runtime-generation-pointer"],
+      "depends_on": [
+        "feat-runtime-ui-custom-protocol",
+        "feat-runtime-generation-pointer"
+      ],
       "passes": true
     },
     {
       "id": "feat-runtime-ui-auth-tighten",
       "description": "移除 http://127.0.0.1:* broad remote 授权；仅 host 服务的 generation origin 可 invoke；Vite 模式显式 gated 为实验",
       "acceptance": "另一本机 HTTP 页面无法调用 Tauri 命令；active generation 经自定义协议加载；Vite 仅显式开发开关",
-      "depends_on": ["feat-runtime-ui-custom-protocol"],
+      "depends_on": [
+        "feat-runtime-ui-custom-protocol"
+      ],
       "passes": true
     },
     {
@@ -223,21 +264,27 @@
       "id": "feat-rust-runtime-crate",
       "description": "新建 crates/trilobite-runtime：迁移 generation 指针逻辑与 RuntimeInstanceManager（经 ManagedChild trait 解耦 sidecar 句柄）、实例身份与 receipt/端口辅助函数",
       "acceptance": "runtime crate 有独立单测；src-tauri 仍可运行且行为不变；cargo test/clippy 通过",
-      "depends_on": ["feat-rust-protocol-crate"],
+      "depends_on": [
+        "feat-rust-protocol-crate"
+      ],
       "passes": true
     },
     {
       "id": "feat-rust-capability-crate",
       "description": "新建 crates/trilobite-capability，把仍通用的文件/Git/加密/搜索/资源/预览从 inknote-storage 与 commands/notes 迁入",
       "acceptance": "能力有独立单测；命令只做 wiring；现有工作区/项目/搜索流程可用",
-      "depends_on": ["feat-rust-runtime-crate"],
+      "depends_on": [
+        "feat-rust-runtime-crate"
+      ],
       "passes": true
     },
     {
       "id": "feat-rust-tauri-thin-legacy",
       "description": "src-tauri 收敛为平台适配 + command wiring；Note CRUD 移入 trilobite-legacy；inknote-core 配置入 protocol/runtime、Note 模型入 legacy",
       "acceptance": "src-tauri 只保留平台适配与 wiring；/chat、文件、项目、数据库、回退链路持续可用",
-      "depends_on": ["feat-rust-capability-crate"],
+      "depends_on": [
+        "feat-rust-capability-crate"
+      ],
       "passes": true
     },
     {
@@ -286,14 +333,23 @@
       "id": "feat-legacy-note-backend-removal",
       "description": "删除 commands/notes 中无调用命令（links/export/git_history/annotations 及 crud/encryption/search/assets 死部分），收敛 noteStore、types.ts Note 类型与 host /notes 端点",
       "acceptance": "全仓无死命令与 noteStore/Note 类型引用；/chat、文件、项目、搜索、Agent 落盘持续可用；Rust/UI 构建与测试通过",
-      "depends_on": ["feat-workspace-quick-capture", "feat-workspace-plan-artifact", "feat-chat-file-reference", "feat-project-file-reference", "feat-app-file-router", "feat-settings-trash-migration"],
+      "depends_on": [
+        "feat-workspace-quick-capture",
+        "feat-workspace-plan-artifact",
+        "feat-chat-file-reference",
+        "feat-project-file-reference",
+        "feat-app-file-router",
+        "feat-settings-trash-migration"
+      ],
       "passes": true
     },
     {
       "id": "feat-legacy-crate-removal",
       "description": "Note 模型/FsStorage 无引用后收敛或删除 trilobite-legacy，完成旧笔记域退场",
       "acceptance": "trilobite-legacy 无生产引用或被删除；工作区/项目/搜索/Agent 流程不受影响；构建与测试通过",
-      "depends_on": ["feat-legacy-note-backend-removal"],
+      "depends_on": [
+        "feat-legacy-note-backend-removal"
+      ],
       "passes": true
     },
     {
@@ -307,7 +363,9 @@
       "id": "feat-runtime-node-ui-build",
       "description": "UI-only build 优先通过受管 Node 执行，缺失系统 Node 也能构建 generation dist；回退源码 node_modules；仍不触发 Cargo",
       "acceptance": "无系统 Node 与源码 node_modules 时用受管 Node 完成构建并原子晋升；受管 Node 缺失且无回退时明确报错且指针不变",
-      "depends_on": ["feat-runtime-node-artifact"],
+      "depends_on": [
+        "feat-runtime-node-artifact"
+      ],
       "passes": true
     },
     {
@@ -321,21 +379,31 @@
       "id": "feat-runtime-ui-build-catalog",
       "description": "发布流水线生成平台化、锁定、裁剪并验签的 UI 构建依赖层（受管 Node + Vite 依赖），写入签名 catalog",
       "acceptance": "构建产出可发布 artifact 与哈希；下载后无开发环境即可构建 UI；体积不含未裁剪开发目录",
-      "depends_on": ["feat-runtime-node-artifact"],
+      "depends_on": [
+        "feat-runtime-node-artifact"
+      ],
       "passes": true
     },
     {
       "id": "feat-release-bundle-verify",
       "description": "在无 Node/Python/Rust 的受支持机器安装发布包后验证 baseline 可用、进化时才按需拉取受管运行时、失败可回退",
       "acceptance": "baseline 聊天与 sidecar 可用；未启用进化不下载工具链；下载/构建失败 baseline 仍可启动；运行时版本与哈希可诊断",
-      "depends_on": ["feat-runtime-node-ui-build", "feat-runtime-baseline-generation", "feat-runtime-ui-build-catalog"],
-      "passes": false
+      "depends_on": [
+        "feat-runtime-node-ui-build",
+        "feat-runtime-baseline-generation",
+        "feat-runtime-ui-build-catalog"
+      ],
+      "passes": true
     },
     {
       "id": "feat-runtime-node-windows",
       "description": "Windows x64 受管 Node artifact、依赖层与 UI 构建验收，复用跨平台 catalog 与构建路径",
       "acceptance": "Windows 无系统 Node 时可由受管 Node 构建 UI；artifact 校验、解压与可执行权限路径通过",
-      "depends_on": ["feat-runtime-node-artifact", "feat-runtime-node-ui-build", "feat-runtime-ui-build-catalog"],
+      "depends_on": [
+        "feat-runtime-node-artifact",
+        "feat-runtime-node-ui-build",
+        "feat-runtime-ui-build-catalog"
+      ],
       "passes": false
     },
     {
@@ -349,28 +417,36 @@
       "id": "feat-autonomy-event-retention",
       "description": "事件保留策略 min(最近 2 年, 10 万条)，tick 节流裁剪，并同步清理超期 test-logs",
       "acceptance": "超过 2 年或 10 万条时裁剪最旧；裁剪不阻塞每次写入；被裁事件对应的测试日志文件被清理",
-      "depends_on": ["feat-autonomy-event-store"],
+      "depends_on": [
+        "feat-autonomy-event-store"
+      ],
       "passes": true
     },
     {
       "id": "feat-autonomy-events-api",
       "description": "GET /autonomy/events：时间范围/通道/类型/关键词筛选 + keyset 游标分页，返回完整事件字段",
       "acceptance": "可按 from/to/source/kind/q 过滤；游标翻页稳定不重不漏；limit 上限受控；不使用 OFFSET",
-      "depends_on": ["feat-autonomy-event-store"],
+      "depends_on": [
+        "feat-autonomy-event-store"
+      ],
       "passes": true
     },
     {
       "id": "feat-autonomy-observations-page",
       "description": "自主面板观察区「查看全部」入口 + 应用级全屏观察详情页：时间/通道/类型筛选、关键词搜索、游标分页、完整字段与证据跳转",
       "acceptance": "面板入口可打开全屏详情页并关闭返回；筛选/搜索改变重置分页；证据按类型跳转（URL/工作区文件/日志）；离线与空态明确",
-      "depends_on": ["feat-autonomy-events-api"],
+      "depends_on": [
+        "feat-autonomy-events-api"
+      ],
       "passes": true
     },
     {
       "id": "feat-world-consult-time-range",
       "description": "consult_world(query, days=7, k=5) 直接查询事件库历史网络观察；对话自动注入仍只用最近窗口",
       "acceptance": "consult_world 可返回指定天数内的历史 web 观察；不指定默认 7 天；自动注入行为与延迟不回归",
-      "depends_on": ["feat-autonomy-event-store"],
+      "depends_on": [
+        "feat-autonomy-event-store"
+      ],
       "passes": true
     },
     {
@@ -384,133 +460,183 @@
       "id": "feat-organism-lab-adapter",
       "description": "确定性探索实验室：4 个匿名对象（稳定/多步可学/纯噪声/中途漂移），probe_object(id,input) 返回真实计算，外生随机按对象ID+探针序号派生，标签不进入特征",
       "acceptance": "同 seed 同动作序列结果可复现；噪声/漂移行为与标签一致且标签不出现在输出 schema；漂移仅改变隐藏关系并暴露为普通观测偏差",
-      "depends_on": ["feat-organism-models-store"],
+      "depends_on": [
+        "feat-organism-models-store"
+      ],
       "passes": true
     },
     {
       "id": "feat-organism-service-loop",
       "description": "OrganismService 单控制线程：生命周期状态机、capacity-1 队列、observe/tick/next_decision/complete_probe/snapshot/pause/resume，独立 1s 节拍，不启用预算门控",
       "acceptance": "无聊天时按 1s 推进并产生决策；同一时刻仅一个 episode；pause/resume 生效；snapshot 为只读缓存；慢操作经 worker 不阻塞节拍；关闭预算不触发 budget_wait",
-      "depends_on": ["feat-organism-models-store"],
+      "depends_on": [
+        "feat-organism-models-store"
+      ],
       "passes": true
     },
     {
       "id": "feat-organism-api",
       "description": "复用 sidecar 授权的 organism API：GET state、PUT config、POST pause/resume、GET episodes 列表与详情、POST lab/runs、GET lab/runs/{id}",
       "acceptance": "无新公共端口；config 不含任意权重改写；episodes 游标分页不重不漏；lab run 不触达真实工作区",
-      "depends_on": ["feat-organism-service-loop"],
+      "depends_on": [
+        "feat-organism-service-loop"
+      ],
       "passes": true
     },
     {
       "id": "feat-organism-process-ui",
       "description": "自主面板「探索」页签：正在关注、过程时间线、兴趣变化、发现卡片、暂停/恢复/查看实验室；用户可见文案由事件模板生成",
       "acceptance": "面板可见真实对象/动作/工具结果/学习更新/下次选择；样本不足显示不足；不把概率变化等同既定决策；不因 UI 轮询触发采样",
-      "depends_on": ["feat-organism-api"],
+      "depends_on": [
+        "feat-organism-api"
+      ],
       "passes": true
     },
     {
       "id": "feat-organism-snn-policy",
       "description": "可选 organism 依赖组 + lazy import + snnTorch recurrent LIF(128) + 可学习读出(33) + 136 维编码 + masked softmax + 固定 seed reservoir；缺依赖显示 unavailable",
       "acceptance": "LIF 发放/泄漏/复位数值单测通过；参考步与 snnTorch 时序一致；masked 动作概率为 0；缺依赖不静默用规则冒充 SNN",
-      "depends_on": ["feat-organism-service-loop"],
+      "depends_on": [
+        "feat-organism-service-loop"
+      ],
       "passes": true
     },
     {
       "id": "feat-organism-action-space",
       "description": "动作空间 SAMPLE/COMPARE/INVESTIGATE/REVISIT/WAIT 与有效性 mask；ExplorationImpulse 投影含 id/episode/frontier/slot_epoch/action/policy_version/decision_seq/evidence_refs/created_at",
       "acceptance": "无效动作被 mask 且采样概率为 0；动作选择为 (frontier_id, action_kind) 或 WAIT；mask 由对象状态/权限产生而非模型兴趣",
-      "depends_on": ["feat-organism-snn-policy"],
+      "depends_on": [
+        "feat-organism-snn-policy"
+      ],
       "passes": true
     },
     {
       "id": "feat-organism-frontier-scan",
       "description": "真实工作区白名单扫描（≤200 文件、单文件 256KiB、排除凭据/隐藏/构建产物）+ FrontierPool 128 / 8 槽 + slot_epoch 轮换与理由记录",
       "acceptance": "只纳入白名单文本；episode 未结束不换槽；轮换重置对应读出与短时状态但保留旧对象统计；空池不制造疑惑并显示缺少可探索对象",
-      "depends_on": ["feat-organism-action-space"],
+      "depends_on": [
+        "feat-organism-action-space"
+      ],
       "passes": true
     },
     {
       "id": "feat-organism-readout-learning",
       "description": "三因子 eligibility 读出更新、baseline EMA（决策时快照）、反事实概率重算、单次结算幂等（episode_id+measurement_version 唯一）",
       "acceptance": "有限差分与公式一致；正 advantage 提高所选动作概率；相同结果投递两次不重复更新；反事实重算使用克隆状态不推进真实网络",
-      "depends_on": ["feat-organism-snn-policy", "feat-organism-models-store"],
+      "depends_on": [
+        "feat-organism-snn-policy",
+        "feat-organism-models-store"
+      ],
       "passes": true
     },
     {
       "id": "feat-organism-predictor-evaluator",
       "description": "每适配器独立预测器与 LP/V/N/C/D 测量；C=0（预算关闭）；无程序校验器的语义命题标 unverified 不计 LP/V；同集验证与内容版本固定",
       "acceptance": "LP 仅在 ≥8 独立样本且 ≥4 验证样本时计算，否则 insufficient_data；不得奖励高误差；LLM 自评不计分；测量与事实观测、LLM 假设分列保存",
-      "depends_on": ["feat-organism-models-store", "feat-organism-lab-adapter"],
+      "depends_on": [
+        "feat-organism-models-store",
+        "feat-organism-lab-adapter"
+      ],
       "passes": true
     },
     {
       "id": "feat-organism-lab-closed-loop",
       "description": "无头闭环实验室：学习 SNN 与冻结 SNN、随机、线性策略共享环境闭环对照，输出总成本/探针数/访问分布与配对差值",
       "acceptance": "可离线复现决策与更新；对照组共享感知、Frontier、预测器与预算（关闭）；输出失败 seed 如实报告，不挑选成功 seed",
-      "depends_on": ["feat-organism-readout-learning", "feat-organism-predictor-evaluator", "feat-organism-lab-adapter"],
+      "depends_on": [
+        "feat-organism-readout-learning",
+        "feat-organism-predictor-evaluator",
+        "feat-organism-lab-adapter"
+      ],
       "passes": true
     },
     {
       "id": "feat-organism-workspace-explorer",
       "description": "真实模式基础工具 read_scoped_text/query_scoped_events/compare_structured_values/follow_scoped_reference；INVESTIGATE 经 get_llm() 固定 planner 契约，至多 3 步",
       "acceptance": "只读、受限、不执行任意 shell；planner 无可执行问题记 inconclusive 并结束；LLM 不能改写 SNN 选定的领地/对象；取样足够时可不调用 LLM",
-      "depends_on": ["feat-organism-frontier-scan"],
+      "depends_on": [
+        "feat-organism-frontier-scan"
+      ],
       "passes": true
     },
     {
       "id": "feat-organism-discoveries",
       "description": "发现卡：question、支持/反对证据、verified/pending/refuted、下次可观察条件、supersedes",
       "acceptance": "每条发现可追溯到证据引用；反证被保存；被否定发现不产生正 V；语义命题未经程序校验标 unverified",
-      "depends_on": ["feat-organism-workspace-explorer", "feat-organism-predictor-evaluator"],
+      "depends_on": [
+        "feat-organism-workspace-explorer",
+        "feat-organism-predictor-evaluator"
+      ],
       "passes": true
     },
     {
       "id": "feat-organism-workspace-e2e",
       "description": "真实工作区端到端：UI 启用后无聊天、无手动 run 由 SNN 发起合法探索，至少一条源自真实工作区且证据可打开的 episode",
       "acceptance": "展示对象选择/实际取样/问题或未决结果/反馈记录/后续决定；非固定 pipeline 回放；真实模式仅验收参与与可追溯，不声称学习",
-      "depends_on": ["feat-organism-workspace-explorer", "feat-organism-process-ui"],
+      "depends_on": [
+        "feat-organism-workspace-explorer",
+        "feat-organism-process-ui"
+      ],
       "passes": true
     },
     {
       "id": "feat-organism-restart-recovery",
       "description": "checkpoint 与恢复：动作投递前/结果后/checkpoint 前后杀进程不重复收费或训练；重启恢复 probing 为 interrupted，仅幂等读操作可重试一次",
       "acceptance": "updates 唯一约束阻止重复加权；无结果不得虚构 LP；缺 checkpoint 文件退回上个已验证版本；schema 不兼容保留旧检查点并明示重置",
-      "depends_on": ["feat-organism-readout-learning", "feat-organism-models-store"],
-      "passes": false
+      "depends_on": [
+        "feat-organism-readout-learning",
+        "feat-organism-models-store"
+      ],
+      "passes": true
     },
     {
       "id": "feat-organism-participation-verification",
       "description": "参与/学习证据工具：删除脉冲输入后选择分布变化、更新前后同状态反事实分布、重复结果不更新；分别报告参与与学习两层",
       "acceptance": "有因果链 输入状态→脉冲→选择分布→采样动作→工具执行；仅显示脉冲波形不算通过；单次概率变化不宣称为长期能力",
-      "depends_on": ["feat-organism-readout-learning", "feat-organism-process-ui"],
-      "passes": false
+      "depends_on": [
+        "feat-organism-readout-learning",
+        "feat-organism-process-ui"
+      ],
+      "passes": true
     },
     {
       "id": "feat-organism-mvp-verify",
       "description": "MVP 收口：实验发行 organism 可选依赖配置与从 UI 启用路径；MVP 验收报告（真实参与 + 实验室学习闭环）；统计优越性单列后续 gate",
       "acceptance": "缺依赖显示 unavailable；配置/安装/回退可诊断；报告成功与失败两类 seed 结果；预算与统计优越性不在本 gate 内",
-      "depends_on": ["feat-organism-workspace-e2e", "feat-organism-lab-closed-loop", "feat-organism-restart-recovery", "feat-organism-participation-verification"],
-      "passes": false
+      "depends_on": [
+        "feat-organism-workspace-e2e",
+        "feat-organism-lab-closed-loop",
+        "feat-organism-restart-recovery",
+        "feat-organism-participation-verification"
+      ],
+      "passes": true
     },
     {
       "id": "feat-organism-multi-source-frontier",
       "description": "多来源 Frontier：工作区白名单文件 + 世界观察事件；scope 过滤生效并可重新扫描；同源不重复且越界对象退役",
       "acceptance": "世界观察（web/带 URL 事件）进入探索对象且可取样读取；scope 改变后仅保留范围内对象；重复扫描不产生重复对象",
-      "depends_on": ["feat-organism-workspace-explorer"],
+      "depends_on": [
+        "feat-organism-workspace-explorer"
+      ],
       "passes": true
     },
     {
       "id": "feat-organism-exploration-theme",
       "description": "深度主题：INVESTIGATE 产出 theme + follow_up_questions，跨轮次把未决问题带回 planner，Discovery 支持 theme/supersedes 并写回 frontier",
       "acceptance": "同一对象的后续调查收到上一轮的未决问题；同一主题的新发现 supersede 旧待验证发现；无问题不重复插入",
-      "depends_on": ["feat-organism-discoveries"],
+      "depends_on": [
+        "feat-organism-discoveries"
+      ],
       "passes": true
     },
     {
       "id": "feat-organism-motivation-feedback",
       "description": "动机特征回填：evaluator 的 LP/预测损失/不确定性/未决命题/重复/失败率写回 SNN 编码器；全局背景（未服务对象比例、繁忙、新事件、无效动作率）进入输入；measurements 增 prediction_loss（schema v3）",
       "acceptance": "调查结算后对应对象的动机特征发生可观察变化；全局背景进入 136 维输入；schema 从 v2 自动迁移到 v3",
-      "depends_on": ["feat-organism-predictor-evaluator", "feat-organism-readout-learning"],
+      "depends_on": [
+        "feat-organism-predictor-evaluator",
+        "feat-organism-readout-learning"
+      ],
       "passes": true
     },
     {
@@ -524,21 +650,27 @@
       "id": "feat-chat-conversation-store",
       "description": "agentStore 拆为 selectedConversationId、conversationsById[messages,draft]、runsById、activeRunByConversation、pendingAuthByRun；AgentPanel 只派生当前 conversation 的 isRunning",
       "acceptance": "任一 conversation 运行不影响其他 conversation 输入可用；切换 conversation 保留各自消息与草稿；无活动 run 的 conversation 输入立即可用",
-      "depends_on": ["feat-chat-message-identity"],
+      "depends_on": [
+        "feat-chat-message-identity"
+      ],
       "passes": true
     },
     {
       "id": "feat-chat-run-client",
       "description": "把 AgentPanel 内 SSE 执行闭包抽为应用级 ChatRunClient/Manager，生命周期独立于组件挂载；按 runId/targetMessageId 路由事件，每个 run 独立 AbortController 与取消",
       "acceptance": "组件卸载/重挂不停止运行；停止只取消目标 run；token/tool/auth 事件只进入对应 conversation 的目标 assistant 消息",
-      "depends_on": ["feat-chat-conversation-store"],
+      "depends_on": [
+        "feat-chat-conversation-store"
+      ],
       "passes": true
     },
     {
       "id": "feat-chat-auth-attention-queue",
       "description": "授权请求改为全局 Attention 队列并按 run 分桶；每条标注来源 conversation、run、工具与参数摘要，决定路由到正确 run",
       "acceptance": "两个并发授权同时可见互不覆盖；对某条的决定只作用于其 run；run 结束时清理其待决授权",
-      "depends_on": ["feat-chat-run-client"],
+      "depends_on": [
+        "feat-chat-run-client"
+      ],
       "passes": true
     },
     {
@@ -559,35 +691,49 @@
       "id": "feat-chat-parallel-slice-a-verify",
       "description": "Slice A 验收：两个 conversation 同时 running、切换与重挂不丢、单独取消、独立授权、并发保存不丢索引",
       "acceptance": "A、B 同时 running 且事件只进入各自消息；停 A 后 B 继续；重复停止与重复创建幂等；同 conversation 第二次发送被拒或排队；并发保存无索引丢失",
-      "depends_on": ["feat-chat-run-client", "feat-chat-auth-attention-queue", "feat-chat-admission-control", "feat-conv-history-atomic-write"],
+      "depends_on": [
+        "feat-chat-run-client",
+        "feat-chat-auth-attention-queue",
+        "feat-chat-admission-control",
+        "feat-conv-history-atomic-write"
+      ],
       "passes": true
     },
     {
       "id": "feat-chat-run-supervisor",
       "description": "ChatRunSupervisor 运行账本：SQLite chat_runs/chat_run_events（(run_id,seq) 主键、(conversation_id,status) 索引）、状态机、单调事件 seq、后台 task、订阅断开不取消",
       "acceptance": "run 状态与事件可持久化并按 seq 回放；浏览器断开只移除 subscriber；sidecar 重启把非终态 run 标 interrupted",
-      "depends_on": ["feat-chat-admission-control"],
+      "depends_on": [
+        "feat-chat-admission-control"
+      ],
       "passes": true
     },
     {
       "id": "feat-chat-run-events-api",
       "description": "运行事件 API：POST /chat/runs（幂等）、GET /chat/runs/{id}、GET events?after_seq=N（回放+SSE 不重不漏）、GET runs?status=active、POST cancel；旧 /chat 兼容包装",
       "acceptance": "after_seq 重连不重不漏；重复 turn_id 返回原 run；active 列表可恢复任务；旧 /chat 前端行为不回归",
-      "depends_on": ["feat-chat-run-supervisor"],
+      "depends_on": [
+        "feat-chat-run-supervisor"
+      ],
       "passes": true
     },
     {
       "id": "feat-chat-run-reconnect-ui",
       "description": "可重连运行 UI：页面卸载/重挂恢复、应用启动恢复 active runs、非终态 interrupted 明示、历史列表 running/queued/awaiting-auth/failed 徽标与定位/取消",
       "acceptance": "切视图或重挂不遗失任务；重启后非终态显示 interrupted 且保留已产生事件；可对列表中的 run 定位与取消",
-      "depends_on": ["feat-chat-run-events-api", "feat-chat-run-client"],
+      "depends_on": [
+        "feat-chat-run-events-api",
+        "feat-chat-run-client"
+      ],
       "passes": true
     },
     {
       "id": "feat-chat-parallel-slice-b-verify",
       "description": "Slice B 验收：重连回放、页面/应用恢复、sidecar 重启 interrupted 语义与副作用审计保留",
       "acceptance": "重连不重不漏；重启后不自动重放可能有副作用的回合；已产生事件与 run_id 审计保留可查",
-      "depends_on": ["feat-chat-run-reconnect-ui"],
+      "depends_on": [
+        "feat-chat-run-reconnect-ui"
+      ],
       "passes": true
     },
     {
@@ -601,49 +747,415 @@
       "id": "feat-host-logging",
       "description": "Rust 安装 tracing-subscriber，Host 日志以 JSONL 落盘（并保留 stderr 人读输出）；启动记录版本、运行模式、generation、数据根",
       "acceptance": "启动后 host 日志目录出现 JSONL；tracing info/warn/error 均落盘；不再出现日志被丢弃；写失败降级 stderr 不影响启动",
-      "depends_on": ["feat-log-schema-paths"],
+      "depends_on": [
+        "feat-log-schema-paths"
+      ],
       "passes": true
     },
     {
       "id": "feat-sidecar-logging",
       "description": "Python logging 以 JSONL FileHandler 落盘并捕获 uvicorn 日志；Rust spawn sidecar 时把 stdout/stderr 重定向到同一日志文件作为兜底",
       "acceptance": "sidecar 日志目录出现 JSONL；uvicorn 启动/访问/错误在文件中；Python 初始化前崩溃仍有 stderr 兜底文件；轮转生效",
-      "depends_on": ["feat-log-schema-paths"],
+      "depends_on": [
+        "feat-log-schema-paths"
+      ],
       "passes": true
     },
     {
       "id": "feat-ui-logging",
       "description": "UI logger shim 接管 console.* 并批量转发到 Host command 落盘；防递归、限频、异常不阻断 UI",
       "acceptance": "UI 关键 console 输出出现在 ui 日志；转发失败不影响功能；无无限递归；批量且有限频",
-      "depends_on": ["feat-log-schema-paths", "feat-host-logging"],
+      "depends_on": [
+        "feat-log-schema-paths",
+        "feat-host-logging"
+      ],
       "passes": true
     },
     {
       "id": "feat-log-correlation",
       "description": "跨层关联 id：session_id/run_id/conversation_id/project_id/generation_id 在 UI→Host→sidecar 透传并写入日志行",
       "acceptance": "同一次 chat run 的 UI/host/sidecar 日志可用 run_id 关联；无关联时字段为空而不是报错；关联不泄露凭据",
-      "depends_on": ["feat-host-logging", "feat-sidecar-logging", "feat-ui-logging"],
+      "depends_on": [
+        "feat-host-logging",
+        "feat-sidecar-logging",
+        "feat-ui-logging"
+      ],
       "passes": true
     },
     {
       "id": "feat-log-reader-api",
       "description": "Host 只读日志查询 API（source/level/since/pattern/limit、keyset 分页）与 Agent read_logs 工具，按需读取不加载全量",
       "acceptance": "可按 source/level/since/pattern/limit 筛选；limit 有上限且只读无副作用；结果是带来源与时间戳的日志条目；工具结果标注数据源与时间范围",
-      "depends_on": ["feat-host-logging", "feat-sidecar-logging", "feat-log-schema-paths"],
+      "depends_on": [
+        "feat-host-logging",
+        "feat-sidecar-logging",
+        "feat-log-schema-paths"
+      ],
       "passes": true
     },
     {
       "id": "feat-log-error-sensor",
       "description": "error/fatal 日志（有界、去重）接入自主事件，形成情境观察/议程候选；不产生外部副作用",
       "acceptance": "重复错误只形成一个议程项；日志噪声不刷屏；不触发写操作；可解释来源（文件/logger/摘要）",
-      "depends_on": ["feat-sidecar-logging", "feat-host-logging"],
+      "depends_on": [
+        "feat-sidecar-logging",
+        "feat-host-logging"
+      ],
       "passes": true
     },
     {
       "id": "feat-logging-verify",
       "description": "日志能力验收：三层落盘、崩溃前日志保留、跨层关联、Agent 可读、敏感信息不落盘",
       "acceptance": "杀进程崩溃场景有日志可查；run_id 可跨三层追踪；read_logs 可定位一次失败；扫描日志确认无 API key/token",
-      "depends_on": ["feat-log-schema-paths", "feat-host-logging", "feat-sidecar-logging", "feat-ui-logging", "feat-log-correlation", "feat-log-reader-api", "feat-log-error-sensor"],
+      "depends_on": [
+        "feat-log-schema-paths",
+        "feat-host-logging",
+        "feat-sidecar-logging",
+        "feat-ui-logging",
+        "feat-log-correlation",
+        "feat-log-reader-api",
+        "feat-log-error-sensor"
+      ],
+      "passes": true
+    },
+    {
+      "id": "feat-code-doc-truth",
+      "description": "修正 README/CLAUDE/AGENTS 文档真相源漂移与断链；README 不复制生命周期状态，CLAUDE 仅兼容导入与 Claude 专属差异",
+      "acceptance": "全仓文档无指向不存在文件的链接；README 不再把已实现功能写成未实现；AGENTS/CLAUDE 不重复 features.json 状态；断链检查通过",
+      "depends_on": [],
+      "passes": true
+    },
+    {
+      "id": "feat-code-project-instructions",
+      "description": "Git root→cwd 逐层发现 AGENTS.override.md/AGENTS.md/CLAUDE.md 并注入代码任务系统段；广播 project_instructions_loaded；UI 展示来源列表",
+      "acceptance": "代码项目对话可列出加载的规则文件、相对路径与字节数；32KiB 上限触发截断并产生 warnings；symlink 逃逸被拒；无 git 仓库降级不报错；UI 可展开来源列表",
+      "depends_on": [
+        "feat-code-doc-truth"
+      ],
+      "passes": true
+    },
+    {
+      "id": "feat-code-repo-probe",
+      "description": "只读 git 探测（toplevel/branch/HEAD/status）+ manifest 检测 + 建议验证命令（标注来源）；广播 repo_status；UI Repo 状态块",
+      "acceptance": "代码项目对话能说明所在 repo、分支、HEAD、未提交改动数与建议验证命令及来源；非 git 仓库 vcs.kind=none 不报错；git 缺失降级；不自动执行建议命令",
+      "depends_on": [
+        "feat-code-project-instructions"
+      ],
+      "passes": true
+    },
+    {
+      "id": "feat-code-read-revision",
+      "description": "read_file 返回整文件 content_hash(sha256)",
+      "acceptance": "read_file 输出包含 content_hash 且同一文件多次读取一致；分片读取的 hash 基于整文件；文件变化后 hash 变化",
+      "depends_on": [
+        "feat-code-repo-probe"
+      ],
+      "passes": true
+    },
+    {
+      "id": "feat-code-edit-expected-hash",
+      "description": "edit_file/write_file 接受可选 expected_hash；不匹配返回 stale_revision 且不写入；保留 old_string→new_string，不引入 patch 格式",
+      "acceptance": "读取后外部修改文件再 edit_file 指定旧 hash → 返回 stale_revision 且文件未被覆盖；不传 expected_hash 行为不变；stale overwrite rate = 0",
+      "depends_on": [
+        "feat-code-read-revision"
+      ],
+      "passes": true
+    },
+    {
+      "id": "feat-code-search-upgrade",
+      "description": "search_files 升级：.gitignore 语义 + regex + glob + 行号 + 遍历剪枝 + 结果/字节上限",
+      "acceptance": "支持 regex 与 glob；遵守 .gitignore 且不遍历 node_modules/.git/target/.venv（含 scandir 断言）；返回 path:line；结果与耗时受上限约束",
+      "depends_on": [
+        "feat-code-repo-probe"
+      ],
+      "passes": true
+    },
+    {
+      "id": "feat-code-command-hardening",
+      "description": "shell_exec 改 Popen + start_new_session：超时/取消 killpg 整个进程组 + 输出上限；保留 blocklist 与 vault cwd；如实声明未沙箱化",
+      "acceptance": "超时后无残留子进程（含子 shell）；Run 取消能终止命令；输出超限被截断；UI/日志不出现已沙箱/已隔离表述",
+      "depends_on": [],
+      "passes": true
+    },
+    {
+      "id": "feat-code-verify-prompt",
+      "description": "代码任务上下文加入修改后验证与诚实完成规则",
+      "acceptance": "无法验证时输出包含具体原因与未验证范围；不出现虚假已完成/测试通过；优先使用探测到的验证命令",
+      "depends_on": [
+        "feat-code-read-revision"
+      ],
+      "passes": true
+    },
+    {
+      "id": "feat-code-bootstrap-verify",
+      "description": "只读 Bootstrap 退出条件与安全验收：规则来源/repo 状态/并发 stale/搜索/命令进程组",
+      "acceptance": "不修改文件时任何代码项目对话能说明 repo、规则、Git 状态、验证命令；并发 stale 被拒；node_modules 不被遍历；超时无残留进程；未沙箱声明为真",
+      "depends_on": [
+        "feat-code-doc-truth",
+        "feat-code-project-instructions",
+        "feat-code-repo-probe",
+        "feat-code-read-revision",
+        "feat-code-edit-expected-hash",
+        "feat-code-search-upgrade",
+        "feat-code-command-hardening",
+        "feat-code-verify-prompt"
+      ],
+      "passes": true
+    },
+    {
+      "id": "feat-proc-dev-log-store",
+      "description": "新增 append-only 表 project_dev_log：type（decision/constraint/run_summary/rejected/milestone）、author、refs(json)、run_id、project_id、created_at；仅追加不修改不删除",
+      "acceptance": "表可按现有 CREATE TABLE IF NOT EXISTS 风格幂等创建；每条日志含 type/author/时间戳与来源引用；无 UPDATE/DELETE 路径；重启后日志仍在",
+      "depends_on": [],
+      "passes": true
+    },
+    {
+      "id": "feat-proc-dev-log-api",
+      "description": "项目侧开发日志读写 API 与只读查询（type/时间/关键词筛选 + keyset 游标分页，不使用 OFFSET）",
+      "acceptance": "可按 type/from/to/q 过滤；游标翻页稳定不重不漏；limit 有上限；写入仅追加；查询无副作用",
+      "depends_on": [
+        "feat-proc-dev-log-store"
+      ],
+      "passes": true
+    },
+    {
+      "id": "feat-proc-dev-log-tools",
+      "description": "Agent 工具 append_dev_log 与 search_dev_log：按需回读日志，不全量注入上下文",
+      "acceptance": "Agent 可写入一条带 refs 的日志并按其内容检回；工具结果标注来源与时间范围；不因日志增长而拖慢每次对话",
+      "depends_on": [
+        "feat-proc-dev-log-api"
+      ],
+      "passes": true
+    },
+    {
+      "id": "feat-proc-run-discipline",
+      "description": "运行纪律：运行开始输出 brief（当前阶段 + 未完成合约 + 最近日志）；运行结束由运行时按 chat_run 事件确定性兜底写 run_summary，Agent 可补充",
+      "acceptance": "brief 能反映当前阶段与未完成合约；每次运行的 run_summary 不依赖模型即写出；Agent 补充不覆盖兜底记录；中断的运行也有兜底记录",
+      "depends_on": [
+        "feat-proc-dev-log-api"
+      ],
+      "passes": true
+    },
+    {
+      "id": "feat-proc-completion-fields",
+      "description": "完成合约字段：tasks/requirements 扩展 evidence_kind（programmatic/semantic/manual）、completion（open→submitted→verified 只前进）、evidence_refs；任务与需求沿用 task_links（link_type=requirement）关联，一任务一需求由唯一性校验保证",
+      "acceptance": "completion 只能单向前进，回退被拒；evidence_kind 与 evidence_refs 可读写；沿用 task_links 不加 tasks.req_id 列；若要求一任务一需求则 task_links 唯一性校验生效",
+      "depends_on": [],
+      "passes": true
+    },
+    {
+      "id": "feat-proc-verifier-gate",
+      "description": "运行时完成门控（不可进化层）：执行者永不置 verified；programmatic 档校验真实命令退出码且证据晚于最后一次修改；未通过退回 build 并记开发日志",
+      "acceptance": "执行者提交后 completion 最多为 submitted，置 verified 被拒；programmatic 证据校验退出码为 0 且时间戳晚于最后修改；陈旧的证据被退回 build 且写入 rejected 日志",
+      "depends_on": [
+        "feat-proc-completion-fields"
+      ],
+      "passes": true
+    },
+    {
+      "id": "feat-proc-dev-log-ui",
+      "description": "项目页开发日志区：按类型/关键词浏览日志；任务卡显示 submitted/verified 徽标与未覆盖的验收项",
+      "acceptance": "可在项目页按类型与关键词查看日志并跳转证据引用；任务卡区分 open/submitted/verified；未覆盖的验收项可见；空态明确",
+      "depends_on": [
+        "feat-proc-dev-log-tools"
+      ],
+      "passes": true
+    },
+    {
+      "id": "feat-proc-completion-verify",
+      "description": "增量 1 验收：执行者无法自评、陈旧证据被拒、中断后新运行可经 brief + 日志恢复上下文",
+      "acceptance": "执行者无法把任务置 verified；陈旧证据被拒并退回 build；中断后新运行能依据 brief 与开发日志恢复阶段、合约与上次决策",
+      "depends_on": [
+        "feat-proc-run-discipline",
+        "feat-proc-verifier-gate",
+        "feat-proc-dev-log-ui"
+      ],
+      "passes": true
+    },
+    {
+      "id": "feat-opt-chat-run-no-duplication",
+      "priority": "P0",
+      "description": "修复对话运行输出的重复/抖动（UI 侧）：客户端按 seq 去重；重连前重置目标消息或按 lastSeq 增量续传；restoreChatRuns/reconnectChatRun 对已在 activeRuns 的 run 跳过并 abort 旧消费者；挂载恢复幂等，防 StrictMode/HMR 二次触发",
+      "acceptance": "运行中经 HMR/重连/重挂后文字与工具块不重复、不抖动；同一 run 不产生并发消费者；重连按 seq 增量续传；补前端回归测试",
+      "depends_on": [],
+      "passes": true
+    },
+    {
+      "id": "feat-opt-tool-history-context",
+      "priority": "P0",
+      "description": "跨回合对话历史携带 assistant tool_calls 与 role=tool 结果；有界化（近 N 回合原文 + 更早摘要、单条字节上限、总预算）；_maybe_compress 感知 tool 消息；保持调用/结果配对完整；大产物落工作区 artifact",
+      "acceptance": "跨回合模型可见此前工具调用与结果；历史体积有界；压缩不破坏 tool 配对；convStorage.test.ts 由「不回传」反转为「回传有界工具轨迹」",
+      "depends_on": [],
+      "passes": true
+    },
+    {
+      "id": "feat-opt-session-context-once",
+      "priority": "P0",
+      "description": "按 session 缓存 AGENTS/CLAUDE 规则与 repo 探测渲染块（含内容 hash）；首轮全量注入，未变化时后续轮只注入「已加载」摘要并停止重播事件；仅在首轮/变化时广播 project_instructions_loaded/repo_status",
+      "acceptance": "同一对话内规则/仓库上下文只全量注入一次；内容变化时可重新注入并更新来源；不再诱发跨回合重复读取同一文件；SSE 事件不每轮重播",
+      "depends_on": [],
+      "passes": true
+    },
+    {
+      "id": "feat-opt-devlog-run-summary-noise",
+      "priority": "P1",
+      "description": "开发日志运行摘要降噪：①兜底 run_summary 仅在本轮运行异常（失败或出现 error 事件）时写入；②开发日志默认视图隐藏 run_summary，类型筛选新增「主要记录」为默认项，all 保持字面全部",
+      "acceptance": "正常运行（completed 且无 error 事件）不再产生兜底 run_summary；异常运行仍产生；开发日志进入时默认选中「主要记录」且不显示 run_summary，切到「全部类型」可见；相关 sidecar 与前端测试通过",
+      "depends_on": [
+        "feat-proc-run-discipline",
+        "feat-proc-dev-log-ui"
+      ],
+      "passes": true
+    },
+    {
+      "id": "feat-opt-context-verify",
+      "priority": "P0",
+      "description": "优先优化收口：真实长任务对话中跨回合不重复读取同一文件；运行过程（含 HMR/重连）文字与工具块不重复、不抖动；单对话规则/仓库上下文只全量注入一次",
+      "acceptance": "三条端到端可复现验证通过，且 UI 与 sidecar 相关测试通过",
+      "depends_on": [
+        "feat-opt-chat-run-no-duplication",
+        "feat-opt-tool-history-context",
+        "feat-opt-session-context-once"
+      ],
+      "passes": false
+    },
+    {
+      "id": "feat-chat-context-usage-meter",
+      "priority": "P1",
+      "description": "Agent 对话上下文用量计 MVP：LLM Profile 的上下文窗口自动/手动解析；sidecar 基于完整 prompt/tool schema 发出可重放的精确或估算 usage 事件；输入区右下角显示绿→黄→红电池条与悬浮 token 明细，并按 conversation 持久化",
+      "acceptance": "不同窗口的 Profile 对相同 token 用量显示不同百分比；Provider usage 可用时展示精确输入/输出/累计，不可用时明确为估算且对话不失败；未知窗口不伪造百分比；HMR/重连/重启不重复累计；全页和侧栏 Agent 均可访问 tooltip/ARIA 详情；不持久化 prompt、工具结果或凭据",
+      "depends_on": [],
+      "passes": false
+    },
+    {
+      "id": "feat-ui-self-evolution-dna-indicator",
+      "priority": "P2",
+      "description": "Agent 执行自我迭代时，由 sidecar 根据自身源码写入/验证/晋升确定性广播生命周期，并在应用顶部显示对应阶段的 DNA 双螺旋动画",
+      "acceptance": "自身源码 workspace 在模型执行前自动加载 self-evolution 安全指引；写入 TLB_SOURCE_ROOT 触发 modifying，测试/构建触发 validating，代际工具触发 promoting，完成/失败显式收口；普通项目与只读讨论不显示；支持中英文无障碍文案与 prefers-reduced-motion",
+      "depends_on": [],
+      "passes": true
+    },
+    {
+      "id": "feat-process-guidance-prompt",
+      "description": "项目开发过程指导提示词：七阶段步骤规则表（何时新增需求/拆任务/写文档/写日志/请验收）+ 当前阶段强调，项目运行注入并广播 process_guidance_loaded",
+      "acceptance": "项目对话运行注入紧凑步骤规则与当前阶段；无阶段时仅注入全局纪律与索引；不越权授予权限；不声称提示词已强制；SSE 事件含 phase 与规则摘要",
+      "depends_on": [],
+      "passes": true
+    },
+    {
+      "id": "feat-process-skill",
+      "description": "单一内置 project-process 过程手册技能（七阶段方法/检查清单/产出模板/正反例），项目运行优先加载；vault 同名可覆盖",
+      "acceptance": "sidecar/skills/project-process/SKILL.md 存在且含七阶段指导；项目运行优先加载；技能只写行为指导、不含权限；vault 同名覆盖生效",
+      "depends_on": [
+        "feat-process-guidance-prompt"
+      ],
+      "passes": true
+    },
+    {
+      "id": "feat-process-guidance-verify",
+      "description": "A/B 指导层行为验收：步骤规则可观测生效，边界诚实",
+      "acceptance": "discover 场景会写入带验收标准的需求、plan 场景会拆任务、retro 场景会写日志（行为评测）；UI/文案不把指导表述为门控；不新增表/Host 改动",
+      "depends_on": [
+        "feat-process-guidance-prompt",
+        "feat-process-skill"
+      ],
+      "passes": false
+    },
+    {
+      "id": "feat-companion-window-shell",
+      "priority": "P0",
+      "description": "真正独立的 Tauri 伙伴控制中心窗口：companion-control window label、独立前端入口、主窗口/托盘入口、单实例显示聚焦、关闭隐藏与统一退出语义",
+      "acceptance": "开发与生产构建均能打开独立伙伴窗口；窗口默认 1180×780、最小 960×640；重复打开不创建第二个窗口；关闭伙伴窗口不退出应用；主窗口与托盘均可重新打开",
+      "depends_on": [],
+      "passes": true
+    },
+    {
+      "id": "feat-companion-conversation-namespace",
+      "priority": "P0",
+      "description": "在统一 Conversation 协议中增加 main_agent/companion namespace，由 Host 强制隔离列表、默认检索与自动归档；旧记录缺省迁移为 main_agent，伙伴 id 使用 companion:<uuid>",
+      "acceptance": "主窗口只列 main_agent，伙伴窗口只列 companion；旧对话无迁移损失；两侧新建/读取/标题/项目绑定/模型绑定/归档/恢复/删除正常；任一前端绕过过滤也不能从 Host list 命令取到另一 namespace",
+      "depends_on": [],
+      "passes": true
+    },
+    {
+      "id": "feat-companion-chat-ui",
+      "priority": "P0",
+      "description": "按既有 Control Center 视觉实现最小伙伴对话界面：独立伙伴对话列表、主消息流、输入区、新建/切换/重命名/归档/恢复/删除；不展示未实现的 Workstream 或自主状态",
+      "acceptance": "伙伴窗口可完整管理 companion 对话；MessageBubble、附件、项目作用域、模型选择和停止入口可用；窄窗口布局不遮挡；主 Agent UI 无伙伴会话入口污染",
+      "depends_on": [
+        "feat-companion-window-shell",
+        "feat-companion-conversation-namespace"
+      ],
+      "passes": true
+    },
+    {
+      "id": "feat-companion-react-runtime",
+      "priority": "P0",
+      "description": "伙伴会话以 companion:<uuid> 复用现有 /chat/runs、ChatRunSupervisor、research_agent.run_chat、工具注册表、授权、usage、停止与重连，只增加最小伙伴身份提示，不接 delegate_research",
+      "acceptance": "伙伴可完成至少两个工具步骤的真实 ReAct；token、thought、tool start/end/error、授权和 usage 正常显示；取消与断线重连可恢复；伙伴与主 Agent 不同会话可并行，同一会话保持单活动 Run",
+      "depends_on": [
+        "feat-companion-conversation-namespace"
+      ],
+      "passes": true
+    },
+    {
+      "id": "feat-companion-chat-mvp-verify",
+      "priority": "P0",
+      "description": "伙伴独立对话 MVP 收口：真实 Tauri 独立窗口中完成项目绑定、多步工具 ReAct、工具轨迹展示、关闭重开恢复，并证明主/伙伴对话列表严格隔离",
+      "acceptance": "真实应用冒烟通过；关闭重开伙伴窗口后消息与工具历史恢复；主列表无伙伴会话、伙伴列表无主会话；UI/Rust/sidecar 相关测试和生产 UI 构建全部通过",
+      "depends_on": [
+        "feat-companion-window-shell",
+        "feat-companion-conversation-namespace",
+        "feat-companion-chat-ui",
+        "feat-companion-react-runtime"
+      ],
+      "passes": false
+    },
+    {
+      "id": "feat-conversational-analysis",
+      "description": "深度分析改为对话内流式分析：同一 ReAct 思考/取证，submit_analysis_checkpoint 记录主张/证据/反例/未决问题；full 档不再挂载嵌套 run_deep_analysis",
+      "acceptance": "full 档有 submit_analysis_checkpoint 且无 run_deep_analysis；时间线展示分析检查点；用户可中途改方向；旧 deepAnalysis 历史仍可渲染；相关 sidecar 与前端测试通过",
+      "depends_on": [
+        "feat-conversational-plan-mode"
+      ],
+      "passes": true
+    },
+    {
+      "id": "feat-reasoning-opencode-deepseek-adapter",
+      "priority": "P0",
+      "description": "OpenCode DeepSeek chat/completions 复用 ChatDeepSeek 适配器，保留 reasoning_content、历史回放、OpenCode session header 与 high 档参数",
+      "acceptance": "工厂返回 ChatDeepSeek 派生实例；OpenCode base URL/header 与 high 请求参数不变；合成 reasoning_content chunk 可保留；相关单测通过",
+      "depends_on": [],
+      "passes": true
+    },
+    {
+      "id": "feat-reasoning-normalization",
+      "priority": "P0",
+      "description": "建立 canonical reasoning delta 归一化，覆盖 DeepSeek、Anthropic、Gemini/LangChain、OpenAI Responses 的结构化推理字段并与 visible text 分离",
+      "acceptance": "reasoning_content/thinking/reasoning/reasoning_details/summary 与内容块 fixture 均能归一化；普通正文不误判；同一 chunk 不重复发 thought",
+      "depends_on": [
+        "feat-reasoning-opencode-deepseek-adapter"
+      ],
+      "passes": true
+    },
+    {
+      "id": "feat-reasoning-provider-adapter-registry",
+      "priority": "P1",
+      "description": "用轻量 provider/protocol adapter registry 收拢客户端类型、URL/header、reasoning 策略与历史回放能力，并校准模型能力声明和实际请求映射",
+      "acceptance": "OpenCode chat/messages/responses 及 DeepSeek/Anthropic/OpenAI-compatible 路由为表驱动且测试通过；非 OpenCode provider 行为不变；能力声明与请求字段一致",
+      "depends_on": [
+        "feat-reasoning-normalization"
+      ],
+      "passes": true
+    },
+    {
+      "id": "feat-reasoning-stream-contract-tests",
+      "priority": "P0",
+      "description": "以脱敏 raw SSE/chunk fixtures 验证从供应商流式响应到 canonical reasoning、thought/token 与 tool call 的完整契约",
+      "acceptance": "覆盖 reasoning-only、reasoning+text、reasoning+tool call、多轮回放、无 reasoning 与未知字段；thought/text 不串流不重复；sidecar 回归全绿并完成 OpenCode DeepSeek 实机冒烟",
+      "depends_on": [
+        "feat-reasoning-provider-adapter-registry"
+      ],
       "passes": true
     }
   ]

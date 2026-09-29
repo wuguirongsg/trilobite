@@ -253,6 +253,110 @@ select.border:focus {
   text-overflow: ellipsis;
 }
 
+.self-evolution-indicator {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  height: 28px;
+  padding: 0 11px 0 9px;
+  border: 1px solid color-mix(in srgb, var(--ink-primary) 36%, transparent);
+  border-radius: 999px;
+  background:
+    radial-gradient(circle at 28% 50%, color-mix(in srgb, var(--ink-primary) 14%, transparent), transparent 52%),
+    color-mix(in srgb, var(--ink-surface-container-low) 90%, transparent);
+  box-shadow:
+    0 0 14px color-mix(in srgb, var(--ink-primary) 10%, transparent),
+    inset 0 0 10px color-mix(in srgb, var(--ink-secondary) 5%, transparent);
+}
+
+.self-evolution-dna {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 48px;
+  height: 22px;
+  perspective: 34px;
+}
+
+.self-evolution-rung {
+  --dna-phase: 0s;
+  position: relative;
+  display: block;
+  width: 2px;
+  height: 16px;
+  border-radius: 999px;
+  background: linear-gradient(to bottom, var(--ink-primary), var(--ink-secondary));
+  box-shadow: 0 0 5px color-mix(in srgb, var(--ink-primary) 48%, transparent);
+  transform-origin: center;
+  transform-style: preserve-3d;
+  animation: self-evolution-rung-spin 1.35s linear infinite;
+  animation-delay: var(--dna-phase);
+}
+
+.self-evolution-rung::before,
+.self-evolution-rung::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  transform: translateX(-50%) translateZ(2px);
+  box-shadow: 0 0 6px currentColor;
+}
+
+.self-evolution-rung::before {
+  top: -1px;
+  color: var(--ink-primary);
+  background: var(--ink-primary);
+}
+
+.self-evolution-rung::after {
+  bottom: -1px;
+  color: var(--ink-secondary);
+  background: var(--ink-secondary);
+}
+
+.self-evolution-label {
+  color: color-mix(in srgb, var(--ink-primary) 86%, var(--ink-on-surface));
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+
+@keyframes self-evolution-rung-spin {
+  0% {
+    transform: rotateX(0deg) scaleX(.92);
+    filter: brightness(1.15);
+  }
+  25% {
+    transform: rotateX(90deg) scaleX(.58);
+    filter: brightness(.72);
+  }
+  50% {
+    transform: rotateX(180deg) scaleX(.92);
+    filter: brightness(1);
+  }
+  75% {
+    transform: rotateX(270deg) scaleX(.58);
+    filter: brightness(.72);
+  }
+  100% {
+    transform: rotateX(360deg) scaleX(.92);
+    filter: brightness(1.15);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .self-evolution-rung {
+    animation: none;
+  }
+}
+
 .app-titlebar-tabs {
   min-width: 0;
   width: 100%;
@@ -846,6 +950,35 @@ h3 {
   max-width: 100%;
   border-radius: 8px;
   margin: 10px 0;
+}
+
+/* ── 工作区 Markdown 预览 ─────────────────────────────────────── */
+.workspace-markdown {
+  max-width: 980px;
+  margin: 0 auto;
+}
+.workspace-markdown table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 14px 0;
+}
+.workspace-markdown th,
+.workspace-markdown td {
+  border: 1px solid var(--inknode-hairline);
+  padding: 7px 10px;
+  text-align: left;
+}
+.workspace-markdown th {
+  color: var(--inknode-ink);
+  font-weight: 600;
+  background: var(--inknode-surface-card);
+}
+.workspace-markdown input[type="checkbox"] {
+  margin-right: 6px;
+}
+.workspace-markdown-image-missing {
+  color: var(--inknode-coral);
+  font-style: italic;
 }
 
 /* 历史对比模式：旧版本稍暗 */

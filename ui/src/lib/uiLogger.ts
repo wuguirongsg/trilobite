@@ -74,6 +74,7 @@ let buffer: UiLogBuffer | null = null;
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 const originals = new Map<UiLogLevel, (...args: unknown[]) => void>();
 let context: Partial<UiLogEntry> = {};
+let sinkWarned = false;
 
 export function setUiLogContext(next: Partial<UiLogEntry>): void {
   context = { ...context, ...next };
@@ -87,8 +88,18 @@ function scheduleFlush(): void {
   }, FLUSH_INTERVAL_MS);
 }
 
+function warnSinkFailure(reason: unknown): void {
+  if (sinkWarned) return;
+  sinkWarned = true;
+  try {
+    originals.get("error")?.call(console, "[uiLogger] write_ui_logs failed; UI logs are not persisted", reason);
+  } catch {
+    // Never let the fallback warning break the UI.
+  }
+}
+
 function defaultSink(entries: UiLogEntry[]): void {
-  void invoke("write_ui_logs", { entries }).catch(() => undefined);
+  void invoke("write_ui_logs", { entries }).catch(warnSinkFailure);
 }
 
 export function installUiLogging(sink: (entries: UiLogEntry[]) => void = defaultSink): void {
@@ -98,10 +109,17 @@ export function installUiLogging(sink: (entries: UiLogEntry[]) => void = default
   for (const level of LEVELS) {
     originals.set(level, consoleObj[level]);
     consoleObj[level] = (...args: unknown[]) => {
+      try {
+        originals.get(level)?.apply(console, args);
+      } catch {
+        // Keep buffering even if the original console handler throws.
+      }
       buffer?.push(level, args, undefined, context);
       scheduleFlush();
     };
   }
+  buffer.push("info", ["ui logging installed"], undefined, { event: "ui.boot" });
+  flushUiLogs();
 }
 
 export function flushUiLogs(): void {
@@ -124,4 +142,5 @@ export function resetUiLoggingForTests(): void {
   originals.clear();
   buffer = null;
   context = {};
+  sinkWarned = false;
 }

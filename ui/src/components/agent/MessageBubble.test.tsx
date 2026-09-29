@@ -1,7 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, beforeAll } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { MessageBubble, formatMessageTime } from "./MessageBubble";
+import { MessageBubble, formatMessageTime, messageDisplayTime } from "./MessageBubble";
 import type { Message } from "./types";
+import { useI18n } from "../../i18n";
+
+// 测试环境无浏览器语言，默认落到 en-US；统一固定为 zh-CN，
+// 使工具动作描述等断言稳定，贴合中文产品语境。
+beforeAll(() => {
+  useI18n.setState({ locale: "zh-CN" });
+});
 
 function renderReflection(reflection: string): string {
   const message: Message = {
@@ -30,6 +37,52 @@ describe("MessageBubble task review", () => {
     expect(html).not.toContain("<details");
     expect(html).toContain("任务复盘发现缺口");
     expect(html).toContain("尚未保存笔记");
+  });
+});
+
+describe("MessageBubble project binding suggestion", () => {
+  it("renders a confirmation card without claiming the project is already bound", () => {
+    const html = renderToStaticMarkup(<MessageBubble msg={{
+      role: "assistant",
+      content: "",
+      messageId: "assistant-1",
+      projectBindingSuggestion: {
+        projectId: "project-1",
+        title: "Trilobite",
+        kind: "code",
+        goal: "Improve project scope",
+        status: "active",
+        stage: "development",
+        reason: "用户要求修改该项目。",
+      },
+    }} />);
+
+    expect(html).toContain("建议绑定项目：Trilobite");
+    expect(html).toContain("绑定此项目");
+    expect(html).not.toContain("已绑定到项目");
+  });
+
+  it("renders project choices for an unbound file request", () => {
+    const html = renderToStaticMarkup(<MessageBubble msg={{
+      role: "assistant",
+      content: "请先选择项目。",
+      messageId: "assistant-2",
+      projectBindingSelection: {
+        reason: "要读取项目文件，请先选择要绑定的项目。",
+        projects: [{
+          projectId: "project-1",
+          title: "Trilobite",
+          kind: "code",
+          goal: "Improve project scope",
+          status: "active",
+          stage: "development",
+        }],
+      },
+    }} />);
+
+    expect(html).toContain("请选择要绑定的项目");
+    expect(html).toContain("Trilobite");
+    expect(html).toContain("要读取项目文件");
   });
 });
 
@@ -296,6 +349,88 @@ describe("MessageBubble timeline", () => {
     expect(html).not.toContain("create_plan");
   });
 
+  it("renders analysis checkpoint after thought and hides the checkpoint tool chip", () => {
+    const html = renderToStaticMarkup(
+      <MessageBubble
+        msg={{
+          role: "assistant",
+          content: "结论在正文",
+          blocks: [
+            { type: "thought", text: "先核对重试" },
+            {
+              type: "tool",
+              tool: {
+                name: "submit_analysis_checkpoint",
+                input: {},
+                output: '{"ok":true,"checkpoint_id":"ck-1"}',
+                status: "done",
+              },
+            },
+            {
+              type: "analysis",
+              snapshot: {
+                checkpointId: "ck-1",
+                method: "systems_thinking",
+                conclusion: "重试放大了排队",
+                claims: [{ text: "p99 与重试同向上升", kind: "fact" }],
+                evidence: [],
+                objections: [],
+                unresolvedQuestions: [],
+                uncoveredSteps: [],
+              },
+            },
+            { type: "text", text: "结论在正文" },
+          ],
+        }}
+      />,
+    );
+    expect(html).toContain("先核对重试");
+    expect(html).toContain("重试放大了排队");
+    expect(html).toContain("系统思考");
+    expect(html).toContain("事实");
+    expect(html).not.toContain("submit_analysis_checkpoint");
+  });
+
+  it("renders analysis outline steps and hides the outline tool chip", () => {
+    const html = renderToStaticMarkup(
+      <MessageBubble
+        msg={{
+          role: "assistant",
+          content: "",
+          blocks: [
+            {
+              type: "tool",
+              tool: {
+                name: "submit_analysis_outline",
+                input: {},
+                output: '{"ok":true,"outline_id":"ol-1"}',
+                status: "done",
+              },
+            },
+            {
+              type: "analysis_outline",
+              snapshot: {
+                outlineId: "ol-1",
+                method: "systems_thinking",
+                title: "重试延迟",
+                completed: 1,
+                total: 2,
+                steps: [
+                  { id: "s1", title: "界定系统", status: "completed", summary: "客户端重试与队列" },
+                  { id: "s2", title: "对打假设", status: "pending", purpose: "竞争性解释" },
+                ],
+              },
+            },
+          ],
+        }}
+      />,
+    );
+    expect(html).toContain("分析大纲");
+    expect(html).toContain("界定系统");
+    expect(html).toContain("对打假设");
+    expect(html).not.toContain("submit_analysis_outline");
+  });
+
   it("freezes earlier plan snapshots when a later snapshot is complete", () => {
     const html = renderToStaticMarkup(
       <MessageBubble
@@ -347,7 +482,8 @@ describe("MessageBubble timeline", () => {
       />,
     );
     expect(html).toContain("先核对工具注册表。");
-    expect(html).toContain("INTENT_OBSERVATION");
+    expect(html).toContain("✦");
+    expect(html).not.toContain("INTENT_OBSERVATION");
   });
 
   it("collapses consecutive tool calls into a counted summary", () => {
@@ -396,6 +532,115 @@ describe("MessageBubble meta bar", () => {
       <MessageBubble msg={{ role: "assistant", content: "", reflection: "任务复盘通过：ok" }} />,
     );
     expect(html).not.toMatch(/aria-label="(?:复制|Copy)"/);
+  });
+});
+
+describe("messageDisplayTime", () => {
+  it("prefers completedAt for assistant replies", () => {
+    expect(messageDisplayTime({
+      role: "assistant",
+      createdAt: Date.UTC(2026, 7, 1, 5, 0),
+      completedAt: Date.UTC(2026, 7, 1, 5, 7),
+    })).toBe(Date.UTC(2026, 7, 1, 5, 7));
+  });
+
+  it("falls back to createdAt for assistant messages without completedAt", () => {
+    const createdAt = Date.UTC(2026, 7, 1, 5, 0);
+    expect(messageDisplayTime({ role: "assistant", createdAt })).toBe(createdAt);
+  });
+
+  it("keeps createdAt for user messages even if completedAt is present", () => {
+    const createdAt = Date.UTC(2026, 7, 1, 5, 0);
+    expect(messageDisplayTime({
+      role: "user",
+      createdAt,
+      completedAt: Date.UTC(2026, 7, 1, 5, 7),
+    })).toBe(createdAt);
+  });
+
+  it("returns undefined when neither timestamp exists", () => {
+    expect(messageDisplayTime({ role: "assistant" })).toBeUndefined();
+  });
+
+  it("shows completedAt on the assistant bubble", () => {
+    const html = renderToStaticMarkup(
+      <MessageBubble
+        msg={{
+          role: "assistant",
+          content: "分析结论",
+          createdAt: Date.UTC(2026, 7, 1, 13, 4),
+          completedAt: Date.UTC(2026, 7, 1, 13, 9),
+        }}
+      />,
+    );
+    // 显示 13:09（完成）而非 13:04（开始）
+    expect(html).toContain("09:09");
+    expect(html).not.toContain("09:04");
+  });
+});
+
+describe("ToolCallBlock purpose", () => {
+  function renderTool(input: Record<string, unknown>): string {
+    const message: Message = {
+      role: "assistant",
+      content: "",
+      toolCalls: [
+        { name: "shell_exec", input, output: "ok", status: "done" },
+      ],
+    };
+    return renderToStaticMarkup(<MessageBubble msg={message} />);
+  }
+
+  it("prefixes the action title with purpose when present", () => {
+    const html = renderTool({ command: "pnpm test", purpose: "重跑后端测试" });
+    expect(html).toContain("重跑后端测试");
+    expect(html).toContain("·");
+  });
+
+  it("falls back to the static action title without purpose", () => {
+    const html = renderTool({ command: "pnpm test" });
+    expect(html).not.toContain("重跑后端测试");
+  });
+
+  it("ignores a non-string or blank purpose", () => {
+    const html = renderTool({ command: "pnpm test", purpose: "   " });
+    // 回退到静态文案：不得出现「用途 · 动作」拼接形式
+    expect(html).not.toMatch(/·\s*执行shell命令/);
+  });
+
+  it("shows the action description without any status prefix when done", () => {
+    const html = renderTool({ command: "pnpm test" });
+    // 标题应显示动作描述，且不再拼接「已完成：」等状态前缀
+    expect(html).toContain("执行shell命令");
+    expect(html).not.toContain("已完成：");
+    expect(html).not.toContain("正在");
+  });
+});
+
+describe("ToolCallBlock action mapping", () => {
+  function renderNamed(name: string, status: "done" | "error" | "running" = "done"): string {
+    const message: Message = {
+      role: "assistant",
+      content: "",
+      toolCalls: [{ name, input: {}, output: "ok", status }],
+    };
+    return renderToStaticMarkup(<MessageBubble msg={message} />);
+  }
+
+  it("renders a Chinese action description for a previously unmapped tool", () => {
+    const html = renderNamed("append_dev_log");
+    expect(html).toContain("记录开发日志");
+  });
+
+  it("renders a Chinese action description for a read tool", () => {
+    expect(renderNamed("read_file")).toContain("读取文件");
+    expect(renderNamed("list_dir")).toContain("浏览目录");
+  });
+
+  it("still renders the state badge on the right", () => {
+    // 状态由右侧胶囊表达，与标题解耦
+    expect(renderNamed("append_dev_log", "done")).toContain("已完成");
+    expect(renderNamed("append_dev_log", "error")).toContain("失败");
   });
 });
 

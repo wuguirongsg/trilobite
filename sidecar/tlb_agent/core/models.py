@@ -39,6 +39,13 @@ class DeepAnalysisHistoryRun(BaseModel):
     stages: list[DeepAnalysisHistoryStage] = Field(default_factory=list)
 
 
+class ChatToolTrace(BaseModel):
+    name: str
+    input: dict = Field(default_factory=dict)
+    output: str = ""
+    status: str = ""
+
+
 class ChatMessage(BaseModel):
     role: Literal["user", "assistant"]
     content: str
@@ -46,6 +53,7 @@ class ChatMessage(BaseModel):
     deep_analysis: list[DeepAnalysisHistoryRun] = Field(default_factory=list)
     mentions: list[Mention] = Field(default_factory=list)
     attachments: list[Attachment] = Field(default_factory=list)
+    tool_trace: list[ChatToolTrace] = Field(default_factory=list)
 
 
 class ChatRequest(BaseModel):
@@ -53,14 +61,23 @@ class ChatRequest(BaseModel):
     session_id: str = Field(default_factory=lambda: str(uuid.uuid4()))  # 前端传入 convId，用于关联同一对话内创建的计划
     run_id: str = Field(default_factory=lambda: str(uuid.uuid4()))  # 本次 SSE 前台执行的取消句柄
     turn_id: str = ""  # 同一对话内的回合标识；重复请求据此幂等
-    thinking_enabled: bool = False
     inference: InferenceOptions = Field(default_factory=InferenceOptions)
+    # 对话级模型绑定：该对话本回合应使用的模型覆盖（内联快照）。
+    # 缺省或 None 时回落服务端全局配置。由前端随请求下发（下一轮生效）。
+    llm_override: dict | None = None
     plugin_prompts: list[str] = Field(default_factory=list)
     enabled_skills: list[str] = Field(default_factory=list)
     # Project Workspace 可选上下文（由项目页 AgentPanel 注入）
     project_id: str | None = None
     chapter_id: str | None = None
     context_scope: dict = Field(default_factory=dict)
+    # 运行来源：user=用户回合；companion_loop=伙伴自循环内部轮次；
+    # inner_b=内在智能体 B 的决策轮次；inner_b_recon=B 的只读取证轮次；
+    # inner_a=内在智能体派给伙伴 A 的执行轮次。
+    # 非 user 来源的内部指令不进入用户对话历史，且由控制器过滤内部 done。
+    origin: Literal["user", "companion_loop", "inner_b", "inner_b_recon", "inner_a"] = "user"
+    # 工具白名单（按工具名过滤）。None 表示不限制；内在智能体 B 用它实现物理只读。
+    tool_allowlist: list[str] | None = None
 
 
 class ChatTitleRequest(BaseModel):
@@ -75,16 +92,20 @@ class IndexNoteRequest(BaseModel):
     note_id: str
     title: str
     content: str
+    # REQ-62：索引落桶的目标项目；空表示沿用进程/run 解析出的项目。
+    project_id: str = ""
 
 
 class IndexDocumentRequest(BaseModel):
     path: str
     title: str
     content: str
+    project_id: str = ""
 
 
 class DeleteIndexedDocumentRequest(BaseModel):
     path: str
+    project_id: str = ""
 
 
 class EpubImportRequest(BaseModel):

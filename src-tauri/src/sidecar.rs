@@ -344,6 +344,44 @@ fn apply_all_api_keys(cmd: &mut Command, all_keys: &HashMap<String, String>) {
     }
 }
 
+/// LLM Provider 的 Key 名称（与 Keychain 中的裸名一致，无 `search_` 前缀）。
+/// 对话级模型绑定需要跨 Provider 取 Key，因此把全部 LLM Key 以 JSON map
+/// 一次性注入 `TLB_LLM_KEYS`，供 Python 按解析后的 Provider 取用。
+///
+/// 边界：复用既有 `keychain::load_all_keys()`，不新增任何 Keychain 读取路径。
+fn is_llm_key(key_name: &str) -> bool {
+    !key_name.starts_with("search_")
+        && matches!(
+            key_name,
+            "anthropic"
+                | "openai"
+                | "gemini"
+                | "deepseek"
+                | "alibaba"
+                | "bytedance"
+                | "groq"
+                | "xai"
+                | "openrouter"
+                | "mistral"
+                | "moonshot"
+                | "zhipu"
+        )
+}
+
+fn apply_llm_keys(cmd: &mut Command, all_keys: &HashMap<String, String>) {
+    let llm_keys: HashMap<&str, &str> = all_keys
+        .iter()
+        .filter(|(name, value)| is_llm_key(name) && !value.trim().is_empty())
+        .map(|(name, value)| (name.as_str(), value.as_str()))
+        .collect();
+    if llm_keys.is_empty() {
+        return;
+    }
+    if let Ok(json) = serde_json::to_string(&llm_keys) {
+        cmd.env("TLB_LLM_KEYS", json);
+    }
+}
+
 /// Finder 启动的 macOS 应用不会继承用户 shell 的 PATH。sidecar 要调用用户
 /// 已安装的 TeX / Pandoc 等本机工具，因此在不覆盖原 PATH 的前提下补齐系统
 /// 安装路径。这里不执行或下载任何程序，只影响子进程的查找顺序。
@@ -520,6 +558,7 @@ pub async fn spawn_sidecar(
         }
     }
     apply_all_api_keys(&mut cmd, all_keys);
+    apply_llm_keys(&mut cmd, all_keys);
 
     let child = cmd
         .spawn()

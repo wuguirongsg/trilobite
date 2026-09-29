@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   classifyWorkspaceFile,
+  isMarkdownFile,
   monacoLanguage,
+  resolveWorkspaceMarkdownPath,
   workspaceErrorKind,
 } from "./fileKind";
 
@@ -21,6 +23,22 @@ describe("monacoLanguage", () => {
     expect(monacoLanguage("a.ts")).toBe("typescript");
     expect(monacoLanguage("a.md")).toBe("markdown");
     expect(monacoLanguage("a.unknownext")).toBe("plaintext");
+  });
+});
+
+describe("Markdown workspace paths", () => {
+  it("identifies Markdown files", () => {
+    expect(isMarkdownFile("guide.MD")).toBe(true);
+    expect(isMarkdownFile("guide.txt")).toBe(false);
+  });
+
+  it("resolves relative references without allowing vault escapes", () => {
+    expect(resolveWorkspaceMarkdownPath("docs/guide/readme.md", "images/app.png"))
+      .toBe("docs/guide/images/app.png");
+    expect(resolveWorkspaceMarkdownPath("docs/guide/readme.md", "../shared/logo.svg"))
+      .toBe("docs/shared/logo.svg");
+    expect(resolveWorkspaceMarkdownPath("readme.md", "../secret.png")).toBeNull();
+    expect(resolveWorkspaceMarkdownPath("docs/readme.md", "https://example.com/a.png")).toBeNull();
   });
 });
 

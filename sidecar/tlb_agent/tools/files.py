@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import hashlib
+import os
 from pathlib import Path
 
 from langchain_core.tools import tool
 
 from tlb_agent.core import host_client
+from tlb_agent.tools import file_diff_channel
+from tlb_agent.tools.file_diff import build_cover_summary, build_diff
 from tlb_agent.tools.notes import (
     DEFAULT_READ_LIMIT,
     MAX_READ_LIMIT,
@@ -30,12 +34,13 @@ TEXT_EXTS = {
 
 
 def _vault() -> Path:
-    from tlb_agent.core.settings import AgentSettings
+    """当前 run 的工作区根（REQ-61）。
 
-    raw = AgentSettings().tlb_vault_path
-    if not raw:
-        raise ValueError("vault path 未配置")
-    return Path(raw).resolve()
+    绑定对话 → 绑定项目的工作区；未绑定对话 → 应用级草稿根；无 run → 进程 vault。
+    """
+    from tlb_agent.core import workspace_context
+
+    return workspace_context.workspace_root()
 
 
 def _safe(rel: str) -> Path:
@@ -50,12 +55,149 @@ def _safe(rel: str) -> Path:
     return target
 
 
+def _safe_any(path: str) -> Path:
+    """读取路径解析：相对路径相对当前 run 的工作区根；绝对路径允许落在可信工作根内。
+
+    与 ``_safe`` 的区别：作用域从「单一工作区根前缀」扩展为「工作区根 ∪ 生效可信根」。
+    相对路径语义保持不变；可信根外的路径仍被拒（REQ-26）。
+    """
+    from tlb_agent.core import trusted_roots
+
+    vault = _vault()
+    raw = (path or "").strip()
+    if raw in {"", "."}:
+        return vault
+    candidate = Path(raw).expanduser()
+    if candidate.is_absolute():
+        target = candidate.resolve()
+        if str(target) == str(vault) or str(target).startswith(str(vault) + os.sep):
+            return target
+        if trusted_roots.path_in_roots(str(target)):
+            return target
+        raise ValueError("path outside vault and trusted roots")
+    return _safe(raw)
+
+
+def _within(path: Path, root: Path) -> bool:
+    """判断 path 是否等于 root 或位于 root 之下（均为已解析的绝对路径）。"""
+    return path == root or str(path).startswith(str(root) + os.sep)
+
+
+def _write_scoped(*, path: str, content: str, target: Path) -> dict:
+    """写入路由（REQ-61 / REQ-62 / REQ-27）。
+
+    1. 目标在**本次 run 的绑定项目工作区**内 → 走 /workspace/write 并带 project_id：
+       Host 按该项目根写入，并把派生索引写进**该项目的桶**（REQ-62，不再是外部写）；
+    2. 目标在**宿主进程 vault** 内 → 走 /workspace/write（原命令路径，会索引）；
+    3. 否则（未绑定对话的应用级草稿根、可信根）→ /workspace/write-scoped，并把该根作为
+       显式可写根交给 Host（外部写入不索引）；
+    4. 其余情况沿用可信根判定（REQ-26/27）：仅可写信根内允许，否则拒绝。
+    """
+    from tlb_agent.core import trusted_roots, workspace_context
+
+    resolved = target.resolve()
+    run = workspace_context.current()
+    process_vault = workspace_context.process_vault_root()
+    if run is not None and run.bound and _within(resolved, run.root):
+        relative = resolved.relative_to(run.root).as_posix()
+        return host_client.write_workspace_file(
+            path=relative, content=content, project_id=run.project_id
+        )
+    if process_vault is not None and _within(resolved, process_vault):
+        return host_client.write_workspace_file(path=path, content=content)
+
+    roots = [
+        {"path": r.path, "scope": r.scope}
+        for r in trusted_roots.active_roots()
+        if r.scope == "rw"
+    ]
+    run_root = workspace_context.workspace_root_or_none()
+    if run_root is not None and _within(resolved, run_root):
+        roots.append({"path": str(run_root), "scope": "rw"})
+    elif not trusted_roots.path_writable(str(resolved)):
+        raise ValueError("target trusted root is read-only or not trusted")
+
+    saved = host_client.write_workspace_file_scoped(
+        path=str(resolved), content=content, trusted_roots=roots
+    )
+    saved.setdefault("path", str(resolved))
+    return saved
+
+
 def _is_text_name(name: str) -> bool:
     low = name.lower()
     if low.startswith(".") and "." not in low[1:]:
         return low[1:] in TEXT_EXTS
     ext = low.rsplit(".", 1)[-1] if "." in low else ""
     return ext in TEXT_EXTS
+
+
+def _sha256(raw: bytes) -> str:
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _normalize_hash(value: str) -> str:
+    return (value or "").strip().removeprefix("sha256:").lower()
+
+
+_DESTRUCTIVE_MIN_CHARS = 4000
+_DESTRUCTIVE_SHRINK_RATIO = 0.25
+_DESTRUCTIVE_HINT = "改用 mode=str_replace 做精确局部替换，"
+
+
+def _guard_destructive(old_text: str, new_text: str, *, force: bool) -> str | None:
+    """拦截几乎必然是误操作的整文件覆盖：清空、或大幅缩减。放行返回 None。"""
+    if force:
+        return None
+    old_len = len(old_text)
+    new_len = len(new_text)
+    if old_len > 0 and new_len == 0:
+        return (
+            f"拒绝写入：新内容为空，会清空原文件（{old_len} 字符）。"
+            "若你想做局部替换，请使用 mode='str_replace' + old_str/new_str（edit_file 默认已是此模式）；"
+            f"若确需清空文件，请传 force=true。"
+        )
+    if old_len >= _DESTRUCTIVE_MIN_CHARS and new_len < old_len * _DESTRUCTIVE_SHRINK_RATIO:
+        return (
+            f"拒绝写入：新内容从 {old_len} 字符骤减到 {new_len} 字符，疑似误删。"
+            f"{_DESTRUCTIVE_HINT}若确需大幅删除，请传 force=true。"
+        )
+    return None
+
+
+_PRUNE_DIRS = frozenset({
+    ".git", "node_modules", "target", ".venv", "venv", "dist", "build",
+    "__pycache__", ".mypy_cache", ".pytest_cache", ".next", ".turbo",
+    ".idea", ".vscode", ".gradle", ".tox",
+})
+
+
+def _gitignore_spec(vault: Path):
+    try:
+        import pathspec
+    except ImportError:
+        return None
+    gitignore = vault / ".gitignore"
+    if not gitignore.is_file():
+        return None
+    try:
+        lines = gitignore.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return None
+    try:
+        return pathspec.PathSpec.from_lines("gitignore", lines)
+    except (KeyError, ValueError):
+        return pathspec.PathSpec.from_lines("gitwildmatch", lines)
+
+
+def _ignored(spec, rel_dir: str, name: str) -> bool:
+    if spec is None:
+        return False
+    rel = name if rel_dir in (".", "") else f"{rel_dir.replace(os.sep, '/')}/{name}"
+    try:
+        return bool(spec.match_file(rel) or spec.match_file(rel + "/"))
+    except Exception:
+        return False
 
 
 @tool
@@ -66,11 +208,15 @@ def list_dir(path: str = "") -> str:
     """
     try:
         vault = _vault()
-        target = _safe(path)
+        target = _safe_any(path)
         if not target.exists():
             return "not found"
         if not target.is_dir():
             return "不是目录"
+        try:
+            base = target.relative_to(vault)
+        except ValueError:
+            base = None
         items = list(target.iterdir())
         items.sort(key=lambda p: (not p.is_dir(), p.name.lower()))
         if not items:
@@ -78,7 +224,7 @@ def list_dir(path: str = "") -> str:
         lines = []
         for item in items:
             kind = "dir" if item.is_dir() else "file"
-            rel = item.relative_to(vault).as_posix()
+            rel = item.relative_to(vault).as_posix() if base is not None else item.resolve().as_posix()
             lines.append(f"[{kind}] {rel}")
         return "\n".join(lines)
     except ValueError as e:
@@ -90,17 +236,24 @@ def list_dir(path: str = "") -> str:
 @tool
 def read_file(
     path: str,
-    offset: int = 0,
+    offset: int = 1,
     limit: int = DEFAULT_READ_LIMIT,
     outline_only: bool = False,
+    unit: str = "line",
+    char_offset: int = 0,
 ) -> str:
-    """读取 Vault 内 UTF-8 文本。默认分段 offset/limit（默认 8000，上限 12000）。
+    """读取 Vault 内 UTF-8 文本。默认按行分页（offset=起始行(1基), limit=行数）。
 
-    长文看 has_more / next_offset。outline_only 仅对 Markdown 返回标题大纲。
+    unit="line"（默认）：offset 为 1 基行号（0 或 1 均表示文件头），limit 为行数。
+      返回 meta 含 lines="起-止/总行数"、next_line；内容超字符预算时会截断并标 truncated_by_chars。
+      char_offset 仅在 truncated_by_chars 续读时使用：传 offset=next_line, char_offset=next_char_offset，
+      即可从该行内断点无缝续读，不重复、不遗漏。
+    unit="char"：offset/limit 为字符语义（兼容旧调用）。
+    长文看 has_more / next_line（或 unit=char 时的 next_offset）。outline_only 仅对 Markdown 返回标题大纲。
     超大或非 UTF-8 请改用 read_pdf / read_word / read_excel / read_pptx，图片请改用 read_image。
     """
     try:
-        target = _safe(path)
+        target = _safe_any(path)
         if not target.exists():
             return "not found"
         if target.is_dir():
@@ -111,6 +264,7 @@ def read_file(
         if size > MAX_TEXT_BYTES:
             return "too large：请改用 read_pdf / read_word 等文档工具或缩小范围"
         raw = target.read_bytes()
+        digest = _sha256(raw)
         try:
             text = raw.decode("utf-8")
         except UnicodeDecodeError:
@@ -119,7 +273,7 @@ def read_file(
             return "not utf-8：请改用 read_pdf / read_word 等文档工具"
         if outline_only:
             if _is_text_name(target.name) and target.suffix.lower() in {".md", ".markdown"}:
-                return format_read_result(
+                outline_result = format_read_result(
                     {
                         "content": "",
                         "offset": 0,
@@ -127,13 +281,18 @@ def read_file(
                         "total_chars": len(text),
                         "has_more": False,
                         "truncated": False,
+                        "unit": "char",
                     },
                     outline=build_outline(text),
                 )
+                return f"{outline_result}\ncontent_hash=sha256:{digest}"
             return "无大纲"
-        if limit > MAX_READ_LIMIT:
+        if unit == "char" and limit > MAX_READ_LIMIT:
             return f"limit exceeds max {MAX_READ_LIMIT}"
-        return format_read_result(slice_text(text, offset, limit))
+        body = format_read_result(
+            slice_text(text, offset, limit, unit=unit, char_offset=char_offset)
+        )
+        return f"{body}\ncontent_hash=sha256:{digest}"
     except ValueError as e:
         return str(e)
     except Exception as e:
@@ -141,44 +300,80 @@ def read_file(
 
 
 @tool
-def search_files(query: str, folder: str = "", case_sensitive: bool = False) -> str:
-    """在 Vault 文本文件中做关键词搜索（不限 .md），返回路径、行号和前后各 1 行。"""
+def search_files(
+    query: str,
+    folder: str = "",
+    case_sensitive: bool = False,
+    regex: bool = False,
+    glob: str = "",
+    limit: int = 50,
+) -> str:
+    """在 Vault 文本文件中搜索（遵守 .gitignore），返回 `路径:行号: 文本`。
+
+    query: 关键词或正则（regex=True 时）
+    folder: 相对 Vault 根的起始目录
+    regex: 按正则解释 query（默认按字面量）
+    glob: 文件名/相对路径 glob 过滤，如 "*.py"
+    limit: 最多返回条数（默认 50，上限 200）
+    """
     try:
-        import re
+        import fnmatch
+        import re as _re
 
         vault = _vault()
-        base = _safe(folder) if folder else vault
+        base = _safe_any(folder) if folder else vault
         if not base.exists() or not base.is_dir():
             return "not found"
-        flags = 0 if case_sensitive else re.IGNORECASE
-        pattern = re.compile(re.escape(query), flags)
+        flags = 0 if case_sensitive else _re.IGNORECASE
+        try:
+            pattern = _re.compile(query if regex else _re.escape(query), flags)
+        except _re.error as exc:
+            return f"正则无效: {exc}"
+
+        spec = _gitignore_spec(vault)
+        limit = max(1, min(limit, 200))
+        max_scan = 20000
         results: list[str] = []
-        for path in sorted(base.rglob("*")):
-            if not path.is_file() or not _is_text_name(path.name):
-                continue
-            if path.stat().st_size > MAX_TEXT_BYTES:
-                continue
-            try:
-                lines = path.read_text(encoding="utf-8").splitlines()
-            except Exception:
-                continue
-            for i, line in enumerate(lines):
-                if pattern.search(line):
-                    rel = path.relative_to(vault).as_posix()
-                    ctx_start = max(0, i - 1)
-                    ctx_end = min(len(lines), i + 2)
-                    ctx = "\n".join(
-                        f"  {'>' if j == i else ' '} L{j+1}: {lines[j]}"
-                        for j in range(ctx_start, ctx_end)
-                    )
-                    results.append(f"[{rel}]\n{ctx}")
-                    if len(results) >= 50:
-                        break
-            if len(results) >= 50:
+        scanned = 0
+        base_is_vault = str(base.resolve()) == str(vault)
+        for dirpath, dirnames, filenames in os.walk(base):
+            rel_dir = os.path.relpath(dirpath, base)
+            dirnames[:] = sorted(
+                d for d in dirnames
+                if d not in _PRUNE_DIRS and not _ignored(spec, rel_dir, d)
+            )
+            for name in sorted(filenames):
+                if _ignored(spec, rel_dir, name) or not _is_text_name(name):
+                    continue
+                if base_is_vault:
+                    rel_posix = (name if rel_dir == "." else f"{rel_dir.replace(os.sep, '/')}/{name}")
+                else:
+                    rel_posix = (Path(dirpath) / name).resolve().as_posix()
+                if glob and not (fnmatch.fnmatch(name, glob) or fnmatch.fnmatch(rel_posix, glob)):
+                    continue
+                path = Path(dirpath) / name
+                try:
+                    if not path.is_file() or path.stat().st_size > MAX_TEXT_BYTES:
+                        continue
+                    lines = path.read_text(encoding="utf-8").splitlines()
+                except Exception:
+                    continue
+                scanned += 1
+                for i, line in enumerate(lines):
+                    if pattern.search(line):
+                        results.append(f"{rel_posix}:{i + 1}: {line.strip()[:300]}")
+                        if len(results) >= limit:
+                            break
+                if len(results) >= limit or scanned >= max_scan:
+                    break
+            if len(results) >= limit or scanned >= max_scan:
                 break
         if not results:
-            return f"没有找到包含「{query}」的文件。"
-        return f"搜索「{query}」，共找到 {len(results)} 处匹配：\n\n" + "\n\n".join(results)
+            return f"没有找到匹配「{query}」的内容。"
+        header = f"搜索「{query}」，返回 {len(results)} 条"
+        if len(results) >= limit:
+            header += "（已达上限，可能被截断）"
+        return header + "：\n" + "\n".join(results)
     except ValueError as e:
         return str(e)
     except Exception as e:
@@ -186,17 +381,42 @@ def search_files(query: str, folder: str = "", case_sensitive: bool = False) -> 
 
 
 @tool
-def write_file(path: str, content: str) -> str:
+def write_file(path: str, content: str, expected_hash: str = "", force: bool = False) -> str:
     """新建或整文件覆盖 Vault 文本文件。缺失父目录会一并创建。
 
     path: 相对 Vault 根。content: UTF-8 文本。不做 git / 索引。
+    expected_hash: 覆盖已有文件时可选传入 read_file 返回的 content_hash；不一致则拒绝（stale_revision）。
+    force: 仅当确需清空或大幅缩减已有文件时才传 true，否则这类覆盖会被拒绝。
     """
     try:
-        saved = host_client.write_workspace_file(path=path, content=content)
+        target = _safe_any(path)
+        old = ""
+        if target.exists() and target.is_file():
+            raw = target.read_bytes()
+            current = _sha256(raw)
+            if expected_hash and _normalize_hash(expected_hash) != current:
+                return (
+                    f"stale_revision: 文件已被修改（当前 content_hash=sha256:{current}）。"
+                    "请重新 read_file 后重试。"
+                )
+            try:
+                old = raw.decode("utf-8")
+            except UnicodeDecodeError:
+                old = ""
+        refusal = _guard_destructive(old, content, force=force)
+        if refusal:
+            return refusal
+        saved = _write_scoped(path=path, content=content, target=target)
         created = bool(saved.get("created"))
+        # 展示用 diff：只走 SSE display 通道，不进返回值、不进 LLM 上下文。
+        if created or not old:
+            display = build_cover_summary(content, created=created)
+        else:
+            display = build_diff(old, content)
+        file_diff_channel.emit(path=saved.get("path", path), display=display)
         return (
             f"已写入：{saved.get('path', path)} created={str(created).lower()} "
-            f"chars={len(content)}"
+            f"chars={len(content)} bytes_before={len(old)} delta={len(content) - len(old)}"
         )
     except ValueError as e:
         return str(e)
@@ -208,27 +428,47 @@ def write_file(path: str, content: str) -> str:
 def edit_file(
     path: str,
     content: str = "",
-    mode: str = "replace",
+    mode: str = "str_replace",
     old_str: str = "",
     new_str: str = "",
     replace_all: bool = False,
     anchor: str = "",
     position: str = "after",
+    expected_hash: str = "",
+    force: bool = False,
 ) -> str:
-    """编辑已存在的 Vault 文本文件。mode=replace|append|str_replace|insert。
+    """编辑已存在的 Vault 文本文件。mode=str_replace|insert|append|replace。
 
+    局部替换（默认）：mode=str_replace + old_str/new_str，无需显式传 mode。
+    其余模式：mode=insert（anchor+content）、mode=append（content）、
+    mode=replace（整文件覆盖 content，慎用；若同时传了 old_str/new_str 会被拒绝以防误操作）。
     文件不存在时不要改用本工具创建，改用 write_file。
+    expected_hash: read_file 返回的 content_hash；传入后与当前文件不一致则拒绝（stale_revision）。
+    force: 仅当确需清空或大幅缩减已有文件时才传 true，否则这类覆盖会被拒绝。
     """
     try:
-        target = _safe(path)
+        target = _safe_any(path)
         if not target.exists() or not target.is_file():
             return "文件不存在，请用 write_file 创建"
-        old = target.read_text(encoding="utf-8")
+        raw = target.read_bytes()
+        current_hash = _sha256(raw)
+        if expected_hash and _normalize_hash(expected_hash) != current_hash:
+            return (
+                f"stale_revision: 文件已在读取后被修改（当前 content_hash=sha256:{current_hash}）。"
+                "请重新 read_file 获取最新内容后再编辑。"
+            )
+        old = raw.decode("utf-8")
         if mode not in {"replace", "append", "str_replace", "insert"}:
             return f"未知 mode: {mode}（支持 replace|append|str_replace|insert）"
         hint = None
         matched = None
         if mode == "replace":
+            if old_str or new_str:
+                return (
+                    "参数冲突：mode='replace' 是整文件覆盖，会忽略 old_str/new_str。"
+                    "若要做局部替换，请使用 mode='str_replace'；"
+                    "若确实要整文件覆盖，请改用 write_file 并仅传 content。"
+                )
             new_body = content
         elif mode == "append":
             new_body = (old.rstrip("\n") + "\n\n" + content) if content else old
@@ -240,12 +480,21 @@ def edit_file(
                 hint = compute_hint_next_offset(old, old_str, new_str)
         else:
             new_body = apply_insert(old, anchor, content, position=position)
-        saved = host_client.write_workspace_file(path=path, content=new_body)
+        refusal = _guard_destructive(old, new_body, force=force)
+        if refusal:
+            return refusal
+        saved = _write_scoped(path=path, content=new_body, target=target)
+        # 展示用 diff：只走 SSE display 通道，不进返回值、不进 LLM 上下文。
+        file_diff_channel.emit(
+            path=saved.get("path", path), display=build_diff(old, new_body)
+        )
         parts = [
             f"已更新：{saved.get('path', path)}",
             "updated=true",
             f"mode={mode}",
             f"body_chars={len(new_body)}",
+            f"bytes_before={len(old)}",
+            f"delta={len(new_body) - len(old)}",
         ]
         if matched is not None:
             parts.append(f"matched_count={matched}")

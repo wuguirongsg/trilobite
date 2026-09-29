@@ -20,7 +20,9 @@ import { useFileStore } from "../stores/fileStore";
 import { useUiStore, type AppView } from "../stores/uiStore";
 import { useT, type I18nKey } from "../i18n";
 import { FileTree } from "./workspace/FileTree";
+import { ChangedFilesList } from "./sidebar/ChangedFilesList";
 import { VaultSwitcher } from "./sidebar/VaultSwitcher";
+import { currentWorkspaceProjectId, useWorkspaceProjectId } from "../lib/workspaceProject";
 import { HistoryPanel } from "./agent/HistoryPanel";
 import { startNewConversation } from "./agent/conversationActions";
 import {
@@ -52,7 +54,7 @@ const NAV: {
     labelKey: "nav.workspace",
     icon: PenLine,
     badge: () => (
-      <span className="text-[10px] text-primary font-mono uppercase bg-primary/15 px-1 rounded font-bold">
+      <span className="text-[11px] text-primary font-mono uppercase bg-primary/15 px-1 rounded font-bold">
         Act
       </span>
     ),
@@ -62,7 +64,7 @@ const NAV: {
     labelKey: "nav.gallery",
     icon: LayoutGrid,
     iconColor: "text-secondary",
-    badge: () => <span className="text-[10px] font-mono text-on-surface-variant/60">08</span>,
+    badge: () => <span className="text-[11px] font-mono text-on-surface-variant/60">08</span>,
   },
   {
     id: "projects",
@@ -83,7 +85,7 @@ const NAV: {
     icon: Clock,
     iconColor: "text-primary",
     badge: (count) => (
-      <span className="text-[10px] text-secondary bg-secondary/10 px-1.5 py-0.5 rounded border border-secondary/30 font-mono font-bold">
+      <span className="text-[11px] text-secondary bg-secondary/10 px-1.5 py-0.5 rounded border border-secondary/30 font-mono font-bold">
         {count > 0 ? `+${count}` : "clean"}
       </span>
     ),
@@ -104,7 +106,7 @@ function SectionHeader({
   actions?: ReactNode;
 }) {
   return (
-    <div className="px-2 h-8 flex items-center justify-between text-[11px] font-mono tracking-wider text-on-surface-variant/70 border-b border-outline-variant/30 flex-shrink-0">
+    <div className="px-2 h-8 flex items-center justify-between text-xs font-mono tracking-wider text-on-surface-variant/70 border-b border-outline-variant/30 flex-shrink-0">
       <button
         type="button"
         onClick={onToggle}
@@ -112,7 +114,7 @@ function SectionHeader({
         aria-expanded={!collapsed}
       >
         <ChevronDown
-          size={12}
+          size={13}
           className={`flex-shrink-0 text-on-surface-variant/50 transition-transform ${collapsed ? "-rotate-90" : ""}`}
         />
         {icon}
@@ -133,6 +135,7 @@ export default function Sidebar() {
   const [width, setWidth] = useState(readSidebarWidth);
   const [chatsCollapsed, setChatsCollapsed] = useState(() => readStoredBool(CHATS_COLLAPSED_KEY, false));
   const [filesCollapsed, setFilesCollapsed] = useState(() => readStoredBool(FILES_COLLAPSED_KEY, false));
+  const [showChangedFiles, setShowChangedFiles] = useState(false);
   const [chatsRatio, setChatsRatio] = useState(readChatsRatio);
   const explorerRef = useRef<HTMLDivElement>(null);
 
@@ -159,11 +162,11 @@ export default function Sidebar() {
     refreshGitStatus,
     hasRemote,
     refreshRemoteStatus,
-    openCommitDialog,
     syncGit,
     syncing,
   } = useUiStore();
-  const { refreshExpanded, resetVault, loadDir } = useFileStore();
+  const { refreshExpanded } = useFileStore();
+  const workspaceProjectId = useWorkspaceProjectId();
   const [syncMsg, setSyncMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const pendingCount = gitStatus
@@ -175,8 +178,11 @@ export default function Sidebar() {
     refreshRemoteStatus();
 
     const onVaultChanged = () => {
-      resetVault();
-      void loadDir("");
+      // REQ-63：面板根由「当前选中对话的绑定项目」决定；这里只重新拉取该根，
+      // 不回落任何项目（未绑定对话保持空态）。
+      void useFileStore
+        .getState()
+        .setProject(currentWorkspaceProjectId(), { force: true });
     };
     window.addEventListener("tlb:vault-changed", onVaultChanged);
 
@@ -189,7 +195,11 @@ export default function Sidebar() {
       window.removeEventListener("tlb:vault-changed", onVaultChanged);
       unlisten?.();
     };
-  }, [loadDir, refreshGitStatus, refreshRemoteStatus, resetVault]);
+  }, [refreshGitStatus, refreshRemoteStatus]);
+
+  useEffect(() => {
+    void useFileStore.getState().setProject(workspaceProjectId);
+  }, [workspaceProjectId]);
 
   const handleSync = async () => {
     try {
@@ -304,7 +314,7 @@ export default function Sidebar() {
             <button
               key={id}
               onClick={() => setView(id)}
-              className={`w-full flex items-center justify-between px-3 py-1.5 rounded text-xs font-medium transition-all group ${
+              className={`w-full flex items-center justify-between px-3 py-1.5 rounded text-sm font-medium transition-all group ${
                 isActive
                   ? "bg-surface-container border border-primary/40 text-on-surface shadow-sm font-semibold glow-green-sm"
                   : "text-on-surface-variant hover:bg-surface-container/60 hover:text-on-surface border border-transparent"
@@ -312,7 +322,7 @@ export default function Sidebar() {
             >
               <div className="flex items-center space-x-2">
                 <Icon
-                  size={14}
+                  size={16}
                   className={isActive ? "text-primary drop-shadow-[0_0_5px_rgba(0,255,157,0.5)]" : (iconColor ?? "text-on-surface-variant/60")}
                 />
                 <span className="tracking-wide">{t(labelKey)}</span>
@@ -326,7 +336,7 @@ export default function Sidebar() {
       <div ref={explorerRef} className="flex-1 overflow-hidden flex flex-col min-h-0">
         <SectionHeader
           title={t("sidebar.chats")}
-          icon={<MessageCircle size={13} className="text-primary" />}
+          icon={<MessageCircle size={14} className="text-primary" />}
           collapsed={chatsCollapsed}
           onToggle={toggleChats}
           actions={(
@@ -342,7 +352,7 @@ export default function Sidebar() {
               className="p-1 rounded hover:bg-surface-container text-on-surface-variant/60 hover:text-on-surface transition-colors"
               title={t("agent.new_chat")}
             >
-              <Plus size={13} />
+              <Plus size={14} />
             </button>
           )}
         />
@@ -367,13 +377,21 @@ export default function Sidebar() {
 
         <SectionHeader
           title={t("sidebar.files")}
-          icon={<FolderTree size={13} className="text-primary" />}
+          icon={<FolderTree size={14} className="text-primary" />}
           collapsed={filesCollapsed}
           onToggle={toggleFiles}
           actions={(
             <>
               <button
-                onClick={() => openCommitDialog()}
+                onClick={() => {
+                  if (showChangedFiles) {
+                    setShowChangedFiles(false);
+                    return;
+                  }
+                  setShowChangedFiles(true);
+                  // 打开"更改"列表时刷新一次，避免用到过期的文件列表
+                  void refreshGitStatus();
+                }}
                 className={`relative p-1 rounded transition-colors ${
                   pendingCount > 0
                     ? "text-primary hover:bg-primary/10"
@@ -381,9 +399,9 @@ export default function Sidebar() {
                 }`}
                 title={pendingCount > 0 ? `${pendingCount} 个文件待提交` : "提交"}
               >
-                <GitCommit size={13} />
+                <GitCommit size={14} />
                 {pendingCount > 0 && (
-                  <span className="absolute -top-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-primary text-on-primary text-[8px] font-bold flex items-center justify-center leading-none">
+                  <span className="absolute -top-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-primary text-on-primary text-[9px] font-bold flex items-center justify-center leading-none">
                     {pendingCount > 9 ? "9+" : pendingCount}
                   </span>
                 )}
@@ -395,7 +413,7 @@ export default function Sidebar() {
                   className="p-1 rounded hover:bg-surface-container text-on-surface-variant/60 hover:text-primary disabled:opacity-40 transition-colors"
                   title="同步到远端（fetch + merge + push）"
                 >
-                  {syncing ? <Loader2 size={13} className="animate-spin" /> : <UploadCloud size={13} />}
+                  {syncing ? <Loader2 size={14} className="animate-spin" /> : <UploadCloud size={14} />}
                 </button>
               )}
               <button
@@ -403,7 +421,7 @@ export default function Sidebar() {
                 className="p-1 rounded hover:bg-surface-container text-on-surface-variant/60 hover:text-on-surface transition-colors"
                 title={t("workspace_fs.refresh")}
               >
-                <RefreshCw size={13} />
+                <RefreshCw size={14} />
               </button>
             </>
           )}
@@ -414,11 +432,15 @@ export default function Sidebar() {
           style={filesCollapsed ? undefined : filesFlex}
         >
           {syncMsg && (
-            <div className={`mx-3 my-2 px-2.5 py-1.5 rounded-lg text-2xs flex-shrink-0 ${syncMsg.ok ? "bg-primary/10 text-primary" : "bg-error/10 text-error"}`}>
+            <div className={`mx-3 my-2 px-2.5 py-1.5 rounded-lg text-xs flex-shrink-0 ${syncMsg.ok ? "bg-primary/10 text-primary" : "bg-error/10 text-error"}`}>
               {syncMsg.text}
             </div>
           )}
-          <FileTree />
+          {showChangedFiles ? (
+            <ChangedFilesList onBack={() => setShowChangedFiles(false)} />
+          ) : (
+            <FileTree />
+          )}
         </div>
       </div>
 
@@ -433,11 +455,11 @@ export default function Sidebar() {
       </div>
       </div>
 
-      <div className="relative z-30 overflow-visible p-2.5 bg-surface-container-low border-t border-outline-variant/30 flex items-center justify-between text-xs font-mono flex-shrink-0">
+      <div className="relative z-30 overflow-visible p-2.5 bg-surface-container-low border-t border-outline-variant/30 flex items-center justify-between text-sm font-mono flex-shrink-0">
         <div className="flex items-center space-x-2 text-on-surface-variant/70">
-          <GitBranch size={13} className="text-primary" />
+          <GitBranch size={14} className="text-primary" />
           <span className="text-on-surface font-medium">trilobite</span>
-          <span className="text-[10px] text-secondary bg-secondary/10 px-1 py-0.5 rounded border border-secondary/30 font-bold">
+          <span className="text-[11px] text-secondary bg-secondary/10 px-1 py-0.5 rounded border border-secondary/30 font-bold">
             main
           </span>
         </div>

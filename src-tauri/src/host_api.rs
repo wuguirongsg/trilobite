@@ -22,7 +22,7 @@ use crate::commands::database::{
     ColumnDef, DatabaseMeta, QueryResult, TableMeta,
 };
 use crate::commands::notes::{save_agent_asset, SavedAsset};
-use crate::commands::workspace_fs::schedule_semantic_index;
+use crate::commands::workspace_fs::index_written;
 use crate::state::AppState;
 use trilobite_capability::{write_text_create, WorkspaceWriteResult};
 
@@ -103,6 +103,9 @@ async fn health() -> Json<HealthResponse> {
 struct WorkspaceWriteRequest {
     path: String,
     content: String,
+    /// REQ-62：可指定目标项目（Host 按该项目根解析路径，并把索引写进该项目的桶）。
+    #[serde(default)]
+    project_id: Option<String>,
 }
 
 async fn workspace_write(
@@ -110,16 +113,19 @@ async fn workspace_write(
     Json(req): Json<WorkspaceWriteRequest>,
 ) -> Result<Json<WorkspaceWriteResult>, (StatusCode, String)> {
     let state = host.app.state::<AppState>();
-    let vault = state.vault.lock().map_err(|e| internal_err(e.to_string()))?;
-    let root = vault.root.clone();
-    let result = write_text_create(&root, &req.path, &req.content)
+    let root = state
+        .resolve_workspace_root(req.project_id.as_deref())
         .map_err(bad_request)?;
+    let result = write_text_create(&root, &req.path, &req.content).map_err(bad_request)?;
     let absolute = root.join(&result.path);
-    drop(vault);
-    if let Ok(mut index) = state.search.lock() {
-        let _ = index.index_workspace_file(&root, &absolute);
-    }
-    schedule_semantic_index(&state, result.path.clone(), req.content);
+    index_written(
+        &state,
+        &root,
+        req.project_id.as_deref(),
+        &absolute,
+        &result.path,
+        &req.content,
+    );
     Ok(Json(result))
 }
 
@@ -380,6 +386,14 @@ pub async fn start(app: AppHandle) -> Result<(u16, String), String> {
             get(crate::host_projects::conversation_project_scope),
         )
         .route(
+            "/conversations/:session_id/llm",
+            get(crate::host_projects::conversation_llm_override),
+        )
+        .route(
+            "/projects/discovery",
+            get(crate::host_projects::project_discovery),
+        )
+        .route(
             "/projects/:project_id/snapshot",
             get(crate::host_projects::project_snapshot),
         )
@@ -404,8 +418,16 @@ pub async fn start(app: AppHandle) -> Result<(u16, String), String> {
             post(crate::host_projects::post_requirements),
         )
         .route(
+            "/projects/:project_id/requirements/:requirement_id",
+            post(crate::host_projects::post_update_requirement),
+        )
+        .route(
             "/projects/:project_id/tasks",
             post(crate::host_projects::post_project_tasks),
+        )
+        .route(
+            "/projects/:project_id/tasks/:task_id/update",
+            post(crate::host_projects::post_update_task),
         )
         .route(
             "/projects/:project_id/overview",
@@ -422,6 +444,11 @@ pub async fn start(app: AppHandle) -> Result<(u16, String), String> {
         .route(
             "/projects/:project_id/change-proposals/status",
             get(crate::host_projects::change_proposal_status),
+        )
+        .route(
+            "/projects/:project_id/dev-log",
+            get(crate::host_projects::list_dev_log_endpoint)
+                .post(crate::host_projects::post_dev_log),
         )
         .route(
             "/projects/:project_id/tasks/:task_id/status",

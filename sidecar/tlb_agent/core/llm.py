@@ -1,12 +1,20 @@
+import json
 import uuid
 from contextvars import ContextVar, Token
 from typing import Any
 
 from langchain_core.language_models import BaseChatModel, LanguageModelInput
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, AIMessageChunk
 
-from .settings import AgentSettings
 from .inference import InferenceOptions, InvocationPurpose, resolve_inference_options
+from .provider_adapters import (
+    is_opencode_deepseek_chat_model as _is_opencode_deepseek_chat_model,
+    opencode_messages_base_url as _opencode_messages_base_url,
+    opencode_protocol as _opencode_protocol,
+    resolve_provider_adapter,
+)
+from .reasoning import reasoning_text_from_mapping
+from .settings import AgentSettings
 
 _DEPRECATED_VISION_MODELS: dict[str, str] = {
     "gemini-2.0-flash": "gemini-2.5-flash",
@@ -20,6 +28,54 @@ _LOCAL_MAX_OUTPUT_TOKENS = 2048
 _LOCAL_REQUEST_TIMEOUT_SECONDS = 120
 _OPENCODE_USER_AGENT = "trilobite/0.1.0"
 _llm_session_id: ContextVar[str | None] = ContextVar("tlb_llm_session_id", default=None)
+# 对话级模型绑定：由 run_chat 在回合开始时按 session_id 解析后绑定。
+# 结构：{"provider", "model", "baseUrl"/"base_url", "reasoningEffort", ...} 的内联快照。
+# 未绑定（None）时回落到 AgentSettings 的全局配置。
+_llm_override: ContextVar[dict[str, Any] | None] = ContextVar(
+    "tlb_llm_override", default=None
+)
+
+
+def bind_llm_override(override: dict[str, Any] | None) -> Token[dict[str, Any] | None]:
+    """绑定当前回合的对话级模型覆盖（下一轮生效由调用方保证）。"""
+    return _llm_override.set(override or None)
+
+
+def reset_llm_override(token: Token[dict[str, Any] | None]) -> None:
+    _llm_override.reset(token)
+
+
+def current_llm_override() -> dict[str, Any] | None:
+    return _llm_override.get()
+
+
+def _load_llm_keys() -> dict[str, str]:
+    """解析 Rust spawn 时注入的 TLB_LLM_KEYS（JSON map: provider -> key）。
+
+    边界：Key 由 Host 从既有 Keychain 读取后一次性注入，Python 不新增读取路径。
+    """
+    raw = (AgentSettings().tlb_llm_keys or "").strip()
+    if not raw:
+        return {}
+    try:
+        data = json.loads(raw)
+    except (json.JSONDecodeError, TypeError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {str(k): str(v) for k, v in data.items() if v}
+
+
+def resolve_api_key(provider: str) -> str | None:
+    """按 Provider 取 API Key：优先多 Provider 表，回落全局单 Key。"""
+    provider = (provider or "").lower()
+    keys = _load_llm_keys()
+    if provider in keys:
+        return keys[provider]
+    settings = AgentSettings()
+    if provider == (settings.tlb_llm_provider or "").lower():
+        return settings.tlb_api_key or None
+    return None
 
 
 def bind_llm_session(session_id: str | None) -> Token[str | None]:
@@ -112,6 +168,35 @@ def _deepseek_chat_model(**kwargs: Any) -> BaseChatModel:
     return TrilobiteChatDeepSeek(**kwargs)
 
 
+def _openai_compatible_chat_model(**kwargs: Any) -> BaseChatModel:
+    """ChatOpenAI-compatible client that retains non-standard reasoning deltas."""
+    from langchain_openai import ChatOpenAI
+
+    class TrilobiteChatOpenAICompatible(ChatOpenAI):
+        def _convert_chunk_to_generation_chunk(
+            self,
+            chunk: dict,
+            default_chunk_class: type,
+            base_generation_info: dict | None,
+        ):
+            generation_chunk = super()._convert_chunk_to_generation_chunk(
+                chunk, default_chunk_class, base_generation_info
+            )
+            choices = chunk.get("choices")
+            if not choices or generation_chunk is None:
+                return generation_chunk
+            message = generation_chunk.message
+            if not isinstance(message, AIMessageChunk):
+                return generation_chunk
+            delta = choices[0].get("delta") or {}
+            reasoning = reasoning_text_from_mapping(delta)
+            if reasoning:
+                message.additional_kwargs["reasoning_content"] = reasoning
+            return generation_chunk
+
+    return TrilobiteChatOpenAICompatible(**kwargs)
+
+
 def _normalize_vision_model(model: str) -> str:
     cleaned = model.strip()
     return _DEPRECATED_VISION_MODELS.get(cleaned, cleaned)
@@ -162,32 +247,44 @@ def _build_chat_model(
     inference: InferenceOptions | None = None,
     purpose: InvocationPurpose = "default",
     session_id: str | None = None,
+    generation_overrides: dict[str, Any] | None = None,
 ) -> BaseChatModel:
     provider = provider.lower()
     base_url = base_url or None
+    _ = generation_overrides  # context_window 等由调用方在 resolve_context_window 使用
 
     if provider == "deepseek" and not base_url:
         base_url = "https://api.deepseek.com"
 
+    adapter = resolve_provider_adapter(provider, model)
     resolved = resolve_inference_options(
         provider, model, inference, purpose=purpose
     )
 
-    if provider == "anthropic":
+    if adapter.client == "anthropic":
         from langchain_anthropic import ChatAnthropic
-        kwargs: dict = {"model_name": model, **resolved.model_kwargs}
+
+        if provider == "opencode":
+            kwargs: dict = {
+                "model": model,
+                "base_url": _opencode_messages_base_url(base_url),
+                **resolved.model_kwargs,
+            }
+            _attach_opencode_headers(kwargs, provider, base_url, session_id)
+        else:
+            kwargs = {"model_name": model, **resolved.model_kwargs}
         if api_key:
             kwargs["api_key"] = api_key
         return ChatAnthropic(**kwargs)  # type: ignore[arg-type]
 
-    if provider == "gemini":
+    if adapter.client == "gemini":
         from langchain_google_genai import ChatGoogleGenerativeAI
         kwargs = {"model": model, **resolved.model_kwargs}
         if api_key:
             kwargs["google_api_key"] = api_key
         return ChatGoogleGenerativeAI(**kwargs)  # type: ignore[arg-type]
 
-    if provider == "deepseek":
+    if adapter.client == "deepseek":
         kwargs = {"model": model, **resolved.model_kwargs}
         if api_key:
             kwargs["api_key"] = api_key
@@ -201,6 +298,19 @@ def _build_chat_model(
         provider, model, api_key, base_url, session_id=session_id
     )
     kwargs.update(resolved.model_kwargs)
+    if adapter.use_responses_api:
+        # Grok / GPT Luna / Muse Spark 只提供 OpenAI Responses 协议，用
+        # chat/completions 会报 401「not supported for format oa-compat」。
+        # ChatOpenAI 会在 base_url（…/zen/go/v1/）之后拼 /responses。
+        kwargs["use_responses_api"] = True
+        # OpenCode Go 是无状态代理网关：工具轮后若把上一轮的 reasoning item / 消息 id
+        # 原样回放，网关查不到该 item 会报 400「Referenced reasoning item 'rs_…'
+        # was not found or has expired」，导致 ReAct 循环一轮即断。store=False 按
+        # 无状态语义丢弃这些不可解析的引用，与 provider_adapters.replay_reasoning=False
+        # 的既定语义一致。
+        kwargs["store"] = False
+    if adapter.client == "openai_compatible":
+        return _openai_compatible_chat_model(**kwargs)
     return ChatOpenAI(**kwargs)
 
 
@@ -215,9 +325,35 @@ def get_llm(
 
     Rust spawn 时通过 TLB_LLM_PROVIDER / TLB_LLM_MODEL /
     TLB_LLM_BASE_URL / TLB_API_KEY 注入配置，无需写 keychain。
+
+    对话级模型绑定：若当前回合已通过 ``bind_llm_override`` 绑定了该对话的
+    模型覆盖（provider/model/baseUrl/生成参数），优先使用之；未绑定时回落
+    到全局 settings。切换由会话索引驱动，下一轮生效，不重启 sidecar。
     """
     if settings is None:
         settings = AgentSettings()
+
+    ov = _llm_override.get()
+    if ov:
+        provider = str(ov.get("provider") or settings.tlb_llm_provider)
+        model = str(ov.get("model") or settings.tlb_llm_model)
+        base_url = ov.get("baseUrl") or ov.get("base_url") or None
+        api_key = resolve_api_key(provider)
+        if provider.lower() not in _LOCAL_PROVIDERS and not api_key:
+            raise LLMConfigError(
+                f"对话绑定的模型 {provider}/{model} 缺少 API Key，"
+                f"请在设置中为 {provider} 配置密钥"
+            )
+        return _build_chat_model(
+            provider,
+            model,
+            api_key,
+            base_url,
+            inference,
+            purpose,
+            session_id=session_id,
+            generation_overrides=_generation_overrides(ov),
+        )
 
     return _build_chat_model(
         settings.tlb_llm_provider,
@@ -228,6 +364,19 @@ def get_llm(
         purpose,
         session_id=session_id,
     )
+
+
+def _generation_overrides(ov: dict[str, Any]) -> dict[str, Any]:
+    """从对话覆盖快照中提取生成参数（camelCase 或 snake_case 均接受）。"""
+    out: dict[str, Any] = {}
+    ctx = ov.get("contextWindowTokens") or ov.get("context_window_tokens")
+    if ctx:
+        out["context_window_tokens"] = int(ctx)
+    return out
+
+
+class LLMConfigError(RuntimeError):
+    """模型配置不完整（如缺少 API Key）时抛出，避免静默回落。"""
 
 
 def get_vision_llm(

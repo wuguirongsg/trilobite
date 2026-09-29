@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ChevronRight, FileText, Folder, Search } from "lucide-react";
 import { api } from "../../lib/tauri";
+import { currentWorkspaceProjectId } from "../../lib/workspaceProject";
 import type { SearchHit, WorkspaceEntry } from "../../types";
 import { useT } from "../../i18n";
 
@@ -22,8 +23,14 @@ export function FileMentionPicker({ onSelect, onClose, className }: FileMentionP
   const [searching, setSearching] = useState(false);
 
   async function loadDir(path: string) {
+    // REQ-63：@ 引用列的是「当前选中对话的绑定项目」的根；未绑定不回落到别的项目。
+    const projectId = currentWorkspaceProjectId();
+    if (!projectId) {
+      setChildrenByDir((prev) => ({ ...prev, [path]: [] }));
+      return;
+    }
     try {
-      const entries = await api.listWorkspaceDir(path || undefined);
+      const entries = await api.listWorkspaceDir(path || undefined, projectId);
       setChildrenByDir((prev) => ({ ...prev, [path]: entries }));
     } catch {
       setChildrenByDir((prev) => ({ ...prev, [path]: [] }));

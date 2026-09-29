@@ -175,6 +175,26 @@ def test_partial_deep_analysis_requires_completion_retry() -> None:
     assert "仅部分完成" in result["summary"]
 
 
+def test_explicit_deep_analysis_requires_checkpoint() -> None:
+    result = review_task_completion(
+        user_goal="请对这个问题做深度分析",
+        draft_answer="可能是反馈回路。",
+        tool_names=["web_search"],
+        enabled=True,
+    )
+    assert result["ok"] is False
+    assert "尚未提交分析大纲" in result["summary"]
+    assert "尚未提交分析检查点" in result["summary"]
+
+    passed = review_task_completion(
+        user_goal="请对这个问题做深度分析",
+        draft_answer="检查点已记录当前判断。",
+        tool_names=["web_search", "submit_analysis_outline", "submit_analysis_checkpoint"],
+        enabled=True,
+    )
+    assert passed["ok"] is True
+
+
 def test_plan_executor_tools_are_included_in_review() -> None:
     ledger = ToolExecutionLedger()
     ledger.record_result(

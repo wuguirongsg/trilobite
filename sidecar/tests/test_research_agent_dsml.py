@@ -13,12 +13,32 @@ from tlb_agent.agents.research_agent import (
     _find_dsml_start,
     _normalize_dsml_tags,
     _parse_dsml_tool_calls,
+    _needs_unbound_project_selection,
     _astream_message_with_thought,
     _tool_binding_kwargs,
     _user_text_with_mentions,
     _visible_answer_from_ai_message,
 )
 from tlb_agent.core.models import ChatMessage, ChatRequest, Mention
+
+
+def test_unbound_file_or_project_access_requires_project_selection():
+    file_request = ChatRequest(messages=[ChatMessage(
+        role="user",
+        content="2026-09-10-human-centered-intent-reasoning.md 看下这个需求文档并分析",
+    )])
+    project_request = ChatRequest(messages=[ChatMessage(
+        role="user",
+        content="帮我修改这个项目的登录页",
+    )])
+    plain_question = ChatRequest(messages=[ChatMessage(
+        role="user",
+        content="解释一下什么是依赖注入",
+    )])
+
+    assert _needs_unbound_project_selection(file_request, file_request.messages[0].content)
+    assert _needs_unbound_project_selection(project_request, project_request.messages[0].content)
+    assert not _needs_unbound_project_selection(plain_question, plain_question.messages[0].content)
 
 
 def test_parse_deepseek_namespaced_dsml_tool_call():
@@ -201,7 +221,8 @@ def test_capability_guidance_routes_only_bound_capabilities():
             "correlation_matrix",
             "python_repl",
             "create_plan",
-            "run_deep_analysis",
+            "submit_analysis_outline",
+            "submit_analysis_checkpoint",
             "load_skill",
             "load_tool_pack",
         )
@@ -247,7 +268,7 @@ def test_capability_guidance_does_not_advertise_unbound_tools():
     assert "应用内导航" not in guidance
     assert "数据与科学分析" not in guidance
     assert "create_plan" not in guidance
-    assert "run_deep_analysis" not in guidance
+    assert "submit_analysis_outline" not in guidance
     assert "load_skill" not in guidance
     assert "load_tool_pack" not in guidance
 
@@ -272,15 +293,26 @@ def test_project_guidance_is_injected_only_for_bound_conversations():
     unbound = _build_context_message(
         ChatRequest(messages=[ChatMessage(role="user", content="查看项目")])
     )
+    spoofed_unbound = _build_context_message(
+        ChatRequest(
+            messages=[ChatMessage(role="user", content="查看项目")],
+            project_id="project-1",
+            context_scope={"workspace_path": "/not-authoritative"},
+        )
+    )
     bound = _build_context_message(
         ChatRequest(
             messages=[ChatMessage(role="user", content="查看项目")],
             project_id="project-1",
             context_scope={"project_title": "Trilobite", "workspace_type": "code"},
-        )
+        ),
+        is_project_bound=True,
+        project_id="project-1",
+        context_scope={"project_title": "Trilobite", "workspace_type": "code"},
     )
 
     assert unbound is None
+    assert spoofed_unbound is None
     assert bound is not None
     assert "【项目工作空间协同环境已挂载】" in bound.content
     assert "update_project_overview" in bound.content

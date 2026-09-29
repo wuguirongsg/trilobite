@@ -199,6 +199,92 @@ impl GitStorage {
         tracing::info!("git commit: {} - {}", &oid.to_string()[..8], message);
         Ok(oid.to_string())
     }
+}
+
+/// 单文件 diff 内容（供前端 Monaco DiffEditor 展示）
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GitFileDiff {
+    pub path: String,
+    pub status: String,
+    /// HEAD 侧内容；文件为新增时为 None
+    pub old_content: Option<String>,
+    /// 工作区侧内容；文件已删除时为 None
+    pub new_content: Option<String>,
+    /// 二进制文件（无法按文本展示）为 true
+    pub binary: bool,
+}
+
+impl GitStorage {
+    /// 计算单个文件 HEAD 版本与工作区版本的文本差异内容。
+    /// 路径为相对 repo 根的 POSIX 路径。
+    pub fn file_diff(&self, path: &str) -> Result<GitFileDiff> {
+        let workdir = self
+            .repo
+            .workdir()
+            .ok_or_else(|| CapabilityError::Other("bare repository not supported".into()))?
+            .to_path_buf();
+
+        // 判定状态与工作区侧内容
+        let abs = workdir.join(path);
+        let new_content = if abs.is_file() {
+            match std::fs::read(&abs) {
+                Ok(bytes) => Some(bytes),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                Err(e) => return Err(e.into()),
+            }
+        } else {
+            None
+        };
+
+        // HEAD 侧内容
+        let old_content = match self.repo.head() {
+            Ok(head) => {
+                let commit = head.peel_to_commit()?;
+                let tree = commit.tree().map_err(CapabilityError::from)?;
+                let components: Vec<Vec<u8>> = path
+                    .split('/')
+                    .map(|p| p.as_bytes().to_vec())
+                    .collect();
+                let comp_refs: Vec<&[u8]> =
+                    components.iter().map(|v| v.as_slice()).collect();
+                self.find_blob_in_tree(&tree, &comp_refs)
+                    .and_then(|oid| self.repo.find_blob(oid).ok())
+                    .map(|blob| blob.content().to_vec())
+            }
+            Err(e) if e.code() == ErrorCode::UnbornBranch => None,
+            Err(e) => return Err(e.into()),
+        };
+
+        let is_binary = |c: &Option<Vec<u8>>| {            c.as_ref()
+                .map(|b| b.contains(&0u8))
+                .unwrap_or(false)
+        };
+        let binary = is_binary(&old_content) || is_binary(&new_content);
+        let to_text = |v: Option<Vec<u8>>| -> Option<String> {
+            if binary {
+                return None;
+            }
+            v.map(|b| String::from_utf8_lossy(&b).into_owned())
+        };
+
+        let status = if old_content.is_none() && new_content.is_none() {
+            return Err(CapabilityError::Other(format!("file not found: {path}")));
+        } else if old_content.is_none() {
+            "added"
+        } else if new_content.is_none() {
+            "deleted"
+        } else {
+            "modified"
+        };
+
+        Ok(GitFileDiff {
+            path: path.to_string(),
+            status: status.to_string(),
+            old_content: to_text(old_content),
+            new_content: to_text(new_content),
+            binary,
+        })
+    }
 
     /// 当前 repo 状态快照
     pub fn status(&self) -> Result<GitStatus> {
@@ -247,17 +333,17 @@ impl GitStorage {
             }
 
             if let Some(path) = path {
-                if path.extension().map_or(false, |x| x == "md") {
-                    files.push(GitFileStatus {
-                        path: path.to_string_lossy().into_owned(),
-                        status: status_label(s).to_string(),
-                        staged: s.intersects(
-                            git2::Status::INDEX_NEW
-                                | git2::Status::INDEX_MODIFIED
-                                | git2::Status::INDEX_DELETED,
-                        ),
-                    });
-                }
+                // 收录全部未提交文件（含代码/配置），供 Files 侧栏"更改"列表使用；
+                // 早先只收 .md 是为笔记提交服务的，会漏掉源码改动。
+                files.push(GitFileStatus {
+                    path: path.to_string_lossy().into_owned(),
+                    status: status_label(s).to_string(),
+                    staged: s.intersects(
+                        git2::Status::INDEX_NEW
+                            | git2::Status::INDEX_MODIFIED
+                            | git2::Status::INDEX_DELETED,
+                    ),
+                });
             }
         }
 
@@ -962,6 +1048,54 @@ mod tests {
             .note_content_at_commit("测试加密.md", &plaintext_hash)
             .unwrap();
         assert!(historical.contains("明文内容"));
+
+        drop(git);
+        fs::remove_dir_all(repo_dir).unwrap();
+    }
+
+    /// 回归：status().files 必须收录非 .md 的源码/配置改动，
+    /// 否则 Files 侧栏"更改"列表会错误显示为空。
+    #[test]
+    fn status_lists_non_markdown_files_and_diff_both_sides() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let repo_dir = std::env::temp_dir().join(format!("tlb-git-status-{unique}"));
+        fs::create_dir_all(&repo_dir).unwrap();
+        let repo_dir = repo_dir.canonicalize().unwrap();
+
+        let git = GitStorage::open_or_init(&repo_dir).unwrap();
+        let src = repo_dir.join("main.rs");
+        fs::write(&src, "fn main() {}\n").unwrap();
+        git.auto_commit(&src, "init rs").unwrap();
+
+        // 修改源码文件 + 新增未跟踪文件
+        fs::write(&src, "fn main() { println!(\"hi\"); }\n").unwrap();
+        fs::write(repo_dir.join("new.tsx"), "export const A = 1;\n").unwrap();
+
+        let status = git.status().unwrap();
+        let paths: Vec<&str> = status.files.iter().map(|f| f.path.as_str()).collect();
+        assert!(
+            paths.contains(&"main.rs"),
+            "modified .rs must be listed, got {paths:?}"
+        );
+        assert!(
+            paths.contains(&"new.tsx"),
+            "untracked non-md must be listed, got {paths:?}"
+        );
+
+        // 修改文件：两侧都有内容
+        let diff = git.file_diff("main.rs").unwrap();
+        assert_eq!(diff.status, "modified");
+        assert!(diff.old_content.as_deref().unwrap().contains("fn main"));
+        assert!(diff.new_content.as_deref().unwrap().contains("println"));
+
+        // 新增文件：HEAD 侧为空
+        let added = git.file_diff("new.tsx").unwrap();
+        assert_eq!(added.status, "added");
+        assert!(added.old_content.is_none());
+        assert!(added.new_content.is_some());
 
         drop(git);
         fs::remove_dir_all(repo_dir).unwrap();

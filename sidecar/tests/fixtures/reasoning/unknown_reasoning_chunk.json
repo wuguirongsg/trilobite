@@ -1,0 +1,15 @@
+{
+  "content": [
+    {
+      "type": "vendor_private_state",
+      "private_payload": "must-not-leak"
+    },
+    {
+      "type": "text",
+      "text": "普通输出。"
+    }
+  ],
+  "additional_kwargs": {
+    "vendor_private_state": "must-not-leak"
+  }
+}

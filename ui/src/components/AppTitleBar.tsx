@@ -2,16 +2,20 @@ import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
+  ChevronDown,
   Cloud,
   CloudOff,
   CloudUpload,
+  Cpu,
   Loader2,
   Minus,
   PanelLeft,
   PanelLeftClose,
   Search,
   Settings,
+  Sparkles,
   Square,
+  Timer,
   X,
 } from "lucide-react";
 import { getWindowMenu, type AppMenuAction, type AppMenuSection } from "../appMenu";
@@ -19,7 +23,11 @@ import { useT } from "../i18n";
 import { useFileStore } from "../stores/fileStore";
 import { useUiStore, type AppView } from "../stores/uiStore";
 import { detectPlatformKind, type PlatformKind } from "../utils/platform";
-import { api, type ActiveLlm } from "../lib/tauri";
+import { api, type ActiveLlm, type ConversationLlmOverride, type LlmCatalogEntry } from "../lib/tauri";
+import { formatCpuPct, formatLatencyMs, useStatusTelemetryStore } from "../stores/statusTelemetryStore";
+import { useAgentStore } from "../stores/agentStore";
+import { getConvIndexSync, refreshConvIndex } from "./agent/convStorage";
+import SelfEvolutionIndicator, { selectSelfEvolutionPhase } from "./SelfEvolutionIndicator";
 
 async function withCurrentWindow(action: "minimize" | "toggleMaximize" | "close" | "startDragging" | "hide") {
   try {
@@ -71,10 +79,75 @@ export default function AppTitleBar() {
   } = useUiStore();
   const currentFilePath = useFileStore((s) => s.current?.relativePath);
   const [activeLlm, setActiveLlm] = useState<ActiveLlm | null>(null);
+  const [llmCatalog, setLlmCatalog] = useState<LlmCatalogEntry[]>([]);
+  const [llmMenuOpen, setLlmMenuOpen] = useState(false);
+  const [convLlm, setConvLlm] = useState<ConversationLlmOverride | null>(null);
+  const telemetry = useStatusTelemetryStore((s) => s.snapshot);
+  const selfEvolutionPhase = useAgentStore(selectSelfEvolutionPhase);
+  const selectedConversationId = useAgentStore((s) => s.selectedConversationId);
+  const llmMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     void api.getActiveLlm().then(setActiveLlm).catch(() => {});
   }, []);
+
+  // 对话级模型目录（下拉数据源）：打开时刷新一次。
+  useEffect(() => {
+    if (!llmMenuOpen) return;
+    void api.getLlmCatalog().then(setLlmCatalog).catch(() => setLlmCatalog([]));
+  }, [llmMenuOpen]);
+
+  // 当前对话的模型绑定：随选择对话与索引变更刷新（同步读取本地索引缓存）。
+  useEffect(() => {
+    const sync = () => {
+      const meta = getConvIndexSync().find((c) => c.id === selectedConversationId);
+      setConvLlm(meta?.llmOverride ?? null);
+    };
+    sync();
+    void refreshConvIndex();
+    window.addEventListener("tlb:conv-index-changed", sync);
+    return () => window.removeEventListener("tlb:conv-index-changed", sync);
+  }, [selectedConversationId]);
+
+  useEffect(() => {
+    if (!llmMenuOpen) return;
+    const onDown = (e: PointerEvent) => {
+      if (!llmMenuRef.current?.contains(e.target as Node)) setLlmMenuOpen(false);
+    };
+    window.addEventListener("pointerdown", onDown);
+    return () => window.removeEventListener("pointerdown", onDown);
+  }, [llmMenuOpen]);
+
+  // 该对话生效的模型展示值：绑定优先，其次全局默认。
+  const effectiveModel = convLlm?.model || activeLlm?.model || null;
+
+  async function selectConversationLlm(entry: LlmCatalogEntry, model: string) {
+    const id = selectedConversationId;
+    if (!id) return;
+    const override: ConversationLlmOverride = {
+      provider: entry.provider,
+      model,
+      baseUrl: entry.profile?.base_url,
+      reasoningEffort: entry.profile?.reasoning_effort,
+      maxOutputTokens: entry.profile?.max_output_tokens,
+      temperature: entry.profile?.temperature,
+      contextWindowTokens: entry.profile?.context_window_tokens,
+      updatedAt: Date.now(),
+    };
+    setConvLlm(override);
+    setLlmMenuOpen(false);
+    await api.setConvLlm(id, override).catch((e) => console.error("set_conv_llm failed:", e));
+    void refreshConvIndex();
+  }
+
+  async function clearConversationLlm() {
+    const id = selectedConversationId;
+    if (!id) return;
+    setConvLlm(null);
+    setLlmMenuOpen(false);
+    await api.setConvLlm(id, null).catch((e) => console.error("set_conv_llm failed:", e));
+    void refreshConvIndex();
+  }
 
   const openWorkspaceHome = () => {
     setView("workspace");
@@ -122,6 +195,11 @@ export default function AppTitleBar() {
     if (action === "open-workspace") openWorkspaceHome();
     else if (action === "open-gallery") setView("gallery");
     else if (action === "open-agent") setView("agent");
+    else if (action === "open-companion") {
+      void import("@tauri-apps/api/core")
+        .then(({ invoke }) => invoke("show_companion_control_window"))
+        .catch((e) => console.error("show_companion_control_window failed:", e));
+    }
     else if (action === "quick-capture") {
       void import("@tauri-apps/api/core")
         .then(({ invoke }) => invoke("show_quick_capture_window"))
@@ -264,7 +342,9 @@ export default function AppTitleBar() {
       </div>
 
       <div className="app-titlebar-center">
-        {view === "workspace" ? (
+        {selfEvolutionPhase ? (
+          <SelfEvolutionIndicator label={t(`topbar.self_evolution_${selfEvolutionPhase}`)} />
+        ) : view === "workspace" ? (
           <div className="flex items-center bg-surface-container-low/90 px-3.5 py-1 rounded-md border border-outline-variant/30 shadow-sm font-mono text-xs">
             <span className="w-2 h-2 rounded-full bg-primary animate-cyber-pulse mr-2 shadow-[0_0_6px_var(--ink-primary)]"></span>
             <span className="text-on-surface-variant/70 text-[11px]">WORKSPACE //</span>
@@ -281,30 +361,101 @@ export default function AppTitleBar() {
       </div>
 
       <div className="app-titlebar-actions">
-        {/* Neural Sidecar Engine Pill */}
-        <div
-          className="flex items-center space-x-2 px-2.5 py-1 bg-surface-container rounded-md border border-outline-variant/30 text-xs font-mono cursor-pointer hover:border-primary/40 transition shadow-sm"
-          onClick={() => setView("agent")}
-          title="点击打开智能体监控"
-        >
-          <span className="w-1.5 h-1.5 rounded-full bg-primary animate-ping inline-block"></span>
-          <span className="text-on-surface-variant/70 text-[11px]">LLM:</span>
-          <span className="text-primary font-medium text-[11px] flex items-center gap-1 truncate max-w-[130px]">
-            {activeLlm?.model || "deepseek-v4-flash"}
-            <span className="w-1.5 h-1.5 rounded-full bg-secondary"></span>
-          </span>
-        </div>
+        <div className="relative" ref={llmMenuRef}>
+          <button
+            type="button"
+            className="flex items-center gap-1.5 px-2 py-1 bg-surface-container rounded-md border border-outline-variant/30 text-xs font-mono hover:border-primary/40 transition shadow-sm"
+            onClick={() => setLlmMenuOpen((v) => !v)}
+            title={t("topbar.llm_title")}
+            aria-haspopup="menu"
+            aria-expanded={llmMenuOpen}
+          >
+            <Sparkles size={13} className="text-primary shrink-0" />
+            <span className="text-primary font-medium text-[11px] truncate max-w-[140px]">
+              {effectiveModel || t("topbar.llm_unknown")}
+            </span>
+            {convLlm && (
+              <span className="text-[9px] px-1 rounded bg-secondary/15 text-secondary border border-secondary/30">
+                conv
+              </span>
+            )}
+            <ChevronDown size={12} className="text-on-surface-variant/70 shrink-0" />
+          </button>
 
-        {/* System Telemetry Metrics */}
-        <div className="hidden xl:flex items-center space-x-3 text-[11px] text-on-surface-variant/60 border-l border-outline-variant/30 pl-3 font-mono">
-          <div className="flex items-center space-x-1">
-            <span className="text-secondary font-semibold">4ms</span>
-            <span>LATENCY</span>
-          </div>
-          <div className="flex items-center space-x-1">
-            <span className="text-tertiary font-semibold">12.4%</span>
-            <span>SIDECAR</span>
-          </div>
+          {llmMenuOpen && (
+            <div
+              role="menu"
+              className="absolute right-0 top-full mt-1.5 z-50 min-w-[240px] max-h-[380px] overflow-y-auto rounded-md border border-outline-variant/40 bg-surface-container shadow-lg py-1"
+            >
+              <div className="px-2.5 py-1.5 text-[10px] uppercase tracking-wide text-on-surface-variant/60">
+                {selectedConversationId ? t("topbar.llm_conv_scope") : t("topbar.llm_no_conv")}
+              </div>
+              {llmCatalog.length === 0 && (
+                <div className="px-2.5 py-2 text-[11px] text-on-surface-variant/60">—</div>
+              )}
+              {llmCatalog.map((entry) => {
+                const disabled = !entry.isLocal && !entry.apiKeyConfigured;
+                const models = entry.models.length
+                  ? entry.models
+                  : entry.profile?.model
+                    ? [entry.profile.model]
+                    : [];
+                return (
+                  <div key={entry.provider} className="py-0.5">
+                    <div className="px-2.5 py-0.5 text-[10px] font-mono text-on-surface-variant/70 flex items-center gap-1.5">
+                      <span>{entry.provider}</span>
+                      {disabled && (
+                        <span className="text-[9px] text-error/80">{t("topbar.llm_no_key")}</span>
+                      )}
+                    </div>
+                    {models.map((model) => {
+                      const selected =
+                        convLlm?.provider === entry.provider && convLlm?.model === model;
+                      return (
+                        <button
+                          key={`${entry.provider}:${model}`}
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={selected}
+                          disabled={disabled}
+                          className={`w-full text-left px-4 py-1.5 text-[11px] font-mono transition ${
+                            disabled
+                              ? "text-on-surface-variant/30 cursor-not-allowed"
+                              : selected
+                                ? "text-primary bg-primary/10"
+                                : "text-on-surface hover:bg-surface-container-high"
+                          }`}
+                          onClick={() => !disabled && void selectConversationLlm(entry, model)}
+                        >
+                          {selected ? "✓ " : ""}
+                          {model}
+                        </button>
+                      );
+                    })}
+                  </div>
+                );
+              })}
+              {convLlm && (
+                <button
+                  type="button"
+                  className="w-full text-left px-2.5 py-1.5 mt-1 text-[11px] font-mono text-on-surface-variant hover:bg-surface-container-high border-t border-outline-variant/30"
+                  onClick={() => void clearConversationLlm()}
+                >
+                  {t("topbar.llm_clear")}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+        <div className="hidden xl:flex items-center gap-2.5 text-[11px] font-mono text-on-surface-variant/70">
+          <span className="flex items-center gap-1" title={t("statusbar.latency")}>
+            <Timer size={12} className="shrink-0" />
+            <span className="text-on-surface">{formatLatencyMs(telemetry?.latency_ms)}</span>
+          </span>
+          <span className="flex items-center gap-1" title={t("statusbar.sidecar_cpu")}>
+            <Cpu size={12} className="shrink-0" />
+            <span className="text-on-surface">{formatCpuPct(telemetry?.sidecar_cpu_pct)}</span>
+          </span>
         </div>
 
         <div className="flex items-center gap-0.5 border-l border-outline-variant/30 pl-2">

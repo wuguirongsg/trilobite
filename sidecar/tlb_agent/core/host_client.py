@@ -41,9 +41,36 @@ def _post(path: str, payload: dict[str, Any], *, timeout: float = 30) -> dict[st
     return data
 
 
-def write_workspace_file(*, path: str, content: str) -> dict[str, Any]:
-    """通过 Rust /workspace/write 新建或覆盖 Vault 文本文件。"""
-    return _post("/workspace/write", {"path": path, "content": content})
+def write_workspace_file(*, path: str, content: str, project_id: str = "") -> dict[str, Any]:
+    """通过 Rust /workspace/write 新建或覆盖工作区文本文件。
+
+    ``project_id`` 非空时按**该项目根**解析相对路径，并把派生索引写入该项目的桶
+    （REQ-62：写入哪个项目就索引到哪个项目）；为空时沿用活跃工作区（兼容）。
+    """
+    payload: dict[str, Any] = {"path": path, "content": content}
+    if project_id.strip():
+        payload["project_id"] = project_id.strip()
+    return _post("/workspace/write", payload)
+
+
+def write_workspace_file_scoped(
+    *, path: str, content: str, trusted_roots: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """通过 Rust /workspace/write-scoped 写入 vault 或可写可信根内文件。
+
+    trusted_roots: [{path, scope}]，scope=rw 的可信根允许写入。外部写入不索引。
+    """
+    return _post(
+        "/workspace/write-scoped",
+        {
+            "path": path,
+            "content": content,
+            "trusted_roots": [
+                {"path": str(item.get("path", "")), "writable": item.get("scope") == "rw"}
+                for item in trusted_roots
+            ],
+        },
+    )
 
 
 def save_asset(
@@ -151,6 +178,36 @@ def get_conversation_project_scope(session_id: str) -> dict[str, Any]:
     data = _get(f"/conversations/{session_id}/project-scope")
     if not isinstance(data, dict):
         raise RuntimeError("project-scope 响应格式错误")
+    return data
+
+
+def get_conversation_llm_override(session_id: str) -> dict[str, Any] | None:
+    """读取对话的权威模型绑定（内联快照）；无绑定时返回 None。"""
+    data = _get(f"/conversations/{session_id}/llm")
+    if data is None:
+        return None
+    if not isinstance(data, dict):
+        raise RuntimeError("conversation llm 响应格式错误")
+    return data
+
+
+def list_project_discoveries(
+    *,
+    query: str | None = None,
+    project_id: str | None = None,
+    limit: int = 12,
+) -> dict[str, Any]:
+    """返回未绑定态可安全使用的项目目录摘要（不含路径或正文）。"""
+    from urllib.parse import urlencode
+
+    params: dict[str, Any] = {"limit": max(1, min(int(limit), 50))}
+    if query and query.strip():
+        params["query"] = query.strip()
+    if project_id and project_id.strip():
+        params["project_id"] = project_id.strip()
+    data = _get(f"/projects/discovery?{urlencode(params)}")
+    if not isinstance(data, dict):
+        raise RuntimeError("project discovery 响应格式错误")
     return data
 
 
@@ -274,6 +331,79 @@ def create_project_tasks(
             "tasks": tasks,
             "sessionId": session_id,
         },
+    )
+
+
+def update_project_requirement(
+    project_id: str,
+    session_id: str,
+    *,
+    requirement_id: str,
+    title: str | None = None,
+    description: str | None = None,
+    status: str | None = None,
+    priority: str | None = None,
+    acceptance_criteria: str | None = None,
+    req_no: str | None = None,
+) -> dict[str, Any]:
+    """直接更新已有需求（REQ-23：退役提案通道，落库即时生效）。"""
+    from urllib.parse import quote
+
+    payload: dict[str, Any] = {
+        "sessionId": session_id,
+        "requirementId": requirement_id,
+    }
+    if title is not None:
+        payload["title"] = title
+    if description is not None:
+        payload["description"] = description
+    if status is not None:
+        payload["status"] = status
+    if priority is not None:
+        payload["priority"] = priority
+    if acceptance_criteria is not None:
+        payload["acceptanceCriteria"] = acceptance_criteria
+    if req_no is not None:
+        payload["reqNo"] = req_no
+
+    return _post(
+        f"/projects/{quote(project_id, safe='')}/requirements/{quote(requirement_id, safe='')}",
+        payload,
+    )
+
+
+def update_project_task(
+    project_id: str,
+    session_id: str,
+    *,
+    task_id: str,
+    title: str | None = None,
+    description: str | None = None,
+    status: str | None = None,
+    priority: int | None = None,
+    checklist: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """直接更新已有任务（REQ-23：退役提案通道，落库即时生效）。"""
+    from urllib.parse import quote
+
+    payload: dict[str, Any] = {
+        "sessionId": session_id,
+        "taskId": task_id,
+    }
+    if title is not None:
+        payload["title"] = title
+    if description is not None:
+        payload["description"] = description
+    if status is not None:
+        payload["status"] = status
+    if priority is not None:
+        payload["priority"] = priority
+    if checklist is not None:
+        payload["checklist"] = checklist
+
+    return _post(
+        f"/projects/{quote(project_id, safe='')}/tasks/{quote(task_id, safe='')}/update",
+        payload,
     )
 
 
@@ -418,6 +548,54 @@ def update_assigned_task_status(
     )
 
 
+def list_dev_log(
+    project_id: str,
+    session_id: str,
+    *,
+    kind: str | None = None,
+    query: str | None = None,
+    limit: int = 50,
+    before: str | None = None,
+) -> list[dict[str, Any]]:
+    from urllib.parse import quote, urlencode
+
+    params: dict[str, str] = {"session_id": session_id, "limit": str(limit)}
+    if kind:
+        params["type"] = kind
+    if query:
+        params["query"] = query
+    if before:
+        params["before"] = before
+    return _get(
+        f"/projects/{quote(project_id, safe='')}/dev-log?{urlencode(params)}"
+    )
+
+
+def append_dev_log(
+    project_id: str,
+    session_id: str,
+    *,
+    kind: str,
+    summary: str,
+    detail: str = "",
+    refs: list[str] | None = None,
+    run_id: str | None = None,
+) -> dict[str, Any]:
+    from urllib.parse import quote
+
+    return _post(
+        f"/projects/{quote(project_id, safe='')}/dev-log",
+        {
+            "sessionId": session_id,
+            "type": kind,
+            "summary": summary,
+            "detail": detail,
+            "refs": refs or [],
+            "runId": run_id,
+        },
+    )
+
+
 def list_databases() -> list[dict[str, Any]]:
     data = _get("/databases")
     if not isinstance(data, list):
@@ -522,4 +700,3 @@ def delete_rows(
 def set_app_window_visibility(visible: bool) -> dict[str, Any]:
     """通过 Rust Host API 控制主窗口显示与隐藏。"""
     return _post("/app/window/visibility", {"visible": visible})
-

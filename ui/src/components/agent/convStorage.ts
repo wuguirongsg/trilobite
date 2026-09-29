@@ -14,13 +14,27 @@ import type {
 // 模块级缓存，供 HistoryPanel 的 useState 初始化器同步读取
 let _indexCache: ConvMeta[] = [];
 
+export type ConversationOwner = "main_agent" | "companion";
+
+/** 独立伙伴入口和主窗口在不同 WebView 中运行；由入口决定 Host namespace。 */
+export function conversationOwner(): ConversationOwner {
+  return window.location.pathname.endsWith("/companion.html")
+    || window.location.pathname === "/companion.html"
+    ? "companion"
+    : "main_agent";
+}
+
+function invokeConversation<T>(command: string, args: Record<string, unknown> = {}) {
+  return invoke<T>(command, { ...args, owner: conversationOwner() });
+}
+
 export function getConvIndexSync(): ConvMeta[] {
   return _indexCache;
 }
 
 export async function refreshConvIndex(): Promise<ConvMeta[]> {
   try {
-    _indexCache = await invoke<ConvMeta[]>("list_convs");
+    _indexCache = await invokeConversation<ConvMeta[]>("list_convs");
   } catch {
     _indexCache = [];
   }
@@ -38,12 +52,46 @@ export function makeWelcomeMsg(t: TFunction): Message {
   return { role: "assistant", messageId: newMessageId(), content: t("agent.welcome"), createdAt: Date.now() };
 }
 
+const TOOL_TRACE_RECENT_TURNS = 4;
+const TOOL_TRACE_MAX_ENTRIES = 12;
+const TOOL_TRACE_MAX_OUTPUT = 2000;
+
 export function toSidecarChatHistory(messages: Message[]) {
   const firstUser = messages.findIndex((message) => message.role === "user");
   if (firstUser < 0) return [];
-  return messages.slice(firstUser)
-    .filter((message) => message.role === "user" || message.role === "assistant")
-    .map((message) => ({
+  const kept = messages
+    .slice(firstUser)
+    .filter((message) => message.role === "user" || message.role === "assistant");
+
+  // Bounded tool history: keep the last N turns' outputs, older turns keep only
+  // the call names/args so the model still sees that the work happened.
+  const tracedIndices = kept
+    .map((message, index) =>
+      message.role === "assistant" && (message.toolCalls?.length ?? 0) > 0 ? index : -1,
+    )
+    .filter((index) => index >= 0);
+  const recentCutoff =
+    tracedIndices.length > TOOL_TRACE_RECENT_TURNS
+      ? tracedIndices[tracedIndices.length - TOOL_TRACE_RECENT_TURNS]
+      : 0;
+
+  return kept.map((message, index) => {
+    const tool_trace =
+      message.role === "assistant"
+        ? (message.toolCalls ?? [])
+            .filter((call) => call.status === "done")
+            .slice(-TOOL_TRACE_MAX_ENTRIES)
+            .map((call) => ({
+              name: call.name,
+              input: call.input ?? {},
+              output:
+                index >= recentCutoff
+                  ? (call.output ?? "").slice(0, TOOL_TRACE_MAX_OUTPUT)
+                  : "",
+              status: call.status,
+            }))
+        : [];
+    return {
       role: message.role as "user" | "assistant",
       content: message.content,
       thought: message.thought,
@@ -70,11 +118,14 @@ export function toSidecarChatHistory(messages: Message[]) {
         name: attachment.name,
         mime_type: attachment.mimeType,
       })),
-    }));
+      tool_trace,
+    };
+  });
 }
 
 export function genId(): string {
-  return crypto.randomUUID();
+  const id = crypto.randomUUID();
+  return conversationOwner() === "companion" ? `companion:${id}` : id;
 }
 
 /** Stable snapshot of conversational content; ignores streaming flags and display timestamps. */
@@ -105,8 +156,8 @@ export function convContentUnchanged(id: string, messages: Message[]): boolean {
 
 export async function loadConvMessages(id: string): Promise<Message[]> {
   try {
-    const raw = await invoke<string>("load_conv", { id });
-    const messages = ensureMessageIdentity(JSON.parse(raw) as Message[]);
+    const raw = await invokeConversation<string>("load_conv", { id });
+    const messages = ensureMessageIdentity(JSON.parse(raw) as Message[], id);
     rememberConvContent(id, messages);
     return messages;
   } catch {
@@ -157,7 +208,7 @@ export async function saveConv(id: string, messages: Message[], defaultTitle: st
 
   if (!lastSavedFingerprint.has(id)) {
     try {
-      const raw = await invoke<string>("load_conv", { id });
+      const raw = await invokeConversation<string>("load_conv", { id });
       const onDisk = JSON.parse(raw) as Message[];
       if (convContentFingerprint(onDisk) === convContentFingerprint(toSave)) {
         rememberConvContent(id, toSave);
@@ -176,7 +227,7 @@ export async function saveConv(id: string, messages: Message[], defaultTitle: st
   const shouldGenerateTitle = !existing?.titleGenerated;
 
   try {
-    await invoke("save_conv", {
+    await invokeConversation("save_conv", {
       id,
       title,
       createdAt: existing?.createdAt ?? now,
@@ -201,16 +252,108 @@ export async function updateConvTitle(id: string, title: string) {
   const cleanTitle = title.trim();
   if (!cleanTitle) return;
   try {
-    await invoke("update_conv_title", { id, title: cleanTitle });
+    await invokeConversation("update_conv_title", { id, title: cleanTitle });
     await refreshConvIndex();
   } catch (e) {
     console.error("updateConvTitle failed:", e);
   }
 }
 
-export async function markConvCompressed(id: string) {
+/**
+ * 是否已归档。
+ *
+ * 归档 = 生命周期状态，不是删除：原始消息文件、索引条目和检索能力都保留，
+ * 只是不再出现在左侧活跃列表里。
+ */
+export function isArchived(meta: Pick<ConvMeta, "status">): boolean {
+  return meta.status === "archived";
+}
+
+/** 活跃（未归档）会话，保持既有排序不变。 */
+export function activeConvs(index: ConvMeta[] = _indexCache): ConvMeta[] {
+  return index.filter((conv) => !isArchived(conv));
+}
+
+/** 已归档会话，按归档时间倒序（缺省回落到 updatedAt）。 */
+export function archivedConvs(index: ConvMeta[] = _indexCache): ConvMeta[] {
+  return index
+    .filter(isArchived)
+    .sort((a, b) => (b.archivedAt ?? b.updatedAt) - (a.archivedAt ?? a.updatedAt));
+}
+
+/**
+ * 归档单条对话：只改生命周期状态，不删除任何原始记录，仍参与历史检索。
+ * 成功后就地更新缓存条目，避免整表 refresh 带来的列表闪动。
+ */
+export async function archiveConv(id: string): Promise<void> {
   try {
-    await invoke("mark_conv_compressed", { id });
+    const entry = await invokeConversation<ConvMeta>("archive_conv", { id });
+    applyConvMeta(id, entry, { status: "archived", archivedAt: Date.now() });
+  } catch (e) {
+    console.error("archiveConv failed:", e);
+  }
+}
+
+/** 取消归档，把会话恢复回活跃列表。 */
+export async function unarchiveConv(id: string): Promise<void> {
+  try {
+    const entry = await invokeConversation<ConvMeta>("unarchive_conv", { id });
+    applyConvMeta(id, entry, { status: null, archivedAt: null });
+  } catch (e) {
+    console.error("unarchiveConv failed:", e);
+  }
+}
+
+/** 用命令返回值更新缓存条目；字段缺失时回落到调用方给定的期望值。 */
+function applyConvMeta(
+  id: string,
+  entry: ConvMeta | null | undefined,
+  fallback: Pick<ConvMeta, "status" | "archivedAt">,
+): void {
+  const cached = _indexCache.find((c) => c.id === id);
+  if (!cached) {
+    emitConvIndexChanged();
+    return;
+  }
+  cached.status = entry?.status ?? fallback.status;
+  cached.archivedAt = entry?.archivedAt ?? fallback.archivedAt;
+  emitConvIndexChanged();
+}
+
+/**
+ * 归一化会话备注：前后空白裁剪；空串等价于「无备注」（返回 null）。
+ * 与 Rust `set_conv_note` 的语义保持一致（trim 后为空即删除）。
+ */
+export function normalizeConvNote(note: string): string | null {
+  const trimmed = note.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+/**
+ * 设置/清除会话备注（便利贴）。空串等价于删除。
+ * 备注由用户手写、按单个对话绑定，删除会话时一并消失。
+ */
+export async function updateConvNote(id: string, note: string): Promise<void> {
+  try {
+    const entry = await invokeConversation<ConvMeta>("set_conv_note", { id, note: normalizeConvNote(note) ?? "" });
+    const cached = _indexCache.find((c) => c.id === id);
+    if (cached) {
+      cached.note = entry.note ?? null;
+      cached.noteUpdatedAt = entry.noteUpdatedAt ?? null;
+    }
+    emitConvIndexChanged();
+  } catch (e) {
+    console.error("updateConvNote failed:", e);
+  }
+}
+
+/** 同步读取某会话的备注（供组件初始化）。 */
+export function getConvNoteSync(id: string): string {
+  return _indexCache.find((c) => c.id === id)?.note ?? "";
+}
+
+export async function markConvCompressed(id: string) {  try {
+    await invokeConversation("mark_conv_compressed", { id });
     await refreshConvIndex();
   } catch (e) {
     console.error("markConvCompressed failed:", e);
@@ -219,7 +362,7 @@ export async function markConvCompressed(id: string) {
 
 export async function deleteConv(id: string) {
   try {
-    await invoke("delete_conv", { id });
+    await invokeConversation("delete_conv", { id });
     lastSavedFingerprint.delete(id);
     _indexCache = _indexCache.filter((c) => c.id !== id);
     emitConvIndexChanged();
@@ -233,7 +376,7 @@ export async function bindConversationProject(
   projectId: string,
   focus?: ProjectFocusScope | null,
 ): Promise<ConvMeta> {
-  const entry = await invoke<ConvMeta>("bind_conversation_project", {
+  const entry = await invokeConversation<ConvMeta>("bind_conversation_project", {
     id,
     projectId,
     focus: focus ?? null,
@@ -243,7 +386,7 @@ export async function bindConversationProject(
 }
 
 export async function unbindConversationProject(id: string): Promise<ConvMeta> {
-  const entry = await invoke<ConvMeta>("unbind_conversation_project", { id });
+  const entry = await invokeConversation<ConvMeta>("unbind_conversation_project", { id });
   await refreshConvIndex();
   return entry;
 }
@@ -252,7 +395,7 @@ export async function updateConversationProjectFocus(
   id: string,
   focus: ProjectFocusScope,
 ): Promise<ProjectFocusScope> {
-  const next = await invoke<ProjectFocusScope>("update_conversation_project_focus", {
+  const next = await invokeConversation<ProjectFocusScope>("update_conversation_project_focus", {
     id,
     focus,
   });
@@ -263,7 +406,7 @@ export async function updateConversationProjectFocus(
 export async function getConversationProjectScope(
   id: string,
 ): Promise<ConversationProjectScope> {
-  return invoke<ConversationProjectScope>("get_conversation_project_scope", { id });
+  return invokeConversation<ConversationProjectScope>("get_conversation_project_scope", { id });
 }
 
 /** 当前 vault 内绑定到指定项目的最近对话（按 updatedAt） */
@@ -277,6 +420,7 @@ const LEGACY_INDEX_KEY = "tlb:conv-index";
 const LEGACY_PREFIX = "tlb:conv:";
 
 export async function migrateFromLocalStorage() {
+  if (conversationOwner() !== "main_agent") return;
   const raw = localStorage.getItem(LEGACY_INDEX_KEY);
   if (!raw) return;
 
@@ -296,7 +440,7 @@ export async function migrateFromLocalStorage() {
     const msgsRaw = localStorage.getItem(LEGACY_PREFIX + meta.id);
     if (!msgsRaw) continue;
     try {
-      await invoke("save_conv", {
+      await invokeConversation("save_conv", {
         id: meta.id,
         title: meta.title,
         createdAt: meta.createdAt,

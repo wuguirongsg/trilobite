@@ -1,12 +1,16 @@
 """feat-121/122：project tool builder 与只读工具单元测试（mock Host）。"""
 
 import json
+from types import SimpleNamespace
 
 from tlb_agent.tools.project_tools import (
     ConversationProjectBinding,
     ModelCapabilities,
     ProjectFocusScope,
+    ResolvedProjectScope,
     _search_snapshot,
+    append_project_tools,
+    build_unbound_project_discovery_tools,
     build_project_tools,
     capabilities_for_tier,
 )
@@ -28,6 +32,58 @@ def test_no_binding_returns_no_tools():
     assert tools == []
 
 
+def test_unbound_chat_removes_workspace_tools_and_keeps_only_safe_discovery(monkeypatch):
+    import tlb_agent.tools.project_tools as pt
+
+    monkeypatch.setattr(
+        pt,
+        "resolve_scope_for_session",
+        lambda _session_id: ResolvedProjectScope("s1", None, None, "none"),
+    )
+    base = [
+        SimpleNamespace(name=name)
+        for name in [
+            "list_dir", "read_file", "search_files", "write_file", "edit_file",
+            "search_workspace_semantic", "open_workspace_file", "shell_exec",
+            "shell_exec_global", "web_search", "get_current_time",
+        ]
+    ]
+    names = {tool.name for tool in append_project_tools(base, session_id="s1", tier="full")}
+    assert not {
+        "list_dir", "read_file", "search_files", "write_file", "edit_file",
+        "search_workspace_semantic", "open_workspace_file", "shell_exec", "shell_exec_global",
+    } & names
+    assert {"web_search", "get_current_time", "list_projects", "suggest_project_binding"} <= names
+
+
+def test_unbound_discovery_tools_return_summaries_and_only_suggest_after_exact_id(monkeypatch):
+    import tlb_agent.tools.project_tools as pt
+
+    calls = []
+
+    def fake_discovery(**kwargs):
+        calls.append(kwargs)
+        return {
+            "projects": [{
+                "id": "p1", "title": "Trilobite", "kind": "code", "goal": "Agent",
+                "status": "active", "stage": "development", "updatedAt": "now",
+            }],
+            "total": 1,
+        }
+
+    monkeypatch.setattr(pt.host_client, "list_project_discoveries", fake_discovery)
+    tools = {tool.name: tool for tool in build_unbound_project_discovery_tools()}
+    listed = json.loads(tools["list_projects"].invoke({"query": "trilo", "limit": 5}))
+    assert listed["projects"][0]["title"] == "Trilobite"
+    assert listed["untrusted_project_data"] is True
+    suggested = json.loads(tools["suggest_project_binding"].invoke({
+        "project_id": "p1", "reason": "用户要求修改代码",
+    }))
+    assert suggested["project"]["id"] == "p1"
+    assert suggested["requires_user_confirmation"] is True
+    assert calls[-1]["project_id"] == "p1"
+
+
 def test_bound_session_gets_readonly_and_proposal_tools():
     binding = ConversationProjectBinding(vault_id="v1", project_id="p1")
     focus = ProjectFocusScope(material_ids=["m1"], scope_revision=2)
@@ -46,9 +102,12 @@ def test_bound_session_gets_readonly_and_proposal_tools():
         "update_project_overview",
         "add_project_requirements",
         "create_project_tasks",
-        "propose_project_changes",
-        "get_project_change_status",
+        "update_project_requirement",
+        "update_project_task",
     } <= names
+    # REQ-23 已退役提案审批通道：proposal 档改为直连落库工具，不再是变更提案工具。
+    assert "propose_project_changes" not in names
+    assert "get_project_change_status" not in names
 
 
 def test_tiny_bound_gets_map_search_read():
@@ -63,6 +122,7 @@ def test_tiny_bound_gets_map_search_read():
     assert names == {
         "get_project_workspace_summary",
         "get_project_map",
+        "search_dev_log",
         "search_project_items",
         "read_project_items",
         "get_project_whiteboard_flow",
@@ -79,6 +139,7 @@ def test_light_gets_delegated_status_not_proposal():
     )
     names = {t.name for t in tools}
     assert "update_assigned_task_status" in names
+    assert "append_dev_log" in names
     assert "propose_project_changes" not in names
     assert "add_project_requirements" not in names
     assert "create_project_tasks" not in names
@@ -261,4 +322,3 @@ def test_update_project_overview_calls_host(monkeypatch):
     assert called_kwargs["session_id"] == "s1"
     assert called_kwargs["goal"] == "Build autonomous agent"
     assert "已成功更新项目总览设定" in res["message"]
-

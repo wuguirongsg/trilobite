@@ -2,6 +2,7 @@ import { Bot, ChevronDown } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useT } from "../../i18n";
 import { AnimatedEllipsis } from "./AnimatedEllipsis";
+import { FileDiffView } from "./DiffView";
 import { TOOL_ACTION_KEYS, TOOL_ICONS } from "./toolMeta";
 import { summarizeToolCalls } from "./streamBlocks";
 import type { ToolCall } from "./types";
@@ -10,10 +11,10 @@ import type { ToolCall } from "./types";
 
 export function ToolCallBlock({ tc }: { tc: ToolCall }) {
   const t = useT();
-  const [expanded, setExpanded] = useState(tc.status === "running");
+  const [expanded, setExpanded] = useState(tc.status !== "done");
 
   useEffect(() => {
-    if (tc.status === "running") setExpanded(true);
+    if (tc.status === "running" || tc.status === "error") setExpanded(true);
     if (tc.status === "done") {
       const t = setTimeout(() => setExpanded(false), 800);
       return () => clearTimeout(t);
@@ -21,12 +22,21 @@ export function ToolCallBlock({ tc }: { tc: ToolCall }) {
   }, [tc.status]);
 
   const Icon = TOOL_ICONS[tc.name] ?? Bot;
+  const isError = tc.status === "error";
   const isDone = tc.status === "done";
   const actionKey = TOOL_ACTION_KEYS[tc.name];
   const action = actionKey ? t(actionKey) : tc.name;
-  const description = t(isDone ? "agent.tools.completed_description" : "agent.tools.running_description", {
-    action,
-  });
+  // 工具自报意图（purpose）：模型在调用参数中填写，仅用于卡片标题展示
+  const purpose = typeof tc.input?.purpose === "string" ? tc.input.purpose.trim() : "";
+  // 标题只显示「这个工具在干什么」：有 purpose 时前缀用途，否则用动作描述。
+  // 状态不再拼进标题（由右侧胶囊表达），避免「已完成：xxx 已完成」这类冗余。
+  const description = purpose ? `${purpose} · ${action}` : action;
+
+  // 文件编辑展示数据（仅前端可见）：标题行显示首个文件路径 + 增删统计
+  const files = tc.display?.files ?? [];
+  const primaryFile = files[0];
+  const totalAdded = files.reduce((sum, f) => sum + f.added, 0);
+  const totalRemoved = files.reduce((sum, f) => sum + f.removed, 0);
 
   return (
     <div className="rounded-lg border border-outline-variant/40 bg-surface text-xs overflow-hidden font-mono shadow-sm hover:border-secondary/50 transition">
@@ -35,12 +45,31 @@ export function ToolCallBlock({ tc }: { tc: ToolCall }) {
         title={tc.name}
         className="w-full flex items-center gap-2 p-2 hover:bg-surface-container transition-colors text-left"
       >
-        <Icon size={13} className="text-secondary flex-shrink-0" />
+        <Icon size={13} className={`flex-shrink-0 ${isError ? "text-error" : "text-secondary"}`} />
         <span className="text-[11px] text-on-surface-variant/60 shrink-0 font-semibold">{tc.name}</span>
-        <span className="flex-1 text-[11px] text-on-surface truncate font-sans">{description}</span>
-        {isDone ? (
+        {primaryFile ? (
+          <>
+            <span className="flex-1 text-[11px] text-on-surface truncate font-sans" title={primaryFile.path}>
+              {primaryFile.path}
+              {files.length > 1 && (
+                <span className="text-on-surface-variant/50"> 等 {files.length} 个文件</span>
+              )}
+            </span>
+            <span className="shrink-0 text-[10px] font-mono whitespace-nowrap">
+              <span className="text-primary">+{totalAdded}</span>
+              {totalRemoved > 0 && <span className="text-error ml-1">-{totalRemoved}</span>}
+            </span>
+          </>
+        ) : (
+          <span className="flex-1 text-[11px] text-on-surface truncate font-sans">{description}</span>
+        )}
+        {isError ? (
+          <span className="flex items-center space-x-1 text-error text-[10px] bg-error/10 px-1.5 py-0.5 rounded border border-error/30 font-medium">
+            <span>{t("agent.tools.failed")}</span>
+          </span>
+        ) : isDone ? (
           <span className="flex items-center space-x-1 text-primary text-[10px] bg-primary/10 px-1.5 py-0.5 rounded border border-primary/30 font-medium">
-            <span>已完成</span>
+            <span>{t("agent.tools.done")}</span>
           </span>
         ) : (
           <AnimatedEllipsis />
@@ -53,6 +82,13 @@ export function ToolCallBlock({ tc }: { tc: ToolCall }) {
 
       {expanded && (
         <div className="border-t border-outline-variant/20 px-3 pb-2.5 pt-2 space-y-2 bg-surface-container-lowest/50">
+          {files.length > 0 && (
+            <div className="space-y-2">
+              {files.map((file, index) => (
+                <FileDiffView key={`${file.path}-${index}`} file={file} />
+              ))}
+            </div>
+          )}
           {Object.keys(tc.input ?? {}).length > 0 && (
             <div>
               <div className="text-[9px] font-medium tracking-widest text-on-surface-variant/40 mb-1">
@@ -81,10 +117,11 @@ export function ToolCallBlock({ tc }: { tc: ToolCall }) {
 
 export function ToolCallGroup({ tools, streaming }: { tools: ToolCall[]; streaming?: boolean }) {
   const anyRunning = tools.some((tool) => tool.status === "running");
-  const [open, setOpen] = useState(anyRunning || Boolean(streaming));
+  const anyError = tools.some((tool) => tool.status === "error");
+  const [open, setOpen] = useState(anyRunning || anyError || Boolean(streaming));
 
   useEffect(() => {
-    if (anyRunning) {
+    if (anyRunning || anyError) {
       setOpen(true);
       return;
     }
@@ -92,7 +129,7 @@ export function ToolCallGroup({ tools, streaming }: { tools: ToolCall[]; streami
       const timeout = setTimeout(() => setOpen(false), 800);
       return () => clearTimeout(timeout);
     }
-  }, [anyRunning, streaming]);
+  }, [anyRunning, anyError, streaming]);
 
   const summary = summarizeToolCalls(tools);
 

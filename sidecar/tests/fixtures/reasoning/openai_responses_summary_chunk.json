@@ -1,0 +1,17 @@
+{
+  "content": [
+    {
+      "type": "reasoning",
+      "summary": [
+        {
+          "type": "summary_text",
+          "text": "先识别冲突。"
+        },
+        {
+          "type": "summary_text",
+          "text": "再选择最小修改。"
+        }
+      ]
+    }
+  ]
+}

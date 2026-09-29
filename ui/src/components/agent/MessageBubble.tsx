@@ -1,15 +1,19 @@
-import { Brain, Check, CheckCircle2, ChevronDown, ChevronUp, Copy, FileText, Globe } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { Brain, Check, CheckCircle2, ChevronDown, ChevronUp, Copy, FileText, GitBranch, Globe, Link2 } from "lucide-react";
+import { memo, useEffect, useState, type ReactNode } from "react";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { useLocale, useT } from "../../i18n";
 import { useFileStore } from "../../stores/fileStore";
+import { useAgentStore } from "../../stores/agentStore";
+import { ensureProjectBoundConversation } from "../../lib/projectConversation";
+import { api } from "../../lib/tauri";
 import { AttachmentChip } from "./AttachmentChip";
 import { MarkdownContent } from "./MarkdownContent";
+import { AnalysisChecklist, AnalysisOutlineCard } from "./AnalysisCard";
 import { PlanCard, PlanChecklist } from "./PlanCard";
 import { ToolCallBlock, ToolCallGroup } from "./ToolCallBlock";
 import { DeepAnalysisCard } from "./DeepAnalysisCard";
-import { shouldRenderToolBlock, thoughtPreview } from "./streamBlocks";
-import type { Message, StreamBlock, ToolCall, WorldGrounding } from "./types";
+import { parseAnalysisCheckpoint, shouldRenderToolBlock, thoughtPreview } from "./streamBlocks";
+import type { Message, ProjectBindingSelection, ProjectBindingSuggestion, ProjectDiscoveryOption, ProjectInstructions, RepoStatus, StreamBlock, ToolCall, WorldGrounding } from "./types";
 
 function tryParsePlanId(output: string): string | null {
   try {
@@ -30,12 +34,24 @@ export function formatMessageTime(createdAt: number, locale: string, now = Date.
   ).format(date);
 }
 
+/**
+ * 气泡上显示的时间戳。
+ *
+ * 助手回复是流式产生的，`createdAt` 是「开始回复」的时刻；真正想展示的是「回复结束」。
+ * 因此助手消息优先取 `completedAt`，旧数据或未收口的消息回落到 `createdAt`。
+ */
+export function messageDisplayTime(msg: Pick<Message, "role" | "createdAt" | "completedAt">): number | undefined {
+  if (msg.role === "assistant" && msg.completedAt) return msg.completedAt;
+  return msg.createdAt;
+}
+
 function MessageMetaBar({ msg, align }: { msg: Message; align: "start" | "end" }) {
   const t = useT();
   const locale = useLocale();
   const [copyState, setCopyState] = useState<"idle" | "copied" | "error">("idle");
   const text = msg.content.trim();
-  const timeLabel = msg.createdAt ? formatMessageTime(msg.createdAt, locale) : "";
+  const displayTime = messageDisplayTime(msg);
+  const timeLabel = displayTime ? formatMessageTime(displayTime, locale) : "";
   if (!text && !timeLabel) return null;
 
   async function handleCopy() {
@@ -98,8 +114,12 @@ function ThoughtBlock({ thought, streaming }: { thought: string; streaming?: boo
         className="w-full flex items-center justify-between gap-2 px-3 py-1.5 text-[10px] font-semibold tracking-wider hover:bg-surface-container/60 transition-colors text-secondary cursor-pointer select-none"
       >
         <div className="flex items-center gap-1.5 min-w-0 flex-1">
-          <span className={`w-1.5 h-1.5 rounded-full bg-secondary shrink-0 ${streaming ? "animate-pulse" : ""}`} />
-          <span className="shrink-0">{streaming ? "INTENT_THINKING..." : "INTENT_OBSERVATION"}</span>
+          <span
+            aria-hidden="true"
+            className={`shrink-0 text-secondary leading-none ${streaming ? "animate-pulse" : ""}`}
+          >
+            ✦
+          </span>
           {!open && preview && (
             <span className="min-w-0 flex-1 font-normal tracking-normal text-on-surface/70 truncate text-left">
               {preview}
@@ -212,6 +232,90 @@ function WorldGroundingBlock({ grounding }: { grounding: WorldGrounding }) {
   );
 }
 
+function ProjectInstructionsBlock({ instructions }: { instructions: ProjectInstructions }) {
+  const [open, setOpen] = useState(false);
+  const total = instructions.sources.reduce((sum, source) => sum + source.bytes, 0);
+  return (
+    <div className="w-full rounded-lg border border-outline-variant/30 bg-surface text-on-surface-variant overflow-hidden font-mono text-xs shadow-sm">
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        className="w-full flex items-center justify-between px-3 py-1.5 text-[10px] font-semibold tracking-wider hover:bg-surface-container/60 transition-colors text-secondary cursor-pointer select-none"
+      >
+        <div className="flex items-center gap-1.5">
+          <FileText size={12} className="shrink-0" />
+          <span>项目规则</span>
+          <span className="text-on-surface-variant/70 font-normal">
+            已加载 {instructions.sources.length} 个来源 · {total} B
+          </span>
+          {instructions.truncated && <span className="text-amber-500">· 已截断</span>}
+        </div>
+        {open ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+      </button>
+      {open && (
+        <ul className="px-3 pb-2 pt-1.5 space-y-1 border-t border-outline-variant/20 text-[11px] leading-relaxed">
+          {instructions.sources.map((source) => (
+            <li key={source.path} className="flex items-center justify-between gap-2 text-on-surface/85">
+              <span className="truncate" title={source.path}>{source.path}</span>
+              <span className="text-on-surface-variant/60 shrink-0">
+                {source.bytes} B{source.truncated ? " · 截断" : ""}
+              </span>
+            </li>
+          ))}
+          {instructions.warnings.length > 0 && (
+            <li className="text-amber-500/90 whitespace-pre-wrap">{instructions.warnings.join("\n")}</li>
+          )}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function RepoStatusBlock({ status }: { status: RepoStatus }) {
+  const [open, setOpen] = useState(false);
+  const { vcs } = status;
+  const isGit = vcs.kind === "git";
+  const summary: string[] = [];
+  if (isGit) {
+    summary.push(vcs.branch || "unknown");
+    if (vcs.head) summary.push(vcs.head.slice(0, 8));
+    summary.push(`${vcs.dirty} 项未提交`);
+  }
+  if (status.candidateCommands.length) summary.push(`${status.candidateCommands.length} 条建议命令`);
+  return (
+    <div className="w-full rounded-lg border border-outline-variant/30 bg-surface text-on-surface-variant overflow-hidden font-mono text-xs shadow-sm">
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        className="w-full flex items-center justify-between px-3 py-1.5 text-[10px] font-semibold tracking-wider hover:bg-surface-container/60 transition-colors text-secondary cursor-pointer select-none"
+      >
+        <div className="flex items-center gap-1.5">
+          <GitBranch size={12} className="shrink-0" />
+          <span>代码仓库</span>
+          <span className="text-on-surface-variant/70 font-normal">{summary.join(" · ")}</span>
+        </div>
+        {open ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+      </button>
+      {open && (
+        <ul className="px-3 pb-2 pt-1.5 space-y-1 border-t border-outline-variant/20 text-[11px] leading-relaxed">
+          <li className="truncate text-on-surface/85" title={status.repoRoot}>repo: {status.repoRoot}</li>
+          {isGit && vcs.dirtyPaths.length > 0 && (
+            <li className="text-on-surface/85 whitespace-pre-wrap">dirty: {vcs.dirtyPaths.join(", ")}</li>
+          )}
+          {status.manifests.length > 0 && (
+            <li className="text-on-surface/85">manifests: {status.manifests.join(", ")}</li>
+          )}
+          {status.candidateCommands.map((candidate, index) => (
+            <li key={`${candidate.command}-${index}`} className="text-on-surface/85">
+              {candidate.command} <span className="text-on-surface-variant/60">({candidate.source})</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function isRegularVisibleTool(
   blocks: StreamBlock[],
   index: number,
@@ -274,6 +378,14 @@ function renderTimelineBlocks(
       nodes.push(<PlanChecklist key={key} plan={block.snapshot} />);
       continue;
     }
+    if (block.type === "analysis_outline") {
+      nodes.push(<AnalysisOutlineCard key={key} snapshot={block.snapshot} />);
+      continue;
+    }
+    if (block.type === "analysis") {
+      nodes.push(<AnalysisChecklist key={key} snapshot={block.snapshot} />);
+      continue;
+    }
     if (block.type === "reflection") {
       nodes.push(<ReflectionBlock key={key} reflection={block.text} />);
       continue;
@@ -292,13 +404,190 @@ function renderTimelineBlocks(
   return nodes;
 }
 
-export function MessageBubble({ msg }: { msg: Message }) {
+async function bindProjectToCurrentConversation(project: Pick<ProjectDiscoveryOption, "projectId">): Promise<void> {
+  const detail = await api.getProject(project.projectId);
+  await ensureProjectBoundConversation({
+    projectId: project.projectId,
+    projectTitle: detail.project.title,
+    workspacePath: detail.project.path ?? detail.workspaceProfile?.rootPath,
+    workspaceType: detail.workspaceProfile?.workspaceType,
+    bindCurrentIfUnbound: true,
+  });
+}
+
+function ProjectBindingSuggestionCard({
+  suggestion,
+  messageId,
+}: {
+  suggestion: ProjectBindingSuggestion;
+  messageId?: string;
+}) {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+
+  function setDecision(decision: ProjectBindingSuggestion["decision"]) {
+    if (!messageId || !decision) return;
+    const conversationId = useAgentStore.getState().selectedConversationId;
+    useAgentStore.getState().setMessages(conversationId, (messages) => messages.map((message) => (
+      message.messageId === messageId
+        ? { ...message, projectBindingSuggestion: { ...suggestion, decision } }
+        : message
+    )));
+  }
+
+  async function bindProject() {
+    setPending(true);
+    setError("");
+    try {
+      await bindProjectToCurrentConversation(suggestion);
+      setDecision("accepted");
+    } catch (cause) {
+      setDecision("error");
+      setError(cause instanceof Error ? cause.message : "绑定失败，请稍后重试。");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  if (suggestion.decision === "accepted") {
+    return (
+      <div className="w-full rounded-lg border border-primary/25 bg-primary/5 px-3 py-2 text-xs text-primary">
+        已绑定到项目「{suggestion.title}」。从下一条消息开始，Agent 才会读取该项目上下文或执行项目工作。
+      </div>
+    );
+  }
+  if (suggestion.decision === "rejected") return null;
+
+  return (
+    <div className="w-full rounded-lg border border-secondary/30 bg-secondary/5 p-3 text-xs text-on-surface shadow-sm">
+      <div className="flex items-start gap-2">
+        <Link2 size={15} className="mt-0.5 shrink-0 text-secondary" />
+        <div className="min-w-0 flex-1">
+          <p className="font-semibold">建议绑定项目：{suggestion.title}</p>
+          <p className="mt-1 text-on-surface-variant">{suggestion.reason || "后续工作需要明确项目边界。"}</p>
+          <p className="mt-1.5 text-[11px] text-on-surface-variant/75">
+            {suggestion.kind} · {suggestion.stage || "未设阶段"} · {suggestion.status || "未设状态"}
+            {suggestion.goal ? ` · ${suggestion.goal}` : ""}
+          </p>
+          {error && <p className="mt-2 text-red-500">{error}</p>}
+          <div className="mt-3 flex gap-2">
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => void bindProject()}
+              className="rounded-md bg-primary px-2.5 py-1.5 text-xs font-medium text-on-primary disabled:opacity-60"
+            >
+              {pending ? "绑定中…" : "绑定此项目"}
+            </button>
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => setDecision("rejected")}
+              className="rounded-md border border-outline-variant/50 px-2.5 py-1.5 text-xs text-on-surface-variant disabled:opacity-60"
+            >
+              暂不绑定
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ProjectBindingSelectionCard({
+  selection,
+  messageId,
+}: {
+  selection: ProjectBindingSelection;
+  messageId?: string;
+}) {
+  const [pendingProjectId, setPendingProjectId] = useState("");
+  const [error, setError] = useState("");
+
+  function setDecision(decision: ProjectBindingSelection["decision"]) {
+    if (!messageId || !decision) return;
+    const conversationId = useAgentStore.getState().selectedConversationId;
+    useAgentStore.getState().setMessages(conversationId, (messages) => messages.map((message) => (
+      message.messageId === messageId
+        ? { ...message, projectBindingSelection: { ...selection, decision } }
+        : message
+    )));
+  }
+
+  async function chooseProject(project: ProjectDiscoveryOption) {
+    setPendingProjectId(project.projectId);
+    setError("");
+    try {
+      await bindProjectToCurrentConversation(project);
+      setDecision("accepted");
+    } catch (cause) {
+      setDecision("error");
+      setError(cause instanceof Error ? cause.message : "绑定失败，请稍后重试。");
+    } finally {
+      setPendingProjectId("");
+    }
+  }
+
+  if (selection.decision === "accepted") {
+    return (
+      <div className="w-full rounded-lg border border-primary/25 bg-primary/5 px-3 py-2 text-xs text-primary">
+        项目已绑定。从下一条消息开始，Agent 才会读取项目文件。
+      </div>
+    );
+  }
+  if (selection.decision === "rejected") return null;
+
+  return (
+    <div className="w-full rounded-lg border border-secondary/30 bg-secondary/5 p-3 text-xs text-on-surface shadow-sm">
+      <div className="flex items-start gap-2">
+        <Link2 size={15} className="mt-0.5 shrink-0 text-secondary" />
+        <div className="min-w-0 flex-1">
+          <p className="font-semibold">请选择要绑定的项目</p>
+          <p className="mt-1 text-on-surface-variant">{selection.reason}</p>
+          <div className="mt-3 grid gap-2">
+            {selection.projects.map((project) => (
+              <button
+                key={project.projectId}
+                type="button"
+                disabled={Boolean(pendingProjectId)}
+                onClick={() => void chooseProject(project)}
+                className="rounded-md border border-outline-variant/50 bg-surface px-3 py-2 text-left hover:border-secondary/60 disabled:opacity-60"
+              >
+                <span className="font-medium">{pendingProjectId === project.projectId ? "绑定中…" : project.title}</span>
+                <span className="mt-0.5 block text-[11px] text-on-surface-variant/75">
+                  {project.kind} · {project.stage || "未设阶段"} · {project.status || "未设状态"}
+                  {project.goal ? ` · ${project.goal}` : ""}
+                </span>
+              </button>
+            ))}
+          </div>
+          {error && <p className="mt-2 text-red-500">{error}</p>}
+          <button
+            type="button"
+            disabled={Boolean(pendingProjectId)}
+            onClick={() => setDecision("rejected")}
+            className="mt-3 rounded-md border border-outline-variant/50 px-2.5 py-1.5 text-xs text-on-surface-variant disabled:opacity-60"
+          >
+            暂不绑定
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export const MessageBubble = memo(function MessageBubble({ msg }: { msg: Message }) {
   const isUser = msg.role === "user";
   const isPlan = msg.role === "plan";
   const hasTools = !isUser && !isPlan && msg.toolCalls && msg.toolCalls.length > 0;
   const hasDeepAnalysis = !isUser && !isPlan && Boolean(msg.deepAnalysis?.length);
   const hasThought = !isUser && !isPlan && Boolean(msg.thought?.trim());
   const hasWorldGrounding = !isUser && !isPlan && Boolean(msg.worldGrounding) && !msg.worldGrounding?.silent;
+  const hasProjectInstructions = !isUser && !isPlan && Boolean(msg.projectInstructions?.sources.length);
+  const hasRepoStatus = !isUser && !isPlan && Boolean(msg.repoStatus)
+    && (msg.repoStatus!.vcs.kind === "git" || msg.repoStatus!.manifests.length > 0);
+  const hasProjectBindingSuggestion = !isUser && !isPlan && Boolean(msg.projectBindingSuggestion);
+  const hasProjectBindingSelection = !isUser && !isPlan && Boolean(msg.projectBindingSelection);
   const hasReflection = !isUser && !isPlan && Boolean(msg.reflection?.trim());
   const inferenceFellBack = Boolean(
     msg.inference
@@ -338,11 +627,32 @@ export function MessageBubble({ msg }: { msg: Message }) {
               {!inferenceFellBack && msg.inference.warnings.length > 0 && (
                 <span className="text-amber-500">· 参数提示</span>
               )}
+              <span className="text-on-surface-variant/40 font-normal">
+                · {msg.inference.provider} · {msg.inference.model}
+              </span>
             </div>
           </div>
         )}
         {hasWorldGrounding && (
           <WorldGroundingBlock grounding={msg.worldGrounding!} />
+        )}
+        {hasProjectInstructions && (
+          <ProjectInstructionsBlock instructions={msg.projectInstructions!} />
+        )}
+        {hasRepoStatus && (
+          <RepoStatusBlock status={msg.repoStatus!} />
+        )}
+        {hasProjectBindingSuggestion && (
+          <ProjectBindingSuggestionCard
+            suggestion={msg.projectBindingSuggestion!}
+            messageId={msg.messageId}
+          />
+        )}
+        {hasProjectBindingSelection && (
+          <ProjectBindingSelectionCard
+            selection={msg.projectBindingSelection!}
+            messageId={msg.messageId}
+          />
         )}
         {renderTimelineBlocks(msg.blocks, msg.streaming, hasDeepAnalysis)}
         <MessageMetaBar msg={msg} align="start" />
@@ -377,12 +687,21 @@ export function MessageBubble({ msg }: { msg: Message }) {
                   continue;
                 }
               }
+              if (tc.name === "submit_analysis_checkpoint" && tc.status === "done" && tc.output) {
+                const snapshot = parseAnalysisCheckpoint(tc.output);
+                if (snapshot) {
+                  nodes.push(<AnalysisChecklist key={i} snapshot={snapshot} />);
+                  i += 1;
+                  continue;
+                }
+              }
               const start = i;
               const tools: ToolCall[] = [];
               while (i < toolCalls.length) {
                 const next = toolCalls[i];
                 if (next.name === "run_deep_analysis" && hasDeepAnalysis) break;
                 if (next.name === "create_plan" && next.status === "done" && next.output && tryParsePlanId(next.output)) break;
+                if (next.name === "submit_analysis_checkpoint" && next.status === "done" && next.output && parseAnalysisCheckpoint(next.output)) break;
                 tools.push(next);
                 i += 1;
               }
@@ -405,6 +724,9 @@ export function MessageBubble({ msg }: { msg: Message }) {
             {!inferenceFellBack && msg.inference.warnings.length > 0 && (
               <span className="text-amber-500">· 参数提示</span>
             )}
+            <span className="text-on-surface-variant/40 font-normal">
+              · {msg.inference.provider} · {msg.inference.model}
+            </span>
           </div>
         </div>
       )}
@@ -415,6 +737,28 @@ export function MessageBubble({ msg }: { msg: Message }) {
 
       {hasWorldGrounding && (
         <WorldGroundingBlock grounding={msg.worldGrounding!} />
+      )}
+
+      {hasProjectInstructions && (
+        <ProjectInstructionsBlock instructions={msg.projectInstructions!} />
+      )}
+
+      {hasRepoStatus && (
+        <RepoStatusBlock status={msg.repoStatus!} />
+      )}
+
+      {hasProjectBindingSuggestion && (
+        <ProjectBindingSuggestionCard
+          suggestion={msg.projectBindingSuggestion!}
+          messageId={msg.messageId}
+        />
+      )}
+
+      {hasProjectBindingSelection && (
+        <ProjectBindingSelectionCard
+          selection={msg.projectBindingSelection!}
+          messageId={msg.messageId}
+        />
       )}
 
       {hasReflection && (
@@ -474,4 +818,4 @@ export function MessageBubble({ msg }: { msg: Message }) {
       <MessageMetaBar msg={msg} align={isUser ? "end" : "start"} />
     </div>
   );
-}
+});

@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import {
+  Archive,
   BookOpen,
   Brain,
   BrainCircuit,
@@ -29,8 +30,9 @@ import { SettingsSkillsTab } from "./settings/SettingsSkillsTab";
 import { SettingsMemoryTab } from "./settings/SettingsMemoryTab";
 import { SettingsToolsTab } from "./settings/SettingsToolsTab";
 import { SettingsRuntimeTab } from "./settings/SettingsRuntimeTab";
+import { SettingsArchivedTab } from "./settings/SettingsArchivedTab";
 
-type TabId = "llm" | "runtime" | "vault" | "git" | "search" | "knowledge" | "science" | "solvers" | "skills" | "memory" | "tools" | "appearance" | "about";
+type TabId = "llm" | "runtime" | "vault" | "git" | "search" | "knowledge" | "science" | "solvers" | "skills" | "memory" | "archived" | "tools" | "appearance" | "about";
 
 const TABS: { id: TabId; i18nKey: I18nKey; icon: React.ReactNode }[] = [
   { id: "llm", i18nKey: "settings.tabs.llm", icon: <Zap size={14} /> },
@@ -43,6 +45,7 @@ const TABS: { id: TabId; i18nKey: I18nKey; icon: React.ReactNode }[] = [
   { id: "solvers", i18nKey: "settings.tabs.solvers", icon: <BrainCircuit size={14} /> },
   { id: "skills", i18nKey: "settings.tabs.skills", icon: <Sparkles size={14} /> },
   { id: "memory", i18nKey: "settings.tabs.memory", icon: <Brain size={14} /> },
+  { id: "archived", i18nKey: "settings.tabs.archived", icon: <Archive size={14} /> },
   { id: "tools", i18nKey: "settings.tabs.tools", icon: <Wrench size={14} /> },
   { id: "appearance", i18nKey: "settings.tabs.appearance", icon: <Palette size={14} /> },
   { id: "about", i18nKey: "settings.tabs.about", icon: <Info size={14} /> },
@@ -124,6 +127,7 @@ export default function SettingsPage() {
             {active === "solvers" && <SettingsSolversTab />}
             {active === "skills" && <SettingsSkillsTab />}
             {active === "memory" && <SettingsMemoryTab />}
+            {active === "archived" && <SettingsArchivedTab />}
             {active === "tools" && <SettingsToolsTab />}
             {active === "appearance" && <SettingsAppearanceTab />}
             {active === "about" && <SettingsAboutTab />}

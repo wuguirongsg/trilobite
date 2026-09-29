@@ -11,6 +11,7 @@ import AgentPanel from "./components/AgentPanel";
 import { CommitDialog } from "./components/CommitDialog";
 import GalleryView from "./components/GalleryView";
 import GitDashboard from "./components/GitDashboard";
+import { GitDiffView } from "./components/GitDiffView";
 import ProjectsPage from "./components/ProjectsPage";
 import SearchPanel from "./components/SearchPanel";
 import { ObservationsOverlay } from "./components/observations/ObservationsOverlay";
@@ -237,6 +238,10 @@ function MainApp() {
         ui.setView("workspace");
       } else if (action === "open-gallery") ui.setView("gallery");
       else if (action === "open-agent") ui.setView("agent");
+      else if (action === "open-companion") {
+        const { invoke } = await import("@tauri-apps/api/core");
+        await invoke("show_companion_control_window").catch(console.error);
+      }
       else if (action === "quick-capture") {
         const { invoke } = await import("@tauri-apps/api/core");
         await invoke("show_quick_capture_window").catch(console.error);
@@ -277,7 +282,7 @@ function MainApp() {
           <ErrorBoundary>
             <TopBar />
           </ErrorBoundary>
-          <div className="flex-1 overflow-hidden">
+          <div className="flex-1 overflow-hidden relative">
             <ErrorBoundary>
               {view === "workspace" ? (
                 <FileWorkspace />
@@ -292,6 +297,9 @@ function MainApp() {
               ) : (
                 <SettingsPage />
               )}
+            </ErrorBoundary>
+            <ErrorBoundary>
+              <GitDiffView />
             </ErrorBoundary>
           </div>
         </main>

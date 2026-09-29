@@ -9,6 +9,7 @@ import {
   type ToolCatalogGroup,
 } from "../../lib/tools/catalog";
 import { useT, type I18nKey, type TFunction } from "../../i18n";
+import { TrustedRootsSection } from "./TrustedRootsSection";
 
 const BADGE_I18N: Record<ToolBadge, I18nKey> = {
   always_on: "settings.tools.badge_always_on",
@@ -114,6 +115,8 @@ export function SettingsToolsTab() {
           {t("settings.tools.empty")}
         </div>
       )}
+
+      <TrustedRootsSection />
 
       {!loading &&
         groups.map((group) => {

@@ -16,6 +16,7 @@ pub mod runtime_manifest;
 pub mod runtime_mode;
 pub mod sidecar;
 pub mod state;
+pub mod status_telemetry;
 pub mod ui_serving;
 pub mod vault;
 
@@ -79,6 +80,91 @@ async fn show_quick_capture_window(app: tauri::AppHandle) {
     show_quick_capture(&app);
 }
 
+fn show_companion_control(app: &tauri::AppHandle) {
+    let window = app.get_webview_window("companion-control").or_else(|| {
+        let mut cfg = app
+            .config()
+            .app
+            .windows
+            .iter()
+            .find(|w| w.label == "companion-control")
+            .cloned()?;
+
+        // 独立窗口必须和主窗口使用同一份可信 UI 来源：
+        // generation 运行时走 nonce 自定义协议，source runtime 走显式 Vite origin，
+        // 随包模式则保留配置中的 companion.html。
+        if let Some(state) = app.try_state::<AppState>() {
+            if let Ok(guard) = state.ui_serving.lock() {
+                if let Some(ui_serving) = guard.as_ref() {
+                    match ui_serving.window_url().and_then(|url| {
+                        url.join("companion.html")
+                            .map_err(|error| format!("invalid companion URL: {error}"))
+                    }) {
+                        Ok(url) => cfg.url = tauri::WebviewUrl::CustomProtocol(url),
+                        Err(error) => {
+                            eprintln!("[trilobite] invalid generation companion URL: {error}");
+                            return None;
+                        }
+                    }
+                }
+            }
+        } else {
+            match runtime_mode::SourceRuntimeConfig::from_env() {
+                Ok(Some(source)) => match source.webview_url("companion.html") {
+                    Ok(Some(url)) => cfg.url = url,
+                    Ok(None) => {}
+                    Err(error) => {
+                        eprintln!("[trilobite] invalid source runtime companion URL: {error}");
+                        return None;
+                    }
+                },
+                Ok(None) => {}
+                Err(error) => {
+                    eprintln!("[trilobite] invalid source runtime companion URL: {error}");
+                    return None;
+                }
+            }
+        }
+
+        let close_handle = app.clone();
+        match WebviewWindowBuilder::from_config(app, &cfg) {
+            Ok(builder) => match builder.build() {
+                Ok(window) => {
+                    window.on_window_event(move |event| {
+                        if let WindowEvent::CloseRequested { api, .. } = event {
+                            api.prevent_close();
+                            if let Some(window) = close_handle.get_webview_window("companion-control") {
+                                let _ = window.hide();
+                            }
+                        }
+                    });
+                    Some(window)
+                }
+                Err(error) => {
+                    eprintln!("[trilobite] companion-control build failed: {error}");
+                    None
+                }
+            },
+            Err(error) => {
+                eprintln!("[trilobite] companion-control from_config failed: {error}");
+                None
+            }
+        }
+    });
+    if let Some(window) = window {
+        let _ = window.center();
+        let _ = window.show();
+        let _ = window.set_focus();
+    } else {
+        eprintln!("[trilobite] companion-control window missing");
+    }
+}
+
+#[tauri::command]
+async fn show_companion_control_window(app: tauri::AppHandle) {
+    show_companion_control(&app);
+}
+
 #[cfg(target_os = "macos")]
 fn position_macos_traffic_lights(window: &tauri::WebviewWindow) -> tauri::Result<()> {
     window.with_webview(|webview| unsafe {
@@ -118,6 +204,13 @@ fn position_macos_traffic_lights(window: &tauri::WebviewWindow) -> tauri::Result
 async fn hide_quick_capture_window(app: tauri::AppHandle) {
     if let Some(w) = app.get_webview_window("quick-capture") {
         let _ = w.hide();
+    }
+}
+
+#[tauri::command]
+async fn hide_companion_control_window(app: tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("companion-control") {
+        let _ = window.hide();
     }
 }
 
@@ -299,13 +392,14 @@ fn setup_app_menu(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>
     let workspace = MenuItem::with_id(app, "open-workspace", "工作区", true, None::<&str>)?;
     let gallery = MenuItem::with_id(app, "open-gallery", "Gallery", true, None::<&str>)?;
     let agent = MenuItem::with_id(app, "open-agent", "Agent", true, None::<&str>)?;
+    let companion = MenuItem::with_id(app, "open-companion", "伙伴智能体", true, None::<&str>)?;
     let git = MenuItem::with_id(app, "open-git", "Git", true, None::<&str>)?;
     let settings = MenuItem::with_id(app, "open-settings", "设置", true, None::<&str>)?;
     let view = Submenu::with_items(
         app,
         "查看",
         true,
-        &[&workspace, &gallery, &agent, &git, &settings],
+        &[&workspace, &gallery, &agent, &companion, &git, &settings],
     )?;
 
     let right_panel = MenuItem::with_id(
@@ -419,13 +513,15 @@ pub fn run() {
             if !is_candidate {
                 let capture_item =
                     MenuItem::with_id(app, "quick-capture", "快速录入", true, None::<&str>)?;
+                let companion_item =
+                    MenuItem::with_id(app, "open-companion", "伙伴智能体", true, None::<&str>)?;
                 let open_item =
                     MenuItem::with_id(app, "open-main", "打开 Trilobite", true, None::<&str>)?;
                 let sep = PredefinedMenuItem::separator(app)?;
                 let quit_item =
                     MenuItem::with_id(app, "quit", "退出 Trilobite", true, None::<&str>)?;
                 let tray_menu =
-                    Menu::with_items(app, &[&capture_item, &open_item, &sep, &quit_item])?;
+                    Menu::with_items(app, &[&capture_item, &companion_item, &open_item, &sep, &quit_item])?;
 
                 let _tray = TrayIconBuilder::new()
                     .icon(app.default_window_icon().unwrap().clone())
@@ -433,6 +529,7 @@ pub fn run() {
                     .show_menu_on_left_click(false)
                     .on_menu_event(|app, event| match event.id().as_ref() {
                         "quick-capture" => show_quick_capture(app),
+                        "open-companion" => show_companion_control(app),
                         "open-main" => {
                             if let Some(w) = app.get_webview_window("main") {
                                 let _ = w.show();
@@ -655,6 +752,7 @@ pub fn run() {
         .on_menu_event(|app, event| match event.id().as_ref() {
             "quit" => app.exit(0),
             "quick-capture" => show_quick_capture(app),
+            "open-companion" => show_companion_control(app),
             "hide-window" => {
                 if let Some(w) = app.get_webview_window("main") {
                     let _ = w.hide();
@@ -674,6 +772,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             show_quick_capture_window,
             hide_quick_capture_window,
+            show_companion_control_window,
+            hide_companion_control_window,
             commands::app_logs::write_ui_logs,
             commands::app_logs::read_logs,
             crate::app_control::ack_app_action,
@@ -689,6 +789,7 @@ pub fn run() {
             commands::notes::list_vault_resources,
             commands::notes::delete_vault_resource,
             commands::git::git_status,
+            commands::git::git_diff_file,
             commands::git::git_push,
             commands::git::git_push_to,
             commands::git::git_force_push,
@@ -708,7 +809,10 @@ pub fn run() {
             commands::config::get_active_llm,
             commands::config::has_api_key,
             commands::config::get_llm_profiles,
+            commands::config::get_llm_catalog,
             commands::config::save_llm_profile,
+            commands::config::get_llm_model_history,
+            commands::config::forget_llm_model,
             commands::config::get_image_generation_config,
             commands::config::set_image_generation_config,
             commands::config::get_vision_config,
@@ -726,6 +830,7 @@ pub fn run() {
             commands::workspace_fs::list_workspace_dir,
             commands::workspace_fs::read_workspace_file,
             commands::workspace_fs::write_workspace_file,
+            commands::workspace_fs::write_workspace_file_scoped,
             commands::workspace_fs::create_workspace_file,
             commands::workspace_fs::resolve_workspace_path,
             commands::vault::list_vaults,
@@ -735,6 +840,7 @@ pub fn run() {
             commands::vault::get_active_vault,
             commands::sidecar::get_sidecar_port,
             commands::sidecar::ping_sidecar,
+            commands::sidecar::get_status_telemetry,
             commands::sidecar::test_llm_endpoint,
             commands::sidecar::restart_sidecar,
             commands::runtime::list_runtime_artifacts,
@@ -759,9 +865,13 @@ pub fn run() {
             commands::conv_history::bind_conversation_project,
             commands::conv_history::unbind_conversation_project,
             commands::conv_history::update_conversation_project_focus,
+            commands::conv_history::set_conv_note,
+            commands::conv_history::set_conv_llm,
             commands::conv_history::get_conversation_project_scope,
             commands::conv_history::update_conv_title,
             commands::conv_history::mark_conv_compressed,
+            commands::conv_history::archive_conv,
+            commands::conv_history::unarchive_conv,
             commands::conv_history::delete_conv,
             commands::database::list_databases,
             commands::database::create_database,
@@ -821,6 +931,9 @@ pub fn run() {
             commands::projects::create_project_whiteboard,
             commands::projects::update_project_whiteboard,
             commands::projects::delete_project_whiteboard,
+            commands::projects::list_dev_log,
+            commands::projects::append_dev_log_entry,
+            commands::projects::search_dev_log,
         ])
         .build(tauri::generate_context!())
         .expect("error while running tlb application")

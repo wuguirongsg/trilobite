@@ -30,6 +30,12 @@ class InferenceOptions(BaseModel):
     reasoning_effort: ReasoningEffort = "provider_default"
     max_output_tokens: int | None = Field(default=None, ge=1, le=1_000_000)
     temperature: float | None = Field(default=None, ge=0, le=2)
+    # Display-only: it controls context accounting, never provider generation.
+    context_window_tokens: int | None = Field(default=None, ge=1, le=10_000_000)
+    # 工具轮（tool_selection / background）的推理策略：
+    # - "auto"：可关闭的模型自动降为 none（省时延），不可关闭的降到最低档（历史默认行为）
+    # - "follow"：沿用用户所选档位，不在工具轮降级（用户显式要求全程思考时使用）
+    tool_selection_reasoning: Literal["auto", "follow"] = "follow"
 
 
 @dataclass(frozen=True)
@@ -75,6 +81,7 @@ class ResolvedInference:
             "model": self.capabilities.model,
             "requested_effort": self.requested.reasoning_effort,
             "effective_effort": self.effective_effort,
+            "tool_selection_reasoning": self.requested.tool_selection_reasoning,
             "max_output_tokens": self.requested.max_output_tokens,
             "temperature": self.requested.temperature,
             "stream_visibility": self.capabilities.stream_visibility,
@@ -114,6 +121,16 @@ def _version_at_least(model: str, major: int, minor: int) -> bool:
         return False
     found = (int(match.group(1)), int(match.group(2) or 0))
     return found >= (major, minor)
+
+
+def _is_deepseek_variable_reasoning_model(model: str) -> bool:
+    return bool(
+        re.search(
+            r"deepseek-(?:(?:v\d+(?:\.\d+)?)-)?(?:flash|pro)(?:-|$)",
+            model,
+            re.I,
+        )
+    )
 
 
 def get_reasoning_capabilities(provider: str, model: str) -> ReasoningCapabilities:
@@ -164,7 +181,7 @@ def get_reasoning_capabilities(provider: str, model: str) -> ReasoningCapabiliti
         )
 
     if provider == "deepseek":
-        if re.search(r"deepseek-v4-(?:flash|pro)", model_l):
+        if _is_deepseek_variable_reasoning_model(model_l):
             return ReasoningCapabilities(
                 provider,
                 model,
@@ -179,6 +196,21 @@ def get_reasoning_capabilities(provider: str, model: str) -> ReasoningCapabiliti
             return ReasoningCapabilities(
                 provider, model, True, ("provider_default", "high"), "high", False, True, "full"
             )
+
+    if provider == "opencode" and _is_deepseek_variable_reasoning_model(model_l):
+        nested_caps = get_reasoning_capabilities("deepseek", model)
+        return ReasoningCapabilities(
+            provider,
+            model,
+            nested_caps.supported,
+            nested_caps.efforts,
+            nested_caps.default_effort,
+            nested_caps.can_disable,
+            nested_caps.mandatory,
+            nested_caps.stream_visibility,
+            nested_caps.budget_min,
+            nested_caps.budget_max,
+        )
 
     if provider == "aliyun" and re.search(
         r"(?:qwen(?:3(?:\.\d+)?)?[-_]?(?:turbo|plus|max|flash)|qwen3[-_]|qwq)", model_l
@@ -212,8 +244,18 @@ def get_reasoning_capabilities(provider: str, model: str) -> ReasoningCapabiliti
         )
 
     if provider == "kimi" and ("thinking" in model_l or re.search(r"kimi-k2\.[6-9]", model_l)):
+        # Kimi reasoning models may reason by default, but this integration has
+        # no verified request field that controls high/max.  Keep the UI honest:
+        # expose provider_default only until a provider-specific mapping exists.
         return ReasoningCapabilities(
-            provider, model, True, ("provider_default", "high", "max"), "high", False, True, "full"
+            provider,
+            model,
+            True,
+            ("provider_default",),
+            "provider_default",
+            False,
+            True,
+            "full",
         )
 
     if provider == "minimax" and re.search(r"minimax-m2\.[1-9]", model_l):
@@ -342,7 +384,11 @@ def resolve_inference_options(
     effort: ReasoningEffort = requested.reasoning_effort
     warnings: list[str] = []
 
-    if purpose in {"tool_selection", "background"} and effort != "none":
+    if (
+        requested.tool_selection_reasoning == "auto"
+        and purpose in {"tool_selection", "background"}
+        and effort != "none"
+    ):
         if caps.can_disable:
             effort = "none"
         elif caps.mandatory:
@@ -360,13 +406,16 @@ def resolve_inference_options(
     kwargs: dict = {}
     provider_l = provider.lower()
     model_l = model.lower()
+    deepseek_style = provider_l == "deepseek" or (
+        provider_l == "opencode" and _is_deepseek_variable_reasoning_model(model_l)
+    )
     active = caps.supported and effort not in {"provider_default", "none"}
 
     if requested.max_output_tokens is not None:
         kwargs["max_output_tokens" if provider_l == "gemini" else "max_tokens"] = requested.max_output_tokens
 
     temperature_allowed = requested.temperature is not None
-    if active and provider_l in {"anthropic", "deepseek", "openai"}:
+    if active and (provider_l in {"anthropic", "openai"} or deepseek_style):
         temperature_allowed = False
         warnings.append("当前推理模式由模型控制 temperature，已忽略自定义值")
     if temperature_allowed:
@@ -410,7 +459,7 @@ def resolve_inference_options(
         kwargs["reasoning"] = {"effort": mapped, "summary": "auto"}
         return ResolvedInference(requested, effort, caps, kwargs, warnings)
 
-    if provider_l == "deepseek":
+    if deepseek_style:
         _merge_extra_body(kwargs, {"thinking": {"type": "disabled" if effort == "none" else "enabled"}})
         if effort not in {"none", "auto"}:
             kwargs["reasoning_effort"] = effort

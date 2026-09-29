@@ -16,6 +16,10 @@ class AgentSettings(BaseSettings):
     tlb_llm_model: str = "claude-sonnet-4-6"
     tlb_llm_base_url: str = ""
 
+    # 全部 LLM Provider 的 Key（JSON map: provider -> key）。
+    # 供对话级模型绑定跨 Provider 取 Key；由 Rust 复用既有 Keychain 读取后注入。
+    tlb_llm_keys: str = ""
+
     # 通用 API Key（Rust 从 Keychain 读取对应 provider 的 key 后注入）
     tlb_api_key: str = ""
 
@@ -68,8 +72,8 @@ class AgentSettings(BaseSettings):
     # 推理求解器（z3-solver / ortools，默认关闭；按需在 Settings 中安装）
     tlb_solvers_enabled: bool = False
 
-    # Agent 单轮最大工具调用次数（full 档默认 24；tiny/light 另有硬顶）
-    tlb_max_tool_rounds: int = 24
+    # Agent 单轮最大工具调用次数（full 档默认 100；tiny/light 另有硬顶）
+    tlb_max_tool_rounds: int = 100
 
     # 任务结束前复盘（原 reflection_before_save；不再表示写笔记前检查）
     tlb_reflection_before_save: bool = True

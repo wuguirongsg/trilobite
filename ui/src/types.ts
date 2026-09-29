@@ -70,6 +70,14 @@ export interface GitFileStatus {
   staged: boolean;
 }
 
+export interface GitFileDiff {
+  path: string;
+  status: "added" | "modified" | "deleted";
+  old_content: string | null;
+  new_content: string | null;
+  binary: boolean;
+}
+
 export interface GitCommit {
   hash: string;
   message: string;
@@ -202,7 +210,7 @@ export interface DeliverableNode {
 }
 
 export type RequirementPriority = "p0" | "p1" | "p2" | "p3";
-export type RequirementStatus = "draft" | "planned" | "in_progress" | "accepted" | "rejected";
+export type RequirementStatus = "draft" | "ready" | "done";
 
 export interface RequirementItem {
   id: string;
@@ -270,27 +278,6 @@ export interface ContextItem {
   updatedAt: string;
 }
 
-export interface ChangeOperation {
-  kind: string;
-  targetId?: string | null;
-  baseRevision?: string | null;
-  before?: unknown;
-  patch?: unknown;
-}
-
-export interface ProjectChangeProposal {
-  id: string;
-  projectId: string;
-  sessionId: string;
-  planRunId?: string | null;
-  operations: ChangeOperation[];
-  reason: string;
-  status: string;
-  idempotencyKey: string;
-  createdAt: string;
-  decidedAt?: string | null;
-}
-
 export interface TaskLink {
   linkType: string;
   targetId: string;
@@ -303,6 +290,19 @@ export interface ChecklistItem {
   done: boolean;
 }
 
+/** 完成合约证据引用（与 Rust EvidenceRef 同构）。 */
+export interface EvidenceRef {
+  kind: string;
+  command?: string | null;
+  exitCode?: number | null;
+  at?: string | null;
+  note?: string | null;
+  refId?: string | null;
+}
+
+/** 完成合约状态：只前进 open → submitted → verified。 */
+export type TaskCompletion = "open" | "submitted" | "verified";
+
 export interface ProjectTask {
   id: string;
   title: string;
@@ -314,8 +314,25 @@ export interface ProjectTask {
   checklist: ChecklistItem[];
   links: TaskLink[];
   reqId?: string | null;
+  /** 完成合约字段（过程模型增量 1）。 */
+  evidenceKind?: string;
+  completion?: TaskCompletion | string;
+  evidenceRefs?: EvidenceRef[];
   createdAt: string;
   updatedAt: string;
+}
+
+/** 项目开发日志条目（append-only）。 */
+export interface DevLogEntry {
+  id: string;
+  projectId: string;
+  type: string;
+  summary: string;
+  detail: string;
+  author: string;
+  refs: string[];
+  runId?: string | null;
+  createdAt: string;
 }
 
 export interface Whiteboard {
