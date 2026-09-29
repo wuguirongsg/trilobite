@@ -32,6 +32,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-09-29] [VERIFY·Windows 智能体工具审计] 优先修 shell_exec Unix 进程树清理、Shell/复合命令授权、cp936↔UTF-8 worker 通信和 CRLF 编辑；再补路径大小写/组件边界、Windows 脚本搜索/文本编码、wget 依赖、摄像头 DirectShow 名称、Ghostscript/Mac 字体/file URI 和受管 Node 工具链验收。原生 echo/离线 Playwright 可用；中文 worker 在固定 UTF-8 对照后通过；相关测试 67 passed、2 failed、1 deselected（Unix sleep 测试与缺失 pathspec）。审计及验收建议见 `docs/testing/2026-09-29-windows-agent-tools-audit.md`；未改工具实现/Sprint/features。
+
 - [2026-09-29] [用户·持续旁路语音/DESIGN] 希望语音侧拥有独立 LLM 对话上下文，定期观察主 Agent 后自行生成口语。建议在当前单句独立表达基础上增加每 run 有界解说状态，事件更新+定时判断，有新重要事实才调用；只读公开进展/动作状态，区分生成与实际播放，不回流主任务，不无变化重复解说。可改善连贯性属于推断，声音需单测；Proposed / planned，未改运行代码/Sprint/features，见 `docs/design/2026-09-29-stateful-voice-narrator.md`。
 
 - [2026-09-29] [VERIFY·用户口语澄清/DESIGN] **优先口语措辞，不只是声调**：用户希望“收到、好的、我看看、咦、哦、哈哈”等随场景出现。11:42 新代码任务两条 commentary 全为自然、无标签/上述措辞，合成前文本已是执行汇报。建议独立无工具的口语表达步骤，基于可信公开进展生成短稿与 tone，再由豆包发声；可先复用有效文本模型，但增加异步调用成本/时延。该提案随后获得用户授权并实施（见已规划区）；真实口语/声音仍待证据。详见 `docs/design/2026-09-29-spoken-expression-layer.md`。
@@ -145,6 +147,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 - [2026-09-07] [用户确认] 智能体自操作采用交错迭代：Goal Agenda 后插入类型化动作协议与 L0 应用内控制；主动消息 Outbox、设置变更提案在 Scheduler 与 Outcome 具备后再进入当前开发队列。详见 `docs/design/2026-09-07-agent-self-operation-control-plane-design.md`。
 
 ## 已知约束与坑
+
+- [2026-09-29] Windows 当前 sidecar venv 默认 cp936；shell_exec 固定 UTF-8 解码会损坏 GBK 输出，后台 worker UTF-8 JSON 与默认标准流编码不一致导致中文任务失败/乱码。清理函数直接使用 Unix API；复合命令只读判定可误放行 echo 后接 & del/Remove-Item；这些均有探针证据。CRLF 编辑与路径大小写误判也已复现。— Windows 工具审计，见 `docs/testing/2026-09-29-windows-agent-tools-audit.md`，尚未修复，不以沙箱启动失败或可选依赖未安装冒充平台缺陷。
 
 - [2026-09-29] 合并后 Tauri/Vite 开发端口为 31420，但语音入口来源校验硬编码 1420，导致 get_voice_context 被拒绝、设置页只显示泛化的“桌面服务未启动”。已改为 debug 模式匹配 Tauri 有效配置 devUrl 的本地同源；其他端口/外部来源继续拒绝，生产/源码 nonce 和窗口边界保留。Rust 来源校验变更需完整重启桌面进程，不能只刷新 UI。 — 源码/运行进程核对及两项 Rust 回归、前端相关 22 项与 UI 构建通过。
 
