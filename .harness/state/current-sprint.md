@@ -2,14 +2,14 @@
 
 > 由 HARNESS_SETUP 初始化时填写。阶段切换时人工更新。
 
-**阶段**：豆包云端语音 MVP（2026-09-28，BUILD → 用户实机 VERIFY）
+**阶段**：豆包云端语音 MVP + 执行旁白增量（2026-09-29，用户授权 BUILD）
 **目标**：按钮录音 → 豆包 ASR → 可编辑转写 → 现有 ChatRun → 简短口语解说 → 豆包 TTS；独立语音设置，保持文字任务正常。
 **完成标准**：feat-voice-cloud-config/providers/settings/input/narration/verify 的验收全部满足；实现测试与真实桌面/云端证据分开记录。
-**默认 Session 阶段**：VERIFY
+**默认 Session 阶段**：BUILD
 **当前交接**：用户负责真实豆包账号/主与伙伴窗口音频测试，步骤见 `docs/testing/2026-09-28-voice-cloud-mvp.md`；测试结果确认后按验收标准更新功能账本。
 **当前版本**：v0.1.0（Runtime Foundation + Note 域退场，见 `docs/releases/v0.1.0.md`）
-**当前有效决策**：docs/design/2026-09-28-voice-cloud-mvp-and-local.md。第二阶段 SenseVoice/Kokoro，本期不做。
-**实现顺序**：配置与凭据 → 豆包协议 → 设置 → 按钮输入 → 短解说 → 实机验收。
+**当前有效决策**：docs/design/2026-09-28-voice-cloud-mvp-and-local.md 与 docs/design/2026-09-29-agent-live-commentary.md。增量为工具轮模型旁白/异步播放，不先新增说话工具。第二阶段 SenseVoice/Kokoro，本期不做。
+**实现顺序**：已交付云端代码基线 → 工具轮 commentary 与来源校验 → 有界播放与字幕 → 当前 DeepSeek/豆包实机验收；新增完成标准见 feat-voice-live-commentary-*。
 **现有代码基线**：Tauri/React、Python sidecar、现有 ChatRun 账本与 get_llm()。
 **本阶段明确不做**：本地模型、唤醒词、自动发送、声音复刻、全双工；不重写 ReAct 或 Keychain。
 **保留约束**：凭据、授权、审计、不可逆外部副作用、监督器和回退边界继续遵守项目不可变安全规则，但不预设新的伙伴内部架构。

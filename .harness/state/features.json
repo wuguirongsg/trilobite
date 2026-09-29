@@ -1222,6 +1222,30 @@
         "feat-voice-cloud-narration"
       ],
       "passes": false
+    },
+    {
+      "id": "feat-voice-live-commentary-events",
+      "priority": "P0",
+      "description": "任务模型的工具轮公开短旁白事件与受保护语音来源",
+      "acceptance": "启用解说时提示任务模型产生短旁白；只从有实际工具的轮次发布 commentary，不采 reasoning/最终全文/被拒绝轮；服务端按 run/seq 校验后直接 TTS，不调用摘要 LLM；相关回归通过",
+      "depends_on": ["feat-voice-cloud-narration"],
+      "passes": false
+    },
+    {
+      "id": "feat-voice-live-commentary-playback",
+      "priority": "P0",
+      "description": "实时旁白字幕与有界异步播放调度",
+      "acceptance": "实时 commentary 触发字幕/语音，无固定开场；一条活动/一条待播、限频/过期、终态清旧队列；停止/静音/录音/切会话/历史恢复无迟到重播；文字 done 不等待音频；UI 回归与构建通过",
+      "depends_on": ["feat-voice-live-commentary-events"],
+      "passes": false
+    },
+    {
+      "id": "feat-voice-live-commentary-verify",
+      "priority": "P0",
+      "description": "当前 DeepSeek 与豆包执行旁白实机验收",
+      "acceptance": "真实多步任务在 done 前听到上下文相关旁白；记录模型公开旁白生效率、播放延迟、主/伙伴打断恢复与真人听感，不朗读 reasoning 或最终全文",
+      "depends_on": ["feat-voice-live-commentary-playback", "feat-voice-cloud-verify"],
+      "passes": false
     }
   ]
 }
