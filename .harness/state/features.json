@@ -1309,7 +1309,7 @@
       "description": "Python 与求解器同步异步 worker 的 UTF-8 通信",
       "acceptance": "内部 worker 启动/父端文本通信固定 UTF-8；原生中文/emoji 代码、结果和错误往返无乱码；cp936 父环境不能改变协议；同步/异步/探测回归通过，无需安装可选求解器",
       "depends_on": [],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-win-file-eol",

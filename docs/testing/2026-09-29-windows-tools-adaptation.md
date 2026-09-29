@@ -25,3 +25,9 @@ python -m pytest tests/test_shell_exec.py tests/test_tools_catalog.py tests/test
 补齐 git 列举/变更子命令、find/fd/rg 外部执行参数、env/time 包装执行、Windows date 设置日期，以及 `/dev/null.evil` / `NUL.txt` 不能冒充丢弃输出等边界。仍是启发式权限策略，不是 OS 沙箱，项目脚本内部副作用仍由既有可信根授权负责。
 
 原生 Windows：`test_shell_policy.py test_trusted_roots.py test_inner_agent.py test_tools_catalog.py` **97 passed**；包括 Agent `_tool_needs_auth` 实际入口。危险命令只做字符串分类，没有执行删除等动作。一次沙箱运行遭 pytest 临时目录 ACL 拒绝，换新目录原生执行获得上述有效结果；这不是产品授权故障。
+
+## W03 · Worker UTF-8（implemented）
+
+同步/异步 worker 统一 `-X utf8` 与独立 `PYTHONIOENCODING=utf-8` 子环境；同步父端显式 UTF-8 编码，异步 JSON 载荷显式 UTF-8 字节。沙箱与求解器探测入口另行固定标准流编码，直接以 cp936 启动也不会改变协议。未改变父 sidecar 的全局 locale。
+
+原生 Windows：`test_async_exec.py test_solver_worker_client.py test_solver_install.py -k "not test_start_z3_job_completes"` **12 passed，1 deselected**。真实同步/异步中文 emoji 代码、输出、错误，cp936 下直接启动 worker、探测诊断、杀任务与硬超时通过。探测测试仅替换探测结果以验证输出编码，不宣称可选求解器可用；本机未装 Z3，求解完成验收明确排除。

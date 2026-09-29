@@ -17,6 +17,9 @@ import sys
 
 
 def main() -> int:
+    sys.stdin.reconfigure(encoding="utf-8")
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8", errors="backslashreplace")
     try:
         raw = sys.stdin.read()
         payload = json.loads(raw)

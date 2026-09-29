@@ -18,6 +18,7 @@ from langchain_core.tools import tool
 from tlb_agent.solver_worker_client import (
     python_worker_command,
     solver_worker_command,
+    worker_environment,
 )
 
 SandboxKind = Literal["z3", "python", "ortools", "openspiel"]
@@ -78,12 +79,13 @@ async def _supervise(job: JobRecord, code: str) -> None:
             stderr=asyncio.subprocess.PIPE,
             cwd=worker.cwd,
             creationflags=creationflags,
+            env=worker_environment(),
         )
         job.proc = proc
         payload = json.dumps(
             {"sandbox": job.sandbox, "code": code},
             ensure_ascii=False,
-        ).encode()
+        ).encode("utf-8")
         try:
             stdout, stderr = await asyncio.wait_for(
                 proc.communicate(input=payload),

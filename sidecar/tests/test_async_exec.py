@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import json
 
+import pytest
+
 from tlb_agent.tools import async_exec as async_mod
 
 
@@ -114,6 +116,27 @@ def test_check_unknown_job():
         raw = await async_mod.check_job.ainvoke({"job_id": "does-not-exist"})
         data = json.loads(raw)
         assert data["ok"] is False
+
+    asyncio.run(scenario())
+    _clean()
+
+
+@pytest.mark.parametrize("code, expected, status", [
+    ("print('中文🙂')", "中文🙂", "completed"),
+    ("int('中文错误🙂')", "中文错误🙂", "failed"),
+])
+def test_async_worker_unicode_roundtrip(monkeypatch, code, expected, status):
+    _clean()
+    monkeypatch.setenv("PYTHONIOENCODING", "cp936")
+    monkeypatch.setenv("PYTHONUTF8", "0")
+
+    async def scenario():
+        start = json.loads(await async_mod.start_python_job.ainvoke({"code": code}))
+        result = await _wait_terminal(start["job_id"], timeout_s=20)
+        assert result["status"] == status
+        text = result["error"] if status == "failed" else result["output"]
+        assert expected in text
+        assert "�" not in text
 
     asyncio.run(scenario())
     _clean()

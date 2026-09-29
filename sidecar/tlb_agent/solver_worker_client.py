@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -26,10 +27,17 @@ def _creation_flags() -> int:
     return 0x0800_0000 if sys.platform == "win32" else 0
 
 
+def worker_environment() -> dict[str, str]:
+    """Internal JSON pipes are UTF-8 regardless of the sidecar's locale."""
+    env = os.environ.copy()
+    env["PYTHONIOENCODING"] = "utf-8"
+    return env
+
+
 def solver_worker_command() -> SolverWorkerCommand:
     root = str(Path(__file__).resolve().parents[1])
     return SolverWorkerCommand(
-        (sys.executable, "-m", "tlb_agent.tools.sandbox_worker"),
+        (sys.executable, "-X", "utf8", "-m", "tlb_agent.tools.sandbox_worker"),
         root,
     )
 
@@ -37,7 +45,7 @@ def solver_worker_command() -> SolverWorkerCommand:
 def python_worker_command() -> SolverWorkerCommand:
     root = str(Path(__file__).resolve().parents[1])
     return SolverWorkerCommand(
-        (sys.executable, "-m", "tlb_agent.tools.sandbox_worker"),
+        (sys.executable, "-X", "utf8", "-m", "tlb_agent.tools.sandbox_worker"),
         root,
     )
 
@@ -68,6 +76,9 @@ def run_solver_code(sandbox: str, code: str, timeout_seconds: float) -> SolverRu
             input=payload,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=worker_environment(),
             timeout=timeout_seconds,
             cwd=command.cwd,
             creationflags=_creation_flags(),
@@ -95,9 +106,12 @@ def get_solver_status() -> tuple[dict[str, bool], dict[str, str]]:
     command = solver_worker_command()
     try:
         completed = subprocess.run(
-            (sys.executable, "-m", "tlb_agent.solver_probe"),
+            (sys.executable, "-X", "utf8", "-m", "tlb_agent.solver_probe"),
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=worker_environment(),
             timeout=30,
             cwd=command.cwd,
             creationflags=_creation_flags(),

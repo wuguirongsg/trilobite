@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import sys
 
 
 def _probe_z3() -> None:
@@ -64,6 +65,8 @@ def probe_solvers() -> tuple[dict[str, bool], dict[str, str]]:
 
 
 def main() -> int:
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8", errors="backslashreplace")
     from tlb_agent.component_runtime import activate_component
 
     activate_component("solvers")
