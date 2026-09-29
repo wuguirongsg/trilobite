@@ -2338,6 +2338,8 @@ async def _run_chat_stream(req: ChatRequest) -> AsyncIterator[str]:
         allowed = set(req.tool_allowlist)
         tools = [t for t in tools if t.name in allowed]
     capability_guidance = _build_capability_guidance(tools)
+    from tlb_agent.core.runtime_context import runtime_context_block
+    system_prompt = system_prompt + "\n\n" + runtime_context_block()
     if capability_guidance:
         system_prompt = system_prompt + "\n\n" + capability_guidance
     if not is_project_bound:

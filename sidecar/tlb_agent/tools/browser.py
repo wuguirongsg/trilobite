@@ -14,13 +14,8 @@ def _run_playwright(actions: list[dict], url: str, wait_for_selector: str = "") 
 
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True)
-        ctx = browser.new_context(
-            user_agent=(
-                "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
-                "AppleWebKit/537.36 (KHTML, like Gecko) "
-                "Chrome/124.0.0.0 Safari/537.36"
-            )
-        )
+        # Chromium's native UA reflects the actual OS and bundled version.
+        ctx = browser.new_context()
         page = ctx.new_page()
         results: list[str] = []
         try:
