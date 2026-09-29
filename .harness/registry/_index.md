@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-29 12:53] FIX 合并保留开发端口 31420 后语音校验仍硬编码 1420，导致 get_voice_context 拒绝并误报服务未启动；改为读取 Tauri 配置的本地开发同源，保留生产/源码/窗口边界，增加准确提示；Rust 2/前端相关 22、TypeScript/UI/debug app 构建通过，提交 c7d73aa；需完整重启宿主，真实声音由用户复测，功能状态未改。
+
 [2026-09-29 12:42] VERIFY 只读核对语音模型范围：独立表达经 get_llm 跟随 run 配置快照，无 DeepSeek 专属开关，发声统一豆包；过程依赖合格公开进展和及时有效口语稿，其他模型实机覆盖尚未验证；未改运行时代码或功能状态。
 
 [2026-09-29 12:27] FIX 修复拉取后 ui/node_modules 缺失引发的 vite command not found：根目录执行 pnpm install --frozen-lockfile 恢复 452 个 workspace 依赖；原 no-watch 启动命令验证 Vite 5.4.21 监听 31420、Rust dev 构建与 Tauri 程序启动成功，随后停止验证进程释放端口；未修改源码、锁文件或功能状态。

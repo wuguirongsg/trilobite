@@ -144,6 +144,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 已知约束与坑
 
+- [2026-09-29] 合并后 Tauri/Vite 开发端口为 31420，但语音入口来源校验硬编码 1420，导致 get_voice_context 被拒绝、设置页只显示泛化的“桌面服务未启动”。已改为 debug 模式匹配 Tauri 有效配置 devUrl 的本地同源；其他端口/外部来源继续拒绝，生产/源码 nonce 和窗口边界保留。Rust 来源校验变更需完整重启桌面进程，不能只刷新 UI。 — 源码/运行进程核对及两项 Rust 回归、前端相关 22 项与 UI 构建通过。
+
 - [2026-09-15] Windows 当前 TCP excluded port range 包含 `1385–1484`，固定 Vite 开发端口 `1420` 在其中，绑定 `127.0.0.1` 和 `::1` 都会报 `EACCES`。 — 开发端口必须避开当前保留范围；项目统一使用 `31420`，并已验证可监听；修改时同步 `ui/package.json`、`ui/vite.config.ts` 和 `src-tauri/tauri.conf.json`。
 - [2026-09-15] `ui/node_modules` 不能作为 Git symlink 跟踪；Windows 在 `core.symlinks=false` 时会把 symlink 目标检出为普通文本文件，导致 pnpm 创建 workspace 链接时报 `EEXIST`，且 `.gitignore` 不会忽略已跟踪条目。 — 已从 Git 索引删除旧 macOS 路径 `/Users/wuguirong/sourceCode/inknode/ui/node_modules` 的条目；未来不要重新跟踪生成目录。
 
