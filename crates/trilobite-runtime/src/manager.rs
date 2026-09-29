@@ -253,8 +253,43 @@ fn host_process_alive(pid: u32) -> bool {
     }
 }
 
-// 非 Unix 平台暂不做跨进程残留回收：子进程由 Job Object 与句柄销毁保证清理。
-#[cfg(not(unix))]
+#[cfg(windows)]
+mod win32 {
+    pub type Handle = *mut core::ffi::c_void;
+    pub const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+    pub const STILL_ACTIVE: u32 = 259;
+    pub const ERROR_ACCESS_DENIED: u32 = 5;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        pub fn OpenProcess(dw_desired_access: u32, b_inherit_handle: i32, dw_process_id: u32) -> Handle;
+        pub fn GetExitCodeProcess(h_process: Handle, lp_exit_code: *mut u32) -> i32;
+        pub fn CloseHandle(h_object: Handle) -> i32;
+        pub fn GetLastError() -> u32;
+    }
+}
+
+// Windows 不做跨进程残留子进程回收（由 Job Object 与句柄销毁保证），但必须真实
+// 判断宿主是否存活，否则崩溃残留的 receipt 会永久阻塞同一数据根的下次启动。
+#[cfg(windows)]
+fn host_process_alive(pid: u32) -> bool {
+    if pid == 0 {
+        return false;
+    }
+    unsafe {
+        let handle = win32::OpenProcess(win32::PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if handle.is_null() {
+            // 打不开通常意味着进程已不存在；仅当权限不足时才判定仍存活。
+            return win32::GetLastError() == win32::ERROR_ACCESS_DENIED;
+        }
+        let mut exit_code: u32 = 0;
+        let ok = win32::GetExitCodeProcess(handle, &mut exit_code);
+        win32::CloseHandle(handle);
+        ok != 0 && exit_code == win32::STILL_ACTIVE
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
 fn host_process_alive(pid: u32) -> bool {
     let _ = pid;
     true
