@@ -19,7 +19,7 @@ from typing import Annotated
 
 from langchain_core.tools import tool
 from pydantic import Field
-from tlb_agent.core.path_boundary import path_within, resolve_in_root
+from tlb_agent.core.path_boundary import resolve_in_root
 from tlb_agent.tools.text_encoding import decode_text
 from tlb_agent.tools.download_runtime import executable, run_download, split_args
 
