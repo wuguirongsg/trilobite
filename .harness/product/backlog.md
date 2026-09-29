@@ -32,6 +32,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-09-29] [用户·VERIFY] **自我改进误杀自身宿主**：用户以 no-watch 命令启动，账本确认 16:34:14/17:23:42 两次均停在 `taskkill /F /IM cargo.exe /T` 工具调用，意图清构建锁却把 cargo run 下的宿主一起杀掉；Tauri 随后清理 Vite，独立 Stop-Process 实测复现 `Exit status 4294967295`。需保护宿主/侧车/启动祖先，构建清理只作用于工具自身创建且验证归属的 PID；私有 Job 清理不能阻止命令主动杀其他进程。防护 planned，未改运行代码/features。见 `docs/testing/2026-09-29-dev-process-exit.md`。
+
 - [2026-09-29] [用户·VERIFY → FIX] 截图反馈 shell_exec 固定 30 秒导致 Cargo/前端构建超时，`start /B` 仍被终止且 UI 误显示已完成。已修复为默认 120 秒、可配置 1–600 秒，超时保留日志并在普通/授权聊天分支发送失败状态；原生回归 217/前端 15 通过，需重启 sidecar 后实机使用，功能状态未改。证据见 `docs/testing/2026-09-29-shell-timeout-fix.md`。
 
 - [2026-09-29] [用户·持续旁路语音/DESIGN] 希望语音侧拥有独立 LLM 对话上下文，定期观察主 Agent 后自行生成口语。建议在当前单句独立表达基础上增加每 run 有界解说状态，事件更新+定时判断，有新重要事实才调用；只读公开进展/动作状态，区分生成与实际播放，不回流主任务，不无变化重复解说。可改善连贯性属于推断，声音需单测；Proposed / planned，未改运行代码/Sprint/features，见 `docs/design/2026-09-29-stateful-voice-narrator.md`。

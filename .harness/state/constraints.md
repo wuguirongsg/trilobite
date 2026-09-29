@@ -1,5 +1,7 @@
 # 工作中新增约束
 
+- [2026-09-29] Windows 开发自我改进不得用全局 `taskkill /F /IM cargo.exe /T` 清构建锁：cargo run 的后代包含当前宿主，该命令会杀死自身智能体。两次运行均停在此调用；Tauri 清理 Vite 时 pnpm 可报 4294967295。私有 Job 限定回收对象，不能阻止命令主动杀祖先/其他进程；运行时防护待实现。— 见 `docs/testing/2026-09-29-dev-process-exit.md`。
+
 - [2026-09-29] 审计后的四项 Windows P0 已实施：按命令 Job/启动门、逐段授权、worker UTF-8、CRLF/BOM 编辑，原生组合回归 303 passed、1 deselected。外部 shell 任意编码不能保证自动识别；UTF-8/常见 UTF-16/Windows ANSI 为当前支持范围。真实 Tauri/macOS/设备/分发仍待验；下面两条为改造前审计历史，不应再视为未修复 P0。— 见 `docs/testing/2026-09-29-windows-tools-adaptation.md`。
 
 - [2026-09-29] Codex Windows 沙箱可能在 pytest 创建临时目录后触发 ACL 拒绝，asyncio 子进程也可能 WinError 5；相关原生隔离测试可通过。不能把这些宿主沙箱限制当作产品缺陷。运行本仓 native pytest 使用新的 workspace 临时目录且禁用 cache/bytecode；不删除或重用未验证目录。— 本次回归证据。
