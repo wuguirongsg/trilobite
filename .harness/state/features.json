@@ -1325,7 +1325,7 @@
       "description": "统一 Windows 路径成员与可信根边界",
       "acceptance": "现代/旧文件工具共用组件边界判断；大小写、不同盘、UNC、junction 与逃逸拒绝有测试；路径不依赖当前 cwd，可信根授权不放宽",
       "depends_on": [],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-win-text-search",

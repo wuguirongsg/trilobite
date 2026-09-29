@@ -14,6 +14,7 @@ from tlb_agent.core import host_client
 from tlb_agent.core.path_boundary import path_within, resolve_in_root
 from tlb_agent.tools import file_diff_channel
 from tlb_agent.tools.file_diff import build_cover_summary, build_diff
+from tlb_agent.tools.text_encoding import decode_text
 from tlb_agent.tools.notes import (
     DEFAULT_READ_LIMIT,
     MAX_READ_LIMIT,
@@ -29,7 +30,7 @@ TEXT_EXTS = {
     "go", "java", "kt", "swift", "c", "h", "cpp", "hpp", "cs", "rb", "php",
     "sh", "bash", "zsh", "fish", "sql", "graphql", "vue", "svelte", "astro",
     "ini", "cfg", "conf", "env", "gitignore", "dockerignore", "editorconfig",
-    "lock", "csv", "log", "r", "lua", "zig", "dart",
+    "lock", "csv", "log", "r", "lua", "zig", "dart", "ps1", "bat", "cmd", "psm1", "psd1",
 }
 
 
@@ -210,8 +211,8 @@ _PRUNE_DIRS = frozenset({
 def _gitignore_spec(vault: Path):
     try:
         import pathspec
-    except ImportError:
-        return None
+    except ImportError as exc:
+        raise ValueError("搜索不可用：缺少 pathspec 依赖，请按 sidecar 锁文件恢复依赖后重试；不跳过 .gitignore。") from exc
     gitignore = vault / ".gitignore"
     if not gitignore.is_file():
         return None
@@ -276,8 +277,12 @@ def read_file(
     outline_only: bool = False,
     unit: str = "line",
     char_offset: int = 0,
+    encoding: str = "auto",
 ) -> str:
-    """读取 Vault 内 UTF-8 文本。默认按行分页（offset=起始行(1基), limit=行数）。
+    """读取工作区或可信根文本。默认按行分页（offset=起始行(1基), limit=行数）。
+
+    encoding: auto 只识别 UTF-8/UTF-8 BOM/UTF-16 BOM；GBK/GB18030 或无 BOM UTF-16
+      须显式指定 gbk/gb18030/utf-16-le/utf-16-be。不猜测坏字节；编辑仍只支持 UTF-8。
 
     unit="line"（默认）：offset 为 1 基行号（0 或 1 均表示文件头），limit 为行数。
       返回 meta 含 lines="起-止/总行数"、next_line；内容超字符预算时会截断并标 truncated_by_chars。
@@ -300,14 +305,7 @@ def read_file(
             return "too large：请改用 read_pdf / read_word 等文档工具或缩小范围"
         raw = target.read_bytes()
         digest = _sha256(raw)
-        try:
-            text = raw.decode("utf-8-sig")
-        except UnicodeDecodeError:
-            if target.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}:
-                return "not utf-8：检测到图片文件，请改用 read_image 视觉工具进行识别"
-            return "not utf-8：请改用 read_pdf / read_word 等文档工具"
-        if "\x00" in text:
-            return "not utf-8 text：检测到 NUL/其他编码或二进制内容。"
+        text, used_encoding = decode_text(raw, encoding)
         if outline_only:
             if _is_text_name(target.name) and target.suffix.lower() in {".md", ".markdown"}:
                 outline_result = format_read_result(
@@ -322,14 +320,14 @@ def read_file(
                     },
                     outline=build_outline(text),
                 )
-                return f"{outline_result}\ncontent_hash=sha256:{digest}"
+                return f"{outline_result}\ncontent_hash=sha256:{digest}\ntext_encoding={used_encoding}"
             return "无大纲"
         if unit == "char" and limit > MAX_READ_LIMIT:
             return f"limit exceeds max {MAX_READ_LIMIT}"
         body = format_read_result(
             slice_text(text, offset, limit, unit=unit, char_offset=char_offset)
         )
-        return f"{body}\ncontent_hash=sha256:{digest}"
+        return f"{body}\ncontent_hash=sha256:{digest}\ntext_encoding={used_encoding}"
     except ValueError as e:
         return str(e)
     except Exception as e:
@@ -344,6 +342,7 @@ def search_files(
     regex: bool = False,
     glob: str = "",
     limit: int = 50,
+    encoding: str = "auto",
 ) -> str:
     """在 Vault 文本文件中搜索（遵守 .gitignore），返回 `路径:行号: 文本`。
 
@@ -352,6 +351,7 @@ def search_files(
     regex: 按正则解释 query（默认按字面量）
     glob: 文件名/相对路径 glob 过滤，如 "*.py"
     limit: 最多返回条数（默认 50，上限 200）
+    encoding: 默认 auto 识别 UTF-8/UTF-16 BOM，GBK 等须显式指定；无法解码会报告跳过文件。
     """
     try:
         import fnmatch
@@ -367,20 +367,24 @@ def search_files(
         except _re.error as exc:
             return f"正则无效: {exc}"
 
-        spec = _gitignore_spec(vault)
+        ignore_root = vault if path_within(base, vault) else base
+        spec = _gitignore_spec(ignore_root)
         limit = max(1, min(limit, 200))
         max_scan = 20000
         results: list[str] = []
         scanned = 0
-        base_is_vault = str(base.resolve()) == str(vault)
+        skipped: list[str] = []
+        base_is_vault = base.resolve() == vault
         for dirpath, dirnames, filenames in os.walk(base):
             rel_dir = os.path.relpath(dirpath, base)
+            ignore_dir = os.path.relpath(dirpath, ignore_root)
             dirnames[:] = sorted(
                 d for d in dirnames
-                if d not in _PRUNE_DIRS and not _ignored(spec, rel_dir, d)
+                if d not in _PRUNE_DIRS and not _ignored(spec, ignore_dir, d)
+                and path_within(Path(dirpath) / d, base)
             )
             for name in sorted(filenames):
-                if _ignored(spec, rel_dir, name) or not _is_text_name(name):
+                if _ignored(spec, ignore_dir, name) or not _is_text_name(name):
                     continue
                 if base_is_vault:
                     rel_posix = (name if rel_dir == "." else f"{rel_dir.replace(os.sep, '/')}/{name}")
@@ -390,9 +394,13 @@ def search_files(
                     continue
                 path = Path(dirpath) / name
                 try:
-                    if not path.is_file() or path.stat().st_size > MAX_TEXT_BYTES:
+                    if not path_within(path, base) or not path.is_file() or path.stat().st_size > MAX_TEXT_BYTES:
                         continue
-                    lines = path.read_text(encoding="utf-8").splitlines()
+                    lines = decode_text(path.read_bytes(), encoding)[0].splitlines()
+                except ValueError as exc:
+                    if len(skipped) < 5:
+                        skipped.append(f"{rel_posix}: {exc}")
+                    continue
                 except Exception:
                     continue
                 scanned += 1
@@ -405,12 +413,13 @@ def search_files(
                     break
             if len(results) >= limit or scanned >= max_scan:
                 break
+        diagnostics = "\n编码跳过（最多列出 5 项）：\n" + "\n".join(skipped) if skipped else ""
         if not results:
-            return f"没有找到匹配「{query}」的内容。"
+            return f"没有找到匹配「{query}」的内容。{diagnostics}"
         header = f"搜索「{query}」，返回 {len(results)} 条"
         if len(results) >= limit:
             header += "（已达上限，可能被截断）"
-        return header + "：\n" + "\n".join(results)
+        return header + "：\n" + "\n".join(results) + diagnostics
     except ValueError as e:
         return str(e)
     except Exception as e:

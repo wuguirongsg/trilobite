@@ -20,6 +20,7 @@ from typing import Annotated
 from langchain_core.tools import tool
 from pydantic import Field
 from tlb_agent.core.path_boundary import path_within, resolve_in_root
+from tlb_agent.tools.text_encoding import decode_text
 
 from tlb_agent.tools.shell_runtime import DEFAULT_SHELL_TIMEOUT, MAX_SHELL_TIMEOUT, run_shell
 
@@ -146,10 +147,11 @@ def python_repl(code: str, purpose: str = "") -> str:
 # ── filesystem tools ─────────────────────────────────────────────────────────
 
 @tool
-def filesystem_read(path: str) -> str:
+def filesystem_read(path: str, encoding: str = "auto") -> str:
     """读取 vault 目录内的文件内容（不允许路径穿越到 vault 之外）。
 
     path: 相对于 vault 根目录的路径
+    encoding: auto 支持 UTF-8 与 UTF-16 BOM；GBK/无 BOM UTF-16 必须显式指定。
     """
     try:
         target = _safe_path(path)
@@ -157,7 +159,9 @@ def filesystem_read(path: str) -> str:
             return f"文件不存在: {path}"
         if not target.is_file():
             return f"不是文件: {path}"
-        content = target.read_text(encoding="utf-8", errors="replace")
+        if target.stat().st_size > 2 * 1024 * 1024:
+            return "too large：请缩小文件范围"
+        content = decode_text(target.read_bytes(), encoding)[0]
         if len(content) > 50_000:
             content = content[:50_000] + "\n...[内容已截断，超过 50000 字符]"
         return content
