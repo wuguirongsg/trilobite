@@ -17,6 +17,7 @@ import pytest
 
 from tlb_agent.tools import advanced
 from tlb_agent.tools.shell_runtime import run_shell
+from tlb_agent.memory.tool_execution import classify_tool_result
 
 
 def _vault(tmp_path, monkeypatch):
@@ -130,6 +131,7 @@ def test_timeout_terminates_descendants(tmp_path):
     command, marker = _tree_command(tmp_path)
     out = asyncio.run(run_shell(command, str(tmp_path), 3, 1000))
     assert "超时" in out and "进程树" in out
+    assert classify_tool_result("shell_exec", out) == "error"
     _assert_tree_stopped(marker)
 
 
@@ -155,6 +157,7 @@ def test_shell_output_encoding_and_exit_code(tmp_path, encoding):
     out = asyncio.run(run_shell(_python_command(script), str(work_dir), 10, 1000))
     assert text in out
     assert "exit_code=7" in out
+    assert classify_tool_result("shell_exec", out) == "error"
     assert "shell=" in out
     assert "�" not in out
 
@@ -244,3 +247,89 @@ def test_job_assignment_failure_never_executes_command(tmp_path, monkeypatch):
     with pytest.raises(OSError, match="assignment failure"):
         asyncio.run(run_shell(_python_command(script), str(tmp_path), 10, 100))
     assert not marker.exists()
+
+
+@pytest.mark.parametrize("tool_name", ["shell_exec", "shell_exec_global"])
+def test_shell_timeout_schema_and_custom_budget(tmp_path, monkeypatch, tool_name):
+    _vault(tmp_path, monkeypatch)
+    tool = getattr(advanced, tool_name)
+    schema = tool.args_schema.model_json_schema()["properties"]["timeout_seconds"]
+    assert schema["default"] == 120
+    assert schema["minimum"] == 1 and schema["maximum"] == 600
+    seen = []
+
+    async def fake_run(command, cwd, timeout, limit):
+        seen.append(timeout)
+        return "shell=test exit_code=0"
+
+    monkeypatch.setattr(advanced, "run_shell", fake_run)
+    asyncio.run(tool.ainvoke({"command": "echo test"}))
+    asyncio.run(tool.ainvoke({"command": "echo test", "timeout_seconds": 600}))
+    assert seen == [120, 600]
+
+
+@pytest.mark.parametrize("tool_name", ["shell_exec", "shell_exec_global"])
+@pytest.mark.parametrize("timeout", [0, -1, 601, 1.5])
+def test_invalid_timeout_does_not_launch_command(tmp_path, monkeypatch, tool_name, timeout):
+    from pydantic import ValidationError
+
+    _vault(tmp_path, monkeypatch)
+
+    async def must_not_run(*args):
+        raise AssertionError("invalid timeout must be rejected before launching")
+
+    monkeypatch.setattr(advanced, "run_shell", must_not_run)
+    with pytest.raises(ValidationError):
+        asyncio.run(getattr(advanced, tool_name).ainvoke({"command": "echo test", "timeout_seconds": timeout}))
+
+
+def test_timeout_preserves_bounded_output_and_actionable_error(tmp_path):
+    script = tmp_path / "building.py"
+    script.write_text(
+        "import sys, time\nprint('compiling-started', flush=True)\n"
+        "print('build-warning', file=sys.stderr, flush=True)\ntime.sleep(30)\n",
+        encoding="utf-8",
+    )
+    out = asyncio.run(run_shell(_python_command(script), str(tmp_path), 1, 1000))
+    assert out.startswith("执行错误:")
+    assert "timed_out=true" in out and "timeout_seconds=1" in out
+    assert "compiling-started" in out and "build-warning" in out
+    assert "start /B" in out and "最高 600s" in out
+
+
+@pytest.mark.parametrize("tool_name", ["shell_exec", "shell_exec_global"])
+def test_actual_shell_tool_respects_short_timeout_and_longer_budget(tmp_path, monkeypatch, tool_name):
+    _vault(tmp_path, monkeypatch)
+    script = tmp_path / "check.py"
+    script.write_text("import time\nprint('checking', flush=True)\ntime.sleep(2)\nprint('check-passed')\n", encoding="utf-8")
+    args = {"command": _python_command(script), "timeout_seconds": 1}
+    if tool_name == "shell_exec_global":
+        args["cwd"] = str(tmp_path)
+    tool = getattr(advanced, tool_name)
+    out = asyncio.run(tool.ainvoke(args))
+    assert classify_tool_result(tool_name, out) == "error"
+    assert "timed_out=true" in out
+    args["timeout_seconds"] = 5
+    out = asyncio.run(tool.ainvoke(args))
+    assert classify_tool_result(tool_name, out) == "success"
+    assert "check-passed" in out and "timeout_seconds=5" in out
+
+
+def test_foreground_check_can_run_past_legacy_thirty_second_cap(tmp_path, monkeypatch):
+    _vault(tmp_path, monkeypatch)
+    script = tmp_path / "long-check.py"
+    script.write_text("import time\nprint('checking', flush=True)\ntime.sleep(31)\nprint('check-passed')\n", encoding="utf-8")
+    started = time.monotonic()
+    out = asyncio.run(advanced.shell_exec.ainvoke({"command": _python_command(script), "timeout_seconds": 45}))
+    assert time.monotonic() - started > 30
+    assert classify_tool_result("shell_exec", out) == "success"
+    assert "check-passed" in out and "exit_code=0" in out
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows screenshot regression")
+def test_start_b_is_supervised_and_preserves_launch_output(tmp_path):
+    command, marker = _tree_command(tmp_path)
+    out = asyncio.run(run_shell(f'start /B cmd /c "{command}" && echo build-started', str(tmp_path), 3, 1000))
+    assert "timed_out=true" in out
+    assert "build-started" in out
+    _assert_tree_stopped(marker)

@@ -9,6 +9,7 @@ internal work without leaking full tool inputs or outputs.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import asdict, dataclass, field
 from typing import Any, Literal
 
@@ -51,6 +52,18 @@ _ERROR_PREFIXES = (
 def classify_tool_result(name: str, output: Any) -> ToolExecutionStatus:
     """Classify the explicit result contract without guessing task quality."""
     text = str(output or "").strip()
+    if name in {"shell_exec", "shell_exec_global"}:
+        header = text.partition("\n")[0]
+        if header.startswith("执行错误:"):
+            return "error"
+        if header.startswith("shell="):
+            # Shell output can contain arbitrary error/denial words; only the
+            # executor's metadata, not a command's log text, determines status.
+            code = re.search(r"\bexit_code=(-?\d+)(?:\s|$)", header)
+            if code is not None:
+                return "success" if int(code.group(1)) == 0 else "error"
+            if text.partition("\n")[2].startswith("命令执行超时"):
+                return "error"  # previous shell timeout result contract
     if any(marker in text for marker in _DENIED_MARKERS):
         return "denied"
     if text.startswith(_ERROR_PREFIXES):

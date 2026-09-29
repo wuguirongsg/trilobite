@@ -12,6 +12,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+DEFAULT_SHELL_TIMEOUT = 120
+MAX_SHELL_TIMEOUT = 600
+
 
 def _decode_output(raw: bytes) -> tuple[str, str]:
     if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
@@ -73,6 +76,8 @@ async def run_shell(command: str, cwd: str, timeout: float, output_limit: int) -
     proc = None
     job = None
     reader = None
+    tree_stopped = False
+    timed_out = False
     try:
         if sys.platform == "win32":
             from tlb_agent.tools.windows_job import WindowsJob
@@ -104,20 +109,47 @@ async def run_shell(command: str, cwd: str, timeout: float, output_limit: int) -
                 await proc.wait()
                 raw, total = await asyncio.shield(reader)
         except asyncio.TimeoutError:
-            return f"shell={shell}\n命令执行超时（{timeout:g}s，已终止整个进程树）"
+            timed_out = True
+            await _stop_process_tree(proc, job)
+            tree_stopped = True
+            raw, total = await asyncio.wait_for(asyncio.shield(reader), timeout=5.0)
         output, encoding = _decode_output(raw)
         truncated = len(output) > output_limit or total > len(raw)
         output = output[:output_limit].strip() or "(无输出)"
         if truncated:
             output += f"\n…[输出已截断，原始输出共 {total} 字节]"
-        return f"shell={shell} exit_code={proc.returncode} encoding={encoding}\n{output}"
+        header = (
+            f"shell={shell} exit_code={proc.returncode} "
+            f"timeout_seconds={timeout:g} encoding={encoding}"
+        )
+        if timed_out:
+            return (
+                f"执行错误: {header} timed_out=true\n"
+                f"命令执行超时（{timeout:g}s，已终止整个进程树）。\n"
+                f"长耗时构建/测试请直接执行并设置 timeout_seconds（最高 {MAX_SHELL_TIMEOUT}s）；"
+                "本工具不保留后台进程，不能用 start /B、nohup 等绕过超时。\n"
+                f"[超时前输出]\n{output}"
+            )
+        if proc.returncode != 0:
+            return f"执行错误: {header}\n{output}"
+        return f"{header}\n{output}"
     finally:
         if proc is not None:
-            await _stop_process_tree(proc, job)
+            if not tree_stopped:
+                await _stop_process_tree(proc, job)
+            if proc.stdin is not None:
+                with contextlib.suppress(BrokenPipeError, ConnectionResetError):
+                    await asyncio.wait_for(proc.stdin.wait_closed(), timeout=5.0)
         elif job is not None:
             job.close()
         if reader is not None:
-            if not reader.done():
-                reader.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await reader
+            try:
+                # Drain EOF before returning, including when the leader exited
+                # before its background children. Otherwise Proactor pipe
+                # transports can survive until after the event loop closes.
+                await asyncio.wait_for(asyncio.shield(reader), timeout=5.0)
+            finally:
+                if not reader.done():
+                    reader.cancel()
+                    with contextlib.suppress(asyncio.CancelledError):
+                        await reader

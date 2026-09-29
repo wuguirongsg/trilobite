@@ -2504,10 +2504,11 @@ async def _run_chat_stream(req: ChatRequest) -> AsyncIterator[str]:
         try:
             output = await fn.ainvoke(tc["args"])
             output_str = str(output)
-            tool_execution_ledger.record_result(
+            record = tool_execution_ledger.record_result(
                 tc["name"], source="parent", output=output_str
             )
-            return tc, output_str, True, file_diff_channel.collect()
+            ok = record.status == "success" if tc["name"] in {"shell_exec", "shell_exec_global"} else True
+            return tc, output_str, ok, file_diff_channel.collect()
         except Exception as e:
             output = f"工具执行错误: {e}"
             tool_execution_ledger.record_error(
@@ -2834,9 +2835,11 @@ async def _run_chat_stream(req: ChatRequest) -> AsyncIterator[str]:
                     output = f"工具执行错误: {exc}"
                     ok = False
                 if execution_error is None:
-                    tool_execution_ledger.record_result(
+                    record = tool_execution_ledger.record_result(
                         tc["name"], source="parent", output=output
                     )
+                    if tc["name"] in {"shell_exec", "shell_exec_global"}:
+                        ok = ok and record.status == "success"
                 else:
                     tool_execution_ledger.record_error(
                         tc["name"], source="parent", error=execution_error
