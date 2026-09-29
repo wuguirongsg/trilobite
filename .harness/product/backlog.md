@@ -32,6 +32,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-09-29] [VERIFY·用户反馈] **文字和声音仍机械**：11:14 实际 DeepSeek 任务三条 commentary 均没有语气标签，全部降级自然；已确认 11:08 的新 sidecar 使用本仓源码。已修正为说旁白时必选白名单语气、直接对用户交流的正反例、系统上下文末尾注入及更明确的合成演绎指令；新增同正文五种语气试听，后端 151/前端 245、UI/桌面构建通过。真实模型遵循与听感继续 experimental，按 `docs/testing/2026-09-29-expressive-agent-commentary.md` 分开测试。
+
 - [2026-09-29] [用户确认·旁白口语/语气 BUILD] **自然口语与适度情绪**：已实施文本提示口语化、五种可选白名单语气元数据→动态豆包 2.0 指令，替换固定“平静”；情绪跟随真实发现，字幕/语音正文剥离标签，不新增说话工具或逐句改写 LLM。后端 141/前端相关 64 项回归通过（experimental），真实声音效果待用户按 `docs/testing/2026-09-29-expressive-agent-commentary.md` 试听；截图不能代替音频 A/B 或完整云端验收。详见 `docs/design/2026-09-29-expressive-agent-commentary.md`。
 
 - [2026-09-29] [用户确认·执行旁白 BUILD] **执行循环中的自然模型旁白**：已授权并实施 agent_narration 公共 content → 工具轮 commentary → 异步有界 TTS/字幕，移除固定开场，保留终态短解说；不播原始 reasoning 或最终全文。代码与自动验证完成（experimental），真实 DeepSeek/豆包生效率与延迟待用户按 `docs/testing/2026-09-29-agent-live-commentary.md` 验收。report_progress 仍为 content 不稳定模型的 planned 兼容候选，只在实测后评估，不等待播放。详见 `docs/design/2026-09-29-agent-live-commentary.md`；基础云端验收也待用户结果。
@@ -137,6 +139,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 - [2026-09-07] [用户确认] 智能体自操作采用交错迭代：Goal Agenda 后插入类型化动作协议与 L0 应用内控制；主动消息 Outbox、设置变更提案在 Scheduler 与 Outcome 具备后再进入当前开发队列。详见 `docs/design/2026-09-07-agent-self-operation-control-plane-design.md`。
 
 ## 已知约束与坑
+
+- [2026-09-29] 可选语气标签未被真实模型遵循，三条旁白全部自然回退；参数测试不能证明模型会选语气，也不能证明当前音色会响应。加强提示与独立试听后仍需真实新任务/音频证据，不按技术关键词强行推断情绪。 — 只读运行账本 `0aa4ad64-d86d-4ea3-9f24-b9bbf293cb04` 和进程启动/目录核对，详见口语旁白设计。
 
 - [2026-09-29] 改造前豆包 TTS 对所有旁白发送固定“自然、平静”指令；本次已按旁白事件动态映射五种语气。2.0 指令仍需要匹配支持的音色，不能直接套其他版本 emotion/emotion_scale 参数。动态语气与文字口语化需分别验证，截图只能证明字幕，不证明真实合成听感。 — providers.py 请求体与官方文档核对，参数回归通过，尚未真实音频 A/B。
 

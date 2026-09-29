@@ -2,7 +2,7 @@
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
   "_project": "Trilobite",
   "_sprint": "豆包云端语音 MVP",
-  "_updated": "2026-09-28",
+  "_updated": "2026-09-29",
   "features": [
     {
       "id": "feat-workspace-fs",
@@ -1269,7 +1269,7 @@
       "description": "语音设置同文本五种语气试听，定位模型选语气与音色演绎差异",
       "acceptance": "设置页临时语气选择只影响手动试听，同一正文传不同白名单 tone；TTS API 默认兼容、拒绝非法值且保留鉴权/取消；运行旁白仍以服务端事件为准；UI/接口回归、TypeScript 和生产构建通过",
       "depends_on": ["feat-voice-expressive-commentary"],
-      "passes": false
+      "passes": true
     }
   ]
 }
