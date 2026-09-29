@@ -21,6 +21,7 @@ from langchain_core.tools import tool
 from pydantic import Field
 from tlb_agent.core.path_boundary import path_within, resolve_in_root
 from tlb_agent.tools.text_encoding import decode_text
+from tlb_agent.tools.download_runtime import executable, run_download, split_args
 
 from tlb_agent.tools.shell_runtime import DEFAULT_SHELL_TIMEOUT, MAX_SHELL_TIMEOUT, run_shell
 
@@ -267,33 +268,21 @@ def curl_fetch(url: str, extra_args: str = "", purpose: str = "") -> str:
 
     url:        目标 URL
     extra_args: 额外的 curl 参数（如 "-H 'Authorization: Bearer xxx'" 或 "-X POST -d '{...}'"）
+      单/双引号用于包裹参数；Windows 路径反斜杠原样保留，JSON 建议用单引号包裹。
     purpose:    一句话说明本次请求的目的（仅用于前端卡片展示，不影响执行）
 
     适合需要自定义请求头、POST 数据、下载文件等场景。调用前需用户授权。
     """
-    import shlex
     import tempfile
-    cmd_parts = ["curl", "-sL", "--max-time", "30", url]
-    if extra_args:
-        cmd_parts.extend(shlex.split(extra_args))
     try:
-        result = subprocess.run(
-            cmd_parts,
-            capture_output=True,
-            text=True,
-            timeout=35,
-            cwd=tempfile.gettempdir(),
-        )
-        output = result.stdout or ""
-        if result.returncode != 0 and result.stderr:
-            output += f"\n[curl error]: {result.stderr.strip()}"
-        if len(output) > 50_000:
-            output = output[:50_000] + "\n...[已截断]"
-        return output or "(无输出)"
+        cmd_parts = [executable("curl"), "-sL", "--max-time", "30", *split_args(extra_args), "--url", url]
+        code, output, encoding = run_download(cmd_parts, tempfile.gettempdir(), 35)
+        prefix = "执行错误: " if code else ""
+        return f"{prefix}curl exit_code={code} encoding={encoding}\n{output}"
     except subprocess.TimeoutExpired:
-        return "curl 超时（30s）"
+        return "执行错误: curl 超时（35s 进程预算，默认网络预算 30s）"
     except Exception as e:
-        return f"curl 执行错误: {e}"
+        return f"执行错误: curl {e}"
 
 
 # ── wget_download ────────────────────────────────────────────────────────────
@@ -305,36 +294,27 @@ def wget_download(url: str, dest: str = "", extra_args: str = "", purpose: str =
     url:        下载 URL
     dest:       目标文件名（相对于 vault 根目录；为空则 wget 自动命名）
     extra_args: 额外 wget 参数（如 "--no-check-certificate"）
+      单/双引号用于包裹参数，Windows 路径反斜杠原样保留；缺少 wget 明确 unavailable。
     purpose:    一句话说明本次下载的目的（仅用于前端卡片展示，不影响执行）
 
     下载完成后文件保存在 vault 内，可用 read_text/read_pdf 等工具读取。调用前需用户授权。
     """
-    import shlex
     try:
         vault = _vault_path()
-        cmd_parts = ["wget", "-q", "--timeout=30", url]
+        cmd_parts = [executable("wget"), "-q", "--timeout=30", *split_args(extra_args)]
         if dest:
-            target = (vault / dest).resolve()
-            if not path_within(target, vault):
-                return f"目标路径不在 vault 范围内: {dest}"
+            target = resolve_in_root(dest, vault)
             target.parent.mkdir(parents=True, exist_ok=True)
             cmd_parts.extend(["-O", str(target)])
-        if extra_args:
-            cmd_parts.extend(shlex.split(extra_args))
-        result = subprocess.run(
-            cmd_parts,
-            capture_output=True,
-            text=True,
-            timeout=60,
-            cwd=str(vault),
-        )
-        if result.returncode == 0:
+        cmd_parts.extend(["--", url])
+        code, output, encoding = run_download(cmd_parts, str(vault), 60)
+        if code == 0:
             saved = f" → {dest}" if dest else ""
-            return f"下载成功{saved}"
-        return f"下载失败: {result.stderr.strip() or '未知错误'}"
+            return f"下载成功{saved} exit_code=0 encoding={encoding}"
+        return f"执行错误: wget exit_code={code} encoding={encoding}\n{output}"
     except subprocess.TimeoutExpired:
-        return "wget 超时（60s）"
+        return "执行错误: wget 超时（60s）"
     except ValueError as e:
-        return str(e)
+        return f"执行错误: wget {e}"
     except Exception as e:
-        return f"wget 执行错误: {e}"
+        return f"执行错误: wget {e}"

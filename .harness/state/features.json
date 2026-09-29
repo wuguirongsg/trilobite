@@ -1333,7 +1333,7 @@
       "description": "Windows 脚本搜索、文本编码与 ignore 依赖健康",
       "acceptance": "ps1/bat/cmd/psm1/psd1 可搜索；UTF-16/GBK 明确读取策略与错误；pathspec 缺失可诊断，gitignore 行为回归通过",
       "depends_on": ["feat-win-path-boundaries"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-win-download-tools",
