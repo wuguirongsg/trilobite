@@ -2,17 +2,17 @@
 
 > 由 HARNESS_SETUP 初始化时填写。阶段切换时人工更新。
 
-**阶段**：豆包云端语音 MVP + 执行旁白/口语语气增量（2026-09-29，代码交付，等待实机 VERIFY）
+**阶段**：豆包云端语音 MVP + 执行旁白/独立口语表达增量（2026-09-29，代码交付，等待实机 VERIFY）
 **目标**：按钮录音 → 豆包 ASR → 可编辑转写 → 现有 ChatRun → 工具循环中的公开短旁白/终态短解说 → 豆包 TTS；独立语音设置，保持文字任务正常。
-**完成标准**：feat-voice-cloud-*、feat-voice-live-commentary-*、feat-voice-expressive-commentary* 与 feat-voice-tone-audition 的验收全部满足；实现测试与真实桌面/云端证据分开记录，完成状态只以 features.json 为准。
-**默认 Session 阶段**：BUILD
+**完成标准**：feat-voice-cloud-*、feat-voice-live-commentary-*、feat-voice-expressive-commentary*、feat-voice-tone-audition 与 feat-voice-spoken-expression* 的验收全部满足；实现测试与真实桌面/云端证据分开记录，完成状态只以 features.json 为准。
+**默认 Session 阶段**：VERIFY
 **当前交接**：用户负责真实 DeepSeek/豆包账号与主/伙伴窗口测试，基础闭环见 `docs/testing/2026-09-28-voice-cloud-mvp.md`，执行旁白见 `docs/testing/2026-09-29-agent-live-commentary.md`；重点记录 done 前出声、模型公开旁白生效率、延迟与打断恢复，再按验收标准更新功能账本。
 **当前版本**：v0.1.0（Runtime Foundation + Note 域退场，见 `docs/releases/v0.1.0.md`）
-**当前有效决策**：docs/design/2026-09-28-voice-cloud-mvp-and-local.md 与 docs/design/2026-09-29-agent-live-commentary.md。增量为工具轮模型旁白/异步播放，不先新增说话工具。第二阶段 SenseVoice/Kokoro，本期不做。
+**当前有效决策**：docs/design/2026-09-28-voice-cloud-mvp-and-local.md、docs/design/2026-09-29-agent-live-commentary.md 与 docs/design/2026-09-29-spoken-expression-layer.md。增量为工具轮模型旁白/异步播放，不先新增说话工具。第二阶段 SenseVoice/Kokoro，本期不做。
 **本次授权增量**：docs/design/2026-09-29-expressive-agent-commentary.md；实测确认可选标签全部被省略后，加强说旁白时选白名单语气的要求、直接交流正反例、合成演绎指令；增加临时同正文语气试听。代码/回归与人工听感分开验收，不增加逐句 LLM。
 **最新授权（优先于上条历史限制）**：用户确认实施 docs/design/2026-09-29-spoken-expression-layer.md；保留语气解析/合成/试听/播放基线，将口语创作转入独立无工具 LLM 上下文，经现有旁白请求异步生成，每条选中的进展增加一次调用。字幕与声音同稿，任务模型只提供公开进展；本次新增 feat-voice-spoken-expression*。
-**增量交接**：后端 151/前端 245 回归、TypeScript/生产 UI 和新版 debug 测试包已完成；完全退出后打开本仓最新包并应用/重启 sidecar，先在“设置 → 语音”比较自然/疑问/惊喜同正文试听，再做新多步任务。按 `docs/testing/2026-09-29-expressive-agent-commentary.md` 记录文字口语度、实际 tone、音色情绪响应和打断结果；三项实机验收继续待证据。
-**实现顺序**：已交付云端代码基线 → 工具轮 commentary 与来源校验 → 有界播放与字幕 → 当前 DeepSeek/豆包实机验收；新增完成标准见 feat-voice-live-commentary-*。
+**增量交接**：独立表达代码与后端 184/前端 248 回归、TypeScript/生产 UI/最新 debug 测试包通过；完全退出后打开本仓新包并应用/重启 sidecar，使用 `docs/testing/2026-09-29-spoken-expression-layer.md` 新多步任务，比较口语措辞、同稿字幕、音色响应、额外延迟与主/伙伴打断。feat-voice-spoken-expression 已完成；新表达及既有三项实机验收保持 false。
+**实现顺序**：已交付云端代码基线 → 工具轮 commentary 与来源校验 → 有界播放与字幕 → 隔离口语表达 → 当前 DeepSeek/豆包实机验收；新增完成标准见 feat-voice-live-commentary-*。
 **现有代码基线**：Tauri/React、Python sidecar、现有 ChatRun 账本与 get_llm()。
 **本阶段明确不做**：本地模型、唤醒词、自动发送、声音复刻、全双工；不重写 ReAct 或 Keychain。
 **保留约束**：凭据、授权、审计、不可逆外部副作用、监督器和回退边界继续遵守项目不可变安全规则，但不预设新的伙伴内部架构。

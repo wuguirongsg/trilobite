@@ -32,7 +32,7 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
-- [2026-09-29] [VERIFY·用户口语澄清/DESIGN] **优先口语措辞，不只是声调**：用户希望“收到、好的、我看看、咦、哦、哈哈”等随场景出现。11:42 新代码任务两条 commentary 全为自然、无标签/上述措辞，合成前文本已是执行汇报。建议独立无工具的口语表达步骤，基于可信公开进展生成短稿与 tone，再由豆包发声；可先复用有效文本模型，但增加异步调用成本/时延。方案为 Proposed / planned，未实施，不改 Sprint/features；详见 `docs/design/2026-09-29-spoken-expression-layer.md`。
+- [2026-09-29] [VERIFY·用户口语澄清/DESIGN] **优先口语措辞，不只是声调**：用户希望“收到、好的、我看看、咦、哦、哈哈”等随场景出现。11:42 新代码任务两条 commentary 全为自然、无标签/上述措辞，合成前文本已是执行汇报。建议独立无工具的口语表达步骤，基于可信公开进展生成短稿与 tone，再由豆包发声；可先复用有效文本模型，但增加异步调用成本/时延。该提案随后获得用户授权并实施（见已规划区）；真实口语/声音仍待证据。详见 `docs/design/2026-09-29-spoken-expression-layer.md`。
 
 - [2026-09-29] [VERIFY·用户反馈] **文字和声音仍机械**：11:14 实际 DeepSeek 任务三条 commentary 均没有语气标签，全部降级自然；已确认 11:08 的新 sidecar 使用本仓源码。已修正为说旁白时必选白名单语气、直接对用户交流的正反例、系统上下文末尾注入及更明确的合成演绎指令；新增同正文五种语气试听，后端 151/前端 245、UI/桌面构建通过。真实模型遵循与听感继续 experimental，按 `docs/testing/2026-09-29-expressive-agent-commentary.md` 分开测试。
 
@@ -119,6 +119,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 已规划
 
+- [2026-09-29] [用户授权·独立表达 BUILD→VERIFY] 在前两次旁白代码基础上实现公开进展 → 隔离口语稿/text+tone → 豆包 TTS，经现有播放请求异步调用运行有效 LLM，主任务不等待；移除执行模型强制选标签要求，保留解析/合成指令/试听/队列。后端 184、前端 248、TypeScript/生产 UI 通过；真实口语、音色和延迟仍待 `docs/testing/2026-09-29-spoken-expression-layer.md` 复测。授权优先于前述“不逐句 LLM”的历史设计限制。
+
 - [2026-09-28] [用户授权·云端语音 MVP / BUILD→VERIFY] 豆包云端实现与自动检查已完成，用户接手真实账号与桌面音频验收；步骤见 `docs/testing/2026-09-28-voice-cloud-mvp.md`，状态以 features 为准。前面语音 DESIGN 条目为历史背景，开发排期以当前 Sprint 为准。下一阶段 SenseVoice/Kokoro，唤醒词仍后置。
 
 - [2026-09-22] [用户确认·伙伴独立对话 MVP] 从 `d9f2062` 重新开始，当前 P3 原型保存在 `codex/archive-companion-p3-prototype`。本 Sprint 只交付真实 Tauri 独立伙伴窗口、严格隔离的 `companion` 对话列表和复用 `/chat/runs` 的完整 ReAct；不接 Research 委派、Workstream、自主调度、事件触发、Orb 或 Quick Panel。按 window shell → conversation namespace → chat UI → ReAct runtime → real-app verify 五项实施。规格：`docs/design/2026-09-22-companion-chat-mvp-plan.md`。
@@ -141,6 +143,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 - [2026-09-07] [用户确认] 智能体自操作采用交错迭代：Goal Agenda 后插入类型化动作协议与 L0 应用内控制；主动消息 Outbox、设置变更提案在 Scheduler 与 Outcome 具备后再进入当前开发队列。详见 `docs/design/2026-09-07-agent-self-operation-control-plane-design.md`。
 
 ## 已知约束与坑
+
+- [2026-09-29] 独立表达每条选中进展增加一次文本调用与延迟，过程最多等待 4 秒、run 最少间隔 8 秒、原进展 10 秒有效；快任务可能在声音准备好前结束，届时静默丢弃过程句。格式校验不保证语义无幻觉；真实口语与听感仍需实机证据，不能据 mock 示例置实机验收为 true。 — 本次用户授权实施的 MVP 取舍。
 
 - [2026-09-29] 新 sidecar 启动后，11:42 真实任务仍未产生语气标签或用户期望的口语承接词；直接 TTS 链路无法从书面进度自动得到口语表达稿。可确认文字生成缺口，不能由此证明 TTS 不支持自然演绎或 DeepSeek 本身不能口语。 — 只读公开事件 `f5c61936-0621-4038-b8fa-bf5399349d00`、进程时间与源码核对。
 

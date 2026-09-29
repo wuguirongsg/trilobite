@@ -1277,7 +1277,7 @@
       "description": "独立口语表达步骤：公开进展转短口语稿与语气后异步合成",
       "acceptance": "经 run/seq 校验的公开进展使用运行有效 LLM 的独立无工具上下文生成白名单 text/tone；保留事实与原进展，字幕与声音同稿；有界调用、去重、超时/取消/过期/终态丢弃，文字任务不等待；原 ASR/TTS 试听与鉴权继续工作；后端/前端回归、类型/UI/桌面构建通过",
       "depends_on": ["feat-voice-expressive-commentary", "feat-voice-tone-audition"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-voice-spoken-expression-verify",
