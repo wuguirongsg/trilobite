@@ -6,15 +6,16 @@
 - 含写意图的命令、高危 blocklist：一律照旧拦截或授权；
 - 其余仍逐次授权。
 
-⚠️ 本判定基于命令字符串前缀与关键词，**不是沙箱**。命令替换 ``$(...)``、
-``--output=`` 变形、脚本内部副作用等都可能绕过。UI 与文档文案不得声称
+本判定只放行可识别的简单命令/复合段，复杂 Shell 语法继续授权，**不是沙箱**。
+可执行文件本身与项目脚本的内部副作用仍不由字符串判定隔离。UI 与文档不得声称
 「已沙箱化 / 已隔离」。
 """
 
 from __future__ import annotations
 
-import os
+import ntpath
 import re
+import sys
 
 # 只读命令前缀（首个 token 精确匹配）。
 READONLY_COMMANDS = frozenset({
@@ -23,6 +24,9 @@ READONLY_COMMANDS = frozenset({
     "which", "whereis", "whoami", "date", "uname", "env", "printenv",
     "git", "diff", "du", "df", "ps", "top", "md5sum", "shasum",
     "sha256sum", "basename", "dirname", "realpath", "readlink", "echo",
+    "dir", "type", "where", "ver", "vol", "hostname", "tasklist", "time",
+    "get-childitem", "get-content", "get-location", "get-item", "get-filehash",
+    "select-string", "test-path",
 })
 
 # 脚本类命令（可能执行项目脚本、产生副作用）：仅限可信根内免授权。
@@ -51,7 +55,7 @@ _WRITE_MARKERS = (
 # 无害的 fd 重定向：从命令中剔除后再看是否残留输出重定向。
 # 覆盖：2>&1、1>&2、N>&-、2>/dev/null、&>/dev/null、2>>/dev/null 等。
 _FD_REDIRECT_RE = re.compile(
-    r"(?:\d*&?>>?|&>>?)\s*(?:&\s*\d+|&\s*-|/dev/null)"
+    r"(?:\d*&?>>?|&>>?)\s*(?:&\s*\d+|&\s*-|/dev/null)(?=$|[\s|;&])"
 )
 # 残留的「输出重定向到文件」标记。
 _OUTPUT_REDIRECT_RE = re.compile(r">>?")
@@ -63,16 +67,12 @@ _WRITE_COMMAND_PREFIXES = frozenset({
 })
 
 
-def _first_token(command: str) -> str:
-    stripped = command.strip()
-    if not stripped:
-        return ""
-    # 跳过前置环境变量赋值 FOO=bar cmd ...
-    for token in re.split(r"\s+", stripped):
-        if "=" in token and not token.startswith("-"):
-            continue
-        return os.path.basename(token)
-    return ""
+def _command_name(token: str) -> str:
+    name = ntpath.basename(token).lower()
+    for suffix in (".exe", ".cmd", ".bat"):
+        if name.endswith(suffix):
+            return name[:-len(suffix)]
+    return name
 
 
 def _has_write_intent(command: str) -> bool:
@@ -83,44 +83,140 @@ def _has_write_intent(command: str) -> bool:
     # 先剔除无害的 fd 复制/丢弃（2>&1、&>/dev/null 等），
     # 再看是否残留「输出重定向到文件」（> file / >> file / >&file）。
     stripped = _FD_REDIRECT_RE.sub(" ", lowered)
+    if sys.platform == "win32":
+        stripped = re.sub(r"\d*>>?\s*nul(?=$|[\s|;&])", " ", stripped)
     return _OUTPUT_REDIRECT_RE.search(stripped) is not None
 
 
-def _is_readonly_git(command: str) -> bool:
-    tokens = command.strip().split()
-    # git [-C dir] [-c k=v] <subcommand>
-    sub = ""
-    for token in tokens[1:]:
-        if token.startswith("-"):
-            continue
-        sub = token
-        break
-    return sub in _GIT_READONLY_SUBCOMMANDS
+def _simple_commands(command: str) -> list[list[str]] | None:
+    """Conservative lexer, preserving Windows backslashes instead of shlex POSIX rules."""
+    if not command.strip() or any(c in command for c in "\r\n\x00$`"):
+        return None
+    windows = sys.platform == "win32"
+    if windows and any(c in command for c in "%^!"):
+        return None  # variable/delayed expansion and caret syntax
+    if _has_write_intent(command):
+        return None
+    text = _FD_REDIRECT_RE.sub(" ", command)
+    # NUL is a device only on Windows.
+    if windows:
+        text = re.sub(r"\d*>>?\s*nul(?=$|[\s|;&])", " ", text, flags=re.I)
+    segments = []
+    tokens = []
+    token = ""
+    quote = ""
+    for char in text:
+        if quote:
+            if char == quote:
+                quote = ""
+            elif char == "\\" and not windows:
+                return None
+            else:
+                token += char
+        elif char == '"' or (char == "'" and not windows):
+            quote = char
+        elif char in "(){}<>" or (char == "\\" and not windows):
+            return None
+        elif char in "|&;":
+            if token:
+                tokens.append(token)
+                token = ""
+            if tokens:
+                segments.append(tokens)
+                tokens = []
+        elif char.isspace():
+            if token:
+                tokens.append(token)
+                token = ""
+        else:
+            token += char
+    if quote:
+        return None
+    if token:
+        tokens.append(token)
+    if tokens:
+        segments.append(tokens)
+    return segments or None
+
+
+def _is_readonly_git(tokens: list[str]) -> bool:
+    index = 1
+    while index < len(tokens) and tokens[index].startswith("-"):
+        flag = tokens[index]
+        if flag in {"-C", "--git-dir", "--work-tree"}:
+            index += 2
+        elif flag in {"--no-pager", "-P", "--no-optional-locks"}:
+            index += 1
+        else:
+            return False  # especially -c: config can execute helpers
+    if index >= len(tokens):
+        return False
+    sub, args = tokens[index], tokens[index + 1:]
+    if sub not in _GIT_READONLY_SUBCOMMANDS:
+        return False
+    if sub == "branch":
+        return all(a in {"--list", "-a", "-r", "-v", "-vv", "--show-current"} for a in args)
+    if sub == "tag":
+        return all(a in {"--list", "-l"} for a in args)
+    if sub == "remote":
+        return not args or args in (["-v"], ["--verbose"]) or args[0] == "show"
+    if sub == "config":
+        writes = {"--add", "--unset", "--unset-all", "--replace-all", "--edit", "-e", "--remove-section", "--rename-section"}
+        return (
+            bool(args) and args[0] in {"--get", "--get-all", "--get-regexp", "--list", "-l"}
+            and not any(a.split("=", 1)[0] in writes for a in args)
+        )
+    if sub == "stash":
+        return bool(args) and args[0] in {"list", "show"}
+    if sub == "reflog":
+        return not args or args[0] == "show"
+    return not any(a in {"--ext-diff", "--textconv"} for a in args)
+
+
+def _is_simple_readonly(tokens: list[str]) -> bool:
+    # Literal environment assignments on POSIX only; expansions were rejected.
+    if sys.platform != "win32":
+        while tokens and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", tokens[0]):
+            tokens = tokens[1:]
+    if not tokens:
+        return False
+    first = _command_name(tokens[0])
+    if first not in READONLY_COMMANDS or first in _WRITE_COMMAND_PREFIXES:
+        return False
+    if first == "git":
+        return _is_readonly_git(tokens)
+    if first == "env":
+        return len(tokens) == 1  # env can invoke another command
+    if first in {"date", "time"}:
+        if sys.platform == "win32":
+            return len(tokens) == 1 or tokens[1:] == ["/t"] or tokens[1:] == ["/T"]
+        if first == "time":
+            return False  # POSIX time invokes its arguments as a command
+        return not any(a == "-s" or a.startswith("--set") for a in tokens[1:])
+    executor_flags = {"-exec", "-execdir", "-ok", "-okdir", "-delete", "-X", "-x", "--exec", "--exec-batch", "--pre"}
+    if first in {"find", "fd", "rg"}:
+        return not any(a in executor_flags or a.startswith(("--pre=", "--exec=")) for a in tokens[1:])
+    return True
 
 
 def is_readonly_command(command: str) -> bool:
     """判定是否为全局免授权的只读命令。"""
-    if not command or not command.strip():
-        return False
-    if _has_write_intent(command):
-        return False
-    first = _first_token(command)
-    if not first:
-        return False
-    if first in _WRITE_COMMAND_PREFIXES:
-        return False
-    if first == "git":
-        return _is_readonly_git(command)
-    return first in READONLY_COMMANDS
+    segments = _simple_commands(command)
+    return bool(segments) and all(_is_simple_readonly(tokens) for tokens in segments)
 
 
 def is_script_command(command: str) -> bool:
     """判定是否为脚本类命令（仅可信根内免授权）。"""
-    if not command or not command.strip():
+    segments = _simple_commands(command)
+    if not segments:
         return False
-    if _has_write_intent(command):
-        return False
-    return _first_token(command) in SCRIPT_COMMANDS
+    script = False
+    for tokens in segments:
+        if _command_name(tokens[0]) in SCRIPT_COMMANDS:
+            script = True
+        elif not _is_simple_readonly(tokens):
+            return False
+    return script
 
 
 def _cwd_in_trusted_root(cwd: str) -> bool:

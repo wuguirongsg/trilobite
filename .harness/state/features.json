@@ -1301,7 +1301,7 @@
       "description": "Windows 命令与复合 Shell 语法的免授权判定修复",
       "acceptance": "Windows 只读命令/可执行后缀可识别；逐段检查管道/连接符，echo 后接写命令和嵌套 Shell 不免授权；复杂语法保守要求授权，保留可信根脚本与原只读 fd 重定向；授权与调用方回归通过",
       "depends_on": [],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-win-worker-utf8",

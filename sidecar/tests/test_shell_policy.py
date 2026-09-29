@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from tlb_agent.core import shell_policy
 
 
@@ -45,3 +47,86 @@ def test_needs_auth_for_readonly_pipe_with_fd_redirect():
 
 def test_needs_auth_for_write_redirect():
     assert shell_policy.shell_global_needs_auth("echo x > f", "/tmp") is True
+
+
+@pytest.mark.parametrize("command", [
+    "dir /b", "TYPE readme.md", "Get-Content readme.md", "Get-ChildItem .",
+    "git.exe status", '"C:\\Program Files\\Git\\bin\\git.exe" -C "C:\\中文 仓库" status',
+    "dir /b & type readme.md", "git status && git diff", "type readme.md | more",
+])
+def test_windows_readonly_commands(command, monkeypatch):
+    monkeypatch.setattr(shell_policy.sys, "platform", "win32")
+    assert shell_policy.is_readonly_command(command)
+    assert not shell_policy.shell_global_needs_auth(command, "C:\\outside")
+
+
+@pytest.mark.parametrize("command", [
+    "echo ok & del file.txt", "echo ok&DEL file.txt", "dir | Set-Content out.txt",
+    "type f && Remove-Item f", "echo ok || powershell.exe -Command Remove-Item f",
+    "echo ok & cmd.exe /c del file.txt", "echo ok & pwsh -Command Get-Content f",
+    "echo ok & python.exe -c print(1)", "echo ok; rm f", "echo ok\ndel f",
+    "echo %PAYLOAD%", "echo !PAYLOAD!", "echo ok ^& del f", "echo ok & (del f)",
+    "echo '& del f'", "echo $(python bad.py)", "echo `whoami`",
+    "echo ok 2>/dev/null.evil", "echo ok 2>NUL.txt", "echo ok >> file.txt",
+])
+def test_compound_or_dynamic_commands_need_auth(command, monkeypatch):
+    monkeypatch.setattr(shell_policy.sys, "platform", "win32")
+    assert not shell_policy.is_readonly_command(command)
+    assert shell_policy.shell_global_needs_auth(command, "C:\\outside")
+
+
+def test_literal_quoted_operator_and_null_redirection(monkeypatch):
+    monkeypatch.setattr(shell_policy.sys, "platform", "win32")
+    assert shell_policy.is_readonly_command('echo "a & b"')
+    assert shell_policy.is_readonly_command("dir 2>NUL")
+    monkeypatch.setattr(shell_policy.sys, "platform", "darwin")
+    assert shell_policy.is_readonly_command("echo 'a & b'")
+    assert not shell_policy.is_readonly_command("echo hi >NUL")
+
+
+@pytest.mark.parametrize("command", [
+    "git branch new-name", "git branch -D old", "git tag v1", "git tag -d v1",
+    "git config user.name Bob", "git config --add x y", "git config --get x --unset x",
+    "git stash", "git stash pop", "git remote add x url", "git reflog expire --all",
+    "git -c core.fsmonitor=evil status", "git diff --ext-diff",
+    "find . -delete", "find . -exec python bad.py {} +", "rg --pre=python needle",
+    "env python bad.py",
+])
+def test_readonly_program_can_have_write_or_executor_arguments(command):
+    assert not shell_policy.is_readonly_command(command)
+
+
+@pytest.mark.parametrize("command", [
+    "git -C repo status", "git --no-pager log", "git branch", "git branch -a",
+    "git tag --list", "git config --get user.name", "git stash list", "git remote -v",
+])
+def test_git_inspection_still_readonly(command):
+    assert shell_policy.is_readonly_command(command)
+
+
+def test_windows_script_suffix_keeps_trusted_root_requirement(monkeypatch):
+    monkeypatch.setattr(shell_policy.sys, "platform", "win32")
+    monkeypatch.setattr(shell_policy, "_cwd_in_trusted_root", lambda cwd: cwd == "C:\\trusted")
+    assert not shell_policy.shell_global_needs_auth("pnpm.cmd test && git.exe status", "C:\\trusted")
+    assert shell_policy.shell_global_needs_auth("pnpm.cmd test", "C:\\outside")
+    assert shell_policy.shell_global_needs_auth("pnpm.cmd test & del f", "C:\\trusted")
+    assert shell_policy.shell_global_needs_auth("pnpm.cmd test & cmd.exe /c del f", "C:\\trusted")
+
+
+def test_windows_date_setter_needs_auth(monkeypatch):
+    monkeypatch.setattr(shell_policy.sys, "platform", "win32")
+    assert shell_policy.is_readonly_command("date /t")
+    assert not shell_policy.is_readonly_command("date 2026-09-29")
+
+
+def test_posix_time_wrapper_needs_auth(monkeypatch):
+    monkeypatch.setattr(shell_policy.sys, "platform", "darwin")
+    assert not shell_policy.is_readonly_command("time python evil.py")
+
+
+def test_agent_authorization_entry_uses_compound_policy(monkeypatch):
+    from tlb_agent.agents.research_agent import _tool_needs_auth
+
+    monkeypatch.setattr(shell_policy.sys, "platform", "win32")
+    assert _tool_needs_auth("shell_exec_global", {"command": "echo ok & del f"}, "session")
+    assert not _tool_needs_auth("shell_exec_global", {"command": "git.exe status"}, "session")

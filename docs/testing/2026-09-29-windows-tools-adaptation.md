@@ -17,3 +17,11 @@ python -m pytest tests/test_shell_exec.py tests/test_tools_catalog.py tests/test
 覆盖两工具取消真实父/子进程、超时清理、正常退出清理后台后代、父测试进程仍存活及下一条命令可运行；中文/空格路径、UTF-8 emoji 与 GBK 中文、非零退出码、3MB 输出排空/截断、Job 绑定失败不执行。最终结果 **29 passed**，包含 Python UTF-8 模式下本机 code page 回归。
 
 仍待验：真实 Tauri ChatRun 取消与宿主 Job 嵌套端到端、macOS 实机与 CI（W14）。这些不由 Windows 单机结果宣告完成。
+
+## W02 · 免授权判定（implemented）
+
+保留现有策略，改为每段都满足只读条件才全局免授权；可信根内每段只能为项目脚本或已识别的只读命令。Windows 路径不按 POSIX shlex 解码，识别可执行后缀与简单 cmd/PowerShell 只读命令；嵌套 Shell、变量/延迟展开、命令替换、分组及无法识别的语法要求授权。POSIX 单引号和 Windows 单引号语义分别处理。
+
+补齐 git 列举/变更子命令、find/fd/rg 外部执行参数、env/time 包装执行、Windows date 设置日期，以及 `/dev/null.evil` / `NUL.txt` 不能冒充丢弃输出等边界。仍是启发式权限策略，不是 OS 沙箱，项目脚本内部副作用仍由既有可信根授权负责。
+
+原生 Windows：`test_shell_policy.py test_trusted_roots.py test_inner_agent.py test_tools_catalog.py` **97 passed**；包括 Agent `_tool_needs_auth` 实际入口。危险命令只做字符串分类，没有执行删除等动作。一次沙箱运行遭 pytest 临时目录 ACL 拒绝，换新目录原生执行获得上述有效结果；这不是产品授权故障。
