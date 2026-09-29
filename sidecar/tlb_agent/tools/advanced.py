@@ -15,10 +15,12 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 from threading import Thread
+from typing import Annotated
 
 from langchain_core.tools import tool
+from pydantic import Field
 
-from tlb_agent.tools.shell_runtime import run_shell
+from tlb_agent.tools.shell_runtime import DEFAULT_SHELL_TIMEOUT, MAX_SHELL_TIMEOUT, run_shell
 
 from tlb_agent.tools.sandbox_common import (
     build_python_builtins,
@@ -65,10 +67,14 @@ MAX_SHELL_OUTPUT = 200_000
 
 
 @tool
-async def shell_exec(command: str, purpose: str = "") -> str:
+async def shell_exec(
+    command: str,
+    purpose: str = "",
+    timeout_seconds: Annotated[int, Field(ge=1, le=MAX_SHELL_TIMEOUT)] = DEFAULT_SHELL_TIMEOUT,
+) -> str:
     """在 vault 目录内执行 shell 命令。
 
-    边界说明：**未沙箱化**。仅做 cwd 限定（vault 根）、高危模式拦截、30s 超时后终止
+    边界说明：**未沙箱化**。仅做 cwd 限定（vault 根）、高危模式拦截、可配置超时后终止
     整个进程树；命令仍可能读取父目录、写工作区外路径或联网，未做 OS 级隔离。
 
     Windows 默认 cmd.exe，macOS/Linux 默认 /bin/sh。PowerShell 语法请显式调用
@@ -76,6 +82,11 @@ async def shell_exec(command: str, purpose: str = "") -> str:
 
     command: 要执行的 shell 命令（工作目录自动设为 vault 根目录）
     purpose: 一句话说明本次执行的目的（仅用于前端卡片展示，不影响执行）
+    timeout_seconds: 默认 120 秒，范围 1–600；cargo check、构建、测试等长任务按需传 600。
+    必须直接执行并等待命令完成，不要使用 start /B、nohup、后台 &、Start-Process 等
+    绕过等待；工具结束/超时/取消都会清理后代，不能由本工具启动持久后台服务。
+    禁止用 taskkill / Stop-Process / kill 等自行终止进程，取消交给运行时。
+    在 Trilobite 自身源码内运行时，Cargo 输出已自动隔离；不要覆盖其构建目录或杀进程清锁。
     """
     cmd_lower = command.lower()
     for blocked in _SHELL_BLOCKLIST:
@@ -86,7 +97,7 @@ async def shell_exec(command: str, purpose: str = "") -> str:
     except ValueError as e:
         return str(e)
     try:
-        return await run_shell(command, str(vault), 30, MAX_SHELL_OUTPUT)
+        return await run_shell(command, str(vault), timeout_seconds, MAX_SHELL_OUTPUT)
     except Exception as e:
         return f"执行错误: {e}"
 
@@ -212,17 +223,27 @@ def filesystem_list(directory: str = "") -> str:
 # ── shell_exec_global ────────────────────────────────────────────────────────
 
 @tool
-async def shell_exec_global(command: str, cwd: str = "", purpose: str = "") -> str:
+async def shell_exec_global(
+    command: str,
+    cwd: str = "",
+    purpose: str = "",
+    timeout_seconds: Annotated[int, Field(ge=1, le=MAX_SHELL_TIMEOUT)] = DEFAULT_SHELL_TIMEOUT,
+) -> str:
     """在任意目录执行 shell 命令（需用户授权；高危命令仍被拦截）。
 
     command: 要执行的 shell 命令
     cwd:     工作目录（绝对路径；为空则使用系统临时目录）
     purpose: 一句话说明本次执行的目的（仅用于前端卡片展示，不影响执行）
+    timeout_seconds: 默认 120 秒，范围 1–600；编译/测试等长任务按需传 600。
 
     与 shell_exec 的区别：工作目录不限于 vault，可访问系统任意位置。
     调用前需通过用户授权对话框确认。
     Windows 默认 cmd.exe，macOS/Linux 默认 /bin/sh；PowerShell 语法请显式调用
-    powershell.exe 或 pwsh。60s 超时/取消后清理整个命令树；返回 exit_code 与有界输出。
+    powershell.exe 或 pwsh。超时/取消后清理整个命令树；返回 exit_code 与有界输出。
+    必须直接执行，不要用 start /B、nohup、后台 &、Start-Process 绕过等待；
+    工具结束也会清理后代，不能启动持久后台服务。超时保留已输出日志并返回失败。
+    禁止用 taskkill / Stop-Process / kill 等自行终止进程，取消交给运行时。
+    cwd 在 Trilobite 自身源码内时 Cargo 输出自动隔离；不要覆盖其构建目录或杀进程清锁。
     """
     import tempfile
     cmd_lower = command.lower()
@@ -231,7 +252,7 @@ async def shell_exec_global(command: str, cwd: str = "", purpose: str = "") -> s
             return f"命令被安全策略拦截：包含禁用模式 '{blocked}'"
     work_dir = cwd if cwd else tempfile.gettempdir()
     try:
-        return await run_shell(command, work_dir, 60, MAX_SHELL_OUTPUT)
+        return await run_shell(command, work_dir, timeout_seconds, MAX_SHELL_OUTPUT)
     except Exception as e:
         return f"执行错误: {e}"
 

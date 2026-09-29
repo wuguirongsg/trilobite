@@ -35,3 +35,17 @@ def test_ledger_returns_only_successful_tool_names() -> None:
         "parent",
     ]
 
+
+def test_shell_exit_status_takes_precedence_over_log_keywords() -> None:
+    for name in ("shell_exec", "shell_exec_global"):
+        assert classify_tool_result(name, "shell=cmd.exe exit_code=0\n操作已取消\n执行错误: sample") == "success"
+        assert classify_tool_result(name, "shell=cmd.exe exit_code=7\nfailed") == "error"
+        assert classify_tool_result(name, "执行错误: shell=cmd.exe exit_code=0 timed_out=true\n操作已取消") == "error"
+        assert classify_tool_result(name, "shell=cmd.exe\n命令执行超时（30s，已终止整个进程树）") == "error"
+
+
+def test_timed_out_shell_is_not_successful_in_completion_ledger() -> None:
+    ledger = ToolExecutionLedger()
+    ledger.record_result("shell_exec", source="parent", output="执行错误: shell=cmd.exe timed_out=true\nchecking")
+    assert ledger.successful_tool_names() == []
+
