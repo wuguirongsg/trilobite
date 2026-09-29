@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-29 17:51] DONE 应用菜单重规划：四段结构（Trilobite/编辑/查看/窗口），清掉 note 遗留死项与「关于→设置首页」，Win/Linux 与 macOS 一致 → sessions/2026-09-29-1751.md
+
 [2026-09-29 17:39] DECISION 提议分阶段防护自我改进误杀：统一 shell 入口拦显式进程终止、登记任务取消与独立 Cargo 输出目录先行；受限 worker/稳定 broker 再做 OS 权限隔离，区分防误操作与真实沙箱。Proposed/planned，未改运行代码/Sprint/features → decisions/2026-09-29-self-host-process-protection.md
 
 [2026-09-29 17:35] VERIFY 定位两次自我改进误杀宿主：账本 16:34:14/17:23:42 均停在全局 taskkill cargo /T，连带杀 cargo run 下的宿主；Tauri 清理 Vite，独立 Stop-Process 复现 4294967295。需保护宿主/祖先并限制构建清理归属，防护 planned；测试端口已释放，未改运行代码/Sprint/features → ../../docs/testing/2026-09-29-dev-process-exit.md

@@ -32,6 +32,11 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-09-29] [VERIFY·菜单重规划] **快速录入的入口收敛待决**：应用菜单项已移除（其 `Ctrl+Shift+Space` 快捷键随之消失），现仅托盘菜单可打开该窗口；是否彻底下线该功能（窗口/命令/前端监听）需用户决定。见 `docs/design/2026-09-29-app-menu-rework.md`。
+
+- [2026-09-29] [VERIFY·菜单重规划] **标题栏品牌徽标版本号硬编码**：`ui/src/components/AppTitleBar.tsx:286` 固定显示 `OS 0.4.2`，而设置-关于页用 `getVersion()` 读真实版本（`tauri.conf.json` 为 `0.1.0`），属虚假状态展示；建议改为读取真实版本或移除该徽标。本次未改。
+
+
 - [2026-09-29] [用户·DESIGN] 自我改进宿主防护建议：先两个 shell 入口统一拒绝可识别进程终止、取消仅作用于登记任务，并隔离 Cargo target/build 输出目录；再以稳定宿主/broker + 受限 worker 验证 OS 权限边界，覆盖任意代码入口和不可变监督加载路径。关键词/提示词/Job 均不能单独宣称沙箱。Proposed/planned，未改运行代码/Sprint/features，见 `docs/design/2026-09-29-self-host-process-protection.md`。
 
 - [2026-09-29] [用户·VERIFY] **自我改进误杀自身宿主**：用户以 no-watch 命令启动，账本确认 16:34:14/17:23:42 两次均停在 `taskkill /F /IM cargo.exe /T` 工具调用，意图清构建锁却把 cargo run 下的宿主一起杀掉；Tauri 随后清理 Vite，独立 Stop-Process 实测复现 `Exit status 4294967295`。需保护宿主/侧车/启动祖先，构建清理只作用于工具自身创建且验证归属的 PID；私有 Job 清理不能阻止命令主动杀其他进程。防护 planned，未改运行代码/features。见 `docs/testing/2026-09-29-dev-process-exit.md`。
