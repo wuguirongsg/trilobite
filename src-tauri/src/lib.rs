@@ -336,35 +336,19 @@ fn setup_platform_window(
     Ok(())
 }
 
+/// 应用菜单（macOS 原生菜单栏；Windows / Linux 由前端标题栏菜单渲染）。
+///
+/// 菜单项 id 必须与 `ui/src/appMenu.ts` 的 `AppMenuAction` 保持一致：
+/// 未在 `on_menu_event` 里直接消化的 id，会经 `app-menu-action` 事件交给前端分发。
 fn setup_app_menu(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
-    let new_note = MenuItem::with_id(app, "new-note", "新建笔记", true, Some("CmdOrCtrl+N"))?;
-    let new_folder = MenuItem::with_id(app, "new-folder", "新建文件夹", true, None::<&str>)?;
-    let quick_capture = MenuItem::with_id(
-        app,
-        "quick-capture",
-        "快速录入",
-        true,
-        Some("CmdOrCtrl+Shift+Space"),
-    )?;
-    let commit = MenuItem::with_id(app, "commit", "提交更改", true, None::<&str>)?;
-    let sync = MenuItem::with_id(app, "sync", "同步", true, None::<&str>)?;
-    let file_sep = PredefinedMenuItem::separator(app)?;
+    // ── Trilobite（macOS 上即应用菜单）─────────────────────────────
+    let about = MenuItem::with_id(app, "open-settings-about", "关于 Trilobite", true, None::<&str>)?;
+    let settings = MenuItem::with_id(app, "open-settings", "设置", true, None::<&str>)?;
+    let app_sep = PredefinedMenuItem::separator(app)?;
     let quit = MenuItem::with_id(app, "quit", "退出 Trilobite", true, Some("CmdOrCtrl+Q"))?;
-    let file = Submenu::with_items(
-        app,
-        "文件",
-        true,
-        &[
-            &new_note,
-            &new_folder,
-            &quick_capture,
-            &commit,
-            &sync,
-            &file_sep,
-            &quit,
-        ],
-    )?;
+    let app_menu = Submenu::with_items(app, "Trilobite", true, &[&about, &settings, &app_sep, &quit])?;
 
+    // ── 编辑 ─────────────────────────────────────────────────────
     let undo = PredefinedMenuItem::undo(app, Some("撤销"))?;
     let redo = PredefinedMenuItem::redo(app, Some("重做"))?;
     let edit_sep1 = PredefinedMenuItem::separator(app)?;
@@ -373,7 +357,7 @@ fn setup_app_menu(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>
     let paste = PredefinedMenuItem::paste(app, Some("粘贴"))?;
     let select_all = PredefinedMenuItem::select_all(app, Some("全选"))?;
     let edit_sep2 = PredefinedMenuItem::separator(app)?;
-    let search = MenuItem::with_id(app, "search", "搜索笔记", true, Some("CmdOrCtrl+K"))?;
+    let search = MenuItem::with_id(app, "search", "在工作区中搜索", true, Some("CmdOrCtrl+K"))?;
     let edit = Submenu::with_items(
         app,
         "编辑",
@@ -391,36 +375,46 @@ fn setup_app_menu(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>
         ],
     )?;
 
+    // ── 查看 ─────────────────────────────────────────────────────
     let workspace = MenuItem::with_id(app, "open-workspace", "工作区", true, None::<&str>)?;
     let gallery = MenuItem::with_id(app, "open-gallery", "Gallery", true, None::<&str>)?;
+    let projects = MenuItem::with_id(app, "open-projects", "项目空间", true, None::<&str>)?;
     let agent = MenuItem::with_id(app, "open-agent", "Agent", true, None::<&str>)?;
     let companion = MenuItem::with_id(app, "open-companion", "伙伴智能体", true, None::<&str>)?;
     let git = MenuItem::with_id(app, "open-git", "Git", true, None::<&str>)?;
-    let settings = MenuItem::with_id(app, "open-settings", "设置", true, None::<&str>)?;
+    let view_sep = PredefinedMenuItem::separator(app)?;
+    let ai_panel = MenuItem::with_id(app, "toggle-agent-panel", "Agent 面板", true, None::<&str>)?;
     let view = Submenu::with_items(
         app,
         "查看",
         true,
-        &[&workspace, &gallery, &agent, &companion, &git, &settings],
+        &[
+            &workspace,
+            &gallery,
+            &projects,
+            &agent,
+            &companion,
+            &git,
+            &view_sep,
+            &ai_panel,
+        ],
     )?;
 
-    let right_panel = MenuItem::with_id(
-        app,
-        "toggle-right-panel",
-        "提纲 / 缩览 / 历史",
-        true,
-        None::<&str>,
-    )?;
-    let ai_panel = MenuItem::with_id(app, "toggle-agent-panel", "AI 助手", true, None::<&str>)?;
-    let note = Submenu::with_items(app, "笔记", true, &[&right_panel, &ai_panel])?;
-
+    // ── 窗口 ─────────────────────────────────────────────────────
+    // 最小化 / 最大化还原在 `on_menu_event` 里直接操作主窗口，不经前端分发。
+    let minimize = MenuItem::with_id(app, "minimize-window", "最小化", true, None::<&str>)?;
+    let maximize =
+        MenuItem::with_id(app, "toggle-maximize-window", "最大化 / 还原", true, None::<&str>)?;
+    let window_sep = PredefinedMenuItem::separator(app)?;
     let hide = MenuItem::with_id(app, "hide-window", "隐藏到托盘", true, None::<&str>)?;
-    let window = Submenu::with_items(app, "窗口", true, &[&hide])?;
+    let window = Submenu::with_items(
+        app,
+        "窗口",
+        true,
+        &[&minimize, &maximize, &window_sep, &hide],
+    )?;
 
-    let about = MenuItem::with_id(app, "help-about", "关于 Trilobite", true, None::<&str>)?;
-    let help = Submenu::with_items(app, "帮助", true, &[&about])?;
-
-    let menu = Menu::with_items(app, &[&file, &edit, &view, &note, &window, &help])?;
+    let menu = Menu::with_items(app, &[&app_menu, &edit, &view, &window])?;
     app.set_menu(menu)?;
     Ok(())
 }
@@ -765,16 +759,24 @@ pub fn run() {
         })
         .on_menu_event(|app, event| match event.id().as_ref() {
             "quit" => app.exit(0),
-            "quick-capture" => show_quick_capture(app),
             "open-companion" => show_companion_control(app),
+            "minimize-window" => {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.minimize();
+                }
+            }
+            "toggle-maximize-window" => {
+                if let Some(w) = app.get_webview_window("main") {
+                    if w.is_maximized().unwrap_or(false) {
+                        let _ = w.unmaximize();
+                    } else {
+                        let _ = w.maximize();
+                    }
+                }
+            }
             "hide-window" => {
                 if let Some(w) = app.get_webview_window("main") {
                     let _ = w.hide();
-                }
-            }
-            "help-about" => {
-                if let Some(w) = app.get_webview_window("main") {
-                    let _ = w.emit("app-menu-action", "open-settings");
                 }
             }
             id => {

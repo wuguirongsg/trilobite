@@ -237,27 +237,20 @@ function MainApp() {
       if (action === "open-workspace") {
         ui.setView("workspace");
       } else if (action === "open-gallery") ui.setView("gallery");
+      else if (action === "open-projects") ui.setView("projects");
       else if (action === "open-agent") ui.setView("agent");
       else if (action === "open-companion") {
         const { invoke } = await import("@tauri-apps/api/core");
         await invoke("show_companion_control_window").catch(console.error);
       }
-      else if (action === "quick-capture") {
-        const { invoke } = await import("@tauri-apps/api/core");
-        await invoke("show_quick_capture_window").catch(console.error);
-      }
       else if (action === "open-git") ui.setView("git");
       else if (action === "open-settings") ui.setView("settings");
+      else if (action === "open-settings-about") {
+        ui.setSettingsTab("about");
+        ui.setView("settings");
+      }
       else if (action === "search") ui.openSearchPanel();
-      else if (action === "commit") ui.openCommitDialog();
-      else if (action === "sync") {
-        if (!ui.hasRemote) ui.setView("settings");
-        else if (ui.gitStatus && ui.gitStatus.staged + ui.gitStatus.modified + ui.gitStatus.untracked > 0) {
-          ui.openCommitDialog();
-        } else {
-          await ui.syncGit().catch(console.error);
-        }
-      } else if (action === "toggle-agent-panel") ui.toggleAgentPanel();
+      else if (action === "toggle-agent-panel") ui.toggleAgentPanel();
     };
 
     let unlisten: (() => void) | undefined;

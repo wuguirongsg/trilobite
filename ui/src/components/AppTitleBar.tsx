@@ -63,6 +63,7 @@ export default function AppTitleBar() {
   const {
     view,
     setView,
+    setSettingsTab,
     sidebarPinned,
     toggleSidebarPinned,
     gitStatus,
@@ -194,23 +195,23 @@ export default function AppTitleBar() {
     setOpenMenu(null);
     if (action === "open-workspace") openWorkspaceHome();
     else if (action === "open-gallery") setView("gallery");
+    else if (action === "open-projects") setView("projects");
     else if (action === "open-agent") setView("agent");
     else if (action === "open-companion") {
       void import("@tauri-apps/api/core")
         .then(({ invoke }) => invoke("show_companion_control_window"))
         .catch((e) => console.error("show_companion_control_window failed:", e));
     }
-    else if (action === "quick-capture") {
-      void import("@tauri-apps/api/core")
-        .then(({ invoke }) => invoke("show_quick_capture_window"))
-        .catch((e) => console.error("show_quick_capture_window failed:", e));
-    }
     else if (action === "open-git") setView("git");
     else if (action === "open-settings") setView("settings");
+    else if (action === "open-settings-about") {
+      setSettingsTab("about");
+      setView("settings");
+    }
     else if (action === "search") openSearchPanel();
     else if (action === "toggle-agent-panel") toggleAgentPanel();
-    else if (action === "commit") openCommitDialog();
-    else if (action === "sync") void handleCloudClick();
+    else if (action === "minimize-window") void withCurrentWindow("minimize");
+    else if (action === "toggle-maximize-window") void withCurrentWindow("toggleMaximize");
     else if (action === "hide-window") void withCurrentWindow("hide");
     else if (action === "quit") void withCurrentWindow("close");
   };
