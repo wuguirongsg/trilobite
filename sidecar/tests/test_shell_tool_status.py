@@ -18,6 +18,7 @@ from tlb_agent.core.models import ChatMessage, ChatRequest
 @pytest.mark.parametrize("output, ok", [
     ("执行错误: shell=cmd.exe timed_out=true\n命令执行超时（1s）", False),
     ("执行错误: shell=cmd.exe exit_code=7\ncheck failed", False),
+    ("执行错误: policy=process_termination blocked=true\n命令被安全策略拦截", False),
     ("shell=cmd.exe exit_code=0\ncheck passed", True),
     ("shell=cmd.exe exit_code=0\n操作已取消（测试样例日志）", True),
 ])

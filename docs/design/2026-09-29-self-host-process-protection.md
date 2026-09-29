@@ -1,18 +1,18 @@
 # 自我改进时的宿主进程防护
 
-日期：2026-09-29。状态：**Proposed / planned**。本次为 DESIGN，未修改运行代码、Sprint 或 features。
+日期：2026-09-29。状态：用户后续授权实施最小修复，**implemented：显式误操作防护、取消沿用运行时、自身源码 Cargo 输出隔离**；原生 Windows 178 项回归通过。**planned：OS 权限隔离与稳定 broker**。完整 Tauri 自我改进/macOS 实机仍待验收，features 未改。证据见 `docs/testing/2026-09-29-self-host-process-protection.md`。
 
 ## 问题与现状（implemented）
 
 最近两次任务为了清 Cargo 构建锁执行 `taskkill /F /IM cargo.exe /T`，杀掉 cargo run 的宿主后代，任务账本停在 tool_start。证据见 `docs/testing/2026-09-29-dev-process-exit.md`。
 
-`tools/advanced.py` 的 shell_exec 和 shell_exec_global 共用 run_shell，但当前高危列表不包含本次命令。`tools/shell_runtime.py` 的私有 Windows Job 管超时、取消和收尾；它不限制命令主动终止其他进程。`core/shell_policy.py` 是免授权分类，源码已明确不是沙箱。用户允许命令执行也不代表该命令可以破坏运行智能体所需的宿主。
+修复前 `tools/advanced.py` 的 shell_exec 和 shell_exec_global 共用 run_shell，但高危列表不包含本次命令。现已在共享执行层识别并拒绝显式进程终止。`tools/shell_runtime.py` 的私有 Windows Job 管超时、取消和收尾；它不限制命令主动终止其他进程。`core/shell_policy.py` 是免授权分类，源码已明确不是沙箱。用户允许命令执行也不代表该命令可以破坏运行智能体所需的宿主。
 
 `scripts/run-source-runtime.mjs` 已可直接启动预构建宿主；源运行能力不能被当作完整进程权限隔离。提示词约束和 Git worktree 同样不提供 OS 进程访问隔离。
 
 ## 推荐顺序
 
-### 1. 最小误操作防护（planned）
+### 1. 最小误操作防护（implemented；非 OS 隔离）
 
 - 在两个 shell 工具共同的执行入口、真正创建命令进程前做一致检查，覆盖原始命令及可识别的 cmd/PowerShell 包裹。禁止识别到的 taskkill、Stop-Process、kill/pkill 等自由进程终止操作，返回明确失败及可用替代路径；不能只在 shell_exec_global 授权分类中检查。
 - 模型需要取消任务时，由已有运行时持有的命令 Job/进程句柄执行；不让模型自行选任意 PID，更不按进程名称批量终止。若后续增加持久任务，使用运行时登记的 task_id 取消，不接受任意 PID。
@@ -22,7 +22,7 @@
 
 该阶段保留任意 shell 的日常开发能力，避免把全部 shell 改成结构化 argv 白名单；边界诚实标为误操作防护。提示词同步提醒，不把提示词作为唯一实现。
 
-### 2. 消除构建锁诱因（planned）
+### 2. 消除构建锁诱因（输出目录隔离 implemented；正式入口建议保留）
 
 - 启动宿主与 Agent 验证构建使用不同的 Cargo target/build 输出目录。Agent 目录由运行时按实例/代际计算绝对路径，例如 `<data_root>/builds/<generation_id>/cargo-target`，通过 CARGO_TARGET_DIR 注入工具执行环境，不能依赖 cwd。
 - 如环境显式配置独立 build-dir，须同样避免共享；共享 registry 缓存仍可能有锁，需要等待并按超时返回可诊断结果，不能承诺隔离输出目录消除所有锁。

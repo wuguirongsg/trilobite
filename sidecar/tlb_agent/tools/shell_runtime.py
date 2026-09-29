@@ -4,16 +4,51 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import json
 import locale
+import logging
 import os
+import re
 import signal
 import subprocess
 import sys
 from pathlib import Path
 
+from tlb_agent.tools.shell_guard import process_termination_command
+
 DEFAULT_SHELL_TIMEOUT = 120
 MAX_SHELL_TIMEOUT = 600
+_LOGGER = logging.getLogger(__name__)
+
+
+def _shell_environment(cwd: str) -> tuple[dict[str, str], Path | None]:
+    """Separate self-source validation artifacts from the running Cargo host."""
+    env = os.environ.copy()
+    source = env.get("TLB_SOURCE_ROOT", "").strip()
+    if not source:
+        return env, None
+    source_root = Path(source)
+    if not source_root.is_absolute():
+        raise ValueError("TLB_SOURCE_ROOT 必须是绝对路径")
+    if not Path(cwd).resolve().is_relative_to(source_root.resolve()):
+        return env, None
+    from tlb_agent.core.paths import data_root
+
+    root = data_root()
+    if not root.is_absolute():
+        raise ValueError("自我改进构建的数据根必须是绝对路径")
+    generation = env.get("TLB_GENERATION_ID", "").strip() or "baseline"
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,96}", generation):
+        generation = hashlib.sha256(generation.encode("utf-8")).hexdigest()[:24]
+    build_root = root.resolve() / "builds" / generation
+    target = build_root / "cargo-target"
+    build = build_root / "cargo-build"
+    target.mkdir(parents=True, exist_ok=True)
+    build.mkdir(parents=True, exist_ok=True)
+    env["CARGO_TARGET_DIR"] = str(target)
+    env["CARGO_BUILD_BUILD_DIR"] = str(build)
+    return env, target
 
 
 def _decode_output(raw: bytes) -> tuple[str, str]:
@@ -72,6 +107,20 @@ async def _stop_process_tree(proc, job) -> None:
 
 
 async def run_shell(command: str, cwd: str, timeout: float, output_limit: int) -> str:
+    blocked = process_termination_command(command)
+    if blocked:
+        # Audit only the recognised operation, not raw command text or secrets.
+        _LOGGER.warning(
+            "shell process termination blocked: %s", blocked,
+            extra={"event": "shell_process_termination_blocked"},
+        )
+        return (
+            "执行错误: policy=process_termination blocked=true\n"
+            f"命令被安全策略拦截：禁止通过 {blocked} 自行终止进程。"
+            "这可能误杀当前宿主、侧车或其他任务。请由运行时取消当前任务；"
+            "构建锁应等待或使用独立构建目录，不要按名称清理 cargo/rustc。"
+        )
+    env, cargo_target = _shell_environment(cwd)
     shell = (os.environ.get("COMSPEC") or "cmd.exe") if sys.platform == "win32" else "/bin/sh"
     proc = None
     job = None
@@ -86,6 +135,7 @@ async def run_shell(command: str, cwd: str, timeout: float, output_limit: int) -
             proc = await asyncio.create_subprocess_exec(
                 sys.executable, str(Path(__file__).with_name("shell_worker.py")),
                 cwd=cwd,
+                env=env,
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.STDOUT,
@@ -98,6 +148,7 @@ async def run_shell(command: str, cwd: str, timeout: float, output_limit: int) -
         else:
             proc = await asyncio.create_subprocess_shell(
                 command, executable=shell, cwd=cwd,
+                env=env,
                 stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.STDOUT,
@@ -122,6 +173,8 @@ async def run_shell(command: str, cwd: str, timeout: float, output_limit: int) -
             f"shell={shell} exit_code={proc.returncode} "
             f"timeout_seconds={timeout:g} encoding={encoding}"
         )
+        if cargo_target is not None:
+            header += " cargo_target_dir=" + json.dumps(str(cargo_target), ensure_ascii=False)
         if timed_out:
             return (
                 f"执行错误: {header} timed_out=true\n"

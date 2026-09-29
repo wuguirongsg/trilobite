@@ -85,6 +85,8 @@ async def shell_exec(
     timeout_seconds: 默认 120 秒，范围 1–600；cargo check、构建、测试等长任务按需传 600。
     必须直接执行并等待命令完成，不要使用 start /B、nohup、后台 &、Start-Process 等
     绕过等待；工具结束/超时/取消都会清理后代，不能由本工具启动持久后台服务。
+    禁止用 taskkill / Stop-Process / kill 等自行终止进程，取消交给运行时。
+    在 Trilobite 自身源码内运行时，Cargo 输出已自动隔离；不要覆盖其构建目录或杀进程清锁。
     """
     cmd_lower = command.lower()
     for blocked in _SHELL_BLOCKLIST:
@@ -240,6 +242,8 @@ async def shell_exec_global(
     powershell.exe 或 pwsh。超时/取消后清理整个命令树；返回 exit_code 与有界输出。
     必须直接执行，不要用 start /B、nohup、后台 &、Start-Process 绕过等待；
     工具结束也会清理后代，不能启动持久后台服务。超时保留已输出日志并返回失败。
+    禁止用 taskkill / Stop-Process / kill 等自行终止进程，取消交给运行时。
+    cwd 在 Trilobite 自身源码内时 Cargo 输出自动隔离；不要覆盖其构建目录或杀进程清锁。
     """
     import tempfile
     cmd_lower = command.lower()
