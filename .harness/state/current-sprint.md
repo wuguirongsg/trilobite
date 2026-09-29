@@ -7,6 +7,7 @@
 **完成标准**：按 `docs/design/2026-09-29-windows-tools-adaptation-plan.md` 顺序满足 feat-win-* 验收；单机实现、设备/应用实机与 macOS/干净机器验证分别记录，完成状态只以 features.json 为准。
 **默认 Session 阶段**：BUILD
 **当前交接**：W01–W04 已实施并通过原生 Windows 组合回归 303 passed、1 deselected（本机未装 Z3）；证据见 `docs/testing/2026-09-29-windows-tools-adaptation.md`。下一项 W05 路径/可信根边界 → W06 脚本搜索/编码 → W07 下载工具；剩余批次保持 planned。当前应用需重新加载 sidecar 代码，真实 Tauri/macOS/设备/干净机器验收和原语音实机验收仍待证据。
+**W01 后续修复**：用户截图暴露固定 30 秒不适合构建和超时卡片误报成功；已改为默认 120 秒、`timeout_seconds` 1–600 秒，直接前台受管执行，超时保留日志并发送失败状态。补充原生 217/前端 15 回归通过，含实际 31 秒命令和截图同类后台管道复现；待重启 sidecar，未宣告真实 Cargo/桌面验收。见 `docs/testing/2026-09-29-shell-timeout-fix.md`。
 **当前授权与排期**：用户明确要求按审计建议拆任务、排优先级并开始适配；计划见 `docs/design/2026-09-29-windows-tools-adaptation-plan.md`，原审计见 `docs/testing/2026-09-29-windows-agent-tools-audit.md`。
 **当前有效决策**：Windows 每命令私有 Job + 启动门；POSIX 保留 session/process group；默认 cmd.exe 与显式 PowerShell；授权复杂语法保守要求确认，内部 worker 固定 UTF-8，文件编辑不整体改换行。详见适配计划。
 

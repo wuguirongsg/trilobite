@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-29 16:49] FIX 修复 shell 固定 30/60 秒与超时误显示完成：两工具默认 120、可配 1–600，保留超时日志、关闭后代管道，普通/授权分支传播失败；原生 217/前端 15 通过，代码 88df8d1，待重启 sidecar，features 未改 → ../../docs/testing/2026-09-29-shell-timeout-fix.md
+
 [2026-09-29 16:18] DONE Windows 工具计划已登记 14 项，首批四项 P0 完成：命令私有 Job/取消与输出、逐段授权、worker UTF-8、CRLF/BOM；原生 303 passed、1 deselected，原有 145 项状态保留；下一批路径/搜索/下载，实机/macOS/分发待验 → sessions/2026-09-29-1618.md
 
 [2026-09-29 15:50] PLAN 用户授权 Windows 工具适配：登记 14 项 feat-win-*，复用 Node 分发验收；当前 Sprint 切换 BUILD，按 W01–W04 顺序实施四项 P0，原语音实机待验状态保留 → ../../docs/design/2026-09-29-windows-tools-adaptation-plan.md

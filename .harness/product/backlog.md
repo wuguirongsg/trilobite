@@ -32,6 +32,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-09-29] [用户·VERIFY → FIX] 截图反馈 shell_exec 固定 30 秒导致 Cargo/前端构建超时，`start /B` 仍被终止且 UI 误显示已完成。已修复为默认 120 秒、可配置 1–600 秒，超时保留日志并在普通/授权聊天分支发送失败状态；原生回归 217/前端 15 通过，需重启 sidecar 后实机使用，功能状态未改。证据见 `docs/testing/2026-09-29-shell-timeout-fix.md`。
+
 - [2026-09-29] [用户·持续旁路语音/DESIGN] 希望语音侧拥有独立 LLM 对话上下文，定期观察主 Agent 后自行生成口语。建议在当前单句独立表达基础上增加每 run 有界解说状态，事件更新+定时判断，有新重要事实才调用；只读公开进展/动作状态，区分生成与实际播放，不回流主任务，不无变化重复解说。可改善连贯性属于推断，声音需单测；Proposed / planned，未改运行代码/Sprint/features，见 `docs/design/2026-09-29-stateful-voice-narrator.md`。
 
 - [2026-09-29] [VERIFY·用户口语澄清/DESIGN] **优先口语措辞，不只是声调**：用户希望“收到、好的、我看看、咦、哦、哈哈”等随场景出现。11:42 新代码任务两条 commentary 全为自然、无标签/上述措辞，合成前文本已是执行汇报。建议独立无工具的口语表达步骤，基于可信公开进展生成短稿与 tone，再由豆包发声；可先复用有效文本模型，但增加异步调用成本/时延。该提案随后获得用户授权并实施（见已规划区）；真实口语/声音仍待证据。详见 `docs/design/2026-09-29-spoken-expression-layer.md`。
@@ -147,6 +149,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 - [2026-09-07] [用户确认] 智能体自操作采用交错迭代：Goal Agenda 后插入类型化动作协议与 L0 应用内控制；主动消息 Outbox、设置变更提案在 Scheduler 与 Outcome 具备后再进入当前开发队列。详见 `docs/design/2026-09-07-agent-self-operation-control-plane-design.md`。
 
 ## 已知约束与坑
+
+- [2026-09-29] 受管 shell 的 `start /B` 等后台命令仍属于该调用的 Job/进程组，可能持有输出管道；外层退出 0 不代表编译完成，调用结束会清理后代。长构建应直接执行并设置 `timeout_seconds`（默认 120、最高 600），超时必须传播失败并保留日志。— 截图同类原生复现与 31 秒前台回归通过，见 `docs/testing/2026-09-29-shell-timeout-fix.md`。
 
 - [2026-09-29] Windows cp936、Unix 清理 API、复合授权和 CRLF 问题为改造前基线；对应四项 P0 已修复并有原生回归，路径大小写/组件边界仍待 W05。外部命令先检测 UTF-8/常见 UTF-16，再按 Windows ANSI 页解码，任意程序编码不能保证自动识别。— 基线见 `docs/testing/2026-09-29-windows-agent-tools-audit.md`，实施证据见 `docs/testing/2026-09-29-windows-tools-adaptation.md`；不以沙箱启动失败或可选依赖缺失冒充平台缺陷。
 
