@@ -1,5 +1,9 @@
 # 工作中新增约束
 
+- [2026-09-29] 审计后的四项 Windows P0 已实施：按命令 Job/启动门、逐段授权、worker UTF-8、CRLF/BOM 编辑，原生组合回归 303 passed、1 deselected。外部 shell 任意编码不能保证自动识别；UTF-8/常见 UTF-16/Windows ANSI 为当前支持范围。真实 Tauri/macOS/设备/分发仍待验；下面两条为改造前审计历史，不应再视为未修复 P0。— 见 `docs/testing/2026-09-29-windows-tools-adaptation.md`。
+
+- [2026-09-29] Codex Windows 沙箱可能在 pytest 创建临时目录后触发 ACL 拒绝，asyncio 子进程也可能 WinError 5；相关原生隔离测试可通过。不能把这些宿主沙箱限制当作产品缺陷。运行本仓 native pytest 使用新的 workspace 临时目录且禁用 cache/bytecode；不删除或重用未验证目录。— 本次回归证据。
+
 - [2026-09-29] Windows 工具审计已复现：shell_exec 的进程组清理使用仅 Unix 可用的 os.getpgid/os.killpg；原生 Windows 普通 echo 可执行，不能误报为所有命令均无法启动。文件编辑对 CRLF/LF 精确匹配失败，路径字符串前缀对大小写敏感，搜索文本扩展缺少 ps1/bat/cmd/psm1/psd1。— 当前源码与本机无副作用探针；待适配，未改功能状态。
 
 - [2026-09-29] Windows cp936 环境下，shell_exec 固定 UTF-8 解码会损坏 GBK 输出，shell_exec_global 的默认 text=True 解码可丢失 UTF-8 输出；异步 worker 的 UTF-8 JSON 输入与默认系统 stdin 编码不一致，中文 Python 任务可失败。shell 全局只读判定还会错误放行 echo 后接 & del/Remove-Item 的复合字符串；只运行了分类函数，没有执行删除。— 当前源码与本机探针，需统一内部 UTF-8 协议和按真实 shell 保守判定授权。

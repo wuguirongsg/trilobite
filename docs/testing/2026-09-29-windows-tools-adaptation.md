@@ -16,7 +16,9 @@ python -m pytest tests/test_shell_exec.py tests/test_tools_catalog.py tests/test
 
 覆盖两工具取消真实父/子进程、超时清理、正常退出清理后台后代、父测试进程仍存活及下一条命令可运行；中文/空格路径、UTF-8 emoji 与 GBK 中文、非零退出码、3MB 输出排空/截断、Job 绑定失败不执行。最终结果 **29 passed**，包含 Python UTF-8 模式下本机 code page 回归。
 
-仍待验：真实 Tauri ChatRun 取消与宿主 Job 嵌套端到端、macOS 实机与 CI（W14）。这些不由 Windows 单机结果宣告完成。
+组合回归另补：真实 Windows 宿主 Job → Python sidecar 同类进程 → 独立命令 Job，超时清理后代且宿主正常返回；显式 PowerShell UTF-8/emoji/非零退出，以及 cmd /u 长中文输出通过。启动门和宿主都在测试目录内，并非真实 Tauri 应用。
+
+仍待验：真实 Tauri ChatRun 取消端到端、macOS 实机与 CI（W14）。这些不由 Windows 单机结果宣告完成。
 
 ## W02 · 免授权判定（implemented）
 
@@ -25,6 +27,8 @@ python -m pytest tests/test_shell_exec.py tests/test_tools_catalog.py tests/test
 补齐 git 列举/变更子命令、find/fd/rg 外部执行参数、env/time 包装执行、Windows date 设置日期，以及 `/dev/null.evil` / `NUL.txt` 不能冒充丢弃输出等边界。仍是启发式权限策略，不是 OS 沙箱，项目脚本内部副作用仍由既有可信根授权负责。
 
 原生 Windows：`test_shell_policy.py test_trusted_roots.py test_inner_agent.py test_tools_catalog.py` **97 passed**；包括 Agent `_tool_needs_auth` 实际入口。危险命令只做字符串分类，没有执行删除等动作。一次沙箱运行遭 pytest 临时目录 ACL 拒绝，换新目录原生执行获得上述有效结果；这不是产品授权故障。
+
+最终复核补上重定向必须从独立 token 开始，不能把 `echo2>&1` 截为 `echo`；`.cmd/.bat` 即使名字像只读工具也不全局免授权，`pnpm.cmd` 等已识别项目脚本仍只在可信根内免授权。对应 5 个边界例包含在最终组合回归。
 
 ## W03 · Worker UTF-8（implemented）
 
@@ -39,3 +43,11 @@ python -m pytest tests/test_shell_exec.py tests/test_tools_catalog.py tests/test
 原生 Windows：`test_files.py test_files_eol.py test_files_trusted_roots.py test_notes_read_edit.py test_file_diff_display.py test_run_workspace_context.py` **107 passed**。包含中文/空格文件路径、字节级 BOM/CRLF/LF/混合换行、替换/插入/追加、陈旧 hash、歧义、非 UTF-8 拒写和展示 diff。Host 路由由测试模拟为 UTF-8 字节写入；未宣称已做 Tauri 端到端。
 
 本机 `.venv` 从本地 uv 缓存补齐锁文件已有的 `pathspec==1.1.1`，没有修改依赖声明/锁文件；改造前失败的 gitignore 搜索回归恢复通过。W06 仍须完成 Windows 扩展名/编码策略及缺依赖诊断。
+
+## 最终组合回归与限制
+
+四组相关测试及既有 device_capture、tools_catalog、project_tools_builder、tool_execution、research_agent_dsml、evolution_lifecycle、inner_agent、false_tool_limit、max_tool_rounds：**303 passed，1 deselected（29.35s）**。设备测试使用 mock，不访问真实屏幕/摄像头；排除项仅为本机未安装 Z3 的求解完成测试。使用新的 `.harness/tmp/win-tools-integrated-20260929-02` 隔离目录、禁用 pytest cache 与 Python bytecode；临时数据不写入真实用户根。
+
+功能账本校验：原有 145 项完全保留，新增 14 项无重复 id/缺失依赖，只有本轮四项 P0 为 true；10 项后续适配和原 `feat-runtime-node-windows` 继续 false。
+
+当前未执行 macOS CI、真实 Tauri ChatRun/设备/工具链/干净机器分发验收。Python 工具代码已提交，当前应用需重启或重新应用 sidecar 源码运行时后加载；没有自动重启现有应用进程。

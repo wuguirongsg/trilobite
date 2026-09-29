@@ -6,14 +6,15 @@
 **目标**：优先修复 Windows 原生读改跑停闭环：命令树清理/授权、worker UTF-8、CRLF/BOM 编辑；后续按计划补路径、日常工具与跨平台分发验证。
 **完成标准**：按 `docs/design/2026-09-29-windows-tools-adaptation-plan.md` 顺序满足 feat-win-* 验收；单机实现、设备/应用实机与 macOS/干净机器验证分别记录，完成状态只以 features.json 为准。
 **默认 Session 阶段**：BUILD
-**当前交接**：先顺序实施 W01–W04 四项 P0；P1/P2 已规划，不提前标记完成。原语音实机验收保持待完成，用户的真实 DeepSeek/豆包主/伙伴窗口结果另行记录。
+**当前交接**：W01–W04 已实施并通过原生 Windows 组合回归 303 passed、1 deselected（本机未装 Z3）；证据见 `docs/testing/2026-09-29-windows-tools-adaptation.md`。下一项 W05 路径/可信根边界 → W06 脚本搜索/编码 → W07 下载工具；剩余批次保持 planned。当前应用需重新加载 sidecar 代码，真实 Tauri/macOS/设备/干净机器验收和原语音实机验收仍待证据。
 **当前授权与排期**：用户明确要求按审计建议拆任务、排优先级并开始适配；计划见 `docs/design/2026-09-29-windows-tools-adaptation-plan.md`，原审计见 `docs/testing/2026-09-29-windows-agent-tools-audit.md`。
+**当前有效决策**：Windows 每命令私有 Job + 启动门；POSIX 保留 session/process group；默认 cmd.exe 与显式 PowerShell；授权复杂语法保守要求确认，内部 worker 固定 UTF-8，文件编辑不整体改换行。详见适配计划。
 
 ## 上一阶段交接（语音，保留）
 
 基础闭环见 `docs/testing/2026-09-28-voice-cloud-mvp.md`，执行旁白见 `docs/testing/2026-09-29-agent-live-commentary.md`；真实云端/主伙伴窗口、done 前出声、模型公开旁白生效率、延迟与打断恢复仍须按原验收标准收口。
 **当前版本**：v0.1.0（Runtime Foundation + Note 域退场，见 `docs/releases/v0.1.0.md`）
-**当前有效决策**：docs/design/2026-09-28-voice-cloud-mvp-and-local.md、docs/design/2026-09-29-agent-live-commentary.md 与 docs/design/2026-09-29-spoken-expression-layer.md。增量为工具轮模型旁白/异步播放，不先新增说话工具。第二阶段 SenseVoice/Kokoro，本期不做。
+**语音阶段有效决策**：docs/design/2026-09-28-voice-cloud-mvp-and-local.md、docs/design/2026-09-29-agent-live-commentary.md 与 docs/design/2026-09-29-spoken-expression-layer.md。增量为工具轮模型旁白/异步播放，不先新增说话工具。第二阶段 SenseVoice/Kokoro，本期不做。
 **本次授权增量**：docs/design/2026-09-29-expressive-agent-commentary.md；实测确认可选标签全部被省略后，加强说旁白时选白名单语气的要求、直接交流正反例、合成演绎指令；增加临时同正文语气试听。代码/回归与人工听感分开验收，不增加逐句 LLM。
 **最新授权（优先于上条历史限制）**：用户确认实施 docs/design/2026-09-29-spoken-expression-layer.md；保留语气解析/合成/试听/播放基线，将口语创作转入独立无工具 LLM 上下文，经现有旁白请求异步生成，每条选中的进展增加一次调用。字幕与声音同稿，任务模型只提供公开进展；本次新增 feat-voice-spoken-expression*。
 **增量交接**：独立表达代码与后端 184/前端 248 回归、TypeScript/生产 UI/最新 debug 测试包通过；完全退出后打开本仓新包并应用/重启 sidecar，使用 `docs/testing/2026-09-29-spoken-expression-layer.md` 新多步任务，比较口语措辞、同稿字幕、音色响应、额外延迟与主/伙伴打断。feat-voice-spoken-expression 已完成；新表达及既有三项实机验收保持 false。

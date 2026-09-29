@@ -10,7 +10,7 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 当前 Sprint
 
-- Windows 智能体工具适配：用户已授权按审计建议拆分任务并开始实施；先完成四项 P0，再处理路径/搜索/日常工具 P1，最后环境提示/链接/Hook/跨平台 CI 与受管 Node 分发验收。计划见 `docs/design/2026-09-29-windows-tools-adaptation-plan.md`，唯一功能状态见 `.harness/state/features.json`。语音实机验收与伙伴重新定位方案继续保留，不由本批适配宣告完成。
+- Windows 智能体工具适配：四项 P0 已实施，原生组合回归 303 passed、1 deselected（未装 Z3）；接下来路径/搜索/日常工具 P1，再收口环境提示/链接/Hook/跨平台 CI 与受管 Node 分发验收。计划见 `docs/design/2026-09-29-windows-tools-adaptation-plan.md`，唯一功能状态见 `.harness/state/features.json`。语音实机验收与伙伴重新定位方案继续保留，不由本批适配宣告完成。
 
 ## 优先优化（Next，2026-09-16 起）
 
@@ -31,8 +31,6 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 **验收**：一次真实长任务对话中，跨回合不重复读取同一文件；运行过程中（含 HMR/重连）文字与工具块不重复、不抖动；单对话的项目规则/仓库上下文只全量注入一次。
 
 ## 待评估
-
-- [2026-09-29] [VERIFY → 用户授权 PLAN/BUILD·Windows 智能体工具] 审计已转为分批计划，登记 14 项 feat-win-* 并复用 feat-runtime-node-windows；本轮先实施四项 P0。原审计 67 passed、2 failed、1 deselected（Unix sleep 测试与缺失 pathspec）是改造前基线，不代表适配完成。审计见 `docs/testing/2026-09-29-windows-agent-tools-audit.md`，排期与验收见 `docs/design/2026-09-29-windows-tools-adaptation-plan.md`。
 
 - [2026-09-29] [用户·持续旁路语音/DESIGN] 希望语音侧拥有独立 LLM 对话上下文，定期观察主 Agent 后自行生成口语。建议在当前单句独立表达基础上增加每 run 有界解说状态，事件更新+定时判断，有新重要事实才调用；只读公开进展/动作状态，区分生成与实际播放，不回流主任务，不无变化重复解说。可改善连贯性属于推断，声音需单测；Proposed / planned，未改运行代码/Sprint/features，见 `docs/design/2026-09-29-stateful-voice-narrator.md`。
 
@@ -123,6 +121,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 已规划
 
+- [2026-09-29] [用户授权 PLAN/BUILD·Windows 智能体工具] 已登记 14 项 feat-win-*，复用 feat-runtime-node-windows；W01–W04 已实施：共享 shell 执行/私有 Job 树清理/退出码与输出编码、逐段免授权判定、同步异步 worker UTF-8、CRLF/BOM 局部编辑。303 passed、1 deselected，原有 145 项状态不变；从锁文件已有本地缓存补齐 pathspec，ignore 回归恢复。余下路径/搜索/下载/设备/媒体/提示/链接/Hook/CI 与真实应用/macOS/分发验收继续 planned。见 `docs/design/2026-09-29-windows-tools-adaptation-plan.md`、`docs/testing/2026-09-29-windows-tools-adaptation.md`。
+
 - [2026-09-29] [用户授权·独立表达 BUILD→VERIFY] 在前两次旁白代码基础上实现公开进展 → 隔离口语稿/text+tone → 豆包 TTS，经现有播放请求异步调用运行有效 LLM，主任务不等待；移除执行模型强制选标签要求，保留解析/合成指令/试听/队列。后端 184、前端 248、TypeScript/生产 UI 通过；真实口语、音色和延迟仍待 `docs/testing/2026-09-29-spoken-expression-layer.md` 复测。授权优先于前述“不逐句 LLM”的历史设计限制。
 
 - [2026-09-28] [用户授权·云端语音 MVP / BUILD→VERIFY] 豆包云端实现与自动检查已完成，用户接手真实账号与桌面音频验收；步骤见 `docs/testing/2026-09-28-voice-cloud-mvp.md`，状态以 features 为准。前面语音 DESIGN 条目为历史背景，开发排期以当前 Sprint 为准。下一阶段 SenseVoice/Kokoro，唤醒词仍后置。
@@ -148,7 +148,7 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 已知约束与坑
 
-- [2026-09-29] Windows 当前 sidecar venv 默认 cp936；shell_exec 固定 UTF-8 解码会损坏 GBK 输出，后台 worker UTF-8 JSON 与默认标准流编码不一致导致中文任务失败/乱码。清理函数直接使用 Unix API；复合命令只读判定可误放行 echo 后接 & del/Remove-Item；这些均有探针证据。CRLF 编辑与路径大小写误判也已复现。— Windows 工具审计，见 `docs/testing/2026-09-29-windows-agent-tools-audit.md`，尚未修复，不以沙箱启动失败或可选依赖未安装冒充平台缺陷。
+- [2026-09-29] Windows cp936、Unix 清理 API、复合授权和 CRLF 问题为改造前基线；对应四项 P0 已修复并有原生回归，路径大小写/组件边界仍待 W05。外部命令先检测 UTF-8/常见 UTF-16，再按 Windows ANSI 页解码，任意程序编码不能保证自动识别。— 基线见 `docs/testing/2026-09-29-windows-agent-tools-audit.md`，实施证据见 `docs/testing/2026-09-29-windows-tools-adaptation.md`；不以沙箱启动失败或可选依赖缺失冒充平台缺陷。
 
 - [2026-09-29] 合并后 Tauri/Vite 开发端口为 31420，但语音入口来源校验硬编码 1420，导致 get_voice_context 被拒绝、设置页只显示泛化的“桌面服务未启动”。已改为 debug 模式匹配 Tauri 有效配置 devUrl 的本地同源；其他端口/外部来源继续拒绝，生产/源码 nonce 和窗口边界保留。Rust 来源校验变更需完整重启桌面进程，不能只刷新 UI。 — 源码/运行进程核对及两项 Rust 回归、前端相关 22 项与 UI 构建通过。
 
