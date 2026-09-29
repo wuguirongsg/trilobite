@@ -1,6 +1,6 @@
 # Windows 智能体工具适配计划
 
-状态：**计划已获用户授权**；四项 P0 已实施，证据见 `docs/testing/2026-09-29-windows-tools-adaptation.md`。用户追加范围：TikZ/LaTeX 导出与视频生成属于当前不用的遗留功能，W09/W10 延期，保留代码及未完成记录，其余继续实施。依据：`docs/testing/2026-09-29-windows-agent-tools-audit.md`。实现与实机验证分别记录，完成状态只以 `.harness/state/features.json` 为准。
+状态：**计划已获用户授权**；P0 与 W05/W06/W07/W11/W12 已实施，后续证据见 `docs/testing/2026-09-29-windows-tools-p1.md`。用户追加范围：TikZ/LaTeX 导出与视频生成当前不用，W09/W10 延期；共享 Hook 不得直接改写，W13 改动已撤回并延期。W08/W14 的设备/跨平台/真实应用验收继续待证据。首批证据见 `docs/testing/2026-09-29-windows-tools-adaptation.md`，原审计见 `docs/testing/2026-09-29-windows-agent-tools-audit.md`；完成状态只以 `.harness/state/features.json` 为准。
 
 ## 目标与排期
 
@@ -20,13 +20,13 @@
 | 延期 · 遗留 | W10 `feat-win-media-uri` | 视频生成/预览当前不用，用户明确本轮不做；保留实现与验收记录 | W01 | 暂不排期 |
 | P2 · 收口 | W11 `feat-win-runtime-context` | 系统提示包含真实 OS/默认 Shell/Python/必要依赖，浏览器 UA 与运行平台一致；不伪报能力 | W01 | 0.5 |
 | P2 · 收口 | W12 `feat-win-file-links` | UI 正确路由盘符、file URI、中文/空格路径；保持授权的文件打开边界 | W05 | 0.5 |
-| P2 · 收口 | W13 `feat-win-harness-hooks` | 将本仓 Bash/python3 Hook 接入原生 Windows 路径，保留 macOS；验证协议注入与收尾 | 无 | 0.5–1 |
-| P2 · 收口 | W14 `feat-win-tools-ci` | Windows/macOS 回归矩阵；Windows 真进程取消、中文路径/输出、CRLF 与应用读改跑停闭环 | W01–W07、W11–W13 | 1–2 + 跨平台验收 |
+| 延期 · 共享入口 | W13 `feat-win-harness-hooks` | 用户要求共享 Hook 保持原样，本轮撤回全部脚本/调用配置改动；以后独立论证 Windows 入口与 macOS 验证，不覆盖共用实现 | 无 | 暂不排期 |
+| P2 · 收口 | W14 `feat-win-tools-ci` | Windows/macOS 回归矩阵；Windows 真进程取消、中文路径/输出、CRLF 与应用读改跑停闭环 | W01–W07、W11–W12 | 1–2 + 跨平台验收 |
 | 分发验收 | 既有 `feat-runtime-node-windows` | 干净 Windows 机器受管 Node/CPython/Chromium、DLL、pnpm 归档、UI 构建/晋升/失败回退；复用原功能，不重复登记 | 既有工具链功能；W14 | 1–2 + 干净机器验收 |
 
 ## 当前批次实施边界
 
-本轮按 W05 → W06 → W07 → W08 → W11 → W12 → W13 → W14 推进；单项实现、验证与提交后再开始下一项。W08 的设备/DPI、W14 的 macOS/真实应用与分发干净机器验收，缺实机证据时继续保持 false；不以本地测试冒充完成。
+本轮按 W05 → W06 → W07 → W08 → W11 → W12 → W14 推进；单项实现、验证与提交后再开始下一项。W08 的设备/DPI、W14 的 macOS/真实应用与分发干净机器验收，缺实机证据时继续保持 false；不以本地测试冒充完成。W13 共享 Hook 经用户补充要求保持原样，不能为 Windows 适配重写共享脚本或调用配置。
 
 按 W01 → W02 → W03 → W04 单项实施、验证、提交；不同时开展多个功能。W01 为 Windows 每条命令创建独立 Job Object，命令启动前完成绑定，避免超时清理误杀 sidecar；macOS/Linux 保留独立 session/process group。默认 Windows 使用 cmd.exe，PowerShell 命令通过显式 powershell.exe/pwsh 调用，工具说明和结果公开实际 Shell，不默默改变现有命令语义。
 

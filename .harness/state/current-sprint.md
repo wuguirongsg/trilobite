@@ -6,8 +6,8 @@
 **目标**：优先修复 Windows 原生读改跑停闭环：命令树清理/授权、worker UTF-8、CRLF/BOM 编辑；后续按计划补路径、日常工具与跨平台分发验证。
 **完成标准**：按 `docs/design/2026-09-29-windows-tools-adaptation-plan.md` 顺序满足 feat-win-* 验收；单机实现、设备/应用实机与 macOS/干净机器验证分别记录，完成状态只以 features.json 为准。
 **默认 Session 阶段**：BUILD
-**用户调整范围（2026-09-29）**：TikZ/LaTeX 导出 W09、视频生成/预览 W10 延期，保留遗留实现与 passes=false；综合验收移除 W10 依赖。其余按 W05/W06/W07/W08/W11/W12/W13/W14 顺序继续，设备/macOS/应用/干净机器证据分开记录。
-**当前交接**：W01–W04 已实施并通过原生 Windows 组合回归 303 passed、1 deselected（本机未装 Z3）；证据见 `docs/testing/2026-09-29-windows-tools-adaptation.md`。下一项 W05 路径/可信根边界 → W06 脚本搜索/编码 → W07 下载工具；剩余批次保持 planned。当前应用需重新加载 sidecar 代码，真实 Tauri/macOS/设备/干净机器验收和原语音实机验收仍待证据。
+**用户调整范围（2026-09-29）**：TikZ/LaTeX 导出 W09、视频生成/预览 W10 延期；共享 Hook W13 保持原样，其未提交改动已全部撤回；三项保留 passes=false，综合验收移除 W10/W13 依赖。其余按 W05/W06/W07/W08/W11/W12/W14 顺序继续，设备/macOS/应用/干净机器证据分开记录。
+**当前交接**：W01–W07、W11/W12 已满足单项验收（状态只以 features.json 为准）；本轮补路径/可信根、脚本/编码/ignore、下载、真实环境/UA 与文件链接，原生 Windows 组合 385/前端 27 通过、TypeScript 通过。W08 仅设备名称/诊断/取消恢复增量，真实相机/主伙伴避让/DPI 待验；W14 CI 配置已准备，macOS/真实 Tauri/干净机器证据待补；W09/W10/W13 延期，共享 Hook/调用配置已核对无差异。证据见 `docs/testing/2026-09-29-windows-tools-p1.md`，首批见 `docs/testing/2026-09-29-windows-tools-adaptation.md`。下一步独立补设备/应用/macOS 实机证据，不触碰共享 Hook；新代码需重新加载，原语音实机状态保留。
 **W01 后续修复**：用户截图暴露固定 30 秒不适合构建和超时卡片误报成功；已改为默认 120 秒、`timeout_seconds` 1–600 秒，直接前台受管执行，超时保留日志并发送失败状态。补充原生 217/前端 15 回归通过，含实际 31 秒命令和截图同类后台管道复现；待重启 sidecar，未宣告真实 Cargo/桌面验收。见 `docs/testing/2026-09-29-shell-timeout-fix.md`。
 **当前授权与排期**：用户明确要求按审计建议拆任务、排优先级并开始适配；计划见 `docs/design/2026-09-29-windows-tools-adaptation-plan.md`，原审计见 `docs/testing/2026-09-29-windows-agent-tools-audit.md`。
 **当前有效决策**：Windows 每命令私有 Job + 启动门；POSIX 保留 session/process group；默认 cmd.exe 与显式 PowerShell；授权复杂语法保守要求确认，内部 worker 固定 UTF-8，文件编辑不整体改换行。详见适配计划。

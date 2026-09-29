@@ -1385,10 +1385,12 @@
       "description": "UI Windows 盘符与 file URI 文件链接路由",
       "acceptance": "盘符、file URI、中文/空格路径路由正确；文件打开授权边界不放宽；前端回归与类型检查通过",
       "depends_on": ["feat-win-path-boundaries"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-win-harness-hooks",
+      "status": "deferred",
+      "deferred_reason": "2026-09-29 用户要求共享 Hook 保持原样，本轮已撤回全部脚本与配置改动，独立平台方案另议",
       "priority": "P2",
       "description": "本仓 Harness 开发 Hook 的原生 Windows 适配",
       "acceptance": "Windows 不依赖 Bash/python3/grep 完成协议注入与收尾；macOS 入口保持兼容；真实 Hook 运行有证据，同步维护协议模板",
@@ -1400,7 +1402,7 @@
       "priority": "P2",
       "description": "Windows/macOS 工具回归与真实应用读改跑停验收",
       "acceptance": "原生 Windows/macOS CI 有命令后代清理、中文路径/输出、CRLF 回归；Tauri 工具读改跑停闭环有证据；不能以 Windows 单机测试替代 macOS 或应用验收",
-      "depends_on": ["feat-win-shell-runtime", "feat-win-shell-policy", "feat-win-worker-utf8", "feat-win-file-eol", "feat-win-path-boundaries", "feat-win-text-search", "feat-win-download-tools", "feat-win-runtime-context", "feat-win-file-links", "feat-win-harness-hooks"],
+      "depends_on": ["feat-win-shell-runtime", "feat-win-shell-policy", "feat-win-worker-utf8", "feat-win-file-eol", "feat-win-path-boundaries", "feat-win-text-search", "feat-win-download-tools", "feat-win-runtime-context", "feat-win-file-links"],
       "passes": false
     }
   ]

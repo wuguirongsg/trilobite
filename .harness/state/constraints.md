@@ -1,5 +1,7 @@
 # 工作中新增约束
 
+- [2026-09-29] 用户明确共享 Hook 不可随 Windows 适配改写：`.harness/hooks/`、`.codex/hooks.json` 与 `.claude/settings.json` 保持原样，W13 本轮撤回并延期。其他系统拉取必须保持兼容；后续平台入口方案须另行论证并验证 macOS。
+
 - [2026-09-29] Windows 开发自我改进不得用全局 `taskkill /F /IM cargo.exe /T` 清构建锁：cargo run 的后代包含当前宿主，该命令会杀死自身智能体。已补共享 shell 显式误操作拦截与自身源码 Cargo 输出隔离，原生 178 项通过；私有 Job 仍只管回收，任意脚本/可进化代码的 OS 权限边界待实现，需重启 sidecar 生效。— 见 `docs/testing/2026-09-29-self-host-process-protection.md` 与原退出诊断。
 
 - [2026-09-29] 审计后的四项 Windows P0 已实施：按命令 Job/启动门、逐段授权、worker UTF-8、CRLF/BOM 编辑，原生组合回归 303 passed、1 deselected。外部 shell 任意编码不能保证自动识别；UTF-8/常见 UTF-16/Windows ANSI 为当前支持范围。真实 Tauri/macOS/设备/分发仍待验；下面两条为改造前审计历史，不应再视为未修复 P0。— 见 `docs/testing/2026-09-29-windows-tools-adaptation.md`。

@@ -10,7 +10,7 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 当前 Sprint
 
-- Windows 智能体工具适配：四项 P0 已实施，原生组合回归 303 passed、1 deselected（未装 Z3）；接下来路径/搜索/日常工具 P1，再收口环境提示/链接/Hook/跨平台 CI 与受管 Node 分发验收。计划见 `docs/design/2026-09-29-windows-tools-adaptation-plan.md`，唯一功能状态见 `.harness/state/features.json`。语音实机验收与伙伴重新定位方案继续保留，不由本批适配宣告完成。
+- Windows 智能体工具适配：四项 P0 及路径/搜索编码/下载/实际环境/文件链接已实施；本轮原生组合 385、前端 27 与 TypeScript 通过。设备增量与 CI 配置已有代码，真实相机/主伙伴窗口/DPI/macOS/Tauri/干净机器证据待补；TikZ/LaTeX、视频与共享 Hook 延期且 Hook 保持原样。计划见 `docs/design/2026-09-29-windows-tools-adaptation-plan.md`，证据见 `docs/testing/2026-09-29-windows-tools-p1.md`，唯一功能状态见 `.harness/state/features.json`。语音实机与伙伴重新定位继续保留。
 
 ## 优先优化（Next，2026-09-16 起）
 
@@ -31,6 +31,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 **验收**：一次真实长任务对话中，跨回合不重复读取同一文件；运行过程中（含 HMR/重连）文字与工具块不重复、不抖动；单对话的项目规则/仓库上下文只全量注入一次。
 
 ## 待评估
+
+- [2026-09-29] [VERIFY·Windows 后续批次] 设备可见性 API 当前只控制 main 窗口，尚未证明伙伴窗口避让/恢复前可见状态/多 DPI；W08 已修 DirectShow 名称、错误/超时与截图取消恢复，契约回归通过但真实设备验收保持 false。后续独立适配，不以本轮 mock 或 CI 配置代替实机证据。
 
 - [2026-09-29] [用户授权·BUILD/FIX] 自我改进误杀最小修复已实施：共享 shell 执行层拒绝可识别进程终止（含包裹/编码），返回失败/审计；自身源码 cwd 注入独立绝对 Cargo target/build 目录，取消沿用私有 Job。原生 178 项通过，含真实离线 Cargo 模拟宿主存活验证；需重启 sidecar，完整 Tauri/macOS 实机与 OS 权限隔离仍待验/待实施。不新增 feature、不改 passes，见 `docs/testing/2026-09-29-self-host-process-protection.md`。
 
@@ -133,6 +135,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 - [2026-09-17] [VERIFY→FIX·已完成] **“项目规则/仓库上下文按会话只注入一次”在 sidecar 重启后失效**。已在 `45167fa` 修复：将 conversation + context key 的 fingerprint 持久化到现有 `trilobite-chat/runs.db`，用事务保证比较与更新原子性；sidecar 重启后旧对话仍能识别已注入状态，规则/仓库内容 fingerprint 真正变化时仍会重新广播；SQLite 异常时降级为进程内缓存，不中断聊天。新增重启恢复回归测试，相关 sidecar 17 项测试通过。`feat-opt-context-verify` 保持 false，待真实应用重启冒烟收口。
 
 ## 已规划
+
+- [2026-09-29] [用户·共享 Hook 约束] 共享 Hook 脚本与调用配置跨系统共用，当前不可为 Windows 直接改写；本轮 W13 的全部未提交改动已恢复到原样，延期 W13 并从 W14 当前依赖中移除。今后若适配，应另行提出独立平台入口和 macOS 验证方案。
 
 - [2026-09-29] [用户·范围调整/BUILD] Windows 适配中的 TikZ/LaTeX 导出与视频生成当前不用，本轮延期 W09/W10，保留遗留实现和 passes=false；从 W14 综合验收移除视频依赖。其余路径、搜索/编码、下载、设备、环境上下文、链接、Hook 与 CI 按原优先级继续。
 
