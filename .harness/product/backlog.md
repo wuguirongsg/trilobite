@@ -10,7 +10,7 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 当前 Sprint
 
-- 伙伴智能体核心重新定位（设计前置）：代码已回到普通伙伴对话基线 `f670af78d58f30ffa708d565fa65ed884a3e1bea`；旧伙伴/OrganismCore/委派方案统一归档，仅作历史参考。下一步从“非用户驱动的感知—记忆—内在驱力—行动—结果适应”重新定义产品与最小闭环，确认前不直接实现。见 `.harness/state/current-sprint.md` 与 `docs/archive/companion-pre-reset-2026-09-23/README.md`。
+- Windows 智能体工具适配：用户已授权按审计建议拆分任务并开始实施；先完成四项 P0，再处理路径/搜索/日常工具 P1，最后环境提示/链接/Hook/跨平台 CI 与受管 Node 分发验收。计划见 `docs/design/2026-09-29-windows-tools-adaptation-plan.md`，唯一功能状态见 `.harness/state/features.json`。语音实机验收与伙伴重新定位方案继续保留，不由本批适配宣告完成。
 
 ## 优先优化（Next，2026-09-16 起）
 
@@ -32,7 +32,7 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
-- [2026-09-29] [VERIFY·Windows 智能体工具审计] 优先修 shell_exec Unix 进程树清理、Shell/复合命令授权、cp936↔UTF-8 worker 通信和 CRLF 编辑；再补路径大小写/组件边界、Windows 脚本搜索/文本编码、wget 依赖、摄像头 DirectShow 名称、Ghostscript/Mac 字体/file URI 和受管 Node 工具链验收。原生 echo/离线 Playwright 可用；中文 worker 在固定 UTF-8 对照后通过；相关测试 67 passed、2 failed、1 deselected（Unix sleep 测试与缺失 pathspec）。审计及验收建议见 `docs/testing/2026-09-29-windows-agent-tools-audit.md`；未改工具实现/Sprint/features。
+- [2026-09-29] [VERIFY → 用户授权 PLAN/BUILD·Windows 智能体工具] 审计已转为分批计划，登记 14 项 feat-win-* 并复用 feat-runtime-node-windows；本轮先实施四项 P0。原审计 67 passed、2 failed、1 deselected（Unix sleep 测试与缺失 pathspec）是改造前基线，不代表适配完成。审计见 `docs/testing/2026-09-29-windows-agent-tools-audit.md`，排期与验收见 `docs/design/2026-09-29-windows-tools-adaptation-plan.md`。
 
 - [2026-09-29] [用户·持续旁路语音/DESIGN] 希望语音侧拥有独立 LLM 对话上下文，定期观察主 Agent 后自行生成口语。建议在当前单句独立表达基础上增加每 run 有界解说状态，事件更新+定时判断，有新重要事实才调用；只读公开进展/动作状态，区分生成与实际播放，不回流主任务，不无变化重复解说。可改善连贯性属于推断，声音需单测；Proposed / planned，未改运行代码/Sprint/features，见 `docs/design/2026-09-29-stateful-voice-narrator.md`。
 

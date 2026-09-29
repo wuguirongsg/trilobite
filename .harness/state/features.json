@@ -1,7 +1,7 @@
 {
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
   "_project": "Trilobite",
-  "_sprint": "豆包云端语音 MVP",
+  "_sprint": "Windows 智能体工具适配",
   "_updated": "2026-09-29",
   "features": [
     {
@@ -1285,6 +1285,118 @@
       "description": "独立表达步骤的真实口语稿、语音与时延验收",
       "acceptance": "当前文本模型与豆包真实多步任务中出现贴合上下文的接话/承接/发现表达，不机械套语气词、不捏造事实；字幕与发声同稿，记录模型/语气/文本、额外时延与主伙伴打断，无新增迟到重播；不据 mock 或参数测试确认真人听感",
       "depends_on": ["feat-voice-spoken-expression"],
+      "passes": false
+    },
+    {
+      "id": "feat-win-shell-runtime",
+      "priority": "P0",
+      "description": "跨平台 shell 执行、按命令进程树监督、取消超时与输出诊断",
+      "acceptance": "两个 shell 工具使用共享异步执行；Windows Job Object 在命令执行前绑定并隐藏窗口，POSIX 独立进程组；原生取消/超时后后代退出且父进程继续运行；输出有界，中文/emoji 和非零退出码/Shell 可诊断；相关回归通过",
+      "depends_on": [],
+      "passes": false
+    },
+    {
+      "id": "feat-win-shell-policy",
+      "priority": "P0",
+      "description": "Windows 命令与复合 Shell 语法的免授权判定修复",
+      "acceptance": "Windows 只读命令/可执行后缀可识别；逐段检查管道/连接符，echo 后接写命令和嵌套 Shell 不免授权；复杂语法保守要求授权，保留可信根脚本与原只读 fd 重定向；授权与调用方回归通过",
+      "depends_on": [],
+      "passes": false
+    },
+    {
+      "id": "feat-win-worker-utf8",
+      "priority": "P0",
+      "description": "Python 与求解器同步异步 worker 的 UTF-8 通信",
+      "acceptance": "内部 worker 启动/父端文本通信固定 UTF-8；原生中文/emoji 代码、结果和错误往返无乱码；cp936 父环境不能改变协议；同步/异步/探测回归通过，无需安装可选求解器",
+      "depends_on": [],
+      "passes": false
+    },
+    {
+      "id": "feat-win-file-eol",
+      "priority": "P0",
+      "description": "文件局部编辑兼容 CRLF 参数并保留 UTF-8 BOM 与换行",
+      "acceptance": "LF 多行参数可匹配 CRLF 文件；替换/插入/追加保持未编辑字节和原换行/UTF-8 BOM；原字节 content_hash/stale_revision 与拒绝歧义继续有效；非 UTF-8 不静默损坏；文件工具回归通过",
+      "depends_on": [],
+      "passes": false
+    },
+    {
+      "id": "feat-win-path-boundaries",
+      "priority": "P1",
+      "description": "统一 Windows 路径成员与可信根边界",
+      "acceptance": "现代/旧文件工具共用组件边界判断；大小写、不同盘、UNC、junction 与逃逸拒绝有测试；路径不依赖当前 cwd，可信根授权不放宽",
+      "depends_on": [],
+      "passes": false
+    },
+    {
+      "id": "feat-win-text-search",
+      "priority": "P1",
+      "description": "Windows 脚本搜索、文本编码与 ignore 依赖健康",
+      "acceptance": "ps1/bat/cmd/psm1/psd1 可搜索；UTF-16/GBK 明确读取策略与错误；pathspec 缺失可诊断，gitignore 行为回归通过",
+      "depends_on": ["feat-win-path-boundaries"],
+      "passes": false
+    },
+    {
+      "id": "feat-win-download-tools",
+      "priority": "P1",
+      "description": "Windows curl/wget 可执行发现与参数适配",
+      "acceptance": "缺失 wget 有明确结果或受控替代；Windows 反斜杠/空格参数保留；curl 不走 PowerShell alias，输出编码/超时可诊断；离线回归通过",
+      "depends_on": ["feat-win-shell-runtime"],
+      "passes": false
+    },
+    {
+      "id": "feat-win-device-tools",
+      "priority": "P1",
+      "description": "Windows 摄像头名称、截图窗口与 DPI 实机适配",
+      "acceptance": "DirectShow 枚举设备名称并按名称采集；缺依赖/权限可诊断；真实截图主/伙伴隐藏与多 DPI、真实摄像头采集有证据，不以 mock 替代设备验收",
+      "depends_on": [],
+      "passes": false
+    },
+    {
+      "id": "feat-win-latex-tools",
+      "priority": "P1",
+      "description": "Windows TeX/Ghostscript 发现与中文字体适配",
+      "acceptance": "识别 gswin64c/gswin32c 与编译器；移除 Mac 字体硬依赖，缺依赖明确 unavailable；有 Windows 工具链时中文渲染有证据",
+      "depends_on": [],
+      "passes": false
+    },
+    {
+      "id": "feat-win-media-uri",
+      "priority": "P1",
+      "description": "Windows 视频预览 file URI 与 ffmpeg 执行适配",
+      "acceptance": "预览使用 Path.as_uri，中文/空格路径可加载；ffmpeg 输出解码/超时可诊断，依赖缺失不伪报成功；相关回归通过",
+      "depends_on": ["feat-win-shell-runtime"],
+      "passes": false
+    },
+    {
+      "id": "feat-win-runtime-context",
+      "priority": "P2",
+      "description": "Agent 真实 OS/Shell/Python 能力上下文与浏览器 UA",
+      "acceptance": "提示注入真实 OS、默认 Shell、Python 与实际依赖能力；Windows 命令说明不默认 POSIX；浏览器 UA 与平台一致且相关回归通过",
+      "depends_on": ["feat-win-shell-runtime"],
+      "passes": false
+    },
+    {
+      "id": "feat-win-file-links",
+      "priority": "P2",
+      "description": "UI Windows 盘符与 file URI 文件链接路由",
+      "acceptance": "盘符、file URI、中文/空格路径路由正确；文件打开授权边界不放宽；前端回归与类型检查通过",
+      "depends_on": ["feat-win-path-boundaries"],
+      "passes": false
+    },
+    {
+      "id": "feat-win-harness-hooks",
+      "priority": "P2",
+      "description": "本仓 Harness 开发 Hook 的原生 Windows 适配",
+      "acceptance": "Windows 不依赖 Bash/python3/grep 完成协议注入与收尾；macOS 入口保持兼容；真实 Hook 运行有证据，同步维护协议模板",
+      "depends_on": [],
+      "passes": false
+    },
+    {
+      "id": "feat-win-tools-ci",
+      "priority": "P2",
+      "description": "Windows/macOS 工具回归与真实应用读改跑停验收",
+      "acceptance": "原生 Windows/macOS CI 有命令后代清理、中文路径/输出、CRLF 回归；Tauri 工具读改跑停闭环有证据；不能以 Windows 单机测试替代 macOS 或应用验收",
+      "depends_on": ["feat-win-shell-runtime", "feat-win-shell-policy", "feat-win-worker-utf8", "feat-win-file-eol", "feat-win-path-boundaries", "feat-win-text-search", "feat-win-download-tools", "feat-win-media-uri", "feat-win-runtime-context", "feat-win-file-links", "feat-win-harness-hooks"],
       "passes": false
     }
   ]

@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-29 15:50] PLAN 用户授权 Windows 工具适配：登记 14 项 feat-win-*，复用 Node 分发验收；当前 Sprint 切换 BUILD，按 W01–W04 顺序实施四项 P0，原语音实机待验状态保留 → ../../docs/design/2026-09-29-windows-tools-adaptation-plan.md
+
 [2026-09-29 15:35] VERIFY 全面审计 Windows 智能体工具：确认 Unix 清理、Shell 授权/语义、worker 编码、CRLF/路径及媒体依赖缺口；原生 echo、离线 Playwright 与 UTF-8 worker 对照通过，相关回归 67 passed/2 failed/1 deselected；记录改造优先级和实机验收边界，未改运行时代码/Sprint/features → ../../docs/testing/2026-09-29-windows-agent-tools-audit.md
 
 [2026-09-29 13:07] DECISION 评估持续旁路解说：当前为公开单句改写，提议每 run 独立有界上下文与事件更新/定时判断，有变化才生成，区分播放记录、保持事实与打断；连贯性收益待验证，Proposed/未改代码或功能状态 → decisions/2026-09-29-stateful-voice-narrator.md

@@ -2,11 +2,16 @@
 
 > 由 HARNESS_SETUP 初始化时填写。阶段切换时人工更新。
 
-**阶段**：豆包云端语音 MVP + 执行旁白/独立口语表达增量（2026-09-29，代码交付，等待实机 VERIFY）
-**目标**：按钮录音 → 豆包 ASR → 可编辑转写 → 现有 ChatRun → 工具循环中的公开短旁白/终态短解说 → 豆包 TTS；独立语音设置，保持文字任务正常。
-**完成标准**：feat-voice-cloud-*、feat-voice-live-commentary-*、feat-voice-expressive-commentary*、feat-voice-tone-audition 与 feat-voice-spoken-expression* 的验收全部满足；实现测试与真实桌面/云端证据分开记录，完成状态只以 features.json 为准。
-**默认 Session 阶段**：VERIFY
-**当前交接**：用户负责真实 DeepSeek/豆包账号与主/伙伴窗口测试，基础闭环见 `docs/testing/2026-09-28-voice-cloud-mvp.md`，执行旁白见 `docs/testing/2026-09-29-agent-live-commentary.md`；重点记录 done 前出声、模型公开旁白生效率、延迟与打断恢复，再按验收标准更新功能账本。
+**阶段**：Windows 智能体工具适配（2026-09-29，用户授权 PLAN → BUILD）
+**目标**：优先修复 Windows 原生读改跑停闭环：命令树清理/授权、worker UTF-8、CRLF/BOM 编辑；后续按计划补路径、日常工具与跨平台分发验证。
+**完成标准**：按 `docs/design/2026-09-29-windows-tools-adaptation-plan.md` 顺序满足 feat-win-* 验收；单机实现、设备/应用实机与 macOS/干净机器验证分别记录，完成状态只以 features.json 为准。
+**默认 Session 阶段**：BUILD
+**当前交接**：先顺序实施 W01–W04 四项 P0；P1/P2 已规划，不提前标记完成。原语音实机验收保持待完成，用户的真实 DeepSeek/豆包主/伙伴窗口结果另行记录。
+**当前授权与排期**：用户明确要求按审计建议拆任务、排优先级并开始适配；计划见 `docs/design/2026-09-29-windows-tools-adaptation-plan.md`，原审计见 `docs/testing/2026-09-29-windows-agent-tools-audit.md`。
+
+## 上一阶段交接（语音，保留）
+
+基础闭环见 `docs/testing/2026-09-28-voice-cloud-mvp.md`，执行旁白见 `docs/testing/2026-09-29-agent-live-commentary.md`；真实云端/主伙伴窗口、done 前出声、模型公开旁白生效率、延迟与打断恢复仍须按原验收标准收口。
 **当前版本**：v0.1.0（Runtime Foundation + Note 域退场，见 `docs/releases/v0.1.0.md`）
 **当前有效决策**：docs/design/2026-09-28-voice-cloud-mvp-and-local.md、docs/design/2026-09-29-agent-live-commentary.md 与 docs/design/2026-09-29-spoken-expression-layer.md。增量为工具轮模型旁白/异步播放，不先新增说话工具。第二阶段 SenseVoice/Kokoro，本期不做。
 **本次授权增量**：docs/design/2026-09-29-expressive-agent-commentary.md；实测确认可选标签全部被省略后，加强说旁白时选白名单语气的要求、直接交流正反例、合成演绎指令；增加临时同正文语气试听。代码/回归与人工听感分开验收，不增加逐句 LLM。
