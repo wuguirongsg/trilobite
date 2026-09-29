@@ -17,7 +17,9 @@ def _decode_output(raw: bytes) -> tuple[str, str]:
     if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
         return raw.decode("utf-16", errors="replace"), "utf-16"
     # cmd /u writes UTF-16LE to pipes without a BOM.
-    if raw and len(raw) % 2 == 0 and raw[1::2].count(0) > len(raw) // 4:
+    if raw and len(raw) % 2 == 0 and (
+        raw.endswith(b"\r\x00\n\x00") or raw[1::2].count(0) > len(raw) // 4
+    ):
         return raw.decode("utf-16-le", errors="replace"), "utf-16-le"
     try:
         return raw.decode("utf-8-sig"), "utf-8"

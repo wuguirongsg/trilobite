@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import ctypes
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -44,16 +46,17 @@ def _tree_command(tmp_path, *, background=False):
     child = tmp_path / "child.py"
     child.write_text(
         "import json, os, time\n"
-        f"with open({str(marker)!r}, 'w') as f:\n"
+        f"with open({str(marker.with_suffix('.tmp'))!r}, 'w') as f:\n"
         "    json.dump([os.getpid(), os.getppid()], f)\n"
+        f"os.replace({str(marker.with_suffix('.tmp'))!r}, {str(marker)!r})\n"
         "time.sleep(30)\n", encoding="utf-8",
     )
     parent = tmp_path / "parent.py"
     parent.write_text(
-        "import subprocess, sys, time\n"
+        "import os, subprocess, sys, time\n"
         f"subprocess.Popen([sys.executable, {str(child)!r}], "
         "stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
-        + ("time.sleep(0.5)\n" if background else "time.sleep(30)\n"),
+        + (f"while not os.path.exists({str(marker)!r}):\n    time.sleep(0.01)\n" if background else "time.sleep(30)\n"),
         encoding="utf-8",
     )
     return _python_command(parent), marker
@@ -176,6 +179,55 @@ def test_native_encoding_independent_of_python_utf8_mode(monkeypatch):
     text, encoding = shell_runtime._decode_output("中文".encode("gbk"))
     assert text == "中文"
     assert encoding == "cp936"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows explicit shells")
+def test_explicit_powershell_utf8_and_cmd_unicode_output(tmp_path):
+    powershell = shutil.which("powershell.exe")
+    if powershell is None:
+        pytest.skip("PowerShell unavailable")
+    script = '[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); Write-Output "中文🙂"; exit 9'
+    encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
+    command = subprocess.list2cmdline([powershell, "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded])
+    out = asyncio.run(run_shell(command, str(tmp_path), 15, 1000))
+    assert "中文🙂" in out and "exit_code=9" in out
+    out = asyncio.run(run_shell("cmd.exe /u /c echo " + "中文" * 100, str(tmp_path), 10, 1000))
+    assert "中文" * 100 in out
+    assert "encoding=utf-16-le" in out
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows nested host job")
+def test_command_job_nested_in_host_job_keeps_host_alive(tmp_path):
+    from pathlib import Path
+    from tlb_agent.tools.windows_job import WindowsJob
+
+    command, marker = _tree_command(tmp_path)
+    host = tmp_path / "host.py"
+    host.write_text(
+        "import sys\nsys.stdin.buffer.read(1)\n"
+        "import asyncio, json\nfrom tlb_agent.tools.shell_runtime import run_shell\n"
+        f"result = asyncio.run(run_shell({command!r}, {str(tmp_path)!r}, 3, 1000))\n"
+        "print(json.dumps({'result': result, 'host_alive': True}))\n",
+        encoding="utf-8",
+    )
+    outer = WindowsJob()
+    proc = None
+    try:
+        proc = subprocess.Popen(
+            [sys.executable, str(host)], cwd=str(Path(advanced.__file__).resolve().parents[2]),
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+        outer.assign(proc.pid)
+        stdout, stderr = proc.communicate(input=b"x", timeout=20)
+        assert proc.returncode == 0, stderr
+        result = json.loads(stdout.decode("ascii"))
+        assert result["host_alive"] and "超时" in result["result"]
+        _assert_tree_stopped(marker)
+    finally:
+        outer.close()
+        if proc is not None:
+            proc.wait(timeout=5)
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows launch gate")
