@@ -130,3 +130,9 @@ def test_agent_authorization_entry_uses_compound_policy(monkeypatch):
     monkeypatch.setattr(shell_policy.sys, "platform", "win32")
     assert _tool_needs_auth("shell_exec_global", {"command": "echo ok & del f"}, "session")
     assert not _tool_needs_auth("shell_exec_global", {"command": "git.exe status"}, "session")
+
+
+@pytest.mark.parametrize("command", ["echo2>&1", "dir2>NUL", "git.cmd status", "dir.bat", "type.cmd f"])
+def test_redirection_cannot_shorten_program_and_wrappers_are_not_readonly(command, monkeypatch):
+    monkeypatch.setattr(shell_policy.sys, "platform", "win32")
+    assert shell_policy.shell_global_needs_auth(command, "C:\\outside")

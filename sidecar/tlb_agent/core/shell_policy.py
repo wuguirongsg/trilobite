@@ -55,7 +55,7 @@ _WRITE_MARKERS = (
 # 无害的 fd 重定向：从命令中剔除后再看是否残留输出重定向。
 # 覆盖：2>&1、1>&2、N>&-、2>/dev/null、&>/dev/null、2>>/dev/null 等。
 _FD_REDIRECT_RE = re.compile(
-    r"(?:\d*&?>>?|&>>?)\s*(?:&\s*\d+|&\s*-|/dev/null)(?=$|[\s|;&])"
+    r"(?<!\S)(?:\d*&?>>?|&>>?)\s*(?:&\s*\d+|&\s*-|/dev/null)(?=$|[\s|;&])"
 )
 # 残留的「输出重定向到文件」标记。
 _OUTPUT_REDIRECT_RE = re.compile(r">>?")
@@ -84,7 +84,7 @@ def _has_write_intent(command: str) -> bool:
     # 再看是否残留「输出重定向到文件」（> file / >> file / >&file）。
     stripped = _FD_REDIRECT_RE.sub(" ", lowered)
     if sys.platform == "win32":
-        stripped = re.sub(r"\d*>>?\s*nul(?=$|[\s|;&])", " ", stripped)
+        stripped = re.sub(r"(?<!\S)\d*>>?\s*nul(?=$|[\s|;&])", " ", stripped)
     return _OUTPUT_REDIRECT_RE.search(stripped) is not None
 
 
@@ -100,7 +100,7 @@ def _simple_commands(command: str) -> list[list[str]] | None:
     text = _FD_REDIRECT_RE.sub(" ", command)
     # NUL is a device only on Windows.
     if windows:
-        text = re.sub(r"\d*>>?\s*nul(?=$|[\s|;&])", " ", text, flags=re.I)
+        text = re.sub(r"(?<!\S)\d*>>?\s*nul(?=$|[\s|;&])", " ", text, flags=re.I)
     segments = []
     tokens = []
     token = ""
@@ -180,6 +180,8 @@ def _is_simple_readonly(tokens: list[str]) -> bool:
             tokens = tokens[1:]
     if not tokens:
         return False
+    if ntpath.basename(tokens[0]).lower().endswith((".cmd", ".bat")):
+        return False  # wrappers are scripts, regardless of their basename
     first = _command_name(tokens[0])
     if first not in READONLY_COMMANDS or first in _WRITE_COMMAND_PREFIXES:
         return False
