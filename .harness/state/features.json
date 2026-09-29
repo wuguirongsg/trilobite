@@ -1246,6 +1246,22 @@
       "acceptance": "真实多步任务在 done 前听到上下文相关旁白；记录模型公开旁白生效率、播放延迟、主/伙伴打断恢复与真人听感，不朗读 reasoning 或最终全文",
       "depends_on": ["feat-voice-live-commentary-playback", "feat-voice-cloud-verify"],
       "passes": false
+    },
+    {
+      "id": "feat-voice-expressive-commentary",
+      "priority": "P0",
+      "description": "旁白口语化、可选白名单语气与动态豆包合成指令",
+      "acceptance": "公开工具轮自然/疑问/惊喜/轻松/认真标签经解析后成为事件元数据，正文与字幕不含标签；旧文本与非法标签兼容降级，reasoning/最终全文不采；服务端按权威事件映射动态 context_texts，不新增逐句 LLM 或说话工具；终态提示口语化；相关回归通过",
+      "depends_on": ["feat-voice-live-commentary-playback"],
+      "passes": false
+    },
+    {
+      "id": "feat-voice-expressive-commentary-verify",
+      "priority": "P0",
+      "description": "豆包旁白情绪与口语化听感实机验收",
+      "acceptance": "当前 DeepSeek/豆包多步任务中语气贴合真实发现、表达自然适度、标签不播报，主/伙伴无新增迟到或打断问题；记录音色、文本、tone 与人工听感，同音色 A/B 比较，不能只据字幕确认音频效果",
+      "depends_on": ["feat-voice-expressive-commentary", "feat-voice-live-commentary-verify"],
+      "passes": false
     }
   ]
 }
