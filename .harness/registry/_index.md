@@ -14,6 +14,7 @@
 ---
 
 <!-- 新条目追加到这里（上方） -->
+[2026-09-29 17:44] FIX 删除 set_active_llm 中写向旧 "inknote" 钥匙串服务的死代码（src-tauri/src/commands/config.rs）：消除 macOS 授权弹窗；全仓无读取方，密钥存储仍在 trilobite/api_keys，未做编译验证
 
 [2026-09-29 16:18] DONE Windows 工具计划已登记 14 项，首批四项 P0 完成：命令私有 Job/取消与输出、逐段授权、worker UTF-8、CRLF/BOM；原生 303 passed、1 deselected，原有 145 项状态保留；下一批路径/搜索/下载，实机/macOS/分发待验 → sessions/2026-09-29-1618.md
 
