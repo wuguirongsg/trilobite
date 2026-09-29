@@ -1377,7 +1377,7 @@
       "description": "Agent 真实 OS/Shell/Python 能力上下文与浏览器 UA",
       "acceptance": "提示注入真实 OS、默认 Shell、Python 与实际依赖能力；Windows 命令说明不默认 POSIX；浏览器 UA 与平台一致且相关回归通过",
       "depends_on": ["feat-win-shell-runtime"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-win-file-links",
