@@ -1270,6 +1270,22 @@
       "acceptance": "设置页临时语气选择只影响手动试听，同一正文传不同白名单 tone；TTS API 默认兼容、拒绝非法值且保留鉴权/取消；运行旁白仍以服务端事件为准；UI/接口回归、TypeScript 和生产构建通过",
       "depends_on": ["feat-voice-expressive-commentary"],
       "passes": true
+    },
+    {
+      "id": "feat-voice-spoken-expression",
+      "priority": "P0",
+      "description": "独立口语表达步骤：公开进展转短口语稿与语气后异步合成",
+      "acceptance": "经 run/seq 校验的公开进展使用运行有效 LLM 的独立无工具上下文生成白名单 text/tone；保留事实与原进展，字幕与声音同稿；有界调用、去重、超时/取消/过期/终态丢弃，文字任务不等待；原 ASR/TTS 试听与鉴权继续工作；后端/前端回归、类型/UI/桌面构建通过",
+      "depends_on": ["feat-voice-expressive-commentary", "feat-voice-tone-audition"],
+      "passes": false
+    },
+    {
+      "id": "feat-voice-spoken-expression-verify",
+      "priority": "P0",
+      "description": "独立表达步骤的真实口语稿、语音与时延验收",
+      "acceptance": "当前文本模型与豆包真实多步任务中出现贴合上下文的接话/承接/发现表达，不机械套语气词、不捏造事实；字幕与发声同稿，记录模型/语气/文本、额外时延与主伙伴打断，无新增迟到重播；不据 mock 或参数测试确认真人听感",
+      "depends_on": ["feat-voice-spoken-expression"],
+      "passes": false
     }
   ]
 }
