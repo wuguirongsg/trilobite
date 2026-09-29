@@ -32,7 +32,7 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
-- [2026-09-29] [用户·语音输出修正/DESIGN] **执行循环中的自然模型旁白**：希望复现工具调用之间的简短执行独白，而非只有固定开场与终态摘要。建议复用已区分的 agent_narration 公共 content，经工具轮分类发布 commentary，异步有界 TTS；不播原始 reasoning 或最终全文。report_progress 作为 content 不稳定模型的兼容候选，不能 await 播放。详见 `docs/design/2026-09-29-agent-live-commentary.md`；Proposed/未实现，基础云端验收继续待用户结果。
+- [2026-09-29] [用户确认·执行旁白 BUILD] **执行循环中的自然模型旁白**：已授权并实施 agent_narration 公共 content → 工具轮 commentary → 异步有界 TTS/字幕，移除固定开场，保留终态短解说；不播原始 reasoning 或最终全文。代码与自动验证完成（experimental），真实 DeepSeek/豆包生效率与延迟待用户按 `docs/testing/2026-09-29-agent-live-commentary.md` 验收。report_progress 仍为 content 不稳定模型的 planned 兼容候选，只在实测后评估，不等待播放。详见 `docs/design/2026-09-29-agent-live-commentary.md`；基础云端验收也待用户结果。
 
 - [2026-09-28] [用户·语音设置位置/DESIGN] **明确语音配置入口与文本 LLM 的关系**：建议设置侧栏新增独立“语音”（LLM 后），含豆包共享凭据、语音输入、输出、解说；全局配置由主/伙伴共用，会话保留即时静音/停播。解说文本跟随 run 的有效 LLM，第二阶段同页增加本地 provider/资源；保存/待生效/测试状态区分。已补入语音实施文档 §8，仍为设计建议/未实现，不改 Sprint/features。
 
@@ -135,6 +135,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 - [2026-09-07] [用户确认] 智能体自操作采用交错迭代：Goal Agenda 后插入类型化动作协议与 L0 应用内控制；主动消息 Outbox、设置变更提案在 Scheduler 与 Outcome 具备后再进入当前开发队列。详见 `docs/design/2026-09-07-agent-self-operation-control-plane-design.md`。
 
 ## 已知约束与坑
+
+- [2026-09-29] 工具选择轮的 agent_narration 公开 content 不保证每个模型/轮次都有，无工具最终答复也会经过相同来源；必须在工具解析后分类，不能将所有 thought chunk 送 TTS。当前只接受短文本并设置 10 秒时效，快速完成或慢合成时可能只播放终态解说；需用真实多步任务测旁白生效率和延迟，再决定是否增加显式 report_progress。 — 本次流契约与调度回归；尚未获得真实 DeepSeek/豆包音频证据。
 
 - [2026-09-28] 首次启动与 onboarding 重启可能并发生成 sidecar，令牌/端口不匹配造成 `/voice/status` 401。已用共享启动锁串行化、一次返回匹配端口与语音 token；修复后实机连接待用户复测。重新构建的 debug 包可能等待系统钥匙串访问确认，本次线程栈停在既有 `load_all_keys` 的 Security.framework 读取；由用户完成系统确认，不改凭据边界。 — 真实桌面冒烟与进程采样证据。
 
