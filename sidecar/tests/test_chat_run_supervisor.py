@@ -40,6 +40,9 @@ def test_events_persist_and_replay_by_seq(tmp_path):
         assert [event["type"] for event in events] == ["token", "done"]
         assert [event["seq"] for event in events] == [1, 2]
         assert supervisor.events_after("r1", 1) == [events[1]]
+        assert supervisor.get_run_event("r1", 2) == events[1]
+        assert supervisor.get_run_event("r1", 9) is None
+        assert supervisor.get_run_event("other", 2) is None
 
     asyncio.run(exercise())
 

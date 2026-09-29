@@ -42,7 +42,7 @@ class NarrationRequest(VoiceRequest):
     run_id: str = Field(min_length=1, max_length=80)
     conversation_id: str = Field(min_length=1, max_length=120)
     source_seq: int = Field(ge=0)
-    kind: Literal["start", "done", "error", "auth_required"]
+    kind: Literal["start", "commentary", "done", "error", "auth_required"]
 
 
 class ControlRequest(BaseModel):

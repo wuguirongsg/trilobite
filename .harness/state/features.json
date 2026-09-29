@@ -1229,7 +1229,7 @@
       "description": "任务模型的工具轮公开短旁白事件与受保护语音来源",
       "acceptance": "启用解说时提示任务模型产生短旁白；只从有实际工具的轮次发布 commentary，不采 reasoning/最终全文/被拒绝轮；服务端按 run/seq 校验后直接 TTS，不调用摘要 LLM；相关回归通过",
       "depends_on": ["feat-voice-cloud-narration"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-voice-live-commentary-playback",

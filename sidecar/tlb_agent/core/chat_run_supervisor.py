@@ -257,6 +257,20 @@ class ChatRunStore:
             return ""
         return str(payload.get("goal") or "") if isinstance(payload, dict) else ""
 
+    def get_run_event(self, run_id: str, seq: int) -> dict | None:
+        """Read one authoritative event without scanning a long token stream."""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT event FROM chat_run_events WHERE run_id = ? AND seq = ?",
+                (run_id, seq),
+            ).fetchone()
+        if row is None:
+            return None
+        payload = json.loads(row["event"])
+        if not isinstance(payload, dict):
+            return None
+        return {**payload, "seq": seq}
+
     def inner_run_events(self, run_id: str, limit: int = 4000) -> list[dict]:
         """取一个 run 的全部事件（上限保护），供父 run 进度摘要聚合。"""
         with self._connect() as conn:
@@ -471,6 +485,9 @@ class ChatRunSupervisor:
 
     def inner_run_goal(self, run_id: str) -> str:
         return self._store.inner_run_goal(run_id)
+
+    def get_run_event(self, run_id: str, seq: int) -> dict | None:
+        return self._store.get_run_event(run_id, seq)
 
     def inner_run_events(self, run_id: str, limit: int = 4000) -> list[dict]:
         return self._store.inner_run_events(run_id, limit=limit)

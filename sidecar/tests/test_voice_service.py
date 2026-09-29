@@ -2,6 +2,7 @@ import asyncio
 import json
 import gzip
 import struct
+import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -98,6 +99,46 @@ def test_narration_cancel_is_silent_and_disable_cancels_jobs(service, monkeypatc
         service.control(False, False)
         await asyncio.gather(task, return_exceptions=True)
         assert task.cancelled()
+    asyncio.run(exercise())
+
+
+def test_commentary_uses_authoritative_event_directly_without_summary_llm(service, monkeypatch):
+    async def exercise():
+        service.snapshots["r1"] = (None, service.settings, "task")
+        run = SimpleNamespace(conversation_id="c1", cancel_requested=False, status="running")
+        event = {"seq": 4500, "type": "commentary", "content": "我先核对配置，再检查启动流程。",
+                 "created_at_ms": int(time.time() * 1000)}
+        supervisor = SimpleNamespace(get_run=lambda _: run, get_run_event=lambda _run, seq: event if seq == 4500 else None)
+        monkeypatch.setattr(module, "get_chat_supervisor", lambda: supervisor)
+        llm = AsyncMock(); monkeypatch.setattr(module, "get_llm", llm)
+        speech = AsyncMock(return_value=b"wav"); monkeypatch.setattr(service, "tts", speech)
+        request = make_request(kind="commentary", source_seq=4500)
+        assert await service.narration(request) == (event["content"], b"wav")
+        assert await service.narration(request) is None
+        assert await service.narration(make_request(kind="commentary", source_seq=4499)) is None
+        assert await service.narration(make_request(kind="commentary", source_seq=4500, conversation_id="other")) is None
+        llm.assert_not_called()
+        assert speech.await_count == 1
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("changes, status", [
+    ({"type": "thought", "source": "model_reasoning"}, "running"),
+    ({"type": "token"}, "running"),
+    ({"created_at_ms": 1}, "running"),
+    ({"content": "完整回答" * 100}, "running"),
+    ({}, "completed"),
+])
+def test_commentary_rejects_reasoning_answers_expired_and_finished_runs(service, monkeypatch, changes, status):
+    async def exercise():
+        service.snapshots["r1"] = (None, service.settings, "task")
+        event = {"type": "commentary", "content": "我再检查一下启动流程。", "created_at_ms": int(time.time() * 1000)} | changes
+        monkeypatch.setattr(module, "get_chat_supervisor", lambda: SimpleNamespace(
+            get_run=lambda _: SimpleNamespace(conversation_id="c1", cancel_requested=False, status=status),
+            get_run_event=lambda *_: event))
+        speech = AsyncMock(); monkeypatch.setattr(service, "tts", speech)
+        assert await service.narration(make_request(kind="commentary")) is None
+        speech.assert_not_called()
     asyncio.run(exercise())
 
 

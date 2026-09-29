@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import time
 from collections import OrderedDict
 
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -12,6 +13,7 @@ from tlb_agent.core.inference import InferenceOptions
 from tlb_agent.core.chat_run_supervisor import get_chat_supervisor
 from .models import VoiceConfig, VoiceError, NarrationRequest
 from .providers import synthesize
+from .commentary import COMMENTARY_MAX_AGE_MS, short_commentary
 
 
 class VoiceService:
@@ -91,9 +93,23 @@ class VoiceService:
         key = (req.run_id, req.source_seq, req.kind)
         if key in self.spoken:
             return None
-        events = supervisor.inner_run_events(req.run_id, limit=4000)
-        source = next((e for e in events if e.get("seq") == req.source_seq), None)
-        if req.kind == "start":
+        events = []
+        if req.kind == "commentary":
+            source = supervisor.get_run_event(req.run_id, req.source_seq)
+            if run.status != "running" or not source or source.get("type") != "commentary":
+                return None
+            created_at = source.get("created_at_ms")
+            if not isinstance(created_at, (int, float)) or not 0 <= time.time() * 1000 - created_at <= COMMENTARY_MAX_AGE_MS:
+                return None
+            text = short_commentary(str(source.get("content") or ""))
+            if not text:
+                return None
+        else:
+            events = supervisor.inner_run_events(req.run_id, limit=4000)
+            source = next((e for e in events if e.get("seq") == req.source_seq), None)
+        if req.kind == "commentary":
+            pass  # Text comes only from the validated public event, never a second LLM.
+        elif req.kind == "start":
             if req.source_seq != 0 or run.status not in ("running", "queued"):
                 return None
             text = "收到，我先看看，结果会放在文字里。"
