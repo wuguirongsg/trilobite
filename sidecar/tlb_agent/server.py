@@ -66,6 +66,8 @@ from tlb_agent.tools.documents import extract_pdf_text, extract_word_markdown
 from tlb_agent.tools.latex_export import run_latex_export
 from tlb_agent.tools.latex_runtime import detect_latex_environment
 from tlb_agent.solver_worker_client import get_solver_status
+from tlb_agent.voice.routes import router as voice_router
+from tlb_agent.voice.service import get_voice_service
 
 logger = logging.getLogger(__name__)
 
@@ -102,6 +104,7 @@ async def _lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="Trilobite Agent", version="0.1.0", lifespan=_lifespan)
+app.include_router(voice_router)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -563,11 +566,14 @@ def _rejection_stream(
 
 async def _start_run(req: ChatRequest):
     settings = AgentSettings()
-    return await get_chat_supervisor().start(
+    result = await get_chat_supervisor().start(
         req,
         provider=settings.tlb_llm_provider,
         base_url=settings.tlb_llm_base_url,
     )
+    if result.kind == "started":
+        get_voice_service().remember_run(req, settings)
+    return result
 
 
 @app.post("/chat/runs")

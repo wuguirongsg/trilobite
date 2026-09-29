@@ -134,6 +134,8 @@ export function convContentFingerprint(messages: Message[]): string {
     role: m.role,
     content: m.content,
     thought: m.thought ?? "",
+    spokenCommentary: (m.blocks ?? []).flatMap((block) => block.type === "commentary" && block.spokenText
+      ? [{ sourceSeq: block.sourceSeq, text: block.spokenText, tone: block.tone }] : []),
     mentions: m.mentions ?? [],
     attachments: (m.attachments ?? []).map((a) => ({ path: a.path, name: a.name })),
     toolCalls: (m.toolCalls ?? []).map((c) => ({

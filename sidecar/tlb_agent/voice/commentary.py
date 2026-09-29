@@ -1,0 +1,92 @@
+"""Public task commentary; no model invocation or audio I/O in the Agent loop."""
+from __future__ import annotations
+
+import re
+import time
+
+from tlb_agent.core.settings import AgentSettings
+from .models import VoiceConfig
+
+COMMENTARY_MAX_AGE_MS = 10_000
+TONE_INSTRUCTIONS = {
+    "自然": "用亲切自然的聊天语气说下面这句话，随含义和标点变化，不用汇报或播音腔。",
+    "疑问": "用好奇和疑问的语气说下面这句话，在疑问处语调上扬，像在和身边的人核对一件事。",
+    "惊喜": "用惊喜、恍然大悟的语气说下面这句话，在发现的重点处语调上扬，让人听出发现新线索的喜悦。",
+    "轻松": "用轻松舒展、愉快的语气说下面这句话，像确认结果后松了一口气。",
+    "认真": "用认真温和的语气说下面这句话，重点说清楚，语速从容，像在坦诚说明需要注意的事情。",
+}
+_TONE_PREFIX = re.compile(r"^\[\s*语气\s*[:：]([^\]\n]{0,20})\]")
+_TONE_MARKER = re.compile(r"\[\s*语气")
+_MAX_COMMENTARY_INPUT = 120 + 32  # Short prose plus bounded, non-spoken metadata.
+
+COMMENTARY_PROMPT = """【公开进展】用户已开启任务语音解说。工具循环遇到值得说明的新计划、发现或方向变化时，
+在公开 content 中给出一句简短中文进展（最多120字符），说明接下来做什么或真实结果支持的发现。
+计划与已经确认的结果必须区分，保留问题和不确定性，不把本轮结束当作验收通过。
+不输出内部推演、代码、路径或长报告，不复述前一条；没有新进展可省略，不要求每个工具都说明。
+口语措辞和语气由独立表达步骤生成，你不需要添加语气标签或调用说话工具。继续照常执行，不等待播放。
+无工具调用的最终答复正常输出完整正文。"""
+
+
+def normalize_tone(tone: object) -> str:
+    return tone if isinstance(tone, str) and tone in TONE_INSTRUCTIONS else "自然"
+
+
+def speech_instruction(tone: object = "自然") -> str:
+    return TONE_INSTRUCTIONS[normalize_tone(tone)] + "像坐在身边进行日常交流，停顿自然，不用舞台表演腔。"
+
+
+def split_commentary(text: str) -> tuple[str, str]:
+    """Remove optional public metadata; malformed/misplaced markers never become speech."""
+    text = text.strip()
+    labels = []
+    while match := _TONE_PREFIX.match(text):
+        labels.append(match.group(1).strip())
+        text = text[match.end():].lstrip()
+    tone = normalize_tone(labels[0]) if len(labels) == 1 else "自然"
+    if _TONE_MARKER.search(text):
+        return "", "自然"
+    return text, tone
+
+
+def commentary_enabled(settings: AgentSettings) -> bool:
+    try:
+        config = VoiceConfig.model_validate_json(settings.tlb_voice_config)
+    except ValueError:
+        return False
+    return settings.tlb_voice_allowed and config.enabled and config.narration_enabled
+
+
+def short_commentary(text: str) -> str:
+    """Skip unsuitable prose rather than truncating code or half a long explanation."""
+    text = text.strip()
+    if not 4 <= len(text) <= 120:
+        return ""
+    if any(mark in text for mark in ("`", "<", ">", "http://", "https://", "|", "\n", "\\")):
+        return ""
+    if re.search(r"(?:^|\s)(?:/|~/|[A-Za-z]:/)|\S+/\S+", text):
+        return ""
+    return text
+
+
+class CommentaryRound:
+    def __init__(self):
+        self.text = ""
+        self.too_long = False
+
+    def observe(self, event: dict):
+        if event.get("type") != "thought" or event.get("source") != "agent_narration":
+            return
+        if self.too_long:
+            return
+        self.text += str(event.get("content") or "")
+        if len(self.text) > _MAX_COMMENTARY_INPUT:
+            self.too_long = True
+            self.text = ""
+
+    def finish(self, round_id: int, *, has_tools: bool, rejected: bool = False) -> dict | None:
+        body, tone = split_commentary(self.text)
+        text = short_commentary(body)
+        if self.too_long or not has_tools or rejected or not text:
+            return None
+        return {"type": "commentary", "content": text, "tone": tone, "expression_pending": True, "round_id": round_id,
+                "created_at_ms": int(time.time() * 1000)}

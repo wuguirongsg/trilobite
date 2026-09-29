@@ -1,3 +1,4 @@
+import { narrateRun, stopVoice } from "../../lib/voice/controller";
 import { loadAgentPlan } from "../../lib/agentPlans";
 import type { TFunction } from "../../i18n";
 import {
@@ -118,6 +119,7 @@ export function stopChatRun(runId: string): void {
   const run = activeRuns.get(runId);
   if (!run) return;
   run.stopped = true;
+  stopVoice(run.conversationId);
   if (run.port != null) {
     void postSidecar(
       run.port,
@@ -245,6 +247,11 @@ async function applyRunEvent(
     patchTarget(conversationId, targetMessageId, (last) =>
       patchMessageBlocks(last, applyThought(last.blocks, String(evt.content ?? ""))),
     );
+  } else if (type === "commentary") {
+    patchTarget(conversationId, targetMessageId, (last) => patchMessageBlocks(last,
+      [...(last.blocks ?? []), { type: "commentary", text: String(evt.content ?? ""),
+        sourceSeq: typeof evt.seq === "number" ? evt.seq : undefined, expressionPending: evt.expression_pending === true }],
+    ));
   } else if (type === "reflection") {
     const kind = String(evt.kind ?? "invariant");
     const text = String(evt.content ?? "");
@@ -474,6 +481,7 @@ async function consumeRunStream(args: {
   conversationId: string;
   targetMessageId: string;
   response: Response;
+  voiceLive?: boolean;
   t: TFunction;
 }): Promise<void> {
   const { runId, conversationId, targetMessageId, response, t } = args;
@@ -527,6 +535,13 @@ async function consumeRunStream(args: {
       }
       await flushBufferedChunks();
       await applyRunEvent(conversationId, targetMessageId, runId, evt, t);
+      if (args.voiceLive && hasSeq && evt.type === "commentary" && typeof evt.created_at_ms === "number") {
+        void narrateRun(runId, conversationId, seq, "commentary", evt.created_at_ms);
+      }
+      if (args.voiceLive && hasSeq && (evt.type === "done" || evt.type === "error" || evt.type === "auth_required")) {
+        void narrateRun(runId, conversationId, seq, evt.type);
+      }
+      if (evt.type === "cancelled") stopVoice(conversationId);
       if (TERMINAL_EVENTS.has(evt.type)) break;
     }
   } catch (e) {
@@ -654,7 +669,7 @@ export async function startChatRun(args: StartChatRunArgs): Promise<void> {
     return;
   }
 
-  await consumeRunStream({ runId, conversationId, targetMessageId, response, t });
+  await consumeRunStream({ runId, conversationId, targetMessageId, response, t, voiceLive: true });
 }
 
 async function ensureConversationMessages(conversationId: string): Promise<Message[]> {

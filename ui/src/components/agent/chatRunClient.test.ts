@@ -3,6 +3,8 @@ import { emptyBucket, useAgentStore } from "../../stores/agentStore";
 import type { Message } from "./types";
 
 const mocks = vi.hoisted(() => ({
+  narration: vi.fn(),
+  stopVoice: vi.fn(),
   postSidecar: vi.fn(),
   resolveSidecarPort: vi.fn(),
   parseSse: vi.fn(),
@@ -26,6 +28,8 @@ vi.mock("../../lib/sidecar", () => ({
   requestSidecarJson: (...args: unknown[]) => mocks.requestSidecarJson(...args),
   sidecarUrl: (port: number, path: string) => `http://localhost:${port}${path}`,
 }));
+
+vi.mock("../../lib/voice/controller", () => ({ narrateRun: mocks.narration, stopVoice: mocks.stopVoice }));
 
 vi.mock("../../lib/agentPlans", () => ({ loadAgentPlan: vi.fn() }));
 
@@ -348,8 +352,9 @@ describe("restoreChatRuns", () => {
     mocks.resolveSidecarPort.mockResolvedValue(1234);
     mocks.requestSidecarJson.mockResolvedValue({ status: "running" });
     mocks.parseSse.mockImplementation(() => fromEvents([
-      { type: "token", content: "resumed", seq: 1 },
-      { type: "done", seq: 2 },
+      { type: "commentary", content: "历史旁白不补播。", created_at_ms: Date.now(), seq: 1 },
+      { type: "token", content: "resumed", seq: 2 },
+      { type: "done", seq: 3 },
     ]));
     mocks.loadConvMessages.mockResolvedValue([]);
 
@@ -360,6 +365,7 @@ describe("restoreChatRuns", () => {
     expect(assistant?.content).toBe("resumed");
     expect(assistant?.streaming).toBe(false);
     expect(state.activeRunByConversation.c2).toBeUndefined();
+    expect(mocks.narration).not.toHaveBeenCalled();
   });
 });
 
@@ -516,5 +522,26 @@ describe("stream chunk batching", () => {
       "text",
     ]);
     expect(assistant.content).toBe("answer");
+  });
+});
+
+
+describe("live voice commentary", () => {
+  it("does not await audio before committing the final text and ending the run", async () => {
+    mocks.narration.mockReturnValue(new Promise(() => undefined));
+    mocks.postSidecar.mockResolvedValue({ ok: true });
+    mocks.parseSse.mockImplementation(() => fromEvents([
+      { type: "thought", content: "内部推理", source: "model_reasoning", seq: 1 },
+      { type: "commentary", content: "我先核对配置。", tone: "疑问", expression_pending: true, created_at_ms: Date.now(), seq: 2 },
+      { type: "commentary", content: "我先核对配置。", tone: "疑问", expression_pending: true, created_at_ms: Date.now(), seq: 2 },
+      { type: "token", content: "answer", seq: 3 },
+      { type: "done", seq: 4 },
+    ]));
+    await startChatRun(startArgs("c1", userMessage("voice-user")));
+    expect(useAgentStore.getState().conversationsById.c1.messages[1].streaming).toBe(false);
+    expect(mocks.narration.mock.calls.map((call) => call[3])).toEqual(["commentary", "done"]);
+    const blocks = useAgentStore.getState().conversationsById.c1.messages[1].blocks!;
+    expect(blocks.filter((block) => block.type === "commentary")).toEqual([{ type: "commentary", text: "我先核对配置。", sourceSeq: 2, expressionPending: true }]);
+    expect(useAgentStore.getState().conversationsById.c1.messages[1].content).toBe("answer");
   });
 });

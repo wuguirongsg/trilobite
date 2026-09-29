@@ -62,6 +62,7 @@ from tlb_agent.core.reasoning import (
     visible_text_from_content as _content_str,
 )
 from tlb_agent.core.settings import AgentSettings
+from tlb_agent.voice.commentary import COMMENTARY_PROMPT, CommentaryRound, commentary_enabled
 from tlb_agent.context.project_instructions import (
     format_instruction_section,
     format_instruction_stub,
@@ -2307,6 +2308,7 @@ async def _run_chat_stream(req: ChatRequest) -> AsyncIterator[str]:
         pack_prompts,
         pack_catalog,
     )
+    live_commentary = req.origin == "user" and commentary_enabled(settings)
     if (req.session_id or "").startswith("companion:"):
         system_prompt += (
             "\n\n【伙伴身份】你正在 Trilobite 伙伴的独立对话中工作。"
@@ -2439,6 +2441,9 @@ async def _run_chat_stream(req: ChatRequest) -> AsyncIterator[str]:
     )
     llm_with_tools = tool_llm.bind_tools(tools, **tool_binding_kwargs)
 
+    # Put the current public speech contract after project/skill/process context.
+    if live_commentary:
+        system_prompt += "\n\n" + COMMENTARY_PROMPT
     messages = [SystemMessage(content=system_prompt)]
     context_msg = _build_context_message(
         req,
@@ -2517,10 +2522,13 @@ async def _run_chat_stream(req: ChatRequest) -> AsyncIterator[str]:
         while rounds_used < max_rounds:
             rounds_used += 1
             response: AIMessage | None = None
+            commentary_round = CommentaryRound()
             # 不再发送写死的占位思考文本：没有真实 reasoning_content/<think> 内容时，
             # 前端 ThoughtBlock 本就不会渲染，靠 AnimatedEllipsis 打字指示器提示处理中即可。
             yield _sse(context_usage.begin("tool_selection", messages, tools))
             async for event in _astream_message_with_thought(llm_with_tools, messages):
+                if live_commentary:
+                    commentary_round.observe(event)
                 if event["type"] == "__message__":
                     response = event["message"]
                 elif event["type"] == "__usage__":
@@ -2687,6 +2695,14 @@ async def _run_chat_stream(req: ChatRequest) -> AsyncIterator[str]:
                         "【系统提示】重复笔记查找已被拦截。请直接基于已加载的 @ 引用正文回答用户，不要再调用工具。"
                     )))
                     continue
+
+            if live_commentary:
+                commentary = commentary_round.finish(
+                    rounds_used, has_tools=any(tc["name"] in tool_map for tc in response.tool_calls),
+                    rejected=bool(violations),
+                )
+                if commentary:
+                    yield _sse(commentary)
 
             # 有工具调用：分离授权类和非授权类
             messages.append(response)

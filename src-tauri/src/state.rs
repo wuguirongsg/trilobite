@@ -45,6 +45,10 @@ pub struct AppState {
     pub host_port: Mutex<Option<u16>>,
     /// Rust host API bearer token（spawn sidecar 时注入，不落盘）
     pub host_token: Mutex<Option<String>>,
+    /// 仅用于语音路由，独立于高权限 Host token，每次 sidecar 重启轮换。
+    pub voice_token: RwLock<String>,
+    /// 首次启动、onboarding 与设置重启共享一个启动锁，端口与令牌一起更新。
+    pub sidecar_spawn_lock: tokio::sync::Mutex<()>,
     /// 实例与子进程唯一 owner：登记 instance id、数据根与 sidecar/本地 AI 子进程。
     pub runtime: Arc<RuntimeInstanceManager>,
     /// UI generation 指针（baseline/active/previous-good），启动时校验。
@@ -155,6 +159,8 @@ impl AppState {
             encryption_keys: Mutex::new(HashMap::new()),
             host_port: Mutex::new(None),
             host_token: Mutex::new(None),
+            voice_token: RwLock::new(uuid::Uuid::new_v4().to_string()),
+            sidecar_spawn_lock: tokio::sync::Mutex::new(()),
             runtime: runtime.clone(),
             generations,
             ui_serving: Mutex::new(None),

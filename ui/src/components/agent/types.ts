@@ -128,6 +128,7 @@ export interface AnalysisCheckpoint {
 
 export type StreamBlock =
   | { type: "thought"; text: string }
+  | { type: "commentary"; text: string; sourceSeq?: number; expressionPending?: boolean; spokenText?: string; tone?: string }
   | { type: "tool"; tool: ToolCall }
   | { type: "plan"; planId: string; snapshot: import("../../lib/agentPlans").PlanRun }
   | { type: "analysis_outline"; snapshot: AnalysisOutline }

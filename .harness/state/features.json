@@ -1,8 +1,8 @@
 {
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
   "_project": "Trilobite",
-  "_sprint": "伙伴独立对话 MVP：独立窗口 + 隔离会话 + 完整 ReAct",
-  "_updated": "2026-09-22",
+  "_sprint": "豆包云端语音 MVP",
+  "_updated": "2026-09-29",
   "features": [
     {
       "id": "feat-workspace-fs",
@@ -1157,6 +1157,135 @@
         "feat-reasoning-provider-adapter-registry"
       ],
       "passes": true
+    },
+    {
+      "id": "feat-voice-cloud-config",
+      "priority": "P0",
+      "description": "语音配置与凭据边界",
+      "acceptance": "旧配置默认关闭；Keychain 语音 Key 显式注入；独立实例级语音 token 不暴露 Host token；配置/鉴权相关测试通过",
+      "depends_on": [],
+      "passes": true
+    },
+    {
+      "id": "feat-voice-cloud-providers",
+      "priority": "P0",
+      "description": "豆包 ASR/TTS 云端协议",
+      "acceptance": "ASR PCM/序号/尾包/full 覆盖，TTS JSON/base64/最终码/WAV 正确；超时、错误、取消关闭上游，离线协议契约通过",
+      "depends_on": [
+        "feat-voice-cloud-config"
+      ],
+      "passes": true
+    },
+    {
+      "id": "feat-voice-cloud-settings",
+      "priority": "P0",
+      "description": "独立语音设置",
+      "acceptance": "LLM 后语音页，凭据保存/删除、输入/输出状态、资源/音色、录音测试/试听、pending/即时关闭正确；UI 测试与构建通过",
+      "depends_on": [
+        "feat-voice-cloud-config",
+        "feat-voice-cloud-providers"
+      ],
+      "passes": true
+    },
+    {
+      "id": "feat-voice-cloud-input",
+      "priority": "P0",
+      "description": "按钮语音输入",
+      "acceptance": "16k mono PCM 分包、30秒上限、可取消；预览可修改/追加/替换；切会话/迟到结果无串线，发送复用现有 ChatRun；回归通过",
+      "depends_on": [
+        "feat-voice-cloud-providers",
+        "feat-voice-cloud-settings"
+      ],
+      "passes": true
+    },
+    {
+      "id": "feat-voice-cloud-narration",
+      "priority": "P0",
+      "description": "智能体简短语音解说",
+      "acceptance": "接受/终态公开内容生成短解说，经运行有效 get_llm；异步不阻塞 done；静音/停播/录音优先、跨窗口与重放去重；相关回归通过",
+      "depends_on": [
+        "feat-voice-cloud-providers",
+        "feat-voice-cloud-input"
+      ],
+      "passes": true
+    },
+    {
+      "id": "feat-voice-cloud-verify",
+      "priority": "P0",
+      "description": "云端语音 MVP 实机验收",
+      "acceptance": "真实 Tauri 主/伙伴窗口权限与录音→转写→发送→短解说播放；真实豆包账号资源/音色验证；错误/取消/恢复通过并记录证据",
+      "depends_on": [
+        "feat-voice-cloud-config",
+        "feat-voice-cloud-providers",
+        "feat-voice-cloud-settings",
+        "feat-voice-cloud-input",
+        "feat-voice-cloud-narration"
+      ],
+      "passes": false
+    },
+    {
+      "id": "feat-voice-live-commentary-events",
+      "priority": "P0",
+      "description": "任务模型的工具轮公开短旁白事件与受保护语音来源",
+      "acceptance": "启用解说时提示任务模型产生短旁白；只从有实际工具的轮次发布 commentary，不采 reasoning/最终全文/被拒绝轮；服务端按 run/seq 校验后直接 TTS，不调用摘要 LLM；相关回归通过",
+      "depends_on": ["feat-voice-cloud-narration"],
+      "passes": true
+    },
+    {
+      "id": "feat-voice-live-commentary-playback",
+      "priority": "P0",
+      "description": "实时旁白字幕与有界异步播放调度",
+      "acceptance": "实时 commentary 触发字幕/语音，无固定开场；一条活动/一条待播、限频/过期、终态清旧队列；停止/静音/录音/切会话/历史恢复无迟到重播；文字 done 不等待音频；UI 回归与构建通过",
+      "depends_on": ["feat-voice-live-commentary-events"],
+      "passes": true
+    },
+    {
+      "id": "feat-voice-live-commentary-verify",
+      "priority": "P0",
+      "description": "当前 DeepSeek 与豆包执行旁白实机验收",
+      "acceptance": "真实多步任务在 done 前听到上下文相关旁白；记录模型公开旁白生效率、播放延迟、主/伙伴打断恢复与真人听感，不朗读 reasoning 或最终全文",
+      "depends_on": ["feat-voice-live-commentary-playback", "feat-voice-cloud-verify"],
+      "passes": false
+    },
+    {
+      "id": "feat-voice-expressive-commentary",
+      "priority": "P0",
+      "description": "旁白口语化、可选白名单语气与动态豆包合成指令",
+      "acceptance": "公开工具轮自然/疑问/惊喜/轻松/认真标签经解析后成为事件元数据，正文与字幕不含标签；旧文本与非法标签兼容降级，reasoning/最终全文不采；服务端按权威事件映射动态 context_texts，不新增逐句 LLM 或说话工具；终态提示口语化；相关回归通过",
+      "depends_on": ["feat-voice-live-commentary-playback"],
+      "passes": true
+    },
+    {
+      "id": "feat-voice-expressive-commentary-verify",
+      "priority": "P0",
+      "description": "豆包旁白情绪与口语化听感实机验收",
+      "acceptance": "当前 DeepSeek/豆包多步任务中语气贴合真实发现、表达自然适度、标签不播报，主/伙伴无新增迟到或打断问题；记录音色、文本、tone 与人工听感，同音色 A/B 比较，不能只据字幕确认音频效果",
+      "depends_on": ["feat-voice-expressive-commentary", "feat-voice-live-commentary-verify"],
+      "passes": false
+    },
+    {
+      "id": "feat-voice-tone-audition",
+      "priority": "P0",
+      "description": "语音设置同文本五种语气试听，定位模型选语气与音色演绎差异",
+      "acceptance": "设置页临时语气选择只影响手动试听，同一正文传不同白名单 tone；TTS API 默认兼容、拒绝非法值且保留鉴权/取消；运行旁白仍以服务端事件为准；UI/接口回归、TypeScript 和生产构建通过",
+      "depends_on": ["feat-voice-expressive-commentary"],
+      "passes": true
+    },
+    {
+      "id": "feat-voice-spoken-expression",
+      "priority": "P0",
+      "description": "独立口语表达步骤：公开进展转短口语稿与语气后异步合成",
+      "acceptance": "经 run/seq 校验的公开进展使用运行有效 LLM 的独立无工具上下文生成白名单 text/tone；保留事实与原进展，字幕与声音同稿；有界调用、去重、超时/取消/过期/终态丢弃，文字任务不等待；原 ASR/TTS 试听与鉴权继续工作；后端/前端回归、类型/UI/桌面构建通过",
+      "depends_on": ["feat-voice-expressive-commentary", "feat-voice-tone-audition"],
+      "passes": true
+    },
+    {
+      "id": "feat-voice-spoken-expression-verify",
+      "priority": "P0",
+      "description": "独立表达步骤的真实口语稿、语音与时延验收",
+      "acceptance": "当前文本模型与豆包真实多步任务中出现贴合上下文的接话/承接/发现表达，不机械套语气词、不捏造事实；字幕与发声同稿，记录模型/语气/文本、额外时延与主伙伴打断，无新增迟到重播；不据 mock 或参数测试确认真人听感",
+      "depends_on": ["feat-voice-spoken-expression"],
+      "passes": false
     }
   ]
 }

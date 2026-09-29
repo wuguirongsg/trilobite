@@ -47,6 +47,7 @@ import {
   ProjectCapabilityHint,
 } from "./agent/ProjectAgentPicker";
 import { startChatRun, stopConversationRun, restoreChatRuns } from "./agent/chatRunClient";
+import { VoiceControls } from "./agent/VoiceControls";
 import { ContextUsageMeter } from "./agent/ContextUsageMeter";
 import { ConversationNote } from "./agent/ConversationNote";
 import type { Attachment, Mention, Message } from "./agent/types";
@@ -669,6 +670,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                     onKeyDown={handleKeyDown}
                     disabled={inputDisabled}
                   />
+                  <VoiceControls key={convId} conversationId={convId} draft={input} onDraft={(text) => setDraft(convId, { text })} disabled={inputDisabled} />
                   {(mentions.length > 0 || attachments.length > 0) && (
                     <div className="px-5 pb-1 flex flex-wrap gap-1.5">
                       {mentions.map((m, i) => (
@@ -893,6 +895,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                       onKeyDown={handleKeyDown}
                       disabled={inputDisabled}
                     />
+                    <VoiceControls key={convId} conversationId={convId} draft={input} onDraft={(text) => setDraft(convId, { text })} disabled={inputDisabled} />
                     {(mentions.length > 0 || attachments.length > 0) && (
                       <div className="px-3 pb-1 flex flex-wrap gap-1.5">
                         {mentions.map((m, i) => (
@@ -1178,6 +1181,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
               onKeyDown={handleKeyDown}
               disabled={inputDisabled}
             />
+            <VoiceControls key={convId} conversationId={convId} draft={input} onDraft={(text) => setDraft(convId, { text })} disabled={inputDisabled} />
             {(mentions.length > 0 || attachments.length > 0) && (
               <div className="px-2 pb-1 flex flex-wrap gap-1.5">
                 {mentions.map((m, i) => (

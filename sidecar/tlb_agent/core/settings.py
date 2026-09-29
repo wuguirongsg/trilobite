@@ -10,6 +10,10 @@ class AgentSettings(BaseSettings):
     tlb_host_port: int = 0
     # Rust host API bearer token（必须由 Rust 注入；除 /health 外均需携带）
     tlb_host_token: str = ""
+    tlb_voice_config: str = "{}"
+    tlb_voice_session_token: str = ""
+    tlb_voice_doubao_api_key: str = ""
+    tlb_voice_allowed: bool = True
 
     # 当前激活的 LLM 配置（Rust 从 Keychain 读取后注入）
     tlb_llm_provider: str = "anthropic"

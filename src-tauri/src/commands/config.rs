@@ -51,6 +51,7 @@ pub fn set_api_key(
 ) -> Result<(), String> {
     keychain::write_key(&provider, &key)?;
     state.update_config(|cfg| {
+        if provider == "voice_doubao" { cfg.voice.credential_revision += 1; }
         cfg.api_key_providers.insert(provider);
     })
 }
@@ -60,6 +61,7 @@ pub fn set_api_key(
 pub fn delete_api_key(provider: String, state: State<'_, AppState>) -> Result<(), String> {
     keychain::delete_key(&provider)?;
     state.update_config(|cfg| {
+        if provider == "voice_doubao" { cfg.voice.credential_revision += 1; }
         cfg.api_key_providers.remove(&provider);
     })
 }
@@ -179,7 +181,7 @@ pub fn get_llm_catalog(state: State<'_, AppState>) -> Vec<LlmCatalogEntry> {
 
     let mut entries: Vec<LlmCatalogEntry> = providers
         .into_iter()
-        .filter(|p| !p.trim().is_empty())
+        .filter(|p| !p.trim().is_empty() && !p.starts_with("voice_"))
         .map(|provider| {
             let profile = cfg.llm_profiles.get(&provider).cloned();
             let mut models = cfg

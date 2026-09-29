@@ -1,0 +1,187 @@
+from __future__ import annotations
+
+import asyncio
+import copy
+import time
+from collections import OrderedDict
+
+from tlb_agent.core.settings import AgentSettings
+from tlb_agent.core.chat_run_supervisor import get_chat_supervisor
+from .models import VoiceConfig, VoiceError, NarrationRequest
+from .providers import synthesize
+from .commentary import COMMENTARY_MAX_AGE_MS, normalize_tone, short_commentary, split_commentary
+from .expression import generate_expression
+
+
+class VoiceService:
+    def __init__(self, settings: AgentSettings | None = None):
+        self.settings = settings or AgentSettings()
+        try:
+            self.config = VoiceConfig.model_validate_json(self.settings.tlb_voice_config)
+        except ValueError:
+            self.config = VoiceConfig()
+        self.enabled = self.config.enabled
+        self.narration_enabled = self.config.narration_enabled
+        self.jobs: dict[str, asyncio.Task] = {}
+        self.captures: set[asyncio.Task] = set()
+        self.asr_lock = asyncio.Lock()
+        self.snapshots: OrderedDict[str, tuple] = OrderedDict()
+        self.spoken: OrderedDict[tuple, None] = OrderedDict()
+        self.previous_scripts: OrderedDict[str, str] = OrderedDict()
+        self.last_expression_at: OrderedDict[str, float] = OrderedDict()
+        self.tested = {"asr": "unverified", "tts": "unverified"}
+
+    def require_ready(self):
+        if not self.settings.tlb_voice_allowed or not self.enabled:
+            raise VoiceError("voice_disabled", "语音未启用", 409)
+        if not self.settings.tlb_voice_doubao_api_key:
+            raise VoiceError("credential_missing", "请保存豆包语音 Key 并应用配置", 409)
+
+    def status(self):
+        return {"config": self.config.model_dump(), "enabled": self.enabled,
+                "narration_enabled": self.narration_enabled,
+                "allowed": self.settings.tlb_voice_allowed,
+                "key_loaded": bool(self.settings.tlb_voice_doubao_api_key),
+                "asr": self.tested["asr"], "tts": self.tested["tts"],
+                "busy": bool(self.jobs or self.captures)}
+
+    def cancel(self, request_id: str):
+        task = self.jobs.get(request_id)
+        if task:
+            task.cancel()
+
+    def control(self, enabled: bool, narration_enabled: bool):
+        if enabled:
+            if not self.settings.tlb_voice_allowed or not self.settings.tlb_voice_doubao_api_key:
+                raise VoiceError("credential_missing", "请先应用语音凭据配置", 409)
+        self.enabled, self.narration_enabled = enabled, narration_enabled
+        if not enabled:
+            for task in tuple(self.captures):
+                task.cancel()
+        if not enabled or not narration_enabled:
+            for task in tuple(self.jobs.values()):
+                task.cancel()
+
+    def remember_run(self, req, settings: AgentSettings):
+        # Only live user runs from this sidecar session are eligible. No replay effects.
+        if req.origin != "user" or not self.enabled or not self.narration_enabled:
+            return
+        task = next((m.content for m in reversed(req.messages) if m.role == "user"), "")[:1000]
+        self.snapshots[req.run_id] = (copy.deepcopy(req.llm_override), settings.model_copy(deep=True), task)
+        while len(self.snapshots) > 128:
+            self.snapshots.popitem(last=False)
+
+    async def tts(self, text: str, *, tone: str = "自然") -> bytes:
+        self.require_ready()
+        try:
+            audio = await synthesize(self.settings.tlb_voice_doubao_api_key, self.config.doubao, text, tone=normalize_tone(tone))
+        except VoiceError:
+            self.tested["tts"] = "failed"
+            raise
+        self.tested["tts"] = "verified"
+        return audio
+
+    def commentary_current(self, req: NarrationRequest, source: dict) -> bool:
+        run = get_chat_supervisor().get_run(req.run_id)
+        created_at = source.get("created_at_ms")
+        return bool(self.enabled and self.narration_enabled and req.run_id in self.snapshots
+                    and run and run.conversation_id == req.conversation_id and not run.cancel_requested
+                    and run.status == "running" and isinstance(created_at, (int, float))
+                    and 0 <= time.time() * 1000 - created_at <= COMMENTARY_MAX_AGE_MS)
+
+    async def narration(self, req: NarrationRequest) -> tuple[str, bytes, str] | None:
+        self.require_ready()
+        if not self.narration_enabled or req.run_id not in self.snapshots:
+            return None
+        supervisor = get_chat_supervisor()
+        run = supervisor.get_run(req.run_id)
+        if run is None or run.conversation_id != req.conversation_id or run.cancel_requested:
+            return None
+        key = (req.run_id, req.source_seq, req.kind)
+        if key in self.spoken:
+            return None
+        events = []
+        tone = "自然"
+        if req.kind == "commentary":
+            source = supervisor.get_run_event(req.run_id, req.source_seq)
+            if run.status != "running" or not source or source.get("type") != "commentary":
+                return None
+            if not self.commentary_current(req, source):
+                return None
+            body, _ = split_commentary(str(source.get("content") or ""))
+            text = short_commentary(body)
+            if not text:
+                return None
+            if time.monotonic() - self.last_expression_at.get(req.run_id, float("-inf")) < 8:
+                return None
+        else:
+            events = supervisor.inner_run_events(req.run_id, limit=4000)
+            source = next((e for e in events if e.get("seq") == req.source_seq), None)
+        if req.kind == "commentary":
+            pass  # Only verified public progress goes to the isolated expression invocation.
+        elif req.kind == "start":
+            if req.source_seq != 0 or run.status not in ("running", "queued"):
+                return None
+            text = "收到，我先看看，结果会放在文字里。"
+        elif source is None or source.get("type") != req.kind:
+            return None
+        elif req.kind == "error":
+            text = "这一步没能完成。我把原因和接下来能怎么做写在文字里了。"
+            tone = "认真"
+        elif req.kind == "auth_required":
+            text = "这一步需要你确认一下，选项已经放在界面里了。"
+            tone = "认真"
+        else:
+            text = "结果整理好了，你可以看看文字里的详细内容。"
+        self.spoken[key] = None
+        while len(self.spoken) > 512:
+            self.spoken.popitem(last=False)
+        if req.kind == "commentary":
+            self.last_expression_at[req.run_id] = time.monotonic()
+            while len(self.last_expression_at) > 128:
+                self.last_expression_at.popitem(last=False)
+            override, settings, task = self.snapshots[req.run_id]
+            remaining = (source["created_at_ms"] + COMMENTARY_MAX_AGE_MS - time.time() * 1000) / 1000
+            script = await generate_expression(settings=settings, override=override, conversation_id=req.conversation_id,
+                task=task, progress=text, previous=self.previous_scripts.get(req.run_id, ""), timeout=min(4, remaining))
+            if script is None or not self.commentary_current(req, source):
+                return None
+            text, tone = script.text, script.tone
+        if req.kind == "done":
+            # Public token block following the last tool boundary only; no thoughts/tool logs.
+            parts = []
+            for event in events:
+                if event.get("type") in ("tool_start", "tool_end"):
+                    parts = []
+                elif event.get("type") == "token":
+                    parts.append(str(event.get("content") or ""))
+            public = "".join(parts).strip()
+            if public:
+                override, settings, task = self.snapshots[req.run_id]
+                script = await generate_expression(settings=settings, override=override, conversation_id=req.conversation_id,
+                    task=task, progress=public[-6000:], previous=self.previous_scripts.get(req.run_id, ""), kind="done")
+                if script:
+                    text, tone = script.text, script.tone
+        try:
+            if req.kind == "commentary" and not self.commentary_current(req, source):
+                return None
+            audio = await self.tts(text, tone=tone)
+            if req.kind == "commentary" and not self.commentary_current(req, source):
+                return None
+            self.previous_scripts[req.run_id] = text
+            while len(self.previous_scripts) > 128:
+                self.previous_scripts.popitem(last=False)
+            return text, audio, tone
+        except VoiceError as error:
+            error.speech_text = text
+            raise
+
+
+_service: VoiceService | None = None
+
+
+def get_voice_service() -> VoiceService:
+    global _service
+    if _service is None:
+        _service = VoiceService()
+    return _service

@@ -20,6 +20,27 @@ function renderReflection(reflection: string): string {
 }
 
 describe("MessageBubble task review", () => {
+  it("shows the spoken script once available and hides pending formal progress", () => {
+    const msg: Message = { role: "assistant", content: "结论", blocks: [
+      { type: "commentary", text: "先定位完整 ID。", sourceSeq: 2, expressionPending: true },
+      { type: "text", text: "结论" },
+    ] };
+    const pending = renderToStaticMarkup(<MessageBubble msg={msg} />);
+    expect(pending).not.toContain("先定位完整 ID。");
+    expect(pending).not.toContain('aria-label="执行旁白"');
+    msg.blocks = [{ type: "commentary", text: "先定位完整 ID。", sourceSeq: 2, expressionPending: true,
+      spokenText: "好的，我看看这些任务。", tone: "自然" }, { type: "text", text: "结论" }];
+    const spoken = renderToStaticMarkup(<MessageBubble msg={msg} />);
+    expect(spoken).toContain("好的，我看看这些任务。");
+    expect(spoken).not.toContain("先定位完整 ID。");
+  });
+  it("renders public commentary as plain timeline text outside reasoning", () => {
+    const html = renderToStaticMarkup(<MessageBubble msg={{ role: "assistant", content: "结论",
+      blocks: [{ type: "commentary", text: "我先核对配置。" }, { type: "text", text: "结论" }] }} />);
+    expect(html).toContain('aria-label="执行旁白"');
+    expect(html).toContain("我先核对配置。");
+    expect(html).not.toContain("<details");
+  });
   it("renders a passed review as a collapsed compact status", () => {
     const html = renderReflection(
       "任务复盘通过：已对照用户目标检查，本轮交付未发现明显缺口。",

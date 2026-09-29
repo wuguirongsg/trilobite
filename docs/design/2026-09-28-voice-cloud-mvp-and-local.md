@@ -1,9 +1,11 @@
 # 语音交互实施方案：豆包云端 MVP → SenseVoice + Kokoro 本地化
 
 - 日期：2026-09-28
-- 阶段：DESIGN
+- 阶段：BUILD → 真实云端 VERIFY
 - 选型：**用户已确认**第一阶段豆包 ASR/TTS，第二阶段本地 SenseVoice/Kokoro。
-- 实施状态：**planned，尚未实现**。本文完成方案、接入点和验收定义；不代表真实录音、云端调用、本地模型或桌面权限已经验证。
+- 实施状态：**experimental：云端 MVP 代码已实现、自动测试通过，真实录音/豆包调用待用户验收**。本地 SenseVoice/Kokoro 与唤醒词仍为 planned；不代表桌面音频权限、真实音质或发布运行时已通过。
+- 测试入口与逐步预期：[云端语音 MVP 手工测试](../testing/2026-09-28-voice-cloud-mvp.md)。功能完成状态只以 `.harness/state/features.json` 为准。
+- 2026-09-29 用户修正输出体验并授权改造：任务循环期间的自然模型旁白已接入，固定开场已移除，终态短摘要保留。增量见 [执行中的模型旁白](2026-09-29-agent-live-commentary.md)，状态为 experimental（代码与自动测试完成，实机待验收）；下文“开始提示/过程解说后置”记录原 MVP 边界，当前输出行为以增量文档为准。
 - 前序评估：[语音输入与智能体口语解说](../../.harness/registry/decisions/2026-09-28-voice-interface.md)。供应商与实施顺序以本文为准。
 
 ## 1. 目标与阶段边界
@@ -24,7 +26,7 @@ MVP 不接端到端语音聊天模型，不做声音复刻、长期录音、后�
 
 ## 2. 当前项目可复用的能力（implemented）
 
-| 已有位置 | 已有能力 | 本次接入方式（planned） |
+| 已有位置 | 已有能力 | 本次接入方式（云端代码 implemented，实机待验收） |
 | --- | --- | --- |
 | `ui/src/components/AgentPanel.tsx` | `handleSend()` → `startChatRun()`，按 conversation 管理草稿 | 输入框旁增加录音按钮；转写进入草稿，发送仍走同一入口 |
 | `ui/src/CompanionWindow.tsx` | 复用 `AgentPanel fullPage` | 共享语音组件，覆盖主窗口与伙伴窗口 |
@@ -37,7 +39,7 @@ MVP 不接端到端语音聊天模型，不做声音复刻、长期录音、后�
 
 当前 `ui/src/lib/sidecar.ts` 的普通请求没有语音鉴权；`server.py` 的 CORS 允许任意来源。已有 `TLB_HOST_TOKEN` 用于 **sidecar 调用 Rust Host API**，不能据此认为 UI → sidecar 已有鉴权，也不能把该高权限 token 交给前端。新增付费语音接口需要独立、仅限语音的实例级访问令牌。
 
-本次优先查询代码图，但相关 UI/运行管理符号未被索引，随后回退源码核对。文件表中的已有能力已经核对；下文新增文件、命令和接口均为设计。
+设计时优先查询代码图，索引不足时回退源码核对。下文为实施基线；实际文件映射见 §10，真实云端验收见测试文档。NarrationService 职责目前合并在 VoiceService 内。
 
 ## 3. 最小链路与职责
 
@@ -171,7 +173,7 @@ MVP 合成短段并完整接收后播放：前端拿到 `audio/wav` Blob，创�
 
 依据：[豆包 TTS V3 HTTP chunked / SSE](https://docs.volcengine.com/docs/DoubaoVoice/HTTPChunkedSSEUnidirectionalStreaming-V3?lang=zh)。实现时按该 V3 文档验证状态码，不混用旧 `/api/v1/tts` 的鉴权、成功码与音色规则。
 
-## 7. 本地接口和 provider 契约（planned）
+## 7. 本地接口和 provider 契约（云端代码 implemented，实机待验收）
 
 ### 7.1 前端 → sidecar
 
@@ -225,7 +227,7 @@ class TtsProvider(Protocol):
 
 ## 8. 配置、凭据与系统边界
 
-### 8.1 设置入口与页面布局（planned）
+### 8.1 设置入口与页面布局（云端代码 implemented，实机待验收）
 
 建议在现有设置左侧导航中新增 **“语音”**，位于 **“LLM 模型”之后、“运行时”之前**，使用独立 `SettingsVoiceTab`。LLM 页面继续管理智能体文本模型、推理参数等；语音页集中管理识别、合成与交互。两者共享已有凭据存储和配置基础设施，但不把 ASR/TTS 登记为文本 LLM Profile。
 
@@ -249,13 +251,13 @@ MVP 使用系统默认音频设备和正常语速，先提供状态与测试；�
 ### 8.2 全局配置、会话控制与 LLM 的关系
 
 - **全局**：语音启用、输入/输出 provider、云端凭据、音色、本地模型资源与自动解说默认开关，保存在 AppConfig/系统安全存储。主窗口和伙伴窗口共用，不为每个 conversation 重复配置模型。
-- **当前会话**：输入框旁的录音按钮、播放停止与“本会话静音”。会话静音只抑制该 conversation 的自动播报，不影响录音和其他会话，也不清除全局设置；MVP 作为应用内会话状态，不另建语音数据库。已有全局开关关闭时，聊天快捷操作不能绕过它开启云端服务。
+- **当前窗口**：输入框旁的录音按钮、播放停止与“静音语音解说”。当前 MVP 静音作用于该窗口内的自动解说，不影响录音或另一窗口，也不清除全局设置；作为应用内状态，不另建语音数据库。逐 conversation 独立静音为后续增量。已有全局开关关闭时，聊天快捷操作不能绕过它开启云端服务。
 - **解说文本 LLM**：MVP 明确跟随发起该 run 的有效文本模型与会话 override。不是在摘要发生时重新取另一个会话或当前全局新选模型；NarrationService 从 run 配置构造 `get_llm()`。语音页提供跳转到现有 LLM 设置的入口，不再要求填写另一份文本模型 Key。
 - **后续独立摘要模型**：只有确有成本/延迟需要时，增加“跟随当前会话/指定已有文本模型配置”，复用 LLM Profile；不将摘要模型选择与豆包 ASR/TTS provider 混为一项，也不作为 MVP 必配字段。
 
 录音或播放不可用时，聊天区显示简短原因和“打开语音设置”入口。复用设置的 `tab` 导航机制：增加 `voice` TabId 与导航项，调用已有 UI store 的 settingsTab 跳转，并保留当前自定义协议 URL/nonce，不拼接裸本机网页地址。LLM 页可添加“语音输入与输出在语音设置中配置”的链接，避免用户找错入口。
 
-配置保存期间不能抢夺其他窗口的语音所有权；更改 provider/凭据/音色只影响下一次新语音操作，不中途改变活动录音的解码器。主/伙伴窗口通过共享配置版本通知刷新状态；“本会话静音/停止播放”即时生效，不等待 sidecar 重启。
+配置保存期间不能抢夺其他窗口的语音所有权；更改 provider/凭据/音色只影响下一次新语音操作，不中途改变活动录音的解码器。主/伙伴窗口通过共享配置版本通知刷新状态；“静音语音解说/停止播放”即时生效，不等待 sidecar 重启。
 
 ### 8.3 配置结构、凭据和生效方式
 
@@ -289,7 +291,7 @@ API Key 仅在用户输入/保存时短暂存在于设置输入控件，保存�
 
 现有凭据通过启动注入，因此第一版更改凭据/模型配置后，页面提示“配置已保存，重启智能体服务后生效”。MVP 复用现有 sidecar 重启；存在活动 Agent 或录音时不自动重启，保留 pending 状态，待运行结束后由用户执行现有重启操作。测试基于当前已生效配置，pending 时提示先应用更改，避免用旧 Key 测试却误报新配置成功。保存新配置不应中止正在运行的任务。
 
-总开关关闭时立即取消采音、播放及待播任务；自动解说关闭/本会话静音只停止对应解说，不影响录音。全局关闭状态同步语音服务，使其拒绝新的对应请求；会话静音由前端控制候选与播放。开启需确认服务配置已生效，否则保留 pending 状态。即时关闭不要求重启整个 Agent。
+总开关关闭时立即取消采音、播放及待播任务；自动解说关闭/窗口静音只停止对应解说，不影响录音。全局关闭状态同步语音服务，使其拒绝新的对应请求；窗口静音由前端控制候选与播放。开启需确认服务配置已生效，否则保留 pending 状态。即时关闭不要求重启整个 Agent。
 
 ## 9. 打断、跨窗口、去重与错误降级
 
@@ -303,19 +305,19 @@ API Key 仅在用户输入/保存时短暂存在于设置输入控件，保存�
 - 语音不可用时保留文本输入、现有文字输出和任务状态。ASR 出错不凭空提交文本；TTS 出错保留字幕，给出轻量状态提示，不能把 Agent 标成失败。
 - 默认不落盘原始音频、临时 WAV 或语音全文副本；转写只有被用户发送后才进入普通消息存储。日志仅记录 provider、request/run id、阶段、时长、字节数和脱敏错误；用云端请求 id 排障。
 
-## 10. 第一阶段建议文件拆分（planned）
+## 10. 第一阶段实际文件映射（implemented）
 
 | 文件/目录 | 工作 |
 | --- | --- |
-| `ui/src/components/voice/VoiceInputButton.tsx`（新增） | 录音/结束/取消、预览与草稿合并 |
-| `ui/src/lib/voice/voiceClient.ts`（新增） | 语音鉴权、ASR WS、TTS Blob、请求取消 |
-| `ui/src/lib/voice/audioCapture.ts`、`pcmCapture.worklet.ts`（新增） | 采音、重采样、PCM 分包与设备清理 |
-| `ui/src/lib/voice/voiceController.ts`（新增） | 所有权、录音/播放互斥、迟到结果与生命周期 |
+| `ui/src/components/agent/VoiceControls.tsx`（新增） | 录音/结束/取消、预览与草稿合并 |
+| `ui/src/lib/voice/client.ts`（新增） | 语音鉴权、匹配的端口/token、TTS 请求与取消 |
+| `ui/src/lib/voice/capture.ts`、`pcmCapture.worklet.js`（新增） | ASR WS、采音、重采样、PCM 分包与设备清理 |
+| `ui/src/lib/voice/controller.ts`（新增） | 所有权、录音/播放互斥、迟到结果与生命周期 |
 | `AgentPanel.tsx`、`agent/chatRunClient.ts`（已有） | 入口嵌入；分离实时候选与历史回放 |
 | `ui/src/components/settings/SettingsVoiceTab.tsx`（新增） | 豆包连接、输入/输出卡片、解说开关、录音测试与短句试听；显示 pending/测试状态 |
 | `SettingsPage.tsx`、`ui/src/lib/tauri.ts`、中英文 locale（已有） | LLM 后新增 voice 导航/TabId；设置快捷入口、Host 命令与可访问状态文案 |
-| `sidecar/tlb_agent/voice/{models,service,narration,routes}.py`（新增） | 规格与契约、任务取消、摘要、受保护路由 |
-| `sidecar/tlb_agent/voice/providers/{doubao_asr,doubao_tts}.py`（新增） | 官方协议与状态码适配 |
+| `sidecar/tlb_agent/voice/{models,service,routes}.py`（新增） | 规格与契约、任务取消、摘要、受保护路由 |
+| `sidecar/tlb_agent/voice/providers.py`（新增） | 豆包 ASR/TTS 官方协议与状态码适配 |
 | `sidecar/tlb_agent/server.py`、`core/settings.py`（已有） | 注册语音旁路、环境配置；不改变 `/chat` 语义 |
 | `src-tauri/src/commands/voice.rs`（新增）、`state.rs`、`lib.rs`（已有） | 受信 voice context、窗口 lease、命令注册 |
 | `src-tauri/src/sidecar.rs`、`commands/sidecar.rs`（已有） | scoped token/配置/Keychain Key 注入与重启清理 |
@@ -328,7 +330,7 @@ HTTP/WS 库选择沿用 Python 的 async 生态，例如 `httpx` + `websockets`�
 
 ## 11. 第一阶段实施顺序与验收
 
-以下是开发顺序建议，**尚未写入 Sprint/features，不是已完成的功能清单**。
+以下为验收基线，**已登记 Sprint/features；代码与离线测试已完成，真实桌面/云端验证仍待进行**。用户选择接手真实账号验收，C0 未通过不宣称 MVP 已整体验收。
 
 | 顺序 | 交付 | 完成证据 |
 | --- | --- | --- |
@@ -349,7 +351,7 @@ HTTP/WS 库选择沿用 Python 的 async 生态，例如 `httpx` + `websockets`�
 6. 运行失败/等待授权/验收未完成：如实播报，不能宣称“已经验证成功”；用户取消不追加完成解说。
 7. SSE 重连、事件重放、React 重挂、Vite HMR、sidecar 重启：文字照常恢复，旧音频不自动重播；同一 source key 最多一次自动播报。
 8. 摘要 LLM/TTS 故障：普通 `done` 与文字结果正常；只降级解说，测试不以文字成功伪装语音成功。
-9. 设置导航可从主/伙伴聊天快捷进入“语音”；LLM 与语音配置各自保存、互不覆盖；识别/合成测试状态独立。更改 Key/音色后 pending 不误报成功，活动 Agent 不被自动重启；总开关关闭立即停音，本会话静音仍可录音。
+9. 设置导航可从主/伙伴聊天快捷进入“语音”；LLM 与语音配置各自保存、互不覆盖；识别/合成测试状态独立。更改 Key/音色后 pending 不误报成功，活动 Agent 不被自动重启；总开关关闭立即停音，窗口静音仍可录音。
 
 协议测试覆盖 binary framing/负尾包、错误帧、full 覆盖、无最终包、JSON 任意切块、base64 错误、取消关闭上游、超限拒绝和语音 token 范围。UI 测试重点是会话锁定、草稿保留、恢复不播报和迟到结果，而非重复实现细节。
 
@@ -406,4 +408,4 @@ Kokoro 应选择明确支持中文的 v1.1 多语言资源，不能拿英语版�
 
 已确认的方向是**先跑通豆包云端最小闭环，再替换为 SenseVoice + Kokoro 本地音频能力**。本文建议的实现边界、接口和参数是开发基线，首次 C0 实机/账号验证后可按证据微调。
 
-开始编码时先完成 C0，再据此进入 PLAN 登记验收条目。当前未调用真实付费语音 API、未下载/安装模型、未改运行代码，也未修改 `features.json` 或 Sprint。实现验收仍以功能账本与实际证据为准。
+当前已登记 PLAN 并完成云端代码、自动测试与 debug 桌面包构建。尚未调用真实付费语音 API，未下载/安装本地模型；用户接手录音/音质/云端资源验收。首次桌面冒烟发现 sidecar 并发启动造成语音鉴权不匹配，已加启动锁与原子端口/token 获取；修复后的实机连接仍需复测。最新测试包启动等待系统钥匙串读取完成，系统确认由用户操作，不修改凭据边界。实现验收仍以功能账本与实际证据为准。

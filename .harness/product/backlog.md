@@ -32,6 +32,14 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-09-29] [VERIFY·用户口语澄清/DESIGN] **优先口语措辞，不只是声调**：用户希望“收到、好的、我看看、咦、哦、哈哈”等随场景出现。11:42 新代码任务两条 commentary 全为自然、无标签/上述措辞，合成前文本已是执行汇报。建议独立无工具的口语表达步骤，基于可信公开进展生成短稿与 tone，再由豆包发声；可先复用有效文本模型，但增加异步调用成本/时延。该提案随后获得用户授权并实施（见已规划区）；真实口语/声音仍待证据。详见 `docs/design/2026-09-29-spoken-expression-layer.md`。
+
+- [2026-09-29] [VERIFY·用户反馈] **文字和声音仍机械**：11:14 实际 DeepSeek 任务三条 commentary 均没有语气标签，全部降级自然；已确认 11:08 的新 sidecar 使用本仓源码。已修正为说旁白时必选白名单语气、直接对用户交流的正反例、系统上下文末尾注入及更明确的合成演绎指令；新增同正文五种语气试听，后端 151/前端 245、UI/桌面构建通过。真实模型遵循与听感继续 experimental，按 `docs/testing/2026-09-29-expressive-agent-commentary.md` 分开测试。
+
+- [2026-09-29] [用户确认·旁白口语/语气 BUILD] **自然口语与适度情绪**：已实施文本提示口语化、五种可选白名单语气元数据→动态豆包 2.0 指令，替换固定“平静”；情绪跟随真实发现，字幕/语音正文剥离标签，不新增说话工具或逐句改写 LLM。后端 141/前端相关 64 项回归通过（experimental），真实声音效果待用户按 `docs/testing/2026-09-29-expressive-agent-commentary.md` 试听；截图不能代替音频 A/B 或完整云端验收。详见 `docs/design/2026-09-29-expressive-agent-commentary.md`。
+
+- [2026-09-29] [用户确认·执行旁白 BUILD] **执行循环中的自然模型旁白**：已授权并实施 agent_narration 公共 content → 工具轮 commentary → 异步有界 TTS/字幕，移除固定开场，保留终态短解说；不播原始 reasoning 或最终全文。代码与自动验证完成（experimental），真实 DeepSeek/豆包生效率与延迟待用户按 `docs/testing/2026-09-29-agent-live-commentary.md` 验收。report_progress 仍为 content 不稳定模型的 planned 兼容候选，只在实测后评估，不等待播放。详见 `docs/design/2026-09-29-agent-live-commentary.md`；基础云端验收也待用户结果。
+
 - [2026-09-28] [用户·语音设置位置/DESIGN] **明确语音配置入口与文本 LLM 的关系**：建议设置侧栏新增独立“语音”（LLM 后），含豆包共享凭据、语音输入、输出、解说；全局配置由主/伙伴共用，会话保留即时静音/停播。解说文本跟随 run 的有效 LLM，第二阶段同页增加本地 provider/资源；保存/待生效/测试状态区分。已补入语音实施文档 §8，仍为设计建议/未实现，不改 Sprint/features。
 
 - [2026-09-28] [用户确认·语音两阶段/DESIGN] **先豆包云端 MVP，再 SenseVoice + Kokoro 本地化**：供应商与阶段顺序已确认；MVP 为按钮录音 → 转写预览/编辑 → 手动发送 → 现有 ChatRun → 开始/终态短解说 → 豆包 TTS 播放。下一阶段用 sherpa-onnx 本地音频 provider 复用同一契约；“小 T”唤醒、过程解说、自动发送和全双工后置。具体接口、凭据、文件拆分与验收见 `docs/design/2026-09-28-voice-cloud-mvp-and-local.md`；决策见 `.harness/registry/decisions/2026-09-28-voice-cloud-local.md`。**设计已产出，开发尚未排期/实现，不改 Sprint/features。** 下方两条为历史候选评估，供应商与排序以本条为准。
@@ -111,6 +119,10 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 已规划
 
+- [2026-09-29] [用户授权·独立表达 BUILD→VERIFY] 在前两次旁白代码基础上实现公开进展 → 隔离口语稿/text+tone → 豆包 TTS，经现有播放请求异步调用运行有效 LLM，主任务不等待；移除执行模型强制选标签要求，保留解析/合成指令/试听/队列。后端 184、前端 248、TypeScript/生产 UI 通过；真实口语、音色和延迟仍待 `docs/testing/2026-09-29-spoken-expression-layer.md` 复测。授权优先于前述“不逐句 LLM”的历史设计限制。
+
+- [2026-09-28] [用户授权·云端语音 MVP / BUILD→VERIFY] 豆包云端实现与自动检查已完成，用户接手真实账号与桌面音频验收；步骤见 `docs/testing/2026-09-28-voice-cloud-mvp.md`，状态以 features 为准。前面语音 DESIGN 条目为历史背景，开发排期以当前 Sprint 为准。下一阶段 SenseVoice/Kokoro，唤醒词仍后置。
+
 - [2026-09-22] [用户确认·伙伴独立对话 MVP] 从 `d9f2062` 重新开始，当前 P3 原型保存在 `codex/archive-companion-p3-prototype`。本 Sprint 只交付真实 Tauri 独立伙伴窗口、严格隔离的 `companion` 对话列表和复用 `/chat/runs` 的完整 ReAct；不接 Research 委派、Workstream、自主调度、事件触发、Orb 或 Quick Panel。按 window shell → conversation namespace → chat UI → ReAct runtime → real-app verify 五项实施。规格：`docs/design/2026-09-22-companion-chat-mvp-plan.md`。
 
 - [2026-09-15] [用户确认·项目开发过程模型 Sprint · 增量 1] **当前 Sprint**。按 `docs/design/2026-09-15-project-process-model.md`（总纲）+ `docs/design/2026-09-15-project-process-implementation.md`（实现）交付 8 项 `feat-proc-*`：开发日志 store/api/tools → 运行纪律（brief + 运行时确定性兜底 run_summary）→ 完成合约字段（evidence_kind / completion 只前进 / evidence_refs）→ 运行时门控（执行者不可自评 + programmatic 证据新鲜且退出码为真）→ 开发日志 UI → 收口。分支 `feat/proc-model`。**已裁决**：①门控 v1 仅 programmatic + 不可自评，语义档（独立验证运行）推增量 2；②任务↔需求沿用 `task_links` 分离表，不加 `tasks.req_id` 列，零迁移；③UI 纳入本增量。后续增量：增量 2=阶段+方向区+资料扩展、增量 3=阶段技能+Profile、增量 4=发布/回顾产物。
@@ -134,6 +146,19 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 - [2026-09-15] Windows 当前 TCP excluded port range 包含 `1385–1484`，固定 Vite 开发端口 `1420` 在其中，绑定 `127.0.0.1` 和 `::1` 都会报 `EACCES`。 — 开发端口必须避开当前保留范围；项目统一使用 `31420`，并已验证可监听；修改时同步 `ui/package.json`、`ui/vite.config.ts` 和 `src-tauri/tauri.conf.json`。
 - [2026-09-15] `ui/node_modules` 不能作为 Git symlink 跟踪；Windows 在 `core.symlinks=false` 时会把 symlink 目标检出为普通文本文件，导致 pnpm 创建 workspace 链接时报 `EEXIST`，且 `.gitignore` 不会忽略已跟踪条目。 — 已从 Git 索引删除旧 macOS 路径 `/Users/wuguirong/sourceCode/inknode/ui/node_modules` 的条目；未来不要重新跟踪生成目录。
+
+- [2026-09-29] 独立表达每条选中进展增加一次文本调用与延迟，过程最多等待 4 秒、run 最少间隔 8 秒、原进展 10 秒有效；快任务可能在声音准备好前结束，届时静默丢弃过程句。格式校验不保证语义无幻觉；真实口语与听感仍需实机证据，不能据 mock 示例置实机验收为 true。 — 本次用户授权实施的 MVP 取舍。
+
+- [2026-09-29] 新 sidecar 启动后，11:42 真实任务仍未产生语气标签或用户期望的口语承接词；直接 TTS 链路无法从书面进度自动得到口语表达稿。可确认文字生成缺口，不能由此证明 TTS 不支持自然演绎或 DeepSeek 本身不能口语。 — 只读公开事件 `f5c61936-0621-4038-b8fa-bf5399349d00`、进程时间与源码核对。
+
+- [2026-09-29] 可选语气标签未被真实模型遵循，三条旁白全部自然回退；参数测试不能证明模型会选语气，也不能证明当前音色会响应。加强提示与独立试听后仍需真实新任务/音频证据，不按技术关键词强行推断情绪。 — 只读运行账本 `0aa4ad64-d86d-4ea3-9f24-b9bbf293cb04` 和进程启动/目录核对，详见口语旁白设计。
+
+- [2026-09-29] 改造前豆包 TTS 对所有旁白发送固定“自然、平静”指令；本次已按旁白事件动态映射五种语气。2.0 指令仍需要匹配支持的音色，不能直接套其他版本 emotion/emotion_scale 参数。动态语气与文字口语化需分别验证，截图只能证明字幕，不证明真实合成听感。 — providers.py 请求体与官方文档核对，参数回归通过，尚未真实音频 A/B。
+
+- [2026-09-29] 工具选择轮的 agent_narration 公开 content 不保证每个模型/轮次都有，无工具最终答复也会经过相同来源；必须在工具解析后分类，不能将所有 thought chunk 送 TTS。当前只接受短文本并设置 10 秒时效，快速完成或慢合成时可能只播放终态解说；需用真实多步任务测旁白生效率和延迟，再决定是否增加显式 report_progress。 — 本次流契约与调度回归；尚未获得真实 DeepSeek/豆包音频证据。
+
+- [2026-09-28] 首次启动与 onboarding 重启可能并发生成 sidecar，令牌/端口不匹配造成 `/voice/status` 401。已用共享启动锁串行化、一次返回匹配端口与语音 token；修复后实机连接待用户复测。重新构建的 debug 包可能等待系统钥匙串访问确认，本次线程栈停在既有 `load_all_keys` 的 Security.framework 读取；由用户完成系统确认，不改凭据边界。 — 真实桌面冒烟与进程采样证据。
+
 - [2026-09-28] 豆包录音文件极速版当前公开契约要求音频 URL；云端语音 MVP 改用一句话识别 WS 的实时 PCM 上传，结束后必须等最终包。TTS V3 是 chunked JSON/base64 音频，不能直接当 PCM body 播放。新增 `/voice/*` 须独立鉴权：现有 sidecar CORS 允许任意来源，而 `TLB_HOST_TOKEN` 是 sidecar → Rust 的高权限凭据，不能暴露给 UI。 — 官方接口与现有源码核对，详见语音实施文档。
 
 - [2026-09-17] `pnpm tauri dev --no-watch` 只关闭 Tauri CLI 对 Rust/宿主侧源码的文件监听，不会关闭 `build.beforeDevCommand` 启动的 Vite watcher/HMR；本仓 `beforeDevCommand` 为 `pnpm --filter ui dev`，且 Vite 仅忽略 `src-tauri/**`，因此自我迭代修改 `ui/` 仍会热更新并重挂 React 边界。 — 排查自我迭代期间重复消费者时确认，不能把 `--no-watch` 当作“整个开发栈禁用监听”。
