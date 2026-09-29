@@ -1237,7 +1237,7 @@
       "description": "实时旁白字幕与有界异步播放调度",
       "acceptance": "实时 commentary 触发字幕/语音，无固定开场；一条活动/一条待播、限频/过期、终态清旧队列；停止/静音/录音/切会话/历史恢复无迟到重播；文字 done 不等待音频；UI 回归与构建通过",
       "depends_on": ["feat-voice-live-commentary-events"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-voice-live-commentary-verify",

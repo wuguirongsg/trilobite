@@ -18,22 +18,42 @@ let initialization: Promise<void> | undefined;
 let cancellation: Promise<unknown> = Promise.resolve();
 let disposed = false;
 const heard = new Set<string>();
+type NarrationKind = "commentary" | "done" | "error" | "auth_required";
+interface NarrationItem { runId: string; conversationId: string; sourceSeq: number; kind: NarrationKind; createdAtMs: number }
+const COMMENTARY_INTERVAL_MS = 8_000;
+const COMMENTARY_MAX_AGE_MS = 10_000;
+const lastCommentaryAt = new Map<string, number>();
+let activeNarration: NarrationItem | undefined;
+let pendingNarration: NarrationItem | undefined;
+let narrationTimer: ReturnType<typeof setTimeout> | undefined;
+
+function releaseAudio() {
+  if (audio) { audio.onended = null; audio.onerror = null; audio.pause(); audio.removeAttribute("src"); audio.load(); audio = undefined; }
+  if (audioUrl) { URL.revokeObjectURL(audioUrl); audioUrl = undefined; }
+}
+
+function clearNarrationQueue() {
+  pendingNarration = undefined;
+  activeNarration = undefined;
+  if (narrationTimer) clearTimeout(narrationTimer);
+  narrationTimer = undefined;
+}
 
 export function stopVoice(conversationId?: string) {
   if (conversationId && useVoiceStore.getState().conversationId !== conversationId) return;
   epoch++;
+  clearNarrationQueue();
   capture?.cancel(); capture = undefined;
   if (job) {
     const pending = job; job = undefined;
     pending.controller.abort();
     cancellation = voiceFetch(pending.connection, "/cancel", requestIdentity(pending.connection, pending.id)).catch(() => undefined);
   }
-  if (audio) { audio.pause(); audio.removeAttribute("src"); audio.load(); audio = undefined; }
-  if (audioUrl) { URL.revokeObjectURL(audioUrl); audioUrl = undefined; }
+  releaseAudio();
   useVoiceStore.setState({ phase: "idle", conversationId: null, speechText: "", error: "" });
 }
 export function setVoiceMuted(muted: boolean) {
-  if (muted && ["generating", "playing", "ready"].includes(useVoiceStore.getState().phase)) stopVoice();
+  if (muted && (pendingNarration || activeNarration || ["generating", "playing", "ready"].includes(useVoiceStore.getState().phase))) stopVoice();
   useVoiceStore.setState({ muted });
 }
 export async function initializeVoice() {
@@ -80,16 +100,27 @@ async function play(blob: Blob, version: number, speechText: string) {
   if (version !== epoch) return;
   audioUrl = URL.createObjectURL(blob);
   audio = new Audio(audioUrl);
-  audio.onended = () => { if (version === epoch) stopVoice(); };
-  audio.onerror = () => { if (version === epoch) { stopVoice(); useVoiceStore.setState({ error: "音频播放失败，请重新试听" }); } };
+  audio.onended = () => finishAudio(version);
+  audio.onerror = () => finishAudio(version, "音频播放失败，请重新试听");
   useVoiceStore.setState({ phase: "playing", speechText });
   try { await audio.play(); }
   catch { if (version === epoch) useVoiceStore.setState({ phase: "ready", error: "浏览器需要点击才能播放语音" }); }
 }
+function finishAudio(version: number, error = "", speechText = "") {
+  if (version !== epoch) return;
+  releaseAudio();
+  epoch++;
+  activeNarration = undefined;
+  const conversationId = pendingNarration?.conversationId ?? (error ? useVoiceStore.getState().conversationId : null);
+  useVoiceStore.setState({ phase: "idle", conversationId, error, speechText });
+  void pumpNarration();
+}
 export function resumeVoice() {
   if (!audio) return;
+  if (activeNarration && expired(activeNarration)) { finishAudio(epoch); return; }
+  const version = epoch;
   useVoiceStore.setState({ phase: "playing", error: "" });
-  void audio.play().catch(() => useVoiceStore.setState({ phase: "ready", error: "无法播放语音，请检查系统音频设置" }));
+  void audio.play().catch(() => { if (version === epoch) useVoiceStore.setState({ phase: "ready", error: "无法播放语音，请检查系统音频设置" }); });
 }
 export async function testVoiceOutput() {
   stopVoice();
@@ -112,43 +143,85 @@ export async function testVoiceOutput() {
   } catch (error) { if (version === epoch) { stopVoice(); useVoiceStore.setState({ error: safeError(error) }); } }
 }
 
-/** Only the fresh /chat consumer invokes this. Restored run streams have no audio effects. */
+function canNarrate(conversationId: string) {
+  return useAgentStore.getState().selectedConversationId === conversationId && !useVoiceStore.getState().muted
+    && (typeof document === "undefined" || !document.hidden);
+}
+function expired(item: NarrationItem) {
+  return item.kind === "commentary" && (Date.now() - item.createdAtMs > COMMENTARY_MAX_AGE_MS || item.createdAtMs > Date.now() + 1_000);
+}
+
+/** Only the fresh /chat consumer invokes this. Keep at most one active and one latest pending item. */
 export async function narrateRun(runId: string, conversationId: string, sourceSeq: number,
-  kind: "start" | "done" | "error" | "auth_required") {
-  const selected = () => useAgentStore.getState().selectedConversationId === conversationId;
-  if (!selected() || useVoiceStore.getState().muted || !["idle", "generating", "playing", "ready"].includes(useVoiceStore.getState().phase)) return;
+  kind: NarrationKind, createdAtMs = Date.now()) {
+  if (!canNarrate(conversationId) || !["idle", "generating", "playing", "ready"].includes(useVoiceStore.getState().phase)) return;
+  const item = { runId, conversationId, sourceSeq, kind, createdAtMs };
+  if (expired(item)) return;
+  // Settings playback has its own owner; background narration must not interrupt it.
+  if (!activeNarration && ["generating", "playing", "ready"].includes(useVoiceStore.getState().phase)) return;
+  if (kind === "commentary" && activeNarration && activeNarration.kind !== "commentary") return;
   const key = `${runId}:${sourceSeq}:${kind}`;
   if (heard.has(key)) return;
   heard.add(key);
   if (heard.size > 512) heard.delete(heard.values().next().value!);
-  stopVoice();
+  // Terminal/attention events supersede stale progress, including pending synthesis.
+  if (kind !== "commentary") stopVoice();
+  pendingNarration = item;
+  if (!activeNarration) useVoiceStore.setState({ conversationId });
+  await pumpNarration();
+}
+
+async function pumpNarration() {
+  if (activeNarration || !pendingNarration || narrationTimer) return;
+  const item = pendingNarration;
+  if (!canNarrate(item.conversationId) || expired(item)) {
+    pendingNarration = undefined;
+    if (useVoiceStore.getState().phase === "idle") useVoiceStore.setState({ conversationId: null });
+    return;
+  }
+  const wait = item.kind === "commentary" ? Math.max(0, (lastCommentaryAt.get(item.runId) ?? 0) + COMMENTARY_INTERVAL_MS - Date.now()) : 0;
+  if (wait > 0) {
+    narrationTimer = setTimeout(() => { narrationTimer = undefined; void pumpNarration(); }, wait);
+    return;
+  }
+  pendingNarration = undefined;
+  activeNarration = item;
   const version = epoch;
-  useVoiceStore.setState({ conversationId });
+  const { runId, conversationId, sourceSeq, kind } = item;
+  const valid = () => version === epoch && canNarrate(conversationId) && !expired(item);
+  useVoiceStore.setState({ phase: "generating", conversationId, speechText: "", error: "" });
   try {
     await initializeVoice();
     await cancellation;
     const connection = await voiceConnection();
-    if (version !== epoch || !selected() || useVoiceStore.getState().muted) return;
+    if (!valid()) { finishAudio(version); return; }
     const status = await (await voiceFetch(connection, "/status")).json();
-    if (version !== epoch || !selected() || useVoiceStore.getState().muted || !status.enabled || !status.narration_enabled || voiceConfigPending(connection.config, status)) return;
+    if (!valid() || !connection.allowed || !status.enabled || !status.narration_enabled || voiceConfigPending(connection.config, status)) { finishAudio(version); return; }
     // Background runs in the other window must not take over a user's active capture.
-    if (status.busy) return;
+    if (status.busy) { finishAudio(version); return; }
     await claimVoice();
-    if (version !== epoch || !selected()) return;
+    if (!valid()) { finishAudio(version); return; }
+    if (kind === "commentary") {
+      lastCommentaryAt.set(runId, Date.now());
+      if (lastCommentaryAt.size > 128) lastCommentaryAt.delete(lastCommentaryAt.keys().next().value!);
+    }
     const id = crypto.randomUUID(), controller = new AbortController();
     job = { connection, id, controller };
     useVoiceStore.setState({ phase: "generating", conversationId });
     const response = await voiceFetch(connection, "/narration", { ...requestIdentity(connection, id),
       run_id: runId, conversation_id: conversationId, source_seq: sourceSeq, kind }, controller.signal);
     if (version !== epoch) return;
-    job = undefined;
-    if (response.status === 204) { stopVoice(); return; }
+    if (response.status === 204) { job = undefined; finishAudio(version); return; }
     const result = await response.json();
-    if (version !== epoch || !selected()) return;
+    if (version !== epoch) return;
+    job = undefined;
+    if (!valid()) { finishAudio(version); return; }
     const bytes = Uint8Array.from(atob(result.audio.data_base64), (char) => char.charCodeAt(0));
     await play(new Blob([bytes], { type: "audio/wav" }), version, result.speech_text);
-  } catch (error) { if (version === epoch) { stopVoice(); useVoiceStore.setState({ error: safeError(error), conversationId,
-    speechText: error instanceof VoiceServiceError ? error.speechText ?? "" : "" }); } }
+  } catch (error) { if (version === epoch) {
+    job = undefined;
+    finishAudio(version, safeError(error), error instanceof VoiceServiceError ? error.speechText ?? "" : "");
+  } }
 }
 const onPageHide = () => stopVoice();
 const onVisibility = () => { if (document.hidden) stopVoice(); };

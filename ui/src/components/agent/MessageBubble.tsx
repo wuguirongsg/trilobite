@@ -368,6 +368,10 @@ function renderTimelineBlocks(
       );
       continue;
     }
+    if (block.type === "commentary") {
+      nodes.push(<p key={key} className="text-xs text-on-surface-variant leading-relaxed" aria-label="执行旁白">{block.text}</p>);
+      continue;
+    }
     if (block.type === "tool") {
       if (!shouldRenderToolBlock(blocks, key)) continue;
       if (block.tool.name === "run_deep_analysis" && hasDeepAnalysis) continue;

@@ -1,9 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAgentStore } from "../../stores/agentStore";
 
 const mocks = vi.hoisted(() => ({
   connection: vi.fn(), fetch: vi.fn(), claim: vi.fn(), callbacks: new Map<string, (event: { payload: string }) => void>(),
   instances: [] as { cancel: ReturnType<typeof vi.fn>; start: ReturnType<typeof vi.fn> }[],
+  audios: [] as { pause: ReturnType<typeof vi.fn>; onended: (() => void) | null }[],
 }));
 vi.mock("./client", () => ({
   voiceConnection: mocks.connection, voiceFetch: mocks.fetch, claimVoice: mocks.claim,
@@ -20,13 +21,30 @@ import { beginCapture, initializeVoice, narrateRun, setVoiceMuted, stopVoice, us
 const config = { enabled: true, narration_enabled: true };
 const status = { enabled: true, narration_enabled: true, key_loaded: true, busy: false };
 async function settle() { for (let i = 0; i < 20; i++) await Promise.resolve(); }
+class FakeAudio {
+  onended: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  play = vi.fn(async () => undefined);
+  pause = vi.fn(); removeAttribute = vi.fn(); load = vi.fn();
+  constructor() { mocks.audios.push(this); }
+}
+function enableAudioResponses() {
+  mocks.fetch.mockImplementation(async (_connection, path) => path === "/status" ? { json: async () => status }
+    : { status: 200, json: async () => ({ speech_text: "我再核对一下配置。", audio: { data_base64: "AA==" } }) });
+}
+function narrationSeqs() { return mocks.fetch.mock.calls.filter((call) => call[1] === "/narration").map((call) => call[2].source_seq); }
 beforeEach(() => {
   stopVoice(); vi.clearAllMocks(); mocks.instances.length = 0;
+  mocks.audios.length = 0;
+  vi.stubGlobal("Audio", FakeAudio);
+  vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:voice-test");
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
   useVoiceStore.setState({ muted: false });
   useAgentStore.setState({ selectedConversationId: "c1" });
   mocks.connection.mockResolvedValue({ token: "token", window_id: "main", allowed: true, port: 1234, config });
   mocks.fetch.mockImplementation(async (_connection, path) => path === "/status" ? { json: async () => status } : { status: 204 });
 });
+afterEach(() => { stopVoice(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 describe("voice lifecycle", () => {
   it("keeps muted runs and an active recording silent", async () => {
     setVoiceMuted(true); await narrateRun("muted", "c1", 2, "done");
@@ -64,5 +82,88 @@ describe("voice lifecycle", () => {
     mocks.fetch.mockImplementation(async () => ({ json: () => new Promise((resolve) => { deliver = resolve; }) }));
     const pending = beginCapture("c1", vi.fn()); await settle(); stopVoice("c1"); deliver(status); await pending;
     expect(mocks.instances).toHaveLength(0);
+  });
+
+  it("finishes the current sentence and keeps only the latest pending commentary with rate limiting", async () => {
+    vi.useFakeTimers(); vi.setSystemTime(new Date("2026-09-29T02:00:00Z")); enableAudioResponses();
+    const now = Date.now();
+    await narrateRun("queue", "c1", 1, "commentary", now);
+    await narrateRun("queue", "c1", 2, "commentary", now);
+    await narrateRun("queue", "c1", 3, "commentary", now);
+    expect(narrationSeqs()).toEqual([1]);
+    expect(mocks.audios[0].pause).not.toHaveBeenCalled();
+    mocks.audios[0].onended!();
+    await vi.advanceTimersByTimeAsync(7_999);
+    expect(narrationSeqs()).toEqual([1]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(narrationSeqs()).toEqual([1, 3]);
+    expect(useVoiceStore.getState().phase).toBe("playing");
+  });
+
+  it("drops expired pending commentary after a long sentence", async () => {
+    vi.useFakeTimers(); vi.setSystemTime(new Date("2026-09-29T02:00:00Z")); enableAudioResponses();
+    await narrateRun("expired-queue", "c1", 1, "commentary", Date.now());
+    await narrateRun("expired-queue", "c1", 2, "commentary", Date.now());
+    await vi.advanceTimersByTimeAsync(11_000);
+    mocks.audios[0].onended!(); await settle();
+    expect(narrationSeqs()).toEqual([1]);
+    expect(useVoiceStore.getState().phase).toBe("idle");
+  });
+
+  it("muting while idle clears a scheduled sentence but still permits microphone input", async () => {
+    vi.useFakeTimers(); vi.setSystemTime(new Date("2026-09-29T02:00:00Z")); enableAudioResponses();
+    await narrateRun("mute-queue", "c1", 1, "commentary", Date.now());
+    await narrateRun("mute-queue", "c1", 2, "commentary", Date.now());
+    mocks.audios[0].onended!();
+    setVoiceMuted(true);
+    await vi.advanceTimersByTimeAsync(9_000);
+    expect(narrationSeqs()).toEqual([1]);
+    await beginCapture("c1", vi.fn());
+    expect(useVoiceStore.getState().phase).toBe("recording");
+  });
+
+  it("terminal narration replaces pending progress and interrupts the obsolete audio", async () => {
+    enableAudioResponses();
+    await narrateRun("terminal-queue", "c1", 1, "commentary", Date.now());
+    await narrateRun("terminal-queue", "c1", 2, "commentary", Date.now());
+    await narrateRun("terminal-queue", "c1", 3, "done");
+    expect(narrationSeqs()).toEqual([1, 3]);
+    expect(mocks.audios[0].pause).toHaveBeenCalled();
+    mocks.audios[1].onended!(); await settle();
+    expect(narrationSeqs()).toEqual([1, 3]);
+  });
+
+  it("recording clears pending narration and prevents it from resuming later", async () => {
+    enableAudioResponses();
+    await narrateRun("capture-queue", "c1", 1, "commentary", Date.now());
+    await narrateRun("capture-queue", "c1", 2, "commentary", Date.now());
+    await beginCapture("c1", vi.fn());
+    expect(mocks.audios[0].pause).toHaveBeenCalled();
+    expect(useVoiceStore.getState().phase).toBe("recording");
+    expect(narrationSeqs()).toEqual([1]);
+  });
+
+  it("discards audio when cloud synthesis finishes after commentary has expired", async () => {
+    vi.useFakeTimers(); vi.setSystemTime(new Date("2026-09-29T02:00:00Z"));
+    let deliver!: (response: unknown) => void;
+    mocks.fetch.mockImplementation(async (_connection, path) => path === "/status" ? { json: async () => status }
+      : new Promise((resolve) => { deliver = resolve; }));
+    const pending = narrateRun("slow-cloud", "c1", 1, "commentary", Date.now());
+    await settle(); await vi.advanceTimersByTimeAsync(11_000);
+    deliver({ status: 200, json: async () => ({ speech_text: "旧进度", audio: { data_base64: "AA==" } }) });
+    await pending;
+    expect(mocks.audios).toHaveLength(0);
+    expect(useVoiceStore.getState().phase).toBe("idle");
+  });
+
+  it("another window's claim cancels playback and all queued narration", async () => {
+    vi.useFakeTimers(); vi.setSystemTime(new Date("2026-09-29T02:00:00Z")); enableAudioResponses();
+    await narrateRun("other-window-queue", "c1", 1, "commentary", Date.now());
+    await narrateRun("other-window-queue", "c1", 2, "commentary", Date.now());
+    mocks.callbacks.get("voice-owner-changed")!({ payload: "companion-control" });
+    await vi.advanceTimersByTimeAsync(9_000);
+    expect(mocks.audios[0].pause).toHaveBeenCalled();
+    expect(narrationSeqs()).toEqual([1]);
+    expect(useVoiceStore.getState().phase).toBe("idle");
   });
 });

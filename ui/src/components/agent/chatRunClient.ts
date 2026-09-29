@@ -247,6 +247,10 @@ async function applyRunEvent(
     patchTarget(conversationId, targetMessageId, (last) =>
       patchMessageBlocks(last, applyThought(last.blocks, String(evt.content ?? ""))),
     );
+  } else if (type === "commentary") {
+    patchTarget(conversationId, targetMessageId, (last) => patchMessageBlocks(last,
+      [...(last.blocks ?? []), { type: "commentary", text: String(evt.content ?? "") }],
+    ));
   } else if (type === "reflection") {
     const kind = String(evt.kind ?? "invariant");
     const text = String(evt.content ?? "");
@@ -481,7 +485,6 @@ async function consumeRunStream(args: {
 }): Promise<void> {
   const { runId, conversationId, targetMessageId, response, t } = args;
   const run = activeRuns.get(runId);
-  let narratedStart = false;
   let bufferedType: "token" | "thought" | null = null;
   let bufferedContent = "";
   let flushTimer: ReturnType<typeof setTimeout> | null = null;
@@ -525,19 +528,19 @@ async function consumeRunStream(args: {
         }
         run.lastSeq = seq;
       }
-      if (args.voiceLive && hasSeq && !narratedStart && !TERMINAL_EVENTS.has(evt.type)) {
-        narratedStart = true;
-        void narrateRun(runId, conversationId, 0, "start");
-      }
       if (evt.type === "token" || evt.type === "thought") {
         await bufferStreamChunk(evt);
         continue;
       }
       await flushBufferedChunks();
       await applyRunEvent(conversationId, targetMessageId, runId, evt, t);
+      if (args.voiceLive && hasSeq && evt.type === "commentary" && typeof evt.created_at_ms === "number") {
+        void narrateRun(runId, conversationId, seq, "commentary", evt.created_at_ms);
+      }
       if (args.voiceLive && hasSeq && (evt.type === "done" || evt.type === "error" || evt.type === "auth_required")) {
         void narrateRun(runId, conversationId, seq, evt.type);
       }
+      if (evt.type === "cancelled") stopVoice(conversationId);
       if (TERMINAL_EVENTS.has(evt.type)) break;
     }
   } catch (e) {

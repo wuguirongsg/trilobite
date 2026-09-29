@@ -60,7 +60,7 @@ export function SettingsVoiceTab() {
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={config.enabled} disabled={busy || !context.allowed}
         onChange={(event) => void action(() => toggle("enabled", event.target.checked))} />启用语音输入和输出</label>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={config.narration_enabled} disabled={busy || !context.allowed}
-        onChange={(event) => void action(() => toggle("narration_enabled", event.target.checked))} />智能体短解说（开始、结束、需要确认时）</label>
+        onChange={(event) => void action(() => toggle("narration_enabled", event.target.checked))} />智能体短解说（执行旁白、结束、需要确认时）</label>
       <p className="text-xs text-on-surface-variant">开启需要应用配置；关闭会立即停止语音。录音优先于播放，默认不会自动发送转写内容。</p>
     </div>
     <div className="rounded-lg border border-outline-variant/30 p-4 space-y-3">

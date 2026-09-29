@@ -352,8 +352,9 @@ describe("restoreChatRuns", () => {
     mocks.resolveSidecarPort.mockResolvedValue(1234);
     mocks.requestSidecarJson.mockResolvedValue({ status: "running" });
     mocks.parseSse.mockImplementation(() => fromEvents([
-      { type: "token", content: "resumed", seq: 1 },
-      { type: "done", seq: 2 },
+      { type: "commentary", content: "历史旁白不补播。", created_at_ms: Date.now(), seq: 1 },
+      { type: "token", content: "resumed", seq: 2 },
+      { type: "done", seq: 3 },
     ]));
     mocks.loadConvMessages.mockResolvedValue([]);
 
@@ -530,11 +531,17 @@ describe("live voice commentary", () => {
     mocks.narration.mockReturnValue(new Promise(() => undefined));
     mocks.postSidecar.mockResolvedValue({ ok: true });
     mocks.parseSse.mockImplementation(() => fromEvents([
-      { type: "token", content: "answer", seq: 1 },
-      { type: "done", seq: 2 },
+      { type: "thought", content: "内部推理", source: "model_reasoning", seq: 1 },
+      { type: "commentary", content: "我先核对配置。", created_at_ms: Date.now(), seq: 2 },
+      { type: "commentary", content: "我先核对配置。", created_at_ms: Date.now(), seq: 2 },
+      { type: "token", content: "answer", seq: 3 },
+      { type: "done", seq: 4 },
     ]));
     await startChatRun(startArgs("c1", userMessage("voice-user")));
     expect(useAgentStore.getState().conversationsById.c1.messages[1].streaming).toBe(false);
-    expect(mocks.narration.mock.calls.map((call) => call[3])).toEqual(["start", "done"]);
+    expect(mocks.narration.mock.calls.map((call) => call[3])).toEqual(["commentary", "done"]);
+    const blocks = useAgentStore.getState().conversationsById.c1.messages[1].blocks!;
+    expect(blocks.filter((block) => block.type === "commentary")).toEqual([{ type: "commentary", text: "我先核对配置。" }]);
+    expect(useAgentStore.getState().conversationsById.c1.messages[1].content).toBe("answer");
   });
 });

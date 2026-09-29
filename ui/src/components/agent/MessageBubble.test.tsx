@@ -20,6 +20,13 @@ function renderReflection(reflection: string): string {
 }
 
 describe("MessageBubble task review", () => {
+  it("renders public commentary as plain timeline text outside reasoning", () => {
+    const html = renderToStaticMarkup(<MessageBubble msg={{ role: "assistant", content: "结论",
+      blocks: [{ type: "commentary", text: "我先核对配置。" }, { type: "text", text: "结论" }] }} />);
+    expect(html).toContain('aria-label="执行旁白"');
+    expect(html).toContain("我先核对配置。");
+    expect(html).not.toContain("<details");
+  });
   it("renders a passed review as a collapsed compact status", () => {
     const html = renderReflection(
       "任务复盘通过：已对照用户目标检查，本轮交付未发现明显缺口。",

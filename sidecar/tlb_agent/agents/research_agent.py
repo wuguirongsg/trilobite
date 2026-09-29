@@ -2697,7 +2697,8 @@ async def _run_chat_stream(req: ChatRequest) -> AsyncIterator[str]:
 
             if live_commentary:
                 commentary = commentary_round.finish(
-                    rounds_used, has_tools=bool(response.tool_calls), rejected=bool(violations)
+                    rounds_used, has_tools=any(tc["name"] in tool_map for tc in response.tool_calls),
+                    rejected=bool(violations),
                 )
                 if commentary:
                     yield _sse(commentary)
