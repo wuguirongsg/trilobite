@@ -1353,6 +1353,8 @@
     },
     {
       "id": "feat-win-latex-tools",
+      "status": "deferred",
+      "deferred_reason": "2026-09-29 用户明确 TikZ/LaTeX 导出为当前不用的遗留功能，本轮不做",
       "priority": "P1",
       "description": "Windows TeX/Ghostscript 发现与中文字体适配",
       "acceptance": "识别 gswin64c/gswin32c 与编译器；移除 Mac 字体硬依赖，缺依赖明确 unavailable；有 Windows 工具链时中文渲染有证据",
@@ -1361,6 +1363,8 @@
     },
     {
       "id": "feat-win-media-uri",
+      "status": "deferred",
+      "deferred_reason": "2026-09-29 用户明确视频生成为当前不用的遗留功能，本轮不做",
       "priority": "P1",
       "description": "Windows 视频预览 file URI 与 ffmpeg 执行适配",
       "acceptance": "预览使用 Path.as_uri，中文/空格路径可加载；ffmpeg 输出解码/超时可诊断，依赖缺失不伪报成功；相关回归通过",
@@ -1396,7 +1400,7 @@
       "priority": "P2",
       "description": "Windows/macOS 工具回归与真实应用读改跑停验收",
       "acceptance": "原生 Windows/macOS CI 有命令后代清理、中文路径/输出、CRLF 回归；Tauri 工具读改跑停闭环有证据；不能以 Windows 单机测试替代 macOS 或应用验收",
-      "depends_on": ["feat-win-shell-runtime", "feat-win-shell-policy", "feat-win-worker-utf8", "feat-win-file-eol", "feat-win-path-boundaries", "feat-win-text-search", "feat-win-download-tools", "feat-win-media-uri", "feat-win-runtime-context", "feat-win-file-links", "feat-win-harness-hooks"],
+      "depends_on": ["feat-win-shell-runtime", "feat-win-shell-policy", "feat-win-worker-utf8", "feat-win-file-eol", "feat-win-path-boundaries", "feat-win-text-search", "feat-win-download-tools", "feat-win-runtime-context", "feat-win-file-links", "feat-win-harness-hooks"],
       "passes": false
     }
   ]

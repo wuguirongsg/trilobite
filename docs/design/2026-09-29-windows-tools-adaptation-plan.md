@@ -1,6 +1,6 @@
 # Windows 智能体工具适配计划
 
-状态：**计划已获用户授权**；四项 P0 已开始实施，证据见 `docs/testing/2026-09-29-windows-tools-adaptation.md`，其余批次 planned。依据：`docs/testing/2026-09-29-windows-agent-tools-audit.md`。实现与实机验证分别记录，完成状态只以 `.harness/state/features.json` 为准。
+状态：**计划已获用户授权**；四项 P0 已实施，证据见 `docs/testing/2026-09-29-windows-tools-adaptation.md`。用户追加范围：TikZ/LaTeX 导出与视频生成属于当前不用的遗留功能，W09/W10 延期，保留代码及未完成记录，其余继续实施。依据：`docs/testing/2026-09-29-windows-agent-tools-audit.md`。实现与实机验证分别记录，完成状态只以 `.harness/state/features.json` 为准。
 
 ## 目标与排期
 
@@ -16,15 +16,17 @@
 | P1 · 下一批 | W06 `feat-win-text-search` | 搜索 ps1/bat/cmd/psm1/psd1；明确编码支持，补 UTF-16/GBK 读取策略；检查 pathspec 缺失并恢复 ignore 行为 | W05 | 0.5–1 |
 | P1 · 下一批 | W07 `feat-win-download-tools` | wget 缺失时明确降级或受控替代；参数解析不吞 Windows 反斜杠；curl 使用真实可执行文件、输出编码/超时可诊断 | W01 | 0.5 |
 | P1 · 下一批 | W08 `feat-win-device-tools` | 摄像头枚举 DirectShow 名称并以名称采集；截图主/伙伴窗口、DPI、缺依赖/权限验证，不冒充设备可用 | 无 | 1–2 + 设备验收 |
-| P1 · 下一批 | W09 `feat-win-latex-tools` | gswin64c/gswin32c 探测、跨平台字体与编译器发现；依赖缺失明确 unavailable；有工具链时做中文渲染验证 | 无 | 0.5–1 + 工具链验收 |
-| P1 · 下一批 | W10 `feat-win-media-uri` | 视频预览使用 Path.as_uri；中文/空格路径可加载；ffmpeg 输出解码/超时与缺依赖诊断 | W01 | 0.5 |
+| 延期 · 遗留 | W09 `feat-win-latex-tools` | TikZ/LaTeX 导出当前不用，用户明确本轮不做；保留实现与验收记录 | 无 | 暂不排期 |
+| 延期 · 遗留 | W10 `feat-win-media-uri` | 视频生成/预览当前不用，用户明确本轮不做；保留实现与验收记录 | W01 | 暂不排期 |
 | P2 · 收口 | W11 `feat-win-runtime-context` | 系统提示包含真实 OS/默认 Shell/Python/必要依赖，浏览器 UA 与运行平台一致；不伪报能力 | W01 | 0.5 |
 | P2 · 收口 | W12 `feat-win-file-links` | UI 正确路由盘符、file URI、中文/空格路径；保持授权的文件打开边界 | W05 | 0.5 |
 | P2 · 收口 | W13 `feat-win-harness-hooks` | 将本仓 Bash/python3 Hook 接入原生 Windows 路径，保留 macOS；验证协议注入与收尾 | 无 | 0.5–1 |
-| P2 · 收口 | W14 `feat-win-tools-ci` | Windows/macOS 回归矩阵；Windows 真进程取消、中文路径/输出、CRLF 与应用读改跑停闭环 | W01–W07、W10–W13 | 1–2 + 跨平台验收 |
+| P2 · 收口 | W14 `feat-win-tools-ci` | Windows/macOS 回归矩阵；Windows 真进程取消、中文路径/输出、CRLF 与应用读改跑停闭环 | W01–W07、W11–W13 | 1–2 + 跨平台验收 |
 | 分发验收 | 既有 `feat-runtime-node-windows` | 干净 Windows 机器受管 Node/CPython/Chromium、DLL、pnpm 归档、UI 构建/晋升/失败回退；复用原功能，不重复登记 | 既有工具链功能；W14 | 1–2 + 干净机器验收 |
 
 ## 当前批次实施边界
+
+本轮按 W05 → W06 → W07 → W08 → W11 → W12 → W13 → W14 推进；单项实现、验证与提交后再开始下一项。W08 的设备/DPI、W14 的 macOS/真实应用与分发干净机器验收，缺实机证据时继续保持 false；不以本地测试冒充完成。
 
 按 W01 → W02 → W03 → W04 单项实施、验证、提交；不同时开展多个功能。W01 为 Windows 每条命令创建独立 Job Object，命令启动前完成绑定，避免超时清理误杀 sidecar；macOS/Linux 保留独立 session/process group。默认 Windows 使用 cmd.exe，PowerShell 命令通过显式 powershell.exe/pwsh 调用，工具说明和结果公开实际 Shell，不默默改变现有命令语义。
 

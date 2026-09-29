@@ -134,6 +134,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 已规划
 
+- [2026-09-29] [用户·范围调整/BUILD] Windows 适配中的 TikZ/LaTeX 导出与视频生成当前不用，本轮延期 W09/W10，保留遗留实现和 passes=false；从 W14 综合验收移除视频依赖。其余路径、搜索/编码、下载、设备、环境上下文、链接、Hook 与 CI 按原优先级继续。
+
 - [2026-09-29] [用户授权 PLAN/BUILD·Windows 智能体工具] 已登记 14 项 feat-win-*，复用 feat-runtime-node-windows；W01–W04 已实施：共享 shell 执行/私有 Job 树清理/退出码与输出编码、逐段免授权判定、同步异步 worker UTF-8、CRLF/BOM 局部编辑。303 passed、1 deselected，原有 145 项状态不变；从锁文件已有本地缓存补齐 pathspec，ignore 回归恢复。余下路径/搜索/下载/设备/媒体/提示/链接/Hook/CI 与真实应用/macOS/分发验收继续 planned。见 `docs/design/2026-09-29-windows-tools-adaptation-plan.md`、`docs/testing/2026-09-29-windows-tools-adaptation.md`。
 
 - [2026-09-29] [用户授权·独立表达 BUILD→VERIFY] 在前两次旁白代码基础上实现公开进展 → 隔离口语稿/text+tone → 豆包 TTS，经现有播放请求异步调用运行有效 LLM，主任务不等待；移除执行模型强制选标签要求，保留解析/合成指令/试听/队列。后端 184、前端 248、TypeScript/生产 UI 通过；真实口语、音色和延迟仍待 `docs/testing/2026-09-29-spoken-expression-layer.md` 复测。授权优先于前述“不逐句 LLM”的历史设计限制。
