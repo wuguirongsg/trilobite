@@ -11,6 +11,7 @@ from pathlib import Path
 from langchain_core.tools import tool
 
 from tlb_agent.core import host_client
+from tlb_agent.core.path_boundary import path_within, resolve_in_root
 from tlb_agent.tools import file_diff_channel
 from tlb_agent.tools.file_diff import build_cover_summary, build_diff
 from tlb_agent.tools.notes import (
@@ -46,12 +47,7 @@ def _safe(rel: str) -> Path:
     vault = _vault()
     if rel.strip() in {"", "."}:
         return vault
-    if Path(rel).is_absolute() or ".." in Path(rel).parts or ".." in rel.replace("\\", "/").split("/"):
-        raise ValueError("invalid path")
-    target = (vault / rel).resolve()
-    if not str(target).startswith(str(vault)):
-        raise ValueError("path escapes vault")
-    return target
+    return resolve_in_root(rel, vault)
 
 
 def _safe_any(path: str) -> Path:
@@ -69,7 +65,7 @@ def _safe_any(path: str) -> Path:
     candidate = Path(raw).expanduser()
     if candidate.is_absolute():
         target = candidate.resolve()
-        if str(target) == str(vault) or str(target).startswith(str(vault) + os.sep):
+        if path_within(target, vault):
             return target
         if trusted_roots.path_in_roots(str(target)):
             return target
@@ -79,7 +75,7 @@ def _safe_any(path: str) -> Path:
 
 def _within(path: Path, root: Path) -> bool:
     """判断 path 是否等于 root 或位于 root 之下（均为已解析的绝对路径）。"""
-    return path == root or str(path).startswith(str(root) + os.sep)
+    return path_within(path, root)
 
 
 def _write_scoped(*, path: str, content: str, target: Path) -> dict:

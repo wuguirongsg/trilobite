@@ -19,6 +19,7 @@ from typing import Annotated
 
 from langchain_core.tools import tool
 from pydantic import Field
+from tlb_agent.core.path_boundary import path_within, resolve_in_root
 
 from tlb_agent.tools.shell_runtime import DEFAULT_SHELL_TIMEOUT, MAX_SHELL_TIMEOUT, run_shell
 
@@ -43,10 +44,7 @@ def _vault_path() -> Path:
 def _safe_path(rel: str) -> Path:
     """将相对路径解析到 vault 内，路径穿越时抛出 ValueError。"""
     vault = _vault_path()
-    target = (vault / rel).resolve()
-    if not str(target).startswith(str(vault)):
-        raise ValueError(f"路径不在 vault 范围内: {rel}")
-    return target
+    return resolve_in_root(rel, vault, allow_absolute=True)
 
 
 # ── shell_exec ──────────────────────────────────────────────────────────────
@@ -313,7 +311,7 @@ def wget_download(url: str, dest: str = "", extra_args: str = "", purpose: str =
         cmd_parts = ["wget", "-q", "--timeout=30", url]
         if dest:
             target = (vault / dest).resolve()
-            if not str(target).startswith(str(vault)):
+            if not path_within(target, vault):
                 return f"目标路径不在 vault 范围内: {dest}"
             target.parent.mkdir(parents=True, exist_ok=True)
             cmd_parts.extend(["-O", str(target)])

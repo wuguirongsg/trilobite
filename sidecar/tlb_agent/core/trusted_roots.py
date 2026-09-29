@@ -21,6 +21,7 @@ from dataclasses import dataclass, asdict
 from pathlib import Path
 
 from tlb_agent.core.paths import data_root
+from tlb_agent.core.path_boundary import path_within
 
 CONFIG_FILENAME = "trusted-roots.json"
 
@@ -56,7 +57,10 @@ def config_path() -> Path:
 
 
 def _normalize(path: str) -> str:
-    return str(Path(path).expanduser().resolve())
+    candidate = Path(path).expanduser()
+    if not candidate.is_absolute():
+        raise ValueError("可信根必须使用绝对路径")
+    return str(candidate.resolve())
 
 
 def is_wide_root(path: str) -> bool:
@@ -66,13 +70,15 @@ def is_wide_root(path: str) -> bool:
         normalized = str(Path(expanded).resolve())
     except Exception:
         return True
-    candidates = {path.rstrip("/") or "/", expanded.rstrip("/") or "/", normalized}
+    candidates = {path.rstrip("/\\") or "/", expanded.rstrip("/\\") or "/", normalized}
     for candidate in candidates:
-        if candidate in _WIDE_ROOTS:
+        if os.path.normcase(candidate) in {os.path.normcase(p) for p in _WIDE_ROOTS}:
             return True
     # 盘符根（Windows）与单层盘符目录
     if len(normalized) <= 3 and normalized.endswith(("/", "\\")):
         return True
+    if Path(normalized) == Path(Path(normalized).anchor):
+        return True  # includes UNC share roots
     return False
 
 
@@ -84,6 +90,8 @@ def validate_root(path: str, scope: str) -> str:
         return f"scope 必须是 {VALID_SCOPES} 之一"
     if is_wide_root(path):
         return "禁止将 ~、/、/Users、盘符根等宽目录设为可信根"
+    if not Path(path).expanduser().is_absolute():
+        return "可信根必须使用绝对路径，不依赖当前工作目录"
     return ""
 
 
@@ -108,7 +116,7 @@ def load_roots(*, include_inactive: bool = False) -> list[TrustedRoot]:
         source = str(item.get("source", "user")).strip() or "user"
         if not path or scope not in VALID_SCOPES:
             continue
-        if is_wide_root(path):
+        if validate_root(path, scope):
             continue
         root = TrustedRoot(path=_normalize(path), scope=scope, source=source)
         if include_inactive or root.active():
@@ -152,7 +160,7 @@ def add_root(path: str, scope: str = "rw", source: str = "user") -> TrustedRoot:
     normalized = _normalize(path)
     roots = load_roots(include_inactive=True)
     for existing in roots:
-        if _normalize(existing.path) == normalized:
+        if Path(_normalize(existing.path)) == Path(normalized):
             existing.scope = scope
             existing.source = source
             save_roots(roots)
@@ -166,7 +174,7 @@ def add_root(path: str, scope: str = "rw", source: str = "user") -> TrustedRoot:
 def remove_root(path: str) -> bool:
     normalized = _normalize(path)
     roots = load_roots(include_inactive=True)
-    kept = [r for r in roots if _normalize(r.path) != normalized]
+    kept = [r for r in roots if Path(_normalize(r.path)) != Path(normalized)]
     if len(kept) == len(roots):
         return False
     save_roots(kept)
@@ -176,7 +184,10 @@ def remove_root(path: str) -> bool:
 def find_root(path: str) -> TrustedRoot | None:
     """返回包含 path 的生效可信根（取最长匹配，避免宽根抢占窄根）。"""
     try:
-        target = Path(path).expanduser().resolve()
+        target = Path(path).expanduser()
+        if not target.is_absolute():
+            return None
+        target = target.resolve()
     except Exception:
         return None
     best: TrustedRoot | None = None
@@ -186,7 +197,7 @@ def find_root(path: str) -> TrustedRoot | None:
             root_path = Path(root.path).resolve()
         except Exception:
             continue
-        if target == root_path or str(target).startswith(str(root_path) + os.sep):
+        if path_within(target, root_path):
             if len(str(root_path)) > best_len:
                 best = root
                 best_len = len(str(root_path))
