@@ -5,7 +5,7 @@
 **阶段**：豆包云端语音 MVP + 执行旁白/口语语气增量（2026-09-29，代码交付，等待实机 VERIFY）
 **目标**：按钮录音 → 豆包 ASR → 可编辑转写 → 现有 ChatRun → 工具循环中的公开短旁白/终态短解说 → 豆包 TTS；独立语音设置，保持文字任务正常。
 **完成标准**：feat-voice-cloud-*、feat-voice-live-commentary-* 与 feat-voice-expressive-commentary* 的验收全部满足；实现测试与真实桌面/云端证据分开记录，完成状态只以 features.json 为准。
-**默认 Session 阶段**：VERIFY
+**默认 Session 阶段**：BUILD
 **当前交接**：用户负责真实 DeepSeek/豆包账号与主/伙伴窗口测试，基础闭环见 `docs/testing/2026-09-28-voice-cloud-mvp.md`，执行旁白见 `docs/testing/2026-09-29-agent-live-commentary.md`；重点记录 done 前出声、模型公开旁白生效率、延迟与打断恢复，再按验收标准更新功能账本。
 **当前版本**：v0.1.0（Runtime Foundation + Note 域退场，见 `docs/releases/v0.1.0.md`）
 **当前有效决策**：docs/design/2026-09-28-voice-cloud-mvp-and-local.md 与 docs/design/2026-09-29-agent-live-commentary.md。增量为工具轮模型旁白/异步播放，不先新增说话工具。第二阶段 SenseVoice/Kokoro，本期不做。

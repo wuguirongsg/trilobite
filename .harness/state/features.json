@@ -1262,6 +1262,14 @@
       "acceptance": "当前 DeepSeek/豆包多步任务中语气贴合真实发现、表达自然适度、标签不播报，主/伙伴无新增迟到或打断问题；记录音色、文本、tone 与人工听感，同音色 A/B 比较，不能只据字幕确认音频效果",
       "depends_on": ["feat-voice-expressive-commentary", "feat-voice-live-commentary-verify"],
       "passes": false
+    },
+    {
+      "id": "feat-voice-tone-audition",
+      "priority": "P0",
+      "description": "语音设置同文本五种语气试听，定位模型选语气与音色演绎差异",
+      "acceptance": "设置页临时语气选择只影响手动试听，同一正文传不同白名单 tone；TTS API 默认兼容、拒绝非法值且保留鉴权/取消；运行旁白仍以服务端事件为准；UI/接口回归、TypeScript 和生产构建通过",
+      "depends_on": ["feat-voice-expressive-commentary"],
+      "passes": false
     }
   ]
 }
