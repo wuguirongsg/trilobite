@@ -31,3 +31,11 @@ python -m pytest tests/test_shell_exec.py tests/test_tools_catalog.py tests/test
 同步/异步 worker 统一 `-X utf8` 与独立 `PYTHONIOENCODING=utf-8` 子环境；同步父端显式 UTF-8 编码，异步 JSON 载荷显式 UTF-8 字节。沙箱与求解器探测入口另行固定标准流编码，直接以 cp936 启动也不会改变协议。未改变父 sidecar 的全局 locale。
 
 原生 Windows：`test_async_exec.py test_solver_worker_client.py test_solver_install.py -k "not test_start_z3_job_completes"` **12 passed，1 deselected**。真实同步/异步中文 emoji 代码、输出、错误，cp936 下直接启动 worker、探测诊断、杀任务与硬超时通过。探测测试仅替换探测结果以验证输出编码，不宣称可选求解器可用；本机未装 Z3，求解完成验收明确排除。
+
+## W04 · 文件换行/BOM（implemented）
+
+多行参数的 LF/CRLF 等价匹配只寻找原文区间，不整体规范化文件；替换片段使用匹配区间的换行（没有换行时采用文件主要换行），未选区间逐字保留。插入使用相同匹配方式；追加不再删除原尾部换行，按需补段落间隔。UTF-8 BOM 在读取展示时去除、保存时保留，原始字节 hash 包含 BOM/CRLF，歧义仍拒绝。覆盖与局部编辑遇到其他编码/NUL 二进制文本时拒绝，force 不充当隐式转码。
+
+原生 Windows：`test_files.py test_files_eol.py test_files_trusted_roots.py test_notes_read_edit.py test_file_diff_display.py test_run_workspace_context.py` **107 passed**。包含中文/空格文件路径、字节级 BOM/CRLF/LF/混合换行、替换/插入/追加、陈旧 hash、歧义、非 UTF-8 拒写和展示 diff。Host 路由由测试模拟为 UTF-8 字节写入；未宣称已做 Tauri 端到端。
+
+本机 `.venv` 从本地 uv 缓存补齐锁文件已有的 `pathspec==1.1.1`，没有修改依赖声明/锁文件；改造前失败的 gitignore 搜索回归恢复通过。W06 仍须完成 Windows 扩展名/编码策略及缺依赖诊断。

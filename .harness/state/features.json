@@ -1317,7 +1317,7 @@
       "description": "文件局部编辑兼容 CRLF 参数并保留 UTF-8 BOM 与换行",
       "acceptance": "LF 多行参数可匹配 CRLF 文件；替换/插入/追加保持未编辑字节和原换行/UTF-8 BOM；原字节 content_hash/stale_revision 与拒绝歧义继续有效；非 UTF-8 不静默损坏；文件工具回归通过",
       "depends_on": [],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-win-path-boundaries",

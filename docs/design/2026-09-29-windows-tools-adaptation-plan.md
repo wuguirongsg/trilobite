@@ -1,6 +1,6 @@
 # Windows 智能体工具适配计划
 
-状态：**planned，已获用户授权**。依据：`docs/testing/2026-09-29-windows-agent-tools-audit.md`。实现与实机验证分别记录，完成状态只以 `.harness/state/features.json` 为准。
+状态：**计划已获用户授权**；四项 P0 已开始实施，证据见 `docs/testing/2026-09-29-windows-tools-adaptation.md`，其余批次 planned。依据：`docs/testing/2026-09-29-windows-agent-tools-audit.md`。实现与实机验证分别记录，完成状态只以 `.harness/state/features.json` 为准。
 
 ## 目标与排期
 

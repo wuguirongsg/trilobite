@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import codecs
 import hashlib
 import os
+import re
 from pathlib import Path
 
 from langchain_core.tools import tool
@@ -14,10 +16,7 @@ from tlb_agent.tools.file_diff import build_cover_summary, build_diff
 from tlb_agent.tools.notes import (
     DEFAULT_READ_LIMIT,
     MAX_READ_LIMIT,
-    apply_insert,
-    apply_str_replace,
     build_outline,
-    compute_hint_next_offset,
     format_read_result,
     slice_text,
 )
@@ -140,6 +139,46 @@ def _normalize_hash(value: str) -> str:
     return (value or "").strip().removeprefix("sha256:").lower()
 
 
+def _decode_edit_text(raw: bytes) -> str:
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError as error:
+        raise ValueError("not utf-8：拒绝覆盖其他编码，请先显式转换编码后重试。") from error
+    if "\x00" in text:
+        raise ValueError("not utf-8 text：检测到 NUL/其他编码或二进制内容，拒绝编辑。")
+    return text
+
+
+def _line_ending(text: str, fallback: str = "\n") -> str:
+    crlf = text.count("\r\n")
+    lf = text.count("\n") - crlf
+    if not (crlf or lf):
+        return fallback
+    if crlf == lf:
+        first = text.index("\n")
+        return "\r\n" if first > 0 and text[first - 1] == "\r" else "\n"
+    return "\r\n" if crlf > lf else "\n"
+
+
+def _with_line_ending(text: str, ending: str) -> str:
+    return text.replace("\r\n", "\n").replace("\n", ending)
+
+
+def _text_matches(body: str, needle: str, label: str, *, replace_all: bool = False):
+    if not needle:
+        raise ValueError(f"{label} must be non-empty")
+    # Match LF parameters against either LF or CRLF without normalizing the file.
+    parts = needle.replace("\r\n", "\n").split("\n")
+    pattern = re.compile(r"\r?\n".join(re.escape(part) for part in parts))
+    count = sum(1 for _ in pattern.finditer(body))
+    if count == 0:
+        raise ValueError(f"{label} not found")
+    if count > 1 and not replace_all:
+        remedy = "widen context or set replace_all" if label == "old_str" else "widen unique anchor"
+        raise ValueError(f"{label} matched {count}>1 times; {remedy}")
+    return pattern, count
+
+
 _DESTRUCTIVE_MIN_CHARS = 4000
 _DESTRUCTIVE_SHRINK_RATIO = 0.25
 _DESTRUCTIVE_HINT = "改用 mode=str_replace 做精确局部替换，"
@@ -149,8 +188,8 @@ def _guard_destructive(old_text: str, new_text: str, *, force: bool) -> str | No
     """拦截几乎必然是误操作的整文件覆盖：清空、或大幅缩减。放行返回 None。"""
     if force:
         return None
-    old_len = len(old_text)
-    new_len = len(new_text)
+    old_len = len(old_text.removeprefix("\ufeff"))
+    new_len = len(new_text.removeprefix("\ufeff"))
     if old_len > 0 and new_len == 0:
         return (
             f"拒绝写入：新内容为空，会清空原文件（{old_len} 字符）。"
@@ -266,11 +305,13 @@ def read_file(
         raw = target.read_bytes()
         digest = _sha256(raw)
         try:
-            text = raw.decode("utf-8")
+            text = raw.decode("utf-8-sig")
         except UnicodeDecodeError:
             if target.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}:
                 return "not utf-8：检测到图片文件，请改用 read_image 视觉工具进行识别"
             return "not utf-8：请改用 read_pdf / read_word 等文档工具"
+        if "\x00" in text:
+            return "not utf-8 text：检测到 NUL/其他编码或二进制内容。"
         if outline_only:
             if _is_text_name(target.name) and target.suffix.lower() in {".md", ".markdown"}:
                 outline_result = format_read_result(
@@ -387,10 +428,12 @@ def write_file(path: str, content: str, expected_hash: str = "", force: bool = F
     path: 相对 Vault 根。content: UTF-8 文本。不做 git / 索引。
     expected_hash: 覆盖已有文件时可选传入 read_file 返回的 content_hash；不一致则拒绝（stale_revision）。
     force: 仅当确需清空或大幅缩减已有文件时才传 true，否则这类覆盖会被拒绝。
+    覆盖时保留已有 UTF-8 BOM；其他编码拒绝静默覆盖，须先显式转换。
     """
     try:
         target = _safe_any(path)
         old = ""
+        bom = ""
         if target.exists() and target.is_file():
             raw = target.read_bytes()
             current = _sha256(raw)
@@ -399,14 +442,13 @@ def write_file(path: str, content: str, expected_hash: str = "", force: bool = F
                     f"stale_revision: 文件已被修改（当前 content_hash=sha256:{current}）。"
                     "请重新 read_file 后重试。"
                 )
-            try:
-                old = raw.decode("utf-8")
-            except UnicodeDecodeError:
-                old = ""
+            old = _decode_edit_text(raw)
+            bom = "\ufeff" if raw.startswith(codecs.BOM_UTF8) else ""
         refusal = _guard_destructive(old, content, force=force)
         if refusal:
             return refusal
-        saved = _write_scoped(path=path, content=content, target=target)
+        saved_content = bom + content.removeprefix("\ufeff") if bom else content
+        saved = _write_scoped(path=path, content=saved_content, target=target)
         created = bool(saved.get("created"))
         # 展示用 diff：只走 SSE display 通道，不进返回值、不进 LLM 上下文。
         if created or not old:
@@ -445,6 +487,7 @@ def edit_file(
     文件不存在时不要改用本工具创建，改用 write_file。
     expected_hash: read_file 返回的 content_hash；传入后与当前文件不一致则拒绝（stale_revision）。
     force: 仅当确需清空或大幅缩减已有文件时才传 true，否则这类覆盖会被拒绝。
+    LF/CRLF 的多行匹配兼容；局部编辑保留原换行与 UTF-8 BOM，其他编码拒绝静默覆盖。
     """
     try:
         target = _safe_any(path)
@@ -457,7 +500,9 @@ def edit_file(
                 f"stale_revision: 文件已在读取后被修改（当前 content_hash=sha256:{current_hash}）。"
                 "请重新 read_file 获取最新内容后再编辑。"
             )
-        old = raw.decode("utf-8")
+        old = _decode_edit_text(raw)
+        bom = "\ufeff" if raw.startswith(codecs.BOM_UTF8) else ""
+        ending = _line_ending(old)
         if mode not in {"replace", "append", "str_replace", "insert"}:
             return f"未知 mode: {mode}（支持 replace|append|str_replace|insert）"
         hint = None
@@ -471,19 +516,32 @@ def edit_file(
                 )
             new_body = content
         elif mode == "append":
-            new_body = (old.rstrip("\n") + "\n\n" + content) if content else old
+            trailing = old[len(old.rstrip("\r\n")):]
+            separator = ending * max(0, 2 - trailing.count("\n"))
+            new_body = old + separator + _with_line_ending(content, ending) if content else old
         elif mode == "str_replace":
-            new_body, matched = apply_str_replace(
-                old, old_str, new_str, replace_all=replace_all
-            )
+            pattern, matched = _text_matches(old, old_str, "old_str", replace_all=replace_all)
+
+            def replacement(match):
+                return _with_line_ending(new_str, _line_ending(match.group(), ending))
+
+            new_body = pattern.sub(replacement, old, count=0 if replace_all else 1)
             if matched == 1:
-                hint = compute_hint_next_offset(old, old_str, new_str)
+                match = pattern.search(old)
+                hint = match.start() + len(replacement(match))
         else:
-            new_body = apply_insert(old, anchor, content, position=position)
+            pattern, _ = _text_matches(old, anchor, "anchor")
+            match = pattern.search(old)
+            if position not in {"before", "after"}:
+                return "position must be 'before' or 'after'"
+            at = match.start() if position == "before" else match.end()
+            insertion = _with_line_ending(content, _line_ending(match.group(), ending))
+            new_body = old[:at] + insertion + old[at:]
         refusal = _guard_destructive(old, new_body, force=force)
         if refusal:
             return refusal
-        saved = _write_scoped(path=path, content=new_body, target=target)
+        saved_content = bom + new_body.removeprefix("\ufeff") if bom else new_body
+        saved = _write_scoped(path=path, content=saved_content, target=target)
         # 展示用 diff：只走 SSE display 通道，不进返回值、不进 LLM 上下文。
         file_diff_channel.emit(
             path=saved.get("path", path), display=build_diff(old, new_body)
