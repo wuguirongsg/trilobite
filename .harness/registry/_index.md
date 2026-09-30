@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-30 11:22] DECISION 澄清 B 不猜消息来源：Host/内部执行器入账时标记可信 sender/channel/task，B 收到带来源的触发消息并选择动作，运行层验证后投递。planned → decisions/2026-09-30-companion-interruptible-ab-conversation.md
+
 [2026-09-30 11:17] DECISION 澄清用户↔B 与 B↔A 是独立消息账本、同一个 B 任务身份；运行层按任务来源唤醒并路由 B 的答复/派遣，相关摘要受控跨账本，不需 B 手动切换会话。planned → decisions/2026-09-30-companion-interruptible-ab-conversation.md
 
 [2026-09-30 11:08] DECISION 用户明确 A/B 应为持久双向消息会话，A 可中途回报/追问，B 可回复/修订并自动继续；当前仅以 ChatRequest 直接运行 A 后回传摘要。方案已订正，未改代码/Sprint/features → decisions/2026-09-30-companion-interruptible-ab-conversation.md
