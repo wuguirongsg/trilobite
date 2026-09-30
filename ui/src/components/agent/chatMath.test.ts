@@ -97,3 +97,49 @@ describe("parseChatMarkdown 数学渲染", () => {
     expect(html).toContain("<li>");
   });
 });
+
+describe("回归：孤立的 $$ 不得吞掉后续正文（真实窗口暴露）", () => {
+  const doc = [
+    "上一轮我写的 `$…$`、`$$…$$` 全部包在**行内代码**里。",
+    "",
+    "## 1. 行内公式",
+    "",
+    "勾股定理 $a^2+b^2=c^2$ 成立。",
+    "",
+    "## 2. 块级公式",
+    "",
+    "$$\\sin^2\\theta+\\cos^2\\theta=1$$",
+    "",
+    "$$\\cos(\\alpha+\\beta)=\\cos\\alpha\\cos\\beta-\\sin\\alpha\\sin\\beta$$",
+  ].join("\n");
+
+  it("行内代码里的 $$ 示例不被当公式，也不吞掉后续段落", () => {
+    const html = parseChatMarkdown(doc);
+    expect(html).not.toContain("chat-math-error");
+    expect(html).toContain("<code>$…$</code>、<code>$$…$$</code>");
+    expect(html).toContain("<strong>行内代码</strong>");
+    expect(html).toContain("<h2");
+    expect(html).not.toContain("# 1. 行内公式");
+    expect((html.match(/katex-display/g) ?? []).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("两个块级公式各自成块，中间标题不被吞", () => {
+    const html = parseChatMarkdown(
+      "## 2. 块级公式\n\n$$\\sin^2\\theta+\\cos^2\\theta=1$$\n\n$$\\cos(\\alpha+\\beta)=x$$",
+    );
+    expect(html).not.toContain("chat-math-error");
+    expect((html.match(/katex-display/g) ?? []).length).toBe(2);
+  });
+
+  it("未闭合的 $$ 保持原文且不报错", () => {
+    const html = parseChatMarkdown("$$\n未闭合的公式");
+    expect(html).not.toContain("chat-math-error");
+    expect(html).toContain("$$");
+  });
+
+  it("紧跟段落文字的 $$ 块仍按段内 display 渲染", () => {
+    const html = parseChatMarkdown("推导如下\n$$e^{i\\theta}=\\cos\\theta+i\\sin\\theta$$");
+    expect(html).not.toContain("chat-math-error");
+    expect((html.match(/katex-display/g) ?? []).length).toBe(1);
+  });
+});

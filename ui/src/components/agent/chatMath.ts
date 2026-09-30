@@ -64,6 +64,8 @@ export function renderChatMath(text: string, displayMode: boolean): string {
 
 function isMathBody(text: string, displayMode: boolean): boolean {
   if (!text.trim() || text.length > MAX_MATH_SOURCE) return false;
+  // 含反引号时直接放弃：宁可保留原文，也不要把行内代码从中间切开。
+  if (text.includes("`")) return false;
   // 行内 $...$ 要求定界符内侧不是空白，避免把 "$ 100 元 ... $" 之类当公式。
   if (!displayMode && (/^\s/.test(text) || /\s$/.test(text))) return false;
   return true;
@@ -99,16 +101,28 @@ export function matchInlineMath(src: string): InlineMathMatch | null {
   return null;
 }
 
-/** 块级公式：$$ 单独成块（可跨行），闭合 $$ 之后允许行尾空白。 */
+/**
+ * 块级公式的两种形态：
+ * - 围栏式：`$$` 独占一行，公式可跨行，闭合 `$$` 必须落在行尾；
+ * - 单行式：整行就是 `$$...$$`。
+ * 闭合位置必须收敛到「行尾」：否则正文里一个孤立的 `$$`（典型如写在行内代码中的示例）
+ * 会被当成公式起点，一路把后面若干段正文吞进来，KaTeX 解析失败后再回退成一大段原文。
+ */
+const BLOCK_MATH_FENCED = /^\$\$[ \t]*\n([\s\S]*?)[ \t]*\$\$[ \t]*(?=\n|$)/;
+const BLOCK_MATH_SINGLE_LINE = /^\$\$([^\n$]+?)\$\$[ \t]*(?=\n|$)/;
+
+/** 块级公式：$$ 独占一行（可跨行）或整行成块的 $$...$$。 */
 export const chatMathBlockExtension: ChatMathExtension = {
   name: "chatMathBlock",
   level: "block",
   start(src) {
-    const index = src.indexOf("$$");
+    // 段落断句只在「行首的 $$」处发生；行内的 $ 交给行内扩展处理，
+    // 否则会把行内代码（如 `$…$`、`$$…$$` 示例）从中间切断。
+    const index = src.indexOf("\n$$");
     return index < 0 ? undefined : index;
   },
   tokenizer(src) {
-    const match = /^\$\$([\s\S]+?)\$\$[ \t]*(?:\n+|$)/.exec(src);
+    const match = BLOCK_MATH_FENCED.exec(src) ?? BLOCK_MATH_SINGLE_LINE.exec(src);
     if (!match) return undefined;
     const text = match[1].trim();
     if (!text || text.length > MAX_MATH_SOURCE) return undefined;
