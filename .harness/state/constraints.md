@@ -1,5 +1,7 @@
 # 工作中新增约束
 
+- [2026-09-30] 新伙伴 B 收件箱不能把 `/chat` 请求体里的 `role`、`origin` 或客户端自填 `sender` 当成可信消息来源：现有前端直接 POST 完整历史到 sidecar，`server.py` 对 sidecar API 使用 `allow_origins=["*"]`；当前 `ChatRunSupervisor` 还以 `session_id` 同时作为会话作用域和单活动运行槽。需由可信 Host 入口签发用户身份，并分离执行 lane 与 Host 项目绑定作用域，才能实现 A 工作时用户插话。— 源码核对 `ui/src/components/agent/chatRunClient.ts`、`sidecar/tlb_agent/server.py`、`sidecar/tlb_agent/core/chat_run_supervisor.py` 与 `chat_admission.py`。
+
 - [2026-09-30] “帮我审批”会话模式即使存于 Host 权威索引，若任意脚本与 Host 同 OS 用户权限执行，仍可能直接改持久状态或访问 Host API；可信会话字段不能替代进程/文件权限隔离。任意 shell/Python/安装脚本/构建测试的自动批准须等待受限 worker 与稳定 Host/broker 边界验收；短期预览只开放有真实执行约束的操作。— 见 `docs/design/2026-09-30-agent-approval-reviewer-plan.md`。
 
 - [2026-09-29] 用户明确共享 Hook 不可随 Windows 适配改写：`.harness/hooks/`、`.codex/hooks.json` 与 `.claude/settings.json` 保持原样，W13 本轮撤回并延期。其他系统拉取必须保持兼容；后续平台入口方案须另行论证并验证 macOS。

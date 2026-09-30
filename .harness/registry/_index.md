@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-30 11:52] PLAN 伙伴三方对话与三列工作台排入 Sprint，拆为可信消息、独立 lane、B 路由、A/B 往返、插话控制、界面、实机验收七切片；B 长期欲望延后 → ../../docs/design/2026-09-30-companion-three-party-implementation-plan.md
+
 [2026-09-30 11:48] DONE Agent 对话回复支持 LaTeX 公式渲染（行内 $…$ / 块级 $$…$$）：新增 chatMath marked 扩展并复用 mermaid 传递依赖中的 katex；新增 15 项单测、全量前端 269 项、tsc 0、生产构建与 headless 浏览器浅/深双栏截图通过；真实应用窗口确认与受管构建依赖层重生成待办 → sessions/2026-09-30-1148.md
 
 [2026-09-30 11:38] DECISION 伙伴窗口建议改为用户↔B 列表 / 用户↔B 聊天 / B↔A 消息三列；A/B 任务保留目标，B 长期欲望独立且不强加于用户任务。Proposed/planned → decisions/2026-09-30-companion-three-column-workspace.md

@@ -10,7 +10,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 当前 Sprint
 
-- Windows 智能体工具适配：四项 P0 及路径/搜索编码/下载/实际环境/文件链接已实施；本轮原生组合 385、前端 27 与 TypeScript 通过。设备增量与 CI 配置已有代码，真实相机/主伙伴窗口/DPI/macOS/Tauri/干净机器证据待补；TikZ/LaTeX、视频与共享 Hook 延期且 Hook 保持原样。计划见 `docs/design/2026-09-29-windows-tools-adaptation-plan.md`，证据见 `docs/testing/2026-09-29-windows-tools-p1.md`，唯一功能状态见 `.harness/state/features.json`。语音实机与伙伴重新定位继续保留。
+- 伙伴三方对话与三列工作台：按 C01 可信消息账本 → C02 独立执行 lane → C03 B 对话路由 → C04 A/B 双向消息与自动续跑 → C05 用户插话/修订 → C06 三列界面 → C07 真实应用验收实施。具体依赖、验收与边界见 `docs/design/2026-09-30-companion-three-party-implementation-plan.md`；七项均 planned、`passes=false`，状态以 `.harness/state/features.json` 为准。
+- 上一 Windows Sprint 尚未收口：四项 P0 及路径/搜索编码/下载/实际环境/文件链接已实施；原生组合 385、前端 27 与 TypeScript 通过。真实相机/主伙伴窗口/DPI/macOS/Tauri/干净机器证据待补；TikZ/LaTeX、视频与共享 Hook 延期且 Hook 保持原样。原计划见 `docs/design/2026-09-29-windows-tools-adaptation-plan.md`，证据见 `docs/testing/2026-09-29-windows-tools-p1.md`。
 
 ## 优先优化（Next，2026-09-16 起）
 
@@ -32,9 +33,9 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
-- [2026-09-30] [用户·DESIGN] **伙伴三列工作台与目标/欲望分层**：左列用户↔B 会话列表，中列用户↔B 聊天，右列当前会话关联的 B↔A 消息、任务状态与 A 工具轨迹；取消「对话/自驱轨迹」互斥页签和右侧必填初始目标。每个 A/B 任务仍须有具体目标和验收信号，由 B 从用户方向或自主驱动形成；B 的长期欲望是独立驱动状态，用户委托任务不强行包装为欲望。Proposed/planned，未改运行代码/Sprint/features；见 `docs/design/2026-09-30-companion-three-column-workspace.md`。
+- [2026-09-30] [用户·DESIGN→PLAN] **伙伴三列工作台与目标/欲望分层**：左列用户↔B 会话列表，中列用户↔B 聊天，右列当前会话关联的 B↔A 消息、任务状态与 A 工具轨迹；取消「对话/自驱轨迹」互斥页签和右侧必填初始目标。每个 A/B 任务仍须有具体目标和验收信号，由 B 从用户方向形成；B 的长期欲望延后设计。已排入当前 Sprint，尚未改运行代码；见 `docs/design/2026-09-30-companion-three-column-workspace.md` 与实施计划。
 
-- [2026-09-30] [用户·DESIGN] **可插话的伙伴 A/B 三方对话**：用户始终与 B 正常聊天，B 自主调度 A；A/B 运行期间用户可向 B 问进度、补充或改变方向。用户进一步明确 A↔B 应是持久的双向自然语言消息交互，A 可中途回报/追问，B 可回复/修订，A 回报后自动唤醒 B 继续，不把 A 作为 B 的工具调用。当前 A/B 外层 run 占用伙伴会话单活动槽，B 不接收运行中用户消息；B 当前以 `ChatRequest(role=user)` 直接启动 A 并等待结束，尚无持续 A/B 消息会话。需新增两条持久消息流、独立唤醒调度、任务版本与过时指令门控，并在伙伴「对话」页把 B 设为主入口。方案为 proposed/planned，未改运行代码/Sprint/features；见 `docs/design/2026-09-30-companion-interruptible-ab-conversation.md`。
+- [2026-09-30] [用户·DESIGN→PLAN] **可插话的伙伴 A/B 三方对话**：用户始终与 B 正常聊天，B 调度 A；A/B 运行期间用户可向 B 问进度、补充或改变方向。A↔B 是持久双向自然语言消息交互，A 可中途回报/追问，B 可回复/修订，A 回报后自动唤醒 B 继续，A 不作为 B 的工具。当前 A/B 外层 run 占用伙伴会话单活动槽，B 不接收运行中用户消息；B 当前以 `ChatRequest(role=user)` 直接启动 A 并等待结束。两条持久消息流、独立唤醒调度、任务版本与过时指令门控已排入当前 Sprint，尚未改运行代码；见 `docs/design/2026-09-30-companion-interruptible-ab-conversation.md` 与实施计划。
 
 - [2026-09-29] [用户·DESIGN → 2026-09-30 PLAN/UI DESIGN] **智能体帮我审批模式**：普通对话与伙伴 A/B 自驱循环可选人工审批/独立 ApprovalReviewer；复用工具审批入口，保持可信授权、不可变边界和审计。无人值守拒绝/超时返回真实失败供 A/B 有界重规划，无合法路径则阻塞目标，不回落到人工等待。已有六切片实施草案；UI 首版在普通对话输入区和 A/B 启动区提供会话级开关，设置页全局默认后置；任意脚本自动批准须等受限 worker/Host 边界通过。planned/待排期，未改运行代码/Sprint/features。见 `docs/design/2026-09-30-agent-approval-reviewer-plan.md`、`docs/design/2026-09-30-agent-approval-mode-ui.md`。
 
@@ -141,6 +142,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 - [2026-09-17] [VERIFY→FIX·已完成] **“项目规则/仓库上下文按会话只注入一次”在 sidecar 重启后失效**。已在 `45167fa` 修复：将 conversation + context key 的 fingerprint 持久化到现有 `trilobite-chat/runs.db`，用事务保证比较与更新原子性；sidecar 重启后旧对话仍能识别已注入状态，规则/仓库内容 fingerprint 真正变化时仍会重新广播；SQLite 异常时降级为进程内缓存，不中断聊天。新增重启恢复回归测试，相关 sidecar 17 项测试通过。`feat-opt-context-verify` 保持 false，待真实应用重启冒烟收口。
 
 ## 已规划
+
+- [2026-09-30] [用户确认·伙伴三方对话 PLAN] 采用三列伙伴工作台及可插话的用户↔B、B↔A 持久双流；首版同一用户↔B 会话仅一个活动 A 任务，B 基于用户方向建立具体任务目标与完成信号。七切片 C01–C07 已进入本 Sprint，均未完成。B 的长期自主驱动欲望、无用户输入时自发产生新目标延后设计和排期；旧的独立必填“初始目标”交互由 B 的会话任务机制替代。见 `docs/design/2026-09-30-companion-three-party-implementation-plan.md`。
 
 - [2026-09-29] [用户·共享 Hook 约束] 共享 Hook 脚本与调用配置跨系统共用，当前不可为 Windows 直接改写；本轮 W13 的全部未提交改动已恢复到原样，延期 W13 并从 W14 当前依赖中移除。今后若适配，应另行提出独立平台入口和 macOS 验证方案。
 

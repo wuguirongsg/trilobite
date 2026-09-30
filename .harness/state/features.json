@@ -1,7 +1,7 @@
 {
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
   "_project": "Trilobite",
-  "_sprint": "Windows 智能体工具适配",
+  "_sprint": "伙伴三方对话与三列工作台",
   "_updated": "2026-09-30",
   "features": [
     {
@@ -1411,6 +1411,62 @@
       "description": "Windows/macOS 工具回归与真实应用读改跑停验收",
       "acceptance": "原生 Windows/macOS CI 有命令后代清理、中文路径/输出、CRLF 回归；Tauri 工具读改跑停闭环有证据；不能以 Windows 单机测试替代 macOS 或应用验收",
       "depends_on": ["feat-win-shell-runtime", "feat-win-shell-policy", "feat-win-worker-utf8", "feat-win-file-eol", "feat-win-path-boundaries", "feat-win-text-search", "feat-win-download-tools", "feat-win-runtime-context", "feat-win-file-links"],
+      "passes": false
+    },
+    {
+      "id": "feat-companion-message-ledger",
+      "priority": "P0",
+      "description": "伙伴任务与用户↔B、B↔A 双流消息的可信来源、持久账本和消费游标",
+      "acceptance": "Host/内部执行器签发 sender 与 channel，客户端伪造拒绝；task_id/message_id/seq/版本与项目作用域可追溯；重试幂等、重启保留未消费消息、伙伴与主会话严格隔离；相关 Rust/Python 回归通过",
+      "depends_on": [],
+      "passes": false
+    },
+    {
+      "id": "feat-companion-execution-lanes",
+      "priority": "P0",
+      "description": "分离 B 对话/控制与 A 执行运行槽，同时沿用父伙伴会话的可信项目绑定",
+      "acceptance": "A 执行中可接收同一伙伴会话的用户消息；B 决策串行、同任务 A 单执行；项目绑定与工具授权不因派生 lane 放宽；普通 /chat 同会话 busy 语义保留，相关并发回归通过",
+      "depends_on": ["feat-companion-message-ledger"],
+      "passes": false
+    },
+    {
+      "id": "feat-companion-b-chat-routing",
+      "priority": "P0",
+      "description": "用户在伙伴中栏持续与 B 对话，B 按可信触发来源答复、建立 A 任务或等待",
+      "acceptance": "B 使用有界且标记来源的用户/A 消息与任务上下文；可回复用户、给 A 发消息、两者兼做或等待；A 不作为 B 的工具；用户任务不伪造内生欲望；答复与任务关联可重放，相关回归通过",
+      "depends_on": ["feat-companion-execution-lanes"],
+      "passes": false
+    },
+    {
+      "id": "feat-companion-ab-dialogue",
+      "priority": "P0",
+      "description": "A/B 持久双向自然语言消息、A ReAct 工具执行与自动唤醒续跑",
+      "acceptance": "A 可在任务未结束时发进度/问题/结果，B 回复唤醒 A、A 回报唤醒 B；不用用户逐轮点击；工具事件关联消息，完成/阻塞/预算状态真实且可重放；重启不重复执行已提交消息，相关回归通过",
+      "depends_on": ["feat-companion-b-chat-routing"],
+      "passes": false
+    },
+    {
+      "id": "feat-companion-task-interruption",
+      "priority": "P0",
+      "description": "用户运行中问进度、修订方向与停止任务的版本门控和受管取消",
+      "acceptance": "问进度不中断 A；修订后旧指令不得启动新副作用，当前工具取消或如实回报已发生结果；人工审批等待与拒绝状态真实；重启不重放不确定副作用，相关回归通过",
+      "depends_on": ["feat-companion-ab-dialogue"],
+      "passes": false
+    },
+    {
+      "id": "feat-companion-three-column-ui",
+      "priority": "P0",
+      "description": "伙伴窗口左用户↔B 会话列表、中 B 聊天、右 B↔A 任务消息与工具证据三列同屏",
+      "acceptance": "会话切换中/右同步，中栏运行中可发消息；右栏任务选择、目标/完成信号/来源/版本/状态、双向消息和折叠工具证据正确；无任务空状态、窄窗收合、刷新重连去重与旧轨迹回看通过 UI 回归及构建",
+      "depends_on": ["feat-companion-b-chat-routing", "feat-companion-ab-dialogue", "feat-companion-task-interruption"],
+      "passes": false
+    },
+    {
+      "id": "feat-companion-three-party-verify",
+      "priority": "P0",
+      "description": "真实 Tauri 伙伴三方对话、插话、A/B 自动往返及三列窗口收口验收",
+      "acceptance": "真实伙伴窗口完成用户→B→A→B→用户多轮、A 中途追问、进度询问与方向修订、项目隔离、审批、重启恢复和旧历史兼容；记录 Python/Rust/UI 回归与真实应用证据，不以 mock 测试代替实机验收",
+      "depends_on": ["feat-companion-message-ledger", "feat-companion-execution-lanes", "feat-companion-b-chat-routing", "feat-companion-ab-dialogue", "feat-companion-task-interruption", "feat-companion-three-column-ui"],
       "passes": false
     }
   ]
