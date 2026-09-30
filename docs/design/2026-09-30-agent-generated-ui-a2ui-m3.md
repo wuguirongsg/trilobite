@@ -2,7 +2,9 @@
 
 日期：2026-09-30。状态：**Proposed / 设计完成，未实现**。本文只做协议选型与交互/后端设计，不改变当前 Sprint、`features.json` 或任何运行代码。
 
-需求来源：用户要求「在判断适合用界面表达时，Agent 自动生成 UI」，用成熟 A2UI 协议的 JSON 直接构建界面，设计语言基于 [m3.material.io](https://m3.material.io/)，并明确说「交互逻辑和后端程序怎么设计还没想好，请一起考虑」。参考实现：用户另一个项目 `/Users/wuguirong/sourceCode/EdAgentOS`（AMNW：Markdown → 编译渲染）。
+> **22:05 修订**：回答用户两点疑问。① 澄清"不引入 `@material/web` 是否导致样式单调"，并新增 **surface 级主题包（theme pack）机制**实现"内容主题 ↔ 视觉风格"自适应（§4.3）。② 把交互从三层细化为 **L0 / L1 / L2 / L3**，并给出通俗解释（§5）。增量由 5 个调整为 7 个（§8），决策点 9 项（§9）。
+
+需求来源：用户要求「在判断适合用界面表达时，Agent 自动生成 UI」，用成熟 A2UI 协议的 JSON 直接构建界面，设计语言基于 [m3.material.io](https://m3.material.io/)，并明确说「交互逻辑和后端程序怎么设计还没想好，请一起考虑」。补充诉求（22:05）：**界面效果要丰富、且能匹配输入内容的主题**，不要所有场景一套统一样式。参考实现：用户另一个项目 `/Users/wuguirong/sourceCode/EdAgentOS`（AMNW：Markdown → 编译渲染）。
 
 ## 0. 结论速览
 
@@ -12,8 +14,9 @@
 | 生成方式 | 主 ReAct 循环内的**工具 `render_ui`** 为主，正文 fenced 代码块兜底 |
 | 校验 | sidecar 侧按 envelope + catalog 两道 schema 校验；失败按 A2UI 标准 `VALIDATION_FAILED` 回给模型自纠一次，再失败降级文本 |
 | 渲染 | 前端自有 React 渲染器 + 自有 catalog `https://trilobite.app/catalogs/m3/v1`，**不引入 `@material/web`** |
-| 设计语言 | 复用现有 `--ink-*` M3 色角色令牌，补齐 typography / shape / elevation / motion / state-layer 令牌 |
-| 交互 | 分 L0 纯展示 / L1 本地交互 / L2 提交型 action；L2 生成可见操作回执并触发新 run |
+| 设计语言 | 复用现有 `--ink-*` M3 色角色令牌，补齐 typography / shape / elevation / motion / state-layer，并按 **M3 Expressive** 的参数化维度（形状库 / 动效弹簧 / 强调字体 / 丰富配色 / 密度）扩展表达力 |
+| 视觉丰富度 | **刻意不做"一套统一样式"**：新增 surface 级**主题包**机制——由内容语义从白名单选 1 个主题包，以 HCT 动态取色派生整套色角色，叠加形状/字体强调/动效/密度参数，可组合出数百种风格，且对比度自动可校验 |
+| 交互 | 分 **L0 纯展示 / L1 本地交互 / L2 提交型 / L3 持续协作型**；L2、L3 都先留可见操作记录再驱动 Agent |
 | 一致性 | action 绑定 `surfaceId + revision`，过期拒绝；幂等键去重；数据模型不跨会话回传 |
 | 上下文 | surface 只以**有界语义摘要**进入跨回合上下文，不塞原始 JSON |
 | 回放 | 增量事件流 + run 收口时一条压缩快照（对齐现有 plan snapshot 模式） |
@@ -27,6 +30,8 @@
 4. **已有渲染原子**：`MarkdownContent`（含 KaTeX、highlight.js）、`ChatMermaid`、`react-markdown`，以及 `@tanstack/react-table`（表格）、`lucide-react`（图标）已在依赖里。
 5. **A2UI 已成熟可用**：Google 主导、Apache 2.0，v0.9.1 为当前生产版本，v1.0 为 release candidate；官方已有 Lit / Angular / Flutter / React 等 renderer 与 A2A / AG-UI / SSE / WebSocket transport 绑定参考。
 6. **EdAgentOS 的经验与不足**：AMNW 走「Markdown 语法 → 编译渲染」，其契约明确要求 *Agent 不发送 HTML/JS/Vue 代码、只发语义节点 + 公共 props、surfaceId 稳定、revision 单调递增、agent 类 action 必须带 idempotencyKey*。这些边界判断是对的，**可以直接继承**；换成 A2UI 后，收益是词法收敛、schema 化校验、外部生态（多端渲染器）与更强的 LLM 友好性（扁平 JSON + 邻接表，天然支持渐进渲染）。
+7. **"丰富度"在 M3 里本来就是参数化能力**（22:05 核查）：M3 Expressive（I/O 2025 发布）官方定位是"更富表达力的组件 + 战术"，其内容为 *14 个新增/更新的组件、motion-physics 弹簧动效系统、视觉强调排版、35 种形状库与形状变形、更丰富的配色方案*，并给出 7 条表达性战术（形状多样 / 富有层次的色彩 / 排版引导注意力 / 容器分组 / 流畅动效 / 组件灵活性 / hero moment）。官方明确 **M3 Expressive 不是 M4、也不废弃 M3**，而是同一系统的表达力扩展。→ **视觉丰富度来自"参数空间 × 组件形制"，不来自某个 UI 包**。
+8. **Web 侧组件库生态反而滞后**（22:05 核查）：`material-components/material-components-web` 仓库已于 2025-01-13 被归档；MDC-Android 处于维护模式、官方 Compose-first；M3 Expressive 的最新形制主要在 Compose/Flutter 侧。同时 M3 动态取色有官方独立算法库 `@material/material-color-utilities`（HCT 色彩空间、色调板、scheme 变体，Apache 2.0）与可视化工具 Material Theme Builder。**结论：拿到"真实 M3 观感"的关键在令牌与规格对齐 + 动态取色，而不是引入 web 组件包。**
 
 ## 2. 协议选型
 
@@ -68,7 +73,7 @@ render_ui(surface_id: str, messages: list[dict], summary: str) -> {...}
 ### 3.2 校验（两道闸门）
 
 1. **envelope 校验**：`server_to_client.json`（键集合、必填、`version`）。
-2. **catalog 校验**：`catalogs/m3/v1/catalog.json`（组件类型存在、属性合法、ID 引用可解析、无环、深度与数量上限）。
+2. **catalog 校验**：`catalogs/m3/v1/catalog.json`（组件类型存在、属性合法、ID 引用可解析、无环、深度与数量上限、**themeId 在主题包白名单内**）。
 
 放在 **sidecar（Python，智能层）**，与「智能层 = Python sidecar」的既有分工一致；Host 只沿用现有事件持久化与传输，不新增 Rust 端点。
 
@@ -79,7 +84,7 @@ render_ui(surface_id: str, messages: list[dict], summary: str) -> {...}
 ### 3.3 事件与快照
 
 - **增量事件**：`ui_surface { surface_id, revision, messages[], summary }`，随流下发（复用现有 SSE 事件通道，形状对齐 `project_binding_suggestion` 这类结构化事件）。
-- **快照事件**：run 收口时发一条 `ui_surface_snapshot { surface_id, revision, components_map, data_model, summary }`（压缩后的最终态）。理由：增量事件可能几十条，长期回放会把账本撑大；压缩快照让「重连/重开对话/重启」只读一条即可重建。这与现有 `appendPlanSnapshot` 从 host 拉全量的模式同构。
+- **快照事件**：run 收口时发一条 `ui_surface_snapshot { surface_id, revision, components_map, data_model, theme, summary }`（压缩后的最终态）。理由：增量事件可能几十条，长期回放会把账本撑大；压缩快照让「重连/重开对话/重启」只读一条即可重建。这与现有 `appendPlanSnapshot` 从 host 拉全量的模式同构。
 - 账本容量：单 surface 组件数上限（建议 200）、JSON 字节上限（建议 256KB），超限拒绝并在 `errors` 中说明。
 
 ### 3.4 跨回合上下文投影（有界）
@@ -87,7 +92,7 @@ render_ui(surface_id: str, messages: list[dict], summary: str) -> {...}
 下一轮对话**不**回传原始 JSON，只回传一行投影，例如：
 
 ```text
-[surface weather_form rev3] 显示：3 张方案卡片 + 出行日期表单；用户已选择「方案 B」并提交。
+[surface weather_form rev3 | theme=calm] 显示：3 张方案卡片 + 出行日期表单；用户已选择「方案 B」并提交。
 ```
 
 理由：与既有「工具轨迹有界化」纪律一致（见 `feat-opt-tool-history-context`），避免 UI JSON 膨胀上下文、挤出真实证据。需要精确重放时由前端从账本取，不靠模型记忆。
@@ -100,9 +105,18 @@ render_ui(surface_id: str, messages: list[dict], summary: str) -> {...}
 - **不适合 UI**（继续用文本）：解释性回答、短结论、代码、需要推理链的论证、答案本身就是一段散文。判据是「界面是否降低用户操作成本」，不是「UI 是否好看」。
 - **强制规则**：每次生成 surface 时必须同时给出一段可独立读懂的文字摘要；UI 是增强，不是唯一载体。
 
-### 3.6 开关与生效范围
+### 3.6 主题包选择规则（写入提示词）
 
-- 设置 → 新增「界面生成」区：总开关 + 默认粒度（关闭 / 仅提问表单 / 允许自动生成）。
+Agent 在 `render_ui` 的 `createSurface` 里传 `theme.themeId`，取自 §4.3.3 的白名单：
+
+- 判断依据是**内容的语义与情绪**（庆祝 / 严肃 / 技术 / 自然 / 紧急 / 平静 / 精致…），不是"随机换风格"。
+- **没把握就用 `neutral`**；一次只在白名单里选 1 个，不允许混搭多个主题。
+- 同一会话内，同一主题包可复用；用户可在设置里锁定"统一主题"，锁定时 host 忽略 `themeId`。
+- 每个 surface **最多 1 个 hero moment**（一处视觉强调），避免全篇都在喊。
+
+### 3.7 开关与生效范围
+
+- 设置 → 新增「界面生成」区：总开关 + 默认粒度（关闭 / 仅提问表单 / 允许自动生成）+ **内容自适应主题**（跟随内容 / 锁定应用统一主题）。
 - 会话级可临时关闭（复用现有会话级覆盖模式，如审批方式与模型绑定）。
 - 关闭时 `render_ui` 不作为可用工具暴露，fenced 块解析器降级为普通代码块，**不破坏既有对话**。
 
@@ -112,16 +126,19 @@ render_ui(surface_id: str, messages: list[dict], summary: str) -> {...}
 
 ```mermaid
 flowchart LR
-  A["run 事件流<br/>ui_surface / snapshot"] --> B["surfaceStore<br/>components Map + dataModel + revision"]
+  A["run 事件流<br/>ui_surface / snapshot"] --> B["surfaceStore<br/>components Map + dataModel + revision + theme"]
   B --> C["A2uiSurface 组件"]
+  B --> T["主题包解析器<br/>themeId → token 覆盖"]
+  T --> E["M3 令牌层<br/>--ink-* / --md-sys-*"]
   C --> D["组件目录 catalog<br/>React 注册表"]
-  D --> E["M3 令牌层 --ink-* / --md-sys-*"]
+  D --> E
   C --> F["action 派发器"]
-  F --> G["对话输入通道（回执卡片 + 新 run）"]
+  F --> G["对话输入通道（可见操作记录 + 新 run）"]
 ```
 
-- **surfaceStore**：按 `surfaceId` 保存 `{components: Map<id, ComponentDef>, dataModel, revision, summary}`；纯数据 + 少量选择器，可单测。
+- **surfaceStore**：按 `surfaceId` 保存 `{components: Map<id, ComponentDef>, dataModel, revision, theme, summary}`；纯数据 + 少量选择器，可单测。
 - **A2uiSurface**：从 `root` 递归解析邻接表；遇缺失引用渲染占位（符合 A2UI 渐进渲染要求）；环/超深截断。
+- **主题包解析器**：把 `themeId` 解析为一组 token 覆盖值，**作用域仅限该 surface 的包裹节点**（CSS 变量局部覆盖，不污染全应用）。
 - **组件目录**：`ui/src/components/a2ui/catalog/*`，一张 `Record<componentType, ReactComponent>` 注册表；未知类型渲染 **降级卡片**（"此界面包含当前版本不支持的元素"），绝不白屏。
 - **渲染位置**：作为 `StreamBlock` 新成员 `{ type: "ui_surface"; surfaceId: string; summary: string }` 内联在对话流中，与 `plan` / `analysis` 块并列（`shouldRenderToolBlock` 同步抑制 `render_ui` 的原始工具块）。
 
@@ -133,22 +150,75 @@ flowchart LR
 | `Icon` | 白名单图标名 → lucide | `lucide-react` |
 | `Image` | 受控 URL / vault 相对路径 | 现有资源解析 |
 | `Divider` / `Row` / `Column` / `List` / `Card` | 布局容器（`ChildList` 支持静态数组与模板） | 新建，M3 令牌 |
-| `Button` | `primary` / `tonal` / `outline` / `borderless` 变体 | 新建 |
+| `Button` | `primary` / `tonal` / `outline` / `borderless` / `split`（第二期）变体 | 新建 |
 | `Tabs` | 标题 + 子组件 | 新建 |
 | `TextField` / `CheckBox` / `ChoicePicker` / `Slider` / `DateTimeInput` | 双向绑定到 dataModel | 新建 |
 | `DataTable` | 第二期：表格 | `@tanstack/react-table` |
-| `ProgressIndicator` | 第二期：进度/加载 | 新建 |
+| `ProgressIndicator` | 第二期：线性/环形进度 | 新建 |
+| `Chip` / `Badge` / `Avatar` | 第二期：表达性小元素（提升形制丰富度） | 新建 |
 | `Chart`（可选） | 第二期**先不做原生图表**，用 `Image` + 已有 `plot_chart` 生成的 PNG 资产替代；原生图表组件后置 | 现有图表管线 |
 
 **图标白名单**：catalog 里 `Icon.name` 限定约 40 个语义名（`check/close/search/settings/file/folder/terminal/chart/warning/...`），映射到 lucide 的固定表，避免模型编造不存在的图标。
 
-### 4.3 Material 3 令牌层
+### 4.3 Material 3 令牌层与"内容自适应主题"
+
+#### 4.3.1 令牌（已有 + 补齐）
 
 - **已有**：色角色（primary / secondary / tertiary / surface / surface-container-* / on-* / outline* / error）已存在，直接复用；surface 组件读同一套变量，因此**四套主题自动跟随**（含暗色）。
-- **补齐**：typography（display/headline/title/body/label 五级 × 三档）、shape（none/xs/s/m/l/xl/full 圆角刻度）、elevation（level 0–5 阴影）、motion（duration/easing 令牌）、state layer（hover 8% / focus 10% / pressed 10%）。
+- **补齐**：typography（display/headline/title/body/label 五级 × 三档 + **emphasized 强调档**）、shape（none/xs/s/m/l/xl/full 圆角刻度 + **形状库**）、elevation（level 0–5 阴影）、motion（duration + easing，**弹簧参数**）、state layer（hover 8% / focus 10% / pressed 10%）、spacing（8dp 基准刻度）。
 - **命名**：以 `--md-sys-*` 引入 M3 系统令牌，值映射到现有 `--ink-*`，保持既有主题文件为唯一调色板来源。
-- **`createSurface.theme`**：catalog 只暴露少量可覆盖项（如 `accentColor`、`density`），默认全部走应用令牌；host 侧钳制取值，**不允许 surface 自带任意样式推翻应用主题**。
-- **不引入 `@material/web`**：会带入 Lit 运行时与第二套样式体系，与现有 Tailwind（已禁用 preflight）+ `--ink-*` 令牌冲突，且收益只是组件外观。自建 React 组件读同一套令牌更可控、更省体积。M3 保真度靠令牌与规格对齐，而非依赖某个包。
+
+#### 4.3.2 丰富度从哪里来（回答"会不会太单一"）
+
+"单一化"的成因是**所有卡片共用同一色 + 同一形制 + 同一密度 + 同一动效**。M3 Expressive 的官方结论是：表达力是一组**可调轴**。所以丰富度由四条杠杆同时提供：
+
+| 杠杆 | 可调维度 | 效果 |
+|---|---|---|
+| 色 | 主题包 seedColor + scheme 变体（tonal / expressive / vibrant / neutral / monochrome） | 同一套组件，观感可以从"冷静专业"切到"活泼欢快" |
+| 形 | 圆角刻度 + 形状库 + 混搭（圆 vs 方制造张力） | 卡片轮廓从"同一批圆角矩形"变成有性格的形制 |
+| 字 | 普通/强调排版档、层级跳跃、editorial 布局 | 层次与"杂志感"，引导注意力 |
+| 动 | calm / standard / expressive 弹簧档 | 从"没有动效"到"有呼吸感" |
+
+**再加两个不靠主题包的多样性来源**：组件形制（Card 的 filled/elevated/outlined × 尺寸、Button 的多种变体、Chip/Badge/Avatar/Progress）、布局与密度（Column/Row/List/Tabs/Dialog 组合 + compact/standard/comfortable）。
+
+结论：**丰富度 = 主题包（色/形/字/动）× 组件形制 × 布局密度**，三者组合可达数百种可辨识风格，同时每一格都可自动校验对比度、都由白名单约束，不会失控。
+
+#### 4.3.3 主题包（theme pack）机制
+
+`createSurface.theme` 只接受**枚举主题 id + 少量数值参数**，不接受自由样式：
+
+| themeId | 语义触发（内容特征） | 性格 | 关键 token 倾向 |
+|---|---|---|---|
+| `neutral` | 默认、说明性、技术方案、代码 | 克制专业 | tonal scheme、标准圆角、standard 密度、calm 动效 |
+| `editorial` | 长文书稿、报告、阅读型内容 | 杂志感、强调层级 | emphasized 排版、大标题、宽松留白 |
+| `celebratory` | 生日、节日、里程碑、祝福 | 欢快社交 | vibrant scheme、大圆角/抽象形状、expressive 动效 |
+| `serious` | 财务、法务、审计、风险 | 严谨低饱和 | neutral scheme、flat elevation、compact 密度 |
+| `nature` | 环保、健康、户外、养生 | 自然柔和 | 绿系 seed、圆润形状、comfortable 密度 |
+| `technical` | 终端、日志、调试、架构 | 工程感高密度 | compact 密度、等宽数字、低动效 |
+| `urgent` | 告警、故障、截止压力 | 高对比指向行动 | error 角色前置、高强调、短动效 |
+| `playful` | 游戏、学习、儿童、趣味数据 | 活泼轻量 | tertiary 丰富、形状变形、弹性动效 |
+| `calm` | 冥想、日程、健康、例行 | 平静低刺激 | 低饱和、圆形、缓慢动效 |
+| `premium` | 推荐、选购、方案对比、付费 | 精致聚焦 | 深色 surface、elevation、强调 CTA |
+
+实现方式（**推荐构建期预生成**）：
+
+1. 用官方算法库 `@material/material-color-utilities`（HCT 色彩空间、色调板、scheme 变体，Apache 2.0）从每个主题包的 seed 色派生**整套 M3 色角色**；官方可视化对照工具是 Material Theme Builder，说明这条路径是成熟做法。
+2. **构建期**预生成 10 套色板为静态 CSS（`--md-sys-color-*`），运行时零成本、不把色彩算法打进 bundle；新增主题包需重新构建（可接受）。
+3. 对比度用 HCT tone 差自动校验（正文 ≥ 4.5:1、大字 ≥ 3:1），不通过则构建失败——**这是"丰富但不失控"的硬保障**。
+4. 作用域：主题包覆盖值挂在 surface 包裹节点的 CSS 变量上，**不污染全应用**；暗色由令牌派生自动处理。
+5. 用户可在设置里关闭"内容自适应主题"，此时忽略 `themeId`、全部走应用基线（默认主题或用户所选主题）。
+
+#### 4.3.4 关于 `@material/web`（不引入，并说明代价）
+
+**不引入**，理由：
+
+1. **它给的是"更多组件"，不是"更多风格"**。M3 的表达力（形状/动效/强调排版/配色）是用参数系统实现的；`@material/web` 提供的是 Lit 版本的基础组件实现，并不替我们做主题化与表达性设计——甚至其组件更新滞后于 M3 Expressive。
+2. **生态信号**：`material-components-web` 仓库已于 2025-01-13 归档；MDC-Android 处于维护模式、官方 Compose-first；M3 Expressive 的新形制主要在 Compose/Flutter 侧。Web 组件包不是拿到"最新 M3 观感"的路径。（另有二手资料称 `@material/web` 在 v1.0 后进入维护模式、无新功能开发，**实现前需再核实其当前版本与状态**。）
+3. **技术冲突**：会带入 Lit 运行时与第二套样式体系，与现有 Tailwind（已禁 preflight）+ `--ink-*` 令牌并存，产生双主题来源与体积成本。
+
+**诚实代价**：自建意味着基础组件的规格细节（状态层、动效曲线、无障碍属性、键盘交互）要自己对齐 M3，工作量比"装包即用"大。对策：只做 10–14 个核心组件；状态层/焦点环/键盘行为做成共享 hook 一次实现；用 Storybook 或截图比对保证形制一致。
+
+M3 保真度靠**令牌 + 规格对齐 + 动态取色**，不靠某个包。
 
 ### 4.4 数据绑定实现范围
 
@@ -156,29 +226,52 @@ flowchart LR
 第二期实现：`formatString` 的 `${/path}` 插值与少量纯函数（`formatNumber/formatDate`）。
 明确不做：任意表达式求值、客户端任意 JS。所有"函数"必须来自 catalog 注册表。
 
-## 5. 交互逻辑设计（用户没想好的部分）
+## 5. 交互逻辑（通俗解释）
 
-把交互分三层，**默认最省**：
+> 上一版只有 L0 / L1 / L2 三层。本版把"同一界面被反复来回改"的形态显式列为 **L3 持续协作型**，因为它和前两层的成本、风险、实现方式都不同。
 
-| 层 | 触发 | 行为 | 是否触发 Agent |
-|---|---|---|---|
-| L0 纯展示 | Text/Card/Table/Chart/Image | 只读呈现 | 否 |
-| L1 本地交互 | Tabs 切换、折叠、本地筛选、`functionCall` 本地动作（如 `openUrl`） | 改本地 dataModel / 打开链接 | 否 |
-| L2 提交型 | `Button` 的 `event` action（提交表单、选择方案、确认操作） | 生成回执 + 触发新 run | 是 |
+用点餐打个比方：
 
-### 5.1 不变量（关键）
+- **L0 像菜单**：印好的，你只能看。
+- **L1 像自己动手**：翻页、展开、切标签，服务员（Agent）根本不知道。
+- **L2 像叫服务员下单**：你明确说了一次要求，厨房开工一次。
+- **L3 像和厨师来回商量套餐**：你改一项 → 他重算 → 菜单跟着变 → 你再改。
 
-1. **可见回执**：L2 必须在对话中留下一条用户可见的「操作回执」卡片（"你点击了「提交」：出行日期 10-05，方案 B"），再触发新一轮。**不允许**静默改模型状态——否则用户无法审计，历史回放也会失真。
-2. **revision 门控**：action 携带 `surfaceId + revision`；若当前 surface 已推进到更高 revision（模型已改过界面），过期 action 被拒绝并向用户说明"界面已更新，请重新确认"。
+| 层 | 界面上发生什么 | 系统做什么 | 消耗模型？ | 典型组件 |
+|---|---|---|---|---|
+| **L0 纯展示** | 阅读、滚动 | 只渲染 | 否 | Text / Card / Table / Image / Chart / Progress |
+| **L1 本地交互** | 切 Tab、展开折叠、本地筛选、点击打开链接 | 只改浏览器里的本地 dataModel | 否 | Tabs / List 展开 / 本地筛选项 / `functionCall`（如 `openUrl`） |
+| **L2 提交型** | 填完表单点「提交」、选中方案点「确认」 | 留一条可见记录 → 触发**一次**新 run | 是（一次） | Button / ChoicePicker / TextField + 提交按钮 |
+| **L3 持续协作型** | 反复调参数、多步向导、长任务看板原地刷新 | **同一个 surface 跨 run 存活**，Agent 多次原地更新 | 是（持续，需节流） | Slider / 多步表单 / 进度面板 / 参数面板 |
+
+### 5.1 逐层说明
+
+**L0 纯展示**：零成本零风险。给主体内容配一段文字摘要，界面只是更好看地呈现结构。用户点不到任何"会改变状态"的东西。
+
+**L1 本地交互**：所有变化都发生在浏览器里，**不联网、不进上下文、不花 token**。适合"同一份数据的几种看法"（切换视图、展开细节）。注意：刷新或重连后按默认态显示（除非刻意做本地持久化），这是预期行为，不是 bug。
+
+**L2 提交型**：这是"界面 → Agent"的第一个真实入口。关键设计是**可见记录**：对话里会出现一条你和我都看得见的卡片，例如
+
+> 你在「出行方案」卡片上点了「提交」：日期 2026-10-05、人数 2、方案 B。
+
+然后它等价于你亲手打了这句话，触发新一轮。好处：可审计、可回放、可撤销讨论——**绝不做"静默改状态"**。
+
+**L3 持续协作型**：界面不再是一次性卡片，而是"一个活的调节台"。特征四条：① 同一 `surfaceId` 跨多个 run 存活；② Agent 用 `updateDataModel / updateComponents` 原地更新，而不是新开卡片；③ 开启 `sendDataModel`，每次交互回传完整数据模型（不再只回传单次 action）；④ **必须节流 + 成本提示**（持续交互＝持续消耗 token），并把每次变更折叠成一条"调整记录"，可展开但不刷屏。
+
+### 5.2 不变量（关键）
+
+1. **可见记录**：L2 必须留一条用户可见的「操作记录」卡片；L3 每次原地更新追加一条可折叠的调整记录。**不允许**静默改模型状态。
+2. **revision 门控**：action 携带 `surfaceId + revision`；若 surface 已推进到更高 revision（模型已改过界面），过期 action 被拒绝并提示"界面已更新，请重新确认"。
 3. **幂等**：action 带 `idempotencyKey`（`surfaceId:componentId:revision:nonce`），Host/sidecar 去重，防双击重复执行副作用。
 4. **权限与用户消息同级**：action 内容由客户端构造，视为**用户输入**级别授权，不因按钮文案而提权；写文件、外部副作用、删除等仍走现有工具审批/授权队列。UI 不是新的授权旁路。
 5. **不跨边界**：dataModel 回传只到该 surface 的 owner 会话；项目/会话隔离像其他上下文一样强制。
 6. **运行中操作**：若该会话已有活动 run，action 按现有 `conversation_busy`/插话机制排队或提示，不并发写入同一会话。
-7. **上下文不膨胀**：action 进入模型上下文时，用 3.4 的投影格式（一段摘要 + 选中值），而不是整份 dataModel（除非 `sendDataModel=true` 且体积在上限内）。
+7. **上下文不膨胀**：进入模型上下文用 §3.4 的投影格式；仅 L3 且体积在上限内时回传 dataModel。
+8. **L3 附加约束**：更新节流（建议同一 surface ≥ 800ms 合并）、单会话活跃 L3 surface ≤ 2、跨 run 存活需用户可见的"已结束/继续调整"状态，避免界面"活着但已被遗忘"。
 
-### 5.2 传输与后端接线（KISS，倾向复用）
+### 5.3 传输与后端接线（KISS，倾向复用）
 
-- 前端把 L2 事件作为**结构化字段**随下一次 `/chat` 请求发送（扩展 `ChatRequest`，如 `ui_action`），而不是伪造成自然语言 user 消息。
+- 前端把 L2/L3 事件作为**结构化字段**随下一次 `/chat` 请求发送（扩展 `ChatRequest`，如 `ui_action`），而不是伪造成自然语言 user 消息。
 - 这样可**直接继承**现有准入（per-conversation 单活动回合）、幂等、授权队列与账本，不需要新端点、新服务。
 - 独立端点 `POST /ui/action` 作为备选不予采用：会重复一遍准入与幂等逻辑。
 
@@ -188,28 +281,30 @@ sequenceDiagram
   participant R as 前端渲染器
   participant S as sidecar（研究智能体）
   participant L as run 事件账本
-  U->>R: 在 surface 上点「提交」
+  U->>R: 在 surface 上点「提交」(L2) / 拖动参数 (L3)
   R->>R: 本地校验 + dataModel 快照 + revision/idempotencyKey
-  R->>L: 追加可见操作回执
+  R->>L: 追加可见操作记录
   R->>S: /chat（ui_action 字段）
   S->>S: 校验 action（revision / 幂等 / 权限）
   S->>S: 把有界摘要注入模型上下文
   S-->>R: 新 run 事件流
   S-->>R: render_ui（updateComponents / updateDataModel）
-  R->>U: surface 原地更新（同 surfaceId，revision+1）
+  R->>U: 同 surfaceId 原地更新（revision+1）
+  Note over U,R: L3 下这一循环重复发生，节流合并
 ```
 
 ## 6. 安全与降级
 
 - **无代码执行**：只接受目录内声明式组件与属性白名单，无 HTML 注入（`Text` 复用现有 Markdown 渲染，禁用 raw HTML）。
+- **主题不可任意化**：`theme.themeId` 必须在白名单内，数值参数有区间钳制；**不接受** CSS 字符串、任意色值或自定义字体。
 - **链接与资源**：`openUrl` 与 `Image.src` 走现有受控解析，拒绝非白名单 scheme 与路径逃逸。
-- **资源上限**：组件数、树深、JSON 字节、surface 数（建议单会话同时活跃 ≤ 8）均设上限，防止 UI 层面的 DoS。
+- **资源上限**：组件数、树深、JSON 字节、surface 数（建议单会话同时活跃 ≤ 8，其中 L3 ≤ 2）均设上限，防止 UI 层面的 DoS。
 - **失败不阻塞对话**：校验失败、组件未知、surface 缺失引用 → 降级/占位/纯文本，回复照常完成。
 - **审计**：surface 事件、action、校验失败都进 run 账本；高权限动作沿用现有审计。
 
 ## 7. 持久化与回放
 
-- 增量事件 + 收口快照（见 3.3）→ 重连按 `lastSeq` 续传、重开对话读快照、sidecar 重启后仍可重建。
+- 增量事件 + 收口快照（见 3.3）→ 重连按 `lastSeq` 续传、重开对话读快照、sidecar 重启后仍可重建；`theme` 随快照保存，回放时视觉一致。
 - surface 归属会话（`conversationId`），随会话历史一起被归档/回收，不进入项目其余数据。
 - 快照压缩后大小可控；若未来 surface 数量增长，再考虑与事件账本相同的保留策略。
 
@@ -217,32 +312,45 @@ sequenceDiagram
 
 | 增量 | 内容 | 可独立验收 |
 |---|---|---|
-| I1 契约基座 | catalog `m3/v1` JSON Schema、envelope 校验器、`render_ui` 工具、`ui_surface`/`snapshot` 事件、提示词 + `agent-generated-ui` 技能、开关 | 非法 JSON 被拒并回灌标准错误；合法调用产生事件；关闭开关后工具不可用 |
-| I2 渲染器最小闭环 | surfaceStore + 10 个核心组件 + 内联 `ui_surface` 块 + 未知组件降级 + 单测 | 一条 `render_ui` 能在对话里渲染出卡片/表单；组件缺失不白屏 |
-| I3 交互闭环 | L1/L2、回执卡片、`ui_action` 字段、revision/幂等/权限门控、上下文投影 | 点击提交产生可见回执并触发新 run；过期 revision 被拒；双击只执行一次 |
-| I4 M3 令牌与富组件 | typography/shape/elevation/motion/state-layer、DataTable、ProgressIndicator、图标白名单、四主题一致性 | 四套主题（含暗色）下组件视觉一致；令牌切换不破坏既有 UI |
-| I5 持久化与验收 | 快照回放、设置项、真实窗口九项验收脚本 | 重连/重启后 surface 一致；设置开关真实生效 |
+| I1 契约基座 | catalog `m3/v1` JSON Schema（含主题包枚举）、envelope 校验器、`render_ui` 工具、`ui_surface`/`snapshot` 事件、提示词 + `agent-generated-ui` 技能、开关 | 非法 JSON 被拒并回灌标准错误；合法调用产生事件；关闭开关后工具不可用 |
+| I2 渲染器最小闭环 | surfaceStore + 10 个核心组件（L0/L1 可用）+ 内联 `ui_surface` 块 + 未知组件降级 + 单测 | 一条 `render_ui` 能在对话里渲染出卡片/表单；组件缺失不白屏；切 Tab 不触发 run |
+| I3 提交型交互闭环（L2） | 操作记录卡片、`ui_action` 字段、revision/幂等/权限门控、上下文投影 | 点击提交产生可见记录并触发新 run；过期 revision 被拒；双击只执行一次 |
+| I4 主题包与内容自适应 | 10 套主题包色板（构建期预生成 + 对比度校验）、主题包解析器、`themeId` 白名单校验、语义选择提示词、设置开关 | 同一内容换主题包观感明显不同；锁定统一主题后忽略 themeId；对比度不达标构建失败 |
+| I5 表达性令牌与富组件 | 形状库/强调排版/弹簧动效/状态层令牌、DataTable、ProgressIndicator、Chip/Badge/Avatar、四主题一致性 | 四套应用主题 + 十个主题包组合下视觉与对比度均通过；令牌切换不破坏既有 UI |
+| I6 持续协作型交互（L3） | 长驻 surface、`sendDataModel`、原地演进、节流合并、调整记录折叠、成本提示 | 多步向导连续 3 轮原地更新不新开卡片；节流生效；活跃 L3 surface 上限生效 |
+| I7 持久化、设置与真机验收 | 快照回放、设置项、真实窗口九项验收脚本 | 重连/重启后 surface 与主题一致；设置开关真实生效 |
 
 ## 9. 待用户确认的决策点
 
 1. **生成方式**：工具 `render_ui` 为主 + fenced 兜底，是否认可？（备选：仅 fenced，实现更轻但无 host 校验）
 2. **L2 是否默认允许触发新 run**：建议默认允许，但提供会话级开关（避免用户在长任务中被界面点击意外打断）。
 3. **是否强制"每次生成 UI 必须附文字摘要"**：建议强制（无障碍 + 降级 + 历史可读）。
-4. **首批组件范围**：建议 10 个核心（Text/Icon/Image/Divider/Row/Column/List/Card/Button/TextField + 4 个输入组件），图表与表格放第二期。
-5. **是否引入 `@material/web`**：建议不引入（理由见 4.3）。
+4. **首批组件范围**：建议 10 个核心 + 4 个输入组件，表格/图表/Chip 等放第二期。
+5. **不引入 `@material/web`、改为自建组件 + 令牌 + 主题包**：建议是（理由见 4.3.4；代价是自建组件规格工作量，收益是可表达、可控、不背旧生态）。
 6. **surface 内表单能否提交高风险操作**（写文件、外部副作用）：建议一律回到现有工具审批门控，UI 不自带授权。
-7. **是否需要"界面生成"总开关默认开启**：建议默认关闭，用户显式开启后生效。
+7. **「界面生成」总开关默认值**：建议默认关闭，用户显式开启后生效。
+8. **内容自适应主题是否默认允许 Agent 自动选主题包**：建议默认允许（白名单内选 1 个，每 surface 最多 1 个 hero moment），并提供"锁定统一主题"开关；若你更看重品牌一致性，可改为默认锁定、由用户按需打开。
+9. **L3（持续协作型）是否首版实现**：建议首版只做 L0–L2，L3 作为 I6 单独落地（它持续消耗 token，需要节流、成本提示与用户显式进入）。
 
 ## 10. 验收方向（草案）
 
-- 功能：一句合适的问题能触发 surface 渲染；关闭开关后回到纯文本且无副作用；四套主题视觉一致。
-- 正确性：非法 JSON 不进入 UI；过期 revision 的 action 不执行；双击 action 幂等；surface 缺失引用渲染占位而不崩溃。
-- 一致性：重连、切换会话、重启 sidecar 后 surface 与事件账本一致（含快照回放）。
-- 安全性：无 HTML/JS 注入路径；`openUrl`/`Image` 非法 URL 被拒；高风险动作仍出现在授权队列中。
-- 体验：生成 UI 时不阻塞文本流；UI 失败时回答仍完整；上下文用量不因 surface 显著上升。
+- 功能：一句合适的问题能触发 surface 渲染；换主题包观感明显不同且仍可读；关闭开关后回到纯文本且无副作用；四套应用主题视觉一致。
+- 正确性：非法 JSON 不进入 UI；非法 themeId 被拒；过期 revision 的 action 不执行；双击 action 幂等；surface 缺失引用渲染占位而不崩溃。
+- 一致性：重连、切换会话、重启 sidecar 后 surface、主题与事件账本一致（含快照回放）。
+- 安全性：无 HTML/JS 注入路径；不接受自定义 CSS/色值；`openUrl`/`Image` 非法 URL 被拒；高风险动作仍出现在授权队列中。
+- 体验：生成 UI 不阻塞文本流；UI 失败时回答仍完整；上下文用量不因 surface 显著上升；L3 有节流与成本提示。
 
 ## 参考
 
 - A2UI 规范与参考实现：https://a2ui.org/ （v0.9.1 为 current，v1.0 为 candidate）
-- Material 3 组件与设计语言：https://m3.material.io/
+- Material 3 设计语言：https://m3.material.io/
+- Material 3 Expressive 官方介绍：https://m3.material.io/blog/building-with-m3-expressive （14 个新/更新组件、弹簧动效、强调排版、35 形状库、丰富配色、7 条表达性战术；明确"不是 M4、不废弃 M3"）
+- M3 动态取色算法库：https://www.npmjs.com/package/@material/material-color-utilities （HCT、色调板、scheme 变体，Apache 2.0）；可视化对照：https://material-foundation.github.io/material-theme-builder/
+- Web 组件库生态现状（核查）：`material-components/material-components-web` 于 2025-01-13 归档；MDC-Android 维护模式、官方 Compose-first（https://m3.material.io/develop/android/mdc-android ）
 - EdAgentOS AMNW 契约（迁移期参考）：`/Users/wuguirong/sourceCode/EdAgentOS/docs/contracts/amnw-surface-v2-draft.md`
+
+### 核查说明（未决，实现前需再确认）
+
+1. `@material/web` 的当前版本与维护状态，二手资料称其在 v1.0 后处于维护模式，**未从官方仓库直接核实**。
+2. `@material/material-color-utilities` 在 npm 上的当前版本、体积与 ESM/CJS 形态；若构建期使用则只在 Node 侧依赖，不进前端 bundle。
+3. A2UI catalog 的 `theme` 字段在 v0.9.1 中的确切 schema（属性名与约束），实现时以官方 schema 为准。

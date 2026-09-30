@@ -32,4 +32,14 @@
 - 校验依赖（`jsonschema` / pydantic v2）实现前需核实，本文不假设已存在。
 - 当前 Sprint（伙伴三方对话与三列工作台）与 `features.json` 不变；本能力待 PLAN 后拆增量。
 
+## 补充（2026-09-30 22:05）：视觉丰富度与交互四层
+
+用户提出两点：① 不引入 `@material/web` 是否会导致样式单调，希望观感匹配内容主题；② L2/L3 交互到底怎么跑。
+
+1. **丰富度不来自 UI 包，来自参数空间**：核查确认 M3 Expressive（I/O 2025）的表达力由 14 个新/更新组件 + 弹簧动效 + 强调排版 + 35 形状库 + 丰富配色 + 7 条表达性战术构成，是同一系统的参数扩展而非新版本；而 web 组件生态滞后（`material-components-web` 已于 2025-01-13 归档、MDC-Android 维护模式且 Compose-first）。故**维持不引入 `@material/web`**，代价（自建组件规格工作量）已写入设计文档 §4.3.4。
+2. **新增 surface 级主题包机制**：`createSurface.theme` 只接受白名单枚举 `themeId` + 受限数值参数；10 个语义主题包（neutral / editorial / celebratory / serious / nature / technical / urgent / playful / calm / premium）由内容语义选择，用 `@material/material-color-utilities`（HCT）在**构建期**预生成整套色角色，对比度（正文 ≥4.5:1）不达标则构建失败；作用域仅限 surface 包裹节点，不污染全应用；用户可锁定"统一主题"关闭自适应。表达力合成公式：**主题包（色/形/字/动）× 组件形制 × 布局密度**。
+3. **交互明确为四层**：L0 纯展示（零成本）/ L1 本地交互（不联网不进上下文）/ L2 提交型（一次 action → 一次新 run，留可见记录）/ **L3 持续协作型**（同一 surface 跨 run 存活、`sendDataModel`、原地演进、节流合并 + 成本提示 + 调整记录可折叠）。新增 L3 附加不变量：节流 ≥800ms、单会话活跃 L3 surface ≤2、需可见的"已结束/继续调整"状态。
+4. **增量由 5 个调整为 7 个**（I4 主题包、I6 L3 独立可验收），决策点 9 项（新增主题自适应默认值与 L3 是否首版实现）。
+5. 核查未决项已列入设计文档末尾：`@material/web` 维护状态的官方核实、color-utilities 版本/形态、A2UI `theme` 字段在 v0.9.1 的确切 schema。
+
 详见 [设计文档](../../../docs/design/2026-09-30-agent-generated-ui-a2ui-m3.md)。

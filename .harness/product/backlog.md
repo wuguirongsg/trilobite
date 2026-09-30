@@ -33,7 +33,7 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
-- [2026-09-30] [用户·DESIGN] **Agent 实时生成界面（A2UI 协议 + Material 3 设计语言）**：用户希望 Agent 在判断"界面比文字更合适"时自动构建 UI，直接发送 JSON（A2UI）而非 Markdown 语法，设计语言基于 m3.material.io，并要求一并设计交互逻辑与后端。已完成设计：A2UI v0.9.1 四消息 + action、sidecar 工具 `render_ui` + 两道 schema 校验 + 标准校验错误回灌自纠、前端自有 React 渲染器与 catalog、复用 `--ink-*` M3 令牌并补齐 typography/shape/elevation/motion、L0/L1/L2 交互分层（L2 必须先留可见操作回执再触发新 run，绑定 revision 与幂等键，权限等同用户输入）、action 随 `/chat` 结构化字段回传以复用准入/授权/账本、增量事件 + 收口快照回放、默认关闭的能力开关。含 5 个增量与 7 项待确认决策点。Proposed/planned，未改运行代码/Sprint/features。见 `docs/design/2026-09-30-agent-generated-ui-a2ui-m3.md`、`.harness/registry/decisions/2026-09-30-agent-generated-ui-a2ui.md`。
+- [2026-09-30] [用户·DESIGN] **Agent 实时生成界面（A2UI 协议 + Material 3 设计语言）**：用户希望 Agent 在判断"界面比文字更合适"时自动构建 UI，直接发送 JSON（A2UI）而非 Markdown 语法，设计语言基于 m3.material.io，并要求一并设计交互逻辑与后端。已完成设计：A2UI v0.9.1 四消息 + action、sidecar 工具 `render_ui` + 两道 schema 校验 + 标准校验错误回灌自纠、前端自有 React 渲染器与 catalog、复用 `--ink-*` M3 令牌并补齐 typography/shape/elevation/motion、L0/L1/L2 交互分层（L2 必须先留可见操作回执再触发新 run，绑定 revision 与幂等键，权限等同用户输入）、action 随 `/chat` 结构化字段回传以复用准入/授权/账本、增量事件 + 收口快照回放、默认关闭的能力开关。含 7 个增量与 9 项待确认决策点。22:05 补充：内容自适应主题包（10 个语义主题包、HCT 构建期预生成色板 + 对比度校验、白名单 themeId、可锁定统一主题）与交互四层 L0–L3（L3 持续协作型含节流与成本提示）；不引入 @material/web 的判断已核查（web 组件库已归档、M3 Expressive 新形制 Compose 优先）。Proposed/planned，未改运行代码/Sprint/features。见 `docs/design/2026-09-30-agent-generated-ui-a2ui-m3.md`、`.harness/registry/decisions/2026-09-30-agent-generated-ui-a2ui.md`。
 
 - [2026-09-30] [用户·DESIGN→PLAN] **伙伴三列工作台与目标/欲望分层**：左列用户↔B 会话列表，中列用户↔B 聊天，右列当前会话关联的 B↔A 消息、任务状态与 A 工具轨迹；取消「对话/自驱轨迹」互斥页签和右侧必填初始目标。每个 A/B 任务仍须有具体目标和验收信号，由 B 从用户方向形成；B 的长期欲望延后设计。已排入当前 Sprint，尚未改运行代码；见 `docs/design/2026-09-30-companion-three-column-workspace.md` 与实施计划。
 
