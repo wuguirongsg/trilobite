@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-30 10:21] DECISION “帮我审批”首版会话级开关放普通/伙伴对话输入工具栏、A/B 项目选择下方；运行状态和历史快照显示模式，设置页全局默认后置。仅 UI 设计，未改代码/Sprint/features → decisions/2026-09-30-agent-approval-mode-ui.md
+
 [2026-09-30 10:09] PLAN “帮我审批”拆为会话模式/统一门控/独立审查/A-B 无人值守/执行隔离/实机验收六切片；旧人工默认，任意脚本自动批准依赖受限 worker。计划待排期，Windows Sprint/features 不变 → ../../docs/design/2026-09-30-agent-approval-reviewer-plan.md
 
 [2026-09-29 22:44] DECISION 用户提议普通/伙伴 A/B 共用帮我审批；建议独立审查智能体+可信授权/硬边界，无人值守拒绝/超时回传有界重规划或阻塞，不等人工。Proposed/planned，未改代码/Sprint/features → decisions/2026-09-29-agent-approval-reviewer.md
