@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-30 11:08] DECISION 用户明确 A/B 应为持久双向消息会话，A 可中途回报/追问，B 可回复/修订并自动继续；当前仅以 ChatRequest 直接运行 A 后回传摘要。方案已订正，未改代码/Sprint/features → decisions/2026-09-30-companion-interruptible-ab-conversation.md
+
 [2026-09-30 10:43] DECISION 补充伙伴三方目标时序和当前 A/B 内循环时序：B 只读 ReAct 取证后结构化决策，A 执行 ReAct；运行中向 B 插话仍为 planned → decisions/2026-09-30-companion-interruptible-ab-conversation.md
 
 [2026-09-30 10:29] DECISION 伙伴可改为用户与 B 持续对话、B 调度 A 且运行中可插话；建议持久收件箱、B 控制通道、任务版本和过时动作门控。Proposed/planned，未改代码/Sprint/features → decisions/2026-09-30-companion-interruptible-ab-conversation.md
