@@ -84,6 +84,7 @@ from tlb_agent.skills_loader import (
     load_skill_prompt,
     smart_load_skills,
 )
+from tlb_agent.a2ui.tools import build_a2ui_tools
 from tlb_agent.analysis.checkpoint import build_analysis_tools
 from tlb_agent.analysis.outline import format_analysis_outline_block
 from tlb_agent.plans.plan_tools import (
@@ -598,6 +599,10 @@ def _build_capability_guidance(tools: list) -> str:
         lines.append(
             "- **深度分析**：先 submit_analysis_outline 标明思维模型和步骤，再按步取证并用 mark_analysis_step 留下该步结论，最后 submit_analysis_checkpoint。不要调用 run_deep_analysis，也不要把分析方法拆成 create_plan。简单事实和直接操作不调用。"
         )
+    if "render_ui" in names:
+        lines.append(
+            "- **生成界面**：当界面比纯文字更能降低用户操作成本时（多方案或多字段对比、需要用户选择或填写、表格与数值结果、多步操作与状态回显、卡片化信息），用 render_ui 生成 A2UI 界面；解释性回答、短结论、代码与推理链继续用文本。每次生成必须同时在回复里给一段可独立读懂的文字摘要。校验失败最多按 errors 修正重试一次，仍失败就改用文本——界面失败不得影响回答完整性。"
+        )
     if "load_skill" in names:
         lines.append(
             "- **技能**：系统未自动加载但技能目录中有明确匹配项时，先 load_skill，再按返回的方法执行。"
@@ -1038,6 +1043,7 @@ def _build_full_parent_tools(
         + get_optional_tools(allowlist)
         + plan_tools
         + build_analysis_tools(conversation_id)
+        + build_a2ui_tools(conversation_id)
     )
     from tlb_agent.rag.zim_library import ZimLibrary
     from tlb_agent.tools.knowledge_base import ZIM_TOOLS

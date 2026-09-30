@@ -87,6 +87,12 @@ render_ui(surface_id: str, messages: list[dict], summary: str) -> {...}
 - **快照事件**：run 收口时发一条 `ui_surface_snapshot { surface_id, revision, components_map, data_model, theme, summary }`（压缩后的最终态）。理由：增量事件可能几十条，长期回放会把账本撑大；压缩快照让「重连/重开对话/重启」只读一条即可重建。这与现有 `appendPlanSnapshot` 从 host 拉全量的模式同构。
 - 账本容量：单 surface 组件数上限（建议 200）、JSON 字节上限（建议 256KB），超限拒绝并在 `errors` 中说明。
 
+> **实现偏差（I1，2026-09-30）**：`render_ui` 的 tool 结果直接携带校验后的 surface 快照
+> （`{"ok":true,"ui_surface":{...}}`），经现有 `tool_end` 通道落进 run 账本并随重连/重放恢复，
+> 因此**不新增 SSE 事件类型**，也暂不单独发 `ui_surface_snapshot`：单次 payload 由 200 组件 / 256KB
+> 上限约束，I7 复核账本体积；若真的膨胀，再退回"只带 messages + 收口一条压缩快照"。
+> 这与既有 plan / analysis 块从 `tool_end` 结果解析的做法一致——更少的机制，同样的可重放性。
+
 ### 3.4 跨回合上下文投影（有界）
 
 下一轮对话**不**回传原始 JSON，只回传一行投影，例如：

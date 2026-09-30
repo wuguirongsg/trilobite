@@ -1475,7 +1475,7 @@
       "description": "Agent 生成界面的 A2UI 契约基座：catalog `trilobite.app/catalogs/m3/v1` JSON Schema（组件白名单、属性、theme 枚举）、envelope + catalog 两道校验、`render_ui` 工具、`ui_surface`/`ui_surface_snapshot` 事件、提示词与 `agent-generated-ui` 技能、能力开关",
       "acceptance": "非法 JSON 不进入 UI，且以 A2UI 标准 VALIDATION_FAILED 回灌模型自纠一次，二次失败降级为文本且不产生用户可见错误；合法调用产生可重放事件；超组件数/深度/字节上限被拒；关闭开关后工具不暴露、正文 a2ui 围栏降级为普通代码块；sidecar 回归与前端类型检查通过",
       "depends_on": [],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-a2ui-renderer-core",

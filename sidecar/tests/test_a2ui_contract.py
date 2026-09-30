@@ -1,0 +1,401 @@
+# sidecar/tests/test_a2ui_contract.py
+"""I1（feat-a2ui-contract）：A2UI 契约、双闸门校验与 render_ui 工具。"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from tlb_agent.a2ui import (
+    CATALOG_ID,
+    COMPONENTS,
+    ICON_NAMES,
+    LIMITS,
+    THEME_PACKS,
+    apply_messages,
+    build_a2ui_tools,
+    catalog_schema,
+)
+from tlb_agent.a2ui.store import SurfaceStore
+from tlb_agent.a2ui.tools import set_a2ui_enabled_for_test
+
+CONV = "conv-a2ui"
+
+
+@pytest.fixture(autouse=True)
+def _clean_state():
+    SurfaceStore.reset()
+    set_a2ui_enabled_for_test(None)
+    yield
+    SurfaceStore.reset()
+    set_a2ui_enabled_for_test(None)
+
+
+def _create(surface_id: str = "s1", **extra) -> dict:
+    body = {"surfaceId": surface_id, "catalogId": CATALOG_ID}
+    body.update(extra)
+    return {"createSurface": body}
+
+
+def _update(surface_id: str = "s1", items: list | None = None) -> dict:
+    return {"updateComponents": {"surfaceId": surface_id, "components": items or []}}
+
+
+def _data(surface_id: str = "s1", value=None, **extra) -> dict:
+    body = {"surfaceId": surface_id, "value": value if value is not None else {"city": "上海"}}
+    body.update(extra)
+    return {"updateDataModel": body}
+
+
+def _tree(surface_id: str = "s1", text: str = "你好") -> dict:
+    return _update(
+        surface_id,
+        [
+            {"id": "root", "component": "Column", "props": {"children": ["card"], "gap": "m"}},
+            {"id": "card", "component": "Card", "props": {"children": ["title"], "variant": "filled"}},
+            {"id": "title", "component": "Text", "props": {"text": text}},
+        ],
+    )
+
+
+def _apply(messages, *, surface_id: str = "s1", summary: str = "演示界面"):
+    return apply_messages(CONV, surface_id, messages, summary=summary)
+
+
+# ── 正常路径 ────────────────────────────────────────────────────────────────
+
+def test_create_components_and_data_model_ok():
+    result = _apply([_create(theme={"themeId": "calm"}), _tree(), _data()])
+
+    assert result["ok"] is True, result.get("errors")
+    assert result["revision"] == 1
+    assert result["created"] is True
+    assert result["catalog_id"] == CATALOG_ID
+    assert result["theme_id"] == "calm"
+    assert result["component_count"] == 3
+    assert result["data_model"] == {"city": "上海"}
+    assert {item["id"] for item in result["components"]} == {"root", "card", "title"}
+
+
+def test_second_call_merges_and_bumps_revision():
+    first = _apply([_create(), _tree()])
+    assert first["ok"] is True
+
+    second = _apply(
+        [
+            _update(
+                items=[
+                    {
+                        "id": "submit",
+                        "component": "Button",
+                        "props": {
+                            "label": "提交",
+                            "variant": "primary",
+                            "action": {"name": "submit", "context": {"kind": "form"}},
+                        },
+                    },
+                    {"id": "root", "component": "Column", "props": {"children": ["card", "submit"]}},
+                ]
+            )
+        ]
+    )
+
+    assert second["ok"] is True, second.get("errors")
+    assert second["revision"] == 2
+    assert second["created"] is False
+    assert second["component_count"] == 4
+    submit = next(item for item in second["components"] if item["id"] == "submit")
+    assert submit["props"]["action"]["name"] == "submit"
+
+
+def test_binding_and_pointer_update():
+    result = _apply(
+        [
+            _create(),
+            _update(
+                items=[
+                    {"id": "root", "component": "Column", "props": {"children": ["field"]}},
+                    {
+                        "id": "field",
+                        "component": "TextField",
+                        "props": {"label": "城市", "value": {"path": "/city"}},
+                    },
+                ]
+            ),
+            _data(value={"city": "上海", "days": 2}),
+            _data(surface_id="s1", value=3, path="/days"),
+        ]
+    )
+
+    assert result["ok"] is True, result.get("errors")
+    assert result["data_model"] == {"city": "上海", "days": 3}
+
+
+# ── 原子性 ──────────────────────────────────────────────────────────────────
+
+def test_failed_call_does_not_commit():
+    assert _apply([_create(), _tree()])["ok"] is True
+    before = SurfaceStore.get().get_record(CONV, "s1")
+
+    failed = _apply([_update(items=[{"id": "x", "component": "Grid", "props": {}}])])
+
+    assert failed["ok"] is False
+    after = SurfaceStore.get().get_record(CONV, "s1")
+    assert after["revision"] == before["revision"] == 1
+    assert after["components"] == before["components"]
+
+
+def test_partial_batch_is_not_committed():
+    assert _apply([_create(), _tree()])["ok"] is True
+    failed = _apply(
+        [
+            _update(items=[{"id": "ok1", "component": "Text", "props": {"text": "新"}}]),
+            _update(items=[{"id": "bad", "component": "Nope", "props": {}}]),
+        ]
+    )
+
+    assert failed["ok"] is False
+    surface = SurfaceStore.get().get_record(CONV, "s1")
+    assert "ok1" not in surface["components"]
+    assert surface["revision"] == 1
+
+
+# ── 错误格式与闸门 ──────────────────────────────────────────────────────────
+
+def test_error_uses_standard_validation_error_format():
+    failed = _apply([_update(items=[{"id": "x", "component": "Grid", "props": {}}])])
+    # 未创建 surface 时先报"尚未创建"
+    assert failed["errors"][0]["code"] == "VALIDATION_FAILED"
+
+    assert _apply([_create(), _tree()])["ok"] is True
+    failed = _apply([_update(items=[{"id": "x", "component": "Grid", "props": {}}])])
+    error = failed["errors"][0]
+    assert error["code"] == "VALIDATION_FAILED"
+    assert error["path"].startswith("/messages/0/updateComponents/components/0")
+    assert "可用组件" in error["message"]
+    assert error["surfaceId"] == "s1"
+
+
+def test_create_surface_gate():
+    assert _apply([_create()])["ok"] is False  # 缺组件树 -> root 缺失
+    assert _apply([_create(catalogId="https://example.com/other"), _tree()])["ok"] is False
+    assert _apply([{"createSurface": {"surfaceId": "other", "catalogId": CATALOG_ID}}, _tree()])["ok"] is False
+    assert _apply([_create(theme={"themeId": "rainbow"}), _tree()])["ok"] is False
+    assert _apply([_create(theme={"themeId": "calm", "color": "#fff"}), _tree()])["ok"] is False
+    assert _apply([_create(sendDataModel=True), _tree()])["ok"] is False
+
+
+def test_create_existing_surface_rejected():
+    assert _apply([_create(), _tree()])["ok"] is True
+    again = _apply([_create(), _tree()])
+    assert again["ok"] is False
+    assert "已存在" in again["errors"][0]["message"]
+
+
+def test_surface_count_limit():
+    for index in range(LIMITS["max_surfaces_per_conversation"]):
+        sid = f"s{index}"
+        assert _apply([_create(sid), _tree(sid)], surface_id=sid)["ok"] is True
+    overflow = _apply([_create("s-extra"), _tree("s-extra")], surface_id="s-extra")
+    assert overflow["ok"] is False
+
+
+def test_unknown_prop_and_enum_rejected():
+    failed = _apply(
+        [
+            _create(),
+            _update(
+                items=[
+                    {"id": "root", "component": "Column", "props": {"children": ["t"], "gap": "huge"}},
+                    {"id": "t", "component": "Text", "props": {"text": "x", "color": "red"}},
+                ]
+            ),
+        ]
+    )
+    messages = " | ".join(error["message"] for error in failed["errors"])
+    assert "gap" in messages
+    assert "color" in messages
+
+
+def test_duplicate_and_invalid_ids_rejected():
+    failed = _apply(
+        [
+            _create(),
+            _update(
+                items=[
+                    {"id": "root", "component": "Column", "props": {"children": []}},
+                    {"id": "root", "component": "Text", "props": {"text": "dupe"}},
+                ]
+            ),
+        ]
+    )
+    assert failed["ok"] is False
+    assert "重复" in " | ".join(error["message"] for error in failed["errors"])
+
+
+def test_dangling_reference_rejected():
+    failed = _apply(
+        [
+            _create(),
+            _update(items=[{"id": "root", "component": "Column", "props": {"children": ["ghost"]}}]),
+        ]
+    )
+    assert failed["ok"] is False
+    assert "不存在的组件" in " | ".join(error["message"] for error in failed["errors"])
+
+
+def test_cycle_and_depth_rejected():
+    cycle = _apply(
+        [
+            _create(),
+            _update(
+                items=[
+                    {"id": "root", "component": "Column", "props": {"children": ["a"]}},
+                    {"id": "a", "component": "Column", "props": {"children": ["b"]}},
+                    {"id": "b", "component": "Column", "props": {"children": ["a"]}},
+                ]
+            ),
+        ]
+    )
+    assert cycle["ok"] is False
+    assert "环" in " | ".join(error["message"] for error in cycle["errors"])
+
+    deep_items = [{"id": "root", "component": "Column", "props": {"children": ["n1"]}}]
+    for index in range(1, LIMITS["max_depth"] + 2):
+        deep_items.append(
+            {"id": f"n{index}", "component": "Column", "props": {"children": [f"n{index + 1}"]}}
+        )
+    deep_items.append({"id": f"n{LIMITS['max_depth'] + 2}", "component": "Text", "props": {"text": "底"}})
+    deep = _apply([_create(), _update(items=deep_items)])
+    assert deep["ok"] is False
+    assert "深度" in " | ".join(error["message"] for error in deep["errors"])
+
+
+def test_limits_on_messages_and_components():
+    assert _apply([])["ok"] is False
+    assert _apply("nope")["ok"] is False
+    too_many_messages = [_create()] + [_data()] * (LIMITS["max_messages_per_call"])
+    assert _apply(too_many_messages)["ok"] is False
+
+    many = [{"id": "root", "component": "Column", "props": {"children": []}}]
+    for index in range(LIMITS["max_components_per_call"]):
+        many.append({"id": f"t{index}", "component": "Text", "props": {"text": str(index)}})
+    assert _apply([_create(), _update(items=many)])["ok"] is False
+
+
+def test_envelope_rejects_unknown_field_and_two_kinds():
+    failed = _apply([{**_create(), "updateComponents": {"surfaceId": "s1", "components": []}}, _tree()])
+    assert failed["ok"] is False
+    assert "只能包含" in failed["errors"][0]["message"]
+
+    failed = _apply([{"createSurface": {"surfaceId": "s1", "catalogId": CATALOG_ID, "foo": 1}}, _tree()])
+    assert failed["ok"] is False
+    assert "不支持字段" in " | ".join(error["message"] for error in failed["errors"])
+
+
+def test_delete_surface():
+    assert _apply([_create(), _tree()])["ok"] is True
+    deleted = _apply([{"deleteSurface": {"surfaceId": "s1"}}])
+    assert deleted["ok"] is True
+    assert deleted["deleted"] is True
+    assert SurfaceStore.get().get_record(CONV, "s1") is None
+    assert _apply([_update(items=[{"id": "root", "component": "Column", "props": {"children": []}}])])["ok"] is False
+
+
+def test_data_model_size_limit():
+    big = {"blob": "x" * (LIMITS["max_data_model_bytes"] + 10)}
+    failed = _apply([_create(), _tree(), _data(value=big)])
+    assert failed["ok"] is False
+    assert "dataModel" in " | ".join(error["message"] for error in failed["errors"])
+
+
+def test_surfaces_are_conversation_scoped():
+    assert apply_messages(CONV, "s1", [_create(), _tree()])["ok"] is True
+    other = apply_messages("conv-other", "s1", [_update(items=[{"id": "root", "component": "Column", "props": {"children": []}}])])
+    assert other["ok"] is False
+
+
+# ── 工具与开关 ──────────────────────────────────────────────────────────────
+
+def test_tool_hidden_when_disabled_and_visible_when_forced():
+    assert build_a2ui_tools(CONV) == []
+
+    set_a2ui_enabled_for_test(True)
+    tools = build_a2ui_tools(CONV)
+    assert [tool.name for tool in tools] == ["render_ui"]
+    set_a2ui_enabled_for_test(None)
+
+    assert [tool.name for tool in build_a2ui_tools(CONV, force=True)] == ["render_ui"]
+
+
+def test_tool_description_carries_catalog_and_theme_packs():
+    tool = build_a2ui_tools(CONV, force=True)[0]
+    assert CATALOG_ID in tool.description
+    for theme in THEME_PACKS:
+        assert theme in tool.description
+
+
+def test_render_ui_tool_happy_path_and_errors():
+    tool = build_a2ui_tools(CONV, force=True)[0]
+
+    missing_summary = json.loads(
+        tool.invoke({"surface_id": "s1", "messages": [_create(), _tree()], "summary": "   "})
+    )
+    assert missing_summary["ok"] is False
+    assert missing_summary["errors"][0]["path"] == "/summary"
+
+    bad_id = json.loads(
+        tool.invoke({"surface_id": "bad id!", "messages": [_create(), _tree()], "summary": "x"})
+    )
+    assert bad_id["ok"] is False
+
+    ok = json.loads(
+        tool.invoke({"surface_id": "s1", "messages": [_create(), _tree()], "summary": "一张卡片"})
+    )
+    assert ok["ok"] is True
+    assert ok["ui_surface"]["revision"] == 1
+    assert ok["ui_surface"]["summary"] == "一张卡片"
+    assert "文字摘要" in ok["note"]
+
+    retry = json.loads(
+        tool.invoke({"surface_id": "s1", "messages": [_update(items=[{"id": "z", "component": "Nope"}])], "summary": "x"})
+    )
+    assert retry["ok"] is False
+    assert "retry_hint" in retry
+
+
+def test_tools_catalog_lists_render_ui():
+    from tlb_agent.tools.catalog import build_tools_catalog
+
+    data = build_tools_catalog()
+    core = next(group for group in data["groups"] if group["id"] == "core")
+    assert "render_ui" in {tool["name"] for tool in core["tools"]}
+
+
+def test_catalog_schema_shape():
+    schema = catalog_schema()
+    assert schema["catalogId"] == CATALOG_ID
+    assert schema["themePacks"] == list(THEME_PACKS)
+    assert set(schema["components"]) == set(COMPONENTS)
+    assert schema["limits"] == LIMITS
+    assert schema["icons"] == sorted(ICON_NAMES)
+
+
+def test_icon_whitelist_matches_installed_lucide():
+    root = Path(__file__).resolve().parents[2] / "ui" / "node_modules" / "lucide-react" / "dist"
+    candidates = [root / "esm" / "icons", root / "cjs" / "icons"]
+    icons_dir = next((path for path in candidates if path.is_dir()), None)
+    if icons_dir is None:
+        pytest.skip("lucide-react 未安装，跳过图标白名单核对")
+
+    missing = sorted(name for name in ICON_NAMES if not (icons_dir / f"{name}.js").exists())
+    assert missing == [], f"白名单中这些图标在 lucide-react 里不存在：{missing}"
+
+
+def test_wired_into_agent_tool_surface():
+    repo_root = Path(__file__).resolve().parents[2]
+    source = (repo_root / "sidecar" / "tlb_agent" / "agents" / "research_agent.py").read_text(encoding="utf-8")
+    assert "build_a2ui_tools(conversation_id)" in source
+    assert 'if "render_ui" in names' in source
