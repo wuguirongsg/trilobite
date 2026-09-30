@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-30 21:50] DECISION Agent 实时生成界面设计完成：A2UI v0.9.1（不采用 v1.0 RC）+ 自有 catalog `trilobite.app/catalogs/m3/v1`（不引入 @material/web）、工具 `render_ui` 生成 + envelope/catalog 双向校验 + fenced 兜底、L0/L1/L2 交互与可见操作回执、复用 `/chat` 接线与增量事件+收口快照回放、M3 令牌补齐 typography/shape/elevation/motion；7 项待用户确认，Proposed/planned，未改代码/Sprint/features → decisions/2026-09-30-agent-generated-ui-a2ui.md
+
 [2026-09-30 11:52] PLAN 伙伴三方对话与三列工作台排入 Sprint，拆为可信消息、独立 lane、B 路由、A/B 往返、插话控制、界面、实机验收七切片；B 长期欲望延后 → ../../docs/design/2026-09-30-companion-three-party-implementation-plan.md
 
 [2026-09-30 11:48] DONE Agent 对话回复支持 LaTeX 公式渲染（行内 $…$ / 块级 $$…$$）：新增 chatMath marked 扩展并复用 mermaid 传递依赖中的 katex；新增 15 项单测、全量前端 269 项、tsc 0、生产构建与 headless 浏览器浅/深双栏截图通过；修复块级公式吞噬正文缺陷后全量 273 项通过；真实应用窗口确认与受管构建依赖层重生成待办 → sessions/2026-09-30-1148.md
