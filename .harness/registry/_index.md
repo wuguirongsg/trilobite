@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-30 10:43] DECISION 补充伙伴三方目标时序和当前 A/B 内循环时序：B 只读 ReAct 取证后结构化决策，A 执行 ReAct；运行中向 B 插话仍为 planned → decisions/2026-09-30-companion-interruptible-ab-conversation.md
+
 [2026-09-30 10:29] DECISION 伙伴可改为用户与 B 持续对话、B 调度 A 且运行中可插话；建议持久收件箱、B 控制通道、任务版本和过时动作门控。Proposed/planned，未改代码/Sprint/features → decisions/2026-09-30-companion-interruptible-ab-conversation.md
 
 [2026-09-30 10:21] DECISION “帮我审批”首版会话级开关放普通/伙伴对话输入工具栏、A/B 项目选择下方；运行状态和历史快照显示模式，设置页全局默认后置。仅 UI 设计，未改代码/Sprint/features → decisions/2026-09-30-agent-approval-mode-ui.md
