@@ -145,7 +145,7 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 已规划
 
-- [2026-09-30] [用户确认·Agent 生成界面 PLAN] 用户就三处关键决策给出结论：**自建 React 组件 + 令牌 + 主题包**（不引入 `@material/web`）、**内容自适应主题默认开**、**L3 先不做**。已登记 6 项 `feat-a2ui-*`（contract / renderer-core / action-l2 / theme-packs / expressive-tokens / verify，均 passes=false）+ 1 项 `feat-a2ui-l3-continuous`（`status: deferred`）。**Sprint 待定**：当前 Sprint 仍为「伙伴三方对话与三列工作台」（含未完成 P0 项），按「同一时刻只允许一个 Sprint」约束未切换，待用户选择立即归档当前 Sprint 或等伙伴收口后排行。其余决策点（生成方式、L2 默认、文字摘要、组件范围、高风险操作、总开关）暂按设计文档推荐值执行，I1 开工前可低成本调整。见 `docs/design/2026-09-30-agent-generated-ui-a2ui-m3.md`、`.harness/registry/decisions/2026-09-30-agent-generated-ui-a2ui.md`。
+- [2026-09-30] [用户确认·Agent 生成界面 PLAN] 用户就三处关键决策给出结论：**自建 React 组件 + 令牌 + 主题包**（不引入 `@material/web`）、**内容自适应主题默认开**、**L3 先不做**。已登记 6 项 `feat-a2ui-*`（contract / renderer-core / action-l2 / theme-packs / expressive-tokens / verify，均 passes=false）+ 1 项 `feat-a2ui-l3-continuous`（`status: deferred`）。**Sprint 已切换（用户 2026-09-30 决定：立即归档当前 Sprint）**：当前 Sprint 改为「Agent 实时生成界面（A2UI 协议 + Material 3 设计语言）」；「伙伴三方对话与三列工作台」8 项 `passes=false` 未收口（原因是排期切换、非验收失败），已写入 `current-sprint.md` 的「上一 Sprint 交接」段，**待本能力收口后切回**。其余决策点（生成方式、L2 默认、文字摘要、组件范围、高风险操作、总开关）暂按设计文档推荐值执行，I1 开工前可低成本调整。见 `docs/design/2026-09-30-agent-generated-ui-a2ui-m3.md`、`.harness/registry/decisions/2026-09-30-agent-generated-ui-a2ui.md`。
 
 - [2026-09-30] [用户确认·伙伴三方对话 PLAN] 采用三列伙伴工作台及可插话的用户↔B、B↔A 持久双流；首版同一用户↔B 会话仅一个活动 A 任务，B 基于用户方向建立具体任务目标与完成信号。七切片 C01–C07 已进入本 Sprint，均未完成。B 的长期自主驱动欲望、无用户输入时自发产生新目标延后设计和排期；旧的独立必填“初始目标”交互由 B 的会话任务机制替代。见 `docs/design/2026-09-30-companion-three-party-implementation-plan.md`。
 

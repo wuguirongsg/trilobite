@@ -2,11 +2,13 @@
 
 > 由 HARNESS_SETUP 初始化时填写。阶段切换时人工更新。
 
-**阶段**：伙伴三方对话与三列工作台（2026-09-30，用户确认设计并要求拆分实施）
-**目标**：将用户↔B 正常对话、B↔A 持久双向消息、A ReAct 执行、用户运行中插话与三列同屏工作台落地；先完成可信消息账本与执行 lane，再接 B/A 调度、修订控制、界面和真实应用验收。
-**完成标准**：按 `docs/design/2026-09-30-companion-three-party-implementation-plan.md` 的 C01–C07 验收；消息身份、幂等、项目/权限隔离、自动往返、插话及重启恢复须有回归与真实 Tauri 证据，完成状态只以 `features.json` 为准。
+**阶段**：Agent 实时生成界面（A2UI 协议 + Material 3 设计语言）（2026-09-30，用户确认设计三处关键决策，并选择**立即归档上一 Sprint 切换**）
+**目标**：让智能体在判断"界面比文字更合适"时自动生成 UI——用 A2UI v0.9.1 的 JSON 协议构建界面，前端自建 React 渲染器 + 自研 M3 catalog（不引入 `@material/web`），设计语言基于 M3 并以 surface 级主题包实现"内容主题 ↔ 视觉风格"自适应；交互先做 L0 展示 / L1 本地 / L2 提交型，L3 持续协作型本轮不做。
+**完成标准**：按 `docs/design/2026-09-30-agent-generated-ui-a2ui-m3.md` 的 I1–I7 验收（I6 = L3 已 `deferred`）；`features.json` 中 6 项 `feat-a2ui-*` 全部 `passes=true` 才算完成，完成状态**只以 `features.json` 为准**；非法 JSON 不得进入 UI、UI 失败不得阻塞文本回答、真机闭环须有真实窗口证据（不以 mock 代替实机验收）。
 **默认 Session 阶段**：BUILD
-**本期范围**：A/B 任务仍有具体目标与完成信号，由 B 从用户方向建立；B 的长期自主驱动欲望及无用户输入时的新目标生成延后设计和实施。沿用人工工具审批，不纳入自动审批 Reviewer。
+**本期范围**：契约基座（catalog schema + 双校验 + `render_ui` 工具 + `ui_surface` 事件 + 能力开关）→ 前端渲染最小闭环（10 个核心组件 + L0/L1）→ L2 提交型交互（可见操作记录 + revision 门控 + 幂等）→ 主题包与内容自适应（10 个语义主题包，构建期 HCT 派生 + 对比度校验）→ 表达性令牌与富组件 → 收口验收。**明确不做**：L3 持续协作型（`feat-a2ui-l3-continuous` 为 deferred）、`@material/web`、Agent 自由写 CSS/HTML、界面自带授权。沿用人工工具审批，UI 不是授权旁路。
+**实施顺序与依赖**：`feat-a2ui-contract` → `feat-a2ui-renderer-core` →（`feat-a2ui-action-l2` ｜ `feat-a2ui-theme-packs` → `feat-a2ui-expressive-tokens`）→ `feat-a2ui-verify`。三项 P0（contract / renderer-core / action-l2）构成最小闭环，主题包与表达性令牌可并行推进。
+**上一 Sprint 交接（伙伴三方对话与三列工作台，未收口·用户决定暂停）**：用户 2026-09-30 选择"先切换 Sprint 做 Agent 生成界面，后续再切回来"。切换时该 Sprint 的 12 项 `feat-companion-*` 中 4 项 `passes=true`、8 项 `passes=false`（含 P0 的执行 lane、B 路由、A/B 往返、插话控制、三列界面与收口验收，具体以 `features.json` 为准）；**未收口原因是排期切换，不是验收失败**，不得因本次切换宣称通过。切回时从 `features.json` 中 `feat-companion-*` 的 `passes=false` 项与 `docs/design/2026-09-30-companion-three-party-implementation-plan.md` 的 C01–C07 继续；B 的长期自主驱动欲望及无用户输入时的新目标生成仍延后设计与排期。**切回触发**：本 Sprint 的 `feat-a2ui-*` 全部通过，或用户明确要求切换。
 **上一 Sprint 交接（Windows，未收口）**：原 Windows 工具适配完成与未完成状态均保留在 `features.json`；W08 真实相机/主伙伴避让/DPI、W14 macOS/真实 Tauri/干净机器证据及 W09/W10/W13 延期项独立跟进，不能因 Sprint 切换宣称通过。原计划及证据见 `docs/design/2026-09-29-windows-tools-adaptation-plan.md`、`docs/testing/2026-09-29-windows-tools-p1.md`。
 **Windows 阶段范围调整（2026-09-29）**：TikZ/LaTeX 导出 W09、视频生成/预览 W10 延期；共享 Hook W13 保持原样，其未提交改动已全部撤回；三项保留 passes=false，综合验收移除 W10/W13 依赖。其余设备/macOS/应用/干净机器证据独立补齐。
 **Windows 阶段交接**：W01–W07、W11/W12 已满足单项验收（状态只以 features.json 为准）；路径/可信根、脚本/编码/ignore、下载、真实环境/UA 与文件链接的原生 Windows 组合 385/前端 27 通过、TypeScript 通过。W08 仅设备名称/诊断/取消恢复增量，真实相机/主伙伴避让/DPI 待验；W14 CI 配置已准备，macOS/真实 Tauri/干净机器证据待补；W09/W10/W13 延期，共享 Hook/调用配置已核对无差异。证据见 `docs/testing/2026-09-29-windows-tools-p1.md`，首批见 `docs/testing/2026-09-29-windows-tools-adaptation.md`。后续独立补设备/应用/macOS 实机证据，不触碰共享 Hook；新代码需重新加载，原语音实机状态保留。

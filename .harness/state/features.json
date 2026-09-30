@@ -1,7 +1,7 @@
 {
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
   "_project": "Trilobite",
-  "_sprint": "伙伴三方对话与三列工作台",
+  "_sprint": "Agent 实时生成界面（A2UI 协议 + Material 3 设计语言）",
   "_updated": "2026-09-30",
   "features": [
     {

@@ -14,6 +14,7 @@
 ---
 
 <!-- 新条目追加到这里（上方） -->
+[2026-09-30 22:19] DECISION Sprint 切换（用户选 A：立即归档当前 Sprint）：新 Sprint =「Agent 实时生成界面（A2UI 协议 + Material 3 设计语言）」，范围 6 项 `feat-a2ui-*`（L3 为 deferred），依赖顺序 `contract` → `renderer-core` →（`action-l2` ｜ `theme-packs` → `expressive-tokens`）→ `verify`；旧 Sprint「伙伴三方对话与三列工作台」8 项 passes=false 未收口（**排期切换、非验收失败**，不得宣称通过），交接段、切回触发条件与恢复入口已写入 `current-sprint.md`，待本能力收口后切回；`features.json` 的 `_sprint` 已同步 → docs/design/2026-09-30-agent-generated-ui-a2ui-m3.md
 [2026-09-30 22:40] PLAN Agent 生成界面进入 PLAN：用户确认「自建组件+主题包 / 内容自适应主题默认开 / L3 先不做」；登记 6 项 `feat-a2ui-*`（contract、renderer-core、action-l2、theme-packs、expressive-tokens、verify）+ 1 项 `feat-a2ui-l3-continuous`（deferred），设计文档与 ADR 状态转 Confirmed/Accepted；**Sprint 未切换**（单 Sprint 约束 + 伙伴三方对话在制，待用户决策立即归档或延后排行）；未写运行代码 → docs/design/2026-09-30-agent-generated-ui-a2ui-m3.md
 [2026-09-30 22:05] DECISION 设计修订（回答用户两点疑问）① 维持不引入 @material/web：丰富度来自参数空间而非组件包（M3 Expressive = 14 组件 + 弹簧动效 + 强调排版 + 35 形状库 + 丰富配色；web 侧 material-components-web 已于 2025-01-13 归档、MDC-Android 维护模式 Compose-first），新增 surface 级主题包机制（10 个语义主题包、HCT 构建期预生成色板 + 对比度校验、白名单 themeId、可锁定统一主题）；② 交互细化为 L0 展示 / L1 本地 / L2 提交型 / L3 持续协作型（长驻 surface + sendDataModel + 原地演进 + 节流 800ms + 成本提示）；增量 5→7、决策点→9，代价与核查未决项已记录 → docs/design/2026-09-30-agent-generated-ui-a2ui-m3.md
 
