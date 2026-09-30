@@ -1316,3 +1316,24 @@ h3 {
 .chamfer-badge {
   clip-path: polygon(5px 0, 100% 0, calc(100% - 5px) 100%, 0 100%);
 }
+
+
+/* ── Agent 对话 LaTeX 公式（KaTeX，见 chatMath.ts） ── */
+.agent-md .chat-math-display {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.agent-md .chat-math-display .katex-display {
+  margin: 6px 0;
+}
+.agent-md .chat-math-error {
+  color: #cc0000;
+  font-family: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace;
+  font-size: 12px;
+  word-break: break-all;
+}
+.dark .agent-md .chat-math-error {
+  color: #ff9d9d;
+}

@@ -1,5 +1,6 @@
 import hljs from "highlight.js/lib/common";
 import { Marked, type Tokens } from "marked";
+import { chatMathBlockExtension, chatMathInlineExtension } from "./chatMath";
 
 const LANG_ALIASES: Record<string, string> = {
   tsx: "typescript",
@@ -38,6 +39,9 @@ chatMarked.use({
       return `<pre><code class="${chatCodeClassName(lang)}">${highlightChatCode(text, lang)}</code></pre>\n`;
     },
   },
+});
+chatMarked.use({
+  extensions: [chatMathBlockExtension, chatMathInlineExtension],
 });
 
 export function parseChatMarkdown(markdown: string): string {

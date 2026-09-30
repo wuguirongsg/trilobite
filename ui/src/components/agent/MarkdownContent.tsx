@@ -1,5 +1,7 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { useEffect, useMemo, useState } from "react";
+// KaTeX 样式（含字体资源，Vite 会按相对 base 产出，兼容自定义协议 nonce 前缀）
+import "katex/dist/katex.min.css";
 import { api } from "../../lib/tauri";
 import { AnimatedEllipsis } from "./AnimatedEllipsis";
 import { ChatMermaid } from "./ChatMermaid";
