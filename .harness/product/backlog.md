@@ -32,6 +32,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-09-30] [用户·DESIGN] **伙伴三列工作台与目标/欲望分层**：左列用户↔B 会话列表，中列用户↔B 聊天，右列当前会话关联的 B↔A 消息、任务状态与 A 工具轨迹；取消「对话/自驱轨迹」互斥页签和右侧必填初始目标。每个 A/B 任务仍须有具体目标和验收信号，由 B 从用户方向或自主驱动形成；B 的长期欲望是独立驱动状态，用户委托任务不强行包装为欲望。Proposed/planned，未改运行代码/Sprint/features；见 `docs/design/2026-09-30-companion-three-column-workspace.md`。
+
 - [2026-09-30] [用户·DESIGN] **可插话的伙伴 A/B 三方对话**：用户始终与 B 正常聊天，B 自主调度 A；A/B 运行期间用户可向 B 问进度、补充或改变方向。用户进一步明确 A↔B 应是持久的双向自然语言消息交互，A 可中途回报/追问，B 可回复/修订，A 回报后自动唤醒 B 继续，不把 A 作为 B 的工具调用。当前 A/B 外层 run 占用伙伴会话单活动槽，B 不接收运行中用户消息；B 当前以 `ChatRequest(role=user)` 直接启动 A 并等待结束，尚无持续 A/B 消息会话。需新增两条持久消息流、独立唤醒调度、任务版本与过时指令门控，并在伙伴「对话」页把 B 设为主入口。方案为 proposed/planned，未改运行代码/Sprint/features；见 `docs/design/2026-09-30-companion-interruptible-ab-conversation.md`。
 
 - [2026-09-29] [用户·DESIGN → 2026-09-30 PLAN/UI DESIGN] **智能体帮我审批模式**：普通对话与伙伴 A/B 自驱循环可选人工审批/独立 ApprovalReviewer；复用工具审批入口，保持可信授权、不可变边界和审计。无人值守拒绝/超时返回真实失败供 A/B 有界重规划，无合法路径则阻塞目标，不回落到人工等待。已有六切片实施草案；UI 首版在普通对话输入区和 A/B 启动区提供会话级开关，设置页全局默认后置；任意脚本自动批准须等受限 worker/Host 边界通过。planned/待排期，未改运行代码/Sprint/features。见 `docs/design/2026-09-30-agent-approval-reviewer-plan.md`、`docs/design/2026-09-30-agent-approval-mode-ui.md`。

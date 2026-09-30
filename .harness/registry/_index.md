@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-30 11:38] DECISION 伙伴窗口建议改为用户↔B 列表 / 用户↔B 聊天 / B↔A 消息三列；A/B 任务保留目标，B 长期欲望独立且不强加于用户任务。Proposed/planned → decisions/2026-09-30-companion-three-column-workspace.md
+
 [2026-09-30 11:22] DECISION 澄清 B 不猜消息来源：Host/内部执行器入账时标记可信 sender/channel/task，B 收到带来源的触发消息并选择动作，运行层验证后投递。planned → decisions/2026-09-30-companion-interruptible-ab-conversation.md
 
 [2026-09-30 11:17] DECISION 澄清用户↔B 与 B↔A 是独立消息账本、同一个 B 任务身份；运行层按任务来源唤醒并路由 B 的答复/派遣，相关摘要受控跨账本，不需 B 手动切换会话。planned → decisions/2026-09-30-companion-interruptible-ab-conversation.md
