@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-30 11:17] DECISION 澄清用户↔B 与 B↔A 是独立消息账本、同一个 B 任务身份；运行层按任务来源唤醒并路由 B 的答复/派遣，相关摘要受控跨账本，不需 B 手动切换会话。planned → decisions/2026-09-30-companion-interruptible-ab-conversation.md
+
 [2026-09-30 11:08] DECISION 用户明确 A/B 应为持久双向消息会话，A 可中途回报/追问，B 可回复/修订并自动继续；当前仅以 ChatRequest 直接运行 A 后回传摘要。方案已订正，未改代码/Sprint/features → decisions/2026-09-30-companion-interruptible-ab-conversation.md
 
 [2026-09-30 10:43] DECISION 补充伙伴三方目标时序和当前 A/B 内循环时序：B 只读 ReAct 取证后结构化决策，A 执行 ReAct；运行中向 B 插话仍为 planned → decisions/2026-09-30-companion-interruptible-ab-conversation.md
