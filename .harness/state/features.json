@@ -2,7 +2,7 @@
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
   "_project": "Trilobite",
   "_sprint": "Windows 智能体工具适配",
-  "_updated": "2026-09-29",
+  "_updated": "2026-09-30",
   "features": [
     {
       "id": "feat-workspace-fs",
@@ -1394,6 +1394,14 @@
       "priority": "P2",
       "description": "本仓 Harness 开发 Hook 的原生 Windows 适配",
       "acceptance": "Windows 不依赖 Bash/python3/grep 完成协议注入与收尾；macOS 入口保持兼容；真实 Hook 运行有证据，同步维护协议模板",
+      "depends_on": [],
+      "passes": false
+    },
+    {
+      "id": "feat-ui-math-rendering",
+      "priority": "P2",
+      "description": "Agent 对话回复渲染 LaTeX 公式：复用 mermaid 传递依赖中的 katex，为对话 marked 管线新增行内 $...$ 与块级 $$...$$ 扩展（排除代码/转义/货币式并回退非法公式），消息渲染处引入 KaTeX 样式",
+      "acceptance": "行内与块级公式渲染为 KaTeX HTML；代码围栏与行内代码不渲染；反斜杠转义与含空白的货币文本不误渲染；非法 LaTeX 回退原文且不抛错；暗色主题可读；前端单测、tsc 与生产构建通过；真实应用窗口确认渲染效果",
       "depends_on": [],
       "passes": false
     },

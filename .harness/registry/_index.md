@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-09-30 11:48] DONE Agent 对话回复支持 LaTeX 公式渲染（行内 $…$ / 块级 $$…$$）：新增 chatMath marked 扩展并复用 mermaid 传递依赖中的 katex；新增 15 项单测、全量前端 269 项、tsc 0、生产构建与 headless 浏览器浅/深双栏截图通过；真实应用窗口确认与受管构建依赖层重生成待办 → sessions/2026-09-30-1148.md
+
 [2026-09-30 11:38] DECISION 伙伴窗口建议改为用户↔B 列表 / 用户↔B 聊天 / B↔A 消息三列；A/B 任务保留目标，B 长期欲望独立且不强加于用户任务。Proposed/planned → decisions/2026-09-30-companion-three-column-workspace.md
 
 [2026-09-30 11:22] DECISION 澄清 B 不猜消息来源：Host/内部执行器入账时标记可信 sender/channel/task，B 收到带来源的触发消息并选择动作，运行层验证后投递。planned → decisions/2026-09-30-companion-interruptible-ab-conversation.md
