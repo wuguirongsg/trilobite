@@ -1,0 +1,238 @@
+/** A2UI 基础组件（文本 / 图标 / 图片 / 分隔线 / 按钮 / 输入框）。
+ *
+ * 视觉全部走既有 M3 令牌（Tailwind 别名 primary / surface / outline-variant …），
+ * 不引入新的样式体系，也不接受来自模型的任意样式字符串。
+ */
+
+import { useState } from "react";
+import type { ReactNode } from "react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Book,
+  Calendar,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Clock,
+  Code,
+  Copy,
+  Download,
+  Edit,
+  ExternalLink,
+  Eye,
+  File,
+  Folder,
+  Heart,
+  Info,
+  Link,
+  List,
+  Lock,
+  Mail,
+  MapPin,
+  Minus,
+  Moon,
+  Pause,
+  Phone,
+  Play,
+  Plus,
+  RefreshCw,
+  Search,
+  Send,
+  Settings,
+  Share,
+  Shield,
+  Star,
+  Sun,
+  Tag,
+  Terminal,
+  Trash,
+  Upload,
+  User,
+  X,
+  Zap,
+} from "lucide-react";
+import { MarkdownContent } from "../../agent/MarkdownContent";
+import { resolveBinding, safeLabel } from "../surfaceModel";
+import type { A2uiNodeProps } from "../catalog";
+
+/** 与 sidecar `tlb_agent/a2ui/catalog.py` 的 ICON_NAMES 一一对应（改动必须同时改两处）。
+ *  sidecar 侧的测试会核对每个名字在已安装的 lucide-react 中真实存在。 */
+const A2UI_ICONS: Record<string, React.ElementType> = {
+  check: Check,
+  x: X,
+  plus: Plus,
+  minus: Minus,
+  search: Search,
+  settings: Settings,
+  user: User,
+  star: Star,
+  heart: Heart,
+  info: Info,
+  calendar: Calendar,
+  clock: Clock,
+  file: File,
+  folder: Folder,
+  terminal: Terminal,
+  mail: Mail,
+  phone: Phone,
+  "map-pin": MapPin,
+  play: Play,
+  pause: Pause,
+  "refresh-cw": RefreshCw,
+  download: Download,
+  upload: Upload,
+  edit: Edit,
+  trash: Trash,
+  copy: Copy,
+  list: List,
+  "external-link": ExternalLink,
+  "arrow-right": ArrowRight,
+  "arrow-left": ArrowLeft,
+  "chevron-down": ChevronDown,
+  "chevron-right": ChevronRight,
+  sun: Sun,
+  moon: Moon,
+  book: Book,
+  code: Code,
+  lock: Lock,
+  link: Link,
+  send: Send,
+  share: Share,
+  shield: Shield,
+  tag: Tag,
+  zap: Zap,
+  eye: Eye,
+};
+
+const ICON_SIZES: Record<string, string> = {
+  s: "h-3.5 w-3.5",
+  m: "h-4 w-4",
+  l: "h-5 w-5",
+};
+
+function asText(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+/** 只允许 https/http/协议相对/相对路径；其他 scheme 一律拒绝（fail closed）。 */
+export function isAllowedImageSrc(src: string): boolean {
+  const trimmed = src.trim();
+  if (!trimmed) return false;
+  if (/^(https?:)?\/\//i.test(trimmed)) return true;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed)) return false;
+  return true;
+}
+
+export function A2uiText({ props, ctx }: A2uiNodeProps): ReactNode {
+  const text = resolveBinding(props.text, ctx.dataModel) || asText(props.text);
+  if (!text) return null;
+  return (
+    <div className="text-xs sm:text-[13px] leading-relaxed text-on-surface">
+      <MarkdownContent content={text} />
+    </div>
+  );
+}
+
+export function A2uiIcon({ props }: A2uiNodeProps): ReactNode {
+  const name = asText(props.name);
+  const Glyph = A2UI_ICONS[name];
+  const size = ICON_SIZES[asText(props.size)] ?? ICON_SIZES.m;
+  if (!Glyph) {
+    return (
+      <span
+        className="inline-flex h-4 w-4 items-center justify-center rounded-full border border-outline-variant text-[9px] text-on-surface-variant"
+        title={`未知图标：${safeLabel(name) || "未命名"}`}
+        aria-hidden
+      >
+        ?
+      </span>
+    );
+  }
+  return <Glyph className={`${size} shrink-0 text-on-surface-variant`} aria-hidden />;
+}
+
+export function A2uiImage({ props }: A2uiNodeProps): ReactNode {
+  const src = asText(props.src);
+  const alt = asText(props.alt);
+  if (!isAllowedImageSrc(src)) {
+    // 不回显原始地址：只报出被拒的 scheme，避免把敌意字符串写进界面
+    const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(src.trim())?.[1]?.toLowerCase() ?? "";
+    return (
+      <div className="rounded-md border border-dashed border-outline-variant px-3 py-2 text-[11px] text-on-surface-variant">
+        不支持的图片来源，已跳过{scheme ? `（scheme: ${scheme}）` : ""}
+      </div>
+    );
+  }
+  return (
+    <img
+      src={src}
+      alt={alt}
+      className="max-h-72 w-full rounded-md border border-outline-variant/60 object-contain"
+      loading="lazy"
+    />
+  );
+}
+
+export function A2uiDivider(): ReactNode {
+  return <div role="separator" className="h-px w-full bg-outline-variant" />;
+}
+
+const BUTTON_VARIANTS: Record<string, string> = {
+  primary: "bg-primary text-on-primary border border-transparent",
+  tonal: "bg-primary-container text-on-primary-container border border-transparent",
+  outline: "bg-transparent text-primary border border-outline",
+  borderless: "bg-transparent text-primary border border-transparent",
+};
+
+export function A2uiButton({ props }: A2uiNodeProps): ReactNode {
+  const label = asText(props.label) || "按钮";
+  const variant = BUTTON_VARIANTS[asText(props.variant)] ?? BUTTON_VARIANTS.primary!;
+  const icon = asText(props.icon);
+  const Glyph = icon ? A2UI_ICONS[icon] : undefined;
+  const action = props.action && typeof props.action === "object" ? props.action : null;
+  const actionName = action ? asText((action as Record<string, unknown>).name) : "";
+  // L2（提交型交互）在 feat-a2ui-action-l2 落地前不可用：保持可见但明确禁用，
+  // 避免"点了没反应"这种更难解释的状态。
+  const title = actionName
+    ? `「${actionName}」的提交能力将在下一增量接入`
+    : "该按钮未绑定动作";
+  return (
+    <button
+      type="button"
+      disabled
+      title={title}
+      className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium opacity-70 ${variant}`}
+    >
+      {Glyph ? <Glyph className="h-3.5 w-3.5" aria-hidden /> : null}
+      {label}
+    </button>
+  );
+}
+
+export function A2uiTextField({ id, props, ctx }: A2uiNodeProps): ReactNode {
+  const label = asText(props.label);
+  const placeholder = asText(props.placeholder);
+  const inputType = asText(props.inputType) || "text";
+  const type = inputType === "number" || inputType === "date" ? inputType : "text";
+  const [value, setValue] = useState(() => resolveBinding(props.value, ctx.dataModel));
+  const inputId = `a2ui-field-${id}`;
+  return (
+    <label className="flex flex-col gap-1" htmlFor={inputId}>
+      {label ? (
+        <span className="text-[11px] font-medium text-on-surface-variant">
+          {label}
+          {props.required ? <span className="text-error"> *</span> : null}
+        </span>
+      ) : null}
+      <input
+        id={inputId}
+        type={type}
+        value={value}
+        placeholder={placeholder}
+        onChange={(event) => setValue(event.target.value)}
+        className="w-full rounded-md border border-outline-variant bg-surface-container-lowest px-2.5 py-1.5 text-xs text-on-surface outline-none focus:border-primary"
+      />
+    </label>
+  );
+}

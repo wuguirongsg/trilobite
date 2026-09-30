@@ -29,6 +29,7 @@ import {
   appendAnalysisOutlineSnapshot,
   appendAnalysisSnapshot,
   appendPlanSnapshot,
+  appendUiSurfaceSnapshot,
   applyReflection,
   applyThought,
   applyToken,
@@ -37,8 +38,10 @@ import {
   parseAnalysisCheckpoint,
   parseAnalysisOutline,
   parsePlanId,
+  parseUiSurface,
   patchMessageBlocks,
   PLAN_LIFECYCLE_TOOLS,
+  RENDER_UI_TOOL,
 } from "./streamBlocks";
 import type { ContextUsage, Message, MessageContextUsage, ToolDisplay } from "./types";
 
@@ -402,6 +405,14 @@ async function applyRunEvent(
       if (snapshot) {
         patchTarget(conversationId, targetMessageId, (last) =>
           patchMessageBlocks(last, appendAnalysisSnapshot(last.blocks, snapshot)),
+        );
+      }
+    }
+    if (toolName === RENDER_UI_TOOL && toolOutput) {
+      const surface = parseUiSurface(toolOutput);
+      if (surface) {
+        patchTarget(conversationId, targetMessageId, (last) =>
+          patchMessageBlocks(last, appendUiSurfaceSnapshot(last.blocks, surface)),
         );
       }
     }

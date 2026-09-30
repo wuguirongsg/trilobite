@@ -9,6 +9,7 @@ import { api } from "../../lib/tauri";
 import { AttachmentChip } from "./AttachmentChip";
 import { MarkdownContent } from "./MarkdownContent";
 import { AnalysisChecklist, AnalysisOutlineCard } from "./AnalysisCard";
+import { A2uiSurfaceCard } from "../a2ui/A2uiSurface";
 import { PlanCard, PlanChecklist } from "./PlanCard";
 import { ToolCallBlock, ToolCallGroup } from "./ToolCallBlock";
 import { DeepAnalysisCard } from "./DeepAnalysisCard";
@@ -390,6 +391,10 @@ function renderTimelineBlocks(
     }
     if (block.type === "analysis") {
       nodes.push(<AnalysisChecklist key={key} snapshot={block.snapshot} />);
+      continue;
+    }
+    if (block.type === "ui_surface") {
+      nodes.push(<A2uiSurfaceCard key={key} snapshot={block.snapshot} />);
       continue;
     }
     if (block.type === "reflection") {

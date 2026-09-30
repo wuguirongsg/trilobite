@@ -1,4 +1,6 @@
 import type { PlanRun } from "../../lib/agentPlans";
+import { parseUiSurfacePayload } from "../a2ui/parseSurface";
+import type { A2uiSurfaceSnapshot } from "../a2ui/types";
 import type {
   AnalysisCheckpoint,
   AnalysisClaimKind,
@@ -19,6 +21,28 @@ export const PLAN_LIFECYCLE_TOOLS: ReadonlySet<string> = new Set([
 ]);
 
 export const ANALYSIS_CHECKPOINT_TOOL = "submit_analysis_checkpoint";
+
+/** Agent 生成界面的工具名（结果经 tool_end 承载，见 docs/design/2026-09-30-agent-generated-ui-a2ui-m3.md §3.3）。 */
+export const RENDER_UI_TOOL = "render_ui";
+
+export function parseUiSurface(output: string | undefined): A2uiSurfaceSnapshot | null {
+  return parseUiSurfacePayload(output);
+}
+
+export function appendUiSurfaceSnapshot(
+  blocks: StreamBlock[] | undefined,
+  snapshot: A2uiSurfaceSnapshot,
+): StreamBlock[] {
+  const next = cloneBlocks(blocks);
+  const block: StreamBlock = { type: "ui_surface", snapshot: structuredClone(snapshot) };
+  // 同一 surfaceId 原地更新：模型可以分多次调用把界面渐进补齐，不应刷出多张卡片
+  const index = next.findIndex(
+    (item) => item.type === "ui_surface" && item.snapshot.surfaceId === snapshot.surfaceId,
+  );
+  if (index >= 0) next[index] = block;
+  else next.push(block);
+  return next;
+}
 
 export const ANALYSIS_OUTLINE_TOOLS: ReadonlySet<string> = new Set([
   "submit_analysis_outline",
@@ -261,6 +285,9 @@ export function shouldRenderToolBlock(blocks: StreamBlock[], index: number): boo
   }
   if (block.tool.name === ANALYSIS_CHECKPOINT_TOOL) {
     return blocks[index + 1]?.type !== "analysis";
+  }
+  if (block.tool.name === RENDER_UI_TOOL) {
+    return blocks[index + 1]?.type !== "ui_surface";
   }
   return true;
 }

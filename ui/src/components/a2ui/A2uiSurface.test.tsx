@@ -1,0 +1,201 @@
+// @vitest-environment jsdom
+
+import { act } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { useI18n } from "../../i18n";
+import { A2uiSurfaceCard } from "./A2uiSurface";
+import { A2UI_COMPONENTS, A2UI_COMPONENT_NAMES } from "./catalog";
+import type { A2uiComponentDef, A2uiSurfaceSnapshot } from "./types";
+
+// 必须早于模块导入：ChatMermaid 在导入期就读主题 store，进而调用 window.matchMedia
+vi.hoisted(() => {
+  if (typeof window !== "undefined" && typeof window.matchMedia !== "function") {
+    Object.defineProperty(window, "matchMedia", {
+      writable: true,
+      value: (query: string) => ({
+        matches: false,
+        media: query,
+        onchange: null,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        addListener: () => {},
+        removeListener: () => {},
+        dispatchEvent: () => false,
+      }),
+    });
+  }
+});
+
+beforeAll(() => {
+  useI18n.setState({ locale: "zh-CN" });
+});
+
+function snapshot(
+  components: A2uiComponentDef[],
+  overrides: Partial<A2uiSurfaceSnapshot> = {},
+): A2uiSurfaceSnapshot {
+  return {
+    surfaceId: "deploy_plan",
+    revision: 3,
+    themeId: "neutral",
+    summary: "三个部署方案的成本与延迟对比",
+    components,
+    dataModel: { budget: 1200 },
+    ...overrides,
+  };
+}
+
+const richComponents: A2uiComponentDef[] = [
+  { id: "root", component: "Column", props: { children: ["card", "tabs"], gap: "m" } },
+  {
+    id: "card",
+    component: "Card",
+    props: { title: "方案对比", variant: "outlined", children: ["t1", "d1", "f1", "b1"] },
+  },
+  { id: "t1", component: "Text", props: { text: "**要点**：延迟最低" } },
+  { id: "d1", component: "Divider", props: {} },
+  { id: "f1", component: "TextField", props: { label: "预算", value: { path: "/budget" }, inputType: "number" } },
+  { id: "b1", component: "Button", props: { label: "选择方案 B", action: { name: "choose_plan" } } },
+  { id: "tabs", component: "Tabs", props: { titles: ["概览", "明细"], children: ["tc1", "tc2"] } },
+  { id: "tc1", component: "Text", props: { text: "概览内容" } },
+  { id: "tc2", component: "Text", props: { text: "明细内容" } },
+];
+
+describe("A2uiSurfaceCard 渲染", () => {
+  it("renders the component tree, summary and provenance attributes", () => {
+    const html = renderToStaticMarkup(<A2uiSurfaceCard snapshot={snapshot(richComponents)} />);
+    expect(html).toContain("三个部署方案的成本与延迟对比");
+    expect(html).toContain('data-a2ui-surface="deploy_plan"');
+    expect(html).toContain('data-a2ui-revision="3"');
+    expect(html).toContain('data-a2ui-theme="neutral"');
+    expect(html).toContain("方案对比");
+    expect(html).toContain("<strong>要点</strong>");
+    expect(html).toContain("预算");
+    expect(html).toContain('value="1200"');
+    expect(html).toContain("概览内容");
+    expect(html).not.toContain("明细内容");
+  });
+
+  it("keeps action buttons visible but explicitly disabled until L2 lands", () => {
+    const html = renderToStaticMarkup(<A2uiSurfaceCard snapshot={snapshot(richComponents)} />);
+    expect(html).toContain("选择方案 B");
+    expect(html).toContain("disabled");
+    expect(html).toContain("choose_plan");
+  });
+
+  it("degrades unknown components into a visible placeholder instead of blanking", () => {
+    const html = renderToStaticMarkup(
+      <A2uiSurfaceCard
+        snapshot={snapshot([
+          { id: "root", component: "Column", props: { children: ["weird"] } },
+          { id: "weird", component: "Hologram", props: {} },
+        ])}
+      />,
+    );
+    expect(html).toContain("此界面包含当前版本不支持的元素");
+    expect(html).toContain("Hologram");
+    expect(html).toContain("已降级渲染");
+  });
+
+  it("explains when the tree has no root", () => {
+    const html = renderToStaticMarkup(
+      <A2uiSurfaceCard snapshot={snapshot([{ id: "a", component: "Text", props: { text: "孤立" } }])} />,
+    );
+    expect(html).toContain("界面数据不完整");
+  });
+
+  it("reports dangling references in the collapsed degradation note", () => {
+    const html = renderToStaticMarkup(
+      <A2uiSurfaceCard
+        snapshot={snapshot([
+          { id: "root", component: "Column", props: { children: ["ghost"] } },
+        ])}
+      />,
+    );
+    expect(html).toContain("已降级渲染");
+    expect(html).toContain("unknown-ref");
+  });
+
+  it("rejects unsafe image sources but accepts http(s) and relative ones", () => {
+    const unsafe = renderToStaticMarkup(
+      <A2uiSurfaceCard
+        snapshot={snapshot([
+          { id: "root", component: "Column", props: { children: ["img"] } },
+          { id: "img", component: "Image", props: { src: "javascript:alert(1)", alt: "x" } },
+        ])}
+      />,
+    );
+    expect(unsafe).toContain("不支持的图片来源");
+    expect(unsafe).not.toContain("javascript:alert(1)");
+
+    const safe = renderToStaticMarkup(
+      <A2uiSurfaceCard
+        snapshot={snapshot([
+          { id: "root", component: "Column", props: { children: ["img"] } },
+          { id: "img", component: "Image", props: { src: "https://example.com/a.png", alt: "图" } },
+        ])}
+      />,
+    );
+    expect(safe).toContain('src="https://example.com/a.png"');
+  });
+});
+
+describe("A2uiSurfaceCard 本地交互（L1）", () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean })
+      .IS_REACT_ACT_ENVIRONMENT = true;
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    act(() => {
+      root.render(<A2uiSurfaceCard snapshot={snapshot(richComponents)} />);
+    });
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  it("switches tabs locally without leaving the component", () => {
+    expect(container.textContent).toContain("概览内容");
+    const tabs = Array.from(container.querySelectorAll('[role="tab"]'));
+    expect(tabs).toHaveLength(2);
+    act(() => {
+      (tabs[1] as HTMLButtonElement).dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(container.textContent).toContain("明细内容");
+    expect(container.textContent).not.toContain("概览内容");
+  });
+
+  it("keeps typed input in local state only", () => {
+    const input = container.querySelector("input") as HTMLInputElement;
+    expect(input.value).toBe("1200");
+    const setter = Object.getOwnPropertyDescriptor(
+      window.HTMLInputElement.prototype,
+      "value",
+    )?.set;
+    act(() => {
+      setter?.call(input, "900");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect((container.querySelector("input") as HTMLInputElement).value).toBe("900");
+  });
+});
+
+describe("前端组件目录", () => {
+  // 必须与 sidecar `tlb_agent/a2ui/catalog.py` 的 COMPONENTS 保持一致（加/删组件要同时改两处）。
+  it("matches the sidecar catalog whitelist", () => {
+    expect(A2UI_COMPONENT_NAMES.slice().sort()).toEqual(
+      ["Button", "Card", "Column", "Divider", "Icon", "Image", "List", "Row", "Tabs", "Text", "TextField"],
+    );
+    for (const name of A2UI_COMPONENT_NAMES) {
+      expect(typeof A2UI_COMPONENTS[name]).toBe("function");
+    }
+  });
+});

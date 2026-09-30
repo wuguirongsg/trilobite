@@ -1,0 +1,52 @@
+/** 组件目录（前端侧）：组件名 → React 渲染函数。
+ *
+ * 与 sidecar `tlb_agent/a2ui/catalog.py` 的 COMPONENTS 白名单必须保持一致：
+ * 后端负责"能不能收"，这里负责"能不能画"。前端多出或少一个组件都会让
+ * surface 落到降级卡片，而不是静默丢失内容。
+ */
+
+import type { ReactNode } from "react";
+import {
+  A2uiButton,
+  A2uiDivider,
+  A2uiIcon,
+  A2uiImage,
+  A2uiText,
+  A2uiTextField,
+} from "./components/primitives";
+import {
+  A2uiCard,
+  A2uiColumn,
+  A2uiList,
+  A2uiRow,
+  A2uiTabs,
+} from "./components/containers";
+
+export interface A2uiRenderContext {
+  dataModel: Record<string, unknown>;
+}
+
+export interface A2uiNodeProps {
+  id: string;
+  component: string;
+  props: Record<string, unknown>;
+  /** 已解析好的子节点（数组形式，便于 Tabs/List 按下标取用）。 */
+  childNodes: ReactNode[];
+  ctx: A2uiRenderContext;
+}
+
+export const A2UI_COMPONENTS: Record<string, (node: A2uiNodeProps) => ReactNode> = {
+  Text: A2uiText,
+  Icon: A2uiIcon,
+  Image: A2uiImage,
+  Divider: A2uiDivider,
+  Row: A2uiRow,
+  Column: A2uiColumn,
+  List: A2uiList,
+  Card: A2uiCard,
+  Button: A2uiButton,
+  TextField: A2uiTextField,
+  Tabs: A2uiTabs,
+};
+
+export const A2UI_COMPONENT_NAMES: readonly string[] = Object.keys(A2UI_COMPONENTS);

@@ -1483,7 +1483,7 @@
       "description": "前端 A2UI 渲染器最小闭环：surfaceStore（components/dataModel/revision/theme）、邻接表解析、catalog React 注册表、内联 `ui_surface` 对话块、10 个核心组件（Text/Icon/Image/Divider/Row/Column/List/Card/Button/TextField）",
       "acceptance": "一次 `render_ui` 能在对话流内渲染卡片与表单；同 surfaceId 的后续消息为原地增量更新；未知组件渲染降级占位而不白屏、缺失引用渲染占位、环与超深被截断；L1 交互（切换/展开等）不触发新 run；前端单测、tsc 与生产构建通过",
       "depends_on": ["feat-a2ui-contract"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-a2ui-action-l2",

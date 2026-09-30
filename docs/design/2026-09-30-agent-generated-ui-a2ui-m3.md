@@ -148,6 +148,14 @@ flowchart LR
 - **组件目录**：`ui/src/components/a2ui/catalog/*`，一张 `Record<componentType, ReactComponent>` 注册表；未知类型渲染 **降级卡片**（"此界面包含当前版本不支持的元素"），绝不白屏。
 - **渲染位置**：作为 `StreamBlock` 新成员 `{ type: "ui_surface"; surfaceId: string; summary: string }` 内联在对话流中，与 `plan` / `analysis` 块并列（`shouldRenderToolBlock` 同步抑制 `render_ui` 的原始工具块）。
 
+> **实现说明（I2，2026-09-30）**：
+> ① 块形状实际为 `{ type: "ui_surface"; snapshot: A2uiSurfaceSnapshot }`——直接带渲染快照，不在前端重放消息序列；
+> ② **同一 `surfaceId` 原地更新**：模型分多次调用把界面渐进补齐时只更新同一张卡片，不同 `surfaceId` 才新增；
+> ③ 带 `action` 的 Button 在 I3 之前**渲染为可见但禁用**并写明原因，避免"点了没反应"；
+> ④ `themeId` 仅透传到 `data-a2ui-theme`，**视觉派生留给 I4 主题包**；
+> ⑤ 渲染侧降级（未知组件 / 悬空引用 / 环 / 超深）统一汇总到卡片底部的可折叠说明；
+> ⑥ 组件目录实际 11 项（10 个核心 + `Tabs`，L1 切换验收需要），并有架构守卫测试确保渲染层不引用 run/侧车通道；面向用户文案暂为中文硬编码，i18n 键待补。
+
 ### 4.2 首批组件目录（建议 10+4）
 
 | 组件 | 说明 | 复用 |

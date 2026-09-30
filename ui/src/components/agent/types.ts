@@ -133,6 +133,7 @@ export type StreamBlock =
   | { type: "plan"; planId: string; snapshot: import("../../lib/agentPlans").PlanRun }
   | { type: "analysis_outline"; snapshot: AnalysisOutline }
   | { type: "analysis"; snapshot: AnalysisCheckpoint }
+  | { type: "ui_surface"; snapshot: import("../a2ui/types").A2uiSurfaceSnapshot }
   | { type: "text"; text: string }
   | { type: "reflection"; text: string; kind?: string };
 
