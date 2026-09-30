@@ -32,6 +32,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-09-30] [用户·DESIGN] **可插话的伙伴 A/B 三方对话**：用户始终与 B 正常聊天，B 自主调度 A；A/B 运行期间用户可向 B 问进度、补充或改变方向。当前 A/B 外层 run 占用伙伴会话单活动槽，B 不接收运行中用户消息；需新增持久用户收件箱、B 对话控制通道、任务版本与过时指令门控，并在伙伴「对话」页把 B 设为主入口。方案为 proposed/planned，未改运行代码/Sprint/features；见 `docs/design/2026-09-30-companion-interruptible-ab-conversation.md`。
+
 - [2026-09-29] [用户·DESIGN → 2026-09-30 PLAN/UI DESIGN] **智能体帮我审批模式**：普通对话与伙伴 A/B 自驱循环可选人工审批/独立 ApprovalReviewer；复用工具审批入口，保持可信授权、不可变边界和审计。无人值守拒绝/超时返回真实失败供 A/B 有界重规划，无合法路径则阻塞目标，不回落到人工等待。已有六切片实施草案；UI 首版在普通对话输入区和 A/B 启动区提供会话级开关，设置页全局默认后置；任意脚本自动批准须等受限 worker/Host 边界通过。planned/待排期，未改运行代码/Sprint/features。见 `docs/design/2026-09-30-agent-approval-reviewer-plan.md`、`docs/design/2026-09-30-agent-approval-mode-ui.md`。
 
 - [2026-09-29] [VERIFY·Windows 后续批次] 设备可见性 API 当前只控制 main 窗口，尚未证明伙伴窗口避让/恢复前可见状态/多 DPI；W08 已修 DirectShow 名称、错误/超时与截图取消恢复，契约回归通过但真实设备验收保持 false。后续独立适配，不以本轮 mock 或 CI 配置代替实机证据。
