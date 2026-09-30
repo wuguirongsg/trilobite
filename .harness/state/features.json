@@ -1468,6 +1468,64 @@
       "acceptance": "真实伙伴窗口完成用户→B→A→B→用户多轮、A 中途追问、进度询问与方向修订、项目隔离、审批、重启恢复和旧历史兼容；记录 Python/Rust/UI 回归与真实应用证据，不以 mock 测试代替实机验收",
       "depends_on": ["feat-companion-message-ledger", "feat-companion-execution-lanes", "feat-companion-b-chat-routing", "feat-companion-ab-dialogue", "feat-companion-task-interruption", "feat-companion-three-column-ui"],
       "passes": false
+    },
+    {
+      "id": "feat-a2ui-contract",
+      "priority": "P0",
+      "description": "Agent 生成界面的 A2UI 契约基座：catalog `trilobite.app/catalogs/m3/v1` JSON Schema（组件白名单、属性、theme 枚举）、envelope + catalog 两道校验、`render_ui` 工具、`ui_surface`/`ui_surface_snapshot` 事件、提示词与 `agent-generated-ui` 技能、能力开关",
+      "acceptance": "非法 JSON 不进入 UI，且以 A2UI 标准 VALIDATION_FAILED 回灌模型自纠一次，二次失败降级为文本且不产生用户可见错误；合法调用产生可重放事件；超组件数/深度/字节上限被拒；关闭开关后工具不暴露、正文 a2ui 围栏降级为普通代码块；sidecar 回归与前端类型检查通过",
+      "depends_on": [],
+      "passes": false
+    },
+    {
+      "id": "feat-a2ui-renderer-core",
+      "priority": "P0",
+      "description": "前端 A2UI 渲染器最小闭环：surfaceStore（components/dataModel/revision/theme）、邻接表解析、catalog React 注册表、内联 `ui_surface` 对话块、10 个核心组件（Text/Icon/Image/Divider/Row/Column/List/Card/Button/TextField）",
+      "acceptance": "一次 `render_ui` 能在对话流内渲染卡片与表单；同 surfaceId 的后续消息为原地增量更新；未知组件渲染降级占位而不白屏、缺失引用渲染占位、环与超深被截断；L1 交互（切换/展开等）不触发新 run；前端单测、tsc 与生产构建通过",
+      "depends_on": ["feat-a2ui-contract"],
+      "passes": false
+    },
+    {
+      "id": "feat-a2ui-action-l2",
+      "priority": "P0",
+      "description": "L2 提交型交互闭环：可见操作记录卡片、action 随 `/chat` 以结构化字段回传、revision 门控、幂等键、权限等同用户输入、进入模型上下文的有界摘要投影",
+      "acceptance": "界面提交后对话内出现用户可见操作记录并触发一次新 run；过期 revision 的 action 被拒并给出提示；重复/双击 action 只执行一次；高风险动作仍进入现有授权队列；surface 进入模型上下文只有一行有界摘要；相关回归通过",
+      "depends_on": ["feat-a2ui-renderer-core"],
+      "passes": false
+    },
+    {
+      "id": "feat-a2ui-theme-packs",
+      "priority": "P1",
+      "description": "surface 级主题包与内容自适应主题：10 个语义主题包（neutral/editorial/celebratory/serious/nature/technical/urgent/playful/calm/premium）、构建期 HCT 派生整套色角色、对比度校验、themeId 白名单校验、提示词语义选择规则、设置开关（默认跟随内容，可锁定统一主题）",
+      "acceptance": "同一内容换主题包观感明显不同且在四套应用主题（含暗色）下均可读；对比度不达标的色板导致构建失败；themeId 不在白名单被拒；锁定统一主题后忽略 themeId；主题覆盖仅作用于该 surface 包裹节点、不污染全应用；构建与前端回归通过",
+      "depends_on": ["feat-a2ui-renderer-core"],
+      "passes": false
+    },
+    {
+      "id": "feat-a2ui-expressive-tokens",
+      "priority": "P2",
+      "description": "M3 Expressive 表达性令牌与富组件：形状库/强调排版/弹簧动效/状态层/8dp 间距令牌，DataTable、ProgressIndicator、Chip/Badge/Avatar，图标白名单",
+      "acceptance": "四套应用主题 × 十个主题包组合下视觉与对比度均通过；新令牌与既有 UI 共存不回归；DataTable/进度/小元素可用且键盘可达；图标白名单拒绝编造名称；前端单测与生产构建通过",
+      "depends_on": ["feat-a2ui-theme-packs"],
+      "passes": false
+    },
+    {
+      "id": "feat-a2ui-verify",
+      "priority": "P0",
+      "description": "A2UI 生成界面收口验收：真实窗口多场景走查、设置开关生效、快照回放与重连一致",
+      "acceptance": "真实应用窗口完成一次「生成界面 → L1 交互 → L2 提交 → Agent 回应」完整闭环；重连、切换会话、重启 sidecar 后 surface 与主题按快照一致；总开关关闭后回到纯文本且无副作用；记录 Python/Rust/UI 回归与真实窗口证据，不以 mock 代替实机验收",
+      "depends_on": ["feat-a2ui-contract", "feat-a2ui-renderer-core", "feat-a2ui-action-l2"],
+      "passes": false
+    },
+    {
+      "id": "feat-a2ui-l3-continuous",
+      "status": "deferred",
+      "deferred_reason": "2026-09-30 用户明确 L3 持续协作型交互本轮不做（持续消耗 token，需先具备节流与成本提示）",
+      "priority": "P2",
+      "description": "L3 持续协作型交互：长驻 surface、`sendDataModel` 全量回传、原地演进、节流合并、调整记录折叠与成本提示",
+      "acceptance": "多步向导连续 3 轮原地更新不新开卡片；节流生效；单会话活跃 L3 surface 上限生效；界面结束/继续调整状态用户可见",
+      "depends_on": ["feat-a2ui-action-l2"],
+      "passes": false
     }
   ]
 }

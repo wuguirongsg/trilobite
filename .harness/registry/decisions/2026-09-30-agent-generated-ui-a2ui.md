@@ -1,6 +1,6 @@
 # ADR：Agent 实时生成界面采用 A2UI v0.9.1 + 自有 Material 3 目录
 
-日期：2026-09-30。状态：**Proposed / 设计完成，未实现**。用户要求实现"判断适合用界面表达时自动生成 UI"，使用成熟 A2UI 协议的 JSON 构建界面、基于 Material 3 设计语言，并请 Agent 一并设计交互逻辑与后端。本次只出设计与决策，未改运行代码、Sprint、`features.json`。
+日期：2026-09-30。状态：**Accepted / 已规划，未实现**（2026-09-30 用户确认三处关键决策，见文末「用户确认」）。用户要求实现"判断适合用界面表达时自动生成 UI"，使用成熟 A2UI 协议的 JSON 构建界面、基于 Material 3 设计语言，并请 Agent 一并设计交互逻辑与后端。本次只出设计与决策，未改运行代码、Sprint、`features.json`。
 
 ## 决定
 
@@ -41,5 +41,19 @@
 3. **交互明确为四层**：L0 纯展示（零成本）/ L1 本地交互（不联网不进上下文）/ L2 提交型（一次 action → 一次新 run，留可见记录）/ **L3 持续协作型**（同一 surface 跨 run 存活、`sendDataModel`、原地演进、节流合并 + 成本提示 + 调整记录可折叠）。新增 L3 附加不变量：节流 ≥800ms、单会话活跃 L3 surface ≤2、需可见的"已结束/继续调整"状态。
 4. **增量由 5 个调整为 7 个**（I4 主题包、I6 L3 独立可验收），决策点 9 项（新增主题自适应默认值与 L3 是否首版实现）。
 5. 核查未决项已列入设计文档末尾：`@material/web` 维护状态的官方核实、color-utilities 版本/形态、A2UI `theme` 字段在 v0.9.1 的确切 schema。
+
+## 用户确认（2026-09-30 22:40）
+
+用户就三处关键决策给出结论：
+
+1. **自建组件 + 令牌 + 主题包**，不引入 `@material/web`（决策点 5）。
+2. **内容自适应主题默认开启**（决策点 8）：Agent 可在白名单内为该 surface 选 1 个主题包，每 surface 最多 1 个 hero moment；仍保留"锁定统一主题"开关。
+3. **L3 持续协作型先不做**（决策点 9）。
+
+已按此登记 `features.json`：6 项 `feat-a2ui-*`（`contract` / `renderer-core` / `action-l2` / `theme-packs` / `expressive-tokens` / `verify`，均 `passes=false`）+ 1 项 `feat-a2ui-l3-continuous`（`status: deferred`）。状态由 Proposed 转为 **Accepted**。
+
+**Sprint 未切换**：当前 Sprint 仍为「伙伴三方对话与三列工作台」且含未完成 P0 项；按「同一时刻只允许一个 Sprint，新建前先归档当前 Sprint」约束，本能力暂不占用 Sprint，待用户选择「立即归档当前 Sprint」或「伙伴收口后排行」。
+
+其余决策点（1 生成方式、2 L2 默认、3 文字摘要、4 组件范围、6 高风险操作、7 总开关默认值）暂按设计文档推荐值执行，I1 开工前可低成本调整。
 
 详见 [设计文档](../../../docs/design/2026-09-30-agent-generated-ui-a2ui-m3.md)。
