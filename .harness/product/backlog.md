@@ -32,7 +32,7 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
-- [2026-09-29] [用户·DESIGN] **智能体帮我审批模式**：普通对话与伙伴 A/B 自驱循环可选人工审批/独立 ApprovalReviewer；复用工具审批入口，保持可信授权、不可变边界和审计。无人值守拒绝/超时返回真实失败供 A/B 有界重规划，无合法路径则阻塞目标，不回落到人工等待。Proposed/planned，未改运行代码/Sprint/features；详见 `docs/design/2026-09-29-agent-approval-reviewer.md`。
+- [2026-09-29] [用户·DESIGN → 2026-09-30 PLAN] **智能体帮我审批模式**：普通对话与伙伴 A/B 自驱循环可选人工审批/独立 ApprovalReviewer；复用工具审批入口，保持可信授权、不可变边界和审计。无人值守拒绝/超时返回真实失败供 A/B 有界重规划，无合法路径则阻塞目标，不回落到人工等待。已有六切片实施草案，任意脚本自动批准须等受限 worker/Host 边界通过；planned/待排期，未改运行代码/Sprint/features。见 `docs/design/2026-09-30-agent-approval-reviewer-plan.md`。
 
 - [2026-09-29] [VERIFY·Windows 后续批次] 设备可见性 API 当前只控制 main 窗口，尚未证明伙伴窗口避让/恢复前可见状态/多 DPI；W08 已修 DirectShow 名称、错误/超时与截图取消恢复，契约回归通过但真实设备验收保持 false。后续独立适配，不以本轮 mock 或 CI 配置代替实机证据。
 
@@ -168,6 +168,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 - [2026-09-07] [用户确认] 智能体自操作采用交错迭代：Goal Agenda 后插入类型化动作协议与 L0 应用内控制；主动消息 Outbox、设置变更提案在 Scheduler 与 Outcome 具备后再进入当前开发队列。详见 `docs/design/2026-09-07-agent-self-operation-control-plane-design.md`。
 
 ## 已知约束与坑
+
+- [2026-09-30] Host 会话索引可作为模型请求参数之外的模式来源，但当前同 OS 用户权限的任意脚本仍可能改写其存储或访问 Host API；自动审批不等于隔离。任意代码执行类工具须在受限 worker/Host 边界实机验收后开放自动批准，预览版须标示范围。— `docs/design/2026-09-30-agent-approval-reviewer-plan.md`。
 
 - [2026-09-29] 受管 shell 的 `start /B` 等后台命令仍属于该调用的 Job/进程组，可能持有输出管道；外层退出 0 不代表编译完成，调用结束会清理后代。长构建应直接执行并设置 `timeout_seconds`（默认 120、最高 600），超时必须传播失败并保留日志。— 截图同类原生复现与 31 秒前台回归通过，见 `docs/testing/2026-09-29-shell-timeout-fix.md`。
 

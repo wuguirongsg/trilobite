@@ -1,5 +1,7 @@
 # 工作中新增约束
 
+- [2026-09-30] “帮我审批”会话模式即使存于 Host 权威索引，若任意脚本与 Host 同 OS 用户权限执行，仍可能直接改持久状态或访问 Host API；可信会话字段不能替代进程/文件权限隔离。任意 shell/Python/安装脚本/构建测试的自动批准须等待受限 worker 与稳定 Host/broker 边界验收；短期预览只开放有真实执行约束的操作。— 见 `docs/design/2026-09-30-agent-approval-reviewer-plan.md`。
+
 - [2026-09-29] 用户明确共享 Hook 不可随 Windows 适配改写：`.harness/hooks/`、`.codex/hooks.json` 与 `.claude/settings.json` 保持原样，W13 本轮撤回并延期。其他系统拉取必须保持兼容；后续平台入口方案须另行论证并验证 macOS。
 
 - [2026-09-29] Windows 开发自我改进不得用全局 `taskkill /F /IM cargo.exe /T` 清构建锁：cargo run 的后代包含当前宿主，该命令会杀死自身智能体。已补共享 shell 显式误操作拦截与自身源码 Cargo 输出隔离，原生 178 项通过；私有 Job 仍只管回收，任意脚本/可进化代码的 OS 权限边界待实现，需重启 sidecar 生效。— 见 `docs/testing/2026-09-29-self-host-process-protection.md` 与原退出诊断。
