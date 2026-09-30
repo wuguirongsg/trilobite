@@ -319,15 +319,33 @@ def test_surfaces_are_conversation_scoped():
 
 # ── 工具与开关 ──────────────────────────────────────────────────────────────
 
-def test_tool_hidden_when_disabled_and_visible_when_forced():
-    assert build_a2ui_tools(CONV) == []
+def test_tool_hidden_when_disabled_and_visible_when_forced(monkeypatch):
+    """开关关闭时不得暴露工具。
+
+    必须显式控制开关，不能依赖"默认值"：测试进程会继承启动 sidecar 时的环境变量，
+    用户一旦开启 `TLB_A2UI_ENABLED=1`，只靠默认值的断言就会假失败（2026-09-30 实机踩到）。
+    """
+    monkeypatch.delenv("TLB_A2UI_ENABLED", raising=False)
+    set_a2ui_enabled_for_test(False)
+    try:
+        assert build_a2ui_tools(CONV) == []
+    finally:
+        set_a2ui_enabled_for_test(None)
 
     set_a2ui_enabled_for_test(True)
-    tools = build_a2ui_tools(CONV)
-    assert [tool.name for tool in tools] == ["render_ui"]
-    set_a2ui_enabled_for_test(None)
+    try:
+        assert [tool.name for tool in build_a2ui_tools(CONV)] == ["render_ui"]
+    finally:
+        set_a2ui_enabled_for_test(None)
 
     assert [tool.name for tool in build_a2ui_tools(CONV, force=True)] == ["render_ui"]
+
+
+def test_env_flag_enables_tool(monkeypatch):
+    """环境变量是真开关：设置后无需 override 即可暴露工具。"""
+    monkeypatch.setenv("TLB_A2UI_ENABLED", "1")
+    set_a2ui_enabled_for_test(None)
+    assert [tool.name for tool in build_a2ui_tools(CONV)] == ["render_ui"]
 
 
 def test_tool_description_carries_catalog_and_theme_packs():
@@ -399,3 +417,20 @@ def test_wired_into_agent_tool_surface():
     source = (repo_root / "sidecar" / "tlb_agent" / "agents" / "research_agent.py").read_text(encoding="utf-8")
     assert "build_a2ui_tools(conversation_id)" in source
     assert 'if "render_ui" in names' in source
+
+
+
+def test_render_ui_guidance_is_default_action():
+    """触发规则必须写成「默认动作」，不能退回可选建议。
+
+    回归来源（2026-09-30 实机案例）：用户在真实对话里问「今天有什么新鲜事」，
+    模型在思考里明确权衡后选择了纯文本（原话：「我认为纯文本 markdown 列表足够了。就文本吧。」），
+    render_ui 一次都没被调用——工具已暴露、开关已开、渲染器已就位，问题出在触发规则太弱。
+    """
+    from tlb_agent.agents.research_agent import _build_capability_guidance
+    from tlb_agent.a2ui.tools import A2UI_CATALOG_TOOLS
+
+    guidance = _build_capability_guidance(list(A2UI_CATALOG_TOOLS))
+    assert "render_ui" in guidance
+    assert "默认动作" in guidance, "生成界面必须写成默认动作，否则模型会退回纯文本"
+    assert "不要把界面里的条目再复述一遍" in guidance, "必须明确分工，消解「会重复」的顾虑"

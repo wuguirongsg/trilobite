@@ -14,6 +14,7 @@
 ---
 
 <!-- 新条目追加到这里（上方） -->
+[2026-09-30 23:14] FIX 修复「模型不用界面」：实机证据（会话 0dfd54aa，run 22d5c8bb）显示工具已暴露、开关已开、渲染器已就位，问题在触发规则被写成可选建议、且「必须同时给文字摘要」被模型读成「会重复」——该轮 toolCalls 只有 get_current_time + consult_world×4，render_ui 零调用（模型思考原话：「我认为纯文本 markdown 列表足够了。就文本吧。」）。已把 guidance 改为「默认动作」+「条目进界面、结论进正文」分工，技能升 v1.1.0（补资讯/清单触发词与「新鲜事」正例），并加回归守卫钉住该案例；顺带修掉一条测试继承 `TLB_A2UI_ENABLED`（用户已开开关）造成的假失败。证据：契约 27 passed、sidecar 全量 1305 passed（2 项 HEAD 既有失败）。**行为验证待重启 sidecar 后重问**，不以单测代替 → sidecar/tlb_agent/agents/research_agent.py
 [2026-09-30 22:45] DONE feat-a2ui-renderer-core（I2）实现并验证：新增 ui/src/components/a2ui 前端渲染器（payload 解析、扁平邻接表→渲染树含环/悬空引用/超深兜底、11 个组件目录、永不白屏的降级汇总）与对话块接线（ui_surface 块、streamBlocks 的 render_ui 解析与按 surfaceId 原地更新、chatRunClient tool_end 分支、MessageBubble 渲染），L1 本地交互（Tabs 切换/输入框改值）有 jsdom 测试与"渲染层不引用 run/侧车通道"架构守卫；证据：前端 44 文件 300 项测试通过、tsc 退出码 0、生产构建成功（输出临时目录未覆盖 ui/dist）。未验证：chatRunClient 的 SSE 分支无单测（需 mock 事件流）、真实窗口呈现待 I7 → ui/src/components/a2ui/
 
 [2026-09-30 22:35] DONE feat-a2ui-contract（I1）实现并离线验证：新增 sidecar/tlb_agent/a2ui 契约层（catalog 白名单 + envelope/catalog 双闸门 + 原子应用 + session surface store + render_ui 工具 + 环境变量开关）、`agent-generated-ui` 技能与"生成界面"提示词接入、工具只读目录加入 render_ui；31 项契约测试全绿、sidecar 全量回归 1303 passed（2 项失败经 stash 确认是 HEAD 既有）、UI tsc 通过；偏差（不新增 SSE 事件、复用 tool_end 承载）已同步进设计文档与开发日志。未验证：提示词级自纠行为、surface 真实渲染（待 I2） → sidecar/tlb_agent/a2ui/
