@@ -1,34 +1,63 @@
 import { describe, expect, it } from "vitest";
-
-import { CARD_VARIANT, DEFAULT_CARD_VARIANT, OVERLINE, SHAPE, TEXT } from "./tokens";
+import {
+  CARD_VARIANT,
+  DEFAULT_CARD_VARIANT,
+  ELEVATION,
+  OVERLINE,
+  SHAPE,
+  TEXT,
+  textRoleClass,
+} from "./tokens";
 
 const ROLES = ["display", "headline", "title", "body", "label"] as const;
 const SCALES = ["s", "m", "l"] as const;
 
 describe("A2UI 设计令牌", () => {
-  it("每个排版角色都有 s/m/l 三档", () => {
+  it("每个排版角色都有 s/m/l 三档，且没有两个角色塌成同一观感", () => {
+    const seen = new Set<string>();
     for (const role of ROLES) {
       for (const scale of SCALES) {
-        expect(TEXT[role][scale], `${role}.${scale} 缺失`).toBeTruthy();
+        const value = TEXT[role][scale];
+        expect(value, `${role}.${scale} 缺失`).toBeTruthy();
+        expect(seen.has(value), `${role}.${scale} 与既有令牌重复：${value}`).toBe(false);
+        seen.add(value);
       }
     }
   });
 
-  it("标题必须与正文拉开区别（实机踩到：卡片标题比正文还小，整块看起来是平的）", () => {
+  it("标题不得等于正文（实机踩过：卡片标题比正文还小，整块看起来是平的）", () => {
     expect(TEXT.title.m).not.toBe(TEXT.body.m);
     expect(TEXT.title.m).toContain("font-medium");
   });
 
-  it("形状与上标沿用既有设计语言", () => {
+  it("形状与高度是闭集，避免组件各写各的圆角", () => {
     expect(Object.keys(SHAPE).sort()).toEqual(["full", "l", "m", "none", "s", "xl", "xs"]);
+    expect(ELEVATION).toHaveLength(4);
+  });
+
+  it("上标样式与应用既有设计语言一致", () => {
     expect(OVERLINE).toContain("uppercase");
     expect(OVERLINE).toContain("tracking-widest");
   });
+});
 
-  it("卡片默认变体是 outlined（成排卡片用 filled 会变成一列灰砖）", () => {
+describe("契约与渲染器的一致性", () => {
+  it("Text.variant 的四个取值必须渲染成四种不同排版", () => {
+    const classes = ["body", "title", "headline", "label"].map((value) => textRoleClass(value));
+    expect(new Set(classes).size).toBe(4);
+    expect(textRoleClass("headline")).toBe(TEXT.headline.m);
+    expect(textRoleClass("title")).toBe(TEXT.title.m);
+    expect(textRoleClass("label")).toBe(TEXT.label.m);
+  });
+
+  it("未知 variant 回落到 body，而不是退化成无样式文本", () => {
+    expect(textRoleClass("caption")).toBe(TEXT.body.m);
+    expect(textRoleClass(undefined)).toBe(TEXT.body.m);
+  });
+
+  it("描边卡必须用 outline 角色：白色面板上 outline-variant 太浅，卡片边界会消失", () => {
     expect(DEFAULT_CARD_VARIANT).toBe("outlined");
-    expect(Object.keys(CARD_VARIANT).sort()).toEqual(["elevated", "filled", "outlined"]);
-    // 默认档不能是纯填充：那正是实机里"不好看"的直接原因
-    expect(CARD_VARIANT[DEFAULT_CARD_VARIANT]).toContain("border-outline-variant");
+    expect(CARD_VARIANT.outlined).toContain("border-outline");
+    expect(CARD_VARIANT.outlined.includes("border-outline-variant")).toBe(false);
   });
 });

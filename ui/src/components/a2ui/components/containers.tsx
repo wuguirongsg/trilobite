@@ -57,10 +57,12 @@ const DENSITY: Record<string, string> = {
 export function A2uiList({ props, childNodes }: A2uiNodeProps): ReactNode {
   const density = DENSITY[typeof props.density === "string" ? props.density : ""] ?? DENSITY.standard!;
   return (
-    <ul className="flex flex-col divide-y divide-outline-variant/50">
+    // preflight 关闭：ul 的浏览器默认圆点与 40px 缩进必须显式重置，段落的默认外边距也要压掉，
+    // 否则条目会渲染成「markdown 项目符号」，density 也完全不起作用
+    <ul className="m-0 flex list-none flex-col divide-y divide-outline-variant/50 p-0">
       {childNodes.map((node, index) => (
         // 子节点是纯展示结构，索引即身份（A2UI 侧用组件 id 定位，这里只做渲染分隔）
-        <li key={index} className={`${density} first:pt-0 last:pb-0`}>
+        <li key={index} className={`${density} first:pt-0 last:pb-0 [&_p]:my-0`}>
           {node}
         </li>
       ))}
@@ -74,7 +76,8 @@ export function A2uiCard({ props, childNodes }: A2uiNodeProps): ReactNode {
   const title = typeof props.title === "string" ? props.title : "";
   return (
     <section className={`flex flex-col gap-2 ${SHAPE.m} p-3.5 ${variant}`}>
-      {title ? <h4 className={`${TEXT.title.m} text-on-surface`}>{title}</h4> : null}
+      {/* preflight 关闭：h4 的浏览器默认外边距会把分组间距撑得很大，必须显式 m-0 */}
+      {title ? <h4 className={`m-0 ${TEXT.title.m} text-on-surface`}>{title}</h4> : null}
       {childNodes}
     </section>
   );

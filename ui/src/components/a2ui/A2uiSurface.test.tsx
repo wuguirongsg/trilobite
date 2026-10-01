@@ -7,6 +7,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { useI18n } from "../../i18n";
 import { A2uiSurfaceCard } from "./A2uiSurface";
 import { A2UI_COMPONENTS, A2UI_COMPONENT_NAMES } from "./catalog";
+import { textRoleClass } from "./tokens";
 import type { A2uiComponentDef, A2uiSurfaceSnapshot } from "./types";
 
 // 必须早于模块导入：ChatMermaid 在导入期就读主题 store，进而调用 window.matchMedia
@@ -197,5 +198,29 @@ describe("前端组件目录", () => {
     for (const name of A2UI_COMPONENT_NAMES) {
       expect(typeof A2UI_COMPONENTS[name]).toBe("function");
     }
+  });
+});
+
+
+
+describe("契约与渲染器一致性（实机回归）", () => {
+  it("Text.variant 真的改变排版，List 不再渲染浏览器默认圆点与缩进", () => {
+    const html = renderToStaticMarkup(
+      <A2uiSurfaceCard
+        snapshot={snapshot([
+          { id: "root", component: "Column", props: { children: ["h", "l"] } },
+          { id: "h", component: "Text", props: { text: "今日要闻", variant: "headline" } },
+          { id: "l", component: "List", props: { children: ["i1", "i2"], density: "compact" } },
+          { id: "i1", component: "Text", props: { text: "第一条" } },
+          { id: "i2", component: "Text", props: { text: "第二条", variant: "label" } },
+        ])}
+      />,
+    );
+    // 模型写了 headline / label，就必须真的渲染成对应排版，不能都按 body 输出
+    expect(html).toContain(textRoleClass("headline"));
+    expect(html).toContain(textRoleClass("label"));
+    // preflight 关闭时 ul 会带浏览器默认圆点与 40px 缩进，必须被重置
+    expect(html).toContain("list-none");
+    expect(html).toContain("p-0");
   });
 });

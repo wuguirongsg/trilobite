@@ -54,7 +54,7 @@ import {
 } from "lucide-react";
 import { MarkdownContent } from "../../agent/MarkdownContent";
 import { resolveBinding, safeLabel } from "../surfaceModel";
-import { SHAPE, STATE_LAYER, TEXT } from "../tokens";
+import { SHAPE, STATE_LAYER, TEXT, textRoleClass } from "../tokens";
 import type { A2uiNodeProps } from "../catalog";
 
 /** 与 sidecar `tlb_agent/a2ui/catalog.py` 的 ICON_NAMES 一一对应（改动必须同时改两处）。
@@ -129,7 +129,7 @@ export function A2uiText({ props, ctx }: A2uiNodeProps): ReactNode {
   const text = resolveBinding(props.text, ctx.dataModel) || asText(props.text);
   if (!text) return null;
   return (
-    <div className={`${TEXT.body.m} text-on-surface`}>
+    <div className={`${textRoleClass(props.variant)} text-on-surface`}>
       <MarkdownContent content={text} />
     </div>
   );
