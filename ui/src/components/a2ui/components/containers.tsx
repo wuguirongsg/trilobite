@@ -75,9 +75,9 @@ export function A2uiCard({ props, childNodes }: A2uiNodeProps): ReactNode {
     CARD_VARIANT[typeof props.variant === "string" ? props.variant : ""] ?? CARD_VARIANT[DEFAULT_CARD_VARIANT]!;
   const title = typeof props.title === "string" ? props.title : "";
   return (
-    <section className={`flex flex-col gap-2 ${SHAPE.m} p-3.5 ${variant}`}>
+    <section className={`a2ui-card flex flex-col gap-2 ${SHAPE.m} p-3.5 ${variant}`} data-a2ui-card-variant={typeof props.variant === "string" ? props.variant : DEFAULT_CARD_VARIANT}>
       {/* preflight 关闭：h4 的浏览器默认外边距会把分组间距撑得很大，必须显式 m-0 */}
-      {title ? <h4 className={`m-0 ${TEXT.title.m} text-on-surface`}>{title}</h4> : null}
+      {title ? <h4 className={`a2ui-card-title m-0 ${TEXT.title.m} text-on-surface`}>{title}</h4> : null}
       {childNodes}
     </section>
   );

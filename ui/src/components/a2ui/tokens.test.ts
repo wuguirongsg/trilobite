@@ -7,6 +7,7 @@ import {
   SHAPE,
   TEXT,
   textRoleClass,
+  toneName,
   toneSurface,
   toneText,
 } from "./tokens";
@@ -73,6 +74,8 @@ describe("语义 tone", () => {
     }
     expect(toneSurface("critical")).toBe(toneSurface("neutral"));
     expect(toneText(undefined)).toBe(toneText("neutral"));
+    expect(toneName("critical")).toBe("neutral");
+    expect(toneName("primary")).toBe("primary");
   });
 
   it("底色用色角色（能被主题包整体替换），不写死色号", () => {

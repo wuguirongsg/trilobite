@@ -11,15 +11,17 @@
 import type { ReactNode } from "react";
 import type { A2uiNodeProps } from "../catalog";
 import { safeLabel } from "../surfaceModel";
-import { SHAPE, TEXT, toneSurface, toneText } from "../tokens";
+import { SHAPE, TEXT, toneName, toneSurface, toneText } from "../tokens";
 import { A2uiGlyph } from "./primitives";
 
 export function A2uiChip({ props }: A2uiNodeProps): ReactNode {
   const label = safeLabel(props.label, 40);
   if (!label) return null;
+  const tone = toneName(props.tone);
   return (
     <span
-      className={`inline-flex shrink-0 items-center gap-1 ${SHAPE.full} px-2 py-0.5 ${TEXT.label.m} ${toneSurface(props.tone)}`}
+      className={`a2ui-chip inline-flex shrink-0 items-center gap-1 ${SHAPE.full} px-2 py-0.5 ${TEXT.label.m} ${toneSurface(tone)}`}
+      data-a2ui-tone={tone}
     >
       {/* 颜色跟随 tone：className 传空，让图标继承胶囊的文字色 */}
       <A2uiGlyph name={props.icon} size="s" className="" />
@@ -33,11 +35,12 @@ export function A2uiStat({ props }: A2uiNodeProps): ReactNode {
   const label = safeLabel(props.label, 40);
   const hint = safeLabel(props.hint, 80);
   if (!value && !label) return null;
+  const tone = toneName(props.tone);
   return (
-    <div className="flex min-w-0 flex-col">
-      <span className={`${TEXT.headline.s} ${toneText(props.tone)}`}>{value}</span>
+    <div className="a2ui-stat flex min-w-0 flex-col" data-a2ui-tone={tone}>
+      <span className={`${TEXT.headline.s} ${toneText(tone)}`}>{value}</span>
       <span className={`${TEXT.label.m} text-on-surface-variant`}>{label}</span>
-      {hint ? <span className={`${TEXT.label.s} text-on-surface-variant/70`}>{hint}</span> : null}
+      {hint ? <span className={`${TEXT.label.s} text-on-surface-variant`}>{hint}</span> : null}
     </div>
   );
 }
@@ -47,12 +50,12 @@ export function A2uiSection({ props, childNodes }: A2uiNodeProps): ReactNode {
   const subtitle = safeLabel(props.subtitle, 200);
   const editorial = props.variant === "editorial";
   return (
-    <section className={`flex flex-col gap-2 ${editorial ? "a2ui-editorial-section border-t-2 border-outline pt-3" : ""}`}>
+    <section className={`a2ui-section flex flex-col gap-2 ${editorial ? "a2ui-editorial-section border-t-2 border-outline pt-3" : ""}`}>
       {title || subtitle ? (
         <header className={`flex ${editorial ? "items-baseline justify-between gap-3" : "flex-col gap-0.5"}`}>
           {/* preflight 关闭：h3/p 的浏览器默认外边距必须显式清掉，否则分组间距会失控 */}
-          {title ? <h3 className={`m-0 ${TEXT.title.l} text-on-surface`}>{title}</h3> : null}
-          {subtitle ? <p className={`m-0 ${TEXT.label.m} text-on-surface-variant`}>{subtitle}</p> : null}
+          {title ? <h3 className={`a2ui-section-title m-0 ${TEXT.title.l} text-on-surface`}>{title}</h3> : null}
+          {subtitle ? <p className={`a2ui-section-subtitle m-0 ${TEXT.label.m} text-on-surface-variant`}>{subtitle}</p> : null}
         </header>
       ) : null}
       <div className="flex flex-col gap-2">{childNodes}</div>

@@ -133,6 +133,10 @@ export const DEFAULT_CARD_VARIANT = "outlined";
  */
 export const TONE_NAMES = ["neutral", "primary", "secondary", "tertiary", "error"] as const;
 
+export function toneName(value: unknown): (typeof TONE_NAMES)[number] {
+  return TONE_NAMES.find((tone) => tone === value) ?? "neutral";
+}
+
 const TONE_SURFACE: Record<string, string> = {
   neutral: "bg-surface-container text-on-surface-variant",
   primary: "bg-primary/10 text-primary",

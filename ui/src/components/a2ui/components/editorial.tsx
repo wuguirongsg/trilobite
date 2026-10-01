@@ -41,14 +41,14 @@ export function A2uiNewsItem({ props }: A2uiNodeProps): ReactNode {
   return (
     <article className={`${lead ? `a2ui-news-lead ${SHAPE.l} bg-surface-container p-4` : "a2ui-news-row py-2"} ${hasImage ? "a2ui-news-has-image" : ""} min-w-0`}>
       <div className="flex min-w-0 flex-col gap-1.5">
-        {category ? <span className={`${TEXT.label.m} text-on-surface-variant`}>{category}</span> : null}
+        {category ? <span className={`a2ui-news-category ${TEXT.label.m} text-on-surface-variant`}>{category}</span> : null}
         {lead ? (
-          <h3 className={`m-0 ${TEXT.headline.m} text-on-surface`}>{headline}</h3>
+          <h3 className={`a2ui-news-headline m-0 ${TEXT.headline.m} text-on-surface`}>{headline}</h3>
         ) : (
-          <h4 className={`m-0 ${TEXT.title.m} text-on-surface`}>{headline}</h4>
+          <h4 className={`a2ui-news-headline m-0 ${TEXT.title.m} text-on-surface`}>{headline}</h4>
         )}
-        <p className={`m-0 ${TEXT.body.m} text-on-surface-variant`}>{summary}</p>
-        <div className={`mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 ${TEXT.label.m} text-on-surface-variant`}>
+        <p className={`a2ui-news-summary m-0 ${TEXT.body.m} text-on-surface-variant`}>{summary}</p>
+        <div className={`a2ui-news-meta mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 ${TEXT.label.m} text-on-surface-variant`}>
           <span>{source}</span>
           <span aria-hidden>·</span>
           <span>{time}</span>
@@ -57,7 +57,7 @@ export function A2uiNewsItem({ props }: A2uiNodeProps): ReactNode {
             href={url}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 text-primary underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+            className="a2ui-news-link inline-flex items-center gap-1 text-primary underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
             aria-label={`阅读原文：${headline}（${source}）`}
           >
             阅读原文 <ExternalLink className="h-3 w-3" aria-hidden />

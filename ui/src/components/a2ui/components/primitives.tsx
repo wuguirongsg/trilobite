@@ -129,7 +129,7 @@ export function A2uiText({ props, ctx }: A2uiNodeProps): ReactNode {
   const text = resolveBinding(props.text, ctx.dataModel) || asText(props.text);
   if (!text) return null;
   return (
-    <div className={`${textRoleClass(props.variant)} text-on-surface`}>
+    <div className={`a2ui-text ${textRoleClass(props.variant)} text-on-surface`} data-a2ui-text-role={typeof props.variant === "string" ? props.variant : "body"}>
       <MarkdownContent content={text} inheritTypography />
     </div>
   );
@@ -220,7 +220,7 @@ export function A2uiButton({ props }: A2uiNodeProps): ReactNode {
       type="button"
       disabled
       title={title}
-      className={`inline-flex items-center gap-1.5 ${SHAPE.full} px-4 py-2 transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${TEXT.label.l} ${variant}`}
+      className={`a2ui-button inline-flex items-center gap-1.5 ${SHAPE.full} px-4 py-2 transition-colors disabled:cursor-not-allowed disabled:bg-surface-container disabled:text-on-surface-variant disabled:border-outline-variant ${TEXT.label.l} ${variant}`}
     >
       {Glyph ? <Glyph className="h-3.5 w-3.5" aria-hidden /> : null}
       {label}
@@ -249,7 +249,7 @@ export function A2uiTextField({ id, props, ctx }: A2uiNodeProps): ReactNode {
         value={value}
         placeholder={placeholder}
         onChange={(event) => setValue(event.target.value)}
-        className={`w-full ${SHAPE.m} border border-outline bg-surface-container-lowest px-3 py-2 text-sm text-on-surface outline-none transition-colors placeholder:text-on-surface-variant/50 focus:border-primary focus:ring-1 focus:ring-primary/30`}
+        className={`a2ui-field w-full ${SHAPE.m} border border-outline bg-surface-container-lowest px-3 py-2 text-sm text-on-surface outline-none transition-colors placeholder:text-on-surface-variant focus:border-primary focus:ring-1 focus:ring-primary/30`}
       />
     </label>
   );

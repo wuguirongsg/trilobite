@@ -1,0 +1,249 @@
+/* A2UI visual recipes. Palette variables come from packs.generated.css; these
+ * roles define how one surface spends its colors, typography, shape and space. */
+.a2ui-surface {
+  --a2ui-font-body: 'Inter', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  --a2ui-font-heading: var(--a2ui-font-body);
+  --a2ui-font-meta: var(--a2ui-font-body);
+  --a2ui-canvas: var(--ink-surface-container-lowest);
+  --a2ui-feature: var(--ink-surface-container);
+  --a2ui-card-background: var(--ink-surface-container-low);
+  --a2ui-title-color: var(--ink-on-surface);
+  --a2ui-body-color: var(--ink-on-surface);
+  --a2ui-meta-color: var(--ink-on-surface-variant);
+  --a2ui-link-color: var(--ink-primary);
+  --a2ui-feature-title: var(--ink-on-surface);
+  --a2ui-feature-body: var(--ink-on-surface);
+  --a2ui-feature-meta: var(--ink-on-surface-variant);
+  --a2ui-feature-link: var(--ink-primary);
+  --a2ui-accent: var(--ink-primary);
+  --a2ui-radius-surface: 16px;
+  --a2ui-radius-feature: 16px;
+  --a2ui-radius-card: 12px;
+  --a2ui-section-space: 22px;
+  --a2ui-title-size: 25px;
+  --a2ui-title-weight: 650;
+  --a2ui-headline-size: 21px;
+  --a2ui-headline-weight: 650;
+  --a2ui-body-size: 14px;
+  font-family: var(--a2ui-font-body);
+  color: var(--a2ui-body-color);
+  background: var(--a2ui-canvas);
+  border-radius: var(--a2ui-radius-surface);
+  border-color: var(--ink-outline-variant);
+  padding: 18px;
+}
+
+.a2ui-surface[data-a2ui-style="editorial"] {
+  --a2ui-font-heading: 'Newsreader', 'Noto Serif SC', 'Songti SC', 'STSong', Georgia, serif;
+  --a2ui-font-meta: 'Inter', 'Noto Sans SC', 'PingFang SC', system-ui, sans-serif;
+  --a2ui-canvas: var(--ink-surface);
+  --a2ui-feature: var(--ink-surface-container-low);
+  --a2ui-card-background: var(--ink-surface-container-lowest);
+  --a2ui-radius-surface: 8px;
+  --a2ui-radius-feature: 6px;
+  --a2ui-radius-card: 6px;
+  --a2ui-section-space: 28px;
+  --a2ui-title-size: 28px;
+  --a2ui-title-weight: 600;
+  --a2ui-headline-size: 23px;
+  --a2ui-headline-weight: 600;
+}
+
+.a2ui-surface[data-a2ui-style="technical"] {
+  --a2ui-font-heading: 'JetBrains Mono', 'SFMono-Regular', 'Noto Sans Mono CJK SC', ui-monospace, monospace;
+  --a2ui-font-meta: 'JetBrains Mono', 'SFMono-Regular', 'Noto Sans Mono CJK SC', ui-monospace, monospace;
+  --a2ui-canvas: var(--ink-surface-container-lowest);
+  --a2ui-feature: var(--ink-surface-container-low);
+  --a2ui-card-background: var(--ink-surface-container);
+  --a2ui-radius-surface: 6px;
+  --a2ui-radius-feature: 4px;
+  --a2ui-radius-card: 4px;
+  --a2ui-section-space: 18px;
+  --a2ui-title-size: 23px;
+  --a2ui-title-weight: 700;
+  --a2ui-headline-size: 19px;
+  --a2ui-headline-weight: 700;
+}
+
+.a2ui-surface[data-a2ui-style="playful"] {
+  --a2ui-canvas: var(--ink-surface-container-low);
+  --a2ui-feature: var(--ink-primary-container);
+  --a2ui-card-background: var(--ink-surface-container-lowest);
+  --a2ui-feature-title: var(--ink-on-primary-container);
+  --a2ui-feature-body: var(--ink-on-primary-container);
+  --a2ui-feature-meta: var(--ink-on-primary-container);
+  --a2ui-feature-link: var(--ink-on-primary-container);
+  --a2ui-radius-surface: 24px;
+  --a2ui-radius-feature: 22px;
+  --a2ui-radius-card: 18px;
+  --a2ui-section-space: 26px;
+  --a2ui-title-size: 27px;
+  --a2ui-title-weight: 750;
+  --a2ui-headline-size: 22px;
+  --a2ui-headline-weight: 700;
+}
+
+/* App palettes predate the generated-pack contrast gate. Mix their accent with
+ * readable surface text so links stay recognizable across all four app themes. */
+.a2ui-surface[data-a2ui-theme="app"] {
+  --a2ui-link-color: color-mix(in srgb, var(--ink-primary) 55%, var(--ink-on-surface));
+  --a2ui-feature-link: var(--a2ui-link-color);
+}
+
+.a2ui-surface .a2ui-surface-header {
+  border-bottom: 1px solid var(--ink-outline-variant);
+  padding-bottom: 12px;
+}
+
+.a2ui-surface[data-a2ui-style="editorial"] .a2ui-surface-header {
+  border-bottom: 2px solid var(--a2ui-accent);
+  padding-bottom: 14px;
+}
+
+.a2ui-surface[data-a2ui-style="technical"] .a2ui-surface-header {
+  border-bottom: 1px solid var(--ink-outline);
+}
+
+.a2ui-surface[data-a2ui-style="playful"] .a2ui-surface-header {
+  border-bottom: 0;
+  padding: 0 2px 10px;
+}
+
+.a2ui-surface .a2ui-surface-title {
+  color: var(--a2ui-title-color);
+  font-family: var(--a2ui-font-heading);
+  font-size: var(--a2ui-title-size);
+  font-weight: var(--a2ui-title-weight);
+  line-height: 1.22;
+  letter-spacing: -0.018em;
+}
+
+.a2ui-surface .a2ui-surface-body {
+  gap: var(--a2ui-section-space);
+  font-size: var(--a2ui-body-size);
+  line-height: 1.65;
+}
+
+.a2ui-surface .a2ui-section { gap: 12px; }
+.a2ui-surface .a2ui-section-title,
+.a2ui-surface .a2ui-card-title,
+.a2ui-surface .a2ui-news-headline {
+  color: var(--a2ui-title-color);
+  font-family: var(--a2ui-font-heading);
+  font-weight: var(--a2ui-headline-weight);
+  line-height: 1.35;
+}
+
+.a2ui-surface .a2ui-section-title { font-size: 18px; }
+.a2ui-surface .a2ui-card-title { font-size: 16px; }
+.a2ui-surface .a2ui-news-lead .a2ui-news-headline { font-size: var(--a2ui-headline-size); }
+.a2ui-surface .a2ui-news-row .a2ui-news-headline { font-size: 16px; }
+.a2ui-surface .a2ui-news-summary,
+.a2ui-surface .a2ui-text[data-a2ui-text-role="body"] {
+  color: var(--a2ui-body-color);
+  font-family: var(--a2ui-font-body);
+  font-size: var(--a2ui-body-size);
+  line-height: 1.65;
+}
+
+.a2ui-surface .a2ui-news-meta,
+.a2ui-surface .a2ui-news-category,
+.a2ui-surface .a2ui-section-subtitle {
+  color: var(--a2ui-meta-color);
+  font-family: var(--a2ui-font-meta);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.a2ui-surface .a2ui-text[data-a2ui-text-role="headline"],
+.a2ui-surface .a2ui-text[data-a2ui-text-role="title"] {
+  color: var(--a2ui-title-color);
+  font-family: var(--a2ui-font-heading);
+  font-weight: var(--a2ui-headline-weight);
+  line-height: 1.35;
+}
+.a2ui-surface .a2ui-text[data-a2ui-text-role="headline"] { font-size: var(--a2ui-headline-size); }
+.a2ui-surface .a2ui-text[data-a2ui-text-role="title"] { font-size: 17px; }
+.a2ui-surface .a2ui-text[data-a2ui-text-role="label"] {
+  color: var(--a2ui-meta-color);
+  font-family: var(--a2ui-font-meta);
+  font-size: 12px;
+}
+
+.a2ui-surface .a2ui-news-link {
+  color: var(--a2ui-link-color);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.a2ui-surface .a2ui-news-lead {
+  color: var(--a2ui-feature-body);
+  background: var(--a2ui-feature);
+  border-radius: var(--a2ui-radius-feature);
+  border-inline-start: 3px solid var(--a2ui-accent);
+  padding: 18px;
+}
+
+.a2ui-surface[data-a2ui-style="playful"] .a2ui-news-lead { border-inline-start: 0; }
+.a2ui-surface .a2ui-news-lead .a2ui-news-headline { color: var(--a2ui-feature-title); }
+.a2ui-surface .a2ui-news-lead .a2ui-news-summary { color: var(--a2ui-feature-body); }
+.a2ui-surface .a2ui-news-lead .a2ui-news-meta,
+.a2ui-surface .a2ui-news-lead .a2ui-news-category { color: var(--a2ui-feature-meta); }
+.a2ui-surface .a2ui-news-lead .a2ui-news-link { color: var(--a2ui-feature-link); }
+.a2ui-surface .a2ui-news-lead .a2ui-news-image { border-radius: calc(var(--a2ui-radius-feature) - 4px); }
+
+.a2ui-surface .a2ui-editorial-section {
+  border-color: var(--ink-outline-variant);
+  padding-top: 16px;
+}
+.a2ui-surface[data-a2ui-style="editorial"] .a2ui-editorial-section {
+  border-top-width: 1px;
+  border-color: var(--ink-outline);
+}
+.a2ui-surface .a2ui-card { border-radius: var(--a2ui-radius-card); }
+.a2ui-surface .a2ui-card[data-a2ui-card-variant="outlined"] { background: var(--a2ui-card-background); }
+.a2ui-surface .a2ui-chip {
+  font-family: var(--a2ui-font-meta);
+  background: var(--ink-surface-container);
+  color: var(--ink-on-surface-variant);
+}
+.a2ui-surface .a2ui-chip[data-a2ui-tone="primary"] {
+  background: var(--ink-primary-container);
+  color: var(--ink-on-primary-container);
+}
+.a2ui-surface .a2ui-chip[data-a2ui-tone="secondary"] {
+  background: var(--ink-secondary-container);
+  color: var(--ink-on-secondary-container);
+}
+.a2ui-surface .a2ui-chip[data-a2ui-tone="tertiary"] {
+  color: color-mix(in srgb, var(--ink-tertiary) 50%, var(--ink-on-surface));
+}
+.a2ui-surface .a2ui-chip[data-a2ui-tone="error"] { color: var(--ink-error); }
+.a2ui-surface .a2ui-stat > :first-child { font-family: var(--a2ui-font-heading); }
+.a2ui-surface[data-a2ui-theme="app"] .a2ui-stat[data-a2ui-tone="primary"] > :first-child {
+  color: color-mix(in srgb, var(--ink-primary) 55%, var(--ink-on-surface));
+}
+.a2ui-surface[data-a2ui-theme="app"] .a2ui-stat[data-a2ui-tone="secondary"] > :first-child {
+  color: color-mix(in srgb, var(--ink-secondary) 55%, var(--ink-on-surface));
+}
+.a2ui-surface[data-a2ui-theme="app"] .a2ui-stat[data-a2ui-tone="tertiary"] > :first-child {
+  color: color-mix(in srgb, var(--ink-tertiary) 55%, var(--ink-on-surface));
+}
+.a2ui-surface .a2ui-table th {
+  background: var(--ink-surface-container-low);
+  color: var(--a2ui-meta-color);
+  font-family: var(--a2ui-font-meta);
+  padding-block: 8px;
+}
+.a2ui-surface .a2ui-table td { color: var(--a2ui-body-color); }
+.a2ui-surface .a2ui-field {
+  background: var(--a2ui-card-background);
+  border-radius: var(--a2ui-radius-card);
+  color: var(--a2ui-body-color);
+}
+.a2ui-surface .a2ui-button { border-radius: var(--a2ui-radius-card); }
+.a2ui-surface[data-a2ui-style="playful"] .a2ui-button { border-radius: 999px; }
+.a2ui-surface :is(a, button, input):focus-visible {
+  outline: 2px solid var(--ink-primary);
+  outline-offset: 2px;
+}

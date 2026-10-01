@@ -11,6 +11,7 @@ import {
   themeFailures,
   wcagContrast,
 } from "./packs";
+import { styleProfileForTheme } from "./recipes";
 
 /** 与 sidecar 契约 `sidecar/tlb_agent/a2ui/catalog.py` 的 THEME_PACKS 一一对应。 */
 const CONTRACT_KEYS = [
@@ -33,6 +34,13 @@ function passingVars(): Record<string, string> {
     vars[rule.fg] = "#000000";
     vars[rule.bg] = "#ffffff";
   }
+  // Accent colors are both text on shallow surfaces and filled backgrounds.
+  vars["--ink-primary"] = "#000000";
+  vars["--ink-on-primary"] = "#ffffff";
+  vars["--ink-secondary"] = "#000000";
+  vars["--ink-on-secondary"] = "#ffffff";
+  vars["--ink-tertiary"] = "#000000";
+  vars["--ink-on-tertiary"] = "#ffffff";
   return vars;
 }
 
@@ -61,6 +69,15 @@ describe("主题包：与契约一致", () => {
   it("10 个主题的 key / 种子色互不重复（复制粘贴漏改会被拦下）", () => {
     expect(new Set(THEME_PACKS.map((pack) => pack.key)).size).toBe(THEME_PACKS.length);
     expect(new Set(THEME_PACKS.map((pack) => pack.seed)).size).toBe(THEME_PACKS.length);
+  });
+
+  it("每套语义色板都映射到完整视觉配方，未知主题安全回退", () => {
+    expect(THEME_PACKS.map((pack) => styleProfileForTheme(pack.key))).toEqual([
+      "neutral", "editorial", "playful", "editorial", "neutral",
+      "technical", "technical", "playful", "neutral", "editorial",
+    ]);
+    expect(styleProfileForTheme("app")).toBe("neutral");
+    expect(styleProfileForTheme("invalid")).toBe("neutral");
   });
 
   it("色角色变量名与关联规则都唯一，不重复声明", () => {
@@ -113,8 +130,7 @@ describe("主题包：对比度是硬门槛", () => {
   it("坏色板会被抓出来——这就是「对比度不达标即构建失败」的机制本身", () => {
     const broken = { ...passingVars(), "--ink-on-surface": "#8a8a8a" };
     const failures = themeFailures([syntheticBlock("editorial", "light", broken)]);
-    expect(failures).toHaveLength(1);
-    expect(failures[0]).toContain("正文 / 表面");
-    expect(failures[0]).toContain("< 4.5:1");
+    expect(failures.some((failure) => failure.includes("正文 / 表面") && failure.includes("< 4.5:1"))).toBe(true);
+    expect(failures.some((failure) => failure.includes("正文 / 浅层容器"))).toBe(true);
   });
 });

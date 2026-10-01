@@ -12,6 +12,8 @@ import type { ReactNode } from "react";
 import { useThemeStore } from "../../stores/themeStore";
 import { A2UI_COMPONENTS } from "./catalog";
 import "./themes/packs.generated.css";
+import "./themes/recipes.css";
+import { styleProfileForTheme } from "./themes/recipes";
 import { buildSurfaceTree, safeLabel } from "./surfaceModel";
 import { SHAPE, TEXT } from "./tokens";
 import type { A2uiComponentDef, A2uiSurfaceSnapshot, A2uiTreeNode } from "./types";
@@ -73,6 +75,7 @@ export function A2uiSurfaceCard({ snapshot }: { snapshot: A2uiSurfaceSnapshot })
   };
 
   const summary = safeLabel(snapshot.summary, 200);
+  const themeId = a2uiThemeMode === "app" ? "app" : snapshot.themeId || "neutral";
   // 结构性降级（缺引用/环/超深）与「组件不认识」汇总到一处，便于模型与用户对齐哪里没画出来
   const degradations: string[] = [
     ...tree.issues.map((issue) => `${issue.kind}：${safeLabel(issue.detail, 80)}`),
@@ -81,14 +84,15 @@ export function A2uiSurfaceCard({ snapshot }: { snapshot: A2uiSurfaceSnapshot })
 
   return (
     <section
-      className={`flex w-full min-w-0 flex-col gap-2.5 ${SHAPE.l} chamfer-tr overflow-hidden border border-outline-variant/50 bg-surface-container-lowest p-3.5 shadow-sm`}
+      className={`a2ui-surface flex w-full min-w-0 flex-col gap-2.5 ${SHAPE.l} chamfer-tr overflow-hidden border border-outline-variant/50 bg-surface-container-lowest p-3.5 shadow-sm`}
       data-a2ui-surface={snapshot.surfaceId}
       data-a2ui-revision={snapshot.revision}
-      data-a2ui-theme={a2uiThemeMode === "app" ? "app" : snapshot.themeId || "neutral"}
+      data-a2ui-theme={themeId}
+      data-a2ui-style={styleProfileForTheme(themeId)}
       aria-label="生成的界面"
     >
-      <header className="flex min-w-0 flex-col gap-0.5">
-        <h2 className={`m-0 ${TEXT.headline.l} text-on-surface`}>{title || "生成的界面"}</h2>
+      <header className="a2ui-surface-header flex min-w-0 flex-col gap-0.5">
+        <h2 className={`a2ui-surface-title m-0 ${TEXT.headline.l} text-on-surface`}>{title || "生成的界面"}</h2>
         {summary && summary !== title ? <p className="sr-only">{summary}</p> : null}
       </header>
 

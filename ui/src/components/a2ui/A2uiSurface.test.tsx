@@ -75,7 +75,7 @@ describe("A2uiSurfaceCard 渲染", () => {
     expect(html).toContain('data-a2ui-surface="deploy_plan"');
     expect(html).toContain('data-a2ui-revision="3"');
     expect(html).toContain('data-a2ui-theme="neutral"');
-    expect(html).toContain('class="flex w-full min-w-0 flex-col gap-2.5');
+    expect(html).toContain('class="a2ui-surface flex w-full min-w-0 flex-col gap-2.5');
     expect(html).toContain('class="a2ui-surface-body flex w-full min-w-0 flex-col gap-2.5"');
     expect(html).toContain("方案对比");
     expect(html).toContain("<strong>要点</strong>");
@@ -91,6 +91,21 @@ describe("A2uiSurfaceCard 渲染", () => {
     expect(html).toContain(longSummary);
     expect(html).toContain("sr-only");
     expect(html).toContain("<h2");
+  });
+
+  it("同一内容换主题只切换受控的色板和视觉配方", () => {
+    for (const [themeId, profile] of [
+      ["editorial", "editorial"],
+      ["technical", "technical"],
+      ["playful", "playful"],
+      ["serious", "editorial"],
+    ]) {
+      const html = renderToStaticMarkup(<A2uiSurfaceCard snapshot={snapshot(richComponents, { themeId })} />);
+      expect(html).toContain(`data-a2ui-theme="${themeId}"`);
+      expect(html).toContain(`data-a2ui-style="${profile}"`);
+      expect(html).toContain("方案对比");
+      expect(html).toContain("延迟最低");
+    }
   });
 
   it("does not repeat a model-generated headline that matches the surface title", () => {

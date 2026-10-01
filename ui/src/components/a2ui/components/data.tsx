@@ -59,7 +59,7 @@ export function A2uiDataTable({ props }: A2uiNodeProps): ReactNode {
   return (
     <div className="w-full overflow-x-auto">
       {/* preflight 关闭：table 需显式 border-collapse；th/caption 需显式左对齐（浏览器默认居中） */}
-      <table className="w-full border-collapse">
+      <table className="a2ui-table w-full border-collapse">
         {caption ? (
           <caption className={`caption-top pb-1.5 text-left ${TEXT.label.m} text-on-surface-variant`}>{caption}</caption>
         ) : null}
