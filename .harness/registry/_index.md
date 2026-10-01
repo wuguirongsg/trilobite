@@ -14,6 +14,7 @@
 ---
 
 <!-- 新条目追加到这里（上方） -->
+[2026-10-01 12:50] PLAN A2UI 视觉质量改造提案：V0 固定真机基线 → V1 内容构图规则 → V2 summary/可见标题分离与排版 → V3 按证据增受控自适应布局 → V4 主题风格/动效 → V5 多场景真实生成及回放验收；建议新增构图质量项，其他工作优先映射既有 A2UI 功能。方案待用户审阅，未改 features/Sprint/passes。 → docs/design/2026-10-01-a2ui-visual-quality-plan.md
 [2026-10-01 12:45] VERIFY A2UI 新闻速览截图与现有 M3 实现差距定位：信息架构等权重长卡片、summary 被当标题、字号整体偏小、布局原语不足、主题包仅配色；生成技能「一条一张 Card」强化重复形制。现有代码与色板已交付但真实观感仍未验收，相关 passes 保持 false；反馈已入 backlog。
 [2026-10-01 12:35] FIX 修掉一处**假守卫**：test_icon_whitelist_matches_installed_lucide 长期处于 skip（图标目录不存在），npm install 后才真跑，随即暴露它按 `.js` 找文件、而 lucide 1.x 发的是 `.mjs` → 44 个名字全部误报缺失。核实后白名单本身没问题，改为按 stem 收集（后缀只作过滤）。契约测试 37 项通过、无跳过。另同步 SKILL.md 的 neutral 语义（= 跟应用同调、不额外表态）。 → sidecar/tests/test_a2ui_contract.py, sidecar/skills/agent-generated-ui/SKILL.md
 
