@@ -86,6 +86,36 @@ def _check_childlist(value: Any, path: str, errors: list[dict[str, str]], label:
     return refs
 
 
+def _check_rows(value: Any, spec: dict[str, Any], path: str, errors: list[dict[str, str]], label: str = "") -> None:
+    """二维字符串表（DataTable 的 rows）：行数、列数、单元格长度三重封顶。
+
+    不强制「一格不少地等于 columns 数」：模型少写一格时前端按 columns 取用、缺列留空，
+    比整块界面被拒更划算——契约层只负责形状有界。
+    """
+    if not isinstance(value, list) or not value:
+        errors.append(validation_error(_named(label, "必须是至少一行的二维字符串表"), path=path))
+        return
+    max_rows = int(spec.get("maxRows") or 0)
+    if max_rows and len(value) > max_rows:
+        errors.append(validation_error(_named(label, f"最多 {max_rows} 行"), path=path))
+        return
+    max_columns = int(spec.get("maxColumns") or 0)
+    max_length = int(spec.get("maxLength") or 0)
+    for row_index, row in enumerate(value):
+        row_path = f"{path}/{row_index}"
+        if not isinstance(row, list):
+            errors.append(validation_error(_named(label, "每一行必须是字符串列表"), path=row_path))
+            continue
+        if max_columns and len(row) > max_columns:
+            errors.append(validation_error(_named(label, f"每行最多 {max_columns} 列"), path=row_path))
+            continue
+        for cell_index, cell in enumerate(row):
+            if not isinstance(cell, str):
+                errors.append(validation_error(_named(label, "单元格必须是字符串"), path=f"{row_path}/{cell_index}"))
+            elif max_length and len(cell) > max_length:
+                errors.append(validation_error(_named(label, f"单元格长度不能超过 {max_length}"), path=f"{row_path}/{cell_index}"))
+
+
 def _validate_props(
     component: str,
     props: Any,
@@ -143,6 +173,8 @@ def _validate_props(
                         errors.append(validation_error("必须是字符串", path=f"{item_path}/{index}"))
                     elif len(text) > int(spec.get("maxLength") or 0):
                         errors.append(validation_error(f"长度不能超过 {spec.get('maxLength')}", path=f"{item_path}/{index}"))
+        elif kind == "rows":
+            _check_rows(value, spec, item_path, errors, label)
         elif kind == "binding":
             if isinstance(value, str):
                 pass

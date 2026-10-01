@@ -198,10 +198,12 @@ describe("前端组件目录", () => {
         "Card",
         "Chip",
         "Column",
+        "DataTable",
         "Divider",
         "Icon",
         "Image",
         "List",
+        "Progress",
         "Row",
         "Section",
         "Stat",
@@ -264,5 +266,56 @@ describe("表现力包（Chip / Stat / Section）", () => {
     expect(html).toContain("m-0 ");
     expect(html).toContain("今日要闻");
     expect(html).toContain("AI 监管");
+  });
+});
+
+
+
+describe("数据展示组件（Progress / DataTable）", () => {
+  it("进度用色角色而不是写死色号，表格数字列右对齐、表头已清浏览器默认居中", () => {
+    const html = renderToStaticMarkup(
+      <A2uiSurfaceCard
+        snapshot={snapshot([
+          { id: "root", component: "Column", props: { children: ["p1", "p2", "table"] } },
+          { id: "p1", component: "Progress", props: { value: 42, label: "核对进度" } },
+          { id: "p2", component: "Progress", props: { variant: "circular", tone: "tertiary" } },
+          {
+            id: "table",
+            component: "DataTable",
+            props: {
+              columns: ["来源", "条数"],
+              rows: [
+                ["The Verge", "3"],
+                ["BBC", "12"],
+              ],
+              caption: "来源分布",
+            },
+          },
+        ])}
+      />,
+    );
+    expect(html).toContain(toneText("primary")); // 默认进度色 = primary
+    expect(html).toContain(toneText("tertiary")); // 圆环跟随 tone
+    expect(html).toContain("bg-current"); // 填充色继承 tone，不写死色号
+    expect(html).toContain("stroke-current");
+    expect(html).toContain("42%");
+    expect(html).toContain("text-right"); // 整列是数字 → 右对齐
+    expect(html).toContain("text-left"); // 文本列保持左对齐
+    expect(html).toContain("border-collapse"); // preflight 关闭：表格必须显式重置
+    expect(html).toContain("来源分布");
+    expect(html).not.toContain("null%"); // 不确定进度不得渲染出 "null%"
+  });
+
+  it("行内容比列数少时不崩：缺的列留空", () => {
+    const html = renderToStaticMarkup(
+      <A2uiSurfaceCard
+        snapshot={snapshot([
+          { id: "root", component: "Column", props: { children: ["table"] } },
+          { id: "table", component: "DataTable", props: { columns: ["A", "B"], rows: [["1"]] } },
+        ])}
+      />,
+    );
+    expect(html).toContain("A");
+    expect(html).toContain("1");
   });
 });

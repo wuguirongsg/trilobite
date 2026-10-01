@@ -1496,8 +1496,8 @@
     {
       "id": "feat-a2ui-expression-pack",
       "priority": "P0",
-      "description": "表现力包：新增 Chip / Stat / Section 三种表达原语（分类标签、关键指标、无边框分组）+ 语义 tone 强调色规范（neutral/primary/secondary/tertiary/error，只用色角色、不暴露色号）+ 编排规范（一条一张 Card、Chip 标分类、Stat 给数字、Section 分组、一屏 8~12 条、强调色预算 1~2 处、Icon 加视觉锚点、Text.variant 按层次用）。同时把 render_ui 工具描述里手写的组件清单改为由契约生成（catalog_prompt_block），从根上消除「契约里有、提示词里没有」的走样。Badge 与 Chip 视觉重叠，刻意不声明",
-      "acceptance": "机器项：契约声明与校验（含 tone 闭集与必填字段）、前端渲染器兑现（catalog 注册表 + 跨层一致测试通过）、提示词清单由契约生成（覆盖每个组件与每个属性、占位符已替换）、sidecar 与前端全量回归、tsc 与生产构建通过。人工项：真机确认生成结果里真的用上了 Chip/Stat/Section 与语义色，扫读性优于纯文字列表——需重启应用后由人眼确认",
+      "description": "表现力包：新增 Chip / Stat / Section 三种表达原语（分类标签、关键指标、无边框分组）+ Progress（线性/环形进度）+ DataTable（多字段对照表，rows 为有界二维字符串表，整列数字自动右对齐）+ 语义 tone 强调色规范（neutral/primary/secondary/tertiary/error，只用色角色、不暴露色号）+ 编排规范（一条一张 Card、Chip 标分类、Stat 给数字、Section 分组、3 列以上用 DataTable、进度用 Progress、一屏 8~12 条、强调色预算 1~2 处、Icon 加视觉锚点、Text.variant 按层次用）。同时把 render_ui 工具描述里手写的组件清单改为由契约生成（catalog_prompt_block），从根上消除「契约里有、提示词里没有」的走样。Badge 与 Chip 视觉重叠，刻意不声明",
+      "acceptance": "机器项：契约声明与校验（含 tone 闭集与必填字段、rows 的行列与单元长度封顶）、前端渲染器兑现（catalog 注册表 + 跨层一致测试通过、表格数字列右对齐、进度色走色角色）、提示词清单由契约生成（覆盖每个组件与每个属性、占位符已替换）、sidecar 与前端全量回归、tsc 与生产构建通过。人工项：真机确认生成结果里真的用上了 Chip/Stat/Section/DataTable/Progress 与语义色，扫读性优于纯文字列表——需重启应用后由人眼确认",
       "depends_on": ["feat-a2ui-visual-baseline"],
       "passes": false
     },
@@ -1520,7 +1520,7 @@
     {
       "id": "feat-a2ui-expressive-tokens",
       "priority": "P2",
-      "description": "M3 Expressive 表达性与富组件（排版角色/形状/间距/交互态的令牌基座已由 feat-a2ui-visual-baseline 交付）：弹簧动效、界面级强调排版、DataTable、ProgressIndicator、Chip/Badge/Avatar",
+      "description": "M3 Expressive 表达性（令牌基座由 feat-a2ui-visual-baseline 交付，展示型富组件已由 feat-a2ui-expression-pack 交付）：弹簧动效、界面级强调排版、交互反馈（ripple / focus-ring，须与 action-l2 配套才有效）、Avatar。DataTable / ProgressIndicator / Chip 已在交付中前移到 feat-a2ui-expression-pack，此处不再重复计数",
       "acceptance": "四套应用主题 × 十个主题包组合下视觉与对比度均通过；新令牌与既有 UI 共存不回归；DataTable/进度/小元素可用且键盘可达；图标白名单拒绝编造名称；前端单测与生产构建通过",
       "depends_on": ["feat-a2ui-theme-packs"],
       "passes": false

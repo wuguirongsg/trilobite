@@ -22,6 +22,7 @@ import {
   A2uiTabs,
 } from "./components/containers";
 import { A2uiChip, A2uiSection, A2uiStat } from "./components/expressive";
+import { A2uiDataTable, A2uiProgress } from "./components/data";
 
 export interface A2uiRenderContext {
   dataModel: Record<string, unknown>;
@@ -51,6 +52,8 @@ export const A2UI_COMPONENTS: Record<string, (node: A2uiNodeProps) => ReactNode>
   Chip: A2uiChip,
   Stat: A2uiStat,
   Section: A2uiSection,
+  Progress: A2uiProgress,
+  DataTable: A2uiDataTable,
 };
 
 export const A2UI_COMPONENT_NAMES: readonly string[] = Object.keys(A2UI_COMPONENTS);

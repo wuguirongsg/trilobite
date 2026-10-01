@@ -6,7 +6,8 @@
 只声明"当前确实可渲染"的组件：feat-a2ui-renderer-core 的 10 个核心组件
 （Text/Icon/Image/Divider/Row/Column/List/Card/Button/TextField）加 Tabs
 （L1 本地切换的验收需要），以及 feat-a2ui-expression-pack 的 Chip / Stat / Section
-（分类标签、关键指标、无边框分组）。声明了却渲染不出来的组件会让模型白写，因此不预声明；
+（分类标签、关键指标、无边框分组）、Progress（进度）、DataTable（多字段对照表）。
+声明了却渲染不出来的组件会让模型白写，因此不预声明；
 Badge 与 Chip 视觉重叠，会让模型在两者之间二选一，先不声明——需要时用 Chip 代替。
 """
 
@@ -201,6 +202,27 @@ _COMPONENTS: dict[str, dict[str, Any]] = {
             "subtitle": {"type": "string", "maxLength": 200},
         },
     },
+    "Progress": {
+        "children": (),
+        "props": {
+            # 不给 value = 不确定进度（脉冲）；给了就是 0~100 的确定进度
+            "value": {"type": "int", "min": 0, "max": 100},
+            "label": {"type": "string", "maxLength": 60},
+            "variant": {"type": "enum", "values": ["linear", "circular"]},
+            "tone": {"type": "enum", "values": list(_TONES)},
+        },
+    },
+    "DataTable": {
+        "children": (),
+        "props": {
+            "columns": {"type": "stringlist", "required": True, "maxItems": 6, "maxLength": 24},
+            # rows 是有界二维字符串表（新属性类型）：行数/列数/单元格长度三重封顶。
+            # 刻意不要求「单元格数 == columns 数」——模型少写一格时前端按 columns 取用、
+            # 缺列留空，比整块界面被拒更划算；契约层只保证形状有界。
+            "rows": {"type": "rows", "required": True, "maxRows": 30, "maxColumns": 6, "maxLength": 80},
+            "caption": {"type": "string", "maxLength": 120},
+        },
+    },
 }
 
 COMPONENTS: dict[str, dict[str, Any]] = _COMPONENTS
@@ -259,6 +281,8 @@ def _prop_token(key: str, spec: dict[str, Any]) -> str:
         text = "int"
     elif kind == "stringlist":
         text = "str[]"
+    elif kind == "rows":
+        text = "str[][]"
     elif kind == "childlist":
         text = "id[]"
     elif kind == "binding":

@@ -552,3 +552,82 @@ def test_render_ui_description_exposes_new_components():
     assert "__CATALOG_ID__" not in description
     assert "Chip(" in description and "Stat(" in description and "Section(" in description
     assert "tone:neutral|primary|secondary|tertiary|error" in description
+
+
+
+# ── 表现力包补充（Progress / DataTable）────────────────────────────────────
+
+def test_progress_and_data_table_declared():
+    """两个组件必须在契约里声明，rows 是新引入的有界二维类型，提示词清单要跟上。"""
+    from tlb_agent.a2ui.catalog import catalog_prompt_block
+
+    assert {"Progress", "DataTable"} <= set(COMPONENTS)
+    assert set(COMPONENTS["Progress"]["props"]) == {"value", "label", "variant", "tone"}
+    assert COMPONENTS["Progress"]["props"]["value"]["min"] == 0
+    assert COMPONENTS["Progress"]["props"]["value"]["max"] == 100
+    assert set(COMPONENTS["DataTable"]["props"]) == {"columns", "rows", "caption"}
+    assert COMPONENTS["DataTable"]["props"]["rows"]["type"] == "rows"
+    block = catalog_prompt_block()
+    assert "Progress(" in block and "DataTable(" in block
+    assert "rows:str[][]" in block
+
+
+def test_progress_value_must_be_in_range():
+    result = _apply(
+        [
+            _create(),
+            _update(
+                items=[
+                    {"id": "root", "component": "Column", "props": {"children": ["p"]}},
+                    {"id": "p", "component": "Progress", "props": {"value": 120}},
+                ]
+            ),
+        ]
+    )
+    assert result["ok"] is False
+    assert "不能大于 100" in json.dumps(result["errors"], ensure_ascii=False)
+
+
+def test_progress_without_value_is_indeterminate_not_missing():
+    """不给 value 是合法的「不确定进度」，不能被当成漏字段。"""
+    result = _apply(
+        [
+            _create(),
+            _update(
+                items=[
+                    {"id": "root", "component": "Column", "props": {"children": ["p"]}},
+                    {"id": "p", "component": "Progress", "props": {"variant": "circular", "label": "正在核对"}},
+                ]
+            ),
+        ]
+    )
+    assert result["ok"] is True, result.get("errors")
+    assert result["component_count"] == 2
+
+
+def test_data_table_rows_shape_is_bounded():
+    def run(rows, surface_id: str = "s1"):
+        return _apply(
+            [
+                _create(surface_id),
+                _update(
+                    surface_id,
+                    [
+                        {"id": "root", "component": "Column", "props": {"children": ["t"]}},
+                        {
+                            "id": "t",
+                            "component": "DataTable",
+                            "props": {"columns": ["来源", "条数"], "rows": rows},
+                        },
+                    ],
+                ),
+            ],
+            surface_id=surface_id,
+        )
+
+    assert run([["The Verge", "3"], ["BBC", "2"]])["ok"] is True
+    assert run([["x"]] * 31, "s2")["ok"] is False  # 行数上限
+    assert run([["a", "b", "c", "d", "e", "f", "g"]], "s3")["ok"] is False  # 列数上限
+    assert run(["The Verge"], "s4")["ok"] is False  # 一行不是列表
+    assert run([[1, "2"]], "s5")["ok"] is False  # 单元格不是字符串
+    assert run([["The Verge"]], "s6")["ok"] is True  # 缺列不算错：前端按 columns 取用、缺列留空
