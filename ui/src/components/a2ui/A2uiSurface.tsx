@@ -12,7 +12,7 @@ import type { ReactNode } from "react";
 import { A2UI_COMPONENTS } from "./catalog";
 import "./themes/packs.generated.css";
 import { buildSurfaceTree, safeLabel } from "./surfaceModel";
-import { ACCENT, OVERLINE, SHAPE, TEXT } from "./tokens";
+import { SHAPE, TEXT } from "./tokens";
 import type { A2uiComponentDef, A2uiSurfaceSnapshot, A2uiTreeNode } from "./types";
 
 function UnsupportedComponent({ def }: { def: A2uiComponentDef }): ReactNode {
@@ -60,7 +60,8 @@ export function A2uiSurfaceCard({ snapshot }: { snapshot: A2uiSurfaceSnapshot })
     );
   };
 
-  const summary = safeLabel(snapshot.summary, 120);
+  const summary = safeLabel(snapshot.summary, 200);
+  const title = safeLabel(snapshot.title, 60) || safeLabel(snapshot.summary, 36);
   // 结构性降级（缺引用/环/超深）与「组件不认识」汇总到一处，便于模型与用户对齐哪里没画出来
   const degradations: string[] = [
     ...tree.issues.map((issue) => `${issue.kind}：${safeLabel(issue.detail, 80)}`),
@@ -75,17 +76,13 @@ export function A2uiSurfaceCard({ snapshot }: { snapshot: A2uiSurfaceSnapshot })
       data-a2ui-theme={snapshot.themeId ?? "neutral"}
       aria-label="生成的界面"
     >
-      <header className="flex flex-col gap-0.5">
-        <span className={`${OVERLINE} ${ACCENT.overline}`}>界面</span>
-        {summary ? (
-          <p className={`${TEXT.title.m} text-on-surface`} aria-label="界面摘要">
-            {summary}
-          </p>
-        ) : null}
+      <header className="flex max-w-[760px] flex-col gap-0.5">
+        <h2 className={`m-0 ${TEXT.headline.l} text-on-surface`}>{title || "生成的界面"}</h2>
+        {summary && summary !== title ? <p className="sr-only">{summary}</p> : null}
       </header>
 
       {tree.root ? (
-        <div className="flex flex-col gap-2.5">{renderNode(tree.root)}</div>
+        <div className="flex w-full max-w-[760px] flex-col gap-2.5">{renderNode(tree.root)}</div>
       ) : (
         <div
           className={`${SHAPE.m} border border-dashed border-outline-variant px-3 py-2 ${TEXT.body.s} text-on-surface-variant`}

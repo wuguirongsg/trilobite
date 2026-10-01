@@ -27,6 +27,7 @@ describe("parseUiSurfacePayload", () => {
           catalog_id: "https://trilobite.app/catalogs/m3/v1",
           theme_id: "serious",
           summary: "三个部署方案对比",
+          title: "部署方案",
           components: [
             { id: "root", component: "Column", props: { children: ["c1"] } },
             { id: "c1", component: "Text", props: { text: "hello" } },
@@ -40,6 +41,7 @@ describe("parseUiSurfacePayload", () => {
     expect(snapshot?.revision).toBe(2);
     expect(snapshot?.themeId).toBe("serious");
     expect(snapshot?.summary).toBe("三个部署方案对比");
+    expect(snapshot?.title).toBe("部署方案");
     expect(snapshot?.components.map((item) => item.id)).toEqual(["root", "c1"]);
     expect(snapshot?.dataModel).toEqual({ budget: 1200 });
   });
@@ -67,6 +69,7 @@ describe("parseUiSurfacePayload", () => {
     expect(snapshot?.components).toHaveLength(1);
     expect(snapshot?.components[0]?.props).toEqual({});
     expect(snapshot?.dataModel).toEqual({});
+    expect(snapshot?.title).toBeUndefined();
   });
 });
 

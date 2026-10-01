@@ -130,7 +130,7 @@ export function A2uiText({ props, ctx }: A2uiNodeProps): ReactNode {
   if (!text) return null;
   return (
     <div className={`${textRoleClass(props.variant)} text-on-surface`}>
-      <MarkdownContent content={text} />
+      <MarkdownContent content={text} inheritTypography />
     </div>
   );
 }

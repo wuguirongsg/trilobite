@@ -4,8 +4,8 @@
  * 这正是实机踩到的坑（卡片标题 text-xs 比正文还小、所有卡片同一个圆角、一列灰砖）。
  * 组件只引用这里的令牌；主题包（feat-a2ui-theme-packs）以后只需填色板，不必再动组件。
  *
- * 尺度按「对话内嵌」收敛：M3 的 display/headline 只给界面级标题用，
- * 卡片标题从 title 起、正文用 body，不把聊天流撑成海报。
+ * 尺度按「对话内嵌」收敛，但界面内容必须比聊天元信息更易读：
+ * 正文至少 14px，卡片标题 16px，界面标题 24px。
  *
  * 颜色一律引用 tailwind.config.cjs 里已映射的 M3 别名（primary / surface / outline-variant …），
  * 不新增色值。注意暗色主题下 surface 比 surface-container 更暗，层次要用
@@ -17,31 +17,29 @@ export type Scale = "s" | "m" | "l";
 
 export const TEXT: Record<TextRole, Record<Scale, string>> = {
   display: {
-    s: "text-lg font-medium leading-snug",
-    m: "text-xl font-medium leading-snug",
-    l: "text-2xl font-medium leading-tight",
+    s: "text-xl font-medium leading-snug",
+    m: "text-2xl font-medium leading-snug",
+    l: "text-3xl font-medium leading-tight",
   },
   headline: {
-    s: "text-base font-medium leading-snug",
-    m: "text-lg font-medium leading-tight",
-    l: "text-xl font-medium leading-tight",
+    s: "text-lg font-medium leading-snug",
+    m: "text-xl font-medium leading-tight",
+    l: "text-2xl font-medium leading-tight",
   },
   title: {
-    // 与应用既有卡片标题一致（AnalysisCard 用 text-sm font-medium）
-    s: "text-xs font-medium",
-    m: "text-sm font-medium",
-    l: "text-base font-medium",
+    s: "text-sm font-medium",
+    m: "text-base font-medium",
+    l: "text-lg font-medium",
   },
   body: {
-    s: "text-2xs leading-relaxed",
-    // 与应用正文一致（MessageBubble 用 text-xs sm:text-[13px]）
-    m: "text-xs sm:text-[13px] leading-relaxed",
-    l: "text-sm leading-relaxed",
+    s: "text-xs leading-relaxed",
+    m: "text-sm leading-relaxed",
+    l: "text-base leading-relaxed",
   },
   label: {
     s: "text-2xs font-medium",
-    m: "text-2xs sm:text-xs font-medium tracking-wide",
-    l: "text-xs font-medium tracking-wide",
+    m: "text-xs font-medium tracking-wide",
+    l: "text-sm font-medium tracking-wide",
   },
 };
 

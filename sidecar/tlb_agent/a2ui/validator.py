@@ -360,6 +360,7 @@ def _apply_create(surface_id: str, payload: dict[str, Any], path: str, errors: l
         "theme_id": theme_id,
         "revision": 0,
         "summary": "",
+        "title": "",
         "components": {},
         "data_model": {},
     }
@@ -461,6 +462,7 @@ def apply_messages(
     messages: Any,
     *,
     summary: str = "",
+    title: str = "",
     store: SurfaceStore | None = None,
 ) -> dict[str, Any]:
     """校验并按序应用一次调用里的 A2UI 消息；失败不提交（原子）。"""
@@ -567,6 +569,7 @@ def apply_messages(
             "catalog_id": (current or {}).get("catalog_id", CATALOG_ID),
             "theme_id": (current or {}).get("theme_id", ""),
             "summary": summary,
+            "title": (current or {}).get("title", ""),
             "components": [],
             "data_model": {},
             "component_count": 0,
@@ -578,6 +581,7 @@ def apply_messages(
 
     surface["revision"] = int(current.get("revision", 0) if current else 0) + 1
     surface["summary"] = summary
+    surface["title"] = title or surface.get("title", "")
     resolved_store.put(conversation_id, surface)
     components = [surface["components"][key] for key in surface["components"]]
     return {
@@ -588,6 +592,7 @@ def apply_messages(
         "catalog_id": surface["catalog_id"],
         "theme_id": surface["theme_id"],
         "summary": surface["summary"],
+        "title": surface["title"],
         "components": components,
         "data_model": surface["data_model"],
         "component_count": len(components),

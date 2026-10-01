@@ -16,6 +16,7 @@ export interface A2uiSurfaceSnapshot {
   catalogId?: string;
   themeId?: string;
   summary: string;
+  title?: string;
   components: A2uiComponentDef[];
   dataModel: Record<string, unknown>;
 }

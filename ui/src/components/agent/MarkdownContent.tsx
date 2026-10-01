@@ -52,7 +52,7 @@ function parseMarkdown(markdown: string): string {
   }
 }
 
-function MarkdownHtml({ markdown }: { markdown: string }) {
+function MarkdownHtml({ markdown, inheritTypography = false }: { markdown: string; inheritTypography?: boolean }) {
   const rawHtml = useMemo(() => parseMarkdown(markdown), [markdown]);
   const [resolved, setResolved] = useState<{ markdown: string; html: string } | null>(null);
 
@@ -87,13 +87,13 @@ function MarkdownHtml({ markdown }: { markdown: string }) {
   if (!html) return null;
   return (
     <div
-      className="history-rendered agent-md text-sm"
+      className={`history-rendered agent-md text-sm${inheritTypography ? " a2ui-md" : ""}`}
       dangerouslySetInnerHTML={{ __html: html }}
     />
   );
 }
 
-export function MarkdownContent({ content, streaming }: { content: string; streaming?: boolean }) {
+export function MarkdownContent({ content, streaming, inheritTypography = false }: { content: string; streaming?: boolean; inheritTypography?: boolean }) {
   const segments = useMemo(() => splitChatMarkdown(content), [content]);
 
   if (!content && !streaming) return null;
@@ -111,7 +111,7 @@ export function MarkdownContent({ content, streaming }: { content: string; strea
               />
             );
           }
-          return <MarkdownHtml key={`md-${index}`} markdown={segment.text} />;
+          return <MarkdownHtml key={`md-${index}`} markdown={segment.text} inheritTypography={inheritTypography} />;
         })
       ) : (
         <AnimatedEllipsis />

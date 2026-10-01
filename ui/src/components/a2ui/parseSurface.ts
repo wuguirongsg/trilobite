@@ -44,6 +44,7 @@ export function parseUiSurfacePayload(output: string | undefined): A2uiSurfaceSn
 
   const revision = typeof surface.revision === "number" ? surface.revision : 0;
   const summary = typeof surface.summary === "string" ? surface.summary : "";
+  const title = typeof surface.title === "string" ? surface.title : undefined;
   const catalogId = typeof surface.catalog_id === "string" ? surface.catalog_id : undefined;
   const themeId = typeof surface.theme_id === "string" ? surface.theme_id : undefined;
 
@@ -53,6 +54,7 @@ export function parseUiSurfacePayload(output: string | undefined): A2uiSurfaceSn
     catalogId,
     themeId,
     summary,
+    title,
     components,
     dataModel: asRecord(surface.data_model),
   };

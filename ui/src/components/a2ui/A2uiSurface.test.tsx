@@ -65,9 +65,12 @@ const richComponents: A2uiComponentDef[] = [
 ];
 
 describe("A2uiSurfaceCard 渲染", () => {
-  it("renders the component tree, summary and provenance attributes", () => {
-    const html = renderToStaticMarkup(<A2uiSurfaceCard snapshot={snapshot(richComponents)} />);
+  it("renders the visible title while keeping the full summary for assistive reading", () => {
+    const html = renderToStaticMarkup(<A2uiSurfaceCard snapshot={snapshot(richComponents, { title: "部署方案" })} />);
     expect(html).toContain("三个部署方案的成本与延迟对比");
+    expect(html).toContain("<h2");
+    expect(html).toContain("部署方案</h2>");
+    expect(html).toContain("sr-only");
     expect(html).toContain('data-a2ui-surface="deploy_plan"');
     expect(html).toContain('data-a2ui-revision="3"');
     expect(html).toContain('data-a2ui-theme="neutral"');
@@ -77,6 +80,25 @@ describe("A2uiSurfaceCard 渲染", () => {
     expect(html).toContain('value="1200"');
     expect(html).toContain("概览内容");
     expect(html).not.toContain("明细内容");
+  });
+
+  it("replays old snapshots without a title using a shortened visible fallback", () => {
+    const longSummary = "这是旧快照的完整摘要，应该保留供辅助阅读，但不能全部抢占界面顶部，也不应该把所有新闻内容重新列在标题里。";
+    const html = renderToStaticMarkup(<A2uiSurfaceCard snapshot={snapshot(richComponents, { summary: longSummary })} />);
+    expect(html).toContain(longSummary);
+    expect(html).toContain("sr-only");
+    expect(html).toContain("<h2");
+  });
+
+  it("lets Text.variant control the actual Markdown text size", () => {
+    const html = renderToStaticMarkup(
+      <A2uiSurfaceCard snapshot={snapshot([
+        { id: "root", component: "Column", props: { children: ["headline"] } },
+        { id: "headline", component: "Text", props: { text: "重点新闻", variant: "headline" } },
+      ])} />,
+    );
+    expect(html).toContain("text-xl font-medium");
+    expect(html).toContain("agent-md text-sm a2ui-md");
   });
 
   it("keeps action buttons visible but explicitly disabled until L2 lands", () => {

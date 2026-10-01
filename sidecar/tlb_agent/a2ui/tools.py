@@ -21,6 +21,7 @@ _ENV_FLAG = "TLB_A2UI_ENABLED"
 _TRUTHY = {"1", "true", "yes", "on"}
 _SURFACE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _MAX_SUMMARY = 200
+_MAX_TITLE = 60
 
 _override: bool | None = None
 
@@ -39,13 +40,15 @@ def set_a2ui_enabled_for_test(value: bool | None) -> None:
 
 def _build_render_ui(conversation_id: str):
     @tool
-    def render_ui(surface_id: str, messages: list, summary: str) -> str:
+    def render_ui(surface_id: str, messages: list, summary: str, title: str = "") -> str:
         """在对话里生成/更新一块界面（A2UI + Material 3）。只在界面比纯文字更能降低用户操作成本时使用。
 
         适用：多方案或多字段的结构化对比、需要用户选择或填写、表格与数值结果、
         多步操作与状态回显、卡片化的信息摘要。不适用：解释性回答、短结论、代码、
         需要推理链的论证——那些继续用文本。**每次生成都必须同时给出一段可独立
         读懂的文字摘要**，界面是增强而不是唯一载体。
+        先分重点与次要项：资讯优先「头条 Card + 分类 Section + 紧凑 List」，
+        不要把每一条都画成同形制 Card；对比多字段用 DataTable，关键数值用 Stat。
 
         Args:
           surface_id: 本次界面的稳定 id（字母数字与 _ -）。同一 id 再次调用即原地更新；
@@ -61,16 +64,19 @@ def _build_render_ui(conversation_id: str):
               绑定数据（TextField 的 value 用 {"path":"/字段"} 读取）。
             - deleteSurface: {surfaceId}
           summary: 一句话说明这块界面展示了什么（必填，会进上下文与历史记录）。
+          title: 界面顶部可见的短标题（可选，最多 60 字；与 summary 分开）。
+            首次创建建议填写，如「今日要闻」；后续更新不填则保留原标题。
             __COMPONENTS__
             children 是子组件 id 列表；gap 取 none/xs/s/m/l/xl；
-            需要用户点击后由你继续处理时，给 Button 加
-            action={"name":"submit","context":{...}}——这会生成一条用户可见的操作记录。
+            当前 L2 提交链路尚未接通，Button.action 会显示为禁用；
+            需要用户选择时，请在正文引导用户直接回复，不要绘制无效提交按钮。
 
         单次最多 40 条消息、60 个组件；单 surface 最多 200 个组件、深度 20。
         校验失败会返回 errors（标准 VALIDATION_FAILED），请修正后重试一次；
         仍失败就改用文本回答，不要反复重试。
         """
         text = str(summary or "").strip()
+        visible_title = str(title or "").strip()
         errors: list[dict[str, Any]] = []
         if not _SURFACE_ID_RE.match(str(surface_id or "")):
             errors.append(
@@ -90,10 +96,18 @@ def _build_render_ui(conversation_id: str):
             )
         elif len(text) > _MAX_SUMMARY:
             text = text[:_MAX_SUMMARY].rstrip()
+        if len(visible_title) > _MAX_TITLE:
+            errors.append(
+                {
+                    "code": "VALIDATION_FAILED",
+                    "message": f"title 不能超过 {_MAX_TITLE} 字",
+                    "path": "/title",
+                }
+            )
         if errors:
             return json.dumps({"ok": False, "errors": errors}, ensure_ascii=False)
 
-        result = apply_messages(conversation_id, str(surface_id), messages, summary=text)
+        result = apply_messages(conversation_id, str(surface_id), messages, summary=text, title=visible_title)
         if not result.get("ok"):
             return json.dumps(
                 {

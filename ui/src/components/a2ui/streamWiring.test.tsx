@@ -24,6 +24,7 @@ const SURFACE_OUTPUT = JSON.stringify({
     catalog_id: "https://trilobite.app/catalogs/m3/v1",
     theme_id: "neutral",
     summary: "三个部署方案对比",
+    title: "部署方案",
     components: [
       { id: "root", component: "Column", props: { children: ["c1"] } },
       { id: "c1", component: "Card", props: { title: "方案 B", children: ["t1"] } },
@@ -39,6 +40,7 @@ describe("render_ui → ui_surface 块接线", () => {
     blocks = applyToolEnd(blocks, RENDER_UI_TOOL, SURFACE_OUTPUT);
     const surface = parseUiSurface(SURFACE_OUTPUT);
     expect(surface).not.toBeNull();
+    expect(surface?.title).toBe("部署方案");
     blocks = appendUiSurfaceSnapshot(blocks, surface!);
 
     expect(blocks.map((block) => block.type)).toEqual(["tool", "ui_surface"]);
@@ -78,6 +80,7 @@ describe("render_ui → ui_surface 块接线", () => {
       ],
     };
     const html = renderToStaticMarkup(<MessageBubble msg={msg} />);
+    expect(html).toContain("部署方案</h2>");
     expect(html).toContain("三个部署方案对比");
     expect(html).toContain("方案 B");
     expect(html).toContain("延迟最低");

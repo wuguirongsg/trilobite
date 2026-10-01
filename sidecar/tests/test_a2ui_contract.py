@@ -110,6 +110,17 @@ def test_second_call_merges_and_bumps_revision():
     assert submit["props"]["action"]["name"] == "submit"
 
 
+def test_visible_title_is_separate_from_summary_and_survives_updates():
+    first = apply_messages(CONV, "s1", [_create(), _tree()], summary="完整的上下文摘要", title="今日要闻")
+    assert first["ok"] is True
+    assert first["title"] == "今日要闻"
+    assert first["summary"] == "完整的上下文摘要"
+
+    second = apply_messages(CONV, "s1", [_tree()], summary="更新后的摘要")
+    assert second["title"] == "今日要闻"
+    assert second["summary"] == "更新后的摘要"
+
+
 def test_binding_and_pointer_update():
     result = _apply(
         [
@@ -351,6 +362,7 @@ def test_env_flag_enables_tool(monkeypatch):
 def test_tool_description_carries_catalog_and_theme_packs():
     tool = build_a2ui_tools(CONV, force=True)[0]
     assert CATALOG_ID in tool.description
+    assert "title: 界面顶部可见的短标题" in tool.description
     for theme in THEME_PACKS:
         assert theme in tool.description
 
@@ -369,12 +381,19 @@ def test_render_ui_tool_happy_path_and_errors():
     )
     assert bad_id["ok"] is False
 
+    long_title = json.loads(
+        tool.invoke({"surface_id": "s1", "messages": [_create(), _tree()], "summary": "x", "title": "太" * 61})
+    )
+    assert long_title["ok"] is False
+    assert long_title["errors"][0]["path"] == "/title"
+
     ok = json.loads(
-        tool.invoke({"surface_id": "s1", "messages": [_create(), _tree()], "summary": "一张卡片"})
+        tool.invoke({"surface_id": "s1", "messages": [_create(), _tree()], "summary": "一张卡片", "title": "演示"})
     )
     assert ok["ok"] is True
     assert ok["ui_surface"]["revision"] == 1
     assert ok["ui_surface"]["summary"] == "一张卡片"
+    assert ok["ui_surface"]["title"] == "演示"
     assert "文字摘要" in ok["note"]
 
     retry = json.loads(
