@@ -1486,6 +1486,14 @@
       "passes": true
     },
     {
+      "id": "feat-a2ui-visual-baseline",
+      "priority": "P0",
+      "description": "A2UI 视觉基线与令牌层（把 expressive-tokens 的排版/形状/层级部分提前交付）：新增 a2ui/tokens.ts 作为唯一视觉来源（M3 排版角色 title/body/label、形状档位、高度级别、交互态、强调色预算、间距/对齐、卡片变体），11 个组件全部改为引用令牌不再写裸 class；卡片默认变体 filled→outlined（成排灰砖的直接原因）、卡片标题从 text-xs semibold 升到 title 尺度（原先比正文还小）；标签页从胶囊改为 M3 下划线式；面板沿用应用既有输出块语言（surface-container-lowest + 细边框 + shadow-sm + chamfer-tr 切角 + 上标标题栏）",
+      "acceptance": "机器项：令牌守卫测试（角色齐备、标题与正文不同、卡片默认变体为 outlined）、a2ui 单测、全量前端单测、tsc 与生产构建通过。人工项：真机观感确认（标题与正文层次可见、成排卡片不再是灰砖、标签页为下划线、面板与应用其它消息块风格一致）——注意 dev:no-watch 模式关闭 HMR 与文件监听，必须先重启应用",
+      "depends_on": ["feat-a2ui-renderer-core"],
+      "passes": false
+    },
+    {
       "id": "feat-a2ui-action-l2",
       "priority": "P0",
       "description": "L2 提交型交互闭环：可见操作记录卡片、action 随 `/chat` 以结构化字段回传、revision 门控、幂等键、权限等同用户输入、进入模型上下文的有界摘要投影",
@@ -1504,7 +1512,7 @@
     {
       "id": "feat-a2ui-expressive-tokens",
       "priority": "P2",
-      "description": "M3 Expressive 表达性令牌与富组件：形状库/强调排版/弹簧动效/状态层/8dp 间距令牌，DataTable、ProgressIndicator、Chip/Badge/Avatar，图标白名单",
+      "description": "M3 Expressive 表达性与富组件（排版角色/形状/间距/交互态的令牌基座已由 feat-a2ui-visual-baseline 交付）：弹簧动效、界面级强调排版、DataTable、ProgressIndicator、Chip/Badge/Avatar",
       "acceptance": "四套应用主题 × 十个主题包组合下视觉与对比度均通过；新令牌与既有 UI 共存不回归；DataTable/进度/小元素可用且键盘可达；图标白名单拒绝编造名称；前端单测与生产构建通过",
       "depends_on": ["feat-a2ui-theme-packs"],
       "passes": false

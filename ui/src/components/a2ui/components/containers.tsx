@@ -1,38 +1,37 @@
-/** A2UI 容器组件（行 / 列 / 列表 / 卡片 / 标签页）。 */
+/** A2UI 容器组件（行 / 列 / 列表 / 卡片 / 标签页）。
+ *
+ * 视觉一律引用 tokens.ts 的令牌，不在这里写裸 class：同一语义必须长得一样。
+ */
 
 import { useState } from "react";
 import type { ReactNode } from "react";
 import type { A2uiNodeProps } from "../catalog";
 import { safeLabel } from "../surfaceModel";
+import {
+  ACCENT,
+  ALIGN,
+  CARD_VARIANT,
+  DEFAULT_ALIGN,
+  DEFAULT_CARD_VARIANT,
+  DEFAULT_SPACE,
+  SHAPE,
+  SPACE,
+  STATE_LAYER,
+  TEXT,
+} from "../tokens";
 
-const GAPS: Record<string, string> = {
-  none: "gap-0",
-  xs: "gap-1",
-  s: "gap-2",
-  m: "gap-3",
-  l: "gap-5",
-  xl: "gap-7",
-};
-
-const ALIGNS: Record<string, string> = {
-  start: "items-start",
-  center: "items-center",
-  end: "items-end",
-  stretch: "items-stretch",
-};
-
-function gapClass(value: unknown): string {
-  return GAPS[typeof value === "string" ? value : ""] ?? GAPS.m!;
+function spaceClass(value: unknown): string {
+  return SPACE[typeof value === "string" ? value : ""] ?? SPACE[DEFAULT_SPACE]!;
 }
 
 function alignClass(value: unknown): string {
-  return ALIGNS[typeof value === "string" ? value : ""] ?? ALIGNS.stretch!;
+  return ALIGN[typeof value === "string" ? value : ""] ?? ALIGN[DEFAULT_ALIGN]!;
 }
 
 export function A2uiRow({ props, childNodes }: A2uiNodeProps): ReactNode {
   return (
     <div
-      className={`flex flex-row ${gapClass(props.gap)} ${alignClass(props.align)} ${
+      className={`flex flex-row ${spaceClass(props.gap)} ${alignClass(props.align)} ${
         props.wrap ? "flex-wrap" : "flex-nowrap"
       }`}
     >
@@ -43,7 +42,7 @@ export function A2uiRow({ props, childNodes }: A2uiNodeProps): ReactNode {
 
 export function A2uiColumn({ props, childNodes }: A2uiNodeProps): ReactNode {
   return (
-    <div className={`flex flex-col ${gapClass(props.gap)} ${alignClass(props.align)}`}>
+    <div className={`flex flex-col ${spaceClass(props.gap)} ${alignClass(props.align)}`}>
       {childNodes}
     </div>
   );
@@ -58,7 +57,7 @@ const DENSITY: Record<string, string> = {
 export function A2uiList({ props, childNodes }: A2uiNodeProps): ReactNode {
   const density = DENSITY[typeof props.density === "string" ? props.density : ""] ?? DENSITY.standard!;
   return (
-    <ul className="flex flex-col divide-y divide-outline-variant/60">
+    <ul className="flex flex-col divide-y divide-outline-variant/50">
       {childNodes.map((node, index) => (
         // 子节点是纯展示结构，索引即身份（A2UI 侧用组件 id 定位，这里只做渲染分隔）
         <li key={index} className={`${density} first:pt-0 last:pb-0`}>
@@ -69,20 +68,13 @@ export function A2uiList({ props, childNodes }: A2uiNodeProps): ReactNode {
   );
 }
 
-const CARD_VARIANTS: Record<string, string> = {
-  elevated: "bg-surface shadow-sm border border-outline-variant/40",
-  filled: "bg-surface-container-high border border-transparent",
-  outlined: "bg-surface border border-outline-variant",
-};
-
 export function A2uiCard({ props, childNodes }: A2uiNodeProps): ReactNode {
-  const variant = CARD_VARIANTS[typeof props.variant === "string" ? props.variant : ""] ?? CARD_VARIANTS.filled!;
+  const variant =
+    CARD_VARIANT[typeof props.variant === "string" ? props.variant : ""] ?? CARD_VARIANT[DEFAULT_CARD_VARIANT]!;
   const title = typeof props.title === "string" ? props.title : "";
   return (
-    <section className={`flex flex-col gap-2 rounded-lg p-3 ${variant}`}>
-      {title ? (
-        <h4 className="text-xs font-semibold text-on-surface">{title}</h4>
-      ) : null}
+    <section className={`flex flex-col gap-2 ${SHAPE.m} p-3.5 ${variant}`}>
+      {title ? <h4 className={`${TEXT.title.m} text-on-surface`}>{title}</h4> : null}
       {childNodes}
     </section>
   );
@@ -98,8 +90,8 @@ export function A2uiTabs({ props, childNodes }: A2uiNodeProps): ReactNode {
   if (titles.length === 0) return <>{childNodes}</>;
   const active = Math.min(selected, titles.length - 1);
   return (
-    <div className="flex flex-col gap-2">
-      <div role="tablist" className="flex flex-wrap gap-1 border-b border-outline-variant/60 pb-1">
+    <div className="flex flex-col gap-3">
+      <div role="tablist" className="flex flex-wrap gap-1 border-b border-outline-variant">
         {titles.map((title, index) => (
           <button
             key={`${title}-${index}`}
@@ -107,10 +99,10 @@ export function A2uiTabs({ props, childNodes }: A2uiNodeProps): ReactNode {
             role="tab"
             aria-selected={index === active}
             onClick={() => setSelected(index)}
-            className={`rounded-full px-3 py-1 text-[11px] font-medium transition-colors ${
+            className={`-mb-px border-b-2 px-3 py-1.5 transition-colors ${TEXT.label.l} ${
               index === active
-                ? "bg-primary-container text-on-primary-container"
-                : "text-on-surface-variant hover:bg-surface-container-high"
+                ? `${ACCENT.indicator} ${ACCENT.text}`
+                : `border-transparent text-on-surface-variant ${STATE_LAYER}`
             }`}
           >
             {title}

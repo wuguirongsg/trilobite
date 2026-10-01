@@ -54,6 +54,7 @@ import {
 } from "lucide-react";
 import { MarkdownContent } from "../../agent/MarkdownContent";
 import { resolveBinding, safeLabel } from "../surfaceModel";
+import { SHAPE, STATE_LAYER, TEXT } from "../tokens";
 import type { A2uiNodeProps } from "../catalog";
 
 /** 与 sidecar `tlb_agent/a2ui/catalog.py` 的 ICON_NAMES 一一对应（改动必须同时改两处）。
@@ -128,7 +129,7 @@ export function A2uiText({ props, ctx }: A2uiNodeProps): ReactNode {
   const text = resolveBinding(props.text, ctx.dataModel) || asText(props.text);
   if (!text) return null;
   return (
-    <div className="text-xs sm:text-[13px] leading-relaxed text-on-surface">
+    <div className={`${TEXT.body.m} text-on-surface`}>
       <MarkdownContent content={text} />
     </div>
   );
@@ -141,7 +142,7 @@ export function A2uiIcon({ props }: A2uiNodeProps): ReactNode {
   if (!Glyph) {
     return (
       <span
-        className="inline-flex h-4 w-4 items-center justify-center rounded-full border border-outline-variant text-[9px] text-on-surface-variant"
+        className={`inline-flex h-4 w-4 items-center justify-center ${SHAPE.full} border border-outline-variant text-[9px] text-on-surface-variant`}
         title={`未知图标：${safeLabel(name) || "未命名"}`}
         aria-hidden
       >
@@ -159,7 +160,9 @@ export function A2uiImage({ props }: A2uiNodeProps): ReactNode {
     // 不回显原始地址：只报出被拒的 scheme，避免把敌意字符串写进界面
     const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(src.trim())?.[1]?.toLowerCase() ?? "";
     return (
-      <div className="rounded-md border border-dashed border-outline-variant px-3 py-2 text-[11px] text-on-surface-variant">
+      <div
+        className={`${SHAPE.m} border border-dashed border-outline-variant px-3 py-2 ${TEXT.body.s} text-on-surface-variant`}
+      >
         不支持的图片来源，已跳过{scheme ? `（scheme: ${scheme}）` : ""}
       </div>
     );
@@ -168,7 +171,7 @@ export function A2uiImage({ props }: A2uiNodeProps): ReactNode {
     <img
       src={src}
       alt={alt}
-      className="max-h-72 w-full rounded-md border border-outline-variant/60 object-contain"
+      className={`max-h-72 w-full ${SHAPE.m} border border-outline-variant/60 object-contain`}
       loading="lazy"
     />
   );
@@ -179,10 +182,11 @@ export function A2uiDivider(): ReactNode {
 }
 
 const BUTTON_VARIANTS: Record<string, string> = {
-  primary: "bg-primary text-on-primary border border-transparent",
-  tonal: "bg-primary-container text-on-primary-container border border-transparent",
-  outline: "bg-transparent text-primary border border-outline",
-  borderless: "bg-transparent text-primary border border-transparent",
+  primary: "bg-primary text-on-primary border border-transparent hover:bg-primary/90",
+  tonal:
+    "bg-primary-container text-on-primary-container border border-transparent hover:bg-primary-container/80",
+  outline: `bg-transparent text-primary border border-outline ${STATE_LAYER}`,
+  borderless: `bg-transparent text-primary border border-transparent ${STATE_LAYER}`,
 };
 
 export function A2uiButton({ props }: A2uiNodeProps): ReactNode {
@@ -202,7 +206,7 @@ export function A2uiButton({ props }: A2uiNodeProps): ReactNode {
       type="button"
       disabled
       title={title}
-      className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium opacity-70 ${variant}`}
+      className={`inline-flex items-center gap-1.5 ${SHAPE.full} px-4 py-2 transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${TEXT.label.l} ${variant}`}
     >
       {Glyph ? <Glyph className="h-3.5 w-3.5" aria-hidden /> : null}
       {label}
@@ -220,7 +224,7 @@ export function A2uiTextField({ id, props, ctx }: A2uiNodeProps): ReactNode {
   return (
     <label className="flex flex-col gap-1" htmlFor={inputId}>
       {label ? (
-        <span className="text-[11px] font-medium text-on-surface-variant">
+        <span className={`${TEXT.label.m} text-on-surface-variant`}>
           {label}
           {props.required ? <span className="text-error"> *</span> : null}
         </span>
@@ -231,7 +235,7 @@ export function A2uiTextField({ id, props, ctx }: A2uiNodeProps): ReactNode {
         value={value}
         placeholder={placeholder}
         onChange={(event) => setValue(event.target.value)}
-        className="w-full rounded-md border border-outline-variant bg-surface-container-lowest px-2.5 py-1.5 text-xs text-on-surface outline-none focus:border-primary"
+        className={`w-full ${SHAPE.m} border border-outline bg-surface-container-lowest px-3 py-2 text-sm text-on-surface outline-none transition-colors placeholder:text-on-surface-variant/50 focus:border-primary focus:ring-1 focus:ring-primary/30`}
       />
     </label>
   );

@@ -2,17 +2,23 @@
  *
  * 永不白屏：组件缺失、树不完整、引用了不存在的节点时，都渲染可见的降级占位，
  * 并在折叠区说明降级原因（便于模型与用户对齐"哪里没画出来"）。
+ *
+ * 视觉：面板沿用应用既有"输出块"的样子（surface-container-lowest + 细边框 + shadow-sm +
+ * chamfer-tr 切角），内层组件一律走 tokens.ts 的令牌。
  */
 
 import { Fragment, useMemo } from "react";
 import type { ReactNode } from "react";
 import { A2UI_COMPONENTS } from "./catalog";
 import { buildSurfaceTree, safeLabel } from "./surfaceModel";
+import { ACCENT, OVERLINE, SHAPE, TEXT } from "./tokens";
 import type { A2uiComponentDef, A2uiSurfaceSnapshot, A2uiTreeNode } from "./types";
 
 function UnsupportedComponent({ def }: { def: A2uiComponentDef }): ReactNode {
   return (
-    <div className="rounded-md border border-dashed border-outline-variant px-3 py-2 text-[11px] leading-relaxed text-on-surface-variant">
+    <div
+      className={`${SHAPE.m} border border-dashed border-outline-variant px-3 py-2 ${TEXT.body.s} text-on-surface-variant`}
+    >
       此界面包含当前版本不支持的元素：
       <span className="font-medium"> {safeLabel(def.component) || "未命名组件"}</span>
       <span className="text-on-surface-variant/60">（id: {safeLabel(def.id)}）</span>
@@ -62,32 +68,37 @@ export function A2uiSurfaceCard({ snapshot }: { snapshot: A2uiSurfaceSnapshot })
 
   return (
     <section
-      className="flex flex-col gap-2 rounded-lg border border-outline-variant/50 bg-surface-container-lowest p-3"
+      className={`flex flex-col gap-2.5 ${SHAPE.l} chamfer-tr overflow-hidden border border-outline-variant/50 bg-surface-container-lowest p-3.5 shadow-sm`}
       data-a2ui-surface={snapshot.surfaceId}
       data-a2ui-revision={snapshot.revision}
       data-a2ui-theme={snapshot.themeId ?? "neutral"}
       aria-label="生成的界面"
     >
-      {summary ? (
-        <p className="text-[11px] leading-relaxed text-on-surface-variant" aria-label="界面摘要">
-          {summary}
-        </p>
-      ) : null}
+      <header className="flex flex-col gap-0.5">
+        <span className={`${OVERLINE} ${ACCENT.overline}`}>界面</span>
+        {summary ? (
+          <p className={`${TEXT.title.m} text-on-surface`} aria-label="界面摘要">
+            {summary}
+          </p>
+        ) : null}
+      </header>
 
       {tree.root ? (
-        <div className="flex flex-col gap-2">{renderNode(tree.root)}</div>
+        <div className="flex flex-col gap-2.5">{renderNode(tree.root)}</div>
       ) : (
-        <div className="rounded-md border border-dashed border-outline-variant px-3 py-2 text-[11px] text-on-surface-variant">
+        <div
+          className={`${SHAPE.m} border border-dashed border-outline-variant px-3 py-2 ${TEXT.body.s} text-on-surface-variant`}
+        >
           界面数据不完整，未能渲染（缺少根组件 root）。
         </div>
       )}
 
       {degradations.length > 0 ? (
-        <details className="rounded-md border border-outline-variant/60 px-2.5 py-1.5">
-          <summary className="cursor-pointer text-[11px] text-on-surface-variant">
+        <details className={`${SHAPE.m} border border-outline-variant/60 px-2.5 py-1.5`}>
+          <summary className={`cursor-pointer ${TEXT.body.s} text-on-surface-variant`}>
             已降级渲染（{degradations.length} 项）
           </summary>
-          <ul className="mt-1 flex flex-col gap-0.5 text-[11px] text-on-surface-variant/80">
+          <ul className={`mt-1 flex flex-col gap-0.5 ${TEXT.body.s} text-on-surface-variant/80`}>
             {degradations.slice(0, 8).map((item) => (
               <li key={item}>{item}</li>
             ))}
