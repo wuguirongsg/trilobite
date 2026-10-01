@@ -93,7 +93,7 @@ version: "1.5.1"
 用户：「帮我看下今天有什么新鲜事」
 
 → 先取证（订阅记录 / 搜索），然后 `render_ui`：
-  `createSurface(surfaceId="today_news", themeId="editorial")`
+  `createSurface(surfaceId="today_news", catalogId="https://trilobite.app/catalogs/m3/v1", theme={"themeId":"editorial"})`
   + `updateComponents(root = Column[`
       `NewsItem(headline=头条标题, summary=两句内摘要, source=媒体, url=原文链接, time=原文时间, imageUrl=原文配图, prominence=lead),`
       `Section(title="国内", subtitle="3 条", variant="editorial")[List[NewsItem(headline, summary, source, url, time?, imageUrl?) × 3]],`

@@ -297,6 +297,7 @@ describe("新闻条目", () => {
     expect(html).toContain('alt="现场照片"');
     expect(html).toContain("阅读原文");
     expect(html).toContain("border-t-2");
+    expect(html).toContain("a2ui-editorial-section");
     expect(html).toContain("时间未标注");
   });
 });
