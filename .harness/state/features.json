@@ -1550,6 +1550,14 @@
       "passes": false
     },
     {
+      "id": "feat-a2ui-news-rich-items",
+      "priority": "P0",
+      "description": "新闻界面的完整信息与视觉分区：逐条标题、摘要、来源、时间、原文链接和可核实配图；头条与栏目使用不同的受控形制",
+      "acceptance": "真实模型生成的新闻页每条都有独立标题、正文摘要、来源及可打开的原文链接；发布时间有来源才显示具体时间，缺失时明确标注；至少头条配图来自原文公开元数据，无法获取时不伪造；栏目视觉分区清楚；8 条以内首页在宽窄真实窗口可读，旧快照可回放；契约/前端/工具测试和生产构建通过",
+      "depends_on": ["feat-a2ui-composition-quality", "feat-a2ui-surface-hierarchy"],
+      "passes": false
+    },
+    {
       "id": "feat-a2ui-l3-continuous",
       "status": "deferred",
       "deferred_reason": "2026-09-30 用户明确 L3 持续协作型交互本轮不做（持续消耗 token，需先具备节流与成本提示）",

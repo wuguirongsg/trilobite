@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-01] [用户·VERIFY] **新闻 A2UI 信息不完整**：用户实测新生成结果仍像标题罗列，缺少逐条正文、原文链接、配图、发布时间和栏目区分。真实快照显示 17 条报道中 16 条被输出为纯 `Text` 列表，栏目副标题代替了逐条来源。已启动 `NewsItem`、原文元信息读取与 editorial 栏目形制改造；真实模型再次生成和链接/图片实机验收前，`feat-a2ui-news-rich-items` 保持 `passes=false`。
+
 - [2026-10-01] [用户·VERIFY] **A2UI 生成结果缺少 M3 设计层次**：用户以「今日新闻速览」截图反馈，当前界面呈现为长摘要 + 等权重单列卡片，缺少主次、尺度、布局与形状变化。源码核查：`A2uiSurfaceCard` 把上下文 summary 当可见标题；`tokens.ts` 为聊天流收窄字体尺度；catalog 只有 Row/Column 而无自适应网格/列宽；主题包当前只覆盖颜色；生成技能固定推荐「一条一张 Card」。建议先以同一新闻数据做新旧构图对照和真实窗口验收，再决定是否增加受控布局模板/响应式原语；已实现组件与色板不能直接视为观感通过。`feat-a2ui-visual-baseline`、`feat-a2ui-expression-pack`、`feat-a2ui-theme-packs` 保持 `passes=false`。
 
 - [2026-09-30] [用户·DESIGN] **Agent 实时生成界面（A2UI 协议 + Material 3 设计语言）**：用户希望 Agent 在判断"界面比文字更合适"时自动构建 UI，直接发送 JSON（A2UI）而非 Markdown 语法，设计语言基于 m3.material.io，并要求一并设计交互逻辑与后端。已完成设计：A2UI v0.9.1 四消息 + action、sidecar 工具 `render_ui` + 两道 schema 校验 + 标准校验错误回灌自纠、前端自有 React 渲染器与 catalog、复用 `--ink-*` M3 令牌并补齐 typography/shape/elevation/motion、L0/L1/L2 交互分层（L2 必须先留可见操作回执再触发新 run，绑定 revision 与幂等键，权限等同用户输入）、action 随 `/chat` 结构化字段回传以复用准入/授权/账本、增量事件 + 收口快照回放、默认关闭的能力开关。含 7 个增量与 9 项待确认决策点。22:05 补充：内容自适应主题包（10 个语义主题包、HCT 构建期预生成色板 + 对比度校验、白名单 themeId、可锁定统一主题）与交互四层 L0–L3（L3 持续协作型含节流与成本提示）；不引入 @material/web 的判断已核查（web 组件库已归档、M3 Expressive 新形制 Compose 优先）。Proposed/planned，未改运行代码/Sprint/features。见 `docs/design/2026-09-30-agent-generated-ui-a2ui-m3.md`、`.harness/registry/decisions/2026-09-30-agent-generated-ui-a2ui.md`。
