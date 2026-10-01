@@ -42,9 +42,10 @@ version: "1.3.0"
 2. 一次调用可带多条消息，按序生效：`createSurface` → `updateComponents` → `updateDataModel`。
 3. 同一块界面用**同一个 surface_id 原地更新**（新界面换新 id），revision 自增。
 4. `summary` 必填：一句话说明这块界面展示了什么；它会进上下文、历史记录与无障碍朗读。
-5. `theme.themeId` 按内容语义选：`celebratory` 庆祝、`serious` 财务/法务、`technical` 终端/日志、
-   `editorial` 长文/报告、`premium` 推荐/选购、`urgent` 告警、`nature` / `calm` / `playful`，
-   没把握就用 `neutral`。每块界面最多一个视觉强调点。
+5. `theme.themeId` 按内容语义选：`celebratory` 庆祝、`serious` 财务/法务/合同、`technical` 终端/日志/指标、
+   `editorial` 长文/报告/读物、`premium` 推荐/选购/方案对比、`urgent` 告警/故障、`nature` 环境/户外、
+   `calm` 平静信息/健康、`playful` 轻松内容；`neutral` = **跟应用同调、不额外表态**，没把握就用它。
+   每块界面最多一个视觉强调点——主题是"调子"，不是"更花"。
 
 ## 怎么排（先想结构，再挑组件）
 

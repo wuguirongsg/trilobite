@@ -14,6 +14,8 @@
 ---
 
 <!-- 新条目追加到这里（上方） -->
+[2026-10-01 12:35] FIX 修掉一处**假守卫**：test_icon_whitelist_matches_installed_lucide 长期处于 skip（图标目录不存在），npm install 后才真跑，随即暴露它按 `.js` 找文件、而 lucide 1.x 发的是 `.mjs` → 44 个名字全部误报缺失。核实后白名单本身没问题，改为按 stem 收集（后缀只作过滤）。契约测试 37 项通过、无跳过。另同步 SKILL.md 的 neutral 语义（= 跟应用同调、不额外表态）。 → sidecar/tests/test_a2ui_contract.py, sidecar/skills/agent-generated-ui/SKILL.md
+
 [2026-10-01 12:30] DONE I4 主题包第一步：新增 @material/material-color-utilities（devDependency，构建期派生、不进运行时）；10 个语义主题 × 明暗 = 20 套色板，映射到 App.css 全部 25 个 --ink-* 角色，选择器 `[data-a2ui-theme=…]` / `.dark [data-a2ui-theme=…]`，只作用于 surface 包裹节点；构建链最前加三道硬门禁（对比度 12 项 × 20 套，最紧 4.53:1；覆盖全部色角色；themes/ 外不得引用 packs/derive；主题强调色不得重复），任一不过即中断构建。实测色板确实进产物（与渲染器同 chunk，随界面加载）。证据：主题包单测 9 项、前端全量 46 文件 322 项、tsc 0、生产构建成功。**I4 余下**：设置开关（跟随内容/锁定统一主题）+ 提示词选主题规则；真机观感待确认（feat-a2ui-theme-packs 仍 passes=false） → ui/src/components/a2ui/themes/, ui/scripts/gen-a2ui-themes.ts
 
 [2026-10-01 12:18] DONE 表现力包补充：Progress（线性/环形）+ DataTable（新属性类型 rows 二维表，数字列自动右对齐）交付，编排规范同步（技能升 1.3.0）。置于主题包 I4 之前，使 I4 色板一次覆盖全部组件。证据：契约 37 项、前端全量 313 项、tsc 0、生产构建成功。**真机效果待确认**（同表现力包） → sidecar/tlb_agent/a2ui, ui/src/components/a2ui/components/data.tsx

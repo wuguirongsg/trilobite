@@ -402,13 +402,20 @@ def test_catalog_schema_shape():
 
 
 def test_icon_whitelist_matches_installed_lucide():
+    """白名单里的图标必须在已装的 lucide-react 里真实存在（名字写错 = 运行时静默降级）。
+
+    别按后缀写死：lucide 1.x 发的是 `.mjs`（早期是 `.js`），写死 `.js` 会让这条守卫
+    在目录存在时全线误报、目录不存在时被 skip——等于一个不报警的假守卫（2026-10-01 踩过）。
+    这里按 stem 收集，后缀只作过滤。
+    """
     root = Path(__file__).resolve().parents[2] / "ui" / "node_modules" / "lucide-react" / "dist"
     candidates = [root / "esm" / "icons", root / "cjs" / "icons"]
     icons_dir = next((path for path in candidates if path.is_dir()), None)
     if icons_dir is None:
         pytest.skip("lucide-react 未安装，跳过图标白名单核对")
 
-    missing = sorted(name for name in ICON_NAMES if not (icons_dir / f"{name}.js").exists())
+    installed = {path.stem for path in icons_dir.iterdir() if path.suffix in {".js", ".mjs"}}
+    missing = sorted(name for name in ICON_NAMES if name not in installed)
     assert missing == [], f"白名单中这些图标在 lucide-react 里不存在：{missing}"
 
 
