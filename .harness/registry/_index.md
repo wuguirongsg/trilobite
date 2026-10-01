@@ -14,6 +14,7 @@
 ---
 
 <!-- 新条目追加到这里（上方） -->
+[2026-10-01 12:45] VERIFY A2UI 新闻速览截图与现有 M3 实现差距定位：信息架构等权重长卡片、summary 被当标题、字号整体偏小、布局原语不足、主题包仅配色；生成技能「一条一张 Card」强化重复形制。现有代码与色板已交付但真实观感仍未验收，相关 passes 保持 false；反馈已入 backlog。
 [2026-10-01 12:35] FIX 修掉一处**假守卫**：test_icon_whitelist_matches_installed_lucide 长期处于 skip（图标目录不存在），npm install 后才真跑，随即暴露它按 `.js` 找文件、而 lucide 1.x 发的是 `.mjs` → 44 个名字全部误报缺失。核实后白名单本身没问题，改为按 stem 收集（后缀只作过滤）。契约测试 37 项通过、无跳过。另同步 SKILL.md 的 neutral 语义（= 跟应用同调、不额外表态）。 → sidecar/tests/test_a2ui_contract.py, sidecar/skills/agent-generated-ui/SKILL.md
 
 [2026-10-01 12:30] DONE I4 主题包第一步：新增 @material/material-color-utilities（devDependency，构建期派生、不进运行时）；10 个语义主题 × 明暗 = 20 套色板，映射到 App.css 全部 25 个 --ink-* 角色，选择器 `[data-a2ui-theme=…]` / `.dark [data-a2ui-theme=…]`，只作用于 surface 包裹节点；构建链最前加三道硬门禁（对比度 12 项 × 20 套，最紧 4.53:1；覆盖全部色角色；themes/ 外不得引用 packs/derive；主题强调色不得重复），任一不过即中断构建。实测色板确实进产物（与渲染器同 chunk，随界面加载）。证据：主题包单测 9 项、前端全量 46 文件 322 项、tsc 0、生产构建成功。**I4 余下**：设置开关（跟随内容/锁定统一主题）+ 提示词选主题规则；真机观感待确认（feat-a2ui-theme-packs 仍 passes=false） → ui/src/components/a2ui/themes/, ui/scripts/gen-a2ui-themes.ts
