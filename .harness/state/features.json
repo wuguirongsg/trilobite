@@ -1491,7 +1491,7 @@
       "description": "A2UI 视觉基线与令牌层（把 expressive-tokens 的排版/形状/层级部分提前交付）：新增 a2ui/tokens.ts 作为唯一视觉来源（M3 排版角色 title/body/label、形状档位、高度级别、交互态、强调色预算、间距/对齐、卡片变体），11 个组件全部改为引用令牌不再写裸 class；卡片默认变体 filled→outlined（成排灰砖的直接原因）、卡片标题从 text-xs semibold 升到 title 尺度（原先比正文还小）；标签页从胶囊改为 M3 下划线式；面板沿用应用既有输出块语言（surface-container-lowest + 细边框 + shadow-sm + chamfer-tr 切角 + 上标标题栏）；并修掉三处契约一致性缺陷：Text.variant 被渲染器忽略（模型写的 headline/label 被静默丢弃）、List 未重置浏览器默认项目符号与 40px 缩进（preflight 关闭）、描边卡误用 outline-variant 导致边界不可见（改用 M3 的 outline 角色）",
       "acceptance": "机器项：令牌守卫测试（角色齐备、标题与正文不同、卡片默认变体为 outlined）、a2ui 单测、全量前端单测、tsc 与生产构建通过。人工项：真机观感确认（标题与正文层次可见、成排卡片不再是灰砖、标签页为下划线、面板与应用其它消息块风格一致）——注意 dev:no-watch 模式关闭 HMR 与文件监听，必须先重启应用",
       "depends_on": ["feat-a2ui-renderer-core"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-a2ui-expression-pack",
@@ -1515,7 +1515,7 @@
       "description": "surface 级主题包与内容自适应主题：10 个语义主题包（neutral/editorial/celebratory/serious/nature/technical/urgent/playful/calm/premium）、构建期 HCT 派生整套色角色、对比度校验、themeId 白名单校验、提示词语义选择规则、设置开关（默认跟随内容，可锁定统一主题）",
       "acceptance": "同一内容换主题包观感明显不同且在四套应用主题（含暗色）下均可读；对比度不达标的色板导致构建失败；themeId 不在白名单被拒；锁定统一主题后忽略 themeId；主题覆盖仅作用于该 surface 包裹节点、不污染全应用；构建与前端回归通过",
       "depends_on": ["feat-a2ui-renderer-core"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-a2ui-expressive-tokens",
@@ -1547,7 +1547,7 @@
       "description": "A2UI surface 可见标题与上下文 summary 分离、旧快照兼容及适合对话内界面的排版尺度和阅读宽度",
       "acceptance": "长 summary 不抢占首屏，可见标题只出现一次；旧快照可回放且 summary 不丢；1280px 与宽屏窗口下标题、头条、正文、来源层次明确且无过长行；契约与前端回归、类型检查、构建通过并有真实窗口截图",
       "depends_on": ["feat-a2ui-visual-baseline"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-a2ui-news-rich-items",

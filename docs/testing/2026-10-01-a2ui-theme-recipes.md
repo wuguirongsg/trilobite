@@ -24,6 +24,11 @@
 
 ## 待验收
 
-- 真实 Trilobite 聊天窗口中，固定三场景的多次模型生成、旧快照回放、主题设置切换、新闻原文与图片加载。
-- 真实桌面窗口四套应用主题与宽窄窗人工观感。尝试启动当前源码开发版时，`~/.trilobite-dev` 已被现有运行 Host pid 80069 持有，隔离保护拒绝第二个 Host；没有终止现有进程，也没有改写数据根。
-- `feat-a2ui-theme-packs`、`feat-a2ui-expressive-tokens`、`feat-a2ui-verify` 等功能项继续保持 `passes=false`，直至各自验收标准满足。
+- V5 真实聊天窗口中，固定三场景的多次模型生成、重连/重启后的旧快照与设置状态回放、新闻原文与图片核实。
+- `feat-a2ui-expressive-tokens`、`feat-a2ui-verify` 等独立功能项继续保持 `passes=false`，直至各自验收标准满足。
+
+## 用户后续人工验收反馈
+
+用户确认 V0、V1、V2、V4 已手动测试且没有明显问题，V3 的现有布局此前也测过。该反馈作为人工观感通过的直接证据，不再要求重复做同一轮视觉走查。结合已通过的前端测试、构建、浏览器主题与宽度检查，将 `feat-a2ui-visual-baseline`、`feat-a2ui-surface-hierarchy`、`feat-a2ui-theme-packs` 标记为通过。
+
+这不等于 V1 的全部量化条件或 V5 全链路已通过：现存记录未收齐新闻/方案对比/表单各 3 次的 JSON 和截图，也未证明每条新闻原文链接实际可打开、配图与原文一致。`feat-a2ui-composition-quality`、`feat-a2ui-news-rich-items` 和 V5 相关条目继续以各自验收标准为准。上面的 Host 占用只是本次代理无法另启第二个开发实例的限制，不代表用户没有完成手测。
