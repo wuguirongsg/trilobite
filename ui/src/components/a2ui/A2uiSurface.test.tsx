@@ -7,7 +7,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { useI18n } from "../../i18n";
 import { A2uiSurfaceCard } from "./A2uiSurface";
 import { A2UI_COMPONENTS, A2UI_COMPONENT_NAMES } from "./catalog";
-import { textRoleClass } from "./tokens";
+import { textRoleClass, toneSurface, toneText } from "./tokens";
 import type { A2uiComponentDef, A2uiSurfaceSnapshot } from "./types";
 
 // 必须早于模块导入：ChatMermaid 在导入期就读主题 store，进而调用 window.matchMedia
@@ -193,7 +193,22 @@ describe("前端组件目录", () => {
   // 必须与 sidecar `tlb_agent/a2ui/catalog.py` 的 COMPONENTS 保持一致（加/删组件要同时改两处）。
   it("matches the sidecar catalog whitelist", () => {
     expect(A2UI_COMPONENT_NAMES.slice().sort()).toEqual(
-      ["Button", "Card", "Column", "Divider", "Icon", "Image", "List", "Row", "Tabs", "Text", "TextField"],
+      [
+        "Button",
+        "Card",
+        "Chip",
+        "Column",
+        "Divider",
+        "Icon",
+        "Image",
+        "List",
+        "Row",
+        "Section",
+        "Stat",
+        "Tabs",
+        "Text",
+        "TextField",
+      ],
     );
     for (const name of A2UI_COMPONENT_NAMES) {
       expect(typeof A2UI_COMPONENTS[name]).toBe("function");
@@ -222,5 +237,32 @@ describe("契约与渲染器一致性（实机回归）", () => {
     // preflight 关闭时 ul 会带浏览器默认圆点与 40px 缩进，必须被重置
     expect(html).toContain("list-none");
     expect(html).toContain("p-0");
+  });
+});
+
+
+
+describe("表现力包（Chip / Stat / Section）", () => {
+  it("tone 落到色角色；Chip 是胶囊、Stat 数值带语义色、Section 标题已清默认外边距", () => {
+    const html = renderToStaticMarkup(
+      <A2uiSurfaceCard
+        snapshot={snapshot([
+          { id: "root", component: "Column", props: { children: ["sec"] } },
+          {
+            id: "sec",
+            component: "Section",
+            props: { title: "今日要闻", subtitle: "共 10 条", children: ["chip", "stat"] },
+          },
+          { id: "chip", component: "Chip", props: { label: "AI 监管", icon: "shield", tone: "primary" } },
+          { id: "stat", component: "Stat", props: { value: "10", label: "条", hint: "24 小时内" } },
+        ])}
+      />,
+    );
+    expect(html).toContain(toneSurface("primary"));
+    expect(html).toContain("rounded-full");
+    expect(html).toContain(toneText("primary"));
+    expect(html).toContain("m-0 ");
+    expect(html).toContain("今日要闻");
+    expect(html).toContain("AI 监管");
   });
 });

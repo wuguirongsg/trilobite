@@ -1,7 +1,7 @@
 ---
 name: Agent 生成界面（A2UI）
 description: "在对话里生成 Material 3 界面：条目清单、资讯摘要、方案对比、表单选择、表格与数值、多步操作。触发词：生成界面、做个界面、UI 卡片、表单、方案对比、选择卡片、资讯摘要、列表、清单、报表、A2UI、render_ui。"
-version: "1.1.0"
+version: "1.2.0"
 ---
 
 # Agent 生成界面（A2UI + Material 3）
@@ -46,6 +46,27 @@ version: "1.1.0"
    `editorial` 长文/报告、`premium` 推荐/选购、`urgent` 告警、`nature` / `calm` / `playful`，
    没把握就用 `neutral`。每块界面最多一个视觉强调点。
 
+## 怎么排（先想结构，再挑组件）
+
+| 要表达的东西 | 用什么 |
+|---|---|
+| 一条内容（标题 + 摘要 + 来源） | `Card`：`title` 放标题，`Text` 放摘要，`Text variant="label"` 放来源/时间 |
+| 分类、状态、标签（"AI 监管"、"进行中"） | `Chip`：`tone` 用语义色（`primary` 强调 / `error` 警示 / `neutral` 中性），可配 `icon`。**不要用文字假装标签** |
+| 关键数字（"10 条"、"3 个方案"、延迟） | `Stat`：`value` 是数字本体，`label` 说明它是什么，`hint` 补口径 |
+| 分组（章节、栏目） | `Section`（无边框，轻）或 `Card`（有边框，重） |
+| 并列短信息（图标 + 一句话） | `Row` + `Icon` + `Text variant="label"` |
+| 多条同类条目 | 一条一张 `Card`；或 `List`（自带分隔线） |
+| 分类多、一屏放不下 | `Tabs` 分类，别把所有条目平铺 |
+
+编排规则（都是实机踩出来的）：
+
+1. **一条一张卡**：不要把 5 条新闻塞进一个 `Text`，用 Markdown 项目符号堆。能用组件表达结构，就用组件。
+2. **别整屏平铺**：一屏 8~12 条以内；更多就给「头条 + 分类 + 其余折叠」，或按分类拆 `Tabs`。
+3. **强调色预算**：一块界面最多 1~2 处彩色 `tone`（通常在头条、状态标签、关键数字上）。**全是彩色就等于没有彩色**。
+4. **视觉锚点**：分类、来源、状态配上 `Icon`（图标名必须在白名单内），比纯文字好扫读。
+5. **字号层次**：`Text variant` 要用起来——`headline` 给界面级标题、`title` 给标题、`body` 给正文、`label` 给来源/时间。全用 `body` 等于没有层次。
+6. **分工不重复**：条目进界面，结论留正文，正文不要把条目再列一遍。
+
 ## 规矩
 
 - 组件与属性必须在目录白名单内；`children` 用组件 id 引用；根组件 id 固定为 `root`。
@@ -61,8 +82,14 @@ version: "1.1.0"
 
 → 先取证（订阅记录 / 搜索），然后 `render_ui`：
   `createSurface(surfaceId="today_news", themeId="editorial")`
-  + `updateComponents(root=Column[Card(标题 + 要点 + 来源) × N, Text(来源说明)])`
-  + `summary="今日要闻按主题分组的条目卡片"`
+  + `updateComponents(root = Column[`
+      `Section(title="今日要闻", subtitle="10 条 · 24 小时")[`
+        `Card(title=标题)[ Row[Icon(分类图标), Chip("AI 监管", tone="primary")],`
+                            `Text(一句话摘要),`
+                            `Text("来源 · 时间", variant="label") ] × N`
+      `]`
+    `])`
+  + `summary="今日要闻：按分类标注的条目卡片"`
 
 → 正文只写 1~2 句结论，例如「今天主线是 AI：白宫 AI 安全协议与数据中心扩张；硬件侧苹果 HomePad 传 10/13 发布。」
   **不要把每条新闻在正文里再列一遍。**

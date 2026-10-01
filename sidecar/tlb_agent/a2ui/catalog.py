@@ -5,7 +5,9 @@
 
 只声明"当前确实可渲染"的组件：feat-a2ui-renderer-core 的 10 个核心组件
 （Text/Icon/Image/Divider/Row/Column/List/Card/Button/TextField）加 Tabs
-（L1 本地切换的验收需要）。声明了却渲染不出来的组件会让模型白写，因此不预声明。
+（L1 本地切换的验收需要），以及 feat-a2ui-expression-pack 的 Chip / Stat / Section
+（分类标签、关键指标、无边框分组）。声明了却渲染不出来的组件会让模型白写，因此不预声明；
+Badge 与 Chip 视觉重叠，会让模型在两者之间二选一，先不声明——需要时用 Chip 代替。
 """
 
 from __future__ import annotations
@@ -86,6 +88,8 @@ _DENSITY = ("compact", "standard", "comfortable")
 _BUTTON_VARIANTS = ("primary", "tonal", "outline", "borderless")
 _CARD_VARIANTS = ("elevated", "filled", "outlined")
 _TEXT_INPUT_TYPES = ("text", "number", "date")
+# 强调色预算：语义 tone 用色角色表达，不暴露任意颜色值（模型不能写死色号）
+_TONES = ("neutral", "primary", "secondary", "tertiary", "error")
 
 # 组件规格：props 为属性白名单（未列出的属性一律拒绝）。
 _COMPONENTS: dict[str, dict[str, Any]] = {
@@ -171,6 +175,32 @@ _COMPONENTS: dict[str, dict[str, Any]] = {
             "selected": {"type": "int", "min": 0, "max": 7},
         },
     },
+    # 表现力包：让模型有「分类 / 指标 / 分组」的手段，而不是只能拿文字与分隔线拼
+    "Chip": {
+        "children": (),
+        "props": {
+            "label": {"type": "string", "required": True, "maxLength": 40},
+            "icon": {"type": "enum", "values": sorted(ICON_NAMES)},
+            "tone": {"type": "enum", "values": list(_TONES)},
+        },
+    },
+    "Stat": {
+        "children": (),
+        "props": {
+            "value": {"type": "string", "required": True, "maxLength": 40},
+            "label": {"type": "string", "required": True, "maxLength": 40},
+            "hint": {"type": "string", "maxLength": 80},
+            "tone": {"type": "enum", "values": list(_TONES)},
+        },
+    },
+    "Section": {
+        "children": ("children",),
+        "props": {
+            "children": {"type": "childlist", "required": True},
+            "title": {"type": "string", "maxLength": 120},
+            "subtitle": {"type": "string", "maxLength": 200},
+        },
+    },
 }
 
 COMPONENTS: dict[str, dict[str, Any]] = _COMPONENTS
@@ -215,3 +245,40 @@ def catalog_summary() -> str:
         props = ", ".join(spec["props"]) or "-"
         parts.append(f"{name}({props})")
     return "；".join(parts)
+
+
+def _prop_token(key: str, spec: dict[str, Any]) -> str:
+    """把一条属性规格压成提示词可读的短标记（枚举展开、图标枚举收敛成占位）。"""
+    kind = spec.get("type")
+    if kind == "enum":
+        values = list(spec.get("values") or [])
+        text = "图标名" if values == sorted(ICON_NAMES) else "|".join(map(str, values))
+    elif kind == "bool":
+        text = "bool"
+    elif kind == "int":
+        text = "int"
+    elif kind == "stringlist":
+        text = "str[]"
+    elif kind == "childlist":
+        text = "id[]"
+    elif kind == "binding":
+        text = "str|{path}"
+    elif kind == "action":
+        text = "{name,context}"
+    else:
+        text = "str"
+    return f"{key}:{text}" + ("!" if spec.get("required") else "")
+
+
+def catalog_prompt_block() -> str:
+    """提示词用的组件与图标清单，**由契约生成**。
+
+    2026-10-01 实机教训：这份清单原来是手写在 `render_ui` 的工具描述里的。新增组件
+    （Chip / Stat / Section）后没人记得同步——契约声明了、校验器也认，但模型根本不知道
+    它们存在，于是继续拿文字硬拼。凡是"契约里有、提示词里没有"的清单，都必须生成而非手写。
+    """
+    components = "；".join(
+        f"{name}({', '.join(_prop_token(key, item) for key, item in spec['props'].items())})"
+        for name, spec in COMPONENTS.items()
+    )
+    return f"组件（属性名后带 ! 为必填）：{components}。图标名只能取：{', '.join(sorted(ICON_NAMES))}"

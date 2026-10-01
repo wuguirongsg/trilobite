@@ -1494,6 +1494,14 @@
       "passes": false
     },
     {
+      "id": "feat-a2ui-expression-pack",
+      "priority": "P0",
+      "description": "表现力包：新增 Chip / Stat / Section 三种表达原语（分类标签、关键指标、无边框分组）+ 语义 tone 强调色规范（neutral/primary/secondary/tertiary/error，只用色角色、不暴露色号）+ 编排规范（一条一张 Card、Chip 标分类、Stat 给数字、Section 分组、一屏 8~12 条、强调色预算 1~2 处、Icon 加视觉锚点、Text.variant 按层次用）。同时把 render_ui 工具描述里手写的组件清单改为由契约生成（catalog_prompt_block），从根上消除「契约里有、提示词里没有」的走样。Badge 与 Chip 视觉重叠，刻意不声明",
+      "acceptance": "机器项：契约声明与校验（含 tone 闭集与必填字段）、前端渲染器兑现（catalog 注册表 + 跨层一致测试通过）、提示词清单由契约生成（覆盖每个组件与每个属性、占位符已替换）、sidecar 与前端全量回归、tsc 与生产构建通过。人工项：真机确认生成结果里真的用上了 Chip/Stat/Section 与语义色，扫读性优于纯文字列表——需重启应用后由人眼确认",
+      "depends_on": ["feat-a2ui-visual-baseline"],
+      "passes": false
+    },
+    {
       "id": "feat-a2ui-action-l2",
       "priority": "P0",
       "description": "L2 提交型交互闭环：可见操作记录卡片、action 随 `/chat` 以结构化字段回传、revision 门控、幂等键、权限等同用户输入、进入模型上下文的有界摘要投影",

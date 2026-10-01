@@ -434,3 +434,121 @@ def test_render_ui_guidance_is_default_action():
     assert "render_ui" in guidance
     assert "默认动作" in guidance, "生成界面必须写成默认动作，否则模型会退回纯文本"
     assert "不要把界面里的条目再复述一遍" in guidance, "必须明确分工，消解「会重复」的顾虑"
+
+
+
+# ── 表现力包（feat-a2ui-expression-pack）──────────────────────────────────
+
+def test_expression_pack_components_declared():
+    """Chip / Stat / Section 必须声明，且属性集合与前端渲染器能力一一对应。"""
+    assert {"Chip", "Stat", "Section"} <= set(COMPONENTS)
+    assert set(COMPONENTS["Chip"]["props"]) == {"label", "icon", "tone"}
+    assert COMPONENTS["Chip"]["props"]["label"]["required"] is True
+    assert set(COMPONENTS["Stat"]["props"]) == {"value", "label", "hint", "tone"}
+    assert COMPONENTS["Stat"]["props"]["value"]["required"] is True
+    assert COMPONENTS["Section"]["children"] == ("children",)
+    assert set(COMPONENTS["Section"]["props"]) == {"children", "title", "subtitle"}
+    assert catalog_schema()["components"]["Chip"]["props"]["tone"]["values"] == [
+        "neutral",
+        "primary",
+        "secondary",
+        "tertiary",
+        "error",
+    ]
+
+
+def test_chip_tone_is_closed_set():
+    """tone 必须是闭集，且错误信息要给出可用取值——否则模型只会反复试错。"""
+    result = _apply(
+        [
+            _create(),
+            _update(
+                items=[
+                    {"id": "root", "component": "Column", "props": {"children": ["c"]}},
+                    {"id": "c", "component": "Chip", "props": {"label": "AI 监管", "tone": "critical"}},
+                ]
+            ),
+        ]
+    )
+    assert result["ok"] is False
+    blob = json.dumps(result["errors"], ensure_ascii=False)
+    assert "critical" not in blob, "错误信息不应回显模型写的非法值"
+    assert "neutral" in blob and "error" in blob
+
+
+def test_expression_pack_requires_core_fields():
+    missing_label = _apply(
+        [
+            _create(),
+            _update(
+                items=[
+                    {"id": "root", "component": "Column", "props": {"children": ["c"]}},
+                    {"id": "c", "component": "Chip", "props": {"tone": "primary"}},
+                ]
+            ),
+        ]
+    )
+    assert missing_label["ok"] is False
+    assert "label" in json.dumps(missing_label["errors"], ensure_ascii=False)
+
+    missing_value = _apply(
+        [
+            _create(),
+            _update(
+                items=[
+                    {"id": "root", "component": "Column", "props": {"children": ["s"]}},
+                    {"id": "s", "component": "Stat", "props": {"label": "条数"}},
+                ]
+            ),
+        ]
+    )
+    assert missing_value["ok"] is False
+    assert "value" in json.dumps(missing_value["errors"], ensure_ascii=False)
+
+
+def test_expression_pack_tree_renders():
+    result = _apply(
+        [
+            _create(),
+            _update(
+                items=[
+                    {"id": "root", "component": "Column", "props": {"children": ["sec"], "gap": "m"}},
+                    {"id": "sec", "component": "Section", "props": {"title": "今日要闻", "children": ["chip", "stat"]}},
+                    {"id": "chip", "component": "Chip", "props": {"label": "AI 监管", "icon": "shield", "tone": "primary"}},
+                    {"id": "stat", "component": "Stat", "props": {"value": "10", "label": "条", "hint": "24 小时内"}},
+                ]
+            ),
+        ]
+    )
+    assert result["ok"] is True, result.get("errors")
+    assert result["component_count"] == 4
+    assert {item["component"] for item in result["components"]} == {"Column", "Section", "Chip", "Stat"}
+
+
+
+def test_prompt_block_is_generated_from_contract():
+    """提示词里的组件清单必须由契约生成：手写清单会漏掉新组件（实机踩过）。"""
+    from tlb_agent.a2ui.catalog import catalog_prompt_block
+
+    block = catalog_prompt_block()
+    for name, spec in COMPONENTS.items():
+        assert f"{name}(" in block, f"{name} 未出现在提示词清单里"
+        for key in spec["props"]:
+            assert f"{key}:" in block, f"{name}.{key} 未出现在提示词清单里"
+    assert "Chip(" in block and "Stat(" in block and "Section(" in block
+    assert "tone:neutral|primary|secondary|tertiary|error" in block
+    # 图标枚举不能在提示词里按 name:值 展开（44 个名字会挤占上下文），单独一行列出
+    assert "图标名只能取：" in block
+    assert "arrow-left" in block
+
+
+def test_render_ui_description_exposes_new_components():
+    """模型是从工具描述里认识组件目录的：新组件必须出现在那里，占位符必须被替换。"""
+    from tlb_agent.a2ui.tools import A2UI_CATALOG_TOOLS
+
+    tool = next(item for item in A2UI_CATALOG_TOOLS if item.name == "render_ui")
+    description = tool.description or ""
+    assert "__COMPONENTS__" not in description
+    assert "__CATALOG_ID__" not in description
+    assert "Chip(" in description and "Stat(" in description and "Section(" in description
+    assert "tone:neutral|primary|secondary|tertiary|error" in description

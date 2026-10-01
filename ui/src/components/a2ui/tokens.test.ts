@@ -7,6 +7,8 @@ import {
   SHAPE,
   TEXT,
   textRoleClass,
+  toneSurface,
+  toneText,
 } from "./tokens";
 
 const ROLES = ["display", "headline", "title", "body", "label"] as const;
@@ -59,5 +61,24 @@ describe("契约与渲染器的一致性", () => {
     expect(DEFAULT_CARD_VARIANT).toBe("outlined");
     expect(CARD_VARIANT.outlined).toContain("border-outline");
     expect(CARD_VARIANT.outlined.includes("border-outline-variant")).toBe(false);
+  });
+});
+
+
+describe("语义 tone", () => {
+  it("五个 tone 都落到具体色角色，且未知 tone 回落中性而不是无色", () => {
+    for (const tone of ["neutral", "primary", "secondary", "tertiary", "error"]) {
+      expect(toneSurface(tone)).toContain("bg-");
+      expect(toneText(tone)).toContain("text-");
+    }
+    expect(toneSurface("critical")).toBe(toneSurface("neutral"));
+    expect(toneText(undefined)).toBe(toneText("neutral"));
+  });
+
+  it("底色用色角色（能被主题包整体替换），不写死色号", () => {
+    const all = ["neutral", "primary", "secondary", "tertiary", "error"].map((tone) => toneSurface(tone)).join(" ");
+    expect(all).not.toMatch(/#[0-9a-f]{3,8}/i);
+    expect(toneSurface("error")).toContain("error");
+    expect(toneText("error")).toContain("error");
   });
 });

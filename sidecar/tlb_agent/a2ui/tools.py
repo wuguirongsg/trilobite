@@ -14,7 +14,7 @@ from typing import Any
 
 from langchain_core.tools import tool
 
-from tlb_agent.a2ui.catalog import CATALOG_ID, THEME_PACKS
+from tlb_agent.a2ui.catalog import CATALOG_ID, THEME_PACKS, catalog_prompt_block
 from tlb_agent.a2ui.validator import apply_messages
 
 _ENV_FLAG = "TLB_A2UI_ENABLED"
@@ -61,11 +61,7 @@ def _build_render_ui(conversation_id: str):
               绑定数据（TextField 的 value 用 {"path":"/字段"} 读取）。
             - deleteSurface: {surfaceId}
           summary: 一句话说明这块界面展示了什么（必填，会进上下文与历史记录）。
-            组件：Text(text,variant) Icon(name,size) Image(src,alt) Divider
-            Row(children,gap,align,wrap) Column(children,gap,align)
-            List(children,density) Card(children,variant,title)
-            Button(label,variant,icon,action) TextField(label,value,placeholder,inputType,required)
-            Tabs(titles,children,selected)
+            __COMPONENTS__
             children 是子组件 id 列表；gap 取 none/xs/s/m/l/xl；
             需要用户点击后由你继续处理时，给 Button 加
             action={"name":"submit","context":{...}}——这会生成一条用户可见的操作记录。
@@ -117,8 +113,11 @@ def _build_render_ui(conversation_id: str):
         )
 
     render_ui.description = (
-        render_ui.description or ""
-    ).replace("__CATALOG_ID__", CATALOG_ID).replace("__THEME_PACKS__", " / ".join(THEME_PACKS))
+        (render_ui.description or "")
+        .replace("__CATALOG_ID__", CATALOG_ID)
+        .replace("__THEME_PACKS__", " / ".join(THEME_PACKS))
+        .replace("__COMPONENTS__", catalog_prompt_block())
+    )
     return render_ui
 
 

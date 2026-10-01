@@ -135,11 +135,25 @@ export function A2uiText({ props, ctx }: A2uiNodeProps): ReactNode {
   );
 }
 
+/** 图标复用入口：同一份白名单与尺寸档，颜色交给调用方（Chip 等需要跟随 tone）。 */
+export function A2uiGlyph({
+  name,
+  size = "s",
+  className = "text-on-surface-variant",
+}: {
+  name: unknown;
+  size?: string;
+  className?: string;
+}): ReactNode {
+  const Glyph = A2UI_ICONS[asText(name)];
+  if (!Glyph) return null;
+  const sizeClass = ICON_SIZES[asText(size)] ?? ICON_SIZES.m;
+  return <Glyph className={`${sizeClass} shrink-0 ${className}`} aria-hidden />;
+}
+
 export function A2uiIcon({ props }: A2uiNodeProps): ReactNode {
   const name = asText(props.name);
-  const Glyph = A2UI_ICONS[name];
-  const size = ICON_SIZES[asText(props.size)] ?? ICON_SIZES.m;
-  if (!Glyph) {
+  if (!A2UI_ICONS[name]) {
     return (
       <span
         className={`inline-flex h-4 w-4 items-center justify-center ${SHAPE.full} border border-outline-variant text-[9px] text-on-surface-variant`}
@@ -150,7 +164,7 @@ export function A2uiIcon({ props }: A2uiNodeProps): ReactNode {
       </span>
     );
   }
-  return <Glyph className={`${size} shrink-0 text-on-surface-variant`} aria-hidden />;
+  return <A2uiGlyph name={name} size={asText(props.size)} />;
 }
 
 export function A2uiImage({ props }: A2uiNodeProps): ReactNode {

@@ -125,3 +125,38 @@ export const CARD_VARIANT: Record<string, string> = {
 };
 
 export const DEFAULT_CARD_VARIANT = "outlined";
+
+
+/** 语义 tone：强调色预算的唯一出口。
+ *
+ * 界面主体保持中性灰白，彩色只出现在 Chip / Stat 这类小元素上；且只暴露语义
+ * （primary / error …）不暴露色号——这样主题包接入后，同一份界面会自动换调子。
+ * 与 sidecar `catalog.py` 的 _TONES 保持一致（闭集，写错会被契约挡下）。
+ */
+export const TONE_NAMES = ["neutral", "primary", "secondary", "tertiary", "error"] as const;
+
+const TONE_SURFACE: Record<string, string> = {
+  neutral: "bg-surface-container text-on-surface-variant",
+  primary: "bg-primary/10 text-primary",
+  secondary: "bg-secondary/10 text-secondary",
+  tertiary: "bg-tertiary/10 text-tertiary",
+  error: "bg-error/10 text-error",
+};
+
+const TONE_TEXT: Record<string, string> = {
+  neutral: "text-on-surface",
+  primary: "text-primary",
+  secondary: "text-secondary",
+  tertiary: "text-tertiary",
+  error: "text-error",
+};
+
+/** 带底色的小标签（Chip）：未知 tone 回落中性，不静默变成无色块。 */
+export function toneSurface(tone: unknown): string {
+  return TONE_SURFACE[typeof tone === "string" ? tone : ""] ?? TONE_SURFACE.neutral!;
+}
+
+/** 只着色不着底（Stat 的数值）：数值是界面的视觉锚点。 */
+export function toneText(tone: unknown): string {
+  return TONE_TEXT[typeof tone === "string" ? tone : ""] ?? TONE_TEXT.neutral!;
+}
