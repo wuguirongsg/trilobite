@@ -70,19 +70,19 @@ export function A2uiSurfaceCard({ snapshot }: { snapshot: A2uiSurfaceSnapshot })
 
   return (
     <section
-      className={`flex flex-col gap-2.5 ${SHAPE.l} chamfer-tr overflow-hidden border border-outline-variant/50 bg-surface-container-lowest p-3.5 shadow-sm`}
+      className={`flex w-full min-w-0 flex-col gap-2.5 ${SHAPE.l} chamfer-tr overflow-hidden border border-outline-variant/50 bg-surface-container-lowest p-3.5 shadow-sm`}
       data-a2ui-surface={snapshot.surfaceId}
       data-a2ui-revision={snapshot.revision}
       data-a2ui-theme={snapshot.themeId ?? "neutral"}
       aria-label="生成的界面"
     >
-      <header className="flex max-w-[760px] flex-col gap-0.5">
+      <header className="flex min-w-0 flex-col gap-0.5">
         <h2 className={`m-0 ${TEXT.headline.l} text-on-surface`}>{title || "生成的界面"}</h2>
         {summary && summary !== title ? <p className="sr-only">{summary}</p> : null}
       </header>
 
       {tree.root ? (
-        <div className="a2ui-surface-body flex w-full max-w-[760px] flex-col gap-2.5">{renderNode(tree.root)}</div>
+        <div className="a2ui-surface-body flex w-full min-w-0 flex-col gap-2.5">{renderNode(tree.root)}</div>
       ) : (
         <div
           className={`${SHAPE.m} border border-dashed border-outline-variant px-3 py-2 ${TEXT.body.s} text-on-surface-variant`}

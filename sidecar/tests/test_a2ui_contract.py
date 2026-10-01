@@ -610,6 +610,55 @@ def test_news_item_requires_story_text_and_source_link():
         assert bad["ok"] is False
 
 
+def test_render_ui_enriches_news_images_from_original_links(monkeypatch):
+    from tlb_agent.a2ui import tools as a2ui_tools
+
+    seen = []
+
+    def previews(urls):
+        seen.extend(urls)
+        return [{"url": urls[0], "image_url": "https://news.example.com/photo.jpg",
+                 "published_at": "2026-10-01T10:30:00+08:00"}]
+
+    monkeypatch.setattr(a2ui_tools, "get_article_previews", previews)
+    messages = [_create(), _update(items=[
+        {"id": "root", "component": "Column", "props": {"children": ["story"]}},
+        {"id": "story", "component": "NewsItem", "props": {
+            "headline": "今日头条", "summary": "事件的简短正文。", "source": "示例媒体",
+            "url": "https://news.example.com/story", "prominence": "lead",
+        }},
+    ])]
+    tool = a2ui_tools.build_a2ui_tools(CONV, force=True)[0]
+    result = json.loads(tool.invoke({"surface_id": "s1", "messages": messages,
+                                     "summary": "新闻摘要", "title": "今日要闻"}))
+    assert result["ok"] is True
+    story = next(item for item in result["ui_surface"]["components"] if item["id"] == "story")
+    assert story["props"]["imageUrl"] == "https://news.example.com/photo.jpg"
+    assert story["props"]["time"] == "2026-10-01T10:30:00+08:00"
+    assert "imageUrl" not in messages[1]["updateComponents"]["components"][1]["props"]
+    assert seen == ["https://news.example.com/story"]
+
+
+def test_render_ui_requires_at_least_one_news_image(monkeypatch):
+    from tlb_agent.a2ui import tools as a2ui_tools
+
+    monkeypatch.setattr(a2ui_tools, "get_article_previews",
+                        lambda urls: [{"url": url, "image_url": "", "published_at": ""} for url in urls])
+    messages = [_create(), _update(items=[
+        {"id": "root", "component": "Column", "props": {"children": ["story"]}},
+        {"id": "story", "component": "NewsItem", "props": {
+            "headline": "今日头条", "summary": "事件的简短正文。", "source": "示例媒体",
+            "url": "https://news.example.com/story",
+        }},
+    ])]
+    tool = a2ui_tools.build_a2ui_tools(CONV, force=True)[0]
+    result = json.loads(tool.invoke({"surface_id": "s1", "messages": messages,
+                                     "summary": "新闻摘要", "title": "今日要闻"}))
+    assert result["ok"] is False
+    assert "配图" in result["errors"][0]["message"]
+    assert SurfaceStore.get().get_record(CONV, "s1") is None
+
+
 
 # ── 表现力包补充（Progress / DataTable）────────────────────────────────────
 

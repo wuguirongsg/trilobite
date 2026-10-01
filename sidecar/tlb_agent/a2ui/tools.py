@@ -10,18 +10,21 @@ from __future__ import annotations
 import json
 import os
 import re
+from copy import deepcopy
 from typing import Any
 
 from langchain_core.tools import tool
 
 from tlb_agent.a2ui.catalog import CATALOG_ID, THEME_PACKS, catalog_prompt_block
 from tlb_agent.a2ui.validator import apply_messages
+from tlb_agent.tools.article_preview import get_article_previews, _public_url
 
 _ENV_FLAG = "TLB_A2UI_ENABLED"
 _TRUTHY = {"1", "true", "yes", "on"}
 _SURFACE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _MAX_SUMMARY = 200
 _MAX_TITLE = 60
+_MAX_NEWS_PREVIEWS = 8
 
 _override: bool | None = None
 
@@ -38,6 +41,56 @@ def set_a2ui_enabled_for_test(value: bool | None) -> None:
     _override = value
 
 
+def _enrich_news_messages(messages: list) -> list:
+    """按原文链接补齐模型遗漏的图片和发布时间，不改动模型提交的消息。"""
+    enriched = deepcopy(messages)
+    stories: list[tuple[dict, str]] = []
+    for message in enriched:
+        if not isinstance(message, dict):
+            continue
+        update = message.get("updateComponents")
+        if not isinstance(update, dict) or not isinstance(update.get("components"), list):
+            continue
+        for component in update["components"]:
+            if not isinstance(component, dict) or component.get("component") != "NewsItem":
+                continue
+            props = component.get("props")
+            if not isinstance(props, dict) or props.get("imageUrl"):
+                continue
+            url = _public_url(props.get("url"))
+            if url:
+                stories.append((props, url))
+    urls = list(dict.fromkeys(url for _, url in stories))[:_MAX_NEWS_PREVIEWS]
+    if not urls:
+        return enriched
+    previews = {item["url"]: item for item in get_article_previews(urls)}
+    for props, url in stories:
+        preview = previews.get(url, {})
+        if preview.get("image_url"):
+            props["imageUrl"] = preview["image_url"]
+        if not props.get("time") and preview.get("published_at"):
+            props["time"] = preview["published_at"][:40]
+    return enriched
+
+
+def _news_image_coverage(messages: list) -> tuple[int, int]:
+    news = images = 0
+    for message in messages:
+        if not isinstance(message, dict):
+            continue
+        update = message.get("updateComponents")
+        if not isinstance(update, dict) or not isinstance(update.get("components"), list):
+            continue
+        for component in update["components"]:
+            if not isinstance(component, dict) or component.get("component") != "NewsItem":
+                continue
+            news += 1
+            props = component.get("props") or {}
+            if isinstance(props, dict) and _public_url(props.get("imageUrl")):
+                images += 1
+    return news, images
+
+
 def _build_render_ui(conversation_id: str):
     @tool
     def render_ui(surface_id: str, messages: list, summary: str, title: str = "") -> str:
@@ -49,7 +102,9 @@ def _build_render_ui(conversation_id: str):
         读懂的文字摘要**，界面是增强而不是唯一载体。
         先分重点与次要项：新闻首页最多展示 8 条，使用一条 NewsItem(prominence=lead)
         和分类 Section(variant=editorial) 内的紧凑 List[NewsItem]。每条必须有独立
-        的 headline、summary、source、原文 url；time/imageUrl 只填原文可核实的值。
+        的 headline、summary、source、原文 url；render_ui 会按原文 URL 自动补齐
+        可核实的配图和发布时间。新闻界面至少需要一张真实报道配图，
+        优先选择原文有配图的报道；无法核实则不编造。
         不要用单个 Text 罗列标题，也不要把来源写在整个 Section 上。
         对比多字段用 DataTable，关键数值用 Stat。
 
@@ -110,7 +165,16 @@ def _build_render_ui(conversation_id: str):
         if errors:
             return json.dumps({"ok": False, "errors": errors}, ensure_ascii=False)
 
-        result = apply_messages(conversation_id, str(surface_id), messages, summary=text, title=visible_title)
+        enriched = _enrich_news_messages(messages)
+        news_count, image_count = _news_image_coverage(enriched)
+        if news_count and not image_count:
+            return json.dumps({
+                "ok": False,
+                "errors": [{"code": "VALIDATION_FAILED", "path": "/messages",
+                            "message": "新闻界面至少需要一张可核实的报道配图；请换有原文配图的报道链接后重试"}],
+                "retry_hint": "请检索带原文配图的报道，不要编造图片地址；若仍无法取得配图，改用文本回答。",
+            }, ensure_ascii=False)
+        result = apply_messages(conversation_id, str(surface_id), enriched, summary=text, title=visible_title)
         if not result.get("ok"):
             return json.dumps(
                 {

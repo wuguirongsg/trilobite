@@ -12,12 +12,14 @@ from urllib.parse import urljoin, urlsplit
 import requests
 from langchain_core.tools import tool
 
-_MAX_URLS = 6
+_MAX_URLS = 8
 _MAX_HTML_BYTES = 256 * 1024
 _META_KEYS = {
     "og:title": "title",
     "og:image": "image_url",
+    "og:image:secure_url": "image_url",
     "twitter:image": "image_url",
+    "twitter:image:src": "image_url",
     "og:site_name": "site_name",
     "article:published_time": "published_at",
     "datepublished": "published_at",
@@ -51,16 +53,66 @@ class _PreviewParser(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.meta: dict[str, str] = {}
+        self._json_ld = False
+        self._json_ld_text = ""
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "script" and (dict(attrs).get("type") or "").lower() == "application/ld+json":
+            self._json_ld = True
+            self._json_ld_text = ""
+            return
+        if tag == "link":
+            item = dict(attrs)
+            if "image_src" in (item.get("rel") or "").lower().split() and item.get("href"):
+                self.meta.setdefault("image_url", item["href"][:2000])
+            return
         if tag != "meta":
             return
         item = dict(attrs)
-        key = (item.get("property") or item.get("name") or "").lower()
+        key = (item.get("property") or item.get("name") or item.get("itemprop") or "").lower()
+        if key == "image":
+            key = "og:image"
         field = _META_KEYS.get(key)
         value = (item.get("content") or "").strip()
         if field and value and field not in self.meta:
             self.meta[field] = value[:2000]
+
+    def handle_data(self, data: str) -> None:
+        if self._json_ld and len(self._json_ld_text) < 32_000:
+            self._json_ld_text += data[:32_000 - len(self._json_ld_text)]
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag != "script" or not self._json_ld:
+            return
+        self._json_ld = False
+        try:
+            payload = json.loads(self._json_ld_text)
+        except (ValueError, TypeError):
+            return
+        entries = payload if isinstance(payload, list) else [payload]
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            candidates = entry.get("@graph") if isinstance(entry.get("@graph"), list) else [entry]
+            for article in candidates:
+                if not isinstance(article, dict):
+                    continue
+                kind = article.get("@type", "")
+                kinds = kind if isinstance(kind, list) else [kind]
+                if not any(isinstance(value, str) and value.rsplit("/", 1)[-1] in {
+                    "Article", "NewsArticle", "ReportageNewsArticle",
+                } for value in kinds):
+                    continue
+                image = article.get("image")
+                if isinstance(image, list):
+                    image = image[0] if image else ""
+                if isinstance(image, dict):
+                    image = image.get("url") or image.get("contentUrl")
+                if isinstance(image, str) and image:
+                    self.meta.setdefault("image_url", image[:2000])
+                published = article.get("datePublished")
+                if isinstance(published, str) and published:
+                    self.meta.setdefault("published_at", published[:2000])
 
 
 def _fetch_one(url: str) -> dict[str, str]:
@@ -109,20 +161,25 @@ def _fetch_one(url: str) -> dict[str, str]:
                 }
             finally:
                 response.close()
-    except requests.RequestException as exc:
+    except (requests.RequestException, ValueError) as exc:
         return {"url": original, "error": type(exc).__name__}
     return {"url": original, "error": "跳转次数过多"}
 
 
+def get_article_previews(urls: list[str]) -> list[dict[str, str]]:
+    """供工具和 A2UI 渲染入口共用的有界批量读取。"""
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        return list(pool.map(_fetch_one, urls[:_MAX_URLS]))
+
+
 @tool
 def fetch_article_previews(urls: list[str]) -> str:
-    """批量读取已检索新闻原文页的配图和发布时间（最多 6 个 URL）。
+    """批量读取已检索新闻原文页的配图和发布时间（最多 8 个 URL）。
 
-    只返回原文页面公开声明的 og:image / article:published_time 等元信息；
+    只返回原文页面公开声明的图片/发布时间等元信息；
     若没有就返回空字段，不能凭空编造图片、时间或原文链接。
     """
     if not isinstance(urls, list) or not urls or len(urls) > _MAX_URLS:
         return json.dumps({"error": f"urls 需要 1～{_MAX_URLS} 个地址"}, ensure_ascii=False)
-    with ThreadPoolExecutor(max_workers=3) as pool:
-        results = list(pool.map(_fetch_one, urls))
+    results = get_article_previews(urls)
     return json.dumps({"items": results}, ensure_ascii=False)

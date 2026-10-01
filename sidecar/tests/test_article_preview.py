@@ -35,6 +35,29 @@ def test_article_preview_reads_original_metadata(monkeypatch):
     }
 
 
+def test_article_preview_reads_news_article_structured_image(monkeypatch):
+    class StructuredResponse(_Response):
+        def iter_content(self, chunk_size):
+            yield (b'<html><head><script type="application/ld+json">'
+                   b'{"@type":"NewsArticle","image":{"url":"/photos/story.webp"},'
+                   b'"datePublished":"2026-10-01T08:00:00+08:00"}'
+                   b'</script></head></html>')
+
+    monkeypatch.setattr(article_preview.requests, "get", lambda *args, **kwargs: StructuredResponse())
+    result = article_preview._fetch_one("https://news.example.com/story")
+    assert result["image_url"] == "https://news.example.com/photos/story.webp"
+    assert result["published_at"] == "2026-10-01T08:00:00+08:00"
+
+
+def test_article_preview_reads_image_src_link(monkeypatch):
+    class LinkResponse(_Response):
+        def iter_content(self, chunk_size):
+            yield b'<link rel="image_src" href="https://cdn.example.com/story.jpg">'
+
+    monkeypatch.setattr(article_preview.requests, "get", lambda *args, **kwargs: LinkResponse())
+    assert article_preview._fetch_one("https://news.example.com/story")["image_url"] == "https://cdn.example.com/story.jpg"
+
+
 def test_article_preview_rejects_local_and_non_web_urls():
     for url in ("file:///tmp/p.jpg", "http://127.0.0.1/a", "http://localhost/a", "https://user:pass@example.com/a"):
         assert not article_preview._public_url(url)

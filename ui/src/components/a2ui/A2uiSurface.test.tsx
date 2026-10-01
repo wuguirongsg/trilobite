@@ -74,6 +74,8 @@ describe("A2uiSurfaceCard 渲染", () => {
     expect(html).toContain('data-a2ui-surface="deploy_plan"');
     expect(html).toContain('data-a2ui-revision="3"');
     expect(html).toContain('data-a2ui-theme="neutral"');
+    expect(html).toContain('class="flex w-full min-w-0 flex-col gap-2.5');
+    expect(html).toContain('class="a2ui-surface-body flex w-full min-w-0 flex-col gap-2.5"');
     expect(html).toContain("方案对比");
     expect(html).toContain("<strong>要点</strong>");
     expect(html).toContain("预算");

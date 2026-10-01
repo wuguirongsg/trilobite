@@ -603,7 +603,7 @@ def _build_capability_guidance(tools: list) -> str:
         lines.append(
             "- **生成界面（默认动作）**：内容只要是**条目化/结构化**的，就**默认用 render_ui 生成界面**，不要等用户要求、也不要用长文代替：资讯或新闻摘要、清单列表（≥3 个同类条目）、多方案或多字段对比、需要用户选择或填写、表格与数值、分步操作或检查清单、卡片化摘要。判断句：内容主要是「一列东西」→ 界面；主要是「一段道理」（解释、结论、代码、推理链）→ 文本。\n"
             "- **文字与界面分工**：条目放进界面，结论留在正文——正文只给 1~2 句可独立读懂的结论或建议，**不要把界面里的条目再复述一遍**（那才是重复）。界面生成失败或能力开关关闭时，正文本身仍要完整可读；校验失败最多按 errors 修正重试一次，仍失败就改用文本。\n"
-            "- **怎么排**：render_ui 的 title 是短标题，summary 是上下文说明。新闻首页选最多 8 条可核实报道，先从 web_search 保留每条原文 URL，再用 fetch_article_previews 批量查头条及其他重点条目的原文配图/发布时间；没有元数据不要编造。用 1 条 NewsItem(prominence=lead) + 分类 Section(variant=editorial) 内的 List[NewsItem]；每条独立填写 headline/summary/source/url，核实后才填 time/imageUrl。不要只列标题，也不要把来源写成整个栏目共享。对比用 Stat/Chip/DataTable；表单在 L2 可用前不放提交按钮。不要把多条信息塞进单个 Markdown Text。"
+            "- **怎么排**：render_ui 的 title 是短标题，summary 是上下文说明。新闻首页选最多 8 条可核实报道，先从 web_search 保留每条原文 URL，再用 fetch_article_previews 预查候选报道的原文配图/发布时间，优先选有真实配图的报道做头条；没有元数据不要编造。render_ui 也会按原文自动补齐遗漏的图片和时间；一张可核实图片都没有的新闻界面会被拒绝，需换有图的原文重试。用 1 条 NewsItem(prominence=lead) + 分类 Section(variant=editorial) 内的 List[NewsItem]；每条独立填写 headline/summary/source/url。不要只列标题，也不要把来源写成整个栏目共享。对比用 Stat/Chip/DataTable；表单在 L2 可用前不放提交按钮。不要把多条信息塞进单个 Markdown Text。"
         )
     if "load_skill" in names:
         lines.append(
