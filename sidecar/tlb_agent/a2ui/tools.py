@@ -55,7 +55,7 @@ def _enrich_news_messages(messages: list) -> list:
             if not isinstance(component, dict) or component.get("component") != "NewsItem":
                 continue
             props = component.get("props")
-            if not isinstance(props, dict) or props.get("imageUrl"):
+            if not isinstance(props, dict) or (props.get("imageUrl") and props.get("time")):
                 continue
             url = _public_url(props.get("url"))
             if url:
@@ -66,7 +66,7 @@ def _enrich_news_messages(messages: list) -> list:
     previews = {item["url"]: item for item in get_article_previews(urls)}
     for props, url in stories:
         preview = previews.get(url, {})
-        if preview.get("image_url"):
+        if not props.get("imageUrl") and preview.get("image_url"):
             props["imageUrl"] = preview["image_url"]
         if not props.get("time") and preview.get("published_at"):
             props["time"] = preview["published_at"][:40]

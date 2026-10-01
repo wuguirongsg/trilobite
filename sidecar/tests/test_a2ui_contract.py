@@ -639,6 +639,31 @@ def test_render_ui_enriches_news_images_from_original_links(monkeypatch):
     assert seen == ["https://news.example.com/story"]
 
 
+def test_render_ui_enriches_news_time_when_image_already_exists(monkeypatch):
+    from tlb_agent.a2ui import tools as a2ui_tools
+
+    def previews(urls):
+        return [{"url": urls[0], "image_url": "https://news.example.com/other.jpg",
+                 "published_at": "2026-10-01T10:30:00+08:00"}]
+
+    monkeypatch.setattr(a2ui_tools, "get_article_previews", previews)
+    messages = [_create(), _update(items=[
+        {"id": "root", "component": "Column", "props": {"children": ["story"]}},
+        {"id": "story", "component": "NewsItem", "props": {
+            "headline": "今日头条", "summary": "事件的简短正文。", "source": "示例媒体",
+            "url": "https://news.example.com/story",
+            "imageUrl": "https://news.example.com/photo.jpg",
+        }},
+    ])]
+    tool = a2ui_tools.build_a2ui_tools(CONV, force=True)[0]
+    result = json.loads(tool.invoke({"surface_id": "s1", "messages": messages,
+                                     "summary": "新闻摘要", "title": "今日要闻"}))
+    assert result["ok"] is True
+    story = next(item for item in result["ui_surface"]["components"] if item["id"] == "story")
+    assert story["props"]["imageUrl"] == "https://news.example.com/photo.jpg"
+    assert story["props"]["time"] == "2026-10-01T10:30:00+08:00"
+
+
 def test_render_ui_requires_at_least_one_news_image(monkeypatch):
     from tlb_agent.a2ui import tools as a2ui_tools
 
