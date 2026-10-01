@@ -10,6 +10,7 @@
 import { Fragment, useMemo } from "react";
 import type { ReactNode } from "react";
 import { A2UI_COMPONENTS } from "./catalog";
+import "./themes/packs.generated.css";
 import { buildSurfaceTree, safeLabel } from "./surfaceModel";
 import { ACCENT, OVERLINE, SHAPE, TEXT } from "./tokens";
 import type { A2uiComponentDef, A2uiSurfaceSnapshot, A2uiTreeNode } from "./types";

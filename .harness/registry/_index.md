@@ -14,6 +14,8 @@
 ---
 
 <!-- 新条目追加到这里（上方） -->
+[2026-10-01 12:30] DONE I4 主题包第一步：新增 @material/material-color-utilities（devDependency，构建期派生、不进运行时）；10 个语义主题 × 明暗 = 20 套色板，映射到 App.css 全部 25 个 --ink-* 角色，选择器 `[data-a2ui-theme=…]` / `.dark [data-a2ui-theme=…]`，只作用于 surface 包裹节点；构建链最前加三道硬门禁（对比度 12 项 × 20 套，最紧 4.53:1；覆盖全部色角色；themes/ 外不得引用 packs/derive；主题强调色不得重复），任一不过即中断构建。实测色板确实进产物（与渲染器同 chunk，随界面加载）。证据：主题包单测 9 项、前端全量 46 文件 322 项、tsc 0、生产构建成功。**I4 余下**：设置开关（跟随内容/锁定统一主题）+ 提示词选主题规则；真机观感待确认（feat-a2ui-theme-packs 仍 passes=false） → ui/src/components/a2ui/themes/, ui/scripts/gen-a2ui-themes.ts
+
 [2026-10-01 12:18] DONE 表现力包补充：Progress（线性/环形）+ DataTable（新属性类型 rows 二维表，数字列自动右对齐）交付，编排规范同步（技能升 1.3.0）。置于主题包 I4 之前，使 I4 色板一次覆盖全部组件。证据：契约 37 项、前端全量 313 项、tsc 0、生产构建成功。**真机效果待确认**（同表现力包） → sidecar/tlb_agent/a2ui, ui/src/components/a2ui/components/data.tsx
 
 [2026-10-01 12:00] DONE feat-a2ui-expression-pack（表现力包）实现完成：新增三种表达原语 Chip（分类标签，tone 语义色）/ Stat（关键指标）/ Section（无边框分组），刻意不声明 Badge（与 Chip 视觉重叠会让模型二选一犯难）；tokens 增加 toneSurface/toneText（只用色角色，不暴露色号）；编排规范写入 guidance 与技能（组件选择表 + 六条实机编排规则 + 更新示例）；并把 render_ui 工具描述里手写的组件清单改为**契约生成**（catalog_prompt_block），消除「契约里有、提示词里没有」的沉默失效（手写清单漏新组件时，契约与校验器都认、模型却不知道它存在）。证据：契约 33 项、a2ui 前端 38 项、前端全量 45 文件 311 项通过、tsc 0、生产构建成功；sidecar 全量 1308 passed / 2 failed / 9 skipped，2 项失败经 git stash 做 HEAD 对照确认为既有。**真机效果未验证**（需重启应用，features.json 该条 passes=false） → sidecar/tlb_agent/a2ui, ui/src/components/a2ui/

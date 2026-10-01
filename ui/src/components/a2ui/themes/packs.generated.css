@@ -1,0 +1,586 @@
+/* 本文件由 `npm run gen:themes` 生成，请勿手改。
+ * 来源：ui/src/components/a2ui/themes/packs.ts（10 个语义主题包 × 明暗两套）。
+ * 派生方式：构建期用 @material/material-color-utilities 的 HCT，运行时零 JS 成本。
+ * 作用域：变量直接声明在 surface 包裹节点上，只影响该块界面，不污染全应用；
+ *         直接声明覆盖「继承来的」:root / .dark 值，所以不依赖导入顺序。
+ */
+
+/* neutral（中性）· light · seed #059669 · tonalSpot · 跟应用同调，不额外表态时用它 */
+[data-a2ui-theme="neutral"] {
+  --ink-primary: #216a4d;
+  --ink-on-primary: #ffffff;
+  --ink-primary-container: #a9f2cc;
+  --ink-on-primary-container: #005137;
+  --ink-primary-fixed-dim: #8ed5b1;
+  --ink-secondary: #4d6357;
+  --ink-on-secondary: #ffffff;
+  --ink-secondary-container: #cfe9d9;
+  --ink-on-secondary-container: #364b40;
+  --ink-tertiary: #3d6473;
+  --ink-on-tertiary: #ffffff;
+  --ink-background: #f5fbf5;
+  --ink-on-background: #171d19;
+  --ink-surface: #f5fbf5;
+  --ink-surface-dim: #d6dbd6;
+  --ink-surface-container-lowest: #ffffff;
+  --ink-surface-container-low: #f0f5ef;
+  --ink-surface-container: #eaefe9;
+  --ink-surface-container-high: #e4eae4;
+  --ink-surface-container-highest: #dee4de;
+  --ink-on-surface: #171d19;
+  --ink-on-surface-variant: #404943;
+  --ink-outline: #707973;
+  --ink-outline-variant: #bfc9c1;
+  --ink-error: #ba1a1a;
+}
+
+/* neutral（中性）· dark · seed #059669 · tonalSpot · 跟应用同调，不额外表态时用它 */
+.dark [data-a2ui-theme="neutral"] {
+  --ink-primary: #8ed5b1;
+  --ink-on-primary: #003825;
+  --ink-primary-container: #005137;
+  --ink-on-primary-container: #a9f2cc;
+  --ink-primary-fixed-dim: #8ed5b1;
+  --ink-secondary: #b4ccbd;
+  --ink-on-secondary: #1f352a;
+  --ink-secondary-container: #364b40;
+  --ink-on-secondary-container: #cfe9d9;
+  --ink-tertiary: #a5ccde;
+  --ink-on-tertiary: #073543;
+  --ink-background: #0f1511;
+  --ink-on-background: #dee4de;
+  --ink-surface: #0f1511;
+  --ink-surface-dim: #0f1511;
+  --ink-surface-container-lowest: #0a0f0c;
+  --ink-surface-container-low: #171d19;
+  --ink-surface-container: #1b211d;
+  --ink-surface-container-high: #252b28;
+  --ink-surface-container-highest: #303632;
+  --ink-on-surface: #dee4de;
+  --ink-on-surface-variant: #bfc9c1;
+  --ink-outline: #8a938c;
+  --ink-outline-variant: #404943;
+  --ink-error: #ffb4ab;
+}
+
+/* editorial（社论）· light · seed #8c2f39 · content · 低彩度深红，像纸质刊物 */
+[data-a2ui-theme="editorial"] {
+  --ink-primary: #6d1824;
+  --ink-on-primary: #ffffff;
+  --ink-primary-container: #8c2f39;
+  --ink-on-primary-container: #ffacaf;
+  --ink-primary-fixed-dim: #ffb3b5;
+  --ink-secondary: #835053;
+  --ink-on-secondary: #ffffff;
+  --ink-secondary-container: #fdbbbd;
+  --ink-on-secondary-container: #7a484b;
+  --ink-tertiary: #562f00;
+  --ink-on-tertiary: #ffffff;
+  --ink-background: #fff8f7;
+  --ink-on-background: #231919;
+  --ink-surface: #fff8f7;
+  --ink-surface-dim: #e8d6d5;
+  --ink-surface-container-lowest: #ffffff;
+  --ink-surface-container-low: #fff0f0;
+  --ink-surface-container: #fde9e9;
+  --ink-surface-container-high: #f7e4e4;
+  --ink-surface-container-highest: #f1dede;
+  --ink-on-surface: #231919;
+  --ink-on-surface-variant: #564242;
+  --ink-outline: #897272;
+  --ink-outline-variant: #dcc0c0;
+  --ink-error: #ba1a1a;
+}
+
+/* editorial（社论）· dark · seed #8c2f39 · content · 低彩度深红，像纸质刊物 */
+.dark [data-a2ui-theme="editorial"] {
+  --ink-primary: #ffb3b5;
+  --ink-on-primary: #620e1c;
+  --ink-primary-container: #8c2f39;
+  --ink-on-primary-container: #ffacaf;
+  --ink-primary-fixed-dim: #ffb3b5;
+  --ink-secondary: #f7b6b8;
+  --ink-on-secondary: #4d2427;
+  --ink-secondary-container: #6b3c3e;
+  --ink-on-secondary-container: #e8a8aa;
+  --ink-tertiary: #ffb872;
+  --ink-on-tertiary: #4a2800;
+  --ink-background: #1a1111;
+  --ink-on-background: #f1dede;
+  --ink-surface: #1a1111;
+  --ink-surface-dim: #1a1111;
+  --ink-surface-container-lowest: #150c0c;
+  --ink-surface-container-low: #231919;
+  --ink-surface-container: #271d1d;
+  --ink-surface-container-high: #322728;
+  --ink-surface-container-highest: #3d3232;
+  --ink-on-surface: #f1dede;
+  --ink-on-surface-variant: #dcc0c0;
+  --ink-outline: #a38b8b;
+  --ink-outline-variant: #564242;
+  --ink-error: #ffb4ab;
+}
+
+/* celebratory（庆祝）· light · seed #e8582b · vibrant · 高彩度橙红，有情绪 */
+[data-a2ui-theme="celebratory"] {
+  --ink-primary: #af3000;
+  --ink-on-primary: #ffffff;
+  --ink-primary-container: #ffdbd1;
+  --ink-on-primary-container: #862200;
+  --ink-primary-fixed-dim: #ffb59f;
+  --ink-secondary: #7e5539;
+  --ink-on-secondary: #ffffff;
+  --ink-secondary-container: #ffdcc7;
+  --ink-on-secondary-container: #633e23;
+  --ink-tertiary: #7f561f;
+  --ink-on-tertiary: #ffffff;
+  --ink-background: #fff8f6;
+  --ink-on-background: #271814;
+  --ink-surface: #fff8f6;
+  --ink-surface-dim: #f0d4cd;
+  --ink-surface-container-lowest: #ffffff;
+  --ink-surface-container-low: #fff1ed;
+  --ink-surface-container: #ffe9e4;
+  --ink-surface-container-high: #ffe2da;
+  --ink-surface-container-highest: #f9dcd5;
+  --ink-on-surface: #271814;
+  --ink-on-surface-variant: #58423b;
+  --ink-outline: #8c716a;
+  --ink-outline-variant: #e0c0b7;
+  --ink-error: #ba1a1a;
+}
+
+/* celebratory（庆祝）· dark · seed #e8582b · vibrant · 高彩度橙红，有情绪 */
+.dark [data-a2ui-theme="celebratory"] {
+  --ink-primary: #ffb59f;
+  --ink-on-primary: #5f1600;
+  --ink-primary-container: #862200;
+  --ink-on-primary-container: #ffdbd1;
+  --ink-primary-fixed-dim: #ffb59f;
+  --ink-secondary: #f2bb98;
+  --ink-on-secondary: #49280f;
+  --ink-secondary-container: #633e23;
+  --ink-on-secondary-container: #ffdcc7;
+  --ink-tertiary: #f4bc7b;
+  --ink-on-tertiary: #472a00;
+  --ink-background: #1e100c;
+  --ink-on-background: #f9dcd5;
+  --ink-surface: #1e100c;
+  --ink-surface-dim: #1e100c;
+  --ink-surface-container-lowest: #180b07;
+  --ink-surface-container-low: #271814;
+  --ink-surface-container: #2b1c18;
+  --ink-surface-container-high: #372621;
+  --ink-surface-container-highest: #42312c;
+  --ink-on-surface: #f9dcd5;
+  --ink-on-surface-variant: #e0c0b7;
+  --ink-outline: #a78a83;
+  --ink-outline-variant: #58423b;
+  --ink-error: #ffb4ab;
+}
+
+/* serious（严肃）· light · seed #1f3a5f · content · 深蓝且克制，保留种子彩度 */
+[data-a2ui-theme="serious"] {
+  --ink-primary: #032448;
+  --ink-on-primary: #ffffff;
+  --ink-primary-container: #1f3a5f;
+  --ink-on-primary-container: #8ba4cf;
+  --ink-primary-fixed-dim: #aec8f4;
+  --ink-secondary: #565f70;
+  --ink-on-secondary: #ffffff;
+  --ink-secondary-container: #d7e0f4;
+  --ink-on-secondary-container: #5a6374;
+  --ink-tertiary: #36173c;
+  --ink-on-tertiary: #ffffff;
+  --ink-background: #faf9fc;
+  --ink-on-background: #1a1c1e;
+  --ink-surface: #faf9fc;
+  --ink-surface-dim: #dad9dd;
+  --ink-surface-container-lowest: #ffffff;
+  --ink-surface-container-low: #f4f3f7;
+  --ink-surface-container: #efedf1;
+  --ink-surface-container-high: #e9e7eb;
+  --ink-surface-container-highest: #e3e2e5;
+  --ink-on-surface: #1a1c1e;
+  --ink-on-surface-variant: #43474e;
+  --ink-outline: #74777f;
+  --ink-outline-variant: #c4c6cf;
+  --ink-error: #ba1a1a;
+}
+
+/* serious（严肃）· dark · seed #1f3a5f · content · 深蓝且克制，保留种子彩度 */
+.dark [data-a2ui-theme="serious"] {
+  --ink-primary: #aec8f4;
+  --ink-on-primary: #143155;
+  --ink-primary-container: #1f3a5f;
+  --ink-on-primary-container: #8ba4cf;
+  --ink-primary-fixed-dim: #aec8f4;
+  --ink-secondary: #bec7da;
+  --ink-on-secondary: #283140;
+  --ink-secondary-container: #434c5c;
+  --ink-on-secondary-container: #b3bccf;
+  --ink-tertiary: #e5b8e7;
+  --ink-on-tertiary: #442449;
+  --ink-background: #121316;
+  --ink-on-background: #e3e2e5;
+  --ink-surface: #121316;
+  --ink-surface-dim: #121316;
+  --ink-surface-container-lowest: #0d0e11;
+  --ink-surface-container-low: #1a1c1e;
+  --ink-surface-container: #1e2022;
+  --ink-surface-container-high: #292a2d;
+  --ink-surface-container-highest: #343538;
+  --ink-on-surface: #e3e2e5;
+  --ink-on-surface-variant: #c4c6cf;
+  --ink-outline: #8e9199;
+  --ink-outline-variant: #43474e;
+  --ink-error: #ffb4ab;
+}
+
+/* nature（自然）· light · seed #2e7d32 · tonalSpot · 草木绿 */
+[data-a2ui-theme="nature"] {
+  --ink-primary: #3c6939;
+  --ink-on-primary: #ffffff;
+  --ink-primary-container: #bcf0b4;
+  --ink-on-primary-container: #245024;
+  --ink-primary-fixed-dim: #a1d39a;
+  --ink-secondary: #52634f;
+  --ink-on-secondary: #ffffff;
+  --ink-secondary-container: #d6e8ce;
+  --ink-on-secondary-container: #3b4b38;
+  --ink-tertiary: #38656a;
+  --ink-on-tertiary: #ffffff;
+  --ink-background: #f7fbf1;
+  --ink-on-background: #191d17;
+  --ink-surface: #f7fbf1;
+  --ink-surface-dim: #d8dbd2;
+  --ink-surface-container-lowest: #ffffff;
+  --ink-surface-container-low: #f1f5eb;
+  --ink-surface-container: #ecefe6;
+  --ink-surface-container-high: #e6e9e0;
+  --ink-surface-container-highest: #e0e4db;
+  --ink-on-surface: #191d17;
+  --ink-on-surface-variant: #424940;
+  --ink-outline: #72796f;
+  --ink-outline-variant: #c2c9bd;
+  --ink-error: #ba1a1a;
+}
+
+/* nature（自然）· dark · seed #2e7d32 · tonalSpot · 草木绿 */
+.dark [data-a2ui-theme="nature"] {
+  --ink-primary: #a1d39a;
+  --ink-on-primary: #0a390f;
+  --ink-primary-container: #245024;
+  --ink-on-primary-container: #bcf0b4;
+  --ink-primary-fixed-dim: #a1d39a;
+  --ink-secondary: #baccb3;
+  --ink-on-secondary: #253423;
+  --ink-secondary-container: #3b4b38;
+  --ink-on-secondary-container: #d6e8ce;
+  --ink-tertiary: #a0cfd4;
+  --ink-on-tertiary: #00363b;
+  --ink-background: #10140f;
+  --ink-on-background: #e0e4db;
+  --ink-surface: #10140f;
+  --ink-surface-dim: #10140f;
+  --ink-surface-container-lowest: #0b0f0a;
+  --ink-surface-container-low: #191d17;
+  --ink-surface-container: #1d211b;
+  --ink-surface-container-high: #272b25;
+  --ink-surface-container-highest: #323630;
+  --ink-on-surface: #e0e4db;
+  --ink-on-surface-variant: #c2c9bd;
+  --ink-outline: #8c9388;
+  --ink-outline-variant: #424940;
+  --ink-error: #ffb4ab;
+}
+
+/* technical（技术）· light · seed #0369a1 · fidelity · 高保真蓝，像仪表盘 */
+[data-a2ui-theme="technical"] {
+  --ink-primary: #00507d;
+  --ink-on-primary: #ffffff;
+  --ink-primary-container: #0369a1;
+  --ink-on-primary-container: #cbe4ff;
+  --ink-primary-fixed-dim: #94ccff;
+  --ink-secondary: #486178;
+  --ink-on-secondary: #ffffff;
+  --ink-secondary-container: #c9e2fe;
+  --ink-on-secondary-container: #4c657c;
+  --ink-tertiary: #733f00;
+  --ink-on-tertiary: #ffffff;
+  --ink-background: #f7f9fe;
+  --ink-on-background: #191c20;
+  --ink-surface: #f7f9fe;
+  --ink-surface-dim: #d8dadf;
+  --ink-surface-container-lowest: #ffffff;
+  --ink-surface-container-low: #f2f3f9;
+  --ink-surface-container: #eceef3;
+  --ink-surface-container-high: #e6e8ed;
+  --ink-surface-container-highest: #e0e2e8;
+  --ink-on-surface: #191c20;
+  --ink-on-surface-variant: #40474f;
+  --ink-outline: #707881;
+  --ink-outline-variant: #c0c7d1;
+  --ink-error: #ba1a1a;
+}
+
+/* technical（技术）· dark · seed #0369a1 · fidelity · 高保真蓝，像仪表盘 */
+.dark [data-a2ui-theme="technical"] {
+  --ink-primary: #94ccff;
+  --ink-on-primary: #003352;
+  --ink-primary-container: #0369a1;
+  --ink-on-primary-container: #cbe4ff;
+  --ink-primary-fixed-dim: #94ccff;
+  --ink-secondary: #b0c9e4;
+  --ink-on-secondary: #193348;
+  --ink-secondary-container: #334b62;
+  --ink-on-secondary-container: #a2bbd5;
+  --ink-tertiary: #ffb878;
+  --ink-on-tertiary: #4c2700;
+  --ink-background: #101417;
+  --ink-on-background: #e0e2e8;
+  --ink-surface: #101417;
+  --ink-surface-dim: #101417;
+  --ink-surface-container-lowest: #0b0f12;
+  --ink-surface-container-low: #191c20;
+  --ink-surface-container: #1d2024;
+  --ink-surface-container-high: #272a2e;
+  --ink-surface-container-highest: #323539;
+  --ink-on-surface: #e0e2e8;
+  --ink-on-surface-variant: #c0c7d1;
+  --ink-outline: #8a919a;
+  --ink-outline-variant: #40474f;
+  --ink-error: #ffb4ab;
+}
+
+/* urgent（紧急）· light · seed #c62828 · vibrant · 警示红，用于必须立刻看的 */
+[data-a2ui-theme="urgent"] {
+  --ink-primary: #c00016;
+  --ink-on-primary: #ffffff;
+  --ink-primary-container: #ffdad6;
+  --ink-on-primary-container: #93000e;
+  --ink-primary-fixed-dim: #ffb4ac;
+  --ink-secondary: #815340;
+  --ink-on-secondary: #ffffff;
+  --ink-secondary-container: #ffdbcd;
+  --ink-on-secondary-container: #663c2a;
+  --ink-tertiary: #845326;
+  --ink-on-tertiary: #ffffff;
+  --ink-background: #fff8f7;
+  --ink-on-background: #271816;
+  --ink-surface: #fff8f7;
+  --ink-surface-dim: #f0d4d1;
+  --ink-surface-container-lowest: #ffffff;
+  --ink-surface-container-low: #fff0ef;
+  --ink-surface-container: #ffe9e6;
+  --ink-surface-container-high: #ffe2de;
+  --ink-surface-container-highest: #f9dcd9;
+  --ink-on-surface: #271816;
+  --ink-on-surface-variant: #58413f;
+  --ink-outline: #8c716e;
+  --ink-outline-variant: #dfbfbc;
+  --ink-error: #ba1a1a;
+}
+
+/* urgent（紧急）· dark · seed #c62828 · vibrant · 警示红，用于必须立刻看的 */
+.dark [data-a2ui-theme="urgent"] {
+  --ink-primary: #ffb4ac;
+  --ink-on-primary: #690007;
+  --ink-primary-container: #93000e;
+  --ink-on-primary-container: #ffdad6;
+  --ink-primary-fixed-dim: #ffb4ac;
+  --ink-secondary: #f5b9a1;
+  --ink-on-secondary: #4b2716;
+  --ink-secondary-container: #663c2a;
+  --ink-on-secondary-container: #ffdbcd;
+  --ink-tertiary: #fbb983;
+  --ink-on-tertiary: #4d2700;
+  --ink-background: #1e100e;
+  --ink-on-background: #f9dcd9;
+  --ink-surface: #1e100e;
+  --ink-surface-dim: #1e100e;
+  --ink-surface-container-lowest: #180b09;
+  --ink-surface-container-low: #271816;
+  --ink-surface-container: #2b1c1a;
+  --ink-surface-container-high: #362624;
+  --ink-surface-container-highest: #42302f;
+  --ink-on-surface: #f9dcd9;
+  --ink-on-surface-variant: #dfbfbc;
+  --ink-outline: #a78a87;
+  --ink-outline-variant: #58413f;
+  --ink-error: #ffb4ab;
+}
+
+/* playful（俏皮）· light · seed #7c3aed · fruitSalad · 紫罗兰，色域跳脱 */
+[data-a2ui-theme="playful"] {
+  --ink-primary: #0062a0;
+  --ink-on-primary: #ffffff;
+  --ink-primary-container: #d0e4ff;
+  --ink-on-primary-container: #00497a;
+  --ink-primary-fixed-dim: #9ccaff;
+  --ink-secondary: #33618d;
+  --ink-on-secondary: #ffffff;
+  --ink-secondary-container: #d0e4ff;
+  --ink-on-secondary-container: #164974;
+  --ink-tertiary: #67548e;
+  --ink-on-tertiary: #ffffff;
+  --ink-background: #fef7ff;
+  --ink-on-background: #1d1a24;
+  --ink-surface: #fef7ff;
+  --ink-surface-dim: #dfd7e6;
+  --ink-surface-container-lowest: #ffffff;
+  --ink-surface-container-low: #f9f1ff;
+  --ink-surface-container: #f3ebfa;
+  --ink-surface-container-high: #ede5f4;
+  --ink-surface-container-highest: #e8dfee;
+  --ink-on-surface: #1d1a24;
+  --ink-on-surface-variant: #4b4358;
+  --ink-outline: #7c738a;
+  --ink-outline-variant: #cdc2db;
+  --ink-error: #ba1a1a;
+}
+
+/* playful（俏皮）· dark · seed #7c3aed · fruitSalad · 紫罗兰，色域跳脱 */
+.dark [data-a2ui-theme="playful"] {
+  --ink-primary: #9ccaff;
+  --ink-on-primary: #003256;
+  --ink-primary-container: #00497a;
+  --ink-on-primary-container: #d0e4ff;
+  --ink-primary-fixed-dim: #9ccaff;
+  --ink-secondary: #9ecafc;
+  --ink-on-secondary: #003256;
+  --ink-secondary-container: #164974;
+  --ink-on-secondary-container: #d0e4ff;
+  --ink-tertiary: #d2bcfd;
+  --ink-on-tertiary: #38265c;
+  --ink-background: #15121c;
+  --ink-on-background: #e8dfee;
+  --ink-surface: #15121c;
+  --ink-surface-dim: #15121c;
+  --ink-surface-container-lowest: #100d16;
+  --ink-surface-container-low: #1d1a24;
+  --ink-surface-container: #221e28;
+  --ink-surface-container-high: #2c2833;
+  --ink-surface-container-highest: #37333e;
+  --ink-on-surface: #e8dfee;
+  --ink-on-surface-variant: #cdc2db;
+  --ink-outline: #968da4;
+  --ink-outline-variant: #4b4358;
+  --ink-error: #ffb4ab;
+}
+
+/* calm（平静）· light · seed #0f766e · tonalSpot · 青绿，低刺激 */
+[data-a2ui-theme="calm"] {
+  --ink-primary: #006a63;
+  --ink-on-primary: #ffffff;
+  --ink-primary-container: #9df2e7;
+  --ink-on-primary-container: #00504a;
+  --ink-primary-fixed-dim: #81d5cb;
+  --ink-secondary: #4a6360;
+  --ink-on-secondary: #ffffff;
+  --ink-secondary-container: #cce8e4;
+  --ink-on-secondary-container: #324b48;
+  --ink-tertiary: #47617a;
+  --ink-on-tertiary: #ffffff;
+  --ink-background: #f4fbf8;
+  --ink-on-background: #161d1c;
+  --ink-surface: #f4fbf8;
+  --ink-surface-dim: #d5dbd9;
+  --ink-surface-container-lowest: #ffffff;
+  --ink-surface-container-low: #eff5f3;
+  --ink-surface-container: #e9efed;
+  --ink-surface-container-high: #e3eae7;
+  --ink-surface-container-highest: #dde4e2;
+  --ink-on-surface: #161d1c;
+  --ink-on-surface-variant: #3f4947;
+  --ink-outline: #6f7977;
+  --ink-outline-variant: #bec9c6;
+  --ink-error: #ba1a1a;
+}
+
+/* calm（平静）· dark · seed #0f766e · tonalSpot · 青绿，低刺激 */
+.dark [data-a2ui-theme="calm"] {
+  --ink-primary: #81d5cb;
+  --ink-on-primary: #003733;
+  --ink-primary-container: #00504a;
+  --ink-on-primary-container: #9df2e7;
+  --ink-primary-fixed-dim: #81d5cb;
+  --ink-secondary: #b1ccc8;
+  --ink-on-secondary: #1c3532;
+  --ink-secondary-container: #324b48;
+  --ink-on-secondary-container: #cce8e4;
+  --ink-tertiary: #aec9e6;
+  --ink-on-tertiary: #17324a;
+  --ink-background: #0e1514;
+  --ink-on-background: #dde4e2;
+  --ink-surface: #0e1514;
+  --ink-surface-dim: #0e1514;
+  --ink-surface-container-lowest: #090f0e;
+  --ink-surface-container-low: #161d1c;
+  --ink-surface-container: #1a2120;
+  --ink-surface-container-high: #252b2a;
+  --ink-surface-container-highest: #303635;
+  --ink-on-surface: #dde4e2;
+  --ink-on-surface-variant: #bec9c6;
+  --ink-outline: #899391;
+  --ink-outline-variant: #3f4947;
+  --ink-error: #ffb4ab;
+}
+
+/* premium（精致）· light · seed #4a3b78 · content · 深紫，偏沉 */
+[data-a2ui-theme="premium"] {
+  --ink-primary: #332460;
+  --ink-on-primary: #ffffff;
+  --ink-primary-container: #4a3b78;
+  --ink-on-primary-container: #baa9ee;
+  --ink-primary-fixed-dim: #cebdff;
+  --ink-secondary: #625a75;
+  --ink-on-secondary: #ffffff;
+  --ink-secondary-container: #e5dbfb;
+  --ink-on-secondary-container: #665f7a;
+  --ink-tertiary: #50193e;
+  --ink-on-tertiary: #ffffff;
+  --ink-background: #fdf8fe;
+  --ink-on-background: #1c1b1f;
+  --ink-surface: #fdf8fe;
+  --ink-surface-dim: #ddd8de;
+  --ink-surface-container-lowest: #ffffff;
+  --ink-surface-container-low: #f7f2f8;
+  --ink-surface-container: #f1ecf2;
+  --ink-surface-container-high: #ece6ed;
+  --ink-surface-container-highest: #e6e1e7;
+  --ink-on-surface: #1c1b1f;
+  --ink-on-surface-variant: #48454f;
+  --ink-outline: #797580;
+  --ink-outline-variant: #cac4d1;
+  --ink-error: #ba1a1a;
+}
+
+/* premium（精致）· dark · seed #4a3b78 · content · 深紫，偏沉 */
+.dark [data-a2ui-theme="premium"] {
+  --ink-primary: #cebdff;
+  --ink-on-primary: #352662;
+  --ink-primary-container: #4a3b78;
+  --ink-on-primary-container: #baa9ee;
+  --ink-primary-fixed-dim: #cebdff;
+  --ink-secondary: #cbc2e1;
+  --ink-on-secondary: #332d45;
+  --ink-secondary-container: #4a435d;
+  --ink-on-secondary-container: #bab1cf;
+  --ink-tertiary: #feafdb;
+  --ink-on-tertiary: #531b40;
+  --ink-background: #141317;
+  --ink-on-background: #e6e1e7;
+  --ink-surface: #141317;
+  --ink-surface-dim: #141317;
+  --ink-surface-container-lowest: #0f0e12;
+  --ink-surface-container-low: #1c1b1f;
+  --ink-surface-container: #201f23;
+  --ink-surface-container-high: #2b292e;
+  --ink-surface-container-highest: #363439;
+  --ink-on-surface: #e6e1e7;
+  --ink-on-surface-variant: #cac4d1;
+  --ink-outline: #938f9a;
+  --ink-outline-variant: #48454f;
+  --ink-error: #ffb4ab;
+}
