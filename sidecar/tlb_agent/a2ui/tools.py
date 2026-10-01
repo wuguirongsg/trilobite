@@ -47,8 +47,11 @@ def _build_render_ui(conversation_id: str):
         多步操作与状态回显、卡片化的信息摘要。不适用：解释性回答、短结论、代码、
         需要推理链的论证——那些继续用文本。**每次生成都必须同时给出一段可独立
         读懂的文字摘要**，界面是增强而不是唯一载体。
-        先分重点与次要项：资讯优先「头条 Card + 分类 Section + 紧凑 List」，
-        不要把每一条都画成同形制 Card；对比多字段用 DataTable，关键数值用 Stat。
+        先分重点与次要项：新闻首页最多展示 8 条，使用一条 NewsItem(prominence=lead)
+        和分类 Section(variant=editorial) 内的紧凑 List[NewsItem]。每条必须有独立
+        的 headline、summary、source、原文 url；time/imageUrl 只填原文可核实的值。
+        不要用单个 Text 罗列标题，也不要把来源写在整个 Section 上。
+        对比多字段用 DataTable，关键数值用 Stat。
 
         Args:
           surface_id: 本次界面的稳定 id（字母数字与 _ -）。同一 id 再次调用即原地更新；

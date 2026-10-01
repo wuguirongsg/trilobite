@@ -1,7 +1,7 @@
 ---
 name: Agent 生成界面（A2UI）
 description: "在对话里生成 Material 3 界面：条目清单、资讯摘要、方案对比、表单选择、表格与数值、进度条、多步操作。触发词：生成界面、做个界面、UI 卡片、表单、方案对比、选择卡片、资讯摘要、列表、清单、报表、表格、进度条、A2UI、render_ui。"
-version: "1.4.0"
+version: "1.5.0"
 ---
 
 # Agent 生成界面（A2UI + Material 3）
@@ -50,7 +50,7 @@ version: "1.4.0"
 
 | 要表达的东西 | 用什么 |
 |---|---|
-| 一条重点内容（标题 + 摘要 + 来源） | `Card`：`title` 放标题，`Text` 放摘要，`Text variant="label"` 放来源/时间 |
+| 新闻报道（标题 + 摘要 + 来源 + 时间 + 原文 + 配图） | `NewsItem`：头条用 `prominence="lead"`，普通条目用 `standard`；`url` 必须是原文链接，`imageUrl` 只用原文可核实配图 |
 | 分类、状态、标签（"AI 监管"、"进行中"） | `Chip`：`tone` 用语义色（`primary` 强调 / `error` 警示 / `neutral` 中性），可配 `icon`。**不要用文字假装标签** |
 | 关键数字（"10 条"、"3 个方案"、延迟） | `Stat`：`value` 是数字本体，`label` 说明它是什么，`hint` 补口径 |
 | 多字段对照（来源 / 条数 / 延迟…） | `DataTable`：`columns` + `rows`（二维字符串表）；整列是数字会自动右对齐。**别用项目符号堆字段** |
@@ -62,8 +62,8 @@ version: "1.4.0"
 
 编排规则（都是实机踩出来的）：
 
-1. **先定主次再选容器**：头条、推荐项等少量重点用 Card；同级次要项用 List/Row + Text。不要连续堆 4 张同形制、同密度的卡片，也不要把 5 条新闻塞进一个 Markdown Text。
-2. **别整屏平铺**：一屏 8~12 条以内；更多就给「头条 + 分类 + 其余折叠」，或按分类拆 `Tabs`。
+1. **先定主次再选容器**：新闻头条用一条 `NewsItem(lead)`，其他报道用分类 `Section(editorial)` + `List[NewsItem]`。不要连续堆 4 张同形制卡片，也不要用纯 Text 罗列新闻标题。
+2. **控制首页篇幅**：新闻首页最多 8 条可核实报道；更多就给「头条 + 分类 + 其余条数」，或按分类拆 `Tabs`。不要把 17 条都堆在第一屏。
 3. **强调色预算**：一块界面最多 1~2 处彩色 `tone`（通常在头条、状态标签、关键数字上）。**全是彩色就等于没有彩色**。
 4. **视觉锚点**：分类、来源、状态配上 `Icon`（图标名必须在白名单内），比纯文字好扫读。
 5. **字号层次**：`Text variant` 要用起来——`headline` 给界面级标题、`title` 给标题、`body` 给正文、`label` 给来源/时间。全用 `body` 等于没有层次。
@@ -73,7 +73,7 @@ version: "1.4.0"
 
 ## 三种常用构图
 
-- **资讯速览**：可见短标题和日期 → 1 条头条 Card → 按类别用 Section 分组 → 其他条目用紧凑 List；来源/时间降为 label。若没有明显头条，就用 Section + List，不要强造头条。不要把全部新闻排成等权重彩色卡片。
+- **资讯速览**：先用 `web_search` 取到真实原文链接，再用 `fetch_article_previews` 批量读取头条及重点条目的原文配图和发布时间。可见短标题/日期 → 1 条头条 `NewsItem(lead)` → 分类 `Section(variant="editorial")` → 紧凑 `List[NewsItem(standard)]`。每条都填真实标题、1~2 句摘要、来源、原文 `url`；时间和 `imageUrl` 只在元数据可核实时填写，缺失就留空，不编造。来源属于每条报道，不放在栏目副标题。若没有明显头条，就只用分组列表。
 - **方案对比**：先给一句选择依据或关键差异；少量 Stat/Chip 标数字与状态，三个以上字段用 DataTable。每个方案确实需要独立操作时才各用一张 Card；L2 尚不可用时不放无效提交按钮。
 - **选择表单**：简短说明 → 字段分组 → 当前选择/状态。仅当提交型交互已开放时才给 Button.action；否则明确告诉用户用对话回复选择，不画不能操作的控件。
 
@@ -95,9 +95,9 @@ version: "1.4.0"
 → 先取证（订阅记录 / 搜索），然后 `render_ui`：
   `createSurface(surfaceId="today_news", themeId="editorial")`
   + `updateComponents(root = Column[`
-      `Card(title=头条标题)[Chip(分类), Text(一句话摘要), Text("来源 · 时间", variant="label")],`
-      `Section(title="国内", subtitle="其余要闻")[List[新闻短行 × N]],`
-      `Section(title="国际")[List[新闻短行 × N]]`
+      `NewsItem(headline=头条标题, summary=两句内摘要, source=媒体, url=原文链接, time=原文时间, imageUrl=原文配图, prominence=lead),`
+      `Section(title="国内", subtitle="3 条", variant="editorial")[List[NewsItem(headline, summary, source, url, time?, imageUrl?) × 3]],`
+      `Section(title="国际", variant="editorial")[List[NewsItem(...) × 3]]`
     `])`
   + `title="今日要闻"`
   + `summary="今日要闻：按分类标注的条目卡片"`

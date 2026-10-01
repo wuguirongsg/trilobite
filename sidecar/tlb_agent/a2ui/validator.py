@@ -7,9 +7,11 @@
 from __future__ import annotations
 
 import copy
+import ipaddress
 import json
 import re
 from typing import Any
+from urllib.parse import urlsplit
 
 from tlb_agent.a2ui.catalog import CATALOG_ID, COMPONENTS, LIMITS, THEME_PACKS
 from tlb_agent.a2ui.envelope import validate_envelope, validation_error
@@ -36,9 +38,35 @@ def _check_string(value: Any, spec: dict[str, Any], path: str, errors: list[dict
     if not isinstance(value, str):
         errors.append(validation_error(_named(label, "必须是字符串"), path=path))
         return
+    minimum = int(spec.get("minLength") or 0)
+    if minimum and len(value.strip()) < minimum:
+        errors.append(validation_error(_named(label, "不能为空"), path=path))
     limit = int(spec.get("maxLength") or 0)
     if limit and len(value) > limit:
         errors.append(validation_error(_named(label, f"长度不能超过 {limit}"), path=path))
+
+
+def _check_url(value: Any, spec: dict[str, Any], path: str, errors: list[dict[str, str]], label: str = "") -> None:
+    _check_string(value, spec, path, errors, label)
+    if not isinstance(value, str) or not value or re.search(r"\s", value):
+        errors.append(validation_error(_named(label, "必须是完整的 http/https 地址"), path=path))
+        return
+    try:
+        parsed = urlsplit(value)
+        host = (parsed.hostname or "").lower()
+        port = parsed.port
+        if parsed.scheme not in {"http", "https"} or not host or parsed.username or parsed.password:
+            raise ValueError("invalid URL")
+        if host == "localhost" or host.endswith((".local", ".localhost", ".internal")) or "." not in host or port == 0:
+            raise ValueError("local URL")
+        try:
+            address = ipaddress.ip_address(host)
+        except ValueError:
+            address = None
+        if address is not None:
+            raise ValueError("literal IP")
+    except ValueError:
+        errors.append(validation_error(_named(label, "只能使用公开的 http/https 原文或图片地址"), path=path))
 
 
 def _check_childlist(value: Any, path: str, errors: list[dict[str, str]], label: str = "") -> list[str]:
@@ -148,6 +176,8 @@ def _validate_props(
         label = f"{component}.{key}"
         if kind == "string":
             _check_string(value, spec, item_path, errors, label)
+        elif kind == "url":
+            _check_url(value, spec, item_path, errors, label)
         elif kind == "enum":
             _check_enum(value, spec, item_path, errors, label)
         elif kind == "bool":

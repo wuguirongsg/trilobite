@@ -6,7 +6,8 @@
 只声明"当前确实可渲染"的组件：feat-a2ui-renderer-core 的 10 个核心组件
 （Text/Icon/Image/Divider/Row/Column/List/Card/Button/TextField）加 Tabs
 （L1 本地切换的验收需要），以及 feat-a2ui-expression-pack 的 Chip / Stat / Section
-（分类标签、关键指标、无边框分组）、Progress（进度）、DataTable（多字段对照表）。
+（分类标签、关键指标、无边框分组）、Progress（进度）、DataTable（多字段对照表）
+及 NewsItem（逐条来源的资讯条目）。
 声明了却渲染不出来的组件会让模型白写，因此不预声明；
 Badge 与 Chip 视觉重叠，会让模型在两者之间二选一，先不声明——需要时用 Chip 代替。
 """
@@ -200,6 +201,21 @@ _COMPONENTS: dict[str, dict[str, Any]] = {
             "children": {"type": "childlist", "required": True},
             "title": {"type": "string", "maxLength": 120},
             "subtitle": {"type": "string", "maxLength": 200},
+            "variant": {"type": "enum", "values": ["plain", "editorial"]},
+        },
+    },
+    "NewsItem": {
+        "children": (),
+        "props": {
+            "headline": {"type": "string", "required": True, "minLength": 1, "maxLength": 160},
+            "summary": {"type": "string", "required": True, "minLength": 1, "maxLength": 400},
+            "source": {"type": "string", "required": True, "minLength": 1, "maxLength": 80},
+            "url": {"type": "url", "required": True, "maxLength": 2000},
+            "imageUrl": {"type": "url", "maxLength": 2000},
+            "imageAlt": {"type": "string", "maxLength": 160},
+            "category": {"type": "string", "maxLength": 40},
+            "time": {"type": "string", "maxLength": 40},
+            "prominence": {"type": "enum", "values": ["lead", "standard"]},
         },
     },
     "Progress": {
@@ -289,6 +305,8 @@ def _prop_token(key: str, spec: dict[str, Any]) -> str:
         text = "str|{path}"
     elif kind == "action":
         text = "{name,context}"
+    elif kind == "url":
+        text = "http(s)URL"
     else:
         text = "str"
     return f"{key}:{text}" + ("!" if spec.get("required") else "")

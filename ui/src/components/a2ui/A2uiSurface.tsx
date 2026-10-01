@@ -82,7 +82,7 @@ export function A2uiSurfaceCard({ snapshot }: { snapshot: A2uiSurfaceSnapshot })
       </header>
 
       {tree.root ? (
-        <div className="flex w-full max-w-[760px] flex-col gap-2.5">{renderNode(tree.root)}</div>
+        <div className="a2ui-surface-body flex w-full max-w-[760px] flex-col gap-2.5">{renderNode(tree.root)}</div>
       ) : (
         <div
           className={`${SHAPE.m} border border-dashed border-outline-variant px-3 py-2 ${TEXT.body.s} text-on-surface-variant`}

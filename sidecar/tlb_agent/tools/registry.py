@@ -44,6 +44,7 @@ from tlb_agent.tools.advanced import (
 )
 from tlb_agent.tools.async_exec import check_job, kill_job, start_python_job
 from tlb_agent.tools.browser import playwright_browse, playwright_interact
+from tlb_agent.tools.article_preview import fetch_article_previews
 from tlb_agent.tools.crawler import fetch_webpage
 from tlb_agent.tools.documents import (
     read_excel,
@@ -97,6 +98,7 @@ ALWAYS_ON_EXTRA: list[BaseTool] = [
     read_logs,
     # 文件读取
     fetch_webpage,
+    fetch_article_previews,
     read_pdf,
     read_word,
     read_excel,

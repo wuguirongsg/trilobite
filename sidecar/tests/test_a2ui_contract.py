@@ -473,7 +473,7 @@ def test_expression_pack_components_declared():
     assert set(COMPONENTS["Stat"]["props"]) == {"value", "label", "hint", "tone"}
     assert COMPONENTS["Stat"]["props"]["value"]["required"] is True
     assert COMPONENTS["Section"]["children"] == ("children",)
-    assert set(COMPONENTS["Section"]["props"]) == {"children", "title", "subtitle"}
+    assert set(COMPONENTS["Section"]["props"]) == {"children", "title", "subtitle", "variant"}
     assert catalog_schema()["components"]["Chip"]["props"]["tone"]["values"] == [
         "neutral",
         "primary",
@@ -577,7 +577,37 @@ def test_render_ui_description_exposes_new_components():
     assert "__COMPONENTS__" not in description
     assert "__CATALOG_ID__" not in description
     assert "Chip(" in description and "Stat(" in description and "Section(" in description
+    assert "NewsItem(" in description and "url:http(s)URL!" in description
     assert "tone:neutral|primary|secondary|tertiary|error" in description
+
+
+def test_news_item_requires_story_text_and_source_link():
+    from tlb_agent.a2ui.catalog import catalog_prompt_block
+
+    assert set(COMPONENTS["NewsItem"]["props"]) == {
+        "headline", "summary", "source", "url", "imageUrl", "imageAlt", "category", "time", "prominence",
+    }
+    assert "NewsItem(" in catalog_prompt_block()
+    valid = _apply([
+        _create(),
+        _update(items=[
+            {"id": "root", "component": "Column", "props": {"children": ["news"]}},
+            {"id": "news", "component": "NewsItem", "props": {
+                "headline": "今日头条", "summary": "事件的简短正文。", "source": "示例媒体",
+                "url": "https://example.com/story", "imageUrl": "https://example.com/photo.jpg",
+                "time": "10:30", "prominence": "lead",
+            }},
+        ]),
+    ])
+    assert valid["ok"] is True, valid.get("errors")
+
+    for overrides in ({"summary": None}, {"summary": "  "}, {"url": "javascript:alert(1)"}, {"url": "http://127.0.0.1/a"}, {"imageUrl": "file:///tmp/a.png"}):
+        props = {"headline": "标题", "summary": "正文。", "source": "媒体", "url": "https://example.com/story"}
+        props.update(overrides)
+        if "summary" in overrides and overrides["summary"] is None:
+            props.pop("summary")
+        bad = _apply([_update(items=[{"id": "news", "component": "NewsItem", "props": props}])])
+        assert bad["ok"] is False
 
 
 

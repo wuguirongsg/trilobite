@@ -45,13 +45,14 @@ export function A2uiStat({ props }: A2uiNodeProps): ReactNode {
 export function A2uiSection({ props, childNodes }: A2uiNodeProps): ReactNode {
   const title = safeLabel(props.title, 120);
   const subtitle = safeLabel(props.subtitle, 200);
+  const editorial = props.variant === "editorial";
   return (
-    <section className="flex flex-col gap-2">
+    <section className={`flex flex-col gap-2 ${editorial ? "border-t-2 border-outline pt-3" : ""}`}>
       {title || subtitle ? (
-        <header className="flex flex-col gap-0.5">
+        <header className={`flex ${editorial ? "items-baseline justify-between gap-3" : "flex-col gap-0.5"}`}>
           {/* preflight 关闭：h3/p 的浏览器默认外边距必须显式清掉，否则分组间距会失控 */}
           {title ? <h3 className={`m-0 ${TEXT.title.l} text-on-surface`}>{title}</h3> : null}
-          {subtitle ? <p className={`m-0 ${TEXT.body.s} text-on-surface-variant`}>{subtitle}</p> : null}
+          {subtitle ? <p className={`m-0 ${TEXT.label.m} text-on-surface-variant`}>{subtitle}</p> : null}
         </header>
       ) : null}
       <div className="flex flex-col gap-2">{childNodes}</div>

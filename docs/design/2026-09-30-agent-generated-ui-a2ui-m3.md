@@ -172,6 +172,8 @@ flowchart LR
 | `Chip` / `Badge` / `Avatar` | 第二期：表达性小元素（提升形制丰富度） | 新建 |
 | `Chart`（可选） | 第二期**先不做原生图表**，用 `Image` + 已有 `plot_chart` 生成的 PNG 资产替代；原生图表组件后置 | 现有图表管线 |
 
+**2026-10-01 实施增量（以 `catalog.py` 为当前契约）**：已实现的目录为 17 种组件，包含 `Chip` / `Stat` / `Section` / `Progress` / `DataTable` 和新闻语义组件 `NewsItem`。`NewsItem` 要求逐条 `headline`、`summary`、`source`、公开 HTTP(S) 原文 `url`，可选原文页可核实的 `time`、`imageUrl`、`imageAlt`、`category`，通过 `prominence=lead|standard` 区分头条与普通条目。`Section.variant=editorial` 提供栏目边界；`fetch_article_previews` 只读取原文页公开元信息，图片缺失时不伪造。它们属于 **implemented（代码与自动化契约）**；真实模型是否稳定使用及应用窗口观感仍为 **experimental / 待验收**。上表中 `CheckBox` / `ChoicePicker` / `Slider` / `DateTimeInput` / `Badge` / `Avatar` / 原生 `Chart` 仍是 **planned**。
+
 **图标白名单**：catalog 里 `Icon.name` 限定约 40 个语义名（`check/close/search/settings/file/folder/terminal/chart/warning/...`），映射到 lucide 的固定表，避免模型编造不存在的图标。
 
 ### 4.3 Material 3 令牌层与"内容自适应主题"

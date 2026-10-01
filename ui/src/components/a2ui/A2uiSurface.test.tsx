@@ -225,6 +225,7 @@ describe("前端组件目录", () => {
         "Icon",
         "Image",
         "List",
+        "NewsItem",
         "Progress",
         "Row",
         "Section",
@@ -237,6 +238,45 @@ describe("前端组件目录", () => {
     for (const name of A2UI_COMPONENT_NAMES) {
       expect(typeof A2UI_COMPONENTS[name]).toBe("function");
     }
+  });
+});
+
+describe("新闻条目", () => {
+  it("分别呈现标题、摘要、来源、时间、原文链接和真实配图，并区分栏目", () => {
+    const html = renderToStaticMarkup(
+      <A2uiSurfaceCard
+        snapshot={snapshot([
+          { id: "root", component: "Column", props: { children: ["lead", "sec"] } },
+          {
+            id: "lead", component: "NewsItem", props: {
+              headline: "今日头条", summary: "有上下文的一句话摘要。", source: "示例媒体",
+              url: "https://example.com/story", time: "10:30", category: "国际",
+              imageUrl: "https://example.com/cover.jpg", imageAlt: "现场照片", prominence: "lead",
+            },
+          },
+          { id: "sec", component: "Section", props: { title: "科技与 AI", variant: "editorial", children: ["list"] } },
+          { id: "list", component: "List", props: { children: ["other"], density: "compact" } },
+          {
+            id: "other", component: "NewsItem", props: {
+              headline: "另一则新闻", summary: "第二则的正文摘要。", source: "另一媒体",
+              url: "https://example.org/other", category: "科技",
+            },
+          },
+        ])}
+      />,
+    );
+    expect(html).toContain("a2ui-news-lead");
+    expect(html).toContain("a2ui-news-row");
+    expect(html).toContain("今日头条");
+    expect(html).toContain("有上下文的一句话摘要。");
+    expect(html).toContain("示例媒体");
+    expect(html).toContain("10:30");
+    expect(html).toContain('href="https://example.com/story"');
+    expect(html).toContain('src="https://example.com/cover.jpg"');
+    expect(html).toContain('alt="现场照片"');
+    expect(html).toContain("阅读原文");
+    expect(html).toContain("border-t-2");
+    expect(html).toContain("时间未标注");
   });
 });
 
