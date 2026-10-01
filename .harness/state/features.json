@@ -2,7 +2,7 @@
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
   "_project": "Trilobite",
   "_sprint": "Agent 实时生成界面（A2UI 协议 + Material 3 设计语言）",
-  "_updated": "2026-09-30",
+  "_updated": "2026-10-01",
   "features": [
     {
       "id": "feat-workspace-fs",
@@ -1531,6 +1531,22 @@
       "description": "A2UI 生成界面收口验收：真实窗口多场景走查、设置开关生效、快照回放与重连一致",
       "acceptance": "真实应用窗口完成一次「生成界面 → L1 交互 → L2 提交 → Agent 回应」完整闭环；重连、切换会话、重启 sidecar 后 surface 与主题按快照一致；总开关关闭后回到纯文本且无副作用；记录 Python/Rust/UI 回归与真实窗口证据，不以 mock 代替实机验收",
       "depends_on": ["feat-a2ui-contract", "feat-a2ui-renderer-core", "feat-a2ui-action-l2"],
+      "passes": false
+    },
+    {
+      "id": "feat-a2ui-composition-quality",
+      "priority": "P0",
+      "description": "A2UI 内容构图质量：为资讯、方案对比与表单提供受控语义范式，去除一条一张 Card 的统一规则，使真实模型稳定生成主次分明的界面",
+      "acceptance": "固定三场景各至少 3 次真实模型生成均过 catalog 校验；不少于 5 条的新闻含明确头条与紧凑次要条目，不连续堆 4 张等权重同形制卡片；保留失败样本 JSON 与真实窗口截图，文字摘要不重复条目",
+      "depends_on": ["feat-a2ui-expression-pack"],
+      "passes": false
+    },
+    {
+      "id": "feat-a2ui-surface-hierarchy",
+      "priority": "P0",
+      "description": "A2UI surface 可见标题与上下文 summary 分离、旧快照兼容及适合对话内界面的排版尺度和阅读宽度",
+      "acceptance": "长 summary 不抢占首屏，可见标题只出现一次；旧快照可回放且 summary 不丢；1280px 与宽屏窗口下标题、头条、正文、来源层次明确且无过长行；契约与前端回归、类型检查、构建通过并有真实窗口截图",
+      "depends_on": ["feat-a2ui-visual-baseline"],
       "passes": false
     },
     {
