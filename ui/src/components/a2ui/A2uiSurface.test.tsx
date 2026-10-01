@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { useI18n } from "../../i18n";
+import { useThemeStore } from "../../stores/themeStore";
 import { A2uiSurfaceCard } from "./A2uiSurface";
 import { A2UI_COMPONENTS, A2UI_COMPONENT_NAMES } from "./catalog";
 import { textRoleClass, toneSurface, toneText } from "./tokens";
@@ -204,6 +205,22 @@ describe("A2uiSurfaceCard 本地交互（L1）", () => {
   afterEach(() => {
     act(() => root.unmount());
     container.remove();
+  });
+
+  it("switches existing surfaces between content and app themes", () => {
+    const setMode = useThemeStore.getState().setA2uiThemeMode;
+    try {
+      act(() => {
+        setMode("content");
+        root.render(<A2uiSurfaceCard snapshot={snapshot(richComponents, { themeId: "editorial" })} />);
+      });
+      expect(container.querySelector("[data-a2ui-surface]")?.getAttribute("data-a2ui-theme")).toBe("editorial");
+      act(() => setMode("app"));
+      expect(localStorage.getItem("tlb:a2ui-theme-mode")).toBe("app");
+      expect(container.querySelector("[data-a2ui-surface]")?.getAttribute("data-a2ui-theme")).toBe("app");
+    } finally {
+      act(() => setMode("content"));
+    }
   });
 
   it("switches tabs locally without leaving the component", () => {

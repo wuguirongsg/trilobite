@@ -11,9 +11,16 @@ import {
 
 /** Unified theme: light / dark / Vivid / glass / follow system / custom shell. */
 export type Theme = "light" | "dark" | "cyberpunk" | "glass" | "system" | "custom";
+export type A2uiThemeMode = "content" | "app";
 
 const STORAGE_KEY = "tlb:theme";
+const A2UI_THEME_MODE_KEY = "tlb:a2ui-theme-mode";
 const LEGACY_SKIN_KEY = "tlb:appearance-skin";
+
+function loadA2uiThemeMode(): A2uiThemeMode {
+  if (typeof localStorage === "undefined") return "content";
+  return localStorage.getItem(A2UI_THEME_MODE_KEY) === "app" ? "app" : "content";
+}
 
 function getSystemTheme(): "light" | "dark" {
   if (typeof window === "undefined") return "light";
@@ -77,8 +84,10 @@ function loadInitial(): Theme {
 interface ThemeStore {
   theme: Theme;
   resolved: "light" | "dark";
+  a2uiThemeMode: A2uiThemeMode;
   customAppearance: CustomAppearance;
   setTheme: (t: Theme) => void;
+  setA2uiThemeMode: (mode: A2uiThemeMode) => void;
   setCustomAppearance: (patch: {
     colors?: Partial<CustomAppearance["colors"]>;
     ui?: Partial<CustomAppearance["ui"]>;
@@ -95,6 +104,7 @@ function reapply(get: () => ThemeStore, set: (p: Partial<ThemeStore>) => void): 
 export const useThemeStore = create<ThemeStore>((set, get) => ({
   theme: loadInitial(),
   resolved: "light",
+  a2uiThemeMode: loadA2uiThemeMode(),
   customAppearance: loadCustomAppearance(),
   setTheme: (t) => {
     if (typeof localStorage !== "undefined") {
@@ -103,6 +113,10 @@ export const useThemeStore = create<ThemeStore>((set, get) => ({
     }
     set({ theme: t });
     reapply(get, set);
+  },
+  setA2uiThemeMode: (mode) => {
+    if (typeof localStorage !== "undefined") localStorage.setItem(A2UI_THEME_MODE_KEY, mode);
+    set({ a2uiThemeMode: mode });
   },
   setCustomAppearance: (patch) => {
     const prev = get().customAppearance;

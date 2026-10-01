@@ -95,6 +95,8 @@ export function SettingsAppearanceTab() {
   const setLocale = useSetLocale();
   const theme = useThemeStore((s) => s.theme);
   const setTheme = useThemeStore((s) => s.setTheme);
+  const a2uiThemeMode = useThemeStore((s) => s.a2uiThemeMode);
+  const setA2uiThemeMode = useThemeStore((s) => s.setA2uiThemeMode);
   const customAppearance = useThemeStore((s) => s.customAppearance);
   const setCustomAppearance = useThemeStore((s) => s.setCustomAppearance);
   const resetCustomAppearance = useThemeStore((s) => s.resetCustomAppearance);
@@ -134,6 +136,26 @@ export function SettingsAppearanceTab() {
                     : opt === "system"
                       ? t("settings.appearance.theme_system")
                       : t("settings.appearance.theme_custom")}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="space-y-3 rounded-xl border border-outline-variant/20 bg-surface-container/30 p-4">
+        <div>
+          <h3 className="text-sm font-semibold text-on-surface">{t("settings.appearance.a2ui_theme_title")}</h3>
+          <p className="mt-1 text-2xs text-on-surface-variant/70">{t("settings.appearance.a2ui_theme_hint")}</p>
+        </div>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          {(["content", "app"] as const).map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              aria-pressed={a2uiThemeMode === mode}
+              onClick={() => setA2uiThemeMode(mode)}
+              className={`rounded-lg px-3 py-2.5 text-xs font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary ${a2uiThemeMode === mode ? "bg-primary text-on-primary" : "border border-outline-variant/30 bg-surface text-on-surface-variant hover:bg-surface-container-high"}`}
+            >
+              {t(mode === "content" ? "settings.appearance.a2ui_theme_content" : "settings.appearance.a2ui_theme_app")}
             </button>
           ))}
         </div>

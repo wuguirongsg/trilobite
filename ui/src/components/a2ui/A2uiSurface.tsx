@@ -9,6 +9,7 @@
 
 import { Fragment, useMemo } from "react";
 import type { ReactNode } from "react";
+import { useThemeStore } from "../../stores/themeStore";
 import { A2UI_COMPONENTS } from "./catalog";
 import "./themes/packs.generated.css";
 import { buildSurfaceTree, safeLabel } from "./surfaceModel";
@@ -44,6 +45,7 @@ function comparableTitle(value: string): string {
 }
 
 export function A2uiSurfaceCard({ snapshot }: { snapshot: A2uiSurfaceSnapshot }): ReactNode {
+  const a2uiThemeMode = useThemeStore((state) => state.a2uiThemeMode);
   const tree = useMemo(() => buildSurfaceTree(snapshot.components), [snapshot.components]);
   const ctx = useMemo(() => ({ dataModel: snapshot.dataModel }), [snapshot.dataModel]);
   const title = safeLabel(snapshot.title, 60) || safeLabel(snapshot.summary, 36);
@@ -82,7 +84,7 @@ export function A2uiSurfaceCard({ snapshot }: { snapshot: A2uiSurfaceSnapshot })
       className={`flex w-full min-w-0 flex-col gap-2.5 ${SHAPE.l} chamfer-tr overflow-hidden border border-outline-variant/50 bg-surface-container-lowest p-3.5 shadow-sm`}
       data-a2ui-surface={snapshot.surfaceId}
       data-a2ui-revision={snapshot.revision}
-      data-a2ui-theme={snapshot.themeId ?? "neutral"}
+      data-a2ui-theme={a2uiThemeMode === "app" ? "app" : snapshot.themeId || "neutral"}
       aria-label="生成的界面"
     >
       <header className="flex min-w-0 flex-col gap-0.5">
