@@ -92,6 +92,25 @@ describe("A2uiSurfaceCard 渲染", () => {
     expect(html).toContain("<h2");
   });
 
+  it("does not repeat a model-generated headline that matches the surface title", () => {
+    const html = renderToStaticMarkup(<A2uiSurfaceCard snapshot={snapshot([
+      { id: "root", component: "Column", props: { children: ["title", "story"] } },
+      { id: "title", component: "Text", props: { text: "今日要闻 · 2026年10月1日", variant: "headline" } },
+      { id: "story", component: "Text", props: { text: "新闻正文" } },
+    ], { title: "今日要闻 · 10月1日" })} />);
+    expect(html.match(/今日要闻/g)).toHaveLength(1);
+    expect(html).toContain("新闻正文");
+  });
+
+  it("keeps a distinct content headline below the surface title", () => {
+    const html = renderToStaticMarkup(<A2uiSurfaceCard snapshot={snapshot([
+      { id: "root", component: "Column", props: { children: ["story"] } },
+      { id: "story", component: "Text", props: { text: "头条新闻", variant: "headline" } },
+    ], { title: "今日要闻" })} />);
+    expect(html).toContain("今日要闻</h2>");
+    expect(html).toContain("头条新闻");
+  });
+
   it("lets Text.variant control the actual Markdown text size", () => {
     const html = renderToStaticMarkup(
       <A2uiSurfaceCard snapshot={snapshot([

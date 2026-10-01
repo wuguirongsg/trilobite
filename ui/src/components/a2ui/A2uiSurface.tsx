@@ -39,13 +39,23 @@ function collectUnsupportedLabels(node: A2uiTreeNode | null, acc: string[] = [])
   return acc;
 }
 
+function comparableTitle(value: string): string {
+  return value.replace(/\d{4}年/g, "").replace(/[\s·•:：,，\-—_]/g, "");
+}
+
 export function A2uiSurfaceCard({ snapshot }: { snapshot: A2uiSurfaceSnapshot }): ReactNode {
   const tree = useMemo(() => buildSurfaceTree(snapshot.components), [snapshot.components]);
   const ctx = useMemo(() => ({ dataModel: snapshot.dataModel }), [snapshot.dataModel]);
+  const title = safeLabel(snapshot.title, 60) || safeLabel(snapshot.summary, 36);
+  const firstChild = tree.root?.children[0];
+  const duplicateHeading = firstChild?.def.component === "Text"
+    && firstChild.def.props.variant === "headline"
+    && comparableTitle(safeLabel(firstChild.def.props.text, 160)) === comparableTitle(title)
+    ? firstChild.def.id : null;
 
   const renderNode = (node: A2uiTreeNode): ReactNode => {
     const Renderer = A2UI_COMPONENTS[node.def.component];
-    const childNodes = node.children.map((child) => (
+    const childNodes = node.children.filter((child) => node !== tree.root || child.def.id !== duplicateHeading).map((child) => (
       <Fragment key={child.def.id}>{renderNode(child)}</Fragment>
     ));
     if (!Renderer) return <UnsupportedComponent def={node.def} />;
@@ -61,7 +71,6 @@ export function A2uiSurfaceCard({ snapshot }: { snapshot: A2uiSurfaceSnapshot })
   };
 
   const summary = safeLabel(snapshot.summary, 200);
-  const title = safeLabel(snapshot.title, 60) || safeLabel(snapshot.summary, 36);
   // 结构性降级（缺引用/环/超深）与「组件不认识」汇总到一处，便于模型与用户对齐哪里没画出来
   const degradations: string[] = [
     ...tree.issues.map((issue) => `${issue.kind}：${safeLabel(issue.detail, 80)}`),
