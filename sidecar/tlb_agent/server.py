@@ -12,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from tlb_agent.a2ui.submission import resolve_submission
 from tlb_agent.agents.research_agent import generate_chat_title
 from tlb_agent.autonomy import PerceptEvent, get_autonomy_runtime
 from tlb_agent.autonomy.organism.lab_runs import create_lab_run, get_lab_run
@@ -545,6 +546,7 @@ def _rejection_stream(
     *,
     duplicate_of: str | None = None,
     duplicate_status: str | None = None,
+    message: str = "",
 ):
     async def generate():
         if kind == "busy":
@@ -552,6 +554,14 @@ def _rejection_stream(
                 "type": "error",
                 "code": "conversation_busy",
                 "message": "该对话已有进行中的回合，请等待完成或新建对话。",
+            })
+        elif kind == "ui_action_rejected":
+            # L2：提交被拒也必须给出**可见原因**（不静默失败），且这条路径上
+            # 没有任何执行发生——判定在 run 准入之前（设计文档 §11.3）。
+            yield _sse_event({
+                "type": "error",
+                "code": "ui_action_rejected",
+                "message": message,
             })
         else:
             yield _sse_event({
@@ -562,6 +572,16 @@ def _rejection_stream(
         yield _sse_event({"type": "done"})
 
     return generate()
+
+
+def _ui_action_rejection(req: ChatRequest) -> str | None:
+    """L2 提交回合的准入判定：返回非空表示必须拒绝，且此时**不创建 run**。
+
+    这是「界面不成为授权旁路」的落点：提交被拒时不能半执行，也不能先建 run
+    再让模型去忽略它。
+    """
+    outcome = resolve_submission(req.session_id, req.messages, req.turn_id)
+    return outcome.reason if outcome.kind == "rejected" else None
 
 
 async def _start_run(req: ChatRequest):
@@ -579,6 +599,9 @@ async def _start_run(req: ChatRequest):
 @app.post("/chat/runs")
 async def create_chat_run(req: ChatRequest) -> dict:
     """Create or idempotently fetch a run; returns status and queue position."""
+    rejected = _ui_action_rejection(req)
+    if rejected:
+        raise HTTPException(status_code=400, detail=rejected)
     result = await _start_run(req)
     if result.kind == "busy":
         raise HTTPException(status_code=409, detail="conversation_busy")
@@ -643,6 +666,13 @@ async def chat(req: ChatRequest) -> StreamingResponse:
     跨 conversation 可并行，同一 conversation 单活动回合；超出 Provider 并发额度的
     请求先收到 queued 事件并等待，重复 turn_id 幂等返回原 run。
     """
+    rejected = _ui_action_rejection(req)
+    if rejected:
+        return StreamingResponse(
+            _rejection_stream("ui_action_rejected", message=rejected),
+            media_type="text/event-stream",
+            headers=_SSE_HEADERS,
+        )
     result = await _start_run(req)
     if result.kind == "busy":
         return StreamingResponse(

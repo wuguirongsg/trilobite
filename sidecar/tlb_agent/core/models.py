@@ -54,6 +54,11 @@ class ChatMessage(BaseModel):
     mentions: list[Mention] = Field(default_factory=list)
     attachments: list[Attachment] = Field(default_factory=list)
     tool_trace: list[ChatToolTrace] = Field(default_factory=list)
+    # L2 提交型交互：本回合是在界面上「提交」时带的结构化载荷（surface/组件/修订/动作/字段）。
+    # 类型刻意保持 dict，不引入 a2ui 的类型：core 不反向依赖 a2ui 包（其 __init__ 会连带
+    # 导入 langchain，会成环），校验由准入处 a2ui.action.parse_ui_action 完成。
+    # 模型读到的内容由 a2ui.action.project_ui_action_payload 从本字段派生，见设计文档 §11。
+    ui_action: dict | None = None
 
 
 class ChatRequest(BaseModel):

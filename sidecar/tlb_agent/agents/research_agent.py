@@ -84,6 +84,7 @@ from tlb_agent.skills_loader import (
     load_skill_prompt,
     smart_load_skills,
 )
+from tlb_agent.a2ui.action import project_ui_action_payload
 from tlb_agent.a2ui.tools import build_a2ui_tools
 from tlb_agent.analysis.checkpoint import build_analysis_tools
 from tlb_agent.analysis.outline import format_analysis_outline_block
@@ -1223,6 +1224,12 @@ def _image_data_url(path: str, mime_type: str) -> str | None:
 
 def _user_text_with_mentions(msg: ChatMessage) -> str:
     """把 UI 的 @ 引用映射紧邻用户问题传给模型，避免“这篇”失去指代。"""
+    ui_action = getattr(msg, "ui_action", None)
+    if isinstance(ui_action, dict):
+        # L2 提交回合：模型读到的一律由结构化字段派生，客户端正文只负责展示。
+        # 否则客户端文本（含模型自己生成的 surface 内容回流）会成为提示注入通道。
+        # 见设计文档 §11.1②。
+        return project_ui_action_payload(ui_action)
     if not msg.mentions:
         return msg.content
 

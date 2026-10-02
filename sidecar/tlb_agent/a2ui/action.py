@@ -194,3 +194,45 @@ def parse_ui_action(raw: Any) -> tuple[UiAction | None, list[dict[str, str]]]:
         ),
         [],
     )
+
+
+
+# ── 投影：模型上下文里看到的「界面提交」长什么样 ─────────────────────────────
+#
+# 这里是**唯一**的投影入口：客户端正文只负责展示，模型读到的一律由结构化字段派生。
+# 否则客户端文本就成了提示注入通道（模型自己生成的 surface 内容也会经它回流）。
+
+def _render_value(value: Any) -> str:
+    if isinstance(value, list):
+        return "/".join(str(item) for item in value)
+    return str(value)
+
+
+def project_ui_action(action: UiAction) -> str:
+    """把结构化提交渲染成模型上下文里的**一行**有界摘要。
+
+    刻意不放 surface 标题：surfaceId 足以让模型对上它自己之前那次 render_ui
+    （标题就在那段历史里）；而标题要么来自客户端（不可信），要么需要查库
+    （投影点在历史渲染时拿不到会话上下文）。
+    """
+    fields = "、".join(f"{key}={_render_value(value)}" for key, value in action.context.items())
+    return (
+        "【界面提交】用户按下了界面上的动作按钮，这是一次**结构化提交**而不是自由文本："
+        f"surface={action.surface_id}、组件={action.component_id}、动作={action.name}、"
+        f"字段：{fields or '无附加字段'}；界面修订 {action.revision}。"
+        "它代表本回合的用户意图。"
+    )
+
+
+def project_ui_action_payload(payload: Any) -> str:
+    """投影点的兜底入口：载荷可解析就渲染细节，不可解析也不能抛异常。
+
+    历史消息里可能留着旧版本写入的载荷，渲染历史不能因为一条坏数据整轮失败。
+    """
+    action, _errors = parse_ui_action(payload)
+    if action is None:
+        return (
+            "【界面提交】用户提交了一次界面操作，但结构化内容无法解析（可能来自旧版本）。"
+            "如需处理，请先请用户重新提交一次。"
+        )
+    return project_ui_action(action)
