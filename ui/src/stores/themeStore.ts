@@ -15,11 +15,22 @@ export type A2uiThemeMode = "content" | "app";
 
 const STORAGE_KEY = "tlb:theme";
 const A2UI_THEME_MODE_KEY = "tlb:a2ui-theme-mode";
+const A2UI_SUBMIT_KEY = "tlb:a2ui-submit";
 const LEGACY_SKIN_KEY = "tlb:appearance-skin";
 
 function loadA2uiThemeMode(): A2uiThemeMode {
   if (typeof localStorage === "undefined") return "content";
   return localStorage.getItem(A2UI_THEME_MODE_KEY) === "app" ? "app" : "content";
+}
+
+/** 界面提交（L2）默认开启。
+ *
+ * 与 A2UI 总开关（服务端、控制工具是否暴露）不同：这里只管"点了界面上的按钮
+ * 要不要起一轮 run"，关掉后按钮保持可见但禁用，不影响界面生成本身。
+ */
+function loadA2uiSubmit(): boolean {
+  if (typeof localStorage === "undefined") return true;
+  return localStorage.getItem(A2UI_SUBMIT_KEY) !== "off";
 }
 
 function getSystemTheme(): "light" | "dark" {
@@ -85,9 +96,11 @@ interface ThemeStore {
   theme: Theme;
   resolved: "light" | "dark";
   a2uiThemeMode: A2uiThemeMode;
+  a2uiSubmit: boolean;
   customAppearance: CustomAppearance;
   setTheme: (t: Theme) => void;
   setA2uiThemeMode: (mode: A2uiThemeMode) => void;
+  setA2uiSubmit: (enabled: boolean) => void;
   setCustomAppearance: (patch: {
     colors?: Partial<CustomAppearance["colors"]>;
     ui?: Partial<CustomAppearance["ui"]>;
@@ -105,6 +118,7 @@ export const useThemeStore = create<ThemeStore>((set, get) => ({
   theme: loadInitial(),
   resolved: "light",
   a2uiThemeMode: loadA2uiThemeMode(),
+  a2uiSubmit: loadA2uiSubmit(),
   customAppearance: loadCustomAppearance(),
   setTheme: (t) => {
     if (typeof localStorage !== "undefined") {
@@ -117,6 +131,12 @@ export const useThemeStore = create<ThemeStore>((set, get) => ({
   setA2uiThemeMode: (mode) => {
     if (typeof localStorage !== "undefined") localStorage.setItem(A2UI_THEME_MODE_KEY, mode);
     set({ a2uiThemeMode: mode });
+  },
+  setA2uiSubmit: (enabled) => {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(A2UI_SUBMIT_KEY, enabled ? "on" : "off");
+    }
+    set({ a2uiSubmit: enabled });
   },
   setCustomAppearance: (patch) => {
     const prev = get().customAppearance;

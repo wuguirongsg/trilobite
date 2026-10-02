@@ -14,7 +14,7 @@
  */
 
 import { create } from "zustand";
-import type { StreamBlock } from "../agent/types";
+import type { Message, StreamBlock } from "../agent/types";
 
 /** 与 sidecar `a2ui/submission.py` 的 TURN_ID_PREFIX 一致。 */
 export const UI_ACTION_TURN_PREFIX = "ui_action:";
@@ -95,6 +95,36 @@ export function isSnapshotStale(
 ): boolean {
   const latest = latestRevisions[surfaceId];
   return latest !== undefined && latest > revision;
+}
+
+/** 记录消息的展示正文：**只用于界面展示**，不参与模型输入。
+ *
+ * sidecar 对带 uiAction 的消息只认结构化字段（投影由它派生），所以这里写什么
+ * 都不影响模型读到的东西；第 5 步会把它换成结构化卡片。
+ */
+export function submissionLabel(actionName: string): string {
+  return `（界面提交）动作：${actionName}`;
+}
+
+/** 把一次按钮提交变成会话里的一条记录消息。
+ *
+ * turnId 由幂等键派生，是"双击只执行一次"的关键：`startChatRun` 直接用
+ * `userMessage.turnId` 当 turn_id，服务端 chat_admission 按
+ * (conversation_id, turn_id) 去重并返回原 run——前端因此不必另写去重逻辑。
+ */
+export function buildSubmissionMessage(
+  request: A2uiSubmitRequest,
+  options: { messageId: string; createdAt?: number },
+): Message {
+  const payload = buildActionPayload(request);
+  return {
+    role: "user",
+    messageId: options.messageId,
+    turnId: submissionTurnId(payload.idempotencyKey),
+    content: submissionLabel(payload.action.name),
+    createdAt: options.createdAt ?? Date.now(),
+    uiAction: payload,
+  };
 }
 
 interface SurfaceActionState {

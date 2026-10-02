@@ -95,6 +95,9 @@ export function toSidecarChatHistory(messages: Message[]) {
       role: message.role as "user" | "assistant",
       content: message.content,
       thought: message.thought,
+      // L2：提交回合的结构化载荷必须原样带给 sidecar（它只认这份字段，正文只负责
+      // 展示）；其余消息不带这个键。见设计文档 §11。
+      ...(message.uiAction ? { ui_action: message.uiAction } : {}),
       deep_analysis: (message.deepAnalysis ?? []).slice(-3).map((run) => ({
         run_id: run.runId,
         method: run.method,

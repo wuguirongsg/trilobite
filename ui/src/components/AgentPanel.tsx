@@ -26,6 +26,12 @@ import {
   resolveSidecarPort,
 } from "../lib/sidecar";
 import { useUiStore } from "../stores/uiStore";
+import {
+  buildSubmissionMessage,
+  latestSurfaceRevisions,
+  useSurfaceActionStore,
+  type A2uiSubmitRequest,
+} from "./a2ui/submit";
 import { getConvIndexSync, makeWelcomeMsg } from "./agent/convStorage";
 import { newMessageId } from "./agent/messageIdentity";
 import { startNewConversation } from "./agent/conversationActions";
@@ -34,6 +40,7 @@ import {
   ensureGlobalAgentDefaultUnbound,
 } from "../lib/projectConversation";
 import { useProjectAgentStore } from "../stores/projectAgentStore";
+import { useThemeStore } from "../stores/themeStore";
 import { AuthAttentionQueue, type AuthAttentionItem } from "./agent/AuthAttentionQueue";
 import { AttachmentChip } from "./agent/AttachmentChip";
 import { MessageBubble } from "./agent/MessageBubble";
@@ -567,6 +574,49 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
       t,
     });
   }
+
+  /**
+   * L2 提交型交互：宿主侧接住按钮上报的意图。
+   *
+   * 与手打消息走**同一条路径**（同样的准入、同样的工具审批），差别只有两点：
+   * ① 会话里落一条结构化记录（可见记录，不静默改状态）；
+   * ② turnId 由幂等键派生 —— 服务端 (conversation_id, turn_id) 去重直接生效，
+   *    所以"双击只执行一次"不需要前端另写逻辑，只需别让它拿到随机 turnId。
+   */
+  const handleSurfaceSubmit = useCallback(
+    async (request: A2uiSubmitRequest) => {
+      // 开关是权威判据：即使有 surface 绕过了卡片禁用，也不会起 run。
+      if (!useThemeStore.getState().a2uiSubmit || loading) return;
+      const userMsg = buildSubmissionMessage(request, { messageId: newMessageId() });
+      await startChatRun({
+        conversationId: convId,
+        userMessage: userMsg,
+        historyMessages: [...messages, userMsg],
+        inference: {
+          reasoning_effort: reasoningEffort,
+          max_output_tokens: activeLlm?.max_output_tokens ?? null,
+          temperature: activeLlm?.temperature ?? null,
+          context_window_tokens: activeLlm?.context_window_tokens ?? null,
+        },
+        enabledSkills: getEnabledSkillIds(),
+        projectScope: projectScope ?? null,
+        llmOverride: convLlmOverride,
+        t,
+      });
+    },
+    [activeLlm, convId, convLlmOverride, loading, messages, projectScope, reasoningEffort, t],
+  );
+
+  // 把「提交通道」与「本对话每个 surface 的最新修订」交给 surface 组件：
+  // 前者让按钮能点，后者让旧卡片上的按钮自动变灰。
+  useEffect(() => {
+    useSurfaceActionStore.getState().setSubmit((request) => handleSurfaceSubmit(request));
+    return () => useSurfaceActionStore.getState().setSubmit(null);
+  }, [handleSurfaceSubmit]);
+
+  useEffect(() => {
+    useSurfaceActionStore.getState().setLatestRevisions(latestSurfaceRevisions(messages));
+  }, [messages]);
 
   function handleStop() {
     stopConversationRun(convId);

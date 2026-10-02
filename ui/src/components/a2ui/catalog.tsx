@@ -36,6 +36,8 @@ export interface A2uiRenderContext {
   submit?: ((request: A2uiSubmitRequest) => void | Promise<void>) | null;
   /** false = 这张卡片已被后续更新取代，旧按钮不该还能点。 */
   canSubmit?: boolean;
+  /** 不能提交时的**具体原因**，会作为禁用说明显示在按钮上（比静默变灰好解释）。 */
+  submitHint?: string;
 }
 
 export interface A2uiNodeProps {

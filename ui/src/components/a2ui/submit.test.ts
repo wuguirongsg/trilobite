@@ -9,6 +9,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildActionPayload,
   buildIdempotencyKey,
+  buildSubmissionMessage,
   isSnapshotStale,
   latestSurfaceRevisions,
   submissionTurnId,
@@ -71,5 +72,27 @@ describe("过期判定", () => {
     expect(isSnapshotStale("s1", 1, { s1: 4 })).toBe(true);
     expect(isSnapshotStale("s1", 4, { s1: 4 })).toBe(false);
     expect(isSnapshotStale("s9", 1, { s1: 4 })).toBe(false);
+  });
+});
+
+
+describe("记录消息（按钮提交落进会话的那一条）", () => {
+  it("turnId 由幂等键派生；正文只是展示标签，载荷才是给模型的那份", () => {
+    const message = buildSubmissionMessage(
+      {
+        surfaceId: "s1",
+        componentId: "b1",
+        revision: 3,
+        actionName: "choose_plan",
+        context: { plan: "B" },
+      },
+      { messageId: "m1", createdAt: 42 },
+    );
+
+    expect(message.turnId).toBe("ui_action:s1:b1:3:choose_plan");
+    expect(message.role).toBe("user");
+    expect(message.createdAt).toBe(42);
+    expect(message.content).toBe("（界面提交）动作：choose_plan");
+    expect(message.uiAction?.action).toEqual({ name: "choose_plan", context: { plan: "B" } });
   });
 });

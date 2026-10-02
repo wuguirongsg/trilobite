@@ -97,6 +97,8 @@ export function SettingsAppearanceTab() {
   const setTheme = useThemeStore((s) => s.setTheme);
   const a2uiThemeMode = useThemeStore((s) => s.a2uiThemeMode);
   const setA2uiThemeMode = useThemeStore((s) => s.setA2uiThemeMode);
+  const a2uiSubmit = useThemeStore((s) => s.a2uiSubmit);
+  const setA2uiSubmit = useThemeStore((s) => s.setA2uiSubmit);
   const customAppearance = useThemeStore((s) => s.customAppearance);
   const setCustomAppearance = useThemeStore((s) => s.setCustomAppearance);
   const resetCustomAppearance = useThemeStore((s) => s.resetCustomAppearance);
@@ -159,6 +161,21 @@ export function SettingsAppearanceTab() {
             </button>
           ))}
         </div>
+      </div>
+
+      <div className="space-y-3 rounded-xl border border-outline-variant/20 bg-surface-container/30 p-4">
+        <div>
+          <h3 className="text-sm font-semibold text-on-surface">{t("settings.appearance.a2ui_submit_title")}</h3>
+          <p className="mt-1 text-2xs text-on-surface-variant/70">{t("settings.appearance.a2ui_submit_hint")}</p>
+        </div>
+        <button
+          type="button"
+          aria-pressed={a2uiSubmit}
+          onClick={() => setA2uiSubmit(!a2uiSubmit)}
+          className={`rounded-lg px-3 py-2.5 text-xs font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary ${a2uiSubmit ? "bg-primary text-on-primary" : "border border-outline-variant/30 bg-surface text-on-surface-variant hover:bg-surface-container-high"}`}
+        >
+          {t(a2uiSubmit ? "settings.appearance.a2ui_submit_on" : "settings.appearance.a2ui_submit_off")}
+        </button>
       </div>
 
       <div className="space-y-3 rounded-xl border border-outline-variant/20 bg-surface-container/30 p-4">

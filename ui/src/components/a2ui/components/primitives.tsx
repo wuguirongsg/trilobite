@@ -250,13 +250,11 @@ export function A2uiButton({ id, props, ctx }: A2uiNodeProps): ReactNode {
   const disabled = !usable || pending;
   const title = !actionName
     ? "该按钮未绑定动作"
-    : !ctx.submit
-      ? "当前环境没有接提交通道（预览模式）"
-      : ctx.canSubmit === false
-        ? "界面已更新，请按最新界面重新确认"
-        : pending
-          ? "正在提交…"
-          : `提交「${actionName}」`;
+    : pending
+      ? "正在提交…"
+      : disabled && ctx.submitHint
+        ? ctx.submitHint
+        : `提交「${actionName}」`;
   return (
     <button
       type="button"

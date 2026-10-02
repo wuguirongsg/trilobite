@@ -49,12 +49,20 @@ function comparableTitle(value: string): string {
 
 export function A2uiSurfaceCard({ snapshot }: { snapshot: A2uiSurfaceSnapshot }): ReactNode {
   const a2uiThemeMode = useThemeStore((state) => state.a2uiThemeMode);
+  const a2uiSubmit = useThemeStore((state) => state.a2uiSubmit);
   const submit = useSurfaceActionStore((state) => state.submit);
   const latestRevisions = useSurfaceActionStore((state) => state.latestRevisions);
   const tree = useMemo(() => buildSurfaceTree(snapshot.components), [snapshot.components]);
-  // L2：把"这张卡片还能不能提交"一并交给组件树——旧卡片（修订落后于本对话最新版）自动变灰。
-  const canSubmit =
-    Boolean(submit) && !isSnapshotStale(snapshot.surfaceId, snapshot.revision, latestRevisions);
+  // L2：不能提交时给出**具体原因**（没接通道 / 开关关了 / 这张卡片已过期），
+  // 而不是静默变灰——用户需要知道为什么点不动。
+  const submitHint = !submit
+    ? "当前环境没有接提交通道（预览模式）"
+    : !a2uiSubmit
+      ? "设置里已关闭「界面提交」"
+      : isSnapshotStale(snapshot.surfaceId, snapshot.revision, latestRevisions)
+        ? "界面已更新，请按最新界面重新确认"
+        : "";
+  const canSubmit = Boolean(submit) && a2uiSubmit && submitHint === "";
   const ctx = useMemo(
     () => ({
       dataModel: snapshot.dataModel,
@@ -62,8 +70,9 @@ export function A2uiSurfaceCard({ snapshot }: { snapshot: A2uiSurfaceSnapshot })
       revision: snapshot.revision,
       submit,
       canSubmit,
+      submitHint,
     }),
-    [snapshot.dataModel, snapshot.surfaceId, snapshot.revision, submit, canSubmit],
+    [snapshot.dataModel, snapshot.surfaceId, snapshot.revision, submit, canSubmit, submitHint],
   );
   const title = safeLabel(snapshot.title, 60) || safeLabel(snapshot.summary, 36);
   const firstChild = tree.root?.children[0];
