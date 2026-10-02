@@ -332,6 +332,26 @@ describe("新闻条目", () => {
     expect(html).toContain("a2ui-editorial-section");
     expect(html).toContain("时间未标注");
   });
+
+  it("把可解析的原文时间显示为可读日期并保留原始时间语义", () => {
+    const html = renderToStaticMarkup(
+      <A2uiSurfaceCard snapshot={snapshot([
+        { id: "root", component: "Column", props: { children: ["dated", "published"] } },
+        { id: "dated", component: "NewsItem", props: {
+          headline: "日期新闻", summary: "摘要。", source: "示例媒体",
+          url: "https://example.com/dated", time: "2026-10-01",
+        } },
+        { id: "published", component: "NewsItem", props: {
+          headline: "带时间新闻", summary: "摘要。", source: "示例媒体",
+          url: "https://example.com/published", time: "2026-10-01T10:23:00Z",
+        } },
+      ])} />,
+    );
+    expect(html).toContain('dateTime="2026-10-01"');
+    expect(html).toContain("2026年10月1日");
+    expect(html).toContain('dateTime="2026-10-01T10:23:00Z"');
+    expect(html).not.toContain(">2026-10-01T10:23:00Z</time>");
+  });
 });
 
 

@@ -14,6 +14,7 @@
 ---
 
 <!-- 新条目追加到这里（上方） -->
+[2026-10-02 10:38] DONE A2UI editorial 新闻页改为单层阅读画布，减少嵌套卡片和侧边粗线，明确头条/栏目/次条层级并格式化 ISO 时间；新闻组件 21 项、TS、生产构建通过，Impeccable 渲染告警 4→2。真实新闻配图与模型生成验收未完，features 不变。 → sessions/2026-10-02-1038.md
 [2026-10-02 10:25] DECISION Proposed：Impeccable 试跑后，A2UI 下一轮先以固定新闻 JSON 深化 editorial 构图和容器层级，再整理中文字级、背景与品牌色预算、时间/图链真实性，最后做宽窄明暗对照与真实生成验收；不重复用户已完成的人工观感测试。 → ../../docs/design/2026-10-01-a2ui-visual-quality-plan.md
 [2026-10-02 10:22] VERIFY Impeccable 官方技能已安装到 Codex 个人目录，引擎与 context 启动通过；A2UI 新闻源码扫描 1 条，宽窄渲染预览各 4 条。核实头条侧边线及嵌套卡片有参考价值，其余告警需分域判断；运行时和 features 未改。 → ../../docs/testing/2026-10-02-a2ui-impeccable-trial.md
 [2026-10-02 10:06] DECISION Proposed：Impeccable 用于 A2UI 开发期新闻 feed 截图批评、局部修正和前端检测；不注入运行时、不把现有缺陷固化为设计规范。 → decisions/2026-10-02-a2ui-impeccable.md

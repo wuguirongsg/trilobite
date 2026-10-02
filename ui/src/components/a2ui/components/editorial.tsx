@@ -24,12 +24,43 @@ function safeWebUrl(value: unknown): string {
   }
 }
 
+function displayNewsTime(value: string): { label: string; dateTime?: string } {
+  if (!value) return { label: "时间未标注" };
+
+  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (dateOnly) {
+    const year = Number(dateOnly[1]);
+    const month = Number(dateOnly[2]);
+    const day = Number(dateOnly[3]);
+    const checked = new Date(Date.UTC(year, month - 1, day));
+    if (checked.getUTCFullYear() === year && checked.getUTCMonth() === month - 1 && checked.getUTCDate() === day) {
+      return { label: `${year}年${month}月${day}日`, dateTime: value };
+    }
+  }
+
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(value)) {
+    const parsed = new Date(value);
+    if (!Number.isNaN(parsed.getTime())) {
+      const parts = Object.fromEntries(new Intl.DateTimeFormat("zh-CN", {
+        year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+      }).formatToParts(parsed).map((part) => [part.type, part.value]));
+      return {
+        label: `${parts.year}年${parts.month}月${parts.day}日 ${parts.hour}:${parts.minute}`,
+        dateTime: value,
+      };
+    }
+  }
+
+  return { label: value };
+}
+
 export function A2uiNewsItem({ props }: A2uiNodeProps): ReactNode {
   const headline = safeLabel(props.headline, 160);
   const summary = safeLabel(props.summary, 400);
   const source = safeLabel(props.source, 80);
   const category = safeLabel(props.category, 40);
-  const time = safeLabel(props.time, 40) || "时间未标注";
+  const rawTime = safeLabel(props.time, 40);
+  const time = displayNewsTime(rawTime);
   const url = safeWebUrl(props.url);
   const imageUrl = safeWebUrl(props.imageUrl);
   const imageAlt = safeLabel(props.imageAlt, 160);
@@ -51,7 +82,7 @@ export function A2uiNewsItem({ props }: A2uiNodeProps): ReactNode {
         <div className={`a2ui-news-meta mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 ${TEXT.label.m} text-on-surface-variant`}>
           <span>{source}</span>
           <span aria-hidden>·</span>
-          <span>{time}</span>
+          {time.dateTime ? <time dateTime={time.dateTime} title={rawTime}>{time.label}</time> : <span>{time.label}</span>}
           <span aria-hidden>·</span>
           <a
             href={url}

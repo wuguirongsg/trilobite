@@ -7,25 +7,23 @@ import type { A2uiComponentDef, A2uiSurfaceSnapshot } from "../src/components/a2
 import { useThemeStore } from "../src/stores/themeStore";
 
 const components: A2uiComponentDef[] = [
-  { id: "root", component: "Column", props: { children: ["lead", "world", "signal"] } },
+  { id: "root", component: "Column", props: { children: ["lead", "world"] } },
   { id: "lead", component: "NewsItem", props: {
     headline: "城市更新计划公布首批公共空间",
     summary: "市政部门公布了首批改造地点与实施时间表。计划优先连接社区公园、步行道路和公共交通站点，后续方案将开放公众反馈。",
-    source: "界面测试媒体", time: "今天 09:20", category: "城市 · 头条",
+    source: "界面测试媒体", time: "2026-10-01T09:20:00+08:00", category: "城市 · 头条",
     url: "https://example.com/lead", prominence: "lead",
   } },
   { id: "world", component: "Section", props: { title: "更多进展", subtitle: "交通、科技与社区", variant: "editorial", children: ["list"] } },
   { id: "list", component: "List", props: { density: "compact", children: ["transport", "tech"] } },
   { id: "transport", component: "NewsItem", props: {
     headline: "轨道交通公布新的换乘指引", summary: "新版指引简化了站内换乘路径，并补充无障碍设施信息。",
-    source: "界面测试媒体", time: "今天 08:40", category: "交通", url: "https://example.com/transport",
+    source: "界面测试媒体", time: "2026-10-01T08:40:00+08:00", category: "交通", url: "https://example.com/transport",
   } },
   { id: "tech", component: "NewsItem", props: {
     headline: "开放数据平台新增空气质量指标", summary: "公众现在可以查看分区监测结果，以及过去一周的变化趋势。",
-    source: "界面测试媒体", time: "昨天 18:10", category: "科技", url: "https://example.com/tech",
+    source: "界面测试媒体", time: "2026-09-30T18:10:00+08:00", category: "科技", url: "https://example.com/tech",
   } },
-  { id: "signal", component: "Card", props: { title: "观察要点", variant: "outlined", children: ["signal-text"] } },
-  { id: "signal-text", component: "Text", props: { text: "重点关注施工时间、步行体验和信息公开。", variant: "body" } },
 ];
 
 const comparisonComponents: A2uiComponentDef[] = [
@@ -64,7 +62,7 @@ const themes = chosenTheme && ["neutral", "editorial", "technical", "playful"].i
   ? [chosenTheme] : ["neutral", "editorial", "technical", "playful"];
 const scenario = params.get("scenario") === "compare" ? "compare" : params.get("scenario") === "form" ? "form" : "news";
 const scenarioComponents = scenario === "compare" ? comparisonComponents : scenario === "form" ? formComponents : components;
-const scenarioTitle = scenario === "compare" ? "方案对比 · 主题样本" : scenario === "form" ? "设置偏好 · 主题样本" : "今日要闻 · 主题样本";
+const scenarioTitle = scenario === "compare" ? "方案对比 · 主题样本" : scenario === "form" ? "设置偏好 · 主题样本" : "新闻速览 · 2026年10月1日";
 const root = document.getElementById("root");
 if (root) {
   root.style.cssText = "padding:24px;background:var(--ink-background);min-height:100vh";
