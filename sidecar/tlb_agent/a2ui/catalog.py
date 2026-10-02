@@ -7,7 +7,8 @@
 （Text/Icon/Image/Divider/Row/Column/List/Card/Button/TextField）加 Tabs
 （L1 本地切换的验收需要），以及 feat-a2ui-expression-pack 的 Chip / Stat / Section
 （分类标签、关键指标、无边框分组）、Progress（进度）、DataTable（多字段对照表）
-及 NewsItem（逐条来源的资讯条目）。
+及 NewsItem（逐条来源的资讯条目）、Link（可点外链）与 EntityItem（实体条目：缩略图 +
+标题 + 属性行 + 来源 + 链接位；商品 / 房源 / 职位等共用同一形态，不让品类无限长出组件）。
 声明了却渲染不出来的组件会让模型白写，因此不预声明；
 Badge 与 Chip 视觉重叠，会让模型在两者之间二选一，先不声明——需要时用 Chip 代替。
 """
@@ -93,6 +94,10 @@ _TEXT_INPUT_TYPES = ("text", "number", "date")
 # 强调色预算：语义 tone 用色角色表达，不暴露任意颜色值（模型不能写死色号）
 _TONES = ("neutral", "primary", "secondary", "tertiary", "error")
 
+# 图片形状与占宽：两者都不给时保持"原始比例 + 撑满"（旧快照行为不变）
+_IMAGE_RATIOS = ("auto", "1:1", "4:3", "16:9", "3:4")
+_IMAGE_SIZES = ("s", "m", "l", "full")
+
 # 组件规格：props 为属性白名单（未列出的属性一律拒绝）。
 _COMPONENTS: dict[str, dict[str, Any]] = {
     "Text": {
@@ -114,6 +119,10 @@ _COMPONENTS: dict[str, dict[str, Any]] = {
         "props": {
             "src": {"type": "string", "required": True, "maxLength": 2000},
             "alt": {"type": "string", "maxLength": 300},
+            # 2026-10-02 电商样本教训：没有尺寸语义时，模型只能给出一张"整幅大图"，
+            # 一条商品卡被一张图占掉半屏。ratio 管形状，size 管占宽；都不给 = 保持旧行为。
+            "ratio": {"type": "enum", "values": list(_IMAGE_RATIOS)},
+            "size": {"type": "enum", "values": list(_IMAGE_SIZES)},
         },
     },
     "Divider": {"children": (), "props": {}},
@@ -237,6 +246,33 @@ _COMPONENTS: dict[str, dict[str, Any]] = {
             # 缺列留空，比整块界面被拒更划算；契约层只保证形状有界。
             "rows": {"type": "rows", "required": True, "maxRows": 30, "maxColumns": 6, "maxLength": 80},
             "caption": {"type": "string", "maxLength": 120},
+        },
+    },
+    # 实体条目：把「一条有图、有属性、有出处的条目」做成受控形态。
+    # 新闻有 NewsItem；商品 / 房源 / 职位 / 课程共用 EntityItem——品类无限、形态有限，
+    # 不为每个品类新增语义组件（首个真实样本：2026-10-02 电商选品）。
+    "EntityItem": {
+        "children": ("children",),
+        "props": {
+            "title": {"type": "string", "required": True, "minLength": 1, "maxLength": 160},
+            "subtitle": {"type": "string", "maxLength": 200},
+            "image": {"type": "url", "maxLength": 2000},
+            "imageAlt": {"type": "string", "maxLength": 160},
+            # attributes 复用有界二维表（label / value 两列）：价格、起订量、规格、参数。
+            # 拿不到的数据写「需登录查看」这类事实即可，不要编造数值。
+            "attributes": {"type": "rows", "maxRows": 6, "maxColumns": 2, "maxLength": 60},
+            "source": {"type": "string", "maxLength": 80},
+            "prominence": {"type": "enum", "values": ["lead", "standard"]},
+            # 链接位：通常放一个 Link（查看详情 / 原文），也可放 Chip、Button
+            "children": {"type": "childlist"},
+        },
+    },
+    "Link": {
+        "children": (),
+        "props": {
+            "label": {"type": "string", "required": True, "minLength": 1, "maxLength": 60},
+            "href": {"type": "url", "required": True, "maxLength": 2000},
+            "icon": {"type": "enum", "values": sorted(ICON_NAMES)},
         },
     },
 }

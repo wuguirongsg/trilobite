@@ -1558,6 +1558,22 @@
       "passes": false
     },
     {
+      "id": "feat-a2ui-entity-item",
+      "priority": "P0",
+      "description": "实体条目形态抽象：EntityItem（缩略图 + 标题 + 属性行 + 出处 + 链接位、lead/standard 两档）+ Link（可点外链，公开 http/https 闸门）+ Image 的 ratio/size 尺寸语义；以电商选品为首个真实样本，新闻 NewsItem 不动。目标是让「有图 + 有属性 + 有出处」的品类（商品/房源/职位/课程）不必每来一个就新增一个语义组件",
+      "acceptance": "契约/校验器/渲染器/提示词清单由契约生成且跨层一致；电商选品场景真实模型生成 ≥3 次均过 catalog 校验，且不再出现裸露 URL 与散文式属性；同一内容一屏可见条目数优于 Card 组合基线；价格/起订量等缺失时显式标注而不编造；新闻场景无回归；契约与前端回归、tsc、生产构建通过，并留存窄/宽、明/暗真实窗口截图",
+      "depends_on": ["feat-a2ui-composition-quality"],
+      "passes": false
+    },
+    {
+      "id": "feat-a2ui-design-lint",
+      "priority": "P1",
+      "description": "确定性设计门禁：把设计判断里可机器判定的部分做成 lint（图片占比上限、裸露 URL、单卡字段数、一屏条目数、强调色预算、容器嵌套层数），接入构建或回归并给出可操作的失败反馈。依据：Impeccable 的 detect 在渲染页上真抓到 nested-cards / side-tab，说明这类检查有效且可自动化；不可机器判定的部分（图片是否切题、来源是否真实、头条层级是否足够）仍留人工与固定样本",
+      "acceptance": "至少 3 条规则可机器判定并有单测覆盖（正例通过、反例被拒）；违规样本能被门禁拦下且错误信息指出具体位置与建议；接入构建或回归流程；以现有固定样本验证不产生误报",
+      "depends_on": ["feat-a2ui-entity-item"],
+      "passes": false
+    },
+    {
       "id": "feat-a2ui-l3-continuous",
       "status": "deferred",
       "deferred_reason": "2026-09-30 用户明确 L3 持续协作型交互本轮不做（持续消耗 token，需先具备节流与成本提示）",

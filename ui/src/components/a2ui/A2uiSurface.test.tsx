@@ -11,6 +11,29 @@ import { A2UI_COMPONENTS, A2UI_COMPONENT_NAMES } from "./catalog";
 import { textRoleClass, toneSurface, toneText } from "./tokens";
 import type { A2uiComponentDef, A2uiSurfaceSnapshot } from "./types";
 
+// 本机 Node 26 不提供全局 localStorage（jsdom 环境同样没有），而 useThemeStore 会把主题
+// 模式写进去；不装一个**有状态**的假存储，主题切换用例的断言会读到 undefined。
+// 注意不能照抄空实现（getItem 恒返回 null）——那样断言照样失败，只是把错误藏起来。
+vi.hoisted(() => {
+  const store = new Map<string, string>();
+  (globalThis as { localStorage?: Storage }).localStorage ??= {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      store.set(key, String(value));
+    },
+    removeItem: (key: string) => {
+      store.delete(key);
+    },
+    clear: () => {
+      store.clear();
+    },
+    key: (index: number) => Array.from(store.keys())[index] ?? null,
+    get length() {
+      return store.size;
+    },
+  } as Storage;
+});
+
 // 必须早于模块导入：ChatMermaid 在导入期就读主题 store，进而调用 window.matchMedia
 vi.hoisted(() => {
   if (typeof window !== "undefined" && typeof window.matchMedia !== "function") {
@@ -275,8 +298,10 @@ describe("前端组件目录", () => {
         "Column",
         "DataTable",
         "Divider",
+        "EntityItem",
         "Icon",
         "Image",
+        "Link",
         "List",
         "NewsItem",
         "Progress",
@@ -453,5 +478,79 @@ describe("数据展示组件（Progress / DataTable）", () => {
     );
     expect(html).toContain("A");
     expect(html).toContain("1");
+  });
+});
+
+
+
+describe("实体条目形态（EntityItem / Link / Image 尺寸）", () => {
+  it("实体条目渲染缩略图、属性行、来源与链接位，链接是 <a> 而不是裸露地址", () => {
+    const html = renderToStaticMarkup(
+      <A2uiSurfaceCard
+        snapshot={snapshot([
+          { id: "root", component: "Column", props: { children: ["sku"] } },
+          {
+            id: "sku",
+            component: "EntityItem",
+            props: {
+              title: "狗狗四季雨靴 · 中大型犬",
+              subtitle: "防水 + 软底 + 防掉",
+              image: "https://example.com/shoe.jpg",
+              imageAlt: "商品主图",
+              attributes: [["价格", "需登录查看"], ["起订量", "2 双"]],
+              source: "1688 供应商 A",
+              prominence: "lead",
+              children: ["detail"],
+            },
+          },
+          {
+            id: "detail",
+            component: "Link",
+            props: { label: "查看详情", href: "https://detail.1688.com/offer/1.html" },
+          },
+        ])}
+      />,
+    );
+    expect(html).toContain("a2ui-entity");
+    expect(html).toContain("a2ui-entity-has-image");
+    expect(html).toContain("狗狗四季雨靴");
+    expect(html).toContain("a2ui-entity-attr-label");
+    expect(html).toContain("需登录查看");
+    expect(html).toContain("1688 供应商 A");
+    expect(html).toContain('href="https://detail.1688.com/offer/1.html"');
+    expect(html).toContain('rel="noopener noreferrer"');
+    expect(html).toContain("查看详情");
+  });
+
+  it("Link 地址不合法时降级为文字，不画成可点外链", () => {
+    const html = renderToStaticMarkup(
+      <A2uiSurfaceCard
+        snapshot={snapshot([
+          { id: "root", component: "Column", props: { children: ["go"] } },
+          { id: "go", component: "Link", props: { label: "查看详情", href: "javascript:alert(1)" } },
+        ])}
+      />,
+    );
+    expect(html).toContain("查看详情");
+    expect(html).not.toContain("href=");
+    expect(html).not.toContain("javascript:alert(1)");
+  });
+
+  it("Image 给了比例就固定形状并裁切填满，给了占宽档就收敛尺寸", () => {
+    const html = renderToStaticMarkup(
+      <A2uiSurfaceCard
+        snapshot={snapshot([
+          { id: "root", component: "Column", props: { children: ["pic"] } },
+          {
+            id: "pic",
+            component: "Image",
+            props: { src: "https://example.com/a.jpg", alt: "图", ratio: "1:1", size: "s" },
+          },
+        ])}
+      />,
+    );
+    expect(html).toContain("aspect-square");
+    expect(html).toContain("object-cover");
+    expect(html).toContain("max-w-[96px]");
   });
 });

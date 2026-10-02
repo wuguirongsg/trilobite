@@ -167,6 +167,22 @@ export function A2uiIcon({ props }: A2uiNodeProps): ReactNode {
   return <A2uiGlyph name={name} size={asText(props.size)} />;
 }
 
+/** 图片占宽档：缩略图靠它收敛——不给档位时一张图会吃掉半屏（电商样本的教训）。 */
+const IMAGE_SIZES: Record<string, string> = {
+  s: "max-w-[96px]",
+  m: "max-w-[160px]",
+  l: "max-w-[280px]",
+  full: "",
+};
+
+/** 形状档：给了 ratio 就用固定比例 + 裁切填满，这样多条目并排时高度可预测。 */
+const IMAGE_RATIOS: Record<string, string> = {
+  "1:1": "aspect-square",
+  "4:3": "aspect-[4/3]",
+  "16:9": "aspect-video",
+  "3:4": "aspect-[3/4]",
+};
+
 export function A2uiImage({ props }: A2uiNodeProps): ReactNode {
   const src = asText(props.src);
   const alt = asText(props.alt);
@@ -181,11 +197,25 @@ export function A2uiImage({ props }: A2uiNodeProps): ReactNode {
       </div>
     );
   }
+  const sizeClass = IMAGE_SIZES[asText(props.size)] ?? "";
+  const ratioClass = IMAGE_RATIOS[asText(props.ratio)];
+  if (ratioClass) {
+    return (
+      <div className={`a2ui-image w-full ${sizeClass}`}>
+        <img
+          src={src}
+          alt={alt}
+          className={`${ratioClass} w-full ${SHAPE.m} border border-outline-variant/60 object-cover`}
+          loading="lazy"
+        />
+      </div>
+    );
+  }
   return (
     <img
       src={src}
       alt={alt}
-      className={`max-h-72 w-full ${SHAPE.m} border border-outline-variant/60 object-contain`}
+      className={`a2ui-image max-h-72 w-full ${sizeClass} ${SHAPE.m} border border-outline-variant/60 object-contain`}
       loading="lazy"
     />
   );

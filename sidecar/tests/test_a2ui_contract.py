@@ -761,3 +761,108 @@ def test_data_table_rows_shape_is_bounded():
     assert run(["The Verge"], "s4")["ok"] is False  # 一行不是列表
     assert run([[1, "2"]], "s5")["ok"] is False  # 单元格不是字符串
     assert run([["The Verge"]], "s6")["ok"] is True  # 缺列不算错：前端按 columns 取用、缺列留空
+
+
+
+# ── 实体条目形态（EntityItem / Link / Image 尺寸）──────────────────────────────
+
+def test_entity_item_and_link_declared_with_bounded_attributes():
+    """实体条目与链接位必须在契约里声明；attributes 复用有界二维表。"""
+    from tlb_agent.a2ui.catalog import catalog_prompt_block
+
+    assert {"EntityItem", "Link"} <= set(COMPONENTS)
+    assert set(COMPONENTS["EntityItem"]["props"]) == {
+        "title", "subtitle", "image", "imageAlt", "attributes", "source", "prominence", "children",
+    }
+    attributes = COMPONENTS["EntityItem"]["props"]["attributes"]
+    assert attributes["type"] == "rows"
+    assert (attributes["maxRows"], attributes["maxColumns"]) == (6, 2)
+    assert set(COMPONENTS["Link"]["props"]) == {"label", "href", "icon"}
+    assert COMPONENTS["Link"]["props"]["href"]["type"] == "url"
+
+    # 提示词清单由契约生成：新组件与图片档位必须出现在模型能看到的那份文本里
+    block = catalog_prompt_block()
+    assert "EntityItem(" in block and "attributes:str[][]" in block
+    assert "Link(" in block and "href:http(s)URL!" in block
+    assert "ratio:auto|1:1|4:3|16:9|3:4" in block
+
+    from tlb_agent.a2ui.tools import A2UI_CATALOG_TOOLS
+
+    description = next(item for item in A2UI_CATALOG_TOOLS if item.name == "render_ui").description or ""
+    assert "EntityItem(" in description and "Link(" in description
+
+
+def test_entity_item_accepts_product_shape_and_rejects_oversized_attributes():
+    """商品条目是 EntityItem 的第一个真实样本：能表达，但属性表必须有界。"""
+    valid = _apply([
+        _create(),
+        _update(items=[
+            {"id": "root", "component": "Column", "props": {"children": ["sku"]}},
+            {"id": "sku", "component": "EntityItem", "props": {
+                "title": "狗狗四季雨靴 · 中大型犬",
+                "subtitle": "防水 + 软底 + 防掉，适合做类目引流基本款。",
+                "image": "https://example.com/shoe.jpg",
+                "imageAlt": "商品主图",
+                "attributes": [["价格", "需登录查看"], ["起订量", "2 双"], ["材质", "TPR 软底"]],
+                "source": "1688 供应商 A",
+                "prominence": "lead",
+                "children": ["detail"],
+            }},
+            {"id": "detail", "component": "Link", "props": {
+                "label": "查看详情", "href": "https://detail.1688.com/offer/1.html",
+            }},
+        ]),
+    ])
+    assert valid["ok"] is True, valid.get("errors")
+
+    for overrides in (
+        {"title": None},
+        {"attributes": [["价格", "1"]] * 7},
+        {"attributes": [["价格", "1", "多出来的第三列"]]},
+        {"attributes": ["价格"]},
+        {"image": "javascript:alert(1)"},
+    ):
+        props: dict = {"title": "商品", "attributes": [["价格", "1"]]}
+        props.update(overrides)
+        if overrides.get("title", "x") is None:
+            props.pop("title")
+        bad = _apply([_update(items=[{"id": "sku", "component": "EntityItem", "props": props}])])
+        assert bad["ok"] is False, overrides
+
+
+def test_link_rejects_non_public_href():
+    """外链地址与 NewsItem 同一套闸门：公开 http/https 之外一律拒绝。"""
+    created = _apply([
+        _create(),
+        _update(items=[
+            {"id": "root", "component": "Column", "props": {"children": ["go"]}},
+            {"id": "go", "component": "Link", "props": {
+                "label": "查看详情", "href": "https://detail.1688.com/offer/1.html",
+            }},
+        ]),
+    ])
+    assert created["ok"] is True, created.get("errors")
+
+    for href in ("javascript:alert(1)", "http://127.0.0.1/x", "file:///tmp/a", "https://example.com/a b", "http://localhost/x"):
+        bad = _apply([_update(items=[{"id": "go", "component": "Link", "props": {"label": "查看详情", "href": href}}])])
+        assert bad["ok"] is False, href
+
+
+def test_image_ratio_and_size_are_closed_sets():
+    """图片档位是闭集：写错要被挡下，而不是静默渲染成奇怪比例。"""
+    created = _apply([
+        _create(),
+        _update(items=[
+            {"id": "root", "component": "Column", "props": {"children": ["pic"]}},
+            {"id": "pic", "component": "Image", "props": {
+                "src": "https://example.com/a.jpg", "alt": "图", "ratio": "4:3", "size": "s",
+            }},
+        ]),
+    ])
+    assert created["ok"] is True, created.get("errors")
+
+    for overrides in ({"ratio": "5:4"}, {"size": "xl"}, {"ratio": "auto"}):
+        props: dict = {"src": "https://example.com/a.jpg", "alt": "图", "ratio": "4:3", "size": "s"}
+        props.update(overrides)
+        result = _apply([_update(items=[{"id": "pic", "component": "Image", "props": props}])])
+        assert result["ok"] is (overrides.get("ratio") == "auto"), overrides

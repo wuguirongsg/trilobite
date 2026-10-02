@@ -23,6 +23,7 @@ import {
 } from "./components/containers";
 import { A2uiChip, A2uiSection, A2uiStat } from "./components/expressive";
 import { A2uiDataTable, A2uiProgress } from "./components/data";
+import { A2uiEntityItem, A2uiLink } from "./components/entity";
 import { A2uiNewsItem } from "./components/editorial";
 
 export interface A2uiRenderContext {
@@ -54,6 +55,8 @@ export const A2UI_COMPONENTS: Record<string, (node: A2uiNodeProps) => ReactNode>
   Stat: A2uiStat,
   Section: A2uiSection,
   NewsItem: A2uiNewsItem,
+  EntityItem: A2uiEntityItem,
+  Link: A2uiLink,
   Progress: A2uiProgress,
   DataTable: A2uiDataTable,
 };

@@ -4,25 +4,9 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 import { ExternalLink } from "lucide-react";
 import type { A2uiNodeProps } from "../catalog";
+import { safeWebUrl } from "../safeUrl";
 import { safeLabel } from "../surfaceModel";
 import { SHAPE, TEXT } from "../tokens";
-
-function safeWebUrl(value: unknown): string {
-  if (typeof value !== "string" || /\s/.test(value)) return "";
-  try {
-    const parsed = new URL(value);
-    if (!(["http:", "https:"].includes(parsed.protocol)
-      && parsed.hostname.includes(".")
-      && ![".local", ".localhost", ".internal"].some((suffix) => parsed.hostname.endsWith(suffix))
-      && !/^\d+(?:\.\d+){3}$/.test(parsed.hostname)
-      && !parsed.username && !parsed.password)) {
-      return "";
-    }
-    return parsed.href;
-  } catch {
-    return "";
-  }
-}
 
 function displayNewsTime(value: string): { label: string; dateTime?: string } {
   if (!value) return { label: "时间未标注" };

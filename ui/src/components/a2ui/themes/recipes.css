@@ -315,3 +315,33 @@
   outline: 2px solid var(--ink-primary);
   outline-offset: 2px;
 }
+
+
+/* ── 实体条目（EntityItem）：缩略图 + 信息 + 链接位 ────────────────────────────
+   电商选品样本的教训：把一条商品交给通用 Card 去拼，必然得到「半屏大图 + 散文式卖点
+   + 裸露 URL」。这里把布局固定下来：信息占主列、缩略图占固定副列、属性横向对齐，
+   窄容器自动堆叠。颜色只走既有令牌，不在这里发明色值。
+
+   与 NewsItem 的分工：NewsItem 是「读」的形制（头条 / 摘要 / 来源 / 原文），
+   EntityItem 是「比」的形制（多条并列、字段对齐、便于竖着快速扫）。 */
+.a2ui-surface .a2ui-entity { padding-block: 12px; }
+.a2ui-surface .a2ui-entity-has-image {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 128px;
+  gap: 12px;
+  align-items: start;
+}
+.a2ui-surface .a2ui-entity-lead.a2ui-entity-has-image { grid-template-columns: minmax(0, 1fr) 200px; }
+/* 图在右、信息在左：先读到标题与属性，图片只负责辨认 */
+.a2ui-surface .a2ui-entity-content { grid-column: 1; grid-row: 1; }
+.a2ui-surface .a2ui-entity-image { grid-column: 2; grid-row: 1; width: 100%; height: 128px; }
+.a2ui-surface .a2ui-entity-lead .a2ui-entity-image { height: 200px; }
+.a2ui-surface .a2ui-entity-attr-label { white-space: nowrap; }
+.a2ui-surface .a2ui-entity-attr-value { font-variant-numeric: tabular-nums; }
+@container (max-width: 420px) {
+  .a2ui-surface .a2ui-entity-has-image,
+  .a2ui-surface .a2ui-entity-lead.a2ui-entity-has-image { grid-template-columns: minmax(0, 1fr); }
+  .a2ui-surface .a2ui-entity-image,
+  .a2ui-surface .a2ui-entity-lead .a2ui-entity-image { grid-column: 1; grid-row: 1; height: 150px; }
+  .a2ui-surface .a2ui-entity-content { grid-row: 2; }
+}
