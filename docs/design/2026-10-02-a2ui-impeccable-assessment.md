@@ -2,6 +2,8 @@
 
 日期：2026-10-02。阶段：DESIGN。状态：Proposed。本轮仅评估，没有安装或运行第三方工具，也没有改变 A2UI 代码、Sprint 或 `features.json`。
 
+后续状态：用户授权安装后，已在 Codex 个人技能目录安装并完成一次 A2UI 新闻预览检测。实际结果见 [`2026-10-02-a2ui-impeccable-trial.md`](../testing/2026-10-02-a2ui-impeccable-trial.md)；上句仅描述最初评估时的状态。
+
 ## 结论
 
 [Impeccable](https://impeccable.style/) 对当前 A2UI 的**开发期设计审查**有直接帮助，比先前评估的 Compose 优先的 `material-3-skill` 更贴合本仓 React/CSS。项目自述提供一项设计技能、24 个命令、浏览器中比较变体，以及 61 条确定性前端检测规则：[仓库 README](https://github.com/pbakaus/impeccable)。它的 [`critique`](https://impeccable.style/docs/critique/) 用于分析视觉层级、清晰度与设计品格；[`audit`](https://impeccable.style/docs/audit/) 检查可访问性、性能、主题、响应式与实现完整性；[`detect`](https://impeccable.style/docs/detector/) 可扫描源码或本地渲染页面。官方文档也明确：规则和分数只是证据，不能代替对实际页面的设计判断。

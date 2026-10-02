@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-02] [VERIFY] **Impeccable 新闻预览试跑的可执行改进点**：个人技能已安装；源码检测 1 条，渲染页宽窄各 4 条。头条侧边线与层层卡片值得用固定新闻样本做视觉对照；字体占比为启发式判断，宽度过渡来自无关 Progress 组件。ISO 发布时间与图片相关性仍需人工/真实样本核验。试跑记录见 `docs/testing/2026-10-02-a2ui-impeccable-trial.md`，本轮未修改 A2UI 运行时代码或功能状态。
+
 - [2026-10-02] [用户·DESIGN] **评估 Impeccable 辅助 A2UI 设计**：该项目提供设计批评、排版/布局/色彩修正指导及确定性前端检测，适合用于既有新闻 feed 的离线截图对照和前端质量门禁；安装开发技能本身不会改变 Trilobite 运行时组件。建议先以固定新闻样本试点 `critique` + 局部布局/字体改造 + `detect`，对目标视觉规范人工审核，不把当前缺陷写成 `DESIGN.md`；proposed，见 `docs/design/2026-10-02-a2ui-impeccable-assessment.md`。
 
 - [2026-10-02] [用户·DESIGN] **借鉴 Google Stitch 提升 A2UI 设计感**：用户认为 Stitch 生成页面有较强设计感，询问工作方式及能否借鉴。公开资料确认其多模态参考输入、持续设计系统语境、变体探索与视觉迭代；完整内部算法未披露。建议先以固定新闻样本试点「持久视觉规范 → 受控 feed 构图 → 宽窄截图点评/修正」，不把 Stitch 自由 HTML/CSS 直接放入 A2UI 实时渲染；proposed，见 `docs/design/2026-10-02-a2ui-stitch-method-assessment.md`。
