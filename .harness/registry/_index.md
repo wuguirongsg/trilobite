@@ -14,6 +14,8 @@
 ---
 
 <!-- 新条目追加到这里（上方） -->
+[2026-10-02 11:40] FEAT 实体条目视觉层 + 布局核对脚本：字段真两列对齐（实测标签右缘 191×4、数值左缘 203×4）、条目成等宽等高网格（497×4、2 列、窄容器单列）、字号阶梯 25/19/16/13/12、图片 104×104 带圆角、页脚钉底；**补上 A2uiRow 缺失的 a2ui-row 语义类**（第一版网格规则因此从未匹配，网格静默失效）；新增 sidecar/scripts/a2ui_visual_check.py（真实浏览器核对 5 项，4 个固定样本全通过）与预览页 scenario=entity 固定样本（此前只有 news/compare/form）。证据：前端 a2ui 62 项、契约 46 项、tsc 0、生产构建通过。真实生成是否照配方走待重启实测 → ui/src/components/a2ui/themes/recipes.css, sidecar/scripts/a2ui_visual_check.py, ui/dev/a2ui-theme-preview.tsx
+
 [2026-10-02 11:16] FEAT 实体条目形态 L1（feat-a2ui-entity-item，passes=false）：契约新增 EntityItem（缩略图 + 属性行 + 出处 + 链接位，lead/standard 两档）与 Link（公开 http/https 闸门），Image 增加 ratio/size 尺寸语义（不给档位保持旧行为）；attributes **复用**已有有界二维表类型，未新增属性机制；前端抽出 safeUrl 共享闸门、新增 components/entity.tsx 与 entity 形制 CSS（窄容器自动堆叠）；技能与 guidance 同步选择规则。证据：契约 46 项、前端 a2ui 61 项、前端全量 334 项、tsc 0、生产构建成功且产物含 entity 形制。另修掉既有环境缺口：Node 26 全局 localStorage 不可用导致主题切换用例失败（与本轮代码无关，HEAD 已复现），改为装配有状态假存储。模型生成与真机效果待验收。 → ui/src/components/a2ui/components/entity.tsx, sidecar/tlb_agent/a2ui/catalog.py
 
 [2026-10-02 10:38] DONE A2UI editorial 新闻页改为单层阅读画布，减少嵌套卡片和侧边粗线，明确头条/栏目/次条层级并格式化 ISO 时间；新闻组件 21 项、TS、生产构建通过，Impeccable 渲染告警 4→2；已有新闻快照首屏 3 张图在浅/暗预览加载。图片真实性、链接与新模型生成验收未完，features 不变。 → sessions/2026-10-02-1038.md

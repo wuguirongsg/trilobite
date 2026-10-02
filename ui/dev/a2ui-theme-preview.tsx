@@ -51,6 +51,64 @@ const formComponents: A2uiComponentDef[] = [
   { id: "button", component: "Button", props: { label: "保存偏好", variant: "primary" } },
 ];
 
+/* 电商选品：与用户实测样本同形（多条并列、字段多、无图或有图），
+ * 用来判断「实体条目」形制是否比 Card + 散文更像一个被设计过的列表。 */
+const entityComponents: A2uiComponentDef[] = [
+  { id: "root", component: "Column", props: { children: ["intro", "section"] } },
+  { id: "intro", component: "Text", props: {
+    text: "按近期跨境平台销量、增速与利润数据整理；价格带为公开零售价区间，非供货价。",
+    variant: "body",
+  } },
+  { id: "section", component: "Section", props: {
+    title: "销量已验证的热卖单品", subtitle: "4 款 · 来源均为公开页面核查", children: ["grid"],
+  } },
+  { id: "grid", component: "Row", props: { children: ["item1", "item2", "item3", "item4"], gap: "m", wrap: true } },
+  { id: "item1", component: "EntityItem", props: {
+    title: "智能猫砂盆（自动铲屎 / 自动封袋）",
+    subtitle: "美国多猫家庭的免铲屎刚需，客单价高、复购耗材可持续",
+    image: "https://images.unsplash.com/photo-1514888286974-6c03e2ca1dba?w=480&q=60",
+    imageAlt: "示例配图：猫",
+    attributes: [
+      ["平台", "TikTok Shop / 亚马逊"],
+      ["价格带", "$300–500"],
+      ["热度", "Meowant 单月 GMV 95.23 万美元"],
+      ["起订量", "需登录查看"],
+    ],
+    source: "来源：公开商品页",
+    children: ["item1link"],
+  } },
+  { id: "item1link", component: "Link", props: { label: "来源与数据", href: "https://example.com/cat-litter", icon: "external-link" } },
+  { id: "item2", component: "EntityItem", props: {
+    title: "宠物车载垫 / 汽车后座保护垫",
+    subtitle: "高净值养狗人 + 高价车内饰的交集，重售后与实测内容",
+    attributes: [
+      ["平台", "TikTok Shop / 独立站"],
+      ["价格带", "$99–150"],
+      ["热度", "Ruff Liners 年销 310 万美元"],
+      ["毛利", "综合约 73%"],
+    ],
+    source: "来源：公开商品页",
+    children: ["item2link"],
+  } },
+  { id: "item2link", component: "Link", props: { label: "来源与数据", href: "https://example.com/car-mat", icon: "external-link" } },
+  { id: "item3", component: "EntityItem", props: {
+    title: "可重复使用 / 高颜值尿垫（地毯式）",
+    subtitle: "把尿垫做成家居陈设，靠审美溢价跳出价格战",
+    attributes: [["平台", "独立站 / 亚马逊"], ["价格带", "$32"], ["热度", "两年增长约 224%"]],
+    source: "来源：公开商品页",
+    children: ["item3link"],
+  } },
+  { id: "item3link", component: "Link", props: { label: "来源与数据", href: "https://example.com/pad", icon: "external-link" } },
+  { id: "item4", component: "EntityItem", props: {
+    title: "宠物除毛清洁（脱毛扫帚 / 除毛刷）",
+    subtitle: "掉毛焦虑驱动的重复购买型清洁品，内容极易演示",
+    attributes: [["平台", "TikTok Shop"], ["价格带", "$10–30"], ["热度", "品类单月 35 万美元"]],
+    source: "来源：公开商品页",
+    children: ["item4link"],
+  } },
+  { id: "item4link", component: "Link", props: { label: "来源与数据", href: "https://example.com/brush", icon: "external-link" } },
+];
+
 const params = new URLSearchParams(window.location.search);
 useThemeStore.getState().setA2uiThemeMode(params.has("app") ? "app" : "content");
 const dark = params.has("dark");
@@ -60,9 +118,22 @@ if (appTheme === "cyberpunk" || appTheme === "glass") document.documentElement.d
 const chosenTheme = params.get("theme");
 const themes = chosenTheme && ["neutral", "editorial", "technical", "playful"].includes(chosenTheme)
   ? [chosenTheme] : ["neutral", "editorial", "technical", "playful"];
-const scenario = params.get("scenario") === "compare" ? "compare" : params.get("scenario") === "form" ? "form" : "news";
-const scenarioComponents = scenario === "compare" ? comparisonComponents : scenario === "form" ? formComponents : components;
-const scenarioTitle = scenario === "compare" ? "方案对比 · 主题样本" : scenario === "form" ? "设置偏好 · 主题样本" : "新闻速览 · 2026年10月1日";
+const requestedScenario = params.get("scenario");
+const scenario =
+  requestedScenario === "compare" ? "compare"
+  : requestedScenario === "form" ? "form"
+  : requestedScenario === "entity" ? "entity"
+  : "news";
+const scenarioComponents =
+  scenario === "compare" ? comparisonComponents
+  : scenario === "form" ? formComponents
+  : scenario === "entity" ? entityComponents
+  : components;
+const scenarioTitle =
+  scenario === "compare" ? "方案对比 · 主题样本"
+  : scenario === "form" ? "设置偏好 · 主题样本"
+  : scenario === "entity" ? "宠物用品跨境选品清单"
+  : "新闻速览 · 2026年10月1日";
 const root = document.getElementById("root");
 if (root) {
   root.style.cssText = "padding:24px;background:var(--ink-background);min-height:100vh";

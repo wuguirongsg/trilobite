@@ -554,3 +554,20 @@ describe("实体条目形态（EntityItem / Link / Image 尺寸）", () => {
     expect(html).toContain("max-w-[96px]");
   });
 });
+
+
+describe("布局钩子：组件必须带语义类名", () => {
+  it("Row 渲染出 a2ui-row —— 实体网格的列数与等宽全靠它选中", () => {
+    // 这条守卫是补出来的：2026-10-02 做实体网格时，A2uiRow 只输出 Tailwind 工具类，
+    // 样式里的 .a2ui-row 规则从未匹配，网格静默失效（宽度还是 701/517/304/320）。
+    const html = renderToStaticMarkup(
+      <A2uiSurfaceCard
+        snapshot={snapshot([
+          { id: "root", component: "Row", props: { children: ["a"], gap: "m", wrap: true } },
+          { id: "a", component: "Text", props: { text: "内容", variant: "body" } },
+        ])}
+      />,
+    );
+    expect(html).toContain("a2ui-row");
+  });
+});

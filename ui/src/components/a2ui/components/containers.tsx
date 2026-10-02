@@ -31,7 +31,7 @@ function alignClass(value: unknown): string {
 export function A2uiRow({ props, childNodes }: A2uiNodeProps): ReactNode {
   return (
     <div
-      className={`flex flex-row ${spaceClass(props.gap)} ${alignClass(props.align)} ${
+      className={`a2ui-row flex flex-row ${spaceClass(props.gap)} ${alignClass(props.align)} ${
         props.wrap ? "flex-wrap" : "flex-nowrap"
       }`}
     >

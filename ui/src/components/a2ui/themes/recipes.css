@@ -25,6 +25,13 @@
   --a2ui-headline-size: 21px;
   --a2ui-headline-weight: 650;
   --a2ui-body-size: 14px;
+  /* 条目内部的四级阶梯：标题 / 副题 / 字段标签 / 字段值。
+     实测教训：这四级如果都挤在 10.5–14px 之间且同色同重，整页就"平"。 */
+  --a2ui-item-title-size: 16px;
+  --a2ui-item-title-weight: 600;
+  --a2ui-item-subtitle-size: 13px;
+  --a2ui-item-meta-size: 12px;
+  --a2ui-item-value-size: 13px;
   font-family: var(--a2ui-font-body);
   color: var(--a2ui-body-color);
   background: var(--a2ui-canvas);
@@ -141,7 +148,7 @@
   line-height: 1.35;
 }
 
-.a2ui-surface .a2ui-section-title { font-size: 18px; }
+.a2ui-surface .a2ui-section-title { font-size: 19px; }
 .a2ui-surface .a2ui-card-title { font-size: 16px; }
 .a2ui-surface .a2ui-news-lead .a2ui-news-headline { font-size: var(--a2ui-headline-size); }
 .a2ui-surface .a2ui-news-row .a2ui-news-headline { font-size: 16px; }
@@ -324,20 +331,102 @@
 
    与 NewsItem 的分工：NewsItem 是「读」的形制（头条 / 摘要 / 来源 / 原文），
    EntityItem 是「比」的形制（多条并列、字段对齐、便于竖着快速扫）。 */
-.a2ui-surface .a2ui-entity { padding-block: 12px; }
+.a2ui-surface .a2ui-entity {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  background: var(--a2ui-card-background);
+  border-radius: var(--a2ui-radius-card);
+}
+/* 多条并列 = 网格：宽度、等高、列数由布局规则决定，模型不用算宽度。
+   实测两轮才修对：① 没有规则时四条宽度 701/517/304/320，不像网格；
+   ② 换成 flex-basis 仍不对（简写里的 min() 会让整条声明被丢弃；末条还会撑满一行，
+   而且 flex 行里的 height:100% 并不等于等高）。直接用 grid + 容器查询，
+   跟 editorial 的双列走同一套机制。 */
+.a2ui-surface .a2ui-row:has(> .a2ui-entity) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+}
+@container (min-width: 620px) {
+  .a2ui-surface .a2ui-row:has(> .a2ui-entity) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (min-width: 1180px) {
+  .a2ui-surface .a2ui-row:has(> .a2ui-entity) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 .a2ui-surface .a2ui-entity-has-image {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 128px;
-  gap: 12px;
-  align-items: start;
+  grid-template-columns: minmax(0, 1fr) 104px;
+  gap: 14px;
+  align-items: stretch;
 }
-.a2ui-surface .a2ui-entity-lead.a2ui-entity-has-image { grid-template-columns: minmax(0, 1fr) 200px; }
+.a2ui-surface .a2ui-entity-lead.a2ui-entity-has-image { grid-template-columns: minmax(0, 1fr) 144px; }
 /* 图在右、信息在左：先读到标题与属性，图片只负责辨认 */
-.a2ui-surface .a2ui-entity-content { grid-column: 1; grid-row: 1; }
-.a2ui-surface .a2ui-entity-image { grid-column: 2; grid-row: 1; width: 100%; height: 128px; }
-.a2ui-surface .a2ui-entity-lead .a2ui-entity-image { height: 200px; }
-.a2ui-surface .a2ui-entity-attr-label { white-space: nowrap; }
-.a2ui-surface .a2ui-entity-attr-value { font-variant-numeric: tabular-nums; }
+.a2ui-surface .a2ui-entity-content {
+  grid-column: 1;
+  grid-row: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.a2ui-surface .a2ui-entity-image {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: start;
+  width: 100%;
+  height: 104px;
+  border: 1px solid var(--ink-outline-variant);
+  border-radius: calc(var(--a2ui-radius-card) - 4px);
+}
+.a2ui-surface .a2ui-entity-lead .a2ui-entity-image { height: 144px; }
+
+.a2ui-surface .a2ui-entity-title {
+  color: var(--a2ui-title-color);
+  font-family: var(--a2ui-font-heading);
+  font-size: var(--a2ui-item-title-size);
+  font-weight: var(--a2ui-item-title-weight);
+  line-height: 1.35;
+}
+.a2ui-surface .a2ui-entity-subtitle {
+  color: var(--a2ui-body-color);
+  font-size: var(--a2ui-item-subtitle-size);
+  line-height: 1.55;
+}
+.a2ui-surface .a2ui-entity-source,
+.a2ui-surface .a2ui-entity .a2ui-link { font-size: var(--a2ui-item-meta-size); }
+.a2ui-surface .a2ui-entity .a2ui-link { color: var(--a2ui-link-color); }
+.a2ui-surface .a2ui-entity-footer { margin-top: auto; }
+
+/* 字段两列对齐：标签成列、数值对齐——"像表格"还是"像散文"的分界就在这里。
+   行容器用 display:contents，让 dt/dd 直接落进两列网格，跨行才会真正对齐。 */
+.a2ui-surface .a2ui-entity-attrs {
+  display: grid;
+  grid-template-columns: minmax(0, auto) minmax(0, 1fr);
+  column-gap: 12px;
+  row-gap: 6px;
+  margin-top: 4px;
+}
+.a2ui-surface .a2ui-entity-attrs > div { display: contents; }
+.a2ui-surface .a2ui-entity-attr-label {
+  color: var(--a2ui-meta-color);
+  font-size: var(--a2ui-item-meta-size);
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.a2ui-surface .a2ui-entity-attr-value {
+  color: var(--a2ui-body-color);
+  font-size: var(--a2ui-item-value-size);
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+/* editorial：沿用该风格的扁平处理——不要卡片，用细线分条 */
+.a2ui-surface[data-a2ui-style="editorial"] .a2ui-entity {
+  background: transparent;
+  border-radius: 0;
+  padding: 16px 0;
+  border-top: 1px solid var(--ink-outline-variant);
+}
 @container (max-width: 420px) {
   .a2ui-surface .a2ui-entity-has-image,
   .a2ui-surface .a2ui-entity-lead.a2ui-entity-has-image { grid-template-columns: minmax(0, 1fr); }
