@@ -298,6 +298,7 @@ describe("前端组件目录", () => {
         "Button",
         "Card",
         "Chip",
+        "ChoiceGroup",
         "Column",
         "DataTable",
         "Divider",
@@ -660,5 +661,133 @@ describe("L2 提交型交互（按钮 → 宿主）", () => {
     const button = container.querySelector<HTMLButtonElement>("button.a2ui-button");
     expect(button?.disabled).toBe(true);
     expect(button?.getAttribute("title")).toContain("已提交");
+  });
+});
+
+
+
+describe("L2 选择组（ChoiceGroup → 宿主）", () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  const singleComponents: A2uiComponentDef[] = [
+    { id: "root", component: "Column", props: { children: ["cg"] } },
+    {
+      id: "cg",
+      component: "ChoiceGroup",
+      props: {
+        label: "接下来做什么？",
+        options: ["先改提示词", "补选择组组件"],
+        mode: "single",
+        action: { name: "choose_next", context: { from: "plan_review" } },
+      },
+    },
+  ];
+
+  const multiComponents: A2uiComponentDef[] = [
+    { id: "root", component: "Column", props: { children: ["cg"] } },
+    {
+      id: "cg",
+      component: "ChoiceGroup",
+      props: {
+        options: ["甲", "乙", "丙"],
+        mode: "multi",
+        confirmLabel: "就选这些",
+        action: { name: "pick_many" },
+      },
+    },
+  ];
+
+  beforeEach(() => {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+    useSurfaceActionStore.setState({ submit: null, latestRevisions: {}, submittedKeys: new Set() });
+  });
+
+  it("单选渲染成 radiogroup + role=radio，并带出 label 与选项", () => {
+    const html = renderToStaticMarkup(<A2uiSurfaceCard snapshot={snapshot(singleComponents)} />);
+    expect(html).toContain('role="radiogroup"');
+    expect(html).toContain('role="radio"');
+    expect(html).toContain("接下来做什么？");
+    expect(html).toContain("先改提示词");
+    expect(html).toContain("a2ui-choice-option");
+  });
+
+  it("没有接提交通道时选项保持禁用（预览模式不该看起来能点）", () => {
+    const html = renderToStaticMarkup(<A2uiSurfaceCard snapshot={snapshot(singleComponents)} />);
+    expect(html).toContain("disabled");
+  });
+
+  it("单选点某一项即提交：selected = 该项文本，并保留模型给的基线 context", async () => {
+    const seen: A2uiSubmitRequest[] = [];
+    useSurfaceActionStore.setState({ submit: (r) => void seen.push(r) });
+
+    await act(async () => {
+      root.render(<A2uiSurfaceCard snapshot={snapshot(singleComponents)} />);
+    });
+    const option = container.querySelector<HTMLButtonElement>("button.a2ui-choice-option");
+    expect(option?.disabled).toBe(false);
+    expect(option?.textContent).toContain("先改提示词");
+
+    await act(async () => {
+      option?.click();
+    });
+
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({
+      surfaceId: "deploy_plan",
+      componentId: "cg",
+      revision: 3,
+      actionName: "choose_next",
+      context: { from: "plan_review", selected: "先改提示词" },
+    });
+  });
+
+  it("多选勾选若干项后点确认才提交：selected 是选中文本数组", async () => {
+    const seen: A2uiSubmitRequest[] = [];
+    useSurfaceActionStore.setState({ submit: (r) => void seen.push(r) });
+
+    await act(async () => {
+      root.render(<A2uiSurfaceCard snapshot={snapshot(multiComponents)} />);
+    });
+    const options = Array.from(container.querySelectorAll<HTMLButtonElement>("button.a2ui-choice-option"));
+    expect(options).toHaveLength(3);
+    // 未勾选任何项时确认按钮禁用，避免提交空选择
+    expect(container.querySelector<HTMLButtonElement>("button.a2ui-choice-confirm")?.disabled).toBe(true);
+
+    await act(async () => {
+      options[0]?.click();
+      options[2]?.click();
+    });
+    expect(container.querySelector<HTMLButtonElement>("button.a2ui-choice-confirm")?.disabled).toBe(false);
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>("button.a2ui-choice-confirm")?.click();
+    });
+
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.context).toEqual({ selected: ["甲", "丙"] });
+    expect(container.textContent).toContain("就选这些");
+  });
+
+  it("已提交过的选择组保持禁用：不依赖模型是否重画界面", async () => {
+    useSurfaceActionStore.setState({
+      submit: () => {},
+      latestRevisions: {},
+      submittedKeys: new Set(["deploy_plan:cg:3:choose_next"]),
+    });
+
+    await act(async () => {
+      root.render(<A2uiSurfaceCard snapshot={snapshot(singleComponents)} />);
+    });
+    const option = container.querySelector<HTMLButtonElement>("button.a2ui-choice-option");
+    expect(option?.disabled).toBe(true);
+    expect(option?.getAttribute("title")).toContain("已提交");
   });
 });

@@ -172,7 +172,13 @@ flowchart LR
 | `Chip` / `Badge` / `Avatar` | 第二期：表达性小元素（提升形制丰富度） | 新建 |
 | `Chart`（可选） | 第二期**先不做原生图表**，用 `Image` + 已有 `plot_chart` 生成的 PNG 资产替代；原生图表组件后置 | 现有图表管线 |
 
-**2026-10-01 实施增量（以 `catalog.py` 为当前契约）**：已实现的目录为 17 种组件，包含 `Chip` / `Stat` / `Section` / `Progress` / `DataTable` 和新闻语义组件 `NewsItem`。`NewsItem` 要求逐条 `headline`、`summary`、`source`、公开 HTTP(S) 原文 `url`，可选原文页可核实的 `time`、`imageUrl`、`imageAlt`、`category`，通过 `prominence=lead|standard` 区分头条与普通条目。`Section.variant=editorial` 提供栏目边界；`fetch_article_previews` 只读取原文页公开元信息，图片缺失时不伪造。它们属于 **implemented（代码与自动化契约）**；真实模型是否稳定使用及应用窗口观感仍为 **experimental / 待验收**。上表中 `CheckBox` / `ChoicePicker` / `Slider` / `DateTimeInput` / `Badge` / `Avatar` / 原生 `Chart` 仍是 **planned**。
+**实施增量（以 `catalog.py` 为当前契约）**：已实现的目录为 20 种组件。除 10 个核心 + `Tabs` 外，还包括 `Chip` / `Stat` / `Section`（表达力包）、`Progress` / `DataTable`（数据展示）、新闻语义组件 `NewsItem`、外链 `Link`、实体条目 `EntityItem` 与选择组 `ChoiceGroup`。
+
+- `NewsItem`：要求逐条 `headline`、`summary`、`source`、公开 HTTP(S) 原文 `url`，可选原文页可核实的 `time`、`imageUrl`、`imageAlt`、`category`，通过 `prominence=lead|standard` 区分头条与普通条目。`Section.variant=editorial` 提供栏目边界；`fetch_article_previews` 只读取原文页公开元信息，图片缺失时不伪造。
+- `EntityItem` / `Link`（2026-10-02）：实体条目把"缩略图 + 属性行 + 来源 + 链接位"收敛成受控形态（商品 / 房源 / 职位 / 课程共用同一形态），外链一律走 `Link`，不把 URL 直接写成 `Text`。
+- `ChoiceGroup`（2026-10-03）：选择组把"需要用户确认或选择"做成可点选的界面——`mode=single` 点某项即提交，`mode=multi` 勾选若干项后点 `confirmLabel` 提交。**复用 `Button` 的 L2 `action` 通路，不新增协议字段**：选中项由前端渲染器注入 `action.context.selected`。详见 §11.5。
+
+它们属于 **implemented（代码与自动化契约）**；真实模型是否稳定使用及应用窗口观感仍为 **experimental / 待验收**。上表中 `CheckBox` / `Slider` / `DateTimeInput` / `Badge` / `Avatar` / 原生 `Chart` 仍是 **planned**；`ChoicePicker` 的单选 / 多选定位已由上面的 `ChoiceGroup` 落地，不再单独实现。
 
 **图标白名单**：catalog 里 `Icon.name` 限定约 40 个语义名（`check/close/search/settings/file/folder/terminal/chart/warning/...`），映射到 lucide 的固定表，避免模型编造不存在的图标。
 
@@ -408,6 +414,32 @@ sequenceDiagram
 
 - L3 的 `sendDataModel` 与持续原地更新（`feat-a2ui-l3-continuous` 已 deferred）。
 - 独立端点 `POST /ui/action`（§5.3 已否：会重复一遍准入与幂等逻辑）。
+
+### 11.5 选择型交互 `ChoiceGroup`（2026-10-03）
+
+**动机**：只有 `Button` 时，模型遇到"需要用户确认 / 选择"只能把选项写进正文、让用户手打回复（实机再现：模型列出 (a)/(b)/(c) 后问"你选哪个"）。`ChoiceGroup` 把这类交互变成可点选的界面。
+
+**契约**（`catalog.py`）：
+
+| 属性 | 必填 | 约束 |
+|---|---|---|
+| `label` | 否 | 问题 / 标题，≤200 |
+| `options` | 是 | `str[]`，≤6 项，每项 ≤60 |
+| `mode` | 否 | `single`（默认）/ `multi` |
+| `action` | 是 | 复用 `Button.action` 的 `{name, context}`，走同一套 `action.py` 校验 |
+| `confirmLabel` | 否 | `multi` 的确认按钮文案，≤40 |
+| `tone` | 否 | 语义强调色，闭集同 `_TONES` |
+
+**与 §11.1 四条边界的关系（逐条对齐，均未突破）**：
+
+1. **不新增协议字段**：`ChoiceGroup` 只是 `action.context` 的又一个生产者。用户选中的内容由**前端渲染器**在提交时注入 `selected`（单选为字符串、多选为字符串数组），与模型给的基线 `context` 合并后走同一条 `submit` 通路。校验器与提交期 `check_context`（§11.2 上限）**零改动**。
+2. **幂等 / revision 门控不变**：键仍是 `surfaceId:componentId:revision:actionName`。因此**同一修订、同一选择组只执行一次**——用户想改选，需等服务端推进 revision（模型重绘或新 surface）。这是设计选择而非缺陷：与 `Button` 行为一致，也避免了"同版面上反复提交"的状态歧义。
+3. **授权边界不变**：`ChoiceGroup` 提交同样视为用户输入级别的授权，只触发一次 run，不成为任何审批旁路。
+4. **可见记录不变**：提交后仍落一条 `role=user` + `ui_action` 的结构化记录卡片（`A2uiActionRecord`），用户与模型看到同一份内容。
+
+**渲染侧**：`ui/src/components/a2ui/components/choice.tsx`。单选渲染为 `role="radiogroup"` + `role="radio"`，点某项即提交；多选渲染为 `role="group"` + `role="checkbox"`，勾选后点 `confirmLabel` 提交（未选任何项时确认按钮禁用）。禁用 / 已提交 / 过期三态与 `Button` 完全一致（复用 `ctx.canSubmit` / `ctx.submitHint` / `ctx.isSubmitted`）。
+
+**仍属 experimental**：契约与自动化测试为 implemented；真实模型是否会在"该问"的时候用 `ChoiceGroup`、以及真机观感，待用户验收。
 
 ## 参考
 

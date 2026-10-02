@@ -866,3 +866,96 @@ def test_image_ratio_and_size_are_closed_sets():
         props.update(overrides)
         result = _apply([_update(items=[{"id": "pic", "component": "Image", "props": props}])])
         assert result["ok"] is (overrides.get("ratio") == "auto"), overrides
+
+
+
+# ── 选择组（ChoiceGroup）─────────────────────────────────────────────────────
+
+def test_choice_group_contract_declared():
+    """ChoiceGroup 必须声明，且属性集合与前端渲染器能力一一对应。"""
+    assert "ChoiceGroup" in COMPONENTS
+    assert COMPONENTS["ChoiceGroup"]["children"] == ()
+    assert set(COMPONENTS["ChoiceGroup"]["props"]) == {
+        "label", "options", "mode", "action", "confirmLabel", "tone",
+    }
+    props = COMPONENTS["ChoiceGroup"]["props"]
+    assert props["options"]["required"] is True
+    assert props["options"]["type"] == "stringlist"
+    assert props["options"]["maxItems"] == 6
+    assert props["action"]["required"] is True
+    assert props["action"]["type"] == "action"
+    assert props["mode"]["values"] == ["single", "multi"]
+
+    from tlb_agent.a2ui.catalog import catalog_prompt_block
+
+    block = catalog_prompt_block()
+    assert "ChoiceGroup(" in block, "契约生成器必须自动带出新组件（手写清单会漏）"
+    assert "options:str[]!" in block
+
+
+def test_choice_group_tree_renders():
+    result = _apply([
+        _create(),
+        _update(items=[
+            {"id": "root", "component": "Column", "props": {"children": ["cg"]}},
+            {"id": "cg", "component": "ChoiceGroup", "props": {
+                "label": "接下来做什么？",
+                "options": ["先改提示词", "补选择组组件", "两件事一起做"],
+                "mode": "single",
+                "action": {"name": "choose_next"},
+            }},
+        ]),
+    ])
+    assert result["ok"] is True, result.get("errors")
+    assert {item["component"] for item in result["components"]} == {"Column", "ChoiceGroup"}
+
+
+def test_choice_group_requires_options_and_action():
+    """options 与 action 都是必填：缺一就无法成立一次可挑、可提交的交互。"""
+    missing_options = _apply([
+        _create(),
+        _update(items=[
+            {"id": "root", "component": "Column", "props": {"children": ["cg"]}},
+            {"id": "cg", "component": "ChoiceGroup", "props": {"action": {"name": "pick"}}},
+        ]),
+    ])
+    assert missing_options["ok"] is False
+    assert "options" in json.dumps(missing_options["errors"], ensure_ascii=False)
+
+    missing_action = _apply([
+        _create(),
+        _update(items=[
+            {"id": "root", "component": "Column", "props": {"children": ["cg"]}},
+            {"id": "cg", "component": "ChoiceGroup", "props": {"options": ["甲", "乙"]}},
+        ]),
+    ])
+    assert missing_action["ok"] is False
+    assert "action" in json.dumps(missing_action["errors"], ensure_ascii=False)
+
+
+def test_choice_group_rejects_unknown_mode_and_oversized_options():
+    bad_mode = _apply([
+        _create(),
+        _update(items=[
+            {"id": "root", "component": "Column", "props": {"children": ["cg"]}},
+            {"id": "cg", "component": "ChoiceGroup", "props": {
+                "options": ["甲", "乙"], "mode": "multiple", "action": {"name": "pick"},
+            }},
+        ]),
+    ])
+    assert bad_mode["ok"] is False
+    blob = json.dumps(bad_mode["errors"], ensure_ascii=False)
+    assert "multiple" not in blob, "错误信息不应回显模型写的非法值"
+    assert "single" in blob and "multi" in blob
+
+    too_many = _apply([
+        _create(),
+        _update(items=[
+            {"id": "root", "component": "Column", "props": {"children": ["cg"]}},
+            {"id": "cg", "component": "ChoiceGroup", "props": {
+                "options": [f"选项{i}" for i in range(7)], "action": {"name": "pick"},
+            }},
+        ]),
+    ])
+    assert too_many["ok"] is False
+    assert "6" in json.dumps(too_many["errors"], ensure_ascii=False)

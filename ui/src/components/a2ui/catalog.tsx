@@ -21,6 +21,7 @@ import {
   A2uiRow,
   A2uiTabs,
 } from "./components/containers";
+import { A2uiChoiceGroup } from "./components/choice";
 import { A2uiChip, A2uiSection, A2uiStat } from "./components/expressive";
 import { A2uiDataTable, A2uiProgress } from "./components/data";
 import { A2uiEntityItem, A2uiLink } from "./components/entity";
@@ -71,6 +72,7 @@ export const A2UI_COMPONENTS: Record<string, (node: A2uiNodeProps) => ReactNode>
   Link: A2uiLink,
   Progress: A2uiProgress,
   DataTable: A2uiDataTable,
+  ChoiceGroup: A2uiChoiceGroup,
 };
 
 export const A2UI_COMPONENT_NAMES: readonly string[] = Object.keys(A2UI_COMPONENTS);

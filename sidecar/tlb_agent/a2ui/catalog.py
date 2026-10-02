@@ -7,8 +7,10 @@
 （Text/Icon/Image/Divider/Row/Column/List/Card/Button/TextField）加 Tabs
 （L1 本地切换的验收需要），以及 feat-a2ui-expression-pack 的 Chip / Stat / Section
 （分类标签、关键指标、无边框分组）、Progress（进度）、DataTable（多字段对照表）
-及 NewsItem（逐条来源的资讯条目）、Link（可点外链）与 EntityItem（实体条目：缩略图 +
-标题 + 属性行 + 来源 + 链接位；商品 / 房源 / 职位等共用同一形态，不让品类无限长出组件）。
+及 NewsItem（逐条来源的资讯条目）、Link（可点外链）、EntityItem（实体条目：缩略图 +
+标题 + 属性行 + 来源 + 链接位；商品 / 房源 / 职位等共用同一形态，不让品类无限长出组件）
+与 ChoiceGroup（选择组：单选 / 多选，把"需要用户确认或选择"做成可点选的界面，
+复用 L2 提交通路，而不是让模型在正文里列选项、让用户手打回复）。
 声明了却渲染不出来的组件会让模型白写，因此不预声明；
 Badge 与 Chip 视觉重叠，会让模型在两者之间二选一，先不声明——需要时用 Chip 代替。
 """
@@ -273,6 +275,24 @@ _COMPONENTS: dict[str, dict[str, Any]] = {
             "label": {"type": "string", "required": True, "minLength": 1, "maxLength": 60},
             "href": {"type": "url", "required": True, "maxLength": 2000},
             "icon": {"type": "enum", "values": sorted(ICON_NAMES)},
+        },
+    },
+    # 选择组：把"需要用户选一个 / 选几个"做成真界面，而不是让模型在正文里列
+    # (a)(b)(c) 再让用户手打回复。复用 L2 的 action 通路，**不新增协议字段**：
+    #   mode="single"（默认）——点某一项即提交，context 注入 selected=<该项文本>；
+    #   mode="multi"——勾选若干项后点 confirmLabel 提交，context 注入 selected=[...]。
+    # 用户选中的内容由前端渲染器在提交时注入 action.context（模型只需给 action.name），
+    # 所以 options 只声明"可选项文本"，提交值即被选中的文本本身。
+    "ChoiceGroup": {
+        "children": (),
+        "props": {
+            "label": {"type": "string", "maxLength": 200},
+            "options": {"type": "stringlist", "required": True, "maxItems": 6, "maxLength": 60},
+            "mode": {"type": "enum", "values": ["single", "multi"]},
+            # action 是提交入口，必填：没有 action 的选择组只是一个"点不动的列表"
+            "action": {"type": "action", "required": True},
+            "confirmLabel": {"type": "string", "maxLength": 40},
+            "tone": {"type": "enum", "values": list(_TONES)},
         },
     },
 }
