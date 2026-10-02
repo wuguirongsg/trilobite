@@ -13,12 +13,12 @@ import re
 from typing import Any
 from urllib.parse import urlsplit
 
+from tlb_agent.a2ui.action import ACTION_NAME_RE, check_context
 from tlb_agent.a2ui.catalog import CATALOG_ID, COMPONENTS, LIMITS, THEME_PACKS
 from tlb_agent.a2ui.envelope import validate_envelope, validation_error
 from tlb_agent.a2ui.store import SurfaceStore
 
 _ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
-_ACTION_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 _POINTER_RE = re.compile(r"^(?:/(?:[^/~]|~[01])*)*$")
 
 
@@ -227,12 +227,13 @@ def _validate_action(value: Any, path: str, errors: list[dict[str, str]], label:
         errors.append(validation_error(_named(label, "action 必须是对象"), path=path))
         return None
     name = value.get("name")
-    if not isinstance(name, str) or not _ACTION_NAME_RE.match(name):
+    if not isinstance(name, str) or not ACTION_NAME_RE.match(name):
         errors.append(validation_error(_named(label, "action.name 必填且只能是字母数字与 _ . -"), path=f"{path}/name"))
-    context = value.get("context", {})
-    if not isinstance(context, dict):
-        errors.append(validation_error("action.context 必须是对象", path=f"{path}/context"))
-    return {"name": name if isinstance(name, str) else "", "context": context if isinstance(context, dict) else {}}
+    # context 走 action.py 的共用上限（与提交期同一套规则）：原先只检查"是对象"，
+    # 等于没有上限，模型可借它把任意大内容带进模型上下文（设计文档 §11.2）。
+    context, context_errors = check_context(value.get("context", {}), path, label)
+    errors.extend(context_errors)
+    return {"name": name if isinstance(name, str) else "", "context": context}
 
 
 def _child_refs(component: str, props: dict[str, Any]) -> list[str]:
