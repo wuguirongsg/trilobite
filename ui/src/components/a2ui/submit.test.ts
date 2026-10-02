@@ -1,0 +1,75 @@
+/** L2 提交型交互的纯函数：载荷、幂等键、提交回合 turnId、过期判定。
+ *
+ * 这里的字符串是与 sidecar 的**跨进程约定**（`tlb_agent/a2ui/action.py`、
+ * `a2ui/submission.py`），因此用字面量断言而不是比对本地常量：
+ * 两边一旦漂移，症状不是崩溃，而是所有提交被 sidecar 判为"幂等标识与内容不一致"而拒。
+ */
+
+import { describe, expect, it } from "vitest";
+import {
+  buildActionPayload,
+  buildIdempotencyKey,
+  isSnapshotStale,
+  latestSurfaceRevisions,
+  submissionTurnId,
+} from "./submit";
+import type { StreamBlock } from "../agent/types";
+
+function surfaceBlocks(entries: Array<[string, number]>): StreamBlock[] {
+  return entries.map(([surfaceId, revision]) => ({
+    type: "ui_surface",
+    snapshot: { surfaceId, revision, summary: "", components: [], dataModel: {} },
+  }));
+}
+
+describe("L2 提交载荷", () => {
+  it("幂等键是确定性的：同内容必得同键（否则双击去重必然失效）", () => {
+    expect(buildIdempotencyKey("s1", "b1", 3, "choose_plan")).toBe("s1:b1:3:choose_plan");
+    expect(buildIdempotencyKey("s1", "b1", 3, "choose_plan")).toBe(
+      buildIdempotencyKey("s1", "b1", 3, "choose_plan"),
+    );
+    // 任一要素不同 → 不同键（这正是"改了修订就是另一次提交"的语义）
+    expect(buildIdempotencyKey("s1", "b1", 4, "choose_plan")).not.toBe(
+      buildIdempotencyKey("s1", "b1", 3, "choose_plan"),
+    );
+  });
+
+  it("提交回合的 turnId 由幂等键派生，前缀与 sidecar 一致", () => {
+    expect(submissionTurnId("s1:b1:3:choose_plan")).toBe("ui_action:s1:b1:3:choose_plan");
+  });
+
+  it("载荷只带结构化字段，并带上派生出的幂等键", () => {
+    expect(
+      buildActionPayload({
+        surfaceId: "s1",
+        componentId: "b1",
+        revision: 3,
+        actionName: "choose_plan",
+        context: { plan: "B" },
+      }),
+    ).toEqual({
+      surfaceId: "s1",
+      componentId: "b1",
+      revision: 3,
+      action: { name: "choose_plan", context: { plan: "B" } },
+      idempotencyKey: "s1:b1:3:choose_plan",
+    });
+  });
+});
+
+describe("过期判定", () => {
+  it("扫描整个对话，取每个 surface 出现过的最新修订", () => {
+    const messages = [
+      { blocks: surfaceBlocks([["s1", 1]]) },
+      { blocks: surfaceBlocks([["s1", 4], ["s2", 2]]) },
+      {},
+    ];
+    expect(latestSurfaceRevisions(messages)).toEqual({ s1: 4, s2: 2 });
+  });
+
+  it("修订落后于最新版即过期；没见过的不算过期（交给 sidecar 定夺）", () => {
+    expect(isSnapshotStale("s1", 1, { s1: 4 })).toBe(true);
+    expect(isSnapshotStale("s1", 4, { s1: 4 })).toBe(false);
+    expect(isSnapshotStale("s9", 1, { s1: 4 })).toBe(false);
+  });
+});

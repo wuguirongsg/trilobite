@@ -331,6 +331,12 @@ export interface Message {
   projectBindingSuggestion?: ProjectBindingSuggestion;
   projectBindingSelection?: ProjectBindingSelection;
   contextUsage?: MessageContextUsage;
+  /**
+   * L2 提交型交互：这条 user 消息是"在界面上按了动作按钮"产生的。
+   * 载荷是结构化的（见 a2ui/submit.ts 的 A2uiActionPayload）；正文只负责展示，
+   * sidecar 只认这份结构化字段，模型读到的是它派生出来的投影。
+   */
+  uiAction?: import("../a2ui/submit").A2uiActionPayload;
 }
 
 export interface AuthRequest {

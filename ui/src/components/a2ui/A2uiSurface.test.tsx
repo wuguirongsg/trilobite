@@ -8,6 +8,8 @@ import { useI18n } from "../../i18n";
 import { useThemeStore } from "../../stores/themeStore";
 import { A2uiSurfaceCard } from "./A2uiSurface";
 import { A2UI_COMPONENTS, A2UI_COMPONENT_NAMES } from "./catalog";
+import { useSurfaceActionStore } from "./submit";
+import type { A2uiSubmitRequest } from "./submit";
 import { textRoleClass, toneSurface, toneText } from "./tokens";
 import type { A2uiComponentDef, A2uiSurfaceSnapshot } from "./types";
 
@@ -161,11 +163,12 @@ describe("A2uiSurfaceCard 渲染", () => {
     expect(html).toContain("agent-md text-sm a2ui-md");
   });
 
-  it("keeps action buttons visible but explicitly disabled until L2 lands", () => {
+  it("keeps action buttons visible but disabled when the host has not wired a submit channel", () => {
     const html = renderToStaticMarkup(<A2uiSurfaceCard snapshot={snapshot(richComponents)} />);
     expect(html).toContain("选择方案 B");
     expect(html).toContain("disabled");
-    expect(html).toContain("choose_plan");
+    // 禁用必须给出原因，而不是静默变灰
+    expect(html).toContain("预览模式");
   });
 
   it("degrades unknown components into a visible placeholder instead of blanking", () => {
@@ -569,5 +572,78 @@ describe("布局钩子：组件必须带语义类名", () => {
       />,
     );
     expect(html).toContain("a2ui-row");
+  });
+});
+
+
+
+describe("L2 提交型交互（按钮 → 宿主）", () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  const submitComponents: A2uiComponentDef[] = [
+    { id: "root", component: "Column", props: { children: ["b1"] } },
+    {
+      id: "b1",
+      component: "Button",
+      props: { label: "确认 B", action: { name: "choose_plan", context: { plan: "B" } } },
+    },
+  ];
+
+  beforeEach(() => {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+    useSurfaceActionStore.setState({ submit: null, latestRevisions: {} });
+  });
+
+  it("没有接提交通道时按钮保持禁用（预览模式不该看起来能点）", () => {
+    const html = renderToStaticMarkup(<A2uiSurfaceCard snapshot={snapshot(submitComponents)} />);
+    expect(html).toContain("disabled");
+    expect(html).toContain("预览模式");
+  });
+
+  it("点击提交把结构化请求交给宿主：surface / 修订 / 组件 / 动作 / 字段都取自契约", async () => {
+    const seen: A2uiSubmitRequest[] = [];
+    useSurfaceActionStore.setState({
+      submit: (request) => {
+        seen.push(request);
+      },
+    });
+
+    await act(async () => {
+      root.render(<A2uiSurfaceCard snapshot={snapshot(submitComponents)} />);
+    });
+    const button = container.querySelector<HTMLButtonElement>("button.a2ui-button");
+    expect(button?.disabled).toBe(false);
+
+    await act(async () => {
+      button?.click();
+    });
+
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({
+      surfaceId: "deploy_plan",
+      componentId: "b1",
+      revision: 3,
+      actionName: "choose_plan",
+      context: { plan: "B" },
+    });
+  });
+
+  it("本对话里该 surface 已有更新修订时，旧卡片的按钮自动变灰", async () => {
+    useSurfaceActionStore.setState({ submit: () => {}, latestRevisions: { deploy_plan: 4 } });
+
+    await act(async () => {
+      root.render(<A2uiSurfaceCard snapshot={snapshot(submitComponents)} />);
+    });
+    const button = container.querySelector<HTMLButtonElement>("button.a2ui-button");
+    expect(button?.disabled).toBe(true);
+    expect(button?.getAttribute("title")).toContain("界面已更新");
   });
 });

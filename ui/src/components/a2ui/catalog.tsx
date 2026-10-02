@@ -25,9 +25,17 @@ import { A2uiChip, A2uiSection, A2uiStat } from "./components/expressive";
 import { A2uiDataTable, A2uiProgress } from "./components/data";
 import { A2uiEntityItem, A2uiLink } from "./components/entity";
 import { A2uiNewsItem } from "./components/editorial";
+import type { A2uiSubmitRequest } from "./submit";
 
 export interface A2uiRenderContext {
   dataModel: Record<string, unknown>;
+  /** L2：本卡片所属的 surface 与它渲染时的修订（提交时要原样带上）。 */
+  surfaceId?: string;
+  revision?: number;
+  /** 宿主注册的提交通道；未注册（独立预览 / 测试）时按钮保持禁用。 */
+  submit?: ((request: A2uiSubmitRequest) => void | Promise<void>) | null;
+  /** false = 这张卡片已被后续更新取代，旧按钮不该还能点。 */
+  canSubmit?: boolean;
 }
 
 export interface A2uiNodeProps {

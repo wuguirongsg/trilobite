@@ -233,23 +233,49 @@ const BUTTON_VARIANTS: Record<string, string> = {
   borderless: `bg-transparent text-primary border border-transparent ${STATE_LAYER}`,
 };
 
-export function A2uiButton({ props }: A2uiNodeProps): ReactNode {
+export function A2uiButton({ id, props, ctx }: A2uiNodeProps): ReactNode {
   const label = asText(props.label) || "按钮";
   const variant = BUTTON_VARIANTS[asText(props.variant)] ?? BUTTON_VARIANTS.primary!;
   const icon = asText(props.icon);
   const Glyph = icon ? A2UI_ICONS[icon] : undefined;
   const action = props.action && typeof props.action === "object" ? props.action : null;
   const actionName = action ? asText((action as Record<string, unknown>).name) : "";
-  // L2（提交型交互）在 feat-a2ui-action-l2 落地前不可用：保持可见但明确禁用，
-  // 避免"点了没反应"这种更难解释的状态。
-  const title = actionName
-    ? `「${actionName}」的提交能力将在下一增量接入`
-    : "该按钮未绑定动作";
+  const rawContext = action ? (action as Record<string, unknown>).context : undefined;
+  const context =
+    rawContext && typeof rawContext === "object" ? (rawContext as Record<string, unknown>) : {};
+  const [pending, setPending] = useState(false);
+  // L2 提交型：只有"绑定了动作 + 宿主已接提交通道 + 这张卡片还是最新修订"才可点。
+  // 其余情况保持可见但禁用并写明原因——比"点了没反应"更容易解释。
+  const usable = Boolean(actionName) && Boolean(ctx.submit) && ctx.canSubmit !== false;
+  const disabled = !usable || pending;
+  const title = !actionName
+    ? "该按钮未绑定动作"
+    : !ctx.submit
+      ? "当前环境没有接提交通道（预览模式）"
+      : ctx.canSubmit === false
+        ? "界面已更新，请按最新界面重新确认"
+        : pending
+          ? "正在提交…"
+          : `提交「${actionName}」`;
   return (
     <button
       type="button"
-      disabled
+      disabled={disabled}
       title={title}
+      onClick={() => {
+        if (disabled || !ctx.submit || !actionName) return;
+        setPending(true);
+        // 提交会起一轮 run：pending 维持到该轮结束，避免同一个按钮被连点两次。
+        void Promise.resolve(
+          ctx.submit({
+            surfaceId: ctx.surfaceId ?? "",
+            componentId: id,
+            revision: ctx.revision ?? 0,
+            actionName,
+            context,
+          }),
+        ).finally(() => setPending(false));
+      }}
       className={`a2ui-button inline-flex items-center gap-1.5 ${SHAPE.full} px-4 py-2 transition-colors disabled:cursor-not-allowed disabled:bg-surface-container disabled:text-on-surface-variant disabled:border-outline-variant ${TEXT.label.l} ${variant}`}
     >
       {Glyph ? <Glyph className="h-3.5 w-3.5" aria-hidden /> : null}

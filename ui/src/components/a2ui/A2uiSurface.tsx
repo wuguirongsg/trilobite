@@ -14,6 +14,7 @@ import { A2UI_COMPONENTS } from "./catalog";
 import "./themes/packs.generated.css";
 import "./themes/recipes.css";
 import { styleProfileForTheme } from "./themes/recipes";
+import { isSnapshotStale, useSurfaceActionStore } from "./submit";
 import { buildSurfaceTree, safeLabel } from "./surfaceModel";
 import { SHAPE, TEXT } from "./tokens";
 import type { A2uiComponentDef, A2uiSurfaceSnapshot, A2uiTreeNode } from "./types";
@@ -48,8 +49,22 @@ function comparableTitle(value: string): string {
 
 export function A2uiSurfaceCard({ snapshot }: { snapshot: A2uiSurfaceSnapshot }): ReactNode {
   const a2uiThemeMode = useThemeStore((state) => state.a2uiThemeMode);
+  const submit = useSurfaceActionStore((state) => state.submit);
+  const latestRevisions = useSurfaceActionStore((state) => state.latestRevisions);
   const tree = useMemo(() => buildSurfaceTree(snapshot.components), [snapshot.components]);
-  const ctx = useMemo(() => ({ dataModel: snapshot.dataModel }), [snapshot.dataModel]);
+  // L2：把"这张卡片还能不能提交"一并交给组件树——旧卡片（修订落后于本对话最新版）自动变灰。
+  const canSubmit =
+    Boolean(submit) && !isSnapshotStale(snapshot.surfaceId, snapshot.revision, latestRevisions);
+  const ctx = useMemo(
+    () => ({
+      dataModel: snapshot.dataModel,
+      surfaceId: snapshot.surfaceId,
+      revision: snapshot.revision,
+      submit,
+      canSubmit,
+    }),
+    [snapshot.dataModel, snapshot.surfaceId, snapshot.revision, submit, canSubmit],
+  );
   const title = safeLabel(snapshot.title, 60) || safeLabel(snapshot.summary, 36);
   const firstChild = tree.root?.children[0];
   const duplicateHeading = firstChild?.def.component === "Text"
