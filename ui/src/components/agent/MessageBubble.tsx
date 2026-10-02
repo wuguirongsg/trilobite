@@ -9,6 +9,7 @@ import { api } from "../../lib/tauri";
 import { AttachmentChip } from "./AttachmentChip";
 import { MarkdownContent } from "./MarkdownContent";
 import { AnalysisChecklist, AnalysisOutlineCard } from "./AnalysisCard";
+import { A2uiActionRecord } from "../a2ui/A2uiActionRecord";
 import { A2uiSurfaceCard } from "../a2ui/A2uiSurface";
 import { PlanCard, PlanChecklist } from "./PlanCard";
 import { ToolCallBlock, ToolCallGroup } from "./ToolCallBlock";
@@ -809,7 +810,9 @@ export const MessageBubble = memo(function MessageBubble({ msg }: { msg: Message
         <div
           className={`relative leading-relaxed ${
             isUser
-              ? "max-w-[85%] rounded-lg px-3.5 py-2 bg-primary/10 border border-primary/30 text-on-surface text-sm shadow-sm font-sans"
+              ? msg.uiAction
+                ? "w-full max-w-[92%]"
+                : "max-w-[85%] rounded-lg px-3.5 py-2 bg-primary/10 border border-primary/30 text-on-surface text-sm shadow-sm font-sans"
               : "w-full bg-surface border border-outline-variant/40 rounded-lg p-3.5 sm:p-4 text-on-surface text-xs sm:text-[13px] shadow-sm chamfer-tr overflow-hidden"
           }`}
         >
@@ -820,7 +823,11 @@ export const MessageBubble = memo(function MessageBubble({ msg }: { msg: Message
             </>
           )}
           {isUser ? (
-            <span className="text-sm whitespace-pre-wrap">{msg.content}</span>
+            msg.uiAction ? (
+              <A2uiActionRecord payload={msg.uiAction} />
+            ) : (
+              <span className="text-sm whitespace-pre-wrap">{msg.content}</span>
+            )
           ) : (
             <MarkdownContent content={msg.content} streaming={msg.streaming} />
           )}
