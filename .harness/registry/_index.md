@@ -14,6 +14,7 @@
 ---
 
 <!-- 新条目追加到这里（上方） -->
+[2026-10-02 10:25] DECISION Proposed：Impeccable 试跑后，A2UI 下一轮先以固定新闻 JSON 深化 editorial 构图和容器层级，再整理中文字级、背景与品牌色预算、时间/图链真实性，最后做宽窄明暗对照与真实生成验收；不重复用户已完成的人工观感测试。 → ../../docs/design/2026-10-01-a2ui-visual-quality-plan.md
 [2026-10-02 10:22] VERIFY Impeccable 官方技能已安装到 Codex 个人目录，引擎与 context 启动通过；A2UI 新闻源码扫描 1 条，宽窄渲染预览各 4 条。核实头条侧边线及嵌套卡片有参考价值，其余告警需分域判断；运行时和 features 未改。 → ../../docs/testing/2026-10-02-a2ui-impeccable-trial.md
 [2026-10-02 10:06] DECISION Proposed：Impeccable 用于 A2UI 开发期新闻 feed 截图批评、局部修正和前端检测；不注入运行时、不把现有缺陷固化为设计规范。 → decisions/2026-10-02-a2ui-impeccable.md
 [2026-10-02 10:01] DECISION Proposed：借鉴 Stitch 的持久设计语境与可视化迭代，先以固定新闻样本做受控 feed 构图和截图点评试点；不把自由 HTML/CSS 接入 A2UI。 → decisions/2026-10-02-a2ui-stitch-method.md
