@@ -599,7 +599,7 @@ describe("L2 提交型交互（按钮 → 宿主）", () => {
   afterEach(() => {
     act(() => root.unmount());
     container.remove();
-    useSurfaceActionStore.setState({ submit: null, latestRevisions: {} });
+    useSurfaceActionStore.setState({ submit: null, latestRevisions: {}, submittedKeys: new Set() });
   });
 
   it("没有接提交通道时按钮保持禁用（预览模式不该看起来能点）", () => {
@@ -645,5 +645,20 @@ describe("L2 提交型交互（按钮 → 宿主）", () => {
     const button = container.querySelector<HTMLButtonElement>("button.a2ui-button");
     expect(button?.disabled).toBe(true);
     expect(button?.getAttribute("title")).toContain("界面已更新");
+  });
+
+  it("已提交过的按钮保持禁用：不依赖模型是否重画界面", async () => {
+    useSurfaceActionStore.setState({
+      submit: () => {},
+      latestRevisions: {},
+      submittedKeys: new Set(["deploy_plan:b1:3:choose_plan"]),
+    });
+
+    await act(async () => {
+      root.render(<A2uiSurfaceCard snapshot={snapshot(submitComponents)} />);
+    });
+    const button = container.querySelector<HTMLButtonElement>("button.a2ui-button");
+    expect(button?.disabled).toBe(true);
+    expect(button?.getAttribute("title")).toContain("已提交");
   });
 });

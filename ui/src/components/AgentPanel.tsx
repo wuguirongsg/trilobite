@@ -29,6 +29,7 @@ import { useUiStore } from "../stores/uiStore";
 import {
   buildSubmissionMessage,
   latestSurfaceRevisions,
+  submittedActionKeys,
   useSurfaceActionStore,
   type A2uiSubmitRequest,
 } from "./a2ui/submit";
@@ -615,7 +616,11 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
   }, [handleSurfaceSubmit]);
 
   useEffect(() => {
-    useSurfaceActionStore.getState().setLatestRevisions(latestSurfaceRevisions(messages));
+    const store = useSurfaceActionStore.getState();
+    store.setLatestRevisions(latestSurfaceRevisions(messages));
+    // 已提交过的动作同样从会话记录派生：点过的按钮保持禁用，
+    // 不依赖模型是否会把界面重画一遍（旧实现只有"被新修订取代"才变灰）。
+    store.setSubmittedKeys(submittedActionKeys(messages));
   }, [messages]);
 
   function handleStop() {

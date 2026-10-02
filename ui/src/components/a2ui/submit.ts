@@ -97,6 +97,22 @@ export function isSnapshotStale(
   return latest !== undefined && latest > revision;
 }
 
+/** 本对话里已经提交过的动作（幂等键集合）。
+ *
+ * 记录消息本身就在会话里，所以"这颗按钮点过没有"可以直接从历史派生：
+ * 不需要额外的 UI 状态，重渲染、重开对话都不会丢。
+ */
+export function submittedActionKeys(
+  messages: Array<{ uiAction?: A2uiActionPayload }>,
+): Set<string> {
+  const keys = new Set<string>();
+  for (const message of messages) {
+    const key = message.uiAction?.idempotencyKey;
+    if (typeof key === "string" && key) keys.add(key);
+  }
+  return keys;
+}
+
 /** 记录消息的展示正文：**只用于界面展示**，不参与模型输入。
  *
  * sidecar 对带 uiAction 的消息只认结构化字段（投影由它派生），所以这里写什么
@@ -131,13 +147,18 @@ interface SurfaceActionState {
   /** 宿主（AgentPanel）注册的提交通道；未注册（独立预览、测试）时按钮保持禁用。 */
   submit: ((request: A2uiSubmitRequest) => void | Promise<void>) | null;
   latestRevisions: Record<string, number>;
+  /** 已提交过的幂等键：命中即视为"已提交"，按钮保持禁用（不指望模型一定重画界面）。 */
+  submittedKeys: Set<string>;
   setSubmit: (submit: SurfaceActionState["submit"]) => void;
   setLatestRevisions: (latestRevisions: Record<string, number>) => void;
+  setSubmittedKeys: (submittedKeys: Set<string>) => void;
 }
 
 export const useSurfaceActionStore = create<SurfaceActionState>((set) => ({
   submit: null,
   latestRevisions: {},
+  submittedKeys: new Set<string>(),
   setSubmit: (submit) => set({ submit }),
   setLatestRevisions: (latestRevisions) => set({ latestRevisions }),
+  setSubmittedKeys: (submittedKeys) => set({ submittedKeys }),
 }));

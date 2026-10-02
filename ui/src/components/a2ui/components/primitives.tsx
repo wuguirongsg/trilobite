@@ -247,14 +247,18 @@ export function A2uiButton({ id, props, ctx }: A2uiNodeProps): ReactNode {
   // L2 提交型：只有"绑定了动作 + 宿主已接提交通道 + 这张卡片还是最新修订"才可点。
   // 其余情况保持可见但禁用并写明原因——比"点了没反应"更容易解释。
   const usable = Boolean(actionName) && Boolean(ctx.submit) && ctx.canSubmit !== false;
-  const disabled = !usable || pending;
+  // 已提交过（幂等键命中）与"正在提交"是两件事：前者一直保持，后者只到本轮结束。
+  const alreadySubmitted = Boolean(actionName) && (ctx.isSubmitted?.(id, actionName) ?? false);
+  const disabled = !usable || pending || alreadySubmitted;
   const title = !actionName
     ? "该按钮未绑定动作"
-    : pending
-      ? "正在提交…"
-      : disabled && ctx.submitHint
-        ? ctx.submitHint
-        : `提交「${actionName}」`;
+    : alreadySubmitted
+      ? `已提交「${actionName}」，不会重复执行`
+      : pending
+        ? "正在提交…"
+        : disabled && ctx.submitHint
+          ? ctx.submitHint
+          : `提交「${actionName}」`;
   return (
     <button
       type="button"
@@ -278,6 +282,7 @@ export function A2uiButton({ id, props, ctx }: A2uiNodeProps): ReactNode {
     >
       {Glyph ? <Glyph className="h-3.5 w-3.5" aria-hidden /> : null}
       {label}
+      {alreadySubmitted ? <span className="text-xs opacity-80">✓ 已提交</span> : null}
     </button>
   );
 }

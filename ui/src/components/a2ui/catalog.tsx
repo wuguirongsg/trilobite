@@ -38,6 +38,8 @@ export interface A2uiRenderContext {
   canSubmit?: boolean;
   /** 不能提交时的**具体原因**，会作为禁用说明显示在按钮上（比静默变灰好解释）。 */
   submitHint?: string;
+  /** true = 这颗按钮已经提交过：同一动作重复点击不会再执行（幂等键命中）。 */
+  isSubmitted?: (componentId: string, actionName: string) => boolean;
 }
 
 export interface A2uiNodeProps {

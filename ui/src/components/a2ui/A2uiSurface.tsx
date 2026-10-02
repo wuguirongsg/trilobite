@@ -7,14 +7,14 @@
  * chamfer-tr 切角），内层组件一律走 tokens.ts 的令牌。
  */
 
-import { Fragment, useMemo } from "react";
+import { Fragment, useCallback, useMemo } from "react";
 import type { ReactNode } from "react";
 import { useThemeStore } from "../../stores/themeStore";
 import { A2UI_COMPONENTS } from "./catalog";
 import "./themes/packs.generated.css";
 import "./themes/recipes.css";
 import { styleProfileForTheme } from "./themes/recipes";
-import { isSnapshotStale, useSurfaceActionStore } from "./submit";
+import { buildIdempotencyKey, isSnapshotStale, useSurfaceActionStore } from "./submit";
 import { buildSurfaceTree, safeLabel } from "./surfaceModel";
 import { SHAPE, TEXT } from "./tokens";
 import type { A2uiComponentDef, A2uiSurfaceSnapshot, A2uiTreeNode } from "./types";
@@ -52,7 +52,17 @@ export function A2uiSurfaceCard({ snapshot }: { snapshot: A2uiSurfaceSnapshot })
   const a2uiSubmit = useThemeStore((state) => state.a2uiSubmit);
   const submit = useSurfaceActionStore((state) => state.submit);
   const latestRevisions = useSurfaceActionStore((state) => state.latestRevisions);
+  const submittedKeys = useSurfaceActionStore((state) => state.submittedKeys);
   const tree = useMemo(() => buildSurfaceTree(snapshot.components), [snapshot.components]);
+  // "已提交"是**按按钮**判定的（同一张卡上的另一个选项仍然可以改选）：
+  // 命中幂等键说明这颗按钮的这次选择已经落进会话，再点也只是重复。
+  const isSubmitted = useCallback(
+    (componentId: string, actionName: string) =>
+      submittedKeys.has(
+        buildIdempotencyKey(snapshot.surfaceId, componentId, snapshot.revision, actionName),
+      ),
+    [submittedKeys, snapshot.surfaceId, snapshot.revision],
+  );
   // L2：不能提交时给出**具体原因**（没接通道 / 开关关了 / 这张卡片已过期），
   // 而不是静默变灰——用户需要知道为什么点不动。
   const submitHint = !submit
@@ -71,8 +81,17 @@ export function A2uiSurfaceCard({ snapshot }: { snapshot: A2uiSurfaceSnapshot })
       submit,
       canSubmit,
       submitHint,
+      isSubmitted,
     }),
-    [snapshot.dataModel, snapshot.surfaceId, snapshot.revision, submit, canSubmit, submitHint],
+    [
+      snapshot.dataModel,
+      snapshot.surfaceId,
+      snapshot.revision,
+      submit,
+      canSubmit,
+      submitHint,
+      isSubmitted,
+    ],
   );
   const title = safeLabel(snapshot.title, 60) || safeLabel(snapshot.summary, 36);
   const firstChild = tree.root?.children[0];

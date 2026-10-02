@@ -13,6 +13,7 @@ import {
   isSnapshotStale,
   latestSurfaceRevisions,
   submissionTurnId,
+  submittedActionKeys,
 } from "./submit";
 import type { StreamBlock } from "../agent/types";
 
@@ -94,5 +95,28 @@ describe("记录消息（按钮提交落进会话的那一条）", () => {
     expect(message.createdAt).toBe(42);
     expect(message.content).toBe("（界面提交）动作：choose_plan");
     expect(message.uiAction?.action).toEqual({ name: "choose_plan", context: { plan: "B" } });
+  });
+});
+
+describe("已提交判定：从会话记录派生，不依赖模型是否重画界面", () => {
+  const record = (surfaceId: string, componentId: string, revision: number, actionName: string) =>
+    buildSubmissionMessage(
+      { surfaceId, componentId, revision, actionName, context: {} },
+      { messageId: `${surfaceId}-${componentId}-${revision}` },
+    );
+
+  it("收集记录消息里的幂等键；无关消息与重复项都不影响", () => {
+    const keys = submittedActionKeys([
+      record("s1", "b1", 3, "choose_plan"),
+      {},
+      record("s2", "b9", 1, "confirm"),
+      record("s1", "b1", 3, "choose_plan"),
+    ]);
+    expect([...keys].sort()).toEqual(["s1:b1:3:choose_plan", "s2:b9:1:confirm"]);
+  });
+
+  it("空对话与畸形条目不抛异常", () => {
+    expect(submittedActionKeys([]).size).toBe(0);
+    expect(submittedActionKeys([{}, { uiAction: undefined }]).size).toBe(0);
   });
 });
