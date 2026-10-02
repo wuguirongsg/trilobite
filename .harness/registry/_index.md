@@ -14,6 +14,7 @@
 ---
 
 <!-- 新条目追加到这里（上方） -->
+[2026-10-02 10:01] DECISION Proposed：借鉴 Stitch 的持久设计语境与可视化迭代，先以固定新闻样本做受控 feed 构图和截图点评试点；不把自由 HTML/CSS 接入 A2UI。 → decisions/2026-10-02-a2ui-stitch-method.md
 [2026-10-02 09:55] DECISION Proposed：material-3-skill 作为开发期审计参考；A2UI 优先改受控新闻 feed 构图与元信息排版，只提炼适用的 Web 规则，不直接注入第三方技能。 → decisions/2026-10-02-a2ui-material-skill.md
 [2026-10-01 21:00] VERIFY 用户确认 A2UI V0/V1/V2/V4 手测无明显问题、V3 现有布局此前已测；纠正将全部视觉阶段列为“未测”的表述。结合机器回归将 visual-baseline、surface-hierarchy、theme-packs 置 passes=true；V1 量化留档、新闻链接/配图真实性、L2/V5 独立验收保持 false。 → ../../docs/testing/2026-10-01-a2ui-theme-recipes.md
 [2026-10-01 20:49] DONE A2UI 四套受控主题视觉配方覆盖字体、信息色、背景、形状与主要组件；20×20 对比度门禁、固定三场景明暗/宽窄预览、前端 46 文件 330 项及生产构建通过。真实桌面/模型生成验收受既有 Host 数据根占用限制，相关 passes 不变。 → sessions/2026-10-01-2049.md
