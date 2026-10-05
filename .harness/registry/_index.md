@@ -14,6 +14,8 @@
 ---
 
 <!-- 新条目追加到这里（上方） -->
+[2026-10-05 21:32] DONE A2UI Radix 交互基础件切片：Tabs/ChoiceGroup 单选与多选迁移、紧凑样式和预览，撤下 daisyUI；A2UI 87 测试及构建通过，V5/真实生成仍未验收 → sessions/2026-10-05-2132.md
+[2026-10-05 21:32] DECISION Accepted：React A2UI 按组件采用 Radix Primitives，交互语义交给 Radix，视觉密度与场景构图继续由 Trilobite tokens/受控模板负责 → decisions/2026-10-05-a2ui-radix-primitives.md
 [2026-10-05 20:46] DECISION Proposed：EdAgentOS 的 Reka UI 是 Vue 无样式交互基础件，视觉来自自有 tokens/design packs 与局部 DaisyUI；Trilobite React A2UI 不直接接入 Reka，后续可按需试点 React Radix Primitives，页面构图仍由受控模板负责 → decisions/2026-10-05-reka-ui-compatibility.md
 [2026-10-05 18:09] DONE daisyUI 4 隔离试验：现有 A2UI / 仅套主题 / 主题 + 编排三档同内容预览，生产渲染器与功能状态不变；构建和浏览器检查通过 → sessions/2026-10-05-1809.md
 [2026-10-05 17:36] DECISION Proposed：对照 EdAgentOS 代码与 A2UI 真实快照，当前「原始结构样品」感主要来自缺少任务总览/决策页面原型，6 节点界面退化为 8 行等权表格 + 6 个同权选项；建议 daisyUI 隔离试点、参考 shadcn/ui 组件细节，形成宿主预置 CSS 页面模板与受控语义角色。未安装依赖或改运行代码/功能状态。 → ../../docs/design/2026-10-05-a2ui-edagentos-visual-gap.md

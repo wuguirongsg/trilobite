@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-05] [用户·BUILD] **A2UI 改用 Radix、收紧组件视觉密度**：用户认为 daisyUI 在当前项目里过于松散。已先把 Tabs、ChoiceGroup 单选/多选迁到 Radix，并撤下 daisyUI 试验依赖；完整主题审美、场景构图与真实模型生成仍需按现有 A2UI Sprint 验收。见 `docs/testing/2026-10-05-a2ui-radix-preview.md`。
+
 - [2026-10-05] [用户·DESIGN] **Reka UI 能否用于 Trilobite A2UI**：EdAgentOS 的 Vue 前端用 Reka UI 包装 Dialog、Tabs、Tooltip、Label，表格来自 PrimeVue，视觉效果由自有 tokens/design packs 与局部 DaisyUI 页面共同形成。Trilobite 是 React 18，不能直接复用 Vue 的 Reka 组件；若需同类无样式交互基础件，评估 React Radix Primitives 的单组件试点，并保持页面构图与主题配方由宿主控制。状态：Proposed，未改运行代码或功能状态。见 `.harness/registry/decisions/2026-10-05-reka-ui-compatibility.md`。
 
 - [2026-10-05] [用户·DESIGN → BUILD] **A2UI 与 EdAgentOS 视觉差距及 CSS 页面模板**：用户反馈当前 A2UI 更像原始结构样品，并要求先引入一个版本看效果。对「A2UI Sprint 未收口项与下一步」真实快照核实为 6 节点、technical 主题、8 行表格和 6 个同权单选项；问题集中在场景级构图与成品组件状态。已引入 daisyUI 4 开发依赖并交付隔离的三档对照页（现状 / 仅套主题 / 主题 + 编排），不改生产渲染器。下一步评估受控「任务总览 + 决策」模板与真实模型验收。见 `docs/design/2026-10-05-a2ui-edagentos-visual-gap.md`、`docs/testing/2026-10-05-a2ui-daisy-trial.md`。
@@ -205,6 +207,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 - [2026-09-07] [用户确认] 智能体自操作采用交错迭代：Goal Agenda 后插入类型化动作协议与 L0 应用内控制；主动消息 Outbox、设置变更提案在 Scheduler 与 Outcome 具备后再进入当前开发队列。详见 `docs/design/2026-09-07-agent-self-operation-control-plane-design.md`。
 
 ## 已知约束与坑
+
+- [2026-10-05] 替换前端依赖后，仍在运行的 Vite 进程可能保留旧的依赖预构建缓存，使 A2UI 预览 HMR 失败并显示空白；重新启动 Vite 并强制优化后页面正常。— 验证新依赖时需使用干净开发进程，不能只在旧标签页刷新。
 
 - [2026-09-30] Host 会话索引可作为模型请求参数之外的模式来源，但当前同 OS 用户权限的任意脚本仍可能改写其存储或访问 Host API；自动审批不等于隔离。任意代码执行类工具须在受限 worker/Host 边界实机验收后开放自动批准，预览版须标示范围。— `docs/design/2026-09-30-agent-approval-reviewer-plan.md`。
 
