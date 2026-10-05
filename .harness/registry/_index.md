@@ -14,6 +14,7 @@
 ---
 
 <!-- 新条目追加到这里（上方） -->
+[2026-10-05 20:46] DECISION Proposed：EdAgentOS 的 Reka UI 是 Vue 无样式交互基础件，视觉来自自有 tokens/design packs 与局部 DaisyUI；Trilobite React A2UI 不直接接入 Reka，后续可按需试点 React Radix Primitives，页面构图仍由受控模板负责 → decisions/2026-10-05-reka-ui-compatibility.md
 [2026-10-05 18:09] DONE daisyUI 4 隔离试验：现有 A2UI / 仅套主题 / 主题 + 编排三档同内容预览，生产渲染器与功能状态不变；构建和浏览器检查通过 → sessions/2026-10-05-1809.md
 [2026-10-05 17:36] DECISION Proposed：对照 EdAgentOS 代码与 A2UI 真实快照，当前「原始结构样品」感主要来自缺少任务总览/决策页面原型，6 节点界面退化为 8 行等权表格 + 6 个同权选项；建议 daisyUI 隔离试点、参考 shadcn/ui 组件细节，形成宿主预置 CSS 页面模板与受控语义角色。未安装依赖或改运行代码/功能状态。 → ../../docs/design/2026-10-05-a2ui-edagentos-visual-gap.md
 [2026-10-02 11:40] FEAT 实体条目视觉层 + 布局核对脚本：字段真两列对齐（实测标签右缘 191×4、数值左缘 203×4）、条目成等宽等高网格（497×4、2 列、窄容器单列）、字号阶梯 25/19/16/13/12、图片 104×104 带圆角、页脚钉底；**补上 A2uiRow 缺失的 a2ui-row 语义类**（第一版网格规则因此从未匹配，网格静默失效）；新增 sidecar/scripts/a2ui_visual_check.py（真实浏览器核对 5 项，4 个固定样本全通过）与预览页 scenario=entity 固定样本（此前只有 news/compare/form）。证据：前端 a2ui 62 项、契约 46 项、tsc 0、生产构建通过。真实生成是否照配方走待重启实测 → ui/src/components/a2ui/themes/recipes.css, sidecar/scripts/a2ui_visual_check.py, ui/dev/a2ui-theme-preview.tsx
