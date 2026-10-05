@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-05] [用户·BUILD] **评估 Radix Themes 3.x 给 A2UI 提供主题样式**：已安装 `@radix-ui/themes@3.3.0` 为开发依赖，交付同内容隔离对照页，验证浅/深与密度切换、选择交互和窄屏布局。组件细节更统一，但页面主次仍受场景构图约束；下一步可按表格/徽标/操作按钮局部映射，待真实生成验证后决定生产接入。详见 `docs/testing/2026-10-05-a2ui-radix-themes-trial.md`；`features.json` 不变。
+
 - [2026-10-05] [用户·BUILD] **A2UI 改用 Radix、收紧组件视觉密度**：用户认为 daisyUI 在当前项目里过于松散。已先把 Tabs、ChoiceGroup 单选/多选迁到 Radix，并撤下 daisyUI 试验依赖；完整主题审美、场景构图与真实模型生成仍需按现有 A2UI Sprint 验收。见 `docs/testing/2026-10-05-a2ui-radix-preview.md`。
 
 - [2026-10-05] [用户·DESIGN] **Reka UI 能否用于 Trilobite A2UI**：EdAgentOS 的 Vue 前端用 Reka UI 包装 Dialog、Tabs、Tooltip、Label，表格来自 PrimeVue，视觉效果由自有 tokens/design packs 与局部 DaisyUI 页面共同形成。Trilobite 是 React 18，不能直接复用 Vue 的 Reka 组件；若需同类无样式交互基础件，评估 React Radix Primitives 的单组件试点，并保持页面构图与主题配方由宿主控制。状态：Proposed，未改运行代码或功能状态。见 `.harness/registry/decisions/2026-10-05-reka-ui-compatibility.md`。
