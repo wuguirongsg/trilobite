@@ -1,0 +1,186 @@
+{
+  "base": "http://127.0.0.1:31420",
+  "count": 20,
+  "shots": [
+    {
+      "view": "current",
+      "sample": "news",
+      "size": "wide",
+      "appearance": "light",
+      "width": 920,
+      "file": "current-news-wide-light.png",
+      "bytes": 253624
+    },
+    {
+      "view": "current",
+      "sample": "news",
+      "size": "narrow",
+      "appearance": "light",
+      "width": 420,
+      "file": "current-news-narrow-light.png",
+      "bytes": 275994
+    },
+    {
+      "view": "current",
+      "sample": "news",
+      "size": "wide",
+      "appearance": "dark",
+      "width": 920,
+      "file": "current-news-wide-dark.png",
+      "bytes": 260300
+    },
+    {
+      "view": "current",
+      "sample": "news",
+      "size": "narrow",
+      "appearance": "dark",
+      "width": 420,
+      "file": "current-news-narrow-dark.png",
+      "bytes": 282978
+    },
+    {
+      "view": "current",
+      "sample": "task",
+      "size": "wide",
+      "appearance": "light",
+      "width": 920,
+      "file": "current-task-wide-light.png",
+      "bytes": 107953
+    },
+    {
+      "view": "current",
+      "sample": "task",
+      "size": "narrow",
+      "appearance": "light",
+      "width": 420,
+      "file": "current-task-narrow-light.png",
+      "bytes": 103311
+    },
+    {
+      "view": "current",
+      "sample": "task",
+      "size": "wide",
+      "appearance": "dark",
+      "width": 920,
+      "file": "current-task-wide-dark.png",
+      "bytes": 109881
+    },
+    {
+      "view": "current",
+      "sample": "task",
+      "size": "narrow",
+      "appearance": "dark",
+      "width": 420,
+      "file": "current-task-narrow-dark.png",
+      "bytes": 105551
+    },
+    {
+      "view": "current",
+      "sample": "entity",
+      "size": "wide",
+      "appearance": "light",
+      "width": 920,
+      "file": "current-entity-wide-light.png",
+      "bytes": 125684
+    },
+    {
+      "view": "current",
+      "sample": "entity",
+      "size": "narrow",
+      "appearance": "light",
+      "width": 420,
+      "file": "current-entity-narrow-light.png",
+      "bytes": 269289
+    },
+    {
+      "view": "current",
+      "sample": "entity",
+      "size": "wide",
+      "appearance": "dark",
+      "width": 920,
+      "file": "current-entity-wide-dark.png",
+      "bytes": 127130
+    },
+    {
+      "view": "current",
+      "sample": "entity",
+      "size": "narrow",
+      "appearance": "dark",
+      "width": 420,
+      "file": "current-entity-narrow-dark.png",
+      "bytes": 271649
+    },
+    {
+      "view": "current",
+      "sample": "comparison",
+      "size": "wide",
+      "appearance": "light",
+      "width": 920,
+      "file": "current-comparison-wide-light.png",
+      "bytes": 60542
+    },
+    {
+      "view": "current",
+      "sample": "comparison",
+      "size": "narrow",
+      "appearance": "light",
+      "width": 420,
+      "file": "current-comparison-narrow-light.png",
+      "bytes": 55292
+    },
+    {
+      "view": "current",
+      "sample": "comparison",
+      "size": "wide",
+      "appearance": "dark",
+      "width": 920,
+      "file": "current-comparison-wide-dark.png",
+      "bytes": 61485
+    },
+    {
+      "view": "current",
+      "sample": "comparison",
+      "size": "narrow",
+      "appearance": "dark",
+      "width": 420,
+      "file": "current-comparison-narrow-dark.png",
+      "bytes": 56793
+    },
+    {
+      "view": "candidate",
+      "sample": "task",
+      "size": "wide",
+      "appearance": "light",
+      "width": 920,
+      "file": "candidate-task-wide-light.png",
+      "bytes": 123752
+    },
+    {
+      "view": "candidate",
+      "sample": "task",
+      "size": "narrow",
+      "appearance": "light",
+      "width": 420,
+      "file": "candidate-task-narrow-light.png",
+      "bytes": 117392
+    },
+    {
+      "view": "candidate",
+      "sample": "task",
+      "size": "wide",
+      "appearance": "dark",
+      "width": 920,
+      "file": "candidate-task-wide-dark.png",
+      "bytes": 124391
+    },
+    {
+      "view": "candidate",
+      "sample": "task",
+      "size": "narrow",
+      "appearance": "dark",
+      "width": 420,
+      "file": "candidate-task-narrow-dark.png",
+      "bytes": 118395
+    }
+  ]
+}

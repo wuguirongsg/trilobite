@@ -1,0 +1,34 @@
+{
+  "date": "2026-10-05",
+  "repo_head": "d088cbc",
+  "ui_build": "cd ui && npm run build (gen:themes + tsc + vite build)",
+  "surface_mount_ms_dev": {
+    "note": "dev 模式代理值：模块已加载后，surface 从模块求值到首次 effect 的耗时；非生产首屏，不可跨模式比较",
+    "news": 66.3, "task": 39.9, "entity": 27.3, "comparison": 30.1
+  },
+  "css": {
+    "files": 3,
+    "total_bytes": 311128,
+    "a2ui_chunk": "dist/assets/App-CMatTKxN.css",
+    "a2ui_bytes": 86647,
+    "a2ui_gzip_bytes": 16245
+  },
+  "js": {
+    "files": 160,
+    "total_bytes": 27730402,
+    "a2ui_shared_chunk": "dist/assets/SettingsVoiceTab-D5E0eXUG.js",
+    "a2ui_shared_bytes": 959715,
+    "a2ui_shared_gzip_bytes": 287989,
+    "note": "A2UI 渲染器并入共享 chunk（与设置/语音模块同块），无法单独归因 A2UI 字节"
+  },
+  "fonts": {
+    "at_font_face_count": 0,
+    "note": "仓库无 @font-face，字体为系统回退栈（Space Grotesk → Inter → Noto Sans SC → PingFang SC → system-ui），0 webfont 字节"
+  },
+  "radix_themes_reference": {
+    "package": "@radix-ui/themes@3.3.0 (devDependency，未进生产入口)",
+    "styles_css_bytes": 812667,
+    "tokens_css_bytes": 177439,
+    "components_css_bytes": 431889
+  }
+}
