@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-05] [用户·DESIGN] **A2UI 综合改造方案：Radix Primitives + Themes + React Icons**：已形成 R0–R5 分阶段设计，覆盖主题适配、现有组件形制、语义图标映射、有限新组件、任务总览/决策模板和真实生成验收。方案为 Proposed，仅文档；不改生产实现、Sprint 或 `features.json`。见 `docs/design/2026-10-05-a2ui-radix-integrated-renovation-plan.md`。
+
 - [2026-10-05] [用户·BUILD] **评估 Radix Themes 3.x 给 A2UI 提供主题样式**：已安装 `@radix-ui/themes@3.3.0` 为开发依赖，交付同内容隔离对照页，验证浅/深与密度切换、选择交互和窄屏布局。组件细节更统一，但页面主次仍受场景构图约束；下一步可按表格/徽标/操作按钮局部映射，待真实生成验证后决定生产接入。详见 `docs/testing/2026-10-05-a2ui-radix-themes-trial.md`；`features.json` 不变。
 
 - [2026-10-05] [用户·BUILD] **A2UI 改用 Radix、收紧组件视觉密度**：用户认为 daisyUI 在当前项目里过于松散。已先把 Tabs、ChoiceGroup 单选/多选迁到 Radix，并撤下 daisyUI 试验依赖；完整主题审美、场景构图与真实模型生成仍需按现有 A2UI Sprint 验收。见 `docs/testing/2026-10-05-a2ui-radix-preview.md`。
@@ -209,6 +211,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 - [2026-09-07] [用户确认] 智能体自操作采用交错迭代：Goal Agenda 后插入类型化动作协议与 L0 应用内控制；主动消息 Outbox、设置变更提案在 Scheduler 与 Outcome 具备后再进入当前开发队列。详见 `docs/design/2026-09-07-agent-self-operation-control-plane-design.md`。
 
 ## 已知约束与坑
+
+- [2026-10-05] Radix Themes `styles.css` 含 `:root` 色变量，`<Theme>` 包裹或页面级动态 import 本身都不能证明 CSS 只作用于 A2UI；Tailwind 3 的 reset/导入顺序也可能覆盖按钮外观。— 生产接入前须做 CSS 选择器审查、应用外壳回归和浅暗 Portal 核对；不通过则仅吸收局部形制到自有样式。
 
 - [2026-10-05] 替换前端依赖后，仍在运行的 Vite 进程可能保留旧的依赖预构建缓存，使 A2UI 预览 HMR 失败并显示空白；重新启动 Vite 并强制优化后页面正常。— 验证新依赖时需使用干净开发进程，不能只在旧标签页刷新。
 
