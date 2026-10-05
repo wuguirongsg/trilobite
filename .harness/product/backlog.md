@@ -33,7 +33,7 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
-- [2026-10-05] [用户·DESIGN] **A2UI 与 EdAgentOS 视觉差距及 CSS 页面模板**：用户反馈当前 A2UI 更像原始结构样品，并询问合适的第三方开源样式。对「A2UI Sprint 未收口项与下一步」真实快照核实为 6 节点、technical 主题、8 行表格和 6 个同权单选项；问题集中在场景级构图与成品组件状态。建议以 daisyUI 隔离试点对照，选择性吸收 shadcn/ui 排版和组件细节，沉淀宿主预置的「任务总览 + 决策」页面原型，再做同内容宽窄/明暗与真实生成验收。状态：分析/提案，未安装第三方依赖；见 `docs/design/2026-10-05-a2ui-edagentos-visual-gap.md`。
+- [2026-10-05] [用户·DESIGN → BUILD] **A2UI 与 EdAgentOS 视觉差距及 CSS 页面模板**：用户反馈当前 A2UI 更像原始结构样品，并要求先引入一个版本看效果。对「A2UI Sprint 未收口项与下一步」真实快照核实为 6 节点、technical 主题、8 行表格和 6 个同权单选项；问题集中在场景级构图与成品组件状态。已引入 daisyUI 4 开发依赖并交付隔离的三档对照页（现状 / 仅套主题 / 主题 + 编排），不改生产渲染器。下一步评估受控「任务总览 + 决策」模板与真实模型验收。见 `docs/design/2026-10-05-a2ui-edagentos-visual-gap.md`、`docs/testing/2026-10-05-a2ui-daisy-trial.md`。
 
 - [2026-10-02] [用户·DESIGN → BUILD] **继续提升 A2UI 新闻页设计感**：在 Impeccable 试跑后，优先以同一份新闻 JSON 改 editorial 的头条/栏目/次条构图、容器层级、中文字级、背景和品牌色预算；补可读时间并核实原文图链，再做宽窄明暗对照与真实模型稳定性验收。用户已授权按此方案实施；editorial 视觉与时间显示增量已交付，真实图链/模型生成验收未完。详见 `docs/design/2026-10-01-a2ui-visual-quality-plan.md` 第 10 节与 `docs/testing/2026-10-02-a2ui-editorial-refinement.md`，不重开 V0–V4 手测或新增组件协议。
 
