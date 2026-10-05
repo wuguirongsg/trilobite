@@ -14,6 +14,8 @@
 ---
 
 <!-- 新条目追加到这里（上方） -->
+[2026-10-05 23:05] DONE A2UI R0 固定基线（四类样本 + 20 张截图 + 体积/耗时数字，提交 9a5ef96）→ sessions/2026-10-05-2305.md
+
 [2026-10-05 22:21] DECISION Proposed：A2UI 分层使用 Radix Primitives、局部 Themes 与 Radix Icons；保留 M3 主题与 JSON 契约，按 R0–R5 验证 CSS 隔离、图标映射、组件及构图 → decisions/2026-10-05-a2ui-radix-integrated.md
 [2026-10-05 22:04] DONE Radix Themes 3.x 隔离对照：同内容比较现有 A2UI 与 Themes 的宽窄、明暗、密度和交互；组件细节改善，场景构图与 V5 仍待验收 → sessions/2026-10-05-2204.md
 [2026-10-05 21:32] DONE A2UI Radix 交互基础件切片：Tabs/ChoiceGroup 单选与多选迁移、紧凑样式和预览，撤下 daisyUI；A2UI 87 测试及构建通过，V5/真实生成仍未验收 → sessions/2026-10-05-2132.md
