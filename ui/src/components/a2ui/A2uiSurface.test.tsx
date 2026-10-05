@@ -269,7 +269,7 @@ describe("A2uiSurfaceCard 本地交互（L1）", () => {
     const tabs = Array.from(container.querySelectorAll('[role="tab"]'));
     expect(tabs).toHaveLength(2);
     act(() => {
-      (tabs[1] as HTMLButtonElement).dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      (tabs[1] as HTMLButtonElement).dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
     });
     expect(container.textContent).toContain("明细内容");
     expect(container.textContent).not.toContain("概览内容");

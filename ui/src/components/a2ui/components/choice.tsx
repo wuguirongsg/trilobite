@@ -12,6 +12,8 @@
 
 import { useState } from "react";
 import type { ReactNode } from "react";
+import * as Checkbox from "@radix-ui/react-checkbox";
+import * as ToggleGroup from "@radix-ui/react-toggle-group";
 import type { A2uiNodeProps } from "../catalog";
 import { safeLabel } from "../surfaceModel";
 import { SHAPE, TEXT, toneName, toneText } from "../tokens";
@@ -19,15 +21,6 @@ import { SHAPE, TEXT, toneName, toneText } from "../tokens";
 function asText(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
-
-/** 选中项的高亮色跟随 tone（与 Chip 一样只暴露语义、不暴露色号）。 */
-const TONE_ACTIVE: Record<string, string> = {
-  neutral: "border-primary bg-primary/10",
-  primary: "border-primary bg-primary/10",
-  secondary: "border-secondary bg-secondary/10",
-  tertiary: "border-tertiary bg-tertiary/10",
-  error: "border-error bg-error/10",
-};
 
 export function A2uiChoiceGroup({ id, props, ctx }: A2uiNodeProps): ReactNode {
   const label = safeLabel(props.label, 200);
@@ -47,7 +40,6 @@ export function A2uiChoiceGroup({ id, props, ctx }: A2uiNodeProps): ReactNode {
       : {};
   const confirmLabel = safeLabel(props.confirmLabel, 40) || "确认";
   const tone = toneName(props.tone);
-  const activeClass = TONE_ACTIVE[tone] ?? TONE_ACTIVE.neutral!;
 
   const [selected, setSelected] = useState<string[]>([]);
   const [pending, setPending] = useState(false);
@@ -83,18 +75,36 @@ export function A2uiChoiceGroup({ id, props, ctx }: A2uiNodeProps): ReactNode {
     ).finally(() => setPending(false));
   }
 
-  function toggle(option: string) {
-    if (disabled) return;
-    if (multi) {
-      setSelected((prev) =>
-        prev.includes(option) ? prev.filter((item) => item !== option) : [...prev, option],
-      );
-      return;
-    }
-    // 单选：就地提交，不再要求额外一次「确认」（少一步、也更接近点选直觉）。
+  function chooseSingle(option: string) {
+    if (disabled || !option) return;
+    // ToggleGroup 的方向键只移动焦点；Space / Enter 才激活选项并提交 L2 动作。
     setSelected([option]);
     fire([option]);
   }
+
+  function chooseMulti(option: string, checked: boolean | "indeterminate") {
+    if (disabled) return;
+    setSelected((prev) =>
+      checked === true ? [...prev.filter((item) => item !== option), option] : prev.filter((item) => item !== option),
+    );
+  }
+
+  const labelId = `a2ui-choice-${id}-label`;
+  const optionClass = `a2ui-choice-option flex min-h-8 w-full items-center gap-2 px-2.5 py-1.5 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60`;
+
+  const optionContent = (option: string, active: boolean) => (
+    <>
+      <span
+        aria-hidden
+        className={`a2ui-choice-mark flex h-3.5 w-3.5 shrink-0 items-center justify-center border ${multi ? SHAPE.s : SHAPE.full} ${
+          active ? "border-primary bg-primary text-on-primary" : "border-outline"
+        }`}
+      >
+        {active ? <span className="text-[9px] leading-none">✓</span> : null}
+      </span>
+      <span className={`${TEXT.body.m} min-w-0 break-words`}>{option}</span>
+    </>
+  );
 
   return (
     <div
@@ -103,39 +113,51 @@ export function A2uiChoiceGroup({ id, props, ctx }: A2uiNodeProps): ReactNode {
       data-a2ui-mode={multi ? "multi" : "single"}
     >
       {label ? (
-        <p className={`m-0 ${TEXT.title.s} ${toneText(tone)}`}>{label}</p>
+        <p id={labelId} className={`m-0 ${TEXT.title.s} ${toneText(tone)}`}>{label}</p>
       ) : null}
-      <div role={multi ? "group" : "radiogroup"} className="flex flex-col gap-1.5">
-        {options.map((option, index) => {
-          const active = selected.includes(option);
-          return (
-            <button
-              key={`${index}-${option}`}
-              type="button"
-              role={multi ? "checkbox" : "radio"}
-              aria-checked={active}
-              disabled={disabled}
-              title={disabled ? disabledHint : undefined}
-              onClick={() => toggle(option)}
-              className={`a2ui-choice-option flex w-full items-center gap-2.5 ${SHAPE.m} border px-3 py-2 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
-                active
-                  ? `${activeClass} text-on-surface`
-                  : "border-outline-variant bg-surface-container-lowest text-on-surface hover:bg-surface-container"
-              }`}
-            >
-              <span
-                aria-hidden
-                className={`flex h-4 w-4 shrink-0 items-center justify-center border ${multi ? SHAPE.s : SHAPE.full} ${
-                  active ? "border-primary bg-primary text-on-primary" : "border-outline"
-                }`}
+      {multi ? (
+        <div role="group" aria-labelledby={label ? labelId : undefined} aria-label={label ? undefined : "多选"} className="flex flex-col gap-1">
+          {options.map((option, index) => {
+            const active = selected.includes(option);
+            return (
+              <Checkbox.Root
+                key={`${index}-${option}`}
+                checked={active}
+                disabled={disabled}
+                title={disabled ? disabledHint : undefined}
+                onCheckedChange={(checked) => chooseMulti(option, checked)}
+                className={optionClass}
               >
-                {active ? <span className="text-[10px] leading-none">✓</span> : null}
-              </span>
-              <span className={`${TEXT.body.m} min-w-0 break-words`}>{option}</span>
-            </button>
-          );
-        })}
-      </div>
+                {optionContent(option, active)}
+              </Checkbox.Root>
+            );
+          })}
+        </div>
+      ) : (
+        <ToggleGroup.Root
+          type="single"
+          value={selected[0] ?? ""}
+          onValueChange={chooseSingle}
+          disabled={disabled}
+          aria-labelledby={label ? labelId : undefined}
+          aria-label={label ? undefined : "单选"}
+          className="flex flex-col gap-1"
+        >
+          {options.map((option, index) => {
+            const active = selected.includes(option);
+            return (
+              <ToggleGroup.Item
+                key={`${index}-${option}`}
+                value={option}
+                title={disabled ? disabledHint : undefined}
+                className={optionClass}
+              >
+                {optionContent(option, active)}
+              </ToggleGroup.Item>
+            );
+          })}
+        </ToggleGroup.Root>
+      )}
       {multi ? (
         <button
           type="button"

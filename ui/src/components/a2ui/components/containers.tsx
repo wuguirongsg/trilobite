@@ -3,12 +3,11 @@
  * 视觉一律引用 tokens.ts 的令牌，不在这里写裸 class：同一语义必须长得一样。
  */
 
-import { useState } from "react";
 import type { ReactNode } from "react";
+import * as Tabs from "@radix-ui/react-tabs";
 import type { A2uiNodeProps } from "../catalog";
 import { safeLabel } from "../surfaceModel";
 import {
-  ACCENT,
   ALIGN,
   CARD_VARIANT,
   DEFAULT_ALIGN,
@@ -16,7 +15,6 @@ import {
   DEFAULT_SPACE,
   SHAPE,
   SPACE,
-  STATE_LAYER,
   TEXT,
 } from "../tokens";
 
@@ -89,30 +87,26 @@ export function A2uiTabs({ props, childNodes }: A2uiNodeProps): ReactNode {
     ? props.titles.map((item) => safeLabel(item, 40)).slice(0, 8)
     : [];
   const initial = typeof props.selected === "number" && props.selected >= 0 ? props.selected : 0;
-  const [selected, setSelected] = useState(() => Math.min(initial, Math.max(titles.length - 1, 0)));
   if (titles.length === 0) return <>{childNodes}</>;
-  const active = Math.min(selected, titles.length - 1);
+  const active = Math.min(initial, titles.length - 1);
   return (
-    <div className="flex flex-col gap-3">
-      <div role="tablist" className="flex flex-wrap gap-1 border-b border-outline-variant">
+    <Tabs.Root defaultValue={String(active)} className="flex flex-col gap-2">
+      <Tabs.List className="a2ui-tabs-list flex flex-wrap gap-1 border-b border-outline-variant">
         {titles.map((title, index) => (
-          <button
+          <Tabs.Trigger
             key={`${title}-${index}`}
-            type="button"
-            role="tab"
-            aria-selected={index === active}
-            onClick={() => setSelected(index)}
-            className={`-mb-px border-b-2 px-3 py-1.5 transition-colors ${TEXT.label.l} ${
-              index === active
-                ? `${ACCENT.indicator} ${ACCENT.text}`
-                : `border-transparent text-on-surface-variant ${STATE_LAYER}`
-            }`}
+            value={String(index)}
+            className={`a2ui-tab -mb-px min-h-8 border-b-2 border-transparent px-2.5 py-1 text-on-surface-variant transition-colors hover:bg-on-surface/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary data-[state=active]:border-primary data-[state=active]:text-primary ${TEXT.label.l}`}
           >
             {title}
-          </button>
+          </Tabs.Trigger>
         ))}
-      </div>
-      <div role="tabpanel">{childNodes[active] ?? null}</div>
-    </div>
+      </Tabs.List>
+      {titles.map((title, index) => (
+        <Tabs.Content key={`${title}-${index}`} value={String(index)} className="focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
+          {childNodes[index] ?? null}
+        </Tabs.Content>
+      ))}
+    </Tabs.Root>
   );
 }

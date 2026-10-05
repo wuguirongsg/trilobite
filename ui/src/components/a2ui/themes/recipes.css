@@ -138,6 +138,59 @@
   line-height: 1.65;
 }
 
+/* Radix supplies keyboard and state behavior; the project owns compact sizing
+ * and visible states. Explicit border styles are required with preflight off. */
+.a2ui-surface .a2ui-tabs-list { border-bottom: 1px solid var(--ink-outline-variant); }
+.a2ui-surface .a2ui-tab {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--ink-on-surface-variant);
+  cursor: pointer;
+}
+.a2ui-surface .a2ui-tab[data-state="active"] {
+  border-bottom-color: var(--ink-primary);
+  color: var(--ink-primary);
+}
+.a2ui-surface .a2ui-tab:focus-visible,
+.a2ui-surface .a2ui-choice-option:focus-visible {
+  outline: 2px solid var(--ink-primary);
+  outline-offset: 2px;
+}
+.a2ui-surface .a2ui-choice-option {
+  border: 1px solid var(--ink-outline-variant);
+  border-radius: var(--a2ui-radius-card);
+  background: var(--ink-surface-container-low);
+  color: var(--ink-on-surface);
+  font: inherit;
+  cursor: pointer;
+}
+.a2ui-surface .a2ui-choice-group { --a2ui-choice-accent: var(--ink-primary); }
+.a2ui-surface .a2ui-choice-group[data-a2ui-tone="secondary"] { --a2ui-choice-accent: var(--ink-secondary); }
+.a2ui-surface .a2ui-choice-group[data-a2ui-tone="tertiary"] { --a2ui-choice-accent: var(--ink-tertiary); }
+.a2ui-surface .a2ui-choice-group[data-a2ui-tone="error"] { --a2ui-choice-accent: var(--ink-error); }
+.a2ui-surface .a2ui-choice-option:hover:not(:disabled) {
+  background: var(--ink-surface-container);
+  border-color: var(--ink-outline);
+}
+.a2ui-surface .a2ui-choice-option[data-state="on"],
+.a2ui-surface .a2ui-choice-option[data-state="checked"] {
+  border-color: var(--a2ui-choice-accent);
+  background: color-mix(in srgb, var(--a2ui-choice-accent) 10%, var(--ink-surface-container-lowest));
+  color: var(--ink-on-surface);
+}
+.a2ui-surface .a2ui-choice-option:disabled { cursor: not-allowed; }
+.a2ui-surface .a2ui-choice-mark { border-width: 1px; border-style: solid; }
+@container (min-width: 720px) {
+  .a2ui-surface .a2ui-choice-group > [role="radiogroup"],
+  .a2ui-surface .a2ui-choice-group > [role="group"] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 8px;
+    row-gap: 6px;
+  }
+}
+
 .a2ui-surface .a2ui-section { gap: 12px; }
 .a2ui-surface .a2ui-section-title,
 .a2ui-surface .a2ui-card-title,

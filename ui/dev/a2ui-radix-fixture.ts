@@ -1,4 +1,4 @@
-/** A screenshot-shaped, synthetic fixture. No conversation data is read or committed. */
+/** Radix interaction preview: synthetic content, no conversation data. */
 import type { A2uiComponentDef, A2uiSurfaceSnapshot } from "../src/components/a2ui/types";
 
 export const trialRows = [
@@ -22,18 +22,25 @@ export const trialOptions = [
 ] as const;
 
 const components: A2uiComponentDef[] = [
-  { id: "root", component: "Column", props: { children: ["intro", "open", "next"] } },
+  { id: "root", component: "Column", props: { children: ["intro", "open", "next", "multiSection"] } },
   { id: "intro", component: "Text", props: {
     text: "本 Sprint 有 8 项待收口，其中 5 项需要在真实生成场景中验证。",
     variant: "body",
   } },
   { id: "open", component: "Section", props: {
-    title: "未收口项", subtitle: "按优先级梳理", children: ["table"],
+    title: "未收口项", subtitle: "按优先级梳理", children: ["tabs"],
+  } },
+  { id: "tabs", component: "Tabs", props: {
+    titles: ["任务", "验收说明"], children: ["table", "details"],
   } },
   { id: "table", component: "DataTable", props: {
     caption: "功能与验收重点",
     columns: ["功能", "优先级", "主要卡点"],
     rows: trialRows.map((row) => [...row]),
+  } },
+  { id: "details", component: "Text", props: {
+    text: "使用方向键切换页签；选择下一步时，方向键仅移动焦点，按 Space 或 Enter 才提交。",
+    variant: "body",
   } },
   { id: "next", component: "Section", props: {
     title: "下一步先做哪个？", subtitle: "点一项即可提交", children: ["choices"],
@@ -42,13 +49,20 @@ const components: A2uiComponentDef[] = [
     mode: "single", options: [...trialOptions],
     action: { name: "choose_next_step" },
   } },
+  { id: "multiSection", component: "Section", props: {
+    title: "验收时关注什么？", subtitle: "多选后确认提交", children: ["multiChoices"],
+  } },
+  { id: "multiChoices", component: "ChoiceGroup", props: {
+    mode: "multi", options: ["键盘操作", "紧凑间距", "明暗配色"],
+    confirmLabel: "确认关注点", action: { name: "choose_review_focus" },
+  } },
 ];
 
 export const trialSnapshot: A2uiSurfaceSnapshot = {
-  surfaceId: "daisy-theme-trial",
+  surfaceId: "radix-interaction-preview",
   revision: 1,
   title: "A2UI Sprint 未收口项与下一步",
-  summary: "固定结构样本，仅用于视觉对照。",
+  summary: "固定结构样本，用于检查紧凑度与键盘交互。",
   themeId: "technical",
   components,
   dataModel: {},
