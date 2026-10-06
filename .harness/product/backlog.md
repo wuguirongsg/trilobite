@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-06] [VERIFY] **OpenCode DeepSeek 偶发将推理过程显示为结果描述**：截图中模型只写出 `read_file` / `fetch_webpage` 的文字清单，未见实际工具块；代码在无结构化 `tool_calls` 时走无工具收尾，`_visible_answer_from_ai_message` 直接复用工具选择轮 `content`，为空时甚至回退到 `reasoning_content`，随后作为 `token` 输出。需移除 reasoning→结果兜底，区分纯行动旁白与可交付答复；对于“准备调用工具”但没有真实调用的轮次继续请求结构化调用或如实报错。补无工具空正文、有推理、伪工具清单的回归，并用真实 run 账本确认截图对应的原始字段。
+
 - [2026-10-05] [用户·DESIGN] **A2UI 综合改造方案：Radix Primitives + Themes + React Icons**：已形成 R0–R5 分阶段设计，覆盖主题适配、现有组件形制、语义图标映射、有限新组件、任务总览/决策模板和真实生成验收。方案为 Proposed，仅文档；不改生产实现、Sprint 或 `features.json`。见 `docs/design/2026-10-05-a2ui-radix-integrated-renovation-plan.md`。
 
 - [2026-10-05] [用户·BUILD] **评估 Radix Themes 3.x 给 A2UI 提供主题样式**：已安装 `@radix-ui/themes@3.3.0` 为开发依赖，交付同内容隔离对照页，验证浅/深与密度切换、选择交互和窄屏布局。组件细节更统一，但页面主次仍受场景构图约束；下一步可按表格/徽标/操作按钮局部映射，待真实生成验证后决定生产接入。详见 `docs/testing/2026-10-05-a2ui-radix-themes-trial.md`；`features.json` 不变。

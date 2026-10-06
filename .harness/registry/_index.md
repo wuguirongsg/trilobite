@@ -14,6 +14,8 @@
 ---
 
 <!-- 新条目追加到这里（上方） -->
+[2026-10-06 21:01] VERIFY 定位 OpenCode DeepSeek 推理泄入结果：无工具收尾复用工具选择轮正文，空正文又回退 reasoning_content；真实 run 原始字段待核 → ../product/backlog.md
+
 [2026-10-06 17:17] DONE A2UI R4-1 场景模板「任务总览+决策」骨架（技能 v1.7.0，提交 171c155）→ sessions/2026-10-06-1717.md
 
 [2026-10-06 17:00] DONE A2UI R0 收窄收口 + R2 图标适配（38 键 Radix + 6 键 lucide 回退，提交 d272c6b）→ sessions/2026-10-06-1700.md
