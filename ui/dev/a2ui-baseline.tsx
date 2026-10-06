@@ -10,11 +10,13 @@ import { A2uiSurfaceCard } from "../src/components/a2ui/A2uiSurface";
 import { useSurfaceActionStore } from "../src/components/a2ui/submit";
 import { useThemeStore } from "../src/stores/themeStore";
 import { baselineSamples } from "./a2ui-baseline-fixtures";
-import { formSamples } from "./a2ui-form-fixtures";
+import { formSamples, formStateSeeds } from "./a2ui-form-fixtures";
 
 const params = new URLSearchParams(location.search);
 const sampleKey = params.get("sample") ?? "news";
 const appearance = params.get("appearance") === "dark" ? "dark" : "light";
+// 开发期状态样本用：提交通道挂起，用来观察 Button 的「提交中」形制（R3-3）。
+const holdSubmit = params.get("holdSubmit") === "1";
 
 document.documentElement.classList.toggle("dark", appearance === "dark");
 
@@ -25,11 +27,18 @@ const mountedAt = performance.now();
 function BaselineFrame() {
   useEffect(() => {
     useThemeStore.getState().setA2uiThemeMode("content");
-    useSurfaceActionStore.getState().setSubmit(() => {});
+    // 挂起时提交永不 resolve：按钮停在「提交中」，便于截图与量测。
+    useSurfaceActionStore.getState().setSubmit(holdSubmit ? () => new Promise<void>(() => {}) : () => {});
+    // 状态样本：已提交幂等键 / 最新修订——只在对应样本上播种，不影响其它样本。
+    const seed = formStateSeeds[sampleKey];
+    useSurfaceActionStore.getState().setSubmittedKeys(new Set(seed?.submittedKeys ?? []));
+    useSurfaceActionStore.getState().setLatestRevisions(seed?.latestRevisions ?? {});
     // 供基线与回归脚本读取：surface 首次挂载耗时（毫秒）。
     (window as unknown as { __a2uiMountMs?: number }).__a2uiMountMs = performance.now() - mountedAt;
     return () => {
       useSurfaceActionStore.getState().setSubmit(null);
+      useSurfaceActionStore.getState().setSubmittedKeys(new Set());
+      useSurfaceActionStore.getState().setLatestRevisions({});
     };
   }, []);
 

@@ -10,6 +10,8 @@
  * - 每片独立登记，互不牵连（R3-2 / R3-3 / R3-4 依次加键）；
  * - 关掉后必须真的回到改造前的类名，而不是"改了但没生效"——回退路径由单测逐项钉住。
  */
+import { STATE_LAYER } from "./tokens";
+
 export const A2UI_FORM_FLAGS = {
   /** R3-1 DataTable 形制对齐（行分隔 / 表头 / 数值列等宽数字 / 窄屏不压扁 / 行 hover） */
   dataTable: true,
@@ -17,6 +19,28 @@ export const A2UI_FORM_FLAGS = {
   stat: true,
   /** R3-2 Progress：轨道与底环改用 M3 的 track 角色 surface-container-highest */
   progress: true,
+  /** R3-3 Button：状态层改用 color-mix 显式表达 + 待提交进度提示 + 描边 variant 真的可见 */
+  button: true,
+  /** R3-3 TextField：焦点环用主题主色（此前回落到 Tailwind 默认蓝）+ required 落进 DOM */
+  textField: true,
+  /**
+   * 根因修复：A2UI 范围内的 `border-style`。
+   *
+   * Tailwind 的 `border` / `border-b` / `divide-*` 只输出 `border-width` 与 `border-color`，
+   * `border-style` 一直由 preflight 提供；本项目 `preflight: false`，而 App.css 只为
+   * 表单控件补了 `border-style: solid`。于是 div / section / table / th / td / button 上的
+   * 描边**整条不渲染**（R3-3 实测：合成 `div.border.border-outline-variant` 的计算值是
+   * `border-style: none`、渲染厚度 0px；surface 面板、outlined Card、Button 的 outline
+   * variant、DataTable 的表头/行线全部受影响——R3-1 那两张「逐字节一致」的对照截图就是
+   * 这条根因的第一手证据）。
+   *
+   * 这里只作用于 A2UI surface 内部，等价于把那一条 preflight 规则补回局部范围；
+   * 置 false 即整片回到「描边不渲染」的旧观感。
+   */
+  borders: true,
+  /** R3-4 交互件（Tabs / ChoiceGroup）：ChoiceGroup 排列改为可换行 flex（奇数项不留半行空白）；
+   *  Tabs 的 hover 改用 color-mix（此前的 `hover:bg-on-surface/5` 同样不生成 CSS） */
+  interactive: true,
 } as const;
 
 /** DataTable 形制类名包。`enabled=false` 返回改造前的自有样式。 */
@@ -107,4 +131,101 @@ export function progressFormClasses(enabled: boolean): ProgressFormClasses {
   // 更低于 WCAG 对图形对象的 3:1 —— M3 与 Radix 的轨道本身都是低对比形制，
   // 要过 3:1 得把轨道做成明显更重的灰条，属于设计取舍，见 R3-2 证据文档。
   return { track: "bg-surface-container-highest", ring: "stroke-surface-container-highest" };
+}
+
+/** R3-3 根因：A2UI 范围的 `border-style`。`scope=undefined` = 不输出属性（旧观感）。 */
+export function borderFormClasses(enabled: boolean): { scope: string | undefined } {
+  return { scope: enabled ? "on" : undefined };
+}
+
+/** R3-3 Button 形制类名包。`enabled=false` 返回改造前的类名与结构。 */
+export interface ButtonFormClasses {
+  /** `data-a2ui-button-form` 的取值；`undefined` = 不输出该属性（回退态） */
+  form: string | undefined;
+  /** 待提交时是否显示进度指示与「提交中…」——改造前 pending 与 disabled 长得一模一样 */
+  pendingCue: boolean;
+  variant: Record<string, string>;
+}
+
+/** 改造前：primary/tonal 的 hover 用 `/90`、`/80` 透明度工具类。
+ *  这两族在 `var()` 颜色下**不生成任何 CSS**（实测产物里没有 `.bg-primary\/90`），
+ *  等于主按钮没有 hover 反馈；保留在这里只为让回退路径与当前行为逐字一致。 */
+const BUTTON_VARIANTS_LEGACY: Record<string, string> = {
+  primary: "bg-primary text-on-primary border border-transparent hover:bg-primary/90",
+  tonal:
+    "bg-primary-container text-on-primary-container border border-transparent hover:bg-primary-container/80",
+  outline: `bg-transparent text-primary border border-outline ${STATE_LAYER}`,
+  borderless: `bg-transparent text-primary border border-transparent ${STATE_LAYER}`,
+};
+
+/** 形制对齐后：hover / active 的状态层由 recipes.css 用 color-mix 表达（需要 variant 标记）。 */
+const BUTTON_VARIANTS_R3: Record<string, string> = {
+  primary: "bg-primary text-on-primary border border-transparent",
+  tonal: "bg-primary-container text-on-primary-container border border-transparent",
+  outline: `bg-transparent text-primary border border-outline ${STATE_LAYER}`,
+  borderless: `bg-transparent text-primary border border-transparent ${STATE_LAYER}`,
+};
+
+export function buttonFormClasses(enabled: boolean): ButtonFormClasses {
+  if (!enabled) {
+    return { form: undefined, pendingCue: false, variant: BUTTON_VARIANTS_LEGACY };
+  }
+  return { form: "r3", pendingCue: true, variant: BUTTON_VARIANTS_R3 };
+}
+
+/** R3-3 TextField 形制类名包。 */
+export interface TextFieldFormClasses {
+  /** `data-a2ui-field-form` 的取值；`undefined` = 不输出该属性（回退态） */
+  form: string | undefined;
+  /** 焦点态类名：改造前是两个 A2UI 自己写了但不生效的类（见下方实测口径） */
+  focus: string;
+  /** 是否把契约里的 `required` 落到 input（改造前只画一个星号） */
+  requiredAttr: boolean;
+}
+
+export function textFieldFormClasses(enabled: boolean): TextFieldFormClasses {
+  if (!enabled) {
+    return {
+      form: undefined,
+      focus: "focus:border-primary focus:ring-1 focus:ring-primary/30",
+      requiredAttr: false,
+    };
+  }
+  // 焦点态改由 recipes.css 在 A2UI 自己的作用域里给（`[data-a2ui-field-form="r3"]:focus`）。
+  //
+  // 实测口径（不是推测）：`ring-primary/30` 在 `var()` 颜色下**不生成任何 CSS**，
+  // 而改造前真正生效的焦点样式来自 App.css 的 `input.border:focus`
+  //（主色 65% 边框 + 3px 10% 光晕）。也就是说旧焦点态由**应用级规则**决定：
+  // A2UI 自己写的两个类，一个空操作（ring 颜色），一个被更高特异性覆盖（border 颜色）。
+  // 现在收回到 A2UI 作用域：实色主色边框 + 12% 光晕，并随本片开关整体回退。
+  return { form: "r3", focus: "focus:border-primary", requiredAttr: true };
+}
+
+/** R3-4 ChoiceGroup 排列开关。 */
+export interface ChoiceLayoutFormClasses {
+  /** `data-a2ui-choice-fill` 的取值；`undefined` = 不输出属性（保留改造前的两列网格） */
+  fill: string | undefined;
+}
+
+export function choiceLayoutFormClasses(enabled: boolean): ChoiceLayoutFormClasses {
+  return { fill: enabled ? "on" : undefined };
+}
+
+/** R3-4 Tabs 形制。`enabled=false` 保留改造前的类名（其中 hover 类不生成 CSS）。 */
+export interface TabsFormClasses {
+  /** `data-a2ui-tab-form` 的取值；`undefined` = 不输出属性（回退态） */
+  form: string | undefined;
+  /** 单个页签的类名 */
+  tab: string;
+}
+
+const TABS_TAB_BASE =
+  "a2ui-tab -mb-px min-h-8 border-b-2 border-transparent px-2.5 py-1 text-on-surface-variant transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary data-[state=active]:border-primary data-[state=active]:text-primary text-sm font-medium tracking-wide";
+/** 改造前多带一个 `hover:bg-on-surface/5`——实测该类的产物为空，页签没有 hover 反馈。 */
+const TABS_TAB_LEGACY = `${TABS_TAB_BASE} hover:bg-on-surface/5`;
+const TABS_TAB_R3 = TABS_TAB_BASE;
+
+export function tabsFormClasses(enabled: boolean): TabsFormClasses {
+  if (!enabled) return { form: undefined, tab: TABS_TAB_LEGACY };
+  return { form: "r3", tab: TABS_TAB_R3 };
 }

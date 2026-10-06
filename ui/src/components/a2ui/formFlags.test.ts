@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { A2UI_FORM_FLAGS, dataTableFormClasses, progressFormClasses, statFormClasses } from "./formFlags";
+import {
+  A2UI_FORM_FLAGS,
+  borderFormClasses,
+  buttonFormClasses,
+  choiceLayoutFormClasses,
+  dataTableFormClasses,
+  progressFormClasses,
+  statFormClasses,
+  tabsFormClasses,
+  textFieldFormClasses,
+} from "./formFlags";
 
 describe("R3 形制切片开关", () => {
   it("DataTable 切片默认开启", () => {
@@ -64,5 +74,71 @@ describe("R3 形制切片开关", () => {
       track: "bg-surface-container",
       ring: "stroke-surface-container",
     });
+  });
+
+  it("R3-3 / R3-4 的开关默认开启", () => {
+    expect(A2UI_FORM_FLAGS.button).toBe(true);
+    expect(A2UI_FORM_FLAGS.textField).toBe(true);
+    expect(A2UI_FORM_FLAGS.borders).toBe(true);
+    expect(A2UI_FORM_FLAGS.interactive).toBe(true);
+  });
+
+  it("R3-3 Button：开启时不再用不生成的 `/NN` hover 类，并带形态标记与待提交提示", () => {
+    const on = buttonFormClasses(true);
+    expect(on.form).toBe("r3");
+    expect(on.pendingCue).toBe(true);
+    // `bg-primary/90` 这类 var() 颜色 + 透明度的写法在产物里不存在，等于没有 hover 反馈
+    expect(on.variant.primary).not.toContain("/");
+    expect(on.variant.tonal).not.toContain("/");
+    // order/borderless 本来就走实色令牌，回退与开启应一致
+    expect(on.variant.outline).toContain("hover:bg-surface-container");
+  });
+
+  it("R3-3 Button：关闭时逐字回到改造前的类名与结构（回退可达，不是空实现）", () => {
+    const off = buttonFormClasses(false);
+    expect(off.form).toBeUndefined();
+    expect(off.pendingCue).toBe(false);
+    expect(off.variant.primary).toBe(
+      "bg-primary text-on-primary border border-transparent hover:bg-primary/90",
+    );
+    expect(off.variant.tonal).toContain("hover:bg-primary-container/80");
+  });
+
+  it("R3-3 TextField：开启时焦点环交给 recipes.css、required 落进 DOM", () => {
+    const on = textFieldFormClasses(true);
+    expect(on.form).toBe("r3");
+    expect(on.focus).toBe("focus:border-primary");
+    expect(on.focus).not.toContain("ring-primary/30");
+    expect(on.requiredAttr).toBe(true);
+  });
+
+  it("R3-3 TextField：关闭时回到改造前的两个类，required 不落 DOM", () => {
+    const off = textFieldFormClasses(false);
+    expect(off.form).toBeUndefined();
+    expect(off.focus).toContain("focus:ring-primary/30");
+    expect(off.requiredAttr).toBe(false);
+  });
+
+  it("R3-3 borders：开启时给 surface 输出范围标记，关闭时不输出", () => {
+    expect(borderFormClasses(true)).toEqual({ scope: "on" });
+    expect(borderFormClasses(false)).toEqual({ scope: undefined });
+  });
+
+  it("R3-4 ChoiceGroup：开启时给选项组输出填充标记，关闭时保留旧网格", () => {
+    expect(choiceLayoutFormClasses(true)).toEqual({ fill: "on" });
+    expect(choiceLayoutFormClasses(false)).toEqual({ fill: undefined });
+  });
+
+  it("R3-4 Tabs：开启时去掉不生成的 hover 类并带形态标记，关闭时逐字回到旧类名", () => {
+    const on = tabsFormClasses(true);
+    expect(on.form).toBe("r3");
+    expect(on.tab).not.toContain("hover:bg-on-surface/5");
+    expect(on.tab).toContain("data-[state=active]:border-primary");
+
+    const off = tabsFormClasses(false);
+    expect(off.form).toBeUndefined();
+    expect(off.tab).toContain("hover:bg-on-surface/5");
+    // 回退态必须与改造前逐字一致（含 TEXT.label.l 的排版类）
+    expect(off.tab).toContain("text-sm font-medium tracking-wide");
   });
 });

@@ -11,7 +11,7 @@ export function A2uiActionRecord({ payload }: { payload: A2uiActionPayload }): R
   const fields = Object.entries(payload.action.context ?? {});
   return (
     <div
-      className="a2ui-action-record flex flex-col gap-2 rounded-xl border border-outline-variant/50 border-l-2 border-l-primary bg-surface-container-lowest p-3.5 text-left"
+      className="a2ui-action-record flex flex-col gap-2 rounded-xl border border-outline-variant border-l-2 border-l-primary bg-surface-container-lowest p-3.5 text-left"
       data-a2ui-action={payload.action.name}
     >
       <div className="flex min-w-0 items-center gap-2">

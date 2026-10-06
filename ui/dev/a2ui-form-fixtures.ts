@@ -141,7 +141,208 @@ export const formR3ChipsSample: A2uiSurfaceSnapshot = {
   components: chipComponents, dataModel: {},
 };
 
+/* ── R3-3：Button / TextField / Card ─────────────────────────────────────── */
+
+/** 主表面：四种 variant 的可点按钮 + 可静态呈现的状态（未绑定动作 / 已提交）+ 输入框 + 卡片三 variant。
+ *  「提交中」不是静态状态——截图脚本会点它并让提交通道挂起（`?holdSubmit=1`）。 */
+export const FORM_R3_SURFACE = "form-r3-form";
+export const FORM_R3_REVISION = 3;
+/** 已提交状态的幂等键来源（与 submit.ts 的 buildIdempotencyKey 同一约定）。 */
+export const FORM_R3_SUBMITTED_ID = "btn-submitted";
+export const FORM_R3_SUBMITTED_ACTION = "confirm-plan";
+/** 过期修订表面：latestRevisions 被刻意推到 9，用来呈现「界面已更新」的禁用态。 */
+export const FORM_R3_STALE_SURFACE = "form-r3-stale";
+export const FORM_R3_STALE_LATEST = 9;
+
+const formR3Components: A2uiComponentDef[] = [
+  { id: "root", component: "Column", props: {
+    children: ["secVariants", "secStates", "secFields", "secCards"], gap: "l",
+  } },
+
+  { id: "secVariants", component: "Section", props: {
+    title: "Button · 四种 variant", subtitle: "全部已绑定动作，可点",
+    variant: "plain", children: ["rowVariants"],
+  } },
+  { id: "rowVariants", component: "Row", props: {
+    children: ["btn-primary", "btn-tonal", "btn-outline", "btn-borderless"], gap: "s", wrap: true,
+  } },
+  { id: "btn-primary", component: "Button", props: {
+    label: "开始执行", variant: "primary", icon: "play", action: { name: "r3-primary", context: { scope: "r3" } },
+  } },
+  { id: "btn-tonal", component: "Button", props: {
+    label: "稍后提醒", variant: "tonal", icon: "clock", action: { name: "r3-tonal", context: { scope: "r3" } },
+  } },
+  { id: "btn-outline", component: "Button", props: {
+    label: "查看详情", variant: "outline", icon: "external-link", action: { name: "r3-outline", context: { scope: "r3" } },
+  } },
+  { id: "btn-borderless", component: "Button", props: {
+    label: "忽略", variant: "borderless", icon: "x", action: { name: "r3-borderless", context: { scope: "r3" } },
+  } },
+
+  { id: "secStates", component: "Section", props: {
+    title: "Button · 状态", subtitle: "未绑定动作 / 已提交 / 提交中（截图时点击）",
+    variant: "plain", children: ["rowStates"],
+  } },
+  { id: "rowStates", component: "Row", props: {
+    children: ["btn-noaction", FORM_R3_SUBMITTED_ID, "btn-pending"], gap: "s", wrap: true,
+  } },
+  { id: "btn-noaction", component: "Button", props: { label: "未绑定动作", variant: "primary" } },
+  { id: FORM_R3_SUBMITTED_ID, component: "Button", props: {
+    label: "确认计划", variant: "primary", icon: "check",
+    action: { name: FORM_R3_SUBMITTED_ACTION, context: { scope: "r3" } },
+  } },
+  { id: "btn-pending", component: "Button", props: {
+    label: "确认提交", variant: "primary", icon: "check",
+    action: { name: "r3-pending", context: { scope: "r3" } },
+  } },
+
+  { id: "secFields", component: "Section", props: {
+    title: "TextField · 标签与必填", subtitle: "文本 / 必填 / 数字 / 日期",
+    variant: "plain", children: ["colFields"],
+  } },
+  { id: "colFields", component: "Column", props: {
+    children: ["fld-title", "fld-owner", "fld-hours", "fld-due"], gap: "m",
+  } },
+  { id: "fld-title", component: "TextField", props: {
+    label: "任务名称", value: "A2UI 形制对齐", placeholder: "例如：重构契约校验",
+  } },
+  { id: "fld-owner", component: "TextField", props: {
+    label: "负责人", required: true, placeholder: "未指定",
+  } },
+  { id: "fld-hours", component: "TextField", props: { label: "预估工时", inputType: "number", value: "8" } },
+  { id: "fld-due", component: "TextField", props: { label: "截止日期", inputType: "date", value: "2026-10-15" } },
+
+  { id: "secCards", component: "Section", props: {
+    title: "Card · 三种 variant", subtitle: "outlined（默认）/ filled / elevated",
+    variant: "plain", children: ["rowCards"],
+  } },
+  { id: "rowCards", component: "Row", props: {
+    children: ["card-outlined", "card-filled", "card-elevated"], gap: "m", wrap: true,
+  } },
+  { id: "card-outlined", component: "Card", props: {
+    title: "描边卡（默认）", variant: "outlined", children: ["card-outlined-txt"],
+  } },
+  { id: "card-outlined-txt", component: "Text", props: { text: "成排出现时的默认形制，边界由 outline 角色表达。" } },
+  { id: "card-filled", component: "Card", props: {
+    title: "填充卡", variant: "filled", children: ["card-filled-txt"],
+  } },
+  { id: "card-filled-txt", component: "Text", props: { text: "单独一块需要强调时使用，不用于列表条目。" } },
+  { id: "card-elevated", component: "Card", props: {
+    title: "抬升卡", variant: "elevated", children: ["card-elevated-txt"],
+  } },
+  { id: "card-elevated-txt", component: "Text", props: { text: "浮在表面之上，阴影只到 1 级。" } },
+];
+
+export const formR3FormSample: A2uiSurfaceSnapshot = {
+  surfaceId: FORM_R3_SURFACE, revision: FORM_R3_REVISION, themeId: "technical",
+  title: "按钮 / 输入框 / 卡片",
+  summary: "R3-3 形制样本：Button 四 variant 与状态、TextField 标签与必填、Card 三 variant。",
+  components: formR3Components, dataModel: {},
+};
+
+/** 过期修订：同一组按钮，但 latestRevisions 指向修订 9 → 全部禁用并说明原因。 */
+const staleComponents: A2uiComponentDef[] = [
+  { id: "root", component: "Column", props: { children: ["secStale"] } },
+  { id: "secStale", component: "Section", props: {
+    title: "Button · 过期修订", subtitle: "界面已更新到修订 9，本卡仍是修订 2",
+    variant: "plain", children: ["rowStale"],
+  } },
+  { id: "rowStale", component: "Row", props: { children: ["stale-btn", "stale-choice"], gap: "s", wrap: true } },
+  { id: "stale-btn", component: "Button", props: {
+    label: "确认（旧修订）", variant: "primary", action: { name: "r3-stale", context: { scope: "r3" } },
+  } },
+  { id: "stale-choice", component: "ChoiceGroup", props: {
+    label: "旧修订的选择组", mode: "single", options: ["方案 A", "方案 B"],
+    action: { name: "r3-stale-choice", context: { scope: "r3" } },
+  } },
+];
+
+export const formR3StaleSample: A2uiSurfaceSnapshot = {
+  surfaceId: FORM_R3_STALE_SURFACE, revision: 2, themeId: "technical",
+  title: "过期修订的提交件",
+  summary: "R3-3 状态样本：revision 门控生效时的禁用形制与原因文案。",
+  components: staleComponents, dataModel: {},
+};
+
+/* ── R3-4：Tabs / ChoiceGroup ────────────────────────────────────────────── */
+
+/** 为什么单独一份：R0 四个样本里 ChoiceGroup 最多 3 项、且都落在窄容器；
+ *  宽容器（≥720px）会切到两列网格，**奇数项**会在第二行右侧留空——这条只有在
+ *  一份「3 项 + 宽容器」的样本上才看得见。Tabs 在 R0 样本里也一次都没出现。 */
+
+const choiceComponents: A2uiComponentDef[] = [
+  { id: "root", component: "Column", props: {
+    children: ["secOdd", "secEven", "secMulti", "secTabs"], gap: "l",
+  } },
+
+  { id: "secOdd", component: "Section", props: {
+    title: "ChoiceGroup · 3 项（奇数）", subtitle: "宽容器两列时第二行右侧留白",
+    variant: "plain", children: ["cg-odd"],
+  } },
+  { id: "cg-odd", component: "ChoiceGroup", props: {
+    label: "优先处理哪一项？", mode: "single",
+    options: ["补齐契约校验", "先做真实生成验证", "暂缓，等下周评审"],
+    action: { name: "r3-pick", context: { scope: "r3" } },
+  } },
+
+  { id: "secEven", component: "Section", props: {
+    title: "ChoiceGroup · 4 项（偶数）", subtitle: "两列时整行填满",
+    variant: "plain", children: ["cg-even"],
+  } },
+  { id: "cg-even", component: "ChoiceGroup", props: {
+    label: "本周先做哪两片？", mode: "single",
+    options: ["Button / TextField / Card", "Tabs / ChoiceGroup", "图标库取舍", "R1 主题适配"],
+    action: { name: "r3-pick2", context: { scope: "r3" } },
+  } },
+
+  { id: "secMulti", component: "Section", props: {
+    title: "ChoiceGroup · multi", subtitle: "勾选后由确认按钮提交",
+    variant: "plain", children: ["cg-multi"],
+  } },
+  { id: "cg-multi", component: "ChoiceGroup", props: {
+    label: "选择要纳入本轮的范围", mode: "multi", confirmLabel: "确认范围",
+    options: ["组件形制对齐", "真实生成复验", "主题适配试点"],
+    action: { name: "r3-scope", context: { scope: "r3" } },
+  } },
+
+  { id: "secTabs", component: "Section", props: {
+    title: "Tabs · 三个页签", subtitle: "默认选中第一个；切换只改本地状态",
+    variant: "plain", children: ["tabs"],
+  } },
+  { id: "tabs", component: "Tabs", props: {
+    titles: ["总览", "详细清单", "风险与依赖"], selected: 0,
+    children: ["tab-1", "tab-2", "tab-3"],
+  } },
+  { id: "tab-1", component: "Text", props: { text: "总览：三片组件形制对齐已交付，剩主题适配与总验收。" } },
+  { id: "tab-2", component: "Text", props: { text: "详细清单：DataTable / Chip / Stat / Progress 已对齐；Button、TextField、Card、Tabs、ChoiceGroup 本片处理。" } },
+  { id: "tab-3", component: "Text", props: { text: "风险：轨道对比度仍低于 3:1；图标库取舍未定；Themes 是否进生产待隔离验证。" } },
+];
+
+export const formR3ChoiceSample: A2uiSurfaceSnapshot = {
+  surfaceId: "form-r3-choice", revision: 1, themeId: "technical",
+  title: "选择组与页签",
+  summary: "R3-4 形制样本：奇数/偶数/多选 ChoiceGroup 与三页签 Tabs。",
+  components: choiceComponents, dataModel: {},
+};
+
+/** 样本 → 页面快照（`r3form` 同时渲染主表面与过期表面）。 */
 export const formSamples: Record<string, A2uiSurfaceSnapshot> = {
   r3table: formR3TableSample,
   r3chips: formR3ChipsSample,
+  r3form: formR3FormSample,
+  r3stale: formR3StaleSample,
+  r3choice: formR3ChoiceSample,
+};
+
+/** 开发页在渲染前要给 store 播种的状态（只影响对应样本）。 */
+export const formStateSeeds: Record<
+  string,
+  { submittedKeys?: string[]; latestRevisions?: Record<string, number> }
+> = {
+  r3form: {
+    submittedKeys: [
+      `${FORM_R3_SURFACE}:${FORM_R3_SUBMITTED_ID}:${FORM_R3_REVISION}:${FORM_R3_SUBMITTED_ACTION}`,
+    ],
+  },
+  r3stale: { latestRevisions: { [FORM_R3_STALE_SURFACE]: FORM_R3_STALE_LATEST } },
 };

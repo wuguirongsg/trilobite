@@ -40,6 +40,37 @@
   padding: 18px;
 }
 
+/* ── R3-3 根因：A2UI 范围内的 border-style ─────────────────────────────────────
+   Tailwind 的 `border` / `border-b` / `divide-*` 只输出 width 与 color；`border-style`
+   一向由 preflight 提供。本项目 `preflight: false`，App.css 又只为表单控件补了
+   `border-style: solid`，于是 div / section / table / th / td / button 上的描边**整条不渲染**：
+   实测合成 `div.border.border-outline-variant` 的计算值是 `border-style: none`、渲染厚度 0px。
+   受影响的不只是观感——surface 面板、outlined Card、Button 的 outline variant、
+   DataTable 的表头线与行线、Section 的 editorial 顶线全都不见了（R3-1 那两张
+   「逐字节一致」的对照截图正是这条根因的旁证）。
+
+   这里把 preflight 的那一条**只在 A2UI surface 内**补回来；`border-width: 0` 的元素
+   仍然不可见，所以不改动任何"本来就不该有线"的地方。开关见 `A2UI_FORM_FLAGS.borders`。
+
+   两个细节是实测踩出来的，不能省：
+   · 只写 `border-style: solid` 会激活 `border-width` 的**初始值 medium(3px)**，
+     于是每个 div/section/h4/p 都长出 3px 边框（第一版对照截图整页都是方框）。
+     所以必须连 `border-width: 0` 一起写，等价于 preflight 的 `border-width: 0; border-style: solid`。
+   · 这条 reset 必须用 `:where()` 把特异性压到 0，否则它会压过 Tailwind 的
+     `.border` / `.border-b`（0,1,0）与 `divide-*`，把工具类全废掉。 */
+:where(.a2ui-surface[data-a2ui-borders="on"], .a2ui-surface[data-a2ui-borders="on"] *) {
+  border-width: 0;
+  border-style: solid;
+}
+/* App.css 为按钮/输入框单独写了 `button { border: none }`（0,0,1）与
+   `:where(input…)`（0,0,0）两族 reset，特异性高于上面的零特异性 reset，
+   会再把 border-style 压回 none。这里按同一范围、更高特异性补回 style
+   （宽度仍由 Tailwind 的 `.border` 决定）。 */
+.a2ui-surface[data-a2ui-borders="on"] .a2ui-button,
+.a2ui-surface[data-a2ui-borders="on"] .a2ui-field {
+  border-style: solid;
+}
+
 .a2ui-surface[data-a2ui-style="editorial"] {
   --a2ui-font-heading: 'Newsreader', 'Noto Serif SC', 'Songti SC', 'STSong', Georgia, serif;
   --a2ui-font-meta: 'Inter', 'Noto Sans SC', 'PingFang SC', system-ui, sans-serif;
@@ -152,6 +183,11 @@
   border-bottom-color: var(--ink-primary);
   color: var(--ink-primary);
 }
+/* R3-4：页签的 hover 状态层。改造前是 `hover:bg-on-surface/5`——同样因为
+   `var()` 颜色 + `/NN` 不生成 CSS，实测 hover 前后背景都是 transparent（无反馈）。 */
+.a2ui-surface .a2ui-tabs-list[data-a2ui-tab-form="r3"] .a2ui-tab:not([data-state="active"]):hover {
+  background: color-mix(in srgb, var(--ink-on-surface) 6%, transparent);
+}
 .a2ui-surface .a2ui-tab:focus-visible,
 .a2ui-surface .a2ui-choice-option:focus-visible {
   outline: 2px solid var(--ink-primary);
@@ -188,6 +224,29 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     column-gap: 8px;
     row-gap: 6px;
+  }
+}
+/* R3-4：宽容器两列排列改成「可换行 flex」，修掉奇数项留半行空白。
+   改造前是固定两列网格：3 项会排成 2+1，第二行右侧空出一整个选项位
+   （实测行左缘 [34, 464] + [34]，第二行缺 464 那一格）。
+   换成 flex + `flex: 1 1 calc(50% - 4px)` 后：每行仍是两项，末行只有一项时
+   该项自然涨满整行，不再有空洞；行内等高由 flex 的 align-items: stretch 保证。
+   只在带 `data-a2ui-choice-fill="on"` 时生效，选择器优先级高于上面的网格规则。 */
+@container (min-width: 720px) {
+  .a2ui-surface .a2ui-choice-group[data-a2ui-choice-fill="on"] > [role="radiogroup"],
+  .a2ui-surface .a2ui-choice-group[data-a2ui-choice-fill="on"] > [role="group"] {
+    display: flex;
+    /* 必须显式写 row：列表容器自带 Tailwind 的 `flex-col`，不改方向的话
+       每项会各占一行（实测 3 项 → 3 行、每项 850px 宽）。 */
+    flex-direction: row;
+    flex-wrap: wrap;
+    column-gap: 8px;
+    row-gap: 6px;
+  }
+  .a2ui-surface .a2ui-choice-group[data-a2ui-choice-fill="on"] > [role="radiogroup"] > *,
+  .a2ui-surface .a2ui-choice-group[data-a2ui-choice-fill="on"] > [role="group"] > * {
+    flex: 1 1 calc(50% - 4px);
+    min-width: 0;
   }
 }
 
@@ -374,7 +433,51 @@
   border-radius: var(--a2ui-radius-card);
   color: var(--a2ui-body-color);
 }
+/* R3-3：焦点态收回到 A2UI 自己的作用域。
+   改造前这里写的是 `focus:ring-1 focus:ring-primary/30`，其中 ring 颜色那一个
+   在 `var()` 颜色下**不生成任何 CSS**（实测产物里没有 `.ring-primary\/30`）；
+   真正生效的焦点样式来自 App.css 的 `input.border:focus`（0,2,1）
+   ——主色 65% 边框 + 3px 10% 光晕。结果是 A2UI 的焦点观感由应用级规则决定，
+   本层两个类一个空操作、一个被覆盖。这里用更高特异性（0,3,0）显式接管：
+   实色主色边框 + 12% 光晕，随 `A2UI_FORM_FLAGS.textField` 整体回退。 */
+.a2ui-surface .a2ui-field[data-a2ui-field-form="r3"]:focus {
+  border-color: var(--ink-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink-primary) 12%, transparent);
+}
 .a2ui-surface .a2ui-button { border-radius: var(--a2ui-radius-card); }
+/* R3-3：M3 状态层。改造前主/次按钮的 hover 用 `hover:bg-primary/90`、`/80`，
+   同样不生成 CSS，等于**没有 hover 反馈**（outline/borderless 走实色令牌，故一直正常）。
+   状态层按 M3 的做法用「文字色叠在容器色上」表达；:not(:disabled) 保证禁用态不响应。 */
+.a2ui-surface .a2ui-button[data-a2ui-button-form="r3"][data-a2ui-button-variant="primary"]:not(:disabled):hover {
+  background: color-mix(in srgb, var(--ink-on-primary) 8%, var(--ink-primary));
+}
+.a2ui-surface .a2ui-button[data-a2ui-button-form="r3"][data-a2ui-button-variant="primary"]:not(:disabled):active {
+  background: color-mix(in srgb, var(--ink-on-primary) 12%, var(--ink-primary));
+}
+.a2ui-surface .a2ui-button[data-a2ui-button-form="r3"][data-a2ui-button-variant="tonal"]:not(:disabled):hover {
+  background: color-mix(in srgb, var(--ink-on-primary-container) 8%, var(--ink-primary-container));
+}
+.a2ui-surface .a2ui-button[data-a2ui-button-form="r3"][data-a2ui-button-variant="tonal"]:not(:disabled):active {
+  background: color-mix(in srgb, var(--ink-on-primary-container) 12%, var(--ink-primary-container));
+}
+/* 待提交（R3-3）：改造前 pending 与 disabled 的观感完全一致，用户看不出「正在提交」。
+   进度环跟随 currentColor，因此禁用态下也保持可读；减少动态效果时停转、只留环。 */
+.a2ui-surface .a2ui-button-spinner {
+  width: 0.75rem;
+  height: 0.75rem;
+  flex-shrink: 0;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 9999px;
+  animation: a2ui-button-spin 800ms linear infinite;
+}
+@keyframes a2ui-button-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .a2ui-surface .a2ui-button-spinner { animation: none; }
+}
 .a2ui-surface[data-a2ui-style="playful"] .a2ui-button { border-radius: 999px; }
 .a2ui-surface :is(a, button, input):focus-visible {
   outline: 2px solid var(--ink-primary);

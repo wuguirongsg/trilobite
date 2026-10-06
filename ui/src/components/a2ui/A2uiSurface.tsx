@@ -11,6 +11,7 @@ import { Fragment, useCallback, useMemo } from "react";
 import type { ReactNode } from "react";
 import { useThemeStore } from "../../stores/themeStore";
 import { A2UI_COMPONENTS } from "./catalog";
+import { A2UI_FORM_FLAGS, borderFormClasses } from "./formFlags";
 import "./themes/packs.generated.css";
 import "./themes/recipes.css";
 import { styleProfileForTheme } from "./themes/recipes";
@@ -127,11 +128,12 @@ export function A2uiSurfaceCard({ snapshot }: { snapshot: A2uiSurfaceSnapshot })
 
   return (
     <section
-      className={`a2ui-surface flex w-full min-w-0 flex-col gap-2.5 ${SHAPE.l} chamfer-tr overflow-hidden border border-outline-variant/50 bg-surface-container-lowest p-3.5 shadow-sm`}
+      className={`a2ui-surface flex w-full min-w-0 flex-col gap-2.5 ${SHAPE.l} chamfer-tr overflow-hidden border border-outline-variant bg-surface-container-lowest p-3.5 shadow-sm`}
       data-a2ui-surface={snapshot.surfaceId}
       data-a2ui-revision={snapshot.revision}
       data-a2ui-theme={themeId}
       data-a2ui-style={styleProfileForTheme(themeId)}
+      data-a2ui-borders={borderFormClasses(A2UI_FORM_FLAGS.borders).scope}
       aria-label="生成的界面"
     >
       <header className="a2ui-surface-header flex min-w-0 flex-col gap-0.5">
@@ -150,7 +152,7 @@ export function A2uiSurfaceCard({ snapshot }: { snapshot: A2uiSurfaceSnapshot })
       )}
 
       {degradations.length > 0 ? (
-        <details className={`${SHAPE.m} border border-outline-variant/60 px-2.5 py-1.5`}>
+        <details className={`${SHAPE.m} border border-outline-variant px-2.5 py-1.5`}>
           <summary className={`cursor-pointer ${TEXT.body.s} text-on-surface-variant`}>
             已降级渲染（{degradations.length} 项）
           </summary>

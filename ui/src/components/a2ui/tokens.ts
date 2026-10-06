@@ -116,7 +116,9 @@ export const DEFAULT_ALIGN = "stretch";
 export const CARD_VARIANT: Record<string, string> = {
   // 强调卡用中间层次而不是 container-high：成排出现时不再是一列灰砖
   filled: "bg-surface-container border border-transparent",
-  elevated: "bg-surface border border-outline-variant/40 shadow-sm",
+  // 描边用实色 outline-variant：`/40` 这类透明度工具类在 var() 颜色下不生成任何 CSS
+  //（R3-3 实测产物里没有 `.border-outline-variant\/40`），留着等于没写颜色。
+  elevated: "bg-surface border border-outline-variant shadow-sm",
   // M3 规范里描边组件用 outline 角色（不是 outline-variant）。本应用 outline 为 #cbd5e1、
   // outline-variant 为 #e2e8f0，用后者在白色面板上几乎看不到卡片边界。
   outlined: "bg-surface border border-outline",

@@ -15,6 +15,7 @@ import type { ReactNode } from "react";
 import * as Checkbox from "@radix-ui/react-checkbox";
 import * as ToggleGroup from "@radix-ui/react-toggle-group";
 import type { A2uiNodeProps } from "../catalog";
+import { A2UI_FORM_FLAGS, choiceLayoutFormClasses } from "../formFlags";
 import { safeLabel } from "../surfaceModel";
 import { SHAPE, TEXT, toneName, toneText } from "../tokens";
 
@@ -111,6 +112,7 @@ export function A2uiChoiceGroup({ id, props, ctx }: A2uiNodeProps): ReactNode {
       className="a2ui-choice-group flex flex-col gap-2"
       data-a2ui-tone={tone}
       data-a2ui-mode={multi ? "multi" : "single"}
+      data-a2ui-choice-fill={choiceLayoutFormClasses(A2UI_FORM_FLAGS.interactive).fill}
     >
       {label ? (
         <p id={labelId} className={`m-0 ${TEXT.title.s} ${toneText(tone)}`}>{label}</p>

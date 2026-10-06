@@ -800,3 +800,85 @@ describe("L2 选择组（ChoiceGroup → 宿主）", () => {
     expect(option?.getAttribute("title")).toContain("已提交");
   });
 });
+
+describe("R3-3 / R3-4 形制切片（Button 状态 / TextField / 排列标记）", () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  const formComponents: A2uiComponentDef[] = [
+    { id: "root", component: "Column", props: { children: ["card"] } },
+    {
+      id: "card",
+      component: "Card",
+      props: { title: "提交", variant: "outlined", children: ["b1", "b2", "f1", "cg"] },
+    },
+    { id: "b1", component: "Button", props: { label: "确认提交", variant: "primary", action: { name: "go" } } },
+    { id: "b2", component: "Button", props: { label: "查看详情", variant: "outline", action: { name: "detail" } } },
+    { id: "f1", component: "TextField", props: { label: "负责人", required: true } },
+    {
+      id: "cg",
+      component: "ChoiceGroup",
+      props: { options: ["甲", "乙", "丙"], action: { name: "pick" } },
+    },
+  ];
+
+  beforeEach(() => {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+    useSurfaceActionStore.setState({ submit: null, latestRevisions: {}, submittedKeys: new Set() });
+  });
+
+  it("根因标记就位：surface 带 border-style 范围、按钮带 variant、选择组带填充标记", () => {
+    const html = renderToStaticMarkup(<A2uiSurfaceCard snapshot={snapshot(formComponents)} />);
+    // border-style 此前无人提供，描边整条不渲染（见 formFlags.ts 的 borders 注释）
+    expect(html).toContain('data-a2ui-borders="on"');
+    // 状态层要按 variant 命中 recipes.css 的 color-mix 规则
+    expect(html).toContain('data-a2ui-button-form="r3"');
+    expect(html).toContain('data-a2ui-button-variant="outline"');
+    expect(html).toContain('data-a2ui-choice-fill="on"');
+  });
+
+  it("契约里的 required 落到 DOM，而不只是画一个星号", async () => {
+    await act(async () => {
+      useSurfaceActionStore.setState({ submit: () => {} });
+      root.render(<A2uiSurfaceCard snapshot={snapshot(formComponents)} />);
+    });
+    const input = container.querySelector<HTMLInputElement>("input.a2ui-field");
+    expect(input?.required).toBe(true);
+  });
+
+  it("待提交与禁用不再同形：进度环 + 状态文字 + aria-busy，结束后回到 idle", async () => {
+    let release: () => void = () => {};
+    await act(async () => {
+      useSurfaceActionStore.setState({
+        submit: () =>
+          new Promise<void>((resolve) => {
+            release = resolve;
+          }),
+      });
+      root.render(<A2uiSurfaceCard snapshot={snapshot(formComponents)} />);
+    });
+    const button = container.querySelector<HTMLButtonElement>("button.a2ui-button");
+    expect(button?.getAttribute("data-a2ui-button-state")).toBe("idle");
+
+    await act(async () => {
+      button?.click();
+    });
+    expect(button?.getAttribute("data-a2ui-button-state")).toBe("pending");
+    expect(button?.getAttribute("aria-busy")).toBe("true");
+    expect(button?.querySelector(".a2ui-button-spinner")).not.toBeNull();
+    expect(button?.textContent).toContain("提交中…");
+
+    await act(async () => {
+      release();
+    });
+    expect(button?.getAttribute("data-a2ui-button-state")).toBe("idle");
+    expect(button?.getAttribute("aria-busy")).toBeNull();
+  });
+});

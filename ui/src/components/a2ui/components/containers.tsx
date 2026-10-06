@@ -6,6 +6,7 @@
 import type { ReactNode } from "react";
 import * as Tabs from "@radix-ui/react-tabs";
 import type { A2uiNodeProps } from "../catalog";
+import { A2UI_FORM_FLAGS, tabsFormClasses } from "../formFlags";
 import { safeLabel } from "../surfaceModel";
 import {
   ALIGN,
@@ -57,7 +58,7 @@ export function A2uiList({ props, childNodes }: A2uiNodeProps): ReactNode {
   return (
     // preflight 关闭：ul 的浏览器默认圆点与 40px 缩进必须显式重置，段落的默认外边距也要压掉，
     // 否则条目会渲染成「markdown 项目符号」，density 也完全不起作用
-    <ul className="m-0 flex list-none flex-col divide-y divide-outline-variant/50 p-0">
+    <ul className="m-0 flex list-none flex-col divide-y divide-outline-variant p-0">
       {childNodes.map((node, index) => (
         // 子节点是纯展示结构，索引即身份（A2UI 侧用组件 id 定位，这里只做渲染分隔）
         <li key={index} className={`${density} first:pt-0 last:pb-0 [&_p]:my-0`}>
@@ -83,6 +84,7 @@ export function A2uiCard({ props, childNodes }: A2uiNodeProps): ReactNode {
 
 /** L1 本地交互：切换标签只改本地状态，不联网、不进上下文、不消耗模型。 */
 export function A2uiTabs({ props, childNodes }: A2uiNodeProps): ReactNode {
+  const form = tabsFormClasses(A2UI_FORM_FLAGS.interactive);
   const titles = Array.isArray(props.titles)
     ? props.titles.map((item) => safeLabel(item, 40)).slice(0, 8)
     : [];
@@ -91,12 +93,15 @@ export function A2uiTabs({ props, childNodes }: A2uiNodeProps): ReactNode {
   const active = Math.min(initial, titles.length - 1);
   return (
     <Tabs.Root defaultValue={String(active)} className="flex flex-col gap-2">
-      <Tabs.List className="a2ui-tabs-list flex flex-wrap gap-1 border-b border-outline-variant">
+      <Tabs.List
+        className="a2ui-tabs-list flex flex-wrap gap-1 border-b border-outline-variant"
+        data-a2ui-tab-form={form.form}
+      >
         {titles.map((title, index) => (
           <Tabs.Trigger
             key={`${title}-${index}`}
             value={String(index)}
-            className={`a2ui-tab -mb-px min-h-8 border-b-2 border-transparent px-2.5 py-1 text-on-surface-variant transition-colors hover:bg-on-surface/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary data-[state=active]:border-primary data-[state=active]:text-primary ${TEXT.label.l}`}
+            className={form.tab}
           >
             {title}
           </Tabs.Trigger>

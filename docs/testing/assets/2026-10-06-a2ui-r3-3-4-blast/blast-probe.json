@@ -1,0 +1,1382 @@
+{
+  "base": "http://localhost:31426",
+  "tag": "blast",
+  "views": [
+    {
+      "sample": "news",
+      "size": "wide",
+      "appearance": "light",
+      "width": 920,
+      "file": "blast-news-wide-light.png",
+      "metrics": {
+        "mountMs": 59.60000002384186,
+        "surface": {
+          "bg": "rgb(255, 255, 255)",
+          "color": "rgb(35, 25, 25)",
+          "padding": "27.6px",
+          "radius": "8px",
+          "width": 888
+        },
+        "buttons": [],
+        "fields": [],
+        "fieldLabels": [],
+        "cards": [],
+        "cardTitles": [],
+        "tabs": [],
+        "tabListStyle": null,
+        "choiceGroups": [],
+        "submittedMarks": []
+      }
+    },
+    {
+      "sample": "news",
+      "size": "narrow",
+      "appearance": "light",
+      "width": 420,
+      "file": "blast-news-narrow-light.png",
+      "metrics": {
+        "mountMs": 37.09999996423721,
+        "surface": {
+          "bg": "rgb(255, 255, 255)",
+          "color": "rgb(35, 25, 25)",
+          "padding": "18px",
+          "radius": "8px",
+          "width": 388
+        },
+        "buttons": [],
+        "fields": [],
+        "fieldLabels": [],
+        "cards": [],
+        "cardTitles": [],
+        "tabs": [],
+        "tabListStyle": null,
+        "choiceGroups": [],
+        "submittedMarks": []
+      }
+    },
+    {
+      "sample": "news",
+      "size": "wide",
+      "appearance": "dark",
+      "width": 920,
+      "file": "blast-news-wide-dark.png",
+      "metrics": {
+        "mountMs": 40.89999997615814,
+        "surface": {
+          "bg": "rgb(21, 12, 12)",
+          "color": "rgb(241, 222, 222)",
+          "padding": "27.6px",
+          "radius": "8px",
+          "width": 888
+        },
+        "buttons": [],
+        "fields": [],
+        "fieldLabels": [],
+        "cards": [],
+        "cardTitles": [],
+        "tabs": [],
+        "tabListStyle": null,
+        "choiceGroups": [],
+        "submittedMarks": []
+      }
+    },
+    {
+      "sample": "news",
+      "size": "narrow",
+      "appearance": "dark",
+      "width": 420,
+      "file": "blast-news-narrow-dark.png",
+      "metrics": {
+        "mountMs": 40.39999997615814,
+        "surface": {
+          "bg": "rgb(21, 12, 12)",
+          "color": "rgb(241, 222, 222)",
+          "padding": "18px",
+          "radius": "8px",
+          "width": 388
+        },
+        "buttons": [],
+        "fields": [],
+        "fieldLabels": [],
+        "cards": [],
+        "cardTitles": [],
+        "tabs": [],
+        "tabListStyle": null,
+        "choiceGroups": [],
+        "submittedMarks": []
+      }
+    },
+    {
+      "sample": "task",
+      "size": "wide",
+      "appearance": "light",
+      "width": 920,
+      "file": "blast-task-wide-light.png",
+      "metrics": {
+        "mountMs": 40.39999997615814,
+        "surface": {
+          "bg": "rgb(255, 255, 255)",
+          "color": "rgb(25, 28, 32)",
+          "padding": "18px",
+          "radius": "6px",
+          "width": 888
+        },
+        "buttons": [],
+        "fields": [],
+        "fieldLabels": [],
+        "cards": [],
+        "cardTitles": [],
+        "tabs": [
+          {
+            "text": "任务",
+            "tag": "button",
+            "className": "a2ui-tab -mb-px min-h-8 border-b-2 border-transparent px-2.5 py-1 text-on-surface-variant transition-colors hover:bg-on-surface/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary data-[state=active]:border-primary data-[state=active]:text-primary text-sm font-medium tracking-wide",
+            "bg": "rgba(0, 0, 0, 0)",
+            "effectiveBg": "rgb(255, 255, 255)",
+            "color": "rgb(0, 80, 125)",
+            "borderColor": "rgb(0, 80, 125)",
+            "borderWidth": "0px",
+            "borderStyle": "none",
+            "borderTopWidth": "0px",
+            "borderBottomWidth": "2px",
+            "borderBottomStyle": "solid",
+            "borderRadius": "0px",
+            "fontSize": "12.25px",
+            "fontWeight": "500",
+            "fontFamily": "Inter",
+            "padding": "3.5px 8.75px 3.5px 8.75px",
+            "height": 28,
+            "width": 43,
+            "boxShadow": "none",
+            "outline": "rgb(0, 80, 125) / 0px",
+            "opacity": "1",
+            "cursor": "pointer",
+            "rect": {
+              "x": 35,
+              "y": 176,
+              "w": 43,
+              "h": 28,
+              "right": 78,
+              "bottom": 204
+            },
+            "state": "active",
+            "contrast": 8.59
+          },
+          {
+            "text": "验收说明",
+            "tag": "button",
+            "className": "a2ui-tab -mb-px min-h-8 border-b-2 border-transparent px-2.5 py-1 text-on-surface-variant transition-colors hover:bg-on-surface/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary data-[state=active]:border-primary data-[state=active]:text-primary text-sm font-medium tracking-wide",
+            "bg": "rgba(0, 0, 0, 0)",
+            "effectiveBg": "rgb(255, 255, 255)",
+            "color": "rgb(64, 71, 79)",
+            "borderColor": "rgb(64, 71, 79)",
+            "borderWidth": "0px",
+            "borderStyle": "none",
+            "borderTopWidth": "0px",
+            "borderBottomWidth": "2px",
+            "borderBottomStyle": "solid",
+            "borderRadius": "0px",
+            "fontSize": "12.25px",
+            "fontWeight": "500",
+            "fontFamily": "Inter",
+            "padding": "3.5px 8.75px 3.5px 8.75px",
+            "height": 28,
+            "width": 68,
+            "boxShadow": "none",
+            "outline": "rgb(64, 71, 79) / 0px",
+            "opacity": "1",
+            "cursor": "pointer",
+            "rect": {
+              "x": 81,
+              "y": 176,
+              "w": 68,
+              "h": 28,
+              "right": 149,
+              "bottom": 204
+            },
+            "state": "inactive",
+            "contrast": 9.41
+          }
+        ],
+        "tabListStyle": {
+          "text": "任务验收说明",
+          "tag": "div",
+          "className": "a2ui-tabs-list flex flex-wrap gap-1 border-b border-outline-variant",
+          "bg": "rgba(0, 0, 0, 0)",
+          "effectiveBg": "rgb(255, 255, 255)",
+          "color": "rgb(25, 28, 32)",
+          "borderColor": "rgb(192, 199, 209)",
+          "borderWidth": "0px",
+          "borderStyle": "solid",
+          "borderTopWidth": "0px",
+          "borderBottomWidth": "1px",
+          "borderBottomStyle": "solid",
+          "borderRadius": "0px",
+          "fontSize": "14px",
+          "fontWeight": "400",
+          "fontFamily": "Inter",
+          "padding": "0px 0px 0px 0px",
+          "height": 28,
+          "width": 850,
+          "boxShadow": "none",
+          "outline": "rgb(25, 28, 32) / 0px",
+          "opacity": "1",
+          "cursor": "auto",
+          "rect": {
+            "x": 35,
+            "y": 176,
+            "w": 850,
+            "h": 28,
+            "right": 885,
+            "bottom": 204
+          }
+        },
+        "choiceGroups": [
+          {
+            "label": "",
+            "mode": "single",
+            "listDisplay": "flex",
+            "gridTemplateColumns": "repeat(2, minmax(0px, 1fr))",
+            "columnGap": "8px",
+            "rowGap": "6px",
+            "itemCount": 6,
+            "lastRowCount": 2,
+            "rowCount": 3,
+            "rows": [
+              [
+                35,
+                464
+              ],
+              [
+                35,
+                464
+              ],
+              [
+                35,
+                464
+              ]
+            ],
+            "optionStyle": {
+              "bg": "rgb(242, 243, 249)",
+              "color": "rgb(25, 28, 32)",
+              "border": "rgb(192, 199, 209)",
+              "radius": "4px",
+              "fontSize": "14px",
+              "padding": "5.25px 8.75px",
+              "height": 32,
+              "width": 421
+            },
+            "confirmButton": null
+          },
+          {
+            "label": "",
+            "mode": "multi",
+            "listDisplay": "flex",
+            "gridTemplateColumns": "repeat(2, minmax(0px, 1fr))",
+            "columnGap": "8px",
+            "rowGap": "6px",
+            "itemCount": 3,
+            "lastRowCount": 1,
+            "rowCount": 2,
+            "rows": [
+              [
+                35,
+                464
+              ],
+              [
+                35
+              ]
+            ],
+            "optionStyle": {
+              "bg": "rgb(242, 243, 249)",
+              "color": "rgb(25, 28, 32)",
+              "border": "rgb(192, 199, 209)",
+              "radius": "4px",
+              "fontSize": "14px",
+              "padding": "5.25px 8.75px",
+              "height": 32,
+              "width": 421
+            },
+            "confirmButton": {
+              "text": "确认关注点",
+              "tag": "button",
+              "className": "a2ui-choice-confirm inline-flex w-fit items-center gap-1.5 rounded-full bg-primary px-4 py-2 text-on-primary transition-colors disabled:cursor-not-allowed disabled:border disabled:border-outline-variant disabled:bg-surface-container disabled:text-on-surface-variant text-sm font-medium tracking-wide",
+              "bg": "rgb(236, 238, 243)",
+              "effectiveBg": "rgb(236, 238, 243)",
+              "color": "rgb(64, 71, 79)",
+              "borderColor": "rgb(192, 199, 209)",
+              "borderWidth": "0px",
+              "borderStyle": "none",
+              "borderTopWidth": "0px",
+              "borderBottomWidth": "0px",
+              "borderBottomStyle": "none",
+              "borderRadius": "9999px",
+              "fontSize": "12.25px",
+              "fontWeight": "500",
+              "fontFamily": "Inter",
+              "padding": "7px 14px 7px 14px",
+              "height": 32,
+              "width": 91,
+              "boxShadow": "none",
+              "outline": "rgb(64, 71, 79) / 0px",
+              "opacity": "1",
+              "cursor": "not-allowed",
+              "rect": {
+                "x": 35,
+                "y": 840,
+                "w": 91,
+                "h": 32,
+                "right": 126,
+                "bottom": 872
+              }
+            }
+          }
+        ],
+        "submittedMarks": []
+      }
+    },
+    {
+      "sample": "task",
+      "size": "narrow",
+      "appearance": "light",
+      "width": 420,
+      "file": "blast-task-narrow-light.png",
+      "metrics": {
+        "mountMs": 37.19999998807907,
+        "surface": {
+          "bg": "rgb(255, 255, 255)",
+          "color": "rgb(25, 28, 32)",
+          "padding": "18px",
+          "radius": "6px",
+          "width": 388
+        },
+        "buttons": [],
+        "fields": [],
+        "fieldLabels": [],
+        "cards": [],
+        "cardTitles": [],
+        "tabs": [
+          {
+            "text": "任务",
+            "tag": "button",
+            "className": "a2ui-tab -mb-px min-h-8 border-b-2 border-transparent px-2.5 py-1 text-on-surface-variant transition-colors hover:bg-on-surface/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary data-[state=active]:border-primary data-[state=active]:text-primary text-sm font-medium tracking-wide",
+            "bg": "rgba(0, 0, 0, 0)",
+            "effectiveBg": "rgb(255, 255, 255)",
+            "color": "rgb(0, 80, 125)",
+            "borderColor": "rgb(0, 80, 125)",
+            "borderWidth": "0px",
+            "borderStyle": "none",
+            "borderTopWidth": "0px",
+            "borderBottomWidth": "2px",
+            "borderBottomStyle": "solid",
+            "borderRadius": "0px",
+            "fontSize": "12.25px",
+            "fontWeight": "500",
+            "fontFamily": "Inter",
+            "padding": "3.5px 8.75px 3.5px 8.75px",
+            "height": 28,
+            "width": 43,
+            "boxShadow": "none",
+            "outline": "rgb(0, 80, 125) / 0px",
+            "opacity": "1",
+            "cursor": "pointer",
+            "rect": {
+              "x": 35,
+              "y": 199,
+              "w": 43,
+              "h": 28,
+              "right": 78,
+              "bottom": 227
+            },
+            "state": "active",
+            "contrast": 8.59
+          },
+          {
+            "text": "验收说明",
+            "tag": "button",
+            "className": "a2ui-tab -mb-px min-h-8 border-b-2 border-transparent px-2.5 py-1 text-on-surface-variant transition-colors hover:bg-on-surface/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary data-[state=active]:border-primary data-[state=active]:text-primary text-sm font-medium tracking-wide",
+            "bg": "rgba(0, 0, 0, 0)",
+            "effectiveBg": "rgb(255, 255, 255)",
+            "color": "rgb(64, 71, 79)",
+            "borderColor": "rgb(64, 71, 79)",
+            "borderWidth": "0px",
+            "borderStyle": "none",
+            "borderTopWidth": "0px",
+            "borderBottomWidth": "2px",
+            "borderBottomStyle": "solid",
+            "borderRadius": "0px",
+            "fontSize": "12.25px",
+            "fontWeight": "500",
+            "fontFamily": "Inter",
+            "padding": "3.5px 8.75px 3.5px 8.75px",
+            "height": 28,
+            "width": 68,
+            "boxShadow": "none",
+            "outline": "rgb(64, 71, 79) / 0px",
+            "opacity": "1",
+            "cursor": "pointer",
+            "rect": {
+              "x": 81,
+              "y": 199,
+              "w": 68,
+              "h": 28,
+              "right": 149,
+              "bottom": 227
+            },
+            "state": "inactive",
+            "contrast": 9.41
+          }
+        ],
+        "tabListStyle": {
+          "text": "任务验收说明",
+          "tag": "div",
+          "className": "a2ui-tabs-list flex flex-wrap gap-1 border-b border-outline-variant",
+          "bg": "rgba(0, 0, 0, 0)",
+          "effectiveBg": "rgb(255, 255, 255)",
+          "color": "rgb(25, 28, 32)",
+          "borderColor": "rgb(192, 199, 209)",
+          "borderWidth": "0px",
+          "borderStyle": "solid",
+          "borderTopWidth": "0px",
+          "borderBottomWidth": "1px",
+          "borderBottomStyle": "solid",
+          "borderRadius": "0px",
+          "fontSize": "14px",
+          "fontWeight": "400",
+          "fontFamily": "Inter",
+          "padding": "0px 0px 0px 0px",
+          "height": 28,
+          "width": 350,
+          "boxShadow": "none",
+          "outline": "rgb(25, 28, 32) / 0px",
+          "opacity": "1",
+          "cursor": "auto",
+          "rect": {
+            "x": 35,
+            "y": 199,
+            "w": 350,
+            "h": 28,
+            "right": 385,
+            "bottom": 227
+          }
+        },
+        "choiceGroups": [
+          {
+            "label": "",
+            "mode": "single",
+            "listDisplay": "flex",
+            "gridTemplateColumns": "none",
+            "columnGap": "3.5px",
+            "rowGap": "3.5px",
+            "itemCount": 6,
+            "lastRowCount": 1,
+            "rowCount": 6,
+            "rows": [
+              [
+                35
+              ],
+              [
+                35
+              ],
+              [
+                35
+              ],
+              [
+                35
+              ],
+              [
+                35
+              ],
+              [
+                35
+              ]
+            ],
+            "optionStyle": {
+              "bg": "rgb(242, 243, 249)",
+              "color": "rgb(25, 28, 32)",
+              "border": "rgb(192, 199, 209)",
+              "radius": "4px",
+              "fontSize": "14px",
+              "padding": "5.25px 8.75px",
+              "height": 32,
+              "width": 350
+            },
+            "confirmButton": null
+          },
+          {
+            "label": "",
+            "mode": "multi",
+            "listDisplay": "flex",
+            "gridTemplateColumns": "none",
+            "columnGap": "3.5px",
+            "rowGap": "3.5px",
+            "itemCount": 3,
+            "lastRowCount": 1,
+            "rowCount": 3,
+            "rows": [
+              [
+                35
+              ],
+              [
+                35
+              ],
+              [
+                35
+              ]
+            ],
+            "optionStyle": {
+              "bg": "rgb(242, 243, 249)",
+              "color": "rgb(25, 28, 32)",
+              "border": "rgb(192, 199, 209)",
+              "radius": "4px",
+              "fontSize": "14px",
+              "padding": "5.25px 8.75px",
+              "height": 32,
+              "width": 350
+            },
+            "confirmButton": {
+              "text": "确认关注点",
+              "tag": "button",
+              "className": "a2ui-choice-confirm inline-flex w-fit items-center gap-1.5 rounded-full bg-primary px-4 py-2 text-on-primary transition-colors disabled:cursor-not-allowed disabled:border disabled:border-outline-variant disabled:bg-surface-container disabled:text-on-surface-variant text-sm font-medium tracking-wide",
+              "bg": "rgb(236, 238, 243)",
+              "effectiveBg": "rgb(236, 238, 243)",
+              "color": "rgb(64, 71, 79)",
+              "borderColor": "rgb(192, 199, 209)",
+              "borderWidth": "0px",
+              "borderStyle": "none",
+              "borderTopWidth": "0px",
+              "borderBottomWidth": "0px",
+              "borderBottomStyle": "none",
+              "borderRadius": "9999px",
+              "fontSize": "12.25px",
+              "fontWeight": "500",
+              "fontFamily": "Inter",
+              "padding": "7px 14px 7px 14px",
+              "height": 32,
+              "width": 91,
+              "boxShadow": "none",
+              "outline": "rgb(64, 71, 79) / 0px",
+              "opacity": "1",
+              "cursor": "not-allowed",
+              "rect": {
+                "x": 35,
+                "y": 1000,
+                "w": 91,
+                "h": 32,
+                "right": 126,
+                "bottom": 1031
+              }
+            }
+          }
+        ],
+        "submittedMarks": []
+      }
+    },
+    {
+      "sample": "task",
+      "size": "wide",
+      "appearance": "dark",
+      "width": 920,
+      "file": "blast-task-wide-dark.png",
+      "metrics": {
+        "mountMs": 38.5,
+        "surface": {
+          "bg": "rgb(11, 15, 18)",
+          "color": "rgb(224, 226, 232)",
+          "padding": "18px",
+          "radius": "6px",
+          "width": 888
+        },
+        "buttons": [],
+        "fields": [],
+        "fieldLabels": [],
+        "cards": [],
+        "cardTitles": [],
+        "tabs": [
+          {
+            "text": "任务",
+            "tag": "button",
+            "className": "a2ui-tab -mb-px min-h-8 border-b-2 border-transparent px-2.5 py-1 text-on-surface-variant transition-colors hover:bg-on-surface/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary data-[state=active]:border-primary data-[state=active]:text-primary text-sm font-medium tracking-wide",
+            "bg": "rgba(0, 0, 0, 0)",
+            "effectiveBg": "rgb(11, 15, 18)",
+            "color": "rgb(148, 204, 255)",
+            "borderColor": "rgb(148, 204, 255)",
+            "borderWidth": "0px",
+            "borderStyle": "none",
+            "borderTopWidth": "0px",
+            "borderBottomWidth": "2px",
+            "borderBottomStyle": "solid",
+            "borderRadius": "0px",
+            "fontSize": "12.25px",
+            "fontWeight": "500",
+            "fontFamily": "Inter",
+            "padding": "3.5px 8.75px 3.5px 8.75px",
+            "height": 28,
+            "width": 43,
+            "boxShadow": "none",
+            "outline": "rgb(148, 204, 255) / 0px",
+            "opacity": "1",
+            "cursor": "pointer",
+            "rect": {
+              "x": 35,
+              "y": 176,
+              "w": 43,
+              "h": 28,
+              "right": 78,
+              "bottom": 204
+            },
+            "state": "active",
+            "contrast": 11.31
+          },
+          {
+            "text": "验收说明",
+            "tag": "button",
+            "className": "a2ui-tab -mb-px min-h-8 border-b-2 border-transparent px-2.5 py-1 text-on-surface-variant transition-colors hover:bg-on-surface/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary data-[state=active]:border-primary data-[state=active]:text-primary text-sm font-medium tracking-wide",
+            "bg": "rgba(0, 0, 0, 0)",
+            "effectiveBg": "rgb(11, 15, 18)",
+            "color": "rgb(192, 199, 209)",
+            "borderColor": "rgb(192, 199, 209)",
+            "borderWidth": "0px",
+            "borderStyle": "none",
+            "borderTopWidth": "0px",
+            "borderBottomWidth": "2px",
+            "borderBottomStyle": "solid",
+            "borderRadius": "0px",
+            "fontSize": "12.25px",
+            "fontWeight": "500",
+            "fontFamily": "Inter",
+            "padding": "3.5px 8.75px 3.5px 8.75px",
+            "height": 28,
+            "width": 68,
+            "boxShadow": "none",
+            "outline": "rgb(192, 199, 209) / 0px",
+            "opacity": "1",
+            "cursor": "pointer",
+            "rect": {
+              "x": 81,
+              "y": 176,
+              "w": 68,
+              "h": 28,
+              "right": 149,
+              "bottom": 204
+            },
+            "state": "inactive",
+            "contrast": 11.3
+          }
+        ],
+        "tabListStyle": {
+          "text": "任务验收说明",
+          "tag": "div",
+          "className": "a2ui-tabs-list flex flex-wrap gap-1 border-b border-outline-variant",
+          "bg": "rgba(0, 0, 0, 0)",
+          "effectiveBg": "rgb(11, 15, 18)",
+          "color": "rgb(224, 226, 232)",
+          "borderColor": "rgb(64, 71, 79)",
+          "borderWidth": "0px",
+          "borderStyle": "solid",
+          "borderTopWidth": "0px",
+          "borderBottomWidth": "1px",
+          "borderBottomStyle": "solid",
+          "borderRadius": "0px",
+          "fontSize": "14px",
+          "fontWeight": "400",
+          "fontFamily": "Inter",
+          "padding": "0px 0px 0px 0px",
+          "height": 28,
+          "width": 850,
+          "boxShadow": "none",
+          "outline": "rgb(224, 226, 232) / 0px",
+          "opacity": "1",
+          "cursor": "auto",
+          "rect": {
+            "x": 35,
+            "y": 176,
+            "w": 850,
+            "h": 28,
+            "right": 885,
+            "bottom": 204
+          }
+        },
+        "choiceGroups": [
+          {
+            "label": "",
+            "mode": "single",
+            "listDisplay": "flex",
+            "gridTemplateColumns": "repeat(2, minmax(0px, 1fr))",
+            "columnGap": "8px",
+            "rowGap": "6px",
+            "itemCount": 6,
+            "lastRowCount": 2,
+            "rowCount": 3,
+            "rows": [
+              [
+                35,
+                464
+              ],
+              [
+                35,
+                464
+              ],
+              [
+                35,
+                464
+              ]
+            ],
+            "optionStyle": {
+              "bg": "rgb(25, 28, 32)",
+              "color": "rgb(224, 226, 232)",
+              "border": "rgb(64, 71, 79)",
+              "radius": "4px",
+              "fontSize": "14px",
+              "padding": "5.25px 8.75px",
+              "height": 32,
+              "width": 421
+            },
+            "confirmButton": null
+          },
+          {
+            "label": "",
+            "mode": "multi",
+            "listDisplay": "flex",
+            "gridTemplateColumns": "repeat(2, minmax(0px, 1fr))",
+            "columnGap": "8px",
+            "rowGap": "6px",
+            "itemCount": 3,
+            "lastRowCount": 1,
+            "rowCount": 2,
+            "rows": [
+              [
+                35,
+                464
+              ],
+              [
+                35
+              ]
+            ],
+            "optionStyle": {
+              "bg": "rgb(25, 28, 32)",
+              "color": "rgb(224, 226, 232)",
+              "border": "rgb(64, 71, 79)",
+              "radius": "4px",
+              "fontSize": "14px",
+              "padding": "5.25px 8.75px",
+              "height": 32,
+              "width": 421
+            },
+            "confirmButton": {
+              "text": "确认关注点",
+              "tag": "button",
+              "className": "a2ui-choice-confirm inline-flex w-fit items-center gap-1.5 rounded-full bg-primary px-4 py-2 text-on-primary transition-colors disabled:cursor-not-allowed disabled:border disabled:border-outline-variant disabled:bg-surface-container disabled:text-on-surface-variant text-sm font-medium tracking-wide",
+              "bg": "rgb(29, 32, 36)",
+              "effectiveBg": "rgb(29, 32, 36)",
+              "color": "rgb(192, 199, 209)",
+              "borderColor": "rgb(64, 71, 79)",
+              "borderWidth": "0px",
+              "borderStyle": "none",
+              "borderTopWidth": "0px",
+              "borderBottomWidth": "0px",
+              "borderBottomStyle": "none",
+              "borderRadius": "9999px",
+              "fontSize": "12.25px",
+              "fontWeight": "500",
+              "fontFamily": "Inter",
+              "padding": "7px 14px 7px 14px",
+              "height": 32,
+              "width": 91,
+              "boxShadow": "none",
+              "outline": "rgb(192, 199, 209) / 0px",
+              "opacity": "1",
+              "cursor": "not-allowed",
+              "rect": {
+                "x": 35,
+                "y": 840,
+                "w": 91,
+                "h": 32,
+                "right": 126,
+                "bottom": 872
+              }
+            }
+          }
+        ],
+        "submittedMarks": []
+      }
+    },
+    {
+      "sample": "task",
+      "size": "narrow",
+      "appearance": "dark",
+      "width": 420,
+      "file": "blast-task-narrow-dark.png",
+      "metrics": {
+        "mountMs": 38.40000003576279,
+        "surface": {
+          "bg": "rgb(11, 15, 18)",
+          "color": "rgb(224, 226, 232)",
+          "padding": "18px",
+          "radius": "6px",
+          "width": 388
+        },
+        "buttons": [],
+        "fields": [],
+        "fieldLabels": [],
+        "cards": [],
+        "cardTitles": [],
+        "tabs": [
+          {
+            "text": "任务",
+            "tag": "button",
+            "className": "a2ui-tab -mb-px min-h-8 border-b-2 border-transparent px-2.5 py-1 text-on-surface-variant transition-colors hover:bg-on-surface/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary data-[state=active]:border-primary data-[state=active]:text-primary text-sm font-medium tracking-wide",
+            "bg": "rgba(0, 0, 0, 0)",
+            "effectiveBg": "rgb(11, 15, 18)",
+            "color": "rgb(148, 204, 255)",
+            "borderColor": "rgb(148, 204, 255)",
+            "borderWidth": "0px",
+            "borderStyle": "none",
+            "borderTopWidth": "0px",
+            "borderBottomWidth": "2px",
+            "borderBottomStyle": "solid",
+            "borderRadius": "0px",
+            "fontSize": "12.25px",
+            "fontWeight": "500",
+            "fontFamily": "Inter",
+            "padding": "3.5px 8.75px 3.5px 8.75px",
+            "height": 28,
+            "width": 43,
+            "boxShadow": "none",
+            "outline": "rgb(148, 204, 255) / 0px",
+            "opacity": "1",
+            "cursor": "pointer",
+            "rect": {
+              "x": 35,
+              "y": 199,
+              "w": 43,
+              "h": 28,
+              "right": 78,
+              "bottom": 227
+            },
+            "state": "active",
+            "contrast": 11.31
+          },
+          {
+            "text": "验收说明",
+            "tag": "button",
+            "className": "a2ui-tab -mb-px min-h-8 border-b-2 border-transparent px-2.5 py-1 text-on-surface-variant transition-colors hover:bg-on-surface/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary data-[state=active]:border-primary data-[state=active]:text-primary text-sm font-medium tracking-wide",
+            "bg": "rgba(0, 0, 0, 0)",
+            "effectiveBg": "rgb(11, 15, 18)",
+            "color": "rgb(192, 199, 209)",
+            "borderColor": "rgb(192, 199, 209)",
+            "borderWidth": "0px",
+            "borderStyle": "none",
+            "borderTopWidth": "0px",
+            "borderBottomWidth": "2px",
+            "borderBottomStyle": "solid",
+            "borderRadius": "0px",
+            "fontSize": "12.25px",
+            "fontWeight": "500",
+            "fontFamily": "Inter",
+            "padding": "3.5px 8.75px 3.5px 8.75px",
+            "height": 28,
+            "width": 68,
+            "boxShadow": "none",
+            "outline": "rgb(192, 199, 209) / 0px",
+            "opacity": "1",
+            "cursor": "pointer",
+            "rect": {
+              "x": 81,
+              "y": 199,
+              "w": 68,
+              "h": 28,
+              "right": 149,
+              "bottom": 227
+            },
+            "state": "inactive",
+            "contrast": 11.3
+          }
+        ],
+        "tabListStyle": {
+          "text": "任务验收说明",
+          "tag": "div",
+          "className": "a2ui-tabs-list flex flex-wrap gap-1 border-b border-outline-variant",
+          "bg": "rgba(0, 0, 0, 0)",
+          "effectiveBg": "rgb(11, 15, 18)",
+          "color": "rgb(224, 226, 232)",
+          "borderColor": "rgb(64, 71, 79)",
+          "borderWidth": "0px",
+          "borderStyle": "solid",
+          "borderTopWidth": "0px",
+          "borderBottomWidth": "1px",
+          "borderBottomStyle": "solid",
+          "borderRadius": "0px",
+          "fontSize": "14px",
+          "fontWeight": "400",
+          "fontFamily": "Inter",
+          "padding": "0px 0px 0px 0px",
+          "height": 28,
+          "width": 350,
+          "boxShadow": "none",
+          "outline": "rgb(224, 226, 232) / 0px",
+          "opacity": "1",
+          "cursor": "auto",
+          "rect": {
+            "x": 35,
+            "y": 199,
+            "w": 350,
+            "h": 28,
+            "right": 385,
+            "bottom": 227
+          }
+        },
+        "choiceGroups": [
+          {
+            "label": "",
+            "mode": "single",
+            "listDisplay": "flex",
+            "gridTemplateColumns": "none",
+            "columnGap": "3.5px",
+            "rowGap": "3.5px",
+            "itemCount": 6,
+            "lastRowCount": 1,
+            "rowCount": 6,
+            "rows": [
+              [
+                35
+              ],
+              [
+                35
+              ],
+              [
+                35
+              ],
+              [
+                35
+              ],
+              [
+                35
+              ],
+              [
+                35
+              ]
+            ],
+            "optionStyle": {
+              "bg": "rgb(25, 28, 32)",
+              "color": "rgb(224, 226, 232)",
+              "border": "rgb(64, 71, 79)",
+              "radius": "4px",
+              "fontSize": "14px",
+              "padding": "5.25px 8.75px",
+              "height": 32,
+              "width": 350
+            },
+            "confirmButton": null
+          },
+          {
+            "label": "",
+            "mode": "multi",
+            "listDisplay": "flex",
+            "gridTemplateColumns": "none",
+            "columnGap": "3.5px",
+            "rowGap": "3.5px",
+            "itemCount": 3,
+            "lastRowCount": 1,
+            "rowCount": 3,
+            "rows": [
+              [
+                35
+              ],
+              [
+                35
+              ],
+              [
+                35
+              ]
+            ],
+            "optionStyle": {
+              "bg": "rgb(25, 28, 32)",
+              "color": "rgb(224, 226, 232)",
+              "border": "rgb(64, 71, 79)",
+              "radius": "4px",
+              "fontSize": "14px",
+              "padding": "5.25px 8.75px",
+              "height": 32,
+              "width": 350
+            },
+            "confirmButton": {
+              "text": "确认关注点",
+              "tag": "button",
+              "className": "a2ui-choice-confirm inline-flex w-fit items-center gap-1.5 rounded-full bg-primary px-4 py-2 text-on-primary transition-colors disabled:cursor-not-allowed disabled:border disabled:border-outline-variant disabled:bg-surface-container disabled:text-on-surface-variant text-sm font-medium tracking-wide",
+              "bg": "rgb(29, 32, 36)",
+              "effectiveBg": "rgb(29, 32, 36)",
+              "color": "rgb(192, 199, 209)",
+              "borderColor": "rgb(64, 71, 79)",
+              "borderWidth": "0px",
+              "borderStyle": "none",
+              "borderTopWidth": "0px",
+              "borderBottomWidth": "0px",
+              "borderBottomStyle": "none",
+              "borderRadius": "9999px",
+              "fontSize": "12.25px",
+              "fontWeight": "500",
+              "fontFamily": "Inter",
+              "padding": "7px 14px 7px 14px",
+              "height": 32,
+              "width": 91,
+              "boxShadow": "none",
+              "outline": "rgb(192, 199, 209) / 0px",
+              "opacity": "1",
+              "cursor": "not-allowed",
+              "rect": {
+                "x": 35,
+                "y": 1000,
+                "w": 91,
+                "h": 32,
+                "right": 126,
+                "bottom": 1031
+              }
+            }
+          }
+        ],
+        "submittedMarks": []
+      }
+    },
+    {
+      "sample": "entity",
+      "size": "wide",
+      "appearance": "light",
+      "width": 920,
+      "file": "blast-entity-wide-light.png",
+      "metrics": {
+        "mountMs": 33.19999998807907,
+        "surface": {
+          "bg": "rgb(255, 255, 255)",
+          "color": "rgb(28, 27, 31)",
+          "padding": "27.6px",
+          "radius": "8px",
+          "width": 888
+        },
+        "buttons": [],
+        "fields": [],
+        "fieldLabels": [],
+        "cards": [],
+        "cardTitles": [],
+        "tabs": [],
+        "tabListStyle": null,
+        "choiceGroups": [],
+        "submittedMarks": []
+      }
+    },
+    {
+      "sample": "entity",
+      "size": "narrow",
+      "appearance": "light",
+      "width": 420,
+      "file": "blast-entity-narrow-light.png",
+      "metrics": {
+        "mountMs": 31.099999964237213,
+        "surface": {
+          "bg": "rgb(255, 255, 255)",
+          "color": "rgb(28, 27, 31)",
+          "padding": "18px",
+          "radius": "8px",
+          "width": 388
+        },
+        "buttons": [],
+        "fields": [],
+        "fieldLabels": [],
+        "cards": [],
+        "cardTitles": [],
+        "tabs": [],
+        "tabListStyle": null,
+        "choiceGroups": [],
+        "submittedMarks": []
+      }
+    },
+    {
+      "sample": "entity",
+      "size": "wide",
+      "appearance": "dark",
+      "width": 920,
+      "file": "blast-entity-wide-dark.png",
+      "metrics": {
+        "mountMs": 30.19999998807907,
+        "surface": {
+          "bg": "rgb(15, 14, 18)",
+          "color": "rgb(230, 225, 231)",
+          "padding": "27.6px",
+          "radius": "8px",
+          "width": 888
+        },
+        "buttons": [],
+        "fields": [],
+        "fieldLabels": [],
+        "cards": [],
+        "cardTitles": [],
+        "tabs": [],
+        "tabListStyle": null,
+        "choiceGroups": [],
+        "submittedMarks": []
+      }
+    },
+    {
+      "sample": "entity",
+      "size": "narrow",
+      "appearance": "dark",
+      "width": 420,
+      "file": "blast-entity-narrow-dark.png",
+      "metrics": {
+        "mountMs": 27.69999998807907,
+        "surface": {
+          "bg": "rgb(15, 14, 18)",
+          "color": "rgb(230, 225, 231)",
+          "padding": "18px",
+          "radius": "8px",
+          "width": 388
+        },
+        "buttons": [],
+        "fields": [],
+        "fieldLabels": [],
+        "cards": [],
+        "cardTitles": [],
+        "tabs": [],
+        "tabListStyle": null,
+        "choiceGroups": [],
+        "submittedMarks": []
+      }
+    },
+    {
+      "sample": "comparison",
+      "size": "wide",
+      "appearance": "light",
+      "width": 920,
+      "file": "blast-comparison-wide-light.png",
+      "metrics": {
+        "mountMs": 29.299999952316284,
+        "surface": {
+          "bg": "rgb(255, 255, 255)",
+          "color": "rgb(26, 28, 30)",
+          "padding": "27.6px",
+          "radius": "8px",
+          "width": 888
+        },
+        "buttons": [],
+        "fields": [],
+        "fieldLabels": [],
+        "cards": [],
+        "cardTitles": [],
+        "tabs": [],
+        "tabListStyle": null,
+        "choiceGroups": [
+          {
+            "label": "在这三个方案里选一个",
+            "mode": "single",
+            "listDisplay": "flex",
+            "gridTemplateColumns": "repeat(2, minmax(0px, 1fr))",
+            "columnGap": "8px",
+            "rowGap": "6px",
+            "itemCount": 3,
+            "lastRowCount": 1,
+            "rowCount": 2,
+            "rows": [
+              [
+                44,
+                464
+              ],
+              [
+                44
+              ]
+            ],
+            "optionStyle": {
+              "bg": "rgb(244, 243, 247)",
+              "color": "rgb(26, 28, 30)",
+              "border": "rgb(196, 198, 207)",
+              "radius": "8px",
+              "fontSize": "15px",
+              "padding": "5.25px 8.75px",
+              "height": 32,
+              "width": 412
+            },
+            "confirmButton": null
+          }
+        ],
+        "submittedMarks": []
+      }
+    },
+    {
+      "sample": "comparison",
+      "size": "narrow",
+      "appearance": "light",
+      "width": 420,
+      "file": "blast-comparison-narrow-light.png",
+      "metrics": {
+        "mountMs": 29.600000023841858,
+        "surface": {
+          "bg": "rgb(255, 255, 255)",
+          "color": "rgb(26, 28, 30)",
+          "padding": "18px",
+          "radius": "8px",
+          "width": 388
+        },
+        "buttons": [],
+        "fields": [],
+        "fieldLabels": [],
+        "cards": [],
+        "cardTitles": [],
+        "tabs": [],
+        "tabListStyle": null,
+        "choiceGroups": [
+          {
+            "label": "在这三个方案里选一个",
+            "mode": "single",
+            "listDisplay": "flex",
+            "gridTemplateColumns": "none",
+            "columnGap": "3.5px",
+            "rowGap": "3.5px",
+            "itemCount": 3,
+            "lastRowCount": 1,
+            "rowCount": 3,
+            "rows": [
+              [
+                34
+              ],
+              [
+                34
+              ],
+              [
+                34
+              ]
+            ],
+            "optionStyle": {
+              "bg": "rgb(244, 243, 247)",
+              "color": "rgb(26, 28, 30)",
+              "border": "rgb(196, 198, 207)",
+              "radius": "8px",
+              "fontSize": "15px",
+              "padding": "5.25px 8.75px",
+              "height": 32,
+              "width": 352
+            },
+            "confirmButton": null
+          }
+        ],
+        "submittedMarks": []
+      }
+    },
+    {
+      "sample": "comparison",
+      "size": "wide",
+      "appearance": "dark",
+      "width": 920,
+      "file": "blast-comparison-wide-dark.png",
+      "metrics": {
+        "mountMs": 31,
+        "surface": {
+          "bg": "rgb(13, 14, 17)",
+          "color": "rgb(227, 226, 229)",
+          "padding": "27.6px",
+          "radius": "8px",
+          "width": 888
+        },
+        "buttons": [],
+        "fields": [],
+        "fieldLabels": [],
+        "cards": [],
+        "cardTitles": [],
+        "tabs": [],
+        "tabListStyle": null,
+        "choiceGroups": [
+          {
+            "label": "在这三个方案里选一个",
+            "mode": "single",
+            "listDisplay": "flex",
+            "gridTemplateColumns": "repeat(2, minmax(0px, 1fr))",
+            "columnGap": "8px",
+            "rowGap": "6px",
+            "itemCount": 3,
+            "lastRowCount": 1,
+            "rowCount": 2,
+            "rows": [
+              [
+                44,
+                464
+              ],
+              [
+                44
+              ]
+            ],
+            "optionStyle": {
+              "bg": "rgb(26, 28, 30)",
+              "color": "rgb(227, 226, 229)",
+              "border": "rgb(67, 71, 78)",
+              "radius": "8px",
+              "fontSize": "15px",
+              "padding": "5.25px 8.75px",
+              "height": 32,
+              "width": 412
+            },
+            "confirmButton": null
+          }
+        ],
+        "submittedMarks": []
+      }
+    },
+    {
+      "sample": "comparison",
+      "size": "narrow",
+      "appearance": "dark",
+      "width": 420,
+      "file": "blast-comparison-narrow-dark.png",
+      "metrics": {
+        "mountMs": 30,
+        "surface": {
+          "bg": "rgb(13, 14, 17)",
+          "color": "rgb(227, 226, 229)",
+          "padding": "18px",
+          "radius": "8px",
+          "width": 388
+        },
+        "buttons": [],
+        "fields": [],
+        "fieldLabels": [],
+        "cards": [],
+        "cardTitles": [],
+        "tabs": [],
+        "tabListStyle": null,
+        "choiceGroups": [
+          {
+            "label": "在这三个方案里选一个",
+            "mode": "single",
+            "listDisplay": "flex",
+            "gridTemplateColumns": "none",
+            "columnGap": "3.5px",
+            "rowGap": "3.5px",
+            "itemCount": 3,
+            "lastRowCount": 1,
+            "rowCount": 3,
+            "rows": [
+              [
+                34
+              ],
+              [
+                34
+              ],
+              [
+                34
+              ]
+            ],
+            "optionStyle": {
+              "bg": "rgb(26, 28, 30)",
+              "color": "rgb(227, 226, 229)",
+              "border": "rgb(67, 71, 78)",
+              "radius": "8px",
+              "fontSize": "15px",
+              "padding": "5.25px 8.75px",
+              "height": 32,
+              "width": 352
+            },
+            "confirmButton": null
+          }
+        ],
+        "submittedMarks": []
+      }
+    }
+  ]
+}

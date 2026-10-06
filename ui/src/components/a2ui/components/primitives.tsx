@@ -7,9 +7,10 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { MarkdownContent } from "../../agent/MarkdownContent";
+import { A2UI_FORM_FLAGS, buttonFormClasses, textFieldFormClasses } from "../formFlags";
 import { resolveA2uiIcon } from "../icons";
 import { resolveBinding, safeLabel } from "../surfaceModel";
-import { SHAPE, STATE_LAYER, TEXT, textRoleClass } from "../tokens";
+import { SHAPE, TEXT, textRoleClass } from "../tokens";
 import type { A2uiNodeProps } from "../catalog";
 
 /** A2UI 图标实现已抽到 `../icons` 的适配注册表（R2 / REQ-68）。
@@ -114,7 +115,7 @@ export function A2uiImage({ props }: A2uiNodeProps): ReactNode {
         <img
           src={src}
           alt={alt}
-          className={`${ratioClass} w-full ${SHAPE.m} border border-outline-variant/60 object-cover`}
+          className={`${ratioClass} w-full ${SHAPE.m} border border-outline-variant object-cover`}
           loading="lazy"
         />
       </div>
@@ -124,7 +125,7 @@ export function A2uiImage({ props }: A2uiNodeProps): ReactNode {
     <img
       src={src}
       alt={alt}
-      className={`a2ui-image max-h-72 w-full ${sizeClass} ${SHAPE.m} border border-outline-variant/60 object-contain`}
+      className={`a2ui-image max-h-72 w-full ${sizeClass} ${SHAPE.m} border border-outline-variant object-contain`}
       loading="lazy"
     />
   );
@@ -134,17 +135,11 @@ export function A2uiDivider(): ReactNode {
   return <div role="separator" className="h-px w-full bg-outline-variant" />;
 }
 
-const BUTTON_VARIANTS: Record<string, string> = {
-  primary: "bg-primary text-on-primary border border-transparent hover:bg-primary/90",
-  tonal:
-    "bg-primary-container text-on-primary-container border border-transparent hover:bg-primary-container/80",
-  outline: `bg-transparent text-primary border border-outline ${STATE_LAYER}`,
-  borderless: `bg-transparent text-primary border border-transparent ${STATE_LAYER}`,
-};
-
 export function A2uiButton({ id, props, ctx }: A2uiNodeProps): ReactNode {
+  const form = buttonFormClasses(A2UI_FORM_FLAGS.button);
   const label = asText(props.label) || "按钮";
-  const variant = BUTTON_VARIANTS[asText(props.variant)] ?? BUTTON_VARIANTS.primary!;
+  const variantName = asText(props.variant) || "primary";
+  const variant = form.variant[variantName] ?? form.variant.primary!;
   const icon = asText(props.icon);
   const Glyph = icon ? resolveA2uiIcon(icon) : undefined;
   const action = props.action && typeof props.action === "object" ? props.action : null;
@@ -173,6 +168,12 @@ export function A2uiButton({ id, props, ctx }: A2uiNodeProps): ReactNode {
       type="button"
       disabled={disabled}
       title={title}
+      // 待提交是一个**独立状态**，不是 disabled 的同义词：进度指示 + 文字 + aria-busy
+      // 三者同时给出，用户与读屏都能区分「正在提交」与「不可用」。
+      aria-busy={form.pendingCue && pending ? true : undefined}
+      data-a2ui-button-form={form.form}
+      data-a2ui-button-variant={form.form ? variantName : undefined}
+      data-a2ui-button-state={form.form ? (pending ? "pending" : alreadySubmitted ? "submitted" : "idle") : undefined}
       onClick={() => {
         if (disabled || !ctx.submit || !actionName) return;
         setPending(true);
@@ -189,18 +190,28 @@ export function A2uiButton({ id, props, ctx }: A2uiNodeProps): ReactNode {
       }}
       className={`a2ui-button inline-flex items-center gap-1.5 ${SHAPE.full} px-4 py-2 transition-colors disabled:cursor-not-allowed disabled:bg-surface-container disabled:text-on-surface-variant disabled:border-outline-variant ${TEXT.label.l} ${variant}`}
     >
-      {Glyph ? <Glyph className="h-3.5 w-3.5" aria-hidden /> : null}
+      {form.pendingCue && pending ? (
+        <span className="a2ui-button-spinner" aria-hidden />
+      ) : Glyph ? (
+        <Glyph className="h-3.5 w-3.5" aria-hidden />
+      ) : null}
       {label}
-      {alreadySubmitted ? <span className="text-xs opacity-80">✓ 已提交</span> : null}
+      {form.pendingCue && pending ? (
+        <span className="text-xs opacity-80">提交中…</span>
+      ) : alreadySubmitted ? (
+        <span className="text-xs opacity-80">✓ 已提交</span>
+      ) : null}
     </button>
   );
 }
 
 export function A2uiTextField({ id, props, ctx }: A2uiNodeProps): ReactNode {
+  const form = textFieldFormClasses(A2UI_FORM_FLAGS.textField);
   const label = asText(props.label);
   const placeholder = asText(props.placeholder);
   const inputType = asText(props.inputType) || "text";
   const type = inputType === "number" || inputType === "date" ? inputType : "text";
+  const required = Boolean(props.required);
   const [value, setValue] = useState(() => resolveBinding(props.value, ctx.dataModel));
   const inputId = `a2ui-field-${id}`;
   return (
@@ -208,7 +219,7 @@ export function A2uiTextField({ id, props, ctx }: A2uiNodeProps): ReactNode {
       {label ? (
         <span className={`${TEXT.label.m} text-on-surface-variant`}>
           {label}
-          {props.required ? <span className="text-error"> *</span> : null}
+          {required ? <span className="text-error"> *</span> : null}
         </span>
       ) : null}
       <input
@@ -216,8 +227,11 @@ export function A2uiTextField({ id, props, ctx }: A2uiNodeProps): ReactNode {
         type={type}
         value={value}
         placeholder={placeholder}
+        // 契约里声明了 required，就必须落到 DOM：只画一个星号对读屏与自动填充都是缺失信息。
+        required={form.requiredAttr && required ? true : undefined}
+        data-a2ui-field-form={form.form}
         onChange={(event) => setValue(event.target.value)}
-        className={`a2ui-field w-full ${SHAPE.m} border border-outline bg-surface-container-lowest px-3 py-2 text-sm text-on-surface outline-none transition-colors placeholder:text-on-surface-variant focus:border-primary focus:ring-1 focus:ring-primary/30`}
+        className={`a2ui-field w-full ${SHAPE.m} border border-outline bg-surface-container-lowest px-3 py-2 text-sm text-on-surface outline-none transition-colors placeholder:text-on-surface-variant ${form.focus}`}
       />
     </label>
   );
