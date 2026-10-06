@@ -6,105 +6,14 @@
 
 import { useState } from "react";
 import type { ReactNode } from "react";
-import {
-  ArrowLeft,
-  ArrowRight,
-  Book,
-  Calendar,
-  Check,
-  ChevronDown,
-  ChevronRight,
-  Clock,
-  Code,
-  Copy,
-  Download,
-  Edit,
-  ExternalLink,
-  Eye,
-  File,
-  Folder,
-  Heart,
-  Info,
-  Link,
-  List,
-  Lock,
-  Mail,
-  MapPin,
-  Minus,
-  Moon,
-  Pause,
-  Phone,
-  Play,
-  Plus,
-  RefreshCw,
-  Search,
-  Send,
-  Settings,
-  Share,
-  Shield,
-  Star,
-  Sun,
-  Tag,
-  Terminal,
-  Trash,
-  Upload,
-  User,
-  X,
-  Zap,
-} from "lucide-react";
 import { MarkdownContent } from "../../agent/MarkdownContent";
+import { resolveA2uiIcon } from "../icons";
 import { resolveBinding, safeLabel } from "../surfaceModel";
 import { SHAPE, STATE_LAYER, TEXT, textRoleClass } from "../tokens";
 import type { A2uiNodeProps } from "../catalog";
 
-/** 与 sidecar `tlb_agent/a2ui/catalog.py` 的 ICON_NAMES 一一对应（改动必须同时改两处）。
- *  sidecar 侧的测试会核对每个名字在已安装的 lucide-react 中真实存在。 */
-const A2UI_ICONS: Record<string, React.ElementType> = {
-  check: Check,
-  x: X,
-  plus: Plus,
-  minus: Minus,
-  search: Search,
-  settings: Settings,
-  user: User,
-  star: Star,
-  heart: Heart,
-  info: Info,
-  calendar: Calendar,
-  clock: Clock,
-  file: File,
-  folder: Folder,
-  terminal: Terminal,
-  mail: Mail,
-  phone: Phone,
-  "map-pin": MapPin,
-  play: Play,
-  pause: Pause,
-  "refresh-cw": RefreshCw,
-  download: Download,
-  upload: Upload,
-  edit: Edit,
-  trash: Trash,
-  copy: Copy,
-  list: List,
-  "external-link": ExternalLink,
-  "arrow-right": ArrowRight,
-  "arrow-left": ArrowLeft,
-  "chevron-down": ChevronDown,
-  "chevron-right": ChevronRight,
-  sun: Sun,
-  moon: Moon,
-  book: Book,
-  code: Code,
-  lock: Lock,
-  link: Link,
-  send: Send,
-  share: Share,
-  shield: Shield,
-  tag: Tag,
-  zap: Zap,
-  eye: Eye,
-};
+/** A2UI 图标实现已抽到 `../icons` 的适配注册表（R2 / REQ-68）。
+ *  组件只经 `resolveA2uiIcon` 取图标；模型侧仍只见 sidecar `catalog.py` 的 44 个语义名白名单。 */
 
 const ICON_SIZES: Record<string, string> = {
   s: "h-3.5 w-3.5",
@@ -145,7 +54,7 @@ export function A2uiGlyph({
   size?: string;
   className?: string;
 }): ReactNode {
-  const Glyph = A2UI_ICONS[asText(name)];
+  const Glyph = resolveA2uiIcon(name);
   if (!Glyph) return null;
   const sizeClass = ICON_SIZES[asText(size)] ?? ICON_SIZES.m;
   return <Glyph className={`${sizeClass} shrink-0 ${className}`} aria-hidden />;
@@ -153,7 +62,7 @@ export function A2uiGlyph({
 
 export function A2uiIcon({ props }: A2uiNodeProps): ReactNode {
   const name = asText(props.name);
-  if (!A2UI_ICONS[name]) {
+  if (!resolveA2uiIcon(name)) {
     return (
       <span
         className={`inline-flex h-4 w-4 items-center justify-center ${SHAPE.full} border border-outline-variant text-[9px] text-on-surface-variant`}
@@ -237,7 +146,7 @@ export function A2uiButton({ id, props, ctx }: A2uiNodeProps): ReactNode {
   const label = asText(props.label) || "按钮";
   const variant = BUTTON_VARIANTS[asText(props.variant)] ?? BUTTON_VARIANTS.primary!;
   const icon = asText(props.icon);
-  const Glyph = icon ? A2UI_ICONS[icon] : undefined;
+  const Glyph = icon ? resolveA2uiIcon(icon) : undefined;
   const action = props.action && typeof props.action === "object" ? props.action : null;
   const actionName = action ? asText((action as Record<string, unknown>).name) : "";
   const rawContext = action ? (action as Record<string, unknown>).context : undefined;

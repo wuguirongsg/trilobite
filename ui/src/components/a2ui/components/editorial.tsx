@@ -2,11 +2,14 @@
 
 import { useState } from "react";
 import type { ReactNode } from "react";
-import { ExternalLink } from "lucide-react";
+import { resolveA2uiIcon } from "../icons";
 import type { A2uiNodeProps } from "../catalog";
 import { safeWebUrl } from "../safeUrl";
 import { safeLabel } from "../surfaceModel";
 import { SHAPE, TEXT } from "../tokens";
+
+/** 外链小图标同样走 A2UI 适配注册表，组件内不直连任何图标库（R2 / REQ-68）。 */
+const ExternalLinkGlyph = resolveA2uiIcon("external-link");
 
 function displayNewsTime(value: string): { label: string; dateTime?: string } {
   if (!value) return { label: "时间未标注" };
@@ -75,7 +78,7 @@ export function A2uiNewsItem({ props }: A2uiNodeProps): ReactNode {
             className="a2ui-news-link inline-flex items-center gap-1 text-primary underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
             aria-label={`阅读原文：${headline}（${source}）`}
           >
-            阅读原文 <ExternalLink className="h-3 w-3" aria-hidden />
+            阅读原文 {ExternalLinkGlyph ? <ExternalLinkGlyph className="h-3 w-3" aria-hidden /> : null}
           </a>
         </div>
       </div>

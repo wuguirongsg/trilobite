@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -436,6 +437,25 @@ def test_icon_whitelist_matches_installed_lucide():
     installed = {path.stem for path in icons_dir.iterdir() if path.suffix in {".js", ".mjs"}}
     missing = sorted(name for name in ICON_NAMES if name not in installed)
     assert missing == [], f"白名单中这些图标在 lucide-react 里不存在：{missing}"
+
+def test_frontend_icon_registry_matches_whitelist():
+    """前端图标适配注册表（ui/src/components/a2ui/icons.ts）的键必须与 ICON_NAMES 一致。
+
+    R2（REQ-68）把 A2UI 图标改成经前端注册表分发（Radix 为主、lucide 局部回退）。
+    两侧漂移会表现为「契约允许的图标名，界面渲染成空占位」——静默降级，故在此互校。
+    """
+    repo_root = Path(__file__).resolve().parents[2]
+    path = repo_root / "ui" / "src" / "components" / "a2ui" / "icons.ts"
+    if not path.exists():
+        pytest.skip("前端 icons.ts 不存在，跳过图标注册表互校")
+
+    source = path.read_text(encoding="utf-8")
+    block = re.search(r"A2UI_ICONS[^=]*=\s*\{(.*?)\n\};", source, re.S)
+    assert block, "未在 icons.ts 找到 A2UI_ICONS 表"
+    keys = set(re.findall(r'^\s*"?([a-z][a-z-]*)"?:\s*\{', block.group(1), re.M))
+    assert keys == set(ICON_NAMES), (
+        f"前端注册表与白名单不一致：仅前端 {sorted(keys - ICON_NAMES)}，仅白名单 {sorted(ICON_NAMES - keys)}"
+    )
 
 
 def test_wired_into_agent_tool_surface():
