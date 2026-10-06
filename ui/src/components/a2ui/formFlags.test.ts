@@ -9,6 +9,7 @@ import {
   statFormClasses,
   tabsFormClasses,
   textFieldFormClasses,
+  typographyFormClasses,
 } from "./formFlags";
 
 describe("R3 形制切片开关", () => {
@@ -127,6 +128,12 @@ describe("R3 形制切片开关", () => {
   it("R3-4 ChoiceGroup：开启时给选项组输出填充标记，关闭时保留旧网格", () => {
     expect(choiceLayoutFormClasses(true)).toEqual({ fill: "on" });
     expect(choiceLayoutFormClasses(false)).toEqual({ fill: undefined });
+  });
+
+  it("排版切片：开启时给 surface 输出度量标记，关闭时不输出", () => {
+    expect(A2UI_FORM_FLAGS.typography).toBe(true);
+    expect(typographyFormClasses(true)).toEqual({ scope: "on" });
+    expect(typographyFormClasses(false)).toEqual({ scope: undefined });
   });
 
   it("R3-4 Tabs：开启时去掉不生成的 hover 类并带形态标记，关闭时逐字回到旧类名", () => {

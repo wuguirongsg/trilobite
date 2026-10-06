@@ -595,3 +595,103 @@
   .a2ui-surface .a2ui-entity-lead .a2ui-entity-image { grid-column: 1; grid-row: 1; height: 150px; }
   .a2ui-surface .a2ui-entity-content { grid-row: 2; }
 }
+
+/* ── 排版规范化（R3-3/R3-4 之后的度量切片；开关 `data-a2ui-typography="on"`）─────────
+   病灶（全部为实测量化，见 docs/testing/2026-10-06-a2ui-typography.md）：
+   · 字号混着两套度量：Tailwind rem × 14px root 的零头（12.25 / 10.5 / 17.5）与手写 px（14/19/23/26）；
+   · 行高排反了：正文 1.65、表格 1.63，比标题的 1.22–1.35 还松；
+   · 字距只有一处负值，大字不收、小字无阶梯；
+   · 字重只有 400/500/700，三级标题一律 700（Radix 的层级靠尺寸+行高+字距，不是靠加粗）；
+   · 间距是 3.5 / 7 / 10.5 / 17.5 / 24.5 的 rem 零头。
+   这里统一到一套 px 字级阶（参考 Radix 12/16、14/20、16/24、18/26、20/28、24/30）
+   与 4px 间距阶；只改度量，不动组件结构、props 语义与 JSON 契约。 */
+.a2ui-surface[data-a2ui-typography="on"][data-a2ui-style] {
+  --a2ui-title-size: 24px;
+  --a2ui-title-weight: 600;
+  --a2ui-headline-size: 20px;
+  --a2ui-headline-weight: 600;
+  --a2ui-section-space: 24px;
+  --a2ui-body-size: 14px;
+  --a2ui-item-title-size: 16px;
+  --a2ui-item-title-weight: 600;
+  --a2ui-item-subtitle-size: 13px;
+  --a2ui-item-meta-size: 12px;
+  --a2ui-item-value-size: 14px;
+  /* 字距阶梯：字越大越紧 */
+  --a2ui-track-title: -0.012em;
+  --a2ui-track-headline: -0.008em;
+  --a2ui-track-item: -0.004em;
+  --a2ui-track-small: 0.0025em;
+}
+
+/* technical 档此前把 JetBrains Mono 当标题族用，整体读起来是"代码感/机械感"；
+   等宽只留给代码与数字列。editorial 的衬线标题是阅读版式的刻意选择，保留。 */
+.a2ui-surface[data-a2ui-typography="on"][data-a2ui-style="technical"] {
+  --a2ui-font-heading: var(--a2ui-font-body);
+  --a2ui-font-meta: var(--a2ui-font-body);
+}
+/* editorial 保留更大的阅读字号，只把间距与行高并入新阶 */
+.a2ui-surface[data-a2ui-typography="on"][data-a2ui-style="editorial"] {
+  --a2ui-title-size: 28px;
+  --a2ui-headline-size: 22px;
+  --a2ui-body-size: 15px;
+  --a2ui-section-space: 28px;
+}
+
+/* 标题层级：600 + 各自字距，不再一律 700 */
+.a2ui-surface[data-a2ui-typography="on"] .a2ui-surface-title {
+  letter-spacing: var(--a2ui-track-title);
+  line-height: 1.25;
+}
+.a2ui-surface[data-a2ui-typography="on"] .a2ui-section-title,
+.a2ui-surface[data-a2ui-typography="on"] .a2ui-card-title {
+  font-weight: 600;
+  letter-spacing: var(--a2ui-track-headline);
+}
+.a2ui-surface[data-a2ui-typography="on"] .a2ui-section-title { font-size: 20px; line-height: 1.3; }
+.a2ui-surface[data-a2ui-typography="on"] .a2ui-card-title { font-size: 16px; line-height: 1.4; }
+.a2ui-surface[data-a2ui-typography="on"][data-a2ui-style="editorial"] .a2ui-editorial-section .a2ui-section-title { font-size: 20px; }
+.a2ui-surface[data-a2ui-typography="on"] .a2ui-news-headline { letter-spacing: var(--a2ui-track-headline); }
+.a2ui-surface[data-a2ui-typography="on"] .a2ui-entity-title { letter-spacing: var(--a2ui-track-item); }
+
+/* 正文：行高从 1.65 收到 1.5（Radix 14px 用 1.43；面板内 1.5 更稳） */
+.a2ui-surface[data-a2ui-typography="on"] .a2ui-text[data-a2ui-text-role="body"],
+.a2ui-surface[data-a2ui-typography="on"] .a2ui-news-summary { line-height: 1.5; }
+
+/* 控件与小字：统一 13 / 12px，去掉 12.25 与 10.5 的零头 */
+.a2ui-surface[data-a2ui-typography="on"] .a2ui-button,
+.a2ui-surface[data-a2ui-typography="on"] .a2ui-tab,
+.a2ui-surface[data-a2ui-typography="on"] .a2ui-choice-option,
+.a2ui-surface[data-a2ui-typography="on"] .a2ui-choice-confirm,
+.a2ui-surface[data-a2ui-typography="on"] input.a2ui-field { font-size: 13px; line-height: 1.45; }
+.a2ui-surface[data-a2ui-typography="on"] .a2ui-table th,
+.a2ui-surface[data-a2ui-typography="on"] .a2ui-table td { font-size: 12px; line-height: 1.45; }
+.a2ui-surface[data-a2ui-typography="on"] .a2ui-chip,
+.a2ui-surface[data-a2ui-typography="on"] .a2ui-section-subtitle,
+.a2ui-surface[data-a2ui-typography="on"] .a2ui-stat > span:nth-child(2),
+.a2ui-surface[data-a2ui-typography="on"] .a2ui-stat [data-a2ui-stat-hint] {
+  font-size: 12px;
+  line-height: 1.45;
+  letter-spacing: var(--a2ui-track-small);
+}
+.a2ui-surface[data-a2ui-typography="on"] .a2ui-stat > span:first-child {
+  font-size: 20px;
+  line-height: 1.25;
+  letter-spacing: var(--a2ui-track-headline);
+}
+
+/* 4px 间距阶：替换 rem 在 14px root 下产生的 3.5 / 7 / 10.5 / 17.5 / 24.5 */
+.a2ui-surface[data-a2ui-typography="on"]:not([data-a2ui-style="editorial"]) { padding: 16px; }
+.a2ui-surface[data-a2ui-typography="on"] .a2ui-card { padding: 16px; }
+.a2ui-surface[data-a2ui-typography="on"] .gap-1 { gap: 4px; }
+.a2ui-surface[data-a2ui-typography="on"] .gap-2 { gap: 8px; }
+.a2ui-surface[data-a2ui-typography="on"] .gap-3 { gap: 12px; }
+.a2ui-surface[data-a2ui-typography="on"] .gap-5 { gap: 16px; }
+.a2ui-surface[data-a2ui-typography="on"] .gap-7 { gap: 24px; }
+.a2ui-surface[data-a2ui-typography="on"] .px-4 { padding-inline: 16px; }
+.a2ui-surface[data-a2ui-typography="on"] .px-3 { padding-inline: 12px; }
+.a2ui-surface[data-a2ui-typography="on"] .px-2\.5 { padding-inline: 10px; }
+.a2ui-surface[data-a2ui-typography="on"] .py-3 { padding-block: 12px; }
+.a2ui-surface[data-a2ui-typography="on"] .py-2 { padding-block: 8px; }
+.a2ui-surface[data-a2ui-typography="on"] .py-1\.5 { padding-block: 6px; }
+.a2ui-surface[data-a2ui-typography="on"] .py-1 { padding-block: 4px; }

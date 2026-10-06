@@ -41,7 +41,18 @@ export const A2UI_FORM_FLAGS = {
   /** R3-4 交互件（Tabs / ChoiceGroup）：ChoiceGroup 排列改为可换行 flex（奇数项不留半行空白）；
    *  Tabs 的 hover 改用 color-mix（此前的 `hover:bg-on-surface/5` 同样不生成 CSS） */
   interactive: true,
+  /**
+   * 排版规范化：统一字号阶 / 行高比例 / 字距阶梯 / 字重档位 + 4px 间距阶，
+   * 并把 technical 档的标题族从等宽改成正文字体（等宽只留给代码与数字列）。
+   * 度量规则全部写在 recipes.css 的 `[data-a2ui-typography="on"]` 作用域内。
+   */
+  typography: true,
 } as const;
+
+/** 排版切片开关。`scope=undefined` = 不输出属性（回到改造前的度量）。 */
+export function typographyFormClasses(enabled: boolean): { scope: string | undefined } {
+  return { scope: enabled ? "on" : undefined };
+}
 
 /** DataTable 形制类名包。`enabled=false` 返回改造前的自有样式。 */
 export interface DataTableFormClasses {

@@ -840,6 +840,8 @@ describe("R3-3 / R3-4 形制切片（Button 状态 / TextField / 排列标记）
     expect(html).toContain('data-a2ui-borders="on"');
     // 状态层要按 variant 命中 recipes.css 的 color-mix 规则
     expect(html).toContain('data-a2ui-button-form="r3"');
+    // 排版度量（字号阶/行高/字距/间距）只在带该标记时生效
+    expect(html).toContain('data-a2ui-typography="on"');
     expect(html).toContain('data-a2ui-button-variant="outline"');
     expect(html).toContain('data-a2ui-choice-fill="on"');
   });

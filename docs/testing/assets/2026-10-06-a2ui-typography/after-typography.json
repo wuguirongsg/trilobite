@@ -1,0 +1,295 @@
+{
+  "r3form": {
+    "roles": {
+      "surface-title": {
+        "size": "24px",
+        "weight": "600",
+        "lh": "30px",
+        "ls": "-0.288px",
+        "family": "Inter"
+      },
+      "card-title": {
+        "size": "16px",
+        "weight": "600",
+        "lh": "22.4px",
+        "ls": "-0.128px",
+        "family": "Inter"
+      },
+      "section-title": {
+        "size": "20px",
+        "weight": "600",
+        "lh": "26px",
+        "ls": "-0.16px",
+        "family": "Inter"
+      },
+      "section-subtitle": {
+        "size": "12px",
+        "weight": "500",
+        "lh": "17.4px",
+        "ls": "0.03px",
+        "family": "Inter"
+      },
+      "body": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "21px",
+        "ls": "normal",
+        "family": "Inter"
+      },
+      "button": {
+        "size": "13px",
+        "weight": "500",
+        "lh": "18.85px",
+        "ls": "0.325px",
+        "family": "Inter"
+      },
+      "field": {
+        "size": "13px",
+        "weight": "400",
+        "lh": "18.85px",
+        "ls": "normal",
+        "family": "Inter"
+      }
+    },
+    "spacing": {
+      "surfacePadding": 16,
+      "cardPadding": 16,
+      "cardGap": 8,
+      "bodyGap": 24,
+      "rowGap": 8
+    }
+  },
+  "task": {
+    "roles": {
+      "surface-title": {
+        "size": "24px",
+        "weight": "600",
+        "lh": "30px",
+        "ls": "-0.288px",
+        "family": "Inter"
+      },
+      "section-title": {
+        "size": "20px",
+        "weight": "600",
+        "lh": "26px",
+        "ls": "-0.16px",
+        "family": "Inter"
+      },
+      "section-subtitle": {
+        "size": "12px",
+        "weight": "500",
+        "lh": "17.4px",
+        "ls": "0.03px",
+        "family": "Inter"
+      },
+      "body": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "21px",
+        "ls": "normal",
+        "family": "Inter"
+      },
+      "table-th": {
+        "size": "12px",
+        "weight": "500",
+        "lh": "17.4px",
+        "ls": "0.3px",
+        "family": "Inter"
+      },
+      "table-td": {
+        "size": "12px",
+        "weight": "400",
+        "lh": "17.4px",
+        "ls": "normal",
+        "family": "Inter"
+      },
+      "tab": {
+        "size": "13px",
+        "weight": "500",
+        "lh": "18.85px",
+        "ls": "0.325px",
+        "family": "Inter"
+      },
+      "choice": {
+        "size": "13px",
+        "weight": "400",
+        "lh": "18.85px",
+        "ls": "normal",
+        "family": "Inter"
+      }
+    },
+    "spacing": {
+      "surfacePadding": 16,
+      "cardPadding": null,
+      "cardGap": null,
+      "bodyGap": 24,
+      "rowGap": null
+    }
+  },
+  "news": {
+    "roles": {
+      "surface-title": {
+        "size": "28px",
+        "weight": "600",
+        "lh": "35px",
+        "ls": "-0.336px",
+        "family": "Newsreader"
+      },
+      "section-title": {
+        "size": "20px",
+        "weight": "600",
+        "lh": "26px",
+        "ls": "-0.16px",
+        "family": "Newsreader"
+      },
+      "section-subtitle": {
+        "size": "12px",
+        "weight": "500",
+        "lh": "17.4px",
+        "ls": "0.03px",
+        "family": "Inter"
+      },
+      "news-headline": {
+        "size": "22px",
+        "weight": "600",
+        "lh": "29.7px",
+        "ls": "-0.176px",
+        "family": "Newsreader"
+      },
+      "news-summary": {
+        "size": "15px",
+        "weight": "400",
+        "lh": "22.5px",
+        "ls": "normal",
+        "family": "Inter"
+      },
+      "news-meta": {
+        "size": "13px",
+        "weight": "500",
+        "lh": "19.5px",
+        "ls": "0.325px",
+        "family": "Inter"
+      }
+    },
+    "spacing": {
+      "surfacePadding": 30,
+      "cardPadding": null,
+      "cardGap": null,
+      "bodyGap": 28,
+      "rowGap": null
+    }
+  },
+  "entity": {
+    "roles": {
+      "surface-title": {
+        "size": "28px",
+        "weight": "600",
+        "lh": "35px",
+        "ls": "-0.336px",
+        "family": "Newsreader"
+      },
+      "section-title": {
+        "size": "20px",
+        "weight": "600",
+        "lh": "26px",
+        "ls": "-0.16px",
+        "family": "Newsreader"
+      },
+      "section-subtitle": {
+        "size": "12px",
+        "weight": "500",
+        "lh": "17.4px",
+        "ls": "0.03px",
+        "family": "Inter"
+      },
+      "entity-title": {
+        "size": "16px",
+        "weight": "600",
+        "lh": "21.6px",
+        "ls": "-0.064px",
+        "family": "Newsreader"
+      },
+      "entity-attr-label": {
+        "size": "12px",
+        "weight": "500",
+        "lh": "18px",
+        "ls": "0.3px",
+        "family": "Inter"
+      },
+      "entity-attr-value": {
+        "size": "14px",
+        "weight": "500",
+        "lh": "21px",
+        "ls": "0.35px",
+        "family": "Inter"
+      }
+    },
+    "spacing": {
+      "surfacePadding": 30,
+      "cardPadding": null,
+      "cardGap": null,
+      "bodyGap": 28,
+      "rowGap": 12
+    }
+  },
+  "comparison": {
+    "roles": {
+      "surface-title": {
+        "size": "28px",
+        "weight": "600",
+        "lh": "35px",
+        "ls": "-0.336px",
+        "family": "Newsreader"
+      },
+      "section-title": {
+        "size": "20px",
+        "weight": "600",
+        "lh": "26px",
+        "ls": "-0.16px",
+        "family": "Newsreader"
+      },
+      "section-subtitle": {
+        "size": "12px",
+        "weight": "500",
+        "lh": "17.4px",
+        "ls": "0.03px",
+        "family": "Inter"
+      },
+      "stat-value": {
+        "size": "20px",
+        "weight": "500",
+        "lh": "25px",
+        "ls": "-0.16px",
+        "family": "Newsreader"
+      },
+      "table-th": {
+        "size": "12px",
+        "weight": "500",
+        "lh": "17.4px",
+        "ls": "0.3px",
+        "family": "Inter"
+      },
+      "table-td": {
+        "size": "12px",
+        "weight": "400",
+        "lh": "17.4px",
+        "ls": "normal",
+        "family": "Inter"
+      },
+      "choice": {
+        "size": "13px",
+        "weight": "400",
+        "lh": "18.85px",
+        "ls": "normal",
+        "family": "Inter"
+      }
+    },
+    "spacing": {
+      "surfacePadding": 30,
+      "cardPadding": null,
+      "cardGap": null,
+      "bodyGap": 28,
+      "rowGap": 16
+    }
+  }
+}

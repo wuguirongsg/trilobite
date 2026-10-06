@@ -11,7 +11,7 @@ import { Fragment, lazy, Suspense, useCallback, useMemo } from "react";
 import type { ReactNode } from "react";
 import { useThemeStore } from "../../stores/themeStore";
 import { A2UI_COMPONENTS } from "./catalog";
-import { A2UI_FORM_FLAGS, borderFormClasses } from "./formFlags";
+import { A2UI_FORM_FLAGS, borderFormClasses, typographyFormClasses } from "./formFlags";
 import "./themes/packs.generated.css";
 import "./themes/recipes.css";
 import { styleProfileForTheme } from "./themes/recipes";
@@ -152,6 +152,7 @@ export function A2uiSurfaceCard({ snapshot }: { snapshot: A2uiSurfaceSnapshot })
       data-a2ui-theme={themeId}
       data-a2ui-style={styleProfileForTheme(themeId)}
       data-a2ui-borders={borderFormClasses(A2UI_FORM_FLAGS.borders).scope}
+      data-a2ui-typography={typographyFormClasses(A2UI_FORM_FLAGS.typography).scope}
       aria-label="生成的界面"
     >
       <header className="a2ui-surface-header flex min-w-0 flex-col gap-0.5">
