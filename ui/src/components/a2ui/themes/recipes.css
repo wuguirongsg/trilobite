@@ -348,6 +348,11 @@
 }
 .a2ui-surface .a2ui-chip[data-a2ui-tone="error"] { color: var(--ink-error); }
 .a2ui-surface .a2ui-stat > :first-child { font-family: var(--a2ui-font-heading); }
+/* R3-2：Stat 的 label 与 hint 此前同色、同字重，字号只差 0.5px（实测 10.5px vs 10px），
+   "三级层级"的第三级实际分不出来。这里给带标记的 hint 落常规字重。
+   用 CSS 而不是在 className 里叠 `font-normal`：后者与 `TEXT.label.s` 的 `font-medium`
+   同层，谁生效取决于 Tailwind 的生成顺序（实测 font-medium 在后、会赢）。 */
+.a2ui-surface .a2ui-stat [data-a2ui-stat-hint] { font-weight: 400; }
 .a2ui-surface[data-a2ui-theme="app"] .a2ui-stat[data-a2ui-tone="primary"] > :first-child {
   color: color-mix(in srgb, var(--ink-primary) 55%, var(--ink-on-surface));
 }

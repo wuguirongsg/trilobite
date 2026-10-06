@@ -10,7 +10,7 @@ import { A2uiSurfaceCard } from "./A2uiSurface";
 import { A2UI_COMPONENTS, A2UI_COMPONENT_NAMES } from "./catalog";
 import { useSurfaceActionStore } from "./submit";
 import type { A2uiSubmitRequest } from "./submit";
-import { textRoleClass, toneSurface, toneText } from "./tokens";
+import { textRoleClass, toneText } from "./tokens";
 import type { A2uiComponentDef, A2uiSurfaceSnapshot } from "./types";
 
 // 本机 Node 26 不提供全局 localStorage（jsdom 环境同样没有），而 useThemeStore 会把主题
@@ -421,13 +421,19 @@ describe("表现力包（Chip / Stat / Section）", () => {
             props: { title: "今日要闻", subtitle: "共 10 条", children: ["chip", "stat"] },
           },
           { id: "chip", component: "Chip", props: { label: "AI 监管", icon: "shield", tone: "primary" } },
-          { id: "stat", component: "Stat", props: { value: "10", label: "条", hint: "24 小时内" } },
+          { id: "stat", component: "Stat", props: { value: "10", label: "条", hint: "24 小时内", tone: "primary" } },
         ])}
       />,
     );
-    expect(html).toContain(toneSurface("primary"));
+    // Chip 的颜色由 recipes.css 的 `[data-a2ui-tone]` 规则给出，渲染期真正的契约是**这个属性**；
+    // 挂在 className 上的那份色角色类此前完全被 CSS 覆盖，是死代码，R3-2 已删（同一份断言当时靠它才通过）。
+    expect(html).toContain('data-a2ui-tone="primary"');
     expect(html).toContain("rounded-full");
+    // Stat 的数值仍走色角色（主题包下 `text-primary` 解析到 `--ink-primary`）
     expect(html).toContain(toneText("primary"));
+    // R3-2：数值等宽；hint 带标记（字重由 recipes.css 落，不在 className 里拼同层字重类）
+    expect(html).toContain("tabular-nums");
+    expect(html).toContain("data-a2ui-stat-hint");
     expect(html).toContain("m-0 ");
     expect(html).toContain("今日要闻");
     expect(html).toContain("AI 监管");

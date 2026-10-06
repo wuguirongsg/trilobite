@@ -15,7 +15,7 @@
 
 import type { ReactNode } from "react";
 import type { A2uiNodeProps } from "../catalog";
-import { A2UI_FORM_FLAGS, dataTableFormClasses } from "../formFlags";
+import { A2UI_FORM_FLAGS, dataTableFormClasses, progressFormClasses } from "../formFlags";
 import { safeLabel } from "../surfaceModel";
 import { SHAPE, TEXT, toneText } from "../tokens";
 
@@ -109,6 +109,7 @@ export function A2uiProgress({ props }: A2uiNodeProps): ReactNode {
   const label = safeLabel(props.label, 60);
   // 颜色只走色角色：默认 primary，进度条/圆环用 bg-current / stroke-current 继承
   const tone = toneText(props.tone ?? "primary");
+  const form = progressFormClasses(A2UI_FORM_FLAGS.progress);
 
   if (props.variant === "circular") {
     const radius = 18;
@@ -124,7 +125,7 @@ export function A2uiProgress({ props }: A2uiNodeProps): ReactNode {
         aria-label={label || undefined}
       >
         <svg viewBox="0 0 44 44" className={`h-9 w-9 shrink-0 ${indeterminate ? "animate-pulse" : ""}`} aria-hidden>
-          <circle cx="22" cy="22" r={radius} fill="none" strokeWidth={4} className="stroke-surface-container" />
+          <circle cx="22" cy="22" r={radius} fill="none" strokeWidth={4} className={form.ring} />
           <circle
             cx="22"
             cy="22"
@@ -155,7 +156,7 @@ export function A2uiProgress({ props }: A2uiNodeProps): ReactNode {
         </div>
       ) : null}
       <div
-        className={`h-1.5 w-full overflow-hidden ${SHAPE.full} bg-surface-container`}
+        className={`h-1.5 w-full overflow-hidden ${SHAPE.full} ${form.track}`}
         role="progressbar"
         aria-valuemin={0}
         aria-valuemax={100}

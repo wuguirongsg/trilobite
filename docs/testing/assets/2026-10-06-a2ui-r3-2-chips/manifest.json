@@ -1,0 +1,42 @@
+{
+  "base": "http://localhost:31511",
+  "count": 4,
+  "shots": [
+    {
+      "view": "current",
+      "sample": "r3chips",
+      "size": "wide",
+      "appearance": "light",
+      "width": 920,
+      "file": "current-r3chips-wide-light.png",
+      "bytes": 69542
+    },
+    {
+      "view": "current",
+      "sample": "r3chips",
+      "size": "narrow",
+      "appearance": "light",
+      "width": 420,
+      "file": "current-r3chips-narrow-light.png",
+      "bytes": 63440
+    },
+    {
+      "view": "current",
+      "sample": "r3chips",
+      "size": "wide",
+      "appearance": "dark",
+      "width": 920,
+      "file": "current-r3chips-wide-dark.png",
+      "bytes": 70701
+    },
+    {
+      "view": "current",
+      "sample": "r3chips",
+      "size": "narrow",
+      "appearance": "dark",
+      "width": 420,
+      "file": "current-r3chips-narrow-dark.png",
+      "bytes": 64898
+    }
+  ]
+}

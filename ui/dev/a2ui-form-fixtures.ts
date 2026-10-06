@@ -65,6 +65,83 @@ export const formR3TableSample: A2uiSurfaceSnapshot = {
   components, dataModel: {},
 };
 
+/* ── R3-2：Chip / Stat / Progress ─────────────────────────────────────────── */
+
+/** 为什么还要一份：R0 四个样本里 Chip/Stat 只是零星出现（任务总览各 3~4 个），
+ *  Progress **一次都没出现**，也没有任何一份把「五种 tone 并排」或
+ *  「0 / 中间值 / 100 / 不确定」四种进度状态并排。R3-2 要核对 tone 层级与明暗，
+ *  没有并排样本就没法对照——和 R3-1 补 6×30 表是同一个理由。 */
+
+const CHIP_TONES = ["neutral", "primary", "secondary", "tertiary", "error"] as const;
+
+const CHIP_LABEL: Record<(typeof CHIP_TONES)[number], string> = {
+  neutral: "未标注",
+  primary: "进行中",
+  secondary: "待排期",
+  tertiary: "已归档",
+  error: "已逾期",
+};
+
+const CHIP_ICON: Record<(typeof CHIP_TONES)[number], string> = {
+  neutral: "tag",
+  primary: "play",
+  secondary: "clock",
+  tertiary: "folder",
+  error: "x",
+};
+
+const chipComponents: A2uiComponentDef[] = [
+  { id: "root", component: "Column", props: { children: ["secChip", "secStat", "secProg"] } },
+
+  { id: "secChip", component: "Section", props: {
+    title: "Chip · 五种 tone", subtitle: "纯文字 / 带图标 / 计数", variant: "plain", children: ["chipCol"],
+  } },
+  { id: "chipCol", component: "Column", props: { children: ["chipRow1", "chipRow2", "chipRow3"], gap: "s" } },
+  { id: "chipRow1", component: "Row", props: { children: CHIP_TONES.map((t) => `chip-${t}-1`), gap: "s", wrap: true } },
+  { id: "chipRow2", component: "Row", props: { children: CHIP_TONES.map((t) => `chip-${t}-2`), gap: "s", wrap: true } },
+  { id: "chipRow3", component: "Row", props: { children: ["chip-count-1", "chip-count-2", "chip-count-3"], gap: "s", wrap: true } },
+  ...CHIP_TONES.map((tone) => ({
+    id: `chip-${tone}-1`, component: "Chip", props: { label: CHIP_LABEL[tone], tone },
+  })),
+  ...CHIP_TONES.map((tone) => ({
+    id: `chip-${tone}-2`, component: "Chip", props: { label: CHIP_LABEL[tone], tone, icon: CHIP_ICON[tone] },
+  })),
+  { id: "chip-count-1", component: "Chip", props: { label: "12 项", tone: "primary" } },
+  { id: "chip-count-2", component: "Chip", props: { label: "3 项", tone: "primary" } },
+  { id: "chip-count-3", component: "Chip", props: { label: "128 项", tone: "primary" } },
+
+  { id: "secStat", component: "Section", props: {
+    title: "Stat · tone 与三级层级", subtitle: "数值 / 标签 / 补充说明", variant: "plain", children: ["statRow"],
+  } },
+  { id: "statRow", component: "Row", props: { children: ["st1", "st2", "st3", "st4", "st5", "st6"], gap: "l", wrap: true } },
+  { id: "st1", component: "Stat", props: { value: "12", label: "待办任务", hint: "今天到期 3" } },
+  { id: "st2", component: "Stat", props: { value: "3", label: "P0", hint: "2 项超期", tone: "error" } },
+  { id: "st3", component: "Stat", props: { value: "8", label: "进行中", tone: "primary" } },
+  { id: "st4", component: "Stat", props: { value: "4", label: "待排期", tone: "secondary" } },
+  { id: "st5", component: "Stat", props: { value: "2", label: "已归档", tone: "tertiary" } },
+  { id: "st6", component: "Stat", props: { value: "87%", label: "本周完成率", hint: "目标 80%" } },
+
+  { id: "secProg", component: "Section", props: {
+    title: "Progress · 状态与明暗", subtitle: "0 / 中间值 / 100 / 不确定 / 环形", variant: "plain", children: ["progCol"],
+  } },
+  { id: "progCol", component: "Column", props: { children: ["pg1", "pg2", "pg3", "pg4", "pg5", "pg6", "pg7"], gap: "m" } },
+  { id: "pg1", component: "Progress", props: { value: 0, label: "尚未开始" } },
+  { id: "pg2", component: "Progress", props: { value: 42, label: "进行中" } },
+  { id: "pg3", component: "Progress", props: { value: 100, label: "已完成" } },
+  { id: "pg4", component: "Progress", props: { label: "不确定（无 value）" } },
+  { id: "pg5", component: "Progress", props: { value: 62, label: "环形 62%", variant: "circular" } },
+  { id: "pg6", component: "Progress", props: { label: "环形不确定", variant: "circular" } },
+  { id: "pg7", component: "Progress", props: { value: 35, label: "错误态 35%", tone: "error" } },
+];
+
+export const formR3ChipsSample: A2uiSurfaceSnapshot = {
+  surfaceId: "form-r3-chips", revision: 1, themeId: "technical",
+  title: "Chip / Stat / Progress",
+  summary: "R3-2 形制样本：五种 tone 并排的 Chip、带/不带 hint 的 Stat、四种状态的 Progress。",
+  components: chipComponents, dataModel: {},
+};
+
 export const formSamples: Record<string, A2uiSurfaceSnapshot> = {
   r3table: formR3TableSample,
+  r3chips: formR3ChipsSample,
 };

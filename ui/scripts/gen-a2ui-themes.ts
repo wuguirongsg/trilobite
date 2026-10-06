@@ -72,7 +72,25 @@ function assertPacksAreDistinct(blocks: PaletteBlock[]): void {
   if (duplicates.length > 0) fail("不同主题的强调色不应相同：", duplicates);
 }
 
+/** 门禁 4：`App.css` 必须保留 `@tailwind base;`。
+ *
+ *  `--tw-*` 默认值（`--tw-ordinal`、`--tw-translate-x`、`--tw-ring-color` …）随 base 层输出。
+ *  本仓库 `preflight: false`，reset 一直由 App.css 手工处理——但那条指令不能跟着一起删：
+ *  删了不报错、不警告，只会让"工具类自己只设一个变量、其余靠拼"的那几族
+ *  （`font-variant-numeric` / `transform` / `filter` / `ring` / `shadow` 组合）在计算值阶段
+ *  整条声明失效、静默回落初始值。R3-1 量 DOM 时发现 `tabular-nums` 的计算值是 `normal`，
+ *  顺根追到这里（详见 docs/testing/2026-10-06-a2ui-r3-1-datatable.md「集中修」一节）。 */
+function assertTailwindBaseLayerKept(): void {
+  const css = readFileSync(join(srcRoot, "App.css"), "utf8");
+  if (!/@tailwind\s+base\s*;/.test(css)) {
+    fail("App.css 缺少 @tailwind base;（--tw-* 默认值随 base 层输出，删了会静默失效）：", [
+      "补回该指令即可；preflight 仍按 tailwind.config.cjs 关闭，不会带进任何 reset",
+    ]);
+  }
+}
+
 assertLibraryStaysBuildTime();
+assertTailwindBaseLayerKept();
 const roleCount = assertAppCssRolesCovered();
 
 const { css, blocks, failures } = buildA2uiThemeCss();

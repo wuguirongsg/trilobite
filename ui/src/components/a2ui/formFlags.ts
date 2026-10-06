@@ -13,6 +13,10 @@
 export const A2UI_FORM_FLAGS = {
   /** R3-1 DataTable 形制对齐（行分隔 / 表头 / 数值列等宽数字 / 窄屏不压扁 / 行 hover） */
   dataTable: true,
+  /** R3-2 Stat：数值等宽数字 + hint 降一档字重（此前第三级实际不可辨） */
+  stat: true,
+  /** R3-2 Progress：轨道与底环改用 M3 的 track 角色 surface-container-highest */
+  progress: true,
 } as const;
 
 /** DataTable 形制类名包。`enabled=false` 返回改造前的自有样式。 */
@@ -58,4 +62,49 @@ export function dataTableFormClasses(enabled: boolean): DataTableFormClasses {
     // 表头文字短且是列标签，折成两行会削弱"这是表头"的观感。
     headerNowrap: "whitespace-nowrap",
   };
+}
+
+/** R3-2 Stat 形制类名包。`enabled=false` 返回改造前的自有样式。 */
+export interface StatFormClasses {
+  /** 数值的附加类名 */
+  value: string;
+  /** `data-a2ui-stat-hint` 的取值；`undefined` = 不输出该属性（回退态） */
+  hint: string | undefined;
+}
+
+export function statFormClasses(enabled: boolean): StatFormClasses {
+  if (!enabled) {
+    // 改造前：数值没有等宽数字；hint 与 label **同色同字重**，字号只差 0.5px
+    //（实测 label 10.5px / hint 10px）——所谓"三级层级"的第三级实际分不出来。
+    return { value: "", hint: undefined };
+  }
+  return {
+    // 数值是界面的视觉锚点，按仓库既有约定走等宽数字
+    //（`.a2ui-entity-attr-value`、`.a2ui-news-meta` 都这么做）。
+    value: "tabular-nums",
+    // hint 那一级靠 `data-a2ui-stat-hint` 标记、由 recipes.css 落字重。
+    // 不能在 className 里再叠 `font-normal`：它与 `TEXT.label.s` 的 `font-medium` 同层，
+    // 谁生效取决于 Tailwind 的生成顺序（实测 font-medium 在后、会赢）。
+    hint: "",
+  };
+}
+
+/** R3-2 Progress 形制类名包。`enabled=false` 返回改造前的自有样式。 */
+export interface ProgressFormClasses {
+  track: string;
+  ring: string;
+}
+
+export function progressFormClasses(enabled: boolean): ProgressFormClasses {
+  if (!enabled) {
+    return { track: "bg-surface-container", ring: "stroke-surface-container" };
+  }
+  // M3 里 LinearProgress 的轨道角色就是 surfaceContainerHighest，此前用的是低一档的
+  // surface-container。离线算过 10 主题 × 明暗的「轨道 / 卡片底」对比：
+  //   surface-container         1.10~1.14（浅）/ 1.13（暗）
+  //   surface-container-highest 1.23（浅）/ 1.49~1.51（暗）
+  // 注意：两者都低于项目自己的"装饰描边 1.4:1"线（浅色下 1.23），
+  // 更低于 WCAG 对图形对象的 3:1 —— M3 与 Radix 的轨道本身都是低对比形制，
+  // 要过 3:1 得把轨道做成明显更重的灰条，属于设计取舍，见 R3-2 证据文档。
+  return { track: "bg-surface-container-highest", ring: "stroke-surface-container-highest" };
 }

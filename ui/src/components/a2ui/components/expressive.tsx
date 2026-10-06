@@ -10,17 +10,22 @@
 
 import type { ReactNode } from "react";
 import type { A2uiNodeProps } from "../catalog";
+import { A2UI_FORM_FLAGS, statFormClasses } from "../formFlags";
 import { safeLabel } from "../surfaceModel";
-import { SHAPE, TEXT, toneName, toneSurface, toneText } from "../tokens";
+import { SHAPE, TEXT, toneName, toneText } from "../tokens";
 import { A2uiGlyph } from "./primitives";
 
 export function A2uiChip({ props }: A2uiNodeProps): ReactNode {
   const label = safeLabel(props.label, 40);
   if (!label) return null;
   const tone = toneName(props.tone);
+  // 颜色**只由 recipes.css 的 `[data-a2ui-tone]` 规则给出**。改造前这里还并列挂着一份
+  // `toneSurface(tone)`（`bg-primary/10` 那套），但它的优先级低于
+  // `.a2ui-surface .a2ui-chip[data-a2ui-tone=…]`，从来没有生效过；两份定义给出的形制还不同
+  //（10% 淡底 vs 实色容器底），留着就是等着被误激活的隐患。R3-2 核对后清掉死的那份。
   return (
     <span
-      className={`a2ui-chip inline-flex shrink-0 items-center gap-1 ${SHAPE.full} px-2 py-0.5 ${TEXT.label.m} ${toneSurface(tone)}`}
+      className={`a2ui-chip inline-flex shrink-0 items-center gap-1 ${SHAPE.full} px-2 py-0.5 ${TEXT.label.m}`}
       data-a2ui-tone={tone}
     >
       {/* 颜色跟随 tone：className 传空，让图标继承胶囊的文字色 */}
@@ -36,11 +41,16 @@ export function A2uiStat({ props }: A2uiNodeProps): ReactNode {
   const hint = safeLabel(props.hint, 80);
   if (!value && !label) return null;
   const tone = toneName(props.tone);
+  const form = statFormClasses(A2UI_FORM_FLAGS.stat);
   return (
     <div className="a2ui-stat flex min-w-0 flex-col" data-a2ui-tone={tone}>
-      <span className={`${TEXT.headline.s} ${toneText(tone)}`}>{value}</span>
+      <span className={`${TEXT.headline.s} ${toneText(tone)} ${form.value}`}>{value}</span>
       <span className={`${TEXT.label.m} text-on-surface-variant`}>{label}</span>
-      {hint ? <span className={`${TEXT.label.s} text-on-surface-variant`}>{hint}</span> : null}
+      {hint ? (
+        <span data-a2ui-stat-hint={form.hint} className={`${TEXT.label.s} text-on-surface-variant`}>
+          {hint}
+        </span>
+      ) : null}
     </div>
   );
 }
