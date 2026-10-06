@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-06] [VERIFY] **R1 试点结论：Radix Themes 不接入生产（走方案 §3 的 fallback）**：按 §3 门槛做了真实试点（`<Theme>` + 16 个 `--ink-*` 角色全量桥接，只接 neutral/technical）。隔离不过（`:root` 变量 +892/+932；暗色下 `:has()` 规则把 `<html>` 的 `color-scheme` 改成 dark，壳层原生输入框背景由白变 `rgb(59,59,59)`）；对比度不过（主按钮文字 8.59→3.26、激活页签 8.59→3.18、表头线 4.48→1.86）；成本不划算（CSS +713,019 B，是 A2UI 全部自有 CSS 的 8.2 倍）；Portal 通过。根因是 `--ink-primary` 一个角色同时当填充与文字用，而 Themes 把两者分成 step 9/11，A/B 实测两档都无法同时满足浅暗两侧。结论：保留 Primitives + 自有令牌，Themes 留 devDependency；试点代码保留但默认关闭（`VITE_A2UI_RADIX_THEMES=1` 才加载，关闭时零字节）。再评估条件见 `docs/testing/2026-10-06-a2ui-r1-radix-themes-pilot.md` §3。
+
 - [2026-10-06] [VERIFY] **A2UI 样式静默失效的剩余项**：R3-3/R3-4 修掉了描边（`border-*` / `divide-*`）与本片组件自己的 hover/focus，但**纯文字与背景**的 `/NN` 透明度类仍不生成 CSS：`A2uiSurface.tsx` 的 `text-on-surface-variant/60`、`/80`，`A2uiActionRecord.tsx` 的 `text-on-surface-variant/70`、`/60`；`tokens.ts` 里还有三个同样失效且**已无生产调用方**的出口（`toneSurface()` 的 `bg-*/10`、`TONE_TEXT` 无碍、`ACCENT.overline` 的 `text-primary/70`），建议一并清理或改实色。处置方向：换实色令牌或改用元素 `opacity-*`；属表达层取舍，建议单独一片，不与形制混做。另有一条同类线索已一并修掉：R3-1 的 DataTable 表头线/行线此前从未渲染，本片首次落地。见 `docs/testing/2026-10-06-a2ui-r3-3-4-form-and-choice.md`。
 
 - [2026-10-06] [VERIFY] **A2UI 全局描边首次真正渲染，需要你确认观感**：`borders` 作用域开关让 surface 面板、Card、TextField、DataTable 从「没有边框」变为「1px 描边可见」，这是原类名的意图，但属全局可见变化。本片已对 R0 四样本（宽/窄 × 浅/暗）做意外边框扫描与观感核对；若你希望某一类回到无框，翻 `A2UI_FORM_FLAGS.borders` 或按组件收窄即可。同片另留一个取向问题：ChoiceGroup 奇数项的末项现在占满整行（不留空洞），代价是轻微的主次暗示，可改为「奇数时单列」。

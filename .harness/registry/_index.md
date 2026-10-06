@@ -14,6 +14,8 @@
 ---
 
 <!-- 新条目追加到这里（上方） -->
+[2026-10-06 22:48] VERIFY R1 试点结论：Radix Themes **不接入生产**——隔离不过（`:root` 变量 +892/+932、暗色下 `:has()` 把 `<html>` color-scheme 改成 dark、壳层输入框背景变 `rgb(59,59,59)`）、对比度不过（主按钮 8.59→3.26、页签 8.59→3.18、表头线 4.48→1.86）、成本 +713,019 B CSS（自有 CSS 的 8.2 倍）；Portal 通过；根因是 `--ink-primary` 角色重载，step 9/11 两档都无法兼顾填充与文字 → sessions/2026-10-06-2248.md
+
 [2026-10-06 22:31] DONE A2UI R3-3/R3-4 形制对齐：量出两条系统性静默失效（Tailwind `border-*`/`divide-*` 全不渲染；`var()` 颜色 + `/NN` 透明度类不生成 CSS），修掉描边、Button 四种 variant 与待提交态、TextField 焦点/required、Card 三 variant、ChoiceGroup 奇数项留空、Tabs hover，R3-1 的表格线首次落地；tsc 0、前端 383 项、构建与门禁通过 → sessions/2026-10-06-2231.md
 
 [2026-10-06 22:02] DONE A2UI R3-2 Chip/Stat/Progress 形制对齐（REQ-70 第二片，提交 8238418，证据 `docs/testing/2026-10-06-a2ui-r3-2-chips.md`）※补记：该次工作未按 SESSION_END 写入索引
