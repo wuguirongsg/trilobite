@@ -7,7 +7,7 @@
  * chamfer-tr 切角），内层组件一律走 tokens.ts 的令牌。
  */
 
-import { Fragment, useCallback, useMemo } from "react";
+import { Fragment, lazy, Suspense, useCallback, useMemo } from "react";
 import type { ReactNode } from "react";
 import { useThemeStore } from "../../stores/themeStore";
 import { A2UI_COMPONENTS } from "./catalog";
@@ -47,6 +47,24 @@ function collectUnsupportedLabels(node: A2uiTreeNode | null, acc: string[] = [])
 function comparableTitle(value: string): string {
   return value.replace(/\d{4}年/g, "").replace(/[\s·•:：,，\-—_]/g, "");
 }
+
+/**
+ * R1 试点开关：**构建期**读环境变量，默认关闭。
+ *
+ * 为什么用环境变量而不是 `A2UI_FORM_FLAGS` 里的常量：试点要 import 一整个
+ * `@radix-ui/themes`（含 812KB 原始 CSS），必须让开关关闭时这段代码与它的 CSS
+ * **连 chunk 都不生成**。`import.meta.env.X` 在 transform 阶段就被替换成字面量，
+ * 于是 `false` 分支连同 `import()` 一起被 tree-shake；用普通 const 做不到这一点。
+ *
+ * 打开方式（只用于测量，不写进任何 .env）：
+ *   VITE_A2UI_RADIX_THEMES=1 npm run build
+ */
+const RADIX_THEMES_PILOT = import.meta.env.VITE_A2UI_RADIX_THEMES === "1";
+const LazyRadixThemeScope = RADIX_THEMES_PILOT
+  ? lazy(() =>
+      import("./radixThemesPilot").then((module) => ({ default: module.A2uiRadixThemeScope })),
+    )
+  : null;
 
 export function A2uiSurfaceCard({ snapshot }: { snapshot: A2uiSurfaceSnapshot }): ReactNode {
   const a2uiThemeMode = useThemeStore((state) => state.a2uiThemeMode);
@@ -126,7 +144,7 @@ export function A2uiSurfaceCard({ snapshot }: { snapshot: A2uiSurfaceSnapshot })
     ...collectUnsupportedLabels(tree.root),
   ];
 
-  return (
+  const card = (
     <section
       className={`a2ui-surface flex w-full min-w-0 flex-col gap-2.5 ${SHAPE.l} chamfer-tr overflow-hidden border border-outline-variant bg-surface-container-lowest p-3.5 shadow-sm`}
       data-a2ui-surface={snapshot.surfaceId}
@@ -164,5 +182,14 @@ export function A2uiSurfaceCard({ snapshot }: { snapshot: A2uiSurfaceSnapshot })
         </details>
       ) : null}
     </section>
+  );
+
+  // R1 试点：只在开关打开时把 surface 包进 Themes 的范围；关闭时这里就是原样返回，
+  // 连 lazy 引用都不存在（见文件上方的 RADIX_THEMES_PILOT 说明）。
+  if (!LazyRadixThemeScope) return card;
+  return (
+    <Suspense fallback={card}>
+      <LazyRadixThemeScope themeId={themeId}>{card}</LazyRadixThemeScope>
+    </Suspense>
   );
 }

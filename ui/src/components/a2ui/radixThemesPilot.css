@@ -1,0 +1,53 @@
+/* R1 试点：把 A2UI 的语义色角色桥接到 Radix Themes 的色阶。
+ *
+ * 只在 `VITE_A2UI_RADIX_THEMES=1` 时随试点 chunk 加载。
+ *
+ * 两条纪律：
+ * 1. 作用域必须落在 surface 自己身上，并且比主题包的 `[data-a2ui-theme=…]` / `.dark [data-a2ui-theme=…]`
+ *    更高一档特异性，否则「谁生效取决于导入顺序」——那正是方案 §3 要求避免的情况。
+ * 2. 每个角色都按 Themes 的色阶语义给（参考 https://www.radix-ui.com/themes/docs/theme/color）：
+ *    step 9 = 实色、step 4 = 淡底、step 11/12 = 文字、step 6/8 = 边界。
+ *    不把 `--ink-primary` 直接赋给 `--accent-9` 就宣称整套主题一致。
+ */
+
+.a2ui-radix-scope .a2ui-surface[data-a2ui-theme] {
+  /* 强调色：实色用 9，压在其上的文字用 accent-contrast，淡底用 4，深色文字用 12。
+     A/B 实测（见 docs/testing/2026-10-06-a2ui-r1-radix-themes-pilot.md）：
+     step 9 → 主按钮文字 3.26（浅/暗都不过 4.5）；step 11 → 浅色擦线 4.77、暗色掉到 2.10。
+     同一个角色既要当填充又要当文字，Themes 的色阶里没有两边都过的单一取值。 */
+  --ink-primary: var(--accent-9);
+  --ink-on-primary: var(--accent-contrast);
+  --ink-primary-container: var(--accent-4);
+  --ink-on-primary-container: var(--accent-12);
+  --ink-primary-fixed-dim: var(--accent-6);
+
+  --ink-secondary: var(--accent-9);
+  --ink-on-secondary: var(--accent-contrast);
+  --ink-secondary-container: var(--accent-3);
+  --ink-on-secondary-container: var(--accent-12);
+
+  --ink-tertiary: var(--gray-9);
+  --ink-on-tertiary: var(--gray-1);
+
+  /* 表面层次：1 最底 → 5 最高，与 M3 的 surface-container 阶梯同向 */
+  --ink-background: var(--gray-1);
+  --ink-on-background: var(--gray-12);
+  --ink-surface: var(--gray-1);
+  --ink-surface-dim: var(--gray-3);
+  --ink-surface-container-lowest: var(--gray-1);
+  --ink-surface-container-low: var(--gray-2);
+  --ink-surface-container: var(--gray-3);
+  --ink-surface-container-high: var(--gray-4);
+  --ink-surface-container-highest: var(--gray-5);
+
+  /* 文字与边界 */
+  --ink-on-surface: var(--gray-12);
+  --ink-on-surface-variant: var(--gray-11);
+  --ink-outline: var(--gray-8);
+  --ink-outline-variant: var(--gray-6);
+
+  /* 功能色 */
+  --ink-error: var(--red-9);
+  --ink-error-container: var(--red-4);
+  --ink-on-error-container: var(--red-12);
+}

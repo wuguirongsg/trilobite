@@ -17,12 +17,48 @@ const sampleKey = params.get("sample") ?? "news";
 const appearance = params.get("appearance") === "dark" ? "dark" : "light";
 // 开发期状态样本用：提交通道挂起，用来观察 Button 的「提交中」形制（R3-3）。
 const holdSubmit = params.get("holdSubmit") === "1";
+// R1 隔离测试用：在 surface 外面渲染一小段「应用外壳代理」，用真实的应用类名
+// （titlebar / agent-md / code / strong / 带 border 的输入框）来暴露全局样式污染。
+const withShell = params.get("shell") === "1";
 
 document.documentElement.classList.toggle("dark", appearance === "dark");
+// R1 试点用 `themeStore.resolved` 决定 Themes 的 appearance；开发页直接切 class，
+// 这里把 store 字段同步成同一状态，避免「class 是暗色、Themes 还是亮色」的假象。
+useThemeStore.setState({ resolved: appearance });
 
 const snapshot = formSamples[sampleKey] ?? baselineSamples[sampleKey] ?? baselineSamples.news;
 
 const mountedAt = performance.now();
+
+/** 应用外壳代理：故意只用 App.css 已有的类名与原生元素，
+ *  这样任何全局重置/变量污染都会在计算样式里露出来。 */
+function ShellSurrogate() {
+  return (
+    <div className="shell-surrogate">
+      <header className="app-titlebar">
+        <span className="font-medium">Trilobite</span>
+        <span className="text-2xs">main · 就绪</span>
+      </header>
+      <div className="agent-md" style={{ padding: 12 }}>
+        <p>
+          壳层正文：<strong>加粗</strong>、<em>斜体</em>、<code>code()</code>、
+          <kbd>Ctrl</kbd> 与 <small>小字</small>。
+        </p>
+        <blockquote>引用块</blockquote>
+        <dl>
+          <dt>字段</dt>
+          <dd>值</dd>
+        </dl>
+      </div>
+      <div style={{ display: "flex", gap: 8, padding: 12, alignItems: "center" }}>
+        <button type="button" className="border border-outline-variant px-3 py-1">
+          壳层按钮
+        </button>
+        <input className="border" defaultValue="壳层输入" aria-label="壳层输入" />
+      </div>
+    </div>
+  );
+}
 
 function BaselineFrame() {
   useEffect(() => {
@@ -44,6 +80,7 @@ function BaselineFrame() {
 
   return (
     <main className="a2ui-baseline-frame" style={{ padding: 16 }}>
+      {withShell ? <ShellSurrogate /> : null}
       <A2uiSurfaceCard snapshot={snapshot} />
     </main>
   );

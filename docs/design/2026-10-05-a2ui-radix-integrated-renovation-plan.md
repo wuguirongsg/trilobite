@@ -97,13 +97,27 @@ R4 收口的结论：**本阶段不登记 `Callout` / `KeyValueList` / `Disclosu
 | 顺序 | 交付物 | 依赖与退出门槛 |
 |---|---|---|
 | R0 固定基线 | 同一 JSON 的新闻、任务决策、实体目录、对比/表单四类样本；现状与候选宽/窄、浅/暗截图，记录 CSS/JS 增量与字体回退 | 复用当前双栏试验；把截图对应的 JSON、窗口宽度和应用版本一并留档 |
-| R1 主题适配 | `Theme` 只在 A2UI 范围试点，`neutral`/`technical` 的明暗变量桥接，Tailwind/CSS/Portal 审查 | 应用壳和旧 surface 无变化，对比度、首屏体积、键盘焦点过门；失败即保持试验隔离 |
+| R1 主题适配 | `Theme` 只在 A2UI 范围试点，`neutral`/`technical` 的明暗变量桥接，Tailwind/CSS/Portal 审查 | 应用壳和旧 surface 无变化，对比度、首屏体积、键盘焦点过门；失败即保持试验隔离 → **2026-10-06 结论：失败，走 fallback（见下）** |
 | R2 图标 adapter | 安装图标包、逐键映射及 Lucide 局部回退；按钮/链接/独立图标语义测试 | 现有 `ICON_NAMES` 和旧快照全可渲染，不添加任意图标字符串 |
 | R3 现有组件切片 | DataTable → Chip/Stat/Progress → Button/TextField/Card → Tabs/ChoiceGroup 的视觉一致性；每个切片独立开关及回退 | 每片前端单测、A2UI 契约、视觉对照通过；L2 提交载荷与时序不变 |
 | R4 信息形态与构图 | 固定任务总览/决策模板；按样本缺口依次评估 Callout、KeyValueList、Disclosure，逐个进入 catalog | 资讯/实体/任务各多次真实生成能正确选组件，不能只在手写 JSON 中好看；模型误选时先改选择规则 |
 | R5 总验收 | 四套应用主题 × 十包浅暗抽样矩阵、键盘/读屏、窗口宽窄、真实生成、L2、回放/重启、构建与体积对比 | 满足既有 V5 和相关 `features.json` 验收项后才更新 `passes` |
 
 生产接入采用 A2UI 局部 feature flag。一个切片失败可以退回当前自有样式/图标实现；旧 JSON 与持久化快照不迁移。组件依赖继续按需使用现有三个 `@radix-ui/react-*` 包，暂不为统一名称整体切到聚合 `radix-ui`；升级时统一版本并重测共享依赖与产物。Themes 从 devDependency 移至 runtime dependency 只发生在 R1 通过后。
+
+### 6.1 R1 试点结论（2026-10-06）：不通过，走 fallback
+
+按 §3 的门槛做了一次真实试点（`<Theme>` + 16 个 `--ink-*` 角色全量桥接，只接 neutral/technical），
+四条门槛的实测结果：**隔离不过**（`:root` 变量 +892/+932；暗色下 `<html>` 的 `color-scheme` 被
+`:has()` 规则改成 `dark`，壳层原生输入框背景由白变 `rgb(59,59,59)`）；
+**对比度不过**（主按钮文字 8.59→3.26、激活页签 8.59→3.18、表头线 4.48→1.86）；
+**成本不划算**（CSS +713,019 B，是 A2UI 全部自有 CSS 的 8.2 倍）；
+**Portal 通过**（Themes 自带 portal 容器重新套 `.radix-themes`，弹层不丢主题）。
+
+根因是 `--ink-primary` 一个角色同时当填充与文字用，而 Themes 的色阶把两者分成 step 9 / 11——
+A/B 实测两个档位都无法同时满足浅暗两侧（见测试文档 §2.3）。因此按 §3 的 fallback 执行：
+**保留 Radix Primitives 与 A2UI 自有令牌/配方，Themes 留在 devDependency**；试点代码保留但默认关闭，
+再评估条件写在 `docs/testing/2026-10-06-a2ui-r1-radix-themes-pilot.md` §3。
 
 ## 7. 验收与“设计感”判据
 
