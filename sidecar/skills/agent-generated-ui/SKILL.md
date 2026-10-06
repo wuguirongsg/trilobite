@@ -1,7 +1,7 @@
 ---
 name: Agent 生成界面（A2UI）
 description: "在对话里生成 Material 3 界面：条目清单、资讯摘要、方案对比、表单选择、表格与数值、进度条、多步操作。触发词：生成界面、做个界面、UI 卡片、表单、方案对比、选择卡片、资讯摘要、列表、清单、报表、表格、进度条、A2UI、render_ui。"
-version: "1.7.0"
+version: "1.7.1"
 ---
 
 # Agent 生成界面（A2UI + Material 3）
@@ -125,6 +125,7 @@ version: "1.7.0"
 ## 规矩
 
 - 组件与属性必须在目录白名单内；`children` 用组件 id 引用；根组件 id 固定为 `root`。
+- `action.context` 若给出**必须是对象**（如 `{"scope":"a2ui-radix"}`），写成字符串会被校验器拒绝。同一个 `surfaceId` 只有首次要发 `createSurface`，之后对它做修订**只发 `updateComponents`**（重发 `createSurface` 会被拒）。
 - 校验失败会返回 `errors`（带 `path`），**最多按错误修正重试一次**；仍失败就改用文本，不要反复重试。
 - 界面**不是授权旁路**：写文件、外部副作用、删除等高风险操作仍走既有工具审批。
 - 不要把长文塞进一个 Text 或 Card 里逃避排版。

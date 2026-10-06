@@ -1,6 +1,6 @@
 # A2UI · R4 场景模板「任务总览 + 决策」（2026-10-06）
 
-状态：**R4-1 骨架已落地；R4-2 真实生成验证与 R4-3 新组件评估未做**。需求 REQ-69 / 任务 R4-1。
+状态：**R4-1 骨架已落地；R4-2 已跑满三类场景各 3 次真实生成并收口；R4-3 结论为「不登记新组件」**（依据见文末与本文件设计文档 §4.2 修订）。需求 REQ-69 / 任务 R4-1、R4-2、R4-3。
 
 ## 这一刀改了什么
 
@@ -138,3 +138,40 @@ surface `a2ui-r4-2-overview`。
 **证据边界（仍然成立）**：以上三次生成都是**同一个模型**（我）在开发会话里跑**自己写的指引**，
 证明的是「骨架可被真实链路产出」，**不是**「指引能否扳回本来会乱选的模型」。要后者，必须在
 产品自身的对话循环里做多次盲测。
+
+
+
+## R4-2 补充生成：三类场景各 3 次（2026-10-06 收口轮）
+
+**做法**：在 R4-2 前三次的基础上，对 资讯 / 实体 / 任务 各**再跑 2 次**真实 `render_ui`（同一条真实链路：`tlb_agent/a2ui/tools.py` → `catalog.py` → `validator.apply_messages` → 前端渲染器），累计 **9 次**。数据源每次都换：任务场景分别取「本次改造范围 REQ-67–72」与「全项目未收口任务」；资讯场景换头条与条目顺序；实体场景换取样集合与排序。
+
+| 场景 | 第几次 | surface | 组件数 | 结构 | 校验 |
+|---|---|---|---|---|---|
+| 任务 | 1 | `a2ui-r4-2-overview` | 13 | Column[Row[Stat×4] → Section[Row[Chip×3]] → DataTable → ChoiceGroup] | ok |
+| 任务 | 2 | `a2ui-r4-2-overview-2` rev1 | 15 | 同上四段（Stat×4 / Chip×3 / 7 行表 / ChoiceGroup） | ok（先失败 1 次，见下） |
+| 任务 | 3 | `a2ui-r4-2-overview-2` rev2 | 15 | 同上四段（全项目视图：Stat×3 / Chip×3 / 6 行表 / ChoiceGroup） | ok |
+| 资讯 | 1 | `a2ui-r4-2-news` | 9 | Column[NewsItem(lead) → Section(editorial)[List[NewsItem×5]]] | ok |
+| 资讯 | 2 | `a2ui-r4-2-news-2` rev1 | 7 | Column[NewsItem(lead) → Section(editorial)[List[NewsItem×3]]] | ok |
+| 资讯 | 3 | `a2ui-r4-2-news-2` rev2 | 7 | 换头条与顺序，结构同 rev1 | ok |
+| 实体 | 1 | `a2ui-r4-2-entity` | 14 | Column[Text → Section[Row[EntityItem×5]]] | ok |
+| 实体 | 2 | `a2ui-r4-2-entity-2` rev1 | 16 | Column[Text → Section[Row[EntityItem×6]]] | ok |
+| 实体 | 3 | `a2ui-r4-2-entity-2` rev2 | 16 | 4 条 + 相关度排序；attributes / source / children:[Link] 不变 | ok |
+
+**结果**：九次生成中**没有一次「模型想要一个目录里没有的组件」**；三类场景的组件选择与 R4-1 骨架一致（任务四段、资讯头条+分类、实体 attributes+source+children:[Link] 全部对上）。**零缺口信号**。
+
+**过程中真实触发、并被校验器拦下的两条用法错误（都给出可自纠信息）**：
+
+1. `ChoiceGroup.action.context` 必须是**对象**；第一次写成字符串 → `VALIDATION_FAILED`，`path` 指向该 props；改为 `{"scope":"a2ui-radix"}` 后通过。
+2. `createSurface` **不能对已存在的 `surfaceId` 重发**；同一 surface 的第二轮只发 `updateComponents` 即可。
+
+两条都是**用法 / 规则**问题，不是组件能力问题。按 REQ-69 第 4 条「模型误选时先改选择规则而非加组件」，处置是**改规则**——已在技能 `agent-generated-ui` 的「规矩」里补上这两条约束（v1.7.0 → v1.7.1）。
+
+**一条实现层观察（不影响本次交付）**：`updateComponents` **不会移除上一修订中已被移出组件树的组件**。任务场景第 3 次把摘要从 4 个 `Stat` 缩到 3 个，`s4` 仍留在 surface 上（`component_count` 仍计 15）。孤儿组件不在根的可达树内、不影响渲染，但 surface 会随修订缓慢膨胀。记为观察项，交 R5 / 后续处理。
+
+**证据边界（未变，且不因加跑而消除）**：九次全部由**同一模型**（执行者）在开发会话里跑**自己写的指引**。它证明的是「骨架可被真实链路稳定产出、选择不漂移」，**不证明**「指引能把一个本来会乱选的模型扳回来」——后者要在产品自身的对话循环里做盲测。该限制随 R4-2 一起标注，转入 R5（REQ-72）的真实生成多次验收。
+
+## R4-3 结论（2026-10-06）
+
+**不登记** `Callout` / `KeyValueList` / `Disclosure`。措辞与依据见设计文档 §4.2 的「R4 收口修订」：本轮证据属于**结构性无信号**（目录里没有的组件既不会被选中、也不会被报告为缺口），因此**不能**用来支持「不需要」；能确定的只是「三类已模板化场景不需要新组件」，而真正相关的「优先区表达力」问题用 `Chip` 加可选 `sublabel` 更便宜。
+
+**再评估触发条件**：① 生产盲测中同一构图点反复被迫退化；② 出现本职恰为候选组件 niche 的场景（提示块 / 折叠长文 / 字段扫读）且现有组件表达明显别扭；③ 出现高频 hack（如用 `Text` 硬拼字段表）。
