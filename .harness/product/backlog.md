@@ -33,6 +33,10 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-06] [VERIFY] **A2UI 样式静默失效的剩余项**：R3-3/R3-4 修掉了描边（`border-*` / `divide-*`）与本片组件自己的 hover/focus，但**纯文字与背景**的 `/NN` 透明度类仍不生成 CSS：`A2uiSurface.tsx` 的 `text-on-surface-variant/60`、`/80`，`A2uiActionRecord.tsx` 的 `text-on-surface-variant/70`、`/60`；`tokens.ts` 里还有三个同样失效且**已无生产调用方**的出口（`toneSurface()` 的 `bg-*/10`、`TONE_TEXT` 无碍、`ACCENT.overline` 的 `text-primary/70`），建议一并清理或改实色。处置方向：换实色令牌或改用元素 `opacity-*`；属表达层取舍，建议单独一片，不与形制混做。另有一条同类线索已一并修掉：R3-1 的 DataTable 表头线/行线此前从未渲染，本片首次落地。见 `docs/testing/2026-10-06-a2ui-r3-3-4-form-and-choice.md`。
+
+- [2026-10-06] [VERIFY] **A2UI 全局描边首次真正渲染，需要你确认观感**：`borders` 作用域开关让 surface 面板、Card、TextField、DataTable 从「没有边框」变为「1px 描边可见」，这是原类名的意图，但属全局可见变化。本片已对 R0 四样本（宽/窄 × 浅/暗）做意外边框扫描与观感核对；若你希望某一类回到无框，翻 `A2UI_FORM_FLAGS.borders` 或按组件收窄即可。同片另留一个取向问题：ChoiceGroup 奇数项的末项现在占满整行（不留空洞），代价是轻微的主次暗示，可改为「奇数时单列」。
+
 - [2026-10-06] [VERIFY] **OpenCode DeepSeek 偶发将推理过程显示为结果描述**：截图中模型只写出 `read_file` / `fetch_webpage` 的文字清单，未见实际工具块。已修复无工具收尾的 reasoning→结果兜底，并对伪工具调用文本进行一次结构化调用重试，失败后不复用行动旁白；相关回归 44 项通过（`c3914b1`）。仍待真实 OpenCode DeepSeek 新 run 复验，并从运行账本确认截图对应的原始字段。
 
 - [2026-10-05] [用户·DESIGN] **A2UI 综合改造方案：Radix Primitives + Themes + React Icons**：已形成 R0–R5 分阶段设计，覆盖主题适配、现有组件形制、语义图标映射、有限新组件、任务总览/决策模板和真实生成验收。方案为 Proposed，仅文档；不改生产实现、Sprint 或 `features.json`。见 `docs/design/2026-10-05-a2ui-radix-integrated-renovation-plan.md`。

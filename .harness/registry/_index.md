@@ -14,6 +14,12 @@
 ---
 
 <!-- 新条目追加到这里（上方） -->
+[2026-10-06 22:31] DONE A2UI R3-3/R3-4 形制对齐：量出两条系统性静默失效（Tailwind `border-*`/`divide-*` 全不渲染；`var()` 颜色 + `/NN` 透明度类不生成 CSS），修掉描边、Button 四种 variant 与待提交态、TextField 焦点/required、Card 三 variant、ChoiceGroup 奇数项留空、Tabs hover，R3-1 的表格线首次落地；tsc 0、前端 383 项、构建与门禁通过 → sessions/2026-10-06-2231.md
+
+[2026-10-06 22:02] DONE A2UI R3-2 Chip/Stat/Progress 形制对齐（REQ-70 第二片，提交 8238418，证据 `docs/testing/2026-10-06-a2ui-r3-2-chips.md`）※补记：该次工作未按 SESSION_END 写入索引
+[2026-10-06 21:48] FIX 集中修 `tabular-nums` 全站静默失效：根因是 App.css 缺 `@tailwind base;`，`--tw-*` 默认值从未生成（提交 2919871）※补记
+[2026-10-06 21:38] DONE A2UI R3-1 DataTable 形制对齐（REQ-70 第一片，提交 302aff2，证据 `docs/testing/2026-10-06-a2ui-r3-1-datatable.md`）※补记：本次前后截图逐字节一致，根因（描边不渲染）在 22:31 那次才定位
+[2026-10-06 21:22] DONE A2UI R4 收口（REQ-69）：三类场景各 3 次真实生成零缺口信号，判定不登记 Callout/KeyValueList/Disclosure（提交 e72e4dd，证据 `docs/testing/2026-10-06-a2ui-task-overview.md`）※补记
 [2026-10-06 21:08] FIX 阻止推理字段及未执行工具计划进入结果；一次结构化调用重试、44 项回归通过，真实模型复验待做（c3914b1）
 
 [2026-10-06 21:01] VERIFY 定位 OpenCode DeepSeek 推理泄入结果：无工具收尾复用工具选择轮正文，空正文又回退 reasoning_content；真实 run 原始字段待核 → ../product/backlog.md
