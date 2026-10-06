@@ -1,3 +1,12 @@
+/* `@tailwind base` 这一层不能省——Tailwind 的 `--tw-*` 默认值（`--tw-ordinal`、
+   `--tw-translate-x`、`--tw-ring-color` …）是**随 base 层输出**的，不是随 utilities 输出。
+   本文件此前只有 components/utilities 两条指令，于是这组默认值从未生成，导致"工具类自己只设
+   一个变量、其余靠拼"的那几族（`font-variant-numeric`、`transform`、`filter`、`ring`、`shadow`
+   组合）在计算值阶段整条声明失效、**静默**回落初始值——不报错、不警告，只是没效果。
+   R3-1 量 DOM 时发现 `tabular-nums` 计算值为 normal，顺根追到这里。
+   `preflight` 仍按 tailwind.config.cjs 关闭，所以 base 层只会输出这组默认值、不带来任何 reset；
+   下面的 reset 仍由本文件手工处理。 */
+@tailwind base;
 @tailwind components;
 @tailwind utilities;
 

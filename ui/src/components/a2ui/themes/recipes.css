@@ -364,9 +364,6 @@
   padding-block: 8px;
 }
 .a2ui-surface .a2ui-table td { color: var(--a2ui-body-color); }
-/* 数值列等宽数字（R3-1）。这里直接写声明、不走 Tailwind 的 `tabular-nums` 工具类：
-   本项目 `preflight: false`，base 层没定义那组 `--tw-*` 默认值，该族工具类会静默失效。 */
-.a2ui-surface .a2ui-table :is(th, td).a2ui-num { font-variant-numeric: tabular-nums; }
 .a2ui-surface .a2ui-field {
   background: var(--a2ui-card-background);
   border-radius: var(--a2ui-radius-card);

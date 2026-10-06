@@ -50,12 +50,11 @@ export function dataTableFormClasses(enabled: boolean): DataTableFormClasses {
     cellPadding: "py-2",
     // 数值列等宽数字：同列数字按位对齐，竖着扫读时不用重新定位小数点。
     //
-    // 刻意**不用** Tailwind 的 `tabular-nums` 工具类：本项目 `preflight: false`，
-    // base 层没有定义 `--tw-ordinal` / `--tw-slashed-zero` / `--tw-numeric-figure` /
-    // `--tw-numeric-fraction`，那族 `font-variant-numeric` 工具类拼出的 var() 串无效，
-    // 会**静默失效**（实测计算值回落 `normal`，见 docs/testing/2026-10-06-a2ui-r3-1-datatable.md）。
-    // 声明改放 recipes.css，与既有的 `.a2ui-news-meta`、`.a2ui-entity-attr-value` 同一做法。
-    numeric: "a2ui-num",
+    // 用 Tailwind 原生的 `tabular-nums`。它此前**静默失效**（实测计算值回落 normal），
+    // 根因不是这个类写错，而是 App.css 里没有 `@tailwind base;`——`--tw-*` 默认值随 base 层
+    // 输出，缺了那层，整族"拼 var()"的工具类都会整条声明无效。已在 App.css 补回该指令，
+    // 见 docs/testing/2026-10-06-a2ui-r3-1-datatable.md「集中修」一节。
+    numeric: "tabular-nums",
     // 表头文字短且是列标签，折成两行会削弱"这是表头"的观感。
     headerNowrap: "whitespace-nowrap",
   };

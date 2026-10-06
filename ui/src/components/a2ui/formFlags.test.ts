@@ -12,7 +12,7 @@ describe("R3 形制切片开关", () => {
     expect(on.headRule).toBe("border-outline"); // 表头线比行线更实
     expect(on.rowRule).toBe("border-outline-variant");
     expect(on.rowHover).toBe("hover:bg-surface-container"); // 交互态用实色令牌
-    expect(on.numeric).toBe("a2ui-num"); // 数值列等宽数字（声明在 recipes.css，不走 Tailwind 工具类）
+    expect(on.numeric).toBe("tabular-nums"); // 数值列等宽数字（Tailwind 工具类，依赖 base 层 --tw-* 默认值）
     expect(on.cellPadding).toBe("py-2");
     // 令牌纪律：不给 var() 颜色叠透明度（改造前的 /50 正是这类写法）
     expect(on.rowRule).not.toContain("/");

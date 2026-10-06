@@ -107,3 +107,67 @@ R3-1 自身只加了类名字符串与一条 CSS 声明，解释不了这个量�
    要看到差别需要数字宽度敏感的场景（多位数金额、长数字）。
 2. 真实窗口观感仍需你重启应用后看一眼（`dev:no-watch` 不监听文件变化，改动前的模块会被缓存）。
 3. R3-1 只做 DataTable；Chip/Stat/Progress（R3-2）、Button/TextField/Card（R3-3）、Tabs/ChoiceGroup（R3-4）未动。
+
+
+
+---
+
+## 集中修：`tabular-nums` 失效的根因与修复（2026-10-06 追加）
+
+你选了 **A（集中修）**。追下去发现根因比"缺几个变量"更靠前一步。
+
+### 根因
+
+`ui/src/App.css` 开头只有两条指令：
+
+```css
+@tailwind components;
+@tailwind utilities;
+```
+
+**没有 `@tailwind base;`**。而 Tailwind 的 `--tw-*` 默认值（`--tw-ordinal`、`--tw-translate-x`、
+`--tw-ring-color` …）是**随 base 层输出**的——这一层从未生成，所以那组变量在产物里一个都不存在。
+
+探针：`--tw-pinch-zoom` 与 `--tw-contain-size` 没有任何工具类会用到，修前产物里计数为 **0**，是干净的判据。
+
+### 修复
+
+在 `App.css` 补回 `@tailwind base;`。`preflight` 仍按 `tailwind.config.cjs` 关闭，因此 base 层
+**只输出那组默认值，不带来任何 reset**（产物实测：无 `tab-size:4`、无 `::-moz-focus-inner`、
+无 `summary{display:list-item}`；reset 仍由 `App.css` 手工处理，分工不变）。
+
+同时**撤回 R3-1 的绕法**：数值列改回 Tailwind 原生 `tabular-nums`，`recipes.css` 里的 `.a2ui-num` 与
+它的声明一并删除。
+
+### 验证
+
+| 项 | 结果 |
+|---|---|
+| 产物探针 | `--tw-pinch-zoom` / `--tw-contain-size` 出现（修前为 0） |
+| preflight 残留 | 无 |
+| dist CSS 合计 | 311,241 → 313,735 B（**+2,494 B**） |
+| 真实 DOM（920px） | 三个纯数字列 `font-variant-numeric` = `tabular-nums`（撤回绕法后仍如此） |
+| 真实 DOM（420px） | `scrollsInside=true`（表格 448 / 容器 352） |
+| `tsc` / `vitest` | 无错；**51 文件 369 项全过**（新增 `tailwindBaseLayer.test.ts` 1 项防回归） |
+| 12 张截图 vs 修前 | `cmp` **逐字节一致**（本批样本没有用到受影响的那几族工具类） |
+
+### 必须说清的连带影响
+
+同一条根因下，**所有"自我只设一个变量、其余靠拼"的工具类族此前都是空操作**，而本仓库用得很密：
+`-translate-x-1/2` / `-translate-y-1/2`（居中）、`group-hover:scale-*`、`rotate-*`、
+`backdrop-blur-*`（弹层）、`focus:ring-*`、`blur-xl`、`drop-shadow-*` —— 代码里 **60+ 处**
+（`grep` 已达上限被截断）。补回 base 层后这些会**开始真正生效**：
+
+- 居中类元素（`left-1/2 -translate-x-1/2` 的浮层、拖拽把手）位置会移动；
+- 弹层的背景模糊会出现；
+- 焦点环、hover 缩放、图标位移会出现。
+
+这是**「恢复本来正确的行为」，不是引入新样式**；但它是一次**全应用范围的视觉变化**，与本片
+（A2UI DataTable）无关。**未经我验证**：这些变化在各界面具体长什么样。建议单独立项做前后对照截图
+再决定是否随某次发布一起上。
+
+### 一条自我更正
+
+本轮中途我曾说"集中修已落"，那是**错的**：当时假设的路径 `ui/src/styles.css` 根本不存在，
+编辑没有落盘，`a2ui-num` 绕法当时仍在原处（也因此中途那次"复采"与修前逐字节相同，属于无效证据）。
+真正落盘是本节这一次；上面表格里的数据全部来自落盘之后的重新验证。

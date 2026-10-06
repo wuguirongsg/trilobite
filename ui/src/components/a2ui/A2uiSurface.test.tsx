@@ -467,7 +467,7 @@ describe("数据展示组件（Progress / DataTable）", () => {
     expect(html).toContain("text-right"); // 整列是数字 → 右对齐
     expect(html).toContain("text-left"); // 文本列保持左对齐
     expect(html).toContain("border-collapse"); // preflight 关闭：表格必须显式重置
-    expect(html).toContain("a2ui-num"); // R3-1：数值列等宽数字（声明在 recipes.css）
+    expect(html).toContain("tabular-nums"); // R3-1：数值列等宽数字（Tailwind 工具类 + base 层 --tw-* 默认值）
     expect(html).toContain("hover:bg-surface-container"); // R3-1：行 hover（实色令牌）
     expect(html).toContain("min-w-[32rem]"); // R3-1：窄屏不压扁列宽，改为容器内横向滚动
     expect(html).toContain("来源分布");
