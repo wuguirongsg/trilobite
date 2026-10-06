@@ -47,6 +47,10 @@ export function A2uiRadixThemeScope({
       grayColor={pack.grayColor}
       radius="medium"
       scaling="100%"
+      // 注意：`@radix-ui/themes@3.3.0` 的公开 `Theme` 内部**强制 isRoot: true**，
+      // 不暴露 `isRoot` 属性（类型上也确认过）。于是包裹层会被加上 `min-height: 100vh`，
+      // 且 `data-is-root-theme="true"` 会让 `:root:where(:has(...))` 那两条规则命中 <html>。
+      // 这两条只能用 CSS 抵消，见 radixThemesPilot.css 顶部。
       className="a2ui-radix-scope"
     >
       {children}

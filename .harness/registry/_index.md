@@ -14,7 +14,9 @@
 ---
 
 <!-- 新条目追加到这里（上方） -->
-[2026-10-06 22:48] VERIFY R1 试点结论：Radix Themes **不接入生产**——隔离不过（`:root` 变量 +892/+932、暗色下 `:has()` 把 `<html>` color-scheme 改成 dark、壳层输入框背景变 `rgb(59,59,59)`）、对比度不过（主按钮 8.59→3.26、页签 8.59→3.18、表头线 4.48→1.86）、成本 +713,019 B CSS（自有 CSS 的 8.2 倍）；Portal 通过；根因是 `--ink-primary` 角色重载，step 9/11 两档都无法兼顾填充与文字 → sessions/2026-10-06-2248.md
+[2026-10-06 23:05] FIX R1 试点复查（用户质疑「样式变化不大」）：确认试点确实生效（DOM 有 `.a2ui-radix-scope`、`--ink-primary` `#00507d`→`#0090ff`、主按钮背景 `rgb(0,80,125)`→`rgb(0,144,255)`、截图 36% 像素变化）；同时查出第一版**接法有误**——3.3.0 公开 `Theme` 强制 `isRoot: true`，导致包裹层 `min-height: 100vh`（每块界面预留一整屏空白）与 `:has()` 改 `<html>` 的 `color-scheme`；CSS 抵消后 **app shell 差异归零**。结论不变（对比度结构性不过 + 713KB 成本 + 需对抗库默认行为），但「隔离不过」一项已修正 → sessions/2026-10-06-2305.md
+
+[2026-10-06 22:48] VERIFY R1 试点结论：Radix Themes **不接入生产**——对比度不过（主按钮 8.59→3.26、页签 8.59→3.18、表头线 4.48→1.86）、成本 +713,019 B CSS（自有 CSS 的 8.2 倍）、需对抗 `isRoot` 默认行为；Portal 通过 → sessions/2026-10-06-2248.md
 
 [2026-10-06 22:31] DONE A2UI R3-3/R3-4 形制对齐：量出两条系统性静默失效（Tailwind `border-*`/`divide-*` 全不渲染；`var()` 颜色 + `/NN` 透明度类不生成 CSS），修掉描边、Button 四种 variant 与待提交态、TextField 焦点/required、Card 三 variant、ChoiceGroup 奇数项留空、Tabs hover，R3-1 的表格线首次落地；tsc 0、前端 383 项、构建与门禁通过 → sessions/2026-10-06-2231.md
 

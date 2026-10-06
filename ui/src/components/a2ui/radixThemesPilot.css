@@ -10,6 +10,20 @@
  *    不把 `--ink-primary` 直接赋给 `--accent-9` 就宣称整套主题一致。
  */
 
+/* ── 抵消 `Theme` 的「根主题」副作用（= 手工模拟 isRoot=false）────────────────
+   @radix-ui/themes@3.3.0 导出的 `Theme` 内部强制 `isRoot: true`，不提供关闭开关，
+   于是它会给包裹层加 `min-height: 100vh`，并让 `data-is-root-theme="true"` 命中
+   `:root:where(:has(.radix-themes[data-is-root-theme='true']…))`，把 <html> 的
+   `color-scheme` 改成 dark —— 实测后果是「每块生成界面在文档流里预留一整屏空白」
+   加上「全应用原生输入框在暗色下变暗」。这里逐条抵消，作为对库默认行为的绕行。 */
+.a2ui-radix-scope[data-is-root-theme="true"] {
+  min-height: 0;
+}
+html:has(.a2ui-radix-scope[data-is-root-theme="true"]) {
+  /* 应用自己从不设置 color-scheme（实测试点前为 normal），这里恢复基线 */
+  color-scheme: normal;
+}
+
 .a2ui-radix-scope .a2ui-surface[data-a2ui-theme] {
   /* 强调色：实色用 9，压在其上的文字用 accent-contrast，淡底用 4，深色文字用 12。
      A/B 实测（见 docs/testing/2026-10-06-a2ui-r1-radix-themes-pilot.md）：

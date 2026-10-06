@@ -108,16 +108,22 @@ R4 收口的结论：**本阶段不登记 `Callout` / `KeyValueList` / `Disclosu
 ### 6.1 R1 试点结论（2026-10-06）：不通过，走 fallback
 
 按 §3 的门槛做了一次真实试点（`<Theme>` + 16 个 `--ink-*` 角色全量桥接，只接 neutral/technical），
-四条门槛的实测结果：**隔离不过**（`:root` 变量 +892/+932；暗色下 `<html>` 的 `color-scheme` 被
-`:has()` 规则改成 `dark`，壳层原生输入框背景由白变 `rgb(59,59,59)`）；
-**对比度不过**（主按钮文字 8.59→3.26、激活页签 8.59→3.18、表头线 4.48→1.86）；
-**成本不划算**（CSS +713,019 B，是 A2UI 全部自有 CSS 的 8.2 倍）；
-**Portal 通过**（Themes 自带 portal 容器重新套 `.radix-themes`，弹层不丢主题）。
+结论：**不通过，走 fallback**。三条判定依据：
 
-根因是 `--ink-primary` 一个角色同时当填充与文字用，而 Themes 的色阶把两者分成 step 9 / 11——
-A/B 实测两个档位都无法同时满足浅暗两侧（见测试文档 §2.3）。因此按 §3 的 fallback 执行：
-**保留 Radix Primitives 与 A2UI 自有令牌/配方，Themes 留在 devDependency**；试点代码保留但默认关闭，
-再评估条件写在 `docs/testing/2026-10-06-a2ui-r1-radix-themes-pilot.md` §3。
+1. **对比度不过**（结构性）：主按钮文字 8.59 → 3.26、激活页签 8.59 → 3.18、表头线 4.48 → 1.86。
+   根因是 `--ink-primary` 一个角色同时当填充与文字用，而 Themes 的色阶把两者分成 step 9 / 11——
+   A/B 实测两档都无法同时满足浅暗两侧；要过就得先重构 A2UI 自己的令牌层（14 处调用 + 10 包 × 明暗门禁）。
+2. **成本不划算**：CSS +713,019 B（A2UI 全部自有 CSS 才 86,647 B），换来的指标改善为 0。
+3. **需要与库的默认行为对抗**：3.3.0 的公开 `Theme` 强制 `isRoot: true`，会给包裹层加
+   `min-height: 100vh`（每块界面预留一整屏空白）并让 `:has()` 规则改掉 `<html>` 的 `color-scheme`；
+   该属性不可关闭，只能 CSS 抵消。
+
+澄清一条第一版曾误判的结论：**隔离本身可以做到**——抵消根副作用后，8 个视图的外壳指纹全部零差异；
+`:root` 上多出的 892/932 个变量是惰性污染（与 89 个自有变量零重名）。Portal **通过**
+（Themes 自带 portal 容器重新套 `.radix-themes`，弹层不丢主题）。
+
+因此按 §3 的 fallback 执行：**保留 Radix Primitives 与 A2UI 自有令牌/配方，Themes 留在 devDependency**；
+试点代码保留但默认关闭，再评估条件写在 `docs/testing/2026-10-06-a2ui-r1-radix-themes-pilot.md` §3。
 
 ## 7. 验收与“设计感”判据
 
