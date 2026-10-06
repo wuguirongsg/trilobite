@@ -1810,13 +1810,7 @@ def _find_dsml_start(text: str) -> int | None:
 
 
 def _visible_answer_from_ai_message(message: AIMessage) -> str:
-    """Recover the user-facing reply from a no-tool round.
-
-    Tool-selection streaming shows narration as thought. Thinking models such as
-    DeepSeek often then emit an empty ``content`` on the second final-answer
-    pass, leaving the chat bubble blank. Reuse the first round's visible text,
-    or reasoning if that is all the model returned.
-    """
+    """Reuse only user-visible content from a no-tool round, never reasoning."""
     splitter = _ThinkTagSplitter()
     _, visible = splitter.feed(_content_str(getattr(message, "content", "")))
     _, flushed = splitter.flush()
@@ -1824,9 +1818,15 @@ def _visible_answer_from_ai_message(message: AIMessage) -> str:
     idx = _find_dsml_start(text)
     if idx is not None:
         text = text[:idx].rstrip()
-    if text:
-        return text
-    return _reasoning_str_from_chunk(message).strip()
+    return text
+
+
+_TEXT_TOOL_CALL_RE = re.compile(r"(?m)^\s*(?:\d+[.)]\s*)?([a-zA-Z_]\w*)\s*\(")
+
+
+def _has_unexecuted_tool_call_text(text: str, tool_names: set[str]) -> bool:
+    """Detect tool calls written as prose instead of structured tool_calls."""
+    return any(match.group(1) in tool_names for match in _TEXT_TOOL_CALL_RE.finditer(text))
 
 
 async def _astream_filtered_events(llm, messages):
@@ -1838,6 +1838,7 @@ async def _astream_filtered_events(llm, messages):
     pending = ""
     splitter = _ThinkTagSplitter()
     aggregate = None
+    emitted_visible = False
     async for chunk in llm.astream(messages):
         aggregate = chunk if aggregate is None else aggregate + chunk
         reasoning = _reasoning_str_from_chunk(chunk)
@@ -1857,13 +1858,17 @@ async def _astream_filtered_events(llm, messages):
             before = pending[:idx].rstrip()
             if before:
                 yield {"type": "token", "content": before}
+                emitted_visible = True
             _debug_raw_chunk("final_answer", aggregate)
             if aggregate is not None:
                 yield {"type": "__usage__", "message": message_chunk_to_message(aggregate)}
+            if not emitted_visible:
+                yield {"type": "token", "content": "模型未返回可展示的答复，请重试。"}
             return  # 截断：后续 DSML 块全部丢弃
         # 安全刷出，尾部保留 _DSML_HOLD 个字符以捕捉跨 chunk 的标记
         if len(pending) > _DSML_HOLD:
             yield {"type": "token", "content": pending[:-_DSML_HOLD]}
+            emitted_visible = True
             pending = pending[-_DSML_HOLD:]
     _debug_raw_chunk("final_answer", aggregate)
     thought, visible = splitter.flush()
@@ -1872,8 +1877,11 @@ async def _astream_filtered_events(llm, messages):
     pending += visible
     if pending:
         yield {"type": "token", "content": pending}
+        emitted_visible = True
     if aggregate is not None:
         yield {"type": "__usage__", "message": message_chunk_to_message(aggregate)}
+    if not emitted_visible:
+        yield {"type": "token", "content": "模型未返回可展示的答复，请重试。"}
 
 
 async def _astream_filtered(llm, messages):
@@ -2441,6 +2449,7 @@ async def _run_chat_stream(req: ChatRequest) -> AsyncIterator[str]:
     completion_retries = 0
     _MAX_COMPLETION_RETRIES = 1
     false_limit_retries = 0
+    text_tool_call_retries = 0
 
     tool_map = {t.name: t for t in tools}
     llm = get_llm(
@@ -2560,9 +2569,22 @@ async def _run_chat_stream(req: ChatRequest) -> AsyncIterator[str]:
 
             if not response.tool_calls:
                 # 无工具调用 → 先做协议自检，再做任务完成复盘，最后才输出正文。
-                # 工具选择轮已把可见正文当成 thought 流过；思考模型第二次生成常
-                # 只剩 reasoning、content 为空，导致气泡空白。有可复用正文时直接发出。
+                # 工具选择轮的可见正文可能只是行动旁白，不能复用未执行的调用清单。
                 final_preview = _visible_answer_from_ai_message(response)
+                unexecuted_tool_text = _has_unexecuted_tool_call_text(
+                    final_preview, set(tool_map)
+                )
+                if unexecuted_tool_text and text_tool_call_retries < 1 and rounds_used < max_rounds:
+                    text_tool_call_retries += 1
+                    messages.append(response)
+                    messages.append(HumanMessage(content=(
+                        "【系统提示】你刚才只在正文中写出了工具调用，运行时没有收到结构化 "
+                        "tool_calls，因此一个工具也没有执行。若需要工具，请现在通过绑定工具"
+                        "发出真正的 tool_calls；不要再用正文列出调用。"
+                    )))
+                    continue
+                if unexecuted_tool_text:
+                    final_preview = ""
 
                 # 反虚假自述：本轮一次工具都没执行，却声称"到达工具调用上限"。
                 # 重新提示它实际开工，而不是把这段自我复读原样返回给用户。
@@ -2640,12 +2662,19 @@ async def _run_chat_stream(req: ChatRequest) -> AsyncIterator[str]:
                         messages.append(HumanMessage(content=review["continue_prompt"]))
                         continue
 
+                final_messages = messages
+                if unexecuted_tool_text:
+                    final_messages = [*messages, HumanMessage(content=(
+                        "【系统提示】本轮没有执行工具。只给用户可交付的答复；"
+                        "不要把思考过程或尚未执行的工具调用写成结果，"
+                        "需要工具证据而未取得时如实说明。"
+                    ))]
                 if final_preview and not had_invariant_fix:
                     yield _sse({"type": "token", "content": final_preview})
                 elif _should_use_ollama_thinking(final_inference):
                     try:
                         async for event in _astream_ollama_thinking_events(
-                            messages, request_inference, final_inference
+                            final_messages, request_inference, final_inference
                         ):
                             yield _sse(event)
                     except Exception as exc:
@@ -2654,12 +2683,12 @@ async def _run_chat_stream(req: ChatRequest) -> AsyncIterator[str]:
                             "content": f"Ollama thinking 流不可用，已回退普通输出：{exc}\n",
                         })
                         async for event in _stream_foreground(
-                            _astream_filtered_events(llm, messages), "final_answer", messages
+                            _astream_filtered_events(llm, final_messages), "final_answer", final_messages
                         ):
                             yield event
                 else:
                     async for event in _stream_foreground(
-                        _astream_filtered_events(llm, messages), "final_answer", messages
+                        _astream_filtered_events(llm, final_messages), "final_answer", final_messages
                     ):
                         yield event
                 try:

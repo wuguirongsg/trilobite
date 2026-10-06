@@ -157,3 +157,22 @@ def test_final_answer_stream_separates_reasoning_from_tokens():
         "验证完成。"
     ]
 
+
+def test_reasoning_only_final_answer_does_not_become_result_text():
+    class FakeLlm:
+        async def astream(self, _messages):
+            yield AIMessageChunk(
+                content="",
+                additional_kwargs={"reasoning_content": "Let me call read_file first."},
+            )
+
+    async def collect():
+        return [event async for event in _astream_filtered_events(FakeLlm(), [])]
+
+    events = asyncio.run(collect())
+    assert [event["content"] for event in events if event["type"] == "thought"] == [
+        "Let me call read_file first."
+    ]
+    assert [event["content"] for event in events if event["type"] == "token"] == [
+        "模型未返回可展示的答复，请重试。"
+    ]

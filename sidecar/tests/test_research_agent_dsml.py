@@ -11,6 +11,7 @@ from tlb_agent.agents.research_agent import (
     _build_context_message,
     _coerce_dsml_tool_calls,
     _find_dsml_start,
+    _has_unexecuted_tool_call_text,
     _normalize_dsml_tags,
     _parse_dsml_tool_calls,
     _needs_unbound_project_selection,
@@ -172,12 +173,25 @@ def test_visible_answer_reuses_tool_round_content_instead_of_leaving_bubble_empt
     )
 
 
-def test_visible_answer_falls_back_to_reasoning_when_content_empty():
+def test_visible_answer_never_falls_back_to_reasoning_when_content_empty():
     message = AIMessage(
         content="",
         additional_kwargs={"reasoning_content": "目标市场还不清楚，需要先问用户。"},
     )
-    assert _visible_answer_from_ai_message(message) == "目标市场还不清楚，需要先问用户。"
+    assert _visible_answer_from_ai_message(message) == ""
+
+
+def test_unexecuted_tool_call_text_is_not_a_final_answer():
+    tool_names = {"read_file", "fetch_webpage"}
+    model_text = (
+        "Let me write the tool calls:\n"
+        "1. read_file(path=\"sidecar/tlb_agent/a2ui/catalog.py\")\n"
+        "2. fetch_webpage(url=\"https://www.radix-ui.com/themes/docs/components\")"
+    )
+    assert _has_unexecuted_tool_call_text(model_text, tool_names)
+    assert not _has_unexecuted_tool_call_text(
+        "read_file 已返回目录内容，以下是核对结果。", tool_names
+    )
 
 
 def test_visible_answer_strips_think_tags_and_dsml():
