@@ -14,6 +14,8 @@
 ---
 
 <!-- 新条目追加到这里（上方） -->
+[2026-10-06 17:00] DONE A2UI R0 收窄收口 + R2 图标适配（38 键 Radix + 6 键 lucide 回退，提交 d272c6b）→ sessions/2026-10-06-1700.md
+
 [2026-10-05 23:05] DONE A2UI R0 固定基线（四类样本 + 20 张截图 + 体积/耗时数字，提交 9a5ef96）→ sessions/2026-10-05-2305.md
 
 [2026-10-05 22:21] DECISION Proposed：A2UI 分层使用 Radix Primitives、局部 Themes 与 Radix Icons；保留 M3 主题与 JSON 契约，按 R0–R5 验证 CSS 隔离、图标映射、组件及构图 → decisions/2026-10-05-a2ui-radix-integrated.md
