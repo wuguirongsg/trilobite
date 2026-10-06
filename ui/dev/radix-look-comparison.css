@@ -1,0 +1,154 @@
+/* "官网观感"对照切片 · 右侧受控构图的样式（开发期，不进生产构建）。
+ *
+ * 这里**不引** `@radix-ui/themes/styles.css`（713 KB 组件库 CSS），
+ * 只用 `@radix-ui/colors` 的色阶变量（MIT，每标度 ~1 KB）+ 我们自己写的形制。
+ * 参考 https://www.radix-ui.com/themes/docs/theme/color 的色阶语义：
+ *   1–2 页面底、3–5 组件底、6–8 边界、9–10 实色、11–12 文字。
+ */
+
+.rl-root {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 20px;
+  padding: 20px;
+  align-items: start;
+  font-family: "Inter", "Noto Sans SC", "PingFang SC", system-ui, sans-serif;
+  color: var(--gray-12);
+}
+@media (max-width: 880px) {
+  .rl-root { grid-template-columns: minmax(0, 1fr); }
+}
+
+.rl-lane { min-width: 0; }
+.rl-lane-label {
+  margin: 0 0 8px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--gray-11);
+}
+
+/* ── 卡片 ────────────────────────────────────────────────────────────── */
+.rl-panel { display: flex; flex-direction: column; gap: 20px; }
+
+.rl-card {
+  background: var(--gray-1);
+  border: 1px solid var(--gray-5);
+  border-radius: 12px;
+  padding: 20px;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 4px 12px rgb(0 0 0 / 0.04);
+}
+.rl-card-head { margin-bottom: 16px; }
+.rl-card-head h3 { margin: 0 0 4px; font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
+.rl-card-head p { margin: 0; font-size: 13px; color: var(--gray-11); }
+
+/* ── 邀请行：输入框 + 实色按钮 ────────────────────────────────────────── */
+.rl-invite { display: flex; gap: 8px; margin-bottom: 12px; }
+.rl-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 34px;
+  padding: 0 10px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--gray-12);
+  background: var(--gray-1);
+  border: 1px solid var(--gray-7);
+  border-radius: 8px;
+  outline: none;
+}
+.rl-input::placeholder { color: var(--gray-9); }
+.rl-input:focus { border-color: var(--blue-8); box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue-8) 25%, transparent); }
+
+.rl-btn {
+  height: 34px;
+  padding: 0 14px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  white-space: nowrap;
+}
+/* 实色按钮：官网用的是 step 9（白字压在上面的对比度只有 3.26，低于本项目 4.5 的文字门禁）。
+   这里给出**过门**的变体：浅色用 step 11（白字 4.77），暗色用 step 9 压暗到 ~62%（白字 ≈4.6）。
+   如果更想保留官网那种亮蓝，就得为「控件标签」显式放宽门禁——两条路的数字见对照文档。 */
+.rl-btn-solid { background: var(--blue-11); color: white; }
+.dark .rl-btn-solid { background: color-mix(in srgb, var(--blue-9) 62%, #0b0b0b); color: white; }
+.rl-btn-solid:hover { filter: brightness(1.08); }
+.rl-btn-soft { background: var(--gray-3); color: var(--gray-12); border-color: var(--gray-6); }
+.rl-btn-soft:hover { background: var(--gray-4); }
+.rl-btn-danger { background: white; color: var(--red-11); border-color: var(--red-6); }
+
+/* ── 成员行：头像 + 名字 + 邮箱 + 操作 ─────────────────────────────────── */
+.rl-rows { list-style: none; margin: 0; padding: 0; }
+.rl-row {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1.1fr) minmax(0, 1.4fr) 28px;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--gray-4);
+}
+.rl-row:first-child { border-top: 0; }
+.rl-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9999px;
+  font-size: 13px;
+  font-weight: 600;
+  color: white;
+  background: var(--gray-9);
+}
+.rl-avatar-slate { background: linear-gradient(135deg, #6e56cf, #4c3a99); }
+.rl-avatar-sage { background: linear-gradient(135deg, #30a46c, #218358); }
+.rl-avatar-amber { background: linear-gradient(135deg, #ffb224, #e5484d); }
+.rl-avatar-blue { background: linear-gradient(135deg, #0090ff, #0d74ce); }
+.rl-row-name { font-size: 14px; font-weight: 450; color: var(--gray-12); }
+.rl-row-meta { font-size: 13px; color: var(--gray-11); overflow: hidden; text-overflow: ellipsis; }
+.rl-row-action {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; border-radius: 6px; color: var(--gray-11); cursor: pointer;
+}
+.rl-row-action:hover { background: var(--gray-4); color: var(--gray-12); }
+
+/* ── 通知：左说明 + 右开关列 ─────────────────────────────────────────── */
+.rl-notify {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 16px;
+  padding: 16px 0;
+  border-top: 1px solid var(--gray-4);
+}
+.rl-notify:first-of-type { border-top: 0; }
+.rl-notify-text h4 { margin: 0 0 4px; font-size: 14px; font-weight: 600; }
+.rl-notify-text p { margin: 0; font-size: 13px; line-height: 1.5; color: var(--gray-11); max-width: 34ch; }
+
+.rl-switches { display: flex; flex-direction: column; gap: 6px; }
+.rl-switch-row { display: grid; grid-template-columns: 32px 52px; align-items: center; gap: 8px; }
+.rl-switch {
+  position: relative;
+  width: 32px;
+  height: 18px;
+  border-radius: 9999px;
+  background: var(--gray-6);
+  transition: background 120ms ease;
+}
+.rl-switch::after {
+  content: "";
+  position: absolute;
+  top: 2px; left: 2px;
+  width: 14px; height: 14px;
+  border-radius: 9999px;
+  background: white;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.2);
+  transition: transform 120ms ease;
+}
+.rl-switch.is-on { background: var(--blue-9); }
+.rl-switch.is-on::after { transform: translateX(14px); }
+.rl-switch-label { font-size: 13px; color: var(--gray-12); }
