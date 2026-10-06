@@ -1,0 +1,42 @@
+{
+  "base": "http://localhost:31442",
+  "count": 4,
+  "shots": [
+    {
+      "view": "current",
+      "sample": "overview",
+      "size": "wide",
+      "appearance": "light",
+      "width": 920,
+      "file": "current-overview-wide-light.png",
+      "bytes": 62396
+    },
+    {
+      "view": "current",
+      "sample": "overview",
+      "size": "narrow",
+      "appearance": "light",
+      "width": 420,
+      "file": "current-overview-narrow-light.png",
+      "bytes": 58469
+    },
+    {
+      "view": "current",
+      "sample": "overview",
+      "size": "wide",
+      "appearance": "dark",
+      "width": 920,
+      "file": "current-overview-wide-dark.png",
+      "bytes": 62974
+    },
+    {
+      "view": "current",
+      "sample": "overview",
+      "size": "narrow",
+      "appearance": "dark",
+      "width": 420,
+      "file": "current-overview-narrow-dark.png",
+      "bytes": 59235
+    }
+  ]
+}

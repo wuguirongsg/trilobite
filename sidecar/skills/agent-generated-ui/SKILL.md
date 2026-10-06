@@ -1,7 +1,7 @@
 ---
 name: Agent 生成界面（A2UI）
 description: "在对话里生成 Material 3 界面：条目清单、资讯摘要、方案对比、表单选择、表格与数值、进度条、多步操作。触发词：生成界面、做个界面、UI 卡片、表单、方案对比、选择卡片、资讯摘要、列表、清单、报表、表格、进度条、A2UI、render_ui。"
-version: "1.6.0"
+version: "1.7.0"
 ---
 
 # Agent 生成界面（A2UI + Material 3）
@@ -18,6 +18,7 @@ version: "1.6.0"
 - **选择或填写**：让用户挑一个、填几个参数
 - **表格与数值**：指标、统计、进度、时间线
 - **多步操作**：向导、检查清单、状态回显
+- **状态总览与决策**：一批任务/事项的进度、优先级，以及"接下来先做什么"的取舍
 
 一句话判据：**内容主要是「一列东西」→ 用界面；主要是「一段道理」（解释、结论、代码、推理链）→ 用文本。**
 
@@ -78,7 +79,7 @@ version: "1.6.0"
 10. **拿不到的数据照实写**：价格 / 起订量 / 销量这类字段取不到时，写"需登录查看""未标注"这类事实，**不要编造数值**；`Link.href` 只放核实过的公开地址。
 11. **选择不留白**：凡是"要不要 / 选哪个 / 选哪几个"，用 `ChoiceGroup` 收口；正文只说清取舍与建议，不要把可选项抄一遍。同一修订、同一选择组只会执行一次——用户想改选，等服务端出新修订即可。
 
-## 四种常用构图
+## 五种常用构图
 
 - **资讯速览**：先用 `web_search` 取到真实原文链接，再用 `fetch_article_previews` 预查候选报道的原文配图和发布时间，优先选有真实配图的报道做头条。可见短标题/日期 → 1 条头条 `NewsItem(lead)` → 分类 `Section(variant="editorial")` → 紧凑 `List[NewsItem(standard)]`。每条都填真实标题、1~2 句摘要、来源、原文 `url`；`render_ui` 会按原文自动补齐遗漏的可核实图片和时间。图片或时间无法核实时不编造；新闻界面若一张可核实图片都没有会被拒绝，请换有图的原文链接重试。来源属于每条报道，不放在栏目副标题。若没有明显头条，就只用分组列表。
 - **方案对比**：先给一句选择依据或关键差异；少量 Stat/Chip 标数字与状态，三个以上字段用 DataTable。每个方案确实需要独立操作时才各用一张 Card；要让用户拍板时，末尾放一个 `ChoiceGroup`（`options` = 各方案名，`mode="single"`），而不是让用户手打"我选 B"。
@@ -94,6 +95,30 @@ version: "1.6.0"
   ```
 
   字段**一律走 `attributes`**（写进 `subtitle` 或另开几个 `Text` 就散了）；取不到的值照实写"需登录查看""未标注"；只有在有可核实配图时才给 `image`（同时给 `imageAlt`）。一屏 3~6 条，多了分 `Section`。
+
+- **任务总览与决策**：先说清"有多少、最要紧的是哪几件"，再让用户拍板。固定四段——
+
+  1. **顶部摘要**：`Row`（`gap="m"`、`wrap=true`）里放 2~4 个 `Stat`（总数 / P0 / 逾期 / 最近截止）。数字必须由真实数据算出；算不出就少放一个，别写"若干"。
+  2. **优先事项先于清单**：`Section`（标题"优先处理" + 条数）里放 **≤4 条**最要紧的，每条一个 `Chip` 标优先级与状态、一行说清"要做什么"。（`Chip` 要放进 `Row(wrap=true)`；直接挂在 `Section` 下面会被拉成通栏横条，失去标签语义）。让用户一眼看到该先做什么。
+  3. **完整清单降为详情**：其余一律进 `DataTable`（列：任务 / 状态 / 优先级 / 截止），它是备查视图；不要把这批任务摊成一屏卡片或一长串 Text。
+  4. **行动区收口**：末尾一个 `ChoiceGroup`（`mode="single"`，`options` = 处理方式）。**正文里必须给出明确推荐**——"选择不留白"在这里等于"给建议 + 备选"，不是把选项丢给用户自己挑。
+
+  摘要数字要与实际条目对得上（`Stat` 说 12 条，表格 `caption` 就不能写别的数）；取不到的值照实写"未标注"。
+
+  ```json
+  [
+    {"id":"root","component":"Column","props":{"children":["sum","pri","tbl","act"],"gap":"l"}},
+    {"id":"sum","component":"Row","props":{"children":["s1","s2","s3"],"gap":"m","wrap":true}},
+    {"id":"s1","component":"Stat","props":{"value":"12","label":"待办任务","hint":"今天到期 3"}},
+    {"id":"s2","component":"Stat","props":{"value":"3","label":"P0","tone":"error"}},
+    {"id":"pri","component":"Section","props":{"title":"优先处理","subtitle":"3 条","children":["pri-row"]}},
+    {"id":"pri-row","component":"Row","props":{"children":["p1","p2"],"gap":"s","wrap":true}},
+    {"id":"p1","component":"Chip","props":{"label":"P0 · 修复登录超时","tone":"error"}},
+    {"id":"p2","component":"Chip","props":{"label":"P1 · 补 R2 视觉验收","tone":"primary"}},
+    {"id":"tbl","component":"DataTable","props":{"columns":["任务","状态","优先级","截止"],"rows":[["修复登录超时","进行中","P0","今天"]],"caption":"共 12 条 · 此处示例 1 条"}},
+    {"id":"act","component":"ChoiceGroup","props":{"label":"接下来怎么推进？","options":["按优先级接着做","先清掉 P0","重新排期"],"mode":"single","action":{"name":"choose_next"}}}
+  ]
+  ```
 
 这些构图只组合目录内的组件，是语义编排而不是固定页面模板。不要加入任意 CSS/HTML。
 

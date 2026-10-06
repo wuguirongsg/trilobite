@@ -2,12 +2,15 @@
 """R0 基线截图：四类固定样本 × 宽窄 × 浅暗（现状）+ 隔离 Themes 候选。
 
 用法（在仓库任意目录）：
-    python3 ui/scripts/capture-a2ui-baseline.py
+    python3 ui/scripts/capture-a2ui-baseline.py                  # R0 基线：四类样本 × 宽窄 × 浅暗
+    python3 ui/scripts/capture-a2ui-baseline.py --samples overview --out docs/testing/assets/<目录>
+
+可选参数：`--out <目录>`、`--samples a,b,c`、`--no-candidate`。
 
 行为：
 - 若 http://127.0.0.1:31420 已在服务，直接复用；否则用 `npm run dev:no-watch` 起一个
   临时 Vite（结束时会终止该进程组）。
-- 用本机 Playwright(Chromium) 无头截图，产出到
+- 用本机 Playwright(Chromium) 无头截图，默认产出到
   docs/testing/assets/2026-10-05-a2ui-radix-baseline/。
 - 只读：样本来自 ui/dev/a2ui-baseline-fixtures.ts，不读取真实会话，不提交动作。
 """
@@ -26,12 +29,37 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 UI = REPO / "ui"
-OUT = REPO / "docs" / "testing" / "assets" / "2026-10-05-a2ui-radix-baseline"
-BASE = "http://127.0.0.1:31420"
+DEFAULT_OUT = REPO / "docs" / "testing" / "assets" / "2026-10-05-a2ui-radix-baseline"
+DEFAULT_SAMPLES = ["news", "task", "entity", "comparison"]
+DEV_PORT = 31420
+BASE = f"http://localhost:{DEV_PORT}"  # localhost 同时覆盖 IPv4/IPv6 绑定
 WIDTHS = {"wide": 920, "narrow": 420}
 APPEARANCES = ["light", "dark"]
-SAMPLES = ["news", "task", "entity", "comparison"]
 VIEWPORT_HEIGHT = 1400
+
+OUT = DEFAULT_OUT
+SAMPLES = list(DEFAULT_SAMPLES)
+WITH_CANDIDATE = True
+
+
+def parse_args(argv: list[str]) -> None:
+    """--out <目录> 换输出目录；--samples a,b,c 换样本；--port N 换端口（避开被占用的旧 server）；
+    --no-candidate 跳过隔离 Themes 候选。"""
+    global OUT, SAMPLES, WITH_CANDIDATE, BASE, DEV_PORT
+    rest = list(argv)
+    while rest:
+        arg = rest.pop(0)
+        if arg == "--out":
+            OUT = Path(rest.pop(0)).resolve()
+        elif arg == "--samples":
+            SAMPLES = [name.strip() for name in rest.pop(0).split(",") if name.strip()]
+        elif arg == "--port":
+            DEV_PORT = int(rest.pop(0))
+            BASE = f"http://localhost:{DEV_PORT}"
+        elif arg == "--no-candidate":
+            WITH_CANDIDATE = False
+        else:
+            raise SystemExit(f"未知参数：{arg}（可用：--out / --samples / --port / --no-candidate）")
 
 
 def settle_lazy(page) -> None:
@@ -66,9 +94,12 @@ def start_dev() -> subprocess.Popen | None:
     if port_ready(timeout=3):
         print("复用已在运行的 Vite（31420）")
         return None
-    print("启动临时 Vite（dev:no-watch）…")
+    print(f"启动临时 Vite（dev:no-watch，端口 {DEV_PORT}）…")
+    cmd = ["npm", "run", "dev:no-watch"]
+    if DEV_PORT != 31420:
+        cmd += ["--", "--port", str(DEV_PORT)]
     proc = subprocess.Popen(
-        ["npm", "run", "dev:no-watch"],
+        cmd,
         cwd=str(UI),
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -97,6 +128,7 @@ def stop_dev(proc: subprocess.Popen | None) -> None:
 
 
 def main() -> int:
+    parse_args(sys.argv[1:])
     OUT.mkdir(parents=True, exist_ok=True)
     proc = start_dev()
     manifest: list[dict] = []
@@ -131,7 +163,7 @@ def main() -> int:
                                          "appearance": appearance, "width": width, "file": name})
                         page.close()
             # 隔离 Themes 候选：试验页目前只有任务样本，宽窄 × 浅暗。
-            for appearance in APPEARANCES:
+            for appearance in (APPEARANCES if WITH_CANDIDATE else []):
                 for size_name, width in WIDTHS.items():
                     page = browser.new_page(viewport={"width": width, "height": VIEWPORT_HEIGHT})
                     url = (f"{BASE}/a2ui-radix-themes-trial.html?view=themes"

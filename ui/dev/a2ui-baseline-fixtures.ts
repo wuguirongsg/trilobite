@@ -71,7 +71,7 @@ const newsComponents: A2uiComponentDef[] = [
   } },
 ];
 
-/** 任务决策：直接复用隔离试验的任务样本，保证与既有截图同源。 */
+/** 实体目录（premium）：3 条带属性与出处的候选实体。 */
 const entityComponents: A2uiComponentDef[] = [
   { id: "root", component: "Column", props: { children: ["entities"] } },
   { id: "entities", component: "Section", props: {
@@ -99,6 +99,41 @@ const entityComponents: A2uiComponentDef[] = [
     source: "来源：公开商品页", children: ["el3"],
   } },
   { id: "el3", component: "Link", props: { label: "查看详情", href: "https://example.com/item/purifier" } },
+];
+
+/** 任务总览与决策（R4 场景模板）：顶部摘要 → 优先事项 → 完整清单 → 行动区。
+ *  只组合目录内既有组件（Stat/Row/Section/Chip/DataTable/ChoiceGroup），不引入新组件。 */
+const taskOverviewComponents: A2uiComponentDef[] = [
+  { id: "root", component: "Column", props: { children: ["summary", "priority", "list", "action"], gap: "l" } },
+  { id: "summary", component: "Row", props: { children: ["s1", "s2", "s3", "s4"], gap: "m", wrap: true } },
+  { id: "s1", component: "Stat", props: { value: "12", label: "待办任务", hint: "本迭代" } },
+  { id: "s2", component: "Stat", props: { value: "3", label: "P0", hint: "本周必须完成", tone: "error" } },
+  { id: "s3", component: "Stat", props: { value: "1", label: "已逾期", hint: "截至 10-06" } },
+  { id: "s4", component: "Stat", props: { value: "2", label: "本周到期", hint: "10-06 ~ 10-12" } },
+  { id: "priority", component: "Section", props: {
+    title: "优先处理", subtitle: "3 条", variant: "plain", children: ["priorityRow"],
+  } },
+  { id: "priorityRow", component: "Row", props: { children: ["p1", "p2", "p3"], gap: "s", wrap: true } },
+  { id: "p1", component: "Chip", props: { label: "P0 · 修复登录超时", tone: "error" } },
+  { id: "p2", component: "Chip", props: { label: "P0 · 补齐 R0 候选截图", tone: "error" } },
+  { id: "p3", component: "Chip", props: { label: "P1 · R2 图标视觉验收", tone: "primary" } },
+  { id: "list", component: "Section", props: {
+    title: "全部任务", subtitle: "12 条 · 按截止排序", variant: "plain", children: ["tbl"],
+  } },
+  { id: "tbl", component: "DataTable", props: {
+    caption: "共 12 条 · 此处示例 4 条",
+    columns: ["任务", "状态", "优先级", "截止"],
+    rows: [
+      ["修复登录超时", "进行中", "P0", "10-06"],
+      ["补齐 R0 候选截图", "待排期", "P0", "10-07"],
+      ["R2 图标视觉验收", "待验收", "P1", "10-09"],
+      ["整理过期需求", "待排期", "P2", "未标注"],
+    ],
+  } },
+  { id: "action", component: "ChoiceGroup", props: {
+    label: "接下来怎么推进？", options: ["按优先级接着做", "先清掉 3 条 P0", "重新排期"],
+    mode: "single", action: { name: "choose_next" },
+  } },
 ];
 
 const comparisonComponents: A2uiComponentDef[] = [
@@ -151,11 +186,18 @@ export const baselineComparison: A2uiSurfaceSnapshot = {
   components: comparisonComponents, dataModel: {},
 };
 
+export const baselineTaskOverview: A2uiSurfaceSnapshot = {
+  surfaceId: "baseline-task-overview", revision: 1, themeId: "neutral",
+  title: "任务总览", summary: "R4 场景模板样本：摘要 → 优先事项 → 完整清单 → 行动区。",
+  components: taskOverviewComponents, dataModel: {},
+};
+
 export const baselineSamples: Record<string, A2uiSurfaceSnapshot> = {
   news: baselineNews,
   task: baselineTask,
   entity: baselineEntity,
   comparison: baselineComparison,
+  overview: baselineTaskOverview,
 };
 
 export const baselineSampleKeys = Object.keys(baselineSamples);
