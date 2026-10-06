@@ -7,10 +7,15 @@
  * （进度色走外层 `text-*` + `bg-current` / `stroke-current` 继承，不写死色号）；
  * preflight 关闭时组件自己发出的元素要显式重置浏览器默认样式
  * （table 的 border-collapse、th 默认居中、caption 居中都算）。
+ *
+ * R3-1（2026-10-06，REQ-70）：DataTable 形制对齐——行分隔线改实色、表头线比行线更实、
+ * 数值列等宽数字、窄屏不压扁列宽改为容器内横向滚动、行 hover。类名由 `formFlags.ts`
+ * 的切片开关给出；关掉开关即逐项回到上面改造前的自有样式。
  */
 
 import type { ReactNode } from "react";
 import type { A2uiNodeProps } from "../catalog";
+import { A2UI_FORM_FLAGS, dataTableFormClasses } from "../formFlags";
 import { safeLabel } from "../surfaceModel";
 import { SHAPE, TEXT, toneText } from "../tokens";
 
@@ -54,12 +59,14 @@ export function A2uiDataTable({ props }: A2uiNodeProps): ReactNode {
   const caption = safeLabel(props.caption, 120);
   if (!columns.length || !rows.length) return null;
   const numeric = numericColumns(rows, columns.length);
+  const form = dataTableFormClasses(A2UI_FORM_FLAGS.dataTable);
   const align = (index: number) => (numeric[index] ? "text-right" : "text-left");
+  const numericStyle = (index: number) => (numeric[index] ? form.numeric : "");
 
   return (
     <div className="w-full overflow-x-auto">
       {/* preflight 关闭：table 需显式 border-collapse；th/caption 需显式左对齐（浏览器默认居中） */}
-      <table className="a2ui-table w-full border-collapse">
+      <table className={form.table}>
         {caption ? (
           <caption className={`caption-top pb-1.5 text-left ${TEXT.label.m} text-on-surface-variant`}>{caption}</caption>
         ) : null}
@@ -69,7 +76,7 @@ export function A2uiDataTable({ props }: A2uiNodeProps): ReactNode {
               <th
                 key={`head-${index}`}
                 scope="col"
-                className={`border-b border-outline-variant pb-1.5 pr-3 ${TEXT.label.m} font-medium text-on-surface-variant last:pr-0 ${align(index)}`}
+                className={`border-b ${form.headRule} pb-1.5 pr-3 ${form.headerNowrap} ${TEXT.label.m} font-medium text-on-surface-variant last:pr-0 ${align(index)} ${numericStyle(index)}`}
               >
                 {column}
               </th>
@@ -78,11 +85,11 @@ export function A2uiDataTable({ props }: A2uiNodeProps): ReactNode {
         </thead>
         <tbody>
           {rows.map((row, rowIndex) => (
-            <tr key={`row-${rowIndex}`}>
+            <tr key={`row-${rowIndex}`} className={form.rowHover || undefined}>
               {columns.map((_, columnIndex) => (
                 <td
                   key={`cell-${rowIndex}-${columnIndex}`}
-                  className={`border-b border-outline-variant/50 py-1.5 pr-3 ${TEXT.body.s} text-on-surface last:pr-0 ${align(columnIndex)}`}
+                  className={`border-b ${form.rowRule} ${form.cellPadding} pr-3 ${TEXT.body.s} text-on-surface last:pr-0 ${align(columnIndex)} ${numericStyle(columnIndex)}`}
                 >
                   {row[columnIndex] ?? ""}
                 </td>

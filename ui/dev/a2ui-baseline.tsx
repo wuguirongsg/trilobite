@@ -10,6 +10,7 @@ import { A2uiSurfaceCard } from "../src/components/a2ui/A2uiSurface";
 import { useSurfaceActionStore } from "../src/components/a2ui/submit";
 import { useThemeStore } from "../src/stores/themeStore";
 import { baselineSamples } from "./a2ui-baseline-fixtures";
+import { formSamples } from "./a2ui-form-fixtures";
 
 const params = new URLSearchParams(location.search);
 const sampleKey = params.get("sample") ?? "news";
@@ -17,7 +18,7 @@ const appearance = params.get("appearance") === "dark" ? "dark" : "light";
 
 document.documentElement.classList.toggle("dark", appearance === "dark");
 
-const snapshot = baselineSamples[sampleKey] ?? baselineSamples.news;
+const snapshot = formSamples[sampleKey] ?? baselineSamples[sampleKey] ?? baselineSamples.news;
 
 const mountedAt = performance.now();
 

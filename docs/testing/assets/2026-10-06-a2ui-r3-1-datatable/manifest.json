@@ -1,0 +1,114 @@
+{
+  "base": "http://localhost:31499",
+  "count": 12,
+  "shots": [
+    {
+      "view": "current",
+      "sample": "task",
+      "size": "wide",
+      "appearance": "light",
+      "width": 920,
+      "file": "current-task-wide-light.png",
+      "bytes": 108159
+    },
+    {
+      "view": "current",
+      "sample": "task",
+      "size": "narrow",
+      "appearance": "light",
+      "width": 420,
+      "file": "current-task-narrow-light.png",
+      "bytes": 102588
+    },
+    {
+      "view": "current",
+      "sample": "task",
+      "size": "wide",
+      "appearance": "dark",
+      "width": 920,
+      "file": "current-task-wide-dark.png",
+      "bytes": 110061
+    },
+    {
+      "view": "current",
+      "sample": "task",
+      "size": "narrow",
+      "appearance": "dark",
+      "width": 420,
+      "file": "current-task-narrow-dark.png",
+      "bytes": 104683
+    },
+    {
+      "view": "current",
+      "sample": "comparison",
+      "size": "wide",
+      "appearance": "light",
+      "width": 920,
+      "file": "current-comparison-wide-light.png",
+      "bytes": 60823
+    },
+    {
+      "view": "current",
+      "sample": "comparison",
+      "size": "narrow",
+      "appearance": "light",
+      "width": 420,
+      "file": "current-comparison-narrow-light.png",
+      "bytes": 53186
+    },
+    {
+      "view": "current",
+      "sample": "comparison",
+      "size": "wide",
+      "appearance": "dark",
+      "width": 920,
+      "file": "current-comparison-wide-dark.png",
+      "bytes": 61808
+    },
+    {
+      "view": "current",
+      "sample": "comparison",
+      "size": "narrow",
+      "appearance": "dark",
+      "width": 420,
+      "file": "current-comparison-narrow-dark.png",
+      "bytes": 54300
+    },
+    {
+      "view": "current",
+      "sample": "r3table",
+      "size": "wide",
+      "appearance": "light",
+      "width": 920,
+      "file": "current-r3table-wide-light.png",
+      "bytes": 130875
+    },
+    {
+      "view": "current",
+      "sample": "r3table",
+      "size": "narrow",
+      "appearance": "light",
+      "width": 420,
+      "file": "current-r3table-narrow-light.png",
+      "bytes": 95982
+    },
+    {
+      "view": "current",
+      "sample": "r3table",
+      "size": "wide",
+      "appearance": "dark",
+      "width": 920,
+      "file": "current-r3table-wide-dark.png",
+      "bytes": 133421
+    },
+    {
+      "view": "current",
+      "sample": "r3table",
+      "size": "narrow",
+      "appearance": "dark",
+      "width": 420,
+      "file": "current-r3table-narrow-dark.png",
+      "bytes": 98481
+    }
+  ]
+}
