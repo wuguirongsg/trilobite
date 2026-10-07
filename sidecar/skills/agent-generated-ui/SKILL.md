@@ -1,7 +1,7 @@
 ---
 name: Agent 生成界面（A2UI）
 description: "在对话里生成 Material 3 界面：条目清单、资讯摘要、方案对比、表单选择、表格与数值、进度条、多步操作。触发词：生成界面、做个界面、UI 卡片、表单、方案对比、选择卡片、资讯摘要、列表、清单、报表、表格、进度条、A2UI、render_ui。"
-version: "1.7.1"
+version: "1.8.0"
 ---
 
 # Agent 生成界面（A2UI + Material 3）
@@ -129,6 +129,20 @@ version: "1.7.1"
 - 校验失败会返回 `errors`（带 `path`），**最多按错误修正重试一次**；仍失败就改用文本，不要反复重试。
 - 界面**不是授权旁路**：写文件、外部副作用、删除等高风险操作仍走既有工具审批。
 - 不要把长文塞进一个 Text 或 Card 里逃避排版。
+
+## 生成前自查（design-lint 会在生成期拦下）
+
+宿主侧有一道确定性门禁（`sidecar/tlb_agent/a2ui/lint.py`，规则与阈值见
+`docs/design/2026-10-07-a2ui-design-lint-rules.md`）。命中 `error` 级时界面**照常产出**，
+但返回值会带 `design_lint` + `retry_hint`，请按每条 `suggestion` 用**同一个 surface_id**
+再发一次 `updateComponents`（只发一次）。生成时直接避开最省事：
+
+- **裸地址**：正文文本里不要出现 `https://…` 或 `www.…`；外链一律放 `Link.href`（图片走 `Image.src`），正文只留来源名。
+- **强调色**：一块界面最多 **1~2 种**彩色 `tone`（`primary`/`secondary`/`tertiary`/`error`）或 `Section.accent`，其余用 `neutral`。
+- **条目数**：单个容器直接子项 **≤8**（新闻首页 8 条上限）；`Row(wrap)` 里的 `EntityItem` 一屏 **3~6 个**；条目型组件（`NewsItem`/`EntityItem`/`Card`）总数建议 **≤12**。
+- **长文**：单个 `Text.text` ≤800 字（>2000 字会被拦）；别把长文堆进一张 `Card`。
+- **嵌套**：`Card` / `Section` 不要连续套 **3 层以上**。
+- **图片**：同一个容器别放 2 张以上 `Image`；列表/条目里的图必须给 `size` 或 `ratio`。
 
 ## 示例
 

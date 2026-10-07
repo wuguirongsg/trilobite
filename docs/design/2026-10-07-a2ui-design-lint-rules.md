@@ -83,4 +83,5 @@
 - 每条 issue 含 `rule` / `severity` / `message` / `suggestion` / `path`（从 root 起的组件引用链），模型可直接按 `suggestion` 自纠。
 - **零误报基线（硬断言）**：5 个固定样本——新闻、实体、任务总览、对比、Radix 交互——当前**一条 issue 都没有**（比要求的「error 级零命中」更严）。
 - 回归：`pytest tests/test_a2ui_lint.py tests/test_a2ui_contract.py tests/test_a2ui_action.py tests/test_a2ui_submission.py` → **98 passed**。
-- 未覆盖：`ui/dev/a2ui-form-fixtures.ts`、`ui/dev/a2ui-theme-preview.tsx`、`ui/dev/a2ui-cleanroom-fixture.ts` 与 `sidecar/tests/fixtures/` 尚未直接纳入自动断言（现以等价结构在单测中覆盖），后续补回归脚本时一并纳入。
+- 未纳入「干净基线」的样本及原因：`ui/dev/a2ui-form-fixtures.ts` 的 R3 切片是**刻意的极值探针**（五种 tone 并排对照、6×30 契约上限表），它的用途是「形制探针」而不是「好界面」，因此（也理应）命中 L2 提示——把它当零误报基线会让 L2 失去意义。`ui/dev/a2ui-theme-preview.tsx`、`ui/dev/a2ui-cleanroom-fixture.ts` 与 `sidecar/tests/fixtures/` 待补回归脚本时一并纳入。
+- 回退方式：门禁只是 `tools.py` 里一段独立调用（`lint_surface`），删掉该段即回到「无门禁」行为；不涉及协议字段、数据迁移或存储格式变更。
