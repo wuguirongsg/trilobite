@@ -290,8 +290,7 @@
 .a2ui-progress-ring { position: relative; display: grid; width: 40px; height: 40px; flex: 0 0 40px; place-items: center; }
 .a2ui-progress-ring > svg, .a2ui-progress-ring-value { grid-area: 1 / 1; }
 .a2ui-progress-ring-value { font: 700 9px/1 var(--a2ui-font-meta); }
-.a2ui-surface:is([data-a2ui-style="neutral"], [data-a2ui-style="technical"]) .a2ui-table { border: 1px solid var(--ink-outline-variant); border-radius: 8px; overflow: hidden; }
-.a2ui-surface:is([data-a2ui-style="neutral"], [data-a2ui-style="technical"]) .a2ui-table th { padding: 11px 14px; background: var(--ink-surface-container); font: 600 11px/1.4 var(--a2ui-font-meta); letter-spacing: 0.03em; }
+.a2ui-surface:is([data-a2ui-style="neutral"], [data-a2ui-style="technical"]) .a2ui-table th { padding: 11px 14px; background: var(--ink-surface-container); font: 700 11px/1.4 var(--a2ui-font-meta); letter-spacing: 0.03em; }
 .a2ui-surface:is([data-a2ui-style="neutral"], [data-a2ui-style="technical"]) .a2ui-table td { padding: 12px 14px; font-size: 12px; }
 .a2ui-surface:is([data-a2ui-style="neutral"], [data-a2ui-style="technical"]) .a2ui-field { background: var(--ink-surface-container-lowest); }
 .a2ui-surface:is([data-a2ui-style="neutral"], [data-a2ui-style="technical"]) .a2ui-button { border-radius: 5px; }

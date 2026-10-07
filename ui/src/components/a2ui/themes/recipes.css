@@ -451,13 +451,25 @@
 .a2ui-surface[data-a2ui-theme="app"] .a2ui-stat[data-a2ui-tone="tertiary"] > :first-child {
   color: color-mix(in srgb, var(--ink-tertiary) 55%, var(--ink-on-surface));
 }
+.a2ui-surface .a2ui-table {
+  border: 1px solid var(--ink-outline-variant);
+  border-collapse: separate;
+  border-spacing: 0;
+  border-radius: 10px;
+  overflow: hidden;
+}
 .a2ui-surface .a2ui-table th {
   background: var(--ink-surface-container-low);
-  color: var(--a2ui-meta-color);
+  color: var(--a2ui-body-color);
   font-family: var(--a2ui-font-meta);
+  font-weight: 700;
+  padding-inline: 14px;
   padding-block: 8px;
 }
-.a2ui-surface .a2ui-table td { color: var(--a2ui-body-color); }
+.a2ui-surface .a2ui-table td { color: var(--a2ui-body-color); padding-inline: 14px; }
+.a2ui-surface .a2ui-table tbody tr:nth-child(even) { background: var(--ink-surface-container); }
+.a2ui-surface .a2ui-table tbody tr:hover { background: var(--ink-surface-container-high); }
+.a2ui-surface .a2ui-table tbody tr:last-child td { border-bottom: 0; }
 .a2ui-surface .a2ui-field {
   background: var(--a2ui-card-background);
   border-radius: var(--a2ui-radius-card);

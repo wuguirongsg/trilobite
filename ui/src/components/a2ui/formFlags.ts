@@ -91,8 +91,8 @@ export function dataTableFormClasses(enabled: boolean): DataTableFormClasses {
   return {
     // 窄于 32rem 时不再压扁列宽，改为容器内横向滚动（宽屏仍是整宽）。
     table: "a2ui-table w-full min-w-[32rem] border-collapse",
-    // 表头用更实的一级线（outline），行分隔用 outline-variant：层次由**线本身**表达，
-    // 不靠给行加底色（设计文档 §7：不靠给所有块加底色制造"设计感"）。
+    // 表头用更实的一级线（outline），行分隔用 outline-variant；
+    // 隔行底色由表格通用 CSS 提供，满足用户对多列表格扫读性的要求。
     headRule: "border-outline",
     rowRule: "border-outline-variant",
     // 交互态用实色容器令牌，不给 var() 颜色叠透明度（tokens.ts 的既有纪律）。
