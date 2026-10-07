@@ -1,6 +1,6 @@
 # Stitch 黑白稿与 A2UI 的实现边界
 
-状态：**proposed**（待进入实施时确认）。日期：2026-10-07。
+状态：**accepted / partially implemented**。日期：2026-10-07。
 
 ## 背景
 
@@ -8,7 +8,7 @@
 
 ## 建议
 
-先以中央画布作为 A2UI 视觉对照目标：复用现有 Tabs、ChoiceGroup、Chip、Stat、Progress、DataTable，必要时添加受控布局与富选项契约。窗口顶栏、侧栏、输入区、导出/代码视图等作为应用外壳或独立产品功能处理。模型不输出任意 HTML/CSS、自由颜色和虚构运行指标；操作沿用 A2UI L2 提交边界。保留上一轮 Indigo 主操作色，参考稿的青绿仅用于适当的状态语义。
+以中央画布作为 A2UI 视觉对照目标：复用现有 Tabs、ChoiceGroup、Chip、Stat、Progress、DataTable，添加受控 Row 布局、Section 分区色与 ChoiceGroup 富选项契约。窗口顶栏、侧栏、输入区、导出/代码视图等作为应用外壳或独立产品功能处理。模型不输出任意 HTML/CSS、自由颜色和虚构运行指标；操作沿用 A2UI L2 提交边界。用户最新指令明确选择黑白稿本身的绿、青和语义点缀色，取代上一轮 Indigo 主色决定；文字保持灰阶。
 
 ## 理由与后续
 
