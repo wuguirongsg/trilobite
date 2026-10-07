@@ -40,6 +40,37 @@
   padding: 18px;
 }
 
+/* 组件色阶采用 Radix Indigo 9/3/12 与 Gray 12/11。内容主题仍可给
+   secondary/tertiary 等语义强调色，但操作、链接和焦点保持一致的蓝色。 */
+.a2ui-surface {
+  --ink-primary: #3e63dd;
+  --ink-on-primary: #ffffff;
+  --ink-primary-container: #edf2fe;
+  --ink-on-primary-container: #1f2d5c;
+  --ink-on-surface: #202020;
+  --ink-on-surface-variant: #646464;
+  --a2ui-title-color: #202020;
+  --a2ui-body-color: #3b3b3b;
+  --a2ui-meta-color: #646464;
+  --a2ui-link-color: #3e63dd;
+  --a2ui-feature-link: #3e63dd;
+  --a2ui-accent: #3e63dd;
+}
+.dark .a2ui-surface {
+  --ink-primary: #9eb1ff;
+  --ink-on-primary: #11131f;
+  --ink-primary-container: #182449;
+  --ink-on-primary-container: #d6e1ff;
+  --ink-on-surface: #eeeeee;
+  --ink-on-surface-variant: #c4c4c4;
+  --a2ui-title-color: #eeeeee;
+  --a2ui-body-color: #d6d6d6;
+  --a2ui-meta-color: #c4c4c4;
+  --a2ui-link-color: #9eb1ff;
+  --a2ui-feature-link: #9eb1ff;
+  --a2ui-accent: #9eb1ff;
+}
+
 /* ── R3-3 根因：A2UI 范围内的 border-style ─────────────────────────────────────
    Tailwind 的 `border` / `border-b` / `divide-*` 只输出 width 与 color；`border-style`
    一向由 preflight 提供。本项目 `preflight: false`，App.css 又只为表单控件补了
@@ -126,13 +157,6 @@
   --a2ui-headline-weight: 700;
 }
 
-/* App palettes predate the generated-pack contrast gate. Mix their accent with
- * readable surface text so links stay recognizable across all four app themes. */
-.a2ui-surface[data-a2ui-theme="app"] {
-  --a2ui-link-color: color-mix(in srgb, var(--ink-primary) 55%, var(--ink-on-surface));
-  --a2ui-feature-link: var(--a2ui-link-color);
-}
-
 .a2ui-surface .a2ui-surface-header {
   border-bottom: 1px solid var(--ink-outline-variant);
   padding-bottom: 12px;
@@ -205,7 +229,7 @@
 .a2ui-surface .a2ui-choice-group[data-a2ui-tone="secondary"] { --a2ui-choice-accent: var(--ink-secondary); }
 .a2ui-surface .a2ui-choice-group[data-a2ui-tone="tertiary"] { --a2ui-choice-accent: var(--ink-tertiary); }
 .a2ui-surface .a2ui-choice-group[data-a2ui-tone="error"] { --a2ui-choice-accent: var(--ink-error); }
-.a2ui-surface .a2ui-choice-option:hover:not(:disabled) {
+.a2ui-surface .a2ui-choice-option:hover:not(:disabled):not([data-state="on"]):not([data-state="checked"]) {
   background: var(--ink-surface-container);
   border-color: var(--ink-outline);
 }

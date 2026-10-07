@@ -5,61 +5,61 @@
  *         直接声明覆盖「继承来的」:root / .dark 值，所以不依赖导入顺序。
  */
 
-/* neutral（中性）· light · seed #059669 · tonalSpot · 跟应用同调，不额外表态时用它 */
+/* neutral（中性）· light · seed #3e63dd · tonalSpot · Indigo 基底，日常任务默认使用 */
 [data-a2ui-theme="neutral"] {
-  --ink-primary: #216a4d;
+  --ink-primary: #4d5c92;
   --ink-on-primary: #ffffff;
-  --ink-primary-container: #a9f2cc;
-  --ink-on-primary-container: #005137;
-  --ink-primary-fixed-dim: #8ed5b1;
-  --ink-secondary: #4d6357;
+  --ink-primary-container: #dce1ff;
+  --ink-on-primary-container: #354479;
+  --ink-primary-fixed-dim: #b7c4ff;
+  --ink-secondary: #595d72;
   --ink-on-secondary: #ffffff;
-  --ink-secondary-container: #cfe9d9;
-  --ink-on-secondary-container: #364b40;
-  --ink-tertiary: #3d6473;
+  --ink-secondary-container: #dee1f9;
+  --ink-on-secondary-container: #424659;
+  --ink-tertiary: #75546f;
   --ink-on-tertiary: #ffffff;
-  --ink-background: #f5fbf5;
-  --ink-on-background: #171d19;
-  --ink-surface: #f5fbf5;
-  --ink-surface-dim: #d6dbd6;
+  --ink-background: #faf8ff;
+  --ink-on-background: #1a1b21;
+  --ink-surface: #faf8ff;
+  --ink-surface-dim: #dbd9e0;
   --ink-surface-container-lowest: #ffffff;
-  --ink-surface-container-low: #f0f5ef;
-  --ink-surface-container: #eaefe9;
-  --ink-surface-container-high: #e4eae4;
-  --ink-surface-container-highest: #dee4de;
-  --ink-on-surface: #171d19;
-  --ink-on-surface-variant: #404943;
-  --ink-outline: #707973;
-  --ink-outline-variant: #bfc9c1;
+  --ink-surface-container-low: #f4f2fa;
+  --ink-surface-container: #efedf4;
+  --ink-surface-container-high: #e9e7ef;
+  --ink-surface-container-highest: #e3e1e9;
+  --ink-on-surface: #1a1b21;
+  --ink-on-surface-variant: #45464f;
+  --ink-outline: #767680;
+  --ink-outline-variant: #c6c5d0;
   --ink-error: #ba1a1a;
 }
 
-/* neutral（中性）· dark · seed #059669 · tonalSpot · 跟应用同调，不额外表态时用它 */
+/* neutral（中性）· dark · seed #3e63dd · tonalSpot · Indigo 基底，日常任务默认使用 */
 .dark [data-a2ui-theme="neutral"] {
-  --ink-primary: #8ed5b1;
-  --ink-on-primary: #003825;
-  --ink-primary-container: #005137;
-  --ink-on-primary-container: #a9f2cc;
-  --ink-primary-fixed-dim: #8ed5b1;
-  --ink-secondary: #b4ccbd;
-  --ink-on-secondary: #1f352a;
-  --ink-secondary-container: #364b40;
-  --ink-on-secondary-container: #cfe9d9;
-  --ink-tertiary: #a5ccde;
-  --ink-on-tertiary: #073543;
-  --ink-background: #0f1511;
-  --ink-on-background: #dee4de;
-  --ink-surface: #0f1511;
-  --ink-surface-dim: #0f1511;
-  --ink-surface-container-lowest: #0a0f0c;
-  --ink-surface-container-low: #171d19;
-  --ink-surface-container: #1b211d;
-  --ink-surface-container-high: #252b28;
-  --ink-surface-container-highest: #303632;
-  --ink-on-surface: #dee4de;
-  --ink-on-surface-variant: #bfc9c1;
-  --ink-outline: #8a938c;
-  --ink-outline-variant: #404943;
+  --ink-primary: #b7c4ff;
+  --ink-on-primary: #1e2d61;
+  --ink-primary-container: #354479;
+  --ink-on-primary-container: #dce1ff;
+  --ink-primary-fixed-dim: #b7c4ff;
+  --ink-secondary: #c2c5dd;
+  --ink-on-secondary: #2b3042;
+  --ink-secondary-container: #424659;
+  --ink-on-secondary-container: #dee1f9;
+  --ink-tertiary: #e3bada;
+  --ink-on-tertiary: #43273f;
+  --ink-background: #121318;
+  --ink-on-background: #e3e1e9;
+  --ink-surface: #121318;
+  --ink-surface-dim: #121318;
+  --ink-surface-container-lowest: #0d0e13;
+  --ink-surface-container-low: #1a1b21;
+  --ink-surface-container: #1e1f25;
+  --ink-surface-container-high: #292a2f;
+  --ink-surface-container-highest: #34343a;
+  --ink-on-surface: #e3e1e9;
+  --ink-on-surface-variant: #c6c5d0;
+  --ink-outline: #90909a;
+  --ink-outline-variant: #45464f;
   --ink-error: #ffb4ab;
 }
 
