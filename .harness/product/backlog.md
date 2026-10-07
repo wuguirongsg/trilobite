@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-07] [用户·FIX] **A2UI 卡片背景改为蓝白紫几何渐变（已落地）**。用户反馈原螺旋线稿和多边形装饰缺少科技赛博感。沿用宿主侧 SVG/CSS，以半透明折面和柔光替代前景螺旋；顶部限高渐隐，玻璃模糊降至 2px。4 风格档 × 明暗的装饰区域抽样，标题最低 6.51:1、副标题最低 4.95:1；TypeScript、37 项组件测试、生产构建与设计检测通过。详见 `docs/testing/2026-10-07-a2ui-cyber-background.md`。
+
 - [2026-10-07] [用户·BUILD] **A2UI 装饰层已落地：抽象图形背景 + 磨砂玻璃卡片**。按用户要求加了多边形渐变抽象图案与**阿基米德螺旋**，卡片改为半透明磨砂玻璃（`backdrop-filter`）。架构上守住红线：**图形由宿主宿主渲染器提供，模型在 JSON 里看不到也控制不了**（模型不能自由描述图形）。实现要点：舞台复制 `data-a2ui-theme` 才能取到主题包色角色（CSS 变量只向下继承）；单层做不到"磨砂 + 看得出几何形状"，最终用"背景色晕层 + 玻璃上方清晰轮廓层"两层解决；8 视图 32 项文字对比度实测最低 12.62（门禁 4.5）。CSS +2,155 B、内联 SVG ~3 KB、无新依赖。**未做**：图形不可由模型按意图选择（若要开放只能走受控枚举）、无动效（缓慢旋转/视差需评估 reduced-motion）、面板透明度若继续调低必须重跑对比度表。见 `docs/testing/2026-10-07-a2ui-decor-glass.md`。
 
 - [2026-10-07] [用户·BUILD] **A2UI 自带设计字体已落地**：实机没装设计字体，所以"换字体"必须先带文件——已随包四套 **Latin 子集可变字体**（Inter / Newsreader / Space Grotesk / JetBrains Mono，共 169,032 B，SIL OFL，许可随包），中文仍回退系统字。按四种风格档配对：neutral=Inter、editorial=Newsreader+宋体、technical=Inter+JetBrains Mono（元信息）、playful=Space Grotesk；CDP `getPlatformFontsForNode` 实测确认每档实际字体（含中文 Songti SC 生效），且**按需加载**（未用到的字体不下载）。**未做**：中文不随包（三平台中文不一致，需 CJK 子集，体积数 MB，待决策）；应用外壳字体栈仍是 `Space Grotesk/Inter` 空转，是否统一属全应用级决定。见 `docs/testing/2026-10-07-a2ui-design-fonts.md`。
