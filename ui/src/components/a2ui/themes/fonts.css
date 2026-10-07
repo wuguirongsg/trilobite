@@ -1,0 +1,42 @@
+/** A2UI 自带字体（Latin 子集，SIL OFL 1.1，许可全文见同目录 `ui/src/assets/fonts/*-LICENSE.txt`）。
+ *
+ * 为什么必须随包：**实机并没有装这些字体**。上一轮实测过——CSS 里写 `Inter` 会静默回退
+ * （本机 `Inter` 与 `"PingFang SC"` 的拉丁宽度都是 190.08），所以"有设计感的字体"
+ * 不是改个 font-family 就能拿到的，得把文件带上。
+ *
+ * 为什么只带 Latin 子集：每套 22–58 KB，总共约 165 KB；中文继续回退系统
+ * （PingFang SC / 微软雅黑 / Noto Sans SC），避免随包几 MB 的 CJK 字库。
+ * 四套都取自 @fontsource-variable（可变字重 100–900），因此一个文件覆盖全部字重。
+ */
+
+@font-face {
+  font-family: 'Inter A2UI';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('../../../assets/fonts/inter-latin.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Newsreader A2UI';
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url('../../../assets/fonts/newsreader-latin.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Space Grotesk A2UI';
+  font-style: normal;
+  font-weight: 300 700;
+  font-display: swap;
+  src: url('../../../assets/fonts/space-grotesk-latin.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'JetBrains Mono A2UI';
+  font-style: normal;
+  font-weight: 100 800;
+  font-display: swap;
+  src: url('../../../assets/fonts/jetbrains-mono-latin.woff2') format('woff2');
+}

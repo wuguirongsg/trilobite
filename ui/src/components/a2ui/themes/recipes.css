@@ -611,7 +611,7 @@
      而 `-apple-system` / `system-ui` 解析为系统 UI 字体 SF Pro（191.92px）。
      Radix 官网 demo 用的正是系统 UI 字体栈，这里对齐；中文仍按平台回退到 PingFang / 雅黑。
      `--a2ui-font-heading` 默认引用 body，所以三级标题一起切换；editorial 的衬线标题保留。 */
-  --a2ui-font-body: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, 'Inter', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --a2ui-font-body: 'Inter A2UI', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   --a2ui-font-meta: var(--a2ui-font-body);
 
   --a2ui-title-size: 24px;
@@ -636,7 +636,17 @@
    等宽只留给代码与数字列。editorial 的衬线标题是阅读版式的刻意选择，保留。 */
 .a2ui-surface[data-a2ui-typography="on"][data-a2ui-style="technical"] {
   --a2ui-font-heading: var(--a2ui-font-body);
-  --a2ui-font-meta: var(--a2ui-font-body);
+  --a2ui-font-meta: 'JetBrains Mono A2UI', ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* 十套主题包 → 四种风格档 → 四套字体配对（Latin 随包，中文仍回退系统字）：
+   neutral = Inter（中性 UI）· editorial = Newsreader（阅读衬线）
+   technical = Inter 标题 + JetBrains Mono 元信息/数字 · playful = Space Grotesk（几何） */
+.a2ui-surface[data-a2ui-typography="on"][data-a2ui-style="editorial"] {
+  --a2ui-font-heading: 'Newsreader A2UI', 'Songti SC', 'Noto Serif SC', 'STSong', Georgia, serif;
+}
+.a2ui-surface[data-a2ui-typography="on"][data-a2ui-style="playful"] {
+  --a2ui-font-heading: 'Space Grotesk A2UI', 'Inter A2UI', system-ui, sans-serif;
 }
 /* editorial 保留更大的阅读字号，只把间距与行高并入新阶 */
 .a2ui-surface[data-a2ui-typography="on"][data-a2ui-style="editorial"] {

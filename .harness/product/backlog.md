@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-07] [用户·BUILD] **A2UI 自带设计字体已落地**：实机没装设计字体，所以"换字体"必须先带文件——已随包四套 **Latin 子集可变字体**（Inter / Newsreader / Space Grotesk / JetBrains Mono，共 169,032 B，SIL OFL，许可随包），中文仍回退系统字。按四种风格档配对：neutral=Inter、editorial=Newsreader+宋体、technical=Inter+JetBrains Mono（元信息）、playful=Space Grotesk；CDP `getPlatformFontsForNode` 实测确认每档实际字体（含中文 Songti SC 生效），且**按需加载**（未用到的字体不下载）。**未做**：中文不随包（三平台中文不一致，需 CJK 子集，体积数 MB，待决策）；应用外壳字体栈仍是 `Space Grotesk/Inter` 空转，是否统一属全应用级决定。见 `docs/testing/2026-10-07-a2ui-design-fonts.md`。
+
 - [2026-10-07] [用户·BUILD] **A2UI 正文族改系统 UI 字体已落地**：实测本机没有装 Inter——旧栈里的 `Inter` 是空转，拉丁字形实际来自 PingFang SC（DOM 宽度 190.08）；改成 `-apple-system / system-ui` 优先后拉丁字形切到系统 UI 字体 SF Pro（191.92），中文仍回退 PingFang。document.fonts.check() 对缺失字体也返回 true，**不能用它判断字体是否存在**，要用 DOM 宽度比对。顺带查明两件待办：① editorial 的 `Newsreader` 同样未安装，衬线标题实际回退系统 serif，要真得到该观感需随包字体或改用系统宋体；② **应用外壳**的字体栈也以 `Space Grotesk`/`Inter` 打头（同样空转），是否统一到系统 UI 字体是全应用级决定，需单独评估。见 `docs/testing/2026-10-07-a2ui-ui-font.md`。
 
 - [2026-10-06] [用户·DESIGN→BUILD] **排版规范化已落地（用户判定"不是颜色问题，是排版问题"）**：按 Radix 字级令牌逐项对照后修掉五条——字号混着 rem×14px 零头（12.25/10.5/17.5）与手写 px；正文行高 1.65 比标题 1.22–1.35 还松；字距只有一处负值；三级标题一律 700；间距 3.5/7/10.5/17.5/24.5 不成 4px 阶。改造后字级为 24/20/16/14/13/12px，行高按"字越大越紧"排，字距成阶梯，字重收到 600，间距改 4/8/12/16/24，并把 **technical 档的标题族从 JetBrains Mono 改回正文字体**（等宽只留给代码与数字列）。纯 CSS 度量层 + `typography` 切片开关，可整体回退；CSS +3,512 B。**未做**：响应式字级缩放（Radix `--scaling` 机制）、正文行宽（measure）、正文族是否改用系统 UI 字体。见 `docs/testing/2026-10-06-a2ui-typography.md`。

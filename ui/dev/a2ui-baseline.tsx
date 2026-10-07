@@ -26,7 +26,10 @@ document.documentElement.classList.toggle("dark", appearance === "dark");
 // 这里把 store 字段同步成同一状态，避免「class 是暗色、Themes 还是亮色」的假象。
 useThemeStore.setState({ resolved: appearance });
 
-const snapshot = formSamples[sampleKey] ?? baselineSamples[sampleKey] ?? baselineSamples.news;
+const themeOverride = params.get("theme");
+const baseSnapshot = formSamples[sampleKey] ?? baselineSamples[sampleKey] ?? baselineSamples.news;
+// 开发期用 ?theme=neutral|editorial|technical|playful 覆盖风格档，便于字体配对对照
+const snapshot = themeOverride ? { ...baseSnapshot, themeId: themeOverride } : baseSnapshot;
 
 const mountedAt = performance.now();
 

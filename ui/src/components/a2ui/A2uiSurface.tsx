@@ -12,6 +12,7 @@ import type { ReactNode } from "react";
 import { useThemeStore } from "../../stores/themeStore";
 import { A2UI_COMPONENTS } from "./catalog";
 import { A2UI_FORM_FLAGS, borderFormClasses, typographyFormClasses } from "./formFlags";
+import "./themes/fonts.css";
 import "./themes/packs.generated.css";
 import "./themes/recipes.css";
 import { styleProfileForTheme } from "./themes/recipes";

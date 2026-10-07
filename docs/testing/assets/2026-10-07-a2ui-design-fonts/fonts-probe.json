@@ -1,0 +1,154 @@
+{
+  "neutral": {
+    "loadedFonts": [
+      {
+        "family": "Inter A2UI",
+        "status": "loaded",
+        "weight": "100 900"
+      },
+      {
+        "family": "Newsreader A2UI",
+        "status": "unloaded",
+        "weight": "200 800"
+      },
+      {
+        "family": "Space Grotesk A2UI",
+        "status": "unloaded",
+        "weight": "300 700"
+      },
+      {
+        "family": "JetBrains Mono A2UI",
+        "status": "unloaded",
+        "weight": "100 800"
+      }
+    ],
+    "declared": {
+      "body": "\"Inter A2UI\", -apple-system, \"system-ui\", \"Segoe UI\", system-ui, \"Noto Sans SC\", \"PingFang SC\", \"Microsoft YaHei\", sans-serif",
+      "heading": "\"Inter A2UI\", -apple-system, \"system-ui\", \"Segoe UI\", system-ui, \"Noto Sans SC\", \"PingFang SC\", \"Microsoft YaHei\", sans-serif",
+      "meta": "\"Inter A2UI\", -apple-system, \"system-ui\", \"Segoe UI\", system-ui, \"Noto Sans SC\", \"PingFang SC\", \"Microsoft YaHei\", sans-serif"
+    },
+    "widths": {
+      "Inter A2UI": 194.63,
+      "Newsreader A2UI": 190.08,
+      "Space Grotesk A2UI": 190.08,
+      "JetBrains Mono A2UI": 190.08,
+      "systemUI": 191.92,
+      "pingfang": 190.08,
+      "arial": 184.47
+    }
+  },
+  "editorial": {
+    "loadedFonts": [
+      {
+        "family": "Inter A2UI",
+        "status": "loaded",
+        "weight": "100 900"
+      },
+      {
+        "family": "Newsreader A2UI",
+        "status": "loaded",
+        "weight": "200 800"
+      },
+      {
+        "family": "Space Grotesk A2UI",
+        "status": "unloaded",
+        "weight": "300 700"
+      },
+      {
+        "family": "JetBrains Mono A2UI",
+        "status": "unloaded",
+        "weight": "100 800"
+      }
+    ],
+    "declared": {
+      "body": "\"Inter A2UI\", -apple-system, \"system-ui\", \"Segoe UI\", system-ui, \"Noto Sans SC\", \"PingFang SC\", \"Microsoft YaHei\", sans-serif",
+      "heading": "\"Newsreader A2UI\", \"Songti SC\", \"Noto Serif SC\", STSong, Georgia, serif",
+      "meta": "\"Inter A2UI\", -apple-system, \"system-ui\", \"Segoe UI\", system-ui, \"Noto Sans SC\", \"PingFang SC\", \"Microsoft YaHei\", sans-serif"
+    },
+    "widths": {
+      "Inter A2UI": 194.63,
+      "Newsreader A2UI": 179.78,
+      "Space Grotesk A2UI": 190.08,
+      "JetBrains Mono A2UI": 190.08,
+      "systemUI": 191.92,
+      "pingfang": 190.08,
+      "arial": 184.47
+    }
+  },
+  "technical": {
+    "loadedFonts": [
+      {
+        "family": "Inter A2UI",
+        "status": "loaded",
+        "weight": "100 900"
+      },
+      {
+        "family": "Newsreader A2UI",
+        "status": "unloaded",
+        "weight": "200 800"
+      },
+      {
+        "family": "Space Grotesk A2UI",
+        "status": "unloaded",
+        "weight": "300 700"
+      },
+      {
+        "family": "JetBrains Mono A2UI",
+        "status": "loaded",
+        "weight": "100 800"
+      }
+    ],
+    "declared": {
+      "body": "\"Inter A2UI\", -apple-system, \"system-ui\", \"Segoe UI\", system-ui, \"Noto Sans SC\", \"PingFang SC\", \"Microsoft YaHei\", sans-serif",
+      "heading": "\"Inter A2UI\", -apple-system, \"system-ui\", \"Segoe UI\", system-ui, \"Noto Sans SC\", \"PingFang SC\", \"Microsoft YaHei\", sans-serif",
+      "meta": "\"JetBrains Mono A2UI\", ui-monospace, SFMono-Regular, Menlo, monospace"
+    },
+    "widths": {
+      "Inter A2UI": 194.63,
+      "Newsreader A2UI": 190.08,
+      "Space Grotesk A2UI": 190.08,
+      "JetBrains Mono A2UI": 201.61,
+      "systemUI": 191.92,
+      "pingfang": 190.08,
+      "arial": 184.47
+    }
+  },
+  "playful": {
+    "loadedFonts": [
+      {
+        "family": "Inter A2UI",
+        "status": "loaded",
+        "weight": "100 900"
+      },
+      {
+        "family": "Newsreader A2UI",
+        "status": "unloaded",
+        "weight": "200 800"
+      },
+      {
+        "family": "Space Grotesk A2UI",
+        "status": "loaded",
+        "weight": "300 700"
+      },
+      {
+        "family": "JetBrains Mono A2UI",
+        "status": "unloaded",
+        "weight": "100 800"
+      }
+    ],
+    "declared": {
+      "body": "\"Inter A2UI\", -apple-system, \"system-ui\", \"Segoe UI\", system-ui, \"Noto Sans SC\", \"PingFang SC\", \"Microsoft YaHei\", sans-serif",
+      "heading": "\"Space Grotesk A2UI\", \"Inter A2UI\", system-ui, sans-serif",
+      "meta": "\"Inter A2UI\", -apple-system, \"system-ui\", \"Segoe UI\", system-ui, \"Noto Sans SC\", \"PingFang SC\", \"Microsoft YaHei\", sans-serif"
+    },
+    "widths": {
+      "Inter A2UI": 194.63,
+      "Newsreader A2UI": 190.08,
+      "Space Grotesk A2UI": 192.2,
+      "JetBrains Mono A2UI": 190.08,
+      "systemUI": 191.92,
+      "pingfang": 190.08,
+      "arial": 184.47
+    }
+  }
+}

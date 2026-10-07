@@ -14,6 +14,8 @@
 ---
 
 <!-- 新条目追加到这里（上方） -->
+[2026-10-07 12:24] DONE A2UI 自带设计字体：随包四套 Latin 可变字体（Inter/Newsreader/Space Grotesk/JetBrains Mono，169 KB，SIL OFL）并按风格档配对，中文回退系统字；CDP `getPlatformFontsForNode` 实测每档实际字体（editorial 中文落到宋体）、按需加载、可变字重轴生效；CSS +977 B，tsc 0 / 384 项 / 门禁通过 → sessions/2026-10-07-1224.md
+
 [2026-10-07 11:26] FIX A2UI 正文族改系统 UI 字体（排版 ①）：实测本机**未安装 Inter**——旧栈的 `Inter` 是空转，拉丁字形实际来自 PingFang SC（宽度 190.08）；改 `-apple-system/system-ui` 优先后落到系统 UI 字体 SF Pro（191.92），中文仍 PingFang；顺带查明 editorial 的 Newsreader 与应用外壳字体栈同样空转（记为待办）。tsc 0 / 384 项 / 门禁通过，CSS +186 B → sessions/2026-10-07-1126.md
 
 [2026-10-06 23:32] DONE A2UI 排版规范化：按 Radix 字级令牌修掉字号不成阶（12.25/10.5/17.5 的 rem 零头）、行高排反（正文 1.65 > 标题 1.35）、字距缺阶梯、标题一律 700、间距不成 4px 阶；technical 档标题族由 JetBrains Mono 改回正文 sans；纯 CSS 度量层 + typography 切片开关，CSS +3,512 B，tsc 0 / 384 项 / 门禁通过 → sessions/2026-10-06-2332.md

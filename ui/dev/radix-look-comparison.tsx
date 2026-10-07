@@ -16,6 +16,7 @@ import "@radix-ui/colors/gray.css";
 import "@radix-ui/colors/gray-dark.css";
 import "@radix-ui/colors/blue.css";
 import "@radix-ui/colors/blue-dark.css";
+import "../src/components/a2ui/themes/fonts.css";
 import "./radix-look-comparison.css";
 import { a2uiLookSnapshot, notifyGroups, teamMembers } from "./radix-look-fixture";
 
