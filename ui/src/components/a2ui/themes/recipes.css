@@ -606,6 +606,14 @@
    这里统一到一套 px 字级阶（参考 Radix 12/16、14/20、16/24、18/26、20/28、24/30）
    与 4px 间距阶；只改度量，不动组件结构、props 语义与 JSON 契约。 */
 .a2ui-surface[data-a2ui-typography="on"][data-a2ui-style] {
+  /* 系统 UI 字体优先。实测（本机 Chromium，DOM 宽度比对）：**Inter 并未安装**，
+     旧栈里的 "Inter" 是空转——拉丁字形实际来自 PingFang SC（190.08px），
+     而 `-apple-system` / `system-ui` 解析为系统 UI 字体 SF Pro（191.92px）。
+     Radix 官网 demo 用的正是系统 UI 字体栈，这里对齐；中文仍按平台回退到 PingFang / 雅黑。
+     `--a2ui-font-heading` 默认引用 body，所以三级标题一起切换；editorial 的衬线标题保留。 */
+  --a2ui-font-body: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, 'Inter', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --a2ui-font-meta: var(--a2ui-font-body);
+
   --a2ui-title-size: 24px;
   --a2ui-title-weight: 600;
   --a2ui-headline-size: 20px;

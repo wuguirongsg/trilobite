@@ -14,6 +14,8 @@
 ---
 
 <!-- 新条目追加到这里（上方） -->
+[2026-10-07 11:26] FIX A2UI 正文族改系统 UI 字体（排版 ①）：实测本机**未安装 Inter**——旧栈的 `Inter` 是空转，拉丁字形实际来自 PingFang SC（宽度 190.08）；改 `-apple-system/system-ui` 优先后落到系统 UI 字体 SF Pro（191.92），中文仍 PingFang；顺带查明 editorial 的 Newsreader 与应用外壳字体栈同样空转（记为待办）。tsc 0 / 384 项 / 门禁通过，CSS +186 B → sessions/2026-10-07-1126.md
+
 [2026-10-06 23:32] DONE A2UI 排版规范化：按 Radix 字级令牌修掉字号不成阶（12.25/10.5/17.5 的 rem 零头）、行高排反（正文 1.65 > 标题 1.35）、字距缺阶梯、标题一律 700、间距不成 4px 阶；technical 档标题族由 JetBrains Mono 改回正文 sans；纯 CSS 度量层 + typography 切片开关，CSS +3,512 B，tsc 0 / 384 项 / 门禁通过 → sessions/2026-10-06-2332.md
 
 [2026-10-06 23:25] DONE "官网观感"对照切片（dev-only）：**不引 Themes CSS 即可达到 radix-ui.com demo 的观感**——右栏自有 CSS + Radix 色阶（8,248 B）复刻同一区块，对照 Themes 713,019 B；差距在构图与组件（缺 Avatar/Switch + 无管理页模板），不在配色；实色按钮官网默认 3.26 撞门禁，已给过门变体 4.77/6.79，输入框边界 1.53 与关闭态开关 1.38 待决 → sessions/2026-10-06-2325.md

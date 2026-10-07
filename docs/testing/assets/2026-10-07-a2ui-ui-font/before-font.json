@@ -1,0 +1,50 @@
+{
+  "r3form": {
+    "declaredBodyStack": "Inter, \"Noto Sans SC\", \"PingFang SC\", \"Microsoft YaHei\", system-ui, sans-serif",
+    "declaredTitleStack": "Inter, \"Noto Sans SC\", \"PingFang SC\", \"Microsoft YaHei\", system-ui, sans-serif",
+    "shellStack": "\"Space Grotesk\", Inter, \"Noto Sans SC\", \"PingFang SC\", \"Hiragino Sans\", system-ui, sans-serif",
+    "renderedWidth": 190.08,
+    "reference": {
+      "systemUI": 191.92,
+      "pingfang": 190.08,
+      "helvetica": 184.95,
+      "inter": 190.08
+    }
+  },
+  "task": {
+    "declaredBodyStack": "Inter, \"Noto Sans SC\", \"PingFang SC\", \"Microsoft YaHei\", system-ui, sans-serif",
+    "declaredTitleStack": null,
+    "shellStack": null,
+    "renderedWidth": 190.08,
+    "reference": {
+      "systemUI": 191.92,
+      "pingfang": 190.08,
+      "helvetica": 184.95,
+      "inter": 190.08
+    }
+  },
+  "news": {
+    "declaredBodyStack": "",
+    "declaredTitleStack": null,
+    "shellStack": null,
+    "renderedWidth": 190.08,
+    "reference": {
+      "systemUI": 191.92,
+      "pingfang": 190.08,
+      "helvetica": 184.95,
+      "inter": 190.08
+    }
+  },
+  "entity": {
+    "declaredBodyStack": "",
+    "declaredTitleStack": null,
+    "shellStack": null,
+    "renderedWidth": 190.08,
+    "reference": {
+      "systemUI": 191.92,
+      "pingfang": 190.08,
+      "helvetica": 184.95,
+      "inter": 190.08
+    }
+  }
+}

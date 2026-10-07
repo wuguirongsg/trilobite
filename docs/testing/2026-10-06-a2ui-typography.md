@@ -51,6 +51,10 @@ Radix 的字级（本地 `styles.css` 实测）：12/16、14/20、16/24、18/26�
 | 字重 | 三级标题一律 700 | **600**（正文 400 / 标签 500 不变） |
 | 间距 | 3.5 / 7 / 10.5 / 17.5 / 24.5px，卡片 padding 12.25px | **4 / 8 / 12 / 16 / 24px**，表面 padding 16px、卡片 padding 16px、区块间距 24px |
 | technical 标题族 | JetBrains Mono | **正文字体**（等宽只留给代码与数字列）；`--a2ui-font-meta` 同步改回正文族 |
+
+> **更正（2026-10-07）**：本表与 §3 里的「Mono → Inter」是**声明变化**——实测本机并未安装 Inter，
+> 当时实际字形仍是 PingFang SC。真正的字体切换在次日完成（正文族改系统 UI 字体），
+> 见 `docs/testing/2026-10-07-a2ui-ui-font.md`。
 | editorial | 30 / 26 / 15px、间距 30 | 保留阅读版式的 28 / 22 / 15px 与衬线标题，只并入新阶的行高、字距与 4px 间距 |
 
 实现方式：**纯 CSS 度量层**（recipes.css 尾部一个 `[data-a2ui-typography="on"]` 作用域块）。

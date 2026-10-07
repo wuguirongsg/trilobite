@@ -1,0 +1,42 @@
+{
+  "r3form": {
+    "declaredBodyStack": "-apple-system, \"system-ui\", \"Segoe UI\", system-ui, Inter, \"Noto Sans SC\", \"PingFang SC\", \"Microsoft YaHei\", sans-serif",
+    "declaredTitleStack": "-apple-system, \"system-ui\", \"Segoe UI\", system-ui, Inter, \"Noto Sans SC\", \"PingFang SC\", \"Microsoft YaHei\", sans-serif",
+    "renderedWidth": 191.92,
+    "reference": {
+      "systemUI": 191.92,
+      "pingfang": 190.08,
+      "inter": 190.08
+    }
+  },
+  "task": {
+    "declaredBodyStack": "-apple-system, \"system-ui\", \"Segoe UI\", system-ui, Inter, \"Noto Sans SC\", \"PingFang SC\", \"Microsoft YaHei\", sans-serif",
+    "declaredTitleStack": null,
+    "renderedWidth": 191.92,
+    "reference": {
+      "systemUI": 191.92,
+      "pingfang": 190.08,
+      "inter": 190.08
+    }
+  },
+  "news": {
+    "declaredBodyStack": "",
+    "declaredTitleStack": null,
+    "renderedWidth": 190.08,
+    "reference": {
+      "systemUI": 191.92,
+      "pingfang": 190.08,
+      "inter": 190.08
+    }
+  },
+  "entity": {
+    "declaredBodyStack": "",
+    "declaredTitleStack": null,
+    "renderedWidth": 190.08,
+    "reference": {
+      "systemUI": 191.92,
+      "pingfang": 190.08,
+      "inter": 190.08
+    }
+  }
+}
