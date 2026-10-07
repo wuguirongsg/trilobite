@@ -1571,7 +1571,7 @@
       "description": "确定性设计门禁：把设计判断里可机器判定的部分做成 lint（图片占比上限、裸露 URL、单卡字段数、一屏条目数、强调色预算、容器嵌套层数），接入构建或回归并给出可操作的失败反馈。依据：Impeccable 的 detect 在渲染页上真抓到 nested-cards / side-tab，说明这类检查有效且可自动化；不可机器判定的部分（图片是否切题、来源是否真实、头条层级是否足够）仍留人工与固定样本",
       "acceptance": "至少 3 条规则可机器判定并有单测覆盖（正例通过、反例被拒）；违规样本能被门禁拦下且错误信息指出具体位置与建议；接入构建或回归流程；以现有固定样本验证不产生误报",
       "depends_on": ["feat-a2ui-entity-item"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-a2ui-l3-continuous",
