@@ -47,7 +47,18 @@ export const A2UI_FORM_FLAGS = {
    * 度量规则全部写在 recipes.css 的 `[data-a2ui-typography="on"]` 作用域内。
    */
   typography: true,
+  /**
+   * 装饰层：抽象图形背景（多边形渐变 + 阿基米德螺旋）+ 半透明磨砂玻璃面板。
+   * 图形与玻璃都由宿主提供，**模型看不见也控制不了**（JSON 里不出现任何样式/图形指令）。
+   * 规则写在 recipes.css 的 `.a2ui-stage[data-a2ui-decor="on"]` 作用域内。
+   */
+  decor: true,
 } as const;
+
+/** 装饰层开关。`scope=undefined` = 不包裹、不渲染图形（回到朴素面板）。 */
+export function decorFormClasses(enabled: boolean): { scope: string | undefined } {
+  return { scope: enabled ? "on" : undefined };
+}
 
 /** 排版切片开关。`scope=undefined` = 不输出属性（回到改造前的度量）。 */
 export function typographyFormClasses(enabled: boolean): { scope: string | undefined } {

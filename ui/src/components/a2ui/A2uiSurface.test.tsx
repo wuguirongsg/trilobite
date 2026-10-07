@@ -842,6 +842,13 @@ describe("R3-3 / R3-4 形制切片（Button 状态 / TextField / 排列标记）
     expect(html).toContain('data-a2ui-button-form="r3"');
     // 排版度量（字号阶/行高/字距/间距）只在带该标记时生效
     expect(html).toContain('data-a2ui-typography="on"');
+    // 装饰层：舞台 + 抽象图形由宿主提供，模型看不见（JSON 里没有样式指令）
+    expect(html).toContain('data-a2ui-decor="on"');
+    expect(html).toContain('a2ui-stage-art');
+    expect(html).toContain('data-a2ui-art=');
+    // 舞台必须复制主题属性，否则取不到主题包的色角色（变量只向下继承）；
+    // 这里 fixture 的 themeId 是 neutral，断言两者一致即可。
+    expect(html).toMatch(/a2ui-stage[^>]*data-a2ui-theme="neutral"/);
     expect(html).toContain('data-a2ui-button-variant="outline"');
     expect(html).toContain('data-a2ui-choice-fill="on"');
   });

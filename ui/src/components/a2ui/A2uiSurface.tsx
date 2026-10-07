@@ -11,7 +11,8 @@ import { Fragment, lazy, Suspense, useCallback, useMemo } from "react";
 import type { ReactNode } from "react";
 import { useThemeStore } from "../../stores/themeStore";
 import { A2UI_COMPONENTS } from "./catalog";
-import { A2UI_FORM_FLAGS, borderFormClasses, typographyFormClasses } from "./formFlags";
+import { A2uiStageArt } from "./A2uiStageArt";
+import { A2UI_FORM_FLAGS, borderFormClasses, decorFormClasses, typographyFormClasses } from "./formFlags";
 import "./themes/fonts.css";
 import "./themes/packs.generated.css";
 import "./themes/recipes.css";
@@ -186,12 +187,28 @@ export function A2uiSurfaceCard({ snapshot }: { snapshot: A2uiSurfaceSnapshot })
     </section>
   );
 
+  // 装饰层：抽象图形背景 + 磨砂玻璃。舞台层带 data-a2ui-theme，让图形能取到该主题包的
+  // 色角色（主题包变量声明在带该属性的元素上，所以必须复制一份到舞台）。
+  const decorated = decorFormClasses(A2UI_FORM_FLAGS.decor).scope ? (
+    <div
+      className="a2ui-stage"
+      data-a2ui-decor={decorFormClasses(A2UI_FORM_FLAGS.decor).scope}
+      data-a2ui-theme={themeId}
+      data-a2ui-art={styleProfileForTheme(themeId)}
+    >
+      <A2uiStageArt profile={styleProfileForTheme(themeId)} />
+      {card}
+    </div>
+  ) : (
+    card
+  );
+
   // R1 试点：只在开关打开时把 surface 包进 Themes 的范围；关闭时这里就是原样返回，
   // 连 lazy 引用都不存在（见文件上方的 RADIX_THEMES_PILOT 说明）。
-  if (!LazyRadixThemeScope) return card;
+  if (!LazyRadixThemeScope) return decorated;
   return (
-    <Suspense fallback={card}>
-      <LazyRadixThemeScope themeId={themeId}>{card}</LazyRadixThemeScope>
+    <Suspense fallback={decorated}>
+      <LazyRadixThemeScope themeId={themeId}>{decorated}</LazyRadixThemeScope>
     </Suspense>
   );
 }

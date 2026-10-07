@@ -4,6 +4,7 @@ import {
   borderFormClasses,
   buttonFormClasses,
   choiceLayoutFormClasses,
+  decorFormClasses,
   dataTableFormClasses,
   progressFormClasses,
   statFormClasses,
@@ -128,6 +129,12 @@ describe("R3 形制切片开关", () => {
   it("R3-4 ChoiceGroup：开启时给选项组输出填充标记，关闭时保留旧网格", () => {
     expect(choiceLayoutFormClasses(true)).toEqual({ fill: "on" });
     expect(choiceLayoutFormClasses(false)).toEqual({ fill: undefined });
+  });
+
+  it("装饰层切片：开启时输出舞台标记，关闭时不包裹也不画图", () => {
+    expect(A2UI_FORM_FLAGS.decor).toBe(true);
+    expect(decorFormClasses(true)).toEqual({ scope: "on" });
+    expect(decorFormClasses(false)).toEqual({ scope: undefined });
   });
 
   it("排版切片：开启时给 surface 输出度量标记，关闭时不输出", () => {

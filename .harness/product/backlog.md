@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-07] [用户·BUILD] **A2UI 装饰层已落地：抽象图形背景 + 磨砂玻璃卡片**。按用户要求加了多边形渐变抽象图案与**阿基米德螺旋**，卡片改为半透明磨砂玻璃（`backdrop-filter`）。架构上守住红线：**图形由宿主宿主渲染器提供，模型在 JSON 里看不到也控制不了**（模型不能自由描述图形）。实现要点：舞台复制 `data-a2ui-theme` 才能取到主题包色角色（CSS 变量只向下继承）；单层做不到"磨砂 + 看得出几何形状"，最终用"背景色晕层 + 玻璃上方清晰轮廓层"两层解决；8 视图 32 项文字对比度实测最低 12.62（门禁 4.5）。CSS +2,155 B、内联 SVG ~3 KB、无新依赖。**未做**：图形不可由模型按意图选择（若要开放只能走受控枚举）、无动效（缓慢旋转/视差需评估 reduced-motion）、面板透明度若继续调低必须重跑对比度表。见 `docs/testing/2026-10-07-a2ui-decor-glass.md`。
+
 - [2026-10-07] [用户·BUILD] **A2UI 自带设计字体已落地**：实机没装设计字体，所以"换字体"必须先带文件——已随包四套 **Latin 子集可变字体**（Inter / Newsreader / Space Grotesk / JetBrains Mono，共 169,032 B，SIL OFL，许可随包），中文仍回退系统字。按四种风格档配对：neutral=Inter、editorial=Newsreader+宋体、technical=Inter+JetBrains Mono（元信息）、playful=Space Grotesk；CDP `getPlatformFontsForNode` 实测确认每档实际字体（含中文 Songti SC 生效），且**按需加载**（未用到的字体不下载）。**未做**：中文不随包（三平台中文不一致，需 CJK 子集，体积数 MB，待决策）；应用外壳字体栈仍是 `Space Grotesk/Inter` 空转，是否统一属全应用级决定。见 `docs/testing/2026-10-07-a2ui-design-fonts.md`。
 
 - [2026-10-07] [用户·BUILD] **A2UI 正文族改系统 UI 字体已落地**：实测本机没有装 Inter——旧栈里的 `Inter` 是空转，拉丁字形实际来自 PingFang SC（DOM 宽度 190.08）；改成 `-apple-system / system-ui` 优先后拉丁字形切到系统 UI 字体 SF Pro（191.92），中文仍回退 PingFang。document.fonts.check() 对缺失字体也返回 true，**不能用它判断字体是否存在**，要用 DOM 宽度比对。顺带查明两件待办：① editorial 的 `Newsreader` 同样未安装，衬线标题实际回退系统 serif，要真得到该观感需随包字体或改用系统宋体；② **应用外壳**的字体栈也以 `Space Grotesk`/`Inter` 打头（同样空转），是否统一到系统 UI 字体是全应用级决定，需单独评估。见 `docs/testing/2026-10-07-a2ui-ui-font.md`。

@@ -713,3 +713,79 @@
 .a2ui-surface[data-a2ui-typography="on"] .py-2 { padding-block: 8px; }
 .a2ui-surface[data-a2ui-typography="on"] .py-1\.5 { padding-block: 6px; }
 .a2ui-surface[data-a2ui-typography="on"] .py-1 { padding-block: 4px; }
+
+/* ── 装饰层：抽象图形背景 + 半透明磨砂玻璃面板 ────────────────────────────────
+   边界：图形与玻璃都是**宿主**的，模型在 JSON 里看不到也控制不了（设计文档 §2）。
+   图形取色全部走主题包的色角色（`--ink-*`），所以 10 套主题包各得一套色调，
+   不需要为每个包画图。舞台层复制了 `data-a2ui-theme`，否则它作为父节点看不到
+   声明在 surface 上的包变量（CSS 变量只向下继承）。 */
+
+.a2ui-stage[data-a2ui-decor="on"] {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  border-radius: var(--a2ui-stage-radius, 16px);
+  /* 图形与清晰装饰都裁在这一块之内，不让它们溢出到相邻消息上 */
+  overflow: hidden;
+  isolation: isolate;
+  --a2ui-art-a: color-mix(in srgb, var(--ink-primary) 58%, transparent);
+  --a2ui-art-b: color-mix(in srgb, var(--ink-tertiary) 50%, transparent);
+  --a2ui-art-c: color-mix(in srgb, var(--ink-secondary) 46%, transparent);
+  --a2ui-art-line: color-mix(in srgb, var(--ink-primary) 38%, transparent);
+  --a2ui-art-line-strong: color-mix(in srgb, var(--ink-primary) 30%, transparent);
+}
+.a2ui-stage[data-a2ui-decor="on"][data-a2ui-art="technical"] {
+  --a2ui-stage-radius: 6px;
+  --a2ui-art-line: color-mix(in srgb, var(--ink-primary) 34%, transparent);
+}
+.a2ui-stage[data-a2ui-decor="on"][data-a2ui-art="editorial"] { --a2ui-stage-radius: 8px; }
+.a2ui-stage[data-a2ui-decor="on"][data-a2ui-art="playful"] {
+  --a2ui-stage-radius: 24px;
+  --a2ui-art-a: color-mix(in srgb, var(--ink-primary) 74%, transparent);
+  --a2ui-art-b: color-mix(in srgb, var(--ink-secondary) 64%, transparent);
+  --a2ui-art-c: color-mix(in srgb, var(--ink-tertiary) 58%, transparent);
+  --a2ui-art-line: color-mix(in srgb, var(--ink-primary) 44%, transparent);
+}
+
+.a2ui-stage[data-a2ui-decor="on"] .a2ui-stage-art {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.a2ui-stage[data-a2ui-decor="on"] .a2ui-stage-art-svg { display: block; width: 100%; height: 100%; }
+
+/* 玻璃上方的清晰装饰：只放在右下角（正文在左侧，实测不重叠），
+   透明度压得低，既不抢正文也不影响可读性。 */
+.a2ui-stage[data-a2ui-decor="on"] .a2ui-stage-art-crisp {
+  position: absolute;
+  right: -4%;
+  bottom: -10%;
+  z-index: 2;
+  width: 44%;
+  height: 62%;
+  pointer-events: none;
+}
+.a2ui-stage[data-a2ui-decor="on"] .a2ui-stage-art-crisp svg { display: block; width: 100%; height: 100%; }
+
+/* 磨砂玻璃：半透明底 + 背景模糊。模糊的是它下面的装饰图形，
+   所以"玻璃后面有图案"是真的合成，而不是贴在面板上的假纹理。 */
+.a2ui-stage[data-a2ui-decor="on"] > .a2ui-surface {
+  position: relative;
+  z-index: 1;
+  background: color-mix(in srgb, var(--a2ui-canvas) 64%, transparent);
+  border-color: color-mix(in srgb, var(--ink-outline-variant) 70%, transparent);
+  -webkit-backdrop-filter: blur(10px) saturate(1.5);
+  backdrop-filter: blur(10px) saturate(1.5);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.30),
+    0 18px 40px -22px rgb(0 0 0 / 0.30);
+}
+/* 不支持 backdrop-filter 时退回更实的底，保证正文可读 */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .a2ui-stage[data-a2ui-decor="on"] > .a2ui-surface {
+    background: color-mix(in srgb, var(--a2ui-canvas) 95%, transparent);
+  }
+}

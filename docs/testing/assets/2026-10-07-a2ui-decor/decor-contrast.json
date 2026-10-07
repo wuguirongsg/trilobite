@@ -1,0 +1,114 @@
+{
+  "neutral/light": {
+    "surface-title": {
+      "contrast": 16.82
+    },
+    "section-title": {
+      "contrast": 16.82
+    },
+    "body": {
+      "contrast": 15.5
+    },
+    "card-title": {
+      "contrast": 15.5
+    }
+  },
+  "neutral/dark": {
+    "surface-title": {
+      "contrast": 15.06
+    },
+    "section-title": {
+      "contrast": 15.06
+    },
+    "body": {
+      "contrast": 13.26
+    },
+    "card-title": {
+      "contrast": 13.26
+    }
+  },
+  "editorial/light": {
+    "surface-title": {
+      "contrast": 16.84
+    },
+    "section-title": {
+      "contrast": 16.84
+    },
+    "body": {
+      "contrast": 16.84
+    },
+    "card-title": {
+      "contrast": 16.84
+    }
+  },
+  "editorial/dark": {
+    "surface-title": {
+      "contrast": 15.05
+    },
+    "section-title": {
+      "contrast": 15.05
+    },
+    "body": {
+      "contrast": 15.05
+    },
+    "card-title": {
+      "contrast": 15.05
+    }
+  },
+  "technical/light": {
+    "surface-title": {
+      "contrast": 16.8
+    },
+    "section-title": {
+      "contrast": 16.8
+    },
+    "body": {
+      "contrast": 14.73
+    },
+    "card-title": {
+      "contrast": 14.73
+    }
+  },
+  "technical/dark": {
+    "surface-title": {
+      "contrast": 14.97
+    },
+    "section-title": {
+      "contrast": 14.97
+    },
+    "body": {
+      "contrast": 12.62
+    },
+    "card-title": {
+      "contrast": 12.62
+    }
+  },
+  "playful/light": {
+    "surface-title": {
+      "contrast": 15.81
+    },
+    "section-title": {
+      "contrast": 15.81
+    },
+    "body": {
+      "contrast": 17.14
+    },
+    "card-title": {
+      "contrast": 17.14
+    }
+  },
+  "playful/dark": {
+    "surface-title": {
+      "contrast": 14.02
+    },
+    "section-title": {
+      "contrast": 14.02
+    },
+    "body": {
+      "contrast": 14.87
+    },
+    "card-title": {
+      "contrast": 14.87
+    }
+  }
+}
