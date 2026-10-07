@@ -10,7 +10,7 @@
  * 所以同一修订、同一组件、同一动作只执行一次；用户想改选，需要模型重绘出新 revision。
  */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import * as Checkbox from "@radix-ui/react-checkbox";
 import * as ToggleGroup from "@radix-ui/react-toggle-group";
@@ -28,6 +28,9 @@ export function A2uiChoiceGroup({ id, props, ctx }: A2uiNodeProps): ReactNode {
   const options = (Array.isArray(props.options) ? props.options : []).filter(
     (item): item is string => typeof item === "string",
   );
+  const descriptions = Array.isArray(props.descriptions) ? props.descriptions : [];
+  const metrics = Array.isArray(props.metrics) ? props.metrics : [];
+  const matrix = props.variant === "matrix";
   const multi = asText(props.mode) === "multi";
   const action =
     props.action && typeof props.action === "object"
@@ -42,7 +45,9 @@ export function A2uiChoiceGroup({ id, props, ctx }: A2uiNodeProps): ReactNode {
   const confirmLabel = safeLabel(props.confirmLabel, 40) || "确认";
   const tone = toneName(props.tone);
 
-  const [selected, setSelected] = useState<string[]>([]);
+  const initialSelection = typeof props.selected === "string" && options.includes(props.selected) ? props.selected : "";
+  const [selected, setSelected] = useState<string[]>(() => initialSelection ? [initialSelection] : []);
+  useEffect(() => setSelected(initialSelection ? [initialSelection] : []), [initialSelection, ctx.revision]);
   const [pending, setPending] = useState(false);
 
   if (options.length === 0) return null;
@@ -93,7 +98,7 @@ export function A2uiChoiceGroup({ id, props, ctx }: A2uiNodeProps): ReactNode {
   const labelId = `a2ui-choice-${id}-label`;
   const optionClass = `a2ui-choice-option flex min-h-8 w-full items-center gap-2 px-2.5 py-1.5 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60`;
 
-  const optionContent = (option: string, active: boolean) => (
+  const optionContent = (option: string, active: boolean, index: number) => (
     <>
       <span
         aria-hidden
@@ -103,7 +108,24 @@ export function A2uiChoiceGroup({ id, props, ctx }: A2uiNodeProps): ReactNode {
       >
         {active ? <span className="text-[9px] leading-none">✓</span> : null}
       </span>
-      <span className={`${TEXT.body.m} min-w-0 break-words`}>{option}</span>
+      {matrix ? (
+        <span className="a2ui-choice-content">
+          <span className="a2ui-choice-heading">
+            <span className="a2ui-choice-title">{option}</span>
+            {!multi ? <kbd className="a2ui-choice-key">[{index + 1}]</kbd> : null}
+          </span>
+          {typeof descriptions[index] === "string" && descriptions[index] ? (
+            <span className="a2ui-choice-description">{safeLabel(descriptions[index], 100)}</span>
+          ) : null}
+          {Array.isArray(metrics[index]) ? (
+            <span className="a2ui-choice-metrics">
+              {metrics[index].slice(0, 2).map((item: unknown, metricIndex: number) => (
+                <span key={metricIndex}>{safeLabel(item, 40)}</span>
+              ))}
+            </span>
+          ) : null}
+        </span>
+      ) : <span className={`${TEXT.body.m} min-w-0 break-words`}>{option}</span>}
     </>
   );
 
@@ -112,6 +134,7 @@ export function A2uiChoiceGroup({ id, props, ctx }: A2uiNodeProps): ReactNode {
       className="a2ui-choice-group flex flex-col gap-2"
       data-a2ui-tone={tone}
       data-a2ui-mode={multi ? "multi" : "single"}
+      data-a2ui-variant={matrix ? "matrix" : "plain"}
       data-a2ui-choice-fill={choiceLayoutFormClasses(A2UI_FORM_FLAGS.interactive).fill}
     >
       {label ? (
@@ -130,7 +153,7 @@ export function A2uiChoiceGroup({ id, props, ctx }: A2uiNodeProps): ReactNode {
                 onCheckedChange={(checked) => chooseMulti(option, checked)}
                 className={optionClass}
               >
-                {optionContent(option, active)}
+                {optionContent(option, active, index)}
               </Checkbox.Root>
             );
           })}
@@ -144,6 +167,14 @@ export function A2uiChoiceGroup({ id, props, ctx }: A2uiNodeProps): ReactNode {
           aria-labelledby={label ? labelId : undefined}
           aria-label={label ? undefined : "单选"}
           className="flex flex-col gap-1"
+          onKeyDown={matrix ? (event) => {
+            if (event.altKey || event.ctrlKey || event.metaKey || event.repeat) return;
+            const index = Number(event.key) - 1;
+            if (index >= 0 && index < options.length && event.key === String(index + 1)) {
+              event.preventDefault();
+              chooseSingle(options[index]);
+            }
+          } : undefined}
         >
           {options.map((option, index) => {
             const active = selected.includes(option);
@@ -154,7 +185,7 @@ export function A2uiChoiceGroup({ id, props, ctx }: A2uiNodeProps): ReactNode {
                 title={disabled ? disabledHint : undefined}
                 className={optionClass}
               >
-                {optionContent(option, active)}
+                {optionContent(option, active, index)}
               </ToggleGroup.Item>
             );
           })}

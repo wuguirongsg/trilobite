@@ -38,8 +38,8 @@ export interface ThemePack {
 
 /** 语义 → seed + scheme 变体（设计文档 §4.3.3 的十类）。 */
 export const THEME_PACKS: ThemePack[] = [
-  // 未指定内容主题时使用 Indigo 基底，与 A2UI 控件的固定主色一致。
-  { key: "neutral", label: "中性", seed: "#3e63dd", variant: "tonalSpot", note: "Indigo 基底，日常任务默认使用" },
+  // 默认主题与中央 A2UI 画布的 cleanroom 操作色保持同调。
+  { key: "neutral", label: "中性", seed: "#059669", variant: "tonalSpot", note: "青绿基底，日常任务默认使用" },
   { key: "editorial", label: "社论", seed: "#8c2f39", variant: "content", note: "低彩度深红，像纸质刊物" },
   { key: "celebratory", label: "庆祝", seed: "#e8582b", variant: "vibrant", note: "高彩度橙红，有情绪" },
   { key: "serious", label: "严肃", seed: "#1f3a5f", variant: "content", note: "深蓝且克制，保留种子彩度" },

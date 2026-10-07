@@ -728,6 +728,22 @@ describe("L2 选择组（ChoiceGroup → 宿主）", () => {
     expect(html).toContain("a2ui-choice-option");
   });
 
+  it("矩阵选项保留原提交值，并展示受限的副题、指标与键位", async () => {
+    const seen: A2uiSubmitRequest[] = [];
+    useSurfaceActionStore.setState({ submit: (request) => void seen.push(request) });
+    const rich = singleComponents.map((item) => item.id === "cg" ? {
+      ...item,
+      props: { ...item.props, variant: "matrix", selected: "先改提示词", descriptions: ["快速执行", "仔细核查"], metrics: [["1.2ms", "高吞吐"], ["4.8ms", "低功耗"]] },
+    } : item);
+    await act(async () => root.render(<A2uiSurfaceCard snapshot={snapshot(rich)} />));
+    expect(container.querySelector('[data-a2ui-variant="matrix"]')?.textContent).toContain("快速执行");
+    expect(container.querySelector('[data-a2ui-variant="matrix"]')?.textContent).toContain("1.2ms");
+    expect(container.querySelectorAll(".a2ui-choice-key")).toHaveLength(2);
+    expect(container.querySelectorAll<HTMLButtonElement>("button.a2ui-choice-option")[0]?.getAttribute("aria-checked")).toBe("true");
+    await act(async () => container.querySelectorAll<HTMLButtonElement>("button.a2ui-choice-option")[1]?.click());
+    expect(seen[0]?.context?.selected).toBe("补选择组组件");
+  });
+
   it("没有接提交通道时选项保持禁用（预览模式不该看起来能点）", () => {
     const html = renderToStaticMarkup(<A2uiSurfaceCard snapshot={snapshot(singleComponents)} />);
     expect(html).toContain("disabled");
@@ -842,9 +858,9 @@ describe("R3-3 / R3-4 形制切片（Button 状态 / TextField / 排列标记）
     expect(html).toContain('data-a2ui-button-form="r3"');
     // 排版度量（字号阶/行高/字距/间距）只在带该标记时生效
     expect(html).toContain('data-a2ui-typography="on"');
-    // 装饰层：舞台 + 抽象图形由宿主提供，模型看不见（JSON 里没有样式指令）
+    // 默认画布用宿主提供的网格底纹；技术档不再渲染旧蓝紫 SVG。
     expect(html).toContain('data-a2ui-decor="on"');
-    expect(html).toContain('a2ui-stage-art');
+    expect(html).not.toContain('a2ui-stage-art');
     expect(html).toContain('data-a2ui-art=');
     // 舞台必须复制主题属性，否则取不到主题包的色角色（变量只向下继承）；
     // 这里 fixture 的 themeId 是 neutral，断言两者一致即可。

@@ -40,35 +40,41 @@
   padding: 18px;
 }
 
-/* 组件色阶采用 Radix Indigo 9/3/12 与 Gray 12/11。内容主题仍可给
-   secondary/tertiary 等语义强调色，但操作、链接和焦点保持一致的蓝色。 */
+/* 中央画布沿用 Stitch 黑白稿的 emerald / cyan / slate 色阶。
+   主操作色略压暗以保证浅色白字可读；内容主题仍保留 secondary/tertiary 语义。 */
 .a2ui-surface {
-  --ink-primary: #3e63dd;
+  --ink-primary: #047857;
   --ink-on-primary: #ffffff;
-  --ink-primary-container: #edf2fe;
-  --ink-on-primary-container: #1f2d5c;
-  --ink-on-surface: #202020;
-  --ink-on-surface-variant: #646464;
-  --a2ui-title-color: #202020;
-  --a2ui-body-color: #3b3b3b;
-  --a2ui-meta-color: #646464;
-  --a2ui-link-color: #3e63dd;
-  --a2ui-feature-link: #3e63dd;
-  --a2ui-accent: #3e63dd;
+  --ink-primary-container: #d1fae5;
+  --ink-on-primary-container: #065f46;
+  --ink-secondary: #0369a1;
+  --ink-secondary-container: #e0f2fe;
+  --ink-on-secondary-container: #075985;
+  --ink-on-surface: #0f172a;
+  --ink-on-surface-variant: #475569;
+  --a2ui-title-color: #0f172a;
+  --a2ui-body-color: #334155;
+  --a2ui-meta-color: #64748b;
+  --a2ui-link-color: #0369a1;
+  --a2ui-feature-link: #0369a1;
+  --a2ui-accent: #047857;
 }
 .dark .a2ui-surface {
-  --ink-primary: #9eb1ff;
-  --ink-on-primary: #11131f;
-  --ink-primary-container: #182449;
-  --ink-on-primary-container: #d6e1ff;
-  --ink-on-surface: #eeeeee;
-  --ink-on-surface-variant: #c4c4c4;
-  --a2ui-title-color: #eeeeee;
-  --a2ui-body-color: #d6d6d6;
-  --a2ui-meta-color: #c4c4c4;
-  --a2ui-link-color: #9eb1ff;
-  --a2ui-feature-link: #9eb1ff;
-  --a2ui-accent: #9eb1ff;
+  --ink-primary: #00e59d;
+  --ink-on-primary: #04120e;
+  --ink-primary-container: #063c2f;
+  --ink-on-primary-container: #a9f8dc;
+  --ink-secondary: #00d7ef;
+  --ink-secondary-container: #123943;
+  --ink-on-secondary-container: #a2f1f8;
+  --ink-on-surface: #f1f5f9;
+  --ink-on-surface-variant: #b4c1d3;
+  --a2ui-title-color: #f8fafc;
+  --a2ui-body-color: #d5dfec;
+  --a2ui-meta-color: #9caec8;
+  --a2ui-link-color: #6ceeff;
+  --a2ui-feature-link: #6ceeff;
+  --a2ui-accent: #00e59d;
 }
 
 /* ── R3-3 根因：A2UI 范围内的 border-style ─────────────────────────────────────

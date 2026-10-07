@@ -135,6 +135,7 @@ _COMPONENTS: dict[str, dict[str, Any]] = {
             "gap": {"type": "enum", "values": list(_GAP)},
             "align": {"type": "enum", "values": list(_ALIGN)},
             "wrap": {"type": "bool"},
+            "layout": {"type": "enum", "values": ["two", "three", "metrics"]},
         },
     },
     "Column": {
@@ -213,6 +214,7 @@ _COMPONENTS: dict[str, dict[str, Any]] = {
             "title": {"type": "string", "maxLength": 120},
             "subtitle": {"type": "string", "maxLength": 200},
             "variant": {"type": "enum", "values": ["plain", "editorial"]},
+            "accent": {"type": "enum", "values": ["primary", "secondary", "warning", "danger"]},
         },
     },
     "NewsItem": {
@@ -288,6 +290,10 @@ _COMPONENTS: dict[str, dict[str, Any]] = {
         "props": {
             "label": {"type": "string", "maxLength": 200},
             "options": {"type": "stringlist", "required": True, "maxItems": 6, "maxLength": 60},
+            "selected": {"type": "string", "maxLength": 60},
+            "descriptions": {"type": "stringlist", "maxItems": 6, "maxLength": 100},
+            "metrics": {"type": "rows", "maxRows": 6, "maxColumns": 2, "maxLength": 40},
+            "variant": {"type": "enum", "values": ["plain", "matrix"]},
             "mode": {"type": "enum", "values": ["single", "multi"]},
             # action 是提交入口，必填：没有 action 的选择组只是一个"点不动的列表"
             "action": {"type": "action", "required": True},

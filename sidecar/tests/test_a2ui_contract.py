@@ -493,7 +493,8 @@ def test_expression_pack_components_declared():
     assert set(COMPONENTS["Stat"]["props"]) == {"value", "label", "hint", "tone"}
     assert COMPONENTS["Stat"]["props"]["value"]["required"] is True
     assert COMPONENTS["Section"]["children"] == ("children",)
-    assert set(COMPONENTS["Section"]["props"]) == {"children", "title", "subtitle", "variant"}
+    assert set(COMPONENTS["Section"]["props"]) == {"children", "title", "subtitle", "variant", "accent"}
+    assert COMPONENTS["Section"]["props"]["accent"]["values"] == ["primary", "secondary", "warning", "danger"]
     assert catalog_schema()["components"]["Chip"]["props"]["tone"]["values"] == [
         "neutral",
         "primary",
@@ -896,7 +897,7 @@ def test_choice_group_contract_declared():
     assert "ChoiceGroup" in COMPONENTS
     assert COMPONENTS["ChoiceGroup"]["children"] == ()
     assert set(COMPONENTS["ChoiceGroup"]["props"]) == {
-        "label", "options", "mode", "action", "confirmLabel", "tone",
+        "label", "options", "selected", "descriptions", "metrics", "variant", "mode", "action", "confirmLabel", "tone",
     }
     props = COMPONENTS["ChoiceGroup"]["props"]
     assert props["options"]["required"] is True
@@ -905,12 +906,33 @@ def test_choice_group_contract_declared():
     assert props["action"]["required"] is True
     assert props["action"]["type"] == "action"
     assert props["mode"]["values"] == ["single", "multi"]
+    assert props["variant"]["values"] == ["plain", "matrix"]
+    assert COMPONENTS["Row"]["props"]["layout"]["values"] == ["two", "three", "metrics"]
 
     from tlb_agent.a2ui.catalog import catalog_prompt_block
 
     block = catalog_prompt_block()
     assert "ChoiceGroup(" in block, "契约生成器必须自动带出新组件（手写清单会漏）"
     assert "options:str[]!" in block
+
+
+def test_choice_group_matrix_details_are_bounded():
+    base = {"options": ["甲", "乙"], "variant": "matrix", "action": {"name": "pick"}}
+    valid = _apply([_create(), _update(items=[
+        {"id": "root", "component": "Column", "props": {"children": ["cg"]}},
+        {"id": "cg", "component": "ChoiceGroup", "props": {
+            **base, "selected": "甲", "descriptions": ["快速", "节能"], "metrics": [["1.2ms", "99%"], ["4.8ms", "低功耗"]],
+        }},
+    ])])
+    assert valid["ok"] is True, valid.get("errors")
+
+    oversized = _apply([_create(), _update(items=[
+        {"id": "root", "component": "Column", "props": {"children": ["cg"]}},
+        {"id": "cg", "component": "ChoiceGroup", "props": {
+            **base, "metrics": [["a", "b", "c"]],
+        }},
+    ])])
+    assert oversized["ok"] is False
 
 
 def test_choice_group_tree_renders():

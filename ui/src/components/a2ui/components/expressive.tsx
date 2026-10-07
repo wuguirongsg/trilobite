@@ -59,8 +59,9 @@ export function A2uiSection({ props, childNodes }: A2uiNodeProps): ReactNode {
   const title = safeLabel(props.title, 120);
   const subtitle = safeLabel(props.subtitle, 200);
   const editorial = props.variant === "editorial";
+  const accent = props.accent === "secondary" || props.accent === "warning" || props.accent === "danger" ? props.accent : "primary";
   return (
-    <section className={`a2ui-section flex flex-col gap-2 ${editorial ? "a2ui-editorial-section border-t-2 border-outline pt-3" : ""}`}>
+    <section className={`a2ui-section flex flex-col gap-2 ${editorial ? "a2ui-editorial-section border-t-2 border-outline pt-3" : ""}`} data-a2ui-accent={accent}>
       {title || subtitle ? (
         <header className={`flex ${editorial ? "items-baseline justify-between gap-3" : "flex-col gap-0.5"}`}>
           {/* preflight 关闭：h3/p 的浏览器默认外边距必须显式清掉，否则分组间距会失控 */}

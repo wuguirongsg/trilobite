@@ -16,6 +16,7 @@ import { A2UI_FORM_FLAGS, borderFormClasses, decorFormClasses, typographyFormCla
 import "./themes/fonts.css";
 import "./themes/packs.generated.css";
 import "./themes/recipes.css";
+import "./themes/cleanroom.css";
 import { styleProfileForTheme } from "./themes/recipes";
 import { buildIdempotencyKey, isSnapshotStale, useSurfaceActionStore } from "./submit";
 import { buildSurfaceTree, safeLabel } from "./surfaceModel";
@@ -140,6 +141,7 @@ export function A2uiSurfaceCard({ snapshot }: { snapshot: A2uiSurfaceSnapshot })
 
   const summary = safeLabel(snapshot.summary, 200);
   const themeId = a2uiThemeMode === "app" ? "app" : snapshot.themeId || "neutral";
+  const styleProfile = styleProfileForTheme(themeId);
   // 结构性降级（缺引用/环/超深）与「组件不认识」汇总到一处，便于模型与用户对齐哪里没画出来
   const degradations: string[] = [
     ...tree.issues.map((issue) => `${issue.kind}：${safeLabel(issue.detail, 80)}`),
@@ -152,7 +154,7 @@ export function A2uiSurfaceCard({ snapshot }: { snapshot: A2uiSurfaceSnapshot })
       data-a2ui-surface={snapshot.surfaceId}
       data-a2ui-revision={snapshot.revision}
       data-a2ui-theme={themeId}
-      data-a2ui-style={styleProfileForTheme(themeId)}
+      data-a2ui-style={styleProfile}
       data-a2ui-borders={borderFormClasses(A2UI_FORM_FLAGS.borders).scope}
       data-a2ui-typography={typographyFormClasses(A2UI_FORM_FLAGS.typography).scope}
       aria-label="生成的界面"
@@ -194,9 +196,9 @@ export function A2uiSurfaceCard({ snapshot }: { snapshot: A2uiSurfaceSnapshot })
       className="a2ui-stage"
       data-a2ui-decor={decorFormClasses(A2UI_FORM_FLAGS.decor).scope}
       data-a2ui-theme={themeId}
-      data-a2ui-art={styleProfileForTheme(themeId)}
+      data-a2ui-art={styleProfile}
     >
-      <A2uiStageArt />
+      {styleProfile === "technical" || styleProfile === "neutral" ? null : <A2uiStageArt />}
       {card}
     </div>
   ) : (

@@ -11,6 +11,7 @@ import { useSurfaceActionStore } from "../src/components/a2ui/submit";
 import { useThemeStore } from "../src/stores/themeStore";
 import { baselineSamples } from "./a2ui-baseline-fixtures";
 import { formSamples, formStateSeeds } from "./a2ui-form-fixtures";
+import { cleanroomSample } from "./a2ui-cleanroom-fixture";
 
 const params = new URLSearchParams(location.search);
 const sampleKey = params.get("sample") ?? "news";
@@ -27,7 +28,7 @@ document.documentElement.classList.toggle("dark", appearance === "dark");
 useThemeStore.setState({ resolved: appearance });
 
 const themeOverride = params.get("theme");
-const baseSnapshot = formSamples[sampleKey] ?? baselineSamples[sampleKey] ?? baselineSamples.news;
+const baseSnapshot = sampleKey === "cleanroom" ? cleanroomSample : formSamples[sampleKey] ?? baselineSamples[sampleKey] ?? baselineSamples.news;
 // 开发期用 ?theme=neutral|editorial|technical|playful 覆盖风格档，便于字体配对对照
 const snapshot = themeOverride ? { ...baseSnapshot, themeId: themeOverride } : baseSnapshot;
 

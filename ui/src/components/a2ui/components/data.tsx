@@ -124,24 +124,26 @@ export function A2uiProgress({ props }: A2uiNodeProps): ReactNode {
         aria-valuenow={indeterminate ? undefined : value}
         aria-label={label || undefined}
       >
-        <svg viewBox="0 0 44 44" className={`h-9 w-9 shrink-0 ${indeterminate ? "animate-pulse" : ""}`} aria-hidden>
-          <circle cx="22" cy="22" r={radius} fill="none" strokeWidth={4} className={form.ring} />
-          <circle
-            cx="22"
-            cy="22"
-            r={radius}
-            fill="none"
-            strokeWidth={4}
-            strokeLinecap="round"
-            className="stroke-current"
-            strokeDasharray={circumference}
-            strokeDashoffset={circumference * (1 - ratio)}
-            transform="rotate(-90 22 22)"
-          />
-        </svg>
+        <span className="a2ui-progress-ring" aria-hidden="true">
+          <svg viewBox="0 0 44 44" className={`h-10 w-10 shrink-0 ${indeterminate ? "animate-pulse" : ""}`}>
+            <circle cx="22" cy="22" r={radius} fill="none" strokeWidth={4} className={form.ring} />
+            <circle
+              cx="22"
+              cy="22"
+              r={radius}
+              fill="none"
+              strokeWidth={4}
+              strokeLinecap="round"
+              className="stroke-current"
+              strokeDasharray={circumference}
+              strokeDashoffset={circumference * (1 - ratio)}
+              transform="rotate(-90 22 22)"
+            />
+          </svg>
+          {indeterminate ? null : <span className="a2ui-progress-ring-value">{value}%</span>}
+        </span>
         <div className="flex min-w-0 flex-col">
           {label ? <span className={`${TEXT.label.m} text-on-surface-variant`}>{label}</span> : null}
-          {indeterminate ? null : <span className={`${TEXT.label.m} tabular-nums`}>{value}%</span>}
         </div>
       </div>
     );
@@ -156,7 +158,7 @@ export function A2uiProgress({ props }: A2uiNodeProps): ReactNode {
         </div>
       ) : null}
       <div
-        className={`h-1.5 w-full overflow-hidden ${SHAPE.full} ${form.track}`}
+        className={`a2ui-progress-track h-1.5 w-full overflow-hidden ${SHAPE.full} ${form.track}`}
         role="progressbar"
         aria-valuemin={0}
         aria-valuemax={100}

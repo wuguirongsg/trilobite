@@ -28,11 +28,13 @@ function alignClass(value: unknown): string {
 }
 
 export function A2uiRow({ props, childNodes }: A2uiNodeProps): ReactNode {
+  const layout = props.layout === "two" || props.layout === "three" || props.layout === "metrics" ? props.layout : undefined;
   return (
     <div
       className={`a2ui-row flex flex-row ${spaceClass(props.gap)} ${alignClass(props.align)} ${
         props.wrap ? "flex-wrap" : "flex-nowrap"
       }`}
+      data-a2ui-layout={layout}
     >
       {childNodes}
     </div>
