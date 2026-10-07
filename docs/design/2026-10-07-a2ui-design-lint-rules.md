@@ -1,6 +1,6 @@
 # A2UI 确定性设计门禁（design-lint）：规则集与判定口径
 
-- 状态：**待用户确认阈值**（2026-10-07）
+- 状态：**已定稿并落地实现**（2026-10-07；用户选定接入方式 A：生成期软门禁）
 - 归属：REQ-73 / `feat-a2ui-design-lint`（P1，passes=false）
 - 上游依据：`docs/design/2026-10-01-a2ui-visual-quality-plan.md` 第 3 节（L3 确定性设计门禁）、`docs/testing/2026-10-02-a2ui-impeccable-trial.md`（Impeccable `detect` 在渲染页抓到 `nested-cards` / `side-tab`）
 
@@ -21,8 +21,8 @@
 | 规则 | 判定口径（JSON 层可计算） | 阈值 | 级别 |
 |---|---|---|---|
 | **L1 裸露 URL** | 对自由文本属性做 `(?:https?://\|www\.)` 匹配：`Text.text`、`Card.title`、`Section.title/subtitle`、`Stat.value/label/hint`、`Chip.label`、`Button.label`、`NewsItem.headline/summary/source`、`EntityItem.title/subtitle/source/attributes`、`DataTable` 单元格与 `caption`、`Tabs.titles`、`ChoiceGroup.label/options/descriptions`、`Progress.label` | 命中 ≥ 1 处 | error |
-| **L2 强调色预算** | `#{组件 tone ∈ primary/secondary/tertiary/error}` + `#{Section.accent 非空}` | > 2 提示；> 4 拦截 | warn / error |
-| **L3 一屏条目数** | (a) 每个带 childlist 的容器（Row/Column/List/Card/Section/EntityItem）的**直接子项数**；(b) 条目型组件总数 = `NewsItem` + `EntityItem` + `Card` | (a) 单容器 > 8；(b) 总数 > 12 提示、> 20 拦截 | error（a）/ warn·error（b） |
+| **L2 强调色预算** | **不同彩色语义角色数**：`set(tone ∈ primary/secondary/tertiary/error) ∪ {"accent:<值>"}`；另计彩色出现总次数 | 角色数 > 2 提示、> 4 拦截；出现次数 > 8 提示 | warn / error |
+| **L3 一屏条目数** | (a) 每个带 childlist 的容器的**直接子项数**；(b) `Row(wrap)` 里**全为 EntityItem** 的子项数；(c) 条目型组件总数 = `NewsItem` + `EntityItem` + `Card` | (a) > 8 拦截；(b) > 6 提示；(c) > 12 提示 | error（a）/ warn（b·c） |
 | **L4 长文塞容器** | `max(len(Text.text))`；任一 `Card` 子树内 `Text.text` 长度之和 | 单 Text > 800 提示、> 2000 拦截；Card 子树文本合计 > 1200 提示 | warn / error |
 | **L5 容器嵌套** | 从 root 到每个节点，路径上 `Card` / `Section` 出现次数（root 不计） | ≥ 3 层 | error |
 | **L6 图片密度与档位** | (a) 同一容器直接子项中 `Image` 组件个数；(b) `Image` 是否给了 `size` 或 `ratio` | (a) > 1 提示；(b) 在列表/条目上下文（父容器为 List 或 wrap Row，或在 EntityItem.children / Card 内）且 `size`、`ratio` 都缺 → 提示 | warn |
@@ -43,7 +43,7 @@
 | 规则 | 依据（原文位置） |
 |---|---|
 | L1 | 技能「怎么排」表：外链一律用 `Link`，**不要把 URL 直接写成 Text** |
-| L2 | 技能编排规则 3：一块界面最多 **1~2 处**彩色 `tone` |
+| L2 | 技能编排规则 3：一块界面最多 **1~2 处**彩色 `tone`。实现修正：按**不同角色**计数——项目已验收的「任务总览」模板用 `error` 标 P0、`primary` 标 P1（4 处、2 种角色），按次数算会把自家模板误报 |
 | L3 | 技能编排规则 2：新闻首页最多 **8 条**；「实体清单」一屏 **3~6 条**；「不要把 17 条都堆在第一屏」 |
 | L4 | 技能「规矩」末条：**不要把长文塞进一个 Text 或 Card** 里逃避排版 |
 | L5 | Impeccable `detect` 在渲染页命中 `nested-cards`；`Card`/`Section` 是同一层语义的分组手段，套三层即失去分组意义 |
@@ -70,9 +70,17 @@
 
 图片是否切题、来源是否真实、头条层级是否足够、观感是否「像稿子」——这些不可机器判定，继续由固定样本与人工验收负责。门禁只处理**可判定且可自动修**的部分。
 
-## 6. 未决项（请确认后进入实现）
+## 6. 定稿决策（2026-10-07）
 
-1. L2 的提示/拦截阈值取 2 / 4 是否合适（技能写「1~2 处」，取 2 作提示线、4 作拦截线）；
-2. L3(a) 单容器 8 条是否过紧——`Row(wrap)` 里放 6 个 `EntityItem` 属正常，8 为上限、超过才拦；
-3. L1 是否要放行 `DataTable` 单元格里的裸 URL（表格里贴链接有一定合理性，但技能要求走 `Link`）——**默认按 error 拦**，若基线误报再降级为 warn；
-4. 接入方式选 A（生成期软门禁，推荐）还是 B（仅回归期）。
+1. **接入方式 A（生成期软门禁）**：`render_ui` 在 catalog 校验通过后跑 lint；`error` 级进返回值的 `design_lint` 并附 `retry_hint`，`ui_surface` 照常产出（不新增「界面被拒」的失败面）；`warn` 级进 `warnings`。
+2. **L2 按不同角色计数**（见上表），不按出现次数——否则会把项目已验收的任务总览模板误报。
+3. **L1 不豁免** `DataTable` 单元格：表格里贴裸地址同样应走 `Link`；固定样本中无此形态，故保持 `error`。
+4. **L3 拆三档**：单容器 > 8 拦截；实体行 > 6 提示；条目总数 > 12 提示。
+
+## 7. 实现与验证
+
+- 实现：`sidecar/tlb_agent/a2ui/lint.py`（`lint_surface`）；接入：`sidecar/tlb_agent/a2ui/tools.py`；单测：`sidecar/tests/test_a2ui_lint.py`。
+- 每条 issue 含 `rule` / `severity` / `message` / `suggestion` / `path`（从 root 起的组件引用链），模型可直接按 `suggestion` 自纠。
+- **零误报基线（硬断言）**：5 个固定样本——新闻、实体、任务总览、对比、Radix 交互——当前**一条 issue 都没有**（比要求的「error 级零命中」更严）。
+- 回归：`pytest tests/test_a2ui_lint.py tests/test_a2ui_contract.py tests/test_a2ui_action.py tests/test_a2ui_submission.py` → **98 passed**。
+- 未覆盖：`ui/dev/a2ui-form-fixtures.ts`、`ui/dev/a2ui-theme-preview.tsx`、`ui/dev/a2ui-cleanroom-fixture.ts` 与 `sidecar/tests/fixtures/` 尚未直接纳入自动断言（现以等价结构在单测中覆盖），后续补回归脚本时一并纳入。

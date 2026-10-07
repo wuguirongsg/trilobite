@@ -16,6 +16,7 @@ from typing import Any
 from langchain_core.tools import tool
 
 from tlb_agent.a2ui.catalog import CATALOG_ID, THEME_PACKS, catalog_prompt_block
+from tlb_agent.a2ui.lint import lint_surface
 from tlb_agent.a2ui.validator import apply_messages
 from tlb_agent.tools.article_preview import get_article_previews, _public_url
 
@@ -134,6 +135,8 @@ def _build_render_ui(conversation_id: str):
         单次最多 40 条消息、60 个组件；单 surface 最多 200 个组件、深度 20。
         校验失败会返回 errors（标准 VALIDATION_FAILED），请修正后重试一次；
         仍失败就改用文本回答，不要反复重试。
+        界面产出后还有一道确定性设计门禁：命中会返回 design_lint（带 suggestion）
+        与 warnings——界面照常产出，但请按 suggestion 用同一 surface_id 修正后再发一次。
         """
         text = str(summary or "").strip()
         visible_title = str(title or "").strip()
@@ -186,14 +189,24 @@ def _build_render_ui(conversation_id: str):
                 },
                 ensure_ascii=False,
             )
-        return json.dumps(
-            {
-                "ok": True,
-                "ui_surface": result,
-                "note": "界面已生成；请在回复里同时给出一段可独立读懂的文字摘要。",
-            },
-            ensure_ascii=False,
-        )
+        payload: dict[str, Any] = {
+            "ok": True,
+            "ui_surface": result,
+            "note": "界面已生成；请在回复里同时给出一段可独立读懂的文字摘要。",
+        }
+        # 生成期软门禁：界面照常产出，但把可自纠的问题回灌给模型。
+        design_issues = lint_surface(result.get("components") or [])
+        blocking = [item for item in design_issues if item["severity"] == "error"]
+        warnings = [item for item in design_issues if item["severity"] != "error"]
+        if blocking:
+            payload["design_lint"] = blocking
+            payload["retry_hint"] = (
+                "设计门禁（DESIGN_LINT）指出可自纠的问题：界面已产出，请按每条 suggestion "
+                "修正后用同一个 surface_id 再发一次 updateComponents。"
+            )
+        if warnings:
+            payload["warnings"] = warnings
+        return json.dumps(payload, ensure_ascii=False)
 
     render_ui.description = (
         (render_ui.description or "")
