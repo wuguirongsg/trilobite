@@ -196,7 +196,7 @@ export function A2uiSurfaceCard({ snapshot }: { snapshot: A2uiSurfaceSnapshot })
       data-a2ui-theme={themeId}
       data-a2ui-art={styleProfileForTheme(themeId)}
     >
-      <A2uiStageArt profile={styleProfileForTheme(themeId)} />
+      <A2uiStageArt />
       {card}
     </div>
   ) : (
