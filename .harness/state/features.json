@@ -2,7 +2,7 @@
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
   "_project": "Trilobite",
   "_sprint": "Agent 实时生成界面（A2UI 协议 + Material 3 设计语言）",
-  "_updated": "2026-10-01",
+  "_updated": "2026-10-07",
   "features": [
     {
       "id": "feat-workspace-fs",
@@ -1499,7 +1499,7 @@
       "description": "表现力包：新增 Chip / Stat / Section 三种表达原语（分类标签、关键指标、无边框分组）+ Progress（线性/环形进度）+ DataTable（多字段对照表，rows 为有界二维字符串表，整列数字自动右对齐）+ 语义 tone 强调色规范（neutral/primary/secondary/tertiary/error，只用色角色、不暴露色号）+ 编排规范（一条一张 Card、Chip 标分类、Stat 给数字、Section 分组、3 列以上用 DataTable、进度用 Progress、一屏 8~12 条、强调色预算 1~2 处、Icon 加视觉锚点、Text.variant 按层次用）。同时把 render_ui 工具描述里手写的组件清单改为由契约生成（catalog_prompt_block），从根上消除「契约里有、提示词里没有」的走样。Badge 与 Chip 视觉重叠，刻意不声明",
       "acceptance": "机器项：契约声明与校验（含 tone 闭集与必填字段、rows 的行列与单元长度封顶）、前端渲染器兑现（catalog 注册表 + 跨层一致测试通过、表格数字列右对齐、进度色走色角色）、提示词清单由契约生成（覆盖每个组件与每个属性、占位符已替换）、sidecar 与前端全量回归、tsc 与生产构建通过。人工项：真机确认生成结果里真的用上了 Chip/Stat/Section/DataTable/Progress 与语义色，扫读性优于纯文字列表——需重启应用后由人眼确认",
       "depends_on": ["feat-a2ui-visual-baseline"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-a2ui-action-l2",
@@ -1507,7 +1507,7 @@
       "description": "L2 提交型交互闭环：可见操作记录卡片、action 随 `/chat` 以结构化字段回传、revision 门控、幂等键、权限等同用户输入、进入模型上下文的有界摘要投影",
       "acceptance": "界面提交后对话内出现用户可见操作记录并触发一次新 run；过期 revision 的 action 被拒并给出提示；重复/双击 action 只执行一次；高风险动作仍进入现有授权队列；surface 进入模型上下文只有一行有界摘要；相关回归通过",
       "depends_on": ["feat-a2ui-renderer-core"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-a2ui-theme-packs",
@@ -1531,7 +1531,7 @@
       "description": "A2UI 生成界面收口验收：真实窗口多场景走查、设置开关生效、快照回放与重连一致",
       "acceptance": "真实应用窗口完成一次「生成界面 → L1 交互 → L2 提交 → Agent 回应」完整闭环；重连、切换会话、重启 sidecar 后 surface 与主题按快照一致；总开关关闭后回到纯文本且无副作用；记录 Python/Rust/UI 回归与真实窗口证据，不以 mock 代替实机验收",
       "depends_on": ["feat-a2ui-contract", "feat-a2ui-renderer-core", "feat-a2ui-action-l2"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-a2ui-composition-quality",
@@ -1539,7 +1539,7 @@
       "description": "A2UI 内容构图质量：为资讯、方案对比与表单提供受控语义范式，去除一条一张 Card 的统一规则，使真实模型稳定生成主次分明的界面",
       "acceptance": "固定三场景各至少 3 次真实模型生成均过 catalog 校验；不少于 5 条的新闻含明确头条与紧凑次要条目，不连续堆 4 张等权重同形制卡片；保留失败样本 JSON 与真实窗口截图，文字摘要不重复条目",
       "depends_on": ["feat-a2ui-expression-pack"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-a2ui-surface-hierarchy",
@@ -1555,7 +1555,7 @@
       "description": "新闻界面的完整信息与视觉分区：逐条标题、摘要、来源、时间、原文链接和可核实配图；头条与栏目使用不同的受控形制",
       "acceptance": "真实模型生成的新闻页每条都有独立标题、正文摘要、来源及可打开的原文链接；发布时间有来源才显示具体时间，缺失时明确标注；至少头条配图来自原文公开元数据，无法获取时不伪造；栏目视觉分区清楚；8 条以内首页在宽窄真实窗口可读，旧快照可回放；契约/前端/工具测试和生产构建通过",
       "depends_on": ["feat-a2ui-composition-quality", "feat-a2ui-surface-hierarchy"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-a2ui-entity-item",
@@ -1563,7 +1563,7 @@
       "description": "实体条目形态抽象：EntityItem（缩略图 + 标题 + 属性行 + 出处 + 链接位、lead/standard 两档）+ Link（可点外链，公开 http/https 闸门）+ Image 的 ratio/size 尺寸语义；以电商选品为首个真实样本，新闻 NewsItem 不动。目标是让「有图 + 有属性 + 有出处」的品类（商品/房源/职位/课程）不必每来一个就新增一个语义组件",
       "acceptance": "契约/校验器/渲染器/提示词清单由契约生成且跨层一致；电商选品场景真实模型生成 ≥3 次均过 catalog 校验，且不再出现裸露 URL 与散文式属性；同一内容一屏可见条目数优于 Card 组合基线；价格/起订量等缺失时显式标注而不编造；新闻场景无回归；契约与前端回归、tsc、生产构建通过，并留存窄/宽、明/暗真实窗口截图",
       "depends_on": ["feat-a2ui-composition-quality"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-a2ui-design-lint",
