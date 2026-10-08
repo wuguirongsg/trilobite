@@ -322,7 +322,8 @@ async def set_autonomy_interests(req: WebInterestsRequest) -> dict:
 
 @app.post("/autonomy/sensors/web-world/poll")
 async def poll_web_world_sensor() -> dict:
-    return get_autonomy_runtime().poll_web_world()
+    # 同步抓取不能占用事件循环（与 AutonomyScheduler 同款处理）。
+    return await asyncio.to_thread(get_autonomy_runtime().poll_web_world)
 
 
 @app.post("/autonomy/sensors/test-run")

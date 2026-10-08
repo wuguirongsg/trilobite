@@ -49,7 +49,10 @@ class AutonomyScheduler:
                 now = self._clock() if self._clock is not None else None
                 self.runtime.tick(now=now)
                 try:
-                    self.runtime.poll_web_world(now=now)
+                    # 抓取是同步阻塞的（requests / Playwright Sync），必须卸载到
+                    # 工作线程，否则会卡死事件循环，使 /health 在 Host 的健康
+                    # 检查窗口内不可达（表现为“sidecar 启动失败”并反复重启）。
+                    await asyncio.to_thread(self.runtime.poll_web_world, now)
                 except Exception:  # noqa: BLE001
                     logger.exception("web world poll from scheduler failed")
                 self.runtime.observe_due(now=now)

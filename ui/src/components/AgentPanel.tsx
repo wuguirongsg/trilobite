@@ -422,6 +422,8 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
       try {
         const active = await api.getActiveLlm();
         const online = await api.pingSidecar().catch(() => false);
+        // 引擎是否在线 ≠ 是否已配置 Key：分开取，避免把“未就绪”误报成“缺 Key”。
+        const keyed = await api.hasApiKey(active.provider).catch(() => false);
         let capabilities: LlmCapabilities | null = null;
         if (online) {
           const port = await resolveSidecarPort().catch(() => null);
@@ -432,7 +434,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
         if (!cancelled) {
           setActiveLlm(active);
           setAgentOnline(online);
-          setHasCredential(online);
+          setHasCredential(keyed);
           setLlmCapabilities(capabilities);
           setReasoningEffort(
             capabilities?.efforts.includes(active.reasoning_effort)
@@ -766,7 +768,9 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                         />
                       </div>
                       <span className="text-xs text-on-surface-variant/30">
-                        {!agentOnline || !hasCredential ? (
+                        {!agentOnline ? (
+                          <>{t("agent.err_not_started")}</>
+                        ) : !hasCredential ? (
                           <>{t("agent.config_first_prefix")}{" "}
                             <button onClick={() => setView("settings")} className="text-primary hover:underline">{t("agent.config_llm")}</button>
                             {" "}{t("agent.config_first_suffix")}</>
@@ -1007,11 +1011,13 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                   </div>
                   <div className="mt-1.5 px-1 flex items-center justify-between gap-2 text-2xs">
                     <span className="text-on-surface-variant/30">
-                      {agentOnline && hasCredential
-                        ? t("agent.hint_sidecar")
-                        : !hasCredential && activeLlm
-                          ? t("agent.api_key_missing", { provider: activeLlm.provider })
-                          : t("agent.save_provider_first")}
+                      {!agentOnline
+                        ? t("agent.err_not_started")
+                        : hasCredential
+                          ? t("agent.hint_sidecar")
+                          : activeLlm
+                            ? t("agent.api_key_missing", { provider: activeLlm.provider })
+                            : t("agent.save_provider_first")}
                     </span>
                     <div className="flex items-center gap-3">
                       <ContextUsageMeter usage={latestContextUsage} fallbackWindowTokens={builtinContextWindow} />
@@ -1295,11 +1301,13 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
         </div>
         <div className="mt-2 px-1 flex items-center justify-between gap-2 text-2xs font-mono">
           <span className="text-on-surface-variant/40">
-            {agentOnline && hasCredential
-              ? "Shift+Enter 换行 · Enter 发送 · Sidecar Local Runtime"
-              : !hasCredential && activeLlm
-                ? t("agent.api_key_missing", { provider: activeLlm.provider })
-                : t("agent.save_provider_first")}
+            {!agentOnline
+              ? t("agent.err_not_started")
+              : hasCredential
+                ? "Shift+Enter 换行 · Enter 发送 · Sidecar Local Runtime"
+                : activeLlm
+                  ? t("agent.api_key_missing", { provider: activeLlm.provider })
+                  : t("agent.save_provider_first")}
           </span>
           <div className="flex items-center gap-3">
             <ContextUsageMeter usage={latestContextUsage} fallbackWindowTokens={builtinContextWindow} />

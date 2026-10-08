@@ -70,6 +70,8 @@ class AutonomyRuntime:
         self._clock = clock
         self._max_concurrent_wakes = max(1, int(max_concurrent_wakes))
         self._lock = threading.RLock()
+        # 网络抓取可能耗时数十秒，用它保证同一时刻只有一个 web poll 在跑。
+        self._web_poll_lock = threading.Lock()
         self._goals: list[GoalSeed] = []
         self._paused = False
         self._wake_leases: dict[str, float] = {}
@@ -168,14 +170,23 @@ class AutonomyRuntime:
         current = float(now if now is not None else self._clock())
         if self._paused:
             return self.snapshot()
-        try:
-            events = self._web_world.poll(current)
-        except Exception:  # noqa: BLE001 — web poll must not stop the autonomy loop
-            logger.exception("web world poll failed")
+        # 网络抓取是同步阻塞的（requests / Playwright Sync），且要读写 web-world
+        # 状态文件；非阻塞守卫确保同一时刻只有一个 poll 在跑，避免并发抓取与
+        # 状态交错。调用方（scheduler / HTTP 路由）应把它放到工作线程执行。
+        if not self._web_poll_lock.acquire(blocking=False):
+            logger.debug("web world poll skipped: a poll is already running")
             return self.snapshot()
-        for event in events:
-            self.ingest(event)
-        return self.snapshot()
+        try:
+            try:
+                events = self._web_world.poll(current)
+            except Exception:  # noqa: BLE001 — web poll must not stop the autonomy loop
+                logger.exception("web world poll failed")
+                return self.snapshot()
+            for event in events:
+                self.ingest(event)
+            return self.snapshot()
+        finally:
+            self._web_poll_lock.release()
 
     def _snapshot_unlocked(self, now: float | None = None) -> dict[str, Any]:
         current = float(now if now is not None else self._clock())

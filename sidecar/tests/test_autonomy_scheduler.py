@@ -207,3 +207,47 @@ def test_scheduler_pause_endpoint_returns_snapshot(tmp_path, monkeypatch) -> Non
     assert paused["paused"] is True
     assert paused["wait_reason"] == "paused"
     assert resumed["paused"] is False
+
+
+
+def test_scheduler_web_poll_does_not_block_event_loop(tmp_path) -> None:
+    """回归（REQ-66）：慢速 web 抓取必须卸载到工作线程，不得卡住事件循环。
+
+    事件循环若被同步抓取（requests / Playwright Sync）阻塞，/health 会在
+    Host 的健康检查窗口内不可达，表现为 “sidecar not started” 并被 kill 重启。
+    """
+    import time
+
+    from tlb_agent.autonomy.scheduler import AutonomyScheduler
+
+    class _SlowRuntime:
+        def tick(self, now=None):
+            return {}
+
+        def poll_web_world(self, now=None):
+            time.sleep(0.3)  # 模拟同步网络抓取
+            return {}
+
+        def observe_due(self, now=None):
+            return {}
+
+    scheduler = AutonomyScheduler(_SlowRuntime(), interval_seconds=0.02, clock=lambda: 100.0)
+
+    async def run() -> list[float]:
+        await scheduler.start()
+        gaps: list[float] = []
+        last = time.monotonic()
+        try:
+            for _ in range(5):
+                await asyncio.sleep(0.05)
+                current = time.monotonic()
+                gaps.append(current - last)
+                last = current
+        finally:
+            await scheduler.stop()
+        return gaps
+
+    gaps = asyncio.run(run())
+
+    # 若 poll 在事件循环内同步执行，某个 0.05s 的 sleep 会被拖到 ~0.3s。
+    assert max(gaps) < 0.2, gaps
