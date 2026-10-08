@@ -14,6 +14,7 @@
 ---
 
 <!-- 新条目追加到这里（上方） -->
+[2026-10-08 23:28] DISCOVER 回查聊天《探索 SNN 自主工具决策》：原需求为 LLM 教师训练 SNN 选择工具并预取证据，再交 LLM 分析；扩展到 Web/项目/浏览器，本次仅历史回顾，无新增需求或功能状态变更。
 [2026-10-08 23:30] DECISION 退役「世界观察」与 SNN「自驱探索」：删除 autonomy/organism 后端与前端、consult_world/open_autonomy_panel 工具、autonomy.open_panel 宿主 action、torch/snntorch 依赖与数据根数据；伙伴欲望循环经 chat_observer 硬断点摘除后不受影响 → decisions/2026-10-08-retire-autonomy-and-organism.md
 [2026-10-07 17:08] FIX A2UI DataTable 加圆角外框、偶数行底色、加粗表头；浅暗宽屏与窄屏滚动核对通过（4fe0b56）
 [2026-10-07 16:44] DONE A2UI 中央画布按 Stitch 黑白稿改绿/青/灰阶与受控选择矩阵、布局；固定样本浅暗宽窄及 52+48 项测试、构建通过，真实生成待验收 → sessions/2026-10-07-1644.md
