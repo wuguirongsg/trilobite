@@ -14,6 +14,7 @@
 ---
 
 <!-- 新条目追加到这里（上方） -->
+[2026-10-08 23:30] DECISION 退役「世界观察」与 SNN「自驱探索」：删除 autonomy/organism 后端与前端、consult_world/open_autonomy_panel 工具、autonomy.open_panel 宿主 action、torch/snntorch 依赖与数据根数据；伙伴欲望循环经 chat_observer 硬断点摘除后不受影响 → decisions/2026-10-08-retire-autonomy-and-organism.md
 [2026-10-07 17:08] FIX A2UI DataTable 加圆角外框、偶数行底色、加粗表头；浅暗宽屏与窄屏滚动核对通过（4fe0b56）
 [2026-10-07 16:44] DONE A2UI 中央画布按 Stitch 黑白稿改绿/青/灰阶与受控选择矩阵、布局；固定样本浅暗宽窄及 52+48 项测试、构建通过，真实生成待验收 → sessions/2026-10-07-1644.md
 [2026-10-07 16:20] DECISION accepted：Stitch 黑白稿的中央画布由 A2UI 原语加受控构图/富选项实现；窗口外壳与静态遥测分开，按用户最新要求采用稿件绿/青配色并保留 JSON 安全边界 → decisions/2026-10-07-a2ui-stitch-reference-boundary.md

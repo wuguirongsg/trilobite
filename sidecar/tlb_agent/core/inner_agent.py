@@ -71,7 +71,6 @@ READ_ONLY_TOOL_NAMES: frozenset[str] = frozenset({
     "search_wikipedia",
     "fetch_webpage",
     "playwright_browse",
-    "consult_world",
     "read_logs",
     # 计算/查询（沙箱，不落盘）
     "python_repl",

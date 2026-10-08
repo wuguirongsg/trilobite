@@ -93,7 +93,6 @@ APP_CONTROL_TOOL_NAMES: frozenset[str] = frozenset({
     "open_view",
     "open_workspace_file",
     "open_settings_tab",
-    "open_autonomy_panel",
 })
 
 

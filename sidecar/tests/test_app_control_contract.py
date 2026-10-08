@@ -9,10 +9,10 @@ def _action(**overrides):
     payload = {
         "schemaVersion": 1,
         "id": "11111111-1111-1111-1111-111111111111",
-        "actionType": "autonomy.open_panel",
+        "actionType": "settings.open_tab",
         "args": {},
         "origin": "user_delegated",
-        "reason": "user asked to inspect autonomy",
+        "reason": "user asked to open settings",
         "idempotencyKey": "idem-1",
         "visibility": "foreground",
         "createdAt": "2026-09-07T06:00:00.000Z",
@@ -47,7 +47,7 @@ def test_snapshot_schema_rejects_secrets_and_absolute_paths():
                     "pendingUnsavedDecision": None,
                     "settingsTab": None,
                 },
-                "supportedActions": ["autonomy.open_panel"],
+                "supportedActions": ["settings.open_tab"],
                 "apiKey": "sk-secret",
             }
         )

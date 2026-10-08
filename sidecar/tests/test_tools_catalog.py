@@ -27,7 +27,6 @@ def test_app_control_group_contains_perception_and_navigation_tools():
         "open_view",
         "open_workspace_file",
         "open_settings_tab",
-        "open_autonomy_panel",
     }
     assert expected.issubset(names)
     config_tool = next(t for t in group["tools"] if t["name"] == "get_app_config")
@@ -54,7 +53,6 @@ def test_core_contains_file_tools_and_load_tool_pack():
         "open_view",
         "open_workspace_file",
         "open_settings_tab",
-        "open_autonomy_panel",
     ):
         assert app_tool not in names
     for gone in (

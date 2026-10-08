@@ -14,7 +14,6 @@ import GitDashboard from "./components/GitDashboard";
 import { GitDiffView } from "./components/GitDiffView";
 import ProjectsPage from "./components/ProjectsPage";
 import SearchPanel from "./components/SearchPanel";
-import { ObservationsOverlay } from "./components/observations/ObservationsOverlay";
 import { FileWorkspace } from "./components/workspace/FileWorkspace";
 import { UnsavedChangesDialog } from "./components/workspace/UnsavedChangesDialog";
 import SettingsPage from "./components/SettingsPage";
@@ -312,7 +311,6 @@ function MainApp() {
       <CommitDialog />
       <UnsavedChangesDialog />
       <SearchPanel open={searchPanelOpen} onClose={closeSearchPanel} />
-      <ObservationsOverlay />
     </div>
   );
 }

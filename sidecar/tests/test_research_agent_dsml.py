@@ -257,20 +257,6 @@ def test_capability_guidance_routes_only_bound_capabilities():
     assert "start_plan" in guidance
 
 
-def test_capability_guidance_asks_to_combine_world_then_choose_lookup():
-    guidance = _build_capability_guidance([
-        SimpleNamespace(name="consult_world"),
-        SimpleNamespace(name="web_search"),
-        SimpleNamespace(name="fetch_webpage"),
-    ])
-
-    assert "当下世界" in guidance
-    assert "是否会随近期外部事态变化" in guidance
-    assert "consult_world" in guidance
-    assert "web_search" in guidance
-    assert "改代码、看报错、动工作区文件则不结合" in guidance
-
-
 def test_capability_guidance_does_not_advertise_unbound_tools():
     guidance = _build_capability_guidance([
         SimpleNamespace(name="read_file"),

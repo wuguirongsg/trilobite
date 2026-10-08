@@ -35,6 +35,10 @@
 
 ---
 
+**模块退役（2026-10-08）**：Generation-0 自主层（世界观察）与 OrganismCore（SNN 自驱探索）已整体退役——后端 `sidecar/tlb_agent/autonomy/`、`consult_world`/`open_autonomy_panel` 工具、`/autonomy/*` API 路由、前端自主面板/探索页/观察详情页、宿主 `autonomy.open_panel` action、`torch`+`snntorch` 依赖与 `<数据根>/trilobite-autonomy/` 数据全部移除。伙伴欲望循环不受影响（唯一硬断点 `chat_observer` 的 autonomy import 已先摘除）。详见 `.harness/registry/decisions/2026-10-08-retire-autonomy-and-organism.md`。**注意**：`features.json` 中相关条目因协议禁止删除而保留为 `passes=true`，与现实不一致（见 `constraints.md`）。
+
+---
+
 ## 阶段历史
 
 | 阶段 | 完成时间 | 主要产出 |

@@ -105,9 +105,3 @@ def open_settings_tab(tab: str, reason: str = "") -> str:
     return submit_and_wait(
         build_user_action("settings.open_tab", {"tab": tab}, reason)
     )
-
-
-@tool
-def open_autonomy_panel(reason: str = "") -> str:
-    """打开 Runtime 自主面板。"""
-    return submit_and_wait(build_user_action("autonomy.open_panel", {}, reason))

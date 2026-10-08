@@ -104,10 +104,6 @@ export async function executeAppAction(action: AppAction): Promise<ActionOutcome
       await useUiStore.getState().setView("settings");
       return outcome("completed", "ok", `opened settings tab ${tab}`, { tab });
     }
-    case "autonomy.open_panel": {
-      useUiStore.getState().openAutonomyPanel();
-      return outcome("completed", "ok", "opened autonomy panel");
-    }
     default:
       return outcome("rejected", "policy_denied", "action type is not registered");
   }

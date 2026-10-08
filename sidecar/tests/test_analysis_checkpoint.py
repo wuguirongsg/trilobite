@@ -15,7 +15,7 @@ def test_build_analysis_checkpoint_normalizes_claims_and_evidence() -> None:
             {"text": "请求在重试后叠加", "kind": "fact"},
             "可能存在库存对账延迟",
         ],
-        evidence=[{"text": "近 7 天 p99 与重试次数同向上升", "source": "consult_world"}],
+        evidence=[{"text": "近 7 天 p99 与重试次数同向上升", "source": "web_search"}],
         objections=["也可能只是上游配额抖动"],
         unresolved_questions=["重试是否在网关层关闭"],
         method="systems_thinking",
@@ -27,7 +27,7 @@ def test_build_analysis_checkpoint_normalizes_claims_and_evidence() -> None:
     assert payload["method"] == "systems_thinking"
     assert payload["claims"][0] == {"text": "请求在重试后叠加", "kind": "fact"}
     assert payload["claims"][1]["kind"] == "inference"
-    assert payload["evidence"][0]["source"] == "consult_world"
+    assert payload["evidence"][0]["source"] == "web_search"
     assert payload["objections"] == ["也可能只是上游配额抖动"]
     assert payload["uncovered_steps"] == ["未核实网关配置"]
 

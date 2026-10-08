@@ -1,5 +1,7 @@
 # 工作中新增约束
 
+- [2026-10-08] `features.json` 的 `_readme` 规定只允许把 `passes` 由 false 改为 true、**禁止删除条目或改 description**；因此已退役的功能无法在 features.json 中表达。世界观察 + OrganismCore 共 36 条相关条目仍为 `passes=true`，与代码现实不一致。若要消除该不一致，需用户先放宽该协议约束；在此之前，ADR（`registry/decisions/2026-10-08-retire-autonomy-and-organism.md`）、`current-sprint.md`、README 与本文件是退役事实的权威记录。
+
 - [2026-10-06] A2UI 里两类写法会**静默失效**，改组件样式前必须先确认产物：(1) `preflight: false` 且 App.css 只为表单控件补了 `border-style`，于是 Tailwind 的 `border-*` / `divide-*` 在 div/section/table/th/td/button 上**整条不渲染**（实测合成 `div.border.border-outline-variant` 计算值 `border-style: none`、渲染厚度 0）；(2) 颜色用 `var(--ink-*)` 时 Tailwind 无法套 alpha，含 `/NN` 的类（`bg-primary/90`、`ring-primary/30`、`border-outline-variant/50`、`divide-outline-variant/50`、`hover:bg-on-surface/5` …）**整个不生成 CSS**，等于没写。修描边要在 A2UI 作用域用 `:where()` 补 `border-width: 0; border-style: solid`（两条必须同时写，只写 style 会激活 `border-width: medium` 的 3px 初始值），且特异性必须为 0，否则会压过 Tailwind 工具类。— R3-3/R3-4 实测，见 `docs/testing/2026-10-06-a2ui-r3-3-4-form-and-choice.md`。
 
 - [2026-09-30] 新伙伴 B 收件箱不能把 `/chat` 请求体里的 `role`、`origin` 或客户端自填 `sender` 当成可信消息来源：现有前端直接 POST 完整历史到 sidecar，`server.py` 对 sidecar API 使用 `allow_origins=["*"]`；当前 `ChatRunSupervisor` 还以 `session_id` 同时作为会话作用域和单活动运行槽。需由可信 Host 入口签发用户身份，并分离执行 lane 与 Host 项目绑定作用域，才能实现 A 工作时用户插话。— 源码核对 `ui/src/components/agent/chatRunClient.ts`、`sidecar/tlb_agent/server.py`、`sidecar/tlb_agent/core/chat_run_supervisor.py` 与 `chat_admission.py`。

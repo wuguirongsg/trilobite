@@ -47,7 +47,6 @@ export const TOOL_ICONS: Record<string, React.ElementType> = {
   get_current_time: Clock,
   calculator: Calculator,
   web_search: Search,
-  consult_world: Globe,
   search_arxiv: FileText,
   search_github: Terminal,
   search_wikipedia: Globe,
@@ -134,7 +133,6 @@ export const TOOL_ACTION_KEYS: Record<string, I18nKey> = {
   get_current_time: "agent.tools.actions.get_current_time",
   calculator: "agent.tools.actions.calculator",
   web_search: "agent.tools.actions.web_search",
-  consult_world: "agent.tools.actions.consult_world",
   search_arxiv: "agent.tools.actions.search_arxiv",
   search_github: "agent.tools.actions.search_github",
   search_wikipedia: "agent.tools.actions.search_wikipedia",
@@ -246,7 +244,6 @@ export const TOOL_ACTION_KEYS: Record<string, I18nKey> = {
   open_view: "agent.tools.actions.open_view",
   open_workspace_file: "agent.tools.actions.open_workspace_file",
   open_settings_tab: "agent.tools.actions.open_settings_tab",
-  open_autonomy_panel: "agent.tools.actions.open_autonomy_panel",
   // 项目 / 开发日志
   add_project_requirements: "agent.tools.actions.add_project_requirements",
   create_project_tasks: "agent.tools.actions.create_project_tasks",

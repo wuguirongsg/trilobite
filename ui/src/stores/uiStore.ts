@@ -7,7 +7,6 @@ import type { GitStatus, SyncResult } from "../types";
 
 export type AppView = "workspace" | "gallery" | "projects" | "agent" | "git" | "settings";
 export type GallerySection = "resources" | "knowledge" | "databases";
-export type AgentPanelMode = "chat" | "autonomy";
 
 export type EncryptionDialogMode = "encrypt" | "unlock" | "decrypt";
 
@@ -33,7 +32,6 @@ interface UiStore {
   isReplayingHistory: boolean;
   sidebarPinned: boolean;
   agentPanelOpen: boolean;
-  agentPanelMode: AgentPanelMode;
   settingsTab: string;
   gitStatus: GitStatus | null;
   hasRemote: boolean;
@@ -42,7 +40,6 @@ interface UiStore {
   lastSyncResult: SyncResult | null;
   encryptionDialogMode: EncryptionDialogMode | null;
   searchPanelOpen: boolean;
-  observationsOpen: boolean;
 
   setView: (view: AppView) => Promise<void>;
   setGallerySection: (section: GallerySection) => void;
@@ -56,8 +53,6 @@ interface UiStore {
   canGoForward: () => boolean;
   openKnowledgeGallery: (bookId?: string | null) => void;
   openAgentPanel: () => void;
-  openAutonomyPanel: () => void;
-  setAgentPanelMode: (mode: AgentPanelMode) => void;
   setSettingsTab: (tab: string) => void;
   toggleSidebarPinned: () => void;
   toggleAgentPanel: () => void;
@@ -71,8 +66,6 @@ interface UiStore {
   closeEncryptionDialog: () => void;
   openSearchPanel: () => void;
   closeSearchPanel: () => void;
-  openObservations: () => void;
-  closeObservations: () => void;
   /** 当前打开的 git diff 文件（主区覆盖层）；非空时 App.tsx 渲染 DiffView */
   gitDiffPath: string | null;
   /** 打开 diff 前的视图，关闭 diff 时恢复 */
@@ -99,7 +92,6 @@ export const useUiStore = create<UiStore>((set, get) => ({
   isReplayingHistory: false,
   sidebarPinned: localStorage.getItem("tlb-sidebar-pinned") !== "false",
   agentPanelOpen: false,
-  agentPanelMode: "chat",
   settingsTab: "llm",
   gitStatus: null,
   hasRemote: false,
@@ -108,7 +100,6 @@ export const useUiStore = create<UiStore>((set, get) => ({
   lastSyncResult: null,
   encryptionDialogMode: null,
   searchPanelOpen: false,
-  observationsOpen: false,
   gitDiffPath: null,
   gitDiffReturnView: null,
 
@@ -225,8 +216,6 @@ export const useUiStore = create<UiStore>((set, get) => ({
   canGoBack: () => get().navPointer > 0,
   canGoForward: () => get().navPointer < get().navHistory.length - 1,
   openAgentPanel: () => set({ agentPanelOpen: true }),
-  openAutonomyPanel: () => set({ agentPanelOpen: true, agentPanelMode: "autonomy" }),
-  setAgentPanelMode: (mode) => set({ agentPanelMode: mode }),
   setSettingsTab: (tab) => set({ settingsTab: tab }),
   toggleSidebarPinned: () => set((state) => {
     const sidebarPinned = !state.sidebarPinned;
@@ -240,8 +229,6 @@ export const useUiStore = create<UiStore>((set, get) => ({
   closeEncryptionDialog: () => set({ encryptionDialogMode: null }),
   openSearchPanel: () => set({ searchPanelOpen: true }),
   closeSearchPanel: () => set({ searchPanelOpen: false }),
-  openObservations: () => set({ observationsOpen: true }),
-  closeObservations: () => set({ observationsOpen: false }),
   openGitDiff: (path) =>
     set((s) => ({
       gitDiffPath: path,

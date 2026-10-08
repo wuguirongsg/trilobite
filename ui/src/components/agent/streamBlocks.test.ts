@@ -152,7 +152,7 @@ describe("streamBlocks", () => {
       method: "systems_thinking",
       conclusion: "重试放大了排队",
       claims: [{ text: "p99 与重试同向上升", kind: "fact" }],
-      evidence: [{ text: "近 7 天观察", source: "consult_world" }],
+      evidence: [{ text: "近 7 天检索", source: "web_search" }],
       objections: ["也可能是配额抖动"],
       unresolved_questions: ["网关层是否关闭重试"],
     });

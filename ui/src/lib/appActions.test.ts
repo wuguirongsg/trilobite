@@ -58,7 +58,6 @@ beforeEach(() => {
   useUiStore.setState({
     view: "workspace",
     agentPanelOpen: false,
-    agentPanelMode: "chat",
     settingsTab: "llm",
   });
   useFileStore.setState({
@@ -121,7 +120,7 @@ describe("executeAppAction", () => {
   it("does not let a background action steal the current view", async () => {
     const outcome = await executeAppAction(
       action({
-        origin: "autonomy",
+        origin: "agent",
         visibility: "silent",
         actionType: "navigation.open_view",
         args: { view: "gallery" },
@@ -131,16 +130,15 @@ describe("executeAppAction", () => {
     expect(useUiStore.getState().view).toBe("workspace");
   });
 
-  it("opens the autonomy panel without changing the current file", async () => {
+  it("opens the settings tab without changing the current file", async () => {
     const outcome = await executeAppAction(
       action({
-        actionType: "autonomy.open_panel",
-        args: {},
+        actionType: "settings.open_tab",
+        args: { tab: "llm" },
       }),
     );
     expect(outcome.status).toBe("completed");
-    expect(useUiStore.getState().agentPanelOpen).toBe(true);
-    expect(useUiStore.getState().agentPanelMode).toBe("autonomy");
+    expect(useUiStore.getState().view).toBe("settings");
     expect(useFileStore.getState().current?.relativePath).toBe("notes/draft.md");
   });
 });

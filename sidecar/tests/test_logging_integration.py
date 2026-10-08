@@ -1,6 +1,5 @@
 import logging
 
-from tlb_agent.autonomy.sensors.log_errors import LogErrorSensor
 from tlb_agent.core.observability import configure_logging
 from tlb_agent.tools.logs import read_log_entries
 
@@ -13,10 +12,7 @@ def _clear_handlers() -> None:
 def test_error_run_is_redacted_correlated_and_readable(tmp_path, monkeypatch):
     monkeypatch.setenv("TRILOBITE_DATA_DIR", str(tmp_path))
 
-    observations = []
-    sensor = LogErrorSensor(ingest=observations.append)
     handler = configure_logging("sidecar")
-    logging.getLogger().addHandler(sensor)
     try:
         logging.getLogger("tlb_agent.test").error(
             "chat failed api_key=sk-abcdefgh12345",
@@ -37,7 +33,5 @@ def test_error_run_is_redacted_correlated_and_readable(tmp_path, monkeypatch):
         assert entries[0]["run_id"] == "run-xyz"
         assert entries[0]["conversation_id"] == "conv-1"
         assert entries[0]["event"] == "chat.run.failed"
-
-        assert any("chat failed" in event.summary for event in observations)
     finally:
         _clear_handlers()

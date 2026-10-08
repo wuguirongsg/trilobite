@@ -14,11 +14,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from tlb_agent.a2ui.submission import resolve_submission
 from tlb_agent.agents.research_agent import generate_chat_title
-from tlb_agent.autonomy import PerceptEvent, get_autonomy_runtime
-from tlb_agent.autonomy.organism.lab_runs import create_lab_run, get_lab_run
-from tlb_agent.autonomy.organism.runtime import get_organism_service
-from tlb_agent.autonomy.scheduler import AutonomyScheduler
-from tlb_agent.autonomy.sensors.test_run import TestRunReport
 from tlb_agent.core.auth_gate import resolve_auth
 from tlb_agent.core.inference import get_reasoning_capabilities
 from tlb_agent.core.settings import AgentSettings
@@ -75,17 +70,6 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
-    scheduler: AutonomyScheduler | None = None
-    organism = None
-    try:
-        scheduler = AutonomyScheduler(get_autonomy_runtime())
-        await scheduler.start()
-    except RuntimeError:
-        logger.warning("autonomy scheduler disabled: app data directory is not configured")
-    try:
-        organism = get_organism_service()
-    except RuntimeError:
-        logger.warning("organism service disabled: app data directory is not configured")
     try:
         supervisor = get_chat_supervisor()
         if supervisor.interrupted_count:
@@ -95,13 +79,7 @@ async def _lifespan(_app: FastAPI):
             )
     except RuntimeError:
         logger.warning("chat run supervisor disabled: app data directory is not configured")
-    try:
-        yield
-    finally:
-        if organism is not None:
-            organism.close()
-        if scheduler is not None:
-            await scheduler.stop()
+    yield
 
 
 app = FastAPI(title="Trilobite Agent", version="0.1.0", lifespan=_lifespan)
@@ -114,47 +92,6 @@ app.add_middleware(
 )
 
 _SSE_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
-
-
-class AutonomyEventRequest(BaseModel):
-    source: str
-    kind: str
-    summary: str
-    salience: float = Field(default=0.5, ge=0, le=1)
-    novelty: float = Field(default=0.5, ge=0, le=1)
-    confidence: float = Field(default=0.8, ge=0, le=1)
-    cost: float = Field(default=0.0, ge=0, le=1)
-    risk: float = Field(default=0.0, ge=0, le=1)
-    dedupe_key: str = ""
-    payload_ref: str = ""
-    related_goal_ids: list[str] = Field(default_factory=list)
-
-
-class TestRunRequest(BaseModel):
-    command: str
-    exit_code: int
-    error_type: str | None = None
-    log_excerpt: str | None = None
-    log_ref: str | None = None
-
-
-class WebInterestsRequest(BaseModel):
-    topics: list[str] = Field(default_factory=list)
-
-
-class OrganismConfigRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    enabled: bool
-    scope: list[str] = Field(default_factory=list)
-
-
-class OrganismLabRunRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    seed: int = 0
-    scenario: str = "default"
-    steps: int = Field(default=20, ge=1, le=2000)
 
 
 def _sse_event(event: dict) -> str:
@@ -229,242 +166,6 @@ def _schedule_conversation_index_sync() -> None:
 async def health() -> dict:
     """Rust sidecar 管理器在 spawn 后轮询此接口，收到 {"status": "ok"} 才认为 sidecar 就绪。"""
     return {"status": "ok"}
-
-
-@app.get("/autonomy/state")
-async def autonomy_state() -> dict:
-    """Expose the observe-only reflex state for inspection and replay tooling."""
-    return get_autonomy_runtime().snapshot()
-
-
-@app.get("/autonomy/events")
-async def autonomy_events(
-    from_ts: float | None = Query(None, alias="from"),
-    to_ts: float | None = Query(None, alias="to"),
-    source: str | None = None,
-    kind: str | None = None,
-    disposition: str | None = None,
-    q: str | None = None,
-    limit: int = 50,
-    cursor: str | None = None,
-) -> dict:
-    """Paginated, filterable history of recorded percept events."""
-    try:
-        items, next_cursor = get_autonomy_runtime().query_events(
-            from_ts=from_ts,
-            to_ts=to_ts,
-            sources=source.split(",") if source else None,
-            kinds=kind.split(",") if kind else None,
-            disposition=disposition,
-            q=q,
-            limit=limit,
-            cursor=cursor,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return {"items": items, "next_cursor": next_cursor}
-
-
-@app.get("/autonomy/test-logs/{run_id}")
-async def autonomy_test_log(run_id: str) -> dict:
-    """Return a stored test-failure log excerpt referenced by an event."""
-    content = get_autonomy_runtime().read_test_log(run_id)
-    if content is None:
-        raise HTTPException(status_code=404, detail="test log not found")
-    return {"run_id": run_id, "content": content}
-
-
-@app.post("/autonomy/events")
-async def autonomy_event(req: AutonomyEventRequest) -> dict:
-    """Accept a normalized event from a future sensor adapter."""
-    candidate = get_autonomy_runtime().ingest(
-        PerceptEvent(
-            source=req.source,
-            kind=req.kind,
-            summary=req.summary,
-            salience=req.salience,
-            novelty=req.novelty,
-            confidence=req.confidence,
-            cost=req.cost,
-            risk=req.risk,
-            dedupe_key=req.dedupe_key,
-            payload_ref=req.payload_ref,
-            related_goal_ids=tuple(req.related_goal_ids),
-        )
-    )
-    return {
-        "accepted": True,
-        "candidate": candidate.as_dict() if candidate else None,
-        "state": get_autonomy_runtime().snapshot(),
-    }
-
-
-@app.post("/autonomy/tick")
-async def autonomy_tick() -> dict:
-    """Apply time decay and wake due goals without running the cognitive Agent."""
-    return get_autonomy_runtime().tick()
-
-
-@app.post("/autonomy/scheduler/pause")
-async def pause_autonomy_scheduler() -> dict:
-    return get_autonomy_runtime().set_scheduler_paused(True)
-
-
-@app.post("/autonomy/scheduler/resume")
-async def resume_autonomy_scheduler() -> dict:
-    return get_autonomy_runtime().set_scheduler_paused(False)
-
-
-@app.put("/autonomy/interests")
-async def set_autonomy_interests(req: WebInterestsRequest) -> dict:
-    return get_autonomy_runtime().set_web_interests(req.topics)
-
-
-@app.post("/autonomy/sensors/web-world/poll")
-async def poll_web_world_sensor() -> dict:
-    # 同步抓取不能占用事件循环（与 AutonomyScheduler 同款处理）。
-    return await asyncio.to_thread(get_autonomy_runtime().poll_web_world)
-
-
-@app.post("/autonomy/sensors/test-run")
-async def ingest_test_run_sensor(req: TestRunRequest) -> dict:
-    """Accept a structured test/process result without going through /chat."""
-    try:
-        candidate = get_autonomy_runtime().ingest_test_run(
-            TestRunReport(
-                command=req.command,
-                exit_code=req.exit_code,
-                error_type=req.error_type,
-                log_excerpt=req.log_excerpt,
-                log_ref=req.log_ref,
-            )
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return {
-        "accepted": True,
-        "candidate": candidate.as_dict() if candidate else None,
-        "state": get_autonomy_runtime().snapshot(),
-    }
-
-
-def _transition_autonomy_goal(goal_id: str, action: str) -> dict:
-    try:
-        goal = get_autonomy_runtime().transition_goal(goal_id, action)
-    except KeyError as exc:
-        raise HTTPException(status_code=404, detail="Autonomy goal not found") from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    return {
-        "goal": goal.as_dict(),
-        "state": get_autonomy_runtime().snapshot(),
-    }
-
-
-@app.post("/autonomy/goals/{goal_id}/pause")
-async def pause_autonomy_goal(goal_id: str) -> dict:
-    return _transition_autonomy_goal(goal_id, "pause")
-
-
-@app.post("/autonomy/goals/{goal_id}/resume")
-async def resume_autonomy_goal(goal_id: str) -> dict:
-    return _transition_autonomy_goal(goal_id, "resume")
-
-
-@app.post("/autonomy/goals/{goal_id}/dismiss")
-async def dismiss_autonomy_goal(goal_id: str) -> dict:
-    return _transition_autonomy_goal(goal_id, "dismiss")
-
-
-def _feedback_attention(item_id: str, action: str) -> dict:
-    try:
-        return get_autonomy_runtime().feedback_attention(item_id, action)
-    except KeyError as exc:
-        raise HTTPException(status_code=404, detail="Attention item not found") from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-
-
-@app.post("/autonomy/attention/{item_id}/adopt")
-async def adopt_autonomy_attention(item_id: str) -> dict:
-    return _feedback_attention(item_id, "adopt")
-
-
-@app.post("/autonomy/attention/{item_id}/ignore")
-async def ignore_autonomy_attention(item_id: str) -> dict:
-    return _feedback_attention(item_id, "ignore")
-
-
-def _organism_service():
-    try:
-        return get_organism_service()
-    except RuntimeError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-
-
-@app.get("/autonomy/organism/state")
-async def organism_state() -> dict:
-    """Read the cached exploration snapshot; never advances the network."""
-    return _organism_service().snapshot()
-
-
-@app.put("/autonomy/organism/config")
-async def organism_config(req: OrganismConfigRequest) -> dict:
-    """Enable/disable exploration and set scope. Weights cannot be set here."""
-    service = _organism_service()
-    service.set_scope(req.scope)
-    return service.set_enabled(req.enabled)
-
-
-@app.post("/autonomy/organism/pause")
-async def organism_pause() -> dict:
-    return _organism_service().pause()
-
-
-@app.post("/autonomy/organism/resume")
-async def organism_resume() -> dict:
-    return _organism_service().resume()
-
-
-@app.get("/autonomy/organism/episodes")
-async def organism_episodes(
-    limit: int = 50,
-    cursor: str | None = None,
-) -> dict:
-    try:
-        items, next_cursor = _organism_service().list_episodes_page(
-            limit=limit, cursor=cursor
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return {"items": items, "next_cursor": next_cursor}
-
-
-@app.get("/autonomy/organism/episodes/{episode_id}")
-async def organism_episode(episode_id: str) -> dict:
-    detail = _organism_service().episode_detail(episode_id)
-    if detail is None:
-        raise HTTPException(status_code=404, detail="organism episode not found")
-    return detail
-
-
-@app.post("/autonomy/organism/lab/runs")
-async def organism_lab_run(req: OrganismLabRunRequest) -> dict:
-    service = _organism_service()
-    return create_lab_run(
-        service.data_dir,
-        seed=req.seed,
-        scenario=req.scenario,
-        steps=req.steps,
-    )
-
-
-@app.get("/autonomy/organism/lab/runs/{run_id}")
-async def organism_lab_run_detail(run_id: str) -> dict:
-    run = get_lab_run(_organism_service().data_dir, run_id)
-    if run is None:
-        raise HTTPException(status_code=404, detail="lab run not found")
-    return run
 
 
 @app.get("/latex/environment")

@@ -40,7 +40,6 @@ def test_observer_injects_brief_and_writes_summary(monkeypatch):
     monkeypatch.setattr(
         co, "write_run_summary", lambda *a, **k: writes.append((a, k)) or True
     )
-    monkeypatch.setattr(co, "record_autonomy_event", lambda **k: None)
 
     async def fake_chat(req):
         yield co.format_sse_event({"type": "done"})
@@ -62,7 +61,6 @@ def test_observer_writes_summary_on_runner_failure(monkeypatch):
     monkeypatch.setattr(
         co, "write_run_summary", lambda *a, **k: writes.append(k) or True
     )
-    monkeypatch.setattr(co, "record_autonomy_event", lambda **k: None)
 
     async def boom(req):
         raise RuntimeError("runner exploded")
@@ -84,7 +82,6 @@ def test_observer_error_event_sets_failed(monkeypatch):
     monkeypatch.setattr(
         co, "write_run_summary", lambda *a, **k: writes.append(k) or True
     )
-    monkeypatch.setattr(co, "record_autonomy_event", lambda **k: None)
 
     async def fake_chat(req):
         yield co.format_sse_event({"type": "error", "message": "bad"})
@@ -104,7 +101,6 @@ def test_observer_no_project_no_devlog(monkeypatch):
     monkeypatch.setattr(
         co, "write_run_summary", lambda *a, **k: called.__setitem__("summary", called["summary"] + 1)
     )
-    monkeypatch.setattr(co, "record_autonomy_event", lambda **k: None)
 
     async def fake_chat(req):
         yield co.format_sse_event({"type": "done"})

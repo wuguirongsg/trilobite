@@ -1,7 +1,6 @@
 export type AppActionOrigin =
   | "user_delegated"
   | "agent"
-  | "autonomy"
   | "system";
 
 export type VisibilityPolicy = "silent" | "suggest" | "foreground";

@@ -35,7 +35,6 @@ const t: TFunction = (key, vars) => {
     "statusbar.memory": "Host + Sidecar 内存",
     "statusbar.idle": "空闲",
     "statusbar.reasoning": "思考中",
-    "autonomy.open_center": "打开自主探索控制中心",
   };
   const raw = table[key] ?? key;
   if (!vars) return raw;
@@ -53,9 +52,6 @@ describe("BottomStatusBarView", () => {
         errorCount={0}
         memoryMb={412}
         streaming={false}
-        autonomyStatus="offline"
-        autonomyLabel="离线"
-        onOpenAutonomy={() => {}}
       />,
     );
 
@@ -63,7 +59,6 @@ describe("BottomStatusBarView", () => {
     expect(html).toContain("UTF-8");
     expect(html).toContain("412 MB");
     expect(html).toContain("空闲");
-    expect(html).toContain("离线");
     expect(html).not.toContain("EVO_CORE");
     expect(html).not.toContain("ENCODING:");
     expect(html).not.toContain("MEMORY:");
@@ -82,9 +77,6 @@ describe("BottomStatusBarView", () => {
         errorCount={3}
         memoryMb={null}
         streaming
-        autonomyStatus="observing"
-        autonomyLabel="观察"
-        onOpenAutonomy={() => {}}
       />,
     );
 

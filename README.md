@@ -59,10 +59,11 @@ Trilobite 是一个面向长期运行的通用智能体实验项目。它从 Ink
 
 如果未来引入 SNN，它只位于 `Perception Event Bus` 与 `Cognitive Agent` 之间，承担时序事件聚合、阈值触发和唤醒控制；它不是语言理解、目标规划或代码修改的大脑。Generation 0 使用更轻、更透明的规则反射引擎。
 
+> **2026-10-08 变更**：Generation-0 反射自主层（世界观察）与 SNN（OrganismCore）自驱探索已整体退役——判为未收敛的半成品，维护成本高于价值。上图中的 Perception Event Bus / Reflex & Drive Engine 与 SNN 均不在当前实现范围内。详见 `.harness/registry/decisions/2026-10-08-retire-autonomy-and-organism.md`。
+
 详细设计：
 
 - [核心目标与度量](docs/architecture/core-goals.md)
-- [自主探索引擎](docs/architecture/autonomy-engine.md)
 - [版本化自我进化](docs/architecture/evolution-system.md)
 - [SNN 决策记录](docs/research/snn-decision.md)
 - [相关项目与可复用模式](docs/research/agent-landscape.md)

@@ -66,13 +66,11 @@ from tlb_agent.tools.device_capture import (
 from tlb_agent.tools.app_control import (
     get_app_config,
     get_app_state,
-    open_autonomy_panel,
     open_settings_tab,
     open_view,
     open_workspace_file,
 )
 from tlb_agent.tools.memory_tools import MEMORY_TOOLS
-from tlb_agent.tools.world_tools import consult_world
 from tlb_agent.tools.search import (
     search_arxiv,
     search_github,
@@ -92,9 +90,7 @@ ALWAYS_ON_EXTRA: list[BaseTool] = [
     open_view,
     open_workspace_file,
     open_settings_tab,
-    open_autonomy_panel,
     *MEMORY_TOOLS,
-    consult_world,
     read_logs,
     # 文件读取
     fetch_webpage,

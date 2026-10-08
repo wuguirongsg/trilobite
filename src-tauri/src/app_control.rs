@@ -770,7 +770,6 @@ fn descriptor(name: &str) -> Option<ActionDescriptor> {
         "navigation.open_view" => validate_open_view as fn(&Map<String, Value>) -> _,
         "workspace.open_file" => validate_open_file,
         "settings.open_tab" => validate_settings_tab,
-        "autonomy.open_panel" => validate_no_args,
         _ => return None,
     };
     Some(ActionDescriptor {
@@ -784,7 +783,6 @@ fn action_names() -> Vec<&'static str> {
         "navigation.open_view",
         "workspace.open_file",
         "settings.open_tab",
-        "autonomy.open_panel",
     ]
 }
 
@@ -848,14 +846,6 @@ fn validate_settings_tab(args: &Map<String, Value>) -> Result<(), &'static str> 
     match args.get("tab").and_then(Value::as_str) {
         Some(tab) if allowed.contains(&tab) => Ok(()),
         _ => Err("settings tab is not registered"),
-    }
-}
-
-fn validate_no_args(args: &Map<String, Value>) -> Result<(), &'static str> {
-    if args.is_empty() {
-        Ok(())
-    } else {
-        Err("action does not accept arguments")
     }
 }
 
@@ -958,7 +948,7 @@ mod tests {
     #[test]
     fn request_cannot_supply_a_forged_risk_level() {
         let now = Utc::now();
-        let candidate = action("autonomy.open_panel", serde_json::json!({}), now);
+        let candidate = action("settings.open_tab", serde_json::json!({"tab": "tools"}), now);
         let mut value = serde_json::to_value(candidate).unwrap();
         value["riskLevel"] = Value::String("L0".to_string());
         assert!(serde_json::from_value::<AppAction>(value).is_err());
@@ -1013,7 +1003,7 @@ mod tests {
     #[test]
     fn duplicate_idempotency_key_returns_the_original_receipt() {
         let now = Utc::now();
-        let first = action("autonomy.open_panel", serde_json::json!({}), now);
+        let first = action("settings.open_tab", serde_json::json!({"tab": "tools"}), now);
         let mut retry = first.clone();
         retry.id = Uuid::new_v4().to_string();
         let store = store();
@@ -1073,7 +1063,7 @@ mod tests {
     #[test]
     fn pending_actions_are_listed_until_acked() {
         let now = Utc::now();
-        let candidate = action("autonomy.open_panel", serde_json::json!({}), now);
+        let candidate = action("settings.open_tab", serde_json::json!({"tab": "tools"}), now);
         let id = candidate.id.clone();
         let store = store();
         store.submit(candidate, now).unwrap();

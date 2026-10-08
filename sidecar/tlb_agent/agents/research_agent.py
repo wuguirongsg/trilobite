@@ -147,7 +147,7 @@ _REFERENCE_CONTEXT_POLICY = """\
 _FULL_TIER_POLICY = """\
 ## Full 档执行策略
 
-- 按证据所在位置路由：已提供的正文直接使用；明确的工作区问题使用 list_dir/search_files/read_file；需要结合当下事态时先看已注入观察或 consult_world，不够再用合适的网络或专项搜索；不需要外部证据的解释直接回答。不要默认先搜索工作区。
+- 按证据所在位置路由：已提供的正文直接使用；明确的工作区问题使用 list_dir/search_files/read_file；需要结合当下事态时用合适的网络或专项搜索；不需要外部证据的解释直接回答。不要默认先搜索工作区。
 - 查找具体路径时优先 list_dir 或 search_files，不用语义检索替代明确路径查找。研究检索可以逐步细化，但每次调用都应验证新的问题或补足证据缺口。
 - 新建文件使用 write_file；局部修改优先 edit_file（默认 mode=str_replace，配 old_str/new_str；其余 mode=insert/append/replace）。修改前先读取相关内容，长文件按行分段读取和定位（offset 为 1 基行号）。**禁止用 shell（sed -i / heredoc / cat > / tee）修改工作区文件**；shell_exec 只用于运行命令。仅当编辑工具无法表达时才用 shell 并说明原因；数据根等 vault 之外路径的写入本就必须走 shell，这是预期行为。
 - 目标清楚且确实需要跨多个步骤、跨时间推进时，可调用 create_plan 创建 3–8 个有产出的步骤。创建后必须停止，等待用户确认；同一轮禁止 start_plan 或 mark_step_complete。用户批准后再 start_plan，按步骤使用工具，每步 mark_step_complete。修改计划用 update_plan：只改不批则再次等待；边改边批可紧接着 start_plan。取消用 cancel_plan。已是 running 的计划直接继续，不必再批准。步骤的真实产出用 write_file 或 edit_file，不要声称保存为笔记。简单任务直接完成，已有计划先 list_conversation_plans 再推进。若已注入【当前对话计划】，必须原样使用其中的完整 plan_id，禁止截断。
@@ -310,7 +310,7 @@ _TINY_SYSTEM_PROMPT = "\n\n".join(
 _LIGHT_TIER_POLICY = """\
 ## Light 档执行策略
 
-- 按证据所在位置路由：工作区问题使用 list_dir/search_files/read_file；需要结合当下事态时先 consult_world，不够再 web_search；简单解释直接回答。不要默认先搜索工作区。
+- 按证据所在位置路由：工作区问题使用 list_dir/search_files/read_file；需要结合当下事态时用 web_search；简单解释直接回答。不要默认先搜索工作区。
 - 查询可以在获得新信息时调整，但不要重复同参数、同目标的无进展调用。
 - 新建文件使用 write_file；局部修改优先 edit_file（默认 mode=str_replace，配 old_str/new_str）。修改前先读取相关内容，长文件按行分段处理（offset 为 1 基行号）；**禁止用 shell 修改工作区文件**。
 - 数据处理可使用 python_repl。专项能力只在系统已加载相应工具包时使用，以注入的工具包指引为准。
@@ -334,8 +334,8 @@ _LIGHT_TOOL_NAMES = frozenset({
     "list_dir", "read_file", "search_files",
     "write_file", "edit_file", "web_search",
     "get_app_state", "get_app_config", "open_view", "open_workspace_file",
-    "open_settings_tab", "open_autonomy_panel",
-    "remember", "recall", "consult_world",
+    "open_settings_tab",
+    "remember", "recall",
     "read_image",
     "capture_screen", "inspect_screen",
     "capture_camera", "inspect_camera",
@@ -538,9 +538,9 @@ def _build_capability_guidance(tools: list) -> str:
 
     if {"get_app_state", "get_app_config", "open_workspace_file", "open_settings_tab", "open_view"} & names:
         parts = [
-            "- **应用感知与导航**：用户要求打开页面、工作区文件、设置栏目或自主面板时，"
-            "使用 get_app_state / open_view / open_workspace_file / open_settings_tab / "
-            "open_autonomy_panel，不要模拟点击。工具返回 needs_user 时表示有未保存内容，"
+            "- **应用感知与导航**：用户要求打开页面、工作区文件或设置栏目时，"
+            "使用 get_app_state / open_view / open_workspace_file / open_settings_tab，"
+            "不要模拟点击。工具返回 needs_user 时表示有未保存内容，"
             "不要当作已经打开。"
         ]
         if "get_app_config" in names:
@@ -560,20 +560,6 @@ def _build_capability_guidance(tools: list) -> str:
         "search_crossref",
         "search_europe_pmc",
     }
-    if "consult_world" in names:
-        if research_tools & names:
-            extra = (
-                "记录没有命中、不够具体或需要当场核实时，再使用 web_search / fetch_webpage。"
-            )
-        else:
-            extra = "当前没有实时搜索时，只依据已记录观察，并标明未知。"
-        lines.append(
-            "- **当下世界**：回答前先判断这个问题的结论是否会随近期外部事态变化。"
-            "改代码、看报错、动工作区文件则不结合。"
-            "需要结合时：已注入的观察直接用；不够再用 consult_world 查阅记录。"
-            + extra
-            + "不要把预训练知识当成刚发生的新闻。"
-        )
     if research_tools & names:
         lines.append(
             "- **研究取证**：先明确证据缺口，再搜索和打开来源；交叉核对关键结论，记录冲突、时效与未知项。"
@@ -1393,32 +1379,6 @@ def _load_at_mention_note(path: str) -> tuple[str, str]:
         return "【引用笔记读取失败】", f"(读取失败: {e})"
 
 
-def _world_grounding_event(user_text: str) -> dict:
-    try:
-        from tlb_agent.autonomy import get_autonomy_runtime
-        from tlb_agent.autonomy.world_context import grounding_payload
-
-        return grounding_payload(user_text, get_autonomy_runtime().snapshot())
-    except Exception:
-        return {
-            "type": "world_grounding",
-            "offered": False,
-            "silent": True,
-            "facts": [],
-        }
-
-
-def _world_context_section(user_text: str) -> str | None:
-    try:
-        from tlb_agent.autonomy import get_autonomy_runtime
-        from tlb_agent.autonomy.world_context import format_injected_world, select_for_chat
-
-        snapshot = get_autonomy_runtime().snapshot()
-        return format_injected_world(select_for_chat(user_text, snapshot))
-    except Exception:
-        return None
-
-
 def _build_context_message(
     req: ChatRequest,
     *,
@@ -1523,10 +1483,6 @@ def _build_context_message(
             "- 不要让用户粘贴已存在于项目或工作空间中的文件内容。\n"
             + "\n".join(scope_lines)
         )
-
-    world_section = _world_context_section(last_user.content)
-    if world_section:
-        sections.append(world_section)
 
     run_brief = getattr(req, "_run_brief", None)
     if run_brief:
@@ -2373,7 +2329,6 @@ async def _run_chat_stream(req: ChatRequest) -> AsyncIterator[str]:
         if self_guidance:
             system_prompt = system_prompt + "\n\n" + self_guidance
     yield _sse(final_inference.as_event())
-    yield _sse(_world_grounding_event(user_text))
     if tier != "tiny":
         mem_block = _memory_prompt_blocks(
             vault_path, user_text, settings.tlb_llm_provider

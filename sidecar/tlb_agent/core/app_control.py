@@ -11,7 +11,7 @@ class StrictCamelModel(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
 
-AppActionOrigin = Literal["user_delegated", "agent", "autonomy", "system"]
+AppActionOrigin = Literal["user_delegated", "agent", "system"]
 VisibilityPolicy = Literal["silent", "suggest", "foreground"]
 ActionStatus = Literal[
     "accepted",
