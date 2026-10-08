@@ -1,0 +1,716 @@
+<!DOCTYPE html>
+
+<html class="light" lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>TRILOBITE OS - A2UI Generative Component Matrix (Cleanroom)</title>
+<!-- Tailwind CSS CDN with forms & container queries -->
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<!-- Tailwind Custom Config -->
+<script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            cyber: {
+              black: '#0f172a',
+              dark: '#f8fafc',
+              surface: '#ffffff',
+              card: '#f8fafc',
+              border: '#e2e8f0',
+              emerald: '#059669',
+              emeraldLight: '#10b981',
+              cyan: '#0284c7',
+              cyanLight: '#0ea5e9',
+              amber: '#d97706',
+              crimson: '#e11d48',
+              muted: '#64748b'
+            }
+          },
+          fontFamily: {
+            mono: ['"JetBrains Mono"', 'ui-monospace', 'monospace'],
+            cyber: ['"Space Grotesk"', 'system-ui', 'sans-serif'],
+            sans: ['"Inter"', '"Geist"', 'system-ui', '-apple-system', 'sans-serif']
+          },
+          boxShadow: {
+            'glow-emerald': '0 4px 20px -2px rgba(5, 150, 105, 0.15)',
+            'glow-cyan': '0 4px 20px -2px rgba(2, 132, 199, 0.15)',
+            'inner-glow': 'inset 0 0 8px rgba(5, 150, 105, 0.08)'
+          }
+        }
+      }
+    }
+  </script>
+<!-- Custom Font & Cleanroom Grid Styling -->
+<style data-purpose="custom-typography-and-effects">
+    @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&family=Geist:wght@400;500;600&display=swap');
+
+    /* High-precision cleanroom grid texture */
+    .cyber-grid {
+      background-size: 32px 32px;
+      background-image: 
+        linear-gradient(to right, rgba(15, 23, 42, 0.035) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(15, 23, 42, 0.035) 1px, transparent 1px);
+    }
+
+    /* Glow pulse on active elements */
+    @keyframes pulse-ring {
+      0% { transform: scale(0.95); opacity: 0.8; }
+      50% { transform: scale(1.05); opacity: 1; }
+      100% { transform: scale(0.95); opacity: 0.8; }
+    }
+    .pulse-glow {
+      animation: pulse-ring 3s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+    }
+
+    /* Custom light scrollbar */
+    ::-webkit-scrollbar {
+      width: 5px;
+      height: 5px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #f1f5f9;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 4px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #059669;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 font-sans antialiased h-screen overflow-hidden flex flex-col select-none">
+<!-- BEGIN: WindowChrome -->
+<header class="h-10 bg-white border-b border-slate-200/90 flex items-center justify-between px-3 text-xs tracking-wide shrink-0 z-20 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+<!-- Window Control Buttons & System ID -->
+<div class="flex items-center space-x-3">
+<div class="flex items-center space-x-2 mr-2">
+<span class="w-3 h-3 rounded-full bg-[#FF5F56] border border-[#E0443E] inline-block shadow-sm"></span>
+<span class="w-3 h-3 rounded-full bg-[#FFBD2E] border border-[#DEA123] inline-block shadow-sm"></span>
+<span class="w-3 h-3 rounded-full bg-[#27C93F] border border-[#1AAB29] inline-block shadow-sm"></span>
+</div>
+<!-- Trilobite Brand Logo & Version -->
+<div class="flex items-center space-x-2 pl-2 border-l border-slate-200">
+<div class="w-5 h-5 flex items-center justify-center shrink-0">
+<svg class="w-full h-full drop-shadow-[0_1px_3px_rgba(5,150,105,0.3)]" fill="none" viewbox="0 0 48 48" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<lineargradient id="cyberGrad" x1="0%" x2="100%" y1="0%" y2="100%">
+<stop offset="0%" stop-color="#059669"></stop>
+<stop offset="100%" stop-color="#0284c7"></stop>
+</lineargradient>
+</defs>
+<path d="M24 4 C14 4 8 11 8 19 C8 24 11 28 14 31 L14 42 L18 44 L20 38 L24 42 L28 38 L30 44 L34 42 L34 31 C37 28 40 24 40 19 C40 11 34 4 24 4 Z" fill="rgba(5, 150, 105, 0.08)" stroke="url(#cyberGrad)" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2"></path>
+<path d="M12 18 Q24 14 36 18" stroke="#059669" stroke-linecap="round" stroke-width="1.8"></path>
+<path d="M14 24 Q24 20 34 24" stroke="#0284c7" stroke-dasharray="3 2" stroke-linecap="round" stroke-width="1.8"></path>
+<path d="M16 30 Q24 26 32 30" stroke="#059669" stroke-linecap="round" stroke-width="1.8"></path>
+<line stroke="#059669" stroke-linecap="round" stroke-width="2" x1="24" x2="24" y1="9" y2="36"></line>
+<circle cx="24" cy="14" fill="#059669" r="2.5"></circle>
+<circle cx="24" cy="22" fill="#0284c7" r="1.8"></circle>
+<circle cx="24" cy="28" fill="#059669" r="1.8"></circle>
+<circle cx="16" cy="14" fill="#0284c7" r="1.5"></circle>
+<circle cx="32" cy="14" fill="#0284c7" r="1.5"></circle>
+</svg>
+</div>
+<span class="font-cyber font-bold tracking-wider text-xs text-slate-900">TRILOBITE</span>
+<span class="text-[10px] bg-emerald-50 text-emerald-700 px-1.5 py-0.5 rounded font-mono border border-emerald-200 font-medium">OS 0.4.2 · AUTONOMOUS</span>
+</div>
+<!-- Breadcrumbs -->
+<div class="hidden md:flex items-center space-x-1.5 text-slate-400 text-[11px] font-mono ml-4">
+<span>WORKSPACE</span>
+<span>/</span>
+<span class="text-slate-600">Agent</span>
+<span>/</span>
+<span class="text-sky-700 font-medium flex items-center gap-1">
+<span class="w-1.5 h-1.5 rounded-full bg-sky-500 animate-pulse"></span>
+          A2UI Generative Matrix
+        </span>
+</div>
+</div>
+<!-- Agent & System Telemetry Badges -->
+<div class="flex items-center space-x-3 text-[11px] font-mono">
+<div class="flex items-center space-x-1.5 bg-slate-100/90 px-2.5 py-1 rounded border border-slate-200 text-slate-700 shadow-sm">
+<span class="w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.8)]"></span>
+<span class="text-emerald-700 font-semibold">deepseek-v4.1-flash</span>
+</div>
+<div class="hidden sm:flex items-center space-x-1 text-slate-500">
+<svg class="w-3.5 h-3.5 text-sky-600" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M13 10V3L4 14h7v7l9-11h-7z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+<span>3ms</span>
+</div>
+<div class="hidden sm:flex items-center space-x-1 text-slate-500">
+<span class="text-slate-400">Tokens:</span>
+<span class="text-sky-700 font-semibold">14.8k</span>
+</div>
+<div class="h-4 w-px bg-slate-200"></div>
+<div class="flex items-center space-x-2 text-slate-500">
+<button class="hover:text-emerald-700 hover:bg-slate-100 p-1 rounded transition" title="搜索 (Cmd+K)">
+<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+</button>
+<button class="hover:text-emerald-700 hover:bg-slate-100 p-1 rounded transition" title="沙盒分屏">
+<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h7" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+</button>
+<button class="hover:text-emerald-700 hover:bg-slate-100 p-1 rounded transition" title="配置">
+<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path><path d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+</button>
+</div>
+</div>
+</header>
+<!-- END: WindowChrome -->
+<!-- BEGIN: MainWorkspaceLayout -->
+<div class="flex-1 flex overflow-hidden">
+<!-- BEGIN: LeftSidebar -->
+<aside class="w-64 bg-slate-100/90 border-r border-slate-200 flex flex-col shrink-0 text-xs font-sans shadow-sm">
+<!-- Top Navigation Tabs / Modules -->
+<div class="p-3 border-b border-slate-200/90 space-y-1">
+<a class="flex items-center justify-between px-2.5 py-1.5 rounded-md hover:bg-slate-200/70 text-slate-700 hover:text-slate-900 transition font-medium" href="#">
+<span class="flex items-center gap-2">
+<svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+<span>工作区 (ACT)</span>
+</span>
+<span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white text-slate-600 border border-slate-200 font-semibold shadow-xs">LIVE</span>
+</a>
+<a class="flex items-center justify-between px-2.5 py-1.5 rounded-md hover:bg-slate-200/70 text-slate-700 hover:text-slate-900 transition font-medium" href="#">
+<span class="flex items-center gap-2">
+<svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+<span>Gallery</span>
+</span>
+<span class="text-[10px] font-mono text-slate-400 font-semibold">08</span>
+</a>
+<a class="flex items-center justify-between px-2.5 py-1.5 rounded-md hover:bg-slate-200/70 text-slate-700 hover:text-slate-900 transition font-medium" href="#">
+<span class="flex items-center gap-2">
+<svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+<span>项目空间</span>
+</span>
+</a>
+<!-- Active Agent Item -->
+<a class="flex items-center justify-between px-2.5 py-1.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold shadow-xs" href="#">
+<span class="flex items-center gap-2">
+<span class="w-2 h-2 rounded-full bg-emerald-600 pulse-glow"></span>
+<span>Agent 神经脑</span>
+</span>
+<span class="text-[9px] font-mono tracking-tighter px-1 rounded bg-emerald-100 text-emerald-800 font-bold border border-emerald-200">ACTIVE</span>
+</a>
+<div class="flex items-center justify-between px-2.5 py-1 text-slate-500">
+<span class="flex items-center gap-2">
+<svg class="w-4 h-4" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+<span>Git 工作副本</span>
+</span>
+<span class="text-[10px] font-mono text-emerald-700 font-bold">clean</span>
+</div>
+</div>
+<!-- Conversations / Agent Task Streams -->
+<div class="flex-1 overflow-y-auto px-2 py-3 space-y-1">
+<div class="flex items-center justify-between px-2 py-1 text-[11px] font-semibold text-slate-500">
+<span class="flex items-center gap-1.5">
+<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M19 9l-7 7-7-7" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+<span>对话流 / A2UI 实例</span>
+</span>
+<button class="hover:text-emerald-700 transition"><svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M12 4v16m8-8H4" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg></button>
+</div>
+<!-- Chat Session Items -->
+<div class="space-y-0.5 mt-1 font-mono text-[11px]">
+<!-- Active Generated UI Session -->
+<div class="px-2 py-2 rounded-md bg-white border border-slate-200 border-l-2 border-l-emerald-600 text-slate-900 shadow-xs flex flex-col gap-1 cursor-pointer">
+<div class="flex items-center justify-between">
+<span class="font-semibold text-emerald-700 truncate flex items-center gap-1.5">
+<svg class="w-3.5 h-3.5 text-emerald-600 shrink-0" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+                A2UI 全组件示例生成
+              </span>
+<span class="text-[10px] text-slate-400 shrink-0 font-medium">22:39</span>
+</div>
+<div class="text-[10px] text-slate-500 truncate font-sans">Trilobite 动态渲染与 Radix 挂载</div>
+</div>
+<div class="px-2 py-1.5 rounded hover:bg-slate-200/60 text-slate-600 hover:text-slate-900 transition flex items-center justify-between cursor-pointer">
+<span class="truncate">A2UI 改造接入组件示例</span>
+<span class="text-[10px] text-slate-400 font-medium">23:00</span>
+</div>
+<div class="px-2 py-1.5 rounded hover:bg-slate-200/60 text-slate-600 hover:text-slate-900 transition flex items-center justify-between cursor-pointer">
+<span class="truncate">A2UI Radix UI 改造方案</span>
+<span class="text-[9px] text-amber-700 bg-amber-100 px-1 rounded border border-amber-200 font-semibold">已压缩</span>
+</div>
+<div class="px-2 py-1.5 rounded hover:bg-slate-200/60 text-slate-600 hover:text-slate-900 transition flex items-center justify-between cursor-pointer">
+<span class="truncate">A2UI 组件效果展示</span>
+<span class="text-[10px] text-slate-400 font-medium">昨天</span>
+</div>
+<div class="px-2 py-1.5 rounded hover:bg-slate-200/60 text-slate-600 hover:text-slate-900 transition flex items-center justify-between cursor-pointer">
+<span class="truncate">Agent 选项列表交互方案</span>
+<span class="text-[10px] text-slate-400 font-medium">4 天前</span>
+</div>
+<div class="px-2 py-1.5 rounded hover:bg-slate-200/60 text-slate-600 hover:text-slate-900 transition flex items-center justify-between cursor-pointer">
+<span class="truncate">Render UI 生成部署确认卡片</span>
+<span class="text-[10px] text-slate-400 font-medium">4 天前</span>
+</div>
+<div class="px-2 py-1.5 rounded hover:bg-slate-200/60 text-slate-600 hover:text-slate-900 transition flex items-center justify-between cursor-pointer">
+<span class="truncate">跨境电商宠物用品选品决策</span>
+<span class="text-[10px] text-slate-400 font-medium">5 天前</span>
+</div>
+</div>
+<!-- Files Tree Collapsible -->
+<div class="pt-4 border-t border-slate-200">
+<div class="flex items-center justify-between px-2 py-1 text-[11px] font-semibold text-slate-500">
+<span class="flex items-center gap-1.5">
+<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+<span>Files</span>
+</span>
+<div class="flex items-center space-x-1">
+<svg class="w-3 h-3 hover:text-slate-800 cursor-pointer text-slate-400" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+</div>
+</div>
+<div class="space-y-0.5 mt-1 font-mono text-[11px] text-slate-600">
+<div class="flex items-center gap-1.5 px-2 py-1 hover:text-slate-900 cursor-pointer"><span class="text-slate-400">▸</span> 📁 .agents</div>
+<div class="flex items-center gap-1.5 px-2 py-1 hover:text-slate-900 cursor-pointer"><span class="text-slate-400">▸</span> 📁 .claude</div>
+<div class="flex items-center gap-1.5 px-2 py-1 hover:text-slate-900 cursor-pointer"><span class="text-slate-400">▸</span> 📁 crates/engine</div>
+<div class="flex items-center gap-1.5 px-2 py-1 hover:text-slate-900 cursor-pointer"><span class="text-slate-400">▸</span> 📁 plugins/a2ui-runtime</div>
+<div class="flex items-center gap-1.5 px-2 py-1 text-sky-700 font-semibold hover:text-sky-800 cursor-pointer bg-sky-50 rounded"><span class="text-sky-600">▾</span> 📁 ui/generative-matrix</div>
+</div>
+</div>
+</div>
+<!-- Bottom Git & Branch Status -->
+<div class="p-2.5 border-t border-slate-200 bg-white text-[11px] font-mono flex items-center justify-between text-slate-500">
+<div class="flex items-center gap-1.5">
+<svg class="w-3.5 h-3.5 text-emerald-600" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+<span class="text-slate-700 font-medium">trilobite</span>
+<span class="text-emerald-700 font-bold">main</span>
+</div>
+<div class="flex items-center gap-2 font-medium">
+<span>UTF-8</span>
+<span class="text-emerald-700">● 200</span>
+</div>
+</div>
+</aside>
+<!-- END: LeftSidebar -->
+<!-- BEGIN: MainContentCanvas -->
+<main class="flex-1 flex flex-col min-w-0 bg-slate-50 cyber-grid relative overflow-hidden">
+<!-- Top Generator Controls & Schema Toolbar -->
+<div class="h-13 bg-white/95 backdrop-blur border-b border-slate-200 px-5 flex items-center justify-between shrink-0 shadow-xs">
+<!-- Left: Agent Model Spec & Pill -->
+<div class="flex items-center space-x-3">
+<div class="flex items-center gap-2">
+<span class="w-2.5 h-2.5 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.8)]"></span>
+<span class="font-cyber font-bold text-sm text-slate-900 tracking-wide">A2UI RUNTIME</span>
+<span class="text-xs font-mono text-sky-700 bg-sky-50 px-2 py-0.5 rounded border border-sky-200 font-medium">v2.4 • Dynamic Spec [Radix UI + Tailwind]</span>
+</div>
+<div class="hidden xl:flex items-center gap-1.5 text-xs font-mono text-slate-500 bg-slate-100 px-2.5 py-1 rounded border border-slate-200">
+<span class="text-emerald-700 font-semibold">✨ Synthesized in 340ms</span>
+<span>•</span>
+<span class="text-slate-700">0 Errors</span>
+<span>•</span>
+<span>Radix Primitives Loaded</span>
+</div>
+</div>
+<!-- Right: View Modes & Action Buttons -->
+<div class="flex items-center space-x-2">
+<!-- View switcher segmented tabs -->
+<div class="flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 text-xs font-mono">
+<button class="px-3 py-1 rounded bg-white text-emerald-700 border border-emerald-300 font-semibold flex items-center gap-1.5 shadow-xs">
+<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path><path d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.164 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+<span>交互预览 (Live)</span>
+</button>
+<button class="px-3 py-1 rounded text-slate-600 hover:text-slate-900 transition">
+<span>JSON Schema</span>
+</button>
+<button class="px-3 py-1 rounded text-slate-600 hover:text-slate-900 transition">
+<span>React Code</span>
+</button>
+<button class="px-3 py-1 rounded text-slate-600 hover:text-slate-900 transition hidden lg:inline-block">
+<span>State Tree</span>
+</button>
+</div>
+<!-- Quick Action Buttons -->
+<div class="flex items-center space-x-1.5 pl-2 border-l border-slate-200">
+<button class="p-1.5 rounded-md hover:bg-slate-100 border border-slate-200 text-slate-600 hover:text-emerald-700 hover:border-emerald-300 transition" title="重新生成变体">
+<svg class="w-4 h-4" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+</button>
+<button class="px-2.5 py-1.5 rounded-md bg-emerald-600 text-white border border-emerald-700 hover:bg-emerald-700 text-xs font-mono font-medium flex items-center gap-1.5 transition shadow-sm">
+<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+<span>导出组件</span>
+</button>
+</div>
+</div>
+</div>
+<!-- Scrollable Generative Canvas Body -->
+<div class="flex-1 overflow-y-auto p-6 space-y-6 max-w-6xl w-full mx-auto">
+<!-- Outer Canvas Container (Cleanroom Lab High-Tech Matrix) -->
+<div class="bg-white border border-slate-200 rounded-xl shadow-sm relative overflow-hidden p-6 space-y-6">
+<!-- Decorative Corner Matrix Accents -->
+<div class="absolute top-0 left-0 w-3 h-3 border-t-2 border-l-2 border-emerald-500"></div>
+<div class="absolute top-0 right-0 w-3 h-3 border-t-2 border-r-2 border-sky-500"></div>
+<div class="absolute bottom-0 left-0 w-3 h-3 border-b-2 border-l-2 border-emerald-500"></div>
+<div class="absolute bottom-0 right-0 w-3 h-3 border-b-2 border-r-2 border-sky-500"></div>
+<!-- SECTION A: Reimagined Morphic Tabs / Navigation -->
+<!-- BEGIN: ComponentTabsSection -->
+<div class="border-b border-slate-200 pb-4">
+<div class="flex items-center justify-between mb-2">
+<div class="flex items-center space-x-2">
+<span class="w-1.5 h-4 bg-emerald-600 rounded-full"></span>
+<span class="font-cyber font-bold text-sm tracking-wide text-slate-900">01. 神经自适应标签流 (Morphic Tabs)</span>
+<span class="text-[11px] font-mono text-slate-500">Radix TabPrimitive Loaded • 本地快速热切换</span>
+</div>
+<div class="text-[11px] font-mono text-slate-500">State: <span class="text-emerald-700 font-semibold">Tab[0] Activated</span></div>
+</div>
+<!-- Sleek Cleanroom Tabs -->
+<div class="flex items-center space-x-2 bg-slate-100 p-1.5 rounded-lg border border-slate-200 max-w-fit">
+<button class="px-4 py-2 rounded-md bg-white text-emerald-800 border border-emerald-300 font-mono text-xs font-semibold flex items-center space-x-2 shadow-xs transition">
+<span class="w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.8)]"></span>
+<span>概览流 (Overview)</span>
+<span class="text-[10px] bg-emerald-100 text-emerald-800 px-1.5 py-0.2 rounded font-mono font-bold">12 Nodes</span>
+</button>
+<button class="px-4 py-2 rounded-md hover:bg-white text-slate-600 hover:text-slate-900 font-mono text-xs flex items-center space-x-2 transition">
+<svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+<span>遥测明细 (Telemetry Details)</span>
+</button>
+<button class="px-4 py-2 rounded-md hover:bg-white text-slate-600 hover:text-slate-900 font-mono text-xs flex items-center space-x-2 transition">
+<svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+<span>交互表单 (Controls)</span>
+</button>
+</div>
+</div>
+<!-- END: ComponentTabsSection -->
+<!-- SECTION B: Reimagined Selector Group -->
+<!-- BEGIN: SelectorMatrixSection -->
+<div class="space-y-3">
+<div class="flex items-center justify-between">
+<div class="flex items-center space-x-2">
+<span class="w-1.5 h-4 bg-sky-600 rounded-full"></span>
+<label class="font-cyber font-bold text-sm tracking-wide text-slate-900">02. 智能单选矩阵 (Selector Matrix)</label>
+<span class="text-[11px] font-mono text-slate-500">替代基础 RadioBox • 支持快捷键绑定 [1][2][3]</span>
+</div>
+<span class="text-[11px] font-mono text-sky-700 bg-sky-50 px-2 py-0.5 rounded border border-sky-200 font-semibold">Selected: NODE_ALPHA</span>
+</div>
+<div class="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+<!-- Option A (Active Selected) -->
+<div class="relative bg-emerald-50/40 border-2 border-emerald-500 rounded-lg p-3.5 cursor-pointer shadow-sm transition-all">
+<div class="flex items-start justify-between">
+<div class="flex items-center space-x-2.5">
+<div class="w-4 h-4 rounded-full border-2 border-emerald-600 flex items-center justify-center bg-white">
+<div class="w-2 h-2 rounded-full bg-emerald-600"></div>
+</div>
+<div>
+<h4 class="font-cyber font-bold text-sm text-slate-900">选项 A · 极速吞吐模式</h4>
+<p class="text-[11px] text-slate-500 font-mono mt-0.5">High-throughput Inference [α]</p>
+</div>
+</div>
+<span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold">[1]</span>
+</div>
+<div class="mt-3 pt-2.5 border-t border-emerald-200/70 flex items-center justify-between text-[11px] font-mono">
+<span class="text-slate-600">响应延迟: <span class="text-emerald-700 font-bold">1.2ms</span></span>
+<span class="text-emerald-700 font-bold">99.8% 准确率</span>
+</div>
+</div>
+<!-- Option B -->
+<div class="relative bg-slate-50 hover:bg-slate-100/70 border border-slate-200 hover:border-slate-300 rounded-lg p-3.5 cursor-pointer transition-all">
+<div class="flex items-start justify-between">
+<div class="flex items-center space-x-2.5">
+<div class="w-4 h-4 rounded-full border border-slate-400 flex items-center justify-center bg-white"></div>
+<div>
+<h4 class="font-cyber font-medium text-sm text-slate-800">选项 B · 低功耗感知</h4>
+<p class="text-[11px] text-slate-500 font-mono mt-0.5">Low-latency Sensor Array [β]</p>
+</div>
+</div>
+<span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white text-slate-600 border border-slate-200 font-medium">[2]</span>
+</div>
+<div class="mt-3 pt-2.5 border-t border-slate-200 flex items-center justify-between text-[11px] font-mono text-slate-500">
+<span>响应延迟: 4.8ms</span>
+<span>节能优先</span>
+</div>
+</div>
+<!-- Option C -->
+<div class="relative bg-slate-50 hover:bg-slate-100/70 border border-slate-200 hover:border-slate-300 rounded-lg p-3.5 cursor-pointer transition-all">
+<div class="flex items-start justify-between">
+<div class="flex items-center space-x-2.5">
+<div class="w-4 h-4 rounded-full border border-slate-400 flex items-center justify-center bg-white"></div>
+<div>
+<h4 class="font-cyber font-medium text-sm text-slate-800">选项 C · 深度记忆回溯</h4>
+<p class="text-[11px] text-slate-500 font-mono mt-0.5">Vector Retrospective Context [γ]</p>
+</div>
+</div>
+<span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white text-slate-600 border border-slate-200 font-medium">[3]</span>
+</div>
+<div class="mt-3 pt-2.5 border-t border-slate-200 flex items-center justify-between text-[11px] font-mono text-slate-500">
+<span>响应延迟: 18.4ms</span>
+<span>深度召回</span>
+</div>
+</div>
+</div>
+</div>
+<!-- END: SelectorMatrixSection -->
+<!-- SECTION C: Cybernetic Expressiveness & Telemetry Stats -->
+<!-- BEGIN: ExpressivenessAndStatsSection -->
+<div class="space-y-4 pt-2 border-t border-slate-200">
+<div class="flex items-center justify-between">
+<div class="flex items-center space-x-2">
+<span class="w-1.5 h-4 bg-amber-500 rounded-full"></span>
+<h3 class="font-cyber font-bold text-sm tracking-wide text-slate-900 flex items-center gap-2">
+<svg class="w-4 h-4 text-emerald-600" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M13 10V3L4 14h7v7l9-11h-7z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+<span>03. 表达力矩阵 (Expressiveness Chip · Stat · Progress)</span>
+</h3>
+</div>
+<span class="text-[11px] font-mono text-slate-500">Catalog m3/v1.4 Spec</span>
+</div>
+<!-- Chips / Badges Row -->
+<div class="flex flex-wrap items-center gap-2">
+<span class="text-xs font-mono text-slate-500 mr-1">组件标识:</span>
+<span class="px-2.5 py-1 rounded bg-slate-100 border border-slate-200 text-xs font-mono text-slate-700 font-medium">
+                [核心中性]
+              </span>
+<span class="px-2.5 py-1 rounded bg-sky-50 border border-sky-300 text-xs font-mono text-sky-800 font-semibold flex items-center gap-1 shadow-xs">
+<span>★</span> 强调-高优先级
+              </span>
+<span class="px-2.5 py-1 rounded bg-purple-50 border border-purple-200 text-xs font-mono text-purple-700 font-medium">
+                次要感知节点
+              </span>
+<span class="px-2.5 py-1 rounded bg-slate-200/80 border border-slate-300 text-xs font-mono text-slate-600 font-medium">
+                三级挂起
+              </span>
+<span class="px-2.5 py-1 rounded bg-rose-50 border border-rose-200 text-xs font-mono text-rose-700 flex items-center gap-1 font-semibold">
+<span class="w-1.5 h-1.5 rounded-full bg-rose-600 animate-ping"></span>
+                ✕ 异常阻断 (Halt)
+              </span>
+</div>
+<!-- Stats Counters & Dual Progress Grid -->
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-5 pt-2">
+<!-- Metric Numbers Block (4 cols) -->
+<div class="lg:col-span-5 grid grid-cols-3 gap-3 bg-slate-50 p-4 rounded-lg border border-slate-200">
+<div class="space-y-1">
+<div class="font-cyber font-bold text-2xl text-slate-900 tracking-tight flex items-baseline gap-1">
+<span>20</span>
+<span class="text-[10px] text-emerald-700 font-mono font-medium">items</span>
+</div>
+<div class="text-[11px] text-slate-700 font-medium">组件总数</div>
+<div class="text-[10px] text-slate-400 font-mono truncate">catalog m3/v1</div>
+</div>
+<div class="space-y-1 border-l border-slate-200 pl-3">
+<div class="font-cyber font-bold text-2xl text-sky-700 tracking-tight">4</div>
+<div class="text-[11px] text-slate-700 font-medium">文本层级</div>
+<div class="text-[10px] text-slate-400 font-mono truncate">Typography Spec</div>
+</div>
+<div class="space-y-1 border-l border-slate-200 pl-3">
+<div class="font-cyber font-bold text-2xl text-emerald-700 tracking-tight">10</div>
+<div class="text-[11px] text-slate-700 font-medium">主题包</div>
+<div class="text-[10px] text-slate-400 font-mono truncate">Morphic Themes</div>
+</div>
+</div>
+<!-- Dual Progress Tracks + Radial Progress Ring (7 cols) -->
+<div class="lg:col-span-7 bg-slate-50 p-4 rounded-lg border border-slate-200 flex flex-col justify-between">
+<div class="space-y-3">
+<!-- Linear Progress 1 -->
+<div>
+<div class="flex items-center justify-between text-xs font-mono mb-1.5">
+<span class="text-slate-700 font-medium flex items-center gap-1.5">
+<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                        确定进度 (Deterministic Convergence)
+                      </span>
+<span class="text-emerald-700 font-bold">72%</span>
+</div>
+<div class="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden border border-slate-300/60 relative">
+<div class="h-full bg-gradient-to-r from-emerald-500 via-emerald-600 to-sky-600 rounded-full transition-all duration-500 relative" style="width: 72%;">
+<div class="absolute right-0 top-0 bottom-0 w-2 bg-white/70 animate-pulse"></div>
+</div>
+</div>
+</div>
+<!-- Linear Progress 2 -->
+<div>
+<div class="flex items-center justify-between text-xs font-mono mb-1.5">
+<span class="text-slate-600">不确定拟合度 (Entropy Fit)</span>
+<span class="text-sky-700 font-bold">45%</span>
+</div>
+<div class="w-full h-2 bg-slate-200 rounded-full overflow-hidden border border-slate-300/60">
+<div class="h-full bg-sky-500 rounded-full" style="width: 45%;"></div>
+</div>
+</div>
+</div>
+<!-- Radial Progress Ring Strip -->
+<div class="mt-3 pt-3 border-t border-slate-200 flex items-center justify-between text-xs">
+<div class="flex items-center space-x-3">
+<!-- SVG Circular Radial Progress Gauge -->
+<div class="relative w-10 h-10 flex items-center justify-center shrink-0">
+<svg class="w-10 h-10 transform -rotate-90" viewbox="0 0 36 36">
+<path class="text-slate-200 stroke-current" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" fill="none" stroke-width="3.5"></path>
+<path class="text-sky-600 stroke-current" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" fill="none" stroke-dasharray="68, 100" stroke-linecap="round" stroke-width="3.5"></path>
+</svg>
+<span class="absolute font-mono text-[10px] font-bold text-sky-700">68%</span>
+</div>
+<div>
+<div class="font-medium text-slate-800">环形推理载荷 (Neural Radial Load)</div>
+<div class="text-[10px] font-mono text-slate-500">实时张量池处于健康稳态范围</div>
+</div>
+</div>
+<span class="text-[10px] font-mono text-emerald-800 bg-emerald-100 border border-emerald-300 px-2 py-0.5 rounded font-bold">STATUS: OPTIMAL</span>
+</div>
+</div>
+</div>
+</div>
+<!-- END: ExpressivenessAndStatsSection -->
+<!-- SECTION D: Reimagined Cleanroom DataTable -->
+<!-- BEGIN: GenerativeDataTableSection -->
+<div class="space-y-3 pt-2 border-t border-slate-200">
+<div class="flex items-center justify-between">
+<div class="flex items-center space-x-2">
+<span class="w-1.5 h-4 bg-rose-500 rounded-full"></span>
+<h3 class="font-cyber font-bold text-sm tracking-wide text-slate-900 flex items-center gap-2">
+<svg class="w-4 h-4 text-sky-600" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M3 10h18M3 14h18m-9-4v8m-7 0h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+<span>04. 智能数据网格 (Generative DataTable · 多字段映射)</span>
+</h3>
+</div>
+<div class="flex items-center space-x-2">
+<span class="text-[11px] font-mono text-slate-500">过滤 3 节点 / 共 20 组件</span>
+<button class="text-[11px] font-mono px-2 py-1 rounded bg-slate-100 border border-slate-200 text-slate-700 hover:text-slate-900 hover:bg-slate-200/80 flex items-center gap-1 font-medium">
+<svg class="w-3 h-3" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+<span>筛选</span>
+</button>
+</div>
+</div>
+<!-- Table Container -->
+<div class="border border-slate-200 rounded-lg overflow-hidden bg-white shadow-xs">
+<table class="w-full text-left border-collapse text-xs">
+<thead>
+<tr class="bg-slate-100 border-b border-slate-200 text-[11px] font-mono text-slate-700 uppercase tracking-wider">
+<th class="py-2.5 px-4 font-semibold">组件标识 (Identifier)</th>
+<th class="py-2.5 px-4 font-semibold">类别 (Primitive Class)</th>
+<th class="py-2.5 px-4 font-semibold">渲染规格 (Schema)</th>
+<th class="py-2.5 px-4 font-semibold">运行时状态 (Runtime Status)</th>
+<th class="py-2.5 px-4 font-semibold text-right">操作 (Action)</th>
+</tr>
+</thead>
+<tbody class="divide-y divide-slate-200 font-mono text-xs">
+<!-- Row 1: Text -->
+<tr class="hover:bg-slate-50 transition group">
+<td class="py-3 px-4 font-medium text-slate-900 flex items-center space-x-2">
+<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+<span>Text (Typography Node)</span>
+</td>
+<td class="py-3 px-4 text-slate-700">
+<span class="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-[11px]">文本排版引擎</span>
+</td>
+<td class="py-3 px-4 text-slate-500">@radix/slot-text</td>
+<td class="py-3 px-4">
+<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] bg-emerald-50 text-emerald-700 border border-emerald-200 font-medium">
+<span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                        可用 (Live Ready)
+                      </span>
+</td>
+<td class="py-3 px-4 text-right">
+<button class="text-sky-700 hover:text-sky-900 font-medium hover:underline text-[11px]">测试绑定</button>
+</td>
+</tr>
+<!-- Row 2: DataTable (Highlighted) -->
+<tr class="bg-sky-50/50 hover:bg-sky-50 transition group">
+<td class="py-3 px-4 font-semibold text-sky-900 flex items-center space-x-2">
+<span class="w-1.5 h-1.5 rounded-full bg-sky-600"></span>
+<span class="text-sky-700 font-semibold">DataTable (Virtual Matrix)</span>
+</td>
+<td class="py-3 px-4 text-slate-700">
+<span class="px-2 py-0.5 rounded bg-sky-100 border border-sky-300 text-sky-800 text-[11px] font-medium">数据网格组件</span>
+</td>
+<td class="py-3 px-4 text-slate-500">@tanstack/virtual-table</td>
+<td class="py-3 px-4">
+<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] bg-emerald-50 text-emerald-700 border border-emerald-200 font-medium">
+<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                        可用 (Live Ready)
+                      </span>
+</td>
+<td class="py-3 px-4 text-right">
+<button class="px-2.5 py-1 rounded bg-emerald-600 text-white hover:bg-emerald-700 border border-emerald-700 text-[11px] transition shadow-xs font-sans font-medium">
+                        ↓ 回到最新消息
+                      </button>
+</td>
+</tr>
+<!-- Row 3: MorphicCard -->
+<tr class="hover:bg-slate-50 transition group">
+<td class="py-3 px-4 font-medium text-slate-900 flex items-center space-x-2">
+<span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+<span>MorphicCard (Glass Node)</span>
+</td>
+<td class="py-3 px-4 text-slate-700">
+<span class="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-[11px]">拟态视觉容器</span>
+</td>
+<td class="py-3 px-4 text-slate-500">@tailwind/container-card</td>
+<td class="py-3 px-4">
+<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] bg-amber-50 text-amber-800 border border-amber-300 font-medium">
+                        实时监听编译中
+                      </span>
+</td>
+<td class="py-3 px-4 text-right">
+<button class="text-slate-600 hover:text-slate-900 font-medium text-[11px]">查看结构</button>
+</td>
+</tr>
+</tbody>
+</table>
+<!-- Table Footer Telemetry -->
+<div class="px-4 py-2 bg-slate-50 border-t border-slate-200 flex items-center justify-between text-[11px] font-mono text-slate-500">
+<span>渲染策略: TanStack Virtualized + Tailwind v3 Strict</span>
+<span class="text-slate-600">FPS: <span class="text-emerald-700 font-bold">60.0</span> • 内存命中: 100%</span>
+</div>
+</div>
+</div>
+<!-- END: GenerativeDataTableSection -->
+<!-- Footnote & Code Target Directory -->
+<div class="pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between text-xs font-mono text-slate-500 gap-2">
+<div class="flex items-center space-x-2">
+<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold">CODE</span>
+<span class="text-slate-700">/Users/wuguirong/sourceCode/trilobite/ui/a2ui-runtime</span>
+</div>
+<div class="flex items-center space-x-3 text-[11px]">
+<span class="text-slate-600">已链接 Sidecar 端口: <span class="text-sky-700 font-bold">9201</span></span>
+<button class="hover:text-emerald-700 transition">🔒 锁定此变体协议</button>
+</div>
+</div>
+</div>
+<!-- End Outer Canvas Container -->
+</div>
+<!-- BEGIN: BottomAgentInteractionBar -->
+<footer class="p-4 bg-white/95 border-t border-slate-200 shrink-0 max-w-6xl w-full mx-auto shadow-[0_-2px_10px_rgba(0,0,0,0.02)]">
+<div class="relative bg-slate-50 rounded-xl border border-slate-200 shadow-sm focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-200/50 transition-all p-3">
+<!-- Input Field -->
+<textarea class="w-full bg-transparent text-sm text-slate-900 placeholder-slate-400 focus:outline-none resize-none font-sans" placeholder="向 A2UI 注入变异指令或新增组件要求... (例如: 将选择组改为卡片滑块并注入实时股票折线图)" rows="2"></textarea>
+<!-- Input Action Bar -->
+<div class="flex items-center justify-between pt-2 border-t border-slate-200/80 mt-1">
+<div class="flex items-center space-x-2 text-slate-500 text-xs font-mono">
+<button class="p-1.5 hover:text-emerald-700 hover:bg-slate-200/70 rounded transition" title="语音指令">
+<svg class="w-4 h-4" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+</button>
+<button class="p-1.5 hover:text-emerald-700 hover:bg-slate-200/70 rounded transition" title="上传原型草图或结构">
+<svg class="w-4 h-4" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+</button>
+<button class="p-1.5 hover:text-emerald-700 hover:bg-slate-200/70 rounded transition" title="组件模板">
+<svg class="w-4 h-4" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M4 6h16M4 10h16M4 14h16M4 18h16" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+</button>
+<div class="h-3.5 w-px bg-slate-300 mx-1"></div>
+<!-- Context mode selector -->
+<div class="flex items-center gap-1 cursor-pointer hover:text-slate-800">
+<span>上下文模式:</span>
+<span class="text-emerald-700 font-semibold">默认 (Spec + Sidecar)</span>
+<svg class="w-3 h-3" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M19 9l-7 7-7-7" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+</div>
+</div>
+<!-- Send / Generate Button -->
+<div class="flex items-center space-x-2">
+<span class="text-[10px] text-slate-400 font-mono hidden sm:inline">Shift+Enter 换行 • 配置由本地 sidecar 执行</span>
+<button class="w-8 h-8 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 flex items-center justify-center font-bold shadow-md transition hover:scale-105 active:scale-95">
+<svg class="w-4 h-4" fill="none" stroke="currentColor" viewbox="0 0 24 24"><path d="M5 10l7-7m0 0l7 7m-7-7v18" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5"></path></svg>
+</button>
+</div>
+</div>
+</div>
+<!-- Micro Telemetry Strip at Bottom -->
+<div class="mt-2 flex items-center justify-between text-[10px] font-mono text-slate-500 px-1">
+<div class="flex items-center space-x-3">
+<span>EVO_CORE: <span class="text-emerald-700 font-bold">0 ERRORS</span></span>
+<span>MEM: <span class="text-slate-700 font-medium">412 MB</span></span>
+<span>AUTONOMY: <span class="text-sky-700 font-bold">LEVEL 2</span></span>
+</div>
+<div class="flex items-center space-x-2">
+<span class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+<span class="font-medium">A2UI SCHEMA: VALIDATED</span>
+<span>•</span>
+<span class="hover:text-emerald-700 cursor-pointer">观察模式 👁️</span>
+</div>
+</div>
+</footer>
+<!-- END: BottomAgentInteractionBar -->
+</main>
+<!-- END: MainContentCanvas -->
+</div>
+<!-- END: MainWorkspaceLayout -->
+</body></html>
