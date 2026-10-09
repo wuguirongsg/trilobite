@@ -1,5 +1,5 @@
 import { Archive, FolderKanban, MessageCircle, Pencil, Square, Trash2 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useT } from "../../i18n";
 import { api } from "../../lib/tauri";
 import { useAgentStore } from "../../stores/agentStore";
@@ -8,6 +8,39 @@ import { afterDeleteConversation, openConversation } from "./conversationActions
 import { stopConversationRun } from "./chatRunClient";
 import { activeConvs, archiveConv, deleteConv, fmtDate, getConvIndexSync, loadConvMessages, makeWelcomeMsg, refreshConvIndex, updateConvTitle } from "./convStorage";
 import type { ConvMeta } from "./types";
+
+/**
+ * 对话标题（REQ-81）：默认单行省略号；标题被裁掉时，鼠标划过向左滚动一次。
+ * 位移量渲染后测量（面板拖宽、窗口变化都会重算），放得下就不动。
+ */
+function MarqueeTitle({ text }: { text: string }) {
+  const boxRef = useRef<HTMLSpanElement>(null);
+  const [shift, setShift] = useState(0);
+
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!el) return;
+    const measure = () => setShift(Math.max(0, Math.round(el.scrollWidth - el.clientWidth)));
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [text]);
+
+  const duration = Math.max(1400, Math.min(6000, shift * 40));
+
+  return (
+    <span ref={boxRef} className="tlb-marquee-box min-w-0 flex-1 overflow-hidden truncate">
+      <span
+        className="tlb-marquee inline-block whitespace-nowrap"
+        style={{ "--marquee-shift": `-${shift}px`, "--marquee-duration": `${duration}ms` } as React.CSSProperties}
+      >
+        {text}
+      </span>
+    </span>
+  );
+}
 
 export function HistoryPanel() {
   const t = useT();
@@ -113,14 +146,6 @@ export function HistoryPanel() {
           >
             <button
               type="button"
-              onClick={(e) => handleRename(e, conv)}
-              className="opacity-0 group-hover/conv:opacity-100 p-0.5 rounded hover:bg-primary/10 hover:text-primary text-on-surface-variant/40 transition-all flex-shrink-0"
-              title="重命名对话"
-            >
-              <Pencil size={12} />
-            </button>
-            <button
-              type="button"
               className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
               onClick={() => { void handleSelect(conv); }}
             >
@@ -129,7 +154,7 @@ export function HistoryPanel() {
               ) : (
                 <MessageCircle size={14} className="flex-shrink-0 opacity-70" />
               )}
-              <span className="min-w-0 flex-1 truncate">{conv.title}</span>
+              <MarqueeTitle text={conv.title} />
               {badge && (
                 <span className="max-w-[4.5rem] truncate text-[10px] text-primary/70 font-medium leading-tight shrink-0">
                   {badge}
@@ -170,22 +195,37 @@ export function HistoryPanel() {
                 <Square size={10} fill="currentColor" strokeWidth={0} />
               </button>
             )}
-            <button
-              type="button"
-              onClick={(e) => handleArchive(e, conv.id)}
-              className="opacity-0 group-hover/conv:opacity-100 p-0.5 rounded hover:bg-primary/10 hover:text-primary text-on-surface-variant/40 transition-all flex-shrink-0"
-              title={t("agent.archive_conv")}
+            {/* 操作按钮不占位：鼠标划过时整体浮在行上，标题与时间不再被挤压（REQ-81）。 */}
+            <div
+              className={`pointer-events-none absolute top-1/2 z-10 flex -translate-y-1/2 items-center gap-0.5 rounded-md bg-surface-container px-0.5 py-0.5 opacity-0 shadow-sm ring-1 ring-outline-variant/30 transition-opacity group-hover/conv:pointer-events-auto group-hover/conv:opacity-100 ${
+                runStatus ? "right-7" : "right-0.5"
+              }`}
             >
-              <Archive size={12} />
-            </button>
-            <button
-              type="button"
-              onClick={(e) => handleDelete(e, conv.id)}
-              className="opacity-0 group-hover/conv:opacity-100 p-0.5 rounded hover:bg-error/10 hover:text-error text-on-surface-variant/40 transition-all flex-shrink-0"
-              title={t("agent.delete_conv")}
-            >
-              <Trash2 size={12} />
-            </button>
+              <button
+                type="button"
+                onClick={(e) => handleRename(e, conv)}
+                className="p-0.5 rounded hover:bg-primary/10 hover:text-primary text-on-surface-variant/60 transition-colors"
+                title="重命名对话"
+              >
+                <Pencil size={12} />
+              </button>
+              <button
+                type="button"
+                onClick={(e) => handleArchive(e, conv.id)}
+                className="p-0.5 rounded hover:bg-primary/10 hover:text-primary text-on-surface-variant/60 transition-colors"
+                title={t("agent.archive_conv")}
+              >
+                <Archive size={12} />
+              </button>
+              <button
+                type="button"
+                onClick={(e) => handleDelete(e, conv.id)}
+                className="p-0.5 rounded hover:bg-error/10 hover:text-error text-on-surface-variant/60 transition-colors"
+                title={t("agent.delete_conv")}
+              >
+                <Trash2 size={12} />
+              </button>
+            </div>
           </div>
         );
       })}

@@ -1393,3 +1393,24 @@ h3 {
 .dark .agent-md .chat-math-error {
   color: #ff9d9d;
 }
+
+/* REQ-81：对话列表行——操作按钮悬停时浮在行上（不占位）；标题被裁掉时鼠标划过向左滚动一次。 */
+@keyframes tlb-marquee-once {
+  0%, 12% { transform: translateX(0); }
+  72%, 86% { transform: translateX(var(--marquee-shift, 0px)); }
+  100% { transform: translateX(0); }
+}
+
+.group\/conv:hover .tlb-marquee {
+  animation: tlb-marquee-once var(--marquee-duration, 3s) ease-in-out 1;
+}
+
+.group\/conv:hover .tlb-marquee-box {
+  text-overflow: clip;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .group\/conv:hover .tlb-marquee {
+    animation: none;
+  }
+}
