@@ -1,0 +1,29 @@
+{
+  "blind_test_run": false,
+  "component": "oxicuda-snn=0.5.5",
+  "encoder": "lexical-fnv-action-cross-v1",
+  "hidden": 64,
+  "inference_llm_calls": 0,
+  "input": 256,
+  "learning_rate": 0.15,
+  "max_actions": 6,
+  "replay_capacity": 30,
+  "status": "experimental_validation_only",
+  "teacher": "fixture_oracle_not_llm",
+  "ticks": 6,
+  "tools": "in_memory_replay_not_real_files_or_network",
+  "train_groups": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+  ],
+  "training_episodes_per_phase": 200,
+  "validation_groups": [
+    6,
+    7
+  ],
+  "variants": 5
+}

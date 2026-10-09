@@ -15,6 +15,7 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-10-09 16:49] DONE SNN 独立实验原型与五种子试跑（experimental）：局部学习/回放/检查点/workers可运行，7项测试通过；旧技能下降7.5pp未达标，线性对照更强；真实教师/工具与完整目标仍待验证 → sessions/2026-10-09-1649.md
 [2026-10-09 16:45] FIX 备注 chip 下移：与「Trilobite CODE /path」项目路径合并为同一行并右对齐（ConversationNote 新增 flush/className 可选 prop；AgentPanel fullPage composer 合并为一行）；tsc 0 错误、vitest 47 文件 377 项通过 → commit 3a9a4c3
 [2026-10-09 16:38] FIX Agent 输入区控件重排：备注 chip 右对齐至输入框右上；项目选择器下沉到输入框底部工具栏（思考强度右侧，compact 内联形态）；语音输入/静音按钮内联到发送键左侧；删除「语音设置」按钮（VoiceControls 新增 inline 模式）。覆盖 fullPage 对话与侧栏两个 composer，空态欢迎框未改；tsc 0 错误、vitest 47 文件 377 项通过 → commit d3d91d7
 [2026-10-09 16:15] DECISION oxicuda-snn 自主取证实验设计（Proposed）：项目/联网增量学习、零取证 LLM、旧技能保持与重启验证；含反例、对照及真实工具复核，未实施 → decisions/2026-10-09-snn-evidence-preparation-experiment.md

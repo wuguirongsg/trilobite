@@ -1,7 +1,7 @@
 # oxicuda-snn 持续学习实验：分析前自主准备证据
 
 - 日期：2026-10-09
-- 状态：**Proposed / planned**，实验设计完成，行为实验尚未实施或验收。
+- 状态：完整实验 **Proposed / planned**；独立 Rust 原型与夹具回放试跑为 **experimental**，见[初始实验报告](../testing/2026-10-09-snn-evidence-pilot.md)。真实工具、真实教师与完整行为验收仍未完成。
 - 组件：锁定 `oxicuda-snn = 0.5.5`，CPU；不引入 PyTorch、不恢复已退役的 OrganismCore。
 - 上游依据：[Rust 组件调查](../research/2026-10-09-rust-snn-components.md)、[持续程序性记忆方案](2026-10-09-snn-procedural-memory.md)。已有探针只证明循环状态与学习原语工作，不证明下述任务能够学会。
 

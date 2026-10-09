@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-09] [BUILD/VERIFY] **SNN 自主取证原型已试跑（experimental，完整验收未通过）**：独立 Rust 循环策略/局部学习/回放/检查点/推理及增量训练 worker；5 种策略×5 种子夹具回放，SNN T2 可解项目37/40、网页38/40，旧技能下降7.5pp超过5pp门槛；线性对照均通过。7 项测试与严格 Clippy通过。真实教师/工具、跨工具长延迟、漂移及产品接入仍待做，见 `docs/testing/2026-10-09-snn-evidence-pilot.md`。整体目标 active，features/Sprint不变。
+
 - [2026-10-09] [用户·DESIGN] **oxicuda-snn 分析前自主取证实验（Proposed / planned）**：按项目文件读取→增量联网学习→环境漂移→重启保持验证程序性肌肉记忆。取证阶段零 LLM，最终分析允许 LLM；加入足够证据不再查、失败改路与让渡反例，冻结/输出头/无回放/简单学习器对照及真实工具复核。建议目标 90% 自主成功、20pp 学习收益、旧技能下降≤5pp；尚未实施，详见 `docs/design/2026-10-09-snn-evidence-preparation-experiment.md`。不切 Sprint/features。
 
 - [2026-10-09] [用户·DESIGN] **Rust SNN 轻量组件调查完成，接入待实施**：源码与发布包核查后优先 oxicuda-snn 0.5.5，irithyll-core 为备选；上层 SpikeNet 预测不推进神经状态、core reset 重置权重，neuromod 要求高于本机的 Rust。833+60 项上游测试及 2 项独立探针通过，仅证明基础可用，不证明肌肉记忆。见 `docs/research/2026-10-09-rust-snn-components.md`；不改产品依赖/Sprint/features。
