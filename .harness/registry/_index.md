@@ -15,6 +15,7 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-10-09 16:15] DECISION oxicuda-snn 自主取证实验设计（Proposed）：项目/联网增量学习、零取证 LLM、旧技能保持与重启验证；含反例、对照及真实工具复核，未实施 → decisions/2026-10-09-snn-evidence-preparation-experiment.md
 [2026-10-09 16:11] FIX REQ-82 七轮：字号落点定在 .tlb-marquee（13px/19px，写在承载标题文字的内层 span），行缩进归 .tlb-conv-row（16px），均为 App.css 手写类；并实测确认「改了看不到」的真因＝--no-watch 下 vite 启动后不重读磁盘（dev server 送出的 CSS/模块里新类均 0 条，生产产物 1 条），界面需**完全重启 dev 进程**才可见；vitest 47 文件 377 项、tsc 0 错误、build 通过
 [2026-10-09 15:58] DECISION Rust SNN 调查（Proposed）：优先 oxicuda-snn CPU 原型、irithyll-core 备选；源码发现预测状态/reset/定点限制，833+60 项上游及 2 项独立探针通过；未接产品 → decisions/2026-10-09-rust-snn-components.md
 

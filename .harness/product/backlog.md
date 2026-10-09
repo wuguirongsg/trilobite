@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-09] [用户·DESIGN] **oxicuda-snn 分析前自主取证实验（Proposed / planned）**：按项目文件读取→增量联网学习→环境漂移→重启保持验证程序性肌肉记忆。取证阶段零 LLM，最终分析允许 LLM；加入足够证据不再查、失败改路与让渡反例，冻结/输出头/无回放/简单学习器对照及真实工具复核。建议目标 90% 自主成功、20pp 学习收益、旧技能下降≤5pp；尚未实施，详见 `docs/design/2026-10-09-snn-evidence-preparation-experiment.md`。不切 Sprint/features。
+
 - [2026-10-09] [用户·DESIGN] **Rust SNN 轻量组件调查完成，接入待实施**：源码与发布包核查后优先 oxicuda-snn 0.5.5，irithyll-core 为备选；上层 SpikeNet 预测不推进神经状态、core reset 重置权重，neuromod 要求高于本机的 Rust。833+60 项上游测试及 2 项独立探针通过，仅证明基础可用，不证明肌肉记忆。见 `docs/research/2026-10-09-rust-snn-components.md`；不改产品依赖/Sprint/features。
 
 - [2026-10-09] [用户·DESIGN] **SNN 持续学习与程序性肌肉记忆（Proposed / planned）**：目标是在熟悉场景从感知到多步行动与结果校验均无需调用 LLM。建议循环 SNN + 类型化技能 + 教师蒸馏/接管纠正 + 经验回放与巩固；独立于已退役 OrganismCore，不恢复旧探索模块。验收覆盖任务级零 LLM、学习收益、旧技能保持与漂移让渡。详见 `docs/design/2026-10-09-snn-procedural-memory.md`；未实施、未排 Sprint，features 不变。
