@@ -14,6 +14,7 @@
 ---
 
 <!-- 新条目追加到这里（上方） -->
+[2026-10-09 14:27] FEAT 左侧对话列表改两段式（未绑定 / 按项目分组，REQ-82）：行内时间移入悬停提示（title，日期+时刻），未绑定段与项目分组段各自按 updatedAt 倒序、导航中的项目分组置顶，全归档时空态仍可见；vitest 47 文件 370 项、tsc 0 错误、vite build 通过（输出 /tmp，未覆盖 ui/dist），真机观感待用户确认 → sessions/2026-10-09-1427.md
 [2026-10-09 13:53] FEAT Gallery 跨项目资源视图（REQ-73 / feat-gallery-all-projects）：后端 list_vault_resources 支持 scope=all 并标注归属项目、解析/打开/删除按归属项目，前端项目筛选与 key 唯一化；cargo test 115 passed、tsc 0、ui build 成功；端到端待重建宿主确认 → sessions/2026-10-09-1353.md
 
 [2026-10-09 13:45] FEAT 移除 vault 概念 S3（前端可见部分）：i18n 键去 vault 化（switch_project/loading_project/add_project_short/settings.project.*，删除 settings.tabs.vault），ProjectSwitcher 默认名改 New Project，删除无引用的 types.ts::VaultInfo。验证：tsc 0、vitest 367 通过。待定边界：sidecar 的 vault_path（host↔sidecar 协议字段）、tlb_vault_path（持久化设置）、save_local_image_to_vault（模型可见工具名）改名属协议/配置迁移，需兼容方案，暂缓。sidecar 回归基线（未改动其文件）：pytest 1141 passed / 2 failed（既有环境相关）/ 9 skipped。
