@@ -249,7 +249,7 @@ export function HistoryPanel() {
     return (
       <div
         key={conv.id}
-        className={`group/conv relative flex items-center gap-1.5 rounded-md py-1 pl-3.5 pr-1.5 text-[15px] ${
+        className={`group/conv relative flex items-center gap-1.5 rounded-md py-1 pl-4 pr-1.5 text-base ${
           isCurrent
             ? "bg-primary-container text-primary font-medium"
             : "text-on-surface hover:bg-surface-container"
@@ -368,7 +368,7 @@ export function HistoryPanel() {
                   <button
                     type="button"
                     onClick={() => handleToggleGroupMore(group.projectId)}
-                    className="ml-3.5 mt-0.5 rounded px-1.5 py-0.5 text-[11px] text-on-surface-variant/70 transition-colors hover:bg-surface-container hover:text-primary"
+                    className="ml-4 mt-0.5 rounded px-1.5 py-0.5 text-[11px] text-on-surface-variant/60 transition-colors hover:bg-surface-container"
                   >
                     {showAll
                       ? t("agent.history_show_less")
