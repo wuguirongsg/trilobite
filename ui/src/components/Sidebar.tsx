@@ -56,32 +56,21 @@ export default function Sidebar() {
   const panelContent = sidebarPanelContent(view);
 
   const [sidebarHovered, setSidebarHovered] = useState(false);
-  const sidebarExpanded = sidebarPinned || sidebarHovered;
   const draggingRef = useRef(false);
 
   // 面板宽度（不含图标栏）；图标栏宽度固定，不参与拖拽。
   const [width, setWidth] = useState(readSidebarWidth);
   const [showChangedFiles, setShowChangedFiles] = useState(false);
 
-  const totalWidth = NAV_RAIL_WIDTH + (panelContent ? width : 0);
+  // REQ-81：图标栏常驻，固定/悬停只决定面板是否在图标栏旁展开。
+  // 未固定时面板浮在内容之上（不挤压主区），固定时与图标栏并排占位。
+  const panelVisible = Boolean(panelContent) && (sidebarPinned || sidebarHovered);
+  const panelFloating = panelVisible && !sidebarPinned;
+  const asideWidth = NAV_RAIL_WIDTH + (panelVisible && !panelFloating ? width : 0);
 
   useEffect(() => {
     if (sidebarPinned) setSidebarHovered(false);
   }, [sidebarPinned]);
-
-  useEffect(() => {
-    if (sidebarPinned) return;
-    const onMouseMove = (e: MouseEvent) => {
-      if (draggingRef.current) return;
-      setSidebarHovered((expanded) => {
-        if (e.clientX <= 14) return true;
-        if (e.clientX > totalWidth + 8) return false;
-        return expanded;
-      });
-    };
-    document.addEventListener("mousemove", onMouseMove);
-    return () => document.removeEventListener("mousemove", onMouseMove);
-  }, [sidebarPinned, totalWidth]);
 
   const {
     gitStatus,
@@ -172,18 +161,26 @@ export default function Sidebar() {
 
   return (
     <aside
-      className={`glass-pane relative flex h-full bg-surface-container-low border-r border-outline-variant/20 transition-transform duration-200 ease-out${
-        sidebarPinned ? " flex-shrink-0" : " absolute left-0 top-0 z-[100] shadow-xl"
-      }`}
-      style={{ width: totalWidth, transform: sidebarExpanded ? undefined : "translateX(-100%)" }}
+      className="glass-pane relative z-30 flex h-full flex-shrink-0 bg-surface-container-low border-r border-outline-variant/20"
+      style={{ width: asideWidth }}
+      onMouseEnter={() => {
+        if (!sidebarPinned) setSidebarHovered(true);
+      }}
       onMouseLeave={() => {
         if (!sidebarPinned && !draggingRef.current) setSidebarHovered(false);
       }}
     >
       <NavRail pendingCount={pendingCount} />
 
-      {panelContent ? (
-        <div className="relative flex min-w-0 flex-1 flex-col min-h-0">
+      {panelContent && panelVisible ? (
+        <div
+          className={
+            panelFloating
+              ? "absolute left-full top-0 z-[100] flex min-w-0 min-h-0 flex-col border-r border-outline-variant/20 bg-surface-container-low shadow-xl"
+              : "relative flex min-w-0 flex-1 flex-col min-h-0"
+          }
+          style={panelFloating ? { width } : undefined}
+        >
           {panelContent === "chats" ? (
             <>
               <PanelHeader
@@ -272,15 +269,17 @@ export default function Sidebar() {
             </>
           )}
 
-          <div
-            role="separator"
-            aria-orientation="vertical"
-            aria-label={t("sidebar.resize")}
-            onPointerDown={onWidthDragStart}
-            className="absolute right-0 top-0 bottom-0 z-20 w-1.5 translate-x-1/2 cursor-col-resize group"
-          >
-            <div className="ml-auto h-full w-px bg-transparent transition-colors group-hover:bg-primary/35 group-active:bg-primary/55" />
-          </div>
+          {sidebarPinned ? (
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label={t("sidebar.resize")}
+              onPointerDown={onWidthDragStart}
+              className="absolute right-0 top-0 bottom-0 z-20 w-1.5 translate-x-1/2 cursor-col-resize group"
+            >
+              <div className="ml-auto h-full w-px bg-transparent transition-colors group-hover:bg-primary/35 group-active:bg-primary/55" />
+            </div>
+          ) : null}
         </div>
       ) : null}
     </aside>

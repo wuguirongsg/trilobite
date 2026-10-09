@@ -238,8 +238,8 @@ export default function AppTitleBar() {
       <div className="app-titlebar-left">
         <button
           className="app-titlebar-icon-btn app-titlebar-sidebar-toggle"
-          title={sidebarPinned ? "收起侧边栏" : "展开侧边栏"}
-          aria-label={sidebarPinned ? "收起侧边栏" : "展开侧边栏"}
+          title={sidebarPinned ? "收起侧栏面板" : "展开侧栏面板"}
+          aria-label={sidebarPinned ? "收起侧栏面板" : "展开侧栏面板"}
           onClick={toggleSidebarPinned}
         >
           {sidebarPinned ? <PanelLeftClose size={16} /> : <PanelLeft size={16} />}
