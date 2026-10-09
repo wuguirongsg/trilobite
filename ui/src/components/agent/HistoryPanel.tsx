@@ -249,7 +249,7 @@ export function HistoryPanel() {
     return (
       <div
         key={conv.id}
-        className={`group/conv relative flex items-center gap-1.5 rounded-md py-1 pl-[16px] pr-1.5 text-[16px] leading-6 ${
+        className={`group/conv relative flex items-center gap-1.5 rounded-md py-1 pl-[16px] pr-1.5 text-[22px] leading-[30px] ${
           isCurrent
             ? "bg-primary-container text-primary font-medium"
             : "text-on-surface hover:bg-surface-container"
