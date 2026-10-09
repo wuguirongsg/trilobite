@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-09] [VERIFY] **图片"消失"实为 Gallery 按活跃项目隔离；另有测试夹具写入真实数据根**。用户报告"之前保存的很多图片不见了、是不是存储目录搞错了"。核查运行态：数据根**正确**（`~/.trilobite-dev`，见 `<数据根>/run/instance-receipt.json` 的 `data_root` 与 `get_app_config`），不存在写错目录；但 `list_vault_resources`（`src-tauri/src/commands/notes/resources.rs`）只扫**活跃项目** `projects/{active_id}/`（`assets`、`scratch/*`）＋`<数据根>/materials`＋工作区 `ASSETS/assets/Materials/materials`。当前活跃项目是 **TuiCode `32dac39a7f664cf9`**（`get_app_state`/`get_app_config` 一致），Gallery 因此只显示它的 7 张粘贴图；用户大量图片（63 张）在 **Trilobite `e751948de788ab6a`** 项目下。另有历史遗留**两个数据根**：旧 `~/.trilobite`（Sep 5–Oct 1，其 `projects/e751948de788ab6a/assets` 另有 4 张真实图片）与当前开发根 `~/.trilobite-dev`（Sep 11 起），旧根图片当前实例不读取。附带真实缺陷：`~/.trilobite-dev/projects/e751948de788ab6a/assets/2026/09/` 仅有 2 个**测试夹具**（内容 `fake_png_fig1_bytes_0987654321` / `fake_jpeg_cover_bytes_1234567890`，出自 `sidecar/tests/test_epub_import.py:60`），说明该测试未隔离数据目录、把假资产写进了真实数据根。待决：① Gallery 是否需跨项目提示或汇总；② 旧根资产是否合并进新根；③ 修测试的数据目录隔离。本轮未改运行代码、未改 `features.json`。
+
 - [2026-10-07] [用户·FIX] **A2UI 表格圆角、隔行底色与加粗表头（已落地）**。通用 DataTable 使用 10px 圆角描边、偶数行背景、700 表头字重；浅暗宽屏浏览器核对，窄屏仍可横向滚动。样式由主题令牌派生，未扩数据契约。提交 `4fe0b56`。
 
 - [2026-10-07] [用户·BUILD] **A2UI 仅中央画布按 Stitch 黑白稿还原配色与构图（已实现固定样本）**。用户最新指令取代本日早些时候的 Indigo 主色要求；neutral/technical 中央画布改为绿/青/灰阶，分区、三列选择卡、统计进度与表格按设计稿布局，窄窗折列。固定样本浅暗宽窄、键盘与标签交互、52 项侧车契约测试、48 项前端测试、tsc、生产构建通过。真实模型多次生成与 Tauri 窗口验收仍待做，相关 features 不改 passes；见 `docs/testing/2026-10-07-a2ui-stitch-canvas.md`。
