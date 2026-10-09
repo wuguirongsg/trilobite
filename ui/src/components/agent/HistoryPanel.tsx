@@ -105,7 +105,7 @@ function GroupHeader({
   );
 
   const className =
-    "flex w-full items-center gap-1.5 rounded-md px-2.5 pb-1 pt-3 text-xs font-semibold tracking-wide text-primary";
+    "flex w-full items-center gap-1.5 rounded-md px-2.5 pb-1 pt-3 text-[12px] font-semibold tracking-wide text-primary";
 
   if (!onToggle) return <div className={className}>{content}</div>;
 
@@ -249,7 +249,7 @@ export function HistoryPanel() {
     return (
       <div
         key={conv.id}
-        className={`group/conv relative flex items-center gap-1.5 rounded-md py-1 pl-4 pr-1.5 text-base ${
+        className={`group/conv relative flex items-center gap-1.5 rounded-md py-1 pl-[16px] pr-1.5 text-[16px] leading-6 ${
           isCurrent
             ? "bg-primary-container text-primary font-medium"
             : "text-on-surface hover:bg-surface-container"
@@ -368,7 +368,7 @@ export function HistoryPanel() {
                   <button
                     type="button"
                     onClick={() => handleToggleGroupMore(group.projectId)}
-                    className="ml-4 mt-0.5 rounded px-1.5 py-0.5 text-[11px] text-on-surface-variant/60 transition-colors hover:bg-surface-container"
+                    className="tlb-faint-text ml-[16px] mt-0.5 rounded px-1.5 py-0.5 text-[11px] transition-colors hover:bg-surface-container"
                   >
                     {showAll
                       ? t("agent.history_show_less")

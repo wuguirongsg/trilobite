@@ -1414,3 +1414,11 @@ h3 {
     animation: none;
   }
 }
+
+
+/* 弱化文字（REQ-82）：「更多 +N」这类次要入口用。
+   Tailwind 不会为 var(--ink-*) 颜色生成 /透明度 工具类（如 text-on-surface-variant/60
+   实际不产出任何 CSS），因此这里沿用项目既有的 color-mix 写法做弱化灰。 */
+.tlb-faint-text {
+  color: color-mix(in srgb, var(--ink-on-surface-variant) 62%, transparent);
+}
