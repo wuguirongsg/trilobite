@@ -14,9 +14,13 @@ import { getConvNoteSync, updateConvNote } from "./convStorage";
 export function ConversationNote({
   conversationId,
   onContinueWithNote,
+  flush = false,
+  className = "",
 }: {
   conversationId: string;
   onContinueWithNote?: (note: string) => void;
+  flush?: boolean;
+  className?: string;
 }) {
   const t = useT();
   const [expanded, setExpanded] = useState(false);
@@ -67,7 +71,7 @@ export function ConversationNote({
   }
 
   return (
-    <div className="mb-2 flex flex-col items-end">
+    <div className={["flex flex-col items-end", flush ? "" : "mb-2", className].filter(Boolean).join(" ")}>
       <div className="flex flex-wrap gap-1.5 items-center">
         <button
           type="button"

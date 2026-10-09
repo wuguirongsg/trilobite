@@ -884,26 +884,32 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                 <div className="max-w-[820px] mx-auto relative" {...dragHandlers}>
                   <ProjectCapabilityHint model={effectiveModel?.model} />
                   <QueuedNotice status={activeRunStatus} />
-                  {convId && (
-                    <ConversationNote
-                      conversationId={convId}
-                      onContinueWithNote={(note) => void handleSend(note)}
-                    />
-                  )}
-                  {projectScope && (
-                    <div className="mb-2 flex flex-wrap items-center gap-1.5">
-                      <span className="max-w-full truncate rounded-full border border-primary/15 bg-primary/5 px-2.5 py-1 text-2xs font-medium text-primary">
-                        {projectScope.projectTitle}
-                      </span>
-                      {projectScope.workspaceType && (
-                        <span className="rounded-full bg-blue-500/10 border border-blue-500/30 px-2 py-0.5 text-2xs font-mono uppercase text-blue-600 dark:text-blue-400 font-semibold">
-                          {projectScope.workspaceType}
-                        </span>
+                  {(projectScope || convId) && (
+                    <div className="mb-2 flex items-center gap-3">
+                      {projectScope && (
+                        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                          <span className="max-w-full truncate rounded-full border border-primary/15 bg-primary/5 px-2.5 py-1 text-2xs font-medium text-primary">
+                            {projectScope.projectTitle}
+                          </span>
+                          {projectScope.workspaceType && (
+                            <span className="rounded-full bg-blue-500/10 border border-blue-500/30 px-2 py-0.5 text-2xs font-mono uppercase text-blue-600 dark:text-blue-400 font-semibold">
+                              {projectScope.workspaceType}
+                            </span>
+                          )}
+                          {projectScope.workspacePath && (
+                            <span className="max-w-[240px] truncate text-2xs font-mono text-on-surface-variant/50">
+                              {projectScope.workspacePath}
+                            </span>
+                          )}
+                        </div>
                       )}
-                      {projectScope.workspacePath && (
-                        <span className="max-w-[240px] truncate text-2xs font-mono text-on-surface-variant/50">
-                          {projectScope.workspacePath}
-                        </span>
+                      {convId && (
+                        <ConversationNote
+                          flush
+                          className="flex-1 min-w-0"
+                          conversationId={convId}
+                          onContinueWithNote={(note) => void handleSend(note)}
+                        />
                       )}
                     </div>
                   )}
