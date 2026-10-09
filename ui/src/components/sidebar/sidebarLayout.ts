@@ -1,24 +1,37 @@
+/**
+ * 侧边栏几何与内容映射（REQ-72）。
+ *
+ * 结构：常驻图标栏（固定宽度）+ 可选面板。面板宽度是唯一可拖拽调整的值；
+ * 面板是否出现、出现哪一个列表，由 `sidebarPanelContent(view)` 决定。
+ */
 export const SIDEBAR_WIDTH_KEY = "tlb-sidebar-width";
-export const CHATS_RATIO_KEY = "tlb-sidebar-chats-ratio";
-export const CHATS_COLLAPSED_KEY = "tlb-sidebar-chats-collapsed";
-export const FILES_COLLAPSED_KEY = "tlb-sidebar-files-collapsed";
 
 export const SIDEBAR_MIN_WIDTH = 200;
 export const SIDEBAR_MAX_WIDTH = 480;
 export const SIDEBAR_DEFAULT_WIDTH = 260;
-export const CHATS_RATIO_DEFAULT = 0.42;
-export const CHATS_RATIO_MIN = 0.18;
-export const CHATS_RATIO_MAX = 0.82;
-export const SECTION_HEADER_HEIGHT = 32;
-export const SECTION_SPLITTER_HEIGHT = 6;
+
+/** 常驻图标栏宽度（px）。与 NavRail 的实际宽度保持一致。 */
+export const NAV_RAIL_WIDTH = 48;
+
+export type SidebarViewId = "workspace" | "gallery" | "projects" | "agent" | "git" | "settings";
+
+export type SidebarPanelContent = "chats" | "files" | null;
+
+/** 图标栏自上而下的顺序（REQ-72 用户确认：Agent 置顶、工作区排在项目空间下面）。 */
+export const NAV_RAIL_ORDER: SidebarViewId[] = ["agent", "gallery", "projects", "workspace", "git"];
+
+/**
+ * 当前视图对应的面板内容。只有 Agent（对话）与工作区（Files）拥有面板；
+ * 其余视图只保留图标栏，不残留空面板或上一个列表（REQ-72）。
+ */
+export function sidebarPanelContent(view: SidebarViewId): SidebarPanelContent {
+  if (view === "agent") return "chats";
+  if (view === "workspace") return "files";
+  return null;
+}
 
 export function clampSidebarWidth(width: number): number {
   return Math.round(Math.max(SIDEBAR_MIN_WIDTH, Math.min(width, SIDEBAR_MAX_WIDTH)));
-}
-
-export function clampChatsRatio(ratio: number): number {
-  if (!Number.isFinite(ratio)) return CHATS_RATIO_DEFAULT;
-  return Math.min(CHATS_RATIO_MAX, Math.max(CHATS_RATIO_MIN, ratio));
 }
 
 export function readStoredNumber(key: string, fallback: number): number {
@@ -33,17 +46,6 @@ export function readStoredNumber(key: string, fallback: number): number {
   }
 }
 
-export function readStoredBool(key: string, fallback: boolean): boolean {
-  try {
-    const saved = localStorage.getItem(key);
-    if (saved === "1" || saved === "true") return true;
-    if (saved === "0" || saved === "false") return false;
-    return fallback;
-  } catch {
-    return fallback;
-  }
-}
-
 export function persistNumber(key: string, value: number): void {
   try {
     localStorage.setItem(key, String(value));
@@ -52,50 +54,6 @@ export function persistNumber(key: string, value: number): void {
   }
 }
 
-export function persistBool(key: string, value: boolean): void {
-  try {
-    localStorage.setItem(key, value ? "1" : "0");
-  } catch {
-    // ignore quota / private mode
-  }
-}
-
 export function readSidebarWidth(): number {
   return clampSidebarWidth(readStoredNumber(SIDEBAR_WIDTH_KEY, SIDEBAR_DEFAULT_WIDTH));
-}
-
-export function readChatsRatio(): number {
-  return clampChatsRatio(readStoredNumber(CHATS_RATIO_KEY, CHATS_RATIO_DEFAULT));
-}
-
-export const CHATS_PANE_MIN_HEIGHT = 128;
-export const FILES_PANE_MIN_HEIGHT = 80;
-
-/** Integer flex-grow so WKWebView does not collapse a fractional pane to 0. */
-export function sectionFlexStyle(ratio: number, minHeight: number): {
-  flexGrow: number;
-  flexShrink: number;
-  flexBasis: number;
-  minHeight: number;
-} {
-  return {
-    flexGrow: Math.max(1, Math.round(clampChatsRatio(ratio) * 100)),
-    flexShrink: 1,
-    flexBasis: 0,
-    minHeight,
-  };
-}
-
-/** Map a vertical pointer to the chats/files split ratio inside the explorer pane. */
-export function chatsRatioFromPointer(
-  clientY: number,
-  containerTop: number,
-  containerHeight: number,
-  headerHeight = SECTION_HEADER_HEIGHT,
-  splitterHeight = SECTION_SPLITTER_HEIGHT,
-): number {
-  const available = containerHeight - headerHeight * 2 - splitterHeight;
-  if (available <= 0) return CHATS_RATIO_DEFAULT;
-  const chatsBody = clientY - containerTop - headerHeight;
-  return clampChatsRatio(chatsBody / available);
 }

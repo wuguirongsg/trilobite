@@ -1,13 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
-  CHATS_RATIO_MAX,
-  CHATS_RATIO_MIN,
+  NAV_RAIL_ORDER,
+  NAV_RAIL_WIDTH,
+  SIDEBAR_DEFAULT_WIDTH,
   SIDEBAR_MAX_WIDTH,
   SIDEBAR_MIN_WIDTH,
-  chatsRatioFromPointer,
-  clampChatsRatio,
   clampSidebarWidth,
-  sectionFlexStyle,
+  sidebarPanelContent,
 } from "./sidebarLayout";
 
 describe("clampSidebarWidth", () => {
@@ -16,38 +15,36 @@ describe("clampSidebarWidth", () => {
     expect(clampSidebarWidth(900)).toBe(SIDEBAR_MAX_WIDTH);
     expect(clampSidebarWidth(300)).toBe(300);
   });
-});
 
-describe("clampChatsRatio", () => {
-  it("rejects non-finite and out-of-range ratios", () => {
-    expect(clampChatsRatio(Number.NaN)).toBeGreaterThan(0);
-    expect(clampChatsRatio(0)).toBe(CHATS_RATIO_MIN);
-    expect(clampChatsRatio(1)).toBe(CHATS_RATIO_MAX);
-    expect(clampChatsRatio(0.5)).toBe(0.5);
+  it("falls back to the default width when nothing is stored", () => {
+    expect(SIDEBAR_DEFAULT_WIDTH).toBeGreaterThanOrEqual(SIDEBAR_MIN_WIDTH);
+    expect(SIDEBAR_DEFAULT_WIDTH).toBeLessThanOrEqual(SIDEBAR_MAX_WIDTH);
   });
 });
 
-describe("chatsRatioFromPointer", () => {
-  it("grows the chats pane as the pointer moves down", () => {
-    const top = 100;
-    const height = 400;
-    const header = 32;
-    const splitter = 6;
-    const upper = chatsRatioFromPointer(top + header + 40, top, height, header, splitter);
-    const lower = chatsRatioFromPointer(top + header + 200, top, height, header, splitter);
-    expect(lower).toBeGreaterThan(upper);
+describe("NAV_RAIL_ORDER", () => {
+  it("puts Agent on top and Workspace below Projects (REQ-72)", () => {
+    expect(NAV_RAIL_ORDER).toEqual(["agent", "gallery", "projects", "workspace", "git"]);
   });
 
-  it("clamps when the pointer is on a header", () => {
-    expect(chatsRatioFromPointer(100, 100, 400)).toBe(CHATS_RATIO_MIN);
+  it("uses a fixed rail width that fits icon-only buttons", () => {
+    expect(NAV_RAIL_WIDTH).toBe(48);
   });
 });
 
-describe("sectionFlexStyle", () => {
-  it("uses integer grow so the chats pane cannot collapse to zero", () => {
-    const style = sectionFlexStyle(0.42, 128);
-    expect(style.flexGrow).toBe(42);
-    expect(style.minHeight).toBe(128);
-    expect(style.flexBasis).toBe(0);
+describe("sidebarPanelContent", () => {
+  it("shows the conversation list only for the Agent view", () => {
+    expect(sidebarPanelContent("agent")).toBe("chats");
+  });
+
+  it("shows the file tree only for the Workspace view", () => {
+    expect(sidebarPanelContent("workspace")).toBe("files");
+  });
+
+  it("leaves no panel for Gallery / Projects / Git / Settings", () => {
+    expect(sidebarPanelContent("gallery")).toBeNull();
+    expect(sidebarPanelContent("projects")).toBeNull();
+    expect(sidebarPanelContent("git")).toBeNull();
+    expect(sidebarPanelContent("settings")).toBeNull();
   });
 });

@@ -14,7 +14,14 @@ import type { VaultInfo } from "../../types";
  * 就地绑定，其他项目则复用/新建该项目最近对话。不再调用 switch_vault，也不再重置
  * Files 面板（面板根由选中对话决定）。
  */
-export function VaultSwitcher({ placement = "down" }: { placement?: "down" | "up" }) {
+export function VaultSwitcher({
+  placement = "down",
+  compact = false,
+}: {
+  placement?: "down" | "up";
+  /** REQ-72：图标栏里的纯图标按钮形态（无文字、无背景），菜单向上弹出。 */
+  compact?: boolean;
+}) {
   const t = useT();
   const [vaults, setVaults] = useState<VaultInfo[]>([]);
   const [open, setOpen] = useState(false);
@@ -103,20 +110,29 @@ export function VaultSwitcher({ placement = "down" }: { placement?: "down" | "up
     <div className="relative">
       <button
         onClick={() => { setOpen(!open); setAddMode(false); setAddError(""); }}
-        className="flex items-center gap-2 w-full px-3 py-1.5 hover:bg-surface-container-low rounded-lg transition-colors text-left"
-        title={t("sidebar.switch_vault")}
+        className={
+          compact
+            ? "flex h-9 w-9 items-center justify-center rounded-lg hover:bg-surface-container transition-colors"
+            : "flex items-center gap-2 w-full px-3 py-1.5 hover:bg-surface-container-low rounded-lg transition-colors text-left"
+        }
+        title={compact ? (activeProjectId ? activeName : t("workspace_fs.unbound_title")) : t("sidebar.switch_vault")}
+        aria-label={t("sidebar.switch_vault")}
       >
-        <FolderKanban size={14} className="text-on-surface-variant/50 flex-shrink-0" />
-        <span className="text-sm text-on-surface-variant/70 truncate flex-1">
-          {activeProjectId ? activeName : t("workspace_fs.unbound_title")}
-        </span>
-        <ChevronDown size={12} className={`text-on-surface-variant/40 flex-shrink-0 transition-transform ${open ? "" : "-rotate-90"}`} />
+        <FolderKanban size={compact ? 18 : 14} className="text-on-surface-variant/50 flex-shrink-0" />
+        {!compact && (
+          <>
+            <span className="text-sm text-on-surface-variant/70 truncate flex-1">
+              {activeProjectId ? activeName : t("workspace_fs.unbound_title")}
+            </span>
+            <ChevronDown size={12} className={`text-on-surface-variant/40 flex-shrink-0 transition-transform ${open ? "" : "-rotate-90"}`} />
+          </>
+        )}
       </button>
 
       {open && (
         <div
           className={`absolute z-50 w-56 max-w-[calc(100vw-2rem)] bg-surface border border-outline-variant/20 rounded-xl shadow-lg overflow-hidden ${
-            placement === "up" ? "bottom-full right-0 mb-1" : "top-full left-0 mt-1"
+            compact ? "bottom-full left-0 mb-1" : placement === "up" ? "bottom-full right-0 mb-1" : "top-full left-0 mt-1"
           }`}
           onPointerDown={(e) => e.stopPropagation()}
         >
