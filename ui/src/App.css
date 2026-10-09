@@ -1422,3 +1422,19 @@ h3 {
 .tlb-faint-text {
   color: color-mix(in srgb, var(--ink-on-surface-variant) 62%, transparent);
 }
+
+
+/* 对话列表行（REQ-82）：刻意不走 Tailwind 工具类——dev（vite --mode no-watch）下
+   出现过 JS 与 CSS 版本错配，Tailwind 只为「当前源码用到」的类生成规则，
+   早前 JS 里的 text-[16px] 之类在最新 CSS 中已不存在，字号便落回继承值。
+   手写类与 .tlb-faint-text 同一条通路，行为稳定。 */
+.tlb-conv-row {
+  padding-left: 16px;
+}
+
+/* 标题文字字号写在真正承载标题文字的 .tlb-marquee 上（实测此路径立即生效）。
+   要调字号只改这里。 */
+.tlb-marquee {
+  font-size: 13px;
+  line-height: 19px;
+}
