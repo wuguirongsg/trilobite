@@ -64,3 +64,15 @@ sidecar（~765 处）
 **遗留（S3）**：sidecar 与前端内部 `vault_*` 命名、i18n 键（`settings.vault.*` / `sidebar.switch_vault` / `settings.tabs.vault`）；材料 `ref_path`（`.inknote/materials/<项目id>/…`）与实际写入位置（`<数据根>/materials/<项目id>/…`）不一致 —— 删除时并未真正回收文件；因文件名含内容哈希、可能被多条材料共享，回收前需做引用检查，故本次未改，留作独立事项。
 
 **验证**：cargo check 通过；cargo test 114 通过；tsc 0 错误；vitest 367 通过；ui 生产构建成功。
+
+## S3（前端可见部分已完成，sidecar 内部命名待定）
+
+**已完成**：i18n 键去 vault 化（`sidebar.switch_vault` → `switch_project`、`loading_vault` → `loading_project`、`add_vault_short` → `add_project_short`、`settings.vault.*` → `settings.project.*`、删除已无用的 `settings.tabs.vault`），zh-CN 与 en-US 同位更新；`ProjectSwitcher` 默认名 "New Vault" → "New Project"；删除已无引用的 `types.ts::VaultInfo`。tsc 0 错误、vitest 367 通过。
+
+**待定（需先定边界）**：sidecar 里三个名字**不是局部变量**，改名属于协议/配置迁移而非纯重命名：
+1. `vault_path` —— host↔sidecar 的请求字段（`/workspace/activate` 等），改名要 host 同步 + 兼容别名；
+2. `tlb_vault_path` —— 持久化设置项（AgentSettings），改名要读兼容/迁移；
+3. `save_local_image_to_vault` —— 模型可见的工具名，改名影响工具 schema 与提示词。
+其余约 700 处多为内部标识符（`vault_root` / `_vault_path` / `process_vault_root` / `fallback_vault` / `vaults_cfg` …），纯改名可行但无行为收益。
+
+**sidecar 回归基线**（本次未改动 sidecar 任何文件，故为既有状态）：`sidecar/.venv/bin/python -m pytest tests -q --ignore=tests/test_sidecar_process_lifecycle.py` = 1141 passed / 2 failed / 9 skipped（2 项失败为进程组清理与 vision 重定向，属既有环境相关）。`tests/test_sidecar_process_lifecycle.py` 需在仓库根运行（`from sidecar.main import ...`），否则收集报错。

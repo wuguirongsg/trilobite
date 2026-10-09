@@ -167,12 +167,12 @@
     "new_note_type_multi_desc": "A4 纸张视图，适合报告、文档，支持分页打印",
     "new_note_type_confirm": "新建",
     "new_note_type_cancel": "取消",
-    "switch_vault": "切换 vault",
-    "loading_vault": "加载中…",
+    "switch_project": "切换项目",
+    "loading_project": "加载中…",
     "loading_notes": "加载中…",
     "footer_settings": "Settings",
     "footer_vault_api": "Vault & API",
-    "add_vault_short": "添加 vault…",
+    "add_project_short": "添加项目…",
     "untitled_note": "无标题",
     "delete_note": "删除笔记",
     "delete_note_confirm": "删除此笔记？",
@@ -609,7 +609,6 @@
       "voice": "语音",
       "llm": "LLM 服务",
       "runtime": "本地 AI",
-      "vault": "Vault 仓库",
       "git": "Git & 同步",
       "appearance": "外观",
       "trash": "回收站",
@@ -863,7 +862,7 @@
       },
       "key_placeholder_doubao": "接入点 API Key"
     },
-    "vault": {
+    "project": {
       "section_title": "Vault 仓库",
       "active_label": "当前使用",
       "add_button": "添加 Vault",

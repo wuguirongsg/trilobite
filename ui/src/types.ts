@@ -1,10 +1,3 @@
-export interface VaultInfo {
-  id: string;
-  name: string;
-  path: string;
-  active: boolean;
-}
-
 export interface NoteAsset {
   relative_path: string;
   markdown_path: string;

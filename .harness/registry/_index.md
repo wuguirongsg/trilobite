@@ -14,6 +14,8 @@
 ---
 
 <!-- 新条目追加到这里（上方） -->
+[2026-10-09 13:45] FEAT 移除 vault 概念 S3（前端可见部分）：i18n 键去 vault 化（switch_project/loading_project/add_project_short/settings.project.*，删除 settings.tabs.vault），ProjectSwitcher 默认名改 New Project，删除无引用的 types.ts::VaultInfo。验证：tsc 0、vitest 367 通过。待定边界：sidecar 的 vault_path（host↔sidecar 协议字段）、tlb_vault_path（持久化设置）、save_local_image_to_vault（模型可见工具名）改名属协议/配置迁移，需兼容方案，暂缓。sidecar 回归基线（未改动其文件）：pytest 1141 passed / 2 failed（既有环境相关）/ 9 skipped。
+
 [2026-10-09 13:25] FEAT 移除 vault 概念 S2：删除 vault 实体与入口。Rust 删除 vault.rs / commands/vault.rs 及注册，VaultEntry→projects::ProjectRef、vault_id_from_path→project_id_from_path（哈希不变），vaults.json 仅留冷启动迁移兼容，新增 set_active_project 顶替 switch_vault；前端 API 迁移到 listProjects/createProject/setActiveProject/deleteProject，VaultSwitcher→ProjectSwitcher，删除设置「Vault 仓库」标签；顺带修 delete_material 按项目路径解析（原用活跃工作区根，可能删到别的项目）。验证：cargo check 通过、cargo test 114 通过、tsc 0、vitest 367 通过、ui 构建成功。
 
 [2026-10-09 13:06] FEAT 移除 vault 概念 S1：项目路径空间成为工作区唯一权威。require_bound_project 不再比较 binding.vault_id 与当前活跃工作区（改按项目表校验绑定项目存在 + project_id 一致，失败码改 project_not_found）；新增 project_workspace_path 与 bound_project_root，材料相对路径改在该绑定项目路径空间内解析；conv_history 绑定改记录绑定项目 id；delegation 同族 vault 校验移除；data_dir::sync_project_trusted_roots 把已添加项目路径并入 trusted-roots.json（启动 + 建项目）。验证：cargo check 通过、cargo test 114 项通过（并发下 2 项 sidecar 进程组用例为既有 flaky，基线复现）、tsc 0、vitest 367 通过。清单 docs/design/remove-vault-concept.md。待重启应用验收 403 消失。

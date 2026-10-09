@@ -42,7 +42,7 @@ export function ProjectSwitcher({
   }, []);
 
   const activeName =
-    projects.find((p) => p.id === activeProjectId)?.title ?? t("sidebar.loading_vault");
+    projects.find((p) => p.id === activeProjectId)?.title ?? t("sidebar.loading_project");
 
   const handleSwitch = async (project: ProjectSummary) => {
     if (busy || project.id === activeProjectId) {
@@ -73,10 +73,10 @@ export function ProjectSwitcher({
 
   const handleAddSubmit = async () => {
     if (!addPath.trim()) {
-      setAddError(t("settings.vault.path_required"));
+      setAddError(t("settings.project.path_required"));
       return;
     }
-    const name = addName.trim() || addPath.trim().split("/").pop() || "New Vault";
+    const name = addName.trim() || addPath.trim().split("/").pop() || "New Project";
     try {
       const detail = await api.createProject({
         title: name,
@@ -89,7 +89,7 @@ export function ProjectSwitcher({
       setAddName("");
       setAddError("");
     } catch (e) {
-      setAddError(t("settings.vault.add_failed", { error: String(e) }));
+      setAddError(t("settings.project.add_failed", { error: String(e) }));
     }
   };
 
@@ -98,15 +98,15 @@ export function ProjectSwitcher({
       const selected = await openDialog({
         directory: true,
         multiple: false,
-        title: t("settings.vault.add_title"),
+        title: t("settings.project.add_title"),
       });
       if (typeof selected === "string") {
         setAddPath(selected);
-        setAddName((name) => name || selected.split("/").filter(Boolean).pop() || "New Vault");
+        setAddName((name) => name || selected.split("/").filter(Boolean).pop() || "New Project");
         setAddError("");
       }
     } catch (e) {
-      setAddError(t("settings.vault.add_failed", { error: String(e) }));
+      setAddError(t("settings.project.add_failed", { error: String(e) }));
     }
   };
 
@@ -119,8 +119,8 @@ export function ProjectSwitcher({
             ? "flex h-10 w-10 items-center justify-center rounded-lg text-on-surface-variant transition-colors hover:bg-surface-container-lowest dark:hover:bg-surface-container-high"
             : "flex items-center gap-2 w-full px-3 py-1.5 hover:bg-surface-container-low rounded-lg transition-colors text-left"
         }
-        title={compact ? (activeProjectId ? activeName : t("workspace_fs.unbound_title")) : t("sidebar.switch_vault")}
-        aria-label={t("sidebar.switch_vault")}
+        title={compact ? (activeProjectId ? activeName : t("workspace_fs.unbound_title")) : t("sidebar.switch_project")}
+        aria-label={t("sidebar.switch_project")}
       >
         <FolderKanban size={compact ? 18 : 14} className="text-on-surface-variant/50 flex-shrink-0" />
         {!compact && (
@@ -162,7 +162,7 @@ export function ProjectSwitcher({
           {/* 添加项目工作区表单 */}
           {addMode ? (
             <div className="p-3 space-y-2">
-              <p className="text-xs font-semibold text-on-surface">{t("settings.vault.add_title")}</p>
+              <p className="text-xs font-semibold text-on-surface">{t("settings.project.add_title")}</p>
               <div className="flex gap-2">
                 <input
                   autoFocus
@@ -175,13 +175,13 @@ export function ProjectSwitcher({
                   onClick={handlePickDirectory}
                   className="px-2 py-1.5 rounded-lg bg-surface-container text-xs text-on-surface-variant hover:bg-outline-variant/20"
                 >
-                  {t("settings.vault.pick_directory")}
+                  {t("settings.project.pick_directory")}
                 </button>
               </div>
               <input
                 value={addName}
                 onChange={(e) => setAddName(e.target.value)}
-                placeholder={t("settings.vault.name_placeholder")}
+                placeholder={t("settings.project.name_placeholder")}
                 className="w-full text-xs px-2 py-1.5 rounded-lg border border-outline-variant/30 bg-surface-container focus:outline-none focus:border-primary/50"
               />
               {addError && <p className="text-2xs text-red-500">{addError}</p>}
@@ -206,7 +206,7 @@ export function ProjectSwitcher({
               className="flex items-center gap-2 w-full px-3 py-2 text-sm text-on-surface-variant hover:bg-surface-container transition-colors border-t border-outline-variant/10"
             >
               <Plus size={13} />
-              {t("sidebar.add_vault_short")}
+              {t("sidebar.add_project_short")}
             </button>
           )}
         </div>

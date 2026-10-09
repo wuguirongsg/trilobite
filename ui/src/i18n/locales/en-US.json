@@ -167,12 +167,12 @@
     "new_note_type_multi_desc": "A4 page view, ideal for reports and documents with print support",
     "new_note_type_confirm": "Create",
     "new_note_type_cancel": "Cancel",
-    "switch_vault": "Switch vault",
-    "loading_vault": "Loading…",
+    "switch_project": "Switch project",
+    "loading_project": "Loading…",
     "loading_notes": "Loading…",
     "footer_settings": "Settings",
     "footer_vault_api": "Vault & API",
-    "add_vault_short": "Add vault…",
+    "add_project_short": "Add project…",
     "untitled_note": "Untitled",
     "delete_note": "Delete note",
     "delete_note_confirm": "Delete this note?",
@@ -609,7 +609,6 @@
       "voice": "Voice",
       "llm": "LLM",
       "runtime": "Local AI",
-      "vault": "Vaults",
       "git": "Git & Sync",
       "appearance": "Appearance",
       "trash": "Trash",
@@ -863,7 +862,7 @@
       },
       "key_placeholder_doubao": "Endpoint API Key"
     },
-    "vault": {
+    "project": {
       "section_title": "Vaults",
       "active_label": "Active",
       "add_button": "Add Vault",
