@@ -30,10 +30,10 @@ export function NavRail({ pendingCount }: { pendingCount: number }) {
 
   return (
     <div
-      className="nav-rail flex h-full flex-shrink-0 flex-col justify-between border-r border-outline-variant/25"
+      className="nav-rail flex h-full flex-shrink-0 flex-col justify-between border-r border-outline-variant bg-surface-container"
       style={{ width: NAV_RAIL_WIDTH }}
     >
-      <nav className="flex flex-col items-center gap-1 py-2" aria-label={t("nav.workspace")}>
+      <nav className="flex flex-col items-center gap-2.5 py-3" aria-label={t("nav.workspace")}>
         {RAIL_ITEMS.map(({ id, labelKey, icon: Icon, iconColor }) => {
           const isActive = view === id;
           const showPendingDot = id === "git" && pendingCount > 0;
@@ -45,10 +45,10 @@ export function NavRail({ pendingCount }: { pendingCount: number }) {
               title={t(labelKey)}
               aria-label={t(labelKey)}
               aria-current={isActive ? "page" : undefined}
-              className={`relative flex h-9 w-9 items-center justify-center rounded-lg transition-colors ${
+              className={`relative flex h-10 w-10 items-center justify-center rounded-lg transition-colors ${
                 isActive
-                  ? "bg-surface-container shadow-sm ring-1 ring-primary/40"
-                  : "hover:bg-surface-container/60"
+                  ? "bg-surface-container-lowest dark:bg-surface-container-high shadow-sm"
+                  : "hover:bg-surface-container-lowest dark:hover:bg-surface-container-high"
               }`}
             >
               <Icon
@@ -67,13 +67,13 @@ export function NavRail({ pendingCount }: { pendingCount: number }) {
         })}
       </nav>
 
-      <div className="flex flex-col items-center gap-1 pb-2 pt-1">
+      <div className="flex flex-col items-center gap-2.5 pb-3 pt-1">
         <button
           type="button"
           onClick={() => void setView("git")}
           title={t("sidebar.footer_branch", { branch: branchLabel })}
           aria-label={t("sidebar.footer_branch", { branch: branchLabel })}
-          className="flex h-9 w-9 items-center justify-center rounded-lg text-on-surface-variant/70 transition-colors hover:bg-surface-container/60 hover:text-on-surface"
+          className="flex h-10 w-10 items-center justify-center rounded-lg text-on-surface-variant transition-colors hover:bg-surface-container-lowest hover:text-on-surface dark:hover:bg-surface-container-high"
         >
           <GitBranch size={18} />
         </button>

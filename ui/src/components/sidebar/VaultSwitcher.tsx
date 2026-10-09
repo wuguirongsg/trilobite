@@ -112,7 +112,7 @@ export function VaultSwitcher({
         onClick={() => { setOpen(!open); setAddMode(false); setAddError(""); }}
         className={
           compact
-            ? "flex h-9 w-9 items-center justify-center rounded-lg hover:bg-surface-container transition-colors"
+            ? "flex h-10 w-10 items-center justify-center rounded-lg text-on-surface-variant transition-colors hover:bg-surface-container-lowest dark:hover:bg-surface-container-high"
             : "flex items-center gap-2 w-full px-3 py-1.5 hover:bg-surface-container-low rounded-lg transition-colors text-left"
         }
         title={compact ? (activeProjectId ? activeName : t("workspace_fs.unbound_title")) : t("sidebar.switch_vault")}

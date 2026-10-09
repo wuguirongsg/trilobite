@@ -140,7 +140,7 @@ export function HistoryPanel() {
             key={conv.id}
             className={`group/conv relative flex items-center gap-1.5 rounded-md px-1.5 py-1 text-sm ${
               isCurrent
-                ? "bg-primary/10 text-primary font-medium"
+                ? "bg-primary-container text-primary font-medium"
                 : "text-on-surface hover:bg-surface-container"
             }`}
           >
@@ -156,12 +156,12 @@ export function HistoryPanel() {
               )}
               <MarqueeTitle text={conv.title} />
               {badge && (
-                <span className="max-w-[4.5rem] truncate text-[10px] text-primary/70 font-medium leading-tight shrink-0">
+                <span className="max-w-[4.5rem] truncate text-[10px] text-primary font-medium leading-tight shrink-0">
                   {badge}
                 </span>
               )}
               {conv.compressed && (
-                <span className="text-[10px] text-tertiary/60 font-medium leading-tight shrink-0">
+                <span className="text-[10px] text-tertiary font-medium leading-tight shrink-0">
                   {t("agent.history_compressed")}
                 </span>
               )}
@@ -178,7 +178,7 @@ export function HistoryPanel() {
                   {runStatus === "running" ? "RUN" : runStatus === "queued" ? "QUEUE" : "AUTH"}
                 </span>
               )}
-              <span className="shrink-0 text-[11px] text-on-surface-variant/50">
+              <span className="shrink-0 text-[11px] text-on-surface-variant">
                 {fmtDate(conv.updatedAt, t)}
               </span>
             </button>
@@ -189,7 +189,7 @@ export function HistoryPanel() {
                   e.stopPropagation();
                   stopConversationRun(conv.id);
                 }}
-                className="p-0.5 rounded hover:bg-error/10 hover:text-error text-on-surface-variant/50 transition-all flex-shrink-0"
+                className="p-0.5 rounded hover:bg-surface-container-high hover:text-error text-on-surface-variant transition-all flex-shrink-0"
                 title="停止"
               >
                 <Square size={10} fill="currentColor" strokeWidth={0} />
@@ -197,14 +197,14 @@ export function HistoryPanel() {
             )}
             {/* 操作按钮不占位：鼠标划过时整体浮在行上，标题与时间不再被挤压（REQ-81）。 */}
             <div
-              className={`pointer-events-none absolute top-1/2 z-10 flex -translate-y-1/2 items-center gap-0.5 rounded-md bg-surface-container px-0.5 py-0.5 opacity-0 shadow-sm ring-1 ring-outline-variant/30 transition-opacity group-hover/conv:pointer-events-auto group-hover/conv:opacity-100 ${
+              className={`pointer-events-none absolute top-1/2 z-10 flex -translate-y-1/2 items-center gap-0.5 rounded-md border border-outline-variant bg-surface-container-high px-0.5 py-0.5 opacity-0 shadow-sm transition-opacity group-hover/conv:pointer-events-auto group-hover/conv:opacity-100 ${
                 runStatus ? "right-7" : "right-0.5"
               }`}
             >
               <button
                 type="button"
                 onClick={(e) => handleRename(e, conv)}
-                className="p-0.5 rounded hover:bg-primary/10 hover:text-primary text-on-surface-variant/60 transition-colors"
+                className="p-0.5 rounded hover:bg-surface-container-highest hover:text-primary text-on-surface-variant transition-colors"
                 title="重命名对话"
               >
                 <Pencil size={12} />
@@ -212,7 +212,7 @@ export function HistoryPanel() {
               <button
                 type="button"
                 onClick={(e) => handleArchive(e, conv.id)}
-                className="p-0.5 rounded hover:bg-primary/10 hover:text-primary text-on-surface-variant/60 transition-colors"
+                className="p-0.5 rounded hover:bg-surface-container-highest hover:text-primary text-on-surface-variant transition-colors"
                 title={t("agent.archive_conv")}
               >
                 <Archive size={12} />
@@ -220,7 +220,7 @@ export function HistoryPanel() {
               <button
                 type="button"
                 onClick={(e) => handleDelete(e, conv.id)}
-                className="p-0.5 rounded hover:bg-error/10 hover:text-error text-on-surface-variant/60 transition-colors"
+                className="p-0.5 rounded hover:bg-surface-container-highest hover:text-error text-on-surface-variant transition-colors"
                 title={t("agent.delete_conv")}
               >
                 <Trash2 size={12} />

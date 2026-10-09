@@ -40,12 +40,12 @@ function PanelHeader({
   actions?: ReactNode;
 }) {
   return (
-    <div className="px-2 h-8 flex items-center justify-between text-xs font-mono tracking-wider text-on-surface-variant/70 border-b border-outline-variant/30 flex-shrink-0">
+    <div className="px-2.5 h-9 flex items-center justify-between text-xs font-mono tracking-wider text-on-surface-variant border-b border-outline-variant flex-shrink-0">
       <div className="flex min-w-0 flex-1 items-center gap-1 px-1">
         {icon}
         <span className="truncate font-bold text-on-surface">{title}</span>
       </div>
-      {actions ? <div className="flex items-center gap-0.5 text-on-surface-variant/70">{actions}</div> : null}
+      {actions ? <div className="flex items-center gap-0.5 text-on-surface-variant">{actions}</div> : null}
     </div>
   );
 }
@@ -176,11 +176,12 @@ export default function Sidebar() {
         <div
           className={
             panelFloating
-              ? "absolute left-full top-0 z-[100] flex min-w-0 min-h-0 flex-col border-r border-outline-variant/20 bg-surface-container-low shadow-xl"
-              : "relative flex min-w-0 flex-1 flex-col min-h-0"
+              ? "absolute left-full top-0 z-[100] flex min-w-0 min-h-0 flex-col border-r border-outline-variant bg-surface-container-low p-2 shadow-xl"
+              : "relative flex min-w-0 flex-1 flex-col min-h-0 p-2"
           }
           style={panelFloating ? { width } : undefined}
         >
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-outline-variant bg-surface shadow-sm">
           {panelContent === "chats" ? (
             <>
               <PanelHeader
@@ -268,6 +269,7 @@ export default function Sidebar() {
               </div>
             </>
           )}
+          </div>
 
           {sidebarPinned ? (
             <div
