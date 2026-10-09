@@ -14,6 +14,8 @@
 ---
 
 <!-- 新条目追加到这里（上方） -->
+
+[2026-10-09 16:11] FIX REQ-82 七轮：字号落点定在 .tlb-marquee（13px/19px，写在承载标题文字的内层 span），行缩进归 .tlb-conv-row（16px），均为 App.css 手写类；并实测确认「改了看不到」的真因＝--no-watch 下 vite 启动后不重读磁盘（dev server 送出的 CSS/模块里新类均 0 条，生产产物 1 条），界面需**完全重启 dev 进程**才可见；vitest 47 文件 377 项、tsc 0 错误、build 通过
 [2026-10-09 15:58] DECISION Rust SNN 调查（Proposed）：优先 oxicuda-snn CPU 原型、irithyll-core 备选；源码发现预测状态/reset/定点限制，833+60 项上游及 2 项独立探针通过；未接产品 → decisions/2026-10-09-rust-snn-components.md
 
 [2026-10-09 15:35] FIX REQ-82 六轮：按用户要求把对话行字号试改为 22px（text-[22px] + leading-[30px]，绝对像素；22px 超过原行高 21px，需同步提行高否则挤压）；vitest 47 文件 377 项、tsc 0 错误、build 通过，产物类检查确认生成；行内 10px 徽标与 12px 分组标题未同步放大，待用户看效果后定
