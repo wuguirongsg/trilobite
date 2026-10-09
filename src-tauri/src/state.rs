@@ -12,7 +12,7 @@ use crate::local_ai::LocalAiSupervisor;
 use crate::onboarding::ensure_getting_started_guide;
 use crate::runtime::RuntimeInstanceManager;
 use crate::ui_serving::UiServingConfig;
-use crate::vault::VaultEntry;
+use crate::commands::projects::ProjectRef;
 
 /// 当前活跃 vault 的根路径与 Git 存储（可整体替换以实现 vault 切换）
 ///
@@ -33,8 +33,6 @@ pub struct AppState {
     pub config: RwLock<AppConfig>,
     /// config.json 持久化路径
     pub config_path: PathBuf,
-    /// vaults.json 在 app data 目录中的路径
-    pub vaults_config_path: PathBuf,
     /// 应用数据目录（config.json / vaults.json / zim-library.json 等）
     pub app_data_dir: PathBuf,
     /// Tauri 安装资源目录；发行版从这里启动随包部署的 CPython + sidecar 源码。
@@ -73,7 +71,6 @@ impl AppState {
     pub fn init(app_data_dir: PathBuf, resource_dir: PathBuf) -> Result<Self, String> {
         let config_path = app_data_dir.join("config.json");
         let config = AppConfig::load(&config_path);
-        let vaults_config_path = app_data_dir.join("vaults.json");
 
         // 受管模式：首次运行把随包源码引导进 `<数据根>/self`，作为演进的自身源码。
         if let Ok(Some(payload_root)) = crate::runtime_mode::payload_source_root() {
@@ -156,7 +153,6 @@ impl AppState {
             vault: Mutex::new(vault),
             config: RwLock::new(config),
             config_path,
-            vaults_config_path,
             app_data_dir: app_data_dir.clone(),
             resource_dir,
             encryption_keys: Mutex::new(HashMap::new()),
@@ -294,8 +290,8 @@ fn ensure_self_guidance(app_data_dir: &std::path::Path) {
     }
 }
 
-/// 根据 VaultEntry 初始化工作区根路径 + GitStorage
-pub fn build_active_vault(entry: &VaultEntry) -> Result<ActiveVault, String> {
+/// 根据项目引用初始化工作区根路径 + GitStorage
+pub fn build_active_vault(entry: &ProjectRef) -> Result<ActiveVault, String> {
     std::fs::create_dir_all(&entry.path).map_err(|e| {
         format!(
             "failed to init vault dir \"{}\": {e}",

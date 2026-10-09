@@ -18,7 +18,6 @@ pub mod sidecar;
 pub mod state;
 pub mod status_telemetry;
 pub mod ui_serving;
-pub mod vault;
 
 use std::sync::Arc;
 
@@ -853,11 +852,7 @@ pub fn run() {
             commands::workspace_fs::write_workspace_file_scoped,
             commands::workspace_fs::create_workspace_file,
             commands::workspace_fs::resolve_workspace_path,
-            commands::vault::list_vaults,
-            commands::vault::add_vault,
-            commands::vault::switch_vault,
-            commands::vault::remove_vault,
-            commands::vault::get_active_vault,
+            commands::projects::set_active_project,
             commands::sidecar::get_sidecar_port,
             commands::sidecar::ping_sidecar,
             commands::sidecar::get_status_telemetry,

@@ -198,7 +198,7 @@ export default function ProjectsPage() {
       const canLeave = await confirmLeave();
       if (!canLeave) return;
       try {
-        await api.switchVault(project.id);
+        await api.setActiveProject(project.id);
         resetFileVault();
         void loadDir("");
         window.dispatchEvent(new Event("tlb:vault-changed"));
@@ -222,7 +222,7 @@ export default function ProjectsPage() {
         const canLeave = await confirmLeave();
         if (!canLeave) return;
         const proj = await api.openProjectWorkspace(selected.trim());
-        await api.switchVault(proj.id);
+        await api.setActiveProject(proj.id);
         resetFileVault();
         void loadDir("");
         window.dispatchEvent(new Event("tlb:vault-changed"));
@@ -266,7 +266,7 @@ export default function ProjectsPage() {
       });
 
       try {
-        await api.switchVault(created.project.id);
+        await api.setActiveProject(created.project.id);
         resetFileVault();
         void loadDir("");
         window.dispatchEvent(new Event("tlb:vault-changed"));

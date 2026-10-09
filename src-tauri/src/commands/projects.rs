@@ -7,11 +7,11 @@ use sha2::{Digest, Sha256};
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use tauri::State;
+use tauri::{AppHandle, Manager, State};
 use uuid::Uuid;
 
-use crate::state::AppState;
-use crate::vault::{vault_id_from_path, VaultEntry, VaultsConfig};
+use crate::state::{build_active_vault, AppState};
+
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -545,7 +545,7 @@ pub fn ensure_workspace_project(conn: &Connection, path: &Path, name: &str) -> R
         return Ok(id);
     }
 
-    let id = vault_id_from_path(path);
+    let id = project_id_from_path(path);
     let now = now_iso();
     conn.execute(
         "INSERT INTO projects (id, title, path, kind, goal, status, is_active, created_at, updated_at)
@@ -598,7 +598,10 @@ pub fn auto_migrate_legacy_data(app_data_dir: &Path, conn: &Connection, default_
     let mut imported = false;
 
     if vaults_config_path.exists() {
-        let cfg = VaultsConfig::load(&vaults_config_path);
+        let cfg = std::fs::read_to_string(&vaults_config_path)
+            .ok()
+            .and_then(|raw| serde_json::from_str::<LegacyVaultsConfig>(&raw).ok())
+            .unwrap_or_default();
         let active_id = cfg.active_id.clone().unwrap_or_default();
 
         for v in &cfg.vaults {
@@ -754,7 +757,7 @@ pub fn auto_migrate_legacy_data(app_data_dir: &Path, conn: &Connection, default_
             .unwrap_or(0);
         if count == 0 {
             let path_str = default_notes_dir.display().to_string();
-            let id = vault_id_from_path(default_notes_dir);
+            let id = project_id_from_path(default_notes_dir);
             let name = default_notes_dir
                 .file_name()
                 .map(|n| n.to_string_lossy().to_string())
@@ -779,8 +782,45 @@ pub fn auto_migrate_legacy_data(app_data_dir: &Path, conn: &Connection, default_
     }
 }
 
-/// 读取当前在数据库中处于活跃状态的项目工作空间（供构建 ActiveVault）
-pub fn get_active_workspace_entry(conn: &Connection) -> Option<VaultEntry> {
+/// 项目引用（取代旧 VaultEntry）：项目 id、标题与工作区路径。
+///
+/// vault 概念已移除：项目是唯一的工作区实体，项目路径即其路径空间。
+#[derive(Debug, Clone)]
+pub struct ProjectRef {
+    pub id: String,
+    pub name: String,
+    pub path: PathBuf,
+}
+
+/// 由工作区路径生成稳定项目 ID。
+///
+/// 哈希算法与历史 vault id 保持一致：既有项目的 id 不能漂移。
+pub fn project_id_from_path(path: &Path) -> String {
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash, Hasher};
+    let mut h = DefaultHasher::new();
+    path.hash(&mut h);
+    format!("{:x}", h.finish())
+}
+
+/// 旧 vaults.json 的兼容结构：仅用于冷启动数据迁移，运行时不再读写该概念。
+#[derive(Debug, Clone, Deserialize, Default)]
+struct LegacyVaultsConfig {
+    #[serde(default)]
+    vaults: Vec<LegacyVaultEntry>,
+    #[serde(default)]
+    active_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct LegacyVaultEntry {
+    id: String,
+    name: String,
+    path: PathBuf,
+}
+
+/// 读取当前在数据库中处于活跃状态的项目工作空间（供构建默认工作区）
+pub fn get_active_workspace_entry(conn: &Connection) -> Option<ProjectRef> {
     let row: Option<(String, String, String)> = conn
         .query_row(
             "SELECT id, title, path FROM projects WHERE is_active=1 AND status != 'deleted' LIMIT 1",
@@ -802,7 +842,7 @@ pub fn get_active_workspace_entry(conn: &Connection) -> Option<VaultEntry> {
             .unwrap_or(None)?,
     };
 
-    Some(VaultEntry {
+    Some(ProjectRef {
         id: row.0,
         name: row.1,
         path: PathBuf::from(row.2),
@@ -2423,7 +2463,7 @@ pub fn create_project(
 
     let kind = normalize_kind(&input.kind);
     let seed = template_seed(&kind, &input.locale);
-    let id = vault_id_from_path(&target_path);
+    let id = project_id_from_path(&target_path);
     let now = now_iso();
     let stage = if input.stage.trim().is_empty() {
         seed.stage.to_string()
@@ -2494,6 +2534,86 @@ pub fn create_project(
     crate::data_dir::sync_project_trusted_roots(&state.app_data_dir);
 
     load_detail(&conn, &id)
+}
+
+/// 按 id 读取项目引用（含工作区路径），不存在或已删除返回错误。
+pub fn get_project_ref(conn: &Connection, project_id: &str) -> Result<ProjectRef, String> {
+    let row: Option<(String, String, String)> = conn
+        .query_row(
+            "SELECT id, title, path FROM projects WHERE id=?1 AND status != 'deleted' LIMIT 1",
+            params![project_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?;
+    row.map(|(id, name, path)| ProjectRef {
+        id,
+        name,
+        path: PathBuf::from(path),
+    })
+    .ok_or_else(|| format!("项目不存在: {project_id}"))
+}
+
+/// 设为默认项目（原「切换活跃 vault」）。
+///
+/// vault 概念已移除：这里切换的是**默认项目**——新对话未绑定项目时的回落，以及未显式
+/// 指定 project_id 的旧调用点；数据访问的权威始终是调用方传入的 project_id（对话绑定
+/// 项目），见 docs/design/remove-vault-concept.md。
+#[tauri::command]
+pub async fn set_active_project(
+    project_id: String,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let conn = open_projects_db(&state)?;
+    let entry = get_project_ref(&conn, &project_id)?;
+    let workspace = build_active_vault(&entry)?;
+    let language = state
+        .config
+        .read()
+        .map_err(|e| e.to_string())?
+        .language
+        .clone();
+    let project_data =
+        crate::data_dir::migrate_vault_inknote(&entry.path, &state.app_data_dir, &project_id)?;
+    crate::onboarding::ensure_getting_started_guide(
+        &workspace.root,
+        &workspace.git,
+        &state.resource_dir,
+        &language,
+        &project_data.join("onboarding-guide-initialized"),
+    )?;
+
+    // 原子更新默认项目标记
+    conn.execute_batch(&format!(
+        "UPDATE projects SET is_active=0 WHERE status != 'deleted';
+         UPDATE projects SET is_active=1 WHERE id='{project_id}';"
+    ))
+    .map_err(|e| e.to_string())?;
+
+    *state.vault.lock().unwrap() = workspace;
+    let _ = app
+        .asset_protocol_scope()
+        .allow_directory(project_data.join("assets"), true);
+    let _ = app
+        .asset_protocol_scope()
+        .allow_directory(project_data.join("scratch"), true);
+
+    if let Ok(index_dir) = crate::data_dir::ensure_project_dir(&state.app_data_dir, &project_id) {
+        let search_dir = index_dir.join("retrieval").join("lexical-v1");
+        if let Ok(search) = trilobite_capability::SearchIndex::open_or_create(&search_dir) {
+            *state.search.lock().unwrap() = search;
+        }
+    }
+
+    crate::commands::sidecar::notify_sidecar_workspace(
+        &state,
+        &entry.path.display().to_string(),
+        &project_id,
+    )
+    .await;
+
+    Ok(())
 }
 
 #[tauri::command]
@@ -3486,13 +3606,21 @@ pub fn delete_material(
         params![material_id, project_id],
     )
     .map_err(|e| e.to_string())?;
-    // 仅删除外部导入文件，不删 vault 笔记
+    // 仅删除外部导入文件，不删除笔记。
+    // vault 概念已移除：必须按**材料所属项目**的路径空间解析，绝不能用「当前活跃工作区根」，
+    // 否则会删到另一个项目下的同名文件（见 docs/design/remove-vault-concept.md）。
     if item.source_type != "note" {
         if let Some(ref_path) = item.ref_path {
             if ref_path.starts_with(".inknote/materials/") {
-                let vault = state.vault.lock().unwrap();
-                let full = vault.root.join(&ref_path);
-                let _ = fs::remove_file(full);
+                if let Ok(entry) = get_project_ref(&conn, &project_id) {
+                    let root = entry.path.canonicalize().unwrap_or(entry.path);
+                    let target = root.join(&ref_path);
+                    if let Ok(canon) = target.canonicalize() {
+                        if canon.starts_with(&root) {
+                            let _ = fs::remove_file(canon);
+                        }
+                    }
+                }
             }
         }
     }

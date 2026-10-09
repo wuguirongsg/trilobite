@@ -2,7 +2,7 @@ import { Bot, Clock, GitBranch, LayoutGrid, PenLine, Rows3 } from "lucide-react"
 import { useT, type I18nKey } from "../../i18n";
 import { useUiStore, type AppView } from "../../stores/uiStore";
 import { NAV_RAIL_WIDTH } from "./sidebarLayout";
-import { VaultSwitcher } from "./VaultSwitcher";
+import { ProjectSwitcher } from "./ProjectSwitcher";
 
 /**
  * 常驻图标栏（REQ-72，Codex 式布局）。
@@ -77,7 +77,7 @@ export function NavRail({ pendingCount }: { pendingCount: number }) {
         >
           <GitBranch size={18} />
         </button>
-        <VaultSwitcher placement="up" compact />
+        <ProjectSwitcher placement="up" compact />
       </div>
     </div>
   );

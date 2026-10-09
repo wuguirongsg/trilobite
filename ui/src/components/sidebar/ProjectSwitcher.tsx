@@ -5,7 +5,7 @@ import { api } from "../../lib/tauri";
 import { ensureProjectBoundConversation } from "../../lib/projectConversation";
 import { useWorkspaceProjectId } from "../../lib/workspaceProject";
 import { useT } from "../../i18n";
-import type { VaultInfo } from "../../types";
+import type { ProjectSummary } from "../../types";
 
 /**
  * 项目切换器（REQ-63）。
@@ -14,7 +14,7 @@ import type { VaultInfo } from "../../types";
  * 就地绑定，其他项目则复用/新建该项目最近对话。不再调用 switch_vault，也不再重置
  * Files 面板（面板根由选中对话决定）。
  */
-export function VaultSwitcher({
+export function ProjectSwitcher({
   placement = "down",
   compact = false,
 }: {
@@ -23,7 +23,7 @@ export function VaultSwitcher({
   compact?: boolean;
 }) {
   const t = useT();
-  const [vaults, setVaults] = useState<VaultInfo[]>([]);
+  const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [addMode, setAddMode] = useState(false);
@@ -34,7 +34,7 @@ export function VaultSwitcher({
 
   useEffect(() => {
     const refresh = () => {
-      api.listVaults().then(setVaults).catch(() => {});
+      api.listProjects().then(setProjects).catch(() => {});
     };
     refresh();
     window.addEventListener("tlb:conv-index-changed", refresh);
@@ -42,20 +42,20 @@ export function VaultSwitcher({
   }, []);
 
   const activeName =
-    vaults.find((v) => v.id === activeProjectId)?.name ?? t("sidebar.loading_vault");
+    projects.find((p) => p.id === activeProjectId)?.title ?? t("sidebar.loading_vault");
 
-  const handleSwitch = async (vault: VaultInfo) => {
-    if (busy || vault.id === activeProjectId) {
+  const handleSwitch = async (project: ProjectSummary) => {
+    if (busy || project.id === activeProjectId) {
       setOpen(false);
       return;
     }
     setBusy(true);
     setAddError("");
     try {
-      const detail = await api.getProject(vault.id).catch(() => null);
+      const detail = await api.getProject(project.id).catch(() => null);
       await ensureProjectBoundConversation({
-        projectId: vault.id,
-        projectTitle: detail?.project.title ?? vault.name,
+        projectId: project.id,
+        projectTitle: detail?.project.title ?? project.title,
         workspacePath: detail?.project.path ?? detail?.workspaceProfile?.rootPath,
         workspaceType: detail?.workspaceProfile?.workspaceType,
         preferCurrentIfCompatible: true,
@@ -78,8 +78,12 @@ export function VaultSwitcher({
     }
     const name = addName.trim() || addPath.trim().split("/").pop() || "New Vault";
     try {
-      const info = await api.addVault(name, addPath.trim());
-      setVaults((vs) => [...vs.filter((v) => v.id !== info.id), info]);
+      const detail = await api.createProject({
+        title: name,
+        kind: "blank",
+        workspacePath: addPath.trim(),
+      });
+      setProjects((ps) => [...ps.filter((p) => p.id !== detail.project.id), detail.project]);
       setAddMode(false);
       setAddPath("");
       setAddName("");
@@ -137,21 +141,21 @@ export function VaultSwitcher({
           onPointerDown={(e) => e.stopPropagation()}
         >
           {/* 项目列表（切换的是当前对话的绑定项目） */}
-          {!addMode && vaults.map((v) => (
+          {!addMode && projects.map((p) => (
             <button
-              key={v.id}
+              key={p.id}
               disabled={busy}
-              onClick={() => void handleSwitch(v)}
+              onClick={() => void handleSwitch(p)}
               className={`flex items-center gap-2 w-full px-3 py-2 text-left text-sm hover:bg-surface-container transition-colors disabled:opacity-50 ${
-                v.id === activeProjectId ? "text-primary font-medium" : "text-on-surface"
+                p.id === activeProjectId ? "text-primary font-medium" : "text-on-surface"
               }`}
             >
-              <Folder size={13} className={v.id === activeProjectId ? "text-primary" : "text-on-surface-variant/50"} />
+              <Folder size={13} className={p.id === activeProjectId ? "text-primary" : "text-on-surface-variant/50"} />
               <div className="flex-1 min-w-0">
-                <div className="truncate">{v.name}</div>
-                <div className="text-2xs text-on-surface-variant/50 truncate">{v.path}</div>
+                <div className="truncate">{p.title}</div>
+                <div className="text-2xs text-on-surface-variant/50 truncate">{p.path ?? ""}</div>
               </div>
-              {v.id === activeProjectId && <span className="text-2xs text-primary">✓</span>}
+              {p.id === activeProjectId && <span className="text-2xs text-primary">✓</span>}
             </button>
           ))}
 

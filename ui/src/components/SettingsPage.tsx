@@ -5,7 +5,6 @@ import {
   BookOpen,
   Brain,
   BrainCircuit,
-  Database,
   GitBranch,
   Info,
   Palette,
@@ -19,7 +18,6 @@ import {
 import { useUiStore } from "../stores/uiStore";
 import { useT, type I18nKey } from "../i18n";
 import { SettingsLlmTab } from "./settings/SettingsLlmTab";
-import { SettingsVaultTab } from "./settings/SettingsVaultTab";
 import { SettingsGitTab } from "./settings/SettingsGitTab";
 import { SettingsAppearanceTab } from "./settings/SettingsAppearanceTab";
 import { SettingsAboutTab } from "./settings/SettingsAboutTab";
@@ -35,13 +33,12 @@ import { SettingsArchivedTab } from "./settings/SettingsArchivedTab";
 
 import { SettingsVoiceTab } from "./settings/SettingsVoiceTab";
 
-type TabId = "voice" | "llm" | "runtime" | "vault" | "git" | "search" | "knowledge" | "science" | "solvers" | "skills" | "memory" | "archived" | "tools" | "appearance" | "about";
+type TabId = "voice" | "llm" | "runtime" | "git" | "search" | "knowledge" | "science" | "solvers" | "skills" | "memory" | "archived" | "tools" | "appearance" | "about";
 
 const TABS: { id: TabId; i18nKey: I18nKey; icon: React.ReactNode }[] = [
   { id: "llm", i18nKey: "settings.tabs.llm", icon: <Zap size={14} /> },
   { id: "voice", i18nKey: "settings.tabs.voice", icon: <Mic size={14} /> },
   { id: "runtime", i18nKey: "settings.tabs.runtime", icon: <Download size={14} /> },
-  { id: "vault", i18nKey: "settings.tabs.vault", icon: <Database size={14} /> },
   { id: "git", i18nKey: "settings.tabs.git", icon: <GitBranch size={14} /> },
   { id: "search", i18nKey: "settings.tabs.search", icon: <Search size={14} /> },
   { id: "knowledge", i18nKey: "settings.tabs.knowledge", icon: <BookOpen size={14} /> },
@@ -124,7 +121,6 @@ export default function SettingsPage() {
             {active === "llm" && <SettingsLlmTab />}
             {active === "voice" && <SettingsVoiceTab />}
             {active === "runtime" && <SettingsRuntimeTab />}
-            {active === "vault" && <SettingsVaultTab />}
             {active === "git" && <SettingsGitTab />}
             {active === "search" && <SettingsSearchTab />}
             {active === "knowledge" && <SettingsKnowledgeTab />}

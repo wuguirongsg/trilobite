@@ -14,7 +14,6 @@ import type {
   SearchHit,
   SyncResult,
   TableMeta,
-  VaultInfo,
   VaultResource,
   WorkspaceEntry,
   ModifyColumnDef,
@@ -370,12 +369,7 @@ export const api = {
       baseUrl,
     }),
 
-  listVaults: () => invoke<VaultInfo[]>("list_vaults"),
-  addVault: (name: string, path: string) =>
-    invoke<VaultInfo>("add_vault", { name, path }),
-  switchVault: (id: string) => invoke<VaultInfo>("switch_vault", { id }),
-  removeVault: (id: string) => invoke<void>("remove_vault", { id }),
-  getActiveVault: () => invoke<VaultInfo>("get_active_vault"),
+  setActiveProject: (projectId: string) => invoke<void>("set_active_project", { projectId }),
 
   getSidecarPort: () => invoke<number | null>("get_sidecar_port"),
   pingSidecar: () => invoke<boolean>("ping_sidecar"),
