@@ -1,4 +1,4 @@
-import { Archive, FolderKanban, MessageCircle, Pencil, Square, Trash2 } from "lucide-react";
+import { Archive, ChevronDown, ChevronRight, FolderKanban, MessageCircle, Pencil, Square, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useT } from "../../i18n";
@@ -9,6 +9,35 @@ import { afterDeleteConversation, openConversation } from "./conversationActions
 import { stopConversationRun } from "./chatRunClient";
 import { activeConvs, archiveConv, deleteConv, fmtTooltipTime, getConvIndexSync, loadConvMessages, makeWelcomeMsg, refreshConvIndex, updateConvTitle } from "./convStorage";
 import type { ConvMeta } from "./types";
+
+/** 已折叠的项目分组记忆键（REQ-82）：只存 id，重开面板仍保持折叠。 */
+const COLLAPSED_GROUPS_KEY = "tlb:agent:history:collapsed-projects";
+
+/** 读取已折叠的项目分组 id；localStorage 不可用或数据损坏时按全部展开处理。 */
+export function readCollapsedGroups(): Set<string> {
+  try {
+    const raw = localStorage.getItem(COLLAPSED_GROUPS_KEY);
+    if (!raw) return new Set();
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return new Set();
+    return new Set(parsed.filter((v): v is string => typeof v === "string"));
+  } catch {
+    return new Set();
+  }
+}
+
+/** 切换单个项目分组的折叠状态并落盘，返回新集合（落盘失败只影响记忆，不影响本次折叠）。 */
+export function toggleCollapsedGroup(prev: Set<string>, projectId: string): Set<string> {
+  const next = new Set(prev);
+  if (next.has(projectId)) next.delete(projectId);
+  else next.add(projectId);
+  try {
+    localStorage.setItem(COLLAPSED_GROUPS_KEY, JSON.stringify([...next]));
+  } catch {
+    // 隐私模式 / 配额不足：忽略
+  }
+  return next;
+}
 
 /**
  * 对话标题（REQ-81）：默认单行省略号；标题被裁掉时，鼠标划过向左滚动一次。
@@ -44,15 +73,48 @@ function MarqueeTitle({ text }: { text: string }) {
 }
 
 /**
- * 分组标题（REQ-82）：对话列表分「未绑定项目」与各「项目」两段，
- * 每段用一条弱化的分节标题分隔，代替原先每个行尾的项目徽标语义。
+ * 分组标题（REQ-82）：对话列表分「未绑定项目」与各「项目」两段。
+ * 标题字号与图标比行内文字放大一号、并用主题色标注，让分组层次一眼可辨；
+ * 传了 onToggle 的项目分组可点击折叠（未绑定段固定展开）。
  */
-function GroupHeader({ label, icon }: { label: string; icon?: ReactNode }) {
-  return (
-    <div className="flex items-center gap-1.5 px-2.5 pt-3 pb-1 text-[10px] font-semibold tracking-wider text-on-surface-variant/55">
+function GroupHeader({
+  label,
+  icon,
+  collapsed,
+  onToggle,
+}: {
+  label: string;
+  icon?: ReactNode;
+  collapsed?: boolean;
+  onToggle?: () => void;
+}) {
+  const content = (
+    <>
+      {onToggle &&
+        (collapsed ? (
+          <ChevronRight size={14} className="flex-shrink-0" />
+        ) : (
+          <ChevronDown size={14} className="flex-shrink-0" />
+        ))}
       {icon}
       <span className="truncate">{label}</span>
-    </div>
+    </>
+  );
+
+  const className =
+    "flex w-full items-center gap-1.5 rounded-md px-2.5 pb-1 pt-3 text-xs font-semibold tracking-wide text-primary";
+
+  if (!onToggle) return <div className={className}>{content}</div>;
+
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-expanded={!collapsed}
+      className={`${className} transition-colors hover:bg-primary/5`}
+    >
+      {content}
+    </button>
   );
 }
 
@@ -65,6 +127,7 @@ export function HistoryPanel() {
   const preferProjectId = navigationProjectId;
   const [index, setIndex] = useState<ConvMeta[]>(() => getConvIndexSync());
   const [projectTitles, setProjectTitles] = useState<Record<string, string>>({});
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => readCollapsedGroups());
 
   useEffect(() => {
     let alive = true;
@@ -137,6 +200,10 @@ export function HistoryPanel() {
     return { unbound: unboundConvs, projectGroups: groups, activeTotal: sorted.length };
   }, [index, preferProjectId]);
 
+  function handleToggleGroup(projectId: string) {
+    setCollapsedGroups((prev) => toggleCollapsedGroup(prev, projectId));
+  }
+
   function handleDelete(e: React.MouseEvent, id: string) {
     e.stopPropagation();
     void deleteConv(id);
@@ -162,13 +229,8 @@ export function HistoryPanel() {
 
   function renderRow(conv: ConvMeta) {
     const isCurrent = conv.id === currentId;
-    const projectId = conv.projectBinding?.projectId;
-    const bound = Boolean(projectId);
     const runId = activeRunByConversation[conv.id];
     const runStatus = runId ? runsById[runId]?.status : undefined;
-    const badge =
-      (projectId && projectTitles[projectId]) ||
-      (bound ? t("agent.project_scope") : null);
     return (
       <div
         key={conv.id}
@@ -184,17 +246,7 @@ export function HistoryPanel() {
           title={fmtTooltipTime(conv.updatedAt)}
           onClick={() => { void handleSelect(conv); }}
         >
-          {bound ? (
-            <FolderKanban size={14} className="flex-shrink-0 opacity-70" />
-          ) : (
-            <MessageCircle size={14} className="flex-shrink-0 opacity-70" />
-          )}
           <MarqueeTitle text={conv.title} />
-          {badge && (
-            <span className="max-w-[4.5rem] truncate text-[10px] text-primary font-medium leading-tight shrink-0">
-              {badge}
-            </span>
-          )}
           {conv.compressed && (
             <span className="text-[10px] text-tertiary font-medium leading-tight shrink-0">
               {t("agent.history_compressed")}
@@ -272,20 +324,28 @@ export function HistoryPanel() {
 
       {unbound.length > 0 && (
         <section>
-          <GroupHeader label={t("agent.history_unbound")} icon={<MessageCircle size={11} />} />
+          <GroupHeader
+            label={t("agent.history_unbound")}
+            icon={<MessageCircle size={14} className="flex-shrink-0" />}
+          />
           {unbound.map(renderRow)}
         </section>
       )}
 
-      {projectGroups.map((group) => (
-        <section key={group.projectId}>
-          <GroupHeader
-            label={projectTitles[group.projectId] ?? t("agent.project_scope")}
-            icon={<FolderKanban size={11} />}
-          />
-          {group.convs.map(renderRow)}
-        </section>
-      ))}
+      {projectGroups.map((group) => {
+        const collapsed = collapsedGroups.has(group.projectId);
+        return (
+          <section key={group.projectId}>
+            <GroupHeader
+              label={projectTitles[group.projectId] ?? t("agent.project_scope")}
+              icon={<FolderKanban size={14} className="flex-shrink-0" />}
+              collapsed={collapsed}
+              onToggle={() => handleToggleGroup(group.projectId)}
+            />
+            {!collapsed && group.convs.map(renderRow)}
+          </section>
+        );
+      })}
     </div>
   );
 }

@@ -3,12 +3,20 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { useAgentStore } from "../../stores/agentStore";
 import type { ConvMeta } from "./types";
 
-const { convs, mockProjectState } = vi.hoisted(() => {
-  (globalThis as { localStorage?: Storage }).localStorage ??= {
-    getItem: () => null,
-    setItem: () => {},
-    removeItem: () => {},
-    clear: () => {},
+const { convs, mockProjectState, mockStorage } = vi.hoisted(() => {
+  const mockStorage: { value: string | null } = { value: null };
+
+  (globalThis as { localStorage?: Storage }).localStorage = {
+    getItem: () => mockStorage.value,
+    setItem: (_key: string, value: string) => {
+      mockStorage.value = value;
+    },
+    removeItem: () => {
+      mockStorage.value = null;
+    },
+    clear: () => {
+      mockStorage.value = null;
+    },
     key: () => null,
     length: 0,
   } as Storage;
@@ -59,7 +67,7 @@ const { convs, mockProjectState } = vi.hoisted(() => {
       projectBinding: binding("proj-b"),
     },
   ];
-  return { convs, mockProjectState };
+  return { convs, mockProjectState, mockStorage };
 });
 
 // 让 t(key) 直接返回 key，断言与界面语言无关。
@@ -97,7 +105,7 @@ vi.mock("../../lib/tauri", () => ({
   },
 }));
 
-import { HistoryPanel } from "./HistoryPanel";
+import { HistoryPanel, readCollapsedGroups, toggleCollapsedGroup } from "./HistoryPanel";
 
 describe("HistoryPanel grouping (REQ-82)", () => {
   beforeEach(() => {
@@ -108,6 +116,7 @@ describe("HistoryPanel grouping (REQ-82)", () => {
     });
     mockProjectState.navigation = null;
     mockProjectState.scope = null;
+    mockStorage.value = null;
   });
 
   it("lists unbound conversations first and project conversations under their project", () => {
@@ -174,5 +183,70 @@ describe("HistoryPanel grouping (REQ-82)", () => {
     // 行内不再渲染时间文本，时间改由悬停提示承载
     expect(html).toContain('title="T3000"');
     expect(html).not.toContain("昨天");
+  });
+
+  it("drops the per-row category icon and the trailing project badge", () => {
+    const html = renderToStaticMarkup(<HistoryPanel />);
+
+    // 分类图标只剩分组标题各一个，行内不再各带一个
+    expect(html.match(/lucide-message-circle/g) ?? []).toHaveLength(1);
+    expect(html.match(/lucide-folder-kanban/g) ?? []).toHaveLength(2);
+    // 项目归属文案只在两处分组标题出现：行尾徽标已移除，不再逐行重复
+    expect(html.match(/agent\.project_scope/g) ?? []).toHaveLength(2);
+  });
+});
+
+describe("collapsible project groups (REQ-82)", () => {
+  beforeEach(() => {
+    useAgentStore.setState({
+      selectedConversationId: "conv-1",
+      runsById: {},
+      activeRunByConversation: {},
+    });
+    mockProjectState.navigation = null;
+    mockProjectState.scope = null;
+    mockStorage.value = null;
+  });
+
+  it("renders project groups as collapsible controls that start expanded", () => {
+    const html = renderToStaticMarkup(<HistoryPanel />);
+
+    expect(html).toContain('aria-expanded="true"');
+    expect(html).toContain("lucide-chevron-down");
+    expect(html).not.toContain("lucide-chevron-right");
+  });
+
+  it("keeps the header but hides the rows of a project collapsed in storage", () => {
+    mockStorage.value = JSON.stringify(["proj-a"]);
+
+    const html = renderToStaticMarkup(<HistoryPanel />);
+
+    // 项目名异步加载，静态渲染时两个分组标题都回落到中性文案；标题都还在
+    expect(html.match(/agent\.project_scope/g) ?? []).toHaveLength(2);
+    expect(html).not.toContain("项目 A 对话");
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain("lucide-chevron-right");
+    // 其它分组不受影响
+    expect(html).toContain("项目 B 对话");
+  });
+
+  it("reads an empty set when nothing or unusable data is stored", () => {
+    expect([...readCollapsedGroups()]).toEqual([]);
+
+    mockStorage.value = "{ not json";
+    expect([...readCollapsedGroups()]).toEqual([]);
+
+    mockStorage.value = JSON.stringify("proj-a");
+    expect([...readCollapsedGroups()]).toEqual([]);
+  });
+
+  it("toggles a project id and persists the result", () => {
+    const collapsed = toggleCollapsedGroup(new Set(), "proj-a");
+    expect([...collapsed]).toEqual(["proj-a"]);
+    expect(JSON.parse(mockStorage.value ?? "[]")).toEqual(["proj-a"]);
+
+    const expanded = toggleCollapsedGroup(collapsed, "proj-a");
+    expect([...expanded]).toEqual([]);
+    expect(JSON.parse(mockStorage.value ?? "[]")).toEqual([]);
   });
 });
