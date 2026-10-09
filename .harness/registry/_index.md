@@ -14,6 +14,7 @@
 ---
 
 <!-- 新条目追加到这里（上方） -->
+[2026-10-09 14:53] FEAT 对话行精简 + 项目分组折叠（REQ-82）：去掉行内分类图标与行尾项目徽标（归属改由分组标题承载）、分组标题放大一号改主题色、项目分组标题可点击折叠并本地记忆（localStorage：tlb:agent:history:collapsed-projects）；vitest 47 文件 375 项、tsc 0 错误、vite build 通过（输出 /tmp，未覆盖 ui/dist），点击折叠与真机观感待用户确认 → sessions/2026-10-09-1453.md
 [2026-10-09 14:27] FEAT 左侧对话列表改两段式（未绑定 / 按项目分组，REQ-82）：行内时间移入悬停提示（title，日期+时刻），未绑定段与项目分组段各自按 updatedAt 倒序、导航中的项目分组置顶，全归档时空态仍可见；vitest 47 文件 370 项、tsc 0 错误、vite build 通过（输出 /tmp，未覆盖 ui/dist），真机观感待用户确认 → sessions/2026-10-09-1427.md
 [2026-10-09 13:53] FEAT Gallery 跨项目资源视图（REQ-73 / feat-gallery-all-projects）：后端 list_vault_resources 支持 scope=all 并标注归属项目、解析/打开/删除按归属项目，前端项目筛选与 key 唯一化；cargo test 115 passed、tsc 0、ui build 成功；端到端待重建宿主确认 → sessions/2026-10-09-1353.md
 
