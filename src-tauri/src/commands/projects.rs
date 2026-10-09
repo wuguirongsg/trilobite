@@ -809,6 +809,20 @@ pub fn get_active_workspace_entry(conn: &Connection) -> Option<VaultEntry> {
     })
 }
 
+/// 按 project_id 解析项目的工作区路径（项目路径空间）。
+///
+/// vault 概念移除后，「项目路径」即工作区权威：绑定校验与相对路径解析都以它为准。
+pub fn project_workspace_path(conn: &Connection, project_id: &str) -> Option<PathBuf> {
+    conn.query_row(
+        "SELECT path FROM projects WHERE id=?1 AND status != 'deleted' LIMIT 1",
+        params![project_id],
+        |r| r.get::<_, String>(0),
+    )
+    .optional()
+    .unwrap_or(None)
+    .map(PathBuf::from)
+}
+
 fn migrate(conn: &Connection) -> Result<(), String> {
     conn.execute_batch(
         r#"
@@ -2475,6 +2489,9 @@ pub fn create_project(
     .map_err(|e| e.to_string())?;
 
     tx.commit().map_err(|e| e.to_string())?;
+
+    // vault 概念移除：新项目路径立即并入受信根，智能体无需重启即可访问该项目路径空间。
+    crate::data_dir::sync_project_trusted_roots(&state.app_data_dir);
 
     load_detail(&conn, &id)
 }

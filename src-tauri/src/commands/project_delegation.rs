@@ -73,6 +73,8 @@ pub struct UpdateAssignedTaskStatusInput {
     pub evidence: Vec<crate::commands::projects::EvidenceRef>,
 }
 
+/// 兼容保留：vault 概念已移除，不再参与任何判定（仅历史数据读取可能引用）。
+#[allow(dead_code)]
 fn current_vault_id(state: &AppState) -> Result<String, String> {
     let vault = state.vault.lock().map_err(|e| e.to_string())?;
     Ok(vault.id.clone())
@@ -191,7 +193,7 @@ pub(crate) fn assign_task(
     if session_id.is_empty() {
         return Err("session_id required".into());
     }
-    let vault_id = current_vault_id(state)?;
+    let vault_id = project_id.to_string();
     let conn = open_projects_db(state)?;
     ensure_writable(&conn, project_id)?;
 
@@ -287,15 +289,13 @@ pub(crate) fn update_assigned_task_status(
     // 「执行者不得自评完成」约束）。授权模型本身不削弱——下方仍要求
     // 存在 active DelegationGrant，无 grant 依旧 delegation_required。
 
-    let vault_id = current_vault_id(state)?;
     let conn = open_projects_db(state)?;
     ensure_writable(&conn, project_id)?;
 
+    // vault 概念已移除：授权作用域由 (project_id, task_id, session_id) 决定；
+    // 不再比较「当前活跃工作区」，否则切换活跃项目会让其他项目的授权判定失败。
     let grant = load_active_grant(&conn, project_id, task_id, session_id)?
         .ok_or_else(|| "delegation_required".to_string())?;
-    if grant.vault_id != vault_id {
-        return Err("vault_mismatch".into());
-    }
     if let Some(ref expected) = grant.plan_run_id {
         if let Some(ref got) = input.plan_run_id {
             if got != expected {

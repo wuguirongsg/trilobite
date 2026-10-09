@@ -368,3 +368,66 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 }
+
+/// 把「已添加项目」的路径并入受信根（trusted-roots.json），使智能体可访问项目路径空间。
+///
+/// vault 概念移除后，权限根 = 已添加项目路径集合 + 数据根；这里只做增量补齐，
+/// 不删除用户自己添加的根（source=user 的条目原样保留）。
+pub fn sync_project_trusted_roots(app_data_dir: &Path) {
+    use std::collections::HashSet;
+
+    let conn = match crate::commands::projects::open_trilobite_db(app_data_dir) {
+        Ok(conn) => conn,
+        Err(error) => {
+            tracing::warn!("trusted roots sync skipped: {error}");
+            return;
+        }
+    };
+    let mut paths: Vec<String> = Vec::new();
+    if let Ok(mut stmt) = conn.prepare("SELECT path FROM projects WHERE status != 'deleted'") {
+        if let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(0)) {
+            for row in rows.flatten() {
+                paths.push(row);
+            }
+        }
+    }
+    if paths.is_empty() {
+        return;
+    }
+
+    let cfg_path = app_data_dir.join("trusted-roots.json");
+    let mut root: serde_json::Value = std::fs::read_to_string(&cfg_path)
+        .ok()
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_else(|| serde_json::json!({ "version": 1, "roots": [] }));
+
+    let Some(roots) = root.get_mut("roots").and_then(|v| v.as_array_mut()) else {
+        tracing::warn!("trusted roots sync skipped: unexpected config shape");
+        return;
+    };
+    let existing: HashSet<String> = roots
+        .iter()
+        .filter_map(|entry| entry.get("path").and_then(|v| v.as_str()))
+        .map(|p| p.trim_end_matches('/').to_string())
+        .collect();
+
+    let mut added = 0usize;
+    for path in paths {
+        let key = path.trim_end_matches('/').to_string();
+        if key.is_empty() || existing.contains(&key) {
+            continue;
+        }
+        roots.push(serde_json::json!({ "path": key, "scope": "rw", "source": "project" }));
+        added += 1;
+    }
+    if added == 0 {
+        return;
+    }
+    match serde_json::to_string_pretty(&root) {
+        Ok(json) => match std::fs::write(&cfg_path, json) {
+            Ok(()) => tracing::info!("trusted roots: added {added} project path(s)"),
+            Err(error) => tracing::warn!("trusted roots write failed: {error}"),
+        },
+        Err(error) => tracing::warn!("trusted roots serialize failed: {error}"),
+    }
+}

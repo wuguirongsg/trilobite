@@ -113,6 +113,9 @@ impl AppState {
             }
         }
 
+        // vault 概念移除：权限根 = 已添加项目路径集合 + 数据根（docs/design/remove-vault-concept.md）
+        crate::data_dir::sync_project_trusted_roots(&app_data_dir);
+
         // 获取当前在数据库中处于活跃状态的项目工作空间
         let active = crate::commands::projects::get_active_workspace_entry(&db_conn)
             .ok_or("no workspace configured in trilobite.db")?;

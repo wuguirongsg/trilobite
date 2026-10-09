@@ -247,21 +247,16 @@ fn require_bound_project(
             "conversation has no project binding",
         )
     })?;
-    let vault_id = {
-        let vault = state.vault.lock().map_err(|e| {
-            err(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "vault_lock",
-                &e.to_string(),
-            )
-        })?;
-        vault.id.clone()
-    };
-    if binding.vault_id != vault_id {
+    // 项目路径空间是唯一权威（vault 概念已移除）：只校验「绑定项目仍然存在」。
+    // 历史上这里比较 binding.vault_id 与当前活跃工作区 id，导致活跃项目被切换后，
+    // 其他项目对话的全部项目作用域写入都 403 vault_mismatch。
+    let conn = crate::commands::projects::open_trilobite_db(&state.app_data_dir)
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, "projects_db", &e))?;
+    if crate::commands::projects::project_workspace_path(&conn, &binding.project_id).is_none() {
         return Err(err(
             StatusCode::FORBIDDEN,
-            "vault_mismatch",
-            "project binding belongs to another vault",
+            "project_not_found",
+            "bound project no longer exists",
         ));
     }
     if binding.project_id != project_id {
@@ -272,6 +267,22 @@ fn require_bound_project(
         ));
     }
     Ok((binding, scope.focus))
+}
+
+/// 解析绑定项目的工作区根（项目路径空间）。vault 概念移除后，项目路径即工作区权威。
+fn bound_project_root(
+    state: &AppState,
+    binding: &crate::commands::conv_history::ConversationProjectBinding,
+) -> Result<PathBuf, (StatusCode, Json<HostErrorBody>)> {
+    let conn = crate::commands::projects::open_trilobite_db(&state.app_data_dir)
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, "projects_db", &e))?;
+    crate::commands::projects::project_workspace_path(&conn, &binding.project_id).ok_or_else(|| {
+        err(
+            StatusCode::FORBIDDEN,
+            "project_not_found",
+            "bound project no longer exists",
+        )
+    })
 }
 
 pub async fn conversation_project_scope(
@@ -462,7 +473,9 @@ pub async fn material_content(
 ) -> Result<Json<MaterialContentResponse>, (StatusCode, Json<HostErrorBody>)> {
     let state = host.app.state::<AppState>();
     // Focus 仅表示关注点；正文可读边界是项目绑定（见 ADR 2026-08-03）。
-    let (_binding, _focus) = require_bound_project(&state, &query.session_id, &project_id)?;
+    let (binding, _focus) = require_bound_project(&state, &query.session_id, &project_id)?;
+    // vault 概念已移除：材料相对路径在**绑定项目**的路径空间内解析。
+    let project_root = bound_project_root(&state, &binding)?;
 
     let material = get_material(&state, &project_id, &material_id).map_err(|e| {
         err(StatusCode::NOT_FOUND, "item_not_found", &e)
@@ -470,7 +483,7 @@ pub async fn material_content(
 
     let max_chars = query.max_chars.unwrap_or(12_000).clamp(500, 40_000);
     let (content, truncated, page) =
-        read_material_text(&state, &material, query.page, max_chars).map_err(|(code, msg)| {
+        read_material_text(&project_root, &material, query.page, max_chars).map_err(|(code, msg)| {
             err(
                 if code == "item_locked" {
                     StatusCode::FORBIDDEN
@@ -680,7 +693,7 @@ pub async fn whiteboard_flow(
 }
 
 fn read_material_text(
-    state: &AppState,
+    root: &FsPath,
     material: &MaterialItem,
     page: Option<u32>,
     max_chars: usize,
@@ -693,7 +706,7 @@ fn read_material_text(
         return Err(("item_not_found", "material has no ref_path".into()));
     };
 
-    let abs = resolve_vault_path(state, ref_path)?;
+    let abs = resolve_project_ref_path(root, ref_path)?;
     if !abs.is_file() {
         return Err(("item_not_found", format!("material file missing: {ref_path}")));
     }
@@ -772,24 +785,21 @@ fn truncate(text: String, max_chars: usize) -> (String, bool, Option<u32>) {
     }
 }
 
-fn resolve_vault_path(state: &AppState, ref_path: &str) -> Result<PathBuf, (&'static str, String)> {
-    let vault = state.vault.lock().map_err(|e| ("vault_lock", e.to_string()))?;
+/// 在**绑定项目**的路径空间内解析相对路径（不再使用活跃工作区根）。
+fn resolve_project_ref_path(root: &FsPath, ref_path: &str) -> Result<PathBuf, (&'static str, String)> {
     let p = FsPath::new(ref_path);
     if p.is_absolute() {
-        // 安全：拒绝绝对路径，避免读 vault 外文件
+        // 安全：拒绝绝对路径，避免读项目路径空间之外的文件
         return Err((
             "invalid_path",
             "absolute paths are not allowed".into(),
         ));
     }
-    let abs = vault.root.join(ref_path);
-    let canon_vault = vault
-        .root
-        .canonicalize()
-        .unwrap_or_else(|_| vault.root.clone());
+    let abs = root.join(ref_path);
+    let canon_root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     if let Ok(canon) = abs.canonicalize() {
-        if !canon.starts_with(&canon_vault) {
-            return Err(("invalid_path", "path escapes vault".into()));
+        if !canon.starts_with(&canon_root) {
+            return Err(("invalid_path", "path escapes project space".into()));
         }
         return Ok(canon);
     }

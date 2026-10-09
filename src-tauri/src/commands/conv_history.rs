@@ -422,10 +422,8 @@ pub fn bind_conversation_project(
     if project_id.trim().is_empty() {
         return Err("project_id is required".into());
     }
-    let vault_id = {
-        let vault = state.vault.lock().unwrap();
-        vault.id.clone()
-    };
+    // vault 概念已移除：绑定记录的就是「绑定项目」本身，字段名保留以兼容旧数据读取。
+    let vault_id = project_id.trim().to_string();
     let _guard = history_lock();
     let dir = history_dir(&state);
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
