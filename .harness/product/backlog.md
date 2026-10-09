@@ -242,6 +242,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 已知约束与坑
 
+- [2026-10-09] Gallery 跨项目视图下 `VaultResource.relative_path` 不再唯一（不同项目可有相同的 `.inknote/agent-scratch/...` 逻辑前缀）。任何消费 `list_vault_resources` 的调用点都必须按 `(project_id, relative_path)` 组合处理，否则会出现 React key 冲突、预览串图、误删。— 跨项目资源只提供预览/打开/删除，不提供「复制路径嵌入笔记」；解析与删除按归属项目数据目录，白名单仍严格限制在数据根内。
+
 - [2026-10-05] Radix Themes `styles.css` 含 `:root` 色变量，`<Theme>` 包裹或页面级动态 import 本身都不能证明 CSS 只作用于 A2UI；Tailwind 3 的 reset/导入顺序也可能覆盖按钮外观。— 生产接入前须做 CSS 选择器审查、应用外壳回归和浅暗 Portal 核对；不通过则仅吸收局部形制到自有样式。
 
 - [2026-10-05] 替换前端依赖后，仍在运行的 Vite 进程可能保留旧的依赖预构建缓存，使 A2UI 预览 HMR 失败并显示空白；重新启动 Vite 并强制优化后页面正常。— 验证新依赖时需使用干净开发进程，不能只在旧标签页刷新。

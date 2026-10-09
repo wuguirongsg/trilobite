@@ -5,6 +5,13 @@
   "_updated": "2026-10-07",
   "features": [
     {
+      "id": "feat-gallery-all-projects",
+      "description": "Gallery 资源列表跨项目：list_vault_resources 支持 scope=all，资源标注归属项目，UI 提供项目筛选；跨项目资源只支持预览/打开/删除",
+      "acceptance": "同名资源不串；非活跃项目资源删除仅限其数据目录内；ContextTab 缺省行为不变；typecheck/build 通过",
+      "depends_on": [],
+      "passes": true
+    },
+    {
       "id": "feat-workspace-fs",
       "description": "Rust Vault 范围 list/read/write/resolve：拒绝路径逃逸、大于 2MB 和非 UTF-8；write 不创建新文件",
       "passes": true
