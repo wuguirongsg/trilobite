@@ -14,6 +14,7 @@
 ---
 
 <!-- 新条目追加到这里（上方） -->
+[2026-10-09 15:58] DECISION Rust SNN 调查（Proposed）：优先 oxicuda-snn CPU 原型、irithyll-core 备选；源码发现预测状态/reset/定点限制，833+60 项上游及 2 项独立探针通过；未接产品 → decisions/2026-10-09-rust-snn-components.md
 
 [2026-10-09 15:35] FIX REQ-82 六轮：按用户要求把对话行字号试改为 22px（text-[22px] + leading-[30px]，绝对像素；22px 超过原行高 21px，需同步提行高否则挤压）；vitest 47 文件 377 项、tsc 0 错误、build 通过，产物类检查确认生成；行内 10px 徽标与 12px 分组标题未同步放大，待用户看效果后定
 [2026-10-09 15:33] DECISION SNN 程序性记忆复议（Proposed）：核对旧设计与验收，形成循环 SNN 多步策略、教师学习/经验回放与任务级零 LLM 验证方案；不恢复旧探索、不切 Sprint → decisions/2026-10-09-snn-procedural-memory.md
