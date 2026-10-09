@@ -330,6 +330,8 @@
     "no_history": "暂无历史对话",
     "history_unbound": "未绑定项目",
     "history_compressed": "已压缩",
+    "history_show_more": "更多",
+    "history_show_less": "收起",
     "jump_to_latest": "回到最新消息",
     "note": {
       "chip": "备注",

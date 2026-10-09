@@ -13,6 +13,9 @@ import type { ConvMeta } from "./types";
 /** 已折叠的项目分组记忆键（REQ-82）：只存 id，重开面板仍保持折叠。 */
 const COLLAPSED_GROUPS_KEY = "tlb:agent:history:collapsed-projects";
 
+/** 项目分组默认只铺开近期多少条，其余折在「更多」入口后（REQ-82）。 */
+export const GROUP_PREVIEW_LIMIT = 5;
+
 /** 读取已折叠的项目分组 id；localStorage 不可用或数据损坏时按全部展开处理。 */
 export function readCollapsedGroups(): Set<string> {
   try {
@@ -128,6 +131,8 @@ export function HistoryPanel() {
   const [index, setIndex] = useState<ConvMeta[]>(() => getConvIndexSync());
   const [projectTitles, setProjectTitles] = useState<Record<string, string>>({});
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => readCollapsedGroups());
+  /** 已点开「更多」、铺开全部会话的项目分组（只影响本次面板，不做跨重开记忆）。 */
+  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     let alive = true;
@@ -204,6 +209,16 @@ export function HistoryPanel() {
     setCollapsedGroups((prev) => toggleCollapsedGroup(prev, projectId));
   }
 
+  /** 项目分组的「更多 / 收起」：只在当前面板内切换是否铺开该组全部会话。 */
+  function handleToggleGroupMore(projectId: string) {
+    setExpandedGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(projectId)) next.delete(projectId);
+      else next.add(projectId);
+      return next;
+    });
+  }
+
   function handleDelete(e: React.MouseEvent, id: string) {
     e.stopPropagation();
     void deleteConv(id);
@@ -234,7 +249,7 @@ export function HistoryPanel() {
     return (
       <div
         key={conv.id}
-        className={`group/conv relative flex items-center gap-1.5 rounded-md px-1.5 py-1 text-sm ${
+        className={`group/conv relative flex items-center gap-1.5 rounded-md py-1 pl-3.5 pr-1.5 text-[15px] ${
           isCurrent
             ? "bg-primary-container text-primary font-medium"
             : "text-on-surface hover:bg-surface-container"
@@ -334,6 +349,10 @@ export function HistoryPanel() {
 
       {projectGroups.map((group) => {
         const collapsed = collapsedGroups.has(group.projectId);
+        const showAll = expandedGroups.has(group.projectId);
+        // 默认只铺近期 GROUP_PREVIEW_LIMIT 条（组内已按 updatedAt 倒序），其余折在「更多」后。
+        const rows = showAll ? group.convs : group.convs.slice(0, GROUP_PREVIEW_LIMIT);
+        const hiddenCount = group.convs.length - rows.length;
         return (
           <section key={group.projectId}>
             <GroupHeader
@@ -342,7 +361,22 @@ export function HistoryPanel() {
               collapsed={collapsed}
               onToggle={() => handleToggleGroup(group.projectId)}
             />
-            {!collapsed && group.convs.map(renderRow)}
+            {!collapsed && (
+              <>
+                {rows.map(renderRow)}
+                {group.convs.length > GROUP_PREVIEW_LIMIT && (
+                  <button
+                    type="button"
+                    onClick={() => handleToggleGroupMore(group.projectId)}
+                    className="ml-3.5 mt-0.5 rounded px-1.5 py-0.5 text-[11px] text-on-surface-variant/70 transition-colors hover:bg-surface-container hover:text-primary"
+                  >
+                    {showAll
+                      ? t("agent.history_show_less")
+                      : `${t("agent.history_show_more")} +${hiddenCount}`}
+                  </button>
+                )}
+              </>
+            )}
           </section>
         );
       })}

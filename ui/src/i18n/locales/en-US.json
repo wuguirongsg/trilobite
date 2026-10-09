@@ -330,6 +330,8 @@
     "no_history": "No conversation history",
     "history_unbound": "No project",
     "history_compressed": "Compressed",
+    "history_show_more": "More",
+    "history_show_less": "Show less",
     "jump_to_latest": "Jump to latest",
     "note": {
       "chip": "Note",

@@ -66,6 +66,14 @@ const { convs, mockProjectState, mockStorage } = vi.hoisted(() => {
       updatedAt: 4000,
       projectBinding: binding("proj-b"),
     },
+    // proj-a 补到 7 条：用于「默认只铺近期 5 条 + 更多」用例（时间都早于 conv-2，组内排在它之后）
+    ...Array.from({ length: 6 }, (_, i) => ({
+      id: `conv-a${i + 1}`,
+      title: `项目 A 补充 ${i + 1}`,
+      createdAt: 1000,
+      updatedAt: 1999 - i,
+      projectBinding: binding("proj-a"),
+    })),
   ];
   return { convs, mockProjectState, mockStorage };
 });
@@ -248,5 +256,38 @@ describe("collapsible project groups (REQ-82)", () => {
     const expanded = toggleCollapsedGroup(collapsed, "proj-a");
     expect([...expanded]).toEqual([]);
     expect(JSON.parse(mockStorage.value ?? "[]")).toEqual([]);
+  });
+});
+
+
+describe("project group preview (REQ-82)", () => {
+  beforeEach(() => {
+    useAgentStore.setState({
+      selectedConversationId: "conv-1",
+      runsById: {},
+      activeRunByConversation: {},
+    });
+    mockProjectState.navigation = null;
+    mockProjectState.scope = null;
+    mockStorage.value = null;
+  });
+
+  it("caps a project group at its five most recent conversations", () => {
+    const html = renderToStaticMarkup(<HistoryPanel />);
+
+    // proj-a 共 7 条：默认铺出前 5 条（conv-2 + 补充 1..4），其余折起
+    expect(html).toContain("项目 A 对话");
+    expect(html).toContain("项目 A 补充 4");
+    expect(html).not.toContain("项目 A 补充 5");
+    expect(html).not.toContain("项目 A 补充 6");
+  });
+
+  it("shows a 更多 entry with the hidden count and no 收起 before expanding", () => {
+    const html = renderToStaticMarkup(<HistoryPanel />);
+
+    // 只有超过 5 条的 proj-a 需要「更多」，隐藏 2 条；未展开时不出现「收起」
+    expect(html.match(/agent\.history_show_more/g) ?? []).toHaveLength(1);
+    expect(html).toContain("+2");
+    expect(html).not.toContain("agent.history_show_less");
   });
 });
