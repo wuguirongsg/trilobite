@@ -882,7 +882,6 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
               {/* 底部输入区 */}
               <div className="px-6 py-4 border-t border-outline-variant/15 bg-background flex-shrink-0">
                 <div className="max-w-[820px] mx-auto relative" {...dragHandlers}>
-                  <ProjectAgentPicker />
                   <ProjectCapabilityHint model={effectiveModel?.model} />
                   <QueuedNotice status={activeRunStatus} />
                   {convId && (
@@ -952,7 +951,6 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                       onKeyDown={handleKeyDown}
                       disabled={inputDisabled}
                     />
-                    <VoiceControls key={convId} conversationId={convId} draft={input} onDraft={(text) => setDraft(convId, { text })} disabled={inputDisabled} />
                     {(mentions.length > 0 || attachments.length > 0) && (
                       <div className="px-3 pb-1 flex flex-wrap gap-1.5">
                         {mentions.map((m, i) => (
@@ -972,8 +970,8 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                         ))}
                       </div>
                     )}
-                    <div className="px-3 pb-2 flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-0.5">
+                    <div className="px-3 pb-2 relative flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-0.5 min-w-0">
                         <button type="button" onClick={() => setShowMentionPicker(true)} disabled={inputDisabled}
                           className="p-1.5 rounded-md text-on-surface-variant/50 hover:bg-surface-container hover:text-primary disabled:opacity-30 transition-colors"
                           title="@ 引用笔记">
@@ -990,21 +988,25 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                           onChange={setReasoningEffort}
                           disabled={inputDisabled}
                         />
+                        <ProjectAgentPicker compact />
                       </div>
-                      {loading ? (
-                        <button onClick={handleStop} title="停止生成" aria-label="停止生成"
-                          className="group flex h-8 w-8 items-center justify-center rounded-full border border-outline-variant/25 bg-surface-container-low text-error shadow-[0_1px_2px_rgba(26,28,27,0.06)] transition-all hover:border-error/35 hover:bg-error/10 hover:shadow-[0_3px_10px_rgba(186,26,26,0.12)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error/30 flex-shrink-0">
-                          <Square size={9} fill="currentColor" strokeWidth={0} className="transition-transform group-hover:scale-110" />
-                        </button>
-                      ) : (
-                        <button
-                          onClick={() => void handleSend()}
-                          disabled={!input.trim() || !agentOnline || !hasCredential}
-                          className="p-1.5 bg-primary rounded-lg text-on-primary hover:opacity-90 disabled:opacity-30 disabled:cursor-not-allowed transition-all flex-shrink-0"
-                        >
-                          <ArrowUp size={14} />
-                        </button>
-                      )}
+                      <div className="flex items-center gap-1 flex-shrink-0">
+                        <VoiceControls key={convId} conversationId={convId} draft={input} onDraft={(text) => setDraft(convId, { text })} disabled={inputDisabled} inline />
+                        {loading ? (
+                          <button onClick={handleStop} title="停止生成" aria-label="停止生成"
+                            className="group flex h-8 w-8 items-center justify-center rounded-full border border-outline-variant/25 bg-surface-container-low text-error shadow-[0_1px_2px_rgba(26,28,27,0.06)] transition-all hover:border-error/35 hover:bg-error/10 hover:shadow-[0_3px_10px_rgba(186,26,26,0.12)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error/30 flex-shrink-0">
+                            <Square size={9} fill="currentColor" strokeWidth={0} className="transition-transform group-hover:scale-110" />
+                          </button>
+                        ) : (
+                          <button
+                            onClick={() => void handleSend()}
+                            disabled={!input.trim() || !agentOnline || !hasCredential}
+                            className="p-1.5 bg-primary rounded-lg text-on-primary hover:opacity-90 disabled:opacity-30 disabled:cursor-not-allowed transition-all flex-shrink-0"
+                          >
+                            <ArrowUp size={14} />
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
                   <div className="mt-1.5 px-1 flex items-center justify-between gap-2 text-2xs">
@@ -1159,7 +1161,6 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
       {/* Input */}
       <div className="p-4 bg-surface border-t border-outline-variant/20 flex-shrink-0">
         <div className="relative" {...dragHandlers}>
-          <ProjectAgentPicker />
           <ProjectCapabilityHint model={effectiveModel?.model} />
           <QueuedNotice status={activeRunStatus} />
           {convId && (
@@ -1212,7 +1213,6 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
               onKeyDown={handleKeyDown}
               disabled={inputDisabled}
             />
-            <VoiceControls key={convId} conversationId={convId} draft={input} onDraft={(text) => setDraft(convId, { text })} disabled={inputDisabled} />
             {(mentions.length > 0 || attachments.length > 0) && (
               <div className="px-2 pb-1 flex flex-wrap gap-1.5">
                 {mentions.map((m, i) => (
@@ -1233,8 +1233,8 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                 ))}
               </div>
             )}
-            <div className="px-2 pb-2 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-0.5">
+            <div className="px-2 pb-2 relative flex items-center justify-between gap-2">
+              <div className="flex items-center gap-0.5 min-w-0">
                 <button type="button" onClick={() => setShowMentionPicker(true)} disabled={inputDisabled}
                   className="p-1.5 rounded-md text-on-surface-variant/50 hover:bg-surface-container hover:text-primary disabled:opacity-30 transition-colors"
                   title="@ 引用笔记">
@@ -1251,21 +1251,25 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                   onChange={setReasoningEffort}
                   disabled={inputDisabled}
                 />
+                <ProjectAgentPicker compact />
               </div>
-              <button
-                onClick={() => void handleSend()}
-                disabled={!input.trim() || loading || !agentOnline || !hasCredential}
-                className="px-3 py-1.5 bg-primary text-on-primary rounded font-mono text-xs font-bold flex items-center gap-1.5 hover:opacity-90 disabled:opacity-30 disabled:cursor-not-allowed transition-all flex-shrink-0 glow-green-sm"
-              >
-                {loading ? (
-                  <Loader2 size={13} className="animate-spin" />
-                ) : (
-                  <>
-                    <span className="text-[11px] tracking-wider">EXECUTE</span>
-                    <ArrowUp size={13} />
-                  </>
-                )}
-              </button>
+              <div className="flex items-center gap-1 flex-shrink-0">
+                <VoiceControls key={convId} conversationId={convId} draft={input} onDraft={(text) => setDraft(convId, { text })} disabled={inputDisabled} inline />
+                <button
+                  onClick={() => void handleSend()}
+                  disabled={!input.trim() || loading || !agentOnline || !hasCredential}
+                  className="px-3 py-1.5 bg-primary text-on-primary rounded font-mono text-xs font-bold flex items-center gap-1.5 hover:opacity-90 disabled:opacity-30 disabled:cursor-not-allowed transition-all flex-shrink-0 glow-green-sm"
+                >
+                  {loading ? (
+                    <Loader2 size={13} className="animate-spin" />
+                  ) : (
+                    <>
+                      <span className="text-[11px] tracking-wider">EXECUTE</span>
+                      <ArrowUp size={13} />
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
           </div>
         </div>

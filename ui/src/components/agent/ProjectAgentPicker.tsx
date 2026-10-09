@@ -89,7 +89,11 @@ export function ProjectAgentPicker({ compact = false }: { compact?: boolean }) {
 
   return (
     <div
-      className={`mb-2 flex items-center gap-2 ${compact ? "" : "rounded-lg border border-outline-variant/20 bg-surface-container-lowest/80 px-2.5 py-1.5"}`}
+      className={
+        compact
+          ? "flex min-w-0 max-w-[160px] items-center gap-1.5"
+          : "mb-2 flex items-center gap-2 rounded-lg border border-outline-variant/20 bg-surface-container-lowest/80 px-2.5 py-1.5"
+      }
       title={isBound ? t("agent.project_picker_locked") : undefined}
     >
       <FolderKanban size={13} className="shrink-0 text-on-surface-variant/45" />

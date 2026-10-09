@@ -67,7 +67,7 @@ export function ConversationNote({
   }
 
   return (
-    <div className="mb-2">
+    <div className="mb-2 flex flex-col items-end">
       <div className="flex flex-wrap gap-1.5 items-center">
         <button
           type="button"
@@ -86,7 +86,7 @@ export function ConversationNote({
       </div>
 
       {expanded && (
-        <div className="mt-1.5 rounded-lg border border-amber-500/30 bg-amber-500/5 p-2">
+        <div className="mt-1.5 w-full rounded-lg border border-amber-500/30 bg-amber-500/5 p-2">
           <div className="flex items-center justify-between mb-1">
             <span className="text-2xs font-mono text-amber-600/70">{t("agent.note.label")}</span>
             {hasNote && (
