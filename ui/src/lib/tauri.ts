@@ -193,21 +193,30 @@ export const api = {
     relativePath: string,
     noteId?: string,
     draftFolder?: string,
+    projectId?: string | null,
   ) =>
     invoke<string>("resolve_asset_path", {
       relativePath,
       noteId,
       draftFolder,
+      projectId: projectId ?? null,
     }),
 
   resolveAssetPaths: (
-    requests: { relative_path: string; note_id?: string; draft_folder?: string }[],
+    requests: {
+      relative_path: string;
+      note_id?: string;
+      draft_folder?: string;
+      project_id?: string | null;
+    }[],
   ) =>
     invoke<{ resolved_path: string | null; error: string | null }[]>("resolve_asset_paths", {
       requests,
     }),
 
-  listVaultResources: () => invoke<VaultResource[]>("list_vault_resources"),
+  // scope 省略 / "active" = 只列当前活跃项目；"all" = 汇总数据根下所有项目（Gallery 用）。
+  listVaultResources: (scope?: "active" | "all") =>
+    invoke<VaultResource[]>("list_vault_resources", { scope: scope ?? null }),
 
   // REQ-63：面板的根 = 「当前选中对话的绑定项目」；projectId 为空时 Rust 回落到
   // 默认工作区（兼容未绑定对话与旧调用点）。
@@ -240,11 +249,21 @@ export const api = {
     settingsTab: string | null;
   }) => invoke<void>("report_app_ui_state", { snapshot }),
 
-  openVaultResource: (relativePath: string, noteId?: string, draftFolder?: string) =>
-    invoke<void>("open_vault_resource", { relativePath, noteId, draftFolder }),
+  openVaultResource: (
+    relativePath: string,
+    noteId?: string,
+    draftFolder?: string,
+    projectId?: string | null,
+  ) =>
+    invoke<void>("open_vault_resource", {
+      relativePath,
+      noteId,
+      draftFolder,
+      projectId: projectId ?? null,
+    }),
 
-  deleteVaultResource: (relativePath: string) =>
-    invoke<void>("delete_vault_resource", { relativePath }),
+  deleteVaultResource: (relativePath: string, projectId?: string | null) =>
+    invoke<void>("delete_vault_resource", { relativePath, projectId: projectId ?? null }),
 
   gitStatus: (projectId?: string | null) =>
     invoke<GitStatus>("git_status", { projectId: projectId ?? null }),

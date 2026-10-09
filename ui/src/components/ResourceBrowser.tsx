@@ -4,6 +4,7 @@ import {
   ExternalLink,
   FileSpreadsheet,
   FileText,
+  Folder,
   Image as ImageIcon,
   Loader2,
   Table2,
@@ -29,13 +30,24 @@ function formatDate(iso: string): string {
   return `${date.getFullYear()}/${date.getMonth() + 1}/${date.getDate()}`;
 }
 
+/// 跨项目列表里 relative_path 不再唯一，React key 必须带归属项目。
+function resourceKey(resource: VaultResource): string {
+  return `${resource.project_id ?? "vault"}:${resource.relative_path}`;
+}
+
 function ResourceKindIcon({ kind }: { kind: VaultResource["kind"] }) {
   if (kind === "image") return <ImageIcon size={16} className="text-primary/70" />;
   if (kind === "dataset") return <Table2 size={16} className="text-primary/70" />;
   return <FileText size={16} className="text-primary/70" />;
 }
 
-function LazyImagePreview({ relativePath }: { relativePath: string }) {
+function LazyImagePreview({
+  relativePath,
+  projectId,
+}: {
+  relativePath: string;
+  projectId?: string | null;
+}) {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const loadedRef = useRef(false);
@@ -49,7 +61,7 @@ function LazyImagePreview({ relativePath }: { relativePath: string }) {
         if (!entry.isIntersecting || loadedRef.current) return;
         loadedRef.current = true;
         observer.disconnect();
-        void api.resolveAssetPath(relativePath).then((absolutePath) => {
+        void api.resolveAssetPath(relativePath, undefined, undefined, projectId).then((absolutePath) => {
           setPreviewUrl(convertFileSrc(absolutePath));
         }).catch(() => {
           // keep placeholder
@@ -59,7 +71,7 @@ function LazyImagePreview({ relativePath }: { relativePath: string }) {
     );
     observer.observe(el);
     return () => observer.disconnect();
-  }, [relativePath]);
+  }, [relativePath, projectId]);
 
   return (
     <div ref={containerRef} className="h-full w-full">
@@ -93,7 +105,10 @@ function ImageCard({
         onClick={onOpen}
         className="block w-full aspect-[4/3] bg-surface-container/40 overflow-hidden"
       >
-        <LazyImagePreview relativePath={resource.relative_path} />
+        <LazyImagePreview
+          relativePath={resource.relative_path}
+          projectId={resource.project_id}
+        />
       </button>
       <div className="p-3 space-y-2">
         <p className="text-sm font-medium text-on-surface truncate" title={resource.name}>
@@ -106,15 +121,23 @@ function ImageCard({
           <span>{formatBytes(resource.size_bytes)}</span>
           <span>{formatDate(resource.modified_at)}</span>
         </div>
+        {resource.project_title && (
+          <div className="flex items-center gap-1 text-[10px] text-on-surface-variant/60">
+            <Folder size={10} className="flex-shrink-0" />
+            <span className="truncate">{resource.project_title}</span>
+          </div>
+        )}
         <div className="flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
-          <button
-            type="button"
-            onClick={onCopy}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] border border-outline-variant/40 hover:border-primary/40 hover:text-primary"
-          >
-            <Copy size={11} />
-            {t("gallery.resources_copy_path")}
-          </button>
+          {resource.is_active_project !== false && (
+            <button
+              type="button"
+              onClick={onCopy}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] border border-outline-variant/40 hover:border-primary/40 hover:text-primary"
+            >
+              <Copy size={11} />
+              {t("gallery.resources_copy_path")}
+            </button>
+          )}
           <button
             type="button"
             onClick={onOpen}
@@ -160,6 +183,15 @@ function ResourceRow({
         <p className="text-sm font-medium text-on-surface truncate">{resource.name}</p>
         <p className="text-xs text-on-surface-variant/50 truncate">{resource.relative_path}</p>
       </div>
+      {resource.project_title && (
+        <span
+          className="hidden md:inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-surface-container text-on-surface-variant/70 flex-shrink-0"
+          title={resource.project_title}
+        >
+          <Folder size={10} />
+          {resource.project_title}
+        </span>
+      )}
       <span className="hidden sm:inline text-[10px] px-2 py-0.5 rounded-full bg-surface-container text-on-surface-variant/60 flex-shrink-0">
         {categoryLabel}
       </span>
@@ -167,14 +199,16 @@ function ResourceRow({
         {formatBytes(resource.size_bytes)}
       </span>
       <div className="flex items-center gap-1 flex-shrink-0">
-        <button
-          type="button"
-          onClick={onCopy}
-          className="p-1.5 rounded hover:bg-surface-container text-on-surface-variant hover:text-primary"
-          title={t("gallery.resources_copy_path")}
-        >
-          <Copy size={14} />
-        </button>
+        {resource.is_active_project !== false && (
+          <button
+            type="button"
+            onClick={onCopy}
+            className="p-1.5 rounded hover:bg-surface-container text-on-surface-variant hover:text-primary"
+            title={t("gallery.resources_copy_path")}
+          >
+            <Copy size={14} />
+          </button>
+        )}
         <button
           type="button"
           onClick={onOpen}
@@ -202,6 +236,7 @@ export default function ResourceBrowser() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState<ResourceFilter>("all");
+  const [projectFilter, setProjectFilter] = useState<string>("all");
   const [pendingDelete, setPendingDelete] = useState<VaultResource | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -209,7 +244,7 @@ export default function ResourceBrowser() {
     setLoading(true);
     setError("");
     try {
-      const items = await api.listVaultResources();
+      const items = await api.listVaultResources("all");
       setResources(items);
     } catch (e) {
       setError(String(e));
@@ -223,10 +258,22 @@ export default function ResourceBrowser() {
     void loadResources();
   }, [loadResources]);
 
+  const projects = useMemo(() => {
+    const seen = new Map<string, string>();
+    for (const item of resources) {
+      if (item.project_id && !seen.has(item.project_id)) {
+        seen.set(item.project_id, item.project_title || item.project_id);
+      }
+    }
+    return Array.from(seen, ([id, title]) => ({ id, title }));
+  }, [resources]);
+
   const filtered = useMemo(() => {
-    if (filter === "all") return resources;
-    return resources.filter((item) => item.kind === filter);
-  }, [filter, resources]);
+    const byKind =
+      filter === "all" ? resources : resources.filter((item) => item.kind === filter);
+    if (projectFilter === "all") return byKind;
+    return byKind.filter((item) => (item.project_id ?? "") === projectFilter);
+  }, [filter, projectFilter, resources]);
 
   const images = useMemo(
     () => filtered.filter((item) => item.kind === "image"),
@@ -245,9 +292,14 @@ export default function ResourceBrowser() {
     }
   };
 
-  const openResource = async (path: string) => {
+  const openResource = async (resource: VaultResource) => {
     try {
-      await api.openVaultResource(path);
+      await api.openVaultResource(
+        resource.relative_path,
+        undefined,
+        undefined,
+        resource.project_id ?? null,
+      );
     } catch (e) {
       setError(String(e));
     }
@@ -257,10 +309,9 @@ export default function ResourceBrowser() {
     if (!pendingDelete) return;
     setDeleting(true);
     try {
-      await api.deleteVaultResource(pendingDelete.relative_path);
-      setResources((prev) =>
-        prev.filter((item) => item.relative_path !== pendingDelete.relative_path),
-      );
+      const target = pendingDelete;
+      await api.deleteVaultResource(target.relative_path, target.project_id ?? null);
+      setResources((prev) => prev.filter((item) => resourceKey(item) !== resourceKey(target)));
       setPendingDelete(null);
     } catch (e) {
       setError(String(e));
@@ -300,6 +351,39 @@ export default function ResourceBrowser() {
         ))}
       </div>
 
+      {projects.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[11px] text-on-surface-variant/55">
+            {t("gallery.resources_project_filter")}
+          </span>
+          <button
+            type="button"
+            onClick={() => setProjectFilter("all")}
+            className={`px-3 py-1.5 rounded-md text-xs font-medium border transition-colors ${
+              projectFilter === "all"
+                ? "bg-on-surface text-background border-on-surface"
+                : "border-outline-variant/40 text-on-surface-variant hover:text-on-surface hover:border-outline-variant"
+            }`}
+          >
+            {t("gallery.resources_project_all")}
+          </button>
+          {projects.map((project) => (
+            <button
+              key={project.id}
+              type="button"
+              onClick={() => setProjectFilter(project.id)}
+              className={`px-3 py-1.5 rounded-md text-xs font-medium border transition-colors ${
+                projectFilter === project.id
+                  ? "bg-on-surface text-background border-on-surface"
+                  : "border-outline-variant/40 text-on-surface-variant hover:text-on-surface hover:border-outline-variant"
+              }`}
+            >
+              {project.title}
+            </button>
+          ))}
+        </div>
+      )}
+
       {loading ? (
         <div className="flex items-center justify-center py-16 text-on-surface-variant/50">
           <Loader2 size={18} className="animate-spin mr-2" />
@@ -325,9 +409,9 @@ export default function ResourceBrowser() {
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 {images.map((item) => (
                   <ImageCard
-                    key={item.relative_path}
+                    key={resourceKey(item)}
                     resource={item}
-                    onOpen={() => void openResource(item.relative_path)}
+                    onOpen={() => void openResource(item)}
                     onCopy={() => void copyPath(item.relative_path)}
                     onDelete={() => setPendingDelete(item)}
                   />
@@ -344,9 +428,9 @@ export default function ResourceBrowser() {
               <div className="flex flex-col gap-2">
                 {others.map((item) => (
                   <ResourceRow
-                    key={item.relative_path}
+                    key={resourceKey(item)}
                     resource={item}
-                    onOpen={() => void openResource(item.relative_path)}
+                    onOpen={() => void openResource(item)}
                     onCopy={() => void copyPath(item.relative_path)}
                     onDelete={() => setPendingDelete(item)}
                   />

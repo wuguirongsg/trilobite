@@ -8,9 +8,21 @@ export interface VaultResource {
   relative_path: string;
   name: string;
   kind: "image" | "dataset" | "document";
-  category: "assets" | "agent_data" | "agent_charts" | "vault_folder";
+  category:
+    | "assets"
+    | "agent_data"
+    | "agent_charts"
+    | "agent_paste"
+    | "project_material"
+    | "vault_folder";
   size_bytes: number;
   modified_at: string;
+  /** 归属项目；null/undefined 表示非项目维度（如当前 vault 的 ASSETS 文件夹） */
+  project_id?: string | null;
+  /** 归属项目名称 */
+  project_title?: string | null;
+  /** 是否属于当前活跃项目，「复制路径嵌入笔记」仅对 true 的资源开放 */
+  is_active_project?: boolean;
 }
 
 export interface WorkspaceEntry {

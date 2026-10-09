@@ -124,6 +124,7 @@ pub fn resolve_asset_path(
     relative_path: String,
     note_id: Option<String>,
     draft_folder: Option<String>,
+    project_id: Option<String>,
     state: State<'_, AppState>,
     app: tauri::AppHandle,
 ) -> Result<String, String> {
@@ -131,7 +132,7 @@ pub fn resolve_asset_path(
         let vault = state.vault.lock().unwrap();
         vault.root.clone()
     };
-    let project_data = state.project_data_dir();
+    let project_data = owner_project_dir(&state, project_id.as_deref());
     let note_dir = note_directory(note_id.as_deref(), draft_folder.as_deref())?;
     let absolute = resolve_resource_absolute(&vault_dir, &project_data, &note_dir, &relative_path)?;
     // 动态添加到 asset protocol scope，确保前端 convertFileSrc 后能访问
@@ -147,6 +148,7 @@ pub fn open_vault_resource(
     relative_path: String,
     note_id: Option<String>,
     draft_folder: Option<String>,
+    project_id: Option<String>,
     state: State<'_, AppState>,
     app: tauri::AppHandle,
 ) -> Result<(), String> {
@@ -165,7 +167,7 @@ pub fn open_vault_resource(
             let note_dir = note_directory(note_id.as_deref(), draft_folder.as_deref())?;
             let vault_dir = vault.root.clone();
             drop(vault);
-            let project_data = state.project_data_dir();
+            let project_data = owner_project_dir(&state, project_id.as_deref());
             resolve_resource_absolute(&vault_dir, &project_data, &note_dir, raw_path)?
         }
     } else {
@@ -174,7 +176,7 @@ pub fn open_vault_resource(
             vault.root.clone()
         };
         let note_dir = note_directory(note_id.as_deref(), draft_folder.as_deref())?;
-        let project_data = state.project_data_dir();
+        let project_data = owner_project_dir(&state, project_id.as_deref());
         resolve_resource_absolute(&vault_dir, &project_data, &note_dir, raw_path)?
     };
 
@@ -206,6 +208,7 @@ pub(crate) struct AssetResolveRequest {
     relative_path: String,
     note_id: Option<String>,
     draft_folder: Option<String>,
+    project_id: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -224,9 +227,9 @@ pub fn resolve_asset_paths(
         let vault = state.vault.lock().map_err(|e| e.to_string())?;
         vault.root.clone()
     };
-    let project_data = state.project_data_dir();
     let mut results = Vec::with_capacity(requests.len());
     for req in requests {
+        let project_data = owner_project_dir(&state, req.project_id.as_deref());
         let note_dir = match note_directory(req.note_id.as_deref(), req.draft_folder.as_deref()) {
             Ok(nd) => nd,
             Err(e) => {
@@ -254,6 +257,14 @@ pub fn resolve_asset_paths(
         }
     }
     Ok(results)
+}
+
+/// 资源归属项目的数据目录；缺省（None/空）回落到当前活跃项目。
+fn owner_project_dir(state: &AppState, project_id: Option<&str>) -> PathBuf {
+    match project_id.filter(|id| !id.is_empty()) {
+        Some(id) => crate::data_dir::project_dir(&state.app_data_dir, id),
+        None => state.project_data_dir(),
+    }
 }
 
 fn resolve_resource_absolute(
