@@ -1,4 +1,5 @@
 import { Archive, FolderKanban, MessageCircle, Pencil, Square, Trash2 } from "lucide-react";
+import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useT } from "../../i18n";
 import { api } from "../../lib/tauri";
@@ -6,7 +7,7 @@ import { useAgentStore } from "../../stores/agentStore";
 import { useProjectAgentStore } from "../../stores/projectAgentStore";
 import { afterDeleteConversation, openConversation } from "./conversationActions";
 import { stopConversationRun } from "./chatRunClient";
-import { activeConvs, archiveConv, deleteConv, fmtDate, getConvIndexSync, loadConvMessages, makeWelcomeMsg, refreshConvIndex, updateConvTitle } from "./convStorage";
+import { activeConvs, archiveConv, deleteConv, fmtTooltipTime, getConvIndexSync, loadConvMessages, makeWelcomeMsg, refreshConvIndex, updateConvTitle } from "./convStorage";
 import type { ConvMeta } from "./types";
 
 /**
@@ -39,6 +40,19 @@ function MarqueeTitle({ text }: { text: string }) {
         {text}
       </span>
     </span>
+  );
+}
+
+/**
+ * 分组标题（REQ-82）：对话列表分「未绑定项目」与各「项目」两段，
+ * 每段用一条弱化的分节标题分隔，代替原先每个行尾的项目徽标语义。
+ */
+function GroupHeader({ label, icon }: { label: string; icon?: ReactNode }) {
+  return (
+    <div className="flex items-center gap-1.5 px-2.5 pt-3 pb-1 text-[10px] font-semibold tracking-wider text-on-surface-variant/55">
+      {icon}
+      <span className="truncate">{label}</span>
+    </div>
   );
 }
 
@@ -84,16 +98,43 @@ export function HistoryPanel() {
     };
   }, []);
 
-  const sortedIndex = useMemo(() => {
-    // 已归档会话不再出现在活跃列表；归档管理在「设置 → 已归档对话」。
+  /**
+   * 两段式分组（REQ-82）：
+   * ① 上段＝未绑定项目的活跃对话，按 updatedAt 倒序（纯时间序）；
+   * ② 下段＝按 projectId 分组，组内按 updatedAt 倒序，组间按组内最近 updatedAt 倒序。
+   * 已归档会话不进任何一段（归档管理在「设置 → 已归档对话」）。
+   * 正在浏览的项目分组置顶，保留原「项目对话优先」的可观察行为。
+   */
+  const { unbound, projectGroups, activeTotal } = useMemo(() => {
     const visible = activeConvs(index);
-    if (!preferProjectId) return visible;
-    return [...visible].sort((a, b) => {
-      const aMatch = a.projectBinding?.projectId === preferProjectId ? 0 : 1;
-      const bMatch = b.projectBinding?.projectId === preferProjectId ? 0 : 1;
+    const sorted = [...visible].sort((a, b) => b.updatedAt - a.updatedAt);
+    const unboundConvs: ConvMeta[] = [];
+    const byProject = new Map<string, ConvMeta[]>();
+
+    for (const conv of sorted) {
+      const projectId = conv.projectBinding?.projectId;
+      if (!projectId) {
+        unboundConvs.push(conv);
+        continue;
+      }
+      const list = byProject.get(projectId);
+      if (list) list.push(conv);
+      else byProject.set(projectId, [conv]);
+    }
+
+    const groups = [...byProject.entries()].map(([projectId, convs]) => ({
+      projectId,
+      convs,
+      latest: convs.reduce((max, conv) => Math.max(max, conv.updatedAt), 0),
+    }));
+    groups.sort((a, b) => {
+      const aMatch = a.projectId === preferProjectId ? 0 : 1;
+      const bMatch = b.projectId === preferProjectId ? 0 : 1;
       if (aMatch !== bMatch) return aMatch - bMatch;
-      return b.updatedAt - a.updatedAt;
+      return b.latest - a.latest;
     });
+
+    return { unbound: unboundConvs, projectGroups: groups, activeTotal: sorted.length };
   }, [index, preferProjectId]);
 
   function handleDelete(e: React.MouseEvent, id: string) {
@@ -119,116 +160,132 @@ export function HistoryPanel() {
     await openConversation(t, conv.id, msgs.length > 0 ? msgs : [makeWelcomeMsg(t)]);
   }
 
+  function renderRow(conv: ConvMeta) {
+    const isCurrent = conv.id === currentId;
+    const projectId = conv.projectBinding?.projectId;
+    const bound = Boolean(projectId);
+    const runId = activeRunByConversation[conv.id];
+    const runStatus = runId ? runsById[runId]?.status : undefined;
+    const badge =
+      (projectId && projectTitles[projectId]) ||
+      (bound ? t("agent.project_scope") : null);
+    return (
+      <div
+        key={conv.id}
+        className={`group/conv relative flex items-center gap-1.5 rounded-md px-1.5 py-1 text-sm ${
+          isCurrent
+            ? "bg-primary-container text-primary font-medium"
+            : "text-on-surface hover:bg-surface-container"
+        }`}
+      >
+        <button
+          type="button"
+          className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+          title={fmtTooltipTime(conv.updatedAt)}
+          onClick={() => { void handleSelect(conv); }}
+        >
+          {bound ? (
+            <FolderKanban size={14} className="flex-shrink-0 opacity-70" />
+          ) : (
+            <MessageCircle size={14} className="flex-shrink-0 opacity-70" />
+          )}
+          <MarqueeTitle text={conv.title} />
+          {badge && (
+            <span className="max-w-[4.5rem] truncate text-[10px] text-primary font-medium leading-tight shrink-0">
+              {badge}
+            </span>
+          )}
+          {conv.compressed && (
+            <span className="text-[10px] text-tertiary font-medium leading-tight shrink-0">
+              {t("agent.history_compressed")}
+            </span>
+          )}
+          {runStatus && (
+            <span
+              className={`shrink-0 rounded px-1 py-0.5 text-[10px] font-semibold leading-tight ${
+                runStatus === "awaiting_auth"
+                  ? "bg-warning/15 text-warning"
+                  : runStatus === "queued"
+                    ? "bg-on-surface-variant/15 text-on-surface-variant"
+                    : "bg-primary/15 text-primary"
+              }`}
+            >
+              {runStatus === "running" ? "RUN" : runStatus === "queued" ? "QUEUE" : "AUTH"}
+            </span>
+          )}
+        </button>
+        {runStatus && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              stopConversationRun(conv.id);
+            }}
+            className="p-0.5 rounded hover:bg-surface-container-high hover:text-error text-on-surface-variant transition-all flex-shrink-0"
+            title="停止"
+          >
+            <Square size={10} fill="currentColor" strokeWidth={0} />
+          </button>
+        )}
+        {/* 操作按钮不占位：鼠标划过时整体浮在行上，标题不再被挤压（REQ-81）。 */}
+        <div
+          className={`pointer-events-none absolute top-1/2 z-10 flex -translate-y-1/2 items-center gap-0.5 rounded-md border border-outline-variant bg-surface-container-high px-0.5 py-0.5 opacity-0 shadow-sm transition-opacity group-hover/conv:pointer-events-auto group-hover/conv:opacity-100 ${
+            runStatus ? "right-7" : "right-0.5"
+          }`}
+        >
+          <button
+            type="button"
+            onClick={(e) => handleRename(e, conv)}
+            className="p-0.5 rounded hover:bg-surface-container-highest hover:text-primary text-on-surface-variant transition-colors"
+            title="重命名对话"
+          >
+            <Pencil size={12} />
+          </button>
+          <button
+            type="button"
+            onClick={(e) => handleArchive(e, conv.id)}
+            className="p-0.5 rounded hover:bg-surface-container-highest hover:text-primary text-on-surface-variant transition-colors"
+            title={t("agent.archive_conv")}
+          >
+            <Archive size={12} />
+          </button>
+          <button
+            type="button"
+            onClick={(e) => handleDelete(e, conv.id)}
+            className="p-0.5 rounded hover:bg-surface-container-highest hover:text-error text-on-surface-variant transition-colors"
+            title={t("agent.delete_conv")}
+          >
+            <Trash2 size={12} />
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="px-1.5 pb-2">
-      {index.length === 0 && (
+      {activeTotal === 0 && (
         <div className="px-2 py-6 text-center text-xs text-on-surface-variant/45">
           {t("agent.no_history")}
         </div>
       )}
-      {sortedIndex.map((conv) => {
-        const isCurrent = conv.id === currentId;
-        const projectId = conv.projectBinding?.projectId;
-        const bound = Boolean(projectId);
-        const runId = activeRunByConversation[conv.id];
-        const runStatus = runId ? runsById[runId]?.status : undefined;
-        const badge =
-          (projectId && projectTitles[projectId]) ||
-          (bound ? t("agent.project_scope") : null);
-        return (
-          <div
-            key={conv.id}
-            className={`group/conv relative flex items-center gap-1.5 rounded-md px-1.5 py-1 text-sm ${
-              isCurrent
-                ? "bg-primary-container text-primary font-medium"
-                : "text-on-surface hover:bg-surface-container"
-            }`}
-          >
-            <button
-              type="button"
-              className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
-              onClick={() => { void handleSelect(conv); }}
-            >
-              {bound ? (
-                <FolderKanban size={14} className="flex-shrink-0 opacity-70" />
-              ) : (
-                <MessageCircle size={14} className="flex-shrink-0 opacity-70" />
-              )}
-              <MarqueeTitle text={conv.title} />
-              {badge && (
-                <span className="max-w-[4.5rem] truncate text-[10px] text-primary font-medium leading-tight shrink-0">
-                  {badge}
-                </span>
-              )}
-              {conv.compressed && (
-                <span className="text-[10px] text-tertiary font-medium leading-tight shrink-0">
-                  {t("agent.history_compressed")}
-                </span>
-              )}
-              {runStatus && (
-                <span
-                  className={`shrink-0 rounded px-1 py-0.5 text-[10px] font-semibold leading-tight ${
-                    runStatus === "awaiting_auth"
-                      ? "bg-warning/15 text-warning"
-                      : runStatus === "queued"
-                        ? "bg-on-surface-variant/15 text-on-surface-variant"
-                        : "bg-primary/15 text-primary"
-                  }`}
-                >
-                  {runStatus === "running" ? "RUN" : runStatus === "queued" ? "QUEUE" : "AUTH"}
-                </span>
-              )}
-              <span className="shrink-0 text-[11px] text-on-surface-variant">
-                {fmtDate(conv.updatedAt, t)}
-              </span>
-            </button>
-            {runStatus && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  stopConversationRun(conv.id);
-                }}
-                className="p-0.5 rounded hover:bg-surface-container-high hover:text-error text-on-surface-variant transition-all flex-shrink-0"
-                title="停止"
-              >
-                <Square size={10} fill="currentColor" strokeWidth={0} />
-              </button>
-            )}
-            {/* 操作按钮不占位：鼠标划过时整体浮在行上，标题与时间不再被挤压（REQ-81）。 */}
-            <div
-              className={`pointer-events-none absolute top-1/2 z-10 flex -translate-y-1/2 items-center gap-0.5 rounded-md border border-outline-variant bg-surface-container-high px-0.5 py-0.5 opacity-0 shadow-sm transition-opacity group-hover/conv:pointer-events-auto group-hover/conv:opacity-100 ${
-                runStatus ? "right-7" : "right-0.5"
-              }`}
-            >
-              <button
-                type="button"
-                onClick={(e) => handleRename(e, conv)}
-                className="p-0.5 rounded hover:bg-surface-container-highest hover:text-primary text-on-surface-variant transition-colors"
-                title="重命名对话"
-              >
-                <Pencil size={12} />
-              </button>
-              <button
-                type="button"
-                onClick={(e) => handleArchive(e, conv.id)}
-                className="p-0.5 rounded hover:bg-surface-container-highest hover:text-primary text-on-surface-variant transition-colors"
-                title={t("agent.archive_conv")}
-              >
-                <Archive size={12} />
-              </button>
-              <button
-                type="button"
-                onClick={(e) => handleDelete(e, conv.id)}
-                className="p-0.5 rounded hover:bg-surface-container-highest hover:text-error text-on-surface-variant transition-colors"
-                title={t("agent.delete_conv")}
-              >
-                <Trash2 size={12} />
-              </button>
-            </div>
-          </div>
-        );
-      })}
+
+      {unbound.length > 0 && (
+        <section>
+          <GroupHeader label={t("agent.history_unbound")} icon={<MessageCircle size={11} />} />
+          {unbound.map(renderRow)}
+        </section>
+      )}
+
+      {projectGroups.map((group) => (
+        <section key={group.projectId}>
+          <GroupHeader
+            label={projectTitles[group.projectId] ?? t("agent.project_scope")}
+            icon={<FolderKanban size={11} />}
+          />
+          {group.convs.map(renderRow)}
+        </section>
+      ))}
     </div>
   );
 }

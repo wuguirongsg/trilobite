@@ -328,6 +328,7 @@
     "config_first_suffix": "to start chatting",
     "delete_conv": "Delete",
     "no_history": "No conversation history",
+    "history_unbound": "No project",
     "history_compressed": "Compressed",
     "jump_to_latest": "Jump to latest",
     "note": {

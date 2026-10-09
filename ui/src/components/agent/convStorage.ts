@@ -473,3 +473,21 @@ export function fmtDate(ts: number, t: TFunction): string {
   if (diffDays < 7) return t("settings.trash.time_days_ago", { n: diffDays });
   return d.toLocaleDateString([], { month: "short", day: "numeric" });
 }
+
+/**
+ * 悬停提示用的完整时间（日期 + 时刻）。
+ *
+ * 左侧对话列表不再常驻显示时间，行内的时间被移到 `title` 提示里；
+ * 因此这里给出的必须是能独立读懂的时间点，而不是「昨天」这类相对描述。
+ */
+export function fmtTooltipTime(ts: number): string {
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleString([], {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}

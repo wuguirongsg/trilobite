@@ -24,6 +24,13 @@ const { convs, mockProjectState } = vi.hoisted(() => {
     scope: null as { projectId: string; projectTitle: string; bindingVersion: number; scopeRevision: number } | null,
   };
 
+  const binding = (projectId: string) => ({
+    projectId,
+    vaultId: "v1",
+    bindingVersion: 1,
+    boundAt: 1000,
+  });
+
   const convs: ConvMeta[] = [
     {
       id: "conv-1",
@@ -36,12 +43,7 @@ const { convs, mockProjectState } = vi.hoisted(() => {
       title: "项目 A 对话",
       createdAt: 1000,
       updatedAt: 2000,
-      projectBinding: {
-        projectId: "proj-a",
-        vaultId: "v1",
-        bindingVersion: 1,
-        boundAt: 1000,
-      },
+      projectBinding: binding("proj-a"),
     },
     {
       id: "conv-3",
@@ -49,9 +51,21 @@ const { convs, mockProjectState } = vi.hoisted(() => {
       createdAt: 1000,
       updatedAt: 1000,
     },
+    {
+      id: "conv-4",
+      title: "项目 B 对话",
+      createdAt: 1000,
+      updatedAt: 4000,
+      projectBinding: binding("proj-b"),
+    },
   ];
   return { convs, mockProjectState };
 });
+
+// 让 t(key) 直接返回 key，断言与界面语言无关。
+vi.mock("../../i18n", () => ({
+  useT: () => (key: string) => key,
+}));
 
 vi.mock("./convStorage", () => ({
   getConvIndexSync: () => convs,
@@ -64,7 +78,7 @@ vi.mock("./convStorage", () => ({
     list.filter((c) => c.status !== "archived"),
   archivedConvs: (list: { status?: string | null }[]) =>
     list.filter((c) => c.status === "archived"),
-  fmtDate: () => "昨天",
+  fmtTooltipTime: (ts: number) => `T${ts}`,
   loadConvMessages: vi.fn().mockResolvedValue([]),
   makeWelcomeMsg: vi.fn(),
 }));
@@ -78,13 +92,14 @@ vi.mock("../../lib/tauri", () => ({
   api: {
     listProjects: vi.fn().mockResolvedValue([
       { id: "proj-a", title: "Project A" },
+      { id: "proj-b", title: "Project B" },
     ]),
   },
 }));
 
 import { HistoryPanel } from "./HistoryPanel";
 
-describe("HistoryPanel sorting", () => {
+describe("HistoryPanel grouping (REQ-82)", () => {
   beforeEach(() => {
     useAgentStore.setState({
       selectedConversationId: "conv-1",
@@ -95,47 +110,40 @@ describe("HistoryPanel sorting", () => {
     mockProjectState.scope = null;
   });
 
-  it("keeps pure updatedAt order when viewing conversations even if a project scope is active", () => {
-    // 模拟选中带有项目绑定的对话（激活了 scope，但并未在项目页导航）
-    mockProjectState.scope = {
-      projectId: "proj-a",
-      projectTitle: "Project A",
-      bindingVersion: 1,
-      scopeRevision: 1,
-    };
-    mockProjectState.navigation = null;
-
+  it("lists unbound conversations first and project conversations under their project", () => {
     const html = renderToStaticMarkup(<HistoryPanel />);
-    const idx1 = html.indexOf("非项目对话 1");
-    const idx2 = html.indexOf("项目 A 对话");
-    const idx3 = html.indexOf("非项目对话 2");
 
-    // 应该保持稳定的更新时间倒序 (conv-1: 3000 > conv-2: 2000 > conv-3: 1000)
+    const unboundHeader = html.indexOf("agent.history_unbound");
+    const idx1 = html.indexOf("非项目对话 1");
+    const idx2 = html.indexOf("非项目对话 2");
+    const idxA = html.indexOf("项目 A 对话");
+
+    // 未绑定段在上，段内按 updatedAt 倒序（conv-1: 3000 > conv-3: 1000）
+    expect(unboundHeader).toBeGreaterThan(-1);
+    expect(unboundHeader).toBeLessThan(idx1);
     expect(idx1).toBeLessThan(idx2);
-    expect(idx2).toBeLessThan(idx3);
+    // 项目对话排在未绑定段之后
+    expect(idx2).toBeLessThan(idxA);
   });
 
-  it("prioritizes project conversations when navigating within that project", () => {
-    // 用户在项目视图浏览 proj-a
+  it("groups projects and orders groups by their most recent conversation", () => {
+    const html = renderToStaticMarkup(<HistoryPanel />);
+
+    // proj-b 组最近 updatedAt 4000 > proj-a 2000，故 B 组在前
+    expect(html.indexOf("项目 B 对话")).toBeLessThan(html.indexOf("项目 A 对话"));
+  });
+
+  it("pins the navigated project group to the top", () => {
     mockProjectState.navigation = {
       projectId: "proj-a",
       projectTitle: "Project A",
     };
-    mockProjectState.scope = null;
 
     const html = renderToStaticMarkup(<HistoryPanel />);
-    const idx1 = html.indexOf("非项目对话 1");
-    const idx2 = html.indexOf("项目 A 对话");
-    const idx3 = html.indexOf("非项目对话 2");
-
-    // 项目 A 对话被置顶到最前
-    expect(idx2).toBeLessThan(idx1);
-    expect(idx1).toBeLessThan(idx3);
+    expect(html.indexOf("项目 A 对话")).toBeLessThan(html.indexOf("项目 B 对话"));
   });
 
   it("hides archived conversations from the active list", () => {
-    mockProjectState.navigation = null;
-    mockProjectState.scope = null;
     convs[2].status = "archived";
 
     try {
@@ -146,5 +154,25 @@ describe("HistoryPanel sorting", () => {
     } finally {
       delete convs[2].status;
     }
+  });
+
+  it("shows an empty state when every conversation is archived", () => {
+    for (const conv of convs) conv.status = "archived";
+
+    try {
+      const html = renderToStaticMarkup(<HistoryPanel />);
+      expect(html).toContain("agent.no_history");
+      expect(html).not.toContain("非项目对话 1");
+    } finally {
+      for (const conv of convs) delete conv.status;
+    }
+  });
+
+  it("moves the timestamp out of the row text and into a hover title", () => {
+    const html = renderToStaticMarkup(<HistoryPanel />);
+
+    // 行内不再渲染时间文本，时间改由悬停提示承载
+    expect(html).toContain('title="T3000"');
+    expect(html).not.toContain("昨天");
   });
 });
