@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-09] [用户·DESIGN] **SNN 持续学习与程序性肌肉记忆（Proposed / planned）**：目标是在熟悉场景从感知到多步行动与结果校验均无需调用 LLM。建议循环 SNN + 类型化技能 + 教师蒸馏/接管纠正 + 经验回放与巩固；独立于已退役 OrganismCore，不恢复旧探索模块。验收覆盖任务级零 LLM、学习收益、旧技能保持与漂移让渡。详见 `docs/design/2026-10-09-snn-procedural-memory.md`；未实施、未排 Sprint，features 不变。
+
 - [2026-10-09] [VERIFY] **图片"消失"实为 Gallery 按活跃项目隔离；另有测试夹具写入真实数据根**。用户报告"之前保存的很多图片不见了、是不是存储目录搞错了"。核查运行态：数据根**正确**（`~/.trilobite-dev`，见 `<数据根>/run/instance-receipt.json` 的 `data_root` 与 `get_app_config`），不存在写错目录；但 `list_vault_resources`（`src-tauri/src/commands/notes/resources.rs`）只扫**活跃项目** `projects/{active_id}/`（`assets`、`scratch/*`）＋`<数据根>/materials`＋工作区 `ASSETS/assets/Materials/materials`。当前活跃项目是 **TuiCode `32dac39a7f664cf9`**（`get_app_state`/`get_app_config` 一致），Gallery 因此只显示它的 7 张粘贴图；用户大量图片（63 张）在 **Trilobite `e751948de788ab6a`** 项目下。另有历史遗留**两个数据根**：旧 `~/.trilobite`（Sep 5–Oct 1，其 `projects/e751948de788ab6a/assets` 另有 4 张真实图片）与当前开发根 `~/.trilobite-dev`（Sep 11 起），旧根图片当前实例不读取。附带真实缺陷：`~/.trilobite-dev/projects/e751948de788ab6a/assets/2026/09/` 仅有 2 个**测试夹具**（内容 `fake_png_fig1_bytes_0987654321` / `fake_jpeg_cover_bytes_1234567890`，出自 `sidecar/tests/test_epub_import.py:60`），说明该测试未隔离数据目录、把假资产写进了真实数据根。待决：① Gallery 是否需跨项目提示或汇总；② 旧根资产是否合并进新根；③ 修测试的数据目录隔离。本轮未改运行代码、未改 `features.json`。
 
 - [2026-10-07] [用户·FIX] **A2UI 表格圆角、隔行底色与加粗表头（已落地）**。通用 DataTable 使用 10px 圆角描边、偶数行背景、700 表头字重；浅暗宽屏浏览器核对，窄屏仍可横向滚动。样式由主题令牌派生，未扩数据契约。提交 `4fe0b56`。

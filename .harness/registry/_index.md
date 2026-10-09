@@ -14,6 +14,7 @@
 ---
 
 <!-- 新条目追加到这里（上方） -->
+[2026-10-09 15:33] DECISION SNN 程序性记忆复议（Proposed）：核对旧设计与验收，形成循环 SNN 多步策略、教师学习/经验回放与任务级零 LLM 验证方案；不恢复旧探索、不切 Sprint → decisions/2026-10-09-snn-procedural-memory.md
 
 [2026-10-09 15:27] FIX REQ-82 五轮修复：定出「字号没变、灰色没显示」两个真根因——项目 :root=14px 使 text-base/pl-4 缩水为 14px（改用绝对像素 pl-[16px]/text-[16px]，分组标题 text-xs→text-[12px]），且 Tailwind 不为 var(--ink-*) 颜色生成 /透明度 类（改用 App.css 新增 .tlb-faint-text color-mix）；vitest 47 文件 377 项、tsc 0 错误、build 通过，产物类检查确认生成；同类遗留无效透明度类待用户决定
 
