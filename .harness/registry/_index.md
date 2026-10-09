@@ -14,6 +14,8 @@
 ---
 
 <!-- 新条目追加到这里（上方） -->
+[2026-10-09 13:25] FEAT 移除 vault 概念 S2：删除 vault 实体与入口。Rust 删除 vault.rs / commands/vault.rs 及注册，VaultEntry→projects::ProjectRef、vault_id_from_path→project_id_from_path（哈希不变），vaults.json 仅留冷启动迁移兼容，新增 set_active_project 顶替 switch_vault；前端 API 迁移到 listProjects/createProject/setActiveProject/deleteProject，VaultSwitcher→ProjectSwitcher，删除设置「Vault 仓库」标签；顺带修 delete_material 按项目路径解析（原用活跃工作区根，可能删到别的项目）。验证：cargo check 通过、cargo test 114 通过、tsc 0、vitest 367 通过、ui 构建成功。
+
 [2026-10-09 13:06] FEAT 移除 vault 概念 S1：项目路径空间成为工作区唯一权威。require_bound_project 不再比较 binding.vault_id 与当前活跃工作区（改按项目表校验绑定项目存在 + project_id 一致，失败码改 project_not_found）；新增 project_workspace_path 与 bound_project_root，材料相对路径改在该绑定项目路径空间内解析；conv_history 绑定改记录绑定项目 id；delegation 同族 vault 校验移除；data_dir::sync_project_trusted_roots 把已添加项目路径并入 trusted-roots.json（启动 + 建项目）。验证：cargo check 通过、cargo test 114 项通过（并发下 2 项 sidecar 进程组用例为既有 flaky，基线复现）、tsc 0、vitest 367 通过。清单 docs/design/remove-vault-concept.md。待重启应用验收 403 消失。
 
 [2026-10-09 12:20] FIX 侧栏视觉微调：图标栏按钮 36→40px、间距 4→10px、底色改 surface-container 与列表面板区分；对话列表加圆角卡片（rounded-xl + border + shadow）。同时发现并修正一批无效样式：Tailwind 令牌色为裸 var()，`/透明度` 修饰符不生成 CSS，ring-primary/40、bg-primary/10（当前会话高亮）、hover:bg-surface-container/60 等此前全为空写（db674f2→本轮，提交见 git log）。tsc 0 / 367 项 / 构建通过，真机观感待用户确认

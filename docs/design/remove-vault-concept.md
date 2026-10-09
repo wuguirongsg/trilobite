@@ -47,3 +47,20 @@ sidecar（~765 处）
 
 ## 回退
 每阶段一次提交；回退点 = 阶段起点 commit。
+
+## S2 完成（删除实体与入口）
+
+**删除**：`src-tauri/src/vault.rs`、`src-tauri/src/commands/vault.rs`（list_vaults / add_vault / switch_vault / remove_vault / get_active_vault）及其在 lib.rs 的注册；前端 `components/settings/SettingsVaultTab.tsx` 与设置页「Vault 仓库」标签。
+
+**替换**：
+- `VaultEntry` → `commands::projects::ProjectRef`；`vault_id_from_path` → `project_id_from_path`（哈希算法不变，既有项目 id 不漂移）
+- `switch_vault` → `commands::projects::set_active_project`（前端 `switchVault` → `setActiveProject`）
+- `list_vaults` / `add_vault` → `list_projects` / `create_project`；`remove_vault` → `delete_project`
+- `VaultSwitcher` → `ProjectSwitcher`（REQ-63 起它切换的本就是「对话绑定项目」）
+- `vaults.json` 仅保留冷启动迁移兼容（`LegacyVaultsConfig`）
+
+**顺带修复**：`delete_material` 原按「当前活跃工作区根」拼 `.inknote/materials/...` 删除，改为按材料所属项目路径解析 + 路径逃逸防护。
+
+**遗留（S3）**：sidecar 与前端内部 `vault_*` 命名、i18n 键（`settings.vault.*` / `sidebar.switch_vault` / `settings.tabs.vault`）；材料 `ref_path`（`.inknote/materials/<项目id>/…`）与实际写入位置（`<数据根>/materials/<项目id>/…`）不一致 —— 删除时并未真正回收文件；因文件名含内容哈希、可能被多条材料共享，回收前需做引用检查，故本次未改，留作独立事项。
+
+**验证**：cargo check 通过；cargo test 114 通过；tsc 0 错误；vitest 367 通过；ui 生产构建成功。
