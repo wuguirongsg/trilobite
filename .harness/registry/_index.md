@@ -13,6 +13,8 @@
 
 ---
 
+[2026-10-10 23:01] DECISION 更正上一条 Intelligent UI 对比：用户提供 OpenAI 2026-10-07 官方发布，明确为原生组件库 + 生成时编译器 + 流式呈现 + 专项设计训练；与项目受控 A2UI 同类路线，具体协议/交互执行机制未公开，不等同 Visualizations。只读分析，未改 Sprint/features。来源：https://openai.com/zh-Hans-CN/index/gpt-6-for-everyone/
+
 [2026-10-10 22:42] DECISION 只读对比 ChatGPT 所谓 Intelligent UI 与项目 A2UI：官方未核实该命名，暂按 Visualizations 理解；项目为受控 JSON catalog + 宿主渲染 + L2 提交，L3 deferred；官方底层协议未知，无架构决策、未改 Sprint/features。来源：https://learn.chatgpt.com/docs/visualizations
 
 <!-- 新条目追加到这里（上方） -->
