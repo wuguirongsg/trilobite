@@ -46,7 +46,9 @@
     "unsaved": "未保存",
     "saving": "保存中",
     "markdown_edit": "编辑 Markdown",
-    "markdown_preview": "预览 Markdown"
+    "markdown_preview": "预览 Markdown",
+    "document_loading": "正在加载文档预览…",
+    "document_failed": "无法预览该文档，可改用外部应用打开"
   },
   "home": {
     "search": "搜索全部笔记",

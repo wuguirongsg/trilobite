@@ -1,11 +1,20 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import { fileViewerRenderers } from "@file-viewer/vite-plugin";
 
 export default defineConfig(({ mode }) => {
   const noWatch = mode === "no-watch";
 
   return {
-    plugins: [react()],
+    // file-viewer：自托管 worker/wasm/font 资源；只注册实际用到的格式线，
+    // 避免把 iWork / Hangul / WordPerfect / OFD 等无关渲染器一并打进产物。
+    plugins: [
+      react(),
+      fileViewerRenderers({
+        copyAssets: true,
+        formats: ["pdf", "docx", "docm", "xlsx", "xlsm", "pptx", "pptm"],
+      }),
+    ],
     clearScreen: false,
     server: {
       port: 31420,

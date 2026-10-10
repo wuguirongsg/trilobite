@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use base64::Engine as _;
 use serde::Deserialize;
 use tauri::{Manager, State};
 use trilobite_capability::{
@@ -219,4 +220,31 @@ pub fn resolve_workspace_path(
         .allow_file(&absolute)
         .map_err(|e| e.to_string())?;
     Ok(absolute.to_string_lossy().into_owned())
+}
+
+
+/// 单个内嵌预览文件的字节上限（REQ-83）。超过则由前端回落到「外部打开」。
+const MAX_EMBEDDED_PREVIEW_BYTES: u64 = 32 * 1024 * 1024;
+
+/// 读取工作区内文件的原始字节，base64 编码后返回（REQ-83 内嵌文档预览）。
+///
+/// 路径经 ``resolve_workspace_root``（项目根语义）+ ``resolve_in_vault`` 校验，
+/// 与 ``read_workspace_file`` 同一套边界；不新增任意路径读取通道，且仅只读。
+#[tauri::command]
+pub fn read_workspace_file_bytes(
+    path: String,
+    project_id: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<String, String> {
+    let root = state.resolve_workspace_root(project_id.as_deref())?;
+    let absolute = resolve_in_vault(&root, &path)?;
+    let meta = std::fs::metadata(&absolute).map_err(|e| e.to_string())?;
+    if !meta.is_file() {
+        return Err("not a file".into());
+    }
+    if meta.len() > MAX_EMBEDDED_PREVIEW_BYTES {
+        return Err("too large".into());
+    }
+    let bytes = std::fs::read(&absolute).map_err(|e| e.to_string())?;
+    Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
 }

@@ -5,6 +5,7 @@ import { useT } from "../../i18n";
 import { isMarkdownFile } from "../../lib/fileKind";
 import { FileEditor } from "./FileEditor";
 import { ImagePreview } from "./ImagePreview";
+import { DocumentPreview } from "./DocumentPreview";
 import { ExternalFileCard } from "./ExternalFileCard";
 import { MarkdownPreview } from "./MarkdownPreview";
 
@@ -89,6 +90,7 @@ export function FileWorkspace() {
         </div>
       )}
       {current?.kind === "image" && <ImagePreview />}
+      {current?.kind === "document" && <DocumentPreview />}
       {current?.kind === "external" && <ExternalFileCard />}
     </div>
   );

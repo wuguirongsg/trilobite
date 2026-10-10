@@ -852,6 +852,7 @@ pub fn run() {
             commands::workspace_fs::write_workspace_file_scoped,
             commands::workspace_fs::create_workspace_file,
             commands::workspace_fs::resolve_workspace_path,
+            commands::workspace_fs::read_workspace_file_bytes,
             commands::projects::set_active_project,
             commands::sidecar::get_sidecar_port,
             commands::sidecar::ping_sidecar,

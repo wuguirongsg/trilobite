@@ -10,6 +10,8 @@ ui/node_modules/
 # Frontend build
 ui/dist/
 ui/.vite/
+# REQ-83：file-viewer vite 插件在 dev 下把 worker/wasm/font 资源生成到这里
+ui/public/
 
 # Tauri
 src-tauri/target/

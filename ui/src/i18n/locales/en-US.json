@@ -46,7 +46,9 @@
     "unsaved": "Unsaved",
     "saving": "Saving",
     "markdown_edit": "Edit Markdown",
-    "markdown_preview": "Preview Markdown"
+    "markdown_preview": "Preview Markdown",
+    "document_loading": "Loading document preview…",
+    "document_failed": "Could not preview this document. Open it with the default app instead."
   },
   "home": {
     "search": "Search all notes",

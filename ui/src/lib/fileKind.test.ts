@@ -8,13 +8,19 @@ import {
 } from "./fileKind";
 
 describe("classifyWorkspaceFile", () => {
-  it("maps extensions to text, image, or external", () => {
+  it("maps extensions to text, image, document, or external", () => {
     expect(classifyWorkspaceFile("n.md")).toBe("text");
     expect(classifyWorkspaceFile("src/App.tsx")).toBe("text");
     expect(classifyWorkspaceFile(".gitignore")).toBe("text");
     expect(classifyWorkspaceFile("pic.PNG")).toBe("image");
-    expect(classifyWorkspaceFile("deck.pptx")).toBe("external");
-    expect(classifyWorkspaceFile("report.pdf")).toBe("external");
+    // REQ-83：OOXML 与 PDF 进入内嵌预览（document）。
+    expect(classifyWorkspaceFile("deck.pptx")).toBe("document");
+    expect(classifyWorkspaceFile("report.pdf")).toBe("document");
+    expect(classifyWorkspaceFile("book.xlsx")).toBe("document");
+    expect(classifyWorkspaceFile("memo.docx")).toBe("document");
+    // 旧版二进制格式仍走外部打开（.ppt 渲染引擎带水印，需商业授权）。
+    expect(classifyWorkspaceFile("legacy.ppt")).toBe("external");
+    expect(classifyWorkspaceFile("archive.zip")).toBe("external");
   });
 });
 

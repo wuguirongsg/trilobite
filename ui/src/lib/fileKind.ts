@@ -1,4 +1,4 @@
-export type WorkspaceFileKind = "text" | "image" | "external";
+export type WorkspaceFileKind = "text" | "image" | "document" | "external";
 
 const TEXT_EXT = new Set([
   "md", "markdown", "txt", "json", "jsonc", "yaml", "yml", "toml", "xml",
@@ -10,6 +10,9 @@ const TEXT_EXT = new Set([
 ]);
 
 const IMAGE_EXT = new Set(["png", "jpg", "jpeg", "webp", "gif", "svg"]);
+// 内嵌文档预览（REQ-83）：OOXML 与 PDF。二进制 .doc/.xls/.ppt 保持 external
+// （.ppt 渲染引擎带水印、需商业授权，统一交给外部应用打开）。
+const DOCUMENT_EXT = new Set(["pdf", "docx", "docm", "xlsx", "xlsm", "pptx", "pptm"]);
 const MARKDOWN_EXT = new Set(["md", "markdown"]);
 
 const LANG: Record<string, string> = {
@@ -37,6 +40,7 @@ export function extname(relativePath: string): string {
 export function classifyWorkspaceFile(relativePath: string): WorkspaceFileKind {
   const ext = extname(relativePath);
   if (IMAGE_EXT.has(ext)) return "image";
+  if (DOCUMENT_EXT.has(ext)) return "document";
   if (TEXT_EXT.has(ext)) return "text";
   return "external";
 }

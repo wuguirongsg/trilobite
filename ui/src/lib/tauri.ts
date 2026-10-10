@@ -227,6 +227,9 @@ export const api = {
     }),
   readWorkspaceFile: (path: string, projectId?: string | null) =>
     invoke<string>("read_workspace_file", { path, projectId: projectId ?? null }),
+  // REQ-83：内嵌文档预览读取文件原始字节（base64），路径经与 readWorkspaceFile 相同的校验。
+  readWorkspaceFileBytes: (path: string, projectId?: string | null) =>
+    invoke<string>("read_workspace_file_bytes", { path, projectId: projectId ?? null }),
   writeWorkspaceFile: (path: string, content: string, projectId?: string | null) =>
     invoke<void>("write_workspace_file", { path, content, projectId: projectId ?? null }),
   createWorkspaceFile: (path: string, content: string, projectId?: string | null) =>
