@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-10] [用户·PLAN/BUILD·已排期] 协作浏览器开始开发，用户选择 **Trilobite 内置独立窗口，首轮只做显示与手动操作**。B01 手动原型 → B02 隐私/接管 → B03 Agent 同页工具 → B04 登录/恢复 → B05 选品验收；本轮不接入 Agent。见 `docs/design/2026-10-10-browser-prototype-tasks.md`，已新增 features 并更新当前阶段，旧未收口项保留。
+
 - [2026-10-10] [用户·DESIGN·澄清] **真实可见的协作浏览器（Proposed / planned）**：不是无头镜像；用户和 Agent 共同使用同一真实网页/登录态，轮流接管，左浏览器右对话，macOS 优先、Windows 随后。上一版画面流主路径撤回；建议先做 Tauri 原生 WebView P0，核验原生输入仲裁、自动化、popup 与持久数据存储，不达标再评估 CEF，不自动换栈。保留私密接管与 runs.db 持久人工任务设计；交易/发信禁止。见 `docs/design/2026-10-10-shared-browser-implementation-plan.md` 顶部修订与 `.harness/registry/decisions/2026-10-10-visible-shared-browser.md`；未实现、未验证 1688、未切 Sprint/features。
 
 - [2026-10-09] [BUILD/VERIFY] **SNN 自主取证原型已试跑（experimental，完整验收未通过）**：独立 Rust 循环策略/局部学习/回放/检查点/推理及增量训练 worker；5 种策略×5 种子夹具回放，SNN T2 可解项目37/40、网页38/40，旧技能下降7.5pp超过5pp门槛；线性对照均通过。7 项测试与严格 Clippy通过。真实教师/工具、跨工具长延迟、漂移及产品接入仍待做，见 `docs/testing/2026-10-09-snn-evidence-pilot.md`。整体目标 active，features/Sprint不变。
@@ -251,6 +253,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 - [2026-09-07] [用户确认] 智能体自操作采用交错迭代：Goal Agenda 后插入类型化动作协议与 L0 应用内控制；主动消息 Outbox、设置变更提案在 Scheduler 与 Outcome 具备后再进入当前开发队列。详见 `docs/design/2026-09-07-agent-self-operation-control-plane-design.md`。
 
 ## 已知约束与坑
+
+- [2026-10-10] WK 原生浏览器 P0：wry 0.54.4 的新建 WebView `.url()` 在 WK URL 尚未初始化时 panic；须用加载事件缓存。自定义 UI 协议的 opaque origin 不可作相等比较，shell 导航校验应保持 nonce/authority/path；macOS 原生父 frame 与 CSS 视口存在标题栏高度差，须测量换算，不写死 DPI/高度。完整宿主测试可能被既有 Keychain 流程阻塞；只用无凭据 smoke host 验浏览器，不批准额外凭据访问、不修改凭据边界。见 `docs/testing/2026-10-10-browser-manual-prototype.md`。
 
 - [2026-10-10] 协作浏览器不能把 SSE 重放、120 秒 auth_gate 或 RuntimeInstanceManager trait 当成已具备持久人工续办/浏览器回收：需显式 checkpoint/suspend/resume、输入 drain/fencing。原生视图需宿主生命周期管理；独立浏览器子进程路线才需扩展目前仅 sidecar/local_ai 的实例 receipt。详见 `.harness/state/constraints.md` 与协作浏览器实现方案；当前未实施。
 

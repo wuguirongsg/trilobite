@@ -1,9 +1,40 @@
 {
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
   "_project": "Trilobite",
-  "_sprint": "Agent 实时生成界面（A2UI 协议 + Material 3 设计语言）",
-  "_updated": "2026-10-07",
+  "_sprint": "可见协作浏览器 · 手动独立窗口原型",
+  "_updated": "2026-10-10",
   "features": [
+    {
+      "id": "feat-browser-manual-prototype",
+      "description": "macOS 内置独立浏览器窗口：真实网页视图、地址栏、前后退刷新、原生手动输入和窗口隐藏重开；首轮不接入 Agent",
+      "acceptance": "URL/调用来源/profile 隔离测试、前端回归与构建通过；macOS 真实窗口完成网页导航、中文输入、缩放、隐藏重开；外站宿主权限拒绝、popup 限制明确；未经实机验收不置 true",
+      "depends_on": [],
+      "passes": false
+    },
+    {
+      "id": "feat-browser-control-privacy",
+      "description": "可见浏览器的宿主控制权与隐私闸门、原生人工输入接管屏障和 Agent 观察旁路限制",
+      "depends_on": ["feat-browser-manual-prototype"],
+      "passes": false
+    },
+    {
+      "id": "feat-browser-agent-adapter",
+      "description": "现有 ReAct 经鉴权 Host 类型化工具操作同一可见网页，具备串行、元素失效校验和受控人机接管闭环",
+      "depends_on": ["feat-browser-control-privacy"],
+      "passes": false
+    },
+    {
+      "id": "feat-browser-login-resume",
+      "description": "协作浏览器登录 popup 与有限标签、持久 profile、runs.db 人工任务/checkpoint/suspend/resume 和安全动作对账",
+      "depends_on": ["feat-browser-agent-adapter"],
+      "passes": false
+    },
+    {
+      "id": "feat-browser-ecommerce-verify",
+      "description": "协作浏览器受监督跨境电商选品证据清单、真实 macOS 发行与安全闭环验收，禁止交易和发信",
+      "depends_on": ["feat-browser-login-resume"],
+      "passes": false
+    },
     {
       "id": "feat-gallery-all-projects",
       "description": "Gallery 资源列表跨项目：list_vault_resources 支持 scope=all，资源标注归属项目，UI 提供项目筛选；跨项目资源只支持预览/打开/删除",
