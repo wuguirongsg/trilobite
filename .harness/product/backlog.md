@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-10] [用户·DESIGN] **协作浏览器详细实现方案（Proposed / planned）**：用户确认 macOS 优先、Windows 随后；建议内置 BrowserWorkspace + Rust Broker/Supervisor + 独立 Playwright worker/专用持久 Chromium，首版纳入登录 popup、输入 drain/fencing、私密接管、runs.db 内持久 HumanTask/checkpoint/CAS resume；选品只开放受控搜索/查看与证据产物，交易/发信禁止。先做原生 P0 验证 IME/Retina/sandbox/登录，不承诺 1688 已兼容。详见 `docs/design/2026-10-10-shared-browser-implementation-plan.md` 与 `.harness/registry/decisions/2026-10-10-shared-browser-implementation.md`；未实现、未切 Sprint/features。
+
 - [2026-10-09] [BUILD/VERIFY] **SNN 自主取证原型已试跑（experimental，完整验收未通过）**：独立 Rust 循环策略/局部学习/回放/检查点/推理及增量训练 worker；5 种策略×5 种子夹具回放，SNN T2 可解项目37/40、网页38/40，旧技能下降7.5pp超过5pp门槛；线性对照均通过。7 项测试与严格 Clippy通过。真实教师/工具、跨工具长延迟、漂移及产品接入仍待做，见 `docs/testing/2026-10-09-snn-evidence-pilot.md`。整体目标 active，features/Sprint不变。
 
 - [2026-10-09] [用户·DESIGN] **oxicuda-snn 分析前自主取证实验（Proposed / planned）**：按项目文件读取→增量联网学习→环境漂移→重启保持验证程序性肌肉记忆。取证阶段零 LLM，最终分析允许 LLM；加入足够证据不再查、失败改路与让渡反例，冻结/输出头/无回放/简单学习器对照及真实工具复核。建议目标 90% 自主成功、20pp 学习收益、旧技能下降≤5pp；尚未实施，详见 `docs/design/2026-10-09-snn-evidence-preparation-experiment.md`。不切 Sprint/features。
@@ -249,6 +251,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 - [2026-09-07] [用户确认] 智能体自操作采用交错迭代：Goal Agenda 后插入类型化动作协议与 L0 应用内控制；主动消息 Outbox、设置变更提案在 Scheduler 与 Outcome 具备后再进入当前开发队列。详见 `docs/design/2026-09-07-agent-self-operation-control-plane-design.md`。
 
 ## 已知约束与坑
+
+- [2026-10-10] 协作浏览器不能把 SSE 重放、120 秒 auth_gate 或 RuntimeInstanceManager trait 当成已具备持久人工续办/浏览器回收：需显式 checkpoint/suspend/resume、输入 drain/fencing，并扩展目前仅 sidecar/local_ai 的实例 receipt。详见 `.harness/state/constraints.md` 与协作浏览器实现方案；当前未实施。
 
 - [2026-10-09] Gallery 跨项目视图下 `VaultResource.relative_path` 不再唯一（不同项目可有相同的 `.inknote/agent-scratch/...` 逻辑前缀）。任何消费 `list_vault_resources` 的调用点都必须按 `(project_id, relative_path)` 组合处理，否则会出现 React key 冲突、预览串图、误删。— 跨项目资源只提供预览/打开/删除，不提供「复制路径嵌入笔记」；解析与删除按归属项目数据目录，白名单仍严格限制在数据根内。
 
