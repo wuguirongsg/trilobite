@@ -13,6 +13,8 @@
 
 ---
 
+[2026-10-10 22:42] DECISION 只读对比 ChatGPT 所谓 Intelligent UI 与项目 A2UI：官方未核实该命名，暂按 Visualizations 理解；项目为受控 JSON catalog + 宿主渲染 + L2 提交，L3 deferred；官方底层协议未知，无架构决策、未改 Sprint/features。来源：https://learn.chatgpt.com/docs/visualizations
+
 <!-- 新条目追加到这里（上方） -->
 
 [2026-10-10 22:38] DECISION 用户澄清不是无头：改为真实可见的人机协作浏览器，撤回画面流默认路线；建议先验证 Tauri 原生 WebView，同页会话/原生输入接管/私密登录，不达标再评估 CEF；最终引擎未定，未实现、未验证 1688、未切 Sprint/features → decisions/2026-10-10-visible-shared-browser.md
