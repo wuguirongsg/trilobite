@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>手动浏览测试页</title>
+<style>
+  body { font: 16px/1.7 system-ui, sans-serif; color: #202124; background: #fff; max-width: 680px; margin: 48px auto; padding: 0 28px; }
+  h1 { font-size: 28px; line-height: 1.3; } label { display: block; margin-top: 24px; }
+  input, textarea, button { font: inherit; box-sizing: border-box; }
+  input, textarea { display: block; width: 100%; padding: 10px; border: 1px solid #777; border-radius: 6px; }
+  button { padding: 8px 16px; margin-top: 18px; cursor: pointer; }
+  :focus-visible { outline: 3px solid #185abc; outline-offset: 3px; } a { color: #185abc; }
+</style>
+<h1>手动浏览测试页</h1>
+<p>这是内置的虚构测试内容，不是电商网站，也不代表已登录任何账号。此页没有网络提交。</p>
+<label for="query">中文输入测试</label>
+<input id="query" autocomplete="off" placeholder="例如：便携咖啡杯">
+<label for="notes">复制粘贴与多行输入</label>
+<textarea id="notes" rows="4" placeholder="在这里粘贴或编辑文字"></textarea>
+<button onclick="document.getElementById('result').textContent='按钮点击成功。输入内容仅留在当前网页，未提交。'">测试点击</button>
+<p id="result" role="status"></p>
+<p><a href="https://example.com/">打开公共示例网站</a> · <a href="https://example.com/" target="_blank">测试弹窗限制</a></p>
+</html>

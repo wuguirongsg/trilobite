@@ -38,6 +38,7 @@ export default defineConfig(({ mode }) => {
           main: "index.html",
           "quick-capture": "quick-capture.html",
           companion: "companion.html",
+          browser: "browser.html",
         },
       },
     },

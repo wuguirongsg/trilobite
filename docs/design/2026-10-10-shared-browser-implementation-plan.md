@@ -1,10 +1,10 @@
 # 协作浏览器工作区：研究与实现方案
 
 - 日期：2026-10-10
-- 状态：**Proposed / planned**。本次完成源码核对、官方资料研究与设计；没有实现浏览器工作区，没有实际登录 1688，没有性能或网站兼容性实测结论。
+- 状态：完整协作方案仍为 **Proposed / planned**；后续已启动 **experimental 手动浏览原型**，见[最小原型任务计划](2026-10-10-browser-prototype-tasks.md)。未接入 Agent、未实际登录 1688；是否完成只以 features.json 为准。
 - 用户已确认：**macOS 优先，Windows 随后**；左侧是真实可见、可直接操作的浏览器，右侧 Agent；用户和 Agent 共享页面与登录态。用户已明确纠正：**不是无头浏览器**。
 - 范围：Trilobite 内置能力，首个纵向场景为受监督的跨境电商选品；不是浏览器内核重造，也不是完整电商 ERP。
-- 关联：[当前有效修订 ADR](../../.harness/registry/decisions/2026-10-10-visible-shared-browser.md)、[9 月概念 ADR](../../.harness/registry/decisions/2026-09-11-shared-browser-workspace.md)、[已被修订的画面流 ADR](../../.harness/registry/decisions/2026-10-10-shared-browser-implementation.md)。当前 Sprint 与 features 不变。
+- 关联：[当前有效修订 ADR](../../.harness/registry/decisions/2026-10-10-visible-shared-browser.md)、[9 月概念 ADR](../../.harness/registry/decisions/2026-09-11-shared-browser-workspace.md)、[已被修订的画面流 ADR](../../.harness/registry/decisions/2026-10-10-shared-browser-implementation.md)。用户随后确认内置独立窗口、首轮仅手动显示与操作；Sprint/features 已按该收窄范围规划，右侧首轮不挂载 AgentPanel。
 
 ## 当前有效修订：真实可见的人机协作浏览器
 

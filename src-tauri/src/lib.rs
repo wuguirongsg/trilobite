@@ -1,4 +1,5 @@
 pub mod app_control;
+pub mod browser_workspace;
 pub mod commands;
 pub mod data_dir;
 pub mod generation;
@@ -31,6 +32,20 @@ use tauri::{
     Emitter, Manager, WebviewWindowBuilder, WindowEvent,
 };
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+
+fn guard_browser_ipc(
+    handler: impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static,
+) -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
+    move |invoke| {
+        // External content must not call custom commands, including commands
+        // without explicit ACL permission files. Plugin ACL is webview-scoped.
+        if browser_workspace::is_untrusted_page(invoke.message.webview_ref().label()) {
+            invoke.resolver.reject("外站网页无权调用 Trilobite 命令");
+            return true;
+        }
+        handler(invoke)
+    }
+}
 
 fn show_quick_capture(app: &tauri::AppHandle) {
     let window = app.get_webview_window("quick-capture").or_else(|| {
@@ -433,6 +448,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_clipboard_manager::init())
+        .register_uri_scheme_protocol(browser_workspace::DEMO_SCHEME, |_, request| browser_workspace::demo_response(request))
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, _shortcut, event| {
@@ -467,6 +483,7 @@ pub fn run() {
                 .map_err(|e| {
                     tauri::Error::Io(std::io::Error::new(std::io::ErrorKind::Other, e))
                 })?;
+            app.manage(browser_workspace::BrowserWorkspaceState { data_root: data_dir.clone() });
             crate::logging::init(&data_dir);
             // 源码运行时可能不在 `.app`/Cargo `target` 目录内，此时 Tauri
             // `resource_dir()` 会返回 UnknownPath。回退到可执行文件目录（或数据根），
@@ -784,7 +801,11 @@ pub fn run() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(guard_browser_ipc(tauri::generate_handler![
+            browser_workspace::open_browser_workspace,
+            browser_workspace::browser_attach,
+            browser_workspace::browser_navigate,
+            browser_workspace::browser_manual_action,
             commands::voice::get_voice_context,
             commands::voice::set_voice_config,
             commands::voice::claim_voice,
@@ -950,7 +971,7 @@ pub fn run() {
             commands::projects::list_dev_log,
             commands::projects::append_dev_log_entry,
             commands::projects::search_dev_log,
-        ])
+        ]))
         .build(tauri::generate_context!())
         .expect("error while running tlb application")
         .run(|app_handle, event| {
