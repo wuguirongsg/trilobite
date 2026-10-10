@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-10-10 22:38] DECISION 用户澄清不是无头：改为真实可见的人机协作浏览器，撤回画面流默认路线；建议先验证 Tauri 原生 WebView，同页会话/原生输入接管/私密登录，不达标再评估 CEF；最终引擎未定，未实现、未验证 1688、未切 Sprint/features → decisions/2026-10-10-visible-shared-browser.md
+
 [2026-10-10 22:26] DECISION 协作浏览器详细方案（Proposed / planned）：macOS 优先、Windows 随后；持久 Chromium + Host 仲裁/私密接管 + runs.db 人工任务与 checkpoint，登录 popup/安全恢复前移首版，先做原生 P0；未实现、未验证 1688、未切 Sprint/features → decisions/2026-10-10-shared-browser-implementation.md
 
 [2026-10-09 16:49] DONE SNN 独立实验原型与五种子试跑（experimental）：局部学习/回放/检查点/workers可运行，7项测试通过；旧技能下降7.5pp未达标，线性对照更强；真实教师/工具与完整目标仍待验证 → sessions/2026-10-09-1649.md

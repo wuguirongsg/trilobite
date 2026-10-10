@@ -1,6 +1,8 @@
 # 工作中新增约束
 
-- [2026-10-10] 协作浏览器设计不能把 ChatRun 的事件重连当执行恢复：当前 Supervisor 重启把活动 run 标 interrupted，start 按 turn 去重，ReAct 非授权工具可并行；auth_gate 仅 120 秒内存等待。持久人工接管需 runs.db 同库 checkpoint/HumanTask、明确 suspend/resume 与浏览器资源串行屏障。RuntimeInstanceManager 的 children/receipt 当前也仅登记 sidecar/local_ai，浏览器回收需扩展。— 源码核对，详见 `docs/design/2026-10-10-shared-browser-implementation-plan.md`，尚未实施。
+- [2026-10-10] 真实原生网页的人工输入可绕过 Agent 队列，接管必须验证宿主/原生输入屏障，不能只靠 React 遮罩或取消 LLM。当前锁定 Tauri 2.10.3 子视图 API 受 unstable feature 约束，没有 latest 的 eval_with_callback；WK data_store_identifier 要求 macOS 14+。不同平台需专属自动化与 profile 适配，不能直接沿用 Chromium Playwright。— 依据锁定上游源码，见 `registry/decisions/2026-10-10-visible-shared-browser.md`；尚未原型验证，不自动提高最低系统版本。
+
+- [2026-10-10] 协作浏览器设计不能把 ChatRun 的事件重连当执行恢复：当前 Supervisor 重启把活动 run 标 interrupted，start 按 turn 去重，ReAct 非授权工具可并行；auth_gate 仅 120 秒内存等待。持久人工接管需 runs.db 同库 checkpoint/HumanTask、明确 suspend/resume 与浏览器资源串行屏障。原生视图需宿主生命周期管理；采用独立浏览器子进程时，才需扩展当前仅登记 sidecar/local_ai 的 RuntimeInstanceManager children/receipt。— 源码核对，详见 `docs/design/2026-10-10-shared-browser-implementation-plan.md`，尚未实施。
 
 - [2026-10-08] `features.json` 的 `_readme` 规定只允许把 `passes` 由 false 改为 true、**禁止删除条目或改 description**；因此已退役的功能无法在 features.json 中表达。世界观察 + OrganismCore 共 36 条相关条目仍为 `passes=true`，与代码现实不一致。若要消除该不一致，需用户先放宽该协议约束；在此之前，ADR（`registry/decisions/2026-10-08-retire-autonomy-and-organism.md`）、`current-sprint.md`、README 与本文件是退役事实的权威记录。
 

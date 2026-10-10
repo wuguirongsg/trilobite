@@ -1,7 +1,7 @@
 # ADR：协作浏览器先做一等应用视图，成熟后再插件化
 
 - 日期：2026-09-11
-- 状态：Proposed；技术细节与首版范围已由 [2026-10-10 实现 ADR](2026-10-10-shared-browser-implementation.md) 修订，以新 ADR 和详细方案为准；功能仍未实现。
+- 状态：Proposed；以 [2026-10-10 真实可见协作浏览器 ADR](2026-10-10-visible-shared-browser.md) 和详细方案顶部修订为准。中间的画面流方案已因用户澄清撤回；功能仍未实现。
 - 关联能力：Playwright 浏览器工具、Chromium runtime artifact、AppAction、工具授权、动态工作流 HumanTask
 
 ## 背景

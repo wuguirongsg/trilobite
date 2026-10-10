@@ -2,9 +2,79 @@
 
 - 日期：2026-10-10
 - 状态：**Proposed / planned**。本次完成源码核对、官方资料研究与设计；没有实现浏览器工作区，没有实际登录 1688，没有性能或网站兼容性实测结论。
-- 用户已确认：**macOS 优先，Windows 随后**；左侧浏览器、右侧 Agent；允许用户手动登录并把同一会话交给 Agent。
+- 用户已确认：**macOS 优先，Windows 随后**；左侧是真实可见、可直接操作的浏览器，右侧 Agent；用户和 Agent 共享页面与登录态。用户已明确纠正：**不是无头浏览器**。
 - 范围：Trilobite 内置能力，首个纵向场景为受监督的跨境电商选品；不是浏览器内核重造，也不是完整电商 ERP。
-- 关联：[9 月概念 ADR](../../.harness/registry/decisions/2026-09-11-shared-browser-workspace.md)、[本次技术 ADR](../../.harness/registry/decisions/2026-10-10-shared-browser-implementation.md)。当前 Sprint 与 features 不变。
+- 关联：[当前有效修订 ADR](../../.harness/registry/decisions/2026-10-10-visible-shared-browser.md)、[9 月概念 ADR](../../.harness/registry/decisions/2026-09-11-shared-browser-workspace.md)、[已被修订的画面流 ADR](../../.harness/registry/decisions/2026-10-10-shared-browser-implementation.md)。当前 Sprint 与 features 不变。
+
+## 当前有效修订：真实可见的人机协作浏览器
+
+以下修订取代本文件原第 1、3–5、9、13–14 节中的引擎、显示和输入技术选型；原文保留为研究历史，不再是实施指令。任务持久化、私密接管、授权与证据等设计可继续复用，但需按最终引擎重新评审。
+
+### 产品定义与交互
+
+不是给无头浏览器做画面镜像，而是让用户正常使用一个真实浏览器，同时允许 Agent 在**同一活动页面、同一标签页集合、同一登录会话**中操作。
+
+- 左侧：真实网页视图、地址栏、前进/后退、刷新与有限标签页；原生鼠标、键盘、中文输入、复制粘贴和网页登录。
+- 右侧：复用 AgentPanel，呈现任务、动作摘要、人工等待与选品结果。保留现有视觉体系和正常聊天入口，不做全量 UI 重写。
+- 控制状态始终可见：用户操作 / Agent 操作 / 等待用户。共享使用不等于双方同时输入；实际动作需要仲裁。
+- 用户正常打开网站并登录，可点击“交给 Agent”；Agent 遇到登录、验证码或不明确操作时停止，请求用户接管。
+- 用户可随时请求接管；可信宿主撤销 Agent 输入权、等待已发输入完成或对账后再开放人工输入。登录默认进入私密模式，暂停 Agent 的 DOM、截图等观察；用户明确交还后，Agent 重新观察再继续，不使用旧坐标和旧元素引用。
+
+### 推荐架构：原生显示面 + 受控 Agent 适配器
+
+```text
+Trilobite / Tauri 窗口
+├─ 左：BrowserSurface（真实原生网页视图；不可信外站）
+└─ 右：AgentPanel（可信 React UI）
+              │
+Python Agent ─┴─ 鉴权 Host API → Rust BrowserBroker
+                                  ├─ 控制权、隐私、策略、审计
+                                  ├─ 原生视图生命周期、布局、焦点、弹窗
+                                  └─ NativeBrowserAdapter → 同一 BrowserSurface
+```
+
+Agent 仍使用现有 ReAct 和 `get_llm()`。先做内置 BrowserWorkspace + browser tool pack，选品是技能/任务模板；暂不建设通用可安装 UI 插件 ABI。外站视图不得获得可信 React 页面的 Tauri IPC、Host token 或任意工具权限。
+
+**不再默认需要** Python BrowserWorker、帧传输 WebSocket、Canvas 镜像和人工 IME 转发。Agent 按需截图属于观察，不是左侧网页的显示方案。仅设置 Playwright `headless=False` 会打开外部浏览器窗口，不能因此宣称已实现应用内嵌入。
+
+### 引擎决策门：先验证，不提前替换框架
+
+| 候选 | 当前建议 | 必须验证的代价或缺口 |
+|---|---|---|
+| Tauri 原生子 WebView | **首先做 macOS P0**，最小增量；不是已选定的最终引擎 | macOS WKWebView 的 Agent 自动化、原生输入仲裁、登录弹窗、持久会话与目标站兼容性；Windows 后续需 WebView2 适配 |
+| 原生嵌入 CEF / Chromium | 原生 WebView 不达标时评估 | Rust/C++ 桥、原生窗口和消息循环、子进程、独立运行时分发、签名更新；不能直接把现有 Playwright Chromium artifact 当 CEF 库 |
+| Electron 浏览器应用/工作区 | 仅在另行批准扩大范围后评估 | 可用 WebContentsView 承载真实网页，但引入另一桌面栈；本次不据此替换 Tauri |
+| 外部 headed Chrome | 可作为共享控制实验，不是完整交付形态 | 独立窗口不满足内置左侧浏览器要求，且原生人工输入也需仲裁 |
+
+Tauri 在 macOS 使用 WKWebView、Windows 使用 WebView2，不能拿当前 Chromium Playwright 工具直接控制两者。[平台引擎说明](https://v2.tauri.app/reference/webview-versions/)。以下必须针对仓库锁定的 **Tauri 2.10.3 / wry 0.54.4** 验证，而非照搬 latest 文档：
+
+- 锁定版本的子 WebView builder 受 `unstable` feature 约束；不能默认稳定 API 已覆盖需求。
+- macOS 可研究经原生 WKWebView handle 调用带 completion handler 的 JS 接口；这是待实现的适配器，不是已有 Playwright 支持。2.10.3 源码没有 latest 文档中的 `eval_with_callback`；若依赖升级，须另行评审。JS 合成点击也不能替代所有原生用户激活、跨域 iframe 与系统认证操作。
+- WKWebView 的 `data_store_identifier` 支持 macOS 14+；不能承诺任意旧系统上的独立持久 profile 目录，也不能未经确认提高最低系统版本。用引擎专属 profile descriptor，不沿用“所有引擎都有 Chromium userDataDir”的假设。
+- 登录 popup 在 macOS 需要共享正确的 WebView configuration；Windows 需要对应的 environment。不能只沿用 React 的 `window.open` 补丁。
+
+依据：[锁定 Tauri 2.10.3 源码](https://raw.githubusercontent.com/tauri-apps/tauri/tauri-v2.10.3/crates/tauri/src/webview/mod.rs)、[Apple evaluateJavaScript](https://developer.apple.com/documentation/webkit/wkwebview/evaluatejavascript(_:completionhandler:))。Windows 可研究原生 WebView2 的 [CDP 调用接口](https://learn.microsoft.com/en-us/microsoft-edge/webview2/how-to/chromium-devtools-protocol)，不必默认暴露远程调试 TCP 端口。CEF 与 Electron 仅为候选，见 [CEF 官方说明](https://github.com/chromiumembedded/cef/blob/master/README.md)、[WebContentsView](https://www.electronjs.org/docs/latest/api/web-contents-view)。
+
+### 原生输入是新的关键安全点
+
+只限制 Agent 命令队列，不会阻止用户直接点击原生 WebView。必须在宿主/原生层处理输入权：Agent 操作时，人工点击先触发接管并被拦截；旧动作完成或进入结果不明处理后，再启用用户输入。需实测原生覆盖层、输入事件拦截或等效机制，React DOM 遮罩不保证覆盖原生子视图。快捷键、菜单、弹窗和原生对话框也要纳入暂停规则。
+
+做不到这一点，P0 不通过；不能只显示“Agent 已暂停”便称为可靠接管。登录私密模式也需阻止其他同 run 工具绕过观察闸门，不允许全局截图、任意脚本或 profile 文件读取成为旁路。对同 OS 用户恶意代码的强隔离仍不在现有能力中。
+
+### 修订后的实现顺序与验收
+
+1. **P0 原生技术验证**：在现有 Tauri 窗口嵌入真实网页，正常中文输入与人工登录；Agent 经适配器观察/导航/执行受控搜索，并证明操作的是同一页面，没有另开后台 Chromium。验证真实输入接管屏障、popup 配置、独立持久数据存储、重启后的登录态和外站无法调用宿主权限。先用受控测试站，再由用户实际验证 1688；后者未验证。
+2. **P1 工作区与会话**：加入地址栏、有限标签页、现有 AgentPanel 和引擎适配接口；Host 管理视图生命周期/焦点/布局。profile 与引擎绑定，不承诺不同引擎间自动迁移 Cookie 或登录态。
+3. **P2 人机接管闭环**：控制权版本、排队动作失效、私密人工模式、重新观察、runs.db 内 HumanTask/checkpoint/suspend/resume。页面和未提交表单不保证崩溃后复原；恢复先对账，不自动重放结果不明的外部动作。
+4. **P3 选品场景与发行验证**：受控搜索/筛选/查看、来源和时间标注的候选清单、macOS 签名发行；不允许采购、付款或发信。Windows 随后实现 WebView2 适配和原生验收。
+
+若 P0 不满足目标站、自动化或安全要求，停在设计决策门，提交 CEF 代价与原型结果再选型，不静默换成画面流或更换桌面框架。当前仅修订设计，所有阶段均为 **planned / 未验收**。
+
+---
+
+## 修订前研究存档（非当前实施指令）
+
+以下保留的是按最初“无头”描述形成的技术方案。其画面流主路径与原生窗口仅作降级的判断已撤回；不得绕过上面的原生 P0 决策门。源码核对、授权和任务持久化分析可作为参考，不代表所有旧建议仍有效。
 
 ## 1. 结论与产品边界
 

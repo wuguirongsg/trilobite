@@ -1,7 +1,7 @@
 # ADR：协作浏览器的受管 Chromium、控制仲裁与持久人工等待
 
 - 日期：2026-10-10
-- 状态：**Proposed / planned**。研究和设计完成，功能未实施；平台顺序已由用户确认，其他决策等待评审。
+- 状态：**历史方案，技术主路径已撤回**。用户澄清不是无头浏览器；以 [真实可见协作浏览器 ADR](2026-10-10-visible-shared-browser.md) 和详细方案顶部修订为准。下文保留研究历史，不再作为实施指令；功能仍未实施。
 - 承接：[2026-09-11 概念 ADR](2026-09-11-shared-browser-workspace.md)。本 ADR 对其技术细节和首版范围作修订，不更改当前 Sprint 或 features。
 - 详细方案：[协作浏览器实现方案](../../../docs/design/2026-10-10-shared-browser-implementation-plan.md)。
 
