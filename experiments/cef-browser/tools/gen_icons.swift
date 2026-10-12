@@ -2,7 +2,8 @@
 // foreground colour. Usage:  swift tools/gen_icons.swift <out_dir>
 //
 // The CEF host embeds these PNGs (see src/host.rs) so the toolbar shows real
-// icons instead of text glyphs.
+// icons instead of text glyphs. Both the canvas AND glyph scale for Retina;
+// drawing a 1x glyph into a 2x canvas makes CEF display it at half size.
 
 import AppKit
 
@@ -45,8 +46,10 @@ func render(_ symbol: String, pointSize: CGFloat, pixels: Int) -> Data? {
 }
 
 for (symbol, name) in symbols {
-    for (scale, px) in [(1, 18), (2, 36)] {
-        guard let data = render(symbol, pointSize: 14, pixels: px) else { continue }
+    for scale in [1, 2] {
+        // 18pt medium-weight glyph, optically centred in a 22pt icon box.
+        let px = 22 * scale
+        guard let data = render(symbol, pointSize: 18 * CGFloat(scale), pixels: px) else { continue }
         let suffix = scale == 2 ? "@2x" : ""
         let path = "\(outDir)/\(name)\(suffix).png"
         do {

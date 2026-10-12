@@ -374,15 +374,17 @@ wrap_window_delegate! {
                 let toolbar_layout = toolbar
                     .set_to_box_layout(Some(&toolbar_settings))
                     .expect("CEF toolbar layout");
-                for (action, one_x, two_x) in [
-                    (NavAction::Back, ICON_BACK_1X, ICON_BACK_2X),
-                    (NavAction::Forward, ICON_FORWARD_1X, ICON_FORWARD_2X),
-                    (NavAction::Reload, ICON_RELOAD_1X, ICON_RELOAD_2X),
+                for (action, name, one_x, two_x) in [
+                    (NavAction::Back, "后退", ICON_BACK_1X, ICON_BACK_2X),
+                    (NavAction::Forward, "前进", ICON_FORWARD_1X, ICON_FORWARD_2X),
+                    (NavAction::Reload, "刷新", ICON_RELOAD_1X, ICON_RELOAD_2X),
                 ] {
                     let mut button_delegate = ToolbarButton::new(action);
                     let button = label_button_create(Some(&mut button_delegate), Some(&CefString::from("")))
                         .expect("CEF toolbar button");
                     style_toolbar_button(&button, 34);
+                    button.set_tooltip_text(Some(&CefString::from(name)));
+                    button.set_accessible_name(Some(&CefString::from(name)));
                     if let Some(mut icon) = toolbar_icon(one_x, two_x) {
                         button.set_image(ButtonState::NORMAL, Some(&mut icon));
                         button.set_image(ButtonState::HOVERED, Some(&mut icon));
