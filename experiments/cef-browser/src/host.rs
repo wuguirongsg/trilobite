@@ -153,6 +153,28 @@ const ADDRESS_BG: u32 = 0xfff8_fafc; // --ink-background
 // Chrome-style unified title bar: the toolbar row shares this height with the
 // reserved window title bar strip.
 const TITLEBAR_HEIGHT: f32 = 40.0;
+// Frameless windows are not draggable by default; the title-bar gutter on the
+// left (around the traffic lights) and a narrow right edge are marked as drag
+// regions so the user can move the window.
+const TITLEBAR_GUTTER_LEFT: i32 = 100;
+const TITLEBAR_GUTTER_RIGHT: i32 = 16;
+
+// Real toolbar icons (SF Symbols rendered to PNG by tools/gen_icons.swift),
+// embedded so the buttons no longer show text glyphs.
+const ICON_BACK_1X: &[u8] = include_bytes!("../assets/icons/back.png");
+const ICON_BACK_2X: &[u8] = include_bytes!("../assets/icons/back@2x.png");
+const ICON_FORWARD_1X: &[u8] = include_bytes!("../assets/icons/forward.png");
+const ICON_FORWARD_2X: &[u8] = include_bytes!("../assets/icons/forward@2x.png");
+const ICON_RELOAD_1X: &[u8] = include_bytes!("../assets/icons/reload.png");
+const ICON_RELOAD_2X: &[u8] = include_bytes!("../assets/icons/reload@2x.png");
+
+/// Build a 1x/2x CEF image from two embedded PNGs.
+fn toolbar_icon(one_x: &'static [u8], two_x: &'static [u8]) -> Option<Image> {
+    let image = image_create()?;
+    image.add_png(1.0, Some(one_x));
+    image.add_png(2.0, Some(two_x));
+    Some(image)
+}
 
 /// Flat toolbar control sized like the WebKit workspace buttons.
 fn style_toolbar_button(button: &LabelButton, min_width: i32) {
@@ -292,22 +314,28 @@ wrap_window_delegate! {
                 let toolbar_settings = BoxLayoutSettings {
                     horizontal: 1,
                     between_child_spacing: 6,
-                    inside_border_insets: Insets { top: 5, left: 78, bottom: 5, right: 12 },
+                    inside_border_insets: Insets { top: 5, left: 100, bottom: 5, right: 16 },
                     cross_axis_alignment: AxisAlignment::CENTER,
                     ..Default::default()
                 };
                 let toolbar_layout = toolbar
                     .set_to_box_layout(Some(&toolbar_settings))
                     .expect("CEF toolbar layout");
-                for (action, glyph) in [
-                    (NavAction::Back, "\u{2190}"),
-                    (NavAction::Forward, "\u{2192}"),
-                    (NavAction::Reload, "\u{21bb}"),
+                for (action, one_x, two_x) in [
+                    (NavAction::Back, ICON_BACK_1X, ICON_BACK_2X),
+                    (NavAction::Forward, ICON_FORWARD_1X, ICON_FORWARD_2X),
+                    (NavAction::Reload, ICON_RELOAD_1X, ICON_RELOAD_2X),
                 ] {
                     let mut button_delegate = ToolbarButton::new(action);
-                    let button = label_button_create(Some(&mut button_delegate), Some(&CefString::from(glyph)))
+                    let button = label_button_create(Some(&mut button_delegate), Some(&CefString::from("")))
                         .expect("CEF toolbar button");
                     style_toolbar_button(&button, 34);
+                    if let Some(mut icon) = toolbar_icon(one_x, two_x) {
+                        button.set_image(ButtonState::NORMAL, Some(&mut icon));
+                        button.set_image(ButtonState::HOVERED, Some(&mut icon));
+                        button.set_image(ButtonState::PRESSED, Some(&mut icon));
+                        button.set_image(ButtonState::DISABLED, Some(&mut icon));
+                    }
                     let mut button_view = View::from(&button);
                     toolbar.add_child_view(Some(&mut button_view));
                     toolbar_layout.set_flex_for_view(Some(&mut button_view), 0);
@@ -372,6 +400,28 @@ wrap_window_delegate! {
 
                 let mut root_view = View::from(&root);
                 window.add_child_view(Some(&mut root_view));
+
+                // A frameless window can't be dragged unless we declare drag
+                // regions; use the title-bar gutter so the strip around the
+                // traffic lights moves the window.
+                let win_width = window.bounds().width;
+                let strip_height = TITLEBAR_HEIGHT as i32;
+                let regions = [
+                    DraggableRegion {
+                        bounds: Rect { x: 0, y: 0, width: TITLEBAR_GUTTER_LEFT, height: strip_height },
+                        draggable: 1,
+                    },
+                    DraggableRegion {
+                        bounds: Rect {
+                            x: win_width - TITLEBAR_GUTTER_RIGHT,
+                            y: 0,
+                            width: TITLEBAR_GUTTER_RIGHT,
+                            height: strip_height,
+                        },
+                        draggable: 1,
+                    },
+                ];
+                window.set_draggable_regions(Some(regions.as_slice()));
                 window.show();
                 browser.request_focus();
             }

@@ -101,3 +101,26 @@ Example Domain 页面、地址栏同步 `https://example.net/`，无弹窗遮挡
 「新签名 app 首次访问钥匙串」的正常行为，已回退这两处试探（恢复原加固设置，不留无效改动）。
 后果：**真实站点首次导航前会弹一次钥匙串授权**（点「允许/始终允许」后正常）；且该弹窗存在
 时会挡住网络页面加载（本地 `data:` 夹具不受影响）。要彻底免提示需稳定签名（打包阶段解决）。
+
+
+## 真图标 + 可拖拽标题栏（2026-10-12 追加）
+
+用户反馈两点：按钮还是文字符号；且无边框标题栏拖不动窗口。
+
+**真图标**：用 SF Symbols 渲染成 PNG 并嵌入（`tools/gen_icons.swift` 生成
+`assets/icons/{back,forward,reload}{,@2x}.png`）。`host.rs` 里 `image_create()` +
+`add_png(1x/2x)` 后用 `LabelButton::set_image(NORMAL/HOVERED/PRESSED/DISABLED)` 挂到按钮，
+按钮文字置空；此前是 ← → ↻ 文字符号。
+
+**可拖拽窗口**：无边框窗口默认不可拖。用 CEF
+`Window::set_draggable_regions([DraggableRegion{bounds, draggable}])` 把标题栏左侧留白
+（交通灯一带，`TITLEBAR_GUTTER_LEFT = 100`）与右缘 16px 声明为拖拽区；工具栏左内边距相应改为 100。
+（CEF 头文件说明：`SetDraggableRegions` 设置「窗口拦截鼠标事件以支持拖拽」的区域，未限平台。）
+
+实机验证：
+- 图标：`c1-toolbar-icons.png`（工具栏条带）——三枚真图标清晰、无底色、大小一致。
+- 拖拽：用 `tools/drag_probe.swift` 合成鼠标拖拽，窗口位置由 `0,34 → 201,34`（水平）与
+  `0,34 → 0,69`（垂直），确认无边框窗口可被拖动。
+
+仍与真 Chrome 有差异：无标签页条、无站点图标；可拖拽区主要是交通灯右侧的留白
+（地址框等交互控件不参与拖动）。
