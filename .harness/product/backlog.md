@@ -262,7 +262,7 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 已知约束与坑
 
-- [2026-10-12] CEF Views 的 macOS 合成标题栏会将 `Panel`/`LabelButton` 背景色作为透明层处理，深色系统外观下会吞没深色导航图标；把子 View 手动下移也会被 CEF 窗口布局覆盖。不要为此临时生成另一套图标资源：实验已提交的 `assets/icons` 是唯一图标来源。若要稳定复用 React/Lucide 的主题化控件，浏览器 chrome 必须由 Tauri/React 宿主拥有，或改用 CEF 的完整 Chrome UI；两者都属于独立架构改动，不能伪装成 CSS 小修。— 2026-10-12 暗色实机复核。
+- [2026-10-12] **更正 22:57 标题栏结论**：此前检查/打包未重编译浏览器，可执行文件仍为 16:21，不能据旧截图断言 CEF 合成层不支持背景。CEF 在控件加入 Window/主题切换时会重置 View 背景；已用窗口级主题色与主题回调修复，保留原生窗口按钮和现有 `assets/icons`，暂固定 WK 浅色工具栏。暗色系统实机输入/前后退/刷新/zoom 已验；运行中系统主题切换未验。每次源代码修改后须先 `cargo build --locked --bins` 再运行 bundler，`cargo check` 不产生新可执行文件。— 见 `docs/testing/2026-10-12-cef-c0-feasibility.md` 23:07 记录。
 
 - [2026-10-12] CEF C0 中 Rust wrapper 的原生窗口能力默认返回 0，需显式启用标准按钮/resize；macOS 粘贴快捷键还需原生 Edit menu/first responder。双视图改造后，Alloy window frame 在实机截图呈现紫色自绘胶囊，违背“原生 macOS 控制”约束；已改为 `RuntimeStyle::DEFAULT`，但因 Mac 锁屏尚未完成实机复核。中文粘贴不是中文 IME 证据，seatbelt 参数不是有效 sandbox 审计。CEF 默认后台组件下载/网络仍存在，无 Agent 不等于离线；产品接入前须审查隐私、组件/安全更新与签名，不以关闭安全更新/禁用 sandbox 换兼容。Windows 当前未实现。— 原生实验记录 `docs/testing/2026-10-12-cef-c0-feasibility.md`。
 

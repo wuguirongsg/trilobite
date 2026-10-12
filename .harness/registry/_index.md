@@ -13,7 +13,9 @@
 
 ---
 
-[2026-10-12 22:57] VERIFY CEF 暗色标题栏复核：当前 Views 合成层忽略 Panel/按钮背景，不能以额外图标变体伪装修复；已撤回试验、记录宿主 chrome 架构约束，浏览器功能状态不变 → ../product/backlog.md
+[2026-10-12 23:07] FIX CEF 统一标题栏改为窗口级主题管理：复用现有图标、保留原生窗口按钮，WK 浅色配色在暗色系统清晰可见；重编译后实机导航/刷新/zoom 与 7 测试通过，纠正旧可执行文件导致的平台限制误判，passes 不变 → ../../docs/testing/2026-10-12-cef-c0-feasibility.md
+
+[2026-10-12 22:57] VERIFY（已于 23:07 更正）此前使用旧可执行文件，“Views 合成层忽略背景/必须迁移宿主”的判断无效；不作为架构约束 → ../product/backlog.md
 
 [2026-10-12 16:26] UI CEF 工具栏换真图标（SF Symbols 渲染嵌入 PNG）并在标题栏加拖拽区（set_draggable_regions，左侧留白+右缘）；Swift 合成拖拽实测窗口可水平/垂直移动；证据 c1-toolbar-icons*.png → docs/testing/2026-10-12-cef-c1-workspace.md
 
