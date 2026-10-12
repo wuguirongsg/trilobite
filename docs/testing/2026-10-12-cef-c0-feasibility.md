@@ -96,3 +96,23 @@ Widevine 等组件缓存以及后台网络日志。没有 Agent 模型调用不�
 `feat-browser-cef-feasibility` 仍为 false。C0 通过并获得后续批准后，才进入 C1
 地址栏/Agent 工作区、C2 主应用接入分发、C3 网站与双平台验收。
 CEF 不等于完整 Chrome，也不保证消除百度/1688 的风控。
+
+## 23:07 标题栏可读性修复（experimental）
+
+- 撤回此前“macOS 合成层忽略 Panel/按钮背景、必须更换宿主”的结论。此前
+  验证路径只做 `cargo check` 与 bundler；浏览器可执行文件时间仍为 16:21，
+  没有包含晚间源代码修改，不能据此判断平台能力。
+- 匹配 SDK 的本地绑定明确说明：控件加入 Window 或主题变化时，CEF 会重置
+  View 背景。现改为窗口级 `SetThemeColor`，首次显示前 `ThemeChanged`，并在
+  `OnThemeColorsChanged` 重新应用；分隔线在自身主题回调重设背景。
+- 保留统一标题栏与原生红黄绿按钮，复用已提交 `assets/icons`，没有生成新图片。
+  工具栏暂固定 WK 浅色配色，不是完整明暗自动切换；不修改外站的颜色偏好。
+  调整窗口大小时重新计算右侧拖动区域。
+- 正确执行 `cargo build --locked --offline --bins` 后打包并启动新程序。
+  macOS 暗色环境实机：初始测试页的图标/提示文字清楚；地址栏输入
+  `https://example.com/` 并回车、后退/前进的地址同步、刷新、原生 zoom 后宽屏
+  工具栏布局均已操作验证。窗口仍打开，测试 profile 为
+  `/private/tmp/trilobite-cef-dark-toolbar`；未登录、未访问凭据。
+- 7 项无默认 feature 测试与完整 binaries 构建通过；设计检测无发现。
+  严格 Clippy 仍被既有 `host.rs:116` 的 `collapsible_if` 阻止，未将其描述为通过。
+  Windows、运行中系统主题切换、IME、安全门槛仍未验，不变更任何 `passes`。

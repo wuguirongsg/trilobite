@@ -150,6 +150,31 @@ const TOOLBAR_FG: u32 = 0xff0f_172a; // --ink-on-surface
 const TOOLBAR_FG_DISABLED: u32 = 0xff94_a3b8; // muted
 const TOOLBAR_HAIRLINE: u32 = 0xffe2_e8f0; // --ink-outline-variant
 const ADDRESS_BG: u32 = 0xfff8_fafc; // --ink-background
+
+// Own the whole chrome palette, including the native textfield's placeholder,
+// caret and selection. Per-View backgrounds set before attachment are reset by
+// CEF's theme notification; setting only those produces mixed light/dark chrome.
+// This manual prototype deliberately keeps the WK workspace's light toolbar.
+fn apply_chrome_theme(window: &Window) {
+    for (id, color) in [
+        (ColorId::COLOR_PRIMARY_BACKGROUND, TOOLBAR_BG),
+        (ColorId::COLOR_PRIMARY_FOREGROUND, TOOLBAR_FG),
+        (ColorId::COLOR_FRAME_ACTIVE, TOOLBAR_BG),
+        (ColorId::COLOR_FRAME_INACTIVE, TOOLBAR_BG),
+        (ColorId::COLOR_BUTTON_BACKGROUND, TOOLBAR_BG),
+        (ColorId::COLOR_BUTTON_FOREGROUND, TOOLBAR_FG),
+        (ColorId::COLOR_BUTTON_FOREGROUND_DISABLED, TOOLBAR_FG_DISABLED),
+        (ColorId::COLOR_TEXTFIELD_BACKGROUND, ADDRESS_BG),
+        (ColorId::COLOR_TEXTFIELD_FOREGROUND, TOOLBAR_FG),
+        (ColorId::COLOR_TEXTFIELD_FOREGROUND_PLACEHOLDER, 0xff47_5569),
+        (ColorId::COLOR_TEXTFIELD_OUTLINE, TOOLBAR_HAIRLINE),
+        (ColorId::COLOR_TEXTFIELD_SELECTION_BACKGROUND, 0xffbf_dbfe),
+        (ColorId::COLOR_TEXTFIELD_SELECTION_FOREGROUND, TOOLBAR_FG),
+        (ColorId::COLOR_SEPARATOR, TOOLBAR_HAIRLINE),
+    ] {
+        window.set_theme_color(*id.as_ref() as i32, color);
+    }
+}
 // Chrome-style unified title bar: the toolbar row shares this height with the
 // reserved window title bar strip.
 const TITLEBAR_HEIGHT: f32 = 40.0;
@@ -158,6 +183,25 @@ const TITLEBAR_HEIGHT: f32 = 40.0;
 // regions so the user can move the window.
 const TITLEBAR_GUTTER_LEFT: i32 = 100;
 const TITLEBAR_GUTTER_RIGHT: i32 = 16;
+
+fn update_titlebar_drag_regions(window: &Window) {
+    let regions = [
+        DraggableRegion {
+            bounds: Rect { x: 0, y: 0, width: TITLEBAR_GUTTER_LEFT, height: TITLEBAR_HEIGHT as i32 },
+            draggable: 1,
+        },
+        DraggableRegion {
+            bounds: Rect {
+                x: window.bounds().width - TITLEBAR_GUTTER_RIGHT,
+                y: 0,
+                width: TITLEBAR_GUTTER_RIGHT,
+                height: TITLEBAR_HEIGHT as i32,
+            },
+            draggable: 1,
+        },
+    ];
+    window.set_draggable_regions(Some(&regions));
+}
 
 // Real toolbar icons (SF Symbols rendered to PNG by tools/gen_icons.swift),
 // embedded so the buttons no longer show text glyphs.
@@ -221,6 +265,9 @@ wrap_panel_delegate! {
     impl ViewDelegate {
         fn preferred_size(&self, _view: Option<&mut View>) -> Size { Size { width: 1180, height: 1 } }
         fn minimum_size(&self, _view: Option<&mut View>) -> Size { Size { width: 600, height: 1 } }
+        fn on_theme_changed(&self, view: Option<&mut View>) {
+            if let Some(view) = view { view.set_background_color(TOOLBAR_HAIRLINE); }
+        }
     }
     impl PanelDelegate {}
 }
@@ -265,6 +312,12 @@ wrap_window_delegate! {
     }
     impl PanelDelegate {}
     impl WindowDelegate {
+        fn on_theme_colors_changed(&self, window: Option<&mut Window>, _chrome_theme: i32) {
+            if let Some(window) = window { apply_chrome_theme(window); }
+        }
+        fn on_window_bounds_changed(&self, window: Option<&mut Window>, _new_bounds: Option<&Rect>) {
+            if let Some(window) = window { update_titlebar_drag_regions(window); }
+        }
         fn can_resize(&self, _window: Option<&mut Window>) -> i32 { 1 }
         fn can_maximize(&self, _window: Option<&mut Window>) -> i32 { 1 }
         fn can_minimize(&self, _window: Option<&mut Window>) -> i32 { 1 }
@@ -297,7 +350,7 @@ wrap_window_delegate! {
                 root.set_background_color(0xffd9dee8);
                 let root_settings = BoxLayoutSettings {
                     horizontal: 0,
-                    between_child_spacing: 1,
+                    between_child_spacing: 0,
                     default_flex: 1,
                     cross_axis_alignment: AxisAlignment::STRETCH,
                     ..Default::default()
@@ -401,27 +454,9 @@ wrap_window_delegate! {
                 let mut root_view = View::from(&root);
                 window.add_child_view(Some(&mut root_view));
 
-                // A frameless window can't be dragged unless we declare drag
-                // regions; use the title-bar gutter so the strip around the
-                // traffic lights moves the window.
-                let win_width = window.bounds().width;
-                let strip_height = TITLEBAR_HEIGHT as i32;
-                let regions = [
-                    DraggableRegion {
-                        bounds: Rect { x: 0, y: 0, width: TITLEBAR_GUTTER_LEFT, height: strip_height },
-                        draggable: 1,
-                    },
-                    DraggableRegion {
-                        bounds: Rect {
-                            x: win_width - TITLEBAR_GUTTER_RIGHT,
-                            y: 0,
-                            width: TITLEBAR_GUTTER_RIGHT,
-                            height: strip_height,
-                        },
-                        draggable: 1,
-                    },
-                ];
-                window.set_draggable_regions(Some(regions.as_slice()));
+                apply_chrome_theme(window);
+                window.theme_changed();
+                update_titlebar_drag_regions(window);
                 window.show();
                 browser.request_focus();
             }

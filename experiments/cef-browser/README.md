@@ -17,6 +17,10 @@ cargo build --locked --bins
 cargo run --locked --bin cef-c0-bundle
 ```
 
+Rebuild **all binaries** before every bundle after source changes. `cargo check`
+does not update the browser executable; running only `cef-c0-bundle` copies the
+existing `target/debug` executables and can silently package an older browser.
+
 The first native build downloads a matching CEF SDK/runtime using `cef-dll-sys`.
 It can be large; the dependency downloader checks the archive's upstream SHA-1.
 The lockfile is committed here; the application workspace/lockfile is untouched.
@@ -41,6 +45,10 @@ hosts the allowed page; the 300px right view is fixed local status content with 
 separate no-Cookie request context, no iframe/DOM sharing, and no host bridge. The
 full toolbar and Agent workspace belong to C1. Closing the window exits, not hides.
 The native Edit menu supports select-all/paste; the View menu supports zoom/reset.
+The unified titlebar keeps native macOS window buttons and the existing embedded
+navigation icons. Its window-level CEF theme deliberately uses the WK workspace's
+light toolbar palette even in macOS dark mode; webpage color schemes are unchanged.
+Theme callbacks reapply the chrome colors and resizing updates the drag gutters.
 Chinese paste is verified, but Chinese IME composition/candidates are not yet verified.
 
 ## Synthetic persistence check
