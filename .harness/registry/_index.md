@@ -13,6 +13,8 @@
 
 ---
 
+[2026-10-12 11:49] DECISION Proposed Chromium 迁移路线：保留 Tauri，受管 CEF helper 拥有完整工作区窗口；先 C0 原型/Windows 最小启动，再手动 UI、接入分发、网站双平台验收；未授权实施、未下载依赖、未改 Sprint/features → decisions/2026-10-12-chromium-migration-proposal.md
+
 [2026-10-12 11:37] VERIFY 确认项目已有 Playwright/Chromium 自动化依赖与打包流程，但 browser.py 为每调用新建/关闭的无头 context，未接可见 WK 窗口；用户确认 Safari 正常并倾向跨平台内嵌 Chromium，CEF 宿主仅建议、未迁移，未改运行代码/Sprint/features。
 
 [2026-10-12 11:33] VERIFY 百度安全验证用户截图排查：站点内风控，非系统证书错误；源码为默认 WK UA + 独立持久 store，未发现关闭 JS/无痕/清 Cookie 配置；实际 UA/验证请求与同网络 Safari 对照待取证，未定根因、未修改运行代码或 features，不自动解验证码。
