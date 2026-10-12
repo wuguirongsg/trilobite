@@ -57,3 +57,25 @@
 ## 边界
 
 未接入 Agent/sidecar/凭据；未改聊天与 Python 层；未打开 CDP/IPC；未使用真实账号。
+
+
+## 工具栏样式对齐 WK 工作区（2026-10-12 追加）
+
+用户反馈 C1 工具栏「太丑」，要求对齐 WK 工作区外观。按 `ui/src/App.css` 浅色主题令牌重做原生工具栏：
+
+- 工具栏背景 `--ink-surface` (#ffffff)；底部加 1px 发丝线 `--ink-outline-variant` (#e2e8f0)，
+  模拟 WK 的 `border-bottom`。
+- 三个图标按钮改为**扁平**（无边框/底色）、统一 30 高、水平居中，符号用 ← → ↻（原为 ◀/▶/⟳）。
+- 地址框底色 `--ink-background` (#f8fafc)、保持圆角描边；占位文案改为
+  「输入网址，例如 www.1688.com」。
+- 地址框右侧新增**「打开」按钮**（提交地址，等价回车）。
+- `AddressSync` 不再把 `data:` URL 写进地址栏——本地夹具的 data URL 会显示成一长串乱码，
+  现改为留空（与 WK 隐藏其 demo scheme 的做法一致）。
+- 工具栏行加内边距（`inside_border_insets` 9/12），控件水平居中。
+
+实机验证：地址栏正常显示 `https://example.org/`；输入 `example.net` 点「打开」成功跳转到
+Example Domain 页面、地址栏同步 `https://example.net/`，无弹窗遮挡。
+证据 `c1-toolbar-styled.png`（工具栏条带）/ `c1-toolbar-open-button.png`（点打开跳转）。
+
+与 WK 仍有差异（CEF Views 原生控件限制）：地址框内没有地球图标；WK 工具栏还有「测试页」
+按钮与「用户操作」状态位，CEF 侧未加。

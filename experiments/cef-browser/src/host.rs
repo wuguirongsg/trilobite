@@ -143,12 +143,59 @@ wrap_textfield_delegate! {
     }
 }
 
+// WebKit-workspace palette (ui/src/App.css light theme) so the native toolbar
+// reads like the in-app browser chrome instead of a default system bar.
+const TOOLBAR_BG: u32 = 0xffff_ffff; // --ink-surface
+const TOOLBAR_FG: u32 = 0xff0f_172a; // --ink-on-surface
+const TOOLBAR_FG_DISABLED: u32 = 0xff94_a3b8; // muted
+const TOOLBAR_HAIRLINE: u32 = 0xffe2_e8f0; // --ink-outline-variant
+const ADDRESS_BG: u32 = 0xfff8_fafc; // --ink-background
+
+/// Flat toolbar control sized like the WebKit workspace buttons.
+fn style_toolbar_button(button: &LabelButton, min_width: i32) {
+    button.set_minimum_size(Some(&Size { width: min_width, height: 30 }));
+    button.set_maximum_size(Some(&Size { width: 96, height: 30 }));
+    button.set_horizontal_alignment(HorizontalAlignment::CENTER);
+    button.set_background_color(TOOLBAR_BG);
+    button.set_text_color(ButtonState::NORMAL, TOOLBAR_FG);
+    button.set_text_color(ButtonState::HOVERED, TOOLBAR_FG);
+    button.set_text_color(ButtonState::PRESSED, TOOLBAR_FG);
+    button.set_text_color(ButtonState::DISABLED, TOOLBAR_FG_DISABLED);
+}
+
+// Trailing "打开" button: submits whatever is typed in the address field.
+wrap_button_delegate! {
+    struct AddressSubmit {}
+    impl ViewDelegate {
+        fn preferred_size(&self, _view: Option<&mut View>) -> Size { Size { width: 56, height: 30 } }
+    }
+    impl ButtonDelegate {
+        fn on_button_pressed(&self, _button: Option<&mut Button>) {
+            ADDRESS.with(|cell| {
+                if let Some(field) = cell.borrow_mut().as_mut() {
+                    submit_address(Some(field));
+                }
+            });
+        }
+    }
+}
+
 // Supplies the fixed main-axis height of the toolbar row inside the vertical root.
 wrap_panel_delegate! {
     struct ToolbarPane {}
     impl ViewDelegate {
-        fn preferred_size(&self, _view: Option<&mut View>) -> Size { Size { width: 1180, height: 42 } }
-        fn minimum_size(&self, _view: Option<&mut View>) -> Size { Size { width: 600, height: 42 } }
+        fn preferred_size(&self, _view: Option<&mut View>) -> Size { Size { width: 1180, height: 48 } }
+        fn minimum_size(&self, _view: Option<&mut View>) -> Size { Size { width: 600, height: 48 } }
+    }
+    impl PanelDelegate {}
+}
+
+// A 1px hairline below the toolbar, mirroring the WebKit chrome's border-bottom.
+wrap_panel_delegate! {
+    struct HairlinePane {}
+    impl ViewDelegate {
+        fn preferred_size(&self, _view: Option<&mut View>) -> Size { Size { width: 1180, height: 1 } }
+        fn minimum_size(&self, _view: Option<&mut View>) -> Size { Size { width: 600, height: 1 } }
     }
     impl PanelDelegate {}
 }
@@ -161,9 +208,13 @@ wrap_display_handler! {
             if frame.map(|f| f.is_main()).unwrap_or(0) != 1 { return; }
             let Some(url) = url else { return };
             let text = url.to_string();
+            // The local fixture is a data: URL; its opaque payload would look
+            // broken in the bar. Blank it, as the WebKit workspace hides its
+            // demo scheme too.
+            let shown: &str = if text.starts_with("data:") { "" } else { text.as_str() };
             ADDRESS.with(|cell| {
                 if let Some(field) = cell.borrow().as_ref() {
-                    field.set_text(Some(&CefString::from(text.as_str())));
+                    field.set_text(Some(&CefString::from(shown)));
                 }
             });
         }
@@ -213,38 +264,49 @@ wrap_window_delegate! {
                     .set_to_box_layout(Some(&root_settings))
                     .expect("CEF root layout");
 
-                // Toolbar row: back / forward / reload + typed address field.
+                // Toolbar row: flat back/forward/reload + address field + "打开",
+                // styled after the WebKit workspace chrome.
                 let mut toolbar_delegate = ToolbarPane::new();
                 let toolbar = panel_create(Some(&mut toolbar_delegate)).expect("CEF toolbar");
-                toolbar.set_background_color(0xfff2f5fa);
+                toolbar.set_background_color(TOOLBAR_BG);
                 let toolbar_settings = BoxLayoutSettings {
                     horizontal: 1,
                     between_child_spacing: 6,
-                    cross_axis_alignment: AxisAlignment::STRETCH,
+                    inside_border_insets: Insets { top: 9, left: 12, bottom: 9, right: 12 },
+                    cross_axis_alignment: AxisAlignment::CENTER,
                     ..Default::default()
                 };
                 let toolbar_layout = toolbar
                     .set_to_box_layout(Some(&toolbar_settings))
                     .expect("CEF toolbar layout");
-                for (action, label) in [
-                    (NavAction::Back, "\u{25c0}"),
-                    (NavAction::Forward, "\u{25b6}"),
-                    (NavAction::Reload, "\u{27f3}"),
+                for (action, glyph) in [
+                    (NavAction::Back, "\u{2190}"),
+                    (NavAction::Forward, "\u{2192}"),
+                    (NavAction::Reload, "\u{21bb}"),
                 ] {
                     let mut button_delegate = ToolbarButton::new(action);
-                    let button = label_button_create(Some(&mut button_delegate), Some(&CefString::from(label)))
+                    let button = label_button_create(Some(&mut button_delegate), Some(&CefString::from(glyph)))
                         .expect("CEF toolbar button");
+                    style_toolbar_button(&button, 34);
                     let mut button_view = View::from(&button);
                     toolbar.add_child_view(Some(&mut button_view));
                     toolbar_layout.set_flex_for_view(Some(&mut button_view), 0);
                 }
                 let mut address_delegate = AddressField::new();
                 let address = textfield_create(Some(&mut address_delegate)).expect("CEF address field");
-                address.set_placeholder_text(Some(&CefString::from("输入网址后回车 · 仅手动浏览")));
+                address.set_placeholder_text(Some(&CefString::from("输入网址，例如 www.1688.com")));
+                address.set_background_color(ADDRESS_BG);
                 ADDRESS.with(|cell| *cell.borrow_mut() = Some(address.clone()));
                 let mut address_view = View::from(&address);
                 toolbar.add_child_view(Some(&mut address_view));
                 toolbar_layout.set_flex_for_view(Some(&mut address_view), 1);
+                let mut submit_delegate = AddressSubmit::new();
+                let submit = label_button_create(Some(&mut submit_delegate), Some(&CefString::from("打开")))
+                    .expect("CEF toolbar submit");
+                style_toolbar_button(&submit, 56);
+                let mut submit_view = View::from(&submit);
+                toolbar.add_child_view(Some(&mut submit_view));
+                toolbar_layout.set_flex_for_view(Some(&mut submit_view), 0);
 
                 // Content row: real browser view (flex) + fixed trusted pane.
                 let content = panel_create(None).expect("CEF content panel");
@@ -274,11 +336,19 @@ wrap_window_delegate! {
                 content.add_child_view(Some(&mut trusted_pane_view));
                 content_layout.set_flex_for_view(Some(&mut trusted_pane_view), 0);
 
+                // 1px hairline under the toolbar, like the WebKit chrome border.
+                let mut hairline_delegate = HairlinePane::new();
+                let hairline = panel_create(Some(&mut hairline_delegate)).expect("CEF toolbar hairline");
+                hairline.set_background_color(TOOLBAR_HAIRLINE);
+
                 let mut toolbar_view = View::from(&toolbar);
+                let mut hairline_view = View::from(&hairline);
                 let mut content_view = View::from(&content);
                 root.add_child_view(Some(&mut toolbar_view));
+                root.add_child_view(Some(&mut hairline_view));
                 root.add_child_view(Some(&mut content_view));
                 root_layout.set_flex_for_view(Some(&mut toolbar_view), 0);
+                root_layout.set_flex_for_view(Some(&mut hairline_view), 0);
 
                 let mut root_view = View::from(&root);
                 window.add_child_view(Some(&mut root_view));
