@@ -1,0 +1,86 @@
+# CEF C0 feasibility probe — experimental
+
+Independent macOS-only Rust/CEF host. Does **not** replace Trilobite's WK entry,
+start the Agent/sidecar, read credentials, expose IPC/CDP, or import browser profiles.
+Windows sandbox bootstrap and the trusted/right-side workspace are still planned.
+No claim of Baidu/1688 compatibility or full C0 acceptance yet.
+
+## Build
+
+From this directory, not the repository root (the CEF bundler reads Cargo metadata):
+
+```sh
+cargo test --locked --no-default-features
+cargo build --locked --bins
+cargo run --locked --bin cef-c0-bundle
+```
+
+The first native build downloads a matching CEF SDK/runtime using `cef-dll-sys`.
+It can be large; the dependency downloader checks the archive's upstream SHA-1.
+The lockfile is committed here; the application workspace/lockfile is untouched.
+The generated app and SDK stay under ignored `target/`. Do not use `cargo run`
+for the browser itself: macOS requires the framework and helper app layout.
+This development bundle is not signed/notarized for distribution.
+
+## Run the isolated app
+
+```sh
+TLB_CEF_DATA_ROOT=/private/tmp/trilobite-cef-c0 \
+  target/c0-bundle/trilobite-cef-c0.app/Contents/MacOS/trilobite-cef-c0
+```
+
+Choose a dedicated **absolute** data directory and keep it unchanged when checking
+persistence. The host creates its private `cef-c0-profile/` child; it never clears
+it automatically. Do not use real accounts in C0. Default page reuses the local
+fictional manual-input fixture, embedded in a fixed data URL (no local file access).
+To check a public site, set `TLB_CEF_URL=https://example.com/` before launch.
+This is a manually operable feasibility window without an address bar; the full toolbar
+and split workspace belong to C1. Closing the window exits, not hides.
+The native Edit menu supports select-all/paste; the View menu supports zoom/reset.
+Chinese paste is verified, but Chinese IME composition/candidates are not yet verified.
+
+## Synthetic persistence check
+
+Start the bounded loopback fixture in a separate terminal:
+
+```sh
+cargo run --locked --no-default-features --bin cef-c0-fixture
+```
+
+It prints a URL containing its randomly assigned port. Launch the app using that
+URL as `TLB_CEF_URL`, that port as `TLB_CEF_FIXTURE_PORT`, and the same dedicated
+`TLB_CEF_DATA_ROOT` on both launches. The page reports whether its **fictional,
+HttpOnly test Cookie** was received. Close the app normally and restart while the
+fixture server stays running; do not use a real login. Stop the server afterwards.
+
+## Safety scope
+
+The binary refuses extra command-line switches. Sandbox is compiled in and requested
+unconditionally; no `--no-sandbox` fallback. Helpers fail if sandbox initialization
+fails. This is configuration, **not proof of effective sandbox enforcement**.
+Record helper/process evidence before accepting that gate. Popup creation is denied.
+Top-level navigation allows public HTTP(S) and only the exact embedded fixture;
+it is **not** a DNS/subresource network sandbox. An explicit `TLB_CEF_FIXTURE_PORT`
+allows only `http://127.0.0.1:<port>` for synthetic persistence checks.
+Downloads, file dialogs, popup creation and permission requests are denied by
+the host callbacks. These code paths do not constitute a full security audit.
+
+CEF's default Chromium background services/component downloads remain enabled;
+the native test observed component caches and background network activity. No
+Agent/model integration is present, but this is **not an offline browser**.
+Privacy, component/update policy and release signing must be reviewed before
+product integration; do not disable security updates as a shortcut.
+
+## Required evidence before C0 passes
+
+- Native CEF window, real public page, resize/focus; Chinese IME composition/commit
+  (pasting Chinese does not prove IME), copy/paste and zoom.
+- Dedicated profile keeps a synthetic persistent Cookie after orderly exit/restart.
+- Framework/helper layout, default sandbox, clean shutdown/process cleanup.
+- Trusted local UI and external renderer/context separation (not implemented here).
+- Native Windows minimum build/start (not implemented or verified on this Mac).
+
+Until these are recorded, `feat-browser-cef-feasibility` stays false. C1–C3 and
+any Agent connection need later approval. See the migration plan under `docs/design/`.
+The macOS evidence and remaining gates are recorded in
+[the C0 test report](../../docs/testing/2026-10-12-cef-c0-feasibility.md).
