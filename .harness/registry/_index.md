@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-10-12 16:40] VERIFY 排查 Tauri 启动只读数据库错误：实际目标为开发根 trilobite.db；文件无只读属性、ACL 允许用户写入，但 Codex 沙箱内零行 UPDATE 复现 SQLITE_READONLY，沙箱外成功且回滚；原启动环境待确认。记录沙箱启动约束，未改运行代码或 features 状态。
+
 [2026-10-09 16:49] DONE SNN 独立实验原型与五种子试跑（experimental）：局部学习/回放/检查点/workers可运行，7项测试通过；旧技能下降7.5pp未达标，线性对照更强；真实教师/工具与完整目标仍待验证 → sessions/2026-10-09-1649.md
 [2026-10-09 16:45] FIX 备注 chip 下移：与「Trilobite CODE /path」项目路径合并为同一行并右对齐（ConversationNote 新增 flush/className 可选 prop；AgentPanel fullPage composer 合并为一行）；tsc 0 错误、vitest 47 文件 377 项通过 → commit 3a9a4c3
 [2026-10-09 16:38] FIX Agent 输入区控件重排：备注 chip 右对齐至输入框右上；项目选择器下沉到输入框底部工具栏（思考强度右侧，compact 内联形态）；语音输入/静音按钮内联到发送键左侧；删除「语音设置」按钮（VoiceControls 新增 inline 模式）。覆盖 fullPage 对话与侧栏两个 composer，空态欢迎框未改；tsc 0 错误、vitest 47 文件 377 项通过 → commit d3d91d7

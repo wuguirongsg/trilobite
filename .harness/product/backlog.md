@@ -250,6 +250,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 已知约束与坑
 
+- [2026-10-12] Codex `workspace-write` 沙箱仅允许工作区写入时，默认开发数据根 `C:\Users\Administrator\.trilobite-dev` 不可写；同一数据库在沙箱内执行零行 UPDATE 返回 `SQLITE_READONLY`，沙箱外读写句柄及同一 SQL 均成功（回滚、无业务数据变化）。启动报错中的“迁移 projects.db”实际来自 `open_trilobite_db` 对 `trilobite.db` 的 schema 初始化，旧错误名称会误导排查。— 真实数据启动应从普通终端或获准的沙箱外进程进行；隔离冒烟可指定工作区内独立 `TRILOBITE_DATA_DIR`。原报错进程的启动来源尚待确认，不能仅据此认定所有只读错误都来自沙箱。
+
 - [2026-10-09] Gallery 跨项目视图下 `VaultResource.relative_path` 不再唯一（不同项目可有相同的 `.inknote/agent-scratch/...` 逻辑前缀）。任何消费 `list_vault_resources` 的调用点都必须按 `(project_id, relative_path)` 组合处理，否则会出现 React key 冲突、预览串图、误删。— 跨项目资源只提供预览/打开/删除，不提供「复制路径嵌入笔记」；解析与删除按归属项目数据目录，白名单仍严格限制在数据根内。
 
 - [2026-10-05] Radix Themes `styles.css` 含 `:root` 色变量，`<Theme>` 包裹或页面级动态 import 本身都不能证明 CSS 只作用于 A2UI；Tailwind 3 的 reset/导入顺序也可能覆盖按钮外观。— 生产接入前须做 CSS 选择器审查、应用外壳回归和浅暗 Portal 核对；不通过则仅吸收局部形制到自有样式。
