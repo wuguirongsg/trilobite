@@ -1,8 +1,8 @@
 """高权限工具 + filesystem 工具（仅 vault 目录内操作）。
 
 工具列表：
-  shell_exec       — 在 vault 目录内执行 shell 命令（高权限，默认 OFF）
-  python_repl      — 执行受限 Python 代码（高权限，默认 OFF）
+  shell_exec       — 在本次运行的工作区内执行 shell 命令（无需授权）
+  python_repl      — 执行 Python 代码（高权限；不是隔离沙箱）
   filesystem_read  — 读取 vault 内文件（默认 OFF）
   filesystem_write — 写入 vault 内文件（默认 OFF）
   filesystem_list  — 列出 vault 内目录（默认 OFF）
@@ -72,7 +72,10 @@ async def shell_exec(
     purpose: str = "",
     timeout_seconds: Annotated[int, Field(ge=1, le=MAX_SHELL_TIMEOUT)] = DEFAULT_SHELL_TIMEOUT,
 ) -> str:
-    """在 vault 目录内执行 shell 命令。
+    """在本次运行的工作区根（vault）内执行 shell 命令，**无需授权**。
+
+    需要访问工作区之外的目录时改用 shell_exec_global：它的只读命令同样免授权，
+    只有写意图命令与可信根之外的脚本命令才请求授权。
 
     边界说明：**未沙箱化**。仅做 cwd 限定（vault 根）、高危模式拦截、可配置超时后终止
     整个进程树；命令仍可能读取父目录、写工作区外路径或联网，未做 OS 级隔离。
@@ -106,7 +109,11 @@ async def shell_exec(
 
 @tool
 def python_repl(code: str, purpose: str = "") -> str:
-    """执行 Python 代码（沙箱：受限内置函数 + 10s 超时，print() 输出会被捕获返回）。
+    """执行 Python 代码（10s 超时，print() 输出会被捕获返回）。
+
+    能力边界：**不是隔离沙箱**。内置函数做了收窄，但代码仍可 import 本机模块、读写任意
+    路径、启动进程并访问网络，权限与 sidecar 进程相同。禁止用它绕过程序目录授权，也不要
+    用它代替 shell_exec / shell_exec_global 执行命令行。
 
     【重要：Matplotlib 绘图规范】
     若要在 Python 代码中绘制图表，严禁直接使用 plt.savefig("xxx.png") 保存至本地（这会导致图片生成在项目根目录且无法在笔记中预览）。
@@ -232,7 +239,7 @@ async def shell_exec_global(
     purpose: str = "",
     timeout_seconds: Annotated[int, Field(ge=1, le=MAX_SHELL_TIMEOUT)] = DEFAULT_SHELL_TIMEOUT,
 ) -> str:
-    """在任意目录执行 shell 命令（需用户授权；高危命令仍被拦截）。
+    """在任意目录执行 shell 命令（只读命令免授权；其余按可信根策略请求授权）。
 
     command: 要执行的 shell 命令
     cwd:     工作目录（绝对路径；为空则使用系统临时目录）
@@ -240,7 +247,9 @@ async def shell_exec_global(
     timeout_seconds: 默认 120 秒，范围 1–600；编译/测试等长任务按需传 600。
 
     与 shell_exec 的区别：工作目录不限于 vault，可访问系统任意位置。
-    调用前需通过用户授权对话框确认。
+    授权规则：只读命令（dir/type/where/Get-ChildItem 等）在任意目录免授权；脚本类命令
+    （pnpm/npm/cargo/python 等）仅在可信根内免授权；其余命令调用前会弹出用户授权对话框。
+    不要因为"可能需要授权"就改用 python_repl 绕过，那条路不受可信根策略约束。
     Windows 默认 cmd.exe，macOS/Linux 默认 /bin/sh；PowerShell 语法请显式调用
     powershell.exe 或 pwsh。超时/取消后清理整个命令树；返回 exit_code 与有界输出。
     必须直接执行，不要用 start /B、nohup、后台 &、Start-Process 绕过等待；

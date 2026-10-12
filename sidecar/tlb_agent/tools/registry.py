@@ -6,7 +6,7 @@
   fetch_webpage, read_pdf, read_word, read_excel, read_pptx, read_text
   web_search, search_arxiv, search_github, search_wikipedia
   shell_exec        — vault 内 shell（无需授权）
-  python_repl       — 受限 Python 沙箱
+  python_repl       — Python 执行（高权限；不是隔离沙箱）
   playwright_browse — 只读浏览器抓取（无需授权）
 
 需用户实时授权（auth_required SSE 弹窗）：

@@ -32,7 +32,7 @@ def test_no_binding_returns_no_tools():
     assert tools == []
 
 
-def test_unbound_chat_removes_workspace_tools_and_keeps_only_safe_discovery(monkeypatch):
+def test_unbound_chat_removes_workspace_tools_but_keeps_shell_and_discovery(monkeypatch):
     import tlb_agent.tools.project_tools as pt
 
     monkeypatch.setattr(
@@ -51,8 +51,11 @@ def test_unbound_chat_removes_workspace_tools_and_keeps_only_safe_discovery(monk
     names = {tool.name for tool in append_project_tools(base, session_id="s1", tier="full")}
     assert not {
         "list_dir", "read_file", "search_files", "write_file", "edit_file",
-        "search_workspace_semantic", "open_workspace_file", "shell_exec", "shell_exec_global",
+        "search_workspace_semantic", "open_workspace_file",
     } & names
+    # shell 工具的 cwd 不隐式取项目工作区，未绑定时保留；是否授权仍由可信根与命令
+    # 分类策略逐次判定（见 shell_policy.shell_global_needs_auth）。
+    assert {"shell_exec", "shell_exec_global"} <= names
     assert {"web_search", "get_current_time", "list_projects", "suggest_project_binding"} <= names
 
 
