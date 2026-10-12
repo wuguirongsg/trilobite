@@ -105,6 +105,13 @@ pnpm dev
 
 需要 Rust、Node.js 20+、pnpm 9+、Python 3.11 和 uv。LLM API Key 仍通过应用设置写入系统 Keychain。
 
+> **Windows / 受限 agent 会话**：DSH、Codex 这类受限会话会给工作区打**可继承的 Low 完整性标签**
+> （它们做写沙箱授权的一部分）。仓库内构建出的 `tlb-tauri.exe` 会继承该标签，Windows 从 Low 标签
+> 映像启动时会把进程降为 Low，于是应用写不了数据根，启动即报
+> `attempt to write a readonly database`。用 `.\scripts\dev.ps1` 在仓库之外构建即可规避（Windows
+PowerShell 5.1 即可，不需要 `pwsh`）。
+> 机制与判别方式见 `.harness/state/constraints.md`。
+
 ## 仓库策略
 
 - `main` 指向当前可运行代际。

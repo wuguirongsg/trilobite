@@ -1,1 +1,15 @@
+# Windows 开发启动（推荐）：在仓库之外构建
+# 受限 agent 会话（DSH/Codex）会给工作区打**可继承的 Low 完整性标签**，仓库内构建出的
+# tlb-tauri.exe 会继承它；Windows 从带 Low 标签的映像启动会把进程降为 Low，于是写不了
+# 数据根（~/.trilobite-dev），启动时 SQLite 报 "attempt to write a readonly database"。
+.\scripts\dev.ps1
+
+# 本机没有 PowerShell 7（pwsh），用自带的 Windows PowerShell 5.1 即可。
+# 若执行策略拦截，改用：
+#   powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\dev.ps1
+
+# 上面等价于下面这条，但把 CARGO_TARGET_DIR 放到 %LOCALAPPDATA%\trilobite-cargo-target；
+# 加 -TargetDir <路径> 可换位置，加 -Watch 则用普通的 tauri dev。
+
+# 原始命令（在仓库内构建，仅在不受限的终端/环境下可用）
 pnpm tauri dev --no-watch --config src-tauri/tauri.no-watch.conf.json
