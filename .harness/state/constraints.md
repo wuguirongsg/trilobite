@@ -1,5 +1,7 @@
 # 工作中新增约束
 
+- [2026-10-12] CEF 图标的 2× PNG 必须同时缩放画布与实际图形：只把画布从 18px 扩到 36px、SF Symbol 仍按 14pt 绘制，会让 Retina 下图形缩到约一半。已修复现有生成脚本为 18pt × scale、22px × scale，复用同一套 assets/icons；macOS 实机显示和导航已验。
+
 - [2026-10-12] CEF 独立宿主已取得 macOS 可见页面与手动交互证据，但 wrapper 默认原生窗口回调返回 0，需显式按钮/resize 与 macOS 原生 Edit menu 才能获得完整手动操作。中文粘贴不证明 IME，helper seatbelt 参数不证明有效沙箱；可信 UI 分离与 Windows 最小启动仍未实施/验证。默认 Chromium 后台服务/组件下载存在，无 Agent 不等于离线，接入前须审查隐私及安全更新策略，不禁用 sandbox/安全更新作为捷径。— 见 `docs/testing/2026-10-12-cef-c0-feasibility.md`，C0 feature 保持 false。
 
 - [2026-10-10] 真实原生网页的人工输入可绕过 Agent 队列，接管必须验证宿主/原生输入屏障，不能只靠 React 遮罩或取消 LLM。当前锁定 Tauri 2.10.3 子视图 API 受 unstable feature 约束，没有 latest 的 eval_with_callback；WK data_store_identifier 要求 macOS 14+。不同平台需专属自动化与 profile 适配，不能直接沿用 Chromium Playwright。— 依据锁定上游源码，见 `registry/decisions/2026-10-10-visible-shared-browser.md`；尚未原型验证，不自动提高最低系统版本。
