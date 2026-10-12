@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::extract::State;
@@ -22,9 +23,12 @@ use crate::commands::database::{
     ColumnDef, DatabaseMeta, QueryResult, TableMeta,
 };
 use crate::commands::notes::{save_agent_asset, SavedAsset};
-use crate::commands::workspace_fs::index_written;
+use crate::commands::workspace_fs::{index_written, TrustedRootArg};
 use crate::state::AppState;
-use trilobite_capability::{write_text_create, WorkspaceWriteResult};
+use trilobite_capability::{
+    resolve_in_vault, write_text_create, write_text_in_roots, TrustedRootSpec,
+    WorkspaceWriteResult,
+};
 
 #[derive(Clone)]
 pub struct HostState {
@@ -127,6 +131,48 @@ async fn workspace_write(
         &req.content,
     );
     Ok(Json(result))
+}
+
+#[derive(Debug, Deserialize)]
+struct WorkspaceWriteScopedRequest {
+    path: String,
+    content: String,
+    /// 调用方声明的可信根（sidecar 从 trusted-roots.json 取生效的 rw 条目）。
+    #[serde(default)]
+    trusted_roots: Vec<TrustedRootArg>,
+}
+
+/// 写入 vault 或**可写可信根**内文件（REQ-27）。可信根外仍被拒；外部写入不索引。
+///
+/// 与 `/workspace/write` 的差别：作用域是 vault ∪ 调用方声明的可写可信根，路径按绝对
+/// 路径解析。授权判定直接复用 `write_text_in_roots` → `resolve_in_roots`，与 Tauri 命令
+/// `write_workspace_file_scoped` 是同一实现，不新增授权面。
+async fn workspace_write_scoped(
+    State(host): State<HostState>,
+    Json(req): Json<WorkspaceWriteScopedRequest>,
+) -> Result<Json<WorkspaceWriteResult>, (StatusCode, String)> {
+    let state = host.app.state::<AppState>();
+    let root = state.resolve_workspace_root(None).map_err(bad_request)?;
+    let specs: Vec<TrustedRootSpec> = req
+        .trusted_roots
+        .iter()
+        .filter(|item| item.writable && !item.path.trim().is_empty())
+        .map(|item| TrustedRootSpec {
+            path: PathBuf::from(&item.path),
+            writable: item.writable,
+        })
+        .collect();
+    let (in_vault, created, bytes) =
+        write_text_in_roots(&root, &specs, &req.path, &req.content).map_err(bad_request)?;
+    if in_vault {
+        let absolute = resolve_in_vault(&root, &req.path).map_err(bad_request)?;
+        index_written(&state, &root, None, &absolute, &req.path, &req.content);
+    }
+    Ok(Json(WorkspaceWriteResult {
+        path: req.path,
+        created,
+        bytes,
+    }))
 }
 
 async fn draft_asset(
@@ -364,6 +410,7 @@ pub async fn start(app: AppHandle) -> Result<(u16, String), String> {
     let router = Router::new()
         .route("/health", get(health))
         .route("/workspace/write", post(workspace_write))
+        .route("/workspace/write-scoped", post(workspace_write_scoped))
         .route("/app/state", get(crate::app_control::state_snapshot))
         .route("/app/config", get(crate::app_control::app_config_snapshot))
         .route("/app/window/visibility", post(set_window_visibility))
