@@ -19,7 +19,7 @@ export function normalizeBrowserUrl(input: string): string {
 }
 
 export const browserClient = {
-  open: () => invoke<void>("open_browser_workspace"),
+  open: () => invoke<void>("open_cef_browser_workspace"),
   attach: (bounds: BrowserBounds, viewportHeight: number) => invoke<string>("browser_attach", { bounds, viewportHeight }),
   navigate: (url: string) => invoke<void>("browser_navigate", { url }),
   action: (action: ManualAction) => invoke<void>("browser_manual_action", { action }),

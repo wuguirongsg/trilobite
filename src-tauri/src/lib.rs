@@ -1,5 +1,6 @@
 pub mod app_control;
 pub mod browser_workspace;
+pub mod cef_helper;
 pub mod commands;
 pub mod data_dir;
 pub mod generation;
@@ -484,6 +485,7 @@ pub fn run() {
                     tauri::Error::Io(std::io::Error::new(std::io::ErrorKind::Other, e))
                 })?;
             app.manage(browser_workspace::BrowserWorkspaceState { data_root: data_dir.clone() });
+            app.manage(cef_helper::CefHelperState::default());
             crate::logging::init(&data_dir);
             // 源码运行时可能不在 `.app`/Cargo `target` 目录内，此时 Tauri
             // `resource_dir()` 会返回 UnknownPath。回退到可执行文件目录（或数据根），
@@ -803,6 +805,7 @@ pub fn run() {
         })
         .invoke_handler(guard_browser_ipc(tauri::generate_handler![
             browser_workspace::open_browser_workspace,
+            cef_helper::open_cef_browser_workspace,
             browser_workspace::browser_attach,
             browser_workspace::browser_navigate,
             browser_workspace::browser_manual_action,
@@ -983,6 +986,7 @@ pub fn run() {
                     let state = app_handle.state::<AppState>();
                     state.runtime.shutdown_sidecar_now();
                     state.runtime.shutdown_local_ai_now();
+                    app_handle.state::<cef_helper::CefHelperState>().shutdown();
                 }
                 // macOS：Dock 图标点击时若无可见窗口则恢复主窗口
                 #[cfg(target_os = "macos")]

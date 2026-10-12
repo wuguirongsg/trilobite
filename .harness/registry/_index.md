@@ -13,6 +13,8 @@
 
 ---
 
+[2026-10-12 15:25] WIP C2 主应用入口切到受管 CEF helper：新增命令 open_cef_browser_workspace（启动/复用-running/退出清理）+ 找不到 helper 时回退 WK；cargo check、cef_helper 单测、UI tsc、vitest 均通过；运行时端到端（点图标出窗）待人工；close→hide 复用与 helper→主应用 IPC 未做 → docs/design/2026-10-12-cef-c2-main-entry.md
+
 [2026-10-12 15:05] WIP C1 CEF 手动工作区：宿主加工具栏（◀▶⟳ + 地址栏）、地址同步与回车导航；macOS 实机验证输入 example.org 后成功跳转、地址栏同步为加载后 URL；feature 仍 false，IME/有效 sandbox/Windows 未验 → docs/testing/2026-10-12-cef-c1-workspace.md
 
 [2026-10-12 14:45] DECISION 用户拍板：可见浏览器内核由 WK 迁移至 CEF（REQ-84）。WK 手动浏览判定不可用；CEF 以百度为初始页加载正常、无安全验证；先做 C1 可用工作区（地址栏/导航）再切主应用图标，保留 WK 回退；IME/sandbox/Windows 门槛未变 → decisions/2026-10-12-cef-migration-approved.md

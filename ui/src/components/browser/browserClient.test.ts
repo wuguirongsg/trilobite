@@ -24,7 +24,7 @@ describe("manual browser prototype", () => {
     await browserClient.navigate("https://example.com/");
     await browserClient.action("reload");
     expect(vi.mocked(invoke).mock.calls.map(([name]) => name)).toEqual([
-      "open_browser_workspace", "browser_attach", "browser_navigate", "browser_manual_action",
+      "open_cef_browser_workspace", "browser_attach", "browser_navigate", "browser_manual_action",
     ]);
   });
   it("shows manual scope and no fake embedded browser in a web preview", () => {
