@@ -13,6 +13,8 @@
 
 ---
 
+[2026-10-12 22:57] VERIFY CEF 暗色标题栏复核：当前 Views 合成层忽略 Panel/按钮背景，不能以额外图标变体伪装修复；已撤回试验、记录宿主 chrome 架构约束，浏览器功能状态不变 → ../product/backlog.md
+
 [2026-10-12 16:26] UI CEF 工具栏换真图标（SF Symbols 渲染嵌入 PNG）并在标题栏加拖拽区（set_draggable_regions，左侧留白+右缘）；Swift 合成拖拽实测窗口可水平/垂直移动；证据 c1-toolbar-icons*.png → docs/testing/2026-10-12-cef-c1-workspace.md
 
 [2026-10-12 15:47] UI CEF 统一标题栏（Chrome 式）：is_frameless + with_standard_window_buttons + titlebar_height=40，地址栏/按钮与红黄绿同处一行；实机验证；夹具页正常渲染证明未破坏布局；mock-keychain 试探无效已回退 → docs/testing/2026-10-12-cef-c1-workspace.md
