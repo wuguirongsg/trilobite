@@ -225,6 +225,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 已规划
 
+- [2026-10-12] [用户 OK·C0 BUILD/VERIFY] 用户批准独立 CEF 可行性实验，不代表批准 C1–C3 或直接替换主入口。已实现 macOS Rust/CEF 原生测试宿主与专用 profile；5 项测试/构建/Clippy，以及显示、点击/粘贴/缩放、虚构 Cookie 重启与退出清理通过。中文 IME、有效 sandbox、可信 UI 分离、Windows 最小启动仍待验，`feat-browser-cef-feasibility` 保持 false，WK 入口及 Agent 不变。上方 Proposed 条目为授权前历史，当前以本条为准。见 `docs/testing/2026-10-12-cef-c0-feasibility.md`。
+
 - [2026-09-30] [用户确认·Agent 生成界面 PLAN] 用户就三处关键决策给出结论：**自建 React 组件 + 令牌 + 主题包**（不引入 `@material/web`）、**内容自适应主题默认开**、**L3 先不做**。已登记 6 项 `feat-a2ui-*`（contract / renderer-core / action-l2 / theme-packs / expressive-tokens / verify，均 passes=false）+ 1 项 `feat-a2ui-l3-continuous`（`status: deferred`）。**Sprint 已切换（用户 2026-09-30 决定：立即归档当前 Sprint）**：当前 Sprint 改为「Agent 实时生成界面（A2UI 协议 + Material 3 设计语言）」；「伙伴三方对话与三列工作台」8 项 `passes=false` 未收口（原因是排期切换、非验收失败），已写入 `current-sprint.md` 的「上一 Sprint 交接」段，**待本能力收口后切回**。其余决策点（生成方式、L2 默认、文字摘要、组件范围、高风险操作、总开关）暂按设计文档推荐值执行，I1 开工前可低成本调整。见 `docs/design/2026-09-30-agent-generated-ui-a2ui-m3.md`、`.harness/registry/decisions/2026-09-30-agent-generated-ui-a2ui.md`。
 
 - [2026-09-30] [用户确认·伙伴三方对话 PLAN] 采用三列伙伴工作台及可插话的用户↔B、B↔A 持久双流；首版同一用户↔B 会话仅一个活动 A 任务，B 基于用户方向建立具体任务目标与完成信号。七切片 C01–C07 已进入本 Sprint，均未完成。B 的长期自主驱动欲望、无用户输入时自发产生新目标延后设计和排期；旧的独立必填“初始目标”交互由 B 的会话任务机制替代。见 `docs/design/2026-09-30-companion-three-party-implementation-plan.md`。
@@ -259,6 +261,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 - [2026-09-07] [用户确认] 智能体自操作采用交错迭代：Goal Agenda 后插入类型化动作协议与 L0 应用内控制；主动消息 Outbox、设置变更提案在 Scheduler 与 Outcome 具备后再进入当前开发队列。详见 `docs/design/2026-09-07-agent-self-operation-control-plane-design.md`。
 
 ## 已知约束与坑
+
+- [2026-10-12] CEF C0 中 Rust wrapper 的原生窗口能力默认返回 0，需显式启用标准按钮/resize；macOS 粘贴快捷键还需原生 Edit menu/first responder。中文粘贴不是中文 IME 证据，seatbelt 参数不是有效 sandbox 审计。CEF 默认后台组件下载/网络仍存在，无 Agent 不等于离线；产品接入前须审查隐私、组件/安全更新与签名，不以关闭安全更新/禁用 sandbox 换兼容。Windows 当前未实现。— 原生实验记录 `docs/testing/2026-10-12-cef-c0-feasibility.md`。
 
 - [2026-10-10] WK 原生浏览器 P0：wry 0.54.4 的新建 WebView `.url()` 在 WK URL 尚未初始化时 panic；须用加载事件缓存。自定义 UI 协议的 opaque origin 不可作相等比较，shell 导航校验应保持 nonce/authority/path；macOS 原生父 frame 与 CSS 视口存在标题栏高度差，须测量换算，不写死 DPI/高度。完整宿主测试可能被既有 Keychain 流程阻塞；只用无凭据 smoke host 验浏览器，不批准额外凭据访问、不修改凭据边界。见 `docs/testing/2026-10-10-browser-manual-prototype.md`。
 

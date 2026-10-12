@@ -13,6 +13,10 @@
 
 ---
 
+[2026-10-12 12:45] WIP C0 用户批准后新增 macOS 独立 CEF 实验宿主；5 项测试/构建/Clippy及原生显示/粘贴/缩放/虚构 Cookie 重启/退出清理通过；IME/有效 sandbox/可信 UI/Windows 门槛待验，feature false；主 WK 入口和 Agent 不变，C1–C3 未授权 → sessions/2026-10-12-1245.md
+
+[2026-10-12 12:45] DECISION 接受仅 C0 独立实验，不直接批准完整 Chromium 迁移；保持 WK 回退，先补安全/输入/双平台证据，CEF 默认后台组件网络需后续策略 → decisions/2026-10-12-cef-c0-accepted.md
+
 [2026-10-12 11:49] DECISION Proposed Chromium 迁移路线：保留 Tauri，受管 CEF helper 拥有完整工作区窗口；先 C0 原型/Windows 最小启动，再手动 UI、接入分发、网站双平台验收；未授权实施、未下载依赖、未改 Sprint/features → decisions/2026-10-12-chromium-migration-proposal.md
 
 [2026-10-12 11:37] VERIFY 确认项目已有 Playwright/Chromium 自动化依赖与打包流程，但 browser.py 为每调用新建/关闭的无头 context，未接可见 WK 窗口；用户确认 Safari 正常并倾向跨平台内嵌 Chromium，CEF 宿主仅建议、未迁移，未改运行代码/Sprint/features。

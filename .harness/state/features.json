@@ -2,8 +2,16 @@
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
   "_project": "Trilobite",
   "_sprint": "可见协作浏览器 · 手动独立窗口原型",
-  "_updated": "2026-10-10",
+  "_updated": "2026-10-12",
   "features": [
+    {
+      "id": "feat-browser-cef-feasibility",
+      "priority": "P0",
+      "description": "独立 CEF 可行性实验宿主：固定匹配运行时，验证真实可见网页、原生手动输入、专用持久 profile 与平台 helper；不替换现有 WK 入口、不接 Agent",
+      "acceptance": "macOS 原生窗口完成中文 IME、剪贴板、缩放和焦点验证；测试 Cookie 重启保留；可信 UI 与外站隔离；默认 sandbox 与 helper 打包可行；Windows 最小构建启动有实机证据。未满足全部门槛保持 false，C1–C3 另行批准",
+      "depends_on": [],
+      "passes": false
+    },
     {
       "id": "feat-browser-manual-prototype",
       "description": "macOS 内置独立浏览器窗口：真实网页视图、地址栏、前后退刷新、原生手动输入和窗口隐藏重开；首轮不接入 Agent",

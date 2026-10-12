@@ -1,5 +1,7 @@
 # 当前阶段目标
 
+**当前增量（2026-10-12）**：用户确认开始 C0 独立 CEF 可行性实验；只验证内核与原生交互，不替换现有 WK 入口、不接 Agent。当前 BUILD → VERIFY：macOS 原生实验宿主、显示/粘贴/点击/缩放、虚构 Cookie 重启与退出清理已有证据，5 项测试/构建/Clippy通过；中文 IME、有效 sandbox、可信 UI 分离及 Windows 最小启动待验，`feat-browser-cef-feasibility` 仍 false。C1–C3 尚未授权实施。方案见 `docs/design/2026-10-12-chromium-browser-migration.md`，证据见 `docs/testing/2026-10-12-cef-c0-feasibility.md`。
+
 **阶段**：可见协作浏览器 · 手动独立窗口原型（2026-10-10 用户明确开始开发，并收窄首轮范围）
 **目标**：在 Trilobite 内置独立窗口中正常手动浏览真实网页；首轮不接入 Agent，不做自动接管或选品。
 **完成标准**：`feat-browser-manual-prototype` 验收通过；状态只以 `features.json` 为准，编译/单测不能替代原生窗口证据。
