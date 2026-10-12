@@ -44,6 +44,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             value.to_file_xml(path)?;
         }
     }
+    // `bundle()` creates a development signature. Re-sign after giving helpers
+    // distinct bundle identifiers, otherwise macOS rejects the modified bundle.
+    let status = std::process::Command::new("codesign")
+        .args(["--force", "--deep", "--sign", "-"])
+        .arg(&app)
+        .status()?;
+    if !status.success() {
+        return Err("ad-hoc codesign failed for C0 development bundle".into());
+    }
     println!("{}", app.display());
     Ok(())
 }

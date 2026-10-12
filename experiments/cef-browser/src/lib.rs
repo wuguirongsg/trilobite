@@ -8,6 +8,18 @@ pub fn fixture_url() -> String {
     format!("data:text/html;base64,{}", STANDARD.encode(html))
 }
 
+pub fn trusted_pane_url() -> String {
+    const HTML: &str = r#"<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; connect-src 'none'"><title>Trilobite C0 trusted pane</title><style>:root{color:#202124;background:#f6f8fc;font:16px/1.55 -apple-system,BlinkMacSystemFont,system-ui,sans-serif}body{margin:0;padding:28px 22px}h1{font-size:22px;line-height:1.25;margin:0 0 10px}p{margin:0 0 14px;color:#3c4043}.state{color:#185abc;font-weight:650}.quiet{color:#5f6368}</style><h1>可信本地面板</h1><p class="state">C0 实验 · 无 Agent</p><p>右侧只加载随应用固定的本地内容。</p><p>外部网页只在左侧视图中运行。</p><p>没有 iframe、DOM 共享、Cookie 共享或消息桥接。</p><p class="quiet">当前仅验证隔离与手动操作。</p>"#;
+    format!(
+        "data:text/html;charset=utf-8;base64,{}",
+        STANDARD.encode(HTML)
+    )
+}
+
+pub fn trusted_navigation_allowed(raw: &str, trusted: &str) -> bool {
+    raw == trusted
+}
+
 pub fn profile_path(root: &Path) -> Result<PathBuf, &'static str> {
     if !root.is_absolute() || root.parent().is_none() {
         return Err("TLB_CEF_DATA_ROOT must be an absolute, dedicated experiment directory");
@@ -150,5 +162,19 @@ mod tests {
         assert!(fixture_port(Some("0")).is_err());
         assert!(fixture_port(Some("invalid")).is_err());
         assert_eq!(fixture_port(None).unwrap(), None);
+    }
+    #[test]
+    fn trusted_pane_is_fixed_and_has_no_network_or_script_surface() {
+        let trusted = trusted_pane_url();
+        assert!(trusted_navigation_allowed(&trusted, &trusted));
+        assert!(!trusted_navigation_allowed(
+            "https://example.com/",
+            &trusted
+        ));
+        let html = String::from_utf8(STANDARD.decode(trusted.split(',').nth(1).unwrap()).unwrap())
+            .unwrap();
+        assert!(html.contains("default-src 'none'"));
+        assert!(!html.contains("<script"));
+        assert!(!html.contains("<iframe"));
     }
 }

@@ -5,11 +5,15 @@ role, following the impeccable documentation/degraded-role contract. Read-only
 comparison outcome: **No changes** to the incumbent design system.
 
 Compared `ui/PRODUCT.md`, the six-block local brief, README, host/mac source,
-unchanged manual fixture and three native-window proof screenshots.
+unchanged manual fixture and four native-window proof screenshots (including the
+re-captured split-pane shot).
 
 - Color: inherited white ground, #202124 body, #777 input border, #185abc links/focus.
 - Type: system-ui; inherited body 16px/1.7 and heading 28px/1.3.
-- Layout: inherited 680px fixture measure; native preferred 1100×760/minimum 720×520.
+- Layout: inherited 680px fixture measure; native preferred 1180×760/minimum 1024×520,
+  with a 300px fixed right status pane.
+- Window: host uses CEF `RuntimeStyle::DEFAULT`; native controls confirmed on real
+  hardware 2026-10-12 14:17.
 - Interaction: native window/Edit/View affordances, retained labels/focus/local status.
 - Truth: experimental/no Agent; paste is not IME evidence. No shipping raster assets.
 

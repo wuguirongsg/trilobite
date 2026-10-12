@@ -43,7 +43,25 @@ wrap_browser_process_handler! {
             let mut view_delegate = ProbeView::new();
             let view = browser_view_create(Some(&mut client), Some(&CefString::from(self.initial.as_str())),
                 Some(&BrowserSettings::default()), None, None, Some(&mut view_delegate));
-            let mut delegate = ProbeWindow::new(RefCell::new(view));
+            let trusted_url = trilobite_cef_c0::trusted_pane_url();
+            let trusted_context_settings = RequestContextSettings {
+                persist_session_cookies: 0,
+                cookieable_schemes_exclude_defaults: 1,
+                ..Default::default()
+            };
+            let mut trusted_context = request_context_create_context(Some(&trusted_context_settings), None)
+                .expect("CEF trusted request context");
+            let mut trusted_client = TrustedClient::new(trusted_url.clone());
+            let mut trusted_delegate = ProbeView::new();
+            let trusted_view = browser_view_create(
+                Some(&mut trusted_client),
+                Some(&CefString::from(trusted_url.as_str())),
+                Some(&BrowserSettings::default()),
+                None,
+                Some(&mut trusted_context),
+                Some(&mut trusted_delegate),
+            );
+            let mut delegate = ProbeWindow::new(RefCell::new(view), RefCell::new(trusted_view));
             window_create_top_level(Some(&mut delegate));
         }
     }
@@ -57,11 +75,22 @@ wrap_browser_view_delegate! {
     }
 }
 
-wrap_window_delegate! {
-    struct ProbeWindow { browser_view: RefCell<Option<BrowserView>> }
+// A BrowserView has no useful intrinsic width.  Put the fixed local pane in a
+// panel whose delegate supplies the width consumed by the outer box layout.
+wrap_panel_delegate! {
+    struct TrustedPane {}
     impl ViewDelegate {
-        fn preferred_size(&self, _view: Option<&mut View>) -> Size { Size { width: 1100, height: 760 } }
-        fn minimum_size(&self, _view: Option<&mut View>) -> Size { Size { width: 720, height: 520 } }
+        fn preferred_size(&self, _view: Option<&mut View>) -> Size { Size { width: 300, height: 760 } }
+        fn minimum_size(&self, _view: Option<&mut View>) -> Size { Size { width: 300, height: 520 } }
+    }
+    impl PanelDelegate {}
+}
+
+wrap_window_delegate! {
+    struct ProbeWindow { browser_view: RefCell<Option<BrowserView>>, trusted_view: RefCell<Option<BrowserView>> }
+    impl ViewDelegate {
+        fn preferred_size(&self, _view: Option<&mut View>) -> Size { Size { width: 1180, height: 760 } }
+        fn minimum_size(&self, _view: Option<&mut View>) -> Size { Size { width: 1024, height: 520 } }
     }
     impl PanelDelegate {}
     impl WindowDelegate {
@@ -70,9 +99,37 @@ wrap_window_delegate! {
         fn can_minimize(&self, _window: Option<&mut Window>) -> i32 { 1 }
         fn with_standard_window_buttons(&self, _window: Option<&mut Window>) -> i32 { 1 }
         fn on_window_created(&self, window: Option<&mut Window>) {
-            if let (Some(window), Some(browser)) = (window, self.browser_view.borrow().as_ref()) {
+            if let (Some(window), Some(browser), Some(trusted)) = (window, self.browser_view.borrow().as_ref(), self.trusted_view.borrow().as_ref()) {
                 window.set_title(Some(&CefString::from("Trilobite · CEF C0 实验（无 Agent）")));
-                window.add_child_view(Some(&mut View::from(browser)));
+                let root = panel_create(None).expect("CEF root panel");
+                root.set_background_color(0xffd9dee8);
+                let root_settings = BoxLayoutSettings {
+                    horizontal: 1,
+                    between_child_spacing: 1,
+                    default_flex: 1,
+                    cross_axis_alignment: AxisAlignment::STRETCH,
+                    ..Default::default()
+                };
+                let root_layout = root
+                    .set_to_box_layout(Some(&root_settings))
+                    .expect("CEF root layout");
+                let mut trusted_pane_delegate = TrustedPane::new();
+                let trusted_pane = panel_create(Some(&mut trusted_pane_delegate))
+                    .expect("CEF trusted pane");
+                trusted_pane.set_background_color(0xfff7f9fc);
+                trusted_pane
+                    .set_to_fill_layout()
+                    .expect("CEF trusted pane layout");
+                let mut trusted_view = View::from(trusted);
+                trusted_pane.add_child_view(Some(&mut trusted_view));
+
+                let mut browser_view = View::from(browser);
+                let mut trusted_pane_view = View::from(&trusted_pane);
+                root.add_child_view(Some(&mut browser_view));
+                root.add_child_view(Some(&mut trusted_pane_view));
+                root_layout.set_flex_for_view(Some(&mut trusted_pane_view), 0);
+                let mut root_view = View::from(&root);
+                window.add_child_view(Some(&mut root_view));
                 window.show();
                 browser.request_focus();
             }
@@ -81,8 +138,13 @@ wrap_window_delegate! {
             self.browser_view.borrow().as_ref().and_then(|v| v.browser()).and_then(|b| b.host())
                 .map(|h| h.try_close_browser()).unwrap_or(1)
         }
-        fn on_window_destroyed(&self, _window: Option<&mut Window>) { self.browser_view.borrow_mut().take(); }
-        fn window_runtime_style(&self) -> RuntimeStyle { RuntimeStyle::ALLOY }
+        fn on_window_destroyed(&self, _window: Option<&mut Window>) {
+            self.browser_view.borrow_mut().take();
+            self.trusted_view.borrow_mut().take();
+        }
+        // Use macOS' normal window frame for the host itself. BrowserView remains
+        // Alloy because this C0 surface supplies no Chromium toolbar.
+        fn window_runtime_style(&self) -> RuntimeStyle { RuntimeStyle::DEFAULT }
     }
 }
 
@@ -94,6 +156,28 @@ wrap_client! {
         fn download_handler(&self) -> Option<DownloadHandler> { Some(DenyDownloads::new()) }
         fn dialog_handler(&self) -> Option<DialogHandler> { Some(DenyFiles::new()) }
         fn permission_handler(&self) -> Option<PermissionHandler> { Some(DenyPermissions::new()) }
+        fn on_process_message_received(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>,
+            _source_process: ProcessId, _message: Option<&mut ProcessMessage>) -> i32 {
+            // Even a renderer-created CEF process message is not a host command surface.
+            eprintln!("C0 renderer process message denied");
+            1
+        }
+    }
+}
+
+wrap_client! {
+    struct TrustedClient { trusted_url: String }
+    impl Client {
+        fn life_span_handler(&self) -> Option<LifeSpanHandler> { Some(ProbeLife::new()) }
+        fn request_handler(&self) -> Option<RequestHandler> { Some(TrustedRequests::new(self.trusted_url.clone())) }
+        fn download_handler(&self) -> Option<DownloadHandler> { Some(DenyDownloads::new()) }
+        fn dialog_handler(&self) -> Option<DialogHandler> { Some(DenyFiles::new()) }
+        fn permission_handler(&self) -> Option<PermissionHandler> { Some(DenyPermissions::new()) }
+        fn on_process_message_received(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>,
+            _source_process: ProcessId, _message: Option<&mut ProcessMessage>) -> i32 {
+            eprintln!("C0 trusted pane process message denied");
+            1
+        }
     }
 }
 
@@ -169,6 +253,23 @@ wrap_request_handler! {
             if frame.is_some_and(|f| f.is_main() == 1) {
                 let allowed = request.is_some_and(|r| trilobite_cef_c0::navigation_allowed(&CefString::from(&r.url()).to_string(), &self.fixture, self.fixture_port));
                 if !allowed { eprintln!("C0 top-level navigation denied"); return 1; }
+            }
+            0
+        }
+    }
+}
+
+wrap_request_handler! {
+    struct TrustedRequests { trusted_url: String }
+    impl RequestHandler {
+        fn on_before_browse(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, request: Option<&mut Request>,
+            _user_gesture: i32, _is_redirect: i32) -> i32 {
+            let allowed = request.is_some_and(|r| trilobite_cef_c0::trusted_navigation_allowed(
+                &CefString::from(&r.url()).to_string(), &self.trusted_url,
+            ));
+            if !allowed {
+                eprintln!("C0 trusted pane navigation denied");
+                return 1;
             }
             0
         }

@@ -22,23 +22,32 @@ framework/helper 布局、原生编辑/缩放菜单与退出清理已实现。
 复用原手动夹具 HTML，不新增产品视觉体系。独立设计复核按 impeccable
 契约替代角色执行，结论仅为此测试窗口可交付，不代表 C0 安全验收。
 
+**本次增量（experimental）**：窗口现在用 CEF Views 水平分栏。左侧仍是允许的
+手动网页；右侧为 300px 固定 data-URL 本地状态视图，使用独立、非持久 Cookie 的
+request context。两侧不是 iframe 关系、没有共享 DOM，也没有 renderer→host 消息
+桥接。右侧 CSP 禁止脚本、网络连接、表单与 base；请求回调只允许其确切 data URL。
+这只是 C0 的窄隔离证据，不是未来 Agent IPC 或恶意网页对抗的完整安全证明。
+**窗口框修复（实机复验）**：上一版宿主窗口用 CEF `RuntimeStyle::ALLOY`，标题栏为自绘紫色胶囊，不符合方向契约的原生窗口要求；已改为 `RuntimeStyle::DEFAULT`。2026-10-12 14:17 真机启动隔离 app 复验：窗口显示 macOS 原生红黄绿按钮、紫色胶囊消失；`trusted-pane-desktop.png` 已据新构建重拍。
+
 ## 已取得的证据
 
 | 检查 | 结果与边界 |
 |---|---|
 | 真正的网页显示 | 原生 CEF 窗口显示本地测试页及 `https://example.com/`；非主应用 WebView |
 | 手动操作 | ASCII 输入、全选、中文粘贴、两行粘贴、按钮点击改变状态可用；未证明中文 IME 或复制往返 |
-| 原生窗口 | 标准标题栏按钮、焦点、缩小窗口后页面重排可用；查看菜单放大和 Cmd+0 复位可用 |
+| 原生窗口 | 宿主窗口改用 CEF `RuntimeStyle::DEFAULT`；2026-10-12 14:17 真机复验显示 macOS 原生红黄绿按钮，已不再是 Alloy 自绘紫色胶囊；焦点、缩小重排、查看菜单放大与 Cmd+0 复位可用 |
 | 持久化 | 同一测试服务端口 52502、同一私有 profile，正常退出/重启后服务读到虚构 Cookie |
 | 生命周期 | Cmd+Q 与关闭按钮分别验证正常退出；退出后宿主及其 helpers 无残留 |
 | Popup | 测试页打开弹窗被拒绝，记录 `C0 popup denied`，未创建新窗口 |
-| Sandbox 配置 | 编译启用 sandbox、`no_sandbox=0`；helper 参数含 seatbelt，未使用 `--no-sandbox`；仍不等于有效隔离审计 |
-| 自动检查 | 5 项测试、全部 bins 构建、开发 bundle、严格 Clippy、fmt 与 diff 检查通过 |
+| 双视图隔离 | macOS 实机显示左网页/右固定本地状态视图；右视图独立 context、无 Cookie 持久化、无 iframe/DOM/消息桥接；中文 UTF-8 内容正常显示 |
+| Sandbox 配置 | 编译启用 sandbox、`no_sandbox=0`；helper 参数含 seatbelt，未使用 `--no-sandbox`；实机日志出现 `process_requirement.cc` 签名校验失败 `Code=-67030`（ad-hoc 开发签名），仍不等于有效隔离审计 |
+| 自动检查 | 6 项测试、全部 bins 构建、开发 bundle、严格 Clippy、fmt 与 diff 检查通过 |
 
 复核截图（均为虚构输入，无账号数据）：
 [常规窗口](../../experiments/cef-browser/.impeccable/review/desktop.png)、
 [缩小窗口](../../experiments/cef-browser/.impeccable/review/compact.png)、
-[公共网页](../../experiments/cef-browser/.impeccable/review/public-page.png)。
+[公共网页](../../experiments/cef-browser/.impeccable/review/public-page.png)、
+[左右隔离视图](../../experiments/cef-browser/.impeccable/review/trusted-pane-desktop.png)。
 系统截图指示图标不属于应用 UI。独立界面结论见
 [review.md](../../experiments/cef-browser/.impeccable/review/review.md)。
 
@@ -65,7 +74,9 @@ cargo clippy --locked --bins -- -D warnings
 
 导航门只约束顶层 URL；阻止本地 IP 字面量/部分本地域名，不是 DNS、子资源、
 重绑定或浏览器网络层沙箱。测试 loopback 仅按显式端口开放。
-可信本地 UI 与外站上下文隔离尚未实现，不能用“没有 bridge”冒充完整隔离证明。
+右侧 C0 状态视图与左外站已做独立 request context、固定 URL 和无 bridge 的最小
+分离；尚未证明对恶意网页、子资源、导航竞态或未来 IPC 的安全性，不能把这一实现
+冒充完整可信 UI 架构。
 
 CEF 默认后台服务/组件下载仍存在；本次观察到 OptimizationHints、ActorSafetyLists、
 Widevine 等组件缓存以及后台网络日志。没有 Agent 模型调用不等于没有浏览器后台网络。
@@ -79,9 +90,9 @@ Widevine 等组件缓存以及后台网络日志。没有 Agent 模型调用不�
 
 1. 用户原生中文输入法候选、组合、提交与剪贴板复制往返验证。
 2. 默认 sandbox 有效隔离审计，以及 helper 发行签名/打包可行性验证。
-3. 最小可信本地 UI 与外站 renderer/context 分离及越权反例。
+3. 对分离边界做越权反例，并设计/验证未来 Agent IPC 的认证、来源和帧边界。
 4. Windows 原生最小宿主、sandbox bootstrap、构建和启动证据（当前代码 macOS-only）。
 
 `feat-browser-cef-feasibility` 仍为 false。C0 通过并获得后续批准后，才进入 C1
-地址栏/左右分区、C2 主应用接入分发、C3 网站与双平台验收。
+地址栏/Agent 工作区、C2 主应用接入分发、C3 网站与双平台验收。
 CEF 不等于完整 Chrome，也不保证消除百度/1688 的风控。
