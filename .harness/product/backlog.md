@@ -262,7 +262,7 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 已知约束与坑
 
-- [2026-10-12] CEF C0 中 Rust wrapper 的原生窗口能力默认返回 0，需显式启用标准按钮/resize；macOS 粘贴快捷键还需原生 Edit menu/first responder。中文粘贴不是中文 IME 证据，seatbelt 参数不是有效 sandbox 审计。CEF 默认后台组件下载/网络仍存在，无 Agent 不等于离线；产品接入前须审查隐私、组件/安全更新与签名，不以关闭安全更新/禁用 sandbox 换兼容。Windows 当前未实现。— 原生实验记录 `docs/testing/2026-10-12-cef-c0-feasibility.md`。
+- [2026-10-12] CEF C0 中 Rust wrapper 的原生窗口能力默认返回 0，需显式启用标准按钮/resize；macOS 粘贴快捷键还需原生 Edit menu/first responder。双视图改造后，Alloy window frame 在实机截图呈现紫色自绘胶囊，违背“原生 macOS 控制”约束；已改为 `RuntimeStyle::DEFAULT`，但因 Mac 锁屏尚未完成实机复核。中文粘贴不是中文 IME 证据，seatbelt 参数不是有效 sandbox 审计。CEF 默认后台组件下载/网络仍存在，无 Agent 不等于离线；产品接入前须审查隐私、组件/安全更新与签名，不以关闭安全更新/禁用 sandbox 换兼容。Windows 当前未实现。— 原生实验记录 `docs/testing/2026-10-12-cef-c0-feasibility.md`。
 
 - [2026-10-10] WK 原生浏览器 P0：wry 0.54.4 的新建 WebView `.url()` 在 WK URL 尚未初始化时 panic；须用加载事件缓存。自定义 UI 协议的 opaque origin 不可作相等比较，shell 导航校验应保持 nonce/authority/path；macOS 原生父 frame 与 CSS 视口存在标题栏高度差，须测量换算，不写死 DPI/高度。完整宿主测试可能被既有 Keychain 流程阻塞；只用无凭据 smoke host 验浏览器，不批准额外凭据访问、不修改凭据边界。见 `docs/testing/2026-10-10-browser-manual-prototype.md`。
 
