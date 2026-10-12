@@ -13,6 +13,8 @@
 
 ---
 
+[2026-10-12 11:33] VERIFY 百度安全验证用户截图排查：站点内风控，非系统证书错误；源码为默认 WK UA + 独立持久 store，未发现关闭 JS/无痕/清 Cookie 配置；实际 UA/验证请求与同网络 Safari 对照待取证，未定根因、未修改运行代码或 features，不自动解验证码。
+
 [2026-10-10 23:52] DONE 手动浏览器独立窗口 experimental 实现与 B01–B05 拆分：首轮仅人工浏览、真实原生 WebView；前端 382/Rust 121 项通过；B01 原生输入/权限验收未全，全部新 feature 仍 false；不接入 Agent、不使用真实账号 → sessions/2026-10-10-2352.md
 
 [2026-10-10 23:01] DECISION 更正上一条 Intelligent UI 对比：用户提供 OpenAI 2026-10-07 官方发布，明确为原生组件库 + 生成时编译器 + 流式呈现 + 专项设计训练；与项目受控 A2UI 同类路线，具体协议/交互执行机制未公开，不等同 Visualizations。只读分析，未改 Sprint/features。来源：https://openai.com/zh-Hans-CN/index/gpt-6-for-everyone/

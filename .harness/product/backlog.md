@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-12] [VERIFY·用户实测] 手动浏览器访问百度显示“百度安全验证 / 存在安全风险，请再次验证”。截图是站点内验证而非系统证书警告；源码未设置自定义 UA、无痕、关闭 JS 或清理 Cookie，使用默认 WKWebView UA 与独立持久 store；公共 HTTPS 顶层导航允许百度。尚未采集用户实例实际 UA、验证请求/存储结果，也未有同网络 Safari 对照，不能确定 UA、Cookie、IP 或输入兼容的具体根因。不自动解验证码、不削弱安全、不改运行代码；先确认 Safari 是否正常及人工验证后是否重复，B01 保持 false。
+
 - [2026-10-10] [用户·PLAN/BUILD·已排期] 协作浏览器开始开发，用户选择 **Trilobite 内置独立窗口，首轮只做显示与手动操作**。B01 手动原型 → B02 隐私/接管 → B03 Agent 同页工具 → B04 登录/恢复 → B05 选品验收；本轮不接入 Agent。见 `docs/design/2026-10-10-browser-prototype-tasks.md`，已新增 features 并更新当前阶段，旧未收口项保留。
 
 - [2026-10-10] [用户·DESIGN·澄清] **真实可见的协作浏览器（Proposed / planned）**：不是无头镜像；用户和 Agent 共同使用同一真实网页/登录态，轮流接管，左浏览器右对话，macOS 优先、Windows 随后。上一版画面流主路径撤回；建议先做 Tauri 原生 WebView P0，核验原生输入仲裁、自动化、popup 与持久数据存储，不达标再评估 CEF，不自动换栈。保留私密接管与 runs.db 持久人工任务设计；交易/发信禁止。见 `docs/design/2026-10-10-shared-browser-implementation-plan.md` 顶部修订与 `.harness/registry/decisions/2026-10-10-visible-shared-browser.md`；未实现、未验证 1688、未切 Sprint/features。
