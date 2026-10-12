@@ -36,7 +36,7 @@ persistence. The host creates its private `cef-c0-profile/` child; it never clea
 it automatically. Do not use real accounts in C0. Default page reuses the local
 fictional manual-input fixture, embedded in a fixed data URL (no local file access).
 To check a public site, set `TLB_CEF_URL=https://example.com/` before launch.
-This is a manually operable feasibility window without an address bar. The left view
+This is a manually operable C1 workspace with a toolbar (back / forward / reload) and a typed address field; the top-level navigation gate still applies. The left view
 hosts the allowed page; the 300px right view is fixed local status content with a
 separate no-Cookie request context, no iframe/DOM sharing, and no host bridge. The
 full toolbar and Agent workspace belong to C1. Closing the window exits, not hides.

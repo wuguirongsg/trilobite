@@ -13,6 +13,10 @@
 
 ---
 
+[2026-10-12 15:05] WIP C1 CEF 手动工作区：宿主加工具栏（◀▶⟳ + 地址栏）、地址同步与回车导航；macOS 实机验证输入 example.org 后成功跳转、地址栏同步为加载后 URL；feature 仍 false，IME/有效 sandbox/Windows 未验 → docs/testing/2026-10-12-cef-c1-workspace.md
+
+[2026-10-12 14:45] DECISION 用户拍板：可见浏览器内核由 WK 迁移至 CEF（REQ-84）。WK 手动浏览判定不可用；CEF 以百度为初始页加载正常、无安全验证；先做 C1 可用工作区（地址栏/导航）再切主应用图标，保留 WK 回退；IME/sandbox/Windows 门槛未变 → decisions/2026-10-12-cef-migration-approved.md
+
 [2026-10-12 14:17] FIX C0 双视图窗口框修复实机复验：宿主窗口由 CEF RuntimeStyle::ALLOY 改为 DEFAULT，真机确认 macOS 原生红黄绿按钮、Alloy 自绘紫色胶囊消失；trusted-pane-desktop.png 重拍，重跑 finish review 通过；C0 其余门槛（中文 IME、有效 sandbox、越权反例/IPC、Windows）与 feature false 不变 → sessions/2026-10-12-1417.md
 
 [2026-10-12 13:35] WIP C0 双视图：左侧网页与右侧 300px 固定本地 CEF 视图、独立 no-Cookie context/无 bridge 已实机显示；6 测试、构建、bundle、Clippy通过。复核发现 Alloy 自绘标题栏不合原生控制约束，已改 DEFAULT；Mac 锁屏，待解锁后实机复核和最终界面审阅，feature 仍 false → sessions/2026-10-12-1335.md

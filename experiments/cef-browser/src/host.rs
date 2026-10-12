@@ -1,7 +1,13 @@
 use cef::*;
 use std::cell::RefCell;
 
-thread_local! { static BROWSERS: RefCell<Vec<Browser>> = const { RefCell::new(Vec::new()) }; }
+thread_local! {
+    static BROWSERS: RefCell<Vec<Browser>> = const { RefCell::new(Vec::new()) };
+    // Handles shared between the window, the toolbar controls and the client's
+    // display handler. All CEF Views work happens on this (the UI) thread.
+    static MAIN_BROWSER: RefCell<Option<Browser>> = const { RefCell::new(None) };
+    static ADDRESS: RefCell<Option<Textfield>> = const { RefCell::new(None) };
+}
 
 pub fn close_all() {
     // Clone before callbacks: close_browser can re-enter the lifecycle handler.
@@ -75,6 +81,95 @@ wrap_browser_view_delegate! {
     }
 }
 
+// C1 toolbar: back/forward/reload buttons plus a typed address field. The host
+// still ships no Agent/IPC surface; these controls only drive the local browser.
+#[derive(Clone, Copy)]
+enum NavAction { Back, Forward, Reload }
+
+wrap_button_delegate! {
+    struct ToolbarButton { action: NavAction }
+    impl ViewDelegate {
+        fn preferred_size(&self, _view: Option<&mut View>) -> Size { Size { width: 34, height: 30 } }
+    }
+    impl ButtonDelegate {
+        fn on_button_pressed(&self, _button: Option<&mut Button>) {
+            MAIN_BROWSER.with(|cell| {
+                if let Some(browser) = cell.borrow().as_ref() {
+                    match self.action {
+                        NavAction::Back => browser.go_back(),
+                        NavAction::Forward => browser.go_forward(),
+                        NavAction::Reload => browser.reload(),
+                    }
+                }
+            });
+        }
+    }
+}
+
+// Enter (or blur after editing) submits the typed address. The top-level
+// navigation gate in RequestHandler still applies afterwards.
+fn submit_address(textfield: Option<&mut Textfield>) {
+    let Some(textfield) = textfield else { return };
+    let typed = CefString::from(&textfield.text()).to_string();
+    let Some(url) = trilobite_cef_c0::address_to_url(&typed) else { return };
+    MAIN_BROWSER.with(|cell| {
+        if let Some(browser) = cell.borrow().as_ref() {
+            if let Some(frame) = browser.main_frame() {
+                frame.load_url(Some(&CefString::from(url.as_str())));
+            }
+        }
+    });
+}
+
+wrap_textfield_delegate! {
+    struct AddressField {}
+    impl ViewDelegate {
+        fn preferred_size(&self, _view: Option<&mut View>) -> Size { Size { width: 640, height: 30 } }
+    }
+    impl TextfieldDelegate {
+        // In current CEF, on_after_user_action fires on every text edit (and on
+        // each programmatic set_text), so the only submit trigger is Return.
+        fn on_key_event(&self, textfield: Option<&mut Textfield>, event: Option<&KeyEvent>) -> i32 {
+            let is_return = event.is_some_and(|e| {
+                e.windows_key_code == 13
+                    && (e.type_ == KeyEventType::RAWKEYDOWN || e.type_ == KeyEventType::KEYDOWN)
+            });
+            if is_return {
+                submit_address(textfield);
+                return 1;
+            }
+            0
+        }
+    }
+}
+
+// Supplies the fixed main-axis height of the toolbar row inside the vertical root.
+wrap_panel_delegate! {
+    struct ToolbarPane {}
+    impl ViewDelegate {
+        fn preferred_size(&self, _view: Option<&mut View>) -> Size { Size { width: 1180, height: 42 } }
+        fn minimum_size(&self, _view: Option<&mut View>) -> Size { Size { width: 600, height: 42 } }
+    }
+    impl PanelDelegate {}
+}
+
+// Keeps the address field in sync with the committed main-frame URL.
+wrap_display_handler! {
+    struct AddressSync;
+    impl DisplayHandler {
+        fn on_address_change(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, url: Option<&CefString>) {
+            if frame.map(|f| f.is_main()).unwrap_or(0) != 1 { return; }
+            let Some(url) = url else { return };
+            let text = url.to_string();
+            ADDRESS.with(|cell| {
+                if let Some(field) = cell.borrow().as_ref() {
+                    field.set_text(Some(&CefString::from(text.as_str())));
+                }
+            });
+        }
+    }
+}
+
 // A BrowserView has no useful intrinsic width.  Put the fixed local pane in a
 // panel whose delegate supplies the width consumed by the outer box layout.
 wrap_panel_delegate! {
@@ -101,10 +196,14 @@ wrap_window_delegate! {
         fn on_window_created(&self, window: Option<&mut Window>) {
             if let (Some(window), Some(browser), Some(trusted)) = (window, self.browser_view.borrow().as_ref(), self.trusted_view.borrow().as_ref()) {
                 window.set_title(Some(&CefString::from("Trilobite · CEF C0 实验（无 Agent）")));
+                // Toolbar construction happens below; the main browser handle is
+                // captured earlier in ProbeLife::on_after_created.
+
+                // Vertical root: fixed toolbar row above a fill content row.
                 let root = panel_create(None).expect("CEF root panel");
                 root.set_background_color(0xffd9dee8);
                 let root_settings = BoxLayoutSettings {
-                    horizontal: 1,
+                    horizontal: 0,
                     between_child_spacing: 1,
                     default_flex: 1,
                     cross_axis_alignment: AxisAlignment::STRETCH,
@@ -113,6 +212,52 @@ wrap_window_delegate! {
                 let root_layout = root
                     .set_to_box_layout(Some(&root_settings))
                     .expect("CEF root layout");
+
+                // Toolbar row: back / forward / reload + typed address field.
+                let mut toolbar_delegate = ToolbarPane::new();
+                let toolbar = panel_create(Some(&mut toolbar_delegate)).expect("CEF toolbar");
+                toolbar.set_background_color(0xfff2f5fa);
+                let toolbar_settings = BoxLayoutSettings {
+                    horizontal: 1,
+                    between_child_spacing: 6,
+                    cross_axis_alignment: AxisAlignment::STRETCH,
+                    ..Default::default()
+                };
+                let toolbar_layout = toolbar
+                    .set_to_box_layout(Some(&toolbar_settings))
+                    .expect("CEF toolbar layout");
+                for (action, label) in [
+                    (NavAction::Back, "\u{25c0}"),
+                    (NavAction::Forward, "\u{25b6}"),
+                    (NavAction::Reload, "\u{27f3}"),
+                ] {
+                    let mut button_delegate = ToolbarButton::new(action);
+                    let button = label_button_create(Some(&mut button_delegate), Some(&CefString::from(label)))
+                        .expect("CEF toolbar button");
+                    let mut button_view = View::from(&button);
+                    toolbar.add_child_view(Some(&mut button_view));
+                    toolbar_layout.set_flex_for_view(Some(&mut button_view), 0);
+                }
+                let mut address_delegate = AddressField::new();
+                let address = textfield_create(Some(&mut address_delegate)).expect("CEF address field");
+                address.set_placeholder_text(Some(&CefString::from("输入网址后回车 · 仅手动浏览")));
+                ADDRESS.with(|cell| *cell.borrow_mut() = Some(address.clone()));
+                let mut address_view = View::from(&address);
+                toolbar.add_child_view(Some(&mut address_view));
+                toolbar_layout.set_flex_for_view(Some(&mut address_view), 1);
+
+                // Content row: real browser view (flex) + fixed trusted pane.
+                let content = panel_create(None).expect("CEF content panel");
+                let content_settings = BoxLayoutSettings {
+                    horizontal: 1,
+                    between_child_spacing: 1,
+                    default_flex: 1,
+                    cross_axis_alignment: AxisAlignment::STRETCH,
+                    ..Default::default()
+                };
+                let content_layout = content
+                    .set_to_box_layout(Some(&content_settings))
+                    .expect("CEF content layout");
                 let mut trusted_pane_delegate = TrustedPane::new();
                 let trusted_pane = panel_create(Some(&mut trusted_pane_delegate))
                     .expect("CEF trusted pane");
@@ -125,9 +270,16 @@ wrap_window_delegate! {
 
                 let mut browser_view = View::from(browser);
                 let mut trusted_pane_view = View::from(&trusted_pane);
-                root.add_child_view(Some(&mut browser_view));
-                root.add_child_view(Some(&mut trusted_pane_view));
-                root_layout.set_flex_for_view(Some(&mut trusted_pane_view), 0);
+                content.add_child_view(Some(&mut browser_view));
+                content.add_child_view(Some(&mut trusted_pane_view));
+                content_layout.set_flex_for_view(Some(&mut trusted_pane_view), 0);
+
+                let mut toolbar_view = View::from(&toolbar);
+                let mut content_view = View::from(&content);
+                root.add_child_view(Some(&mut toolbar_view));
+                root.add_child_view(Some(&mut content_view));
+                root_layout.set_flex_for_view(Some(&mut toolbar_view), 0);
+
                 let mut root_view = View::from(&root);
                 window.add_child_view(Some(&mut root_view));
                 window.show();
@@ -152,6 +304,7 @@ wrap_client! {
     struct ProbeClient { fixture: String, fixture_port: Option<u16> }
     impl Client {
         fn life_span_handler(&self) -> Option<LifeSpanHandler> { Some(ProbeLife::new()) }
+        fn display_handler(&self) -> Option<DisplayHandler> { Some(AddressSync::new()) }
         fn request_handler(&self) -> Option<RequestHandler> { Some(ProbeRequests::new(self.fixture.clone(), self.fixture_port)) }
         fn download_handler(&self) -> Option<DownloadHandler> { Some(DenyDownloads::new()) }
         fn dialog_handler(&self) -> Option<DialogHandler> { Some(DenyFiles::new()) }
@@ -225,6 +378,15 @@ wrap_life_span_handler! {
         fn on_after_created(&self, browser: Option<&mut Browser>) {
             if let Some(browser) = browser {
                 if let Some(host) = browser.host() { host.set_accessibility_state(State::ENABLED); }
+                // The main browser is created before the trusted pane, so the first
+                // browser seen here is the one the toolbar/address field should drive.
+                let clone = browser.clone();
+                MAIN_BROWSER.with(|cell| {
+                    let mut slot = cell.borrow_mut();
+                    if slot.is_none() {
+                        *slot = Some(clone);
+                    }
+                });
                 BROWSERS.with(|b| b.borrow_mut().push(browser.clone()));
             }
         }

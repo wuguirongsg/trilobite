@@ -19,6 +19,19 @@ pub fn trusted_pane_url() -> String {
 pub fn trusted_navigation_allowed(raw: &str, trusted: &str) -> bool {
     raw == trusted
 }
+/// Normalize a user-typed address into a loadable URL for the C1 toolbar.
+/// This only rewrites the scheme; the top-level navigation gate still applies
+/// afterwards, so a blocked scheme cannot be smuggled through here.
+pub fn address_to_url(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if trimmed.contains("://") || trimmed.starts_with("about:") || trimmed.starts_with("data:") {
+        return Some(trimmed.to_string());
+    }
+    Some(format!("https://{trimmed}"))
+}
 
 pub fn profile_path(root: &Path) -> Result<PathBuf, &'static str> {
     if !root.is_absolute() || root.parent().is_none() {
@@ -176,5 +189,24 @@ mod tests {
         assert!(html.contains("default-src 'none'"));
         assert!(!html.contains("<script"));
         assert!(!html.contains("<iframe"));
+    }
+    #[test]
+    fn address_is_normalized_but_is_not_the_gate() {
+        assert_eq!(address_to_url("   "), None);
+        assert_eq!(address_to_url(""), None);
+        assert_eq!(address_to_url("baidu.com").unwrap(), "https://baidu.com");
+        assert_eq!(
+            address_to_url("https://example.com/").unwrap(),
+            "https://example.com/"
+        );
+        assert_eq!(
+            address_to_url("http://example.com/").unwrap(),
+            "http://example.com/"
+        );
+        // A blocked scheme passes through unchanged and is still rejected downstream.
+        assert_eq!(
+            address_to_url("file:///etc/passwd").unwrap(),
+            "file:///etc/passwd"
+        );
     }
 }
