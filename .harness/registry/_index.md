@@ -15,6 +15,8 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-10-12 22:05] FIX 修复三处相互独立的问题并给出验证证据：①未绑定对话不再摘掉 `shell_exec`/`shell_exec_global`（原先把执行挤到不受可信根约束的 `python_repl`，并让模型误以为"工具不存在"）②补齐 Host `/workspace/write-scoped` 路由（此前 sidecar 调用必然 404，可信根写入完全不可用）③定位并规避宿主可继承 Low 完整性标签（Tauri `readonly database` + sidecar 连不上的真因）。证据：`cargo check` exit 0、capability 新增 3 条契约测试通过、sidecar pytest 1147 passed、应用启动且 `sidecar ready on port 3998`、数据根可写。既有失败与后续项见 backlog 待评估区 → .harness/state/constraints.md
+
 [2026-10-12 16:40] VERIFY 排查 Tauri 启动只读数据库错误：实际目标为开发根 trilobite.db；文件无只读属性、ACL 允许用户写入，但 Codex 沙箱内零行 UPDATE 复现 SQLITE_READONLY，沙箱外成功且回滚；原启动环境待确认。记录沙箱启动约束，未改运行代码或 features 状态。
 
 [2026-10-09 16:49] DONE SNN 独立实验原型与五种子试跑（experimental）：局部学习/回放/检查点/workers可运行，7项测试通过；旧技能下降7.5pp未达标，线性对照更强；真实教师/工具与完整目标仍待验证 → sessions/2026-10-09-1649.md
