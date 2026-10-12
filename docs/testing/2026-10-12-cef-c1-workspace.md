@@ -79,3 +79,25 @@ Example Domain 页面、地址栏同步 `https://example.net/`，无弹窗遮挡
 
 与 WK 仍有差异（CEF Views 原生控件限制）：地址框内没有地球图标；WK 工具栏还有「测试页」
 按钮与「用户操作」状态位，CEF 侧未加。
+
+
+## Chrome 式统一标题栏（2026-10-12 追加）
+
+用户要求像 Chrome 那样把地址栏与操作按钮放进标题栏。用 CEF Views 的自定义标题栏机制实现：
+
+- `ProbeWindow`（WindowDelegate）新增三个回调：
+  - `is_frameless` → 1（去掉系统标题栏）；
+  - `with_standard_window_buttons` → 1（**保留 macOS 红黄绿**）；
+  - `titlebar_height` → 40（把顶部 40px 交给我们的工具栏）。
+- 工具栏行高度改 40、左内边距 78（让开交通灯），于是工具栏与交通灯**同处一行**，
+  即 Chrome 的统一标题栏形态。新增常量 `TITLEBAR_HEIGHT`。
+
+实机验证：窗口无独立系统标题栏，红黄绿与 ← → ↻ / 地址框 / 「打开」在同一行
+（证据 `c1-titlebar.png` 顶部条带）；本地夹具页在左视图正常渲染
+（`c1-titlebar-fixture.png`，说明该改动未破坏内容布局）。
+
+**踩坑（已回退）**：曾尝试用 `--use-mock-keychain` 消除 macOS「Chromium Safe Storage」
+钥匙串授权框——`command_line_args_disabled: 1` 会让该开关无效，改成 0 仍会弹窗；判定这是
+「新签名 app 首次访问钥匙串」的正常行为，已回退这两处试探（恢复原加固设置，不留无效改动）。
+后果：**真实站点首次导航前会弹一次钥匙串授权**（点「允许/始终允许」后正常）；且该弹窗存在
+时会挡住网络页面加载（本地 `data:` 夹具不受影响）。要彻底免提示需稳定签名（打包阶段解决）。

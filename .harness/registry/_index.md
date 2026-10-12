@@ -13,6 +13,8 @@
 
 ---
 
+[2026-10-12 15:47] UI CEF 统一标题栏（Chrome 式）：is_frameless + with_standard_window_buttons + titlebar_height=40，地址栏/按钮与红黄绿同处一行；实机验证；夹具页正常渲染证明未破坏布局；mock-keychain 试探无效已回退 → docs/testing/2026-10-12-cef-c1-workspace.md
+
 [2026-10-12 15:32] UI CEF 工具栏样式对齐 WK 工作区：白底 + 1px 发丝线、扁平 ← → ↻ 图标按钮、圆角地址框（--ink-background）、右侧「打开」按钮；隐藏 data: URL；实机验证 example.net 点「打开」成功跳转 → docs/testing/2026-10-12-cef-c1-workspace.md
 
 [2026-10-12 15:25] WIP C2 主应用入口切到受管 CEF helper：新增命令 open_cef_browser_workspace（启动/复用-running/退出清理）+ 找不到 helper 时回退 WK；cargo check、cef_helper 单测、UI tsc、vitest 均通过；运行时端到端（点图标出窗）待人工；close→hide 复用与 helper→主应用 IPC 未做 → docs/design/2026-10-12-cef-c2-main-entry.md

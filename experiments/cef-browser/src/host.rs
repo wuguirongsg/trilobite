@@ -150,6 +150,9 @@ const TOOLBAR_FG: u32 = 0xff0f_172a; // --ink-on-surface
 const TOOLBAR_FG_DISABLED: u32 = 0xff94_a3b8; // muted
 const TOOLBAR_HAIRLINE: u32 = 0xffe2_e8f0; // --ink-outline-variant
 const ADDRESS_BG: u32 = 0xfff8_fafc; // --ink-background
+// Chrome-style unified title bar: the toolbar row shares this height with the
+// reserved window title bar strip.
+const TITLEBAR_HEIGHT: f32 = 40.0;
 
 /// Flat toolbar control sized like the WebKit workspace buttons.
 fn style_toolbar_button(button: &LabelButton, min_width: i32) {
@@ -184,8 +187,8 @@ wrap_button_delegate! {
 wrap_panel_delegate! {
     struct ToolbarPane {}
     impl ViewDelegate {
-        fn preferred_size(&self, _view: Option<&mut View>) -> Size { Size { width: 1180, height: 48 } }
-        fn minimum_size(&self, _view: Option<&mut View>) -> Size { Size { width: 600, height: 48 } }
+        fn preferred_size(&self, _view: Option<&mut View>) -> Size { Size { width: 1180, height: 40 } }
+        fn minimum_size(&self, _view: Option<&mut View>) -> Size { Size { width: 600, height: 40 } }
     }
     impl PanelDelegate {}
 }
@@ -243,6 +246,23 @@ wrap_window_delegate! {
         fn can_resize(&self, _window: Option<&mut Window>) -> i32 { 1 }
         fn can_maximize(&self, _window: Option<&mut Window>) -> i32 { 1 }
         fn can_minimize(&self, _window: Option<&mut Window>) -> i32 { 1 }
+        // Chrome-style unified title bar: a frameless window that keeps the
+        // native macOS traffic lights, with the top strip reserved for our own
+        // toolbar so the address bar sits *inside* the title bar.
+        fn is_frameless(&self, _window: Option<&mut Window>) -> i32 { 1 }
+        fn titlebar_height(
+            &self,
+            _window: Option<&mut Window>,
+            titlebar_height: Option<&mut f32>,
+        ) -> i32 {
+            match titlebar_height {
+                Some(height) => {
+                    *height = TITLEBAR_HEIGHT;
+                    1
+                }
+                None => 0,
+            }
+        }
         fn with_standard_window_buttons(&self, _window: Option<&mut Window>) -> i32 { 1 }
         fn on_window_created(&self, window: Option<&mut Window>) {
             if let (Some(window), Some(browser), Some(trusted)) = (window, self.browser_view.borrow().as_ref(), self.trusted_view.borrow().as_ref()) {
@@ -272,7 +292,7 @@ wrap_window_delegate! {
                 let toolbar_settings = BoxLayoutSettings {
                     horizontal: 1,
                     between_child_spacing: 6,
-                    inside_border_insets: Insets { top: 9, left: 12, bottom: 9, right: 12 },
+                    inside_border_insets: Insets { top: 5, left: 78, bottom: 5, right: 12 },
                     cross_axis_alignment: AxisAlignment::CENTER,
                     ..Default::default()
                 };
