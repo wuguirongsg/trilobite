@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-12] [用户·选型讨论/只读核查] 用户反馈同网络 Safari 正常，倾向协作浏览器内嵌 Chromium、兼顾 Windows。确认项目已有 `playwright>=1.44`、`browser.py` 的 `pw.chromium.launch(headless=True)` 与 `build-chromium-runtime.py` 打包流程；这是每次调用新建 context/结束关闭的自动化路径，不是当前 Tauri 可见 WKWebView。现有 Playwright binary 不能直接充当 CEF 内嵌控件；建议单独评估跨平台 Chromium 宿主/CEF，同时保留 Tauri 主 UI，未批准或实施引擎迁移。Tauri Windows 默认 WebView2 基于 Chromium，但当前手动浏览器模块仍显式不支持 Windows。更换引擎不保证消除百度/1688 风控，根因仍未确定；未改运行代码/Sprint/features。
+
 - [2026-10-12] [VERIFY·用户实测] 手动浏览器访问百度显示“百度安全验证 / 存在安全风险，请再次验证”。截图是站点内验证而非系统证书警告；源码未设置自定义 UA、无痕、关闭 JS 或清理 Cookie，使用默认 WKWebView UA 与独立持久 store；公共 HTTPS 顶层导航允许百度。尚未采集用户实例实际 UA、验证请求/存储结果，也未有同网络 Safari 对照，不能确定 UA、Cookie、IP 或输入兼容的具体根因。不自动解验证码、不削弱安全、不改运行代码；先确认 Safari 是否正常及人工验证后是否重复，B01 保持 false。
 
 - [2026-10-10] [用户·PLAN/BUILD·已排期] 协作浏览器开始开发，用户选择 **Trilobite 内置独立窗口，首轮只做显示与手动操作**。B01 手动原型 → B02 隐私/接管 → B03 Agent 同页工具 → B04 登录/恢复 → B05 选品验收；本轮不接入 Agent。见 `docs/design/2026-10-10-browser-prototype-tasks.md`，已新增 features 并更新当前阶段，旧未收口项保留。

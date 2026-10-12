@@ -13,6 +13,8 @@
 
 ---
 
+[2026-10-12 11:37] VERIFY 确认项目已有 Playwright/Chromium 自动化依赖与打包流程，但 browser.py 为每调用新建/关闭的无头 context，未接可见 WK 窗口；用户确认 Safari 正常并倾向跨平台内嵌 Chromium，CEF 宿主仅建议、未迁移，未改运行代码/Sprint/features。
+
 [2026-10-12 11:33] VERIFY 百度安全验证用户截图排查：站点内风控，非系统证书错误；源码为默认 WK UA + 独立持久 store，未发现关闭 JS/无痕/清 Cookie 配置；实际 UA/验证请求与同网络 Safari 对照待取证，未定根因、未修改运行代码或 features，不自动解验证码。
 
 [2026-10-10 23:52] DONE 手动浏览器独立窗口 experimental 实现与 B01–B05 拆分：首轮仅人工浏览、真实原生 WebView；前端 382/Rust 121 项通过；B01 原生输入/权限验收未全，全部新 feature 仍 false；不接入 Agent、不使用真实账号 → sessions/2026-10-10-2352.md
