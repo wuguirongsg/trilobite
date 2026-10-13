@@ -98,6 +98,20 @@ pub fn navigation_allowed(raw: &str, fixture: &str, fixture_port: Option<u16>) -
     }
 }
 
+/// A user-opened HTTP(S) link in the external view can replace that view, but
+/// must never create a popup or let the trusted pane drive external navigation.
+pub fn popup_link_allowed(
+    raw: &str,
+    user_gesture: bool,
+    external_view: bool,
+    fixture_port: Option<u16>,
+) -> bool {
+    external_view
+        && user_gesture
+        && Url::parse(raw).is_ok_and(|url| matches!(url.scheme(), "http" | "https"))
+        && navigation_allowed(raw, "", fixture_port)
+}
+
 pub fn fixture_port(raw: Option<&str>) -> Result<Option<u16>, &'static str> {
     raw.map(|s| {
         s.parse::<u16>()
@@ -111,6 +125,31 @@ pub fn fixture_port(raw: Option<&str>) -> Result<Option<u16>, &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn popup_links_require_external_view_and_user_gesture() {
+        for url in ["https://news.baidu.com/", "http://example.com/"] {
+            assert!(popup_link_allowed(url, true, true, None));
+            assert!(!popup_link_allowed(url, false, true, None));
+            assert!(!popup_link_allowed(url, true, false, None));
+            assert!(!popup_link_allowed(url, false, false, None));
+        }
+    }
+
+    #[test]
+    fn popup_links_keep_the_navigation_gate_and_reject_blank_targets() {
+        for url in [
+            "", "about:blank", "javascript:alert(1)", "data:text/html,test",
+            "file:///etc/passwd", "chrome://settings", "https://user:pass@example.com/",
+            "http://localhost/", "http://10.0.0.1/", "http://127.0.0.1:49152/",
+            "http://[::1]/", "http://169.254.169.254/",
+        ] {
+            assert!(!popup_link_allowed(url, true, true, None), "{url}");
+        }
+        assert!(!popup_link_allowed(&fixture_url(), true, true, None));
+        assert!(!popup_link_allowed(&trusted_pane_url(), true, true, None));
+        assert!(popup_link_allowed("http://127.0.0.1:49152/manual.html", true, true, Some(49152)));
+        assert!(!popup_link_allowed("http://127.0.0.1:49153/manual.html", true, true, Some(49152)));
+    }
     #[test]
     fn profile_is_absolute_and_separate() {
         assert!(profile_path(Path::new("relative")).is_err());

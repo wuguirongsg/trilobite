@@ -71,6 +71,10 @@ The binary refuses extra command-line switches. Sandbox is compiled in and reque
 unconditionally; no `--no-sandbox` fallback. Helpers fail if sandbox initialization
 fails. This is configuration, **not proof of effective sandbox enforcement**.
 Record helper/process evidence before accepting that gate. Popup creation is denied.
+User-initiated HTTP(S) popup links in the left view are instead opened in that
+same view after the existing navigation gate passes. Automatic popups, blank or
+non-web targets, and all popup requests from the trusted pane remain denied.
+This does not implement popup-based login flows that require an opener/new window.
 Top-level navigation allows public HTTP(S) and only the exact embedded fixture;
 it is **not** a DNS/subresource network sandbox. An explicit `TLB_CEF_FIXTURE_PORT`
 allows only `http://127.0.0.1:<port>` for synthetic persistence checks.

@@ -480,7 +480,7 @@ wrap_window_delegate! {
 wrap_client! {
     struct ProbeClient { fixture: String, fixture_port: Option<u16> }
     impl Client {
-        fn life_span_handler(&self) -> Option<LifeSpanHandler> { Some(ProbeLife::new()) }
+        fn life_span_handler(&self) -> Option<LifeSpanHandler> { Some(ProbeLife::new(true, self.fixture_port)) }
         fn display_handler(&self) -> Option<DisplayHandler> { Some(AddressSync::new()) }
         fn request_handler(&self) -> Option<RequestHandler> { Some(ProbeRequests::new(self.fixture.clone(), self.fixture_port)) }
         fn download_handler(&self) -> Option<DownloadHandler> { Some(DenyDownloads::new()) }
@@ -498,7 +498,7 @@ wrap_client! {
 wrap_client! {
     struct TrustedClient { trusted_url: String }
     impl Client {
-        fn life_span_handler(&self) -> Option<LifeSpanHandler> { Some(ProbeLife::new()) }
+        fn life_span_handler(&self) -> Option<LifeSpanHandler> { Some(ProbeLife::new(false, None)) }
         fn request_handler(&self) -> Option<RequestHandler> { Some(TrustedRequests::new(self.trusted_url.clone())) }
         fn download_handler(&self) -> Option<DownloadHandler> { Some(DenyDownloads::new()) }
         fn dialog_handler(&self) -> Option<DialogHandler> { Some(DenyFiles::new()) }
@@ -550,7 +550,7 @@ wrap_permission_handler! {
 }
 
 wrap_life_span_handler! {
-    struct ProbeLife;
+    struct ProbeLife { external_view: bool, fixture_port: Option<u16> }
     impl LifeSpanHandler {
         fn on_after_created(&self, browser: Option<&mut Browser>) {
             if let Some(browser) = browser {
@@ -574,12 +574,26 @@ wrap_life_span_handler! {
                 if empty { quit_message_loop(); }
             }
         }
-        fn on_before_popup(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, _popup_id: i32,
-            _target_url: Option<&CefString>, _target_frame_name: Option<&CefString>, _target_disposition: WindowOpenDisposition,
-            _user_gesture: i32, _popup_features: Option<&PopupFeatures>, _window_info: Option<&mut WindowInfo>,
+        fn on_before_popup(&self, browser: Option<&mut Browser>, _frame: Option<&mut Frame>, _popup_id: i32,
+            target_url: Option<&CefString>, _target_frame_name: Option<&CefString>, _target_disposition: WindowOpenDisposition,
+            user_gesture: i32, _popup_features: Option<&PopupFeatures>, _window_info: Option<&mut WindowInfo>,
             _client: Option<&mut Option<Client>>, _settings: Option<&mut BrowserSettings>,
             _extra_info: Option<&mut Option<DictionaryValue>>, _no_javascript_access: Option<&mut i32>) -> i32 {
-            eprintln!("C0 popup denied"); 1
+            if let (Some(browser), Some(url)) = (browser, target_url)
+                && trilobite_cef_c0::popup_link_allowed(
+                    &url.to_string(), user_gesture == 1, self.external_view, self.fixture_port,
+                )
+                && let Some(frame) = browser.main_frame()
+            {
+                // Reuse only the opener's external top-level view. Never route
+                // via MAIN_BROWSER: the trusted pane must not control it.
+                frame.load_url(Some(url));
+                eprintln!("C0 user link routed to current view");
+            } else {
+                eprintln!("C0 popup denied");
+            }
+            // Cancel popup creation even when the destination was rerouted.
+            1
         }
     }
 }
