@@ -2,7 +2,7 @@
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
   "_project": "Trilobite",
   "_sprint": "可见协作浏览器 · 手动独立窗口原型",
-  "_updated": "2026-10-12",
+  "_updated": "2026-10-13",
   "features": [
     {
       "id": "feat-browser-cef-feasibility",
@@ -1569,7 +1569,7 @@
       "description": "M3 Expressive 表达性（令牌基座由 feat-a2ui-visual-baseline 交付，展示型富组件已由 feat-a2ui-expression-pack 交付）：弹簧动效、界面级强调排版、交互反馈（ripple / focus-ring，须与 action-l2 配套才有效）、Avatar。DataTable / ProgressIndicator / Chip 已在交付中前移到 feat-a2ui-expression-pack，此处不再重复计数",
       "acceptance": "四套应用主题 × 十个主题包组合下视觉与对比度均通过；新令牌与既有 UI 共存不回归；DataTable/进度/小元素可用且键盘可达；图标白名单拒绝编造名称；前端单测与生产构建通过",
       "depends_on": ["feat-a2ui-theme-packs"],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-a2ui-verify",
