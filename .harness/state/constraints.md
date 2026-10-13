@@ -1,5 +1,7 @@
 # 工作中新增约束
 
+- [2026-10-13] **用 CSS 覆盖 Tailwind 工具类做「平台专属字号」的三个前提**（Windows AGENT 对话区 +1 档实践）：① **权重**——选择器写成 `:root[data-platform="windows"] .agent-conversation .text-xs` 即可压过工具类（且 App.css 整体排在 `@tailwind utilities` 之后），不需要 `!important`；转义类名同样适用（`.text-\[10px\]`、`.sm\:text-\[13px\]`）。② **行高必须同步**，但只能兜底、不能硬压——具名 token（`text-2xs/xs/sm`）自带 rem 行高（14/14/17.5px），字号放大后比例会塌；对话区 30 处 `leading-*` 里绝大多数是 `leading-relaxed`（无单位 1.625），它会随字号自然放大，所以补行高的规则必须加 `:not([class*="leading-"])`，否则等于改掉作者意图。③ **任意值字号类（`text-[Npx]`）本身不设行高**、沿用继承，不要给它补行高。实测（构建产物 DOM）：Windows 下 9→10、10→11、10.5→12、11→12、12→13、12.25→13、13→14，`text-xs leading-relaxed` 的 lh 由 17.06 → 19.5（=1.625×12，未被覆盖）；容器外同名 `text-xs` 仍 10.5px；MacIntel 分支全部保持原值。— 本轮 `getComputedStyle` 对照实测。
+
 - [2026-10-13] **改 UI 样式后不能用「当前正在跑的 dev server」判断效果**：`ui/vite.config.ts` 在 `--mode no-watch` 下把 `server.watch` 置 `null` 且关掉 HMR，而本机 :31420 上的 dev server 正是这个模式——由中间件逐请求读取的文件（`index.html` 等）会立刻更新，但 CSS/TS 走**转换缓存且不再失效**，`curl http://localhost:31420/src/App.css` 仍旧返回旧内容。**判别特征：HTML 改动生效、同类 CSS 改动不生效**。规避：验证改走构建产物（`ui/dist` + 临时静态服务器 + Playwright/CDP），或重启 dev server；**不要把"页面里没变化"当成改动失败**。— 本轮实测：`data-platform` 已是 `windows` 但 `getComputedStyle(html).fontFamily` 仍是旧栈，且 curl `/src/App.css` 无新变量。
 
 - [2026-10-13] **想在加载前掐掉一张样式表，不能靠"先写脚本、后写 link"**：脚本写在 `<link>` 之前时该元素尚未进入 DOM，`querySelectorAll` 必然取空，删除动作静默无效。可靠做法是**让脚本决定是否插入**——本轮 `index.html` / `quick-capture.html` 改为非 Windows 才 `createElement('link')`。实测：Windows 分支 fonts.googleapis 请求 0 次、macOS 分支仍为 1 次且 html 计算字体为改动前原字符串。— 本轮 CDP 对照实测。

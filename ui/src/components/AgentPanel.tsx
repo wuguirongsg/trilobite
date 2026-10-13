@@ -658,7 +658,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
     return (
       <>
         <AuthAttentionQueue items={pendingAuthItems} onResolved={handleAuthResolved} />
-        <div className="h-full min-w-0 flex-1 flex flex-col bg-background overflow-hidden">
+        <div className="h-full min-w-0 flex-1 flex flex-col bg-background overflow-hidden agent-conversation">
           {isEmpty ? (
             /* ── 空状态：居中欢迎 UI ── */
             <div className="flex-1 flex flex-col items-center justify-center px-8 gap-8 pb-6 relative">
@@ -1048,7 +1048,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
     <AuthAttentionQueue items={pendingAuthItems} onResolved={handleAuthResolved} />
     <aside
       style={fullPage ? undefined : { width }}
-      className={fullPage ? "flex-1 flex flex-col bg-background overflow-hidden" : "relative flex-shrink-0 flex flex-col bg-background border-l border-outline-variant/30 h-full"}
+      className={fullPage ? "flex-1 flex flex-col bg-background overflow-hidden agent-conversation" : "relative flex-shrink-0 flex flex-col bg-background border-l border-outline-variant/30 h-full agent-conversation"}
     >
       {!fullPage && (
         <div
