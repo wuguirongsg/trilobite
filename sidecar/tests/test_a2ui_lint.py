@@ -422,7 +422,7 @@ def test_render_ui_feeds_back_design_lint_without_blocking():
     """error 级问题回灌给模型，但界面照常产出（软门禁）。"""
     from tlb_agent.a2ui.tools import build_a2ui_tools
 
-    tool = build_a2ui_tools("lint-wiring", force=True)[0]
+    tool = build_a2ui_tools("lint-wiring")[0]
     result = _render(tool, "lint_demo", [
         {"createSurface": {"surfaceId": "lint_demo", "catalogId": _CATALOG}},
         {"updateComponents": {"surfaceId": "lint_demo", "components": [
@@ -440,7 +440,7 @@ def test_render_ui_feeds_back_design_lint_without_blocking():
 def test_render_ui_clean_surface_carries_no_lint_keys():
     from tlb_agent.a2ui.tools import build_a2ui_tools
 
-    tool = build_a2ui_tools("lint-wiring-clean", force=True)[0]
+    tool = build_a2ui_tools("lint-wiring-clean")[0]
     result = _render(tool, "lint_clean", [
         {"createSurface": {"surfaceId": "lint_clean", "catalogId": _CATALOG}},
         {"updateComponents": {"surfaceId": "lint_clean", "components": [

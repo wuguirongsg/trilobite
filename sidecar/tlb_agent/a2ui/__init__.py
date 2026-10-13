@@ -16,7 +16,7 @@ from tlb_agent.a2ui.catalog import (
 )
 from tlb_agent.a2ui.envelope import MESSAGE_KINDS, message_kind, validate_envelope
 from tlb_agent.a2ui.store import SurfaceStore
-from tlb_agent.a2ui.tools import A2UI_CATALOG_TOOLS, a2ui_enabled, build_a2ui_tools
+from tlb_agent.a2ui.tools import A2UI_CATALOG_TOOLS, build_a2ui_tools
 from tlb_agent.a2ui.validator import apply_messages
 
 __all__ = [
@@ -29,7 +29,6 @@ __all__ = [
     "MESSAGE_KINDS",
     "A2UI_CATALOG_TOOLS",
     "SurfaceStore",
-    "a2ui_enabled",
     "apply_messages",
     "build_a2ui_tools",
     "catalog_schema",

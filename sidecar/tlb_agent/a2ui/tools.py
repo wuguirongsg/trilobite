@@ -1,14 +1,15 @@
 """render_ui 工具：把 A2UI 消息交给校验器，返回前端可直接渲染的 surface 快照。
 
-能力开关：默认关闭（`TLB_A2UI_ENABLED` 为真才暴露工具）。关闭时工具不出现在
-能力面上，教学提示词也不会注入（见 research_agent 的 guidance 组装）。
-I7 会把该开关接到设置页的真实配置项上，此处先走环境变量。
+工具恒定可用：`render_ui` 始终进入 Agent 的能力面，没有开关分支。
+2026-10-13 按用户要求移除了 `TLB_A2UI_ENABLED` 环境变量开关；原先该开关承载着
+`feat-a2ui-verify` 里「总开关关闭后回到纯文本且无副作用」这条验收，移除后该行为
+不再存在，已在需求与开发日志中如实标注。若将来确实需要临时关闭这块能力，
+应做成设置页里的真实配置项，而不是再引入一个隐藏的环境变量。
 """
 
 from __future__ import annotations
 
 import json
-import os
 import re
 from copy import deepcopy
 from typing import Any
@@ -20,26 +21,10 @@ from tlb_agent.a2ui.lint import lint_surface
 from tlb_agent.a2ui.validator import apply_messages
 from tlb_agent.tools.article_preview import get_article_previews, _public_url
 
-_ENV_FLAG = "TLB_A2UI_ENABLED"
-_TRUTHY = {"1", "true", "yes", "on"}
 _SURFACE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _MAX_SUMMARY = 200
 _MAX_TITLE = 60
 _MAX_NEWS_PREVIEWS = 8
-
-_override: bool | None = None
-
-
-def a2ui_enabled() -> bool:
-    if _override is not None:
-        return _override
-    return os.environ.get(_ENV_FLAG, "").strip().lower() in _TRUTHY
-
-
-def set_a2ui_enabled_for_test(value: bool | None) -> None:
-    """测试用覆盖；None 表示回到环境变量判定。"""
-    global _override
-    _override = value
 
 
 def _enrich_news_messages(messages: list) -> list:
@@ -217,12 +202,10 @@ def _build_render_ui(conversation_id: str):
     return render_ui
 
 
-def build_a2ui_tools(conversation_id: str, *, force: bool = False) -> list:
-    """按能力开关返回 A2UI 工具；关闭时返回空列表（工具不暴露）。"""
-    if not force and not a2ui_enabled():
-        return []
+def build_a2ui_tools(conversation_id: str) -> list:
+    """返回该会话的 A2UI 工具。工具恒定可用，不再有开关分支。"""
     return [_build_render_ui(conversation_id)]
 
 
-# 工具目录展示用（设置页只读目录；不受运行开关影响）
-A2UI_CATALOG_TOOLS = build_a2ui_tools("__catalog__", force=True)
+# 工具目录展示用（设置页只读目录）
+A2UI_CATALOG_TOOLS = build_a2ui_tools("__catalog__")

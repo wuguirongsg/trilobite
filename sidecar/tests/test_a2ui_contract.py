@@ -20,7 +20,6 @@ from tlb_agent.a2ui import (
     catalog_schema,
 )
 from tlb_agent.a2ui.store import SurfaceStore
-from tlb_agent.a2ui.tools import set_a2ui_enabled_for_test
 
 CONV = "conv-a2ui"
 
@@ -28,10 +27,8 @@ CONV = "conv-a2ui"
 @pytest.fixture(autouse=True)
 def _clean_state():
     SurfaceStore.reset()
-    set_a2ui_enabled_for_test(None)
     yield
     SurfaceStore.reset()
-    set_a2ui_enabled_for_test(None)
 
 
 def _create(surface_id: str = "s1", **extra) -> dict:
@@ -329,39 +326,20 @@ def test_surfaces_are_conversation_scoped():
     assert other["ok"] is False
 
 
-# ── 工具与开关 ──────────────────────────────────────────────────────────────
+# ── 工具 ────────────────────────────────────────────────────────────────────
 
-def test_tool_hidden_when_disabled_and_visible_when_forced(monkeypatch):
-    """开关关闭时不得暴露工具。
+def test_tool_is_always_available():
+    """工具恒定可用。
 
-    必须显式控制开关，不能依赖"默认值"：测试进程会继承启动 sidecar 时的环境变量，
-    用户一旦开启 `TLB_A2UI_ENABLED=1`，只靠默认值的断言就会假失败（2026-09-30 实机踩到）。
+    2026-10-13 按用户要求移除了 `TLB_A2UI_ENABLED` 环境变量开关，因此不再有
+    「关闭时不暴露」这条分支；`feat-a2ui-verify` 里「总开关关闭后回到纯文本」
+    那半条验收随之失效，已在需求与开发日志里如实标注。
     """
-    monkeypatch.delenv("TLB_A2UI_ENABLED", raising=False)
-    set_a2ui_enabled_for_test(False)
-    try:
-        assert build_a2ui_tools(CONV) == []
-    finally:
-        set_a2ui_enabled_for_test(None)
-
-    set_a2ui_enabled_for_test(True)
-    try:
-        assert [tool.name for tool in build_a2ui_tools(CONV)] == ["render_ui"]
-    finally:
-        set_a2ui_enabled_for_test(None)
-
-    assert [tool.name for tool in build_a2ui_tools(CONV, force=True)] == ["render_ui"]
-
-
-def test_env_flag_enables_tool(monkeypatch):
-    """环境变量是真开关：设置后无需 override 即可暴露工具。"""
-    monkeypatch.setenv("TLB_A2UI_ENABLED", "1")
-    set_a2ui_enabled_for_test(None)
     assert [tool.name for tool in build_a2ui_tools(CONV)] == ["render_ui"]
 
 
 def test_tool_description_carries_catalog_and_theme_packs():
-    tool = build_a2ui_tools(CONV, force=True)[0]
+    tool = build_a2ui_tools(CONV)[0]
     assert CATALOG_ID in tool.description
     assert "title: 界面顶部可见的短标题" in tool.description
     for theme in THEME_PACKS:
@@ -369,7 +347,7 @@ def test_tool_description_carries_catalog_and_theme_packs():
 
 
 def test_render_ui_tool_happy_path_and_errors():
-    tool = build_a2ui_tools(CONV, force=True)[0]
+    tool = build_a2ui_tools(CONV)[0]
 
     missing_summary = json.loads(
         tool.invoke({"surface_id": "s1", "messages": [_create(), _tree()], "summary": "   "})
@@ -667,7 +645,7 @@ def test_render_ui_enriches_news_images_from_original_links(monkeypatch):
             "url": "https://news.example.com/story", "prominence": "lead",
         }},
     ])]
-    tool = a2ui_tools.build_a2ui_tools(CONV, force=True)[0]
+    tool = a2ui_tools.build_a2ui_tools(CONV)[0]
     result = json.loads(tool.invoke({"surface_id": "s1", "messages": messages,
                                      "summary": "新闻摘要", "title": "今日要闻"}))
     assert result["ok"] is True
@@ -694,7 +672,7 @@ def test_render_ui_enriches_news_time_when_image_already_exists(monkeypatch):
             "imageUrl": "https://news.example.com/photo.jpg",
         }},
     ])]
-    tool = a2ui_tools.build_a2ui_tools(CONV, force=True)[0]
+    tool = a2ui_tools.build_a2ui_tools(CONV)[0]
     result = json.loads(tool.invoke({"surface_id": "s1", "messages": messages,
                                      "summary": "新闻摘要", "title": "今日要闻"}))
     assert result["ok"] is True
@@ -715,7 +693,7 @@ def test_render_ui_requires_at_least_one_news_image(monkeypatch):
             "url": "https://news.example.com/story",
         }},
     ])]
-    tool = a2ui_tools.build_a2ui_tools(CONV, force=True)[0]
+    tool = a2ui_tools.build_a2ui_tools(CONV)[0]
     result = json.loads(tool.invoke({"surface_id": "s1", "messages": messages,
                                      "summary": "新闻摘要", "title": "今日要闻"}))
     assert result["ok"] is False

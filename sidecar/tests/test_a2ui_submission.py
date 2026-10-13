@@ -16,7 +16,6 @@ from tlb_agent.a2ui import CATALOG_ID, apply_messages
 from tlb_agent.a2ui.action import build_idempotency_key, project_ui_action_payload
 from tlb_agent.a2ui.store import SurfaceStore
 from tlb_agent.a2ui.submission import resolve_submission, submission_turn_id
-from tlb_agent.a2ui.tools import set_a2ui_enabled_for_test
 from tlb_agent.agents.research_agent import _user_text_with_mentions
 
 CONV = "conv-l2-submit"
@@ -25,10 +24,8 @@ CONV = "conv-l2-submit"
 @pytest.fixture(autouse=True)
 def _clean_state():
     SurfaceStore.reset()
-    set_a2ui_enabled_for_test(None)
     yield
     SurfaceStore.reset()
-    set_a2ui_enabled_for_test(None)
 
 
 def _make_surface() -> int:

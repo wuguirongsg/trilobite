@@ -19,7 +19,6 @@ from tlb_agent.a2ui.action import (
     parse_ui_action,
 )
 from tlb_agent.a2ui.store import SurfaceStore
-from tlb_agent.a2ui.tools import set_a2ui_enabled_for_test
 
 CONV = "conv-l2"
 
@@ -27,10 +26,8 @@ CONV = "conv-l2"
 @pytest.fixture(autouse=True)
 def _clean_state():
     SurfaceStore.reset()
-    set_a2ui_enabled_for_test(None)
     yield
     SurfaceStore.reset()
-    set_a2ui_enabled_for_test(None)
 
 
 def _messages(action: dict) -> list[dict]:
