@@ -143,18 +143,17 @@ wrap_textfield_delegate! {
     }
 }
 
-// WebKit-workspace palette (ui/src/App.css light theme) so the native toolbar
-// reads like the in-app browser chrome instead of a default system bar.
-const TOOLBAR_BG: u32 = 0xffff_ffff; // --ink-surface
-const TOOLBAR_FG: u32 = 0xff0f_172a; // --ink-on-surface
+// User-approved Stitch palette, shared with the fixed local conversation preview.
+const TOOLBAR_BG: u32 = 0xfff2_f3ff;
+const TOOLBAR_FG: u32 = 0xff13_1b2e;
 const TOOLBAR_FG_DISABLED: u32 = 0xff94_a3b8; // muted
-const TOOLBAR_HAIRLINE: u32 = 0xffe2_e8f0; // --ink-outline-variant
-const ADDRESS_BG: u32 = 0xfff8_fafc; // --ink-background
+const TOOLBAR_HAIRLINE: u32 = 0xffe2_e7f0;
+const ADDRESS_BG: u32 = 0xffff_ffff;
 
 // Own the whole chrome palette, including the native textfield's placeholder,
 // caret and selection. Per-View backgrounds set before attachment are reset by
 // CEF's theme notification; setting only those produces mixed light/dark chrome.
-// This manual prototype deliberately keeps the WK workspace's light toolbar.
+// This manual prototype deliberately keeps the approved light toolbar.
 fn apply_chrome_theme(window: &Window) {
     for (id, color) in [
         (ColorId::COLOR_PRIMARY_BACKGROUND, TOOLBAR_BG),
@@ -177,7 +176,7 @@ fn apply_chrome_theme(window: &Window) {
 }
 // Chrome-style unified title bar: the toolbar row shares this height with the
 // reserved window title bar strip.
-const TITLEBAR_HEIGHT: f32 = 40.0;
+const TITLEBAR_HEIGHT: f32 = 48.0;
 // Frameless windows are not draggable by default; the title-bar gutter on the
 // left (around the traffic lights) and a narrow right edge are marked as drag
 // regions so the user can move the window.
@@ -253,8 +252,8 @@ wrap_button_delegate! {
 wrap_panel_delegate! {
     struct ToolbarPane {}
     impl ViewDelegate {
-        fn preferred_size(&self, _view: Option<&mut View>) -> Size { Size { width: 1180, height: 40 } }
-        fn minimum_size(&self, _view: Option<&mut View>) -> Size { Size { width: 600, height: 40 } }
+        fn preferred_size(&self, _view: Option<&mut View>) -> Size { Size { width: 1180, height: TITLEBAR_HEIGHT as i32 } }
+        fn minimum_size(&self, _view: Option<&mut View>) -> Size { Size { width: 600, height: TITLEBAR_HEIGHT as i32 } }
     }
     impl PanelDelegate {}
 }
@@ -298,8 +297,8 @@ wrap_display_handler! {
 wrap_panel_delegate! {
     struct TrustedPane {}
     impl ViewDelegate {
-        fn preferred_size(&self, _view: Option<&mut View>) -> Size { Size { width: 300, height: 760 } }
-        fn minimum_size(&self, _view: Option<&mut View>) -> Size { Size { width: 300, height: 520 } }
+        fn preferred_size(&self, _view: Option<&mut View>) -> Size { Size { width: 360, height: 760 } }
+        fn minimum_size(&self, _view: Option<&mut View>) -> Size { Size { width: 360, height: 420 } }
     }
     impl PanelDelegate {}
 }
@@ -341,7 +340,7 @@ wrap_window_delegate! {
         fn with_standard_window_buttons(&self, _window: Option<&mut Window>) -> i32 { 1 }
         fn on_window_created(&self, window: Option<&mut Window>) {
             if let (Some(window), Some(browser), Some(trusted)) = (window, self.browser_view.borrow().as_ref(), self.trusted_view.borrow().as_ref()) {
-                window.set_title(Some(&CefString::from("Trilobite · CEF C0 实验（无 Agent）")));
+                window.set_title(Some(&CefString::from("Trilobite · 浏览器工作区（手动版）")));
                 // Toolbar construction happens below; the main browser handle is
                 // captured earlier in ProbeLife::on_after_created.
 
@@ -367,7 +366,7 @@ wrap_window_delegate! {
                 let toolbar_settings = BoxLayoutSettings {
                     horizontal: 1,
                     between_child_spacing: 6,
-                    inside_border_insets: Insets { top: 5, left: 100, bottom: 5, right: 16 },
+                    inside_border_insets: Insets { top: 9, left: 100, bottom: 9, right: 16 },
                     cross_axis_alignment: AxisAlignment::CENTER,
                     ..Default::default()
                 };
@@ -426,7 +425,7 @@ wrap_window_delegate! {
                 let mut trusted_pane_delegate = TrustedPane::new();
                 let trusted_pane = panel_create(Some(&mut trusted_pane_delegate))
                     .expect("CEF trusted pane");
-                trusted_pane.set_background_color(0xfff7f9fc);
+                trusted_pane.set_background_color(0xffff_ffff);
                 trusted_pane
                     .set_to_fill_layout()
                     .expect("CEF trusted pane layout");

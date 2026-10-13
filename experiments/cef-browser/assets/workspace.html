@@ -1,0 +1,143 @@
+<!doctype html>
+<!--
+Icons: Lucide message-square, paperclip and send (ISC); chevron-right derived from Feather (MIT).
+ISC License
+Copyright (c) 2026 Lucide Icons and Contributors
+Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee
+is hereby granted, provided that the above copyright notice and this permission notice appear in all copies.
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE
+INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE
+LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING
+FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS
+ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+MIT License
+Copyright (c) 2013-present Cole Bemis
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
+associated documentation files (the "Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the
+following conditions: The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT
+LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+-->
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; connect-src 'none'">
+  <title>Trilobite · 浏览器助手</title>
+  <style>
+    :root { color-scheme: light; --surface:#fff; --ground:#f7f8ff; --line:#e2e7f0; --ink:#131b2e; --muted:#596579; --green:#006948; --tint:#e6f5ee; font:14px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; color:var(--ink); background:var(--surface); }
+    * { box-sizing:border-box; }
+    html,body { height:100%; margin:0; }
+    body { display:flex; flex-direction:column; overflow:hidden; }
+    h1,h2,p { margin:0; }
+    svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; flex-shrink:0; }
+    button,textarea { font:inherit; }
+    button { display:inline-flex; align-items:center; justify-content:center; gap:6px; border:1px solid var(--line); border-radius:8px; min-height:32px; padding:5px 11px; background:var(--surface); color:var(--muted); }
+    button:disabled { cursor:not-allowed; }
+    ::selection { background:#c6e8d8; color:var(--ink); }
+    :focus-visible { outline:2px solid var(--green); outline-offset:3px; }
+    ::-webkit-scrollbar { width:6px; }
+    ::-webkit-scrollbar-thumb { background:#bcc7d6; border-radius:6px; }
+    .panel-header { flex-shrink:0; padding:22px 20px 16px; border-bottom:1px solid var(--line); }
+    .heading { display:flex; justify-content:space-between; align-items:center; gap:12px; }
+    .identity { display:flex; gap:9px; align-items:center; }
+    .identity svg { color:var(--green); }
+    h1 { font-size:16px; line-height:24px; font-weight:700; }
+    .mode { padding:3px 9px; border:1px solid #b8d9c8; border-radius:999px; color:var(--green); background:var(--tint); font-size:11px; white-space:nowrap; }
+    .connection { margin-top:7px; font-size:12px; color:var(--muted); }
+    .control-preview { display:flex; gap:8px; margin-top:14px; }
+    .control-preview button { flex:1; font-size:12px; background:var(--ground); }
+    .thread { flex:1; min-height:0; overflow-y:auto; padding:20px; }
+    .preview-label { font-size:11px; color:var(--muted); margin-bottom:18px; }
+    .message { margin-bottom:22px; }
+    .author { display:flex; align-items:center; gap:6px; margin-bottom:7px; font-size:12px; font-weight:600; color:var(--muted); }
+    .user { margin-left:34px; }
+    .user .author { justify-content:flex-end; }
+    .user p { padding:12px 14px; background:#eaedff; border-radius:12px 12px 4px 12px; }
+    .assistant .author { color:var(--green); }
+    .assistant p { line-height:1.85; }
+    .assistant p+p { margin-top:9px; color:var(--muted); font-size:12px; }
+    .disclosures { border-top:1px solid var(--line); margin-top:24px; }
+    details { border-bottom:1px solid var(--line); }
+    summary { display:flex; align-items:center; gap:8px; padding:13px 0; cursor:pointer; list-style:none; font-size:12px; font-weight:600; }
+    summary::-webkit-details-marker { display:none; }
+    summary svg { width:14px; height:14px; transition:transform .15s ease; }
+    details[open] summary svg { transform:rotate(90deg); }
+    .detail-state { margin-left:auto; font-size:11px; font-weight:400; color:var(--muted); }
+    .detail-body { padding:0 0 14px 22px; font-size:12px; color:var(--muted); }
+    .export { margin-top:10px; display:flex; gap:6px; }
+    .export button { min-height:28px; font-size:11px; padding:3px 9px; }
+    .composer-area { flex-shrink:0; border-top:1px solid var(--line); padding:14px 16px 12px; background:var(--ground); }
+    .composer { border:1px solid #d5ddea; border-radius:12px; padding:11px; background:var(--surface); }
+    textarea { display:block; resize:none; width:100%; height:54px; padding:0; border:0; background:var(--surface); color:var(--muted); font-size:13px; line-height:1.65; opacity:1; -webkit-text-fill-color:var(--muted); }
+    textarea::placeholder { color:var(--muted); opacity:1; }
+    .composer-actions { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:8px; }
+    .attachment { width:30px; padding:4px; border:0; }
+    .send { border-color:var(--green); background:var(--green); color:#fff; font-size:12px; }
+    .send svg { width:14px; height:14px; }
+    .footer-note { margin-top:8px; font-size:11px; text-align:center; color:var(--muted); }
+    @media (max-height:560px) { .panel-header { padding:14px 16px 12px; } .thread { padding:16px; } .message { margin-bottom:16px; } .composer-area { padding:10px 14px; } textarea { height:48px; } }
+    @media (prefers-reduced-motion:reduce) { summary svg { transition:none; } }
+  </style>
+</head>
+<body>
+  <header class="panel-header">
+    <div class="heading">
+      <div class="identity">
+        <!-- Lucide message-square, from the project's lucide-react package (ISC). -->
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/></svg>
+        <h1>浏览器助手</h1>
+      </div>
+      <span class="mode">手动浏览</span>
+    </div>
+    <p class="connection">Agent 尚未接入 · 下方为静态界面预览</p>
+    <div class="control-preview" aria-label="操作控制预留，尚未接入">
+      <button disabled title="当前由你操作，Agent 接管功能尚未接入">我来操作</button>
+      <button disabled title="Agent 执行与停止功能尚未接入">停止任务</button>
+    </div>
+  </header>
+
+  <main class="thread" aria-label="示例对话，不会执行任务">
+    <p class="preview-label">示例对话 · 不会发送消息或执行操作</p>
+    <article class="message user" aria-label="示例用户消息">
+      <div class="author">你 · 示例</div>
+      <p>帮我整理当前页面的关键信息。</p>
+    </article>
+    <article class="message assistant" aria-label="示例助手消息">
+      <div class="author">Trilobite · 示例</div>
+      <p>这里将显示助手的回复，以及它正在进行的网页操作。</p>
+      <p>现在可以在左侧正常浏览、点击和输入。Agent 尚未连接，网页与输入不会发送给模型。</p>
+    </article>
+    <section class="disclosures" aria-label="过程与结果预留">
+      <details>
+        <summary><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>执行过程<span class="detail-state">未开始</span></summary>
+        <p class="detail-body">接入后将在这里展示导航、点击与提取步骤。当前没有执行记录。</p>
+      </details>
+      <details>
+        <summary><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>整理结果<span class="detail-state">预留</span></summary>
+        <div class="detail-body">任务结果将在接入后显示，当前没有可导出的数据。
+          <div class="export"><button disabled title="导出尚未接入">导出 CSV</button><button disabled title="导出尚未接入">导出 JSON</button></div>
+        </div>
+      </details>
+    </section>
+  </main>
+
+  <footer class="composer-area">
+    <div class="composer">
+      <textarea disabled aria-label="消息输入，Agent 尚未接入" placeholder="想让助手帮你做什么？&#10;Agent 尚未接入，暂不能发送。"></textarea>
+      <div class="composer-actions">
+        <!-- Lucide paperclip / send, from the project's lucide-react package (ISC). -->
+        <button class="attachment" disabled aria-label="附件尚未接入" title="附件尚未接入"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551"/></svg></button>
+        <button class="send" disabled title="发送尚未接入"><span>发送</span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/></svg></button>
+      </div>
+    </div>
+    <p class="footer-note">仅手动浏览 · 不会启动 Agent</p>
+  </footer>
+</body>
+</html>

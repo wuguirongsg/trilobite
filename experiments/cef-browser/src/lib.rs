@@ -9,7 +9,7 @@ pub fn fixture_url() -> String {
 }
 
 pub fn trusted_pane_url() -> String {
-    const HTML: &str = r#"<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; connect-src 'none'"><title>Trilobite C0 trusted pane</title><style>:root{color:#202124;background:#f6f8fc;font:16px/1.55 -apple-system,BlinkMacSystemFont,system-ui,sans-serif}body{margin:0;padding:28px 22px}h1{font-size:22px;line-height:1.25;margin:0 0 10px}p{margin:0 0 14px;color:#3c4043}.state{color:#185abc;font-weight:650}.quiet{color:#5f6368}</style><h1>可信本地面板</h1><p class="state">C0 实验 · 无 Agent</p><p>右侧只加载随应用固定的本地内容。</p><p>外部网页只在左侧视图中运行。</p><p>没有 iframe、DOM 共享、Cookie 共享或消息桥接。</p><p class="quiet">当前仅验证隔离与手动操作。</p>"#;
+    const HTML: &str = include_str!("../assets/workspace.html");
     format!(
         "data:text/html;charset=utf-8;base64,{}",
         STANDARD.encode(HTML)
@@ -228,6 +228,25 @@ mod tests {
         assert!(html.contains("default-src 'none'"));
         assert!(!html.contains("<script"));
         assert!(!html.contains("<iframe"));
+        assert!(html.contains("connect-src 'none'"));
+        assert!(html.contains("form-action 'none'"));
+        assert!(!html.contains("<form"));
+        assert!(!html.contains("https://"));
+    }
+    #[test]
+    fn conversation_preview_is_honest_disabled_and_process_is_collapsed() {
+        let html = include_str!("../assets/workspace.html");
+        assert!(html.contains("Agent 尚未接入"));
+        assert!(html.contains("示例对话 · 不会发送消息或执行操作"));
+        assert!(html.contains("<textarea disabled"));
+        assert!(html.contains("<details>"));
+        assert!(!html.contains("<details open"));
+        for button in html.split("<button").skip(1) {
+            assert!(button.split('>').next().unwrap().contains("disabled"));
+        }
+        for claim in ["Zero-Leakage", "C0 GRADE", "TLS 1.3", "Protobuf", "animate-pulse"] {
+            assert!(!html.contains(claim), "unexpected claim: {claim}");
+        }
     }
     #[test]
     fn address_is_normalized_but_is_not_the_gate() {

@@ -2,8 +2,8 @@
 
 Independent macOS-only Rust/CEF host. Does **not** replace Trilobite's WK entry,
 start the Agent/sidecar, read credentials, expose IPC/CDP, or import browser profiles.
-The right-side C0 status view is a fixed local document in a separate request
-context; it is not yet the planned Agent workspace or a trusted IPC design.
+The right-side conversation-first preview is a fixed local document in a separate
+request context; it is not yet a functioning Agent workspace or trusted IPC design.
 Windows sandbox bootstrap remains planned.
 No claim of Baidu/1688 compatibility or full C0 acceptance yet.
 
@@ -41,15 +41,21 @@ it automatically. Do not use real accounts in C0. Default page reuses the local
 fictional manual-input fixture, embedded in a fixed data URL (no local file access).
 To check a public site, set `TLB_CEF_URL=https://example.com/` before launch.
 This is a manually operable C1 workspace with a toolbar (back / forward / reload) and a typed address field; the top-level navigation gate still applies. The left view
-hosts the allowed page; the 300px right view is fixed local status content with a
+hosts the allowed page; the 360px right view is fixed local preview content with a
 separate no-Cookie request context, no iframe/DOM sharing, and no host bridge. The
-full toolbar and Agent workspace belong to C1. Closing the window exits, not hides.
+Agent connection remains planned. Closing the window exits, not hides.
 The native Edit menu supports select-all/paste; the View menu supports zoom/reset.
 The unified titlebar keeps native macOS window buttons and the existing embedded
-navigation icons. Its window-level CEF theme deliberately uses the WK workspace's
-light toolbar palette even in macOS dark mode; webpage color schemes are unchanged.
+navigation icons. Its 48px toolbar uses the approved Stitch-inspired light palette
+even in macOS dark mode; webpage color schemes are unchanged.
 Theme callbacks reapply the chrome colors and resizing updates the drag gutters.
 Chinese paste is verified, but Chinese IME composition/candidates are not yet verified.
+
+The manual-only visual adaptation has a sample conversation, collapsed process/result
+sections, and a fixed bottom composer. Sending, attachments, takeover, stop and export
+are disabled placeholders explicitly labeled as previews. The local pane has no
+scripts, network requests or Agent bridge. See the scoped [design](DESIGN.md) and
+[visual test report](../../docs/testing/2026-10-13-browser-manual-visual.md).
 
 ## Synthetic persistence check
 
@@ -98,7 +104,8 @@ product integration; do not disable security updates as a shortcut.
   remain unimplemented.
 - Native Windows minimum build/start (not implemented or verified on this Mac).
 
-Until these are recorded, `feat-browser-cef-feasibility` stays false. C1–C3 and
-any Agent connection need later approval. See the migration plan under `docs/design/`.
+Until these are recorded, `feat-browser-cef-feasibility` stays false. The manual C1
+toolbar, managed entry and visual adaptation are incremental experimental work;
+Agent connection and further migration gates remain separate. See the migration plan under `docs/design/`.
 The macOS evidence and remaining gates are recorded in
 [the C0 test report](../../docs/testing/2026-10-12-cef-c0-feasibility.md).
