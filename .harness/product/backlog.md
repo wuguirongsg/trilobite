@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-13] [VERIFY·用户反馈] CEF 百度首页链接点击无反应。源码确认 `experiments/cef-browser/src/host.rs:577` 的 `on_before_popup` 无条件返回 1，未区分用户手势；所有新窗口/新标签请求均静默拒绝。这是最直接嫌疑，但本轮未取得点击对应 popup 日志，不能断言所有控件均同因。建议用户手势触发且通过现有导航门的 HTTP(S) 链接在左侧当前页打开，自动 popup/右侧可信区继续拒绝；本轮仅诊断，未改运行代码或 passes，实施待用户确认。
+
 - [2026-10-12] [DESIGN·Proposed] Chromium 可见工作区迁移建议已记录：保留 Tauri 主应用，受管 CEF helper 独立拥有完整工作区；C0 先验证 macOS 原生输入/profile/sandbox/打包及 Windows 最小启动，再 C1 手动界面、C2 接入分发、C3 网站/双平台验收。现有 Playwright binary 不直接作为 CEF 运行时，React 传输桥需适配。见 `docs/design/2026-10-12-chromium-browser-migration.md`。用户尚未授权实施；不改 Sprint/features。
 
 - [2026-10-12] [用户·选型讨论/只读核查] 用户反馈同网络 Safari 正常，倾向协作浏览器内嵌 Chromium、兼顾 Windows。确认项目已有 `playwright>=1.44`、`browser.py` 的 `pw.chromium.launch(headless=True)` 与 `build-chromium-runtime.py` 打包流程；这是每次调用新建 context/结束关闭的自动化路径，不是当前 Tauri 可见 WKWebView。现有 Playwright binary 不能直接充当 CEF 内嵌控件；建议单独评估跨平台 Chromium 宿主/CEF，同时保留 Tauri 主 UI，未批准或实施引擎迁移。Tauri Windows 默认 WebView2 基于 Chromium，但当前手动浏览器模块仍显式不支持 Windows。更换引擎不保证消除百度/1688 风控，根因仍未确定；未改运行代码/Sprint/features。
