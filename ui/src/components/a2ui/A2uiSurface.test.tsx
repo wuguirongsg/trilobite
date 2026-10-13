@@ -295,6 +295,7 @@ describe("前端组件目录", () => {
   it("matches the sidecar catalog whitelist", () => {
     expect(A2UI_COMPONENT_NAMES.slice().sort()).toEqual(
       [
+        "Avatar",
         "Button",
         "Card",
         "Chip",

@@ -13,7 +13,45 @@ import type { A2uiNodeProps } from "../catalog";
 import { A2UI_FORM_FLAGS, statFormClasses } from "../formFlags";
 import { safeLabel } from "../surfaceModel";
 import { SHAPE, TEXT, toneName, toneText } from "../tokens";
-import { A2uiGlyph } from "./primitives";
+import { A2uiGlyph, isAllowedImageSrc } from "./primitives";
+
+/** 头像尺寸档：小元素，不承载正文。 */
+const AVATAR_SIZES: Record<string, string> = {
+  s: "h-6 w-6 text-[10px]",
+  m: "h-8 w-8 text-xs",
+  l: "h-12 w-12 text-sm",
+};
+
+/** 无图时的首字兜底：中文取首字、英文取首字母。 */
+export function avatarInitial(name: string): string {
+  return Array.from(name.trim())[0] ?? "?";
+}
+
+/** 头像：回答「这是谁」。有图走图、没图退回姓名首字，两种情形都不该出现空框。 */
+export function A2uiAvatar({ props }: A2uiNodeProps): ReactNode {
+  const name = safeLabel(props.name, 40);
+  if (!name) return null;
+  const src = typeof props.src === "string" ? props.src : "";
+  const alt = safeLabel(props.alt, 160) || name;
+  const size = props.size === "s" || props.size === "l" ? props.size : "m";
+  // 与 Image 共用同一条公开 http(s) 闸门：非法 scheme 不渲染 img，退回姓名首字。
+  const showImage = Boolean(src) && isAllowedImageSrc(src);
+  return (
+    <span
+      className={`a2ui-avatar inline-flex shrink-0 select-none items-center justify-center overflow-hidden ${SHAPE.full} bg-primary-container font-semibold text-on-primary-container ${AVATAR_SIZES[size]}`}
+      role="img"
+      aria-label={alt}
+      data-a2ui-avatar-size={size}
+      data-a2ui-avatar-fallback={showImage ? undefined : "initial"}
+    >
+      {showImage ? (
+        <img src={src} alt="" className="h-full w-full object-cover" loading="lazy" />
+      ) : (
+        <span aria-hidden>{avatarInitial(name)}</span>
+      )}
+    </span>
+  );
+}
 
 export function A2uiChip({ props }: A2uiNodeProps): ReactNode {
   const label = safeLabel(props.label, 40);

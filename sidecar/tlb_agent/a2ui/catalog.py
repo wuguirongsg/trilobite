@@ -13,6 +13,8 @@
 复用 L2 提交通路，而不是让模型在正文里列选项、让用户手打回复）。
 声明了却渲染不出来的组件会让模型白写，因此不预声明；
 Badge 与 Chip 视觉重叠，会让模型在两者之间二选一，先不声明——需要时用 Chip 代替。
+Avatar 是「这是谁」的身份标记（人物 / 主体），与 EntityItem 的「一条可比对的条目」分工不同，
+作为 feat-a2ui-expressive-tokens 的表达性小元素声明。
 """
 
 from __future__ import annotations
@@ -277,6 +279,19 @@ _COMPONENTS: dict[str, dict[str, Any]] = {
             "label": {"type": "string", "required": True, "minLength": 1, "maxLength": 60},
             "href": {"type": "url", "required": True, "maxLength": 2000},
             "icon": {"type": "enum", "values": sorted(ICON_NAMES)},
+        },
+    },
+    # 头像：人物 / 主体的小型身份标记（发言人、来源方、参与者）。
+    # 与 EntityItem 的分工：EntityItem 是「一条可比对的条目」，Avatar 只回答「这是谁」，
+    # 尺寸固定在小元素档位，不承载正文。name 必填——它同时是首字兜底的来源与无障碍标签。
+    # src 没有时退回姓名首字，所以"拿不到头像图"不该成为不写这个组件的理由。
+    "Avatar": {
+        "children": (),
+        "props": {
+            "name": {"type": "string", "required": True, "minLength": 1, "maxLength": 40},
+            "src": {"type": "url", "maxLength": 2000},
+            "alt": {"type": "string", "maxLength": 160},
+            "size": {"type": "enum", "values": ["s", "m", "l"]},
         },
     },
     # 选择组：把"需要用户选一个 / 选几个"做成真界面，而不是让模型在正文里列

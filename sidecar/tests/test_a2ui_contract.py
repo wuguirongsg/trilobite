@@ -504,6 +504,24 @@ def test_expression_pack_components_declared():
     ]
 
 
+# ── 表达性小元素（feat-a2ui-expressive-tokens）──────────────────────────────
+
+def test_avatar_component_declared():
+    """Avatar 必须声明，属性集合与前端渲染器一一对应。
+
+    name 必填是刻意的：它既是"拿不到头像图"时的首字兜底来源，也是无障碍标签，
+    所以缺头像图不该成为不写这个组件的理由。
+    """
+    assert "Avatar" in COMPONENTS
+    assert COMPONENTS["Avatar"]["children"] == ()
+    assert set(COMPONENTS["Avatar"]["props"]) == {"name", "src", "alt", "size"}
+    assert COMPONENTS["Avatar"]["props"]["name"]["required"] is True
+    assert COMPONENTS["Avatar"]["props"]["size"]["values"] == ["s", "m", "l"]
+    schema = catalog_schema()["components"]["Avatar"]
+    assert schema["props"]["src"]["type"] == "url"
+    assert schema["props"]["name"]["required"] is True
+
+
 def test_chip_tone_is_closed_set():
     """tone 必须是闭集，且错误信息要给出可用取值——否则模型只会反复试错。"""
     result = _apply(
