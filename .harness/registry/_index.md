@@ -13,6 +13,8 @@
 
 ---
 
+[2026-10-13 16:40] DESIGN（Proposed）独立应用平台架构稿：产品架构＝三种呈现形态判据（A2UI／UI 内视图／独立窗口）＋八步用户流程（生成→安装→授权→激活→运行→协作→热更→管理→卸载）；技术架构＝Host 平台层（多根应用协议、AppRegistry 自动对账、生命周期状态机＋Effect 逆序回收、app_window、IPC 门禁、项目 SQLite 数据空间、可选 AppProcessSupervisor）＋Sidecar AppService／应用生成技能＋监督层不可插件化；四条运行时通道与三项不可退让立场；分期 M1 最小可运行 / M2 生命周期与权限 / M3 协作与诊断（各带验收标准草案）。仅设计稿，未写代码、未登记 REQ → ../../docs/design/2026-10-13-app-platform-architecture.md
+
 [2026-10-13 16:10] DECISION（第2版，Proposed）应用平台评估追补：核并对照 DeepSeek Harness 插件机制（清单驱动装配/自动对账/Fiber 生命周期/effect 逆序回收/权限三档+审批 fail-closed/客户端 rev 热替换），结论＝机制可借鉴、**内核可插件化不可照搬**，采纳两平面判据为「监督层不可变 / 应用层可热插拔」；用户确认允许应用申请网络/shell/外部副作用 → 转为设计输入（声明·授予·运行时审批·撤销四段）；纠正上版"Agent 不得改 Host"的过头表述（应为：不在本地代际自进化范围，但可作正式功能开发）；新增缺口项"卸载无残留"。仅文档，未改运行代码/features/Sprint → ../../docs/design/2026-10-13-app-runtime-capability-assessment.md
 
 [2026-10-13 15:50] DECISION（Proposed，待用户选择路线）评估「在项目内构建可即时运行的应用」：A2UI 是对话内受控展示层协议而非应用运行时；现有已具备多窗口/单根前端协议托管/Vite 构建链/项目级 SQLite，缺应用实体、通用应用窗口与权限绑定、应用后端位置与应用↔Agent 通道，其中 5 项主要落在不可自改的 Rust Host。不建议引入 PocketBase 作基座；前端免重启可达成，后端落点决定是否重启 sidecar。仅评估，未改运行代码/features/Sprint → ../../docs/design/2026-10-13-app-runtime-capability-assessment.md
