@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-13] [用户·FIX·已实现 experimental] 百度链接修复获批准：左侧用户手势触发且通过原导航门的 HTTP(S) 新窗口链接转到来源主 Frame，popup 创建仍拒绝；自动弹窗/右侧可信区/非法目标不转接。9 测试与 binaries 构建通过；原生测试页 target=_blank、百度热搜链接、后退回首页实测通过，日志确认转接。弹窗登录、多标签、完整网站/安全验收未做，passes 不变。见 `docs/testing/2026-10-13-cef-popup-links.md`。
+
 - [2026-10-13] [VERIFY·用户反馈] CEF 百度首页链接点击无反应。源码确认 `experiments/cef-browser/src/host.rs:577` 的 `on_before_popup` 无条件返回 1，未区分用户手势；所有新窗口/新标签请求均静默拒绝。这是最直接嫌疑，但本轮未取得点击对应 popup 日志，不能断言所有控件均同因。建议用户手势触发且通过现有导航门的 HTTP(S) 链接在左侧当前页打开，自动 popup/右侧可信区继续拒绝；本轮仅诊断，未改运行代码或 passes，实施待用户确认。
 
 - [2026-10-12] [DESIGN·Proposed] Chromium 可见工作区迁移建议已记录：保留 Tauri 主应用，受管 CEF helper 独立拥有完整工作区；C0 先验证 macOS 原生输入/profile/sandbox/打包及 Windows 最小启动，再 C1 手动界面、C2 接入分发、C3 网站/双平台验收。现有 Playwright binary 不直接作为 CEF 运行时，React 传输桥需适配。见 `docs/design/2026-10-12-chromium-browser-migration.md`。用户尚未授权实施；不改 Sprint/features。
