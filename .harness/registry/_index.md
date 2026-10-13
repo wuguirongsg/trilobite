@@ -13,6 +13,8 @@
 
 ---
 
+[2026-10-13 18:00] DECISION（Proposed，架构稿 v1.3）固化数据访问形态（补 §2.11）：**前端不写 SQL、不连数据库**，只发声明式数据意图（app.data.insert / select / view / update / remove / tx），SQL 只出现在应用 schema.sql（DDL + 视图 + 命名查询）与 Host 数据库层。两类逻辑归处：规则/校验/流程在前端 JS，聚合/连接/约束在 SQL。拒绝前端发 SQL 文本的四条理由：越权（跨应用/跨项目读，owner 模型失效）、审计判不出读写意图与影响面、权限档位无法按操作类型拦截、锁死存储后端。改动落点：改规则改前端、改口径改 schema，均属文件改动→rev 热更免重启。待定：schema 演进（列变更/索引/迁移脚本）与 app.data.* 精确方法集、命名查询语法。→ ../../docs/design/2026-10-13-app-platform-architecture.md
+
 [2026-10-13 17:35] DESIGN（Proposed，架构稿 v1.2）架构稿补「附 A 走查示例——小账本」：用记账场景把三节串成端到端故事——①开发过程＝Agent 写文件（清单 + 纯静态 dist + schema，无构建步骤），9 步表；②产物＝项目目录普通文件（app.yml / dist / schema.sql，天然进 Git 可回退）+ 平台账本（注册表/授权/审计）分开；③交互＝只有四个接触点（数据经 Host 门禁到 SQLite、应用→Agent 走 agent.call 幂等事件、Agent→应用同经数据通道、宿主能力白名单、凭据不开放）；另含自动分类时序、改需求＝改文件→rev 热更（涉及 capabilities 需重新授权）、卸载逆序回收且数据默认保留；并列出该例刻意未用的四件（worker / sidecar 路由 / PocketBase / 构建链）及其判据。仅文档 → ../../docs/design/2026-10-13-app-platform-architecture.md
 
 [2026-10-13 17:05] DECISION（Proposed，设计稿 v1.1）补齐「应用后端业务逻辑放在哪」：确立三层放置法——L1 前端逻辑（校验/规则/界面状态，无进程）、L2 数据层逻辑（表结构/约束/视图/聚合，由 Host 在项目 SQLite 执行）、L3 可选受限 worker（批量/定时/保密算法/系统访问）；默认**不为记账类应用引入独立后端进程**，也**不是"智能体必须用 Python 写后端"**——worker 是清单声明的一条命令，默认复用受管解释器（Python venv 或 Node）。同时固化「数据写入只有一条通路」：任何层写库都必须经 Host 数据通道（app.data.* → database.rs → SQLite），以保证表/记录所有权、审计账本、卸载精确回收与事务迁移四项语义；诚实边界：worker 若获文件能力可物理绕过契约，故默认不给文件能力。→ ../../docs/design/2026-10-13-app-platform-architecture.md
