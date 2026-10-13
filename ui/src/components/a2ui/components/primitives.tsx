@@ -9,8 +9,9 @@ import type { ReactNode } from "react";
 import { MarkdownContent } from "../../agent/MarkdownContent";
 import { A2UI_FORM_FLAGS, buttonFormClasses, textFieldFormClasses } from "../formFlags";
 import { resolveA2uiIcon } from "../icons";
+import { RippleLayer, usePressRipple } from "../press";
 import { resolveBinding, safeLabel } from "../surfaceModel";
-import { SHAPE, TEXT, motion, textRoleClass } from "../tokens";
+import { FOCUS_RING, SHAPE, TEXT, motion, textRoleClass } from "../tokens";
 import type { A2uiNodeProps } from "../catalog";
 
 /** A2UI 图标实现已抽到 `../icons` 的适配注册表（R2 / REQ-68）。
@@ -137,6 +138,7 @@ export function A2uiDivider(): ReactNode {
 
 export function A2uiButton({ id, props, ctx }: A2uiNodeProps): ReactNode {
   const form = buttonFormClasses(A2UI_FORM_FLAGS.button);
+  const press = usePressRipple();
   const label = asText(props.label) || "按钮";
   const variantName = asText(props.variant) || "primary";
   const variant = form.variant[variantName] ?? form.variant.primary!;
@@ -168,6 +170,7 @@ export function A2uiButton({ id, props, ctx }: A2uiNodeProps): ReactNode {
       type="button"
       disabled={disabled}
       title={title}
+      onPointerDown={press.onPointerDown}
       // 待提交是一个**独立状态**，不是 disabled 的同义词：进度指示 + 文字 + aria-busy
       // 三者同时给出，用户与读屏都能区分「正在提交」与「不可用」。
       aria-busy={form.pendingCue && pending ? true : undefined}
@@ -188,8 +191,9 @@ export function A2uiButton({ id, props, ctx }: A2uiNodeProps): ReactNode {
           }),
         ).finally(() => setPending(false));
       }}
-      className={`a2ui-button inline-flex items-center gap-1.5 ${SHAPE.full} px-4 py-2 ${motion("colors")} disabled:cursor-not-allowed disabled:bg-surface-container disabled:text-on-surface-variant disabled:border-outline-variant ${TEXT.label.l} ${variant}`}
+      className={`a2ui-button a2ui-pressable inline-flex items-center gap-1.5 ${SHAPE.full} px-4 py-2 ${motion("colors")} ${FOCUS_RING} disabled:cursor-not-allowed disabled:bg-surface-container disabled:text-on-surface-variant disabled:border-outline-variant ${TEXT.label.l} ${variant}`}
     >
+      <RippleLayer ripples={press.ripples} />
       {form.pendingCue && pending ? (
         <span className="a2ui-button-spinner" aria-hidden />
       ) : Glyph ? (

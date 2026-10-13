@@ -821,3 +821,51 @@
     background: color-mix(in srgb, var(--a2ui-canvas) 95%, transparent);
   }
 }
+
+
+
+/* ── 按压反馈（REQ-74 / feat-a2ui-expressive-tokens）──────────────────────────
+   M3 的涟漪。JS 版（press.tsx）用于原生 button；Radix 的受控控件用下面的 CSS 版
+   中心涟漪——不为装饰去重构受控结构与类型，避免新增旁路。
+
+   与焦点环的关系：焦点环回答「焦点在哪」（键盘），涟漪回答「按到了没有」（指针），
+   两者都不参与提交语义。 */
+.a2ui-surface .a2ui-pressable {
+  position: relative;
+  overflow: hidden;
+}
+.a2ui-surface .a2ui-ripple-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.a2ui-surface .a2ui-ripple {
+  position: absolute;
+  border-radius: 9999px;
+  background: currentColor;
+  pointer-events: none;
+  transform: translate(-50%, -50%) scale(0);
+  animation: a2ui-ripple-out var(--a2ui-ripple-duration, 500ms) cubic-bezier(0.2, 0, 0, 1) forwards;
+}
+@keyframes a2ui-ripple-out {
+  from { transform: translate(-50%, -50%) scale(0); opacity: 0.24; }
+  to { transform: translate(-50%, -50%) scale(1); opacity: 0; }
+}
+/* 减少动态效果：不播扩散（JS 版此时压根不生成节点），信息由状态层承担。 */
+@media (prefers-reduced-motion: reduce) {
+  .a2ui-surface .a2ui-ripple { display: none; }
+}
+/* CSS 版中心涟漪：Radix 选项行按下时的即时反馈。 */
+.a2ui-surface .a2ui-choice-option.a2ui-pressable:not(:disabled):active::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 120%;
+  aspect-ratio: 1 / 1;
+  border-radius: 9999px;
+  background: currentColor;
+  opacity: 0.16;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}

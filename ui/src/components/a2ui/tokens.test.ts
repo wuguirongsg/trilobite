@@ -5,6 +5,7 @@ import {
   DURATION,
   EASING,
   ELEVATION,
+  FOCUS_RING,
   OVERLINE,
   SHAPE,
   SPRING_IN,
@@ -124,5 +125,19 @@ describe("动效令牌", () => {
   it("未知属性与未知档位都有兜底，不生成空 class", () => {
     expect(motion("width", "standard")).toContain("transition-[width]");
     expect(motion(undefined, undefined)).toContain("transition-colors");
+  });
+});
+
+
+describe("焦点环令牌", () => {
+  it("四要素齐全，不靠调用方各补一半", () => {
+    expect(FOCUS_RING).toContain("focus-visible:outline");
+    expect(FOCUS_RING).toContain("focus-visible:outline-2");
+    expect(FOCUS_RING).toContain("focus-visible:outline-offset-2");
+    expect(FOCUS_RING).toContain("focus-visible:outline-primary");
+  });
+
+  it("只用 focus-visible，不劫持鼠标点击时的外观", () => {
+    expect(FOCUS_RING).not.toMatch(/(?:^|\s)focus:/);
   });
 });

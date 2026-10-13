@@ -13,7 +13,7 @@ import type { ReactNode } from "react";
 import type { A2uiNodeProps } from "../catalog";
 import { safeWebUrl } from "../safeUrl";
 import { safeLabel } from "../surfaceModel";
-import { SHAPE, TEXT } from "../tokens";
+import { FOCUS_RING, SHAPE, TEXT } from "../tokens";
 import { A2uiGlyph } from "./primitives";
 
 const MAX_ATTRIBUTE_ROWS = 6;
@@ -54,7 +54,7 @@ export function A2uiLink({ props }: A2uiNodeProps): ReactNode {
       href={href}
       target="_blank"
       rel="noopener noreferrer"
-      className={`a2ui-link inline-flex items-center gap-1 ${TEXT.label.m} text-primary underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary`}
+      className={`a2ui-link inline-flex items-center gap-1 ${TEXT.label.m} text-primary underline-offset-2 hover:underline ${FOCUS_RING}`}
     >
       {icon ? <A2uiGlyph name={icon} size="s" className="text-current" /> : null}
       {label}

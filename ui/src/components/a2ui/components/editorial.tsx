@@ -6,7 +6,7 @@ import { resolveA2uiIcon } from "../icons";
 import type { A2uiNodeProps } from "../catalog";
 import { safeWebUrl } from "../safeUrl";
 import { safeLabel } from "../surfaceModel";
-import { SHAPE, TEXT } from "../tokens";
+import { FOCUS_RING, SHAPE, TEXT } from "../tokens";
 
 /** 外链小图标同样走 A2UI 适配注册表，组件内不直连任何图标库（R2 / REQ-68）。 */
 const ExternalLinkGlyph = resolveA2uiIcon("external-link");
@@ -75,7 +75,7 @@ export function A2uiNewsItem({ props }: A2uiNodeProps): ReactNode {
             href={url}
             target="_blank"
             rel="noopener noreferrer"
-            className="a2ui-news-link inline-flex items-center gap-1 text-primary underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+            className={`a2ui-news-link inline-flex items-center gap-1 text-primary underline-offset-2 hover:underline ${FOCUS_RING}`}
             aria-label={`阅读原文：${headline}（${source}）`}
           >
             阅读原文 {ExternalLinkGlyph ? <ExternalLinkGlyph className="h-3 w-3" aria-hidden /> : null}

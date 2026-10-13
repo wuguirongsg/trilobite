@@ -10,7 +10,7 @@
  * - 每片独立登记，互不牵连（R3-2 / R3-3 / R3-4 依次加键）；
  * - 关掉后必须真的回到改造前的类名，而不是"改了但没生效"——回退路径由单测逐项钉住。
  */
-import { STATE_LAYER, motion } from "./tokens";
+import { FOCUS_RING, STATE_LAYER, motion } from "./tokens";
 
 export const A2UI_FORM_FLAGS = {
   /** R3-1 DataTable 形制对齐（行分隔 / 表头 / 数值列等宽数字 / 窄屏不压扁 / 行 hover） */
@@ -242,9 +242,9 @@ export interface TabsFormClasses {
 }
 
 const TABS_TAB_BASE =
-  "a2ui-tab -mb-px min-h-8 border-b-2 border-transparent px-2.5 py-1 text-on-surface-variant " +
+  "a2ui-tab a2ui-pressable -mb-px min-h-8 border-b-2 border-transparent px-2.5 py-1 text-on-surface-variant " +
   motion("colors") +
-  " focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary data-[state=active]:border-primary data-[state=active]:text-primary text-sm font-medium tracking-wide";
+  ` ${FOCUS_RING} data-[state=active]:border-primary data-[state=active]:text-primary text-sm font-medium tracking-wide`;
 /** 改造前多带一个 `hover:bg-on-surface/5`——实测该类的产物为空，页签没有 hover 反馈。 */
 const TABS_TAB_LEGACY = `${TABS_TAB_BASE} hover:bg-on-surface/5`;
 const TABS_TAB_R3 = TABS_TAB_BASE;

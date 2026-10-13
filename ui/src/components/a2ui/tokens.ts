@@ -217,3 +217,16 @@ export function motion(props: MotionProp = "colors", scale: MotionScale = "stand
 
 /** 进入 / 强调用的弹簧过渡（只作用于 transform） */
 export const SPRING_IN = `transition-transform duration-300 ${EASE_SPRING} motion-reduce:transition-none`;
+
+
+/* ── 焦点环（REQ-74 / feat-a2ui-expressive-tokens）───────────────────────────
+ *
+ * 焦点环不是装饰：键盘用户必须看得见焦点落在哪个控件上，验收里那条
+ * 「可用且键盘可达」靠它成立。
+ *
+ * 此前这段类名在 formFlags.ts（Tabs）与 choice.tsx（选项）各拼了一份，
+ * recipes.css 里又写了两条等价规则，值相同但**四处漂移**。现在收敛到这一处；
+ * CSS 侧那两条规则用同一组值，由单测钉住不许各自演化。
+ */
+export const FOCUS_RING =
+  "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";

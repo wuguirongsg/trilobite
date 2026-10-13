@@ -16,8 +16,9 @@ import * as Checkbox from "@radix-ui/react-checkbox";
 import * as ToggleGroup from "@radix-ui/react-toggle-group";
 import type { A2uiNodeProps } from "../catalog";
 import { A2UI_FORM_FLAGS, choiceLayoutFormClasses } from "../formFlags";
+import { RippleLayer, usePressRipple } from "../press";
 import { safeLabel } from "../surfaceModel";
-import { SHAPE, TEXT, motion, toneName, toneText } from "../tokens";
+import { FOCUS_RING, SHAPE, TEXT, motion, toneName, toneText } from "../tokens";
 
 function asText(value: unknown): string {
   return typeof value === "string" ? value : "";
@@ -49,6 +50,8 @@ export function A2uiChoiceGroup({ id, props, ctx }: A2uiNodeProps): ReactNode {
   const [selected, setSelected] = useState<string[]>(() => initialSelection ? [initialSelection] : []);
   useEffect(() => setSelected(initialSelection ? [initialSelection] : []), [initialSelection, ctx.revision]);
   const [pending, setPending] = useState(false);
+  // 确认按钮的涟漪。选项行是 Radix 受控控件，走 recipes.css 的 CSS 版中心涟漪。
+  const confirmPress = usePressRipple();
 
   if (options.length === 0) return null;
 
@@ -96,7 +99,7 @@ export function A2uiChoiceGroup({ id, props, ctx }: A2uiNodeProps): ReactNode {
   }
 
   const labelId = `a2ui-choice-${id}-label`;
-  const optionClass = `a2ui-choice-option flex min-h-8 w-full items-center gap-2 px-2.5 py-1.5 text-left ${motion("colors")} focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60`;
+  const optionClass = `a2ui-choice-option a2ui-pressable flex min-h-8 w-full items-center gap-2 px-2.5 py-1.5 text-left ${motion("colors")} ${FOCUS_RING} disabled:cursor-not-allowed disabled:opacity-60`;
 
   const optionContent = (option: string, active: boolean, index: number) => (
     <>
@@ -197,8 +200,10 @@ export function A2uiChoiceGroup({ id, props, ctx }: A2uiNodeProps): ReactNode {
           disabled={disabled || selected.length === 0}
           title={disabled ? disabledHint : undefined}
           onClick={() => fire(selected)}
-          className={`a2ui-choice-confirm inline-flex w-fit items-center gap-1.5 ${SHAPE.full} bg-primary px-4 py-2 text-on-primary ${motion("colors")} disabled:cursor-not-allowed disabled:border disabled:border-outline-variant disabled:bg-surface-container disabled:text-on-surface-variant ${TEXT.label.l}`}
+          onPointerDown={confirmPress.onPointerDown}
+          className={`a2ui-choice-confirm a2ui-pressable inline-flex w-fit items-center gap-1.5 ${SHAPE.full} bg-primary px-4 py-2 text-on-primary ${motion("colors")} ${FOCUS_RING} disabled:cursor-not-allowed disabled:border disabled:border-outline-variant disabled:bg-surface-container disabled:text-on-surface-variant ${TEXT.label.l}`}
         >
+          <RippleLayer ripples={confirmPress.ripples} />
           {alreadySubmitted ? "✓ 已提交" : confirmLabel}
         </button>
       ) : null}

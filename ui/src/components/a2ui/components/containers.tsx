@@ -14,6 +14,7 @@ import {
   DEFAULT_ALIGN,
   DEFAULT_CARD_VARIANT,
   DEFAULT_SPACE,
+  FOCUS_RING,
   SHAPE,
   SPACE,
   TEXT,
@@ -110,7 +111,7 @@ export function A2uiTabs({ props, childNodes }: A2uiNodeProps): ReactNode {
         ))}
       </Tabs.List>
       {titles.map((title, index) => (
-        <Tabs.Content key={`${title}-${index}`} value={String(index)} className="focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
+        <Tabs.Content key={`${title}-${index}`} value={String(index)} className={FOCUS_RING}>
           {childNodes[index] ?? null}
         </Tabs.Content>
       ))}
