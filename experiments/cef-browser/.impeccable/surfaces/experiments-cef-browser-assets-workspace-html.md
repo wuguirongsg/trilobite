@@ -23,7 +23,8 @@ the user explicitly approved simplifying its function and replacing its right-si
 STORY: the user browses normally and recognizes the future conversation workflow without believing
 that the Agent is already connected. Every planned action is labeled and disabled.
 
-FIRST VIEWPORT: 48px unified native toolbar with working navigation/address; real webpage on the left;
+FIRST VIEWPORT: 56px unified native toolbar with compact navigation, brand/manual labels, white native
+address field and green open action (2026-10-13 user follow-up); real webpage on the left;
 360px conversation panel on the right with title/manual state, labeled example conversation, default
 closed process/results, and a bottom-pinned disabled composer. At minimum 1024×520, only the message
 area scrolls; header and composer remain reachable. No controls overlap the webpage.

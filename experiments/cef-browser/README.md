@@ -46,9 +46,12 @@ separate no-Cookie request context, no iframe/DOM sharing, and no host bridge. T
 Agent connection remains planned. Closing the window exits, not hides.
 The native Edit menu supports select-all/paste; the View menu supports zoom/reset.
 The unified titlebar keeps native macOS window buttons and the existing embedded
-navigation icons. Its 48px toolbar uses the approved Stitch-inspired light palette
+navigation icons. Its 56px toolbar uses the approved Stitch-inspired light palette
 even in macOS dark mode; webpage color schemes are unchanged.
 Theme callbacks reapply the chrome colors and resizing updates the drag gutters.
+The toolbar groups compact navigation, TRILOBITE identity, a truthful manual-mode
+label, the white native rounded address field and a green open action; no fake
+security/latency, recording or bookmark capabilities are shown.
 Chinese paste is verified, but Chinese IME composition/candidates are not yet verified.
 
 The manual-only visual adaptation has a sample conversation, collapsed process/result

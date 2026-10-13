@@ -89,7 +89,7 @@ enum NavAction { Back, Forward, Reload }
 wrap_button_delegate! {
     struct ToolbarButton { action: NavAction }
     impl ViewDelegate {
-        fn preferred_size(&self, _view: Option<&mut View>) -> Size { Size { width: 34, height: 30 } }
+        fn preferred_size(&self, _view: Option<&mut View>) -> Size { Size { width: 32, height: 32 } }
     }
     impl ButtonDelegate {
         fn on_button_pressed(&self, _button: Option<&mut Button>) {
@@ -106,7 +106,7 @@ wrap_button_delegate! {
     }
 }
 
-// Enter (or blur after editing) submits the typed address. The top-level
+// Enter submits the typed address. The top-level
 // navigation gate in RequestHandler still applies afterwards.
 fn submit_address(textfield: Option<&mut Textfield>) {
     let Some(textfield) = textfield else { return };
@@ -124,7 +124,7 @@ fn submit_address(textfield: Option<&mut Textfield>) {
 wrap_textfield_delegate! {
     struct AddressField {}
     impl ViewDelegate {
-        fn preferred_size(&self, _view: Option<&mut View>) -> Size { Size { width: 640, height: 30 } }
+        fn preferred_size(&self, _view: Option<&mut View>) -> Size { Size { width: 640, height: 36 } }
     }
     impl TextfieldDelegate {
         // In current CEF, on_after_user_action fires on every text edit (and on
@@ -149,6 +149,11 @@ const TOOLBAR_FG: u32 = 0xff13_1b2e;
 const TOOLBAR_FG_DISABLED: u32 = 0xff94_a3b8; // muted
 const TOOLBAR_HAIRLINE: u32 = 0xffe2_e7f0;
 const ADDRESS_BG: u32 = 0xffff_ffff;
+const CHROME_GREEN: u32 = 0xff00_6948;
+const CHROME_TINT: u32 = 0xffe6_f5ee;
+const SUBMIT_ID: i32 = 101;
+const MODE_ID: i32 = 102;
+const BRAND_ID: i32 = 103;
 
 // Own the whole chrome palette, including the native textfield's placeholder,
 // caret and selection. Per-View backgrounds set before attachment are reset by
@@ -169,14 +174,19 @@ fn apply_chrome_theme(window: &Window) {
         (ColorId::COLOR_TEXTFIELD_OUTLINE, TOOLBAR_HAIRLINE),
         (ColorId::COLOR_TEXTFIELD_SELECTION_BACKGROUND, 0xffbf_dbfe),
         (ColorId::COLOR_TEXTFIELD_SELECTION_FOREGROUND, TOOLBAR_FG),
+        (ColorId::COLOR_FOCUSABLE_BORDER_FOCUSED, CHROME_GREEN),
         (ColorId::COLOR_SEPARATOR, TOOLBAR_HAIRLINE),
     ] {
         window.set_theme_color(*id.as_ref() as i32, color);
     }
+    // Theme notifications reset individual Views; restore the two accent surfaces.
+    for (id, background) in [(SUBMIT_ID, CHROME_GREEN), (MODE_ID, CHROME_TINT), (BRAND_ID, TOOLBAR_BG)] {
+        if let Some(view) = window.view_for_id(id) { view.set_background_color(background); }
+    }
 }
 // Chrome-style unified title bar: the toolbar row shares this height with the
 // reserved window title bar strip.
-const TITLEBAR_HEIGHT: f32 = 48.0;
+const TITLEBAR_HEIGHT: f32 = 56.0;
 // Frameless windows are not draggable by default; the title-bar gutter on the
 // left (around the traffic lights) and a narrow right edge are marked as drag
 // regions so the user can move the window.
@@ -219,10 +229,11 @@ fn toolbar_icon(one_x: &'static [u8], two_x: &'static [u8]) -> Option<Image> {
     Some(image)
 }
 
-/// Flat toolbar control sized like the WebKit workspace buttons.
+/// Compact, consistent controls within the Stitch-style native chrome.
 fn style_toolbar_button(button: &LabelButton, min_width: i32) {
-    button.set_minimum_size(Some(&Size { width: min_width, height: 30 }));
-    button.set_maximum_size(Some(&Size { width: 96, height: 30 }));
+    button.set_minimum_size(Some(&Size { width: min_width, height: 32 }));
+    button.set_maximum_size(Some(&Size { width: 112, height: 32 }));
+    button.set_font_list(Some(&CefString::from("system-ui, 13px")));
     button.set_horizontal_alignment(HorizontalAlignment::CENTER);
     button.set_background_color(TOOLBAR_BG);
     button.set_text_color(ButtonState::NORMAL, TOOLBAR_FG);
@@ -233,9 +244,23 @@ fn style_toolbar_button(button: &LabelButton, min_width: i32) {
 
 // Trailing "打开" button: submits whatever is typed in the address field.
 wrap_button_delegate! {
+    struct ChromeLabel { width: i32, background: u32 }
+    impl ViewDelegate {
+        fn preferred_size(&self, _view: Option<&mut View>) -> Size { Size { width: self.width, height: 32 } }
+        fn on_theme_changed(&self, view: Option<&mut View>) {
+            if let Some(view) = view { view.set_background_color(self.background); }
+        }
+    }
+    impl ButtonDelegate {}
+}
+
+wrap_button_delegate! {
     struct AddressSubmit {}
     impl ViewDelegate {
-        fn preferred_size(&self, _view: Option<&mut View>) -> Size { Size { width: 56, height: 30 } }
+        fn preferred_size(&self, _view: Option<&mut View>) -> Size { Size { width: 64, height: 32 } }
+        fn on_theme_changed(&self, view: Option<&mut View>) {
+            if let Some(view) = view { view.set_background_color(CHROME_GREEN); }
+        }
     }
     impl ButtonDelegate {
         fn on_button_pressed(&self, _button: Option<&mut Button>) {
@@ -358,15 +383,15 @@ wrap_window_delegate! {
                     .set_to_box_layout(Some(&root_settings))
                     .expect("CEF root layout");
 
-                // Toolbar row: flat back/forward/reload + address field + "打开",
-                // styled after the WebKit workspace chrome.
+                // Unified reference-style chrome: compact navigation, identity,
+                // truthful manual-mode label, native rounded omnibox and primary action.
                 let mut toolbar_delegate = ToolbarPane::new();
                 let toolbar = panel_create(Some(&mut toolbar_delegate)).expect("CEF toolbar");
                 toolbar.set_background_color(TOOLBAR_BG);
                 let toolbar_settings = BoxLayoutSettings {
                     horizontal: 1,
-                    between_child_spacing: 6,
-                    inside_border_insets: Insets { top: 9, left: 100, bottom: 9, right: 16 },
+                    between_child_spacing: 8,
+                    inside_border_insets: Insets { top: 10, left: 100, bottom: 10, right: 16 },
                     cross_axis_alignment: AxisAlignment::CENTER,
                     ..Default::default()
                 };
@@ -381,7 +406,7 @@ wrap_window_delegate! {
                     let mut button_delegate = ToolbarButton::new(action);
                     let button = label_button_create(Some(&mut button_delegate), Some(&CefString::from("")))
                         .expect("CEF toolbar button");
-                    style_toolbar_button(&button, 34);
+                    style_toolbar_button(&button, 32);
                     button.set_tooltip_text(Some(&CefString::from(name)));
                     button.set_accessible_name(Some(&CefString::from(name)));
                     if let Some(mut icon) = toolbar_icon(one_x, two_x) {
@@ -394,10 +419,32 @@ wrap_window_delegate! {
                     toolbar.add_child_view(Some(&mut button_view));
                     toolbar_layout.set_flex_for_view(Some(&mut button_view), 0);
                 }
+                // CEF Views has no standalone Label API: nonfocusable disabled
+                // label buttons serve only as text, never as pretend actions.
+                for (id, text, width, color, background) in [
+                    (BRAND_ID, "TRILOBITE", 104, TOOLBAR_FG, TOOLBAR_BG),
+                    (MODE_ID, "手动浏览", 72, CHROME_GREEN, CHROME_TINT),
+                ] {
+                    let mut label_delegate = ChromeLabel::new(width, background);
+                    let label = label_button_create(Some(&mut label_delegate), Some(&CefString::from(text)))
+                        .expect("CEF chrome label");
+                    style_toolbar_button(&label, width);
+                    label.set_id(id);
+                    label.set_font_list(Some(&CefString::from("system-ui, Bold 12px")));
+                    label.set_text_color(ButtonState::DISABLED, color);
+                    label.set_background_color(background);
+                    label.set_enabled(0);
+                    label.set_focusable(0);
+                    let mut label_view = View::from(&label);
+                    toolbar.add_child_view(Some(&mut label_view));
+                    toolbar_layout.set_flex_for_view(Some(&mut label_view), 0);
+                }
                 let mut address_delegate = AddressField::new();
                 let address = textfield_create(Some(&mut address_delegate)).expect("CEF address field");
                 address.set_placeholder_text(Some(&CefString::from("输入网址，例如 www.1688.com")));
                 address.set_background_color(ADDRESS_BG);
+                address.set_font_list(Some(&CefString::from("system-ui, 13px")));
+                address.set_accessible_name(Some(&CefString::from("网址")));
                 ADDRESS.with(|cell| *cell.borrow_mut() = Some(address.clone()));
                 let mut address_view = View::from(&address);
                 toolbar.add_child_view(Some(&mut address_view));
@@ -405,7 +452,13 @@ wrap_window_delegate! {
                 let mut submit_delegate = AddressSubmit::new();
                 let submit = label_button_create(Some(&mut submit_delegate), Some(&CefString::from("打开")))
                     .expect("CEF toolbar submit");
-                style_toolbar_button(&submit, 56);
+                style_toolbar_button(&submit, 64);
+                submit.set_id(SUBMIT_ID);
+                submit.set_background_color(CHROME_GREEN);
+                for state in [ButtonState::NORMAL, ButtonState::HOVERED, ButtonState::PRESSED, ButtonState::DISABLED] {
+                    submit.set_text_color(state, ADDRESS_BG);
+                }
+                submit.set_tooltip_text(Some(&CefString::from("打开输入的网址")));
                 let mut submit_view = View::from(&submit);
                 toolbar.add_child_view(Some(&mut submit_view));
                 toolbar_layout.set_flex_for_view(Some(&mut submit_view), 0);

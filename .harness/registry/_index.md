@@ -13,6 +13,8 @@
 
 ---
 
+[2026-10-13 13:51] FIX 顶部标题/地址栏对齐 Stitch：56px 原生栏、紧凑导航、品牌/手动标识、白底地址框与绿色打开按钮，修正控件主题重置；10 测试与构建/打包及普通/最小布局、地址提交通过，无新 Agent 功能，passes 不变 → ../../docs/testing/2026-10-13-browser-manual-visual.md
+
 [2026-10-13 13:41] DONE 手动浏览版视觉改造（experimental）：Stitch 风格、对话优先/过程折叠/固定输入区；未来操作静态禁用，无 Agent 新接入。10 测试与原生普通/最小尺寸、导航回归通过，passes 不变 → sessions/2026-10-13-1341.md
 
 [2026-10-13 13:15] DECISION（Proposed，待用户选择）Stitch 协作浏览器双独立评估：保留视觉方向，右栏改对话主线，精简控制与虚假安全/遥测；视觉手动版与控制权/Agent分期开。仅文档，未改运行代码或功能状态 → ../../docs/design/2026-10-13-browser-stitch-assessment.md

@@ -72,7 +72,7 @@ One system UI stack serves all roles. The compact title anchors the panel; body 
 
 ## Layout
 
-The native window opens at 1180×760 with a 1024×520 minimum. A unified toolbar (48px) preserves native macOS window buttons, with a left drag gutter (100px), right gutter (16px), navigation controls, a flexible address field and an open button. A hairline separates it from the content row.
+The native window opens at 1180×760 with a 1024×520 minimum. A unified toolbar (56px) preserves native macOS window buttons, with a left drag gutter (100px), right gutter (16px), compact navigation controls, TRILOBITE identity, a pale-green manual-mode label, a flexible white native rounded address field and a green open button. Controls are 32px high, the address field 36px, and gaps 8px. Address/action type is 13px; identity/mode type is bold 12px. A hairline separates it from the content row. The native colored label/action backgrounds are rectangular rather than the reference's HTML rounded badges; no new raster or renderer bridge is used to imitate them.
 
 The webpage fills the left region; the local conversation panel stays fixed on the right (360px), separated by a fine rule. Its header and composer remain reachable while only the conversation thread scrolls. Process and results use initially closed native disclosures. At heights up to 560px, padding and textarea height compact; there is no mobile or width-based rearrangement. Windows remains unverified.
 

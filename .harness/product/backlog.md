@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-13] [用户·FIX·已实现 experimental] 顶部标题/地址栏继续按 Stitch 视觉改造：56px 原生栏、紧凑导航、TRILOBITE/手动标识、白底原生圆角地址框和绿色打开按钮；不加入虚假安全标识或新功能。10 测试/构建/打包、普通与最小窗口布局及地址提交验证通过；passes 不变。见 `docs/testing/2026-10-13-browser-manual-visual.md`。
+
 - [2026-10-13] [用户·BUILD·已实现 experimental] 用户批准 Stitch 风格的仅手动浏览版，右侧“对话优先，过程折叠”；未来功能只静态界面。已实现浅色工具栏、对话预览、折叠过程/结果和固定输入区；未来操作全禁用，无 Agent/IPC 新增。10 项测试与原生普通/最小尺寸、导航回归通过；passes 保持不变。见 `docs/testing/2026-10-13-browser-manual-visual.md`。本条更新此前 Proposed 的实施授权，不扩大到 Agent 开发。
 
 - [2026-10-13] [用户·DESIGN·Proposed] 已评估 `docs/design/stitch_/browser` 全窗概念稿：建议沿用冷白/淡蓝紫灰/深绿和左右构图，不照搬诊断台功能。双独立评审、1280×720 实际渲染与一次检测；右栏应对话优先、输入固定底部，统一持久操作权交接，删除绝对安全保证/伪遥测及首版调试命令，取消松空格自动恢复与遮挡网页的浮坞。现有 CEF 有视觉结构基础，但动态可信 UI/认证桥/同页 Agent/隐私控制未接通，须分期；本轮只评估，未改运行代码、未授权实施、Sprint/passes 不变。见 `docs/design/2026-10-13-browser-stitch-assessment.md`。
