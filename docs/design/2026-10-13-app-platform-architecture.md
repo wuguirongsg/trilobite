@@ -304,3 +304,113 @@ sequenceDiagram
 - Windows（WebView2 / CEF helper）承载应用窗口未评估。
 - DSH 机制为二手资料阅读，未安装运行。
 - 性能与安全未实测：多应用并存的内存与启动开销、应用协议面的攻击面评估均待做。
+
+
+---
+
+## 附 A：走查示例——「小账本」（需求 → 运行 → 与系统交互）
+
+需求原话："我想要一个记账应用，能记每天的收支，按月看报表，最好能自动帮我分类。"
+
+### A.1 开发过程：Agent 写文件，不是编译一个服务
+
+| 步骤 | 谁做 | 具体动作 |
+|---|---|---|
+| 1 判定形态 | Agent | 要一直开着 + 有自己的数据 + 按自己节奏交互 → 独立窗口应用 |
+| 2 生成产物 | Agent | 在 `<项目>/apps/ledger/` 写入清单、前端、schema |
+| 3 自检 | Agent | 清单必填齐、入口存在、能力声明最小、schema 可建 |
+| 4 说明 | Agent | 告诉用户"这个应用做什么、需要什么权限" |
+| 5 安装 | 用户 | 看权限声明 → 授予 |
+| 6 激活 | 平台 | 建表/视图、注册协议根、打开窗口、记授权 |
+| 7 使用 | 用户 + 应用 | 录入数据；需要智能时发 `agent.call` |
+| 8 改需求 | Agent | 只改文件 → rev 变化 → 窗口热更（**不重启、不重装**） |
+| 9 卸载 | 用户 + 平台 | 逆序回收资源；数据默认保留 |
+
+**没有构建步骤**：`dist/` 是纯静态文件（html/js/css），浏览器直接跑。所以"开发"在物理上就是"写文件"。
+
+### A.2 产物
+
+```
+<项目>/apps/ledger/
+├── app.yml          # 清单
+├── dist/            # 前端产物（静态，免构建）
+│   ├── index.html
+│   ├── app.js
+│   └── style.css
+└── schema.sql       # 数据定义：表 + 约束 + 视图
+```
+
+`app.yml` 关键行：
+
+```yaml
+id: ledger
+name: 小账本
+entry: dist/index.html
+capabilities: [data.read, data.write, agent.call]   # 无 net、无 shell
+data: { scope: app }
+```
+
+`schema.sql` 关键点：用**整数分**记账（避免浮点误差），聚合用**视图**表达：
+
+```sql
+create table if not exists entry (
+  id integer primary key,
+  date text not null,
+  amount_cents integer not null,
+  direction text check (direction in ('in','out')),
+  category text,
+  note text
+);
+create view if not exists monthly as
+  select substr(date,1,7) month, direction, sum(amount_cents) total
+  from entry group by month, direction;
+```
+
+**产物就是普通文件**：天然进 Git，改动有历史、可 diff、可回退，不需要额外的"版本发布"环节。平台侧的注册表条目、授权记录、审计条目是账本，不是应用产物。
+
+### A.3 交互：只有四个接触点
+
+| 接触点 | 方向 | 走什么通道 | 约束 |
+|---|---|---|---|
+| 数据 | 应用 ↔ 数据空间 | `app.data.*` → Host 门禁 → `database.rs` → SQLite | 档位（默认 `workspace-write`）+ 审计 |
+| Agent | 应用 → Agent | `agent.call` / `agent.notify`（带幂等键）→ AppService → 触发一次 run | 清单声明 + 审计；重复投递不重复触发 |
+| Agent | Agent → 应用 | run 中写回数据或推事件 | 同样经数据通道，归属记 `agent` |
+| 宿主能力 | 应用 → 窗口 / 剪贴板等 | 白名单命令 | 不在白名单一律拒绝 |
+| 凭据 | 应用 ✗ | 拿不到明文，只能请求引用 | 不开放 |
+
+### A.4 自动分类的时序（应用 ↔ Agent）
+
+```mermaid
+sequenceDiagram
+    participant A as 应用前端
+    participant H as Host 门禁 / 数据 / 审计
+    participant S as Sidecar AppService
+    participant G as Agent 循环
+    A->>H: agent.call(classify, 记录ID, 幂等键)
+    H->>H: 审计 + 去重
+    H->>S: 转发事件
+    S->>G: 触发一次 run（带该应用的工具）
+    G->>H: 读待分类记录 / 写回分类
+    H->>A: 推送结果
+    A->>A: 刷新列表（可先落"待确认"由用户确认）
+```
+
+### A.5 改需求 = 改文件
+
+用户："想按分类看饼图。" → Agent 只改 `dist/app.js` 与 `dist/style.css` → `dist` 内容哈希变化 → rev 变化 → 平台通知已打开窗口 → 界面刷新出新功能。**不重启 Trilobite、不重装。**
+若改动涉及 `capabilities`（例如新增 `net` 查汇率）→ 必须**重新征求授权**。
+
+### A.6 卸载
+
+逆序回收：窗口 → 事件订阅 → 协议根 → （若有）worker → 临时文件。**数据默认保留**（表与视图留着，owner 仍记 `app:ledger`），重装后接上；用户可显式选择删除。
+
+### A.7 这个例子刻意没用的东西
+
+| 没用 | 为什么 |
+|---|---|
+| 独立后端进程（worker） | 校验在前端、聚合在 SQL 视图，没有第三类逻辑 |
+| sidecar 新路由 | 自动分类走 `agent.call`，不属于"产品级共享能力" |
+| PocketBase | 数据权威在既有项目 SQLite，不引入第二套 |
+| 构建工具链 | 前端是纯静态文件，改完即生效 |
+
+反过来，若需求变成"自动导入银行 CSV 对账单"，才会引入受限 worker（L3），并在清单里声明 `worker` 与所需能力。
