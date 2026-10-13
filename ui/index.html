@@ -4,10 +4,32 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Trilobite OS // 自进化智能体工作台</title>
-    <link
-      href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@300;400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=Noto+Sans+SC:wght@300;400;500;700&family=Noto+Serif+SC:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap"
-      rel="stylesheet"
-    />
+    <!-- 平台判定（必须在样式表之前跑）：
+         · Windows：外壳改用系统原生中文字体（微软雅黑），**不插入**外网设计字体表 ——
+           既不发起 fonts.googleapis.com 请求，也不存在断网时静默降级；
+         · 其它平台：照旧插入同一张表，字体与渲染结果与改动前一致。 -->
+    <script>
+      (function () {
+        var kind = "linux";
+        try {
+          var p = (navigator.platform || "").toLowerCase();
+          kind = p.indexOf("mac") >= 0 ? "macos" : p.indexOf("win") >= 0 ? "windows" : "linux";
+        } catch (e) {
+          /* 判定失败就按非 Windows 走，保持原样 */
+        }
+        try {
+          document.documentElement.setAttribute("data-platform", kind);
+        } catch (e) {}
+        if (kind === "windows") return;
+        try {
+          var link = document.createElement("link");
+          link.rel = "stylesheet";
+          link.href =
+            "https://fonts.googleapis.com/css2?family=Fira+Code:wght@300;400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=Noto+Sans+SC:wght@300;400;500;700&family=Noto+Serif+SC:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap";
+          document.head.appendChild(link);
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

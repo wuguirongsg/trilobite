@@ -4,6 +4,21 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>伙伴智能体 — Trilobite</title>
+    <!-- 本页不加载外网字体表，只需 data-platform 让外壳字体栈（App.css）生效。 -->
+    <script>
+      (function () {
+        var kind = "linux";
+        try {
+          var p = (navigator.platform || "").toLowerCase();
+          kind = p.indexOf("mac") >= 0 ? "macos" : p.indexOf("win") >= 0 ? "windows" : "linux";
+        } catch (e) {
+          /* 判定失败就按非 Windows 走，保持原样 */
+        }
+        try {
+          document.documentElement.setAttribute("data-platform", kind);
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

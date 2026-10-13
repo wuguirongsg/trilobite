@@ -562,6 +562,14 @@ select.border:focus {
 :root {
   font-family: 'Space Grotesk', 'Inter', 'Noto Sans SC', 'PingFang SC', 'Hiragino Sans', system-ui, sans-serif;
   font-size: 14px;
+
+  /* 外壳字体族的单一来源：Tailwind 的 font-sans / font-display / font-mono / font-serif 都读这四个变量。
+     默认值 = 改动前的原值，非 Windows 平台解析结果不变；Windows 覆盖见下方
+     `:root[data-platform="windows"]`。 */
+  --tlb-font-sans: 'Inter', 'Space Grotesk', 'Noto Sans SC', system-ui, sans-serif;
+  --tlb-font-display: 'Space Grotesk', sans-serif;
+  --tlb-font-mono: 'Fira Code', 'JetBrains Mono', 'Space Grotesk', Menlo, monospace;
+  --tlb-font-serif: Newsreader, Georgia, serif;
   --ink-primary: #059669;
   --ink-on-primary: #ffffff;
   --ink-primary-container: #ecfdf5;
@@ -602,6 +610,48 @@ select.border:focus {
   /* 笔记列表语义色 */
   --inknode-note-meta: #64748b;   /* 时间/摘要浅灰 */
   --inknode-note-tag:  #059669;   /* 标签浅绿，与设计 Primary 对齐 */
+}
+
+/* ── Windows 外壳字体覆盖（仅 Windows；macOS / Linux 解析结果与改动前一致）──────
+ * 背景：实机没装 Space Grotesk / Inter，外壳原来靠 fonts.googleapis.com 在运行期拉字体，
+ * 中文落到 Noto Sans SC 的 300/400 细字重。同一串中文实测（PIL/FreeType 灰度渲染）：
+ * 12px 实心笔画 微软雅黑 44.0 px/字 vs Noto Sans SC 31.1（−29%），13px 52.1 vs 34.1（−35%），
+ * 落在 11–13px 的侧栏 / 菜单 / 状态栏上就是「细、糊」。
+ * 所以 Windows 外壳改为：中文交给系统原生「微软雅黑 UI」，拉丁用已在包里的 Inter 子集
+ * （SIL OFL，许可见 ui/src/assets/fonts/*-LICENSE.txt），同时去掉对外网的字体依赖。
+ * 下面三个 @font-face 用 `Trilobite *` 私有族名，只被这条 Windows 规则引用——
+ * 其它平台根本不会用到它们。display / mono 也必须一起覆盖：去掉 CDN 后它们会落到
+ * 通用 sans-serif / monospace，在 Windows 上就是 Arial 与 Courier New。
+ */
+@font-face {
+  font-family: 'Trilobite Shell Latin';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('./assets/fonts/inter-latin.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Trilobite Display Latin';
+  font-style: normal;
+  font-weight: 300 700;
+  font-display: swap;
+  src: url('./assets/fonts/space-grotesk-latin.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Trilobite Mono Latin';
+  font-style: normal;
+  font-weight: 100 800;
+  font-display: swap;
+  src: url('./assets/fonts/jetbrains-mono-latin.woff2') format('woff2');
+}
+
+:root[data-platform="windows"] {
+  --tlb-font-sans: 'Trilobite Shell Latin', 'Microsoft YaHei UI', 'Microsoft YaHei', '微软雅黑', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  --tlb-font-display: 'Trilobite Display Latin', 'Microsoft YaHei UI', 'Microsoft YaHei', '微软雅黑', 'Segoe UI Variable Display', 'Segoe UI', sans-serif;
+  --tlb-font-mono: 'Trilobite Mono Latin', 'Cascadia Mono', Consolas, 'Courier New', monospace;
+  font-family: var(--tlb-font-sans);
 }
 
 .dark {

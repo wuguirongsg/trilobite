@@ -4,10 +4,29 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>快速录入 — Trilobite</title>
-    <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700&display=swap"
-      rel="stylesheet"
-    />
+    <!-- 与 index.html 同款：Windows 不插入外网设计字体表；其它平台照旧插入。 -->
+    <script>
+      (function () {
+        var kind = "linux";
+        try {
+          var p = (navigator.platform || "").toLowerCase();
+          kind = p.indexOf("mac") >= 0 ? "macos" : p.indexOf("win") >= 0 ? "windows" : "linux";
+        } catch (e) {
+          /* 判定失败就按非 Windows 走，保持原样 */
+        }
+        try {
+          document.documentElement.setAttribute("data-platform", kind);
+        } catch (e) {}
+        if (kind === "windows") return;
+        try {
+          var link = document.createElement("link");
+          link.rel = "stylesheet";
+          link.href =
+            "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700&display=swap";
+          document.head.appendChild(link);
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>
