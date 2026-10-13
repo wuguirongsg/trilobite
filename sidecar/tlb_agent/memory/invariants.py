@@ -18,8 +18,11 @@ _UNKNOWN_PATTERNS = (
     re.compile(r"not sure which (note|article)", re.I),
 )
 
+# DSML 命名空间有 ASCII/全角竖线、单/双竖线、可带空格等多种写法；只认 <|DSML|
+# 会漏掉全角与双竖线变体（实测泄漏正是双全角竖线）。单独出现「DSML」一词
+# （例如正文在讨论这个协议）不算泄漏，必须带竖线包裹。
 _PROTOCOL_LEAK = re.compile(
-    r"(<\|DSML\||【引用笔记|tool_call_id|TLB_HOST_TOKEN)",
+    r"([|｜]{1,2}\s*DSML\s*[|｜]|【引用笔记|tool_call_id|TLB_HOST_TOKEN)",
     re.I,
 )
 

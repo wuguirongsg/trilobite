@@ -144,3 +144,23 @@ def test_user_memory_delete_and_clear(tmp_path: Path) -> None:
     n = store.clear()
     assert n == 1
     assert store.list_all() == []
+
+
+
+def test_final_answer_protocol_leak_guard_covers_fullwidth_and_double_bars() -> None:
+    """REQ-77：自检要认全角/双竖线/空格变体，但不能把「DSML」一词当泄漏。"""
+    checker = InvariantChecker()
+
+    for leaked in (
+        "<|DSML|tool_calls>",
+        "<｜DSML｜invoke name=\"shell_exec\">",
+        "<｜｜DSML｜｜ calls>",
+        "< | DSML | invoke>",
+    ):
+        codes = [v.code for v in checker.check_final_answer(f"结论如下。{leaked}")]
+        assert "PROTOCOL_LEAK" in codes, leaked
+
+    assert not any(
+        v.code == "PROTOCOL_LEAK"
+        for v in checker.check_final_answer("DSML 标记是 DeepSeek 的工具调用格式。")
+    )

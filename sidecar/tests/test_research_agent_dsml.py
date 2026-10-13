@@ -15,6 +15,7 @@ from tlb_agent.agents.research_agent import (
     _normalize_dsml_tags,
     _parse_dsml_tool_calls,
     _needs_unbound_project_selection,
+    _astream_filtered_events,
     _astream_message_with_thought,
     _tool_binding_kwargs,
     _user_text_with_mentions,
@@ -345,3 +346,102 @@ def test_system_prompt_documents_segmented_read_and_edit():
         assert "分段" in prompt or "offset" in prompt
         assert "str_replace" in prompt
         assert "shell" in prompt.lower() or "禁止" in prompt
+
+
+
+def test_dsml_detection_covers_drifted_outer_tag_and_namespaced_inner_tags():
+    """REQ-77：外层标签漂移成 calls（双全角竖线）时仍须判定为泄漏起点。"""
+    assert _find_dsml_start("<｜｜DSML｜｜ calls>") == 0
+    assert _find_dsml_start("before <｜｜DSML｜｜ invoke name=\"x\">") == 7
+    # 命名空间下的内层标签单独出现也是泄漏起点
+    assert _find_dsml_start("before <|DSML|parameter name=\"limit\">") == 7
+    # 无命名空间的旧行为保持兼容
+    assert _find_dsml_start("before <tool_calls>") == 7
+    # 正文里的普通 XML 举例不误判
+    assert _find_dsml_start("示例：<invoke name=\"x\"></invoke> 是普通 XML") is None
+    assert _find_dsml_start("ordinary answer") is None
+
+
+def test_drifted_dsml_is_salvaged_into_structured_tool_calls():
+    """REQ-77：同一个漂移输入要被救回成结构化 tool_calls，而不是零执行。"""
+    content = (
+        "我来看一下仓库状态。\n"
+        "<｜｜DSML｜｜ calls>"
+        "<｜｜DSML｜｜ invoke name=\"shell_exec\">"
+        "<｜｜DSML｜｜ parameter name=\"command\" string=\"true\">git status --short"
+        "</｜｜DSML｜｜ parameter>"
+        "</｜｜DSML｜｜ invoke>"
+        "</｜｜DSML｜｜ calls>"
+    )
+
+    calls = _parse_dsml_tool_calls(content)
+
+    assert len(calls) == 1
+    assert calls[0]["name"] == "shell_exec"
+    assert calls[0]["args"] == {"command": "git status --short"}
+
+    converted = _coerce_dsml_tool_calls(AIMessage(content=content))
+    assert converted.content == ""
+    assert converted.tool_calls[0]["name"] == "shell_exec"
+
+
+def test_visible_answer_drops_drifted_dsml_block():
+    """REQ-77：漂移标记不得进入可见正文。"""
+    message = AIMessage(content=(
+        "结论如下。"
+        "<｜｜DSML｜｜ calls>"
+        "<｜｜DSML｜｜ invoke name=\"shell_exec\">"
+        "<｜｜DSML｜｜ parameter name=\"command\" string=\"true\">git status"
+        "</｜｜DSML｜｜ parameter></｜｜DSML｜｜ invoke></｜｜DSML｜｜ calls>"
+    ))
+
+    assert _visible_answer_from_ai_message(message) == "结论如下。"
+
+
+def test_streaming_filter_drops_drifted_dsml_split_across_chunks():
+    """REQ-77：标记跨 chunk 分片时，流式 token 仍不得漏出协议片段。"""
+    chunks = [
+        "<｜｜DSML",
+        "｜｜ calls><｜｜DSML｜｜ invoke name=\"shell_",
+        "exec\"><｜｜DSML｜｜ parameter name=\"command\" string=\"true\">git status",
+        "</｜｜DSML｜｜ parameter></｜｜DSML｜｜ invoke></｜｜DSML｜｜ calls>",
+    ]
+
+    class FakeLlm:
+        async def astream(self, _messages):
+            yield AIMessageChunk(content="先看结论。")
+            for chunk in chunks:
+                yield AIMessageChunk(content=chunk)
+
+    async def collect():
+        return [event async for event in _astream_filtered_events(FakeLlm(), [])]
+
+    events = asyncio.run(collect())
+    visible = "".join(
+        event.get("content", "") for event in events if event["type"] == "token"
+    )
+
+    assert visible == "先看结论。"
+    assert "DSML" not in visible
+    assert "invoke" not in visible
+
+
+def test_narration_thought_stream_drops_drifted_dsml():
+    """REQ-77：旁白（思考过程）走同一套截断，漂移标记不能从过程里漏出。"""
+    class FakeLlm:
+        async def astream(self, _messages):
+            yield AIMessageChunk(content="我先看结论。")
+            yield AIMessageChunk(content="<｜｜DSML｜｜ calls><｜｜DSML｜｜ invoke")
+            yield AIMessageChunk(content=" name=\"shell_exec\"></｜｜DSML｜｜ calls>")
+
+    async def collect():
+        return [event async for event in _astream_message_with_thought(FakeLlm(), [])]
+
+    events = asyncio.run(collect())
+    narration = "".join(
+        event["content"]
+        for event in events
+        if event["type"] == "thought" and event.get("source") == "agent_narration"
+    )
+
+    assert narration == "我先看结论。"

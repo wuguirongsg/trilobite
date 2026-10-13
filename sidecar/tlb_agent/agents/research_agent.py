@@ -1597,6 +1597,26 @@ async def _astream_message_with_thought(llm, messages):
     """Stream one chat-model invocation, then yield the accumulated AIMessage."""
     aggregate = None
     splitter = _ThinkTagSplitter()
+    narration = ""
+    narration_cut = False
+
+    def _feed_narration(text: str, *, flush: bool = False) -> str:
+        """旁白缓冲：命中 DSML 起点即截断；未命中时保留尾部以捕捉跨块标记。"""
+        nonlocal narration, narration_cut
+        if narration_cut:
+            return ""
+        narration += text
+        idx = _find_dsml_start(narration)
+        if idx is not None:
+            narration_cut = True
+            head, narration = narration[:idx].rstrip(), ""
+            return head
+        if flush or len(narration) <= _DSML_HOLD:
+            head, narration = narration, ""
+            return head
+        head, narration = narration[:-_DSML_HOLD], narration[-_DSML_HOLD:]
+        return head
+
     async for chunk in llm.astream(messages):
         reasoning = _reasoning_str_from_chunk(chunk)
         if reasoning:
@@ -1610,8 +1630,10 @@ async def _astream_message_with_thought(llm, messages):
             # 工具选择轮的 content 常是模型对"接下来打算做什么"的说明（非 <think>
             # 标签、也非 reasoning_content），同样当思考过程展示给用户；
             # 无工具调用时的正式回答由后续 final answer 流重新生成，不受影响。
-            if visible:
-                yield {"type": "thought", "content": visible, "source": "agent_narration"}
+            # 旁白同样过 DSML 过滤：漂移的工具调用标记不能从「过程」里漏给用户。
+            safe = _feed_narration(visible)
+            if safe:
+                yield {"type": "thought", "content": safe, "source": "agent_narration"}
 
         aggregate = chunk if aggregate is None else aggregate + chunk
 
@@ -1619,8 +1641,9 @@ async def _astream_message_with_thought(llm, messages):
     thought, visible = splitter.flush()
     if thought:
         yield {"type": "thought", "content": thought, "source": "model_reasoning"}
-    if visible:
-        yield {"type": "thought", "content": visible, "source": "agent_narration"}
+    safe = _feed_narration(visible, flush=True)
+    if safe:
+        yield {"type": "thought", "content": safe, "source": "agent_narration"}
 
     if aggregate is None:
         yield {"type": "__message__", "message": AIMessage(content="")}
@@ -1682,8 +1705,25 @@ _DSML_TAG_RE = re.compile(
     rf"<\s*(?P<slash>/?)\s*{_DSML_PREFIX}(?P<body>[^>]*)>",
     re.IGNORECASE,
 )
+# 工具调用模板的外层标签名会漂移（实测出现过 calls），内层 invoke/parameter 也可能
+# 单独出现在正文里。只要带 DSML 命名空间就判定为泄漏起点，不再依赖外层写法正确。
+# 这条正则同时驱动流式截断、可见正文截断与 _parse_dsml_tool_calls 的救回入口。
+_DSML_NAMESPACED_TAGS = (
+    "tool_calls",
+    "function_calls",
+    "calls",
+    "tool_call",
+    "function_call",
+    "invoke",
+    "parameter",
+)
+# 无命名空间时只认这两个：裸 <invoke>/<parameter> 可能只是正文里的 XML 举例。
+_DSML_BARE_TAGS = ("tool_calls", "function_calls")
 _DSML_START_RE = re.compile(
-    rf"<\s*(?:{_DSML_PREFIX})?(?:tool_calls|function_calls)\b",
+    r"<\s*/?\s*(?:"
+    rf"{_DSML_PREFIX}\s*(?:{'|'.join(_DSML_NAMESPACED_TAGS)})"
+    rf"|(?:{'|'.join(_DSML_BARE_TAGS)})"
+    r")\b",
     re.IGNORECASE,
 )
 _DSML_INVOKE_RE = re.compile(
