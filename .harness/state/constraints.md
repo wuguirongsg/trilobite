@@ -1,5 +1,7 @@
 # 工作中新增约束
 
+- [2026-10-13] CEF 多 BrowserView 工作区关闭不能只询问左侧主网页，亦不能在窗口/Browser销毁两条件未同时满足时调用 quit_message_loop；否则可触发 teardown watchdog。三个视图协调 try_close_browser，最后视图关闭后下一UI task关闭Window，确认Window销毁且Browser集合为空再退出。当前三视图版本实机exit 0，保留生命周期日志。— `docs/testing/2026-10-13-browser-css-toolbar.md`。
+
 - [2026-10-12] CEF 图标的 2× PNG 必须同时缩放画布与实际图形：只把画布从 18px 扩到 36px、SF Symbol 仍按 14pt 绘制，会让 Retina 下图形缩到约一半。已修复现有生成脚本为 18pt × scale、22px × scale，复用同一套 assets/icons；macOS 实机显示和导航已验。
 
 - [2026-10-12] CEF 独立宿主已取得 macOS 可见页面与手动交互证据，但 wrapper 默认原生窗口回调返回 0，需显式按钮/resize 与 macOS 原生 Edit menu 才能获得完整手动操作。中文粘贴不证明 IME，helper seatbelt 参数不证明有效沙箱；可信 UI 分离与 Windows 最小启动仍未实施/验证。默认 Chromium 后台服务/组件下载存在，无 Agent 不等于离线，接入前须审查隐私及安全更新策略，不禁用 sandbox/安全更新作为捷径。— 见 `docs/testing/2026-10-12-cef-c0-feasibility.md`，C0 feature 保持 false。

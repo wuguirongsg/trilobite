@@ -13,6 +13,8 @@
 
 ---
 
+[2026-10-13 14:43] FIX 顶部精修改为固定本地HTML/CSS：28px导航/18px SVG、圆角hover/pressed和真实禁用态；仅四个受限手动form intent，无Agent/通用IPC。13测试、构建/打包、普通/最小窗口与本地HTTP导航/地址同步/前后退/刷新通过；补齐三视图退出协调，实机exit 0，passes不变 → ../../docs/testing/2026-10-13-browser-css-toolbar.md
+
 [2026-10-13 13:51] FIX 顶部标题/地址栏对齐 Stitch：56px 原生栏、紧凑导航、品牌/手动标识、白底地址框与绿色打开按钮，修正控件主题重置；10 测试与构建/打包及普通/最小布局、地址提交通过，无新 Agent 功能，passes 不变 → ../../docs/testing/2026-10-13-browser-manual-visual.md
 
 [2026-10-13 13:41] DONE 手动浏览版视觉改造（experimental）：Stitch 风格、对话优先/过程折叠/固定输入区；未来操作静态禁用，无 Agent 新接入。10 测试与原生普通/最小尺寸、导航回归通过，passes 不变 → sessions/2026-10-13-1341.md

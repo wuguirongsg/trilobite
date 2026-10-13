@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'none'; connect-src 'none'; form-action https://trilobite-chrome.invalid; base-uri 'none'">
+<title>浏览器导航</title>
+<style>
+:root{color-scheme:light;--bg:#f2f3ff;--ink:#131b2e;--muted:#596579;--green:#006948;--line:#dce3e8}
+*{box-sizing:border-box}body{margin:0;height:56px;overflow:hidden;background:var(--bg);color:var(--ink);font:13px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;user-select:none}
+header{height:56px;display:flex;align-items:center;gap:16px;padding:0 16px 0 100px}
+.nav{display:flex;gap:2px;align-items:center;padding-left:12px;border-left:1px solid #d6dce6}
+button{font:inherit;cursor:pointer;border:0;display:inline-flex;align-items:center;justify-content:center}
+.nav button{width:28px;height:28px;padding:5px;border-radius:6px;background:transparent;color:var(--muted);transition:background-color 120ms ease-out,color 120ms ease-out}
+.nav button:hover:not(:disabled){background:#e1e5f1;color:var(--ink)}.nav button:active:not(:disabled){background:#d2d9e8}
+.nav button:disabled{color:#8993a5;cursor:default}
+svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.identity{display:flex;align-items:center;gap:8px;white-space:nowrap;font-size:12px}.identity strong{font-size:13px;letter-spacing:-.03em}.dot{width:7px;height:7px;background:#649c89;border-radius:50%}
+.mode{padding:4px 7px;border-radius:5px;color:var(--green);background:#d9f4e7;font-size:11px;font-weight:600}
+.address-form{flex:1;min-width:180px;display:flex;gap:12px;align-items:center;justify-content:center}
+.omnibox{display:flex;align-items:center;gap:8px;flex:1;max-width:672px;height:34px;padding:0 11px;border:1px solid var(--line);border-radius:8px;background:#fff;transition:border-color 120ms ease-out}
+.omnibox:focus-within{border-color:var(--green);outline:2px solid #00694820;outline-offset:1px}.omnibox svg{color:var(--muted);width:16px;height:16px}
+input{flex:1;min-width:0;border:0;padding:0;background:transparent;color:var(--ink);font:12px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;outline:none;caret-color:var(--green);user-select:text}input::placeholder{color:var(--muted);opacity:1}input::selection{background:#ccebdc;color:var(--ink)}
+.open{height:32px;min-width:60px;padding:0 14px;border-radius:8px;background:var(--green);color:#fff;font-size:12px;font-weight:600;transition:background-color 120ms ease-out}.open:hover{background:#00563b}.open:active{background:#00472f}
+button:focus-visible{outline:2px solid var(--green);outline-offset:3px}
+form{margin:0}.nav form{display:flex}
+@media(max-width:1100px){header{gap:12px}.identity{gap:6px}.identity strong{font-size:12px}.address-form{gap:10px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body><header>
+<!-- Lucide/Feather icons, matching the existing project icon system.
+MIT License, Copyright (c) 2013-present Cole Bemis.
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. -->
+<nav class="nav" aria-label="网页导航">
+<form action="https://trilobite-chrome.invalid/back" method="get"><button id="back" disabled title="后退" aria-label="后退"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 19-7-7 7-7M5 12h14"/></svg></button></form>
+<form action="https://trilobite-chrome.invalid/forward" method="get"><button id="forward" disabled title="前进" aria-label="前进"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 5 7 7-7 7M5 12h14"/></svg></button></form>
+<form action="https://trilobite-chrome.invalid/reload" method="get"><button title="刷新" aria-label="刷新"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8M3 3v5h5"/></svg></button></form>
+</nav>
+<div class="identity"><span class="dot" aria-hidden="true"></span><strong>TRILOBITE</strong><span class="mode">手动浏览</span></div>
+<form class="address-form" action="https://trilobite-chrome.invalid/open" method="get" autocomplete="off">
+<label class="omnibox"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a17 17 0 0 1 0 20 17 17 0 0 1 0-20"/></svg><input id="address" name="url" aria-label="网址" placeholder="输入网址，例如 www.1688.com" spellcheck="false" maxlength="8192" required></label>
+<button class="open" type="submit" title="打开输入的网址">打开</button></form>
+</header></body></html>

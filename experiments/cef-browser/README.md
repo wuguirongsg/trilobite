@@ -45,13 +45,19 @@ hosts the allowed page; the 360px right view is fixed local preview content with
 separate no-Cookie request context, no iframe/DOM sharing, and no host bridge. The
 Agent connection remains planned. Closing the window exits, not hides.
 The native Edit menu supports select-all/paste; the View menu supports zoom/reset.
-The unified titlebar keeps native macOS window buttons and the existing embedded
-navigation icons. Its 56px toolbar uses the approved Stitch-inspired light palette
+The unified titlebar keeps native macOS window buttons and uses inline SVG
+navigation icons in a fixed local HTML view. Its 56px toolbar uses the approved Stitch-inspired light palette
 even in macOS dark mode; webpage color schemes are unchanged.
 Theme callbacks reapply the chrome colors and resizing updates the drag gutters.
-The toolbar groups compact navigation, TRILOBITE identity, a truthful manual-mode
-label, the white native rounded address field and a green open action; no fake
+The toolbar groups 28px navigation targets with hover/pressed/disabled states, TRILOBITE identity,
+a rounded manual-mode label, the white CSS omnibox and a rounded green open action; no fake
 security/latency, recording or bookmark capabilities are shown.
+Its four local GET form intents are canceled before networking and require a known
+toolbar browser, exact fixed main document, user gesture and no redirect. Every
+other toolbar navigation is denied. The external navigation gate still applies to
+open commands; the reserved command hostname is denied in external views. Host state
+sync is text-only into the fixed toolbar (base64 encoded); no page scripts, generic
+IPC, external-page JS injection or Agent bridge is enabled. Toolbar page zoom is fixed.
 Chinese paste is verified, but Chinese IME composition/candidates are not yet verified.
 
 The manual-only visual adaptation has a sample conversation, collapsed process/result

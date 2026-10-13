@@ -6,7 +6,9 @@ thread_local! {
     // Handles shared between the window, the toolbar controls and the client's
     // display handler. All CEF Views work happens on this (the UI) thread.
     static MAIN_BROWSER: RefCell<Option<Browser>> = const { RefCell::new(None) };
-    static ADDRESS: RefCell<Option<Textfield>> = const { RefCell::new(None) };
+    static TOOLBAR_BROWSER: RefCell<Option<Browser>> = const { RefCell::new(None) };
+    static TOOLBAR_STATE: RefCell<(String, bool, bool)> = const { RefCell::new((String::new(), false, false)) };
+    static WORKSPACE_WINDOW: RefCell<Option<Window>> = const { RefCell::new(None) };
 }
 
 pub fn close_all() {
@@ -20,7 +22,7 @@ pub fn close_all() {
 }
 
 pub fn zoom(delta: Option<f64>) {
-    let browsers = BROWSERS.with(|b| b.borrow().clone());
+    let browsers = MAIN_BROWSER.with(|b| b.borrow().clone().into_iter().collect::<Vec<_>>());
     for browser in browsers {
         if let Some(host) = browser.host() {
             host.set_zoom_level(
@@ -45,7 +47,7 @@ wrap_browser_process_handler! {
     struct ProbeProcess { initial: String, fixture: String, fixture_port: Option<u16> }
     impl BrowserProcessHandler {
         fn on_context_initialized(&self) {
-            let mut client = ProbeClient::new(self.fixture.clone(), self.fixture_port);
+            let mut client = ProbeClient::new(ProbeLife::new(true, self.fixture_port), ProbeRequests::new(self.fixture.clone(), self.fixture_port), PageLoading::new());
             let mut view_delegate = ProbeView::new();
             let view = browser_view_create(Some(&mut client), Some(&CefString::from(self.initial.as_str())),
                 Some(&BrowserSettings::default()), None, None, Some(&mut view_delegate));
@@ -57,7 +59,7 @@ wrap_browser_process_handler! {
             };
             let mut trusted_context = request_context_create_context(Some(&trusted_context_settings), None)
                 .expect("CEF trusted request context");
-            let mut trusted_client = TrustedClient::new(trusted_url.clone());
+            let mut trusted_client = TrustedClient::new(ProbeLife::new(false, None), TrustedRequests::new(trusted_url.clone()));
             let mut trusted_delegate = ProbeView::new();
             let trusted_view = browser_view_create(
                 Some(&mut trusted_client),
@@ -67,7 +69,14 @@ wrap_browser_process_handler! {
                 Some(&mut trusted_context),
                 Some(&mut trusted_delegate),
             );
-            let mut delegate = ProbeWindow::new(RefCell::new(view), RefCell::new(trusted_view));
+            let toolbar_url = trilobite_cef_c0::toolbar_url();
+            let mut toolbar_context = request_context_create_context(Some(&trusted_context_settings), None)
+                .expect("CEF toolbar context");
+            let mut toolbar_client = ToolbarClient::new(ProbeLife::new(false, None), ToolbarRequests::new(toolbar_url.clone()), ToolbarReady::new());
+            let mut toolbar_delegate = ProbeView::new();
+            let toolbar_view = browser_view_create(Some(&mut toolbar_client), Some(&CefString::from(toolbar_url.as_str())),
+                Some(&BrowserSettings::default()), None, Some(&mut toolbar_context), Some(&mut toolbar_delegate));
+            let mut delegate = ProbeWindow::new(RefCell::new(view), RefCell::new(trusted_view), RefCell::new(toolbar_view));
             window_create_top_level(Some(&mut delegate));
         }
     }
@@ -81,66 +90,15 @@ wrap_browser_view_delegate! {
     }
 }
 
-// C1 toolbar: back/forward/reload buttons plus a typed address field. The host
-// still ships no Agent/IPC surface; these controls only drive the local browser.
-#[derive(Clone, Copy)]
-enum NavAction { Back, Forward, Reload }
-
-wrap_button_delegate! {
-    struct ToolbarButton { action: NavAction }
-    impl ViewDelegate {
-        fn preferred_size(&self, _view: Option<&mut View>) -> Size { Size { width: 32, height: 32 } }
-    }
-    impl ButtonDelegate {
-        fn on_button_pressed(&self, _button: Option<&mut Button>) {
-            MAIN_BROWSER.with(|cell| {
-                if let Some(browser) = cell.borrow().as_ref() {
-                    match self.action {
-                        NavAction::Back => browser.go_back(),
-                        NavAction::Forward => browser.go_forward(),
-                        NavAction::Reload => browser.reload(),
-                    }
-                }
-            });
-        }
-    }
-}
-
-// Enter submits the typed address. The top-level
-// navigation gate in RequestHandler still applies afterwards.
-fn submit_address(textfield: Option<&mut Textfield>) {
-    let Some(textfield) = textfield else { return };
-    let typed = CefString::from(&textfield.text()).to_string();
-    let Some(url) = trilobite_cef_c0::address_to_url(&typed) else { return };
-    MAIN_BROWSER.with(|cell| {
-        if let Some(browser) = cell.borrow().as_ref() {
-            if let Some(frame) = browser.main_frame() {
-                frame.load_url(Some(&CefString::from(url.as_str())));
-            }
+fn sync_toolbar() {
+    let state = TOOLBAR_STATE.with(|cell| cell.borrow().clone());
+    TOOLBAR_BROWSER.with(|cell| {
+        if let Some(frame) = cell.borrow().as_ref().and_then(|browser| browser.main_frame())
+            && CefString::from(&frame.url()).to_string() == trilobite_cef_c0::toolbar_url() {
+            let script = trilobite_cef_c0::toolbar_sync_script(&state.0, state.1, state.2);
+            frame.execute_java_script(Some(&CefString::from(script.as_str())), None, 0);
         }
     });
-}
-
-wrap_textfield_delegate! {
-    struct AddressField {}
-    impl ViewDelegate {
-        fn preferred_size(&self, _view: Option<&mut View>) -> Size { Size { width: 640, height: 36 } }
-    }
-    impl TextfieldDelegate {
-        // In current CEF, on_after_user_action fires on every text edit (and on
-        // each programmatic set_text), so the only submit trigger is Return.
-        fn on_key_event(&self, textfield: Option<&mut Textfield>, event: Option<&KeyEvent>) -> i32 {
-            let is_return = event.is_some_and(|e| {
-                e.windows_key_code == 13
-                    && (e.type_ == KeyEventType::RAWKEYDOWN || e.type_ == KeyEventType::KEYDOWN)
-            });
-            if is_return {
-                submit_address(textfield);
-                return 1;
-            }
-            0
-        }
-    }
 }
 
 // User-approved Stitch palette, shared with the fixed local conversation preview.
@@ -149,16 +107,9 @@ const TOOLBAR_FG: u32 = 0xff13_1b2e;
 const TOOLBAR_FG_DISABLED: u32 = 0xff94_a3b8; // muted
 const TOOLBAR_HAIRLINE: u32 = 0xffe2_e7f0;
 const ADDRESS_BG: u32 = 0xffff_ffff;
-const CHROME_GREEN: u32 = 0xff00_6948;
-const CHROME_TINT: u32 = 0xffe6_f5ee;
-const SUBMIT_ID: i32 = 101;
-const MODE_ID: i32 = 102;
-const BRAND_ID: i32 = 103;
 
-// Own the whole chrome palette, including the native textfield's placeholder,
-// caret and selection. Per-View backgrounds set before attachment are reset by
-// CEF's theme notification; setting only those produces mixed light/dark chrome.
-// This manual prototype deliberately keeps the approved light toolbar.
+// Keep the native frame/menu palette light in macOS dark appearance. The local
+// toolbar's address, focus and selection styling is now owned by its CSS.
 fn apply_chrome_theme(window: &Window) {
     for (id, color) in [
         (ColorId::COLOR_PRIMARY_BACKGROUND, TOOLBAR_BG),
@@ -174,14 +125,9 @@ fn apply_chrome_theme(window: &Window) {
         (ColorId::COLOR_TEXTFIELD_OUTLINE, TOOLBAR_HAIRLINE),
         (ColorId::COLOR_TEXTFIELD_SELECTION_BACKGROUND, 0xffbf_dbfe),
         (ColorId::COLOR_TEXTFIELD_SELECTION_FOREGROUND, TOOLBAR_FG),
-        (ColorId::COLOR_FOCUSABLE_BORDER_FOCUSED, CHROME_GREEN),
         (ColorId::COLOR_SEPARATOR, TOOLBAR_HAIRLINE),
     ] {
         window.set_theme_color(*id.as_ref() as i32, color);
-    }
-    // Theme notifications reset individual Views; restore the two accent surfaces.
-    for (id, background) in [(SUBMIT_ID, CHROME_GREEN), (MODE_ID, CHROME_TINT), (BRAND_ID, TOOLBAR_BG)] {
-        if let Some(view) = window.view_for_id(id) { view.set_background_color(background); }
     }
 }
 // Chrome-style unified title bar: the toolbar row shares this height with the
@@ -210,67 +156,6 @@ fn update_titlebar_drag_regions(window: &Window) {
         },
     ];
     window.set_draggable_regions(Some(&regions));
-}
-
-// Real toolbar icons (SF Symbols rendered to PNG by tools/gen_icons.swift),
-// embedded so the buttons no longer show text glyphs.
-const ICON_BACK_1X: &[u8] = include_bytes!("../assets/icons/back.png");
-const ICON_BACK_2X: &[u8] = include_bytes!("../assets/icons/back@2x.png");
-const ICON_FORWARD_1X: &[u8] = include_bytes!("../assets/icons/forward.png");
-const ICON_FORWARD_2X: &[u8] = include_bytes!("../assets/icons/forward@2x.png");
-const ICON_RELOAD_1X: &[u8] = include_bytes!("../assets/icons/reload.png");
-const ICON_RELOAD_2X: &[u8] = include_bytes!("../assets/icons/reload@2x.png");
-
-/// Build a 1x/2x CEF image from two embedded PNGs.
-fn toolbar_icon(one_x: &'static [u8], two_x: &'static [u8]) -> Option<Image> {
-    let image = image_create()?;
-    image.add_png(1.0, Some(one_x));
-    image.add_png(2.0, Some(two_x));
-    Some(image)
-}
-
-/// Compact, consistent controls within the Stitch-style native chrome.
-fn style_toolbar_button(button: &LabelButton, min_width: i32) {
-    button.set_minimum_size(Some(&Size { width: min_width, height: 32 }));
-    button.set_maximum_size(Some(&Size { width: 112, height: 32 }));
-    button.set_font_list(Some(&CefString::from("system-ui, 13px")));
-    button.set_horizontal_alignment(HorizontalAlignment::CENTER);
-    button.set_background_color(TOOLBAR_BG);
-    button.set_text_color(ButtonState::NORMAL, TOOLBAR_FG);
-    button.set_text_color(ButtonState::HOVERED, TOOLBAR_FG);
-    button.set_text_color(ButtonState::PRESSED, TOOLBAR_FG);
-    button.set_text_color(ButtonState::DISABLED, TOOLBAR_FG_DISABLED);
-}
-
-// Trailing "打开" button: submits whatever is typed in the address field.
-wrap_button_delegate! {
-    struct ChromeLabel { width: i32, background: u32 }
-    impl ViewDelegate {
-        fn preferred_size(&self, _view: Option<&mut View>) -> Size { Size { width: self.width, height: 32 } }
-        fn on_theme_changed(&self, view: Option<&mut View>) {
-            if let Some(view) = view { view.set_background_color(self.background); }
-        }
-    }
-    impl ButtonDelegate {}
-}
-
-wrap_button_delegate! {
-    struct AddressSubmit {}
-    impl ViewDelegate {
-        fn preferred_size(&self, _view: Option<&mut View>) -> Size { Size { width: 64, height: 32 } }
-        fn on_theme_changed(&self, view: Option<&mut View>) {
-            if let Some(view) = view { view.set_background_color(CHROME_GREEN); }
-        }
-    }
-    impl ButtonDelegate {
-        fn on_button_pressed(&self, _button: Option<&mut Button>) {
-            ADDRESS.with(|cell| {
-                if let Some(field) = cell.borrow_mut().as_mut() {
-                    submit_address(Some(field));
-                }
-            });
-        }
-    }
 }
 
 // Supplies the fixed main-axis height of the toolbar row inside the vertical root.
@@ -308,11 +193,8 @@ wrap_display_handler! {
             // broken in the bar. Blank it, as the WebKit workspace hides its
             // demo scheme too.
             let shown: &str = if text.starts_with("data:") { "" } else { text.as_str() };
-            ADDRESS.with(|cell| {
-                if let Some(field) = cell.borrow().as_ref() {
-                    field.set_text(Some(&CefString::from(shown)));
-                }
-            });
+            TOOLBAR_STATE.with(|cell| cell.borrow_mut().0 = shown.to_string());
+            sync_toolbar();
         }
     }
 }
@@ -329,7 +211,7 @@ wrap_panel_delegate! {
 }
 
 wrap_window_delegate! {
-    struct ProbeWindow { browser_view: RefCell<Option<BrowserView>>, trusted_view: RefCell<Option<BrowserView>> }
+    struct ProbeWindow { browser_view: RefCell<Option<BrowserView>>, trusted_view: RefCell<Option<BrowserView>>, toolbar_view: RefCell<Option<BrowserView>> }
     impl ViewDelegate {
         fn preferred_size(&self, _view: Option<&mut View>) -> Size { Size { width: 1180, height: 760 } }
         fn minimum_size(&self, _view: Option<&mut View>) -> Size { Size { width: 1024, height: 520 } }
@@ -364,7 +246,8 @@ wrap_window_delegate! {
         }
         fn with_standard_window_buttons(&self, _window: Option<&mut Window>) -> i32 { 1 }
         fn on_window_created(&self, window: Option<&mut Window>) {
-            if let (Some(window), Some(browser), Some(trusted)) = (window, self.browser_view.borrow().as_ref(), self.trusted_view.borrow().as_ref()) {
+            if let (Some(window), Some(browser), Some(trusted), Some(chrome)) = (window, self.browser_view.borrow().as_ref(), self.trusted_view.borrow().as_ref(), self.toolbar_view.borrow().as_ref()) {
+                WORKSPACE_WINDOW.with(|cell| *cell.borrow_mut() = Some(window.clone()));
                 window.set_title(Some(&CefString::from("Trilobite · 浏览器工作区（手动版）")));
                 // Toolbar construction happens below; the main browser handle is
                 // captured earlier in ProbeLife::on_after_created.
@@ -383,85 +266,13 @@ wrap_window_delegate! {
                     .set_to_box_layout(Some(&root_settings))
                     .expect("CEF root layout");
 
-                // Unified reference-style chrome: compact navigation, identity,
-                // truthful manual-mode label, native rounded omnibox and primary action.
+                // Fixed local HTML chrome. Its request handler accepts only
+                // four manual navigation intents from this exact document.
                 let mut toolbar_delegate = ToolbarPane::new();
                 let toolbar = panel_create(Some(&mut toolbar_delegate)).expect("CEF toolbar");
-                toolbar.set_background_color(TOOLBAR_BG);
-                let toolbar_settings = BoxLayoutSettings {
-                    horizontal: 1,
-                    between_child_spacing: 8,
-                    inside_border_insets: Insets { top: 10, left: 100, bottom: 10, right: 16 },
-                    cross_axis_alignment: AxisAlignment::CENTER,
-                    ..Default::default()
-                };
-                let toolbar_layout = toolbar
-                    .set_to_box_layout(Some(&toolbar_settings))
-                    .expect("CEF toolbar layout");
-                for (action, name, one_x, two_x) in [
-                    (NavAction::Back, "后退", ICON_BACK_1X, ICON_BACK_2X),
-                    (NavAction::Forward, "前进", ICON_FORWARD_1X, ICON_FORWARD_2X),
-                    (NavAction::Reload, "刷新", ICON_RELOAD_1X, ICON_RELOAD_2X),
-                ] {
-                    let mut button_delegate = ToolbarButton::new(action);
-                    let button = label_button_create(Some(&mut button_delegate), Some(&CefString::from("")))
-                        .expect("CEF toolbar button");
-                    style_toolbar_button(&button, 32);
-                    button.set_tooltip_text(Some(&CefString::from(name)));
-                    button.set_accessible_name(Some(&CefString::from(name)));
-                    if let Some(mut icon) = toolbar_icon(one_x, two_x) {
-                        button.set_image(ButtonState::NORMAL, Some(&mut icon));
-                        button.set_image(ButtonState::HOVERED, Some(&mut icon));
-                        button.set_image(ButtonState::PRESSED, Some(&mut icon));
-                        button.set_image(ButtonState::DISABLED, Some(&mut icon));
-                    }
-                    let mut button_view = View::from(&button);
-                    toolbar.add_child_view(Some(&mut button_view));
-                    toolbar_layout.set_flex_for_view(Some(&mut button_view), 0);
-                }
-                // CEF Views has no standalone Label API: nonfocusable disabled
-                // label buttons serve only as text, never as pretend actions.
-                for (id, text, width, color, background) in [
-                    (BRAND_ID, "TRILOBITE", 104, TOOLBAR_FG, TOOLBAR_BG),
-                    (MODE_ID, "手动浏览", 72, CHROME_GREEN, CHROME_TINT),
-                ] {
-                    let mut label_delegate = ChromeLabel::new(width, background);
-                    let label = label_button_create(Some(&mut label_delegate), Some(&CefString::from(text)))
-                        .expect("CEF chrome label");
-                    style_toolbar_button(&label, width);
-                    label.set_id(id);
-                    label.set_font_list(Some(&CefString::from("system-ui, Bold 12px")));
-                    label.set_text_color(ButtonState::DISABLED, color);
-                    label.set_background_color(background);
-                    label.set_enabled(0);
-                    label.set_focusable(0);
-                    let mut label_view = View::from(&label);
-                    toolbar.add_child_view(Some(&mut label_view));
-                    toolbar_layout.set_flex_for_view(Some(&mut label_view), 0);
-                }
-                let mut address_delegate = AddressField::new();
-                let address = textfield_create(Some(&mut address_delegate)).expect("CEF address field");
-                address.set_placeholder_text(Some(&CefString::from("输入网址，例如 www.1688.com")));
-                address.set_background_color(ADDRESS_BG);
-                address.set_font_list(Some(&CefString::from("system-ui, 13px")));
-                address.set_accessible_name(Some(&CefString::from("网址")));
-                ADDRESS.with(|cell| *cell.borrow_mut() = Some(address.clone()));
-                let mut address_view = View::from(&address);
-                toolbar.add_child_view(Some(&mut address_view));
-                toolbar_layout.set_flex_for_view(Some(&mut address_view), 1);
-                let mut submit_delegate = AddressSubmit::new();
-                let submit = label_button_create(Some(&mut submit_delegate), Some(&CefString::from("打开")))
-                    .expect("CEF toolbar submit");
-                style_toolbar_button(&submit, 64);
-                submit.set_id(SUBMIT_ID);
-                submit.set_background_color(CHROME_GREEN);
-                for state in [ButtonState::NORMAL, ButtonState::HOVERED, ButtonState::PRESSED, ButtonState::DISABLED] {
-                    submit.set_text_color(state, ADDRESS_BG);
-                }
-                submit.set_tooltip_text(Some(&CefString::from("打开输入的网址")));
-                let mut submit_view = View::from(&submit);
-                toolbar.add_child_view(Some(&mut submit_view));
-                toolbar_layout.set_flex_for_view(Some(&mut submit_view), 0);
+                toolbar.set_to_fill_layout().expect("CEF toolbar layout");
+                let mut chrome_view = View::from(chrome);
+                toolbar.add_child_view(Some(&mut chrome_view));
 
                 // Content row: real browser view (flex) + fixed trusted pane.
                 let content = panel_create(None).expect("CEF content panel");
@@ -516,12 +327,26 @@ wrap_window_delegate! {
             }
         }
         fn can_close(&self, _window: Option<&mut Window>) -> i32 {
-            self.browser_view.borrow().as_ref().and_then(|v| v.browser()).and_then(|b| b.host())
-                .map(|h| h.try_close_browser()).unwrap_or(1)
+            // Every embedded BrowserView must finish before Window destruction.
+            // Do not short-circuit: initiate closure for all three in this pass.
+            let browsers = BROWSERS.with(|cell| cell.borrow().clone());
+            let mut ready = true;
+            for browser in browsers {
+                if let Some(host) = browser.host() {
+                    ready &= host.try_close_browser() == 1;
+                }
+            }
+            i32::from(ready)
         }
         fn on_window_destroyed(&self, _window: Option<&mut Window>) {
+            eprintln!("Workspace native window destroyed");
             self.browser_view.borrow_mut().take();
             self.trusted_view.borrow_mut().take();
+            self.toolbar_view.borrow_mut().take();
+            WORKSPACE_WINDOW.with(|cell| cell.borrow_mut().take());
+            // CEF can deliver on_before_close after native Window destruction.
+            // Shutdown only when both the window and every browser are gone.
+            if BROWSERS.with(|cell| cell.borrow().is_empty()) { quit_message_loop(); }
         }
         // Use macOS' normal window frame for the host itself. BrowserView remains
         // Alloy because this C0 surface supplies no Chromium toolbar.
@@ -530,11 +355,12 @@ wrap_window_delegate! {
 }
 
 wrap_client! {
-    struct ProbeClient { fixture: String, fixture_port: Option<u16> }
+    struct ProbeClient { life: LifeSpanHandler, requests: RequestHandler, loading: LoadHandler }
     impl Client {
-        fn life_span_handler(&self) -> Option<LifeSpanHandler> { Some(ProbeLife::new(true, self.fixture_port)) }
+        fn life_span_handler(&self) -> Option<LifeSpanHandler> { Some(self.life.clone()) }
         fn display_handler(&self) -> Option<DisplayHandler> { Some(AddressSync::new()) }
-        fn request_handler(&self) -> Option<RequestHandler> { Some(ProbeRequests::new(self.fixture.clone(), self.fixture_port)) }
+        fn load_handler(&self) -> Option<LoadHandler> { Some(self.loading.clone()) }
+        fn request_handler(&self) -> Option<RequestHandler> { Some(self.requests.clone()) }
         fn download_handler(&self) -> Option<DownloadHandler> { Some(DenyDownloads::new()) }
         fn dialog_handler(&self) -> Option<DialogHandler> { Some(DenyFiles::new()) }
         fn permission_handler(&self) -> Option<PermissionHandler> { Some(DenyPermissions::new()) }
@@ -547,11 +373,102 @@ wrap_client! {
     }
 }
 
+wrap_load_handler! {
+    struct PageLoading;
+    impl LoadHandler {
+        fn on_load_error(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, code: Errorcode, _text: Option<&CefString>, _url: Option<&CefString>) {
+            eprintln!("External page load failed: {:?}", code);
+        }
+        fn on_loading_state_change(&self, _browser: Option<&mut Browser>, _loading: i32, back: i32, forward: i32) {
+            TOOLBAR_STATE.with(|cell| { let mut state = cell.borrow_mut(); state.1 = back == 1; state.2 = forward == 1; });
+            sync_toolbar();
+        }
+    }
+}
+
+wrap_load_handler! {
+    struct ToolbarReady;
+    impl LoadHandler {
+        fn on_load_end(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, _status: i32) {
+            if frame.is_some_and(|f| f.is_main() == 1 && CefString::from(&f.url()).to_string() == trilobite_cef_c0::toolbar_url()) {
+                TOOLBAR_BROWSER.with(|cell| *cell.borrow_mut() = browser.map(|b| b.clone()));
+                sync_toolbar();
+            }
+        }
+    }
+}
+
 wrap_client! {
-    struct TrustedClient { trusted_url: String }
+    struct ToolbarClient { life: LifeSpanHandler, requests: RequestHandler, loading: LoadHandler }
     impl Client {
-        fn life_span_handler(&self) -> Option<LifeSpanHandler> { Some(ProbeLife::new(false, None)) }
-        fn request_handler(&self) -> Option<RequestHandler> { Some(TrustedRequests::new(self.trusted_url.clone())) }
+        fn life_span_handler(&self) -> Option<LifeSpanHandler> { Some(self.life.clone()) }
+        fn load_handler(&self) -> Option<LoadHandler> { Some(self.loading.clone()) }
+        fn request_handler(&self) -> Option<RequestHandler> { Some(self.requests.clone()) }
+        fn download_handler(&self) -> Option<DownloadHandler> { Some(DenyDownloads::new()) }
+        fn dialog_handler(&self) -> Option<DialogHandler> { Some(DenyFiles::new()) }
+        fn permission_handler(&self) -> Option<PermissionHandler> { Some(DenyPermissions::new()) }
+        fn on_process_message_received(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>,
+            _source: ProcessId, _message: Option<&mut ProcessMessage>) -> i32 { 1 }
+    }
+}
+
+wrap_request_handler! {
+    struct ToolbarRequests { toolbar_url: String }
+    impl RequestHandler {
+        fn on_before_browse(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, request: Option<&mut Request>, gesture: i32, redirect: i32) -> i32 {
+            let (Some(browser), Some(frame), Some(request)) = (browser, frame, request) else { return 1; };
+            let target = CefString::from(&request.url()).to_string();
+            if target == self.toolbar_url && frame.is_main() == 1 { return 0; }
+            let known = TOOLBAR_BROWSER.with(|cell| cell.borrow().as_ref().is_some_and(|b| b.identifier() == browser.identifier()));
+            if known && let Some(command) = trilobite_cef_c0::toolbar_command(&target, &CefString::from(&frame.url()).to_string(), frame.is_main() == 1, gesture == 1, redirect == 1, &CefString::from(&request.method()).to_string()) {
+                // Cancel the local form before touching another Browser. Dispatch
+                // on the next UI task to avoid reentrant cross-browser navigation.
+                let mut task = ManualNavigation::new(command);
+                post_task(ThreadId::UI, Some(&mut task));
+            }
+            // Every command URL and every unrecognized navigation is canceled;
+            // no request to the reserved hostname reaches the network.
+            1
+        }
+    }
+}
+
+wrap_task! {
+    struct FinishWindowClose;
+    impl Task {
+        fn execute(&self) {
+            let window = WORKSPACE_WINDOW.with(|cell| cell.borrow().clone());
+            if let Some(window) = window { window.close(); }
+            else { quit_message_loop(); }
+        }
+    }
+}
+
+wrap_task! {
+    struct ManualNavigation { command: trilobite_cef_c0::ToolbarCommand }
+    impl Task {
+        fn execute(&self) {
+            MAIN_BROWSER.with(|cell| {
+                if let Some(browser) = cell.borrow().as_ref() {
+                    use trilobite_cef_c0::ToolbarCommand;
+                    match &self.command {
+                        ToolbarCommand::Back => browser.go_back(),
+                        ToolbarCommand::Forward => browser.go_forward(),
+                        ToolbarCommand::Reload => browser.reload(),
+                        ToolbarCommand::Open(url) => if let Some(frame) = browser.main_frame() { frame.load_url(Some(&CefString::from(url.as_str()))); },
+                    }
+                    eprintln!("Manual toolbar navigation dispatched");
+                }
+            });
+        }
+    }
+}
+
+wrap_client! {
+    struct TrustedClient { life: LifeSpanHandler, requests: RequestHandler }
+    impl Client {
+        fn life_span_handler(&self) -> Option<LifeSpanHandler> { Some(self.life.clone()) }
+        fn request_handler(&self) -> Option<RequestHandler> { Some(self.requests.clone()) }
         fn download_handler(&self) -> Option<DownloadHandler> { Some(DenyDownloads::new()) }
         fn dialog_handler(&self) -> Option<DialogHandler> { Some(DenyFiles::new()) }
         fn permission_handler(&self) -> Option<PermissionHandler> { Some(DenyPermissions::new()) }
@@ -607,23 +524,33 @@ wrap_life_span_handler! {
         fn on_after_created(&self, browser: Option<&mut Browser>) {
             if let Some(browser) = browser {
                 if let Some(host) = browser.host() { host.set_accessibility_state(State::ENABLED); }
-                // The main browser is created before the trusted pane, so the first
-                // browser seen here is the one the toolbar/address field should drive.
+                // Bind by role, never by creation order across three BrowserViews.
                 let clone = browser.clone();
-                MAIN_BROWSER.with(|cell| {
+                if self.external_view { MAIN_BROWSER.with(|cell| {
                     let mut slot = cell.borrow_mut();
                     if slot.is_none() {
                         *slot = Some(clone);
                     }
-                });
+                }); }
                 BROWSERS.with(|b| b.borrow_mut().push(browser.clone()));
             }
         }
         fn on_before_close(&self, browser: Option<&mut Browser>) {
             if let Some(browser) = browser {
                 let id = browser.identifier();
+                for clear in [&MAIN_BROWSER, &TOOLBAR_BROWSER] {
+                    clear.with(|cell| {
+                        if cell.borrow().as_ref().is_some_and(|b| b.identifier() == id) {
+                            cell.borrow_mut().take();
+                        }
+                    });
+                }
                 let empty = BROWSERS.with(|b| { let mut b = b.borrow_mut(); b.retain(|v| v.identifier() != id); b.is_empty() });
-                if empty { quit_message_loop(); }
+                eprintln!("Workspace view closed; all closed: {empty}");
+                if empty {
+                    let mut task = FinishWindowClose::new();
+                    post_task(ThreadId::UI, Some(&mut task));
+                }
             }
         }
         fn on_before_popup(&self, browser: Option<&mut Browser>, _frame: Option<&mut Frame>, _popup_id: i32,

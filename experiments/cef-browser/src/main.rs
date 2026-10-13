@@ -62,7 +62,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     {
         return Err("CEF initialize failed (sandbox was not disabled)".into());
     }
-    eprintln!("CEF C0 initialized; sandbox requested; no Agent, IPC or debug port");
+    eprintln!("CEF C0 initialized; sandbox requested; bounded local toolbar; no Agent, generic IPC or debug port");
     run_message_loop();
     shutdown();
     Ok(())

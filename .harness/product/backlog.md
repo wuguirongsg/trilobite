@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-13] [用户·FIX·已实现 experimental] 反馈顶部原生按钮过大、无圆角/hover且还原不足，要求继续。改为固定本地HTML/CSS工具栏：28px目标/18pxSVG、圆角hover/pressed、紧凑品牌、圆角标签/地址框/打开按钮；仅四个受限手动导航form intent，无通用IPC/Agent桥。13测试通过，普通/最小窗口及本地HTTP导航、地址同步、前后退/刷新验证；公网本轮未收口，passes不变。见 `docs/testing/2026-10-13-browser-css-toolbar.md`。
+
 - [2026-10-13] [用户·FIX·已实现 experimental] 顶部标题/地址栏继续按 Stitch 视觉改造：56px 原生栏、紧凑导航、TRILOBITE/手动标识、白底原生圆角地址框和绿色打开按钮；不加入虚假安全标识或新功能。10 测试/构建/打包、普通与最小窗口布局及地址提交验证通过；passes 不变。见 `docs/testing/2026-10-13-browser-manual-visual.md`。
 
 - [2026-10-13] [用户·BUILD·已实现 experimental] 用户批准 Stitch 风格的仅手动浏览版，右侧“对话优先，过程折叠”；未来功能只静态界面。已实现浅色工具栏、对话预览、折叠过程/结果和固定输入区；未来操作全禁用，无 Agent/IPC 新增。10 项测试与原生普通/最小尺寸、导航回归通过；passes 保持不变。见 `docs/testing/2026-10-13-browser-manual-visual.md`。本条更新此前 Proposed 的实施授权，不扩大到 Agent 开发。

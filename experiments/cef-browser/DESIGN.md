@@ -11,6 +11,16 @@ colors:
   green: "#006948"
   tint: "#e6f5ee"
   message: "#eaedff"
+  chrome-rule: "#d6dce6"
+  chrome-border: "#dce3e8"
+  chrome-hover: "#e1e5f1"
+  chrome-pressed: "#d2d9e8"
+  chrome-disabled: "#8993a5"
+  chrome-dot: "#649c89"
+  chrome-mode: "#d9f4e7"
+  chrome-selection: "#ccebdc"
+  green-hover: "#00563b"
+  green-pressed: "#00472f"
 typography:
   title:
     fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'
@@ -29,6 +39,8 @@ typography:
     fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'
     fontSize: "11px"
 rounded:
+  chrome-icon: "6px"
+  chrome-mode: "5px"
   control: "8px"
   container: "12px"
   message-tail: "4px"
@@ -68,11 +80,11 @@ White is the main panel and field surface. Cool ground separates the composer, p
 
 ## Typography
 
-One system UI stack serves all roles. The compact title anchors the panel; body text carries conversation; smaller labels and captions distinguish authors, preview state and supporting information. Assistant body text uses a more open line height (1.85); the composer uses a slightly smaller size (13px). Native CEF controls retain native typography.
+One system UI stack serves all roles. The compact title anchors the panel; body text carries conversation; smaller labels and captions distinguish authors, preview state and supporting information. Assistant body text uses a more open line height (1.85); the composer uses a slightly smaller size (13px). Toolbar brand is 13px (12px at widths ≤1100px), address/action 12px, and manual-mode label 11px.
 
 ## Layout
 
-The native window opens at 1180×760 with a 1024×520 minimum. A unified toolbar (56px) preserves native macOS window buttons, with a left drag gutter (100px), right gutter (16px), compact navigation controls, TRILOBITE identity, a pale-green manual-mode label, a flexible white native rounded address field and a green open button. Controls are 32px high, the address field 36px, and gaps 8px. Address/action type is 13px; identity/mode type is bold 12px. A hairline separates it from the content row. The native colored label/action backgrounds are rectangular rather than the reference's HTML rounded badges; no new raster or renderer bridge is used to imitate them.
+The native window opens at 1180×760 with a 1024×520 minimum. A unified toolbar (56px) preserves native macOS window buttons and the 100px left / 16px right native drag gutters. An isolated fixed local HTML toolbar now provides CSS controls, not painted native LabelButtons: 28px icon targets with 18px SVGs, 2px navigation gaps, a fine group separator, compact TRILOBITE identity and rounded manual label. The 34px white omnibox grows up to 672px; the 32px green open button and omnibox use 8px corners. Header groups have 16px gaps (12px at widths ≤1100px). The input has a green focus border/caret and tinted selection. Hover/press colors transition over 120ms, disabled navigation has no hover, and reduced-motion removes transitions. No new bitmap assets.
 
 The webpage fills the left region; the local conversation panel stays fixed on the right (360px), separated by a fine rule. Its header and composer remain reachable while only the conversation thread scrolls. Process and results use initially closed native disclosures. At heights up to 560px, padding and textarea height compact; there is no mobile or width-based rearrangement. Windows remains unverified.
 
@@ -82,11 +94,11 @@ No shadows are implemented. Tonal surfaces and single-pixel rules provide separa
 
 ## Shapes
 
-Controls use modest curves; the composer and user message use larger container curves. The user bubble has a tighter lower-right corner. Only the small manual-mode badge uses a pill silhouette. Inline line icons use rounded strokes; the HTML retains their Lucide/Feather license notices. Existing native toolbar icons are embedded PNGs generated from SF Symbols; this adaptation adds no raster assets.
+Controls use modest curves; the composer and user message use larger container curves. The user bubble has a tighter lower-right corner. The panel's manual-mode badge uses a pill silhouette; the toolbar label is a compact rounded rectangle. Inline SVG icons use rounded strokes and retain their Lucide/Feather license notices. The toolbar no longer embeds SF Symbols PNGs; historical assets remain on disk and no raster is added.
 
 ## Components
 
-The native toolbar provides working manual navigation and address entry. The local panel contains a mode badge, labeled example messages, process/results disclosures and a bottom composer preview. Message text is flat; only the user message receives a tinted bubble.
+The local HTML toolbar provides working manual navigation and address entry. Its four fixed form intents are intercepted and canceled by the host; only the exact toolbar main document, known browser ID, GET, user gesture and no redirect can trigger them. A next-UI-task dispatch drives the existing external navigation gate. The toolbar cannot load another document; it has a separate no-Cookie request context and no page scripts or remote resources. Host state sync updates only that fixed toolbar using base64-safe text, never external-page JavaScript. This is a narrow manual-navigation connection, not an Agent or general-purpose IPC bridge. The local right panel contains a mode badge, labeled example messages, process/results disclosures and a bottom composer preview. Message text is flat; only the user message receives a tinted bubble.
 
 All future-action buttons and the textarea are disabled, with explicit labels explaining that Agent, attachment, stop and export capabilities are not connected. Preserve their readable text instead of relying on opacity alone. Native details are the panel's working interaction; their chevrons rotate on expansion and respect reduced motion. Keyboard focus uses a green outline. Exact focus, motion and component snippets live in `.impeccable/design.json`.
 

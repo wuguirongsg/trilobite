@@ -17,10 +17,12 @@ Manual login and explicit human participation are essential; the browser is not 
 
 ## Capabilities and Constraints
 
-Implemented experimentally: visible left browser, native address/navigation, isolated right local view,
+Implemented experimentally: visible left browser, isolated local HTML address/navigation toolbar, isolated right local view,
 dedicated profile, user-opened HTTP(S) links routed to the current view after navigation validation.
 Not implemented: Agent observation/actions, handover, pause/stop, recording, data export or popup login.
 No Agent/IPC bridge, no credential/profile import. Keep native macOS window controls.
+The toolbar has only four bounded manual-navigation form intents, validated and canceled by the host;
+it is not an external-page or general-purpose IPC bridge. Remote content cannot invoke them.
 
 ## Confirmed Direction
 

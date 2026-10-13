@@ -19,6 +19,37 @@ pub fn trusted_pane_url() -> String {
 pub fn trusted_navigation_allowed(raw: &str, trusted: &str) -> bool {
     raw == trusted
 }
+
+pub fn toolbar_url() -> String {
+    format!("data:text/html;charset=utf-8;base64,{}", STANDARD.encode(include_str!("../assets/toolbar.html")))
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum ToolbarCommand { Back, Forward, Reload, Open(String) }
+
+/// Only a gesture in the exact fixed toolbar main document can issue these
+/// bounded manual-navigation intents. These URLs are canceled before networking.
+pub fn toolbar_command(raw: &str, source: &str, main: bool, gesture: bool, redirect: bool, method: &str) -> Option<ToolbarCommand> {
+    if source != toolbar_url() || !main || !gesture || redirect || method != "GET" || raw.len() > 32768 { return None; }
+    let url = Url::parse(raw).ok()?;
+    if url.scheme() != "https" || url.host_str() != Some("trilobite-chrome.invalid")
+        || url.port().is_some() || !url.username().is_empty() || url.password().is_some() || url.fragment().is_some() { return None; }
+    let pairs: Vec<_> = url.query_pairs().collect();
+    match (url.path(), pairs.as_slice()) {
+        ("/back", []) => Some(ToolbarCommand::Back),
+        ("/forward", []) => Some(ToolbarCommand::Forward),
+        ("/reload", []) => Some(ToolbarCommand::Reload),
+        ("/open", [(key, value)]) if key == "url" && value.len() <= 8192 => address_to_url(value).map(ToolbarCommand::Open),
+        _ => None,
+    }
+}
+
+/// Base64 is a safe JS string alphabet, including for hostile URL quotes/markup.
+/// Host updates only its own fixed toolbar, never the external renderer.
+pub fn toolbar_sync_script(address: &str, back: bool, forward: bool) -> String {
+    let encoded = STANDARD.encode(address.as_bytes());
+    format!("{{const e=document.getElementById('address');if(e&&document.activeElement!==e)e.value=new TextDecoder().decode(Uint8Array.from(atob('{encoded}'),c=>c.charCodeAt(0)));document.getElementById('back').disabled={};document.getElementById('forward').disabled={};}}", !back, !forward)
+}
 /// Normalize a user-typed address into a loadable URL for the C1 toolbar.
 /// This only rewrites the scheme; the top-level navigation gate still applies
 /// afterwards, so a blocked scheme cannot be smuggled through here.
@@ -64,7 +95,7 @@ pub fn navigation_allowed(raw: &str, fixture: &str, fixture_port: Option<u16>) -
         Some(Host::Domain(name)) => {
             !matches!(
                 name.trim_end_matches('.'),
-                "localhost" | "localhost.localdomain"
+                "localhost" | "localhost.localdomain" | "trilobite-chrome.invalid"
             ) && !name.trim_end_matches('.').ends_with(".localhost")
                 && !name.trim_end_matches('.').ends_with(".local")
         }
@@ -125,6 +156,50 @@ pub fn fixture_port(raw: Option<&str>) -> Result<Option<u16>, &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn toolbar_intents_require_fixed_main_document_and_gesture() {
+        let local = toolbar_url();
+        let raw = "https://trilobite-chrome.invalid/reload?";
+        assert_eq!(toolbar_command(raw, &local, true, true, false, "GET"), Some(ToolbarCommand::Reload));
+        for source in ["https://example.com/", &trusted_pane_url(), "data:text/html,fake"] {
+            assert!(toolbar_command(raw, source, true, true, false, "GET").is_none());
+        }
+        assert!(toolbar_command(raw, &local, false, true, false, "GET").is_none());
+        assert!(toolbar_command(raw, &local, true, false, false, "GET").is_none());
+        assert!(toolbar_command(raw, &local, true, true, true, "GET").is_none());
+        assert!(toolbar_command(raw, &local, true, true, false, "POST").is_none());
+    }
+
+    #[test]
+    fn toolbar_intents_have_exact_small_allowlist() {
+        let local = toolbar_url();
+        let command = |raw| toolbar_command(raw, &local, true, true, false, "GET");
+        assert_eq!(command("https://trilobite-chrome.invalid/back?"), Some(ToolbarCommand::Back));
+        assert_eq!(command("https://trilobite-chrome.invalid/forward"), Some(ToolbarCommand::Forward));
+        assert_eq!(command("https://trilobite-chrome.invalid/open?url=example.com"), Some(ToolbarCommand::Open("https://example.com".into())));
+        for raw in ["https://evil.invalid/back", "https://trilobite-chrome.invalid:9443/back", "http://trilobite-chrome.invalid/back", "https://trilobite-chrome.invalid/back?url=x", "https://trilobite-chrome.invalid/exec", "https://trilobite-chrome.invalid/back#x", "https://trilobite-chrome.invalid/open?url=x&url=y", "https://trilobite-chrome.invalid/open?unknown=x"] {
+            assert!(command(raw).is_none(), "{raw}");
+        }
+        // The reserved command origin is not a valid external-view destination.
+        assert!(!navigation_allowed("https://trilobite-chrome.invalid/back", "", None));
+        assert!(!popup_link_allowed("https://trilobite-chrome.invalid/back", true, true, None));
+    }
+
+    #[test]
+    fn toolbar_has_no_page_scripts_or_remote_assets_and_sync_escapes_urls() {
+        let html = include_str!("../assets/toolbar.html");
+        for forbidden in ["<script", "<iframe", "onclick=", "Zero-Leakage", "TLS 1.3"] { assert!(!html.contains(forbidden)); }
+        assert!(html.contains("script-src 'none'"));
+        assert!(html.contains("connect-src 'none'"));
+        assert!(html.contains(":hover:not(:disabled)"));
+        assert!(html.contains("border-radius:8px"));
+        let malicious = "https://example.com/';alert(1)//<script>中文";
+        let script = toolbar_sync_script(malicious, false, true);
+        assert!(!script.contains(malicious));
+        assert!(script.contains(&STANDARD.encode(malicious)));
+        assert!(script.contains("disabled=true"));
+        assert!(script.contains("disabled=false"));
+    }
     #[test]
     fn popup_links_require_external_view_and_user_gesture() {
         for url in ["https://news.baidu.com/", "http://example.com/"] {
