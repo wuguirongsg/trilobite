@@ -1575,7 +1575,7 @@
       "id": "feat-a2ui-verify",
       "priority": "P0",
       "description": "A2UI 生成界面收口验收：真实窗口多场景走查、设置开关生效、快照回放与重连一致",
-      "acceptance": "真实应用窗口完成一次「生成界面 → L1 交互 → L2 提交 → Agent 回应」完整闭环；重连、切换会话、重启 sidecar 后 surface 与主题按快照一致；总开关关闭后回到纯文本且无副作用；记录 Python/Rust/UI 回归与真实窗口证据，不以 mock 代替实机验收",
+      "acceptance": "真实应用窗口完成一次「生成界面 → L1 交互 → L2 提交 → Agent 回应」完整闭环；重连、切换会话、重启 sidecar 后 surface 与主题按快照一致；~~总开关关闭后回到纯文本且无副作用~~（2026-10-13 该开关已按用户要求移除，此条不再可验证，保留原文以存历史）；记录 Python/Rust/UI 回归与真实窗口证据，不以 mock 代替实机验收",
       "depends_on": ["feat-a2ui-contract", "feat-a2ui-renderer-core", "feat-a2ui-action-l2"],
       "passes": true
     },
