@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-13] [用户·DESIGN·Proposed 第2版] 评估「在项目内构建可即时运行的应用」追补：①用户点名参考 **DeepSeek Harness（DSH）** 的插件管理与热插拔机制——已核（二手资料）并逐条对照：清单驱动装配/自动对账/Fiber 生命周期/`ctx.effect` 逆序回收/权限三档（read-only·workspace-write·danger-full-access）+ 审批 seam fail-closed/客户端插件 rev 哈希热替换 → **机制可借鉴**；但 DSH 是单进程且**内核可被 patch 覆盖**，与 Trilobite 的监督边界冲突 → 采纳 host-plane/agent-plane 判据为「监督层不可插件化 / 应用层可热插拔」，**拒绝内核可插件化**。②用户确认**允许**应用申请展示与数据读写之外的能力（网络/shell/外部副作用）→ 从待决策转为设计输入：必须补「声明→授予（三档）→运行时走既有审批+账本→卸载逆序回收、凭据不经应用」四段，非开开关。③纠正上一版表述：Rust Host 缺口**不属于本地代际自进化范围**（不能热插拔自改），但在本项目源码里**作为正式功能开发是允许的**（需批准 + 走流程）；监督层本身仍不可替换。新增缺口项：卸载无残留的资源所有权模型。见 `docs/design/2026-10-13-app-runtime-capability-assessment.md` §5/§7/§8。
+
 - [2026-10-13] [用户·DESIGN·Proposed] 评估「在项目内构建可即时运行的应用」（独立窗口 + 前端界面 + 后端逻辑，例：人机对弈围棋、财务记账；用户提到类似 DeepSeek-Carnis 的插件形态）。结论：**A2UI 是对话内受控展示层协议，不是应用运行时**，缺的是应用实体/通用应用窗口/应用后端位置，不是再加组件；现有已具备多窗口、单根前端自定义协议托管、Vite 构建链、项目级 SQLite（含 user/agent 表级所有权），8 项判定中 5 项主要缺口落在 Rust Host（属不可自改的「官方基础版」层，需用户批准一次增量）。**不建议引入 PocketBase 作基座**（数据权威/授权链/本地服务暴露面重复），最多作按需下载的可选应用依赖。前端免重启可达成，后端落点决定是否重启 sidecar。仅评估：未改运行代码、未改 features/Sprint、未安装依赖、未实机验证。见 `docs/design/2026-10-13-app-runtime-capability-assessment.md`。
 
 - [2026-10-13] [用户·FIX·已实现 experimental] 反馈顶部原生按钮过大、无圆角/hover且还原不足，要求继续。改为固定本地HTML/CSS工具栏：28px目标/18pxSVG、圆角hover/pressed、紧凑品牌、圆角标签/地址框/打开按钮；仅四个受限手动导航form intent，无通用IPC/Agent桥。13测试通过，普通/最小窗口及本地HTTP导航、地址同步、前后退/刷新验证；公网本轮未收口，passes不变。见 `docs/testing/2026-10-13-browser-css-toolbar.md`。

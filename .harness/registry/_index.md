@@ -13,6 +13,8 @@
 
 ---
 
+[2026-10-13 16:10] DECISION（第2版，Proposed）应用平台评估追补：核并对照 DeepSeek Harness 插件机制（清单驱动装配/自动对账/Fiber 生命周期/effect 逆序回收/权限三档+审批 fail-closed/客户端 rev 热替换），结论＝机制可借鉴、**内核可插件化不可照搬**，采纳两平面判据为「监督层不可变 / 应用层可热插拔」；用户确认允许应用申请网络/shell/外部副作用 → 转为设计输入（声明·授予·运行时审批·撤销四段）；纠正上版"Agent 不得改 Host"的过头表述（应为：不在本地代际自进化范围，但可作正式功能开发）；新增缺口项"卸载无残留"。仅文档，未改运行代码/features/Sprint → ../../docs/design/2026-10-13-app-runtime-capability-assessment.md
+
 [2026-10-13 15:50] DECISION（Proposed，待用户选择路线）评估「在项目内构建可即时运行的应用」：A2UI 是对话内受控展示层协议而非应用运行时；现有已具备多窗口/单根前端协议托管/Vite 构建链/项目级 SQLite，缺应用实体、通用应用窗口与权限绑定、应用后端位置与应用↔Agent 通道，其中 5 项主要落在不可自改的 Rust Host。不建议引入 PocketBase 作基座；前端免重启可达成，后端落点决定是否重启 sidecar。仅评估，未改运行代码/features/Sprint → ../../docs/design/2026-10-13-app-runtime-capability-assessment.md
 
 [2026-10-13 15:15] FIX 左侧对话列表三个操作按钮修复：重命名改用应用内 TextInputDialog（原 window.prompt 在 Tauri WebView 返回 null，点击无反应）；归档后列表即时刷新（convStorage.applyConvMeta 改为不可变重建数组，避免 React 因引用未变跳过重渲染），且 HistoryPanel 复制入库；删除补 ConfirmDialog 二次确认。新增回归测试，tsc 与 385 项前端测试通过；不改 features/passes
