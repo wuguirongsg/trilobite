@@ -13,6 +13,8 @@
 
 ---
 
+[2026-10-13 15:15] FIX 左侧对话列表三个操作按钮修复：重命名改用应用内 TextInputDialog（原 window.prompt 在 Tauri WebView 返回 null，点击无反应）；归档后列表即时刷新（convStorage.applyConvMeta 改为不可变重建数组，避免 React 因引用未变跳过重渲染），且 HistoryPanel 复制入库；删除补 ConfirmDialog 二次确认。新增回归测试，tsc 与 385 项前端测试通过；不改 features/passes
+
 [2026-10-13 14:43] FIX 顶部精修改为固定本地HTML/CSS：28px导航/18px SVG、圆角hover/pressed和真实禁用态；仅四个受限手动form intent，无Agent/通用IPC。13测试、构建/打包、普通/最小窗口与本地HTTP导航/地址同步/前后退/刷新通过；补齐三视图退出协调，实机exit 0，passes不变 → ../../docs/testing/2026-10-13-browser-css-toolbar.md
 
 [2026-10-13 13:51] FIX 顶部标题/地址栏对齐 Stitch：56px 原生栏、紧凑导航、品牌/手动标识、白底地址框与绿色打开按钮，修正控件主题重置；10 测试与构建/打包及普通/最小布局、地址提交通过，无新 Agent 功能，passes 不变 → ../../docs/testing/2026-10-13-browser-manual-visual.md
