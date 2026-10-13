@@ -1,0 +1,576 @@
+<!DOCTYPE html>
+
+<html class="h-full" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Trilobite Agent Browser Sandbox</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;family=Space+Grotesk:wght@500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "on-surface": "#131b2e",
+            "on-tertiary": "#ffffff",
+            "surface-container-low": "#f2f3ff",
+            "on-surface-variant": "#3d4a42",
+            "tertiary-fixed-dim": "#ffb77d",
+            "on-secondary-container": "#00476e",
+            "inverse-on-surface": "#eef0ff",
+            "on-tertiary-container": "#fffbff",
+            "on-secondary-fixed-variant": "#004b73",
+            "surface-container-lowest": "#ffffff",
+            "primary-fixed": "#85f8c4",
+            "primary-fixed-dim": "#68dba9",
+            "on-tertiary-fixed": "#2f1500",
+            "on-primary-container": "#f5fff7",
+            "surface-dim": "#d2d9f4",
+            "tertiary-container": "#b15f00",
+            "background": "#faf8ff",
+            "primary": "#006948",
+            "secondary-container": "#5bb8fe",
+            "on-primary-fixed": "#002114",
+            "outline": "#6d7a72",
+            "surface-variant": "#dae2fd",
+            "on-background": "#131b2e",
+            "secondary": "#006398",
+            "outline-variant": "#bccac0",
+            "on-error-container": "#93000a",
+            "inverse-primary": "#68dba9",
+            "surface-container": "#eaedff",
+            "surface-tint": "#006c4a",
+            "on-error": "#ffffff",
+            "tertiary-fixed": "#ffdcc3",
+            "on-secondary-fixed": "#001d31",
+            "surface-bright": "#faf8ff",
+            "primary-container": "#00855d",
+            "surface-container-highest": "#dae2fd",
+            "inverse-surface": "#283044",
+            "surface-container-high": "#e2e7ff",
+            "secondary-fixed": "#cce5ff",
+            "on-primary": "#ffffff",
+            "surface": "#faf8ff",
+            "on-secondary": "#ffffff",
+            "secondary-fixed-dim": "#93ccff",
+            "error-container": "#ffdad6",
+            "error": "#ba1a1a",
+            "tertiary": "#8d4b00",
+            "on-tertiary-fixed-variant": "#6e3900",
+            "on-primary-fixed-variant": "#005137"
+          },
+          "fontFamily": {
+            "headline-xl": ["Space Grotesk"],
+            "headline-lg": ["Space Grotesk"],
+            "headline-md": ["Space Grotesk"],
+            "body-lg": ["Geist"],
+            "body-md": ["Geist"],
+            "body-sm": ["Geist"],
+            "label-code-md": ["JetBrains Mono"],
+            "label-code-sm": ["JetBrains Mono"],
+            "label-caps-telemetry": ["JetBrains Mono"]
+          }
+        }
+      }
+    };
+  </script>
+<style>
+    @layer base {
+      html, body { height: 100%; margin: 0; padding: 0; }
+      body { overscroll-behavior: none; }
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(109, 122, 114, 0.25); border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(109, 122, 114, 0.45); }
+  </style>
+</head>
+<body class="bg-slate-100 text-on-surface font-body-md flex items-center justify-center p-2 sm:p-4 min-h-screen">
+<!-- STANDALONE DESKTOP BROWSER WINDOW -->
+<div class="w-full max-w-[1720px] h-[96vh] max-h-[1050px] bg-surface-container-lowest rounded-2xl shadow-[0_20px_60px_-15px_rgba(19,27,46,0.18)] border border-slate-200/90 flex flex-col overflow-hidden ring-1 ring-black/5">
+<!-- 1. Native Desktop Chrome / Unified Window & Navigation Top Bar -->
+<header class="h-14 bg-surface-container-low/90 backdrop-blur-md border-b border-outline-variant/40 flex items-center justify-between px-4 gap-4 shrink-0 select-none">
+<!-- Window Controls & Branding / State -->
+<div class="flex items-center gap-3 shrink-0">
+<!-- macOS Window Traffic Lights -->
+<div class="flex items-center gap-1.5 mr-1">
+<span class="w-3 h-3 rounded-full bg-[#ff5f56] inline-block shadow-inner hover:opacity-80 cursor-pointer"></span>
+<span class="w-3 h-3 rounded-full bg-[#ffbd2e] inline-block shadow-inner hover:opacity-80 cursor-pointer"></span>
+<span class="w-3 h-3 rounded-full bg-[#27c93f] inline-block shadow-inner hover:opacity-80 cursor-pointer"></span>
+</div>
+<div class="h-4 w-px bg-outline-variant/60 mx-1"></div>
+<!-- History Navigation -->
+<div class="flex items-center gap-0.5 text-on-surface-variant">
+<button class="p-1 hover:bg-surface-container-high rounded text-on-surface-variant transition-colors" title="Back">
+<span class="material-symbols-outlined text-[18px]">arrow_back</span>
+</button>
+<button class="p-1 hover:bg-surface-container-high rounded text-on-surface-variant transition-colors" title="Forward">
+<span class="material-symbols-outlined text-[18px]">arrow_forward</span>
+</button>
+<button class="p-1 hover:bg-surface-container-high rounded text-on-surface-variant transition-colors" title="Refresh Sandbox">
+<span class="material-symbols-outlined text-[18px]">refresh</span>
+</button>
+</div>
+<!-- Title / Brand Status -->
+<div class="hidden lg:flex items-center gap-2 pl-1">
+<span class="font-headline-md text-[13px] font-bold tracking-tight text-on-surface flex items-center gap-1.5">
+<span class="w-2 h-2 rounded-full bg-primary animate-pulse"></span>
+            TRILOBITE
+          </span>
+<span class="font-label-caps-telemetry text-[10px] text-primary px-1.5 py-0.5 rounded bg-primary-fixed text-on-primary-fixed font-bold tracking-wider">SANDBOX C0</span>
+</div>
+</div>
+<!-- Center: Browser URL Address Bar (Omnibox) -->
+<div class="flex-1 max-w-2xl min-w-[280px] flex items-center justify-between px-3 py-1.5 rounded-lg bg-surface-container-lowest border border-outline-variant/60 shadow-[0_1px_2px_rgba(0,0,0,0.03)] focus-within:border-primary transition-all">
+<div class="flex items-center gap-2 min-w-0 flex-1">
+<span class="material-symbols-outlined text-[16px] text-primary shrink-0">lock</span>
+<span class="font-label-caps-telemetry text-[10px] px-1.5 py-0.5 rounded bg-primary-fixed text-on-primary-fixed uppercase tracking-wider font-semibold shrink-0">隔离容器</span>
+<span class="font-label-code-sm text-[12px] text-on-surface truncate">https://www.baidu.com/s?wd=RJ%E7%B1%B3%E7%89%B9&amp;rqlang=zh-CN</span>
+</div>
+<div class="flex items-center gap-2 shrink-0 text-on-surface-variant ml-2">
+<span class="font-label-caps-telemetry text-[9px] text-on-surface-variant bg-surface-container px-1 py-0.5 rounded font-mono">TLS 1.3</span>
+<button class="hover:text-on-surface transition-colors">
+<span class="material-symbols-outlined text-[16px]">bookmark_border</span>
+</button>
+<button class="hover:text-on-surface transition-colors">
+<span class="material-symbols-outlined text-[16px]">tune</span>
+</button>
+</div>
+</div>
+<!-- Right: Security Badges & Direct Sandbox Action Controls -->
+<div class="flex items-center gap-2 shrink-0">
+<!-- Telemetry Indicators -->
+<div class="hidden xl:flex items-center gap-2 px-2.5 py-1 rounded-md bg-surface-container font-label-code-sm text-[11px] text-on-surface-variant border border-outline-variant/30">
+<div class="flex items-center gap-1">
+<span class="material-symbols-outlined text-[14px] text-primary">security</span>
+<span class="text-primary font-semibold">Zero-Leakage</span>
+</div>
+<div class="h-3 w-px bg-outline-variant/50"></div>
+<div class="flex items-center gap-1">
+<span class="material-symbols-outlined text-[14px] text-secondary">wifi_tethering</span>
+<span>12ms</span>
+</div>
+</div>
+<!-- Quick Takeover Action -->
+<button class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary text-on-primary font-label-code-sm text-[12px] font-semibold hover:bg-primary-container transition-all shadow-[0_1px_4px_rgba(0,105,72,0.2)]" type="button">
+<span class="w-1.5 h-1.5 rounded-full bg-primary-fixed"></span>
+<span>Takeover 接管</span>
+</button>
+<button class="hidden sm:flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-surface-container text-on-surface-variant font-label-code-sm text-[12px] hover:bg-surface-container-high hover:text-on-surface transition-all" title="Record session">
+<span class="material-symbols-outlined text-[15px] text-error">fiber_manual_record</span>
+<span>录制</span>
+</button>
+<button class="p-1.5 rounded-lg bg-surface-container text-on-surface-variant hover:bg-surface-container-high transition-colors" title="Reload Sandbox Engine">
+<span class="material-symbols-outlined text-[18px]">cached</span>
+</button>
+</div>
+</header>
+<!-- 2. Main Window Split View (Left Browser + Right Co-Pilot Panel) -->
+<div class="flex-1 flex overflow-hidden">
+<!-- LEFT PANE: Web Content Area (Isolated Chromium Engine Simulation) -->
+<section class="flex-1 overflow-y-auto relative bg-surface-container-lowest flex flex-col border-r border-outline-variant/40">
+<!-- Browser Page Content Container -->
+<div class="p-6 md:p-8 min-h-full flex flex-col select-text pb-28">
+<!-- Search Header Simulation -->
+<div class="flex items-center gap-5 pb-5">
+<div class="flex items-baseline gap-1 shrink-0">
+<span class="font-headline-lg text-headline-lg font-bold text-error tracking-tight">Bai<span class="text-secondary">du</span></span>
+<span class="font-headline-md text-headline-md font-bold text-secondary tracking-tighter">百度</span>
+</div>
+<!-- Search Query Box -->
+<div class="flex-1 max-w-2xl flex items-center bg-surface-container-lowest rounded-full shadow-sm px-4 py-2 border-2 border-secondary/40">
+<input class="w-full bg-transparent font-body-md text-body-md text-on-surface focus:outline-none" readonly="" type="text" value="RJ·米特 去世 年仅34岁"/>
+<div class="flex items-center gap-2 text-on-surface-variant ml-2 shrink-0">
+<span class="material-symbols-outlined text-[20px] hover:text-on-surface cursor-pointer">cancel</span>
+<span class="material-symbols-outlined text-[20px] text-secondary cursor-pointer">mic</span>
+<span class="material-symbols-outlined text-[20px] text-secondary cursor-pointer">photo_camera</span>
+</div>
+<button class="ml-3 px-5 py-1.5 rounded-full bg-secondary text-on-secondary font-body-md text-body-md font-medium shadow-sm hover:opacity-95 transition-opacity shrink-0">百度一下</button>
+</div>
+</div>
+<!-- Filter Sub-nav Tabs -->
+<div class="flex items-center gap-6 pb-4 ml-0 sm:ml-24 font-body-sm text-body-sm text-on-surface-variant overflow-x-auto">
+<span class="text-on-surface font-semibold relative after:content-[''] after:absolute after:bottom-[-6px] after:left-0 after:right-0 after:h-0.5 after:bg-secondary">网页</span>
+<span class="hover:text-on-surface cursor-pointer">文心一言</span>
+<span class="hover:text-on-surface cursor-pointer">资讯</span>
+<span class="hover:text-on-surface cursor-pointer">视频</span>
+<span class="hover:text-on-surface cursor-pointer">图片</span>
+<span class="hover:text-on-surface cursor-pointer">百科</span>
+<span class="hover:text-on-surface cursor-pointer">贴吧</span>
+<span class="hover:text-on-surface cursor-pointer">更多工具</span>
+</div>
+<div class="h-px bg-surface-container-high w-full mb-6"></div>
+<!-- Baidu Organic Results & Target Inspection Node -->
+<div class="ml-0 sm:ml-24 max-w-2xl flex flex-col gap-8 relative">
+<!-- RESULT CARD 1: PRIMARY TARGET (Agent Active Element Box) -->
+<div class="relative group p-4 rounded-xl bg-surface-container-low transition-all">
+<!-- Agent Bounding Box Overlay Marker -->
+<div class="absolute inset-0 border-2 border-dashed border-primary rounded-xl pointer-events-none bg-primary/5 z-20"></div>
+<!-- Agent Focus Tooltip Badge -->
+<div class="absolute -top-3.5 left-4 z-30 flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-primary text-on-primary font-label-code-sm text-[11px] shadow-md animate-pulse">
+<span class="material-symbols-outlined text-[13px]">center_focus_strong</span>
+<span>Target Element #baike-entity-hub [94% Confidence]</span>
+</div>
+<!-- Agent Floating Mimic Cursor Indicator -->
+<div class="absolute top-14 right-10 z-30 pointer-events-none flex items-center gap-2">
+<div class="w-4 h-4 bg-primary text-on-primary rounded-full flex items-center justify-center shadow-lg">
+<span class="material-symbols-outlined text-[12px]">navigation</span>
+</div>
+<div class="px-2 py-0.5 bg-inverse-surface text-inverse-on-surface font-label-caps-telemetry text-[10px] rounded shadow-md whitespace-nowrap">
+                  Agent 正在拟态聚焦解析...
+                </div>
+</div>
+<div class="flex flex-col gap-2 relative z-10">
+<div class="flex items-baseline gap-2">
+<a class="font-headline-md text-headline-md font-semibold text-secondary hover:underline" href="#">RJ·米特 - 百度百科</a>
+<span class="font-body-sm text-body-sm text-on-surface-variant">美国男演员</span>
+<span class="font-label-caps-telemetry text-[10px] px-1.5 py-0.5 rounded bg-secondary-fixed text-on-secondary-fixed">权威百科认证</span>
+</div>
+<!-- Entity Synopsis Row -->
+<div class="flex gap-4 mt-1">
+<div class="w-32 h-44 rounded-lg overflow-hidden shrink-0 bg-surface-container-high shadow-inner relative group">
+<img class="w-full h-full object-cover" data-alt="Portrait photography of actor RJ Mitte with expressive focused gaze, studio rim lighting, cinematic cool slate undertones, sharp crisp details, award-winning cinematic headshot aesthetic." src="https://lh3.googleusercontent.com/aida-public/AB6AXuCa3oNh96dNMstP-qTXFaf4oI-Bi1OccRUTEIYzxCstA5rb9_Txh9Y-HeHTpDSxtvpMeTGs1JuE_tRpjFsHfGUyRRu5VMAsC67IqZlHOXv7MYSKklXySthQhkCwxRcUqfUrQ6Y1tbuvbZAhvztH7jaM2epxVOeLrWeRUk8nZdYM3_tXQVQaj8dJt5W8sFp_9JDPZAzaUFlMlI-8gk3R2WsFr5ZaH9fom_FtA686Tw5h0J9fIrdGspJa"/>
+<div class="absolute bottom-1 right-1 bg-inverse-surface/80 text-inverse-on-surface px-1 py-0.5 rounded font-label-code-sm text-[10px]">秒懂百科</div>
+</div>
+<div class="flex flex-col gap-2">
+<p class="font-body-md text-body-md text-on-surface leading-relaxed">
+<span class="font-semibold text-error">RJ·米特</span>（RJ Mitte，1992年8月21日—2026年10月），全名罗伊·弗兰克·米特三世（Roy Frank Mitte III），出生于美国路易斯安那州拉斐特，美国男演员、制片人。曾出演经典美剧《绝命毒师》中沃尔特·怀特之子（小沃尔特·怀特）。
+                    </p>
+<div class="flex items-center gap-4 font-body-sm text-body-sm text-on-surface-variant">
+<span>个人信息：181 cm、狮子座</span>
+<span>职业：演员 / 导演</span>
+</div>
+<!-- Quick Categories Chips -->
+<div class="flex flex-wrap gap-2 mt-1">
+<span class="px-2.5 py-1 rounded bg-surface-container-high font-body-sm text-body-sm text-on-surface hover:bg-surface-container cursor-pointer">早年经历</span>
+<span class="px-2.5 py-1 rounded bg-surface-container-high font-body-sm text-body-sm text-on-surface hover:bg-surface-container cursor-pointer">演艺生涯</span>
+<span class="px-2.5 py-1 rounded bg-surface-container-high font-body-sm text-body-sm text-on-surface hover:bg-surface-container cursor-pointer">个人生活</span>
+<span class="px-2.5 py-1 rounded bg-surface-container-high font-body-sm text-body-sm text-on-surface hover:bg-surface-container cursor-pointer">参演电影</span>
+</div>
+</div>
+</div>
+<!-- Relationship Graph Sub-section -->
+<div class="mt-4 pt-3 bg-surface-container-lowest/80 p-3 rounded-lg border border-outline-variant/30">
+<div class="flex items-center justify-between mb-3">
+<div class="flex items-center gap-1.5">
+<span class="font-headline-md text-headline-md font-semibold text-on-surface">人物关系</span>
+<span class="font-label-code-sm text-label-code-sm text-primary font-bold">(DOM Node #entity-graph: 8 nodes detected)</span>
+</div>
+<span class="font-label-code-sm text-label-code-sm text-on-surface-variant">百度百科图谱提供</span>
+</div>
+<!-- Co-star Cast Avatar Row -->
+<div class="grid grid-cols-3 sm:grid-cols-6 gap-2 text-center">
+<div class="flex flex-col items-center p-1.5 rounded bg-surface-container-low">
+<div class="w-12 h-12 rounded-full overflow-hidden mb-1 shadow-sm">
+<img class="w-full h-full object-cover" data-alt="Portrait photo of Bryan Cranston in character Walter White, clean studio portrait, cinematic dramatic lighting with subtle cyan teal reflections." src="https://lh3.googleusercontent.com/aida-public/AB6AXuA_QeREhxQoV09FNxQ04WHySG-Z4sQwtpfeQyW2p0wPKiVqwFq3H6V5QM1QrT_wUjL6PCRRfIOXKA-futMidScbKYI-bmixescQwoJPIfZLdSYc6aRwm2fgZd38GYSV6W__2GlfIvY4uFOI3igPZKVpBSXVRJYacm_k8579FkrJvsVWXbFUEvKoRQZ_xPlQc-9-OV8i2Vao9hVXuFeIEYmJm0Lz-3wqMPsKQDspqyzvdbj0R_dH1hr2"/>
+</div>
+<span class="font-body-sm text-body-sm font-semibold text-on-surface truncate w-full">布莱恩·科兰斯顿</span>
+<span class="font-label-caps-telemetry text-label-caps-telemetry text-on-surface-variant">搭档 / 饰 父亲</span>
+</div>
+<div class="flex flex-col items-center p-1.5 rounded bg-surface-container-low">
+<div class="w-12 h-12 rounded-full overflow-hidden mb-1 shadow-sm">
+<img class="w-full h-full object-cover" data-alt="Portrait photo of Aaron Paul, intense stare, cinematic headshot, natural daylight film grain, modern studio lighting." src="https://lh3.googleusercontent.com/aida-public/AB6AXuBQZ72jrr8UYtEUa21t6d5LkhAgsBPH84-qNvq0mGivQK3rKU99ni18VhhJW5wTzVr2TS50XwsSHKr6B7vPN98T09EybFOFxjVwVPQGxnkdZ4xmRDGxNtUQaselRJbWb541fq5QIgh-_cWBsX0frbFmdP-CFhPFNK5fezoMqUsMYhlGNEefVcvHnIhihXOUHHmGx7arjhnQXZ-PaYhyICTTtrWe5tS5tqoliOFOOwKUme3EVmS_3r5M"/>
+</div>
+<span class="font-body-sm text-body-sm font-semibold text-on-surface truncate w-full">亚伦·保尔</span>
+<span class="font-label-caps-telemetry text-label-caps-telemetry text-on-surface-variant">搭档 / 饰 杰西</span>
+</div>
+<div class="flex flex-col items-center p-1.5 rounded bg-surface-container-low">
+<div class="w-12 h-12 rounded-full overflow-hidden mb-1 shadow-sm">
+<img class="w-full h-full object-cover" data-alt="Portrait photo of Anna Gunn smiling warmly, cinematic Hollywood actress portrait, high resolution daylight portrait." src="https://lh3.googleusercontent.com/aida-public/AB6AXuAdj1RRRfaEFivAV_2esEy1QF5yqt-jDyc0OIVBYaim6_-9_lcVVy4Z7rm1uEyohtRCD6om7QNg7IYuSBy74Ueml4Ps7D8xh_C1Viy_20d-ztes6_rmjLAQeqn3hAMUbmKJfjqgVvnuKreZ2siD1WvWZEzJz6P5kmaHUaFptyA1VzRGzr9O7JSP84H44gXYw6A64GC2PAZ0Ufpb_yJErj2c1eIYpdtJyIiXL215Ccwrj9pkVWfYshzE"/>
+</div>
+<span class="font-body-sm text-body-sm font-semibold text-on-surface truncate w-full">安娜·冈</span>
+<span class="font-label-caps-telemetry text-label-caps-telemetry text-on-surface-variant">搭档 / 饰 母亲</span>
+</div>
+<div class="flex flex-col items-center p-1.5 rounded bg-surface-container-low">
+<div class="w-12 h-12 rounded-full overflow-hidden mb-1 shadow-sm">
+<img class="w-full h-full object-cover" data-alt="Portrait of actor Dean Norris, candid studio portrait, confident smile, realistic clean cinematic tones." src="https://lh3.googleusercontent.com/aida-public/AB6AXuDnz-xGsBKhQCelSW4RSkaxkIulX-ODcj9M9nwnMUU33SODFD34tr18JztwTCgzyta4-sulNjkn4fV6KpplJBajfyFovy2eg8vKW7XVqQeOuZ0VSxMXcfm4mxMxHY2JFbzxF40Tsp-SJrQ4F9DrfxNu54RpRt5b_9x8rC4LP6zoLWmqmZgLfpTZsPNH3KjXKmjx_GDhMjj3ZTW54jJHk7Q9b4eSioLCq0CrvQQABftTgWPZSyCyoWco"/>
+</div>
+<span class="font-body-sm text-body-sm font-semibold text-on-surface truncate w-full">迪恩·诺里斯</span>
+<span class="font-label-caps-telemetry text-label-caps-telemetry text-on-surface-variant">搭档 / 饰 汉克</span>
+</div>
+<div class="flex flex-col items-center p-1.5 rounded bg-surface-container-low">
+<div class="w-12 h-12 rounded-full overflow-hidden mb-1 shadow-sm">
+<img class="w-full h-full object-cover" data-alt="Portrait of Bob Odenkirk in professional suit, clear cinematic lighting, sharp expressive expression." src="https://lh3.googleusercontent.com/aida-public/AB6AXuBaKeoNiu_E1QYRFucfk0tYjckLCtQ9mQVQymXtl2JN8QKGRfzKFRUY0OrBuwTURX2vuQn5AZFIoEtwvpn0WEhduwHRO4SV1-nQ-InHtf0T3ACX-Y8o7gpN46F9LiyTlc9wZw2VG34zeWWmKfwnaHf61x81r0Xib7ZFkiA7Kd0KlR1bfp6T3LD9UQhVJSJid_8Surt85etmdWTvuCtSMe3yESdt4cUVOIj5qkPTOEFSaBsX3t6FQMW4"/>
+</div>
+<span class="font-body-sm text-body-sm font-semibold text-on-surface truncate w-full">鲍勃·奥登科克</span>
+<span class="font-label-caps-telemetry text-label-caps-telemetry text-on-surface-variant">搭档 / 饰 索尔</span>
+</div>
+<div class="flex flex-col items-center p-1.5 rounded bg-surface-container-low">
+<div class="w-12 h-12 rounded-full overflow-hidden mb-1 shadow-sm">
+<img class="w-full h-full object-cover" data-alt="Portrait photo of Giancarlo Esposito looking composed, dignified portrait in cinematic dramatic spotlight." src="https://lh3.googleusercontent.com/aida-public/AB6AXuBo6ph7lVQuff-BYu-cfiz0YZikM1COGbWf3V_sFUwwtTa5EjB_CYJuSG4HjaeBWQMBMLPtjqpiYpKFEPvW4f1JheNRxv8H55rlEzUEcip7JpgKC8tERYlDlEiTnEGXmXVKNxiATsTaEIPRvNlVNkWqD7aN1hCNd_EnxACGO4XWltg9cKShukaMx8EqtgxYzyLwgEtNnAm3b_TVn8VTA2NbRhbt4TCy0ToF27Dd4MRJXzUnwpipskTA"/>
+</div>
+<span class="font-body-sm text-body-sm font-semibold text-on-surface truncate w-full">吉安卡罗·埃斯波西托</span>
+<span class="font-label-caps-telemetry text-label-caps-telemetry text-on-surface-variant">搭档 / 饰 古斯</span>
+</div>
+</div>
+</div>
+</div>
+</div>
+<!-- RESULT CARD 2: News Item -->
+<div class="flex flex-col gap-2">
+<a class="font-headline-md text-headline-md font-medium text-secondary hover:underline" href="#">
+                《绝命毒师》“老白”儿子饰演者<span class="text-error font-bold">去世,年仅34岁</span>；3岁确诊脑瘫,14岁闯荡好莱坞...
+              </a>
+<div class="flex gap-4">
+<div class="w-28 h-20 rounded overflow-hidden shrink-0 bg-surface-container-high">
+<img class="w-full h-full object-cover" data-alt="Documentary clip still of young actor smiling at film festival press conference, red carpet photoflash lights, crisp clear quality." src="https://lh3.googleusercontent.com/aida-public/AB6AXuCuG4wsw1LSNIZ0Js144-bgAJX9tLHWLFctSyq2Btzpv05K5j6cuikAzYaB1mZI6FEu7OHURi8WIrAnwaK0hAG27_FtUSuQhmT3Qj3x-IWhvrr8Ec1SHrClVurLmEB-xiLYJNw_W6dALPRYPRFbHuI9j8691q0zvYjPo7mHJm0UylLoPGxp7IdeBygKFctLsgk0L8f19yZeCdzN-AAGYLvPBVRRj6CA098nsoubfZP1tiIdz6IRHYUP"/>
+</div>
+<div class="flex flex-col justify-between">
+<p class="font-body-md text-body-md text-on-surface-variant line-clamp-2">
+                    3小时前 据都市快报，知名美剧《绝命毒师》中“老白”儿子的演员<span class="text-error font-medium">RJ·米特去世，终年34岁</span>。死因尚未正式确认，据发言人澄清，米特生前一直投身于残障群体公益发声事业...
+                  </p>
+<div class="flex items-center gap-3 font-body-sm text-body-sm text-on-surface-variant">
+<span class="flex items-center gap-1 font-semibold text-on-surface">
+<span class="w-2 h-2 rounded-full bg-error"></span>鲁中晨报
+                    </span>
+<span>1.2万次阅读</span>
+<span>来自媒体发布平台</span>
+</div>
+</div>
+</div>
+</div>
+<!-- RESULT CARD 3: Follow-up -->
+<div class="flex flex-col gap-2">
+<a class="font-headline-md text-headline-md font-medium text-secondary hover:underline" href="#">
+                年仅34岁！《绝命毒师》“老白儿子” <span class="text-error font-bold">RJ·米特离世</span>，曾用一生为残障群体发声
+              </a>
+<p class="font-body-md text-body-md text-on-surface-variant line-clamp-2">
+                4小时前 美剧《绝命毒师》中饰演老白儿子 Walter White Jr. 的演员 RJ·米特辞世。他在三岁时被诊断出脑瘫，并在好莱坞突破偏见塑造经典银幕形象...
+              </p>
+</div>
+</div>
+</div>
+<!-- Sticky Floating Human Takeover Bottom Dock inside Viewport -->
+<div class="absolute bottom-4 left-6 right-6 z-40 bg-inverse-surface/95 text-inverse-on-surface backdrop-blur-md px-4 py-3 rounded-xl shadow-xl flex items-center justify-between border border-white/10">
+<div class="flex items-center gap-3">
+<div class="w-2.5 h-2.5 rounded-full bg-primary-fixed animate-ping shrink-0"></div>
+<div class="flex flex-col">
+<div class="flex items-center gap-2">
+<span class="font-body-sm text-body-sm font-semibold">人机协同态 (Human-in-the-Loop Mode)</span>
+<span class="font-label-caps-telemetry text-[10px] px-1.5 py-0.5 rounded bg-primary text-on-primary">ACTIVE SUPERVISOR</span>
+</div>
+<span class="font-label-code-sm text-[11px] text-outline-variant">长按 [Space 空格键] 临时接管光标鼠标，释放恢复 Agent 自动流</span>
+</div>
+</div>
+<div class="flex items-center gap-2">
+<button class="px-3 py-1.5 rounded-lg bg-surface-container-highest/20 hover:bg-surface-container-highest/30 text-inverse-on-surface font-label-code-sm text-label-code-sm flex items-center gap-1 transition-colors" type="button">
+<span class="material-symbols-outlined text-[15px]">pause</span>
+<span>暂停推演</span>
+</button>
+<button class="px-3.5 py-1.5 rounded-lg bg-error text-on-error font-label-code-sm text-label-code-sm font-semibold flex items-center gap-1 shadow-sm hover:opacity-90 transition-opacity" type="button">
+<span class="material-symbols-outlined text-[15px]">cancel</span>
+<span>立即终止并退出沙盒</span>
+</button>
+</div>
+</div>
+</section>
+<!-- RIGHT PANE: HITL Agent Co-Pilot Panel (人机协同控制面板) -->
+<aside class="w-[380px] lg:w-[420px] bg-surface-container-lowest overflow-y-auto flex flex-col p-4 gap-4 border-l border-outline-variant/30 shrink-0">
+<!-- Panel 1: Safe Isolation Status & Mode Control -->
+<div class="p-4 rounded-xl bg-surface-container-low/60 border border-outline-variant/30 flex flex-col gap-3">
+<div class="flex items-start justify-between">
+<div>
+<div class="flex items-center gap-2">
+<span class="font-headline-md text-[15px] font-bold text-on-surface tracking-tight">可信本地隔离沙盒</span>
+<span class="font-label-caps-telemetry text-[10px] px-1.5 py-0.5 rounded bg-primary-fixed text-on-primary-fixed font-bold">C0 GRADE</span>
+</div>
+<p class="font-body-sm text-[12px] text-on-surface-variant mt-0.5">安全级受限容器 · 阻止脚本交叉注入</p>
+</div>
+<span class="material-symbols-outlined text-[20px] text-primary">verified_user</span>
+</div>
+<!-- Security Guarantee Badges -->
+<div class="grid grid-cols-3 gap-1.5">
+<div class="flex flex-col items-center p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/20 text-center">
+<span class="material-symbols-outlined text-[15px] text-primary mb-0.5">domain_disabled</span>
+<span class="font-label-code-sm text-[11px] font-semibold text-on-surface">无 DOM 穿透</span>
+<span class="font-label-caps-telemetry text-[9px] text-on-surface-variant">0-Leakage</span>
+</div>
+<div class="flex flex-col items-center p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/20 text-center">
+<span class="material-symbols-outlined text-[15px] text-secondary mb-0.5">cookie_off</span>
+<span class="font-label-code-sm text-[11px] font-semibold text-on-surface">Cookie 隔离</span>
+<span class="font-label-caps-telemetry text-[9px] text-on-surface-variant">Mem-Only</span>
+</div>
+<div class="flex flex-col items-center p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/20 text-center">
+<span class="material-symbols-outlined text-[15px] text-tertiary mb-0.5">hub</span>
+<span class="font-label-code-sm text-[11px] font-semibold text-on-surface">IPC 管道通信</span>
+<span class="font-label-caps-telemetry text-[9px] text-on-surface-variant">Protobuf v3</span>
+</div>
+</div>
+<!-- Permission Mode Toggle -->
+<div class="flex flex-col gap-1.5 pt-1">
+<span class="font-label-caps-telemetry text-[10px] uppercase text-on-surface-variant font-semibold">协同权限模式 (Permission Mode)</span>
+<div class="grid grid-cols-3 p-1 rounded-lg bg-surface-container text-center font-label-code-sm text-[11px]">
+<button class="py-1 rounded text-on-surface-variant hover:text-on-surface transition-all">全自动 (Auto)</button>
+<button class="py-1 rounded bg-surface-container-lowest text-primary font-bold shadow-sm flex items-center justify-center gap-1">
+<span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+<span>协同监督</span>
+</button>
+<button class="py-1 rounded text-on-surface-variant hover:text-on-surface transition-all">纯手动</button>
+</div>
+</div>
+</div>
+<!-- Panel 2: Live Action Flow & Decision Progress -->
+<div class="p-4 rounded-xl bg-surface-container-low/60 border border-outline-variant/30 flex flex-col gap-3">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-1.5">
+<span class="material-symbols-outlined text-[17px] text-secondary">alt_route</span>
+<span class="font-headline-md text-[14px] font-semibold text-on-surface">实时动作流与决策</span>
+</div>
+<span class="font-label-code-sm text-[11px] text-primary font-bold bg-primary-fixed/60 px-2 py-0.5 rounded">STEP 3 / 6</span>
+</div>
+<!-- Current Intent -->
+<div class="p-2.5 rounded-lg bg-surface-container-lowest border border-outline-variant/20 flex items-start gap-2.5">
+<span class="material-symbols-outlined text-[18px] text-primary shrink-0 mt-0.5">neurology</span>
+<div class="flex flex-col">
+<span class="font-body-sm text-[12px] font-semibold text-on-surface">当前意图: 正在解析百科人物关系图谱</span>
+<span class="font-label-code-sm text-[10px] text-on-surface-variant">目标选择器: .lemmaWgt-relationship // DOM Tree</span>
+</div>
+</div>
+<!-- Step Checklist -->
+<div class="flex flex-col gap-2.5 font-label-code-sm text-[11px] mt-1">
+<div class="flex items-start gap-2 text-on-surface">
+<span class="w-4 h-4 rounded-full bg-primary-fixed flex items-center justify-center text-on-primary-fixed shrink-0 text-[10px] font-bold">✓</span>
+<div class="flex flex-col">
+<div class="flex items-center gap-2">
+<span class="font-medium text-on-surface">导航至百度检索关键词并解析首屏</span>
+<span class="text-outline text-[10px]">120ms</span>
+</div>
+<span class="text-on-surface-variant text-[11px]">HTTP 200 OK · 命中 3 条权威快照</span>
+</div>
+</div>
+<div class="flex items-start gap-2 text-on-surface">
+<span class="w-4 h-4 rounded-full bg-primary-fixed flex items-center justify-center text-on-primary-fixed shrink-0 text-[10px] font-bold">✓</span>
+<div class="flex flex-col">
+<div class="flex items-center gap-2">
+<span class="font-medium text-on-surface">注入隔离上下文防探测探针</span>
+<span class="text-outline text-[10px]">45ms</span>
+</div>
+<span class="text-on-surface-variant text-[11px]">反爬检测绕过: Pass (Spoofed)</span>
+</div>
+</div>
+<!-- Active Step -->
+<div class="flex items-start gap-2 text-primary bg-primary-fixed/20 p-2 rounded-lg border border-primary/20">
+<span class="w-4 h-4 rounded-full bg-primary flex items-center justify-center text-on-primary shrink-0 text-[10px] animate-pulse">●</span>
+<div class="flex flex-col">
+<div class="flex items-center gap-2">
+<span class="font-bold text-on-surface">提取关键人物节点与共演影视</span>
+<span class="px-1 py-0.2 rounded bg-primary text-on-primary text-[9px] font-bold">执行中</span>
+</div>
+<span class="text-on-surface-variant text-[11px]">已捕获: 布莱恩·科兰斯顿等 6 个节点</span>
+</div>
+</div>
+<div class="flex items-start gap-2 text-on-surface-variant opacity-75">
+<span class="w-4 h-4 rounded-full bg-surface-container-high flex items-center justify-center text-on-surface-variant shrink-0 text-[10px]">⏱</span>
+<div class="flex flex-col">
+<span class="font-medium text-on-surface">等待人类确认是否下载全量实体关系图</span>
+<span class="text-[10px] text-on-surface-variant">前置策略设定需 HITL 签名授权</span>
+</div>
+</div>
+</div>
+</div>
+<!-- Panel 3: Real-Time Structured JSON Data Live Feed -->
+<div class="p-4 rounded-xl bg-surface-container-low/60 border border-outline-variant/30 flex flex-col gap-2.5">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-1.5">
+<span class="material-symbols-outlined text-[17px] text-primary">data_object</span>
+<span class="font-headline-md text-[14px] font-semibold text-on-surface">结构化数据抓取流</span>
+</div>
+<span class="font-label-code-sm text-[10px] text-outline">JSON Live Feed</span>
+</div>
+<div class="p-3 bg-surface-container-lowest rounded-lg border border-outline-variant/20 font-label-code-sm text-[11px] flex flex-col gap-1.5">
+<div class="flex items-center justify-between">
+<span class="text-on-surface-variant">entity_primary:</span>
+<span class="font-bold text-on-surface">RJ Mitte (罗伊·弗兰克·米特三世)</span>
+</div>
+<div class="flex items-center justify-between">
+<span class="text-on-surface-variant">lifespan_bracket:</span>
+<span class="font-semibold text-error">1992-08-21 ~ 2026-10 (34岁)</span>
+</div>
+<div class="flex items-center justify-between">
+<span class="text-on-surface-variant">notable_work:</span>
+<span class="font-semibold text-secondary">Breaking Bad (小沃尔特·怀特)</span>
+</div>
+<div class="flex flex-col gap-1 pt-0.5">
+<span class="text-on-surface-variant">verified_co_stars:</span>
+<div class="flex flex-wrap gap-1">
+<span class="px-1.5 py-0.5 rounded bg-surface-container text-on-surface text-[10px]">布莱恩·科兰斯顿</span>
+<span class="px-1.5 py-0.5 rounded bg-surface-container text-on-surface text-[10px]">亚伦·保尔</span>
+<span class="px-1.5 py-0.5 rounded bg-surface-container text-on-surface text-[10px]">安娜·冈</span>
+<span class="px-1.5 py-0.5 rounded bg-surface-container text-on-surface text-[10px]">+3 others</span>
+</div>
+</div>
+</div>
+<div class="flex items-center justify-between text-[11px] text-on-surface-variant px-0.5">
+<span>校验哈希: <code class="font-mono text-on-surface font-semibold">SHA256:7f8a...</code></span>
+<button class="text-secondary hover:underline font-medium">导出 CSV / JSON</button>
+</div>
+</div>
+<!-- Panel 4: Human Intervention & Instruction Bar -->
+<div class="p-4 rounded-xl bg-surface-container-low/60 border border-outline-variant/30 flex flex-col gap-2.5">
+<div class="flex items-center justify-between">
+<span class="font-label-caps-telemetry text-[10px] uppercase text-on-surface-variant font-semibold tracking-wider">人机协同干预指令</span>
+<span class="w-2 h-2 rounded-full bg-primary"></span>
+</div>
+<!-- Quick Action Buttons -->
+<div class="grid grid-cols-2 gap-1.5">
+<button class="flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-surface-container-lowest hover:bg-surface-container text-on-surface font-label-code-sm text-[11px] border border-outline-variant/20 transition-colors" type="button">
+<span class="material-symbols-outlined text-[14px] text-tertiary">skip_next</span>
+<span>跳过当前节点</span>
+</button>
+<button class="flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-surface-container-lowest hover:bg-surface-container text-on-surface font-label-code-sm text-[11px] border border-outline-variant/20 transition-colors" type="button">
+<span class="material-symbols-outlined text-[14px] text-secondary">crop_free</span>
+<span>重新框选元素</span>
+</button>
+<button class="flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-surface-container-lowest hover:bg-surface-container text-on-surface font-label-code-sm text-[11px] border border-outline-variant/20 transition-colors" type="button">
+<span class="material-symbols-outlined text-[14px] text-primary">replay</span>
+<span>强制刷新页面</span>
+</button>
+<button class="flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-surface-container-lowest hover:bg-surface-container text-on-surface font-label-code-sm text-[11px] border border-outline-variant/20 transition-colors" type="button">
+<span class="material-symbols-outlined text-[14px] text-on-surface-variant">keyboard</span>
+<span>模拟键盘输入</span>
+</button>
+</div>
+<!-- Prompt Box -->
+<div class="flex flex-col gap-1.5 mt-1">
+<div class="relative">
+<textarea class="w-full bg-surface-container-lowest text-on-surface placeholder:text-outline p-2.5 rounded-lg font-body-sm text-[12px] border border-outline-variant/30 focus:border-primary focus:outline-none transition-all resize-none" placeholder="给正在执行的 Agent 插入纠偏提示 (例如: 仅提取人物生卒年与搭档)..." rows="2"></textarea>
+<div class="absolute bottom-2 right-2 flex items-center gap-1">
+<button class="p-1 rounded text-on-surface-variant hover:text-on-surface transition-colors" title="Voice Input" type="button">
+<span class="material-symbols-outlined text-[16px]">mic</span>
+</button>
+<button class="flex items-center gap-1 px-2.5 py-1 rounded bg-primary text-on-primary font-label-code-sm text-[11px] font-semibold hover:bg-primary-container transition-colors shadow-sm" type="button">
+<span>下发指引</span>
+<span class="material-symbols-outlined text-[12px]">send</span>
+</button>
+</div>
+</div>
+<span class="font-label-caps-telemetry text-[9px] text-on-surface-variant text-right">HOTKEY: ENTER TO TRANSMIT</span>
+</div>
+</div>
+</aside>
+</div>
+</div>
+<script>
+    // Micro-interaction for Spacebar takeover shortcut demo
+    document.addEventListener('keydown', function(e) {
+      if (e.code === 'Space' && e.target.tagName !== 'INPUT' && e.target.tagName !== 'TEXTAREA') {
+        const takeoverDock = document.querySelector('.absolute.bottom-4.left-6');
+        if (takeoverDock) {
+          takeoverDock.classList.add('ring-2', 'ring-primary-fixed');
+        }
+      }
+    });
+    document.addEventListener('keyup', function(e) {
+      if (e.code === 'Space') {
+        const takeoverDock = document.querySelector('.absolute.bottom-4.left-6');
+        if (takeoverDock) {
+          takeoverDock.classList.remove('ring-2', 'ring-primary-fixed');
+        }
+      }
+    });
+  </script>
+</body></html>
