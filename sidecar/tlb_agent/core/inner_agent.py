@@ -42,7 +42,7 @@ from tlb_agent.core.observability import correlation
 
 logger = logging.getLogger("tlb_agent.inner_agent")
 
-# ── B 的只读工具集（方案 Y：只读 + python_repl 沙箱计算） ──────────────────────
+# ── B 的只读工具集（方案 Y：只读 + python_repl 计算） ──────────────────────
 # 显式列举，避免新增写工具时被误放行；B 在物理上拿不到 write/edit。
 # ``shell_exec`` 在 A 侧本身就是免授权的只读通道（只读命令策略），B 复用同一
 # runner 时该通道同样可用，因此纳入白名单；真正的写通道 ``shell_exec_global``

@@ -79,6 +79,10 @@
 
 <!-- 新条目追加到这里（上方） -->
 
+[2026-10-12 22:05] FIX 修复三处相互独立的问题并给出验证证据：①未绑定对话不再摘掉 `shell_exec`/`shell_exec_global`（原先把执行挤到不受可信根约束的 `python_repl`，并让模型误以为"工具不存在"）②补齐 Host `/workspace/write-scoped` 路由（此前 sidecar 调用必然 404，可信根写入完全不可用）③定位并规避宿主可继承 Low 完整性标签（Tauri `readonly database` + sidecar 连不上的真因）。证据：`cargo check` exit 0、capability 新增 3 条契约测试通过、sidecar pytest 1147 passed、应用启动且 `sidecar ready on port 3998`、数据根可写。既有失败与后续项见 backlog 待评估区 → .harness/state/constraints.md
+
+[2026-10-12 16:40] VERIFY 排查 Tauri 启动只读数据库错误：实际目标为开发根 trilobite.db；文件无只读属性、ACL 允许用户写入，但 Codex 沙箱内零行 UPDATE 复现 SQLITE_READONLY，沙箱外成功且回滚；原启动环境待确认。记录沙箱启动约束，未改运行代码或 features 状态。
+
 [2026-10-10 22:38] DECISION 用户澄清不是无头：改为真实可见的人机协作浏览器，撤回画面流默认路线；建议先验证 Tauri 原生 WebView，同页会话/原生输入接管/私密登录，不达标再评估 CEF；最终引擎未定，未实现、未验证 1688、未切 Sprint/features → decisions/2026-10-10-visible-shared-browser.md
 
 [2026-10-10 22:26] DECISION 协作浏览器详细方案（Proposed / planned）：macOS 优先、Windows 随后；持久 Chromium + Host 仲裁/私密接管 + runs.db 人工任务与 checkpoint，登录 popup/安全恢复前移首版，先做原生 P0；未实现、未验证 1688、未切 Sprint/features → decisions/2026-10-10-shared-browser-implementation.md

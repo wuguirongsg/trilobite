@@ -562,6 +562,14 @@ select.border:focus {
 :root {
   font-family: 'Space Grotesk', 'Inter', 'Noto Sans SC', 'PingFang SC', 'Hiragino Sans', system-ui, sans-serif;
   font-size: 14px;
+
+  /* 外壳字体族的单一来源：Tailwind 的 font-sans / font-display / font-mono / font-serif 都读这四个变量。
+     默认值 = 改动前的原值，非 Windows 平台解析结果不变；Windows 覆盖见下方
+     `:root[data-platform="windows"]`。 */
+  --tlb-font-sans: 'Inter', 'Space Grotesk', 'Noto Sans SC', system-ui, sans-serif;
+  --tlb-font-display: 'Space Grotesk', sans-serif;
+  --tlb-font-mono: 'Fira Code', 'JetBrains Mono', 'Space Grotesk', Menlo, monospace;
+  --tlb-font-serif: Newsreader, Georgia, serif;
   --ink-primary: #059669;
   --ink-on-primary: #ffffff;
   --ink-primary-container: #ecfdf5;
@@ -602,6 +610,113 @@ select.border:focus {
   /* 笔记列表语义色 */
   --inknode-note-meta: #64748b;   /* 时间/摘要浅灰 */
   --inknode-note-tag:  #059669;   /* 标签浅绿，与设计 Primary 对齐 */
+}
+
+/* ── Windows 外壳字体覆盖（仅 Windows；macOS / Linux 解析结果与改动前一致）──────
+ * 背景：实机没装 Space Grotesk / Inter，外壳原来靠 fonts.googleapis.com 在运行期拉字体，
+ * 中文落到 Noto Sans SC 的 300/400 细字重。同一串中文实测（PIL/FreeType 灰度渲染）：
+ * 12px 实心笔画 微软雅黑 44.0 px/字 vs Noto Sans SC 31.1（−29%），13px 52.1 vs 34.1（−35%），
+ * 落在 11–13px 的侧栏 / 菜单 / 状态栏上就是「细、糊」。
+ * 所以 Windows 外壳改为：中文交给系统原生「微软雅黑 UI」，拉丁用已在包里的 Inter 子集
+ * （SIL OFL，许可见 ui/src/assets/fonts/*-LICENSE.txt），同时去掉对外网的字体依赖。
+ * 下面三个 @font-face 用 `Trilobite *` 私有族名，只被这条 Windows 规则引用——
+ * 其它平台根本不会用到它们。display / mono 也必须一起覆盖：去掉 CDN 后它们会落到
+ * 通用 sans-serif / monospace，在 Windows 上就是 Arial 与 Courier New。
+ */
+@font-face {
+  font-family: 'Trilobite Shell Latin';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('./assets/fonts/inter-latin.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Trilobite Display Latin';
+  font-style: normal;
+  font-weight: 300 700;
+  font-display: swap;
+  src: url('./assets/fonts/space-grotesk-latin.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Trilobite Mono Latin';
+  font-style: normal;
+  font-weight: 100 800;
+  font-display: swap;
+  src: url('./assets/fonts/jetbrains-mono-latin.woff2') format('woff2');
+}
+
+:root[data-platform="windows"] {
+  --tlb-font-sans: 'Trilobite Shell Latin', 'Microsoft YaHei UI', 'Microsoft YaHei', '微软雅黑', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  --tlb-font-display: 'Trilobite Display Latin', 'Microsoft YaHei UI', 'Microsoft YaHei', '微软雅黑', 'Segoe UI Variable Display', 'Segoe UI', sans-serif;
+  --tlb-font-mono: 'Trilobite Mono Latin', 'Cascadia Mono', Consolas, 'Courier New', monospace;
+  font-family: var(--tlb-font-sans);
+}
+
+/* ── Windows：AGENT 对话界面字号整体 +1 档（仅 Windows；其它平台不受影响）──────
+ * 作用域锚点 `.agent-conversation` 加在 AgentPanel 两条渲染分支的根节点上
+ * （fullPage 导航页 + 侧栏面板），因此只影响对话区，不波及侧栏会话列表 / 设置 / 工作区。
+ * 覆盖之所以生效不需要 `!important`：选择器带 `:root[data-platform]` + `.agent-conversation`，
+ * 权重远高于 Tailwind 工具类，且 App.css 整体排在 `@tailwind utilities` 之后。
+ *
+ * 只改 font-size（外加必要的 line-height 兜底），不动 padding / gap / 图标尺寸，
+ * 避免把「放大字体」做成「整体缩放」。
+ *
+ * 档位映射（改前 → 改后）：
+ *   9 → 10 ｜ 10（text-2xs、text-[10px]）→ 11 ｜ 10.5（text-xs）→ 12
+ *   11（text-[11px]）→ 12 ｜ 12（text-[12px]）→ 13 ｜ 12.25（text-sm）→ 13
+ *   13（.agent-md 正文、text-[13px]、sm:text-[13px]）→ 14
+ *   .agent-md 标题 16/14/13 → 17/15/14
+ * 不覆盖：空状态 text-[26px] 主标题（不属于「偏小」项，放大反而挤压空状态布局）。
+ */
+:root[data-platform="windows"] .agent-conversation .text-\[9px\] {
+  font-size: 10px;
+}
+:root[data-platform="windows"] .agent-conversation .text-2xs,
+:root[data-platform="windows"] .agent-conversation .text-\[10px\] {
+  font-size: 11px;
+}
+:root[data-platform="windows"] .agent-conversation .text-xs,
+:root[data-platform="windows"] .agent-conversation .text-\[11px\] {
+  font-size: 12px;
+}
+:root[data-platform="windows"] .agent-conversation .text-\[12px\] {
+  font-size: 13px;
+}
+:root[data-platform="windows"] .agent-conversation .text-sm {
+  font-size: 13px;
+}
+:root[data-platform="windows"] .agent-conversation .text-\[13px\],
+:root[data-platform="windows"] .agent-conversation .sm\:text-\[13px\] {
+  font-size: 14px;
+}
+:root[data-platform="windows"] .agent-conversation .agent-md {
+  font-size: 14px;
+}
+:root[data-platform="windows"] .agent-conversation .agent-md h1 {
+  font-size: 17px;
+}
+:root[data-platform="windows"] .agent-conversation .agent-md h2 {
+  font-size: 15px;
+}
+:root[data-platform="windows"] .agent-conversation .agent-md h3 {
+  font-size: 14px;
+}
+
+/* 行高兜底：
+   · 具名 token（text-2xs / text-xs / text-sm）自带 rem 行高，字号变大后比例会塌，需按原比例同步放大；
+   · 已显式写 `leading-*` 的元素**不碰**——那些是无单位数，会随字号自然放大，强行覆盖反而会改掉
+     作者意图（对话区里绝大多数是 leading-relaxed = 1.625）；
+   · 任意值字号类（text-[Npx]）本身不设行高、沿用继承，无需干预。 */
+:root[data-platform="windows"] .agent-conversation .text-2xs:not([class*="leading-"]) {
+  line-height: 15px;
+}
+:root[data-platform="windows"] .agent-conversation .text-xs:not([class*="leading-"]) {
+  line-height: 16px;
+}
+:root[data-platform="windows"] .agent-conversation .text-sm:not([class*="leading-"]) {
+  line-height: 19px;
 }
 
 .dark {

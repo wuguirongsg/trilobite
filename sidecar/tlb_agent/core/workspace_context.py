@@ -92,10 +92,19 @@ def process_vault_root() -> Path | None:
 
 
 def unbound_scratch_root() -> Path:
-    """未绑定对话的应用级草稿根：数据根分桶，绝不指向任何项目仓。"""
-    from tlb_agent.core.paths import data_root
+    """未绑定对话的应用级草稿根：数据根分桶，绝不指向任何项目仓。
 
-    return (data_root() / "projects" / UNBOUND_PROJECT_ID / "scratch").resolve()
+    与 ``paths.scratch_dir`` 是同一路径，优先委托给它（会 mkdir）：该目录同时是未绑定
+    对话 ``shell_exec`` 的 cwd，存在时命令才能跑。但数据根不可写时（宿主沙箱、ACL、
+    只读挂载）**必须退化为只解析路径**——建不出草稿根只应让 shell 命令失败，不能让整个
+    run 在解析工作区时抛异常。
+    """
+    from tlb_agent.core.paths import data_root, scratch_dir
+
+    try:
+        return scratch_dir(UNBOUND_PROJECT_ID).resolve()
+    except OSError:
+        return (data_root() / "projects" / UNBOUND_PROJECT_ID / "scratch").resolve()
 
 
 def workspace_root() -> Path:

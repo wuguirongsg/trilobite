@@ -6,6 +6,11 @@ import { useEditorPrefsStore, type MonacoThemeId } from "../../stores/editorPref
 import { DiagramStyleSettings } from "./DiagramStyleSettings";
 
 const FONT_PRESETS = [
+  {
+    label: "Windows 系统字体（微软雅黑）",
+    value:
+      "'Microsoft YaHei UI', 'Microsoft YaHei', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif",
+  },
   { label: "现代无衬线", value: "'Inter', 'Noto Sans SC', 'PingFang SC', system-ui, sans-serif" },
   { label: "中文宋体", value: "'Noto Serif SC', 'Songti SC', 'STSong', Georgia, serif" },
   { label: "中文仿宋", value: "'STFangsong', 'FangSong', '仿宋', Georgia, serif" },

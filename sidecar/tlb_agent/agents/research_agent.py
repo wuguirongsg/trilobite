@@ -313,6 +313,7 @@ _LIGHT_TIER_POLICY = """\
 - 按证据所在位置路由：工作区问题使用 list_dir/search_files/read_file；需要结合当下事态时用 web_search；简单解释直接回答。不要默认先搜索工作区。
 - 查询可以在获得新信息时调整，但不要重复同参数、同目标的无进展调用。
 - 新建文件使用 write_file；局部修改优先 edit_file（默认 mode=str_replace，配 old_str/new_str）。修改前先读取相关内容，长文件按行分段处理（offset 为 1 基行号）；**禁止用 shell 修改工作区文件**。
+- 需要运行系统命令或外部程序时用 shell_exec（本次运行的工作区内）或 shell_exec_global（任意目录）；只读命令免授权。python_repl 只做计算，不要用它代替命令行。
 - 数据处理可使用 python_repl。专项能力只在系统已加载相应工具包时使用，以注入的工具包指引为准。
 """
 
@@ -576,6 +577,13 @@ def _build_capability_guidance(tools: list) -> str:
     elif "python_repl" in names:
         lines.append(
             "- **数据处理**：可用 python_repl 做必要的计算和转换；先检查输入结构，输出时说明口径与限制。"
+        )
+
+    if "shell_exec" in names or "shell_exec_global" in names:
+        lines.append(
+            "- **命令行执行**：需要运行外部程序或系统命令（列目录、git、ffmpeg、构建、测试等）时用 "
+            "shell_exec（工作区内）或 shell_exec_global（任意目录）。只读命令免授权，写意图命令会请求"
+            "授权；不要因为“可能需要授权”就改用 python_repl，也不要用 python_repl 代替命令行。"
         )
 
     if "create_plan" in names:

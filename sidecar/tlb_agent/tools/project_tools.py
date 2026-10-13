@@ -1079,6 +1079,10 @@ def build_project_tools(
     return tools
 
 
+# 未绑定对话收窄的工具：这些工具都隐式以「项目工作区」为根，未绑定时会读到别的项目。
+# shell_exec / shell_exec_global 不在此列——前者的 cwd 是本次 run 的工作区根（未绑定即
+# 应用级草稿根），后者的 cwd 由调用方显式传入，都不隐式依赖项目绑定；而且摘掉它们并不
+# 收窄权限，只会把执行挤到不受可信根与授权策略约束的 python_repl 上。
 _UNBOUND_WORKSPACE_TOOL_NAMES = frozenset({
     "list_dir",
     "read_file",
@@ -1090,8 +1094,6 @@ _UNBOUND_WORKSPACE_TOOL_NAMES = frozenset({
     "filesystem_read",
     "filesystem_write",
     "open_workspace_file",
-    "shell_exec",
-    "shell_exec_global",
 })
 
 

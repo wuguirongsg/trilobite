@@ -1,5 +1,7 @@
 /** Shell appearance customisation (not note typography). */
 
+import { detectPlatformKind } from "../utils/platform";
+
 export interface CustomAppearanceColors {
   background: string;
   surface: string;
@@ -19,8 +21,19 @@ export interface CustomAppearance {
   };
 }
 
-const DEFAULT_UI_FONT =
+const DEFAULT_UI_FONT_DESKTOP =
   "'StyreneB', 'Inter', 'Noto Sans SC', 'PingFang SC', 'Hiragino Sans', system-ui, sans-serif";
+
+/** Windows 默认 UI 字体栈：中文交给系统原生「微软雅黑 UI」，拉丁用随包 Inter 子集。
+ *  必须与 App.css 的 `:root[data-platform="windows"]` 保持一致——自定义主题下
+ *  这里会以行内样式写到 html 上，优先级高于那条 CSS 覆盖。 */
+const DEFAULT_UI_FONT_WINDOWS =
+  "'Trilobite Shell Latin', 'Microsoft YaHei UI', 'Microsoft YaHei', '微软雅黑', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif";
+
+const DEFAULT_UI_FONT =
+  typeof navigator !== "undefined" && detectPlatformKind() === "windows"
+    ? DEFAULT_UI_FONT_WINDOWS
+    : DEFAULT_UI_FONT_DESKTOP;
 
 /** Core colors matching App.css :root / .dark / Vivid for “import from preset”. */
 export const PRESET_CORE_COLORS = {

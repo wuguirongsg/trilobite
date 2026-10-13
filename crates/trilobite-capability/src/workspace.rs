@@ -479,4 +479,109 @@ mod tests {
         );
         fs::remove_dir_all(&vault).ok();
     }
+
+    /// 绝对路径判定要与 `write_text_in_roots` 的 canonicalize 结果同形态：Windows 下
+    /// `canonicalize` 返回 `\\?\` 扩展长度路径，用未规范化的临时短路径做前缀比较会不等。
+    fn temp_canonical_root(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("trilobite-roots-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir.canonicalize().unwrap()
+    }
+
+    #[test]
+    fn resolve_in_roots_rejects_paths_outside_every_writable_root() {
+        let vault = temp_canonical_root("reject-vault");
+        let outside = temp_canonical_root("reject-outside");
+        let target = outside.join("secret.md");
+
+        assert_eq!(
+            resolve_in_roots(&vault, &[], target.to_str().unwrap()).unwrap_err(),
+            "path outside vault and writable trusted roots"
+        );
+
+        // 只读可信根不放行写入（REQ-26/27）。
+        let readonly = vec![TrustedRootSpec {
+            path: outside.clone(),
+            writable: false,
+        }];
+        assert_eq!(
+            resolve_in_roots(&vault, &readonly, target.to_str().unwrap()).unwrap_err(),
+            "path outside vault and writable trusted roots"
+        );
+
+        fs::remove_dir_all(&vault).ok();
+        fs::remove_dir_all(&outside).ok();
+    }
+
+    #[test]
+    fn resolve_in_roots_allows_writable_root_and_flags_vault_membership() {
+        let vault = temp_canonical_root("allow-vault");
+        let root = temp_canonical_root("allow-root");
+        let specs = vec![TrustedRootSpec {
+            path: root.clone(),
+            writable: true,
+        }];
+
+        // 可写信根内：放行，且**不是** vault 内路径（调用方据此决定不索引）。
+        let external = root.join("models/readme.md");
+        let (resolved, in_vault) =
+            resolve_in_roots(&vault, &specs, external.to_str().unwrap()).unwrap();
+        assert_eq!(resolved, external);
+        assert!(!in_vault);
+
+        // vault 内：放行且标记为 vault 内（需要索引）。
+        let inside = vault.join("notes/a.md");
+        let (resolved, in_vault) =
+            resolve_in_roots(&vault, &specs, inside.to_str().unwrap()).unwrap();
+        assert_eq!(resolved, inside);
+        assert!(in_vault);
+
+        // 相对路径仍按 vault 解析（resolve_in_vault 要求目标已存在）。
+        let notes = vault.join("notes");
+        fs::create_dir_all(&notes).unwrap();
+        fs::write(notes.join("a.md"), "hi").unwrap();
+        let (_, in_vault) = resolve_in_roots(&vault, &specs, "notes/a.md").unwrap();
+        assert!(in_vault);
+
+        fs::remove_dir_all(&vault).ok();
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn write_text_in_roots_writes_external_root_and_denies_the_rest() {
+        let vault = temp_canonical_root("write-vault");
+        let root = temp_canonical_root("write-root");
+        let specs = vec![TrustedRootSpec {
+            path: root.clone(),
+            writable: true,
+        }];
+        let target = root.join("models/deep/note.md");
+
+        let (in_vault, created, bytes) =
+            write_text_in_roots(&vault, &specs, target.to_str().unwrap(), "hello").unwrap();
+        assert!(!in_vault);
+        assert!(created);
+        assert_eq!(bytes, 5);
+        assert_eq!(fs::read_to_string(&target).unwrap(), "hello");
+
+        // 二次写入是覆盖，不再报新建。
+        let (_, created, _) =
+            write_text_in_roots(&vault, &specs, target.to_str().unwrap(), "hello2").unwrap();
+        assert!(!created);
+
+        // 任何可信根之外：拒绝，且不落盘。
+        let outside = temp_canonical_root("write-outside");
+        let denied = outside.join("nope.md");
+        assert_eq!(
+            write_text_in_roots(&vault, &specs, denied.to_str().unwrap(), "x").unwrap_err(),
+            "path outside vault and writable trusted roots"
+        );
+        assert!(!denied.exists());
+
+        fs::remove_dir_all(&vault).ok();
+        fs::remove_dir_all(&root).ok();
+        fs::remove_dir_all(&outside).ok();
+    }
 }

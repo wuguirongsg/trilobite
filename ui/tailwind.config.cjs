@@ -54,10 +54,12 @@ module.exports = {
         },
       },
       fontFamily: {
-        display: ['"Space Grotesk"', 'sans-serif'],
-        sans: ['"Inter"', '"Space Grotesk"', '"Noto Sans SC"', 'system-ui', 'sans-serif'],
-        serif: ['Newsreader', 'Georgia', 'serif'],
-        mono: ['"Fira Code"', '"JetBrains Mono"', '"Space Grotesk"', 'Menlo', 'monospace'],
+        // 走 CSS 变量（定义在 App.css 的 :root）。默认值等于改动前的原栈；
+        // Windows 由 `:root[data-platform="windows"]` 覆盖成系统原生字，其它平台渲染结果不变。
+        display: ['var(--tlb-font-display)'],
+        sans: ['var(--tlb-font-sans)'],
+        serif: ['var(--tlb-font-serif)'],
+        mono: ['var(--tlb-font-mono)'],
       },
       borderRadius: {
         sm: '0.125rem',
