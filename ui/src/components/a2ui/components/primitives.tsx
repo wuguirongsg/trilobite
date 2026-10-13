@@ -10,7 +10,7 @@ import { MarkdownContent } from "../../agent/MarkdownContent";
 import { A2UI_FORM_FLAGS, buttonFormClasses, textFieldFormClasses } from "../formFlags";
 import { resolveA2uiIcon } from "../icons";
 import { resolveBinding, safeLabel } from "../surfaceModel";
-import { SHAPE, TEXT, textRoleClass } from "../tokens";
+import { SHAPE, TEXT, motion, textRoleClass } from "../tokens";
 import type { A2uiNodeProps } from "../catalog";
 
 /** A2UI 图标实现已抽到 `../icons` 的适配注册表（R2 / REQ-68）。
@@ -188,7 +188,7 @@ export function A2uiButton({ id, props, ctx }: A2uiNodeProps): ReactNode {
           }),
         ).finally(() => setPending(false));
       }}
-      className={`a2ui-button inline-flex items-center gap-1.5 ${SHAPE.full} px-4 py-2 transition-colors disabled:cursor-not-allowed disabled:bg-surface-container disabled:text-on-surface-variant disabled:border-outline-variant ${TEXT.label.l} ${variant}`}
+      className={`a2ui-button inline-flex items-center gap-1.5 ${SHAPE.full} px-4 py-2 ${motion("colors")} disabled:cursor-not-allowed disabled:bg-surface-container disabled:text-on-surface-variant disabled:border-outline-variant ${TEXT.label.l} ${variant}`}
     >
       {form.pendingCue && pending ? (
         <span className="a2ui-button-spinner" aria-hidden />
@@ -231,7 +231,7 @@ export function A2uiTextField({ id, props, ctx }: A2uiNodeProps): ReactNode {
         required={form.requiredAttr && required ? true : undefined}
         data-a2ui-field-form={form.form}
         onChange={(event) => setValue(event.target.value)}
-        className={`a2ui-field w-full ${SHAPE.m} border border-outline bg-surface-container-lowest px-3 py-2 text-sm text-on-surface outline-none transition-colors placeholder:text-on-surface-variant ${form.focus}`}
+        className={`a2ui-field w-full ${SHAPE.m} border border-outline bg-surface-container-lowest px-3 py-2 text-sm text-on-surface outline-none ${motion("colors")} placeholder:text-on-surface-variant ${form.focus}`}
       />
     </label>
   );

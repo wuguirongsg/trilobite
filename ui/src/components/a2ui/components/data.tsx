@@ -17,7 +17,7 @@ import type { ReactNode } from "react";
 import type { A2uiNodeProps } from "../catalog";
 import { A2UI_FORM_FLAGS, dataTableFormClasses, progressFormClasses } from "../formFlags";
 import { safeLabel } from "../surfaceModel";
-import { SHAPE, TEXT, toneText } from "../tokens";
+import { SHAPE, TEXT, motion, toneText } from "../tokens";
 
 // 与契约 catalog.py 的 maxItems / maxRows / maxColumns 对齐：前端再截一刀，
 // 保证即使有人绕过校验器直接塞数据，渲染也不会失控。
@@ -166,7 +166,7 @@ export function A2uiProgress({ props }: A2uiNodeProps): ReactNode {
         aria-label={label || undefined}
       >
         <div
-          className={`h-full bg-current ${indeterminate ? "w-2/5 animate-pulse" : "transition-[width] duration-300"}`}
+          className={`h-full bg-current ${indeterminate ? "w-2/5 animate-pulse" : motion("width", "expressive")}`}
           style={indeterminate ? undefined : { width: `${value}%` }}
         />
       </div>

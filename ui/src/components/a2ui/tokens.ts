@@ -164,3 +164,56 @@ export function toneSurface(tone: unknown): string {
 export function toneText(tone: unknown): string {
   return TONE_TEXT[typeof tone === "string" ? tone : ""] ?? TONE_TEXT.neutral!;
 }
+
+
+/* ── 动效令牌（REQ-74 / feat-a2ui-expressive-tokens）────────────────────────────
+ *
+ * 三档语义：fast（即时反馈）/ standard（状态切换）/ expressive（进入与强调）。
+ * 每个令牌都带 `motion-reduce:` 兜底：系统开启「减少动态效果」时退化为无过渡，
+ * 但状态本身照常变化（颜色 / 位移仍会变，只是不过渡）。
+ *
+ * 弹簧档只用于「进入 / 强调」，不用于布局位移——位移过冲会让内容短暂错位。
+ * 组件不要再写裸 `transition-*`，统一走 `motion()` / `SPRING_IN`。
+ */
+
+export type MotionScale = "fast" | "standard" | "expressive";
+
+export type MotionProp = "colors" | "transform" | "opacity" | "all" | "width";
+
+/** M3 standard easing */
+const EASE_STANDARD = "ease-[cubic-bezier(0.2,0,0,1)]";
+/** M3 emphasized easing（进入 / 强调） */
+const EASE_EMPHASIZED = "ease-[cubic-bezier(0.05,0.7,0.1,1)]";
+/** 弹簧：轻微过冲，只允许作用于 transform */
+const EASE_SPRING = "ease-[cubic-bezier(0.34,1.56,0.64,1)]";
+
+export const DURATION: Record<MotionScale, string> = {
+  fast: "duration-100",
+  standard: "duration-200",
+  expressive: "duration-300",
+};
+
+export const EASING: Record<MotionScale, string> = {
+  fast: "ease-out",
+  standard: EASE_STANDARD,
+  expressive: EASE_EMPHASIZED,
+};
+
+const TRANSITION_PROP: Record<MotionProp, string> = {
+  colors: "transition-colors",
+  transform: "transition-transform",
+  opacity: "transition-opacity",
+  all: "transition-all",
+  width: "transition-[width]",
+};
+
+/** 组合好的过渡类；未知属性回落 colors，未知档位回落 standard。 */
+export function motion(props: MotionProp = "colors", scale: MotionScale = "standard"): string {
+  const property = TRANSITION_PROP[props] ?? TRANSITION_PROP.colors;
+  const duration = DURATION[scale] ?? DURATION.standard;
+  const easing = EASING[scale] ?? EASING.standard;
+  return `${property} ${duration} ${easing} motion-reduce:transition-none`;
+}
+
+/** 进入 / 强调用的弹簧过渡（只作用于 transform） */
+export const SPRING_IN = `transition-transform duration-300 ${EASE_SPRING} motion-reduce:transition-none`;

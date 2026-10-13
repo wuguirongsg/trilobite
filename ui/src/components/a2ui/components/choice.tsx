@@ -17,7 +17,7 @@ import * as ToggleGroup from "@radix-ui/react-toggle-group";
 import type { A2uiNodeProps } from "../catalog";
 import { A2UI_FORM_FLAGS, choiceLayoutFormClasses } from "../formFlags";
 import { safeLabel } from "../surfaceModel";
-import { SHAPE, TEXT, toneName, toneText } from "../tokens";
+import { SHAPE, TEXT, motion, toneName, toneText } from "../tokens";
 
 function asText(value: unknown): string {
   return typeof value === "string" ? value : "";
@@ -96,7 +96,7 @@ export function A2uiChoiceGroup({ id, props, ctx }: A2uiNodeProps): ReactNode {
   }
 
   const labelId = `a2ui-choice-${id}-label`;
-  const optionClass = `a2ui-choice-option flex min-h-8 w-full items-center gap-2 px-2.5 py-1.5 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60`;
+  const optionClass = `a2ui-choice-option flex min-h-8 w-full items-center gap-2 px-2.5 py-1.5 text-left ${motion("colors")} focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60`;
 
   const optionContent = (option: string, active: boolean, index: number) => (
     <>
@@ -197,7 +197,7 @@ export function A2uiChoiceGroup({ id, props, ctx }: A2uiNodeProps): ReactNode {
           disabled={disabled || selected.length === 0}
           title={disabled ? disabledHint : undefined}
           onClick={() => fire(selected)}
-          className={`a2ui-choice-confirm inline-flex w-fit items-center gap-1.5 ${SHAPE.full} bg-primary px-4 py-2 text-on-primary transition-colors disabled:cursor-not-allowed disabled:border disabled:border-outline-variant disabled:bg-surface-container disabled:text-on-surface-variant ${TEXT.label.l}`}
+          className={`a2ui-choice-confirm inline-flex w-fit items-center gap-1.5 ${SHAPE.full} bg-primary px-4 py-2 text-on-primary ${motion("colors")} disabled:cursor-not-allowed disabled:border disabled:border-outline-variant disabled:bg-surface-container disabled:text-on-surface-variant ${TEXT.label.l}`}
         >
           {alreadySubmitted ? "✓ 已提交" : confirmLabel}
         </button>

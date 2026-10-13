@@ -2,10 +2,14 @@ import { describe, expect, it } from "vitest";
 import {
   CARD_VARIANT,
   DEFAULT_CARD_VARIANT,
+  DURATION,
+  EASING,
   ELEVATION,
   OVERLINE,
   SHAPE,
+  SPRING_IN,
   TEXT,
+  motion,
   textRoleClass,
   toneName,
   toneSurface,
@@ -83,5 +87,42 @@ describe("语义 tone", () => {
     expect(all).not.toMatch(/#[0-9a-f]{3,8}/i);
     expect(toneSurface("error")).toContain("error");
     expect(toneText("error")).toContain("error");
+  });
+});
+
+
+describe("动效令牌", () => {
+  it("三档都带减少动效兜底，无障碍回退不会漏", () => {
+    for (const scale of ["fast", "standard", "expressive"] as const) {
+      expect(motion("colors", scale)).toContain("motion-reduce:transition-none");
+    }
+  });
+
+  it("档位越高时长越长", () => {
+    expect(motion("colors", "fast")).toContain("duration-100");
+    expect(motion("colors", "standard")).toContain("duration-200");
+    expect(motion("colors", "expressive")).toContain("duration-300");
+  });
+
+  it("默认走标准档 + M3 standard 缓动", () => {
+    expect(motion()).toContain("transition-colors");
+    expect(motion()).toContain("duration-200");
+    expect(motion()).toContain("cubic-bezier(0.2,0,0,1)");
+  });
+
+  it("弹簧档只作用于 transform，且同样有减少动效兜底", () => {
+    expect(SPRING_IN).toContain("transition-transform");
+    expect(SPRING_IN).toContain("cubic-bezier(0.34,1.56,0.64,1)");
+    expect(SPRING_IN).toContain("motion-reduce:transition-none");
+  });
+
+  it("缓动与时长都是闭集，组件不能各写各的", () => {
+    expect(Object.keys(DURATION).sort()).toEqual(["expressive", "fast", "standard"]);
+    expect(Object.keys(EASING).sort()).toEqual(["expressive", "fast", "standard"]);
+  });
+
+  it("未知属性与未知档位都有兜底，不生成空 class", () => {
+    expect(motion("width", "standard")).toContain("transition-[width]");
+    expect(motion(undefined, undefined)).toContain("transition-colors");
   });
 });
