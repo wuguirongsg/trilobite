@@ -76,6 +76,14 @@ check(
 );
 
 // ── 输出 ─────────────────────────────────────────────────────────────────────
+// ── 4. 四套视觉配方：非默认的三套必须在 CSS 里真有规则（否则配方是死值）──────────
+for (const style of ["editorial", "technical", "playful"]) {
+  check(
+    `recipes.css 有 [data-a2ui-style="${style}"] 规则`,
+    css.includes(`[data-a2ui-style="${style}"]`),
+  );
+}
+
 if (failures.length > 0) {
   console.error("check-a2ui-css 失败：");
   for (const failure of failures) console.error(`  ✗ ${failure}`);

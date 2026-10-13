@@ -230,3 +230,18 @@ export const SPRING_IN = `transition-transform duration-300 ${EASE_SPRING} motio
  */
 export const FOCUS_RING =
   "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";
+
+
+/* ── 界面级强调排版（REQ-74 / feat-a2ui-expressive-tokens）────────────────────
+ *
+ * TEXT 是「读得舒服」的字阶；这一档是「造视觉焦点」的那一档——同字号下更重、字距更紧、
+ * 行高更紧（M3 Expressive 的 emphasized type）。
+ *
+ * 只给界面级锚点用：分组标题、关键数字。正文跟着用它只会让整块界面一起变吵——
+ * 「全是强调就等于没有强调」，与强调色预算是同一条纪律。
+ */
+export const EMPHASIZED: Record<Scale, string> = {
+  s: "text-lg font-semibold leading-tight tracking-tight",
+  m: "text-xl font-semibold leading-tight tracking-tight",
+  l: "text-2xl font-semibold leading-tight tracking-tight",
+};

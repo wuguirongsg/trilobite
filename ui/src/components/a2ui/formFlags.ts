@@ -10,7 +10,7 @@
  * - 每片独立登记，互不牵连（R3-2 / R3-3 / R3-4 依次加键）；
  * - 关掉后必须真的回到改造前的类名，而不是"改了但没生效"——回退路径由单测逐项钉住。
  */
-import { FOCUS_RING, STATE_LAYER, motion } from "./tokens";
+import { EMPHASIZED, FOCUS_RING, STATE_LAYER, TEXT, motion } from "./tokens";
 
 export const A2UI_FORM_FLAGS = {
   /** R3-1 DataTable 形制对齐（行分隔 / 表头 / 数值列等宽数字 / 窄屏不压扁 / 行 hover） */
@@ -53,6 +53,11 @@ export const A2UI_FORM_FLAGS = {
    * 规则写在 recipes.css 的 `.a2ui-stage[data-a2ui-decor="on"]` 作用域内。
    */
   decor: true,
+  /**
+   * 界面级强调排版（M3 Expressive 的 emphasized type）：分组标题与关键数字用更重、更紧的一档，
+   * 让「视觉锚点」真的锚得住。只作用于这两处——正文跟它无关，全用等于没有强调。
+   */
+  emphasize: true,
 } as const;
 
 /** 装饰层开关。`scope=undefined` = 不包裹、不渲染图形（回到朴素面板）。 */
@@ -63,6 +68,21 @@ export function decorFormClasses(enabled: boolean): { scope: string | undefined 
 /** 排版切片开关。`scope=undefined` = 不输出属性（回到改造前的度量）。 */
 export function typographyFormClasses(enabled: boolean): { scope: string | undefined } {
   return { scope: enabled ? "on" : undefined };
+}
+
+/** 强调排版档类名包。`enabled=false` 逐字回到改造前的字阶（不是空实现）。 */
+export interface EmphasizeFormClasses {
+  /** Section 标题（分组标题是界面级的第二锚点） */
+  sectionTitle: string;
+  /** Stat 数值（关键数字是界面级的第一锚点） */
+  statValue: string;
+}
+
+export function emphasizeFormClasses(enabled: boolean): EmphasizeFormClasses {
+  if (!enabled) {
+    return { sectionTitle: TEXT.title.l, statValue: TEXT.headline.s };
+  }
+  return { sectionTitle: EMPHASIZED.s, statValue: EMPHASIZED.m };
 }
 
 /** DataTable 形制类名包。`enabled=false` 返回改造前的自有样式。 */

@@ -6,12 +6,14 @@ import {
   choiceLayoutFormClasses,
   decorFormClasses,
   dataTableFormClasses,
+  emphasizeFormClasses,
   progressFormClasses,
   statFormClasses,
   tabsFormClasses,
   textFieldFormClasses,
   typographyFormClasses,
 } from "./formFlags";
+import { TEXT } from "./tokens";
 
 describe("R3 形制切片开关", () => {
   it("DataTable 切片默认开启", () => {
@@ -154,5 +156,29 @@ describe("R3 形制切片开关", () => {
     expect(off.tab).toContain("hover:bg-on-surface/5");
     // 回退态必须与改造前逐字一致（含 TEXT.label.l 的排版类）
     expect(off.tab).toContain("text-sm font-medium tracking-wide");
+  });
+});
+
+
+describe("界面级强调排版切片", () => {
+  it("默认开启", () => {
+    expect(A2UI_FORM_FLAGS.emphasize).toBe(true);
+  });
+
+  it("开启时标题与数字都走强调档（更重更紧）", () => {
+    const on = emphasizeFormClasses(true);
+    expect(on.sectionTitle).toContain("tracking-tight");
+    expect(on.statValue).toContain("tracking-tight");
+    expect(on.statValue).not.toBe(on.sectionTitle); // 两个锚点不同档，层次还在
+  });
+
+  it("关闭时逐字回到改造前的字阶（回退可达，不是空实现）", () => {
+    const off = emphasizeFormClasses(false);
+    expect(off.sectionTitle).toBe(TEXT.title.l);
+    expect(off.statValue).toBe(TEXT.headline.s);
+  });
+
+  it("只承载外观类名，不携带任何语义 / 提交字段", () => {
+    expect(Object.keys(emphasizeFormClasses(true)).sort()).toEqual(["sectionTitle", "statValue"]);
   });
 });

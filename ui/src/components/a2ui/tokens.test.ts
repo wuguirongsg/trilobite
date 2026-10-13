@@ -5,6 +5,7 @@ import {
   DURATION,
   EASING,
   ELEVATION,
+  EMPHASIZED,
   FOCUS_RING,
   OVERLINE,
   SHAPE,
@@ -139,5 +140,25 @@ describe("焦点环令牌", () => {
 
   it("只用 focus-visible，不劫持鼠标点击时的外观", () => {
     expect(FOCUS_RING).not.toMatch(/(?:^|\s)focus:/);
+  });
+});
+
+
+describe("界面级强调排版", () => {
+  it("三档齐全，且比常规字阶更重、更紧——否则「强调」只是换了个名字", () => {
+    for (const scale of ["s", "m", "l"] as const) {
+      expect(EMPHASIZED[scale]).toContain("font-semibold");
+      expect(EMPHASIZED[scale]).toContain("leading-tight");
+      expect(EMPHASIZED[scale]).toContain("tracking-tight");
+      // 常规字阶是 font-medium：强调档必须真的更重
+      expect(TEXT.display[scale]).toContain("font-medium");
+      expect(TEXT.title[scale]).toContain("font-medium");
+    }
+  });
+
+  it("档位越高字号越大，不出现倒挂", () => {
+    expect(EMPHASIZED.s).toContain("text-lg");
+    expect(EMPHASIZED.m).toContain("text-xl");
+    expect(EMPHASIZED.l).toContain("text-2xl");
   });
 });

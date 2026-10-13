@@ -10,7 +10,7 @@
 
 import type { ReactNode } from "react";
 import type { A2uiNodeProps } from "../catalog";
-import { A2UI_FORM_FLAGS, statFormClasses } from "../formFlags";
+import { A2UI_FORM_FLAGS, emphasizeFormClasses, statFormClasses } from "../formFlags";
 import { safeLabel } from "../surfaceModel";
 import { SHAPE, TEXT, toneName, toneText } from "../tokens";
 import { A2uiGlyph, isAllowedImageSrc } from "./primitives";
@@ -80,9 +80,10 @@ export function A2uiStat({ props }: A2uiNodeProps): ReactNode {
   if (!value && !label) return null;
   const tone = toneName(props.tone);
   const form = statFormClasses(A2UI_FORM_FLAGS.stat);
+  const emphasize = emphasizeFormClasses(A2UI_FORM_FLAGS.emphasize);
   return (
     <div className="a2ui-stat flex min-w-0 flex-col" data-a2ui-tone={tone}>
-      <span className={`${TEXT.headline.s} ${toneText(tone)} ${form.value}`}>{value}</span>
+      <span className={`${emphasize.statValue} ${toneText(tone)} ${form.value}`}>{value}</span>
       <span className={`${TEXT.label.m} text-on-surface-variant`}>{label}</span>
       {hint ? (
         <span data-a2ui-stat-hint={form.hint} className={`${TEXT.label.s} text-on-surface-variant`}>
@@ -98,12 +99,13 @@ export function A2uiSection({ props, childNodes }: A2uiNodeProps): ReactNode {
   const subtitle = safeLabel(props.subtitle, 200);
   const editorial = props.variant === "editorial";
   const accent = props.accent === "secondary" || props.accent === "warning" || props.accent === "danger" ? props.accent : "primary";
+  const emphasize = emphasizeFormClasses(A2UI_FORM_FLAGS.emphasize);
   return (
     <section className={`a2ui-section flex flex-col gap-2 ${editorial ? "a2ui-editorial-section border-t-2 border-outline pt-3" : ""}`} data-a2ui-accent={accent}>
       {title || subtitle ? (
         <header className={`flex ${editorial ? "items-baseline justify-between gap-3" : "flex-col gap-0.5"}`}>
           {/* preflight 关闭：h3/p 的浏览器默认外边距必须显式清掉，否则分组间距会失控 */}
-          {title ? <h3 className={`a2ui-section-title m-0 ${TEXT.title.l} text-on-surface`}>{title}</h3> : null}
+          {title ? <h3 className={`a2ui-section-title m-0 ${emphasize.sectionTitle} text-on-surface`}>{title}</h3> : null}
           {subtitle ? <p className={`a2ui-section-subtitle m-0 ${TEXT.label.m} text-on-surface-variant`}>{subtitle}</p> : null}
         </header>
       ) : null}

@@ -134,3 +134,16 @@ describe("主题包：对比度是硬门槛", () => {
     expect(failures.some((failure) => failure.includes("正文 / 浅层容器"))).toBe(true);
   });
 });
+
+
+describe("主题包：四套视觉配方 × 十个主题", () => {
+  it("四套配方都被用到——没有映射不到任何主题的死配方", () => {
+    const used = new Set(THEME_PACKS.map((pack) => styleProfileForTheme(pack.key)));
+    expect([...used].sort()).toEqual(["editorial", "neutral", "playful", "technical"]);
+  });
+
+  it("规模对得上：十个主题（× 明暗 = 二十套色板）× 二十条对比度规则", () => {
+    expect(THEME_PACKS.length).toBe(10);
+    expect(CHECKS.length).toBe(20);
+  });
+});
