@@ -13,6 +13,8 @@
 
 ---
 
+[2026-10-13 15:50] DECISION（Proposed，待用户选择路线）评估「在项目内构建可即时运行的应用」：A2UI 是对话内受控展示层协议而非应用运行时；现有已具备多窗口/单根前端协议托管/Vite 构建链/项目级 SQLite，缺应用实体、通用应用窗口与权限绑定、应用后端位置与应用↔Agent 通道，其中 5 项主要落在不可自改的 Rust Host。不建议引入 PocketBase 作基座；前端免重启可达成，后端落点决定是否重启 sidecar。仅评估，未改运行代码/features/Sprint → ../../docs/design/2026-10-13-app-runtime-capability-assessment.md
+
 [2026-10-13 15:15] FIX 左侧对话列表三个操作按钮修复：重命名改用应用内 TextInputDialog（原 window.prompt 在 Tauri WebView 返回 null，点击无反应）；归档后列表即时刷新（convStorage.applyConvMeta 改为不可变重建数组，避免 React 因引用未变跳过重渲染），且 HistoryPanel 复制入库；删除补 ConfirmDialog 二次确认。新增回归测试，tsc 与 385 项前端测试通过；不改 features/passes
 
 [2026-10-13 14:43] FIX 顶部精修改为固定本地HTML/CSS：28px导航/18px SVG、圆角hover/pressed和真实禁用态；仅四个受限手动form intent，无Agent/通用IPC。13测试、构建/打包、普通/最小窗口与本地HTTP导航/地址同步/前后退/刷新通过；补齐三视图退出协调，实机exit 0，passes不变 → ../../docs/testing/2026-10-13-browser-css-toolbar.md
