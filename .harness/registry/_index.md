@@ -13,6 +13,8 @@
 
 ---
 
+[2026-10-13 17:05] DECISION（Proposed，设计稿 v1.1）补齐「应用后端业务逻辑放在哪」：确立三层放置法——L1 前端逻辑（校验/规则/界面状态，无进程）、L2 数据层逻辑（表结构/约束/视图/聚合，由 Host 在项目 SQLite 执行）、L3 可选受限 worker（批量/定时/保密算法/系统访问）；默认**不为记账类应用引入独立后端进程**，也**不是"智能体必须用 Python 写后端"**——worker 是清单声明的一条命令，默认复用受管解释器（Python venv 或 Node）。同时固化「数据写入只有一条通路」：任何层写库都必须经 Host 数据通道（app.data.* → database.rs → SQLite），以保证表/记录所有权、审计账本、卸载精确回收与事务迁移四项语义；诚实边界：worker 若获文件能力可物理绕过契约，故默认不给文件能力。→ ../../docs/design/2026-10-13-app-platform-architecture.md
+
 [2026-10-13 16:40] DESIGN（Proposed）独立应用平台架构稿：产品架构＝三种呈现形态判据（A2UI／UI 内视图／独立窗口）＋八步用户流程（生成→安装→授权→激活→运行→协作→热更→管理→卸载）；技术架构＝Host 平台层（多根应用协议、AppRegistry 自动对账、生命周期状态机＋Effect 逆序回收、app_window、IPC 门禁、项目 SQLite 数据空间、可选 AppProcessSupervisor）＋Sidecar AppService／应用生成技能＋监督层不可插件化；四条运行时通道与三项不可退让立场；分期 M1 最小可运行 / M2 生命周期与权限 / M3 协作与诊断（各带验收标准草案）。仅设计稿，未写代码、未登记 REQ → ../../docs/design/2026-10-13-app-platform-architecture.md
 
 [2026-10-13 16:10] DECISION（第2版，Proposed）应用平台评估追补：核并对照 DeepSeek Harness 插件机制（清单驱动装配/自动对账/Fiber 生命周期/effect 逆序回收/权限三档+审批 fail-closed/客户端 rev 热替换），结论＝机制可借鉴、**内核可插件化不可照搬**，采纳两平面判据为「监督层不可变 / 应用层可热插拔」；用户确认允许应用申请网络/shell/外部副作用 → 转为设计输入（声明·授予·运行时审批·撤销四段）；纠正上版"Agent 不得改 Host"的过头表述（应为：不在本地代际自进化范围，但可作正式功能开发）；新增缺口项"卸载无残留"。仅文档，未改运行代码/features/Sprint → ../../docs/design/2026-10-13-app-runtime-capability-assessment.md
