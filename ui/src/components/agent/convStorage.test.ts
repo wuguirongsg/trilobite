@@ -1,14 +1,43 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   activeConvs,
+  archiveConv,
   archivedConvs,
   convContentFingerprint,
   convContentUnchanged,
+  getConvIndexSync,
   isArchived,
+  refreshConvIndex,
   rememberConvContent,
   toSidecarChatHistory,
 } from "./convStorage";
 import type { ConvMeta, Message } from "./types";
+
+const { invokeMock } = vi.hoisted(() => ({ invokeMock: vi.fn() }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: invokeMock }));
+
+// convStorage 派发索引变更事件依赖浏览器全局；node 测试环境补最小桩。
+const g = globalThis as unknown as {
+  window?: {
+    location: { pathname: string };
+    dispatchEvent: (event: unknown) => boolean;
+    addEventListener: () => void;
+    removeEventListener: () => void;
+  };
+  CustomEvent?: new (type: string) => unknown;
+};
+g.window ??= {
+  location: { pathname: "/index.html" },
+  dispatchEvent: () => true,
+  addEventListener: () => {},
+  removeEventListener: () => {},
+};
+g.CustomEvent ??= class {
+  type: string;
+  constructor(type: string) {
+    this.type = type;
+  }
+};
 
 describe("conversation archive helpers", () => {
   const meta = (id: string, extra: Partial<ConvMeta> = {}): ConvMeta => ({
@@ -49,6 +78,29 @@ describe("conversation archive helpers", () => {
     const active = activeConvs(index);
     active.push(meta("injected"));
     expect(index).toHaveLength(2);
+  });
+});
+
+describe("archiveConv cached index", () => {
+  it("rebuilds the cached array so list consumers re-render", async () => {
+    invokeMock.mockImplementation(async (command: string) => {
+      if (command === "list_convs") {
+        return [{ id: "x", title: "x", createdAt: 1, updatedAt: 2 }];
+      }
+      if (command === "archive_conv") {
+        return { id: "x", title: "x", createdAt: 1, updatedAt: 2, status: "archived", archivedAt: 5 };
+      }
+      return null;
+    });
+
+    await refreshConvIndex();
+    const before = getConvIndexSync();
+    await archiveConv("x");
+    const after = getConvIndexSync();
+
+    // 就地改对象会让 before === after，React 跳过重渲染（归档后列表不刷新）。
+    expect(after).not.toBe(before);
+    expect(after.find((c) => c.id === "x")?.status).toBe("archived");
   });
 });
 

@@ -4,6 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useT } from "../../i18n";
 import { api } from "../../lib/tauri";
 import { useAgentStore } from "../../stores/agentStore";
+import { ConfirmDialog } from "../ConfirmDialog";
+import { TextInputDialog } from "../TextInputDialog";
 import { useProjectAgentStore } from "../../stores/projectAgentStore";
 import { afterDeleteConversation, openConversation } from "./conversationActions";
 import { stopConversationRun } from "./chatRunClient";
@@ -133,11 +135,17 @@ export function HistoryPanel() {
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => readCollapsedGroups());
   /** 已点开「更多」、铺开全部会话的项目分组（只影响本次面板，不做跨重开记忆）。 */
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
+  /** 重命名/删除走应用内对话框：window.prompt 在 Tauri WebView 不可用，删除也需二次确认。 */
+  const [renameTarget, setRenameTarget] = useState<ConvMeta | null>(null);
+  const [renameValue, setRenameValue] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState<ConvMeta | null>(null);
+  const [dialogBusy, setDialogBusy] = useState(false);
 
   useEffect(() => {
     let alive = true;
     const apply = (list: ConvMeta[]) => {
-      if (alive) setIndex(list);
+      // 复制成新数组再入库：缓存被就地修改时引用不变，React 会跳过重渲染（归档后不刷新）。
+      if (alive) setIndex([...list]);
     };
     const onChanged = () => apply(getConvIndexSync());
     window.addEventListener("tlb:conv-index-changed", onChanged);
@@ -219,10 +227,10 @@ export function HistoryPanel() {
     });
   }
 
-  function handleDelete(e: React.MouseEvent, id: string) {
+  function handleDelete(e: React.MouseEvent, conv: ConvMeta) {
     e.stopPropagation();
-    void deleteConv(id);
-    afterDeleteConversation(id, t);
+    // 删除不可恢复：先弹二次确认，确认后再执行。
+    setDeleteTarget(conv);
   }
 
   function handleArchive(e: React.MouseEvent, id: string) {
@@ -233,8 +241,38 @@ export function HistoryPanel() {
 
   function handleRename(e: React.MouseEvent, conv: ConvMeta) {
     e.stopPropagation();
-    const title = window.prompt("重命名对话", conv.title)?.trim();
-    if (title) void updateConvTitle(conv.id, title);
+    // 应用内对话框：window.prompt 在 Tauri WebView 返回 null，点击会毫无反应。
+    setRenameValue(conv.title);
+    setRenameTarget(conv);
+  }
+
+  async function submitRename() {
+    if (!renameTarget || dialogBusy) return;
+    const title = renameValue.trim();
+    if (!title || title === renameTarget.title) {
+      setRenameTarget(null);
+      return;
+    }
+    setDialogBusy(true);
+    try {
+      await updateConvTitle(renameTarget.id, title);
+    } finally {
+      setDialogBusy(false);
+      setRenameTarget(null);
+    }
+  }
+
+  async function confirmDelete() {
+    if (!deleteTarget || dialogBusy) return;
+    const id = deleteTarget.id;
+    setDialogBusy(true);
+    try {
+      await deleteConv(id);
+      afterDeleteConversation(id, t);
+    } finally {
+      setDialogBusy(false);
+      setDeleteTarget(null);
+    }
   }
 
   async function handleSelect(conv: ConvMeta) {
@@ -304,7 +342,7 @@ export function HistoryPanel() {
             type="button"
             onClick={(e) => handleRename(e, conv)}
             className="p-0.5 rounded hover:bg-surface-container-highest hover:text-primary text-on-surface-variant transition-colors"
-            title="重命名对话"
+            title={t("agent.rename_conv")}
           >
             <Pencil size={12} />
           </button>
@@ -318,7 +356,7 @@ export function HistoryPanel() {
           </button>
           <button
             type="button"
-            onClick={(e) => handleDelete(e, conv.id)}
+            onClick={(e) => handleDelete(e, conv)}
             className="p-0.5 rounded hover:bg-surface-container-highest hover:text-error text-on-surface-variant transition-colors"
             title={t("agent.delete_conv")}
           >
@@ -380,6 +418,32 @@ export function HistoryPanel() {
           </section>
         );
       })}
+
+      {renameTarget && (
+        <TextInputDialog
+          title={t("agent.rename_conv")}
+          value={renameValue}
+          placeholder={t("agent.rename_conv_placeholder")}
+          confirmLabel={t("common.save")}
+          cancelLabel={t("common.cancel")}
+          busy={dialogBusy}
+          onChange={setRenameValue}
+          onConfirm={() => void submitRename()}
+          onCancel={() => setRenameTarget(null)}
+        />
+      )}
+
+      {deleteTarget && (
+        <ConfirmDialog
+          title={t("agent.delete_conv_confirm")}
+          message={t("agent.delete_conv_confirm_detail", { title: deleteTarget.title })}
+          confirmLabel={t("agent.delete_conv")}
+          cancelLabel={t("common.cancel")}
+          busy={dialogBusy}
+          onConfirm={() => void confirmDelete()}
+          onCancel={() => setDeleteTarget(null)}
+        />
+      )}
     </div>
   );
 }

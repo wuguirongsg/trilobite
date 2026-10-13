@@ -309,19 +309,28 @@ export async function unarchiveConv(id: string): Promise<void> {
   }
 }
 
-/** 用命令返回值更新缓存条目；字段缺失时回落到调用方给定的期望值。 */
+/**
+ * 用命令返回值更新缓存条目；字段缺失时回落到调用方给定的期望值。
+ *
+ * 必须重建数组而不是就地改对象：HistoryPanel 这类消费者把 `_indexCache` 直接存进
+ * React state，就地改对象时数组引用不变，React 视为「同一个数组」而跳过重渲染，
+ * 表现为「点了归档但列表没变化」（记录其实已归档）。重建数组同时保留
+ * 「只改这一条、不做整表 refresh」的意图，避免列表闪动。
+ */
 function applyConvMeta(
   id: string,
   entry: ConvMeta | null | undefined,
   fallback: Pick<ConvMeta, "status" | "archivedAt">,
 ): void {
-  const cached = _indexCache.find((c) => c.id === id);
-  if (!cached) {
-    emitConvIndexChanged();
-    return;
-  }
-  cached.status = entry?.status ?? fallback.status;
-  cached.archivedAt = entry?.archivedAt ?? fallback.archivedAt;
+  _indexCache = _indexCache.map((c) =>
+    c.id === id
+      ? {
+          ...c,
+          status: entry?.status ?? fallback.status,
+          archivedAt: entry?.archivedAt ?? fallback.archivedAt,
+        }
+      : c,
+  );
   emitConvIndexChanged();
 }
 

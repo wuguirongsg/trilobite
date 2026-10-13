@@ -496,7 +496,11 @@
     "project_capability_tiny": "This model only supports project read-only tools (map and small batch reads). Proposals and task status updates are unavailable.",
     "project_capability_light": "This model can update delegated task status. Complex batch change proposals stay off by default.",
     "archive_conv": "Archive",
-    "archived_empty": "No archived conversations"
+    "archived_empty": "No archived conversations",
+    "rename_conv": "Rename conversation",
+    "rename_conv_placeholder": "Enter a new conversation title",
+    "delete_conv_confirm": "Delete this conversation?",
+    "delete_conv_confirm_detail": "\"{{title}}\" will be permanently removed and cannot be recovered. To only remove it from the list, use Archive instead."
   },
   "git": {
     "title": "Git Dashboard",

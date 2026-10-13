@@ -97,6 +97,7 @@ vi.mock("./convStorage", () => ({
   fmtTooltipTime: (ts: number) => `T${ts}`,
   loadConvMessages: vi.fn().mockResolvedValue([]),
   makeWelcomeMsg: vi.fn(),
+  updateConvTitle: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock("../../stores/projectAgentStore", () => ({
@@ -289,5 +290,34 @@ describe("project group preview (REQ-82)", () => {
     expect(html.match(/agent\.history_show_more/g) ?? []).toHaveLength(1);
     expect(html).toContain("+2");
     expect(html).not.toContain("agent.history_show_less");
+  });
+});
+
+
+describe("conversation row actions (FIX)", () => {
+  beforeEach(() => {
+    useAgentStore.setState({
+      selectedConversationId: "conv-1",
+      runsById: {},
+      activeRunByConversation: {},
+    });
+    mockProjectState.navigation = null;
+    mockProjectState.scope = null;
+    mockStorage.value = null;
+  });
+
+  it("renders per-row rename/archive/delete actions", () => {
+    const html = renderToStaticMarkup(<HistoryPanel />);
+
+    expect(html).toContain('title="agent.rename_conv"');
+    expect(html).toContain('title="agent.archive_conv"');
+    expect(html).toContain('title="agent.delete_conv"');
+  });
+
+  it("does not render a dialog until a row action is triggered", () => {
+    const html = renderToStaticMarkup(<HistoryPanel />);
+
+    // 重命名/删除对话框只在点击后出现，初始渲染不应有模态。
+    expect(html).not.toContain('aria-modal="true"');
   });
 });

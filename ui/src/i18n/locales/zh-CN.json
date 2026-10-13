@@ -496,7 +496,11 @@
     "project_capability_tiny": "当前模型仅支持项目只读（地图与小批量正文），不能提交提案或更新任务状态。",
     "project_capability_light": "当前模型可读写已委派任务状态；复杂批量变更提案默认关闭。",
     "archive_conv": "归档",
-    "archived_empty": "暂无已归档对话"
+    "archived_empty": "暂无已归档对话",
+    "rename_conv": "重命名对话",
+    "rename_conv_placeholder": "输入新的对话标题",
+    "delete_conv_confirm": "删除该对话？",
+    "delete_conv_confirm_detail": "「{{title}}」的原始消息将被永久移除，无法恢复。若只是想让它离开列表，请改用「归档」。"
   },
   "git": {
     "title": "Git Dashboard",
