@@ -66,8 +66,18 @@ The conversation-first pane now has real messages, a collapsed process section,
 fixed composer, stop and privacy controls. Page scripts/network remain disabled;
 three narrow user form intents are intercepted natively. Only an explicit checked
 attachment reads the current viewport via a fixed renderer extraction program.
-No screenshots, arbitrary JS tools, auto-navigation/click/typing or takeover exist.
-The parent forces an empty tool allowlist and `browser_readonly` mode in the existing
+On 2026-10-14 a minimal operate loop was added: the parent drives
+observe → one model turn → a single whitelisted action → read result, at most
+8 steps, so the agent can click, type and scroll. Actions are proposed by the
+model but validated by both the parent and the browser process
+(`parse_page_action` / `validate_inventory`); the renderer only ever runs a
+fixed program. "我来操作" hands the page back to the user and stops the loop
+before its next action; "立即停止" cancels the run. No screenshots, arbitrary JS,
+multi-frame/tab or login popup exist, and the operate loop is not exposed as a
+tool to the general agent. See the
+[operate-loop design](../../docs/design/2026-10-14-browser-operate-loop.md) and
+[test report](../../docs/testing/2026-10-14-browser-operate-loop.md).
+The parent forces an empty tool allowlist and `browser_operate` mode in the existing
 Agent. Replies are plain text. Recent UI history is bounded/in-memory; run events
 are retained by the existing sidecar ledger. Privacy cannot retract sent content.
 See the [read-only chat design](../../docs/design/2026-10-14-browser-chat-readonly.md)
@@ -105,7 +115,9 @@ the host callbacks. These code paths do not constitute a full security audit.
 
 CEF's default Chromium background services/component downloads remain enabled;
 the native test observed component caches and background network activity. No
-automatic Agent browsing is enabled, but this is **not an offline browser**.
+autonomous browsing is enabled: the agent can only act on the page the user
+already has open, only after an explicit operate task, and every action is
+host-validated. This is still **not an offline browser**.
 Privacy, component/update policy and release signing must be reviewed before
 product integration; do not disable security updates as a shortcut.
 
