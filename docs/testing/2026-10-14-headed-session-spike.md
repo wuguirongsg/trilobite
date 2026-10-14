@@ -24,7 +24,7 @@ rtk proxy sidecar/.venv/bin/python experiments/cef-browser/scripts/spike-headed-
 4. 同一 context 中多标签连续操作。
 5. 正常关闭并重开同一 profile，两个站点测试登录 Cookie 均保留。
 
-人工运行：用户初次反馈登录提交持续转圈。原因是同步 Playwright 等待 threading.Event 阻塞事件分发，而 context.route 回调也需要该线程。已改为 `page.wait_for_timeout(250)` 只泵浏览器事件，不读取 DOM/截屏/输入。重新测试，订单站真实人工登录/交还已由日志确认；用户报告两站完成，但当前采购站交还信号尚未收到，继续核验，不据用户口头完成把技术报告写成全部通过。新建页面补 bring_to_front，避免站点标签未切前台。
+人工运行：用户初次反馈登录提交持续转圈。原因是同步 Playwright 等待 threading.Event 阻塞事件分发，而 context.route 回调也需要该线程。已改为 `page.wait_for_timeout(250)` 只泵浏览器事件，不读取 DOM/截屏/输入。重新测试，订单站真实人工登录/交还已由日志确认；采购站第一次未收到交还信号，用户再次交还后，日志确认采购站重新感知、多标签操作、两站点关闭重开后登录保留全部通过。人工进程退出 0，`output/playwright/headed-session-manual.json` 标记 real-human，记录完整 9 项检查。新建页面补 bring_to_front，避免站点标签未切前台。
 
 语法 compileall 与 git diff --check 通过；本地虚拟环境未安装 ruff，未宣称 lint 通过。自动化截图已查看，显示虚构订单与登录状态。
 

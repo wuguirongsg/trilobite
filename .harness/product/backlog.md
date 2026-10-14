@@ -33,7 +33,7 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
-- [2026-10-14] [用户·VERIFY·experimental] 已授权可见 Playwright 最小闭环测试：隔离 Python 脚本、两个 loopback 虚构站点、专用 persistent profile、命令接管门、跨站与正常重启登录。自动化 9 项通过；真实人工订单站通过，采购站交还等待核验。修复同步等待阻塞 route 回调导致转圈，并补新标签前台切换。无真实模型/research_agent、账户或交易，features 不变。见 `docs/testing/2026-10-14-headed-session-spike.md`。
+- [2026-10-14] [用户·VERIFY·experimental] 已授权可见 Playwright 最小闭环测试：隔离 Python 脚本、两个 loopback 虚构站点、专用 persistent profile、命令接管门、跨站与正常重启登录。自动化与真实人工各 9 项通过，人工两站交还后重新感知、关闭重开登录保留均有日志，进程退出 0。修复同步等待阻塞 route 回调导致转圈，并补新标签前台切换。无真实模型/research_agent、账户或交易，features 不变。见 `docs/testing/2026-10-14-headed-session-spike.md`。
 
 - [2026-10-14] [用户·DESIGN·Proposed] 放宽自建/内嵌浏览器约束：复用 research_agent + Playwright 驱动独立可见 Chromium、专用持久登录 profile、人工登录/接管与跨 Ozon→1688 长期任务。建议优先持久会话与工具适配，再补业务 checkpoint/恢复；CEF 保留，交易提交/支付首版人工。仅方案，未授权迁移或真实交易，Sprint/features 不变。见 `.harness/registry/decisions/2026-10-14-headed-browser-collaboration.md`。
 
