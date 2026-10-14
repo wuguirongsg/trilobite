@@ -27,6 +27,49 @@ pub fn toolbar_url() -> String {
 #[derive(Clone, Debug, PartialEq)]
 pub enum ToolbarCommand { Back, Forward, Reload, Open(String) }
 
+#[derive(Clone, Debug, PartialEq)]
+pub enum ChatCommand { Send { text:String, attach:bool }, Stop, Privacy }
+
+#[derive(Clone,Debug,PartialEq)]
+pub struct SnapshotKey { pub id:String, pub epoch:u64, pub url:String, pub frame:String }
+pub fn snapshot_current(pending:&SnapshotKey,current:&SnapshotKey,privacy:bool)->bool {
+    !privacy && pending==current
+}
+
+pub fn chat_command(raw:&str,source:&str,main:bool,gesture:bool,redirect:bool,method:&str)->Option<ChatCommand> {
+    if source!=trusted_pane_url() || !main || !gesture || redirect || method!="GET" || raw.len()>96000 {return None}
+    let url=Url::parse(raw).ok()?;
+    if url.scheme()!="https" || url.host_str()!=Some("trilobite-chat.invalid") || url.port().is_some()
+        || !url.username().is_empty() || url.password().is_some() || url.fragment().is_some(){return None}
+    let pairs:Vec<_>=url.query_pairs().collect();
+    match (url.path(),pairs.as_slice()) {
+        ("/stop",[])=>Some(ChatCommand::Stop),
+        ("/privacy",[])=>Some(ChatCommand::Privacy),
+        ("/send",[(key,text)]) if key=="message" && !text.trim().is_empty() && text.len()<=16000=>Some(ChatCommand::Send{text:text.trim().into(),attach:false}),
+        ("/send",[(key,text),(attach,on)]) if key=="message" && attach=="attach" && on=="on" && !text.trim().is_empty() && text.len()<=16000=>Some(ChatCommand::Send{text:text.trim().into(),attach:true}),
+        _=>None,
+    }
+}
+
+/// Renderer output is untrusted data, never a new tool/host command.
+pub fn validate_snapshot(raw:&str)->Option<serde_json::Value> {
+    if raw.len()>64000{return None}
+    let mut page:serde_json::Value=serde_json::from_str(raw).ok()?;
+    if page.get("blocked")?.as_bool()? {return None}
+    let text=page.get("text")?.as_str()?;
+    if text.is_empty() || text.len()>48000 || page.get("title")?.as_str()?.len()>800{return None}
+    let raw_url=page.get("url")?.as_str()?;
+    if raw_url.len()>8192{return None}
+    let url=if raw_url=="本地测试页"{raw_url.to_string()} else {
+        let mut url=Url::parse(raw_url).ok()?;
+        if !matches!(url.scheme(),"http"|"https"){return None}
+        url.set_query(None);url.set_fragment(None);url.set_username("").ok()?;url.set_password(None).ok()?;
+        url.to_string()
+    };
+    page["url"]=url.into();
+    Some(page)
+}
+
 /// Only a gesture in the exact fixed toolbar main document can issue these
 /// bounded manual-navigation intents. These URLs are canceled before networking.
 pub fn toolbar_command(raw: &str, source: &str, main: bool, gesture: bool, redirect: bool, method: &str) -> Option<ToolbarCommand> {
@@ -95,7 +138,7 @@ pub fn navigation_allowed(raw: &str, fixture: &str, fixture_port: Option<u16>) -
         Some(Host::Domain(name)) => {
             !matches!(
                 name.trim_end_matches('.'),
-                "localhost" | "localhost.localdomain" | "trilobite-chrome.invalid"
+                "localhost" | "localhost.localdomain" | "trilobite-chrome.invalid" | "trilobite-chat.invalid"
             ) && !name.trim_end_matches('.').ends_with(".localhost")
                 && !name.trim_end_matches('.').ends_with(".local")
         }
@@ -304,24 +347,60 @@ mod tests {
         assert!(!html.contains("<script"));
         assert!(!html.contains("<iframe"));
         assert!(html.contains("connect-src 'none'"));
-        assert!(html.contains("form-action 'none'"));
-        assert!(!html.contains("<form"));
-        assert!(!html.contains("https://"));
+        assert!(html.contains("script-src 'none'"));
+        assert!(html.contains("form-action https://trilobite-chat.invalid"));
+        assert!(!navigation_allowed("https://trilobite-chat.invalid/send", "", None));
     }
     #[test]
-    fn conversation_preview_is_honest_disabled_and_process_is_collapsed() {
+    fn conversation_starts_disconnected_and_process_is_collapsed() {
         let html = include_str!("../assets/workspace.html");
-        assert!(html.contains("Agent 尚未接入"));
-        assert!(html.contains("示例对话 · 不会发送消息或执行操作"));
-        assert!(html.contains("<textarea disabled"));
+        assert!(html.contains("正在连接主应用"));
+        assert!(html.contains("网页操作仍由你完成"));
+        assert!(html.contains("name=\"message\" disabled"));
         assert!(html.contains("<details>"));
         assert!(!html.contains("<details open"));
-        for button in html.split("<button").skip(1) {
-            assert!(button.split('>').next().unwrap().contains("disabled"));
-        }
+        assert!(html.contains("id=\"send\" disabled"));
+        assert!(html.contains("id=\"stop\" disabled"));
+        let sync=include_str!("../assets/chat-sync.js");
+        assert!(sync.contains(".textContent="));
+        assert!(!sync.contains("innerHTML"));
         for claim in ["Zero-Leakage", "C0 GRADE", "TLS 1.3", "Protobuf", "animate-pulse"] {
             assert!(!html.contains(claim), "unexpected claim: {claim}");
         }
+    }
+    #[test]
+    fn chat_intents_require_exact_trusted_user_main_frame() {
+        let source=trusted_pane_url();
+        let raw="https://trilobite-chat.invalid/send?message=%E4%BD%A0%E5%A5%BD&attach=on";
+        assert_eq!(chat_command(raw,&source,true,true,false,"GET"),Some(ChatCommand::Send{text:"你好".into(),attach:true}));
+        for other in [toolbar_url(),fixture_url(),"https://example.com".into()] {
+            assert!(chat_command(raw,&other,true,true,false,"GET").is_none());
+        }
+        for (main,gesture,redirect,method) in [(false,true,false,"GET"),(true,false,false,"GET"),(true,true,true,"GET"),(true,true,false,"POST")] {
+            assert!(chat_command(raw,&source,main,gesture,redirect,method).is_none());
+        }
+        for raw in ["https://trilobite-chat.invalid/send?message=a&message=b","https://trilobite-chat.invalid/send?message=a&tools=x","https://trilobite-chat.invalid/privacy?x=y","https://trilobite-chat.invalid/send?message=","https://trilobite-chat.invalid/exec","http://trilobite-chat.invalid/stop","https://trilobite-chat.invalid:1234/stop"] {
+            assert!(chat_command(raw,&source,true,true,false,"GET").is_none(),"{raw}");
+        }
+    }
+    #[test]
+    fn snapshot_is_bounded_and_url_secrets_are_removed() {
+        let raw=serde_json::json!({"blocked":false,"url":"https://user:secret@example.com/path?token=secret#private","title":"测试","text":"内容","truncated":false});
+        let page=validate_snapshot(&raw.to_string()).unwrap();
+        assert_eq!(page["url"],"https://example.com/path");
+        assert!(validate_snapshot("{\"blocked\":true}").is_none());
+        assert!(validate_snapshot(&serde_json::json!({"blocked":false,"url":"file:///secret","title":"t","text":"x"}).to_string()).is_none());
+        assert!(validate_snapshot(&serde_json::json!({"blocked":false,"url":"https://example.com","title":"t","text":"x".repeat(48001)}).to_string()).is_none());
+    }
+    #[test]
+    fn snapshot_gate_rejects_privacy_navigation_wrong_frame_and_expired_id() {
+        let key=SnapshotKey{id:"1".into(),epoch:2,url:"https://example.com/".into(),frame:"main".into()};
+        assert!(snapshot_current(&key,&key,false));
+        assert!(!snapshot_current(&key,&key,true));
+        let mut stale=key.clone();stale.id="old".into();assert!(!snapshot_current(&stale,&key,false));
+        stale=key.clone();stale.epoch=1;assert!(!snapshot_current(&stale,&key,false));
+        stale=key.clone();stale.url="https://example.org/".into();assert!(!snapshot_current(&stale,&key,false));
+        stale=key.clone();stale.frame="iframe".into();assert!(!snapshot_current(&stale,&key,false));
     }
     #[test]
     fn address_is_normalized_but_is_not_the_gate() {

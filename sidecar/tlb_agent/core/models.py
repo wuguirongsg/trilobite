@@ -83,6 +83,9 @@ class ChatRequest(BaseModel):
     origin: Literal["user", "companion_loop", "inner_b", "inner_b_recon", "inner_a"] = "user"
     # 工具白名单（按工具名过滤）。None 表示不限制；内在智能体 B 用它实现物理只读。
     tool_allowlist: list[str] | None = None
+    # 限制型模式：浏览器右栏仅分析显式附带的证据，不访问项目或执行工具。
+    # 不授予能力；即使调用方给出 allowlist，也强制无工具。
+    browser_readonly: bool = False
 
 
 class ChatTitleRequest(BaseModel):

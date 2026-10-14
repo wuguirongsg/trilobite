@@ -7,7 +7,7 @@
 //! kept as an explicit fallback and is used when no helper bundle is available.
 
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command};
+use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 
 use tauri::Manager;
@@ -118,10 +118,16 @@ pub async fn open_cef_browser_workspace(
             .data_root,
     );
     std::fs::create_dir_all(&data_root).map_err(|e| format!("无法创建浏览器数据目录: {e}"))?;
-    let child = Command::new(&executable)
+    let mut child = Command::new(&executable)
         .env("TLB_CEF_DATA_ROOT", &data_root)
+        .env("TLB_CEF_CHAT_PIPE", "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
         .spawn()
         .map_err(|e| format!("启动 CEF 浏览器失败: {e}"))?;
+    if let (Some(input), Some(output)) = (child.stdin.take(), child.stdout.take()) {
+        crate::browser_chat::attach(app.clone(), input, output);
+    }
     *state
         .child
         .lock()

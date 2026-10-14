@@ -15,6 +15,7 @@ from tlb_agent.agents.research_agent import (
     _normalize_dsml_tags,
     _parse_dsml_tool_calls,
     _needs_unbound_project_selection,
+    _request_tools,
     _astream_filtered_events,
     _astream_message_with_thought,
     _tool_binding_kwargs,
@@ -41,6 +42,19 @@ def test_unbound_file_or_project_access_requires_project_selection():
     assert _needs_unbound_project_selection(file_request, file_request.messages[0].content)
     assert _needs_unbound_project_selection(project_request, project_request.messages[0].content)
     assert not _needs_unbound_project_selection(plain_question, plain_question.messages[0].content)
+
+
+def test_browser_readonly_skips_project_discovery_and_never_gets_tools():
+    req = ChatRequest(browser_readonly=True, tool_allowlist=["shell_exec"], messages=[
+        ChatMessage(role="user", content="分析本次网页里的测试项目和 README.md 标签")
+    ])
+    assert not _needs_unbound_project_selection(req, req.messages[0].content)
+    tools = [SimpleNamespace(name="shell_exec"), SimpleNamespace(name="read_file")]
+    assert _request_tools(req, tools) == []
+    ordinary = ChatRequest(messages=req.messages, tool_allowlist=["read_file"])
+    assert _request_tools(ordinary, tools) == [tools[1]]
+    ordinary.tool_allowlist = None
+    assert _request_tools(ordinary, tools) is tools
 
 
 def test_parse_deepseek_namespaced_dsml_tool_call():

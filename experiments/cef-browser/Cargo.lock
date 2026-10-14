@@ -1167,11 +1167,13 @@ version = "0.0.1"
 dependencies = [
  "base64 0.22.1",
  "cef",
+ "libc",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
  "plist",
  "semver",
+ "serde_json",
  "url",
 ]
 

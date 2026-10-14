@@ -1,4 +1,5 @@
 use cef::{args::Args, *};
+mod perception;
 
 fn main() {
     let args = Args::new();
@@ -16,9 +17,10 @@ fn main() {
         loader
     };
     let _ = api_hash(sys::CEF_API_VERSION_LAST, 0);
+    let mut app = perception::app();
     let code = execute_process(
         Some(args.as_main_args()),
-        None::<&mut App>,
+        Some(&mut app),
         std::ptr::null_mut(),
     );
     std::process::exit(code.max(0));

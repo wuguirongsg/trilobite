@@ -1,0 +1,369 @@
+//! All renderer/Views state lives on CEF's UI thread. Only owned JSON crosses
+//! the private stdio pipe; no remote-debug port or page-callable bridge exists.
+use base64::{Engine, engine::general_purpose::STANDARD};
+use cef::*;
+use serde_json::{Value, json};
+use std::cell::RefCell;
+use std::io::Write;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+static PIPE: AtomicBool = AtomicBool::new(false);
+static STOPPING: AtomicBool = AtomicBool::new(false);
+static READER: Mutex<Option<std::thread::JoinHandle<()>>> = Mutex::new(None);
+#[derive(Default)]
+struct State {
+    pane: Option<Browser>,
+    connected: bool,
+    busy: bool,
+    privacy: bool,
+    epoch: u64,
+    counter: u64,
+    pending: Option<Pending>,
+    messages: Vec<Value>,
+    status: String,
+    clear: bool,
+    draft: String,
+}
+struct Pending {
+    key: trilobite_cef_c0::SnapshotKey,
+    text: String,
+}
+thread_local! { static STATE:RefCell<State>=RefCell::new(State::default()); }
+
+fn send(value: Value) -> bool {
+    if !PIPE.load(Ordering::SeqCst) {
+        return false;
+    }
+    let mut out = std::io::stdout().lock();
+    serde_json::to_writer(&mut out, &value).is_ok()
+        && out.write_all(b"\n").is_ok()
+        && out.flush().is_ok()
+}
+
+pub fn start() {
+    if std::env::var("TLB_CEF_CHAT_PIPE").as_deref() != Ok("1") {
+        return;
+    }
+    PIPE.store(true, Ordering::SeqCst);
+    send(json!({"type":"ready","version":1}));
+    let thread = std::thread::spawn(|| {
+        let mut bytes = Vec::new();
+        let mut chunk = [0u8; 8192];
+        'reading: while !STOPPING.load(Ordering::SeqCst) {
+            let mut fd = libc::pollfd {
+                fd: 0,
+                events: libc::POLLIN,
+                revents: 0,
+            };
+            // Only the inherited private pipe. A bounded poll lets shutdown
+            // join this CEF-calling thread before unloading the framework.
+            if unsafe { libc::poll(&mut fd, 1, 100) } <= 0 {
+                continue;
+            }
+            let n = unsafe { libc::read(0, chunk.as_mut_ptr().cast(), chunk.len()) };
+            if n <= 0 {
+                break;
+            }
+            bytes.extend_from_slice(&chunk[..n as usize]);
+            if bytes.len() > 256 * 1024 {
+                break;
+            }
+            while let Some(end) = bytes.iter().position(|b| *b == b'\n') {
+                let line: Vec<_> = bytes.drain(..end + 1).collect();
+                let Ok(event) = serde_json::from_slice::<Value>(&line) else {
+                    break 'reading;
+                };
+                if STOPPING.load(Ordering::SeqCst) {
+                    break 'reading;
+                }
+                let mut task = PipeEvent::new(event);
+                post_task(ThreadId::UI, Some(&mut task));
+            }
+        }
+        PIPE.store(false, Ordering::SeqCst);
+        if !STOPPING.load(Ordering::SeqCst) {
+            let mut task = PipeEvent::new(json!({"type":"disconnected"}));
+            post_task(ThreadId::UI, Some(&mut task));
+        }
+    });
+    *READER.lock().expect("reader thread slot") = Some(thread);
+}
+
+pub fn shutdown() {
+    STOPPING.store(true, Ordering::SeqCst);
+    if let Some(reader) = READER.lock().expect("reader thread slot").take() {
+        let _ = reader.join();
+    }
+    STATE.with(|s| *s.borrow_mut() = State::default());
+}
+
+pub fn ready(browser: &Browser) {
+    STATE.with(|s| s.borrow_mut().pane = Some(browser.clone()));
+    sync();
+}
+pub fn is_pane(browser: &Browser) -> bool {
+    STATE.with(|s| {
+        s.borrow()
+            .pane
+            .as_ref()
+            .is_some_and(|b| b.identifier() == browser.identifier())
+    })
+}
+pub fn closed(browser: &Browser) {
+    if is_pane(browser) {
+        send(json!({"type":"stop"}));
+        STATE.with(|s| {
+            let mut s = s.borrow_mut();
+            s.pane = None;
+            s.pending = None;
+            s.connected = false;
+        });
+    }
+}
+pub fn navigating() {
+    STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        s.epoch = s.epoch.wrapping_add(1);
+        if s.pending.take().is_some() {
+            s.busy = false;
+            s.status = "页面已切换，未发送页面内容。请重新附带当前页。".into();
+        }
+    });
+    sync();
+}
+fn sync() {
+    STATE.with(|state| {
+        let mut s=state.borrow_mut();
+        let Some(frame)=s.pane.as_ref().and_then(|b|b.main_frame()) else{return};
+        if CefString::from(&frame.url()).to_string()!=trilobite_cef_c0::trusted_pane_url(){return}
+        let data=json!({"connected":s.connected,"busy":s.busy,"privacy":s.privacy,"messages":s.messages,"status":s.status,"clear":s.clear,"draft":s.draft});
+        s.clear=false;s.draft.clear();
+        let script=format!("{{const state=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob('{}'),c=>c.charCodeAt(0))));{}}}",STANDARD.encode(data.to_string()),include_str!("../assets/chat-sync.js"));
+        frame.execute_java_script(Some(&CefString::from(script.as_str())),None,0);
+    });
+}
+fn fail(message: &str) {
+    STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        s.busy = false;
+        s.pending = None;
+        s.status = message.into();
+    });
+    sync();
+}
+fn dispatch(text: String, page: Option<Value>) {
+    if !send(json!({"type":"send","text":text,"page":page})) {
+        fail("对话连接已断开，请关闭浏览器窗口后从主应用重新打开。");
+        return;
+    }
+    STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        s.pending = None;
+        s.clear = true;
+        if s.messages.len() >= 8 {
+            s.messages.drain(..2);
+        }
+        let source = page.as_ref().map(|p| {
+            format!(
+                "{} · {}",
+                p["title"].as_str().unwrap_or(""),
+                p["url"].as_str().unwrap_or("")
+            )
+        });
+        s.messages
+            .push(json!({"role":"user","text":text,"page":page.is_some(),"source":source}));
+        s.messages.push(json!({"role":"assistant","text":""}));
+        s.status = if page.is_some() {
+            "已附带当前页可见文本，等待回复…"
+        } else {
+            "等待回复…"
+        }
+        .into();
+    });
+    sync();
+}
+
+pub fn command(command: trilobite_cef_c0::ChatCommand) {
+    use trilobite_cef_c0::ChatCommand;
+    match command {
+        ChatCommand::Privacy => {
+            STATE.with(|s| {
+                let mut s = s.borrow_mut();
+                s.privacy = !s.privacy;
+                if s.privacy {
+                    if s.pending.take().is_some() {
+                        s.busy = false;
+                    } else if s.busy {
+                        send(json!({"type":"stop"}));
+                    }
+                }
+                s.status = if s.privacy {
+                    "隐私模式：禁止读取当前页；已发送的内容无法撤回。"
+                } else {
+                    "隐私模式已关闭；仍需逐条勾选才读取当前页。"
+                }
+                .into();
+            });
+            sync();
+        }
+        ChatCommand::Stop => {
+            STATE.with(|s| {
+                let mut s = s.borrow_mut();
+                if s.pending.take().is_some() {
+                    s.busy = false;
+                    s.status = "已取消页面读取，未发送。".into();
+                } else if s.busy {
+                    send(json!({"type":"stop"}));
+                    s.status = "正在停止…".into();
+                }
+            });
+            sync();
+        }
+        ChatCommand::Send { text, attach } => {
+            let allowed = STATE.with(|s| {
+                let mut s = s.borrow_mut();
+                if !s.connected || s.busy {
+                    return false;
+                }
+                if attach && s.privacy {
+                    s.status = "隐私模式下不能附带当前页。".into();
+                    return false;
+                }
+                s.busy = true;
+                true
+            });
+            if !allowed {
+                sync();
+                return;
+            }
+            if !attach {
+                dispatch(text, None);
+                return;
+            }
+            let Some(frame) = crate::host::main_browser().and_then(|b| b.main_frame()) else {
+                fail("当前页面未就绪，请稍后重试。");
+                return;
+            };
+            let id = STATE.with(|s| {
+                let mut s = s.borrow_mut();
+                s.counter += 1;
+                let id = s.counter.to_string();
+                s.pending = Some(Pending {
+                    key: trilobite_cef_c0::SnapshotKey {
+                        id: id.clone(),
+                        epoch: s.epoch,
+                        url: CefString::from(&frame.url()).to_string(),
+                        frame: CefString::from(&frame.identifier()).to_string(),
+                    },
+                    text,
+                });
+                s.status = "正在读取当前页可见文本…".into();
+                id
+            });
+            sync();
+            if let Some(mut message) =
+                process_message_create(Some(&CefString::from("tlb.page.snapshot.v1")))
+            {
+                if let Some(list) = message.argument_list() {
+                    list.set_string(0, Some(&CefString::from(id.as_str())));
+                }
+                frame.send_process_message(ProcessId::RENDERER, Some(&mut message));
+            }
+            let mut task = SnapshotTimeout::new(id);
+            post_delayed_task(ThreadId::UI, Some(&mut task), 5000);
+        }
+    }
+}
+
+pub fn snapshot(
+    browser: Option<&mut Browser>,
+    frame: Option<&mut Frame>,
+    source: ProcessId,
+    message: Option<&mut ProcessMessage>,
+) -> i32 {
+    let (Some(browser), Some(frame), Some(message)) = (browser, frame, message) else {
+        return 1;
+    };
+    if source != ProcessId::RENDERER
+        || frame.is_main() != 1
+        || CefString::from(&message.name()).to_string() != "tlb.page.snapshot.result.v1"
+        || crate::host::main_browser().is_none_or(|b| b.identifier() != browser.identifier())
+    {
+        return 1;
+    }
+    let Some(args) = message.argument_list() else {
+        return 1;
+    };
+    let id = CefString::from(&args.string(0)).to_string();
+    let text = STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        let pending = s.pending.as_ref()?;
+        let current = trilobite_cef_c0::SnapshotKey {
+            id,
+            epoch: s.epoch,
+            url: CefString::from(&frame.url()).to_string(),
+            frame: CefString::from(&frame.identifier()).to_string(),
+        };
+        if !trilobite_cef_c0::snapshot_current(&pending.key, &current, s.privacy) {
+            return None;
+        }
+        s.pending.take().map(|p| p.text)
+    });
+    if let Some(text) = text {
+        if let Some(page) =
+            trilobite_cef_c0::validate_snapshot(&CefString::from(&args.string(1)).to_string())
+        {
+            dispatch(text, Some(page));
+        } else {
+            fail(
+                "未读取页面：可能是登录、验证码、正在输入的表单或无可见正文。请手动完成后重试，或取消附页仅发送问题。",
+            );
+        }
+    }
+    1
+}
+
+wrap_task! {
+    pub struct ChatIntent { value:trilobite_cef_c0::ChatCommand }
+    impl Task { fn execute(&self){command(self.value.clone());} }
+}
+wrap_task! {
+    struct SnapshotTimeout { id:String }
+    impl Task {
+        fn execute(&self) {
+            if STATE.with(|s|s.borrow().pending.as_ref().is_some_and(|p|p.key.id==self.id)) {fail("页面读取超时，未发送。请稍后重试或取消附带当前页。");}
+        }
+    }
+}
+wrap_task! {
+    struct PipeEvent { value:Value }
+    impl Task {
+        fn execute(&self) {
+            let event=&self.value;
+            STATE.with(|s|{
+                let mut s=s.borrow_mut();
+                match event.get("type").and_then(Value::as_str) {
+                    Some("connected") if event.get("version")==Some(&json!(1))=>{s.connected=true;s.status="对话已连接；网页操作仍由你完成。".into();}
+                    Some("token") if s.busy=>{
+                        if let Some(last)=s.messages.last_mut() {
+                            let text=last["text"].as_str().unwrap_or("").to_string();
+                            let delta=event.get("text").and_then(Value::as_str).unwrap_or("");
+                            if text.len()+delta.len()<=64000 {last["text"]=format!("{text}{delta}").into();}
+                        }
+                        s.status="正在回复…".into();
+                    }
+                    Some("done")=>{s.busy=false;s.status="回复完成 · 未操作网页".into();}
+                    Some("error"|"cancelled")=>{
+                        s.busy=false;s.pending=None;s.status=event.get("message").and_then(Value::as_str).unwrap_or("回复中断，请重试。").into();
+                        if event["type"]=="error" {
+                            s.draft=s.messages.iter().rev().find(|v|v["role"]=="user").and_then(|v|v["text"].as_str()).unwrap_or("").into();
+                        }
+                    }
+                    Some("disconnected")=>{s.connected=false;s.busy=false;s.pending=None;s.status="对话连接已断开，请关闭窗口后从主应用重新打开。".into();}
+                    _=>{}
+                }
+            });sync();
+        }
+    }
+}

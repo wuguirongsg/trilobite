@@ -21,6 +21,8 @@ pub fn close_all() {
     }
 }
 
+pub fn main_browser()->Option<Browser> { MAIN_BROWSER.with(|b|b.borrow().clone()) }
+
 pub fn zoom(delta: Option<f64>) {
     let browsers = MAIN_BROWSER.with(|b| b.borrow().clone().into_iter().collect::<Vec<_>>());
     for browser in browsers {
@@ -59,7 +61,7 @@ wrap_browser_process_handler! {
             };
             let mut trusted_context = request_context_create_context(Some(&trusted_context_settings), None)
                 .expect("CEF trusted request context");
-            let mut trusted_client = TrustedClient::new(ProbeLife::new(false, None), TrustedRequests::new(trusted_url.clone()));
+            let mut trusted_client = TrustedClient::new(ProbeLife::new(false, None), TrustedRequests::new(trusted_url.clone()), ChatReady::new());
             let mut trusted_delegate = ProbeView::new();
             let trusted_view = browser_view_create(
                 Some(&mut trusted_client),
@@ -188,6 +190,7 @@ wrap_display_handler! {
         fn on_address_change(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, url: Option<&CefString>) {
             if frame.map(|f| f.is_main()).unwrap_or(0) != 1 { return; }
             let Some(url) = url else { return };
+            crate::chat::navigating();
             let text = url.to_string();
             // The local fixture is a data: URL; its opaque payload would look
             // broken in the bar. Blank it, as the WebKit workspace hides its
@@ -248,7 +251,7 @@ wrap_window_delegate! {
         fn on_window_created(&self, window: Option<&mut Window>) {
             if let (Some(window), Some(browser), Some(trusted), Some(chrome)) = (window, self.browser_view.borrow().as_ref(), self.trusted_view.borrow().as_ref(), self.toolbar_view.borrow().as_ref()) {
                 WORKSPACE_WINDOW.with(|cell| *cell.borrow_mut() = Some(window.clone()));
-                window.set_title(Some(&CefString::from("Trilobite · 浏览器工作区（手动版）")));
+                window.set_title(Some(&CefString::from("Trilobite · 浏览器工作区")));
                 // Toolbar construction happens below; the main browser handle is
                 // captured earlier in ProbeLife::on_after_created.
 
@@ -364,11 +367,9 @@ wrap_client! {
         fn download_handler(&self) -> Option<DownloadHandler> { Some(DenyDownloads::new()) }
         fn dialog_handler(&self) -> Option<DialogHandler> { Some(DenyFiles::new()) }
         fn permission_handler(&self) -> Option<PermissionHandler> { Some(DenyPermissions::new()) }
-        fn on_process_message_received(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>,
-            _source_process: ProcessId, _message: Option<&mut ProcessMessage>) -> i32 {
-            // Even a renderer-created CEF process message is not a host command surface.
-            eprintln!("C0 renderer process message denied");
-            1
+        fn on_process_message_received(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>,
+            source: ProcessId, message: Option<&mut ProcessMessage>) -> i32 {
+            crate::chat::snapshot(browser,frame,source,message)
         }
     }
 }
@@ -465,10 +466,11 @@ wrap_task! {
 }
 
 wrap_client! {
-    struct TrustedClient { life: LifeSpanHandler, requests: RequestHandler }
+    struct TrustedClient { life: LifeSpanHandler, requests: RequestHandler, loading:LoadHandler }
     impl Client {
         fn life_span_handler(&self) -> Option<LifeSpanHandler> { Some(self.life.clone()) }
         fn request_handler(&self) -> Option<RequestHandler> { Some(self.requests.clone()) }
+        fn load_handler(&self) -> Option<LoadHandler> { Some(self.loading.clone()) }
         fn download_handler(&self) -> Option<DownloadHandler> { Some(DenyDownloads::new()) }
         fn dialog_handler(&self) -> Option<DialogHandler> { Some(DenyFiles::new()) }
         fn permission_handler(&self) -> Option<PermissionHandler> { Some(DenyPermissions::new()) }
@@ -538,6 +540,7 @@ wrap_life_span_handler! {
         fn on_before_close(&self, browser: Option<&mut Browser>) {
             if let Some(browser) = browser {
                 let id = browser.identifier();
+                crate::chat::closed(browser);
                 for clear in [&MAIN_BROWSER, &TOOLBAR_BROWSER] {
                     clear.with(|cell| {
                         if cell.borrow().as_ref().is_some_and(|b| b.identifier() == id) {
@@ -585,6 +588,7 @@ wrap_request_handler! {
             if frame.is_some_and(|f| f.is_main() == 1) {
                 let allowed = request.is_some_and(|r| trilobite_cef_c0::navigation_allowed(&CefString::from(&r.url()).to_string(), &self.fixture, self.fixture_port));
                 if !allowed { eprintln!("C0 top-level navigation denied"); return 1; }
+                crate::chat::navigating();
             }
             0
         }
@@ -594,16 +598,24 @@ wrap_request_handler! {
 wrap_request_handler! {
     struct TrustedRequests { trusted_url: String }
     impl RequestHandler {
-        fn on_before_browse(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, request: Option<&mut Request>,
-            _user_gesture: i32, _is_redirect: i32) -> i32 {
-            let allowed = request.is_some_and(|r| trilobite_cef_c0::trusted_navigation_allowed(
-                &CefString::from(&r.url()).to_string(), &self.trusted_url,
-            ));
-            if !allowed {
-                eprintln!("C0 trusted pane navigation denied");
-                return 1;
+        fn on_before_browse(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, request: Option<&mut Request>,
+            gesture: i32, redirect: i32) -> i32 {
+            let (Some(browser),Some(frame),Some(request))=(browser,frame,request) else{return 1};
+            let target=CefString::from(&request.url()).to_string();
+            if target==self.trusted_url&&frame.is_main()==1{return 0}
+            if crate::chat::is_pane(browser) && let Some(value)=trilobite_cef_c0::chat_command(&target,&CefString::from(&frame.url()).to_string(),frame.is_main()==1,gesture==1,redirect==1,&CefString::from(&request.method()).to_string()) {
+                let mut task=crate::chat::ChatIntent::new(value);post_task(ThreadId::UI,Some(&mut task));
             }
-            0
+            1
+        }
+    }
+}
+
+wrap_load_handler! {
+    struct ChatReady;
+    impl LoadHandler {
+        fn on_load_end(&self,browser:Option<&mut Browser>,frame:Option<&mut Frame>,_status:i32) {
+            if frame.is_some_and(|f|f.is_main()==1&&CefString::from(&f.url()).to_string()==trilobite_cef_c0::trusted_pane_url())&&let Some(browser)=browser {crate::chat::ready(browser);}
         }
     }
 }

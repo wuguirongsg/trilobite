@@ -4,6 +4,7 @@ compile_error!(
 );
 
 mod host;
+mod chat;
 #[cfg(target_os = "macos")]
 mod mac;
 
@@ -62,8 +63,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     {
         return Err("CEF initialize failed (sandbox was not disabled)".into());
     }
-    eprintln!("CEF C0 initialized; sandbox requested; bounded local toolbar; no Agent, generic IPC or debug port");
+    chat::start();
+    eprintln!("CEF initialized; sandbox requested; private text chat; no generic IPC or debug port");
     run_message_loop();
+    eprintln!("CEF message loop ended");
+    chat::shutdown();
+    eprintln!("CEF chat reader stopped; beginning framework shutdown");
     shutdown();
+    eprintln!("CEF framework shutdown complete");
     Ok(())
 }

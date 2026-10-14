@@ -1,9 +1,10 @@
 # CEF C0 feasibility probe — experimental
 
-Independent macOS-only Rust/CEF host. Does **not** replace Trilobite's WK entry,
-start the Agent/sidecar, read credentials, expose IPC/CDP, or import browser profiles.
-The right-side conversation-first preview is a fixed local document in a separate
-request context; it is not yet a functioning Agent workspace or trusted IPC design.
+Independent macOS-only Rust/CEF host. The main app's managed entry launches it;
+WK remains a fallback. It does not start its own sidecar, read credentials, expose
+CDP or import browser profiles. The right pane is a fixed local document in a
+separate request context. Experimental text chat and explicit one-turn visible
+page snapshots use a private parent/child pipe, not a public browser control API.
 Windows sandbox bootstrap remains planned.
 No claim of Baidu/1688 compatibility or full C0 acceptance yet.
 
@@ -41,9 +42,10 @@ it automatically. Do not use real accounts in C0. Default page reuses the local
 fictional manual-input fixture, embedded in a fixed data URL (no local file access).
 To check a public site, set `TLB_CEF_URL=https://example.com/` before launch.
 This is a manually operable C1 workspace with a toolbar (back / forward / reload) and a typed address field; the top-level navigation gate still applies. The left view
-hosts the allowed page; the 360px right view is fixed local preview content with a
-separate no-Cookie request context, no iframe/DOM sharing, and no host bridge. The
-Agent connection remains planned. Closing the window exits, not hides.
+hosts the allowed page; the 360px right view uses a separate no-Cookie request
+context, with no iframe/DOM sharing. Chat only connects when launched by a parent
+providing the private pipe. Standalone launches remain disconnected. Closing the
+window exits, not hides.
 The native Edit menu supports select-all/paste; the View menu supports zoom/reset.
 The unified titlebar keeps native macOS window buttons and uses inline SVG
 navigation icons in a fixed local HTML view. Its 56px toolbar uses the approved Stitch-inspired light palette
@@ -57,14 +59,19 @@ toolbar browser, exact fixed main document, user gesture and no redirect. Every
 other toolbar navigation is denied. The external navigation gate still applies to
 open commands; the reserved command hostname is denied in external views. Host state
 sync is text-only into the fixed toolbar (base64 encoded); no page scripts, generic
-IPC, external-page JS injection or Agent bridge is enabled. Toolbar page zoom is fixed.
+IPC or Agent controls are enabled in the toolbar. Toolbar page zoom is fixed.
 Chinese paste is verified, but Chinese IME composition/candidates are not yet verified.
 
-The manual-only visual adaptation has a sample conversation, collapsed process/result
-sections, and a fixed bottom composer. Sending, attachments, takeover, stop and export
-are disabled placeholders explicitly labeled as previews. The local pane has no
-scripts, network requests or Agent bridge. See the scoped [design](DESIGN.md) and
-[visual test report](../../docs/testing/2026-10-13-browser-manual-visual.md).
+The conversation-first pane now has real messages, a collapsed process section,
+fixed composer, stop and privacy controls. Page scripts/network remain disabled;
+three narrow user form intents are intercepted natively. Only an explicit checked
+attachment reads the current viewport via a fixed renderer extraction program.
+No screenshots, arbitrary JS tools, auto-navigation/click/typing or takeover exist.
+The parent forces an empty tool allowlist and `browser_readonly` mode in the existing
+Agent. Replies are plain text. Recent UI history is bounded/in-memory; run events
+are retained by the existing sidecar ledger. Privacy cannot retract sent content.
+See the [read-only chat design](../../docs/design/2026-10-14-browser-chat-readonly.md)
+and [test report](../../docs/testing/2026-10-14-browser-chat-readonly.md).
 
 ## Synthetic persistence check
 
@@ -98,7 +105,7 @@ the host callbacks. These code paths do not constitute a full security audit.
 
 CEF's default Chromium background services/component downloads remain enabled;
 the native test observed component caches and background network activity. No
-Agent/model integration is present, but this is **not an offline browser**.
+automatic Agent browsing is enabled, but this is **not an offline browser**.
 Privacy, component/update policy and release signing must be reviewed before
 product integration; do not disable security updates as a shortcut.
 
@@ -108,13 +115,12 @@ product integration; do not disable security updates as a shortcut.
   (pasting Chinese does not prove IME), copy/paste and zoom.
 - Dedicated profile keeps a synthetic persistent Cookie after orderly exit/restart.
 - Framework/helper layout, default sandbox, clean shutdown/process cleanup.
-- Fixed local-status/external-renderer separation and no bridge: implemented only as
-  a narrow C0 containment check; authenticated trusted IPC and hostile-page testing
-  remain unimplemented.
+- Fixed local/external-renderer separation: narrow chat form/pipe gates are
+  experimental, not a general trusted IPC or complete hostile-page security audit.
 - Native Windows minimum build/start (not implemented or verified on this Mac).
 
 Until these are recorded, `feat-browser-cef-feasibility` stays false. The manual C1
 toolbar, managed entry and visual adaptation are incremental experimental work;
-Agent connection and further migration gates remain separate. See the migration plan under `docs/design/`.
+Agent operation tools and further migration gates remain separate. See the migration plan under `docs/design/`.
 The macOS evidence and remaining gates are recorded in
 [the C0 test report](../../docs/testing/2026-10-12-cef-c0-feasibility.md).

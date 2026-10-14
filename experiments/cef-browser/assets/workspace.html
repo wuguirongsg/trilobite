@@ -28,7 +28,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; connect-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action https://trilobite-chat.invalid; connect-src 'none'">
   <title>Trilobite · 浏览器助手</title>
   <style>
     :root { color-scheme: light; --surface:#fff; --ground:#f7f8ff; --line:#e2e7f0; --ink:#131b2e; --muted:#596579; --green:#006948; --tint:#e6f5ee; font:14px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; color:var(--ink); background:var(--surface); }
@@ -40,6 +40,21 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
     button,textarea { font:inherit; }
     button { display:inline-flex; align-items:center; justify-content:center; gap:6px; border:1px solid var(--line); border-radius:8px; min-height:32px; padding:5px 11px; background:var(--surface); color:var(--muted); }
     button:disabled { cursor:not-allowed; }
+    button:hover:not(:disabled) { background:var(--tint); color:var(--green); }
+    button:active:not(:disabled) { background:#cce8da; }
+    button:disabled { opacity:.55; }
+    form { margin:0; }
+    .control-preview form { flex:1; }
+    .control-preview button { width:100%; }
+    .message p { white-space:pre-wrap; overflow-wrap:anywhere; }
+    .empty { color:var(--muted); font-size:13px; }
+    .empty h2 { color:var(--ink); font-size:18px; margin:12px 0 8px; }
+    .empty p+p { margin-top:10px; }
+    .page-note { font-size:11px; color:var(--green); margin-top:5px; }
+    .attach-label { font-size:12px; color:var(--muted); display:flex; align-items:center; gap:5px; cursor:pointer; }
+    input[type=checkbox] { accent-color:var(--green); width:14px; height:14px; }
+    textarea { caret-color:var(--green); }
+    #status { overflow-wrap:anywhere; }
     ::selection { background:#c6e8d8; color:var(--ink); }
     :focus-visible { outline:2px solid var(--green); outline-offset:3px; }
     ::-webkit-scrollbar { width:6px; }
@@ -63,7 +78,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
     .assistant .author { color:var(--green); }
     .assistant p { line-height:1.85; }
     .assistant p+p { margin-top:9px; color:var(--muted); font-size:12px; }
-    .disclosures { border-top:1px solid var(--line); margin-top:24px; }
+    .disclosures { border-top:1px solid var(--line); margin-top:24px; padding-top:8px; }
     details { border-bottom:1px solid var(--line); }
     summary { display:flex; align-items:center; gap:8px; padding:13px 0; cursor:pointer; list-style:none; font-size:12px; font-weight:600; }
     summary::-webkit-details-marker { display:none; }
@@ -94,50 +109,41 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
         <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/></svg>
         <h1>浏览器助手</h1>
       </div>
-      <span class="mode">手动浏览</span>
+      <span class="mode" id="mode">手动浏览</span>
     </div>
-    <p class="connection">Agent 尚未接入 · 下方为静态界面预览</p>
-    <div class="control-preview" aria-label="操作控制预留，尚未接入">
-      <button disabled title="当前由你操作，Agent 接管功能尚未接入">我来操作</button>
-      <button disabled title="Agent 执行与停止功能尚未接入">停止任务</button>
+    <p class="connection" id="connection">正在连接主应用…</p>
+    <div class="control-preview" aria-label="对话与隐私控制">
+      <form action="https://trilobite-chat.invalid/privacy" method="get"><button id="privacy" aria-pressed="false" title="禁止后续读取页面，不会撤回已经发送的内容">开启隐私模式</button></form>
+      <form action="https://trilobite-chat.invalid/stop" method="get"><button id="stop" disabled>停止回复</button></form>
     </div>
   </header>
 
-  <main class="thread" aria-label="示例对话，不会执行任务">
-    <p class="preview-label">示例对话 · 不会发送消息或执行操作</p>
-    <article class="message user" aria-label="示例用户消息">
-      <div class="author">你 · 示例</div>
-      <p>帮我整理当前页面的关键信息。</p>
-    </article>
-    <article class="message assistant" aria-label="示例助手消息">
-      <div class="author">Trilobite · 示例</div>
-      <p>这里将显示助手的回复，以及它正在进行的网页操作。</p>
-      <p>现在可以在左侧正常浏览、点击和输入。Agent 尚未连接，网页与输入不会发送给模型。</p>
-    </article>
-    <section class="disclosures" aria-label="过程与结果预留">
+  <main class="thread" id="thread" aria-label="浏览器对话">
+    <section class="empty" id="empty">
+      <h2>边浏览，边交流</h2>
+      <p>可以直接提问。需要分析左侧页面时，勾选“附带当前页”，再发送消息。</p>
+      <p>只读取本次页面的可见文本，跳过输入框、隐藏内容与 iframe，不读取 Cookie。敏感识别并非绝对可靠；登录时请开启隐私模式。</p>
+      <p>网页操作仍由你完成。此窗口仅保留最近对话，关闭后不恢复；已发送的消息可能保存在主应用的运行记录中。</p>
+    </section>
+    <div id="messages" aria-live="off"></div>
+    <section class="disclosures" aria-label="处理过程">
       <details>
-        <summary><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>执行过程<span class="detail-state">未开始</span></summary>
-        <p class="detail-body">接入后将在这里展示导航、点击与提取步骤。当前没有执行记录。</p>
-      </details>
-      <details>
-        <summary><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>整理结果<span class="detail-state">预留</span></summary>
-        <div class="detail-body">任务结果将在接入后显示，当前没有可导出的数据。
-          <div class="export"><button disabled title="导出尚未接入">导出 CSV</button><button disabled title="导出尚未接入">导出 JSON</button></div>
-        </div>
+        <summary><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>处理过程<span class="detail-state" id="process">未开始</span></summary>
+        <p class="detail-body" id="process-note">仅对话与按需文本感知，不会自动导航、点击或输入。</p>
       </details>
     </section>
   </main>
 
   <footer class="composer-area">
-    <div class="composer">
-      <textarea disabled aria-label="消息输入，Agent 尚未接入" placeholder="想让助手帮你做什么？&#10;Agent 尚未接入，暂不能发送。"></textarea>
+    <form class="composer" action="https://trilobite-chat.invalid/send" method="get">
+      <textarea id="message" name="message" disabled required maxlength="4000" aria-label="发送给浏览器助手的消息" placeholder="想了解什么？" aria-describedby="status"></textarea>
       <div class="composer-actions">
         <!-- Lucide paperclip / send, from the project's lucide-react package (ISC). -->
-        <button class="attachment" disabled aria-label="附件尚未接入" title="附件尚未接入"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551"/></svg></button>
-        <button class="send" disabled title="发送尚未接入"><span>发送</span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/></svg></button>
+        <label class="attach-label" title="仅本条消息附带左侧当前页的可见文本"><input id="attach" type="checkbox" name="attach" disabled>附带当前页</label>
+        <button class="send" id="send" disabled><span>发送</span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/></svg></button>
       </div>
-    </div>
-    <p class="footer-note">仅手动浏览 · 不会启动 Agent</p>
+    </form>
+    <p class="footer-note" id="status" role="status" aria-live="polite">若未连接，请从 Trilobite 主应用重新打开浏览器。</p>
   </footer>
 </body>
 </html>
