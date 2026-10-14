@@ -13,6 +13,8 @@
 
 ---
 
+[2026-10-14 15:13] DECISION（Proposed / 只读评估）复核 43b2bba/c7e669f/2c3a813：Playwright 能驱动同一 CEF 内容页，但当前 CDP 同时暴露可信工具栏/聊天面板，不可直接产品化。建议长期 Playwright 执行 + 自研监督/CEF 壳，先安全连接和同页对照验证；CEF 内部 per-browser DevTools 是备选，不预设转接成本。未改代码、未开 CDP、passes 不变 → decisions/2026-10-14-browser-driver-assessment.md
+
 [2026-10-14 13:26] WIP 浏览器最小操作闭环（REQ-92）implemented experimental：宿主自有有界循环（observe→单步模型→click/type/scroll→读结果，≤8 步）+ 我来操作/交还给 Agent + 立即停止；三层门禁（sidecar 无工具操作员模式 / 宿主 act|final 解析 / CEF renderer 动作与清单权威校验）。CEF 19+2、node 7、宿主 browser_chat 11、sidecar 1152 passed（2 项既有无关失败）通过；真机与真实模型闭环待用户验收，feat-browser-agent-adapter / feat-browser-control-privacy 仍 passes=false → docs/testing/2026-10-14-browser-operate-loop.md
 ：私有父子管道、现有 run/SSE/cancel、无工具模式、隐私/导航门；62 自动测试与隔离原生真实模型/停止/表单拒绝/最小窗通过，最新私有桥退出 probe exit 0。正式入口新 sidecar 重启与退出压力待验，passes=false；未开放自动操作 → sessions/2026-10-14-1215.md
 
