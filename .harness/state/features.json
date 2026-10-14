@@ -1,9 +1,49 @@
 {
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
   "_project": "Trilobite",
-  "_sprint": "可见协作浏览器 · 手动独立窗口原型",
+  "_sprint": "可见协作浏览器 · research_agent 持久有头浏览器",
   "_updated": "2026-10-14",
   "features": [
+    {
+      "id": "feat-headed-browser-session",
+      "priority": "P0",
+      "description": "独立可见 Chromium、对话专用持久 profile 与多标签会话服务",
+      "acceptance": "真实 macOS 应用中的会话生命周期、同一对话跨轮操作、跨站登录态与关闭重开、进程异常/用户关窗清理及隔离回归通过；Windows 单独验收",
+      "depends_on": [],
+      "passes": false
+    },
+    {
+      "id": "feat-headed-browser-agent-tools",
+      "priority": "P0",
+      "description": "research_agent 在浏览器模式调用同一持久页面的受管单步工具，首轮开放 JavaScript 执行",
+      "acceptance": "真实模型在当前对话调用工具完成本地夹具导航、观察、点击、输入、JavaScript 与跨站操作；普通对话不获该能力；工具结果与错误可追溯，接管门不可被其他 Agent 工具绕开",
+      "depends_on": ["feat-headed-browser-session"],
+      "passes": false
+    },
+    {
+      "id": "feat-headed-browser-handover",
+      "priority": "P0",
+      "description": "主聊天浏览器控制区与人工登录/交还/停止协作",
+      "acceptance": "真实应用点击打开、接管、交还、关闭；人工期间 Agent 无网页读取/输入/截图，已排队动作不越权；登录后重新观察，界面状态与运行状态一致",
+      "depends_on": ["feat-headed-browser-agent-tools"],
+      "passes": false
+    },
+    {
+      "id": "feat-headed-browser-workflow-resume",
+      "priority": "P1",
+      "description": "跨轮业务任务 checkpoint、重启后重新观察与未知副作用对账",
+      "acceptance": "目标、阶段、证据、待确认动作持久；重启/回执丢失场景不重复提交，不把登录 profile 当任务进度",
+      "depends_on": ["feat-headed-browser-handover"],
+      "passes": false
+    },
+    {
+      "id": "feat-headed-browser-ecommerce-verify",
+      "priority": "P1",
+      "description": "Ozon 订单只读到 1688 候选采购的受监督跨站验证",
+      "acceptance": "用户手动登录后，真实 macOS 与 Windows 分别验证读取授权订单和比较采购候选；最终采购提交、支付、发消息仍由用户操作；失败、登录过期与停止可恢复",
+      "depends_on": ["feat-headed-browser-workflow-resume"],
+      "passes": false
+    },
     {
       "id": "feat-browser-chat-readonly",
       "priority": "P0",

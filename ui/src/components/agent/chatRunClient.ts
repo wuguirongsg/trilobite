@@ -61,6 +61,7 @@ export interface StartChatRunArgs {
   /** 该对话的模型绑定（REQ-29）；缺省时服务端回落全局默认。 */
   llmOverride?: ConversationLlmOverride | null;
   projectScope: ProjectAgentScope | null;
+  visibleBrowser?: boolean;
   t: TFunction;
 }
 
@@ -578,6 +579,7 @@ export async function startChatRun(args: StartChatRunArgs): Promise<void> {
     inference,
     enabledSkills,
     projectScope,
+    visibleBrowser,
     llmOverride,
     t,
   } = args;
@@ -668,6 +670,7 @@ export async function startChatRun(args: StartChatRunArgs): Promise<void> {
         project_id: projectScope?.projectId ?? null,
         chapter_id: projectScope?.chapterId ?? null,
         context_scope: buildContextScope(projectScope),
+        visible_browser: Boolean(visibleBrowser),
       },
       { signal: run.controller.signal },
     );

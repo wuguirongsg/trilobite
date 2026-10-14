@@ -20,6 +20,7 @@ import { useT, type I18nKey } from "../i18n";
 import { fetchSkills, getEnabledSkillIds } from "../lib/skill/registry";
 import { api, type ActiveLlm, type ReasoningEffort } from "../lib/tauri";
 import { resolveBuiltinContextWindow } from "../lib/contextWindowCatalog";
+import { visibleBrowserControl, visibleBrowserStatus, type VisibleBrowserStatus } from "../lib/visibleBrowser";
 import {
   getLlmCapabilities,
   type LlmCapabilities,
@@ -232,6 +233,59 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
   const [activeLlm, setActiveLlm] = useState<ActiveLlm | null>(null);
   const [agentOnline, setAgentOnline] = useState(false);
   const [hasCredential, setHasCredential] = useState(false);
+  const [browserStatus, setBrowserStatus] = useState<VisibleBrowserStatus | null>(null);
+  const [browserError, setBrowserError] = useState("");
+  const [browserBusy, setBrowserBusy] = useState(false);
+  useEffect(() => {
+    let active = true;
+    setBrowserStatus(null);
+    if (!convId) return () => { active = false; };
+    const refresh = () => {
+      void visibleBrowserStatus(convId).then((status) => {
+        if (active) setBrowserStatus(status);
+      }).catch(() => {
+        if (active) setBrowserStatus(null);
+      });
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 4000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [convId]);
+
+  async function handleBrowserControl(action: "start" | "takeover" | "return" | "close") {
+    setBrowserBusy(true);
+    setBrowserError("");
+    try {
+      const status = await visibleBrowserControl(convId, action);
+      setBrowserStatus(status);
+      if (action === "takeover") stopConversationRun(convId);
+    } catch (error) {
+      setBrowserError(String(error));
+    } finally {
+      setBrowserBusy(false);
+    }
+  }
+
+  const browserControls = (
+    <div className="flex flex-wrap items-center gap-2 border-b border-outline-variant/20 bg-primary/5 px-4 py-1.5 text-2xs">
+      <span className="font-medium text-on-surface-variant">可见浏览器 · 实验</span>
+      {!browserStatus?.open ? (
+        <button type="button" disabled={browserBusy || !convId} onClick={() => void handleBrowserControl("start")}
+          className="rounded-md border border-primary/25 bg-surface px-2 py-1 text-primary hover:bg-primary/10 disabled:opacity-50">打开浏览器</button>
+      ) : (
+        <>
+          <span className="text-on-surface-variant">{browserStatus.owner === "human" ? "你正在操作" : "Agent 可操作"}</span>
+          <button type="button" disabled={browserBusy} onClick={() => void handleBrowserControl(browserStatus.owner === "human" ? "return" : "takeover")}
+            className="rounded-md border border-primary/25 bg-surface px-2 py-1 text-primary hover:bg-primary/10 disabled:opacity-50">
+            {browserStatus.owner === "human" ? "交还给 Agent" : "我来操作"}
+          </button>
+          <button type="button" disabled={browserBusy} onClick={() => void handleBrowserControl("close")}
+            className="rounded-md px-2 py-1 text-on-surface-variant hover:bg-surface-container disabled:opacity-50">关闭浏览器</button>
+        </>
+      )}
+      {browserError && <span role="alert" className="text-error">{browserError}</span>}
+    </div>
+  );
   const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>("provider_default");
   const [llmCapabilities, setLlmCapabilities] = useState<LlmCapabilities | null>(null);
   const latestContextUsage = useMemo(
@@ -572,6 +626,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
       },
       enabledSkills: getEnabledSkillIds(),
       projectScope: projectScope ?? null,
+      visibleBrowser: Boolean(browserStatus?.open),
       llmOverride: convLlmOverride,
       t,
     });
@@ -602,11 +657,12 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
         },
         enabledSkills: getEnabledSkillIds(),
         projectScope: projectScope ?? null,
+        visibleBrowser: Boolean(browserStatus?.open),
         llmOverride: convLlmOverride,
         t,
       });
     },
-    [activeLlm, convId, convLlmOverride, loading, messages, projectScope, reasoningEffort, t],
+    [activeLlm, browserStatus?.open, convId, convLlmOverride, loading, messages, projectScope, reasoningEffort, t],
   );
 
   // 把「提交通道」与「本对话每个 surface 的最新修订」交给 surface 组件：
@@ -659,6 +715,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
       <>
         <AuthAttentionQueue items={pendingAuthItems} onResolved={handleAuthResolved} />
         <div className="h-full min-w-0 flex-1 flex flex-col bg-background overflow-hidden agent-conversation">
+          {browserControls}
           {isEmpty ? (
             /* ── 空状态：居中欢迎 UI ── */
             <div className="flex-1 flex flex-col items-center justify-center px-8 gap-8 pb-6 relative">
@@ -1105,6 +1162,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
         </div>
       </div>
 
+      {browserControls}
       {projectScope && (
         <div className="flex-shrink-0 border-b border-outline-variant/15 bg-primary/5 px-4 py-3">
           <div className="flex items-center justify-between gap-2">

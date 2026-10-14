@@ -13,6 +13,8 @@
 
 ---
 
+[2026-10-14 22:38] WIP（BUILD / experimental）按 H1–H5 拆分有头浏览器路线，H1–H3 完成代码接入：sidecar 持久 Chromium、research_agent 单工具面含 JavaScript、主聊天接管控件。本地有头集成 4 passed、sidecar 定向 39 passed/1 skipped、UI 15 passed 与生产构建通过；真模型/原生窗口/H4–H5 待验，五项 features false → sessions/2026-10-14-2238.md
+
 [2026-10-14 16:00] VERIFY（experimental，人工结果已追补）可见 Chromium 持久会话底座：自动化与真实人工各 9 项通过；两站交还后重新感知、关闭重开 profile 登录保留、人工进程退出 0 已确认。修复同步等待导致网络回调卡住，补新标签前台。无研究 Agent/模型/真实账户/交易，不改 passes → ../../docs/testing/2026-10-14-headed-session-spike.md
 
 [2026-10-14 15:39] DECISION（Proposed）用户放宽内嵌要求，推荐 research_agent + Playwright 独立有头 Chromium/专用持久 profile；先会话与人工登录接管，再任务 checkpoint/跨站恢复。修订此前 CEF 壳前提，保留旧原型，真实交易首版人工；未改运行代码/Sprint/features → decisions/2026-10-14-headed-browser-collaboration.md

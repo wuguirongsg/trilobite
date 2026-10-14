@@ -17,6 +17,7 @@ from tlb_agent.agents.research_agent import (
     _parse_dsml_tool_calls,
     _needs_unbound_project_selection,
     _request_tools,
+    _attach_visible_browser_tools,
     _astream_filtered_events,
     _astream_message_with_thought,
     _tool_binding_kwargs,
@@ -70,6 +71,18 @@ def test_browser_operate_skips_project_discovery_and_never_gets_tools():
     assert '"kind":"act"' in _BROWSER_OPERATOR_POLICY
     assert '"kind":"final"' in _BROWSER_OPERATOR_POLICY
     assert "工具" in _BROWSER_OPERATOR_POLICY
+
+
+def test_visible_browser_mode_uses_current_conversation_tool():
+    tools = [SimpleNamespace(name="playwright_browse"), SimpleNamespace(name="playwright_interact"), SimpleNamespace(name="shell_exec")]
+    ordinary = ChatRequest(messages=[ChatMessage(role="user", content="打开网页")])
+    assert _attach_visible_browser_tools(ordinary, tools) is tools
+    visible = ChatRequest(visible_browser=True, session_id="browser-conversation", messages=ordinary.messages)
+    selected = _attach_visible_browser_tools(visible, tools)
+    assert [item.name for item in selected] == ["visible_browser"]
+    assert _request_tools(visible, selected) == selected
+    readonly = ChatRequest(visible_browser=True, browser_readonly=True, messages=ordinary.messages)
+    assert _request_tools(readonly, _attach_visible_browser_tools(readonly, tools)) == []
 
 
 def test_parse_deepseek_namespaced_dsml_tool_call():

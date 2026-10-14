@@ -7,7 +7,7 @@ import traceback
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
@@ -80,6 +80,9 @@ async def _lifespan(_app: FastAPI):
     except RuntimeError:
         logger.warning("chat run supervisor disabled: app data directory is not configured")
     yield
+    from tlb_agent.tools.visible_browser import visible_browser_manager
+
+    await visible_browser_manager.close_all()
 
 
 app = FastAPI(title="Trilobite Agent", version="0.1.0", lifespan=_lifespan)
@@ -90,6 +93,66 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+_BROWSER_UI_ORIGINS = {
+    "tauri://localhost", "http://tauri.localhost", "https://tauri.localhost",
+    "http://localhost:31420", "http://127.0.0.1:31420",
+}
+
+
+def _browser_ui_request(request: Request) -> None:
+    """Stop an external webpage from driving the new browser-control routes."""
+    origin = request.headers.get("origin")
+    if origin not in _BROWSER_UI_ORIGINS:
+        raise HTTPException(status_code=403, detail="browser_control_requires_trilobite_ui")
+
+
+@app.get("/visible-browser/{conversation_id}")
+async def visible_browser_status(conversation_id: str, request: Request) -> dict:
+    _browser_ui_request(request)
+    from tlb_agent.tools.visible_browser import visible_browser_manager
+
+    return visible_browser_manager.status(conversation_id)
+
+
+@app.post("/visible-browser/{conversation_id}/start")
+async def visible_browser_start(conversation_id: str, request: Request) -> dict:
+    _browser_ui_request(request)
+    from tlb_agent.tools.visible_browser import visible_browser_manager
+
+    await visible_browser_manager.start(conversation_id)
+    return visible_browser_manager.status(conversation_id)
+
+
+@app.post("/visible-browser/{conversation_id}/takeover")
+async def visible_browser_takeover(conversation_id: str, request: Request) -> dict:
+    _browser_ui_request(request)
+    from tlb_agent.tools.visible_browser import visible_browser_manager
+
+    try:
+        return await visible_browser_manager.takeover(conversation_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.post("/visible-browser/{conversation_id}/return")
+async def visible_browser_return(conversation_id: str, request: Request) -> dict:
+    _browser_ui_request(request)
+    from tlb_agent.tools.visible_browser import visible_browser_manager
+
+    try:
+        return await visible_browser_manager.return_to_agent(conversation_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.post("/visible-browser/{conversation_id}/close")
+async def visible_browser_close(conversation_id: str, request: Request) -> dict:
+    _browser_ui_request(request)
+    from tlb_agent.tools.visible_browser import visible_browser_manager
+
+    await visible_browser_manager.close(conversation_id)
+    return visible_browser_manager.status(conversation_id)
 
 _SSE_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
 

@@ -89,6 +89,8 @@ class ChatRequest(BaseModel):
     # 浏览器操作员模式：宿主驱动的单步决策轮次。同样强制无工具、不访问项目，
     # 但改用操作员提示词，要求模型只输出一个 JSON 动作或最终答复。
     browser_operate: bool = False
+    # 用户显式启用独立可见 Playwright 会话；现有 research_agent 获得同对话工具。
+    visible_browser: bool = False
 
 
 class ChatTitleRequest(BaseModel):
