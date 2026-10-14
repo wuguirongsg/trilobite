@@ -3,6 +3,16 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use std::path::{Path, PathBuf};
 use url::{Host, Url};
 
+/// Private-pipe/process-message protocol names shared by the host binary, the
+/// render helper and the parent application. Names only; payload schemas live
+/// with their validators below.
+pub const SNAPSHOT_REQUEST: &str = "tlb.page.snapshot.v1";
+pub const SNAPSHOT_RESULT: &str = "tlb.page.snapshot.result.v1";
+pub const INVENTORY_REQUEST: &str = "tlb.page.inventory.v1";
+pub const INVENTORY_RESULT: &str = "tlb.page.inventory.result.v1";
+pub const ACT_REQUEST: &str = "tlb.page.act.v1";
+pub const ACT_RESULT: &str = "tlb.page.act.result.v1";
+
 pub fn fixture_url() -> String {
     let html = include_str!("../../../src-tauri/fixtures/browser-manual.html");
     format!("data:text/html;base64,{}", STANDARD.encode(html))
@@ -28,7 +38,16 @@ pub fn toolbar_url() -> String {
 pub enum ToolbarCommand { Back, Forward, Reload, Open(String) }
 
 #[derive(Clone, Debug, PartialEq)]
-pub enum ChatCommand { Send { text:String, attach:bool }, Stop, Privacy }
+pub enum ChatCommand {
+    Send { text: String, attach: bool },
+    /// Agent operates the page: the host runs the observe→act→read loop.
+    Operate { text: String },
+    Stop,
+    Privacy,
+    /// Hand control to the user: stop agent page operations until Resume.
+    Handover,
+    Resume,
+}
 
 #[derive(Clone,Debug,PartialEq)]
 pub struct SnapshotKey { pub id:String, pub epoch:u64, pub url:String, pub frame:String }
@@ -45,8 +64,12 @@ pub fn chat_command(raw:&str,source:&str,main:bool,gesture:bool,redirect:bool,me
     match (url.path(),pairs.as_slice()) {
         ("/stop",[])=>Some(ChatCommand::Stop),
         ("/privacy",[])=>Some(ChatCommand::Privacy),
+        ("/handover",[])=>Some(ChatCommand::Handover),
+        ("/resume",[])=>Some(ChatCommand::Resume),
         ("/send",[(key,text)]) if key=="message" && !text.trim().is_empty() && text.len()<=16000=>Some(ChatCommand::Send{text:text.trim().into(),attach:false}),
         ("/send",[(key,text),(attach,on)]) if key=="message" && attach=="attach" && on=="on" && !text.trim().is_empty() && text.len()<=16000=>Some(ChatCommand::Send{text:text.trim().into(),attach:true}),
+        ("/operate",[(key,text),(mode_name,mode_value)]) if key=="message" && mode_name=="mode" && mode_value=="operate" && !text.trim().is_empty() && text.len()<=16000=>Some(ChatCommand::Operate{text:text.trim().into()}),
+        ("/operate",[(key,text),(attach,on),(mode_name,mode_value)]) if key=="message" && attach=="attach" && on=="on" && mode_name=="mode" && mode_value=="operate" && !text.trim().is_empty() && text.len()<=16000=>Some(ChatCommand::Operate{text:text.trim().into()}),
         _=>None,
     }
 }
@@ -68,6 +91,92 @@ pub fn validate_snapshot(raw:&str)->Option<serde_json::Value> {
     };
     page["url"]=url.into();
     Some(page)
+}
+
+/// One bounded page action. The renderer executes nothing else.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PageAction {
+    Click { reference: u32 },
+    Type { reference: u32, text: String },
+    Scroll { dy: i32 },
+}
+
+pub const MAX_ELEMENTS: usize = 80;
+pub const MAX_ACTION_TEXT: usize = 2000;
+pub const MAX_ACTION_JSON: usize = 20000;
+
+/// Parse one model-proposed action. Unknown keys or out-of-range values are a
+/// hard rejection: a page or model can never smuggle a new command through here.
+pub fn parse_page_action(raw: &str) -> Option<PageAction> {
+    if raw.len() > MAX_ACTION_JSON { return None; }
+    let value: serde_json::Value = serde_json::from_str(raw).ok()?;
+    let object = value.as_object()?;
+    if object.keys().any(|k| !["type", "ref", "text", "dy"].contains(&k.as_str())) { return None; }
+    let reference = || {
+        object.get("ref").and_then(serde_json::Value::as_u64)
+            .filter(|r| (1..=MAX_ELEMENTS as u64).contains(r))
+            .map(|r| r as u32)
+    };
+    match object.get("type")?.as_str()? {
+        "click" => Some(PageAction::Click { reference: reference()? }),
+        "type" => {
+            let text = object.get("text")?.as_str()?;
+            if text.is_empty() || text.len() > MAX_ACTION_TEXT { return None; }
+            Some(PageAction::Type { reference: reference()?, text: text.to_string() })
+        }
+        "scroll" => {
+            let dy = object.get("dy")?.as_i64()?;
+            if dy == 0 || !(-5000..=5000).contains(&dy) { return None; }
+            Some(PageAction::Scroll { dy: dy as i32 })
+        }
+        _ => None,
+    }
+}
+
+/// Element inventory from the fixed renderer program: bounded, re-sanitized and
+/// stripped of any credential-bearing URL parts. Returns None to mean "cannot
+/// operate this page" (blocked/sensitive or malformed).
+pub fn validate_inventory(raw: &str) -> Option<serde_json::Value> {
+    if raw.len() > 64000 { return None; }
+    let mut page: serde_json::Value = serde_json::from_str(raw).ok()?;
+    if page.get("blocked")?.as_bool()? { return None; }
+    if page.get("title")?.as_str()?.len() > 200 { return None; }
+    let elements = page.get("elements")?.as_array()?;
+    if elements.len() > MAX_ELEMENTS { return None; }
+    let mut total = 0usize;
+    for element in elements {
+        let object = element.as_object()?;
+        if object.keys().any(|k| !["ref", "role", "name", "type"].contains(&k.as_str())) { return None; }
+        if object.get("ref")?.as_u64()? == 0 { return None; }
+        if object.get("role")?.as_str()?.len() > 32 { return None; }
+        if object.get("type")?.as_str()?.len() > 32 { return None; }
+        total += object.get("name")?.as_str()?.len();
+        if object.get("name")?.as_str()?.len() > 120 { return None; }
+    }
+    if total > 12000 { return None; }
+    let raw_url = page.get("url")?.as_str()?;
+    if raw_url.len() > 8192 { return None; }
+    let url = if raw_url == "本地测试页" { raw_url.to_string() } else {
+        let mut url = Url::parse(raw_url).ok()?;
+        if !matches!(url.scheme(), "http" | "https") { return None; }
+        url.set_query(None); url.set_fragment(None); url.set_username("").ok()?; url.set_password(None).ok()?;
+        url.to_string()
+    };
+    page["url"] = url.into();
+    Some(page)
+}
+
+/// Action result from the renderer: bounded, and only `ok` plus a short note.
+pub fn validate_action_result(raw: &str) -> Option<(bool, String)> {
+    if raw.len() > 8192 { return None; }
+    let value: serde_json::Value = serde_json::from_str(raw).ok()?;
+    let object = value.as_object()?;
+    if object.keys().any(|k| !["ok", "note", "message"].contains(&k.as_str())) { return None; }
+    let ok = object.get("ok")?.as_bool()?;
+    let note = object.get("note").or_else(|| object.get("message"))
+        .and_then(serde_json::Value::as_str).unwrap_or("").to_string();
+    if note.len() > 400 { return None; }
+    Some((ok, note))
 }
 
 /// Only a gesture in the exact fixed toolbar main document can issue these
@@ -420,5 +529,59 @@ mod tests {
             address_to_url("file:///etc/passwd").unwrap(),
             "file:///etc/passwd"
         );
+    }
+    #[test]
+    fn page_actions_accept_only_the_whitelist() {
+        assert_eq!(parse_page_action(r#"{"type":"click","ref":3}"#), Some(PageAction::Click{reference:3}));
+        assert_eq!(parse_page_action(r#"{"type":"type","ref":5,"text":"关键词"}"#), Some(PageAction::Type{reference:5,text:"关键词".into()}));
+        assert_eq!(parse_page_action(r#"{"type":"scroll","dy":-600}"#), Some(PageAction::Scroll{dy:-600}));
+        for raw in [
+            r#"{"type":"eval","code":"alert(1)"}"#, r#"{"type":"click"}"#, r#"{"type":"click","ref":0}"#,
+            r#"{"type":"click","ref":81}"#, r##"{"type":"click","ref":3,"selector":"#x"}"##,
+            r#"{"type":"type","ref":1,"text":""}"#, r#"{"type":"type","ref":1}"#,
+            r#"{"type":"scroll","dy":0}"#, r#"{"type":"scroll","dy":9000}"#, r#"{"type":"scroll","dy":1.5}"#,
+            r#"{"type":"click","ref":3,"extra":1}"#, "not json",
+        ] { assert!(parse_page_action(raw).is_none(), "{raw}"); }
+        assert!(parse_page_action(&format!(r#"{{"type":"type","ref":1,"text":"{}"}}"#, "x".repeat(2001))).is_none());
+    }
+    #[test]
+    fn inventory_is_bounded_and_sanitized() {
+        let ok=serde_json::json!({"blocked":false,"url":"https://u:s@example.com/p?token=1#x","title":"页","elements":[{"ref":1,"role":"button","name":"搜索","type":""}]});
+        let page=validate_inventory(&ok.to_string()).unwrap();
+        assert_eq!(page["url"],"https://example.com/p");
+        assert!(validate_inventory(r#"{"blocked":true}"#).is_none());
+        assert!(validate_inventory(r#"{"blocked":false,"title":"t","url":"file:///etc/passwd","elements":[]}"#).is_none());
+        assert!(validate_inventory(&serde_json::json!({"blocked":false,"title":"t","url":"https://e.com","elements":[]}).to_string()).is_some());
+    }
+    #[test]
+    fn inventory_rejects_oversize_and_leaky_shapes() {
+        let element=|name:&str| serde_json::json!({"ref":1,"role":"button","name":name,"type":""});
+        let too_many:Vec<_>=(0..81).map(|_| element("a")).collect();
+        assert!(validate_inventory(&serde_json::json!({"blocked":false,"title":"t","url":"https://e.com","elements":too_many}).to_string()).is_none());
+        assert!(validate_inventory(&serde_json::json!({"blocked":false,"title":"t","url":"https://e.com","elements":[element(&"x".repeat(121))]}).to_string()).is_none());
+        let leaky=serde_json::json!({"ref":1,"role":"button","name":"a","type":"","value":"secret"});
+        assert!(validate_inventory(&serde_json::json!({"blocked":false,"title":"t","url":"https://e.com","elements":[leaky]}).to_string()).is_none());
+    }
+    #[test]
+    fn action_result_keeps_only_a_short_note() {
+        assert_eq!(validate_action_result(r#"{"ok":true,"note":"已点击"}"#), Some((true,"已点击".into())));
+        assert_eq!(validate_action_result(r#"{"ok":false,"message":"元素已失效，请重新感知。"}"#).unwrap().0, false);
+        assert!(validate_action_result(r#"{"ok":true,"extra":1}"#).is_none());
+        assert!(validate_action_result(&format!(r#"{{"ok":true,"note":"{}"}}"#, "x".repeat(401))).is_none());
+    }
+    #[test]
+    fn operate_and_handover_intents_require_the_fixed_source() {
+        let source=trusted_pane_url();
+        let decode=|raw:&str| chat_command(raw,&source,true,true,false,"GET");
+        let raw="https://trilobite-chat.invalid/operate?message=%E6%90%9C%E7%B4%A2&mode=operate";
+        assert_eq!(decode(raw),Some(ChatCommand::Operate{text:"搜索".into()}));
+        assert_eq!(decode("https://trilobite-chat.invalid/operate?message=x&attach=on&mode=operate"),Some(ChatCommand::Operate{text:"x".into()}));
+        assert_eq!(decode("https://trilobite-chat.invalid/handover"),Some(ChatCommand::Handover));
+        assert_eq!(decode("https://trilobite-chat.invalid/resume"),Some(ChatCommand::Resume));
+        for missing in ["https://trilobite-chat.invalid/operate?message=x","https://trilobite-chat.invalid/operate?mode=operate","https://trilobite-chat.invalid/operate?message=x&mode=other"] {
+            assert!(decode(missing).is_none(),"{missing}");
+        }
+        assert!(chat_command("https://trilobite-chat.invalid/handover",&toolbar_url(),true,true,false,"GET").is_none());
+        assert!(chat_command("https://trilobite-chat.invalid/handover",&source,false,true,false,"GET").is_none());
     }
 }

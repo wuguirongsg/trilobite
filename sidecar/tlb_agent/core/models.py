@@ -86,6 +86,9 @@ class ChatRequest(BaseModel):
     # 限制型模式：浏览器右栏仅分析显式附带的证据，不访问项目或执行工具。
     # 不授予能力；即使调用方给出 allowlist，也强制无工具。
     browser_readonly: bool = False
+    # 浏览器操作员模式：宿主驱动的单步决策轮次。同样强制无工具、不访问项目，
+    # 但改用操作员提示词，要求模型只输出一个 JSON 动作或最终答复。
+    browser_operate: bool = False
 
 
 class ChatTitleRequest(BaseModel):

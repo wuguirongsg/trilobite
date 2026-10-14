@@ -1,5 +1,7 @@
 # 当前阶段目标
 
+**本轮实现（2026-10-14 13:26，experimental）**：浏览器最小操作闭环（REQ-92）——宿主自有有界循环（感知元素 → 单步模型 → click/type/scroll → 读结果，≤8 步）+「我来操作 / 交还给 Agent」+「立即停止」。三层门禁：sidecar `browser_operate` 无工具操作员模式、宿主 `act|final` 严格解析、CEF renderer 动作与元素清单权威校验（`parse_page_action` / `validate_inventory`）。证据：CEF 19+2、node 7、宿主 browser_chat 11、sidecar 1152 passed（2 项既有无关失败）；真机与真实模型闭环待用户验收，`feat-browser-agent-adapter` / `feat-browser-control-privacy` 仍 `passes=false`。见 `docs/design/2026-10-14-browser-operate-loop.md`、`docs/testing/2026-10-14-browser-operate-loop.md`。
+
 **本轮实现（2026-10-14，experimental）**：CEF 右侧真实对话、私有管道、现有 chat run/SSE/cancel、逐条附带当前页与隐私/导航失效门已实现；62 项自动测试与隔离原生真实模型/停止/表单拒绝/最小窗口有证据，最新关闭 exit 0。正式入口完整重启后的新 `browser_readonly` 模式和退出压力仍待验，`feat-browser-chat-readonly` false；自动操作未开放。见 `docs/testing/2026-10-14-browser-chat-readonly.md`。
 
 **最新授权（2026-10-14）**：用户确认手动浏览与样式无大问题，小问题延后；开始真实右侧对话 + 按需当前页感知。BUILD范围见 `docs/design/2026-10-14-browser-chat-readonly.md`：私有父子管道、现有chat run/停止、一次性附页、宿主隐私/导航失效门；不开放自动点击/输入或通用JS。旧C0/隐藏复用/Windows门槛保持独立，不据用户浏览反馈宣称全部验收。

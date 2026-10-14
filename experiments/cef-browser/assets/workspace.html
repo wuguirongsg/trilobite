@@ -36,6 +36,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
     html,body { height:100%; margin:0; }
     body { display:flex; flex-direction:column; overflow:hidden; }
     h1,h2,p { margin:0; }
+    ul { margin:0; }
     svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; flex-shrink:0; }
     button,textarea { font:inherit; }
     button { display:inline-flex; align-items:center; justify-content:center; gap:6px; border:1px solid var(--line); border-radius:8px; min-height:32px; padding:5px 11px; background:var(--surface); color:var(--muted); }
@@ -44,7 +45,8 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
     button:active:not(:disabled) { background:#cce8da; }
     button:disabled { opacity:.55; }
     form { margin:0; }
-    .control-preview form { flex:1; }
+    .control-preview { display:flex; flex-wrap:wrap; gap:8px; }
+    .control-preview form { flex:1; min-width:96px; }
     .control-preview button { width:100%; }
     .message p { white-space:pre-wrap; overflow-wrap:anywhere; }
     .empty { color:var(--muted); font-size:13px; }
@@ -66,8 +68,9 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
     h1 { font-size:16px; line-height:24px; font-weight:700; }
     .mode { padding:3px 9px; border:1px solid #b8d9c8; border-radius:999px; color:var(--green); background:var(--tint); font-size:11px; white-space:nowrap; }
     .connection { margin-top:7px; font-size:12px; color:var(--muted); }
-    .control-preview { display:flex; gap:8px; margin-top:14px; }
-    .control-preview button { flex:1; font-size:12px; background:var(--ground); }
+    .control-preview { margin-top:14px; }
+    .control-preview:first-of-type { margin-top:10px; }
+    .control-preview button { font-size:12px; background:var(--ground); }
     .thread { flex:1; min-height:0; overflow-y:auto; padding:20px; }
     .preview-label { font-size:11px; color:var(--muted); margin-bottom:18px; }
     .message { margin-bottom:22px; }
@@ -86,6 +89,9 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
     details[open] summary svg { transform:rotate(90deg); }
     .detail-state { margin-left:auto; font-size:11px; font-weight:400; color:var(--muted); }
     .detail-body { padding:0 0 14px 22px; font-size:12px; color:var(--muted); }
+    .log { list-style:none; padding:0 0 14px 22px; font-size:12px; color:var(--muted); }
+    .log li { margin:2px 0; overflow-wrap:anywhere; }
+    .log li::before { content:"· "; color:var(--green); }
     .export { margin-top:10px; display:flex; gap:6px; }
     .export button { min-height:28px; font-size:11px; padding:3px 9px; }
     .composer-area { flex-shrink:0; border-top:1px solid var(--line); padding:14px 16px 12px; background:var(--ground); }
@@ -93,9 +99,11 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
     textarea { display:block; resize:none; width:100%; height:54px; padding:0; border:0; background:var(--surface); color:var(--muted); font-size:13px; line-height:1.65; opacity:1; -webkit-text-fill-color:var(--muted); }
     textarea::placeholder { color:var(--muted); opacity:1; }
     .composer-actions { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:8px; }
+    .composer-buttons { display:flex; align-items:center; gap:6px; }
     .attachment { width:30px; padding:4px; border:0; }
     .send { border-color:var(--green); background:var(--green); color:#fff; font-size:12px; }
     .send svg { width:14px; height:14px; }
+    .operate { border-color:var(--green); background:var(--surface); color:var(--green); font-size:12px; }
     .footer-note { margin-top:8px; font-size:11px; text-align:center; color:var(--muted); }
     @media (max-height:560px) { .panel-header { padding:14px 16px 12px; } .thread { padding:16px; } .message { margin-bottom:16px; } .composer-area { padding:10px 14px; } textarea { height:48px; } }
     @media (prefers-reduced-motion:reduce) { summary svg { transition:none; } }
@@ -114,33 +122,41 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
     <p class="connection" id="connection">正在连接主应用…</p>
     <div class="control-preview" aria-label="对话与隐私控制">
       <form action="https://trilobite-chat.invalid/privacy" method="get"><button id="privacy" aria-pressed="false" title="禁止后续读取页面，不会撤回已经发送的内容">开启隐私模式</button></form>
-      <form action="https://trilobite-chat.invalid/stop" method="get"><button id="stop" disabled>停止回复</button></form>
+      <form action="https://trilobite-chat.invalid/stop" method="get"><button id="stop" disabled title="立即停止当前回复或 Agent 的页面操作">立即停止</button></form>
+    </div>
+    <div class="control-preview" aria-label="操作权交接">
+      <form action="https://trilobite-chat.invalid/handover" method="get"><button id="handover" disabled title="立即停止 Agent 的页面操作，把控制权交给你">我来操作</button></form>
+      <form action="https://trilobite-chat.invalid/resume" method="get"><button id="resume" disabled title="把页面操作权交还给 Agent">交还给 Agent</button></form>
     </div>
   </header>
 
   <main class="thread" id="thread" aria-label="浏览器对话">
     <section class="empty" id="empty">
       <h2>边浏览，边交流</h2>
-      <p>可以直接提问。需要分析左侧页面时，勾选“附带当前页”，再发送消息。</p>
-      <p>只读取本次页面的可见文本，跳过输入框、隐藏内容与 iframe，不读取 Cookie。敏感识别并非绝对可靠；登录时请开启隐私模式。</p>
-      <p>网页操作仍由你完成。此窗口仅保留最近对话，关闭后不恢复；已发送的消息可能保存在主应用的运行记录中。</p>
+      <p>直接提问即可。需要分析左侧页面时，勾选“附带当前页”再发送；需要 Agent 点击、输入或滚动时，用「交给 Agent 操作」并给出目标。</p>
+      <p>只读取本次页面的可见文本，跳过输入框、隐藏内容与 iframe，不读取 Cookie。敏感识别并非绝对可靠；登录时请开启隐私模式或自己操作。</p>
+      <p>是否让 Agent 操作由你决定：不授权时，网页操作仍由你完成。随时可「我来操作」接管，或「立即停止」。此窗口仅保留最近对话，关闭后不恢复。</p>
     </section>
     <div id="messages" aria-live="off"></div>
     <section class="disclosures" aria-label="处理过程">
       <details>
         <summary><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>处理过程<span class="detail-state" id="process">未开始</span></summary>
-        <p class="detail-body" id="process-note">仅对话与按需文本感知，不会自动导航、点击或输入。</p>
+        <p class="detail-body" id="process-note">由你决定是否让 Agent 操作；未授权时只做对话与按需文本感知。</p>
+        <ul class="log" id="log" aria-label="Agent 操作日志" hidden></ul>
       </details>
     </section>
   </main>
 
   <footer class="composer-area">
     <form class="composer" action="https://trilobite-chat.invalid/send" method="get">
-      <textarea id="message" name="message" disabled required maxlength="4000" aria-label="发送给浏览器助手的消息" placeholder="想了解什么？" aria-describedby="status"></textarea>
+      <textarea id="message" name="message" disabled required maxlength="4000" aria-label="发送给浏览器助手的消息" placeholder="想了解什么，或让 Agent 做什么？" aria-describedby="status"></textarea>
       <div class="composer-actions">
         <!-- Lucide paperclip / send, from the project's lucide-react package (ISC). -->
         <label class="attach-label" title="仅本条消息附带左侧当前页的可见文本"><input id="attach" type="checkbox" name="attach" disabled>附带当前页</label>
-        <button class="send" id="send" disabled><span>发送</span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/></svg></button>
+        <div class="composer-buttons">
+          <button class="operate" id="operate" formaction="https://trilobite-chat.invalid/operate" name="mode" value="operate" disabled title="授权 Agent 在本页点击/输入/滚动，直到完成或被你接管">交给 Agent 操作</button>
+          <button class="send" id="send" disabled><span>发送</span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/></svg></button>
+        </div>
       </div>
     </form>
     <p class="footer-note" id="status" role="status" aria-live="polite">若未连接，请从 Trilobite 主应用重新打开浏览器。</p>

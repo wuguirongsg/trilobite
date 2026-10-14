@@ -1,11 +1,12 @@
 //! Private, parent-owned CEF chat session. No listener, credentials or tools are
 //! exposed to either browser renderer. The child can request text chat only.
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::process::{ChildStdin, ChildStdout};
 use std::sync::{
     Arc, Mutex,
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
 };
 use std::time::Duration;
 use tauri::Manager;
@@ -13,6 +14,74 @@ use tauri::Manager;
 type Output = Arc<Mutex<ChildStdin>>;
 type Outcome = (Option<(String, String)>, Value);
 const LIMIT: usize = 256 * 1024;
+/// Hard bound on one operate loop: observe → decide → act, at most this many times.
+const MAX_OPERATE_STEPS: usize = 8;
+/// How long a single page observe/act request may take before it is abandoned.
+const OP_TIMEOUT: Duration = Duration::from_secs(12);
+
+/// Correlated request/response channel to the CEF child over its private stdin.
+/// The reader thread routes `op_result` lines back to the waiting caller; every
+/// other line stays on the session channel.
+#[derive(Clone)]
+struct Ops {
+    out: Output,
+    pending: Arc<Mutex<HashMap<String, tokio::sync::oneshot::Sender<Value>>>>,
+    counter: Arc<AtomicU64>,
+}
+
+impl Ops {
+    fn new(out: Output) -> Self {
+        Self {
+            out,
+            pending: Arc::new(Mutex::new(HashMap::new())),
+            counter: Arc::new(AtomicU64::new(0)),
+        }
+    }
+
+    fn forget(&self, id: &str) {
+        if let Ok(mut pending) = self.pending.lock() {
+            pending.remove(id);
+        }
+    }
+
+    async fn request(&self, op: Value) -> Result<Value, String> {
+        let id = self.counter.fetch_add(1, Ordering::SeqCst).to_string();
+        let (sender, receiver) = tokio::sync::oneshot::channel();
+        self.pending
+            .lock()
+            .map_err(|_| "浏览器状态不可用。".to_string())?
+            .insert(id.clone(), sender);
+        if !emit(&self.out, json!({"type":"op","id":id,"op":op})) {
+            self.forget(&id);
+            return Err("浏览器连接已关闭。".into());
+        }
+        match tokio::time::timeout(OP_TIMEOUT, receiver).await {
+            Ok(Ok(value)) => Ok(value),
+            _ => {
+                self.forget(&id);
+                Err("页面操作超时。".into())
+            }
+        }
+    }
+}
+
+/// Page control ownership. The host is authoritative: while the user has taken
+/// over, no page operation is issued or accepted.
+#[derive(Clone)]
+struct Control(Arc<AtomicBool>);
+
+impl Control {
+    fn new() -> Self {
+        Self(Arc::new(AtomicBool::new(true)))
+    }
+    fn agent_may_operate(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+    fn set(&self, allowed: bool) {
+        self.0.store(allowed, Ordering::SeqCst);
+    }
+}
+
 
 fn emit(out: &Output, value: Value) -> bool {
     out.lock().is_ok_and(|mut pipe| {
@@ -90,22 +159,37 @@ fn attach_with_port(
     output: ChildStdout,
 ) {
     let writer = Arc::new(Mutex::new(input));
+    let ops = Ops::new(writer.clone());
+    let control = Control::new();
     let (tx, rx) = tokio::sync::mpsc::channel(8);
+    let pending = ops.pending.clone();
     std::thread::spawn(move || {
         let mut reader = BufReader::new(output);
         while let Ok(Some(value)) = read_line(&mut reader) {
+            // Page request replies are correlated by id; everything else is a
+            // session event and stays on the command channel.
+            if value.get("type").and_then(Value::as_str) == Some("op_result") {
+                let id = value.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
+                let sender = pending.lock().ok().and_then(|mut map| map.remove(&id));
+                if let Some(sender) = sender {
+                    let _ = sender.send(value);
+                }
+                continue;
+            }
             if tx.blocking_send(value).is_err() {
                 break;
             }
         }
         // Dropping the sender cancels only this helper's active run.
     });
-    tauri::async_runtime::spawn(session(port, writer, rx));
+    tauri::async_runtime::spawn(session(port, writer, ops, control, rx));
 }
 
 async fn session(
     port: impl Fn() -> Option<u16> + Send,
     out: Output,
+    ops: Ops,
+    control: Control,
     mut rx: tokio::sync::mpsc::Receiver<Value>,
 ) {
     let session_id = format!("browser-{}", uuid::Uuid::new_v4());
@@ -122,6 +206,17 @@ async fn session(
                         handshake = emit(&out,json!({"type":"connected","version":1}));
                     }
                     Some("stop") if handshake => { cancel.store(true,Ordering::SeqCst); }
+                    Some("handover") if handshake => {
+                        // The user takes over: cancel the in-flight run and bar
+                        // any further page operation until they hand it back.
+                        control.set(false);
+                        cancel.store(true,Ordering::SeqCst);
+                        emit(&out,json!({"type":"control","state":"user"}));
+                    }
+                    Some("resume") if handshake => {
+                        control.set(true);
+                        emit(&out,json!({"type":"control","state":"agent"}));
+                    }
                     Some("send") if handshake && active.is_none() => {
                         let Some(content)=user_content(&command) else {
                             emit(&out,json!({"type":"error","message":"消息格式无效或内容过长，请缩短后重试。"})); continue;
@@ -133,7 +228,21 @@ async fn session(
                         cancel=Arc::new(AtomicBool::new(false));
                         active=Some(tokio::spawn(run(port,session_id.clone(),history.clone(),content,out.clone(),cancel.clone())));
                     }
-                    Some("send") if active.is_some() => { /* UI/native gate already blocks duplicate sends. */ }
+                    Some("operate") if handshake && active.is_none() => {
+                        let Some(goal)=operate_goal(&command) else {
+                            emit(&out,json!({"type":"error","message":"消息格式无效或内容过长，请缩短后重试。"})); continue;
+                        };
+                        if !control.agent_may_operate() {
+                            emit(&out,json!({"type":"error","message":"你正在操作页面；先「交还给 Agent」再让它操作。"})); continue;
+                        }
+                        let Some(port)=port() else {
+                            emit(&out,json!({"type":"error","message":"智能服务尚未就绪，请稍后重新发送。"})); continue;
+                        };
+                        tracing::info!(session_id=%session_id,"browser operate accepted; agent drives observe/act loop");
+                        cancel=Arc::new(AtomicBool::new(false));
+                        active=Some(tokio::spawn(operate(port,session_id.clone(),goal,out.clone(),cancel.clone(),ops.clone(),control.clone())));
+                    }
+                    Some("send"|"operate") if active.is_some() => { /* UI/native gate already blocks duplicate sends. */ }
                     _ => {}
                 }
             }
@@ -189,7 +298,7 @@ async fn run(
     tracing::info!(session_id=%session,run_id=%id,"browser read-only chat run starting");
     messages.push(json!({"role":"user","content":content}));
     let body = json!({"session_id":session,"run_id":id,"turn_id":id,"messages":messages,"tool_allowlist":[],"browser_readonly":true,"enabled_skills":[],"plugin_prompts":[],"project_id":null});
-    let result = stream(&client, &base, &id, body, &out, &cancel).await;
+    let result = stream(&client, &base, &id, body, &out, &cancel, true).await;
     match result {
         Ok(answer) => (Some((content, answer)), json!({"type":"done"})),
         Err(message) => {
@@ -202,6 +311,247 @@ async fn run(
             (None, event)
         }
     }
+}
+
+/// One bounded agent operation loop for a single user goal. The host — not the
+/// page and not the model — decides what may happen: the model proposes, the
+/// child validates, and the host stops on takeover or loss of control.
+async fn operate(
+    port: u16,
+    session: String,
+    goal: String,
+    out: Output,
+    cancel: Arc<AtomicBool>,
+    ops: Ops,
+    control: Control,
+) -> Outcome {
+    let Ok(client) = reqwest::Client::builder()
+        .no_proxy()
+        .connect_timeout(Duration::from_secs(5))
+        .build()
+    else {
+        return (None, json!({"type":"error","message":"无法初始化对话连接，请重启主应用。"}));
+    };
+    let base = format!("http://127.0.0.1:{port}");
+    let mut trail: Vec<String> = Vec::new();
+    for _ in 0..MAX_OPERATE_STEPS {
+        if cancel.load(Ordering::SeqCst) {
+            return (None, json!({"type":"cancelled","message":"已停止生成。"}));
+        }
+        if !control.agent_may_operate() {
+            return (None, json!({"type":"cancelled","message":"已交给你操作，Agent 已停止操作页面。"}));
+        }
+        let inventory = match ops.request(json!({"kind":"observe"})).await {
+            Ok(value) if value.get("ok").and_then(Value::as_bool) == Some(true) => {
+                value.get("data").cloned().unwrap_or(Value::Null)
+            }
+            Ok(value) => {
+                let message = value.pointer("/data/message").and_then(Value::as_str)
+                    .unwrap_or("无法感知当前页面，请改用「我来操作」。");
+                return (None, json!({"type":"error","message":message}));
+            }
+            Err(message) => return (None, json!({"type":"error","message":message})),
+        };
+        let count = inventory.get("elements").and_then(Value::as_array).map(Vec::len).unwrap_or(0);
+        if !emit(&out, json!({"type":"step","text":format!("已感知页面：{count} 个可交互元素")})) {
+            return (None, json!({"type":"error","message":"浏览器连接已关闭。"}));
+        }
+        let prompt = step_prompt(&goal, &inventory, &trail);
+        let reply = match model_step(&client, &base, &session, &prompt, &out, &cancel).await {
+            Ok(reply) => reply,
+            Err(message) => {
+                return if cancel.load(Ordering::SeqCst) {
+                    (None, json!({"type":"cancelled","message":"已停止生成。"}))
+                } else {
+                    (None, json!({"type":"error","message":message}))
+                };
+            }
+        };
+        // Re-check after the model turn: takeover and stop both win over acting.
+        if cancel.load(Ordering::SeqCst) {
+            return (None, json!({"type":"cancelled","message":"已停止生成。"}));
+        }
+        if !control.agent_may_operate() {
+            return (None, json!({"type":"cancelled","message":"已交给你操作，Agent 已停止操作页面。"}));
+        }
+        match parse_operator_step(&reply) {
+            Some(OperatorStep::Final(answer)) => {
+                if !emit(&out, json!({"type":"token","text":answer})) {
+                    return (None, json!({"type":"error","message":"浏览器连接已关闭。"}));
+                }
+                return (Some((goal, answer)), json!({"type":"done"}));
+            }
+            Some(OperatorStep::Act(action)) => {
+                let label = describe_action(&action, &inventory);
+                emit(&out, json!({"type":"step","text":label.clone()}));
+                trail.push(label);
+                match ops.request(json!({"kind":"act","action":action})).await {
+                    Ok(value) => {
+                        let ok = value.get("ok").and_then(Value::as_bool).unwrap_or(false);
+                        let note = value.pointer("/data/note").and_then(Value::as_str)
+                            .or_else(|| value.pointer("/data/message").and_then(Value::as_str))
+                            .unwrap_or(if ok { "完成" } else { "未完成" });
+                        let line = format!("{} → {}", if ok { "成功" } else { "失败" }, note);
+                        emit(&out, json!({"type":"step","text":line.clone()}));
+                        trail.push(line);
+                    }
+                    Err(message) => {
+                        let line = format!("失败 → {message}");
+                        emit(&out, json!({"type":"step","text":line.clone()}));
+                        trail.push(line);
+                    }
+                }
+            }
+            None => {
+                return (None, json!({"type":"error","message":"模型没有按约定给出动作，已停止自动操作。"}));
+            }
+        }
+    }
+    (None, json!({"type":"error","message":format!("已达到自动操作步数上限（{MAX_OPERATE_STEPS} 步），已停止。")}))
+}
+
+/// One operator decision turn. Tokens are buffered, not streamed to the panel:
+/// the loop interprets the reply before anything is shown as an answer.
+async fn model_step(
+    client: &reqwest::Client,
+    base: &str,
+    session: &str,
+    prompt: &str,
+    out: &Output,
+    cancel: &AtomicBool,
+) -> Result<String, String> {
+    let id = uuid::Uuid::new_v4().to_string();
+    let body = json!({
+        "session_id": session,
+        "run_id": id,
+        "turn_id": id,
+        "messages": [{"role":"user","content":prompt}],
+        "tool_allowlist": [],
+        "browser_operate": true,
+        "enabled_skills": [],
+        "plugin_prompts": [],
+        "project_id": null,
+    });
+    stream(client, base, &id, body, out, cancel, false).await
+}
+
+fn step_prompt(goal: &str, inventory: &Value, trail: &[String]) -> String {
+    let mut prompt = String::from("【浏览器操作任务】\n目标：");
+    prompt.push_str(goal);
+    prompt.push_str("\n\n当前页面元素清单（JSON，ref 只能取自这里）：\n");
+    prompt.push_str(&serde_json::to_string(inventory).unwrap_or_else(|_| "{}".into()));
+    prompt.push_str("\n\n已执行步骤：\n");
+    if trail.is_empty() {
+        prompt.push_str("（无）\n");
+    } else {
+        for (index, line) in trail.iter().enumerate() {
+            prompt.push_str(&format!("{}. {line}\n", index + 1));
+        }
+    }
+    prompt.push_str("\n请只输出一个 JSON 对象：{\"kind\":\"act\",\"action\":{...}} 或 {\"kind\":\"final\",\"answer\":\"...\"}。");
+    prompt
+}
+
+/// A model decision: one whitelisted action, or a final answer for the user.
+enum OperatorStep {
+    Act(Value),
+    Final(String),
+}
+
+fn parse_operator_step(text: &str) -> Option<OperatorStep> {
+    let value = extract_json_object(text)?;
+    let object = value.as_object()?;
+    if object.keys().any(|key| !["kind", "action", "answer"].contains(&key.as_str())) {
+        return None;
+    }
+    match object.get("kind")?.as_str()? {
+        "act" => {
+            let action = object.get("action")?;
+            let fields = action.as_object()?;
+            if fields.keys().any(|key| !["type", "ref", "text", "dy"].contains(&key.as_str())) {
+                return None;
+            }
+            if !matches!(action.get("type").and_then(Value::as_str), Some("click" | "type" | "scroll")) {
+                return None;
+            }
+            Some(OperatorStep::Act(action.clone()))
+        }
+        "final" => {
+            let answer = object.get("answer")?.as_str()?.trim();
+            if answer.is_empty() || answer.len() > 8000 {
+                return None;
+            }
+            Some(OperatorStep::Final(answer.to_owned()))
+        }
+        _ => None,
+    }
+}
+
+/// Find the first balanced JSON object in a reply; models may wrap it in prose
+/// or a code fence. String literals and escapes are respected.
+fn extract_json_object(text: &str) -> Option<Value> {
+    let start = text.find('{')?;
+    let (mut depth, mut in_string, mut escaped) = (0i32, false, false);
+    for (offset, ch) in text[start..].char_indices() {
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match ch {
+            '"' => in_string = true,
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return serde_json::from_str(&text[start..start + offset + 1]).ok();
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Human-readable log line. Typed text is described by length, never echoed, so
+/// a secret the user asked the agent to enter does not land in the log.
+fn describe_action(action: &Value, inventory: &Value) -> String {
+    let reference = action.get("ref").and_then(Value::as_u64);
+    let name = reference
+        .and_then(|wanted| {
+            inventory
+                .get("elements")
+                .and_then(Value::as_array)
+                .and_then(|elements| elements.iter().find(|e| e.get("ref").and_then(Value::as_u64) == Some(wanted)))
+        })
+        .and_then(|element| element.get("name").and_then(Value::as_str))
+        .unwrap_or("");
+    match action.get("type").and_then(Value::as_str) {
+        Some("click") => format!("点击 #{}「{name}」", reference.unwrap_or(0)),
+        Some("type") => {
+            let count = action.get("text").and_then(Value::as_str).map(|t| t.trim_end_matches('\n').chars().count()).unwrap_or(0);
+            format!("输入 #{}「{name}」（{count} 字）", reference.unwrap_or(0))
+        }
+        Some("scroll") => format!("滚动 {}px", action.get("dy").and_then(Value::as_i64).unwrap_or(0)),
+        _ => "未知动作".into(),
+    }
+}
+
+fn operate_goal(value: &Value) -> Option<String> {
+    let object = value.as_object()?;
+    if object.keys().any(|key| !["type", "text"].contains(&key.as_str())) {
+        return None;
+    }
+    let text = value.get("text")?.as_str()?.trim();
+    if text.is_empty() || text.len() > 16000 {
+        return None;
+    }
+    Some(text.to_owned())
 }
 
 /// Byte-buffered SSE: UTF-8 may be split anywhere across transport chunks.
@@ -249,6 +599,7 @@ async fn stream(
     body: Value,
     out: &Output,
     cancel: &AtomicBool,
+    emit_tokens: bool,
 ) -> Result<String, String> {
     let response = client
         .post(format!("{base}/chat/runs"))
@@ -300,7 +651,7 @@ async fn stream(
                         return Err("回复已达到长度上限，请分段提问。".into());
                     }
                     answer.push_str(text);
-                    if !emit(out, json!({"type":"token","text":text})) {
+                    if emit_tokens && !emit(out, json!({"type":"token","text":text})) {
                         return Err("浏览器连接已关闭。".into());
                     }
                 }
@@ -505,7 +856,7 @@ mod tests {
             .await
             .unwrap();
         drop(tx);
-        session(move || Some(port), out.clone(), rx).await;
+        session(move || Some(port), out.clone(), Ops::new(out.clone()), Control::new(), rx).await;
         let seen = tokio::task::spawn_blocking(move || service.join().unwrap())
             .await
             .unwrap();
@@ -556,5 +907,36 @@ mod tests {
                 .unwrap()[0]["type"],
             "done"
         );
+    }
+    #[test]
+    fn operate_goal_only_accepts_a_bounded_text() {
+        assert_eq!(operate_goal(&json!({"type":"operate","text":" 搜索 "})).unwrap(), "搜索");
+        assert!(operate_goal(&json!({"type":"operate","text":" "})).is_none());
+        assert!(operate_goal(&json!({"type":"operate","text":"x","tool_allowlist":[]})).is_none());
+        assert!(operate_goal(&json!({"type":"operate"})).is_none());
+        assert!(operate_goal(&json!({"type":"operate","text":"x".repeat(16001)})).is_none());
+    }
+    #[test]
+    fn operator_step_parses_actions_and_final_answers() {
+        assert!(matches!(parse_operator_step(r#"{"kind":"act","action":{"type":"click","ref":3}}"#), Some(OperatorStep::Act(_))));
+        assert!(matches!(parse_operator_step(r#"{"kind":"act","action":{"type":"scroll","dy":600}}"#), Some(OperatorStep::Act(_))));
+        match parse_operator_step("说明 ```json\n{\"kind\":\"final\",\"answer\":\"完成\"}\n``` 尾巴") {
+            Some(OperatorStep::Final(answer)) => assert_eq!(answer, "完成"),
+            _ => panic!("expected a final answer"),
+        }
+        for raw in [
+            r#"{"kind":"act","action":{"type":"eval","code":"alert(1)"}}"#,
+            r##"{"kind":"act","action":{"type":"click","ref":3,"selector":"#x"}}"##,
+            r#"{"kind":"act"}"#, r#"{"kind":"final"}"#, r#"{"kind":"final","answer":"  "}"#,
+            r#"{"kind":"stop"}"#, r#"{"kind":"act","action":{"type":"click"},"extra":1}"#,
+            "没有任何 JSON",
+        ] { assert!(parse_operator_step(raw).is_none(), "{raw}"); }
+    }
+    #[test]
+    fn json_extraction_respects_strings_and_nesting() {
+        assert_eq!(extract_json_object(r#"{"a":{"b":1}}"#).unwrap()["a"]["b"], 1);
+        assert_eq!(extract_json_object(r#"前言 {"text":"含 } 与 { 的字符串"} 后记"#).unwrap()["text"], "含 } 与 { 的字符串");
+        assert_eq!(extract_json_object(r#"{"p":"a\"b}"}"#).unwrap()["p"], "a\"b}");
+        assert!(extract_json_object("没有花括号").is_none());
     }
 }

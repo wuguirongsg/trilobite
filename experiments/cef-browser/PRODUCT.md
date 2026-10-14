@@ -18,23 +18,29 @@ Manual login and explicit human participation are essential; the browser is not 
 ## Capabilities and Constraints
 
 Implemented experimentally: visible left browser, isolated local HTML address/navigation toolbar, isolated right local view,
-dedicated profile, user-opened HTTP(S) links routed to the current view after navigation validation.
-Not implemented: Agent observation/actions, handover, pause/stop, recording, data export or popup login.
-No Agent/IPC bridge, no credential/profile import. Keep native macOS window controls.
+dedicated profile, user-opened HTTP(S) links routed to the current view after navigation validation; right-panel chat
+with on-demand page text, and a bounded agent operate loop (perceive elements → click/type/scroll → read result) with
+"我来操作" handover and immediate stop. Every action is host-validated and limited to click/type/scroll.
+Not implemented: screenshots, multi-frame/tab, login popup, recording, data export, Windows, and tool-based page
+control for the general agent (the operate loop is host-owned, not a tool the main agent can call).
+No Agent/IPC bridge beyond the bounded operate loop, no credential/profile import. Keep native macOS window controls.
 The toolbar has only four bounded manual-navigation form intents, validated and canceled by the host;
 it is not an external-page or general-purpose IPC bridge. Remote content cannot invoke them.
 
 ## Confirmed Direction
 
 User approved the Stitch browser reference as a visual starting point, with a conversation-first right
-panel and collapsed process. On 2026-10-13 the user authorized direct manual-version visual work and
-static placeholders for future functionality, not implementation of those capabilities.
-Disabled controls and explicit preview labels must distinguish planned functions from working ones.
+panel and collapsed process. On 2026-10-13 the user authorized direct manual-version visual work.
+On 2026-10-14 the user authorized the minimal operate loop (perceive → click/type/scroll → read result)
+with "我来操作" handover and immediate stop; that increment is implemented experimentally (REQ-92).
+Anything else still shown as a placeholder must stay labelled as planned, not working.
 
 ## Evidence
 
 Reference: ../../docs/design/stitch_/browser/{screen.png,code.html,DESIGN.md}.
 Review: ../../docs/design/2026-10-13-browser-stitch-assessment.md.
+Operate loop: ../../docs/design/2026-10-14-browser-operate-loop.md,
+../../docs/testing/2026-10-14-browser-operate-loop.md (real-machine + real-model acceptance pending).
 Unknowns: effective sandbox enforcement, IME and Windows acceptance remain open.
 
 ## Principles

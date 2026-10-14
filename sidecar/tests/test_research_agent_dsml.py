@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from langchain_core.messages import AIMessage, AIMessageChunk
 
 from tlb_agent.agents.research_agent import (
+    _BROWSER_OPERATOR_POLICY,
     _LIGHT_SYSTEM_PROMPT,
     _SYSTEM_PROMPT,
     _TINY_SYSTEM_PROMPT,
@@ -55,6 +56,20 @@ def test_browser_readonly_skips_project_discovery_and_never_gets_tools():
     assert _request_tools(ordinary, tools) == [tools[1]]
     ordinary.tool_allowlist = None
     assert _request_tools(ordinary, tools) is tools
+
+
+def test_browser_operate_skips_project_discovery_and_never_gets_tools():
+    req = ChatRequest(browser_operate=True, tool_allowlist=["shell_exec"], messages=[
+        ChatMessage(role="user", content="搜索 项目 README.md 并点击第一条结果")
+    ])
+    assert not _needs_unbound_project_selection(req, req.messages[0].content)
+    tools = [SimpleNamespace(name="shell_exec"), SimpleNamespace(name="read_file")]
+    assert _request_tools(req, tools) == []
+    # The operator contract is strict JSON, forbids tools and arbitrary JS.
+    assert "浏览器操作员" in _BROWSER_OPERATOR_POLICY
+    assert '"kind":"act"' in _BROWSER_OPERATOR_POLICY
+    assert '"kind":"final"' in _BROWSER_OPERATOR_POLICY
+    assert "工具" in _BROWSER_OPERATOR_POLICY
 
 
 def test_parse_deepseek_namespaced_dsml_tool_call():

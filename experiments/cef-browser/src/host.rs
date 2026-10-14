@@ -369,7 +369,7 @@ wrap_client! {
         fn permission_handler(&self) -> Option<PermissionHandler> { Some(DenyPermissions::new()) }
         fn on_process_message_received(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>,
             source: ProcessId, message: Option<&mut ProcessMessage>) -> i32 {
-            crate::chat::snapshot(browser,frame,source,message)
+            crate::chat::process_message(browser,frame,source,message)
         }
     }
 }

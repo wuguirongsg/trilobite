@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-14] [用户·BUILD·experimental] **浏览器最小操作闭环（REQ-92）**：在右栏之上实现宿主驱动的有界循环（感知元素 → 单步模型 → click/type/scroll → 读结果，≤8 步），并接入「我来操作 / 交还给 Agent」与「立即停止」。三层门禁：sidecar `browser_operate`（无工具 + 操作员提示词，只输出一个 JSON）、宿主 `parse_operator_step`（只认 act/final，动作键受限）、CEF `parse_page_action`/`validate_inventory`（权威校验，越界即拒）。程序化证据：CEF 19+2、node 7、宿主 11、sidecar 1152 passed（2 项既有无关失败）。**未验收**：真机 + 真实模型闭环、接管/停止时序压力、真实站点受控输入兼容性。`feat-browser-agent-adapter` / `feat-browser-control-privacy` 保持 `passes=false`，由用户验收后再定。见 `docs/testing/2026-10-14-browser-operate-loop.md`。
+
 - [2026-10-14] [用户·BUILD·experimental] 继续“右侧真实对话 + 当前页感知”：私有父子管道、独立会话、现有 run/SSE/停止、逐条附页/隐私/导航失效与固定文本提取已实现；不开放自动操作。62 项自动测试通过，隔离原生真实模型总结/停止/活跃表单拒绝/最小尺寸已验，最新私有管道正常退出 probe 通过。正式入口新模式重启复验和退出压力未收口，feat-browser-chat-readonly=false。见 `docs/testing/2026-10-14-browser-chat-readonly.md`。
 
 - [2026-10-14] [用户·FIX·已实现] 调整侧栏入口并解除文件浏览与聊天绑定联动；追补 Git 页及 Git & 同步设置页项目选择，仓库本地远端/同步分支与显式项目调用统一。422 前端/4 项 Git 测试、构建与模拟数据 UI 切换通过；真实 Tauri 和真实远端同步待复验，不改 Sprint/features。

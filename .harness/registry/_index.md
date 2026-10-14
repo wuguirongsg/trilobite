@@ -13,7 +13,8 @@
 
 ---
 
-[2026-10-14 12:15] WIP 浏览器真实对话/显式当前页感知已 implemented experimental：私有父子管道、现有 run/SSE/cancel、无工具模式、隐私/导航门；62 自动测试与隔离原生真实模型/停止/表单拒绝/最小窗通过，最新私有桥退出 probe exit 0。正式入口新 sidecar 重启与退出压力待验，passes=false；未开放自动操作 → sessions/2026-10-14-1215.md
+[2026-10-14 13:26] WIP 浏览器最小操作闭环（REQ-92）implemented experimental：宿主自有有界循环（observe→单步模型→click/type/scroll→读结果，≤8 步）+ 我来操作/交还给 Agent + 立即停止；三层门禁（sidecar 无工具操作员模式 / 宿主 act|final 解析 / CEF renderer 动作与清单权威校验）。CEF 19+2、node 7、宿主 browser_chat 11、sidecar 1152 passed（2 项既有无关失败）通过；真机与真实模型闭环待用户验收，feat-browser-agent-adapter / feat-browser-control-privacy 仍 passes=false → docs/testing/2026-10-14-browser-operate-loop.md
+：私有父子管道、现有 run/SSE/cancel、无工具模式、隐私/导航门；62 自动测试与隔离原生真实模型/停止/表单拒绝/最小窗通过，最新私有桥退出 probe exit 0。正式入口新 sidecar 重启与退出压力待验，passes=false；未开放自动操作 → sessions/2026-10-14-1215.md
 
 [2026-10-14 10:22] FIX 侧栏入口与浏览项目作用域统一：设置移至左下、文件夹替代铅笔、移除时钟 Git 入口；Files/Git/设置均可下拉选择同一浏览项目，与聊天绑定独立。Git 远端/同步分支持久化到对应仓库本地配置，凭据查询/保存/同步显式传项目；无项目不回落全局，切换清空旧表单并丢弃迟到响应。422 前端测试、4 项 Git capability 测试、TypeScript/生产构建与宿主编译通过；模拟数据浏览器已验证入口、项目/分支/设置切换，真实 Tauri/远端同步未验。features/passes 不变。
 

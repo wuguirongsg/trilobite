@@ -11,16 +11,23 @@ use std::sync::atomic::{AtomicBool, Ordering};
 static PIPE: AtomicBool = AtomicBool::new(false);
 static STOPPING: AtomicBool = AtomicBool::new(false);
 static READER: Mutex<Option<std::thread::JoinHandle<()>>> = Mutex::new(None);
+const MAX_LOG: usize = 40;
 #[derive(Default)]
 struct State {
     pane: Option<Browser>,
     connected: bool,
     busy: bool,
     privacy: bool,
+    /// True while the user has taken over: the agent must not touch the page.
+    handover: bool,
+    /// True while the host is running an operate loop for this window.
+    operating: bool,
     epoch: u64,
     counter: u64,
     pending: Option<Pending>,
+    op: Option<PendingOp>,
     messages: Vec<Value>,
+    log: Vec<String>,
     status: String,
     clear: bool,
     draft: String,
@@ -28,6 +35,10 @@ struct State {
 struct Pending {
     key: trilobite_cef_c0::SnapshotKey,
     text: String,
+}
+/// One in-flight host page request (observe/act) awaiting a renderer result.
+struct PendingOp {
+    id: String,
 }
 thread_local! { static STATE:RefCell<State>=RefCell::new(State::default()); }
 
@@ -117,7 +128,9 @@ pub fn closed(browser: &Browser) {
             let mut s = s.borrow_mut();
             s.pane = None;
             s.pending = None;
+            s.op = None;
             s.connected = false;
+            s.operating = false;
         });
     }
 }
@@ -137,7 +150,7 @@ fn sync() {
         let mut s=state.borrow_mut();
         let Some(frame)=s.pane.as_ref().and_then(|b|b.main_frame()) else{return};
         if CefString::from(&frame.url()).to_string()!=trilobite_cef_c0::trusted_pane_url(){return}
-        let data=json!({"connected":s.connected,"busy":s.busy,"privacy":s.privacy,"messages":s.messages,"status":s.status,"clear":s.clear,"draft":s.draft});
+        let data=json!({"connected":s.connected,"busy":s.busy,"privacy":s.privacy,"control":!s.handover,"operating":s.operating,"messages":s.messages,"log":s.log,"status":s.status,"clear":s.clear,"draft":s.draft});
         s.clear=false;s.draft.clear();
         let script=format!("{{const state=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob('{}'),c=>c.charCodeAt(0))));{}}}",STANDARD.encode(data.to_string()),include_str!("../assets/chat-sync.js"));
         frame.execute_java_script(Some(&CefString::from(script.as_str())),None,0);
@@ -147,10 +160,20 @@ fn fail(message: &str) {
     STATE.with(|s| {
         let mut s = s.borrow_mut();
         s.busy = false;
+        s.operating = false;
         s.pending = None;
         s.status = message.into();
     });
     sync();
+}
+fn push_log(text: &str) {
+    STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        if s.log.len() >= MAX_LOG {
+            s.log.remove(0);
+        }
+        s.log.push(text.to_string());
+    });
 }
 fn dispatch(text: String, page: Option<Value>) {
     if !send(json!({"type":"send","text":text,"page":page})) {
@@ -184,6 +207,109 @@ fn dispatch(text: String, page: Option<Value>) {
     sync();
 }
 
+/// Start the host-driven operate loop for one user goal.
+fn dispatch_operate(text: String) {
+    let allowed = STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        if !s.connected || s.busy {
+            return false;
+        }
+        if s.privacy {
+            s.status = "隐私模式下不能自动操作页面。".into();
+            return false;
+        }
+        if s.handover {
+            s.status = "你正在操作页面；先「交还给 Agent」再让它操作。".into();
+            return false;
+        }
+        s.busy = true;
+        s.operating = true;
+        true
+    });
+    if !allowed {
+        sync();
+        return;
+    }
+    if !send(json!({"type":"operate","text":text})) {
+        fail("对话连接已断开，请关闭浏览器窗口后从主应用重新打开。");
+        return;
+    }
+    STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        s.clear = true;
+        s.log.clear();
+        if s.messages.len() >= 8 {
+            s.messages.drain(..2);
+        }
+        s.messages.push(json!({"role":"user","text":text,"page":false,"source":null}));
+        s.messages.push(json!({"role":"assistant","text":"","page":false,"source":null}));
+        s.status = "Agent 正在操作页面…".into();
+    });
+    sync();
+}
+
+/// A host page request. Only observe/act are accepted, and only while the user
+/// has not taken over. The action itself is validated before it is forwarded.
+fn page_op(event: &Value) {
+    let Some(id) = event.get("id").and_then(Value::as_str).map(str::to_string) else {
+        return;
+    };
+    let op = event.get("op").cloned().unwrap_or(Value::Null);
+    let handover = STATE.with(|s| s.borrow().handover);
+    if handover {
+        reply_op(&id, false, json!({"message":"已交给你操作，Agent 不再操作页面。"}));
+        return;
+    }
+    let Some(frame) = crate::host::main_browser().and_then(|b| b.main_frame()) else {
+        reply_op(&id, false, json!({"message":"当前页面未就绪。"}));
+        return;
+    };
+    let (name, payload) = match op.get("kind").and_then(Value::as_str) {
+        Some("observe") => (trilobite_cef_c0::INVENTORY_REQUEST, None),
+        Some("act") => {
+            let raw = op.get("action").cloned().unwrap_or(Value::Null).to_string();
+            if trilobite_cef_c0::parse_page_action(&raw).is_none() {
+                reply_op(&id, false, json!({"message":"动作不被允许，已拒绝。"}));
+                return;
+            }
+            (trilobite_cef_c0::ACT_REQUEST, Some(STANDARD.encode(raw.as_bytes())))
+        }
+        _ => {
+            reply_op(&id, false, json!({"message":"未知的页面请求。"}));
+            return;
+        }
+    };
+    STATE.with(|s| s.borrow_mut().op = Some(PendingOp { id: id.clone() }));
+    if let Some(mut message) = process_message_create(Some(&CefString::from(name))) {
+        if let Some(list) = message.argument_list() {
+            list.set_string(0, Some(&CefString::from(id.as_str())));
+            if let Some(payload) = payload {
+                list.set_string(1, Some(&CefString::from(payload.as_str())));
+            }
+        }
+        frame.send_process_message(ProcessId::RENDERER, Some(&mut message));
+    }
+    let mut task = OpTimeout::new(id);
+    post_delayed_task(ThreadId::UI, Some(&mut task), 8000);
+}
+
+fn reply_op(id: &str, ok: bool, data: Value) {
+    send(json!({"type":"op_result","id":id,"ok":ok,"data":data}));
+}
+
+/// Consume the pending host request if its id matches; never act on a stale one.
+fn take_op(id: &str) -> bool {
+    STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        if s.op.as_ref().is_some_and(|o| o.id == id) {
+            s.op = None;
+            true
+        } else {
+            false
+        }
+    })
+}
+
 pub fn command(command: trilobite_cef_c0::ChatCommand) {
     use trilobite_cef_c0::ChatCommand;
     match command {
@@ -207,11 +333,32 @@ pub fn command(command: trilobite_cef_c0::ChatCommand) {
             });
             sync();
         }
+        ChatCommand::Handover => {
+            STATE.with(|s| {
+                let mut s = s.borrow_mut();
+                s.handover = true;
+                s.operating = false;
+                s.status = "已交给你操作：Agent 已停止页面操作，直到你「交还给 Agent」。".into();
+            });
+            push_log("已交给你操作");
+            send(json!({"type":"handover"}));
+            sync();
+        }
+        ChatCommand::Resume => {
+            STATE.with(|s| {
+                let mut s = s.borrow_mut();
+                s.handover = false;
+                s.status = "已交还给 Agent；下次发送操作任务时它可再次操作页面。".into();
+            });
+            send(json!({"type":"resume"}));
+            sync();
+        }
         ChatCommand::Stop => {
             STATE.with(|s| {
                 let mut s = s.borrow_mut();
                 if s.pending.take().is_some() {
                     s.busy = false;
+                    s.operating = false;
                     s.status = "已取消页面读取，未发送。".into();
                 } else if s.busy {
                     send(json!({"type":"stop"}));
@@ -273,7 +420,66 @@ pub fn command(command: trilobite_cef_c0::ChatCommand) {
             let mut task = SnapshotTimeout::new(id);
             post_delayed_task(ThreadId::UI, Some(&mut task), 5000);
         }
+        ChatCommand::Operate { text } => dispatch_operate(text),
     }
+}
+
+/// Route a renderer process message to the matching pending request.
+pub fn process_message(
+    browser: Option<&mut Browser>,
+    frame: Option<&mut Frame>,
+    source: ProcessId,
+    message: Option<&mut ProcessMessage>,
+) -> i32 {
+    let (Some(browser), Some(frame), Some(message)) = (browser, frame, message) else {
+        return 1;
+    };
+    let name = CefString::from(&message.name()).to_string();
+    match name.as_str() {
+        trilobite_cef_c0::SNAPSHOT_RESULT => snapshot(Some(browser), Some(frame), source, Some(message)),
+        trilobite_cef_c0::INVENTORY_RESULT | trilobite_cef_c0::ACT_RESULT => {
+            page_result(browser, frame, source, message)
+        }
+        _ => 1,
+    }
+}
+
+fn page_result(
+    browser: &mut Browser,
+    frame: &mut Frame,
+    source: ProcessId,
+    message: &mut ProcessMessage,
+) -> i32 {
+    if source != ProcessId::RENDERER
+        || frame.is_main() != 1
+        || crate::host::main_browser().is_none_or(|b| b.identifier() != browser.identifier())
+    {
+        return 1;
+    }
+    let Some(args) = message.argument_list() else {
+        return 1;
+    };
+    let id = CefString::from(&args.string(0)).to_string();
+    if !take_op(&id) {
+        return 1;
+    }
+    let raw = CefString::from(&args.string(1)).to_string();
+    let name = CefString::from(&message.name()).to_string();
+    match name.as_str() {
+        trilobite_cef_c0::INVENTORY_RESULT => match trilobite_cef_c0::validate_inventory(&raw) {
+            Some(data) => reply_op(&id, true, data),
+            None => reply_op(
+                &id,
+                false,
+                json!({"message":"页面不可操作：可能是登录、验证码或没有可交互元素。请改用「我来操作」。"}),
+            ),
+        },
+        _ => match trilobite_cef_c0::validate_action_result(&raw) {
+            Some((ok, note)) => reply_op(&id, ok, json!({"note":note})),
+            None => reply_op(&id, false, json!({"message":"动作结果无法识别。"})),
+        },
+    }
+    1
 }
 
 pub fn snapshot(
@@ -337,14 +543,25 @@ wrap_task! {
     }
 }
 wrap_task! {
+    struct OpTimeout { id:String }
+    impl Task {
+        fn execute(&self) {
+            if take_op(&self.id) {
+                reply_op(&self.id, false, json!({"message":"页面响应超时。"}));
+            }
+        }
+    }
+}
+wrap_task! {
     struct PipeEvent { value:Value }
     impl Task {
         fn execute(&self) {
             let event=&self.value;
+            if let Some("op") = event.get("type").and_then(Value::as_str) { page_op(event); sync(); return; }
             STATE.with(|s|{
                 let mut s=s.borrow_mut();
                 match event.get("type").and_then(Value::as_str) {
-                    Some("connected") if event.get("version")==Some(&json!(1))=>{s.connected=true;s.status="对话已连接；网页操作仍由你完成。".into();}
+                    Some("connected") if event.get("version")==Some(&json!(1))=>{s.connected=true;s.status="对话已连接；操作由你授权后 Agent 才可执行。".into();}
                     Some("token") if s.busy=>{
                         if let Some(last)=s.messages.last_mut() {
                             let text=last["text"].as_str().unwrap_or("").to_string();
@@ -353,14 +570,23 @@ wrap_task! {
                         }
                         s.status="正在回复…".into();
                     }
-                    Some("done")=>{s.busy=false;s.status="回复完成 · 未操作网页".into();}
+                    Some("step")=>{
+                        let text=event.get("text").and_then(Value::as_str).unwrap_or("").to_string();
+                        if s.log.len()>=MAX_LOG {s.log.remove(0);}
+                        s.log.push(text.clone());
+                        s.status=text;
+                    }
+                    Some("control")=>{
+                        s.handover=event.get("state").and_then(Value::as_str)==Some("user");
+                    }
+                    Some("done")=>{let was_operating=s.operating;s.busy=false;s.operating=false;s.status=if was_operating {"操作结束。"} else {"回复完成 · 未操作网页"}.into();}
                     Some("error"|"cancelled")=>{
-                        s.busy=false;s.pending=None;s.status=event.get("message").and_then(Value::as_str).unwrap_or("回复中断，请重试。").into();
+                        s.busy=false;s.pending=None;s.operating=false;s.status=event.get("message").and_then(Value::as_str).unwrap_or("回复中断，请重试。").into();
                         if event["type"]=="error" {
                             s.draft=s.messages.iter().rev().find(|v|v["role"]=="user").and_then(|v|v["text"].as_str()).unwrap_or("").into();
                         }
                     }
-                    Some("disconnected")=>{s.connected=false;s.busy=false;s.pending=None;s.status="对话连接已断开，请关闭窗口后从主应用重新打开。".into();}
+                    Some("disconnected")=>{s.connected=false;s.busy=false;s.pending=None;s.op=None;s.operating=false;s.status="对话连接已断开，请关闭窗口后从主应用重新打开。".into();}
                     _=>{}
                 }
             });sync();
