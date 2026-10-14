@@ -26,8 +26,8 @@
     "settings": "Settings"
   },
   "workspace_fs": {
-    "unbound_title": "No project bound",
-    "unbound_hint": "This conversation is not bound to a project, so file and Git panels stay empty. Ask the agent to pick a project when you need its files.",
+    "unbound_title": "Choose a workspace project",
+    "unbound_hint": "Choose a project from the dropdown above. This does not change the project bound to your conversation.",
     "empty": "Select a file from the sidebar",
     "tree_error": "Could not list files",
     "retry": "Retry",
@@ -891,6 +891,7 @@
       "path_required": "Path is required"
     },
     "git_section": {
+      "project_scope_hint": "Files, Git and these settings share the selected browsing project, independently of chat bindings. Remote and sync branch settings stay in this repository; authentication uses system Git credential rules and may be shared on the same server.",
       "section_title": "Git & Sync",
       "remote_url": "Remote URL",
       "remote_url_placeholder": "git@github.com:user/repo.git",

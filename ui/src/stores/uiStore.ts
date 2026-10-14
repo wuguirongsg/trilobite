@@ -243,7 +243,7 @@ export const useUiStore = create<UiStore>((set, get) => ({
     }),
 
   refreshGitStatus: async () => {
-    // REQ-63：Git 面板的根 = 当前选中对话的绑定项目；未绑定不回落任何项目。
+    // Git 使用用户选择的浏览项目。
     const projectId = currentWorkspaceProjectId();
     if (!projectId) {
       set({ gitStatus: null });
@@ -251,8 +251,10 @@ export const useUiStore = create<UiStore>((set, get) => ({
     }
     try {
       const gitStatus = await api.gitStatus(projectId);
+      if (currentWorkspaceProjectId() !== projectId) return;
       set({ gitStatus });
     } catch (e) {
+      if (currentWorkspaceProjectId() !== projectId) return;
       console.error("gitStatus failed:", e);
       set({ gitStatus: null });
     }
@@ -266,6 +268,7 @@ export const useUiStore = create<UiStore>((set, get) => ({
     }
     try {
       const hasRemote = await api.gitHasRemote(projectId);
+      if (currentWorkspaceProjectId() !== projectId) return;
       set({ hasRemote });
     } catch (e) {
       console.error("gitHasRemote failed:", e);
@@ -287,7 +290,9 @@ export const useUiStore = create<UiStore>((set, get) => ({
   syncGit: async () => {
     set({ syncing: true });
     try {
-      const result = await api.gitSync();
+      const projectId = currentWorkspaceProjectId();
+      if (!projectId) throw new Error("请先选择工作区项目");
+      const result = await api.gitSync(projectId);
       set({ lastSyncResult: result });
       // 同步完成后刷新状态
       await get().refreshGitStatus();

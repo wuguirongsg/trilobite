@@ -12,7 +12,6 @@ import {
   PanelLeft,
   PanelLeftClose,
   Search,
-  Settings,
   Sparkles,
   Square,
   Timer,
@@ -178,9 +177,7 @@ export default function AppTitleBar() {
 
   const handleCloudClick = async () => {
     if (!hasRemote) {
-      const url = new URL(window.location.href);
-      url.searchParams.set("tab", "git");
-      window.history.replaceState({}, "", url);
+      setSettingsTab("git");
       setView("settings");
       return;
     }
@@ -462,9 +459,6 @@ export default function AppTitleBar() {
         <div className="flex items-center gap-0.5 border-l border-outline-variant/30 pl-2">
           <button className="app-titlebar-icon-btn" title={t("topbar.search")} onClick={openSearchPanel}>
             <Search size={15} />
-          </button>
-          <button className="app-titlebar-icon-btn" title={t("topbar.settings_btn")} onClick={() => setView("settings")}>
-            <Settings size={15} />
           </button>
           <button
             className={`app-titlebar-icon-btn${synced ? " synced" : ""}`}

@@ -242,9 +242,22 @@ fn remote_context(
     Ok((remote_url, workdir))
 }
 
-fn active_remote_context(state: &State<'_, AppState>) -> Result<(String, PathBuf), String> {
-    let remote_name = state.config.read().unwrap().git.remote.clone();
-    remote_context(state, &remote_name)
+fn project_remote_context(
+    state: &State<'_, AppState>,
+    project_id: Option<&str>,
+) -> Result<(String, PathBuf), String> {
+    if project_id.is_none() {
+        let remote_name = state.config.read().unwrap().git.remote.clone();
+        return remote_context(state, &remote_name);
+    }
+    with_project_git(state, project_id, |git, root| {
+        let (remote, _) = git.sync_config().map_err(|e| e.to_string())?;
+        let url = git.list_remotes().into_iter()
+            .find(|(name, _)| name == &remote)
+            .map(|(_, url)| url)
+            .ok_or_else(|| format!("未配置 Git remote：{remote}"))?;
+        Ok((url, root.to_path_buf()))
+    })
 }
 
 /// 取目标项目的 Git 存储（REQ-62）。
@@ -276,9 +289,10 @@ fn with_project_git<T>(
 pub fn git_set_cred(
     kind: String,
     value: Option<String>,
+    project_id: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
-    let (remote_url, workdir) = active_remote_context(&state)?;
+    let (remote_url, workdir) = project_remote_context(&state, project_id.as_deref())?;
     let target = git_credential_target(&remote_url).ok_or_else(|| {
         "Git credential helper 仅用于 HTTPS Remote；SSH 请使用 SSH Agent".to_string()
     })?;
@@ -328,8 +342,8 @@ pub fn git_set_cred(
 
 /// 读取已配置的凭证类型（"https_userpass" | ""）
 #[tauri::command]
-pub fn git_get_cred_kind(state: State<'_, AppState>) -> Result<String, String> {
-    let (remote_url, workdir) = active_remote_context(&state)?;
+pub fn git_get_cred_kind(project_id: Option<String>, state: State<'_, AppState>) -> Result<String, String> {
+    let (remote_url, workdir) = project_remote_context(&state, project_id.as_deref())?;
     let Some(target) = git_credential_target(&remote_url) else {
         return Ok("ssh_agent".into());
     };
@@ -432,41 +446,66 @@ pub fn git_push_to(
 }
 
 #[tauri::command]
-pub fn git_set_remote(name: String, url: String, state: State<'_, AppState>) -> Result<(), String> {
-    let vault = state.vault.lock().unwrap();
-    let git = &vault.git;
-    let clean_url = strip_remote_url_userinfo(url.trim());
-    match git.add_remote(&name, &clean_url) {
-        Ok(()) => Ok(()),
-        Err(_) => git.set_remote(&name, &clean_url).map_err(|e| e.to_string()),
-    }
+pub fn git_set_remote(name: String, url: String, project_id: Option<String>, state: State<'_, AppState>) -> Result<(), String> {
+    with_project_git(&state, project_id.as_deref(), |git, _root| {
+        let clean_url = strip_remote_url_userinfo(url.trim());
+        match git.add_remote(&name, &clean_url) {
+            Ok(()) => Ok(()),
+            Err(_) => git.set_remote(&name, &clean_url).map_err(|e| e.to_string()),
+        }
+    })
 }
 
 #[tauri::command]
-pub fn git_list_remotes(state: State<'_, AppState>) -> Result<Vec<RemoteInfo>, String> {
-    let vault = state.vault.lock().unwrap();
-    let remotes = vault
-        .git
-        .list_remotes()
-        .into_iter()
-        .map(|(name, url)| {
-            let clean_url = strip_remote_url_userinfo(&url);
-            if clean_url != url {
-                let _ = vault.git.set_remote(&name, &clean_url);
-            }
-            RemoteInfo {
-                name,
-                url: clean_url,
-            }
-        })
-        .collect();
-    Ok(remotes)
+pub fn git_list_remotes(project_id: Option<String>, state: State<'_, AppState>) -> Result<Vec<RemoteInfo>, String> {
+    with_project_git(&state, project_id.as_deref(), |git, _root| {
+        let remotes = git
+            .list_remotes()
+            .into_iter()
+            .map(|(name, url)| {
+                let clean_url = strip_remote_url_userinfo(&url);
+                if clean_url != url {
+                    let _ = git.set_remote(&name, &clean_url);
+                }
+                RemoteInfo {
+                    name,
+                    url: clean_url,
+                }
+            })
+            .collect();
+        Ok(remotes)
+    })
+}
+
+#[derive(Serialize)]
+pub struct GitSyncConfig {
+    remote: String,
+    branch: String,
+}
+
+#[tauri::command]
+pub fn git_get_sync_config(project_id: String, state: State<'_, AppState>) -> Result<GitSyncConfig, String> {
+    with_project_git(&state, Some(&project_id), |git, _root| {
+        let (remote, branch) = git.sync_config().map_err(|e| e.to_string())?;
+        Ok(GitSyncConfig { remote, branch })
+    })
+}
+
+#[tauri::command]
+pub fn git_set_sync_config(project_id: String, remote: String, branch: String, state: State<'_, AppState>) -> Result<(), String> {
+    with_project_git(&state, Some(&project_id), |git, _root| {
+        git.set_sync_config(&remote, &branch).map_err(|e| e.to_string())
+    })
 }
 
 /// 是否已配置远端仓库
 #[tauri::command]
 pub fn git_has_remote(project_id: Option<String>, state: State<'_, AppState>) -> bool {
     with_project_git(&state, project_id.as_deref(), |git, _root| {
+        if project_id.is_some() {
+            let (remote, _) = git.sync_config().map_err(|e| e.to_string())?;
+            return Ok(git.list_remotes().iter().any(|(name, _)| name == &remote));
+        }
         Ok(!git.list_remotes().is_empty())
     })
     .unwrap_or(false)
@@ -495,23 +534,37 @@ pub fn git_commit_all(
 
 /// Fetch + Merge + Push 一键同步
 #[tauri::command]
-pub fn git_sync(state: State<'_, AppState>) -> Result<SyncResult, String> {
+pub fn git_sync(
+    project_id: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<SyncResult, String> {
     let cfg = state.config.read().unwrap();
     let remote = cfg.git.remote.clone();
     let branch = cfg.git.branch.clone();
     drop(cfg);
 
-    let (remote_url, workdir) = remote_context(&state, &remote)?;
-    let cred = load_cred_for_remote(&remote_url, &workdir)?;
-    if remote_url.starts_with("http") && cred.is_none() {
-        return Err("HTTPS 远端需要认证凭证，请在「设置 → Git & 同步 → 认证凭证」中保存".into());
-    }
-
-    let vault = state.vault.lock().unwrap();
-    vault
-        .git
-        .sync(&remote, &branch, cred.as_ref())
-        .map_err(|e| e.to_string())
+    with_project_git(&state, project_id.as_deref(), |git, workdir| {
+        let (remote, branch) = if project_id.is_some() {
+            git.sync_config().map_err(|e| e.to_string())?
+        } else {
+            (remote, branch)
+        };
+        if project_id.is_some() && git.status().map_err(|e| e.to_string())?.branch != branch {
+            return Err("同步分支必须与当前检出的分支一致，请先切换分支或修改项目同步设置".into());
+        }
+        let remote_url = git
+            .list_remotes()
+            .into_iter()
+            .find(|(name, _)| name == &remote)
+            .map(|(_, url)| url)
+            .ok_or_else(|| format!("未配置 Git remote：{remote}"))?;
+        let cred = load_cred_for_remote(&remote_url, workdir)?;
+        if remote_url.starts_with("http") && cred.is_none() {
+            return Err("HTTPS 远端需要认证凭证，请在「设置 → Git & 同步 → 认证凭证」中保存".into());
+        }
+        git.sync(&remote, &branch, cred.as_ref())
+            .map_err(|e| e.to_string())
+    })
 }
 
 #[tauri::command]

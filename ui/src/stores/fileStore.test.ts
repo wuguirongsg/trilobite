@@ -24,6 +24,43 @@ beforeEach(() => {
     saveError: false,
     openError: null,
     pendingLeave: null,
+    projectId: "project-a",
+  });
+});
+
+describe("browsed project", () => {
+  it("keeps the old project and draft when switching is cancelled", async () => {
+    useFileStore.setState({ dirty: true, draft: "unsaved" });
+    const switching = useFileStore.getState().setProject("project-b");
+    await useFileStore.getState().resolveLeave("cancel");
+    await switching;
+    expect(useFileStore.getState().projectId).toBe("project-a");
+    expect(useFileStore.getState().draft).toBe("unsaved");
+    expect(apiMock.listWorkspaceDir).not.toHaveBeenCalled();
+  });
+
+  it("ignores an old directory result after another project is selected", async () => {
+    let finish!: (entries: unknown[]) => void;
+    apiMock.listWorkspaceDir.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    const loading = useFileStore.getState().loadDir();
+    apiMock.listWorkspaceDir.mockResolvedValueOnce([{ name: "b.md", relativePath: "b.md", kind: "file" }]);
+    await useFileStore.getState().setProject("project-b");
+    finish([{ name: "a.md", relativePath: "a.md", kind: "file" }]);
+    await loading;
+    expect(useFileStore.getState().childrenByDir[""]?.[0].name).toBe("b.md");
+    expect(apiMock.listWorkspaceDir).toHaveBeenLastCalledWith(undefined, "project-b");
+  });
+
+  it("does not reopen an old project's file after switching", async () => {
+    let finish!: (content: string) => void;
+    apiMock.readWorkspaceFile.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    const opening = useFileStore.getState().openFile("a.md");
+    await Promise.resolve();
+    apiMock.listWorkspaceDir.mockResolvedValueOnce([]);
+    await useFileStore.getState().setProject("project-b");
+    finish("old project content");
+    expect(await opening).toBe(false);
+    expect(useFileStore.getState().current).toBeNull();
   });
 });
 

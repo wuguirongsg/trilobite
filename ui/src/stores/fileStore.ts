@@ -30,10 +30,10 @@ interface FileStore {
   saveError: boolean;
   openError: string | null;
   pendingLeave: { resolve: (choice: LeaveChoice) => void } | null;
-  /** 面板根所属项目（REQ-63）：来自当前选中对话的绑定项目；未绑定为 null。 */
+  /** 用户选择的浏览项目；与聊天绑定独立。 */
   projectId: string | null;
   loadDir: (path?: string) => Promise<void>;
-  /** 切换面板根；随选中对话的绑定项目变化。未绑定传 null（面板显示空态，不回落）。 */
+  /** 切换浏览项目，保留未保存草稿的确认流程。 */
   setProject: (projectId: string | null, opts?: { force?: boolean }) => Promise<void>;
   refreshExpanded: (expanded: string[]) => Promise<void>;
   openFile: (relativePath: string, size?: number) => Promise<boolean>;
@@ -53,6 +53,17 @@ function invokeError(e: unknown): string {
   return String(e);
 }
 
+const BROWSED_PROJECT_KEY = "tlb-workspace-project";
+let projectRevision = 0;
+
+function readBrowsedProject(): string | null {
+  try {
+    return localStorage.getItem(BROWSED_PROJECT_KEY) || null;
+  } catch {
+    return null;
+  }
+}
+
 export const useFileStore = create<FileStore>((set, get) => ({
   childrenByDir: {},
   treeError: null,
@@ -64,7 +75,7 @@ export const useFileStore = create<FileStore>((set, get) => ({
   saveError: false,
   openError: null,
   pendingLeave: null,
-  projectId: null,
+  projectId: readBrowsedProject(),
 
   setProject: async (projectId, opts) => {
     if (!opts?.force && get().projectId === projectId) return;
@@ -72,10 +83,18 @@ export const useFileStore = create<FileStore>((set, get) => ({
       const canLeave = await get().confirmLeave();
       if (!canLeave) return; // 用户取消：保留原面板根与草稿
     }
+    projectRevision += 1;
+    try {
+      if (projectId) localStorage.setItem(BROWSED_PROJECT_KEY, projectId);
+      else localStorage.removeItem(BROWSED_PROJECT_KEY);
+    } catch {
+      // 存储不可用时仍允许在本次运行中浏览项目。
+    }
     set({
       projectId,
       childrenByDir: {},
       treeError: null,
+      treeLoading: false,
       current: null,
       draft: "",
       dirty: false,
@@ -83,20 +102,24 @@ export const useFileStore = create<FileStore>((set, get) => ({
       saveError: false,
       openError: null,
     });
-    // 未绑定对话不回落任何项目：不加载、面板显示空态。
+    // 未选择项目时不回落到聊天绑定或全局活跃项目。
     if (projectId) await get().loadDir("");
   },
 
   loadDir: async (path = "") => {
-    if (get().projectId === null) return;
+    const projectId = get().projectId;
+    const revision = projectRevision;
+    if (projectId === null) return;
     set({ treeLoading: true, treeError: null });
     try {
-      const entries = await api.listWorkspaceDir(path || undefined, get().projectId);
+      const entries = await api.listWorkspaceDir(path || undefined, projectId);
+      if (revision !== projectRevision) return;
       set((s) => ({
         childrenByDir: { ...s.childrenByDir, [path]: entries },
         treeLoading: false,
       }));
     } catch (e) {
+      if (revision !== projectRevision) return;
       set({ treeLoading: false, treeError: invokeError(e) });
     }
   },
@@ -150,13 +173,17 @@ export const useFileStore = create<FileStore>((set, get) => ({
   openFile: async (relativePath, size) => {
     const ok = await get().confirmLeave();
     if (!ok) return false;
+    const projectId = get().projectId;
+    const revision = projectRevision;
+    if (!projectId) return false;
     set({ openError: null });
     const kind = classifyWorkspaceFile(relativePath);
     const name = fileName(relativePath);
     try {
       if (kind === "text") {
         try {
-          const content = await api.readWorkspaceFile(relativePath, get().projectId);
+          const content = await api.readWorkspaceFile(relativePath, projectId);
+          if (revision !== projectRevision) return false;
           set({
             current: { relativePath, name, kind: "text", size, content },
             draft: content,
@@ -169,8 +196,9 @@ export const useFileStore = create<FileStore>((set, get) => ({
           const reason = workspaceErrorKind(invokeError(e));
           if (reason === "too_large" || reason === "not_utf8") {
             const absolutePath = await api
-              .resolveWorkspacePath(relativePath, get().projectId)
+              .resolveWorkspacePath(relativePath, projectId)
               .catch(() => undefined);
+            if (revision !== projectRevision) return false;
             set({
               current: {
                 relativePath,
@@ -188,7 +216,8 @@ export const useFileStore = create<FileStore>((set, get) => ({
           throw e;
         }
       }
-      const absolutePath = await api.resolveWorkspacePath(relativePath, get().projectId);
+      const absolutePath = await api.resolveWorkspacePath(relativePath, projectId);
+      if (revision !== projectRevision) return false;
       set({
         current: { relativePath, name, kind, size, absolutePath },
         draft: "",
@@ -198,6 +227,7 @@ export const useFileStore = create<FileStore>((set, get) => ({
       });
       return true;
     } catch (e) {
+      if (revision !== projectRevision) return false;
       set({ openError: invokeError(e), current: null, draft: "", dirty: false });
       return false;
     }
@@ -233,6 +263,7 @@ export const useFileStore = create<FileStore>((set, get) => ({
   },
 
   resetVault: () => {
+    projectRevision += 1;
     set({
       childrenByDir: {},
       treeError: null,

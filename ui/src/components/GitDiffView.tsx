@@ -22,7 +22,7 @@ export function GitDiffView() {
   const t = useT();
   const path = useUiStore((s) => s.gitDiffPath);
   const closeDiff = useUiStore((s) => s.closeGitDiff);
-  // REQ-63：diff 也要取「当前选中对话的绑定项目」的仓库状态。
+  // diff 与文件树使用相同的浏览项目。
   const projectId = useWorkspaceProjectId();
   const resolved = useThemeStore((s) => s.resolved);
   const prefs = useEditorPrefsStore();

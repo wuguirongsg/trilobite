@@ -838,6 +838,8 @@ pub fn run() {
             commands::git::git_force_push,
             commands::git::git_set_remote,
             commands::git::git_list_remotes,
+            commands::git::git_get_sync_config,
+            commands::git::git_set_sync_config,
             commands::git::git_has_remote,
             commands::git::git_commit_all,
             commands::git::git_sync,

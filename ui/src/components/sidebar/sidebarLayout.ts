@@ -18,7 +18,7 @@ export type SidebarViewId = "workspace" | "gallery" | "projects" | "agent" | "gi
 export type SidebarPanelContent = "chats" | "files" | null;
 
 /** 图标栏自上而下的顺序（REQ-72 用户确认：Agent 置顶、工作区排在项目空间下面）。 */
-export const NAV_RAIL_ORDER: SidebarViewId[] = ["agent", "gallery", "projects", "workspace", "git"];
+export const NAV_RAIL_ORDER: SidebarViewId[] = ["agent", "gallery", "projects", "workspace"];
 
 /**
  * 当前视图对应的面板内容。只有 Agent（对话）与工作区（Files）拥有面板；

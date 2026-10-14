@@ -279,11 +279,17 @@ export const api = {
   gitPushTo: (remote: string, branch: string) =>
     invoke<{ ok: boolean; message: string }>("git_push_to", { remote, branch }),
 
-  gitSetRemote: (name: string, url: string) =>
-    invoke<void>("git_set_remote", { name, url }),
+  gitSetRemote: (name: string, url: string, projectId?: string | null) =>
+    invoke<void>("git_set_remote", { name, url, projectId }),
 
-  gitListRemotes: () =>
-    invoke<Array<{ name: string; url: string }>>("git_list_remotes"),
+  gitListRemotes: (projectId?: string | null) =>
+    invoke<Array<{ name: string; url: string }>>("git_list_remotes", { projectId }),
+
+  gitGetSyncConfig: (projectId: string) =>
+    invoke<{ remote: string; branch: string }>("git_get_sync_config", { projectId }),
+
+  gitSetSyncConfig: (projectId: string, remote: string, branch: string) =>
+    invoke<void>("git_set_sync_config", { projectId, remote, branch }),
 
   gitHasRemote: (projectId?: string | null) =>
     invoke<boolean>("git_has_remote", { projectId: projectId ?? null }),
@@ -291,16 +297,16 @@ export const api = {
   gitCommitAll: (message?: string, projectId?: string | null) =>
     invoke<GitStatus>("git_commit_all", { message, projectId: projectId ?? null }),
 
-  gitSync: () => invoke<SyncResult>("git_sync"),
+  gitSync: (projectId?: string | null) => invoke<SyncResult>("git_sync", { projectId }),
   gitForcePush: () => invoke<void>("git_force_push"),
 
   gitLog: (limit?: number, offset?: number, projectId?: string | null) =>
     invoke<GitCommit[]>("git_log", { limit, offset, projectId: projectId ?? null }),
 
-  gitSetCred: (kind: string, value?: string) =>
-    invoke<void>("git_set_cred", { kind, value }),
+  gitSetCred: (kind: string, value?: string, projectId?: string | null) =>
+    invoke<void>("git_set_cred", { kind, value, projectId }),
 
-  gitGetCredKind: () => invoke<string>("git_get_cred_kind"),
+  gitGetCredKind: (projectId?: string | null) => invoke<string>("git_get_cred_kind", { projectId }),
 
   setGitConfig: (params: {
     remote?: string;

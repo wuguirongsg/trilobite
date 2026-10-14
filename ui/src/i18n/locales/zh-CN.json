@@ -26,8 +26,8 @@
     "settings": "设置"
   },
   "workspace_fs": {
-    "unbound_title": "未绑定项目",
-    "unbound_hint": "当前对话未绑定项目，文件与 Git 面板不显示内容。需要访问项目文件时，让智能体先确认并选择项目。",
+    "unbound_title": "选择工作区项目",
+    "unbound_hint": "从上方下拉列表选择要浏览的项目。此选择不会更改当前对话绑定的项目。",
     "empty": "从左侧选择一个文件",
     "tree_error": "无法列出文件",
     "retry": "重试",
@@ -891,6 +891,7 @@
       "path_required": "路径不能为空"
     },
     "git_section": {
+      "project_scope_hint": "文件、Git 和此处设置使用同一个浏览项目，与聊天绑定无关。远端与同步分支仅保存在该仓库；认证沿用系统 Git 凭据规则，同一服务器可能共享凭据。",
       "section_title": "Git & 同步",
       "remote_url": "Remote URL",
       "remote_url_placeholder": "git@github.com:user/repo.git",

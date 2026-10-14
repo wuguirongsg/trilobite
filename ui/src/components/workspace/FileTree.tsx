@@ -81,7 +81,7 @@ export function FileTree() {
     if (!childrenByDir[""] && !treeError) void loadDir("");
   }, [childrenByDir, treeError, loadDir, projectId]);
 
-  // REQ-63：未绑定项目的对话不回落到任何项目，面板显示空态。
+  // 尚未选择浏览项目时显示空态。
   if (projectId === null) {
     return (
       <div className="px-3 py-4 text-xs text-on-surface-variant/70">

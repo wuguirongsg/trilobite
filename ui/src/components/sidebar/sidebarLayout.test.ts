@@ -24,7 +24,7 @@ describe("clampSidebarWidth", () => {
 
 describe("NAV_RAIL_ORDER", () => {
   it("puts Agent on top and Workspace below Projects (REQ-72)", () => {
-    expect(NAV_RAIL_ORDER).toEqual(["agent", "gallery", "projects", "workspace", "git"]);
+    expect(NAV_RAIL_ORDER).toEqual(["agent", "gallery", "projects", "workspace"]);
   });
 
   it("uses a fixed rail width that fits icon-only buttons", () => {

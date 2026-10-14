@@ -73,6 +73,35 @@ pub struct NoteCommitInfo {
 }
 
 impl GitStorage {
+    /// 同步目标保存在当前仓库的本地配置中，不读写应用全局配置。
+    pub fn sync_config(&self) -> Result<(String, String)> {
+        let config = self.repo.config()?.open_level(git2::ConfigLevel::Local)?;
+        let current_branch = self.repo.find_reference("HEAD").ok()
+            .and_then(|head| head.symbolic_target().and_then(|target| target.strip_prefix("refs/heads/")).map(str::to_owned))
+            .unwrap_or_else(|| "main".into());
+        let remote = config.get_string("trilobite.sync.remote")
+            .or_else(|_| config.get_string(&format!("branch.{current_branch}.remote")))
+            .unwrap_or_else(|_| "origin".into());
+        let branch = config.get_string("trilobite.sync.branch")
+            .or_else(|_| config.get_string(&format!("branch.{current_branch}.merge"))
+                .map(|value| value.strip_prefix("refs/heads/").unwrap_or(&value).to_owned()))
+            .unwrap_or(current_branch);
+        Ok((remote, branch))
+    }
+
+    pub fn set_sync_config(&self, remote: &str, branch: &str) -> Result<()> {
+        if remote.trim().is_empty() || branch.trim().is_empty() {
+            return Err(CapabilityError::Other("同步远端和分支不能为空".into()));
+        }
+        if !git2::Reference::is_valid_name(&format!("refs/heads/{}", branch.trim())) {
+            return Err(CapabilityError::Other("无效的 Git 分支名".into()));
+        }
+        let mut config = self.repo.config()?.open_level(git2::ConfigLevel::Local)?;
+        config.set_str("trilobite.sync.remote", remote.trim())?;
+        config.set_str("trilobite.sync.branch", branch.trim())?;
+        Ok(())
+    }
+
     /// 打开已有 repo；若不存在则初始化新 repo
     pub fn open_or_init(path: &Path) -> Result<Self> {
         let repo = Repository::open(path)
@@ -1019,6 +1048,39 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     use super::GitStorage;
+
+    #[test]
+    fn sync_config_is_local_to_each_repository() {
+        let root = std::env::temp_dir().join(format!("trilobite-sync-config-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
+        let a = GitStorage::open_or_init(&root.join("a")).unwrap();
+        let b = GitStorage::open_or_init(&root.join("b")).unwrap();
+        let b_before = b.sync_config().unwrap();
+        a.set_sync_config("upstream", "release-a").unwrap();
+        assert_eq!(a.sync_config().unwrap(), ("upstream".into(), "release-a".into()));
+        assert_eq!(b.sync_config().unwrap(), b_before);
+        b.set_sync_config("origin", "release-b").unwrap();
+        assert_eq!(a.sync_config().unwrap().1, "release-a");
+        assert_eq!(b.sync_config().unwrap().1, "release-b");
+        drop(a);
+        drop(b);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn sync_config_uses_repository_tracking_defaults_and_rejects_invalid_branch() {
+        let root = std::env::temp_dir().join(format!("trilobite-sync-tracking-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
+        let git = GitStorage::open_or_init(&root).unwrap();
+        git.repo.set_head("refs/heads/develop").unwrap();
+        let mut config = git.repo.config().unwrap().open_level(git2::ConfigLevel::Local).unwrap();
+        config.set_str("branch.develop.remote", "upstream").unwrap();
+        config.set_str("branch.develop.merge", "refs/heads/integration").unwrap();
+        assert_eq!(git.sync_config().unwrap(), ("upstream".into(), "integration".into()));
+        assert!(git.set_sync_config("origin", "bad..branch").is_err());
+        assert_eq!(git.sync_config().unwrap().1, "integration");
+        drop(config);
+        drop(git);
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn note_git_history_supports_cjk_markdown_paths() {

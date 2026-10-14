@@ -1,18 +1,14 @@
 import { ChevronDown, Folder, FolderKanban, Plus } from "lucide-react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../../lib/tauri";
-import { ensureProjectBoundConversation } from "../../lib/projectConversation";
+import { useFileStore } from "../../stores/fileStore";
 import { useWorkspaceProjectId } from "../../lib/workspaceProject";
 import { useT } from "../../i18n";
 import type { ProjectSummary } from "../../types";
 
 /**
- * 项目切换器（REQ-63）。
- *
- * 「活跃工作区」不再有全局语义：这里切换的是**当前对话绑定的项目**——未绑定的空对话
- * 就地绑定，其他项目则复用/新建该项目最近对话。不再调用 switch_vault，也不再重置
- * Files 面板（面板根由选中对话决定）。
+ * 浏览项目选择器：只切换 Files / Git 的根，不绑定或切换聊天。
  */
 export function ProjectSwitcher({
   placement = "down",
@@ -30,7 +26,24 @@ export function ProjectSwitcher({
   const [addPath, setAddPath] = useState("");
   const [addName, setAddName] = useState("");
   const [addError, setAddError] = useState("");
+  const rootRef = useRef<HTMLDivElement>(null);
   const activeProjectId = useWorkspaceProjectId();
+
+  useEffect(() => {
+    if (!open) return;
+    const closeOutside = (event: PointerEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("pointerdown", closeOutside);
+    window.addEventListener("keydown", closeOnEscape);
+    return () => {
+      window.removeEventListener("pointerdown", closeOutside);
+      window.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [open]);
 
   useEffect(() => {
     const refresh = () => {
@@ -52,17 +65,7 @@ export function ProjectSwitcher({
     setBusy(true);
     setAddError("");
     try {
-      const detail = await api.getProject(project.id).catch(() => null);
-      await ensureProjectBoundConversation({
-        projectId: project.id,
-        projectTitle: detail?.project.title ?? project.title,
-        workspacePath: detail?.project.path ?? detail?.workspaceProfile?.rootPath,
-        workspaceType: detail?.workspaceProfile?.workspaceType,
-        preferCurrentIfCompatible: true,
-        bindCurrentIfUnbound: true,
-        t,
-      });
-      window.dispatchEvent(new Event("tlb:conv-index-changed"));
+      await useFileStore.getState().setProject(project.id);
       setOpen(false);
     } catch (e) {
       setAddError(String(e));
@@ -111,7 +114,7 @@ export function ProjectSwitcher({
   };
 
   return (
-    <div className="relative">
+    <div className="relative" ref={rootRef}>
       <button
         onClick={() => { setOpen(!open); setAddMode(false); setAddError(""); }}
         className={
@@ -121,6 +124,7 @@ export function ProjectSwitcher({
         }
         title={compact ? (activeProjectId ? activeName : t("workspace_fs.unbound_title")) : t("sidebar.switch_project")}
         aria-label={t("sidebar.switch_project")}
+        aria-expanded={open}
       >
         <FolderKanban size={compact ? 18 : 14} className="text-on-surface-variant/50 flex-shrink-0" />
         {!compact && (
@@ -135,12 +139,13 @@ export function ProjectSwitcher({
 
       {open && (
         <div
-          className={`absolute z-50 w-56 max-w-[calc(100vw-2rem)] bg-surface border border-outline-variant/20 rounded-xl shadow-lg overflow-hidden ${
+          className={`absolute z-50 w-56 max-w-[calc(100vw-2rem)] max-h-[60vh] overflow-y-auto bg-surface border border-outline-variant/20 rounded-xl shadow-lg ${
             compact ? "bottom-full left-0 mb-1" : placement === "up" ? "bottom-full right-0 mb-1" : "top-full left-0 mt-1"
           }`}
           onPointerDown={(e) => e.stopPropagation()}
         >
-          {/* 项目列表（切换的是当前对话的绑定项目） */}
+          {!addMode && addError && <p role="alert" className="px-3 py-2 text-xs text-error">{addError}</p>}
+          {/* 项目列表（与当前对话绑定无关） */}
           {!addMode && projects.map((p) => (
             <button
               key={p.id}

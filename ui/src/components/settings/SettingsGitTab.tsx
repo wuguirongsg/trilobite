@@ -12,6 +12,8 @@ import {
 import { api } from "../../lib/tauri";
 import { useT } from "../../i18n";
 import { useUiStore } from "../../stores/uiStore";
+import { useWorkspaceProjectId } from "../../lib/workspaceProject";
+import { ProjectSwitcher } from "../sidebar/ProjectSwitcher";
 
 type CredKind = "https_token" | "https_userpass" | "ssh_key" | "ssh_agent" | "";
 
@@ -34,9 +36,27 @@ function stripRemoteUrlUserinfo(remoteUrl: string) {
 
 export function SettingsGitTab() {
   const t = useT();
+  const projectId = useWorkspaceProjectId();
+  return (
+    <section className="space-y-6">
+      <div className="relative z-10 max-w-sm"><ProjectSwitcher /></div>
+      <p className="text-xs text-on-surface-variant">{t("settings.git_section.project_scope_hint")}</p>
+      {projectId ? <ProjectGitSettings key={projectId} projectId={projectId} /> : (
+        <p className="text-sm text-on-surface-variant">{t("workspace_fs.unbound_title")}</p>
+      )}
+    </section>
+  );
+}
+
+function ProjectGitSettings({ projectId }: { projectId: string }) {
+  const t = useT();
   const { gitStatus, refreshGitStatus, refreshRemoteStatus } = useUiStore();
 
   const [remoteUrl, setRemoteUrl] = useState("");
+  const [remoteName, setRemoteName] = useState("origin");
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [remoteDirty, setRemoteDirty] = useState(false);
   const [branch, setBranch] = useState("main");
   const [savingRemote, setSavingRemote] = useState(false);
   const [remoteSaved, setRemoteSaved] = useState(false);
@@ -54,32 +74,43 @@ export function SettingsGitTab() {
   const [pushMsg, setPushMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
-    api.gitListRemotes().then((remotes) => {
-      const origin = remotes.find((r) => r.name === "origin");
-      if (origin) setRemoteUrl(stripRemoteUrlUserinfo(origin.url));
-    });
-    api.getConfig().then((c) => {
-      setBranch(c.git?.branch ?? "main");
-    });
-    api.gitGetCredKind()
-      .then((kind) => {
+    let cancelled = false;
+    Promise.all([api.gitListRemotes(projectId), api.gitGetSyncConfig(projectId)])
+      .then(async ([remotes, config]) => {
+        if (cancelled) return;
+        setRemoteName(config.remote);
+        setBranch(config.branch);
+        const remote = remotes.find((r) => r.name === config.remote);
+        setRemoteUrl(remote ? stripRemoteUrlUserinfo(remote.url) : "");
+        const kind = remote ? await api.gitGetCredKind(projectId) : "";
+        if (cancelled) return;
         const loadedKind = (kind || "") as CredKind;
         setCredKind(loadedKind);
         setSavedCredKind(loadedKind);
       })
       .catch((e) => {
-        setPushMsg({ ok: false, text: t("settings.git_section.cred_read_failed", { error: String(e) }) });
-      });
-  }, []);
+        if (!cancelled) setLoadError(String(e));
+      })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [projectId]);
 
   async function handleSaveRemote() {
     setSavingRemote(true);
     const cleanRemoteUrl = stripRemoteUrlUserinfo(remoteUrl.trim());
     setRemoteUrl(cleanRemoteUrl);
     try {
-      await api.gitSetRemote("origin", cleanRemoteUrl);
-      await api.setGitConfig({ remote: "origin", branch });
+      await api.gitSetSyncConfig(projectId, remoteName, branch);
+      await api.gitSetRemote(remoteName, cleanRemoteUrl, projectId);
       await refreshRemoteStatus();
+      setRemoteDirty(false);
+      const kind = await api.gitGetCredKind(projectId);
+      setSavedCredKind((kind || "") as CredKind);
+      setCredKind((kind || "") as CredKind);
+      setHttpsToken("");
+      setHttpsUsername("");
+      setHttpsPassword("");
+      setCredDirty(false);
       setRemoteSaved(true);
       setTimeout(() => setRemoteSaved(false), 2000);
     } catch (e) {
@@ -107,9 +138,9 @@ export function SettingsGitTab() {
     if (!credentialInputReady()) throw new Error(t("settings.git_section.err_cred_incomplete"));
 
     if (credKind === "https_token") {
-      await api.gitSetCred("https_token", httpsToken.trim());
+      await api.gitSetCred("https_token", httpsToken.trim(), projectId);
     } else if (credKind === "https_userpass") {
-      await api.gitSetCred("https_userpass", `${httpsUsername.trim()}\n${httpsPassword}`);
+      await api.gitSetCred("https_userpass", `${httpsUsername.trim()}\n${httpsPassword}`, projectId);
     }
 
     setSavedCredKind(credKind);
@@ -148,7 +179,7 @@ export function SettingsGitTab() {
       if (needsHttpsCred && shouldPersistFormCred) {
         await saveCredential(false);
       }
-      const result = await api.gitSync();
+      const result = await api.gitSync(projectId);
       await refreshGitStatus();
       let resultText = t("settings.git_section.sync_result", { pushed: result.pushed, pulled: result.pulled });
       if (result.auto_resolved.length > 0) {
@@ -169,6 +200,9 @@ export function SettingsGitTab() {
     ["ssh_key", t("settings.git_section.cred_ssh_key")],
     ["ssh_agent", t("settings.git_section.cred_ssh_agent")],
   ];
+
+  if (loading) return <p className="text-sm text-on-surface-variant">{t("sidebar.loading_project")}</p>;
+  if (loadError) return <p role="alert" className="text-sm text-error">{loadError}</p>;
 
   return (
     <section className="space-y-8">
@@ -192,7 +226,7 @@ export function SettingsGitTab() {
         </label>
         <input
           value={remoteUrl}
-          onChange={(e) => setRemoteUrl(stripRemoteUrlUserinfo(e.target.value))}
+          onChange={(e) => { setRemoteUrl(stripRemoteUrlUserinfo(e.target.value)); setRemoteDirty(true); }}
           placeholder={t("settings.git_section.remote_url_placeholder")}
           className="w-full text-xs font-mono bg-surface-container border border-outline-variant/20 rounded-lg px-3 py-2 placeholder:text-on-surface-variant/25 focus:outline-none focus:border-primary/50"
         />
@@ -202,7 +236,7 @@ export function SettingsGitTab() {
           </label>
           <input
             value={branch}
-            onChange={(e) => setBranch(e.target.value)}
+            onChange={(e) => { setBranch(e.target.value); setRemoteDirty(true); }}
             className="flex-1 text-xs font-mono bg-surface-container border border-outline-variant/20 rounded-lg px-3 py-2 focus:outline-none focus:border-primary/50"
           />
         </div>
@@ -306,7 +340,7 @@ export function SettingsGitTab() {
         {credKind && credKind !== "ssh_key" && credKind !== "ssh_agent" && (
           <button
             onClick={handleSaveCred}
-            disabled={savingCred}
+            disabled={savingCred || remoteDirty || !remoteUrl.trim()}
             className="w-full py-2 rounded-lg text-xs font-medium bg-surface-container border border-outline-variant/20 text-on-surface hover:bg-surface-container-high disabled:opacity-40 transition-all flex items-center justify-center gap-1.5"
           >
             {savingCred ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />}
@@ -318,7 +352,7 @@ export function SettingsGitTab() {
       <div className="flex items-center gap-2">
         <button
           onClick={handlePushNow}
-          disabled={pushing || !remoteUrl.trim()}
+          disabled={pushing || savingRemote || remoteDirty || !remoteUrl.trim()}
           className="flex-1 py-2 rounded-lg text-xs font-medium bg-primary text-on-primary hover:opacity-90 disabled:opacity-40 transition-all flex items-center justify-center gap-1.5"
         >
           {pushing ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />}

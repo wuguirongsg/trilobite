@@ -9,10 +9,11 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../lib/tauri";
-import { useWorkspaceProjectId } from "../lib/workspaceProject";
+import { currentWorkspaceProjectId, useWorkspaceProjectId } from "../lib/workspaceProject";
 import type { GitCommit, GitFileStatus } from "../types";
 import { useUiStore } from "../stores/uiStore";
 import { useT } from "../i18n";
+import { ProjectSwitcher } from "./sidebar/ProjectSwitcher";
 
 function useFormatTime() {
   const t = useT();
@@ -48,7 +49,8 @@ export default function GitDashboard() {
   const [commits, setCommits] = useState<GitCommit[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
-  // REQ-63：Git 面板的根 = 当前选中对话的绑定项目；未绑定不显示任何项目内容。
+  const [loadError, setLoadError] = useState<string | null>(null);
+  // Git 与文件树使用用户选择的浏览项目。
   const projectId = useWorkspaceProjectId();
 
   const loadPage = async (offset: number, replace: boolean) => {
@@ -58,12 +60,16 @@ export default function GitDashboard() {
       return;
     }
     try {
+      if (replace) setLoadError(null);
       const page = await api.gitLog(PAGE + 1, offset, projectId);
+      if (currentWorkspaceProjectId() !== projectId) return;
       const more = page.length > PAGE;
       const slice = page.slice(0, PAGE);
       setCommits((prev) => (replace ? slice : [...prev, ...slice]));
       setHasMore(more);
     } catch (e) {
+      if (currentWorkspaceProjectId() !== projectId) return;
+      setLoadError(String(e));
       console.error("gitLog failed:", e);
     }
   };
@@ -80,6 +86,9 @@ export default function GitDashboard() {
   };
 
   useEffect(() => {
+    setCommits([]);
+    setHasMore(false);
+    setLoadError(null);
     refresh();
   }, [projectId]);
 
@@ -87,6 +96,7 @@ export default function GitDashboard() {
     return (
       <div className="h-full overflow-y-auto bg-background">
         <div className="max-w-[880px] mx-auto px-8 py-10">
+          <div className="relative z-10 mb-6 max-w-sm"><ProjectSwitcher /></div>
           <div className="font-medium text-on-surface">{t("workspace_fs.unbound_title")}</div>
           <p className="mt-1 text-xs text-on-surface-variant leading-relaxed">
             {t("workspace_fs.unbound_hint")}
@@ -105,6 +115,8 @@ export default function GitDashboard() {
   return (
     <div className="h-full overflow-y-auto bg-background">
       <div className="max-w-[880px] mx-auto px-8 py-10 space-y-10">
+        <div className="relative z-10 max-w-sm"><ProjectSwitcher /></div>
+        {loadError ? <p role="alert" className="text-sm text-error">{loadError}</p> : <>
         {/* Active branch */}
         <section>
           <p className="text-2xs uppercase tracking-[0.15em] text-on-surface-variant/40 font-bold mb-4">
@@ -338,6 +350,7 @@ export default function GitDashboard() {
             </button>
           </div>
         )}
+        </>}
       </div>
     </div>
   );

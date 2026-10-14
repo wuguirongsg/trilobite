@@ -15,6 +15,7 @@ import { useT } from "../i18n";
 import { FileTree } from "./workspace/FileTree";
 import { ChangedFilesList } from "./sidebar/ChangedFilesList";
 import { NavRail } from "./sidebar/NavRail";
+import { ProjectSwitcher } from "./sidebar/ProjectSwitcher";
 import { currentWorkspaceProjectId, useWorkspaceProjectId } from "../lib/workspaceProject";
 import { HistoryPanel } from "./agent/HistoryPanel";
 import { startNewConversation } from "./agent/conversationActions";
@@ -93,8 +94,7 @@ export default function Sidebar() {
     refreshRemoteStatus();
 
     const onVaultChanged = () => {
-      // REQ-63：面板根由「当前选中对话的绑定项目」决定；这里只重新拉取该根，
-      // 不回落任何项目（未绑定对话保持空态）。
+      // 刷新用户选择的浏览项目，不跟随聊天绑定。
       void useFileStore
         .getState()
         .setProject(currentWorkspaceProjectId(), { force: true });
@@ -113,8 +113,12 @@ export default function Sidebar() {
   }, [refreshGitStatus, refreshRemoteStatus]);
 
   useEffect(() => {
-    void useFileStore.getState().setProject(workspaceProjectId);
-  }, [workspaceProjectId]);
+    setShowChangedFiles(false);
+    useUiStore.getState().closeGitDiff();
+    useUiStore.setState({ gitStatus: null, hasRemote: false });
+    void refreshGitStatus();
+    void refreshRemoteStatus();
+  }, [workspaceProjectId, refreshGitStatus, refreshRemoteStatus]);
 
   const handleSync = async () => {
     try {
@@ -181,6 +185,11 @@ export default function Sidebar() {
           }
           style={panelFloating ? { width } : undefined}
         >
+          {panelContent === "files" && (
+            <div className="relative z-10 mb-2 flex-shrink-0">
+              <ProjectSwitcher />
+            </div>
+          )}
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-outline-variant bg-surface shadow-sm">
           {panelContent === "chats" ? (
             <>
@@ -264,7 +273,7 @@ export default function Sidebar() {
                 {showChangedFiles ? (
                   <ChangedFilesList onBack={() => setShowChangedFiles(false)} />
                 ) : (
-                  <FileTree />
+                  <FileTree key={workspaceProjectId} />
                 )}
               </div>
             </>

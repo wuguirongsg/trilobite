@@ -71,6 +71,7 @@ beforeEach(() => {
     dirty: false,
     pendingLeave: null,
     openError: null,
+    projectId: "browsed-project",
   });
 });
 
@@ -99,6 +100,7 @@ describe("executeAppAction", () => {
     expect(useUiStore.getState().view).toBe("workspace");
     expect(useFileStore.getState().current?.relativePath).toBe("README.md");
     expect(useFileStore.getState().draft).toContain("Install");
+    expect(apiMock.readWorkspaceFile).toHaveBeenCalledWith("README.md", "browsed-project");
   });
 
   it("does not discard unsaved content when opening another file", async () => {
