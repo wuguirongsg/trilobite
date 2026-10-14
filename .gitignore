@@ -52,6 +52,8 @@ dist/
 # Claude Code local settings
 .claude/settings.local.json
 .playwright-cli/
+# Browser spike profiles, screenshots and runtime reports (never commit cookies).
+/output/playwright/
 target-agent-check/
 .tuicode/
 .inknote/

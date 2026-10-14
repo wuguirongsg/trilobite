@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-14] [用户·VERIFY·experimental] 已授权可见 Playwright 最小闭环测试：隔离 Python 脚本、两个 loopback 虚构站点、专用 persistent profile、命令接管门、跨站与正常重启登录。自动化 9 项通过；真实人工订单站通过，采购站交还等待核验。修复同步等待阻塞 route 回调导致转圈，并补新标签前台切换。无真实模型/research_agent、账户或交易，features 不变。见 `docs/testing/2026-10-14-headed-session-spike.md`。
+
 - [2026-10-14] [用户·DESIGN·Proposed] 放宽自建/内嵌浏览器约束：复用 research_agent + Playwright 驱动独立可见 Chromium、专用持久登录 profile、人工登录/接管与跨 Ozon→1688 长期任务。建议优先持久会话与工具适配，再补业务 checkpoint/恢复；CEF 保留，交易提交/支付首版人工。仅方案，未授权迁移或真实交易，Sprint/features 不变。见 `.harness/registry/decisions/2026-10-14-headed-browser-collaboration.md`。
 
 - [2026-10-14] [用户·BUILD·experimental] **浏览器最小操作闭环（REQ-92）**：在右栏之上实现宿主驱动的有界循环（感知元素 → 单步模型 → click/type/scroll → 读结果，≤8 步），并接入「我来操作 / 交还给 Agent」与「立即停止」。三层门禁：sidecar `browser_operate`（无工具 + 操作员提示词，只输出一个 JSON）、宿主 `parse_operator_step`（只认 act/final，动作键受限）、CEF `parse_page_action`/`validate_inventory`（权威校验，越界即拒）。程序化证据：CEF 19+2、node 7、宿主 11、sidecar 1152 passed（2 项既有无关失败）。**未验收**：真机 + 真实模型闭环、接管/停止时序压力、真实站点受控输入兼容性。`feat-browser-agent-adapter` / `feat-browser-control-privacy` 保持 `passes=false`，由用户验收后再定。见 `docs/testing/2026-10-14-browser-operate-loop.md`。

@@ -13,6 +13,8 @@
 
 ---
 
+[2026-10-14 16:00] VERIFY（experimental）可见 Chromium 持久会话底座：自动化 9 项通过，真实人工订单站通过/采购站交还待核验；修复同步等待导致网络回调卡住，补新标签前台。无研究 Agent/模型/真实账户/交易，不改 passes → ../../docs/testing/2026-10-14-headed-session-spike.md
+
 [2026-10-14 15:39] DECISION（Proposed）用户放宽内嵌要求，推荐 research_agent + Playwright 独立有头 Chromium/专用持久 profile；先会话与人工登录接管，再任务 checkpoint/跨站恢复。修订此前 CEF 壳前提，保留旧原型，真实交易首版人工；未改运行代码/Sprint/features → decisions/2026-10-14-headed-browser-collaboration.md
 
 [2026-10-14 15:13] DECISION（Proposed / 只读评估）复核 43b2bba/c7e669f/2c3a813：Playwright 能驱动同一 CEF 内容页，但当前 CDP 同时暴露可信工具栏/聊天面板，不可直接产品化。建议长期 Playwright 执行 + 自研监督/CEF 壳，先安全连接和同页对照验证；CEF 内部 per-browser DevTools 是备选，不预设转接成本。未改代码、未开 CDP、passes 不变 → decisions/2026-10-14-browser-driver-assessment.md
