@@ -13,6 +13,8 @@
 
 ---
 
+[2026-10-14 10:22] FIX 侧栏入口与浏览项目作用域统一：设置移至左下、文件夹替代铅笔、移除时钟 Git 入口；Files/Git/设置均可下拉选择同一浏览项目，与聊天绑定独立。Git 远端/同步分支持久化到对应仓库本地配置，凭据查询/保存/同步显式传项目；无项目不回落全局，切换清空旧表单并丢弃迟到响应。422 前端测试、4 项 Git capability 测试、TypeScript/生产构建与宿主编译通过；模拟数据浏览器已验证入口、项目/分支/设置切换，真实 Tauri/远端同步未验。features/passes 不变。
+
 [2026-10-13 18:00] DECISION（Proposed，架构稿 v1.3）固化数据访问形态（补 §2.11）：**前端不写 SQL、不连数据库**，只发声明式数据意图（app.data.insert / select / view / update / remove / tx），SQL 只出现在应用 schema.sql（DDL + 视图 + 命名查询）与 Host 数据库层。两类逻辑归处：规则/校验/流程在前端 JS，聚合/连接/约束在 SQL。拒绝前端发 SQL 文本的四条理由：越权（跨应用/跨项目读，owner 模型失效）、审计判不出读写意图与影响面、权限档位无法按操作类型拦截、锁死存储后端。改动落点：改规则改前端、改口径改 schema，均属文件改动→rev 热更免重启。待定：schema 演进（列变更/索引/迁移脚本）与 app.data.* 精确方法集、命名查询语法。→ ../../docs/design/2026-10-13-app-platform-architecture.md
 
 [2026-10-13 17:35] DESIGN（Proposed，架构稿 v1.2）架构稿补「附 A 走查示例——小账本」：用记账场景把三节串成端到端故事——①开发过程＝Agent 写文件（清单 + 纯静态 dist + schema，无构建步骤），9 步表；②产物＝项目目录普通文件（app.yml / dist / schema.sql，天然进 Git 可回退）+ 平台账本（注册表/授权/审计）分开；③交互＝只有四个接触点（数据经 Host 门禁到 SQLite、应用→Agent 走 agent.call 幂等事件、Agent→应用同经数据通道、宿主能力白名单、凭据不开放）；另含自动分类时序、改需求＝改文件→rev 热更（涉及 capabilities 需重新授权）、卸载逆序回收且数据默认保留；并列出该例刻意未用的四件（worker / sidecar 路由 / PocketBase / 构建链）及其判据。仅文档 → ../../docs/design/2026-10-13-app-platform-architecture.md
