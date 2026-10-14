@@ -20,7 +20,11 @@ cargo run --locked --bin cef-c0-bundle
 
 Rebuild **all binaries** before every bundle after source changes. `cargo check`
 does not update the browser executable; running only `cef-c0-bundle` copies the
-existing `target/debug` executables and can silently package an older browser.
+existing executables and can silently package an older browser. The bundler now
+resolves the profile directory from `CARGO_TARGET_DIR` (falling back to
+`<manifest>/target`) and aborts if the executables are missing, so a shared build
+cache can no longer produce a silently stale bundle. The bundle itself always
+stays under `<manifest>/target/c0-bundle`, which is where the main app looks.
 
 The first native build downloads a matching CEF SDK/runtime using `cef-dll-sys`.
 It can be large; the dependency downloader checks the archive's upstream SHA-1.

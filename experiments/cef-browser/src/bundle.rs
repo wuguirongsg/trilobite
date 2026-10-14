@@ -1,5 +1,24 @@
+/// Where `cargo build` actually put the executables. `CARGO_TARGET_DIR` (set by
+/// CI, harnesses and shared build caches) overrides the crate-local `target/`;
+/// ignoring it silently packages a stale browser, so resolve it the same way
+/// cargo does before falling back to `<manifest>/target`.
+#[cfg(target_os = "macos")]
+fn profile_dir() -> std::path::PathBuf {
+    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    match std::env::var_os("CARGO_TARGET_DIR") {
+        Some(dir) if !dir.is_empty() => {
+            let dir = std::path::PathBuf::from(dir);
+            let base = if dir.is_absolute() { dir } else { manifest.join(dir) };
+            base.join("debug")
+        }
+        _ => manifest.join("target/debug"),
+    }
+}
+
 #[cfg(target_os = "macos")]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // The bundle must stay under the crate so the main app's helper discovery
+    // (`experiments/cef-browser/target/c0-bundle/...`) keeps working.
     let output = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/c0-bundle");
     let info = cef::build_util::mac::BundleInfo::new(
         "trilobite-cef-c0",
@@ -8,7 +27,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "English",
         semver::Version::new(0, 0, 1),
     );
-    let target = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/debug");
+    let target = profile_dir();
+    for name in ["trilobite-cef-c0", "trilobite-cef-c0-helper"] {
+        if !target.join(name).is_file() {
+            return Err(format!(
+                "missing {} in {} — run `cargo build --locked --bins` first (CARGO_TARGET_DIR is honored)",
+                name,
+                target.display()
+            )
+            .into());
+        }
+    }
+    eprintln!("bundling from {}", target.display());
     // Build separately with --locked; avoid the upstream bundler's unlocked nested build.
     let app = cef::build_util::mac::bundle(
         &output,
