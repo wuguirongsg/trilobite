@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-14] [用户·BUILD·experimental] 继续“右侧真实对话 + 当前页感知”：私有父子管道、独立会话、现有 run/SSE/停止、逐条附页/隐私/导航失效与固定文本提取已实现；不开放自动操作。62 项自动测试通过，隔离原生真实模型总结/停止/活跃表单拒绝/最小尺寸已验，最新私有管道正常退出 probe 通过。正式入口新模式重启复验和退出压力未收口，feat-browser-chat-readonly=false。见 `docs/testing/2026-10-14-browser-chat-readonly.md`。
+
 - [2026-10-14] [用户·FIX·已实现] 调整侧栏入口并解除文件浏览与聊天绑定联动；追补 Git 页及 Git & 同步设置页项目选择，仓库本地远端/同步分支与显式项目调用统一。422 前端/4 项 Git 测试、构建与模拟数据 UI 切换通过；真实 Tauri 和真实远端同步待复验，不改 Sprint/features。
 
 - [2026-10-13] [用户·DESIGN·Proposed 第2版] 评估「在项目内构建可即时运行的应用」追补：①用户点名参考 **DeepSeek Harness（DSH）** 的插件管理与热插拔机制——已核（二手资料）并逐条对照：清单驱动装配/自动对账/Fiber 生命周期/`ctx.effect` 逆序回收/权限三档（read-only·workspace-write·danger-full-access）+ 审批 seam fail-closed/客户端插件 rev 哈希热替换 → **机制可借鉴**；但 DSH 是单进程且**内核可被 patch 覆盖**，与 Trilobite 的监督边界冲突 → 采纳 host-plane/agent-plane 判据为「监督层不可插件化 / 应用层可热插拔」，**拒绝内核可插件化**。②用户确认**允许**应用申请展示与数据读写之外的能力（网络/shell/外部副作用）→ 从待决策转为设计输入：必须补「声明→授予（三档）→运行时走既有审批+账本→卸载逆序回收、凭据不经应用」四段，非开开关。③纠正上一版表述：Rust Host 缺口**不属于本地代际自进化范围**（不能热插拔自改），但在本项目源码里**作为正式功能开发是允许的**（需批准 + 走流程）；监督层本身仍不可替换。新增缺口项：卸载无残留的资源所有权模型。见 `docs/design/2026-10-13-app-runtime-capability-assessment.md` §5/§7/§8。
@@ -283,6 +285,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 - [2026-09-07] [用户确认] 智能体自操作采用交错迭代：Goal Agenda 后插入类型化动作协议与 L0 应用内控制；主动消息 Outbox、设置变更提案在 Scheduler 与 Outcome 具备后再进入当前开发队列。详见 `docs/design/2026-09-07-agent-self-operation-control-plane-design.md`。
 
 ## 已知约束与坑
+
+- [2026-10-14] 现有项目选择 UX 会把附带网页中的“项目/仓库/文件名”误判为工作区操作；浏览器只读模式须显式限制工具并跳过此 UX，不绑定活跃项目。新 sidecar 行为需完整重启主应用。CEF 私有管道线程需在 framework shutdown 前停止并 join；退出验证曾有 watchdog exit 2，最新无/有管道 exit 0，仍需压力复验。不得把源码/编译通过当作正常退出证据。
 
 - [2026-10-12] CEF Retina 图标资源不能只放大画布：实际图形也须按 scale 绘制，否则 2× 图标显示为半尺寸。本次修正现有生成脚本与六个资源，18pt 中等线宽、22pt 图标框；未新增图标套装。— 见 `.harness/state/constraints.md`。
 

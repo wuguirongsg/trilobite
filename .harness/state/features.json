@@ -2,8 +2,16 @@
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
   "_project": "Trilobite",
   "_sprint": "可见协作浏览器 · 手动独立窗口原型",
-  "_updated": "2026-10-13",
+  "_updated": "2026-10-14",
   "features": [
+    {
+      "id": "feat-browser-chat-readonly",
+      "priority": "P0",
+      "description": "CEF 右侧真实对话与用户逐条授权的当前页可见文本感知，复用现有 chat run，空工具白名单，不开放网页自动操作",
+      "acceptance": "私有父子管道与固定可信 UI 命令源校验；真实模型在原生窗口完成对话与本地页面总结；流式回复/停止/关闭取消/错误恢复；隐私拒绝、登录验证码拒绝、导航失效与越权反例测试；主应用与 CEF 构建、回归通过。未完成真实闭环不置 true",
+      "depends_on": [],
+      "passes": false
+    },
     {
       "id": "feat-browser-cef-feasibility",
       "priority": "P0",

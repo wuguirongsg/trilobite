@@ -1,5 +1,9 @@
 # 当前阶段目标
 
+**本轮实现（2026-10-14，experimental）**：CEF 右侧真实对话、私有管道、现有 chat run/SSE/cancel、逐条附带当前页与隐私/导航失效门已实现；62 项自动测试与隔离原生真实模型/停止/表单拒绝/最小窗口有证据，最新关闭 exit 0。正式入口完整重启后的新 `browser_readonly` 模式和退出压力仍待验，`feat-browser-chat-readonly` false；自动操作未开放。见 `docs/testing/2026-10-14-browser-chat-readonly.md`。
+
+**最新授权（2026-10-14）**：用户确认手动浏览与样式无大问题，小问题延后；开始真实右侧对话 + 按需当前页感知。BUILD范围见 `docs/design/2026-10-14-browser-chat-readonly.md`：私有父子管道、现有chat run/停止、一次性附页、宿主隐私/导航失效门；不开放自动点击/输入或通用JS。旧C0/隐藏复用/Windows门槛保持独立，不据用户浏览反馈宣称全部验收。
+
 **最新增量（2026-10-13，优先于下方历史限制）**：用户批准直接实施仅手动浏览版视觉改造，右侧“对话优先，过程折叠”，未来功能只静态预留。CEF 工具栏/360px 右栏及固定输入区已实现 experimental；10 项测试、原生普通/最小尺寸与导航回归通过。Agent/发送/接管/导出未接通，C0 其他门槛及 features passes 不变。见 `docs/testing/2026-10-13-browser-manual-visual.md`。
 
 **当前增量（2026-10-12）**：用户确认开始 C0 独立 CEF 可行性实验；只验证内核与原生交互，不替换现有 WK 入口、不接 Agent。当前 BUILD → VERIFY：macOS 原生实验宿主、显示/粘贴/点击/缩放、虚构 Cookie 重启与退出清理已有证据；另已实机验证左侧网页/右侧固定本地状态视图，右侧独立 no-Cookie context、固定 URL 且无 bridge。6 项测试/构建/Clippy 通过；中文 IME、有效 sandbox、分离边界越权反例/未来 IPC 与 Windows 最小启动待验，`feat-browser-cef-feasibility` 仍 false。C1–C3 尚未授权实施。方案见 `docs/design/2026-10-12-chromium-browser-migration.md`，证据见 `docs/testing/2026-10-12-cef-c0-feasibility.md`。

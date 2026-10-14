@@ -13,6 +13,8 @@
 
 ---
 
+[2026-10-14 12:15] WIP 浏览器真实对话/显式当前页感知已 implemented experimental：私有父子管道、现有 run/SSE/cancel、无工具模式、隐私/导航门；62 自动测试与隔离原生真实模型/停止/表单拒绝/最小窗通过，最新私有桥退出 probe exit 0。正式入口新 sidecar 重启与退出压力待验，passes=false；未开放自动操作 → sessions/2026-10-14-1215.md
+
 [2026-10-14 10:22] FIX 侧栏入口与浏览项目作用域统一：设置移至左下、文件夹替代铅笔、移除时钟 Git 入口；Files/Git/设置均可下拉选择同一浏览项目，与聊天绑定独立。Git 远端/同步分支持久化到对应仓库本地配置，凭据查询/保存/同步显式传项目；无项目不回落全局，切换清空旧表单并丢弃迟到响应。422 前端测试、4 项 Git capability 测试、TypeScript/生产构建与宿主编译通过；模拟数据浏览器已验证入口、项目/分支/设置切换，真实 Tauri/远端同步未验。features/passes 不变。
 
 [2026-10-14 11:20] DECISION（Proposed，架构稿 v1.5）**方向定案：应用是「系统级」实体，与用户项目无关**（用户明确）。作废 v1.4 的「源落 `<工作区>/apps/`」与 `data.scope` 字段——项目是用户自己的资料空间，生成的应用及其数据不写进去；与源码相关的唯一情形是**内置应用源待在平台源码根 `<平台源码根>/apps/`**。定案四层落点：内置源（平台源码根 `apps/`）／生成源（`<数据根>/app-sources/<appId>/`）／包（`<数据根>/apps/<appId>/<version>/` + `current`）／数据（`<数据根>/app-data/<appId>/`，恒为系统级）；项目数据改为**能力** `project.read`（只读 + 门禁 + 审计），不是落点。**热插拔判据（用户定为硬判据）经源码实证全部成立**：①`browser_workspace.rs:199` 运行期 `WebviewWindowBuilder` 动态建窗（含 on_navigation 白名单/拒绝新窗/关闭即隐藏）；②`register_uri_scheme_protocol` 全仓仅 2 处（lib.rs:452/463）启动期注册一次、handler 内动态路由；③`ui_serving` 的 `dist_root` 为 `Arc<RwLock<PathBuf>>` 且有 `set_dist_root()` 原子切换，`handle_request` 每请求读盘——改文件后连指针都不用切。边界：**应用完全热插拔，平台代码仍须重启**。先例：数据根顶层 `trilobite-chat/`、`trilobite-companion/` 即系统级顶层区（与项目无关）。M1 验收补「没有添加任何项目时也能安装运行」。→ ../../docs/design/2026-10-13-app-platform-architecture.md
