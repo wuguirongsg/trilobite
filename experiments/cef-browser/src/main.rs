@@ -10,6 +10,9 @@ mod mac;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Do not accept Chromium switches (including --no-sandbox / remote debugging).
+    // The single scoped exception is TLB_CEF_DEBUG_PORT: an experiment-only, opt-in
+    // loopback CDP port used to test whether Playwright can attach to this browser.
+    // It is off unless explicitly set, and it never re-enables arbitrary switches.
     if std::env::args().skip(1).any(|a| !a.starts_with("-psn_")) {
         return Err(
             "C0 accepts no command-line switches; see README for scoped environment settings"
@@ -33,6 +36,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if !trilobite_cef_c0::navigation_allowed(&initial, &fixture, fixture_port) {
         return Err("initial URL is not allowed".into());
     }
+    let debug_port = match std::env::var("TLB_CEF_DEBUG_PORT") {
+        Ok(value) if !value.is_empty() => value
+            .parse::<i32>()
+            .ok()
+            .filter(|port| (1024..=65535).contains(port))
+            .ok_or("TLB_CEF_DEBUG_PORT must be an integer in 1024..=65535")?,
+        _ => 0,
+    };
 
     use cef::*;
     let loader = library_loader::LibraryLoader::new(&std::env::current_exe()?, false);
@@ -51,6 +62,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         command_line_args_disabled: 1,
         root_cache_path: CefString::from(profile.to_string_lossy().as_ref()),
         cache_path: CefString::from(profile.to_string_lossy().as_ref()),
+        remote_debugging_port: debug_port,
         ..Default::default()
     };
     let mut app = host::ProbeApp::new(initial, fixture, fixture_port);
@@ -64,7 +76,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("CEF initialize failed (sandbox was not disabled)".into());
     }
     chat::start();
-    eprintln!("CEF initialized; sandbox requested; private text chat; no generic IPC or debug port");
+    if debug_port == 0 {
+        eprintln!("CEF initialized; sandbox requested; private text chat; no generic IPC or debug port");
+    } else {
+        eprintln!("CEF initialized; sandbox requested; private text chat; EXPERIMENTAL loopback CDP on port {debug_port} (TLB_CEF_DEBUG_PORT)");
+    }
     run_message_loop();
     eprintln!("CEF message loop ended");
     chat::shutdown();

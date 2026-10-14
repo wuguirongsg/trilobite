@@ -1,10 +1,15 @@
 # CEF C0 feasibility probe — experimental
 
 Independent macOS-only Rust/CEF host. The main app's managed entry launches it;
-WK remains a fallback. It does not start its own sidecar, read credentials, expose
-CDP or import browser profiles. The right pane is a fixed local document in a
-separate request context. Experimental text chat and explicit one-turn visible
-page snapshots use a private parent/child pipe, not a public browser control API.
+WK remains a fallback. It does not start its own sidecar, read credentials, or
+import browser profiles, and it exposes no debug port by default. The right pane
+is a fixed local document in a separate request context. Experimental text chat
+and explicit one-turn visible page snapshots use a private parent/child pipe, not
+a public browser control API. A gated, experiment-only loopback CDP switch
+(`TLB_CEF_DEBUG_PORT`, off unless explicitly set) exists solely to test whether
+Playwright can attach. It is not a product path, and its measured wall is that
+CDP exposes the trusted pane and toolbar on the same endpoint — see
+[the CDP attach spike](../../docs/testing/2026-10-14-cef-cdp-attach-spike.md).
 Windows sandbox bootstrap remains planned.
 No claim of Baidu/1688 compatibility or full C0 acceptance yet.
 

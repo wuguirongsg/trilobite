@@ -46,3 +46,12 @@ CEF 增加运行时包、内存/进程、平台签名与 Chromium 安全更新�
 - [CEF General Usage](https://chromiumembedded.github.io/cef/general_usage)：嵌入、多进程、原生窗口、消息循环与平台布局。
 - [cef-rs README](https://github.com/tauri-apps/cef-rs)：Rust bindings 支持目标、匹配 CEF 文件和 macOS helper 打包要求；支持列表不代表本项目已验收。
 - [Playwright Browsers](https://playwright.dev/python/docs/browsers)：有头 Chromium 与无头运行时路径，不能等同内嵌 CEF。
+
+
+## 后续核实（2026-10-14）
+
+本文件「CEF DevTools/CDP 与 Playwright 的具体兼容需另测，**不预设可连接**」一句**已被实验修正**：CEF 原生支持 `remote_debugging_port`，且实测 `playwright.chromium.connect_over_cdp` 能连上并按域驱动本实验宿主，包括真实 `fill` / `click`（触发页面 onclick）与 `screenshot`。
+
+但**未变的部分同样重要**：CDP 端口是进程级的，会把**可信 UI 一并暴露**——实测 3 个 page target 里同时含工具栏、右栏聊天面板与内容页。因此「不开公开 CDP 端口」在产品路径上**依然成立**，除非先把内容页与可信 UI 拆到不同浏览器进程。
+
+证据：[spike 记录](../testing/2026-10-14-cef-cdp-attach-spike.md)。
