@@ -13,6 +13,8 @@
 
 ---
 
+[2026-10-15 14:25] VERIFY（Ozon 商家后台访问失败）用户有头 Chromium 出现 Ozon 品牌「似乎没有连接」页、VPN 提示及 `fab_chlg` 事件号；启动无 UA/代理显式覆盖。网络出口/站点风控与自动化浏览器差异未区分，待普通 Chrome 同机对照；仅诊断，未改运行代码/features。
+
 [2026-10-15 13:19] DECISION（Proposed / DESIGN）补充 Jev 动态选项机制与 Trilobite 决策模型分层：LLM 子目标、当前页有限候选快选、程序执行/校验；高频流程沉淀为参数化程序+分支。d3 排名是决策准确率非浏览器速度；先测量/A-B，不新增默认模型调用或改代码。→ decisions/2026-10-15.md
 
 [2026-10-15 13:01] DECISION（Proposed / DESIGN）Jev Ultrafast 值得借鉴编号动作空间、原子快照与动作新鲜度校验；不直接替换现有 Playwright/H4，也不默认接入 TypeSafe。7.1 秒单任务基准不含初始导航/独立验证，成本无完整账单；先做本地 A/B，再决定深度集成。未改代码/features → decisions/2026-10-15.md

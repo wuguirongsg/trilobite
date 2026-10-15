@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-15] [VERIFY·用户反馈] Playwright 有头 Chromium 打开 `seller.ozon.ru/ch/` 显示 Ozon 品牌页「Похоже, нет соединения」，提示关闭 VPN/切换网络，并给出 `fab_chlg` 事件号；非 Chromium 原生离线页。当前启动无显式 UA/代理覆盖、使用独立持久 profile；网络出口/站点风控与自动化浏览器差异尚未区分。待同机同网络普通 Chrome 对照、核对有效代理与浏览器版本/UA，必要时携事件号向 Ozon 支持核实；不得据此断言已定位为浏览器标识问题或通过伪装绕过。
+
 - [2026-10-15] [用户·DESIGN] 希望 Jev/d3 决策模型不只用于固定工作流，也用于加速可见浏览器与 Agent 操作判断。建议分层为 LLM 定子目标、决策模型选当前有限候选、程序执行/验证；高频成功轨迹可再沉淀为参数化程序+决策分支。先测量并比较，不额外默认增加模型调用；见 `.harness/registry/decisions/2026-10-15.md` 追补。未授权开发或第三方页面数据传输。
 
 - [2026-10-15] [用户·DESIGN] 评估 `browser-use/jev-ultrafast` 对可见协作浏览器的提速/降本价值。建议借鉴编号可操作元素快照、原子观察与动作前新鲜度校验，在现有 Playwright owner/H4 门内做 A/B；暂不直接引入 Browser Harness 或把 TypeSafe 设为默认依赖。选型记录见 `.harness/registry/decisions/2026-10-15.md`；proposed，未开发、未改 features。
