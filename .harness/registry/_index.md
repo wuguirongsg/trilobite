@@ -13,6 +13,8 @@
 
 ---
 
+[2026-10-15 22:00] DESIGN（CDP 兼容性澄清）research_agent 的 `visible_browser` 动作契约可保持不变，CDP 仅作为可选连接后端；但浏览器生命周期、导航等待、多标签、脚本与断线恢复需逐项回归，不能宣称 Playwright 原生启动行为完全等价。上轮公开页已出现 `goto` 等待超时但实际加载；本轮未改实现/features → ../../docs/testing/2026-10-15-ozon-cdp-attach.md
+
 [2026-10-15 21:39] VERIFY（独立 Chrome + CDP 附着）正式版 Chrome 155 用全新 Profile、loopback 固定端口先启动，Playwright 后附着成功；Ozon `/ch/` 短暂挑战后自行加载 Seller 中文公开页、`navigator.webdriver=false`，附着后公开根页最终加载。`goto` 等待 DOMContentLoaded 曾超时但页面实际加载；登录/商家操作未验，不改代码/features，临时 Profile 已清理 → ../../docs/testing/2026-10-15-ozon-cdp-attach.md
 
 [2026-10-15 20:07] FIX REQ-93 缺陷修复：从对话列表「+」发起的项目会话被 ensureGlobalAgentDefaultUnbound 误当「离开项目页残留」解绑 → 新增显式发起标记豁免；tsc 0、定向 26 passed、全量 431 passed（1 项既有无关失败）、vite build 通过，提交 9e0d31c
