@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-15] [用户·DESIGN] 评估 `browser-use/jev-ultrafast` 对可见协作浏览器的提速/降本价值。建议借鉴编号可操作元素快照、原子观察与动作前新鲜度校验，在现有 Playwright owner/H4 门内做 A/B；暂不直接引入 Browser Harness 或把 TypeSafe 设为默认依赖。选型记录见 `.harness/registry/decisions/2026-10-15.md`；proposed，未开发、未改 features。
+
 - [2026-10-15] [用户·BUILD·experimental] 可见浏览器真机试用无大问题；浏览器工具调用卡片应显示“打开哪个页面/点击哪个目标”等意图，随后推进 H4 长期任务检查点。已补目的描述及按参数的备用摘要；H4 持久检查点、未知外部动作核对与重新观察门已编码并通过虚构夹具，真实模型/交易保证仍待验收。见 `docs/testing/2026-10-15-headed-browser-h4.md`。
 
 - [2026-10-14] [用户·BUILD·experimental] 用户授权拆分并开始可见 Chromium 新路线，允许首轮页面 JavaScript；其他浏览器会话、人工接管、交易授权边界保持。H1–H3 的 sidecar 会话/工具/主聊天控件已编码并有本地有头夹具测试，真实模型、原生界面和 H4/H5 长期业务/真实电商仍待验收。详见 `docs/design/2026-10-14-headed-browser-implementation-plan.md` 与 `docs/testing/2026-10-14-headed-browser-implementation.md`；features 新增五项均 false。
