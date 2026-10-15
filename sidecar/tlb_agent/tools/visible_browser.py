@@ -1,11 +1,15 @@
-"""Conversation-scoped, visible Playwright browser (experimental)."""
+"""Conversation-scoped visible browser, driven through Playwright (experimental)."""
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import json
 import os
+import re
+import shutil
+import socket
 import sys
 import uuid
 from dataclasses import dataclass, field
@@ -27,7 +31,7 @@ def _http_url(value: str) -> str:
 
 
 def _browser_channel() -> str | None:
-    """Prefer the installed Chrome on macOS without touching its user profile."""
+    """Select the browser used by the legacy Playwright-launch backend."""
     configured = os.environ.get("TLB_VISIBLE_BROWSER_CHANNEL", "").strip().lower()
     if configured == "chrome":
         return "chrome"
@@ -38,15 +42,91 @@ def _browser_channel() -> str | None:
     return "chrome" if sys.platform == "darwin" else None
 
 
+def _browser_backend() -> Literal["cdp", "playwright"]:
+    configured = os.environ.get("TLB_VISIBLE_BROWSER_BACKEND", "").strip().lower()
+    if configured == "cdp":
+        return "cdp"
+    if configured == "playwright":
+        return "playwright"
+    if configured:
+        raise ValueError("TLB_VISIBLE_BROWSER_BACKEND 只支持 cdp 或 playwright")
+    return "cdp" if sys.platform == "darwin" else "playwright"
+
+
+def _chrome_executable() -> Path:
+    configured = os.environ.get("TLB_VISIBLE_BROWSER_CHROME_PATH", "").strip()
+    if configured:
+        path = Path(configured).expanduser()
+    elif sys.platform == "darwin":
+        path = Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+    else:
+        found = shutil.which("google-chrome") or shutil.which("google-chrome-stable")
+        if not found:
+            raise ValueError("未找到 Chrome；请配置 TLB_VISIBLE_BROWSER_CHROME_PATH")
+        path = Path(found)
+    if not path.is_file():
+        raise ValueError("未找到 Chrome；请配置 TLB_VISIBLE_BROWSER_CHROME_PATH")
+    return path.resolve()
+
+
+def _loopback_port() -> int:
+    # A fixed, nonzero port for this process, not Chrome's port=0 automation flag.
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.bind(("127.0.0.1", 0))
+        return int(probe.getsockname()[1])
+
+
+async def _read_cdp_endpoint(process: Any, port: int, ready: asyncio.Future[str]) -> None:
+    """Confirm that the Chrome process we started, not another process, owns CDP."""
+    pattern = re.compile(rf"DevTools listening on (ws://127\.0\.0\.1:{port}/devtools/browser/[^\s]+)")
+    try:
+        while line := await process.stderr.readline():
+            match = pattern.search(line.decode("utf-8", errors="replace"))
+            if match and not ready.done():
+                ready.set_result(match.group(1))
+        if not ready.done():
+            ready.set_exception(RuntimeError("Chrome 未启动本机 CDP 调试端口"))
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        if not ready.done():
+            ready.set_exception(RuntimeError("读取 Chrome CDP 端口失败"))
+
+
+async def _stop_managed_chrome(process: Any, stderr_task: Any, *, grace_period: float = 0) -> None:
+    if process is not None and process.returncode is None:
+        if grace_period:
+            with contextlib.suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(process.wait(), timeout=grace_period)
+        if process.returncode is None:
+            with contextlib.suppress(ProcessLookupError):
+                process.terminate()
+        try:
+            await asyncio.wait_for(process.wait(), timeout=8)
+        except asyncio.TimeoutError:
+            with contextlib.suppress(ProcessLookupError):
+                process.kill()
+            await process.wait()
+    if stderr_task is not None:
+        stderr_task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await stderr_task
+
+
 @dataclass
 class VisibleSession:
     context: Any
+    backend: Literal["cdp", "playwright"] = "playwright"
+    browser: Any = None
+    process: Any = None
+    stderr_task: Any = None
     pages: list[Any] = field(default_factory=list)
     active: int = 0
     owner: Literal["agent", "human"] = "agent"
     epoch: int = 0
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     closed: bool = False
+    stopping: bool = False
     needs_observe: bool = True
     last_observation_id: str = ""
     last_observed_url: str = ""
@@ -62,12 +142,53 @@ class VisibleBrowserManager:
         if not conversation_id or len(conversation_id) > 256:
             raise ValueError("无效对话 ID")
         digest = hashlib.sha256(conversation_id.encode()).hexdigest()
-        profile_group = "chrome-profiles" if channel == "chrome" else "profiles"
+        profile_group = (
+            "cdp-profiles" if channel == "cdp" else
+            "chrome-profiles" if channel == "chrome" else "profiles"
+        )
         root = (data_root() / "visible-browser" / profile_group).resolve()
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
         profile = root / digest
         profile.mkdir(mode=0o700, exist_ok=True)
         return profile
+
+    async def _start_cdp(self, conversation_id: str) -> VisibleSession:
+        profile = self._profile(conversation_id, "cdp")
+        port = _loopback_port()
+        process = await asyncio.create_subprocess_exec(
+            str(_chrome_executable()),
+            f"--user-data-dir={profile}",
+            "--remote-debugging-address=127.0.0.1",
+            f"--remote-debugging-port={port}",
+            "--no-first-run",
+            "--no-default-browser-check",
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        ready: asyncio.Future[str] = asyncio.get_running_loop().create_future()
+        stderr_task = asyncio.create_task(_read_cdp_endpoint(process, port, ready))
+        browser = None
+        try:
+            endpoint = await asyncio.wait_for(ready, timeout=20)
+            browser = await self._playwright.chromium.connect_over_cdp(
+                endpoint, no_defaults=True, timeout=15_000,
+            )
+            if not browser.contexts:
+                raise RuntimeError("Chrome CDP 未返回默认浏览器会话")
+            context = browser.contexts[0]
+            pages = list(context.pages)
+            if not pages:
+                pages = [await context.new_page()]
+            return VisibleSession(
+                context=context, backend="cdp", browser=browser, process=process,
+                stderr_task=stderr_task, pages=pages, active=len(pages) - 1,
+            )
+        except BaseException:
+            if browser is not None:
+                with contextlib.suppress(Exception):
+                    await browser.close()
+            await _stop_managed_chrome(process, stderr_task)
+            raise
 
     async def start(self, conversation_id: str) -> VisibleSession:
         existing = self._sessions.get(conversation_id)
@@ -79,28 +200,39 @@ class VisibleBrowserManager:
                 return existing
             from playwright.async_api import async_playwright
 
-            channel = _browser_channel()
+            backend = _browser_backend()
             if self._playwright is None:
                 self._playwright = await async_playwright().start()
-            context = await self._playwright.chromium.launch_persistent_context(
-                str(self._profile(conversation_id, channel)),
-                channel=channel,
-                headless=False,
-                chromium_sandbox=True,
-                accept_downloads=False,
-            )
-            pages = list(context.pages)
-            if not pages:
-                pages = [await context.new_page()]
-            session = VisibleSession(context=context, pages=pages, active=len(pages) - 1)
-            context.on("close", lambda: self._on_context_closed(conversation_id, session))
+            if backend == "cdp":
+                session = await self._start_cdp(conversation_id)
+            else:
+                channel = _browser_channel()
+                context = await self._playwright.chromium.launch_persistent_context(
+                    str(self._profile(conversation_id, channel)),
+                    channel=channel,
+                    headless=False,
+                    chromium_sandbox=True,
+                    accept_downloads=False,
+                )
+                pages = list(context.pages)
+                if not pages:
+                    pages = [await context.new_page()]
+                session = VisibleSession(context=context, pages=pages, active=len(pages) - 1)
+            session.context.on("close", lambda: self._on_context_closed(conversation_id, session))
+            if session.browser is not None:
+                session.browser.on("disconnected", lambda: self._on_context_closed(conversation_id, session))
             self._sessions[conversation_id] = session
             return session
 
     def _on_context_closed(self, conversation_id: str, session: VisibleSession) -> None:
+        if session.closed:
+            return
         session.closed = True
         if self._sessions.get(conversation_id) is session:
             self._sessions.pop(conversation_id, None)
+        if session.backend == "cdp" and not session.stopping:
+            # A user-closed Chrome may still be flushing its profile.
+            asyncio.create_task(_stop_managed_chrome(session.process, session.stderr_task, grace_period=3))
 
     @staticmethod
     def _sync_pages(session: VisibleSession) -> None:
@@ -122,6 +254,7 @@ class VisibleBrowserManager:
             if not page.is_closed()
         ]
         return {"open": True, "owner": session.owner, "active": session.active,
+                "backend": session.backend,
                 "tabs": tabs, "epoch": session.epoch}
 
     def _agent_session(self, conversation_id: str) -> VisibleSession:
@@ -169,9 +302,28 @@ class VisibleBrowserManager:
             return
         session.owner = "human"
         session.epoch += 1
+        session.stopping = True
         async with session.lock:
             self._sessions.pop(conversation_id, None)
-            await session.context.close()
+            try:
+                if session.browser is not None:
+                    # Disconnecting Playwright does not gracefully exit a CDP-attached
+                    # Chrome. Ask Chrome to close first so it flushes its profile.
+                    try:
+                        cdp = await session.browser.new_browser_cdp_session()
+                        await cdp.send("Browser.close")
+                    except Exception:
+                        pass
+                    if session.process is not None:
+                        with contextlib.suppress(asyncio.TimeoutError):
+                            await asyncio.wait_for(session.process.wait(), timeout=8)
+                    with contextlib.suppress(Exception):
+                        await session.browser.close()
+                else:
+                    await session.context.close()
+            finally:
+                await _stop_managed_chrome(session.process, session.stderr_task)
+                session.closed = True
 
     async def close_all(self) -> None:
         for conversation_id in list(self._sessions):
@@ -214,14 +366,15 @@ class VisibleBrowserManager:
             else:
                 session.active = min(session.active, len(session.pages) - 1)
             page = session.pages[session.active]
+            wait_until = "commit" if session.backend == "cdp" else "domcontentloaded"
             if action == "tab_new":
                 page = await session.context.new_page()
                 session.pages.append(page)
                 session.active = len(session.pages) - 1
                 if url:
-                    await page.goto(_http_url(url), wait_until="domcontentloaded", timeout=30_000)
+                    await page.goto(_http_url(url), wait_until=wait_until, timeout=30_000)
             elif action == "open":
-                await page.goto(_http_url(url), wait_until="domcontentloaded", timeout=30_000)
+                await page.goto(_http_url(url), wait_until=wait_until, timeout=30_000)
             elif action == "observe":
                 content = await page.locator("body").inner_text(timeout=10_000)
                 session.needs_observe = False
@@ -247,11 +400,11 @@ class VisibleBrowserManager:
                 return {"tab_id": session.active, "url": page.url, "result": rendered[:16_000],
                         "truncated": len(rendered) > 16_000}
             elif action == "back":
-                await page.go_back(wait_until="domcontentloaded", timeout=15_000)
+                await page.go_back(wait_until=wait_until, timeout=15_000)
             elif action == "forward":
-                await page.go_forward(wait_until="domcontentloaded", timeout=15_000)
+                await page.go_forward(wait_until=wait_until, timeout=15_000)
             elif action == "reload":
-                await page.reload(wait_until="domcontentloaded", timeout=15_000)
+                await page.reload(wait_until=wait_until, timeout=15_000)
             elif action != "tab_select":
                 raise ValueError(f"不支持的动作: {action}")
             if action in {"open", "tab_new", "tab_select", "back", "forward", "reload"}:

@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from tlb_agent.server import app
 from tlb_agent.tools.visible_browser import (
     VisibleBrowserManager,
+    _browser_backend,
     _browser_channel,
     _http_url,
     build_visible_browser_tools,
@@ -38,15 +39,29 @@ def test_browser_channel_prefers_installed_chrome_on_macos(monkeypatch):
         _browser_channel()
 
 
+def test_browser_backend_defaults_to_cdp_on_macos_with_legacy_fallback(monkeypatch):
+    monkeypatch.delenv("TLB_VISIBLE_BROWSER_BACKEND", raising=False)
+    assert _browser_backend() == ("cdp" if sys.platform == "darwin" else "playwright")
+    monkeypatch.setenv("TLB_VISIBLE_BROWSER_BACKEND", "playwright")
+    assert _browser_backend() == "playwright"
+    monkeypatch.setenv("TLB_VISIBLE_BROWSER_BACKEND", "cdp")
+    assert _browser_backend() == "cdp"
+    monkeypatch.setenv("TLB_VISIBLE_BROWSER_BACKEND", "unknown")
+    with pytest.raises(ValueError):
+        _browser_backend()
+
+
 def test_installed_chrome_uses_separate_persistent_profile(tmp_path, monkeypatch):
     monkeypatch.setenv("TRILOBITE_DATA_DIR", str(tmp_path))
     manager = VisibleBrowserManager()
     chrome = manager._profile("conversation-a", "chrome")
     bundled = manager._profile("conversation-a", None)
-    assert chrome != bundled
+    cdp = manager._profile("conversation-a", "cdp")
+    assert len({chrome, bundled, cdp}) == 3
     assert chrome.parent.name == "chrome-profiles"
     assert bundled.parent.name == "profiles"
-    assert chrome.is_dir() and bundled.is_dir()
+    assert cdp.parent.name == "cdp-profiles"
+    assert chrome.is_dir() and bundled.is_dir() and cdp.is_dir()
 
 
 def test_browser_control_routes_require_ui_origin():
@@ -104,12 +119,16 @@ def test_browser_control_routes_follow_session_state(monkeypatch):
     os.environ.get("TLB_RUN_VISIBLE_BROWSER_TEST") != "1",
     reason="Requires a visible desktop Chromium; run explicitly on macOS/Windows",
 )
-def test_headed_session_takeover_cross_site_and_restart(tmp_path, monkeypatch):
-    asyncio.run(_exercise_headed_session(tmp_path, monkeypatch))
+@pytest.mark.parametrize("backend", ["playwright", "cdp"])
+def test_headed_session_takeover_cross_site_and_restart(tmp_path, monkeypatch, backend):
+    if backend == "cdp" and sys.platform != "darwin":
+        pytest.skip("CDP desktop integration is currently verified on macOS")
+    asyncio.run(_exercise_headed_session(tmp_path, monkeypatch, backend))
 
 
-async def _exercise_headed_session(tmp_path, monkeypatch):
+async def _exercise_headed_session(tmp_path, monkeypatch, backend):
     monkeypatch.setenv("TRILOBITE_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("TLB_VISIBLE_BROWSER_BACKEND", backend)
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_args):
@@ -137,7 +156,11 @@ async def _exercise_headed_session(tmp_path, monkeypatch):
     manager = VisibleBrowserManager()
     monkeypatch.setattr("tlb_agent.tools.visible_browser.visible_browser_manager", manager)
     try:
-        await manager.start("conversation-a")
+        session = await manager.start("conversation-a")
+        assert session.backend == backend
+        assert manager.status("conversation-a")["backend"] == backend
+        if backend == "cdp":
+            assert session.process.returncode is None
         await manager.act("conversation-a", "open", url=first)
         assert "logged-out" in (await manager.act("conversation-a", "observe"))["content"]
         session = manager._sessions["conversation-a"]
@@ -172,7 +195,10 @@ async def _exercise_headed_session(tmp_path, monkeypatch):
         await manager.takeover("conversation-a")
         await manager._sessions["conversation-a"].pages[1].goto(second + "/login")
         await manager.return_to_agent("conversation-a")
+        previous_process = manager._sessions["conversation-a"].process
         await manager.close("conversation-a")
+        if backend == "cdp":
+            assert previous_process.returncode is not None
         await manager.start("conversation-a")
         await manager.act("conversation-a", "open", url=first)
         assert "logged-in" in (await manager.act("conversation-a", "observe"))["content"]

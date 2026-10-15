@@ -3563,7 +3563,7 @@ requires-dist = [
     { name = "patchright", specifier = ">=1.0" },
     { name = "pathspec", specifier = ">=0.12" },
     { name = "pip", specifier = ">=24.0" },
-    { name = "playwright", specifier = ">=1.44" },
+    { name = "playwright", specifier = ">=1.61" },
     { name = "pydantic-settings", specifier = ">=2.0" },
     { name = "pypdf", specifier = ">=4.0" },
     { name = "python-docx", specifier = ">=1.1" },

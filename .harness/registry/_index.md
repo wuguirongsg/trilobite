@@ -13,6 +13,8 @@
 
 ---
 
+[2026-10-16 00:09] DONE 按用户要求提交全部剩余改动：独立 Chrome + CDP 默认后端、生命周期/Profile 隔离、Playwright 最低版本与测试文档；提交前定向回归 47 passed / 3 skipped，diff check 通过，features 不变 → ../../docs/testing/2026-10-15-visible-browser-cdp.md
+
 [2026-10-16 00:08] FIX CEF 可见标签与关闭：独立同步脚本修复缺括号导致标签不显示，Chrome 顺序顶部标签/下方地址栏；多标签 DoClose 只拆待关闭视图，后台关闭不切页，末标签才退出。49 Rust、6 定向 JS、Clippy/构建/打包与真实工具栏点击保页/关闭/1024px 截图通过；operator 既有 rect 断言失败单记 → ../../docs/testing/2026-10-16-cef-tabs-ui.md
 
 [2026-10-15 23:35] FIX CEF 启动闪退：首个/新增 BrowserView 先挂载再排队绑定与聚焦，去除循环等待及初始化过早 request_focus；48 tests、严格 Clippy、全 bin 构建/重打包通过，DevTools 开关两轮原生 observe/四标签切换/15 秒稳定/exit 0。单标签关闭整窗、重复 observer 日志另记，features 不变 → ../../docs/testing/2026-10-15-cef-startup-crash.md

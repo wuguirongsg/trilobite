@@ -2,6 +2,8 @@
 
 状态：experimental。仅验证浏览器启动与受管协作回归；Ozon 真实站点兼容性未验收。
 
+> 后续已切换为“独立 Chrome 进程 + CDP 附着”作为 macOS 默认路径。本页记录之前的 Playwright 直接启动试验；当前配置见 [CDP 实现与验证](2026-10-15-visible-browser-cdp.md)。
+
 ## 改动
 
 - macOS 上可见 Playwright 浏览器默认使用 `channel="chrome"`，即系统已安装的正式版 Google Chrome；Windows 暂沿用 Playwright 自带浏览器，待独立验证。
