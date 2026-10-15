@@ -13,6 +13,8 @@
 
 ---
 
+[2026-10-16 00:08] FIX CEF 可见标签与关闭：独立同步脚本修复缺括号导致标签不显示，Chrome 顺序顶部标签/下方地址栏；多标签 DoClose 只拆待关闭视图，后台关闭不切页，末标签才退出。49 Rust、6 定向 JS、Clippy/构建/打包与真实工具栏点击保页/关闭/1024px 截图通过；operator 既有 rect 断言失败单记 → ../../docs/testing/2026-10-16-cef-tabs-ui.md
+
 [2026-10-15 23:35] FIX CEF 启动闪退：首个/新增 BrowserView 先挂载再排队绑定与聚焦，去除循环等待及初始化过早 request_focus；48 tests、严格 Clippy、全 bin 构建/重打包通过，DevTools 开关两轮原生 observe/四标签切换/15 秒稳定/exit 0。单标签关闭整窗、重复 observer 日志另记，features 不变 → ../../docs/testing/2026-10-15-cef-startup-crash.md
 
 [2026-10-15 23:29] VERIFY（CEF 启动崩溃）匹配用户报告与本机二进制 UUID；确认首标签等待 Browser 后才挂载违反 SDK 生命周期，窗口创建末尾亦有未保护 request_focus，为主线程 0xe0 崩溃主要嫌疑；重复 observer 的具体来源待原生调试，Mach rendezvous 为父进程退出后果。未改实现/features → ../product/backlog.md

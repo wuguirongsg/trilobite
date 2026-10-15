@@ -1,5 +1,7 @@
 # 工作中新增约束
 
+- [2026-10-16] CEF 宿主标签登记成功不代表工具栏同步脚本可执行；必须解析真实 Rust 生成的 JavaScript，并测试实际可见标签/切回保页。Alloy 多 BrowserView 中关闭单标签需在 DoClose 拦截顶层窗口关闭并延后移除单视图，窗口 delegate 不能额外保留初始 BrowserView。— 见 `docs/testing/2026-10-16-cef-tabs-ui.md` 原生点击回归。
+
 - [2026-10-15] CEF BrowserView 必须先挂入视图树，底层 Browser 才会创建；不能等待 view.browser() 后才挂载。焦点交接延后到挂载/创建完成后的 UI task，不能在窗口构造末尾对未挂载视图 request_focus。— 匹配 SDK 头文件与 DevTools 开/关两次原生启动回归，见 `docs/testing/2026-10-15-cef-startup-crash.md`。
 
 - [2026-10-15] H4 检查点和待核对门只能防止**已登记为结果未知**的浏览器动作被盲目重试；任意页面 JavaScript 仍开放，真实网站的业务提交并非由统一执行/幂等网关托管。模型可误判动作、副作用可能发生在超时前，已核对后也可能用新标识重复触发。虚构夹具“提交计数保持 1”不可称为真实交易恰好一次；采购、付款、消息、删除在更强授权与对账门验收前继续由用户手动完成。— `docs/testing/2026-10-15-headed-browser-h4.md`。
