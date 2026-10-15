@@ -420,6 +420,7 @@
         "playwright_browse": "Opening a dynamic webpage",
         "playwright_interact": "Interacting with a webpage",
         "visible_browser": "Using the visible browser",
+        "browser_workflow": "Updating the browser task checkpoint",
         "filesystem_read": "Reading a file",
         "filesystem_write": "Writing a file",
         "filesystem_list": "Reading a directory",

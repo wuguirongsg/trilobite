@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
@@ -32,6 +33,9 @@ class VisibleSession:
     epoch: int = 0
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     closed: bool = False
+    needs_observe: bool = True
+    last_observation_id: str = ""
+    last_observed_url: str = ""
 
 
 class VisibleBrowserManager:
@@ -103,12 +107,30 @@ class VisibleBrowserManager:
         return {"open": True, "owner": session.owner, "active": session.active,
                 "tabs": tabs, "epoch": session.epoch}
 
+    def _agent_session(self, conversation_id: str) -> VisibleSession:
+        session = self._sessions.get(conversation_id)
+        if session is None or session.closed:
+            raise ValueError("请先在对话栏开启可见浏览器")
+        if session.owner != "agent":
+            raise PermissionError("用户正在操作浏览器，请等待明确交还")
+        return session
+
+    def observation_id(self, conversation_id: str) -> str:
+        return self._agent_session(conversation_id).last_observation_id
+
+    def observation(self, conversation_id: str) -> tuple[str, str]:
+        session = self._agent_session(conversation_id)
+        if session.needs_observe:
+            raise ValueError("请先重新观察当前页面")
+        return session.last_observation_id, session.last_observed_url
+
     async def takeover(self, conversation_id: str) -> dict[str, Any]:
         session = self._sessions.get(conversation_id)
         if session is None or session.closed:
             raise ValueError("浏览器尚未打开")
         session.owner = "human"
         session.epoch += 1
+        session.needs_observe = True
         # Mark human ownership before waiting; queued Agent actions fail their
         # second ownership check. Already running Playwright calls drain here.
         async with session.lock:
@@ -121,6 +143,7 @@ class VisibleBrowserManager:
         async with session.lock:
             session.owner = "agent"
             session.epoch += 1
+            session.needs_observe = True
             return self.status(conversation_id)
 
     async def close(self, conversation_id: str) -> None:
@@ -152,14 +175,17 @@ class VisibleBrowserManager:
         tab_id: int = -1,
         delta_y: int = 0,
     ) -> dict[str, Any]:
-        session = self._sessions.get(conversation_id)
-        if session is None or session.closed:
-            raise ValueError("请先在对话栏开启可见浏览器")
-        if session.owner != "agent":
-            raise PermissionError("用户正在操作浏览器，请等待明确交还")
+        session = self._agent_session(conversation_id)
         async with session.lock:
             if session.owner != "agent":
                 raise PermissionError("用户正在操作浏览器，请等待明确交还")
+            if action in {"click", "fill", "evaluate"}:
+                if session.needs_observe:
+                    raise PermissionError("页面状态可能已变化，请先 observe 再操作")
+                from tlb_agent.tools.browser_workflow import browser_workflow_store
+
+                if browser_workflow_store().read(conversation_id)["pending_action"]:
+                    raise PermissionError("存在结果未知的外部动作；请先重新观察并核对，不能继续点击、填写或执行脚本")
             self._sync_pages(session)
             if not session.pages:
                 session.pages = [await session.context.new_page()]
@@ -181,6 +207,9 @@ class VisibleBrowserManager:
                 await page.goto(_http_url(url), wait_until="domcontentloaded", timeout=30_000)
             elif action == "observe":
                 content = await page.locator("body").inner_text(timeout=10_000)
+                session.needs_observe = False
+                session.last_observation_id = uuid.uuid4().hex
+                session.last_observed_url = page.url
                 return {"tab_id": session.active, "url": page.url, "title": await page.title(),
                         "content": content[:16_000], "truncated": len(content) > 16_000}
             elif action == "click":
@@ -208,6 +237,8 @@ class VisibleBrowserManager:
                 await page.reload(wait_until="domcontentloaded", timeout=15_000)
             elif action != "tab_select":
                 raise ValueError(f"不支持的动作: {action}")
+            if action in {"open", "tab_new", "tab_select", "back", "forward", "reload"}:
+                session.needs_observe = True
             previous_count = len(session.pages)
             self._sync_pages(session)
             if action == "click" and len(session.pages) > previous_count:

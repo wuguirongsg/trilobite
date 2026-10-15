@@ -79,7 +79,7 @@ def test_visible_browser_mode_uses_current_conversation_tool():
     assert _attach_visible_browser_tools(ordinary, tools) is tools
     visible = ChatRequest(visible_browser=True, session_id="browser-conversation", messages=ordinary.messages)
     selected = _attach_visible_browser_tools(visible, tools)
-    assert [item.name for item in selected] == ["visible_browser"]
+    assert [item.name for item in selected] == ["visible_browser", "browser_workflow"]
     assert _request_tools(visible, selected) == selected
     readonly = ChatRequest(visible_browser=True, browser_readonly=True, messages=ordinary.messages)
     assert _request_tools(readonly, _attach_visible_browser_tools(readonly, tools)) == []

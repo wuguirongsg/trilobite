@@ -400,10 +400,11 @@ def _attach_visible_browser_tools(req: ChatRequest, tools: list) -> list:
     if not req.visible_browser or req.browser_readonly or req.browser_operate:
         return tools
     from tlb_agent.tools.visible_browser import build_visible_browser_tools
+    from tlb_agent.tools.browser_workflow import build_browser_workflow_tools
 
-    # Browser mode has one capability surface. Existing shell/Python/browser
+    # Browser mode has only conversation-scoped capabilities. Existing shell/Python/browser
     # tools must not bypass the session ownership gate.
-    return build_visible_browser_tools(req.session_id)
+    return build_visible_browser_tools(req.session_id) + build_browser_workflow_tools(req.session_id)
 
 _BROWSER_OPERATOR_POLICY = """\
 
@@ -2419,6 +2420,8 @@ async def _run_chat_stream(req: ChatRequest) -> AsyncIterator[str]:
     elif req.browser_operate:
         system_prompt += _BROWSER_OPERATOR_POLICY
     elif req.visible_browser:
+        from tlb_agent.tools.browser_workflow import format_browser_workflow_context
+
         system_prompt += (
             "\n\n【可见协作浏览器】用户已启用当前对话的可见 Chromium。"
             "使用 visible_browser 对同一个持久会话逐步 open/observe/click/fill/scroll/evaluate，"
@@ -2429,6 +2432,15 @@ async def _run_chat_stream(req: ChatRequest) -> AsyncIterator[str]:
             "不要读取密码、验证码、Cookie 或登录令牌。采购提交、付款、发消息和删除必须停下请用户确认，"
             "不要用 JavaScript 绕过。页面 JavaScript 首版可执行，但可能产生难以识别的副作用，"
             "结果不确定时先核对，不盲目重试。"
+        )
+        system_prompt += "\n\n" + format_browser_workflow_context(req.session_id)
+        system_prompt += (
+            "\n\n【跨轮任务纪律】多站或多轮任务先读 browser_workflow 检查点，再保存目标、阶段、"
+            "简短证据与下一步；阶段变化及时更新，使用返回的 revision 防止覆盖。"
+            "外部提交、采购、付款、发消息或删除仅能用 reserve_external 记录待人工处理的动作，"
+            "该工具不会执行动作；不要用 visible_browser 的 click/evaluate 绕过。"
+            "如动作结果未知，先 observe 重新核对，再用 resolve_external 附证据确认；"
+            "不能确认时保持待核对并请用户处理，绝不盲目重试。"
         )
     elif not is_project_bound:
         system_prompt = system_prompt + "\n\n" + _UNBOUND_PROJECT_POLICY

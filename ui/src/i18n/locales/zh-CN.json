@@ -420,6 +420,7 @@
         "playwright_browse": "打开动态网页",
         "playwright_interact": "操作网页",
         "visible_browser": "操作可见浏览器",
+        "browser_workflow": "更新浏览器任务检查点",
         "filesystem_read": "读取文件",
         "filesystem_write": "写入文件",
         "filesystem_list": "读取目录",
