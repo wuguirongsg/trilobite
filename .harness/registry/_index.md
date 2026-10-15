@@ -13,6 +13,8 @@
 
 ---
 
+[2026-10-15 20:07] FIX REQ-93 缺陷修复：从对话列表「+」发起的项目会话被 ensureGlobalAgentDefaultUnbound 误当「离开项目页残留」解绑 → 新增显式发起标记豁免；tsc 0、定向 26 passed、全量 431 passed（1 项既有无关失败）、vite build 通过，提交 9e0d31c
+
 [2026-10-15 16:25] DESIGN（Proposed）评估 research_agent 驱动既有 CEF 作为 Ozon 站点兼容性备选：CEF 已有受限观察/动作链但未接通 research_agent；先验证 CDP 附着的兼容性和站点结果，失败再实现窄范围原生驱动，不重写整套 Playwright。手动可访问不保证附着后可访问，未改实现/features → ../product/backlog.md
 
 [2026-10-15 16:17] VERIFY（Ozon webdriver 单变量复验）有头系统 Chrome 155 的页面属性覆盖已生效（`true`→`false`），但同 URL、独立 Profile 的基线/覆盖两组均 HTTP 403 `Antibot Challenge Page`。仅修改此属性无效；不改产品代码/features，临时数据已清理 → ../../docs/testing/2026-10-15-ozon-chrome-launch-ab.md
