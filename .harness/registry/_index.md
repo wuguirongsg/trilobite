@@ -13,6 +13,8 @@
 
 ---
 
+[2026-10-15 15:48] VERIFY（Ozon / 系统 Chrome）用户反馈 Playwright 驱动正式版 Chrome 仍被拒；本地 DEBUG 证实同一 `/Applications/Google Chrome.app` 附带远程调试管道、独立 Profile 与多项默认参数启动，且此前会话 `navigator.webdriver=true`。自动化启动与手动启动确有差异，但 Ozon 具体检测项未证实；不改代码/features → ../product/backlog.md
+
 [2026-10-15 15:34] DONE REQ-93 对话列表三处调整（项目标题悬停「+」发起项目会话 / 「日常会话」改名并折叠 / 项目全量展示）：tsc exit 0、定向 24 passed、全量 429 passed（1 项既有 ProjectSwitcher jsdom 失败）、vite build 通过，提交 6f0e3d6；真机观感待用户确认 → sessions/2026-10-15-1534.md
 
 [2026-10-15 15:20] WIP（BUILD / experimental）按用户新选择暂缓独立安装，macOS 有头浏览器改用系统 Chrome Stable + 独立对话 Profile，保留 bundled 对照开关；Chrome 155 本地有头协作/H4 回归 12 passed，Ozon 真站点待用户复测，features 不变 → sessions/2026-10-15-1520.md

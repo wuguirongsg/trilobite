@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-15] [用户·VERIFY] 系统 Chrome 155 改由 Playwright 启动后，Ozon 商家页仍被拒；用户手动 Chrome 和旧 CEF 可打开。`DEBUG=pw:browser` 本地虚构站点验证显示启动的是 `/Applications/Google Chrome.app`，但附带 `--remote-debugging-pipe`、独立 `--user-data-dir`、`--disable-extensions`、`--disable-sync`、`--use-mock-keychain` 等 Playwright 默认参数。此前 Playwright 会话读到 `navigator.webdriver=true`，但站点具体风控判据未证实。后续用同一 URL、同一网络做人工 Chrome / CEF / Playwright 对照并保留事件号；不能把换浏览器二进制或改 UA 当作已证实修复。
+
 - [2026-10-15] [用户·BUILD/experimental] 用户暂缓“独立安装正式版 Chrome”，改为先让 Playwright 驱动系统现有 Chrome 试用。macOS 默认 `channel="chrome"`、专用 `chrome-profiles/`，不使用日常 Chrome Profile 或覆盖其安装；本地有头协作/H4 回归 12 passed。Ozon 真站点是否放行仍待用户在新 Profile 实测，已有临时系统 Chrome 对照为 HTTP 403；Windows 仍待独立适配。见 `docs/testing/2026-10-15-visible-browser-system-chrome.md`。
 
 - [2026-10-15] [用户·DESIGN/待选择] 用户澄清希望 Playwright 自己安装一份独立的普通 Chromium，不使用 Chrome for Testing，也不使用或覆盖系统现有 Chrome。Playwright 1.61 的 `install chromium` 对应 Chrome for Testing（1.57 起切换）；官方 `install chrome` 写入 OS 默认全局位置，可能覆盖现有 Chrome，故本轮没有运行安装或改代码。若坚持独立非 Testing 运行时，须另行选择并管理外部 Chromium/Chrome 发行版与版本、签名/更新、专用安装目录，然后用 `executable_path` 接入并验证 Playwright 兼容；这是超出内置安装命令的设计选择，且此前自动化系统 Chrome 155 被 Ozon 403，不能预期仅换发行包就放行。
