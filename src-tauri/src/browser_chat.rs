@@ -83,6 +83,111 @@ impl Control {
 }
 
 
+/// Longest op the agent may send in one call. Bounds how much work a single
+/// request can queue into the browser.
+pub const MAX_OP_JSON: usize = 20_000;
+
+/// Why a page request was refused. Carries the HTTP status the host API should
+/// answer with, so the reason reaches the agent instead of collapsing into a
+/// generic failure.
+#[derive(Debug)]
+pub struct SessionRefusal {
+    pub status: u16,
+    pub message: String,
+}
+
+impl SessionRefusal {
+    fn not_attached() -> Self {
+        Self { status: 503, message: "浏览器未打开，无法操作页面。".into() }
+    }
+    fn handed_over() -> Self {
+        Self { status: 409, message: "已交给你操作，Agent 不再操作页面。".into() }
+    }
+    fn too_large() -> Self {
+        Self { status: 413, message: format!("操作请求过大，单次上限 {MAX_OP_JSON} 字节。") }
+    }
+    fn browser(message: String) -> Self {
+        Self { status: 502, message }
+    }
+}
+
+fn next_session_id() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::SeqCst)
+}
+
+/// The live browser session, published so code outside this module can drive the
+/// page the window shows — in practice the sidecar agent, over the host API.
+///
+/// The in-window pane cannot carry this on its own: its loop is single-shot and
+/// bounded, so a long task has no way to run to completion through it.
+#[derive(Default, Clone)]
+pub struct BrowserSession(Arc<Mutex<Option<Live>>>);
+
+#[derive(Clone)]
+struct Live {
+    id: u64,
+    ops: Ops,
+    control: Control,
+}
+
+impl BrowserSession {
+    fn publish(&self, ops: Ops, control: Control) -> u64 {
+        let id = next_session_id();
+        if let Ok(mut live) = self.0.lock() {
+            *live = Some(Live { id, ops, control });
+        }
+        id
+    }
+
+    /// Only the session that published may clear: a reopened browser must not be
+    /// unpublished by the previous one shutting down.
+    fn clear(&self, id: u64) {
+        if let Ok(mut live) = self.0.lock() {
+            if live.as_ref().is_some_and(|session| session.id == id) {
+                *live = None;
+            }
+        }
+    }
+
+    /// Is a browser open right now?
+    pub fn attached(&self) -> bool {
+        self.0.lock().map(|live| live.is_some()).unwrap_or(false)
+    }
+
+    /// May the agent act? False when no browser is open, and false while the user
+    /// has taken over.
+    pub fn agent_may_operate(&self) -> bool {
+        self.0
+            .lock()
+            .ok()
+            .and_then(|live| live.as_ref().map(|session| session.control.agent_may_operate()))
+            .unwrap_or(false)
+    }
+
+    /// Send one op and wait for the page's reply.
+    ///
+    /// Single funnel for the whole agent path, so the size bound and the handover
+    /// gate cannot be bypassed by a caller that assembles its own op. The lock is
+    /// released before awaiting — a slow page must not block the window.
+    pub async fn request(&self, op: Value) -> Result<Value, SessionRefusal> {
+        let live = self
+            .0
+            .lock()
+            .map_err(|_| SessionRefusal::not_attached())?
+            .as_ref()
+            .cloned()
+            .ok_or_else(SessionRefusal::not_attached)?;
+        if op.to_string().len() > MAX_OP_JSON {
+            return Err(SessionRefusal::too_large());
+        }
+        if !live.control.agent_may_operate() {
+            return Err(SessionRefusal::handed_over());
+        }
+        live.ops.request(op).await.map_err(SessionRefusal::browser)
+    }
+}
+
 fn emit(out: &Output, value: Value) -> bool {
     out.lock().is_ok_and(|mut pipe| {
         serde_json::to_writer(&mut *pipe, &value).is_ok()
@@ -146,10 +251,20 @@ fn user_content(value: &Value) -> Option<String> {
 }
 
 pub fn attach(app: tauri::AppHandle, input: ChildStdin, output: ChildStdout) {
+    let published = app
+        .try_state::<BrowserSession>()
+        .map(|state| state.inner().clone())
+        .unwrap_or_else(|| {
+            // Not fatal: the in-window pane still works, only the agent path is
+            // unavailable. Loud, because it means the app wiring regressed.
+            tracing::warn!("BrowserSession state missing; the agent cannot drive the page");
+            BrowserSession::default()
+        });
     attach_with_port(
         move || app.state::<crate::state::AppState>().runtime.sidecar_port(),
         input,
         output,
+        published,
     );
 }
 
@@ -157,10 +272,12 @@ fn attach_with_port(
     port: impl Fn() -> Option<u16> + Send + 'static,
     input: ChildStdin,
     output: ChildStdout,
+    published: BrowserSession,
 ) {
     let writer = Arc::new(Mutex::new(input));
     let ops = Ops::new(writer.clone());
     let control = Control::new();
+    let live_id = published.publish(ops.clone(), control.clone());
     let (tx, rx) = tokio::sync::mpsc::channel(8);
     let pending = ops.pending.clone();
     std::thread::spawn(move || {
@@ -182,7 +299,7 @@ fn attach_with_port(
         }
         // Dropping the sender cancels only this helper's active run.
     });
-    tauri::async_runtime::spawn(session(port, writer, ops, control, rx));
+    tauri::async_runtime::spawn(session(port, writer, ops, control, rx, published, live_id));
 }
 
 async fn session(
@@ -191,6 +308,8 @@ async fn session(
     ops: Ops,
     control: Control,
     mut rx: tokio::sync::mpsc::Receiver<Value>,
+    published: BrowserSession,
+    live_id: u64,
 ) {
     let session_id = format!("browser-{}", uuid::Uuid::new_v4());
     let mut history: Vec<Value> = Vec::new();
@@ -263,6 +382,9 @@ async fn session(
             }
         }
     }
+    // The browser window is gone: stop answering the agent rather than let it
+    // drive a page that no longer exists.
+    published.clear(live_id);
     // The run owns its cleanup and stays alive long enough to cancel a create
     // request that raced with close/stop. Never abort it between POST and cancel.
 }
@@ -686,6 +808,114 @@ mod tests {
     use super::*;
     use std::io::Read;
 
+    #[tokio::test]
+    async fn an_unopened_browser_is_refused_not_silently_ignored() {
+        let session = BrowserSession::default();
+        assert!(!session.attached());
+        assert!(!session.agent_may_operate());
+        let refusal = session.request(json!({"kind":"observe"})).await.unwrap_err();
+        assert_eq!(refusal.status, 503);
+        assert!(refusal.message.contains("浏览器未打开"));
+    }
+
+    /// Drives a real probe through the same funnel the host API uses, so the
+    /// published-session path is exercised end to end rather than in pieces:
+    /// observe → read, then the two refusals an agent can actually hit, then the
+    /// browser closing.
+    #[tokio::test]
+    #[ignore = "requires macOS GUI and a built cef-c0-bundle"]
+    async fn agent_drives_the_probe_through_the_session_funnel() {
+        let root = std::env::temp_dir()
+            .join(format!("trilobite-browser-session-{}", uuid::Uuid::new_v4()));
+        let executable = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(
+            "../experiments/cef-browser/target/c0-bundle/trilobite-cef-c0.app/Contents/MacOS/trilobite-cef-c0",
+        );
+        assert!(
+            executable.is_file(),
+            "build the probe first: (cd experiments/cef-browser && cargo run --locked --offline --bin cef-c0-bundle)"
+        );
+        let debug_port = std::net::TcpListener::bind("127.0.0.1:0")
+            .and_then(|listener| listener.local_addr())
+            .map(|address| address.port().to_string())
+            .unwrap();
+        let mut child = std::process::Command::new(&executable)
+            .env("TLB_CEF_DATA_ROOT", &root)
+            .env("TLB_CEF_CHAT_PIPE", "1")
+            .env("TLB_CEF_DEBUG_PORT", debug_port)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let session = BrowserSession::default();
+        attach_with_port(
+            move || None,
+            child.stdin.take().unwrap(),
+            child.stdout.take().unwrap(),
+            session.clone(),
+        );
+
+        // The session starts with the probe, so poll instead of guessing a delay.
+        let mut inventory = Value::Null;
+        for _ in 0..8 {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            if let Ok(reply) = session.request(json!({"kind":"observe"})).await {
+                inventory = reply;
+                break;
+            }
+        }
+        let data = inventory.get("data").cloned().unwrap_or(Value::Null);
+        let elements = data
+            .get("elements")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        assert!(!elements.is_empty(), "observe returned no elements: {data}");
+        assert!(session.attached());
+        assert!(session.agent_may_operate());
+
+        // Read through the act path: the same funnel the agent uses.
+        let read = session
+            .request(json!({"kind":"act","action":{"type":"read","max_chars":1200}}))
+            .await
+            .unwrap();
+        let note = read
+            .get("data")
+            .and_then(|data| data.get("note"))
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        assert!(
+            note.contains("虚构测试内容"),
+            "read did not return the page text: {note}"
+        );
+
+        // Handover bars the agent, and the reason survives the whole path.
+        let control = session.0.lock().unwrap().as_ref().unwrap().control.clone();
+        control.set(false);
+        let refusal = session.request(json!({"kind":"observe"})).await.unwrap_err();
+        assert_eq!(refusal.status, 409);
+        assert!(refusal.message.contains("已交给你操作"));
+
+        // Oversized ops are refused before they reach the browser.
+        control.set(true);
+        let huge = json!({
+            "kind": "act",
+            "action": {"type": "type", "ref": 1, "text": "x".repeat(MAX_OP_JSON)},
+        });
+        let refusal = session.request(huge).await.unwrap_err();
+        assert_eq!(refusal.status, 413);
+
+        // A closed browser stops answering: the published session is cleared.
+        let _ = child.kill();
+        let _ = child.wait();
+        for _ in 0..20 {
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            if !session.attached() {
+                break;
+            }
+        }
+        assert!(!session.attached(), "a closed browser stayed published");
+    }
+
     /// Opt-in native probe. Uses the production pipe/session code, a dedicated
     /// synthetic browser profile and an explicitly provided existing sidecar.
     /// It never reads or copies credentials. Close its window to finish.
@@ -715,6 +945,7 @@ mod tests {
             move || Some(port),
             child.stdin.take().unwrap(),
             child.stdout.take().unwrap(),
+            BrowserSession::default(),
         );
         let start = std::time::Instant::now();
         loop {
@@ -870,7 +1101,16 @@ mod tests {
             .await
             .unwrap();
         drop(tx);
-        session(move || Some(port), out.clone(), Ops::new(out.clone()), Control::new(), rx).await;
+        session(
+            move || Some(port),
+            out.clone(),
+            Ops::new(out.clone()),
+            Control::new(),
+            rx,
+            BrowserSession::default(),
+            0,
+        )
+        .await;
         let seen = tokio::task::spawn_blocking(move || service.join().unwrap())
             .await
             .unwrap();

@@ -44,6 +44,7 @@ from tlb_agent.tools.advanced import (
 )
 from tlb_agent.tools.async_exec import check_job, kill_job, start_python_job
 from tlb_agent.tools.browser import playwright_browse, playwright_interact
+from tlb_agent.tools.browser_cef import browser_act, browser_observe
 from tlb_agent.tools.article_preview import fetch_article_previews
 from tlb_agent.tools.crawler import fetch_webpage
 from tlb_agent.tools.documents import (
@@ -115,6 +116,9 @@ ALWAYS_ON_EXTRA: list[BaseTool] = [
     kill_job,
     # 浏览器（只读，无需授权）
     playwright_browse,
+    # 浏览器窗口（Agent 直驱用户正在看的那个页面；未打开或用户已接管时明确拒绝）
+    browser_observe,
+    browser_act,
     # 需授权的工具（也是 always-on，但 research_agent 在调用前会先发 auth_required）
     shell_exec_global,
     curl_fetch,
@@ -148,6 +152,9 @@ HIGH_PRIVILEGE: frozenset[str] = frozenset({
     "inspect_screen",
     "capture_camera",
     "inspect_camera",
+    # 直驱用户浏览器窗口：能做到不可逆的提交，故登记为高权限（审计用）。
+    # 不进 AUTH_REQUIRED_TOOLS——那会让长任务每步弹一次授权。
+    "browser_act",
 })
 
 # 可选工具（legacy，已基本被 always-on 工具取代）

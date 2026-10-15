@@ -487,6 +487,9 @@ pub fn run() {
                 })?;
             app.manage(browser_workspace::BrowserWorkspaceState { data_root: data_dir.clone() });
             app.manage(cef_helper::CefHelperState::default());
+            // Published so the sidecar agent can drive the same page the browser
+            // window shows, instead of only the in-window pane.
+            app.manage(browser_chat::BrowserSession::default());
             crate::logging::init(&data_dir);
             // 源码运行时可能不在 `.app`/Cargo `target` 目录内，此时 Tauri
             // `resource_dir()` 会返回 UnknownPath。回退到可执行文件目录（或数据根），

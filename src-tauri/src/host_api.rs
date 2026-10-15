@@ -385,6 +385,49 @@ async fn set_window_visibility(
     Ok(Json(WindowVisibilityResponse { ok: true }))
 }
 
+#[derive(Deserialize)]
+struct BrowserOpRequest {
+    op: serde_json::Value,
+}
+
+/// Drive the page in the open browser window: the sidecar agent sends one page
+/// operation and waits for the result.
+///
+/// The size bound and the handover gate live in `BrowserSession::request`, not
+/// here, so this route and any future caller cannot each grow their own rules.
+async fn browser_op(
+    State(host): State<HostState>,
+    Json(req): Json<BrowserOpRequest>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let session = host.app.state::<crate::browser_chat::BrowserSession>();
+    match session.request(req.op).await {
+        Ok(value) => Ok(Json(value)),
+        Err(refusal) => Err((
+            StatusCode::from_u16(refusal.status).unwrap_or(StatusCode::BAD_GATEWAY),
+            refusal.message,
+        )),
+    }
+}
+
+#[derive(Serialize)]
+struct BrowserStateResponse {
+    attached: bool,
+    agent_may_operate: bool,
+}
+
+/// Read-only session state, so the agent can tell "no browser is open" from "the
+/// user is driving" before it tries anything.
+///
+/// There is deliberately no endpoint that hands control back to the agent:
+/// reopening the page to automation stays a human gesture in the window.
+async fn browser_state(State(host): State<HostState>) -> Json<BrowserStateResponse> {
+    let session = host.app.state::<crate::browser_chat::BrowserSession>();
+    Json(BrowserStateResponse {
+        attached: session.attached(),
+        agent_may_operate: session.agent_may_operate(),
+    })
+}
+
 /// 绑定 127.0.0.1:0 启动 host API，返回 `(port, bearer_token)`。
 pub async fn start(app: AppHandle) -> Result<(u16, String), String> {
     let listener = TcpListener::bind("127.0.0.1:0")
@@ -415,6 +458,8 @@ pub async fn start(app: AppHandle) -> Result<(u16, String), String> {
         .route("/app/config", get(crate::app_control::app_config_snapshot))
         .route("/app/window/visibility", post(set_window_visibility))
         .route("/app/actions", post(crate::app_control::submit_action))
+        .route("/browser/op", post(browser_op))
+        .route("/browser/state", get(browser_state))
         .route(
             "/app/actions/:action_id",
             get(crate::app_control::get_action),

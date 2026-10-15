@@ -24,7 +24,9 @@ def _host_headers() -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
-def _post(path: str, payload: dict[str, Any], *, timeout: float = 30) -> dict[str, Any]:
+def _post(
+    path: str, payload: dict[str, Any], *, timeout: float = 30, label: str = "落盘"
+) -> dict[str, Any]:
     port = _host_port()
     response = requests.post(
         f"http://127.0.0.1:{port}{path}",
@@ -34,11 +36,25 @@ def _post(path: str, payload: dict[str, Any], *, timeout: float = 30) -> dict[st
     )
     if response.status_code >= 400:
         detail = response.text[:500]
-        raise RuntimeError(f"Rust 落盘失败 HTTP {response.status_code}: {detail}")
+        raise RuntimeError(f"Rust {label}失败 HTTP {response.status_code}: {detail}")
     data = response.json()
     if not isinstance(data, dict):
-        raise RuntimeError("Rust 落盘响应格式错误")
+        raise RuntimeError(f"Rust {label}响应格式错误")
     return data
+
+
+def browser_state() -> dict[str, Any]:
+    """是否有浏览器窗口在运行，以及控制权在谁手里（只读）。"""
+    return _get("/browser/state")
+
+
+def browser_op(op: dict[str, Any], *, timeout: float = 90) -> dict[str, Any]:
+    """向正在运行的浏览器窗口发一个页面操作，返回其结果。
+
+    门禁在宿主侧（未打开浏览器 / 用户已接管 / 请求过大都会明确拒绝），
+    这里不做判断，只把拒绝原因原样带回给调用方。
+    """
+    return _post("/browser/op", {"op": op}, timeout=timeout, label="浏览器操作")
 
 
 def write_workspace_file(*, path: str, content: str, project_id: str = "") -> dict[str, Any]:
