@@ -10,6 +10,7 @@
   input, textarea { display: block; width: 100%; padding: 10px; border: 1px solid #777; border-radius: 6px; }
   button { padding: 8px 16px; margin-top: 18px; cursor: pointer; }
   :focus-visible { outline: 3px solid #185abc; outline-offset: 3px; } a { color: #185abc; }
+  #probe { margin-top: 32px; font: 12px/1.6 ui-monospace, monospace; color: #5f6368; white-space: pre-wrap; }
 </style>
 <h1>手动浏览测试页</h1>
 <p>这是内置的虚构测试内容，不是电商网站，也不代表已登录任何账号。此页没有网络提交。</p>
@@ -20,4 +21,79 @@
 <button onclick="document.getElementById('result').textContent='按钮点击成功。输入内容仅留在当前网页，未提交。'">测试点击</button>
 <p id="result" role="status"></p>
 <p><a href="https://example.com/">打开公共示例网站</a> · <a href="https://example.com/" target="_blank">测试弹窗限制</a></p>
+<h2 style="margin-top:56px">滚动测试区</h2>
+<p>下面是留给滚轮验证的填充内容，没有任何网络请求。</p>
+<div aria-hidden="true" style="height:1400px; border-top:1px solid #ddd; background:repeating-linear-gradient(180deg,#fff 0 60px,#f7f8fa 60px 120px)"></div>
+<p id="probe" role="status">探针未就绪</p>
+<script>
+/* Driver-comparison probe. Records whether each page event was trusted
+   (event.isTrusted) and reports page-visible fingerprint fields, so one readout
+   can classify manual vs JS-synthesised vs natively injected input.
+   Entirely local: no network, no storage, no submission. */
+(() => {
+  const probe = { events: [], fingerprint: {} };
+  const MAX_EVENTS = 80;
+  const render = () => {
+    const node = document.getElementById('probe');
+    const grouped = probe.events.reduce((acc, event) => {
+      (acc[event.type] = acc[event.type] || []).push(event.isTrusted);
+      return acc;
+    }, {});
+    const line = Object.keys(grouped)
+      .map(key => key + '=' + (grouped[key].every(Boolean) ? 'trusted' : 'SYNTHETIC'))
+      .join(' ');
+    if (node) node.textContent = 'events=' + probe.events.length + '  ' + line;
+    /* Mirror the verdict into the document title so the whole three-arm
+       comparison can be read through the inventory protocol alone — no script
+       evaluation and no CDP attachment required. */
+    document.title = '手动浏览测试页 · ' + (navigator.webdriver === true ? 'webdriver' : 'no-webdriver')
+      + ' · n=' + probe.events.length + ' · ' + (line || 'no-events');
+  };
+  const record = type => event => {
+    probe.events.push({
+      type,
+      isTrusted: event.isTrusted === true,
+      target: (event.target && (event.target.id || event.target.tagName)) || '',
+      key: event.key || '',
+    });
+    if (probe.events.length > MAX_EVENTS) probe.events.shift();
+    render();
+  };
+  for (const type of ['click', 'mousedown', 'mouseup', 'pointerdown', 'input', 'change', 'keydown', 'wheel', 'mousemove']) {
+    window.addEventListener(type, record(type), true);
+  }
+  probe.fingerprint = {
+    webdriver: navigator.webdriver === true,
+    uaBrands: ((navigator.userAgentData && navigator.userAgentData.brands) || []).map(b => b.brand + '/' + b.version),
+    hasChromeObject: typeof window.chrome === 'object' && window.chrome !== null,
+    pluginCount: navigator.plugins ? navigator.plugins.length : -1,
+    languages: (navigator.languages || []).join(','),
+    hardwareConcurrency: navigator.hardwareConcurrency || 0,
+    userAgent: navigator.userAgent,
+  };
+  probe.summary = () => ({
+    total: probe.events.length,
+    trustedByType: probe.events.reduce((acc, event) => {
+      (acc[event.type] = acc[event.type] || []).push(event.isTrusted);
+      return acc;
+    }, {}),
+  });
+  probe.reset = () => { probe.events = []; render(); };
+  window.__tlbProbe = probe;
+  render();
+})();
+</script>
+<script>
+/* Keep a click's effect observable through the inventory protocol alone: the
+   button relabels itself, so a follow-up observe proves the click landed
+   without needing any script evaluation. */
+(() => {
+  const button = document.querySelector('button');
+  if (!button) return;
+  button.addEventListener('click', () => {
+    const count = (window.__tlbClicks = (window.__tlbClicks || 0) + 1);
+    button.textContent = '测试点击（已点击 ' + count + ' 次）';
+  });
+})();
+</script>
 </html>

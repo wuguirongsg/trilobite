@@ -26,6 +26,10 @@ struct State {
     counter: u64,
     pending: Option<Pending>,
     op: Option<PendingOp>,
+    /// Geometry from the last inventory. Native injection needs viewport
+    /// coordinates, and a reference missing here is simply stale — never guessed.
+    boxes: Vec<(u32, trilobite_cef_c0::ElementBox)>,
+    viewport: (i32, i32),
     messages: Vec<Value>,
     log: Vec<String>,
     status: String,
@@ -268,11 +272,19 @@ fn page_op(event: &Value) {
         Some("observe") => (trilobite_cef_c0::INVENTORY_REQUEST, None),
         Some("act") => {
             let raw = op.get("action").cloned().unwrap_or(Value::Null).to_string();
-            if trilobite_cef_c0::parse_page_action(&raw).is_none() {
+            let Some(action) = trilobite_cef_c0::parse_page_action(&raw) else {
                 reply_op(&id, false, json!({"message":"动作不被允许，已拒绝。"}));
                 return;
+            };
+            if trilobite_cef_c0::input_mode_synthetic(std::env::var("TLB_CEF_INPUT").ok().as_deref()) {
+                // Legacy arm, kept only so the driver study can compare both
+                // injectors against one build. JS-synthesised events carry
+                // isTrusted=false, which is exactly why this is not the default.
+                (trilobite_cef_c0::ACT_REQUEST, Some(STANDARD.encode(raw.as_bytes())))
+            } else {
+                dispatch_native(&id, action);
+                return;
             }
-            (trilobite_cef_c0::ACT_REQUEST, Some(STANDARD.encode(raw.as_bytes())))
         }
         _ => {
             reply_op(&id, false, json!({"message":"未知的页面请求。"}));
@@ -295,6 +307,106 @@ fn page_op(event: &Value) {
 
 fn reply_op(id: &str, ok: bool, data: Value) {
     send(json!({"type":"op_result","id":id,"ok":ok,"data":data}));
+}
+
+/// Complete a native (browser-injected) action. Exactly one reply per request,
+/// even if the pacing timeout already fired for this id.
+pub fn finish_native(id: &str, ok: bool, data: Value) {
+    if take_op(id) {
+        reply_op(id, ok, data);
+    }
+    sync();
+}
+
+/// True while the user holds the page. Paced injection re-checks this between
+/// every step, so taking over aborts mid-sequence instead of finishing it.
+pub fn handed_over() -> bool {
+    STATE.with(|s| s.borrow().handover)
+}
+
+/// Remember the geometry the page just reported so the next action can be
+/// injected natively. Bounded by the inventory itself; never sent to the model.
+fn cache_geometry(data: &Value) {
+    let boxes: Vec<(u32, trilobite_cef_c0::ElementBox)> = data
+        .get("elements")
+        .and_then(Value::as_array)
+        .map(|elements| {
+            elements
+                .iter()
+                .filter_map(|element| {
+                    let reference = u32::try_from(element.get("ref")?.as_u64()?).ok()?;
+                    let rect = element.get("rect")?.as_object()?;
+                    let number = |key: &str| rect.get(key)?.as_f64();
+                    Some((
+                        reference,
+                        trilobite_cef_c0::ElementBox {
+                            x: number("x")?,
+                            y: number("y")?,
+                            w: number("w")?,
+                            h: number("h")?,
+                        },
+                    ))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let viewport = data
+        .get("viewport")
+        .and_then(Value::as_object)
+        .map(|object| {
+            (
+                object.get("w").and_then(Value::as_f64).unwrap_or(0.0) as i32,
+                object.get("h").and_then(Value::as_f64).unwrap_or(0.0) as i32,
+            )
+        })
+        .unwrap_or((0, 0));
+    STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        s.boxes = boxes;
+        s.viewport = viewport;
+    });
+}
+
+fn lookup_box(boxes: &[(u32, trilobite_cef_c0::ElementBox)], reference: u32) -> Option<trilobite_cef_c0::ElementBox> {
+    boxes.iter().find(|(r, _)| *r == reference).map(|(_, rect)| *rect)
+}
+
+/// Route one already-validated action to CEF's native input pipeline.
+fn dispatch_native(id: &str, action: trilobite_cef_c0::PageAction) {
+    STATE.with(|s| s.borrow_mut().op = Some(PendingOp { id: id.to_string() }));
+    // Typing is paced one key at a time, so the reply budget has to grow with it.
+    let budget = 8000
+        + match &action {
+            trilobite_cef_c0::PageAction::Type { text, .. } => {
+                trilobite_cef_c0::key_steps(text).len() as i64 * 90
+            }
+            _ => 0,
+        };
+    let mut timeout = OpTimeout::new(id.to_string());
+    post_delayed_task(ThreadId::UI, Some(&mut timeout), budget);
+    let (boxes, viewport) = STATE.with(|s| {
+        let s = s.borrow();
+        (s.boxes.clone(), s.viewport)
+    });
+    match action {
+        trilobite_cef_c0::PageAction::Click { reference } => {
+            let Some(rect) = lookup_box(&boxes, reference) else {
+                reply_op(id, false, json!({"message":"元素已失效，请重新感知。"}));
+                return;
+            };
+            crate::input::click(trilobite_cef_c0::click_point(rect, viewport.0, viewport.1), id);
+        }
+        trilobite_cef_c0::PageAction::Type { reference, text } => {
+            let Some(rect) = lookup_box(&boxes, reference) else {
+                reply_op(id, false, json!({"message":"元素已失效，请重新感知。"}));
+                return;
+            };
+            crate::input::type_text(trilobite_cef_c0::click_point(rect, viewport.0, viewport.1), &text, id);
+        }
+        trilobite_cef_c0::PageAction::Scroll { dy } => {
+            crate::input::scroll(trilobite_cef_c0::wheel_point(viewport.0, viewport.1), dy, id);
+        }
+    }
 }
 
 /// Consume the pending host request if its id matches; never act on a stale one.
@@ -467,7 +579,10 @@ fn page_result(
     let name = CefString::from(&message.name()).to_string();
     match name.as_str() {
         trilobite_cef_c0::INVENTORY_RESULT => match trilobite_cef_c0::validate_inventory(&raw) {
-            Some(data) => reply_op(&id, true, data),
+            Some(data) => {
+                cache_geometry(&data);
+                reply_op(&id, true, data)
+            }
             None => reply_op(
                 &id,
                 false,

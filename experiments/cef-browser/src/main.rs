@@ -5,6 +5,7 @@ compile_error!(
 
 mod host;
 mod chat;
+mod input;
 #[cfg(target_os = "macos")]
 mod mac;
 

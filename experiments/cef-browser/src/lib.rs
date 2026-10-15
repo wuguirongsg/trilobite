@@ -105,6 +105,84 @@ pub const MAX_ELEMENTS: usize = 80;
 pub const MAX_ACTION_TEXT: usize = 2000;
 pub const MAX_ACTION_JSON: usize = 20000;
 
+/// A viewport-relative box in CSS pixels, exactly as the inventory program
+/// reports it. Named to stay unambiguous next to `cef::Rect` in the host binary.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ElementBox { pub x: f64, pub y: f64, pub w: f64, pub h: f64 }
+
+/// A point in CEF view coordinates, where native input is injected.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Point { pub x: i32, pub y: i32 }
+
+fn valid_element_box(value: &serde_json::Value) -> Option<ElementBox> {
+    let object = value.as_object()?;
+    if object.keys().any(|k| !["x", "y", "w", "h"].contains(&k.as_str())) { return None; }
+    let number = |key: &str| object.get(key).and_then(serde_json::Value::as_f64);
+    let (x, y, w, h) = (number("x")?, number("y")?, number("w")?, number("h")?);
+    if ![x, y, w, h].iter().all(|v| v.is_finite() && v.abs() <= 100_000.0) { return None; }
+    if w < 0.0 || h < 0.0 { return None; }
+    Some(ElementBox { x, y, w, h })
+}
+
+/// Centre of `rect`, clamped into the viewport. Native input outside the visible
+/// view is dropped by CEF, so this never returns an off-view point.
+pub fn click_point(rect: ElementBox, view_w: i32, view_h: i32) -> Point {
+    Point {
+        x: (rect.x + rect.w / 2.0).round().clamp(0.0, (view_w.max(1) - 1) as f64) as i32,
+        y: (rect.y + rect.h / 2.0).round().clamp(0.0, (view_h.max(1) - 1) as f64) as i32,
+    }
+}
+
+/// The wheel target for a scroll action: the viewport centre, so the wheel is
+/// always delivered to a point CEF accepts.
+pub fn wheel_point(view_w: i32, view_h: i32) -> Point {
+    Point { x: view_w.max(1) / 2, y: view_h.max(1) / 2 }
+}
+
+/// One native key step: a character to insert, or an explicit Enter.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum KeyStep { Char(char), Enter }
+
+/// Split action text into native key steps. A single trailing newline means
+/// "submit" and is the only way to press Enter; nothing else is special.
+pub fn key_steps(text: &str) -> Vec<KeyStep> {
+    let trimmed = text.strip_suffix('\n').unwrap_or(text);
+    let submit = trimmed.len() != text.len();
+    let mut steps: Vec<KeyStep> = trimmed
+        .chars()
+        .map(|ch| if ch == '\n' { KeyStep::Enter } else { KeyStep::Char(ch) })
+        .collect();
+    if submit { steps.push(KeyStep::Enter); }
+    if steps.len() > MAX_ACTION_TEXT { steps.truncate(MAX_ACTION_TEXT); }
+    steps
+}
+
+/// Deterministic, deliberately non-uniform pacing. Perfectly regular timing is
+/// itself a fingerprint, but a PRNG would make this untestable — so the jitter
+/// is derived from the step index instead.
+pub fn jitter_ms(step: usize, base: u32) -> u32 {
+    base + (step.wrapping_mul(37) % 41) as u32
+}
+
+/// `windows_key_code` for a character. Non-ASCII input (e.g. Chinese) carries 0
+/// on purpose and relies on the `character` field instead.
+pub fn windows_key_code(ch: char) -> i32 {
+    match ch {
+        'a'..='z' => ch as i32 - 32,
+        'A'..='Z' | '0'..='9' => ch as i32,
+        ' ' => 32,
+        '\n' | '\r' => 13,
+        _ => 0,
+    }
+}
+
+/// Which injector the host uses. `synthetic` keeps the legacy JS-synthesised
+/// path alive *only* so the driver study can compare both arms on one build;
+/// anything else (including unset) selects native input injection.
+pub fn input_mode_synthetic(raw: Option<&str>) -> bool {
+    raw == Some("synthetic")
+}
+
 /// Parse one model-proposed action. Unknown keys or out-of-range values are a
 /// hard rejection: a page or model can never smuggle a new command through here.
 pub fn parse_page_action(raw: &str) -> Option<PageAction> {
@@ -141,12 +219,23 @@ pub fn validate_inventory(raw: &str) -> Option<serde_json::Value> {
     let mut page: serde_json::Value = serde_json::from_str(raw).ok()?;
     if page.get("blocked")?.as_bool()? { return None; }
     if page.get("title")?.as_str()?.len() > 200 { return None; }
+    if let Some(viewport) = page.get("viewport") {
+        let object = viewport.as_object()?;
+        if object.keys().any(|k| !["w", "h"].contains(&k.as_str())) { return None; }
+        let (w, h) = (object.get("w")?.as_f64()?, object.get("h")?.as_f64()?);
+        if !(1.0..=20000.0).contains(&w) || !(1.0..=20000.0).contains(&h) { return None; }
+    }
     let elements = page.get("elements")?.as_array()?;
     if elements.len() > MAX_ELEMENTS { return None; }
     let mut total = 0usize;
     for element in elements {
         let object = element.as_object()?;
-        if object.keys().any(|k| !["ref", "role", "name", "type"].contains(&k.as_str())) { return None; }
+        if object.keys().any(|k| !["ref", "role", "name", "type", "rect"].contains(&k.as_str())) { return None; }
+        if let Some(rect) = object.get("rect") {
+            // Optional: an element without a box simply cannot be clicked
+            // natively later, which the host reports instead of guessing.
+            valid_element_box(rect)?;
+        }
         if object.get("ref")?.as_u64()? == 0 { return None; }
         if object.get("role")?.as_str()?.len() > 32 { return None; }
         if object.get("type")?.as_str()?.len() > 32 { return None; }
@@ -568,6 +657,43 @@ mod tests {
         assert_eq!(validate_action_result(r#"{"ok":false,"message":"元素已失效，请重新感知。"}"#).unwrap().0, false);
         assert!(validate_action_result(r#"{"ok":true,"extra":1}"#).is_none());
         assert!(validate_action_result(&format!(r#"{{"ok":true,"note":"{}"}}"#, "x".repeat(401))).is_none());
+    }
+    #[test]
+    fn click_point_is_the_clamped_centre() {
+        assert_eq!(click_point(ElementBox{x:10.0,y:20.0,w:100.0,h:40.0},900,600), Point{x:60,y:40});
+        // Off-view boxes clamp into the viewport instead of being dropped by CEF.
+        assert_eq!(click_point(ElementBox{x:-500.0,y:-500.0,w:20.0,h:20.0},900,600), Point{x:0,y:0});
+        assert_eq!(click_point(ElementBox{x:5000.0,y:5000.0,w:20.0,h:20.0},900,600), Point{x:899,y:599});
+        assert_eq!(wheel_point(900,600), Point{x:450,y:300});
+        assert_eq!(wheel_point(0,0), Point{x:0,y:0});
+    }
+    #[test]
+    fn key_steps_treat_only_a_trailing_newline_as_submit() {
+        assert_eq!(key_steps("ab"), vec![KeyStep::Char('a'), KeyStep::Char('b')]);
+        assert_eq!(key_steps("咖啡杯"), vec![KeyStep::Char('咖'), KeyStep::Char('啡'), KeyStep::Char('杯')]);
+        assert_eq!(key_steps("ab\n"), vec![KeyStep::Char('a'), KeyStep::Char('b'), KeyStep::Enter]);
+        assert_eq!(key_steps("a\nb"), vec![KeyStep::Char('a'), KeyStep::Enter, KeyStep::Char('b')]);
+        assert_eq!(key_steps("\n"), vec![KeyStep::Enter]);
+        assert!(key_steps("").is_empty());
+    }
+    #[test]
+    fn pacing_jitter_is_deterministic_and_not_flat() {
+        assert_eq!(jitter_ms(0,50), 50);
+        assert_eq!(jitter_ms(1,50), 87);
+        assert_eq!(jitter_ms(3,50), 50 + (111 % 41) as u32);
+        let spread: Vec<u32> = (0..10).map(|s| jitter_ms(s,50)).collect();
+        assert!(spread.iter().any(|v| *v != spread[0]), "pacing must not be perfectly regular");
+    }
+    #[test]
+    fn inventory_accepts_rect_and_viewport_but_still_rejects_leaks() {
+        let element=serde_json::json!({"ref":1,"role":"button","name":"搜索","type":"","rect":{"x":1.5,"y":2.0,"w":30.0,"h":9.0}});
+        let page=serde_json::json!({"blocked":false,"title":"t","url":"https://e.com","viewport":{"w":900,"h":600},"elements":[element]});
+        assert!(validate_inventory(&page.to_string()).is_some());
+        let bad_rect=serde_json::json!({"ref":1,"role":"button","name":"a","type":"","rect":{"x":1,"y":2,"w":-3,"h":4}});
+        assert!(validate_inventory(&serde_json::json!({"blocked":false,"title":"t","url":"https://e.com","elements":[bad_rect]}).to_string()).is_none());
+        let extra=serde_json::json!({"ref":1,"role":"button","name":"a","type":"","rect":{"x":1,"y":2,"w":3,"h":4,"z":9}});
+        assert!(validate_inventory(&serde_json::json!({"blocked":false,"title":"t","url":"https://e.com","elements":[extra]}).to_string()).is_none());
+        assert!(validate_inventory(&serde_json::json!({"blocked":false,"title":"t","url":"https://e.com","viewport":{"w":0,"h":600},"elements":[]}).to_string()).is_none());
     }
     #[test]
     fn operate_and_handover_intents_require_the_fixed_source() {

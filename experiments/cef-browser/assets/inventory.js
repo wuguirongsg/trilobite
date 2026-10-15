@@ -25,12 +25,19 @@
     blocked: false,
     url: u.protocol === 'data:' ? '本地测试页' : u.href,
     title: document.title.slice(0, 200),
+    viewport: { w: Math.round(innerWidth), h: Math.round(innerHeight) },
     scroll: { y: Math.round(scrollY), height: Math.round(document.documentElement.scrollHeight), view: Math.round(innerHeight) },
-    elements: els.map((e, i) => ({
-      ref: i + 1,
-      role: (e.getAttribute('role') || e.tagName.toLowerCase()).slice(0, 32),
-      name: name(e),
-      type: String(e.type || '').slice(0, 32),
-    })),
+    elements: els.map((e, i) => {
+      const r = e.getBoundingClientRect();
+      return {
+        ref: i + 1,
+        role: (e.getAttribute('role') || e.tagName.toLowerCase()).slice(0, 32),
+        name: name(e),
+        type: String(e.type || '').slice(0, 32),
+        // Viewport-relative CSS pixels: the host needs these to inject native
+        // input at the element's centre instead of synthesising a JS event.
+        rect: { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) },
+      };
+    }),
   });
 })()
