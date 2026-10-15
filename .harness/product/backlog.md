@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-15] [用户·VERIFY] 用户提供独立正式版 Chrome + 专用 Profile + CDP 附着的实例，询问能否用于 Trilobite。隔离只读测试中，Chrome 155 固定非零 loopback 调试端口启动，Playwright 后附着成功；Ozon `/ch/` 初见短暂挑战页后转为 Seller 中文公开页，附着后页面 `navigator.webdriver=false`，公开根页也最终加载。`Page.goto(..., wait_until="domcontentloaded")` 曾超时但页面后来正常，须修订 CDP 导航就绪判定。先实现可选后端与虚构站点验收，不能推定登录/真实商家操作已通过；见 `docs/testing/2026-10-15-ozon-cdp-attach.md`。
+
 - [2026-10-15] [用户·DESIGN/待验证] 若 Playwright 启动的浏览器无法用于目标站点，考虑保留用户已能手动访问的 CEF 工作区，让 research_agent 调用其页面操作。现有 CEF 已有元素清单及 click/type/scroll 受限动作，但尚非 research_agent 工具；优先验证 Playwright 通过 CDP 附着现有 CEF 的兼容性、站点可访问性与调试端口隔离。若不适用，再基于已有 CEF 私有管道实现窄范围驱动适配器，不重写完整 Playwright。CEF 手动访问不能推定附着或 Agent 操作也会放行；H5 保持 false。
 
 - [2026-10-15] [VERIFY] Ozon `navigator.webdriver` 单变量复验：同机系统 Chrome 155、有头 Playwright、全新独立 Profile、同一 `/ch/` 入口。`add_init_script` 已让页面读到 `false`，但基线与覆盖组均 HTTP 403、标题 `Antibot Challenge Page`；仅覆盖此属性不能解决站点拒绝，具体其他信号未知。未改产品代码或 H5 状态；详见 `docs/testing/2026-10-15-ozon-chrome-launch-ab.md`。

@@ -13,6 +13,8 @@
 
 ---
 
+[2026-10-15 21:39] VERIFY（独立 Chrome + CDP 附着）正式版 Chrome 155 用全新 Profile、loopback 固定端口先启动，Playwright 后附着成功；Ozon `/ch/` 短暂挑战后自行加载 Seller 中文公开页、`navigator.webdriver=false`，附着后公开根页最终加载。`goto` 等待 DOMContentLoaded 曾超时但页面实际加载；登录/商家操作未验，不改代码/features，临时 Profile 已清理 → ../../docs/testing/2026-10-15-ozon-cdp-attach.md
+
 [2026-10-15 20:07] FIX REQ-93 缺陷修复：从对话列表「+」发起的项目会话被 ensureGlobalAgentDefaultUnbound 误当「离开项目页残留」解绑 → 新增显式发起标记豁免；tsc 0、定向 26 passed、全量 431 passed（1 项既有无关失败）、vite build 通过，提交 9e0d31c
 
 [2026-10-15 16:25] DESIGN（Proposed）评估 research_agent 驱动既有 CEF 作为 Ozon 站点兼容性备选：CEF 已有受限观察/动作链但未接通 research_agent；先验证 CDP 附着的兼容性和站点结果，失败再实现窄范围原生驱动，不重写整套 Playwright。手动可访问不保证附着后可访问，未改实现/features → ../product/backlog.md
