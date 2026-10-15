@@ -101,6 +101,39 @@ pub fn zoom(delta: Option<f64>) {
     }
 }
 
+// Bind the tab that is waiting for its browser, then bring it up. This runs as a
+// queued task instead of inside a lifecycle callback: pairing is only safe once
+// the browser exists and the window is up, and a creation callback is neither.
+wrap_task! {
+    struct BindPendingTab { attempt: i32 }
+    impl Task {
+        fn execute(&self) {
+            let Some((view, url)) = PENDING_TAB.with(|cell| cell.borrow_mut().take()) else {
+                return;
+            };
+            match view.browser() {
+                Some(browser) => {
+                    let id = add_tab(view, browser, &url);
+                    attach_registered_tabs();
+                    activate_tab(id);
+                    eprintln!("C0 tab bound: {id}");
+                }
+                None if self.attempt < 40 => {
+                    // Browser creation is queued as well; wait for it rather than
+                    // giving up, but keep the retry bounded and greppable.
+                    PENDING_TAB.with(|cell| *cell.borrow_mut() = Some((view, url)));
+                    let mut task = BindPendingTab::new(self.attempt + 1);
+                    post_delayed_task(ThreadId::UI, Some(&mut task), 25);
+                    if self.attempt % 8 == 0 {
+                        eprintln!("C0 tab bind waiting: attempt {}", self.attempt);
+                    }
+                }
+                None => eprintln!("C0 tab bind gave up: view never reported a browser"),
+            }
+        }
+    }
+}
+
 /// Register a freshly created content tab and let it join the tab stack. A tab
 /// registered before the window exists is attached later by
 /// `attach_registered_tabs`; the `attached` flag keeps that from happening twice.
@@ -163,12 +196,20 @@ pub fn activate_tab(id: i32) -> bool {
         for tab in cell.borrow().iter() {
             let view = View::from(&tab.view);
             view.set_visible(if tab.id == active { 1 } else { 0 });
-            // The visible tab owns the keyboard, exactly as a real tab switch does.
-            if tab.id == active {
+        }
+    });
+    // The visible tab owns the keyboard — but only once it is really in a window.
+    // Asking a view that has no window yet is not a no-op: on the first real-machine
+    // run of the tab stack it took the whole process down (SIGSEGV in the browser
+    // main thread), so the focus hand-over is guarded instead of unconditional.
+    TABS.with(|cell| {
+        if let Some(tab) = cell.borrow().iter().find(|tab| tab.id == active) {
+            let view = View::from(&tab.view);
+            if view.window().is_some() {
                 view.request_focus();
-                if let Some(host) = tab.browser.host() {
-                    host.set_focus(1);
-                }
+                eprintln!("C0 tab activated: {active}");
+            } else {
+                eprintln!("C0 tab activated without a window: {active}");
             }
         }
     });
@@ -209,9 +250,9 @@ pub fn open_tab(url: &str) -> Result<i32, String> {
     ) else {
         return Err("新标签创建失败。".into());
     };
-    // A view can only name its browser once the app is running; at startup it
-    // cannot, so the pair is bound by the lifecycle handler instead. The same
-    // path covers both, with no reliance on which of the two happens first.
+    // A view can name its browser only after creation has finished. While the app
+    // is running that is already true here; during startup it is not, and the pair
+    // is then made by a queued task instead of being touched from a callback.
     if let Some(browser) = view.browser() {
         let id = add_tab(view, browser, url);
         activate_tab(id);
@@ -219,7 +260,9 @@ pub fn open_tab(url: &str) -> Result<i32, String> {
         return Ok(id);
     }
     PENDING_TAB.with(|cell| *cell.borrow_mut() = Some((view, url.to_string())));
-    eprintln!("C0 tab opening (browser not yet reachable)");
+    let mut task = BindPendingTab::new(0);
+    post_task(ThreadId::UI, Some(&mut task));
+    eprintln!("C0 tab opening (browser not created yet)");
     Ok(0)
 }
 
@@ -325,13 +368,17 @@ wrap_browser_process_handler! {
                     fixture_port: self.fixture_port,
                 });
             });
-            // The first tab is bound by the lifecycle handler: this early in
-            // startup the view cannot name the browser it was created for, and the
-            // handler is the only place holding both halves.
+            // The first tab is registered by a queued task, never from here: this
+            // early in startup the view cannot name the browser it was created for.
             match view.clone() {
-                Some(view) => PENDING_TAB.with(|cell| {
-                    *cell.borrow_mut() = Some((view, self.initial.clone()));
-                }),
+                Some(view) => {
+                    PENDING_TAB.with(|cell| {
+                        *cell.borrow_mut() = Some((view, self.initial.clone()));
+                    });
+                    let mut task = BindPendingTab::new(0);
+                    post_task(ThreadId::UI, Some(&mut task));
+                    eprintln!("C0 first tab pending (browser not created yet)");
+                }
                 None => eprintln!("C0 first tab view was not created"),
             }
             let trusted_url = trilobite_cef_c0::trusted_pane_url();
@@ -882,17 +929,12 @@ wrap_life_span_handler! {
             if let Some(browser) = browser {
                 if let Some(host) = browser.host() { host.set_accessibility_state(State::ENABLED); }
                 if self.external_view {
-                    // Bind the view that was created just before this browser. At
-                    // startup the view cannot name its browser, so the pair is made
-                    // here; creation order on this thread is the pairing.
-                    match PENDING_TAB.with(|cell| cell.borrow_mut().take()) {
-                        Some((view, url)) => {
-                            let id = add_tab(view, browser.clone(), &url);
-                            activate_tab(id);
-                            eprintln!("C0 tab bound: {id}");
-                        }
-                        None => eprintln!("C0 content browser with no pending view"),
-                    }
+                    // Nothing touches views or focus here. This callback runs while
+                    // the browser is still being set up, and view work at that point
+                    // is not a no-op — it crashes the browser process. The tab pair
+                    // is made later by `BindPendingTab`, which runs as a queued task
+                    // once creation has finished.
+                    eprintln!("C0 content browser created");
                 }
                 BROWSERS.with(|b| b.borrow_mut().push(browser.clone()));
             }
