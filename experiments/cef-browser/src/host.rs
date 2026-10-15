@@ -10,9 +10,10 @@ thread_local! {
     // Parent panel of every tab view. It is a fill layout, so all tabs occupy
     // the same box and switching tabs is a visibility flip, not a re-parent.
     static TAB_STACK: RefCell<Option<Panel>> = const { RefCell::new(None) };
-    // Set by ProbeLife while a content browser is being created, so the caller
-    // that holds the freshly built view can pair the two.
-    static LAST_CREATED_CONTENT: RefCell<Option<Browser>> = const { RefCell::new(None) };
+    // A content view whose browser cannot be named yet: a freshly created browser
+    // view can only report its browser once the app is running, so at startup the
+    // pair is bound by the lifecycle handler instead.
+    static PENDING_TAB: RefCell<Option<(BrowserView, String)>> = const { RefCell::new(None) };
     static TOOLBAR_BROWSER: RefCell<Option<Browser>> = const { RefCell::new(None) };
     // Content-browser factory inputs, kept so a tab can be opened after startup.
     static CONTENT_SOURCE: RefCell<Option<ContentSource>> = const { RefCell::new(None) };
@@ -27,6 +28,7 @@ struct TabEntry {
     title: String,
     back: bool,
     forward: bool,
+    attached: bool,
 }
 
 #[derive(Clone)]
@@ -99,16 +101,18 @@ pub fn zoom(delta: Option<f64>) {
     }
 }
 
-/// Register a freshly created content tab. The view joins the tab stack as soon
-/// as that stack exists; before the window is built it stays held in the entry
-/// and `on_window_created` attaches it.
+/// Register a freshly created content tab and let it join the tab stack. A tab
+/// registered before the window exists is attached later by
+/// `attach_registered_tabs`; the `attached` flag keeps that from happening twice.
 fn add_tab(view: BrowserView, browser: Browser, url: &str) -> i32 {
     let id = browser.identifier();
-    TAB_STACK.with(|cell| {
-        if let Some(stack) = cell.borrow().as_ref() {
+    let attached = TAB_STACK.with(|cell| match cell.borrow().as_ref() {
+        Some(stack) => {
             let mut handle = View::from(&view);
             stack.add_child_view(Some(&mut handle));
+            true
         }
+        None => false,
     });
     let first = TABS.with(|cell| cell.borrow().is_empty());
     TABS.with(|cell| {
@@ -120,12 +124,31 @@ fn add_tab(view: BrowserView, browser: Browser, url: &str) -> i32 {
             title: String::new(),
             back: false,
             forward: false,
+            attached,
         })
     });
     if first {
         ACTIVE_TAB.with(|cell| cell.set(id));
     }
     id
+}
+
+/// Attach every tab that was registered before the stack existed. Called once the
+/// stack is built; a tab registered later attaches itself inside `add_tab`.
+fn attach_registered_tabs() {
+    let Some(stack) = TAB_STACK.with(|cell| cell.borrow().clone()) else {
+        return;
+    };
+    TABS.with(|cell| {
+        for tab in cell.borrow_mut().iter_mut() {
+            if tab.attached {
+                continue;
+            }
+            let mut handle = View::from(&tab.view);
+            stack.add_child_view(Some(&mut handle));
+            tab.attached = true;
+        }
+    });
 }
 
 /// Show this tab and hide the rest. A hidden tab keeps its browser, its DOM and
@@ -186,18 +209,18 @@ pub fn open_tab(url: &str) -> Result<i32, String> {
     ) else {
         return Err("新标签创建失败。".into());
     };
-    // The browser is created together with the view; the lifecycle handler is
-    // consulted as well in case the view cannot report it yet.
-    let browser = view
-        .browser()
-        .or_else(|| LAST_CREATED_CONTENT.with(|cell| cell.borrow_mut().take()));
-    let Some(browser) = browser else {
-        return Err("新标签创建失败。".into());
-    };
-    let id = add_tab(view, browser, url);
-    activate_tab(id);
-    eprintln!("C0 tab opened: {id}");
-    Ok(id)
+    // A view can only name its browser once the app is running; at startup it
+    // cannot, so the pair is bound by the lifecycle handler instead. The same
+    // path covers both, with no reliance on which of the two happens first.
+    if let Some(browser) = view.browser() {
+        let id = add_tab(view, browser, url);
+        activate_tab(id);
+        eprintln!("C0 tab opened: {id}");
+        return Ok(id);
+    }
+    PENDING_TAB.with(|cell| *cell.borrow_mut() = Some((view, url.to_string())));
+    eprintln!("C0 tab opening (browser not yet reachable)");
+    Ok(0)
 }
 
 /// Close one tab. The entry is dropped in the lifecycle handler, once the browser
@@ -302,17 +325,14 @@ wrap_browser_process_handler! {
                     fixture_port: self.fixture_port,
                 });
             });
-            // The first tab is registered here rather than in on_after_created:
-            // the lifecycle handler has the browser, but only this caller has the
-            // view that is about to live in the tab stack.
-            if let Some(view) = view.as_ref()
-                && let Some(browser) = view
-                    .browser()
-                    .or_else(|| LAST_CREATED_CONTENT.with(|cell| cell.borrow_mut().take()))
-            {
-                add_tab(view.clone(), browser, self.initial.as_str());
-            } else {
-                eprintln!("C0 first tab could not be registered");
+            // The first tab is bound by the lifecycle handler: this early in
+            // startup the view cannot name the browser it was created for, and the
+            // handler is the only place holding both halves.
+            match view.clone() {
+                Some(view) => PENDING_TAB.with(|cell| {
+                    *cell.borrow_mut() = Some((view, self.initial.clone()));
+                }),
+                None => eprintln!("C0 first tab view was not created"),
             }
             let trusted_url = trilobite_cef_c0::trusted_pane_url();
             let trusted_context_settings = RequestContextSettings {
@@ -581,21 +601,11 @@ wrap_window_delegate! {
                 stack.set_background_color(0xffff_ffff);
                 stack.set_to_fill_layout().expect("CEF tab stack layout");
                 TAB_STACK.with(|cell| *cell.borrow_mut() = Some(stack.clone()));
-                let registered = TABS.with(|cell| cell.borrow().len());
-                if registered == 0 {
-                    // Should not happen: keep the window from coming up blank and
-                    // say so, rather than hiding a registration failure.
-                    eprintln!("C0 no content tab registered; attaching the first view anyway");
-                    let mut first = View::from(browser);
-                    stack.add_child_view(Some(&mut first));
-                } else {
-                    TABS.with(|cell| {
-                        for tab in cell.borrow().iter() {
-                            let mut handle = View::from(&tab.view);
-                            stack.add_child_view(Some(&mut handle));
-                        }
-                    });
-                }
+                // Tabs registered before the window existed are attached now; a tab
+                // registered later attaches itself inside `add_tab`. Nothing else is
+                // ever attached: an unbound view must not become an untracked child
+                // that no one can hide or switch away from.
+                attach_registered_tabs();
                 let mut trusted_pane_delegate = TrustedPane::new();
                 let trusted_pane = panel_create(Some(&mut trusted_pane_delegate))
                     .expect("CEF trusted pane");
@@ -872,9 +882,17 @@ wrap_life_span_handler! {
             if let Some(browser) = browser {
                 if let Some(host) = browser.host() { host.set_accessibility_state(State::ENABLED); }
                 if self.external_view {
-                    // Handed to whichever caller holds the matching view; bound by
-                    // role, never by creation order across the window's browsers.
-                    LAST_CREATED_CONTENT.with(|cell| *cell.borrow_mut() = Some(browser.clone()));
+                    // Bind the view that was created just before this browser. At
+                    // startup the view cannot name its browser, so the pair is made
+                    // here; creation order on this thread is the pairing.
+                    match PENDING_TAB.with(|cell| cell.borrow_mut().take()) {
+                        Some((view, url)) => {
+                            let id = add_tab(view, browser.clone(), &url);
+                            activate_tab(id);
+                            eprintln!("C0 tab bound: {id}");
+                        }
+                        None => eprintln!("C0 content browser with no pending view"),
+                    }
                 }
                 BROWSERS.with(|b| b.borrow_mut().push(browser.clone()));
             }
