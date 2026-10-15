@@ -13,6 +13,8 @@
 
 ---
 
+[2026-10-15 23:35] FIX CEF 启动闪退：首个/新增 BrowserView 先挂载再排队绑定与聚焦，去除循环等待及初始化过早 request_focus；48 tests、严格 Clippy、全 bin 构建/重打包通过，DevTools 开关两轮原生 observe/四标签切换/15 秒稳定/exit 0。单标签关闭整窗、重复 observer 日志另记，features 不变 → ../../docs/testing/2026-10-15-cef-startup-crash.md
+
 [2026-10-15 23:29] VERIFY（CEF 启动崩溃）匹配用户报告与本机二进制 UUID；确认首标签等待 Browser 后才挂载违反 SDK 生命周期，窗口创建末尾亦有未保护 request_focus，为主线程 0xe0 崩溃主要嫌疑；重复 observer 的具体来源待原生调试，Mach rendezvous 为父进程退出后果。未改实现/features → ../product/backlog.md
 
 [2026-10-15 22:26] DONE（experimental）macOS 可见浏览器默认使用独立系统 Chrome + CDP，保留 Playwright 启动回退；两后端有头跨站/接管/重启及 Agent 定向回归 50 passed，Ozon/Windows 未验、features 不变 → sessions/2026-10-15-2226.md

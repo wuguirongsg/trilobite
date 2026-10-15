@@ -1,5 +1,7 @@
 # 工作中新增约束
 
+- [2026-10-15] CEF BrowserView 必须先挂入视图树，底层 Browser 才会创建；不能等待 view.browser() 后才挂载。焦点交接延后到挂载/创建完成后的 UI task，不能在窗口构造末尾对未挂载视图 request_focus。— 匹配 SDK 头文件与 DevTools 开/关两次原生启动回归，见 `docs/testing/2026-10-15-cef-startup-crash.md`。
+
 - [2026-10-15] H4 检查点和待核对门只能防止**已登记为结果未知**的浏览器动作被盲目重试；任意页面 JavaScript 仍开放，真实网站的业务提交并非由统一执行/幂等网关托管。模型可误判动作、副作用可能发生在超时前，已核对后也可能用新标识重复触发。虚构夹具“提交计数保持 1”不可称为真实交易恰好一次；采购、付款、消息、删除在更强授权与对账门验收前继续由用户手动完成。— `docs/testing/2026-10-15-headed-browser-h4.md`。
 
 - [2026-10-13] **用 CSS 覆盖 Tailwind 工具类做「平台专属字号」的三个前提**（Windows AGENT 对话区 +1 档实践）：① **权重**——选择器写成 `:root[data-platform="windows"] .agent-conversation .text-xs` 即可压过工具类（且 App.css 整体排在 `@tailwind utilities` 之后），不需要 `!important`；转义类名同样适用（`.text-\[10px\]`、`.sm\:text-\[13px\]`）。② **行高必须同步**，但只能兜底、不能硬压——具名 token（`text-2xs/xs/sm`）自带 rem 行高（14/14/17.5px），字号放大后比例会塌；对话区 30 处 `leading-*` 里绝大多数是 `leading-relaxed`（无单位 1.625），它会随字号自然放大，所以补行高的规则必须加 `:not([class*="leading-"])`，否则等于改掉作者意图。③ **任意值字号类（`text-[Npx]`）本身不设行高**、沿用继承，不要给它补行高。实测（构建产物 DOM）：Windows 下 9→10、10→11、10.5→12、11→12、12→13、12.25→13、13→14，`text-xs leading-relaxed` 的 lh 由 17.06 → 19.5（=1.625×12，未被覆盖）；容器外同名 `text-xs` 仍 10.5px；MacIntel 分支全部保持原值。— 本轮 `getComputedStyle` 对照实测。
