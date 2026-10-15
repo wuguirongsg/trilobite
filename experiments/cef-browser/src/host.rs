@@ -10,9 +10,8 @@ thread_local! {
     // Parent panel of every tab view. It is a fill layout, so all tabs occupy
     // the same box and switching tabs is a visibility flip, not a re-parent.
     static TAB_STACK: RefCell<Option<Panel>> = const { RefCell::new(None) };
-    // A content view whose browser cannot be named yet: a freshly created browser
-    // view can only report its browser once the app is running, so at startup the
-    // pair is bound by the lifecycle handler instead.
+    // A mounted content view awaiting Browser creation. Binding and focus run
+    // in a queued UI task, after CEF's creation callbacks have returned.
     static PENDING_TAB: RefCell<Option<(BrowserView, String)>> = const { RefCell::new(None) };
     static TOOLBAR_BROWSER: RefCell<Option<Browser>> = const { RefCell::new(None) };
     // Content-browser factory inputs, kept so a tab can be opened after startup.
@@ -28,7 +27,6 @@ struct TabEntry {
     title: String,
     back: bool,
     forward: bool,
-    attached: bool,
 }
 
 #[derive(Clone)]
@@ -114,13 +112,12 @@ wrap_task! {
             match view.browser() {
                 Some(browser) => {
                     let id = add_tab(view, browser, &url);
-                    attach_registered_tabs();
                     activate_tab(id);
                     eprintln!("C0 tab bound: {id}");
                 }
                 None if self.attempt < 40 => {
-                    // Browser creation is queued as well; wait for it rather than
-                    // giving up, but keep the retry bounded and greppable.
+                    // The view is mounted before this task runs. Allow queued
+                    // creation to finish, with a bounded retry.
                     PENDING_TAB.with(|cell| *cell.borrow_mut() = Some((view, url)));
                     let mut task = BindPendingTab::new(self.attempt + 1);
                     post_delayed_task(ThreadId::UI, Some(&mut task), 25);
@@ -134,19 +131,11 @@ wrap_task! {
     }
 }
 
-/// Register a freshly created content tab and let it join the tab stack. A tab
-/// registered before the window exists is attached later by
-/// `attach_registered_tabs`; the `attached` flag keeps that from happening twice.
+/// Register a content view after it has been mounted and its browser exists.
+/// Mounting must precede registration: CEF creates the browser only after its
+/// BrowserView joins the window hierarchy.
 fn add_tab(view: BrowserView, browser: Browser, url: &str) -> i32 {
     let id = browser.identifier();
-    let attached = TAB_STACK.with(|cell| match cell.borrow().as_ref() {
-        Some(stack) => {
-            let mut handle = View::from(&view);
-            stack.add_child_view(Some(&mut handle));
-            true
-        }
-        None => false,
-    });
     let first = TABS.with(|cell| cell.borrow().is_empty());
     TABS.with(|cell| {
         cell.borrow_mut().push(TabEntry {
@@ -157,31 +146,12 @@ fn add_tab(view: BrowserView, browser: Browser, url: &str) -> i32 {
             title: String::new(),
             back: false,
             forward: false,
-            attached,
         })
     });
     if first {
         ACTIVE_TAB.with(|cell| cell.set(id));
     }
     id
-}
-
-/// Attach every tab that was registered before the stack existed. Called once the
-/// stack is built; a tab registered later attaches itself inside `add_tab`.
-fn attach_registered_tabs() {
-    let Some(stack) = TAB_STACK.with(|cell| cell.borrow().clone()) else {
-        return;
-    };
-    TABS.with(|cell| {
-        for tab in cell.borrow_mut().iter_mut() {
-            if tab.attached {
-                continue;
-            }
-            let mut handle = View::from(&tab.view);
-            stack.add_child_view(Some(&mut handle));
-            tab.attached = true;
-        }
-    });
 }
 
 /// Show this tab and hide the rest. A hidden tab keeps its browser, its DOM and
@@ -220,6 +190,9 @@ pub fn activate_tab(id: i32) -> bool {
 /// Open a new tab in the same window. The caller has already run the navigation
 /// gate on `url`; the top-level gate runs once more when the tab commits.
 pub fn open_tab(url: &str) -> Result<i32, String> {
+    if PENDING_TAB.with(|cell| cell.borrow().is_some()) {
+        return Err("上一个标签尚在创建，请稍后重试。".into());
+    }
     if tab_count() >= trilobite_cef_c0::MAX_TABS {
         return Err(format!(
             "标签已达上限（{} 个），请先关闭一个。",
@@ -250,15 +223,11 @@ pub fn open_tab(url: &str) -> Result<i32, String> {
     ) else {
         return Err("新标签创建失败。".into());
     };
-    // A view can name its browser only after creation has finished. While the app
-    // is running that is already true here; during startup it is not, and the pair
-    // is then made by a queued task instead of being touched from a callback.
-    if let Some(browser) = view.browser() {
-        let id = add_tab(view, browser, url);
-        activate_tab(id);
-        eprintln!("C0 tab opened: {id}");
-        return Ok(id);
-    }
+    // CEF does not create the Browser until its view joins the hierarchy.
+    // Mount first, then bind and focus from a later UI task, outside creation.
+    let stack = TAB_STACK.with(|cell| cell.borrow().clone()).ok_or("窗口尚未就绪。")?;
+    let mut handle = View::from(&view);
+    stack.add_child_view(Some(&mut handle));
     PENDING_TAB.with(|cell| *cell.borrow_mut() = Some((view, url.to_string())));
     let mut task = BindPendingTab::new(0);
     post_task(ThreadId::UI, Some(&mut task));
@@ -292,9 +261,7 @@ pub fn close_tab(id: i32) -> bool {
 fn forget_tab(id: i32) {
     let next = TABS.with(|cell| {
         let mut tabs = cell.borrow_mut();
-        let Some(index) = tabs.iter().position(|tab| tab.id == id) else {
-            return None;
-        };
+        let index = tabs.iter().position(|tab| tab.id == id)?;
         let entry = tabs.remove(index);
         // Detach the view before its browser is gone: a BrowserView must not
         // outlive the browser that created it.
@@ -368,8 +335,8 @@ wrap_browser_process_handler! {
                     fixture_port: self.fixture_port,
                 });
             });
-            // The first tab is registered by a queued task, never from here: this
-            // early in startup the view cannot name the browser it was created for.
+            // The window callback mounts this view; the queued task binds its
+            // Browser afterwards, outside CEF's creation callbacks.
             match view.clone() {
                 Some(view) => {
                     PENDING_TAB.with(|cell| {
@@ -648,11 +615,10 @@ wrap_window_delegate! {
                 stack.set_background_color(0xffff_ffff);
                 stack.set_to_fill_layout().expect("CEF tab stack layout");
                 TAB_STACK.with(|cell| *cell.borrow_mut() = Some(stack.clone()));
-                // Tabs registered before the window existed are attached now; a tab
-                // registered later attaches itself inside `add_tab`. Nothing else is
-                // ever attached: an unbound view must not become an untracked child
-                // that no one can hide or switch away from.
-                attach_registered_tabs();
+                // The first BrowserView must join the hierarchy before CEF can
+                // create its Browser. BindPendingTab registers it afterwards.
+                let mut browser_view = View::from(browser);
+                stack.add_child_view(Some(&mut browser_view));
                 let mut trusted_pane_delegate = TrustedPane::new();
                 let trusted_pane = panel_create(Some(&mut trusted_pane_delegate))
                     .expect("CEF trusted pane");
@@ -691,7 +657,7 @@ wrap_window_delegate! {
                 window.theme_changed();
                 update_titlebar_drag_regions(window);
                 window.show();
-                browser.request_focus();
+                // BindPendingTab owns focus once the mounted browser is ready.
             }
         }
         fn can_close(&self, _window: Option<&mut Window>) -> i32 {
