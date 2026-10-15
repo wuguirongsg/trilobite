@@ -367,6 +367,20 @@
       "failed": "失败",
       "input": "输入",
       "output": "输出",
+      "browser": {
+        "open_target": "打开 {{target}}",
+        "click_target": "点击 {{target}}",
+        "fill_target": "在 {{target}} 输入内容",
+        "observe": "读取当前页面",
+        "click": "点击网页元素",
+        "fill": "填写网页输入框",
+        "evaluate": "执行页面脚本",
+        "scroll": "滚动当前页面",
+        "back": "返回上一页",
+        "forward": "前往下一页",
+        "reload": "刷新当前页面",
+        "tab_select": "切换浏览器标签页"
+      },
       "actions": {
         "unknown": "使用辅助工具",
         "get_current_time": "获取当前时间",
@@ -405,6 +419,7 @@
         "wget_download": "下载网络文件",
         "playwright_browse": "打开动态网页",
         "playwright_interact": "操作网页",
+        "visible_browser": "操作可见浏览器",
         "filesystem_read": "读取文件",
         "filesystem_write": "写入文件",
         "filesystem_list": "读取目录",

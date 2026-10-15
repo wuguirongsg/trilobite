@@ -227,9 +227,9 @@ def build_visible_browser_tools(conversation_id: str) -> list[Any]:
     async def visible_browser(
         action: Literal["open", "observe", "click", "fill", "scroll", "evaluate", "tab_new", "tab_select", "back", "forward", "reload"],
         url: str = "", selector: str = "", text: str = "", script: str = "",
-        tab_id: int = -1, delta_y: int = 0,
+        tab_id: int = -1, delta_y: int = 0, purpose: str = "",
     ) -> str:
-        """操作当前对话的可见 Chromium。每次只执行一个动作。先 observe 获取页面，再 click/fill；evaluate 可执行页面 JavaScript。用户接管时工具会拒绝。不要读取密码、验证码、Cookie 或令牌；不要提交订单、付款、发消息或删除数据。"""
+        """操作当前对话的可见 Chromium。每次只执行一个动作。purpose 用简短中文说明本步意图（如“打开订单页”“点击搜索按钮”），不要包含密码或输入值。先 observe 获取页面，再 click/fill；evaluate 可执行页面 JavaScript。用户接管时工具会拒绝。不要读取密码、验证码、Cookie 或令牌；不要提交订单、付款、发消息或删除数据。"""
         try:
             return json.dumps(await visible_browser_manager.act(
                 conversation_id, action, url=url, selector=selector, text=text,

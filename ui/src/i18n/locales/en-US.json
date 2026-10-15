@@ -367,6 +367,20 @@
       "failed": "Failed",
       "input": "Input",
       "output": "Output",
+      "browser": {
+        "open_target": "Open {{target}}",
+        "click_target": "Click {{target}}",
+        "fill_target": "Enter content in {{target}}",
+        "observe": "Read the current page",
+        "click": "Click a page element",
+        "fill": "Fill a page field",
+        "evaluate": "Run a page script",
+        "scroll": "Scroll the current page",
+        "back": "Go back",
+        "forward": "Go forward",
+        "reload": "Reload the current page",
+        "tab_select": "Switch browser tabs"
+      },
       "actions": {
         "unknown": "Using an assistant tool",
         "get_current_time": "Getting the current time",
@@ -405,6 +419,7 @@
         "wget_download": "Downloading a file",
         "playwright_browse": "Opening a dynamic webpage",
         "playwright_interact": "Interacting with a webpage",
+        "visible_browser": "Using the visible browser",
         "filesystem_read": "Reading a file",
         "filesystem_write": "Writing a file",
         "filesystem_list": "Reading a directory",

@@ -665,6 +665,35 @@ describe("ToolCallBlock action mapping", () => {
   });
 });
 
+describe("ToolCallBlock visible browser intent", () => {
+  function renderBrowser(input: Record<string, unknown>): string {
+    return renderToStaticMarkup(<MessageBubble msg={{
+      role: "assistant", content: "",
+      toolCalls: [{ name: "visible_browser", input, output: "ok", status: "done" }],
+    }} />);
+  }
+
+  it("shows the model's action intent when supplied", () => {
+    expect(renderBrowser({ action: "click", selector: "#orders", purpose: "点击订单列表" }))
+      .toContain("点击订单列表 · 操作可见浏览器");
+  });
+
+  it("describes older calls from their safe action parameters", () => {
+    const html = renderBrowser({ action: "open", url: "https://shop.example/orders?token=private" });
+    expect(html).toContain("打开 shop.example/orders");
+    expect(html).not.toContain("token=private");
+    expect(renderBrowser({ action: "click", selector: "#orders" })).toContain("点击 #orders");
+    expect(renderBrowser({ action: "observe" })).toContain("读取当前页面");
+  });
+
+  it("does not put field values or scripts in the collapsed title", () => {
+    expect(renderBrowser({ action: "fill", selector: "#search", text: "secret-value" }))
+      .toContain("在 #search 输入内容");
+    expect(renderBrowser({ action: "evaluate", script: "window.secretValue" }))
+      .toContain("执行页面脚本");
+  });
+});
+
 describe("formatMessageTime", () => {
   it("uses clock time for the same day", () => {
     const now = Date.UTC(2026, 8, 14, 15, 0);

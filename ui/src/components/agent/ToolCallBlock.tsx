@@ -1,6 +1,6 @@
 import { Bot, ChevronDown } from "lucide-react";
 import { useEffect, useState } from "react";
-import { useT } from "../../i18n";
+import { useT, type TFunction } from "../../i18n";
 import { AnimatedEllipsis } from "./AnimatedEllipsis";
 import { FileDiffView } from "./DiffView";
 import { TOOL_ACTION_KEYS, TOOL_ICONS } from "./toolMeta";
@@ -8,6 +8,41 @@ import { summarizeToolCalls } from "./streamBlocks";
 import type { ToolCall } from "./types";
 
 // ── 可折叠工具调用块 ──────────────────────────────────────────
+
+function browserTarget(value: unknown): string {
+  if (typeof value !== "string" || !value.trim()) return "";
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return "";
+    // Query strings often contain tokens or private search terms; the host and
+    // path identify the destination without exposing them in the collapsed card.
+    return `${url.host}${url.pathname}`.slice(0, 90);
+  } catch {
+    return "";
+  }
+}
+
+function browserAction(input: Record<string, unknown>, t: TFunction): string {
+  const action = input.action;
+  const target = browserTarget(input.url);
+  if ((action === "open" || action === "tab_new") && target) {
+    return t("agent.tools.browser.open_target", { target });
+  }
+  if ((action === "click" || action === "fill") && typeof input.selector === "string" && input.selector.trim()) {
+    const key = action === "click" ? "agent.tools.browser.click_target" : "agent.tools.browser.fill_target";
+    return t(key, { target: input.selector.trim().slice(0, 72) });
+  }
+  if (action === "observe") return t("agent.tools.browser.observe");
+  if (action === "click") return t("agent.tools.browser.click");
+  if (action === "fill") return t("agent.tools.browser.fill");
+  if (action === "evaluate") return t("agent.tools.browser.evaluate");
+  if (action === "scroll") return t("agent.tools.browser.scroll");
+  if (action === "back") return t("agent.tools.browser.back");
+  if (action === "forward") return t("agent.tools.browser.forward");
+  if (action === "reload") return t("agent.tools.browser.reload");
+  if (action === "tab_select") return t("agent.tools.browser.tab_select");
+  return t("agent.tools.actions.visible_browser");
+}
 
 export function ToolCallBlock({ tc }: { tc: ToolCall }) {
   const t = useT();
@@ -27,10 +62,10 @@ export function ToolCallBlock({ tc }: { tc: ToolCall }) {
   const actionKey = TOOL_ACTION_KEYS[tc.name];
   const action = actionKey ? t(actionKey) : tc.name;
   // 工具自报意图（purpose）：模型在调用参数中填写，仅用于卡片标题展示
-  const purpose = typeof tc.input?.purpose === "string" ? tc.input.purpose.trim() : "";
+  const purpose = typeof tc.input?.purpose === "string" ? tc.input.purpose.trim().slice(0, 120) : "";
   // 标题只显示「这个工具在干什么」：有 purpose 时前缀用途，否则用动作描述。
   // 状态不再拼进标题（由右侧胶囊表达），避免「已完成：xxx 已完成」这类冗余。
-  const description = purpose ? `${purpose} · ${action}` : action;
+  const description = purpose ? `${purpose} · ${action}` : tc.name === "visible_browser" ? browserAction(tc.input ?? {}, t) : action;
 
   // 文件编辑展示数据（仅前端可见）：标题行显示首个文件路径 + 增删统计
   const files = tc.display?.files ?? [];
