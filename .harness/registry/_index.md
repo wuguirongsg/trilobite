@@ -13,6 +13,8 @@
 
 ---
 
+[2026-10-15 14:36] VERIFY（Ozon 有头浏览器对照）普通 Chrome 无痕、既有 CEF 均可打开 Ozon 商家入口；Playwright 独立临时 profile 驱动系统 Chrome 155 返回 HTTP 403 `Antibot Challenge Page`。排除“仅 Chrome for Testing 149 太旧”的充分解释，具体风控信号未定位；H5 仍未验收，未改运行代码/features。
+
 [2026-10-15 14:25] VERIFY（Ozon 商家后台访问失败）用户有头 Chromium 出现 Ozon 品牌「似乎没有连接」页、VPN 提示及 `fab_chlg` 事件号；启动无 UA/代理显式覆盖。网络出口/站点风控与自动化浏览器差异未区分，待普通 Chrome 同机对照；仅诊断，未改运行代码/features。
 
 [2026-10-15 13:19] DECISION（Proposed / DESIGN）补充 Jev 动态选项机制与 Trilobite 决策模型分层：LLM 子目标、当前页有限候选快选、程序执行/校验；高频流程沉淀为参数化程序+分支。d3 排名是决策准确率非浏览器速度；先测量/A-B，不新增默认模型调用或改代码。→ decisions/2026-10-15.md

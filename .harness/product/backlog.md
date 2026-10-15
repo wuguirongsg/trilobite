@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-15] [VERIFY·用户实机对照] Ozon 商家入口在普通 Chrome 无痕与既有 CEF 工作区均可打开，但新 Playwright 有头浏览器被拒；本轮用独立临时 profile 驱动系统 Chrome 155 再测，`seller.ozon.ru/ch/` 返回 HTTP 403、标题 `Antibot Challenge Page`。因此仅升级 Chrome for Testing 149 不能解释/保证修复；H5 Ozon 真实站点兼容性未通过。待评估站点支持的集成/人工路径与受信页面的窄权限操作桥，避免以 UA 伪装或隐藏自动化标志绕过风控；具体触发信号尚未查明。
+
 - [2026-10-15] [VERIFY·用户反馈] Playwright 有头 Chromium 打开 `seller.ozon.ru/ch/` 显示 Ozon 品牌页「Похоже, нет соединения」，提示关闭 VPN/切换网络，并给出 `fab_chlg` 事件号；非 Chromium 原生离线页。当前启动无显式 UA/代理覆盖、使用独立持久 profile；网络出口/站点风控与自动化浏览器差异尚未区分。待同机同网络普通 Chrome 对照、核对有效代理与浏览器版本/UA，必要时携事件号向 Ozon 支持核实；不得据此断言已定位为浏览器标识问题或通过伪装绕过。
 
 - [2026-10-15] [用户·DESIGN] 希望 Jev/d3 决策模型不只用于固定工作流，也用于加速可见浏览器与 Agent 操作判断。建议分层为 LLM 定子目标、决策模型选当前有限候选、程序执行/验证；高频成功轨迹可再沉淀为参数化程序+决策分支。先测量并比较，不额外默认增加模型调用；见 `.harness/registry/decisions/2026-10-15.md` 追补。未授权开发或第三方页面数据传输。
@@ -301,6 +303,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 - [2026-09-07] [用户确认] 智能体自操作采用交错迭代：Goal Agenda 后插入类型化动作协议与 L0 应用内控制；主动消息 Outbox、设置变更提案在 Scheduler 与 Outcome 具备后再进入当前开发队列。详见 `docs/design/2026-09-07-agent-self-operation-control-plane-design.md`。
 
 ## 已知约束与坑
+
+- [2026-10-15] Ozon 实站验证中，普通 Chrome 无痕和既有 CEF 可打开入口，Playwright 驱动的系统 Chrome 155 却返回 HTTP 403 `Antibot Challenge Page`。— 同内核/同版本不等于同站点兼容性；H5 不能仅靠更换 Playwright 的 browser channel 判通过，也不能把 CEF 手动可访问外推为安全的 Agent 操作桥。
 
 - [2026-10-14] 现有项目选择 UX 会把附带网页中的“项目/仓库/文件名”误判为工作区操作；浏览器只读模式须显式限制工具并跳过此 UX，不绑定活跃项目。新 sidecar 行为需完整重启主应用。CEF 私有管道线程需在 framework shutdown 前停止并 join；退出验证曾有 watchdog exit 2，最新无/有管道 exit 0，仍需压力复验。不得把源码/编译通过当作正常退出证据。
 
