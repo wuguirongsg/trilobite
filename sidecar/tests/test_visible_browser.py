@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import AsyncMock
@@ -10,7 +11,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tlb_agent.server import app
-from tlb_agent.tools.visible_browser import VisibleBrowserManager, _http_url, build_visible_browser_tools
+from tlb_agent.tools.visible_browser import (
+    VisibleBrowserManager,
+    _browser_channel,
+    _http_url,
+    build_visible_browser_tools,
+)
 
 
 def test_browser_url_accepts_web_only():
@@ -18,6 +24,29 @@ def test_browser_url_accepts_web_only():
     for url in ("file:///tmp/a", "javascript:alert(1)", "https://user:pass@example.com"):
         with pytest.raises(ValueError):
             _http_url(url)
+
+
+def test_browser_channel_prefers_installed_chrome_on_macos(monkeypatch):
+    monkeypatch.delenv("TLB_VISIBLE_BROWSER_CHANNEL", raising=False)
+    assert _browser_channel() == ("chrome" if sys.platform == "darwin" else None)
+    monkeypatch.setenv("TLB_VISIBLE_BROWSER_CHANNEL", "bundled")
+    assert _browser_channel() is None
+    monkeypatch.setenv("TLB_VISIBLE_BROWSER_CHANNEL", "chrome")
+    assert _browser_channel() == "chrome"
+    monkeypatch.setenv("TLB_VISIBLE_BROWSER_CHANNEL", "unknown")
+    with pytest.raises(ValueError):
+        _browser_channel()
+
+
+def test_installed_chrome_uses_separate_persistent_profile(tmp_path, monkeypatch):
+    monkeypatch.setenv("TRILOBITE_DATA_DIR", str(tmp_path))
+    manager = VisibleBrowserManager()
+    chrome = manager._profile("conversation-a", "chrome")
+    bundled = manager._profile("conversation-a", None)
+    assert chrome != bundled
+    assert chrome.parent.name == "chrome-profiles"
+    assert bundled.parent.name == "profiles"
+    assert chrome.is_dir() and bundled.is_dir()
 
 
 def test_browser_control_routes_require_ui_origin():

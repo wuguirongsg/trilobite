@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import os
+import sys
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -22,6 +24,18 @@ def _http_url(value: str) -> str:
     if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password:
         raise ValueError("仅支持不含凭据的 HTTP(S) 网页地址")
     return candidate
+
+
+def _browser_channel() -> str | None:
+    """Prefer the installed Chrome on macOS without touching its user profile."""
+    configured = os.environ.get("TLB_VISIBLE_BROWSER_CHANNEL", "").strip().lower()
+    if configured == "chrome":
+        return "chrome"
+    if configured == "bundled":
+        return None
+    if configured:
+        raise ValueError("TLB_VISIBLE_BROWSER_CHANNEL 只支持 chrome 或 bundled")
+    return "chrome" if sys.platform == "darwin" else None
 
 
 @dataclass
@@ -44,11 +58,12 @@ class VisibleBrowserManager:
         self._start_lock = asyncio.Lock()
         self._playwright: Any = None
 
-    def _profile(self, conversation_id: str) -> Path:
+    def _profile(self, conversation_id: str, channel: str | None) -> Path:
         if not conversation_id or len(conversation_id) > 256:
             raise ValueError("无效对话 ID")
         digest = hashlib.sha256(conversation_id.encode()).hexdigest()
-        root = (data_root() / "visible-browser" / "profiles").resolve()
+        profile_group = "chrome-profiles" if channel == "chrome" else "profiles"
+        root = (data_root() / "visible-browser" / profile_group).resolve()
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
         profile = root / digest
         profile.mkdir(mode=0o700, exist_ok=True)
@@ -64,10 +79,12 @@ class VisibleBrowserManager:
                 return existing
             from playwright.async_api import async_playwright
 
+            channel = _browser_channel()
             if self._playwright is None:
                 self._playwright = await async_playwright().start()
             context = await self._playwright.chromium.launch_persistent_context(
-                str(self._profile(conversation_id)),
+                str(self._profile(conversation_id, channel)),
+                channel=channel,
                 headless=False,
                 chromium_sandbox=True,
                 accept_downloads=False,

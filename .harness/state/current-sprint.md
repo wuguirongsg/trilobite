@@ -4,6 +4,8 @@
 **目标**：H1–H3 真模型/原生窗口验收；H4 检查点与恢复继续收口；H5 真实站点与 Windows 独立验证。
 **默认 Session 阶段**：BUILD。
 
+**浏览器发行版试用（2026-10-15，experimental）**：用户暂缓独立安装，先用 Playwright 驱动系统现有 Chrome。macOS 默认 Chrome Stable + 独立 `chrome-profiles/`，本地有头协作/H4 回归 12 passed；Windows 暂沿用原运行时。Ozon 真实站点仍待用户重启后验证，H5 保持 false。见 `docs/testing/2026-10-15-visible-browser-system-chrome.md`。
+
 **最新增量（2026-10-15，BUILD / experimental）**：用户实测 H1–H3 无大问题，要求浏览器工具卡片显示意图并推进 H4。意图字段/按动作备用摘要已实现；H4 SQLite 检查点、修订版本、未知外部动作登记与核对、重启/交还后重新观察门、待核对期间 Agent 点击/填写/脚本拒绝已实现。虚构有头夹具模拟一次提交后回执丢失与重启，提交计数未增加；真实 Tauri/模型与交易授权/幂等仍未验收，`feat-headed-browser-*` 均保持 false。见 `docs/testing/2026-10-15-headed-browser-h4.md`。
 
 **新路线（2026-10-14，BUILD / experimental）**：用户确认拆分并开始“research_agent + 可见 Playwright Chromium”路线。H1–H3 见 `docs/design/2026-10-14-headed-browser-implementation-plan.md`，正在实施 sidecar 会话、Agent 工具与主聊天人工交接。H4 checkpoint / H5 真实电商站点另行验收。允许首轮页面 JavaScript；它尚不能可靠技术性阻止敏感读取或交易脚本，真实账户/交易前须补授权与专项验证。CEF 原型保留。`feat-headed-browser-*` 均保持 `passes=false` 直至各自标准满足。
