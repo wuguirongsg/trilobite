@@ -39,6 +39,7 @@ typography:
     fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'
     fontSize: "11px"
 rounded:
+  chrome-tab-top: "8px"
   chrome-icon: "6px"
   chrome-mode: "5px"
   control: "8px"
@@ -84,7 +85,7 @@ One system UI stack serves all roles. The compact title anchors the panel; body 
 
 ## Layout
 
-The native window opens at 1180×760 with a 1024×520 minimum. A unified toolbar (56px) preserves native macOS window buttons and the 100px left / 16px right native drag gutters. An isolated fixed local HTML toolbar now provides CSS controls, not painted native LabelButtons: 28px icon targets with 18px SVGs, 2px navigation gaps, a fine group separator, compact TRILOBITE identity and rounded manual label. The 34px white omnibox grows up to 672px; the 32px green open button and omnibox use 8px corners. Header groups have 16px gaps (12px at widths ≤1100px). The input has a green focus border/caret and tinted selection. Hover/press colors transition over 120ms, disabled navigation has no hover, and reduced-motion removes transitions. No new bitmap assets.
+The native window opens at 1180×760 with a 1024×520 minimum. The browser header is 92px: a 40px top titlebar/tab strip followed by a 52px navigation row, following the user-requested Chrome ordering (2026-10-16). The titlebar preserves native macOS window controls and the 100px left / 36px right native drag gutters. Tabs use 34px-high text targets, a separate close button, 8px top corners and a white active surface joining the navigation row. Long titles truncate; overflow scrolls horizontally and activation reveals the selected tab. The new-tab action follows the tabs. Navigation retains the existing palette, 28px icon targets / 18px SVGs, identity/manual labels, 34px white omnibox and green open action. Header groups have 16px gaps (12px at widths ≤1100px). Focus and selection remain green; reduced-motion removes transitions. No bitmap assets were added.
 
 The webpage fills the left region; the local conversation panel stays fixed on the right (360px), separated by a fine rule. Its header and composer remain reachable while only the conversation thread scrolls. Process and results use initially closed native disclosures. At heights up to 560px, padding and textarea height compact; there is no mobile or width-based rearrangement. Windows remains unverified.
 

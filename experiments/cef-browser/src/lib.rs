@@ -775,7 +775,7 @@ pub struct TabView {
 pub fn toolbar_sync_script(address: &str, back: bool, forward: bool, tabs: &[TabView]) -> String {
     let encoded = STANDARD.encode(address.as_bytes());
     let payload = STANDARD.encode(tabs_payload(tabs).as_bytes());
-    format!("{{const d=new TextDecoder();const e=document.getElementById('address');if(e&&document.activeElement!==e)e.value=d.decode(Uint8Array.from(atob('{encoded}'),c=>c.charCodeAt(0)));document.getElementById('back').disabled={};document.getElementById('forward').disabled={};const s=document.getElementById('tabs');if(s){{const p=d.decode(Uint8Array.from(atob('{payload}'),c=>c.charCodeAt(0)));if(s.dataset.sig!==p){{s.dataset.sig=p;const out=document.createElement('div');out.className='row';for(const t of JSON.parse(p)){{const box=document.createElement('span');box.className='tab'+(t.active?' active':'');const label=document.createElement('form');label.method='get';label.action='https://trilobite-chrome.invalid/tab/activate/'+t.id;const button=document.createElement('button');button.type='submit';button.className='label';button.textContent=t.title||t.url||'新标签';button.title=t.url||'';if(t.active)button.setAttribute('aria-current','page');label.appendChild(button);box.appendChild(label);const close=document.createElement('form');close.method='get';close.action='https://trilobite-chrome.invalid/tab/close/'+t.id;const cross=document.createElement('button');cross.type='submit';cross.className='close';cross.textContent='×';cross.setAttribute('aria-label','关闭标签');close.appendChild(cross);box.appendChild(close);out.appendChild(box);}}s.replaceChildren(out);}}}}", !back, !forward)
+    format!("({})('{}', {}, {}, '{}');", include_str!("../assets/toolbar-sync.js"), encoded, back, forward, payload)
 }
 
 /// JSON for the strip: titles truncated and the list capped, so neither the
@@ -960,8 +960,23 @@ mod tests {
         let script = toolbar_sync_script(malicious, false, true, &[]);
         assert!(!script.contains(malicious));
         assert!(script.contains(&STANDARD.encode(malicious)));
-        assert!(script.contains("disabled=true"));
-        assert!(script.contains("disabled=false"));
+        assert!(script.contains("disabled = !back"));
+        assert!(script.contains("disabled = !forward"));
+        assert!(script.ends_with(&format!("('{}', false, true, '{}');", STANDARD.encode(malicious), STANDARD.encode("[]"))));
+    }
+
+    #[test]
+    fn generated_toolbar_script_is_valid_javascript() {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+        let script = toolbar_sync_script("https://example.com/中文", true, false, &[TabView {
+            id: 1, title: "原页面".into(), url: "https://example.com/".into(), active: true,
+        }]);
+        let mut node = Command::new("node").arg("--check")
+            .stdin(Stdio::piped()).stderr(Stdio::piped()).spawn().expect("Node.js for toolbar syntax regression");
+        node.stdin.take().unwrap().write_all(script.as_bytes()).unwrap();
+        let output = node.wait_with_output().unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     }
 
     #[test]

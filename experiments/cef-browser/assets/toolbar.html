@@ -8,8 +8,8 @@
 *{box-sizing:border-box}
 html,body{height:100%}
 body{margin:0;overflow:hidden;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:13px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;user-select:none}
-header{height:56px;flex:none;display:flex;align-items:center;gap:16px;padding:0 16px 0 100px}
-.nav{display:flex;gap:2px;align-items:center;padding-left:12px;border-left:1px solid #d6dce6}
+header{height:52px;flex:none;display:flex;align-items:center;gap:16px;padding:0 16px;background:#fff}
+.nav{display:flex;gap:2px;align-items:center;padding-left:0}
 button{font:inherit;cursor:pointer;border:0;display:inline-flex;align-items:center;justify-content:center}
 .nav button{width:28px;height:28px;padding:5px;border-radius:6px;background:transparent;color:var(--muted);transition:background-color 120ms ease-out,color 120ms ease-out}
 .nav button:hover:not(:disabled){background:#e1e5f1;color:var(--ink)}.nav button:active:not(:disabled){background:#d2d9e8}
@@ -24,21 +24,22 @@ input{flex:1;min-width:0;border:0;padding:0;background:transparent;color:var(--i
 .open{height:32px;min-width:60px;padding:0 14px;border-radius:8px;background:var(--green);color:#fff;font-size:12px;font-weight:600;transition:background-color 120ms ease-out}.open:hover{background:#00563b}.open:active{background:#00472f}
 button:focus-visible{outline:2px solid var(--green);outline-offset:3px}
 form{margin:0}.nav form{display:flex}
-/* 标签条：第二行。它不自带任何脚本，由宿主注入的同步脚本用 DOM API 填充；
-   标题取自页面，所以一律当文本渲染，从不拼进标记。 */
-.tabsbar{height:36px;flex:none;display:flex;align-items:center;gap:6px;padding:0 12px}
-.tabs{flex:1;min-width:0;display:flex;align-items:center;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
+/* Top titlebar row leaves native traffic lights and a right drag gutter clear. */
+.tabsbar{height:40px;flex:none;display:flex;align-items:end;gap:6px;padding:6px 36px 0 100px}
+.tabs{flex:0 1 auto;min-width:0;max-width:calc(100% - 34px);display:flex;align-items:end;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
 .tabs::-webkit-scrollbar{display:none}
-.tabs .row{display:flex;align-items:center;gap:4px}
-.tab{display:flex;align-items:center;height:26px;max-width:220px;border:1px solid var(--line);border-radius:7px;background:#fff}
-.tab.active{border-color:#b9c4d6;background:var(--bg)}
-.tab form{display:flex;align-items:center}
-.tab .label{max-width:170px;padding:0 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:transparent;color:var(--muted);font-size:12px}
+.tabs .row{display:flex;align-items:end;gap:4px;min-width:0}
+.tab{display:flex;align-items:center;flex:0 1 220px;min-width:100px;width:220px;height:34px;border-radius:8px 8px 0 0;background:transparent}
+.tab:hover{background:#e1e5f1}
+.tab.active{background:#fff}
+.tab form{display:flex;align-items:center;min-width:0}
+.tab form:first-child{flex:1}
+.tab .label{display:block;flex:1;min-width:0;width:100%;height:34px;padding:0 10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;background:transparent;color:var(--muted);font-size:12px}
 .tab.active .label{color:var(--ink);font-weight:600}
-.tab .label:hover{color:var(--ink)}
-.tab .close{width:20px;height:24px;color:var(--muted);font-size:13px;line-height:1;background:transparent;border-radius:0 6px 6px 0}
-.tab .close:hover{background:#e6e9f2;color:#8b1d1d}
-.newtab{width:26px;height:26px;padding:0;border:1px solid var(--line);border-radius:7px;background:#fff;color:var(--muted);font-size:15px;line-height:1}
+.tab .close{width:24px;height:24px;padding:5px;margin-right:5px;color:var(--muted);background:transparent;border-radius:5px}
+.tab .close svg{width:14px;height:14px}
+.tab .close:hover{background:#dce3e8;color:var(--ink)}
+.newtab{width:28px;height:28px;padding:5px;margin-bottom:3px;border-radius:6px;background:transparent;color:var(--muted)}
 .newtab:hover:not(:disabled){background:#e1e5f1;color:var(--ink)}
 @media(max-width:1100px){header{gap:12px}.identity{gap:6px}.identity strong{font-size:12px}.address-form{gap:10px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
@@ -48,6 +49,10 @@ MIT License, Copyright (c) 2013-present Cole Bemis.
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
 The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. -->
+<div class="tabsbar">
+<div id="tabs" class="tabs" aria-label="标签页"></div>
+<form action="https://trilobite-chrome.invalid/tab/new" method="get"><button class="newtab" type="submit" title="新建标签" aria-label="新建标签"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></form>
+</div>
 <header>
 <nav class="nav" aria-label="网页导航">
 <form action="https://trilobite-chrome.invalid/back" method="get"><button id="back" disabled title="后退" aria-label="后退"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 19-7-7 7-7M5 12h14"/></svg></button></form>
@@ -59,8 +64,4 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 <label class="omnibox"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a17 17 0 0 1 0 20 17 17 0 0 1 0-20"/></svg><input id="address" name="url" aria-label="网址" placeholder="输入网址，例如 www.1688.com" spellcheck="false" maxlength="8192" required></label>
 <button class="open" type="submit" title="打开输入的网址">打开</button></form>
 </header>
-<div class="tabsbar">
-<div id="tabs" class="tabs" aria-label="标签页"></div>
-<form action="https://trilobite-chrome.invalid/tab/new" method="get"><button class="newtab" type="submit" title="新建标签" aria-label="新建标签">+</button></form>
-</div>
 </body></html>

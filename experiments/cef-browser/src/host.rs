@@ -259,26 +259,28 @@ pub fn close_tab(id: i32) -> bool {
 /// took its place. Closing the last tab leaves the window to the existing
 /// all-browsers-closed path.
 fn forget_tab(id: i32) {
-    let next = TABS.with(|cell| {
+    let removed = TABS.with(|cell| {
         let mut tabs = cell.borrow_mut();
         let index = tabs.iter().position(|tab| tab.id == id)?;
         let entry = tabs.remove(index);
-        // Detach the view before its browser is gone: a BrowserView must not
-        // outlive the browser that created it.
-        TAB_STACK.with(|stack| {
-            if let Some(stack) = stack.borrow().as_ref() {
-                let mut handle = View::from(&entry.view);
-                stack.remove_child_view(Some(&mut handle));
-            }
-        });
-        tabs.get(index).or_else(|| tabs.last()).map(|tab| tab.id)
+        let active = ACTIVE_TAB.with(Cell::get);
+        let next = if active == id {
+            tabs.get(index).or_else(|| tabs.last()).map(|tab| tab.id)
+        } else {
+            tabs.iter().find(|tab| tab.id == active).map(|tab| tab.id)
+        };
+        Some((entry, next))
     });
-    match next {
-        Some(next) => {
-            activate_tab(next);
-        }
-        None => sync_toolbar(),
+    let Some((entry, next)) = removed else { return; };
+    // Removing a view can re-enter CEF callbacks: release registry borrows first.
+    let stack = TAB_STACK.with(|cell| cell.borrow().clone());
+    if let Some(stack) = stack {
+        let mut handle = View::from(&entry.view);
+        stack.remove_child_view(Some(&mut handle));
     }
+    drop(entry);
+    if let Some(next) = next { activate_tab(next); }
+    else { ACTIVE_TAB.with(|cell| cell.set(0)); sync_toolbar(); }
 }
 
 /// Record which page each tab is showing. Only the active tab reaches the
@@ -444,17 +446,15 @@ fn apply_chrome_theme(window: &Window) {
         window.set_theme_color(*id.as_ref() as i32, color);
     }
 }
-// Chrome-style unified title bar: the address row shares this height with the
-// reserved window title bar strip.
-const TITLEBAR_HEIGHT: f32 = 56.0;
-// The toolbar view is taller than the title bar strip: the address row sits in
-// the strip, and the tab strip is a second row directly below it.
+// Chrome-style titlebar holds the tab strip, with navigation on the next row.
+const TITLEBAR_HEIGHT: f32 = 40.0;
+// 40px tabs + 52px navigation; native window buttons stay in the top row.
 const TOOLBAR_HEIGHT: f32 = 92.0;
 // Frameless windows are not draggable by default; the title-bar gutter on the
 // left (around the traffic lights) and a narrow right edge are marked as drag
 // regions so the user can move the window.
 const TITLEBAR_GUTTER_LEFT: i32 = 100;
-const TITLEBAR_GUTTER_RIGHT: i32 = 16;
+const TITLEBAR_GUTTER_RIGHT: i32 = 36;
 
 fn update_titlebar_drag_regions(window: &Window) {
     let regions = [
@@ -568,7 +568,7 @@ wrap_window_delegate! {
         }
         fn with_standard_window_buttons(&self, _window: Option<&mut Window>) -> i32 { 1 }
         fn on_window_created(&self, window: Option<&mut Window>) {
-            if let (Some(window), Some(browser), Some(trusted), Some(chrome)) = (window, self.browser_view.borrow().as_ref(), self.trusted_view.borrow().as_ref(), self.toolbar_view.borrow().as_ref()) {
+            if let (Some(window), Some(browser), Some(trusted), Some(chrome)) = (window, self.browser_view.borrow_mut().take(), self.trusted_view.borrow_mut().take(), self.toolbar_view.borrow_mut().take()) {
                 WORKSPACE_WINDOW.with(|cell| *cell.borrow_mut() = Some(window.clone()));
                 window.set_title(Some(&CefString::from("Trilobite · 浏览器工作区")));
                 // Toolbar construction happens below; the main browser handle is
@@ -593,7 +593,7 @@ wrap_window_delegate! {
                 let mut toolbar_delegate = ToolbarPane::new();
                 let toolbar = panel_create(Some(&mut toolbar_delegate)).expect("CEF toolbar");
                 toolbar.set_to_fill_layout().expect("CEF toolbar layout");
-                let mut chrome_view = View::from(chrome);
+                let mut chrome_view = View::from(&chrome);
                 toolbar.add_child_view(Some(&mut chrome_view));
 
                 // Content row: tab stack (flex) + fixed trusted pane.
@@ -617,7 +617,7 @@ wrap_window_delegate! {
                 TAB_STACK.with(|cell| *cell.borrow_mut() = Some(stack.clone()));
                 // The first BrowserView must join the hierarchy before CEF can
                 // create its Browser. BindPendingTab registers it afterwards.
-                let mut browser_view = View::from(browser);
+                let mut browser_view = View::from(&browser);
                 stack.add_child_view(Some(&mut browser_view));
                 let mut trusted_pane_delegate = TrustedPane::new();
                 let trusted_pane = panel_create(Some(&mut trusted_pane_delegate))
@@ -626,7 +626,7 @@ wrap_window_delegate! {
                 trusted_pane
                     .set_to_fill_layout()
                     .expect("CEF trusted pane layout");
-                let mut trusted_view = View::from(trusted);
+                let mut trusted_view = View::from(&trusted);
                 trusted_pane.add_child_view(Some(&mut trusted_view));
 
                 let mut stack_child = View::from(&stack);
@@ -779,6 +779,13 @@ wrap_request_handler! {
 }
 
 wrap_task! {
+    struct DetachClosingTab { id: i32 }
+    impl Task {
+        fn execute(&self) { forget_tab(self.id); }
+    }
+}
+
+wrap_task! {
     struct FinishWindowClose;
     impl Task {
         fn execute(&self) {
@@ -904,6 +911,16 @@ wrap_life_span_handler! {
                 }
                 BROWSERS.with(|b| b.borrow_mut().push(browser.clone()));
             }
+        }
+        fn do_close(&self, browser: Option<&mut Browser>) -> i32 {
+            if self.external_view && tab_count() > 1 && let Some(browser) = browser {
+                // Alloy's default closes the top-level window. Detach just this
+                // ready-to-close tab instead; dropping its view completes close.
+                let mut task = DetachClosingTab::new(browser.identifier());
+                post_task(ThreadId::UI, Some(&mut task));
+                return 1;
+            }
+            0
         }
         fn on_before_close(&self, browser: Option<&mut Browser>) {
             if let Some(browser) = browser {
