@@ -344,40 +344,73 @@ fn apply_all_api_keys(cmd: &mut Command, all_keys: &HashMap<String, String>) {
     }
 }
 
-/// LLM Provider 的 Key 名称（与 Keychain 中的裸名一致，无 `search_` 前缀）。
+/// LLM Provider 的 Key 名称（与 Keychain 中的裸名一致，无 `search_` / `voice_` 前缀）。
 /// 对话级模型绑定需要跨 Provider 取 Key，因此把全部 LLM Key 以 JSON map
 /// 一次性注入 `TLB_LLM_KEYS`，供 Python 按解析后的 Provider 取用。
 ///
 /// 边界：复用既有 `keychain::load_all_keys()`，不新增任何 Keychain 读取路径。
+///
+/// 名单必须与 UI 侧 `PROVIDERS`（`ui/src/components/settings/SettingsLlmTab.tsx`）的
+/// id 保持一致——Keychain 里的条目名就是这些 id。历史上这里用的是另一套命名
+/// （alibaba / bytedance / moonshot / zhipu…），与 Keychain 实际写入名对不上，
+/// 导致 custom、opencode 等 Provider 的 Key 进不了 `TLB_LLM_KEYS`，对话级跨
+/// Provider 切换拿不到 Key（无 Key 的 custom 会被 Python 当成本地运行时，把字面量
+/// `local` 当 Bearer 发出去，收到 401）。
+///
+/// 末尾几项是 `keychain::migrate_legacy_keys` 可能写入的历史别名，保留以免老数据失效；
+/// 名单是否与 UI 目录同步由 `llm_key_filter_covers_ui_provider_catalog` 测试守住。
+const LLM_KEY_NAMES: &[&str] = &[
+    // UI 目录：cloud / china / gateway / self-hosted / local
+    "anthropic",
+    "gemini",
+    "openai",
+    "deepseek",
+    "aliyun",
+    "doubao",
+    "glm",
+    "kimi",
+    "minimax",
+    "openrouter",
+    "custom",
+    "litellm",
+    "opencode",
+    "oneapi",
+    "vllm",
+    "sglang",
+    "ollama",
+    "llamacpp",
+    "lmstudio",
+    // 历史别名（Keychain 迁移遗留）
+    "alibaba",
+    "bytedance",
+    "groq",
+    "xai",
+    "mistral",
+    "moonshot",
+    "zhipu",
+];
+
 fn is_llm_key(key_name: &str) -> bool {
     !key_name.starts_with("search_")
-        && matches!(
-            key_name,
-            "anthropic"
-                | "openai"
-                | "gemini"
-                | "deepseek"
-                | "alibaba"
-                | "bytedance"
-                | "groq"
-                | "xai"
-                | "openrouter"
-                | "mistral"
-                | "moonshot"
-                | "zhipu"
-        )
+        && !key_name.starts_with("voice_")
+        && LLM_KEY_NAMES.contains(&key_name)
 }
 
-fn apply_llm_keys(cmd: &mut Command, all_keys: &HashMap<String, String>) {
+/// 组装注入给 Python 的 LLM Key JSON map；无可用 Key 时返回 `None`。
+fn llm_keys_json(all_keys: &HashMap<String, String>) -> Option<String> {
     let llm_keys: HashMap<&str, &str> = all_keys
         .iter()
         .filter(|(name, value)| is_llm_key(name) && !value.trim().is_empty())
         .map(|(name, value)| (name.as_str(), value.as_str()))
         .collect();
     if llm_keys.is_empty() {
-        return;
+        return None;
     }
-    if let Ok(json) = serde_json::to_string(&llm_keys) {
+    serde_json::to_string(&llm_keys).ok()
+}
+
+fn apply_llm_keys(cmd: &mut Command, all_keys: &HashMap<String, String>) {
+    if let Some(json) = llm_keys_json(all_keys) {
         cmd.env("TLB_LLM_KEYS", json);
     }
 }
@@ -659,6 +692,55 @@ mod tests {
         assert_eq!(voice_api_key(&keys, false), "");
         assert!(!is_llm_key("voice_doubao"));
         assert!(is_llm_key("bytedance"));
+    }
+
+    /// 防漂移：UI 的服务商目录（`id` 即 Keychain 条目名）必须全部被注入名单覆盖，
+    /// 否则对话级跨 Provider 切换又会拿不到 Key（历史 bug：custom 因此发出假凭据 401）。
+    #[test]
+    fn llm_key_filter_covers_ui_provider_catalog() {
+        const CATALOG: &str =
+            include_str!("../../ui/src/components/settings/SettingsLlmTab.tsx");
+        let start = CATALOG.find("const PROVIDERS").expect("找到 PROVIDERS 目录");
+        let block = &CATALOG[start..];
+        let end = block.find("\n];").expect("找到 PROVIDERS 结尾");
+        let block = &block[..end];
+        let ids: Vec<&str> = block
+            .match_indices("id: \"")
+            .map(|(idx, matched)| {
+                let rest = &block[idx + matched.len()..];
+                &rest[..rest.find('"').expect("provider id 闭合引号")]
+            })
+            .collect();
+        assert!(ids.len() > 10, "解析到的 provider id 过少：{ids:?}");
+        for id in ids {
+            assert!(is_llm_key(id), "UI provider `{id}` 未纳入 TLB_LLM_KEYS 注入名单");
+        }
+        assert!(is_llm_key("custom"), "custom 必须能取到自身 Key");
+        assert!(!is_llm_key("search_tavily"));
+        assert!(!is_llm_key("voice_doubao"));
+    }
+
+    /// REQ-87：注入结果本身——custom / opencode 的 Key 进入 TLB_LLM_KEYS，
+    /// 搜索与语音凭据不进，空值不注入。
+    #[test]
+    fn llm_keys_env_carries_custom_and_excludes_non_llm_credentials() {
+        let keys = HashMap::from([
+            ("custom".to_string(), "sk-custom".to_string()),
+            ("opencode".to_string(), "sk-oc".to_string()),
+            ("search_tavily".to_string(), "tvly-x".to_string()),
+            ("voice_doubao".to_string(), "voice-x".to_string()),
+            ("glm".to_string(), "   ".to_string()),
+        ]);
+
+        let json = llm_keys_json(&keys).expect("TLB_LLM_KEYS 应被注入");
+        let parsed: HashMap<String, String> =
+            serde_json::from_str(&json).expect("TLB_LLM_KEYS 应为 JSON map");
+
+        assert_eq!(parsed.get("custom").map(String::as_str), Some("sk-custom"));
+        assert_eq!(parsed.get("opencode").map(String::as_str), Some("sk-oc"));
+        assert!(!parsed.contains_key("search_tavily"));
+        assert!(!parsed.contains_key("voice_doubao"));
+        assert!(!parsed.contains_key("glm"), "空值不应注入");
     }
 
     #[test]

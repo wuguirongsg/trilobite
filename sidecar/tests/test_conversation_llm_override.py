@@ -109,3 +109,37 @@ def test_resolve_api_key_prefers_multi_provider_table(monkeypatch):
     )
     assert resolve_api_key("openai") == "sk-openai"
     assert resolve_api_key("gemini") is None
+
+
+def test_custom_override_without_key_raises_instead_of_sending_local(monkeypatch):
+    """REQ-87：custom 缺 Key 时必须明确报错，不能把字面量 `local` 当 Bearer 发出去。"""
+    calls = _capture_build(monkeypatch)
+    monkeypatch.setattr(llm_mod, "_load_llm_keys", lambda: {"opencode": "sk-oc"})
+    token = bind_llm_override({
+        "provider": "custom",
+        "model": "claude-sonnet-5",
+        "baseUrl": "https://api.teamorouter.cn/v1",
+    })
+    try:
+        with pytest.raises(LLMConfigError):
+            get_llm(_FakeSettings())
+    finally:
+        reset_llm_override(token)
+    assert calls == []
+
+
+def test_custom_override_uses_own_key_from_llm_keys(monkeypatch):
+    """REQ-87：custom 的 Key 进入 TLB_LLM_KEYS 后应被真正取用（不再回落占位凭据）。"""
+    calls = _capture_build(monkeypatch)
+    monkeypatch.setattr(llm_mod, "_load_llm_keys", lambda: {"custom": "sk-custom"})
+    token = bind_llm_override({
+        "provider": "custom",
+        "model": "claude-sonnet-5",
+        "baseUrl": "https://api.teamorouter.cn/v1",
+    })
+    try:
+        get_llm(_FakeSettings())
+    finally:
+        reset_llm_override(token)
+    assert calls[-1]["api_key"] == "sk-custom"
+    assert calls[-1]["provider"] == "custom"

@@ -114,6 +114,8 @@ if ov:
 
 **边界不变**：复用既有 `load_all_keys()`（`sidecar.rs:77` 已在用），不新增 Keychain 读取路径。同时把已有 `api_key_providers`（哪些 provider 存了 key，非密文）注入供 UI catalog 判定置灰。
 
+**命名约束**：注入前经 `is_llm_key` 过滤（排除 `search_*` / `voice_*`），而 Keychain 的条目名就是 UI `PROVIDERS` 的 `id`。名单必须与 UI 目录保持同步，否则该 Provider 的 Key 进不了 `TLB_LLM_KEYS`，对话级跨 Provider 切换会拿不到 Key——曾出现此 bug：无 Key 的 `custom` 被 Python 当成本地运行时，把字面量 `local` 当 Bearer 发给远端网关，收到 401 `invalid_bearer_token`（见 REQ-87）。同步性由 `sidecar.rs` 的 `llm_key_filter_covers_ui_provider_catalog` 测试守住。
+
 ### 3.5 UI
 
 `AppTitleBar.tsx` 当前顶部徽标（`ui/src/components/AppTitleBar.tsx:612-623` 与 `:971`）改为下拉：

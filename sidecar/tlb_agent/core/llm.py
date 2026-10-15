@@ -21,9 +21,13 @@ _DEPRECATED_VISION_MODELS: dict[str, str] = {
     "gemini-2.0-flash-exp": "gemini-2.5-flash",
     "gemini-2.0-flash-lite": "gemini-2.5-flash-lite",
 }
-_LOCAL_PROVIDERS = frozenset(
-    {"ollama", "llamacpp", "lmstudio", "vllm", "sglang", "custom"}
-)
+# 自托管本地推理运行时：无 Key 时可用占位凭据直连本机端点，并施加有界的生成默认值。
+# 刻意**不含 custom**——custom 是"自定义 OpenAI 兼容接口 / 聚合网关"，常指向远程
+# 大模型（如 claude-sonnet-5）。把它当本地会带来两处错误行为：缺 Key 时把字面量
+# "local" 当 Bearer 发给远端网关（得到难懂的 401 invalid_bearer_token，而不是
+# "缺少 API Key"），并把远端回答截断到 2048 tokens / 120s 超时。
+# 与 research_agent._SELF_HOSTED_PROVIDERS、Host 侧 is_local_llm_provider 语义一致。
+_LOCAL_PROVIDERS = frozenset({"ollama", "llamacpp", "lmstudio", "vllm", "sglang"})
 _LOCAL_MAX_OUTPUT_TOKENS = 2048
 _LOCAL_REQUEST_TIMEOUT_SECONDS = 120
 _OPENCODE_USER_AGENT = "trilobite/0.1.0"
