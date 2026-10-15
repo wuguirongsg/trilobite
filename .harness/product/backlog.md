@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-15] [用户·DESIGN] 用户提供 Hermes 的 `real-chrome-cdp-session` 技能，担心 Trilobite 的协作浏览器投入重复。该附件是依赖 Hermes 现有浏览器后端的启动/配置/人工登录流程说明，不是独立浏览器驱动；Trilobite 的 research_agent 工具、人工接管与 H4 检查点仍可复用。若外部可见 Chrome 满足用户目标，应优先以现有工具契约接入专用持久 Profile 的可选 CDP 后端，暂停新增 CEF 外观/自建驱动投入；是否最终放弃内嵌工作区待真实登录、跨站、恢复与用户体验验收后决定。附件中的全局私网放行、固定端口、`visibilityState` 判断不可直接当安全/可见性保证。
+
 - [2026-10-15] [用户·VERIFY] 用户提供独立正式版 Chrome + 专用 Profile + CDP 附着的实例，询问能否用于 Trilobite。隔离只读测试中，Chrome 155 固定非零 loopback 调试端口启动，Playwright 后附着成功；Ozon `/ch/` 初见短暂挑战页后转为 Seller 中文公开页，附着后页面 `navigator.webdriver=false`，公开根页也最终加载。`Page.goto(..., wait_until="domcontentloaded")` 曾超时但页面后来正常，须修订 CDP 导航就绪判定。先实现可选后端与虚构站点验收，不能推定登录/真实商家操作已通过；见 `docs/testing/2026-10-15-ozon-cdp-attach.md`。
 
 - [2026-10-15] [用户·DESIGN/待验证] 若 Playwright 启动的浏览器无法用于目标站点，考虑保留用户已能手动访问的 CEF 工作区，让 research_agent 调用其页面操作。现有 CEF 已有元素清单及 click/type/scroll 受限动作，但尚非 research_agent 工具；优先验证 Playwright 通过 CDP 附着现有 CEF 的兼容性、站点可访问性与调试端口隔离。若不适用，再基于已有 CEF 私有管道实现窄范围驱动适配器，不重写完整 Playwright。CEF 手动访问不能推定附着或 Agent 操作也会放行；H5 保持 false。
