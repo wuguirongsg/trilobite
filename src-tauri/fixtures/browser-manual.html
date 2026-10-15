@@ -42,7 +42,13 @@
     const line = Object.keys(grouped)
       .map(key => key + '=' + (grouped[key].every(Boolean) ? 'trusted' : 'SYNTHETIC'))
       .join(' ');
-    if (node) node.textContent = 'events=' + probe.events.length + '  ' + line;
+    if (node) node.textContent = 'events=' + probe.events.length + '  ' + line
+      + '\nwebdriver=' + probe.fingerprint.webdriver
+      + '\nbrands=' + ((probe.fingerprint.uaBrands || []).join(' | ') || 'none')
+      + '\nchromeObject=' + probe.fingerprint.hasChromeObject
+      + '\nplugins=' + probe.fingerprint.pluginCount
+      + '\nlanguages=' + probe.fingerprint.languages
+      + '\nua=' + probe.fingerprint.userAgent;
     /* Mirror the verdict into the document title so the whole three-arm
        comparison can be read through the inventory protocol alone — no script
        evaluation and no CDP attachment required. Only the channels under test

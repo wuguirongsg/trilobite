@@ -141,6 +141,11 @@ def main() -> int:
         verdict["element_read_ok"] = bool((element or {}).get("ok"))
         verdict["element_text"] = (element_data.get("text") or "")[:120]
 
+        # What the page can see about this browser, read back through the same
+        # bounded read action the agent uses — no script evaluation anywhere.
+        fingerprint = pipe.request({"kind": "read", "selector": "#probe", "max_chars": 800}) or {}
+        verdict["fingerprint"] = ((fingerprint.get("data") or {}).get("text") or "")[:700]
+
         # 3) navigate to a real destination, then confirm the page really changed
         moved = pipe.request({"kind": "act", "action": {"type": "navigate", "url": DESTINATION}})
         verdict["navigate_ok"] = bool((moved or {}).get("ok"))
