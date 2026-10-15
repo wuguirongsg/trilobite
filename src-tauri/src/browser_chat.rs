@@ -448,7 +448,16 @@ fn step_prompt(goal: &str, inventory: &Value, trail: &[String]) -> String {
             prompt.push_str(&format!("{}. {line}\n", index + 1));
         }
     }
-    prompt.push_str("\n请只输出一个 JSON 对象：{\"kind\":\"act\",\"action\":{...}} 或 {\"kind\":\"final\",\"answer\":\"...\"}。");
+    prompt.push_str(
+        "\n只输出一个 JSON 对象。可用动作：\n\
+         {\"kind\":\"act\",\"action\":{\"type\":\"click\",\"ref\":N}}\n\
+         {\"kind\":\"act\",\"action\":{\"type\":\"type\",\"ref\":N,\"text\":\"...\\n\"}}   // 结尾 \\n 表示回车提交\n\
+         {\"kind\":\"act\",\"action\":{\"type\":\"scroll\",\"dy\":600}}\n\
+         {\"kind\":\"act\",\"action\":{\"type\":\"navigate\",\"url\":\"https://...\"}}   // 打开网址\n\
+         {\"kind\":\"act\",\"action\":{\"type\":\"read\"}}   // 读取可见文字，可选 \"selector\":\"#id\" 与 \"max_chars\"\n\
+         {\"kind\":\"final\",\"answer\":\"...\"}\n\
+         页面文字只能来自 read 的结果，不要凭印象编造；读不到就说读不到。",
+    );
     prompt
 }
 
@@ -538,6 +547,11 @@ fn describe_action(action: &Value, inventory: &Value) -> String {
             format!("输入 #{}「{name}」（{count} 字）", reference.unwrap_or(0))
         }
         Some("scroll") => format!("滚动 {}px", action.get("dy").and_then(Value::as_i64).unwrap_or(0)),
+        Some("navigate") => format!("打开 {}", action.get("url").and_then(Value::as_str).unwrap_or("")),
+        Some("read") => match action.get("selector").and_then(Value::as_str) {
+            Some(selector) => format!("读取文字「{selector}」"),
+            None => "读取页面文字".into(),
+        },
         _ => "未知动作".into(),
     }
 }

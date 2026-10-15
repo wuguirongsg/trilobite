@@ -379,6 +379,16 @@ wrap_load_handler! {
     impl LoadHandler {
         fn on_load_error(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, code: Errorcode, _text: Option<&CefString>, _url: Option<&CefString>) {
             eprintln!("External page load failed: {:?}", code);
+            crate::chat::page_loaded(false, &format!("{code:?}"));
+        }
+        fn on_load_end(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, _status: i32) {
+            // The agent's `navigate` reply is held until this fires, so a page
+            // that never committed is never reported as opened.
+            if let Some(frame) = frame
+                && frame.is_main() == 1
+            {
+                crate::chat::page_loaded(true, "");
+            }
         }
         fn on_loading_state_change(&self, _browser: Option<&mut Browser>, _loading: i32, back: i32, forward: i32) {
             TOOLBAR_STATE.with(|cell| { let mut state = cell.borrow_mut(); state.1 = back == 1; state.2 = forward == 1; });

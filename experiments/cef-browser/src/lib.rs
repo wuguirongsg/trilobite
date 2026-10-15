@@ -12,6 +12,8 @@ pub const INVENTORY_REQUEST: &str = "tlb.page.inventory.v1";
 pub const INVENTORY_RESULT: &str = "tlb.page.inventory.result.v1";
 pub const ACT_REQUEST: &str = "tlb.page.act.v1";
 pub const ACT_RESULT: &str = "tlb.page.act.result.v1";
+pub const READ_REQUEST: &str = "tlb.page.read.v1";
+pub const READ_RESULT: &str = "tlb.page.read.result.v1";
 
 pub fn fixture_url() -> String {
     let html = include_str!("../../../src-tauri/fixtures/browser-manual.html");
@@ -99,11 +101,20 @@ pub enum PageAction {
     Click { reference: u32 },
     Type { reference: u32, text: String },
     Scroll { dy: i32 },
+    Navigate { url: String },
+    Read { selector: Option<String>, max_chars: usize },
 }
 
 pub const MAX_ELEMENTS: usize = 80;
 pub const MAX_ACTION_TEXT: usize = 2000;
 pub const MAX_ACTION_JSON: usize = 20000;
+/// Longest page-text excerpt one action may pull back. Deliberately far below the
+/// transport cap: this is what stops a read from dumping a whole page into the
+/// model's context.
+pub const MAX_READ_TEXT: usize = 20000;
+pub const DEFAULT_READ_CHARS: usize = 4000;
+pub const MAX_SELECTOR: usize = 200;
+pub const MAX_ACTION_URL: usize = 2048;
 
 /// A viewport-relative box in CSS pixels, exactly as the inventory program
 /// reports it. Named to stay unambiguous next to `cef::Rect` in the host binary.
@@ -537,13 +548,24 @@ pub fn parse_page_action(raw: &str) -> Option<PageAction> {
     if raw.len() > MAX_ACTION_JSON { return None; }
     let value: serde_json::Value = serde_json::from_str(raw).ok()?;
     let object = value.as_object()?;
-    if object.keys().any(|k| !["type", "ref", "text", "dy"].contains(&k.as_str())) { return None; }
+    let kind = object.get("type")?.as_str()?;
+    // Each action carries exactly the keys its own type needs: a click that also
+    // carries a selector is a malformed action, not a click with extra data.
+    let allowed: &[&str] = match kind {
+        "click" => &["type", "ref"],
+        "type" => &["type", "ref", "text"],
+        "scroll" => &["type", "dy"],
+        "navigate" => &["type", "url"],
+        "read" => &["type", "selector", "max_chars"],
+        _ => return None,
+    };
+    if object.keys().any(|k| !allowed.contains(&k.as_str())) { return None; }
     let reference = || {
         object.get("ref").and_then(serde_json::Value::as_u64)
             .filter(|r| (1..=MAX_ELEMENTS as u64).contains(r))
             .map(|r| r as u32)
     };
-    match object.get("type")?.as_str()? {
+    match kind {
         "click" => Some(PageAction::Click { reference: reference()? }),
         "type" => {
             let text = object.get("text")?.as_str()?;
@@ -555,7 +577,58 @@ pub fn parse_page_action(raw: &str) -> Option<PageAction> {
             if dy == 0 || !(-5000..=5000).contains(&dy) { return None; }
             Some(PageAction::Scroll { dy: dy as i32 })
         }
+        // Only the scheme is checked here; the host applies the full navigation
+        // policy, because only it knows the fixture and its port.
+        "navigate" => {
+            let url = object.get("url")?.as_str()?;
+            if url.is_empty() || url.len() > MAX_ACTION_URL { return None; }
+            match url.split(':').next()? {
+                "http" | "https" => Some(PageAction::Navigate { url: url.to_string() }),
+                _ => None,
+            }
+        }
+        // A bounded text excerpt. No script travels this path: the renderer runs
+        // one fixed program, and only the selector and the length cap go with it.
+        "read" => {
+            let selector = match object.get("selector") {
+                None | Some(serde_json::Value::Null) => None,
+                Some(serde_json::Value::String(text)) => {
+                    if text.is_empty() || text.len() > MAX_SELECTOR || text.chars().any(char::is_control) {
+                        return None;
+                    }
+                    Some(text.clone())
+                }
+                Some(_) => return None,
+            };
+            let max_chars = match object.get("max_chars") {
+                None | Some(serde_json::Value::Null) => DEFAULT_READ_CHARS,
+                Some(value) => usize::try_from(value.as_u64()?).ok()?,
+            };
+            if !(1..=MAX_READ_TEXT).contains(&max_chars) { return None; }
+            Some(PageAction::Read { selector, max_chars })
+        }
         _ => None,
+    }
+}
+
+/// Renderer reply for a read action: bounded text and nothing else. `None` means
+/// unusable, so the host reports a failure instead of forwarding something
+/// unbounded to the model.
+pub fn validate_read_result(raw: &str) -> Option<serde_json::Value> {
+    if raw.len() > 64000 { return None; }
+    let value: serde_json::Value = serde_json::from_str(raw).ok()?;
+    let object = value.as_object()?;
+    if object.keys().any(|k| !["ok", "text", "chars", "truncated", "message"].contains(&k.as_str())) { return None; }
+    if object.get("ok")?.as_bool()? {
+        let text = object.get("text")?.as_str()?;
+        if text.len() > MAX_READ_TEXT { return None; }
+        let chars = object.get("chars").and_then(serde_json::Value::as_u64).unwrap_or(text.len() as u64);
+        let truncated = object.get("truncated").and_then(serde_json::Value::as_bool).unwrap_or(false);
+        Some(serde_json::json!({ "ok": true, "text": text, "chars": chars, "truncated": truncated }))
+    } else {
+        let message = object.get("message").and_then(serde_json::Value::as_str).unwrap_or("读取失败。");
+        if message.len() > 200 { return None; }
+        Some(serde_json::json!({ "ok": false, "message": message }))
     }
 }
 
@@ -1268,5 +1341,67 @@ mod cdp_tests {
         }
         let get = devtools_http_get("127.0.0.1:9222", "/json/list");
         assert!(get.starts_with("GET /json/list HTTP/1.1\r\nHost: 127.0.0.1:9222\r\n"));
+    }
+
+    #[test]
+    fn navigate_actions_are_scheme_bounded() {
+        assert_eq!(
+            parse_page_action(r#"{"type":"navigate","url":"https://example.com/orders"}"#),
+            Some(PageAction::Navigate { url: "https://example.com/orders".to_string() })
+        );
+        assert_eq!(
+            parse_page_action(r#"{"type":"navigate","url":"http://127.0.0.1:8080/x"}"#),
+            Some(PageAction::Navigate { url: "http://127.0.0.1:8080/x".to_string() })
+        );
+        // the host decides whether the destination is reachable, but nothing
+        // that is not plain http(s) should get that far
+        for url in ["file:///etc/passwd", "javascript:alert(1)", "data:text/html,x", "//example.com", ""] {
+            let raw = serde_json::json!({ "type": "navigate", "url": url }).to_string();
+            assert_eq!(parse_page_action(&raw), None, "{url} should be rejected");
+        }
+        let long = "https://example.com/".to_string() + &"x".repeat(MAX_ACTION_URL);
+        let raw = serde_json::json!({ "type": "navigate", "url": long }).to_string();
+        assert_eq!(parse_page_action(&raw), None);
+    }
+
+    #[test]
+    fn read_actions_are_bounded_and_carry_no_script() {
+        assert_eq!(
+            parse_page_action(r#"{"type":"read"}"#),
+            Some(PageAction::Read { selector: None, max_chars: DEFAULT_READ_CHARS })
+        );
+        assert_eq!(
+            parse_page_action(r##"{"type":"read","selector":"#orders","max_chars":500}"##),
+            Some(PageAction::Read { selector: Some("#orders".to_string()), max_chars: 500 })
+        );
+        for raw in [
+            r#"{"type":"read","script":"alert(1)"}"#,
+            r#"{"type":"read","max_chars":0}"#,
+            r#"{"type":"read","selector":""}"#,
+            r#"{"type":"read","selector":7}"#,
+        ] {
+            assert_eq!(parse_page_action(raw), None, "{raw} should be rejected");
+        }
+        let oversized = format!(r#"{{"type":"read","max_chars":{}}}"#, MAX_READ_TEXT + 1);
+        assert_eq!(parse_page_action(&oversized), None);
+        let long_selector = format!(r#"{{"type":"read","selector":"{}"}}"#, "a".repeat(MAX_SELECTOR + 1));
+        assert_eq!(parse_page_action(&long_selector), None);
+    }
+
+    #[test]
+    fn read_result_is_bounded_and_strips_unknown_keys() {
+        let value = validate_read_result(r#"{"ok":true,"text":"订单 A","chars":900,"truncated":true}"#)
+            .expect("a well formed read reply");
+        assert_eq!(value.get("text").and_then(serde_json::Value::as_str), Some("订单 A"));
+        assert_eq!(value.get("chars").and_then(serde_json::Value::as_u64), Some(900));
+        assert_eq!(value.get("truncated").and_then(serde_json::Value::as_bool), Some(true));
+        assert!(value.get("selector").is_none());
+
+        assert!(validate_read_result(r#"{"ok":false,"message":"没有匹配该选择器的元素。"}"#).is_some());
+        assert!(validate_read_result(r#"{"ok":true,"text":"x","extra":1}"#).is_none());
+        assert!(validate_read_result(r#"{"ok":true}"#).is_none());
+        assert!(validate_read_result("not json").is_none());
+        let oversized = format!(r#"{{"ok":true,"text":"{}"}}"#, "x".repeat(MAX_READ_TEXT + 1));
+        assert!(validate_read_result(&oversized).is_none());
     }
 }

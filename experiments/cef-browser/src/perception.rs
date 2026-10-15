@@ -1,5 +1,5 @@
 //! Renderer-only fixed extraction/action programs. No page-callable extension
-//! or arbitrary eval API: the host only ever picks one of three fixed scripts.
+//! or arbitrary eval API: the host only ever picks one of four fixed scripts.
 use cef::*;
 
 pub const REQUEST: &str = trilobite_cef_c0::SNAPSHOT_REQUEST;
@@ -8,6 +8,8 @@ pub const INVENTORY_REQUEST: &str = trilobite_cef_c0::INVENTORY_REQUEST;
 pub const INVENTORY_RESULT: &str = trilobite_cef_c0::INVENTORY_RESULT;
 pub const ACT_REQUEST: &str = trilobite_cef_c0::ACT_REQUEST;
 pub const ACT_RESULT: &str = trilobite_cef_c0::ACT_RESULT;
+pub const READ_REQUEST: &str = trilobite_cef_c0::READ_REQUEST;
+pub const READ_RESULT: &str = trilobite_cef_c0::READ_RESULT;
 
 wrap_app! {
     pub struct RenderApp { handler: RenderProcessHandler }
@@ -40,15 +42,28 @@ wrap_render_process_handler! {
                     if action.len()>24000{return 1}
                     (ACT_RESULT,format!("{{const A=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob('{action}'),c=>c.charCodeAt(0))));{}}}",include_str!("../assets/act.js")))
                 }
+                READ_REQUEST=>{
+                    let request=CefString::from(&args.string(1)).to_string();
+                    // The payload is a selector and a length cap, nothing else.
+                    if request.len()>2000{return 1}
+                    (READ_RESULT,format!("{{const A=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob('{request}'),c=>c.charCodeAt(0))));{}}}",include_str!("../assets/read.js")))
+                }
                 _=>return 0,
             };
             let mut value=None;let mut exception=None;
-            let Some(context)=frame.v8_context() else{return 1};
-            if context.enter()!=1{return 1}
+            let Some(context)=frame.v8_context() else{eprintln!("[perception] no v8 context");return 1};
+            if context.enter()!=1{eprintln!("[perception] context enter failed");return 1}
             let ok=context.eval(Some(&CefString::from(program.as_str())),None,0,Some(&mut value),Some(&mut exception));
             context.exit();
-            let result=if ok==1 {value.map(|v|CefString::from(&v.string_value()).to_string())} else {None};
-            let Some(result)=result.filter(|s|s.len()<=64000) else{return 1};
+            let rendered=value.as_ref().map(|v|CefString::from(&v.string_value()).to_string())
+                .filter(|text|!text.is_empty()&&text.len()<=64000);
+            // Never answer a request with silence: a missing reply surfaces at the
+            // far end as an opaque timeout, which says nothing about the cause.
+            let result=rendered.unwrap_or_else(|| if ok!=1||exception.is_some() {
+                String::from("{\"ok\":false,\"message\":\"页面脚本执行出错。\"}")
+            } else {
+                String::from("{\"ok\":false,\"message\":\"页面脚本没有返回结果。\"}")
+            });
             let Some(mut reply)=process_message_create(Some(&CefString::from(reply_name))) else{return 1};
             if let Some(list)=reply.argument_list(){
                 list.set_string(0,Some(&CefString::from(id.as_str())));

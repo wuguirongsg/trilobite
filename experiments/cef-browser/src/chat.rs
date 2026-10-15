@@ -26,6 +26,11 @@ struct State {
     counter: u64,
     pending: Option<Pending>,
     op: Option<PendingOp>,
+    /// A navigation the agent asked for and is still waiting on. The reply is
+    /// held back until the page actually commits, a load error arrives, or the
+    /// deadline passes: reporting success when the command was merely submitted
+    /// is how an agent ends up acting on a page that never loaded.
+    nav: Option<PendingNav>,
     /// Geometry from the last inventory. Native injection needs viewport
     /// coordinates, and a reference missing here is simply stale — never guessed.
     boxes: Vec<(u32, trilobite_cef_c0::ElementBox)>,
@@ -43,6 +48,10 @@ struct Pending {
 /// One in-flight host page request (observe/act) awaiting a renderer result.
 struct PendingOp {
     id: String,
+}
+struct PendingNav {
+    id: String,
+    url: String,
 }
 thread_local! { static STATE:RefCell<State>=RefCell::new(State::default()); }
 
@@ -259,18 +268,36 @@ fn page_op(event: &Value) {
         return;
     };
     let op = event.get("op").cloned().unwrap_or(Value::Null);
-    let handover = STATE.with(|s| s.borrow().handover);
+    let (handover, privacy) = STATE.with(|s| {
+        let s = s.borrow();
+        (s.handover, s.privacy)
+    });
     if handover {
         reply_op(&id, false, json!({"message":"已交给你操作，Agent 不再操作页面。"}));
+        return;
+    }
+    let kind = op.get("kind").and_then(Value::as_str).unwrap_or_default();
+    // Reading the page is exactly what privacy mode forbids, so the operating
+    // loop obeys the same switch a manual page attachment does.
+    if privacy && matches!(kind, "observe" | "read") {
+        reply_op(&id, false, json!({"message":"隐私模式：不读取当前页。"}));
         return;
     }
     let Some(frame) = crate::host::main_browser().and_then(|b| b.main_frame()) else {
         reply_op(&id, false, json!({"message":"当前页面未就绪。"}));
         return;
     };
-    let (name, payload) = match op.get("kind").and_then(Value::as_str) {
-        Some("observe") => (trilobite_cef_c0::INVENTORY_REQUEST, None),
-        Some("act") => {
+    let (name, payload) = match kind {
+        "observe" => (trilobite_cef_c0::INVENTORY_REQUEST, None),
+        "read" => {
+            let Some((selector, max_chars)) = parse_read_request(&op) else {
+                reply_op(&id, false, json!({"message":"读取参数不被允许，已拒绝。"}));
+                return;
+            };
+            request_read(&id, selector, max_chars);
+            return;
+        }
+        "act" => {
             let raw = op.get("action").cloned().unwrap_or(Value::Null).to_string();
             let Some(action) = trilobite_cef_c0::parse_page_action(&raw) else {
                 reply_op(&id, false, json!({"message":"动作不被允许，已拒绝。"}));
@@ -282,7 +309,7 @@ fn page_op(event: &Value) {
                 // isTrusted=false, which is exactly why this is not the default.
                 (trilobite_cef_c0::ACT_REQUEST, Some(STANDARD.encode(raw.as_bytes())))
             } else {
-                dispatch_native(&id, action);
+                dispatch_action(&id, action);
                 return;
             }
         }
@@ -309,11 +336,65 @@ fn reply_op(id: &str, ok: bool, data: Value) {
     send(json!({"type":"op_result","id":id,"ok":ok,"data":data}));
 }
 
+/// Validate a read request through the same action contract as every other
+/// action, so a read cannot smuggle anything the contract would refuse.
+fn parse_read_request(source: &Value) -> Option<(Option<String>, usize)> {
+    let candidate = json!({
+        "type": "read",
+        "selector": source.get("selector").cloned().unwrap_or(Value::Null),
+        "max_chars": source.get("max_chars").cloned().unwrap_or(Value::Null),
+    });
+    match trilobite_cef_c0::parse_page_action(&candidate.to_string())? {
+        trilobite_cef_c0::PageAction::Read { selector, max_chars } => Some((selector, max_chars)),
+        _ => None,
+    }
+}
+
+/// Ask the renderer for a bounded text excerpt. The reply arrives as READ_RESULT,
+/// and its `note` carries the text so the operating loop can put it in front of
+/// the model without any other plumbing.
+fn request_read(id: &str, selector: Option<String>, max_chars: usize) {
+    let Some(frame) = crate::host::main_browser().and_then(|b| b.main_frame()) else {
+        reply_op(id, false, json!({"message":"当前页面未就绪。"}));
+        return;
+    };
+    STATE.with(|s| s.borrow_mut().op = Some(PendingOp { id: id.to_string() }));
+    let request = json!({ "selector": selector, "max_chars": max_chars }).to_string();
+    if let Some(mut message) =
+        process_message_create(Some(&CefString::from(trilobite_cef_c0::READ_REQUEST)))
+    {
+        if let Some(list) = message.argument_list() {
+            list.set_string(0, Some(&CefString::from(id)));
+            list.set_string(1, Some(&CefString::from(STANDARD.encode(request.as_bytes()).as_str())));
+        }
+        frame.send_process_message(ProcessId::RENDERER, Some(&mut message));
+    }
+    let mut task = OpTimeout::new(id.to_string());
+    post_delayed_task(ThreadId::UI, Some(&mut task), 8000);
+}
+
 /// Complete a native (browser-injected) action. Exactly one reply per request,
 /// even if the pacing timeout already fired for this id.
 pub fn finish_native(id: &str, ok: bool, data: Value) {
     if take_op(id) {
         reply_op(id, ok, data);
+    }
+    sync();
+}
+
+/// Report a pending navigation from the content page's load handler. The agent
+/// is told the page finished loading — or that it failed — and never just that
+/// the command went out.
+pub fn page_loaded(ok: bool, detail: &str) {
+    let pending = STATE.with(|s| s.borrow_mut().nav.take());
+    let Some(pending) = pending else {
+        return;
+    };
+    let url = &pending.url;
+    if ok {
+        reply_op(&pending.id, true, json!({"note":format!("已打开 {url}（加载完成）")}));
+    } else {
+        reply_op(&pending.id, false, json!({"message":format!("打开 {url} 失败（{detail}）。")}));
     }
     sync();
 }
@@ -371,8 +452,35 @@ fn lookup_box(boxes: &[(u32, trilobite_cef_c0::ElementBox)], reference: u32) -> 
     boxes.iter().find(|(r, _)| *r == reference).map(|(_, rect)| *rect)
 }
 
-/// Route one already-validated action to CEF's native input pipeline.
-fn dispatch_native(id: &str, action: trilobite_cef_c0::PageAction) {
+/// Route one already-validated action: navigation goes to the browser itself,
+/// everything else to the input injector.
+fn dispatch_action(id: &str, action: trilobite_cef_c0::PageAction) {
+    if let trilobite_cef_c0::PageAction::Navigate { url } = &action {
+        let fixture = trilobite_cef_c0::fixture_url();
+        let port =
+            trilobite_cef_c0::fixture_port(std::env::var("TLB_CEF_FIXTURE_PORT").ok().as_deref())
+                .ok()
+                .flatten();
+        if !trilobite_cef_c0::navigation_allowed(url, &fixture, port) {
+            reply_op(id, false, json!({"message":"这个地址不允许打开。"}));
+            return;
+        }
+        let Some(frame) = crate::host::main_browser().and_then(|b| b.main_frame()) else {
+            reply_op(id, false, json!({"message":"当前页面未就绪。"}));
+            return;
+        };
+        STATE.with(|s| {
+            s.borrow_mut().nav = Some(PendingNav { id: id.to_string(), url: url.clone() });
+        });
+        frame.load_url(Some(&CefString::from(url.as_str())));
+        let mut task = OpTimeout::new(id.to_string());
+        post_delayed_task(ThreadId::UI, Some(&mut task), 30000);
+        return;
+    }
+    if let trilobite_cef_c0::PageAction::Read { selector, max_chars } = action {
+        request_read(id, selector, max_chars);
+        return;
+    }
     STATE.with(|s| s.borrow_mut().op = Some(PendingOp { id: id.to_string() }));
     // Typing is paced one key at a time, so the reply budget has to grow with it.
     let budget = 8000
@@ -406,6 +514,8 @@ fn dispatch_native(id: &str, action: trilobite_cef_c0::PageAction) {
         trilobite_cef_c0::PageAction::Scroll { dy } => {
             crate::input::scroll(trilobite_cef_c0::wheel_point(viewport.0, viewport.1), dy, id);
         }
+        // Navigation is handled before this point; reads never reach the injector.
+        trilobite_cef_c0::PageAction::Navigate { .. } | trilobite_cef_c0::PageAction::Read { .. } => {}
     }
 }
 
@@ -553,9 +663,9 @@ pub fn process_message(
     let name = CefString::from(&message.name()).to_string();
     match name.as_str() {
         trilobite_cef_c0::SNAPSHOT_RESULT => snapshot(Some(browser), Some(frame), source, Some(message)),
-        trilobite_cef_c0::INVENTORY_RESULT | trilobite_cef_c0::ACT_RESULT => {
-            page_result(browser, frame, source, message)
-        }
+        trilobite_cef_c0::INVENTORY_RESULT
+        | trilobite_cef_c0::ACT_RESULT
+        | trilobite_cef_c0::READ_RESULT => page_result(browser, frame, source, message),
         _ => 1,
     }
 }
@@ -576,11 +686,11 @@ fn page_result(
         return 1;
     };
     let id = CefString::from(&args.string(0)).to_string();
+    let name = CefString::from(&message.name()).to_string();
     if !take_op(&id) {
         return 1;
     }
     let raw = CefString::from(&args.string(1)).to_string();
-    let name = CefString::from(&message.name()).to_string();
     match name.as_str() {
         trilobite_cef_c0::INVENTORY_RESULT => match trilobite_cef_c0::validate_inventory(&raw) {
             Some(data) => {
@@ -592,6 +702,31 @@ fn page_result(
                 false,
                 json!({"message":"页面不可操作：可能是登录、验证码或没有可交互元素。请改用「我来操作」。"}),
             ),
+        },
+        trilobite_cef_c0::READ_RESULT => match trilobite_cef_c0::validate_read_result(&raw) {
+            Some(data) if data.get("ok").and_then(Value::as_bool) == Some(true) => {
+                let text = data.get("text").and_then(Value::as_str).unwrap_or_default();
+                let chars = data.get("chars").and_then(Value::as_u64).unwrap_or(0);
+                let truncated = data.get("truncated").and_then(Value::as_bool).unwrap_or(false);
+                // `note` is what the operating loop shows the model, so the text
+                // travels there; the structured fields stay for other callers.
+                reply_op(
+                    &id,
+                    true,
+                    json!({
+                        "note": format!("读取 {chars} 字{}：{text}", if truncated { "（已截断）" } else { "" }),
+                        "text": text,
+                        "chars": chars,
+                        "truncated": truncated,
+                    }),
+                )
+            }
+            Some(data) => reply_op(
+                &id,
+                false,
+                json!({"message": data.get("message").and_then(Value::as_str).unwrap_or("读取失败。")}),
+            ),
+            None => reply_op(&id, false, json!({"message":"页面读取结果无法识别。"})),
         },
         _ => match trilobite_cef_c0::validate_action_result(&raw) {
             Some((ok, note)) => reply_op(&id, ok, json!({"note":note})),
@@ -667,6 +802,20 @@ wrap_task! {
         fn execute(&self) {
             if take_op(&self.id) {
                 reply_op(&self.id, false, json!({"message":"页面响应超时。"}));
+            }
+            // A navigation that never committed must still be answered once, and
+            // must not replay itself if the page lands after the deadline.
+            let stale = STATE.with(|s| {
+                let mut s = s.borrow_mut();
+                if s.nav.as_ref().is_some_and(|n| n.id == self.id) {
+                    s.nav.take()
+                } else {
+                    None
+                }
+            });
+            if let Some(stale) = stale {
+                reply_op(&stale.id, false, json!({"message":format!("打开 {} 超时，尚未加载完成。", stale.url)}));
+                sync();
             }
         }
     }
