@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-15] [用户·DESIGN/待选择] 用户澄清希望 Playwright 自己安装一份独立的普通 Chromium，不使用 Chrome for Testing，也不使用或覆盖系统现有 Chrome。Playwright 1.61 的 `install chromium` 对应 Chrome for Testing（1.57 起切换）；官方 `install chrome` 写入 OS 默认全局位置，可能覆盖现有 Chrome，故本轮没有运行安装或改代码。若坚持独立非 Testing 运行时，须另行选择并管理外部 Chromium/Chrome 发行版与版本、签名/更新、专用安装目录，然后用 `executable_path` 接入并验证 Playwright 兼容；这是超出内置安装命令的设计选择，且此前自动化系统 Chrome 155 被 Ozon 403，不能预期仅换发行包就放行。
+
 - [2026-10-15] [用户·VERIFY] 用户希望先改浏览器标识验证 Ozon，并追问旧 CEF 为何能访问。一次性临时试验将 Playwright Chrome for Testing 的 User-Agent 设为本机 Chrome 155 实值，已确认页面读回相同 UA，但访问 `seller.ozon.ru/ch/` 得到 `ERR_CONNECTION_CLOSED`，未进入商家页；不据此断言 UA 完全无关或实施永久 UA 覆盖。旧 CEF 使用 `cef` 154.5.0/Chromium Embedded Framework、独立 profile、默认无 Playwright/CDP 调试端口；Playwright 两种浏览器本地均报告 `navigator.webdriver=true`，未直接测 CEF 同值。CEF 截图为站点根路径，失败页为 `/ch/`，下次需同 URL 对照；H5 仍 false。
 
 - [2026-10-15] [用户·VERIFY/待评估] 用户询问是否以已安装的普通 Chrome 取代 Playwright 自带 Chrome for Testing。当前 `playwright.chromium` 实际可执行文件为 Chrome for Testing 149.0.7827.55，系统 Chrome 为 155.0.8059.79；技术上可用 `channel="chrome"` 选择后者，但上一轮以独立临时 profile 实测仍获 Ozon HTTP 403 `Antibot Challenge Page`。不能把更换浏览器程序当作该站点兼容性修复；是否提供可选 channel 待产品决定，勿复用日常 Chrome profile。
@@ -307,6 +309,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 - [2026-09-07] [用户确认] 智能体自操作采用交错迭代：Goal Agenda 后插入类型化动作协议与 L0 应用内控制；主动消息 Outbox、设置变更提案在 Scheduler 与 Outcome 具备后再进入当前开发队列。详见 `docs/design/2026-09-07-agent-self-operation-control-plane-design.md`。
 
 ## 已知约束与坑
+
+- [2026-10-15] Playwright 1.61 内置的有界面 `chromium` 为 Chrome for Testing；官方 `playwright install chrome` 安装到系统默认全局路径并可能覆盖现有 Chrome。— 不得把它当作“独立安装普通 Chromium”的实现，不能在未经明确选择隔离发行版/位置/维护方式时执行；`executable_path` 外部运行时需要专项兼容验证。
 
 - [2026-10-15] 旧 CEF/Ozon 截图最终 URL 为 `seller.ozon.ru/`，新 Playwright 拒绝测试针对 `seller.ozon.ru/ch/`；不能只据两张不同路径的截图断言 CEF 同路径永不触发风控。— 需同 URL、同网络出口、登录状态与明确 HTTP 结果的受控对照；不把一次 UA 覆盖造成的连接关闭判成安全策略的确定根因。
 

@@ -13,6 +13,8 @@
 
 ---
 
+[2026-10-15 15:06] DECISION（Proposed / DESIGN）用户明确要独立、非 Chrome for Testing、且不触动系统 Chrome 的 Playwright 浏览器。官方 1.57 起内置有界面 Chromium 改为 CFT，`install chrome` 会安装全局并可能覆盖系统 Chrome；本轮不执行安装或改代码。若继续须选外部隔离发行版与维护方式，`executable_path` 接入需兼容验收；更换发行包不能保证解除 Ozon 403。
+
 [2026-10-15 14:53] VERIFY（CEF/Ozon 与 UA 单项对照）旧 CEF 是 cef-rs 154.5.0 嵌入 Chromium，默认无 Playwright/CDP；UA 改成系统 Chrome 155 后临时 Playwright 会话访问 `/ch/` 仍未成功（`ERR_CONNECTION_CLOSED`）。Playwright 两种浏览器均报告 `navigator.webdriver=true`；CEF 根路径与失败 `/ch/` 路径不同，具体风控因子未证实。不改运行代码/features。
 
 [2026-10-15 14:42] VERIFY（浏览器发行版澄清）当前有头协作浏览器调用 `playwright.chromium`，本机实际为 Chrome for Testing 149.0.7827.55；系统普通 Chrome 为 155.0.8059.79。Playwright 可用 `channel="chrome"` 启动后者，但已实测 Ozon 仍 403 反自动化页；仅答复选项，不改代码/features。
