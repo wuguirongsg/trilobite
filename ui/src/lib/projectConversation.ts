@@ -13,7 +13,7 @@ import {
 import type { Message, ProjectFocusScope } from "../components/agent/types";
 import type { TFunction } from "../i18n";
 import { api } from "./tauri";
-import { useAgentStore } from "../stores/agentStore";
+import { selectedConversationMessages, useAgentStore } from "../stores/agentStore";
 import {
   focusFromScope,
   scopeFromBinding,
@@ -227,6 +227,39 @@ export async function hydrateScopeForConversation(
     workspaceType: detail?.workspaceProfile?.workspaceType,
     focus: meta?.projectFocus,
   });
+}
+
+/**
+ * 发起一条绑定指定项目的新对话（对话列表项目分组标题的「+」入口）。
+ * 落盘顺序与「新建对话」一致：先保存当前对话，再新建空对话并绑定该项目。
+ */
+export async function startProjectConversation(args: {
+  projectId: string;
+  projectTitle: string;
+  workspacePath?: string | null;
+  workspaceType?: string | null;
+  t: TFunction;
+}): Promise<string> {
+  await refreshConvIndex();
+  const state = useAgentStore.getState();
+  await saveConv(
+    state.selectedConversationId,
+    selectedConversationMessages(),
+    args.t("agent.new_conv"),
+  );
+  const newId = genId();
+  state.selectConversation(newId, [makeWelcomeMsg(args.t)]);
+  const entry = await bindConversationProject(newId, args.projectId);
+  hydrateScopeFromMeta({
+    projectId: args.projectId,
+    projectTitle: args.projectTitle,
+    vaultId: entry.projectBinding?.vaultId,
+    bindingVersion: entry.projectBinding?.bindingVersion,
+    workspacePath: args.workspacePath,
+    workspaceType: args.workspaceType,
+    focus: entry.projectFocus,
+  });
+  return newId;
 }
 
 /** 新建对话后：若仍在项目页，绑定 NavigationContext 项目 */

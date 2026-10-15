@@ -114,7 +114,7 @@ vi.mock("../../lib/tauri", () => ({
   },
 }));
 
-import { HistoryPanel, readCollapsedGroups, toggleCollapsedGroup } from "./HistoryPanel";
+import { HistoryPanel, buildProjectGroups, readCollapsedGroups, toggleCollapsedGroup } from "./HistoryPanel";
 
 describe("HistoryPanel grouping (REQ-82)", () => {
   beforeEach(() => {
@@ -319,5 +319,106 @@ describe("conversation row actions (FIX)", () => {
 
     // 重命名/删除对话框只在点击后出现，初始渲染不应有模态。
     expect(html).not.toContain('aria-modal="true"');
+  });
+});
+
+
+
+describe("项目全量展示与日常会话折叠 (REQ-93)", () => {
+  beforeEach(() => {
+    useAgentStore.setState({
+      selectedConversationId: "conv-1",
+      runsById: {},
+      activeRunByConversation: {},
+    });
+    mockProjectState.navigation = null;
+    mockProjectState.scope = null;
+    mockStorage.value = null;
+  });
+
+  it("renders a hover-revealed start-conversation button on each project header", () => {
+    const html = renderToStaticMarkup(<HistoryPanel />);
+
+    // proj-a / proj-b 两个项目分组各一个「+」入口
+    expect(html.match(/title="agent\.history_start_project_conv"/g) ?? []).toHaveLength(2);
+  });
+
+  it("caps the daily chats section at five and offers an expand entry", () => {
+    // 原有 2 条日常会话 + 临时 5 条 = 7 条，应只铺 5 条并显示「更多 +2」
+    const added: ConvMeta[] = Array.from({ length: 5 }, (_, i) => ({
+      id: `conv-u${i + 1}`,
+      title: `日常补充 ${i + 1}`,
+      createdAt: 1000,
+      updatedAt: 500 - i,
+    }));
+    convs.push(...added);
+
+    try {
+      const html = renderToStaticMarkup(<HistoryPanel />);
+
+      expect(html).toContain("日常补充 1");
+      expect(html).toContain("日常补充 3");
+      expect(html).not.toContain("日常补充 4");
+      expect(html).not.toContain("日常补充 5");
+      // 日常会话段的「更多」与 +2 隐藏计数
+      expect(html).toContain("agent.history_show_more");
+      expect(html).toContain("+2");
+    } finally {
+      convs.splice(convs.length - added.length, added.length);
+    }
+  });
+
+  it("buildProjectGroups lists projects without conversations after those with conversations", () => {
+    const bound = (id: string, projectId: string, updatedAt: number): ConvMeta => ({
+      id,
+      title: id,
+      createdAt: 0,
+      updatedAt,
+      projectBinding: { projectId, vaultId: "v1", bindingVersion: 1, boundAt: 0 },
+    });
+
+    const groups = buildProjectGroups(
+      [bound("c1", "proj-a", 100), bound("c2", "proj-b", 200)],
+      [
+        { id: "proj-a", title: "A" },
+        { id: "proj-b", title: "B" },
+        { id: "proj-c", title: "C" },
+      ],
+    );
+
+    // 有会话的按最近会话倒序，无会话的（proj-c）排在其后
+    expect(groups.map((g) => g.projectId)).toEqual(["proj-b", "proj-a", "proj-c"]);
+    expect(groups[2].hasConvs).toBe(false);
+    expect(groups[2].convs).toEqual([]);
+    expect(groups[2].title).toBe("C");
+  });
+
+  it("buildProjectGroups keeps a project that has no conversation at all", () => {
+    const groups = buildProjectGroups([], [{ id: "proj-z", title: "Z" }]);
+
+    expect(groups).toHaveLength(1);
+    expect(groups[0].projectId).toBe("proj-z");
+    expect(groups[0].hasConvs).toBe(false);
+  });
+
+  it("buildProjectGroups pins the navigated project above everything else", () => {
+    const bound = (id: string, projectId: string, updatedAt: number): ConvMeta => ({
+      id,
+      title: id,
+      createdAt: 0,
+      updatedAt,
+      projectBinding: { projectId, vaultId: "v1", bindingVersion: 1, boundAt: 0 },
+    });
+
+    const groups = buildProjectGroups(
+      [bound("c1", "proj-a", 100)],
+      [
+        { id: "proj-a", title: "A" },
+        { id: "proj-z", title: "Z" },
+      ],
+      "proj-z",
+    );
+
+    expect(groups[0].projectId).toBe("proj-z");
   });
 });

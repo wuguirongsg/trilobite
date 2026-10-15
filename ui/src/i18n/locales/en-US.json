@@ -330,10 +330,12 @@
     "config_first_suffix": "to start chatting",
     "delete_conv": "Delete",
     "no_history": "No conversation history",
-    "history_unbound": "No project",
+    "history_unbound": "Daily chats",
     "history_compressed": "Compressed",
     "history_show_more": "More",
     "history_show_less": "Show less",
+    "history_start_project_conv": "Start a chat in this project",
+    "history_no_convs": "No conversations yet",
     "jump_to_latest": "Jump to latest",
     "note": {
       "chip": "Note",

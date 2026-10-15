@@ -1,9 +1,11 @@
-import { Archive, ChevronDown, ChevronRight, FolderKanban, MessageCircle, Pencil, Square, Trash2 } from "lucide-react";
+import { Archive, ChevronDown, ChevronRight, FolderKanban, MessageCircle, Pencil, Plus, Square, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useT } from "../../i18n";
 import { api } from "../../lib/tauri";
+import { startProjectConversation } from "../../lib/projectConversation";
 import { useAgentStore } from "../../stores/agentStore";
+import type { ProjectSummary } from "../../types";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { TextInputDialog } from "../TextInputDialog";
 import { useProjectAgentStore } from "../../stores/projectAgentStore";
@@ -78,20 +80,25 @@ function MarqueeTitle({ text }: { text: string }) {
 }
 
 /**
- * 分组标题（REQ-82）：对话列表分「未绑定项目」与各「项目」两段。
+ * 分组标题（REQ-82 / REQ-93）：对话列表分「日常会话」与各「项目」两段。
  * 标题字号与图标比行内文字放大一号、并用主题色标注，让分组层次一眼可辨；
- * 传了 onToggle 的项目分组可点击折叠（未绑定段固定展开）。
+ * 传了 onToggle 的项目分组可点击折叠，传了 onStartConversation 的分组在鼠标划过时右侧露出「+」。
+ * 折叠按钮与「+」是并列的兄弟按钮（不嵌套 button），点「+」不触发折叠。
  */
 function GroupHeader({
   label,
   icon,
   collapsed,
   onToggle,
+  onStartConversation,
+  startLabel,
 }: {
   label: string;
   icon?: ReactNode;
   collapsed?: boolean;
   onToggle?: () => void;
+  onStartConversation?: () => void;
+  startLabel?: string;
 }) {
   const content = (
     <>
@@ -102,25 +109,114 @@ function GroupHeader({
           <ChevronDown size={14} className="flex-shrink-0" />
         ))}
       {icon}
-      <span className="truncate">{label}</span>
+      <span className="min-w-0 flex-1 truncate">{label}</span>
     </>
   );
 
   const className =
-    "flex w-full items-center gap-1.5 rounded-md px-2.5 pb-1 pt-3 text-[12px] font-semibold tracking-wide text-primary";
-
-  if (!onToggle) return <div className={className}>{content}</div>;
+    "group/group flex w-full items-center gap-1.5 rounded-md px-2.5 pb-1 pt-3 text-[12px] font-semibold tracking-wide text-primary transition-colors hover:bg-primary/5";
 
   return (
-    <button
-      type="button"
-      onClick={onToggle}
-      aria-expanded={!collapsed}
-      className={`${className} transition-colors hover:bg-primary/5`}
-    >
-      {content}
-    </button>
+    <div className={className}>
+      {onToggle ? (
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={!collapsed}
+          className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+        >
+          {content}
+        </button>
+      ) : (
+        <span className="flex min-w-0 flex-1 items-center gap-1.5">{content}</span>
+      )}
+      {onStartConversation && (
+        <button
+          type="button"
+          title={startLabel}
+          aria-label={startLabel}
+          onClick={(e) => {
+            e.stopPropagation();
+            onStartConversation();
+          }}
+          className="pointer-events-none flex-shrink-0 rounded p-0.5 opacity-0 transition-opacity hover:bg-surface-container-high hover:text-primary group-hover/group:pointer-events-auto group-hover/group:opacity-100"
+        >
+          <Plus size={12} />
+        </button>
+      )}
+    </div>
   );
+}
+
+/** 日常会话段「更多」用的内部折叠 key（不会与 projectId 冲突）。 */
+const UNBOUND_GROUP_KEY = "__unbound__";
+
+export interface HistoryGroup {
+  projectId: string;
+  /** 项目名（来自 list_projects；项目列表未加载或项目已删时为 undefined）。 */
+  title?: string;
+  convs: ConvMeta[];
+  /** 组内最近一条会话的 updatedAt；无会话为 0。 */
+  latest: number;
+  hasConvs: boolean;
+  /** 项目列表顺序，仅用于给无会话分组排序。 */
+  order: number;
+}
+
+/**
+ * 项目分组（REQ-93）：以「有会话的项目」为基底，再补上 list_projects 中
+ * 没有任何会话的项目，保证项目列表全量可见。
+ * 排序：正在浏览的项目置顶 → 有会话的按组内最近会话时间倒序 → 无会话的按项目列表顺序。
+ * 传入的 convs 需已按 updatedAt 倒序，组内顺序直接沿用。
+ */
+export function buildProjectGroups(
+  convs: ConvMeta[],
+  projects: Array<{ id: string; title: string }>,
+  preferProjectId?: string | null,
+): HistoryGroup[] {
+  const titleById = new Map(projects.map((p) => [p.id, p.title]));
+  const byProject = new Map<string, ConvMeta[]>();
+  for (const conv of convs) {
+    const projectId = conv.projectBinding?.projectId;
+    if (!projectId) continue;
+    const list = byProject.get(projectId);
+    if (list) list.push(conv);
+    else byProject.set(projectId, [conv]);
+  }
+
+  const groups: HistoryGroup[] = [];
+  let order = 0;
+  for (const [projectId, list] of byProject) {
+    groups.push({
+      projectId,
+      title: titleById.get(projectId),
+      convs: list,
+      latest: list.reduce((max, conv) => Math.max(max, conv.updatedAt), 0),
+      hasConvs: true,
+      order: order++,
+    });
+  }
+  for (const project of projects) {
+    if (byProject.has(project.id)) continue;
+    groups.push({
+      projectId: project.id,
+      title: project.title,
+      convs: [],
+      latest: 0,
+      hasConvs: false,
+      order: order++,
+    });
+  }
+
+  groups.sort((a, b) => {
+    const aPinned = a.projectId === preferProjectId ? 0 : 1;
+    const bPinned = b.projectId === preferProjectId ? 0 : 1;
+    if (aPinned !== bPinned) return aPinned - bPinned;
+    if (a.hasConvs !== b.hasConvs) return a.hasConvs ? -1 : 1;
+    if (a.hasConvs && b.hasConvs) return b.latest - a.latest;
+    return a.order - b.order;
+  });
+  return groups;
 }
 
 export function HistoryPanel() {
@@ -131,10 +227,13 @@ export function HistoryPanel() {
   const navigationProjectId = useProjectAgentStore((s) => s.navigation?.projectId ?? null);
   const preferProjectId = navigationProjectId;
   const [index, setIndex] = useState<ConvMeta[]>(() => getConvIndexSync());
-  const [projectTitles, setProjectTitles] = useState<Record<string, string>>({});
+  /** 全量项目列表（保持 list_projects 顺序）：没有会话的项目也要铺出来（REQ-93）。 */
+  const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => readCollapsedGroups());
-  /** 已点开「更多」、铺开全部会话的项目分组（只影响本次面板，不做跨重开记忆）。 */
+  /** 已点开「更多」、铺开全部分组内容的分组 key（项目 id 或日常会话段；只影响本次面板，不做跨重开记忆）。 */
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
+  /** 「+」正在发起的项目 id：防重复点击。 */
+  const [startingProject, setStartingProject] = useState<string | null>(null);
   /** 重命名/删除走应用内对话框：window.prompt 在 Tauri WebView 不可用，删除也需二次确认。 */
   const [renameTarget, setRenameTarget] = useState<ConvMeta | null>(null);
   const [renameValue, setRenameValue] = useState("");
@@ -161,13 +260,11 @@ export function HistoryPanel() {
     void api
       .listProjects()
       .then((list) => {
-        if (!alive) return;
-        const map: Record<string, string> = {};
-        for (const p of list) map[p.id] = p.title;
-        setProjectTitles(map);
+        // 复制成新数组：上游若就地修改，引用不变会让 React 跳过重渲染。
+        if (alive) setProjects([...list]);
       })
       .catch(() => {
-        if (alive) setProjectTitles({});
+        if (alive) setProjects([]);
       });
     return () => {
       alive = false;
@@ -175,9 +272,9 @@ export function HistoryPanel() {
   }, []);
 
   /**
-   * 两段式分组（REQ-82）：
-   * ① 上段＝未绑定项目的活跃对话，按 updatedAt 倒序（纯时间序）；
-   * ② 下段＝按 projectId 分组，组内按 updatedAt 倒序，组间按组内最近 updatedAt 倒序。
+   * 两段式分组（REQ-82 / REQ-93）：
+   * ① 上段＝日常会话（未绑定项目的活跃对话），按 updatedAt 倒序（纯时间序）；
+   * ② 下段＝项目分组，含 list_projects 里没有会话的项目；组内按 updatedAt 倒序。
    * 已归档会话不进任何一段（归档管理在「设置 → 已归档对话」）。
    * 正在浏览的项目分组置顶，保留原「项目对话优先」的可观察行为。
    */
@@ -185,46 +282,69 @@ export function HistoryPanel() {
     const visible = activeConvs(index);
     const sorted = [...visible].sort((a, b) => b.updatedAt - a.updatedAt);
     const unboundConvs: ConvMeta[] = [];
-    const byProject = new Map<string, ConvMeta[]>();
-
+    const boundConvs: ConvMeta[] = [];
     for (const conv of sorted) {
-      const projectId = conv.projectBinding?.projectId;
-      if (!projectId) {
-        unboundConvs.push(conv);
-        continue;
-      }
-      const list = byProject.get(projectId);
-      if (list) list.push(conv);
-      else byProject.set(projectId, [conv]);
+      if (conv.projectBinding?.projectId) boundConvs.push(conv);
+      else unboundConvs.push(conv);
     }
 
-    const groups = [...byProject.entries()].map(([projectId, convs]) => ({
-      projectId,
-      convs,
-      latest: convs.reduce((max, conv) => Math.max(max, conv.updatedAt), 0),
-    }));
-    groups.sort((a, b) => {
-      const aMatch = a.projectId === preferProjectId ? 0 : 1;
-      const bMatch = b.projectId === preferProjectId ? 0 : 1;
-      if (aMatch !== bMatch) return aMatch - bMatch;
-      return b.latest - a.latest;
-    });
-
-    return { unbound: unboundConvs, projectGroups: groups, activeTotal: sorted.length };
-  }, [index, preferProjectId]);
+    return {
+      unbound: unboundConvs,
+      projectGroups: buildProjectGroups(boundConvs, projects, preferProjectId),
+      activeTotal: sorted.length,
+    };
+  }, [index, projects, preferProjectId]);
 
   function handleToggleGroup(projectId: string) {
     setCollapsedGroups((prev) => toggleCollapsedGroup(prev, projectId));
   }
 
-  /** 项目分组的「更多 / 收起」：只在当前面板内切换是否铺开该组全部会话。 */
-  function handleToggleGroupMore(projectId: string) {
+  /** 分组的「更多 / 收起」：只在当前面板内切换是否铺开该组全部内容（key＝项目 id 或日常会话段）。 */
+  function handleToggleGroupMore(groupKey: string) {
     setExpandedGroups((prev) => {
       const next = new Set(prev);
-      if (next.has(projectId)) next.delete(projectId);
-      else next.add(projectId);
+      if (next.has(groupKey)) next.delete(groupKey);
+      else next.add(groupKey);
       return next;
     });
+  }
+
+  /**
+   * 分组底部的「更多 +N / 收起」：组内超过预览上限时出现（REQ-82 / REQ-93）。
+   * 展开后按钮仍要在（否则没法收起），所以判断用总数而非隐藏数。
+   */
+  function moreEntry(groupKey: string, totalCount: number, hiddenCount: number) {
+    if (totalCount <= GROUP_PREVIEW_LIMIT) return null;
+    const showAll = expandedGroups.has(groupKey);
+    return (
+      <button
+        type="button"
+        onClick={() => handleToggleGroupMore(groupKey)}
+        className="tlb-faint-text ml-[16px] mt-0.5 rounded px-1.5 py-0.5 text-[11px] transition-colors hover:bg-surface-container"
+      >
+        {showAll
+          ? t("agent.history_show_less")
+          : `${t("agent.history_show_more")} +${hiddenCount}`}
+      </button>
+    );
+  }
+
+  /** 项目分组标题的「+」：发起一条绑定该项目的新对话（REQ-93）。 */
+  async function handleStartProjectConversation(projectId: string) {
+    if (startingProject) return;
+    setStartingProject(projectId);
+    try {
+      const detail = await api.getProject(projectId).catch(() => null);
+      await startProjectConversation({
+        projectId,
+        projectTitle: detail?.project.title ?? t("agent.project_scope"),
+        workspacePath: detail?.project.path ?? detail?.workspaceProfile?.rootPath,
+        workspaceType: detail?.workspaceProfile?.workspaceType,
+        t,
+      });
+    } finally {
+      setStartingProject(null);
+    }
   }
 
   function handleDelete(e: React.MouseEvent, conv: ConvMeta) {
@@ -367,9 +487,13 @@ export function HistoryPanel() {
     );
   }
 
+  // 日常会话段与项目分组共用「默认只铺近期 GROUP_PREVIEW_LIMIT 条 + 更多」的展示规则（REQ-93）。
+  const unboundShowAll = expandedGroups.has(UNBOUND_GROUP_KEY);
+  const unboundRows = unboundShowAll ? unbound : unbound.slice(0, GROUP_PREVIEW_LIMIT);
+
   return (
     <div className="px-1.5 pb-2">
-      {activeTotal === 0 && (
+      {activeTotal === 0 && projects.length === 0 && (
         <div className="px-2 py-6 text-center text-xs text-on-surface-variant/45">
           {t("agent.no_history")}
         </div>
@@ -381,7 +505,8 @@ export function HistoryPanel() {
             label={t("agent.history_unbound")}
             icon={<MessageCircle size={14} className="flex-shrink-0" />}
           />
-          {unbound.map(renderRow)}
+          {unboundRows.map(renderRow)}
+          {moreEntry(UNBOUND_GROUP_KEY, unbound.length, unbound.length - unboundRows.length)}
         </section>
       )}
 
@@ -394,25 +519,22 @@ export function HistoryPanel() {
         return (
           <section key={group.projectId}>
             <GroupHeader
-              label={projectTitles[group.projectId] ?? t("agent.project_scope")}
+              label={group.title ?? t("agent.project_scope")}
               icon={<FolderKanban size={14} className="flex-shrink-0" />}
               collapsed={collapsed}
               onToggle={() => handleToggleGroup(group.projectId)}
+              onStartConversation={() => { void handleStartProjectConversation(group.projectId); }}
+              startLabel={t("agent.history_start_project_conv")}
             />
             {!collapsed && (
               <>
-                {rows.map(renderRow)}
-                {group.convs.length > GROUP_PREVIEW_LIMIT && (
-                  <button
-                    type="button"
-                    onClick={() => handleToggleGroupMore(group.projectId)}
-                    className="tlb-faint-text ml-[16px] mt-0.5 rounded px-1.5 py-0.5 text-[11px] transition-colors hover:bg-surface-container"
-                  >
-                    {showAll
-                      ? t("agent.history_show_less")
-                      : `${t("agent.history_show_more")} +${hiddenCount}`}
-                  </button>
+                {group.convs.length === 0 && (
+                  <div className="tlb-faint-text ml-[16px] px-1.5 py-1 text-[11px]">
+                    {t("agent.history_no_convs")}
+                  </div>
                 )}
+                {rows.map(renderRow)}
+                {moreEntry(group.projectId, group.convs.length, hiddenCount)}
               </>
             )}
           </section>
