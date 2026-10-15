@@ -342,6 +342,8 @@ export function HistoryPanel() {
         workspaceType: detail?.workspaceProfile?.workspaceType,
         t,
       });
+    } catch (e) {
+      console.error("startProjectConversation failed:", e);
     } finally {
       setStartingProject(null);
     }

@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   loadConvMessages: vi.fn(),
   refreshConvIndex: vi.fn(),
   saveConv: vi.fn(),
+  unbindConversationProject: vi.fn(),
 }));
 
 vi.mock("../components/agent/convStorage", () => ({
@@ -19,10 +20,10 @@ vi.mock("../components/agent/convStorage", () => ({
   genId: (...args: unknown[]) => mocks.genId(...args),
   getConvIndexSync: (...args: unknown[]) => mocks.getConvIndexSync(...args),
   loadConvMessages: (...args: unknown[]) => mocks.loadConvMessages(...args),
-  makeWelcomeMsg: vi.fn(),
+  makeWelcomeMsg: () => ({ role: "assistant", messageId: "welcome", content: "", createdAt: 0 }),
   refreshConvIndex: (...args: unknown[]) => mocks.refreshConvIndex(...args),
   saveConv: (...args: unknown[]) => mocks.saveConv(...args),
-  unbindConversationProject: vi.fn(),
+  unbindConversationProject: (...args: unknown[]) => mocks.unbindConversationProject(...args),
   updateConversationProjectFocus: vi.fn(),
 }));
 
@@ -33,8 +34,10 @@ vi.mock("./tauri", () => ({
 }));
 
 import {
+  ensureGlobalAgentDefaultUnbound,
   ensureProjectBoundConversation,
   hydrateScopeForConversation,
+  startProjectConversation,
 } from "./projectConversation";
 
 beforeEach(() => {
@@ -161,5 +164,57 @@ describe("ensureProjectBoundConversation", () => {
     expect(result.convId).toBe("conv-proj-latest");
     expect(result.created).toBe(false);
     expect(useAgentStore.getState().selectedConversationId).toBe("conv-proj-latest");
+  });
+});
+
+
+describe("startProjectConversation 的绑定豁免（REQ-93）", () => {
+  it("发起项目会话后，全局视图的残留清理不会解掉刚建立的绑定", async () => {
+    mocks.genId.mockReturnValue("conv-new");
+    mocks.bindConversationProject.mockResolvedValue({
+      id: "conv-new",
+      projectBinding: { projectId: "proj-9", vaultId: "proj-9", bindingVersion: 1 },
+    });
+    mocks.getConvIndexSync.mockReturnValue([
+      {
+        id: "conv-new",
+        projectBinding: { projectId: "proj-9", vaultId: "proj-9", bindingVersion: 1 },
+      },
+    ]);
+
+    const convId = await startProjectConversation({
+      projectId: "proj-9",
+      projectTitle: "Project Nine",
+      t: ((key: string) => key) as never,
+    });
+
+    expect(convId).toBe("conv-new");
+    expect(mocks.bindConversationProject).toHaveBeenCalledWith("conv-new", "proj-9");
+    expect(useProjectAgentStore.getState().scope?.projectId).toBe("proj-9");
+
+    await ensureGlobalAgentDefaultUnbound();
+
+    expect(mocks.unbindConversationProject).not.toHaveBeenCalled();
+    expect(useProjectAgentStore.getState().scope?.projectId).toBe("proj-9");
+  });
+
+  it("离开项目页后残留的空对话绑定仍会被清掉", async () => {
+    useAgentStore.setState({
+      selectedConversationId: "conv-leftover",
+      conversationsById: { "conv-leftover": emptyBucket() },
+      runsById: {},
+      activeRunByConversation: {},
+      pendingAuthByRun: {},
+    });
+    mocks.getConvIndexSync.mockReturnValue([
+      {
+        id: "conv-leftover",
+        projectBinding: { projectId: "proj-1", vaultId: "proj-1", bindingVersion: 1 },
+      },
+    ]);
+
+    await ensureGlobalAgentDefaultUnbound();
+
+    expect(mocks.unbindConversationProject).toHaveBeenCalledWith("conv-leftover");
   });
 });

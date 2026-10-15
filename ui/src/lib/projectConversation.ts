@@ -25,6 +25,13 @@ function hasUserMessages(messages: Message[]): boolean {
   return messages.some((m) => m.role === "user");
 }
 
+/**
+ * 用户从对话列表主动发起（项目分组标题「+」）的空项目对话 id。
+ * 这类绑定是显式意图，不能被 ensureGlobalAgentDefaultUnbound 当作
+ * 「离开项目页后的残留」清掉（REQ-93）。
+ */
+const explicitProjectStarts = new Set<string>();
+
 export function hydrateScopeFromMeta(args: {
   projectId: string;
   projectTitle: string;
@@ -249,6 +256,8 @@ export async function startProjectConversation(args: {
   );
   const newId = genId();
   state.selectConversation(newId, [makeWelcomeMsg(args.t)]);
+  // 先登记豁免标记：紧随其后的全局视图清理 effect 不应把刚建立的绑定解掉。
+  explicitProjectStarts.add(newId);
   const entry = await bindConversationProject(newId, args.projectId);
   hydrateScopeFromMeta({
     projectId: args.projectId,
@@ -285,14 +294,16 @@ export async function bindNewConversationIfNavigatingProject(convId: string): Pr
  */
 export async function unbindCurrentConversationProject(): Promise<boolean> {
   const state = useAgentStore.getState();
-  const messages = state.conversationsById[state.selectedConversationId]?.messages ?? [];
+  const id = state.selectedConversationId;
+  const messages = state.conversationsById[id]?.messages ?? [];
   if (hasUserMessages(messages)) return false;
   try {
-    await unbindConversationProject(state.selectedConversationId);
+    await unbindConversationProject(id);
   } catch (e) {
     console.error("unbindCurrentConversationProject failed:", e);
     return false;
   }
+  explicitProjectStarts.delete(id);
   useProjectAgentStore.getState().clearLocalScope();
   return true;
 }
@@ -305,10 +316,21 @@ export async function ensureGlobalAgentDefaultUnbound(): Promise<void> {
   const nav = useProjectAgentStore.getState().navigation;
   if (nav) return;
   const state = useAgentStore.getState();
-  const messages = state.conversationsById[state.selectedConversationId]?.messages ?? [];
-  if (hasUserMessages(messages)) return;
+  const selectedId = state.selectedConversationId;
+  const messages = state.conversationsById[selectedId]?.messages ?? [];
+  if (hasUserMessages(messages)) {
+    // 已产生用户消息的对话不再需要豁免标记
+    explicitProjectStarts.delete(selectedId);
+    return;
+  }
+  // 用户从对话列表显式发起的项目对话：保留绑定，不算「离开项目页的残留」（REQ-93）。
+  if (explicitProjectStarts.has(selectedId)) return;
   await refreshConvIndex();
-  const meta = getConvIndexSync().find((c) => c.id === state.selectedConversationId);
-  if (!meta?.projectBinding && !useProjectAgentStore.getState().scope) return;
+  const meta = getConvIndexSync().find((c) => c.id === selectedId);
+  if (!meta) {
+    explicitProjectStarts.delete(selectedId);
+    return;
+  }
+  if (!meta.projectBinding && !useProjectAgentStore.getState().scope) return;
   await unbindCurrentConversationProject();
 }
