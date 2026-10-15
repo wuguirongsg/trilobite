@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-15] [用户·VERIFY] 同机同 Chrome 155、同 `https://seller.ozon.ru/ch/` 初始地址、双方全新临时 Profile 的只读对照：Playwright 组 HTTP 403、`Antibot Challenge Page`、`navigator.webdriver=true`；手动独立 Chrome 组由用户截图确认公开首页正常显示。具体触发因子未证实，不能把页面脚本覆盖 `navigator.webdriver` 当成已验证修复；后续需区分自动化启动/请求信号与页面层 JS 检测。见 `docs/testing/2026-10-15-ozon-chrome-launch-ab.md`。
+
 - [2026-10-15] [用户·VERIFY] 系统 Chrome 155 改由 Playwright 启动后，Ozon 商家页仍被拒；用户手动 Chrome 和旧 CEF 可打开。`DEBUG=pw:browser` 本地虚构站点验证显示启动的是 `/Applications/Google Chrome.app`，但附带 `--remote-debugging-pipe`、独立 `--user-data-dir`、`--disable-extensions`、`--disable-sync`、`--use-mock-keychain` 等 Playwright 默认参数。此前 Playwright 会话读到 `navigator.webdriver=true`，但站点具体风控判据未证实。后续用同一 URL、同一网络做人工 Chrome / CEF / Playwright 对照并保留事件号；不能把换浏览器二进制或改 UA 当作已证实修复。
 
 - [2026-10-15] [用户·BUILD/experimental] 用户暂缓“独立安装正式版 Chrome”，改为先让 Playwright 驱动系统现有 Chrome 试用。macOS 默认 `channel="chrome"`、专用 `chrome-profiles/`，不使用日常 Chrome Profile 或覆盖其安装；本地有头协作/H4 回归 12 passed。Ozon 真站点是否放行仍待用户在新 Profile 实测，已有临时系统 Chrome 对照为 HTTP 403；Windows 仍待独立适配。见 `docs/testing/2026-10-15-visible-browser-system-chrome.md`。
