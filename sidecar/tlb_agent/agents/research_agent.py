@@ -173,16 +173,20 @@ _MAX_HISTORY_CHARS = 120_000  # 字符数阈值（≈60k tokens）
 # Tiny  < 7B ：指令遵循弱，tool calling 不稳定，只做基本问答和工作区读写
 # Light 7–14B：能做单步工具调用，工作区文件操作 + 网络搜索
 # Full  14B+ ：完整 ReAct 能力，所有工具，历史压缩
-_LOCAL_PROVIDERS = frozenset({"ollama", "llamacpp", "lmstudio", "vllm", "sglang", "custom"})
+# 自托管推理运行时：模型名里读不到参数量时保守判为 light，并压住工具选择轮输出。
+# 刻意**不含 custom**——custom 是"自定义 OpenAI 兼容接口 / 聚合网关"，常指向远程
+# 大模型（如 claude-sonnet-5），应按云端处理、默认 full；否则会被误判成 light 只给
+# 3 轮。llm.py 的 _LOCAL_PROVIDERS 现亦不含 custom（本地判定两边已对齐）。
+_SELF_HOSTED_PROVIDERS = frozenset({"ollama", "llamacpp", "lmstudio", "vllm", "sglang"})
 
-_TINY_MAX_TOOL_ROUNDS = 2
-_LIGHT_MAX_TOOL_ROUNDS = 3
-_MIN_TOOL_ROUNDS = 5
+_TINY_MAX_TOOL_ROUNDS = 5
+_LIGHT_MAX_TOOL_ROUNDS = 15
+_MIN_TOOL_ROUNDS = 20
 _MAX_TOOL_ROUNDS_CAP = 100
 
 
 def _full_max_tool_rounds() -> int:
-    """full 档单轮工具轮次：读配置，clamp 到 5..100，缺省 100。
+    """full 档单轮工具轮次：读配置，clamp 到 20..100，缺省 100。
 
     不再按「是否有运行中的计划」区分轮次——full 档统一走这个上限，
     避免开发类长任务必须先进入计划模式才能拿到足够轮次。
@@ -1187,7 +1191,7 @@ def _get_model_tier() -> str:
             return "light"
         return "full"
     # 无法从名称识别：本地 provider 保守默认 light
-    if settings.tlb_llm_provider.lower() in _LOCAL_PROVIDERS:
+    if settings.tlb_llm_provider.lower() in _SELF_HOSTED_PROVIDERS:
         return "light"
     return "full"
 
@@ -1223,8 +1227,8 @@ def _tool_routing_text(messages: list[ChatMessage]) -> str:
 
 
 def _tool_binding_kwargs(tier: str, provider: str) -> dict[str, int]:
-    """Limit the hidden tool-selection pass for local models."""
-    if provider.lower() not in _LOCAL_PROVIDERS:
+    """Limit the hidden tool-selection pass for self-hosted local models."""
+    if provider.lower() not in _SELF_HOSTED_PROVIDERS:
         return {}
     return {
         "max_tokens": _LOCAL_TOOL_SELECTION_TOKENS.get(

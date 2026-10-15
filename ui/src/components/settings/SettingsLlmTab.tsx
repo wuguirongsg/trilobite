@@ -783,7 +783,7 @@ export function SettingsLlmTab() {
   }
 
   async function saveAgentBehavior() {
-    const rounds = Math.min(100, Math.max(5, Math.round(Number(maxToolRounds) || 100)));
+    const rounds = Math.min(100, Math.max(20, Math.round(Number(maxToolRounds) || 100)));
 
     setMaxToolRounds(rounds);
     setAgentBehaviorState("saving");
@@ -1350,7 +1350,7 @@ export function SettingsLlmTab() {
           <CompactField label={t("settings.llm.max_tool_rounds")} hint={t("settings.llm.max_tool_rounds_hint")}>
             <input
               type="number"
-              min={5}
+              min={20}
               max={100}
               value={maxToolRounds}
               onChange={(event) => setMaxToolRounds(Number(event.target.value))}
