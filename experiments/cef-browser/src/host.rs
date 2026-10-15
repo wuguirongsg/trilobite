@@ -1,14 +1,39 @@
 use cef::*;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 thread_local! {
     static BROWSERS: RefCell<Vec<Browser>> = const { RefCell::new(Vec::new()) };
-    // Handles shared between the window, the toolbar controls and the client's
-    // display handler. All CEF Views work happens on this (the UI) thread.
-    static MAIN_BROWSER: RefCell<Option<Browser>> = const { RefCell::new(None) };
+    // One entry per content tab. The window shows exactly one of them; the rest
+    // stay alive — and logged in — with their views hidden.
+    static TABS: RefCell<Vec<TabEntry>> = const { RefCell::new(Vec::new()) };
+    static ACTIVE_TAB: Cell<i32> = const { Cell::new(0) };
+    // Parent panel of every tab view. It is a fill layout, so all tabs occupy
+    // the same box and switching tabs is a visibility flip, not a re-parent.
+    static TAB_STACK: RefCell<Option<Panel>> = const { RefCell::new(None) };
+    // Set by ProbeLife while a content browser is being created, so the caller
+    // that holds the freshly built view can pair the two.
+    static LAST_CREATED_CONTENT: RefCell<Option<Browser>> = const { RefCell::new(None) };
     static TOOLBAR_BROWSER: RefCell<Option<Browser>> = const { RefCell::new(None) };
-    static TOOLBAR_STATE: RefCell<(String, bool, bool)> = const { RefCell::new((String::new(), false, false)) };
+    // Content-browser factory inputs, kept so a tab can be opened after startup.
+    static CONTENT_SOURCE: RefCell<Option<ContentSource>> = const { RefCell::new(None) };
     static WORKSPACE_WINDOW: RefCell<Option<Window>> = const { RefCell::new(None) };
+}
+
+struct TabEntry {
+    id: i32,
+    browser: Browser,
+    view: BrowserView,
+    url: String,
+    title: String,
+    back: bool,
+    forward: bool,
+}
+
+#[derive(Clone)]
+struct ContentSource {
+    initial: String,
+    fixture: String,
+    fixture_port: Option<u16>,
 }
 
 pub fn close_all() {
@@ -21,10 +46,48 @@ pub fn close_all() {
     }
 }
 
-pub fn main_browser()->Option<Browser> { MAIN_BROWSER.with(|b|b.borrow().clone()) }
+/// The browser every page action acts on: the active tab, and only that one.
+/// A background tab is never driven behind the user's back — switch first.
+pub fn active_browser() -> Option<Browser> {
+    let active = ACTIVE_TAB.with(Cell::get);
+    TABS.with(|cell| {
+        cell.borrow()
+            .iter()
+            .find(|tab| tab.id == active)
+            .map(|tab| tab.browser.clone())
+    })
+}
+
+/// True when this browser is one of this window's content tabs. The trusted pane
+/// and the toolbar answer false, which keeps their renderers out of the page
+/// request path whichever browser a message arrives from.
+pub fn is_tab_browser(id: i32) -> bool {
+    TABS.with(|cell| cell.borrow().iter().any(|tab| tab.id == id))
+}
+
+pub fn tab_count() -> usize {
+    TABS.with(|cell| cell.borrow().len())
+}
+
+/// The tab list as the model and the toolbar see it, in strip order.
+pub fn tabs_snapshot() -> Vec<trilobite_cef_c0::TabView> {
+    let active = ACTIVE_TAB.with(Cell::get);
+    TABS.with(|cell| {
+        cell.borrow()
+            .iter()
+            .map(|tab| trilobite_cef_c0::TabView {
+                id: tab.id,
+                title: tab.title.clone(),
+                url: tab.url.clone(),
+                active: tab.id == active,
+            })
+            .collect()
+    })
+}
 
 pub fn zoom(delta: Option<f64>) {
-    let browsers = MAIN_BROWSER.with(|b| b.borrow().clone().into_iter().collect::<Vec<_>>());
+    let browsers =
+        TABS.with(|cell| cell.borrow().iter().map(|tab| tab.browser.clone()).collect::<Vec<_>>());
     for browser in browsers {
         if let Some(host) = browser.host() {
             host.set_zoom_level(
@@ -34,6 +97,185 @@ pub fn zoom(delta: Option<f64>) {
             );
         }
     }
+}
+
+/// Register a freshly created content tab. The view joins the tab stack as soon
+/// as that stack exists; before the window is built it stays held in the entry
+/// and `on_window_created` attaches it.
+fn add_tab(view: BrowserView, browser: Browser, url: &str) -> i32 {
+    let id = browser.identifier();
+    TAB_STACK.with(|cell| {
+        if let Some(stack) = cell.borrow().as_ref() {
+            let mut handle = View::from(&view);
+            stack.add_child_view(Some(&mut handle));
+        }
+    });
+    let first = TABS.with(|cell| cell.borrow().is_empty());
+    TABS.with(|cell| {
+        cell.borrow_mut().push(TabEntry {
+            id,
+            browser,
+            view,
+            url: url.to_string(),
+            title: String::new(),
+            back: false,
+            forward: false,
+        })
+    });
+    if first {
+        ACTIVE_TAB.with(|cell| cell.set(id));
+    }
+    id
+}
+
+/// Show this tab and hide the rest. A hidden tab keeps its browser, its DOM and
+/// its login state: nothing is torn down on a switch.
+pub fn activate_tab(id: i32) -> bool {
+    if !is_tab_browser(id) {
+        return false;
+    }
+    ACTIVE_TAB.with(|cell| cell.set(id));
+    let active = ACTIVE_TAB.with(Cell::get);
+    TABS.with(|cell| {
+        for tab in cell.borrow().iter() {
+            let view = View::from(&tab.view);
+            view.set_visible(if tab.id == active { 1 } else { 0 });
+            // The visible tab owns the keyboard, exactly as a real tab switch does.
+            if tab.id == active {
+                view.request_focus();
+                if let Some(host) = tab.browser.host() {
+                    host.set_focus(1);
+                }
+            }
+        }
+    });
+    sync_toolbar();
+    true
+}
+
+/// Open a new tab in the same window. The caller has already run the navigation
+/// gate on `url`; the top-level gate runs once more when the tab commits.
+pub fn open_tab(url: &str) -> Result<i32, String> {
+    if tab_count() >= trilobite_cef_c0::MAX_TABS {
+        return Err(format!(
+            "标签已达上限（{} 个），请先关闭一个。",
+            trilobite_cef_c0::MAX_TABS
+        ));
+    }
+    let Some(source) = CONTENT_SOURCE.with(|cell| cell.borrow().clone()) else {
+        return Err("浏览器尚未就绪。".into());
+    };
+    if TAB_STACK.with(|cell| cell.borrow().is_none()) {
+        return Err("窗口尚未就绪。".into());
+    }
+    let fixture_port = source.fixture_port;
+    let fixture = source.fixture;
+    let mut client = ProbeClient::new(
+        ProbeLife::new(true, fixture_port),
+        ProbeRequests::new(fixture, fixture_port),
+        PageLoading::new(),
+    );
+    let mut view_delegate = ProbeView::new();
+    let Some(view) = browser_view_create(
+        Some(&mut client),
+        Some(&CefString::from(url)),
+        Some(&BrowserSettings::default()),
+        None,
+        None,
+        Some(&mut view_delegate),
+    ) else {
+        return Err("新标签创建失败。".into());
+    };
+    // The browser is created together with the view; the lifecycle handler is
+    // consulted as well in case the view cannot report it yet.
+    let browser = view
+        .browser()
+        .or_else(|| LAST_CREATED_CONTENT.with(|cell| cell.borrow_mut().take()));
+    let Some(browser) = browser else {
+        return Err("新标签创建失败。".into());
+    };
+    let id = add_tab(view, browser, url);
+    activate_tab(id);
+    eprintln!("C0 tab opened: {id}");
+    Ok(id)
+}
+
+/// Close one tab. The entry is dropped in the lifecycle handler, once the browser
+/// has actually gone, so the registry never names a dead browser.
+pub fn close_tab(id: i32) -> bool {
+    let browser = TABS.with(|cell| {
+        cell.borrow()
+            .iter()
+            .find(|tab| tab.id == id)
+            .map(|tab| tab.browser.clone())
+    });
+    match browser {
+        Some(browser) => {
+            if let Some(host) = browser.host() {
+                host.close_browser(0);
+            }
+            true
+        }
+        None => false,
+    }
+}
+
+/// Drop a closed tab and hand the window to a neighbour, preferring the tab that
+/// took its place. Closing the last tab leaves the window to the existing
+/// all-browsers-closed path.
+fn forget_tab(id: i32) {
+    let next = TABS.with(|cell| {
+        let mut tabs = cell.borrow_mut();
+        let Some(index) = tabs.iter().position(|tab| tab.id == id) else {
+            return None;
+        };
+        let entry = tabs.remove(index);
+        // Detach the view before its browser is gone: a BrowserView must not
+        // outlive the browser that created it.
+        TAB_STACK.with(|stack| {
+            if let Some(stack) = stack.borrow().as_ref() {
+                let mut handle = View::from(&entry.view);
+                stack.remove_child_view(Some(&mut handle));
+            }
+        });
+        tabs.get(index).or_else(|| tabs.last()).map(|tab| tab.id)
+    });
+    match next {
+        Some(next) => {
+            activate_tab(next);
+        }
+        None => sync_toolbar(),
+    }
+}
+
+/// Record which page each tab is showing. Only the active tab reaches the
+/// toolbar: a background tab loading must not move the address bar.
+fn mark_url(browser_id: i32, url: &str) {
+    TABS.with(|cell| {
+        if let Some(tab) = cell.borrow_mut().iter_mut().find(|tab| tab.id == browser_id) {
+            tab.url = url.to_string();
+        }
+    });
+    sync_toolbar();
+}
+
+fn mark_title(browser_id: i32, title: &str) {
+    TABS.with(|cell| {
+        if let Some(tab) = cell.borrow_mut().iter_mut().find(|tab| tab.id == browser_id) {
+            tab.title = trilobite_cef_c0::truncate_chars(title, trilobite_cef_c0::MAX_TAB_TITLE);
+        }
+    });
+    sync_toolbar();
+}
+
+fn mark_loading(browser_id: i32, back: bool, forward: bool) {
+    TABS.with(|cell| {
+        if let Some(tab) = cell.borrow_mut().iter_mut().find(|tab| tab.id == browser_id) {
+            tab.back = back;
+            tab.forward = forward;
+        }
+    });
+    sync_toolbar();
 }
 
 wrap_app! {
@@ -53,6 +295,25 @@ wrap_browser_process_handler! {
             let mut view_delegate = ProbeView::new();
             let view = browser_view_create(Some(&mut client), Some(&CefString::from(self.initial.as_str())),
                 Some(&BrowserSettings::default()), None, None, Some(&mut view_delegate));
+            CONTENT_SOURCE.with(|cell| {
+                *cell.borrow_mut() = Some(ContentSource {
+                    initial: self.initial.clone(),
+                    fixture: self.fixture.clone(),
+                    fixture_port: self.fixture_port,
+                });
+            });
+            // The first tab is registered here rather than in on_after_created:
+            // the lifecycle handler has the browser, but only this caller has the
+            // view that is about to live in the tab stack.
+            if let Some(view) = view.as_ref()
+                && let Some(browser) = view
+                    .browser()
+                    .or_else(|| LAST_CREATED_CONTENT.with(|cell| cell.borrow_mut().take()))
+            {
+                add_tab(view.clone(), browser, self.initial.as_str());
+            } else {
+                eprintln!("C0 first tab could not be registered");
+            }
             let trusted_url = trilobite_cef_c0::trusted_pane_url();
             let trusted_context_settings = RequestContextSettings {
                 persist_session_cookies: 0,
@@ -93,11 +354,28 @@ wrap_browser_view_delegate! {
 }
 
 fn sync_toolbar() {
-    let state = TOOLBAR_STATE.with(|cell| cell.borrow().clone());
+    let active = ACTIVE_TAB.with(Cell::get);
+    let (address, back, forward, tabs) = TABS.with(|cell| {
+        let tabs = cell.borrow();
+        let current = tabs.iter().find(|tab| tab.id == active);
+        (
+            current.map(|tab| tab.url.clone()).unwrap_or_default(),
+            current.map(|tab| tab.back).unwrap_or(false),
+            current.map(|tab| tab.forward).unwrap_or(false),
+            tabs.iter()
+                .map(|tab| trilobite_cef_c0::TabView {
+                    id: tab.id,
+                    title: tab.title.clone(),
+                    url: tab.url.clone(),
+                    active: tab.id == active,
+                })
+                .collect::<Vec<_>>(),
+        )
+    });
     TOOLBAR_BROWSER.with(|cell| {
         if let Some(frame) = cell.borrow().as_ref().and_then(|browser| browser.main_frame())
             && CefString::from(&frame.url()).to_string() == trilobite_cef_c0::toolbar_url() {
-            let script = trilobite_cef_c0::toolbar_sync_script(&state.0, state.1, state.2);
+            let script = trilobite_cef_c0::toolbar_sync_script(&address, back, forward, &tabs);
             frame.execute_java_script(Some(&CefString::from(script.as_str())), None, 0);
         }
     });
@@ -132,9 +410,12 @@ fn apply_chrome_theme(window: &Window) {
         window.set_theme_color(*id.as_ref() as i32, color);
     }
 }
-// Chrome-style unified title bar: the toolbar row shares this height with the
+// Chrome-style unified title bar: the address row shares this height with the
 // reserved window title bar strip.
 const TITLEBAR_HEIGHT: f32 = 56.0;
+// The toolbar view is taller than the title bar strip: the address row sits in
+// the strip, and the tab strip is a second row directly below it.
+const TOOLBAR_HEIGHT: f32 = 92.0;
 // Frameless windows are not draggable by default; the title-bar gutter on the
 // left (around the traffic lights) and a narrow right edge are marked as drag
 // regions so the user can move the window.
@@ -164,8 +445,8 @@ fn update_titlebar_drag_regions(window: &Window) {
 wrap_panel_delegate! {
     struct ToolbarPane {}
     impl ViewDelegate {
-        fn preferred_size(&self, _view: Option<&mut View>) -> Size { Size { width: 1180, height: TITLEBAR_HEIGHT as i32 } }
-        fn minimum_size(&self, _view: Option<&mut View>) -> Size { Size { width: 600, height: TITLEBAR_HEIGHT as i32 } }
+        fn preferred_size(&self, _view: Option<&mut View>) -> Size { Size { width: 1180, height: TOOLBAR_HEIGHT as i32 } }
+        fn minimum_size(&self, _view: Option<&mut View>) -> Size { Size { width: 600, height: TOOLBAR_HEIGHT as i32 } }
     }
     impl PanelDelegate {}
 }
@@ -183,21 +464,25 @@ wrap_panel_delegate! {
     impl PanelDelegate {}
 }
 
-// Keeps the address field in sync with the committed main-frame URL.
+// Keeps the address field in sync with the committed main-frame URL of the tab
+// that committed it, and the strip in sync with every tab's title.
 wrap_display_handler! {
     struct AddressSync;
     impl DisplayHandler {
-        fn on_address_change(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, url: Option<&CefString>) {
+        fn on_address_change(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, url: Option<&CefString>) {
             if frame.map(|f| f.is_main()).unwrap_or(0) != 1 { return; }
-            let Some(url) = url else { return };
+            let (Some(browser), Some(url)) = (browser, url) else { return };
             crate::chat::navigating();
             let text = url.to_string();
             // The local fixture is a data: URL; its opaque payload would look
             // broken in the bar. Blank it, as the WebKit workspace hides its
             // demo scheme too.
             let shown: &str = if text.starts_with("data:") { "" } else { text.as_str() };
-            TOOLBAR_STATE.with(|cell| cell.borrow_mut().0 = shown.to_string());
-            sync_toolbar();
+            mark_url(browser.identifier(), shown);
+        }
+        fn on_title_change(&self, browser: Option<&mut Browser>, title: Option<&CefString>) {
+            let (Some(browser), Some(title)) = (browser, title) else { return };
+            mark_title(browser.identifier(), &title.to_string());
         }
     }
 }
@@ -277,7 +562,7 @@ wrap_window_delegate! {
                 let mut chrome_view = View::from(chrome);
                 toolbar.add_child_view(Some(&mut chrome_view));
 
-                // Content row: real browser view (flex) + fixed trusted pane.
+                // Content row: tab stack (flex) + fixed trusted pane.
                 let content = panel_create(None).expect("CEF content panel");
                 let content_settings = BoxLayoutSettings {
                     horizontal: 1,
@@ -289,6 +574,28 @@ wrap_window_delegate! {
                 let content_layout = content
                     .set_to_box_layout(Some(&content_settings))
                     .expect("CEF content layout");
+                // Every content tab is a child of this stack, which is a fill
+                // layout: switching tabs flips visibility instead of re-parenting,
+                // so a background tab keeps its browser, DOM and login state.
+                let stack = panel_create(None).expect("CEF tab stack");
+                stack.set_background_color(0xffff_ffff);
+                stack.set_to_fill_layout().expect("CEF tab stack layout");
+                TAB_STACK.with(|cell| *cell.borrow_mut() = Some(stack.clone()));
+                let registered = TABS.with(|cell| cell.borrow().len());
+                if registered == 0 {
+                    // Should not happen: keep the window from coming up blank and
+                    // say so, rather than hiding a registration failure.
+                    eprintln!("C0 no content tab registered; attaching the first view anyway");
+                    let mut first = View::from(browser);
+                    stack.add_child_view(Some(&mut first));
+                } else {
+                    TABS.with(|cell| {
+                        for tab in cell.borrow().iter() {
+                            let mut handle = View::from(&tab.view);
+                            stack.add_child_view(Some(&mut handle));
+                        }
+                    });
+                }
                 let mut trusted_pane_delegate = TrustedPane::new();
                 let trusted_pane = panel_create(Some(&mut trusted_pane_delegate))
                     .expect("CEF trusted pane");
@@ -299,10 +606,11 @@ wrap_window_delegate! {
                 let mut trusted_view = View::from(trusted);
                 trusted_pane.add_child_view(Some(&mut trusted_view));
 
-                let mut browser_view = View::from(browser);
+                let mut stack_child = View::from(&stack);
                 let mut trusted_pane_view = View::from(&trusted_pane);
-                content.add_child_view(Some(&mut browser_view));
+                content.add_child_view(Some(&mut stack_child));
                 content.add_child_view(Some(&mut trusted_pane_view));
+                content_layout.set_flex_for_view(Some(&mut stack_child), 1);
                 content_layout.set_flex_for_view(Some(&mut trusted_pane_view), 0);
 
                 // 1px hairline under the toolbar, like the WebKit chrome border.
@@ -343,6 +651,8 @@ wrap_window_delegate! {
         }
         fn on_window_destroyed(&self, _window: Option<&mut Window>) {
             eprintln!("Workspace native window destroyed");
+            TABS.with(|cell| cell.borrow_mut().clear());
+            TAB_STACK.with(|cell| cell.borrow_mut().take());
             self.browser_view.borrow_mut().take();
             self.trusted_view.borrow_mut().take();
             self.toolbar_view.borrow_mut().take();
@@ -390,9 +700,10 @@ wrap_load_handler! {
                 crate::chat::page_loaded(true, "");
             }
         }
-        fn on_loading_state_change(&self, _browser: Option<&mut Browser>, _loading: i32, back: i32, forward: i32) {
-            TOOLBAR_STATE.with(|cell| { let mut state = cell.borrow_mut(); state.1 = back == 1; state.2 = forward == 1; });
-            sync_toolbar();
+        fn on_loading_state_change(&self, browser: Option<&mut Browser>, _loading: i32, back: i32, forward: i32) {
+            if let Some(browser) = browser {
+                mark_loading(browser.identifier(), back == 1, forward == 1);
+            }
         }
     }
 }
@@ -456,21 +767,45 @@ wrap_task! {
 }
 
 wrap_task! {
+    struct OpenTabTask { url: String }
+    impl Task {
+        fn execute(&self) {
+            if let Err(message) = open_tab(&self.url) {
+                eprintln!("C0 popup tab refused: {message}");
+            }
+        }
+    }
+}
+
+wrap_task! {
     struct ManualNavigation { command: trilobite_cef_c0::ToolbarCommand }
     impl Task {
         fn execute(&self) {
-            MAIN_BROWSER.with(|cell| {
-                if let Some(browser) = cell.borrow().as_ref() {
-                    use trilobite_cef_c0::ToolbarCommand;
-                    match &self.command {
+            use trilobite_cef_c0::ToolbarCommand;
+            // Manual chrome never reaches a background tab: the address bar and
+            // the history buttons belong to whichever tab is in front.
+            match &self.command {
+                ToolbarCommand::TabNew => {
+                    let url = CONTENT_SOURCE.with(|cell| cell.borrow().as_ref().map(|source| source.initial.clone()));
+                    match url {
+                        Some(url) => if let Err(message) = open_tab(&url) { eprintln!("C0 tab new refused: {message}"); },
+                        None => eprintln!("C0 tab new refused: browser not ready"),
+                    }
+                }
+                ToolbarCommand::TabActivate(id) => { activate_tab(*id); }
+                ToolbarCommand::TabClose(id) => { close_tab(*id); }
+                other => {
+                    let Some(browser) = active_browser() else { return };
+                    match other {
                         ToolbarCommand::Back => browser.go_back(),
                         ToolbarCommand::Forward => browser.go_forward(),
                         ToolbarCommand::Reload => browser.reload(),
                         ToolbarCommand::Open(url) => if let Some(frame) = browser.main_frame() { frame.load_url(Some(&CefString::from(url.as_str()))); },
+                        _ => {}
                     }
                     eprintln!("Manual toolbar navigation dispatched");
                 }
-            });
+            }
         }
     }
 }
@@ -536,14 +871,11 @@ wrap_life_span_handler! {
         fn on_after_created(&self, browser: Option<&mut Browser>) {
             if let Some(browser) = browser {
                 if let Some(host) = browser.host() { host.set_accessibility_state(State::ENABLED); }
-                // Bind by role, never by creation order across three BrowserViews.
-                let clone = browser.clone();
-                if self.external_view { MAIN_BROWSER.with(|cell| {
-                    let mut slot = cell.borrow_mut();
-                    if slot.is_none() {
-                        *slot = Some(clone);
-                    }
-                }); }
+                if self.external_view {
+                    // Handed to whichever caller holds the matching view; bound by
+                    // role, never by creation order across the window's browsers.
+                    LAST_CREATED_CONTENT.with(|cell| *cell.borrow_mut() = Some(browser.clone()));
+                }
                 BROWSERS.with(|b| b.borrow_mut().push(browser.clone()));
             }
         }
@@ -551,13 +883,14 @@ wrap_life_span_handler! {
             if let Some(browser) = browser {
                 let id = browser.identifier();
                 crate::chat::closed(browser);
-                for clear in [&MAIN_BROWSER, &TOOLBAR_BROWSER] {
-                    clear.with(|cell| {
-                        if cell.borrow().as_ref().is_some_and(|b| b.identifier() == id) {
-                            cell.borrow_mut().take();
-                        }
-                    });
-                }
+                // Which tab the window should show next is decided before the
+                // browser handle goes away.
+                forget_tab(id);
+                TOOLBAR_BROWSER.with(|cell| {
+                    if cell.borrow().as_ref().is_some_and(|b| b.identifier() == id) {
+                        cell.borrow_mut().take();
+                    }
+                });
                 let empty = BROWSERS.with(|b| { let mut b = b.borrow_mut(); b.retain(|v| v.identifier() != id); b.is_empty() });
                 eprintln!("Workspace view closed; all closed: {empty}");
                 if empty {
@@ -566,25 +899,25 @@ wrap_life_span_handler! {
                 }
             }
         }
-        fn on_before_popup(&self, browser: Option<&mut Browser>, _frame: Option<&mut Frame>, _popup_id: i32,
+        fn on_before_popup(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, _popup_id: i32,
             target_url: Option<&CefString>, _target_frame_name: Option<&CefString>, _target_disposition: WindowOpenDisposition,
             user_gesture: i32, _popup_features: Option<&PopupFeatures>, _window_info: Option<&mut WindowInfo>,
             _client: Option<&mut Option<Client>>, _settings: Option<&mut BrowserSettings>,
             _extra_info: Option<&mut Option<DictionaryValue>>, _no_javascript_access: Option<&mut i32>) -> i32 {
-            if let (Some(browser), Some(url)) = (browser, target_url)
-                && trilobite_cef_c0::popup_link_allowed(
-                    &url.to_string(), user_gesture == 1, self.external_view, self.fixture_port,
-                )
-                && let Some(frame) = browser.main_frame()
-            {
-                // Reuse only the opener's external top-level view. Never route
-                // via MAIN_BROWSER: the trusted pane must not control it.
-                frame.load_url(Some(url));
-                eprintln!("C0 user link routed to current view");
-            } else {
-                eprintln!("C0 popup denied");
+            // A link that asks for a new window opens as a tab in this window, so
+            // an order list that opens rows in a new tab still lands somewhere the
+            // agent and the user can both reach. The popup itself never exists.
+            match target_url {
+                Some(url) if trilobite_cef_c0::popup_link_allowed(&url.to_string(), user_gesture == 1, self.external_view, self.fixture_port) => {
+                    // Creating a browser inside this callback would re-enter the
+                    // lifecycle handler that delivered it, so it goes on the queue.
+                    let mut task = OpenTabTask::new(url.to_string());
+                    post_task(ThreadId::UI, Some(&mut task));
+                    eprintln!("C0 popup routed to a new tab");
+                }
+                _ => eprintln!("C0 popup denied"),
             }
-            // Cancel popup creation even when the destination was rerouted.
+            // Cancel popup creation either way: the new tab is ours, not CEF's.
             1
         }
     }

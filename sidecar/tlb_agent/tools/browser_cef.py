@@ -30,6 +30,8 @@ MAX_TYPE_CHARS = 2_000
 MAX_SCROLL = 5_000
 # 单次 eval 脚本字符上限，与探针侧的动作契约一致。
 MAX_SCRIPT_CHARS = 4_000
+# 标签数量上限，与探针侧一致。
+MAX_TABS = 12
 
 
 def _dump(value: Any) -> str:
@@ -135,3 +137,46 @@ def browser_act(
         return _refusal(f"读取长度无效（1..{MAX_TEXT_CHARS}）。")
 
     return _call({"kind": "act", "action": payload})
+
+
+
+@tool
+def browser_tabs(
+    action: Literal["list", "open", "activate", "close"],
+    url: str | None = None,
+    tab_id: int | None = None,
+) -> str:
+    """管理浏览器窗口里的标签页：一个标签是一张独立页面，各自保持登录态。
+
+    跨站流程（例如卖家后台 → 采购站 → ERP）靠它把三个后台同时开着、来回切换，
+    不必每次重新登录。页面动作只作用于**当前标签**，不会偷偷操作后台标签。
+
+    - list：列出所有标签（id、标题、网址、是否为当前标签）
+    - open：在新标签打开 url（需要 url，只允许 http/https）。新标签会成为当前
+      标签，页面可能仍在加载；observe 若报「无元素」稍后再试即可
+    - activate：切到某个标签（需要 tab_id）；之后 browser_observe / browser_act
+      都作用于它
+    - close：关闭某个标签（需要 tab_id）。**标签里没提交的输入会一起消失**，
+      关闭前先确认
+
+    浏览器未打开、用户已接管（「我来操作」）或隐私模式下，本条会被明确拒绝。
+    """
+    if action == "list":
+        return _call({"kind": "tabs", "action": {"type": "list"}})
+
+    if action == "open":
+        if url is None or not url.strip():
+            return _refusal("open 需要 url。")
+        target = url.strip()
+        if not target.startswith(("http://", "https://")):
+            return _refusal("只允许 http/https 地址。")
+        return _call({"kind": "tabs", "action": {"type": "open", "url": target}})
+
+    if action in ("activate", "close"):
+        if tab_id is None:
+            return _refusal(f"{action} 需要 tab_id（先用 list 看有哪些标签）。")
+        if tab_id <= 0:
+            return _refusal("tab_id 必须是正整数。")
+        return _call({"kind": "tabs", "action": {"type": action, "id": tab_id}})
+
+    return _refusal("action 只能是 list / open / activate / close。")

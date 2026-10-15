@@ -284,7 +284,13 @@ fn page_op(event: &Value) {
         reply_op(&id, false, json!({"message":"隐私模式：不读取当前页。"}));
         return;
     }
-    let Some(frame) = crate::host::main_browser().and_then(|b| b.main_frame()) else {
+    // Tab management is answered from the window's own registry, so it needs no
+    // frame and no renderer round trip — and page content has no way into it.
+    if kind == "tabs" {
+        tabs_op(&id, &op);
+        return;
+    }
+    let Some(frame) = crate::host::active_browser().and_then(|b| b.main_frame()) else {
         reply_op(&id, false, json!({"message":"当前页面未就绪。"}));
         return;
     };
@@ -345,6 +351,101 @@ fn reply_op(id: &str, ok: bool, data: Value) {
     send(json!({"type":"op_result","id":id,"ok":ok,"data":data}));
 }
 
+/// Tab management for the agent: list / open / activate / close.
+///
+/// Everything here is answered from the window's registry. The list carries page
+/// titles, which is why privacy mode refuses this op along with observe/read/eval
+/// — while the user's own tab strip keeps working, because it does not come
+/// through this path at all.
+fn tabs_op(id: &str, op: &Value) {
+    let action = op.get("action").cloned().unwrap_or(Value::Null);
+    match action.get("type").and_then(Value::as_str).unwrap_or_default() {
+        "list" => {
+            let report = tabs_report(&crate::host::tabs_snapshot());
+            reply_op(id, true, report);
+        }
+        "open" => {
+            let Some(url) = action.get("url").and_then(Value::as_str) else {
+                reply_op(id, false, json!({"message":"打开标签需要 url。"}));
+                return;
+            };
+            // Same gate the agent's navigate already answers to.
+            let fixture = trilobite_cef_c0::fixture_url();
+            let port =
+                trilobite_cef_c0::fixture_port(std::env::var("TLB_CEF_FIXTURE_PORT").ok().as_deref())
+                    .ok()
+                    .flatten();
+            if !trilobite_cef_c0::navigation_allowed(url, &fixture, port) {
+                reply_op(id, false, json!({"message":"这个地址不允许打开。"}));
+                return;
+            }
+            match crate::host::open_tab(url) {
+                Ok(tab) => reply_op(id, true, json!({
+                    "note": format!("已在新标签打开 {url}（标签 {tab}）。页面可能仍在加载，observe 若报无元素可稍后重试。"),
+                    "tab": tab,
+                    "tabs": tabs_report(&crate::host::tabs_snapshot())["tabs"].clone(),
+                })),
+                Err(message) => reply_op(id, false, json!({"message": message})),
+            }
+        }
+        "activate" => match tab_argument(&action) {
+            Some(target) if crate::host::activate_tab(target) => reply_op(id, true, json!({
+                "note": format!("已切到标签 {target}（后续动作都作用于它）"),
+                "tabs": tabs_report(&crate::host::tabs_snapshot())["tabs"].clone(),
+            })),
+            Some(target) => reply_op(id, false, json!({"message": format!("没有标签 {target}。")})),
+            None => reply_op(id, false, json!({"message":"切换标签需要数字 id。"})),
+        },
+        "close" => match tab_argument(&action) {
+            Some(target) if crate::host::close_tab(target) => reply_op(id, true, json!({
+                "note": format!("已关闭标签 {target}"),
+                "tabs": tabs_report(&crate::host::tabs_snapshot())["tabs"].clone(),
+            })),
+            Some(target) => reply_op(id, false, json!({"message": format!("没有标签 {target}。")})),
+            None => reply_op(id, false, json!({"message":"关闭标签需要数字 id。"})),
+        },
+        _ => reply_op(
+            id,
+            false,
+            json!({"message":"未知的标签操作（可选 list / open / activate / close）。"}),
+        ),
+    }
+}
+
+/// A tab id must be a positive integer. Anything else is refused rather than
+/// coerced, so a caller cannot reach a tab by a name it does not own.
+fn tab_argument(action: &Value) -> Option<i32> {
+    action.get("id")?.as_i64().and_then(|id| i32::try_from(id).ok()).filter(|id| *id > 0)
+}
+
+/// The tab list as it goes to the model: bounded, and never a place to put page
+/// markup. Titles are page-controlled, so they are truncated like any other page
+/// text and are never allowed to influence a decision here.
+fn tabs_report(tabs: &[trilobite_cef_c0::TabView]) -> Value {
+    let listed: Vec<Value> = tabs
+        .iter()
+        .take(trilobite_cef_c0::MAX_TABS)
+        .map(|tab| {
+            json!({
+                "id": tab.id,
+                "title": trilobite_cef_c0::truncate_chars(&tab.title, trilobite_cef_c0::MAX_TAB_TITLE),
+                "url": trilobite_cef_c0::truncate_chars(&tab.url, trilobite_cef_c0::MAX_ACTION_URL),
+                "active": tab.active,
+            })
+        })
+        .collect();
+    let active = tabs.iter().find(|tab| tab.active).map(|tab| tab.id);
+    json!({
+        "note": match active {
+            Some(id) => format!("共 {} 个标签，当前是标签 {id}。", listed.len()),
+            None => "当前没有标签。".to_string(),
+        },
+        "tabs": listed,
+        "active": active,
+        "count": listed.len(),
+    })
+}
+
 /// Validate a read request through the same action contract as every other
 /// action, so a read cannot smuggle anything the contract would refuse.
 fn parse_read_request(source: &Value) -> Option<(Option<String>, usize)> {
@@ -363,7 +464,7 @@ fn parse_read_request(source: &Value) -> Option<(Option<String>, usize)> {
 /// and its `note` carries the text so the operating loop can put it in front of
 /// the model without any other plumbing.
 fn request_read(id: &str, selector: Option<String>, max_chars: usize) {
-    let Some(frame) = crate::host::main_browser().and_then(|b| b.main_frame()) else {
+    let Some(frame) = crate::host::active_browser().and_then(|b| b.main_frame()) else {
         reply_op(id, false, json!({"message":"当前页面未就绪。"}));
         return;
     };
@@ -401,7 +502,7 @@ fn parse_eval_request(source: &Value) -> Option<(String, usize)> {
 /// The reply arrives as EVAL_RESULT on the same path a read takes, so the bounds,
 /// the single-reply guarantee and the pacing timeout all behave identically.
 fn request_eval(id: &str, script: String, max_chars: usize) {
-    let Some(frame) = crate::host::main_browser().and_then(|b| b.main_frame()) else {
+    let Some(frame) = crate::host::active_browser().and_then(|b| b.main_frame()) else {
         reply_op(id, false, json!({"message":"当前页面未就绪。"}));
         return;
     };
@@ -512,7 +613,7 @@ fn dispatch_action(id: &str, action: trilobite_cef_c0::PageAction) {
             reply_op(id, false, json!({"message":"这个地址不允许打开。"}));
             return;
         }
-        let Some(frame) = crate::host::main_browser().and_then(|b| b.main_frame()) else {
+        let Some(frame) = crate::host::active_browser().and_then(|b| b.main_frame()) else {
             reply_op(id, false, json!({"message":"当前页面未就绪。"}));
             return;
         };
@@ -664,7 +765,7 @@ pub fn command(command: trilobite_cef_c0::ChatCommand) {
                 dispatch(text, None);
                 return;
             }
-            let Some(frame) = crate::host::main_browser().and_then(|b| b.main_frame()) else {
+            let Some(frame) = crate::host::active_browser().and_then(|b| b.main_frame()) else {
                 fail("当前页面未就绪，请稍后重试。");
                 return;
             };
@@ -729,7 +830,7 @@ fn page_result(
 ) -> i32 {
     if source != ProcessId::RENDERER
         || frame.is_main() != 1
-        || crate::host::main_browser().is_none_or(|b| b.identifier() != browser.identifier())
+        || !crate::host::is_tab_browser(browser.identifier())
     {
         return 1;
     }
@@ -744,8 +845,15 @@ fn page_result(
     let raw = CefString::from(&args.string(1)).to_string();
     match name.as_str() {
         trilobite_cef_c0::INVENTORY_RESULT => match trilobite_cef_c0::validate_inventory(&raw) {
-            Some(data) => {
+            Some(mut data) => {
                 cache_geometry(&data);
+                // Every observation carries the tab list: the model always knows
+                // what else is open, and never has to spend a round trip asking.
+                let report = tabs_report(&crate::host::tabs_snapshot());
+                if let Some(object) = data.as_object_mut() {
+                    object.insert("tabs".into(), report["tabs"].clone());
+                    object.insert("active_tab".into(), report["active"].clone());
+                }
                 reply_op(&id, true, data)
             }
             None => reply_op(
@@ -824,7 +932,7 @@ pub fn snapshot(
     if source != ProcessId::RENDERER
         || frame.is_main() != 1
         || CefString::from(&message.name()).to_string() != "tlb.page.snapshot.result.v1"
-        || crate::host::main_browser().is_none_or(|b| b.identifier() != browser.identifier())
+        || !crate::host::is_tab_browser(browser.identifier())
     {
         return 1;
     }

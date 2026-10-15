@@ -31,7 +31,7 @@ const CLICK_SETTLE_MS: u32 = 60;
 const KEY_BASE_MS: u32 = 28;
 
 fn main_host() -> Option<BrowserHost> {
-    crate::host::main_browser().and_then(|browser| browser.host())
+    crate::host::active_browser().and_then(|browser| browser.host())
 }
 
 fn mouse(x: i32, y: i32) -> MouseEvent {
@@ -191,7 +191,7 @@ fn mode() -> trilobite_cef_c0::InputMode {
 
 /// The page the user is looking at, as the DevTools target list describes it.
 fn content_url() -> Option<String> {
-    crate::host::main_browser()
+    crate::host::active_browser()
         .and_then(|browser| browser.main_frame())
         .map(|frame| CefString::from(&frame.url()).to_string())
 }

@@ -44,7 +44,7 @@ from tlb_agent.tools.advanced import (
 )
 from tlb_agent.tools.async_exec import check_job, kill_job, start_python_job
 from tlb_agent.tools.browser import playwright_browse, playwright_interact
-from tlb_agent.tools.browser_cef import browser_act, browser_observe
+from tlb_agent.tools.browser_cef import browser_act, browser_observe, browser_tabs
 from tlb_agent.tools.article_preview import fetch_article_previews
 from tlb_agent.tools.crawler import fetch_webpage
 from tlb_agent.tools.documents import (
@@ -119,6 +119,7 @@ ALWAYS_ON_EXTRA: list[BaseTool] = [
     # 浏览器窗口（Agent 直驱用户正在看的那个页面；未打开或用户已接管时明确拒绝）
     browser_observe,
     browser_act,
+    browser_tabs,
     # 需授权的工具（也是 always-on，但 research_agent 在调用前会先发 auth_required）
     shell_exec_global,
     curl_fetch,

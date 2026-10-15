@@ -39,7 +39,7 @@ pub fn toolbar_url() -> String {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub enum ToolbarCommand { Back, Forward, Reload, Open(String) }
+pub enum ToolbarCommand { Back, Forward, Reload, Open(String), TabNew, TabActivate(i32), TabClose(i32) }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ChatCommand {
@@ -724,20 +724,84 @@ pub fn toolbar_command(raw: &str, source: &str, main: bool, gesture: bool, redir
     if url.scheme() != "https" || url.host_str() != Some("trilobite-chrome.invalid")
         || url.port().is_some() || !url.username().is_empty() || url.password().is_some() || url.fragment().is_some() { return None; }
     let pairs: Vec<_> = url.query_pairs().collect();
-    match (url.path(), pairs.as_slice()) {
-        ("/back", []) => Some(ToolbarCommand::Back),
-        ("/forward", []) => Some(ToolbarCommand::Forward),
-        ("/reload", []) => Some(ToolbarCommand::Reload),
-        ("/open", [(key, value)]) if key == "url" && value.len() <= 8192 => address_to_url(value).map(ToolbarCommand::Open),
+    let segments: Vec<&str> = url.path_segments().map(|s| s.collect()).unwrap_or_default();
+    match (segments.as_slice(), pairs.as_slice()) {
+        (["back"], []) => Some(ToolbarCommand::Back),
+        (["forward"], []) => Some(ToolbarCommand::Forward),
+        (["reload"], []) => Some(ToolbarCommand::Reload),
+        (["open"], [(key, value)]) if key == "url" && value.len() <= 8192 => address_to_url(value).map(ToolbarCommand::Open),
+        // Tab intents are path-only: a plain decimal id and no query string at
+        // all. A trailing slash yields an empty segment, so `/back/`-style
+        // loosenings stay rejected exactly as they were.
+        (["tab", "new"], []) => Some(ToolbarCommand::TabNew),
+        (["tab", "activate", id], []) => tab_id(id).map(ToolbarCommand::TabActivate),
+        (["tab", "close", id], []) => tab_id(id).map(ToolbarCommand::TabClose),
         _ => None,
     }
 }
 
+/// A tab id is a CEF browser id: plain ASCII digits, positive, short enough to
+/// fit an i32. Signs, whitespace and anything longer are refused outright.
+fn tab_id(raw: &str) -> Option<i32> {
+    if raw.is_empty() || raw.len() > 10 || !raw.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    raw.parse::<i32>().ok().filter(|id| *id > 0)
+}
+
+/// Largest number of tabs the strip will draw and the model will be told about.
+/// Past this the list simply stops growing; it never becomes unbounded.
+pub const MAX_TABS: usize = 12;
+/// Longest tab title echoed to the model and drawn in the strip. Titles come
+/// from whatever page is loaded, so they are bounded like any other page text.
+pub const MAX_TAB_TITLE: usize = 96;
+
+/// One tab as the strip and the model see it. `title` and `url` are
+/// page-controlled data: callers render them as text, never as markup, and they
+/// never take part in an authorization decision.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TabView {
+    pub id: i32,
+    pub title: String,
+    pub url: String,
+    pub active: bool,
+}
+
 /// Base64 is a safe JS string alphabet, including for hostile URL quotes/markup.
 /// Host updates only its own fixed toolbar, never the external renderer.
-pub fn toolbar_sync_script(address: &str, back: bool, forward: bool) -> String {
+///
+/// The strip is rebuilt from parsed data with `textContent`, so a page title can
+/// never become markup in the chrome document.
+pub fn toolbar_sync_script(address: &str, back: bool, forward: bool, tabs: &[TabView]) -> String {
     let encoded = STANDARD.encode(address.as_bytes());
-    format!("{{const e=document.getElementById('address');if(e&&document.activeElement!==e)e.value=new TextDecoder().decode(Uint8Array.from(atob('{encoded}'),c=>c.charCodeAt(0)));document.getElementById('back').disabled={};document.getElementById('forward').disabled={};}}", !back, !forward)
+    let payload = STANDARD.encode(tabs_payload(tabs).as_bytes());
+    format!("{{const d=new TextDecoder();const e=document.getElementById('address');if(e&&document.activeElement!==e)e.value=d.decode(Uint8Array.from(atob('{encoded}'),c=>c.charCodeAt(0)));document.getElementById('back').disabled={};document.getElementById('forward').disabled={};const s=document.getElementById('tabs');if(s){{const p=d.decode(Uint8Array.from(atob('{payload}'),c=>c.charCodeAt(0)));if(s.dataset.sig!==p){{s.dataset.sig=p;const out=document.createElement('div');out.className='row';for(const t of JSON.parse(p)){{const box=document.createElement('span');box.className='tab'+(t.active?' active':'');const label=document.createElement('form');label.method='get';label.action='https://trilobite-chrome.invalid/tab/activate/'+t.id;const button=document.createElement('button');button.type='submit';button.className='label';button.textContent=t.title||t.url||'新标签';button.title=t.url||'';if(t.active)button.setAttribute('aria-current','page');label.appendChild(button);box.appendChild(label);const close=document.createElement('form');close.method='get';close.action='https://trilobite-chrome.invalid/tab/close/'+t.id;const cross=document.createElement('button');cross.type='submit';cross.className='close';cross.textContent='×';cross.setAttribute('aria-label','关闭标签');close.appendChild(cross);box.appendChild(close);out.appendChild(box);}}s.replaceChildren(out);}}}}", !back, !forward)
+}
+
+/// JSON for the strip: titles truncated and the list capped, so neither the
+/// toolbar script nor a model reply can be driven to unbounded size by a page.
+pub fn tabs_payload(tabs: &[TabView]) -> String {
+    let items: Vec<serde_json::Value> = tabs
+        .iter()
+        .take(MAX_TABS)
+        .map(|tab| {
+            serde_json::json!({
+                "id": tab.id,
+                "title": truncate_chars(&tab.title, MAX_TAB_TITLE),
+                "url": truncate_chars(&tab.url, MAX_ACTION_URL),
+                "active": tab.active,
+            })
+        })
+        .collect();
+    serde_json::Value::Array(items).to_string()
+}
+
+/// Character (not byte) truncation, so a multi-byte title never splits a code point.
+pub fn truncate_chars(raw: &str, limit: usize) -> String {
+    if raw.chars().count() <= limit {
+        return raw.to_string();
+    }
+    raw.chars().take(limit).collect()
 }
 /// Normalize a user-typed address into a loadable URL for the C1 toolbar.
 /// This only rewrites the scheme; the top-level navigation gate still applies
@@ -769,9 +833,11 @@ pub fn profile_path(root: &Path) -> Result<PathBuf, &'static str> {
 /// Page requests that read page content. Privacy mode refuses exactly these.
 ///
 /// eval is on the list for the same reason observe is: a script reaches anything
-/// the page can, so letting one run would defeat the switch entirely.
+/// the page can, so letting one run would defeat the switch entirely. Tab
+/// management is on it too: listing tabs reports page titles and URLs, and
+/// opening or closing one rearranges what the user is looking at.
 pub fn page_request_reads_page(kind: &str) -> bool {
-    matches!(kind, "observe" | "read" | "eval")
+    matches!(kind, "observe" | "read" | "eval" | "tabs")
 }
 
 /// Top-level navigation gate, NOT a subresource/DNS network sandbox.
@@ -891,11 +957,83 @@ mod tests {
         assert!(html.contains(":hover:not(:disabled)"));
         assert!(html.contains("border-radius:8px"));
         let malicious = "https://example.com/';alert(1)//<script>中文";
-        let script = toolbar_sync_script(malicious, false, true);
+        let script = toolbar_sync_script(malicious, false, true, &[]);
         assert!(!script.contains(malicious));
         assert!(script.contains(&STANDARD.encode(malicious)));
         assert!(script.contains("disabled=true"));
         assert!(script.contains("disabled=false"));
+    }
+
+    #[test]
+    fn toolbar_strip_payload_is_capped_truncated_and_never_inlined() {
+        let hostile = format!("{}{}", "标".repeat(300), "');alert(1)//<img src=x>");
+        let tabs: Vec<TabView> = (0..MAX_TABS + 4)
+            .map(|n| TabView {
+                id: (n + 1) as i32,
+                title: if n == 0 { hostile.clone() } else { format!("标签 {n}") },
+                url: format!("https://example.com/{n}"),
+                active: n == 1,
+            })
+            .collect();
+        let payload = tabs_payload(&tabs);
+        let parsed: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        let items = parsed.as_array().unwrap();
+        assert_eq!(items.len(), MAX_TABS);
+        assert_eq!(items[0]["title"].as_str().unwrap().chars().count(), MAX_TAB_TITLE);
+        assert!(!payload.contains("alert(1)"), "hostile text stays data, never markup");
+
+        // The script carries the payload base64-encoded and rebuilds it with
+        // textContent, so a page can neither inject markup nor grow the script.
+        let script = toolbar_sync_script("https://example.com/", true, true, &tabs);
+        assert!(!script.contains("alert(1)"));
+        assert!(!script.contains('<'));
+        assert!(script.contains("textContent"));
+        assert!(!script.contains("innerHTML"));
+        assert!(script.contains(&STANDARD.encode(tabs_payload(&tabs))));
+    }
+
+    #[test]
+    fn tab_intents_are_path_only_and_need_a_plain_decimal_id() {
+        let local = toolbar_url();
+        let command = |raw| toolbar_command(raw, &local, true, true, false, "GET");
+        assert_eq!(command("https://trilobite-chrome.invalid/tab/new"), Some(ToolbarCommand::TabNew));
+        assert_eq!(command("https://trilobite-chrome.invalid/tab/activate/12"), Some(ToolbarCommand::TabActivate(12)));
+        assert_eq!(command("https://trilobite-chrome.invalid/tab/close/12"), Some(ToolbarCommand::TabClose(12)));
+        // A form GET appends a bare `?`; that stays a valid, empty query.
+        assert_eq!(command("https://trilobite-chrome.invalid/tab/activate/12?"), Some(ToolbarCommand::TabActivate(12)));
+        for raw in [
+            "https://trilobite-chrome.invalid/tab/activate/",
+            "https://trilobite-chrome.invalid/tab/activate/abc",
+            "https://trilobite-chrome.invalid/tab/activate/-1",
+            "https://trilobite-chrome.invalid/tab/activate/+1",
+            "https://trilobite-chrome.invalid/tab/activate/0",
+            "https://trilobite-chrome.invalid/tab/activate/99999999999",
+            "https://trilobite-chrome.invalid/tab/activate/3/4",
+            "https://trilobite-chrome.invalid/tab/close/3?x=1",
+            "https://trilobite-chrome.invalid/tab/new?x=1",
+            "https://trilobite-chrome.invalid/tab/new/",
+            "https://trilobite-chrome.invalid/tab/activate/3#x",
+            "https://trilobite-chrome.invalid:9443/tab/activate/3",
+            "https://evil.invalid/tab/activate/3",
+            // Path rewriting must not turn a traversal into an allowed intent.
+            "https://trilobite-chrome.invalid/tab/activate/../3",
+        ] {
+            assert!(command(raw).is_none(), "{raw}");
+        }
+        // Same source/gesture gate as every other intent: no new bypass.
+        assert!(toolbar_command("https://trilobite-chrome.invalid/tab/new", &local, true, false, false, "GET").is_none());
+        assert!(toolbar_command("https://trilobite-chrome.invalid/tab/new", "https://example.com/", true, true, false, "GET").is_none());
+        assert!(!navigation_allowed("https://trilobite-chrome.invalid/tab/activate/3", "", None));
+    }
+
+    #[test]
+    fn privacy_mode_covers_tab_management_too() {
+        for kind in ["observe", "read", "eval", "tabs"] {
+            assert!(page_request_reads_page(kind), "{kind}");
+        }
+        for kind in ["act", "navigate"] {
+            assert!(!page_request_reads_page(kind), "{kind}");
+        }
     }
     #[test]
     fn popup_links_require_external_view_and_user_gesture() {
