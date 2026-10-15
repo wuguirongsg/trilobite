@@ -13,6 +13,8 @@
 
 ---
 
+[2026-10-15 15:34] DONE REQ-93 对话列表三处调整（项目标题悬停「+」发起项目会话 / 「日常会话」改名并折叠 / 项目全量展示）：tsc exit 0、定向 24 passed、全量 429 passed（1 项既有 ProjectSwitcher jsdom 失败）、vite build 通过，提交 6f0e3d6；真机观感待用户确认 → sessions/2026-10-15-1534.md
+
 [2026-10-15 15:20] WIP（BUILD / experimental）按用户新选择暂缓独立安装，macOS 有头浏览器改用系统 Chrome Stable + 独立对话 Profile，保留 bundled 对照开关；Chrome 155 本地有头协作/H4 回归 12 passed，Ozon 真站点待用户复测，features 不变 → sessions/2026-10-15-1520.md
 
 [2026-10-15 15:06] DECISION（Proposed / DESIGN）用户明确要独立、非 Chrome for Testing、且不触动系统 Chrome 的 Playwright 浏览器。官方 1.57 起内置有界面 Chromium 改为 CFT，`install chrome` 会安装全局并可能覆盖系统 Chrome；本轮不执行安装或改代码。若继续须选外部隔离发行版与维护方式，`executable_path` 接入需兼容验收；更换发行包不能保证解除 Ozon 403。
