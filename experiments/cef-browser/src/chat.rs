@@ -261,8 +261,9 @@ fn dispatch_operate(text: String) {
     sync();
 }
 
-/// A host page request. Only observe/act are accepted, and only while the user
-/// has not taken over. The action itself is validated before it is forwarded.
+/// A host page request. Every kind the renderer serves passes through here, and
+/// all of them are refused while the user has taken over. The action itself is
+/// validated before it is forwarded.
 fn page_op(event: &Value) {
     let Some(id) = event.get("id").and_then(Value::as_str).map(str::to_string) else {
         return;
@@ -279,7 +280,7 @@ fn page_op(event: &Value) {
     let kind = op.get("kind").and_then(Value::as_str).unwrap_or_default();
     // Reading the page is exactly what privacy mode forbids, so the operating
     // loop obeys the same switch a manual page attachment does.
-    if privacy && matches!(kind, "observe" | "read") {
+    if privacy && trilobite_cef_c0::page_request_reads_page(kind) {
         reply_op(&id, false, json!({"message":"隐私模式：不读取当前页。"}));
         return;
     }
@@ -295,6 +296,14 @@ fn page_op(event: &Value) {
                 return;
             };
             request_read(&id, selector, max_chars);
+            return;
+        }
+        "eval" => {
+            let Some((script, max_chars)) = parse_eval_request(&op) else {
+                reply_op(&id, false, json!({"message":"脚本参数不被允许，已拒绝。"}));
+                return;
+            };
+            request_eval(&id, script, max_chars);
             return;
         }
         "act" => {
@@ -362,6 +371,44 @@ fn request_read(id: &str, selector: Option<String>, max_chars: usize) {
     let request = json!({ "selector": selector, "max_chars": max_chars }).to_string();
     if let Some(mut message) =
         process_message_create(Some(&CefString::from(trilobite_cef_c0::READ_REQUEST)))
+    {
+        if let Some(list) = message.argument_list() {
+            list.set_string(0, Some(&CefString::from(id)));
+            list.set_string(1, Some(&CefString::from(STANDARD.encode(request.as_bytes()).as_str())));
+        }
+        frame.send_process_message(ProcessId::RENDERER, Some(&mut message));
+    }
+    let mut task = OpTimeout::new(id.to_string());
+    post_delayed_task(ThreadId::UI, Some(&mut task), 8000);
+}
+
+/// Validate an eval request through the same action contract as every other
+/// action, so a script cannot arrive by a path the contract itself would refuse.
+fn parse_eval_request(source: &Value) -> Option<(String, usize)> {
+    let candidate = json!({
+        "type": "eval",
+        "script": source.get("script").cloned().unwrap_or(Value::Null),
+        "max_chars": source.get("max_chars").cloned().unwrap_or(Value::Null),
+    });
+    match trilobite_cef_c0::parse_page_action(&candidate.to_string())? {
+        trilobite_cef_c0::PageAction::Eval { script, max_chars } => Some((script, max_chars)),
+        _ => None,
+    }
+}
+
+/// Run a caller-supplied script in the page and hand back its completion value.
+///
+/// The reply arrives as EVAL_RESULT on the same path a read takes, so the bounds,
+/// the single-reply guarantee and the pacing timeout all behave identically.
+fn request_eval(id: &str, script: String, max_chars: usize) {
+    let Some(frame) = crate::host::main_browser().and_then(|b| b.main_frame()) else {
+        reply_op(id, false, json!({"message":"当前页面未就绪。"}));
+        return;
+    };
+    STATE.with(|s| s.borrow_mut().op = Some(PendingOp { id: id.to_string() }));
+    let request = json!({ "script": script, "max_chars": max_chars }).to_string();
+    if let Some(mut message) =
+        process_message_create(Some(&CefString::from(trilobite_cef_c0::EVAL_REQUEST)))
     {
         if let Some(list) = message.argument_list() {
             list.set_string(0, Some(&CefString::from(id)));
@@ -514,8 +561,11 @@ fn dispatch_action(id: &str, action: trilobite_cef_c0::PageAction) {
         trilobite_cef_c0::PageAction::Scroll { dy } => {
             crate::input::scroll(trilobite_cef_c0::wheel_point(viewport.0, viewport.1), dy, id);
         }
-        // Navigation is handled before this point; reads never reach the injector.
-        trilobite_cef_c0::PageAction::Navigate { .. } | trilobite_cef_c0::PageAction::Read { .. } => {}
+        // Navigation, reads and evals are handled before this point: none of the
+        // three is something the input pipeline can express.
+        trilobite_cef_c0::PageAction::Navigate { .. }
+        | trilobite_cef_c0::PageAction::Read { .. }
+        | trilobite_cef_c0::PageAction::Eval { .. } => {}
     }
 }
 
@@ -665,7 +715,8 @@ pub fn process_message(
         trilobite_cef_c0::SNAPSHOT_RESULT => snapshot(Some(browser), Some(frame), source, Some(message)),
         trilobite_cef_c0::INVENTORY_RESULT
         | trilobite_cef_c0::ACT_RESULT
-        | trilobite_cef_c0::READ_RESULT => page_result(browser, frame, source, message),
+        | trilobite_cef_c0::READ_RESULT
+        | trilobite_cef_c0::EVAL_RESULT => page_result(browser, frame, source, message),
         _ => 1,
     }
 }
@@ -727,6 +778,31 @@ fn page_result(
                 json!({"message": data.get("message").and_then(Value::as_str).unwrap_or("读取失败。")}),
             ),
             None => reply_op(&id, false, json!({"message":"页面读取结果无法识别。"})),
+        },
+        trilobite_cef_c0::EVAL_RESULT => match trilobite_cef_c0::validate_eval_result(&raw) {
+            Some(data) if data.get("ok").and_then(Value::as_bool) == Some(true) => {
+                let text = data.get("text").and_then(Value::as_str).unwrap_or_default();
+                let chars = data.get("chars").and_then(Value::as_u64).unwrap_or(0);
+                let truncated = data.get("truncated").and_then(Value::as_bool).unwrap_or(false);
+                // Same shape as a read reply: `note` is what the operating loop
+                // shows the model, and the text travels there.
+                reply_op(
+                    &id,
+                    true,
+                    json!({
+                        "note": format!("eval 返回 {chars} 字{}：{text}", if truncated { "（已截断）" } else { "" }),
+                        "text": text,
+                        "chars": chars,
+                        "truncated": truncated,
+                    }),
+                )
+            }
+            Some(data) => reply_op(
+                &id,
+                false,
+                json!({"message": data.get("message").and_then(Value::as_str).unwrap_or("脚本执行失败。")}),
+            ),
+            None => reply_op(&id, false, json!({"message":"脚本执行结果无法识别。"})),
         },
         _ => match trilobite_cef_c0::validate_action_result(&raw) {
             Some((ok, note)) => reply_op(&id, ok, json!({"note":note})),

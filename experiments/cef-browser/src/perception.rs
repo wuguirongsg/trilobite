@@ -10,6 +10,8 @@ pub const ACT_REQUEST: &str = trilobite_cef_c0::ACT_REQUEST;
 pub const ACT_RESULT: &str = trilobite_cef_c0::ACT_RESULT;
 pub const READ_REQUEST: &str = trilobite_cef_c0::READ_REQUEST;
 pub const READ_RESULT: &str = trilobite_cef_c0::READ_RESULT;
+pub const EVAL_REQUEST: &str = trilobite_cef_c0::EVAL_REQUEST;
+pub const EVAL_RESULT: &str = trilobite_cef_c0::EVAL_RESULT;
 
 wrap_app! {
     pub struct RenderApp { handler: RenderProcessHandler }
@@ -47,6 +49,16 @@ wrap_render_process_handler! {
                     // The payload is a selector and a length cap, nothing else.
                     if request.len()>2000{return 1}
                     (READ_RESULT,format!("{{const A=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob('{request}'),c=>c.charCodeAt(0))));{}}}",include_str!("../assets/read.js")))
+                }
+                EVAL_REQUEST=>{
+                    let request=CefString::from(&args.string(1)).to_string();
+                    // eval.js is still a fixed program; only the script it feeds to
+                    // its single `eval` rides in the payload. The browser process
+                    // has already bounded and type-checked it before this point, so
+                    // this guard only has to cover the base64 of the largest script
+                    // the contract allows (4000 bytes, worst case ~6x when escaped).
+                    if request.len()>40000{return 1}
+                    (EVAL_RESULT,format!("{{const A=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob('{request}'),c=>c.charCodeAt(0))));{}}}",include_str!("../assets/eval.js")))
                 }
                 _=>return 0,
             };

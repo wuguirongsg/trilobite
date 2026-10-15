@@ -14,6 +14,8 @@ pub const ACT_REQUEST: &str = "tlb.page.act.v1";
 pub const ACT_RESULT: &str = "tlb.page.act.result.v1";
 pub const READ_REQUEST: &str = "tlb.page.read.v1";
 pub const READ_RESULT: &str = "tlb.page.read.result.v1";
+pub const EVAL_REQUEST: &str = "tlb.page.eval.v1";
+pub const EVAL_RESULT: &str = "tlb.page.eval.result.v1";
 
 pub fn fixture_url() -> String {
     let html = include_str!("../../../src-tauri/fixtures/browser-manual.html");
@@ -103,6 +105,7 @@ pub enum PageAction {
     Scroll { dy: i32 },
     Navigate { url: String },
     Read { selector: Option<String>, max_chars: usize },
+    Eval { script: String, max_chars: usize },
 }
 
 pub const MAX_ELEMENTS: usize = 80;
@@ -115,6 +118,9 @@ pub const MAX_READ_TEXT: usize = 20000;
 pub const DEFAULT_READ_CHARS: usize = 4000;
 pub const MAX_SELECTOR: usize = 200;
 pub const MAX_ACTION_URL: usize = 2048;
+/// Longest script one eval action may run. A debug affordance, not a channel for
+/// shipping programs: small enough to be read back in a single log line.
+pub const MAX_EVAL_SCRIPT: usize = 4000;
 
 /// A viewport-relative box in CSS pixels, exactly as the inventory program
 /// reports it. Named to stay unambiguous next to `cef::Rect` in the host binary.
@@ -557,6 +563,7 @@ pub fn parse_page_action(raw: &str) -> Option<PageAction> {
         "scroll" => &["type", "dy"],
         "navigate" => &["type", "url"],
         "read" => &["type", "selector", "max_chars"],
+        "eval" => &["type", "script", "max_chars"],
         _ => return None,
     };
     if object.keys().any(|k| !allowed.contains(&k.as_str())) { return None; }
@@ -607,6 +614,19 @@ pub fn parse_page_action(raw: &str) -> Option<PageAction> {
             if !(1..=MAX_READ_TEXT).contains(&max_chars) { return None; }
             Some(PageAction::Read { selector, max_chars })
         }
+        // The one action that carries code. It is bounded, and it travels as data
+        // (base64 JSON) into one fixed program, so the transport stays data-shaped
+        // even though the payload's purpose is to be executed at the far end.
+        "eval" => {
+            let script = object.get("script")?.as_str()?;
+            if script.is_empty() || script.len() > MAX_EVAL_SCRIPT { return None; }
+            let max_chars = match object.get("max_chars") {
+                None | Some(serde_json::Value::Null) => DEFAULT_READ_CHARS,
+                Some(value) => usize::try_from(value.as_u64()?).ok()?,
+            };
+            if !(1..=MAX_READ_TEXT).contains(&max_chars) { return None; }
+            Some(PageAction::Eval { script: script.to_string(), max_chars })
+        }
         _ => None,
     }
 }
@@ -630,6 +650,13 @@ pub fn validate_read_result(raw: &str) -> Option<serde_json::Value> {
         if message.len() > 200 { return None; }
         Some(serde_json::json!({ "ok": false, "message": message }))
     }
+}
+
+/// Renderer reply for an eval action. The renderer answers read and eval with the
+/// same shape — bounded text, or a reason — so they share one validator; named
+/// separately here so no caller has to know that.
+pub fn validate_eval_result(raw: &str) -> Option<serde_json::Value> {
+    validate_read_result(raw)
 }
 
 /// Element inventory from the fixed renderer program: bounded, re-sanitized and
@@ -737,6 +764,14 @@ pub fn profile_path(root: &Path) -> Result<PathBuf, &'static str> {
         return Err("data root must not contain parent traversal");
     }
     Ok(root.join("cef-c0-profile"))
+}
+
+/// Page requests that read page content. Privacy mode refuses exactly these.
+///
+/// eval is on the list for the same reason observe is: a script reaches anything
+/// the page can, so letting one run would defeat the switch entirely.
+pub fn page_request_reads_page(kind: &str) -> bool {
+    matches!(kind, "observe" | "read" | "eval")
 }
 
 /// Top-level navigation gate, NOT a subresource/DNS network sandbox.
@@ -1386,6 +1421,55 @@ mod cdp_tests {
         assert_eq!(parse_page_action(&oversized), None);
         let long_selector = format!(r#"{{"type":"read","selector":"{}"}}"#, "a".repeat(MAX_SELECTOR + 1));
         assert_eq!(parse_page_action(&long_selector), None);
+    }
+
+    #[test]
+    fn eval_actions_are_bounded_and_reject_extra_keys() {
+        let script = r#"({"a":1}).a + "')"#;
+        let raw = serde_json::json!({"type": "eval", "script": script}).to_string();
+        assert!(matches!(
+            parse_page_action(&raw),
+            Some(PageAction::Eval { script: parsed, max_chars })
+                if parsed == script && max_chars == DEFAULT_READ_CHARS
+        ));
+        // Quotes and braces inside the script are data: the action contract
+        // decides the shape, not the script's own syntax.
+        assert!(parse_page_action(r##"{"type":"eval","script":"1","selector":"#a"}"##).is_none());
+        assert!(parse_page_action(r#"{"type":"eval","script":""}"#).is_none());
+        assert!(parse_page_action(r#"{"type":"eval"}"#).is_none());
+        let oversized =
+            serde_json::json!({"type": "eval", "script": "x".repeat(MAX_EVAL_SCRIPT + 1)}).to_string();
+        assert!(parse_page_action(&oversized).is_none());
+        let just_fits =
+            serde_json::json!({"type": "eval", "script": "x".repeat(MAX_EVAL_SCRIPT)}).to_string();
+        assert!(parse_page_action(&just_fits).is_some());
+        // The length cap is shared with read, so an eval cannot out-read a read.
+        assert!(parse_page_action(r#"{"type":"eval","script":"1","max_chars":20001}"#).is_none());
+    }
+
+    #[test]
+    fn privacy_refuses_exactly_the_page_reading_requests() {
+        assert!(page_request_reads_page("observe"));
+        assert!(page_request_reads_page("read"));
+        assert!(page_request_reads_page("eval"));
+        // Acting on the page is not reading it; that is gated by handover instead.
+        assert!(!page_request_reads_page("act"));
+        assert!(!page_request_reads_page("navigate"));
+    }
+
+    #[test]
+    fn eval_replies_go_through_the_bounded_reader() {
+        let value = validate_eval_result(r#"{"ok":false,"message":"脚本执行出错：boom"}"#).unwrap();
+        assert_eq!(value.get("ok").and_then(serde_json::Value::as_bool), Some(false));
+        assert_eq!(
+            value.get("message").and_then(serde_json::Value::as_str),
+            Some("脚本执行出错：boom")
+        );
+        // A page cannot inflate the reason past the cap, and unknown keys are
+        // stripped rather than forwarded to whoever reads the reply.
+        let huge = serde_json::json!({"ok": false, "message": "x".repeat(400)}).to_string();
+        assert!(validate_eval_result(&huge).is_none());
+        assert!(validate_eval_result(r#"{"ok":false,"message":"boom","extra":1}"#).is_none());
     }
 
     #[test]

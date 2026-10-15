@@ -8,7 +8,9 @@ act 改变它或读它的文字。
 本文件不得以任何方式重新夺回控制权——交还必须是用户在窗口里的手势。
 
 注入走浏览器自己的输入管线（页面看到 isTrusted=true），不是脚本模拟；
-读取是一条固定的有界程序，任意脚本不会经过这条路径。
+read 是一条固定的有界程序。eval 是唯一的例外：它按调用方给的脚本在页内执行
+（用户明确要求先开放、后续可回收），因此只用于读取与页内计算——
+点击/输入一律不借 eval，JS 合成的事件会被页面识破（isTrusted=false）。
 """
 
 from __future__ import annotations
@@ -26,6 +28,8 @@ MAX_TEXT_CHARS = 20_000
 MAX_TYPE_CHARS = 2_000
 # 单次滚动上限（像素）。
 MAX_SCROLL = 5_000
+# 单次 eval 脚本字符上限，与探针侧的动作契约一致。
+MAX_SCRIPT_CHARS = 4_000
 
 
 def _dump(value: Any) -> str:
@@ -65,13 +69,14 @@ def browser_observe() -> str:
 
 @tool
 def browser_act(
-    action: Literal["click", "type", "scroll", "navigate", "read"],
+    action: Literal["click", "type", "scroll", "navigate", "read", "eval"],
     ref: int | None = None,
     text: str | None = None,
     dy: int | None = None,
     url: str | None = None,
     selector: str | None = None,
     max_chars: int | None = None,
+    script: str | None = None,
 ) -> str:
     """在当前浏览器窗口的页面上执行一个动作。
 
@@ -80,9 +85,25 @@ def browser_act(
     - scroll：需要 dy（正数向下，单次上限 5000）
     - navigate：需要 url（只允许 http/https）
     - read：读取可见文字；可选 selector 与 max_chars，文字在返回的 data.note 里
+    - eval：在页内执行给定 script，返回其完成值（可选 max_chars 限制返回长度）。
+      **只用于读取与页内计算**；点击/输入一律不要用它——JS 合成的事件会被页面
+      识破（isTrusted=false），要用 click/type。用户接管期间、隐私模式下都会被拒。
 
     动作经浏览器自己的输入管线注入，页面看到 isTrusted=true；不是脚本模拟。
     """
+    # eval 在探针里是独立的 op 种类，不走 CDP 输入派发那条路（它要回渲染进程）。
+    if action == "eval":
+        if not script:
+            return _refusal("eval 需要 script。")
+        if len(script) > MAX_SCRIPT_CHARS:
+            return _refusal(f"脚本过长（上限 {MAX_SCRIPT_CHARS} 字符）。")
+        op: dict[str, Any] = {"kind": "eval", "script": script}
+        if max_chars is not None:
+            if not 1 <= max_chars <= MAX_TEXT_CHARS:
+                return _refusal(f"返回长度无效（1..{MAX_TEXT_CHARS}）。")
+            op["max_chars"] = max_chars
+        return _call(op)
+
     payload: dict[str, Any] = {"type": action}
     if action == "click":
         payload["ref"] = ref

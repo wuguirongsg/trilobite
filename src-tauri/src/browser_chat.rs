@@ -888,12 +888,32 @@ mod tests {
             "read did not return the page text: {note}"
         );
 
+        // eval rides the same funnel as read: same request path, same bounds, same
+        // gates — only the payload differs.
+        let evaluated = session
+            .request(json!({"kind":"eval","script":"document.title"}))
+            .await
+            .expect("eval should be reachable while the agent may operate");
+        let note = evaluated
+            .get("data")
+            .and_then(|data| data.get("note"))
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        assert!(
+            note.contains("手动浏览测试页"),
+            "eval did not return the title: {note} (reply: {evaluated})"
+        );
+
         // Handover bars the agent, and the reason survives the whole path.
         let control = session.0.lock().unwrap().as_ref().unwrap().control.clone();
         control.set(false);
         let refusal = session.request(json!({"kind":"observe"})).await.unwrap_err();
         assert_eq!(refusal.status, 409);
         assert!(refusal.message.contains("已交给你操作"));
+        // eval is on the same gate: a script must not run on a page the user is
+        // operating, which is exactly the login-screen case.
+        let refusal = session.request(json!({"kind":"eval","script":"1+1"})).await.unwrap_err();
+        assert_eq!(refusal.status, 409);
 
         // Oversized ops are refused before they reach the browser.
         control.set(true);
