@@ -13,6 +13,10 @@
 
 ---
 
+[2026-10-15 14:53] VERIFY（CEF/Ozon 与 UA 单项对照）旧 CEF 是 cef-rs 154.5.0 嵌入 Chromium，默认无 Playwright/CDP；UA 改成系统 Chrome 155 后临时 Playwright 会话访问 `/ch/` 仍未成功（`ERR_CONNECTION_CLOSED`）。Playwright 两种浏览器均报告 `navigator.webdriver=true`；CEF 根路径与失败 `/ch/` 路径不同，具体风控因子未证实。不改运行代码/features。
+
+[2026-10-15 14:42] VERIFY（浏览器发行版澄清）当前有头协作浏览器调用 `playwright.chromium`，本机实际为 Chrome for Testing 149.0.7827.55；系统普通 Chrome 为 155.0.8059.79。Playwright 可用 `channel="chrome"` 启动后者，但已实测 Ozon 仍 403 反自动化页；仅答复选项，不改代码/features。
+
 [2026-10-15 14:36] VERIFY（Ozon 有头浏览器对照）普通 Chrome 无痕、既有 CEF 均可打开 Ozon 商家入口；Playwright 独立临时 profile 驱动系统 Chrome 155 返回 HTTP 403 `Antibot Challenge Page`。排除“仅 Chrome for Testing 149 太旧”的充分解释，具体风控信号未定位；H5 仍未验收，未改运行代码/features。
 
 [2026-10-15 14:25] VERIFY（Ozon 商家后台访问失败）用户有头 Chromium 出现 Ozon 品牌「似乎没有连接」页、VPN 提示及 `fab_chlg` 事件号；启动无 UA/代理显式覆盖。网络出口/站点风控与自动化浏览器差异未区分，待普通 Chrome 同机对照；仅诊断，未改运行代码/features。
