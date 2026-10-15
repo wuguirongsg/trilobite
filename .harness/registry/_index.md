@@ -13,6 +13,8 @@
 
 ---
 
+[2026-10-15 22:26] DONE（experimental）macOS 可见浏览器默认使用独立系统 Chrome + CDP，保留 Playwright 启动回退；两后端有头跨站/接管/重启及 Agent 定向回归 50 passed，Ozon/Windows 未验、features 不变 → sessions/2026-10-15-2226.md
+
 [2026-10-15 22:05] DESIGN（Proposed，Hermes CDP 技能对照）外部技能是对既有浏览器后端的流程封装，不替代驱动；Trilobite 的 research_agent 工具接入、人工接管与 H4 实验状态可复用。若接受独立 Chrome 窗口，CEF 自建 UI/驱动可暂缓；优先做现有工具的可选 CDP 后端并验收登录、跨站与恢复。未执行附件配置、未改实现/features → ../product/backlog.md
 
 [2026-10-15 22:00] DESIGN（CDP 兼容性澄清）research_agent 的 `visible_browser` 动作契约可保持不变，CDP 仅作为可选连接后端；但浏览器生命周期、导航等待、多标签、脚本与断线恢复需逐项回归，不能宣称 Playwright 原生启动行为完全等价。上轮公开页已出现 `goto` 等待超时但实际加载；本轮未改实现/features → ../../docs/testing/2026-10-15-ozon-cdp-attach.md

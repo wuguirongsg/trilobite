@@ -324,6 +324,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 已知约束与坑
 
+- [2026-10-15] 受管 Chrome 的 CDP 端口仅绑定 loopback、用随机非零端口并隔离 Profile，但 CDP 本身没有鉴权，本机其他进程在会话期间仍可能访问。— 只对独立 Chrome 内容进程开放，不对含可信 UI 的 CEF 进程开放；远程/共享机器部署前须重新设计。CDP 模式若只断开 Playwright 就终止 Chrome，会丢失尚未落盘的 Cookie，正常关闭须先发 `Browser.close`；CDP 导航采用响应提交 + 后续 observe，不将 DOMContentLoaded 超时直接当访问失败。见 `docs/testing/2026-10-15-visible-browser-cdp.md`。
+
 - [2026-10-15] Playwright 1.61 内置的有界面 `chromium` 为 Chrome for Testing；官方 `playwright install chrome` 安装到系统默认全局路径并可能覆盖现有 Chrome。— 不得把它当作“独立安装普通 Chromium”的实现，不能在未经明确选择隔离发行版/位置/维护方式时执行；`executable_path` 外部运行时需要专项兼容验证。
 
 - [2026-10-15] 旧 CEF/Ozon 截图最终 URL 为 `seller.ozon.ru/`，新 Playwright 拒绝测试针对 `seller.ozon.ru/ch/`；不能只据两张不同路径的截图断言 CEF 同路径永不触发风控。— 需同 URL、同网络出口、登录状态与明确 HTTP 结果的受控对照；不把一次 UA 覆盖造成的连接关闭判成安全策略的确定根因。
