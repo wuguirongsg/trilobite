@@ -13,6 +13,8 @@
 
 ---
 
+[2026-10-15 16:25] DESIGN（Proposed）评估 research_agent 驱动既有 CEF 作为 Ozon 站点兼容性备选：CEF 已有受限观察/动作链但未接通 research_agent；先验证 CDP 附着的兼容性和站点结果，失败再实现窄范围原生驱动，不重写整套 Playwright。手动可访问不保证附着后可访问，未改实现/features → ../product/backlog.md
+
 [2026-10-15 16:17] VERIFY（Ozon webdriver 单变量复验）有头系统 Chrome 155 的页面属性覆盖已生效（`true`→`false`），但同 URL、独立 Profile 的基线/覆盖两组均 HTTP 403 `Antibot Challenge Page`。仅修改此属性无效；不改产品代码/features，临时数据已清理 → ../../docs/testing/2026-10-15-ozon-chrome-launch-ab.md
 
 [2026-10-15 16:05] VERIFY（Ozon 同机 Chrome A/B）双方全新临时 Profile、同 Chrome 155/初始 `/ch/`：Playwright 首次导航 403 反自动化页且 `navigator.webdriver=true`，用户截图证明独立手动 Chrome 正常显示公开首页。定位到启动/控制环境差异，未定位单一触发因子；不改代码/features，临时数据已清理 → ../../docs/testing/2026-10-15-ozon-chrome-launch-ab.md
