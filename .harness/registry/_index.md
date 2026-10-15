@@ -13,6 +13,8 @@
 
 ---
 
+[2026-10-15 16:17] VERIFY（Ozon webdriver 单变量复验）有头系统 Chrome 155 的页面属性覆盖已生效（`true`→`false`），但同 URL、独立 Profile 的基线/覆盖两组均 HTTP 403 `Antibot Challenge Page`。仅修改此属性无效；不改产品代码/features，临时数据已清理 → ../../docs/testing/2026-10-15-ozon-chrome-launch-ab.md
+
 [2026-10-15 16:05] VERIFY（Ozon 同机 Chrome A/B）双方全新临时 Profile、同 Chrome 155/初始 `/ch/`：Playwright 首次导航 403 反自动化页且 `navigator.webdriver=true`，用户截图证明独立手动 Chrome 正常显示公开首页。定位到启动/控制环境差异，未定位单一触发因子；不改代码/features，临时数据已清理 → ../../docs/testing/2026-10-15-ozon-chrome-launch-ab.md
 
 [2026-10-15 15:48] VERIFY（Ozon / 系统 Chrome）用户反馈 Playwright 驱动正式版 Chrome 仍被拒；本地 DEBUG 证实同一 `/Applications/Google Chrome.app` 附带远程调试管道、独立 Profile 与多项默认参数启动，且此前会话 `navigator.webdriver=true`。自动化启动与手动启动确有差异，但 Ozon 具体检测项未证实；不改代码/features → ../product/backlog.md

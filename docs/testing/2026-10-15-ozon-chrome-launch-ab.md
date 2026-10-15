@@ -14,3 +14,11 @@
 本地 Playwright 启动日志证实它使用相同的 `/Applications/Google Chrome.app` 可执行文件，但额外使用远程调试管道、独立 Profile，以及禁用扩展、同步等默认参数。`navigator.webdriver=true` 是已观察到的差异，但 403 出现在首次导航响应，不能仅据此断言 Ozon 的服务器使用了该页面 JavaScript 属性作为唯一判据。页面脚本层覆盖或更改浏览器标志即使改变属性读数，也不等于消除其他启动与请求差异，且 Playwright 官方警告自定义启动参数可能破坏兼容性。
 
 本次创建的两个临时 Profile 与测试截图在确认相关进程退出后已清理。H5 真实站点验收仍为 false。
+
+## 单变量复验：页面可见的 `navigator.webdriver`
+
+- 同一系统 Chrome 155、有头 Playwright、同一初始 URL `https://seller.ozon.ru/ch/`，两组各用全新临时 Profile，串行测试；均只访问公开页面，不登录或执行账户操作。
+- 基线组不加脚本：在中性页面与 Ozon 页面读到 `navigator.webdriver=true`；Ozon 导航响应 HTTP **403**，最终 URL 为 `https://seller.ozon.ru/ch/?__rr=1`，标题 `Antibot Challenge Page`。
+- 实验组在导航前通过 `BrowserContext.add_init_script` 将 `Navigator.prototype.webdriver` 的 getter 改为返回 `false`：在中性页面与 Ozon 页面均读到 `false`；Ozon 仍为 HTTP **403**、同一最终 URL 与同一标题。
+- 结论：页面可见属性覆盖已经生效，但**仅改变该属性不足以使此站点放行**。本实验不能识别 Ozon 使用了哪些其他信号，也不代表其他网络或账户条件下的结果。
+- 没有把覆盖写入产品代码。测试进程退出后已清理本轮两个临时 Profile；H5 验收状态不变。

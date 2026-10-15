@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-15] [VERIFY] Ozon `navigator.webdriver` 单变量复验：同机系统 Chrome 155、有头 Playwright、全新独立 Profile、同一 `/ch/` 入口。`add_init_script` 已让页面读到 `false`，但基线与覆盖组均 HTTP 403、标题 `Antibot Challenge Page`；仅覆盖此属性不能解决站点拒绝，具体其他信号未知。未改产品代码或 H5 状态；详见 `docs/testing/2026-10-15-ozon-chrome-launch-ab.md`。
+
 - [2026-10-15] [用户·VERIFY] 同机同 Chrome 155、同 `https://seller.ozon.ru/ch/` 初始地址、双方全新临时 Profile 的只读对照：Playwright 组 HTTP 403、`Antibot Challenge Page`、`navigator.webdriver=true`；手动独立 Chrome 组由用户截图确认公开首页正常显示。具体触发因子未证实，不能把页面脚本覆盖 `navigator.webdriver` 当成已验证修复；后续需区分自动化启动/请求信号与页面层 JS 检测。见 `docs/testing/2026-10-15-ozon-chrome-launch-ab.md`。
 
 - [2026-10-15] [用户·VERIFY] 系统 Chrome 155 改由 Playwright 启动后，Ozon 商家页仍被拒；用户手动 Chrome 和旧 CEF 可打开。`DEBUG=pw:browser` 本地虚构站点验证显示启动的是 `/Applications/Google Chrome.app`，但附带 `--remote-debugging-pipe`、独立 `--user-data-dir`、`--disable-extensions`、`--disable-sync`、`--use-mock-keychain` 等 Playwright 默认参数。此前 Playwright 会话读到 `navigator.webdriver=true`，但站点具体风控判据未证实。后续用同一 URL、同一网络做人工 Chrome / CEF / Playwright 对照并保留事件号；不能把换浏览器二进制或改 UA 当作已证实修复。
