@@ -45,9 +45,18 @@
     if (node) node.textContent = 'events=' + probe.events.length + '  ' + line;
     /* Mirror the verdict into the document title so the whole three-arm
        comparison can be read through the inventory protocol alone — no script
-       evaluation and no CDP attachment required. */
+       evaluation and no CDP attachment required. Only the channels under test
+       are listed, and scroll offset plus field length are included, so the
+       readout stays inside the inventory's title budget. */
+    const wanted = ['mousemove', 'pointerdown', 'click', 'keydown', 'input', 'wheel', 'scroll'];
+    const verdict = wanted
+      .filter(key => grouped[key])
+      .map(key => key + '=' + (grouped[key].every(Boolean) ? 'trusted' : 'SYNTHETIC'))
+      .join(' ');
+    const field = document.getElementById('query');
     document.title = '手动浏览测试页 · ' + (navigator.webdriver === true ? 'webdriver' : 'no-webdriver')
-      + ' · n=' + probe.events.length + ' · ' + (line || 'no-events');
+      + ' · y=' + Math.round(window.scrollY) + ' · L=' + ((field && field.value.length) || 0)
+      + ' · n=' + probe.events.length + ' · ' + (verdict || 'no-events');
   };
   const record = type => event => {
     probe.events.push({
@@ -59,7 +68,7 @@
     if (probe.events.length > MAX_EVENTS) probe.events.shift();
     render();
   };
-  for (const type of ['click', 'mousedown', 'mouseup', 'pointerdown', 'input', 'change', 'keydown', 'wheel', 'mousemove']) {
+  for (const type of ['click', 'mousedown', 'mouseup', 'pointerdown', 'input', 'change', 'keydown', 'wheel', 'mousemove', 'scroll']) {
     window.addEventListener(type, record(type), true);
   }
   probe.fingerprint = {
