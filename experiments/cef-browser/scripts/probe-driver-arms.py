@@ -22,6 +22,7 @@ import json
 import os
 import pathlib
 import select
+import socket
 import subprocess
 import sys
 import time
@@ -86,9 +87,19 @@ def title_of(page: dict) -> str:
     return page.get("title") or ""
 
 
+def free_loopback_port() -> int:
+    """Ask the OS for a port the DevTools injector can bind."""
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    return port
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--input", default="native", choices=["native", "synthetic"])
+    parser.add_argument("--input", default="devtools", choices=["devtools", "native", "synthetic"],
+                        help="injector under test; devtools is the shipped default")
     parser.add_argument("--manual", action="store_true", help="do not inject; wait for a human")
     parser.add_argument("--manual-wait", type=float, default=25.0)
     parser.add_argument("--activate", action="store_true", default=True,
@@ -100,10 +111,11 @@ def main() -> int:
     env = dict(os.environ)
     env["TLB_CEF_DATA_ROOT"] = DATA_ROOT
     env["TLB_CEF_CHAT_PIPE"] = "1"
-    env.pop("TLB_CEF_DEBUG_PORT", None)
-    if args.manual:
-        env.pop("TLB_CEF_INPUT", None)
-    else:
+    # The devtools injector needs the loopback port; the other arms ignore it.
+    env["TLB_CEF_DEBUG_PORT"] = str(free_loopback_port())
+    # devtools is the built-in default, so only the comparison arms pin a mode.
+    env.pop("TLB_CEF_INPUT", None)
+    if not args.manual and args.input != "devtools":
         env["TLB_CEF_INPUT"] = args.input
 
     arm = "manual" if args.manual else args.input

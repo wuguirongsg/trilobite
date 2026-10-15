@@ -6,14 +6,18 @@ compile_error!(
 mod host;
 mod chat;
 mod input;
+mod devtools;
 #[cfg(target_os = "macos")]
 mod mac;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Do not accept Chromium switches (including --no-sandbox / remote debugging).
-    // The single scoped exception is TLB_CEF_DEBUG_PORT: an experiment-only, opt-in
-    // loopback CDP port used to test whether Playwright can attach to this browser.
-    // It is off unless explicitly set, and it never re-enables arbitrary switches.
+    // The single scoped exception is TLB_CEF_DEBUG_PORT: an opt-in loopback CDP
+    // port. It never re-enables arbitrary switches, and it is how the action
+    // injector reaches the page — `Input.*` is the only route that carries
+    // keyboard and wheel input with isTrusted:true. Enabling it also publishes the
+    // trusted panes on the same loopback endpoint, so the content page has to be
+    // split into its own browser process before any of this ships.
     if std::env::args().skip(1).any(|a| !a.starts_with("-psn_")) {
         return Err(
             "C0 accepts no command-line switches; see README for scoped environment settings"
@@ -45,6 +49,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .ok_or("TLB_CEF_DEBUG_PORT must be an integer in 1024..=65535")?,
         _ => 0,
     };
+    // Publish it for the injector: 0 means injection is unavailable, which the
+    // action path reports instead of silently degrading.
+    trilobite_cef_c0::set_debug_port(debug_port.max(0) as u16);
 
     use cef::*;
     let loader = library_loader::LibraryLoader::new(&std::env::current_exe()?, false);

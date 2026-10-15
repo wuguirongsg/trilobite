@@ -1,15 +1,22 @@
-//! Native input injection.
+//! Action injection.
 //!
-//! Events are pushed through CEF's own browser input pipeline
-//! (`send_mouse_move_event` / `send_mouse_click_event` / `send_mouse_wheel_event`
-//! / `send_key_event`) instead of being synthesised inside the page. That is the
-//! exact difference the driver study measures: a JavaScript `el.click()`
-//! produces `event.isTrusted === false`, while browser-level injection produces
-//! `event.isTrusted === true` and is indistinguishable from a real user.
+//! Two injectors live here, selected by `TLB_CEF_INPUT`:
 //!
-//! Everything here runs on CEF's UI thread, is paced with jittered delays, and
-//! is driven only by the host's bounded action contract. The page can never
-//! reach into it, and handing control back to the user aborts mid-sequence.
+//! * **DevTools** (the default) — `devtools::inject` drives the browser's own
+//!   input pipeline. It is the only route that produces `isTrusted: true` on
+//!   clicks *and* keyboard *and* wheel; see `devtools` for why it touches
+//!   nothing but the `Input` domain.
+//! * **Native** — CEF's `send_mouse_*` / `send_key_event`. Measured to deliver a
+//!   trusted click, but key and wheel events never reach the page in this
+//!   windowed, multi-browser layout.
+//!
+//! The third arm of the driver study, the old `act.js` synthetic path, is not
+//! routed through here at all: the host sends it to the renderer, and its events
+//! are `isTrusted:false` by construction. Both non-default modes exist so the
+//! comparison can run against a single build; neither is a shipping mode.
+//!
+//! Everything is driven only by the host's bounded action contract, and handing
+//! control back to the user aborts a paced sequence part-way through.
 
 use std::sync::Arc;
 
@@ -177,18 +184,75 @@ wrap_task! {
     }
 }
 
+/// Which injector this build is using.
+fn mode() -> trilobite_cef_c0::InputMode {
+    trilobite_cef_c0::input_mode(std::env::var("TLB_CEF_INPUT").ok().as_deref())
+}
+
+/// The page the user is looking at, as the DevTools target list describes it.
+fn content_url() -> Option<String> {
+    crate::host::main_browser()
+        .and_then(|browser| browser.main_frame())
+        .map(|frame| CefString::from(&frame.url()).to_string())
+}
+
+wrap_task! {
+    struct Injected { id: String, outcome: Result<usize, String>, note: String }
+    impl Task {
+        fn execute(&self) {
+            match &self.outcome {
+                Ok(_) => crate::chat::finish_native(&self.id, true, json!({"note":self.note,"injected":"devtools"})),
+                Err(message) => crate::chat::finish_native(&self.id, false, json!({"message":message})),
+            }
+        }
+    }
+}
+
+/// Dispatch the paced commands over DevTools on a worker thread: the socket must
+/// not be read on the UI thread, so the outcome is posted back to it instead.
+fn inject(id: &str, steps: Vec<trilobite_cef_c0::CdpStep>, note: &str) {
+    let Some(url) = content_url() else {
+        crate::chat::finish_native(id, false, json!({"message":"当前页面未就绪。"}));
+        return;
+    };
+    let (id, note) = (id.to_string(), note.to_string());
+    std::thread::spawn(move || {
+        let outcome = crate::devtools::inject(&steps, &url);
+        let mut task = Injected::new(id, outcome, note);
+        post_task(ThreadId::UI, Some(&mut task));
+    });
+}
+
 pub fn click(point: Point, id: &str) {
-    let mut task = ClickAt::new(point, id.to_string());
-    post_task(ThreadId::UI, Some(&mut task));
+    match mode() {
+        trilobite_cef_c0::InputMode::Native => {
+            let mut task = ClickAt::new(point, id.to_string());
+            post_task(ThreadId::UI, Some(&mut task));
+        }
+        _ => inject(id, trilobite_cef_c0::cdp_click(point), "已点击"),
+    }
 }
 
 pub fn scroll(point: Point, dy: i32, id: &str) {
-    let mut task = ScrollAt::new(point, dy, id.to_string());
-    post_task(ThreadId::UI, Some(&mut task));
+    match mode() {
+        trilobite_cef_c0::InputMode::Native => {
+            let mut task = ScrollAt::new(point, dy, id.to_string());
+            post_task(ThreadId::UI, Some(&mut task));
+        }
+        _ => inject(id, trilobite_cef_c0::cdp_wheel(point, dy), &format!("已滚动 {dy}px")),
+    }
 }
 
 pub fn type_text(point: Point, text: &str, id: &str) {
-    let steps: Arc<Vec<KeyStep>> = Arc::new(trilobite_cef_c0::key_steps(text));
-    let mut task = TypeInto::new(point, steps, id.to_string());
-    post_task(ThreadId::UI, Some(&mut task));
+    match mode() {
+        trilobite_cef_c0::InputMode::Native => {
+            let steps: Arc<Vec<KeyStep>> = Arc::new(trilobite_cef_c0::key_steps(text));
+            let mut task = TypeInto::new(point, steps, id.to_string());
+            post_task(ThreadId::UI, Some(&mut task));
+        }
+        _ => {
+            let note = if text.ends_with('\n') { "已输入并回车" } else { "已输入" };
+            inject(id, trilobite_cef_c0::cdp_type(point, text), note);
+        }
+    }
 }

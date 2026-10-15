@@ -452,6 +452,9 @@ pub fn command(command: trilobite_cef_c0::ChatCommand) {
                 s.operating = false;
                 s.status = "已交给你操作：Agent 已停止页面操作，直到你「交还给 Agent」。".into();
             });
+            // Injection runs off the UI thread, so the handover must be visible
+            // there too — this is what aborts a paced action mid-sequence.
+            trilobite_cef_c0::set_page_handover(true);
             push_log("已交给你操作");
             send(json!({"type":"handover"}));
             sync();
@@ -462,6 +465,7 @@ pub fn command(command: trilobite_cef_c0::ChatCommand) {
                 s.handover = false;
                 s.status = "已交还给 Agent；下次发送操作任务时它可再次操作页面。".into();
             });
+            trilobite_cef_c0::set_page_handover(false);
             send(json!({"type":"resume"}));
             sync();
         }
@@ -692,7 +696,9 @@ wrap_task! {
                         s.status=text;
                     }
                     Some("control")=>{
-                        s.handover=event.get("state").and_then(Value::as_str)==Some("user");
+                        let user=event.get("state").and_then(Value::as_str)==Some("user");
+                        s.handover=user;
+                        trilobite_cef_c0::set_page_handover(user);
                     }
                     Some("done")=>{let was_operating=s.operating;s.busy=false;s.operating=false;s.status=if was_operating {"操作结束。"} else {"回复完成 · 未操作网页"}.into();}
                     Some("error"|"cancelled")=>{

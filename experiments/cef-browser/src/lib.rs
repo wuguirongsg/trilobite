@@ -180,7 +180,355 @@ pub fn windows_key_code(ch: char) -> i32 {
 /// path alive *only* so the driver study can compare both arms on one build;
 /// anything else (including unset) selects native input injection.
 pub fn input_mode_synthetic(raw: Option<&str>) -> bool {
-    raw == Some("synthetic")
+    input_mode(raw) == InputMode::Synthetic
+}
+
+/// How the host injects an action.
+///
+/// `Devtools` is the default and the only mode that reaches every channel
+/// (click, keys, wheel) with `isTrusted: true`, because the commands enter the
+/// browser's own input pipeline. `Synthetic` and `Native` exist *only* so the
+/// driver comparison can run against a single build; neither is a shipping mode.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum InputMode {
+    Devtools,
+    Native,
+    Synthetic,
+}
+
+pub fn input_mode(raw: Option<&str>) -> InputMode {
+    match raw {
+        Some("synthetic") => InputMode::Synthetic,
+        Some("native") => InputMode::Native,
+        _ => InputMode::Devtools,
+    }
+}
+
+use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
+
+/// Loopback DevTools port the browser actually opened, or 0 when disabled.
+/// Native injection needs it, so it is published here once at startup.
+static DEBUG_PORT: AtomicU16 = AtomicU16::new(0);
+static PAGE_HANDOVER: AtomicBool = AtomicBool::new(false);
+
+pub fn set_debug_port(port: u16) {
+    DEBUG_PORT.store(port, Ordering::Relaxed);
+}
+
+pub fn debug_port() -> u16 {
+    DEBUG_PORT.load(Ordering::Relaxed)
+}
+
+/// Cross-thread mirror of "the user holds the page". Injection runs off the UI
+/// thread, so it cannot read the UI-thread state directly; this atomic is what
+/// lets a paced action stop mid-way the moment the user takes over.
+pub fn set_page_handover(on: bool) {
+    PAGE_HANDOVER.store(on, Ordering::Relaxed);
+}
+
+pub fn page_handover() -> bool {
+    PAGE_HANDOVER.load(Ordering::Relaxed)
+}
+
+/// Pacing. Not an attempt to imitate a person, just enough that nothing about
+/// the timing is machine-perfect.
+const MOVE_SETTLE_MS: u32 = 45;
+const CLICK_HOLD_MS: u32 = 38;
+const KEY_GAP_MS: u32 = 26;
+const KEY_HOLD_MS: u32 = 18;
+
+/// Largest DevTools frame we will buffer. The endpoint only ever sends small
+/// JSON replies; anything bigger is a protocol error, not something to allocate.
+pub const MAX_WS_FRAME: usize = 1 << 20;
+
+/// One DevTools command plus the pause that precedes it, so pacing travels with
+/// the command list instead of being smeared through the transport.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CdpStep {
+    pub method: &'static str,
+    pub params: serde_json::Value,
+    pub delay_ms: u64,
+}
+
+fn mouse_step(kind: &str, point: Point, delay_ms: u64) -> CdpStep {
+    let moving = kind == "mouseMoved";
+    CdpStep {
+        method: "Input.dispatchMouseEvent",
+        params: serde_json::json!({
+            "type": kind,
+            "x": point.x,
+            "y": point.y,
+            "button": if moving { "none" } else { "left" },
+            "clickCount": if moving { 0 } else { 1 },
+        }),
+        delay_ms,
+    }
+}
+
+/// Move, press, release — in that order, with a settle pause after the move and
+/// a short hold before the release.
+pub fn cdp_click(point: Point) -> Vec<CdpStep> {
+    vec![
+        mouse_step("mouseMoved", point, jitter_ms(0, 0) as u64),
+        mouse_step("mousePressed", point, jitter_ms(1, MOVE_SETTLE_MS) as u64),
+        mouse_step("mouseReleased", point, jitter_ms(2, CLICK_HOLD_MS) as u64),
+    ]
+}
+
+/// CDP `key` plus `windowsVirtualKeyCode` for one character. Non-ASCII input
+/// (Chinese, say) genuinely has no virtual key and is inserted as text instead.
+pub fn cdp_key(ch: char) -> (String, i32) {
+    match ch {
+        '\n' | '\r' => ("Enter".to_string(), 13),
+        ' ' => (" ".to_string(), 32),
+        c if c.is_ascii_alphanumeric() => (c.to_string(), c.to_ascii_uppercase() as i32),
+        c => (c.to_string(), 0),
+    }
+}
+
+/// CDP `code`, the physical-key name, for one character.
+pub fn cdp_code(ch: char) -> String {
+    match ch {
+        '\n' | '\r' => "Enter".to_string(),
+        ' ' => "Space".to_string(),
+        c if c.is_ascii_alphabetic() => format!("Key{}", c.to_ascii_uppercase()),
+        c if c.is_ascii_digit() => format!("Digit{c}"),
+        _ => String::new(),
+    }
+}
+
+fn push_key_pair(steps: &mut Vec<CdpStep>, ch: char, index: &mut usize) {
+    let (key, code) = cdp_key(ch);
+    let text = if ch == '\n' || ch == '\r' { "\r".to_string() } else { ch.to_string() };
+    let mut down = serde_json::json!({
+        "type": "keyDown",
+        "key": key,
+        "code": cdp_code(ch),
+        "windowsVirtualKeyCode": code,
+        "nativeVirtualKeyCode": code,
+    });
+    if let Some(object) = down.as_object_mut() {
+        object.insert("text".to_string(), serde_json::Value::String(text.clone()));
+        object.insert("unmodifiedText".to_string(), serde_json::Value::String(text));
+    }
+    let up = serde_json::json!({
+        "type": "keyUp",
+        "key": key,
+        "code": cdp_code(ch),
+        "windowsVirtualKeyCode": code,
+        "nativeVirtualKeyCode": code,
+    });
+    steps.push(CdpStep {
+        method: "Input.dispatchKeyEvent",
+        params: down,
+        delay_ms: jitter_ms(*index, KEY_GAP_MS) as u64,
+    });
+    steps.push(CdpStep {
+        method: "Input.dispatchKeyEvent",
+        params: up,
+        delay_ms: jitter_ms(*index + 1, KEY_HOLD_MS) as u64,
+    });
+    *index += 2;
+}
+
+fn flush_plain_text(steps: &mut Vec<CdpStep>, plain: &mut String, index: &mut usize) {
+    if plain.is_empty() {
+        return;
+    }
+    steps.push(CdpStep {
+        method: "Input.insertText",
+        params: serde_json::json!({ "text": plain.clone() }),
+        delay_ms: jitter_ms(*index, KEY_GAP_MS) as u64,
+    });
+    *index += 1;
+    plain.clear();
+}
+
+/// Type `text` into whatever sits at `point`: focus it with a real click, then
+/// send the characters. ASCII travels as key down/up pairs; runs of non-ASCII
+/// travel as text insertion, which is both what an IME produces and what
+/// Chromium expects for characters that have no key code.
+pub fn cdp_type(point: Point, text: &str) -> Vec<CdpStep> {
+    let mut steps = vec![
+        mouse_step("mouseMoved", point, 0),
+        mouse_step("mousePressed", point, jitter_ms(1, MOVE_SETTLE_MS) as u64),
+        mouse_step("mouseReleased", point, jitter_ms(2, CLICK_HOLD_MS) as u64),
+    ];
+    let mut plain = String::new();
+    let mut index = 0usize;
+    for step in key_steps(text) {
+        match step {
+            KeyStep::Enter => {
+                flush_plain_text(&mut steps, &mut plain, &mut index);
+                push_key_pair(&mut steps, '\n', &mut index);
+            }
+            KeyStep::Char(ch) if ch.is_ascii() && !ch.is_ascii_control() => {
+                flush_plain_text(&mut steps, &mut plain, &mut index);
+                push_key_pair(&mut steps, ch, &mut index);
+            }
+            KeyStep::Char(ch) => plain.push(ch),
+        }
+    }
+    flush_plain_text(&mut steps, &mut plain, &mut index);
+    steps
+}
+
+/// One wheel notch at `point`. Positive `dy` scrolls the page down, matching the
+/// host's own action contract.
+pub fn cdp_wheel(point: Point, dy: i32) -> Vec<CdpStep> {
+    vec![CdpStep {
+        method: "Input.dispatchMouseEvent",
+        params: serde_json::json!({
+            "type": "mouseWheel",
+            "x": point.x,
+            "y": point.y,
+            "deltaX": 0,
+            "deltaY": dy,
+            "button": "none",
+        }),
+        delay_ms: 0,
+    }]
+}
+
+/// HTTP/1.1 request for one of the loopback DevTools endpoints.
+pub fn devtools_http_get(host: &str, path: &str) -> String {
+    format!("GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n")
+}
+
+/// WebSocket upgrade request (RFC 6455). The accept token is deliberately not
+/// verified: the socket is loopback-only and a 101 is all we need.
+pub fn devtools_ws_upgrade(host: &str, path: &str, key: &str) -> String {
+    format!(
+        "GET {path} HTTP/1.1\r\nHost: {host}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
+         Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n"
+    )
+}
+
+/// Everything after the blank line of an HTTP response.
+pub fn http_body(response: &[u8]) -> Option<&[u8]> {
+    let split = response.windows(4).position(|window| window == b"\r\n\r\n")?;
+    Some(&response[split + 4..])
+}
+
+/// `Content-Length` from a response header block, when it declares one. Needed
+/// because the DevTools server may hold the socket open, so end-of-body cannot
+/// be inferred from end-of-stream.
+pub fn http_content_length(headers: &[u8]) -> Option<usize> {
+    let text = std::str::from_utf8(headers).ok()?;
+    for line in text.lines() {
+        let Some((name, value)) = line.split_once(':') else {
+            continue;
+        };
+        if name.eq_ignore_ascii_case("content-length") {
+            return value.trim().parse::<usize>().ok();
+        }
+    }
+    None
+}
+
+/// Pick the content page out of a `/json/list` payload: exact URL match first,
+/// then the first page that is not one of our own trusted panes. Never invents a
+/// target — an empty result means injection must refuse rather than guess.
+pub fn devtools_target(targets: &[serde_json::Value], content_url: &str) -> Option<String> {
+    let page = |value: &&serde_json::Value| {
+        value.get("type").and_then(serde_json::Value::as_str) == Some("page")
+    };
+    let url = |value: &serde_json::Value| {
+        value.get("url").and_then(serde_json::Value::as_str).unwrap_or_default().to_string()
+    };
+    let exact = targets.iter().filter(page).find(|target| url(target) == content_url);
+    let fallback = targets
+        .iter()
+        .filter(page)
+        .find(|target| !url(target).starts_with("data:text/html;charset=utf-8"));
+    exact
+        .or(fallback)
+        .and_then(|target| target.get("webSocketDebuggerUrl").and_then(serde_json::Value::as_str))
+        .map(str::to_string)
+}
+
+/// A frame read off a DevTools socket.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WsFrame {
+    pub opcode: u8,
+    pub payload: Vec<u8>,
+    pub consumed: usize,
+}
+
+/// Encode one masked client text frame. Clients must mask; `nonce` supplies the
+/// four mask bytes, whose only job here is to be plausibly random.
+pub fn ws_text_frame(payload: &[u8], nonce: u32) -> Vec<u8> {
+    let key = nonce.to_be_bytes();
+    let mut frame = Vec::with_capacity(payload.len() + 14);
+    frame.push(0x81);
+    match payload.len() {
+        n if n < 126 => frame.push(0x80 | n as u8),
+        n if n <= u16::MAX as usize => {
+            frame.push(0x80 | 126);
+            frame.extend_from_slice(&(n as u16).to_be_bytes());
+        }
+        n => {
+            frame.push(0x80 | 127);
+            frame.extend_from_slice(&(n as u64).to_be_bytes());
+        }
+    }
+    frame.extend_from_slice(&key);
+    frame.extend(payload.iter().enumerate().map(|(i, byte)| byte ^ key[i % 4]));
+    frame
+}
+
+/// Parse one frame, answering `None` while the buffer is still incomplete.
+pub fn ws_parse_frame(buffer: &[u8]) -> Option<WsFrame> {
+    if buffer.len() < 2 {
+        return None;
+    }
+    let opcode = buffer[0] & 0x0f;
+    let masked = buffer[1] & 0x80 != 0;
+    let mut length = (buffer[1] & 0x7f) as usize;
+    let mut offset = 2usize;
+    match length {
+        126 => {
+            if buffer.len() < offset + 2 {
+                return None;
+            }
+            length = u16::from_be_bytes([buffer[offset], buffer[offset + 1]]) as usize;
+            offset += 2;
+        }
+        127 => {
+            if buffer.len() < offset + 8 {
+                return None;
+            }
+            let mut raw = [0u8; 8];
+            raw.copy_from_slice(&buffer[offset..offset + 8]);
+            length = u64::from_be_bytes(raw) as usize;
+            offset += 8;
+        }
+        _ => {}
+    }
+    if length > MAX_WS_FRAME {
+        return None;
+    }
+    let key = if masked {
+        if buffer.len() < offset + 4 {
+            return None;
+        }
+        let mut key = [0u8; 4];
+        key.copy_from_slice(&buffer[offset..offset + 4]);
+        offset += 4;
+        Some(key)
+    } else {
+        None
+    };
+    if buffer.len() < offset + length {
+        return None;
+    }
+    let mut payload = buffer[offset..offset + length].to_vec();
+    if let Some(key) = key {
+        for (i, byte) in payload.iter_mut().enumerate() {
+            *byte ^= key[i % 4];
+        }
+    }
+    Some(WsFrame { opcode, payload, consumed: offset + length })
 }
 
 /// Parse one model-proposed action. Unknown keys or out-of-range values are a
@@ -709,5 +1057,216 @@ mod tests {
         }
         assert!(chat_command("https://trilobite-chat.invalid/handover",&toolbar_url(),true,true,false,"GET").is_none());
         assert!(chat_command("https://trilobite-chat.invalid/handover",&source,false,true,false,"GET").is_none());
+    }
+}
+
+
+
+#[cfg(test)]
+mod cdp_tests {
+    use super::*;
+
+    fn params(step: &CdpStep) -> &serde_json::Value {
+        &step.params
+    }
+
+    #[test]
+    fn input_mode_defaults_to_devtools() {
+        assert_eq!(input_mode(None), InputMode::Devtools);
+        assert_eq!(input_mode(Some("")), InputMode::Devtools);
+        assert_eq!(input_mode(Some("native")), InputMode::Native);
+        assert_eq!(input_mode(Some("synthetic")), InputMode::Synthetic);
+        assert!(input_mode_synthetic(Some("synthetic")));
+        assert!(!input_mode_synthetic(None));
+    }
+
+    #[test]
+    fn cdp_click_moves_then_presses_then_releases() {
+        let steps = cdp_click(Point { x: 10, y: 20 });
+        let kinds: Vec<&str> = steps
+            .iter()
+            .map(|step| params(step).get("type").and_then(serde_json::Value::as_str).unwrap_or_default())
+            .collect();
+        assert_eq!(kinds, vec!["mouseMoved", "mousePressed", "mouseReleased"]);
+        assert!(steps.iter().all(|step| step.method == "Input.dispatchMouseEvent"));
+        assert_eq!(params(&steps[0]).get("x").and_then(serde_json::Value::as_i64), Some(10));
+        assert_eq!(params(&steps[0]).get("y").and_then(serde_json::Value::as_i64), Some(20));
+        // the press and release carry the left button, the move does not
+        assert_eq!(params(&steps[1]).get("button").and_then(serde_json::Value::as_str), Some("left"));
+        assert_eq!(params(&steps[2]).get("button").and_then(serde_json::Value::as_str), Some("left"));
+        assert_eq!(params(&steps[0]).get("button").and_then(serde_json::Value::as_str), Some("none"));
+        // pacing: the move is immediate, the press waits for it to settle
+        assert_eq!(steps[0].delay_ms, 0);
+        assert!(steps[1].delay_ms >= 40);
+        assert!(steps[2].delay_ms >= 30);
+    }
+
+    #[test]
+    fn cdp_type_uses_key_pairs_for_ascii_and_text_insertion_for_cjk() {
+        let steps = cdp_type(Point { x: 1, y: 2 }, "ab便携咖啡杯\n");
+        // three pointer steps to focus the field, then the characters
+        assert_eq!(params(&steps[0]).get("type").and_then(serde_json::Value::as_str), Some("mouseMoved"));
+        assert_eq!(params(&steps[1]).get("type").and_then(serde_json::Value::as_str), Some("mousePressed"));
+        assert_eq!(params(&steps[2]).get("type").and_then(serde_json::Value::as_str), Some("mouseReleased"));
+
+        let inserted: Vec<String> = steps
+            .iter()
+            .filter(|step| step.method == "Input.insertText")
+            .filter_map(|step| step.params.get("text").and_then(serde_json::Value::as_str).map(str::to_string))
+            .collect();
+        assert_eq!(inserted, vec!["便携咖啡杯".to_string()]);
+
+        let ascii_downs: Vec<String> = steps
+            .iter()
+            .filter(|step| step.method == "Input.dispatchKeyEvent")
+            .filter(|step| step.params.get("type").and_then(serde_json::Value::as_str) == Some("keyDown"))
+            .filter_map(|step| step.params.get("key").and_then(serde_json::Value::as_str).map(str::to_string))
+            .collect();
+        assert_eq!(ascii_downs, vec!["a".to_string(), "b".to_string(), "Enter".to_string()]);
+
+        // every key down is answered by a key up
+        let downs = steps.iter().filter(|s| s.params.get("type").and_then(serde_json::Value::as_str) == Some("keyDown")).count();
+        let ups = steps.iter().filter(|s| s.params.get("type").and_then(serde_json::Value::as_str) == Some("keyUp")).count();
+        assert_eq!(downs, ups);
+    }
+
+    #[test]
+    fn cdp_type_has_no_enter_without_a_trailing_newline() {
+        let steps = cdp_type(Point { x: 1, y: 2 }, "ab");
+        assert!(!steps.iter().any(|step| {
+            step.params.get("key").and_then(serde_json::Value::as_str) == Some("Enter")
+        }));
+    }
+
+    #[test]
+    fn cdp_key_maps_ascii_and_leaves_cjk_keyless() {
+        assert_eq!(cdp_key('a'), ("a".to_string(), 65));
+        assert_eq!(cdp_key('A'), ("A".to_string(), 65));
+        assert_eq!(cdp_key('7'), ("7".to_string(), 55));
+        assert_eq!(cdp_key(' '), (" ".to_string(), 32));
+        assert_eq!(cdp_key('\n'), ("Enter".to_string(), 13));
+        assert_eq!(cdp_key('便'), ("便".to_string(), 0));
+        assert_eq!(cdp_code('a'), "KeyA");
+        assert_eq!(cdp_code('7'), "Digit7");
+        assert_eq!(cdp_code(' '), "Space");
+        assert_eq!(cdp_code('便'), "");
+    }
+
+    #[test]
+    fn cdp_wheel_reports_the_delta_it_was_given() {
+        let steps = cdp_wheel(Point { x: 5, y: 6 }, 600);
+        assert_eq!(steps.len(), 1);
+        assert_eq!(steps[0].method, "Input.dispatchMouseEvent");
+        assert_eq!(steps[0].params.get("type").and_then(serde_json::Value::as_str), Some("mouseWheel"));
+        assert_eq!(steps[0].params.get("deltaY").and_then(serde_json::Value::as_i64), Some(600));
+    }
+
+    #[test]
+    fn ws_text_frame_round_trips_through_parse() {
+        for payload in [b"".as_slice(), b"{}".as_slice(), &[b'x'; 200][..]] {
+            let frame = ws_text_frame(payload, 0x0102_0304);
+            assert_eq!(frame[0], 0x81, "opcode should be a final text frame");
+            assert!(frame[1] & 0x80 != 0, "client frames must be masked");
+            let parsed = ws_parse_frame(&frame).expect("our own frame should parse");
+            assert_eq!(parsed.payload, payload);
+            assert_eq!(parsed.opcode, 0x1);
+            assert_eq!(parsed.consumed, frame.len());
+        }
+    }
+
+    #[test]
+    fn ws_parse_frame_waits_for_a_complete_frame() {
+        let frame = ws_text_frame(b"hello devtools", 7);
+        for cut in 1..frame.len() {
+            assert_eq!(ws_parse_frame(&frame[..cut]), None, "cut at {cut} should be incomplete");
+        }
+        assert!(ws_parse_frame(&frame).is_some());
+        // trailing bytes beyond one frame are left for the next parse
+        let mut two = frame.clone();
+        two.extend_from_slice(&frame);
+        let first = ws_parse_frame(&two).expect("first frame parses");
+        assert_eq!(first.consumed, frame.len());
+    }
+
+    #[test]
+    fn ws_parse_frame_reads_an_extended_length_header() {
+        // 126 is the marker for a 16-bit length, so exercise it explicitly
+        let mut partial = vec![0x81u8, 126];
+        partial.extend_from_slice(&(4u16).to_be_bytes());
+        partial.extend_from_slice(b"oo");
+        assert_eq!(ws_parse_frame(&partial), None, "16-bit length still needs a body");
+        let mut frame = vec![0x81u8, 126];
+        frame.extend_from_slice(&(4u16).to_be_bytes());
+        frame.extend_from_slice(b"abcd");
+        let parsed = ws_parse_frame(&frame).expect("unmasked server frame parses");
+        assert_eq!(parsed.payload, b"abcd");
+        assert_eq!(parsed.consumed, frame.len());
+    }
+
+    #[test]
+    fn ws_parse_frame_refuses_an_absurd_length() {
+        let mut frame = vec![0x81u8, 127];
+        frame.extend_from_slice(&((MAX_WS_FRAME + 1) as u64).to_be_bytes());
+        assert_eq!(ws_parse_frame(&frame), None);
+    }
+
+    #[test]
+    fn devtools_target_prefers_exact_url_and_never_picks_a_trusted_pane() {
+        let targets = serde_json::json!([
+            {"type":"page","title":"浏览器导航","url":"data:text/html;charset=utf-8;base64,AAA",
+             "webSocketDebuggerUrl":"ws://127.0.0.1:1/devtools/page/TOOLBAR"},
+            {"type":"page","title":"浏览器助手","url":"data:text/html;charset=utf-8;base64,BBB",
+             "webSocketDebuggerUrl":"ws://127.0.0.1:1/devtools/page/PANE"},
+            {"type":"page","title":"手动浏览测试页","url":"data:text/html;base64,CCC",
+             "webSocketDebuggerUrl":"ws://127.0.0.1:1/devtools/page/CONTENT"},
+        ]);
+        let list = targets.as_array().expect("array");
+
+        assert_eq!(
+            devtools_target(list, "data:text/html;base64,CCC").as_deref(),
+            Some("ws://127.0.0.1:1/devtools/page/CONTENT")
+        );
+        // an unknown URL falls back to the first page that is not a trusted pane
+        assert_eq!(
+            devtools_target(list, "https://example.com/").as_deref(),
+            Some("ws://127.0.0.1:1/devtools/page/CONTENT")
+        );
+        // if only trusted panes are present, refuse rather than guess
+        let panes = vec![targets[0].clone(), targets[1].clone()];
+        assert_eq!(devtools_target(&panes, "https://example.com/"), None);
+        assert_eq!(devtools_target(&[], "https://example.com/"), None);
+    }
+
+    #[test]
+    fn http_body_starts_after_the_blank_line() {
+        let response = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n[]";
+        assert_eq!(http_body(response), Some(b"[]".as_slice()));
+        assert_eq!(http_body(b"HTTP/1.1 200 OK\r\n"), None);
+    }
+
+    #[test]
+    fn http_content_length_reads_the_declared_body_size() {
+        let headers = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 42\r\n";
+        assert_eq!(http_content_length(headers), Some(42));
+        assert_eq!(http_content_length(b"HTTP/1.1 200 OK\r\ncontent-length: 7\r\n"), Some(7));
+        assert_eq!(http_content_length(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n"), None);
+        assert_eq!(http_content_length(b""), None);
+    }
+
+    #[test]
+    fn devtools_requests_carry_the_required_headers() {
+        let upgrade = devtools_ws_upgrade("127.0.0.1:9222", "/devtools/page/AB", "dGhlIHNhbXBsZSBub25jZQ==");
+        for needle in [
+            "GET /devtools/page/AB HTTP/1.1",
+            "Host: 127.0.0.1:9222",
+            "Upgrade: websocket",
+            "Connection: Upgrade",
+            "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==",
+            "Sec-WebSocket-Version: 13",
+        ] {
+            assert!(upgrade.contains(needle), "missing {needle:?} in upgrade request");
+        }
+        let get = devtools_http_get("127.0.0.1:9222", "/json/list");
+        assert!(get.starts_with("GET /json/list HTTP/1.1\r\nHost: 127.0.0.1:9222\r\n"));
     }
 }

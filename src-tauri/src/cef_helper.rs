@@ -90,6 +90,24 @@ fn helper_data_root(app_data_root: &Path) -> PathBuf {
     app_data_root.join("browser-cef")
 }
 
+/// Pick a loopback port for the helper's DevTools endpoint.
+///
+/// The action injector reaches the page over this socket, and CEF requires the
+/// port at launch — it cannot be opened later, and CEF never reports which port
+/// it picked, so one has to be chosen here. Setting `TLB_CEF_DEBUG_PORT=0` keeps
+/// it closed, which also turns agent input off; see the productization note in
+/// the probe's `main.rs` about splitting the content page into its own browser
+/// process before this ships.
+fn devtools_port(configured: Option<String>) -> String {
+    match configured {
+        Some(value) => value,
+        None => std::net::TcpListener::bind("127.0.0.1:0")
+            .and_then(|listener| listener.local_addr())
+            .map(|address| address.port().to_string())
+            .unwrap_or_else(|_| "0".to_string()),
+    }
+}
+
 /// Open the browser workspace on the CEF helper, falling back to WebKit.
 #[tauri::command]
 pub async fn open_cef_browser_workspace(
@@ -121,6 +139,10 @@ pub async fn open_cef_browser_workspace(
     let mut child = Command::new(&executable)
         .env("TLB_CEF_DATA_ROOT", &data_root)
         .env("TLB_CEF_CHAT_PIPE", "1")
+        .env(
+            "TLB_CEF_DEBUG_PORT",
+            devtools_port(std::env::var("TLB_CEF_DEBUG_PORT").ok()),
+        )
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -138,6 +160,15 @@ pub async fn open_cef_browser_workspace(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn devtools_port_prefers_the_configured_value_and_otherwise_picks_one() {
+        assert_eq!(devtools_port(Some("12345".into())), "12345");
+        // "0" is the documented way to keep the port closed
+        assert_eq!(devtools_port(Some("0".into())), "0");
+        let picked: u16 = devtools_port(None).parse().expect("a numeric port");
+        assert!(picked >= 1024, "an ephemeral port, not a privileged one");
+    }
 
     #[test]
     fn data_root_is_a_dedicated_child_of_the_app_data_dir() {
