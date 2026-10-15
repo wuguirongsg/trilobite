@@ -13,6 +13,8 @@
 
 ---
 
+[2026-10-15 23:29] VERIFY（CEF 启动崩溃）匹配用户报告与本机二进制 UUID；确认首标签等待 Browser 后才挂载违反 SDK 生命周期，窗口创建末尾亦有未保护 request_focus，为主线程 0xe0 崩溃主要嫌疑；重复 observer 的具体来源待原生调试，Mach rendezvous 为父进程退出后果。未改实现/features → ../product/backlog.md
+
 [2026-10-15 22:26] DONE（experimental）macOS 可见浏览器默认使用独立系统 Chrome + CDP，保留 Playwright 启动回退；两后端有头跨站/接管/重启及 Agent 定向回归 50 passed，Ozon/Windows 未验、features 不变 → sessions/2026-10-15-2226.md
 
 [2026-10-15 22:05] DESIGN（Proposed，Hermes CDP 技能对照）外部技能是对既有浏览器后端的流程封装，不替代驱动；Trilobite 的 research_agent 工具接入、人工接管与 H4 实验状态可复用。若接受独立 Chrome 窗口，CEF 自建 UI/驱动可暂缓；优先做现有工具的可选 CDP 后端并验收登录、跨站与恢复。未执行附件配置、未改实现/features → ../product/backlog.md

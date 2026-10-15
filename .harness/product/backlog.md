@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-15] [VERIFY·用户崩溃报告] CEF 多标签版本 bd6e97f 在 23:26 启动约 1.3 秒后 CrBrowserMain EXC_BAD_ACCESS at 0xe0；本机 bundle/framework UUID 与报告一致。已确认启动循环依赖：BindPendingTab 等 view.browser() 才 add_tab/挂载，但匹配 SDK cef_browser_view.h:53–54 规定先加入视图树才创建 Browser；on_window_created 未挂载首个 view，却仍在 host.rs:694 无条件 request_focus。该生命周期缺陷为崩溃主要嫌疑，具体 CEF 故障函数/重复 observer 来源尚未确认。日志 Mach rendezvous parent died 是主进程退出后的后果。后续应先挂载首个视图，再在创建完成后登记标签并延后安全聚焦；需原生实机回归。当前环境 LLDB 启动失败、独立 GUI probe exit -6，未据此宣称复现同一崩溃；本轮未改实现/features。
+
 - [2026-10-15] [用户·DESIGN] 用户提供 Hermes 的 `real-chrome-cdp-session` 技能，担心 Trilobite 的协作浏览器投入重复。该附件是依赖 Hermes 现有浏览器后端的启动/配置/人工登录流程说明，不是独立浏览器驱动；Trilobite 的 research_agent 工具、人工接管与 H4 检查点仍可复用。若外部可见 Chrome 满足用户目标，应优先以现有工具契约接入专用持久 Profile 的可选 CDP 后端，暂停新增 CEF 外观/自建驱动投入；是否最终放弃内嵌工作区待真实登录、跨站、恢复与用户体验验收后决定。附件中的全局私网放行、固定端口、`visibilityState` 判断不可直接当安全/可见性保证。
 
 - [2026-10-15] [用户·VERIFY] 用户提供独立正式版 Chrome + 专用 Profile + CDP 附着的实例，询问能否用于 Trilobite。隔离只读测试中，Chrome 155 固定非零 loopback 调试端口启动，Playwright 后附着成功；Ozon `/ch/` 初见短暂挑战页后转为 Seller 中文公开页，附着后页面 `navigator.webdriver=false`，公开根页也最终加载。`Page.goto(..., wait_until="domcontentloaded")` 曾超时但页面后来正常，须修订 CDP 导航就绪判定。先实现可选后端与虚构站点验收，不能推定登录/真实商家操作已通过；见 `docs/testing/2026-10-15-ozon-cdp-attach.md`。
