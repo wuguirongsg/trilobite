@@ -1,6 +1,12 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useLocale, useSetLocale, useT } from "../../i18n";
 import { PRESET_CORE_COLORS } from "../../lib/customAppearance";
+import {
+  disableOptionalFont,
+  enableOptionalFont,
+  isOptionalFontEnabled,
+  OPTIONAL_FONTS,
+} from "../../lib/optionalFonts";
 import { useThemeStore } from "../../stores/themeStore";
 import { useEditorPrefsStore, type MonacoThemeId } from "../../stores/editorPrefsStore";
 import { DiagramStyleSettings } from "./DiagramStyleSettings";
@@ -15,8 +21,88 @@ const FONT_PRESETS = [
   { label: "中文宋体", value: "'Noto Serif SC', 'Songti SC', 'STSong', Georgia, serif" },
   { label: "中文仿宋", value: "'STFangsong', 'FangSong', '仿宋', Georgia, serif" },
   { label: "英文衬线", value: "'Newsreader', Georgia, serif" },
+  {
+    label: "Maple Mono NF CN / CN（中文等宽）",
+    value: "'Maple Mono NF CN', 'Maple Mono CN', 'JetBrains Mono', ui-monospace, monospace",
+  },
   { label: "等宽字体", value: "'JetBrains Mono', ui-monospace, monospace" },
 ];
+
+/**
+ * 可选字体的按需下载控件：字库不随包分发，由用户在此启用后注入 `@font-face`。
+ * 逻辑见 lib/optionalFonts.ts（REQ-94）。
+ */
+function OptionalFontControl() {
+  const t = useT();
+  const font = OPTIONAL_FONTS[0];
+  const [enabled, setEnabled] = useState(() => (font ? isOptionalFontEnabled(font.id) : false));
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  if (!font) return null;
+
+  const onEnable = async () => {
+    setBusy(true);
+    setFailed(false);
+    try {
+      await enableOptionalFont(font.id);
+      setEnabled(true);
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onRemove = () => {
+    disableOptionalFont(font.id);
+    setEnabled(false);
+    setFailed(false);
+  };
+
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-outline-variant/20 pt-3">
+      <span className="text-2xs font-medium text-on-surface-variant/70">
+        {t("settings.appearance.code_font_optional_label")}
+      </span>
+      <span className="text-2xs text-on-surface-variant/50">
+        {t("settings.appearance.code_font_optional_hint")}
+      </span>
+      <div className="ml-auto flex items-center gap-2">
+        {enabled ? (
+          <>
+            <span className="text-2xs text-primary">
+              {t("settings.appearance.code_font_optional_enabled")}
+            </span>
+            <button
+              type="button"
+              onClick={onRemove}
+              className="rounded-lg border border-outline-variant/30 px-3 py-1.5 text-2xs text-on-surface-variant hover:bg-surface-container"
+            >
+              {t("settings.appearance.code_font_optional_remove")}
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            onClick={onEnable}
+            disabled={busy}
+            className="rounded-lg border border-outline-variant/30 px-3 py-1.5 text-2xs text-on-surface hover:bg-surface-container disabled:opacity-50"
+          >
+            {busy
+              ? t("settings.appearance.code_font_optional_downloading")
+              : t("settings.appearance.code_font_optional_enable")}
+          </button>
+        )}
+      </div>
+      {failed ? (
+        <span className="w-full text-2xs text-error">
+          {t("settings.appearance.code_font_optional_failed")}
+        </span>
+      ) : null}
+    </div>
+  );
+}
 
 function toColorInputValue(value: string): string {
   const m = value.trim().match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
@@ -233,6 +319,7 @@ export function SettingsAppearanceTab() {
             {t("settings.appearance.code_minimap")}
           </label>
         </div>
+        <OptionalFontControl />
       </div>
 
       {theme === "custom" ? (
