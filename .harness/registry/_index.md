@@ -13,6 +13,8 @@
 
 ---
 
+[2026-10-16 12:51] FIX 白色导航栏左右上角 24px 圆弧，衔接浅紫标签栏并保持原控件布局；5 JS 与 CEF 宽窄截图/六标签命中/保页关闭/exit 0 通过，已重打包，features 不变 → ../product/backlog.md
+
 [2026-10-16 12:42] FIX 激活标签长圆弧融合：两侧 36×22px 纯 CSS 凹弧、12px 顶部圆角，滚动留白鼠标穿透避免遮住新建按钮；5 JS 与 CEF 六标签首/中/末、1820/1024px 截图/命中/切换保页/关闭/exit 0 通过，重打包；features 不变 → ../product/backlog.md
 
 [2026-10-16 12:09] FIX CEF 整窗无法点击：对照确认控制 Overlay 原生输入路径触发，can_activate=false 亦失败；移除浮层及控制 BrowserView，改系统原生菜单，恢复动态拖动并保留主 Agent 门禁/退出 stop。用户确认点击/菜单/拖窗正常，50 Rust、8 JS、bins 严格 Clippy、控制/标签/exit 0 回归通过，features 不变 → ../../docs/testing/2026-10-16-cef-native-menu-input.md
