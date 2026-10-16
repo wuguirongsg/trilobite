@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-16] [用户·VERIFY] 多 Agent 会话并行卡顿：确认真实 run_chat 启动链直接同步 requests Host 回查，注入两个各 250ms 请求后 20ms 事件循环探针延至 529.9ms；Git 探测也同步执行。准入整轮限额云端 3/本地或 loopback 1，server 又未按会话模型覆盖分池，可造成错误排队。13 项既有并发回归通过但不覆盖真实 runner 阻塞；SQLite 每事件同步提交为空库平均 0.35ms，未证实为主因。待移除异步主链同步 I/O、统一会话准入配置并做实机采样/回归，未改产品实现或 features。见 `docs/testing/2026-10-16-chat-concurrency-investigation.md`。
+
 - [2026-10-16] [用户·BUILD/implemented experimental] Tbrowser 新增启动恢复（默认）/新标签页设置、独立首页和设置页；本机原子保存未关闭标签顺序/URL/激活位置，整窗退出保留、单标签关闭移除。56 Rust、8 JS、五轮原生重启/配置保存反馈/合成持久 Cookie/异常退出/末标签清空、地址栏回归 exit 0 通过，已重打包签名。恢复不含表单/DOM/历史，旧版未记录标签不可追溯，Windows 待验收；features 不变。见 `docs/testing/2026-10-16-tbrowser-session.md`。
 
 - [2026-10-16] [用户·FIX/implemented experimental] 浏览器新增独立 T/地球图标，显示名统一为 Tbrowser；主应用显示名统一 Trilobite，并补开发进程名。CEF 已重打包、签名及包内元数据/图标一致性检查；主应用编译通过，主应用 Dock 重启实测待确认。见 `docs/testing/2026-10-16-browser-branding.md`，features 不变。
@@ -347,6 +349,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 - [2026-09-07] [用户确认] 智能体自操作采用交错迭代：Goal Agenda 后插入类型化动作协议与 L0 应用内控制；主动消息 Outbox、设置变更提案在 Scheduler 与 Outcome 具备后再进入当前开发队列。详见 `docs/design/2026-09-07-agent-self-operation-control-plane-design.md`。
 
 ## 已知约束与坑
+
+- [2026-10-16] asyncio.Task 独立不代表跨会话无阻塞：Agent 共享事件循环，直接 requests/subprocess/SQLite 操作会暂停其他任务；准入当前按全局设置而非实际会话模型分池。优化不得删除项目权威校验、ContextVar 隔离或账本先持久化后广播语义。见 `docs/testing/2026-10-16-chat-concurrency-investigation.md`。
 
 - [2026-10-16] CEF Overlay 的 CDP renderer 点击通过不代表原生 OS 点击可用；本机原生浮层会导致整窗无法点击，can_activate=false 亦未解决。— 控制改用系统菜单，真实命中/拖动由用户实机确认，保留 observer/签名日志另查。
 

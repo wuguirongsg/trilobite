@@ -1,5 +1,7 @@
 # 工作中新增约束
 
+- [2026-10-16] 多会话共享 asyncio 事件循环，启动链同步 Host requests/Git 探测可跨会话阻塞；准入目前只看全局模型，不能假定会话模型覆盖已独立分池。两个模拟 250ms Host 请求让 20ms 探针延至 529.9ms；这是隔离机制复现，非生产 Host 延迟。后续优化须保留权威项目校验、工作区 ContextVar 隔离和账本先落盘后广播。— `docs/testing/2026-10-16-chat-concurrency-investigation.md`。
+
 - [2026-10-16] CEF 控制 Overlay 可导致整个窗口无法接收 OS 点击，即使 can_activate=false；CDP Input 绕过原生命中，不能替代实机鼠标验收。已移除浮层并改系统原生菜单，用户确认点击/菜单/拖动正常；此前 Overlay 生命周期记录仅为历史。— `docs/testing/2026-10-16-cef-native-menu-input.md`。
 
 - [2026-10-16] CEF 原生 Overlay 自带独立视图生命周期，隐藏不等于 Browser 已退出；需协调销毁 Overlay 并在 shell 视图结束后再次完成主窗口关闭。Escape 不触发 Chromium activation，只有固定本地菜单的纯 UI dismiss 允许无 activation，真实接管/隐私/停止仍要求用户手势。— `docs/testing/2026-10-16-cef-control-panel.md`。
