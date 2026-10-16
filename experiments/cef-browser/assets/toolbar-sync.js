@@ -1,7 +1,22 @@
 function syncToolbar(addressEncoded, back, forward, tabsEncoded) {
   const decode = value => new TextDecoder().decode(Uint8Array.from(atob(value), c => c.charCodeAt(0)));
   const address = document.getElementById('address');
-  if (address && document.activeElement !== address) address.value = decode(addressEncoded);
+  if (address) {
+    address.dataset.current = decode(addressEncoded);
+    if (document.activeElement !== address) address.value = address.dataset.current;
+    const go = document.getElementById('go');
+    if (go) {
+      const refresh = () => { go.hidden = !address.value.trim() || address.value === address.dataset.current; };
+      if (!address.dataset.bound) {
+        address.addEventListener('input', refresh);
+        address.addEventListener('keydown', event => {
+          if (event.key === 'Escape') { address.value = address.dataset.current; refresh(); }
+        });
+        address.dataset.bound = 'true';
+      }
+      refresh();
+    }
+  }
   document.getElementById('back').disabled = !back;
   document.getElementById('forward').disabled = !forward;
   const strip = document.getElementById('tabs');

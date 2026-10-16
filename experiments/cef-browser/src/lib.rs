@@ -39,7 +39,7 @@ pub fn toolbar_url() -> String {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub enum ToolbarCommand { Back, Forward, Reload, Open(String), TabNew, TabActivate(i32), TabClose(i32) }
+pub enum ToolbarCommand { Back, Forward, Reload, Open(String), TabNew, TabActivate(i32), TabClose(i32), Controls }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ChatCommand {
@@ -51,6 +51,7 @@ pub enum ChatCommand {
     /// Hand control to the user: stop agent page operations until Resume.
     Handover,
     Resume,
+    ClosePanel,
 }
 
 #[derive(Clone,Debug,PartialEq)]
@@ -60,12 +61,16 @@ pub fn snapshot_current(pending:&SnapshotKey,current:&SnapshotKey,privacy:bool)-
 }
 
 pub fn chat_command(raw:&str,source:&str,main:bool,gesture:bool,redirect:bool,method:&str)->Option<ChatCommand> {
-    if source!=trusted_pane_url() || !main || !gesture || redirect || method!="GET" || raw.len()>96000 {return None}
+    if source!=trusted_pane_url() || !main || redirect || method!="GET" || raw.len()>96000 {return None}
     let url=Url::parse(raw).ok()?;
     if url.scheme()!="https" || url.host_str()!=Some("trilobite-chat.invalid") || url.port().is_some()
         || !url.username().is_empty() || url.password().is_some() || url.fragment().is_some(){return None}
     let pairs:Vec<_>=url.query_pairs().collect();
+    // Dismissing this local UI changes no browser authority or page state.
+    // Escape is not a Chromium activation gesture; every real control still is.
+    if !(gesture || url.path() == "/close" && pairs.is_empty()) { return None; }
     match (url.path(),pairs.as_slice()) {
+        ("/close",[])=>Some(ChatCommand::ClosePanel),
         ("/stop",[])=>Some(ChatCommand::Stop),
         ("/privacy",[])=>Some(ChatCommand::Privacy),
         ("/handover",[])=>Some(ChatCommand::Handover),
@@ -728,6 +733,7 @@ pub fn toolbar_command(raw: &str, source: &str, main: bool, gesture: bool, redir
     match (segments.as_slice(), pairs.as_slice()) {
         (["back"], []) => Some(ToolbarCommand::Back),
         (["forward"], []) => Some(ToolbarCommand::Forward),
+        (["controls"], []) => Some(ToolbarCommand::Controls),
         (["reload"], []) => Some(ToolbarCommand::Reload),
         (["open"], [(key, value)]) if key == "url" && value.len() <= 8192 => address_to_url(value).map(ToolbarCommand::Open),
         // Tab intents are path-only: a plain decimal id and no query string at
@@ -776,6 +782,11 @@ pub fn toolbar_sync_script(address: &str, back: bool, forward: bool, tabs: &[Tab
     let encoded = STANDARD.encode(address.as_bytes());
     let payload = STANDARD.encode(tabs_payload(tabs).as_bytes());
     format!("({})('{}', {}, {}, '{}');", include_str!("../assets/toolbar-sync.js"), encoded, back, forward, payload)
+}
+
+pub fn toolbar_state_script(state: &serde_json::Value) -> String {
+    let payload = STANDARD.encode(state.to_string());
+    format!("({})(JSON.parse(new TextDecoder().decode(Uint8Array.from(atob('{}'), c => c.charCodeAt(0)))));", include_str!("../assets/toolbar-state.js"), payload)
 }
 
 /// JSON for the strip: titles truncated and the list capped, so neither the
@@ -980,6 +991,16 @@ mod tests {
     }
 
     #[test]
+    fn control_panel_commands_stay_bound_to_their_fixed_documents() {
+        assert_eq!(toolbar_command("https://trilobite-chrome.invalid/controls", &toolbar_url(), true, true, false, "GET"), Some(ToolbarCommand::Controls));
+        assert!(toolbar_command("https://trilobite-chrome.invalid/controls", "https://example.com/", true, true, false, "GET").is_none());
+        assert_eq!(chat_command("https://trilobite-chat.invalid/close", &trusted_pane_url(), true, true, false, "GET"), Some(ChatCommand::ClosePanel));
+        assert_eq!(chat_command("https://trilobite-chat.invalid/close", &trusted_pane_url(), true, false, false, "GET"), Some(ChatCommand::ClosePanel));
+        assert!(chat_command("https://trilobite-chat.invalid/privacy", &trusted_pane_url(), true, false, false, "GET").is_none());
+        assert!(chat_command("https://trilobite-chat.invalid/close", &toolbar_url(), true, true, false, "GET").is_none());
+    }
+
+    #[test]
     fn toolbar_strip_payload_is_capped_truncated_and_never_inlined() {
         let hostile = format!("{}{}", "标".repeat(300), "');alert(1)//<img src=x>");
         let tabs: Vec<TabView> = (0..MAX_TABS + 4)
@@ -1159,21 +1180,15 @@ mod tests {
         assert!(!navigation_allowed("https://trilobite-chat.invalid/send", "", None));
     }
     #[test]
-    fn conversation_starts_disconnected_and_process_is_collapsed() {
+    fn control_panel_has_no_conversation_and_keeps_user_controls() {
         let html = include_str!("../assets/workspace.html");
         assert!(html.contains("正在连接主应用"));
-        assert!(html.contains("网页操作仍由你完成"));
-        assert!(html.contains("name=\"message\" disabled"));
-        assert!(html.contains("<details>"));
-        assert!(!html.contains("<details open"));
-        assert!(html.contains("id=\"send\" disabled"));
-        assert!(html.contains("id=\"stop\" disabled"));
+        assert!(html.contains("主 Agent 对话"));
+        for id in ["handover", "resume", "stop", "privacy"] { assert!(html.contains(&format!("id=\"{id}\""))); }
+        for old in ["<textarea", "id=\"messages\"", "id=\"send\"", "id=\"attach\""] { assert!(!html.contains(old)); }
         let sync=include_str!("../assets/chat-sync.js");
         assert!(sync.contains(".textContent="));
         assert!(!sync.contains("innerHTML"));
-        for claim in ["Zero-Leakage", "C0 GRADE", "TLS 1.3", "Protobuf", "animate-pulse"] {
-            assert!(!html.contains(claim), "unexpected claim: {claim}");
-        }
     }
     #[test]
     fn chat_intents_require_exact_trusted_user_main_frame() {

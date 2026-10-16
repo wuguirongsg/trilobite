@@ -4,14 +4,15 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 const source = readFileSync(new URL('../assets/toolbar-sync.js', import.meta.url), 'utf8');
 class Element {
-  constructor() { this.children = []; this.dataset = {}; this.attrs = {}; }
+  constructor() { this.children = []; this.dataset = {}; this.attrs = {}; this.events = {}; }
+  addEventListener(name, callback) { this.events[name] = callback; }
   appendChild(child) { this.children.push(child); }
   replaceChildren(...children) { this.children = children; }
   setAttribute(key, value) { this.attrs[key] = value; }
   scrollIntoView() { this.scrolled = true; }
 }
 function render() {
-  const ids = Object.fromEntries(['address','back','forward','tabs'].map(id => [id, new Element()]));
+  const ids = Object.fromEntries(['address','back','forward','tabs','go','controls','control-state'].map(id => [id, new Element()]));
   const document = { getElementById: id => ids[id], createElement: () => new Element(), createElementNS: () => new Element() };
   const sync = vm.runInNewContext('(' + source + ')', {document, TextDecoder, Uint8Array, atob});
   const encode = value => Buffer.from(value).toString('base64');
@@ -50,4 +51,23 @@ test('sync preserves an address being edited and hides data URL payload in untit
   r.update('https://example.com/',[{id:1,title:'',url:'data:text/html;base64,AAAA',active:true}]);
   assert.equal(r.ids.address.value,'正在输入');
   assert.equal(r.ids.tabs.children[0].children[0].children[0].children[0].textContent,'新标签');
+});
+
+test('in-field go arrow follows changed input and Escape restores the current URL', () => {
+  const r=render(); r.update('https://example.com/a',[]);
+  assert.equal(r.ids.go.hidden,true);
+  r.ids.address.value='example.com/b';r.ids.address.events.input();
+  assert.equal(r.ids.go.hidden,false);
+  r.ids.address.events.keydown({key:'Escape'});
+  assert.equal(r.ids.address.value,'https://example.com/a');
+  assert.equal(r.ids.go.hidden,true);
+  r.ids.address.value=' ';r.ids.address.events.input();assert.equal(r.ids.go.hidden,true);
+});
+test('control button state is projected from native connection, privacy and ownership', () => {
+  const r=render();
+  const script=readFileSync(new URL('../assets/toolbar-state.js',import.meta.url),'utf8');
+  const sync=vm.runInNewContext('('+script+')',{document:r.document});
+  for (const [state,label] of [[{},'未连接'],[{connected:true},'手动浏览'],[{connected:true,operating:true},'Agent 操作中'],[{connected:true,handover:true},'你来操作'],[{privacy:true},'隐私模式']]) {
+    sync({...state,open:true});assert.equal(r.ids['control-state'].textContent,label);assert.equal(r.ids.controls.attrs['aria-expanded'],'true');
+  }
 });

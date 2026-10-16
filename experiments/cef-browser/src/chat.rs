@@ -158,16 +158,26 @@ pub fn navigating() {
     });
     sync();
 }
+pub fn toolbar_state() -> Value {
+    STATE.with(|state| {
+        let s = state.borrow();
+        json!({"connected":s.connected,"privacy":s.privacy,"handover":s.handover,
+            "operating":s.operating || s.op.is_some() || s.nav.is_some(),
+            "open":crate::host::controls_open()})
+    })
+}
+
 fn sync() {
     STATE.with(|state| {
         let mut s=state.borrow_mut();
         let Some(frame)=s.pane.as_ref().and_then(|b|b.main_frame()) else{return};
         if CefString::from(&frame.url()).to_string()!=trilobite_cef_c0::trusted_pane_url(){return}
-        let data=json!({"connected":s.connected,"busy":s.busy,"privacy":s.privacy,"control":!s.handover,"operating":s.operating,"messages":s.messages,"log":s.log,"status":s.status,"clear":s.clear,"draft":s.draft});
+        let data=json!({"connected":s.connected,"busy":s.busy,"privacy":s.privacy,"control":!s.handover,"operating":s.operating || s.op.is_some() || s.nav.is_some(),"messages":s.messages,"log":s.log,"status":s.status,"clear":s.clear,"draft":s.draft});
         s.clear=false;s.draft.clear();
         let script=format!("{{const state=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob('{}'),c=>c.charCodeAt(0))));{}}}",STANDARD.encode(data.to_string()),include_str!("../assets/chat-sync.js"));
         frame.execute_java_script(Some(&CefString::from(script.as_str())),None,0);
     });
+    crate::host::sync_toolbar();
 }
 fn fail(message: &str) {
     STATE.with(|s| {
@@ -349,6 +359,7 @@ fn page_op(event: &Value) {
 
 fn reply_op(id: &str, ok: bool, data: Value) {
     send(json!({"type":"op_result","id":id,"ok":ok,"data":data}));
+    sync();
 }
 
 /// Tab management for the agent: list / open / activate / close.
@@ -686,6 +697,7 @@ fn take_op(id: &str) -> bool {
 pub fn command(command: trilobite_cef_c0::ChatCommand) {
     use trilobite_cef_c0::ChatCommand;
     match command {
+        ChatCommand::ClosePanel => crate::host::set_controls_open(false),
         ChatCommand::Privacy => {
             STATE.with(|s| {
                 let mut s = s.borrow_mut();
@@ -731,18 +743,10 @@ pub fn command(command: trilobite_cef_c0::ChatCommand) {
             sync();
         }
         ChatCommand::Stop => {
-            STATE.with(|s| {
-                let mut s = s.borrow_mut();
-                if s.pending.take().is_some() {
-                    s.busy = false;
-                    s.operating = false;
-                    s.status = "已取消页面读取，未发送。".into();
-                } else if s.busy {
-                    send(json!({"type":"stop"}));
-                    s.status = "正在停止…".into();
-                }
-            });
-            sync();
+            // Main-agent page requests use the same handover gate as paced input.
+            // Stop bars subsequent browser actions until the user hands back.
+            self::command(ChatCommand::Handover);
+            send(json!({"type":"stop"}));
         }
         ChatCommand::Send { text, attach } => {
             let allowed = STATE.with(|s| {
@@ -1013,7 +1017,7 @@ wrap_task! {
             STATE.with(|s|{
                 let mut s=s.borrow_mut();
                 match event.get("type").and_then(Value::as_str) {
-                    Some("connected") if event.get("version")==Some(&json!(1))=>{s.connected=true;s.status="对话已连接；操作由你授权后 Agent 才可执行。".into();}
+                    Some("connected") if event.get("version")==Some(&json!(1))=>{s.connected=true;s.status="已连接主 Agent；可在控制面板随时接管。".into();}
                     Some("token") if s.busy=>{
                         if let Some(last)=s.messages.last_mut() {
                             let text=last["text"].as_str().unwrap_or("").to_string();

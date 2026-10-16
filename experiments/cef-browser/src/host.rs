@@ -16,6 +16,8 @@ thread_local! {
     static TOOLBAR_BROWSER: RefCell<Option<Browser>> = const { RefCell::new(None) };
     // Content-browser factory inputs, kept so a tab can be opened after startup.
     static CONTENT_SOURCE: RefCell<Option<ContentSource>> = const { RefCell::new(None) };
+    static CONTROL_OVERLAY: RefCell<Option<OverlayController>> = const { RefCell::new(None) };
+    static TOOLBAR_DRAG: RefCell<Vec<DraggableRegion>> = const { RefCell::new(Vec::new()) };
     static WORKSPACE_WINDOW: RefCell<Option<Window>> = const { RefCell::new(None) };
 }
 
@@ -238,6 +240,11 @@ pub fn open_tab(url: &str) -> Result<i32, String> {
 /// Close one tab. The entry is dropped in the lifecycle handler, once the browser
 /// has actually gone, so the registry never names a dead browser.
 pub fn close_tab(id: i32) -> bool {
+    if tab_count() == 1 && is_tab_browser(id) {
+        close_all();
+        if let Some(window) = WORKSPACE_WINDOW.with(|cell| cell.borrow().clone()) { window.close(); }
+        return true;
+    }
     let browser = TABS.with(|cell| {
         cell.borrow()
             .iter()
@@ -316,6 +323,27 @@ fn mark_loading(browser_id: i32, back: bool, forward: bool) {
 wrap_app! {
     pub struct ProbeApp { initial: String, fixture: String, fixture_port: Option<u16> }
     impl App {
+        // macOS 上 Chromium 把 cookie/本地状态的对称密钥放在登录钥匙串的
+        // "Chromium Safe Storage" 条目里（条目名来自未品牌化的 libcef，不随我们的
+        // CFBundleDisplayName 变）。本 bundle 是 ad-hoc 签名，代码身份每次重建都会变，
+        // 于是「始终允许」写进 ACL 的那条记录对下一个构建不再成立：每次启动都重新弹框，
+        // 且弹框存在期间会挡住页面导航。
+        //
+        // 在钩子里追加开关是 CEF 唯一还认的路径：进程命令行对我们关了两道
+        // （main.rs 的 command_line_args_disabled: 1，以及 main() 自身的 argv 守卫），
+        // 但按 CefSettings 文档，在 OnBeforeCommandLineProcessing 里追加的参数仍会被应用。
+        // 之后 cookie 改用 Chromium 内置密钥而非钥匙串，授权框不再出现。
+        fn on_before_command_line_processing(
+            &self,
+            _process_type: Option<&CefString>,
+            command_line: Option<&mut CommandLine>,
+        ) {
+            let Some(command_line) = command_line else {
+                return;
+            };
+            command_line.append_switch(Some(&CefString::from("use-mock-keychain")));
+        }
+
         fn browser_process_handler(&self) -> Option<BrowserProcessHandler> {
             Some(ProbeProcess::new(self.initial.clone(), self.fixture.clone(), self.fixture_port))
         }
@@ -389,7 +417,7 @@ wrap_browser_view_delegate! {
     }
 }
 
-fn sync_toolbar() {
+pub fn sync_toolbar() {
     let active = ACTIVE_TAB.with(Cell::get);
     let (address, back, forward, tabs) = TABS.with(|cell| {
         let tabs = cell.borrow();
@@ -411,10 +439,31 @@ fn sync_toolbar() {
     TOOLBAR_BROWSER.with(|cell| {
         if let Some(frame) = cell.borrow().as_ref().and_then(|browser| browser.main_frame())
             && CefString::from(&frame.url()).to_string() == trilobite_cef_c0::toolbar_url() {
-            let script = trilobite_cef_c0::toolbar_sync_script(&address, back, forward, &tabs);
+            let script = trilobite_cef_c0::toolbar_sync_script(&address, back, forward, &tabs)
+                + &trilobite_cef_c0::toolbar_state_script(&crate::chat::toolbar_state());
             frame.execute_java_script(Some(&CefString::from(script.as_str())), None, 0);
         }
     });
+}
+
+pub fn controls_open() -> bool {
+    CONTROL_OVERLAY.with(|cell| cell.borrow().as_ref().is_some_and(|o| o.is_valid() == 1 && o.is_visible() == 1))
+}
+
+pub fn set_controls_open(open: bool) {
+    let overlay = CONTROL_OVERLAY.with(|cell| cell.borrow().clone());
+    if let Some(overlay) = overlay && overlay.is_valid() == 1 {
+        overlay.set_visible(i32::from(open));
+        if open && let Some(view) = overlay.contents_view() { view.request_focus(); }
+    }
+    sync_toolbar();
+}
+
+fn position_controls(window: &Window) {
+    let overlay = CONTROL_OVERLAY.with(|cell| cell.borrow().clone());
+    if let Some(overlay) = overlay && overlay.is_valid() == 1 {
+        overlay.set_bounds(Some(&Rect { x: window.bounds().width - 352, y: TOOLBAR_HEIGHT as i32, width: 340, height: 360 }));
+    }
 }
 
 // User-approved Stitch palette, shared with the fixed local conversation preview.
@@ -472,7 +521,9 @@ fn update_titlebar_drag_regions(window: &Window) {
             draggable: 1,
         },
     ];
-    window.set_draggable_regions(Some(&regions));
+    let dynamic = TOOLBAR_DRAG.with(|cell| cell.borrow().clone());
+    if dynamic.is_empty() { window.set_draggable_regions(Some(&regions)); }
+    else { window.set_draggable_regions(Some(&dynamic)); eprintln!("C0 titlebar drag regions applied: {}", dynamic.len()); }
 }
 
 // Supplies the fixed main-axis height of the toolbar row inside the vertical root.
@@ -526,8 +577,8 @@ wrap_display_handler! {
 wrap_panel_delegate! {
     struct TrustedPane {}
     impl ViewDelegate {
-        fn preferred_size(&self, _view: Option<&mut View>) -> Size { Size { width: 360, height: 760 } }
-        fn minimum_size(&self, _view: Option<&mut View>) -> Size { Size { width: 360, height: 420 } }
+        fn preferred_size(&self, _view: Option<&mut View>) -> Size { Size { width: 340, height: 360 } }
+        fn minimum_size(&self, _view: Option<&mut View>) -> Size { Size { width: 340, height: 360 } }
     }
     impl PanelDelegate {}
 }
@@ -543,8 +594,9 @@ wrap_window_delegate! {
         fn on_theme_colors_changed(&self, window: Option<&mut Window>, _chrome_theme: i32) {
             if let Some(window) = window { apply_chrome_theme(window); }
         }
-        fn on_window_bounds_changed(&self, window: Option<&mut Window>, _new_bounds: Option<&Rect>) {
-            if let Some(window) = window { update_titlebar_drag_regions(window); }
+        fn on_window_bounds_changed(&self, window: Option<&mut Window>, new_bounds: Option<&Rect>) {
+            if let Some(b) = new_bounds { eprintln!("C0 workspace bounds: {} {} {} {}", b.x, b.y, b.width, b.height); }
+            if let Some(window) = window { update_titlebar_drag_regions(window); position_controls(window); }
         }
         fn can_resize(&self, _window: Option<&mut Window>) -> i32 { 1 }
         fn can_maximize(&self, _window: Option<&mut Window>) -> i32 { 1 }
@@ -596,18 +648,9 @@ wrap_window_delegate! {
                 let mut chrome_view = View::from(&chrome);
                 toolbar.add_child_view(Some(&mut chrome_view));
 
-                // Content row: tab stack (flex) + fixed trusted pane.
+                // Full-width webpage; controls live in a separate overlay.
                 let content = panel_create(None).expect("CEF content panel");
-                let content_settings = BoxLayoutSettings {
-                    horizontal: 1,
-                    between_child_spacing: 1,
-                    default_flex: 1,
-                    cross_axis_alignment: AxisAlignment::STRETCH,
-                    ..Default::default()
-                };
-                let content_layout = content
-                    .set_to_box_layout(Some(&content_settings))
-                    .expect("CEF content layout");
+                content.set_to_fill_layout().expect("CEF content layout");
                 // Every content tab is a child of this stack, which is a fill
                 // layout: switching tabs flips visibility instead of re-parenting,
                 // so a background tab keeps its browser, DOM and login state.
@@ -630,11 +673,7 @@ wrap_window_delegate! {
                 trusted_pane.add_child_view(Some(&mut trusted_view));
 
                 let mut stack_child = View::from(&stack);
-                let mut trusted_pane_view = View::from(&trusted_pane);
                 content.add_child_view(Some(&mut stack_child));
-                content.add_child_view(Some(&mut trusted_pane_view));
-                content_layout.set_flex_for_view(Some(&mut stack_child), 1);
-                content_layout.set_flex_for_view(Some(&mut trusted_pane_view), 0);
 
                 // 1px hairline under the toolbar, like the WebKit chrome border.
                 let mut hairline_delegate = HairlinePane::new();
@@ -652,6 +691,10 @@ wrap_window_delegate! {
 
                 let mut root_view = View::from(&root);
                 window.add_child_view(Some(&mut root_view));
+                let mut control_view = View::from(&trusted_pane);
+                let overlay = window.add_overlay_view(Some(&mut control_view), DockingMode::CUSTOM, 1).expect("CEF controls overlay");
+                CONTROL_OVERLAY.with(|cell| *cell.borrow_mut() = Some(overlay));
+                position_controls(window);
 
                 apply_chrome_theme(window);
                 window.theme_changed();
@@ -674,6 +717,8 @@ wrap_window_delegate! {
         }
         fn on_window_destroyed(&self, _window: Option<&mut Window>) {
             eprintln!("Workspace native window destroyed");
+            CONTROL_OVERLAY.with(|cell| cell.borrow_mut().take());
+            TOOLBAR_DRAG.with(|cell| cell.borrow_mut().clear());
             TABS.with(|cell| cell.borrow_mut().clear());
             TAB_STACK.with(|cell| cell.borrow_mut().take());
             self.browser_view.borrow_mut().take();
@@ -693,6 +738,10 @@ wrap_window_delegate! {
 wrap_client! {
     struct ProbeClient { life: LifeSpanHandler, requests: RequestHandler, loading: LoadHandler }
     impl Client {
+        fn focus_handler(&self) -> Option<FocusHandler> { Some(ContentFocus::new()) }
+
+        fn keyboard_handler(&self) -> Option<KeyboardHandler> { Some(ControlKeys::new()) }
+
         fn life_span_handler(&self) -> Option<LifeSpanHandler> { Some(self.life.clone()) }
         fn display_handler(&self) -> Option<DisplayHandler> { Some(AddressSync::new()) }
         fn load_handler(&self) -> Option<LoadHandler> { Some(self.loading.clone()) }
@@ -746,6 +795,10 @@ wrap_load_handler! {
 wrap_client! {
     struct ToolbarClient { life: LifeSpanHandler, requests: RequestHandler, loading: LoadHandler }
     impl Client {
+        fn drag_handler(&self) -> Option<DragHandler> { Some(ToolbarDrag::new()) }
+
+        fn keyboard_handler(&self) -> Option<KeyboardHandler> { Some(ControlKeys::new()) }
+
         fn life_span_handler(&self) -> Option<LifeSpanHandler> { Some(self.life.clone()) }
         fn load_handler(&self) -> Option<LoadHandler> { Some(self.loading.clone()) }
         fn request_handler(&self) -> Option<RequestHandler> { Some(self.requests.clone()) }
@@ -774,6 +827,57 @@ wrap_request_handler! {
             // Every command URL and every unrecognized navigation is canceled;
             // no request to the reserved hostname reaches the network.
             1
+        }
+    }
+}
+
+wrap_drag_handler! {
+    struct ToolbarDrag;
+    impl DragHandler {
+        fn on_draggable_regions_changed(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, regions: Option<&[DraggableRegion]>) {
+            let known = browser.is_some_and(|browser| TOOLBAR_BROWSER.with(|cell| cell.borrow().as_ref().is_some_and(|b| b.identifier() == browser.identifier())));
+            if !known || !frame.is_some_and(|f| f.is_main() == 1 && CefString::from(&f.url()).to_string() == trilobite_cef_c0::toolbar_url()) { return; }
+            let clipped = regions.unwrap_or_default().iter().filter_map(|r| {
+                let top = r.bounds.y.max(0);
+                let bottom = (r.bounds.y + r.bounds.height).min(TITLEBAR_HEIGHT as i32);
+                (bottom > top).then_some(DraggableRegion { bounds: Rect { y: top, height: bottom - top, ..r.bounds }, draggable: r.draggable })
+            }).collect();
+            TOOLBAR_DRAG.with(|cell| *cell.borrow_mut() = clipped);
+            if let Some(window) = WORKSPACE_WINDOW.with(|cell| cell.borrow().clone()) { update_titlebar_drag_regions(&window); }
+        }
+    }
+}
+
+wrap_task! {
+    struct DestroyControlOverlay;
+    impl Task {
+        fn execute(&self) {
+            let overlay = CONTROL_OVERLAY.with(|cell| cell.borrow_mut().take());
+            if let Some(overlay) = overlay && overlay.is_valid() == 1 { overlay.destroy(); }
+        }
+    }
+}
+
+wrap_task! {
+    struct DismissControls;
+    impl Task { fn execute(&self) { set_controls_open(false); } }
+}
+wrap_keyboard_handler! {
+    struct ControlKeys;
+    impl KeyboardHandler {
+        fn on_pre_key_event(&self, _browser: Option<&mut Browser>, event: Option<&KeyEvent>, _os_event: *mut u8, _shortcut: Option<&mut i32>) -> i32 {
+            if controls_open() && event.is_some_and(|e| e.windows_key_code == 27 && e.type_ == KeyEventType::RAWKEYDOWN) {
+                let mut task = DismissControls::new(); post_task(ThreadId::UI, Some(&mut task)); return 1;
+            }
+            0
+        }
+    }
+}
+wrap_focus_handler! {
+    struct ContentFocus;
+    impl FocusHandler {
+        fn on_got_focus(&self, _browser: Option<&mut Browser>) {
+            if controls_open() { let mut task = DismissControls::new(); post_task(ThreadId::UI, Some(&mut task)); }
         }
     }
 }
@@ -815,6 +919,7 @@ wrap_task! {
             // Manual chrome never reaches a background tab: the address bar and
             // the history buttons belong to whichever tab is in front.
             match &self.command {
+                ToolbarCommand::Controls => set_controls_open(!controls_open()),
                 ToolbarCommand::TabNew => {
                     let url = CONTENT_SOURCE.with(|cell| cell.borrow().as_ref().map(|source| source.initial.clone()));
                     match url {
@@ -843,6 +948,8 @@ wrap_task! {
 wrap_client! {
     struct TrustedClient { life: LifeSpanHandler, requests: RequestHandler, loading:LoadHandler }
     impl Client {
+        fn keyboard_handler(&self) -> Option<KeyboardHandler> { Some(ControlKeys::new()) }
+
         fn life_span_handler(&self) -> Option<LifeSpanHandler> { Some(self.life.clone()) }
         fn request_handler(&self) -> Option<RequestHandler> { Some(self.requests.clone()) }
         fn load_handler(&self) -> Option<LoadHandler> { Some(self.loading.clone()) }
@@ -913,6 +1020,10 @@ wrap_life_span_handler! {
             }
         }
         fn do_close(&self, browser: Option<&mut Browser>) -> i32 {
+            eprintln!("C0 close ready: id={:?}; content={}", browser.as_ref().map(|b| b.identifier()), self.external_view);
+            if browser.as_ref().is_some_and(|b| crate::chat::is_pane(b)) {
+                let mut task = DestroyControlOverlay::new(); post_task(ThreadId::UI, Some(&mut task)); return 1;
+            }
             if self.external_view && tab_count() > 1 && let Some(browser) = browser {
                 // Alloy's default closes the top-level window. Detach just this
                 // ready-to-close tab instead; dropping its view completes close.
@@ -935,8 +1046,8 @@ wrap_life_span_handler! {
                     }
                 });
                 let empty = BROWSERS.with(|b| { let mut b = b.borrow_mut(); b.retain(|v| v.identifier() != id); b.is_empty() });
-                eprintln!("Workspace view closed; all closed: {empty}");
-                if empty {
+                eprintln!("Workspace view closed; id={id}; content={}; tabs={}; all closed: {empty}", self.external_view, tab_count());
+                if empty || !self.external_view || tab_count() == 0 {
                     let mut task = FinishWindowClose::new();
                     post_task(ThreadId::UI, Some(&mut task));
                 }

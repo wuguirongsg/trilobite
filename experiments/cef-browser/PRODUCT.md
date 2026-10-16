@@ -48,3 +48,7 @@ Unknowns: effective sandbox enforcement, IME and Windows acceptance remain open.
 - Real webpage and working navigation take priority over mock chrome.
 - Control and capability labels must describe actual state.
 - No new high-privilege page bridge as a shortcut to visual fidelity.
+
+## 2026-10-16 Browser controls refinement
+
+Implemented experimentally: full-width webpage with top titlebar tabs; address-bar trailing go arrow while editing; status/control toggle after the omnibox; separate trusted native dropdown overlay for privacy, handover/resume and browser stop. Conversation now uses the main Agent, so the browser's old right conversation/composer is removed. Tab-strip blank space is draggable and interactive tabs/buttons are excluded. Existing private browser-op routing and user gesture/origin checks remain in place; earlier side-panel presentation descriptions above are historical.

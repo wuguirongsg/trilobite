@@ -71,8 +71,8 @@ with (root/'cef.log').open('w') as log:
    aid=active()
    click('.newtab');wait("document.querySelectorAll('.tab').length===2")
    bid=active();assert bid!=aid
-   ev("document.getElementById('address').value="+json.dumps(url+'/b'))
-   click('.open');wait("document.querySelector('.tab.active .label').textContent==='新页面 B'")
+   ev("document.getElementById('address').value="+json.dumps(url+'/b')+";document.getElementById('address').dispatchEvent(new Event('input'))")
+   click('#go');wait("document.querySelector('.tab.active .label').textContent==='新页面 B'")
    click(f'[data-tab-id="{aid}"] .label')
    assert ev("document.getElementById('keep').value",fc)=='切回后仍然保留'
    wait("document.getElementById('address').value==="+json.dumps(url+'/a'))
@@ -95,7 +95,7 @@ with (root/'cef.log').open('w') as log:
    # CSS at the supported minimum width using the page's device metrics.
    tc.send('Emulation.setDeviceMetricsOverride',{'width':1024,'height':92,'deviceScaleFactor':2,'mobile':False})
    wait("innerWidth===1024")
-   assert ev("document.querySelector('header').getBoundingClientRect().y===40 && document.querySelector('.open').getBoundingClientRect().right<=innerWidth")
+   assert ev("document.querySelector('header').getBoundingClientRect().y===40 && document.querySelector('#controls').getBoundingClientRect().right<=innerWidth")
    (root/'toolbar-minimum.png').write_bytes(base64.b64decode(tc.send('Page.captureScreenshot',{})['data']))
    print('PASS toolbar 1024px viewport: tabs and navigation accessible',flush=True)
    # The final tab alone closes the top-level window.
