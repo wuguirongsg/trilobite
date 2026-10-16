@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-16] [用户·FIX/implemented experimental] CEF 页面占满内容宽度，右侧对话改成地址栏后状态按钮/原生控制下拉，主 Agent 承担对话；地址输入改为框内动态转到箭头，去掉重复手动标签；顶部空白映射原生拖动区域且排除标签按钮。50 Rust、8 JS、主 Agent 控制门禁/多标签/隐藏浮层退出有原生证据；OS 鼠标拖动工具超时，实际拖窗保留人工确认。features 不变，见 `docs/testing/2026-10-16-cef-control-panel.md`。
+
 - [2026-10-16] [用户·FIX/implemented experimental] 修复 CEF 新标签不显示/旧页无法切回，顶部标题区按 Chrome 顺序放标签、下方地址导航；单标签关闭策略已修复并经真实鼠标回归，后台关闭保持当前页、当前关闭选相邻、末标签 exit 0。此前关闭整窗记录由本条更新；49 Rust、6 定向 JS 与原生验证通过，features 不变。见 `docs/testing/2026-10-16-cef-tabs-ui.md`。
 
 - [2026-10-15] [VERIFY] CEF 多标签原生回归发现关闭任意一个标签会关闭整个工作区（exit 0）；当前 ProbeLife 未定制 Alloy DoClose，CEF 默认向顶层窗口派发关闭。启动闪退已独立修复，但单标签关闭语义仍待实现/验证；loopback 页面 observe 测试出现超时，内置 data URL 的最终两轮 observe 均成功；重复 observer 日志仍存在。见 `docs/testing/2026-10-15-cef-startup-crash.md`。

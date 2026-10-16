@@ -13,6 +13,8 @@
 
 ---
 
+[2026-10-16 11:36] FIX CEF 全宽页面与控制下拉：移除右侧对话、地址栏动态转到箭头、状态集中于右侧控制按钮、原生 titlebar drag/no-drag 区域回调；接管/隐私/停止复用主 Agent 私有管道。50 Rust、8 JS、Clippy、原生控制/多标签/退出通过；OS 鼠标拖动工具超时待人工，features 不变 → ../../docs/testing/2026-10-16-cef-control-panel.md
+
 [2026-10-16 00:09] DONE 按用户要求提交全部剩余改动：独立 Chrome + CDP 默认后端、生命周期/Profile 隔离、Playwright 最低版本与测试文档；提交前定向回归 47 passed / 3 skipped，diff check 通过，features 不变 → ../../docs/testing/2026-10-15-visible-browser-cdp.md
 
 [2026-10-16 00:08] FIX CEF 可见标签与关闭：独立同步脚本修复缺括号导致标签不显示，Chrome 顺序顶部标签/下方地址栏；多标签 DoClose 只拆待关闭视图，后台关闭不切页，末标签才退出。49 Rust、6 定向 JS、Clippy/构建/打包与真实工具栏点击保页/关闭/1024px 截图通过；operator 既有 rect 断言失败单记 → ../../docs/testing/2026-10-16-cef-tabs-ui.md

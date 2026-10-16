@@ -1,5 +1,7 @@
 # 工作中新增约束
 
+- [2026-10-16] CEF 原生 Overlay 自带独立视图生命周期，隐藏不等于 Browser 已退出；需协调销毁 Overlay 并在 shell 视图结束后再次完成主窗口关闭。Escape 不触发 Chromium activation，只有固定本地菜单的纯 UI dismiss 允许无 activation，真实接管/隐私/停止仍要求用户手势。— `docs/testing/2026-10-16-cef-control-panel.md`。
+
 - [2026-10-16] CEF 宿主标签登记成功不代表工具栏同步脚本可执行；必须解析真实 Rust 生成的 JavaScript，并测试实际可见标签/切回保页。Alloy 多 BrowserView 中关闭单标签需在 DoClose 拦截顶层窗口关闭并延后移除单视图，窗口 delegate 不能额外保留初始 BrowserView。— 见 `docs/testing/2026-10-16-cef-tabs-ui.md` 原生点击回归。
 
 - [2026-10-15] CEF BrowserView 必须先挂入视图树，底层 Browser 才会创建；不能等待 view.browser() 后才挂载。焦点交接延后到挂载/创建完成后的 UI task，不能在窗口构造末尾对未挂载视图 request_focus。— 匹配 SDK 头文件与 DevTools 开/关两次原生启动回归，见 `docs/testing/2026-10-15-cef-startup-crash.md`。
