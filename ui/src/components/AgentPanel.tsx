@@ -823,15 +823,17 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                         />
                         <ProjectAgentPicker compact />
                       </div>
-                      <span className="text-xs text-on-surface-variant/30">
-                        {!agentOnline ? (
-                          <>{t("agent.err_not_started")}</>
-                        ) : !hasCredential ? (
-                          <>{t("agent.config_first_prefix")}{" "}
-                            <button onClick={() => setView("settings")} className="text-primary hover:underline">{t("agent.config_llm")}</button>
-                            {" "}{t("agent.config_first_suffix")}</>
-                        ) : t("agent.hint_enter")}
-                      </span>
+                      {(!agentOnline || !hasCredential) && (
+                        <span className="text-xs text-on-surface-variant/30">
+                          {!agentOnline ? (
+                            <>{t("agent.err_not_started")}</>
+                          ) : (
+                            <>{t("agent.config_first_prefix")}{" "}
+                              <button onClick={() => setView("settings")} className="text-primary hover:underline">{t("agent.config_llm")}</button>
+                              {" "}{t("agent.config_first_suffix")}</>
+                          )}
+                        </span>
+                      )}
                     </div>
                     <div className="flex items-center gap-1 flex-shrink-0">
                       <ConversationLlmSelector placement="up" />
@@ -1081,11 +1083,11 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                     <span className="text-on-surface-variant/30">
                       {!agentOnline
                         ? t("agent.err_not_started")
-                        : hasCredential
-                          ? t("agent.hint_sidecar")
-                          : activeLlm
+                        : !hasCredential
+                          ? activeLlm
                             ? t("agent.api_key_missing", { provider: activeLlm.provider })
-                            : t("agent.save_provider_first")}
+                            : t("agent.save_provider_first")
+                          : null}
                     </span>
                     <div className="flex items-center gap-3">
                       <ContextUsageMeter usage={latestContextUsage} fallbackWindowTokens={builtinContextWindow} />
@@ -1275,7 +1277,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
             <textarea
               ref={textareaRef}
               className="w-full bg-transparent p-3 text-sm text-on-surface placeholder:text-on-surface-variant/40 focus:outline-none resize-none leading-relaxed"
-              placeholder="向 Agent 提问或注入突变刺激... (Enter 发送)"
+              placeholder="向 Agent 提问或注入突变刺激... (Enter 发送 · Shift+Enter 换行)"
               rows={1}
               value={input}
               onChange={handleInput}
@@ -1347,11 +1349,11 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
           <span className="text-on-surface-variant/40">
             {!agentOnline
               ? t("agent.err_not_started")
-              : hasCredential
-                ? "Shift+Enter 换行 · Enter 发送 · Sidecar Local Runtime"
-                : activeLlm
+              : !hasCredential
+                ? activeLlm
                   ? t("agent.api_key_missing", { provider: activeLlm.provider })
-                  : t("agent.save_provider_first")}
+                  : t("agent.save_provider_first")
+                : null}
           </span>
           <div className="flex items-center gap-3">
             <ContextUsageMeter usage={latestContextUsage} fallbackWindowTokens={builtinContextWindow} />
