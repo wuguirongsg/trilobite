@@ -58,6 +58,7 @@ import { startChatRun, stopConversationRun, restoreChatRuns } from "./agent/chat
 import { VoiceControls } from "./agent/VoiceControls";
 import { ContextUsageMeter } from "./agent/ContextUsageMeter";
 import { ConversationNote } from "./agent/ConversationNote";
+import { ConversationLlmSelector } from "./agent/ConversationLlmSelector";
 import type { Attachment, Mention, Message } from "./agent/types";
 
 const PAGE_SUGGESTION_KEYS = [
@@ -763,7 +764,6 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
 
               {/* 居中输入框 */}
               <div className="w-full max-w-2xl relative" {...dragHandlers}>
-                <ProjectAgentPicker />
                 <ProjectCapabilityHint model={effectiveModel?.model} />
                 {showMentionPicker && (
                   <FileMentionPicker
@@ -783,7 +783,6 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                     onKeyDown={handleKeyDown}
                     disabled={inputDisabled}
                   />
-                  <VoiceControls key={convId} conversationId={convId} draft={input} onDraft={(text) => setDraft(convId, { text })} disabled={inputDisabled} />
                   {(mentions.length > 0 || attachments.length > 0) && (
                     <div className="px-5 pb-1 flex flex-wrap gap-1.5">
                       {mentions.map((m, i) => (
@@ -803,8 +802,8 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                       ))}
                     </div>
                   )}
-                  <div className="px-4 pb-3 flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
+                  <div className="px-4 pb-3 relative flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
                       <div className="flex items-center gap-0.5">
                         <button type="button" onClick={() => setShowMentionPicker(true)} disabled={inputDisabled}
                           className="p-1.5 rounded-md text-on-surface-variant/50 hover:bg-surface-container hover:text-primary disabled:opacity-30 transition-colors"
@@ -822,6 +821,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                           onChange={setReasoningEffort}
                           disabled={inputDisabled}
                         />
+                        <ProjectAgentPicker compact />
                       </div>
                       <span className="text-xs text-on-surface-variant/30">
                         {!agentOnline ? (
@@ -833,18 +833,22 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                         ) : t("agent.hint_enter")}
                       </span>
                     </div>
-                    {loading ? (
-                      <button onClick={handleStop} title="停止生成" aria-label="停止生成"
-                        className="group flex h-9 w-9 items-center justify-center rounded-full border border-outline-variant/25 bg-surface-container-low text-error shadow-[0_1px_2px_rgba(26,28,27,0.06)] transition-all hover:border-error/35 hover:bg-error/10 hover:shadow-[0_3px_10px_rgba(186,26,26,0.12)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error/30 flex-shrink-0">
-                        <Square size={10} fill="currentColor" strokeWidth={0} className="transition-transform group-hover:scale-110" />
-                      </button>
-                    ) : (
-                      <button onClick={() => void handleSend()}
-                        disabled={!input.trim() || !agentOnline || !hasCredential}
-                        className="p-2 bg-primary rounded-lg text-on-primary hover:opacity-90 disabled:opacity-30 disabled:cursor-not-allowed transition-colors flex-shrink-0">
-                        <ArrowUp size={15} />
-                      </button>
-                    )}
+                    <div className="flex items-center gap-1 flex-shrink-0">
+                      <ConversationLlmSelector placement="up" />
+                      <VoiceControls key={convId} conversationId={convId} draft={input} onDraft={(text) => setDraft(convId, { text })} disabled={inputDisabled} inline />
+                      {loading ? (
+                        <button onClick={handleStop} title="停止生成" aria-label="停止生成"
+                          className="group flex h-9 w-9 items-center justify-center rounded-full border border-outline-variant/25 bg-surface-container-low text-error shadow-[0_1px_2px_rgba(26,28,27,0.06)] transition-all hover:border-error/35 hover:bg-error/10 hover:shadow-[0_3px_10px_rgba(186,26,26,0.12)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error/30 flex-shrink-0">
+                          <Square size={10} fill="currentColor" strokeWidth={0} className="transition-transform group-hover:scale-110" />
+                        </button>
+                      ) : (
+                        <button onClick={() => void handleSend()}
+                          disabled={!input.trim() || !agentOnline || !hasCredential}
+                          className="p-2 bg-primary rounded-lg text-on-primary hover:opacity-90 disabled:opacity-30 disabled:cursor-not-allowed transition-colors flex-shrink-0">
+                          <ArrowUp size={15} />
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1054,6 +1058,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                         <ProjectAgentPicker compact />
                       </div>
                       <div className="flex items-center gap-1 flex-shrink-0">
+                        <ConversationLlmSelector placement="up" />
                         <VoiceControls key={convId} conversationId={convId} draft={input} onDraft={(text) => setDraft(convId, { text })} disabled={inputDisabled} inline />
                         {loading ? (
                           <button onClick={handleStop} title="停止生成" aria-label="停止生成"
@@ -1318,6 +1323,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                 <ProjectAgentPicker compact />
               </div>
               <div className="flex items-center gap-1 flex-shrink-0">
+                <ConversationLlmSelector placement="up" />
                 <VoiceControls key={convId} conversationId={convId} draft={input} onDraft={(text) => setDraft(convId, { text })} disabled={inputDisabled} inline />
                 <button
                   onClick={() => void handleSend()}
