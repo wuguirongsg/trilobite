@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-16] [用户·FIX/implemented experimental] CEF 控制 Overlay 导致整窗 OS 点击失效：静态拖动/不激活浮层仍失败，移除浮层恢复。改用原生菜单并保留动态拖动；用户确认点击、菜单控制、拖动正常，自动控制与退出回归通过。见 `docs/testing/2026-10-16-cef-native-menu-input.md`，features 不变。
+
 - [2026-10-16] [用户·FIX/implemented experimental] CEF 页面占满内容宽度，右侧对话改成地址栏后状态按钮/原生控制下拉，主 Agent 承担对话；地址输入改为框内动态转到箭头，去掉重复手动标签；顶部空白映射原生拖动区域且排除标签按钮。50 Rust、8 JS、主 Agent 控制门禁/多标签/隐藏浮层退出有原生证据；OS 鼠标拖动工具超时，实际拖窗保留人工确认。features 不变，见 `docs/testing/2026-10-16-cef-control-panel.md`。
 
 - [2026-10-16] [用户·FIX/implemented experimental] 修复 CEF 新标签不显示/旧页无法切回，顶部标题区按 Chrome 顺序放标签、下方地址导航；单标签关闭策略已修复并经真实鼠标回归，后台关闭保持当前页、当前关闭选相邻、末标签 exit 0。此前关闭整窗记录由本条更新；49 Rust、6 定向 JS 与原生验证通过，features 不变。见 `docs/testing/2026-10-16-cef-tabs-ui.md`。
@@ -331,6 +333,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 - [2026-09-07] [用户确认] 智能体自操作采用交错迭代：Goal Agenda 后插入类型化动作协议与 L0 应用内控制；主动消息 Outbox、设置变更提案在 Scheduler 与 Outcome 具备后再进入当前开发队列。详见 `docs/design/2026-09-07-agent-self-operation-control-plane-design.md`。
 
 ## 已知约束与坑
+
+- [2026-10-16] CEF Overlay 的 CDP renderer 点击通过不代表原生 OS 点击可用；本机原生浮层会导致整窗无法点击，can_activate=false 亦未解决。— 控制改用系统菜单，真实命中/拖动由用户实机确认，保留 observer/签名日志另查。
 
 - [2026-10-15] 受管 Chrome 的 CDP 端口仅绑定 loopback、用随机非零端口并隔离 Profile，但 CDP 本身没有鉴权，本机其他进程在会话期间仍可能访问。— 只对独立 Chrome 内容进程开放，不对含可信 UI 的 CEF 进程开放；远程/共享机器部署前须重新设计。CDP 模式若只断开 Playwright 就终止 Chrome，会丢失尚未落盘的 Cookie，正常关闭须先发 `Browser.close`；CDP 导航采用响应提交 + 后续 observe，不将 DOMContentLoaded 超时直接当访问失败。见 `docs/testing/2026-10-15-visible-browser-cdp.md`。
 

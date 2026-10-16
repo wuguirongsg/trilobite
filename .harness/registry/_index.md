@@ -13,6 +13,8 @@
 
 ---
 
+[2026-10-16 12:09] FIX CEF 整窗无法点击：对照确认控制 Overlay 原生输入路径触发，can_activate=false 亦失败；移除浮层及控制 BrowserView，改系统原生菜单，恢复动态拖动并保留主 Agent 门禁/退出 stop。用户确认点击/菜单/拖窗正常，50 Rust、8 JS、bins 严格 Clippy、控制/标签/exit 0 回归通过，features 不变 → ../../docs/testing/2026-10-16-cef-native-menu-input.md
+
 [2026-10-16 11:36] FIX CEF 全宽页面与控制下拉：移除右侧对话、地址栏动态转到箭头、状态集中于右侧控制按钮、原生 titlebar drag/no-drag 区域回调；接管/隐私/停止复用主 Agent 私有管道。50 Rust、8 JS、Clippy、原生控制/多标签/退出通过；OS 鼠标拖动工具超时待人工，features 不变 → ../../docs/testing/2026-10-16-cef-control-panel.md
 
 [2026-10-16 00:09] DONE 按用户要求提交全部剩余改动：独立 Chrome + CDP 默认后端、生命周期/Profile 隔离、Playwright 最低版本与测试文档；提交前定向回归 47 passed / 3 skipped，diff check 通过，features 不变 → ../../docs/testing/2026-10-15-visible-browser-cdp.md
