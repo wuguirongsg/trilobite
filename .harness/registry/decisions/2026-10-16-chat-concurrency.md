@@ -1,6 +1,6 @@
 # ADR：多会话同步阻塞与模型分池修复
 
-日期：2026-10-16。状态：Proposed / planned，尚未实施。
+日期：2026-10-16。状态：第一步 implemented / experimental，第二步 planned。第一步以窄范围 to_thread 复用既有 Host 契约与超时；代码与回归见 `docs/testing/2026-10-16-chat-concurrency-fix.md`，实机窗口仍待重启验收。
 
 ## 背景
 
@@ -14,4 +14,4 @@
 
 ## 影响与验收
 
-避免通过提高并发数掩盖事件循环阻塞；线程取消和 ContextVar 传播必须专项验证。详细修改范围、执行顺序、分池规则和验收见 `docs/design/2026-10-16-chat-concurrency-fix.md`。本轮仅设计，features 不变。
+避免通过提高并发数掩盖事件循环阻塞；线程取消和 ContextVar 传播必须专项验证。详细修改范围、执行顺序、分池规则和验收见 `docs/design/2026-10-16-chat-concurrency-fix.md`。最初设计轮之后已交付第一步，features 不变。

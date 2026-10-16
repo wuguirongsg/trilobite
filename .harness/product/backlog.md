@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-16] [用户·FIX/implemented experimental] 多会话并发第一增量已实施：Host/Git/技能/记忆/计划及附件等准备移出事件循环，工作区与模型 ContextVar 在原 Task 绑定/恢复；配置解析共享 supervisor 与推理，包含空绑定/排队冻结及 Ollama 备用流。原隔离探针 529.9→20.5ms，两会话 541→273.2ms；73 定向通过、全量 1179 passed/7 failed/12 skipped，7 失败均在基线复现。需重启 sidecar/主应用后实机验证；3/1 整轮限额、loopback 分类与第二增量请求级额度仍保留/planned，features 不变。见 `docs/testing/2026-10-16-chat-concurrency-fix.md`。
+
 - [2026-10-16] [用户·DESIGN/planned] 已细化多会话卡顿修复：先异步 Host + 有界 Git/读取卸载、Task 内 ContextVar 绑定与单次模型快照统一准入/推理；覆盖普通/伙伴/内部启动入口，保留现有 3/1 整轮限额。第二增量再拆会话占位与请求额度，防嵌套死锁及取消泄漏；loopback 保守分类与 SQLite 优化单列，不混入第一步。方案及验收见 `docs/design/2026-10-16-chat-concurrency-fix.md`，本轮未改实现/features。
 
 - [2026-10-16] [用户·VERIFY] 多 Agent 会话并行卡顿：确认真实 run_chat 启动链直接同步 requests Host 回查，注入两个各 250ms 请求后 20ms 事件循环探针延至 529.9ms；Git 探测也同步执行。准入整轮限额云端 3/本地或 loopback 1，server 又未按会话模型覆盖分池，可造成错误排队。13 项既有并发回归通过但不覆盖真实 runner 阻塞；SQLite 每事件同步提交为空库平均 0.35ms，未证实为主因。待移除异步主链同步 I/O、统一会话准入配置并做实机采样/回归，未改产品实现或 features。见 `docs/testing/2026-10-16-chat-concurrency-investigation.md`。

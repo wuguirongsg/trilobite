@@ -1,5 +1,7 @@
 # 工作中新增约束
 
+- [2026-10-16] 多会话阻塞修复采用窄范围 to_thread；只能在线程内查询、在原 Task 内应用工作区/模型 ContextVar。取消读取后不得回写活请求；授权登记/审计写入须等待在途工作完成再传播取消，不能假装线程已停止。首个增量仍保留 3/1 整轮限额与 loopback 保守分类。— `docs/testing/2026-10-16-chat-concurrency-fix.md`。
+
 - [2026-10-16] 多会话共享 asyncio 事件循环，启动链同步 Host requests/Git 探测可跨会话阻塞；准入目前只看全局模型，不能假定会话模型覆盖已独立分池。两个模拟 250ms Host 请求让 20ms 探针延至 529.9ms；这是隔离机制复现，非生产 Host 延迟。后续优化须保留权威项目校验、工作区 ContextVar 隔离和账本先落盘后广播。— `docs/testing/2026-10-16-chat-concurrency-investigation.md`。
 
 - [2026-10-16] CEF 控制 Overlay 可导致整个窗口无法接收 OS 点击，即使 can_activate=false；CDP Input 绕过原生命中，不能替代实机鼠标验收。已移除浮层并改系统原生菜单，用户确认点击/菜单/拖动正常；此前 Overlay 生命周期记录仅为历史。— `docs/testing/2026-10-16-cef-native-menu-input.md`。

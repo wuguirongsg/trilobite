@@ -1,5 +1,7 @@
 # 决策索引
 
+[2026-10-16 22:28] FIX 多会话 Host/Git/上下文准备改为非阻塞等待，准入与推理共用本轮模型快照，修正 Ollama 备用路由；73 定向通过，全量 1179 通过/7 项基线同失败/12 skipped；3/1 整轮限额保留，实机重启待验，features 不变 → ../../docs/testing/2026-10-16-chat-concurrency-fix.md
+
 [2026-10-16 21:58] DECISION 并发修复方案：先移除异步主链同步 I/O、统一会话模型快照分池；再拆会话占位与 LLM 请求额度，覆盖上下文/取消/内部 Agent，尚未实施 → decisions/2026-10-16-chat-concurrency.md
 
 [2026-10-16 21:50] VERIFY 多会话卡顿：隔离复现同步 Host 阻塞事件循环，确认整轮并发限额及会话模型准入分池缺陷；13 回归通过，未改实现/features，实机瓶颈采样待做 → ../../docs/testing/2026-10-16-chat-concurrency-investigation.md
