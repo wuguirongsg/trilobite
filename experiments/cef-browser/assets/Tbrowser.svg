@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <title>Tbrowser</title>
+  <desc>A white T inside a green browser globe on a soft white macOS tile.</desc>
+  <rect x="32" y="32" width="960" height="960" rx="224" fill="#F7F9F7"/>
+  <rect x="60" y="60" width="904" height="904" rx="202" fill="none" stroke="#E2E9E5" stroke-width="12"/>
+  <circle cx="512" cy="512" r="326" fill="#087A5B"/>
+  <ellipse cx="512" cy="512" rx="180" ry="296" fill="none" stroke="#50CDA9" stroke-width="20"/>
+  <ellipse cx="512" cy="512" rx="296" ry="116" fill="none" stroke="#59C3D4" stroke-width="20"/>
+  <path d="M350 352 H674 V430 H555 V704 H469 V430 H350 Z" fill="#FFFFFF"/>
+</svg>

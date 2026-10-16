@@ -1,4 +1,10 @@
-# CEF C0 feasibility probe — experimental
+# Tbrowser — CEF feasibility probe (experimental)
+
+The macOS app display name, native menu, window title and toolbar brand are
+`Tbrowser`. Its icon source/preview/bundle asset are `assets/Tbrowser.svg`,
+`Tbrowser.png` and `Tbrowser.icns`; regenerate them with Python + Pillow using
+`scripts/generate-app-icon.py`. The executable, bundle directory and identifiers
+retain their existing internal names so the main app can still discover it.
 
 Independent macOS-only Rust/CEF host. The main app's managed entry launches it;
 WK remains a fallback. It does not start its own sidecar, read credentials, or
@@ -18,7 +24,13 @@ The webpage fills the window. A status button after the omnibox opens the native
 control menu with privacy, handover/resume and stop; conversations stay in the
 main Agent. The go arrow appears inside a changed, nonempty address field; Enter
 also navigates. The titlebar blank area is draggable; tabs/new-tab controls are
-excluded. Historical conversation/side-pane descriptions below document the
+excluded. Scrolling down with the wheel/trackpad (or page scroll keys outside
+editable fields) collapses the navigation row, leaving the 40px tab strip. Moving
+the pointer to the top reveals it; leaving waits 450ms before collapsing again.
+Home pages, navigation/tab changes and toolbar keyboard focus keep it visible;
+the native control menu also pins it. Height animates over 180ms and respects the
+macOS Reduce Motion setting. These signals stay in the host; no website listener
+or callable UI bridge is installed. Historical conversation/side-pane descriptions below document the
 older implementation and do not describe the current presentation. The legacy
 private protocol remains for compatibility.
 

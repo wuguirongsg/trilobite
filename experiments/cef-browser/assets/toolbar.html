@@ -8,7 +8,7 @@
 *{box-sizing:border-box}
 html,body{height:100%}
 body{margin:0;overflow:hidden;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:13px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;user-select:none}
-header{height:52px;flex:none;display:flex;align-items:center;gap:16px;padding:0 16px;background:#fff;border-radius:24px 24px 0 0}
+header{height:52px;flex:none;display:flex;align-items:center;gap:16px;padding:0 16px;background:#fff;border-radius:24px 24px 0 0;transform:translateY(min(0px,calc(100vh - 92px)))}
 .nav{display:flex;gap:2px;align-items:center;padding-left:0}
 button{font:inherit;cursor:pointer;border:0;display:inline-flex;align-items:center;justify-content:center}
 .nav button{width:28px;height:28px;padding:5px;border-radius:6px;background:transparent;color:var(--muted);transition:background-color 120ms ease-out,color 120ms ease-out}
@@ -31,7 +31,7 @@ input{flex:1;min-width:0;border:0;padding:0;background:transparent;color:var(--i
 button:focus-visible{outline:2px solid var(--green);outline-offset:3px}
 form{margin:0}.nav form{display:flex}
 /* Top titlebar row leaves native traffic lights and a right drag gutter clear. */
-.tabsbar{-webkit-app-region:drag;height:40px;flex:none;display:flex;align-items:end;gap:6px;padding:6px 36px 0 100px}
+.tabsbar{-webkit-app-region:drag;position:relative;z-index:1;background:var(--bg);height:40px;flex:none;display:flex;align-items:end;gap:6px;padding:6px 36px 0 100px}
 /* Transparent scroll padding lets the active tab's wide feet reach outside
    the first/last tab without changing the tab buttons' layout or hit boxes. */
 .tabs{pointer-events:none;position:relative;z-index:0;flex:0 1 auto;min-width:0;display:flex;align-items:end;padding:0 36px;margin:0 -36px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
@@ -72,7 +72,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 <form action="https://trilobite-chrome.invalid/forward" method="get"><button id="forward" disabled title="前进" aria-label="前进"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 5 7 7-7 7M5 12h14"/></svg></button></form>
 <form action="https://trilobite-chrome.invalid/reload" method="get"><button title="刷新" aria-label="刷新"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8M3 3v5h5"/></svg></button></form>
 </nav>
-<div class="identity"><span class="dot" aria-hidden="true"></span><strong>TRILOBITE</strong></div>
+<div class="identity"><span class="dot" aria-hidden="true"></span><strong>Tbrowser</strong></div>
 <form class="address-form" action="https://trilobite-chrome.invalid/open" method="get" autocomplete="off">
 <label class="omnibox"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a17 17 0 0 1 0 20 17 17 0 0 1 0-20"/></svg><input id="address" name="url" aria-label="网址" placeholder="输入网址，例如 www.1688.com" spellcheck="false" maxlength="8192" required><button id="go" class="go" type="submit" aria-label="转到输入的网址" title="转到" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button></label>
 </form>

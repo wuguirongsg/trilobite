@@ -7,7 +7,7 @@ use objc2::{
     rc::Retained,
     runtime::{AnyObject, Bool, NSObjectProtocol},
 };
-use objc2_app_kit::{NSApp, NSApplication, NSEvent, NSMenu, NSMenuItem};
+use objc2_app_kit::{NSApp, NSApplication, NSEvent, NSEventType, NSMenu, NSMenuItem, NSView, NSWorkspace};
 use objc2_foundation::NSString;
 use std::cell::Cell;
 
@@ -26,6 +26,9 @@ define_class!(
             let before = self.ivars().handling.replace(Bool::YES);
             let _: () = unsafe { msg_send![super(self), sendEvent: event] };
             self.ivars().handling.set(before);
+            if event.r#type() == NSEventType::ScrollWheel && event.scrollingDeltaY() < -0.5 {
+                crate::host::native_scroll_down(event.windowNumber());
+            }
         }
         #[unsafe(method(terminate:))]
         unsafe fn terminate(&self, _sender: &AnyObject) { crate::host::close_all(); }
@@ -47,6 +50,23 @@ define_class!(
     unsafe impl CefAppProtocol for ProbeApplication {}
 );
 
+/// CEF's macOS window handle is an NSView*, owned by the live CefWindow.
+/// Observe only our own key window; never inspect another application's input.
+pub fn pointer_in_window(handle: *mut std::ffi::c_void) -> Option<(f64, f64, isize)> {
+    let view = unsafe { handle.cast::<NSView>().as_ref() }?;
+    let window = view.window()?;
+    if !window.isKeyWindow() || !window.isVisible() { return None; }
+    let point = view.convertPoint_fromView(window.mouseLocationOutsideOfEventStream(), None);
+    let bounds = view.bounds();
+    let y = if view.isFlipped() { point.y } else { bounds.size.height - point.y };
+    (point.x >= 0.0 && point.x <= bounds.size.width && y >= 0.0 && y <= bounds.size.height)
+        .then_some((point.x, y, window.windowNumber()))
+}
+
+pub fn reduced_motion() -> bool {
+    NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()
+}
+
 impl ProbeApplication {
     extern_methods! {
         #[unsafe(method(sharedApplication))]
@@ -55,6 +75,8 @@ impl ProbeApplication {
 }
 
 pub fn setup() {
+    objc2_foundation::NSProcessInfo::processInfo()
+        .setProcessName(&NSString::from_str("Tbrowser"));
     let _ = ProbeApplication::shared_application();
     assert!(
         NSApp(MainThreadMarker::new().expect("CEF requires main thread"))
@@ -64,8 +86,8 @@ pub fn setup() {
     let menu = NSMenu::new(mtm);
     for (name, actions) in [
         (
-            "CEF C0",
-            vec![("退出 CEF C0", objc2::sel!(terminate:), "q")],
+            "Tbrowser",
+            vec![("退出 Tbrowser", objc2::sel!(terminate:), "q")],
         ),
         (
             "编辑",

@@ -1,4 +1,5 @@
-//! Configuration only: testable without downloading or initializing CEF.
+//! Pure configuration, protocol validation and toolbar policy; testable without CEF.
+pub mod toolbar_visibility;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use std::path::{Path, PathBuf};
 use url::{Host, Url};

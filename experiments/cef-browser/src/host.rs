@@ -1,5 +1,7 @@
 use cef::*;
 use std::cell::{Cell, RefCell};
+use std::time::Instant;
+use trilobite_cef_c0::toolbar_visibility::ToolbarVisibility;
 
 thread_local! {
     static BROWSERS: RefCell<Vec<Browser>> = const { RefCell::new(Vec::new()) };
@@ -19,6 +21,80 @@ thread_local! {
     static CONTROLS_OPEN: Cell<bool> = const { Cell::new(false) };
     static TOOLBAR_DRAG: RefCell<Vec<DraggableRegion>> = const { RefCell::new(Vec::new()) };
     static WORKSPACE_WINDOW: RefCell<Option<Window>> = const { RefCell::new(None) };
+    static TOOLBAR_PANEL: RefCell<Option<Panel>> = const { RefCell::new(None) };
+    static ROOT_PANEL: RefCell<Option<Panel>> = const { RefCell::new(None) };
+    static CHROME: RefCell<ChromeMotion> = RefCell::new(ChromeMotion::new());
+    static TOOLBAR_FOCUSED: Cell<bool> = const { Cell::new(false) };
+    static CHROME_HEIGHT: Cell<i32> = const { Cell::new(92) };
+}
+
+struct ChromeMotion {
+    visibility: ToolbarVisibility,
+    from: f64,
+    target: i32,
+    started: Instant,
+}
+
+impl ChromeMotion {
+    fn new() -> Self {
+        let mut visibility = ToolbarVisibility::default();
+        visibility.reset(true);
+        Self { visibility, from: 92.0, target: 92, started: Instant::now() }
+    }
+}
+
+fn reset_toolbar_visibility(url: &str) {
+    CHROME.with(|state| state.borrow_mut().visibility.reset(url.is_empty() || url.starts_with("data:")));
+}
+
+/// A real wheel event from this application's content view; no website bridge.
+pub fn native_scroll_down(window_number: isize) {
+    let window = WORKSPACE_WINDOW.with(|cell| cell.borrow().clone());
+    if let Some(window) = window
+        && let Some((_, y, number)) = crate::mac::pointer_in_window(window.window_handle())
+        && number == window_number && y >= f64::from(CHROME_HEIGHT.with(Cell::get))
+    {
+        CHROME.with(|state| state.borrow_mut().visibility.scroll_down());
+    }
+}
+
+wrap_task! {
+    struct ToolbarTick;
+    impl Task {
+        fn execute(&self) {
+            let Some(window) = WORKSPACE_WINDOW.with(|cell| cell.borrow().clone()) else { return; };
+            let previous = CHROME_HEIGHT.with(Cell::get);
+            let hovering = crate::mac::pointer_in_window(window.window_handle())
+                .is_some_and(|(_, y, _)| y <= f64::from(previous.max(40) + 6));
+            let focused = TOOLBAR_FOCUSED.with(Cell::get);
+            let menu = controls_open();
+            let now = Instant::now();
+            let reduce_motion = crate::mac::reduced_motion();
+            let (height, moving) = CHROME.with(|state| {
+                let mut state = state.borrow_mut();
+                let visible = state.visibility.update(now, hovering, focused, menu);
+                let target = if visible { 92 } else { 40 };
+                if target != state.target {
+                    state.from = f64::from(previous);
+                    state.target = target;
+                    state.started = now;
+                    eprintln!("C0 address bar {}", if visible { "revealed" } else { "collapsed" });
+                }
+                let progress = if reduce_motion { 1.0 } else { (now.duration_since(state.started).as_secs_f64() / 0.18).min(1.0) };
+                let eased = 1.0 - (1.0 - progress).powi(3);
+                let height = (state.from + (f64::from(target) - state.from) * eased).round() as i32;
+                (height, height != target)
+            });
+            if height != previous {
+                CHROME_HEIGHT.with(|cell| cell.set(height));
+                // Invalidate outside the state borrow: CEF layout can re-enter us.
+                if let Some(toolbar) = TOOLBAR_PANEL.with(|cell| cell.borrow().clone()) { toolbar.invalidate_layout(); }
+                if let Some(root) = ROOT_PANEL.with(|cell| cell.borrow().clone()) { root.layout(); }
+            }
+            let mut task = ToolbarTick::new();
+            post_delayed_task(ThreadId::UI, Some(&mut task), if moving { 16 } else { 80 });
+        }
+    }
 }
 
 struct TabEntry {
@@ -163,6 +239,9 @@ pub fn activate_tab(id: i32) -> bool {
         return false;
     }
     ACTIVE_TAB.with(|cell| cell.set(id));
+    TOOLBAR_FOCUSED.with(|cell| cell.set(false));
+    let url = TABS.with(|cell| cell.borrow().iter().find(|tab| tab.id == id).map(|tab| tab.url.clone()));
+    if let Some(url) = url { reset_toolbar_visibility(&url); }
     let active = ACTIVE_TAB.with(Cell::get);
     TABS.with(|cell| {
         for tab in cell.borrow().iter() {
@@ -298,6 +377,7 @@ fn mark_url(browser_id: i32, url: &str) {
             tab.url = url.to_string();
         }
     });
+    if ACTIVE_TAB.with(Cell::get) == browser_id { reset_toolbar_visibility(url); }
     sync_toolbar();
 }
 
@@ -459,7 +539,7 @@ pub fn set_controls_open(open: bool) {
         menu.add_item(id, Some(&CefString::from(label)));
         menu.set_enabled(id, i32::from(enabled));
     }
-    let mut point = Point { x: window.bounds().width - 12, y: TOOLBAR_HEIGHT as i32 };
+    let mut point = Point { x: window.bounds().width - 12, y: CHROME_HEIGHT.with(Cell::get) };
     if window.convert_point_to_screen(Some(&mut point)) != 1 { return; }
     CONTROLS_OPEN.with(|cell| cell.set(true));
     sync_toolbar();
@@ -521,8 +601,6 @@ fn apply_chrome_theme(window: &Window) {
 }
 // Chrome-style titlebar holds the tab strip, with navigation on the next row.
 const TITLEBAR_HEIGHT: f32 = 40.0;
-// 40px tabs + 52px navigation; native window buttons stay in the top row.
-const TOOLBAR_HEIGHT: f32 = 92.0;
 // Frameless windows are not draggable by default; the title-bar gutter on the
 // left (around the traffic lights) and a narrow right edge are marked as drag
 // regions so the user can move the window.
@@ -554,8 +632,8 @@ fn update_titlebar_drag_regions(window: &Window) {
 wrap_panel_delegate! {
     struct ToolbarPane {}
     impl ViewDelegate {
-        fn preferred_size(&self, _view: Option<&mut View>) -> Size { Size { width: 1180, height: TOOLBAR_HEIGHT as i32 } }
-        fn minimum_size(&self, _view: Option<&mut View>) -> Size { Size { width: 600, height: TOOLBAR_HEIGHT as i32 } }
+        fn preferred_size(&self, _view: Option<&mut View>) -> Size { Size { width: 1180, height: CHROME_HEIGHT.with(Cell::get) } }
+        fn minimum_size(&self, _view: Option<&mut View>) -> Size { Size { width: 600, height: CHROME_HEIGHT.with(Cell::get) } }
     }
     impl PanelDelegate {}
 }
@@ -622,12 +700,13 @@ wrap_window_delegate! {
         fn on_window_created(&self, window: Option<&mut Window>) {
             if let (Some(window), Some(browser), Some(chrome)) = (window, self.browser_view.borrow_mut().take(), self.toolbar_view.borrow_mut().take()) {
                 WORKSPACE_WINDOW.with(|cell| *cell.borrow_mut() = Some(window.clone()));
-                window.set_title(Some(&CefString::from("Trilobite · 浏览器工作区")));
+                window.set_title(Some(&CefString::from("Tbrowser")));
                 // Toolbar construction happens below; the main browser handle is
                 // captured earlier in ProbeLife::on_after_created.
 
-                // Vertical root: fixed toolbar row above a fill content row.
+                // Vertical root: animated toolbar height above a fill content row.
                 let root = panel_create(None).expect("CEF root panel");
+                ROOT_PANEL.with(|cell| *cell.borrow_mut() = Some(root.clone()));
                 root.set_background_color(0xffd9dee8);
                 let root_settings = BoxLayoutSettings {
                     horizontal: 0,
@@ -644,6 +723,7 @@ wrap_window_delegate! {
                 // four manual navigation intents from this exact document.
                 let mut toolbar_delegate = ToolbarPane::new();
                 let toolbar = panel_create(Some(&mut toolbar_delegate)).expect("CEF toolbar");
+                TOOLBAR_PANEL.with(|cell| *cell.borrow_mut() = Some(toolbar.clone()));
                 toolbar.set_to_fill_layout().expect("CEF toolbar layout");
                 let mut chrome_view = View::from(&chrome);
                 toolbar.add_child_view(Some(&mut chrome_view));
@@ -677,6 +757,8 @@ wrap_window_delegate! {
                 window.theme_changed();
                 update_titlebar_drag_regions(window);
                 window.show();
+                let mut task = ToolbarTick::new();
+                post_delayed_task(ThreadId::UI, Some(&mut task), 80);
                 // BindPendingTab owns focus once the mounted browser is ready.
             }
         }
@@ -694,6 +776,8 @@ wrap_window_delegate! {
         }
         fn on_window_destroyed(&self, _window: Option<&mut Window>) {
             eprintln!("Workspace native window destroyed");
+            ROOT_PANEL.with(|cell| cell.borrow_mut().take());
+            TOOLBAR_PANEL.with(|cell| cell.borrow_mut().take());
             CONTROLS_OPEN.with(|cell| cell.set(false));
             TOOLBAR_DRAG.with(|cell| cell.borrow_mut().clear());
             TABS.with(|cell| cell.borrow_mut().clear());
@@ -772,6 +856,7 @@ wrap_client! {
     struct ToolbarClient { life: LifeSpanHandler, requests: RequestHandler, loading: LoadHandler }
     impl Client {
         fn drag_handler(&self) -> Option<DragHandler> { Some(ToolbarDrag::new()) }
+        fn focus_handler(&self) -> Option<FocusHandler> { Some(ToolbarFocus::new()) }
 
         fn keyboard_handler(&self) -> Option<KeyboardHandler> { Some(ControlKeys::new()) }
 
@@ -831,10 +916,16 @@ wrap_task! {
 wrap_keyboard_handler! {
     struct ControlKeys;
     impl KeyboardHandler {
-        fn on_pre_key_event(&self, _browser: Option<&mut Browser>, event: Option<&KeyEvent>, _os_event: *mut u8, _shortcut: Option<&mut i32>) -> i32 {
+        fn on_pre_key_event(&self, browser: Option<&mut Browser>, event: Option<&KeyEvent>, _os_event: *mut u8, _shortcut: Option<&mut i32>) -> i32 {
             if controls_open() && event.is_some_and(|e| e.windows_key_code == 27 && e.type_ == KeyEventType::RAWKEYDOWN) {
                 let mut task = DismissControls::new(); post_task(ThreadId::UI, Some(&mut task)); return 1;
             }
+            if browser.is_some_and(|b| b.identifier() == ACTIVE_TAB.with(Cell::get))
+                && let Some(event) = event
+                && matches!(event.type_, KeyEventType::RAWKEYDOWN | KeyEventType::KEYDOWN) && event.focus_on_editable_field == 0
+                && matches!(event.windows_key_code, 34 | 40 | 32)
+                && event.modifiers & cef::sys::cef_event_flags_t::EVENTFLAG_SHIFT_DOWN.0 == 0
+            { CHROME.with(|state| state.borrow_mut().visibility.scroll_down()); }
             0
         }
     }
@@ -842,8 +933,20 @@ wrap_keyboard_handler! {
 wrap_focus_handler! {
     struct ContentFocus;
     impl FocusHandler {
-        fn on_got_focus(&self, _browser: Option<&mut Browser>) {
+        fn on_got_focus(&self, browser: Option<&mut Browser>) {
+            if browser.is_some_and(|b| b.identifier() == ACTIVE_TAB.with(Cell::get)) {
+                TOOLBAR_FOCUSED.with(|cell| cell.set(false));
+            }
             if controls_open() { let mut task = DismissControls::new(); post_task(ThreadId::UI, Some(&mut task)); }
+        }
+    }
+}
+
+wrap_focus_handler! {
+    struct ToolbarFocus;
+    impl FocusHandler {
+        fn on_got_focus(&self, _browser: Option<&mut Browser>) {
+            TOOLBAR_FOCUSED.with(|cell| cell.set(true));
         }
     }
 }

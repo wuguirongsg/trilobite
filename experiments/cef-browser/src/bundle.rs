@@ -21,9 +21,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // (`experiments/cef-browser/target/c0-bundle/...`) keeps working.
     let output = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/c0-bundle");
     let info = cef::build_util::mac::BundleInfo::new(
-        "trilobite-cef-c0",
+        "Tbrowser",
         "com.trilobite.cef-feasibility",
-        "Trilobite CEF C0 (experimental)",
+        "Tbrowser",
         "English",
         semver::Version::new(0, 0, 1),
     );
@@ -48,6 +48,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         None,
         info,
     )?;
+    let resources = app.join("Contents/Resources");
+    std::fs::create_dir_all(&resources)?;
+    std::fs::copy(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/Tbrowser.icns"),
+        resources.join("Tbrowser.icns"),
+    )?;
+    let main_plist = app.join("Contents/Info.plist");
+    let mut value = plist::Value::from_file(&main_plist)?;
+    value.as_dictionary_mut().ok_or("invalid app plist")?.insert(
+        "CFBundleIconFile".into(),
+        plist::Value::String("Tbrowser.icns".into()),
+    );
+    value.to_file_xml(main_plist)?;
     for helper in std::fs::read_dir(app.join("Contents/Frameworks"))? {
         let helper = helper?.path();
         if helper.extension().is_some_and(|e| e == "app") {
