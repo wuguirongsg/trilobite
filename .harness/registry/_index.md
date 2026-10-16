@@ -21,6 +21,8 @@
 
 ---
 
+[2026-10-16 22:19] FIX 去掉输入区外置键盘/描述提示：空态 hint_enter 与对话态/侧栏 footer 的 hint_sidecar（含硬编码串）不再外置显示（保留未启动/未配置提示与上下文用量），快捷键并入 placeholder_main/placeholder_agent；tsc 0 错误、vitest 431/432（唯一失败为 ProjectSwitcher 既有）→ commit 4bf7319
+
 [2026-10-16 22:08] FIX Agent 输入区：会话模型选择器从标题栏移入输入区工具栏（语音按钮左侧，新增 ConversationLlmSelector，下拉向上展开）；空态欢迎输入框同步（项目选择器下沉、语音按钮内联到发送键左侧）；tsc 0 错误、vitest 除 ProjectSwitcher 既有失败外全通过 → commit 0629a80
 
 [2026-10-16 13:10] FIX 网页浏览时隐藏地址栏灰框，编辑聚焦与新标签首页显示，保留网址与原布局；纯 CSS 复用已提交地址状态。5 JS、CEF 宽窄三态截图/失焦切回/导航门禁/exit 0 通过，已重打包，features 不变 → ../product/backlog.md
