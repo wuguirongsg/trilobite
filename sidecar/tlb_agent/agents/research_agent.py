@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import copy
 import html
 import json
 import logging
@@ -20,7 +21,7 @@ import os
 import re
 import sys
 import uuid
-from contextlib import contextmanager
+from contextlib import aclosing, contextmanager
 from contextvars import ContextVar
 from datetime import datetime
 from pathlib import Path
@@ -36,13 +37,19 @@ from langchain_core.messages import (
 )
 from langchain_core.tools import tool
 
+from tlb_agent.core.async_io import run_sync_write
 from tlb_agent.core.auth_gate import request_auth
 from tlb_agent.core.llm import (
+    LOCAL_PROVIDERS,
     bind_llm_override,
     bind_llm_session,
     current_llm_override,
+    effective_llm_settings,
     get_llm,
     get_vision_llm,
+    prepare_run_llm,
+    reset_llm_override,
+    reset_llm_session,
 )
 from tlb_agent.core.inference import (
     InferenceOptions,
@@ -177,7 +184,7 @@ _MAX_HISTORY_CHARS = 120_000  # 字符数阈值（≈60k tokens）
 # 刻意**不含 custom**——custom 是"自定义 OpenAI 兼容接口 / 聚合网关"，常指向远程
 # 大模型（如 claude-sonnet-5），应按云端处理、默认 full；否则会被误判成 light 只给
 # 3 轮。llm.py 的 _LOCAL_PROVIDERS 现亦不含 custom（本地判定两边已对齐）。
-_SELF_HOSTED_PROVIDERS = frozenset({"ollama", "llamacpp", "lmstudio", "vllm", "sglang"})
+_SELF_HOSTED_PROVIDERS = LOCAL_PROVIDERS
 
 _TINY_MAX_TOOL_ROUNDS = 5
 _LIGHT_MAX_TOOL_ROUNDS = 15
@@ -767,7 +774,7 @@ async def _invoke_tool_with_parent_policy(
     """Execute a nested tool with the same permission policy as the parent chat."""
     tool_name = str(getattr(tool, "name", ""))
     prepared = _prepare_tool_args(tool_name, args, session_id)
-    if _tool_needs_auth(tool_name, prepared, session_id):
+    if await asyncio.to_thread(_tool_needs_auth, tool_name, prepared, session_id):
         if auth_event_sink is None:
             return "当前运行无法请求用户授权，该操作已取消。"
         request_id = str(uuid.uuid4())
@@ -782,7 +789,7 @@ async def _invoke_tool_with_parent_policy(
         approved = await request_auth(request_id)
         if not approved:
             return "用户拒绝了执行授权，该操作已取消。"
-        grant_error = _register_approved_tool_scope(tool_name, prepared, session_id)
+        grant_error = await run_sync_write(_register_approved_tool_scope, tool_name, prepared, session_id)
         if grant_error:
             return grant_error
     return str(await tool.ainvoke(prepared))
@@ -1181,7 +1188,7 @@ def _get_model_tier() -> str:
     无法识别时，本地 provider 默认 light，云端默认 full。
     """
     import re
-    settings = AgentSettings()
+    settings = effective_llm_settings()
     m = re.search(r"(\d+(?:\.\d+)?)b", settings.tlb_llm_model.lower())
     if m:
         params = float(m.group(1))
@@ -1334,7 +1341,7 @@ async def _describe_images_with_vision(
     descriptions: list[str] = []
 
     for index, attach in enumerate(image_attachments, start=1):
-        data_url = _image_data_url(attach.path, attach.mime_type)
+        data_url = await asyncio.to_thread(_image_data_url, attach.path, attach.mime_type)
         if not data_url:
             descriptions.append(f"### 图片 {index}：{attach.name}\n(读取失败)")
             continue
@@ -1382,7 +1389,7 @@ async def _build_user_message_for_chat(
         parts.append("【图片识别结果】\n" + vision_description)
         return HumanMessage(content="\n\n".join(parts))
 
-    return _build_user_message(msg)
+    return await asyncio.to_thread(_build_user_message, msg)
 
 
 def _load_at_mention_note(path: str) -> tuple[str, str]:
@@ -1967,7 +1974,7 @@ async def _astream_ollama_thinking_events(
     """Use Ollama's native API because OpenAI-compatible streaming drops `thinking`."""
     import httpx
 
-    settings = AgentSettings()
+    settings = effective_llm_settings()
     url = f"{_ollama_native_base_url(settings.tlb_llm_base_url)}/api/chat"
     think: bool | str = True
     if "gpt-oss" in settings.tlb_llm_model.lower():
@@ -2018,7 +2025,7 @@ async def _astream_ollama_thinking_events(
 
 
 def _should_use_ollama_thinking(resolved: ResolvedInference) -> bool:
-    settings = AgentSettings()
+    settings = effective_llm_settings()
     return (
         settings.tlb_llm_provider.lower() == "ollama"
         and resolved.capabilities.supported
@@ -2109,27 +2116,6 @@ def _project_context_workspace(
     return fallback_vault
 
 
-def _resolve_conversation_llm(req: ChatRequest) -> dict | None:
-    """解析本回合该对话的模型覆盖（下一轮生效由写侧保证）。
-
-    优先级：请求携带的 llm_override（前端已持有会话元数据，避免额外 IPC）
-    → Host API 按 session_id 读取权威绑定 → None（回落全局默认）。
-    Host 不可达时静默回落，不阻断对话。
-    """
-    ov = getattr(req, "llm_override", None)
-    if ov:
-        return ov
-    session_id = (req.session_id or "").strip()
-    if not session_id:
-        return None
-    try:
-        from tlb_agent.core import host_client
-
-        return host_client.get_conversation_llm_override(session_id)
-    except Exception:
-        return None
-
-
 def _context_window_target(settings) -> tuple[str, str]:
     """context_window 解析目标：对话绑定优先，否则全局默认。"""
     ov = current_llm_override()
@@ -2160,6 +2146,7 @@ def _resolve_run_workspace(req: ChatRequest) -> tuple[str, str, bool, str]:
     setattr(req, "_run_scope_resolved", scope)
 
     bound_workspace = _bound_project_workspace(scope) if scope is not None else None
+    setattr(req, "_run_bound_workspace", bound_workspace)
     binding = getattr(scope, "binding", None)
     project_id = str(getattr(binding, "project_id", "") or "") if binding else ""
     root = _project_context_workspace(
@@ -2173,11 +2160,11 @@ def _resolve_run_workspace(req: ChatRequest) -> tuple[str, str, bool, str]:
 
 
 @contextmanager
-def _run_workspace_scope(req: ChatRequest):
+def _run_workspace_scope(req: ChatRequest, resolved=None):
     """为整个 run 绑定工作区根；离开时（正常结束 / 异常 / 生成器被关闭）清理。"""
     from tlb_agent.core import workspace_context
 
-    root, project_id, bound, title = _resolve_run_workspace(req)
+    root, project_id, bound, title = resolved if resolved is not None else _resolve_run_workspace(req)
     token = workspace_context.set_run_workspace(
         root=root, project_id=project_id, bound=bound, project_title=title
     )
@@ -2193,17 +2180,36 @@ async def run_chat(req: ChatRequest) -> AsyncIterator[str]:
     REQ-61：整个 run 期间绑定「本次 run 的工作区根」——绑定对话取其项目工作区，
     未绑定对话取应用级草稿根；文件 / shell 工具与项目上下文注入均以它为准。
     """
-    with _run_workspace_scope(req):
-        async for chunk in _run_chat_stream(req):
-            yield chunk
+    # The worker only mutates a detached copy. Apply its result and bind the
+    # ContextVar on this Task, never inside a worker thread.
+    lookup = copy.copy(req)
+    resolved = await asyncio.to_thread(_resolve_run_workspace, lookup)
+    for name in ("_run_scope_resolved", "_run_bound_workspace"):
+        if hasattr(lookup, name):
+            setattr(req, name, getattr(lookup, name))
+    with _run_workspace_scope(req, resolved):
+        async with aclosing(_run_chat_stream(req)) as stream:
+            async for chunk in stream:
+                yield chunk
 
 
 async def _run_chat_stream(req: ChatRequest) -> AsyncIterator[str]:
     """run_chat 主体：在 run 级工作区上下文内执行。"""
-    bind_llm_session(req.session_id)
-    bind_llm_override(_resolve_conversation_llm(req))
+    config = await prepare_run_llm(req)
+    session_token = bind_llm_session(req.session_id)
+    override_token = bind_llm_override(config)
+    try:
+        async with aclosing(_run_chat_stream_body(req)) as stream:
+            async for chunk in stream:
+                yield chunk
+    finally:
+        reset_llm_override(override_token)
+        reset_llm_session(session_token)
+
+
+async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
     tier = _get_model_tier()
-    settings = AgentSettings()
+    settings = effective_llm_settings()
     vault_path = settings.tlb_vault_path
     # Host 持久化的 conversation binding 是唯一权限来源；不要用前端请求中的
     # project_id 决定是否加载当前 Vault 的项目/仓库上下文。
@@ -2211,18 +2217,22 @@ async def _run_chat_stream(req: ChatRequest) -> AsyncIterator[str]:
 
     # 复用 _run_workspace_scope 已解析的权威 scope（同一个 run，避免重复 Host 调用）。
     authoritative_scope = getattr(req, "_run_scope_resolved", None)
-    if authoritative_scope is None:
-        authoritative_scope = resolve_scope_for_session(req.session_id)
-    is_project_bound = authoritative_scope.binding is not None
+    if not hasattr(req, "_run_scope_resolved"):
+        authoritative_scope = await asyncio.to_thread(resolve_scope_for_session, req.session_id)
+    binding = getattr(authoritative_scope, "binding", None)
+    is_project_bound = binding is not None
     authoritative_project_id = (
-        authoritative_scope.binding.project_id if authoritative_scope.binding else None
+        binding.project_id if binding else None
     )
     # focus/path 等前端瞬时字段不是权限权威；绑定后的项目详情仍须经 Host 项目工具读取。
     authoritative_context_scope = None
     # 自我进化判据必须用「当前对话真实绑定的项目工作区」，而不是进程级
     # TLB_VAULT_PATH（它在 sidecar 启动时固定，不随用户切换项目变化）。
     # 否则开发态下 workspace==trilobite 仓库会让任何项目的对话都常亮动画。
-    bound_workspace = _bound_project_workspace(authoritative_scope)
+    bound_workspace = (
+        req._run_bound_workspace if hasattr(req, "_run_bound_workspace")
+        else await asyncio.to_thread(_bound_project_workspace, authoritative_scope)
+    )
     evolution_workspace = resolve_evolution_workspace(
         source_root=settings.tlb_source_root,
         bound_workspace=bound_workspace,
@@ -2251,7 +2261,7 @@ async def _run_chat_stream(req: ChatRequest) -> AsyncIterator[str]:
     # 只预取安全目录摘要并让 UI 展示选择卡。这样不会退回到“模型猜当前工作区”。
     if not is_project_bound and _needs_unbound_project_selection(req, user_text):
         try:
-            discovery = _host_client.list_project_discoveries(limit=12)
+            discovery = await asyncio.to_thread(_host_client.list_project_discoveries, limit=12)
             projects = discovery.get("projects") if isinstance(discovery, dict) else None
             if isinstance(projects, list) and projects:
                 yield _sse({
@@ -2319,10 +2329,12 @@ async def _run_chat_stream(req: ChatRequest) -> AsyncIterator[str]:
         auto_skill_prompts, skill_catalog, auto_loaded_ids = [], "", set()
     else:
         # 智能技能加载：根据用户最后一条消息自动加载最相关技能，其余展示在目录中
-        auto_skill_prompts, skill_catalog, auto_loaded_ids = smart_load_skills(
+        auto_skill_prompts, skill_catalog, auto_loaded_ids = await asyncio.to_thread(
+            smart_load_skills,
             req.enabled_skills, user_text, vault_path, max_auto=3,
         )
-        auto_skill_prompts, auto_loaded_ids = _ensure_pack_skill_prompts(
+        auto_skill_prompts, auto_loaded_ids = await asyncio.to_thread(
+            _ensure_pack_skill_prompts,
             pack_state["loaded_ids"],
             req.enabled_skills,
             vault_path,
@@ -2333,14 +2345,14 @@ async def _run_chat_stream(req: ChatRequest) -> AsyncIterator[str]:
         # 命中关键词，都要在任何潜在写入发生前加载。是否真的进入进化态仍由后续
         # 工具路径的确定性 lifecycle 判定，避免只读讨论误触发顶部动画。
         if self_source_workspace and "self-evolution" not in auto_loaded_ids:
-            self_evolution_prompt = load_skill_prompt("self-evolution", vault_path)
+            self_evolution_prompt = await asyncio.to_thread(load_skill_prompt, "self-evolution", vault_path)
             if self_evolution_prompt:
                 auto_skill_prompts.append(self_evolution_prompt)
                 auto_loaded_ids.add("self-evolution")
         # 项目绑定对话：过程手册不是可选能力——无论关键词是否命中都加载，
         # 让 Agent 明确各阶段该做什么（软引导；强制在运行时门控）。
         if is_project_bound and "project-process" not in auto_loaded_ids:
-            process_prompt = load_skill_prompt("project-process", vault_path)
+            process_prompt = await asyncio.to_thread(load_skill_prompt, "project-process", vault_path)
             if process_prompt:
                 auto_skill_prompts.append(process_prompt)
                 auto_loaded_ids.add("project-process")
@@ -2349,7 +2361,7 @@ async def _run_chat_stream(req: ChatRequest) -> AsyncIterator[str]:
     # 向前端广播自动预加载的技能
     if auto_loaded_ids:
         from tlb_agent.skills_loader import list_all_skills
-        all_skills_list = list_all_skills(vault_path)
+        all_skills_list = await asyncio.to_thread(list_all_skills, vault_path)
         preloaded = [
             {"id": s["id"], "name": s["name"]}
             for s in all_skills_list
@@ -2437,7 +2449,7 @@ async def _run_chat_stream(req: ChatRequest) -> AsyncIterator[str]:
             "不要用 JavaScript 绕过。页面 JavaScript 首版可执行，但可能产生难以识别的副作用，"
             "结果不确定时先核对，不盲目重试。"
         )
-        system_prompt += "\n\n" + format_browser_workflow_context(req.session_id)
+        system_prompt += "\n\n" + await asyncio.to_thread(format_browser_workflow_context, req.session_id)
         system_prompt += (
             "\n\n【跨轮任务纪律】多站或多轮任务先读 browser_workflow 检查点，再保存目标、阶段、"
             "简短证据与下一步；阶段变化及时更新，使用返回的 revision 防止覆盖。"
@@ -2450,17 +2462,18 @@ async def _run_chat_stream(req: ChatRequest) -> AsyncIterator[str]:
         system_prompt = system_prompt + "\n\n" + _UNBOUND_PROJECT_POLICY
     if tier != "tiny":
         system_prompt = system_prompt + "\n\n" + _self_runtime_block(settings)
-        self_guidance = _self_guidance_block(settings)
+        self_guidance = await asyncio.to_thread(_self_guidance_block, settings)
         if self_guidance:
             system_prompt = system_prompt + "\n\n" + self_guidance
     yield _sse(final_inference.as_event())
     if tier != "tiny":
-        mem_block = _memory_prompt_blocks(
+        mem_block = await asyncio.to_thread(
+            _memory_prompt_blocks,
             vault_path, user_text, settings.tlb_llm_provider
         )
         if mem_block:
             system_prompt = system_prompt + "\n\n" + mem_block
-        plans_block = format_conversation_plans_block(req.session_id or "")
+        plans_block = await asyncio.to_thread(format_conversation_plans_block, req.session_id or "")
         if plans_block:
             system_prompt = system_prompt + "\n\n" + plans_block
         outline_block = format_analysis_outline_block(req.session_id or "")
@@ -2469,7 +2482,8 @@ async def _run_chat_stream(req: ChatRequest) -> AsyncIterator[str]:
         if is_project_bound and project_context_workspace:
             session_id = req.session_id
             try:
-                instruction_bundle = resolve_instruction_bundle(
+                instruction_bundle = await asyncio.to_thread(
+                    resolve_instruction_bundle,
                     project_context_workspace
                 )
             except Exception:  # noqa: BLE001 - discovery must never break chat
@@ -2492,7 +2506,7 @@ async def _run_chat_stream(req: ChatRequest) -> AsyncIterator[str]:
                     if stub:
                         system_prompt = system_prompt + "\n\n" + stub
             try:
-                probe = probe_repo(project_context_workspace)
+                probe = await asyncio.to_thread(probe_repo, project_context_workspace)
             except Exception:  # noqa: BLE001 - probe must never break chat
                 probe = None
             if probe is not None and (probe.vcs_kind == "git" or probe.manifests):
@@ -2513,7 +2527,7 @@ async def _run_chat_stream(req: ChatRequest) -> AsyncIterator[str]:
             system_prompt = system_prompt + "\n\n" + build_process_section(phase)
             yield _sse(process_event(phase))
 
-    mention_statuses = _collect_mention_statuses(req)
+    mention_statuses = await asyncio.to_thread(_collect_mention_statuses, req)
     from tlb_agent.memory.experience import AgentExperienceStore
     from tlb_agent.memory.invariants import InvariantChecker
     from tlb_agent.memory.run_trace import RunTraceRecorder
@@ -2551,7 +2565,8 @@ async def _run_chat_stream(req: ChatRequest) -> AsyncIterator[str]:
     if live_commentary:
         system_prompt += "\n\n" + COMMENTARY_PROMPT
     messages = [SystemMessage(content=system_prompt)]
-    context_msg = _build_context_message(
+    context_msg = await asyncio.to_thread(
+        _build_context_message,
         req,
         is_project_bound=is_project_bound,
         project_id=authoritative_project_id,
@@ -2839,7 +2854,7 @@ async def _run_chat_stream(req: ChatRequest) -> AsyncIterator[str]:
                 tc["args"] = args
                 return _tool_needs_auth(name, args, req.session_id)
 
-            _auth_flags = [(tc, _needs_auth(tc)) for tc in response.tool_calls]
+            _auth_flags = [(tc, await asyncio.to_thread(_needs_auth, tc)) for tc in response.tool_calls]
             auth_calls = [tc for tc, need in _auth_flags if need]
             non_auth_calls = [tc for tc, need in _auth_flags if not need]
             round_executions: list[dict[str, Any]] = []
@@ -2945,7 +2960,8 @@ async def _run_chat_stream(req: ChatRequest) -> AsyncIterator[str]:
                         output = "用户拒绝了执行授权，该操作已取消。"
                         ok = False
                     else:
-                        grant_error = _register_approved_tool_scope(
+                        grant_error = await run_sync_write(
+                            _register_approved_tool_scope,
                             tc["name"], tc["args"], req.session_id
                         )
                         if grant_error:

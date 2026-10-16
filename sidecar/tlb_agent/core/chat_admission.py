@@ -12,13 +12,40 @@ from __future__ import annotations
 import asyncio
 import os
 from dataclasses import dataclass
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit, urlunsplit
 
-LOCAL_PROVIDERS = {"ollama", "llama_cpp", "llamacpp", "local", "lmstudio"}
+from tlb_agent.core.llm import LOCAL_PROVIDERS
+
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "0.0.0.0", "::1"}
 DEFAULT_CLOUD_LIMIT = 3
 DEFAULT_LOCAL_LIMIT = 1
 COMPLETED_TURN_CAP = 512
+
+
+def provider_pool_key(provider: str, base_url: str) -> str:
+    provider = provider.strip().lower()
+    endpoint = base_url or {
+        "deepseek": "https://api.deepseek.com",
+        "openai": "https://api.openai.com/v1",
+        "anthropic": "https://api.anthropic.com",
+    }.get(provider, "")
+    parsed = urlsplit(endpoint)
+    # Preserve path prefixes, query routes and userinfo. Only normalize host
+    # casing, a default port and the API root's trailing slash.
+    if parsed.hostname:
+        host = parsed.hostname.lower()
+        if ":" in host:
+            host = f"[{host}]"
+        port = parsed.port
+        default_port = (parsed.scheme.lower(), port) in {("http", 80), ("https", 443)}
+        if port is not None and not default_port:
+            host = f"{host}:{port}"
+        userinfo = parsed.netloc.rsplit("@", 1)[0] + "@" if "@" in parsed.netloc else ""
+        endpoint = urlunsplit((
+            parsed.scheme.lower(), userinfo + host, parsed.path.rstrip("/"),
+            parsed.query, parsed.fragment,
+        ))
+    return f"{provider}|{endpoint}"
 
 
 def is_local_provider(provider: str, base_url: str) -> bool:
@@ -112,7 +139,7 @@ class ChatAdmissionController:
             if conversation_id in self._active_by_conversation:
                 return AdmissionResult(status="busy", run_id=run_id)
 
-            provider_key = f"{provider}|{base_url}"
+            provider_key = provider_pool_key(provider, base_url)
             pool = self._pool(provider_key, provider_limit(provider, base_url))
             self._active_by_conversation[conversation_id] = run_id
             if turn_id:

@@ -6,12 +6,15 @@ them.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import traceback
 from collections.abc import AsyncIterator
+from contextlib import aclosing
 
 from tlb_agent.agents.research_agent import run_chat
 from tlb_agent.core.models import ChatRequest
+from tlb_agent.core.async_io import run_sync_write
 from tlb_agent.core.run_discipline import build_run_context, write_run_summary
 
 
@@ -37,7 +40,7 @@ async def observe_chat(req: ChatRequest) -> AsyncIterator[dict]:
     project_id = getattr(req, "project_id", None) or ""
     if project_id:
         try:
-            brief, stage = build_run_context(project_id, req.session_id)
+            brief, stage = await asyncio.to_thread(build_run_context, project_id, req.session_id)
             if brief:
                 setattr(req, "_run_brief", brief)
             if stage:
@@ -50,21 +53,23 @@ async def observe_chat(req: ChatRequest) -> AsyncIterator[dict]:
     event_counts: dict[str, int] = {}
 
     try:
-        async for chunk in run_chat(req):
-            payload = parse_sse_payload(chunk)
-            if payload is None:
-                continue
-            event_type = str(payload.get("type") or "")
-            event_counts[event_type] = event_counts.get(event_type, 0) + 1
-            if event_type == "error":
-                run_status = "failed"
-                run_error = str(payload.get("message") or "Chat run failed")
-            yield payload
+        async with aclosing(run_chat(req)) as stream:
+            async for chunk in stream:
+                payload = parse_sse_payload(chunk)
+                if payload is None:
+                    continue
+                event_type = str(payload.get("type") or "")
+                event_counts[event_type] = event_counts.get(event_type, 0) + 1
+                if event_type == "error":
+                    run_status = "failed"
+                    run_error = str(payload.get("message") or "Chat run failed")
+                yield payload
     finally:
         # 条目4: 运行时确定性兜底写 run_summary（Agent 已写则跳过）
         if project_id:
             try:
-                write_run_summary(
+                await run_sync_write(
+                    write_run_summary,
                     project_id,
                     req.session_id,
                     getattr(req, "run_id", "") or "",

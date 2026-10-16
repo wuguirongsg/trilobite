@@ -1,3 +1,5 @@
+import asyncio
+import copy
 import json
 import uuid
 from contextvars import ContextVar, Token
@@ -27,7 +29,8 @@ _DEPRECATED_VISION_MODELS: dict[str, str] = {
 # "local" 当 Bearer 发给远端网关（得到难懂的 401 invalid_bearer_token，而不是
 # "缺少 API Key"），并把远端回答截断到 2048 tokens / 120s 超时。
 # 与 research_agent._SELF_HOSTED_PROVIDERS、Host 侧 is_local_llm_provider 语义一致。
-_LOCAL_PROVIDERS = frozenset({"ollama", "llamacpp", "lmstudio", "vllm", "sglang"})
+LOCAL_PROVIDERS = frozenset({"ollama", "llama_cpp", "llamacpp", "local", "lmstudio", "vllm", "sglang"})
+_LOCAL_PROVIDERS = LOCAL_PROVIDERS
 _LOCAL_MAX_OUTPUT_TOKENS = 2048
 _LOCAL_REQUEST_TIMEOUT_SECONDS = 120
 _OPENCODE_USER_AGENT = "trilobite/0.1.0"
@@ -51,6 +54,59 @@ def reset_llm_override(token: Token[dict[str, Any] | None]) -> None:
 
 def current_llm_override() -> dict[str, Any] | None:
     return _llm_override.get()
+
+
+def effective_llm_settings(settings: AgentSettings | None = None) -> AgentSettings:
+    """Project the bound target onto settings for routing outside get_llm()."""
+    settings = settings or AgentSettings()
+    override = current_llm_override()
+    if not override:
+        return settings
+    return settings.model_copy(update={
+        "tlb_llm_provider": str(override.get("provider") or settings.tlb_llm_provider),
+        "tlb_llm_model": str(override.get("model") or settings.tlb_llm_model),
+        "tlb_llm_base_url": override.get("baseUrl") or override.get("base_url") or "",
+    })
+
+
+def resolve_conversation_llm(req) -> dict[str, Any] | None:
+    """Synchronous binding lookup for callers already outside the event loop."""
+    override = getattr(req, "llm_override", None)
+    if override:
+        return copy.deepcopy(override)
+    session_id = (req.session_id or "").strip()
+    if session_id:
+        try:
+            from tlb_agent.core import host_client
+
+            return host_client.get_conversation_llm_override(session_id)
+        except Exception:
+            pass
+    return None
+
+
+async def prepare_run_llm(req) -> dict[str, Any]:
+    """Freeze one server-side target for both admission and inference."""
+    cached = getattr(req, "_run_llm_config", None)
+    if cached is not None:
+        return copy.deepcopy(cached)
+    # Only the returned result is applied on the event loop. A cancelled worker
+    # must never mutate the live request after its run has stopped.
+    lookup = copy.copy(req)
+    lookup.llm_override = copy.deepcopy(getattr(req, "llm_override", None))
+    settings = AgentSettings()
+    override = await asyncio.to_thread(resolve_conversation_llm, lookup)
+    config = copy.deepcopy(override or {})
+    config["provider"] = str(config.get("provider") or settings.tlb_llm_provider).strip().lower()
+    config["model"] = str(config.get("model") or settings.tlb_llm_model)
+    # A binding without a URL uses that provider's default, not another
+    # provider's globally configured endpoint.
+    config["baseUrl"] = (
+        (config.get("baseUrl") or config.get("base_url") or "")
+        if override else (settings.tlb_llm_base_url or "")
+    )
+    req._run_llm_config = copy.deepcopy(config)
+    return config
 
 
 def _load_llm_keys() -> dict[str, str]:

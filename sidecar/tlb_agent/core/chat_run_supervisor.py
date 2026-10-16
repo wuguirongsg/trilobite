@@ -21,6 +21,8 @@ from tlb_agent.core.chat_admission import chat_admission
 from tlb_agent.core.chat_observer import observe_chat
 from tlb_agent.core.observability import correlation
 from tlb_agent.core.paths import data_root
+from tlb_agent.core.models import ChatRequest
+from tlb_agent.core.llm import prepare_run_llm
 
 logger = logging.getLogger("tlb_agent.chat_runs")
 
@@ -338,6 +340,11 @@ class ChatRunSupervisor:
         existing = self._store.find_by_turn(conversation_id, turn_id)
         if existing is not None:
             return StartResult(kind="duplicate", run=existing)
+
+        if isinstance(req, ChatRequest):
+            config = await prepare_run_llm(req)
+            provider = config["provider"]
+            base_url = config["baseUrl"]
 
         admission = await chat_admission.reserve(
             run_id=run_id,

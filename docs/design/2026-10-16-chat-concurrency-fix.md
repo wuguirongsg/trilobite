@@ -1,6 +1,6 @@
 # 多会话同步阻塞与模型分池修复方案
 
-状态：planned；2026-10-16 用户要求细化修复方式。本文件是方案，不代表产品修复已实施。问题证据见 `docs/testing/2026-10-16-chat-concurrency-investigation.md`。
+状态：第一步 implemented / experimental，第二步 planned。2026-10-16 第一增量以窄范围线程卸载复用已有 Host 客户端，替代下文首选的新增异步 HTTP 接口；保留原请求契约、超时和取消写入收尾。实现与验证见 `docs/testing/2026-10-16-chat-concurrency-fix.md`；下文为设计及后续边界，不代表第二步已实施。原问题证据见 `docs/testing/2026-10-16-chat-concurrency-investigation.md`。
 
 ## 目标
 
@@ -79,4 +79,4 @@ LLM session/override 也在 run Task 内绑定，并在 finally 用 token 恢复
 
 SQLite 后台顺序落盘列为按测量决定的后续项：当前空库 0.35ms/事件尚未证实是主要瓶颈；若改异步提交，必须保留每 run seq 顺序、提交成功后才广播、取消/关闭时 flush 的一致性，不能直接给每个 append_event 并发 to_thread。
 
-本轮仅完成代码路径核对与方案，未运行新的实现回归；前轮 13 passed 是当前基线，不是本方案的验收结果。features.json 不变。
+最初设计轮仅完成代码路径核对；第一增量的实际回归证据见上述测试文档。features.json 不变。

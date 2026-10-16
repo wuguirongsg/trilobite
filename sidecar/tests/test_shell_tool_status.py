@@ -26,7 +26,7 @@ def test_chat_tool_end_matches_explicit_shell_status(tmp_path, monkeypatch, tool
     monkeypatch.setenv("TLB_VAULT_PATH", str(tmp_path))
     monkeypatch.setenv("TLB_SOURCE_ROOT", "")
     monkeypatch.setattr(agent, "_get_model_tier", lambda: "tiny")
-    monkeypatch.setattr(agent, "_resolve_conversation_llm", lambda req: None)
+    monkeypatch.setattr("tlb_agent.core.llm.resolve_conversation_llm", lambda req: None)
     from tlb_agent.tools import project_tools
     monkeypatch.setattr(project_tools, "resolve_scope_for_session", lambda _: SimpleNamespace(binding=None))
 
