@@ -560,19 +560,6 @@ wrap_panel_delegate! {
     impl PanelDelegate {}
 }
 
-// A 1px hairline below the toolbar, mirroring the WebKit chrome's border-bottom.
-wrap_panel_delegate! {
-    struct HairlinePane {}
-    impl ViewDelegate {
-        fn preferred_size(&self, _view: Option<&mut View>) -> Size { Size { width: 1180, height: 1 } }
-        fn minimum_size(&self, _view: Option<&mut View>) -> Size { Size { width: 600, height: 1 } }
-        fn on_theme_changed(&self, view: Option<&mut View>) {
-            if let Some(view) = view { view.set_background_color(TOOLBAR_HAIRLINE); }
-        }
-    }
-    impl PanelDelegate {}
-}
-
 // Keeps the address field in sync with the committed main-frame URL of the tab
 // that committed it, and the strip in sync with every tab's title.
 wrap_display_handler! {
@@ -678,19 +665,11 @@ wrap_window_delegate! {
                 let mut stack_child = View::from(&stack);
                 content.add_child_view(Some(&mut stack_child));
 
-                // 1px hairline under the toolbar, like the WebKit chrome border.
-                let mut hairline_delegate = HairlinePane::new();
-                let hairline = panel_create(Some(&mut hairline_delegate)).expect("CEF toolbar hairline");
-                hairline.set_background_color(TOOLBAR_HAIRLINE);
-
                 let mut toolbar_view = View::from(&toolbar);
-                let mut hairline_view = View::from(&hairline);
                 let mut content_view = View::from(&content);
                 root.add_child_view(Some(&mut toolbar_view));
-                root.add_child_view(Some(&mut hairline_view));
                 root.add_child_view(Some(&mut content_view));
                 root_layout.set_flex_for_view(Some(&mut toolbar_view), 0);
-                root_layout.set_flex_for_view(Some(&mut hairline_view), 0);
 
                 let mut root_view = View::from(&root);
                 window.add_child_view(Some(&mut root_view));
