@@ -1,5 +1,7 @@
 # 决策索引
 
+[2026-10-16 17:40] FIX Tbrowser 图标/显示名与 Trilobite 开发显示名；地址栏自动收起/悬停展开完成，52 Rust、8 JS、原生关闭 exit 0、打包签名通过；主应用 Dock 重启及菜单/键盘待人工确认 → ../../docs/testing/2026-10-16-browser-branding.md
+
 > **Agent 使用规则**：
 > - Session 开始时：只读最近 5 条，了解近况
 > - Session 结束时：在最前面追加新条目（不是末尾）

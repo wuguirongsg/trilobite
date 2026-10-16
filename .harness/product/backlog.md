@@ -33,6 +33,10 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-16] [用户·FIX/implemented experimental] 浏览器新增独立 T/地球图标，显示名统一为 Tbrowser；主应用显示名统一 Trilobite，并补开发进程名。CEF 已重打包、签名及包内元数据/图标一致性检查；主应用编译通过，主应用 Dock 重启实测待确认。见 `docs/testing/2026-10-16-browser-branding.md`，features 不变。
+
+- [2026-10-16] [用户·FIX/implemented experimental] 地址导航行随人为向下滚动收起，顶部悬停展开、离开延迟 450ms，标签始终显示；首页/编辑/菜单保护。52 Rust、8 JS、严格 bins Clippy、原生滚轮/悬停/编辑/标签/关闭 stop/exit 0 通过；菜单与真实键盘保护仍待人工确认。见 `docs/testing/2026-10-16-cef-autohide-address.md`，features 不变。
+
 - [2026-10-16] [用户·FIX/implemented experimental] 地址栏边框按状态显示：已打开网页且无焦点时透明，点击/键盘聚焦保留既有绿色编辑框，失焦再隐藏；新标签内置首页（提交地址为空）保持灰框。仅 CSS 复用既有 data-current，边框宽度不变避免跳动。5 JS 与 CEF 1180/1024px 首页/浏览/焦点/失焦/切回/导航/门禁/stop/exit 0 通过，已重打包；截图 `output/playwright/cef-address-*.png`、日志 `tlb-cef-tab-ui-ls2nod8d`，features 不变。
 
 - [2026-10-16] [用户·FIX/implemented experimental] 去掉导航栏与网页间灰线：删除原生 1px HairlinePane 及布局占位，内容高度实测恢复为 668px（760−92）。构建、bins 严格 Clippy、原生导航/接管门禁/stop/exit 0 通过，已重打包；日志 `tlb-cef-tab-ui-helmnmmz`，features 不变。
