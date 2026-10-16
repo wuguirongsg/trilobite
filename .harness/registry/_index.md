@@ -21,6 +21,8 @@
 
 ---
 
+[2026-10-16 22:08] FIX Agent 输入区：会话模型选择器从标题栏移入输入区工具栏（语音按钮左侧，新增 ConversationLlmSelector，下拉向上展开）；空态欢迎输入框同步（项目选择器下沉、语音按钮内联到发送键左侧）；tsc 0 错误、vitest 除 ProjectSwitcher 既有失败外全通过 → commit 0629a80
+
 [2026-10-16 13:10] FIX 网页浏览时隐藏地址栏灰框，编辑聚焦与新标签首页显示，保留网址与原布局；纯 CSS 复用已提交地址状态。5 JS、CEF 宽窄三态截图/失焦切回/导航门禁/exit 0 通过，已重打包，features 不变 → ../product/backlog.md
 
 [2026-10-16 13:03] FIX 删除导航栏与网页间 1px 原生灰色分隔条及占位；内容高度 668px、构建/bins 严格 Clippy/原生导航接管退出通过，已重打包，features 不变 → ../product/backlog.md
