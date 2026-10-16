@@ -4,6 +4,8 @@
 **目标**：H1–H3 真模型/原生窗口验收；H4 检查点与恢复继续收口；H5 真实站点与 Windows 独立验证。
 **默认 Session 阶段**：BUILD。
 
+**Tbrowser 启动恢复（2026-10-16，experimental）**：新增独立首页与设置，默认恢复未关闭标签顺序及激活位置，可改为每次新标签页；本机 Profile 原子会话文件，明确区分退出整窗与关闭单标签。56 Rust、8 JS、五轮重启/异常退出/末标签/设置反馈及自动收起原生回归通过，已重打包。恢复只重载 URL；Windows 及跨站真实业务验收不由本增量替代，features 不变。见 `docs/testing/2026-10-16-tbrowser-session.md`。
+
 **CEF 控制呈现（2026-10-16，experimental）**：页面全宽；浏览器内对话右栏改为地址栏右侧状态按钮和系统原生菜单，任务经主 Agent 发起。原 Overlay 会造成整窗点击失效，已移除；用户确认菜单/点击/拖窗正常，见 `docs/testing/2026-10-16-cef-native-menu-input.md`。激活标签新增外展大圆弧与白色导航栏融合；六标签首/中/末激活、宽窄窗口、保页/关闭回归通过。features 不变。
 
 **CDP 增量（2026-10-15，experimental）**：macOS 可见浏览器已默认改为 Trilobite 启动独立系统 Chrome + 专用持久 Profile + 后附着 CDP；研究 Agent 的 `visible_browser` 契约、人工接管与 H4 门禁不变。旧 Playwright 直接启动路径可通过环境变量回退；Windows 暂沿用旧路径。两后端虚构站点有头回归 8 passed，相关定向回归 47 passed / 3 skipped；Ozon 账号后台、实机主应用与 Windows 尚未验收，H1–H5 `passes` 不变。见 `docs/testing/2026-10-15-visible-browser-cdp.md`。

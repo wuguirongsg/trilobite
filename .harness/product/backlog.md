@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-16] [用户·BUILD/implemented experimental] Tbrowser 新增启动恢复（默认）/新标签页设置、独立首页和设置页；本机原子保存未关闭标签顺序/URL/激活位置，整窗退出保留、单标签关闭移除。56 Rust、8 JS、五轮原生重启/配置保存反馈/合成持久 Cookie/异常退出/末标签清空、地址栏回归 exit 0 通过，已重打包签名。恢复不含表单/DOM/历史，旧版未记录标签不可追溯，Windows 待验收；features 不变。见 `docs/testing/2026-10-16-tbrowser-session.md`。
+
 - [2026-10-16] [用户·FIX/implemented experimental] 浏览器新增独立 T/地球图标，显示名统一为 Tbrowser；主应用显示名统一 Trilobite，并补开发进程名。CEF 已重打包、签名及包内元数据/图标一致性检查；主应用编译通过，主应用 Dock 重启实测待确认。见 `docs/testing/2026-10-16-browser-branding.md`，features 不变。
 
 - [2026-10-16] [用户·FIX/implemented experimental] 地址导航行随人为向下滚动收起，顶部悬停展开、离开延迟 450ms，标签始终显示；首页/编辑/菜单保护。52 Rust、8 JS、严格 bins Clippy、原生滚轮/悬停/编辑/标签/关闭 stop/exit 0 通过；菜单与真实键盘保护仍待人工确认。见 `docs/testing/2026-10-16-cef-autohide-address.md`，features 不变。
