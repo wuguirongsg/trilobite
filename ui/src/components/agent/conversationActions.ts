@@ -5,7 +5,7 @@ import {
 } from "../../lib/projectConversation";
 import { selectedConversationMessages, useAgentStore } from "../../stores/agentStore";
 import { useUiStore } from "../../stores/uiStore";
-import { genId, makeWelcomeMsg, saveConv } from "./convStorage";
+import { genId, loadConvMessages, makeWelcomeMsg, saveConv } from "./convStorage";
 import type { Message } from "./types";
 
 export const NEW_CONVERSATION_EVENT = "tlb:new-conversation";
@@ -23,12 +23,14 @@ function goToAgentView(): void {
 export async function openConversation(
   t: TFunction,
   id: string,
-  messages: Message[],
+  messages?: Message[],
 ): Promise<void> {
   const store = useAgentStore.getState();
   if (store.selectedConversationId !== id) {
     await saveConv(store.selectedConversationId, selectedConversationMessages(), t("agent.new_conv"));
-    store.selectConversation(id, messages);
+    const cached = useAgentStore.getState().conversationsById[id];
+    const loaded = cached?.messages.length ? cached.messages : messages ?? await loadConvMessages(id);
+    useAgentStore.getState().selectConversation(id, loaded.length ? loaded : [makeWelcomeMsg(t)]);
     await hydrateScopeForConversation(id);
   }
   goToAgentView();

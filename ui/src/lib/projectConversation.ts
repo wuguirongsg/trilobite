@@ -176,7 +176,8 @@ export async function ensureProjectBoundConversation(args: {
 
   const latest = findLatestProjectConversation(args.projectId);
   if (latest && latest.id !== selectedId) {
-    const msgs = await loadConvMessages(latest.id);
+    const cached = useAgentStore.getState().conversationsById[latest.id]?.messages;
+    const msgs = cached?.length ? cached : await loadConvMessages(latest.id);
     const nextMessages =
       msgs.length > 0 ? msgs : args.t ? [makeWelcomeMsg(args.t)] : [];
     useAgentStore.getState().selectConversation(latest.id, nextMessages);
@@ -189,7 +190,11 @@ export async function ensureProjectBoundConversation(args: {
       workspaceType: args.workspaceType,
       focus: latest.projectFocus,
     });
-    return { convId: latest.id, messages: nextMessages, created: false };
+    return {
+      convId: latest.id,
+      messages: useAgentStore.getState().conversationsById[latest.id].messages,
+      created: false,
+    };
   }
 
   const newId = genId();

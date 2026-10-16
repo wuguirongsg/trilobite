@@ -11,7 +11,7 @@ import { TextInputDialog } from "../TextInputDialog";
 import { useProjectAgentStore } from "../../stores/projectAgentStore";
 import { afterDeleteConversation, openConversation } from "./conversationActions";
 import { stopConversationRun } from "./chatRunClient";
-import { activeConvs, archiveConv, deleteConv, fmtTooltipTime, getConvIndexSync, loadConvMessages, makeWelcomeMsg, refreshConvIndex, updateConvTitle } from "./convStorage";
+import { activeConvs, archiveConv, deleteConv, fmtTooltipTime, getConvIndexSync, refreshConvIndex, updateConvTitle } from "./convStorage";
 import type { ConvMeta } from "./types";
 
 /** 已折叠的项目分组记忆键（REQ-82）：只存 id，重开面板仍保持折叠。 */
@@ -398,8 +398,7 @@ export function HistoryPanel() {
   }
 
   async function handleSelect(conv: ConvMeta) {
-    const msgs = await loadConvMessages(conv.id);
-    await openConversation(t, conv.id, msgs.length > 0 ? msgs : [makeWelcomeMsg(t)]);
+    await openConversation(t, conv.id);
   }
 
   function renderRow(conv: ConvMeta) {

@@ -96,6 +96,28 @@ describe("hydrateScopeForConversation", () => {
 });
 
 describe("ensureProjectBoundConversation", () => {
+  it("returns the latest in-memory reply when a disk read races background output", async () => {
+    useAgentStore.getState().setMessages("conv-1", [
+      { role: "user", messageId: "current-user", content: "other project" },
+    ]);
+    mocks.findLatestProjectConversation.mockReturnValue({
+      id: "project-target", projectBinding: { projectId: "proj-target" },
+    });
+    const current = [
+      { role: "user" as const, messageId: "u", content: "task" },
+      { role: "assistant" as const, messageId: "a", content: "new reply", streaming: false },
+    ];
+    mocks.loadConvMessages.mockImplementation(async () => {
+      useAgentStore.getState().setMessages("project-target", current);
+      return current.slice(0, 1);
+    });
+    const result = await ensureProjectBoundConversation({
+      projectId: "proj-target", projectTitle: "Target", preferCurrentIfCompatible: false,
+    });
+    expect(result.messages).toBe(current);
+    expect(useAgentStore.getState().conversationsById["project-target"].messages).toBe(current);
+  });
+
   it("binds unbound conversation in-place when bindCurrentIfUnbound is true even if user messages exist", async () => {
     useAgentStore.setState({
       selectedConversationId: "conv-unbound",

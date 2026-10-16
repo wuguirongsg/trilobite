@@ -15,6 +15,22 @@ function resetStore() {
 beforeEach(resetStore);
 
 describe("conversation buckets", () => {
+  it("hydrates an empty bucket but never replaces loaded messages on selection", () => {
+    const stored: Message[] = [{ role: "user", messageId: "u1", content: "task" }];
+    const store = useAgentStore.getState();
+    store.selectConversation("c1", stored);
+    const completed: Message[] = [...stored, {
+      role: "assistant", messageId: "a1", content: "complete reply", streaming: false,
+    }];
+    store.setMessages("c1", completed);
+    store.selectConversation("c2");
+    // A late read can arrive after the run has already completed; checking
+    // activeRunByConversation alone would still lose this completed reply.
+    store.selectConversation("c1", stored);
+    expect(useAgentStore.getState().conversationsById.c1.messages).toBe(completed);
+    expect(useAgentStore.getState().selectedConversationId).toBe("c1");
+  });
+
   it("keeps messages isolated per conversation", () => {
     const user: Message = { role: "user", messageId: "m1", content: "hello" };
     useAgentStore.getState().setMessages("c1", [user]);

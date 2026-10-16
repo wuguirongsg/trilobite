@@ -269,6 +269,47 @@ describe("stopConversationRun", () => {
 });
 
 describe("parallel conversations", () => {
+  it("keeps live replies when switching back with an older disk snapshot", async () => {
+    const streams = new Map<string, ReturnType<typeof controllableStream>>();
+    mocks.postSidecar.mockImplementation(async (_port, _path, body) => body);
+    mocks.parseSse.mockImplementation((response: { session_id: string }) => {
+      const stream = controllableStream();
+      streams.set(response.session_id, stream);
+      return stream.iterator;
+    });
+    const u1 = userMessage("switch-u1");
+    const u2 = userMessage("switch-u2");
+    const left = startChatRun(startArgs("c1", u1));
+    const right = startChatRun(startArgs("c2", u2));
+    try {
+      await flush();
+      streams.get("c1")!.push({ type: "token", content: "first ", seq: 1 });
+      streams.get("c2")!.push({ type: "token", content: "other ", seq: 1 });
+      await flushStreamChunks();
+      const targetId = useAgentStore.getState().conversationsById.c1.messages[1].messageId;
+
+      useAgentStore.getState().selectConversation("c2", [u2]);
+      // This is the snapshot HistoryPanel used to load from disk. It predates
+      // the assistant placeholder and must never replace the live messages.
+      useAgentStore.getState().selectConversation("c1", [u1]);
+      streams.get("c1")!.push({ type: "token", content: "last", seq: 2 });
+      streams.get("c2")!.push({ type: "token", content: "answer", seq: 2 });
+      streams.get("c1")!.push({ type: "done", seq: 3 });
+      streams.get("c2")!.push({ type: "done", seq: 3 });
+      await Promise.all([left, right]);
+
+      const buckets = useAgentStore.getState().conversationsById;
+      expect(buckets.c1.messages[1]?.messageId).toBe(targetId);
+      expect(buckets.c1.messages[1]?.content).toBe("first last");
+      expect(buckets.c2.messages[1]?.content).toBe("other answer");
+      expect(mocks.saveConv).toHaveBeenCalledWith("c1", buckets.c1.messages, expect.any(String));
+      expect(mocks.saveConv).toHaveBeenCalledWith("c2", buckets.c2.messages, expect.any(String));
+    } finally {
+      for (const stream of streams.values()) stream.end();
+      await Promise.allSettled([left, right]);
+    }
+  });
+
   it("routes concurrent runs to their own conversations and stops one independently", async () => {
     const streams = new Map<string, ReturnType<typeof controllableStream>>();
     mocks.postSidecar.mockImplementation(async (_port, _path, body) => body);

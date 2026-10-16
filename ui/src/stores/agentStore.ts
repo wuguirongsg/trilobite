@@ -57,6 +57,7 @@ interface AgentStore {
   activeRunByConversation: Record<string, string>;
   pendingAuthByRun: Record<string, AuthRequest[]>;
 
+  /** Select cached messages; the optional snapshot only hydrates an empty bucket. */
   selectConversation: (id: string, messages?: Message[]) => void;
   ensureConversation: (id: string, messages?: Message[]) => void;
   setMessages: (
@@ -96,11 +97,16 @@ export const useAgentStore = create<AgentStore>((set) => ({
   selectConversation: (id, messages) =>
     set((state) => {
       const existing = state.conversationsById[id];
-      const bucket = existing
-        ? messages
-          ? { ...existing, messages }
-          : existing
-        : emptyBucket(messages ?? []);
+      // Disk snapshots can predate a background run, or arrive after it has
+      // completed. Selection must never replace its newer messages/target id.
+      const keepMessages = existing && (
+        existing.messages.length > 0 || state.activeRunByConversation[id]
+      );
+      const bucket = keepMessages
+        ? existing
+        : existing
+          ? { ...existing, messages: messages ?? existing.messages }
+          : emptyBucket(messages ?? []);
       return {
         selectedConversationId: id,
         conversationsById: { ...state.conversationsById, [id]: bucket },
