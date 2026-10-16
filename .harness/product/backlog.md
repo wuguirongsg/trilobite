@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-16] [用户·FIX/implemented experimental] 地址栏边框按状态显示：已打开网页且无焦点时透明，点击/键盘聚焦保留既有绿色编辑框，失焦再隐藏；新标签内置首页（提交地址为空）保持灰框。仅 CSS 复用既有 data-current，边框宽度不变避免跳动。5 JS 与 CEF 1180/1024px 首页/浏览/焦点/失焦/切回/导航/门禁/stop/exit 0 通过，已重打包；截图 `output/playwright/cef-address-*.png`、日志 `tlb-cef-tab-ui-ls2nod8d`，features 不变。
+
 - [2026-10-16] [用户·FIX/implemented experimental] 去掉导航栏与网页间灰线：删除原生 1px HairlinePane 及布局占位，内容高度实测恢复为 668px（760−92）。构建、bins 严格 Clippy、原生导航/接管门禁/stop/exit 0 通过，已重打包；日志 `tlb-cef-tab-ui-helmnmmz`，features 不变。
 
 - [2026-10-16] [用户·FIX/implemented experimental] 按标注将白色导航栏左右上角改为 24px 圆角，与浅紫标签栏及激活标签弧线衔接；仅 CSS 背景轮廓，无原生浮层/按钮位移。5 JS、CEF 1820/1024px 截图/六标签命中/新建切换保页关闭/exit 0 通过，已重打包。预览 `output/playwright/cef-rounded-header-1024-middle.png`，日志 `tlb-cef-tab-ui-48by4x2d`；24px 为用户明确要求的大圆弧，检测器 radius advisory 属有意样式，features 不变。
