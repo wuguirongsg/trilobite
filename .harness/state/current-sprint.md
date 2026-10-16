@@ -4,7 +4,7 @@
 **目标**：H1–H3 真模型/原生窗口验收；H4 检查点与恢复继续收口；H5 真实站点与 Windows 独立验证。
 **默认 Session 阶段**：BUILD。
 
-**CEF 控制呈现（2026-10-16，experimental）**：页面全宽；浏览器内对话右栏改为地址栏右侧状态按钮和原生控制浮层，任务经主 Agent 发起。URL 框内动态转到箭头、顶部拖动区域、接管/隐私/停止门禁与浮层退出已实施；50 Rust、8 JS、控制/多标签原生回归通过。OS 鼠标真实拖动因工具超时未确认，features 不变。见 `docs/testing/2026-10-16-cef-control-panel.md`。
+**CEF 控制呈现（2026-10-16，experimental）**：页面全宽；浏览器内对话右栏改为地址栏右侧状态按钮和系统原生菜单，任务经主 Agent 发起。原 Overlay 会造成整窗点击失效，已移除；用户确认菜单/点击/拖窗正常，见 `docs/testing/2026-10-16-cef-native-menu-input.md`。激活标签新增外展大圆弧与白色导航栏融合；六标签首/中/末激活、宽窄窗口、保页/关闭回归通过。features 不变。
 
 **CDP 增量（2026-10-15，experimental）**：macOS 可见浏览器已默认改为 Trilobite 启动独立系统 Chrome + 专用持久 Profile + 后附着 CDP；研究 Agent 的 `visible_browser` 契约、人工接管与 H4 门禁不变。旧 Playwright 直接启动路径可通过环境变量回退；Windows 暂沿用旧路径。两后端虚构站点有头回归 8 passed，相关定向回归 47 passed / 3 skipped；Ozon 账号后台、实机主应用与 Windows 尚未验收，H1–H5 `passes` 不变。见 `docs/testing/2026-10-15-visible-browser-cdp.md`。
 

@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-16] [用户·FIX/implemented experimental] 激活浏览器标签两侧各外展 36px、22px 高的长凹圆弧，与白色导航栏融合；透明滚动留白与装饰鼠标穿透保护新建/相邻标签。5 JS 通过；CEF 六标签首/中/末激活在 1820/1024px 截图、按钮命中、新建/切换保页/关闭及 exit 0 通过。预览 `output/playwright/cef-curved-tabs-1024-middle.png`（本地忽略产物），日志临时目录 `tlb-cef-tab-ui-fdiqmpe2`；features 不变。
+
 - [2026-10-16] [用户·FIX/implemented experimental] CEF 控制 Overlay 导致整窗 OS 点击失效：静态拖动/不激活浮层仍失败，移除浮层恢复。改用原生菜单并保留动态拖动；用户确认点击、菜单控制、拖动正常，自动控制与退出回归通过。见 `docs/testing/2026-10-16-cef-native-menu-input.md`，features 不变。
 
 - [2026-10-16] [用户·FIX/implemented experimental] CEF 页面占满内容宽度，右侧对话改成地址栏后状态按钮/原生控制下拉，主 Agent 承担对话；地址输入改为框内动态转到箭头，去掉重复手动标签；顶部空白映射原生拖动区域且排除标签按钮。50 Rust、8 JS、主 Agent 控制门禁/多标签/隐藏浮层退出有原生证据；OS 鼠标拖动工具超时，实际拖窗保留人工确认。features 不变，见 `docs/testing/2026-10-16-cef-control-panel.md`。
