@@ -37,10 +37,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let port_raw = std::env::var("TLB_CEF_FIXTURE_PORT").ok();
     let fixture_port = trilobite_cef_c0::fixture_port(port_raw.as_deref())?;
     let fixture = trilobite_cef_c0::fixture_url();
-    let initial = std::env::var("TLB_CEF_URL").unwrap_or_else(|_| fixture.clone());
-    if !trilobite_cef_c0::navigation_allowed(&initial, &fixture, fixture_port) {
+    let explicit = std::env::var("TLB_CEF_URL").ok();
+    if explicit.as_ref().is_some_and(|url| !trilobite_cef_c0::navigation_allowed(url, &fixture, fixture_port)) {
         return Err("initial URL is not allowed".into());
     }
+    let initial = host::configure_session(&profile, explicit.as_deref(), &fixture, fixture_port);
     let debug_port = match std::env::var("TLB_CEF_DEBUG_PORT") {
         Ok(value) if !value.is_empty() => value
             .parse::<i32>()

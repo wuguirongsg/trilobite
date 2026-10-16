@@ -1,5 +1,26 @@
 # Tbrowser — CEF feasibility probe (experimental)
 
+## Home and startup
+
+New tabs open the local Tbrowser home page with URL entry and a Settings link.
+Settings is also available from the native controls menu. Startup defaults to
+restoring unclosed tabs in order, including the active position; choose
+“打开新标签页” and save to start fresh instead. Changes apply on the next launch.
+Closing the window or quitting preserves its tabs; explicitly closing a tab
+removes it, including the last tab. Web pages reload; unsent forms and in-page
+history are not restored. The existing dedicated CEF profile is reused.
+
+The profile-local `tbrowser-session.json` stores startup mode, ordered URLs and
+active index, with atomic replacement and owner-only permissions. Saved URLs
+are revalidated before startup. Corrupt/oversized state falls back to home.
+`TLB_CEF_URL` is an explicit single-page launch override for experiments; it
+takes precedence over startup restoration. The old manual fixture remains
+available for tests but is no longer the default home/new-tab page.
+
+Restart regression: `scripts/probe-session-ui.py` (sidecar Python + Playwright,
+visible macOS session/Swift compiler). It uses a temporary profile and local
+fictional pages only. See [session acceptance](../../docs/testing/2026-10-16-tbrowser-session.md).
+
 The macOS app display name, native menu, window title and toolbar brand are
 `Tbrowser`. Its icon source/preview/bundle asset are `assets/Tbrowser.svg`,
 `Tbrowser.png` and `Tbrowser.icns`; regenerate them with Python + Pillow using

@@ -2,6 +2,7 @@ use cef::*;
 use std::cell::{Cell, RefCell};
 use std::time::Instant;
 use trilobite_cef_c0::toolbar_visibility::ToolbarVisibility;
+use trilobite_cef_c0::session::SessionStore;
 
 thread_local! {
     static BROWSERS: RefCell<Vec<Browser>> = const { RefCell::new(Vec::new()) };
@@ -26,6 +27,62 @@ thread_local! {
     static CHROME: RefCell<ChromeMotion> = RefCell::new(ChromeMotion::new());
     static TOOLBAR_FOCUSED: Cell<bool> = const { Cell::new(false) };
     static CHROME_HEIGHT: Cell<i32> = const { Cell::new(92) };
+    static SESSION: RefCell<Option<SessionStore>> = const { RefCell::new(None) };
+    static RESTORING: RefCell<Option<RestorePlan>> = const { RefCell::new(None) };
+    static SHUTTING_DOWN: Cell<bool> = const { Cell::new(false) };
+}
+
+struct RestorePlan { remaining: std::collections::VecDeque<String>, active: usize }
+
+pub fn configure_session(profile: &std::path::Path, explicit: Option<&str>, fixture: &str, port: Option<u16>) -> String {
+    let store = SessionStore::load(profile);
+    let (mut tabs, active) = store.state.startup(explicit, fixture, port);
+    let first = tabs.remove(0);
+    SESSION.with(|cell| *cell.borrow_mut() = Some(store));
+    RESTORING.with(|cell| *cell.borrow_mut() = Some(RestorePlan { remaining: tabs.into(), active }));
+    first
+}
+
+fn persist_session(exclude: Option<i32>) {
+    if SHUTTING_DOWN.with(Cell::get) || RESTORING.with(|cell| cell.borrow().is_some()) { return; }
+    let tabs = tabs_snapshot();
+    let tabs: Vec<_> = tabs.iter().filter(|tab| Some(tab.id) != exclude).collect();
+    let active = tabs.iter().position(|tab| tab.active).unwrap_or(0);
+    SESSION.with(|cell| {
+        if let Some(store) = cell.borrow_mut().as_mut() {
+            let urls = tabs.iter().map(|tab| {
+                if tab.url.len() > 8192 { trilobite_cef_c0::session::HOME.into() }
+                else { trilobite_cef_c0::session::stored_url(&tab.url) }
+            }).collect::<Vec<_>>();
+            if store.state.tabs == urls && store.state.active == active { return; }
+            let previous = std::mem::replace(&mut store.state.tabs, urls);
+            let previous_active = std::mem::replace(&mut store.state.active, active);
+            if let Err(error) = store.save() {
+                store.state.tabs = previous; store.state.active = previous_active;
+                eprintln!("Tbrowser session save failed: {error}");
+            }
+        }
+    });
+}
+
+fn begin_shutdown() {
+    if !SHUTTING_DOWN.with(Cell::get) { persist_session(None); SHUTTING_DOWN.with(|cell| cell.set(true)); }
+}
+
+fn sync_internal(browser: &Browser, status: &str) {
+    if let Some(frame) = browser.main_frame() {
+        let url = CefString::from(&frame.url()).to_string();
+        if url == trilobite_cef_c0::home_url() || url == trilobite_cef_c0::settings_url() {
+            let mode = SESSION.with(|cell| cell.borrow().as_ref().map(|store| store.state.mode).unwrap_or_default());
+            frame.execute_java_script(Some(&CefString::from(trilobite_cef_c0::internal_pages::sync_script(mode, status).as_str())), None, 0);
+        }
+    }
+}
+
+fn open_settings() {
+    let existing = TABS.with(|cell| cell.borrow().iter().find(|tab| tab.url == trilobite_cef_c0::session::SETTINGS).map(|tab| tab.id));
+    if let Some(id) = existing { activate_tab(id); }
+    else if let Err(error) = open_tab(&trilobite_cef_c0::settings_url()) { eprintln!("Tbrowser settings: {error}"); }
 }
 
 struct ChromeMotion {
@@ -44,7 +101,7 @@ impl ChromeMotion {
 }
 
 fn reset_toolbar_visibility(url: &str) {
-    CHROME.with(|state| state.borrow_mut().visibility.reset(url.is_empty() || url.starts_with("data:")));
+    CHROME.with(|state| state.borrow_mut().visibility.reset(url.is_empty() || url.starts_with("data:") || url.starts_with("tbrowser://")));
 }
 
 /// A real wheel event from this application's content view; no website bridge.
@@ -115,6 +172,7 @@ struct ContentSource {
 }
 
 pub fn close_all() {
+    begin_shutdown();
     // Clone before callbacks: close_browser can re-enter the lifecycle handler.
     let browsers = BROWSERS.with(|b| b.borrow().clone());
     for browser in browsers {
@@ -192,6 +250,21 @@ wrap_task! {
                     let id = add_tab(view, browser, &url);
                     activate_tab(id);
                     eprintln!("C0 tab bound: {id}");
+                    let next = RESTORING.with(|cell| cell.borrow_mut().as_mut().and_then(|plan| plan.remaining.pop_front()));
+                    if let Some(next) = next {
+                        if let Err(error) = open_tab(&next) {
+                            eprintln!("Tbrowser restore stopped: {error}");
+                            RESTORING.with(|cell| cell.borrow_mut().take());
+                            persist_session(None);
+                        }
+                    } else {
+                        let plan = RESTORING.with(|cell| cell.borrow_mut().take());
+                        if let Some(plan) = plan {
+                            let id = TABS.with(|cell| cell.borrow().get(plan.active).map(|tab| tab.id));
+                            if let Some(id) = id { activate_tab(id); }
+                            persist_session(None);
+                        }
+                    }
                 }
                 None if self.attempt < 40 => {
                     // The view is mounted before this task runs. Allow queued
@@ -220,7 +293,7 @@ fn add_tab(view: BrowserView, browser: Browser, url: &str) -> i32 {
             id,
             browser,
             view,
-            url: url.to_string(),
+            url: trilobite_cef_c0::session::stored_url(url),
             title: String::new(),
             back: false,
             forward: false,
@@ -265,6 +338,7 @@ pub fn activate_tab(id: i32) -> bool {
         }
     });
     sync_toolbar();
+    persist_session(None);
     true
 }
 
@@ -320,6 +394,10 @@ pub fn open_tab(url: &str) -> Result<i32, String> {
 /// has actually gone, so the registry never names a dead browser.
 pub fn close_tab(id: i32) -> bool {
     if tab_count() == 1 && is_tab_browser(id) {
+        // Explicitly closing the last tab leaves no tab to restore. Window Quit
+        // takes begin_shutdown's snapshot before CEF starts removing browsers.
+        persist_session(Some(id));
+        SHUTTING_DOWN.with(|cell| cell.set(true));
         close_all();
         if let Some(window) = WORKSPACE_WINDOW.with(|cell| cell.borrow().clone()) { window.close(); }
         return true;
@@ -366,7 +444,7 @@ fn forget_tab(id: i32) {
     }
     drop(entry);
     if let Some(next) = next { activate_tab(next); }
-    else { ACTIVE_TAB.with(|cell| cell.set(0)); sync_toolbar(); }
+    else { ACTIVE_TAB.with(|cell| cell.set(0)); sync_toolbar(); persist_session(None); }
 }
 
 /// Record which page each tab is showing. Only the active tab reaches the
@@ -374,11 +452,12 @@ fn forget_tab(id: i32) {
 fn mark_url(browser_id: i32, url: &str) {
     TABS.with(|cell| {
         if let Some(tab) = cell.borrow_mut().iter_mut().find(|tab| tab.id == browser_id) {
-            tab.url = url.to_string();
+            tab.url = trilobite_cef_c0::session::stored_url(url);
         }
     });
     if ACTIVE_TAB.with(Cell::get) == browser_id { reset_toolbar_visibility(url); }
     sync_toolbar();
+    persist_session(None);
 }
 
 fn mark_title(browser_id: i32, title: &str) {
@@ -440,7 +519,7 @@ wrap_browser_process_handler! {
                 Some(&BrowserSettings::default()), None, None, Some(&mut view_delegate));
             CONTENT_SOURCE.with(|cell| {
                 *cell.borrow_mut() = Some(ContentSource {
-                    initial: self.initial.clone(),
+                    initial: trilobite_cef_c0::home_url(),
                     fixture: self.fixture.clone(),
                     fixture_port: self.fixture_port,
                 });
@@ -490,7 +569,7 @@ pub fn sync_toolbar() {
         let tabs = cell.borrow();
         let current = tabs.iter().find(|tab| tab.id == active);
         (
-            current.map(|tab| tab.url.clone()).unwrap_or_default(),
+            current.map(|tab| if tab.url == trilobite_cef_c0::session::HOME { String::new() } else { tab.url.clone() }).unwrap_or_default(),
             current.map(|tab| tab.back).unwrap_or(false),
             current.map(|tab| tab.forward).unwrap_or(false),
             tabs.iter()
@@ -539,6 +618,8 @@ pub fn set_controls_open(open: bool) {
         menu.add_item(id, Some(&CefString::from(label)));
         menu.set_enabled(id, i32::from(enabled));
     }
+    menu.add_separator();
+    menu.add_item(5, Some(&CefString::from("设置…")));
     let mut point = Point { x: window.bounds().width - 12, y: CHROME_HEIGHT.with(Cell::get) };
     if window.convert_point_to_screen(Some(&mut point)) != 1 { return; }
     CONTROLS_OPEN.with(|cell| cell.set(true));
@@ -553,6 +634,9 @@ wrap_menu_model_delegate! {
         fn execute_command(&self, _menu: Option<&mut MenuModel>, id: i32, _flags: EventFlags) {
             use trilobite_cef_c0::ChatCommand;
             eprintln!("C0 native controls command: {id}");
+            if id == 5 {
+                let mut task = OpenSettings::new(); post_task(ThreadId::UI, Some(&mut task)); return;
+            }
             let command = match id {
                 1 => ChatCommand::Privacy, 2 => ChatCommand::Handover,
                 3 => ChatCommand::Resume, 4 => ChatCommand::Stop, _ => return,
@@ -648,11 +732,9 @@ wrap_display_handler! {
             let (Some(browser), Some(url)) = (browser, url) else { return };
             crate::chat::navigating();
             let text = url.to_string();
-            // The local fixture is a data: URL; its opaque payload would look
-            // broken in the bar. Blank it, as the WebKit workspace hides its
-            // demo scheme too.
-            let shown: &str = if text.starts_with("data:") { "" } else { text.as_str() };
-            mark_url(browser.identifier(), shown);
+            // Keep the actual URL for classifying fixed local pages. The tab
+            // registry stores a short internal address instead of data payloads.
+            mark_url(browser.identifier(), &text);
         }
         fn on_title_change(&self, browser: Option<&mut Browser>, title: Option<&CefString>) {
             let (Some(browser), Some(title)) = (browser, title) else { return };
@@ -763,6 +845,7 @@ wrap_window_delegate! {
             }
         }
         fn can_close(&self, _window: Option<&mut Window>) -> i32 {
+            begin_shutdown();
             // Every embedded BrowserView must finish before Window destruction.
             // Do not short-circuit: initiate closure for every view in this pass.
             let browsers = BROWSERS.with(|cell| cell.borrow().clone());
@@ -823,12 +906,13 @@ wrap_load_handler! {
             eprintln!("External page load failed: {:?}", code);
             crate::chat::page_loaded(false, &format!("{code:?}"));
         }
-        fn on_load_end(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, _status: i32) {
+        fn on_load_end(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, _status: i32) {
             // The agent's `navigate` reply is held until this fires, so a page
             // that never committed is never reported as opened.
             if let Some(frame) = frame
                 && frame.is_main() == 1
             {
+                if let Some(browser) = browser { sync_internal(browser, ""); }
                 crate::chat::page_loaded(true, "");
             }
         }
@@ -981,6 +1065,49 @@ wrap_task! {
 }
 
 wrap_task! {
+    struct OpenSettings;
+    impl Task {
+        fn execute(&self) { open_settings(); }
+    }
+}
+
+wrap_task! {
+    struct InternalIntent { id: i32, source: String, command: trilobite_cef_c0::internal_pages::Command }
+    impl Task {
+        fn execute(&self) {
+            let browser = TABS.with(|cell| cell.borrow().iter().find(|tab| tab.id == self.id).map(|tab| tab.browser.clone()));
+            let Some(browser) = browser else { return; };
+            let Some(frame) = browser.main_frame() else { return; };
+            if CefString::from(&frame.url()).to_string() != self.source { return; }
+            use trilobite_cef_c0::internal_pages::Command;
+            match &self.command {
+                Command::Settings => open_settings(),
+                Command::Home => frame.load_url(Some(&CefString::from(trilobite_cef_c0::home_url().as_str()))),
+                Command::Open(url) => {
+                    let allowed = CONTENT_SOURCE.with(|cell| cell.borrow().as_ref().is_some_and(|source| trilobite_cef_c0::navigation_allowed(url, &source.fixture, source.fixture_port)));
+                    if allowed { frame.load_url(Some(&CefString::from(url.as_str()))); }
+                }
+                Command::SaveStartup(mode) => {
+                    let saved = SESSION.with(|cell| {
+                        let mut cell = cell.borrow_mut();
+                        let Some(store) = cell.as_mut() else { return false; };
+                        let previous = store.state.mode;
+                        store.state.mode = *mode;
+                        if let Err(error) = store.save() {
+                            store.state.mode = previous;
+                            eprintln!("Tbrowser settings save failed: {error}"); return false;
+                        }
+                        true
+                    });
+                    let browsers = TABS.with(|cell| cell.borrow().iter().map(|tab| tab.browser.clone()).collect::<Vec<_>>());
+                    for page in browsers { sync_internal(&page, if saved { "已保存，下次启动生效" } else { "保存失败，请重试" }); }
+                }
+            }
+        }
+    }
+}
+
+wrap_task! {
     struct ManualNavigation { command: trilobite_cef_c0::ToolbarCommand }
     impl Task {
         fn execute(&self) {
@@ -1126,8 +1253,20 @@ wrap_life_span_handler! {
 wrap_request_handler! {
     struct ProbeRequests { fixture: String, fixture_port: Option<u16> }
     impl RequestHandler {
-        fn on_before_browse(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, request: Option<&mut Request>,
-            _user_gesture: i32, _is_redirect: i32) -> i32 {
+        fn on_before_browse(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, request: Option<&mut Request>,
+            user_gesture: i32, is_redirect: i32) -> i32 {
+            if let (Some(browser), Some(frame), Some(request)) = (browser.as_ref(), frame.as_ref(), request.as_ref()) {
+                let target = CefString::from(&request.url()).to_string();
+                if url::Url::parse(&target).ok().is_some_and(|url| url.host_str() == Some("tbrowser.invalid")) {
+                    let source = CefString::from(&frame.url()).to_string();
+                    if is_tab_browser(browser.identifier()) && let Some(command) = trilobite_cef_c0::internal_pages::command(
+                        &target, &source, frame.is_main() == 1, user_gesture == 1, is_redirect == 1, &CefString::from(&request.method()).to_string()) {
+                        let mut task = InternalIntent::new(browser.identifier(), source, command);
+                        post_task(ThreadId::UI, Some(&mut task));
+                    }
+                    return 1;
+                }
+            }
             if frame.is_some_and(|f| f.is_main() == 1) {
                 let allowed = request.is_some_and(|r| trilobite_cef_c0::navigation_allowed(&CefString::from(&r.url()).to_string(), &self.fixture, self.fixture_port));
                 if !allowed { eprintln!("C0 top-level navigation denied"); return 1; }

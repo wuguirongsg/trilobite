@@ -14,6 +14,10 @@ if action == "activate" {
     app.activate(options: [])
     Thread.sleep(forTimeInterval: 0.2)
 }
+if action == "quit" {
+    guard app.terminate() else { fatalError("probe quit request rejected") }
+    exit(0)
+}
 let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
 guard let info = windows.first(where: { ($0[kCGWindowOwnerPID as String] as? Int) == Int(pid) && ($0[kCGWindowLayer as String] as? Int) == 0 }),
       let dict = info[kCGWindowBounds as String] as? [String: CGFloat] else {

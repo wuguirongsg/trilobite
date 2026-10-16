@@ -1,5 +1,7 @@
 //! Pure configuration, protocol validation and toolbar policy; testable without CEF.
 pub mod toolbar_visibility;
+pub mod session;
+pub mod internal_pages;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use std::path::{Path, PathBuf};
 use url::{Host, Url};
@@ -21,6 +23,14 @@ pub const EVAL_RESULT: &str = "tlb.page.eval.result.v1";
 pub fn fixture_url() -> String {
     let html = include_str!("../../../src-tauri/fixtures/browser-manual.html");
     format!("data:text/html;base64,{}", STANDARD.encode(html))
+}
+
+pub fn home_url() -> String {
+    format!("data:text/html;base64,{}", STANDARD.encode(include_str!("../assets/home.html")))
+}
+
+pub fn settings_url() -> String {
+    format!("data:text/html;base64,{}", STANDARD.encode(include_str!("../assets/settings.html")))
 }
 
 pub fn trusted_pane_url() -> String {
@@ -823,6 +833,7 @@ pub fn address_to_url(raw: &str) -> Option<String> {
     if trimmed.is_empty() {
         return None;
     }
+    if matches!(trimmed, session::HOME | session::SETTINGS) { return Some(session::resolve(trimmed)); }
     if trimmed.contains("://") || trimmed.starts_with("about:") || trimmed.starts_with("data:") {
         return Some(trimmed.to_string());
     }
@@ -854,7 +865,7 @@ pub fn page_request_reads_page(kind: &str) -> bool {
 
 /// Top-level navigation gate, NOT a subresource/DNS network sandbox.
 pub fn navigation_allowed(raw: &str, fixture: &str, fixture_port: Option<u16>) -> bool {
-    if raw == fixture {
+    if raw == fixture || raw == home_url() || raw == settings_url() {
         return true;
     }
     let Ok(url) = Url::parse(raw) else {
