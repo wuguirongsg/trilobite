@@ -14,7 +14,6 @@ static READER: Mutex<Option<std::thread::JoinHandle<()>>> = Mutex::new(None);
 const MAX_LOG: usize = 40;
 #[derive(Default)]
 struct State {
-    pane: Option<Browser>,
     connected: bool,
     busy: bool,
     privacy: bool,
@@ -115,6 +114,8 @@ pub fn start() {
 }
 
 pub fn shutdown() {
+    // There is no longer a pane browser whose close callback sent this signal.
+    send(json!({"type":"stop"}));
     STOPPING.store(true, Ordering::SeqCst);
     if let Some(reader) = READER.lock().expect("reader thread slot").take() {
         let _ = reader.join();
@@ -122,31 +123,6 @@ pub fn shutdown() {
     STATE.with(|s| *s.borrow_mut() = State::default());
 }
 
-pub fn ready(browser: &Browser) {
-    STATE.with(|s| s.borrow_mut().pane = Some(browser.clone()));
-    sync();
-}
-pub fn is_pane(browser: &Browser) -> bool {
-    STATE.with(|s| {
-        s.borrow()
-            .pane
-            .as_ref()
-            .is_some_and(|b| b.identifier() == browser.identifier())
-    })
-}
-pub fn closed(browser: &Browser) {
-    if is_pane(browser) {
-        send(json!({"type":"stop"}));
-        STATE.with(|s| {
-            let mut s = s.borrow_mut();
-            s.pane = None;
-            s.pending = None;
-            s.op = None;
-            s.connected = false;
-            s.operating = false;
-        });
-    }
-}
 pub fn navigating() {
     STATE.with(|s| {
         let mut s = s.borrow_mut();
@@ -168,15 +144,6 @@ pub fn toolbar_state() -> Value {
 }
 
 fn sync() {
-    STATE.with(|state| {
-        let mut s=state.borrow_mut();
-        let Some(frame)=s.pane.as_ref().and_then(|b|b.main_frame()) else{return};
-        if CefString::from(&frame.url()).to_string()!=trilobite_cef_c0::trusted_pane_url(){return}
-        let data=json!({"connected":s.connected,"busy":s.busy,"privacy":s.privacy,"control":!s.handover,"operating":s.operating || s.op.is_some() || s.nav.is_some(),"messages":s.messages,"log":s.log,"status":s.status,"clear":s.clear,"draft":s.draft});
-        s.clear=false;s.draft.clear();
-        let script=format!("{{const state=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob('{}'),c=>c.charCodeAt(0))));{}}}",STANDARD.encode(data.to_string()),include_str!("../assets/chat-sync.js"));
-        frame.execute_java_script(Some(&CefString::from(script.as_str())),None,0);
-    });
     crate::host::sync_toolbar();
 }
 fn fail(message: &str) {

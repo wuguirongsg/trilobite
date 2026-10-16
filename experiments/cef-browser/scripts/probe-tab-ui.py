@@ -71,7 +71,9 @@ with (root/'cef.log').open('w') as log:
    aid=active()
    click('.newtab');wait("document.querySelectorAll('.tab').length===2")
    bid=active();assert bid!=aid
-   ev("document.getElementById('address').value="+json.dumps(url+'/b')+";document.getElementById('address').dispatchEvent(new Event('input'))")
+   ev("document.getElementById('address').focus();document.getElementById('address').select()")
+   tc.send('Input.insertText',{'text':url+'/b'})
+   wait("!document.getElementById('go').hidden")
    click('#go');wait("document.querySelector('.tab.active .label').textContent==='新页面 B'")
    click(f'[data-tab-id="{aid}"] .label')
    assert ev("document.getElementById('keep').value",fc)=='切回后仍然保留'
@@ -82,7 +84,9 @@ with (root/'cef.log').open('w') as log:
    assert ev("document.getElementById('keep').value",fc)=='切回后仍然保留'
    print('PASS closing background tab keeps original active',flush=True)
    click('.newtab');wait("document.querySelectorAll('.tab').length===2");cid=active()
-   click(f'[data-tab-id="{aid}"] .label');click(f'[data-tab-id="{aid}"] .close')
+   click(f'[data-tab-id="{aid}"] .label')
+   wait("document.querySelector('.tab.active').dataset.tabId==="+json.dumps(aid))
+   click(f'[data-tab-id="{aid}"] .close')
    wait("document.querySelectorAll('.tab').length===1")
    assert p.poll() is None and active()==cid
    print('PASS closing initial active tab selects surviving tab',flush=True)

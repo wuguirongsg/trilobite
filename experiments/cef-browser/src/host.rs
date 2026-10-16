@@ -16,7 +16,7 @@ thread_local! {
     static TOOLBAR_BROWSER: RefCell<Option<Browser>> = const { RefCell::new(None) };
     // Content-browser factory inputs, kept so a tab can be opened after startup.
     static CONTENT_SOURCE: RefCell<Option<ContentSource>> = const { RefCell::new(None) };
-    static CONTROL_OVERLAY: RefCell<Option<OverlayController>> = const { RefCell::new(None) };
+    static CONTROLS_OPEN: Cell<bool> = const { Cell::new(false) };
     static TOOLBAR_DRAG: RefCell<Vec<DraggableRegion>> = const { RefCell::new(Vec::new()) };
     static WORKSPACE_WINDOW: RefCell<Option<Window>> = const { RefCell::new(None) };
 }
@@ -378,24 +378,11 @@ wrap_browser_process_handler! {
                 }
                 None => eprintln!("C0 first tab view was not created"),
             }
-            let trusted_url = trilobite_cef_c0::trusted_pane_url();
             let trusted_context_settings = RequestContextSettings {
                 persist_session_cookies: 0,
                 cookieable_schemes_exclude_defaults: 1,
                 ..Default::default()
             };
-            let mut trusted_context = request_context_create_context(Some(&trusted_context_settings), None)
-                .expect("CEF trusted request context");
-            let mut trusted_client = TrustedClient::new(ProbeLife::new(false, None), TrustedRequests::new(trusted_url.clone()), ChatReady::new());
-            let mut trusted_delegate = ProbeView::new();
-            let trusted_view = browser_view_create(
-                Some(&mut trusted_client),
-                Some(&CefString::from(trusted_url.as_str())),
-                Some(&BrowserSettings::default()),
-                None,
-                Some(&mut trusted_context),
-                Some(&mut trusted_delegate),
-            );
             let toolbar_url = trilobite_cef_c0::toolbar_url();
             let mut toolbar_context = request_context_create_context(Some(&trusted_context_settings), None)
                 .expect("CEF toolbar context");
@@ -403,7 +390,7 @@ wrap_browser_process_handler! {
             let mut toolbar_delegate = ProbeView::new();
             let toolbar_view = browser_view_create(Some(&mut toolbar_client), Some(&CefString::from(toolbar_url.as_str())),
                 Some(&BrowserSettings::default()), None, Some(&mut toolbar_context), Some(&mut toolbar_delegate));
-            let mut delegate = ProbeWindow::new(RefCell::new(view), RefCell::new(trusted_view), RefCell::new(toolbar_view));
+            let mut delegate = ProbeWindow::new(RefCell::new(view), RefCell::new(toolbar_view));
             window_create_top_level(Some(&mut delegate));
         }
     }
@@ -447,22 +434,59 @@ pub fn sync_toolbar() {
 }
 
 pub fn controls_open() -> bool {
-    CONTROL_OVERLAY.with(|cell| cell.borrow().as_ref().is_some_and(|o| o.is_valid() == 1 && o.is_visible() == 1))
+    CONTROLS_OPEN.with(Cell::get)
 }
 
 pub fn set_controls_open(open: bool) {
-    let overlay = CONTROL_OVERLAY.with(|cell| cell.borrow().clone());
-    if let Some(overlay) = overlay && overlay.is_valid() == 1 {
-        overlay.set_visible(i32::from(open));
-        if open && let Some(view) = overlay.contents_view() { view.request_focus(); }
+    let Some(window) = WORKSPACE_WINDOW.with(|cell| cell.borrow().clone()) else { return; };
+    if !open {
+        window.cancel_menu();
+        return;
     }
+    let state = crate::chat::toolbar_state();
+    let connected = state["connected"].as_bool().unwrap_or(false);
+    let privacy = state["privacy"].as_bool().unwrap_or(false);
+    let handover = state["handover"].as_bool().unwrap_or(false);
+    let mut delegate = ControlMenu::new();
+    let Some(mut menu) = menu_model_create(Some(&mut delegate)) else { return; };
+    menu.add_item(100, Some(&CefString::from(if connected { "主 Agent 已连接" } else { "主 Agent 未连接" })));
+    menu.set_enabled(100, 0);
+    menu.add_separator();
+    menu.add_check_item(1, Some(&CefString::from("隐私模式")));
+    menu.set_checked(1, i32::from(privacy));
+    for (id, label, enabled) in [(2, "我来操作", connected && !handover),
+        (3, "交还给 Agent", connected && handover), (4, "立即停止", connected)] {
+        menu.add_item(id, Some(&CefString::from(label)));
+        menu.set_enabled(id, i32::from(enabled));
+    }
+    let mut point = Point { x: window.bounds().width - 12, y: TOOLBAR_HEIGHT as i32 };
+    if window.convert_point_to_screen(Some(&mut point)) != 1 { return; }
+    CONTROLS_OPEN.with(|cell| cell.set(true));
     sync_toolbar();
+    eprintln!("C0 native controls menu opened");
+    window.show_menu(Some(&mut menu), Some(&point), MenuAnchorPosition::TOPRIGHT);
 }
 
-fn position_controls(window: &Window) {
-    let overlay = CONTROL_OVERLAY.with(|cell| cell.borrow().clone());
-    if let Some(overlay) = overlay && overlay.is_valid() == 1 {
-        overlay.set_bounds(Some(&Rect { x: window.bounds().width - 352, y: TOOLBAR_HEIGHT as i32, width: 340, height: 360 }));
+wrap_menu_model_delegate! {
+    struct ControlMenu;
+    impl MenuModelDelegate {
+        fn execute_command(&self, _menu: Option<&mut MenuModel>, id: i32, _flags: EventFlags) {
+            use trilobite_cef_c0::ChatCommand;
+            eprintln!("C0 native controls command: {id}");
+            let command = match id {
+                1 => ChatCommand::Privacy, 2 => ChatCommand::Handover,
+                3 => ChatCommand::Resume, 4 => ChatCommand::Stop, _ => return,
+            };
+            // Native menu selection is the user gesture. Execute after menu
+            // teardown, using the same private-pipe authorization gates.
+            let mut task = crate::chat::ChatIntent::new(command);
+            post_task(ThreadId::UI, Some(&mut task));
+        }
+        fn menu_closed(&self, _menu: Option<&mut MenuModel>) {
+            CONTROLS_OPEN.with(|cell| cell.set(false));
+            sync_toolbar();
+            eprintln!("C0 native controls menu closed");
+        }
     }
 }
 
@@ -572,19 +596,8 @@ wrap_display_handler! {
     }
 }
 
-// A BrowserView has no useful intrinsic width.  Put the fixed local pane in a
-// panel whose delegate supplies the width consumed by the outer box layout.
-wrap_panel_delegate! {
-    struct TrustedPane {}
-    impl ViewDelegate {
-        fn preferred_size(&self, _view: Option<&mut View>) -> Size { Size { width: 340, height: 360 } }
-        fn minimum_size(&self, _view: Option<&mut View>) -> Size { Size { width: 340, height: 360 } }
-    }
-    impl PanelDelegate {}
-}
-
 wrap_window_delegate! {
-    struct ProbeWindow { browser_view: RefCell<Option<BrowserView>>, trusted_view: RefCell<Option<BrowserView>>, toolbar_view: RefCell<Option<BrowserView>> }
+    struct ProbeWindow { browser_view: RefCell<Option<BrowserView>>, toolbar_view: RefCell<Option<BrowserView>> }
     impl ViewDelegate {
         fn preferred_size(&self, _view: Option<&mut View>) -> Size { Size { width: 1180, height: 760 } }
         fn minimum_size(&self, _view: Option<&mut View>) -> Size { Size { width: 1024, height: 520 } }
@@ -596,7 +609,7 @@ wrap_window_delegate! {
         }
         fn on_window_bounds_changed(&self, window: Option<&mut Window>, new_bounds: Option<&Rect>) {
             if let Some(b) = new_bounds { eprintln!("C0 workspace bounds: {} {} {} {}", b.x, b.y, b.width, b.height); }
-            if let Some(window) = window { update_titlebar_drag_regions(window); position_controls(window); }
+            if let Some(window) = window { update_titlebar_drag_regions(window); }
         }
         fn can_resize(&self, _window: Option<&mut Window>) -> i32 { 1 }
         fn can_maximize(&self, _window: Option<&mut Window>) -> i32 { 1 }
@@ -620,7 +633,7 @@ wrap_window_delegate! {
         }
         fn with_standard_window_buttons(&self, _window: Option<&mut Window>) -> i32 { 1 }
         fn on_window_created(&self, window: Option<&mut Window>) {
-            if let (Some(window), Some(browser), Some(trusted), Some(chrome)) = (window, self.browser_view.borrow_mut().take(), self.trusted_view.borrow_mut().take(), self.toolbar_view.borrow_mut().take()) {
+            if let (Some(window), Some(browser), Some(chrome)) = (window, self.browser_view.borrow_mut().take(), self.toolbar_view.borrow_mut().take()) {
                 WORKSPACE_WINDOW.with(|cell| *cell.borrow_mut() = Some(window.clone()));
                 window.set_title(Some(&CefString::from("Trilobite · 浏览器工作区")));
                 // Toolbar construction happens below; the main browser handle is
@@ -648,7 +661,7 @@ wrap_window_delegate! {
                 let mut chrome_view = View::from(&chrome);
                 toolbar.add_child_view(Some(&mut chrome_view));
 
-                // Full-width webpage; controls live in a separate overlay.
+                // Full-width webpage; controls use a native menu.
                 let content = panel_create(None).expect("CEF content panel");
                 content.set_to_fill_layout().expect("CEF content layout");
                 // Every content tab is a child of this stack, which is a fill
@@ -662,16 +675,6 @@ wrap_window_delegate! {
                 // create its Browser. BindPendingTab registers it afterwards.
                 let mut browser_view = View::from(&browser);
                 stack.add_child_view(Some(&mut browser_view));
-                let mut trusted_pane_delegate = TrustedPane::new();
-                let trusted_pane = panel_create(Some(&mut trusted_pane_delegate))
-                    .expect("CEF trusted pane");
-                trusted_pane.set_background_color(0xffff_ffff);
-                trusted_pane
-                    .set_to_fill_layout()
-                    .expect("CEF trusted pane layout");
-                let mut trusted_view = View::from(&trusted);
-                trusted_pane.add_child_view(Some(&mut trusted_view));
-
                 let mut stack_child = View::from(&stack);
                 content.add_child_view(Some(&mut stack_child));
 
@@ -691,11 +694,6 @@ wrap_window_delegate! {
 
                 let mut root_view = View::from(&root);
                 window.add_child_view(Some(&mut root_view));
-                let mut control_view = View::from(&trusted_pane);
-                let overlay = window.add_overlay_view(Some(&mut control_view), DockingMode::CUSTOM, 1).expect("CEF controls overlay");
-                CONTROL_OVERLAY.with(|cell| *cell.borrow_mut() = Some(overlay));
-                position_controls(window);
-
                 apply_chrome_theme(window);
                 window.theme_changed();
                 update_titlebar_drag_regions(window);
@@ -705,7 +703,7 @@ wrap_window_delegate! {
         }
         fn can_close(&self, _window: Option<&mut Window>) -> i32 {
             // Every embedded BrowserView must finish before Window destruction.
-            // Do not short-circuit: initiate closure for all three in this pass.
+            // Do not short-circuit: initiate closure for every view in this pass.
             let browsers = BROWSERS.with(|cell| cell.borrow().clone());
             let mut ready = true;
             for browser in browsers {
@@ -717,12 +715,11 @@ wrap_window_delegate! {
         }
         fn on_window_destroyed(&self, _window: Option<&mut Window>) {
             eprintln!("Workspace native window destroyed");
-            CONTROL_OVERLAY.with(|cell| cell.borrow_mut().take());
+            CONTROLS_OPEN.with(|cell| cell.set(false));
             TOOLBAR_DRAG.with(|cell| cell.borrow_mut().clear());
             TABS.with(|cell| cell.borrow_mut().clear());
             TAB_STACK.with(|cell| cell.borrow_mut().take());
             self.browser_view.borrow_mut().take();
-            self.trusted_view.borrow_mut().take();
             self.toolbar_view.borrow_mut().take();
             WORKSPACE_WINDOW.with(|cell| cell.borrow_mut().take());
             // CEF can deliver on_before_close after native Window destruction.
@@ -849,16 +846,6 @@ wrap_drag_handler! {
 }
 
 wrap_task! {
-    struct DestroyControlOverlay;
-    impl Task {
-        fn execute(&self) {
-            let overlay = CONTROL_OVERLAY.with(|cell| cell.borrow_mut().take());
-            if let Some(overlay) = overlay && overlay.is_valid() == 1 { overlay.destroy(); }
-        }
-    }
-}
-
-wrap_task! {
     struct DismissControls;
     impl Task { fn execute(&self) { set_controls_open(false); } }
 }
@@ -945,25 +932,6 @@ wrap_task! {
     }
 }
 
-wrap_client! {
-    struct TrustedClient { life: LifeSpanHandler, requests: RequestHandler, loading:LoadHandler }
-    impl Client {
-        fn keyboard_handler(&self) -> Option<KeyboardHandler> { Some(ControlKeys::new()) }
-
-        fn life_span_handler(&self) -> Option<LifeSpanHandler> { Some(self.life.clone()) }
-        fn request_handler(&self) -> Option<RequestHandler> { Some(self.requests.clone()) }
-        fn load_handler(&self) -> Option<LoadHandler> { Some(self.loading.clone()) }
-        fn download_handler(&self) -> Option<DownloadHandler> { Some(DenyDownloads::new()) }
-        fn dialog_handler(&self) -> Option<DialogHandler> { Some(DenyFiles::new()) }
-        fn permission_handler(&self) -> Option<PermissionHandler> { Some(DenyPermissions::new()) }
-        fn on_process_message_received(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>,
-            _source_process: ProcessId, _message: Option<&mut ProcessMessage>) -> i32 {
-            eprintln!("C0 trusted pane process message denied");
-            1
-        }
-    }
-}
-
 wrap_download_handler! {
     struct DenyDownloads;
     impl DownloadHandler {
@@ -1021,9 +989,6 @@ wrap_life_span_handler! {
         }
         fn do_close(&self, browser: Option<&mut Browser>) -> i32 {
             eprintln!("C0 close ready: id={:?}; content={}", browser.as_ref().map(|b| b.identifier()), self.external_view);
-            if browser.as_ref().is_some_and(|b| crate::chat::is_pane(b)) {
-                let mut task = DestroyControlOverlay::new(); post_task(ThreadId::UI, Some(&mut task)); return 1;
-            }
             if self.external_view && tab_count() > 1 && let Some(browser) = browser {
                 // Alloy's default closes the top-level window. Detach just this
                 // ready-to-close tab instead; dropping its view completes close.
@@ -1036,7 +1001,6 @@ wrap_life_span_handler! {
         fn on_before_close(&self, browser: Option<&mut Browser>) {
             if let Some(browser) = browser {
                 let id = browser.identifier();
-                crate::chat::closed(browser);
                 // Which tab the window should show next is decided before the
                 // browser handle goes away.
                 forget_tab(id);
@@ -1088,31 +1052,6 @@ wrap_request_handler! {
                 crate::chat::navigating();
             }
             0
-        }
-    }
-}
-
-wrap_request_handler! {
-    struct TrustedRequests { trusted_url: String }
-    impl RequestHandler {
-        fn on_before_browse(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, request: Option<&mut Request>,
-            gesture: i32, redirect: i32) -> i32 {
-            let (Some(browser),Some(frame),Some(request))=(browser,frame,request) else{return 1};
-            let target=CefString::from(&request.url()).to_string();
-            if target==self.trusted_url&&frame.is_main()==1{return 0}
-            if crate::chat::is_pane(browser) && let Some(value)=trilobite_cef_c0::chat_command(&target,&CefString::from(&frame.url()).to_string(),frame.is_main()==1,gesture==1,redirect==1,&CefString::from(&request.method()).to_string()) {
-                let mut task=crate::chat::ChatIntent::new(value);post_task(ThreadId::UI,Some(&mut task));
-            }
-            1
-        }
-    }
-}
-
-wrap_load_handler! {
-    struct ChatReady;
-    impl LoadHandler {
-        fn on_load_end(&self,browser:Option<&mut Browser>,frame:Option<&mut Frame>,_status:i32) {
-            if frame.is_some_and(|f|f.is_main()==1&&CefString::from(&f.url()).to_string()==trilobite_cef_c0::trusted_pane_url())&&let Some(browser)=browser {crate::chat::ready(browser);}
         }
     }
 }

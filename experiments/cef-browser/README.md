@@ -2,12 +2,12 @@
 
 Independent macOS-only Rust/CEF host. The main app's managed entry launches it;
 WK remains a fallback. It does not start its own sidecar, read credentials, or
-import browser profiles, and it exposes no debug port by default. The dropdown controls use a fixed local document in a separate request context.
+import browser profiles, and it exposes no debug port by default. The dropdown controls use a native menu; no control-overlay BrowserView is created.
 The main Agent drives page operations through the existing private parent/child
 pipe; this browser no longer includes its own conversation sidebar. A gated, experiment-only loopback CDP switch
 (`TLB_CEF_DEBUG_PORT`, off unless explicitly set) exists solely to test whether
 Playwright can attach. It is not a product path, and its measured wall is that
-CDP exposes the trusted pane and toolbar on the same endpoint — see
+CDP exposes the toolbar on the same endpoint — see
 [the CDP attach spike](../../docs/testing/2026-10-14-cef-cdp-attach-spike.md).
 Windows sandbox bootstrap remains planned.
 No claim of Baidu/1688 compatibility or full C0 acceptance yet.
@@ -15,7 +15,7 @@ No claim of Baidu/1688 compatibility or full C0 acceptance yet.
 ## Current window controls (2026-10-16, experimental)
 
 The webpage fills the window. A status button after the omnibox opens the native
-control overlay with privacy, handover/resume and stop; conversations stay in the
+control menu with privacy, handover/resume and stop; conversations stay in the
 main Agent. The go arrow appears inside a changed, nonempty address field; Enter
 also navigates. The titlebar blank area is draggable; tabs/new-tab controls are
 excluded. Historical conversation/side-pane descriptions below document the

@@ -1,4 +1,4 @@
-"""Native CEF control-overlay regression (requires a built bundle and macOS GUI).
+"""Native CEF control-menu regression (requires a built bundle and macOS GUI).
 
 Run with the sidecar Python environment containing Playwright. Only dedicated
 profiles and a loopback fictional server are used. CDP Input dispatch is needed
@@ -97,41 +97,30 @@ with (root/'cef.log').open('w') as log:
    click('#go');wait("document.querySelector('.tab.active .label').textContent==='新页面 B'")
    wait("document.getElementById('go').hidden")
    print('PASS dynamic inline arrow navigates and hides after commit',flush=True)
-   click('#controls');wait("document.getElementById('controls').getAttribute('aria-expanded')==='true'")
-   panel=next(pg for context in browser.contexts for pg in context.pages if pg.title()=='Trilobite · 浏览器控制')
-   pc=panel.context.new_cdp_session(panel)
-   def pclick(selector):
-    point=ev("JSON.stringify((()=>{const r=document.querySelector("+json.dumps(selector)+").getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})())",pc)
-    for kind in ['mousePressed','mouseReleased']:pc.send('Input.dispatchMouseEvent',{'type':kind,**json.loads(point),'button':'left','clickCount':1})
-   assert ev("document.querySelector('textarea')===null",pc)
-   pclick('#privacy');wait("document.getElementById('control-state').textContent==='隐私模式'")
-   assert op('privacy')['ok'] is False
-   pclick('#privacy');wait("document.getElementById('control-state').textContent==='手动浏览'")
-   pclick('#handover');wait("document.getElementById('control-state').textContent==='你来操作'")
-   assert op('handover')['ok'] is False
-   pclick('#resume');wait("document.getElementById('control-state').textContent==='手动浏览'")
+   assert ev("document.getElementById('controls').getAttribute('aria-haspopup')==='menu'")
+   assert not any(pg.title()=='Trilobite · 浏览器控制' for context in browser.contexts for pg in context.pages), 'obsolete overlay browser was created'
+   # Native menus run outside renderer input/CDP. Actual menu selection, Escape,
+   # outside-click dismissal and OS window dragging require the manual check.
    assert op('resumed')['ok'] is True
-   pclick('#stop');wait("document.getElementById('control-state').textContent==='你来操作'")
-   assert op('stopped')['ok'] is False
-   pclick('#resume');wait("document.getElementById('control-state').textContent==='手动浏览'")
-   print('PASS private-pipe controls: privacy, handover, resume, stop gates',flush=True)
+   send({'type':'control','state':'user'})
+   wait("document.getElementById('control-state').textContent==='你来操作'")
+   assert op('handover')['ok'] is False
+   send({'type':'control','state':'agent'})
+   wait("document.getElementById('control-state').textContent==='手动浏览'")
+   assert op('returned')['ok'] is True
+   print('PASS native menu trigger semantics; no overlay browser; private-pipe handover gate',flush=True)
    import base64
-   (root/'controls.png').write_bytes(base64.b64decode(pc.send('Page.captureScreenshot',{})['data']))
-   pclick('header button');wait("document.getElementById('controls').getAttribute('aria-expanded')==='false'")
-   click('#controls');wait("document.getElementById('controls').getAttribute('aria-expanded')==='true'")
-   pc.send('Input.dispatchKeyEvent',{'type':'rawKeyDown','key':'Escape','windowsVirtualKeyCode':27})
-   pc.send('Input.dispatchKeyEvent',{'type':'keyUp','key':'Escape','windowsVirtualKeyCode':27})
-   wait("document.getElementById('controls').getAttribute('aria-expanded')==='false'")
    assert ev("getComputedStyle(document.querySelector('.tabsbar')).webkitAppRegion==='drag'")
    assert ev("getComputedStyle(document.querySelector('.tab')).webkitAppRegion==='no-drag'")
    (root/'toolbar.png').write_bytes(base64.b64decode(tc.send('Page.captureScreenshot',{})['data']))
    (root/'page.png').write_bytes(base64.b64decode(fc.send('Page.captureScreenshot',{})['data']))
-   print('PASS controls close; titlebar blank area drag/no-drag exclusions',flush=True)
+   print('PASS titlebar blank area drag/no-drag exclusions',flush=True)
    print('SCREENSHOTS',root,flush=True)
    click('.tab.active .close')
    assert p.wait(timeout=15)==0,p.returncode
+   assert messages.get(timeout=3).get('type')=='stop', 'host shutdown did not cancel parent operations'
    assert 'C0 titlebar drag regions applied:' in (root/'cef.log').read_text()
-   print('PASS native shutdown with hidden overlay exit 0; native drag regions applied',flush=True)
+   print('PASS native shutdown exit 0; native drag regions applied',flush=True)
 
  finally:
   if p.poll() is None:
