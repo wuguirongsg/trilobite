@@ -16,6 +16,11 @@ describe("clampSidebarWidth", () => {
     expect(clampSidebarWidth(300)).toBe(300);
   });
 
+  it("allows a wide file panel (REQ-95)", () => {
+    expect(SIDEBAR_MAX_WIDTH).toBe(800);
+    expect(clampSidebarWidth(640)).toBe(640);
+  });
+
   it("falls back to the default width when nothing is stored", () => {
     expect(SIDEBAR_DEFAULT_WIDTH).toBeGreaterThanOrEqual(SIDEBAR_MIN_WIDTH);
     expect(SIDEBAR_DEFAULT_WIDTH).toBeLessThanOrEqual(SIDEBAR_MAX_WIDTH);

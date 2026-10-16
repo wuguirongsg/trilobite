@@ -7,7 +7,8 @@
 export const SIDEBAR_WIDTH_KEY = "tlb-sidebar-width";
 
 export const SIDEBAR_MIN_WIDTH = 200;
-export const SIDEBAR_MAX_WIDTH = 480;
+/** 上限放宽到 800px：文件树在深层目录下需要更宽的横向空间（REQ-95）。 */
+export const SIDEBAR_MAX_WIDTH = 800;
 export const SIDEBAR_DEFAULT_WIDTH = 260;
 
 /** 常驻图标栏宽度（px）。与 NavRail 的实际宽度保持一致。 */

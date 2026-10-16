@@ -4,8 +4,9 @@ use base64::Engine as _;
 use serde::Deserialize;
 use tauri::{Manager, State};
 use trilobite_capability::{
-    create_text_file, list_dir, read_text, resolve_for_create, resolve_in_vault, write_text,
-    write_text_in_roots, TrustedRootSpec, WorkspaceEntry,
+    copy_entry, create_text_file, delete_entry, list_dir, move_entry, read_text, rename_entry,
+    resolve_for_create, resolve_in_vault, write_text, write_text_in_roots, TrustedRootSpec,
+    WorkspaceEntry,
 };
 
 use crate::state::AppState;
@@ -247,4 +248,153 @@ pub fn read_workspace_file_bytes(
     }
     let bytes = std::fs::read(&absolute).map_err(|e| e.to_string())?;
     Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
+}
+
+
+/// 条目改名 / 移动 / 复制后的派生索引维护（REQ-96）。
+///
+/// 旧路径（若有）先从 tantivy 索引与 sidecar 语义索引移除，再按新路径的
+/// 实际内容重建；目录本身不入索引（其内部文件由既有的工作区扫描负责）。
+fn reindex_entry_change(
+    state: &AppState,
+    root: &Path,
+    project_id: Option<&str>,
+    removed: Option<&str>,
+    created: &str,
+) {
+    if let Some(old) = removed.filter(|value| !value.trim().is_empty()) {
+        schedule_semantic_delete(state, old.to_string(), project_id);
+        if state.is_active_workspace_root(root) {
+            if let Ok(mut index) = state.search.lock() {
+                let _ = index.delete_document(old);
+            }
+        }
+    }
+    let Ok(absolute) = resolve_in_vault(root, created) else {
+        return;
+    };
+    if !absolute.is_file() {
+        return;
+    }
+    let content = read_text(root, created).unwrap_or_default();
+    index_written(state, root, project_id, &absolute, created, &content);
+}
+
+/// 在系统文件管理器中定位条目（macOS 为 Finder 的「显示」语义）。
+fn reveal_in_file_manager(path: &Path) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    let mut command = {
+        let mut command = std::process::Command::new("open");
+        command.arg("-R").arg(path);
+        command
+    };
+    #[cfg(target_os = "windows")]
+    let mut command = {
+        let mut command = std::process::Command::new("explorer");
+        command.arg(format!("/select,{}", path.display()));
+        command
+    };
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut command = {
+        // 桌面 Linux 没有统一的「在文件中选中」入口，退化为打开所在目录。
+        let target = if path.is_dir() {
+            path
+        } else {
+            path.parent().unwrap_or(path)
+        };
+        let mut command = std::process::Command::new("xdg-open");
+        command.arg(target);
+        command
+    };
+    let status = command.status().map_err(|e| e.to_string())?;
+    if !status.success() {
+        return Err("reveal failed".into());
+    }
+    Ok(())
+}
+
+/// 重命名工作区条目（同目录内改名），返回规范化后的新相对路径（REQ-96）。
+#[tauri::command]
+pub fn rename_workspace_entry(
+    path: String,
+    new_name: String,
+    project_id: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<String, String> {
+    let root = state.resolve_workspace_root(project_id.as_deref())?;
+    let new_path = rename_entry(&root, &path, &new_name)?;
+    reindex_entry_change(&state, &root, project_id.as_deref(), Some(&path), &new_path);
+    Ok(new_path)
+}
+
+/// 删除工作区文件或目录（目录递归），并清理派生索引（REQ-96）。
+#[tauri::command]
+pub fn delete_workspace_entry(
+    path: String,
+    project_id: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let root = state.resolve_workspace_root(project_id.as_deref())?;
+    delete_entry(&root, &path)?;
+    schedule_semantic_delete(&state, path.clone(), project_id.as_deref());
+    if state.is_active_workspace_root(&root) {
+        if let Ok(mut index) = state.search.lock() {
+            let _ = index.delete_document(&path);
+        }
+    }
+    Ok(())
+}
+
+/// 复制条目到目标目录（target_dir 为空表示工作区根），返回新相对路径（REQ-96）。
+#[tauri::command]
+pub fn copy_workspace_entry(
+    path: String,
+    target_dir: Option<String>,
+    project_id: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<String, String> {
+    let root = state.resolve_workspace_root(project_id.as_deref())?;
+    let target = target_dir.unwrap_or_default();
+    let created = copy_entry(&root, &path, &target)?;
+    reindex_entry_change(&state, &root, project_id.as_deref(), None, &created);
+    Ok(created)
+}
+
+/// 移动（剪切后粘贴）条目到目标目录，返回新相对路径（REQ-96）。
+#[tauri::command]
+pub fn move_workspace_entry(
+    path: String,
+    target_dir: Option<String>,
+    project_id: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<String, String> {
+    let root = state.resolve_workspace_root(project_id.as_deref())?;
+    let target = target_dir.unwrap_or_default();
+    let created = move_entry(&root, &path, &target)?;
+    reindex_entry_change(&state, &root, project_id.as_deref(), Some(&path), &created);
+    Ok(created)
+}
+
+/// 在系统文件管理器中显示条目（macOS：Finder 中显示）（REQ-96）。
+#[tauri::command]
+pub fn reveal_workspace_entry(
+    path: String,
+    project_id: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let root = state.resolve_workspace_root(project_id.as_deref())?;
+    let absolute = resolve_in_vault(&root, &path)?;
+    reveal_in_file_manager(&absolute)
+}
+
+/// 解析条目的绝对路径（文件与目录都允许），供「复制文件路径」使用（REQ-96）。
+#[tauri::command]
+pub fn resolve_workspace_entry_path(
+    path: String,
+    project_id: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<String, String> {
+    let root = state.resolve_workspace_root(project_id.as_deref())?;
+    let absolute = resolve_in_vault(&root, &path)?;
+    Ok(absolute.to_string_lossy().into_owned())
 }

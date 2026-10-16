@@ -48,7 +48,19 @@
     "markdown_edit": "编辑 Markdown",
     "markdown_preview": "预览 Markdown",
     "document_loading": "正在加载文档预览…",
-    "document_failed": "无法预览该文档，可改用外部应用打开"
+    "document_failed": "无法预览该文档，可改用外部应用打开",
+    "menu_rename": "重命名",
+    "menu_delete": "删除",
+    "menu_cut": "剪切",
+    "menu_copy": "复制",
+    "menu_paste": "粘贴到此目录",
+    "menu_copy_path": "复制文件路径",
+    "menu_copy_relative_path": "复制相对路径",
+    "menu_reveal": "在 Finder 中打开",
+    "delete_title": "删除条目",
+    "delete_body": "确定删除「{{name}}」吗？此操作不可撤销，目录会连同其中内容一并删除。",
+    "delete_confirm": "删除",
+    "op_failed": "操作失败：{{error}}"
   },
   "home": {
     "search": "搜索全部笔记",

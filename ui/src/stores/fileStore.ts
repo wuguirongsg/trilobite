@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { api } from "../lib/tauri";
 import {
   classifyWorkspaceFile,
@@ -19,6 +20,13 @@ export interface OpenedWorkspaceFile {
 
 type LeaveChoice = "save" | "discard" | "cancel";
 
+/** 文件树「剪切 / 复制」的内部剪贴板（REQ-96）；只在本次运行内保留。 */
+export interface WorkspaceClipboard {
+  mode: "cut" | "copy";
+  relativePath: string;
+  name: string;
+}
+
 interface FileStore {
   childrenByDir: Record<string, WorkspaceEntry[]>;
   treeError: string | null;
@@ -32,6 +40,10 @@ interface FileStore {
   pendingLeave: { resolve: (choice: LeaveChoice) => void } | null;
   /** 用户选择的浏览项目；与聊天绑定独立。 */
   projectId: string | null;
+  /** REQ-96：文件树剪贴板（剪切 / 复制后等待粘贴）。 */
+  clipboard: WorkspaceClipboard | null;
+  /** REQ-96：条目操作后清理受影响缓存并重载相关目录。 */
+  refreshAfterEntryChange: (removedPaths: string[], dirs: string[]) => Promise<void>;
   loadDir: (path?: string) => Promise<void>;
   /** 切换浏览项目，保留未保存草稿的确认流程。 */
   setProject: (projectId: string | null, opts?: { force?: boolean }) => Promise<void>;
@@ -42,10 +54,48 @@ interface FileStore {
   confirmLeave: () => Promise<boolean>;
   resolveLeave: (choice: LeaveChoice) => Promise<void>;
   resetVault: () => void;
+  /** REQ-96：条目操作与剪贴板。 */
+  renameEntry: (relativePath: string, newName: string) => Promise<string>;
+  deleteEntry: (relativePath: string) => Promise<void>;
+  copyEntryTo: (relativePath: string, targetDir: string) => Promise<string>;
+  moveEntryTo: (relativePath: string, targetDir: string) => Promise<string>;
+  pasteEntry: (targetDir: string) => Promise<void>;
+  revealEntry: (relativePath: string) => Promise<void>;
+  copyEntryPath: (relativePath: string) => Promise<string>;
+  copyEntryRelativePath: (relativePath: string) => Promise<string>;
+  putToClipboard: (mode: "cut" | "copy", relativePath: string) => void;
+  clearClipboard: () => void;
 }
 
 function fileName(relativePath: string): string {
   return relativePath.split("/").pop() || relativePath;
+}
+
+/** 条目的父目录（工作区根为 ""）。 */
+function parentDir(relativePath: string): string {
+  const index = relativePath.lastIndexOf("/");
+  return index < 0 ? "" : relativePath.slice(0, index);
+}
+
+/** 判断路径是否就是该条目或位于其内部（目录改名/删除时同步打开文件）。 */
+function isEntryOrInside(candidate: string, relativePath: string): boolean {
+  return candidate === relativePath || candidate.startsWith(`${relativePath}/`);
+}
+
+/** 把打开文件的旧路径前缀换成新前缀（目录改名 / 移动后保持可保存）。 */
+function rewriteOpenedPath(relativePath: string, oldPrefix: string, newPrefix: string): string {
+  if (relativePath === oldPrefix) return newPrefix;
+  return `${newPrefix}${relativePath.slice(oldPrefix.length)}`;
+}
+
+/** 复制文本：优先 Tauri 剪贴板插件，失败回退 Web API（与消息复制一致）。 */
+async function copyTextToClipboard(text: string): Promise<void> {
+  try {
+    await writeText(text);
+    return;
+  } catch {
+    await navigator.clipboard.writeText(text);
+  }
 }
 
 function invokeError(e: unknown): string {
@@ -76,6 +126,7 @@ export const useFileStore = create<FileStore>((set, get) => ({
   openError: null,
   pendingLeave: null,
   projectId: readBrowsedProject(),
+  clipboard: null,
 
   setProject: async (projectId, opts) => {
     if (!opts?.force && get().projectId === projectId) return;
@@ -274,6 +325,126 @@ export const useFileStore = create<FileStore>((set, get) => ({
       saveError: false,
       openError: null,
       pendingLeave: null,
+      clipboard: null,
     });
+  },
+
+  refreshAfterEntryChange: async (removedPaths, dirs) => {
+    if (get().projectId === null) return;
+    if (removedPaths.length > 0) {
+      set((s) => {
+        const childrenByDir: Record<string, WorkspaceEntry[]> = {};
+        for (const [key, value] of Object.entries(s.childrenByDir)) {
+          const stale = removedPaths.some(
+            (path) => key === path || key.startsWith(`${path}/`),
+          );
+          if (!stale) childrenByDir[key] = value;
+        }
+        return { childrenByDir };
+      });
+    }
+    for (const dir of [...new Set(dirs)]) {
+      await get().loadDir(dir);
+    }
+  },
+
+  renameEntry: async (relativePath, newName) => {
+    const projectId = get().projectId;
+    if (!projectId) throw new Error("no project selected");
+    const ok = await get().confirmLeave();
+    if (!ok) throw new Error("cancelled");
+    const newPath = await api.renameWorkspaceEntry(relativePath, newName, projectId);
+    await get().refreshAfterEntryChange([relativePath], [parentDir(relativePath)]);
+    const current = get().current;
+    if (current && isEntryOrInside(current.relativePath, relativePath)) {
+      const moved = rewriteOpenedPath(current.relativePath, relativePath, newPath);
+      set({ current: { ...current, relativePath: moved, name: fileName(moved) } });
+    }
+    return newPath;
+  },
+
+  deleteEntry: async (relativePath) => {
+    const projectId = get().projectId;
+    if (!projectId) throw new Error("no project selected");
+    const ok = await get().confirmLeave();
+    if (!ok) throw new Error("cancelled");
+    await api.deleteWorkspaceEntry(relativePath, projectId);
+    const current = get().current;
+    const closed = Boolean(current && isEntryOrInside(current.relativePath, relativePath));
+    await get().refreshAfterEntryChange([relativePath], [parentDir(relativePath)]);
+    if (closed) {
+      set({
+        current: null,
+        draft: "",
+        dirty: false,
+        saveStatus: "saved",
+        saveError: false,
+      });
+    }
+  },
+
+  copyEntryTo: async (relativePath, targetDir) => {
+    const projectId = get().projectId;
+    if (!projectId) throw new Error("no project selected");
+    const created = await api.copyWorkspaceEntry(relativePath, targetDir, projectId);
+    await get().refreshAfterEntryChange([], [targetDir]);
+    return created;
+  },
+
+  moveEntryTo: async (relativePath, targetDir) => {
+    const projectId = get().projectId;
+    if (!projectId) throw new Error("no project selected");
+    const ok = await get().confirmLeave();
+    if (!ok) throw new Error("cancelled");
+    const moved = await api.moveWorkspaceEntry(relativePath, targetDir, projectId);
+    await get().refreshAfterEntryChange(
+      [relativePath],
+      [parentDir(relativePath), targetDir],
+    );
+    const current = get().current;
+    if (current && isEntryOrInside(current.relativePath, relativePath)) {
+      const rewritten = rewriteOpenedPath(current.relativePath, relativePath, moved);
+      set({ current: { ...current, relativePath: rewritten, name: fileName(rewritten) } });
+    }
+    return moved;
+  },
+
+  pasteEntry: async (targetDir) => {
+    const clipboard = get().clipboard;
+    if (!clipboard) return;
+    if (clipboard.mode === "copy") {
+      await get().copyEntryTo(clipboard.relativePath, targetDir);
+      return;
+    }
+    await get().moveEntryTo(clipboard.relativePath, targetDir);
+    // 剪切粘贴成功后清空剪贴板；失败时保留，便于用户换个目标重试。
+    set({ clipboard: null });
+  },
+
+  revealEntry: async (relativePath) => {
+    const projectId = get().projectId;
+    if (!projectId) throw new Error("no project selected");
+    await api.revealWorkspaceEntry(relativePath, projectId);
+  },
+
+  copyEntryPath: async (relativePath) => {
+    const projectId = get().projectId;
+    if (!projectId) throw new Error("no project selected");
+    const absolute = await api.resolveWorkspaceEntryPath(relativePath, projectId);
+    await copyTextToClipboard(absolute);
+    return absolute;
+  },
+
+  copyEntryRelativePath: async (relativePath) => {
+    await copyTextToClipboard(relativePath);
+    return relativePath;
+  },
+
+  putToClipboard: (mode, relativePath) => {
+    set({ clipboard: { mode, relativePath, name: fileName(relativePath) } });
+  },
+
+  clearClipboard: () => {
+    set({ clipboard: null });
   },
 }));

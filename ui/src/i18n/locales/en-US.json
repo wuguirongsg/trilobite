@@ -48,7 +48,19 @@
     "markdown_edit": "Edit Markdown",
     "markdown_preview": "Preview Markdown",
     "document_loading": "Loading document preview…",
-    "document_failed": "Could not preview this document. Open it with the default app instead."
+    "document_failed": "Could not preview this document. Open it with the default app instead.",
+    "menu_rename": "Rename",
+    "menu_delete": "Delete",
+    "menu_cut": "Cut",
+    "menu_copy": "Copy",
+    "menu_paste": "Paste here",
+    "menu_copy_path": "Copy full path",
+    "menu_copy_relative_path": "Copy relative path",
+    "menu_reveal": "Reveal in Finder",
+    "delete_title": "Delete item",
+    "delete_body": "Delete “{{name}}”? This cannot be undone; a folder is removed together with its contents.",
+    "delete_confirm": "Delete",
+    "op_failed": "Action failed: {{error}}"
   },
   "home": {
     "search": "Search all notes",

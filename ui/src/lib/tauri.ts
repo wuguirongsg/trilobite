@@ -236,6 +236,19 @@ export const api = {
     invoke<void>("create_workspace_file", { path, content, projectId: projectId ?? null }),
   resolveWorkspacePath: (path: string, projectId?: string | null) =>
     invoke<string>("resolve_workspace_path", { path, projectId: projectId ?? null }),
+  // REQ-96：文件树右键菜单的条目操作（重命名 / 删除 / 复制 / 移动 / 定位 / 绝对路径）。
+  renameWorkspaceEntry: (path: string, newName: string, projectId?: string | null) =>
+    invoke<string>("rename_workspace_entry", { path, newName, projectId: projectId ?? null }),
+  deleteWorkspaceEntry: (path: string, projectId?: string | null) =>
+    invoke<void>("delete_workspace_entry", { path, projectId: projectId ?? null }),
+  copyWorkspaceEntry: (path: string, targetDir: string, projectId?: string | null) =>
+    invoke<string>("copy_workspace_entry", { path, targetDir, projectId: projectId ?? null }),
+  moveWorkspaceEntry: (path: string, targetDir: string, projectId?: string | null) =>
+    invoke<string>("move_workspace_entry", { path, targetDir, projectId: projectId ?? null }),
+  revealWorkspaceEntry: (path: string, projectId?: string | null) =>
+    invoke<void>("reveal_workspace_entry", { path, projectId: projectId ?? null }),
+  resolveWorkspaceEntryPath: (path: string, projectId?: string | null) =>
+    invoke<string>("resolve_workspace_entry_path", { path, projectId: projectId ?? null }),
   ackAppAction: (input: {
     actionId: string;
     status: string;

@@ -318,6 +318,169 @@ pub fn write_text(vault_root: &Path, relative: &str, content: &str) -> Result<()
     fs::write(&path, content).map_err(|e| e.to_string())
 }
 
+// ── 条目操作（重命名 / 删除 / 复制 / 移动，REQ-96）─────────────────
+//
+// 边界与读写一致：目标必须落在工作区根内（`resolve_in_vault` 的 canonical
+// 前缀校验），工作区根本身既不能被重命名也不能被删除。所有入口都先经
+// `parse_relative_parts` 拒绝空路径、绝对路径与 `..` 逃逸。
+
+/// 递归复制时的条目数上限：防止一次误操作把巨型目录（如 node_modules）
+/// 复制到工作区里长时间阻塞 Host。超限中止，且不静默跳过。
+const COPY_ENTRY_BUDGET: usize = 20_000;
+
+/// 校验单个条目名（单段，不含路径分隔符，不是 `.` / `..`）。
+fn validate_entry_name(name: &str) -> Result<String, String> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() || trimmed == "." || trimmed == ".." {
+        return Err("invalid name".into());
+    }
+    if trimmed.contains('/') || trimmed.contains('\\') || trimmed.contains(':') {
+        return Err("invalid name".into());
+    }
+    Ok(trimmed.to_string())
+}
+
+/// 规范化「目录引用」：空串与 `.` 都表示工作区根。
+fn normalize_dir_ref(dir: &str) -> Result<String, String> {
+    let trimmed = dir.trim();
+    if trimmed.is_empty() || trimmed == "." {
+        return Ok(String::new());
+    }
+    Ok(parse_relative_parts(trimmed)?.join("/"))
+}
+
+/// 解析目录引用为绝对路径（空串 = 工作区根）。
+fn resolve_dir_ref(vault_root: &Path, dir_rel: &str) -> Result<PathBuf, String> {
+    if dir_rel.is_empty() {
+        return resolve_in_vault(vault_root, ".");
+    }
+    resolve_in_vault(vault_root, dir_rel)
+}
+
+fn join_relative(dir_rel: &str, name: &str) -> String {
+    if dir_rel.is_empty() {
+        name.to_string()
+    } else {
+        format!("{dir_rel}/{name}")
+    }
+}
+
+/// 拒绝把目录复制/移动到它自己内部（用 canonical 路径比较，符号链接不绕过）。
+fn guard_not_inside_self(source: &Path, dir_abs: &Path) -> Result<(), String> {
+    if !source.is_dir() {
+        return Ok(());
+    }
+    let source_canon = source
+        .canonicalize()
+        .map_err(|_| "not found".to_string())?;
+    let dir_canon = dir_abs
+        .canonicalize()
+        .map_err(|_| "not found".to_string())?;
+    if dir_canon == source_canon || dir_canon.starts_with(&source_canon) {
+        return Err("cannot move into itself".into());
+    }
+    Ok(())
+}
+
+fn copy_path(source: &Path, dest: &Path, budget: &mut usize) -> Result<(), String> {
+    if *budget == 0 {
+        return Err("too many entries".into());
+    }
+    *budget -= 1;
+    let meta = fs::symlink_metadata(source).map_err(|e| e.to_string())?;
+    let file_type = meta.file_type();
+    if file_type.is_symlink() {
+        // 符号链接一律跳过：既避免复制出环，也避免把工作区外的目标带进来。
+        return Ok(());
+    }
+    if file_type.is_dir() {
+        fs::create_dir_all(dest).map_err(|e| e.to_string())?;
+        for entry in fs::read_dir(source).map_err(|e| e.to_string())? {
+            let entry = entry.map_err(|e| e.to_string())?;
+            copy_path(&entry.path(), &dest.join(entry.file_name()), budget)?;
+        }
+        return Ok(());
+    }
+    fs::copy(source, dest).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// 同目录内重命名文件或目录，返回规范化后的新相对路径。
+pub fn rename_entry(vault_root: &Path, relative: &str, new_name: &str) -> Result<String, String> {
+    let name = validate_entry_name(new_name)?;
+    let parts = parse_relative_parts(relative)?;
+    let source = resolve_in_vault(vault_root, relative)?;
+    let parent = if parts.len() > 1 {
+        parts[..parts.len() - 1].join("/")
+    } else {
+        String::new()
+    };
+    let target_rel = join_relative(&parent, &name);
+    let target = resolve_dir_ref(vault_root, &parent)?.join(&name);
+    if target == source {
+        return Ok(target_rel);
+    }
+    if fs::symlink_metadata(&target).is_ok() {
+        return Err("exists".into());
+    }
+    fs::rename(&source, &target).map_err(|e| e.to_string())?;
+    Ok(target_rel)
+}
+
+/// 删除文件或目录（目录递归删除）。工作区根不可删除。
+pub fn delete_entry(vault_root: &Path, relative: &str) -> Result<(), String> {
+    parse_relative_parts(relative)?;
+    let target = resolve_in_vault(vault_root, relative)?;
+    let meta = fs::symlink_metadata(&target).map_err(|_| "not found".to_string())?;
+    if meta.file_type().is_dir() {
+        fs::remove_dir_all(&target).map_err(|e| e.to_string())
+    } else {
+        fs::remove_file(&target).map_err(|e| e.to_string())
+    }
+}
+
+/// 复制条目到目标目录（目录递归复制，跳过符号链接），返回新相对路径。
+pub fn copy_entry(vault_root: &Path, relative: &str, target_dir: &str) -> Result<String, String> {
+    let parts = parse_relative_parts(relative)?;
+    let name = parts.last().cloned().unwrap_or_default();
+    let source = resolve_in_vault(vault_root, relative)?;
+    let dir_rel = normalize_dir_ref(target_dir)?;
+    let dir_abs = resolve_dir_ref(vault_root, &dir_rel)?;
+    if !dir_abs.is_dir() {
+        return Err("not a directory".into());
+    }
+    guard_not_inside_self(&source, &dir_abs)?;
+    let dest = dir_abs.join(&name);
+    if fs::symlink_metadata(&dest).is_ok() {
+        return Err("exists".into());
+    }
+    let mut budget = COPY_ENTRY_BUDGET;
+    copy_path(&source, &dest, &mut budget)?;
+    Ok(join_relative(&dir_rel, &name))
+}
+
+/// 移动条目到目标目录，返回新相对路径。目标在源目录内部时拒绝。
+pub fn move_entry(vault_root: &Path, relative: &str, target_dir: &str) -> Result<String, String> {
+    let parts = parse_relative_parts(relative)?;
+    let name = parts.last().cloned().unwrap_or_default();
+    let source = resolve_in_vault(vault_root, relative)?;
+    let dir_rel = normalize_dir_ref(target_dir)?;
+    let dir_abs = resolve_dir_ref(vault_root, &dir_rel)?;
+    if !dir_abs.is_dir() {
+        return Err("not a directory".into());
+    }
+    guard_not_inside_self(&source, &dir_abs)?;
+    let dest = dir_abs.join(&name);
+    if dest == source {
+        return Ok(join_relative(&dir_rel, &name));
+    }
+    if fs::symlink_metadata(&dest).is_ok() {
+        return Err("exists".into());
+    }
+    fs::rename(&source, &dest).map_err(|e| e.to_string())?;
+    Ok(join_relative(&dir_rel, &name))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -583,5 +746,121 @@ mod tests {
         fs::remove_dir_all(&vault).ok();
         fs::remove_dir_all(&root).ok();
         fs::remove_dir_all(&outside).ok();
+    }
+
+    fn temp_entry_vault(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("trilobite-entry-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn rename_entry_renames_within_directory_and_rejects_bad_names() {
+        let vault = temp_entry_vault("rename");
+        fs::create_dir_all(vault.join("docs")).unwrap();
+        fs::write(vault.join("docs/a.md"), "hi").unwrap();
+
+        assert_eq!(
+            rename_entry(&vault, "docs/a.md", "b.md").unwrap(),
+            "docs/b.md"
+        );
+        assert!(vault.join("docs/b.md").is_file());
+        assert!(!vault.join("docs/a.md").exists());
+
+        assert_eq!(
+            rename_entry(&vault, "docs/b.md", "  ").unwrap_err(),
+            "invalid name"
+        );
+        assert_eq!(
+            rename_entry(&vault, "docs/b.md", "../x").unwrap_err(),
+            "invalid name"
+        );
+        assert_eq!(
+            rename_entry(&vault, "docs/b.md", "a/b").unwrap_err(),
+            "invalid name"
+        );
+        fs::write(vault.join("docs/c.md"), "c").unwrap();
+        assert_eq!(
+            rename_entry(&vault, "docs/b.md", "c.md").unwrap_err(),
+            "exists"
+        );
+
+        // 工作区根既不能重命名，也不能被 `..` 逃逸
+        assert_eq!(rename_entry(&vault, "", "x").unwrap_err(), "invalid path");
+        assert_eq!(
+            rename_entry(&vault, "../x", "y").unwrap_err(),
+            "invalid path"
+        );
+        fs::remove_dir_all(&vault).ok();
+    }
+
+    #[test]
+    fn delete_entry_removes_files_and_dirs_but_not_the_root() {
+        let vault = temp_entry_vault("delete");
+        fs::create_dir_all(vault.join("keep/inner")).unwrap();
+        fs::write(vault.join("keep/inner/a.md"), "a").unwrap();
+        fs::write(vault.join("top.md"), "t").unwrap();
+
+        delete_entry(&vault, "top.md").unwrap();
+        assert!(!vault.join("top.md").exists());
+
+        delete_entry(&vault, "keep").unwrap();
+        assert!(!vault.join("keep").exists());
+
+        assert_eq!(delete_entry(&vault, "").unwrap_err(), "invalid path");
+        assert_eq!(delete_entry(&vault, "..").unwrap_err(), "invalid path");
+        assert!(vault.exists());
+        fs::remove_dir_all(&vault).ok();
+    }
+
+    #[test]
+    fn copy_entry_copies_a_tree_and_refuses_existing_targets() {
+        let vault = temp_entry_vault("copy");
+        fs::create_dir_all(vault.join("src/deep")).unwrap();
+        fs::write(vault.join("src/deep/a.md"), "a").unwrap();
+        fs::create_dir_all(vault.join("dst")).unwrap();
+
+        assert_eq!(copy_entry(&vault, "src", "dst").unwrap(), "dst/src");
+        assert!(vault.join("dst/src/deep/a.md").is_file());
+        assert!(vault.join("src/deep/a.md").is_file());
+
+        assert_eq!(copy_entry(&vault, "src", "dst").unwrap_err(), "exists");
+        assert_eq!(
+            copy_entry(&vault, "src", "src/deep").unwrap_err(),
+            "cannot move into itself"
+        );
+        assert_eq!(copy_entry(&vault, "src", "nope").unwrap_err(), "not found");
+        assert_eq!(copy_entry(&vault, "", "dst").unwrap_err(), "invalid path");
+        fs::remove_dir_all(&vault).ok();
+    }
+
+    #[test]
+    fn move_entry_moves_and_refuses_into_itself() {
+        let vault = temp_entry_vault("move");
+        fs::create_dir_all(vault.join("src/inner")).unwrap();
+        fs::write(vault.join("src/inner/a.md"), "a").unwrap();
+        fs::create_dir_all(vault.join("dst")).unwrap();
+
+        assert_eq!(
+            move_entry(&vault, "src/inner/a.md", "dst").unwrap(),
+            "dst/a.md"
+        );
+        assert!(vault.join("dst/a.md").is_file());
+        assert!(!vault.join("src/inner/a.md").exists());
+
+        assert_eq!(
+            move_entry(&vault, "src", "src/inner").unwrap_err(),
+            "cannot move into itself"
+        );
+        assert_eq!(move_entry(&vault, "src", "dst").unwrap(), "dst/src");
+        // 移动到同一父目录是幂等 no-op，不报错
+        assert_eq!(move_entry(&vault, "dst/src", "dst").unwrap(), "dst/src");
+        // 目标重名被拒
+        fs::write(vault.join("dst/b.md"), "b").unwrap();
+        fs::write(vault.join("b.md"), "b2").unwrap();
+        assert_eq!(move_entry(&vault, "b.md", "dst").unwrap_err(), "exists");
+        fs::remove_dir_all(&vault).ok();
     }
 }
