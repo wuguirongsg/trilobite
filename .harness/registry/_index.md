@@ -1,5 +1,7 @@
 # 决策索引
 
+[2026-10-16 21:58] DECISION 并发修复方案：先移除异步主链同步 I/O、统一会话模型快照分池；再拆会话占位与 LLM 请求额度，覆盖上下文/取消/内部 Agent，尚未实施 → decisions/2026-10-16-chat-concurrency.md
+
 [2026-10-16 21:50] VERIFY 多会话卡顿：隔离复现同步 Host 阻塞事件循环，确认整轮并发限额及会话模型准入分池缺陷；13 回归通过，未改实现/features，实机瓶颈采样待做 → ../../docs/testing/2026-10-16-chat-concurrency-investigation.md
 
 [2026-10-16 17:59] DONE Tbrowser 启动恢复、设置与新首页；五轮原生重启及地址栏回归通过，已打包，features 不变 → sessions/2026-10-16-1759.md

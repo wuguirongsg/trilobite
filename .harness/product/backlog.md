@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-16] [用户·DESIGN/planned] 已细化多会话卡顿修复：先异步 Host + 有界 Git/读取卸载、Task 内 ContextVar 绑定与单次模型快照统一准入/推理；覆盖普通/伙伴/内部启动入口，保留现有 3/1 整轮限额。第二增量再拆会话占位与请求额度，防嵌套死锁及取消泄漏；loopback 保守分类与 SQLite 优化单列，不混入第一步。方案及验收见 `docs/design/2026-10-16-chat-concurrency-fix.md`，本轮未改实现/features。
+
 - [2026-10-16] [用户·VERIFY] 多 Agent 会话并行卡顿：确认真实 run_chat 启动链直接同步 requests Host 回查，注入两个各 250ms 请求后 20ms 事件循环探针延至 529.9ms；Git 探测也同步执行。准入整轮限额云端 3/本地或 loopback 1，server 又未按会话模型覆盖分池，可造成错误排队。13 项既有并发回归通过但不覆盖真实 runner 阻塞；SQLite 每事件同步提交为空库平均 0.35ms，未证实为主因。待移除异步主链同步 I/O、统一会话准入配置并做实机采样/回归，未改产品实现或 features。见 `docs/testing/2026-10-16-chat-concurrency-investigation.md`。
 
 - [2026-10-16] [用户·BUILD/implemented experimental] Tbrowser 新增启动恢复（默认）/新标签页设置、独立首页和设置页；本机原子保存未关闭标签顺序/URL/激活位置，整窗退出保留、单标签关闭移除。56 Rust、8 JS、五轮原生重启/配置保存反馈/合成持久 Cookie/异常退出/末标签清空、地址栏回归 exit 0 通过，已重打包签名。恢复不含表单/DOM/历史，旧版未记录标签不可追溯，Windows 待验收；features 不变。见 `docs/testing/2026-10-16-tbrowser-session.md`。
