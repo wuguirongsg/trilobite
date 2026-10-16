@@ -1,5 +1,7 @@
 # 工作中新增约束
 
+- [2026-10-16] 会话导航不能用 load_conv 的旧磁盘快照替换已有内存消息；并行后台流的 target messageId 一旦被删，后续 patchTarget 会静默无匹配，终态还可能保存不完整历史。即使 run 已结束也要保护内存，因旧读取可能晚于完成返回。selectConversation 仅对空且未运行桶进行初始化。— `docs/testing/2026-10-16-chat-switch-message-loss.md`。
+
 - [2026-10-16] 多会话阻塞修复采用窄范围 to_thread；只能在线程内查询、在原 Task 内应用工作区/模型 ContextVar。取消读取后不得回写活请求；授权登记/审计写入须等待在途工作完成再传播取消，不能假装线程已停止。首个增量仍保留 3/1 整轮限额与 loopback 保守分类。— `docs/testing/2026-10-16-chat-concurrency-fix.md`。
 
 - [2026-10-16] 多会话共享 asyncio 事件循环，启动链同步 Host requests/Git 探测可跨会话阻塞；准入目前只看全局模型，不能假定会话模型覆盖已独立分池。两个模拟 250ms Host 请求让 20ms 探针延至 529.9ms；这是隔离机制复现，非生产 Host 延迟。后续优化须保留权威项目校验、工作区 ContextVar 隔离和账本先落盘后广播。— `docs/testing/2026-10-16-chat-concurrency-investigation.md`。

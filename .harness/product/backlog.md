@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-16] [用户·FIX/implemented experimental] 用户确认并行时“切换会话后回复消失或变少”；已复现 HistoryPanel 每次读磁盘、selectConversation 覆盖内存并删除本轮助手 target id，后续 SSE patchTarget 静默无匹配。改为导航只初始化空且未运行桶、历史/项目入口优先缓存，保护读取晚于完成的场景；6 新回归、33 定向/439 全量、tsc/生产构建通过。需重启前端服务/应用后实机验证，未自动恢复此前缺失历史，features 不变。见 `docs/testing/2026-10-16-chat-switch-message-loss.md`。
+
 - [2026-10-16] [用户·FIX/implemented experimental] 多会话并发第一增量已实施：Host/Git/技能/记忆/计划及附件等准备移出事件循环，工作区与模型 ContextVar 在原 Task 绑定/恢复；配置解析共享 supervisor 与推理，包含空绑定/排队冻结及 Ollama 备用流。原隔离探针 529.9→20.5ms，两会话 541→273.2ms；73 定向通过、全量 1179 passed/7 failed/12 skipped，7 失败均在基线复现。需重启 sidecar/主应用后实机验证；3/1 整轮限额、loopback 分类与第二增量请求级额度仍保留/planned，features 不变。见 `docs/testing/2026-10-16-chat-concurrency-fix.md`。
 
 - [2026-10-16] [用户·DESIGN/planned] 已细化多会话卡顿修复：先异步 Host + 有界 Git/读取卸载、Task 内 ContextVar 绑定与单次模型快照统一准入/推理；覆盖普通/伙伴/内部启动入口，保留现有 3/1 整轮限额。第二增量再拆会话占位与请求额度，防嵌套死锁及取消泄漏；loopback 保守分类与 SQLite 优化单列，不混入第一步。方案及验收见 `docs/design/2026-10-16-chat-concurrency-fix.md`，本轮未改实现/features。
@@ -353,6 +355,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 - [2026-09-07] [用户确认] 智能体自操作采用交错迭代：Goal Agenda 后插入类型化动作协议与 L0 应用内控制；主动消息 Outbox、设置变更提案在 Scheduler 与 Outcome 具备后再进入当前开发队列。详见 `docs/design/2026-09-07-agent-self-operation-control-plane-design.md`。
 
 ## 已知约束与坑
+
+- [2026-10-16] 不能用“当前是否 running”作为旧快照能否替换内存消息的唯一判断：磁盘读取可能晚于 run 完成，仍会删掉完整回复。导航只负责选择和首次初始化；修改消息须明确走 setMessages。见 `docs/testing/2026-10-16-chat-switch-message-loss.md`。
 
 - [2026-10-16] asyncio.Task 独立不代表跨会话无阻塞：Agent 共享事件循环，直接 requests/subprocess/SQLite 操作会暂停其他任务；准入当前按全局设置而非实际会话模型分池。优化不得删除项目权威校验、ContextVar 隔离或账本先持久化后广播语义。见 `docs/testing/2026-10-16-chat-concurrency-investigation.md`。
 
