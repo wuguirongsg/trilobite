@@ -451,3 +451,102 @@ def test_render_ui_clean_surface_carries_no_lint_keys():
     assert result["ok"] is True
     assert "design_lint" not in result
     assert "warnings" not in result
+
+
+
+# ── L7 提交型交互（REQ-104 / REQ-105）────────────────────────────────────────
+
+def _choice(cid, name=None, action=None, mode="single", **extra):
+    props = {"options": ["甲", "乙"], "mode": mode}
+    if name:
+        props["name"] = name
+    if action:
+        props["action"] = {"name": action}
+    props.update(extra)
+    return {"id": cid, "component": "ChoiceGroup", "props": props}
+
+
+def _form(cid, children, action="answer", **extra):
+    props = {"children": children, "action": {"name": action}}
+    props.update(extra)
+    return {"id": cid, "component": "Form", "props": props}
+
+
+def test_l7_standalone_choice_without_action_is_error():
+    """独立选择组没有 action = 一列点不动的选项：catalog 结构校验看不出，由 L7 拦。"""
+    components = [_col(["cg"]), _choice("cg")]
+    issues = _errors(components)
+    assert _rules(issues) == {"L7"}
+    assert "action" in issues[0]["suggestion"]
+
+
+def test_l7_standalone_choice_with_action_is_clean():
+    assert lint_surface([_col(["cg"]), _choice("cg", action="pick")]) == []
+
+
+def test_l7_form_without_fields_is_error():
+    components = [_col(["form"]), _form("form", ["t"]), _text("t", "只是一段说明")]
+    assert _rules(_errors(components)) == {"L7"}
+
+
+def test_l7_form_field_without_name_is_error():
+    components = [_col(["form"]), _form("form", ["cg"]), _choice("cg")]
+    issues = _errors(components)
+    assert _rules(issues) == {"L7"}
+    assert any("name" in item["message"] for item in issues)
+
+
+def test_l7_form_duplicate_names_is_error():
+    components = [
+        _col(["form"]),
+        _form("form", ["a", "b"], action="answer"),
+        _choice("a", name="same"),
+        _choice("b", name="same"),
+    ]
+    issues = _errors(components)
+    assert _rules(issues) == {"L7"}
+    assert any("同名" in item["message"] or "都叫" in item["message"] for item in issues)
+
+
+def test_l7_form_field_with_action_is_warn_only():
+    components = [
+        _col(["form"]),
+        _form("form", ["cg"], action="answer"),
+        _choice("cg", name="one", action="pick"),
+    ]
+    assert _errors(components) == []
+    assert _rules(_warns(components)) == {"L7"}
+
+
+def test_l7_nested_form_is_error():
+    components = [
+        _col(["outer"]),
+        _form("outer", ["inner"], action="outer_submit"),
+        _form("inner", ["cg"], action="inner_submit"),
+        _choice("cg", name="one"),
+    ]
+    assert _rules(_errors(components)) == {"L7"}
+
+
+def test_l7_too_many_form_fields_is_warn():
+    """字段数按整棵 Form 子树算：散在排版容器里的也算（直接子项数由 L3 另管）。"""
+    boxes = ["b1", "b2", "b3"]
+    components = [_col(["form"]), _form("form", boxes, action="answer")]
+    for box in boxes:
+        fields = [f"{box}_{index}" for index in range(3)]
+        components.append(_col(fields, cid=box))
+        components += [_choice(field_id, name=field_id) for field_id in fields]
+    assert _errors(components) == []
+    assert _rules(_warns(components)) == {"L7"}
+
+
+def test_l7_canonical_form_shape_is_clean():
+    """一次提交的规范形状：Form 带 action，字段带唯一 name、不带 action（含容器嵌套）。"""
+    components = [
+        _col(["form"]),
+        _form("form", ["q1", "box"], action="choose_decisions", confirmLabel="提交"),
+        _choice("q1", name="order_boundary"),
+        _col(["q2"], cid="box"),
+        _choice("q2", name="tabs"),
+    ]
+    assert lint_surface(components) == []

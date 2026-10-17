@@ -4,7 +4,7 @@
  * 不引入新的样式体系，也不接受来自模型的任意样式字符串。
  */
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import type { ReactNode } from "react";
 import { MarkdownContent } from "../../agent/MarkdownContent";
 import { A2UI_FORM_FLAGS, buttonFormClasses, textFieldFormClasses } from "../formFlags";
@@ -12,7 +12,9 @@ import { resolveA2uiIcon } from "../icons";
 import { RippleLayer, usePressRipple } from "../press";
 import { resolveBinding, safeLabel } from "../surfaceModel";
 import { FOCUS_RING, SHAPE, TEXT, motion, textRoleClass } from "../tokens";
+import { A2UI_FORM_VALUE_MAX_CHARS } from "../submit";
 import type { A2uiNodeProps } from "../catalog";
+import { useA2uiFormField } from "./form";
 
 /** A2UI 图标实现已抽到 `../icons` 的适配注册表（R2 / REQ-68）。
  *  组件只经 `resolveA2uiIcon` 取图标；模型侧仍只见 sidecar `catalog.py` 的 44 个语义名白名单。 */
@@ -216,8 +218,15 @@ export function A2uiTextField({ id, props, ctx }: A2uiNodeProps): ReactNode {
   const inputType = asText(props.inputType) || "text";
   const type = inputType === "number" || inputType === "date" ? inputType : "text";
   const required = Boolean(props.required);
+  const fieldName = asText(props.name);
   const [value, setValue] = useState(() => resolveBinding(props.value, ctx.dataModel));
   const inputId = `a2ui-field-${id}`;
+  const fieldValue = useCallback(() => value, [value]);
+  // 放进 Form 时把当前输入登记为这一问的答案；不在表单里、或没写 name 时按普通输入框工作。
+  const inForm = useA2uiFormField(fieldName, {
+    answered: value.trim().length > 0,
+    value: fieldValue,
+  });
   return (
     <label className="flex flex-col gap-1" htmlFor={inputId}>
       {label ? (
@@ -233,7 +242,12 @@ export function A2uiTextField({ id, props, ctx }: A2uiNodeProps): ReactNode {
         placeholder={placeholder}
         // 契约里声明了 required，就必须落到 DOM：只画一个星号对读屏与自动填充都是缺失信息。
         required={form.requiredAttr && required ? true : undefined}
+        // 表单里的输入要能被提交：上限钉在提交期 MAX_CONTEXT_VALUE_LEN——否则用户能打出
+        // "一定被拒"的长度，而错误只发生在提交之后，用户看不出为什么。
+        maxLength={inForm ? A2UI_FORM_VALUE_MAX_CHARS : undefined}
+        disabled={inForm ? inForm.disabled : undefined}
         data-a2ui-field-form={form.form}
+        data-a2ui-field-name={inForm ? fieldName : undefined}
         onChange={(event) => setValue(event.target.value)}
         className={`a2ui-field w-full ${SHAPE.m} border border-outline bg-surface-container-lowest px-3 py-2 text-sm text-on-surface outline-none ${motion("colors")} placeholder:text-on-surface-variant ${form.focus}`}
       />

@@ -3,14 +3,21 @@
  *
  * 与 Button 共用同一条 L2 提交通路（ctx.submit / canSubmit / submitHint / isSubmitted），
  * **不新增协议字段**：用户选中的内容在提交时被注入 action.context.selected。
- *   mode="single"（默认）：点某一项即提交，selected = 该项文本；
+ *   submit="confirm"（默认）：点某一项只选中，点确认按钮才提交，selected = 该项文本；
+ *   submit="instant"：点某一项即提交（旧行为，仅 mode="single" 可用）；
  *   mode="multi"：勾选若干项后点确认提交，selected = 选中文本数组。
+ *
+ * 2026-10-17（REQ-104）：单选原来就是"点某项即提交"，一屏三个问题会变成三次提交、
+ * 三轮 run，且误点与改主意都来不及；默认改为显式确认，"一点即走"要显式写 submit="instant"。
+ *
+ * 放进 Form 时（REQ-105）：这一组不再是独立提交点——只把 name 与当前选中项登记给表单，
+ * 由表单一次提交带出全部答案；此时不渲染自己的确认按钮，自己的 action 也不参与提交。
  *
  * 边界（与 Button 完全一致）：幂等键是 surfaceId:componentId:revision:actionName，
  * 所以同一修订、同一组件、同一动作只执行一次；用户想改选，需要模型重绘出新 revision。
  */
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import * as Checkbox from "@radix-ui/react-checkbox";
 import * as ToggleGroup from "@radix-ui/react-toggle-group";
@@ -19,6 +26,7 @@ import { A2UI_FORM_FLAGS, choiceLayoutFormClasses } from "../formFlags";
 import { RippleLayer, usePressRipple } from "../press";
 import { safeLabel } from "../surfaceModel";
 import { FOCUS_RING, SHAPE, TEXT, motion, toneName, toneText } from "../tokens";
+import { useA2uiFormField } from "./form";
 
 function asText(value: unknown): string {
   return typeof value === "string" ? value : "";
@@ -33,6 +41,9 @@ export function A2uiChoiceGroup({ id, props, ctx }: A2uiNodeProps): ReactNode {
   const metrics = Array.isArray(props.metrics) ? props.metrics : [];
   const matrix = props.variant === "matrix";
   const multi = asText(props.mode) === "multi";
+  // 只有单选谈得上"点某项即提交"：多选本来就要勾若干个再确认（校验器也拒绝 instant + multi）。
+  const instant = !multi && asText(props.submit) === "instant";
+  const fieldName = asText(props.name);
   const action =
     props.action && typeof props.action === "object"
       ? (props.action as Record<string, unknown>)
@@ -53,20 +64,38 @@ export function A2uiChoiceGroup({ id, props, ctx }: A2uiNodeProps): ReactNode {
   // 确认按钮的涟漪。选项行是 Radix 受控控件，走 recipes.css 的 CSS 版中心涟漪。
   const confirmPress = usePressRipple();
 
+  const fieldValue = useCallback(
+    (): string | string[] => (multi ? selected : selected[0] ?? ""),
+    [multi, selected],
+  );
+  // 放进 Form 时把答案登记给表单；不在表单里（或没写 name）时返回 null，本组按独立控件工作。
+  const inForm = useA2uiFormField(fieldName, { answered: selected.length > 0, value: fieldValue });
+
   if (options.length === 0) return null;
 
   // 只有「绑定了动作 + 宿主已接提交通道 + 这张卡片还是最新修订」才可点；
+  // 表单里的字段则跟随表单（表单被禁用/已提交时字段一并不可点）。
   // 其余情况保持可见但禁用并写明原因（与 Button 一致，比「点了没反应」好解释）。
-  const usable = Boolean(actionName) && Boolean(ctx.submit) && ctx.canSubmit !== false;
-  const alreadySubmitted = Boolean(actionName) && (ctx.isSubmitted?.(id, actionName) ?? false);
+  const usable = inForm === null
+    ? Boolean(actionName) && Boolean(ctx.submit) && ctx.canSubmit !== false
+    : !inForm.disabled;
+  const alreadySubmitted = inForm === null
+    ? Boolean(actionName) && (ctx.isSubmitted?.(id, actionName) ?? false)
+    : inForm.submitted;
   const disabled = !usable || pending || alreadySubmitted;
-  const disabledHint = !actionName
-    ? "该选择组未绑定动作"
-    : alreadySubmitted
-      ? `已提交「${actionName}」，不会重复执行`
-      : pending
-        ? "正在提交…"
-        : ctx.submitHint ?? "";
+  const disabledHint = inForm !== null
+    ? inForm.submitted
+      ? "表单已提交，不会重复执行"
+      : ctx.submitHint ?? ""
+    : !actionName
+      ? "该选择组未绑定动作"
+      : alreadySubmitted
+        ? `已提交「${actionName}」，不会重复执行`
+        : pending
+          ? "正在提交…"
+          : ctx.submitHint ?? "";
+  // 独立使用时才渲染自己的确认按钮：默认（confirm）与多选都要确认，instant 单选不需要。
+  const showConfirm = inForm === null && !instant;
 
   function fire(choices: string[]) {
     if (disabled || !ctx.submit || !actionName || choices.length === 0) return;
@@ -86,9 +115,10 @@ export function A2uiChoiceGroup({ id, props, ctx }: A2uiNodeProps): ReactNode {
 
   function chooseSingle(option: string) {
     if (disabled || !option) return;
-    // ToggleGroup 的方向键只移动焦点；Space / Enter 才激活选项并提交 L2 动作。
+    // ToggleGroup 的方向键只移动焦点；Space / Enter 才激活选项。
     setSelected([option]);
-    fire([option]);
+    // 默认只选中：提交要用户再点一次确认（REQ-104）；只有显式 submit="instant" 才点一下就提交。
+    if (inForm === null && instant) fire([option]);
   }
 
   function chooseMulti(option: string, checked: boolean | "indeterminate") {
@@ -138,6 +168,7 @@ export function A2uiChoiceGroup({ id, props, ctx }: A2uiNodeProps): ReactNode {
       data-a2ui-tone={tone}
       data-a2ui-mode={multi ? "multi" : "single"}
       data-a2ui-variant={matrix ? "matrix" : "plain"}
+      data-a2ui-submit={multi ? undefined : instant ? "instant" : "confirm"}
       data-a2ui-choice-fill={choiceLayoutFormClasses(A2UI_FORM_FLAGS.interactive).fill}
     >
       {label ? (
@@ -194,7 +225,7 @@ export function A2uiChoiceGroup({ id, props, ctx }: A2uiNodeProps): ReactNode {
           })}
         </ToggleGroup.Root>
       )}
-      {multi ? (
+      {showConfirm ? (
         <button
           type="button"
           disabled={disabled || selected.length === 0}
@@ -206,8 +237,7 @@ export function A2uiChoiceGroup({ id, props, ctx }: A2uiNodeProps): ReactNode {
           <RippleLayer ripples={confirmPress.ripples} />
           {alreadySubmitted ? "✓ 已提交" : confirmLabel}
         </button>
-      ) : null}
-      {!multi && alreadySubmitted ? (
+      ) : inForm === null && alreadySubmitted ? (
         <span className={`${TEXT.label.s} text-on-surface-variant`}>✓ 已提交</span>
       ) : null}
     </div>

@@ -219,7 +219,29 @@ def _validate_props(
         elif kind == "childlist":
             _check_childlist(value, item_path, errors, label)
         normalized[key] = value
+    _check_cross_props(component, normalized, path, errors)
     return normalized
+
+
+def _check_cross_props(
+    component: str,
+    props: dict[str, Any],
+    path: str,
+    errors: list[dict[str, str]],
+) -> None:
+    """跨属性一致性：单看每个属性都合法、组合起来却讲不通的情况。
+
+    只放"模型拿到错误信息一轮就能自纠"的判断；结构问题交给组件树校验，
+    要读整屏才能判的交给 design-lint。
+    """
+    # 只有单选才谈得上"点某一项就走"：多选本来就要勾若干个再确认（REQ-104）。
+    if component == "ChoiceGroup" and props.get("submit") == "instant" and props.get("mode") == "multi":
+        errors.append(
+            validation_error(
+                _named(f"{component}.submit", "instant 只适用于 mode=single；多选请用默认的显式确认"),
+                path=f"{path}/submit",
+            )
+        )
 
 
 def _validate_action(value: Any, path: str, errors: list[dict[str, str]], label: str = "") -> dict[str, Any] | None:

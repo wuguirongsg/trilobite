@@ -26,6 +26,7 @@
 | **L4 长文塞容器** | `max(len(Text.text))`；任一 `Card` 子树内 `Text.text` 长度之和 | 单 Text > 800 提示、> 2000 拦截；Card 子树文本合计 > 1200 提示 | warn / error |
 | **L5 容器嵌套** | 从 root 到每个节点，路径上 `Card` / `Section` 出现次数（root 不计） | ≥ 3 层 | error |
 | **L6 图片密度与档位** | (a) 同一容器直接子项中 `Image` 组件个数；(b) `Image` 是否给了 `size` 或 `ratio` | (a) > 1 提示；(b) 在列表/条目上下文（父容器为 List 或 wrap Row，或在 EntityItem.children / Card 内）且 `size`、`ratio` 都缺 → 提示 | warn |
+| **L7 提交型交互** | (a) 独立 `ChoiceGroup`（不在任何 `Form` 子树内）是否给了 `action`；(b) `Form` 子树里的字段（`ChoiceGroup` / `TextField`）`name` 是否非空且互不相同；(c) `Form` 是否至少有一个字段、是否嵌套了 `Form`；(d) `Form` 内的字段是否自带 `action`；(e) `Form` 的字段数 | (a)(b)(c) 命中即拦截；(d) > 0 提示；(e) > 8 提示 | error（a·b·c）/ warn（d·e） |
 
 ### 修法建议（随失败信息一并回灌）
 
@@ -37,6 +38,7 @@
 | L4 | 拆成多条条目（List / NewsItem / EntityItem）；结论留正文，条目进界面 |
 | L5 | 去掉内层容器，或把内层 `Card` 换成 `List` 分隔线形制 |
 | L6 | 一条条目只留一张图；缩略图给 `size="s"` 或 `ratio="1:1"` |
+| L7 | 独立选择组补 `action`（`name` 必填），或把它放进一个 `Form`；`Form` 里给每个字段写唯一 `name`，并去掉字段自己的 `action`（提交由 `Form` 负责）；一屏多问请合并成一个 `Form` |
 
 ### 阈值出处
 
@@ -48,6 +50,7 @@
 | L4 | 技能「规矩」末条：**不要把长文塞进一个 Text 或 Card** 里逃避排版 |
 | L5 | Impeccable `detect` 在渲染页命中 `nested-cards`；`Card`/`Section` 是同一层语义的分组手段，套三层即失去分组意义 |
 | L6 | 2026-10-02 电商样本教训：无尺寸语义时一条商品卡被一张图占掉半屏；技能「缩略图务必给档位」 |
+| L7 | 2026-10-17 实机再现（REQ-104 / REQ-105）：一屏三个单选选择组 = 用户点三次、三轮不完整答案；技能编排规则 11 与「选择表单」构图「一屏多问用 `Form` 一次提交」。字段数 8 与提交期 20 键 / 2048 字节上限（§11.2）同源 |
 
 ## 3. 严重级与接入方式（建议）
 

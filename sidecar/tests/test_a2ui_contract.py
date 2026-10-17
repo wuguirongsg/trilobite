@@ -893,16 +893,23 @@ def test_choice_group_contract_declared():
     assert "ChoiceGroup" in COMPONENTS
     assert COMPONENTS["ChoiceGroup"]["children"] == ()
     assert set(COMPONENTS["ChoiceGroup"]["props"]) == {
-        "label", "options", "selected", "descriptions", "metrics", "variant", "mode", "action", "confirmLabel", "tone",
+        "label", "options", "selected", "descriptions", "metrics", "variant", "mode",
+        "submit", "name", "action", "confirmLabel", "tone",
     }
     props = COMPONENTS["ChoiceGroup"]["props"]
     assert props["options"]["required"] is True
     assert props["options"]["type"] == "stringlist"
     assert props["options"]["maxItems"] == 6
-    assert props["action"]["required"] is True
+    # action 自 2026-10-17（REQ-105）改为可选：放进 Form 的字段不再是独立提交点，
+    # "独立使用时必须有 action"改由 design-lint L7 守（见 test_a2ui_lint.py）。
+    assert props["action"].get("required") is None
     assert props["action"]["type"] == "action"
     assert props["mode"]["values"] == ["single", "multi"]
     assert props["variant"]["values"] == ["plain", "matrix"]
+    # 单选默认要显式确认（REQ-104）；instant 是显式开启的旧行为
+    assert props["submit"]["values"] == ["confirm", "instant"]
+    assert props["name"]["minLength"] == 1
+    assert props["name"]["maxLength"] == 40
     assert COMPONENTS["Row"]["props"]["layout"]["values"] == ["two", "three", "metrics"]
 
     from tlb_agent.a2ui.catalog import catalog_prompt_block
@@ -910,6 +917,8 @@ def test_choice_group_contract_declared():
     block = catalog_prompt_block()
     assert "ChoiceGroup(" in block, "契约生成器必须自动带出新组件（手写清单会漏）"
     assert "options:str[]!" in block
+    assert "Form(" in block, "新组件必须自动出现在提示词清单里"
+    assert "confirm" in block and "instant" in block
 
 
 def test_choice_group_matrix_details_are_bounded():
@@ -948,27 +957,111 @@ def test_choice_group_tree_renders():
     assert {item["component"] for item in result["components"]} == {"Column", "ChoiceGroup"}
 
 
-def test_choice_group_requires_options_and_action():
-    """options 与 action 都是必填：缺一就无法成立一次可挑、可提交的交互。"""
+def test_choice_group_options_required_action_optional():
+    """options 必填；action 可选（放在 Form 里的字段由表单提交，不再各自提交）。"""
     missing_options = _apply([
-        _create(),
-        _update(items=[
+        _create("s_missing"),
+        _update("s_missing", items=[
             {"id": "root", "component": "Column", "props": {"children": ["cg"]}},
             {"id": "cg", "component": "ChoiceGroup", "props": {"action": {"name": "pick"}}},
         ]),
-    ])
+    ], surface_id="s_missing")
     assert missing_options["ok"] is False
     assert "options" in json.dumps(missing_options["errors"], ensure_ascii=False)
 
-    missing_action = _apply([
-        _create(),
-        _update(items=[
-            {"id": "root", "component": "Column", "props": {"children": ["cg"]}},
-            {"id": "cg", "component": "ChoiceGroup", "props": {"options": ["甲", "乙"]}},
+    in_form = _apply([
+        _create("s_form"),
+        _update("s_form", items=[
+            {"id": "root", "component": "Column", "props": {"children": ["form"]}},
+            {"id": "form", "component": "Form", "props": {"action": {"name": "answer"}, "children": ["cg"]}},
+            {"id": "cg", "component": "ChoiceGroup", "props": {"options": ["甲", "乙"], "name": "pick_one"}},
         ]),
-    ])
+    ], surface_id="s_form")
+    assert in_form["ok"] is True, in_form.get("errors")
+
+
+def test_choice_group_instant_submit_only_for_single():
+    """submit=instant 只适用于单选：多选本来就要勾若干个再确认（REQ-104）。"""
+    def run(surface_id: str, mode: str, submit: str) -> dict:
+        return _apply(
+            [
+                _create(surface_id),
+                _update(surface_id, items=[
+                    {"id": "root", "component": "Column", "props": {"children": ["cg"]}},
+                    {"id": "cg", "component": "ChoiceGroup", "props": {
+                        "options": ["甲", "乙"], "mode": mode, "submit": submit, "action": {"name": "pick"},
+                    }},
+                ]),
+            ],
+            surface_id=surface_id,
+        )
+
+    single = run("s_single_instant", "single", "instant")
+    assert single["ok"] is True, single.get("errors")
+    multi = run("s_multi_instant", "multi", "instant")
+    assert multi["ok"] is False
+    blob = json.dumps(multi["errors"], ensure_ascii=False)
+    assert "single" in blob and "instant" in blob
+    assert run("s_multi_confirm", "multi", "confirm")["ok"] is True
+
+
+def test_form_contract_declared():
+    """Form 把一屏多问收成一次提交：契约必须与前端渲染器能力一一对应（REQ-105）。"""
+    assert "Form" in COMPONENTS
+    assert COMPONENTS["Form"]["children"] == ("children",)
+    props = COMPONENTS["Form"]["props"]
+    assert set(props) == {"children", "action", "confirmLabel"}
+    assert props["children"]["type"] == "childlist"
+    assert props["children"]["required"] is True
+    assert props["action"]["required"] is True
+    assert props["action"]["type"] == "action"
+    assert props["confirmLabel"]["maxLength"] == 40
+
+    from tlb_agent.a2ui.catalog import component_names
+
+    assert "Form" in component_names()
+
+
+def test_form_tree_renders_with_named_fields():
+    """一次提交的合法形状：Form 带 action，字段写 name、不带 action。"""
+    result = _apply([
+        _create("s_tree"),
+        _update("s_tree", items=[
+            {"id": "root", "component": "Column", "props": {"children": ["form"]}},
+            {"id": "form", "component": "Form", "props": {
+                "confirmLabel": "提交这两个决定", "action": {"name": "choose_decisions"}, "children": ["q1", "q2"]}},
+            {"id": "q1", "component": "ChoiceGroup", "props": {
+                "label": "下单到哪一步？", "name": "order_boundary",
+                "options": ["备到提交前，付款我按", "可以点下单，付款我按"], "mode": "single"}},
+            {"id": "q2", "component": "TextField", "props": {"label": "补充说明", "name": "note"}},
+        ]),
+    ], surface_id="s_tree")
+    assert result["ok"] is True, result.get("errors")
+    assert {item["component"] for item in result["components"]} == {"Column", "Form", "ChoiceGroup", "TextField"}
+
+
+def test_form_rejects_missing_action_and_oversized_name():
+    missing_action = _apply([
+        _create("s_no_action"),
+        _update("s_no_action", items=[
+            {"id": "root", "component": "Column", "props": {"children": ["form"]}},
+            {"id": "form", "component": "Form", "props": {"children": ["cg"]}},
+            {"id": "cg", "component": "ChoiceGroup", "props": {"options": ["甲"], "name": "a"}},
+        ]),
+    ], surface_id="s_no_action")
     assert missing_action["ok"] is False
     assert "action" in json.dumps(missing_action["errors"], ensure_ascii=False)
+
+    oversized_name = _apply([
+        _create("s_long_name"),
+        _update("s_long_name", items=[
+            {"id": "root", "component": "Column", "props": {"children": ["form"]}},
+            {"id": "form", "component": "Form", "props": {"action": {"name": "answer"}, "children": ["cg"]}},
+            {"id": "cg", "component": "ChoiceGroup", "props": {"options": ["甲"], "name": "x" * 41}},
+        ]),
+    ], surface_id="s_long_name")
+    assert oversized_name["ok"] is False
+    assert "40" in json.dumps(oversized_name["errors"], ensure_ascii=False)
 
 
 def test_choice_group_rejects_unknown_mode_and_oversized_options():

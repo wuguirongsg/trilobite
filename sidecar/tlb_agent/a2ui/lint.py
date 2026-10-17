@@ -55,7 +55,127 @@ RULES: dict[str, str] = {
     "L4": "长文：单个 Text ≤800 字，别把长文塞进一张 Card",
     "L5": "容器嵌套：Card / Section 不要连续套 3 层以上",
     "L6": "图片：同容器别放 2 张以上；条目里的图要给 size 或 ratio",
+    "L7": "提交型交互：独立选择组必须能提交；Form 里的字段要有唯一 name 且不要自带 action",
 }
+
+# L7 表单字段数：技能「一屏 ≤8」的同构约束；一次提交上限是 20 键 / 2048 字节。
+L7_FORM_FIELDS_WARN = 8
+# L7 字段组件：Form 只收集这些组件的答案（其余组件照常渲染，不进 context）。
+_FIELD_COMPONENTS = frozenset({"ChoiceGroup", "TextField"})
+
+
+def _props_of(index: dict[str, Any], cid: str) -> dict[str, Any]:
+    comp = index.get(cid)
+    props = comp.get("props") if isinstance(comp, dict) else None
+    return props if isinstance(props, dict) else {}
+
+
+def _lint_submission_controls(index: dict[str, Any], issues: list[dict[str, Any]]) -> None:
+    """L7：提交型交互必须「能提交」，并且一次交互只提交一次（REQ-104 / REQ-105）。
+
+    为什么放在门禁而不是结构校验：`ChoiceGroup.action` 现在是可选属性（放进 Form 的字段
+    不该自带提交入口），而「没有 action 的独立选择组就是一列点不动的选项」要看整棵树
+    才判得出来——正是 design-lint 的职责。
+
+    规则：
+      - 独立 ChoiceGroup 没有 action → error（点不动）；
+      - Form 里没有字段 → error（提交是空的）；
+      - Form 里的字段缺 name / name 重复 → error（提交后分不清答案属于哪一问）；
+      - Form 嵌 Form → error（提交归属不明确）；
+      - Form 里的字段自带 action → warn（会被忽略，提交由 Form 负责）；
+      - Form 字段数 > 8 → warn（一次提交上限 20 键 / 2KB）。
+
+    刻意**不**做"同屏 ≥2 个独立选择组就提醒合并"：项目既有的 radix 基线样本里就有两个
+    各自独立的选择组（"下一步先做哪个" / "验收时关注什么"），它们是两次独立决定，不是
+    同一次决策的分屏——零误报基线（`test_a2ui_lint.py::test_baselines_have_no_issues_at_all`）
+    会因此被打破。合并建议属于**编排偏好**，已经写在技能与工具描述里，不进门禁。
+    """
+    owner: dict[str, str] = {}
+    member: dict[str, list[str]] = {}
+    nested: list[str] = []
+    standalone: list[tuple[str, str]] = []  # (组件 id, 引用链)
+    visited: set[str] = set()
+
+    def climb(cid: str, form: str | None, under_tabs: bool, trail: str) -> None:
+        if cid in visited:
+            return
+        comp = index.get(cid)
+        if not isinstance(comp, dict):
+            return
+        visited.add(cid)
+        name = str(comp.get("component") or "")
+        props = _props_of(index, cid)
+        here = f"{trail}/{cid}" if trail else cid
+        if name == "Form":
+            if form is not None:
+                nested.append(f"/components/{here}")
+            form = cid
+            member.setdefault(cid, [])
+        elif form is not None and name in _FIELD_COMPONENTS:
+            member.setdefault(form, []).append(cid)
+            owner[cid] = form
+        elif name == "ChoiceGroup" and not under_tabs:
+            standalone.append((cid, f"/components/{here}"))
+        for kid in _child_ids(props):
+            climb(kid, form, under_tabs or name == "Tabs", here)
+
+    if "root" in index:
+        climb("root", None, False, "")
+
+    for form_id, fields in member.items():
+        if not fields:
+            issues.append(_issue(
+                "L7", "error", f"/components/{form_id}",
+                "Form 里没有任何字段",
+                "把要问的字段（ChoiceGroup / TextField）放进 children；空表单提交没有内容",
+            ))
+        seen: dict[str, str] = {}
+        for field_id in fields:
+            field_props = _props_of(index, field_id)
+            component = str((index.get(field_id) or {}).get("component") or "")
+            field_name = field_props.get("name")
+            if not isinstance(field_name, str) or not field_name.strip():
+                issues.append(_issue(
+                    "L7", "error", f"/components/{field_id}/props/name",
+                    f"Form 里的 {component} 没有 name",
+                    '给字段写 name（如 name="order"）：提交时它是这条答案的字段名',
+                ))
+                continue
+            if field_name in seen:
+                issues.append(_issue(
+                    "L7", "error", f"/components/{field_id}/props/name",
+                    f"Form 里有两个字段都叫 {field_name}",
+                    "改成互不相同的 name，否则提交后分不清哪条答案属于哪一问",
+                ))
+            seen.setdefault(field_name, field_id)
+            if field_props.get("action"):
+                issues.append(_issue(
+                    "L7", "warn", f"/components/{field_id}/props/action",
+                    f"Form 里的 {component} 还带着 action",
+                    "去掉 action：提交由 Form 负责，字段自己的 action 会被忽略",
+                ))
+        if len(fields) > L7_FORM_FIELDS_WARN:
+            issues.append(_issue(
+                "L7", "warn", f"/components/{form_id}/props/children",
+                f"这张表单有 {len(fields)} 个字段",
+                "一次提交上限是 20 个字段 / 2KB，问题多了请拆成多屏或分几次提交",
+            ))
+
+    for path in nested:
+        issues.append(_issue(
+            "L7", "error", path,
+            "Form 里又放了一个 Form",
+            "把内层字段提到外层表单里，或拆成两次提交",
+        ))
+
+    for cid, path in standalone:
+        if _props_of(index, cid).get("action"):
+            continue
+        issues.append(_issue(
+            "L7", "error", f"{path}/props/action",
+            "独立的选择组没有 action",
+            "要么给它 action（name 必填），要么把它放进 Form，让表单一次提交",
+        ))
 
 
 def _issue(rule: str, severity: str, path: str, message: str, suggestion: str) -> dict[str, Any]:
@@ -239,6 +359,8 @@ def lint_surface(components: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
     if "root" in index:
         walk("root", None, False, 0, "")
+
+    _lint_submission_controls(index, issues)
 
     if len(colored_roles) > L2_ROLE_ERROR:
         issues.append(_issue(

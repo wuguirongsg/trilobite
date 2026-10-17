@@ -19,6 +19,14 @@ import type { Message, StreamBlock } from "../agent/types";
 /** 与 sidecar `a2ui/submission.py` 的 TURN_ID_PREFIX 一致。 */
 export const UI_ACTION_TURN_PREFIX = "ui_action:";
 
+/** 表单字段值的字符上限（`Form` 里 `TextField` 输入框的 maxLength）。
+ *
+ * 必须与 sidecar `tlb_agent/a2ui/action.py` 的 `MAX_CONTEXT_VALUE_LEN` 一致：
+ * 提交期 `check_context` 按它拒绝过长字段，前端不钉住上限，用户就能打出
+ * "必然被拒"的长度——而错误发生在提交之后，用户看不出为什么。
+ */
+export const A2UI_FORM_VALUE_MAX_CHARS = 200;
+
 /** 随 ChatMessage.uiAction 一起入库、并随请求下发给 sidecar 的结构化载荷。 */
 export interface A2uiActionPayload {
   surfaceId: string;

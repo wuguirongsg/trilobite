@@ -10,7 +10,8 @@
 及 NewsItem（逐条来源的资讯条目）、Link（可点外链）、EntityItem（实体条目：缩略图 +
 标题 + 属性行 + 来源 + 链接位；商品 / 房源 / 职位等共用同一形态，不让品类无限长出组件）
 与 ChoiceGroup（选择组：单选 / 多选，把"需要用户确认或选择"做成可点选的界面，
-复用 L2 提交通路，而不是让模型在正文里列选项、让用户手打回复）。
+复用 L2 提交通路，而不是让模型在正文里列选项、让用户手打回复）、
+Form（表单容器：一屏有多个问题时，把字段收口成**一次**提交、只起一轮 run；REQ-105）。
 声明了却渲染不出来的组件会让模型白写，因此不预声明；
 Badge 与 Chip 视觉重叠，会让模型在两者之间二选一，先不声明——需要时用 Chip 代替。
 Avatar 是「这是谁」的身份标记（人物 / 主体），与 EntityItem 的「一条可比对的条目」分工不同，
@@ -181,6 +182,8 @@ _COMPONENTS: dict[str, dict[str, Any]] = {
             "placeholder": {"type": "string", "maxLength": 120},
             "inputType": {"type": "enum", "values": list(_TEXT_INPUT_TYPES)},
             "required": {"type": "bool"},
+            # 表单字段名（REQ-105）：放进 Form 时提交的 context 键名，语义同 ChoiceGroup.name。
+            "name": {"type": "string", "minLength": 1, "maxLength": 40},
         },
     },
     "Tabs": {
@@ -296,10 +299,17 @@ _COMPONENTS: dict[str, dict[str, Any]] = {
     },
     # 选择组：把"需要用户选一个 / 选几个"做成真界面，而不是让模型在正文里列
     # (a)(b)(c) 再让用户手打回复。复用 L2 的 action 通路，**不新增协议字段**：
-    #   mode="single"（默认）——点某一项即提交，context 注入 selected=<该项文本>；
+    #   submit="confirm"（默认）——点某一项只选中，点确认按钮才提交，context 注入 selected=<该项文本>；
+    #   submit="instant"——点某一项即提交（旧行为，只有 mode="single" 可用）；
     #   mode="multi"——勾选若干项后点 confirmLabel 提交，context 注入 selected=[...]。
     # 用户选中的内容由前端渲染器在提交时注入 action.context（模型只需给 action.name），
     # 所以 options 只声明"可选项文本"，提交值即被选中的文本本身。
+    #
+    # 2026-10-17（REQ-104）：单选原来是"点某一项即提交"，一屏三个问题就变成三次提交、
+    # 三轮 run，误点与改主意都来不及；默认改为显式确认，"一点即走"要显式写 submit="instant"。
+    # 与 Form 的分工（REQ-105）：放进 Form 里时不要给 action（那一组不再是独立提交点），
+    # 改由 Form 的 name + 一次提交收口；独立使用时必须有 action——这条由 design-lint L7 守，
+    # 因为 action 现在可以是可选属性，结构校验看不出"没 action 的独立选择组点不动"。
     "ChoiceGroup": {
         "children": (),
         "props": {
@@ -310,10 +320,29 @@ _COMPONENTS: dict[str, dict[str, Any]] = {
             "metrics": {"type": "rows", "maxRows": 6, "maxColumns": 2, "maxLength": 40},
             "variant": {"type": "enum", "values": ["plain", "matrix"]},
             "mode": {"type": "enum", "values": ["single", "multi"]},
-            # action 是提交入口，必填：没有 action 的选择组只是一个"点不动的列表"
-            "action": {"type": "action", "required": True},
+            "submit": {"type": "enum", "values": ["confirm", "instant"]},
+            # 表单字段名：放进 Form 时它就是提交 context 的键名（1~40 字符 = 提交期 MAX_CONTEXT_KEY_LEN）
+            "name": {"type": "string", "minLength": 1, "maxLength": 40},
+            # action 是**独立**提交入口：单独使用时必填（没有它的选择组是一列点不动的选项）；
+            # 放进 Form 里由表单统一提交，此时不要再给（lint 会提醒"写了也会被忽略"）。
+            "action": {"type": "action"},
             "confirmLabel": {"type": "string", "maxLength": 40},
             "tone": {"type": "enum", "values": list(_TONES)},
+        },
+    },
+    # 表单容器（REQ-105）：一次交互回答**多个**问题，只提交一次、只起一轮 run。
+    # 动机（2026-10-17 用户反馈）：一屏三个问题时，三个各自提交的选择组 = 用户点三次、
+    # 模型收到三轮不完整答案。Form 把子树里的字段（ChoiceGroup / TextField）收口成一次提交：
+    #   context = {...Form.action.context, ...{字段 name: 该字段的答案}}（答案覆盖同名基线键）。
+    # children 可以是字段，也可以是 Column / Card 等排版容器——字段用 React Context 注册进
+    # 所在表单，所以不必是直接子节点；未作答的字段不进 context（模型看得到缺了哪些键）。
+    # 字段不再有自己的提交入口：一律不要再给它们 action。
+    "Form": {
+        "children": ("children",),
+        "props": {
+            "children": {"type": "childlist", "required": True},
+            "action": {"type": "action", "required": True},
+            "confirmLabel": {"type": "string", "maxLength": 40},
         },
     },
 }

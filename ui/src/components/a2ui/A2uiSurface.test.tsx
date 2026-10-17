@@ -304,6 +304,7 @@ describe("前端组件目录", () => {
         "DataTable",
         "Divider",
         "EntityItem",
+        "Form",
         "Icon",
         "Image",
         "Link",
@@ -741,16 +742,19 @@ describe("L2 选择组（ChoiceGroup → 宿主）", () => {
     expect(container.querySelector('[data-a2ui-variant="matrix"]')?.textContent).toContain("1.2ms");
     expect(container.querySelectorAll(".a2ui-choice-key")).toHaveLength(2);
     expect(container.querySelectorAll<HTMLButtonElement>("button.a2ui-choice-option")[0]?.getAttribute("aria-checked")).toBe("true");
+    // 默认要显式确认：选另一项只改选中态，点了确认才提交
     await act(async () => container.querySelectorAll<HTMLButtonElement>("button.a2ui-choice-option")[1]?.click());
+    expect(seen).toHaveLength(0);
+    await act(async () => container.querySelector<HTMLButtonElement>("button.a2ui-choice-confirm")?.click());
     expect(seen[0]?.context?.selected).toBe("补选择组组件");
   });
 
-  it("没有接提交通道时选项保持禁用（预览模式不该看起来能点）", () => {
+  it("没有接提交通道时选项与确认按钮都禁用（预览模式不该看起来能点）", () => {
     const html = renderToStaticMarkup(<A2uiSurfaceCard snapshot={snapshot(singleComponents)} />);
     expect(html).toContain("disabled");
   });
 
-  it("单选点某一项即提交：selected = 该项文本，并保留模型给的基线 context", async () => {
+  it("单选默认：点某一项只选中，点确认才提交（REQ-104）", async () => {
     const seen: A2uiSubmitRequest[] = [];
     useSurfaceActionStore.setState({ submit: (r) => void seen.push(r) });
 
@@ -760,11 +764,17 @@ describe("L2 选择组（ChoiceGroup → 宿主）", () => {
     const option = container.querySelector<HTMLButtonElement>("button.a2ui-choice-option");
     expect(option?.disabled).toBe(false);
     expect(option?.textContent).toContain("先改提示词");
+    // 未选任何项时确认按钮禁用，避免提交空选择
+    expect(container.querySelector<HTMLButtonElement>("button.a2ui-choice-confirm")?.disabled).toBe(true);
 
     await act(async () => {
       option?.click();
     });
+    expect(seen).toHaveLength(0);
 
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>("button.a2ui-choice-confirm")?.click();
+    });
     expect(seen).toHaveLength(1);
     expect(seen[0]).toMatchObject({
       surfaceId: "deploy_plan",
@@ -773,6 +783,26 @@ describe("L2 选择组（ChoiceGroup → 宿主）", () => {
       actionName: "choose_next",
       context: { from: "plan_review", selected: "先改提示词" },
     });
+  });
+
+  it("submit=instant 保留旧行为：点某一项即提交、不渲染确认按钮", async () => {
+    const seen: A2uiSubmitRequest[] = [];
+    useSurfaceActionStore.setState({ submit: (r) => void seen.push(r) });
+    const instant = singleComponents.map((item) => item.id === "cg"
+      ? { ...item, props: { ...item.props, submit: "instant" } }
+      : item);
+
+    await act(async () => {
+      root.render(<A2uiSurfaceCard snapshot={snapshot(instant)} />);
+    });
+    expect(container.querySelector('[data-a2ui-submit="instant"]')).not.toBeNull();
+    expect(container.querySelector<HTMLButtonElement>("button.a2ui-choice-confirm")).toBeNull();
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>("button.a2ui-choice-option")?.click();
+    });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.context?.selected).toBe("先改提示词");
   });
 
   it("多选勾选若干项后点确认才提交：selected 是选中文本数组", async () => {
@@ -815,6 +845,127 @@ describe("L2 选择组（ChoiceGroup → 宿主）", () => {
     const option = container.querySelector<HTMLButtonElement>("button.a2ui-choice-option");
     expect(option?.disabled).toBe(true);
     expect(option?.getAttribute("title")).toContain("已提交");
+  });
+});
+
+describe("Form 表单容器（一屏多问一次提交，REQ-105）", () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  const formComponents: A2uiComponentDef[] = [
+    { id: "root", component: "Column", props: { children: ["form"] } },
+    {
+      id: "form",
+      component: "Form",
+      props: {
+        confirmLabel: "提交这两个决定",
+        action: { name: "choose_decisions" },
+        children: ["q1", "box"],
+      },
+    },
+    {
+      id: "q1",
+      component: "ChoiceGroup",
+      props: {
+        label: "下单到哪一步？",
+        name: "order_boundary",
+        options: ["备到提交前，付款我按", "可以点下单，付款我按"],
+        mode: "single",
+      },
+    },
+    // 字段允许放在排版容器里：靠 React Context 注册，不必是 Form 的直接子节点
+    { id: "box", component: "Column", props: { children: ["q2"] } },
+    {
+      id: "q2",
+      component: "ChoiceGroup",
+      props: {
+        label: "多标签是硬需求吗？",
+        name: "tabs",
+        options: ["三个后台同时开着", "能来回切、会话不丢即可"],
+        mode: "single",
+      },
+    },
+  ];
+
+  beforeEach(() => {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+    useSurfaceActionStore.setState({ submit: null, latestRevisions: {}, submittedKeys: new Set() });
+  });
+
+  it("字段不各自提交：表单内不出现选择组自己的确认按钮", async () => {
+    useSurfaceActionStore.setState({ submit: () => {} });
+    await act(async () => root.render(<A2uiSurfaceCard snapshot={snapshot(formComponents)} />));
+    expect(container.querySelectorAll("button.a2ui-choice-confirm")).toHaveLength(0);
+    expect(container.querySelectorAll("button.a2ui-form-confirm")).toHaveLength(1);
+    // 一个答案都没有时不给提交（空表单提交等于什么都没说）
+    expect(container.querySelector<HTMLButtonElement>("button.a2ui-form-confirm")?.disabled).toBe(true);
+  });
+
+  it("两个问题只提交一次：context 是扁平字段名，不带 selected", async () => {
+    const seen: A2uiSubmitRequest[] = [];
+    useSurfaceActionStore.setState({ submit: (r) => void seen.push(r) });
+    await act(async () => root.render(<A2uiSurfaceCard snapshot={snapshot(formComponents)} />));
+
+    const options = Array.from(container.querySelectorAll<HTMLButtonElement>("button.a2ui-choice-option"));
+    expect(options).toHaveLength(4);
+    await act(async () => {
+      options[0]?.click();
+    });
+    expect(container.textContent).toContain("已答 1/2");
+    await act(async () => {
+      options[2]?.click();
+    });
+    // 勾完两问仍未提交，只是进度可见
+    expect(seen).toHaveLength(0);
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>("button.a2ui-form-confirm")?.click();
+    });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({
+      surfaceId: "deploy_plan",
+      componentId: "form",
+      revision: 3,
+      actionName: "choose_decisions",
+      context: { order_boundary: "备到提交前，付款我按", tabs: "三个后台同时开着" },
+    });
+    expect(seen[0]?.context).not.toHaveProperty("selected");
+  });
+
+  it("未答的问题不进 context：只答一问也能提交（模型看得到缺了哪个键）", async () => {
+    const seen: A2uiSubmitRequest[] = [];
+    useSurfaceActionStore.setState({ submit: (r) => void seen.push(r) });
+    await act(async () => root.render(<A2uiSurfaceCard snapshot={snapshot(formComponents)} />));
+
+    await act(async () => {
+      container.querySelectorAll<HTMLButtonElement>("button.a2ui-choice-option")[2]?.click();
+    });
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>("button.a2ui-form-confirm")?.click();
+    });
+
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.context).toEqual({ tabs: "三个后台同时开着" });
+  });
+
+  it("已提交过的表单保持禁用并写明原因（字段随之不可点）", async () => {
+    useSurfaceActionStore.setState({
+      submit: () => {},
+      latestRevisions: {},
+      submittedKeys: new Set(["deploy_plan:form:3:choose_decisions"]),
+    });
+    await act(async () => root.render(<A2uiSurfaceCard snapshot={snapshot(formComponents)} />));
+    const button = container.querySelector<HTMLButtonElement>("button.a2ui-form-confirm");
+    expect(button?.disabled).toBe(true);
+    expect(button?.textContent).toContain("已提交");
+    expect(container.querySelector<HTMLButtonElement>("button.a2ui-choice-option")?.disabled).toBe(true);
   });
 });
 

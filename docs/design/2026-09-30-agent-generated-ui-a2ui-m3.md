@@ -172,11 +172,12 @@ flowchart LR
 | `Chip` / `Badge` / `Avatar` | 第二期：表达性小元素（提升形制丰富度） | 新建 |
 | `Chart`（可选） | 第二期**先不做原生图表**，用 `Image` + 已有 `plot_chart` 生成的 PNG 资产替代；原生图表组件后置 | 现有图表管线 |
 
-**实施增量（以 `catalog.py` 为当前契约）**：已实现的目录为 20 种组件。除 10 个核心 + `Tabs` 外，还包括 `Chip` / `Stat` / `Section`（表达力包）、`Progress` / `DataTable`（数据展示）、新闻语义组件 `NewsItem`、外链 `Link`、实体条目 `EntityItem` 与选择组 `ChoiceGroup`。
+**实施增量（以 `catalog.py` 为当前契约）**：已实现的目录为 21 种组件。除 10 个核心 + `Tabs` 外，还包括 `Chip` / `Stat` / `Section`（表达力包）、`Progress` / `DataTable`（数据展示）、新闻语义组件 `NewsItem`、外链 `Link`、实体条目 `EntityItem`、选择组 `ChoiceGroup` 与表单容器 `Form`（§11.6）。
 
 - `NewsItem`：要求逐条 `headline`、`summary`、`source`、公开 HTTP(S) 原文 `url`，可选原文页可核实的 `time`、`imageUrl`、`imageAlt`、`category`，通过 `prominence=lead|standard` 区分头条与普通条目。`Section.variant=editorial` 提供栏目边界；`fetch_article_previews` 只读取原文页公开元信息，图片缺失时不伪造。
 - `EntityItem` / `Link`（2026-10-02）：实体条目把"缩略图 + 属性行 + 来源 + 链接位"收敛成受控形态（商品 / 房源 / 职位 / 课程共用同一形态），外链一律走 `Link`，不把 URL 直接写成 `Text`。
-- `ChoiceGroup`（2026-10-03）：选择组把"需要用户确认或选择"做成可点选的界面——`mode=single` 点某项即提交，`mode=multi` 勾选若干项后点 `confirmLabel` 提交。**复用 `Button` 的 L2 `action` 通路，不新增协议字段**：选中项由前端渲染器注入 `action.context.selected`。详见 §11.5。
+- `ChoiceGroup`（2026-10-03）：选择组把"需要用户确认或选择"做成可点选的界面——`mode=single` 默认"选中 + 点确认"才提交（`submit="instant"` 才回到点某项即提交），`mode=multi` 勾选若干项后点 `confirmLabel` 提交。**复用 `Button` 的 L2 `action` 通路，不新增协议字段**：选中项由前端渲染器注入 `action.context.selected`。详见 §11.5。
+- `Form`（2026-10-17）：表单容器把一屏多个问题收口成**一次**提交（`context` 扁平合并 `{字段 name: 答案}`），用户点一次、只起一轮 run。详见 §11.6。
 
 它们属于 **implemented（代码与自动化契约）**；真实模型是否稳定使用及应用窗口观感仍为 **experimental / 待验收**。上表中 `CheckBox` / `Slider` / `DateTimeInput` / `Badge` / `Avatar` / 原生 `Chart` 仍是 **planned**；`ChoicePicker` 的单选 / 多选定位已由上面的 `ChoiceGroup` 落地，不再单独实现。
 
@@ -426,8 +427,10 @@ sequenceDiagram
 | `label` | 否 | 问题 / 标题，≤200 |
 | `options` | 是 | `str[]`，≤6 项，每项 ≤60 |
 | `mode` | 否 | `single`（默认）/ `multi` |
-| `action` | 是 | 复用 `Button.action` 的 `{name, context}`，走同一套 `action.py` 校验 |
-| `confirmLabel` | 否 | `multi` 的确认按钮文案，≤40 |
+| `submit` | 否 | `confirm`（默认，2026-10-17 起）/ `instant`（旧行为，仅 `single` 可用） |
+| `name` | 否 | 表单字段名（1~40）；放进 `Form` 时它是提交 `context` 的键名 |
+| `action` | 独立使用时是 | 复用 `Button.action` 的 `{name, context}`，走同一套 `action.py` 校验；放进 `Form` 时不要给 |
+| `confirmLabel` | 否 | 确认按钮文案（单选与多选共用），≤40 |
 | `tone` | 否 | 语义强调色，闭集同 `_TONES` |
 
 **与 §11.1 四条边界的关系（逐条对齐，均未突破）**：
@@ -437,9 +440,40 @@ sequenceDiagram
 3. **授权边界不变**：`ChoiceGroup` 提交同样视为用户输入级别的授权，只触发一次 run，不成为任何审批旁路。
 4. **可见记录不变**：提交后仍落一条 `role=user` + `ui_action` 的结构化记录卡片（`A2uiActionRecord`），用户与模型看到同一份内容。
 
-**渲染侧**：`ui/src/components/a2ui/components/choice.tsx`。单选渲染为 `role="radiogroup"` + `role="radio"`，点某项即提交；多选渲染为 `role="group"` + `role="checkbox"`，勾选后点 `confirmLabel` 提交（未选任何项时确认按钮禁用）。禁用 / 已提交 / 过期三态与 `Button` 完全一致（复用 `ctx.canSubmit` / `ctx.submitHint` / `ctx.isSubmitted`）。
+**渲染侧**：`ui/src/components/a2ui/components/choice.tsx`。单选渲染为 `role="radiogroup"` + `role="radio"`：默认点某一项**只选中**，点确认按钮才提交（`submit="instant"` 才回到点某项即提交）；多选渲染为 `role="group"` + `role="checkbox"`，勾选后点 `confirmLabel` 提交（未选任何项时确认按钮禁用）。禁用 / 已提交 / 过期三态与 `Button` 完全一致（复用 `ctx.canSubmit` / `ctx.submitHint` / `ctx.isSubmitted`）。
+
+**2026-10-17 修订（REQ-104）**：单选原为"点某一项即提交"，与多选"勾选 + 确认"不一致；实机一屏三个问题 = 三次提交、三轮不完整答案，误点与改主意都来不及。默认改为显式确认，旧行为保留为 `submit="instant"`（校验器拒绝 `instant` + `multi`）。
 
 **仍属 experimental**：契约与自动化测试为 implemented；真实模型是否会在"该问"的时候用 `ChoiceGroup`、以及真机观感，待用户验收。
+
+### 11.6 表单容器 `Form`（2026-10-17）
+
+**动机**：一屏多个问题时，每个 `ChoiceGroup` 都是独立提交点——用户点 N 次、模型收到 N 轮不完整答案（实机再现：一屏三个决定各点一次）。`Form` 把子树里的字段收口成一次提交。
+
+**契约**：
+
+| 属性 | 必填 | 约束 |
+|---|---|---|
+| `children` | 是 | 字段（`ChoiceGroup` / `TextField`）或排版容器（`Column` / `Card` / …） |
+| `action` | 是 | 复用 `Button.action`；提交时 `componentId` 是 **`Form` 自身**的 id |
+| `confirmLabel` | 否 | 提交按钮文案，≤40（默认「提交」） |
+
+字段侧：`ChoiceGroup.name` / `TextField.name`（1~40 字符）就是答案的字段名。
+
+**提交语义**：`context = { ...Form.action.context, ...{字段 name: 答案} }`（字段答案覆盖同名基线键）。单选答案是字符串、多选是字符串数组、填空是字符串——**扁平键名，不嵌套**：`check_context` 只放行标量与字符串数组（§11.2），嵌套对象会被提交期拒绝。未作答的字段不进 `context`（模型看得到缺了哪些键）。
+
+**与 §11.1 四条边界的关系**：
+
+1. **不新增协议字段**：`Form` 只是 `action.context` 的又一个生产者；`ui_action` 载荷、幂等键、`turnId` 派生、revision 门控全部复用。
+2. **幂等 / revision 门控不变**：键仍是 `surfaceId:componentId:revision:actionName`，`componentId` = `Form` 的 id ⇒ 同一修订、同一表单只执行一次。
+3. **授权边界不变**：一次提交 = 一次 run，不因为"一次带上多个答案"而放大权限。
+4. **可见记录不变**：仍落一条 `role=user` + `ui_action` 的结构化记录卡片（`A2uiActionRecord`）。
+
+**渲染侧**：`ui/src/components/a2ui/components/form.tsx`。字段通过 React Context（`useA2uiFormField`）把 `name` 与当前答案注册给所在表单，因此字段可以放在 `Column` / `Card` 等排版容器里；字段在表单内不再渲染自己的确认按钮，也不走自己的 `action`。至少 1 个答案才可提交（与多选"空选择不给提交"一致），多字段时按钮旁显示「已答 n/m」；表单内 `TextField` 的 `maxLength` 钉在 200（= 提交期 `MAX_CONTEXT_VALUE_LEN`），避免用户打出提交期必然被拒的长度。
+
+**门禁**：`ChoiceGroup.action` 因此从必填改为可选，"独立选择组必须有 action"改由 design-lint **L7** 守（见 `docs/design/2026-10-07-a2ui-design-lint-rules.md`）。
+
+**仍属 experimental**：契约、前端单测与 lint 规则为 implemented；真实模型在一屏多问时是否改用 `Form`、以及真机点击观感，待用户验收。
 
 ## 参考
 

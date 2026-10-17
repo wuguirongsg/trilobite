@@ -7,6 +7,7 @@
 
 import { describe, expect, it } from "vitest";
 import {
+  A2UI_FORM_VALUE_MAX_CHARS,
   buildActionPayload,
   buildIdempotencyKey,
   buildSubmissionMessage,
@@ -118,5 +119,13 @@ describe("已提交判定：从会话记录派生，不依赖模型是否重画�
   it("空对话与畸形条目不抛异常", () => {
     expect(submittedActionKeys([]).size).toBe(0);
     expect(submittedActionKeys([{}, { uiAction: undefined }]).size).toBe(0);
+  });
+});
+
+
+describe("表单字段值上限（与 sidecar MAX_CONTEXT_VALUE_LEN 对齐）", () => {
+  it("Form 里 TextField 的 maxLength 必须等于提交期上限 200", () => {
+    // 前端不钉住上限，用户就能打出"必然被拒"的长度，而错误只发生在提交之后
+    expect(A2UI_FORM_VALUE_MAX_CHARS).toBe(200);
   });
 });

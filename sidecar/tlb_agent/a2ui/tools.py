@@ -112,10 +112,14 @@ def _build_render_ui(conversation_id: str):
             首次创建建议填写，如「今日要闻」；后续更新不填则保留原标题。
             __COMPONENTS__
             children 是子组件 id 列表；gap 取 none/xs/s/m/l/xl；
-            需要用户确认或选择时，优先用 ChoiceGroup（单选 mode="single" 点某项即提交；
-            多选 mode="multi" 勾选后点 confirmLabel 提交），不要只在正文里列选项让用户手打。
-            Button.action 与 ChoiceGroup.action 均已接通 L2 提交：用户点按会成为一次
-            结构化提交回传，据此继续；同一修订、同一组件、同一动作只执行一次。
+            需要用户确认或选择时，优先用 ChoiceGroup：单选默认「点某一项只选中、点确认才提交」，
+            只有确实希望点一项就走时才写 submit="instant"；多选 mode="multi" 勾选后点
+            confirmLabel 提交。**一次要问多个问题时，把它们放进一个 Form**（字段写 name、
+            不要给字段 action；Form.action 必填），用户点一次提交带出全部答案——不要一屏放
+            多个各自提交的选择组，那会变成用户点多次、你收到多轮不完整答案。
+            不要只在正文里列选项让用户手打。
+            Button.action / ChoiceGroup.action / Form.action 均已接通 L2 提交：用户点按会成为
+            一次结构化提交回传，据此继续；同一修订、同一组件、同一动作只执行一次。
 
         单次最多 40 条消息、60 个组件；单 surface 最多 200 个组件、深度 20。
         校验失败会返回 errors（标准 VALIDATION_FAILED），请修正后重试一次；
