@@ -550,8 +550,13 @@
   },
   "git": {
     "title": "Git Dashboard",
+    "diff_baseline_head": "HEAD ↔ 工作区",
+    "diff_baseline_turn": "本轮改动片段",
     "diff_binary": "二进制文件，无法对比",
     "diff_close": "关闭对比",
+    "diff_no_changes": "该文件与 HEAD 无差异",
+    "diff_no_changes_hint": "本轮改动可能已经提交，或它没有改动这个文件；对话里的产物面板可按 hunk 展开本轮改动。",
+    "diff_turn_note": "与 HEAD 无差异，以下为本轮改动的 hunk 片段（片段对齐，不是完整文件）",
     "branch": "分支",
     "ahead": "↓ {{n}} 待推送",
     "behind": "↑ {{n}} 待拉取",

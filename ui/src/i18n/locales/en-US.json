@@ -550,8 +550,13 @@
   },
   "git": {
     "title": "Git Dashboard",
+    "diff_baseline_head": "HEAD ↔ working tree",
+    "diff_baseline_turn": "This turn's hunks",
     "diff_binary": "Binary file, cannot compare",
     "diff_close": "Close diff",
+    "diff_no_changes": "No difference against HEAD",
+    "diff_no_changes_hint": "This turn's changes may already be committed, or the file was untouched. Expand it in the chat artifacts panel to see this turn's hunks.",
+    "diff_turn_note": "No difference against HEAD — showing this turn's hunks only (not the full file)",
     "branch": "Branch",
     "ahead": "↓ {{n}} to push",
     "behind": "↑ {{n}} to pull",

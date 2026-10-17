@@ -62,7 +62,7 @@ export function collectFileChanges(blocks: StreamBlock[]): FileChange[] {
  * 视图，并把浏览项目切过去，让文件树、Git 状态与对比内容保持一致。
  * 用动态 import 与消息里引用 chip 的写法保持一致，避免与 uiStore 形成循环依赖。
  */
-export async function openDiffInWorkspace(path: string): Promise<void> {
+export async function openDiffInWorkspace(file: FileDisplay): Promise<void> {
   const [{ useUiStore }, { useFileStore }, { currentConversationProjectId }] =
     await Promise.all([
       import("../../stores/uiStore"),
@@ -72,7 +72,8 @@ export async function openDiffInWorkspace(path: string): Promise<void> {
   const ui = useUiStore.getState();
   const chatProjectId = currentConversationProjectId();
   // 先记返回视图（此刻还在对话里，关掉 diff 能回到 Agent），再切视图。
-  ui.openGitDiff(path, chatProjectId);
+  // 同时带上本轮 hunk：文件若已提交，HEAD↔工作区没有差异，靠它兜底仍能看到本轮改动。
+  ui.openGitDiff(file.path, chatProjectId, file);
   if (chatProjectId && chatProjectId !== useFileStore.getState().projectId) {
     try {
       await useFileStore.getState().setProject(chatProjectId);
@@ -150,7 +151,7 @@ export function ArtifactPanel({ changes }: { changes: FileChange[] }) {
                 <DiffStat file={file} />
                 <button
                   type="button"
-                  onClick={() => void openDiffInWorkspace(file.path)}
+                  onClick={() => void openDiffInWorkspace(file)}
                   aria-label={t("agent.artifacts.open_in_workspace")}
                   title={t("agent.artifacts.open_in_workspace")}
                   className="shrink-0 rounded p-0.5 text-on-surface-variant/60 hover:text-primary hover:bg-primary/10"

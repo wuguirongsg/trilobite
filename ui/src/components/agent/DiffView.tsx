@@ -21,6 +21,43 @@ function noText(n: number | null): string {
   return n === null ? "" : String(n);
 }
 
+/**
+ * 把本轮改动拼成两份可对比文本（只含 hunk 区域，不是完整文件）。
+ *
+ * 用途：当前文件与 HEAD 无差异时（常见于本轮改动已被提交），HEAD↔工作区对比会是
+ * 两栏完全一样的内容，看起来像坏了；这里用本轮 hunk 兜底，让「这一轮改了什么」仍然可见。
+ * 左侧放 ctx/del 行，右侧放 ctx/add 行，hunk 头保留以便对位。
+ */
+export function buildTurnDiffText(
+  file: FileDisplay | null | undefined,
+): { original: string; modified: string } | null {
+  if (!file || file.hunks.length === 0) return null;
+  const original: string[] = [];
+  const modified: string[] = [];
+  for (const hunk of file.hunks) {
+    original.push(hunk.header);
+    modified.push(hunk.header);
+    for (const line of hunk.lines) {
+      if (line.kind === "del") {
+        original.push(line.text);
+      } else if (line.kind === "add") {
+        modified.push(line.text);
+      } else {
+        original.push(line.text);
+        modified.push(line.text);
+      }
+    }
+  }
+  const notes: string[] = [];
+  if (file.omitted_hunks > 0) notes.push(`… 另有 ${file.omitted_hunks} 个 hunk 未包含`);
+  if (file.truncated) notes.push("… 内容已截断");
+  if (notes.length > 0) {
+    original.push(...notes);
+    modified.push(...notes);
+  }
+  return { original: original.join("\n"), modified: modified.join("\n") };
+}
+
 export function DiffStat({ file }: { file: FileDisplay }) {
   return (
     <span className="shrink-0 text-[10px] font-mono whitespace-nowrap">

@@ -52,4 +52,22 @@ describe("uiStore git diff overlay", () => {
     useUiStore.getState().openGitDiff("b.ts", "proj-chat");
     expect(useUiStore.getState().gitDiffReturnView).toBe("agent");
   });
+
+  it("carries this turn's hunks so an already-committed change still shows a diff", () => {
+    const turnFile = {
+      path: "ui/src/a.ts",
+      added: 1,
+      removed: 0,
+      hunks: [],
+      truncated: false,
+      omitted_hunks: 0,
+      omitted_lines: 0,
+      full_cover: true,
+    };
+    useUiStore.getState().openGitDiff("ui/src/a.ts", "proj-chat", turnFile);
+    expect(useUiStore.getState().gitDiffTurnFile?.path).toBe("ui/src/a.ts");
+
+    useUiStore.getState().closeGitDiff();
+    expect(useUiStore.getState().gitDiffTurnFile).toBeNull();
+  });
 });

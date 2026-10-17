@@ -3,6 +3,7 @@ import { api } from "../lib/tauri";
 import { currentWorkspaceProjectId } from "../lib/workspaceProject";
 import { useEditorRefStore } from "./editorRefStore";
 import { useFileStore } from "./fileStore";
+import type { FileDisplay } from "../components/agent/types";
 import type { GitStatus, SyncResult } from "../types";
 
 export type AppView = "workspace" | "gallery" | "projects" | "agent" | "git" | "settings";
@@ -73,9 +74,18 @@ interface UiStore {
    * 跨项目入口（如对话产物面板）显式传入，避免按错误的项目根解析路径。
    */
   gitDiffProjectId: string | null;
+  /**
+   * 打开方附带的「本轮改动」（产物面板的 FileDisplay）。文件与 HEAD 无差异时用它兜底
+   * 展示本轮 hunk，否则两栏会是相同内容（本轮改动已被提交的常见情形）。
+   */
+  gitDiffTurnFile: FileDisplay | null;
   /** 打开 diff 前的视图，关闭 diff 时恢复 */
   gitDiffReturnView: AppView | null;
-  openGitDiff: (path: string, projectId?: string | null) => void;
+  openGitDiff: (
+    path: string,
+    projectId?: string | null,
+    turnFile?: FileDisplay | null,
+  ) => void;
   closeGitDiff: () => void;
 }
 
@@ -107,6 +117,7 @@ export const useUiStore = create<UiStore>((set, get) => ({
   searchPanelOpen: false,
   gitDiffPath: null,
   gitDiffProjectId: null,
+  gitDiffTurnFile: null,
   gitDiffReturnView: null,
 
   setView: async (view) => {
@@ -235,10 +246,11 @@ export const useUiStore = create<UiStore>((set, get) => ({
   closeEncryptionDialog: () => set({ encryptionDialogMode: null }),
   openSearchPanel: () => set({ searchPanelOpen: true }),
   closeSearchPanel: () => set({ searchPanelOpen: false }),
-  openGitDiff: (path, projectId = null) =>
+  openGitDiff: (path, projectId = null, turnFile = null) =>
     set((s) => ({
       gitDiffPath: path,
       gitDiffProjectId: projectId,
+      gitDiffTurnFile: turnFile,
       // 只在首次打开时记录返回视图（在 diff 间切换不覆盖）
       gitDiffReturnView:
         s.gitDiffPath === null ? s.view : s.gitDiffReturnView,
@@ -249,6 +261,7 @@ export const useUiStore = create<UiStore>((set, get) => ({
       return {
         gitDiffPath: null,
         gitDiffProjectId: null,
+        gitDiffTurnFile: null,
         gitDiffReturnView: null,
         view: back ?? s.view,
       };
