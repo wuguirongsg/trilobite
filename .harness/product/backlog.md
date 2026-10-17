@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-17] [用户·VERIFY] 启动约一分钟点击可用但 hover/历史操作按钮失效，之后恢复。确认桌面 setup 主线程每次全量重建全文索引，本次日志重建活动约 27 秒，sidecar 启动约 2.4 秒；窗口创建后还有同步钥匙串读取风险。索引发生在主窗口创建前，尚不能确定显示后 hover 失效的唯一根因；待故障期间原生/前端采样。未改实现/features，见 `docs/testing/2026-10-17-startup-hover-investigation.md`。
+
 - [2026-10-16] [用户·FIX/implemented experimental] 用户确认并行时“切换会话后回复消失或变少”；已复现 HistoryPanel 每次读磁盘、selectConversation 覆盖内存并删除本轮助手 target id，后续 SSE patchTarget 静默无匹配。改为导航只初始化空且未运行桶、历史/项目入口优先缓存，保护读取晚于完成的场景；6 新回归、33 定向/439 全量、tsc/生产构建通过。需重启前端服务/应用后实机验证，未自动恢复此前缺失历史，features 不变。见 `docs/testing/2026-10-16-chat-switch-message-loss.md`。
 
 - [2026-10-16] [用户·FIX/implemented experimental] 多会话并发第一增量已实施：Host/Git/技能/记忆/计划及附件等准备移出事件循环，工作区与模型 ContextVar 在原 Task 绑定/恢复；配置解析共享 supervisor 与推理，包含空绑定/排队冻结及 Ollama 备用流。原隔离探针 529.9→20.5ms，两会话 541→273.2ms；73 定向通过、全量 1179 passed/7 failed/12 skipped，7 失败均在基线复现。需重启 sidecar/主应用后实机验证；3/1 整轮限额、loopback 分类与第二增量请求级额度仍保留/planned，features 不变。见 `docs/testing/2026-10-16-chat-concurrency-fix.md`。

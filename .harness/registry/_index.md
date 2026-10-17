@@ -1,5 +1,7 @@
 # 决策索引
 
+[2026-10-17 20:16] VERIFY 启动 hover 失效排查：确认主线程全量索引重建（本次日志约 27 秒）及同步凭据读取风险；尚未捕获窗口显示后 hover 故障，不宣称唯一根因，未改实现/features → ../../docs/testing/2026-10-17-startup-hover-investigation.md
+
 [2026-10-16 23:01] FIX 并行会话切回回复消失：复现旧磁盘快照替换内存并删除 SSE 目标消息；导航仅初始化空桶，历史/项目入口优先缓存并返回最新消息。33 定向、439 前端全量、tsc/构建通过；需重载新前端，旧缺失未自动恢复，features 不变 → ../../docs/testing/2026-10-16-chat-switch-message-loss.md
 
 [2026-10-16 22:28] FIX 多会话 Host/Git/上下文准备改为非阻塞等待，准入与推理共用本轮模型快照，修正 Ollama 备用路由；73 定向通过，全量 1179 通过/7 项基线同失败/12 skipped；3/1 整轮限额保留，实机重启待验，features 不变 → ../../docs/testing/2026-10-16-chat-concurrency-fix.md
