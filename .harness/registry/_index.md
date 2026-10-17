@@ -1,5 +1,7 @@
 # 决策索引
 
+[2026-10-17 20:24] VERIFY 自定义网关 Claude 无缓存：确认 OpenAI 兼容默认路由、cache_control 缺失及普通 Anthropic base_url 未传；高度符合 TeamoRouter 文档，真实 usage 对照待做，未改实现/features → ../../docs/testing/2026-10-17-gateway-prompt-cache.md
+
 [2026-10-17 20:16] VERIFY 启动 hover 失效排查：确认主线程全量索引重建（本次日志约 27 秒）及同步凭据读取风险；尚未捕获窗口显示后 hover 故障，不宣称唯一根因，未改实现/features → ../../docs/testing/2026-10-17-startup-hover-investigation.md
 
 [2026-10-16 23:01] FIX 并行会话切回回复消失：复现旧磁盘快照替换内存并删除 SSE 目标消息；导航仅初始化空桶，历史/项目入口优先缓存并返回最新消息。33 定向、439 前端全量、tsc/构建通过；需重载新前端，旧缺失未自动恢复，features 不变 → ../../docs/testing/2026-10-16-chat-switch-message-loss.md
