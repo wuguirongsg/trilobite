@@ -34,6 +34,7 @@ class ProviderAdapterSpec:
 # OpenCode Go publishes the protocol per model. Prefixes intentionally cover
 # documented version families while allowing short aliases used by profiles.
 _OPENCODE_MESSAGES_PREFIXES: tuple[str, ...] = (
+    "claude-",
     "union-alpha",
     "minimax-",
     "qwen3.6-plus",

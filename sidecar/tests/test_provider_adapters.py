@@ -13,6 +13,7 @@ from tlb_agent.core.provider_adapters import (
         ("deepseek-v4.1-flash", "deepseek", "chat", "deepseek_content", False),
         ("minimax-m3", "anthropic", "messages", "anthropic_blocks", False),
         ("qwen3.8-max", "anthropic", "messages", "anthropic_blocks", False),
+        ("claude-haiku-5-5", "anthropic", "messages", "anthropic_blocks", False),
         ("grok-4.7", "openai", "responses", "openai_blocks", True),
         ("gpt-6-luna", "openai", "responses", "openai_blocks", True),
         ("muse-spark-1.3-contributor", "openai", "responses", "openai_blocks", True),

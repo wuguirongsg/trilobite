@@ -148,6 +148,7 @@ def test_bound_llm_session_is_used_when_session_id_omitted():
     "model",
     [
         "union-alpha",
+        "claude-haiku-5-5",
         "minimax-m3",
         "minimax-m2.7",
         "minimax-m2.5",
