@@ -6,6 +6,8 @@ import {
   CloudOff,
   CloudUpload,
   Cpu,
+  Globe,
+  LayoutGrid,
   Loader2,
   Minus,
   PanelLeft,
@@ -16,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { getWindowMenu, type AppMenuAction, type AppMenuSection } from "../appMenu";
+import { browserClient } from "./browser/browserClient";
 import { useT } from "../i18n";
 import { useFileStore } from "../stores/fileStore";
 import { useUiStore, type AppView } from "../stores/uiStore";
@@ -52,6 +55,10 @@ export default function AppTitleBar() {
   const [platform] = useState<PlatformKind>(() => detectPlatformKind());
   const [openMenu, setOpenMenu] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
+  // 「应用」下拉面板（REQ-98）：全局应用入口，目前收纳宿主浏览器窗口。
+  const [appsOpen, setAppsOpen] = useState(false);
+  const [appError, setAppError] = useState("");
+  const appsRef = useRef<HTMLDivElement | null>(null);
   const menu = getWindowMenu(platform, t);
   const showWindowControls = platform !== "macos";
 
@@ -102,6 +109,30 @@ export default function AppTitleBar() {
     window.addEventListener("pointerdown", handlePointerDown);
     return () => window.removeEventListener("pointerdown", handlePointerDown);
   }, []);
+
+  useEffect(() => {
+    if (!appsOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!appsRef.current?.contains(event.target as Node)) setAppsOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setAppsOpen(false);
+    };
+    window.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [appsOpen]);
+
+  const openHostBrowser = () => {
+    setAppError("");
+    browserClient
+      .open()
+      .then(() => setAppsOpen(false))
+      .catch((reason) => setAppError(String(reason)));
+  };
 
   const handleCloudClick = async () => {
     if (!hasRemote) {
@@ -299,6 +330,41 @@ export default function AppTitleBar() {
         </div>
 
         <div className="flex items-center gap-0.5 border-l border-outline-variant/30 pl-2">
+          <div ref={appsRef} className="relative">
+            <button
+              className="app-titlebar-icon-btn"
+              title="应用"
+              aria-label="应用"
+              aria-haspopup="menu"
+              aria-expanded={appsOpen}
+              onClick={() => {
+                setAppError("");
+                setAppsOpen((value) => !value);
+              }}
+            >
+              <LayoutGrid size={15} />
+            </button>
+            {appsOpen && (
+              <div
+                role="menu"
+                className="absolute right-0 top-full z-50 mt-1.5 w-56 rounded-lg border border-outline-variant/30 bg-surface-container-lowest p-1.5 text-left shadow-lg"
+              >
+                <div className="px-2.5 pb-1 pt-0.5 text-2xs font-medium text-on-surface-variant">应用</div>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={openHostBrowser}
+                  className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-xs text-on-surface hover:bg-surface-container"
+                >
+                  <Globe size={13} className="text-on-surface-variant" />
+                  <span>浏览器</span>
+                </button>
+                {appError && (
+                  <p role="alert" className="px-2.5 pt-1 text-2xs text-error">{appError}</p>
+                )}
+              </div>
+            )}
+          </div>
           <button className="app-titlebar-icon-btn" title={t("topbar.search")} onClick={openSearchPanel}>
             <Search size={15} />
           </button>

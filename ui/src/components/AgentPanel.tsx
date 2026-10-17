@@ -1,14 +1,12 @@
 import {
   ArrowDown,
   ArrowUp,
-  AtSign,
   Bot,
   Brain,
   FileText,
   Globe,
   Loader2,
   NotebookPen,
-  Paperclip,
   Search,
   Settings2,
   Square,
@@ -50,6 +48,7 @@ import { useProjectAgentStore } from "../stores/projectAgentStore";
 import { useThemeStore } from "../stores/themeStore";
 import { AuthAttentionQueue, type AuthAttentionItem } from "./agent/AuthAttentionQueue";
 import { AttachmentChip } from "./agent/AttachmentChip";
+import { ComposerToolMenu } from "./agent/ComposerToolMenu";
 import { MessageBubble } from "./agent/MessageBubble";
 import { isNearScrollBottom } from "./agent/autoScroll";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
@@ -265,26 +264,6 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
     }
   }
 
-  const browserControls = (
-    <div className="flex flex-wrap items-center gap-2 border-b border-outline-variant/20 bg-primary/5 px-4 py-1.5 text-2xs">
-      <span className="font-medium text-on-surface-variant">可见浏览器 · 实验</span>
-      {!browserStatus?.open ? (
-        <button type="button" disabled={browserBusy || !convId} onClick={() => void handleBrowserControl("start")}
-          className="rounded-md border border-primary/25 bg-surface px-2 py-1 text-primary hover:bg-primary/10 disabled:opacity-50">打开浏览器</button>
-      ) : (
-        <>
-          <span className="text-on-surface-variant">{browserStatus.owner === "human" ? "你正在操作" : "Agent 可操作"}</span>
-          <button type="button" disabled={browserBusy} onClick={() => void handleBrowserControl(browserStatus.owner === "human" ? "return" : "takeover")}
-            className="rounded-md border border-primary/25 bg-surface px-2 py-1 text-primary hover:bg-primary/10 disabled:opacity-50">
-            {browserStatus.owner === "human" ? "交还给 Agent" : "我来操作"}
-          </button>
-          <button type="button" disabled={browserBusy} onClick={() => void handleBrowserControl("close")}
-            className="rounded-md px-2 py-1 text-on-surface-variant hover:bg-surface-container disabled:opacity-50">关闭浏览器</button>
-        </>
-      )}
-      {browserError && <span role="alert" className="text-error">{browserError}</span>}
-    </div>
-  );
   const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>("provider_default");
   const [llmCapabilities, setLlmCapabilities] = useState<LlmCapabilities | null>(null);
   const latestContextUsage = useMemo(
@@ -707,6 +686,21 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
     el.style.height = Math.min(el.scrollHeight, 120) + "px";
   }
 
+  // 会话级「+」工具菜单（REQ-99）：@ 引用、附件、可见浏览器统一入口，三处输入区共用同一定义。
+  const composerTools = (
+    <ComposerToolMenu
+      disabled={inputDisabled}
+      onMention={() => setShowMentionPicker(true)}
+      onAttach={() => void handlePickAttachments()}
+      browser={{
+        status: browserStatus,
+        busy: browserBusy || !convId,
+        error: browserError,
+        onControl: (action) => void handleBrowserControl(action),
+      }}
+    />
+  );
+
   // ── fullPage 模式（Agent 导航页）────────────────────────────────
   if (fullPage) {
     const isEmpty = messages.every((m) => m.role === "assistant");
@@ -714,8 +708,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
       <>
         <AuthAttentionQueue items={pendingAuthItems} onResolved={handleAuthResolved} />
         <div className="h-full min-w-0 flex-1 flex flex-col bg-background overflow-hidden agent-conversation">
-          {browserControls}
-          {isEmpty ? (
+                    {isEmpty ? (
             /* ── 空状态：居中欢迎 UI ── */
             <div className="flex-1 flex flex-col items-center justify-center px-8 gap-8 pb-6 relative">
               {/* 右上角操作按钮 */}
@@ -803,16 +796,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                   <div className="px-4 pb-3 relative flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
                       <div className="flex items-center gap-0.5">
-                        <button type="button" onClick={() => setShowMentionPicker(true)} disabled={inputDisabled}
-                          className="p-1.5 rounded-md text-on-surface-variant/50 hover:bg-surface-container hover:text-primary disabled:opacity-30 transition-colors"
-                          title="@ 引用笔记">
-                          <AtSign size={14} />
-                        </button>
-                        <button type="button" onClick={() => void handlePickAttachments()} disabled={inputDisabled}
-                          className="p-1.5 rounded-md text-on-surface-variant/50 hover:bg-surface-container hover:text-primary disabled:opacity-30 transition-colors"
-                          title={t("agent.attach")}>
-                          <Paperclip size={14} />
-                        </button>
+                        {composerTools}
                         <ReasoningSelector
                           capabilities={llmCapabilities}
                           value={reasoningEffort}
@@ -1039,16 +1023,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                     )}
                     <div className="px-3 pb-2 relative flex items-center justify-between gap-2">
                       <div className="flex items-center gap-0.5 min-w-0">
-                        <button type="button" onClick={() => setShowMentionPicker(true)} disabled={inputDisabled}
-                          className="p-1.5 rounded-md text-on-surface-variant/50 hover:bg-surface-container hover:text-primary disabled:opacity-30 transition-colors"
-                          title="@ 引用笔记">
-                          <AtSign size={14} />
-                        </button>
-                        <button type="button" onClick={() => void handlePickAttachments()} disabled={inputDisabled}
-                          className="p-1.5 rounded-md text-on-surface-variant/50 hover:bg-surface-container hover:text-primary disabled:opacity-30 transition-colors"
-                          title={t("agent.attach")}>
-                          <Paperclip size={14} />
-                        </button>
+                        {composerTools}
                         <ReasoningSelector
                           capabilities={llmCapabilities}
                           value={reasoningEffort}
@@ -1167,8 +1142,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
         </div>
       </div>
 
-      {browserControls}
-      {projectScope && (
+            {projectScope && (
         <div className="flex-shrink-0 border-b border-outline-variant/15 bg-primary/5 px-4 py-3">
           <div className="flex items-center justify-between gap-2">
             <div className="text-2xs font-medium text-primary">{t("agent.project_scope")}</div>
@@ -1304,16 +1278,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
             )}
             <div className="px-2 pb-2 relative flex items-center justify-between gap-2">
               <div className="flex items-center gap-0.5 min-w-0">
-                <button type="button" onClick={() => setShowMentionPicker(true)} disabled={inputDisabled}
-                  className="p-1.5 rounded-md text-on-surface-variant/50 hover:bg-surface-container hover:text-primary disabled:opacity-30 transition-colors"
-                  title="@ 引用笔记">
-                  <AtSign size={14} />
-                </button>
-                <button type="button" onClick={() => void handlePickAttachments()} disabled={inputDisabled}
-                  className="p-1.5 rounded-md text-on-surface-variant/50 hover:bg-surface-container hover:text-primary disabled:opacity-30 transition-colors"
-                  title={t("agent.attach")}>
-                  <Paperclip size={14} />
-                </button>
+                {composerTools}
                 <ReasoningSelector
                   capabilities={llmCapabilities}
                   value={reasoningEffort}

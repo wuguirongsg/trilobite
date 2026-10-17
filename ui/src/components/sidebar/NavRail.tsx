@@ -1,6 +1,4 @@
-import { Bot, FolderKanban, GitBranch, Globe, LayoutGrid, Rows3, Settings } from "lucide-react";
-import { useState } from "react";
-import { browserClient } from "../browser/browserClient";
+import { Bot, FolderKanban, GitBranch, LayoutGrid, Rows3, Settings } from "lucide-react";
 import { useT, type I18nKey } from "../../i18n";
 import { useUiStore, type AppView } from "../../stores/uiStore";
 import { NAV_RAIL_WIDTH } from "./sidebarLayout";
@@ -24,7 +22,6 @@ const RAIL_ITEMS: {
 ];
 
 export function NavRail({ pendingCount }: { pendingCount: number }) {
-  const [browserError, setBrowserError] = useState("");
   const t = useT();
   const { view, setView, gitStatus } = useUiStore();
   const branchLabel = gitStatus?.branch ?? "—";
@@ -62,12 +59,6 @@ export function NavRail({ pendingCount }: { pendingCount: number }) {
             </button>
           );
         })}
-        <button type="button" title="浏览器（手动原型）" aria-label="打开浏览器工作区"
-          className="flex h-10 w-10 items-center justify-center rounded-lg text-on-surface-variant hover:bg-surface-container-high"
-          onClick={() => { setBrowserError(""); void browserClient.open().catch((reason) => setBrowserError(String(reason))); }}>
-          <Globe size={18} />
-        </button>
-        {browserError && <p role="alert" className="absolute left-14 top-12 z-50 max-w-sm rounded-lg bg-surface-container-high p-3 text-sm text-on-surface shadow-md">{browserError}</p>}
       </nav>
 
       <div className="flex flex-col items-center gap-2.5 pb-3 pt-1">
