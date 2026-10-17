@@ -20,11 +20,7 @@ afterEach(() => {
   container.remove();
 });
 
-function renderMenu(props: {
-  onMention?: () => void;
-  onAttach?: () => void;
-  browser: ComposerBrowserTool;
-}) {
+function renderMenu(props: { onMention?: () => void; onAttach?: () => void; browser: ComposerBrowserTool }) {
   act(() => {
     root.render(
       <ComposerToolMenu
@@ -49,11 +45,10 @@ function click(el: HTMLElement | undefined) {
   act(() => el.click());
 }
 
-const plainBrowser = (over: Partial<ComposerBrowserTool> = {}): ComposerBrowserTool => ({
-  status: null,
+const browser = (over: Partial<ComposerBrowserTool> = {}): ComposerBrowserTool => ({
+  open: false,
   busy: false,
-  error: "",
-  onControl: vi.fn(),
+  onStart: vi.fn(),
   ...over,
 });
 
@@ -61,7 +56,7 @@ describe("ComposerToolMenu", () => {
   it("点击 + 展开菜单；选择引用文件与添加附件后回调并关闭", () => {
     const onMention = vi.fn();
     const onAttach = vi.fn();
-    renderMenu({ onMention, onAttach, browser: plainBrowser() });
+    renderMenu({ onMention, onAttach, browser: browser() });
     expect(container.querySelector('[role="menu"]')).toBeNull();
 
     click(button("添加工具"));
@@ -76,34 +71,25 @@ describe("ComposerToolMenu", () => {
     expect(onAttach).toHaveBeenCalledTimes(1);
   });
 
-  it("浏览器未打开：显示「未打开」与打开按钮，+ 上无运行点", () => {
-    const onControl = vi.fn();
-    renderMenu({ browser: plainBrowser({ onControl }) });
+  it("浏览器未打开时菜单提供「打开可见浏览器」并触发 onStart", () => {
+    const onStart = vi.fn();
+    renderMenu({ browser: browser({ onStart }) });
     click(button("添加工具"));
-    expect(container.textContent).toContain("未打开");
-    expect(container.querySelector('[aria-label="浏览器运行中"]')).toBeNull();
-    click(button("打开浏览器"));
-    expect(onControl).toHaveBeenCalledWith("start");
+    click(button(/打开可见浏览器/));
+    expect(onStart).toHaveBeenCalledTimes(1);
   });
 
-  it("浏览器运行中：+ 上显示运行点；Agent 持有时提供「我来操作」，人持有时提供「交还给 Agent」", () => {
-    const onControl = vi.fn();
-    renderMenu({ browser: plainBrowser({ status: { open: true, owner: "agent" } as never, onControl }) });
-    expect(container.querySelector('[aria-label="浏览器运行中"]')).not.toBeNull();
+  it("浏览器已打开时菜单不再含操作项，也没有运行圆点", () => {
+    renderMenu({ browser: browser({ open: true }) });
+    expect(container.querySelector('[aria-label="浏览器运行中"]')).toBeNull();
     click(button("添加工具"));
-    click(button("我来操作"));
-    expect(onControl).toHaveBeenLastCalledWith("takeover");
-
-    // 同一实例上菜单仍处于展开状态，不能再点 + 否则会关闭
-    renderMenu({ browser: plainBrowser({ status: { open: true, owner: "human" } as never, onControl }) });
-    click(button("交还给 Agent"));
-    expect(onControl).toHaveBeenLastCalledWith("return");
-    click(button("关闭浏览器"));
-    expect(onControl).toHaveBeenLastCalledWith("close");
+    expect(button(/打开可见浏览器/)).toBeUndefined();
+    expect(button("我来操作")).toBeUndefined();
+    expect(button("关闭")).toBeUndefined();
   });
 
   it("Esc 关闭菜单", () => {
-    renderMenu({ browser: plainBrowser() });
+    renderMenu({ browser: browser() });
     click(button("添加工具"));
     expect(container.querySelector('[role="menu"]')).not.toBeNull();
     act(() => {

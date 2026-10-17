@@ -15,11 +15,14 @@ export function ConversationNote({
   conversationId,
   onContinueWithNote,
   flush = false,
+  popover = false,
   className = "",
 }: {
   conversationId: string;
   onContinueWithNote?: (note: string) => void;
   flush?: boolean;
+  /** 工具栏内使用：展开卡片以弹层形式向上浮出，不占用输入区高度。 */
+  popover?: boolean;
   className?: string;
 }) {
   const t = useT();
@@ -71,7 +74,7 @@ export function ConversationNote({
   }
 
   return (
-    <div className={["flex flex-col items-end", flush ? "" : "mb-2", className].filter(Boolean).join(" ")}>
+    <div className={["flex flex-col items-end", flush ? "" : "mb-2", popover ? "relative" : "", className].filter(Boolean).join(" ")}>
       <div className="flex flex-wrap gap-1.5 items-center">
         <button
           type="button"
@@ -90,7 +93,13 @@ export function ConversationNote({
       </div>
 
       {expanded && (
-        <div className="mt-1.5 w-full rounded-lg border border-amber-500/30 bg-amber-500/5 p-2">
+        <div
+          className={
+            popover
+              ? "absolute bottom-full right-0 z-50 mb-1.5 w-72 rounded-lg border border-amber-500/30 bg-surface-container-lowest p-2 shadow-lg"
+              : "mt-1.5 w-full rounded-lg border border-amber-500/30 bg-amber-500/5 p-2"
+          }
+        >
           <div className="flex items-center justify-between mb-1">
             <span className="text-2xs font-mono text-amber-600/70">{t("agent.note.label")}</span>
             {hasNote && (

@@ -79,7 +79,10 @@ def test_visible_browser_mode_uses_current_conversation_tool():
     assert _attach_visible_browser_tools(ordinary, tools) is tools
     visible = ChatRequest(visible_browser=True, session_id="browser-conversation", messages=ordinary.messages)
     selected = _attach_visible_browser_tools(visible, tools)
-    assert [item.name for item in selected] == ["visible_browser", "browser_workflow"]
+    names = [item.name for item in selected]
+    # 浏览器模式是追加：全量工具保留，浏览器工具加在后面。
+    assert names[:3] == ["playwright_browse", "playwright_interact", "shell_exec"]
+    assert "visible_browser" in names and "browser_workflow" in names
     assert _request_tools(visible, selected) == selected
     readonly = ChatRequest(visible_browser=True, browser_readonly=True, messages=ordinary.messages)
     assert _request_tools(readonly, _attach_visible_browser_tools(readonly, tools)) == []

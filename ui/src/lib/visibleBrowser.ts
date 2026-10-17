@@ -16,9 +16,12 @@ export async function visibleBrowserStatus(conversationId: string): Promise<Visi
   );
 }
 
+/** 会话级可见浏览器的控制动作，UI 侧统一从这里取类型。 */
+export type VisibleBrowserAction = "start" | "takeover" | "return" | "close";
+
 export async function visibleBrowserControl(
   conversationId: string,
-  action: "start" | "takeover" | "return" | "close",
+  action: VisibleBrowserAction,
 ): Promise<VisibleBrowserStatus> {
   const port = await resolveSidecarPort();
   return requestSidecarJson<VisibleBrowserStatus>(

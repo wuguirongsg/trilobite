@@ -49,6 +49,7 @@ import { useThemeStore } from "../stores/themeStore";
 import { AuthAttentionQueue, type AuthAttentionItem } from "./agent/AuthAttentionQueue";
 import { AttachmentChip } from "./agent/AttachmentChip";
 import { ComposerToolMenu } from "./agent/ComposerToolMenu";
+import { SessionAppsBar } from "./agent/SessionAppsBar";
 import { MessageBubble } from "./agent/MessageBubble";
 import { isNearScrollBottom } from "./agent/autoScroll";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
@@ -693,6 +694,17 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
       onMention={() => setShowMentionPicker(true)}
       onAttach={() => void handlePickAttachments()}
       browser={{
+        open: Boolean(browserStatus?.open),
+        busy: browserBusy || !convId,
+        onStart: () => void handleBrowserControl("start"),
+      }}
+    />
+  );
+
+  // 会话应用条（REQ-99）：位于输入框正上方，运行中的会话级应用在此直接操作。
+  const sessionApps = (
+    <SessionAppsBar
+      browser={{
         status: browserStatus,
         busy: browserBusy || !convId,
         error: browserError,
@@ -762,6 +774,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                     onClose={() => setShowMentionPicker(false)}
                   />
                 )}
+                {sessionApps}
                 <div className={`rounded-xl border bg-surface-container-lowest focus-within:border-primary/40 transition-colors duration-200 shadow-[0_12px_36px_rgba(26,28,27,0.045)] ${isDragOver ? "border-primary/60 ring-2 ring-primary/20 border-dashed" : "border-outline-variant/25"}`}
                   onPaste={(e) => void handlePaste(e)}>
                   <textarea
@@ -929,35 +942,6 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                 <div className="max-w-[820px] mx-auto relative" {...dragHandlers}>
                   <ProjectCapabilityHint model={effectiveModel?.model} />
                   <QueuedNotice status={activeRunStatus} />
-                  {(projectScope || convId) && (
-                    <div className="mb-2 flex items-center gap-3">
-                      {projectScope && (
-                        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                          <span className="max-w-full truncate rounded-full border border-primary/15 bg-primary/5 px-2.5 py-1 text-2xs font-medium text-primary">
-                            {projectScope.projectTitle}
-                          </span>
-                          {projectScope.workspaceType && (
-                            <span className="rounded-full bg-blue-500/10 border border-blue-500/30 px-2 py-0.5 text-2xs font-mono uppercase text-blue-600 dark:text-blue-400 font-semibold">
-                              {projectScope.workspaceType}
-                            </span>
-                          )}
-                          {projectScope.workspacePath && (
-                            <span className="max-w-[240px] truncate text-2xs font-mono text-on-surface-variant/50">
-                              {projectScope.workspacePath}
-                            </span>
-                          )}
-                        </div>
-                      )}
-                      {convId && (
-                        <ConversationNote
-                          flush
-                          className="flex-1 min-w-0"
-                          conversationId={convId}
-                          onContinueWithNote={(note) => void handleSend(note)}
-                        />
-                      )}
-                    </div>
-                  )}
                   {loadedSkills.length > 0 && (
                     <div className="mb-2 flex flex-wrap gap-1.5 items-center">
                       <span className="text-2xs text-on-surface-variant/40">已加载技能</span>
@@ -990,6 +974,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                       onClose={() => setShowMentionPicker(false)}
                     />
                   )}
+                  {sessionApps}
                   <div className={`rounded-lg bg-surface-container-lowest shadow-[0_8px_24px_rgba(26,28,27,0.035)] focus-within:border-primary/50 transition-colors border ${isDragOver ? "border-primary/60 ring-2 ring-primary/20 border-dashed" : "border-outline-variant/30"}`}
                     onPaste={(e) => void handlePaste(e)}>
                     <textarea
@@ -1031,6 +1016,14 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                           disabled={inputDisabled}
                         />
                         <ProjectAgentPicker compact />
+                        {convId && (
+                          <ConversationNote
+                            flush
+                            popover
+                            conversationId={convId}
+                            onContinueWithNote={(note) => void handleSend(note)}
+                          />
+                        )}
                       </div>
                       <div className="flex items-center gap-1 flex-shrink-0">
                         <ConversationLlmSelector placement="up" />
@@ -1206,12 +1199,6 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
         <div className="relative" {...dragHandlers}>
           <ProjectCapabilityHint model={effectiveModel?.model} />
           <QueuedNotice status={activeRunStatus} />
-          {convId && (
-            <ConversationNote
-              conversationId={convId}
-              onContinueWithNote={(note) => void handleSend(note)}
-            />
-          )}
           {loadedSkills.length > 0 && (
             <div className="mb-2 flex flex-wrap gap-1.5 items-center">
               <span className="text-2xs font-mono text-on-surface-variant/40">已加载技能</span>
@@ -1244,6 +1231,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
               onClose={() => setShowMentionPicker(false)}
             />
           )}
+          {sessionApps}
           <div className={`rounded-xl shadow-sm bg-surface-container-lowest focus-within:border-primary/50 focus-within:ring-1 focus-within:ring-primary/50 transition-all border ${isDragOver ? "border-primary/60 ring-2 ring-primary/20 border-dashed" : "border-outline-variant/30"}`}
             onPaste={(e) => void handlePaste(e)}>
             <textarea
@@ -1286,6 +1274,14 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                   disabled={inputDisabled}
                 />
                 <ProjectAgentPicker compact />
+                {convId && (
+                  <ConversationNote
+                    flush
+                    popover
+                    conversationId={convId}
+                    onContinueWithNote={(note) => void handleSend(note)}
+                  />
+                )}
               </div>
               <div className="flex items-center gap-1 flex-shrink-0">
                 <ConversationLlmSelector placement="up" />
