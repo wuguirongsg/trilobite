@@ -17,6 +17,11 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useT, type I18nKey } from "../i18n";
+import {
+  AGENT_PANEL_DEFAULT_WIDTH,
+  AGENT_PANEL_WIDTH_KEY,
+  clampAgentPanelWidth,
+} from "./agentPanelLayout";
 import { fetchSkills, getEnabledSkillIds } from "../lib/skill/registry";
 import { api, type ActiveLlm, type ReasoningEffort } from "../lib/tauri";
 import { resolveBuiltinContextWindow } from "../lib/contextWindowCatalog";
@@ -115,26 +120,19 @@ function ReasoningSelector({
 
 // ── 主组件 ────────────────────────────────────────────────────
 
-const STORAGE_KEY = "tlb-agent-panel-width";
-const DEFAULT_WIDTH = 360;
-const MIN_WIDTH = 320;
-const MAX_WIDTH_PX = 480;
-const MAX_WIDTH_VIEWPORT_RATIO = 0.5;
-
 function clampWidth(width: number): number {
-  const maxWidth = Math.min(window.innerWidth * MAX_WIDTH_VIEWPORT_RATIO, MAX_WIDTH_PX);
-  return Math.round(Math.max(MIN_WIDTH, Math.min(width, maxWidth)));
+  return clampAgentPanelWidth(width, window.innerWidth);
 }
 
 function readStoredWidth(): number {
   try {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if (!saved) return DEFAULT_WIDTH;
+    const saved = localStorage.getItem(AGENT_PANEL_WIDTH_KEY);
+    if (!saved) return AGENT_PANEL_DEFAULT_WIDTH;
     const parsed = Number(saved);
-    if (!Number.isFinite(parsed)) return DEFAULT_WIDTH;
+    if (!Number.isFinite(parsed)) return AGENT_PANEL_DEFAULT_WIDTH;
     return clampWidth(parsed);
   } catch {
-    return DEFAULT_WIDTH;
+    return AGENT_PANEL_DEFAULT_WIDTH;
   }
 }
 
@@ -163,7 +161,7 @@ function useAgentPanelWidth() {
       const finalWidth = clampWidth(startWidth + (startX - upEvent.clientX));
       setWidth(finalWidth);
       try {
-        localStorage.setItem(STORAGE_KEY, String(finalWidth));
+        localStorage.setItem(AGENT_PANEL_WIDTH_KEY, String(finalWidth));
       } catch {
         // ignore
       }
