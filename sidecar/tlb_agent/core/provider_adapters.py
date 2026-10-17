@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Literal
+from urllib.parse import urlsplit
 
 ClientKind = Literal[
     "anthropic",
@@ -71,11 +72,44 @@ def opencode_messages_base_url(base_url: str | None) -> str:
     return url
 
 
-def resolve_provider_adapter(provider: str, model: str) -> ProviderAdapterSpec:
-    """Resolve the SDK client and response contract without instantiating it."""
-    provider_l = provider.strip().lower()
+def opencode_endpoint(base_url: str, protocol: ProtocolKind) -> str:
+    """Accept both legacy Zen URLs and the documented inference Go roots."""
+    url = base_url.rstrip("/")
+    host = (urlsplit(url).hostname or "").lower()
+    if host != "opencode.ai" or "/inference/go" not in urlsplit(url).path:
+        return url
+    root, suffix = url.split("/inference/go", 1)
+    if suffix not in {"", "/v1", "/openai/v1", "/anthropic/v1", "/anthropic"}:
+        return url
+    transport = "anthropic" if protocol == "messages" else "openai"
+    return f"{root}/inference/go/{transport}/v1"
 
-    if provider_l == "anthropic":
+
+def gateway_provider(provider: str, base_url: str | None = None) -> str:
+    """Recognize documented gateways without guessing from a model name alone."""
+    provider = provider.strip().lower()
+    host = (urlsplit(base_url or "").hostname or "").lower()
+    if provider in {"custom", "openai"}:
+        for domain, gateway in (
+            ("teamorouter.com", "teamorouter"),
+            ("teamorouter.cn", "teamorouter"),
+            ("openrouter.ai", "openrouter"),
+            ("opencode.ai", "opencode"),
+        ):
+            if host == domain or host.endswith("." + domain):
+                return gateway
+    return provider
+
+
+def resolve_provider_adapter(
+    provider: str, model: str, base_url: str | None = None,
+) -> ProviderAdapterSpec:
+    """Resolve the SDK client and response contract without instantiating it."""
+    provider_l = gateway_provider(provider, base_url)
+
+    if provider_l == "anthropic" or (
+        provider_l == "teamorouter" and model.lower().startswith("claude-")
+    ):
         return ProviderAdapterSpec("anthropic", "messages", "anthropic_blocks")
     if provider_l == "gemini":
         return ProviderAdapterSpec("gemini", "chat", "gemini_blocks")

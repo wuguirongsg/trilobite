@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-17] [用户·FIX/implemented experimental] 聚合网关缓存适配：TeamoRouter Claude 原生 Messages、自定义 Anthropic 地址、OpenRouter 显式断点/会话路由、OpenCode Messages 断点与新 Go 地址、流式缓存用量首尾合并及统计已修复；34 新增/126 定向通过，全量1210通过、7项在隔离基线复现、12 skipped。需重启 sidecar 后真实 usage/账单验收，features 不变，见 `docs/testing/2026-10-17-gateway-prompt-cache.md`。
+
 - [2026-10-17] [用户·VERIFY] TeamoRouter Claude 账单缓存读写均 0：源码确认普通自定义网关走 OpenAI 兼容协议、未启用 cache_control；Anthropic 普通分支还未传入自定义 base_url。待协议/缓存适配与两次真实 usage/账单对照，未改实现/features。见 `docs/testing/2026-10-17-gateway-prompt-cache.md`。
 
 - [2026-10-17] [用户·VERIFY] 启动约一分钟点击可用但 hover/历史操作按钮失效，之后恢复。确认桌面 setup 主线程每次全量重建全文索引，本次日志重建活动约 27 秒，sidecar 启动约 2.4 秒；窗口创建后还有同步钥匙串读取风险。索引发生在主窗口创建前，尚不能确定显示后 hover 失效的唯一根因；待故障期间原生/前端采样。未改实现/features，见 `docs/testing/2026-10-17-startup-hover-investigation.md`。

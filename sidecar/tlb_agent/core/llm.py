@@ -10,11 +10,14 @@ from langchain_core.messages import AIMessage, AIMessageChunk
 
 from .inference import InferenceOptions, InvocationPurpose, resolve_inference_options
 from .provider_adapters import (
+    gateway_provider,
+    opencode_endpoint,
     is_opencode_deepseek_chat_model as _is_opencode_deepseek_chat_model,
     opencode_messages_base_url as _opencode_messages_base_url,
     opencode_protocol as _opencode_protocol,
     resolve_provider_adapter,
 )
+from .prompt_cache import apply_prompt_cache, merge_anthropic_stream_usage, retain_cache_usage
 from .reasoning import reasoning_text_from_mapping
 from .settings import AgentSettings
 
@@ -148,10 +151,7 @@ def reset_llm_session(token: Token[str | None]) -> None:
 
 
 def _uses_opencode_go(provider: str, base_url: str | None) -> bool:
-    if provider == "opencode":
-        return True
-    url = (base_url or "").lower()
-    return "opencode.ai" in url and "/zen/go" in url
+    return provider == "opencode" or gateway_provider("custom", base_url) == "opencode"
 
 
 def _opencode_default_headers(session_id: str | None) -> dict[str, str]:
@@ -213,6 +213,21 @@ def _deepseek_chat_model(**kwargs: Any) -> BaseChatModel:
     from langchain_deepseek import ChatDeepSeek
 
     class TrilobiteChatDeepSeek(ChatDeepSeek):
+        def _create_chat_result(self, response, generation_info=None):
+            result = super()._create_chat_result(response, generation_info)
+            raw = response if isinstance(response, dict) else response.model_dump()
+            for generation in result.generations:
+                retain_cache_usage(generation.message, raw.get("usage"))
+            return result
+
+        def _convert_chunk_to_generation_chunk(self, chunk, default_chunk_class, base_generation_info):
+            converted = super()._convert_chunk_to_generation_chunk(
+                chunk, default_chunk_class, base_generation_info,
+            )
+            if converted is not None:
+                retain_cache_usage(converted.message, chunk.get("usage"))
+            return converted
+
         def _get_request_payload(
             self,
             input_: LanguageModelInput,
@@ -228,11 +243,71 @@ def _deepseek_chat_model(**kwargs: Any) -> BaseChatModel:
     return TrilobiteChatDeepSeek(**kwargs)
 
 
-def _openai_compatible_chat_model(**kwargs: Any) -> BaseChatModel:
+def _anthropic_chat_model(**kwargs: Any) -> BaseChatModel:
+    from langchain_anthropic import ChatAnthropic
+
+    class TrilobiteChatAnthropic(ChatAnthropic):
+        def _get_request_payload(self, input_: LanguageModelInput, *, stop=None, **request_kwargs):
+            payload = super()._get_request_payload(input_, stop=stop, **request_kwargs)
+            return apply_prompt_cache(payload, messages_api=True)
+
+        def _make_message_chunk_from_anthropic_event(self, event, **event_kwargs):
+            chunk, block = super()._make_message_chunk_from_anthropic_event(event, **event_kwargs)
+            # Emit cumulative usage exactly once, including on SDK versions that
+            # also emit input usage at message_start.
+            if event.type == "message_start" and chunk is not None:
+                chunk.usage_metadata = None
+            return chunk, block
+
+        def _create(self, payload):
+            response = super()._create(payload)
+            if not payload.get("stream"):
+                return response
+
+            def events():
+                initial_usage: dict[str, Any] = {}
+                try:
+                    for event in response:
+                        yield merge_anthropic_stream_usage(event, initial_usage)
+                finally:
+                    response.close()
+
+            return events()
+
+        async def _acreate(self, payload):
+            response = await super()._acreate(payload)
+            if not payload.get("stream"):
+                return response
+
+            async def events():
+                initial_usage: dict[str, Any] = {}
+                try:
+                    async for event in response:
+                        yield merge_anthropic_stream_usage(event, initial_usage)
+                finally:
+                    await response.close()
+
+            return events()
+
+    return TrilobiteChatAnthropic(**kwargs)
+
+
+def _openai_compatible_chat_model(*, cache_breakpoints: bool = False, **kwargs: Any) -> BaseChatModel:
     """ChatOpenAI-compatible client that retains non-standard reasoning deltas."""
     from langchain_openai import ChatOpenAI
 
     class TrilobiteChatOpenAICompatible(ChatOpenAI):
+        def _get_request_payload(self, input_: LanguageModelInput, *, stop=None, **request_kwargs):
+            payload = super()._get_request_payload(input_, stop=stop, **request_kwargs)
+            return apply_prompt_cache(payload, messages_api=False) if cache_breakpoints else payload
+
+        def _create_chat_result(self, response, generation_info=None):
+            result = super()._create_chat_result(response, generation_info)
+            raw = response if isinstance(response, dict) else response.model_dump()
+            for generation in result.generations:
+                retain_cache_usage(generation.message, raw.get("usage"))
+            return result
+
         def _convert_chunk_to_generation_chunk(
             self,
             chunk: dict,
@@ -242,6 +317,8 @@ def _openai_compatible_chat_model(**kwargs: Any) -> BaseChatModel:
             generation_chunk = super()._convert_chunk_to_generation_chunk(
                 chunk, default_chunk_class, base_generation_info
             )
+            if generation_chunk is not None:
+                retain_cache_usage(generation_chunk.message, chunk.get("usage"))
             choices = chunk.get("choices")
             if not choices or generation_chunk is None:
                 return generation_chunk
@@ -278,6 +355,14 @@ def _openai_compatible_kwargs(
     if base_url:
         kwargs["base_url"] = base_url
     _attach_opencode_headers(kwargs, provider, base_url, session_id)
+    if gateway_provider(provider, base_url) == "openrouter":
+        resolved_session = (session_id or _llm_session_id.get() or "").strip()
+        if resolved_session:
+            kwargs.setdefault("default_headers", {})["x-session-id"] = resolved_session[:256]
+        # Custom endpoints otherwise disable LangChain's automatic stream usage.
+        kwargs["stream_usage"] = True
+    elif gateway_provider(provider, base_url) == "opencode":
+        kwargs["stream_usage"] = True
 
     if provider in _LOCAL_PROVIDERS:
         # A malformed chat template or an over-thinking local model must not
@@ -311,20 +396,27 @@ def _build_chat_model(
 ) -> BaseChatModel:
     provider = provider.lower()
     base_url = base_url or None
+    routed_provider = gateway_provider(provider, base_url)
+    if not base_url:
+        base_url = {
+            "openrouter": "https://openrouter.ai/api/v1",
+            "opencode": "https://opencode.ai/zen/go/v1",
+        }.get(routed_provider)
     _ = generation_overrides  # context_window 等由调用方在 resolve_context_window 使用
 
     if provider == "deepseek" and not base_url:
         base_url = "https://api.deepseek.com"
 
-    adapter = resolve_provider_adapter(provider, model)
+    adapter = resolve_provider_adapter(provider, model, base_url)
+    if routed_provider == "opencode" and base_url:
+        base_url = opencode_endpoint(base_url, adapter.protocol)
     resolved = resolve_inference_options(
-        provider, model, inference, purpose=purpose
+        "anthropic" if routed_provider == "teamorouter" and adapter.client == "anthropic" else routed_provider,
+        model, inference, purpose=purpose
     )
 
     if adapter.client == "anthropic":
-        from langchain_anthropic import ChatAnthropic
-
-        if provider == "opencode":
+        if routed_provider == "opencode":
             kwargs: dict = {
                 "model": model,
                 "base_url": _opencode_messages_base_url(base_url),
@@ -333,9 +425,11 @@ def _build_chat_model(
             _attach_opencode_headers(kwargs, provider, base_url, session_id)
         else:
             kwargs = {"model_name": model, **resolved.model_kwargs}
+            if base_url:
+                kwargs["base_url"] = base_url.rstrip("/").removesuffix("/v1")
         if api_key:
             kwargs["api_key"] = api_key
-        return ChatAnthropic(**kwargs)  # type: ignore[arg-type]
+        return _anthropic_chat_model(**kwargs)
 
     if adapter.client == "gemini":
         from langchain_google_genai import ChatGoogleGenerativeAI
@@ -351,6 +445,8 @@ def _build_chat_model(
         if base_url:
             kwargs["base_url"] = base_url
         _attach_opencode_headers(kwargs, provider, base_url, session_id)
+        if routed_provider == "opencode":
+            kwargs["stream_usage"] = True
         return _deepseek_chat_model(**kwargs)
 
     from langchain_openai import ChatOpenAI
@@ -370,7 +466,15 @@ def _build_chat_model(
         # 的既定语义一致。
         kwargs["store"] = False
     if adapter.client == "openai_compatible":
-        return _openai_compatible_chat_model(**kwargs)
+        cache_model = model.lower().split(":", 1)[0]
+        explicit_cache = routed_provider == "openrouter" and (
+            cache_model.startswith(("anthropic/claude-", "~anthropic/claude-"))
+            or cache_model in {
+                "deepseek/deepseek-v3.2", "qwen/qwen3-max", "qwen/qwen-plus",
+                "qwen/qwen3.6-plus", "qwen/qwen3-coder-plus", "qwen/qwen3-coder-flash",
+            }
+        )
+        return _openai_compatible_chat_model(cache_breakpoints=explicit_cache, **kwargs)
     return ChatOpenAI(**kwargs)
 
 

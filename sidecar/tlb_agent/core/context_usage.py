@@ -77,6 +77,26 @@ def usage_metadata(message: Any) -> tuple[int | None, int | None, int | None]:
     )
 
 
+def cache_usage_metadata(message: Any) -> tuple[int | None, int | None]:
+    raw = getattr(message, "usage_metadata", None) or {}
+    if not isinstance(raw, dict):
+        return None, None
+    details = raw.get("input_token_details") or {}
+    if not isinstance(details, dict):
+        return None, None
+
+    def count(keys: tuple[str, ...]) -> int | None:
+        values = [details[key] for key in keys if isinstance(details.get(key), int) and details[key] >= 0]
+        return sum(values) if values else None
+
+    read = count(("cache_read", "priority_cache_read", "flex_cache_read"))
+    # Recent langchain-anthropic replaces cache_creation with the TTL buckets.
+    write = count(("ephemeral_5m_input_tokens", "ephemeral_1h_input_tokens"))
+    if write is None:
+        write = count(("cache_creation",))
+    return read, write
+
+
 @dataclass
 class ContextUsageTracker:
     window_tokens: int | None
@@ -86,6 +106,20 @@ class ContextUsageTracker:
     _current_output: int = 0
     _has_current: bool = False
     _current_source: str = "estimate"
+    _current_cache_read: int | None = None
+    _current_cache_write: int | None = None
+    _run_cache_read: int | None = 0
+    _run_cache_write: int | None = 0
+
+    @staticmethod
+    def _cache_total(previous: int | None, current: int | None) -> int | None:
+        return previous + current if previous is not None and current is not None else None
+
+    def _cache_fields(self, target: dict, read: int | None, write: int | None) -> None:
+        if read is not None:
+            target["cache_read_tokens"] = read
+        if write is not None:
+            target["cache_write_tokens"] = write
 
     def _event(self, *, phase: str, source: str, input_tokens: int, output_tokens: int | None) -> dict:
         total = input_tokens + (output_tokens or 0)
@@ -97,6 +131,7 @@ class ContextUsageTracker:
         }
         if self.window_tokens:
             current["percent"] = min(100, round(input_tokens / self.window_tokens * 100, 1))
+        self._cache_fields(current, self._current_cache_read, self._current_cache_write)
         return {
             "type": "context_usage",
             "phase": phase,
@@ -113,13 +148,17 @@ class ContextUsageTracker:
         if self._has_current:
             self.run_input_tokens += self._current_input
             self.run_output_tokens += self._current_output
+            self._run_cache_read = self._cache_total(self._run_cache_read, self._current_cache_read)
+            self._run_cache_write = self._cache_total(self._run_cache_write, self._current_cache_write)
         self._current_input = estimate_prompt_tokens(messages, tools)
         self._current_output = 0
+        self._current_cache_read = self._current_cache_write = None
         self._has_current = True
         self._current_source = "estimate"
         return self._event(phase=phase, source="estimate", input_tokens=self._current_input, output_tokens=None)
 
     def finish(self, phase: str, message: Any) -> dict:
+        self._current_cache_read, self._current_cache_write = cache_usage_metadata(message)
         exact_input, exact_output, exact_total = usage_metadata(message)
         if exact_input is not None:
             self._current_input = exact_input
@@ -150,4 +189,10 @@ class ContextUsageTracker:
             "output_tokens": run_output,
             "total_tokens": run_input + run_output,
         }
+        if self._has_current:
+            self._cache_fields(
+                event["run_total"],
+                self._cache_total(self._run_cache_read, self._current_cache_read),
+                self._cache_total(self._run_cache_write, self._current_cache_write),
+            )
         return event
