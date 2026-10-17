@@ -15,6 +15,7 @@ import { PlanCard, PlanChecklist } from "./PlanCard";
 import { ToolCallBlock, ToolCallGroup } from "./ToolCallBlock";
 import { DeepAnalysisCard } from "./DeepAnalysisCard";
 import { parseAnalysisCheckpoint, shouldRenderToolBlock, thoughtPreview } from "./streamBlocks";
+import { ProcessFold, isProcessBlock, summarizeProcess } from "./ProcessFold";
 import type { Message, ProjectBindingSelection, ProjectBindingSuggestion, ProjectDiscoveryOption, ProjectInstructions, RepoStatus, StreamBlock, ToolCall, WorldGrounding } from "./types";
 
 function tryParsePlanId(output: string): string | null {
@@ -337,23 +338,25 @@ function renderRegularTools(tools: ToolCall[], key: string, streaming?: boolean)
   return <ToolCallBlock key={key} tc={tools[0]!} />;
 }
 
-function renderTimelineBlocks(
+function renderTimelineRange(
   blocks: StreamBlock[],
+  from: number,
+  to: number,
   streaming: boolean | undefined,
   hasDeepAnalysis: boolean,
 ) {
   const nodes: ReactNode[] = [];
-  let i = 0;
-  while (i < blocks.length) {
+  let i = from;
+  while (i < to) {
     if (isRegularVisibleTool(blocks, i, hasDeepAnalysis)) {
       const start = i;
       const tools: ToolCall[] = [];
-      while (i < blocks.length && isRegularVisibleTool(blocks, i, hasDeepAnalysis)) {
+      while (i < to && isRegularVisibleTool(blocks, i, hasDeepAnalysis)) {
         const block = blocks[i];
         if (block.type === "tool") tools.push(block.tool);
         i += 1;
       }
-      nodes.push(renderRegularTools(tools, `tools-${start}`, Boolean(streaming) && i === blocks.length));
+      nodes.push(renderRegularTools(tools, `tools-${start}`, Boolean(streaming) && i === to));
       continue;
     }
 
@@ -365,7 +368,7 @@ function renderTimelineBlocks(
         <ThoughtBlock
           key={key}
           thought={block.text}
-          streaming={Boolean(streaming) && key === blocks.length - 1}
+          streaming={Boolean(streaming) && key === to - 1}
         />,
       );
       continue;
@@ -408,11 +411,75 @@ function renderTimelineBlocks(
           key={key}
           className="relative leading-relaxed w-full bg-surface border border-outline-variant/40 rounded-lg p-3.5 sm:p-4 text-on-surface text-xs sm:text-[13px] shadow-sm chamfer-tr overflow-hidden"
         >
-          <MarkdownContent content={block.text} streaming={Boolean(streaming) && key === blocks.length - 1} />
+          <MarkdownContent content={block.text} streaming={Boolean(streaming) && key === to - 1} />
         </div>,
       );
     }
   }
+  return nodes;
+}
+
+/** 兼容入口：整条消息按原始顺序渲染，不折叠过程。 */
+function renderTimelineBlocks(
+  blocks: StreamBlock[],
+  streaming: boolean | undefined,
+  hasDeepAnalysis: boolean,
+) {
+  return renderTimelineRange(blocks, 0, blocks.length, streaming, hasDeepAnalysis);
+}
+
+/**
+ * 助手正文渲染：过程（思考 / 工具 / 旁白）折成一个面板，其余块留在面板外。
+ *
+ * 只有「已收口」的消息才折叠：`streaming` 为真说明这一轮还在跑，过程必须实时可见；
+ * 出错或被停止时面板默认展开并标红，避免把失败过程藏起来。
+ */
+function renderAssistantTimeline(
+  blocks: StreamBlock[],
+  streaming: boolean | undefined,
+  hasDeepAnalysis: boolean,
+  content?: string,
+) {
+  const summary = summarizeProcess(blocks, content ?? "", hasDeepAnalysis);
+  if (streaming || summary.blockCount === 0) {
+    return renderTimelineBlocks(blocks, streaming, hasDeepAnalysis);
+  }
+
+  // 按「过程 / 非过程」切成连续区间；所有过程区间合并进一个面板，落在第一个过程块的位置，
+  // 其余块保持原有顺序与渲染方式（含工具卡片的成组合并）。
+  const segments: { process: boolean; from: number; to: number }[] = [];
+  let from = 0;
+  let isProcess = isProcessBlock(blocks[0]);
+  for (let i = 1; i <= blocks.length; i += 1) {
+    if (i === blocks.length || isProcessBlock(blocks[i]) !== isProcess) {
+      segments.push({ process: isProcess, from, to: i });
+      from = i;
+      if (i < blocks.length) isProcess = isProcessBlock(blocks[i]);
+    }
+  }
+
+  const processSegments = segments.filter((segment) => segment.process);
+  const nodes: ReactNode[] = [];
+  let folded = false;
+  segments.forEach((segment, index) => {
+    if (!segment.process) {
+      nodes.push(...renderTimelineRange(blocks, segment.from, segment.to, false, hasDeepAnalysis));
+      return;
+    }
+    if (folded) return;
+    folded = true;
+    nodes.push(
+      <ProcessFold
+        key={`process-${index}`}
+        summary={summary}
+        defaultOpen={summary.outcome !== "ok"}
+      >
+        {processSegments.map((processSegment) =>
+          renderTimelineRange(blocks, processSegment.from, processSegment.to, false, hasDeepAnalysis),
+        )}
+      </ProcessFold>,
+    );
+  });
   return nodes;
 }
 
@@ -666,7 +733,7 @@ export const MessageBubble = memo(function MessageBubble({ msg }: { msg: Message
             messageId={msg.messageId}
           />
         )}
-        {renderTimelineBlocks(msg.blocks, msg.streaming, hasDeepAnalysis)}
+        {renderAssistantTimeline(msg.blocks, msg.streaming, hasDeepAnalysis, msg.content)}
         <MessageMetaBar msg={msg} align="start" />
       </div>
     );

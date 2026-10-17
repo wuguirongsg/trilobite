@@ -39,7 +39,8 @@ describe("MessageBubble task review", () => {
       blocks: [{ type: "commentary", text: "我先核对配置。" }, { type: "text", text: "结论" }] }} />);
     expect(html).toContain('aria-label="执行旁白"');
     expect(html).toContain("我先核对配置。");
-    expect(html).not.toContain("<details");
+    // 旁白是纯时间线文本，不会被包进「思考过程」那种推理块
+    expect(html).not.toContain("思考过程");
   });
   it("renders a passed review as a collapsed compact status", () => {
     const html = renderReflection(
@@ -336,7 +337,7 @@ describe("MessageBubble timeline", () => {
     updated_at: 1,
   });
 
-  it("renders thought then tool then later thought then plan then text in block order", () => {
+  it("folds the process into one panel and keeps plan then text in block order", () => {
     const html = renderToStaticMarkup(
       <MessageBubble
         msg={{
@@ -355,15 +356,21 @@ describe("MessageBubble timeline", () => {
         }}
       />,
     );
-    const thought1 = html.indexOf("先看目录");
-    const tool = html.indexOf("list_dir");
-    const thought2 = html.indexOf("可以建计划了");
-    const plan = html.indexOf("调研方案");
-    const text = html.indexOf("请确认后开始");
+    const panelEnd = html.indexOf("</details>");
+    expect(html).toContain("执行过程");
+    expect(panelEnd).toBeGreaterThan(-1);
+    // 面板头部会把摘要再写一遍（也含工具名），块顺序只在面板正文里比较
+    const panelBody = html.slice(html.indexOf("</summary>"), panelEnd);
+    const thought1 = panelBody.indexOf("先看目录");
+    const tool = panelBody.indexOf("list_dir");
+    const thought2 = panelBody.indexOf("可以建计划了");
     expect(thought1).toBeGreaterThan(-1);
     expect(tool).toBeGreaterThan(thought1);
     expect(thought2).toBeGreaterThan(tool);
-    expect(plan).toBeGreaterThan(thought2);
+    // 计划卡与正文留在面板外，位置仍按原始块顺序
+    const plan = html.indexOf("调研方案");
+    const text = html.indexOf("请确认后开始");
+    expect(plan).toBeGreaterThan(panelEnd);
     expect(text).toBeGreaterThan(plan);
     expect(html).not.toContain("旧字段不应单独成块");
     expect(html).toContain("回复确认后开始");
@@ -705,5 +712,172 @@ describe("formatMessageTime", () => {
     const now = Date.UTC(2026, 8, 14, 15, 0);
     const label = formatMessageTime(Date.UTC(2026, 7, 1, 5, 4), "en-US", now);
     expect(label).toMatch(/Aug/);
+  });
+});
+
+
+describe("MessageBubble process fold", () => {
+  const planSnapshot = {
+    id: "plan-1",
+    title: "调研方案",
+    goal: "写对比",
+    rationale: "",
+    mode: "mixed" as const,
+    status: "ready" as const,
+    context_scope: {},
+    steps: [
+      {
+        id: "s1",
+        index: 1,
+        title: "检索资料",
+        description: "搜索来源",
+        status: "pending" as const,
+        artifact_refs: [],
+        created_at: 1,
+        updated_at: 1,
+      },
+    ],
+    artifacts: [],
+    created_at: 1,
+    updated_at: 1,
+  };
+
+  it("folds reasoning, narration and tool calls into one collapsed panel", () => {
+    const html = renderToStaticMarkup(
+      <MessageBubble
+        msg={{
+          role: "assistant",
+          content: "最终结论",
+          blocks: [
+            { type: "commentary", text: "我先读配置。", spokenText: "我先读配置。" },
+            { type: "thought", text: "先看目录" },
+            { type: "tool", tool: { name: "read_file", input: { path: "ui/package.json" }, output: "{}", status: "done" } },
+            { type: "thought", text: "再核对文案" },
+            { type: "tool", tool: { name: "read_file", input: { path: "ui/src/i18n/locales/zh-CN.json" }, output: "{}", status: "done" } },
+            { type: "text", text: "最终结论" },
+          ],
+        }}
+      />,
+    );
+    expect(html).toContain("执行过程");
+    expect(html).toContain("read_file ×2");
+    expect(html).toContain("ui/package.json");
+    expect(html).not.toMatch(/<details[^>]*\sopen/);
+    const panelEnd = html.indexOf("</details>");
+    expect(panelEnd).toBeGreaterThan(-1);
+    expect(html.indexOf("我先读配置。")).toBeLessThan(panelEnd);
+    expect(html.indexOf("再核对文案")).toBeLessThan(panelEnd);
+    expect(html.indexOf("最终结论")).toBeGreaterThan(panelEnd);
+  });
+
+  it("keeps the live timeline unfolded while the turn is still streaming", () => {
+    const html = renderToStaticMarkup(
+      <MessageBubble
+        msg={{
+          role: "assistant",
+          content: "",
+          streaming: true,
+          blocks: [
+            { type: "thought", text: "先看目录" },
+            { type: "tool", tool: { name: "read_file", input: { path: "ui/package.json" }, output: "{}", status: "done" } },
+          ],
+        }}
+      />,
+    );
+    expect(html).not.toContain("执行过程");
+    expect(html).toContain("先看目录");
+    expect(html).toContain("read_file");
+  });
+
+  it("leaves plan cards and the final answer outside the panel", () => {
+    const html = renderToStaticMarkup(
+      <MessageBubble
+        msg={{
+          role: "assistant",
+          content: "",
+          blocks: [
+            { type: "thought", text: "先看目录" },
+            { type: "tool", tool: { name: "create_plan", input: {}, output: '{"plan_id":"plan-1"}', status: "done" } },
+            { type: "plan", planId: "plan-1", snapshot: planSnapshot },
+            { type: "text", text: "请确认后开始" },
+          ],
+        }}
+      />,
+    );
+    expect(html).toContain("执行过程");
+    // 计划卡不属于过程，连同它顶替掉的 create_plan 一起留在面板外
+    expect(html).not.toContain("create_plan");
+    const panelEnd = html.indexOf("</details>");
+    expect(html.indexOf("调研方案")).toBeGreaterThan(panelEnd);
+    expect(html.indexOf("请确认后开始")).toBeGreaterThan(panelEnd);
+  });
+
+  it("does not fold a message whose lifecycle tool became a card", () => {
+    const html = renderToStaticMarkup(
+      <MessageBubble
+        msg={{
+          role: "assistant",
+          content: "",
+          blocks: [
+            {
+              type: "tool",
+              tool: { name: "submit_analysis_outline", input: {}, output: '{"ok":true,"outline_id":"ol-1"}', status: "done" },
+            },
+            {
+              type: "analysis_outline",
+              snapshot: {
+                outlineId: "ol-1",
+                method: "systems_thinking",
+                title: "重试延迟",
+                completed: 1,
+                total: 2,
+                steps: [
+                  { id: "s1", title: "界定系统", status: "completed", summary: "客户端重试与队列" },
+                  { id: "s2", title: "对打假设", status: "pending", purpose: "竞争性解释" },
+                ],
+              },
+            },
+          ],
+        }}
+      />,
+    );
+    expect(html).not.toContain("执行过程");
+    expect(html).toContain("分析大纲");
+    expect(html).not.toContain("submit_analysis_outline");
+  });
+
+  it("opens the panel and flags failures when a tool errored", () => {
+    const html = renderToStaticMarkup(
+      <MessageBubble
+        msg={{
+          role: "assistant",
+          content: "结论",
+          blocks: [
+            { type: "thought", text: "跑一下类型检查" },
+            { type: "tool", tool: { name: "shell_exec", input: { command: "npx tsc --noEmit" }, output: "boom", status: "error" } },
+          ],
+        }}
+      />,
+    );
+    expect(html).toMatch(/<details[^>]*\sopen/);
+    expect(html).toContain("1 个工具报错");
+    expect(html).toContain("npx tsc --noEmit");
+  });
+
+  it("opens the panel and labels a stopped turn", () => {
+    const html = renderToStaticMarkup(
+      <MessageBubble
+        msg={{
+          role: "assistant",
+          content: "结论\n\n_已停止执行。_",
+          blocks: [
+            { type: "thought", text: "先看目录" },
+            { type: "tool", tool: { name: "list_dir", input: { path: "." }, output: "[]", status: "done" } },
+          ],
+        }}
+      />,
+    );
+    expect(html).toMatch(/<details[^>]*\sopen/);
+    expect(html).toContain("执行被停止");
   });
 });

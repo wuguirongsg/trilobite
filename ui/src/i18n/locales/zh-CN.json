@@ -340,6 +340,13 @@
     "err_not_started": "AI 引擎尚未启动，请稍后重试",
     "config_first_prefix": "请先",
     "config_first_suffix": "才能对话",
+    "process": {
+      "label": "执行过程",
+      "no_tools": "无工具调用",
+      "failed": "{{count}} 个工具报错",
+      "error": "本轮出错",
+      "stopped": "执行被停止"
+    },
     "delete_conv": "删除",
     "no_history": "暂无历史对话",
     "history_unbound": "日常会话",

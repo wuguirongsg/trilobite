@@ -340,6 +340,13 @@
     "err_not_started": "AI engine not started yet, please try again later",
     "config_first_prefix": "Please",
     "config_first_suffix": "to start chatting",
+    "process": {
+      "label": "Process",
+      "no_tools": "no tool calls",
+      "failed": "{{count}} tools failed",
+      "error": "This turn failed",
+      "stopped": "Stopped"
+    },
     "delete_conv": "Delete",
     "no_history": "No conversation history",
     "history_unbound": "Daily chats",
