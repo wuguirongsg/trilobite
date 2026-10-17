@@ -66,11 +66,16 @@ interface UiStore {
   closeEncryptionDialog: () => void;
   openSearchPanel: () => void;
   closeSearchPanel: () => void;
-  /** 当前打开的 git diff 文件（主区覆盖层）；非空时 App.tsx 渲染 DiffView */
+  /** 当前打开的 git diff 文件（主区覆盖层）；非空且在 workspace 视图时 App.tsx 渲染 DiffView */
   gitDiffPath: string | null;
+  /**
+   * diff 所属项目。为空表示沿用「工作区浏览项目」（侧栏变更列表的既有行为）；
+   * 跨项目入口（如对话产物面板）显式传入，避免按错误的项目根解析路径。
+   */
+  gitDiffProjectId: string | null;
   /** 打开 diff 前的视图，关闭 diff 时恢复 */
   gitDiffReturnView: AppView | null;
-  openGitDiff: (path: string) => void;
+  openGitDiff: (path: string, projectId?: string | null) => void;
   closeGitDiff: () => void;
 }
 
@@ -101,6 +106,7 @@ export const useUiStore = create<UiStore>((set, get) => ({
   encryptionDialogMode: null,
   searchPanelOpen: false,
   gitDiffPath: null,
+  gitDiffProjectId: null,
   gitDiffReturnView: null,
 
   setView: async (view) => {
@@ -229,9 +235,10 @@ export const useUiStore = create<UiStore>((set, get) => ({
   closeEncryptionDialog: () => set({ encryptionDialogMode: null }),
   openSearchPanel: () => set({ searchPanelOpen: true }),
   closeSearchPanel: () => set({ searchPanelOpen: false }),
-  openGitDiff: (path) =>
+  openGitDiff: (path, projectId = null) =>
     set((s) => ({
       gitDiffPath: path,
+      gitDiffProjectId: projectId,
       // 只在首次打开时记录返回视图（在 diff 间切换不覆盖）
       gitDiffReturnView:
         s.gitDiffPath === null ? s.view : s.gitDiffReturnView,
@@ -239,7 +246,12 @@ export const useUiStore = create<UiStore>((set, get) => ({
   closeGitDiff: () =>
     set((s) => {
       const back = s.gitDiffReturnView;
-      return { gitDiffPath: null, gitDiffReturnView: null, view: back ?? s.view };
+      return {
+        gitDiffPath: null,
+        gitDiffProjectId: null,
+        gitDiffReturnView: null,
+        view: back ?? s.view,
+      };
     }),
 
   refreshGitStatus: async () => {

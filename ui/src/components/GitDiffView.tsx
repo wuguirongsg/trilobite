@@ -21,9 +21,12 @@ import { useT } from "../i18n";
 export function GitDiffView() {
   const t = useT();
   const path = useUiStore((s) => s.gitDiffPath);
+  const explicitProjectId = useUiStore((s) => s.gitDiffProjectId);
   const closeDiff = useUiStore((s) => s.closeGitDiff);
-  // diff 与文件树使用相同的浏览项目。
-  const projectId = useWorkspaceProjectId();
+  // diff 默认与文件树使用相同的浏览项目；打开方显式指定时以指定项目为准
+  // （对话产物面板的文件属于对话绑定的项目，不一定是当前浏览项目）。
+  const browsedProjectId = useWorkspaceProjectId();
+  const projectId = explicitProjectId ?? browsedProjectId;
   const resolved = useThemeStore((s) => s.resolved);
   const prefs = useEditorPrefsStore();
   const monacoTheme = resolveMonacoTheme(prefs.theme, resolved);

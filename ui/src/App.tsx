@@ -290,9 +290,12 @@ function MainApp() {
                 <SettingsPage />
               )}
             </ErrorBoundary>
-            <ErrorBoundary>
-              <GitDiffView />
-            </ErrorBoundary>
+            {/* 只在工作区视图渲染：它是覆盖主区的整片面板，挂在视图切换之外会压到 Agent 等其它视图上 */}
+            {view === "workspace" && (
+              <ErrorBoundary>
+                <GitDiffView />
+              </ErrorBoundary>
+            )}
           </div>
         </main>
 
