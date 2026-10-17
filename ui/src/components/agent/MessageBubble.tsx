@@ -14,6 +14,7 @@ import { A2uiSurfaceCard } from "../a2ui/A2uiSurface";
 import { PlanCard, PlanChecklist } from "./PlanCard";
 import { ToolCallBlock, ToolCallGroup } from "./ToolCallBlock";
 import { DeepAnalysisCard } from "./DeepAnalysisCard";
+import { ArtifactPanel, collectFileChanges } from "./ArtifactPanel";
 import { parseAnalysisCheckpoint, shouldRenderToolBlock, thoughtPreview } from "./streamBlocks";
 import { ProcessFold, isProcessBlock, summarizeProcess } from "./ProcessFold";
 import type { Message, ProjectBindingSelection, ProjectBindingSuggestion, ProjectDiscoveryOption, ProjectInstructions, RepoStatus, StreamBlock, ToolCall, WorldGrounding } from "./types";
@@ -674,6 +675,9 @@ export const MessageBubble = memo(function MessageBubble({ msg }: { msg: Message
   );
   const openFile = useFileStore((s) => s.openFile);
 
+  // 本轮产物：收口后才展示（过程折叠面板之外的结果区），数据来自工具卡的 display.files。
+  const fileChanges = !isUser && !isPlan && msg.blocks ? collectFileChanges(msg.blocks) : [];
+
   const hasMentions = isUser && msg.mentions && msg.mentions.length > 0;
   const hasAttachments = isUser && msg.attachments && msg.attachments.length > 0;
 
@@ -734,6 +738,7 @@ export const MessageBubble = memo(function MessageBubble({ msg }: { msg: Message
           />
         )}
         {renderAssistantTimeline(msg.blocks, msg.streaming, hasDeepAnalysis, msg.content)}
+        {!msg.streaming && fileChanges.length > 0 && <ArtifactPanel changes={fileChanges} />}
         <MessageMetaBar msg={msg} align="start" />
       </div>
     );

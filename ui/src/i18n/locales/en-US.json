@@ -340,6 +340,15 @@
     "err_not_started": "AI engine not started yet, please try again later",
     "config_first_prefix": "Please",
     "config_first_suffix": "to start chatting",
+    "artifacts": {
+      "label": "Turn artifacts",
+      "title": "{{count}} files changed",
+      "created": "new",
+      "writes": "{{count}} writes",
+      "more": "Show {{count}} more files",
+      "toggle_file": "Expand this file's diff",
+      "open_in_workspace": "Open diff in workspace"
+    },
     "process": {
       "label": "Process",
       "no_tools": "no tool calls",

@@ -340,6 +340,15 @@
     "err_not_started": "AI 引擎尚未启动，请稍后重试",
     "config_first_prefix": "请先",
     "config_first_suffix": "才能对话",
+    "artifacts": {
+      "label": "本轮产物",
+      "title": "本轮改动 {{count}} 个文件",
+      "created": "新建",
+      "writes": "写入 {{count}} 次",
+      "more": "再显示 {{count}} 个文件",
+      "toggle_file": "展开该文件的差异",
+      "open_in_workspace": "在工作区打开对比"
+    },
     "process": {
       "label": "执行过程",
       "no_tools": "无工具调用",

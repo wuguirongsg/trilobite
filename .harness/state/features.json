@@ -1676,6 +1676,14 @@
       "passes": false
     },
     {
+      "id": "feat-chat-artifact-panel",
+      "priority": "P1",
+      "description": "对话产物面板：一轮任务完成后在回复末尾列出本轮变更文件（路径、+N/-M、新建标记、多次写入次数），点击行就地展开该文件的 hunk 差异，并提供「在工作区打开对比」（复用 GitDiffView 的 HEAD↔工作区对比）。数据全部来自工具卡 display.files，本地聚合、不调用模型、不新增后端接口；面板属于结果，不参与过程折叠。不做撤销（撤销需 sidecar 写入前快照 + 冲突检查，另立需求）",
+      "acceptance": "收口后（!streaming）且有文件改动时显示面板；清单含路径 / ± 行数 / 新建标记；点行展开与收起该文件差异；每行可在工作区打开对比视图；超 4 个文件时默认收合且可展开全部；同文件多次写入累加并标注次数；streaming 与无改动时不显示；tsc --noEmit、vitest 全量、生产构建通过",
+      "depends_on": ["feat-agent-process-fold"],
+      "passes": false
+    },
+    {
       "id": "feat-a2ui-l3-continuous",
       "status": "deferred",
       "deferred_reason": "2026-09-30 用户明确 L3 持续协作型交互本轮不做（持续消耗 token，需先具备节流与成本提示）",

@@ -881,3 +881,85 @@ describe("MessageBubble process fold", () => {
     expect(html).toContain("执行被停止");
   });
 });
+
+
+describe("MessageBubble artifacts panel", () => {
+  function writeBlock(path: string, added: number) {
+    return {
+      type: "tool" as const,
+      tool: {
+        name: "edit_file",
+        input: { path },
+        output: "ok",
+        status: "done" as const,
+        display: {
+          files: [
+            {
+              path,
+              added,
+              removed: 0,
+              hunks: [
+                {
+                  header: "@@ -1 +1 @@",
+                  lines: [{ kind: "add" as const, text: "新增行", old_no: null, new_no: 1 }],
+                },
+              ],
+              truncated: false,
+              omitted_hunks: 0,
+              omitted_lines: 0,
+              full_cover: false,
+            },
+          ],
+        },
+      },
+    };
+  }
+
+  it("lists this turn's changed files after the process panel", () => {
+    const html = renderToStaticMarkup(
+      <MessageBubble
+        msg={{
+          role: "assistant",
+          content: "结论",
+          blocks: [
+            { type: "thought", text: "先读文件" },
+            writeBlock("ui/src/a.ts", 41),
+            { type: "text", text: "结论" },
+          ],
+        }}
+      />,
+    );
+    expect(html).toContain("本轮改动 1 个文件");
+    expect(html).toContain("ui/src/a.ts");
+    expect(html).toContain("+41");
+    // 产物属于结果，落在过程折叠面板之外。
+    expect(html.indexOf("本轮改动")).toBeGreaterThan(html.indexOf("</details>"));
+  });
+
+  it("keeps the artifacts panel hidden while streaming", () => {
+    const html = renderToStaticMarkup(
+      <MessageBubble
+        msg={{
+          role: "assistant",
+          content: "",
+          streaming: true,
+          blocks: [writeBlock("ui/src/a.ts", 41)],
+        }}
+      />,
+    );
+    expect(html).not.toContain("本轮改动");
+  });
+
+  it("renders no artifacts panel when no file changed", () => {
+    const html = renderToStaticMarkup(
+      <MessageBubble
+        msg={{
+          role: "assistant",
+          content: "结论",
+          blocks: [{ type: "thought", text: "先看目录" }, { type: "text", text: "结论" }],
+        }}
+      />,
+    );
+    expect(html).not.toContain("本轮改动");
+  });
+});
