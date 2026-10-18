@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-18] [用户·BUILD/VERIFY] **SNN已在当前开发版实际启用**：源码模式runtime.json持久开关、显式env关闭优先、/health ready校验；空活动队列后重启，实际enabled/ready均true。真实chat中SNN先读README并1步ready，后续OpenCode401 Key过期；改用既有custom网关的真实分析被自动审批拒绝，需明确README→api.teamorouter.cn授权，未发出。8项SNN/87回归通过，原Rust7项保留；真实分析成功/视觉/持续学习待验。见 `docs/testing/2026-10-18-snn-real-tool-integration.md`。
+
 - [2026-10-18] [用户·BUILD/VERIFY] **优先自主工具决策，接话延后**：Rust SNN通过实验开关接入research_agent首次模型请求前的真实list_dir/search_files/read_file，复用权限/账本/SSE与模型上下文；52条夹具教师轨迹×8轮。真实本仓README1次调用停止、符号搜索4次读到定义、暂缓0调用；冷启动首步均defer、训练后按场景改变。7项定向/86项回归及Rust7项通过。桌面未重启，真实模型分析/发布包/联网/持续保持未验收；默认关闭，见 `docs/testing/2026-10-18-snn-real-tool-integration.md`。
 
 - [2026-10-18] [用户·DISCOVER] **澄清SNN自主回答为场景性接话习惯（planned）**：不要求自由生成或事实问答；希望像口头禅一样学习何时回应“好的，我这就开始”“好，我先看看”，并按对话场景与纠正适应。候选为SNN学习短语/不接话选择，可增补表达；禁止关键词路由或随机输出冒充学习，需中文/否定/上下文、不遗忘、零LLM时延与行动一致验收。见 `docs/requirements/2026-10-18-snn-habitual-replies.md`；未实施、不替代整体行动习惯目标，不切Sprint/features。

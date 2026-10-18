@@ -1,5 +1,6 @@
 # 决策索引
 
+[2026-10-18 11:51] DONE 开发版实际启用SNN并重启：health enabled/ready=true，真实chat先读README再请求模型；OpenCode Key过期，其他网关出站验证被自动审批拦截待授权；87回归通过 → sessions/2026-10-18-1151.md
 [2026-10-18 11:36] DONE SNN只读工具桥接（experimental）：首次模型前真实取证/同账本SSE，README1步、符号搜索4步读到定义、暂缓0调用；7项定向/86回归与Rust7项通过；默认关闭、桌面/真模型待验，接话延后 → sessions/2026-10-18-1136.md
 [2026-10-18 11:19] DISCOVER SNN自主回答目标澄清为场景性接话习惯：学习何时选短语/不回应，非自由生成或随机固定开工输出；记录中文/否定/纠正/保持及行动一致验收，未实现 → ../../docs/requirements/2026-10-18-snn-habitual-replies.md
 [2026-10-18 11:07] DISCOVER 核对SNN现状：最新仍为10月9日64神经元回放，不遗忘未达标；说明稠密规模开销与事实/模板自主问答候选边界，未新增实验/代码 → ../../docs/research/2026-10-18-snn-status-scale-and-qa.md

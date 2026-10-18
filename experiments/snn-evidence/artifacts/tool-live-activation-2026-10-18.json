@@ -1,0 +1,46 @@
+{
+  "date": "2026-10-18",
+  "run_id": "342e6341-1ae4-46e7-a96d-0e7d21658267",
+  "task": "先读取 README.md",
+  "host_pid": 34086,
+  "sidecar_pid": 34580,
+  "runtime_health_observed": {
+    "enabled": true,
+    "ready": true,
+    "adapter": "snn-prefetch-v3"
+  },
+  "events": [
+    {
+      "index": 1,
+      "type": "tool_start",
+      "name": "read_file",
+      "source": "snn"
+    },
+    {
+      "index": 2,
+      "type": "tool_end",
+      "name": "read_file",
+      "source": "snn"
+    },
+    {
+      "index": 3,
+      "type": "snn_prefetch",
+      "status": "ready",
+      "steps": 1,
+      "llm_calls": 0
+    },
+    {
+      "index": 8,
+      "type": "context_usage",
+      "phase": "tool_selection"
+    },
+    {
+      "index": 9,
+      "type": "error"
+    }
+  ],
+  "snn_file_content_hash_present": true,
+  "analysis_result": "failed: OpenCode api_key_expired (401)",
+  "alternative_custom_request": "not_sent: automatic_approval_rejected_requires_destination_consent",
+  "client_submitted_history_save": false
+}

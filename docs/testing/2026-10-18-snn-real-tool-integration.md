@@ -1,7 +1,7 @@
 # SNN 自主工具决策：真实文件与聊天链路接入
 
 - 日期：2026-10-18
-- 状态：**implemented / experimental**，源码接入与限定场景已验证；桌面实机和真实模型最终分析尚未验收。
+- 状态：**implemented / experimental**。已在当前源码开发版启用并重启，真实聊天接口验证 SNN 先读取 README；后续大模型分析因 OpenCode Key 过期失败，完整回答验收仍未完成。
 - 用户本轮要求：接话延后，先接自主工具决策，跑通简单场景。接话与事实问答均未实施。
 
 ## 实际接入
@@ -46,7 +46,7 @@
 
 ## 本机启用与复现
 
-已准备本机源码开发产物，位于 `/Users/wuguirong/sourceCode/trilobite/.build/snn-prefetch/`：`act`、`policy.json`、`policy.prefetch.json`、`enable.env`。`.build` 不入 Git；持久真相源为代码、压缩模型、manifest和验证摘要。当前运行的桌面 sidecar **未重启，未改变其环境**。
+已准备本机源码开发产物，位于 `/Users/wuguirong/sourceCode/trilobite/.build/snn-prefetch/`：`act`、`policy.json`、`policy.prefetch.json`、`enable.env`。`.build` 不入 Git；持久真相源为代码、压缩模型、manifest和验证摘要。当前实例已用下节的源码配置文件启用并重启，环境变量方式仍可用于其他源码实例。
 
 在启动源码开发版的终端加载：
 
@@ -77,4 +77,32 @@ rtk proxy env SNN_TEST_WORKER=/Users/wuguirong/sourceCode/trilobite/.build/snn-p
 
 ## 后续
 
-桌面重启后验证工具卡和真实分析模型收到证据，之后继续错误状态纠正、降低多余读取、未见中文请求/目录结构、反馈学习与旧技能保持。联网尚未接入。原整体目标继续 active，features/Sprint不改为已完成。
+当前实例已重启；待有效模型配置与必要的出站授权后，继续真实分析完成和工具卡验证，再推进错误状态纠正、降低多余读取、未见中文请求/目录结构、反馈学习与旧技能保持。联网尚未接入。原整体目标继续 active，features/Sprint不改为已完成。
+
+## 实际启用验证（用户确认后）
+
+为使已经运行的桌面父进程重启后也能启用，增加源码模式的本地配置入口：
+
+`<TLB_SOURCE_ROOT>/.build/snn-prefetch/runtime.json`
+
+本机已保存 `enabled=true` 和绝对 worker/checkpoint 路径。仅源码模式读取，发布模式不自动读取；显式 `TLB_SNN_ENABLED=false` 优先关闭。配置缺失、损坏、超长或含相对路径时忽略。读取在后台线程进行，正常聊天不增加外部服务请求。
+
+`/health` 现在返回 `snn_prefetch` 的 enabled/ready/adapter 布尔状态与版本，不返回凭据或机器路径。ready核查执行程序存在且可执行、适配器版本和模型SHA-256；行为是否正确仍须按工具轨迹验证。
+
+重启前 `/chat/runs` 活动数为0。使用原命令 `pnpm tauri dev --no-watch --config src-tauri/tauri.no-watch.conf.json` 重启开发版。新 host PID 34086、新 sidecar PID 34580，健康检查实际返回：
+
+```json
+{"status":"ok","snn_prefetch":{"enabled":true,"ready":true,"adapter":"snn-prefetch-v3"}}
+```
+
+通过已有、权威绑定到本仓库的测试会话，向真实 `/chat/runs` 提交“先读取 README.md”，工具白名单只含read_file/search_files/list_dir，未提交保存对话正文或修改模型配置的请求。
+
+- run id：`342e6341-1ae4-46e7-a96d-0e7d21658267`。
+- 实际事件顺序：SNN `tool_start read_file` → 带正文/哈希的 `tool_end` → `snn_prefetch ready, steps=1, llm_calls=0` → 模型请求 `context_usage tool_selection` → OpenCode返回401，`api_key_expired`。
+- 这证明**当前运行应用已经使用SNN取证**，不只是离线测试或配置文件存在。它不证明真实LLM最终分析成功，也未核对桌面工具卡的视觉呈现。
+- 尝试用项目已有custom模型配置继续验证时，自动审批拒绝了该工具动作：可能将README发送到未获明确数据目的地授权的外部服务。该请求未发出。已核对目的地为用户配置的 `https://api.teamorouter.cn`、模型 `claude-sonnet-5`；需用户授权上述数据与目的地后才能继续，未改Key或全局模型配置。
+- 新增源码配置/显式关闭/发布模式隔离回归，SNN相关8项、合并定向87项通过。原Rust7项结果仍适用（本轮未改Rust）。
+
+摘要证据：[在线启用记录](../../experiments/snn-evidence/artifacts/tool-live-activation-2026-10-18.json)。原始SSE保存在本机 `.build/snn-prefetch/live-acceptance.json`，正式run账本保留对应事件。
+
+用户现在可在绑定项目的普通聊天中做场景测试；后续分析需使用有效的模型配置。联网、接话、自动在线学习和不遗忘验收仍未完成，整体目标保持active。

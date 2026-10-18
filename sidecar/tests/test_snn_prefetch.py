@@ -3,7 +3,29 @@ import hashlib
 import json
 import sys
 
-from tlb_agent.core.snn_prefetch import Candidates, VERSION, lexical, prefetch
+from tlb_agent.core.snn_prefetch import Candidates, VERSION, lexical, prefetch, runtime_config, runtime_status
+
+
+def test_source_runtime_opt_in_and_explicit_disable(tmp_path, monkeypatch):
+    from tlb_agent.core.settings import AgentSettings
+    monkeypatch.delenv("TLB_SNN_ENABLED", raising=False)
+    monkeypatch.setenv("TLB_RUNTIME_MODE", "source")
+    monkeypatch.setenv("TLB_SOURCE_ROOT", str(tmp_path))
+    folder = tmp_path / ".build" / "snn-prefetch"
+    folder.mkdir(parents=True)
+    config = folder / "runtime.json"
+    config.write_text(json.dumps({"enabled": True, "worker": str(folder / "act"), "checkpoint": str(folder / "policy.json")}))
+    assert runtime_config(AgentSettings()).worker == str(folder / "act")
+    monkeypatch.setenv("TLB_SNN_ENABLED", "false")
+    assert runtime_config(AgentSettings()) is None
+    assert runtime_status(AgentSettings()) == {"enabled": False, "ready": False}
+    monkeypatch.delenv("TLB_SNN_ENABLED")
+    monkeypatch.setenv("TLB_RUNTIME_MODE", "bundled")
+    assert runtime_config(AgentSettings()) is None
+    monkeypatch.setenv("TLB_RUNTIME_MODE", "source")
+    for data in [[], {"enabled": True, "worker": "relative", "checkpoint": "relative"}]:
+        config.write_text(json.dumps(data))
+        assert runtime_config(AgentSettings()) is None
 
 
 def test_long_chinese_evidence_has_bounded_features():

@@ -228,7 +228,9 @@ def _schedule_conversation_index_sync() -> None:
 @app.get("/health")
 async def health() -> dict:
     """Rust sidecar 管理器在 spawn 后轮询此接口，收到 {"status": "ok"} 才认为 sidecar 就绪。"""
-    return {"status": "ok"}
+    from tlb_agent.core.snn_prefetch import runtime_status
+
+    return {"status": "ok", "snn_prefetch": await asyncio.to_thread(runtime_status, AgentSettings())}
 
 
 @app.get("/latex/environment")

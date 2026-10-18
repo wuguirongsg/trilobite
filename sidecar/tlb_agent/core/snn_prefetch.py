@@ -8,13 +8,65 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import os
 import re
 import uuid
+from dataclasses import dataclass
 from pathlib import Path
 
 VERSION = "snn-prefetch-v3"
 TOOLS = frozenset({"list_dir", "search_files", "read_file"})
 MAX_OUTPUT = 16_000
+
+
+@dataclass(frozen=True)
+class RuntimeConfig:
+    worker: str
+    checkpoint: str
+
+
+def runtime_config(settings) -> RuntimeConfig | None:
+    """Explicit env wins; a source-only local opt-in survives desktop restarts."""
+    if getattr(settings, "tlb_snn_enabled", False):
+        return RuntimeConfig(settings.tlb_snn_worker, settings.tlb_snn_checkpoint)
+    if "tlb_snn_enabled" in getattr(settings, "model_fields_set", set()):
+        return None
+    if getattr(settings, "tlb_runtime_mode", "") != "source":
+        return None
+    root = Path(getattr(settings, "tlb_source_root", ""))
+    if not root.is_absolute():
+        return None
+    path = root / ".build" / "snn-prefetch" / "runtime.json"
+    try:
+        if path.stat().st_size > 4096:
+            return None
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict) or data.get("enabled") is not True:
+            return None
+        worker, checkpoint = data["worker"], data["checkpoint"]
+        if not isinstance(worker, str) or not isinstance(checkpoint, str):
+            return None
+        if not Path(worker).is_absolute() or not Path(checkpoint).is_absolute():
+            return None
+        return RuntimeConfig(worker, checkpoint)
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def runtime_status(settings) -> dict:
+    """Expose readiness booleans only, never credentials or physical paths."""
+    config = runtime_config(settings)
+    if config is None:
+        return {"enabled": False, "ready": False}
+    try:
+        model = Path(config.checkpoint)
+        manifest = json.loads(model.with_suffix(".prefetch.json").read_text(encoding="utf-8"))
+        ready = (isinstance(manifest, dict) and Path(config.worker).is_file()
+                 and os.access(config.worker, os.X_OK) and manifest.get("adapter") == VERSION
+                 and manifest.get("sha256") == hashlib.sha256(model.read_bytes()).hexdigest())
+    except (OSError, ValueError, TypeError):
+        ready = False
+    return {"enabled": True, "ready": ready, "adapter": VERSION}
 
 
 def lexical(text: str) -> str:

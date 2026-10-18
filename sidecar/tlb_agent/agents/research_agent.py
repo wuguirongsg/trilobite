@@ -2423,16 +2423,18 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
     # 工具白名单过滤（内在智能体 B 用它实现物理只读）：仅保留名单内的工具。
     tools = _request_tools(req, tools)
     snn_records = []
-    if (getattr(settings, "tlb_snn_enabled", False) and is_project_bound and req.origin == "user"
+    from tlb_agent.core.snn_prefetch import prefetch, runtime_config
+
+    snn_config = await asyncio.to_thread(runtime_config, settings)
+    if (snn_config is not None and is_project_bound and req.origin == "user"
             and not req.browser_readonly and not req.browser_operate and not req.visible_browser):
-        from tlb_agent.core.snn_prefetch import prefetch
 
         async def _snn_invoke(fn, args):
             return await _invoke_tool_with_parent_policy(fn, args, session_id=req.session_id or "")
 
         async for event in prefetch(
             task=user_text, root=Path(project_context_workspace), tools={t.name: t for t in tools},
-            worker=settings.tlb_snn_worker, checkpoint=settings.tlb_snn_checkpoint, invoke=_snn_invoke,
+            worker=snn_config.worker, checkpoint=snn_config.checkpoint, invoke=_snn_invoke,
         ):
             if event["type"] == "__snn_record__":
                 snn_records.append(event)
