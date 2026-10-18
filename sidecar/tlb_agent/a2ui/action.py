@@ -110,6 +110,78 @@ def check_context(context: Any, path: str = "", label: str = "") -> tuple[dict[s
     return normalized, errors
 
 
+# ── L1 本地交互：不提交、只改本地 dataModel 的声明式动作 ─────────────────────
+#
+# 为什么要有：切页签、翻多步表单、展开折叠、本地排序都只改浏览器里那份数据，
+# 为它们跑一轮模型既慢又费 token。local 动作把这些操作表达为**对 dataModel 的
+# 一次有界写**：前端拦截后本地执行，不组载荷、不发请求、不进上下文、不推 revision。
+#
+# 安全边界（比实现本身重要）：
+# - 只有白名单操作符，路径深度/长度与值长度都有上限，值只能是标量——写不出任意
+#   结构，也写不爆内存；
+# - local 动作**不含 name/context**，因此不可能被当作提交：提交期仍按 name 校验，
+#   没有 name 天然被拒（提交期另有显式拒绝，见 parse_ui_action）；
+# - 前端只做内存数据变换，不调用任何工具，因此不构成授权旁路。
+LOCAL_OPS: tuple[str, ...] = ("set", "toggle", "add")
+MAX_LOCAL_PATH_LEN = 120
+MAX_LOCAL_PATH_SEGMENTS = 6
+MAX_LOCAL_VALUE_LEN = 200
+
+# JSON Pointer（RFC 6901 子集）：以 / 起头，段内允许 ~0 / ~1 转义。
+_LOCAL_PATH_RE = re.compile(r"^/(?:[^/~]|~[01])+(?:/(?:[^/~]|~[01])+)*$")
+
+
+def check_local_action(
+    value: dict[str, Any], path: str = "", label: str = ""
+) -> tuple[dict[str, Any] | None, list[dict[str, str]]]:
+    """校验 `action.kind == "local"` 的本地动作，返回 (归一化动作, 错误列表)。
+
+    与 `check_context` 一样一次报全部错误，让模型一轮改完。
+    """
+    errors: list[dict[str, str]] = []
+    op = value.get("op")
+    if op not in LOCAL_OPS:
+        errors.append(_err(f"local 动作的 op 只能是 {' / '.join(LOCAL_OPS)}", f"{path}/op", label))
+
+    pointer = value.get("path")
+    if not isinstance(pointer, str) or not _LOCAL_PATH_RE.match(pointer) or len(pointer) > MAX_LOCAL_PATH_LEN:
+        errors.append(
+            _err(
+                f"local 动作的 path 必须是以 / 起头的 JSON Pointer（长度 ≤ {MAX_LOCAL_PATH_LEN}）",
+                f"{path}/path",
+                label,
+            )
+        )
+    elif pointer.count("/") > MAX_LOCAL_PATH_SEGMENTS:
+        errors.append(_err(f"local 动作的 path 最多 {MAX_LOCAL_PATH_SEGMENTS} 层", f"{path}/path", label))
+
+    raw_bound = value.get("value")
+    bound: Any = None
+    if op in ("set", "add"):
+        if isinstance(raw_bound, bool) or isinstance(raw_bound, (int, float)):
+            bound = raw_bound
+        elif isinstance(raw_bound, str):
+            if len(raw_bound) > MAX_LOCAL_VALUE_LEN:
+                errors.append(
+                    _err(f"local 动作的 value 不能超过 {MAX_LOCAL_VALUE_LEN} 字符", f"{path}/value", label)
+                )
+            else:
+                bound = raw_bound
+        else:
+            errors.append(_err("local 动作的 value 只能是字符串 / 数字 / 布尔", f"{path}/value", label))
+    elif raw_bound is not None:
+        errors.append(_err(f"op={op} 不接受 value", f"{path}/value", label))
+
+    if "name" in value:
+        errors.append(_err("local 动作不要写 name（那是提交型动作的字段）", f"{path}/name", label))
+    if value.get("context"):
+        errors.append(_err("local 动作不要写 context（它不提交）", f"{path}/context", label))
+
+    if errors:
+        return None, errors
+    return {"kind": "local", "op": op, "path": pointer, "value": bound}, []
+
+
 @dataclass(frozen=True)
 class UiAction:
     """前端提交上来的结构化动作（提交期）。
@@ -159,6 +231,12 @@ def parse_ui_action(raw: Any) -> tuple[UiAction | None, list[dict[str, str]]]:
     context: dict[str, Any] = {}
     if not isinstance(action_raw, dict):
         errors.append(_err("ui_action.action 必须是对象", f"{path}/action"))
+    elif action_raw.get("kind") == "local":
+        # 显式拒绝：local 动作只在前端改本地 dataModel，永远不该出现在提交载荷里。
+        # 不靠"没有 name 会被后续校验拒掉"这条副作用，否则错误信息会指向 name 而不是真实原因。
+        errors.append(
+            _err("local 动作是本地交互，不应提交到服务端（它不产生 run）", f"{path}/action/kind")
+        )
     else:
         raw_name = action_raw.get("name")
         if not isinstance(raw_name, str) or not ACTION_NAME_RE.match(raw_name):

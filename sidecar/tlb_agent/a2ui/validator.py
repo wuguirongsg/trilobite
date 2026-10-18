@@ -13,7 +13,7 @@ import re
 from typing import Any
 from urllib.parse import urlsplit
 
-from tlb_agent.a2ui.action import ACTION_NAME_RE, check_context
+from tlb_agent.a2ui.action import ACTION_NAME_RE, check_context, check_local_action
 from tlb_agent.a2ui.catalog import CATALOG_ID, COMPONENTS, LIMITS, THEME_PACKS
 from tlb_agent.a2ui.envelope import validate_envelope, validation_error
 from tlb_agent.a2ui.store import SurfaceStore
@@ -248,6 +248,17 @@ def _validate_action(value: Any, path: str, errors: list[dict[str, str]], label:
     if not isinstance(value, dict):
         errors.append(validation_error(_named(label, "action 必须是对象"), path=path))
         return None
+    # L1 本地交互（REQ-106）：kind=local 的动作不提交，只在前端改本地 dataModel。
+    # 与提交型共用同一个 action 字段、靠 kind 分流——避免为"不提交的按钮"另造一个组件。
+    if value.get("kind") == "local":
+        local, local_errors = check_local_action(value, path, label)
+        errors.extend(local_errors)
+        return local
+    kind = value.get("kind")
+    if kind is not None and kind != "submit":
+        errors.append(
+            validation_error(_named(label, "action.kind 只能是 submit 或 local"), path=f"{path}/kind")
+        )
     name = value.get("name")
     if not isinstance(name, str) or not ACTION_NAME_RE.match(name):
         errors.append(validation_error(_named(label, "action.name 必填且只能是字母数字与 _ . -"), path=f"{path}/name"))

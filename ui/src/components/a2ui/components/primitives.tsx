@@ -146,27 +146,40 @@ export function A2uiButton({ id, props, ctx }: A2uiNodeProps): ReactNode {
   const variant = form.variant[variantName] ?? form.variant.primary!;
   const icon = asText(props.icon);
   const Glyph = icon ? resolveA2uiIcon(icon) : undefined;
-  const action = props.action && typeof props.action === "object" ? props.action : null;
-  const actionName = action ? asText((action as Record<string, unknown>).name) : "";
-  const rawContext = action ? (action as Record<string, unknown>).context : undefined;
+  const rawAction =
+    props.action && typeof props.action === "object" ? (props.action as Record<string, unknown>) : null;
+  // L1 本地交互（REQ-106）：kind=local 的按钮只在前端改 dataModel，不提交、不起 run、不花 token。
+  const isLocal = rawAction?.kind === "local";
+  const localOp = isLocal ? asText(rawAction?.op) : "";
+  const localPath = isLocal ? asText(rawAction?.path) : "";
+  const actionName = !isLocal && rawAction ? asText(rawAction.name) : "";
+  const rawContext = !isLocal && rawAction ? rawAction.context : undefined;
   const context =
     rawContext && typeof rawContext === "object" ? (rawContext as Record<string, unknown>) : {};
   const [pending, setPending] = useState(false);
-  // L2 提交型：只有"绑定了动作 + 宿主已接提交通道 + 这张卡片还是最新修订"才可点。
-  // 其余情况保持可见但禁用并写明原因——比"点了没反应"更容易解释。
-  const usable = Boolean(actionName) && Boolean(ctx.submit) && ctx.canSubmit !== false;
+  // 提交型：绑定了动作 + 宿主已接提交通道 + 这张卡片还是最新修订，三者齐备才可点。
+  // 本地型：只要宿主给了本地通道、动作带 op 与 path 就可点——与提交通道、修订、联网都无关。
+  // 两种都保持可见但禁用并写明原因，比"点了没反应"更容易解释。
+  const usable = isLocal
+    ? Boolean(ctx.localAction) && Boolean(localOp) && Boolean(localPath)
+    : Boolean(actionName) && Boolean(ctx.submit) && ctx.canSubmit !== false;
   // 已提交过（幂等键命中）与"正在提交"是两件事：前者一直保持，后者只到本轮结束。
-  const alreadySubmitted = Boolean(actionName) && (ctx.isSubmitted?.(id, actionName) ?? false);
+  // 本地动作不提交，因此不参与幂等判定。
+  const alreadySubmitted = !isLocal && Boolean(actionName) && (ctx.isSubmitted?.(id, actionName) ?? false);
   const disabled = !usable || pending || alreadySubmitted;
-  const title = !actionName
-    ? "该按钮未绑定动作"
-    : alreadySubmitted
-      ? `已提交「${actionName}」，不会重复执行`
-      : pending
-        ? "正在提交…"
-        : disabled && ctx.submitHint
-          ? ctx.submitHint
-          : `提交「${actionName}」`;
+  const title = isLocal
+    ? usable
+      ? `本地操作 ${localOp} ${localPath}（不提交、不花 token）`
+      : "当前环境不支持本地交互"
+    : !actionName
+      ? "该按钮未绑定动作"
+      : alreadySubmitted
+        ? `已提交「${actionName}」，不会重复执行`
+        : pending
+          ? "正在提交…"
+          : disabled && ctx.submitHint
+            ? ctx.submitHint
+            : `提交「${actionName}」`;
   return (
     <button
       type="button"
@@ -180,7 +193,13 @@ export function A2uiButton({ id, props, ctx }: A2uiNodeProps): ReactNode {
       data-a2ui-button-variant={form.form ? variantName : undefined}
       data-a2ui-button-state={form.form ? (pending ? "pending" : alreadySubmitted ? "submitted" : "idle") : undefined}
       onClick={() => {
-        if (disabled || !ctx.submit || !actionName) return;
+        if (disabled) return;
+        // 本地动作：只改本卡 dataModel，不组载荷、不发请求（因此也没有 pending 与幂等键）。
+        if (isLocal) {
+          ctx.localAction?.({ op: localOp, path: localPath, value: rawAction?.value });
+          return;
+        }
+        if (!ctx.submit || !actionName) return;
         setPending(true);
         // 提交会起一轮 run：pending 维持到该轮结束，避免同一个按钮被连点两次。
         void Promise.resolve(

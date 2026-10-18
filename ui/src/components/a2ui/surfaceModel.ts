@@ -143,3 +143,45 @@ export function safeLabel(value: unknown, maxLen = 60): string {
   const compact = text.replace(/[<>]/g, "").trim();
   return compact.length > maxLen ? `${compact.slice(0, maxLen)}…` : compact;
 }
+
+
+
+/** L1 本地交互（REQ-106）：把一个 local 动作作用到 dataModel 上，返回**新的** dataModel。
+ *
+ * 契约来自 sidecar `a2ui/action.py` 的 `check_local_action`：op 只有 set / toggle / add，
+ * path 是 JSON Pointer，value 是标量。这里做的是**纯内存变换**——不联网、不调用任何工具，
+ * 因此不构成授权旁路；调用方（surface）只需把返回值写回本地状态。
+ *
+ * 边界：沿路径逐层复制（不改原对象），中间层不是对象时替换成空对象，避免把 "/a/b"
+ * 写进一个字符串导致运行时报错；op 不认识时原样返回，不抛异常、不产生半成品状态。
+ */
+export function applyLocalOp(
+  dataModel: Record<string, unknown>,
+  op: string,
+  pointer: string,
+  value?: unknown,
+): Record<string, unknown> {
+  if (!pointer || !pointer.startsWith("/")) return dataModel;
+  if (op !== "set" && op !== "toggle" && op !== "add") return dataModel;
+  const segments = pointer
+    .slice(1)
+    .split("/")
+    .map((segment) => segment.replace(/~1/g, "/").replace(/~0/g, "~"));
+  const root: Record<string, unknown> = { ...dataModel };
+  let cursor: Record<string, unknown> = root;
+  for (let index = 0; index < segments.length - 1; index += 1) {
+    const key = segments[index]!;
+    const next = cursor[key];
+    cursor[key] =
+      next && typeof next === "object" && !Array.isArray(next)
+        ? { ...(next as Record<string, unknown>) }
+        : {};
+    cursor = cursor[key] as Record<string, unknown>;
+  }
+  const leaf = segments[segments.length - 1]!;
+  if (op === "set") cursor[leaf] = value;
+  else if (op === "toggle") cursor[leaf] = !cursor[leaf];
+  else cursor[leaf] = (typeof cursor[leaf] === "number" ? (cursor[leaf] as number) : 0)
+    + (typeof value === "number" ? value : 0);
+  return root;
+}

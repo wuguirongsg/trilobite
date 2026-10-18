@@ -7,7 +7,7 @@
  * chamfer-tr 切角），内层组件一律走 tokens.ts 的令牌。
  */
 
-import { Fragment, lazy, Suspense, useCallback, useMemo } from "react";
+import { Fragment, lazy, Suspense, useCallback, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useThemeStore } from "../../stores/themeStore";
 import { A2UI_COMPONENTS } from "./catalog";
@@ -19,7 +19,7 @@ import "./themes/recipes.css";
 import "./themes/cleanroom.css";
 import { styleProfileForTheme } from "./themes/recipes";
 import { buildIdempotencyKey, isSnapshotStale, useSurfaceActionStore } from "./submit";
-import { buildSurfaceTree, safeLabel } from "./surfaceModel";
+import { applyLocalOp, buildSurfaceTree, safeLabel } from "./surfaceModel";
 import { SHAPE, TEXT } from "./tokens";
 import type { A2uiComponentDef, A2uiSurfaceSnapshot, A2uiTreeNode } from "./types";
 
@@ -76,6 +76,24 @@ export function A2uiSurfaceCard({ snapshot }: { snapshot: A2uiSurfaceSnapshot })
   const latestRevisions = useSurfaceActionStore((state) => state.latestRevisions);
   const submittedKeys = useSurfaceActionStore((state) => state.submittedKeys);
   const tree = useMemo(() => buildSurfaceTree(snapshot.components), [snapshot.components]);
+  // L1 本地交互（REQ-106）：dataModel 从"快照里的一段只读数据"变成"这张卡片自己的可变状态"。
+  // local 动作只改这里——不组载荷、不发请求、不进上下文，因此不花 token、不起 run。
+  // 刷新 / 换窗口回到快照值：本地状态属于这次渲染，不是持久化（持久化是另一条线的事）。
+  const [dataModel, setDataModel] = useState<Record<string, unknown>>(snapshot.dataModel);
+  // 快照换代（模型原地更新了同一 surface）时本地状态回到新快照：旧版本的本地改动不该串到新版本。
+  // 渲染期重置是 React 认可的派生写法——只在 key 变化时执行一次，不会循环。
+  const snapshotKey = `${snapshot.surfaceId}:${snapshot.revision}`;
+  const initializedKey = useRef(snapshotKey);
+  if (initializedKey.current !== snapshotKey) {
+    initializedKey.current = snapshotKey;
+    setDataModel(snapshot.dataModel);
+  }
+  const runLocalAction = useCallback(
+    (action: { op: string; path: string; value?: unknown }) => {
+      setDataModel((prev) => applyLocalOp(prev, action.op, action.path, action.value));
+    },
+    [],
+  );
   // "已提交"是**按按钮**判定的（同一张卡上的另一个选项仍然可以改选）：
   // 命中幂等键说明这颗按钮的这次选择已经落进会话，再点也只是重复。
   const isSubmitted = useCallback(
@@ -97,22 +115,24 @@ export function A2uiSurfaceCard({ snapshot }: { snapshot: A2uiSurfaceSnapshot })
   const canSubmit = Boolean(submit) && a2uiSubmit && submitHint === "";
   const ctx = useMemo(
     () => ({
-      dataModel: snapshot.dataModel,
+      dataModel,
       surfaceId: snapshot.surfaceId,
       revision: snapshot.revision,
       submit,
       canSubmit,
       submitHint,
       isSubmitted,
+      localAction: runLocalAction,
     }),
     [
-      snapshot.dataModel,
+      dataModel,
       snapshot.surfaceId,
       snapshot.revision,
       submit,
       canSubmit,
       submitHint,
       isSubmitted,
+      runLocalAction,
     ],
   );
   const title = safeLabel(snapshot.title, 60) || safeLabel(snapshot.summary, 36);

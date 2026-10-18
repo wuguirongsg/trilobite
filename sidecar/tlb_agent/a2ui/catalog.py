@@ -170,7 +170,10 @@ _COMPONENTS: dict[str, dict[str, Any]] = {
             "label": {"type": "string", "required": True, "maxLength": 60},
             "variant": {"type": "enum", "values": list(_BUTTON_VARIANTS)},
             "icon": {"type": "enum", "values": sorted(ICON_NAMES)},
-            # action 是 L2 提交型的唯一入口，必须带 name
+            # action 是交互入口，两种形态（REQ-106）：
+            # - 提交型（默认，kind=submit）：必须带 name，点击产生一次可见提交、起一轮 run；
+            # - 本地型（kind=local）：不带 name/context，只在前端改本卡 dataModel，
+            #   不提交、不进上下文、不花 token。适合翻多步表单、展开折叠、本地切换视图。
             "action": {"type": "action"},
         },
     },
@@ -410,7 +413,7 @@ def _prop_token(key: str, spec: dict[str, Any]) -> str:
     elif kind == "binding":
         text = "str|{path}"
     elif kind == "action":
-        text = "{name,context}"
+        text = "{name,context}|{kind:local,op,path,value}"
     elif kind == "url":
         text = "http(s)URL"
     else:

@@ -42,6 +42,8 @@ export interface A2uiRenderContext {
   submitHint?: string;
   /** true = 这颗按钮已经提交过：同一动作重复点击不会再执行（幂等键命中）。 */
   isSubmitted?: (componentId: string, actionName: string) => boolean;
+  /** L1：把一个 local 动作作用到本地 dataModel（不提交、不起 run、不花 token）。 */
+  localAction?: (action: { op: string; path: string; value?: unknown }) => void;
 }
 
 export interface A2uiNodeProps {

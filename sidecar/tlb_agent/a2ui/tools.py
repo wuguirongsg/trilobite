@@ -120,6 +120,10 @@ def _build_render_ui(conversation_id: str):
             不要只在正文里列选项让用户手打。
             Button.action / ChoiceGroup.action / Form.action 均已接通 L2 提交：用户点按会成为
             一次结构化提交回传，据此继续；同一修订、同一组件、同一动作只执行一次。
+            Button.action 另有本地型 {kind:"local", op:"set|toggle|add", path:"/字段", value?}：
+            只在前端改本卡 dataModel，不提交、不起 run、不花 token，适合多步向导翻页
+            （op:"add" 改 /step）、展开折叠（op:"toggle"）、本地切换视图。local 动作**不得**
+            承载任何需要我知道的内容或副作用（那些一律走提交型 action）；Tabs 自带本地切换。
 
         单次最多 40 条消息、60 个组件；单 surface 最多 200 个组件、深度 20。
         校验失败会返回 errors（标准 VALIDATION_FAILED），请修正后重试一次；
