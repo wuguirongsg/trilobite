@@ -188,3 +188,40 @@ def test_restart_retains_events_without_replaying_side_effects(tmp_path):
         await asyncio.sleep(0.02)
 
     asyncio.run(exercise())
+
+
+class _UpstreamError(Exception):
+    def __init__(self, message: str, status_code: int):
+        super().__init__(message)
+        self.status_code = status_code
+
+
+def test_runner_failure_carries_provider_specific_hint(tmp_path):
+    """OpenCode 的空正文 500 要带上“Key 可能过期”的可执行提示。"""
+
+    async def exercise() -> None:
+        chat_admission.reset()
+
+        async def failing_runner(_req):
+            raise _UpstreamError("Error code: 500", 500)
+            yield  # pragma: no cover - 保持异步生成器语义
+
+        supervisor = ChatRunSupervisor(tmp_path / "runs.db", failing_runner)
+        req = make_req("r1", "c1", "t1")
+        req._run_llm_config = {
+            "provider": "opencode",
+            "baseUrl": "https://opencode.ai/inference/go/openai/v1",
+        }
+        result = await supervisor.start(req, provider="opencode")
+        assert result.kind == "started"
+        await asyncio.sleep(0.05)
+
+        record = supervisor.get_run("r1")
+        assert record is not None and record.status == "failed"
+        assert "API Key" in record.error
+        events = supervisor.events_after("r1", 0)
+        assert events[-1]["type"] == "error"
+        assert events[-1]["message"].startswith("Error code: 500")
+        assert "opencode.ai/console" in events[-1]["message"]
+
+    asyncio.run(exercise())

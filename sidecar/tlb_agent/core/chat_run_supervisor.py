@@ -23,6 +23,7 @@ from tlb_agent.core.observability import correlation
 from tlb_agent.core.paths import data_root
 from tlb_agent.core.models import ChatRequest
 from tlb_agent.core.llm import prepare_run_llm
+from tlb_agent.core.llm_errors import describe_llm_error
 
 logger = logging.getLogger("tlb_agent.chat_runs")
 
@@ -410,10 +411,16 @@ class ChatRunSupervisor:
             self._emit(run_id, {"type": "cancelled"})
             self._log_terminal(run_id, req, "chat.run.cancelled")
         except Exception as exc:  # noqa: BLE001 - surface any runner failure as a run error
-            self._store.update_run(
-                run_id, status="failed", finished_at=time.time(), error=str(exc)
+            config = getattr(req, "_run_llm_config", None) or {}
+            message = describe_llm_error(
+                exc,
+                provider=str(config.get("provider") or ""),
+                base_url=str(config.get("baseUrl") or ""),
             )
-            self._emit(run_id, {"type": "error", "message": str(exc)})
+            self._store.update_run(
+                run_id, status="failed", finished_at=time.time(), error=message
+            )
+            self._emit(run_id, {"type": "error", "message": message})
             self._log_terminal(run_id, req, "chat.run.failed")
         finally:
             await chat_admission.release(run_id)
