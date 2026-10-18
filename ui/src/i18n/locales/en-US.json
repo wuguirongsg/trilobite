@@ -395,6 +395,9 @@
       "failed_description": "Failed: {{action}}",
       "done": "Done",
       "failed": "Failed",
+      "snnSource": "SNN initiated",
+      "snnSourceCount": "SNN initiated {{count}} calls",
+      "snnSourceHint": "SNN selected and initiated this tool call. The tool status shows its execution result.",
       "input": "Input",
       "output": "Output",
       "browser": {

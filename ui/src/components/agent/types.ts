@@ -74,6 +74,8 @@ export interface ToolDisplay {
 
 export interface ToolCall {
   name: string;
+  /** Set only from the executor event, never inferred from tool arguments/text. */
+  source?: "snn";
   input: Record<string, unknown>;
   output?: string;
   status: "running" | "done" | "error";

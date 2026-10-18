@@ -1,4 +1,4 @@
-import { Bot, ChevronDown } from "lucide-react";
+import { Bot, ChevronDown, Cpu } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useT, type TFunction } from "../../i18n";
 import { AnimatedEllipsis } from "./AnimatedEllipsis";
@@ -8,6 +8,21 @@ import { summarizeToolCalls } from "./streamBlocks";
 import type { ToolCall } from "./types";
 
 // ── 可折叠工具调用块 ──────────────────────────────────────────
+
+function SnnOrigin({ count }: { count?: number }) {
+  const t = useT();
+  return (
+    <div className="px-2 pb-2">
+      <span
+        className="inline-flex max-w-full items-center gap-1 rounded px-1.5 py-0.5 font-sans text-[11px] leading-4 font-medium bg-secondary-container text-[color:var(--ink-on-secondary-container)]"
+        title={t("agent.tools.snnSourceHint")}
+      >
+        <Cpu size={12} aria-hidden="true" className="shrink-0" />
+        <span>{count === undefined ? t("agent.tools.snnSource") : t("agent.tools.snnSourceCount", { count })}</span>
+      </span>
+    </div>
+  );
+}
 
 function browserTarget(value: unknown): string {
   if (typeof value !== "string" || !value.trim()) return "";
@@ -115,6 +130,8 @@ export function ToolCallBlock({ tc }: { tc: ToolCall }) {
         />
       </button>
 
+      {tc.source === "snn" && <SnnOrigin />}
+
       {expanded && (
         <div className="border-t border-outline-variant/20 px-3 pb-2.5 pt-2 space-y-2 bg-surface-container-lowest/50">
           {files.length > 0 && (
@@ -167,6 +184,7 @@ export function ToolCallGroup({ tools, streaming }: { tools: ToolCall[]; streami
   }, [anyRunning, anyError, streaming]);
 
   const summary = summarizeToolCalls(tools);
+  const snnCount = tools.filter((tool) => tool.source === "snn").length;
 
   return (
     <div className="w-full rounded-lg border border-outline-variant/40 bg-surface text-xs overflow-hidden font-mono shadow-sm">
@@ -189,6 +207,7 @@ export function ToolCallGroup({ tools, streaming }: { tools: ToolCall[]; streami
           className={`text-on-surface-variant/40 transition-transform duration-200 ${open ? "rotate-180" : ""}`}
         />
       </button>
+      {snnCount > 0 && <SnnOrigin count={snnCount} />}
       <div className={`border-t border-outline-variant/20 p-1.5 space-y-1.5 bg-surface-container-lowest/50 ${open ? "" : "hidden"}`}>
         {tools.map((tool, index) => (
           <ToolCallBlock key={`${tool.name}-${index}`} tc={tool} />

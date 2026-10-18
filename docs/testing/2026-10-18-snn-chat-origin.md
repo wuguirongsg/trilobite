@@ -1,0 +1,29 @@
+# SNN 对话工具来源标记
+
+状态：implemented（来源透传、显示与保存）；SNN 行动能力仍为 experimental。后续真实场景由用户测试。
+
+## 本次实现
+
+- 仅接受执行器 SSE 事件顶层 `source: "snn"`；不根据工具名、参数或模型文本猜测来源。
+- 单次工具卡片显示带 CPU 图标的“SNN 自主发起”，运行中、成功、失败均保留；来源不代表执行成功。
+- 连续调用折叠组显示“SNN 自主发起 N 次”；展开后可查看具体每次调用。普通调用不会带该标记。
+- 来源随 blocks/toolCalls 写入现有会话存储，并纳入保存指纹。切换会话及重启后从新保存的历史恢复。
+- 旧历史若缺少来源字段则保持无标记，不反推来源。已存在事件中的顶层来源在 SSE 重放时按同一路径恢复。
+
+## 验证
+
+- 定向：ToolCallBlock / chatRunClient / convStorage / streamBlocks / MessageBubble 共 100 项通过。
+- 前端全量：63 个文件、516 项通过。
+- TypeScript 无错误；生产构建通过（保留既有 Browserslist、chunk size、动态导入提示）。
+- impeccable detect 本次目标文件结果 `[]`。
+- 使用真实 ToolCallBlock/ToolCallGroup 与 App.css 的临时本地夹具，核对 1280px 与 360px、浅色与深色、运行/完成/失败、普通调用与混合折叠组；标签可见且无挤压。临时页面已删除。
+- 截图是组件夹具，未声称本次执行真实 SNN 任务或验证持续学习。未调用外部模型。
+- 按原 `pnpm tauri dev --no-watch --config src-tauri/tauri.no-watch.conf.json` 重启开发版，避免无文件监听服务器继续提供缓存旧组件。
+
+![卡片来源标记](assets/snn-origin/card-preview.png)
+
+完整截图：[浅色宽屏](assets/snn-origin/light-wide.png)、[深色宽屏](assets/snn-origin/dark-wide.png)、[浅色窄屏](assets/snn-origin/light-narrow.png)、[深色窄屏](assets/snn-origin/dark-narrow.png)。
+
+## 用户接手
+
+在重启后的开发版发起项目分析任务，检查实际由 SNN 发起的文件读取/搜索是否带标记，观察是否选择合理文件、及时停止。SNN 决策停止或让给大模型时，不会生成虚假的工具标记。本次不扩展接话、联网动作或持续学习能力。

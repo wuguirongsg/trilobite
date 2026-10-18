@@ -7,11 +7,26 @@ import {
   convContentUnchanged,
   getConvIndexSync,
   isArchived,
+  loadConvMessages,
   refreshConvIndex,
   rememberConvContent,
   toSidecarChatHistory,
 } from "./convStorage";
 import type { ConvMeta, Message } from "./types";
+
+describe("tool decision source persistence", () => {
+  it("includes provenance-only changes in save fingerprints and restores saved metadata", async () => {
+    const ordinary: Message[] = [{ role: "assistant", content: "", toolCalls: [
+      { name: "read_file", input: { path: "README.md" }, output: "ok", status: "done" },
+    ] }];
+    const snn = structuredClone(ordinary);
+    snn[0].toolCalls![0].source = "snn";
+    expect(convContentFingerprint(snn)).not.toEqual(convContentFingerprint(ordinary));
+    invokeMock.mockResolvedValueOnce(JSON.stringify(snn));
+    const restored = await loadConvMessages("snn-history-roundtrip");
+    expect(restored[0].toolCalls?.[0].source).toBe("snn");
+  });
+});
 
 const { invokeMock } = vi.hoisted(() => ({ invokeMock: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: invokeMock }));

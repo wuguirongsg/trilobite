@@ -395,6 +395,9 @@
       "failed_description": "执行失败：{{action}}",
       "done": "已完成",
       "failed": "失败",
+      "snnSource": "SNN 自主发起",
+      "snnSourceCount": "SNN 自主发起 {{count}} 次",
+      "snnSourceHint": "本次工具调用由 SNN 选择并发起，执行结果以工具状态为准。",
       "input": "输入",
       "output": "输出",
       "browser": {

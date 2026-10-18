@@ -368,6 +368,7 @@ async function applyRunEvent(
     patchTarget(conversationId, targetMessageId, (last) =>
       patchMessageBlocks(last, applyToolStart(last.blocks, {
         name: evt.name as string,
+        ...(evt.source === "snn" ? { source: "snn" as const } : {}),
         input: (evt.input as Record<string, unknown>) ?? {},
         status: "running",
       })),
@@ -377,8 +378,9 @@ async function applyRunEvent(
     const toolOutput = evt.output as string | undefined;
     const toolOk = evt.ok !== false;
     const toolDisplay = evt.display as ToolDisplay | undefined;
+    const toolSource = evt.source === "snn" ? "snn" as const : undefined;
     patchTarget(conversationId, targetMessageId, (last) =>
-      patchMessageBlocks(last, applyToolEnd(last.blocks, toolName, toolOutput, toolOk, toolDisplay)),
+      patchMessageBlocks(last, applyToolEnd(last.blocks, toolName, toolOutput, toolOk, toolDisplay, toolSource)),
     );
     if (PLAN_LIFECYCLE_TOOLS.has(toolName) && toolOutput) {
       const planId = parsePlanId(toolOutput);

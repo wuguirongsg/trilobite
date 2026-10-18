@@ -144,6 +144,7 @@ export function convContentFingerprint(messages: Message[]): string {
     toolCalls: (m.toolCalls ?? []).map((c) => ({
       name: c.name,
       status: c.status,
+      source: c.source ?? null,
       output: c.output ?? "",
     })),
   })));
