@@ -468,10 +468,11 @@ def test_expression_pack_components_declared():
     assert {"Chip", "Stat", "Section"} <= set(COMPONENTS)
     assert set(COMPONENTS["Chip"]["props"]) == {"label", "icon", "tone"}
     assert COMPONENTS["Chip"]["props"]["label"]["required"] is True
-    assert set(COMPONENTS["Stat"]["props"]) == {"value", "label", "hint", "tone"}
+    # icon 是 REQ-110 加的视觉锚点槽位：骨架组件不给图标位，整张界面就只能靠文字分层。
+    assert set(COMPONENTS["Stat"]["props"]) == {"value", "label", "hint", "tone", "icon"}
     assert COMPONENTS["Stat"]["props"]["value"]["required"] is True
     assert COMPONENTS["Section"]["children"] == ("children",)
-    assert set(COMPONENTS["Section"]["props"]) == {"children", "title", "subtitle", "variant", "accent"}
+    assert set(COMPONENTS["Section"]["props"]) == {"children", "title", "subtitle", "variant", "accent", "icon"}
     assert COMPONENTS["Section"]["props"]["accent"]["values"] == ["primary", "secondary", "warning", "danger"]
     assert catalog_schema()["components"]["Chip"]["props"]["tone"]["values"] == [
         "neutral",

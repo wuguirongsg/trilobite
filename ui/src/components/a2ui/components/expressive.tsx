@@ -84,7 +84,11 @@ export function A2uiStat({ props }: A2uiNodeProps): ReactNode {
   return (
     <div className="a2ui-stat flex min-w-0 flex-col" data-a2ui-tone={tone}>
       <span className={`${emphasize.statValue} ${toneText(tone)} ${form.value}`}>{value}</span>
-      <span className={`${TEXT.label.m} text-on-surface-variant`}>{label}</span>
+      {/* 图标的颜色跟随 tone（与数值同色）：要的是"这个数字是什么"，不是另起一套配色 */}
+      <span className={`${TEXT.label.m} inline-flex items-center gap-1 text-on-surface-variant`}>
+        <A2uiGlyph name={props.icon} size="s" className="" />
+        {label}
+      </span>
       {hint ? (
         <span data-a2ui-stat-hint={form.hint} className={`${TEXT.label.s} text-on-surface-variant`}>
           {hint}
@@ -105,7 +109,12 @@ export function A2uiSection({ props, childNodes }: A2uiNodeProps): ReactNode {
       {title || subtitle ? (
         <header className={`flex ${editorial ? "items-baseline justify-between gap-3" : "flex-col gap-0.5"}`}>
           {/* preflight 关闭：h3/p 的浏览器默认外边距必须显式清掉，否则分组间距会失控 */}
-          {title ? <h3 className={`a2ui-section-title m-0 ${emphasize.sectionTitle} text-on-surface`}>{title}</h3> : null}
+          {title ? (
+            <h3 className={`a2ui-section-title m-0 inline-flex items-center gap-1.5 ${emphasize.sectionTitle} text-on-surface`}>
+              <A2uiGlyph name={props.icon} size="m" className="" />
+              {title}
+            </h3>
+          ) : null}
           {subtitle ? <p className={`a2ui-section-subtitle m-0 ${TEXT.label.m} text-on-surface-variant`}>{subtitle}</p> : null}
         </header>
       ) : null}

@@ -7,6 +7,7 @@ import type { ReactNode } from "react";
 import * as Tabs from "@radix-ui/react-tabs";
 import type { A2uiNodeProps } from "../catalog";
 import { A2UI_FORM_FLAGS, tabsFormClasses } from "../formFlags";
+import { A2uiGlyph } from "./primitives";
 import { safeLabel } from "../surfaceModel";
 import {
   ALIGN,
@@ -79,7 +80,12 @@ export function A2uiCard({ props, childNodes }: A2uiNodeProps): ReactNode {
   return (
     <section className={`a2ui-card flex flex-col gap-2 ${SHAPE.m} p-3.5 ${variant}`} data-a2ui-card-variant={typeof props.variant === "string" ? props.variant : DEFAULT_CARD_VARIANT}>
       {/* preflight 关闭：h4 的浏览器默认外边距会把分组间距撑得很大，必须显式 m-0 */}
-      {title ? <h4 className={`a2ui-card-title m-0 ${TEXT.title.m} text-on-surface`}>{title}</h4> : null}
+      {title ? (
+        <h4 className={`a2ui-card-title m-0 inline-flex items-center gap-1.5 ${TEXT.title.m} text-on-surface`}>
+          <A2uiGlyph name={props.icon} size="m" className="" />
+          {title}
+        </h4>
+      ) : null}
       {childNodes}
     </section>
   );

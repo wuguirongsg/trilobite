@@ -47,14 +47,17 @@ ICON_NAMES: frozenset[str] = frozenset({
     "arrow-left",
     "arrow-right",
     "book",
+    "building",
     "calendar",
     "check",
     "chevron-down",
     "chevron-right",
     "clock",
+    "cloud",
     "code",
     "copy",
     "download",
+    "droplet",
     "edit",
     "external-link",
     "eye",
@@ -71,6 +74,7 @@ ICON_NAMES: frozenset[str] = frozenset({
     "moon",
     "pause",
     "phone",
+    "plane",
     "play",
     "plus",
     "refresh-cw",
@@ -79,13 +83,19 @@ ICON_NAMES: frozenset[str] = frozenset({
     "settings",
     "share",
     "shield",
+    "shopping-bag",
     "star",
     "sun",
     "tag",
     "terminal",
+    "thermometer",
+    "train",
     "trash",
+    "trending-up",
     "upload",
     "user",
+    "utensils",
+    "wind",
     "x",
     "zap",
 })
@@ -162,6 +172,9 @@ _COMPONENTS: dict[str, dict[str, Any]] = {
             "children": {"type": "childlist", "required": True},
             "variant": {"type": "enum", "values": list(_CARD_VARIANTS)},
             "title": {"type": "string", "maxLength": 120},
+            # 标题前的图标：让一张卡片第一眼能"被认出是什么"，而不只是读一行字。
+            # 视觉锚点必须有骨架组件承载——Icon 作为独立节点只能并列摆放，挂不到标题上。
+            "icon": {"type": "enum", "values": sorted(ICON_NAMES)},
         },
     },
     "Button": {
@@ -213,6 +226,8 @@ _COMPONENTS: dict[str, dict[str, Any]] = {
             "label": {"type": "string", "required": True, "maxLength": 40},
             "hint": {"type": "string", "maxLength": 80},
             "tone": {"type": "enum", "values": list(_TONES)},
+            # 指标前的图标：一排数字里，图标是最省字的"这列是什么"。
+            "icon": {"type": "enum", "values": sorted(ICON_NAMES)},
         },
     },
     "Section": {
@@ -223,6 +238,8 @@ _COMPONENTS: dict[str, dict[str, Any]] = {
             "subtitle": {"type": "string", "maxLength": 200},
             "variant": {"type": "enum", "values": ["plain", "editorial"]},
             "accent": {"type": "enum", "values": ["primary", "secondary", "warning", "danger"]},
+            # 分组标题的图标：界面骨架靠它区分层级，而不是靠加粗。
+            "icon": {"type": "enum", "values": sorted(ICON_NAMES)},
         },
     },
     "NewsItem": {

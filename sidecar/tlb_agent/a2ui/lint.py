@@ -56,6 +56,7 @@ RULES: dict[str, str] = {
     "L5": "容器嵌套：Card / Section 不要连续套 3 层以上",
     "L6": "图片：同容器别放 2 张以上；条目里的图要给 size 或 ratio",
     "L7": "提交型交互：独立选择组必须能提交；Form 里的字段要有唯一 name 且不要自带 action",
+    "L8": "视觉锚点：整张界面没有任何图标或图片，读起来会像一份文档",
 }
 
 # L7 表单字段数：技能「一屏 ≤8」的同构约束；一次提交上限是 20 键 / 2048 字节。
@@ -233,10 +234,16 @@ def lint_surface(components: list[dict[str, Any]]) -> list[dict[str, Any]]:
     colored_roles: set[str] = set()
     colored_hits = 0
     entries = 0
+    # L8 视觉锚点（REQ-110）：整张界面一处图标/图片都没有时，读起来就是一份文档。
+    # 只数"真的会画出来的东西"——Icon/Image 节点、骨架组件上的 icon、条目自带的图。
+    # 另记分组骨架数量：没有 Section/Card 的界面（纯列表、单卡片）本来就不需要图标，
+    # 拿它报警只会变成噪声。
+    visual_anchors = 0
+    group_hosts = 0
     visited: set[str] = set()
 
     def walk(cid: str, parent: str | None, parent_wrap: bool, grouping: int, trail: str) -> int:
-        nonlocal colored_hits, entries
+        nonlocal colored_hits, entries, visual_anchors, group_hosts
         comp = index.get(cid)
         if not isinstance(comp, dict):
             return 0
@@ -314,6 +321,17 @@ def lint_surface(components: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     '缩略图给 size="s" 或 ratio="1:1"，否则一张图会占掉半屏',
                 ))
 
+        # L8 视觉锚点（汇总到外层判定）：只数真的会画出来的东西。
+        if name in _GROUPING:
+            group_hosts += 1
+        picture = props.get("image") or props.get("imageUrl") or props.get("src")
+        if (
+            name in ("Icon", "Image")
+            or (isinstance(props.get("icon"), str) and props["icon"])
+            or (isinstance(picture, str) and picture)
+        ):
+            visual_anchors += 1
+
         if name in _ENTRIES:
             entries += 1
 
@@ -386,6 +404,17 @@ def lint_surface(components: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "L3", "warn", "/components/root",
             f"条目型组件共 {entries} 条",
             "只保留重点条目，其余收进 DataTable 或按分类拆 Tabs",
+        ))
+
+    # L8 视觉锚点：一次确认、一条提示这种小卡片不该被要求配图标，纯列表/单卡片也不需要；
+    # 只对"有分组骨架（Section/Card）却一处图标/图片都没有"的界面提醒——这正是界面
+    # 退化成一份文档的形态（6 个组件以下通常本来就只有一两句话）。
+    if visual_anchors == 0 and group_hosts > 0 and len(index) >= 6:
+        issues.append(_issue(
+            "L8", "warn", "/components/root",
+            "整张界面没有任何图标或图片",
+            "给 Section / Card / Stat 挂 icon（cloud / droplet / user / calendar…），"
+            "或在合适的地方放一张真实图片：纯文字骨架读起来像文档",
         ))
 
     return issues

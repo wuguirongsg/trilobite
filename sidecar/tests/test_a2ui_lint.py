@@ -304,7 +304,7 @@ BASELINE_TASK_OVERVIEW = [
     {"id": "s3", "component": "Stat", "props": {"value": "1", "label": "已逾期", "hint": "截至 10-06"}},
     {"id": "s4", "component": "Stat", "props": {"value": "2", "label": "本周到期", "hint": "10-06 ~ 10-12"}},
     {"id": "priority", "component": "Section", "props": {
-        "title": "优先处理", "subtitle": "3 条", "variant": "plain", "children": ["priorityRow"]}},
+        "title": "优先处理", "subtitle": "3 条", "variant": "plain", "icon": "zap", "children": ["priorityRow"]}},
     {"id": "priorityRow", "component": "Row", "props": {"children": ["p1", "p2", "p3"], "gap": "s", "wrap": True}},
     {"id": "p1", "component": "Chip", "props": {"label": "P0 · 修复登录超时", "tone": "error"}},
     {"id": "p2", "component": "Chip", "props": {"label": "P0 · 补齐 R0 候选截图", "tone": "error"}},
@@ -332,7 +332,7 @@ BASELINE_COMPARISON = [
     {"id": "s2", "component": "Stat", "props": {"value": "$1.2k", "label": "月成本最低", "hint": "方案 A（口径：示例）"}},
     {"id": "s3", "component": "Stat", "props": {"value": "42 ms", "label": "最低延迟", "hint": "方案 C", "tone": "primary"}},
     {"id": "tableSection", "component": "Section", "props": {
-        "title": "方案对比", "subtitle": "成本 / 延迟 / 运维", "variant": "plain", "children": ["tbl"]}},
+        "title": "方案对比", "subtitle": "成本 / 延迟 / 运维", "variant": "plain", "icon": "trending-up", "children": ["tbl"]}},
     {"id": "tbl", "component": "DataTable", "props": {
         "caption": "数值为示例口径，用于固定对比样本",
         "columns": ["方案", "月成本", "延迟", "运维复杂度", "适用场景"],
@@ -353,7 +353,7 @@ BASELINE_RADIX_TRIAL = [
     {"id": "intro", "component": "Text", "props": {
         "text": "本 Sprint 有 8 项待收口，其中 5 项需要在真实生成场景中验证。", "variant": "body"}},
     {"id": "open", "component": "Section", "props": {
-        "title": "未收口项", "subtitle": "按优先级梳理", "children": ["tabs"]}},
+        "title": "未收口项", "subtitle": "按优先级梳理", "icon": "list", "children": ["tabs"]}},
     {"id": "tabs", "component": "Tabs", "props": {"titles": ["任务", "验收说明"], "children": ["table", "details"]}},
     {"id": "table", "component": "DataTable", "props": {
         "caption": "功能与验收重点",
@@ -550,3 +550,49 @@ def test_l7_canonical_form_shape_is_clean():
         _choice("q2", name="tabs"),
     ]
     assert lint_surface(components) == []
+
+
+
+# ── L8 视觉锚点（REQ-110）───────────────────────────────────────────────────
+
+def test_l8_grouped_sections_without_any_icon_is_warn():
+    """有分组骨架却一处图标/图片都没有 = 界面退化成文档；给 warn，不拦产出。"""
+    comps = [
+        _col(["s1", "s2", "t3"]),
+        {"id": "s1", "component": "Section", "props": {"title": "今天", "children": ["t1"]}},
+        _text("t1", "甲"),
+        {"id": "s2", "component": "Section", "props": {"title": "明天", "children": ["t2"]}},
+        _text("t2", "乙"),
+        _text("t3", "丙"),
+    ]
+    assert "L8" in _rules(_warns(comps))
+    assert _errors(comps) == []
+
+
+def test_l8_section_icon_satisfies_anchor():
+    comps = [
+        _col(["s1"]),
+        {"id": "s1", "component": "Section", "props": {"title": "今天", "icon": "cloud", "children": ["t1"]}},
+        _text("t1", "晴"),
+    ]
+    assert lint_surface(comps) == []
+
+
+def test_l8_entry_image_satisfies_anchor():
+    """条目自带的图也算视觉锚点：有缩略图的列表不是纯文字。"""
+    comps = [
+        _col(["s1"]),
+        {"id": "s1", "component": "Section", "props": {"title": "候选", "children": ["e1"]}},
+        {"id": "e1", "component": "EntityItem", "props": {"title": "实体", "image": "https://example.com/a.png"}},
+    ]
+    assert lint_surface(comps) == []
+
+
+def test_l8_single_card_needs_no_icon():
+    """单张卡片（一次确认 / 一条提示）不该被要求配图标。"""
+    comps = [
+        _col(["card"]),
+        {"id": "card", "component": "Card", "props": {"children": ["t1"]}},
+        _text("t1", "已保存"),
+    ]
+    assert lint_surface(comps) == []

@@ -55,7 +55,24 @@ import {
   TrashIcon,
   UploadIcon,
 } from "@radix-ui/react-icons";
-import { Book, Folder, MapPin, Shield, Tag, Terminal } from "lucide-react";
+import {
+  Book,
+  Building2,
+  Cloud,
+  Droplet,
+  Folder,
+  MapPin,
+  Plane,
+  Shield,
+  ShoppingBag,
+  Tag,
+  Terminal,
+  Thermometer,
+  TrainFront,
+  TrendingUp,
+  Utensils,
+  Wind,
+} from "lucide-react";
 
 export type A2uiIconLib = "radix" | "lucide";
 
@@ -145,6 +162,69 @@ export const A2UI_ICONS: Record<string, A2uiIconEntry> = {
   },
   zap: { lib: "radix", export: "LightningBoltIcon", Comp: LightningBoltIcon },
   eye: { lib: "radix", export: "EyeOpenIcon", Comp: EyeOpenIcon },
+  // 业务语义图标（REQ-110）：Radix Icons 覆盖的是 UI 通用符号，没有温度 / 水滴 / 风向
+  // 这类内容语义。这一批全部走 lucide —— 宁可回退，也不拿形状相近的图形充数
+  //（例如 PaperPlane 是"发送"，替代不了 plane）。
+  droplet: {
+    lib: "lucide",
+    export: "Droplet",
+    note: "Radix Icons 无水滴图标，回退 lucide",
+    Comp: Droplet,
+  },
+  thermometer: {
+    lib: "lucide",
+    export: "Thermometer",
+    note: "Radix Icons 无温度计图标，回退 lucide",
+    Comp: Thermometer,
+  },
+  wind: {
+    lib: "lucide",
+    export: "Wind",
+    note: "Radix Icons 无风图标，回退 lucide",
+    Comp: Wind,
+  },
+  cloud: {
+    lib: "lucide",
+    export: "Cloud",
+    note: "Radix Icons 无云图标，回退 lucide",
+    Comp: Cloud,
+  },
+  "trending-up": {
+    lib: "lucide",
+    export: "TrendingUp",
+    note: "Radix Icons 无趋势线图标，回退 lucide",
+    Comp: TrendingUp,
+  },
+  "shopping-bag": {
+    lib: "lucide",
+    export: "ShoppingBag",
+    note: "Radix Icons 无购物袋图标，回退 lucide",
+    Comp: ShoppingBag,
+  },
+  plane: {
+    lib: "lucide",
+    export: "Plane",
+    note: "Radix 只有 PaperPlaneIcon（纸飞机 = 发送），含义不同，回退 lucide",
+    Comp: Plane,
+  },
+  train: {
+    lib: "lucide",
+    export: "TrainFront",
+    note: "Radix Icons 无列车图标，回退 lucide",
+    Comp: TrainFront,
+  },
+  utensils: {
+    lib: "lucide",
+    export: "Utensils",
+    note: "Radix Icons 无餐具图标，回退 lucide",
+    Comp: Utensils,
+  },
+  building: {
+    lib: "lucide",
+    export: "Building2",
+    note: "Radix Icons 无楼宇图标，回退 lucide",
+    Comp: Building2,
+  },
 };
 
 /** 解析语义名 → 图标组件；未知名字返回 undefined（调用方给可解释占位，不白屏）。 */
