@@ -71,3 +71,15 @@ it("renders English and unconfigured states", () => {
   const html = renderToStaticMarkup(<SnnLearningView data={{ available: false }} onRefresh={noop} onToggle={noop} onRollback={noop} />);
   expect(html).toContain("SNN learning"); expect(html).toContain("not configured");
 });
+it("explains zero training without treating collection checks as learned habits", () => {
+  const html = renderToStaticMarkup(<SnnLearningView data={{ ...data, samples_total: 0, training_attempts: 0, active_habits: 0, samples: [], trainings: [], collection_attempts: 2, collection_skipped: 2,
+    collections: [{ run_id: "run-source", created: 1, updated: 2, status: "skipped", reason: "snn_already_executed", tool: "read_file" },
+      { run_id: "run-candidate", created: 1, updated: 3, status: "skipped", reason: "candidate_unavailable", tool: "search_files" }],
+  }} onRefresh={noop} onToggle={noop} onRollback={noop} />);
+  expect(html).toContain("任务尚未形成合格示范");
+  expect(html).toContain("已评估 2 轮，2 轮未入队");
+  expect(html).toContain("SNN 已预先取证");
+  expect(html).toContain("读取范围无法映射");
+  expect(html).toContain("仅记录本次版本升级后的任务");
+  expect(html).not.toContain(">已启用<");
+});

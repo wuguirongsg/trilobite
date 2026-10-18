@@ -2436,11 +2436,33 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
     snn_config = await asyncio.to_thread(runtime_config, settings)
     snn_learner = None
     snn_teacher = None
+    snn_collection_finished = False
+
+    async def _snn_collection(reason, tool="", status="skipped"):
+        nonlocal snn_collection_finished
+        if snn_learner is not None:
+            try:
+                await asyncio.to_thread(snn_learner.record_collection, req.run_id, status, reason, tool)
+                snn_collection_finished = status != "observing"
+            except Exception:
+                logger.debug("SNN collection diagnostic unavailable", exc_info=True)
+
+    if snn_config is not None and req.origin == "user":
+        try:
+            from tlb_agent.core.snn_learning import get_learning_store
+            snn_learner = await asyncio.to_thread(get_learning_store, settings)
+        except Exception:
+            logger.exception("SNN learning unavailable; retaining configured policy")
+        if not is_project_bound:
+            await _snn_collection("not_project_bound")
+        elif req.browser_readonly or req.browser_operate or req.visible_browser:
+            await _snn_collection("browser_mode")
+        else:
+            await _snn_collection("collecting", status="observing")
     if (snn_config is not None and is_project_bound and req.origin == "user"
             and not req.browser_readonly and not req.browser_operate and not req.visible_browser):
         try:
-            from tlb_agent.core.snn_learning import TeacherTrace, get_learning_store
-            snn_learner = await asyncio.to_thread(get_learning_store, settings)
+            from tlb_agent.core.snn_learning import TeacherTrace
             if snn_learner is not None:
                 snn_config = await asyncio.to_thread(snn_learner.active)
                 snn_teacher = TeacherTrace(user_text, Path(project_context_workspace), {t.name for t in tools})
@@ -2459,7 +2481,8 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                 # The LLM already sees this evidence. Its later calls are not a
                 # complete independent demonstration of the original task.
                 if snn_teacher is not None:
-                    snn_teacher.valid = False
+                    snn_teacher.reject("snn_already_executed", event["name"])
+                    await _snn_collection(snn_teacher.reason, snn_teacher.rejected_tool)
                 tool_execution_ledger.record_result(event["name"], source="parent", output=event["output"], context={"selector": "snn"})
             else:
                 yield _sse(event)
@@ -2842,9 +2865,13 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                     pass
                 if snn_teacher is not None and final_preview and not had_invariant_fix and not unexecuted_tool_text:
                     try:
-                        await asyncio.to_thread(snn_learner.enqueue, snn_teacher, trace.run_id)
+                        await asyncio.to_thread(snn_learner.enqueue, snn_teacher, req.run_id)
+                        snn_collection_finished = True
                     except Exception:
+                        await _snn_collection("collection_error")
                         logger.exception("SNN demonstration persistence failed")
+                elif snn_teacher is not None:
+                    await _snn_collection("invalid_final")
                 yield _sse(context_usage.final())
                 evolution_event = evolution_lifecycle.finish(succeeded=True)
                 if evolution_event is not None:
@@ -2857,7 +2884,9 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
             tool_names = [tc["name"] for tc in response.tool_calls]
             violations = checker.check_tool_round(tool_names, narration=narration)
             if snn_teacher is not None and (violations or any(name not in {"list_dir", "search_files", "read_file"} for name in tool_names)):
-                snn_teacher.valid = False
+                unsupported = next((name for name in tool_names if name not in {"list_dir", "search_files", "read_file"}), "")
+                snn_teacher.reject("unsupported_tool" if unsupported else "invariant_rejected", unsupported)
+                await _snn_collection(snn_teacher.reason, snn_teacher.rejected_tool)
             for v in violations:
                 yield _sse({
                     "type": "reflection",
@@ -2942,8 +2971,10 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                         except Exception:
                             # A teaching adapter must never turn a successful
                             # normal tool execution into a failed chat run.
-                            snn_teacher.valid = False
+                            snn_teacher.reject("adapter_error", tc["name"])
                             logger.debug("SNN demonstration cannot represent tool arguments", exc_info=True)
+                        if not snn_teacher.valid:
+                            await _snn_collection(snn_teacher.reason, snn_teacher.rejected_tool)
                     round_executions.append({
                         "name": tc["name"],
                         "args": tc.get("args") or {},
@@ -3146,6 +3177,7 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
             trace.finalize("(max tool rounds reached)")
         except Exception:
             pass
+        await _snn_collection("task_budget_exhausted")
         yield _sse(context_usage.final())
         evolution_event = evolution_lifecycle.finish(succeeded=True)
         if evolution_event is not None:
@@ -3153,6 +3185,7 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
         yield _sse({"type": "done"})
 
     except Exception as e:
+        await _snn_collection("task_failed")
         try:
             trace.finalize(f"error: {e}")
         except Exception:
@@ -3161,3 +3194,6 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
         if evolution_event is not None:
             yield _sse(evolution_event)
         yield _sse({"type": "error", "message": str(e)})
+    finally:
+        if snn_teacher is not None and not snn_collection_finished:
+            await _snn_collection("task_interrupted")

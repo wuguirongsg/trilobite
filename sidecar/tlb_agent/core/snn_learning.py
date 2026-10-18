@@ -45,6 +45,14 @@ class TeacherTrace:
         self.steps = []
         self.actions = []
         self.valid = True
+        self.reason = ""
+        self.rejected_tool = ""
+
+    def reject(self, reason: str, tool: str = ""):
+        if self.valid:
+            self.reason = reason
+            self.rejected_tool = tool
+        self.valid = False
 
     def _path(self, value):
         if not isinstance(value, str):
@@ -59,7 +67,7 @@ class TeacherTrace:
         if not self.valid:
             return
         if not ok:
-            self.valid = False
+            self.reject("tool_failed", name)
             return
         selected = None
         for identity, action in self.state.actions.items():
@@ -91,7 +99,7 @@ class TeacherTrace:
                 break
         # Do not silently delete unsupported/error actions then claim ready.
         if selected is None or len(self.steps) >= 5:
-            self.valid = False
+            self.reject("candidate_unavailable" if selected is None else "step_budget", name)
             return
         self.steps.append([self.state.observe(6 - len(self.steps)), selected])
         self.actions.append({"name": name, "args": self.state.actions[selected]["args"]})
@@ -123,6 +131,9 @@ class LearningStore:
                 CREATE TABLE IF NOT EXISTS trainings (
                     id TEXT PRIMARY KEY, sample_id TEXT, created REAL, finished REAL,
                     status TEXT, reason TEXT, parent TEXT, model TEXT, metrics TEXT);
+                CREATE TABLE IF NOT EXISTS collections (
+                    run_id TEXT PRIMARY KEY, created REAL NOT NULL, updated REAL NOT NULL,
+                    status TEXT NOT NULL, reason TEXT NOT NULL, tool TEXT NOT NULL);
             """)
             if self._get(db, "active") is None:
                 seed = Path(config.checkpoint)
@@ -141,6 +152,7 @@ class LearningStore:
             # Crash recovery: the only active pointer change shares the completion transaction.
             db.execute("UPDATE samples SET status='queued' WHERE status='training'")
             db.execute("UPDATE trainings SET status='interrupted',reason='process_restarted',finished=? WHERE status='training'", (time.time(),))
+            db.execute("UPDATE collections SET status='skipped',reason='task_interrupted',updated=? WHERE status='observing'", (time.time(),))
 
     @contextmanager
     def connect(self):
@@ -181,20 +193,36 @@ class LearningStore:
     def enqueue(self, trace: TeacherTrace, run_id: str):
         demo = trace.demonstration()
         if demo is None:
+            self.record_collection(run_id, "skipped", trace.reason or ("invalid_trace" if not trace.valid else "no_tool_demonstration"), trace.rejected_tool)
             return False
         encoded = _json(demo)
         if len(encoded.encode()) > 256_000:
+            self.record_collection(run_id, "skipped", "payload_too_large")
             return False
         with self.connect() as db:
             if not self._get(db, "enabled", True):
+                self._collection(db, run_id, "skipped", "learning_paused")
                 return False
             if db.execute("SELECT COUNT(*) FROM samples WHERE status='queued'").fetchone()[0] >= 100:
+                self._collection(db, run_id, "skipped", "queue_full")
                 return False
-            db.execute("INSERT OR IGNORE INTO samples(id,fingerprint,created,task,actions,demo,run_id) VALUES(?,?,?,?,?,?,?)",
+            inserted = db.execute("INSERT OR IGNORE INTO samples(id,fingerprint,created,task,actions,demo,run_id) VALUES(?,?,?,?,?,?,?)",
                        (uuid.uuid4().hex, hashlib.sha256(encoded.encode()).hexdigest(), time.time(),
-                        trace.task, _json(trace.actions), encoded, run_id))
+                        trace.task, _json(trace.actions), encoded, run_id)).rowcount
+            self._collection(db, run_id, "queued" if inserted else "skipped", "enqueued" if inserted else "duplicate")
         self.kick()
-        return True
+        return bool(inserted)
+
+    @staticmethod
+    def _collection(db, run_id, status, reason, tool=""):
+        now = time.time()
+        db.execute("""INSERT INTO collections VALUES(?,?,?,?,?,?)
+                      ON CONFLICT(run_id) DO UPDATE SET updated=excluded.updated,status=excluded.status,
+                      reason=excluded.reason,tool=excluded.tool""", (run_id, now, now, status, reason, tool[:80]))
+
+    def record_collection(self, run_id, status, reason, tool=""):
+        with self.connect() as db:
+            self._collection(db, run_id, status, reason, tool)
 
     def kick(self):
         with self.lock:
@@ -366,6 +394,9 @@ class LearningStore:
                     "promotions": db.execute("SELECT COUNT(*) FROM trainings WHERE status='promoted'").fetchone()[0],
                     "active_habits": len(lineage), "counts": counts, "samples": samples, "trainings": trainings,
                     "can_rollback": bool(lineage), "last_rollback": self._get(db, "last_rollback"),
+                    "collection_attempts": db.execute("SELECT COUNT(*) FROM collections").fetchone()[0],
+                    "collection_skipped": db.execute("SELECT COUNT(*) FROM collections WHERE status='skipped'").fetchone()[0],
+                    "collections": [dict(row) for row in db.execute("SELECT * FROM collections ORDER BY updated DESC LIMIT 20")],
                     "topology": "fixed", "mode": "experimental_supervised"}
 
 

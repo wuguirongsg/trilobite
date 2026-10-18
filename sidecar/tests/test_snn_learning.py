@@ -89,6 +89,33 @@ def test_duplicates_pause_and_restart_preserve_samples(store, tmp_path):
     assert restored.active().checkpoint == store.active().checkpoint
 
 
+def test_collection_reasons_are_persistent_and_never_count_as_training(store, tmp_path):
+    invalid = TeacherTrace("分析项目", tmp_path, {"read_file", "search_files"})
+    invalid.observe("search_files", {"query": '"icon"', "folder": "sidecar/tlb_agent/a2ui", "glob": "catalog.py", "limit": 40}, "hits", True)
+    assert not store.enqueue(invalid, "unsupported-parameters")
+    store.record_collection("mixed", "observing", "collecting")
+    store.record_collection("mixed", "skipped", "unsupported_tool", "render_ui")
+    store.record_collection("mixed", "skipped", "unsupported_tool", "render_ui")
+    status = store.status()
+    assert status["collection_attempts"] == 2
+    assert status["collection_skipped"] == 2
+    assert status["samples_total"] == status["training_attempts"] == 0
+    assert {row["reason"] for row in status["collections"]} == {"candidate_unavailable", "unsupported_tool"}
+    restored = LearningStore(tmp_path / "data", store.config)
+    assert restored.status()["collections"] == status["collections"]
+
+
+def test_collection_explains_duplicates_and_paused_learning(store, tmp_path):
+    teacher = trace(tmp_path)
+    assert store.enqueue(teacher, "first")
+    assert not store.enqueue(teacher, "duplicate")
+    store.set_enabled(False)
+    assert not store.enqueue(teacher, "paused")
+    reasons = {row["run_id"]: row["reason"] for row in store.status()["collections"]}
+    assert reasons == {"first": "enqueued", "duplicate": "duplicate", "paused": "learning_paused"}
+    assert store.status()["samples_total"] == 1
+
+
 @pytest.mark.parametrize("regression,pause,expected", [(False, False, "promoted"), (True, False, "rejected"), (False, True, "rejected")])
 def test_promotion_gate_and_controls_preserve_original(store, tmp_path, monkeypatch, regression, pause, expected):
     parent = store.active().checkpoint
@@ -230,6 +257,7 @@ def test_completed_chat_collects_llm_tools_but_cancellation_does_not(store, tmp_
         return events
     asyncio.run(run(stop=True))
     assert store.status()["samples_total"] == 0
+    assert store.status()["collections"][0]["reason"] == "task_interrupted"
     events = asyncio.run(run())
     assert events[-1]["type"] == "done", events
     assert store.status()["samples_total"] == 1

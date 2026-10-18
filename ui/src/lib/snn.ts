@@ -13,6 +13,8 @@ export interface SnnStatus {
   neurons?: number; input_features?: number; seed_examples?: number;
   samples_total?: number; training_attempts?: number; promotions?: number; active_habits?: number;
   counts?: Record<string, number>; samples?: SnnSample[]; trainings?: SnnTraining[]; can_rollback?: boolean;
+  collection_attempts?: number; collection_skipped?: number;
+  collections?: { run_id: string; created: number; updated: number; status: string; reason: string; tool: string }[];
 }
 export async function fetchSnnStatus(): Promise<SnnStatus> {
   return requestSidecarJson(await resolveSidecarPort(), "/snn/status");

@@ -1,0 +1,264 @@
+{
+  "read_only_audit": true,
+  "runs": 25,
+  "summary": {
+    "snn_evidence_before_llm": 5,
+    "no_snn_prefetch_event": 7,
+    "mixed_unsupported_tools": 6,
+    "no_tool_actions": 3,
+    "readonly_but_candidate_or_window_mismatch": 1,
+    "task_error": 3
+  },
+  "details": [
+    {
+      "run_id": "5ab3ae64",
+      "category": "snn_evidence_before_llm",
+      "snn_tool_calls": 2,
+      "tools": {
+        "search_files": 3,
+        "read_file": 6,
+        "shell_exec": 4,
+        "render_ui": 1
+      }
+    },
+    {
+      "run_id": "d95acda6",
+      "category": "no_snn_prefetch_event",
+      "snn_tool_calls": 0,
+      "tools": {
+        "render_ui": 2
+      }
+    },
+    {
+      "run_id": "17912eb0",
+      "category": "mixed_unsupported_tools",
+      "snn_tool_calls": 0,
+      "tools": {
+        "shell_exec_global": 1,
+        "search_files": 3,
+        "read_file": 1,
+        "render_ui": 1
+      }
+    },
+    {
+      "run_id": "2b76ef37",
+      "category": "no_tool_actions",
+      "snn_tool_calls": 0,
+      "tools": {}
+    },
+    {
+      "run_id": "62c84394",
+      "category": "snn_evidence_before_llm",
+      "snn_tool_calls": 4,
+      "tools": {
+        "list_dir": 5,
+        "read_file": 6,
+        "search_files": 6,
+        "get_project_map": 1,
+        "render_ui": 2
+      }
+    },
+    {
+      "run_id": "1d46e989",
+      "category": "mixed_unsupported_tools",
+      "snn_tool_calls": 0,
+      "tools": {
+        "read_file": 16,
+        "search_files": 6,
+        "add_project_requirements": 1,
+        "edit_file": 16,
+        "shell_exec": 8,
+        "append_dev_log": 1,
+        "update_project_requirement": 1
+      }
+    },
+    {
+      "run_id": "f5eacaa9",
+      "category": "no_tool_actions",
+      "snn_tool_calls": 0,
+      "tools": {}
+    },
+    {
+      "run_id": "984fc6f2",
+      "category": "no_snn_prefetch_event",
+      "snn_tool_calls": 0,
+      "tools": {
+        "get_current_time": 1,
+        "python_repl": 1,
+        "web_search": 3,
+        "fetch_webpage": 4,
+        "playwright_browse": 2,
+        "render_ui": 1
+      }
+    },
+    {
+      "run_id": "c30b1000",
+      "category": "snn_evidence_before_llm",
+      "snn_tool_calls": 3,
+      "tools": {
+        "search_files": 5,
+        "read_file": 8,
+        "search_project_items": 2,
+        "fetch_webpage": 1,
+        "list_dir": 2,
+        "shell_exec": 8,
+        "write_file": 4,
+        "edit_file": 8,
+        "render_ui": 2,
+        "update_project_requirement": 4,
+        "append_dev_log": 1
+      }
+    },
+    {
+      "run_id": "fc95c5c5",
+      "category": "mixed_unsupported_tools",
+      "snn_tool_calls": 0,
+      "tools": {
+        "read_file": 5,
+        "edit_file": 3,
+        "shell_exec": 3,
+        "add_project_requirements": 1,
+        "append_dev_log": 1,
+        "update_project_requirement": 1
+      }
+    },
+    {
+      "run_id": "1646f7e1",
+      "category": "no_snn_prefetch_event",
+      "snn_tool_calls": 0,
+      "tools": {
+        "web_search": 2,
+        "get_current_time": 1,
+        "fetch_webpage": 5,
+        "render_ui": 3
+      }
+    },
+    {
+      "run_id": "18cff472",
+      "category": "no_snn_prefetch_event",
+      "snn_tool_calls": 0,
+      "tools": {
+        "shell_exec_global": 5,
+        "render_ui": 1
+      }
+    },
+    {
+      "run_id": "1f9cd86b",
+      "category": "no_snn_prefetch_event",
+      "snn_tool_calls": 0,
+      "tools": {
+        "shell_exec_global": 13,
+        "render_ui": 1
+      }
+    },
+    {
+      "run_id": "782fc66f",
+      "category": "mixed_unsupported_tools",
+      "snn_tool_calls": 0,
+      "tools": {
+        "add_project_requirements": 1,
+        "read_file": 31,
+        "shell_exec": 11,
+        "search_files": 7,
+        "edit_file": 26,
+        "append_dev_log": 1,
+        "update_project_requirement": 1
+      }
+    },
+    {
+      "run_id": "269d4dc8",
+      "category": "readonly_but_candidate_or_window_mismatch",
+      "snn_tool_calls": 0,
+      "tools": {
+        "search_files": 2,
+        "read_file": 5,
+        "list_dir": 2
+      }
+    },
+    {
+      "run_id": "0c6f35b9",
+      "category": "mixed_unsupported_tools",
+      "snn_tool_calls": 0,
+      "tools": {
+        "get_current_time": 1,
+        "web_search": 1,
+        "shell_exec": 1,
+        "search_files": 5,
+        "read_file": 6,
+        "render_ui": 1
+      }
+    },
+    {
+      "run_id": "b2363cea",
+      "category": "snn_evidence_before_llm",
+      "snn_tool_calls": 2,
+      "tools": {
+        "search_files": 7,
+        "read_file": 34,
+        "shell_exec": 22,
+        "list_dir": 2,
+        "edit_file": 20,
+        "write_file": 2,
+        "append_dev_log": 2,
+        "update_project_requirement": 1
+      }
+    },
+    {
+      "run_id": "6ecb77b9",
+      "category": "mixed_unsupported_tools",
+      "snn_tool_calls": 0,
+      "tools": {
+        "search_files": 3,
+        "shell_exec": 1,
+        "add_project_requirements": 1
+      }
+    },
+    {
+      "run_id": "dad8c9b6",
+      "category": "snn_evidence_before_llm",
+      "snn_tool_calls": 5,
+      "tools": {
+        "search_files": 2,
+        "list_dir": 4,
+        "read_file": 3
+      }
+    },
+    {
+      "run_id": "c135d279",
+      "category": "no_tool_actions",
+      "snn_tool_calls": 0,
+      "tools": {}
+    },
+    {
+      "run_id": "eb5e5957",
+      "category": "no_snn_prefetch_event",
+      "snn_tool_calls": 0,
+      "tools": {}
+    },
+    {
+      "run_id": "cdf4f836",
+      "category": "task_error",
+      "snn_tool_calls": 0,
+      "tools": {}
+    },
+    {
+      "run_id": "d0c8db4a",
+      "category": "task_error",
+      "snn_tool_calls": 0,
+      "tools": {}
+    },
+    {
+      "run_id": "59698cf6",
+      "category": "task_error",
+      "snn_tool_calls": 0,
+      "tools": {}
+    },
+    {
+      "run_id": "a2ba9e02",
+      "category": "no_snn_prefetch_event",
+      "snn_tool_calls": 0,
+      "tools": {}
+    }
+  ],
+  "historical_collection_reasons_available": false
+}
