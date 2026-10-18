@@ -141,6 +141,38 @@ describe("buildSurfaceTree", () => {
   });
 });
 
+describe("visible 条件渲染（REQ-112）", () => {
+  it("缺省视为显示", () => {
+    const tree = buildSurfaceTree([
+      def("root", "Column", { children: ["t"] }),
+      def("t", "Text", { text: "hi" }),
+    ]);
+    expect(tree.root?.children.map((child) => child.def.id)).toEqual(["t"]);
+  });
+
+  it("字面量 false 时整棵子树都不建", () => {
+    const tree = buildSurfaceTree([
+      def("root", "Column", { children: ["hidden"] }),
+      def("hidden", "Column", { children: ["t"], visible: false }),
+      def("t", "Text", { text: "hi" }),
+    ]);
+    expect(tree.root?.children).toEqual([]);
+    // 被隐藏的子树不该被误报成悬空引用
+    expect(tree.issues).toEqual([]);
+  });
+
+  it("绑定到 dataModel 的布尔值", () => {
+    const components = [
+      def("root", "Column", { children: ["t"] }),
+      def("t", "Text", { text: "详情", visible: { path: "/open" } }),
+    ];
+    expect(buildSurfaceTree(components, { dataModel: { open: false } }).root?.children).toEqual([]);
+    expect(buildSurfaceTree(components, { dataModel: { open: true } }).root?.children).toHaveLength(1);
+    // 路径不存在按未满足处理：宁可少显示，也不要"数据没到就整块露出来"
+    expect(buildSurfaceTree(components, { dataModel: {} }).root?.children).toEqual([]);
+  });
+});
+
 describe("resolvePointer / resolveBinding", () => {
   const model = { budget: 1200, plan: { name: "B", tags: ["fast", "cheap"] }, flag: true };
 

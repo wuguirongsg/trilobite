@@ -43,11 +43,40 @@ export function childIdsFromProps(props: Record<string, unknown>): string[] {
   return ids;
 }
 
+export interface SurfaceTreeOptions {
+  maxDepth?: number;
+  /** REQ-112：求值 `visible` 用。不给时视为全部可见。 */
+  dataModel?: Record<string, unknown>;
+}
+
+/** REQ-112：`visible` 只做真值判断，不做比较、不做表达式。
+ *
+ * 缺省（没有这个字段）视为可见；提供了但求值为假，则整棵子树不渲染。
+ * 刻意不扩成 `{ path, equals }`：一旦允许比较，就会有人要求 gt / in / 函数调用，
+ * A2UI 随之变成小脚本语言，validator、lint 与提示词的确定性都要跟着让步。
+ * 需要「按选中显示不同内容」时用 Tabs，它天生就是干这个的。
+ */
+export function isVisible(
+  def: A2uiComponentDef,
+  dataModel: Record<string, unknown> = {},
+): boolean {
+  const raw = def.props.visible;
+  if (raw === undefined) return true;
+  let value: unknown = raw;
+  if (raw && typeof raw === "object") {
+    const path = (raw as Record<string, unknown>).path;
+    if (typeof path !== "string") return true;
+    value = resolvePointer(dataModel, path);
+  }
+  return Boolean(value);
+}
+
 export function buildSurfaceTree(
   components: A2uiComponentDef[],
-  options: { maxDepth?: number } = {},
+  options: SurfaceTreeOptions = {},
 ): SurfaceTree {
   const maxDepth = options.maxDepth ?? MAX_DEPTH;
+  const dataModel = options.dataModel ?? {};
   const issues: A2uiSurfaceIssue[] = [];
   const byId = new Map<string, A2uiComponentDef>();
   for (const def of components) {
@@ -88,6 +117,9 @@ export function buildSurfaceTree(
         issues.push({ kind: "unknown-ref", detail: `引用了不存在的组件：${childId}` });
         continue;
       }
+      // REQ-112：visible 为假时整棵子树不建。判断放在建树阶段而非渲染阶段，
+      // 渲染层就完全不必知道"条件渲染"这回事；隐藏节点也不会被误报成悬空引用。
+      if (!isVisible(childDef, dataModel)) continue;
       children.push(build(childDef, depth + 1, nextTrail));
     }
     return { def, children };

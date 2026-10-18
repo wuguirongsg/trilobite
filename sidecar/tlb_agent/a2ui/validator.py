@@ -14,7 +14,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from tlb_agent.a2ui.action import ACTION_NAME_RE, check_context, check_local_action
-from tlb_agent.a2ui.catalog import CATALOG_ID, COMPONENTS, LIMITS, THEME_PACKS
+from tlb_agent.a2ui.catalog import CATALOG_ID, COMMON_PROPS, COMPONENTS, LIMITS, THEME_PACKS
 from tlb_agent.a2ui.envelope import validate_envelope, validation_error
 from tlb_agent.a2ui.store import SurfaceStore
 
@@ -150,7 +150,9 @@ def _validate_props(
     path: str,
     errors: list[dict[str, str]],
 ) -> dict[str, Any]:
-    spec_props: dict[str, Any] = COMPONENTS[component]["props"]
+    # 通用可选属性（REQ-112 的 visible）对所有组件成立，不写进每个组件的 props；
+    # 合并后它既不会触发"不支持属性"，也出现在报错的可用属性候选里。
+    spec_props: dict[str, Any] = {**COMPONENTS[component]["props"], **COMMON_PROPS}
     if props is None:
         props = {}
     if not isinstance(props, dict):
@@ -217,6 +219,16 @@ def _validate_props(
                 pass
             else:
                 errors.append(validation_error("必须是字符串或 {\"path\": \"/...\"} 绑定", path=item_path))
+        elif kind == "boolbinding":
+            # 开关型绑定（REQ-112 的 visible）：只认 bool 或 {path}。
+            # 刻意不接受 "false" 这类字符串——前端按真值判断，"false" 是 truthy，
+            # 会得到一个"看着像关闭、实际仍然显示"的静默错误。
+            if isinstance(value, bool):
+                pass
+            elif isinstance(value, dict) and set(value) == {"path"} and isinstance(value.get("path"), str) and _POINTER_RE.match(value["path"]):
+                pass
+            else:
+                errors.append(validation_error("必须是布尔值或 {\"path\": \"/...\"} 绑定", path=item_path))
         elif kind == "action":
             refs = _validate_action(value, item_path, errors, label)
             if refs:
@@ -299,6 +311,17 @@ def _check_tree(surface: dict[str, Any]) -> list[dict[str, str]]:
     if "root" not in components:
         errors.append(validation_error("组件树必须包含 id 为 root 的组件", path="/components/root", surface_id=surface.get("surface_id", "")))
         return errors
+    # REQ-112：root 是整张界面的入口，允许它按运行时状态消失等于允许"卡片整块空白"——
+    # 这种失败模式对用户不可解释（点了一下界面没了），所以在契约层直接拒掉。
+    root_props = (components.get("root") or {}).get("props") or {}
+    if isinstance(root_props, dict) and "visible" in root_props:
+        errors.append(
+            validation_error(
+                "root 不支持 visible；请把 visible 放到子组件上",
+                path="/components/root/props/visible",
+                surface_id=surface.get("surface_id", ""),
+            )
+        )
     if len(components) > LIMITS["max_components_per_surface"]:
         errors.append(
             validation_error(

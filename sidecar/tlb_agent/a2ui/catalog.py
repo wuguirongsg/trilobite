@@ -370,6 +370,15 @@ _COMPONENTS: dict[str, dict[str, Any]] = {
     },
 }
 
+# 通用可选属性：不属于任何单个组件，但对所有组件都成立。单独一张表而不是复制进
+# 每个组件的 props，是为了提示词只讲一次、schema 也只暴露一处。
+COMMON_PROPS: dict[str, dict[str, Any]] = {
+    # 条件渲染（REQ-112）：字面量 bool 或 {"path": "/x"}；为假时该组件及其子树不渲染。
+    # 刻意只做真值判断——一旦支持 gt / in / 函数调用，A2UI 就变成小脚本语言，
+    # validator、lint、提示词都要跟着膨胀，而它换来的能力基本能用 Tabs 覆盖。
+    "visible": {"type": "boolbinding"},
+}
+
 COMPONENTS: dict[str, dict[str, Any]] = _COMPONENTS
 
 LIMITS: dict[str, int] = {
@@ -399,6 +408,8 @@ def catalog_schema() -> dict[str, Any]:
             }
             for name, spec in COMPONENTS.items()
         },
+        # 对所有组件都成立的可选属性（REQ-112：visible 条件渲染）
+        "commonProps": COMMON_PROPS,
         "themePacks": list(THEME_PACKS),
         "icons": sorted(ICON_NAMES),
         "limits": LIMITS,
@@ -432,6 +443,9 @@ def _prop_token(key: str, spec: dict[str, Any]) -> str:
         text = "id[]"
     elif kind == "binding":
         text = "str|{path}"
+    elif kind == "boolbinding":
+        # REQ-112：开关型绑定（visible）只认布尔字面量或 path 绑定
+        text = "bool|{path}"
     elif kind == "action":
         text = "{name,context}|{kind:local,op,path,value}"
     elif kind == "url":
@@ -452,4 +466,9 @@ def catalog_prompt_block() -> str:
         f"{name}({', '.join(_prop_token(key, item) for key, item in spec['props'].items())})"
         for name, spec in COMPONENTS.items()
     )
-    return f"组件（属性名后带 ! 为必填）：{components}。图标名只能取：{', '.join(sorted(ICON_NAMES))}"
+    return (
+        f"组件（属性名后带 ! 为必填）：{components}。"
+        "所有组件可选 visible(bool 或 {path})：为假时整个子树不渲染，缺省视为显示——"
+        "展开/折叠用 Button 的 local toggle 配 visible；多步向导用 Tabs，不要拿 visible 拼条件。"
+        f"图标名只能取：{', '.join(sorted(ICON_NAMES))}"
+    )

@@ -75,11 +75,16 @@ export function A2uiSurfaceCard({ snapshot }: { snapshot: A2uiSurfaceSnapshot })
   const submit = useSurfaceActionStore((state) => state.submit);
   const latestRevisions = useSurfaceActionStore((state) => state.latestRevisions);
   const submittedKeys = useSurfaceActionStore((state) => state.submittedKeys);
-  const tree = useMemo(() => buildSurfaceTree(snapshot.components), [snapshot.components]);
   // L1 本地交互（REQ-106）：dataModel 从"快照里的一段只读数据"变成"这张卡片自己的可变状态"。
   // local 动作只改这里——不组载荷、不发请求、不进上下文，因此不花 token、不起 run。
   // 刷新 / 换窗口回到快照值：本地状态属于这次渲染，不是持久化（持久化是另一条线的事）。
   const [dataModel, setDataModel] = useState<Record<string, unknown>>(snapshot.dataModel);
+  // REQ-112：visible 要读 dataModel，所以建树依赖本地状态。卡片组件数上限 200，
+  // 每次本地动作重建一棵树的代价远低于在渲染层到处插条件判断的复杂度。
+  const tree = useMemo(
+    () => buildSurfaceTree(snapshot.components, { dataModel }),
+    [snapshot.components, dataModel],
+  );
   // 快照换代（模型原地更新了同一 surface）时本地状态回到新快照：旧版本的本地改动不该串到新版本。
   // 渲染期重置是 React 认可的派生写法——只在 key 变化时执行一次，不会循环。
   const snapshotKey = `${snapshot.surfaceId}:${snapshot.revision}`;

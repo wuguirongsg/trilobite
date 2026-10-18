@@ -185,3 +185,34 @@ def test_text_literal_still_capped_at_4000():
         {"id": "root", "component": "Text", "props": {"text": "长" * 4001}},
     ])
     assert result["ok"] is False
+
+
+
+
+# ── visible 条件渲染（REQ-112）：让 local toggle 真正可折叠 ──────────────────
+
+def test_visible_accepts_bool_and_path():
+    result = _apply_components([
+        {"id": "root", "component": "Column", "props": {"children": ["t1", "t2", "t3"]}},
+        {"id": "t1", "component": "Text", "props": {"text": "总是显示"}},
+        {"id": "t2", "component": "Text", "props": {"text": "可能隐藏", "visible": False}},
+        {"id": "t3", "component": "Text", "props": {"text": "跟随状态", "visible": {"path": "/open"}}},
+    ])
+    assert result["ok"] is True
+
+
+def test_visible_rejects_string_literal():
+    """"false" 是字符串，前端按真值判断会当成「显示」，属静默错误，契约层直接拒。"""
+    result = _apply_components([
+        {"id": "root", "component": "Column", "props": {"children": ["t1"]}},
+        {"id": "t1", "component": "Text", "props": {"text": "x", "visible": "false"}},
+    ])
+    assert result["ok"] is False
+
+
+def test_root_cannot_be_conditional():
+    """root 消失等于整张卡片空白，对用户不可解释，契约层拒掉。"""
+    result = _apply_components([
+        {"id": "root", "component": "Text", "props": {"text": "x", "visible": False}},
+    ])
+    assert result["ok"] is False
