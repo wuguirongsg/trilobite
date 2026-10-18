@@ -206,9 +206,14 @@ def _validate_props(
         elif kind == "rows":
             _check_rows(value, spec, item_path, errors, label)
         elif kind == "binding":
+            limit = int(spec.get("maxLength") or 0)
             if isinstance(value, str):
-                pass
+                # 字面量形态也要受 maxLength 约束：把类型从 string 放宽成 binding 时，
+                # 顺手取消上限等于给模型开了一条写长文本的路（Text 原本就限 4000）。
+                if limit and len(value) > limit:
+                    errors.append(validation_error(f"长度不能超过 {limit}", path=item_path))
             elif isinstance(value, dict) and set(value) == {"path"} and isinstance(value.get("path"), str) and _POINTER_RE.match(value["path"]):
+                # 绑定形态的长度由运行时 dataModel 值决定，这里只校验指针形状。
                 pass
             else:
                 errors.append(validation_error("必须是字符串或 {\"path\": \"/...\"} 绑定", path=item_path))

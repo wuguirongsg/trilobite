@@ -118,7 +118,10 @@ _COMPONENTS: dict[str, dict[str, Any]] = {
     "Text": {
         "children": (),
         "props": {
-            "text": {"type": "string", "required": True, "maxLength": 4000},
+            # REQ-111：text 支持 {"path": "/..."} 绑定。L1 本地动作（kind=local）改的是
+            # dataModel，若展示型组件不能绑定，改完就没有任何可见效果——机制通了但用户
+            # 看不到，等于没做。字符串字面量仍受 maxLength 约束。
+            "text": {"type": "binding", "required": True, "maxLength": 4000},
             "variant": {"type": "enum", "values": ["body", "title", "headline", "label"]},
         },
     },

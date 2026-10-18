@@ -157,3 +157,31 @@ def test_submission_gate_rejects_local_action():
     action, errors = parse_ui_action(payload)
     assert action is None
     assert any("local" in e["message"] for e in errors)
+
+
+
+# ── Text 的数据绑定（REQ-111）：local 动作要有可见效果 ────────────────────────
+
+def _apply_components(components: list[dict]) -> dict:
+    messages = [
+        {"createSurface": {"surfaceId": "s1", "catalogId": CATALOG_ID}},
+        {"updateComponents": {"surfaceId": "s1", "components": components}},
+    ]
+    return apply_messages(CONV, "s1", messages, summary="绑定")
+
+
+def test_text_accepts_path_binding():
+    """Text.text 支持 {path}：否则 local 改完 dataModel 没有任何组件消费，效果为空。"""
+    result = _apply_components([
+        {"id": "root", "component": "Text", "props": {"text": {"path": "/temp"}}},
+    ])
+    assert result["ok"] is True
+    assert result["components"][0]["props"]["text"] == {"path": "/temp"}
+
+
+def test_text_literal_still_capped_at_4000():
+    """放宽成 binding 不等于取消上限：超长字面量必须仍被拒。"""
+    result = _apply_components([
+        {"id": "root", "component": "Text", "props": {"text": "长" * 4001}},
+    ])
+    assert result["ok"] is False
