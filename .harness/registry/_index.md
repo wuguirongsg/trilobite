@@ -1,5 +1,6 @@
 # 决策索引
 
+[2026-10-18 11:19] DISCOVER SNN自主回答目标澄清为场景性接话习惯：学习何时选短语/不回应，非自由生成或随机固定开工输出；记录中文/否定/纠正/保持及行动一致验收，未实现 → ../../docs/requirements/2026-10-18-snn-habitual-replies.md
 [2026-10-18 11:07] DISCOVER 核对SNN现状：最新仍为10月9日64神经元回放，不遗忘未达标；说明稠密规模开销与事实/模板自主问答候选边界，未新增实验/代码 → ../../docs/research/2026-10-18-snn-status-scale-and-qa.md
 [2026-10-17 20:35] FIX 聚合网关 Prompt Cache：TeamoRouter Messages/地址、OpenRouter 断点/会话路由、OpenCode 断点/新版 Go 路径及首尾流用量兼容；34 新增/126 定向通过，全量1210通过、7项隔离基线同失败/12 skipped；真实网关账单待重启验证，features 不变 → ../../docs/testing/2026-10-17-gateway-prompt-cache.md
 

@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-18] [用户·DISCOVER] **澄清SNN自主回答为场景性接话习惯（planned）**：不要求自由生成或事实问答；希望像口头禅一样学习何时回应“好的，我这就开始”“好，我先看看”，并按对话场景与纠正适应。候选为SNN学习短语/不接话选择，可增补表达；禁止关键词路由或随机输出冒充学习，需中文/否定/上下文、不遗忘、零LLM时延与行动一致验收。见 `docs/requirements/2026-10-18-snn-habitual-replies.md`；未实施、不替代整体行动习惯目标，不切Sprint/features。
+
 - [2026-10-18] [用户·DISCOVER] **SNN自主回答与规模评估**：用户询问现有验证、Rust神经元数量与自主问答。现有仅64神经元夹具回放（10月9日），不遗忘未达标；上游动态n但稠密O(N²)，尚无扩大规模基准。候选增量为SNN编排取证/事实提取/模板问答，全链路零LLM；纯SNN自由生成属独立语言模型训练路线，均未实施/排期。见 `docs/research/2026-10-18-snn-status-scale-and-qa.md`。
 
 - [2026-10-17] [用户·FIX/implemented experimental] 聚合网关缓存适配：TeamoRouter Claude 原生 Messages、自定义 Anthropic 地址、OpenRouter 显式断点/会话路由、OpenCode Messages 断点与新 Go 地址、流式缓存用量首尾合并及统计已修复；34 新增/126 定向通过，全量1210通过、7项在隔离基线复现、12 skipped。需重启 sidecar 后真实 usage/账单验收，features 不变，见 `docs/testing/2026-10-17-gateway-prompt-cache.md`。
