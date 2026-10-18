@@ -620,6 +620,14 @@ def _build_capability_guidance(tools: list) -> str:
             "- **研究取证**：先明确证据缺口，再搜索和打开来源；交叉核对关键结论，记录冲突、时效与未知项。"
         )
 
+    if "fetch_json" in names:
+        lines.append(
+            "- **实时数据查询**：用户要查天气、汇率、航班、票价、库存等**当下事实**时，"
+            "优先找公开只读 JSON 接口并用 fetch_json（自带 TTL 缓存与来源/时刻回填），"
+            "不要为了一个数字去 fetch_webpage 爬网页；结果必须标注来源主机与查询时刻，"
+            "需要留存就写工作区文件，偏好类信息进长期记忆。"
+        )
+
     science_tools = {"analyze_dataset", "plot_chart", "correlation_matrix"}
     bound_science = sorted(science_tools & names)
     if bound_science:

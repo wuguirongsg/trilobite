@@ -47,6 +47,7 @@ from tlb_agent.tools.browser import playwright_browse, playwright_interact
 from tlb_agent.tools.browser_cef import browser_act, browser_observe, browser_tabs
 from tlb_agent.tools.article_preview import fetch_article_previews
 from tlb_agent.tools.crawler import fetch_webpage
+from tlb_agent.tools.datasource import fetch_json
 from tlb_agent.tools.documents import (
     read_excel,
     read_pdf,
@@ -95,6 +96,8 @@ ALWAYS_ON_EXTRA: list[BaseTool] = [
     read_logs,
     # 文件读取
     fetch_webpage,
+    # 通用只读 JSON 数据源（REQ-107）：带 TTL 缓存与来源/时刻回填，不登记任何业务品类
+    fetch_json,
     fetch_article_previews,
     read_pdf,
     read_word,
