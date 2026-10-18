@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-18] [用户·DISCOVER] **SNN自主回答与规模评估**：用户询问现有验证、Rust神经元数量与自主问答。现有仅64神经元夹具回放（10月9日），不遗忘未达标；上游动态n但稠密O(N²)，尚无扩大规模基准。候选增量为SNN编排取证/事实提取/模板问答，全链路零LLM；纯SNN自由生成属独立语言模型训练路线，均未实施/排期。见 `docs/research/2026-10-18-snn-status-scale-and-qa.md`。
+
 - [2026-10-17] [用户·FIX/implemented experimental] 聚合网关缓存适配：TeamoRouter Claude 原生 Messages、自定义 Anthropic 地址、OpenRouter 显式断点/会话路由、OpenCode Messages 断点与新 Go 地址、流式缓存用量首尾合并及统计已修复；34 新增/126 定向通过，全量1210通过、7项在隔离基线复现、12 skipped。需重启 sidecar 后真实 usage/账单验收，features 不变，见 `docs/testing/2026-10-17-gateway-prompt-cache.md`。
 
 - [2026-10-17] [用户·VERIFY] TeamoRouter Claude 账单缓存读写均 0：源码确认普通自定义网关走 OpenAI 兼容协议、未启用 cache_control；Anthropic 普通分支还未传入自定义 base_url。待协议/缓存适配与两次真实 usage/账单对照，未改实现/features。见 `docs/testing/2026-10-17-gateway-prompt-cache.md`。

@@ -1,5 +1,6 @@
 # 决策索引
 
+[2026-10-18 11:07] DISCOVER 核对SNN现状：最新仍为10月9日64神经元回放，不遗忘未达标；说明稠密规模开销与事实/模板自主问答候选边界，未新增实验/代码 → ../../docs/research/2026-10-18-snn-status-scale-and-qa.md
 [2026-10-17 20:35] FIX 聚合网关 Prompt Cache：TeamoRouter Messages/地址、OpenRouter 断点/会话路由、OpenCode 断点/新版 Go 路径及首尾流用量兼容；34 新增/126 定向通过，全量1210通过、7项隔离基线同失败/12 skipped；真实网关账单待重启验证，features 不变 → ../../docs/testing/2026-10-17-gateway-prompt-cache.md
 
 [2026-10-17 20:24] VERIFY 自定义网关 Claude 无缓存：确认 OpenAI 兼容默认路由、cache_control 缺失及普通 Anthropic base_url 未传；高度符合 TeamoRouter 文档，真实 usage 对照待做，未改实现/features → ../../docs/testing/2026-10-17-gateway-prompt-cache.md
