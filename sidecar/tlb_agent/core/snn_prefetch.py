@@ -1,0 +1,172 @@
+"""Opt-in Rust SNN tool decisions before the first model request.
+
+The policy chooses among bounded read-only candidates. This module does not decide
+which candidate is correct, call an LLM, or promote/update models during chat.
+"""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import re
+import uuid
+from pathlib import Path
+
+VERSION = "snn-prefetch-v3"
+TOOLS = frozenset({"list_dir", "search_files", "read_file"})
+MAX_OUTPUT = 16_000
+
+
+def lexical(text: str) -> str:
+    """Frozen local encoding: ASCII words + Chinese character uni/bigrams."""
+    parts = re.findall(r"[A-Za-z_][A-Za-z0-9_]*|[\u3400-\u9fff]+", text[:MAX_OUTPUT])
+    tokens = []
+    for part in parts:
+        if part.isascii():
+            tokens.append(part)
+        else:
+            tokens.extend(part)
+            tokens.extend(part[i:i + 2] for i in range(len(part) - 1))
+    # A long file must not overwhelm the small rate-coded network with thousands
+    # of repeated character features. Evidence delivered to the analyst is intact.
+    return " ".join(list(dict.fromkeys(tokens))[:64])
+
+
+class Candidates:
+    def __init__(self, task: str, root: Path, available: set[str]):
+        self.task = task
+        self.root = root.resolve()
+        self.available = TOOLS & available
+        self.actions: dict[str, dict] = {}
+        self.descriptions: dict[str, str] = {}
+        self.evidence = ""
+        self.feedback = "initial observation"
+        self.used: set[str] = set()
+        self.add("list_dir", {"path": ""}, "project directory")
+        # Syntax-only extraction generates options; it does not select a tool.
+        queries = list(dict.fromkeys(re.findall(r"[A-Za-z_][A-Za-z0-9_]{2,}", task)))[:6]
+        for query in queries:
+            self.add("search_files", {"query": rf"\b{re.escape(query)}\b", "regex": True, "limit": 12}, query)
+        for path in re.findall(r"[A-Za-z0-9_./-]+\.(?:md|toml|json|py|rs|ts|tsx|yaml|yml)\b", task):
+            self.file(path)
+
+    def local(self, path: str) -> bool:
+        try:
+            (self.root / path).resolve().relative_to(self.root)
+            return not Path(path).is_absolute()
+        except (ValueError, OSError):
+            return False
+
+    def add(self, name: str, args: dict, description: str):
+        if name not in self.available or len(self.actions) >= 32:
+            return
+        key = json.dumps([name, args], sort_keys=True, ensure_ascii=False)
+        identity = hashlib.sha256(key.encode()).hexdigest()[:24]
+        self.actions[identity] = {"name": name, "args": args}
+        self.descriptions[identity] = description[:500]
+
+    def file(self, path: str, line: int = 1, snippet: str = ""):
+        if self.local(path):
+            # Equivalent overlapping read windows are one candidate, not dozens
+            # of actions which reread the same source region under different ids.
+            for action in self.actions.values():
+                if action["name"] == "read_file" and action["args"]["path"] == path:
+                    if abs(action["args"]["offset"] - max(1, line - 8)) < 40:
+                        return
+            self.add("read_file", {"path": path, "offset": max(1, line - 8), "limit": 80}, f"{path} {snippet}")
+
+    def observe(self, remaining: int) -> dict:
+        options = [{"id": "ready", "tool": "ready", "argument": "", "description": "deliver evidence"},
+                   {"id": "defer", "tool": "defer", "argument": "", "description": "request assistance"}]
+        for identity, action in self.actions.items():
+            if identity not in self.used:
+                options.append({"id": identity, "tool": action["name"],
+                                "argument": json.dumps(action["args"], ensure_ascii=False),
+                                "description": lexical(self.descriptions[identity])})
+        return {"task": lexical(self.task), "feedback": lexical(self.feedback),
+                "evidence": lexical(self.evidence), "remaining": remaining, "candidates": options}
+
+    def result(self, identity: str, output: str):
+        action = self.actions[identity]
+        self.used.add(identity)
+        self.feedback = f"{action['name']} {json.dumps(action['args'])} {output[:1500]}"
+        self.evidence = (self.evidence + "\n" + self.feedback)[-MAX_OUTPUT:]
+        if action["name"] == "search_files":
+            for line in output.splitlines()[:24]:
+                match = re.match(r"(.+?):(\d+):\s*(.*)", line)
+                if match:
+                    self.file(match[1], int(match[2]), match[3])
+        elif action["name"] == "list_dir":
+            for line in output.splitlines()[:24]:
+                match = re.match(r"\[(file|dir)\] (.+)", line)
+                if match and self.local(match[2]) and not any(p.startswith(".") for p in Path(match[2]).parts):
+                    if match[1] == "file":
+                        self.file(match[2])
+                    else:
+                        self.add("list_dir", {"path": match[2]}, match[2])
+
+
+async def prefetch(*, task: str, root: Path, tools: dict, worker: str, checkpoint: str, invoke):
+    """Yield existing tool SSE payloads plus internal record/terminal payloads.
+
+    Only caller-authorized tools in the bound root can be executed. Worker output
+    is an opaque candidate id, never a shell command or arbitrary tool arguments.
+    """
+    process = None
+    try:
+        binary, model = Path(worker), Path(checkpoint)
+        if not binary.is_absolute() or not model.is_absolute():
+            raise ValueError("SNN worker/checkpoint require absolute paths")
+        manifest = json.loads(await asyncio.to_thread(model.with_suffix(".prefetch.json").read_text))
+        digest = await asyncio.to_thread(lambda: hashlib.sha256(model.read_bytes()).hexdigest())
+        if manifest.get("adapter") != VERSION or manifest.get("sha256") != digest:
+            raise ValueError("SNN adapter/checkpoint mismatch")
+        process = await asyncio.create_subprocess_exec(str(binary), str(model), stdin=asyncio.subprocess.PIPE,
+                                                      stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+        state = Candidates(task, root, set(tools))
+        remaining_bytes = 64 * 1024
+        for step in range(6):
+            if remaining_bytes <= 0:
+                yield {"type": "snn_prefetch", "status": "budget_exhausted", "steps": step, "llm_calls": 0}
+                return
+            request = {"new_task": step == 0, "observation": state.observe(6 - step)}
+            process.stdin.write((json.dumps(request, ensure_ascii=False) + "\n").encode())
+            await process.stdin.drain()
+            line = await asyncio.wait_for(process.stdout.readline(), timeout=3)
+            selected = json.loads(line)["candidate_id"]
+            if selected in {"ready", "defer"}:
+                yield {"type": "snn_prefetch", "status": selected, "steps": step, "llm_calls": 0}
+                return
+            if selected not in state.actions or selected in state.used:
+                raise ValueError("SNN selected an unavailable candidate")
+            action = state.actions[selected]
+            if action["name"] in {"read_file", "list_dir"} and not state.local(action["args"]["path"]):
+                raise ValueError("SNN path left the bound workspace")
+            identity = "snn-" + uuid.uuid4().hex
+            yield {"type": "tool_start", "name": action["name"], "input": action["args"], "source": "snn"}
+            try:
+                output = str(await asyncio.wait_for(invoke(tools[action["name"]], action["args"]), timeout=10))[:MAX_OUTPUT]
+                ok = not output.startswith(("not found", "读取失败", "搜索失败", "工具执行错误", "当前运行无法"))
+            except Exception as exc:
+                output, ok = f"工具执行错误: {exc}", False
+            encoded = output.encode("utf-8")
+            if len(encoded) > min(16_000, remaining_bytes):
+                limit = min(16_000, remaining_bytes)
+                marker = b"\n[SNN evidence output truncated]"
+                output = (encoded[:max(0, limit - len(marker))].decode("utf-8", errors="ignore")
+                          + marker[:limit].decode("ascii"))
+            remaining_bytes -= len(output.encode("utf-8"))
+            yield {"type": "tool_end", "name": action["name"], "output": output, "ok": ok, "source": "snn"}
+            yield {"type": "__snn_record__", "id": identity, **action, "output": output}
+            state.result(selected, output)
+        yield {"type": "snn_prefetch", "status": "budget_exhausted", "steps": 6, "llm_calls": 0}
+    except Exception as exc:
+        yield {"type": "snn_prefetch", "status": "fallback", "reason": str(exc)[:300], "llm_calls": 0}
+    finally:
+        if process is not None:
+            if process.returncode is None:
+                try:
+                    process.kill()
+                except ProcessLookupError:
+                    pass
+            await process.wait()

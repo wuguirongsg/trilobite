@@ -79,6 +79,11 @@ class AgentSettings(BaseSettings):
     # Agent 单轮最大工具调用次数（full 档默认 100；tiny/light 另有硬顶）
     tlb_max_tool_rounds: int = 100
 
+    # Experimental opt-in Rust SNN read-only evidence preparation.
+    tlb_snn_enabled: bool = False
+    tlb_snn_worker: str = ""
+    tlb_snn_checkpoint: str = ""
+
     # 任务结束前复盘（原 reflection_before_save；不再表示写笔记前检查）
     tlb_reflection_before_save: bool = True
 

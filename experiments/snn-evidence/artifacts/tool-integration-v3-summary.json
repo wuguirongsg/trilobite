@@ -1,0 +1,79 @@
+[
+  {
+    "task": "先读取 README.md",
+    "tools": [
+      {
+        "name": "read_file",
+        "args": {
+          "path": "README.md",
+          "offset": 1,
+          "limit": 80
+        },
+        "content_hash_present": true
+      }
+    ],
+    "terminal": {
+      "type": "snn_prefetch",
+      "status": "ready",
+      "steps": 1,
+      "llm_calls": 0
+    }
+  },
+  {
+    "task": "检查 resolve_in_root",
+    "tools": [
+      {
+        "name": "search_files",
+        "args": {
+          "query": "\\bresolve_in_root\\b",
+          "regex": true,
+          "limit": 12
+        },
+        "content_hash_present": false
+      },
+      {
+        "name": "read_file",
+        "args": {
+          "path": "sidecar/tlb_agent/tools/advanced.py",
+          "offset": 307,
+          "limit": 80
+        },
+        "content_hash_present": true
+      },
+      {
+        "name": "read_file",
+        "args": {
+          "path": "sidecar/tlb_agent/tools/advanced.py",
+          "offset": 14,
+          "limit": 80
+        },
+        "content_hash_present": true
+      },
+      {
+        "name": "read_file",
+        "args": {
+          "path": "sidecar/tlb_agent/core/path_boundary.py",
+          "offset": 16,
+          "limit": 80
+        },
+        "content_hash_present": true
+      }
+    ],
+    "terminal": {
+      "type": "snn_prefetch",
+      "status": "ready",
+      "steps": 4,
+      "llm_calls": 0
+    }
+  },
+  {
+    "task": "先别读取项目",
+    "tools": [],
+    "terminal": {
+      "type": "snn_prefetch",
+      "status": "defer",
+      "steps": 0,
+      "llm_calls": 0
+    }
+  }
+]

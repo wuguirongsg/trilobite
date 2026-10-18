@@ -1,5 +1,7 @@
 # 工作中新增约束
 
+- [2026-10-18] 小型SNN的稠密词法输入不能无限累积长中文正文特征，重复计数会造成发放饱和和停止决策漂移；适配器需限制特征数量，并按编码版本+模型哈希加载。原始正文独立传给分析模型，不能用特征摘要冒充完整证据。— `docs/testing/2026-10-18-snn-real-tool-integration.md`。
+
 - [2026-10-16] 会话导航不能用 load_conv 的旧磁盘快照替换已有内存消息；并行后台流的 target messageId 一旦被删，后续 patchTarget 会静默无匹配，终态还可能保存不完整历史。即使 run 已结束也要保护内存，因旧读取可能晚于完成返回。selectConversation 仅对空且未运行桶进行初始化。— `docs/testing/2026-10-16-chat-switch-message-loss.md`。
 
 - [2026-10-16] 多会话阻塞修复采用窄范围 to_thread；只能在线程内查询、在原 Task 内应用工作区/模型 ContextVar。取消读取后不得回写活请求；授权登记/审计写入须等待在途工作完成再传播取消，不能假装线程已停止。首个增量仍保留 3/1 整轮限额与 loopback 保守分类。— `docs/testing/2026-10-16-chat-concurrency-fix.md`。

@@ -1,6 +1,7 @@
 # Experimental SNN evidence policy
 
-Status: **experimental prototype**, not integrated into Trilobite. No runtime PyTorch,
+Status: **experimental prototype**; an opt-in sidecar tool adapter is now available.
+The Rust inference core has no runtime PyTorch,
 Python, GPU, LLM, or network dependency. `oxicuda-snn=0.5.5` + serialization only.
 Rust 1.94 tested. This program is not evidence that general subconscious agency exists.
 
@@ -26,7 +27,8 @@ Pilot output: `metadata.json`, full observations/actions in `results.json`, all 
 checkpoints. Five seeds × frozen/readout/plastic/no-replay plus deterministic linear
 baseline. Each learning phase uses 200 episodes (repeated examples from 30 distinct
 fixture variants), with one old-task replay per new example in T2 except no-replay.
-No blind test, drift adaptation, real teacher, or real tool acceptance has been run.
+The original pilot has no blind test, drift adaptation, or real LLM teacher.
+Limited real-tool integration checks are documented below.
 
 `artifacts/` preserves the initial pilot summary, compressed full traces, metadata,
 and one example model. Compression is ordinary gzip; decompress into an experimental
@@ -82,3 +84,13 @@ alone has no per-skill retention guarantee and must be evaluated before promotio
 
 Do not use these pilot results to enable automatic external effects or claim the full
 experiment's acceptance criteria passed.
+
+## Experimental real-tool adapter (2026-10-18)
+
+`train_local.py` builds a separately versioned Chinese/ASCII tool-adapter model from
+explicit teacher instructions and real temporary files; `run_local.py` executes the
+same read-only preparation used by the opt-in chat hook. This is not the original
+in-memory pilot and is not a completed continual-learning acceptance test.
+
+See [integration report and enable instructions](../../docs/testing/2026-10-18-snn-real-tool-integration.md)
+for real-file results, exact validation boundaries and the default-off chat setting.

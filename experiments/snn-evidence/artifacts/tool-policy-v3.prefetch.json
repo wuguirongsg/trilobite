@@ -1,0 +1,8 @@
+{
+  "adapter": "snn-prefetch-v3",
+  "sha256": "f778dd08ced4aa32ee8e394409df6fb41f64f3ec3a041cc96bce341757a998e4",
+  "teacher": "fixture_instructions_not_llm",
+  "unique_trajectories": 52,
+  "epochs": 8,
+  "status": "experimental_not_promoted"
+}

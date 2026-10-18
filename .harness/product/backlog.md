@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-18] [用户·BUILD/VERIFY] **优先自主工具决策，接话延后**：Rust SNN通过实验开关接入research_agent首次模型请求前的真实list_dir/search_files/read_file，复用权限/账本/SSE与模型上下文；52条夹具教师轨迹×8轮。真实本仓README1次调用停止、符号搜索4次读到定义、暂缓0调用；冷启动首步均defer、训练后按场景改变。7项定向/86项回归及Rust7项通过。桌面未重启，真实模型分析/发布包/联网/持续保持未验收；默认关闭，见 `docs/testing/2026-10-18-snn-real-tool-integration.md`。
+
 - [2026-10-18] [用户·DISCOVER] **澄清SNN自主回答为场景性接话习惯（planned）**：不要求自由生成或事实问答；希望像口头禅一样学习何时回应“好的，我这就开始”“好，我先看看”，并按对话场景与纠正适应。候选为SNN学习短语/不接话选择，可增补表达；禁止关键词路由或随机输出冒充学习，需中文/否定/上下文、不遗忘、零LLM时延与行动一致验收。见 `docs/requirements/2026-10-18-snn-habitual-replies.md`；未实施、不替代整体行动习惯目标，不切Sprint/features。
 
 - [2026-10-18] [用户·DISCOVER] **SNN自主回答与规模评估**：用户询问现有验证、Rust神经元数量与自主问答。现有仅64神经元夹具回放（10月9日），不遗忘未达标；上游动态n但稠密O(N²)，尚无扩大规模基准。候选增量为SNN编排取证/事实提取/模板问答，全链路零LLM；纯SNN自由生成属独立语言模型训练路线，均未实施/排期。见 `docs/research/2026-10-18-snn-status-scale-and-qa.md`。
@@ -365,6 +367,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 - [2026-09-07] [用户确认] 智能体自操作采用交错迭代：Goal Agenda 后插入类型化动作协议与 L0 应用内控制；主动消息 Outbox、设置变更提案在 Scheduler 与 Outcome 具备后再进入当前开发队列。详见 `docs/design/2026-09-07-agent-self-operation-control-plane-design.md`。
 
 ## 已知约束与坑
+
+- [2026-10-18] 小型SNN的稠密词法输入不能无限累积长中文正文特征，重复计数会造成发放饱和和停止决策漂移；适配器需限制特征数量，并按编码版本+模型哈希加载。原始正文独立传给分析模型，不能用特征摘要冒充完整证据。— `docs/testing/2026-10-18-snn-real-tool-integration.md`。
 
 - [2026-10-16] 不能用“当前是否 running”作为旧快照能否替换内存消息的唯一判断：磁盘读取可能晚于 run 完成，仍会删掉完整回复。导航只负责选择和首次初始化；修改消息须明确走 setMessages。见 `docs/testing/2026-10-16-chat-switch-message-loss.md`。
 

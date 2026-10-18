@@ -2422,6 +2422,23 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
     tools = _attach_visible_browser_tools(req, tools)
     # 工具白名单过滤（内在智能体 B 用它实现物理只读）：仅保留名单内的工具。
     tools = _request_tools(req, tools)
+    snn_records = []
+    if (getattr(settings, "tlb_snn_enabled", False) and is_project_bound and req.origin == "user"
+            and not req.browser_readonly and not req.browser_operate and not req.visible_browser):
+        from tlb_agent.core.snn_prefetch import prefetch
+
+        async def _snn_invoke(fn, args):
+            return await _invoke_tool_with_parent_policy(fn, args, session_id=req.session_id or "")
+
+        async for event in prefetch(
+            task=user_text, root=Path(project_context_workspace), tools={t.name: t for t in tools},
+            worker=settings.tlb_snn_worker, checkpoint=settings.tlb_snn_checkpoint, invoke=_snn_invoke,
+        ):
+            if event["type"] == "__snn_record__":
+                snn_records.append(event)
+                tool_execution_ledger.record_result(event["name"], source="parent", output=event["output"], context={"selector": "snn"})
+            else:
+                yield _sse(event)
     capability_guidance = _build_capability_guidance(tools)
     from tlb_agent.core.runtime_context import runtime_context_block
     system_prompt = system_prompt + "\n\n" + runtime_context_block()
@@ -2582,6 +2599,12 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
             messages.append(await _build_user_message_for_chat(msg, settings))
         else:
             messages.append(_assistant_from_history(msg))
+
+    for record in snn_records:
+        messages.append(AIMessage(content="", tool_calls=[{
+            "id": record["id"], "name": record["name"], "args": record["args"],
+        }]))
+        messages.append(ToolMessage(content=record["output"], tool_call_id=record["id"]))
 
     context_usage = ContextUsageTracker(resolve_context_window(
         *(_context_window_target(settings)),

@@ -1,0 +1,31 @@
+[
+  {
+    "task": "先读取 README.md",
+    "cold": "defer",
+    "trained": {
+      "name": "read_file",
+      "args": {
+        "path": "README.md",
+        "offset": 1,
+        "limit": 80
+      }
+    }
+  },
+  {
+    "task": "检查 resolve_in_root",
+    "cold": "defer",
+    "trained": {
+      "name": "search_files",
+      "args": {
+        "query": "\\bresolve_in_root\\b",
+        "regex": true,
+        "limit": 12
+      }
+    }
+  },
+  {
+    "task": "先别读取项目",
+    "cold": "defer",
+    "trained": "defer"
+  }
+]
