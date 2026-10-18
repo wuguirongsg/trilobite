@@ -1,0 +1,73 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { useI18n } from "../../i18n";
+import type { SnnStatus } from "../../lib/snn";
+
+const mocks = vi.hoisted(() => ({ fetchSnnStatus: vi.fn(), setSnnLearning: vi.fn(), rollbackSnn: vi.fn() }));
+vi.mock("../../lib/snn", () => mocks);
+import { SettingsSnnTab, SnnLearningView } from "./SettingsSnnTab";
+
+const data: SnnStatus = {
+  available: true, enabled: true, trainer_ready: true, neurons: 64, input_features: 256,
+  generation: 2, samples_total: 1, training_attempts: 2, promotions: 1, active_habits: 1,
+  seed_examples: 52, counts: {}, can_rollback: true,
+  samples: [{ id: "sample", task: "分析 README.md", created: 1, status: "promoted", active: true, run_id: "run",
+    actions: [{ name: "read_file", args: { path: "README.md" } }] }],
+  trainings: [{ id: "train", sample_id: "sample", created: 1, finished: 2, status: "promoted", reason: "new_trace_learned_old_replay_retained",
+    metrics: { new_before: 1, new_after: 2, new_total: 2, old_before: 50, old_after: 50, old_total: 60 } }],
+};
+const noop = () => {};
+let root: Root | undefined;
+let host: HTMLDivElement;
+beforeEach(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  useI18n.setState({ locale: "zh-CN" }); vi.resetAllMocks();
+  mocks.fetchSnnStatus.mockResolvedValue(data);
+  host = document.createElement("div"); document.body.appendChild(host);
+});
+afterEach(async () => { if (root) await act(async () => root!.unmount()); root = undefined; host.remove(); });
+async function mount() { root = createRoot(host); await act(async () => root!.render(<SettingsSnnTab />)); }
+async function click(label: string) {
+  const button = [...host.querySelectorAll("button")].find(b => b.textContent === label);
+  expect(button).toBeDefined(); await act(async () => button!.click());
+}
+it("shows actual counts, provenance, targets, and validation limits", () => {
+  const html = renderToStaticMarkup(<SnnLearningView data={data} onRefresh={noop} onToggle={noop} onRollback={noop} />);
+  expect(html).toContain("64"); expect(html).toContain("52"); expect(html).toContain("已启用");
+  expect(html).toContain("未经用户确认"); expect(html).toContain("README.md"); expect(html).toContain("不能证明未知场景");
+});
+it("does not report an inactive old promotion as an active habit", () => {
+  const html = renderToStaticMarkup(<SnnLearningView data={{ ...data, samples: [{ ...data.samples![0], active: false }] }} onRefresh={noop} onToggle={noop} onRollback={noop} />);
+  expect(html).toContain("已离开当前版本"); expect(html).not.toContain(">已启用<");
+});
+it("describes queued records as waiting rather than failure", () => {
+  const html = renderToStaticMarkup(<SnnLearningView data={{ ...data, trainings: [{ ...data.trainings![0], status: "queued", reason: "", metrics: {} }] }} onRefresh={noop} onToggle={noop} onRollback={noop} />);
+  expect(html).toContain("等待前面的训练"); expect(html).not.toContain("训练未完成，原模型继续可用");
+});
+it("pauses and resumes using the returned persistent state", async () => {
+  mocks.setSnnLearning.mockResolvedValueOnce({ ...data, enabled: false }).mockResolvedValueOnce(data);
+  await mount(); await click("暂停学习"); expect(mocks.setSnnLearning).toHaveBeenLastCalledWith(false);
+  expect(host.textContent).toContain("持续学习已暂停"); await click("继续学习");
+  expect(mocks.setSnnLearning).toHaveBeenLastCalledWith(true);
+});
+it("confirms rollback and reflects the restored model", async () => {
+  mocks.rollbackSnn.mockResolvedValue({ ...data, generation: 1, enabled: false, can_rollback: false, active_habits: 0 });
+  await mount(); await click("回退上一版"); expect(mocks.rollbackSnn).not.toHaveBeenCalled();
+  const dialog = document.querySelector('[role="dialog"]'); expect(dialog).not.toBeNull();
+  const confirm = [...dialog!.querySelectorAll("button")].find(b => b.textContent === "回退上一版")!;
+  await act(async () => confirm.click()); expect(mocks.rollbackSnn).toHaveBeenCalledOnce();
+  expect(host.textContent).toContain("持续学习已暂停");
+});
+it("provides recovery when the engine is unavailable", async () => {
+  mocks.fetchSnnStatus.mockRejectedValueOnce(new Error("no_port"));
+  await mount(); expect(host.querySelector('[role="alert"]')?.textContent).toContain("智能引擎");
+  await click("刷新"); expect(host.textContent).toContain("SNN 学习");
+});
+it("renders English and unconfigured states", () => {
+  useI18n.setState({ locale: "en-US" });
+  const html = renderToStaticMarkup(<SnnLearningView data={{ available: false }} onRefresh={noop} onToggle={noop} onRollback={noop} />);
+  expect(html).toContain("SNN learning"); expect(html).toContain("not configured");
+});

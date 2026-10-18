@@ -1,0 +1,25 @@
+import { requestSidecarJson, resolveSidecarPort } from "./sidecar";
+
+export interface SnnSample {
+  id: string; created: number; task: string; status: string; active: boolean; run_id: string;
+  actions: { name: string; args: Record<string, unknown> }[];
+}
+export interface SnnTraining {
+  id: string; sample_id: string; created: number; finished: number | null; status: string; reason: string;
+  metrics: { new_before?: number; new_after?: number; new_total?: number; old_before?: number; old_after?: number; old_total?: number };
+}
+export interface SnnStatus {
+  available: boolean; enabled?: boolean; trainer_ready?: boolean; generation?: number;
+  neurons?: number; input_features?: number; seed_examples?: number;
+  samples_total?: number; training_attempts?: number; promotions?: number; active_habits?: number;
+  counts?: Record<string, number>; samples?: SnnSample[]; trainings?: SnnTraining[]; can_rollback?: boolean;
+}
+export async function fetchSnnStatus(): Promise<SnnStatus> {
+  return requestSidecarJson(await resolveSidecarPort(), "/snn/status");
+}
+export async function setSnnLearning(enabled: boolean): Promise<SnnStatus> {
+  return requestSidecarJson(await resolveSidecarPort(), "/snn/learning", { method: "POST", body: { enabled } });
+}
+export async function rollbackSnn(): Promise<SnnStatus> {
+  return requestSidecarJson(await resolveSidecarPort(), "/snn/rollback", { method: "POST", body: {} });
+}

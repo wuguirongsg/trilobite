@@ -95,3 +95,8 @@
 | 可观测性与统一日志（Observability & Unified Logging） | 2026-09-15 | **完成**：8 项全部通过（JSONL 契约/脱敏/轮转、Host+Sidecar+UI 三层落盘、跨层 run_id 关联、read_logs API 与 Agent 工具、error 日志传感器） |
 | 软件工程运行时（Software Engineering Runtime · KISS） | 2026-09-15 | **完成**：9 项全部通过（文档真相源、AGENTS/CLAUDE 分层发现注入、repo 只读探测+建议命令、`read_file` content_hash、`edit_file` expected_hash/stale_revision、`search_files` ignore+regex+glob、`shell_exec` 进程组终止/取消/输出上限、验证提示词、bootstrap 验收） |
 | Reasoning / Thinking 流兼容性修复 | 2026-09-28 | **完成**：4 项全部通过（OpenCode DeepSeek 专用适配、canonical reasoning 归一化、provider/protocol adapter registry、raw 流契约 fixtures + GUI 实机冒烟）；OpenCode `deepseek-v4.1-flash` + high 真实 reasoning 持续输出，thought/text/tool 不串流不重复 |
+
+
+## SNN 用户授权增量（2026-10-18）
+
+默认 BUILD；用户要求运行时持续学习及设置内独立状态面板，优先在既有取证旁路上实现监督式学习与可追踪晋升/回退。代码实现为 experimental，真实场景由用户测试；验收状态见 feat-snn-continuous-learning-verify / feat-snn-learning-panel-verify。神经元扩容 feat-snn-topology-evolution 仅 planned，本轮保持 64；不改变现有浏览器未收口项和监督器边界。方案见 docs/design/2026-10-18-snn-continuous-learning.md。

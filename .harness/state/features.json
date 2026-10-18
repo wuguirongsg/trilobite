@@ -1692,6 +1692,32 @@
       "acceptance": "多步向导连续 3 轮原地更新不新开卡片；节流生效；单会话活跃 L3 surface 上限生效；界面结束/继续调整状态用户可见",
       "depends_on": ["feat-a2ui-action-l2"],
       "passes": false
+    },
+    {
+      "id": "feat-snn-continuous-learning-verify",
+      "priority": "P1",
+      "description": "从真实对话的合格大模型只读工具示范持续训练 SNN，并持久化评测、晋升与回退记录",
+      "acceptance": "隔离 Rust 实验及采集、失败/取消排除、旧回放退化拒绝、暂停/回退/重启恢复通过；用户在真实项目中观察至少一个新习惯训练晋升、重启保持与纠正适应，禁止只凭训练次数宣称学会",
+      "depends_on": [],
+      "passes": false
+    },
+    {
+      "id": "feat-snn-learning-panel-verify",
+      "priority": "P1",
+      "description": "设置中的独立 SNN 学习页，展示规模、示范、训练次数、活动习惯、最新训练与可回退版本",
+      "acceptance": "实时接口与真实应用入口显示一致，初始离线/在线统计分离，失败和回退后不误报已学会，控制操作及重启状态可由用户复验",
+      "depends_on": [],
+      "passes": false
+    },
+    {
+      "id": "feat-snn-topology-evolution",
+      "priority": "P2",
+      "description": "基于新旧任务及资源评测的 SNN 神经元扩容与结构候选进化",
+      "acceptance": "支持固定版本的维度与旧权重迁移，独立冻结基线、资源预算、候选晋升及回退；确认扩容带来收益才替换，监督器不可由被训练网络修改",
+      "depends_on": [
+        "feat-snn-continuous-learning-verify"
+      ],
+      "passes": false
     }
   ]
 }

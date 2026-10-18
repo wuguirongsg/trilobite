@@ -1,0 +1,24 @@
+{
+  "health": {
+    "status": "ok",
+    "snn_prefetch": {
+      "enabled": true,
+      "ready": true,
+      "adapter": "snn-prefetch-v3"
+    }
+  },
+  "learning": {
+    "available": true,
+    "enabled": true,
+    "trainer_ready": true,
+    "generation": 1,
+    "neurons": 64,
+    "input_features": 256,
+    "seed_examples": 52,
+    "samples_total": 0,
+    "training_attempts": 0,
+    "promotions": 0,
+    "active_habits": 0
+  },
+  "external_model_calls": 0
+}

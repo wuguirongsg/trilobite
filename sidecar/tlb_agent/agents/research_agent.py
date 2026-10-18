@@ -2426,8 +2426,18 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
     from tlb_agent.core.snn_prefetch import prefetch, runtime_config
 
     snn_config = await asyncio.to_thread(runtime_config, settings)
+    snn_learner = None
+    snn_teacher = None
     if (snn_config is not None and is_project_bound and req.origin == "user"
             and not req.browser_readonly and not req.browser_operate and not req.visible_browser):
+        try:
+            from tlb_agent.core.snn_learning import TeacherTrace, get_learning_store
+            snn_learner = await asyncio.to_thread(get_learning_store, settings)
+            if snn_learner is not None:
+                snn_config = await asyncio.to_thread(snn_learner.active)
+                snn_teacher = TeacherTrace(user_text, Path(project_context_workspace), {t.name for t in tools})
+        except Exception:
+            logger.exception("SNN learning unavailable; retaining configured policy")
 
         async def _snn_invoke(fn, args):
             return await _invoke_tool_with_parent_policy(fn, args, session_id=req.session_id or "")
@@ -2438,6 +2448,10 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
         ):
             if event["type"] == "__snn_record__":
                 snn_records.append(event)
+                # The LLM already sees this evidence. Its later calls are not a
+                # complete independent demonstration of the original task.
+                if snn_teacher is not None:
+                    snn_teacher.valid = False
                 tool_execution_ledger.record_result(event["name"], source="parent", output=event["output"], context={"selector": "snn"})
             else:
                 yield _sse(event)
@@ -2818,6 +2832,11 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                     trace.finalize(final_preview)
                 except Exception:
                     pass
+                if snn_teacher is not None and final_preview and not had_invariant_fix and not unexecuted_tool_text:
+                    try:
+                        await asyncio.to_thread(snn_learner.enqueue, snn_teacher, trace.run_id)
+                    except Exception:
+                        logger.exception("SNN demonstration persistence failed")
                 yield _sse(context_usage.final())
                 evolution_event = evolution_lifecycle.finish(succeeded=True)
                 if evolution_event is not None:
@@ -2829,6 +2848,8 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
             narration = response.content if isinstance(response.content, str) else ""
             tool_names = [tc["name"] for tc in response.tool_calls]
             violations = checker.check_tool_round(tool_names, narration=narration)
+            if snn_teacher is not None and (violations or any(name not in {"list_dir", "search_files", "read_file"} for name in tool_names)):
+                snn_teacher.valid = False
             for v in violations:
                 yield _sse({
                     "type": "reflection",
@@ -2907,6 +2928,14 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                 else:
                     results = await asyncio.gather(*[_run_tool(tc) for tc in non_auth_calls])
                 for tc, output, ok, display in results:
+                    if snn_teacher is not None:
+                        try:
+                            snn_teacher.observe(tc["name"], tc.get("args") or {}, output, ok)
+                        except Exception:
+                            # A teaching adapter must never turn a successful
+                            # normal tool execution into a failed chat run.
+                            snn_teacher.valid = False
+                            logger.debug("SNN demonstration cannot represent tool arguments", exc_info=True)
                     round_executions.append({
                         "name": tc["name"],
                         "args": tc.get("args") or {},

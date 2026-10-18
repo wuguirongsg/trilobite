@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-18] [用户·BUILD/experimental] **持续学习与独立 SNN 学习设置页**：用户要求持久持续学习、训练次数/习惯/神经元/最新训练可见，并询问结构扩容。已实现完整 LLM 只读示范采集、后台增量训练、回放门控、不可变候选/事务指针与暂停/回退/重启恢复；设置页入口用户确认。隔离新示范 1/3→3/3、旧回放70/70，真实Rust权重与代数变化；74后端、522前端全量+7面板专项、Rust7、类型/构建通过。开发版重启学习 available/enabled/trainer_ready=true，正式在线统计仍0，未混入夹具/未新增外部模型调用。真实任务纠正适应与保持交用户测试，三个新 features 均 false，64神经元自动扩容仅 planned。见 `docs/testing/2026-10-18-snn-continuous-learning.md`。
+
 - [2026-10-18] [用户·BUILD] **SNN 工具调用在 Agent 对话可辨认（implemented）**：执行器 source 透传至工具卡片和会话存储；单次显示“SNN 自主发起”，折叠组显示次数，缺失来源不猜测。100 定向/516 全量、TypeScript/构建/明暗宽窄夹具显示通过；开发版重启加载新前端，后续真实场景交由用户测试，未新增模型请求。见 `docs/testing/2026-10-18-snn-chat-origin.md`。
 
 - [2026-10-18] [用户·BUILD/VERIFY] **SNN已在当前开发版实际启用**：源码模式runtime.json持久开关、显式env关闭优先、/health ready校验；空活动队列后重启，实际enabled/ready均true。真实chat中SNN先读README并1步ready，后续OpenCode401 Key过期；改用既有custom网关的真实分析被自动审批拒绝，需明确README→api.teamorouter.cn授权，未发出。8项SNN/87回归通过，原Rust7项保留；真实分析成功/视觉/持续学习待验。见 `docs/testing/2026-10-18-snn-real-tool-integration.md`。

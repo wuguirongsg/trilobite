@@ -1,0 +1,385 @@
+"""Local supervised continual learning. The supervisor and gates are not evolved.
+
+Model demonstrations are provisional evidence, not assertions of user satisfaction.
+No network/model requests, tool execution or topology mutation occur in this module.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import os
+import re
+from pathlib import Path
+import sqlite3
+import subprocess
+import threading
+import time
+import uuid
+from contextlib import contextmanager
+
+from tlb_agent.core.snn_prefetch import Candidates, MAX_OUTPUT, RuntimeConfig, VERSION, runtime_config
+
+logger = logging.getLogger(__name__)
+
+
+def _json(value):
+    return json.dumps(value, ensure_ascii=False, sort_keys=True)
+
+
+def _write(path: Path, value):
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    with temporary.open("w", encoding="utf-8") as file:
+        file.write(_json(value))
+        file.flush()
+        os.fsync(file.fileno())
+    temporary.replace(path)
+
+
+class TeacherTrace:
+    """Only independently executed LLM choices are labelled, never SNN choices."""
+
+    def __init__(self, task: str, root: Path, available: set[str]):
+        self.task = task[:500]
+        self.state = Candidates(task, root, available)
+        self.steps = []
+        self.actions = []
+        self.valid = True
+
+    def _path(self, value):
+        if not isinstance(value, str):
+            return None
+        try:
+            relative = (self.state.root / value).resolve().relative_to(self.state.root).as_posix()
+            return "" if relative == "." else relative
+        except (ValueError, OSError):
+            return None
+
+    def observe(self, name: str, args: dict, output: str, ok: bool):
+        if not self.valid:
+            return
+        if not ok:
+            self.valid = False
+            return
+        selected = None
+        for identity, action in self.state.actions.items():
+            if identity in self.state.used or action["name"] != name:
+                continue
+            expected = action["args"]
+            if name == "list_dir":
+                match = self._path(args.get("path", "")) == expected["path"]
+            elif name == "read_file":
+                meta = re.match(r"path_meta: unit=line .*?total_lines=(\d+) ", str(output).split("\n", 1)[0])
+                limit = args.get("limit", 200)
+                same_window = limit == expected["limit"] or (
+                    limit > expected["limit"] and meta is not None
+                    and int(meta[1]) - expected["offset"] + 1 <= expected["limit"])
+                match = (self._path(args.get("path")) == expected["path"]
+                         and max(1, args.get("offset", 1)) == expected["offset"] and same_window
+                         and not args.get("outline_only") and args.get("unit", "line") == "line"
+                         and not args.get("char_offset") and args.get("encoding", "auto") == "auto")
+            else:
+                query = args.get("query", "")
+                match = (query == expected.get("query") and args.get("regex") is True)
+                if not args.get("regex") and query.isidentifier():
+                    match = expected.get("query") == rf"\b{query}\b"
+                match = (match and self._path(args.get("folder", "")) == "" and not args.get("glob")
+                         and not args.get("case_sensitive") and args.get("encoding", "auto") == "auto"
+                         and args.get("limit", 50) >= expected["limit"])
+            if match:
+                selected = identity
+                break
+        # Do not silently delete unsupported/error actions then claim ready.
+        if selected is None or len(self.steps) >= 5:
+            self.valid = False
+            return
+        self.steps.append([self.state.observe(6 - len(self.steps)), selected])
+        self.actions.append({"name": name, "args": self.state.actions[selected]["args"]})
+        observed = "\n".join(str(output).splitlines()[:12]) if name == "search_files" else str(output)
+        self.state.result(selected, observed[:MAX_OUTPUT])
+
+    def demonstration(self):
+        if not self.valid or not self.steps:
+            return None
+        return {"steps": [*self.steps, [self.state.observe(6 - len(self.steps)), "ready"]]}
+
+
+class LearningStore:
+    def __init__(self, root: Path, config: RuntimeConfig):
+        if not root.is_absolute():
+            raise ValueError("SNN data directory must be absolute")
+        self.root = root / "snn-learning"
+        self.root.mkdir(parents=True, exist_ok=True)
+        self.config = config
+        self.db = self.root / "learning.db"
+        self.lock = threading.Lock()
+        self.thread = None
+        with self.connect() as db:
+            db.executescript("""
+                CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS samples (
+                    id TEXT PRIMARY KEY, fingerprint TEXT UNIQUE, created REAL, task TEXT,
+                    actions TEXT, demo TEXT, status TEXT NOT NULL DEFAULT 'queued', run_id TEXT);
+                CREATE TABLE IF NOT EXISTS trainings (
+                    id TEXT PRIMARY KEY, sample_id TEXT, created REAL, finished REAL,
+                    status TEXT, reason TEXT, parent TEXT, model TEXT, metrics TEXT);
+            """)
+            if self._get(db, "active") is None:
+                seed = Path(config.checkpoint)
+                model = json.loads(seed.read_text())
+                manifest = json.loads(seed.with_suffix(".prefetch.json").read_text())
+                if manifest.get("adapter") != VERSION or manifest.get("sha256") != hashlib.sha256(seed.read_bytes()).hexdigest():
+                    raise ValueError("initial checkpoint manifest mismatch")
+                target = self.root / "seed.json"
+                _write(target, model)
+                self._manifest(target)
+                self._set(db, "active", str(target))
+                self._set(db, "seed", str(target))
+                self._set(db, "seed_examples", manifest.get("unique_trajectories", 0))
+                self._set(db, "enabled", True)
+                self._set(db, "anchors", model.get("replay", []))
+            # Crash recovery: the only active pointer change shares the completion transaction.
+            db.execute("UPDATE samples SET status='queued' WHERE status='training'")
+            db.execute("UPDATE trainings SET status='interrupted',reason='process_restarted',finished=? WHERE status='training'", (time.time(),))
+
+    @contextmanager
+    def connect(self):
+        db = sqlite3.connect(self.db, timeout=10)
+        db.row_factory = sqlite3.Row
+        try:
+            with db:
+                yield db
+        finally:
+            db.close()
+
+    @staticmethod
+    def _get(db, key, default=None):
+        row = db.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
+        return json.loads(row[0]) if row else default
+
+    @staticmethod
+    def _set(db, key, value):
+        db.execute("INSERT OR REPLACE INTO meta VALUES (?,?)", (key, _json(value)))
+
+    @staticmethod
+    def _manifest(model):
+        _write(model.with_suffix(".prefetch.json"), {
+            "adapter": VERSION, "sha256": hashlib.sha256(model.read_bytes()).hexdigest(),
+        })
+
+    def active(self):
+        with self.connect() as db:
+            return RuntimeConfig(self.config.worker, self._get(db, "active"))
+
+    def binaries_ready(self):
+        return all(p.is_file() and os.access(p, os.X_OK) for p in (self._binary("train"), self._binary("evaluate")))
+
+    def _binary(self, name):
+        worker = Path(self.config.worker)
+        return worker.with_name(name + (".exe" if worker.suffix.lower() == ".exe" else ""))
+
+    def enqueue(self, trace: TeacherTrace, run_id: str):
+        demo = trace.demonstration()
+        if demo is None:
+            return False
+        encoded = _json(demo)
+        if len(encoded.encode()) > 256_000:
+            return False
+        with self.connect() as db:
+            if not self._get(db, "enabled", True):
+                return False
+            if db.execute("SELECT COUNT(*) FROM samples WHERE status='queued'").fetchone()[0] >= 100:
+                return False
+            db.execute("INSERT OR IGNORE INTO samples(id,fingerprint,created,task,actions,demo,run_id) VALUES(?,?,?,?,?,?,?)",
+                       (uuid.uuid4().hex, hashlib.sha256(encoded.encode()).hexdigest(), time.time(),
+                        trace.task, _json(trace.actions), encoded, run_id))
+        self.kick()
+        return True
+
+    def kick(self):
+        with self.lock:
+            if self.thread and self.thread.is_alive():
+                return
+            if not self.binaries_ready():
+                return
+            self.thread = threading.Thread(target=self._drain, daemon=True, name="snn-learning")
+            self.thread.start()
+
+    def _command(self, name, *paths):
+        binary = self._binary(name)
+        result = subprocess.run([str(binary), *map(str, paths)], capture_output=True, timeout=120,
+                                creationflags=0x08000000 if os.name == "nt" else 0)
+        if result.returncode:
+            # Do not expose process output / encoded document contents in the UI.
+            raise RuntimeError(f"{name}_failed_exit_{result.returncode}")
+        return json.loads(result.stdout) if name == "evaluate" else None
+
+    def _evaluate(self, model, demos, folder, label):
+        path = folder / f"{label}.json"
+        _write(path, demos)
+        result = self._command("evaluate", model, path)["correct"]
+        expected = sum(len(d["steps"]) for d in demos)
+        if len(result) != expected or not all(type(x) is bool for x in result):
+            raise ValueError("invalid_evaluator_result")
+        return result
+
+    def _lineage(self, db):
+        active = self._get(db, "active")
+        lineage = set()
+        while active:
+            row = db.execute("SELECT sample_id,parent FROM trainings WHERE model=? AND status='promoted'", (active,)).fetchone()
+            if not row:
+                break
+            lineage.add(row["sample_id"])
+            active = row["parent"]
+        return lineage
+
+    def _drain(self):
+        try:
+            while self._train_one():
+                pass
+        except Exception:
+            logger.exception("SNN learning queue failed")
+        finally:
+            # Coordinate with enqueue to avoid losing a sample at worker exit.
+            with self.lock:
+                self.thread = None
+                with self.connect() as db:
+                    pending = self._get(db, "enabled", True) and db.execute("SELECT 1 FROM samples WHERE status='queued'").fetchone()
+                if pending:
+                    self.thread = threading.Thread(target=self._drain, daemon=True, name="snn-learning")
+                    self.thread.start()
+
+    def _train_one(self):
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if not self._get(db, "enabled", True):
+                return False
+            sample = db.execute("SELECT * FROM samples WHERE status='queued' ORDER BY created LIMIT 1").fetchone()
+            if not sample:
+                return False
+            parent = self._get(db, "active")
+            revision = self._get(db, "revision", 0)
+            identity = uuid.uuid4().hex
+            db.execute("UPDATE samples SET status='training' WHERE id=?", (sample["id"],))
+            db.execute("INSERT INTO trainings(id,sample_id,created,status,parent) VALUES(?,?,?,'training',?)",
+                       (identity, sample["id"], time.time(), parent))
+            anchors = self._get(db, "anchors", [])
+            lineage = self._lineage(db)
+            for row in db.execute("SELECT id,demo FROM samples ORDER BY created DESC"):
+                if row["id"] in lineage:
+                    anchors.append(json.loads(row["demo"]))
+                    if len(anchors) >= 94:
+                        break
+        folder = self.root / identity
+        model = folder / "policy.json"
+        metrics = {}
+        status, reason = "error", "training_failed"
+        try:
+            folder.mkdir()
+            demo = json.loads(sample["demo"])
+            before_new = self._evaluate(parent, [demo], folder, "before-new")
+            if all(before_new):
+                status, reason = "already_known", "already_matches_demonstration"
+            else:
+                before_old = self._evaluate(parent, anchors, folder, "before-old")
+                training = folder / "demonstrations.json"
+                _write(training, [demo] * 8)
+                self._command("train", parent, training, model)
+                candidate = json.loads(model.read_text())
+                base = json.loads(Path(parent).read_text())
+                if candidate.get("parent") != base["generation"] or candidate.get("generation") != base["generation"] + 1:
+                    raise ValueError("invalid_lineage")
+                after_new = self._evaluate(model, [demo], folder, "after-new")
+                after_old = self._evaluate(model, anchors, folder, "after-old")
+                retained = all(not previous or current for previous, current in zip(before_old, after_old))
+                metrics = {"new_before": sum(before_new), "new_after": sum(after_new), "new_total": len(after_new),
+                           "old_before": sum(before_old), "old_after": sum(after_old), "old_total": len(after_old)}
+                if all(after_new) and retained:
+                    self._manifest(model)
+                    status, reason = "promoted", "new_trace_learned_old_replay_retained"
+                else:
+                    status, reason = "rejected", "old_replay_regression" if not retained else "new_trace_not_learned"
+            with self.connect() as db:
+                db.execute("BEGIN IMMEDIATE")
+                # Pause and rollback invalidate a training attempt already in flight.
+                if status == "promoted" and (not self._get(db, "enabled", True) or self._get(db, "active") != parent
+                                             or self._get(db, "revision", 0) != revision):
+                    status, reason = "rejected", "active_model_or_learning_changed"
+                if status == "promoted":
+                    self._set(db, "active", str(model))
+                db.execute("UPDATE samples SET status=? WHERE id=?", (status, sample["id"]))
+                db.execute("UPDATE trainings SET status=?,reason=?,finished=?,model=?,metrics=? WHERE id=?",
+                           (status, reason, time.time(), str(model) if model.exists() else None, _json(metrics), identity))
+        except Exception as exc:
+            with self.connect() as db:
+                db.execute("UPDATE samples SET status='error' WHERE id=?", (sample["id"],))
+                db.execute("UPDATE trainings SET status='error',reason=?,finished=?,metrics=? WHERE id=?",
+                           (str(exc)[:120] if isinstance(exc, (RuntimeError, ValueError)) else type(exc).__name__,
+                            time.time(), _json(metrics), identity))
+        return True
+
+    def set_enabled(self, enabled: bool):
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            self._set(db, "enabled", enabled)
+            self._set(db, "revision", self._get(db, "revision", 0) + 1)
+            if enabled:
+                db.execute("UPDATE samples SET status='queued' WHERE status='error'")
+        if enabled:
+            self.kick()
+
+    def rollback(self):
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            active = self._get(db, "active")
+            row = db.execute("SELECT parent FROM trainings WHERE model=? AND status='promoted'", (active,)).fetchone()
+            if row is None:
+                raise ValueError("no_previous_model")
+            self._set(db, "active", row["parent"])
+            self._set(db, "enabled", False)
+            self._set(db, "revision", self._get(db, "revision", 0) + 1)
+            self._set(db, "last_rollback", time.time())
+
+    def status(self):
+        with self.connect() as db:
+            active = self._get(db, "active")
+            model = json.loads(Path(active).read_text())
+            lineage = self._lineage(db)
+            samples = []
+            for row in db.execute("SELECT id,created,task,actions,status,run_id FROM samples ORDER BY created DESC LIMIT 30"):
+                item = dict(row)
+                item["actions"] = json.loads(item["actions"])
+                item["active"] = item["id"] in lineage
+                samples.append(item)
+            counts = dict(db.execute("SELECT status,COUNT(*) FROM samples GROUP BY status").fetchall())
+            trainings = []
+            for row in db.execute("SELECT id,sample_id,created,finished,status,reason,metrics FROM trainings ORDER BY created DESC LIMIT 20"):
+                item = dict(row)
+                item["metrics"] = json.loads(item["metrics"] or "{}")
+                trainings.append(item)
+            return {"available": True, "enabled": self._get(db, "enabled", True),
+                    "trainer_ready": self.binaries_ready(), "generation": model["generation"],
+                    "neurons": len(model["readout"]), "input_features": len(model["input_weights"]) // len(model["readout"]),
+                    "seed_examples": self._get(db, "seed_examples", 0), "samples_total": sum(counts.values()),
+                    "training_attempts": db.execute("SELECT COUNT(*) FROM trainings WHERE status!='already_known'").fetchone()[0],
+                    "promotions": db.execute("SELECT COUNT(*) FROM trainings WHERE status='promoted'").fetchone()[0],
+                    "active_habits": len(lineage), "counts": counts, "samples": samples, "trainings": trainings,
+                    "can_rollback": bool(lineage), "last_rollback": self._get(db, "last_rollback"),
+                    "topology": "fixed", "mode": "experimental_supervised"}
+
+
+_stores = {}
+_stores_lock = threading.Lock()
+
+
+def get_learning_store(settings):
+    config = runtime_config(settings)
+    root = Path(getattr(settings, "tlb_app_data_dir", ""))
+    if config is None or not root.is_absolute():
+        return None
+    key = (str(root), config.worker, config.checkpoint)
+    with _stores_lock:
+        if key not in _stores:
+            _stores[key] = LearningStore(root, config)
+        return _stores[key]

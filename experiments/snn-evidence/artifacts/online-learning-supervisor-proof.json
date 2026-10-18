@@ -1,0 +1,68 @@
+{
+  "fixture": true,
+  "external_model_calls": 0,
+  "status": {
+    "available": true,
+    "enabled": true,
+    "trainer_ready": true,
+    "generation": 2,
+    "neurons": 64,
+    "input_features": 256,
+    "seed_examples": 52,
+    "samples_total": 1,
+    "training_attempts": 1,
+    "promotions": 1,
+    "active_habits": 1,
+    "counts": {
+      "promoted": 1
+    },
+    "samples": [
+      {
+        "id": "ce29eb3df82b4dd795e28632822ca743",
+        "created": 1792297824.4731882,
+        "task": "列出项目目录 ZephyrRuntime",
+        "actions": [
+          {
+            "args": {
+              "path": ""
+            },
+            "name": "list_dir"
+          },
+          {
+            "args": {
+              "limit": 80,
+              "offset": 1,
+              "path": "OVERVIEW.md"
+            },
+            "name": "read_file"
+          }
+        ],
+        "status": "promoted",
+        "run_id": "isolated-local-fixture",
+        "active": true
+      }
+    ],
+    "trainings": [
+      {
+        "id": "38fd51e803294812a544db04e40dc83d",
+        "sample_id": "ce29eb3df82b4dd795e28632822ca743",
+        "created": 1792297824.4741938,
+        "finished": 1792297824.7794728,
+        "status": "promoted",
+        "reason": "new_trace_learned_old_replay_retained",
+        "metrics": {
+          "new_after": 3,
+          "new_before": 1,
+          "new_total": 3,
+          "old_after": 70,
+          "old_before": 70,
+          "old_total": 70
+        }
+      }
+    ],
+    "can_rollback": true,
+    "last_rollback": null,
+    "topology": "fixed",
+    "mode": "experimental_supervised"
+  }
+}
