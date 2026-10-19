@@ -1,5 +1,7 @@
 # 决策索引
 
+[2026-10-19 11:14] FIX 历史压缩摘要改为普通上下文，避免问答中间system；Claude及同协议Qwen/MiniMax/OpenAI等84通过/2跳过，原会话待重启验证，features不变 → ../../docs/testing/2026-10-19-claude-system-message-compression.md
+
 [2026-10-18 22:48] FIX SNN零训练诊断：实际在线样本0，整轮采集/候选覆盖过严；新增持久采集原因和设置展示，47后端/75前端及类型/构建通过，真实任务覆盖仍待分段与参数适配；未改features → ../../docs/testing/2026-10-18-snn-zero-training.md
 
 [2026-10-18 15:28] VERIFY OpenCode500：真实聊天/标题及独立hi请求旧/新Go入口均500空体，模型列表200；定位远端推理入口，内部原因与当前Key有效性未确认，实现/配置/features未改 → ../../docs/testing/2026-10-18-opencode-500.md

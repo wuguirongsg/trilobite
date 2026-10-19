@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-19] [用户·VERIFY] **Claude 已压缩会话无法继续**：`_maybe_compress` 将摘要 SystemMessage 插在用户消息后，当前 langchain_anthropic 本地序列化抛出 `Received multiple non-consecutive system messages.`；42条离线问答精确复现，压缩前通过。后续 FIX 已将摘要改为普通历史上下文，84 passed/2 skipped；同协议的非Claude模型也受影响，待重启后原会话验证，features不变。见 `docs/testing/2026-10-19-claude-system-message-compression.md`。
+
 - [2026-10-18] [用户·VERIFY/FIX] **SNN 使用多轮仍在线训练为零**：实际库示范/训练均0；整轮只读、候选参数与SNN已先取证门控导致覆盖不足。已增加逐轮采集跳过原因与面板，47后端/75前端及类型/构建通过；未扩大实际训练覆盖，分段示范与真实参数候选仍待实现，features不变。见 `docs/testing/2026-10-18-snn-zero-training.md`。
 
 - [2026-10-18] [VERIFY] **OpenCode 推理500**：15:22–15:25实际聊天/标题重试均失败；独立无密钥hi请求旧/官方新Go地址均500空体，模型列表200，支持远端推理入口异常，内部原因待供应商确认；历史401不混同。另发现error事件run仍completed，待独立修复；实现/配置/features未改。见 `docs/testing/2026-10-18-opencode-500.md`。
