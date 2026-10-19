@@ -1,5 +1,7 @@
 # 决策索引
 
+[2026-10-19 20:54] DISCOVER 感知SNN冷启动追补：区分预训练感知表征、认知/记忆关切与SNN初始注意力权重；现有52条工具fixture不可作多模态基础，拟先离线序列教学再在线个性化，未下载/训练/改实现 → ../../docs/requirements/2026-10-19-continuous-perception-attention.md
+
 [2026-10-19 20:46] DISCOVER SNN方向重定：持续视觉/听觉等环境感知与可学习注意力，关切/预期/实际用途塑造兴趣，区分保存/认知/通知；旧工具习惯主线降级，未启动感知或变更实现/features → ../../docs/requirements/2026-10-19-continuous-perception-attention.md
 
 [2026-10-19 16:22] DECISION SNN改进方案审阅：支持先补预测观测和采集覆盖；A1中途片段不可重置成启动状态，B2/3需语境/纠正一致性，补32候选瓶颈、真留出与净收益验收；未改运行代码/features → decisions/2026-10-19-snn-improvement-review.md
