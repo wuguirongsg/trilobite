@@ -32,6 +32,7 @@ from tlb_agent.core.models import (
 )
 from tlb_agent.core.chat_admission import chat_admission
 from tlb_agent.core.chat_run_supervisor import TERMINAL_STATUSES, get_chat_supervisor
+from tlb_agent.core.companion_routes import router as companion_router
 from tlb_agent.core.companion_loop import (
     CompanionLoopController,
     _LoopHandle,
@@ -94,6 +95,7 @@ async def _lifespan(_app: FastAPI):
 
 app = FastAPI(title="Trilobite Agent", version="0.1.0", lifespan=_lifespan)
 app.include_router(voice_router)
+app.include_router(companion_router)
 from tlb_agent.core.snn_routes import router as snn_router
 app.include_router(snn_router)
 app.add_middleware(

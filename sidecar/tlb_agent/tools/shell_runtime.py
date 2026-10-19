@@ -25,6 +25,8 @@ _LOGGER = logging.getLogger(__name__)
 def _shell_environment(cwd: str) -> tuple[dict[str, str], Path | None]:
     """Separate self-source validation artifacts from the running Cargo host."""
     env = os.environ.copy()
+    # Model-selected shell commands must not inherit the Host API credential.
+    env.pop("TLB_HOST_TOKEN", None)
     source = env.get("TLB_SOURCE_ROOT", "").strip()
     if not source:
         return env, None

@@ -11,7 +11,7 @@ fn configured_dev_origin_matches(url: &tauri::Url, configured: Option<&tauri::Ur
     })
 }
 
-fn require_voice_window(window: &WebviewWindow, state: &AppState) -> Result<(), String> {
+pub(crate) fn require_voice_window(window: &WebviewWindow, state: &AppState) -> Result<(), String> {
     if !matches!(window.label(), "main" | "companion-control") {
         return Err("voice unavailable in this window".into());
     }

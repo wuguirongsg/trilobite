@@ -1,0 +1,183 @@
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from tlb_agent.core import companion_routes
+from tlb_agent.core.companion_messages import CompanionMessageStore
+
+
+@pytest.fixture
+def store(tmp_path):
+    return CompanionMessageStore(tmp_path / "runs.db")
+
+
+def test_host_ingress_stamps_user_and_rejects_forged_source(monkeypatch, store):
+    monkeypatch.setenv("TLB_HOST_TOKEN", "private-host-token")
+    monkeypatch.setattr(companion_routes, "get_companion_message_store", lambda: store)
+    app = FastAPI()
+    app.include_router(companion_routes.router)
+    client = TestClient(app)
+    body = {
+        "conversation_id": "companion:one",
+        "content": "先检查日志",
+        "idempotency_key": "turn-1",
+        "project_id": "project-1",
+        "binding_version": 2,
+    }
+    url = "/internal/companion/messages/user"
+    assert client.post(url, json=body).status_code == 403
+    headers = {"x-tlb-host-token": "private-host-token"}
+    assert client.post(url, json={**body, "sender": "agent_a"}, headers=headers).status_code == 422
+    assert client.post(url, json={**body, "origin": "inner_a"}, headers=headers).status_code == 422
+    assert client.post(url, json={**body, "channel": "a_b"}, headers=headers).status_code == 422
+    assert client.post(url, json={**body, "task_id": "task-1"}, headers=headers).status_code == 422
+    assert client.post(url, json={**body, "lane_id": "agent-a"}, headers=headers).status_code == 422
+    first = client.post(url, json=body, headers=headers)
+    assert first.status_code == 200
+    message = first.json()["message"]
+    assert (message["sender"], message["recipient"], message["channel"]) == (
+        "user", "agent_b", "user_b"
+    )
+    assert message["project_id"] == "project-1"
+    assert message["binding_version"] == 2
+    again = client.post(url, json=body, headers=headers)
+    assert again.status_code == 200
+    assert again.json()["message"]["message_id"] == message["message_id"]
+    assert client.post(url, json={**body, "content": "另一条"}, headers=headers).status_code == 409
+    assert client.get("/internal/companion/messages", params={
+        "conversation_id": "companion:one", "thread_id": "companion:one:user-b"
+    }).status_code == 403
+    page = client.get("/internal/companion/messages", params={
+        "conversation_id": "companion:one", "thread_id": "companion:one:user-b"
+    }, headers=headers)
+    assert [item["message_id"] for item in page.json()["messages"]] == [message["message_id"]]
+
+
+def test_task_messages_and_cursors_survive_reopen(store):
+    task = store.create_task(
+        task_id="task-1", conversation_id="companion:one",
+        objective="定位失败", success_signal="有可复现证据",
+        project_id="project-1", binding_version=1,
+    )
+    assert task["revision"] == 1
+    assert store.create_task(
+        task_id="task-1", conversation_id="companion:one",
+        objective="定位失败", success_signal="有可复现证据",
+        project_id="project-1", binding_version=1,
+    )["task_id"] == "task-1"
+    sent = store.append_agent(
+        conversation_id="companion:one", task_id="task-1", channel="a_b",
+        sender="agent_b", kind="task", content="先读失败日志",
+        idempotency_key="b-task-1", expected_revision=1,
+    )
+    progress = store.append_agent(
+        conversation_id="companion:one", task_id="task-1", channel="a_b",
+        sender="agent_a", kind="progress", content="找到失败日志",
+        idempotency_key="a-progress-1", expected_revision=1,
+    )
+    assert (sent["seq"], progress["seq"]) == (1, 2)
+    assert sent["thread_id"] == progress["thread_id"] == "companion-task:task-1"
+    assert sent["message_id"] != progress["message_id"]
+    assert store.consume(thread_id=sent["thread_id"], recipient="agent_a", through_seq=1) == 1
+    reopened = CompanionMessageStore(store.db_path)
+    assert reopened.unconsumed(thread_id=sent["thread_id"], recipient="agent_a") == []
+    assert [m["message_id"] for m in reopened.unconsumed(
+        thread_id=sent["thread_id"], recipient="agent_b"
+    )] == [progress["message_id"]]
+    assert reopened.messages_after("companion:one", thread_id=sent["thread_id"], after_seq=1) == [progress]
+    assert reopened.messages_after("companion:other", thread_id=sent["thread_id"]) == []
+
+
+def test_cross_conversation_task_and_bad_routes_rejected(store):
+    store.create_task(
+        task_id="task-1", conversation_id="companion:one",
+        objective="检查", success_signal="有结果", project_id=None, binding_version=None,
+    )
+    with pytest.raises(ValueError, match="task_scope_mismatch"):
+        store.append_agent(
+            conversation_id="companion:two", task_id="task-1", channel="a_b",
+            sender="agent_a", kind="result", content="伪造", idempotency_key="x",
+        )
+    with pytest.raises(ValueError, match="invalid_message_route"):
+        store.append_agent(
+            conversation_id="companion:one", task_id="task-1", channel="user_b",
+            sender="agent_a", kind="result", content="伪造", idempotency_key="x",
+        )
+    with pytest.raises(ValueError, match="companion_conversation_required"):
+        store.append_user(
+            conversation_id="main:one", content="越界", idempotency_key="x",
+            project_id=None, binding_version=None,
+        )
+    with pytest.raises(ValueError, match="task_scope_mismatch"):
+        store.append_user(
+            conversation_id="companion:one", content="越界", idempotency_key="x",
+            project_id="different", binding_version=1, task_id="task-1",
+        )
+
+
+def test_concurrent_appends_have_unique_order_and_survive_restart(store):
+    def append(index: int):
+        return store.append_user(
+            conversation_id="companion:one", content=f"消息 {index}",
+            idempotency_key=f"request-{index}",
+            project_id=None, binding_version=None,
+        )
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        messages = list(pool.map(append, range(24)))
+    assert sorted(message["seq"] for message in messages) == list(range(1, 25))
+    reopened = CompanionMessageStore(store.db_path)
+    thread_id = "companion:one:user-b"
+    assert len(reopened.unconsumed(thread_id=thread_id, recipient="agent_b")) == 24
+    reopened.consume(thread_id=thread_id, recipient="agent_b", through_seq=24)
+    assert CompanionMessageStore(store.db_path).unconsumed(
+        thread_id=thread_id, recipient="agent_b"
+    ) == []
+
+
+def test_agent_messages_snapshot_task_scope_and_reject_stale_revision(store):
+    store.create_task(
+        task_id="task-1", conversation_id="companion:one",
+        objective="检查", success_signal="有结果", project_id="project-1", binding_version=3,
+    )
+    with pytest.raises(ValueError, match="stale_task_revision"):
+        store.append_agent(
+            conversation_id="companion:one", task_id="task-1", channel="a_b",
+            sender="agent_b", kind="task", content="先查日志", idempotency_key="b-1",
+            expected_revision=2,
+        )
+    with pytest.raises(ValueError, match="task_scope_mismatch"):
+        store.append_agent(
+            conversation_id="companion:one", task_id="task-1", channel="a_b",
+            sender="agent_b", kind="task", content="先查日志", idempotency_key="b-1",
+            project_id="other-project", binding_version=3,
+        )
+    message = store.append_agent(
+        conversation_id="companion:one", task_id="task-1", channel="a_b",
+        sender="agent_b", kind="task", content="先查日志", idempotency_key="b-1",
+        expected_revision=1,
+    )
+    assert (message["project_id"], message["binding_version"], message["task_revision"]) == (
+        "project-1", 3, 1
+    )
+    reply = store.append_agent(
+        conversation_id="companion:one", task_id="task-1", channel="user_b",
+        sender="agent_b", kind="message", content="我正在查日志", idempotency_key="b-1",
+        expected_revision=1,
+    )
+    assert reply["channel"] == "user_b" and reply["message_id"] != message["message_id"]
+
+
+def test_agent_code_child_processes_do_not_inherit_host_token(monkeypatch, tmp_path):
+    from tlb_agent.solver_worker_client import worker_environment
+    from tlb_agent.tools.shell_runtime import _shell_environment
+
+    monkeypatch.setenv("TLB_HOST_TOKEN", "private-host-token")
+    monkeypatch.delenv("TLB_SOURCE_ROOT", raising=False)
+    shell_env, _ = _shell_environment(str(tmp_path))
+    assert "TLB_HOST_TOKEN" not in shell_env
+    assert "TLB_HOST_TOKEN" not in worker_environment()

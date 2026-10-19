@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::fs;
-use tauri::State;
+use tauri::{State, WebviewWindow};
 
 use crate::state::AppState;
 
@@ -238,6 +238,106 @@ fn requested_owner(owner: Option<ConversationOwner>, id: &str) -> Result<Convers
 
 fn entry_belongs_to(entry: &ConvMetaEntry, owner: ConversationOwner) -> bool {
     entry.owner == owner
+}
+
+fn companion_entry<'a>(index: &'a [ConvMetaEntry], id: &str) -> Result<&'a ConvMetaEntry, String> {
+    requested_owner(Some(ConversationOwner::Companion), id)?;
+    index
+        .iter()
+        .find(|entry| entry.id == id && entry.owner == ConversationOwner::Companion)
+        .ok_or_else(|| "companion conversation not found".into())
+}
+
+fn require_companion_window(window: &WebviewWindow, state: &AppState) -> Result<(), String> {
+    if window.label() != "companion-control" {
+        return Err("companion message unavailable in this window".into());
+    }
+    crate::commands::voice::require_voice_window(window, state)
+}
+
+/// The only UI entry for a new user→B message. The Host stamps its source and
+/// project binding; the client cannot provide sender, channel or task state.
+#[tauri::command]
+pub async fn submit_companion_user_message(
+    id: String,
+    content: String,
+    request_id: String,
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+) -> Result<serde_json::Value, String> {
+    require_companion_window(&window, &state)?;
+    if content.trim().is_empty() || content.chars().count() > 65_536 {
+        return Err("invalid companion message content".into());
+    }
+    uuid::Uuid::parse_str(&request_id).map_err(|_| "invalid companion request id".to_string())?;
+    let (project_id, binding_version) = {
+        let _guard = history_lock();
+        let index = read_index(&history_dir(&state));
+        let entry = companion_entry(&index, &id)?;
+        (
+            entry.project_binding.as_ref().map(|binding| binding.project_id.clone()),
+            entry.project_binding.as_ref().map(|binding| binding.binding_version),
+        )
+    };
+    let port = state.runtime.sidecar_port().ok_or("sidecar is not running")?;
+    let token = state.host_token.lock().map_err(|e| e.to_string())?
+        .clone().ok_or("host token is not ready")?;
+    let response = reqwest::Client::new()
+        .post(format!("http://127.0.0.1:{port}/internal/companion/messages/user"))
+        .header("x-tlb-host-token", token)
+        .json(&serde_json::json!({
+            "conversation_id": id,
+            "content": content,
+            "idempotency_key": request_id,
+            "project_id": project_id,
+            "binding_version": binding_version,
+        }))
+        .timeout(std::time::Duration::from_secs(10))
+        .send().await.map_err(|_| "companion message service unavailable".to_string())?;
+    if !response.status().is_success() {
+        return Err(format!("companion message rejected ({})", response.status()));
+    }
+    response.json().await.map_err(|_| "invalid companion message receipt".into())
+}
+
+/// Host-gated read for later B-chat and A/B trace views. The sidecar query
+/// also filters by the parent conversation, so a foreign thread stays hidden.
+#[tauri::command]
+pub async fn list_companion_messages(
+    id: String,
+    thread_id: String,
+    after_seq: u64,
+    limit: u16,
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+) -> Result<serde_json::Value, String> {
+    require_companion_window(&window, &state)?;
+    {
+        let _guard = history_lock();
+        let index = read_index(&history_dir(&state));
+        companion_entry(&index, &id)?;
+    }
+    if limit == 0 || limit > 500 {
+        return Err("invalid companion message limit".into());
+    }
+    let port = state.runtime.sidecar_port().ok_or("sidecar is not running")?;
+    let token = state.host_token.lock().map_err(|e| e.to_string())?
+        .clone().ok_or("host token is not ready")?;
+    let response = reqwest::Client::new()
+        .get(format!("http://127.0.0.1:{port}/internal/companion/messages"))
+        .header("x-tlb-host-token", token)
+        .query(&[
+            ("conversation_id", id.as_str()),
+            ("thread_id", thread_id.as_str()),
+            ("after_seq", &after_seq.to_string()),
+            ("limit", &limit.to_string()),
+        ])
+        .timeout(std::time::Duration::from_secs(10))
+        .send().await.map_err(|_| "companion message service unavailable".to_string())?;
+    if !response.status().is_success() {
+        return Err(format!("companion message read rejected ({})", response.status()));
+    }
+    response.json().await.map_err(|_| "invalid companion message page".into())
 }
 
 fn ensure_entry(
@@ -814,6 +914,20 @@ mod tests {
             archived_at: None,
             llm_override: None,
         }
+    }
+
+    #[test]
+    fn companion_message_lookup_rejects_main_and_missing_conversations() {
+        let main = entry("main-one", "main", 1);
+        let mut companion = entry("companion:one", "companion", 2);
+        companion.owner = ConversationOwner::Companion;
+        let mut wrong_owner = entry("companion:wrong", "wrong", 3);
+        wrong_owner.owner = ConversationOwner::MainAgent;
+        let index = vec![main, companion, wrong_owner];
+        assert_eq!(companion_entry(&index, "companion:one").unwrap().title, "companion");
+        assert!(companion_entry(&index, "main-one").is_err());
+        assert!(companion_entry(&index, "companion:wrong").is_err());
+        assert!(companion_entry(&index, "companion:missing").is_err());
     }
 
     #[test]

@@ -405,6 +405,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 已知约束与坑
 
+- [2026-10-19] 伙伴 Host→sidecar 可信消息入口使用进程内 Host 令牌鉴权；模型可调用的 shell 与 Python/solver 子进程必须剥除 `TLB_HOST_TOKEN`，不能从普通请求体接受 sender/channel。此令牌仍不是针对同一 OS 用户下恶意进程的隔离边界，共享主机部署需另行设计进程级保护。— C01 可信入口实现与威胁边界。
+
 - [2026-10-19] A/B 新消息的发送者不能来自客户端 `ChatRequest.origin`/`role` 或 HTTP `Origin`；父 `session_id` 同时关联 Host 项目绑定、浏览器会话与普通 ChatRun 单活动槽，派生执行 lane 必须单独建模。通用工具在实际调用前及人工审批返回后都要检查 task revision。— 9 月计划不能照旧文件映射直接施工，见 `docs/design/2026-10-19-companion-three-party-rebaseline.md`。
 
 - [2026-10-19] 预训练感知权重、公共识别数据与个人注意力价值标签应分开验证；代码公开不等于checkpoint即用，ANN2SNN不等于参数压缩/CPU节能，外部大SNN权重不能直接装进当前64单元Rust策略。— `docs/research/2026-10-19-snn-pretraining-options.md`。

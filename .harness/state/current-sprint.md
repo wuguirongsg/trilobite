@@ -4,6 +4,7 @@
 **目标**：沿用 C01–C07 的产品验收，先完成可信双流消息/Host 来源入口，再分离 B 控制与 A 执行 lane、接 B/A 自动往返、运行中用户插话与三列工作台。
 **默认 Session 阶段**：BUILD。
 **实施基线**：`docs/design/2026-10-19-companion-three-party-rebaseline.md` 优先于 9 月原计划的代码映射；七项 companion 新功能仍以 `features.json` 的 `passes` 为唯一状态。B 长期自主欲望、无用户输入时自发新目标仍延期。旧 A/B 实验路径和旧伙伴聊天保留兼容，不把 run 事件或历史回复重新解释为新双流消息。
+**C01 阶段进展（2026-10-19，experimental）**：Host 可信用户消息入口与 sidecar SQLite 双流账本/消费游标已落地，定向 Python/Rust/TS 回归通过；新 B/A 调度尚未接入，C01 `passes=false`。下一步 C02 分离 B 控制与 A 执行 lane，再接 C03 用户→B 路由。
 **上一 Sprint 交接（可见协作浏览器，未收口）**：H1–H5 及相关浏览器功能的现有 `passes=false` 保持不变，原生/真模型/Windows/站点验收继续独立跟进；以下浏览器记录为历史交接，不代表本期伙伴三方能力已实现。
 
 ## 浏览器阶段交接记录

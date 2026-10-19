@@ -30,6 +30,8 @@ def _creation_flags() -> int:
 def worker_environment() -> dict[str, str]:
     """Internal JSON pipes are UTF-8 regardless of the sidecar's locale."""
     env = os.environ.copy()
+    # Solver/Python workers execute agent-supplied code.
+    env.pop("TLB_HOST_TOKEN", None)
     env["PYTHONIOENCODING"] = "utf-8"
     return env
 

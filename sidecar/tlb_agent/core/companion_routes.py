@@ -1,0 +1,75 @@
+"""Host-only ingress for the companion message ledger.
+
+The UI cannot submit sender, channel, task state, or a model origin. Agent
+messages are created inside the sidecar by the companion scheduler.
+"""
+
+from __future__ import annotations
+
+import os
+import secrets
+
+from fastapi import APIRouter, Header, HTTPException, Query
+from pydantic import BaseModel, ConfigDict
+
+from tlb_agent.core.companion_messages import get_companion_message_store
+
+router = APIRouter(prefix="/internal/companion", tags=["companion-internal"])
+
+
+class HostUserMessage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    conversation_id: str
+    content: str
+    idempotency_key: str
+    project_id: str | None = None
+    binding_version: int | None = None
+
+
+def _require_host(token: str | None) -> None:
+    expected = os.environ.get("TLB_HOST_TOKEN")
+    if not expected or not token or not secrets.compare_digest(token, expected):
+        raise HTTPException(status_code=403, detail="host_auth_required")
+
+
+@router.post("/messages/user")
+def submit_user_message(
+    body: HostUserMessage,
+    x_tlb_host_token: str | None = Header(None),
+) -> dict:
+    _require_host(x_tlb_host_token)
+    try:
+        message = get_companion_message_store().append_user(
+            conversation_id=body.conversation_id,
+            content=body.content,
+            idempotency_key=body.idempotency_key,
+            project_id=body.project_id,
+            binding_version=body.binding_version,
+        )
+    except ValueError as exc:
+        code = str(exc)
+        raise HTTPException(
+            status_code=409 if code == "idempotency_conflict" else 400,
+            detail=code,
+        ) from exc
+    return {"message": message}
+
+
+@router.get("/messages")
+def list_messages(
+    conversation_id: str,
+    thread_id: str,
+    after_seq: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=500),
+    x_tlb_host_token: str | None = Header(None),
+) -> dict:
+    _require_host(x_tlb_host_token)
+    try:
+        messages = get_companion_message_store().messages_after(
+            conversation_id, thread_id=thread_id,
+            after_seq=after_seq, limit=limit,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"messages": messages}

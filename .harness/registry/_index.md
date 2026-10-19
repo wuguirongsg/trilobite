@@ -1,5 +1,7 @@
 # 决策索引
 
+[2026-10-19 22:48] DONE 伙伴三方 C01 账本基础：Host 可信 user→B 入口、sidecar 双流消息/任务/游标与子进程令牌剥离；Python 76/Rust 19/TS 通过，A/B 调度未接入、C01 仍 false → sessions/2026-10-19-2248.md
+
 [2026-10-19 22:28] PLAN 复核并重启伙伴三方 C01–C07：目标可沿用，身份/存储/准入/项目作用域按现代码修订；先消息契约，再 lane、B 入口、A/B 往返和三列验收，长期欲望延期 → ../../docs/design/2026-10-19-companion-three-party-rebaseline.md
 
 [2026-10-19 22:16] VERIFY 当前SNN数据流源码核查：Observation→256词法特征→64递归LIF/6ticks→候选ID→宿主工具桥；区分教师训练/读出奖惩与同项目同任务前缀、2次执行门；无环境感知/未实跑改实现，features不变 → ../../docs/research/2026-10-19-current-snn-dataflow.md
