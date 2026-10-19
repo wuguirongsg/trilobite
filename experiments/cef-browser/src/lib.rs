@@ -2,6 +2,7 @@
 pub mod toolbar_visibility;
 pub mod session;
 pub mod internal_pages;
+pub mod bookmarks;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use std::path::{Path, PathBuf};
 use url::{Host, Url};
@@ -50,7 +51,24 @@ pub fn toolbar_url() -> String {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub enum ToolbarCommand { Back, Forward, Reload, Open(String), TabNew, TabActivate(i32), TabClose(i32), Controls }
+pub enum ToolbarCommand {
+    Back,
+    Forward,
+    Reload,
+    Open(String),
+    TabNew,
+    TabActivate(i32),
+    TabClose(i32),
+    Controls,
+    /// Star button: add or remove the active page.
+    BookmarkToggle,
+    /// Library button: open or close the drop-down panel.
+    BookmarkPanel,
+    /// Open a saved page in a new tab.
+    BookmarkOpen(u32),
+    /// Reach the settings page (where bookmarks are managed) from the toolbar.
+    Settings,
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ChatCommand {
@@ -753,8 +771,22 @@ pub fn toolbar_command(raw: &str, source: &str, main: bool, gesture: bool, redir
         (["tab", "new"], []) => Some(ToolbarCommand::TabNew),
         (["tab", "activate", id], []) => tab_id(id).map(ToolbarCommand::TabActivate),
         (["tab", "close", id], []) => tab_id(id).map(ToolbarCommand::TabClose),
+        // Bookmarks are addressed by the opaque host-assigned id, never by the
+        // page URL, so a crafted form cannot make the host fetch anything new.
+        (["bookmark", "toggle"], []) => Some(ToolbarCommand::BookmarkToggle),
+        (["bookmark", "panel"], []) => Some(ToolbarCommand::BookmarkPanel),
+        (["bookmark", "open", id], []) => bookmark_id(id).map(ToolbarCommand::BookmarkOpen),
+        (["settings"], []) => Some(ToolbarCommand::Settings),
         _ => None,
     }
+}
+
+/// A bookmark id is host-assigned: plain ASCII digits, positive, bounded.
+pub fn bookmark_id(raw: &str) -> Option<u32> {
+    if raw.is_empty() || raw.len() > 10 || !raw.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    raw.parse::<u32>().ok().filter(|id| *id > 0)
 }
 
 /// A tab id is a CEF browser id: plain ASCII digits, positive, short enough to
@@ -789,10 +821,20 @@ pub struct TabView {
 ///
 /// The strip is rebuilt from parsed data with `textContent`, so a page title can
 /// never become markup in the chrome document.
-pub fn toolbar_sync_script(address: &str, back: bool, forward: bool, tabs: &[TabView], tabs_full: bool) -> String {
+pub fn toolbar_sync_script(
+    address: &str,
+    back: bool,
+    forward: bool,
+    tabs: &[TabView],
+    tabs_full: bool,
+    bookmarks: &str,
+    panel_open: bool,
+    saved: bool,
+) -> String {
     let encoded = STANDARD.encode(address.as_bytes());
     let payload = STANDARD.encode(tabs_payload(tabs).as_bytes());
-    format!("({})('{}', {}, {}, '{}', {});", include_str!("../assets/toolbar-sync.js"), encoded, back, forward, payload, tabs_full)
+    let marks = STANDARD.encode(bookmarks.as_bytes());
+    format!("({})('{}', {}, {}, '{}', {}, '{}', {}, {});", include_str!("../assets/toolbar-sync.js"), encoded, back, forward, payload, tabs_full, marks, panel_open, saved)
 }
 
 /// A short host-authored notice on the tab strip, used when a new tab is refused.
@@ -989,13 +1031,13 @@ mod tests {
         assert!(html.contains(":hover:not(:disabled)"));
         assert!(html.contains("border-radius:8px"));
         let malicious = "https://example.com/';alert(1)//<script>中文";
-        let script = toolbar_sync_script(malicious, false, true, &[], false);
+        let script = toolbar_sync_script(malicious, false, true, &[], false, "", false, false);
         assert!(!script.contains(malicious));
         assert!(script.contains(&STANDARD.encode(malicious)));
         assert!(script.contains("disabled = !back"));
         assert!(script.contains("disabled = !forward"));
         assert!(script.contains("classList.toggle('full'"));
-        assert!(script.ends_with(&format!("('{}', false, true, '{}', false);", STANDARD.encode(malicious), STANDARD.encode("[]"))));
+        assert!(script.ends_with(&format!("('{}', false, true, '{}', false, '', false, false);", STANDARD.encode(malicious), STANDARD.encode("[]"))));
     }
 
     #[test]
@@ -1004,7 +1046,7 @@ mod tests {
         use std::process::{Command, Stdio};
         let script = toolbar_sync_script("https://example.com/中文", true, false, &[TabView {
             id: 1, title: "原页面".into(), url: "https://example.com/".into(), active: true,
-        }], true);
+        }], true, "[]", false, true);
         let mut node = Command::new("node").arg("--check")
             .stdin(Stdio::piped()).stderr(Stdio::piped()).spawn().expect("Node.js for toolbar syntax regression");
         node.stdin.take().unwrap().write_all(script.as_bytes()).unwrap();
@@ -1060,12 +1102,35 @@ mod tests {
 
         // The script carries the payload base64-encoded and rebuilds it with
         // textContent, so a page can neither inject markup nor grow the script.
-        let script = toolbar_sync_script("https://example.com/", true, true, &tabs, true);
+        let script = toolbar_sync_script("https://example.com/", true, true, &tabs, true, "[]", true, false);
         assert!(!script.contains("alert(1)"));
         assert!(!script.contains('<'));
         assert!(script.contains("textContent"));
         assert!(!script.contains("innerHTML"));
         assert!(script.contains(&STANDARD.encode(tabs_payload(&tabs))));
+    }
+
+    #[test]
+    fn bookmark_intents_stay_bound_to_ids_and_the_fixed_documents() {
+        let local = toolbar_url();
+        let command = |raw: &str| toolbar_command(raw, &local, true, true, false, "GET");
+        assert_eq!(command("https://trilobite-chrome.invalid/bookmark/toggle"), Some(ToolbarCommand::BookmarkToggle));
+        assert_eq!(command("https://trilobite-chrome.invalid/bookmark/panel"), Some(ToolbarCommand::BookmarkPanel));
+        assert_eq!(command("https://trilobite-chrome.invalid/bookmark/open/7"), Some(ToolbarCommand::BookmarkOpen(7)));
+        assert_eq!(command("https://trilobite-chrome.invalid/settings"), Some(ToolbarCommand::Settings));
+        for raw in [
+            "https://trilobite-chrome.invalid/bookmark/open/0",
+            "https://trilobite-chrome.invalid/bookmark/open/-1",
+            "https://trilobite-chrome.invalid/bookmark/open/7?x=1",
+            "https://trilobite-chrome.invalid/bookmark/open/https://example.com/",
+            "https://trilobite-chrome.invalid/bookmark/other",
+        ] {
+            assert!(command(raw).is_none(), "{raw}");
+        }
+        // Fixed toolbar document only, with a real gesture and no redirect.
+        assert!(toolbar_command("https://trilobite-chrome.invalid/bookmark/toggle", "https://example.com/", true, true, false, "GET").is_none());
+        assert!(toolbar_command("https://trilobite-chrome.invalid/bookmark/panel", &local, true, false, false, "GET").is_none());
+        assert!(toolbar_command("https://trilobite-chrome.invalid/bookmark/panel", &local, true, true, true, "GET").is_none());
     }
 
     #[test]

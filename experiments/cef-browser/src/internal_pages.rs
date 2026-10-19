@@ -8,6 +8,8 @@ pub enum Command {
     Settings,
     Home,
     SaveStartup(StartupMode),
+    BookmarkRemove(u32),
+    BookmarkClear,
 }
 
 pub fn command(
@@ -48,21 +50,80 @@ pub fn command(
         ("/startup", [(key, value)]) if settings && key == "mode" => {
             StartupMode::parse(value).map(Command::SaveStartup)
         }
+        // Managing bookmarks is settings-only; the toolbar opens its own panel.
+        ("/bookmarks/remove", [(key, value)]) if settings && key == "id" => {
+            crate::bookmark_id(value).map(Command::BookmarkRemove)
+        }
+        ("/bookmarks/clear", []) if settings => Some(Command::BookmarkClear),
         _ => None,
     }
 }
 
-pub fn sync_script(mode: StartupMode, status: &str) -> String {
+/// Reflect the startup choice, the save status and the saved bookmarks.
+///
+/// Everything is rebuilt from parsed JSON with `textContent`, so a bookmark
+/// title can never become markup in the settings document.
+pub fn sync_script(mode: StartupMode, status: &str, bookmarks: &str) -> String {
     let mode = serde_json::to_string(mode.as_str()).unwrap();
     let status = serde_json::to_string(status).unwrap();
+    let marks = serde_json::to_string(bookmarks).unwrap();
     format!(
-        "(()=>{{const mode={mode};for(const input of document.querySelectorAll('input[name=mode]'))input.checked=input.value===mode;const summary=document.getElementById('startup-summary');if(summary)summary.textContent=mode==='restore'?'启动时恢复上次未关闭的标签页':'启动时打开新标签页';const status=document.getElementById('save-status');if(status){{status.textContent={status};const form=document.querySelector('form');form.dataset.savedMode=mode;if(!form.dataset.bound){{form.addEventListener('change',()=>{{status.textContent=form.querySelector('input:checked').value===form.dataset.savedMode?'':'有未保存的更改';}});form.dataset.bound='true';}}}}}})();"
+        "(()=>{{\
+const mode={mode};\
+let marks=[];try{{marks=JSON.parse({marks});}}catch{{marks=[];}}\
+for(const input of document.querySelectorAll('input[name=mode]'))input.checked=input.value===mode;\
+const summary=document.getElementById('startup-summary');\
+if(summary)summary.textContent=mode==='restore'?'启动时恢复上次未关闭的标签页':'启动时打开新标签页';\
+const status=document.getElementById('save-status');\
+if(status){{\
+  status.textContent={status};\
+  const form=document.querySelector('form[action$=\"/startup\"]');\
+  if(form){{\
+    form.dataset.savedMode=mode;\
+    if(!form.dataset.bound){{\
+      form.addEventListener('change',()=>{{\
+        const checked=form.querySelector('input:checked');\
+        status.textContent=checked&&checked.value===form.dataset.savedMode?'':'有未保存的更改';\
+      }});\
+      form.dataset.bound='true';\
+    }}\
+  }}\
+}}\
+const list=document.getElementById('bookmark-list');\
+if(list){{\
+  const rows=marks.map(item=>{{\
+    const row=document.createElement('li');row.className='bookmark';\
+    const meta=document.createElement('div');meta.className='bookmark-meta';\
+    const title=document.createElement('span');title.className='bookmark-title';title.textContent=item.title||item.url;\
+    const link=document.createElement('span');link.className='bookmark-url';link.textContent=item.url;\
+    meta.append(title,link);\
+    const form=document.createElement('form');form.method='get';form.action='https://tbrowser.invalid/bookmarks/remove';\
+    const id=document.createElement('input');id.type='hidden';id.name='id';id.value=String(item.id);\
+    const remove=document.createElement('button');remove.type='submit';remove.className='bookmark-remove';remove.textContent='删除';\
+    remove.setAttribute('aria-label','删除收藏：'+(item.title||item.url));\
+    form.append(id,remove);\
+    row.append(meta,form);\
+    return row;\
+  }});\
+  list.replaceChildren(...rows);\
+  const empty=document.getElementById('bookmark-empty');if(empty)empty.hidden=rows.length>0;\
+  const count=document.getElementById('bookmark-count');if(count)count.textContent=rows.length===0?'':('共 '+rows.length+' 条');\
+}}\
+const clear=document.querySelector('form[action$=\"/bookmarks/clear\"]');\
+if(clear&&!clear.dataset.bound){{\
+  clear.addEventListener('submit',event=>{{\
+    if(!window.confirm('清空全部收藏？此操作不可撤销。'))event.preventDefault();\
+  }});\
+  clear.dataset.bound='true';\
+}}\
+}})();"
     )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
     fn settings_require_exact_local_main_document_and_user_gesture() {
         let raw = "https://tbrowser.invalid/startup?mode=new_tab";
@@ -95,5 +156,60 @@ mod tests {
         ] {
             assert!(command(raw, &crate::settings_url(), true, true, false, "GET").is_none());
         }
+    }
+
+    #[test]
+    fn bookmark_management_is_settings_only_and_ids_are_bounded() {
+        let remove = "https://tbrowser.invalid/bookmarks/remove?id=12";
+        assert_eq!(
+            command(remove, &crate::settings_url(), true, true, false, "GET"),
+            Some(Command::BookmarkRemove(12))
+        );
+        assert_eq!(
+            command(
+                "https://tbrowser.invalid/bookmarks/clear",
+                &crate::settings_url(),
+                true,
+                true,
+                false,
+                "GET"
+            ),
+            Some(Command::BookmarkClear)
+        );
+        // A toolbar document (or any other page) must not clear the list.
+        for source in [crate::home_url(), crate::toolbar_url()] {
+            assert!(command(remove, &source, true, true, false, "GET").is_none());
+            assert!(command(
+                "https://tbrowser.invalid/bookmarks/clear",
+                &source,
+                true,
+                true,
+                false,
+                "GET"
+            )
+            .is_none());
+        }
+        for raw in [
+            "https://tbrowser.invalid/bookmarks/remove?id=0",
+            "https://tbrowser.invalid/bookmarks/remove?id=-1",
+            "https://tbrowser.invalid/bookmarks/remove?id=1&extra=2",
+            "https://tbrowser.invalid/bookmarks/remove",
+            "https://tbrowser.invalid/bookmarks/clear?id=1",
+        ] {
+            assert!(command(raw, &crate::settings_url(), true, true, false, "GET").is_none());
+        }
+    }
+
+    #[test]
+    fn sync_script_carries_bookmarks_as_parsed_data() {
+        let script = sync_script(
+            StartupMode::Restore,
+            "已删除",
+            r#"[{"id":3,"title":"</li><script>alert(1)</script>","url":"https://e.example/"}]"#,
+        );
+        assert!(script.contains("JSON.parse("));
+        assert!(!script.contains("replaceChildren(...rows);alert"));
+        assert!(script.contains("bookmark-list"));
+        assert!(script.contains("bookmarks/remove"));
     }
 }

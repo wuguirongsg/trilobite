@@ -2,6 +2,7 @@ use cef::*;
 use std::cell::{Cell, RefCell};
 use std::time::Instant;
 use trilobite_cef_c0::toolbar_visibility::ToolbarVisibility;
+use trilobite_cef_c0::bookmarks::BookmarkStore;
 use trilobite_cef_c0::session::SessionStore;
 
 thread_local! {
@@ -28,6 +29,8 @@ thread_local! {
     static TOOLBAR_FOCUSED: Cell<bool> = const { Cell::new(false) };
     static CHROME_HEIGHT: Cell<i32> = const { Cell::new(92) };
     static SESSION: RefCell<Option<SessionStore>> = const { RefCell::new(None) };
+    static BOOKMARKS: RefCell<Option<BookmarkStore>> = const { RefCell::new(None) };
+    static BOOKMARK_PANEL: Cell<bool> = const { Cell::new(false) };
     static RESTORING: RefCell<Option<RestorePlan>> = const { RefCell::new(None) };
     static SHUTTING_DOWN: Cell<bool> = const { Cell::new(false) };
 }
@@ -36,6 +39,7 @@ struct RestorePlan { remaining: std::collections::VecDeque<String>, active: usiz
 
 pub fn configure_session(profile: &std::path::Path, explicit: Option<&str>, fixture: &str, port: Option<u16>) -> String {
     let store = SessionStore::load(profile);
+    BOOKMARKS.with(|cell| *cell.borrow_mut() = Some(BookmarkStore::load(profile)));
     let (mut tabs, active) = store.state.startup(explicit, fixture, port);
     let first = tabs.remove(0);
     SESSION.with(|cell| *cell.borrow_mut() = Some(store));
@@ -74,9 +78,19 @@ fn sync_internal(browser: &Browser, status: &str) {
         let url = CefString::from(&frame.url()).to_string();
         if url == trilobite_cef_c0::home_url() || url == trilobite_cef_c0::settings_url() {
             let mode = SESSION.with(|cell| cell.borrow().as_ref().map(|store| store.state.mode).unwrap_or_default());
-            frame.execute_java_script(Some(&CefString::from(trilobite_cef_c0::internal_pages::sync_script(mode, status).as_str())), None, 0);
+            let marks = bookmarks_json();
+            frame.execute_java_script(Some(&CefString::from(trilobite_cef_c0::internal_pages::sync_script(mode, status, &marks).as_str())), None, 0);
         }
     }
+}
+
+/// Saved bookmarks as JSON for the toolbar panel and the settings page.
+fn bookmarks_json() -> String {
+    BOOKMARKS.with(|cell| {
+        let store = cell.borrow();
+        let items = store.as_ref().map(|store| store.state.items.clone()).unwrap_or_default();
+        trilobite_cef_c0::bookmarks::payload(&items)
+    })
 }
 
 fn open_settings() {
@@ -84,6 +98,9 @@ fn open_settings() {
     if let Some(id) = existing { activate_tab(id); }
     else if let Err(error) = open_tab(&trilobite_cef_c0::settings_url()) { eprintln!("Tbrowser settings: {error}"); }
 }
+
+/// Height the chrome view grows by while the bookmark panel is open.
+const PANEL_HEIGHT: i32 = 340;
 
 struct ChromeMotion {
     visibility: ToolbarVisibility,
@@ -112,6 +129,12 @@ pub fn native_scroll_down(window_number: isize) {
         && number == window_number && y >= f64::from(CHROME_HEIGHT.with(Cell::get))
     {
         CHROME.with(|state| state.borrow_mut().visibility.scroll_down());
+        // Scrolling the page is a deliberate "back to the page" action, so an
+        // open bookmark panel gives way instead of hovering over the content.
+        if BOOKMARK_PANEL.with(Cell::get) {
+            BOOKMARK_PANEL.with(|cell| cell.set(false));
+            sync_toolbar();
+        }
     }
 }
 
@@ -124,13 +147,16 @@ wrap_task! {
             let hovering = crate::mac::pointer_in_window(window.window_handle())
                 .is_some_and(|(_, y, _)| y <= f64::from(previous.max(40) + 6));
             let focused = TOOLBAR_FOCUSED.with(Cell::get);
-            let menu = controls_open();
+            let panel = BOOKMARK_PANEL.with(Cell::get);
+            let menu = controls_open() || panel;
             let now = Instant::now();
             let reduce_motion = crate::mac::reduced_motion();
             let (height, moving) = CHROME.with(|state| {
                 let mut state = state.borrow_mut();
                 let visible = state.visibility.update(now, hovering, focused, menu);
-                let target = if visible { 92 } else { 40 };
+                // An open bookmark panel pulls the whole chrome view down, so the
+                // list is real content instead of a clipped overlay.
+                let target = if panel { 92 + PANEL_HEIGHT } else if visible { 92 } else { 40 };
                 if target != state.target {
                     state.from = f64::from(previous);
                     state.target = target;
@@ -583,10 +609,14 @@ pub fn sync_toolbar() {
         )
     });
     let tabs_full = tabs.len() >= trilobite_cef_c0::MAX_TABS;
+    let (bookmarks, panel_open, saved) = (bookmarks_json(), BOOKMARK_PANEL.with(Cell::get), BOOKMARKS.with(|cell| {
+        let store = cell.borrow();
+        store.as_ref().is_some_and(|store| store.state.contains(&address))
+    }));
     TOOLBAR_BROWSER.with(|cell| {
         if let Some(frame) = cell.borrow().as_ref().and_then(|browser| browser.main_frame())
             && CefString::from(&frame.url()).to_string() == trilobite_cef_c0::toolbar_url() {
-            let script = trilobite_cef_c0::toolbar_sync_script(&address, back, forward, &tabs, tabs_full)
+            let script = trilobite_cef_c0::toolbar_sync_script(&address, back, forward, &tabs, tabs_full, &bookmarks, panel_open, saved)
                 + &trilobite_cef_c0::toolbar_state_script(&crate::chat::toolbar_state());
             frame.execute_java_script(Some(&CefString::from(script.as_str())), None, 0);
         }
@@ -598,17 +628,132 @@ pub fn sync_toolbar() {
 /// Only the tab-limit case is announced: a pending tab or a not-yet-ready window
 /// is transient and the caller retries, so it should not alarm the strip.
 fn announce_tab_limit() {
-    let text = format!(
+    show_toolbar_notice(&format!(
         "标签已达上限（{} 个），请先关闭一个。",
         trilobite_cef_c0::MAX_TABS
-    );
+    ));
+    sync_toolbar();
+}
+
+/// Host-authored notice on the tab strip; the text never comes from a page.
+fn show_toolbar_notice(text: &str) {
     TOOLBAR_BROWSER.with(|cell| {
         if let Some(frame) = cell.borrow().as_ref().and_then(|browser| browser.main_frame())
             && CefString::from(&frame.url()).to_string() == trilobite_cef_c0::toolbar_url() {
-            let script = trilobite_cef_c0::toolbar_notice_script(&text);
+            let script = trilobite_cef_c0::toolbar_notice_script(text);
             frame.execute_java_script(Some(&CefString::from(script.as_str())), None, 0);
         }
     });
+}
+
+/// Star button: save or remove the active page, always with a visible reason
+/// when the request is refused.
+fn toggle_bookmark() {
+    let active = ACTIVE_TAB.with(Cell::get);
+    let current = TABS.with(|cell| {
+        cell.borrow()
+            .iter()
+            .find(|tab| tab.id == active)
+            .map(|tab| (tab.url.clone(), tab.title.clone()))
+    });
+    let Some((url, title)) = current else { return };
+    if !trilobite_cef_c0::bookmarks::storeable(&url) {
+        show_toolbar_notice("这个页面不能收藏：只支持 http/https 网页");
+        return;
+    }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_secs())
+        .unwrap_or(0);
+    let outcome = BOOKMARKS.with(|cell| {
+        let mut cell = cell.borrow_mut();
+        let Some(store) = cell.as_mut() else { return Err("收藏存储未就绪") };
+        let previous = store.state.clone();
+        match store.state.toggle(&url, &title, now) {
+            None => Err("收藏夹已满（200 条），请先在设置里清理"),
+            Some(toggle) => match store.save() {
+                Ok(()) => Ok(toggle),
+                Err(error) => {
+                    store.state = previous;
+                    eprintln!("Tbrowser bookmarks save failed: {error}");
+                    Err("收藏保存失败，请重试")
+                }
+            },
+        }
+    });
+    match outcome {
+        Ok(_) => sync_toolbar(),
+        Err(text) => show_toolbar_notice(text),
+    }
+}
+
+fn toggle_bookmark_panel() {
+    let open = !BOOKMARK_PANEL.with(Cell::get);
+    BOOKMARK_PANEL.with(|cell| cell.set(open));
+    sync_toolbar();
+}
+
+/// Open a saved page in a new tab. The id is host-assigned, never a URL handed
+/// over by page content.
+fn open_bookmark(id: u32) {
+    let url = BOOKMARKS.with(|cell| {
+        cell.borrow()
+            .as_ref()
+            .and_then(|store| store.state.get(id).map(|mark| mark.url.clone()))
+    });
+    BOOKMARK_PANEL.with(|cell| cell.set(false));
+    match url {
+        Some(url) => {
+            if let Err(message) = open_tab(&url) {
+                report_tab_open_failure("bookmark", &message);
+            }
+        }
+        None => show_toolbar_notice("这条收藏已不存在"),
+    }
+    sync_toolbar();
+}
+
+fn remove_bookmark(id: u32) -> bool {
+    BOOKMARKS.with(|cell| {
+        let mut cell = cell.borrow_mut();
+        let Some(store) = cell.as_mut() else { return false };
+        let previous = store.state.clone();
+        if !store.state.remove(id) {
+            return false;
+        }
+        if let Err(error) = store.save() {
+            store.state = previous;
+            eprintln!("Tbrowser bookmarks save failed: {error}");
+            return false;
+        }
+        true
+    })
+}
+
+fn clear_bookmarks() -> bool {
+    BOOKMARKS.with(|cell| {
+        let mut cell = cell.borrow_mut();
+        let Some(store) = cell.as_mut() else { return false };
+        let previous = store.state.clone();
+        if !store.state.clear() {
+            return false;
+        }
+        if let Err(error) = store.save() {
+            store.state = previous;
+            eprintln!("Tbrowser bookmarks save failed: {error}");
+            return false;
+        }
+        true
+    })
+}
+
+/// Refresh every local page that shows bookmark state, then the chrome.
+fn sync_all_internal(status: &str) {
+    let browsers = TABS.with(|cell| cell.borrow().iter().map(|tab| tab.browser.clone()).collect::<Vec<_>>());
+    for page in browsers {
+        sync_internal(&page, status);
+    }
+    BOOKMARK_PANEL.with(|cell| cell.set(false));
     sync_toolbar();
 }
 
@@ -940,6 +1085,11 @@ wrap_load_handler! {
             if let Some(frame) = frame
                 && frame.is_main() == 1
             {
+                // A committed navigation ends any open bookmark panel.
+                if BOOKMARK_PANEL.with(Cell::get) {
+                    BOOKMARK_PANEL.with(|cell| cell.set(false));
+                    sync_toolbar();
+                }
                 if let Some(browser) = browser { sync_internal(browser, ""); }
                 crate::chat::page_loaded(true, "");
             }
@@ -1130,6 +1280,14 @@ wrap_task! {
                     let browsers = TABS.with(|cell| cell.borrow().iter().map(|tab| tab.browser.clone()).collect::<Vec<_>>());
                     for page in browsers { sync_internal(&page, if saved { "已保存，下次启动生效" } else { "保存失败，请重试" }); }
                 }
+                Command::BookmarkRemove(id) => {
+                    let removed = remove_bookmark(*id);
+                    sync_all_internal(if removed { "已删除收藏" } else { "这条收藏已不存在" });
+                }
+                Command::BookmarkClear => {
+                    let cleared = clear_bookmarks();
+                    sync_all_internal(if cleared { "已清空收藏夹" } else { "收藏夹已经是空的" });
+                }
             }
         }
     }
@@ -1153,6 +1311,13 @@ wrap_task! {
                 }
                 ToolbarCommand::TabActivate(id) => { activate_tab(*id); }
                 ToolbarCommand::TabClose(id) => { close_tab(*id); }
+                ToolbarCommand::BookmarkToggle => toggle_bookmark(),
+                ToolbarCommand::BookmarkPanel => toggle_bookmark_panel(),
+                ToolbarCommand::BookmarkOpen(id) => open_bookmark(*id),
+                ToolbarCommand::Settings => {
+                    BOOKMARK_PANEL.with(|cell| cell.set(false));
+                    open_settings();
+                }
                 other => {
                     let Some(browser) = active_browser() else { return };
                     match other {

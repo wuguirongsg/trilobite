@@ -9,6 +9,17 @@ h1{font-size:30px;letter-spacing:-.03em;margin:32px 0 6px;line-height:1.3;font-w
 label{display:flex;gap:14px;align-items:flex-start;cursor:pointer;padding:20px 18px;border:1px solid var(--line);border-radius:12px;margin:0 0 12px}label:has(input:checked){background:#f0f8f4;border-color:var(--green)}input{accent-color:var(--green);width:17px;height:17px;margin:4px 0 0;flex:none}label strong{display:block;font-size:15px;font-weight:550}label small{display:block;color:var(--muted);font-size:13px;margin-top:5px}
 button{font:inherit;font-size:14px;cursor:pointer;background:var(--green);color:#fff;border:0;border-radius:8px;padding:10px 22px}button:hover{background:#005238}button:active{background:#00452f}a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--green);outline-offset:4px}
 .save{margin-top:24px;display:flex;align-items:center;gap:18px}.status{font-size:13px;color:var(--green)}.note{font-size:13px;margin-top:32px;padding-top:24px;border-top:1px solid var(--line)}
+.count{font-size:12px;font-weight:400;color:var(--muted);margin-left:6px}
+.bookmarks{list-style:none;margin:0 0 12px;padding:0}
+.bookmark{display:flex;align-items:center;gap:12px;padding:12px 16px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px}
+.bookmark-meta{flex:1;min-width:0}
+.bookmark-title{display:block;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bookmark-url{display:block;font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bookmark-remove{padding:6px 12px;font-size:12px;border-radius:6px;background:#fdecea;color:#a12622}
+.bookmark-remove:hover{background:#f8d7d3}
+.danger{background:#a12622}.danger:hover{background:#8a1f1b}
+.empty{color:var(--muted);font-size:13px;margin:0 0 12px}
+.empty[hidden]{display:none}
 @media(max-width:650px){main{padding:28px 24px 60px}label{padding:16px 14px}}
 </style></head><body><main>
 <a class="back" href="https://tbrowser.invalid/home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 19-7-7 7-7M5 12h14"/></svg>返回新标签页</a>
@@ -17,5 +28,10 @@ button{font:inherit;font-size:14px;cursor:pointer;background:var(--green);color:
 <label><input type="radio" name="mode" value="restore" checked><span><strong>恢复上次未关闭的标签页</strong><small>重新打开退出前的网页，保留标签顺序和激活位置。</small></span></label>
 <label><input type="radio" name="mode" value="new_tab"><span><strong>打开新标签页</strong><small>每次启动，从简洁的首页开始。</small></span></label>
 </fieldset><div class="save"><button type="submit">保存设置</button><span id="save-status" class="status" role="status" aria-live="polite"></span></div></form>
+<form action="https://tbrowser.invalid/bookmarks/clear" method="get"><fieldset><legend>收藏夹<span id="bookmark-count" class="count"></span></legend>
+<ul id="bookmark-list" class="bookmarks"></ul>
+<p id="bookmark-empty" class="empty">还没有收藏。浏览网页时点地址栏右侧的 ☆ 即可加入。</p>
+<div class="save"><button type="submit" class="danger">清空收藏夹</button></div>
+</fieldset></form>
 <p class="note">设置仅影响下次启动。标签地址保存在本机当前浏览器 Profile 中；恢复会重新加载网页，不包含未提交的表单内容。</p>
 </main></body></html>

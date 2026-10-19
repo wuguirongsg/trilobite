@@ -1,4 +1,4 @@
-function syncToolbar(addressEncoded, back, forward, tabsEncoded, tabsFull) {
+function syncToolbar(addressEncoded, back, forward, tabsEncoded, tabsFull, bookmarksEncoded, panelOpen, saved) {
   const decode = value => new TextDecoder().decode(Uint8Array.from(atob(value), c => c.charCodeAt(0)));
   // The strip still shows at 40px while the address row is collapsed, so this is
   // where a refused "new tab" has to be explained.
@@ -27,6 +27,54 @@ function syncToolbar(addressEncoded, back, forward, tabsEncoded, tabsFull) {
   }
   document.getElementById('back').disabled = !back;
   document.getElementById('forward').disabled = !forward;
+
+  // Star: filled means "this page is already saved". The click is a plain form
+  // submit, so no page-reachable bridge is introduced.
+  const star = document.getElementById('bookmark-star');
+  if (star) {
+    const on = Boolean(saved);
+    star.textContent = on ? '★' : '☆';
+    star.classList.toggle('on', on);
+    star.setAttribute('aria-pressed', on ? 'true' : 'false');
+    star.setAttribute('aria-label', on ? '移出收藏夹' : '加入收藏夹');
+    star.title = on ? '已收藏，点击移出' : '加入收藏夹';
+  }
+  const library = document.getElementById('bookmark-library');
+  if (library) library.setAttribute('aria-expanded', panelOpen ? 'true' : 'false');
+
+  const panel = document.getElementById('bookmark-panel');
+  if (panel) {
+    panel.hidden = !panelOpen;
+    if (panelOpen) {
+      const raw = decode(bookmarksEncoded) || '[]';
+      const list = document.getElementById('bookmark-items');
+      const empty = document.getElementById('bookmark-empty');
+      if (list && list.dataset.sig !== raw) {
+        let marks = [];
+        try { marks = JSON.parse(raw); } catch { marks = []; }
+        list.replaceChildren(...marks.map(mark => {
+          const row = document.createElement('div');
+          row.className = 'panel-item';
+          const open = document.createElement('form');
+          open.method = 'get';
+          open.action = 'https://trilobite-chrome.invalid/bookmark/open/' + mark.id;
+          const button = document.createElement('button');
+          button.type = 'submit';
+          button.textContent = mark.title || mark.url;
+          button.title = mark.url;
+          open.appendChild(button);
+          const host = document.createElement('span');
+          host.className = 'host';
+          try { host.textContent = new URL(mark.url).host; } catch { host.textContent = ''; }
+          row.append(open, host);
+          return row;
+        }));
+        list.dataset.sig = raw;
+        if (empty) empty.hidden = marks.length > 0;
+      }
+    }
+  }
+
   const strip = document.getElementById('tabs');
   if (!strip) return;
   const payload = decode(tabsEncoded);
