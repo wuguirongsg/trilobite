@@ -29,6 +29,15 @@ class LearningControl(BaseModel):
     enabled: StrictBool
 
 
+@router.post("/enabled")
+async def enabled(request: Request, body: LearningControl):
+    store = await asyncio.to_thread(_store, request)
+    if store is None:
+        raise HTTPException(409, "snn_not_configured")
+    await asyncio.to_thread(store.set_snn_enabled, body.enabled)
+    return await asyncio.to_thread(store.status)
+
+
 @router.post("/learning")
 async def control(request: Request, body: LearningControl):
     store = await asyncio.to_thread(_store, request)

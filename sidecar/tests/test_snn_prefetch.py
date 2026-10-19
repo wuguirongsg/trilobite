@@ -135,10 +135,15 @@ def test_unreviewed_snn_does_not_inject_evidence_in_chat(tmp_path, monkeypatch):
     from tlb_agent.agents import research_agent as agent
     from tlb_agent.core.models import ChatMessage, ChatRequest
     from tlb_agent.tools.files import read_file, search_files, list_dir
+    from tlb_agent.core import snn_learning
+    from tlb_agent.core.snn_prefetch import RuntimeConfig
 
     worker, model = os.environ.get("SNN_TEST_WORKER"), os.environ.get("SNN_TEST_CHECKPOINT")
     if not worker or not model:
         pytest.skip("requires trained Rust worker/checkpoint")
+    learner = snn_learning.LearningStore(tmp_path / "learning-data", RuntimeConfig(worker, model))
+    monkeypatch.setattr(learner, "kick", lambda: None)
+    monkeypatch.setattr(snn_learning, "get_learning_store", lambda settings: learner)
     (tmp_path / "README.md").write_text("Framework: Example\n")
     monkeypatch.setenv("TLB_VAULT_PATH", str(tmp_path))
     monkeypatch.setenv("TLB_SOURCE_ROOT", "")

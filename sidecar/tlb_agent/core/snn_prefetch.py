@@ -277,7 +277,7 @@ class Candidates:
                         self.add("list_dir", {"path": match[2]}, match[2])
 
 
-async def prefetch(*, task: str, root: Path, tools: dict, worker: str, checkpoint: str, invoke, allow_execution=True):
+async def prefetch(*, task: str, root: Path, tools: dict, worker: str, checkpoint: str, invoke, allow_execution=True, enabled_check=None):
     """Yield existing tool SSE payloads plus internal record/terminal payloads.
 
     Only caller-authorized tools in the bound root can be executed. Worker output
@@ -285,6 +285,9 @@ async def prefetch(*, task: str, root: Path, tools: dict, worker: str, checkpoin
     """
     process = None
     try:
+        if enabled_check is not None and not await enabled_check():
+            yield {"type": "snn_prefetch", "status": "disabled", "steps": 0, "llm_calls": 0}
+            return
         binary, model = Path(worker), Path(checkpoint)
         if not binary.is_absolute() or not model.is_absolute():
             raise ValueError("SNN worker/checkpoint require absolute paths")
@@ -316,6 +319,9 @@ async def prefetch(*, task: str, root: Path, tools: dict, worker: str, checkpoin
             if selected not in state.actions or selected in state.used:
                 raise ValueError("SNN selected an unavailable candidate")
             action = state.actions[selected]
+            if enabled_check is not None and not await enabled_check():
+                yield {"type": "snn_prefetch", "status": "disabled", "steps": step, "llm_calls": 0}
+                return
             if not approved:
                 yield {"type": "snn_prefetch", "status": "shadow", "reason": "unverified_scenario" if allow_execution else "context_required",
                        "proposed_tool": action["name"], "steps": 0, "llm_calls": 0}

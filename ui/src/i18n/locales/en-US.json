@@ -1355,7 +1355,20 @@
       "review_changed": "Learning changed during review · Not queued",
       "review_required": "Legacy sample needs review · No automatic training",
       "sample_review": "{{count}} reviewed steps, followed by a handoff to the model.",
-      "reason_options": "New action candidates disrupted old choices; the candidate model was not activated."
+      "reason_options": "New action candidates disrupted old choices; the candidate model was not activated.",
+      "master_title": "Enable SNN",
+      "master_on_action": "Turn SNN off",
+      "master_off_action": "Turn SNN on",
+      "master_off": "SNN is off",
+      "master_hint": "Turning SNN off prevents new predictions, autonomous tool calls, demonstration collection and training. In-flight results are not activated. Models and history are kept, and the switch persists. Pause learning only pauses learning.",
+      "master_restart": "This engine does not expose the master switch yet. Restart the engine before changing it.",
+      "evidence_title": "SNN result relevance checks",
+      "evidence_hint": "Actual SNN tool execution triggers one additional review by the current conversation model. Irrelevant results and failed or timed-out reviews are excluded from the analysis context. Tool audits remain available. Acceptance does not establish absolute correctness.",
+      "evidence_empty": "No SNN evidence checks yet. Predictions without tool execution do not request a model review.",
+      "evidence_counts": "Model decision: {{kept}} kept; {{removed}} excluded.",
+      "evidence_unavailable": "Review did not finish or SNN was turned off. These results were excluded from the analysis context.",
+      "evidence_keep": "Kept: {{reason}}",
+      "evidence_remove": "Excluded: {{reason}}"
     }
   },
   "slash_menu": {

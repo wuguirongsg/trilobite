@@ -6,12 +6,12 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useI18n } from "../../i18n";
 import type { SnnStatus } from "../../lib/snn";
 
-const mocks = vi.hoisted(() => ({ fetchSnnStatus: vi.fn(), setSnnLearning: vi.fn(), rollbackSnn: vi.fn() }));
+const mocks = vi.hoisted(() => ({ fetchSnnStatus: vi.fn(), setSnnLearning: vi.fn(), rollbackSnn: vi.fn(), setSnnEnabled: vi.fn() }));
 vi.mock("../../lib/snn", () => mocks);
 import { SettingsSnnTab, SnnLearningView } from "./SettingsSnnTab";
 
 const data: SnnStatus = {
-  available: true, enabled: true, trainer_ready: true, neurons: 64, input_features: 256,
+  available: true, enabled: true, snn_enabled: true, trainer_ready: true, neurons: 64, input_features: 256,
   generation: 2, samples_total: 1, training_attempts: 2, promotions: 1, active_habits: 1,
   seed_examples: 52, counts: {}, can_rollback: true,
   samples: [{ id: "sample", task: "分析 README.md", created: 1, status: "promoted", active: true, run_id: "run",
@@ -52,6 +52,32 @@ it("pauses and resumes using the returned persistent state", async () => {
   await mount(); await click("暂停学习"); expect(mocks.setSnnLearning).toHaveBeenLastCalledWith(false);
   expect(host.textContent).toContain("持续学习已暂停"); await click("继续学习");
   expect(mocks.setSnnLearning).toHaveBeenLastCalledWith(true);
+});
+it("uses a separate persistent master switch and disables learning controls while off", async () => {
+  mocks.setSnnEnabled.mockResolvedValueOnce({ ...data, snn_enabled: false }).mockResolvedValueOnce(data);
+  await mount();
+  const toggle = () => host.querySelector<HTMLButtonElement>('[role="switch"]')!;
+  expect(toggle().getAttribute("aria-checked")).toBe("true");
+  await act(async () => toggle().click());
+  expect(mocks.setSnnEnabled).toHaveBeenLastCalledWith(false);
+  expect(host.textContent).toContain("SNN 已关闭");
+  expect([...host.querySelectorAll("button")].find(b => b.textContent === "暂停学习")?.disabled).toBe(true);
+  expect(mocks.setSnnLearning).not.toHaveBeenCalled();
+  await act(async () => toggle().click());
+  expect(mocks.setSnnEnabled).toHaveBeenLastCalledWith(true);
+  expect(toggle().getAttribute("aria-checked")).toBe("true");
+});
+it("requires engine restart when the backend lacks master control", () => {
+  const html = renderToStaticMarkup(<SnnLearningView data={{ ...data, snn_enabled: undefined }} onMasterToggle={noop} onRefresh={noop} onToggle={noop} onRollback={noop} />);
+  expect(html).toContain("重启智能引擎");
+  expect(html).toContain('role="switch"');
+});
+it("shows evidence exclusion separately from teacher approval and keeps reasons readable", () => {
+  const html = renderToStaticMarkup(<SnnLearningView data={{ ...data, evidence_reviews: [{ run_id: "filter-run", created: 1, status: "evaluated", total: 2, kept: 1,
+    decisions: [{ id: "snn-1", useful: true, reason: "提供必要定义" }, { id: "snn-2", useful: false, reason: "决策文档与任务无关" }],
+  }] }} onRefresh={noop} onToggle={noop} onRollback={noop} />);
+  expect(html).toContain("SNN 结果有效性判断"); expect(html).toContain("保留 1 条，剔除 1 条");
+  expect(html).toContain("剔除：决策文档与任务无关"); expect(html).toContain("不加入正式分析上下文");
 });
 it("confirms rollback and reflects the restored model", async () => {
   mocks.rollbackSnn.mockResolvedValue({ ...data, generation: 1, enabled: false, can_rollback: false, active_habits: 0 });

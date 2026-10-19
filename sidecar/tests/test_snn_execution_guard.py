@@ -144,3 +144,29 @@ def test_request_context_gate_allows_project_identity_but_not_hidden_context(sco
         messages[-1].ui_action = {'new_context': True}
     req = ChatRequest(messages=messages, context_scope=scope)
     assert execution_context_allowed(req) is allowed
+
+
+def test_master_off_prevents_worker_start(tmp_path, monkeypatch):
+    async def disabled(): return False
+    async def forbidden(*args, **kwargs): raise AssertionError('SNN is off')
+    monkeypatch.setattr(asyncio, 'create_subprocess_exec', forbidden)
+    async def run():
+        return [e async for e in prefetch(task=TASK, root=tmp_path, tools={}, worker='missing', checkpoint='missing', invoke=forbidden, enabled_check=disabled)]
+    assert asyncio.run(run())[-1]['status'] == 'disabled'
+
+
+def test_master_off_stops_next_call_without_deleting_first_audit(tmp_path, monkeypatch):
+    actions = [canonical_action(tmp_path, 'read_file', {'path': p, 'limit': 80}) for p in ['a.md', 'b.md']]
+    path = fixture_model(tmp_path, actions)
+    fake_process(monkeypatch, ['a.md', 'b.md'])
+    called = []
+    async def enabled(): return not called
+    async def invoke(tool, args):
+        called.append(args); return 'first completed result'
+    async def run():
+        return [e async for e in prefetch(task=TASK, root=tmp_path, tools={'read_file': object()}, worker=str(tmp_path / 'act'),
+            checkpoint=str(path), invoke=invoke, enabled_check=enabled)]
+    events = asyncio.run(run())
+    assert len(called) == 1
+    assert events[-1]['status'] == 'disabled'
+    assert any(e['type'] == 'tool_end' and e['output'] == 'first completed result' for e in events)

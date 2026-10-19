@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Pause, Play, RefreshCw, Undo2 } from "lucide-react";
 import { useT, type I18nKey } from "../../i18n";
-import { fetchSnnStatus, rollbackSnn, setSnnLearning, type SnnStatus } from "../../lib/snn";
+import { fetchSnnStatus, rollbackSnn, setSnnLearning, setSnnEnabled, type SnnStatus } from "../../lib/snn";
 import { ConfirmDialog } from "../ConfirmDialog";
 
 const stateKeys: Record<string, I18nKey> = {
@@ -30,6 +30,7 @@ const collectionKeys: Record<string, I18nKey> = {
   review_rejected: "settings.snn.review_rejected", review_timeout: "settings.snn.review_timeout",
   review_failed: "settings.snn.review_failed", review_interrupted: "settings.snn.review_interrupted",
   learning_changed: "settings.snn.review_changed",
+  snn_disabled: "settings.snn.master_off",
 };
 const reviewKeys: Record<string, I18nKey> = {
   reviewing: "settings.snn.review_running", approved: "settings.snn.review_approved",
@@ -38,8 +39,8 @@ const reviewKeys: Record<string, I18nKey> = {
 const buttonClass = "inline-flex items-center justify-center gap-1.5 rounded-md border border-solid border-outline-variant px-3 py-2 text-xs text-on-surface hover:bg-surface-container-high focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50";
 function time(ts: number) { return new Date(ts * 1000).toLocaleString(); }
 
-export function SnnLearningView({ data, busy = false, onRefresh, onToggle, onRollback }: {
-  data: SnnStatus; busy?: boolean; onRefresh: () => void; onToggle: () => void; onRollback: () => void;
+export function SnnLearningView({ data, busy = false, onRefresh, onToggle, onRollback, onMasterToggle }: {
+  data: SnnStatus; busy?: boolean; onRefresh: () => void; onToggle: () => void; onRollback: () => void; onMasterToggle?: () => void;
 }) {
   const t = useT();
   const training = Boolean(data.counts?.training);
@@ -50,11 +51,23 @@ export function SnnLearningView({ data, busy = false, onRefresh, onToggle, onRol
       <button type="button" className={buttonClass} disabled={busy} onClick={onRefresh}><RefreshCw size={14} aria-hidden="true" />{t("settings.snn.refresh")}</button>
     </header>
     {!data.available ? <p className="rounded-lg border border-solid border-outline-variant bg-surface p-4 text-sm">{t("settings.snn.unavailable")}</p> : <>
+      <section aria-label={t("settings.snn.master_title")} className="space-y-2 border-b border-x-0 border-t-0 border-solid border-outline-variant pb-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h3 className="text-base font-semibold">{t("settings.snn.master_title")}</h3>
+          <button type="button" role="switch" aria-label={t("settings.snn.master_title")} aria-checked={data.snn_enabled === true}
+            disabled={busy || !onMasterToggle || data.snn_enabled === undefined} onClick={onMasterToggle}
+            className={`relative h-6 w-11 shrink-0 rounded-full border border-solid border-outline-variant focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50 ${data.snn_enabled ? "bg-primary" : "bg-surface-container-highest"}`}>
+            <span aria-hidden="true" className={`absolute left-0.5 top-0.5 h-5 w-5 rounded-full transition-transform motion-reduce:transition-none ${data.snn_enabled ? "translate-x-5 bg-on-primary" : "translate-x-0 bg-on-surface"}`} />
+            <span className="sr-only">{t(data.snn_enabled ? "settings.snn.master_on_action" : "settings.snn.master_off_action")}</span></button>
+        </div>
+        <p className="max-w-prose text-xs leading-relaxed text-on-surface-variant">{t("settings.snn.master_hint")}</p>
+        {data.snn_enabled === undefined && <p className="text-sm text-on-surface-variant">{t("settings.snn.master_restart")}</p>}
+      </section>
       <section aria-label={t("settings.snn.overview")} className="space-y-4">
         <div className="flex flex-wrap items-center gap-3">
-          <p role="status" className="text-sm font-medium">{!data.enabled ? t("settings.snn.paused") : !data.trainer_ready ? t("settings.snn.missing_trainer") : training ? t("settings.snn.training") : data.review_counts?.reviewing ? t("settings.snn.review_running") : !data.samples_total && Boolean(data.collection_skipped) ? t("settings.snn.no_eligible") : t("settings.snn.listening")}</p>
+          <p role="status" className="text-sm font-medium">{data.snn_enabled === false ? t("settings.snn.master_off") : !data.enabled ? t("settings.snn.paused") : !data.trainer_ready ? t("settings.snn.missing_trainer") : training ? t("settings.snn.training") : data.review_counts?.reviewing ? t("settings.snn.review_running") : !data.samples_total && Boolean(data.collection_skipped) ? t("settings.snn.no_eligible") : t("settings.snn.listening")}</p>
           <div className="flex flex-wrap gap-2">
-            <button type="button" disabled={busy || (!data.trainer_ready && !data.enabled)} onClick={onToggle} className={buttonClass}>
+            <button type="button" disabled={busy || data.snn_enabled === false || (!data.trainer_ready && !data.enabled)} onClick={onToggle} className={buttonClass}>
               {data.enabled ? <Pause size={14} aria-hidden="true" /> : <Play size={14} aria-hidden="true" />}{t(data.enabled ? "settings.snn.pause" : "settings.snn.resume")}</button>
             <button type="button" disabled={busy || !data.can_rollback} onClick={onRollback} className={buttonClass}><Undo2 size={14} aria-hidden="true" />{t("settings.snn.rollback")}</button>
           </div>
@@ -98,6 +111,18 @@ export function SnnLearningView({ data, busy = false, onRefresh, onToggle, onRol
               <p>{t(reviewKeys[item.status] ?? collectionKeys[item.reason] ?? "settings.snn.review_failed")}</p>
               {item.assessment && <p className="break-words text-xs text-on-surface-variant">{item.assessment.reason}</p>}
               <p className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-on-surface-variant"><span>{t("settings.snn.collection_run", { id: item.run_id.slice(0, 8) })}</span><time>{time(item.created)}</time></p>
+            </li>)}
+          </ul>}
+      </section>
+      <section className="space-y-3">
+        <h3 className="text-base font-semibold">{t("settings.snn.evidence_title")}</h3>
+        <p className="max-w-prose text-xs leading-relaxed text-on-surface-variant">{t("settings.snn.evidence_hint")}</p>
+        {!data.evidence_reviews?.length ? <p className="text-sm text-on-surface-variant">{t("settings.snn.evidence_empty")}</p> :
+          <ul className="list-none divide-y divide-outline-variant border-y border-x-0 border-solid border-outline-variant">
+            {data.evidence_reviews.map(item => <li key={item.run_id} className="border-0 border-solid space-y-1 py-3 text-sm">
+              <p>{t(item.status === "evaluated" ? "settings.snn.evidence_counts" : "settings.snn.evidence_unavailable", { kept: item.kept, removed: item.total - item.kept })}</p>
+              {item.decisions.map(d => <p key={d.id} className="break-words text-xs text-on-surface-variant">{t(d.useful ? "settings.snn.evidence_keep" : "settings.snn.evidence_remove", { reason: d.reason })}</p>)}
+              <p className="text-xs text-on-surface-variant">{t("settings.snn.collection_run", { id: item.run_id.slice(0, 8) })} · {time(item.created)}</p>
             </li>)}
           </ul>}
       </section>
@@ -162,11 +187,11 @@ export function SettingsSnnTab() {
     const timer = setInterval(() => { if (!document.hidden) void load(); }, 5000);
     return () => { alive.current = false; request.current++; clearInterval(timer); };
   }, [load]);
-  const act = async (rollback: boolean) => {
+  const act = async (operation: "rollback" | "learning" | "master") => {
     if (acting.current) return;
     acting.current = true; request.current++; setBusy(true); setError("");
     try {
-      const next = rollback ? await rollbackSnn() : await setSnnLearning(!data?.enabled);
+      const next = operation === "rollback" ? await rollbackSnn() : operation === "master" ? await setSnnEnabled(!data?.snn_enabled) : await setSnnLearning(!data?.enabled);
       if (alive.current) { setData(next); setConfirmRollback(false); }
     } catch { if (alive.current) setError(t("settings.snn.action_error")); }
     finally { acting.current = false; if (alive.current) setBusy(false); }
@@ -174,7 +199,7 @@ export function SettingsSnnTab() {
   return <>
     {error && <p role="alert" className="mb-4 text-sm text-error">{error}<button type="button" onClick={() => void load()} className="ml-2 underline">{t("settings.snn.refresh")}</button></p>}
     {!data && !error && <p role="status" className="text-sm text-on-surface-variant">{t("common.loading")}</p>}
-    {data && <SnnLearningView data={data} busy={busy || Boolean(error)} onRefresh={() => void load()} onToggle={() => void act(false)} onRollback={() => setConfirmRollback(true)} />}
-    {confirmRollback && <ConfirmDialog title={t("settings.snn.rollback")} message={t("settings.snn.rollback_confirm")} confirmLabel={t("settings.snn.rollback")} cancelLabel={t("common.cancel")} busy={busy} onConfirm={() => void act(true)} onCancel={() => { if (!busy) setConfirmRollback(false); }} />}
+    {data && <SnnLearningView data={data} busy={busy || Boolean(error)} onRefresh={() => void load()} onMasterToggle={() => void act("master")} onToggle={() => void act("learning")} onRollback={() => setConfirmRollback(true)} />}
+    {confirmRollback && <ConfirmDialog title={t("settings.snn.rollback")} message={t("settings.snn.rollback_confirm")} confirmLabel={t("settings.snn.rollback")} cancelLabel={t("common.cancel")} busy={busy} onConfirm={() => void act("rollback")} onCancel={() => { if (!busy) setConfirmRollback(false); }} />}
   </>;
 }

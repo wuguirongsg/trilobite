@@ -1355,7 +1355,20 @@
       "review_changed": "审查期间学习状态发生变化 · 未入队",
       "review_required": "旧示范尚未经审查 · 不自动训练",
       "sample_review": "已审查 {{count}} 步，结束后交回大模型。",
-      "reason_options": "新增候选动作干扰了旧场景的选择，未启用新模型。"
+      "reason_options": "新增候选动作干扰了旧场景的选择，未启用新模型。",
+      "master_title": "启用 SNN",
+      "master_on_action": "关闭 SNN",
+      "master_off_action": "开启 SNN",
+      "master_off": "SNN 已关闭",
+      "master_hint": "关闭后不再发起预测、自主工具执行、示范采集和训练；在途结果不启用。已有模型与学习记录保留，开关会持久保存。“暂停学习”仅暂停学习，不关闭 SNN。",
+      "master_restart": "当前引擎尚未提供总开关。请重启智能引擎后再操作。",
+      "evidence_title": "SNN 结果有效性判断",
+      "evidence_hint": "SNN 真正执行工具后，由当前会话模型额外判断一次。无效结果、判断失败或超时的结果不加入正式分析上下文；执行记录保留。通过筛选也不代表内容绝对正确。",
+      "evidence_empty": "尚无 SNN 执行结果判断记录。仅预测、未执行工具时不额外请求模型。",
+      "evidence_counts": "模型判断：保留 {{kept}} 条，剔除 {{removed}} 条。",
+      "evidence_unavailable": "判断未完成或 SNN 已关闭，本轮结果均未加入分析上下文。",
+      "evidence_keep": "保留：{{reason}}",
+      "evidence_remove": "剔除：{{reason}}"
     }
   },
   "slash_menu": {

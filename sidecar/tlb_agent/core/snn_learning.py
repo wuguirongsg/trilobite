@@ -138,6 +138,9 @@ class LearningStore:
                 CREATE TABLE IF NOT EXISTS reviews (
                     run_id TEXT PRIMARY KEY, created REAL, finished REAL, status TEXT,
                     reason TEXT, assessment TEXT);
+                CREATE TABLE IF NOT EXISTS evidence_reviews (
+                    run_id TEXT PRIMARY KEY, created REAL, status TEXT, total INTEGER,
+                    kept INTEGER, decisions TEXT);
             """)
             if "review" not in {row[1] for row in db.execute("PRAGMA table_info(samples)")}:
                 db.execute("ALTER TABLE samples ADD COLUMN review TEXT")
@@ -195,6 +198,33 @@ class LearningStore:
     def binaries_ready(self):
         return all(p.is_file() and os.access(p, os.X_OK) for p in (self._binary("train"), self._binary("evaluate")))
 
+    def is_snn_enabled(self):
+        with self.connect() as db:
+            return bool(self._get(db, "snn_enabled", True))
+
+    def snn_token(self):
+        with self.connect() as db:
+            return self._get(db, "snn_revision", 0) if self._get(db, "snn_enabled", True) else None
+
+    def _learning_on(self, db):
+        return self._get(db, "snn_enabled", True) and self._get(db, "enabled", True)
+
+    def set_snn_enabled(self, enabled: bool):
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            self._set(db, "snn_enabled", enabled)
+            self._set(db, "snn_revision", self._get(db, "snn_revision", 0) + 1)
+            self._set(db, "revision", self._get(db, "revision", 0) + 1)
+            if enabled and self._get(db, "enabled", True):
+                db.execute("UPDATE samples SET status='queued' WHERE status='error' AND review IS NOT NULL")
+        if enabled:
+            self.kick()
+
+    def record_evidence_review(self, run_id, status, total, kept, decisions):
+        with self.connect() as db:
+            db.execute("INSERT OR REPLACE INTO evidence_reviews VALUES(?,?,?,?,?,?)",
+                       (run_id, time.time(), status, total, kept, _json(decisions)))
+
     def _binary(self, name):
         worker = Path(self.config.worker)
         return worker.with_name(name + (".exe" if worker.suffix.lower() == ".exe" else ""))
@@ -216,6 +246,9 @@ class LearningStore:
             return False
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
+            if not self._get(db, "snn_enabled", True):
+                self._collection(db, run_id, "skipped", "snn_disabled")
+                return False
             if not self._get(db, "enabled", True):
                 self._collection(db, run_id, "skipped", "learning_paused")
                 return False
@@ -236,6 +269,9 @@ class LearningStore:
     def begin_review(self, run_id):
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
+            if not self._get(db, "snn_enabled", True):
+                self._collection(db, run_id, "skipped", "snn_disabled")
+                return None
             if not self._get(db, "enabled", True):
                 self._collection(db, run_id, "skipped", "learning_paused")
                 return None
@@ -262,7 +298,7 @@ class LearningStore:
             row = db.execute("SELECT status FROM reviews WHERE run_id=?", (run_id,)).fetchone()
             if row is None or row["status"] != "reviewing":
                 return
-            if not self._get(db, "enabled", True) or revision != self._get(db, "revision", 0):
+            if not self._learning_on(db) or revision != self._get(db, "revision", 0):
                 db.execute("UPDATE reviews SET status='interrupted',reason='learning_changed',finished=? WHERE run_id=?", (time.time(), run_id))
                 self._collection(db, run_id, "skipped", "learning_changed")
                 return
@@ -292,12 +328,14 @@ class LearningStore:
         with self.lock:
             if self.thread and self.thread.is_alive():
                 return
-            if not self.binaries_ready():
+            if not self.binaries_ready() or not self.is_snn_enabled():
                 return
             self.thread = threading.Thread(target=self._drain, daemon=True, name="snn-learning")
             self.thread.start()
 
     def _command(self, name, *paths):
+        if not self.is_snn_enabled():
+            raise RuntimeError("snn_disabled")
         binary = self._binary(name)
         result = subprocess.run([str(binary), *map(str, paths)], capture_output=True, timeout=120,
                                 creationflags=0x08000000 if os.name == "nt" else 0)
@@ -356,7 +394,7 @@ class LearningStore:
             with self.lock:
                 self.thread = None
                 with self.connect() as db:
-                    pending = self._get(db, "enabled", True) and db.execute("SELECT 1 FROM samples WHERE status='queued'").fetchone()
+                    pending = self._learning_on(db) and db.execute("SELECT 1 FROM samples WHERE status='queued'").fetchone()
                 if pending:
                     self.thread = threading.Thread(target=self._drain, daemon=True, name="snn-learning")
                     self.thread.start()
@@ -364,7 +402,7 @@ class LearningStore:
     def _train_one(self):
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            if not self._get(db, "enabled", True):
+            if not self._learning_on(db):
                 return False
             sample = db.execute("SELECT * FROM samples WHERE status='queued' AND review IS NOT NULL ORDER BY created LIMIT 1").fetchone()
             if not sample:
@@ -444,7 +482,7 @@ class LearningStore:
             with self.connect() as db:
                 db.execute("BEGIN IMMEDIATE")
                 # Pause and rollback invalidate a training attempt already in flight.
-                if status == "promoted" and (not self._get(db, "enabled", True) or self._get(db, "active") != parent
+                if status == "promoted" and (not self._learning_on(db) or self._get(db, "active") != parent
                                              or self._get(db, "revision", 0) != revision):
                     status, reason = "rejected", "active_model_or_learning_changed"
                 if status == "promoted":
@@ -500,7 +538,7 @@ class LearningStore:
                 item = dict(row)
                 item["metrics"] = json.loads(item["metrics"] or "{}")
                 trainings.append(item)
-            return {"available": True, "enabled": self._get(db, "enabled", True),
+            return {"available": True, "enabled": self._get(db, "enabled", True), "snn_enabled": self._get(db, "snn_enabled", True),
                     "trainer_ready": self.binaries_ready(), "generation": model["generation"],
                     "neurons": len(model["readout"]), "input_features": len(model["input_weights"]) // len(model["readout"]),
                     "seed_examples": self._get(db, "seed_examples", 0), "samples_total": sum(counts.values()),
@@ -514,6 +552,8 @@ class LearningStore:
                     "review_counts": dict(db.execute("SELECT status,COUNT(*) FROM reviews GROUP BY status").fetchall()),
                     "reviews": [{**dict(row), "assessment": json.loads(row["assessment"] or "null")}
                                 for row in db.execute("SELECT * FROM reviews ORDER BY created DESC LIMIT 20")],
+                    "evidence_reviews": [{**dict(row), "decisions": json.loads(row["decisions"])}
+                                         for row in db.execute("SELECT * FROM evidence_reviews ORDER BY created DESC LIMIT 10")],
                     "topology": "fixed", "mode": "experimental_supervised"}
 
 
