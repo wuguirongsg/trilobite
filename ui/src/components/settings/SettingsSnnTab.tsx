@@ -14,6 +14,8 @@ const reasonKeys: Record<string, I18nKey> = {
   active_model_or_learning_changed: "settings.snn.reason_changed", process_restarted: "settings.snn.reason_restart",
   new_trace_learned_old_replay_retained: "settings.snn.reason_pass", already_matches_demonstration: "settings.snn.reason_known",
   old_candidate_regression: "settings.snn.reason_options",
+  signed_credit_old_replay_retained: "settings.snn.credit_pass",
+  credit_not_improved: "settings.snn.credit_no_change",
 };
 const collectionKeys: Record<string, I18nKey> = {
   snn_already_executed: "settings.snn.collect_snn", unsupported_tool: "settings.snn.collect_tool",
@@ -35,6 +37,12 @@ const collectionKeys: Record<string, I18nKey> = {
 const reviewKeys: Record<string, I18nKey> = {
   reviewing: "settings.snn.review_running", approved: "settings.snn.review_approved",
   rejected: "settings.snn.review_rejected", interrupted: "settings.snn.review_interrupted",
+};
+const feedbackKeys: Record<string, I18nKey> = {
+  reviewing: "settings.snn.credit_reviewing", queued: "settings.snn.credit_queued", training: "settings.snn.training",
+  promoted: "settings.snn.credit_applied", rejected: "settings.snn.credit_rejected", neutral: "settings.snn.credit_neutral",
+  stale: "settings.snn.credit_stale", timeout: "settings.snn.review_timeout", invalid: "settings.snn.credit_invalid",
+  interrupted: "settings.snn.interrupted", failed: "settings.snn.review_failed", error: "settings.snn.failed",
 };
 const buttonClass = "inline-flex items-center justify-center gap-1.5 rounded-md border border-solid border-outline-variant px-3 py-2 text-xs text-on-surface hover:bg-surface-container-high focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50";
 function time(ts: number) { return new Date(ts * 1000).toLocaleString(); }
@@ -122,6 +130,20 @@ export function SnnLearningView({ data, busy = false, onRefresh, onToggle, onRol
             {data.evidence_reviews.map(item => <li key={item.run_id} className="border-0 border-solid space-y-1 py-3 text-sm">
               <p>{t(item.status === "evaluated" ? "settings.snn.evidence_counts" : "settings.snn.evidence_unavailable", { kept: item.kept, removed: item.total - item.kept })}</p>
               {item.decisions.map(d => <p key={d.id} className="break-words text-xs text-on-surface-variant">{t(d.useful ? "settings.snn.evidence_keep" : "settings.snn.evidence_remove", { reason: d.reason })}</p>)}
+              <p className="text-xs text-on-surface-variant">{t("settings.snn.collection_run", { id: item.run_id.slice(0, 8) })} · {time(item.created)}</p>
+            </li>)}
+          </ul>}
+      </section>
+      <section className="space-y-3">
+        <h3 className="text-base font-semibold">{t("settings.snn.credit_title")}</h3>
+        <p className="max-w-prose text-xs leading-relaxed text-on-surface-variant">{t("settings.snn.credit_hint")}</p>
+        <p className="text-sm text-on-surface-variant">{t("settings.snn.credit_holds", { count: data.held_scenarios ?? 0 })}</p>
+        {data.feedback_ready === false && <p className="text-sm text-error">{t("settings.snn.credit_worker")}</p>}
+        {!data.feedback?.length ? <p className="text-sm text-on-surface-variant">{t("settings.snn.credit_empty")}</p> :
+          <ul className="list-none divide-y divide-outline-variant border-y border-x-0 border-solid border-outline-variant">
+            {data.feedback.map(item => <li key={item.run_id} className="border-0 border-solid space-y-1 py-3 text-sm">
+              <p className="font-medium">{t(item.status === "promoted" && !item.active ? "settings.snn.credit_inactive" : feedbackKeys[item.status] ?? "settings.snn.failed")}</p>
+              {item.decisions.map(d => <p key={d.id} className="break-words text-xs text-on-surface-variant">{t(d.reward > 0 ? "settings.snn.credit_positive" : d.reward < 0 ? "settings.snn.credit_negative" : "settings.snn.credit_zero", { reason: d.reason })}</p>)}
               <p className="text-xs text-on-surface-variant">{t("settings.snn.collection_run", { id: item.run_id.slice(0, 8) })} · {time(item.created)}</p>
             </li>)}
           </ul>}

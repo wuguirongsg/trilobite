@@ -346,7 +346,8 @@ async def prefetch(*, task: str, root: Path, tools: dict, worker: str, checkpoin
                           + marker[:limit].decode("ascii"))
             remaining_bytes -= len(output.encode("utf-8"))
             yield {"type": "tool_end", "name": action["name"], "output": output, "ok": ok, "source": "snn"}
-            yield {"type": "__snn_record__", "id": identity, **action, "output": output}
+            yield {"type": "__snn_record__", "id": identity, **action, "output": output, "ok": ok,
+                   "observation": request["observation"], "selected": selected, "checkpoint": str(model)}
             if not ok:
                 yield {"type": "snn_prefetch", "status": "defer", "reason": "tool_failed", "steps": step + 1, "llm_calls": 0}
                 return

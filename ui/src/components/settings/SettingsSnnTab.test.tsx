@@ -87,6 +87,20 @@ it("confirms rollback and reflects the restored model", async () => {
   await act(async () => confirm.click()); expect(mocks.rollbackSnn).toHaveBeenCalledOnce();
   expect(host.textContent).toContain("持续学习已暂停");
 });
+it("distinguishes proposed credit, activated weights, held scenarios and rollback", () => {
+  const feedback = [{ run_id: "credit-run", created: 1, status: "queued", active: false, training_id: null,
+    decisions: [{ id: "snn-1", reward: -1, reason: "读取了无关决策文档" }, { id: "snn-2", reward: 1, reason: "找到了框架配置" }] }];
+  const render = (status: string, active = false) => renderToStaticMarkup(<SnnLearningView data={{ ...data, feedback_ready: true, held_scenarios: 1,
+    feedback: [{ ...feedback[0], status, active }] }} onRefresh={noop} onToggle={noop} onRollback={noop} />);
+  expect(render("queued")).toContain("等待权重训练");
+  expect(render("queued")).toContain("建议处罚 −1：读取了无关决策文档");
+  expect(render("queued")).toContain("建议奖励 +1：找到了框架配置");
+  expect(render("queued")).toContain("暂缓自主执行的场景：1 个");
+  expect(render("promoted", true)).toContain("权重更新已纳入当前版本");
+  expect(render("promoted", false)).toContain("权重更新已离开当前版本");
+  expect(render("rejected")).toContain("权重未启用");
+  expect(render("neutral")).toContain("本轮不调整");
+});
 it("provides recovery when the engine is unavailable", async () => {
   mocks.fetchSnnStatus.mockRejectedValueOnce(new Error("no_port"));
   await mount(); expect(host.querySelector('[role="alert"]')?.textContent).toContain("智能引擎");

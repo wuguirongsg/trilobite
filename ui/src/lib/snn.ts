@@ -6,7 +6,7 @@ export interface SnnSample {
   review?: { reason: string; steps: number } | null;
 }
 export interface SnnTraining {
-  id: string; sample_id: string; created: number; finished: number | null; status: string; reason: string;
+  id: string; sample_id: string | null; created: number; finished: number | null; status: string; reason: string;
   metrics: { new_before?: number; new_after?: number; new_total?: number; old_before?: number; old_after?: number; old_total?: number };
 }
 export interface SnnStatus {
@@ -21,6 +21,10 @@ export interface SnnStatus {
     assessment: { reason: string; steps: number } | null }[];
   evidence_reviews?: { run_id: string; created: number; status: string; total: number; kept: number;
     decisions: { id: string; useful: boolean; reason: string }[] }[];
+  feedback_ready?: boolean; held_scenarios?: number;
+  feedback_counts?: Record<string, number>;
+  feedback?: { run_id: string; created: number; status: string; active: boolean; training_id: string | null;
+    decisions: { id: string; reward: number; reason: string }[] }[];
 }
 export async function fetchSnnStatus(): Promise<SnnStatus> {
   return requestSidecarJson(await resolveSidecarPort(), "/snn/status");

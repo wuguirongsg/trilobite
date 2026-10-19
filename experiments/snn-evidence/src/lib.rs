@@ -38,6 +38,13 @@ pub struct Demonstration {
     pub steps: Vec<(Observation, String)>,
 }
 
+#[derive(Clone, Serialize, Deserialize)]
+pub struct CreditStep {
+    pub observation: Observation,
+    pub selected: String,
+    pub reward: i8,
+}
+
 /// Plain SGD has no hidden optimizer state. Replay and its cursor are persisted.
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Checkpoint {
@@ -188,6 +195,88 @@ fn features(obs: &Observation, candidate: &Candidate) -> Vec<f32> {
 }
 
 impl Policy {
+    /// Replay the actual chosen branches, never today's argmax, for delayed credit.
+    pub fn credit_probabilities(&mut self, steps: &[CreditStep]) -> Result<Vec<f32>> {
+        self.reset_task();
+        let mut result = Vec::new();
+        for step in steps {
+            let encoded = step
+                .observation
+                .candidates
+                .iter()
+                .map(|c| self.encode(&step.observation, c))
+                .collect::<Result<Vec<_>>>()?;
+            let target = step
+                .observation
+                .candidates
+                .iter()
+                .position(|c| c.id == step.selected)
+                .ok_or("missing credited candidate")?;
+            let scores: Vec<_> = encoded
+                .iter()
+                .map(|e| dot(&e.rate, &self.checkpoint.readout))
+                .collect();
+            let max = scores.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+            let sum: f32 = scores.iter().map(|s| (s - max).exp()).sum();
+            result.push((scores[target] - max).exp() / sum);
+            self.net = encoded[target].state.clone();
+        }
+        Ok(result)
+    }
+
+    /// Bounded signed log-policy update of the spike readout. Hidden connections
+    /// stay fixed during credit assignment; this is not full RL or exact e-prop.
+    pub fn reinforce(&mut self, steps: &[CreditStep]) -> Result<()> {
+        if steps.is_empty()
+            || steps.len() > 2
+            || steps.iter().any(|s| !(-1..=1).contains(&s.reward))
+        {
+            return Err("invalid credit trajectory".into());
+        }
+        self.reset_task();
+        let mut gradient = vec![0.0; HIDDEN];
+        for step in steps {
+            let encoded = step
+                .observation
+                .candidates
+                .iter()
+                .map(|c| self.encode(&step.observation, c))
+                .collect::<Result<Vec<_>>>()?;
+            let target = step
+                .observation
+                .candidates
+                .iter()
+                .position(|c| c.id == step.selected)
+                .ok_or("missing credited candidate")?;
+            let scores: Vec<_> = encoded
+                .iter()
+                .map(|e| dot(&e.rate, &self.checkpoint.readout))
+                .collect();
+            let max = scores.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+            let sum: f32 = scores.iter().map(|s| (s - max).exp()).sum();
+            for (index, e) in encoded.iter().enumerate() {
+                let error = step.reward as f32
+                    * ((if index == target { 1.0 } else { 0.0 })
+                        - (scores[index] - max).exp() / sum);
+                for (g, rate) in gradient.iter_mut().zip(&e.rate) {
+                    *g += error * rate;
+                }
+            }
+            self.net = encoded[target].state.clone();
+        }
+        // Normalize the credit direction: a saturated high-confidence policy's
+        // tiny softmax gradient must not disappear into f32 rounding. The total
+        // parameter step remains bounded at 0.02, including for negative credit.
+        let norm = gradient.iter().map(|g| g * g).sum::<f32>().sqrt();
+        if norm > 1e-9 {
+            for g in &mut gradient {
+                *g /= norm;
+            }
+            update(&mut self.checkpoint.readout, &gradient, 0.02);
+        }
+        Ok(())
+    }
+
     pub fn new(seed: u64) -> Self {
         let mut rng = LcgRng::new(seed);
         let mut net = SpikingRecurrent::new(INPUT, HIDDEN, config(), &mut rng);
@@ -447,6 +536,42 @@ mod tests {
                 },
             ],
         }
+    }
+    #[test]
+    fn signed_credit_changes_real_weights_in_the_right_direction() -> Result<()> {
+        for reward in [-1, 1] {
+            let mut p = Policy::new(19);
+            let steps = vec![CreditStep {
+                observation: obs(),
+                selected: "a".into(),
+                reward,
+            }];
+            let old = p.checkpoint.clone();
+            let before = p.credit_probabilities(&steps)?[0];
+            p.reinforce(&steps)?;
+            let after = p.credit_probabilities(&steps)?[0];
+            assert!((after - before) * reward as f32 > 0.0);
+            assert_ne!(old.readout, p.checkpoint.readout);
+            assert_eq!(old.input_weights, p.checkpoint.input_weights);
+            assert_eq!(old.recurrent_weights, p.checkpoint.recurrent_weights);
+        }
+        let mut p = Policy::new(19);
+        let old = p.checkpoint.readout.clone();
+        p.reinforce(&[CreditStep {
+            observation: obs(),
+            selected: "a".into(),
+            reward: 0,
+        }])?;
+        assert_eq!(old, p.checkpoint.readout);
+        assert!(
+            p.reinforce(&[CreditStep {
+                observation: obs(),
+                selected: "a".into(),
+                reward: 2
+            }])
+            .is_err()
+        );
+        Ok(())
     }
     #[test]
     fn order_and_ids_do_not_encode_teacher() -> Result<()> {

@@ -2439,6 +2439,7 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
     # 工具白名单过滤（内在智能体 B 用它实现物理只读）：仅保留名单内的工具。
     tools = _request_tools(req, tools)
     snn_records = []
+    snn_later_tools = []
     from tlb_agent.core.snn_prefetch import prefetch, runtime_config, execution_context_allowed
 
     snn_config = await asyncio.to_thread(runtime_config, settings)
@@ -2497,11 +2498,20 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                 logger.debug("SNN control state unavailable", exc_info=True)
                 return False
 
+        async def _snn_execute_enabled():
+            if not await _snn_enabled():
+                return False
+            try:
+                return not await asyncio.to_thread(snn_learner.execution_held, user_text, Path(project_context_workspace))
+            except Exception:
+                logger.debug("SNN execution hold state unavailable", exc_info=True)
+                return False
+
         async for event in prefetch(
             task=user_text, root=Path(project_context_workspace), tools={t.name: t for t in tools},
             worker=snn_config.worker, checkpoint=snn_config.checkpoint, invoke=_snn_invoke,
             allow_execution=execution_context_allowed(req),
-            enabled_check=_snn_enabled,
+            enabled_check=_snn_execute_enabled,
         ):
             if event["type"] == "__snn_record__":
                 snn_records.append(event)
@@ -2746,6 +2756,9 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
         try:
             output = await fn.ainvoke(tc["args"])
             output_str = str(output)
+            if snn_records:
+                snn_later_tools.append({"name": tc["name"], "output": output_str[:2048]})
+                del snn_later_tools[:-8]
             record = tool_execution_ledger.record_result(
                 tc["name"], source="parent", output=output_str
             )
@@ -2911,7 +2924,21 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                     trace.finalize(final_preview)
                 except Exception:
                     pass
-                if snn_teacher is not None and final_preview and not had_invariant_fix and not unexecuted_tool_text and await _snn_enabled():
+                if snn_records and final_preview and not had_invariant_fix and not unexecuted_tool_text and await _snn_enabled():
+                    try:
+                        from tlb_agent.core.snn_feedback import review_autonomous
+                        credit = await review_autonomous(user_text, Path(project_context_workspace), snn_records,
+                                                         final_preview, snn_later_tools, background_llm,
+                                                         snn_learner, req.run_id, context_usage)
+                        if credit is not None:
+                            credit_status = {"queued": "已提交训练", "neutral": "证据不足，不调整", "stale": "状态已变化，未用于训练",
+                                             "timeout": "复盘超时，不调整", "invalid": "评价未通过校验，不调整", "failed": "复盘失败，不调整"}.get(credit["status"], "评价已记录")
+                            yield _sse({"type": "reflection", "kind": "snn_feedback", "code": "SNN_OUTCOME_CREDIT",
+                                        "content": f"SNN 执行复盘：建议奖励 {credit['rewards']} 步、处罚 {credit['penalties']} 步；{credit_status}。权重候选通过回放检查后才启用。"})
+                        snn_collection_finished = True
+                    except Exception:
+                        logger.exception("SNN outcome feedback failed")
+                elif snn_teacher is not None and final_preview and not had_invariant_fix and not unexecuted_tool_text and await _snn_enabled():
                     try:
                         from tlb_agent.core.snn_teacher import review_episode
                         await review_episode(snn_teacher, final_preview, background_llm, snn_learner, req.run_id, context_usage)

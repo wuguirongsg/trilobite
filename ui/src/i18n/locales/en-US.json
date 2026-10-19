@@ -1368,7 +1368,25 @@
       "evidence_counts": "Model decision: {{kept}} kept; {{removed}} excluded.",
       "evidence_unavailable": "Review did not finish or SNN was turned off. These results were excluded from the analysis context.",
       "evidence_keep": "Kept: {{reason}}",
-      "evidence_remove": "Excluded: {{reason}}"
+      "evidence_remove": "Excluded: {{reason}}",
+      "credit_title": "SNN outcome feedback",
+      "credit_hint": "After a completed task, the model reviews each action against the outcome: reward useful actions, penalize unsuitable ones, abstain when uncertain. Feedback updates real readout weights and must pass replay before activation. Model judgment is not user confirmation.",
+      "credit_holds": "{{count}} scenarios held after negative feedback. A newly reviewed independent demonstration must pass training before autonomous execution resumes.",
+      "credit_worker": "The feedback trainer is unavailable. Feedback stays queued; update the SNN workers and restart the engine.",
+      "credit_empty": "No outcome feedback yet. Review follows actual SNN execution and a completed task. Interruptions and review timeouts do not cause penalties.",
+      "credit_reviewing": "Reviewing autonomous actions",
+      "credit_queued": "Review saved; weight update queued",
+      "credit_applied": "Weight update included in the current version",
+      "credit_inactive": "Weight update is outside the current version",
+      "credit_rejected": "Candidate failed validation; weights not activated",
+      "credit_neutral": "Insufficient evidence; no update",
+      "credit_stale": "Model or learning state changed; feedback not used for training",
+      "credit_invalid": "Invalid review or evidence quotes; no update",
+      "credit_positive": "Proposed reward +1: {{reason}}",
+      "credit_negative": "Proposed penalty −1: {{reason}}",
+      "credit_zero": "No update 0: {{reason}}",
+      "credit_pass": "Signed credit direction verified; prior replay performance retained.",
+      "credit_no_change": "No reliable change in the requested credit direction; original weights retained."
     }
   },
   "slash_menu": {

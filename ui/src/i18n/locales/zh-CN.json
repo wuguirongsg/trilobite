@@ -1368,7 +1368,25 @@
       "evidence_counts": "模型判断：保留 {{kept}} 条，剔除 {{removed}} 条。",
       "evidence_unavailable": "判断未完成或 SNN 已关闭，本轮结果均未加入分析上下文。",
       "evidence_keep": "保留：{{reason}}",
-      "evidence_remove": "剔除：{{reason}}"
+      "evidence_remove": "剔除：{{reason}}",
+      "credit_title": "SNN 执行后奖惩",
+      "credit_hint": "任务结束后，大模型结合实际结果逐步评价：有效建议奖励，无效建议处罚，不确定不调整。奖惩会更新真实输出层权重，通过旧场景回放后才启用；模型评价不等于用户认可。",
+      "credit_holds": "因负面反馈暂缓自主执行的场景：{{count}} 个。新的独立示范通过审查与训练后可恢复。",
+      "credit_worker": "奖惩训练组件尚未就绪，反馈会保留等待处理；请更新 SNN 组件后重启智能引擎。",
+      "credit_empty": "尚无执行后奖惩记录。SNN 实际执行且任务正常结束后才会复盘；中断或判断超时不会自动处罚。",
+      "credit_reviewing": "正在复盘自主动作",
+      "credit_queued": "评价已保存，等待权重训练",
+      "credit_applied": "权重更新已纳入当前版本",
+      "credit_inactive": "权重更新已离开当前版本",
+      "credit_rejected": "候选未通过检查，权重未启用",
+      "credit_neutral": "证据不足，本轮不调整",
+      "credit_stale": "模型或学习状态已变化，本次评价未用于训练",
+      "credit_invalid": "评价格式或引用无效，本轮不调整",
+      "credit_positive": "建议奖励 +1：{{reason}}",
+      "credit_negative": "建议处罚 −1：{{reason}}",
+      "credit_zero": "不调整 0：{{reason}}",
+      "credit_pass": "奖惩方向验证通过，已保留旧场景表现。",
+      "credit_no_change": "未测得可靠的奖惩方向变化，保留原权重。"
     }
   },
   "slash_menu": {

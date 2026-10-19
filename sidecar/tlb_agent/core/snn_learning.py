@@ -20,6 +20,7 @@ import uuid
 from contextlib import contextmanager
 
 from tlb_agent.core.snn_prefetch import Candidates, MAX_OUTPUT, RuntimeConfig, VERSION, lexical, runtime_config, task_key
+from tlb_agent.core.snn_feedback_store import FeedbackStoreMixin
 
 logger = logging.getLogger(__name__)
 
@@ -113,7 +114,7 @@ class TeacherTrace:
         return {"steps": [*self.steps, [self.state.observe(6 - len(self.steps)), "ready"]]}
 
 
-class LearningStore:
+class LearningStore(FeedbackStoreMixin):
     def __init__(self, root: Path, config: RuntimeConfig):
         if not root.is_absolute():
             raise ValueError("SNN data directory must be absolute")
@@ -141,6 +142,13 @@ class LearningStore:
                 CREATE TABLE IF NOT EXISTS evidence_reviews (
                     run_id TEXT PRIMARY KEY, created REAL, status TEXT, total INTEGER,
                     kept INTEGER, decisions TEXT);
+                CREATE TABLE IF NOT EXISTS feedback (
+                    run_id TEXT PRIMARY KEY, created REAL, finished REAL, status TEXT,
+                    parent TEXT, scope TEXT, task TEXT, steps TEXT, decisions TEXT, training_id TEXT);
+                CREATE TABLE IF NOT EXISTS feedback_holds (
+                    scope TEXT, task TEXT, run_id TEXT, PRIMARY KEY(scope,task));
+                CREATE TABLE IF NOT EXISTS feedback_superseded (
+                    sample_id TEXT PRIMARY KEY, run_id TEXT);
             """)
             if "review" not in {row[1] for row in db.execute("PRAGMA table_info(samples)")}:
                 db.execute("ALTER TABLE samples ADD COLUMN review TEXT")
@@ -162,6 +170,8 @@ class LearningStore:
             db.execute("UPDATE samples SET status='queued' WHERE status='training'")
             db.execute("UPDATE samples SET status='review_required' WHERE review IS NULL AND status IN ('queued','error')")
             db.execute("UPDATE trainings SET status='interrupted',reason='process_restarted',finished=? WHERE status='training'", (time.time(),))
+            db.execute("UPDATE feedback SET status='queued' WHERE status='training'")
+            db.execute("UPDATE feedback SET status='interrupted',finished=? WHERE status='reviewing'", (time.time(),))
             db.execute("UPDATE collections SET status='skipped',reason='task_interrupted',updated=? WHERE status='observing'", (time.time(),))
             db.execute("UPDATE reviews SET status='interrupted',reason='review_interrupted',finished=? WHERE status='reviewing'", (time.time(),))
             db.execute("UPDATE collections SET status='skipped',reason='review_interrupted',updated=? WHERE status='reviewing'", (time.time(),))
@@ -258,7 +268,12 @@ class LearningStore:
             if db.execute("SELECT COUNT(*) FROM samples WHERE status='queued'").fetchone()[0] >= 100:
                 self._collection(db, run_id, "skipped", "queue_full")
                 return False
-            fingerprint = hashlib.sha256(_json({"scope": review.get("scope"), "demo": demo}).encode()).hexdigest()
+            hold = db.execute("SELECT run_id FROM feedback_holds WHERE scope=? AND task=?",
+                              (review.get("scope"), task_key(trace.task))).fetchone()
+            content = {"scope": review.get("scope"), "demo": demo}
+            if hold:
+                content["corrected_after"] = hold["run_id"]
+            fingerprint = hashlib.sha256(_json(content).encode()).hexdigest()
             inserted = db.execute("INSERT OR IGNORE INTO samples(id,fingerprint,created,task,actions,demo,run_id,review) VALUES(?,?,?,?,?,?,?,?)",
                        (uuid.uuid4().hex, fingerprint, time.time(),
                         trace.task, _json(trace.actions), encoded, run_id, _json(review))).rowcount
@@ -342,7 +357,7 @@ class LearningStore:
         if result.returncode:
             # Do not expose process output / encoded document contents in the UI.
             raise RuntimeError(f"{name}_failed_exit_{result.returncode}")
-        return json.loads(result.stdout) if name == "evaluate" else None
+        return json.loads(result.stdout) if name in {"evaluate", "reinforce"} else None
 
     def _evaluate(self, model, demos, folder, label):
         path = folder / f"{label}.json"
@@ -360,9 +375,21 @@ class LearningStore:
             row = db.execute("SELECT sample_id,parent FROM trainings WHERE model=? AND status='promoted'", (active,)).fetchone()
             if not row:
                 break
-            lineage.add(row["sample_id"])
+            if row["sample_id"] is not None:
+                lineage.add(row["sample_id"])
             active = row["parent"]
-        return lineage
+        superseded = {row[0] for row in db.execute("SELECT sample_id FROM feedback_superseded")}
+        return lineage - superseded
+
+    def _active_training_ids(self, db):
+        active, identities = self._get(db, "active"), set()
+        while active:
+            row = db.execute("SELECT id,parent FROM trainings WHERE model=? AND status='promoted'", (active,)).fetchone()
+            if row is None:
+                break
+            identities.add(row["id"])
+            active = row["parent"]
+        return identities
 
     @staticmethod
     def _candidate_replay(demos, library):
@@ -385,7 +412,7 @@ class LearningStore:
 
     def _drain(self):
         try:
-            while self._train_one():
+            while self._feedback_one() or self._train_one():
                 pass
         except Exception:
             logger.exception("SNN learning queue failed")
@@ -394,7 +421,7 @@ class LearningStore:
             with self.lock:
                 self.thread = None
                 with self.connect() as db:
-                    pending = self._learning_on(db) and db.execute("SELECT 1 FROM samples WHERE status='queued'").fetchone()
+                    pending = self._learning_on(db) and (db.execute("SELECT 1 FROM samples WHERE status='queued'").fetchone() or self._feedback_pending(db))
                 if pending:
                     self.thread = threading.Thread(target=self._drain, daemon=True, name="snn-learning")
                     self.thread.start()
@@ -445,7 +472,9 @@ class LearningStore:
             permit = {"scope": review.get("scope"), "task": task_key(sample["task"]),
                       "actions": json.loads(sample["actions"]), "review_version": review.get("version")}
             permits = base.get("execution_prefixes", [])
-            new_permit = bool(review.get("scope")) and permit not in permits
+            with self.connect() as db:
+                held = db.execute("SELECT 1 FROM feedback_holds WHERE scope=? AND task=?", (review.get("scope"), task_key(sample["task"]))).fetchone()
+            new_permit = bool(review.get("scope")) and (permit not in permits or bool(held))
             if new_permit and len(permits) >= 256:
                 raise ValueError("execution_scope_full")
             if all(before_new) and not new_candidates and not new_permit:
@@ -487,6 +516,7 @@ class LearningStore:
                     status, reason = "rejected", "active_model_or_learning_changed"
                 if status == "promoted":
                     self._set(db, "active", str(model))
+                    db.execute("DELETE FROM feedback_holds WHERE scope=? AND task=?", (review.get("scope"), task_key(sample["task"])))
                 db.execute("UPDATE samples SET status=? WHERE id=?", (status, sample["id"]))
                 db.execute("UPDATE trainings SET status=?,reason=?,finished=?,model=?,metrics=? WHERE id=?",
                            (status, reason, time.time(), str(model) if model.exists() else None, _json(metrics), identity))
@@ -526,6 +556,7 @@ class LearningStore:
             model = json.loads(Path(active).read_text())
             lineage = self._lineage(db)
             samples = []
+            active_trainings = self._active_training_ids(db)
             for row in db.execute("SELECT id,created,task,actions,status,run_id,review FROM samples ORDER BY created DESC LIMIT 30"):
                 item = dict(row)
                 item["actions"] = json.loads(item["actions"])
@@ -545,7 +576,7 @@ class LearningStore:
                     "training_attempts": db.execute("SELECT COUNT(*) FROM trainings WHERE status!='already_known'").fetchone()[0],
                     "promotions": db.execute("SELECT COUNT(*) FROM trainings WHERE status='promoted'").fetchone()[0],
                     "active_habits": len(lineage), "counts": counts, "samples": samples, "trainings": trainings,
-                    "can_rollback": bool(lineage), "last_rollback": self._get(db, "last_rollback"),
+                    "can_rollback": bool(db.execute("SELECT 1 FROM trainings WHERE model=? AND status='promoted'", (active,)).fetchone()), "last_rollback": self._get(db, "last_rollback"),
                     "collection_attempts": db.execute("SELECT COUNT(*) FROM collections").fetchone()[0],
                     "collection_skipped": db.execute("SELECT COUNT(*) FROM collections WHERE status='skipped'").fetchone()[0],
                     "collections": [dict(row) for row in db.execute("SELECT * FROM collections ORDER BY updated DESC LIMIT 20")],
@@ -554,6 +585,11 @@ class LearningStore:
                                 for row in db.execute("SELECT * FROM reviews ORDER BY created DESC LIMIT 20")],
                     "evidence_reviews": [{**dict(row), "decisions": json.loads(row["decisions"])}
                                          for row in db.execute("SELECT * FROM evidence_reviews ORDER BY created DESC LIMIT 10")],
+                    "feedback_ready": self.feedback_ready(),
+                    "feedback_counts": dict(db.execute("SELECT status,COUNT(*) FROM feedback GROUP BY status").fetchall()),
+                    "feedback": [{**dict(row), "active": row["training_id"] in active_trainings, "decisions": json.loads(row["decisions"] or "[]")}
+                                 for row in db.execute("SELECT run_id,created,finished,status,training_id,decisions FROM feedback ORDER BY created DESC LIMIT 20")],
+                    "held_scenarios": db.execute("SELECT COUNT(*) FROM feedback_holds").fetchone()[0],
                     "topology": "fixed", "mode": "experimental_supervised"}
 
 
@@ -570,4 +606,5 @@ def get_learning_store(settings):
     with _stores_lock:
         if key not in _stores:
             _stores[key] = LearningStore(root, config)
+            _stores[key].kick()
         return _stores[key]
