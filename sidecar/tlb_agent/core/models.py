@@ -44,6 +44,7 @@ class ChatToolTrace(BaseModel):
     input: dict = Field(default_factory=dict)
     output: str = ""
     status: str = ""
+    source: Literal["snn", "llm"] | None = None
 
 
 class ChatMessage(BaseModel):

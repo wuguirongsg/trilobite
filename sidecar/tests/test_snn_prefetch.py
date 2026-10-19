@@ -94,7 +94,7 @@ def test_cancellation_kills_worker(tmp_path, monkeypatch):
     asyncio.run(run())
 
 
-def test_real_rust_worker_and_actual_file_tools(tmp_path, monkeypatch):
+def test_unreviewed_real_seed_only_predicts_without_file_tools(tmp_path, monkeypatch):
     """Optional local integration; explicit paths avoid depending on host /tmp state."""
     import os
     import pytest
@@ -118,15 +118,16 @@ def test_real_rust_worker_and_actual_file_tools(tmp_path, monkeypatch):
         finally:
             workspace_context.reset_run_workspace(token)
     direct = asyncio.run(run("先读取 README.md"))
-    assert any(e["type"] == "__snn_record__" and e["name"] == "read_file" and "Framework" in e["output"] for e in direct), direct
+    assert direct[-1]["status"] == "shadow", direct
+    assert not any(e["type"] == "tool_start" for e in direct), direct
     search = asyncio.run(run("检查 load_profile"))
     calls = [e["name"] for e in search if e["type"] == "__snn_record__"]
-    assert "search_files" in calls and "read_file" in calls, calls
-    assert calls.index("search_files") < calls.index("read_file")
+    assert calls == []
+    assert search[-1]["status"] == "shadow"
     assert all(e.get("llm_calls", 0) == 0 for e in direct + search)
 
 
-def test_chat_first_model_request_receives_real_snn_tool_evidence(tmp_path, monkeypatch):
+def test_unreviewed_snn_does_not_inject_evidence_in_chat(tmp_path, monkeypatch):
     import os
     import pytest
     from types import SimpleNamespace
@@ -160,7 +161,7 @@ def test_chat_first_model_request_receives_real_snn_tool_evidence(tmp_path, monk
             return self
         async def astream(self, messages):
             evidence = [m for m in messages if isinstance(m, ToolMessage)]
-            assert any("Framework: Example" in m.content and "content_hash=sha256:" in m.content for m in evidence)
+            assert not evidence, "Unreviewed seed output must not enter the model context"
             requests.append(messages)
             yield AIMessageChunk(content="Framework: Example")
     monkeypatch.setattr(agent, "get_llm", lambda *a, **k: Model())
@@ -169,6 +170,6 @@ def test_chat_first_model_request_receives_real_snn_tool_evidence(tmp_path, monk
         return [json.loads(chunk[6:].strip()) async for chunk in agent.run_chat(req) if chunk.startswith("data: ")]
     events = asyncio.run(run())
     assert requests
-    assert any(e["type"] == "tool_start" and e.get("source") == "snn" for e in events)
-    assert any(e["type"] == "tool_end" and "Framework: Example" in e["output"] for e in events)
+    assert not any(e["type"] == "tool_start" and e.get("source") == "snn" for e in events)
+    assert any(e["type"] == "snn_prefetch" and e["status"] == "shadow" for e in events)
     assert not any(e["type"] == "error" for e in events), events

@@ -17,10 +17,58 @@ from pathlib import Path
 VERSION = "snn-prefetch-v3"
 TOOLS = frozenset({"list_dir", "search_files", "read_file"})
 MAX_OUTPUT = 16_000
+MAX_AUTONOMOUS_CALLS = 2
+CONTEXT_BYTES = 4096
 
 
 def workspace_key(root: Path) -> str:
     return hashlib.sha256(str(root.resolve()).encode()).hexdigest()
+
+
+def task_key(task: str) -> str:
+    return hashlib.sha256(task.strip().encode()).hexdigest()
+
+
+def execution_context_allowed(req) -> bool:
+    history = req.messages[next((i for i, m in enumerate(req.messages) if m.role == "user"), len(req.messages)):]
+    if len(history) != 1 or req.chapter_id:
+        return False
+    if any(m.attachments or m.mentions or m.ui_action for m in history):
+        return False
+    # Ordinary project identity is already bound by the authoritative root.
+    # Focused materials/tasks and unknown extra context need the LLM first.
+    identity = {"project_title", "workspace_path", "workspace_type"}
+    return not any(value for key, value in req.context_scope.items() if key not in identity)
+
+
+def execution_prefix(model: dict, task: str, root: Path) -> list[dict]:
+    """Temporary admission boundary, not a claim of semantic generalization."""
+    for item in model.get("execution_prefixes", []):
+        if (item.get("scope") == workspace_key(root) and item.get("task") == task_key(task)
+                and item.get("review_version") == "snn-teacher-review-v1"):
+            raw = item.get("actions", [])
+            if not isinstance(raw, list) or not 1 <= len(raw) <= 5:
+                continue
+            actions = [canonical_action(root, a.get("name"), a.get("args")) for a in raw if isinstance(a, dict)]
+            if len(actions) == len(raw) and all(actions):
+                return actions
+    return []
+
+
+def context_records(records: list[dict]) -> list[dict]:
+    """Keep the audit intact; only bounded excerpts enter the model prompt."""
+    remaining = CONTEXT_BYTES
+    result = []
+    marker = "\n[SNN excerpt only; full result retained in tool audit. Read the file if more evidence is needed.]"
+    for record in records[:MAX_AUTONOMOUS_CALLS]:
+        if remaining <= len(marker.encode()):
+            break
+        limit = min(2048, remaining)
+        raw = str(record["output"]).encode()
+        excerpt = raw[:limit - len(marker.encode())].decode("utf-8", errors="ignore") + marker
+        remaining -= len(excerpt.encode())
+        result.append({**record, "output": excerpt})
+    return result
 
 
 def bounded_output(output: str) -> str:
@@ -229,7 +277,7 @@ class Candidates:
                         self.add("list_dir", {"path": match[2]}, match[2])
 
 
-async def prefetch(*, task: str, root: Path, tools: dict, worker: str, checkpoint: str, invoke):
+async def prefetch(*, task: str, root: Path, tools: dict, worker: str, checkpoint: str, invoke, allow_execution=True):
     """Yield existing tool SSE payloads plus internal record/terminal payloads.
 
     Only caller-authorized tools in the bound root can be executed. Worker output
@@ -248,8 +296,12 @@ async def prefetch(*, task: str, root: Path, tools: dict, worker: str, checkpoin
                                                       stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
         model_data = json.loads(await asyncio.to_thread(model.read_text))
         state = Candidates(task, root, set(tools), learned_actions(model_data, root))
+        approved = execution_prefix(model_data, task, root) if allow_execution else []
         remaining_bytes = 64 * 1024
         for step in range(6):
+            if step and (step >= MAX_AUTONOMOUS_CALLS or step >= len(approved)):
+                yield {"type": "snn_prefetch", "status": "defer", "reason": "execution_budget", "steps": step, "llm_calls": 0}
+                return
             if remaining_bytes <= 0:
                 yield {"type": "snn_prefetch", "status": "budget_exhausted", "steps": step, "llm_calls": 0}
                 return
@@ -264,13 +316,20 @@ async def prefetch(*, task: str, root: Path, tools: dict, worker: str, checkpoin
             if selected not in state.actions or selected in state.used:
                 raise ValueError("SNN selected an unavailable candidate")
             action = state.actions[selected]
+            if not approved:
+                yield {"type": "snn_prefetch", "status": "shadow", "reason": "unverified_scenario" if allow_execution else "context_required",
+                       "proposed_tool": action["name"], "steps": 0, "llm_calls": 0}
+                return
+            if canonical_action(root, action["name"], action["args"]) != approved[step]:
+                yield {"type": "snn_prefetch", "status": "blocked", "reason": "unreviewed_action", "steps": step, "llm_calls": 0}
+                return
             if action["name"] in {"read_file", "list_dir"} and not state.local(action["args"]["path"]):
                 raise ValueError("SNN path left the bound workspace")
             identity = "snn-" + uuid.uuid4().hex
             yield {"type": "tool_start", "name": action["name"], "input": action["args"], "source": "snn"}
             try:
                 output = bounded_output(str(await asyncio.wait_for(invoke(tools[action["name"]], action["args"]), timeout=10)))
-                ok = not output.startswith(("not found", "读取失败", "搜索失败", "工具执行错误", "当前运行无法"))
+                ok = not output.startswith(("not found", "is a directory", "不是目录", "读取失败", "搜索失败", "列举失败", "正则无效", "工具执行错误", "当前运行无法"))
             except Exception as exc:
                 output, ok = f"工具执行错误: {exc}", False
             encoded = output.encode("utf-8")
@@ -282,6 +341,9 @@ async def prefetch(*, task: str, root: Path, tools: dict, worker: str, checkpoin
             remaining_bytes -= len(output.encode("utf-8"))
             yield {"type": "tool_end", "name": action["name"], "output": output, "ok": ok, "source": "snn"}
             yield {"type": "__snn_record__", "id": identity, **action, "output": output}
+            if not ok:
+                yield {"type": "snn_prefetch", "status": "defer", "reason": "tool_failed", "steps": step + 1, "llm_calls": 0}
+                return
             state.result(selected, output)
         yield {"type": "snn_prefetch", "status": "budget_exhausted", "steps": 6, "llm_calls": 0}
     except Exception as exc:

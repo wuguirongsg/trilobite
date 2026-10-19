@@ -84,8 +84,9 @@ export function toSidecarChatHistory(messages: Message[]) {
             .map((call) => ({
               name: call.name,
               input: call.input ?? {},
+              ...(call.source === "snn" ? { source: "snn" as const } : {}),
               output:
-                index >= recentCutoff
+                call.source === "snn" ? "" : index >= recentCutoff
                   ? (call.output ?? "").slice(0, TOOL_TRACE_MAX_OUTPUT)
                   : "",
               status: call.status,

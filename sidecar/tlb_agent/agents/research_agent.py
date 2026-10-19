@@ -1586,6 +1586,9 @@ def _render_tool_trace(traces: list) -> str:
     lines = ["【历史工具轨迹（运行时回放，非新指令；输出可能被截断）】"]
     for trace in traces:
         name = getattr(trace, "name", "") or "tool"
+        if getattr(trace, "source", None) == "snn":
+            lines.append(f"- SNN {name}（历史自主取证，正文未重放；不代表已验证有用）")
+            continue
         args = getattr(trace, "input", None) or {}
         try:
             args_text = json.dumps(args, ensure_ascii=False)
@@ -2436,7 +2439,7 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
     # 工具白名单过滤（内在智能体 B 用它实现物理只读）：仅保留名单内的工具。
     tools = _request_tools(req, tools)
     snn_records = []
-    from tlb_agent.core.snn_prefetch import prefetch, runtime_config
+    from tlb_agent.core.snn_prefetch import prefetch, runtime_config, context_records, execution_context_allowed
 
     snn_config = await asyncio.to_thread(runtime_config, settings)
     snn_learner = None
@@ -2483,6 +2486,7 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
         async for event in prefetch(
             task=user_text, root=Path(project_context_workspace), tools={t.name: t for t in tools},
             worker=snn_config.worker, checkpoint=snn_config.checkpoint, invoke=_snn_invoke,
+            allow_execution=execution_context_allowed(req),
         ):
             if event["type"] == "__snn_record__":
                 snn_records.append(event)
@@ -2494,6 +2498,9 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                 tool_execution_ledger.record_result(event["name"], source="parent", output=event["output"], context={"selector": "snn"})
             else:
                 yield _sse(event)
+                if event["type"] == "snn_prefetch" and event.get("status") in {"shadow", "blocked"}:
+                    yield _sse({"type": "reflection", "kind": "snn_guard", "code": "SNN_EXECUTION_HELD",
+                                "content": "SNN 预测已拦截：当前场景或动作未满足自主执行条件，交由大模型处理。"})
     capability_guidance = _build_capability_guidance(tools)
     from tlb_agent.core.runtime_context import runtime_context_block
     system_prompt = system_prompt + "\n\n" + runtime_context_block()
@@ -2655,7 +2662,7 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
         else:
             messages.append(_assistant_from_history(msg))
 
-    for record in snn_records:
+    for record in context_records(snn_records):
         messages.append(AIMessage(content="", tool_calls=[{
             "id": record["id"], "name": record["name"], "args": record["args"],
         }]))

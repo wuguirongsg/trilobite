@@ -19,7 +19,7 @@ import time
 import uuid
 from contextlib import contextmanager
 
-from tlb_agent.core.snn_prefetch import Candidates, MAX_OUTPUT, RuntimeConfig, VERSION, lexical, runtime_config
+from tlb_agent.core.snn_prefetch import Candidates, MAX_OUTPUT, RuntimeConfig, VERSION, lexical, runtime_config, task_key
 
 logger = logging.getLogger(__name__)
 
@@ -404,7 +404,13 @@ class LearningStore:
                 raise ValueError("candidate_unavailable")
             before_new = self._evaluate(parent, [demo], folder, "before-new")
             new_candidates = any(a not in base.get("candidate_actions", []) for a in additions)
-            if all(before_new) and not new_candidates:
+            permit = {"scope": review.get("scope"), "task": task_key(sample["task"]),
+                      "actions": json.loads(sample["actions"]), "review_version": review.get("version")}
+            permits = base.get("execution_prefixes", [])
+            new_permit = bool(review.get("scope")) and permit not in permits
+            if new_permit and len(permits) >= 256:
+                raise ValueError("execution_scope_full")
+            if all(before_new) and not new_candidates and not new_permit:
                 status, reason = "already_known", "already_matches_demonstration"
             else:
                 before_old = self._evaluate(parent, anchors, folder, "before-old")
@@ -419,6 +425,7 @@ class LearningStore:
                     raise ValueError("invalid_lineage")
                 # Carry local action metadata through Rust's checkpoint writer.
                 candidate["candidate_actions"] = library
+                candidate["execution_prefixes"] = ([permit] + [p for p in permits if (p.get("scope"), p.get("task")) != (permit["scope"], permit["task"])]) if review.get("scope") else permits
                 _write(model, candidate)
                 after_new = self._evaluate(model, [demo], folder, "after-new")
                 after_old = self._evaluate(model, anchors, folder, "after-old")

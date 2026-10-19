@@ -158,6 +158,19 @@ describe("convContentUnchanged", () => {
 });
 
 describe("toSidecarChatHistory", () => {
+  it("preserves SNN provenance without resending its file bodies", () => {
+    const output = "unrelated decision file ".repeat(1000);
+    const messages: Message[] = [{ role: "user", content: "继续" }, {
+      role: "assistant", content: "分析结果", toolCalls: [
+        { name: "read_file", input: { path: "decision.md" }, output, status: "done", source: "snn" },
+        { name: "read_file", input: { path: "target.rs" }, output: "needed evidence", status: "done" },
+      ],
+    }];
+    const history = toSidecarChatHistory(messages);
+    expect(history[1].tool_trace[0]).toMatchObject({ source: "snn", output: "" });
+    expect(history[1].tool_trace[1].output).toBe("needed evidence");
+    expect(messages[1].toolCalls![0].output).toBe(output);
+  });
   it("drops the welcome turn and keeps later thought text", () => {
     const messages: Message[] = [
       { role: "assistant", content: "我是 InkAgent，可以帮你搜索资料。" },
