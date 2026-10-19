@@ -1,5 +1,7 @@
 # 决策索引
 
+[2026-10-19 11:56] FIX Agent @搜索改用对话绑定项目内文件名/相对路径搜索，修复全文索引不收Excel/PDF及项目范围错位；19项文件系统/3项前端、tsc与Tauri编译检查通过，待新构建重启实机验证，features不变。
+
 [2026-10-19 11:14] FIX 历史压缩摘要改为普通上下文，避免问答中间system；Claude及同协议Qwen/MiniMax/OpenAI等84通过/2跳过，原会话待重启验证，features不变 → ../../docs/testing/2026-10-19-claude-system-message-compression.md
 
 [2026-10-18 22:48] FIX SNN零训练诊断：实际在线样本0，整轮采集/候选覆盖过严；新增持久采集原因和设置展示，47后端/75前端及类型/构建通过，真实任务覆盖仍待分段与参数适配；未改features → ../../docs/testing/2026-10-18-snn-zero-training.md

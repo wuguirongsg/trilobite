@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { ChevronRight, FileText, Folder, Search } from "lucide-react";
 import { api } from "../../lib/tauri";
 import { currentConversationProjectId } from "../../lib/workspaceProject";
-import type { SearchHit, WorkspaceEntry } from "../../types";
+import type { WorkspaceEntry } from "../../types";
 import { useT } from "../../i18n";
 
 interface FileMentionPickerProps {
@@ -19,7 +19,7 @@ export function FileMentionPicker({ onSelect, onClose, className }: FileMentionP
   const [query, setQuery] = useState("");
   const [childrenByDir, setChildrenByDir] = useState<Record<string, WorkspaceEntry[]>>({});
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const [hits, setHits] = useState<SearchHit[]>([]);
+  const [hits, setHits] = useState<WorkspaceEntry[]>([]);
   const [searching, setSearching] = useState(false);
 
   async function loadDir(path: string) {
@@ -44,8 +44,9 @@ export function FileMentionPicker({ onSelect, onClose, className }: FileMentionP
 
   useEffect(() => {
     const q = query.trim();
-    if (!q) {
-      setHits([]);
+    const projectId = currentConversationProjectId();
+    setHits([]);
+    if (!q || !projectId) {
       setSearching(false);
       return;
     }
@@ -53,7 +54,7 @@ export function FileMentionPicker({ onSelect, onClose, className }: FileMentionP
     let active = true;
     const timer = setTimeout(() => {
       api
-        .searchWorkspace({ text: q, limit: 30 })
+        .searchWorkspaceFiles(q, projectId, 30)
         .then((result) => {
           if (active) setHits(result);
         })
@@ -106,16 +107,16 @@ export function FileMentionPicker({ onSelect, onClose, className }: FileMentionP
           ) : (
             hits.map((hit) => (
               <button
-                key={hit.id}
+                key={hit.relativePath}
                 onClick={() => {
-                  onSelect({ path: hit.id, title: hit.title || hit.id });
+                  onSelect({ path: hit.relativePath, title: hit.name });
                   onClose();
                 }}
-                title={hit.id}
+                title={hit.relativePath}
                 className="w-full flex items-center gap-1.5 px-2 py-1.5 text-xs text-on-surface hover:bg-primary/10 hover:text-primary rounded-md"
               >
                 <FileText size={12} className="flex-shrink-0" />
-                <span className="truncate">{hit.title || hit.id}</span>
+                <span className="truncate">{hit.relativePath}</span>
               </button>
             ))
           )

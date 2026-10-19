@@ -289,6 +289,62 @@ pub fn list_dir(vault_root: &Path, relative: Option<&str>) -> Result<Vec<Workspa
     Ok(entries)
 }
 
+/// 按相对路径片段查找文件，独立于正文索引与文件类型。不跟随符号链接。
+pub fn search_file_names(
+    vault_root: &Path,
+    query: &str,
+    limit: usize,
+) -> Result<Vec<WorkspaceEntry>, String> {
+    let query = query.trim().replace('\\', "/").to_lowercase();
+    if query.is_empty() || limit == 0 {
+        return Ok(Vec::new());
+    }
+    let root = vault_root.canonicalize().map_err(|e| e.to_string())?;
+    let mut hits = Vec::new();
+    let walker = walkdir::WalkDir::new(&root)
+        .follow_links(false)
+        .sort_by_file_name()
+        .into_iter()
+        .filter_entry(|entry| entry.depth() == 0 || entry.file_name() != ".git");
+    for entry in walker {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(error) if error.depth() == 0 => return Err(error.to_string()),
+            Err(_) => continue,
+        };
+        if !entry.file_type().is_file() {
+            continue;
+        }
+        let relative_path = to_unix_rel(
+            entry
+                .path()
+                .strip_prefix(&root)
+                .map_err(|e| e.to_string())?,
+        );
+        if !relative_path.to_lowercase().contains(&query) {
+            continue;
+        }
+        // 与目录浏览和后续读取复用同一工作区边界。
+        let Ok(absolute) = resolve_in_vault(&root, &relative_path) else {
+            continue;
+        };
+        let Ok(meta) = fs::metadata(absolute) else {
+            continue;
+        };
+        hits.push(WorkspaceEntry {
+            name: entry.file_name().to_string_lossy().into_owned(),
+            relative_path,
+            kind: "file".into(),
+            size: meta.len(),
+            modified: modified_millis(&meta),
+        });
+        if hits.len() >= limit {
+            break;
+        }
+    }
+    Ok(hits)
+}
+
 /// 读取安全 UTF-8 文本，拒绝目录、超过 2MB 和非 UTF-8。
 pub fn read_text(vault_root: &Path, relative: &str) -> Result<String, String> {
     let path = resolve_in_vault(vault_root, relative)?;
@@ -862,5 +918,45 @@ mod tests {
         fs::write(vault.join("b.md"), "b2").unwrap();
         assert_eq!(move_entry(&vault, "b.md", "dst").unwrap_err(), "exists");
         fs::remove_dir_all(&vault).ok();
+    }
+
+    #[test]
+    fn filename_search_finds_binary_nested_and_literal_names_without_an_index() {
+        let vault = temp_entry_vault("filename-search");
+        fs::create_dir_all(vault.join("财务账目发票/四月")).unwrap();
+        fs::create_dir_all(vault.join(".git")).unwrap();
+        fs::write(vault.join("财务账目发票/四月/发货单3.xlsx"), [0xff, 0x00]).unwrap();
+        fs::write(vault.join("20260411131741(1).PDF"), [0xff, 0x00]).unwrap();
+        fs::write(vault.join(".git/发货单.xlsx"), "internal").unwrap();
+        let hits = search_file_names(&vault, " 发货单 ", 30).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].relative_path, "财务账目发票/四月/发货单3.xlsx");
+        assert_eq!(hits[0].name, "发货单3.xlsx");
+        assert_eq!(
+            search_file_names(&vault, "四月\\发货", 30).unwrap().len(),
+            1
+        );
+        assert_eq!(search_file_names(&vault, "(1).pdf", 30).unwrap().len(), 1);
+        assert!(search_file_names(&vault, "internal", 30)
+            .unwrap()
+            .is_empty());
+        assert!(search_file_names(&vault, "", 30).unwrap().is_empty());
+        assert!(search_file_names(&vault, "发货", 0).unwrap().is_empty());
+        assert_eq!(search_file_names(&vault, ".", 1).unwrap().len(), 1);
+        fs::remove_dir_all(&vault).ok();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn filename_search_does_not_follow_external_links_or_directory_cycles() {
+        let vault = temp_entry_vault("filename-links");
+        let outside = temp_entry_vault("filename-outside");
+        fs::write(outside.join("private.pdf"), "private").unwrap();
+        std::os::unix::fs::symlink(&outside, vault.join("outside")).unwrap();
+        std::os::unix::fs::symlink(outside.join("private.pdf"), vault.join("private.pdf")).unwrap();
+        std::os::unix::fs::symlink(&vault, vault.join("loop")).unwrap();
+        assert!(search_file_names(&vault, "private", 30).unwrap().is_empty());
+        fs::remove_dir_all(&vault).ok();
+        fs::remove_dir_all(&outside).ok();
     }
 }

@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-19] [用户·FIX/implemented] **Agent @ 文件名搜索漏掉已有文件**：原弹窗误用仅收录UTF-8文本/代码的全文索引，且使用全局浏览项目而非对话绑定项目，导致Excel/PDF和非当前浏览项目文件不可搜。已改为绑定项目内递归文件名/相对路径片段匹配，不读正文、不依赖索引；中文、大小写、括号和嵌套路径及外部符号链接边界有回归，待重新构建并重启桌面后实机复验，features不变。
+
 - [2026-10-19] [用户·VERIFY] **Claude 已压缩会话无法继续**：`_maybe_compress` 将摘要 SystemMessage 插在用户消息后，当前 langchain_anthropic 本地序列化抛出 `Received multiple non-consecutive system messages.`；42条离线问答精确复现，压缩前通过。后续 FIX 已将摘要改为普通历史上下文，84 passed/2 skipped；同协议的非Claude模型也受影响，待重启后原会话验证，features不变。见 `docs/testing/2026-10-19-claude-system-message-compression.md`。
 
 - [2026-10-18] [用户·VERIFY/FIX] **SNN 使用多轮仍在线训练为零**：实际库示范/训练均0；整轮只读、候选参数与SNN已先取证门控导致覆盖不足。已增加逐轮采集跳过原因与面板，47后端/75前端及类型/构建通过；未扩大实际训练覆盖，分段示范与真实参数候选仍待实现，features不变。见 `docs/testing/2026-10-18-snn-zero-training.md`。

@@ -877,6 +877,7 @@ pub fn run() {
             commands::config::get_reflection_before_save,
             commands::config::set_reflection_before_save,
             commands::workspace_fs::list_workspace_dir,
+            commands::workspace_fs::search_workspace_files,
             commands::workspace_fs::read_workspace_file,
             commands::workspace_fs::write_workspace_file,
             commands::workspace_fs::write_workspace_file_scoped,

@@ -123,6 +123,24 @@ pub fn list_workspace_dir(
 }
 
 #[tauri::command]
+pub async fn search_workspace_files(
+    query: String,
+    project_id: String,
+    limit: Option<usize>,
+    state: State<'_, AppState>,
+) -> Result<Vec<WorkspaceEntry>, String> {
+    if project_id.trim().is_empty() {
+        return Err("project is required".into());
+    }
+    let root = state.resolve_workspace_root(Some(&project_id))?;
+    tauri::async_runtime::spawn_blocking(move || {
+        trilobite_capability::search_file_names(&root, &query, limit.unwrap_or(30).min(200))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 pub fn read_workspace_file(
     path: String,
     project_id: Option<String>,

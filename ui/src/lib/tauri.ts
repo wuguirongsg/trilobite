@@ -474,6 +474,9 @@ export const api = {
       },
     }),
 
+  searchWorkspaceFiles: (query: string, projectId: string, limit = 30) =>
+    invoke<WorkspaceEntry[]>("search_workspace_files", { query, projectId, limit }),
+
   // ── Database ──
   listDatabases: () => invoke<DatabaseMeta[]>("list_databases"),
 
