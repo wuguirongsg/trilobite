@@ -4,6 +4,7 @@
 - 阶段：PLAN → BUILD
 - 状态：已排入本 Sprint；下列切片尚未实现，完成状态只看 `.harness/state/features.json`
 - 依据：`docs/design/2026-09-30-companion-interruptible-ab-conversation.md`、`docs/design/2026-09-30-companion-three-column-workspace.md`
+- 2026-10-19 复核：实施顺序和代码边界以 `docs/design/2026-10-19-companion-three-party-rebaseline.md` 为准；本文保留原始任务拆分与验收目标。
 
 ## 本轮交付边界
 

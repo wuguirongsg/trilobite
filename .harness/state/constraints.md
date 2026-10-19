@@ -1,5 +1,7 @@
 # 工作中新增约束
 
+- [2026-10-19] 伙伴三方复基线：`ChatRequest.origin` 仍是可由请求体填写的字段，sidecar CORS 仍为 `*`；浏览器路由的 `Origin` 检查不等于用户/A/B 发送者证明。`session_id` 仍同时影响 Host 项目绑定和 ChatRun 单活动槽，可见浏览器 Profile/checkpoint 也依赖父会话 ID；内部执行 lane 必须另有服务端身份，不得靠伪造 `:a/:b` session 取得授权。通用 ReAct 的非授权工具可并发执行，版本失效门须覆盖工具实际启动和审批返回后的执行点。— 见 `docs/design/2026-10-19-companion-three-party-rebaseline.md`。
+
 - [2026-10-19] 预训练感知权重、公共识别数据与个人注意力价值标签应分开验证；代码公开不等于checkpoint即用，ANN2SNN不等于参数压缩/CPU节能，外部大SNN权重不能直接装进当前64单元Rust策略。— `docs/research/2026-10-19-snn-pretraining-options.md`。
 
 - [2026-10-19] SNN感知注意力设计须区分变化/新奇与用户价值，以及保存/认知唤醒/通知；兴趣不能凭网络结构自动产生。旧autonomy/Organism已退役不作现存能力，工具路由权重不可直接复作多模态模型；本轮方向讨论不授权采集。— `docs/requirements/2026-10-19-continuous-perception-attention.md`。

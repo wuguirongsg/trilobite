@@ -10,7 +10,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 当前 Sprint
 
-- 伙伴三方对话与三列工作台：按 C01 可信消息账本 → C02 独立执行 lane → C03 B 对话路由 → C04 A/B 双向消息与自动续跑 → C05 用户插话/修订 → C06 三列界面 → C07 真实应用验收实施。具体依赖、验收与边界见 `docs/design/2026-09-30-companion-three-party-implementation-plan.md`；七项均 planned、`passes=false`，状态以 `.harness/state/features.json` 为准。
+- 伙伴三方对话与三列工作台于 2026-10-19 重新启动：原 C01–C07 验收目标保留，实施顺序按 C01 可信消息账本 → C02 授权会话/执行 lane 分离 → C03 B 用户入口 → C06 初版三列纵向切片 → C04 A/B 自动往返 → C05 插话/版本门 → C06 收口 → C07 实机验收。代码变化和边界复核见 `docs/design/2026-10-19-companion-three-party-rebaseline.md`；七项仍 planned、`passes=false`，状态以 `.harness/state/features.json` 为准。B 长期自主欲望延期。
+- 上一浏览器 Sprint 尚未收口：H1–H5 及相关实验功能的 `passes=false` 不因焦点切换而改变；真模型、原生窗口、真实站点及 Windows 验收独立跟进。见 `docs/design/2026-10-14-headed-browser-implementation-plan.md` 与 `.harness/state/current-sprint.md` 的交接记录。
 - 上一 Windows Sprint 尚未收口：四项 P0 及路径/搜索编码/下载/实际环境/文件链接已实施；原生组合 385、前端 27 与 TypeScript 通过。真实相机/主伙伴窗口/DPI/macOS/Tauri/干净机器证据待补；TikZ/LaTeX、视频与共享 Hook 延期且 Hook 保持原样。原计划见 `docs/design/2026-09-29-windows-tools-adaptation-plan.md`，证据见 `docs/testing/2026-09-29-windows-tools-p1.md`。
 
 ## 优先优化（Next，2026-09-16 起）
@@ -365,6 +366,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 已规划
 
+- [2026-10-19] [用户·伙伴三方恢复实施/PLAN] 原 C01–C07 的功能验收保留并重新成为当前 Sprint；依据现代码调整为先消息身份/权威账本、再分离执行 lane 与父会话授权、接 B 入口和三列纵向切片，最后 A/B 往返、插话门与实机验收。上一浏览器 Sprint 的未完成项转为独立跟进，未取消或置通过。见 `docs/design/2026-10-19-companion-three-party-rebaseline.md`。
+
 - [2026-10-12] [用户 OK·C0 BUILD/VERIFY] 用户批准独立 CEF 可行性实验，不代表批准 C1–C3 或直接替换主入口。已实现 macOS Rust/CEF 原生测试宿主与专用 profile；5 项测试/构建/Clippy，以及显示、点击/粘贴/缩放、虚构 Cookie 重启与退出清理通过。中文 IME、有效 sandbox、可信 UI 分离、Windows 最小启动仍待验，`feat-browser-cef-feasibility` 保持 false，WK 入口及 Agent 不变。上方 Proposed 条目为授权前历史，当前以本条为准。见 `docs/testing/2026-10-12-cef-c0-feasibility.md`。
 
 - [2026-09-30] [用户确认·Agent 生成界面 PLAN] 用户就三处关键决策给出结论：**自建 React 组件 + 令牌 + 主题包**（不引入 `@material/web`）、**内容自适应主题默认开**、**L3 先不做**。已登记 6 项 `feat-a2ui-*`（contract / renderer-core / action-l2 / theme-packs / expressive-tokens / verify，均 passes=false）+ 1 项 `feat-a2ui-l3-continuous`（`status: deferred`）。**Sprint 已切换（用户 2026-09-30 决定：立即归档当前 Sprint）**：当前 Sprint 改为「Agent 实时生成界面（A2UI 协议 + Material 3 设计语言）」；「伙伴三方对话与三列工作台」8 项 `passes=false` 未收口（原因是排期切换、非验收失败），已写入 `current-sprint.md` 的「上一 Sprint 交接」段，**待本能力收口后切回**。其余决策点（生成方式、L2 默认、文字摘要、组件范围、高风险操作、总开关）暂按设计文档推荐值执行，I1 开工前可低成本调整。见 `docs/design/2026-09-30-agent-generated-ui-a2ui-m3.md`、`.harness/registry/decisions/2026-09-30-agent-generated-ui-a2ui.md`。
@@ -401,6 +404,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 - [2026-09-07] [用户确认] 智能体自操作采用交错迭代：Goal Agenda 后插入类型化动作协议与 L0 应用内控制；主动消息 Outbox、设置变更提案在 Scheduler 与 Outcome 具备后再进入当前开发队列。详见 `docs/design/2026-09-07-agent-self-operation-control-plane-design.md`。
 
 ## 已知约束与坑
+
+- [2026-10-19] A/B 新消息的发送者不能来自客户端 `ChatRequest.origin`/`role` 或 HTTP `Origin`；父 `session_id` 同时关联 Host 项目绑定、浏览器会话与普通 ChatRun 单活动槽，派生执行 lane 必须单独建模。通用工具在实际调用前及人工审批返回后都要检查 task revision。— 9 月计划不能照旧文件映射直接施工，见 `docs/design/2026-10-19-companion-three-party-rebaseline.md`。
 
 - [2026-10-19] 预训练感知权重、公共识别数据与个人注意力价值标签应分开验证；代码公开不等于checkpoint即用，ANN2SNN不等于参数压缩/CPU节能，外部大SNN权重不能直接装进当前64单元Rust策略。— `docs/research/2026-10-19-snn-pretraining-options.md`。
 

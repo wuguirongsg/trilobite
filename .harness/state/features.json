@@ -1,8 +1,8 @@
 {
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
   "_project": "Trilobite",
-  "_sprint": "可见协作浏览器 · research_agent 持久有头浏览器",
-  "_updated": "2026-10-14",
+  "_sprint": "伙伴三方对话与三列工作台",
+  "_updated": "2026-10-19",
   "features": [
     {
       "id": "feat-headed-browser-session",
