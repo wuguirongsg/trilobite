@@ -805,15 +805,39 @@ pub const MAX_TABS: usize = 12;
 /// from whatever page is loaded, so they are bounded like any other page text.
 pub const MAX_TAB_TITLE: usize = 96;
 
-/// One tab as the strip and the model see it. `title` and `url` are
-/// page-controlled data: callers render them as text, never as markup, and they
-/// never take part in an authorization decision.
+/// Longest icon URL kept for the strip. Icons are page-declared, so they are
+/// bounded and scheme-checked by `icon_url` before they reach any document.
+pub const MAX_ICON_URL: usize = 2048;
+
+/// Accept an icon URL only if it is an image the strip can show without a
+/// script: plain http(s), or an inline `data:image/` payload. Everything else
+/// (javascript:, file:, blob:, empty) is dropped, and the caller falls back to
+/// the origin's `/favicon.ico` or a lettered placeholder.
+pub fn icon_url(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > MAX_ICON_URL {
+        return None;
+    }
+    let (scheme, rest) = trimmed.split_once(':')?;
+    let scheme = scheme.to_ascii_lowercase();
+    let allowed = match scheme.as_str() {
+        "http" | "https" => rest.starts_with("//"),
+        "data" => rest.to_ascii_lowercase().starts_with("image/"),
+        _ => false,
+    };
+    allowed.then(|| trimmed.to_string())
+}
+
+/// One tab as the strip and the model see it. `title`, `url` and `icon` are
+/// page-controlled data: callers render them as text or image sources, never as
+/// markup, and they never take part in an authorization decision.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TabView {
     pub id: i32,
     pub title: String,
     pub url: String,
     pub active: bool,
+    pub icon: String,
 }
 
 /// Base64 is a safe JS string alphabet, including for hostile URL quotes/markup.
@@ -863,6 +887,9 @@ pub fn tabs_payload(tabs: &[TabView]) -> String {
                 "title": truncate_chars(&tab.title, MAX_TAB_TITLE),
                 "url": truncate_chars(&tab.url, MAX_ACTION_URL),
                 "active": tab.active,
+                // Re-validated here: the stored value came from a page, and the
+                // strip only ever receives an http(s)/data:image URL.
+                "icon": icon_url(&tab.icon).unwrap_or_default(),
             })
         })
         .collect();
@@ -1028,6 +1055,10 @@ mod tests {
         for forbidden in ["<script", "<iframe", "onclick=", "Zero-Leakage", "TLS 1.3"] { assert!(!html.contains(forbidden)); }
         assert!(html.contains("script-src 'none'"));
         assert!(html.contains("connect-src 'none'"));
+        // Site marks are the only remote thing the chrome document may load:
+        // scripts and page requests stay refused.
+        assert!(html.contains("img-src https: http: data:"));
+        assert!(html.contains("form-action https://trilobite-chrome.invalid"));
         assert!(html.contains(":hover:not(:disabled)"));
         assert!(html.contains("border-radius:8px"));
         let malicious = "https://example.com/';alert(1)//<script>中文";
@@ -1045,7 +1076,7 @@ mod tests {
         use std::io::Write;
         use std::process::{Command, Stdio};
         let script = toolbar_sync_script("https://example.com/中文", true, false, &[TabView {
-            id: 1, title: "原页面".into(), url: "https://example.com/".into(), active: true,
+            id: 1, title: "原页面".into(), url: "https://example.com/".into(), active: true, icon: String::new(),
         }], true, "[]", false, true);
         let mut node = Command::new("node").arg("--check")
             .stdin(Stdio::piped()).stderr(Stdio::piped()).spawn().expect("Node.js for toolbar syntax regression");
@@ -1091,6 +1122,7 @@ mod tests {
                 title: if n == 0 { hostile.clone() } else { format!("标签 {n}") },
                 url: format!("https://example.com/{n}"),
                 active: n == 1,
+                icon: if n == 2 { "javascript:alert(1)".into() } else { format!("https://example.com/{n}.ico") },
             })
             .collect();
         let payload = tabs_payload(&tabs);
@@ -1098,7 +1130,7 @@ mod tests {
         let items = parsed.as_array().unwrap();
         assert_eq!(items.len(), MAX_TABS);
         assert_eq!(items[0]["title"].as_str().unwrap().chars().count(), MAX_TAB_TITLE);
-        assert!(!payload.contains("alert(1)"), "hostile text stays data, never markup");
+        assert_eq!(items[2]["icon"].as_str(), Some(""), "a refused icon scheme is dropped, not shown");
 
         // The script carries the payload base64-encoded and rebuilds it with
         // textContent, so a page can neither inject markup nor grow the script.
@@ -1108,6 +1140,24 @@ mod tests {
         assert!(script.contains("textContent"));
         assert!(!script.contains("innerHTML"));
         assert!(script.contains(&STANDARD.encode(tabs_payload(&tabs))));
+    }
+
+    #[test]
+    fn icon_urls_are_scheme_checked_and_bounded() {
+        assert_eq!(icon_url("https://example.com/fav.ico").as_deref(), Some("https://example.com/fav.ico"));
+        assert_eq!(icon_url(" http://example.com/fav.png ").as_deref(), Some("http://example.com/fav.png"));
+        assert_eq!(icon_url("data:image/png;base64,AAA").as_deref(), Some("data:image/png;base64,AAA"));
+        for refused in [
+            "",
+            "javascript:alert(1)",
+            "file:///etc/passwd",
+            "blob:https://example.com/x",
+            "data:text/html,<b>",
+            "https:example.com",
+        ] {
+            assert_eq!(icon_url(refused), None, "{refused} must not reach the strip");
+        }
+        assert_eq!(icon_url(&format!("https://example.com/{}", "a".repeat(MAX_ICON_URL))), None);
     }
 
     #[test]

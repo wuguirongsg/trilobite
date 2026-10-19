@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'none'; connect-src 'none'; form-action https://trilobite-chrome.invalid; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'none'; connect-src 'none'; img-src https: http: data:; form-action https://trilobite-chrome.invalid; base-uri 'none'">
 <title>浏览器导航</title>
 <style>
 :root{color-scheme:light;--bg:#f2f3ff;--ink:#131b2e;--muted:#596579;--green:#006948;--line:#dce3e8}
@@ -47,7 +47,10 @@ form{margin:0}.nav form{display:flex}
 .tab.active::after{left:100%;transform:scaleX(-1)}
 .tab form{display:flex;align-items:center;min-width:0}
 .tab form:first-child{flex:1}
-.tab .label{display:block;flex:1;min-width:0;width:100%;height:34px;padding:0 10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;background:transparent;color:var(--muted);font-size:12px}
+/* Site mark sits inside the switch form, so clicking it activates the tab. */
+.tab .icon{width:16px;height:16px;flex:none;margin-left:10px;border-radius:3px;object-fit:contain}
+.tab .badge{width:16px;height:16px;flex:none;margin-left:10px;border-radius:3px;display:flex;align-items:center;justify-content:center;font-size:9px;font-weight:700;letter-spacing:0;color:#fff;background:#5b6b8c}
+.tab .label{display:block;flex:1;min-width:0;width:100%;height:34px;padding:0 10px 0 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;background:transparent;color:var(--muted);font-size:12px}
 .tab.active .label{color:var(--ink);font-weight:600}
 .tab .close{width:24px;height:24px;padding:5px;margin-right:5px;color:var(--muted);background:transparent;border-radius:5px}
 .tab .close svg{width:14px;height:14px}
@@ -65,12 +68,18 @@ form{margin:0}.nav form{display:flex}
 .panel{position:absolute;top:96px;left:16px;right:16px;bottom:10px;z-index:5;display:flex;flex-direction:column;overflow:hidden;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 28px #131b2e2e}
 .panel[hidden]{display:none}
 .panel-head{padding:9px 14px;border-bottom:1px solid var(--line);font-size:12px;font-weight:600;color:var(--ink)}
-.panel-list{flex:1;min-height:0;overflow-y:auto;padding:6px}
-.panel-item{display:flex;align-items:center;gap:6px;border-radius:8px}
+/* Saved pages tile across the panel: equal-width cards, as many columns as fit. */
+.panel-list{flex:1;min-height:0;overflow-y:auto;padding:10px;display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px;align-content:start}
+.panel-item{display:flex;min-width:0}
 .panel-item form{flex:1;min-width:0;display:flex}
-.panel-item button{width:100%;justify-content:flex-start;padding:8px 10px;border-radius:8px;background:transparent;color:var(--ink);font-size:13px;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.panel-item button:hover{background:#eef1fb}
-.panel-item .host{padding-right:10px;color:var(--muted);font-size:11px;white-space:nowrap}
+.panel-tile{width:100%;height:76px;display:flex;flex-direction:column;align-items:stretch;justify-content:center;gap:6px;padding:10px;overflow:hidden;border:1px solid var(--line);border-radius:10px;background:#fff;text-align:left;transition:background-color 120ms ease-out,border-color 120ms ease-out}
+.panel-tile:hover{background:#f5f7ff;border-color:#c9d3ea}
+.panel-tile:active{background:#eaeffc}
+.tile-top{display:flex;align-items:center;gap:7px;min-width:0;max-width:100%}
+.tile-icon,.tile-badge{width:18px;height:18px;flex:none;border-radius:4px;object-fit:contain}
+.tile-badge{display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;color:#fff;background:#5b6b8c}
+.tile-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:600;color:var(--ink)}
+.tile-host{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:11px}
 .panel-empty{margin:0;padding:20px 14px;color:var(--muted);font-size:13px}
 .panel-empty[hidden]{display:none}
 .panel-foot{padding:8px;border-top:1px solid var(--line)}

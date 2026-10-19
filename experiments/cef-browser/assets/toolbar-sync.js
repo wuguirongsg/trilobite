@@ -1,5 +1,50 @@
 function syncToolbar(addressEncoded, back, forward, tabsEncoded, tabsFull, bookmarksEncoded, panelOpen, saved) {
   const decode = value => new TextDecoder().decode(Uint8Array.from(atob(value), c => c.charCodeAt(0)));
+  // Site marks. A tab may announce its own icon; otherwise the origin's
+  // conventional /favicon.ico is asked for. Only displayable image schemes are
+  // accepted — the URL comes from page markup — and an empty answer means the
+  // lettered placeholder is drawn instead, so a tile is never blank.
+  const isImageUrl = value => {
+    try {
+      const parsed = new URL(value);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return true;
+      return parsed.protocol === 'data:' && value.slice(0, 11).toLowerCase() === 'data:image/';
+    } catch { return false; }
+  };
+  const iconFor = (url, icon) => {
+    if (icon && isImageUrl(icon)) return icon;
+    try {
+      const parsed = new URL(url);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return parsed.origin + '/favicon.ico';
+    } catch {}
+    return '';
+  };
+  const initialOf = url => {
+    let host = '';
+    try { host = new URL(url).host; } catch { return 'T'; }
+    if (!host) return 'T';
+    const match = host.replace(/^www\./, '').match(/[a-z0-9\u4e00-\u9fff]/i);
+    return match ? match[0].toUpperCase() : 'T';
+  };
+  const badgeNode = (url, badgeClass) => {
+    const mark = document.createElement('span');
+    mark.className = badgeClass;
+    mark.setAttribute('aria-hidden', 'true');
+    mark.textContent = initialOf(url);
+    return mark;
+  };
+  const iconNode = (url, icon, iconClass, badgeClass) => {
+    const src = iconFor(url, icon);
+    if (!src) return badgeNode(url, badgeClass);
+    const image = document.createElement('img');
+    image.className = iconClass;
+    image.alt = '';
+    image.setAttribute('referrerpolicy', 'no-referrer');
+    image.src = src;
+    // A missing or blocked icon falls back in place; the strip keeps its shape.
+    image.addEventListener('error', () => { image.replaceWith(badgeNode(url, badgeClass)); });
+    return image;
+  };
   // The strip still shows at 40px while the address row is collapsed, so this is
   // where a refused "new tab" has to be explained.
   const newTab = document.querySelector('.newtab');
@@ -53,21 +98,28 @@ function syncToolbar(addressEncoded, back, forward, tabsEncoded, tabsFull, bookm
         let marks = [];
         try { marks = JSON.parse(raw); } catch { marks = []; }
         list.replaceChildren(...marks.map(mark => {
-          const row = document.createElement('div');
-          row.className = 'panel-item';
+          const tile = document.createElement('div');
+          tile.className = 'panel-item';
           const open = document.createElement('form');
           open.method = 'get';
           open.action = 'https://trilobite-chrome.invalid/bookmark/open/' + mark.id;
           const button = document.createElement('button');
           button.type = 'submit';
-          button.textContent = mark.title || mark.url;
+          button.className = 'panel-tile';
           button.title = mark.url;
-          open.appendChild(button);
+          const top = document.createElement('span');
+          top.className = 'tile-top';
+          const title = document.createElement('span');
+          title.className = 'tile-title';
+          title.textContent = mark.title || mark.url;
+          top.append(iconNode(mark.url, mark.icon, 'tile-icon', 'tile-badge'), title);
           const host = document.createElement('span');
-          host.className = 'host';
+          host.className = 'tile-host';
           try { host.textContent = new URL(mark.url).host; } catch { host.textContent = ''; }
-          row.append(open, host);
-          return row;
+          button.append(top, host);
+          open.appendChild(button);
+          tile.appendChild(open);
+          return tile;
         }));
         list.dataset.sig = raw;
         if (empty) empty.hidden = marks.length > 0;
@@ -95,7 +147,7 @@ function syncToolbar(addressEncoded, back, forward, tabsEncoded, tabsFull, bookm
     button.textContent = tab.title || (tab.url.startsWith('data:') ? '新标签' : tab.url) || '新标签';
     button.title = tab.url.startsWith('data:') ? button.textContent : tab.url;
     if (tab.active) button.setAttribute('aria-current', 'page');
-    label.appendChild(button);
+    label.append(iconNode(tab.url, tab.icon, 'icon', 'badge'), button);
     box.appendChild(label);
     const close = document.createElement('form');
     close.method = 'get';

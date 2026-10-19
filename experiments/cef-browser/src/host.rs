@@ -186,6 +186,9 @@ struct TabEntry {
     view: BrowserView,
     url: String,
     title: String,
+    /// Page-declared icon URL, already scheme-checked by `icon_url`. Empty means
+    /// "no icon announced": the strip then falls back to the origin's favicon.
+    icon: String,
     back: bool,
     forward: bool,
 }
@@ -242,6 +245,7 @@ pub fn tabs_snapshot() -> Vec<trilobite_cef_c0::TabView> {
                 title: tab.title.clone(),
                 url: tab.url.clone(),
                 active: tab.id == active,
+                icon: tab.icon.clone(),
             })
             .collect()
     })
@@ -321,6 +325,7 @@ fn add_tab(view: BrowserView, browser: Browser, url: &str) -> i32 {
             view,
             url: trilobite_cef_c0::session::stored_url(url),
             title: String::new(),
+            icon: String::new(),
             back: false,
             forward: false,
         })
@@ -473,17 +478,45 @@ fn forget_tab(id: i32) {
     else { ACTIVE_TAB.with(|cell| cell.set(0)); sync_toolbar(); persist_session(None); }
 }
 
+/// Lowercased host of a real page. Only used to decide whether a stored icon
+/// still belongs to the page being shown; internal addresses yield `None`.
+fn site_of(raw: &str) -> Option<String> {
+    url::Url::parse(raw).ok()?.host_str().map(|host| host.to_ascii_lowercase())
+}
+
 /// Record which page each tab is showing. Only the active tab reaches the
 /// toolbar: a background tab loading must not move the address bar.
+///
+/// Moving to a different site drops the previous icon, so a tab never shows one
+/// site's mark next to another site's page while the new icon is in flight.
 fn mark_url(browser_id: i32, url: &str) {
+    let site = site_of(url);
     TABS.with(|cell| {
         if let Some(tab) = cell.borrow_mut().iter_mut().find(|tab| tab.id == browser_id) {
+            if site_of(&tab.url) != site {
+                tab.icon.clear();
+            }
             tab.url = trilobite_cef_c0::session::stored_url(url);
         }
     });
     if ACTIVE_TAB.with(Cell::get) == browser_id { reset_toolbar_visibility(url); }
     sync_toolbar();
     persist_session(None);
+}
+
+/// Icon announced by the page (`on_favicon_urlchange`). The URL comes from page
+/// markup, so `icon_url` filters the scheme and length before it is stored; the
+/// strip only ever uses it as an image source.
+fn mark_icon(browser_id: i32, icon: &str) {
+    let Some(icon) = trilobite_cef_c0::icon_url(icon) else { return };
+    let changed = TABS.with(|cell| {
+        let mut tabs = cell.borrow_mut();
+        let Some(tab) = tabs.iter_mut().find(|tab| tab.id == browser_id) else { return false; };
+        if tab.icon == icon { return false; }
+        tab.icon = icon;
+        true
+    });
+    if changed { sync_toolbar(); }
 }
 
 fn mark_title(browser_id: i32, title: &str) {
@@ -604,6 +637,7 @@ pub fn sync_toolbar() {
                     title: tab.title.clone(),
                     url: tab.url.clone(),
                     active: tab.id == active,
+                    icon: tab.icon.clone(),
                 })
                 .collect::<Vec<_>>(),
         )
@@ -912,6 +946,13 @@ wrap_display_handler! {
         fn on_title_change(&self, browser: Option<&mut Browser>, title: Option<&CefString>) {
             let (Some(browser), Some(title)) = (browser, title) else { return };
             mark_title(browser.identifier(), &title.to_string());
+        }
+        // Chromium resolves the page's declared icons (and the origin favicon)
+        // for us; the first usable URL wins.
+        fn on_favicon_urlchange(&self, browser: Option<&mut Browser>, icon_urls: Option<&mut CefStringList>) {
+            let (Some(browser), Some(icons)) = (browser, icon_urls) else { return };
+            let usable = icons.clone().into_iter().find(|raw| trilobite_cef_c0::icon_url(raw).is_some());
+            if let Some(icon) = usable { mark_icon(browser.identifier(), &icon); }
         }
     }
 }
