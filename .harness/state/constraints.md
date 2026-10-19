@@ -1,5 +1,7 @@
 # 工作中新增约束
 
+- [2026-10-19] 预训练感知权重、公共识别数据与个人注意力价值标签应分开验证；代码公开不等于checkpoint即用，ANN2SNN不等于参数压缩/CPU节能，外部大SNN权重不能直接装进当前64单元Rust策略。— `docs/research/2026-10-19-snn-pretraining-options.md`。
+
 - [2026-10-19] SNN感知注意力设计须区分变化/新奇与用户价值，以及保存/认知唤醒/通知；兴趣不能凭网络结构自动产生。旧autonomy/Organism已退役不作现存能力，工具路由权重不可直接复作多模态模型；本轮方向讨论不授权采集。— `docs/requirements/2026-10-19-continuous-perception-attention.md`。
 
 - [2026-10-19] SNN中途采集片段不得清空前置证据后伪装启动示范；仅给教师started_mid_task标签不改变SNN输入。现有32动作/34含控制候选上限可先于256库上限阻塞；既有训练回放不能临时改称未见留出集。— `.harness/registry/decisions/2026-10-19-snn-improvement-review.md`。

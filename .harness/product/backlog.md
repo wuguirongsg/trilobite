@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-19] [用户·DESIGN调查] **SNN预训练可复用资源**：核作者仓库Spikingformer权重入口、SpikeCLIP图文对齐代码（未核完整checkpoint）、MobileCLIP2/CLAP编码器、SHD/SSC/AudioSet/Ego4D/GUI数据及ANN2SNN。建议冻结预训练表征+离线训练小型时序注意力，再在线个性化；公共识别集不提供个人价值标签，旧Rust权重不兼容大网络。仅调查、未下载/部署/训练。见 `docs/research/2026-10-19-snn-pretraining-options.md`。
+
 - [2026-10-19] [用户·DISCOVER追补] **感知SNN冷启动**：仿生结构不足以提供可用兴趣判断，需要初始内容；方案须区分预训练感知表征、认知/记忆关切和经序列监督训练的SNN注意力先验，再做个性化持续学习。当前52条工具fixture不是多模态知识基础；未选型/下载/训练。见 `docs/requirements/2026-10-19-continuous-perception-attention.md` 冷启动节。
 
 - [2026-10-19] [用户·方向重定/DISCOVER] **SNN主线转向持续环境感知与可学习注意力**：大模型推理已有能力，核心缺口是用户主动输入之外的视觉/听觉等持续输入，学习筛选值得观察/记忆/提交认知的信息；兴趣由关切、预期、学习进展和实际用途反馈塑造。工具习惯不再作为下一设计主线，现实现保留；旧Organism已退役仅历史参考。新增需求为proposed，未启动采集/未改代码与features。见 `docs/requirements/2026-10-19-continuous-perception-attention.md`。
@@ -393,6 +395,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 - [2026-09-07] [用户确认] 智能体自操作采用交错迭代：Goal Agenda 后插入类型化动作协议与 L0 应用内控制；主动消息 Outbox、设置变更提案在 Scheduler 与 Outcome 具备后再进入当前开发队列。详见 `docs/design/2026-09-07-agent-self-operation-control-plane-design.md`。
 
 ## 已知约束与坑
+
+- [2026-10-19] 预训练感知权重、公共识别数据与个人注意力价值标签应分开验证；代码公开不等于checkpoint即用，ANN2SNN不等于参数压缩/CPU节能，外部大SNN权重不能直接装进当前64单元Rust策略。— `docs/research/2026-10-19-snn-pretraining-options.md`。
 
 - [2026-10-19] SNN感知注意力设计须区分变化/新奇与用户价值，以及保存/认知唤醒/通知；兴趣不能凭网络结构自动产生。旧autonomy/Organism已退役不作现存能力，工具路由权重不可直接复作多模态模型；本轮方向讨论不授权采集。— `docs/requirements/2026-10-19-continuous-perception-attention.md`。
 
