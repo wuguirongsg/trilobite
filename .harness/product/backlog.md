@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-19] [用户·DESIGN调查] **持续感知学习不绑定SNN**：比较在线分类/回归、上下文赌博机、小型时序模型、预训练适配与情景记忆。建议预训练感知+轻量在线注意力基线，用实际用途反馈更新，并与规则/SNN比较；记忆和隐藏状态不等于参数学习。仅Proposed，未改实现。见 `.harness/registry/decisions/2026-10-19-perception-learning-alternatives.md`。
+
 - [2026-10-19] [用户·DESIGN调查] **SNN预训练可复用资源**：核作者仓库Spikingformer权重入口、SpikeCLIP图文对齐代码（未核完整checkpoint）、MobileCLIP2/CLAP编码器、SHD/SSC/AudioSet/Ego4D/GUI数据及ANN2SNN。建议冻结预训练表征+离线训练小型时序注意力，再在线个性化；公共识别集不提供个人价值标签，旧Rust权重不兼容大网络。仅调查、未下载/部署/训练。见 `docs/research/2026-10-19-snn-pretraining-options.md`。
 
 - [2026-10-19] [用户·DISCOVER追补] **感知SNN冷启动**：仿生结构不足以提供可用兴趣判断，需要初始内容；方案须区分预训练感知表征、认知/记忆关切和经序列监督训练的SNN注意力先验，再做个性化持续学习。当前52条工具fixture不是多模态知识基础；未选型/下载/训练。见 `docs/requirements/2026-10-19-continuous-perception-attention.md` 冷启动节。

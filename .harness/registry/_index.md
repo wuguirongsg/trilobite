@@ -1,5 +1,7 @@
 # 决策索引
 
+[2026-10-19 21:12] DECISION 持续感知学习替代方案：比较River在线评分、VW上下文赌博机、GRU/SSM、LoRA与情景记忆；推荐预训练表征+轻量在线注意力基线，SNN保留候选；Proposed、未实现/训练/features不变 → decisions/2026-10-19-perception-learning-alternatives.md
+
 [2026-10-19 21:00] DECISION SNN预训练资源调查：核Spikingformer/SpikeCLIP、MobileCLIP2/CLAP、SHD/SSC/AudioSet/Ego4D/GUI及ANN2SNN；推荐表征复用+时序注意力蒸馏候选，未验证即用/未下载训练，features不变 → ../../docs/research/2026-10-19-snn-pretraining-options.md
 
 [2026-10-19 20:54] DISCOVER 感知SNN冷启动追补：区分预训练感知表征、认知/记忆关切与SNN初始注意力权重；现有52条工具fixture不可作多模态基础，拟先离线序列教学再在线个性化，未下载/训练/改实现 → ../../docs/requirements/2026-10-19-continuous-perception-attention.md
