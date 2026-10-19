@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-19] [用户·DESIGN调查] **SNN时间序列模型**：核Microsoft SeqSNN、TS-LIF、SpikingSSM论文/作者代码；可研究事件时序预测与新奇信号，但预测误差不等于个人价值，时序状态不等于持续学习；未核即用权重/未训练或部署，见 `.harness/registry/decisions/2026-10-19-snn-temporal-models.md`。
+
 - [2026-10-19] [用户·DESIGN调查] **持续感知学习具体组件与用法**：拟先应用文本/OCR+BGE+River+SQLite跑通注意力学习，再按需加MobileCLIP2-S0、Silero VAD/whisper.cpp，CLAP后置；区分识别与价值判断，明确教师初始化/延迟用途反馈/低分抽查、检查点和重启恢复。仅Proposed、未安装/采集/训练，见 `docs/design/2026-10-19-perception-learning-stack.md`。
 
 - [2026-10-19] [用户·DESIGN调查] **持续感知学习不绑定SNN**：比较在线分类/回归、上下文赌博机、小型时序模型、预训练适配与情景记忆。建议预训练感知+轻量在线注意力基线，用实际用途反馈更新，并与规则/SNN比较；记忆和隐藏状态不等于参数学习。仅Proposed，未改实现。见 `.harness/registry/decisions/2026-10-19-perception-learning-alternatives.md`。

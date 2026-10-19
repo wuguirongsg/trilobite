@@ -1,5 +1,7 @@
 # 决策索引
 
+[2026-10-19 21:38] DECISION SNN时序模型调查：核SeqSNN/TS-LIF预测与SpikingSSM长序列作者代码；区分时间模式、在线更新、用户价值，建议小型时序/GRU同台验证；未安装训练/features不变 → decisions/2026-10-19-snn-temporal-models.md
+
 [2026-10-19 21:18] DECISION 感知学习具体组件：核MobileCLIP2-S0、Vision OCR、Silero/whisper.cpp、CLAP、River、BGE及SQLite/sqlite-vec；拟先文本闭环、再加模态，说明延迟反馈/检查点/低分抽查；未安装采集训练，features不变 → decisions/2026-10-19-perception-learning-stack.md
 
 [2026-10-19 21:12] DECISION 持续感知学习替代方案：比较River在线评分、VW上下文赌博机、GRU/SSM、LoRA与情景记忆；推荐预训练表征+轻量在线注意力基线，SNN保留候选；Proposed、未实现/训练/features不变 → decisions/2026-10-19-perception-learning-alternatives.md
