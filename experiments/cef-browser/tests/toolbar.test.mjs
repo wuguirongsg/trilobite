@@ -26,6 +26,7 @@ class Element {
     this.parent = null;
   }
   setAttribute(key, value) { this.attrs[key] = value; }
+  removeAttribute(key) { delete this.attrs[key]; }
   scrollIntoView() { this.scrolled = true; }
 }
 function render() {
@@ -36,7 +37,7 @@ function render() {
     createElement: tag => new Element(tag),
     createElementNS: () => new Element('svg'),
   };
-  const sync = vm.runInNewContext('(' + source + ')', {document, TextDecoder, Uint8Array, atob, URL});
+  const sync = vm.runInNewContext('(' + source + ')', {document, window: {}, TextDecoder, Uint8Array, atob, URL});
   const encode = value => Buffer.from(value).toString('base64');
   return {
     ids, document,
@@ -162,4 +163,42 @@ test('control button state is projected from native connection, privacy and owne
   for (const [state,label] of [[{},'未连接'],[{connected:true},'手动浏览'],[{connected:true,operating:true},'Agent 操作中'],[{connected:true,handover:true},'你来操作'],[{privacy:true},'隐私模式']]) {
     sync({...state,open:true});assert.equal(r.ids['control-state'].textContent,label);assert.equal(r.ids.controls.attrs['aria-expanded'],'true');
   }
+});
+
+test('switching tabs patches labels in place instead of rebuilding the strip', () => {
+  const r = render();
+  const a = {id:1,title:'淘宝',url:'https://www.taobao.com/',active:true,icon:''};
+  const b = {id:2,title:'京东',url:'https://www.jd.com/',active:false,icon:''};
+  r.update('https://www.taobao.com/', [a, b]);
+  const row = r.ids.tabs.children[0];
+  const boxA = row.children[0];
+  const boxB = row.children[1];
+  const iconA = boxA.children[0].children[0];
+  const iconB = boxB.children[0].children[0];
+  r.update('https://www.jd.com/', [{...a, active:false}, {...b, active:true}]);
+  assert.equal(r.ids.tabs.children[0], row);
+  assert.equal(row.children[0], boxA);
+  assert.equal(row.children[1], boxB);
+  // The icon elements survive the switch, so no favicon is fetched or repainted again.
+  assert.equal(row.children[0].children[0].children[0], iconA);
+  assert.equal(row.children[1].children[0].children[0], iconB);
+  assert.equal(boxA.className, 'tab');
+  assert.equal(boxB.className, 'tab active');
+  assert.equal(boxB.children[0].children[1].attrs['aria-current'], 'page');
+  assert.equal(boxA.children[0].children[1].attrs['aria-current'], undefined);
+});
+test('a failed favicon is remembered so a re-render goes straight to the letter', () => {
+  const r = render();
+  const tab = {id:9,title:'德生',url:'https://www.tecsun.com.cn/',active:true,icon:''};
+  r.update('https://www.tecsun.com.cn/', [tab]);
+  const image = tabForm(r).children[0];
+  assert.equal(image.tagName, 'IMG');
+  image.events.error();
+  assert.equal(tabForm(r).children[0].className, 'badge');
+  // Same URL after a title change: the letter is drawn immediately, no empty frame.
+  r.update('https://www.tecsun.com.cn/', [{...tab, title:'德生收音机'}]);
+  const after = tabForm(r).children[0];
+  assert.equal(after.tagName, 'SPAN');
+  assert.equal(after.className, 'badge');
+  assert.equal(tabForm(r).children[1].textContent, '德生收音机');
 });

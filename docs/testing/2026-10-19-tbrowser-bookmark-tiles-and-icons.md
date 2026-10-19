@@ -80,3 +80,26 @@ img-src https: http: data:
   只有静态推演与 DOM 断言，没有截图证据。
 - 设置页「管理收藏夹」列表未加图标（不在本次两处目标内），如需一致可后续跟进。
 - 本机 favicon 实际命中率未统计（取决于各站点是否提供 `/favicon.ico` 或声明 icon）。
+
+
+## 后续修复：切换标签时字母图标闪一下（同日）
+
+**现象**：切换标签页时，顶部标签上的字母图标会闪动一下。
+
+**根因**：`syncToolbar` 每收到新的 tabs payload 就把整条标签栏
+`strip.replaceChildren(row)` 重建（新建 `div.row` + 每个 `div.tab`），所有 `<img>` 重新创建、
+重新发起 favicon 请求。取不到图标的站点（如德生官网无有效 `/favicon.ico`）要等 `error`
+事件回来才换成字母 badge，于是每切一次标签就重演一次「空图标帧 → 字母帧」。
+
+**修复**：
+1. 标签节点按 `tab.id` 复用：`createTab` 只在缺失时建，`patchTab` 只改标题、激活态、
+   关闭按钮的 aria-label；图标仅在 `iconKey()`（来源 URL + 已失败标记）变化时替换，
+   切换标签与标题更新都不再触碰 `<img>`。
+2. 已失败的图标 URL 记入 `window.__tbDeadIcons`（同一工具栏文档内有效），后续渲染直接
+   画字母，不再请求、不再出现空帧。`window` 状态挂在 `window` 上是因为
+   `toolbar_sync_script` 每次都以 `(function…)()` 形式重新执行，函数内变量不跨调用保留。
+
+**验证**：`node --test tests/toolbar.test.mjs` → 10 passed / 0 failed（新增两个用例：
+切换后图标节点引用不变、失败后重渲染直出字母）；`cargo test --features native` → 64 + 2 passed。
+
+**未验证**：真实窗口肉眼确认仍需重启 Tbrowser（CEF 进程不会热加载新二进制）。
