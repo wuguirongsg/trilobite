@@ -1,5 +1,7 @@
 # 决策索引
 
+[2026-10-19 22:16] VERIFY 当前SNN数据流源码核查：Observation→256词法特征→64递归LIF/6ticks→候选ID→宿主工具桥；区分教师训练/读出奖惩与同项目同任务前缀、2次执行门；无环境感知/未实跑改实现，features不变 → ../../docs/research/2026-10-19-current-snn-dataflow.md
+
 [2026-10-19 21:38] DECISION SNN时序模型调查：核SeqSNN/TS-LIF预测与SpikingSSM长序列作者代码；区分时间模式、在线更新、用户价值，建议小型时序/GRU同台验证；未安装训练/features不变 → decisions/2026-10-19-snn-temporal-models.md
 
 [2026-10-19 21:18] DECISION 感知学习具体组件：核MobileCLIP2-S0、Vision OCR、Silero/whisper.cpp、CLAP、River、BGE及SQLite/sqlite-vec；拟先文本闭环、再加模态，说明延迟反馈/检查点/低分抽查；未安装采集训练，features不变 → decisions/2026-10-19-perception-learning-stack.md
