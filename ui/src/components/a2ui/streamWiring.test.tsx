@@ -96,13 +96,37 @@ const A2UI_SOURCES = import.meta.glob("./**/*.{ts,tsx}", {
 }) as Record<string, string>;
 
 describe("L1 架构守卫", () => {
-  it("a2ui 渲染层不引用 run/侧车通道（本地交互不触发新一轮）", () => {
+  it("a2ui 渲染层不引用 run/侧车提交通道（本地交互不触发新一轮）", () => {
     const entries = Object.entries(A2UI_SOURCES).filter(([path]) => !path.includes(".test."));
     // 守卫不能空跑：必须真的读到渲染层源码
     expect(entries.length).toBeGreaterThan(3);
+
+    // 起 run 的通道：任何情况下都不允许出现在渲染层
     const offenders = entries
-      .filter(([, source]) => /from "[^"]*(chatRunClient|lib\/sidecar)"/.test(source))
+      .filter(([, source]) => /from "[^"]*chatRunClient"/.test(source))
       .map(([path]) => path);
     expect(offenders).toEqual([]);
+
+    // REQ-114 起渲染层允许**只读取数**（/{a2ui}/resource），因此不能一刀切禁掉 lib/sidecar。
+    // 但放行的边界要写死：只准 import 两个只读辅助，提交/授权/SSE 一律不准进。
+    const ALLOWED_SIDECAR_IMPORTS = new Set(["resolveSidecarPort", "requestSidecarJson"]);
+    const sidecarOffenders: string[] = [];
+    for (const [path, source] of entries) {
+      for (const match of source.matchAll(/import\s*\{([^}]*)\}\s*from\s*"[^"]*lib\/sidecar"/g)) {
+        const names = match[1]!
+          .split(",")
+          .map((name) => name.trim().split(/\s+as\s+/)[0]!.trim())
+          .filter(Boolean);
+        const illegal = names.filter((name) => !ALLOWED_SIDECAR_IMPORTS.has(name));
+        if (illegal.length) sidecarOffenders.push(`${path}: ${illegal.join(", ")}`);
+      }
+    }
+    expect(sidecarOffenders).toEqual([]);
+
+    // 直接发往会话运行端点的字符串也不该出现在渲染层
+    const runPathOffenders = entries
+      .filter(([, source]) => /["'`]\/chat(\/|\?|["'`])/.test(source) || /["'`]\/auth\//.test(source))
+      .map(([path]) => path);
+    expect(runPathOffenders).toEqual([]);
   });
 });

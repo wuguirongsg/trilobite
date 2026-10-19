@@ -219,6 +219,25 @@ export function motion(props: MotionProp = "colors", scale: MotionScale = "stand
 export const SPRING_IN = `transition-transform duration-300 ${EASE_SPRING} motion-reduce:transition-none`;
 
 
+/* ── 动画令牌（REQ-113）──────────────────────────────────────────────────────
+ *
+ * 上两档是**过渡**（transition）：状态 A→B 之间插值，值由 React 驱动。
+ * 这一档是**动画**（animation）：一次性播放，用于「出现」与「数值变化」两种
+ * 没有 A→B 中间态的场合——面板刚挂载、Stat 的数字从 24 跳到 29 都属于这一类，
+ * 用 transition 表达不了（没有起始值可插值）。
+ *
+ * keyframes 不能由 Tailwind 类名表达，本体在 themes/recipes.css：
+ *   .a2ui-enter → a2ui-enter   淡入 + 上移 4px（只上移，不左右位移，避免内容错位）
+ *   .a2ui-pop   → a2ui-pop     数值一次性强调（放大 6% 再回弹）
+ * 两处时长/缓动与 DURATION/EASING 同源，改这里要同步改 CSS（有单测钉住 class 名）。
+ *
+ * 减少动态效果：CSS 侧在 prefers-reduced-motion 下把 animation 置 none，
+ * 元素直接呈现终态——信息不丢，只是不播。
+ */
+export const ENTER = "a2ui-enter";
+export const POP = "a2ui-pop";
+
+
 /* ── 焦点环（REQ-74 / feat-a2ui-expressive-tokens）───────────────────────────
  *
  * 焦点环不是装饰：键盘用户必须看得见焦点落在哪个控件上，验收里那条

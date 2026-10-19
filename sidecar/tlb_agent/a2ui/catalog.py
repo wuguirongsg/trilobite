@@ -121,9 +121,10 @@ _COMPONENTS: dict[str, dict[str, Any]] = {
             # REQ-111：text 支持 {"path": "/..."} 绑定。L1 本地动作（kind=local）改的是
             # dataModel，若展示型组件不能绑定，改完就没有任何可见效果——机制通了但用户
             # 看不到，等于没做。字符串字面量仍受 maxLength 约束。
-            "text": {"type": "binding", "required": True, "maxLength": 4000},
-            "variant": {"type": "enum", "values": ["body", "title", "headline", "label"]},
-        },
+            # REQ-114：text 也支持远端只读绑定 {"source": "https://…", "select": "/a/b"}，
+            # 用于"整段数据来自一次查询"的场合（如查询结果摘要）；本地绑定 {path} 不变。
+            "text": {"type": "databinding", "required": True, "maxLength": 4000},
+            "variant": {"type": "enum", "values": ["body", "title", "headline", "label"]},        },
     },
     "Icon": {
         "children": (),
@@ -225,7 +226,9 @@ _COMPONENTS: dict[str, dict[str, Any]] = {
     "Stat": {
         "children": (),
         "props": {
-            "value": {"type": "string", "required": True, "maxLength": 40},
+            # REQ-114：value 支持远端只读绑定 {"source": "https://…", "select": "/a/b"}。
+            # 字面量仍受 40 字符上限；取数形态由运行时决定长度，校验只保证形状有界。
+            "value": {"type": "databinding", "required": True, "maxLength": 40},
             "label": {"type": "string", "required": True, "maxLength": 40},
             "hint": {"type": "string", "maxLength": 80},
             "tone": {"type": "enum", "values": list(_TONES)},
@@ -276,7 +279,7 @@ _COMPONENTS: dict[str, dict[str, Any]] = {
             # rows 是有界二维字符串表（新属性类型）：行数/列数/单元格长度三重封顶。
             # 刻意不要求「单元格数 == columns 数」——模型少写一格时前端按 columns 取用、
             # 缺列留空，比整块界面被拒更划算；契约层只保证形状有界。
-            "rows": {"type": "rows", "required": True, "maxRows": 30, "maxColumns": 6, "maxLength": 80},
+            "rows": {"type": "databinding", "required": True, "maxRows": 30, "maxColumns": 6, "maxLength": 80},
             "caption": {"type": "string", "maxLength": 120},
         },
     },
@@ -446,6 +449,9 @@ def _prop_token(key: str, spec: dict[str, Any]) -> str:
     elif kind == "boolbinding":
         # REQ-112：开关型绑定（visible）只认布尔字面量或 path 绑定
         text = "bool|{path}"
+    elif kind == "databinding":
+        # REQ-114：本地绑定或远端只读取数；远端形态不发起 run
+        text = "str|{path}|{source,select}"
     elif kind == "action":
         text = "{name,context}|{kind:local,op,path,value}"
     elif kind == "url":

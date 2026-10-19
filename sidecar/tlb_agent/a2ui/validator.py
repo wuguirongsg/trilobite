@@ -69,6 +69,78 @@ def _check_url(value: Any, spec: dict[str, Any], path: str, errors: list[dict[st
         errors.append(validation_error(_named(label, "只能使用公开的 http/https 原文或图片地址"), path=path))
 
 
+# REQ-114：远端只读数据绑定。上限刻意收得比本地 path 紧——远端取数的开销
+# （请求、缓存、失败重试）比读内存高一个量级，不该让一张卡片顺手打十几个接口。
+MAX_DATABINDING_SELECT_SEGMENTS = 6
+MAX_DATABINDING_URL_LEN = 2048
+
+
+def _check_databinding(
+    value: Any, spec: dict[str, Any], path: str, errors: list[dict[str, str]], label: str = ""
+) -> None:
+    """校验 `databinding`：字面量 | {"path"} 本地绑定 | {"source","select"} 远端只读绑定。
+
+    三态的判据是**键集合精确匹配**，不是"有没有这些键"：`{path, source}` 这种
+    半本地半远端的混合形态既说不清该以谁为准，也让前端与校验器各自猜，一律拒。
+    """
+    if isinstance(value, str):
+        limit = int(spec.get("maxLength") or 0)
+        if limit and len(value) > limit:
+            errors.append(validation_error(_named(label, f"长度不能超过 {limit}"), path=path))
+        return
+
+    if isinstance(value, list):
+        # DataTable.rows 的字面量形态：照旧走二维表校验。
+        _check_rows(value, spec, path, errors, label)
+        return
+
+    if isinstance(value, dict):
+        keys = set(value)
+        if keys == {"path"}:
+            binding = value.get("path")
+            if isinstance(binding, str) and _POINTER_RE.match(binding):
+                return
+            errors.append(validation_error(_named(label, "path 必须是以 / 起头的 JSON Pointer"), path=path))
+            return
+        if keys in ({"source"}, {"source", "select"}):
+            source = value.get("source")
+            if not isinstance(source, str) or not source:
+                errors.append(validation_error(_named(label, "source 必须是非空 http(s) 地址"), path=path))
+                return
+            if len(source) > MAX_DATABINDING_URL_LEN:
+                errors.append(
+                    validation_error(_named(label, f"source 不能超过 {MAX_DATABINDING_URL_LEN} 字符"), path=path)
+                )
+                return
+            # 复用既有的公网 URL 闸门：只读数据源必须是公开地址，且不带凭据。
+            # 这里挡的是生成期就能判定的形态问题；运行时另有网段黑名单兜底（DNS 解析后判定）。
+            _check_url(source, {"maxLength": MAX_DATABINDING_URL_LEN}, f"{path}/source", errors, label)
+            if "select" in value:
+                select = value.get("select")
+                if not isinstance(select, str) or not _POINTER_RE.match(select):
+                    errors.append(
+                        validation_error(_named(label, "select 必须是以 / 起头的 JSON Pointer"), path=f"{path}/select")
+                    )
+                elif select.count("/") > MAX_DATABINDING_SELECT_SEGMENTS:
+                    errors.append(
+                        validation_error(
+                            _named(label, f"select 最多 {MAX_DATABINDING_SELECT_SEGMENTS} 层"), path=f"{path}/select"
+                        )
+                    )
+            return
+        errors.append(
+            validation_error(
+                _named(label, "数据绑定只能是 {path} 或 {source, select}"),
+                path=path,
+            )
+        )
+        return
+
+    errors.append(
+        validation_error(_named(label, "必须是字面量、{path} 或 {source, select} 绑定"), path=path)
+    )
+
+
 def _check_childlist(value: Any, path: str, errors: list[dict[str, str]], label: str = "") -> list[str]:
     """返回该 childlist 引用的组件 id 列表。"""
     if not isinstance(value, list):
@@ -207,6 +279,8 @@ def _validate_props(
                         errors.append(validation_error(f"长度不能超过 {spec.get('maxLength')}", path=f"{item_path}/{index}"))
         elif kind == "rows":
             _check_rows(value, spec, item_path, errors, label)
+        elif kind == "databinding":
+            _check_databinding(value, spec, item_path, errors, label)
         elif kind == "binding":
             limit = int(spec.get("maxLength") or 0)
             if isinstance(value, str):

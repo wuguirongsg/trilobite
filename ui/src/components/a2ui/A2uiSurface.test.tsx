@@ -100,7 +100,9 @@ describe("A2uiSurfaceCard 渲染", () => {
     expect(html).toContain('data-a2ui-surface="deploy_plan"');
     expect(html).toContain('data-a2ui-revision="3"');
     expect(html).toContain('data-a2ui-theme="neutral"');
-    expect(html).toContain('class="a2ui-surface flex w-full min-w-0 flex-col gap-2.5');
+    // 面板根类名：REQ-113 起多一个 a2ui-enter（一次性进入动画），
+    // 其余结构类名与动效改造前逐字相同——这条断言就是那件事的守卫。
+    expect(html).toContain('class="a2ui-surface a2ui-enter flex w-full min-w-0 flex-col gap-2.5');
     expect(html).toContain('class="a2ui-surface-body flex w-full min-w-0 flex-col gap-2.5"');
     expect(html).toContain("方案对比");
     expect(html).toContain("<strong>要点</strong>");

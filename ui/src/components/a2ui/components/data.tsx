@@ -18,6 +18,7 @@ import type { A2uiNodeProps } from "../catalog";
 import { A2UI_FORM_FLAGS, dataTableFormClasses, progressFormClasses } from "../formFlags";
 import { safeLabel } from "../surfaceModel";
 import { SHAPE, TEXT, motion, toneText } from "../tokens";
+import { sourceNote, useRemoteRows } from "../useRemoteBinding";
 
 // 与契约 catalog.py 的 maxItems / maxRows / maxColumns 对齐：前端再截一刀，
 // 保证即使有人绕过校验器直接塞数据，渲染也不会失控。
@@ -27,11 +28,6 @@ const MAX_ROWS = 30;
 function asTextList(value: unknown, cap: number): string[] {
   if (!Array.isArray(value)) return [];
   return value.slice(0, cap).map((item) => (typeof item === "string" ? item : ""));
-}
-
-function asRows(value: unknown): string[][] {
-  if (!Array.isArray(value)) return [];
-  return value.slice(0, MAX_ROWS).map((row) => asTextList(row, MAX_COLUMNS));
 }
 
 /** 纯数字（允许正负号、千分位、小数点、百分号）的单元格。 */
@@ -55,9 +51,22 @@ function numericColumns(rows: string[][], columnCount: number): boolean[] {
 
 export function A2uiDataTable({ props }: A2uiNodeProps): ReactNode {
   const columns = asTextList(props.columns, MAX_COLUMNS).map((column) => safeLabel(column, 24));
-  const rows = asRows(props.rows).map((row) => row.map((cell) => safeLabel(cell, 80)));
-  const caption = safeLabel(props.caption, 120);
-  if (!columns.length || !rows.length) return null;
+  // REQ-114：rows 可以是字面量二维表，也可以是远端只读绑定；两者都最终落到 string[][]。
+  const { rows: boundRows, state: resourceState } = useRemoteRows(props.rows);
+  const rows = (boundRows ?? []).slice(0, MAX_ROWS).map((row) => row.map((cell) => safeLabel(cell, 80)));
+  const caption =
+    safeLabel(props.caption, 120) || sourceNote(resourceState);
+  if (!columns.length || !rows.length) {
+    // 绑定失败时不该整块消失——那会让用户以为卡片坏了。给一行可读原因。
+    if (resourceState.status === "error") {
+      return (
+        <div className={`${SHAPE.m} border border-dashed border-outline-variant px-3 py-2 ${TEXT.body.s} text-on-surface-variant`}>
+          表格数据取回失败：{resourceState.message}
+        </div>
+      );
+    }
+    return null;
+  }
   const numeric = numericColumns(rows, columns.length);
   const form = dataTableFormClasses(A2UI_FORM_FLAGS.dataTable);
   const align = (index: number) => (numeric[index] ? "text-right" : "text-left");

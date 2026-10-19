@@ -20,7 +20,7 @@ import "./themes/cleanroom.css";
 import { styleProfileForTheme } from "./themes/recipes";
 import { buildIdempotencyKey, isSnapshotStale, useSurfaceActionStore } from "./submit";
 import { applyLocalOp, buildSurfaceTree, safeLabel } from "./surfaceModel";
-import { SHAPE, TEXT } from "./tokens";
+import { SHAPE, ENTER, TEXT } from "./tokens";
 import type { A2uiComponentDef, A2uiSurfaceSnapshot, A2uiTreeNode } from "./types";
 
 function UnsupportedComponent({ def }: { def: A2uiComponentDef }): ReactNode {
@@ -175,7 +175,7 @@ export function A2uiSurfaceCard({ snapshot }: { snapshot: A2uiSurfaceSnapshot })
 
   const card = (
     <section
-      className={`a2ui-surface flex w-full min-w-0 flex-col gap-2.5 ${SHAPE.l} chamfer-tr overflow-hidden border border-outline-variant bg-surface-container-lowest p-3.5 shadow-sm`}
+      className={`a2ui-surface ${ENTER} flex w-full min-w-0 flex-col gap-2.5 ${SHAPE.l} chamfer-tr overflow-hidden border border-outline-variant bg-surface-container-lowest p-3.5 shadow-sm`}
       data-a2ui-surface={snapshot.surfaceId}
       data-a2ui-revision={snapshot.revision}
       data-a2ui-theme={themeId}

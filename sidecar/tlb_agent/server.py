@@ -248,6 +248,28 @@ async def latex_environment(force: bool = False) -> dict:
     return await asyncio.to_thread(detect_latex_environment, force=force)
 
 
+@app.get("/a2ui/resource")
+async def a2ui_resource(url: str, request: Request, ttl_seconds: int = 600) -> dict:
+    """A2UI 数据绑定取数（REQ-114）。
+
+    为什么前端不直连公网：网段黑名单、TTL 缓存、来源回填这三件事都已经在
+    `tools/datasource.py` 里做对了，前端再写一份必然是两份各自漂移的判定。
+    这里只做 HTTP 外壳，判定与缓存全部复用同一份实现。
+
+    约束：
+    - 只读、无凭据：不注入任何 Authorization，也不接受调用方带的请求头；
+    - 与浏览器控制类端点同一道 Origin 闸门，避免任意网页借本机端口取数；
+    - 上游拒绝原因原样回传（400），前端据此显示可读错误而不是白屏。
+    """
+    _browser_ui_request(request)
+    from tlb_agent.tools.datasource import a2ui_resource_payload
+
+    status, payload = await asyncio.to_thread(a2ui_resource_payload, url, ttl_seconds)
+    if status != 200:
+        raise HTTPException(status_code=status, detail=payload.get("error") or "取数失败")
+    return payload
+
+
 @app.get("/llm/capabilities")
 async def llm_capabilities(
     provider: str | None = None,

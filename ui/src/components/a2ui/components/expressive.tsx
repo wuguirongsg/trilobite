@@ -8,12 +8,14 @@
  * preflight 关闭下要显式重置浏览器默认样式（ul 的圆点/缩进、h3/p 的外边距）。
  */
 
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { A2uiNodeProps } from "../catalog";
 import { A2UI_FORM_FLAGS, emphasizeFormClasses, statFormClasses } from "../formFlags";
 import { safeLabel } from "../surfaceModel";
-import { SHAPE, TEXT, toneName, toneText } from "../tokens";
+import { POP, SHAPE, TEXT, toneName, toneText } from "../tokens";
 import { A2uiGlyph, isAllowedImageSrc } from "./primitives";
+import { sourceNote, useRemoteValue } from "../useRemoteBinding";
 
 /** 头像尺寸档：小元素，不承载正文。 */
 const AVATAR_SIZES: Record<string, string> = {
@@ -74,16 +76,35 @@ export function A2uiChip({ props }: A2uiNodeProps): ReactNode {
 }
 
 export function A2uiStat({ props }: A2uiNodeProps): ReactNode {
-  const value = safeLabel(props.value, 40);
+  const literal = safeLabel(props.value, 40);
+  // REQ-114：value 可以是远端只读绑定；不是绑定时走原有字面量路径，行为不变。
+  const { text: value, state: resourceState } = useRemoteValue(props.value, literal);
   const label = safeLabel(props.label, 40);
-  const hint = safeLabel(props.hint, 80);
+  const hint = safeLabel(props.hint, 80) || sourceNote(resourceState);
+  // REQ-113：数值变化时播放一次强调。首挂载不播——打开卡片就闪一下会让人
+  // 以为是数据在刷新，而其实只是刚渲染。
+  //
+  // 用 key 变化触发重播，而不是加/删 class：同一个 animation 在同一个节点上
+  // 只播一次，改 class 不会重新开始，只有换节点（key 变化）才会。
+  const [pulse, setPulse] = useState(0);
+  const prevValue = useRef(value);
+  useEffect(() => {
+    if (prevValue.current === value) return;
+    prevValue.current = value;
+    setPulse((count) => count + 1);
+  }, [value]);
   if (!value && !label) return null;
   const tone = toneName(props.tone);
   const form = statFormClasses(A2UI_FORM_FLAGS.stat);
   const emphasize = emphasizeFormClasses(A2UI_FORM_FLAGS.emphasize);
   return (
     <div className="a2ui-stat flex min-w-0 flex-col" data-a2ui-tone={tone}>
-      <span className={`${emphasize.statValue} ${toneText(tone)} ${form.value}`}>{value}</span>
+      <span
+        key={pulse}
+        className={`${emphasize.statValue} ${toneText(tone)} ${form.value} ${pulse > 0 ? POP : ""}`}
+      >
+        {value}
+      </span>
       {/* 图标的颜色跟随 tone（与数值同色）：要的是"这个数字是什么"，不是另起一套配色 */}
       <span className={`${TEXT.label.m} inline-flex items-center gap-1 text-on-surface-variant`}>
         <A2uiGlyph name={props.icon} size="s" className="" />

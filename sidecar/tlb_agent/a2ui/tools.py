@@ -106,6 +106,10 @@ def _build_render_ui(conversation_id: str):
               可用组件与属性见下。
             - updateDataModel: {surfaceId, value:{...}, path?:"/a/b"}
               绑定数据（TextField 的 value 用 {"path":"/字段"} 读取）。
+              Stat/Text 的 value/text 另支持远端只读绑定 {"source":"https://…","select":"/a/b"}：
+              source 是公开 JSON API 的 URL（≤80 字符，http/https），select 是可选的 JSON Pointer
+              （如 /current/temperature_2m 或 /daily/0/max）。前端直接取数渲染，标注来源与查询时刻，
+              不占上下文、不起 run；适合天气/汇率等即查即显的实时值，需留存或计算的结果仍走 fetch_json。
             - deleteSurface: {surfaceId}
           summary: 一句话说明这块界面展示了什么（必填，会进上下文与历史记录）。
           title: 界面顶部可见的短标题（可选，最多 60 字；与 summary 分开）。

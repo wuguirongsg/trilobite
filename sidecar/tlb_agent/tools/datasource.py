@@ -189,6 +189,61 @@ def _iso(ts: float) -> str:
     return datetime.fromtimestamp(ts).astimezone().isoformat(timespec="seconds")
 
 
+def a2ui_resource_payload(url: str, ttl_seconds: int = DEFAULT_TTL) -> tuple[int, dict]:
+    """A2UI 数据绑定的取数实现（REQ-114），返回 (HTTP 状态, 载荷)。
+
+    与 `fetch_json` 工具共用同一套判定与缓存，差别只在**出口形态**：
+    工具要把结果塞进模型上下文（所以是字符串），这里直接回给前端渲染（所以是结构）。
+    两者之间不复制判定逻辑——SSRF 边界只写一遍，改一处两边同变。
+
+    刻意不复用 `fetch_json` 函数本体：它把错误 encode 进 JSON 字符串返回给模型，
+    而端点需要真实状态码让前端区分「拒绝」与「取数为空」。
+    """
+    cleaned = (url or "").strip()
+    if not cleaned:
+        return 400, {"error": "url 不能为空"}
+
+    reason = _reject_unsafe_url(cleaned)
+    if reason:
+        return 400, {"error": reason, "url": cleaned}
+
+    try:
+        ttl = int(ttl_seconds)
+    except (TypeError, ValueError):
+        ttl = DEFAULT_TTL
+    ttl = max(0, min(ttl, MAX_TTL))
+
+    source = {"url": cleaned, "host": urlparse(cleaned).hostname or ""}
+
+    if ttl > 0:
+        cached = _read_cache(cleaned, ttl)
+        if cached is not None:
+            payload, age = cached
+            return 200, {
+                "source": source,
+                "fetched_at": _iso(float(payload.get("fetched_at") or 0)),
+                "cached": True,
+                "age_seconds": int(age),
+                "ttl_seconds": ttl,
+                "data": payload.get("data"),
+            }
+
+    try:
+        data = _http_get_json(cleaned)
+    except Exception as exc:  # noqa: BLE001 - 上游失败一律回成可读原因
+        return 502, {"error": str(exc), "source": source}
+
+    fetched_at = _write_cache(cleaned, data) if ttl > 0 else time.time()
+    return 200, {
+        "source": source,
+        "fetched_at": _iso(fetched_at),
+        "cached": False,
+        "age_seconds": 0,
+        "ttl_seconds": ttl,
+        "data": data,
+    }
+
+
 @tool
 def fetch_json(url: str, ttl_seconds: int = DEFAULT_TTL) -> str:
     """查询只读 JSON 接口，结果按 TTL 缓存并回填来源与查询时刻。

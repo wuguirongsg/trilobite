@@ -714,10 +714,13 @@ def test_progress_and_data_table_declared():
     assert COMPONENTS["Progress"]["props"]["value"]["min"] == 0
     assert COMPONENTS["Progress"]["props"]["value"]["max"] == 100
     assert set(COMPONENTS["DataTable"]["props"]) == {"columns", "rows", "caption"}
-    assert COMPONENTS["DataTable"]["props"]["rows"]["type"] == "rows"
+    # REQ-114：rows 从「有界二维表」放宽为「字面量表或远端只读绑定」，
+    # 二维表本身的上限（行/列/单元格）不变，只是多了 {source, select} 一种来源。
+    assert COMPONENTS["DataTable"]["props"]["rows"]["type"] == "databinding"
+    assert COMPONENTS["DataTable"]["props"]["rows"]["maxRows"] == 30
     block = catalog_prompt_block()
     assert "Progress(" in block and "DataTable(" in block
-    assert "rows:str[][]" in block
+    assert "rows:str|{path}|{source,select}" in block
 
 
 def test_progress_value_must_be_in_range():

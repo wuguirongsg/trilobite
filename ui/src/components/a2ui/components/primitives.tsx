@@ -12,6 +12,7 @@ import { resolveA2uiIcon } from "../icons";
 import { RippleLayer, usePressRipple } from "../press";
 import { resolveBinding, safeLabel } from "../surfaceModel";
 import { FOCUS_RING, SHAPE, TEXT, motion, textRoleClass } from "../tokens";
+import { useRemoteValue } from "../useRemoteBinding";
 import { A2UI_FORM_VALUE_MAX_CHARS } from "../submit";
 import type { A2uiNodeProps } from "../catalog";
 import { useA2uiFormField } from "./form";
@@ -39,7 +40,10 @@ export function isAllowedImageSrc(src: string): boolean {
 }
 
 export function A2uiText({ props, ctx }: A2uiNodeProps): ReactNode {
-  const text = resolveBinding(props.text, ctx.dataModel) || asText(props.text);
+  const local = resolveBinding(props.text, ctx.dataModel) || asText(props.text);
+  // REQ-114：text 也可以是远端只读绑定；不是绑定时完全走原有路径。
+  const { text: resolved } = useRemoteValue(props.text, local);
+  const text = resolved;
   if (!text) return null;
   return (
     <div className={`a2ui-text ${textRoleClass(props.variant)} text-on-surface`} data-a2ui-text-role={typeof props.variant === "string" ? props.variant : "body"}>

@@ -6,8 +6,10 @@ import {
   EASING,
   ELEVATION,
   EMPHASIZED,
+  ENTER,
   FOCUS_RING,
   OVERLINE,
+  POP,
   SHAPE,
   SPRING_IN,
   TEXT,
@@ -126,6 +128,21 @@ describe("动效令牌", () => {
   it("未知属性与未知档位都有兜底，不生成空 class", () => {
     expect(motion("width", "standard")).toContain("transition-[width]");
     expect(motion(undefined, undefined)).toContain("transition-colors");
+  });
+});
+
+
+describe("一次性动画令牌（REQ-113）", () => {
+  it("class 名与 recipes.css 里定义的规则一致", () => {
+    // 这两个名字是 tokens.ts 与 recipes.css 之间的契约：只改一边不会报错，
+    // 只会静默不播——所以用字面量钉住。
+    expect(ENTER).toBe("a2ui-enter");
+    expect(POP).toBe("a2ui-pop");
+  });
+
+  it("两档节奏不同：进入比数值强调更长，强调不能拖慢连续变化", () => {
+    expect(DURATION.expressive).toBe("duration-300");
+    expect(DURATION.standard).toBe("duration-200");
   });
 });
 
