@@ -44,37 +44,100 @@ impl CefHelperState {
     }
 }
 
-/// Locate the helper `.app` bundle: explicit override, packaged sidecar, then
-/// the development build under `experiments/cef-browser`.
-fn resolve_helper_bundle() -> Option<PathBuf> {
+/// Where a resolved bundle came from, so a launch can be traced back to a path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HelperOrigin {
+    ExplicitEnv,
+    ExeDir,
+    DevBuild,
+    DataRoot,
+}
+
+impl HelperOrigin {
+    fn as_str(self) -> &'static str {
+        match self {
+            HelperOrigin::ExplicitEnv => "TLB_CEF_HELPER",
+            HelperOrigin::ExeDir => "exe-dir",
+            HelperOrigin::DevBuild => "dev-build",
+            HelperOrigin::DataRoot => "data-root",
+        }
+    }
+}
+
+/// A resolved bundle plus the candidate that produced it.
+#[derive(Debug, Clone)]
+struct HelperResolution {
+    bundle: PathBuf,
+    origin: HelperOrigin,
+}
+
+/// Candidate bundles in priority order.
+///
+/// The data root copy is deliberately last: it survives `cargo clean` and disk
+/// cleanup, but it can lag behind a fresh development build, so a dev build
+/// always wins while it exists. That keeps the fallback a safety net instead of
+/// a way to silently run an older browser.
+fn helper_candidates(
+    exe_dir: Option<&Path>,
+    cwd: Option<&Path>,
+    app_data_root: Option<&Path>,
+) -> Vec<(PathBuf, HelperOrigin)> {
+    let mut candidates = Vec::new();
+    if let Some(dir) = exe_dir {
+        for name in ["cef/trilobite-cef-c0.app", "trilobite-cef-c0.app"] {
+            candidates.push((dir.join(name), HelperOrigin::ExeDir));
+        }
+    }
+    if let Some(dir) = cwd {
+        let mut current = Some(dir);
+        while let Some(level) = current {
+            candidates.push((
+                level.join("experiments/cef-browser/target/c0-bundle/trilobite-cef-c0.app"),
+                HelperOrigin::DevBuild,
+            ));
+            current = level.parent();
+        }
+    }
+    if let Some(root) = app_data_root {
+        candidates.push((
+            helper_data_root(root).join("trilobite-cef-c0.app"),
+            HelperOrigin::DataRoot,
+        ));
+    }
+    candidates
+}
+
+/// Resolve the helper bundle, reporting every candidate checked on failure.
+fn resolve_helper_bundle(app_data_root: Option<&Path>) -> Result<HelperResolution, Vec<String>> {
+    let mut searched = Vec::new();
     if let Some(raw) = std::env::var_os("TLB_CEF_HELPER") {
         let candidate = PathBuf::from(raw);
         if candidate.is_dir() {
-            return Some(candidate);
+            return Ok(HelperResolution {
+                bundle: candidate,
+                origin: HelperOrigin::ExplicitEnv,
+            });
+        }
+        searched.push(candidate.display().to_string());
+    }
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(Path::to_path_buf));
+    let cwd = std::env::current_dir().ok();
+    for (candidate, origin) in helper_candidates(exe_dir.as_deref(), cwd.as_deref(), app_data_root)
+    {
+        if candidate.is_dir() {
+            return Ok(HelperResolution {
+                bundle: candidate,
+                origin,
+            });
+        }
+        // Walking up from the cwd yields many misses; keep the report readable.
+        if searched.len() < 8 {
+            searched.push(candidate.display().to_string());
         }
     }
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            for name in ["cef/trilobite-cef-c0.app", "trilobite-cef-c0.app"] {
-                let candidate = dir.join(name);
-                if candidate.is_dir() {
-                    return Some(candidate);
-                }
-            }
-        }
-    }
-    if let Ok(cwd) = std::env::current_dir() {
-        let mut dir = Some(cwd.as_path());
-        while let Some(current) = dir {
-            let candidate =
-                current.join("experiments/cef-browser/target/c0-bundle/trilobite-cef-c0.app");
-            if candidate.is_dir() {
-                return Some(candidate);
-            }
-            dir = current.parent();
-        }
-    }
-    None
+    Err(searched)
 }
 
 /// The framework needs the inner `Contents/MacOS/<name>` executable, not the
@@ -108,33 +171,94 @@ fn devtools_port(configured: Option<String>) -> String {
     }
 }
 
+/// Result of a browser entry request, returned to the UI so that a WebKit
+/// fallback is visible instead of silent.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserOpenOutcome {
+    /// "cef" when the helper launched or was reused, "webkit-fallback" otherwise.
+    pub backend: &'static str,
+    /// Whether a helper process is live right now.
+    pub running: bool,
+    /// Bundle that was (or would be) launched.
+    pub helper: Option<String>,
+    /// Which candidate matched: TLB_CEF_HELPER / exe-dir / dev-build / data-root.
+    pub origin: Option<String>,
+    /// Why the WebKit workspace was used instead.
+    pub reason: Option<String>,
+    /// Candidates checked before giving up, so the UI can show a repair hint.
+    pub searched: Vec<String>,
+}
+
+fn cef_outcome(found: &HelperResolution, running: bool) -> BrowserOpenOutcome {
+    BrowserOpenOutcome {
+        backend: "cef",
+        running,
+        helper: Some(found.bundle.display().to_string()),
+        origin: Some(found.origin.as_str().to_string()),
+        reason: None,
+        searched: Vec::new(),
+    }
+}
+
+fn fallback_outcome(searched: Vec<String>) -> BrowserOpenOutcome {
+    BrowserOpenOutcome {
+        backend: "webkit-fallback",
+        running: false,
+        helper: None,
+        origin: None,
+        reason: Some(
+            "未找到 Tbrowser 打包产物 trilobite-cef-c0.app，已回退到 WebKit 浏览器工作区；运行 scripts/tbrowser-build.sh 可重建。"
+                .to_string(),
+        ),
+        searched,
+    }
+}
+
 /// Open the browser workspace on the CEF helper, falling back to WebKit.
 #[tauri::command]
 pub async fn open_cef_browser_workspace(
     app: tauri::AppHandle,
     webview: tauri::Webview,
     state: tauri::State<'_, CefHelperState>,
-) -> Result<(), String> {
+) -> Result<BrowserOpenOutcome, String> {
     if !matches!(webview.label(), "main") {
         return Err("不允许从此页面打开浏览器工作区".into());
     }
+    let app_data_root = app
+        .state::<crate::browser_workspace::BrowserWorkspaceState>()
+        .data_root
+        .clone();
     // Reuse: bring an already-running helper forward instead of starting another.
     if state.live_pid().is_some() {
-        if let Some(bundle) = resolve_helper_bundle() {
-            let _ = Command::new("open").arg(&bundle).spawn();
-        }
-        return Ok(());
+        return match resolve_helper_bundle(Some(&app_data_root)) {
+            Ok(found) => {
+                let _ = Command::new("open").arg(&found.bundle).spawn();
+                Ok(cef_outcome(&found, true))
+            }
+            Err(searched) => {
+                tracing::warn!(
+                    candidates = ?searched,
+                    "running CEF helper's bundle disappeared; cannot focus it"
+                );
+                Err("浏览器已在运行，但其打包产物已被移除：请关闭旧窗口后重试".into())
+            }
+        };
     }
-    let Some(bundle) = resolve_helper_bundle() else {
-        tracing::warn!("CEF helper bundle not found; falling back to the WebKit workspace");
-        return crate::browser_workspace::open_browser_workspace(app, webview).await;
+    let resolution = match resolve_helper_bundle(Some(&app_data_root)) {
+        Ok(found) => found,
+        Err(searched) => {
+            tracing::warn!(
+                candidates = ?searched,
+                "CEF helper bundle not found; falling back to the WebKit workspace"
+            );
+            crate::browser_workspace::open_browser_workspace(app, webview).await?;
+            return Ok(fallback_outcome(searched));
+        }
     };
-    let executable = helper_executable(&bundle)
+    let executable = helper_executable(&resolution.bundle)
         .ok_or_else(|| "CEF 浏览器宿主可执行文件缺失".to_string())?;
-    let data_root = helper_data_root(
-        &app.state::<crate::browser_workspace::BrowserWorkspaceState>()
-            .data_root,
-    );
+    let data_root = helper_data_root(&app_data_root);
     std::fs::create_dir_all(&data_root).map_err(|e| format!("无法创建浏览器数据目录: {e}"))?;
     let mut child = Command::new(&executable)
         .env("TLB_CEF_DATA_ROOT", &data_root)
@@ -154,7 +278,32 @@ pub async fn open_cef_browser_workspace(
         .child
         .lock()
         .map_err(|_| "浏览器进程状态不可用".to_string())? = Some(child);
-    Ok(())
+    tracing::info!(
+        helper = %resolution.bundle.display(),
+        origin = resolution.origin.as_str(),
+        "CEF browser helper launched"
+    );
+    Ok(cef_outcome(&resolution, true))
+}
+
+/// Report which backend the browser entry would use right now.
+///
+/// The WebKit fallback window calls this so it can say plainly that it is the
+/// fallback, instead of looking like the current browser implementation.
+#[tauri::command]
+pub fn browser_backend_status(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, CefHelperState>,
+) -> BrowserOpenOutcome {
+    let running = state.live_pid().is_some();
+    let app_data_root = app
+        .state::<crate::browser_workspace::BrowserWorkspaceState>()
+        .data_root
+        .clone();
+    match resolve_helper_bundle(Some(&app_data_root)) {
+        Ok(found) => cef_outcome(&found, running),
+        Err(searched) => fallback_outcome(searched),
+    }
 }
 
 #[cfg(test)]
@@ -176,6 +325,51 @@ mod tests {
             helper_data_root(Path::new("/tmp/tlb-data")),
             PathBuf::from("/tmp/tlb-data/browser-cef")
         );
+    }
+
+    #[test]
+    fn candidates_prefer_a_dev_build_over_the_stable_data_root_copy() {
+        let candidates = helper_candidates(
+            Some(Path::new("/app/bin")),
+            Some(Path::new("/repo/src-tauri")),
+            Some(Path::new("/data")),
+        );
+        let dev = candidates
+            .iter()
+            .position(|(_, origin)| *origin == HelperOrigin::DevBuild)
+            .expect("a dev-build candidate");
+        let stable = candidates
+            .iter()
+            .position(|(_, origin)| *origin == HelperOrigin::DataRoot)
+            .expect("a data-root candidate");
+        assert!(dev < stable, "a fresh dev build must win over the copy");
+        assert_eq!(
+            candidates[stable].0,
+            PathBuf::from("/data/browser-cef/trilobite-cef-c0.app")
+        );
+        assert_eq!(candidates[0].0, PathBuf::from("/app/bin/cef/trilobite-cef-c0.app"));
+    }
+
+    #[test]
+    fn fallback_outcome_is_visible_and_actionable() {
+        let outcome = fallback_outcome(vec!["/build/trilobite-cef-c0.app".into()]);
+        assert_eq!(outcome.backend, "webkit-fallback");
+        assert!(!outcome.running);
+        assert_eq!(outcome.searched.len(), 1);
+        let reason = outcome.reason.expect("a reason for the fallback");
+        assert!(reason.contains("tbrowser-build.sh"), "{reason}");
+    }
+
+    #[test]
+    fn cef_outcome_names_the_matched_candidate() {
+        let found = HelperResolution {
+            bundle: PathBuf::from("/data/browser-cef/trilobite-cef-c0.app"),
+            origin: HelperOrigin::DataRoot,
+        };
+        let outcome = cef_outcome(&found, false);
+        assert_eq!(outcome.backend, "cef");
+        assert_eq!(outcome.origin.as_deref(), Some("data-root"));
+        assert!(outcome.reason.is_none());
     }
 
     #[test]

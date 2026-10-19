@@ -130,7 +130,17 @@ export default function AppTitleBar() {
     setAppError("");
     browserClient
       .open()
-      .then(() => setAppsOpen(false))
+      .then((outcome) => {
+        if (outcome.backend === "webkit-fallback") {
+          // Keep the menu open: the fallback window looks like the old
+          // prototype, so the visible reason must stay on screen.
+          setAppError(
+            "Tbrowser 未就绪，已回退到 WebKit 浏览器。运行 scripts/tbrowser-build.sh 重新打包后再试。",
+          );
+          return;
+        }
+        setAppsOpen(false);
+      })
       .catch((reason) => setAppError(String(reason)));
   };
 

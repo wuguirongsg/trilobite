@@ -18,13 +18,15 @@ describe("manual browser prototype", () => {
       expect(() => normalizeBrowserUrl(input)).toThrow();
     }
   });
-  it("only exposes the four manual host commands", async () => {
+  it("only exposes the manual host commands", async () => {
     await browserClient.open();
     await browserClient.attach({ x: 0, y: 60, width: 600, height: 400 }, 460);
     await browserClient.navigate("https://example.com/");
     await browserClient.action("reload");
+    await browserClient.status();
     expect(vi.mocked(invoke).mock.calls.map(([name]) => name)).toEqual([
       "open_cef_browser_workspace", "browser_attach", "browser_navigate", "browser_manual_action",
+      "browser_backend_status",
     ]);
   });
   it("shows manual scope and no fake embedded browser in a web preview", () => {

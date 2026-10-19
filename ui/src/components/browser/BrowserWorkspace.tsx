@@ -21,6 +21,24 @@ export default function BrowserWorkspace() {
   const [attachError, setAttachError] = useState("");
   const [notice, setNotice] = useState("");
   const [attempt, setAttempt] = useState(0);
+  const [fallback, setFallback] = useState<{ reason: string; searched: string[] } | null>(null);
+
+  useEffect(() => {
+    if (!isDesktop()) return;
+    let disposed = false;
+    browserClient
+      .status()
+      .then((outcome) => {
+        if (!disposed && outcome?.backend === "webkit-fallback") {
+          setFallback({
+            reason: outcome.reason || "未找到 Tbrowser 打包产物 trilobite-cef-c0.app。",
+            searched: outcome.searched ?? [],
+          });
+        }
+      })
+      .catch(() => undefined);
+    return () => { disposed = true; };
+  }, []);
 
   useEffect(() => {
     if (!isDesktop()) return;
@@ -123,6 +141,14 @@ export default function BrowserWorkspace() {
         <button type="button" disabled={!ready} onClick={() => void act("demo")}>测试页</button>
         <span className="browser-control-state"><Hand size={15} aria-hidden="true" />用户操作</span>
       </header>
+      {fallback && (
+        <div className="browser-notice" role="status">
+          <span>
+            这是 WebKit 回退视图：{fallback.reason}
+            {fallback.searched.length > 0 ? ` 已查找：${fallback.searched[0]}` : ""}
+          </span>
+        </div>
+      )}
       {(error || attachError || notice || slow) && (
         <div className="browser-notice" role={error || attachError ? "alert" : "status"}>
           <span>{error || attachError || notice || "页面仍未完成加载，请检查网络或刷新重试。"}</span>

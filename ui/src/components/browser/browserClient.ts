@@ -4,6 +4,16 @@ export interface BrowserBounds { x: number; y: number; width: number; height: nu
 export interface BrowserPageEvent { kind: "loading" | "loaded" | "title" | "notice"; value: string }
 export type ManualAction = "back" | "forward" | "reload" | "demo";
 
+/** Mirrors `BrowserOpenOutcome` in src-tauri/src/cef_helper.rs. */
+export interface BrowserOpenOutcome {
+  backend: "cef" | "webkit-fallback";
+  running: boolean;
+  helper?: string | null;
+  origin?: string | null;
+  reason?: string | null;
+  searched?: string[];
+}
+
 export function normalizeBrowserUrl(input: string): string {
   const trimmed = input.trim();
   if (!trimmed) throw new Error("请输入网址");
@@ -19,7 +29,8 @@ export function normalizeBrowserUrl(input: string): string {
 }
 
 export const browserClient = {
-  open: () => invoke<void>("open_cef_browser_workspace"),
+  open: () => invoke<BrowserOpenOutcome>("open_cef_browser_workspace"),
+  status: () => invoke<BrowserOpenOutcome>("browser_backend_status"),
   attach: (bounds: BrowserBounds, viewportHeight: number) => invoke<string>("browser_attach", { bounds, viewportHeight }),
   navigate: (url: string) => invoke<void>("browser_navigate", { url }),
   action: (action: ManualAction) => invoke<void>("browser_manual_action", { action }),

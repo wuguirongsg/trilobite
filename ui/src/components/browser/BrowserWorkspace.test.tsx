@@ -8,6 +8,7 @@ import { browserClient } from "./browserClient";
 vi.mock("./browserClient", async (original) => ({
   ...await original<typeof import("./browserClient")>(),
   browserClient: {
+    status: vi.fn().mockResolvedValue({ backend: "cef", running: false }),
     attach: vi.fn().mockResolvedValue("trilobite-browser-demo://localhost/manual.html"),
     navigate: vi.fn().mockRejectedValue("仅支持公共 HTTP/HTTPS 网址"),
     action: vi.fn().mockResolvedValue(undefined),

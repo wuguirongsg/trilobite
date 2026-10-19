@@ -810,6 +810,7 @@ pub fn run() {
         .invoke_handler(guard_browser_ipc(tauri::generate_handler![
             browser_workspace::open_browser_workspace,
             cef_helper::open_cef_browser_workspace,
+            cef_helper::browser_backend_status,
             browser_workspace::browser_attach,
             browser_workspace::browser_navigate,
             browser_workspace::browser_manual_action,
