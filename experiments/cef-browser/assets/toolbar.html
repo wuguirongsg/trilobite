@@ -54,6 +54,9 @@ form{margin:0}.nav form{display:flex}
 .tab .close:hover{background:#dce3e8;color:var(--ink)}
 .newtab{-webkit-app-region:no-drag;width:28px;height:28px;padding:5px;margin-bottom:3px;border-radius:6px;background:transparent;color:var(--muted)}
 .newtab:hover:not(:disabled){background:#e1e5f1;color:var(--ink)}
+.newtab.full,.newtab.full:hover{background:transparent;color:var(--muted);opacity:.45;cursor:default}
+.notice{-webkit-app-region:no-drag;position:absolute;right:36px;top:6px;max-width:60%;padding:4px 10px;border-radius:6px;background:#fdecea;color:#a12622;font-size:12px;line-height:16px;pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.notice[hidden]{display:none}
 @media(max-width:1100px){header{gap:12px}.identity{gap:6px}.identity strong{font-size:12px}.address-form{gap:10px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style></head><body>

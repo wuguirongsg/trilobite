@@ -789,10 +789,19 @@ pub struct TabView {
 ///
 /// The strip is rebuilt from parsed data with `textContent`, so a page title can
 /// never become markup in the chrome document.
-pub fn toolbar_sync_script(address: &str, back: bool, forward: bool, tabs: &[TabView]) -> String {
+pub fn toolbar_sync_script(address: &str, back: bool, forward: bool, tabs: &[TabView], tabs_full: bool) -> String {
     let encoded = STANDARD.encode(address.as_bytes());
     let payload = STANDARD.encode(tabs_payload(tabs).as_bytes());
-    format!("({})('{}', {}, {}, '{}');", include_str!("../assets/toolbar-sync.js"), encoded, back, forward, payload)
+    format!("({})('{}', {}, {}, '{}', {});", include_str!("../assets/toolbar-sync.js"), encoded, back, forward, payload, tabs_full)
+}
+
+/// A short host-authored notice on the tab strip, used when a new tab is refused.
+///
+/// The text is ours, never page content, and still travels base64-encoded so the
+/// strip only ever receives data. It self-dismisses after a few seconds.
+pub fn toolbar_notice_script(text: &str) -> String {
+    let encoded = STANDARD.encode(text.as_bytes());
+    format!("({})('{}');", include_str!("../assets/toolbar-notice.js"), encoded)
 }
 
 pub fn toolbar_state_script(state: &serde_json::Value) -> String {
@@ -980,12 +989,13 @@ mod tests {
         assert!(html.contains(":hover:not(:disabled)"));
         assert!(html.contains("border-radius:8px"));
         let malicious = "https://example.com/';alert(1)//<script>中文";
-        let script = toolbar_sync_script(malicious, false, true, &[]);
+        let script = toolbar_sync_script(malicious, false, true, &[], false);
         assert!(!script.contains(malicious));
         assert!(script.contains(&STANDARD.encode(malicious)));
         assert!(script.contains("disabled = !back"));
         assert!(script.contains("disabled = !forward"));
-        assert!(script.ends_with(&format!("('{}', false, true, '{}');", STANDARD.encode(malicious), STANDARD.encode("[]"))));
+        assert!(script.contains("classList.toggle('full'"));
+        assert!(script.ends_with(&format!("('{}', false, true, '{}', false);", STANDARD.encode(malicious), STANDARD.encode("[]"))));
     }
 
     #[test]
@@ -994,7 +1004,25 @@ mod tests {
         use std::process::{Command, Stdio};
         let script = toolbar_sync_script("https://example.com/中文", true, false, &[TabView {
             id: 1, title: "原页面".into(), url: "https://example.com/".into(), active: true,
-        }]);
+        }], true);
+        let mut node = Command::new("node").arg("--check")
+            .stdin(Stdio::piped()).stderr(Stdio::piped()).spawn().expect("Node.js for toolbar syntax regression");
+        node.stdin.take().unwrap().write_all(script.as_bytes()).unwrap();
+        let output = node.wait_with_output().unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    }
+
+    #[test]
+    fn tab_limit_notice_is_visible_data_not_code() {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+        let text = "标签已达上限（12 个），请先关闭一个。');alert(1)//";
+        let script = toolbar_notice_script(text);
+        // The text only ever travels as an encoded argument.
+        assert!(!script.contains("alert(1)"));
+        assert!(script.contains(&STANDARD.encode(text)));
+        assert!(script.contains("role"));
+        assert!(script.ends_with("');"));
         let mut node = Command::new("node").arg("--check")
             .stdin(Stdio::piped()).stderr(Stdio::piped()).spawn().expect("Node.js for toolbar syntax regression");
         node.stdin.take().unwrap().write_all(script.as_bytes()).unwrap();
@@ -1032,7 +1060,7 @@ mod tests {
 
         // The script carries the payload base64-encoded and rebuilds it with
         // textContent, so a page can neither inject markup nor grow the script.
-        let script = toolbar_sync_script("https://example.com/", true, true, &tabs);
+        let script = toolbar_sync_script("https://example.com/", true, true, &tabs, true);
         assert!(!script.contains("alert(1)"));
         assert!(!script.contains('<'));
         assert!(script.contains("textContent"));

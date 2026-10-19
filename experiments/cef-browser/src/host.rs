@@ -582,14 +582,42 @@ pub fn sync_toolbar() {
                 .collect::<Vec<_>>(),
         )
     });
+    let tabs_full = tabs.len() >= trilobite_cef_c0::MAX_TABS;
     TOOLBAR_BROWSER.with(|cell| {
         if let Some(frame) = cell.borrow().as_ref().and_then(|browser| browser.main_frame())
             && CefString::from(&frame.url()).to_string() == trilobite_cef_c0::toolbar_url() {
-            let script = trilobite_cef_c0::toolbar_sync_script(&address, back, forward, &tabs)
+            let script = trilobite_cef_c0::toolbar_sync_script(&address, back, forward, &tabs, tabs_full)
                 + &trilobite_cef_c0::toolbar_state_script(&crate::chat::toolbar_state());
             frame.execute_java_script(Some(&CefString::from(script.as_str())), None, 0);
         }
     });
+}
+
+/// Explain a refused "new tab" where the user can actually see it.
+///
+/// Only the tab-limit case is announced: a pending tab or a not-yet-ready window
+/// is transient and the caller retries, so it should not alarm the strip.
+fn announce_tab_limit() {
+    let text = format!(
+        "标签已达上限（{} 个），请先关闭一个。",
+        trilobite_cef_c0::MAX_TABS
+    );
+    TOOLBAR_BROWSER.with(|cell| {
+        if let Some(frame) = cell.borrow().as_ref().and_then(|browser| browser.main_frame())
+            && CefString::from(&frame.url()).to_string() == trilobite_cef_c0::toolbar_url() {
+            let script = trilobite_cef_c0::toolbar_notice_script(&text);
+            frame.execute_java_script(Some(&CefString::from(script.as_str())), None, 0);
+        }
+    });
+    sync_toolbar();
+}
+
+/// Report a failed tab open, surfacing the limit instead of only logging it.
+fn report_tab_open_failure(origin: &str, message: &str) {
+    eprintln!("C0 tab open refused ({origin}): {message}");
+    if tab_count() >= trilobite_cef_c0::MAX_TABS {
+        announce_tab_limit();
+    }
 }
 
 pub fn controls_open() -> bool {
@@ -1058,7 +1086,7 @@ wrap_task! {
     impl Task {
         fn execute(&self) {
             if let Err(message) = open_tab(&self.url) {
-                eprintln!("C0 popup tab refused: {message}");
+                report_tab_open_failure("popup", &message);
             }
         }
     }
@@ -1119,7 +1147,7 @@ wrap_task! {
                 ToolbarCommand::TabNew => {
                     let url = CONTENT_SOURCE.with(|cell| cell.borrow().as_ref().map(|source| source.initial.clone()));
                     match url {
-                        Some(url) => if let Err(message) = open_tab(&url) { eprintln!("C0 tab new refused: {message}"); },
+                        Some(url) => if let Err(message) = open_tab(&url) { report_tab_open_failure("toolbar", &message); },
                         None => eprintln!("C0 tab new refused: browser not ready"),
                     }
                 }

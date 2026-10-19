@@ -1,5 +1,13 @@
-function syncToolbar(addressEncoded, back, forward, tabsEncoded) {
+function syncToolbar(addressEncoded, back, forward, tabsEncoded, tabsFull) {
   const decode = value => new TextDecoder().decode(Uint8Array.from(atob(value), c => c.charCodeAt(0)));
+  // The strip still shows at 40px while the address row is collapsed, so this is
+  // where a refused "new tab" has to be explained.
+  const newTab = document.querySelector('.newtab');
+  if (newTab) {
+    const full = Boolean(tabsFull);
+    newTab.classList.toggle('full', full);
+    newTab.title = full ? '标签已达上限，请先关闭一个' : '新建标签';
+  }
   const address = document.getElementById('address');
   if (address) {
     address.dataset.current = decode(addressEncoded);
