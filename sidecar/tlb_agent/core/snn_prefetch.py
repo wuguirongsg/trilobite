@@ -19,6 +19,73 @@ TOOLS = frozenset({"list_dir", "search_files", "read_file"})
 MAX_OUTPUT = 16_000
 
 
+def workspace_key(root: Path) -> str:
+    return hashlib.sha256(str(root.resolve()).encode()).hexdigest()
+
+
+def bounded_output(output: str) -> str:
+    encoded = str(output).encode("utf-8")
+    if len(encoded) <= MAX_OUTPUT:
+        return str(output)
+    marker = "\n[SNN evidence output truncated]"
+    return encoded[:MAX_OUTPUT - len(marker)].decode("utf-8", errors="ignore") + marker
+
+
+def canonical_action(root: Path, name: str, args: dict) -> dict | None:
+    """Validate a bounded, project-local read action; never accept model code."""
+    if name not in TOOLS or not isinstance(args, dict):
+        return None
+    fields = {"list_dir": {"path"}, "read_file": {"path", "offset", "limit", "unit", "outline_only", "char_offset", "encoding"},
+              "search_files": {"query", "folder", "glob", "limit", "regex", "case_sensitive", "encoding"}}
+    if set(args) - fields[name] or args.get("encoding", "auto") != "auto":
+        return None
+    key = "folder" if name == "search_files" else "path"
+    path = args.get(key, "")
+    if not isinstance(path, str) or len(path) > 1000:
+        return None
+    try:
+        path = (root / path).resolve().relative_to(root.resolve()).as_posix()
+    except (ValueError, OSError):
+        return None
+    path = "" if path == "." else path
+    normalized = {key: path}
+    if name == "list_dir":
+        return {"name": name, "args": normalized}
+    limit = args.get("limit", 200 if name == "read_file" else 50)
+    if type(limit) is not int or not 1 <= limit <= 200:
+        return None
+    normalized["limit"] = limit
+    if name == "read_file":
+        offset = args.get("offset", 1)
+        if (not path or type(offset) is not int or not 0 <= offset <= 1_000_000
+                or args.get("unit", "line") != "line" or args.get("outline_only", False) is not False
+                or args.get("char_offset", 0) != 0):
+            return None
+        normalized["offset"] = max(1, offset)
+    else:
+        query, glob = args.get("query"), args.get("glob", "")
+        if not isinstance(query, str) or not query.strip() or len(query) > 300 or not isinstance(glob, str) or len(glob) > 300:
+            return None
+        normalized.update(query=query, glob=glob)
+        for flag in ("regex", "case_sensitive"):
+            if type(args.get(flag, False)) is not bool:
+                return None
+            normalized[flag] = args.get(flag, False)
+    return {"name": name, "args": normalized}
+
+
+def learned_actions(model: dict, root: Path) -> list[dict]:
+    scope = workspace_key(root)
+    actions = []
+    for item in model.get("candidate_actions", [])[:256]:
+        if item.get("scope") == scope:
+            raw = item.get("action", {})
+            action = canonical_action(root, raw.get("name"), raw.get("args"))
+            if action is not None and action not in actions:
+                actions.append(action)
+    return actions
+
+
 @dataclass(frozen=True)
 class RuntimeConfig:
     worker: str
@@ -85,7 +152,7 @@ def lexical(text: str) -> str:
 
 
 class Candidates:
-    def __init__(self, task: str, root: Path, available: set[str]):
+    def __init__(self, task: str, root: Path, available: set[str], learned=()):
         self.task = task
         self.root = root.resolve()
         self.available = TOOLS & available
@@ -101,6 +168,10 @@ class Candidates:
             self.add("search_files", {"query": rf"\b{re.escape(query)}\b", "regex": True, "limit": 12}, query)
         for path in re.findall(r"[A-Za-z0-9_./-]+\.(?:md|toml|json|py|rs|ts|tsx|yaml|yml)\b", task):
             self.file(path)
+        for raw in learned:
+            action = canonical_action(self.root, raw.get("name"), raw.get("args"))
+            if action:
+                self.add(action["name"], action["args"], json.dumps(action["args"], ensure_ascii=False))
 
     def local(self, path: str) -> bool:
         try:
@@ -175,7 +246,8 @@ async def prefetch(*, task: str, root: Path, tools: dict, worker: str, checkpoin
             raise ValueError("SNN adapter/checkpoint mismatch")
         process = await asyncio.create_subprocess_exec(str(binary), str(model), stdin=asyncio.subprocess.PIPE,
                                                       stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
-        state = Candidates(task, root, set(tools))
+        model_data = json.loads(await asyncio.to_thread(model.read_text))
+        state = Candidates(task, root, set(tools), learned_actions(model_data, root))
         remaining_bytes = 64 * 1024
         for step in range(6):
             if remaining_bytes <= 0:
@@ -197,7 +269,7 @@ async def prefetch(*, task: str, root: Path, tools: dict, worker: str, checkpoin
             identity = "snn-" + uuid.uuid4().hex
             yield {"type": "tool_start", "name": action["name"], "input": action["args"], "source": "snn"}
             try:
-                output = str(await asyncio.wait_for(invoke(tools[action["name"]], action["args"]), timeout=10))[:MAX_OUTPUT]
+                output = bounded_output(str(await asyncio.wait_for(invoke(tools[action["name"]], action["args"]), timeout=10)))
                 ok = not output.startswith(("not found", "读取失败", "搜索失败", "工具执行错误", "当前运行无法"))
             except Exception as exc:
                 output, ok = f"工具执行错误: {exc}", False

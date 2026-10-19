@@ -3,6 +3,7 @@ import { requestSidecarJson, resolveSidecarPort } from "./sidecar";
 export interface SnnSample {
   id: string; created: number; task: string; status: string; active: boolean; run_id: string;
   actions: { name: string; args: Record<string, unknown> }[];
+  review?: { reason: string; steps: number } | null;
 }
 export interface SnnTraining {
   id: string; sample_id: string; created: number; finished: number | null; status: string; reason: string;
@@ -15,6 +16,9 @@ export interface SnnStatus {
   counts?: Record<string, number>; samples?: SnnSample[]; trainings?: SnnTraining[]; can_rollback?: boolean;
   collection_attempts?: number; collection_skipped?: number;
   collections?: { run_id: string; created: number; updated: number; status: string; reason: string; tool: string }[];
+  review_counts?: Record<string, number>;
+  reviews?: { run_id: string; created: number; finished: number | null; status: string; reason: string;
+    assessment: { reason: string; steps: number } | null }[];
 }
 export async function fetchSnnStatus(): Promise<SnnStatus> {
   return requestSidecarJson(await resolveSidecarPort(), "/snn/status");

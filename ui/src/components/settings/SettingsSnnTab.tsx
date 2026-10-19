@@ -13,6 +13,7 @@ const reasonKeys: Record<string, I18nKey> = {
   old_replay_regression: "settings.snn.reason_old", new_trace_not_learned: "settings.snn.reason_new",
   active_model_or_learning_changed: "settings.snn.reason_changed", process_restarted: "settings.snn.reason_restart",
   new_trace_learned_old_replay_retained: "settings.snn.reason_pass", already_matches_demonstration: "settings.snn.reason_known",
+  old_candidate_regression: "settings.snn.reason_options",
 };
 const collectionKeys: Record<string, I18nKey> = {
   snn_already_executed: "settings.snn.collect_snn", unsupported_tool: "settings.snn.collect_tool",
@@ -25,6 +26,14 @@ const collectionKeys: Record<string, I18nKey> = {
   payload_too_large: "settings.snn.collect_large", queue_full: "settings.snn.collect_full",
   duplicate: "settings.snn.collect_duplicate", enqueued: "settings.snn.collect_queued",
   collecting: "settings.snn.collect_observing",
+  reviewing: "settings.snn.review_running", review_required: "settings.snn.review_required",
+  review_rejected: "settings.snn.review_rejected", review_timeout: "settings.snn.review_timeout",
+  review_failed: "settings.snn.review_failed", review_interrupted: "settings.snn.review_interrupted",
+  learning_changed: "settings.snn.review_changed",
+};
+const reviewKeys: Record<string, I18nKey> = {
+  reviewing: "settings.snn.review_running", approved: "settings.snn.review_approved",
+  rejected: "settings.snn.review_rejected", interrupted: "settings.snn.review_interrupted",
 };
 const buttonClass = "inline-flex items-center justify-center gap-1.5 rounded-md border border-solid border-outline-variant px-3 py-2 text-xs text-on-surface hover:bg-surface-container-high focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50";
 function time(ts: number) { return new Date(ts * 1000).toLocaleString(); }
@@ -43,7 +52,7 @@ export function SnnLearningView({ data, busy = false, onRefresh, onToggle, onRol
     {!data.available ? <p className="rounded-lg border border-solid border-outline-variant bg-surface p-4 text-sm">{t("settings.snn.unavailable")}</p> : <>
       <section aria-label={t("settings.snn.overview")} className="space-y-4">
         <div className="flex flex-wrap items-center gap-3">
-          <p role="status" className="text-sm font-medium">{!data.enabled ? t("settings.snn.paused") : !data.trainer_ready ? t("settings.snn.missing_trainer") : training ? t("settings.snn.training") : !data.samples_total && Boolean(data.collection_skipped) ? t("settings.snn.no_eligible") : t("settings.snn.listening")}</p>
+          <p role="status" className="text-sm font-medium">{!data.enabled ? t("settings.snn.paused") : !data.trainer_ready ? t("settings.snn.missing_trainer") : training ? t("settings.snn.training") : data.review_counts?.reviewing ? t("settings.snn.review_running") : !data.samples_total && Boolean(data.collection_skipped) ? t("settings.snn.no_eligible") : t("settings.snn.listening")}</p>
           <div className="flex flex-wrap gap-2">
             <button type="button" disabled={busy || (!data.trainer_ready && !data.enabled)} onClick={onToggle} className={buttonClass}>
               {data.enabled ? <Pause size={14} aria-hidden="true" /> : <Play size={14} aria-hidden="true" />}{t(data.enabled ? "settings.snn.pause" : "settings.snn.resume")}</button>
@@ -80,6 +89,19 @@ export function SnnLearningView({ data, busy = false, onRefresh, onToggle, onRol
           </ul>}
       </section>
       <section className="space-y-3">
+        <h3 className="text-base font-semibold">{t("settings.snn.review_title")}</h3>
+        <p className="text-sm tabular-nums text-on-surface-variant">{t("settings.snn.review_counts", { approved: data.review_counts?.approved ?? 0, rejected: data.review_counts?.rejected ?? 0 })}</p>
+        <p className="text-xs leading-relaxed text-on-surface-variant">{t("settings.snn.review_hint")}</p>
+        {!data.reviews?.length ? <p className="text-sm text-on-surface-variant">{t("settings.snn.review_empty")}</p> :
+          <ul className="list-none divide-y divide-outline-variant border-y border-x-0 border-solid border-outline-variant">
+            {data.reviews.map(item => <li key={item.run_id} className="border-0 border-solid space-y-1 py-3 text-sm">
+              <p>{t(reviewKeys[item.status] ?? collectionKeys[item.reason] ?? "settings.snn.review_failed")}</p>
+              {item.assessment && <p className="break-words text-xs text-on-surface-variant">{item.assessment.reason}</p>}
+              <p className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-on-surface-variant"><span>{t("settings.snn.collection_run", { id: item.run_id.slice(0, 8) })}</span><time>{time(item.created)}</time></p>
+            </li>)}
+          </ul>}
+      </section>
+      <section className="space-y-3">
         <h3 className="text-base font-semibold">{t("settings.snn.habits")}</h3>
         <p className="text-xs leading-relaxed text-on-surface-variant">{t("settings.snn.habits_hint")}</p>
         {!data.samples?.length ? <p className="py-4 text-sm text-on-surface-variant">{t("settings.snn.empty")}</p> :
@@ -95,6 +117,7 @@ export function SnnLearningView({ data, busy = false, onRefresh, onToggle, onRol
                   {sample.actions.map((action, index) => <li key={index} className="break-words"><code>{action.name}</code>{" · "}{String(action.args.path || action.args.query || "/")}</li>)}
                 </ol>
                 <p className="mt-2 text-xs text-on-surface-variant">{t("settings.snn.teacher")} · {time(sample.created)}</p>
+                {sample.review && <p className="mt-1 break-words text-xs text-on-surface-variant">{t("settings.snn.sample_review", { count: sample.review.steps })} {sample.review.reason}</p>}
               </details>
             </li>)}
           </ul>}

@@ -1,11 +1,12 @@
 """Local supervised continual learning. The supervisor and gates are not evolved.
 
-Model demonstrations are provisional evidence, not assertions of user satisfaction.
-No network/model requests, tool execution or topology mutation occur in this module.
+Reviewed demonstrations are provisional evidence, not user satisfaction guarantees.
+LLM review lives in snn_teacher; this module only persists and trains locally.
 """
 from __future__ import annotations
 
 import hashlib
+import copy
 import json
 import logging
 import os
@@ -18,7 +19,7 @@ import time
 import uuid
 from contextlib import contextmanager
 
-from tlb_agent.core.snn_prefetch import Candidates, MAX_OUTPUT, RuntimeConfig, VERSION, runtime_config
+from tlb_agent.core.snn_prefetch import Candidates, MAX_OUTPUT, RuntimeConfig, VERSION, lexical, runtime_config
 
 logger = logging.getLogger(__name__)
 
@@ -134,7 +135,12 @@ class LearningStore:
                 CREATE TABLE IF NOT EXISTS collections (
                     run_id TEXT PRIMARY KEY, created REAL NOT NULL, updated REAL NOT NULL,
                     status TEXT NOT NULL, reason TEXT NOT NULL, tool TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS reviews (
+                    run_id TEXT PRIMARY KEY, created REAL, finished REAL, status TEXT,
+                    reason TEXT, assessment TEXT);
             """)
+            if "review" not in {row[1] for row in db.execute("PRAGMA table_info(samples)")}:
+                db.execute("ALTER TABLE samples ADD COLUMN review TEXT")
             if self._get(db, "active") is None:
                 seed = Path(config.checkpoint)
                 model = json.loads(seed.read_text())
@@ -151,8 +157,11 @@ class LearningStore:
                 self._set(db, "anchors", model.get("replay", []))
             # Crash recovery: the only active pointer change shares the completion transaction.
             db.execute("UPDATE samples SET status='queued' WHERE status='training'")
+            db.execute("UPDATE samples SET status='review_required' WHERE review IS NULL AND status IN ('queued','error')")
             db.execute("UPDATE trainings SET status='interrupted',reason='process_restarted',finished=? WHERE status='training'", (time.time(),))
             db.execute("UPDATE collections SET status='skipped',reason='task_interrupted',updated=? WHERE status='observing'", (time.time(),))
+            db.execute("UPDATE reviews SET status='interrupted',reason='review_interrupted',finished=? WHERE status='reviewing'", (time.time(),))
+            db.execute("UPDATE collections SET status='skipped',reason='review_interrupted',updated=? WHERE status='reviewing'", (time.time(),))
 
     @contextmanager
     def connect(self):
@@ -196,22 +205,77 @@ class LearningStore:
             self.record_collection(run_id, "skipped", trace.reason or ("invalid_trace" if not trace.valid else "no_tool_demonstration"), trace.rejected_tool)
             return False
         encoded = _json(demo)
+        review = getattr(trace, "review", None)
+        if (not isinstance(review, dict) or review.get("approve") is not True
+                or review.get("version") != "snn-teacher-review-v1"
+                or review.get("demo_sha256") != hashlib.sha256(encoded.encode()).hexdigest()):
+            self.record_collection(run_id, "skipped", "review_required")
+            return False
         if len(encoded.encode()) > 256_000:
             self.record_collection(run_id, "skipped", "payload_too_large")
             return False
         with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
             if not self._get(db, "enabled", True):
                 self._collection(db, run_id, "skipped", "learning_paused")
+                return False
+            if hasattr(trace, "revision") and trace.revision != self._get(db, "revision", 0):
+                self._collection(db, run_id, "skipped", "learning_changed")
                 return False
             if db.execute("SELECT COUNT(*) FROM samples WHERE status='queued'").fetchone()[0] >= 100:
                 self._collection(db, run_id, "skipped", "queue_full")
                 return False
-            inserted = db.execute("INSERT OR IGNORE INTO samples(id,fingerprint,created,task,actions,demo,run_id) VALUES(?,?,?,?,?,?,?)",
-                       (uuid.uuid4().hex, hashlib.sha256(encoded.encode()).hexdigest(), time.time(),
-                        trace.task, _json(trace.actions), encoded, run_id)).rowcount
+            fingerprint = hashlib.sha256(_json({"scope": review.get("scope"), "demo": demo}).encode()).hexdigest()
+            inserted = db.execute("INSERT OR IGNORE INTO samples(id,fingerprint,created,task,actions,demo,run_id,review) VALUES(?,?,?,?,?,?,?,?)",
+                       (uuid.uuid4().hex, fingerprint, time.time(),
+                        trace.task, _json(trace.actions), encoded, run_id, _json(review))).rowcount
             self._collection(db, run_id, "queued" if inserted else "skipped", "enqueued" if inserted else "duplicate")
         self.kick()
         return bool(inserted)
+
+    def begin_review(self, run_id):
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if not self._get(db, "enabled", True):
+                self._collection(db, run_id, "skipped", "learning_paused")
+                return None
+            if db.execute("SELECT COUNT(*) FROM samples WHERE status='queued'").fetchone()[0] >= 100:
+                self._collection(db, run_id, "skipped", "queue_full")
+                return None
+            if db.execute("SELECT 1 FROM reviews WHERE run_id=?", (run_id,)).fetchone():
+                return None
+            db.execute("INSERT INTO reviews VALUES(?,?,NULL,'reviewing','',NULL)", (run_id, time.time()))
+            self._collection(db, run_id, "reviewing", "reviewing")
+            return self._get(db, "revision", 0)
+
+    def fail_review(self, run_id, reason):
+        with self.connect() as db:
+            changed = db.execute("UPDATE reviews SET status='error',reason=?,finished=? WHERE run_id=? AND status='reviewing'", (reason, time.time(), run_id)).rowcount
+            if changed:
+                self._collection(db, run_id, "skipped", reason)
+
+    def finish_review(self, run_id, revision, trace, decision):
+        # Persist the audit first; insertion rechecks the same revision ticket
+        # so pause/rollback cannot revive a review that was already in flight.
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT status FROM reviews WHERE run_id=?", (run_id,)).fetchone()
+            if row is None or row["status"] != "reviewing":
+                return
+            if not self._get(db, "enabled", True) or revision != self._get(db, "revision", 0):
+                db.execute("UPDATE reviews SET status='interrupted',reason='learning_changed',finished=? WHERE run_id=?", (time.time(), run_id))
+                self._collection(db, run_id, "skipped", "learning_changed")
+                return
+            status = "approved" if trace is not None else "rejected"
+            db.execute("UPDATE reviews SET status=?,reason=?,assessment=?,finished=? WHERE run_id=?",
+                       (status, decision["reason"], _json(decision), time.time(), run_id))
+            if trace is None:
+                self._collection(db, run_id, "skipped", "review_rejected")
+                return
+            # enqueue is called after commit, with the revision checked again.
+        # enqueue's own transaction checks this ticket while inserting.
+        trace.revision = revision
+        self.enqueue(trace, run_id)
 
     @staticmethod
     def _collection(db, run_id, status, reason, tool=""):
@@ -262,6 +326,25 @@ class LearningStore:
             active = row["parent"]
         return lineage
 
+    @staticmethod
+    def _candidate_replay(demos, library):
+        """Additional distractor probe; the stored replay baseline is untouched."""
+        probes = copy.deepcopy(demos)
+        options = []
+        for item in library:
+            action = item["action"]
+            identity = hashlib.sha256(_json([action["name"], action["args"]]).encode()).hexdigest()[:24]
+            options.append({"id": identity, "tool": action["name"],
+                            "argument": json.dumps(action["args"], ensure_ascii=False),
+                            "description": lexical(json.dumps(action["args"], ensure_ascii=False))})
+        for demo in probes:
+            used = set()
+            for observation, expected in demo["steps"]:
+                current = {item["id"] for item in observation["candidates"]}
+                observation["candidates"].extend(item for item in options if item["id"] not in current | used)
+                used.add(expected)
+        return probes
+
     def _drain(self):
         try:
             while self._train_one():
@@ -283,7 +366,7 @@ class LearningStore:
             db.execute("BEGIN IMMEDIATE")
             if not self._get(db, "enabled", True):
                 return False
-            sample = db.execute("SELECT * FROM samples WHERE status='queued' ORDER BY created LIMIT 1").fetchone()
+            sample = db.execute("SELECT * FROM samples WHERE status='queued' AND review IS NOT NULL ORDER BY created LIMIT 1").fetchone()
             if not sample:
                 return False
             parent = self._get(db, "active")
@@ -306,11 +389,27 @@ class LearningStore:
         try:
             folder.mkdir()
             demo = json.loads(sample["demo"])
+            base = json.loads(Path(parent).read_text())
+            review = json.loads(sample["review"])
+            additions = [{"scope": review["scope"], "action": action} for action in json.loads(sample["actions"])] if review.get("scope") else []
+            library = base.get("candidate_actions", [])
+            library = library + [a for a in additions if a not in library]
+            if len(library) > 256:
+                raise ValueError("candidate_library_full")
+            applicable = [a for a in library if a["scope"] == review.get("scope")]
+            # A queued sample may have been collected against an older parent.
+            # Include the current candidates before learning/evaluating it.
+            demo = self._candidate_replay([demo], applicable)[0]
+            if any(len(obs["candidates"]) > 34 for obs, _ in demo["steps"]):
+                raise ValueError("candidate_unavailable")
             before_new = self._evaluate(parent, [demo], folder, "before-new")
-            if all(before_new):
+            new_candidates = any(a not in base.get("candidate_actions", []) for a in additions)
+            if all(before_new) and not new_candidates:
                 status, reason = "already_known", "already_matches_demonstration"
             else:
                 before_old = self._evaluate(parent, anchors, folder, "before-old")
+                probes = self._candidate_replay(anchors, applicable)
+                before_options = self._evaluate(parent, probes, folder, "before-options") if additions else []
                 training = folder / "demonstrations.json"
                 _write(training, [demo] * 8)
                 self._command("train", parent, training, model)
@@ -318,16 +417,23 @@ class LearningStore:
                 base = json.loads(Path(parent).read_text())
                 if candidate.get("parent") != base["generation"] or candidate.get("generation") != base["generation"] + 1:
                     raise ValueError("invalid_lineage")
+                # Carry local action metadata through Rust's checkpoint writer.
+                candidate["candidate_actions"] = library
+                _write(model, candidate)
                 after_new = self._evaluate(model, [demo], folder, "after-new")
                 after_old = self._evaluate(model, anchors, folder, "after-old")
+                after_options = self._evaluate(model, probes, folder, "after-options") if additions else []
                 retained = all(not previous or current for previous, current in zip(before_old, after_old))
+                options_retained = all(not previous or current for previous, current in zip(before_options, after_options))
                 metrics = {"new_before": sum(before_new), "new_after": sum(after_new), "new_total": len(after_new),
                            "old_before": sum(before_old), "old_after": sum(after_old), "old_total": len(after_old)}
-                if all(after_new) and retained:
+                if additions:
+                    metrics.update(options_before=sum(before_options), options_after=sum(after_options), options_total=len(after_options))
+                if all(after_new) and retained and options_retained:
                     self._manifest(model)
                     status, reason = "promoted", "new_trace_learned_old_replay_retained"
                 else:
-                    status, reason = "rejected", "old_replay_regression" if not retained else "new_trace_not_learned"
+                    status, reason = "rejected", "old_candidate_regression" if not options_retained else "old_replay_regression" if not retained else "new_trace_not_learned"
             with self.connect() as db:
                 db.execute("BEGIN IMMEDIATE")
                 # Pause and rollback invalidate a training attempt already in flight.
@@ -353,7 +459,7 @@ class LearningStore:
             self._set(db, "enabled", enabled)
             self._set(db, "revision", self._get(db, "revision", 0) + 1)
             if enabled:
-                db.execute("UPDATE samples SET status='queued' WHERE status='error'")
+                db.execute("UPDATE samples SET status='queued' WHERE status='error' AND review IS NOT NULL")
         if enabled:
             self.kick()
 
@@ -375,9 +481,10 @@ class LearningStore:
             model = json.loads(Path(active).read_text())
             lineage = self._lineage(db)
             samples = []
-            for row in db.execute("SELECT id,created,task,actions,status,run_id FROM samples ORDER BY created DESC LIMIT 30"):
+            for row in db.execute("SELECT id,created,task,actions,status,run_id,review FROM samples ORDER BY created DESC LIMIT 30"):
                 item = dict(row)
                 item["actions"] = json.loads(item["actions"])
+                item["review"] = json.loads(item["review"] or "null")
                 item["active"] = item["id"] in lineage
                 samples.append(item)
             counts = dict(db.execute("SELECT status,COUNT(*) FROM samples GROUP BY status").fetchall())
@@ -397,6 +504,9 @@ class LearningStore:
                     "collection_attempts": db.execute("SELECT COUNT(*) FROM collections").fetchone()[0],
                     "collection_skipped": db.execute("SELECT COUNT(*) FROM collections WHERE status='skipped'").fetchone()[0],
                     "collections": [dict(row) for row in db.execute("SELECT * FROM collections ORDER BY updated DESC LIMIT 20")],
+                    "review_counts": dict(db.execute("SELECT status,COUNT(*) FROM reviews GROUP BY status").fetchall()),
+                    "reviews": [{**dict(row), "assessment": json.loads(row["assessment"] or "null")}
+                                for row in db.execute("SELECT * FROM reviews ORDER BY created DESC LIMIT 20")],
                     "topology": "fixed", "mode": "experimental_supervised"}
 
 

@@ -2467,10 +2467,13 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
     if (snn_config is not None and is_project_bound and req.origin == "user"
             and not req.browser_readonly and not req.browser_operate and not req.visible_browser):
         try:
-            from tlb_agent.core.snn_learning import TeacherTrace
+            from tlb_agent.core.snn_teacher import TeachingEpisode
+            from tlb_agent.core.snn_prefetch import learned_actions
             if snn_learner is not None:
                 snn_config = await asyncio.to_thread(snn_learner.active)
-                snn_teacher = TeacherTrace(user_text, Path(project_context_workspace), {t.name for t in tools})
+                model_data = json.loads(await asyncio.to_thread(Path(snn_config.checkpoint).read_text))
+                snn_teacher = TeachingEpisode(user_text, Path(project_context_workspace), {t.name for t in tools},
+                                              learned_actions(model_data, Path(project_context_workspace)))
         except Exception:
             logger.exception("SNN learning unavailable; retaining configured policy")
 
@@ -2487,7 +2490,7 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                 # complete independent demonstration of the original task.
                 if snn_teacher is not None:
                     snn_teacher.reject("snn_already_executed", event["name"])
-                    await _snn_collection(snn_teacher.reason, snn_teacher.rejected_tool)
+                    await _snn_collection(snn_teacher.reason, event["name"])
                 tool_execution_ledger.record_result(event["name"], source="parent", output=event["output"], context={"selector": "snn"})
             else:
                 yield _sse(event)
@@ -2870,7 +2873,8 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                     pass
                 if snn_teacher is not None and final_preview and not had_invariant_fix and not unexecuted_tool_text:
                     try:
-                        await asyncio.to_thread(snn_learner.enqueue, snn_teacher, req.run_id)
+                        from tlb_agent.core.snn_teacher import review_episode
+                        await review_episode(snn_teacher, final_preview, background_llm, snn_learner, req.run_id, context_usage)
                         snn_collection_finished = True
                     except Exception:
                         await _snn_collection("collection_error")
@@ -2888,10 +2892,14 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
             narration = response.content if isinstance(response.content, str) else ""
             tool_names = [tc["name"] for tc in response.tool_calls]
             violations = checker.check_tool_round(tool_names, narration=narration)
-            if snn_teacher is not None and (violations or any(name not in {"list_dir", "search_files", "read_file"} for name in tool_names)):
-                unsupported = next((name for name in tool_names if name not in {"list_dir", "search_files", "read_file"}), "")
-                snn_teacher.reject("unsupported_tool" if unsupported else "invariant_rejected", unsupported)
-                await _snn_collection(snn_teacher.reason, snn_teacher.rejected_tool)
+            if snn_teacher is not None and violations:
+                snn_teacher.reject("invariant_rejected")
+                await _snn_collection(snn_teacher.reason)
+            # Authorization calls execute later than non-auth calls. A mixed
+            # parallel round is not a trustworthy sequential teaching prefix.
+            if snn_teacher is not None and any(name not in {"list_dir", "search_files", "read_file"} for name in tool_names):
+                snn_teacher.closed = True
+                snn_teacher.boundary = "mixed_tool_round"
             for v in violations:
                 yield _sse({
                     "type": "reflection",
@@ -2978,8 +2986,8 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                             # normal tool execution into a failed chat run.
                             snn_teacher.reject("adapter_error", tc["name"])
                             logger.debug("SNN demonstration cannot represent tool arguments", exc_info=True)
-                        if not snn_teacher.valid:
-                            await _snn_collection(snn_teacher.reason, snn_teacher.rejected_tool)
+                        if snn_teacher.reason:
+                            await _snn_collection(snn_teacher.reason, tc["name"])
                     round_executions.append({
                         "name": tc["name"],
                         "args": tc.get("args") or {},

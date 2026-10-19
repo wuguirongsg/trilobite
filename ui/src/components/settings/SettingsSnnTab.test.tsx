@@ -83,3 +83,20 @@ it("explains zero training without treating collection checks as learned habits"
   expect(html).toContain("仅记录本次版本升级后的任务");
   expect(html).not.toContain(">已启用<");
 });
+it("keeps model review approval separate from training and activation", () => {
+  const html = renderToStaticMarkup(<SnnLearningView data={{ ...data, samples_total: 1, training_attempts: 0, active_habits: 0, samples: [{ ...data.samples![0], active: false, status: "queued", review: { reason: "README 提供了框架证据。", steps: 1 } }], trainings: [],
+    review_counts: { approved: 1, rejected: 1 }, reviews: [
+      { run_id: "approved", created: 1, finished: 2, status: "approved", reason: "README 提供了框架证据。", assessment: { reason: "README 提供了框架证据。", steps: 1 } },
+      { run_id: "rejected", created: 3, finished: 4, status: "rejected", reason: "不必要的重复读取。", assessment: { reason: "不必要的重复读取。", steps: 0 } },
+    ],
+  }} onRefresh={noop} onToggle={noop} onRollback={noop} />);
+  expect(html).toContain("大模型示范审查"); expect(html).toContain("额外审查一次");
+  expect(html).toContain("审查通过 1 轮，未通过 1 轮"); expect(html).toContain("不代表已学会或已启用");
+  expect(html).toContain("不进入训练"); expect(html).toContain("不必要的重复读取");
+  expect(html).toContain("结束后交回大模型"); expect(html).not.toContain(">已启用<");
+});
+it("explains review timeouts independently of training failures", () => {
+  const html = renderToStaticMarkup(<SnnLearningView data={{ ...data, reviews: [{ run_id: "timeout", created: 1, finished: 2, status: "error", reason: "review_timeout", assessment: null }] }} onRefresh={noop} onToggle={noop} onRollback={noop} />);
+  expect(html).toContain("审查超时"); expect(html).toContain("后续任务仍可采集");
+  expect(html).not.toContain("review_timeout");
+});

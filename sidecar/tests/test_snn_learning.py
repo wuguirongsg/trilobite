@@ -1,4 +1,5 @@
 import json
+import hashlib
 from pathlib import Path
 
 import pytest
@@ -6,7 +7,7 @@ from fastapi.testclient import TestClient
 from fastapi import FastAPI
 
 from tlb_agent.core import snn_routes
-from tlb_agent.core.snn_learning import LearningStore, TeacherTrace, _write
+from tlb_agent.core.snn_learning import LearningStore, TeacherTrace, _write, _json
 from tlb_agent.core.snn_prefetch import RuntimeConfig
 
 
@@ -23,11 +24,19 @@ def store(tmp_path, monkeypatch):
     return learner
 
 
+def mark_reviewed(result):
+    # Supervisor-only tests isolate local training from the independently tested
+    # reviewer protocol. This fixture is never inserted into application data.
+    result.review = {"approve": True, "version": "snn-teacher-review-v1",
+                     "demo_sha256": hashlib.sha256(_json(result.demonstration()).encode()).hexdigest()}
+    return result
+
+
 def trace(tmp_path):
     result = TeacherTrace("先读取 README.md", tmp_path, {"read_file", "list_dir"})
     result.observe("read_file", {"path": "README.md", "limit": 80}, "Project description", True)
     assert result.demonstration()
-    return result
+    return mark_reviewed(result)
 
 
 def mock_worker(store, monkeypatch, *, old_regression=False, pause=False):
@@ -144,6 +153,7 @@ def test_known_and_failed_training_are_not_reported_as_learned(store, tmp_path, 
     assert store.status()["active_habits"] == 0
     another = TeacherTrace("先读取 config.json", tmp_path, {"read_file"})
     another.observe("read_file", {"path": "config.json", "limit": 80}, "config", True)
+    mark_reviewed(another)
     store.enqueue(another, "failure")
     def broken(*args): raise RuntimeError("evaluate_failed_exit_1")
     monkeypatch.setattr(store, "_evaluate", broken)
@@ -190,6 +200,7 @@ def test_real_rust_learning_is_saved_and_restored(tmp_path, monkeypatch):
     teacher = TeacherTrace("列出项目目录 ZephyrRuntime", tmp_path, {"list_dir", "read_file"})
     teacher.observe("list_dir", {"path": ""}, "[file] OVERVIEW.md", True)
     teacher.observe("read_file", {"path": "OVERVIEW.md", "limit": 80}, "# ZephyrRuntime\nConfiguration and project structure", True)
+    mark_reviewed(teacher)
     assert learner.enqueue(teacher, "local-integration")
     original = Path(learner.active().checkpoint).read_bytes()
     learner._train_one()
@@ -211,7 +222,8 @@ def test_real_rust_learning_is_saved_and_restored(tmp_path, monkeypatch):
     assert restored.active().checkpoint == learner.active().checkpoint
 
 
-def test_completed_chat_collects_llm_tools_but_cancellation_does_not(store, tmp_path, monkeypatch):
+@pytest.mark.parametrize("mixed", [False, True])
+def test_completed_chat_collects_llm_tools_but_cancellation_does_not(store, tmp_path, monkeypatch, mixed):
     import asyncio
     from types import SimpleNamespace
     from langchain_core.messages import AIMessageChunk, ToolMessage
@@ -219,6 +231,11 @@ def test_completed_chat_collects_llm_tools_but_cancellation_does_not(store, tmp_
     from tlb_agent.core import snn_learning
     from tlb_agent.core.models import ChatMessage, ChatRequest
     from tlb_agent.tools.files import read_file
+    from langchain_core.tools import tool
+    @tool
+    def render_ui(text: str) -> str:
+        """Render a local fixture result."""
+        return text
     (tmp_path / "README.md").write_text("Framework: Example\n")
     monkeypatch.setenv("TLB_VAULT_PATH", str(tmp_path))
     monkeypatch.setenv("TLB_SOURCE_ROOT", "")
@@ -227,7 +244,7 @@ def test_completed_chat_collects_llm_tools_but_cancellation_does_not(store, tmp_
     monkeypatch.setenv("TLB_SNN_CHECKPOINT", store.config.checkpoint)
     monkeypatch.setattr(snn_learning, "get_learning_store", lambda settings: store)
     monkeypatch.setattr(agent, "_get_model_tier", lambda: "full")
-    monkeypatch.setattr(agent, "_build_tools", lambda *a, **k: [read_file])
+    monkeypatch.setattr(agent, "_build_tools", lambda *a, **k: [read_file, render_ui] if mixed else [read_file])
     monkeypatch.setattr(agent, "_memory_prompt_blocks", lambda *a: "")
     monkeypatch.setattr(agent, "_build_context_message", lambda *a, **k: None)
     def workspace(req):
@@ -237,8 +254,16 @@ def test_completed_chat_collects_llm_tools_but_cancellation_does_not(store, tmp_
     monkeypatch.setattr(agent, "_resolve_run_workspace", workspace)
     class Model:
         def bind_tools(self, *a, **k): return self
+        async def ainvoke(self, messages):
+            from langchain_core.messages import AIMessage
+            return AIMessage(content=json.dumps({"approve": True, "steps": 1, "reason": "README supports the framework answer.",
+                "relevant": True, "necessary": True, "safe_to_repeat": True, "outcome_supported": True,
+                "evidence": [{"step": 1, "quote": "Framework: Example"}]}))
         async def astream(self, messages):
             if any(isinstance(m, ToolMessage) for m in messages):
+                if mixed and not any(isinstance(m, ToolMessage) and m.tool_call_id == "ui-1" for m in messages):
+                    yield AIMessageChunk(content="", tool_calls=[{"id": "ui-1", "name": "render_ui", "args": {"text": "Framework Example"}}])
+                    return
                 yield AIMessageChunk(content="项目使用 Example 框架，已读取说明。")
             else:
                 yield AIMessageChunk(content="", tool_calls=[{"id": "read-1", "name": "read_file", "args": {"path": "README.md", "limit": 80}}])
@@ -262,3 +287,5 @@ def test_completed_chat_collects_llm_tools_but_cancellation_does_not(store, tmp_
     assert events[-1]["type"] == "done", events
     assert store.status()["samples_total"] == 1
     assert store.status()["samples"][0]["actions"][0]["name"] == "read_file"
+    assert store.status()["review_counts"] == {"approved": 1}
+    assert store.status()["samples"][0]["review"]["approve"] is True
