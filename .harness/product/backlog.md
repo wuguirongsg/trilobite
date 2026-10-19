@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-19] [用户·方向重定/DISCOVER] **SNN主线转向持续环境感知与可学习注意力**：大模型推理已有能力，核心缺口是用户主动输入之外的视觉/听觉等持续输入，学习筛选值得观察/记忆/提交认知的信息；兴趣由关切、预期、学习进展和实际用途反馈塑造。工具习惯不再作为下一设计主线，现实现保留；旧Organism已退役仅历史参考。新增需求为proposed，未启动采集/未改代码与features。见 `docs/requirements/2026-10-19-continuous-perception-attention.md`。
+
 - [2026-10-19] [用户·BUILD/experimental] **SNN执行后奖励与处罚闭环**：正常答复后当前模型逐步复盘，引用校验后+1/-1/0；Rust真实读出权重有界更新/概率方向与旧回放门控，负面场景持久暂缓、旧在线错误标签失效，新独立教学晋升恢复。设置区分建议/训练/当前应用。160后端、96前端、Rust8/Clippy及构建通过；组件已补开发目录，需完整重启，真模型质量/长期保持待验，features不变。见 `docs/testing/2026-10-19-snn-outcome-feedback.md`。
 
 - [2026-10-19] [用户·BUILD/experimental] **SNN总开关及自主结果判断**：用户要求可开启/关闭，结果明确SNN来源并由大模型判断，无效忽略/剔除。已独立持久总开关，关闭预测/工具/采集/训练、保留模型及学习偏好；真实执行后当前模型单次筛选，主分析只注入有效成对工具消息，原审计保留，设置显示理由。135后端/95前端、类型/构建与明暗宽窄夹具通过；需首次重启，真实判断质量/纠正训练待验，features不变。见 `docs/testing/2026-10-19-snn-switch-evidence.md`。
@@ -389,6 +391,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 - [2026-09-07] [用户确认] 智能体自操作采用交错迭代：Goal Agenda 后插入类型化动作协议与 L0 应用内控制；主动消息 Outbox、设置变更提案在 Scheduler 与 Outcome 具备后再进入当前开发队列。详见 `docs/design/2026-09-07-agent-self-operation-control-plane-design.md`。
 
 ## 已知约束与坑
+
+- [2026-10-19] SNN感知注意力设计须区分变化/新奇与用户价值，以及保存/认知唤醒/通知；兴趣不能凭网络结构自动产生。旧autonomy/Organism已退役不作现存能力，工具路由权重不可直接复作多模态模型；本轮方向讨论不授权采集。— `docs/requirements/2026-10-19-continuous-perception-attention.md`。
 
 - [2026-10-19] SNN中途采集片段不得清空前置证据后伪装启动示范；仅给教师started_mid_task标签不改变SNN输入。现有32动作/34含控制候选上限可先于256库上限阻塞；既有训练回放不能临时改称未见留出集。— `.harness/registry/decisions/2026-10-19-snn-improvement-review.md`。
 

@@ -1,5 +1,7 @@
 # 决策索引
 
+[2026-10-19 20:46] DISCOVER SNN方向重定：持续视觉/听觉等环境感知与可学习注意力，关切/预期/实际用途塑造兴趣，区分保存/认知/通知；旧工具习惯主线降级，未启动感知或变更实现/features → ../../docs/requirements/2026-10-19-continuous-perception-attention.md
+
 [2026-10-19 16:22] DECISION SNN改进方案审阅：支持先补预测观测和采集覆盖；A1中途片段不可重置成启动状态，B2/3需语境/纠正一致性，补32候选瓶颈、真留出与净收益验收；未改运行代码/features → decisions/2026-10-19-snn-improvement-review.md
 
 [2026-10-19 15:58] DONE SNN执行后奖惩（experimental）：当前模型逐步复盘，Rust有界读出真实更新/概率方向与旧回放门控，负面场景持久暂缓及独立教学恢复；160后端/96前端/Rust8及Clippy构建通过，需重启与真模型实测 → sessions/2026-10-19-1558.md
