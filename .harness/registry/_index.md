@@ -1,5 +1,7 @@
 # 决策索引
 
+[2026-10-19 14:37] DONE SNN教师审查与只读前缀学习（experimental）：额外单次LLM审查后训练，真实参数/候选版本化与额外干扰门；78后端/77前端及类型通过，隔离Rust再执行两步后defer；真实场景待重启验收 → sessions/2026-10-19-1437.md
+
 [2026-10-19 11:56] FIX Agent @搜索改用对话绑定项目内文件名/相对路径搜索，修复全文索引不收Excel/PDF及项目范围错位；19项文件系统/3项前端、tsc与Tauri编译检查通过，待新构建重启实机验证，features不变。
 
 [2026-10-19 11:14] FIX 历史压缩摘要改为普通上下文，避免问答中间system；Claude及同协议Qwen/MiniMax/OpenAI等84通过/2跳过，原会话待重启验证，features不变 → ../../docs/testing/2026-10-19-claude-system-message-compression.md

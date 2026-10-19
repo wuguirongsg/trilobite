@@ -33,6 +33,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-19] [用户·BUILD/experimental] **SNN 教师审查与只读前缀学习**：当前会话模型额外审查一次，四项条件/逐步引用通过才本地训练；真实 folder/glob/读取窗口随模型晋升与回退，保留旧基线并加候选干扰门。78后端/77前端、类型及隔离Rust再次自主两步→defer通过；面板区分审查/训练/启用。真实教师质量与日常持续适应待重启实测，SNN干预后教学/用户显式纠正/扩容仍planned，features不变。见 `docs/testing/2026-10-19-snn-teacher-review.md`。
+
 - [2026-10-19] [用户·FIX/implemented] **Agent @ 文件名搜索漏掉已有文件**：原弹窗误用仅收录UTF-8文本/代码的全文索引，且使用全局浏览项目而非对话绑定项目，导致Excel/PDF和非当前浏览项目文件不可搜。已改为绑定项目内递归文件名/相对路径片段匹配，不读正文、不依赖索引；中文、大小写、括号和嵌套路径及外部符号链接边界有回归，待重新构建并重启桌面后实机复验，features不变。
 
 - [2026-10-19] [用户·VERIFY] **Claude 已压缩会话无法继续**：`_maybe_compress` 将摘要 SystemMessage 插在用户消息后，当前 langchain_anthropic 本地序列化抛出 `Received multiple non-consecutive system messages.`；42条离线问答精确复现，压缩前通过。后续 FIX 已将摘要改为普通历史上下文，84 passed/2 skipped；同协议的非Claude模型也受影响，待重启后原会话验证，features不变。见 `docs/testing/2026-10-19-claude-system-message-compression.md`。
@@ -381,6 +383,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 - [2026-09-07] [用户确认] 智能体自操作采用交错迭代：Goal Agenda 后插入类型化动作协议与 L0 应用内控制；主动消息 Outbox、设置变更提案在 Scheduler 与 Outcome 具备后再进入当前开发队列。详见 `docs/design/2026-09-07-agent-self-operation-control-plane-design.md`。
 
 ## 已知约束与坑
+
+- [2026-10-19] SNN示范审查通过只代表模型教师判断，不代表用户满意或语义绝对正确；局部取证片段必须以defer交回大模型，禁止删除中间不支持动作后伪装完整ready轨迹。新增候选需随版本晋升/回退并额外验证旧选择不受干扰。— `docs/testing/2026-10-19-snn-teacher-review.md`。
 
 - [2026-10-18] 小型SNN的稠密词法输入不能无限累积长中文正文特征，重复计数会造成发放饱和和停止决策漂移；适配器需限制特征数量，并按编码版本+模型哈希加载。原始正文独立传给分析模型，不能用特征摘要冒充完整证据。— `docs/testing/2026-10-18-snn-real-tool-integration.md`。
 
