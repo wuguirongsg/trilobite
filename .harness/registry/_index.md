@@ -12,7 +12,11 @@
 
 [2026-10-19 11:14] FIX 历史压缩摘要改为普通上下文，避免问答中间system；Claude及同协议Qwen/MiniMax/OpenAI等84通过/2跳过，原会话待重启验证，features不变 → ../../docs/testing/2026-10-19-claude-system-message-compression.md
 
+[2026-10-19 11:11] VERIFY Claude已压缩会话报错：摘要system插在问答中间，Anthropic本地格式校验拒绝；真实压缩函数+42条离线问答精确复现，未发请求/改实现/features → ../../docs/testing/2026-10-19-claude-system-message-compression.md
+
 [2026-10-18 22:48] FIX SNN零训练诊断：实际在线样本0，整轮采集/候选覆盖过严；新增持久采集原因和设置展示，47后端/75前端及类型/构建通过，真实任务覆盖仍待分段与参数适配；未改features → ../../docs/testing/2026-10-18-snn-zero-training.md
+
+[2026-10-18 15:35] VERIFY 修正OpenCode500初判：TUI同模型活动OAuth正常，应用Key为遗留Key；同新地址/请求头Key500、OAuth200，工作区头不影响。认证路径差异而非服务整体故障；未改凭据/实现/features → ../../docs/testing/2026-10-18-opencode-500.md
 
 [2026-10-18 15:28] VERIFY OpenCode500：真实聊天/标题及独立hi请求旧/新Go入口均500空体，模型列表200；定位远端推理入口，内部原因与当前Key有效性未确认，实现/配置/features未改 → ../../docs/testing/2026-10-18-opencode-500.md
 

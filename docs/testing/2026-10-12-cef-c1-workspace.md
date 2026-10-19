@@ -96,11 +96,22 @@ Example Domain 页面、地址栏同步 `https://example.net/`，无弹窗遮挡
 （证据 `c1-titlebar.png` 顶部条带）；本地夹具页在左视图正常渲染
 （`c1-titlebar-fixture.png`，说明该改动未破坏内容布局）。
 
-**踩坑（已回退）**：曾尝试用 `--use-mock-keychain` 消除 macOS「Chromium Safe Storage」
-钥匙串授权框——`command_line_args_disabled: 1` 会让该开关无效，改成 0 仍会弹窗；判定这是
-「新签名 app 首次访问钥匙串」的正常行为，已回退这两处试探（恢复原加固设置，不留无效改动）。
-后果：**真实站点首次导航前会弹一次钥匙串授权**（点「允许/始终允许」后正常）；且该弹窗存在
-时会挡住网络页面加载（本地 `data:` 夹具不受影响）。要彻底免提示需稳定签名（打包阶段解决）。
+**踩坑与更正（2026-10-16）**：曾尝试用 `--use-mock-keychain` 消除 macOS「Chromium Safe Storage」
+钥匙串授权框，一度结论为「`command_line_args_disabled: 1` 让该开关无效；这是新签名 app 首次访问
+钥匙串的正常行为」，已回退。**该结论作废**：`command_line_args_disabled` 只挡进程 argv，而 `main()`
+又拒绝任何非 `-psn_` 的 argv，所以那次开关从未真正进入 CEF 的命令行——不是无效，是没送到。
+
+真实机制：helper 是 ad-hoc 签名（`codesign -dv`：`Signature=adhoc`、`TeamIdentifier=not set`、
+`Internal requirements count=0`），DR 退化成该次构建的 cdhash；每次重建 cdhash 都变，
+「始终允许」写进 ACL 的授权对下一个构建不再成立，因此**每次启动都弹**（不是「首次」）。
+本机 `security find-identity -v -p codesigning` 为 0 个身份，做不到稳定签名，所以这不是配置问题。
+条目名「Chromium Safe Storage」来自未品牌化的 libcef，不随本 bundle 的 DisplayName 变；该条目由
+所有未品牌化 Chromium/CEF 二进制共用。弹窗存在期间会挡住网络页面加载（本地 `data:` 夹具不受影响）。
+
+现行做法：在 `ProbeApp::on_before_command_line_processing` 里追加 `use-mock-keychain`
+（保持 `command_line_args_disabled: 1` 不放宽），按 CefSettings 文档，钩子里追加的参数仍会被应用。
+代价：该 profile 里此前用钥匙串密钥加密的 cookie/登录态将不可解（需重新登录），本地数据也不再受
+钥匙串保护。**发行前仍需稳定签名（打包阶段）才是正解**；C0 无人值守跑测试则可接受此折中。
 
 
 ## 真图标 + 可拖拽标题栏（2026-10-12 追加）
