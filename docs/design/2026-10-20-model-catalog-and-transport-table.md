@@ -193,3 +193,24 @@ pub llm_profiles: HashMap<String, HashMap<String, ModelProfile>>,
 
 未做（下一轮 T5–T6）：Rust 侧 `llm_profiles` 键升级为 `provider→model→profile` 与迁移、
 设置页改为按模型的清单。
+
+
+## 8. 实施结果（2026-10-20）
+
+| 任务 | 状态 | 证据 |
+|---|---|---|
+| T1 google 传输可行性 | 完成 | 真实请求 200 + 正文 `pong`；`x-opencode-session` 为硬性要求（缺失 400 MissingSessionID） |
+| T2 目录表 + opencode 全表 | 完成 | `core/model_catalog.py`，官方端点表 29 个模型逐条收录 |
+| T3 解析器 + 三层地址 | 完成 | `provider_adapters.py` 只保留 Transport→client 映射；`is_fallback` 标记 |
+| T4 参数表驱动 | 完成 | `inference.py` 按 `param_style` 分发，逐 provider 分支删除 |
+| T5 配置键升级 | 完成 | `llm_profiles: provider → model → profile`，untagged 兼容旧格式，迁移幂等（单测） |
+| T6 设置页模型清单 | 完成 | 「已保存的模型」一行一个模型，含各自地址与参数 |
+| T7 验收 | 完成 | 路由矩阵测试 + 真实请求 + 全量回归 |
+
+实测结论（修正 §5 的风险项）：
+
+1. google 端点的鉴权头不敏感（`x-goog-api-key`、`Bearer`、两者并存均 200），真正的硬约束是 `x-opencode-session`。
+2. `ChatGoogleGenerativeAI(base_url=…, api_version="v1beta")` 按 `base_url + /{api_version}/models/{model}:generateContent` 拼接，配合 `additional_headers` 可注入会话头，端到端可用。
+3. openrouter / 自定义聚合商的协议分布仍无公开端点表，表内未收录者走 provider 兜底并标 `is_fallback`。
+
+遗留：REQ-MC-4 的 UI 侧「未收录模型（按 chat 兜底）」提示尚未接入设置页；协议自愈（§7）未开工。
