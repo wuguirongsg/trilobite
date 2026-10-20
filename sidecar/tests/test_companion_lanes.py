@@ -99,7 +99,7 @@ def test_a_and_b_lanes_overlap_without_changing_parent_scope(tmp_path, monkeypat
         assert (await supervisor.start(request("chat-2", "next-chat"), provider="openai")).kind == "busy"
         await asyncio.sleep(0.02)
         assert ("inner_a", "companion:one", "project-1", None) in seen
-        assert ("inner_b", "companion:one", "project-1", []) in seen
+        assert ("inner_b", "companion:one", "project-1", None) in seen
         assert tool_scope_calls == ["companion:one"]
         assert scope_calls == ["companion:one"] * 5
         for run_id in ("a-1", "b-1", "chat-1"):

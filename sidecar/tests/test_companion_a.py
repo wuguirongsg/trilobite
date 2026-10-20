@@ -28,6 +28,10 @@ def _setup(tmp_path, monkeypatch):
     monkeypatch.setattr("tlb_agent.core.chat_run_supervisor.prepare_run_llm", prepare)
     a = CompanionAProcessor(store)
     b = CompanionBProcessor(store)
+    async def run_b(_req):
+        yield {"type": "token", "content": "B 已调查"}
+        yield {"type": "done"}
+    monkeypatch.setattr(companion_b, "observe_chat", run_b)
     monkeypatch.setattr(companion_a, "get_companion_a_processor", lambda: a)
     monkeypatch.setattr(companion_b, "get_companion_b_processor", lambda: b)
     return store, a, b
@@ -78,6 +82,51 @@ def test_a_result_returns_to_b_and_user(tmp_path, monkeypatch):
         assert "read_file" in user_messages[-1]["content"]
         assert store.unconsumed(thread_id=exchange[0]["thread_id"], recipient="agent_a") == []
         assert store.unconsumed(thread_id=exchange[0]["thread_id"], recipient="agent_b") == []
+
+    asyncio.run(exercise())
+
+
+def test_b_can_answer_user_while_a_react_is_running(tmp_path, monkeypatch):
+    async def exercise():
+        chat_admission.reset()
+        store, _a, b = _setup(tmp_path, monkeypatch)
+        a_started = asyncio.Event()
+        release_a = asyncio.Event()
+
+        async def decide(_req, trigger):
+            if trigger["sender"] == "agent_a":
+                return BDecision(action="reply_user", reply_user="A 已完成")
+            if trigger["content"] == "开始检查":
+                return BDecision(action="both", reply_user="A 正在检查",
+                                 objective="检查日志", success_signal="报告证据",
+                                 message_a="检查日志")
+            return BDecision(action="reply_user", reply_user="A 仍在执行，我先回答你的问题")
+
+        async def run_a(_req):
+            a_started.set()
+            await release_a.wait()
+            yield {"type": "token", "content": "检查完成"}
+            yield {"type": "done"}
+
+        monkeypatch.setattr(b, "decide", decide)
+        monkeypatch.setattr(companion_a, "observe_chat", run_a)
+        store.append_user(conversation_id="companion:one", content="开始检查",
+                          idempotency_key="u1", project_id="project-1", binding_version=2)
+        b.kick("companion:one")
+        await asyncio.wait_for(a_started.wait(), timeout=2)
+        task = store.recent_tasks("companion:one")[0]
+        assert store.task_for_conversation("companion:one", task["task_id"])["status"] == "running"
+        store.append_user(conversation_id="companion:one", content="现在进度？",
+                          idempotency_key="u2", project_id="project-1", binding_version=2)
+        b.kick("companion:one")
+        await _until(lambda: any(
+            "仍在执行" in m["content"] for m in store.messages_after(
+                "companion:one", thread_id="companion:one:user-b"
+            )
+        ))
+        assert store.task_for_conversation("companion:one", task["task_id"])["status"] == "running"
+        release_a.set()
+        await _until(lambda: store.task_for_conversation("companion:one", task["task_id"])["status"] == "completed")
 
     asyncio.run(exercise())
 

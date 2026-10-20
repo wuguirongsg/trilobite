@@ -425,8 +425,6 @@ class ChatRunSupervisor:
             raise ValueError("task_scope_mismatch")
         req.project_id = project_id
         req.origin = "inner_b" if role == "b" else "inner_a"
-        if role == "b":
-            req.tool_allowlist = []
         lane: AdmissionLane = (
             "companion_b" if role == "b" else "companion_a",
             conversation_id if role == "b" else task_id,
@@ -608,6 +606,9 @@ class ChatRunSupervisor:
 
     def find_companion_turn(self, conversation_id: str, task_id: str, turn_id: str) -> ChatRunRecord | None:
         return self._store.find_by_turn(conversation_id, turn_id, ("companion_a", task_id))
+
+    def find_companion_b_turn(self, conversation_id: str, turn_id: str) -> ChatRunRecord | None:
+        return self._store.find_by_turn(conversation_id, turn_id, ("companion_b", conversation_id))
 
     async def wait_for_run(self, run_id: str) -> ChatRunRecord | None:
         """Wait for an internal run to release its admission lane."""

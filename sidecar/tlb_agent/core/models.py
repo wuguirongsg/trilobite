@@ -65,6 +65,7 @@ class ChatMessage(BaseModel):
 class ChatRequest(BaseModel):
     # Internal snapshot: callers cannot submit a pre-resolved admission target.
     _run_llm_config: dict | None = PrivateAttr(default=None)
+    _b_react_report: str = PrivateAttr(default="")
     messages: list[ChatMessage]
     session_id: str = Field(default_factory=lambda: str(uuid.uuid4()))  # 前端传入 convId，用于关联同一对话内创建的计划
     run_id: str = Field(default_factory=lambda: str(uuid.uuid4()))  # 本次 SSE 前台执行的取消句柄
@@ -80,11 +81,11 @@ class ChatRequest(BaseModel):
     chapter_id: str | None = None
     context_scope: dict = Field(default_factory=dict)
     # 运行来源：user=用户回合；companion_loop=伙伴自循环内部轮次；
-    # inner_b=内在智能体 B 的决策轮次；inner_b_recon=B 的只读取证轮次；
+    # inner_b=伙伴 B 的 ReAct 轮次；inner_b_recon=旧版 B 的只读取证轮次；
     # inner_a=内在智能体派给伙伴 A 的执行轮次。
     # 非 user 来源的内部指令不进入用户对话历史，且由控制器过滤内部 done。
     origin: Literal["user", "companion_loop", "inner_b", "inner_b_recon", "inner_a"] = "user"
-    # 工具白名单（按工具名过滤）。None 表示不限制；内在智能体 B 用它实现物理只读。
+    # 工具白名单（按工具名过滤）。None 表示不额外限制。
     tool_allowlist: list[str] | None = None
     # 限制型模式：浏览器右栏仅分析显式附带的证据，不访问项目或执行工具。
     # 不授予能力；即使调用方给出 allowlist，也强制无工具。

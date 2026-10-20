@@ -20,10 +20,16 @@ def _user(store: CompanionMessageStore, key: str, text: str = "请检查失败�
     )
 
 
+async def _finished_react(_req):
+    yield {"type": "token", "content": "调查已完成"}
+    yield {"type": "done"}
+
+
 def test_b_decision_replays_partial_delegate_without_duplicate_messages(tmp_path, monkeypatch):
     store = CompanionMessageStore(tmp_path / "runs.db")
     trigger = _user(store, "u1")
     processor = CompanionBProcessor(store)
+    monkeypatch.setattr(companion_b, "observe_chat", _finished_react)
     calls = 0
 
     async def decide(_req, _trigger):
@@ -92,10 +98,11 @@ def test_b_inbox_drains_serially_in_its_lane_and_recovers_pending(tmp_path, monk
 
         monkeypatch.setattr("tlb_agent.core.chat_run_supervisor.prepare_run_llm", fake_prepare)
         processor = CompanionBProcessor(store)
+        monkeypatch.setattr(companion_b, "observe_chat", _finished_react)
         seen = []
 
         async def decide(req, trigger):
-            assert req.origin == "inner_b" and req.tool_allowlist == []
+            assert req.origin == "inner_b" and req.tool_allowlist is None
             seen.append(trigger["message_id"])
             await asyncio.sleep(0.01)
             return BDecision(action="reply_user", reply_user=f"收到 {trigger['content']}")
@@ -121,6 +128,93 @@ def test_b_decision_requires_message_and_task_evidence():
     with pytest.raises(ValueError):
         BDecision(action="message_a", message_a="去执行")
     assert BDecision(action="wait").action == "wait"
+
+
+def test_b_react_can_use_tools_before_sending_a_normal_message(tmp_path, monkeypatch):
+    store = CompanionMessageStore(tmp_path / "runs.db")
+    trigger = _user(store, "u1", "调查日志并请 A 核实")
+    processor = CompanionBProcessor(store)
+    seen = {}
+
+    async def react(req):
+        seen["origin"] = req.origin
+        seen["allowlist"] = req.tool_allowlist
+        seen["envelope"] = json.loads(req.messages[-1].content)
+        assert any("完整 ReAct" in prompt for prompt in req.plugin_prompts)
+        yield {"type": "tool_start", "name": "read_file"}
+        yield {"type": "auth_required", "request_id": "approval-1", "name": "read_file"}
+        yield {"type": "tool_end", "name": "read_file", "output": "log.txt"}
+        yield {"type": "token", "content": "日志位于 log.txt"}
+        yield {"type": "done"}
+
+    async def decide(req, _trigger):
+        assert req._b_react_report == "日志位于 log.txt"
+        return BDecision(action="both", reply_user="我已查到日志，A 正在核实。",
+                         objective="核实日志", success_signal="报告路径和证据",
+                         message_a="请核实 log.txt 并报告证据")
+
+    monkeypatch.setattr(companion_b, "observe_chat", react)
+    monkeypatch.setattr(processor, "decide", decide)
+    monkeypatch.setattr("tlb_agent.core.companion_a.get_companion_a_processor",
+                        lambda: SimpleNamespace(kick=lambda _task_id: None))
+    req = companion_b.ChatRequest(messages=[companion_b.ChatMessage(role="user", content="原始消息")],
+                                  session_id="companion:one", project_id="project-1",
+                                  origin="inner_b")
+    events = asyncio.run(_collect(processor._run_turn(req, trigger)))
+    assert [event["type"] for event in events] == [
+        "tool_start", "auth_required", "tool_end", "token", "companion_b_decision", "done"
+    ]
+    assert seen["origin"] == "inner_b" and seen["allowlist"] is None
+    assert seen["envelope"]["trigger"]["source"] == "user"
+    task_id = events[-2]["task_id"]
+    exchange = store.messages_after("companion:one", thread_id=f"companion-task:{task_id}")
+    assert [(m["sender"], m["content"]) for m in exchange] == [
+        ("agent_b", "请核实 log.txt 并报告证据")
+    ]
+
+
+async def _collect(stream):
+    return [event async for event in stream]
+
+
+def test_failed_b_react_is_not_replayed_after_recovery(tmp_path, monkeypatch):
+    async def exercise():
+        chat_admission.reset()
+        store = CompanionMessageStore(tmp_path / "runs.db")
+        _user(store, "u1", "执行检查")
+        supervisor = ChatRunSupervisor(store.db_path)
+        monkeypatch.setattr(companion_b, "get_chat_supervisor", lambda: supervisor)
+        monkeypatch.setattr(host_client, "get_companion_project_scope", lambda _: {
+            "binding": {"projectId": "project-1", "bindingVersion": 2}
+        })
+
+        async def prepare(req):
+            req._run_llm_config = {"provider": "openai", "model": "test", "baseUrl": ""}
+            return req._run_llm_config
+
+        monkeypatch.setattr("tlb_agent.core.chat_run_supervisor.prepare_run_llm", prepare)
+        attempts = 0
+
+        async def react(_req):
+            nonlocal attempts
+            attempts += 1
+            yield {"type": "tool_end", "name": "shell_exec", "output": "ran"}
+            yield {"type": "error", "message": "model disconnected"}
+
+        monkeypatch.setattr(companion_b, "observe_chat", react)
+        processor = CompanionBProcessor(store)
+        processor.kick("companion:one")
+        await processor._workers["companion:one"]
+        assert attempts == 1
+        processor.recover_pending()
+        await processor._workers["companion:one"]
+        assert attempts == 1
+        assert store.pending_b_conversations() == []
+        messages = store.messages_after("companion:one", thread_id="companion:one:user-b")
+        assert messages[-1]["kind"] == "error"
+        assert "不会自动重做" in messages[-1]["content"]
+
+    asyncio.run(exercise())
 
 
 def test_b_model_receives_bounded_source_envelopes_not_future_messages(tmp_path, monkeypatch):
@@ -248,6 +342,7 @@ def test_stale_project_binding_is_reported_and_does_not_block_new_message(tmp_pa
 
         monkeypatch.setattr("tlb_agent.core.chat_run_supervisor.prepare_run_llm", fake_prepare)
         processor = CompanionBProcessor(store)
+        monkeypatch.setattr(companion_b, "observe_chat", _finished_react)
 
         async def decide(_req, trigger):
             assert trigger["content"] == "新绑定下继续"

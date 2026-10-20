@@ -2417,7 +2417,19 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
         pack_catalog,
     )
     live_commentary = req.origin == "user" and commentary_enabled(settings)
-    if (req.session_id or "").startswith("companion:"):
+    if req.origin == "inner_b":
+        system_prompt += (
+            "\n\n【伙伴 B】你是用户的对话伙伴，可在本轮自主使用已授权工具完成 ReAct 调查。"
+            "A 是独立运行的伙伴智能体；要给 A 派任务，请在本轮结论中提出，"
+            "由会话调度器发送普通消息。不要把派任务伪装成工具调用，"
+            "也不要声称 A 尚未完成的工作已完成。"
+        )
+    elif req.origin == "inner_a":
+        system_prompt += (
+            "\n\n【伙伴 A】你正在执行 B 发来的任务，可自主使用已授权工具完成 ReAct 调查。"
+            "本轮结论会通过独立的 A↔B 消息会话交给 B。"
+        )
+    elif (req.session_id or "").startswith("companion:"):
         system_prompt += (
             "\n\n【伙伴身份】你正在 Trilobite 伙伴的独立对话中工作。"
             "直接围绕用户当前请求完成分析、工具调用和交付；不要声称存在未实现的自主调度、"
@@ -2443,7 +2455,7 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
             user_text=user_text,
         )
     tools = _attach_visible_browser_tools(req, tools)
-    # 工具白名单过滤（内在智能体 B 用它实现物理只读）：仅保留名单内的工具。
+    # 工具白名单仅限制显式请求；A/B 均可使用其会话权限内的完整工具集。
     tools = _request_tools(req, tools)
     snn_records = []
     snn_later_tools = []
