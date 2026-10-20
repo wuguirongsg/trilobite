@@ -149,6 +149,15 @@
 .companion-workspace__empty button { margin-top: 7px; border-radius: 8px; background: var(--ink-primary); padding: 9px 14px; color: var(--ink-on-primary); font-size: 12px; font-weight: 600; }
 .companion-workspace__error { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: color-mix(in srgb, var(--ink-error) 11%, var(--ink-surface)); padding: 8px 16px; color: var(--ink-error); font-size: 11px; }
 .companion-workspace__error button { display: inline-flex; flex-shrink: 0; }
+.companion-workspace__project-notice { display: flex; align-items: center; gap: 11px; border-bottom: 1px solid var(--ink-outline-variant); background: var(--ink-primary-container); padding: 10px min(5%, 34px); color: var(--ink-on-primary-container); }
+.companion-workspace__project-notice > svg { flex-shrink: 0; }
+.companion-workspace__project-notice > div { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 3px; }
+.companion-workspace__project-notice strong { font-size: 11px; font-weight: 650; }
+.companion-workspace__project-notice span { font-size: 10px; line-height: 1.45; }
+.companion-workspace__project-notice select { max-width: 155px; min-width: 105px; border: 1px solid var(--ink-outline-variant); border-radius: 7px; background: var(--ink-surface); padding: 6px 8px; color: var(--ink-on-surface); font-size: 11px; }
+.companion-workspace__project-notice select:disabled { opacity: .5; }
+.companion-workspace__project-notice.is-followup { background: var(--ink-surface-container); color: var(--ink-on-surface); }
+.companion-workspace__project-unavailable { color: var(--ink-on-surface-variant); white-space: nowrap; }
 .companion-workspace__composer { border-top: 1px solid var(--ink-outline-variant); background: var(--ink-surface); padding: 13px min(5%, 34px) 15px; }
 .companion-workspace__composer textarea { display: block; width: 100%; min-height: 75px; resize: vertical; border: 1px solid var(--ink-outline-variant); border-radius: 10px; background: var(--ink-background); padding: 10px 12px; color: var(--ink-on-surface); font-size: 13px; line-height: 1.5; caret-color: var(--ink-primary); }
 .companion-workspace__composer textarea::placeholder { color: var(--ink-on-surface-variant); }
@@ -211,4 +220,6 @@
   .companion-workspace__project > span { display: none; }
   .companion-workspace__messages { padding: 18px 12px; }
   .companion-workspace__composer { padding: 10px 12px; }
+  .companion-workspace__project-notice { align-items: flex-start; flex-wrap: wrap; padding: 10px 12px; }
+  .companion-workspace__project-notice select { max-width: none; width: 100%; }
 }

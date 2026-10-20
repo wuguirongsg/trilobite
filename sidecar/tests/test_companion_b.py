@@ -173,6 +173,92 @@ def test_b_react_can_use_tools_before_sending_a_normal_message(tmp_path, monkeyp
     ]
 
 
+def test_b_project_selection_event_pauses_delegation_until_new_user_message(tmp_path, monkeypatch):
+    store = CompanionMessageStore(tmp_path / "runs.db")
+    trigger = store.append_user(
+        conversation_id="companion:one", content="先回答一个普通问题",
+        idempotency_key="unbound-user", project_id=None, binding_version=None,
+    )
+    processor = CompanionBProcessor(store)
+
+    async def needs_project(_req):
+        yield {"type": "project_selection_required", "reason": "要读取代码，请先选择项目。",
+               "projects": [{"id": "project-1", "title": "项目一"}]}
+        yield {"type": "token", "content": "请先选择项目"}
+        yield {"type": "done"}
+
+    async def should_not_decide(_req, _trigger):
+        raise AssertionError("B must not delegate an unbound project task")
+
+    monkeypatch.setattr(companion_b, "observe_chat", needs_project)
+    monkeypatch.setattr(processor, "decide", should_not_decide)
+    req = companion_b.ChatRequest(
+        messages=[companion_b.ChatMessage(role="user", content=trigger["content"])],
+        session_id="companion:one", project_id=None,
+    )
+    events = asyncio.run(_collect(processor._run_turn(req, trigger)))
+    assert events[0]["type"] == "project_selection_required"
+    assert events[-2]["action"] == "reply_user" and events[-2]["task_id"] is None
+    assert store.recent_tasks("companion:one") == []
+    reply = store.messages_after("companion:one", thread_id="companion:one:user-b")[-1]
+    assert "绑定项目" in reply["content"]
+
+
+def test_b_requests_project_before_inspecting_current_implementation(tmp_path, monkeypatch):
+    store = CompanionMessageStore(tmp_path / "runs.db")
+    trigger = store.append_user(
+        conversation_id="companion:one", content="看下 SNN 的现在的实现情况",
+        idempotency_key="unbound-snn", project_id=None, binding_version=None,
+    )
+    processor = CompanionBProcessor(store)
+
+    async def should_not_start_react(_req):
+        raise AssertionError("B must request a project before inspecting repository contents")
+        yield  # pragma: no cover
+
+    monkeypatch.setattr(companion_b, "observe_chat", should_not_start_react)
+    req = companion_b.ChatRequest(
+        messages=[companion_b.ChatMessage(role="user", content=trigger["content"])],
+        session_id="companion:one", project_id=None,
+    )
+    events = asyncio.run(_collect(processor._run_turn(req, trigger)))
+    assert [event["type"] for event in events] == [
+        "project_selection_required", "companion_b_decision", "done",
+    ]
+    assert events[1]["action"] == "reply_user" and events[1]["task_id"] is None
+    assert store.recent_tasks("companion:one") == []
+    reply = store.messages_after("companion:one", thread_id="companion:one:user-b")[-1]
+    assert "绑定项目" in reply["content"]
+
+
+def test_b_does_not_send_a_another_unbound_task_after_project_block(tmp_path, monkeypatch):
+    store = CompanionMessageStore(tmp_path / "runs.db")
+    store.create_task(
+        task_id="task-1", conversation_id="companion:one", objective="检查现有代码",
+        success_signal="给出证据", project_id=None, binding_version=None,
+    )
+    trigger = store.append_agent(
+        conversation_id="companion:one", task_id="task-1", channel="a_b",
+        sender="agent_a", kind="blocked", content="本轮需要处理：请先选择要绑定的项目。",
+        idempotency_key="a-blocked-project",
+    )
+    store.set_task_status("companion:one", "task-1", "waiting_for_b", allowed=("queued",))
+
+    async def should_not_start_react(_req):
+        raise AssertionError("B must not retry A before a project is bound")
+        yield  # pragma: no cover
+
+    monkeypatch.setattr(companion_b, "observe_chat", should_not_start_react)
+    req = companion_b.ChatRequest(
+        messages=[companion_b.ChatMessage(role="user", content=trigger["content"])],
+        session_id="companion:one", project_id=None,
+    )
+    events = asyncio.run(_collect(CompanionBProcessor(store)._run_turn(req, trigger)))
+    assert events[-2]["action"] == "reply_user" and events[-2]["task_id"] == "task-1"
+    assert store.count_a_turns("task-1") == 0
+    assert store.task_for_conversation("companion:one", "task-1")["status"] == "blocked"
+
+
 async def _collect(stream):
     return [event async for event in stream]
 

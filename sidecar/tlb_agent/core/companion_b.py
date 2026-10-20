@@ -71,6 +71,27 @@ _B_REACT_GUIDE = (
 )
 
 
+def _needs_project_before_b_react(trigger: dict) -> bool:
+    """Catch explicit repository work before B can delegate an unscoped A task."""
+    if trigger["project_id"] is not None:
+        return False
+    content = str(trigger["content"])
+    if trigger["sender"] == "agent_a":
+        return trigger["kind"] == "blocked" and "项目" in content and any(
+            term in content for term in ("选择", "绑定", "project_selection_required")
+        )
+    if trigger["sender"] != "user":
+        return False
+    project_work = any(term in content for term in ("项目", "仓库", "代码", "文件", "模块"))
+    current_implementation = any(term in content for term in (
+        "当前实现", "现在的实现", "现有实现", "目前的实现", "实现现状", "实现情况",
+    ))
+    action = any(term in content for term in (
+        "看", "查", "读", "分析", "检查", "核实", "修改", "修复", "删除", "拆除", "调整", "实现", "开发",
+    ))
+    return action and (project_work or current_implementation)
+
+
 class CompanionBProcessor:
     def __init__(self, store: CompanionMessageStore | None = None) -> None:
         self.store = store or get_companion_message_store()
@@ -158,26 +179,38 @@ class CompanionBProcessor:
     async def _run_turn(self, req: ChatRequest, trigger: dict) -> AsyncIterator[dict]:
         saved = self.store.b_decision(trigger["message_id"])
         if saved is None:
-            req.messages = [ChatMessage(role="user", content=json.dumps(
-                self._context_envelope(req.session_id, trigger), ensure_ascii=False
-            ))]
-            req.plugin_prompts.append(_B_REACT_GUIDE)
-            report: list[str] = []
-            completed = False
-            async for event in observe_chat(req):
-                kind = event.get("type")
-                if kind == "error":
-                    raise RuntimeError(str(event.get("message") or event.get("reason") or kind))
-                if kind == "token":
-                    report.append(str(event.get("content") or ""))
-                if kind == "done":
-                    completed = True
-                    continue
-                yield event
-            if not completed:
-                raise RuntimeError("B ReAct run ended without completion")
-            req._b_react_report = "".join(report)[-16000:]
-            decision = await self.decide(req, trigger)
+            project_selection_reason: str | None = None
+            if _needs_project_before_b_react(trigger):
+                project_selection_reason = "要查看或操作项目现有内容，请先选择项目。"
+                yield {"type": "project_selection_required", "reason": project_selection_reason}
+            else:
+                req.messages = [ChatMessage(role="user", content=json.dumps(
+                    self._context_envelope(req.session_id, trigger), ensure_ascii=False
+                ))]
+                req.plugin_prompts.append(_B_REACT_GUIDE)
+                report: list[str] = []
+                completed = False
+                async for event in observe_chat(req):
+                    kind = event.get("type")
+                    if kind == "error":
+                        raise RuntimeError(str(event.get("message") or event.get("reason") or kind))
+                    if kind == "project_selection_required":
+                        project_selection_reason = str(event.get("reason") or "需要先选择项目。")
+                    if kind == "token":
+                        report.append(str(event.get("content") or ""))
+                    if kind == "done":
+                        completed = True
+                        continue
+                    yield event
+                if not completed:
+                    raise RuntimeError("B ReAct run ended without completion")
+                req._b_react_report = "".join(report)[-16000:]
+            decision = (
+                BDecision(
+                    action="reply_user",
+                    reply_user=f"{project_selection_reason}请先在这段对话中绑定项目，然后重新发送任务。"
+                ) if project_selection_reason else await self.decide(req, trigger)
+            )
             saved = self.store.record_b_decision(trigger, decision.model_dump())
         decision = BDecision.model_validate(saved)
         task_id = self._apply(trigger, decision)

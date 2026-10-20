@@ -1367,6 +1367,31 @@ mod tests {
     }
 
     #[test]
+    fn started_companion_can_bind_its_first_project_but_cannot_switch_afterward() {
+        let mut entry = ConvMetaEntry {
+            id: "companion:b:one".into(),
+            owner: ConversationOwner::Companion,
+            title: "t".into(),
+            created_at: 1,
+            updated_at: 1,
+            title_generated: None,
+            compressed: None,
+            project_binding: None,
+            project_focus: None,
+            companion_b_started: Some(true),
+            note: None,
+            note_updated_at: None,
+            status: None,
+            archived_at: None,
+            llm_override: None,
+        };
+        apply_project_bind(&mut entry, "p1", "p1", None, true, 99).unwrap();
+        assert_eq!(entry.project_binding.as_ref().unwrap().project_id, "p1");
+        assert!(apply_project_bind(&mut entry, "p2", "p2", None, true, 100).is_err());
+        assert_eq!(entry.project_binding.as_ref().unwrap().project_id, "p1");
+    }
+
+    #[test]
     fn conversation_with_messages_cannot_rebind_project() {
         let mut entry = ConvMetaEntry {
             id: "c1".into(),

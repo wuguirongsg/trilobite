@@ -280,6 +280,36 @@ describe("CompanionWorkspace", () => {
       model: "alternate-model",
     }), "companion");
   });
+
+  it("offers a first project binding after B has started and keeps old unbound tasks blocked", async () => {
+    mocks.index = [{ ...conversation("companion:b:one", "未绑定对话"), companionBStarted: true }];
+    mocks.listProjects.mockResolvedValue([{ id: "project-1", title: "项目一", status: "active" }]);
+    mocks.listTasks.mockResolvedValue([{
+      task_id: "task-1", conversation_id: "companion:b:one", project_id: null,
+      binding_version: null, objective: "检查代码", success_signal: "有证据",
+      revision: 1, status: "blocked", created_at: 1_700_000_000,
+    }]);
+    mocks.bindProject.mockImplementation(async (id: string, projectId: string) => {
+      mocks.index = mocks.index.map((entry) => entry.id === id ? {
+        ...entry,
+        projectBinding: { vaultId: projectId, projectId, boundAt: 1, bindingVersion: 1 },
+      } : entry);
+      window.dispatchEvent(new Event("tlb:conv-index-changed"));
+    });
+    await act(async () => { root.render(<CompanionWorkspace />); await Promise.resolve(); });
+    await act(async () => { await Promise.resolve(); });
+
+    const picker = container.querySelector<HTMLSelectElement>("[aria-label='为 B 对话选择项目']")!;
+    expect(picker).toBeTruthy();
+    expect(picker.disabled).toBe(false);
+    expect(container.textContent).toContain("这段对话尚未绑定项目");
+    await act(async () => { picker.value = "project-1"; picker.dispatchEvent(new Event("change", { bubbles: true })); await Promise.resolve(); });
+
+    expect(mocks.bindProject).toHaveBeenCalledWith("companion:b:one", "project-1");
+    expect(container.textContent).toContain("项目已绑定");
+    expect(container.textContent).toContain("之前无项目作用域的任务仍保持阻塞");
+    expect(container.querySelector<HTMLSelectElement>("[aria-label='对话项目']")?.disabled).toBe(true);
+  });
 });
 
 it("does not reopen an approval prompt after its tool result is recorded", () => {

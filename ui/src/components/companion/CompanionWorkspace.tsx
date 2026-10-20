@@ -1,4 +1,4 @@
-import { Bot, ChevronDown, MessageCircle, Pause, Play, Plus, Send, Wrench, X } from "lucide-react";
+import { Bot, ChevronDown, FolderKanban, MessageCircle, Pause, Play, Plus, Send, Wrench, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -51,6 +51,7 @@ export default function CompanionWorkspace() {
   const [index, setIndex] = useState<ConvMeta[]>(() => getConvIndexSync());
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
+  const [projectListState, setProjectListState] = useState<"loading" | "ready" | "error">("loading");
   const [messages, setMessages] = useState<CompanionMessage[]>([]);
   const [messageConversationId, setMessageConversationId] = useState<string | null>(null);
   const [tasks, setTasks] = useState<CompanionTask[]>([]);
@@ -84,6 +85,9 @@ export default function CompanionWorkspace() {
     .sort((a, b) => b.updatedAt - a.updatedAt), [index]);
   const current = conversations.find((conversation) => conversation.id === conversationId);
   const selectedTask = tasks.find((task) => task.task_id === selectedTaskId);
+  const projectLocked = Boolean(current?.projectBinding && current.companionBStarted);
+  const oldUnboundTask = Boolean(current?.projectBinding && selectedTask?.project_id == null
+    && selectedTask?.status === "blocked");
   const visibleMessages = messageConversationId === conversationId ? messages : [];
   const visibleTaskMessages = taskMessageId === selectedTaskId ? taskMessages : [];
   const draft = conversationId ? drafts[conversationId] ?? "" : "";
@@ -170,9 +174,9 @@ export default function CompanionWorkspace() {
     window.addEventListener("tlb:conv-index-changed", onChanged);
     void refreshConvIndex().then(apply);
     void api.listProjects().then((items) => {
-      if (alive) setProjects(items);
+      if (alive) { setProjects(items); setProjectListState("ready"); }
     }).catch(() => {
-      if (alive) setProjects([]);
+      if (alive) { setProjects([]); setProjectListState("error"); }
     });
     return () => {
       alive = false;
@@ -270,7 +274,7 @@ export default function CompanionWorkspace() {
   }
 
   async function changeProject(projectId: string) {
-    if (!conversationId || !current || current.companionBStarted || binding || sending) return;
+    if (!conversationId || !current || projectLocked || binding || sending) return;
     setBinding(true);
     setError("");
     try {
@@ -357,7 +361,7 @@ export default function CompanionWorkspace() {
           <div className="companion-workspace__head-actions">
             {current && <label className="companion-workspace__project">
               <span>项目</span>
-              <select value={current.projectBinding?.projectId ?? ""} disabled={binding || sending || current.companionBStarted}
+              <select value={current.projectBinding?.projectId ?? ""} disabled={binding || sending || projectLocked}
                 onChange={(event) => void changeProject(event.target.value)} aria-label="对话项目">
                 <option value="">未绑定</option>
                 {projects.map((project) => <option key={project.id} value={project.id}>{project.title}</option>)}
@@ -369,6 +373,19 @@ export default function CompanionWorkspace() {
         </div>
         {error && <div className="companion-workspace__error" role="alert">{error}<button type="button" onClick={() => setError("")} aria-label="关闭提示"><X size={14} /></button></div>}
         {bTrace.error && <div className="companion-workspace__error" role="alert">读取 B 执行过程失败：{bTrace.error}</div>}
+        {current && !current.projectBinding && <div className="companion-workspace__project-notice" role="status">
+          <FolderKanban size={17} aria-hidden="true" />
+          <div><strong>这段对话尚未绑定项目</strong><span>讨论普通问题可以继续；读取或修改项目文件前，请先选择项目。绑定从下一条消息开始生效。</span></div>
+          {projects.length > 0 ? <select value="" disabled={binding || sending}
+            onChange={(event) => void changeProject(event.target.value)} aria-label="为 B 对话选择项目">
+            <option value="">选择项目…</option>
+            {projects.map((project) => <option key={project.id} value={project.id}>{project.title}</option>)}
+          </select> : <span className="companion-workspace__project-unavailable">{projectListState === "loading" ? "正在读取项目…" : projectListState === "error" ? "项目列表读取失败，请重开伙伴窗口后重试" : "暂无可选项目"}</span>}
+        </div>}
+        {oldUnboundTask && <div className="companion-workspace__project-notice is-followup" role="status">
+          <FolderKanban size={17} aria-hidden="true" />
+          <div><strong>项目已绑定</strong><span>之前无项目作用域的任务仍保持阻塞。请向 B 重新发送任务要求，新的执行才会使用当前项目。</span></div>
+        </div>}
         <div className="companion-workspace__messages" aria-live="polite" ref={messagePane}
           onScroll={(event) => { const node = event.currentTarget; messageAtBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80; }}>
           {!current ? <div className="companion-workspace__empty"><Bot size={28} /><h2>从这里和 B 开始</h2><p>新建会话后可以给 B 发消息。B 的回复与交给 A 的任务会分别显示在中栏和右栏。</p><button type="button" onClick={() => void createConversation()}>新建 B 对话</button></div>

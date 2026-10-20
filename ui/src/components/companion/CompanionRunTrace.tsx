@@ -72,14 +72,14 @@ export function blocksFromRunEvents(events: CompanionRunEvent[]): StreamBlock[] 
         name: event.name,
         input: event.input && typeof event.input === "object" ? event.input as Record<string, unknown> : {},
         status: "running",
-        ...(event.source === "snn" ? { source: "snn" as const } : {}),
       });
     } else if (event.type === "tool_end" && typeof event.name === "string") {
       blocks = applyToolEnd(blocks, event.name, typeof event.output === "string" ? event.output : undefined,
-        event.ok !== false, event.display as ToolDisplay | undefined,
-        event.source === "snn" ? "snn" : undefined);
+        event.ok !== false, event.display as ToolDisplay | undefined);
     } else if (event.type === "commentary" && typeof event.content === "string") {
       blocks.push({ type: "commentary", text: event.content });
+    } else if (event.type === "project_selection_required") {
+      blocks.push({ type: "commentary", text: typeof event.reason === "string" ? event.reason : "需要先选择项目。" });
     } else if (event.type === "reflection" && typeof event.content === "string") {
       blocks.push({ type: "reflection", text: event.content });
     }
