@@ -5,6 +5,8 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
+from tlb_agent.analysis.method_slots import COMPLEXITY_ORDER, max_complexity
+
 _METHODS = frozenset({"systems_thinking", "first_principles", "critical_thinking"})
 _STEP_STATUSES = frozenset({"pending", "active", "completed", "skipped"})
 _MAX_STEPS = 6
@@ -24,6 +26,7 @@ def build_analysis_outline(
     title: str,
     steps: list[Any],
     outline_id: str | None = None,
+    complexity: str | None = None,
 ) -> dict[str, Any]:
     resolved_method = (method or "").strip().lower()
     if resolved_method not in _METHODS:
@@ -61,6 +64,7 @@ def build_analysis_outline(
         "outline_id": outline_id or str(uuid.uuid4()),
         "method": resolved_method,
         "title": resolved_title,
+        "complexity": max_complexity(complexity),
         "steps": resolved_steps,
         "completed": sum(1 for step in resolved_steps if step["status"] == "completed"),
         "total": len(resolved_steps),
@@ -108,6 +112,8 @@ class AnalysisOutlineStore:
 
     def __init__(self) -> None:
         self._by_conversation: dict[str, dict[str, dict[str, Any]]] = {}
+        # 单向棘轮的落点：一次会话里出现过的最高强度，模型不能把它调低。
+        self._complexity_by_conversation: dict[str, str] = {}
 
     @classmethod
     def get(cls) -> "AnalysisOutlineStore":
@@ -133,6 +139,19 @@ class AnalysisOutlineStore:
             return None
         return next(reversed(bucket.values()))
 
+    def get_complexity(self, conversation_id: str) -> str | None:
+        return self._complexity_by_conversation.get(conversation_id)
+
+    def note_complexity(self, conversation_id: str, level: str | None) -> str:
+        """Raise (never lower) the conversation's analysis level; return the result."""
+        if not conversation_id:
+            return max_complexity(level)
+        current = self._complexity_by_conversation.get(conversation_id)
+        raised = max_complexity(current, level)
+        if COMPLEXITY_ORDER.get(raised, 0) >= COMPLEXITY_ORDER.get(current or "", 0):
+            self._complexity_by_conversation[conversation_id] = raised
+        return self._complexity_by_conversation[conversation_id]
+
 
 def format_analysis_outline_block(conversation_id: str) -> str:
     if not conversation_id:
@@ -140,12 +159,15 @@ def format_analysis_outline_block(conversation_id: str) -> str:
     outline = AnalysisOutlineStore.get().latest(conversation_id)
     if not outline:
         return ""
+    complexity = AnalysisOutlineStore.get().get_complexity(conversation_id)
     lines = [
         "【当前分析大纲】",
         "推进分析步骤时必须原样使用下面的 outline_id / step_id，禁止截断。",
         f"- outline_id={outline['outline_id']} | {outline['title']} | {outline['method']} | "
         f"{outline['completed']}/{outline['total']}",
     ]
+    if complexity:
+        lines.append(f"- 当前档位：{complexity}（只能升不能降）")
     for step in outline.get("steps") or []:
         lines.append(
             f"  - {step['id']} [{step['status']}] {step['title']}"

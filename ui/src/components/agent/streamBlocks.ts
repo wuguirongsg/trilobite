@@ -4,7 +4,9 @@ import type { A2uiSurfaceSnapshot } from "../a2ui/types";
 import type {
   AnalysisCheckpoint,
   AnalysisClaimKind,
+  AnalysisMethodSlot,
   AnalysisOutline,
+  AnalysisSlotReport,
   AnalysisStepStatus,
   Message,
   StreamBlock,
@@ -66,6 +68,37 @@ function asStringList(value: unknown): string[] {
     .slice(0, 12);
 }
 
+function parseSlotReports(value: unknown): AnalysisSlotReport[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => {
+    if (!item || typeof item !== "object") return [];
+    const id = String((item as { id?: unknown }).id ?? "").trim();
+    if (!id) return [];
+    const status =
+      String((item as { status?: unknown }).status ?? "done") === "skipped" ? "skipped" : "done";
+    const label = String((item as { label?: unknown }).label ?? "").trim();
+    const note = String((item as { note?: unknown }).note ?? "").trim();
+    const entry: AnalysisSlotReport = { id, status };
+    if (label) entry.label = label;
+    if (note) entry.note = note;
+    return [entry];
+  });
+}
+
+function parseMethodSlots(value: unknown): AnalysisMethodSlot[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => {
+    if (!item || typeof item !== "object") return [];
+    const id = String((item as { id?: unknown }).id ?? "").trim();
+    if (!id) return [];
+    const label = String((item as { label?: unknown }).label ?? "").trim() || id;
+    const question = String((item as { question?: unknown }).question ?? "").trim();
+    const entry: AnalysisMethodSlot = { id, label };
+    if (question) entry.question = question;
+    return [entry];
+  });
+}
+
 export function parseAnalysisCheckpoint(output: string): AnalysisCheckpoint | null {
   try {
     const parsed = JSON.parse(output) as {
@@ -80,6 +113,10 @@ export function parseAnalysisCheckpoint(output: string): AnalysisCheckpoint | nu
       outline_id?: unknown;
       step_id?: unknown;
       uncovered_steps?: unknown;
+      complexity?: unknown;
+      judgement?: unknown;
+      slots?: unknown;
+      method_slots?: unknown;
     };
     if (parsed.ok === false) return null;
     if (typeof parsed.checkpoint_id !== "string" || !parsed.checkpoint_id) return null;
@@ -120,6 +157,10 @@ export function parseAnalysisCheckpoint(output: string): AnalysisCheckpoint | nu
       objections: asStringList(parsed.objections),
       unresolvedQuestions: asStringList(parsed.unresolved_questions),
       uncoveredSteps: asStringList(parsed.uncovered_steps),
+      complexity: typeof parsed.complexity === "string" ? parsed.complexity : null,
+      judgement: typeof parsed.judgement === "string" ? parsed.judgement : "",
+      slots: parseSlotReports(parsed.slots),
+      methodSlots: parseMethodSlots(parsed.method_slots),
     };
   } catch {
     return null;
@@ -140,6 +181,7 @@ export function parseAnalysisOutline(output: string): AnalysisOutline | null {
       steps?: unknown;
       completed?: unknown;
       total?: unknown;
+      complexity?: unknown;
     };
     if (parsed.ok === false) return null;
     if (typeof parsed.outline_id !== "string" || !parsed.outline_id) return null;
@@ -167,6 +209,7 @@ export function parseAnalysisOutline(output: string): AnalysisOutline | null {
       steps,
       completed: typeof parsed.completed === "number" ? parsed.completed : steps.filter((s) => s.status === "completed").length,
       total: typeof parsed.total === "number" ? parsed.total : steps.length,
+      complexity: typeof parsed.complexity === "string" ? parsed.complexity : null,
     };
   } catch {
     return null;

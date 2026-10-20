@@ -158,7 +158,7 @@ _FULL_TIER_POLICY = """\
 - 查找具体路径时优先 list_dir 或 search_files，不用语义检索替代明确路径查找。研究检索可以逐步细化，但每次调用都应验证新的问题或补足证据缺口。
 - 新建文件使用 write_file；局部修改优先 edit_file（默认 mode=str_replace，配 old_str/new_str；其余 mode=insert/append/replace）。修改前先读取相关内容，长文件按行分段读取和定位（offset 为 1 基行号）。**禁止用 shell（sed -i / heredoc / cat > / tee）修改工作区文件**；shell_exec 只用于运行命令。仅当编辑工具无法表达时才用 shell 并说明原因；数据根等 vault 之外路径的写入本就必须走 shell，这是预期行为。
 - 目标清楚且确实需要跨多个步骤、跨时间推进时，可调用 create_plan 创建 3–8 个有产出的步骤。创建后必须停止，等待用户确认；同一轮禁止 start_plan 或 mark_step_complete。用户批准后再 start_plan，按步骤使用工具，每步 mark_step_complete。修改计划用 update_plan：只改不批则再次等待；边改边批可紧接着 start_plan。取消用 cancel_plan。已是 running 的计划直接继续，不必再批准。步骤的真实产出用 write_file 或 edit_file，不要声称保存为笔记。简单任务直接完成，已有计划先 list_conversation_plans 再推进。若已注入【当前对话计划】，必须原样使用其中的完整 plan_id，禁止截断。
-- 原因不清、多因素相互作用或存在竞争性解释时，先 submit_analysis_outline 写出所用思维模型和 2～6 个分析步骤，再按步骤在本对话取证，每步 mark_analysis_step，最后 submit_analysis_checkpoint。不要另起独立分析运行，也不要把分析方法拆成 create_plan。用户可改大纲或跳过步骤。简单事实和直接操作不必大纲。
+- 原因不清、多因素或存在竞争性解释时，先 submit_analysis_outline 选定思维模型并写出 2～6 个方向。它的返回值带该方法的**槽位清单**（要回答的维度，不是执行步骤）：提交检查点时用 slots 逐项回应，done 写结论，skipped 必须写清为什么不需要（写「不适用」会被拒绝）。强度由系统按用户措辞与取证事实判定，只能升不能降：simple 可全跳过但要用 judgement 说明为什么不需要展开；moderate 至少 2 个槽位 done 且 1 条反例；deep 除最多 1 个带理由的跳过外全部 done。不要另起独立分析运行，也不要把分析方法拆成 create_plan。简单事实和直接操作不必调用。
 - 系统会按请求注入已加载技能、技能目录、工具包与插件指引。命中未加载的专门能力时先 load_skill 或 load_tool_pack；具体方法以注入的指引和当前绑定工具 schema 为准。
 """
 
@@ -1084,6 +1084,7 @@ def _build_full_parent_tools(
     project_id: str | None = None,
     chapter_id: str | None = None,
     context_scope: dict | None = None,
+    user_text: str = "",
 ) -> list:
     """Resolve the full parent capability surface without the recursive Deep Analysis tool."""
     settings = AgentSettings()
@@ -1101,7 +1102,7 @@ def _build_full_parent_tools(
         + pack_tools
         + get_optional_tools(allowlist)
         + plan_tools
-        + build_analysis_tools(conversation_id)
+        + build_analysis_tools(conversation_id, user_text=user_text)
         + build_a2ui_tools(conversation_id)
     )
     from tlb_agent.rag.zim_library import ZimLibrary
@@ -1150,6 +1151,7 @@ def _build_tools(
     deep_analysis_event_sink=None,
     tool_execution_ledger: ToolExecutionLedger | None = None,
     inference: Any | None = None,
+    user_text: str = "",
 ) -> list:
     """组合 full 档父工具。深度分析走对话内检查点，不再挂嵌套子运行。
 
@@ -1163,6 +1165,7 @@ def _build_tools(
         loaded_pack_ids,
         project_id=project_id,
         chapter_id=chapter_id,
+        user_text=user_text,
         context_scope=context_scope,
     )
 
@@ -2374,6 +2377,19 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
             if process_prompt:
                 auto_skill_prompts.append(process_prompt)
                 auto_loaded_ids.add("project-process")
+        # 深度分析意图命中硬信号时，方法纪律不是可选能力：无论关键词匹配分高低都加载。
+        from tlb_agent.analysis.method_slots import COMPLEXITY_DEEP, signal_floor
+
+        if (
+            signal_floor(user_text) == COMPLEXITY_DEEP
+            and "analytical-thinking" not in auto_loaded_ids
+        ):
+            analysis_prompt = await asyncio.to_thread(
+                load_skill_prompt, "analytical-thinking", vault_path
+            )
+            if analysis_prompt:
+                auto_skill_prompts.append(analysis_prompt)
+                auto_loaded_ids.add("analytical-thinking")
     skill_state["loaded_ids"] = auto_loaded_ids
 
     # 向前端广播自动预加载的技能
@@ -2434,6 +2450,7 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
             project_id=authoritative_project_id,
             chapter_id=req.chapter_id if is_project_bound else None,
             context_scope=authoritative_context_scope,
+            user_text=user_text,
         )
     tools = _attach_visible_browser_tools(req, tools)
     # 工具白名单过滤（内在智能体 B 用它实现物理只读）：仅保留名单内的工具。
@@ -3211,6 +3228,7 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                     project_id=authoritative_project_id,
                     chapter_id=req.chapter_id if is_project_bound else None,
                     context_scope=authoritative_context_scope,
+                    user_text=user_text,
                 )
                 tool_map.clear()
                 tool_map.update({t.name: t for t in tools})

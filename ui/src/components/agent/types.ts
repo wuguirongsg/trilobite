@@ -36,6 +36,8 @@ export interface ConvMeta {
   archivedAt?: number | null;
   projectBinding?: ConversationProjectBinding | null;
   projectFocus?: ProjectFocusScope | null;
+  /** Host locks project rebinding after a B-ledger user message is accepted. */
+  companionBStarted?: boolean;
   /** 用户手写的会话备注（便利贴）。仅用户可写，不参与模型自动推理。 */
   note?: string | null;
   /** 备注最后修改时间（毫秒）。 */
@@ -104,6 +106,19 @@ export interface AnalysisOutlineStep {
   summary?: string;
 }
 
+export interface AnalysisMethodSlot {
+  id: string;
+  label: string;
+  question?: string;
+}
+
+export interface AnalysisSlotReport {
+  id: string;
+  status: "done" | "skipped";
+  label?: string;
+  note?: string;
+}
+
 export interface AnalysisOutline {
   outlineId: string;
   method: string;
@@ -111,6 +126,7 @@ export interface AnalysisOutline {
   steps: AnalysisOutlineStep[];
   completed: number;
   total: number;
+  complexity?: string | null;
 }
 
 export interface AnalysisCheckpoint {
@@ -126,6 +142,11 @@ export interface AnalysisCheckpoint {
   objections?: string[];
   unresolvedQuestions?: string[];
   uncoveredSteps?: string[];
+  // 方法槽位三态：done=已检验、skipped=已跳过（必须带判据）、未出现在 slots 里=未涉及。
+  complexity?: string | null;
+  judgement?: string;
+  slots?: AnalysisSlotReport[];
+  methodSlots?: AnalysisMethodSlot[];
 }
 
 export type StreamBlock =

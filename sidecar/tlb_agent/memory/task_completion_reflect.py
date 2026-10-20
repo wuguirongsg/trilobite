@@ -32,7 +32,8 @@ _GREETING_GOAL = re.compile(
     re.I,
 )
 _DEEP_ANALYSIS_GOAL = re.compile(
-    r"(深度分析|deep\s*analysis|run_deep_analysis|submit_analysis_checkpoint)",
+    r"(深度分析|系统思考|第一性原理|批判性审阅|证伪|钢人化|"
+    r"deep\s*analysis|run_deep_analysis|submit_analysis_checkpoint)",
     re.I,
 )
 _ANALYSIS_CHECKPOINT_TOOLS = frozenset({

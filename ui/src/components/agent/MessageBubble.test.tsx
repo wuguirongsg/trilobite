@@ -453,7 +453,7 @@ describe("MessageBubble timeline", () => {
         }}
       />,
     );
-    expect(html).toContain("分析大纲");
+    expect(html).toContain("分析方向");
     expect(html).toContain("界定系统");
     expect(html).toContain("对打假设");
     expect(html).not.toContain("submit_analysis_outline");
@@ -842,7 +842,7 @@ describe("MessageBubble process fold", () => {
       />,
     );
     expect(html).not.toContain("执行过程");
-    expect(html).toContain("分析大纲");
+    expect(html).toContain("分析方向");
     expect(html).not.toContain("submit_analysis_outline");
   });
 
