@@ -6,6 +6,7 @@ state in the same SQLite database, without treating token/tool events as speech.
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import threading
 import time
@@ -67,6 +68,13 @@ CREATE TABLE IF NOT EXISTS companion_cursors (
     recipient TEXT NOT NULL,
     consumed_seq INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY(thread_id, recipient)
+);
+CREATE TABLE IF NOT EXISTS companion_b_decisions (
+    trigger_message_id TEXT PRIMARY KEY,
+    conversation_id TEXT NOT NULL,
+    decision_json TEXT NOT NULL,
+    created_at REAL NOT NULL,
+    FOREIGN KEY(trigger_message_id) REFERENCES companion_messages(message_id)
 );
 """
 
@@ -158,6 +166,18 @@ class CompanionMessageStore:
         if row is None:
             raise ValueError("task_scope_mismatch")
         return dict(row)
+
+    def recent_tasks(self, conversation_id: str, *, limit: int = 8) -> list[dict[str, Any]]:
+        conversation_id = _conversation_id(conversation_id)
+        if not 1 <= limit <= 50:
+            raise ValueError("invalid_task_page")
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM companion_tasks WHERE conversation_id = ? "
+                "ORDER BY created_at DESC, rowid DESC LIMIT ?",
+                (conversation_id, limit),
+            ).fetchall()
+        return [dict(row) for row in rows]
 
     def append_user(
         self, *, conversation_id: str, content: str, idempotency_key: str,
@@ -323,6 +343,59 @@ class CompanionMessageStore:
                 (recipient, thread_id, recipient, limit),
             ).fetchall()
         return [dict(row) for row in rows]
+
+    def pending_b_conversations(self) -> list[str]:
+        """Recover user messages left in B's inbox after a sidecar restart."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT DISTINCT m.conversation_id FROM companion_messages m "
+                "LEFT JOIN companion_cursors c ON c.thread_id = m.thread_id "
+                "AND c.recipient = 'agent_b' "
+                "WHERE m.channel = 'user_b' AND m.recipient = 'agent_b' "
+                "AND m.seq > COALESCE(c.consumed_seq, 0)"
+            ).fetchall()
+        return [row[0] for row in rows]
+
+    def recent_b_context(self, conversation_id: str, *, before: dict[str, Any], limit: int = 24) -> list[dict[str, Any]]:
+        """Show processed agent output while hiding later queued user turns."""
+        conversation_id = _conversation_id(conversation_id)
+        if (before["conversation_id"] != conversation_id or before["channel"] != "user_b"
+                or before["sender"] != "user" or not 1 <= limit <= 100):
+            raise ValueError("invalid_b_context")
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM companion_messages WHERE conversation_id = ? "
+                "AND (sender <> 'user' OR (channel = 'user_b' AND seq <= ?)) "
+                "ORDER BY rowid DESC LIMIT ?",
+                (conversation_id, before["seq"], limit),
+            ).fetchall()
+        return [dict(row) for row in reversed(rows)]
+
+    def b_decision(self, trigger_message_id: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT decision_json FROM companion_b_decisions WHERE trigger_message_id = ?",
+                (trigger_message_id,),
+            ).fetchone()
+        return json.loads(row[0]) if row else None
+
+    def record_b_decision(self, trigger: dict[str, Any], decision: dict[str, Any]) -> dict[str, Any]:
+        if trigger["sender"] != "user" or trigger["recipient"] != "agent_b" or trigger["channel"] != "user_b":
+            raise ValueError("invalid_b_trigger")
+        payload = json.dumps(decision, ensure_ascii=False, sort_keys=True)
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute(
+                "SELECT decision_json FROM companion_b_decisions WHERE trigger_message_id = ?",
+                (trigger["message_id"],),
+            ).fetchone()
+            if row is not None:
+                return json.loads(row[0])
+            conn.execute(
+                "INSERT INTO companion_b_decisions VALUES (?, ?, ?, ?)",
+                (trigger["message_id"], trigger["conversation_id"], payload, time.time()),
+            )
+        return decision
 
 
 _store: CompanionMessageStore | None = None

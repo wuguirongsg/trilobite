@@ -12,6 +12,7 @@ import secrets
 from fastapi import APIRouter, Header, HTTPException, Query
 from pydantic import BaseModel, ConfigDict
 
+from tlb_agent.core.companion_b import get_companion_b_processor
 from tlb_agent.core.companion_messages import get_companion_message_store
 
 router = APIRouter(prefix="/internal/companion", tags=["companion-internal"])
@@ -34,7 +35,7 @@ def _require_host(token: str | None) -> None:
 
 
 @router.post("/messages/user")
-def submit_user_message(
+async def submit_user_message(
     body: HostUserMessage,
     x_tlb_host_token: str | None = Header(None),
 ) -> dict:
@@ -53,6 +54,7 @@ def submit_user_message(
             status_code=409 if code == "idempotency_conflict" else 400,
             detail=code,
         ) from exc
+    get_companion_b_processor().kick(body.conversation_id)
     return {"message": message}
 
 

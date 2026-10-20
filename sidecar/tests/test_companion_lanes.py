@@ -127,6 +127,11 @@ def test_lane_rejects_changed_task_binding_and_spoofed_project(tmp_path, monkeyp
             )
         with pytest.raises(ValueError, match="task_scope_mismatch"):
             await supervisor.start_companion_lane(
+                request("stale-b", "t1b"), role="b", expected_scope=("project-1", 1),
+                provider="openai",
+            )
+        with pytest.raises(ValueError, match="task_scope_mismatch"):
+            await supervisor.start_companion_lane(
                 request("wrong-task", "t2"), role="a", task_id="task-other", provider="openai"
             )
         monkeypatch.setattr(host_client, "get_companion_project_scope", lambda _: {

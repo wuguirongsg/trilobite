@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI
@@ -18,6 +19,11 @@ def store(tmp_path):
 def test_host_ingress_stamps_user_and_rejects_forged_source(monkeypatch, store):
     monkeypatch.setenv("TLB_HOST_TOKEN", "private-host-token")
     monkeypatch.setattr(companion_routes, "get_companion_message_store", lambda: store)
+    wakeups: list[str] = []
+    monkeypatch.setattr(
+        companion_routes, "get_companion_b_processor",
+        lambda: SimpleNamespace(kick=wakeups.append),
+    )
     app = FastAPI()
     app.include_router(companion_routes.router)
     client = TestClient(app)
@@ -47,6 +53,7 @@ def test_host_ingress_stamps_user_and_rejects_forged_source(monkeypatch, store):
     again = client.post(url, json=body, headers=headers)
     assert again.status_code == 200
     assert again.json()["message"]["message_id"] == message["message_id"]
+    assert wakeups == ["companion:one", "companion:one"]
     assert client.post(url, json={**body, "content": "另一条"}, headers=headers).status_code == 409
     assert client.get("/internal/companion/messages", params={
         "conversation_id": "companion:one", "thread_id": "companion:one:user-b"

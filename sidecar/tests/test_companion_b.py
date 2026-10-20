@@ -1,0 +1,213 @@
+from __future__ import annotations
+
+import asyncio
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from tlb_agent.core import companion_b, host_client
+from tlb_agent.core.chat_admission import chat_admission
+from tlb_agent.core.chat_run_supervisor import ChatRunSupervisor
+from tlb_agent.core.companion_b import BDecision, CompanionBProcessor
+from tlb_agent.core.companion_messages import CompanionMessageStore
+
+
+def _user(store: CompanionMessageStore, key: str, text: str = "请检查失败日志") -> dict:
+    return store.append_user(
+        conversation_id="companion:one", content=text,
+        idempotency_key=key, project_id="project-1", binding_version=2,
+    )
+
+
+def test_b_decision_replays_partial_delegate_without_duplicate_messages(tmp_path, monkeypatch):
+    store = CompanionMessageStore(tmp_path / "runs.db")
+    trigger = _user(store, "u1")
+    processor = CompanionBProcessor(store)
+    calls = 0
+
+    async def decide(_req, _trigger):
+        nonlocal calls
+        calls += 1
+        return BDecision(
+            action="both", reply_user="我会请 A 检查。", objective="定位失败原因",
+            success_signal="有日志路径和复现步骤", message_a="请检查失败日志并报告证据。",
+        )
+
+    monkeypatch.setattr(processor, "decide", decide)
+    real_append = store.append_agent
+    fail_once = True
+
+    def interrupted_append(**kwargs):
+        nonlocal fail_once
+        if kwargs["channel"] == "user_b" and fail_once:
+            fail_once = False
+            raise RuntimeError("simulated interruption after A message")
+        return real_append(**kwargs)
+
+    monkeypatch.setattr(store, "append_agent", interrupted_append)
+
+    async def run_once():
+        req = companion_b.ChatRequest(
+            messages=[companion_b.ChatMessage(role="user", content=trigger["content"])],
+            session_id="companion:one", project_id="project-1",
+        )
+        return [event async for event in processor._run_turn(req, trigger)]
+
+    with pytest.raises(RuntimeError, match="simulated interruption"):
+        asyncio.run(run_once())
+    task_id = f"companion-task:{companion_b.uuid.uuid5(companion_b.uuid.NAMESPACE_URL, trigger['message_id']).hex}"
+    assert len(store.messages_after(
+        "companion:one", thread_id=f"companion-task:{task_id}"
+    )) == 1
+    assert store.unconsumed(thread_id=trigger["thread_id"], recipient="agent_b")
+    assert asyncio.run(run_once())[-1]["type"] == "done"
+    assert calls == 1
+    reopened = CompanionMessageStore(store.db_path)
+    assert len(reopened.messages_after("companion:one", thread_id=f"companion-task:{task_id}")) == 1
+    user_thread = reopened.messages_after("companion:one", thread_id="companion:one:user-b")
+    assert [(m["sender"], m["content"]) for m in user_thread] == [
+        ("user", "请检查失败日志"), ("agent_b", "我会请 A 检查。")
+    ]
+    assert user_thread[-1]["task_id"] == task_id
+    assert reopened.unconsumed(thread_id=trigger["thread_id"], recipient="agent_b") == []
+
+
+def test_b_inbox_drains_serially_in_its_lane_and_recovers_pending(tmp_path, monkeypatch):
+    async def exercise():
+        chat_admission.reset()
+        store = CompanionMessageStore(tmp_path / "runs.db")
+        first = _user(store, "u1", "你好")
+        second = _user(store, "u2", "接着说")
+        assert store.pending_b_conversations() == ["companion:one"]
+        supervisor = ChatRunSupervisor(store.db_path)
+        monkeypatch.setattr(companion_b, "get_chat_supervisor", lambda: supervisor)
+        monkeypatch.setattr(host_client, "get_companion_project_scope", lambda _: {
+            "binding": {"projectId": "project-1", "bindingVersion": 2}
+        })
+
+        async def fake_prepare(req):
+            req._run_llm_config = {"provider": "openai", "model": "test", "baseUrl": ""}
+            return req._run_llm_config
+
+        monkeypatch.setattr("tlb_agent.core.chat_run_supervisor.prepare_run_llm", fake_prepare)
+        processor = CompanionBProcessor(store)
+        seen = []
+
+        async def decide(req, trigger):
+            assert req.origin == "inner_b" and req.tool_allowlist == []
+            seen.append(trigger["message_id"])
+            await asyncio.sleep(0.01)
+            return BDecision(action="reply_user", reply_user=f"收到 {trigger['content']}")
+
+        monkeypatch.setattr(processor, "decide", decide)
+        processor.recover_pending()
+        await processor._workers["companion:one"]
+        assert seen == [first["message_id"], second["message_id"]]
+        assert store.pending_b_conversations() == []
+        messages = store.messages_after("companion:one", thread_id="companion:one:user-b")
+        assert [m["content"] for m in messages if m["sender"] == "agent_b"] == [
+            "收到 你好", "收到 接着说"
+        ]
+        assert [r.lane_kind for r in supervisor.active_runs()] == []
+        assert chat_admission.snapshot() == []
+
+    asyncio.run(exercise())
+
+
+def test_b_decision_requires_message_and_task_evidence():
+    with pytest.raises(ValueError):
+        BDecision(action="reply_user")
+    with pytest.raises(ValueError):
+        BDecision(action="message_a", message_a="去执行")
+    assert BDecision(action="wait").action == "wait"
+
+
+def test_b_model_receives_bounded_source_envelopes_not_future_messages(tmp_path, monkeypatch):
+    store = CompanionMessageStore(tmp_path / "runs.db")
+    store.create_task(
+        task_id="task-1", conversation_id="companion:one", objective="检查",
+        success_signal="有证据", project_id="project-1", binding_version=2,
+    )
+    store.append_agent(
+        conversation_id="companion:one", task_id="task-1", channel="a_b",
+        sender="agent_a", kind="progress", content="找到日志路径",
+        idempotency_key="a1",
+    )
+    trigger = _user(store, "u1", "现在进度如何？")
+    _user(store, "u2", "下一条不能提前看到")
+    captured = {}
+
+    async def structured(_llm, _schema, messages, **_kwargs):
+        captured.update(json.loads(messages[1].content))
+        return SimpleNamespace(value=BDecision(action="reply_user", reply_user="已找到日志路径"))
+
+    monkeypatch.setattr(companion_b, "get_llm", lambda **_: object())
+    monkeypatch.setattr(companion_b, "invoke_structured_compat", structured)
+    req = companion_b.ChatRequest(
+        messages=[companion_b.ChatMessage(role="user", content=trigger["content"])],
+        session_id="companion:one",
+    )
+    decision = asyncio.run(CompanionBProcessor(store).decide(req, trigger))
+    assert decision.reply_user == "已找到日志路径"
+    assert captured["trigger"]["source"] == "user"
+    assert [(entry["source"], entry["channel"]) for entry in captured["messages"]] == [
+        ("agent_a", "a_b"), ("user", "user_b")
+    ]
+    assert captured["tasks"][0]["task_id"] == "task-1"
+    assert captured["tasks"][0]["status"] == "queued"
+    assert "下一条不能提前看到" not in json.dumps(captured, ensure_ascii=False)
+
+
+def test_queued_user_turn_sees_b_reply_written_after_its_arrival(tmp_path):
+    store = CompanionMessageStore(tmp_path / "runs.db")
+    first = _user(store, "u1", "先做什么？")
+    second = _user(store, "u2", "然后呢？")
+    store.append_agent(
+        conversation_id="companion:one", task_id=None, channel="user_b",
+        sender="agent_b", kind="message", content="先检查日志",
+        idempotency_key="b1",
+    )
+    context = store.recent_b_context("companion:one", before=second)
+    assert [entry["content"] for entry in context] == [
+        first["content"], second["content"], "先检查日志"
+    ]
+
+
+def test_stale_project_binding_is_reported_and_does_not_block_new_message(tmp_path, monkeypatch):
+    async def exercise():
+        chat_admission.reset()
+        store = CompanionMessageStore(tmp_path / "runs.db")
+        _user(store, "old")
+        store.append_user(
+            conversation_id="companion:one", content="新绑定下继续",
+            idempotency_key="new", project_id="project-1", binding_version=3,
+        )
+        supervisor = ChatRunSupervisor(store.db_path)
+        monkeypatch.setattr(companion_b, "get_chat_supervisor", lambda: supervisor)
+        monkeypatch.setattr(host_client, "get_companion_project_scope", lambda _: {
+            "binding": {"projectId": "project-1", "bindingVersion": 3}
+        })
+
+        async def fake_prepare(req):
+            req._run_llm_config = {"provider": "openai", "model": "test", "baseUrl": ""}
+            return req._run_llm_config
+
+        monkeypatch.setattr("tlb_agent.core.chat_run_supervisor.prepare_run_llm", fake_prepare)
+        processor = CompanionBProcessor(store)
+
+        async def decide(_req, trigger):
+            assert trigger["content"] == "新绑定下继续"
+            return BDecision(action="reply_user", reply_user="新项目已接收")
+
+        monkeypatch.setattr(processor, "decide", decide)
+        processor.recover_pending()
+        await processor._workers["companion:one"]
+        messages = store.messages_after("companion:one", thread_id="companion:one:user-b")
+        assert [(m["kind"], m["content"]) for m in messages if m["sender"] == "agent_b"] == [
+            ("scope_changed", "项目绑定已变化，这条消息没有执行。请在当前项目下重新发送任务。"),
+            ("message", "新项目已接收"),
+        ]
+        assert store.pending_b_conversations() == []
+
+    asyncio.run(exercise())

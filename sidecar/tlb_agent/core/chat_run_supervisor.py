@@ -376,6 +376,7 @@ class ChatRunSupervisor:
         *,
         role: Literal["b", "a"],
         task_id: str | None = None,
+        expected_scope: tuple[str | None, int | None] | None = None,
         provider: str = "",
         base_url: str = "",
         runner: Callable[[object], AsyncIterator[dict]] | None = None,
@@ -419,6 +420,8 @@ class ChatRunSupervisor:
                 raise ValueError("task_scope_mismatch")
         requested_project = getattr(req, "project_id", None)
         if requested_project is not None and requested_project != project_id:
+            raise ValueError("task_scope_mismatch")
+        if role == "b" and expected_scope is not None and expected_scope != (project_id, binding_version):
             raise ValueError("task_scope_mismatch")
         req.project_id = project_id
         req.origin = "inner_b" if role == "b" else "inner_a"
@@ -601,6 +604,13 @@ class ChatRunSupervisor:
         return True
 
     def get_run(self, run_id: str) -> ChatRunRecord | None:
+        return self._store.get_run(run_id)
+
+    async def wait_for_run(self, run_id: str) -> ChatRunRecord | None:
+        """Wait for an internal run to release its admission lane."""
+        task = self._tasks.get(run_id)
+        if task is not None:
+            await asyncio.shield(task)
         return self._store.get_run(run_id)
 
     def active_runs(self) -> list[ChatRunRecord]:
