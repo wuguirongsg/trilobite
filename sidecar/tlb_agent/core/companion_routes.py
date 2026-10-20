@@ -13,6 +13,7 @@ from fastapi import APIRouter, Header, HTTPException, Query
 from pydantic import BaseModel, ConfigDict
 
 from tlb_agent.core.companion_b import get_companion_b_processor
+from tlb_agent.core.companion_a import get_companion_a_processor
 from tlb_agent.core.companion_messages import get_companion_message_store
 
 router = APIRouter(prefix="/internal/companion", tags=["companion-internal"])
@@ -24,6 +25,15 @@ class HostUserMessage(BaseModel):
     conversation_id: str
     content: str
     idempotency_key: str
+    project_id: str | None = None
+    binding_version: int | None = None
+
+
+class HostTaskControl(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    conversation_id: str
+    task_id: str
     project_id: str | None = None
     binding_version: int | None = None
 
@@ -88,3 +98,34 @@ def list_tasks(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {"tasks": tasks}
+
+
+@router.post("/tasks/pause")
+async def pause_task(body: HostTaskControl, x_tlb_host_token: str | None = Header(None)) -> dict:
+    _require_host(x_tlb_host_token)
+    store = get_companion_message_store()
+    try:
+        task = store.task_for_conversation(body.conversation_id, body.task_id)
+        if (task["project_id"], task["binding_version"]) != (body.project_id, body.binding_version):
+            raise ValueError("task_scope_mismatch")
+        return {"task": store.pause_task(body.conversation_id, body.task_id)}
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/tasks/resume")
+async def resume_task(body: HostTaskControl, x_tlb_host_token: str | None = Header(None)) -> dict:
+    _require_host(x_tlb_host_token)
+    store = get_companion_message_store()
+    try:
+        task = store.task_for_conversation(body.conversation_id, body.task_id)
+        if (task["project_id"], task["binding_version"]) != (body.project_id, body.binding_version):
+            raise ValueError("task_scope_mismatch")
+        resumed = store.resume_task(body.conversation_id, body.task_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if resumed["status"] == "queued":
+        get_companion_a_processor().kick(body.task_id)
+    else:
+        get_companion_b_processor().kick(body.conversation_id)
+    return {"task": resumed}

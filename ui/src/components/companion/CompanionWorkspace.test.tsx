@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   listProjects: vi.fn(),
   listMessages: vi.fn(),
   listTasks: vi.fn(),
+  controlTask: vi.fn(),
   submitMessage: vi.fn(),
   createConversation: vi.fn(),
   bindProject: vi.fn(),
@@ -33,6 +34,7 @@ vi.mock("./companionMessagesClient", async (importOriginal) => {
     ...original,
     listCompanionMessages: mocks.listMessages,
     listCompanionTasks: mocks.listTasks,
+    controlCompanionTask: mocks.controlTask,
     submitCompanionUserMessage: mocks.submitMessage,
     createCompanionBConversation: mocks.createConversation,
   };
@@ -156,5 +158,34 @@ describe("CompanionWorkspace", () => {
     expect(mocks.submitMessage).toHaveBeenNthCalledWith(2, mocks.submitMessage.mock.calls[0][0]);
     expect(composer.value).toBe("");
     expect(container.textContent).toContain("我发的新消息");
+  });
+
+  it("shows the task state returned by stop and continue", async () => {
+    const task: CompanionTask = {
+      task_id: "task-1", conversation_id: "companion:b:one", project_id: null,
+      binding_version: null, objective: "检查测试", success_signal: "提供测试结果",
+      revision: 1, status: "running", created_at: 1_700_000_000,
+    };
+    mocks.listTasks.mockResolvedValue([task]);
+    mocks.controlTask.mockResolvedValueOnce({ ...task, status: "pausing" })
+      .mockResolvedValueOnce({ ...task, status: "queued", revision: 2 });
+    await act(async () => {
+      root.render(<CompanionWorkspace />);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const stop = container.querySelector<HTMLButtonElement>("[aria-label='停止 A/B 任务']")!;
+    expect(stop).toBeTruthy();
+    await act(async () => { stop.click(); await Promise.resolve(); });
+    expect(mocks.controlTask).toHaveBeenCalledWith("companion:b:one", "task-1", "pause");
+    expect(container.textContent).toContain("停止中");
+    mocks.listTasks.mockResolvedValue([{ ...task, status: "paused" }]);
+    // A later server poll confirms that the active turn has settled.
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1600)); });
+    const resume = container.querySelector<HTMLButtonElement>("[aria-label='继续 A/B 任务']")!;
+    expect(resume).toBeTruthy();
+    await act(async () => { resume.click(); await Promise.resolve(); });
+    expect(mocks.controlTask).toHaveBeenCalledWith("companion:b:one", "task-1", "resume");
+    expect(container.textContent).toContain("等待 A 执行");
   });
 });

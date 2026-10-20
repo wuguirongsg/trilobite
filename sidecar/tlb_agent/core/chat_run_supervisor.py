@@ -606,6 +606,9 @@ class ChatRunSupervisor:
     def get_run(self, run_id: str) -> ChatRunRecord | None:
         return self._store.get_run(run_id)
 
+    def find_companion_turn(self, conversation_id: str, task_id: str, turn_id: str) -> ChatRunRecord | None:
+        return self._store.find_by_turn(conversation_id, turn_id, ("companion_a", task_id))
+
     async def wait_for_run(self, run_id: str) -> ChatRunRecord | None:
         """Wait for an internal run to release its admission lane."""
         task = self._tasks.get(run_id)

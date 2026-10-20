@@ -920,6 +920,7 @@ pub fn run() {
             commands::conv_history::submit_companion_user_message,
             commands::conv_history::list_companion_messages,
             commands::conv_history::list_companion_tasks,
+            commands::conv_history::control_companion_task,
             commands::conv_history::bind_conversation_project,
             commands::conv_history::unbind_conversation_project,
             commands::conv_history::update_conversation_project_focus,

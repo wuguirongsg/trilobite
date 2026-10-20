@@ -51,6 +51,15 @@ export async function listCompanionTasks(conversationId: string): Promise<Compan
   return result.tasks;
 }
 
+export async function controlCompanionTask(
+  conversationId: string, taskId: string, action: "pause" | "resume",
+): Promise<CompanionTask> {
+  const result = await invoke<{ task: CompanionTask }>("control_companion_task", {
+    id: conversationId, taskId, action,
+  });
+  return result.task;
+}
+
 export async function submitCompanionUserMessage(args: {
   conversationId: string;
   content: string;

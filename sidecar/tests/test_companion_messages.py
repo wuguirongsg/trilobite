@@ -121,6 +121,32 @@ def test_task_listing_requires_host_and_stays_in_conversation(monkeypatch, store
     }, headers=headers).json()["tasks"] == []
 
 
+def test_task_control_requires_host_scope_and_persists_pause_resume(monkeypatch, store):
+    monkeypatch.setenv("TLB_HOST_TOKEN", "private-host-token")
+    monkeypatch.setattr(companion_routes, "get_companion_message_store", lambda: store)
+    wakeups = []
+    monkeypatch.setattr(companion_routes, "get_companion_a_processor", lambda: SimpleNamespace(kick=wakeups.append))
+    store.create_task(task_id="task-1", conversation_id="companion:one", objective="检查",
+                      success_signal="有结果", project_id="project-1", binding_version=2)
+    app = FastAPI()
+    app.include_router(companion_routes.router)
+    client = TestClient(app)
+    body = {"conversation_id": "companion:one", "task_id": "task-1",
+            "project_id": "project-1", "binding_version": 2}
+    headers = {"x-tlb-host-token": "private-host-token"}
+    assert client.post("/internal/companion/tasks/pause", json=body).status_code == 403
+    assert client.post("/internal/companion/tasks/pause", json={**body, "sender": "agent_b"}, headers=headers).status_code == 422
+    assert client.post("/internal/companion/tasks/pause", json={**body, "conversation_id": "companion:other"}, headers=headers).status_code == 409
+    assert client.post("/internal/companion/tasks/pause", json={**body, "binding_version": 3}, headers=headers).status_code == 409
+    paused = client.post("/internal/companion/tasks/pause", json=body, headers=headers)
+    assert paused.json()["task"]["status"] == "paused"
+    assert CompanionMessageStore(store.db_path).task_for_conversation("companion:one", "task-1")["status"] == "paused"
+    resumed = client.post("/internal/companion/tasks/resume", json=body, headers=headers)
+    assert resumed.json()["task"]["status"] == "queued"
+    assert resumed.json()["task"]["revision"] == 2
+    assert wakeups == ["task-1"]
+
+
 def test_cross_conversation_task_and_bad_routes_rejected(store):
     store.create_task(
         task_id="task-1", conversation_id="companion:one",

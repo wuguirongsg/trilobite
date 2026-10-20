@@ -1,0 +1,202 @@
+"""Durable A inbox: each B message starts one bounded ReAct turn.
+
+A and B exchange ordinary ledger messages. The run supervisor records tool
+events separately so a dialogue message cannot masquerade as tool evidence.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import uuid
+
+from tlb_agent.core.chat_observer import observe_chat
+from tlb_agent.core.chat_run_supervisor import get_chat_supervisor
+from tlb_agent.core.companion_messages import CompanionMessageStore, get_companion_message_store
+from tlb_agent.core.models import ChatMessage, ChatRequest
+
+logger = logging.getLogger("tlb_agent.companion_a")
+
+_A_GUIDE = (
+    "你是伙伴智能体 A，正在与 B 进行一段独立的任务对话。"
+    "只执行 B 当前消息指定的工作，必要时使用已授权的工具；不要把未执行的动作说成结果。"
+    "本轮结束时给 B 汇报已完成的步骤、可核对证据、未完成项和需要的下一步。"
+    "你的输出会作为 A→B 消息，不会直接发给用户。"
+)
+
+
+class CompanionAProcessor:
+    def __init__(self, store: CompanionMessageStore | None = None) -> None:
+        self.store = store or get_companion_message_store()
+        self._workers: dict[str, asyncio.Task[None]] = {}
+
+    def kick(self, task_id: str) -> None:
+        worker = self._workers.get(task_id)
+        if worker is None or worker.done():
+            self._workers[task_id] = asyncio.create_task(self._drain(task_id))
+
+    def recover_pending(self) -> None:
+        self.store.mark_interrupted_tasks()
+        for task_id in self.store.pending_a_tasks():
+            self.kick(task_id)
+
+    async def _drain(self, task_id: str) -> None:
+        thread_id = f"companion-task:{task_id}"
+        retry_allowed = True
+        try:
+            while pending := self.store.unconsumed(thread_id=thread_id, recipient="agent_a", limit=1):
+                trigger = pending[0]
+                conversation_id = trigger["conversation_id"]
+                task = self.store.task_for_conversation(conversation_id, task_id)
+                if task["status"] != "queued":
+                    return
+                task = self.store.set_task_status(
+                    conversation_id, task_id, "running", allowed=("queued",)
+                )
+                request = self._request(trigger, task)
+                supervisor = get_chat_supervisor()
+                try:
+                    prior = next((run for revision in range(task["revision"] - 1, trigger["task_revision"] - 1, -1)
+                                  if (run := supervisor.find_companion_turn(
+                                      conversation_id, task_id,
+                                      f"a:{trigger['message_id']}:r{revision}",
+                                  )) is not None and run.status in {"completed", "awaiting_auth"}), None)
+                    if prior is not None:
+                        self._finalize(trigger, prior.run_id)
+                        continue
+                    result = await supervisor.start_companion_lane(
+                        request, role="a", task_id=task_id,
+                        expected_scope=(task["project_id"], task["binding_version"]),
+                        runner=observe_chat,
+                    )
+                    if result.kind == "busy":
+                        current = self.store.task_for_conversation(conversation_id, task_id)
+                        if current["status"] == "pausing":
+                            self.store.set_task_status(
+                                conversation_id, task_id, "paused", allowed=("pausing",)
+                            )
+                            return
+                        self.store.set_task_status(conversation_id, task_id, "queued", allowed=("running",))
+                        await asyncio.sleep(0.5)
+                        continue
+                    if result.run is None:
+                        raise RuntimeError("A run was not created")
+                    finished = await supervisor.wait_for_run(result.run.run_id)
+                    if finished is None or finished.status not in {"completed", "awaiting_auth"}:
+                        self.store.set_task_status(
+                            conversation_id, task_id, "interrupted", allowed=("running", "pausing")
+                        )
+                        logger.error("A run interrupted for %s: %s", task_id, finished.error if finished else "missing run")
+                        retry_allowed = False
+                        return
+                    self._finalize(trigger, finished.run_id)
+                except ValueError as exc:
+                    if str(exc) != "task_scope_mismatch":
+                        raise
+                    self.store.append_agent(
+                        conversation_id=conversation_id, task_id=task_id,
+                        channel="a_b", sender="agent_a", kind="blocked",
+                        content="项目绑定已变化，A 未执行这条指令。",
+                        idempotency_key=f"a-result:{trigger['message_id']}",
+                    )
+                    self.store.finish_agent_turn(
+                        trigger, recipient="agent_a", task_status="waiting_for_b",
+                        allowed=("running", "pausing"),
+                    )
+                    from tlb_agent.core.companion_b import get_companion_b_processor
+                    get_companion_b_processor().kick(conversation_id)
+                    logger.warning("A task scope changed: %s", task_id)
+                    retry_allowed = False
+                    return
+        except asyncio.CancelledError:
+            retry_allowed = False
+            raise
+        except Exception:
+            retry_allowed = False
+            logger.exception("A inbox stopped for %s", task_id)
+            try:
+                task = self.store.task_for_conversation(trigger["conversation_id"], task_id)
+                if task["status"] in {"running", "pausing"}:
+                    self.store.set_task_status(
+                        trigger["conversation_id"], task_id, "interrupted", allowed=("running", "pausing")
+                    )
+            except Exception:
+                logger.exception("Could not mark A task interrupted: %s", task_id)
+        finally:
+            self._workers.pop(task_id, None)
+            if retry_allowed and task_id in self.store.pending_a_tasks():
+                self.kick(task_id)
+
+    def _finalize(self, trigger: dict, run_id: str) -> None:
+        conversation_id = trigger["conversation_id"]
+        task_id = trigger["task_id"]
+        events = get_chat_supervisor().events_after(run_id)
+        failure = next((event for event in events if event.get("type") in {
+            "error", "auth_required", "project_selection_required"
+        }), None)
+        narrative = "".join(str(event.get("content") or "") for event in events if event.get("type") == "token").strip()
+        tool_events = [event for event in events if event.get("type") == "tool_end"]
+        if failure:
+            content = f"本轮需要处理：{failure.get('message') or failure.get('reason') or failure['type']}"
+            kind = "blocked"
+        else:
+            content = narrative or f"本轮没有自然语言结论；已记录 {len(tool_events)} 条工具结果，请 B 核对执行轨迹。"
+            kind = "result"
+        if tool_events:
+            evidence = "\n".join(
+                f"- {event.get('name') or 'tool'}：{str(event.get('output') or '')[:300]}"
+                for event in tool_events[-8:]
+            )
+            content += f"\n\n执行记录 {run_id}（最近 {min(len(tool_events), 8)} 条工具结果摘要）：\n{evidence}"
+        self.store.append_agent(
+            conversation_id=conversation_id, task_id=task_id,
+            channel="a_b", sender="agent_a", kind=kind,
+            content=content[:16000],
+            idempotency_key=f"a-result:{trigger['message_id']}",
+        )
+        current = self.store.task_for_conversation(conversation_id, task_id)
+        if current["status"] == "pausing":
+            self.store.finish_agent_turn(
+                trigger, recipient="agent_a", task_status="paused", allowed=("pausing",)
+            )
+        else:
+            self.store.finish_agent_turn(
+                trigger, recipient="agent_a", task_status="waiting_for_b", allowed=("running",)
+            )
+        if self.store.task_for_conversation(conversation_id, task_id)["status"] == "waiting_for_b":
+            from tlb_agent.core.companion_b import get_companion_b_processor
+            get_companion_b_processor().kick(conversation_id)
+
+    def _request(self, trigger: dict, task: dict) -> ChatRequest:
+        history = self.store.messages_after(
+            trigger["conversation_id"], thread_id=trigger["thread_id"], limit=100
+        )
+        history = [message for message in history if message["seq"] <= trigger["seq"]][-16:]
+        messages = [ChatMessage(
+            role="user" if message["sender"] == "agent_b" else "assistant",
+            content=message["content"],
+        ) for message in history]
+        if task["revision"] > trigger["task_revision"]:
+            messages[-1].content += (
+                "\n\n【恢复提示】此前执行曾停止或中断。先核对实际环境与已有结果，"
+                "不要直接重复可能已发生的外部副作用；证据不明确时向 B 报告。"
+            )
+        return ChatRequest(
+            messages=messages,
+            session_id=trigger["conversation_id"],
+            run_id=str(uuid.uuid4()),
+            turn_id=f"a:{trigger['message_id']}:r{task['revision']}",
+            project_id=task["project_id"],
+            plugin_prompts=[_A_GUIDE, f"任务目标：{task['objective']}\n完成信号：{task['success_signal']}"],
+        )
+
+
+_processor: CompanionAProcessor | None = None
+
+
+def get_companion_a_processor() -> CompanionAProcessor:
+    global _processor
+    store = get_companion_message_store()
+    if _processor is None or _processor.store.db_path != store.db_path:
+        _processor = CompanionAProcessor(store)
+    return _processor

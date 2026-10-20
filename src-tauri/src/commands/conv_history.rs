@@ -419,6 +419,51 @@ pub async fn list_companion_tasks(
     response.json().await.map_err(|_| "invalid companion task page".into())
 }
 
+/// Pause or resume one A/B task under the Host-owned conversation binding.
+#[tauri::command]
+pub async fn control_companion_task(
+    id: String,
+    task_id: String,
+    action: String,
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+) -> Result<serde_json::Value, String> {
+    require_companion_window(&window, &state)?;
+    if action != "pause" && action != "resume" {
+        return Err("invalid companion task action".into());
+    }
+    if !task_id.starts_with("companion-task:") || task_id.len() > 128 {
+        return Err("invalid companion task id".into());
+    }
+    let (project_id, binding_version) = {
+        let _guard = history_lock();
+        let index = read_index(&history_dir(&state));
+        let entry = companion_entry(&index, &id)?;
+        (
+            entry.project_binding.as_ref().map(|binding| binding.project_id.clone()),
+            entry.project_binding.as_ref().map(|binding| binding.binding_version),
+        )
+    };
+    let port = state.runtime.sidecar_port().ok_or("sidecar is not running")?;
+    let token = state.host_token.lock().map_err(|e| e.to_string())?
+        .clone().ok_or("host token is not ready")?;
+    let response = reqwest::Client::new()
+        .post(format!("http://127.0.0.1:{port}/internal/companion/tasks/{action}"))
+        .header("x-tlb-host-token", token)
+        .json(&serde_json::json!({
+            "conversation_id": id,
+            "task_id": task_id,
+            "project_id": project_id,
+            "binding_version": binding_version,
+        }))
+        .timeout(std::time::Duration::from_secs(10))
+        .send().await.map_err(|_| "companion task service unavailable".to_string())?;
+    if !response.status().is_success() {
+        return Err(format!("companion task control rejected ({})", response.status()));
+    }
+    response.json().await.map_err(|_| "invalid companion task control receipt".into())
+}
+
 fn ensure_entry(
     index: &mut Vec<ConvMetaEntry>,
     id: &str,

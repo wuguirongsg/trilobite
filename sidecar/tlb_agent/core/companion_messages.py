@@ -179,6 +179,157 @@ class CompanionMessageStore:
             ).fetchall()
         return [dict(row) for row in rows]
 
+    def set_task_status(
+        self, conversation_id: str, task_id: str, status: str,
+        *, allowed: tuple[str, ...], bump_revision: bool = False,
+    ) -> dict[str, Any]:
+        """Compare-and-set a task transition; controls never silently overwrite a new state."""
+        conversation_id = _conversation_id(conversation_id)
+        task_id = _text(task_id, "task_id", 128)
+        if status not in {"queued", "running", "waiting_for_b", "waiting_for_user", "paused", "pausing",
+                          "completed", "blocked", "interrupted", "awaiting_auth"}:
+            raise ValueError("invalid_task_status")
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute(
+                "SELECT * FROM companion_tasks WHERE task_id = ? AND conversation_id = ?",
+                (task_id, conversation_id),
+            ).fetchone()
+            if row is None:
+                raise ValueError("task_scope_mismatch")
+            if row["status"] not in allowed:
+                raise ValueError("invalid_task_transition")
+            conn.execute(
+                "UPDATE companion_tasks SET status = ?, revision = revision + ? WHERE task_id = ?",
+                (status, int(bump_revision), task_id),
+            )
+            return dict(conn.execute("SELECT * FROM companion_tasks WHERE task_id = ?", (task_id,)).fetchone())
+
+    def pause_task(self, conversation_id: str, task_id: str) -> dict[str, Any]:
+        task = self.task_for_conversation(conversation_id, task_id)
+        if task["status"] in {"paused", "pausing"}:
+            return task
+        if task["status"] == "running":
+            return self.set_task_status(conversation_id, task_id, "pausing", allowed=("running",))
+        return self.set_task_status(
+            conversation_id, task_id, "paused", allowed=("queued", "waiting_for_b", "awaiting_auth")
+        )
+
+    def resume_task(self, conversation_id: str, task_id: str) -> dict[str, Any]:
+        conversation_id = _conversation_id(conversation_id)
+        task_id = _text(task_id, "task_id", 128)
+        thread_id = f"companion-task:{task_id}"
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            task = conn.execute(
+                "SELECT * FROM companion_tasks WHERE task_id = ? AND conversation_id = ?",
+                (task_id, conversation_id),
+            ).fetchone()
+            if task is None:
+                raise ValueError("task_scope_mismatch")
+            if task["status"] == "pausing":
+                raise ValueError("task_still_stopping")
+            if task["status"] not in {"paused", "interrupted", "blocked", "awaiting_auth"}:
+                raise ValueError("invalid_task_transition")
+            reply = conn.execute(
+                "SELECT m.* FROM companion_messages m "
+                "LEFT JOIN companion_cursors c ON c.thread_id = m.thread_id AND c.recipient = 'agent_b' "
+                "WHERE m.thread_id = ? AND m.recipient = 'agent_b' "
+                "AND m.seq > COALESCE(c.consumed_seq, 0) ORDER BY m.seq LIMIT 1",
+                (thread_id,),
+            ).fetchone()
+            if reply is not None and reply["idempotency_key"].startswith("a-result:"):
+                # A's reply was committed before a crash. Reconcile its input
+                # cursor before B can send another message to this task.
+                trigger_id = reply["idempotency_key"][len("a-result:"):]
+                sent = conn.execute(
+                    "SELECT seq FROM companion_messages WHERE message_id = ? "
+                    "AND task_id = ? AND sender = 'agent_b' AND recipient = 'agent_a'",
+                    (trigger_id, task_id),
+                ).fetchone()
+                if sent is not None:
+                    conn.execute(
+                        "INSERT INTO companion_cursors(thread_id, recipient, consumed_seq) VALUES (?, 'agent_a', ?) "
+                        "ON CONFLICT(thread_id, recipient) DO UPDATE SET "
+                        "consumed_seq = MAX(companion_cursors.consumed_seq, excluded.consumed_seq)",
+                        (thread_id, sent["seq"]),
+                    )
+            status = "waiting_for_b" if reply is not None else "queued"
+            conn.execute(
+                "UPDATE companion_tasks SET status = ?, revision = revision + 1 WHERE task_id = ?",
+                (status, task_id),
+            )
+            return dict(conn.execute("SELECT * FROM companion_tasks WHERE task_id = ?", (task_id,)).fetchone())
+
+    def count_a_turns(self, task_id: str) -> int:
+        with self._connect() as conn:
+            return int(conn.execute(
+                "SELECT COUNT(*) FROM companion_messages WHERE task_id = ? "
+                "AND channel = 'a_b' AND sender = 'agent_b'",
+                (task_id,),
+            ).fetchone()[0])
+
+    def finish_agent_turn(self, trigger: dict[str, Any], *, recipient: Literal["agent_a", "agent_b"],
+                          task_status: str | None = None, allowed: tuple[str, ...] = ()) -> None:
+        """Commit inbox cursor and task state together after output is durable."""
+        if trigger["recipient"] != recipient or trigger["seq"] < 1:
+            raise ValueError("invalid_consumer_cursor")
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            if task_status is not None:
+                task = conn.execute(
+                    "SELECT status FROM companion_tasks WHERE task_id = ? AND conversation_id = ?",
+                    (trigger["task_id"], trigger["conversation_id"]),
+                ).fetchone()
+                if task is None:
+                    raise ValueError("task_scope_mismatch")
+                if task["status"] not in allowed:
+                    raise ValueError("invalid_task_transition")
+                conn.execute("UPDATE companion_tasks SET status = ? WHERE task_id = ?",
+                             (task_status, trigger["task_id"]))
+            conn.execute(
+                "INSERT INTO companion_cursors(thread_id, recipient, consumed_seq) "
+                "VALUES (?, ?, ?) ON CONFLICT(thread_id, recipient) DO UPDATE SET "
+                "consumed_seq = MAX(companion_cursors.consumed_seq, excluded.consumed_seq)",
+                (trigger["thread_id"], recipient, trigger["seq"]),
+            )
+
+    def mark_interrupted_tasks(self) -> int:
+        """A run in flight at process death has unknown external effects."""
+        with self._connect() as conn:
+            result = conn.execute(
+                "UPDATE companion_tasks SET status = 'interrupted' "
+                "WHERE status IN ('running', 'pausing')"
+            )
+            return result.rowcount
+
+    def pending_a_tasks(self) -> list[str]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT DISTINCT t.task_id FROM companion_tasks t "
+                "JOIN companion_messages m ON m.task_id = t.task_id "
+                "LEFT JOIN companion_cursors c ON c.thread_id = m.thread_id AND c.recipient = 'agent_a' "
+                "WHERE t.status = 'queued' AND m.recipient = 'agent_a' "
+                "AND m.seq > COALESCE(c.consumed_seq, 0)"
+            ).fetchall()
+        return [row[0] for row in rows]
+
+    def next_b_message(self, conversation_id: str) -> dict[str, Any] | None:
+        conversation_id = _conversation_id(conversation_id)
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT m.* FROM companion_messages m "
+                "LEFT JOIN companion_cursors c ON c.thread_id = m.thread_id AND c.recipient = 'agent_b' "
+                "LEFT JOIN companion_tasks t ON t.task_id = m.task_id "
+                "WHERE m.conversation_id = ? AND m.recipient = 'agent_b' "
+                "AND m.seq > COALESCE(c.consumed_seq, 0) "
+                "AND (m.channel = 'user_b' OR t.status NOT IN "
+                "('paused', 'pausing', 'interrupted', 'running', 'queued')) "
+                "ORDER BY m.rowid LIMIT 1",
+                (conversation_id,),
+            ).fetchone()
+        return dict(row) if row else None
+
     def append_user(
         self, *, conversation_id: str, content: str, idempotency_key: str,
         project_id: str | None, binding_version: int | None,
@@ -345,29 +496,41 @@ class CompanionMessageStore:
         return [dict(row) for row in rows]
 
     def pending_b_conversations(self) -> list[str]:
-        """Recover user messages left in B's inbox after a sidecar restart."""
+        """Recover messages from both B inboxes after a sidecar restart."""
         with self._connect() as conn:
             rows = conn.execute(
                 "SELECT DISTINCT m.conversation_id FROM companion_messages m "
                 "LEFT JOIN companion_cursors c ON c.thread_id = m.thread_id "
                 "AND c.recipient = 'agent_b' "
-                "WHERE m.channel = 'user_b' AND m.recipient = 'agent_b' "
-                "AND m.seq > COALESCE(c.consumed_seq, 0)"
+                "LEFT JOIN companion_tasks t ON t.task_id = m.task_id "
+                "WHERE m.recipient = 'agent_b' "
+                "AND m.seq > COALESCE(c.consumed_seq, 0) "
+                "AND (m.channel = 'user_b' OR t.status NOT IN "
+                "('paused', 'pausing', 'interrupted', 'running', 'queued'))"
             ).fetchall()
         return [row[0] for row in rows]
 
     def recent_b_context(self, conversation_id: str, *, before: dict[str, Any], limit: int = 24) -> list[dict[str, Any]]:
         """Show processed agent output while hiding later queued user turns."""
         conversation_id = _conversation_id(conversation_id)
-        if (before["conversation_id"] != conversation_id or before["channel"] != "user_b"
-                or before["sender"] != "user" or not 1 <= limit <= 100):
+        if (before["conversation_id"] != conversation_id or before["recipient"] != "agent_b"
+                or not 1 <= limit <= 100):
             raise ValueError("invalid_b_context")
         with self._connect() as conn:
+            if before["channel"] == "user_b":
+                user_seq = before["seq"]
+            else:
+                cursor = conn.execute(
+                    "SELECT consumed_seq FROM companion_cursors "
+                    "WHERE thread_id = ? AND recipient = 'agent_b'",
+                    (f"{conversation_id}:user-b",),
+                ).fetchone()
+                user_seq = int(cursor[0]) if cursor else 0
             rows = conn.execute(
                 "SELECT * FROM companion_messages WHERE conversation_id = ? "
                 "AND (sender <> 'user' OR (channel = 'user_b' AND seq <= ?)) "
                 "ORDER BY rowid DESC LIMIT ?",
-                (conversation_id, before["seq"], limit),
+                (conversation_id, user_seq, limit),
             ).fetchall()
         return [dict(row) for row in reversed(rows)]
 
@@ -380,7 +543,9 @@ class CompanionMessageStore:
         return json.loads(row[0]) if row else None
 
     def record_b_decision(self, trigger: dict[str, Any], decision: dict[str, Any]) -> dict[str, Any]:
-        if trigger["sender"] != "user" or trigger["recipient"] != "agent_b" or trigger["channel"] != "user_b":
+        if trigger["recipient"] != "agent_b" or (
+            trigger["sender"], trigger["channel"]
+        ) not in {("user", "user_b"), ("agent_a", "a_b")}:
             raise ValueError("invalid_b_trigger")
         payload = json.dumps(decision, ensure_ascii=False, sort_keys=True)
         with self._connect() as conn:

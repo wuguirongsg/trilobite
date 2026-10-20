@@ -1,4 +1,4 @@
-import { Bot, ChevronDown, MessageCircle, Plus, Send, Wrench, X } from "lucide-react";
+import { Bot, ChevronDown, MessageCircle, Pause, Play, Plus, Send, Wrench, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -7,7 +7,7 @@ import type { ConvMeta } from "../agent/types";
 import { api } from "../../lib/tauri";
 import type { ProjectSummary } from "../../types";
 import {
-  createCompanionBConversation, isBConversation, listCompanionMessages,
+  controlCompanionTask, createCompanionBConversation, isBConversation, listCompanionMessages,
   listCompanionTasks, mergeCompanionMessages, submitCompanionUserMessage,
   type CompanionMessage, type CompanionTask,
 } from "./companionMessagesClient";
@@ -15,6 +15,12 @@ import "./companionWorkspace.css";
 
 const PAGE_SIZE = 500;
 const POLL_MS = 1500;
+const TASK_STATUS: Record<string, string> = {
+  queued: "等待 A 执行", running: "A 正在执行", waiting_for_b: "等待 B 决策",
+  waiting_for_user: "等待你的指示", pausing: "停止中 · 当前轮次结束后生效",
+  paused: "已停止", completed: "已完成", blocked: "已阻塞",
+  interrupted: "执行中断 · 请核对后继续", awaiting_auth: "等待授权",
+};
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -42,6 +48,7 @@ export default function CompanionWorkspace() {
   const [sending, setSending] = useState(false);
   const [creating, setCreating] = useState(false);
   const [binding, setBinding] = useState(false);
+  const [controllingTaskId, setControllingTaskId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [taskPaneOpen, setTaskPaneOpen] = useState(false);
   const sendAttempt = useRef<{ conversationId: string; content: string; requestId: string } | null>(null);
@@ -230,6 +237,23 @@ export default function CompanionWorkspace() {
     }
   }
 
+  async function controlTask(action: "pause" | "resume") {
+    if (!conversationId || !selectedTask || controllingTaskId) return;
+    const taskId = selectedTask.task_id;
+    setControllingTaskId(taskId);
+    setError("");
+    try {
+      const updated = await controlCompanionTask(conversationId, taskId, action);
+      if (selectedConversation.current === conversationId) {
+        setTasks((previous) => previous.map((task) => task.task_id === taskId ? updated : task));
+      }
+    } catch (cause) {
+      setError(`${action === "pause" ? "停止" : "继续"}任务失败：${errorText(cause)}`);
+    } finally {
+      setControllingTaskId(null);
+    }
+  }
+
   return (
     <div className="companion-workspace">
       <aside className="companion-workspace__sidebar" aria-label="与 B 的会话列表">
@@ -300,13 +324,24 @@ export default function CompanionWorkspace() {
         </div>
         {!selectedTask ? <div className="companion-workspace__task-empty"><MessageCircle size={25} /><strong>暂无 A 任务</strong><p>B 决定交给 A 后，任务目标和双方消息会出现在这里。</p></div> : <>
           {tasks.length > 1 && <div className="companion-workspace__task-list" aria-label="选择 A 任务">{tasks.map((task) => <button key={task.task_id} type="button" className={task.task_id === selectedTaskId ? "is-active" : ""} onClick={() => setSelectedTaskId(task.task_id)}>{task.objective}</button>)}</div>}
-          <div className="companion-workspace__task-summary"><span className="companion-workspace__task-status">{selectedTask.status === "queued" ? "等待 A 执行" : selectedTask.status}</span><h2>{selectedTask.objective}</h2><p><strong>完成信号</strong>{selectedTask.success_signal}</p></div>
+          <div className="companion-workspace__task-summary">
+            <div className="companion-workspace__task-controls">
+              <span className="companion-workspace__task-status" role="status">{TASK_STATUS[selectedTask.status] ?? selectedTask.status}</span>
+              {["queued", "running", "waiting_for_b"].includes(selectedTask.status) &&
+                <button type="button" onClick={() => void controlTask("pause")} disabled={!!controllingTaskId} aria-label="停止 A/B 任务"><Pause size={13} />停止</button>}
+              {["paused", "interrupted", "awaiting_auth"].includes(selectedTask.status) &&
+                <button type="button" onClick={() => void controlTask("resume")} disabled={!!controllingTaskId} aria-label="继续 A/B 任务"><Play size={13} />{selectedTask.status === "interrupted" ? "核对后继续" : "继续"}</button>}
+            </div>
+            <h2>{selectedTask.objective}</h2><p><strong>完成信号</strong>{selectedTask.success_signal}</p>
+            {selectedTask.status === "pausing" && <small>当前 A 轮次仍可能完成工具调用；结束后不会自动开始下一轮。</small>}
+            {selectedTask.status === "interrupted" && <small>上次执行可能有未确认的外部结果。继续后 A 会先核对实际状态。</small>}
+          </div>
           <div className="companion-workspace__task-messages" ref={taskMessagePane}
             onScroll={(event) => { const node = event.currentTarget; taskAtBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80; }}>
             {visibleTaskMessages.map((message) => <article key={message.message_id} className="companion-workspace__task-message"><div><strong>{message.sender === "agent_a" ? "A" : "B"}</strong><time>{timeLabel(message.created_at)}</time></div><MessageBody content={message.content} /></article>)}
             {visibleTaskMessages.length === 0 && <p className="companion-workspace__task-message-empty">正在读取任务消息…</p>}
           </div>
-          {selectedTask.status === "queued" && <div className="companion-workspace__task-foot">A 尚未接入自动执行。这里显示的是已发送的任务消息。</div>}
+          <div className="companion-workspace__task-foot">A 与 B 的消息显示在这里；工具调用记录在对应执行轮次中。</div>
         </>}
       </aside>
     </div>

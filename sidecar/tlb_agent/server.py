@@ -89,7 +89,9 @@ async def _lifespan(_app: FastAPI):
         logger.warning("chat run supervisor disabled: app data directory is not configured")
     try:
         from tlb_agent.core.companion_b import get_companion_b_processor
+        from tlb_agent.core.companion_a import get_companion_a_processor
 
+        get_companion_a_processor().recover_pending()
         get_companion_b_processor().recover_pending()
     except RuntimeError:
         logger.warning("companion B inbox disabled: app data directory is not configured")

@@ -1,0 +1,200 @@
+from __future__ import annotations
+
+import asyncio
+
+from tlb_agent.core import companion_a, companion_b, companion_messages, host_client
+from tlb_agent.core.chat_admission import chat_admission
+from tlb_agent.core.chat_run_supervisor import ChatRunSupervisor
+from tlb_agent.core.companion_a import CompanionAProcessor
+from tlb_agent.core.companion_b import BDecision, CompanionBProcessor
+from tlb_agent.core.companion_messages import CompanionMessageStore
+from tlb_agent.core.models import ChatMessage, ChatRequest
+
+
+def _setup(tmp_path, monkeypatch):
+    store = CompanionMessageStore(tmp_path / "runs.db")
+    supervisor = ChatRunSupervisor(store.db_path)
+    monkeypatch.setattr(companion_messages, "get_companion_message_store", lambda: store)
+    monkeypatch.setattr(companion_a, "get_chat_supervisor", lambda: supervisor)
+    monkeypatch.setattr(companion_b, "get_chat_supervisor", lambda: supervisor)
+    monkeypatch.setattr(host_client, "get_companion_project_scope", lambda _: {
+        "binding": {"projectId": "project-1", "bindingVersion": 2}
+    })
+
+    async def prepare(req):
+        req._run_llm_config = {"provider": "openai", "model": "test", "baseUrl": ""}
+        return req._run_llm_config
+
+    monkeypatch.setattr("tlb_agent.core.chat_run_supervisor.prepare_run_llm", prepare)
+    a = CompanionAProcessor(store)
+    b = CompanionBProcessor(store)
+    monkeypatch.setattr(companion_a, "get_companion_a_processor", lambda: a)
+    monkeypatch.setattr(companion_b, "get_companion_b_processor", lambda: b)
+    return store, a, b
+
+
+async def _until(predicate):
+    for _ in range(100):
+        if predicate():
+            return
+        await asyncio.sleep(0.02)
+    raise AssertionError("companion loop did not settle")
+
+
+def test_a_result_returns_to_b_and_user(tmp_path, monkeypatch):
+    async def exercise():
+        chat_admission.reset()
+        store, a, b = _setup(tmp_path, monkeypatch)
+        seen = []
+
+        async def decide(_req, trigger):
+            seen.append(trigger["sender"])
+            if trigger["sender"] == "user":
+                return BDecision(action="both", reply_user="正在检查", objective="检查日志",
+                                 success_signal="给出日志路径", message_a="请检查日志")
+            return BDecision(action="reply_user", reply_user=f"A 报告：{trigger['content']}")
+
+        async def run_a(req):
+            assert req.origin == "inner_a"
+            yield {"type": "tool_end", "name": "read_file", "output": "log.txt"}
+            yield {"type": "token", "content": "日志路径 log.txt"}
+            yield {"type": "done"}
+
+        monkeypatch.setattr(b, "decide", decide)
+        monkeypatch.setattr(companion_a, "observe_chat", run_a)
+        store.append_user(conversation_id="companion:one", content="检查日志",
+                          idempotency_key="user-1", project_id="project-1", binding_version=2)
+        b.kick("companion:one")
+        await _until(lambda: bool(store.recent_tasks("companion:one")) and
+                     store.recent_tasks("companion:one")[0]["status"] == "completed")
+        task = store.recent_tasks("companion:one")[0]
+        exchange = store.messages_after("companion:one", thread_id=f"companion-task:{task['task_id']}")
+        assert [(m["sender"], m["kind"]) for m in exchange] == [
+            ("agent_b", "task"), ("agent_a", "result")
+        ]
+        assert seen == ["user", "agent_a"]
+        user_messages = store.messages_after("companion:one", thread_id="companion:one:user-b")
+        assert user_messages[-1]["content"].startswith("A 报告：日志路径 log.txt")
+        assert "read_file" in user_messages[-1]["content"]
+        assert store.unconsumed(thread_id=exchange[0]["thread_id"], recipient="agent_a") == []
+        assert store.unconsumed(thread_id=exchange[0]["thread_id"], recipient="agent_b") == []
+
+    asyncio.run(exercise())
+
+
+def test_pause_waits_for_current_a_turn_then_resume_wakes_b(tmp_path, monkeypatch):
+    async def exercise():
+        chat_admission.reset()
+        store, a, b = _setup(tmp_path, monkeypatch)
+        entered = asyncio.Event()
+        release = asyncio.Event()
+        b_after_a = []
+
+        async def decide(_req, trigger):
+            if trigger["sender"] == "user":
+                return BDecision(action="message_a", objective="检查", success_signal="有结果", message_a="检查")
+            b_after_a.append(trigger["message_id"])
+            return BDecision(action="reply_user", reply_user="已完成")
+
+        async def run_a(_req):
+            entered.set()
+            await release.wait()
+            yield {"type": "token", "content": "已检查"}
+            yield {"type": "done"}
+
+        monkeypatch.setattr(b, "decide", decide)
+        monkeypatch.setattr(companion_a, "observe_chat", run_a)
+        store.append_user(conversation_id="companion:one", content="做检查",
+                          idempotency_key="user-1", project_id="project-1", binding_version=2)
+        b.kick("companion:one")
+        await entered.wait()
+        task = store.recent_tasks("companion:one")[0]
+        assert store.pause_task("companion:one", task["task_id"])["status"] == "pausing"
+        release.set()
+        await _until(lambda: store.task_for_conversation("companion:one", task["task_id"])["status"] == "paused")
+        assert b_after_a == []
+        resumed = store.resume_task("companion:one", task["task_id"])
+        assert resumed["status"] == "waiting_for_b"
+        b.kick("companion:one")
+        await _until(lambda: store.task_for_conversation("companion:one", task["task_id"])["status"] == "completed")
+        assert len(b_after_a) == 1
+
+    asyncio.run(exercise())
+
+
+def test_resume_uses_completed_run_ledger_without_reexecuting_a(tmp_path, monkeypatch):
+    async def exercise():
+        chat_admission.reset()
+        store, a, b = _setup(tmp_path, monkeypatch)
+        store.create_task(task_id="task-1", conversation_id="companion:one", objective="检查",
+                          success_signal="有结果", project_id="project-1", binding_version=2)
+        trigger = store.append_agent(
+            conversation_id="companion:one", task_id="task-1", channel="a_b",
+            sender="agent_b", kind="task", content="检查", idempotency_key="b-task",
+        )
+        store.set_task_status("companion:one", "task-1", "running", allowed=("queued",))
+        supervisor = companion_a.get_chat_supervisor()
+        req = ChatRequest(messages=[ChatMessage(role="user", content="检查")],
+                          session_id="companion:one", project_id="project-1",
+                          turn_id=f"a:{trigger['message_id']}:r1")
+
+        async def prior_run(_req):
+            yield {"type": "token", "content": "已完成检查"}
+            yield {"type": "done"}
+
+        started = await supervisor.start_companion_lane(req, role="a", task_id="task-1", runner=prior_run)
+        assert (await supervisor.wait_for_run(started.run.run_id)).status == "completed"
+        a.recover_pending()
+        assert store.task_for_conversation("companion:one", "task-1")["status"] == "interrupted"
+
+        async def should_not_run(_req):
+            raise AssertionError("completed A tool run must not execute again")
+            yield {"type": "done"}
+
+        async def decide(_req, _trigger):
+            return BDecision(action="reply_user", reply_user="已完成检查")
+
+        monkeypatch.setattr(companion_a, "observe_chat", should_not_run)
+        monkeypatch.setattr(b, "decide", decide)
+        assert store.resume_task("companion:one", "task-1")["status"] == "queued"
+        a.kick("task-1")
+        await _until(lambda: store.task_for_conversation("companion:one", "task-1")["status"] == "completed")
+        messages = store.messages_after("companion:one", thread_id="companion-task:task-1")
+        assert messages[-1]["content"] == "已完成检查"
+        assert len(messages) == 2
+
+    asyncio.run(exercise())
+
+
+def test_b_and_a_can_continue_same_task_for_multiple_messages(tmp_path, monkeypatch):
+    async def exercise():
+        chat_admission.reset()
+        store, _a, b = _setup(tmp_path, monkeypatch)
+        a_calls = []
+
+        async def decide(_req, trigger):
+            if trigger["sender"] == "user":
+                return BDecision(action="message_a", objective="核对", success_signal="两项都有证据", message_a="先查第一项")
+            if "第一项" in trigger["content"]:
+                return BDecision(action="message_a", objective="核对", success_signal="两项都有证据", message_a="再查第二项")
+            return BDecision(action="reply_user", reply_user="两项均已核对")
+
+        async def run_a(req):
+            a_calls.append(req.messages[-1].content)
+            yield {"type": "token", "content": "第一项已核对" if len(a_calls) == 1 else "第二项已核对"}
+            yield {"type": "done"}
+
+        monkeypatch.setattr(b, "decide", decide)
+        monkeypatch.setattr(companion_a, "observe_chat", run_a)
+        store.append_user(conversation_id="companion:one", content="核对两项",
+                          idempotency_key="user-1", project_id="project-1", binding_version=2)
+        b.kick("companion:one")
+        await _until(lambda: bool(store.recent_tasks("companion:one")) and
+                     store.recent_tasks("companion:one")[0]["status"] == "completed")
+        task = store.recent_tasks("companion:one")[0]
+        assert store.count_a_turns(task["task_id"]) == 2
+        assert len(a_calls) == 2
+        exchange = store.messages_after("companion:one", thread_id=f"companion-task:{task['task_id']}")
+        assert [item["sender"] for item in exchange] == ["agent_b", "agent_a", "agent_b", "agent_a"]
+
+    asyncio.run(exercise())
