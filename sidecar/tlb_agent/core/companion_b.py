@@ -32,6 +32,7 @@ logger = logging.getLogger("tlb_agent.companion_b")
 
 class BDecision(BaseModel):
     action: Literal["reply_user", "message_a", "both", "wait"]
+    task_id: str | None = Field(default=None, max_length=128)
     reply_user: str = Field(default="", max_length=16000)
     objective: str = Field(default="", max_length=4000)
     success_signal: str = Field(default="", max_length=4000)
@@ -56,9 +57,13 @@ _SYSTEM = (
     "reply_user 是给用户的自然语言回复；message_a 是给伙伴 A 的自然语言任务消息，"
     "同时给出 objective 和可检验的 success_signal。A 是另一个持续对话的智能体，"
     "不是你的工具调用。需要 A 行动时写清任务范围与证据要求，不声称尚未发生的执行结果。"
+    "若用户回答了 A 此前的问题，要继续原任务时，把该任务的 task_id 填入 task_id；"
+    "新任务则不填。不要用别的任务 ID 冒充当前任务。"
     "用户任务属于用户委托，不要把它称作你的长期自主欲望。"
     "收到 A 的结果时，请判断完成信号是否满足；若不足，可继续给同一 A 任务发消息，"
     "也可先回复用户。不要把 A 的陈述当作已核实的事实。"
+    "收到 A 的 progress 时，若任务仍应推进，请给 A 发下一阶段消息；"
+    "收到 A 的 question 时，能回答则给 A 发答复，必须由用户决定时先向用户询问。"
     "当用户要求继续已有 A 任务，或要求落实项目改动、验证与提交时，优先把具体执行交给 A，"
     "由你跟踪目标、验收信号和结果，再向用户汇报。你仍拥有完整工具权限，可以自行调查或执行；"
     "若决定自己完成，必须根据实际工具证据说明做了什么，不要把调查当成完成，也不要声称 A 已执行。"
@@ -287,15 +292,32 @@ class CompanionBProcessor:
             raise ValueError("task_paused")
         if decision.action in {"message_a", "both"}:
             if not from_a:
-                task_id = f"companion-task:{uuid.uuid5(uuid.NAMESPACE_URL, trigger_id).hex}"
-                self.store.create_task(
-                    task_id=task_id, conversation_id=conversation_id,
-                    objective=decision.objective.strip(),
-                    success_signal=decision.success_signal.strip(),
-                    project_id=trigger["project_id"],
-                    binding_version=trigger["binding_version"],
-                )
-            elif self.store.count_a_turns(task_id) >= 6 and not any(
+                if decision.task_id:
+                    task_id = decision.task_id
+                    task = self.store.task_for_conversation(conversation_id, task_id)
+                    if (task["project_id"], task["binding_version"]) != (
+                        trigger["project_id"], trigger["binding_version"]
+                    ):
+                        raise ValueError("task_scope_mismatch")
+                    if task["status"] != "waiting_for_user" and not (
+                        task["status"] == "queued" and any(
+                            message["idempotency_key"] == f"b-to-a:{trigger_id}"
+                            for message in self.store.messages_after(
+                                conversation_id, thread_id=f"companion-task:{task_id}"
+                            )
+                        )
+                    ):
+                        raise ValueError("invalid_task_transition")
+                else:
+                    task_id = f"companion-task:{uuid.uuid5(uuid.NAMESPACE_URL, trigger_id).hex}"
+                    self.store.create_task(
+                        task_id=task_id, conversation_id=conversation_id,
+                        objective=decision.objective.strip(),
+                        success_signal=decision.success_signal.strip(),
+                        project_id=trigger["project_id"],
+                        binding_version=trigger["binding_version"],
+                    )
+            if self.store.count_a_turns(task_id) >= 6 and not any(
                 message["idempotency_key"] == f"b-to-a:{trigger_id}"
                 for message in self.store.messages_after(
                     conversation_id, thread_id=f"companion-task:{task_id}"
@@ -308,7 +330,8 @@ class CompanionBProcessor:
                     idempotency_key=f"b-budget:{trigger_id}",
                 )
                 self.store.finish_agent_turn(
-                    trigger, recipient="agent_b", task_status="blocked", allowed=("waiting_for_b",)
+                    trigger, recipient="agent_b", task_status="blocked" if from_a else None,
+                    allowed=("waiting_for_b",) if from_a else (),
                 )
                 return task_id
             self.store.append_agent(
@@ -317,6 +340,12 @@ class CompanionBProcessor:
                 content=decision.message_a.strip(),
                 idempotency_key=f"b-to-a:{trigger_id}",
             )
+            if not from_a and decision.task_id:
+                task = self.store.task_for_conversation(conversation_id, task_id)
+                if task["status"] == "waiting_for_user":
+                    self.store.set_task_status(
+                        conversation_id, task_id, "queued", allowed=("waiting_for_user",)
+                    )
         if decision.action in {"reply_user", "both"}:
             self.store.append_agent(
                 conversation_id=conversation_id, task_id=task_id,
@@ -326,11 +355,16 @@ class CompanionBProcessor:
             )
         next_status = None
         if from_a:
-            next_status = (
-                "queued" if decision.action in {"message_a", "both"}
-                else ("blocked" if trigger["kind"] == "blocked" else "completed")
-                if decision.action == "reply_user" else "waiting_for_user"
-            )
+            if decision.action in {"message_a", "both"}:
+                next_status = "queued"
+            elif decision.action == "wait":
+                next_status = "waiting_for_user"
+            elif trigger["kind"] == "blocked":
+                next_status = "blocked"
+            elif trigger["kind"] in {"progress", "question"}:
+                next_status = "waiting_for_user"
+            else:
+                next_status = "completed"
         self.store.finish_agent_turn(
             trigger, recipient="agent_b", task_status=next_status,
             allowed=("waiting_for_b",) if from_a else (),

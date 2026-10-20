@@ -25,6 +25,30 @@ async def _finished_react(_req):
     yield {"type": "done"}
 
 
+def test_b_resumes_waiting_task_idempotently_without_cross_project_reuse(tmp_path, monkeypatch):
+    store = CompanionMessageStore(tmp_path / "runs.db")
+    store.create_task(task_id="task-1", conversation_id="companion:one", objective="检查",
+                      success_signal="有证据", project_id="project-1", binding_version=2)
+    store.set_task_status("companion:one", "task-1", "waiting_for_user", allowed=("queued",))
+    processor = CompanionBProcessor(store)
+    monkeypatch.setattr("tlb_agent.core.companion_a.get_companion_a_processor",
+                        lambda: SimpleNamespace(kick=lambda _: None))
+    decision = BDecision(action="message_a", task_id="task-1", objective="检查",
+                         success_signal="有证据", message_a="按用户答复继续")
+    trigger = _user(store, "answer", "按甲继续")
+    assert processor._apply(trigger, decision) == "task-1"
+    assert processor._apply(trigger, decision) == "task-1"
+    assert store.task_for_conversation("companion:one", "task-1")["status"] == "queued"
+    assert store.count_a_turns("task-1") == 1
+
+    other_scope = store.append_user(conversation_id="companion:one", content="继续",
+                                    idempotency_key="wrong-project", project_id="project-2",
+                                    binding_version=1)
+    with pytest.raises(ValueError, match="task_scope_mismatch"):
+        processor._apply(other_scope, decision)
+    assert store.count_a_turns("task-1") == 1
+
+
 def test_b_decision_replays_partial_delegate_without_duplicate_messages(tmp_path, monkeypatch):
     store = CompanionMessageStore(tmp_path / "runs.db")
     trigger = _user(store, "u1")

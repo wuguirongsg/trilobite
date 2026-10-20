@@ -27,6 +27,9 @@ const TASK_STATUS: Record<string, string> = {
   paused: "已停止", completed: "已完成", blocked: "已阻塞",
   interrupted: "执行中断 · 请核对后继续", awaiting_auth: "等待授权",
 };
+const A_MESSAGE_KIND: Record<string, string> = {
+  progress: "阶段进展", question: "需要 B 答复", result: "执行结果", blocked: "执行受阻",
+};
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -418,7 +421,7 @@ export default function CompanionWorkspace() {
                 ? <CompanionRunTrace key={item.run.run_id} run={item.run} events={bTrace.events[item.run.run_id] ?? []} role="B" />
                 : <article key={item.message.message_id}
                   className={`companion-workspace__bubble ${item.message.sender === "user" ? "is-user" : item.message.sender === "agent_a" ? "is-a-report" : "is-b"}`}>
-                  <div className="companion-workspace__message-meta"><strong>{item.message.sender === "user" ? "我" : item.message.sender === "agent_a" ? "A → B" : "B"}</strong><time>{timeLabel(item.message.created_at)}</time>{item.message.sender === "agent_a" && <span>任务回复 · 抄送给你</span>}</div>
+                  <div className="companion-workspace__message-meta"><strong>{item.message.sender === "user" ? "我" : item.message.sender === "agent_a" ? "A → B" : "B"}</strong><time>{timeLabel(item.message.created_at)}</time>{item.message.sender === "agent_a" && <span>{A_MESSAGE_KIND[item.message.kind] ?? "任务回复"} · 抄送给你</span>}</div>
                   <MessageBody content={item.message.content} />
                   {item.message.sender === "agent_a" && item.message.task_id && tasks.some((task) => task.task_id === item.message.task_id) && <button type="button" className="companion-workspace__task-link"
                     onClick={() => { setSelectedTaskId(item.message.task_id); setTaskPaneOpen(true); }}>查看 B ↔ A 完整对话</button>}
@@ -453,7 +456,7 @@ export default function CompanionWorkspace() {
           <div className="companion-workspace__task-summary">
             <div className="companion-workspace__task-controls">
               <span className="companion-workspace__task-status" role="status">{TASK_STATUS[selectedTask.status] ?? selectedTask.status}</span>
-              {["queued", "running", "waiting_for_b"].includes(selectedTask.status) &&
+              {["queued", "running", "waiting_for_b", "waiting_for_user"].includes(selectedTask.status) &&
                 <button type="button" onClick={() => void controlTask("pause")} disabled={!!controllingTaskId} aria-label="停止 A/B 任务"><Pause size={13} />停止</button>}
               {["paused", "interrupted", "awaiting_auth"].includes(selectedTask.status) &&
                 <button type="button" onClick={() => void controlTask("resume")} disabled={!!controllingTaskId} aria-label="继续 A/B 任务"><Play size={13} />{selectedTask.status === "interrupted" ? "核对后继续" : "继续"}</button>}
@@ -467,7 +470,7 @@ export default function CompanionWorkspace() {
             {aTrace.error && <div className="companion-workspace__error" role="alert">读取 A 执行过程失败：{aTrace.error}</div>}
             {aTimeline.map((item) => item.type === "run"
               ? <CompanionRunTrace key={item.run.run_id} run={item.run} events={aTrace.events[item.run.run_id] ?? []} role="A" />
-              : <article key={item.message.message_id} className="companion-workspace__task-message"><div><strong>{item.message.sender === "agent_a" ? "A" : "B"}</strong><time>{timeLabel(item.message.created_at)}</time></div><MessageBody content={item.message.content} /></article>)}
+              : <article key={item.message.message_id} className="companion-workspace__task-message"><div><strong>{item.message.sender === "agent_a" ? "A" : "B"}</strong><time>{timeLabel(item.message.created_at)}</time>{item.message.sender === "agent_a" && A_MESSAGE_KIND[item.message.kind] && <span>{A_MESSAGE_KIND[item.message.kind]}</span>}</div><MessageBody content={item.message.content} /></article>)}
             {aTimeline.length === 0 && <p className="companion-workspace__task-message-empty">正在读取任务消息…</p>}
           </div>
           <div className="companion-workspace__task-foot">这里显示 B 与 A 的消息，以及 A 每轮的思考和工具调用。</div>

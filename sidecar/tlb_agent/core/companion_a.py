@@ -7,6 +7,7 @@ events separately so a dialogue message cannot masquerade as tool evidence.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import uuid
 
@@ -20,9 +21,30 @@ logger = logging.getLogger("tlb_agent.companion_a")
 _A_GUIDE = (
     "你是伙伴智能体 A，正在与 B 进行一段独立的任务对话。"
     "只执行 B 当前消息指定的工作，必要时使用已授权的工具；不要把未执行的动作说成结果。"
-    "本轮结束时给 B 汇报已完成的步骤、可核对证据、未完成项和需要的下一步。"
+    "每轮只推进一个有界阶段：需要 B 回答或决定时先停下并提问；完成一个阶段但任务未结束时报告进展，"
+    "等待 B 的下一条消息后再继续。不要自行假设 B 的答复。"
+    "本轮最终回复请只输出一个 JSON 对象，字段为 kind 和 message。"
+    "kind 只能是 progress（有待继续的阶段进展）、question（需要 B 答复）、result（本轮工作已完成）；"
+    "message 用自然语言给 B 交代已完成步骤、可核对证据、未完成项和需要的下一步。"
     "你的输出会作为 A→B 消息，不会直接发给用户。"
 )
+
+
+def _a_report(narrative: str) -> tuple[str, str]:
+    """Accept only an explicit final control envelope; preserve legacy prose."""
+    text = narrative.strip()
+    if text.startswith("```json") and text.endswith("```"):
+        text = text[7:-3].strip()
+    try:
+        report = json.loads(text)
+    except (TypeError, ValueError):
+        return "result", narrative
+    if not isinstance(report, dict) or report.get("kind") not in {"progress", "question", "result"}:
+        return "result", narrative
+    message = report.get("message")
+    if not isinstance(message, str) or not message.strip():
+        return "result", narrative
+    return report["kind"], message.strip()
 
 
 class CompanionAProcessor:
@@ -142,8 +164,8 @@ class CompanionAProcessor:
             content = f"本轮需要处理：{failure.get('message') or failure.get('reason') or failure['type']}"
             kind = "blocked"
         else:
-            content = narrative or f"本轮没有自然语言结论；已记录 {len(tool_events)} 条工具结果，请 B 核对执行轨迹。"
-            kind = "result"
+            kind, content = _a_report(narrative)
+            content = content or f"本轮没有自然语言结论；已记录 {len(tool_events)} 条工具结果，请 B 核对执行轨迹。"
         if tool_events:
             evidence = "\n".join(
                 f"- {event.get('name') or 'tool'}：{str(event.get('output') or '')[:300]}"

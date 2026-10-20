@@ -212,7 +212,8 @@ class CompanionMessageStore:
         if task["status"] == "running":
             return self.set_task_status(conversation_id, task_id, "pausing", allowed=("running",))
         return self.set_task_status(
-            conversation_id, task_id, "paused", allowed=("queued", "waiting_for_b", "awaiting_auth")
+            conversation_id, task_id, "paused",
+            allowed=("queued", "waiting_for_b", "waiting_for_user", "awaiting_auth")
         )
 
     def resume_task(self, conversation_id: str, task_id: str) -> dict[str, Any]:
@@ -254,7 +255,22 @@ class CompanionMessageStore:
                         "consumed_seq = MAX(companion_cursors.consumed_seq, excluded.consumed_seq)",
                         (thread_id, sent["seq"]),
                     )
-            status = "waiting_for_b" if reply is not None else "queued"
+            pending_a = conn.execute(
+                "SELECT 1 FROM companion_messages m "
+                "LEFT JOIN companion_cursors c ON c.thread_id = m.thread_id "
+                "AND c.recipient = 'agent_a' "
+                "WHERE m.thread_id = ? AND m.recipient = 'agent_a' "
+                "AND m.seq > COALESCE(c.consumed_seq, 0) LIMIT 1",
+                (thread_id,),
+            ).fetchone()
+            last_a = conn.execute(
+                "SELECT kind FROM companion_messages WHERE thread_id = ? "
+                "AND sender = 'agent_a' ORDER BY seq DESC LIMIT 1",
+                (thread_id,),
+            ).fetchone()
+            status = ("waiting_for_b" if reply is not None else
+                      "waiting_for_user" if pending_a is None and last_a is not None
+                      and last_a["kind"] in {"progress", "question"} else "queued")
             conn.execute(
                 "UPDATE companion_tasks SET status = ?, revision = revision + 1 WHERE task_id = ?",
                 (status, task_id),

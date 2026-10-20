@@ -173,7 +173,7 @@ describe("CompanionWorkspace", () => {
     mocks.listTasks.mockResolvedValue([task("task-1"), task("task-2")]);
     mocks.listAReplies.mockResolvedValue([{
       ...message("companion:b:one", "companion-task:task-2", 2, "agent_a", "A 给 B 的实际报告"),
-      task_id: "task-2", channel: "a_b", recipient: "agent_b", kind: "result",
+      task_id: "task-2", channel: "a_b", recipient: "agent_b", kind: "question",
       conversation_seq: 9, created_at: 1_700_000_002,
     }]);
     await act(async () => { root.render(<CompanionWorkspace />); await Promise.resolve(); });
@@ -181,6 +181,7 @@ describe("CompanionWorkspace", () => {
     const middle = container.querySelector("[aria-label='与 B 的对话']")!;
     const report = middle.querySelector(".companion-workspace__bubble.is-a-report")!;
     expect(report.textContent).toContain("A → B");
+    expect(report.textContent).toContain("需要 B 答复");
     expect(report.textContent).toContain("A 给 B 的实际报告");
     expect(mocks.listAReplies).toHaveBeenCalledWith(expect.objectContaining({
       conversationId: "companion:b:one", afterCursor: 0,
