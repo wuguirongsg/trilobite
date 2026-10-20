@@ -92,6 +92,11 @@ rtk proxy env SNN_TEST_WORKER=/Users/wuguirong/sourceCode/trilobite/.build/snn-p
 
 本机已保存 `enabled=true` 和绝对 worker/checkpoint 路径。仅源码模式读取，发布模式不自动读取；显式 `TLB_SNN_ENABLED=false` 优先关闭。配置缺失、损坏、超长或含相对路径时忽略。读取在后台线程进行，正常聊天不增加外部服务请求。
 
+> **注（2026-10-20，commit 5c7c248）**：`TLB_SNN_ENABLED` 开关已于本次「拆除 SNN 自主工具执行」
+> 中移除，本节所述「显式置 false 关闭」的方式不再存在，`runtime.json` 的 `enabled` 只表示基座
+> 可见/可加载。现存环境变量只有 `TLB_SNN_WORKER` / `TLB_SNN_CHECKPOINT`，它们同样只决定
+> 基座能否加载，不驱动任何执行。
+
 `/health` 现在返回 `snn_prefetch` 的 enabled/ready/adapter 布尔状态与版本，不返回凭据或机器路径。ready核查执行程序存在且可执行、适配器版本和模型SHA-256；行为是否正确仍须按工具轨迹验证。
 
 重启前 `/chat/runs` 活动数为0。使用原命令 `pnpm tauri dev --no-watch --config src-tauri/tauri.no-watch.conf.json` 重启开发版。新 host PID 34086、新 sidecar PID 34580，健康检查实际返回：

@@ -237,6 +237,8 @@ export function applyToolStart(blocks: StreamBlock[] | undefined, tool: ToolCall
   return next;
 }
 
+// 2026-10-21 起末位不再有工具来源参数（原 `source?: ToolCall["source"]` 已移除，因当时唯一的
+// 设置方 chatRunClient 已停止传入）。JS 运行期对多传的实参保持容忍，调用签名其余部分不变。
 export function applyToolEnd(
   blocks: StreamBlock[] | undefined,
   name: string,
