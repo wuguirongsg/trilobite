@@ -9,6 +9,7 @@ from langchain_core.language_models import BaseChatModel, LanguageModelInput
 from langchain_core.messages import AIMessage, AIMessageChunk
 
 from .inference import InferenceOptions, InvocationPurpose, resolve_inference_options
+from .model_catalog import transport_root
 from .provider_adapters import (
     gateway_provider,
     opencode_endpoint,
@@ -433,9 +434,20 @@ def _build_chat_model(
 
     if adapter.client == "gemini":
         from langchain_google_genai import ChatGoogleGenerativeAI
+
         kwargs = {"model": model, **resolved.model_kwargs}
         if api_key:
             kwargs["google_api_key"] = api_key
+        if base_url:
+            # 指向非官方根地址（如 OpenCode 的 /inference/go/google）时，
+            # google-genai 会拼接 /{api_version}/models/{model}:generateContent。
+            kwargs["base_url"] = base_url.rstrip("/")
+            root = transport_root(routed_provider, "google")
+            if root is not None and root.api_version:
+                kwargs["api_version"] = root.api_version
+        if _uses_opencode_go(provider, base_url):
+            # google 客户端用 additional_headers，而不是 default_headers。
+            kwargs["additional_headers"] = _opencode_default_headers(session_id)
         return ChatGoogleGenerativeAI(**kwargs)  # type: ignore[arg-type]
 
     if adapter.client == "deepseek":
