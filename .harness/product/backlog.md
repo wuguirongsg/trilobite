@@ -34,6 +34,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-20] [用户·界面反馈，已落实] 伙伴窗口只保留三列工作台；移除旧版对话、自驱轨迹和重复的语音设置入口，语音设置仍在主设置页。旧数据先保留，避免界面收口时丢失历史。
+
 - [2026-10-19] [用户·DESIGN调查] **SNN时间序列模型**：核Microsoft SeqSNN、TS-LIF、SpikingSSM论文/作者代码；可研究事件时序预测与新奇信号，但预测误差不等于个人价值，时序状态不等于持续学习；未核即用权重/未训练或部署，见 `.harness/registry/decisions/2026-10-19-snn-temporal-models.md`。
 
 - [2026-10-19] [用户·DESIGN调查] **持续感知学习具体组件与用法**：拟先应用文本/OCR+BGE+River+SQLite跑通注意力学习，再按需加MobileCLIP2-S0、Silero VAD/whisper.cpp，CLAP后置；区分识别与价值判断，明确教师初始化/延迟用途反馈/低分抽查、检查点和重启恢复。仅Proposed、未安装/采集/训练，见 `docs/design/2026-10-19-perception-learning-stack.md`。
