@@ -4,8 +4,9 @@ A slot is a *question the method must answer*, not a work step.  Agents may skip
 slots — but a skipped slot has to carry a judgeable note.  That is the only
 difference between "I checked and it does not apply" and "I forgot to look".
 
-Complexity is resolved in one direction only: a declared level can be raised by
-hard signals or by observed facts, never lowered by the agent itself.
+Complexity is decided by the agent itself. Facts and user follow-ups can raise
+it afterwards; the only legal downgrade is an explicit user request for brevity.
+Keywords are hints about wording — never a gate on entry.
 """
 
 from __future__ import annotations
@@ -129,6 +130,39 @@ _MODERATE_SIGNALS = (
     "架构",
 )
 
+# 用户明示从简：唯一合法的降档通道，优先于任何自动判断。
+_SIMPLIFY_SIGNALS = (
+    "简单说",
+    "简单讲",
+    "简单说说",
+    "一句话",
+    "不用展开",
+    "别展开",
+    "不用分析",
+    "不需要分析",
+    "直接说",
+    "简短",
+    "少废话",
+    "tl;dr",
+    "just tell me",
+)
+
+# 追问是最强的"你刚才判轻了"信号——事后才出现，不参与事前定档。
+_FOLLOWUP_SIGNALS = (
+    "再想想",
+    "还有别的",
+    "还有别的原因",
+    "还有其他解释",
+    "确定吗",
+    "真的吗",
+    "根因呢",
+    "可是",
+    "但为什么",
+    "再深入",
+    "深一点",
+    "再挖",
+)
+
 
 def slots_for(method: str | None) -> tuple[MethodSlot, ...]:
     """Return the slot contract of a method; unknown method yields no slots."""
@@ -143,8 +177,13 @@ def slots_payload(method: str | None) -> list[dict[str, str]]:
     ]
 
 
-def signal_floor(user_text: str) -> str:
-    """Complexity floor implied by the user's own wording (deterministic)."""
+def signal_hint(user_text: str) -> str:
+    """用户措辞透露的档位**提示**，不再是档位地板。
+
+    历史教训：把关键词当前置门会双向失效——「要不要保留」不含分析词却被漏掉，
+    「根因」在排障对话里高频却被误锁成深档。所以这里只给提示，定档权归模型，
+    事实回填与用户授权负责纠偏。
+    """
     text = (user_text or "").lower()
     if not text:
         return COMPLEXITY_SIMPLE
@@ -153,6 +192,50 @@ def signal_floor(user_text: str) -> str:
     if any(signal in text for signal in _MODERATE_SIGNALS):
         return COMPLEXITY_MODERATE
     return COMPLEXITY_SIMPLE
+
+
+def wants_simplified(user_text: str) -> bool:
+    """用户明确要求从简：这是唯一合法的降档通道（外部授权覆盖机器判断）。"""
+    text = (user_text or "").lower()
+    return bool(text) and any(signal in text for signal in _SIMPLIFY_SIGNALS)
+
+
+def followup_complexity(user_text: str) -> str | None:
+    """用户追问说明上一步判断偏轻——事后信号，不参与事前定档。"""
+    text = (user_text or "").lower()
+    if not text:
+        return None
+    return COMPLEXITY_MODERATE if any(s in text for s in _FOLLOWUP_SIGNALS) else None
+
+
+def resolve_level(
+    *,
+    declared: str | None = None,
+    recorded: str | None = None,
+    fact: str | None = None,
+    followup: str | None = None,
+    simplified: bool = False,
+) -> tuple[str, str]:
+    """定档并返回 (level, trigger)。
+
+    用户明示从简 → 直接 simple；其余只升不降：事实与追问优先于模型声明，
+    模型声明优先于会话已记录档位。
+    """
+    if simplified:
+        return COMPLEXITY_SIMPLE, "user-simplify"
+    contributors = (
+        ("fact", fact),
+        ("followup", followup),
+        ("declared", declared),
+        ("recorded", recorded),
+    )
+    level = COMPLEXITY_SIMPLE
+    trigger = "default"
+    for name, value in contributors:
+        resolved = normalize_complexity(value)
+        if resolved and COMPLEXITY_ORDER[resolved] > COMPLEXITY_ORDER[level]:
+            level, trigger = resolved, name
+    return level, trigger
 
 
 def fact_floor(evidence_tool_calls: int) -> str:

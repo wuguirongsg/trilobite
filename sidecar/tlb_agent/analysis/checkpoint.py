@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import uuid
 from typing import Any
 
@@ -12,11 +13,14 @@ from tlb_agent.analysis.method_slots import (
     COMPLEXITY_DEEP,
     COMPLEXITY_MODERATE,
     evaluate_coverage,
+    followup_complexity,
     format_coverage_hint,
     max_complexity,
     parse_slots,
-    signal_floor,
+    resolve_level,
+    signal_hint,
     slots_payload,
+    wants_simplified,
 )
 from tlb_agent.analysis.outline import (
     AnalysisOutlineStore,
@@ -24,10 +28,22 @@ from tlb_agent.analysis.outline import (
     build_analysis_outline,
 )
 
+logger = logging.getLogger(__name__)
+
 _CLAIM_KINDS = frozenset({"fact", "inference", "assumption", "unknown"})
 _METHODS = frozenset({"systems_thinking", "first_principles", "critical_thinking"})
 _MAX_ITEMS = 12
 _MAX_TEXT = 500
+
+# 只用于日志与错误信息：让「为什么定成这一档」可追溯。
+_TRIGGER_LABELS = {
+    "default": "未声明，按简单处理",
+    "declared": "模型声明",
+    "recorded": "会话已记录档位",
+    "fact": "取证事实回填",
+    "followup": "用户追问",
+    "user-simplify": "用户要求从简",
+}
 
 
 def _trim(value: str, limit: int = _MAX_TEXT) -> str:
@@ -133,13 +149,14 @@ def build_analysis_checkpoint(
         )
     resolved_judgement = _trim(judgement, 300)
     resolved_slots = parse_slots(slots, resolved_method)
-    # 单向棘轮：已记录档位 / 显式声明 / 用户措辞硬信号 / 已完成步骤的事实回填，
-    # 四者取最高。模型只能升档，不能把已经判定为 deep 的分析下调成 simple。
-    level = max_complexity(
-        recorded_complexity,
-        complexity,
-        signal_floor(user_text),
-        fact_complexity,
+    # 定档权归模型：关键词只作提示，不参与定档。能改变档位的只有取证事实、
+    # 用户追问（事后信号），以及用户明确要求从简（唯一合法降档通道）。
+    level, trigger = resolve_level(
+        declared=complexity,
+        recorded=recorded_complexity,
+        fact=fact_complexity,
+        followup=followup_complexity(user_text),
+        simplified=wants_simplified(user_text),
     )
     strict = bool(complexity or slots is not None) or level == COMPLEXITY_DEEP
     coverage = evaluate_coverage(
@@ -151,7 +168,8 @@ def build_analysis_checkpoint(
     )
     if strict and not coverage["ok"]:
         raise ValueError(
-            f"检查点未达到 {level} 档要求：{format_coverage_hint(coverage)}"
+            f"检查点未达到 {level} 档要求（定档来源：{_TRIGGER_LABELS.get(trigger, trigger)}）："
+            f"{format_coverage_hint(coverage)}"
         )
     if not (
         resolved_conclusion
@@ -164,11 +182,13 @@ def build_analysis_checkpoint(
         or resolved_judgement
     ):
         raise ValueError("检查点不能为空：至少提供结论、主张、证据、反例、未决问题或未覆盖步骤")
-    return {
+    payload = {
         "ok": True,
         "checkpoint_id": str(uuid.uuid4()),
         "method": resolved_method,
         "complexity": level,
+        "trigger": trigger,
+        "signal_hint": signal_hint(user_text),
         "strict": strict,
         "judgement": resolved_judgement,
         "slots": resolved_slots,
@@ -183,6 +203,20 @@ def build_analysis_checkpoint(
         "unresolved_questions": resolved_questions,
         "uncovered_steps": resolved_uncovered,
     }
+    # 零成本埋点：没有这行，改完就无法判断它是变准了还是变懒了。
+    logger.info(
+        "analysis_decision level=%s trigger=%s method=%s strict=%s "
+        "slots_done=%s slots_skipped=%s claims=%s objections=%s",
+        level,
+        trigger,
+        resolved_method,
+        strict,
+        len(coverage["done"]),
+        len(coverage["skipped"]),
+        len(resolved_claims),
+        len(resolved_objections),
+    )
+    return payload
 
 
 def build_analysis_tools(conversation_id: str, user_text: str = "") -> list:
@@ -190,14 +224,24 @@ def build_analysis_tools(conversation_id: str, user_text: str = "") -> list:
     store = AnalysisOutlineStore.get()
 
     @tool
-    def submit_analysis_outline(method: str, title: str, steps: list) -> str:
-        """先提交本次深度分析大纲，让用户看见要用的思维模型和方向。
+    def submit_analysis_outline(
+        method: str,
+        title: str,
+        steps: list,
+        complexity: str = "",
+    ) -> str:
+        """提交本次分析的方向，让用户看见你要用哪个思维模型。
 
-        原因不清、多因素或竞争性解释时，在取证前先调用。steps 为 2～6 项
-        [{"id":"s1","title":"短标题","purpose":"这一步要回答什么"}]。
+        要不要用方法由你判断：真不需要就直接回答，不调用本工具。
+        要用时在这里声明力度——
+        - simple：只走方向，检查点需一句 judgement 说明为什么不逐维度展开
+        - moderate：至少 2 个维度给结论，且至少 1 条反例
+        - deep：除最多 1 个带理由的跳过外，所有维度给结论，且至少 1 条反例
+        用户明确说「简单说」之类会覆盖你的声明并降到 simple。
+
+        steps 为 2～6 项 [{"id":"s1","title":"短标题","purpose":"这一步要回答什么"}]。
         方法选 systems_thinking / first_principles / critical_thinking，步骤按问题裁剪，
         不要套死四相位，也不要改用 create_plan。同一轮可以接着分析，不必等人批准。
-        用户要改大纲时再次调用，传入完整新 steps。
 
         返回值里的 method_slots 是这个方法必须回答的维度清单（不是执行步骤）。
         提交检查点时用 slots 逐项回应，可标 skipped 但必须写判据。
@@ -206,18 +250,28 @@ def build_analysis_tools(conversation_id: str, user_text: str = "") -> list:
             outline = build_analysis_outline(method=method, title=title, steps=steps)
         except ValueError as exc:
             return json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False)
-        level = max_complexity(
-            store.get_complexity(conversation_id),
-            signal_floor(user_text),
+        level, trigger = resolve_level(
+            declared=complexity,
+            recorded=store.get_complexity(conversation_id),
+            followup=followup_complexity(user_text),
+            simplified=wants_simplified(user_text),
         )
         outline["complexity"] = level
         store.put(conversation_id, outline)
         store.note_complexity(conversation_id, level)
         payload = dict(outline)
         payload["method_slots"] = slots_payload(outline["method"])
+        payload["trigger"] = trigger
+        hint = signal_hint(user_text)
+        hint_note = (
+            f"用户措辞提示可能到 {hint} 档；若你判断确实如此，可再次调用并声明。"
+            if hint not in {level, "simple"}
+            else ""
+        )
         payload["next"] = (
-            f"当前档位 {level}。检查点用 slots 逐项回答上面的问句："
-            "done 写结论，skipped 必须写清为什么不需要（不能写「不适用」）。"
+            f"当前档位 {level}（{_TRIGGER_LABELS.get(trigger, trigger)}）。"
+            f"{hint_note}"
+            "检查点用 slots 逐项回答上面的问句：done 写结论，skipped 必须写清为什么不需要。"
         )
         return json.dumps(payload, ensure_ascii=False)
 
@@ -277,10 +331,11 @@ def build_analysis_tools(conversation_id: str, user_text: str = "") -> list:
         - {"id":"possible_delays","status":"skipped","note":"为什么这里没有延迟"}
         skipped 必须带可复核的 note；写「不适用」「无」会被拒绝。
 
-        强度由系统判定，你的声明只能升不能降：
+        力度由你判断，但会被事实抬高、或被用户「简单说」降低：
         - simple：可全部跳过，但必须用 judgement 一句话说明为什么不需要展开
         - moderate：至少 2 个槽位 done，且至少 1 条 objections
         - deep：除最多 1 个带理由的跳过外全部 done，且至少 1 条 objections
+        已取证 3 步以上、或用户在追问时，档位会自动升到 moderate 并要求补槽位。
 
         深度分析应先有大纲，并尽量按步骤 mark_analysis_step。思考和取证用普通工具。
         不要调用 run_deep_analysis，不要把分析方法拆成 create_plan。

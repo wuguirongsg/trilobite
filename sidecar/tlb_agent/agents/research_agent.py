@@ -158,7 +158,7 @@ _FULL_TIER_POLICY = """\
 - 查找具体路径时优先 list_dir 或 search_files，不用语义检索替代明确路径查找。研究检索可以逐步细化，但每次调用都应验证新的问题或补足证据缺口。
 - 新建文件使用 write_file；局部修改优先 edit_file（默认 mode=str_replace，配 old_str/new_str；其余 mode=insert/append/replace）。修改前先读取相关内容，长文件按行分段读取和定位（offset 为 1 基行号）。**禁止用 shell（sed -i / heredoc / cat > / tee）修改工作区文件**；shell_exec 只用于运行命令。仅当编辑工具无法表达时才用 shell 并说明原因；数据根等 vault 之外路径的写入本就必须走 shell，这是预期行为。
 - 目标清楚且确实需要跨多个步骤、跨时间推进时，可调用 create_plan 创建 3–8 个有产出的步骤。创建后必须停止，等待用户确认；同一轮禁止 start_plan 或 mark_step_complete。用户批准后再 start_plan，按步骤使用工具，每步 mark_step_complete。修改计划用 update_plan：只改不批则再次等待；边改边批可紧接着 start_plan。取消用 cancel_plan。已是 running 的计划直接继续，不必再批准。步骤的真实产出用 write_file 或 edit_file，不要声称保存为笔记。简单任务直接完成，已有计划先 list_conversation_plans 再推进。若已注入【当前对话计划】，必须原样使用其中的完整 plan_id，禁止截断。
-- 原因不清、多因素或存在竞争性解释时，先 submit_analysis_outline 选定思维模型并写出 2～6 个方向。它的返回值带该方法的**槽位清单**（要回答的维度，不是执行步骤）：提交检查点时用 slots 逐项回应，done 写结论，skipped 必须写清为什么不需要（写「不适用」会被拒绝）。强度由系统按用户措辞与取证事实判定，只能升不能降：simple 可全跳过但要用 judgement 说明为什么不需要展开；moderate 至少 2 个槽位 done 且 1 条反例；deep 除最多 1 个带理由的跳过外全部 done。不要另起独立分析运行，也不要把分析方法拆成 create_plan。简单事实和直接操作不必调用。
+- 要不要用分析方法由你自己判断，不必等关键词命中：真不需要就直接回答，别为了形式走一遍。要用时先 submit_analysis_outline 选定思维模型、写出 2～6 个方向，并在 complexity 里声明力度（simple/moderate/deep）。返回值带该方法的**槽位清单**（要回答的维度，不是执行步骤）：提交检查点时用 slots 逐项回应，done 写结论，skipped 必须写清为什么不需要（写「不适用」会被拒绝）。力度只会被事实抬高（取证多步、用户追问）或被用户「简单说」降低：simple 可全跳过但要用 judgement 说明为什么不展开；moderate 至少 2 个槽位 done 且 1 条反例；deep 除最多 1 个带理由的跳过外全 done。不要另起独立分析运行，也不要把分析方法拆成 create_plan。
 - 系统会按请求注入已加载技能、技能目录、工具包与插件指引。命中未加载的专门能力时先 load_skill 或 load_tool_pack；具体方法以注入的指引和当前绑定工具 schema 为准。
 """
 
@@ -2377,19 +2377,9 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
             if process_prompt:
                 auto_skill_prompts.append(process_prompt)
                 auto_loaded_ids.add("project-process")
-        # 深度分析意图命中硬信号时，方法纪律不是可选能力：无论关键词匹配分高低都加载。
-        from tlb_agent.analysis.method_slots import COMPLEXITY_DEEP, signal_floor
-
-        if (
-            signal_floor(user_text) == COMPLEXITY_DEEP
-            and "analytical-thinking" not in auto_loaded_ids
-        ):
-            analysis_prompt = await asyncio.to_thread(
-                load_skill_prompt, "analytical-thinking", vault_path
-            )
-            if analysis_prompt:
-                auto_skill_prompts.append(analysis_prompt)
-                auto_loaded_ids.add("analytical-thinking")
+        # 深度分析不再按关键词强制注入：措辞命中既是漏召回源（「要不要保留」不含
+        # 分析词），也是误锁源（「根因」在排障对话里高频）。是否加载交给技能目录
+        # 的相关性匹配与模型自己 load_skill；档位由模型声明，事实与用户授权纠偏。
     skill_state["loaded_ids"] = auto_loaded_ids
 
     # 向前端广播自动预加载的技能

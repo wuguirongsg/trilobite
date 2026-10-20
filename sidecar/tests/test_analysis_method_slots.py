@@ -10,10 +10,13 @@ from tlb_agent.analysis.method_slots import (
     COMPLEXITY_DEEP,
     COMPLEXITY_MODERATE,
     COMPLEXITY_SIMPLE,
+    followup_complexity,
     max_complexity,
     parse_slots,
-    signal_floor,
+    resolve_level,
+    signal_hint,
     slots_for,
+    wants_simplified,
 )
 from tlb_agent.analysis.outline import AnalysisOutlineStore
 
@@ -23,21 +26,58 @@ def _tools(conversation_id: str, user_text: str = ""):
     return {tool.name: tool for tool in build_analysis_tools(conversation_id, user_text=user_text)}
 
 
-def _outline(tools, method: str = "systems_thinking"):
-    return json.loads(tools["submit_analysis_outline"].invoke({
+def _outline(tools, method: str = "systems_thinking", complexity: str = ""):
+    request = {
         "method": method,
         "title": "延迟放大",
         "steps": [
             {"id": "s1", "title": "界定系统", "purpose": "边界与变量"},
             {"id": "s2", "title": "对打假设", "purpose": "竞争性解释"},
         ],
-    }))
+    }
+    if complexity:
+        request["complexity"] = complexity
+    return json.loads(tools["submit_analysis_outline"].invoke(request))
 
 
-def test_signal_floor_reads_user_wording() -> None:
-    assert signal_floor("帮我做个根因分析") == COMPLEXITY_DEEP
-    assert signal_floor("这个功能要不要保留，帮我评估一下") == COMPLEXITY_MODERATE
-    assert signal_floor("帮我把这个文件转成 csv") == COMPLEXITY_SIMPLE
+def test_signal_hint_reads_wording_without_locking_level() -> None:
+    assert signal_hint("帮我做个根因分析") == COMPLEXITY_DEEP
+    assert signal_hint("这个功能要不要保留，帮我评估一下") == COMPLEXITY_MODERATE
+    assert signal_hint("帮我把这个文件转成 csv") == COMPLEXITY_SIMPLE
+
+
+def test_wants_simplified_and_followup_are_recognised() -> None:
+    assert wants_simplified("简单说说就行，别展开") is True
+    assert wants_simplified("帮我做个根因分析") is False
+    assert followup_complexity("再想想，还有别的原因吗") == COMPLEXITY_MODERATE
+    assert followup_complexity("帮我转 csv") is None
+
+
+def test_resolve_level_defaults_to_simple_without_declaration() -> None:
+    """关键词不参与定档：模型不声明就是 simple，措辞只作提示。"""
+    level, trigger = resolve_level(declared=None, recorded=None)
+    assert level == COMPLEXITY_SIMPLE
+    assert trigger == "default"
+
+
+def test_resolve_level_prefers_facts_over_declaration() -> None:
+    level, trigger = resolve_level(
+        declared=COMPLEXITY_SIMPLE,
+        fact=COMPLEXITY_MODERATE,
+    )
+    assert level == COMPLEXITY_MODERATE
+    assert trigger == "fact"
+
+
+def test_resolve_level_user_simplify_overrides_everything() -> None:
+    level, trigger = resolve_level(
+        declared=COMPLEXITY_DEEP,
+        recorded=COMPLEXITY_DEEP,
+        fact=COMPLEXITY_MODERATE,
+        simplified=True,
+    )
+    assert level == COMPLEXITY_SIMPLE
+    assert trigger == "user-simplify"
 
 
 def test_max_complexity_is_monotonic() -> None:
@@ -152,17 +192,42 @@ def test_deep_level_requires_almost_all_slots() -> None:
 
 def test_outline_returns_method_slot_contract() -> None:
     tools = _tools("conv-slots", user_text="帮我做根因分析")
-    created = _outline(tools)
+    created = _outline(tools, complexity=COMPLEXITY_DEEP)
     assert created["complexity"] == COMPLEXITY_DEEP
+    assert created["trigger"] == "declared"
     assert [slot["id"] for slot in created["method_slots"]] == [
         slot.id for slot in slots_for("systems_thinking")
     ]
     assert "skipped 必须写清为什么不需要" in created["next"]
 
 
+def test_outline_without_declaration_does_not_lock_on_keywords() -> None:
+    """本次改动的核心：措辞命中深信号也不再自动定档，只提示。"""
+    tools = _tools("conv-hint-only", user_text="帮我做根因分析")
+    created = _outline(tools)
+    assert created["complexity"] == COMPLEXITY_SIMPLE
+    assert created["trigger"] == "default"
+    # 提示仍在，但由模型决定要不要采纳
+    assert "用户措辞提示可能到 deep 档" in created["next"]
+
+
+def test_user_simplify_downgrades_even_for_deep_wording() -> None:
+    tools = _tools("conv-simplify", user_text="简单说说，帮我做个根因分析")
+    created = _outline(tools, complexity=COMPLEXITY_DEEP)
+    assert created["complexity"] == COMPLEXITY_SIMPLE
+    assert created["trigger"] == "user-simplify"
+
+
+def test_followup_raises_level_post_hoc() -> None:
+    tools = _tools("conv-followup", user_text="再想想，还有别的原因吗")
+    created = _outline(tools)
+    assert created["complexity"] == COMPLEXITY_MODERATE
+    assert created["trigger"] == "followup"
+
+
 def test_checkpoint_cannot_downgrade_recorded_level() -> None:
     tools = _tools("conv-ratchet", user_text="帮我做根因分析")
-    created = _outline(tools)
+    created = _outline(tools, complexity=COMPLEXITY_DEEP)
     rejected = json.loads(tools["submit_analysis_checkpoint"].invoke({
         "conclusion": "重试放大了排队",
         "slots": [],
@@ -176,7 +241,7 @@ def test_checkpoint_cannot_downgrade_recorded_level() -> None:
 
 def test_checkpoint_accepts_deep_when_slots_are_answered() -> None:
     tools = _tools("conv-deep-ok", user_text="帮我做根因分析")
-    created = _outline(tools)
+    created = _outline(tools, complexity=COMPLEXITY_DEEP)
     contract = slots_for("systems_thinking")
     slots = [
         {"id": slot.id, "status": "done", "note": f"{slot.label}：已检验并记录结论"}
@@ -195,6 +260,7 @@ def test_checkpoint_accepts_deep_when_slots_are_answered() -> None:
     }))
     assert payload["ok"] is True
     assert payload["complexity"] == COMPLEXITY_DEEP
+    assert payload["trigger"] == "recorded"
     assert len(payload["slots"]) == len(contract)
 
 
