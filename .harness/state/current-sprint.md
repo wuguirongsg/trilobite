@@ -13,6 +13,7 @@
 **C06 运行证据增量（2026-10-20，experimental）**：Host 门禁读取 B/A 各自 run 与事件，三列工作台中栏/右栏分别重放思考和工具卡片；刷新/切换按会话、任务和 run 游标恢复。输入区复用主 Agent 的会话模型与思考深度控件，B/A 在后续轮次读取同一会话模型绑定与推理参数。伙伴相关后端 30、前端 21 项及 TypeScript、Rust 检查、生产前端构建通过；真实桌面模型/授权、长轮次负载与完整 C07 仍待验，C01–C07 `passes=false`。见 `docs/testing/2026-10-20-companion-run-trace.md`。
 **C06 项目选择增量（2026-10-20，experimental）**：已开始但未绑定的 B 会话可首次绑定项目；中栏常显项目选择提示，B 遇到明确的仓库现状/代码操作请求时先请求绑定，收到 research_agent 的项目选择事件或 A 的缺项目阻塞消息后也不再派发 A。此前无项目作用域的 A 任务继续阻塞，绑定后须重发任务。Python 33、前端 7、TypeScript、Rust 定向和前端生产构建通过；真实桌面绑定/重发及 C07 仍待验，C01–C07 `passes=false`。
 **C03/C06 分工与消息可见性增量（2026-10-20，experimental）**：B 的 ReAct 与派单提示改为默认让 A 落实已有任务和项目改动，B 的工具权限未收缩；A→B 回复按原始消息身份从 Host 门禁的账本跨任务读取，中栏显示为 A→B 抄送并链接右栏完整任务对话。Python 35、前端 8、TypeScript、Rust 检查及前端生产构建通过；真模型能否稳定优先委托、原生窗口重放/跨任务负载仍待验，C01–C07 `passes=false`。B 持久欲望仍延期。
+**C04 中途消息增量（2026-10-20，experimental）**：A 每个 ReAct 轮次结束可发送 progress/question/result，B 在同一任务回答并唤醒 A；需要用户决定时任务进入 waiting_for_user，用户答复可经 B 回到原任务。项目作用域、六轮预算和幂等续派保持校验；等待用户时停止/恢复保留原状态。中/右栏标明 A 消息类型。Python 39、UI 8、TypeScript 与生产构建通过；真模型格式遵循率、原生窗口多轮和 C05 工具前版本门仍待验，C01–C07 的相应 `passes=false`。见 `docs/testing/2026-10-20-companion-ab-continuation.md`。
 **上一 Sprint 交接（可见协作浏览器，未收口）**：H1–H5 及相关浏览器功能的现有 `passes=false` 保持不变，原生/真模型/Windows/站点验收继续独立跟进；以下浏览器记录为历史交接，不代表本期伙伴三方能力已实现。
 
 ## 浏览器阶段交接记录
