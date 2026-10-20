@@ -103,11 +103,12 @@ pub fn set_active_llm(
         cfg.llm.provider = provider.clone();
         cfg.llm.model = model.clone();
         cfg.llm.base_url = base_clone.filter(|s| !s.is_empty());
-        cfg.llm_profiles.insert(
-            provider.clone(),
+        let profile_base_url = cfg.llm.base_url.clone();
+        cfg.set_llm_profile(
+            &provider,
             LlmProfile {
                 model: model.clone(),
-                base_url: cfg.llm.base_url.clone(),
+                base_url: profile_base_url,
                 reasoning_effort: reasoning_effort
                     .clone()
                     .unwrap_or_else(trilobite_runtime::config::default_reasoning_effort),
@@ -125,7 +126,7 @@ pub fn set_active_llm(
 #[tauri::command]
 pub fn get_active_llm(state: State<'_, AppState>) -> ActiveLlm {
     let cfg = state.config.read().unwrap();
-    let profile = cfg.llm_profiles.get(&cfg.llm.provider);
+    let profile = cfg.llm_profile(&cfg.llm.provider, &cfg.llm.model);
     ActiveLlm {
         provider: cfg.llm.provider.clone(),
         model: cfg.llm.model.clone(),
@@ -139,8 +140,11 @@ pub fn get_active_llm(state: State<'_, AppState>) -> ActiveLlm {
     }
 }
 
+/// 返回全部已保存的按模型配置：`provider → model → profile`。
 #[tauri::command]
-pub fn get_llm_profiles(state: State<'_, AppState>) -> HashMap<String, LlmProfile> {
+pub fn get_llm_profiles(
+    state: State<'_, AppState>,
+) -> HashMap<String, HashMap<String, LlmProfile>> {
     state.config.read().unwrap().llm_profiles.clone()
 }
 
@@ -149,9 +153,10 @@ pub fn get_llm_profiles(state: State<'_, AppState>) -> HashMap<String, LlmProfil
 #[serde(rename_all = "camelCase")]
 pub struct LlmCatalogEntry {
     pub provider: String,
-    /// 该 Provider 已保存的 profile（含 model / baseUrl / 生成参数），未保存过则为 None。
-    pub profile: Option<LlmProfile>,
-    /// 该 Provider 的历史模型候选（最近使用置顶）。
+    /// 该 Provider 下已保存的模型配置（模型 ID → profile）。
+    /// 地址与生成参数挂在模型上，因此同一 Provider 的不同模型互不覆盖。
+    pub profiles: HashMap<String, LlmProfile>,
+    /// 该 Provider 的模型候选（历史模型 + 已保存模型，最近使用置顶）。
     pub models: Vec<String>,
     /// 是否已保存 API Key（不读取 Keychain 内容，仅看配置标记）。
     pub api_key_configured: bool,
@@ -176,22 +181,22 @@ pub fn get_llm_catalog(state: State<'_, AppState>) -> Vec<LlmCatalogEntry> {
         .into_iter()
         .filter(|p| !p.trim().is_empty() && !p.starts_with("voice_"))
         .map(|provider| {
-            let profile = cfg.llm_profiles.get(&provider).cloned();
+            let profiles = cfg.llm_profiles.get(&provider).cloned().unwrap_or_default();
             let mut models = cfg
                 .llm_model_history
                 .get(&provider)
                 .cloned()
                 .unwrap_or_default();
-            if let Some(p) = &profile {
-                if !p.model.trim().is_empty() && !models.contains(&p.model) {
-                    models.insert(0, p.model.clone());
+            for model in profiles.keys() {
+                if !model.trim().is_empty() && !models.contains(model) {
+                    models.push(model.clone());
                 }
             }
             LlmCatalogEntry {
                 api_key_configured: cfg.api_key_providers.contains(&provider),
                 is_local: crate::commands::sidecar::is_local_llm_provider(&provider),
                 provider,
-                profile,
+                profiles,
                 models,
             }
         })
@@ -236,8 +241,8 @@ pub fn save_llm_profile(
 ) -> Result<(), String> {
     state.update_config(|cfg| {
         remember_model(cfg, &provider, &model);
-        cfg.llm_profiles.insert(
-            provider,
+        cfg.set_llm_profile(
+            &provider,
             LlmProfile {
                 model,
                 base_url: base_url.filter(|s| !s.is_empty()),

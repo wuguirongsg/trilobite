@@ -67,14 +67,16 @@ export function ConversationLlmSelector({
   async function selectConversationLlm(entry: LlmCatalogEntry, model: string) {
     const id = selectedConversationId;
     if (!id) return;
+    // 地址与参数挂在模型上：取该模型自己的 profile，而不是 Provider 的那一份。
+    const profile = entry.profiles?.[model];
     const override: ConversationLlmOverride = {
       provider: entry.provider,
       model,
-      baseUrl: entry.profile?.base_url,
-      reasoningEffort: entry.profile?.reasoning_effort,
-      maxOutputTokens: entry.profile?.max_output_tokens,
-      temperature: entry.profile?.temperature,
-      contextWindowTokens: entry.profile?.context_window_tokens,
+      baseUrl: profile?.base_url,
+      reasoningEffort: profile?.reasoning_effort,
+      maxOutputTokens: profile?.max_output_tokens,
+      temperature: profile?.temperature,
+      contextWindowTokens: profile?.context_window_tokens,
       updatedAt: Date.now(),
     };
     setConvLlm(override);
@@ -130,11 +132,8 @@ export function ConversationLlmSelector({
           )}
           {llmCatalog.map((entry) => {
             const disabled = !entry.isLocal && !entry.apiKeyConfigured;
-            const models = entry.models.length
-              ? entry.models
-              : entry.profile?.model
-                ? [entry.profile.model]
-                : [];
+            const savedModels = Object.keys(entry.profiles ?? {});
+            const models = entry.models.length ? entry.models : savedModels;
             return (
               <div key={entry.provider} className="py-0.5">
                 <div className="px-2.5 py-0.5 text-[10px] font-mono text-on-surface-variant/70 flex items-center gap-1.5">

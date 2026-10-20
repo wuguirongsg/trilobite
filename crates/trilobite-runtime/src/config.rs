@@ -10,9 +10,14 @@ pub struct AppConfig {
     pub theme: String,
     pub git: GitConfig,
     pub llm: LlmConfig,
-    /// 各 Provider 的非敏感配置。API Key 始终只存系统安全存储。
-    #[serde(default)]
-    pub llm_profiles: HashMap<String, LlmProfile>,
+    /// 各 Provider 下按模型保存的非敏感配置（provider → model → profile）。
+    /// API Key 始终只存系统安全存储。
+    ///
+    /// 键是 `(provider, model)` 而不是仅 provider：聚合网关（OpenCode / OpenRouter /
+    /// 自建转发）下同一 Provider 的不同模型可能有各自的地址与推理/生成参数。
+    /// 旧配置是一层 `provider → profile`，由 `deserialize_llm_profiles` 自动升级。
+    #[serde(default, deserialize_with = "deserialize_llm_profiles")]
+    pub llm_profiles: HashMap<String, HashMap<String, LlmProfile>>,
     /// 各 Provider 用过的模型 ID（最近使用置顶，去重，有上限）。
     /// 仅作为设置界面的输入候选，不参与运行配置。
     #[serde(default)]
@@ -119,7 +124,41 @@ pub struct LlmConfig {
     pub base_url: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// 兼容旧配置：`llm_profiles` 曾经是 `provider → profile` 一层。
+///
+/// 读到旧形状时按 profile 自带的 `model` 升级为 `provider → model → profile`。
+/// 反序列化只在这里发生，写入永远是嵌套形状，因此重复读取幂等。
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum LlmProfilesCompat {
+    Nested(HashMap<String, HashMap<String, LlmProfile>>),
+    Flat(HashMap<String, LlmProfile>),
+}
+
+fn deserialize_llm_profiles<'de, D>(
+    deserializer: D,
+) -> Result<HashMap<String, HashMap<String, LlmProfile>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let compat = LlmProfilesCompat::deserialize(deserializer)?;
+    Ok(match compat {
+        LlmProfilesCompat::Nested(map) => map,
+        LlmProfilesCompat::Flat(map) => map
+            .into_iter()
+            .map(|(provider, profile)| {
+                let mut per_model = HashMap::new();
+                let model = profile.model.trim().to_string();
+                if !model.is_empty() {
+                    per_model.insert(model, profile);
+                }
+                (provider, per_model)
+            })
+            .collect(),
+    })
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LlmProfile {
     pub model: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -286,6 +325,20 @@ impl AppConfig {
         let json = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
         std::fs::write(path, json).map_err(|e| e.to_string())
     }
+
+    /// 读取某模型已保存的 profile。
+    pub fn llm_profile(&self, provider: &str, model: &str) -> Option<&LlmProfile> {
+        self.llm_profiles.get(provider)?.get(model.trim())
+    }
+
+    /// 写入（或覆盖）某模型的 profile；同 Provider 下其他模型不受影响。
+    pub fn set_llm_profile(&mut self, provider: &str, profile: LlmProfile) {
+        let model = profile.model.trim().to_string();
+        self.llm_profiles
+            .entry(provider.to_string())
+            .or_default()
+            .insert(model, profile);
+    }
 }
 
 #[cfg(test)]
@@ -364,6 +417,84 @@ mod tests {
         assert_eq!(config.voice.doubao.asr_resource_id, "volc.seedasr.sauc.duration");
         assert_eq!(config.voice.doubao.tts_resource_id, "seed-tts-2.0");
         assert_eq!(config.voice.credential_revision, 0);
+    }
+
+    #[test]
+    fn legacy_flat_llm_profiles_are_upgraded_per_model() {
+        let config: super::AppConfig = serde_json::from_str(
+            r#"{
+                "notes_dir": "/tmp/notes",
+                "language": "zh-CN",
+                "theme": "system",
+                "git": {"remote": "origin", "branch": "main", "commit_message_template": "c"},
+                "llm": {
+                    "provider": "opencode",
+                    "model": "gemini-4-argon-contributor",
+                    "api_key_env": "TLB_LLM_KEYS"
+                },
+                "llm_profiles": {
+                    "opencode": {
+                        "model": "gemini-4-argon-contributor",
+                        "base_url": "https://opencode.ai/inference/go/openai/v1"
+                    }
+                }
+            }"#,
+        )
+        .expect("legacy flat profiles should stay readable");
+
+        let per_model = config.llm_profiles.get("opencode").expect("provider kept");
+        assert_eq!(per_model.len(), 1);
+        assert_eq!(
+            per_model["gemini-4-argon-contributor"].base_url.as_deref(),
+            Some("https://opencode.ai/inference/go/openai/v1"),
+        );
+
+        // 写回是嵌套形状，再次读取不变（迁移幂等）
+        let json = serde_json::to_string(&config).unwrap();
+        let restored: super::AppConfig = serde_json::from_str(&json).unwrap();
+        assert_eq!(restored.llm_profiles, config.llm_profiles);
+    }
+
+    #[test]
+    fn per_model_profiles_keep_their_own_endpoint_and_params() {
+        let mut config = super::AppConfig::default();
+        config.set_llm_profile(
+            "opencode",
+            super::LlmProfile {
+                model: "gemini-4-argon-contributor".into(),
+                base_url: Some("https://opencode.ai/inference/go/v1".into()),
+                reasoning_effort: "high".into(),
+                max_output_tokens: Some(8192),
+                temperature: None,
+                context_window_tokens: Some(1_000_000),
+            },
+        );
+        config.set_llm_profile(
+            "opencode",
+            super::LlmProfile {
+                model: "glm-5.3".into(),
+                base_url: None,
+                reasoning_effort: "provider_default".into(),
+                max_output_tokens: None,
+                temperature: Some(0.2),
+                context_window_tokens: None,
+            },
+        );
+
+        let gemini = config
+            .llm_profile("opencode", "gemini-4-argon-contributor")
+            .unwrap();
+        let glm = config.llm_profile("opencode", "glm-5.3").unwrap();
+        assert_eq!(gemini.reasoning_effort, "high");
+        assert_eq!(gemini.max_output_tokens, Some(8192));
+        assert!(gemini.base_url.is_some());
+        assert_eq!(glm.reasoning_effort, "provider_default");
+        assert_eq!(glm.temperature, Some(0.2));
+        assert!(glm.base_url.is_none());
+
+        let json = serde_json::to_string(&config).unwrap();
+        let restored: super::AppConfig = serde_json::from_str(&json).unwrap();
+        assert_eq!(restored.llm_profiles, config.llm_profiles);
     }
 
     #[test]

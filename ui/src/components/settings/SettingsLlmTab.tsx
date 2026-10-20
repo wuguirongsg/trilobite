@@ -396,7 +396,8 @@ function normalizeImageSizeForProvider(provider: string, size: string) {
 export function SettingsLlmTab() {
   const t = useT();
   const [activeLlm, setActiveLlm] = useState<ActiveLlm | null>(null);
-  const [profiles, setProfiles] = useState<Record<string, LlmProfile>>({});
+  // profile 按 (provider, model) 保存：同一 Provider 下每个模型各有地址与参数。
+  const [profiles, setProfiles] = useState<Record<string, Record<string, LlmProfile>>>({});
   const [modelHistory, setModelHistory] = useState<Record<string, string[]>>({});
   const [imageConfig, setImageConfig] = useState<ImageGenerationConfig | null>(null);
   const [keyStatus, setKeyStatus] = useState<Record<string, boolean>>({});
@@ -494,14 +495,17 @@ export function SettingsLlmTab() {
   }, []);
 
   useEffect(() => {
-    const profile = profiles[selected.id];
+    const saved = profiles[selected.id] ?? {};
     const isActive = activeLlm?.provider === selected.id;
+    // 切到某个 Provider 时优先落在它当前生效的模型，其次最近用过的模型。
+    const preferredModel =
+      (isActive && activeLlm?.model) ||
+      modelHistory[selected.id]?.[0] ||
+      selected.defaultModel;
+    const profile = saved[preferredModel];
     setApiKey("");
     setKeyVisible(false);
-    setModel(
-      profile?.model ??
-        (isActive && activeLlm?.model ? activeLlm.model : selected.defaultModel),
-    );
+    setModel(preferredModel);
     setBaseUrl(
       profile?.base_url ??
         (isActive ? activeLlm?.base_url : undefined) ??
@@ -524,7 +528,30 @@ export function SettingsLlmTab() {
     );
     setActionState("idle");
     setFeedback("");
-  }, [activeLlm, profiles, selected]);
+  }, [activeLlm, modelHistory, profiles, selected]);
+
+  const providerProfiles = profiles[selected.id];
+  const savedModels = useMemo(
+    () => Object.keys(providerProfiles ?? {}).sort(),
+    [providerProfiles],
+  );
+
+  /** 把某个已保存模型（或历史模型）配置载入表单，便于按模型分别编辑。 */
+  function loadModelIntoForm(targetModel: string) {
+    const profile = providerProfiles?.[targetModel];
+    setModel(targetModel);
+    setBaseUrl(profile?.base_url ?? selected.defaultBaseUrl ?? "");
+    setReasoningEffort(profile?.reasoning_effort ?? "provider_default");
+    setMaxOutputTokens(
+      profile?.max_output_tokens != null ? String(profile.max_output_tokens) : "",
+    );
+    setTemperature(profile?.temperature != null ? String(profile.temperature) : "");
+    setContextWindowTokens(
+      profile?.context_window_tokens != null ? String(profile.context_window_tokens) : "",
+    );
+    setActionState("idle");
+    setFeedback("");
+  }
 
   const isCurrent = activeLlm?.provider === selected.id;
   const selectedRequiresKey = providerRequiresKey(selected);
@@ -595,15 +622,19 @@ export function SettingsLlmTab() {
         const deduped = [model.trim(), ...existing.filter((m) => m !== model.trim())];
         return { ...current, [selected.id]: deduped.slice(0, 10) };
       });
+      const savedModelId = model.trim();
       setProfiles((current) => ({
         ...current,
         [selected.id]: {
-          model: model.trim(),
-          base_url: nextBaseUrl,
-          reasoning_effort: reasoningEffort,
-          max_output_tokens: generationOptions.maxOutputTokens,
-          temperature: generationOptions.temperature,
-          context_window_tokens: generationOptions.contextWindowTokens,
+          ...(current[selected.id] ?? {}),
+          [savedModelId]: {
+            model: savedModelId,
+            base_url: nextBaseUrl,
+            reasoning_effort: reasoningEffort,
+            max_output_tokens: generationOptions.maxOutputTokens,
+            temperature: generationOptions.temperature,
+            context_window_tokens: generationOptions.contextWindowTokens,
+          },
         },
       }));
 
@@ -1000,7 +1031,7 @@ export function SettingsLlmTab() {
                     >
                       <button
                         type="button"
-                        onClick={() => setModel(historyModel)}
+                        onClick={() => loadModelIntoForm(historyModel)}
                         className="max-w-[180px] truncate"
                         title={historyModel}
                       >
@@ -1020,6 +1051,47 @@ export function SettingsLlmTab() {
                 </div>
               )}
             </Field>
+
+            {savedModels.length > 0 && (
+              <Field
+                label={t("settings.llm.saved_models")}
+                hint={t("settings.llm.saved_models_hint")}
+              >
+                <div className="flex flex-col gap-1.5">
+                  {savedModels.map((savedModel) => {
+                    const savedProfile = providerProfiles?.[savedModel];
+                    const isEditing = savedModel === model.trim();
+                    const isActiveModel =
+                      activeLlm?.provider === selected.id && activeLlm?.model === savedModel;
+                    return (
+                      <button
+                        key={savedModel}
+                        type="button"
+                        onClick={() => loadModelIntoForm(savedModel)}
+                        title={t("settings.llm.saved_models_edit")}
+                        className={`flex w-full items-center gap-2 rounded-md border px-3 py-2 text-left transition-colors ${
+                          isEditing
+                            ? "border-primary/40 bg-primary/5"
+                            : "border-outline-variant/20 bg-surface-container-low/40 hover:border-primary/25"
+                        }`}
+                      >
+                        <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-on-surface">
+                          {savedModel}
+                        </span>
+                        <span className="hidden max-w-[46%] shrink-0 truncate font-mono text-[10px] text-on-surface-variant/45 sm:block">
+                          {savedProfile?.base_url ?? t("settings.llm.saved_models_default_endpoint")}
+                        </span>
+                        {isActiveModel && (
+                          <span className="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] text-primary">
+                            {t("settings.llm.saved_models_current")}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </Field>
+            )}
 
             {selected.needsBaseUrl && (
               <Field label={t("settings.llm.endpoint_label")} hint={t("settings.llm.endpoint_hint")}>

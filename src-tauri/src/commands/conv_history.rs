@@ -77,10 +77,10 @@ impl Default for ConversationOwner {
 
 /// 对话级模型绑定：该对话后续回合使用的模型配置（内联快照）。
 ///
-/// 为什么内联快照而非只存 profileKey：`llm_profiles` 是按 provider 唯一的
-/// HashMap，同一个 provider 的多端点/多配置会互相覆盖；内联快照语义确定、
-/// 可回退、不依赖其他 map 的顺序。代价是设置页改 profile 后旧对话不自动跟随
-/// ——这是刻意设计：对话绑定的就是当时那个模型。
+/// 为什么内联快照而非只存 profileKey：设置页的 profile 可以被再次编辑或删除，
+/// 而对话一旦绑定就应当稳定复现当时的模型与地址；内联快照语义确定、可回退。
+/// 代价是设置页改 profile 后旧对话不自动跟随——这是刻意设计：对话绑定的
+/// 就是当时那个模型。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ConversationLlmOverride {

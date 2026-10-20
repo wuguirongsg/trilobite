@@ -97,7 +97,8 @@ export interface ConversationLlmOverride {
 /** 单个 Provider 的模型目录项（供对话级模型下拉渲染）。 */
 export interface LlmCatalogEntry {
   provider: string;
-  profile?: LlmProfile;
+  /** 该 Provider 下已保存的按模型配置（模型 ID → profile）。 */
+  profiles: Record<string, LlmProfile>;
   models: string[];
   apiKeyConfigured: boolean;
   isLocal: boolean;
@@ -354,7 +355,7 @@ export const api = {
     invoke<ActiveLlm>("get_active_llm"),
 
   getLlmProfiles: () =>
-    invoke<Record<string, LlmProfile>>("get_llm_profiles"),
+    invoke<Record<string, Record<string, LlmProfile>>>("get_llm_profiles"),
 
   /** 全部已配置 Provider 的模型目录（profile + 历史模型 + 是否配 key）。 */
   getLlmCatalog: () =>

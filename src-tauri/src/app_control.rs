@@ -177,6 +177,34 @@ impl Default for UiSnapshot {
     }
 }
 
+/// 快照里每个 Provider 只展示一个"当前"模型的配置：优先当前激活模型，
+/// 其次最近使用且仍有保存的模型，最后按模型 ID 稳定取第一个。
+///
+/// profile 现在按 `(provider, model)` 存，一个 Provider 下可能有多个模型；
+/// 快照是给自诊断/Agent 读的概览，不需要把整张表原样铺平。
+fn current_model_profile<'a>(
+    config: &'a trilobite_runtime::AppConfig,
+    provider: &str,
+    per_model: &'a HashMap<String, trilobite_runtime::config::LlmProfile>,
+) -> Option<&'a trilobite_runtime::config::LlmProfile> {
+    if provider == config.llm.provider {
+        if let Some(profile) = per_model.get(&config.llm.model) {
+            return Some(profile);
+        }
+    }
+    if let Some(profile) = config
+        .llm_model_history
+        .get(provider)
+        .and_then(|models| models.iter().find_map(|model| per_model.get(model)))
+    {
+        return Some(profile);
+    }
+    per_model
+        .iter()
+        .min_by(|a, b| a.0.cmp(b.0))
+        .map(|(_, profile)| profile)
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LlmProfileSnapshot {
@@ -531,13 +559,16 @@ pub async fn app_config_snapshot(
     let active_provider = config.llm.provider.clone();
     let active_key_configured = config.api_key_providers.contains(&active_provider);
 
-    let active_profile = config.llm_profiles.get(&active_provider);
+    let active_profile = config.llm_profile(&active_provider, &config.llm.model);
     let reasoning_effort = active_profile
         .map(|p| p.reasoning_effort.clone())
         .unwrap_or_else(trilobite_runtime::config::default_reasoning_effort);
 
     let mut profiles = HashMap::new();
-    for (name, p) in &config.llm_profiles {
+    for (name, per_model) in &config.llm_profiles {
+        let Some(p) = current_model_profile(&config, name, per_model) else {
+            continue;
+        };
         profiles.insert(
             name.clone(),
             LlmProfileSnapshot {

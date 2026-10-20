@@ -75,8 +75,8 @@ async fn activate_local_ai(state: &AppState, status: &LocalAiStatus) -> Result<(
         cfg.llm.provider = "llamacpp".to_string();
         cfg.llm.model = alias.to_string();
         cfg.llm.base_url = Some(base_url.to_string());
-        cfg.llm_profiles.insert(
-            "llamacpp".to_string(),
+        cfg.set_llm_profile(
+            "llamacpp",
             LlmProfile {
                 model: alias.to_string(),
                 base_url: Some(base_url.to_string()),
