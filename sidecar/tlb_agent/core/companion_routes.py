@@ -75,3 +75,16 @@ def list_messages(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {"messages": messages}
+
+
+@router.get("/tasks")
+def list_tasks(
+    conversation_id: str,
+    x_tlb_host_token: str | None = Header(None),
+) -> dict:
+    _require_host(x_tlb_host_token)
+    try:
+        tasks = get_companion_message_store().recent_tasks(conversation_id, limit=50)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"tasks": tasks}

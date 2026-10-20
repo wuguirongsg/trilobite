@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { ConvMeta } from "../agent/types";
 
 export interface CompanionMessage {
   message_id: string;
@@ -15,6 +16,39 @@ export interface CompanionMessage {
   project_id: string | null;
   binding_version: number | null;
   created_at: number;
+}
+
+export interface CompanionTask {
+  task_id: string;
+  conversation_id: string;
+  project_id: string | null;
+  binding_version: number | null;
+  objective: string;
+  success_signal: string;
+  revision: number;
+  status: string;
+  created_at: number;
+}
+
+export function isBConversation(meta: ConvMeta): boolean {
+  return meta.owner === "companion" && meta.id.startsWith("companion:b:");
+}
+
+export function mergeCompanionMessages(
+  previous: CompanionMessage[], incoming: CompanionMessage[],
+): CompanionMessage[] {
+  const byId = new Map(previous.map((message) => [message.message_id, message]));
+  for (const message of incoming) byId.set(message.message_id, message);
+  return [...byId.values()].sort((a, b) => a.seq - b.seq);
+}
+
+export async function createCompanionBConversation(): Promise<ConvMeta> {
+  return invoke("create_companion_b_conversation");
+}
+
+export async function listCompanionTasks(conversationId: string): Promise<CompanionTask[]> {
+  const result = await invoke<{ tasks: CompanionTask[] }>("list_companion_tasks", { id: conversationId });
+  return result.tasks;
 }
 
 export async function submitCompanionUserMessage(args: {

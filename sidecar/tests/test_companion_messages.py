@@ -99,6 +99,28 @@ def test_task_messages_and_cursors_survive_reopen(store):
     assert reopened.messages_after("companion:other", thread_id=sent["thread_id"]) == []
 
 
+def test_task_listing_requires_host_and_stays_in_conversation(monkeypatch, store):
+    monkeypatch.setenv("TLB_HOST_TOKEN", "private-host-token")
+    monkeypatch.setattr(companion_routes, "get_companion_message_store", lambda: store)
+    store.create_task(
+        task_id="task-1", conversation_id="companion:one",
+        objective="检查日志", success_signal="附上日志路径",
+        project_id=None, binding_version=None,
+    )
+    app = FastAPI()
+    app.include_router(companion_routes.router)
+    client = TestClient(app)
+    url = "/internal/companion/tasks"
+    assert client.get(url, params={"conversation_id": "companion:one"}).status_code == 403
+    headers = {"x-tlb-host-token": "private-host-token"}
+    assert [task["task_id"] for task in client.get(
+        url, params={"conversation_id": "companion:one"}, headers=headers,
+    ).json()["tasks"]] == ["task-1"]
+    assert client.get(url, params={
+        "conversation_id": "companion:other"
+    }, headers=headers).json()["tasks"] == []
+
+
 def test_cross_conversation_task_and_bad_routes_rejected(store):
     store.create_task(
         task_id="task-1", conversation_id="companion:one",

@@ -118,6 +118,10 @@ pub struct ConvMetaEntry {
     pub project_binding: Option<ConversationProjectBinding>,
     #[serde(rename = "projectFocus", skip_serializing_if = "Option::is_none")]
     pub project_focus: Option<ProjectFocusScope>,
+    /// New B conversations keep their body in the sidecar ledger. Once the
+    /// first user message is accepted, project binding must be frozen here too.
+    #[serde(default, rename = "companionBStarted", skip_serializing_if = "Option::is_none")]
+    pub companion_b_started: Option<bool>,
     /// 用户手写的会话备注（便利贴）。仅用户可写，不参与模型自动推理。
     /// 空串等价于删除（序列化时省略）。
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -177,6 +181,10 @@ fn conversation_has_user_messages(dir: &std::path::Path, id: &str) -> bool {
         return false;
     };
     messages.iter().any(|m| m.get("role").and_then(|r| r.as_str()) == Some("user"))
+}
+
+fn conversation_has_bound_messages(dir: &std::path::Path, entry: &ConvMetaEntry) -> bool {
+    entry.companion_b_started.unwrap_or(false) || conversation_has_user_messages(dir, &entry.id)
 }
 
 fn apply_project_bind(
@@ -308,7 +316,41 @@ pub async fn submit_companion_user_message(
     if !response.status().is_success() {
         return Err(format!("companion message rejected ({})", response.status()));
     }
-    response.json().await.map_err(|_| "invalid companion message receipt".into())
+    let receipt = response.json().await.map_err(|_| "invalid companion message receipt".to_string())?;
+    {
+        let _guard = history_lock();
+        let dir = history_dir(&state);
+        let mut index = read_index(&dir);
+        let entry = index.iter_mut().find(|entry| entry.id == id && entry.owner == ConversationOwner::Companion)
+            .ok_or("companion conversation not found")?;
+        if id.starts_with("companion:b:") {
+            entry.companion_b_started = Some(true);
+            entry.updated_at = now_ms();
+            index.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+            write_index(&dir, &index)?;
+        }
+    }
+    Ok(receipt)
+}
+
+/// Register a new B conversation without storing its dialogue in legacy JSON.
+#[tauri::command]
+pub fn create_companion_b_conversation(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+) -> Result<ConvMetaEntry, String> {
+    require_companion_window(&window, &state)?;
+    let _guard = history_lock();
+    let dir = history_dir(&state);
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let mut index = read_index(&dir);
+    let id = format!("companion:b:{}", uuid::Uuid::new_v4());
+    let now = now_ms();
+    let pos = ensure_entry(&mut index, &id, now, ConversationOwner::Companion)?;
+    index[pos].title = "新对话".into();
+    let entry = index[pos].clone();
+    write_index(&dir, &index)?;
+    Ok(entry)
 }
 
 /// Host-gated read for later B-chat and A/B trace views. The sidecar query
@@ -351,6 +393,32 @@ pub async fn list_companion_messages(
     response.json().await.map_err(|_| "invalid companion message page".into())
 }
 
+#[tauri::command]
+pub async fn list_companion_tasks(
+    id: String,
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+) -> Result<serde_json::Value, String> {
+    require_companion_window(&window, &state)?;
+    {
+        let _guard = history_lock();
+        companion_entry(&read_index(&history_dir(&state)), &id)?;
+    }
+    let port = state.runtime.sidecar_port().ok_or("sidecar is not running")?;
+    let token = state.host_token.lock().map_err(|e| e.to_string())?
+        .clone().ok_or("host token is not ready")?;
+    let response = reqwest::Client::new()
+        .get(format!("http://127.0.0.1:{port}/internal/companion/tasks"))
+        .header("x-tlb-host-token", token)
+        .query(&[("conversation_id", id.as_str())])
+        .timeout(std::time::Duration::from_secs(10))
+        .send().await.map_err(|_| "companion task service unavailable".to_string())?;
+    if !response.status().is_success() {
+        return Err(format!("companion task read rejected ({})", response.status()));
+    }
+    response.json().await.map_err(|_| "invalid companion task page".into())
+}
+
 fn ensure_entry(
     index: &mut Vec<ConvMetaEntry>,
     id: &str,
@@ -375,6 +443,7 @@ fn ensure_entry(
             compressed: None,
             project_binding: None,
             project_focus: None,
+            companion_b_started: None,
             note: None,
             note_updated_at: None,
             status: None,
@@ -473,7 +542,7 @@ pub fn save_conv(
         }
     }
     atomic_write(&dir.join(format!("{id}.json")), messages_json.as_bytes())?;
-    let (project_binding, project_focus, note, note_updated_at, status, archived_at, llm_override) =
+    let (project_binding, project_focus, companion_b_started, note, note_updated_at, status, archived_at, llm_override) =
         index
             .iter()
             .find(|c| c.id == id)
@@ -481,6 +550,7 @@ pub fn save_conv(
                 (
                     c.project_binding.clone(),
                     c.project_focus.clone(),
+                    c.companion_b_started,
                     c.note.clone(),
                     c.note_updated_at,
                     c.status.clone(),
@@ -488,7 +558,7 @@ pub fn save_conv(
                     c.llm_override.clone(),
                 )
             })
-            .unwrap_or((None, None, None, None, None, None, None));
+            .unwrap_or((None, None, None, None, None, None, None, None));
 
     let entry = ConvMetaEntry {
         id: id.clone(),
@@ -500,6 +570,7 @@ pub fn save_conv(
         compressed,
         project_binding,
         project_focus,
+        companion_b_started,
         note,
         note_updated_at,
         status,
@@ -542,7 +613,7 @@ pub fn bind_conversation_project(
     let mut index = read_index(&dir);
     let now = now_ms();
     let pos = ensure_entry(&mut index, &id, now, requested_owner(owner, &id)?)?;
-    let has_messages = conversation_has_user_messages(&dir, &id);
+    let has_messages = conversation_has_bound_messages(&dir, &index[pos]);
     apply_project_bind(
         &mut index[pos],
         &vault_id,
@@ -569,7 +640,7 @@ pub fn unbind_conversation_project(
     let mut index = read_index(&dir);
     let now = now_ms();
     let pos = ensure_entry(&mut index, &id, now, requested_owner(owner, &id)?)?;
-    if conversation_has_user_messages(&dir, &id) {
+    if conversation_has_bound_messages(&dir, &index[pos]) {
         return Err(
             "conversation already has messages; cannot unbind project — start a new chat".into(),
         );
@@ -930,6 +1001,7 @@ mod tests {
             compressed: None,
             project_binding: None,
             project_focus: None,
+            companion_b_started: None,
             note: None,
             note_updated_at: None,
             status: None,
@@ -953,6 +1025,25 @@ mod tests {
         assert!(companion_scope_from_index(&index, "main-one").is_err());
         assert!(companion_scope_from_index(&index, "companion:wrong").is_err());
         assert!(companion_scope_from_index(&index, "companion:one").unwrap().binding.is_none());
+    }
+
+    #[test]
+    fn companion_b_ledger_message_freezes_project_binding_without_legacy_chat_json() {
+        let dir = std::env::temp_dir().join(format!("tlb-companion-b-bind-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let mut companion = entry("companion:b:one", "B", 1);
+        companion.owner = ConversationOwner::Companion;
+        companion.project_binding = Some(ConversationProjectBinding {
+            vault_id: "p1".into(), project_id: "p1".into(),
+            bound_at: 1, binding_version: 1,
+        });
+        assert!(!conversation_has_bound_messages(&dir, &companion));
+        companion.companion_b_started = Some(true);
+        assert!(conversation_has_bound_messages(&dir, &companion));
+        let blocked = conversation_has_bound_messages(&dir, &companion);
+        assert!(apply_project_bind(&mut companion, "p2", "p2", None, blocked, 2).is_err());
+        assert_eq!(companion.project_binding.unwrap().project_id, "p1");
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -1100,6 +1191,7 @@ mod tests {
             compressed: None,
             project_binding: None,
             project_focus: None,
+            companion_b_started: None,
             note: None,
             note_updated_at: None,
             status: None,
@@ -1148,6 +1240,7 @@ mod tests {
                 scope_revision: 1,
                 ..Default::default()
             }),
+            companion_b_started: None,
             note: None,
             note_updated_at: None,
             status: None,
@@ -1176,6 +1269,7 @@ mod tests {
                 binding_version: 1,
             }),
             project_focus: None,
+            companion_b_started: None,
             note: None,
             note_updated_at: None,
             status: None,
@@ -1208,6 +1302,7 @@ mod tests {
                 scope_revision: 2,
                 ..Default::default()
             }),
+            companion_b_started: None,
             note: None,
             note_updated_at: None,
             status: None,
@@ -1256,6 +1351,7 @@ mod tests {
                 scope_revision: 1,
                 ..Default::default()
             }),
+            companion_b_started: None,
             note: None,
             note_updated_at: None,
             status: None,
@@ -1295,6 +1391,7 @@ mod tests {
                 scope_revision: 4,
                 ..Default::default()
             }),
+            companion_b_started: None,
             note: None,
             note_updated_at: None,
             status: None,
@@ -1320,6 +1417,7 @@ mod tests {
             compressed: None,
             project_binding: binding,
             project_focus: focus,
+            companion_b_started: None,
             note: None,
             note_updated_at: None,
             status: None,
