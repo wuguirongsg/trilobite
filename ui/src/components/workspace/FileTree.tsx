@@ -108,7 +108,9 @@ function TreeNode({
       <div>
         <button
           type="button"
-          className="flex items-center gap-1.5 w-full px-2 py-1 rounded-md text-left text-sm text-on-surface hover:bg-surface-container transition-colors"
+          className={`flex items-center gap-1.5 w-full px-2 py-1 rounded-md text-left text-sm hover:bg-surface-container transition-colors ${
+            entry.ignored ? "text-on-surface-variant opacity-70" : "text-on-surface"
+          }`}
           style={{ paddingLeft: 8 + depth * 12 }}
           onClick={() => setExpanded((v) => !v)}
           onContextMenu={(event) => onContextMenu(event, entry)}
@@ -145,7 +147,9 @@ function TreeNode({
       className={`flex items-center justify-between w-full px-2 py-1 rounded-md text-left text-sm transition-all ${
         selected
           ? "bg-primary/10 text-primary font-medium border border-primary/30 glow-green-sm my-0.5"
-          : "text-on-surface hover:bg-surface-container"
+          : entry.ignored
+            ? "text-on-surface-variant opacity-70 hover:bg-surface-container"
+            : "text-on-surface hover:bg-surface-container"
       }`}
       style={{ paddingLeft: 8 + depth * 12 }}
       onClick={() => {

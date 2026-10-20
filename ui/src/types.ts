@@ -31,6 +31,8 @@ export interface WorkspaceEntry {
   kind: "file" | "dir";
   size: number;
   modified: number | null;
+  /** 命中仓库 ignore 规则（.gitignore 等）；文件树据此弱化显示，缺省视为未忽略。 */
+  ignored?: boolean;
 }
 
 export interface LlmConfig {

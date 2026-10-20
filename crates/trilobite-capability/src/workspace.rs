@@ -14,6 +14,9 @@ pub struct WorkspaceEntry {
     pub kind: String,
     pub size: u64,
     pub modified: Option<i64>,
+    /// 命中仓库生效的 ignore 规则（.gitignore / info/exclude / 全局 excludes）。
+    /// 仅用于文件树弱化显示，不改变列出与打开行为。
+    pub ignored: bool,
 }
 
 fn is_root_ref(relative: Option<&str>) -> bool {
@@ -245,6 +248,36 @@ fn modified_millis(meta: &fs::Metadata) -> Option<i64> {
     })
 }
 
+/// Git 忽略判定：复用 libgit2，使 .gitignore、.git/info/exclude 与全局 excludes
+/// 的语义与 `git check-ignore` 一致；不在仓库内或路径超出工作树时一律视为未忽略。
+struct GitIgnoreContext {
+    repo: git2::Repository,
+    workdir: PathBuf,
+}
+
+impl GitIgnoreContext {
+    fn discover(path: &Path) -> Option<Self> {
+        let root = path.canonicalize().ok()?;
+        let repo = git2::Repository::discover(&root).ok()?;
+        let workdir = repo.workdir()?.canonicalize().ok()?;
+        Some(Self { repo, workdir })
+    }
+
+    fn is_ignored(&self, absolute: &Path) -> bool {
+        let relative = match absolute.strip_prefix(&self.workdir) {
+            Ok(relative) => relative.to_path_buf(),
+            Err(_) => match absolute.canonicalize() {
+                Ok(canonical) => match canonical.strip_prefix(&self.workdir) {
+                    Ok(relative) => relative.to_path_buf(),
+                    Err(_) => return false,
+                },
+                Err(_) => return false,
+            },
+        };
+        self.repo.is_path_ignored(relative).unwrap_or(false)
+    }
+}
+
 /// 列出目录项，目录在前，名称大小写不敏感排序。
 pub fn list_dir(vault_root: &Path, relative: Option<&str>) -> Result<Vec<WorkspaceEntry>, String> {
     let dir = if is_root_ref(relative) {
@@ -261,6 +294,7 @@ pub fn list_dir(vault_root: &Path, relative: Option<&str>) -> Result<Vec<Workspa
         PathBuf::from(relative.unwrap().replace('\\', "/").trim_matches('/'))
     };
     let mut entries = Vec::new();
+    let ignore = GitIgnoreContext::discover(&dir);
     for item in fs::read_dir(&dir).map_err(|e| e.to_string())? {
         let item = item.map_err(|e| e.to_string())?;
         let name = item.file_name().to_string_lossy().into_owned();
@@ -271,12 +305,16 @@ pub fn list_dir(vault_root: &Path, relative: Option<&str>) -> Result<Vec<Workspa
         } else {
             format!("{}/{}", to_unix_rel(&prefix), name)
         };
+        let ignored = ignore
+            .as_ref()
+            .is_some_and(|ctx| ctx.is_ignored(&item.path()));
         entries.push(WorkspaceEntry {
             name,
             relative_path: rel,
             kind: kind.into(),
             size: if meta.is_file() { meta.len() } else { 0 },
             modified: modified_millis(&meta),
+            ignored,
         });
     }
     entries.sort_by(|a, b| {
@@ -337,6 +375,8 @@ pub fn search_file_names(
             kind: "file".into(),
             size: meta.len(),
             modified: modified_millis(&meta),
+            // 名称搜索结果不参与忽略标记（文件树之外不弱化显示）。
+            ignored: false,
         });
         if hits.len() >= limit {
             break;
@@ -584,6 +624,45 @@ mod tests {
         let names: Vec<_> = entries.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(names, vec!["Zebra", "alpha.md", "Beta.md"]);
         assert_eq!(entries[0].kind, "dir");
+        fs::remove_dir_all(&vault).ok();
+    }
+
+    #[test]
+    fn list_marks_git_ignored_entries() {
+        let vault = temp_vault("ignored");
+        git2::Repository::init(&vault).unwrap();
+        fs::write(vault.join(".gitignore"), "dist/\nsecret.log\n").unwrap();
+        fs::create_dir_all(vault.join("dist")).unwrap();
+        fs::write(vault.join("dist/bundle.js"), "x").unwrap();
+        fs::write(vault.join("secret.log"), "x").unwrap();
+        fs::write(vault.join("keep.md"), "x").unwrap();
+
+        let entries = list_dir(&vault, None).unwrap();
+        let ignored = |name: &str| {
+            entries
+                .iter()
+                .find(|entry| entry.name == name)
+                .unwrap()
+                .ignored
+        };
+        assert!(ignored("dist"));
+        assert!(ignored("secret.log"));
+        assert!(!ignored("keep.md"));
+        assert!(!ignored(".gitignore"));
+
+        // 已忽略目录的子项也继承忽略标记。
+        let nested = list_dir(&vault, Some("dist")).unwrap();
+        assert!(nested.iter().all(|entry| entry.ignored));
+        fs::remove_dir_all(&vault).ok();
+    }
+
+    #[test]
+    fn list_without_git_repo_marks_nothing_ignored() {
+        let vault = temp_vault("no-repo");
+        fs::write(vault.join(".gitignore"), "dist/\n").unwrap();
+        fs::create_dir_all(vault.join("dist")).unwrap();
+        let entries = list_dir(&vault, None).unwrap();
+        assert!(entries.iter().all(|entry| !entry.ignored));
         fs::remove_dir_all(&vault).ok();
     }
 
