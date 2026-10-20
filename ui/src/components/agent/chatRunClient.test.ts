@@ -194,27 +194,6 @@ describe("startChatRun", () => {
     expect(messages[0].completedAt).toBeUndefined();
   });
 
-  it("keeps SNN provenance distinct from later model calls to the same tool", async () => {
-    mocks.postSidecar.mockResolvedValue({ ok: true });
-    mocks.parseSse.mockImplementation(() => fromEvents([
-      { type: "tool_start", name: "read_file", input: { path: "README.md" }, source: "snn", seq: 1 },
-      { type: "tool_end", name: "read_file", output: "readme", ok: true, source: "snn", seq: 2 },
-      { type: "tool_start", name: "read_file", input: { path: "config.json", source: "snn" }, seq: 3 },
-      { type: "tool_end", name: "read_file", output: "config", ok: false, seq: 4 },
-      { type: "done", seq: 5 },
-    ]));
-    await startChatRun(startArgs("c1", userMessage("u1")));
-    const assistant = useAgentStore.getState().conversationsById.c1.messages[1];
-    expect(assistant.toolCalls?.map((tool) => [tool.source, tool.status])).toEqual([
-      ["snn", "done"], [undefined, "error"],
-    ]);
-    expect(assistant.blocks?.filter((block) => block.type === "tool").map((block) => block.type === "tool" ? block.tool.source : null))
-      .toEqual(["snn", undefined]);
-    expect(mocks.saveConv).toHaveBeenCalledWith("c1", expect.arrayContaining([
-      expect.objectContaining({ role: "assistant", toolCalls: expect.arrayContaining([expect.objectContaining({ source: "snn" })]) }),
-    ]), expect.any(String));
-  });
-
   it("marks a tool as error from tool_end ok=false", async () => {
     mocks.postSidecar.mockResolvedValue({ ok: true });
     mocks.parseSse.mockImplementation(() =>

@@ -7,26 +7,11 @@ import {
   convContentUnchanged,
   getConvIndexSync,
   isArchived,
-  loadConvMessages,
   refreshConvIndex,
   rememberConvContent,
   toSidecarChatHistory,
 } from "./convStorage";
 import type { ConvMeta, Message } from "./types";
-
-describe("tool decision source persistence", () => {
-  it("includes provenance-only changes in save fingerprints and restores saved metadata", async () => {
-    const ordinary: Message[] = [{ role: "assistant", content: "", toolCalls: [
-      { name: "read_file", input: { path: "README.md" }, output: "ok", status: "done" },
-    ] }];
-    const snn = structuredClone(ordinary);
-    snn[0].toolCalls![0].source = "snn";
-    expect(convContentFingerprint(snn)).not.toEqual(convContentFingerprint(ordinary));
-    invokeMock.mockResolvedValueOnce(JSON.stringify(snn));
-    const restored = await loadConvMessages("snn-history-roundtrip");
-    expect(restored[0].toolCalls?.[0].source).toBe("snn");
-  });
-});
 
 const { invokeMock } = vi.hoisted(() => ({ invokeMock: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: invokeMock }));
@@ -158,19 +143,6 @@ describe("convContentUnchanged", () => {
 });
 
 describe("toSidecarChatHistory", () => {
-  it("preserves SNN provenance without resending its file bodies", () => {
-    const output = "unrelated decision file ".repeat(1000);
-    const messages: Message[] = [{ role: "user", content: "继续" }, {
-      role: "assistant", content: "分析结果", toolCalls: [
-        { name: "read_file", input: { path: "decision.md" }, output, status: "done", source: "snn" },
-        { name: "read_file", input: { path: "target.rs" }, output: "needed evidence", status: "done" },
-      ],
-    }];
-    const history = toSidecarChatHistory(messages);
-    expect(history[1].tool_trace[0]).toMatchObject({ source: "snn", output: "" });
-    expect(history[1].tool_trace[1].output).toBe("needed evidence");
-    expect(messages[1].toolCalls![0].output).toBe(output);
-  });
   it("drops the welcome turn and keeps later thought text", () => {
     const messages: Message[] = [
       { role: "assistant", content: "我是 InkAgent，可以帮你搜索资料。" },

@@ -44,7 +44,8 @@ class ChatToolTrace(BaseModel):
     input: dict = Field(default_factory=dict)
     output: str = ""
     status: str = ""
-    source: Literal["snn", "llm"] | None = None
+    # 历史消息可能仍带已退役的 source 字段；pydantic 默认忽略未知字段，
+    # 因此旧会话可正常反序列化。
 
 
 class ChatMessage(BaseModel):

@@ -71,13 +71,6 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
-    from tlb_agent.core.snn_learning import get_learning_store
-    try:
-        learner = await asyncio.to_thread(get_learning_store, AgentSettings())
-        if learner is not None:
-            await asyncio.to_thread(learner.kick)
-    except Exception:
-        logger.exception("SNN learning startup unavailable")
     try:
         supervisor = get_chat_supervisor()
         if supervisor.interrupted_count:
@@ -104,8 +97,6 @@ async def _lifespan(_app: FastAPI):
 app = FastAPI(title="Trilobite Agent", version="0.1.0", lifespan=_lifespan)
 app.include_router(voice_router)
 app.include_router(companion_router)
-from tlb_agent.core.snn_routes import router as snn_router
-app.include_router(snn_router)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],

@@ -79,8 +79,9 @@ class AgentSettings(BaseSettings):
     # Agent 单轮最大工具调用次数（full 档默认 100；tiny/light 另有硬顶）
     tlb_max_tool_rounds: int = 100
 
-    # Experimental opt-in Rust SNN read-only evidence preparation.
-    tlb_snn_enabled: bool = False
+    # SNN 基座（状态→特征→发放→读出）的 worker 与 checkpoint 绝对路径。
+    # 这两个字段只决定基座能否加载，不构成任何执行授权；自主工具执行已在
+    # 2026-10-21 拆除，没有可以重新打开它的开关。
     tlb_snn_worker: str = ""
     tlb_snn_checkpoint: str = ""
 

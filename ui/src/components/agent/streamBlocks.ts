@@ -243,7 +243,6 @@ export function applyToolEnd(
   output: string | undefined,
   ok = true,
   display?: ToolDisplay,
-  source?: ToolCall["source"],
 ): StreamBlock[] {
   const next = cloneBlocks(blocks);
   for (let i = next.length - 1; i >= 0; i--) {
@@ -251,7 +250,7 @@ export function applyToolEnd(
     if (block.type === "tool" && block.tool.name === name && block.tool.status === "running") {
       next[i] = {
         type: "tool",
-        tool: { ...block.tool, output, status: ok ? "done" : "error", ...(display ? { display } : {}), ...(source ? { source } : {}) },
+        tool: { ...block.tool, output, status: ok ? "done" : "error", ...(display ? { display } : {}) },
       };
       break;
     }

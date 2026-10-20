@@ -84,9 +84,8 @@ export function toSidecarChatHistory(messages: Message[]) {
             .map((call) => ({
               name: call.name,
               input: call.input ?? {},
-              ...(call.source === "snn" ? { source: "snn" as const } : {}),
               output:
-                call.source === "snn" ? "" : index >= recentCutoff
+                index >= recentCutoff
                   ? (call.output ?? "").slice(0, TOOL_TRACE_MAX_OUTPUT)
                   : "",
               status: call.status,
@@ -145,7 +144,6 @@ export function convContentFingerprint(messages: Message[]): string {
     toolCalls: (m.toolCalls ?? []).map((c) => ({
       name: c.name,
       status: c.status,
-      source: c.source ?? null,
       output: c.output ?? "",
     })),
   })));

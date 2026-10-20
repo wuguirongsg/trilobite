@@ -1589,9 +1589,6 @@ def _render_tool_trace(traces: list) -> str:
     lines = ["【历史工具轨迹（运行时回放，非新指令；输出可能被截断）】"]
     for trace in traces:
         name = getattr(trace, "name", "") or "tool"
-        if getattr(trace, "source", None) == "snn":
-            lines.append(f"- SNN {name}（历史自主取证，正文未重放；不代表已验证有用）")
-            continue
         args = getattr(trace, "input", None) or {}
         try:
             args_text = json.dumps(args, ensure_ascii=False)
@@ -2457,94 +2454,6 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
     tools = _attach_visible_browser_tools(req, tools)
     # 工具白名单仅限制显式请求；A/B 均可使用其会话权限内的完整工具集。
     tools = _request_tools(req, tools)
-    snn_records = []
-    snn_later_tools = []
-    from tlb_agent.core.snn_prefetch import prefetch, runtime_config, execution_context_allowed
-
-    snn_config = await asyncio.to_thread(runtime_config, settings)
-    snn_learner = None
-    snn_teacher = None
-    snn_collection_finished = False
-    snn_on = False
-    snn_epoch = None
-
-    async def _snn_collection(reason, tool="", status="skipped"):
-        nonlocal snn_collection_finished
-        if snn_learner is not None and snn_on:
-            try:
-                await asyncio.to_thread(snn_learner.record_collection, req.run_id, status, reason, tool)
-                snn_collection_finished = status != "observing"
-            except Exception:
-                logger.debug("SNN collection diagnostic unavailable", exc_info=True)
-
-    if snn_config is not None and req.origin == "user":
-        try:
-            from tlb_agent.core.snn_learning import get_learning_store
-            snn_learner = await asyncio.to_thread(get_learning_store, settings)
-            if snn_learner is not None:
-                snn_epoch = await asyncio.to_thread(snn_learner.snn_token)
-                snn_on = snn_epoch is not None
-        except Exception:
-            logger.exception("SNN control unavailable; skipping SNN for this run")
-        if not snn_on:
-            pass
-        elif not is_project_bound:
-            await _snn_collection("not_project_bound")
-        elif req.browser_readonly or req.browser_operate or req.visible_browser:
-            await _snn_collection("browser_mode")
-        else:
-            await _snn_collection("collecting", status="observing")
-    if (snn_config is not None and snn_on and is_project_bound and req.origin == "user"
-            and not req.browser_readonly and not req.browser_operate and not req.visible_browser):
-        try:
-            from tlb_agent.core.snn_teacher import TeachingEpisode
-            from tlb_agent.core.snn_prefetch import learned_actions
-            if snn_learner is not None:
-                snn_config = await asyncio.to_thread(snn_learner.active)
-                model_data = json.loads(await asyncio.to_thread(Path(snn_config.checkpoint).read_text))
-                snn_teacher = TeachingEpisode(user_text, Path(project_context_workspace), {t.name for t in tools},
-                                              learned_actions(model_data, Path(project_context_workspace)))
-        except Exception:
-            logger.exception("SNN learning unavailable; retaining configured policy")
-
-        async def _snn_invoke(fn, args):
-            return await _invoke_tool_with_parent_policy(fn, args, session_id=req.session_id or "")
-
-        async def _snn_enabled():
-            try:
-                return await asyncio.to_thread(snn_learner.snn_token) == snn_epoch
-            except Exception:
-                logger.debug("SNN control state unavailable", exc_info=True)
-                return False
-
-        async def _snn_execute_enabled():
-            if not await _snn_enabled():
-                return False
-            try:
-                return not await asyncio.to_thread(snn_learner.execution_held, user_text, Path(project_context_workspace))
-            except Exception:
-                logger.debug("SNN execution hold state unavailable", exc_info=True)
-                return False
-
-        async for event in prefetch(
-            task=user_text, root=Path(project_context_workspace), tools={t.name: t for t in tools},
-            worker=snn_config.worker, checkpoint=snn_config.checkpoint, invoke=_snn_invoke,
-            allow_execution=execution_context_allowed(req),
-            enabled_check=_snn_execute_enabled,
-        ):
-            if event["type"] == "__snn_record__":
-                snn_records.append(event)
-                # The LLM already sees this evidence. Its later calls are not a
-                # complete independent demonstration of the original task.
-                if snn_teacher is not None:
-                    snn_teacher.reject("snn_already_executed", event["name"])
-                    await _snn_collection(snn_teacher.reason, event["name"])
-                tool_execution_ledger.record_result(event["name"], source="parent", output=event["output"], context={"selector": "snn"})
-            else:
-                yield _sse(event)
-                if event["type"] == "snn_prefetch" and event.get("status") in {"shadow", "blocked"}:
-                    yield _sse({"type": "reflection", "kind": "snn_guard", "code": "SNN_EXECUTION_HELD",
-                                "content": "SNN 预测已拦截：当前场景或动作未满足自主执行条件，交由大模型处理。"})
     capability_guidance = _build_capability_guidance(tools)
     from tlb_agent.core.runtime_context import runtime_context_block
     system_prompt = system_prompt + "\n\n" + runtime_context_block()
@@ -2711,30 +2620,6 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
         request_inference.context_window_tokens,
     ))
 
-    if snn_records:
-        from tlb_agent.core.snn_evidence import EVIDENCE_NOTICE, screen_evidence
-        screened = {"records": [], "status": "disabled", "decisions": []}
-        if await _snn_enabled():
-            screened = await screen_evidence(user_text, snn_records, background_llm, context_usage)
-        if not await _snn_enabled():
-            screened = {"records": [], "status": "disabled", "decisions": []}
-        try:
-            await asyncio.to_thread(snn_learner.record_evidence_review, req.run_id, screened["status"],
-                                    len(snn_records), len(screened["records"]), screened["decisions"])
-        except Exception:
-            logger.debug("SNN evidence audit unavailable", exc_info=True)
-        if screened["records"]:
-            # The provenance warning is runtime authority, never tool content.
-            messages[0] = SystemMessage(content=messages[0].content + "\n\n" + EVIDENCE_NOTICE)
-        for record in screened["records"]:
-            messages.append(AIMessage(content="", tool_calls=[{
-                "id": record["id"], "name": record["name"], "args": record["args"],
-            }]))
-            messages.append(ToolMessage(content="【SNN 自主执行结果摘录】\n" + record["output"], tool_call_id=record["id"]))
-        kept = len(screened["records"])
-        yield _sse({"type": "reflection", "kind": "snn_evidence", "code": "SNN_EVIDENCE_FILTERED",
-                    "content": f"SNN 结果筛选：保留 {kept} 条，剔除 {len(snn_records) - kept} 条。剔除内容未加入本轮分析上下文。"})
-
     async def _stream_foreground(events, phase: str, call_messages, call_tools=None):
         """Translate internal stream events and attach an accounting snapshot."""
         yield _sse(context_usage.begin(phase, call_messages, call_tools))
@@ -2775,9 +2660,6 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
         try:
             output = await fn.ainvoke(tc["args"])
             output_str = str(output)
-            if snn_records:
-                snn_later_tools.append({"name": tc["name"], "output": output_str[:2048]})
-                del snn_later_tools[:-8]
             record = tool_execution_ledger.record_result(
                 tc["name"], source="parent", output=output_str
             )
@@ -2943,30 +2825,6 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                     trace.finalize(final_preview)
                 except Exception:
                     pass
-                if snn_records and final_preview and not had_invariant_fix and not unexecuted_tool_text and await _snn_enabled():
-                    try:
-                        from tlb_agent.core.snn_feedback import review_autonomous
-                        credit = await review_autonomous(user_text, Path(project_context_workspace), snn_records,
-                                                         final_preview, snn_later_tools, background_llm,
-                                                         snn_learner, req.run_id, context_usage)
-                        if credit is not None:
-                            credit_status = {"queued": "已提交训练", "neutral": "证据不足，不调整", "stale": "状态已变化，未用于训练",
-                                             "timeout": "复盘超时，不调整", "invalid": "评价未通过校验，不调整", "failed": "复盘失败，不调整"}.get(credit["status"], "评价已记录")
-                            yield _sse({"type": "reflection", "kind": "snn_feedback", "code": "SNN_OUTCOME_CREDIT",
-                                        "content": f"SNN 执行复盘：建议奖励 {credit['rewards']} 步、处罚 {credit['penalties']} 步；{credit_status}。权重候选通过回放检查后才启用。"})
-                        snn_collection_finished = True
-                    except Exception:
-                        logger.exception("SNN outcome feedback failed")
-                elif snn_teacher is not None and final_preview and not had_invariant_fix and not unexecuted_tool_text and await _snn_enabled():
-                    try:
-                        from tlb_agent.core.snn_teacher import review_episode
-                        await review_episode(snn_teacher, final_preview, background_llm, snn_learner, req.run_id, context_usage)
-                        snn_collection_finished = True
-                    except Exception:
-                        await _snn_collection("collection_error")
-                        logger.exception("SNN demonstration persistence failed")
-                elif snn_teacher is not None:
-                    await _snn_collection("invalid_final")
                 yield _sse(context_usage.final())
                 evolution_event = evolution_lifecycle.finish(succeeded=True)
                 if evolution_event is not None:
@@ -2978,14 +2836,6 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
             narration = response.content if isinstance(response.content, str) else ""
             tool_names = [tc["name"] for tc in response.tool_calls]
             violations = checker.check_tool_round(tool_names, narration=narration)
-            if snn_teacher is not None and violations:
-                snn_teacher.reject("invariant_rejected")
-                await _snn_collection(snn_teacher.reason)
-            # Authorization calls execute later than non-auth calls. A mixed
-            # parallel round is not a trustworthy sequential teaching prefix.
-            if snn_teacher is not None and any(name not in {"list_dir", "search_files", "read_file"} for name in tool_names):
-                snn_teacher.closed = True
-                snn_teacher.boundary = "mixed_tool_round"
             for v in violations:
                 yield _sse({
                     "type": "reflection",
@@ -3064,16 +2914,6 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                 else:
                     results = await asyncio.gather(*[_run_tool(tc) for tc in non_auth_calls])
                 for tc, output, ok, display in results:
-                    if snn_teacher is not None:
-                        try:
-                            snn_teacher.observe(tc["name"], tc.get("args") or {}, output, ok)
-                        except Exception:
-                            # A teaching adapter must never turn a successful
-                            # normal tool execution into a failed chat run.
-                            snn_teacher.reject("adapter_error", tc["name"])
-                            logger.debug("SNN demonstration cannot represent tool arguments", exc_info=True)
-                        if snn_teacher.reason:
-                            await _snn_collection(snn_teacher.reason, tc["name"])
                     round_executions.append({
                         "name": tc["name"],
                         "args": tc.get("args") or {},
@@ -3277,7 +3117,6 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
             trace.finalize("(max tool rounds reached)")
         except Exception:
             pass
-        await _snn_collection("task_budget_exhausted")
         yield _sse(context_usage.final())
         evolution_event = evolution_lifecycle.finish(succeeded=True)
         if evolution_event is not None:
@@ -3285,7 +3124,6 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
         yield _sse({"type": "done"})
 
     except Exception as e:
-        await _snn_collection("task_failed")
         try:
             trace.finalize(f"error: {e}")
         except Exception:
@@ -3294,6 +3132,3 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
         if evolution_event is not None:
             yield _sse(evolution_event)
         yield _sse({"type": "error", "message": str(e)})
-    finally:
-        if snn_teacher is not None and not snn_collection_finished:
-            await _snn_collection("task_interrupted")

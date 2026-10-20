@@ -27,14 +27,13 @@ import { SettingsScienceTab } from "./settings/SettingsScienceTab";
 import { SettingsSolversTab } from "./settings/SettingsSolversTab";
 import { SettingsSkillsTab } from "./settings/SettingsSkillsTab";
 import { SettingsMemoryTab } from "./settings/SettingsMemoryTab";
-import { SettingsSnnTab } from "./settings/SettingsSnnTab";
 import { SettingsToolsTab } from "./settings/SettingsToolsTab";
 import { SettingsRuntimeTab } from "./settings/SettingsRuntimeTab";
 import { SettingsArchivedTab } from "./settings/SettingsArchivedTab";
 
 import { SettingsVoiceTab } from "./settings/SettingsVoiceTab";
 
-type TabId = "snn" | "voice" | "llm" | "runtime" | "git" | "search" | "knowledge" | "science" | "solvers" | "skills" | "memory" | "archived" | "tools" | "appearance" | "about";
+type TabId = "voice" | "llm" | "runtime" | "git" | "search" | "knowledge" | "science" | "solvers" | "skills" | "memory" | "archived" | "tools" | "appearance" | "about";
 
 const TABS: { id: TabId; i18nKey: I18nKey; icon: React.ReactNode }[] = [
   { id: "llm", i18nKey: "settings.tabs.llm", icon: <Zap size={14} /> },
@@ -47,7 +46,6 @@ const TABS: { id: TabId; i18nKey: I18nKey; icon: React.ReactNode }[] = [
   { id: "solvers", i18nKey: "settings.tabs.solvers", icon: <BrainCircuit size={14} /> },
   { id: "skills", i18nKey: "settings.tabs.skills", icon: <Sparkles size={14} /> },
   { id: "memory", i18nKey: "settings.tabs.memory", icon: <Brain size={14} /> },
-  { id: "snn", i18nKey: "settings.tabs.snn", icon: <BrainCircuit size={14} /> },
   { id: "archived", i18nKey: "settings.tabs.archived", icon: <Archive size={14} /> },
   { id: "tools", i18nKey: "settings.tabs.tools", icon: <Wrench size={14} /> },
   { id: "appearance", i18nKey: "settings.tabs.appearance", icon: <Palette size={14} /> },
@@ -130,7 +128,6 @@ export default function SettingsPage() {
             {active === "solvers" && <SettingsSolversTab />}
             {active === "skills" && <SettingsSkillsTab />}
             {active === "memory" && <SettingsMemoryTab />}
-            {active === "snn" && <SettingsSnnTab />}
             {active === "archived" && <SettingsArchivedTab />}
             {active === "tools" && <SettingsToolsTab />}
             {active === "appearance" && <SettingsAppearanceTab />}
