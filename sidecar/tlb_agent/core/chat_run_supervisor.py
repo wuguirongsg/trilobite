@@ -16,8 +16,9 @@ import time
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
-from tlb_agent.core.chat_admission import chat_admission
+from tlb_agent.core.chat_admission import AdmissionLane, chat_admission
 from tlb_agent.core.chat_observer import observe_chat
 from tlb_agent.core.observability import correlation
 from tlb_agent.core.paths import data_root
@@ -42,7 +43,10 @@ CREATE TABLE IF NOT EXISTS chat_runs (
   finished_at REAL,
   last_event_seq INTEGER NOT NULL DEFAULT 0,
   cancel_requested INTEGER NOT NULL DEFAULT 0,
-  error TEXT
+  error TEXT,
+  lane_kind TEXT NOT NULL DEFAULT 'chat',
+  lane_id TEXT NOT NULL DEFAULT '',
+  task_id TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_chat_runs_conversation_status
   ON chat_runs(conversation_id, status);
@@ -68,6 +72,9 @@ class ChatRunRecord:
     last_event_seq: int = 0
     cancel_requested: bool = False
     error: str | None = None
+    lane_kind: str = "chat"
+    lane_id: str = ""
+    task_id: str | None = None
 
     def as_dict(self) -> dict:
         return {
@@ -81,6 +88,9 @@ class ChatRunRecord:
             "last_event_seq": self.last_event_seq,
             "cancel_requested": self.cancel_requested,
             "error": self.error,
+            "lane_kind": self.lane_kind,
+            "lane_id": self.lane_id,
+            "task_id": self.task_id,
         }
 
 
@@ -96,6 +106,9 @@ def _row_to_record(row: sqlite3.Row) -> ChatRunRecord:
         last_event_seq=row["last_event_seq"],
         cancel_requested=bool(row["cancel_requested"]),
         error=row["error"],
+        lane_kind=row["lane_kind"],
+        lane_id=row["lane_id"],
+        task_id=row["task_id"],
     )
 
 
@@ -105,6 +118,15 @@ class ChatRunStore:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as conn:
             conn.executescript(_SCHEMA)
+            columns = {row["name"] for row in conn.execute("PRAGMA table_info(chat_runs)")}
+            for name, definition in (
+                ("lane_kind", "TEXT NOT NULL DEFAULT 'chat'"),
+                ("lane_id", "TEXT NOT NULL DEFAULT ''"),
+                ("task_id", "TEXT"),
+            ):
+                if name not in columns:
+                    conn.execute(f"ALTER TABLE chat_runs ADD COLUMN {name} {definition}")
+            conn.execute("UPDATE chat_runs SET lane_id = conversation_id WHERE lane_id = ''")
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.db_path)
@@ -118,8 +140,9 @@ class ChatRunStore:
                 """
                 INSERT INTO chat_runs (
                     run_id, conversation_id, turn_id, status, created_at,
-                    started_at, finished_at, last_event_seq, cancel_requested, error
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    started_at, finished_at, last_event_seq, cancel_requested, error,
+                    lane_kind, lane_id, task_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     record.run_id,
@@ -132,6 +155,9 @@ class ChatRunStore:
                     record.last_event_seq,
                     1 if record.cancel_requested else 0,
                     record.error,
+                    record.lane_kind,
+                    record.lane_id or record.conversation_id,
+                    record.task_id,
                 ),
             )
 
@@ -152,17 +178,21 @@ class ChatRunStore:
             row = conn.execute("SELECT * FROM chat_runs WHERE run_id = ?", (run_id,)).fetchone()
         return _row_to_record(row) if row else None
 
-    def find_by_turn(self, conversation_id: str, turn_id: str) -> ChatRunRecord | None:
+    def find_by_turn(
+        self, conversation_id: str, turn_id: str, lane: AdmissionLane | None = None,
+    ) -> ChatRunRecord | None:
         if not turn_id:
             return None
+        lane = lane or ("chat", conversation_id)
         with self._connect() as conn:
             row = conn.execute(
                 """
                 SELECT * FROM chat_runs
                 WHERE conversation_id = ? AND turn_id = ?
+                  AND lane_kind = ? AND lane_id = ?
                 ORDER BY created_at DESC LIMIT 1
                 """,
-                (conversation_id, turn_id),
+                (conversation_id, turn_id, *lane),
             ).fetchone()
         return _row_to_record(row) if row else None
 
@@ -334,11 +364,90 @@ class ChatRunSupervisor:
         base_url: str = "",
         runner: Callable[[object], AsyncIterator[dict]] | None = None,
     ) -> StartResult:
+        # Public /chat and legacy callers always keep one run per conversation.
+        return await self._start(
+            req, lane=("chat", req.session_id), task_id=None,
+            provider=provider, base_url=base_url, runner=runner,
+        )
+
+    async def start_companion_lane(
+        self,
+        req,
+        *,
+        role: Literal["b", "a"],
+        task_id: str | None = None,
+        provider: str = "",
+        base_url: str = "",
+        runner: Callable[[object], AsyncIterator[dict]] | None = None,
+    ) -> StartResult:
+        """Internal scheduler entry. The Host owns the parent conversation scope."""
+        from tlb_agent.core import host_client
+        from tlb_agent.core.companion_messages import get_companion_message_store
+
+        conversation_id = req.session_id
+        if not isinstance(conversation_id, str) or not conversation_id.startswith("companion:"):
+            raise ValueError("companion_conversation_required")
+        if (role == "b" and task_id is not None) or (role == "a" and not task_id):
+            raise ValueError("invalid_companion_lane")
+        if role not in {"a", "b"}:
+            raise ValueError("invalid_companion_lane")
+
+        # This endpoint rejects missing/main-owner conversations. Do not use a
+        # derived lane ID for project resolution or tool authorization.
+        scope = await asyncio.to_thread(host_client.get_companion_project_scope, conversation_id)
+        if not isinstance(scope, dict) or "binding" not in scope:
+            raise ValueError("invalid_companion_scope")
+        binding = scope["binding"]
+        if binding is not None and not isinstance(binding, dict):
+            raise ValueError("invalid_companion_scope")
+        project_id = (binding.get("projectId") or binding.get("project_id")) if binding else None
+        binding_version = (
+            binding.get("bindingVersion") or binding.get("binding_version")
+        ) if binding else None
+        if (project_id is None) != (binding_version is None):
+            raise ValueError("invalid_companion_scope")
+        if binding is not None and (
+            not isinstance(project_id, str) or not project_id
+            or type(binding_version) is not int or binding_version < 1
+        ):
+            raise ValueError("invalid_companion_scope")
+        if role == "a":
+            task = await asyncio.to_thread(
+                get_companion_message_store().task_for_conversation, conversation_id, task_id
+            )
+            if (task["project_id"], task["binding_version"]) != (project_id, binding_version):
+                raise ValueError("task_scope_mismatch")
+        requested_project = getattr(req, "project_id", None)
+        if requested_project is not None and requested_project != project_id:
+            raise ValueError("task_scope_mismatch")
+        req.project_id = project_id
+        req.origin = "inner_b" if role == "b" else "inner_a"
+        if role == "b":
+            req.tool_allowlist = []
+        lane: AdmissionLane = (
+            "companion_b" if role == "b" else "companion_a",
+            conversation_id if role == "b" else task_id,
+        )
+        return await self._start(
+            req, lane=lane, task_id=task_id,
+            provider=provider, base_url=base_url, runner=runner,
+        )
+
+    async def _start(
+        self,
+        req,
+        *,
+        lane: AdmissionLane,
+        task_id: str | None,
+        provider: str,
+        base_url: str,
+        runner: Callable[[object], AsyncIterator[dict]] | None,
+    ) -> StartResult:
         run_id = req.run_id
         conversation_id = req.session_id
         turn_id = getattr(req, "turn_id", "") or ""
 
-        existing = self._store.find_by_turn(conversation_id, turn_id)
+        existing = self._store.find_by_turn(conversation_id, turn_id, lane)
         if existing is not None:
             return StartResult(kind="duplicate", run=existing)
 
@@ -353,6 +462,7 @@ class ChatRunSupervisor:
             turn_id=turn_id,
             provider=provider,
             base_url=base_url,
+            lane=lane,
         )
         if admission.status == "duplicate":
             duplicate = self._store.get_run(admission.duplicate_of or "")
@@ -367,8 +477,15 @@ class ChatRunSupervisor:
             status="queued" if admission.status == "queued" else "running",
             created_at=time.time(),
             started_at=time.time() if admission.status != "queued" else None,
+            lane_kind=lane[0],
+            lane_id=lane[1],
+            task_id=task_id,
         )
-        self._store.create_run(record)
+        try:
+            self._store.create_run(record)
+        except Exception:
+            await chat_admission.release(run_id, completed=False)
+            raise
         self._tasks[run_id] = asyncio.create_task(self._run(req, admission, runner))
         logger.info(
             "chat run started",

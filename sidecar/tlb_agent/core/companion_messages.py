@@ -147,6 +147,18 @@ class CompanionMessageStore:
                 "SELECT * FROM companion_tasks WHERE task_id = ?", (task_id,)
             ).fetchone())
 
+    def task_for_conversation(self, conversation_id: str, task_id: str) -> dict[str, Any]:
+        conversation_id = _conversation_id(conversation_id)
+        task_id = _text(task_id, "task_id", 128)
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM companion_tasks WHERE task_id = ? AND conversation_id = ?",
+                (task_id, conversation_id),
+            ).fetchone()
+        if row is None:
+            raise ValueError("task_scope_mismatch")
+        return dict(row)
+
     def append_user(
         self, *, conversation_id: str, content: str, idempotency_key: str,
         project_id: str | None, binding_version: int | None,

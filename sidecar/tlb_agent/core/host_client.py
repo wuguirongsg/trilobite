@@ -197,6 +197,14 @@ def get_conversation_project_scope(session_id: str) -> dict[str, Any]:
     return data
 
 
+def get_companion_project_scope(session_id: str) -> dict[str, Any]:
+    """Host-verified companion owner and current binding for an internal lane."""
+    data = _get(f"/conversations/{session_id}/companion-scope")
+    if not isinstance(data, dict):
+        raise RuntimeError("companion-scope 响应格式错误")
+    return data
+
+
 def get_conversation_llm_override(session_id: str) -> dict[str, Any] | None:
     """读取对话的权威模型绑定（内联快照）；无绑定时返回 None。"""
     data = _get(f"/conversations/{session_id}/llm")

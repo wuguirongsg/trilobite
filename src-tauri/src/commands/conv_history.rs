@@ -248,6 +248,17 @@ fn companion_entry<'a>(index: &'a [ConvMetaEntry], id: &str) -> Result<&'a ConvM
         .ok_or_else(|| "companion conversation not found".into())
 }
 
+fn companion_scope_from_index(
+    index: &[ConvMetaEntry],
+    id: &str,
+) -> Result<ConversationProjectScope, String> {
+    let entry = companion_entry(index, id)?;
+    Ok(ConversationProjectScope {
+        binding: entry.project_binding.clone(),
+        focus: entry.project_focus.clone(),
+    })
+}
+
 fn require_companion_window(window: &WebviewWindow, state: &AppState) -> Result<(), String> {
     if window.label() != "companion-control" {
         return Err("companion message unavailable in this window".into());
@@ -714,6 +725,17 @@ pub(crate) fn read_conversation_project_scope(
     }
 }
 
+/// Host API: reject missing/main conversations before a companion lane runs.
+pub(crate) fn read_companion_project_scope(
+    state: &AppState,
+    id: &str,
+) -> Result<ConversationProjectScope, String> {
+    let _guard = history_lock();
+    let dir = history_dir_from_state(state);
+    migrate_project_histories_once(&state.app_data_dir, &dir);
+    companion_scope_from_index(&read_index(&dir), id)
+}
+
 fn history_dir_from_state(state: &AppState) -> std::path::PathBuf {
     crate::data_dir::conversations_dir(&state.app_data_dir)
 }
@@ -928,6 +950,9 @@ mod tests {
         assert!(companion_entry(&index, "main-one").is_err());
         assert!(companion_entry(&index, "companion:wrong").is_err());
         assert!(companion_entry(&index, "companion:missing").is_err());
+        assert!(companion_scope_from_index(&index, "main-one").is_err());
+        assert!(companion_scope_from_index(&index, "companion:wrong").is_err());
+        assert!(companion_scope_from_index(&index, "companion:one").unwrap().binding.is_none());
     }
 
     #[test]

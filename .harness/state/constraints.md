@@ -1,5 +1,7 @@
 # 工作中新增约束
 
+- [2026-10-20] 伙伴 C02 lane 只用于并发准入，不能取代父会话的 `session_id`；A/B 每次启动须由 Host 验证伙伴 owner 与当前项目绑定，A 任务快照版本必须匹配。模型池容量仍全局共享。旧 `runs.db` 的 `chat_runs` 无 lane 列，升级须补列并将既有行回填为普通 chat lane。— `docs/testing/2026-10-20-companion-execution-lanes.md`。
+
 - [2026-10-19] 伙伴三方复基线：`ChatRequest.origin` 仍是可由请求体填写的字段，sidecar CORS 仍为 `*`；浏览器路由的 `Origin` 检查不等于用户/A/B 发送者证明。`session_id` 仍同时影响 Host 项目绑定和 ChatRun 单活动槽，可见浏览器 Profile/checkpoint 也依赖父会话 ID；内部执行 lane 必须另有服务端身份，不得靠伪造 `:a/:b` session 取得授权。通用 ReAct 的非授权工具可并发执行，版本失效门须覆盖工具实际启动和审批返回后的执行点。— 见 `docs/design/2026-10-19-companion-three-party-rebaseline.md`。
 
 - [2026-10-19] 预训练感知权重、公共识别数据与个人注意力价值标签应分开验证；代码公开不等于checkpoint即用，ANN2SNN不等于参数压缩/CPU节能，外部大SNN权重不能直接装进当前64单元Rust策略。— `docs/research/2026-10-19-snn-pretraining-options.md`。

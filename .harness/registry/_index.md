@@ -1,5 +1,7 @@
 # 决策索引
 
+[2026-10-20 09:59] DONE 伙伴 C02 lane 基础：Host companion-scope 验 owner/绑定，B/A 分槽且共享 Provider 容量、父会话授权不变；旧 run 账本迁移与失败释放。Python 48、Rust 完整 142 通过，B/A 调度未接、C01/C02 仍 false → sessions/2026-10-20-0959.md
+
 [2026-10-19 22:48] DONE 伙伴三方 C01 账本基础：Host 可信 user→B 入口、sidecar 双流消息/任务/游标与子进程令牌剥离；Python 76/Rust 19/TS 通过，A/B 调度未接入、C01 仍 false → sessions/2026-10-19-2248.md
 
 [2026-10-19 22:28] PLAN 复核并重启伙伴三方 C01–C07：目标可沿用，身份/存储/准入/项目作用域按现代码修订；先消息契约，再 lane、B 入口、A/B 往返和三列验收，长期欲望延期 → ../../docs/design/2026-10-19-companion-three-party-rebaseline.md

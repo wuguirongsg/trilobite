@@ -20,6 +20,7 @@ LOCAL_HOSTS = {"localhost", "127.0.0.1", "0.0.0.0", "::1"}
 DEFAULT_CLOUD_LIMIT = 3
 DEFAULT_LOCAL_LIMIT = 1
 COMPLETED_TURN_CAP = 512
+AdmissionLane = tuple[str, str]
 
 
 def provider_pool_key(provider: str, base_url: str) -> str:
@@ -74,6 +75,7 @@ class ChatRunRecord:
     turn_id: str
     provider_key: str
     status: str
+    lane: AdmissionLane
     position: int = 0
 
 
@@ -98,9 +100,9 @@ class ChatAdmissionController:
         self._condition = asyncio.Condition()
         self._pools: dict[str, _Pool] = {}
         self._runs: dict[str, ChatRunRecord] = {}
-        self._turn_index: dict[tuple[str, str], str] = {}
-        self._completed_turns: dict[tuple[str, str], str] = {}
-        self._active_by_conversation: dict[str, str] = {}
+        self._turn_index: dict[tuple[AdmissionLane, str], str] = {}
+        self._completed_turns: dict[tuple[AdmissionLane, str], str] = {}
+        self._active_by_lane: dict[AdmissionLane, str] = {}
 
     def _pool(self, provider_key: str, limit: int) -> _Pool:
         pool = self._pools.get(provider_key)
@@ -117,8 +119,10 @@ class ChatAdmissionController:
         turn_id: str,
         provider: str,
         base_url: str,
+        lane: AdmissionLane | None = None,
     ) -> AdmissionResult:
-        key = (conversation_id, turn_id)
+        lane = lane or ("chat", conversation_id)
+        key = (lane, turn_id)
         async with self._condition:
             if turn_id and key in self._turn_index:
                 original = self._turn_index[key]
@@ -136,12 +140,12 @@ class ChatAdmissionController:
                     duplicate_of=self._completed_turns[key],
                     duplicate_status="completed",
                 )
-            if conversation_id in self._active_by_conversation:
+            if lane in self._active_by_lane:
                 return AdmissionResult(status="busy", run_id=run_id)
 
             provider_key = provider_pool_key(provider, base_url)
             pool = self._pool(provider_key, provider_limit(provider, base_url))
-            self._active_by_conversation[conversation_id] = run_id
+            self._active_by_lane[lane] = run_id
             if turn_id:
                 self._turn_index[key] = run_id
 
@@ -153,6 +157,7 @@ class ChatAdmissionController:
                     turn_id=turn_id,
                     provider_key=provider_key,
                     status="running",
+                    lane=lane,
                 )
                 return AdmissionResult(status="admitted", run_id=run_id)
 
@@ -163,6 +168,7 @@ class ChatAdmissionController:
                 turn_id=turn_id,
                 provider_key=provider_key,
                 status="queued",
+                lane=lane,
                 position=pool.waiting,
             )
             return AdmissionResult(status="queued", run_id=run_id, position=pool.waiting)
@@ -186,7 +192,7 @@ class ChatAdmissionController:
             record.position = 0
             self._condition.notify_all()
 
-    async def release(self, run_id: str) -> None:
+    async def release(self, run_id: str, *, completed: bool = True) -> None:
         async with self._condition:
             record = self._runs.pop(run_id, None)
             if record is None:
@@ -198,13 +204,14 @@ class ChatAdmissionController:
                 else:
                     pool.waiting = max(0, pool.waiting - 1)
             if record.turn_id:
-                key = (record.conversation_id, record.turn_id)
+                key = (record.lane, record.turn_id)
                 self._turn_index.pop(key, None)
-                self._completed_turns[key] = record.run_id
-                if len(self._completed_turns) > COMPLETED_TURN_CAP:
-                    self._completed_turns.pop(next(iter(self._completed_turns)))
-            if self._active_by_conversation.get(record.conversation_id) == run_id:
-                self._active_by_conversation.pop(record.conversation_id, None)
+                if completed:
+                    self._completed_turns[key] = record.run_id
+                    if len(self._completed_turns) > COMPLETED_TURN_CAP:
+                        self._completed_turns.pop(next(iter(self._completed_turns)))
+            if self._active_by_lane.get(record.lane) == run_id:
+                self._active_by_lane.pop(record.lane, None)
             self._condition.notify_all()
 
     def reset(self) -> None:
@@ -213,13 +220,15 @@ class ChatAdmissionController:
         self._runs.clear()
         self._turn_index.clear()
         self._completed_turns.clear()
-        self._active_by_conversation.clear()
+        self._active_by_lane.clear()
 
     def snapshot(self) -> list[dict]:
         return [
             {
                 "run_id": record.run_id,
                 "conversation_id": record.conversation_id,
+                "lane_kind": record.lane[0],
+                "lane_id": record.lane[1],
                 "status": record.status,
                 "position": record.position,
                 "provider": record.provider_key,

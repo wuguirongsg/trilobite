@@ -10,8 +10,9 @@ use std::path::{Path as FsPath, PathBuf};
 use tauri::{Emitter, Manager};
 
 use crate::commands::conv_history::{
-    read_conversation_llm_override, read_conversation_project_scope, ConversationLlmOverride,
-    ConversationProjectScope, ProjectFocusScope,
+    read_companion_project_scope, read_conversation_llm_override,
+    read_conversation_project_scope, ConversationLlmOverride, ConversationProjectScope,
+    ProjectFocusScope,
 };
 use crate::commands::project_changes::{
     add_structure_nodes, create_change_proposal, create_context_candidate,
@@ -291,6 +292,20 @@ pub async fn conversation_project_scope(
 ) -> Result<Json<ConversationProjectScope>, (StatusCode, Json<HostErrorBody>)> {
     let state = host.app.state::<AppState>();
     Ok(Json(read_conversation_project_scope(&state, &session_id)))
+}
+
+pub async fn companion_project_scope(
+    State(host): State<HostState>,
+    Path(session_id): Path<String>,
+) -> Result<Json<ConversationProjectScope>, (StatusCode, Json<HostErrorBody>)> {
+    let state = host.app.state::<AppState>();
+    read_companion_project_scope(&state, &session_id)
+        .map(Json)
+        .map_err(|_| err(
+            StatusCode::NOT_FOUND,
+            "companion_conversation_not_found",
+            "companion conversation not found",
+        ))
 }
 
 /// 读取对话的权威模型绑定（供 sidecar 回合开始时解析）。无绑定时返回 null。
