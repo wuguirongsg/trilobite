@@ -121,9 +121,10 @@ version: "1.8.0"
   [
     {"id":"root","component":"Column","props":{"children":["sum","pri","tbl","act"],"gap":"l"}},
     {"id":"sum","component":"Row","props":{"children":["s1","s2","s3"],"gap":"m","wrap":true}},
-    {"id":"s1","component":"Stat","props":{"value":"12","label":"待办任务","hint":"今天到期 3"}},
-    {"id":"s2","component":"Stat","props":{"value":"3","label":"P0","tone":"error"}},
-    {"id":"pri","component":"Section","props":{"title":"优先处理","subtitle":"3 条","children":["pri-row"]}},
+    {"id":"s1","component":"Stat","props":{"icon":"list","value":"12","label":"待办任务","hint":"今天到期 3"}},
+    {"id":"s2","component":"Stat","props":{"icon":"zap","value":"3","label":"P0","tone":"error"}},
+    {"id":"s3","component":"Stat","props":{"icon":"clock","value":"1","label":"逾期","tone":"error"}},
+    {"id":"pri","component":"Section","props":{"icon":"star","title":"优先处理","subtitle":"3 条","children":["pri-row"]}},
     {"id":"pri-row","component":"Row","props":{"children":["p1","p2"],"gap":"s","wrap":true}},
     {"id":"p1","component":"Chip","props":{"label":"P0 · 修复登录超时","tone":"error"}},
     {"id":"p2","component":"Chip","props":{"label":"P1 · 补 R2 视觉验收","tone":"primary"}},
@@ -148,7 +149,8 @@ version: "1.8.0"
 宿主侧有一道确定性门禁（`sidecar/tlb_agent/a2ui/lint.py`，规则与阈值见
 `docs/design/2026-10-07-a2ui-design-lint-rules.md`）。命中 `error` 级时界面**照常产出**，
 但返回值会带 `design_lint` + `retry_hint`，请按每条 `suggestion` 用**同一个 surface_id**
-再发一次 `updateComponents`（只发一次）。生成时直接避开最省事：
+再发一次 `updateComponents`（只发一次）。`warn` 级（如视觉锚点）只进 `warnings`，
+界面已经可用，**不必为此重发**——想改就下次带上，不要为它多打一轮。生成时直接避开最省事：
 
 - **裸地址**：正文文本里不要出现 `https://…` 或 `www.…`；外链一律放 `Link.href`（图片走 `Image.src`），正文只留来源名。
 - **强调色**：一块界面最多 **1~2 种**彩色 `tone`（`primary`/`secondary`/`tertiary`/`error`）或 `Section.accent`，其余用 `neutral`。
@@ -156,6 +158,10 @@ version: "1.8.0"
 - **长文**：单个 `Text.text` ≤800 字（>2000 字会被拦）；别把长文堆进一张 `Card`。
 - **嵌套**：`Card` / `Section` 不要连续套 **3 层以上**。
 - **图片**：同一个容器别放 2 张以上 `Image`；列表/条目里的图必须给 `size` 或 `ratio`。
+- **视觉锚点**：有 `Section` / `Card` 骨架的界面别一根图标都不挂——`Section` / `Card` /
+  `Stat` / `Chip` 都能带 `icon`（走白名单），否则整张界面会读成一份文档。
+- **提交型交互**：独立的 `ChoiceGroup` 必须能提交（给 `action`）；放进 `Form` 的字段写唯一
+  `name`、且**不要**自带 `action`（提交由 `Form` 负责）。
 
 ## 示例
 

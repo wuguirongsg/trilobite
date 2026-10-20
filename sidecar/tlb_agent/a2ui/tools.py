@@ -132,8 +132,11 @@ def _build_render_ui(conversation_id: str):
         单次最多 40 条消息、60 个组件；单 surface 最多 200 个组件、深度 20。
         校验失败会返回 errors（标准 VALIDATION_FAILED），请修正后重试一次；
         仍失败就改用文本回答，不要反复重试。
-        界面产出后还有一道确定性设计门禁：命中会返回 design_lint（带 suggestion）
-        与 warnings——界面照常产出，但请按 suggestion 用同一 surface_id 修正后再发一次。
+        界面产出后还有一道确定性设计门禁；界面照常产出，反馈分两档：
+        - design_lint（error 级，每条带 suggestion）：请按 suggestion 用同一个 surface_id
+          再发一次 updateComponents，只发一次；
+        - warnings（warn 级，例如"整张界面没有任何图标或图片"）：界面已经可用，只是可选改进，
+          不要为此重发。
         """
         text = str(summary or "").strip()
         visible_title = str(title or "").strip()
