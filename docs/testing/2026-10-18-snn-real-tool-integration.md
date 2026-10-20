@@ -56,6 +56,11 @@ source /Users/wuguirong/sourceCode/trilobite/.build/snn-prefetch/enable.env
 
 随后按原有开发入口启动/重启 sidecar，使其继承 `TLB_SNN_ENABLED=true`、`TLB_SNN_WORKER`、`TLB_SNN_CHECKPOINT`。仅刷新前端不会加载新的 Python 代码或环境；关闭使用 `TLB_SNN_ENABLED=false` 后重启。尚未加入桌面设置UI，也未打入发布包。
 
+> **注（2026-10-20，commit 5c7c248）**：本文是历史验证记录。`TLB_SNN_ENABLED` 开关、
+> 自主取证链路与 `run_local.py` 均已随「拆除 SNN 自主工具执行」一并移除，按上文命令启动
+> 不会再触发任何工具执行。现存环境变量只有 `TLB_SNN_WORKER` / `TLB_SNN_CHECKPOINT`，
+> 它们仅决定基座能否加载，不驱动执行。
+
 独立运行同一适配器，无需启用应用开关或模型API：
 
 ```sh

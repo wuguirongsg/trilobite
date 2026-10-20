@@ -92,5 +92,14 @@ explicit teacher instructions and real temporary files; `run_local.py` executes 
 same read-only preparation used by the opt-in chat hook. This is not the original
 in-memory pilot and is not a completed continual-learning acceptance test.
 
+> **Note (2026-10-20, commit 5c7c248)**: `train_local.py`, `run_local.py` and
+> `src/bin/reinforce.rs` were removed together with the SNN autonomous-tool-execution
+> teardown; the chat hook they drove no longer exists. The Rust core still builds and
+> still owns checkpoint I/O: `cargo run --bin init <ABS_NEW_CHECKPOINT>` writes a
+> cold-start checkpoint (verified 2026-10-20), and `train` / `act` / `evaluate` remain
+> for pilot reproduction. What is gone is the one-command driver that also regenerated
+> the sidecar manifest (`policy.prefetch.json` with `adapter` + `sha256`) and picked
+> the worker, so wiring a newly built checkpoint back into the substrate is manual.
+
 See [integration report and enable instructions](../../docs/testing/2026-10-18-snn-real-tool-integration.md)
 for real-file results, exact validation boundaries and the default-off chat setting.
