@@ -421,6 +421,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 已知约束与坑
 
+- [2026-10-20] `backdrop-filter`（含 `-webkit-` 版本）会让该元素成为子孙 `position: fixed` 的包含块。侧栏 `<aside class="glass-pane">` 在 glass 主题下带此属性，任何直接在侧栏内渲染的 fixed 浮层（菜单、模态）都会按侧栏原点定位，垂直偏移一个标题栏高度。浮层必须 `createPortal` 到 `document.body`。— 文件树右键菜单偏移（147e108）；最小复现：backdrop-filter 祖先内 fixed 由 (100,200) → (100,321)，body 直属仍 (100,200)。
+
 - [2026-10-20] Tailwind 颜色 token 是 `var(--ink-…)`，未声明 `<alpha-value>`，因此 `text-on-surface-variant/60` 这类带透明度修饰的类不会生成任何 CSS；需要弱化文字时用基础色类 + `opacity-*`，或 App.css 里的 `color-mix`。FileTree 等现存 `/50`、`/70` 同样是无效类。— REQ-128 构建产物核实：dist CSS 中不存在 `.text-on-surface-variant\/60`。
 
 - [2026-10-20] macOS 上 `killpg` 对“只剩未回收僵尸成员”的进程组返回 `EPERM` 而非 `ESRCH`，两者都必须视为“清理已完成”，否则 `shell_exec` 正常退出路径会抛异常。EPERM 发生时 `ps -g <pgid>` 已无成员，可据此确认无活动进程泄漏。— 后台子孙清理用例稳定失败的最小复刻。

@@ -1,5 +1,7 @@
 # 决策索引
 
+[2026-10-20 21:58] FIX 文件树右键菜单整体偏移（147e108）：根因为 aside.glass-pane 的 backdrop-filter 使侧栏成为 fixed 包含块，FileEntryMenu 改为 createPortal 到 body；最小复现证据 + tsc/构建通过。同源隐患未修：FileTree 内 ConfirmDialog 仍是就地 fixed，glass 主题下模态会局限在侧栏内。
+
 [2026-10-20 21:52] FIX 工作区文件树按 Git 忽略规则弱化显示（REQ-128）：`WorkspaceEntry.ignored` 由 git2 `is_path_ignored` 判定，FileTree 用 variant 色 + `opacity-70`；workspace 21 测试、tsc、前端构建通过，ProjectSwitcher 失败已在基线复现，原生窗口视觉待用户验收。
 
 [2026-10-20 21:47] FIX 两个长期失败单测：进程组清理 EPERM 归一化为已完成、read_file 图片重定向回归恢复（vision 复用 files.IMAGE_EXTS）；pytest sidecar/tests 1435 passed / 12 skipped，features 不变。
