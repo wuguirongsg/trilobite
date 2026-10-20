@@ -1,5 +1,5 @@
 import { Brain, Check, CheckCircle2, ChevronDown, ChevronUp, Copy, FileText, GitBranch, Globe, Link2 } from "lucide-react";
-import { memo, useEffect, useState, type ReactNode } from "react";
+import { memo, useState, type ReactNode } from "react";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { useLocale, useT } from "../../i18n";
 import { useFileStore } from "../../stores/fileStore";
@@ -15,8 +15,9 @@ import { PlanCard, PlanChecklist } from "./PlanCard";
 import { ToolCallBlock, ToolCallGroup } from "./ToolCallBlock";
 import { DeepAnalysisCard } from "./DeepAnalysisCard";
 import { ArtifactPanel, collectFileChanges } from "./ArtifactPanel";
-import { parseAnalysisCheckpoint, shouldRenderToolBlock, thoughtPreview } from "./streamBlocks";
+import { parseAnalysisCheckpoint, shouldRenderToolBlock } from "./streamBlocks";
 import { ProcessFold, isProcessBlock, summarizeProcess } from "./ProcessFold";
+import { ThoughtBlock } from "./ThoughtBlock";
 import type { Message, ProjectBindingSelection, ProjectBindingSuggestion, ProjectDiscoveryOption, ProjectInstructions, RepoStatus, StreamBlock, ToolCall, WorldGrounding } from "./types";
 
 function tryParsePlanId(output: string): string | null {
@@ -101,48 +102,6 @@ function MessageMetaBar({ msg, align }: { msg: Message; align: "start" | "end" }
 }
 
 // ── 消息气泡 ──────────────────────────────────────────────────
-
-function ThoughtBlock({ thought, streaming }: { thought: string; streaming?: boolean }) {
-  const [open, setOpen] = useState(Boolean(streaming));
-  const preview = thoughtPreview(thought);
-
-  useEffect(() => {
-    setOpen(Boolean(streaming));
-  }, [streaming]);
-
-  return (
-    <div className="w-full rounded-lg border border-outline-variant/30 bg-surface text-on-surface-variant overflow-hidden font-mono text-xs shadow-sm">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        className="w-full flex items-center justify-between gap-2 px-3 py-1.5 text-[10px] font-semibold tracking-wider hover:bg-surface-container/60 transition-colors text-secondary cursor-pointer select-none"
-      >
-        <div className="flex items-center gap-1.5 min-w-0 flex-1">
-          <span
-            aria-hidden="true"
-            className={`shrink-0 text-secondary leading-none ${streaming ? "animate-pulse" : ""}`}
-          >
-            ✦
-          </span>
-          {!open && preview && (
-            <span className="min-w-0 flex-1 font-normal tracking-normal text-on-surface/70 truncate text-left">
-              {preview}
-            </span>
-          )}
-        </div>
-        <div className="flex items-center gap-1 shrink-0">
-          <span className="text-[10px] text-on-surface-variant/60">思考过程</span>
-          {open ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-        </div>
-      </button>
-      <div
-        className={`px-3 pb-2 text-[11px] leading-relaxed whitespace-pre-wrap max-h-48 overflow-y-auto border-t border-outline-variant/20 pt-1 text-on-surface/80 font-mono cyber-scrollbar ${open ? "" : "hidden"}`}
-      >
-        {thought}
-      </div>
-    </div>
-  );
-}
 
 function ReflectionBlock({ reflection }: { reflection: string }) {
   const trimmed = reflection.trim();

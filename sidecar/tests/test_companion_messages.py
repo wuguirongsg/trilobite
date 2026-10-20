@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from tlb_agent.core import companion_routes
 from tlb_agent.core.companion_messages import CompanionMessageStore
+from tlb_agent.core.chat_run_supervisor import ChatRunRecord, ChatRunSupervisor
 
 
 @pytest.fixture
@@ -119,6 +120,50 @@ def test_task_listing_requires_host_and_stays_in_conversation(monkeypatch, store
     assert client.get(url, params={
         "conversation_id": "companion:other"
     }, headers=headers).json()["tasks"] == []
+
+
+def test_host_only_companion_run_trace_is_scoped_to_conversation_and_task(monkeypatch, store):
+    monkeypatch.setenv("TLB_HOST_TOKEN", "private-host-token")
+    monkeypatch.setattr(companion_routes, "get_companion_message_store", lambda: store)
+    supervisor = ChatRunSupervisor(store.db_path)
+    monkeypatch.setattr(companion_routes, "get_chat_supervisor", lambda: supervisor)
+    store.create_task(task_id="task-1", conversation_id="companion:one", objective="检查",
+                      success_signal="有证据", project_id=None, binding_version=None)
+    for run_id, conversation_id, lane_kind, lane_id, task_id in (
+        ("b-1", "companion:one", "companion_b", "companion:one", None),
+        ("a-1", "companion:one", "companion_a", "task-1", "task-1"),
+        ("other", "companion:other", "companion_b", "companion:other", None),
+    ):
+        supervisor._store.create_run(ChatRunRecord(
+            run_id=run_id, conversation_id=conversation_id, turn_id="turn", status="completed",
+            created_at=1, lane_kind=lane_kind, lane_id=lane_id, task_id=task_id,
+        ))
+        supervisor._store.append_event(run_id, {"type": "tool_start", "name": "read_file"})
+    app = FastAPI()
+    app.include_router(companion_routes.router)
+    client = TestClient(app)
+    headers = {"x-tlb-host-token": "private-host-token"}
+    assert client.get("/internal/companion/runs", params={
+        "conversation_id": "companion:one", "lane": "b"
+    }).status_code == 403
+    b_runs = client.get("/internal/companion/runs", params={
+        "conversation_id": "companion:one", "lane": "b"
+    }, headers=headers).json()["runs"]
+    assert [run["run_id"] for run in b_runs] == ["b-1"]
+    a_runs = client.get("/internal/companion/runs", params={
+        "conversation_id": "companion:one", "lane": "a", "task_id": "task-1"
+    }, headers=headers).json()["runs"]
+    assert [run["run_id"] for run in a_runs] == ["a-1"]
+    assert client.get("/internal/companion/runs", params={
+        "conversation_id": "companion:other", "lane": "a", "task_id": "task-1"
+    }, headers=headers).status_code == 404
+    events = client.get("/internal/companion/runs/a-1/events", params={
+        "conversation_id": "companion:one", "after_seq": 0
+    }, headers=headers).json()["events"]
+    assert [(event["seq"], event["name"]) for event in events] == [(1, "read_file")]
+    assert client.get("/internal/companion/runs/a-1/events", params={
+        "conversation_id": "companion:other"
+    }, headers=headers).status_code == 404
 
 
 def test_task_control_requires_host_scope_and_persists_pause_resume(monkeypatch, store):

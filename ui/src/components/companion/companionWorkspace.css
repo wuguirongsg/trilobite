@@ -157,6 +157,12 @@
 .companion-workspace__composer-foot button:hover:not(:disabled),
 .companion-workspace__empty button:hover { filter: brightness(.94); }
 .companion-workspace__composer-foot button:disabled { opacity: .5; }
+.companion-workspace__composer-settings { display: flex; min-height: 32px; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; margin-top: 8px; border-top: 1px solid var(--ink-outline-variant); padding-top: 8px; }
+.companion-workspace__settings-label { margin-right: auto; color: var(--ink-on-surface-variant); font-size: 10px; }
+.companion-workspace__run-trace { min-width: 0; width: 100%; align-self: stretch; }
+.companion-workspace__run-meta { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 5px; color: var(--ink-on-surface-variant); font-size: 10px; }
+.companion-workspace__run-meta strong { color: var(--ink-on-surface); font-weight: 650; }
+.companion-workspace__run-note { padding: 6px 9px; color: var(--ink-on-surface-variant); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
 
 .companion-workspace__tasks { border-left: 1px solid var(--ink-outline-variant); background: var(--ink-surface-container-low); }
 .companion-workspace__close-tasks { display: none; color: var(--ink-on-surface-variant); }
@@ -178,6 +184,7 @@
 .companion-workspace__task-summary p { display: flex; flex-direction: column; gap: 4px; margin-top: 12px; color: var(--ink-on-surface-variant); font-size: 11px; line-height: 1.6; }
 .companion-workspace__task-summary p strong { color: var(--ink-on-surface); font-size: 10px; }
 .companion-workspace__task-messages { display: flex; flex-direction: column; gap: 12px; padding: 16px; }
+.companion-workspace__task-messages .companion-workspace__run-trace { width: 100%; }
 .companion-workspace__task-message { border-radius: 10px; background: var(--ink-surface); padding: 12px; }
 .companion-workspace__task-message-empty { color: var(--ink-on-surface-variant); font-size: 11px; }
 .companion-workspace__task-foot { border-top: 1px solid var(--ink-outline-variant); padding: 11px 16px; color: var(--ink-on-surface-variant); font-size: 10px; line-height: 1.5; }

@@ -4,11 +4,18 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ConvMeta } from "../agent/types";
-import type { CompanionMessage, CompanionTask } from "./companionMessagesClient";
+import type { CompanionMessage, CompanionRun, CompanionRunEvent, CompanionTask } from "./companionMessagesClient";
+import { unresolvedAuthEvents } from "./CompanionRunTrace";
 
 const mocks = vi.hoisted(() => ({
   index: [] as ConvMeta[],
   listProjects: vi.fn(),
+  getActiveLlm: vi.fn(),
+  getLlmCatalog: vi.fn(),
+  setConvLlm: vi.fn(),
+  listRuns: vi.fn(),
+  listRunEvents: vi.fn(),
+  getLlmCapabilities: vi.fn(),
   listMessages: vi.fn(),
   listTasks: vi.fn(),
   controlTask: vi.fn(),
@@ -19,7 +26,15 @@ const mocks = vi.hoisted(() => ({
   updateTitle: vi.fn(),
 }));
 
-vi.mock("../../lib/tauri", () => ({ api: { listProjects: mocks.listProjects } }));
+vi.mock("../../lib/tauri", () => ({ api: {
+  listProjects: mocks.listProjects, getActiveLlm: mocks.getActiveLlm,
+  getLlmCatalog: mocks.getLlmCatalog, setConvLlm: mocks.setConvLlm,
+} }));
+vi.mock("../../lib/sidecar", () => ({
+  resolveSidecarPort: async () => 31421,
+  getLlmCapabilities: mocks.getLlmCapabilities,
+  postAuthDecision: vi.fn(),
+}));
 vi.mock("../agent/convStorage", () => ({
   activeConvs: (entries: ConvMeta[]) => entries.filter((entry) => entry.status !== "archived"),
   getConvIndexSync: () => mocks.index,
@@ -33,6 +48,8 @@ vi.mock("./companionMessagesClient", async (importOriginal) => {
   return {
     ...original,
     listCompanionMessages: mocks.listMessages,
+    listCompanionRuns: mocks.listRuns,
+    listCompanionRunEvents: mocks.listRunEvents,
     listCompanionTasks: mocks.listTasks,
     controlCompanionTask: mocks.controlTask,
     submitCompanionUserMessage: mocks.submitMessage,
@@ -67,6 +84,22 @@ describe("CompanionWorkspace", () => {
       conversation("main-1", "主智能体", "main_agent"),
     ];
     mocks.listProjects.mockResolvedValue([]);
+    mocks.getActiveLlm.mockResolvedValue({ provider: "openai", model: "main-model", reasoning_effort: "provider_default" });
+    mocks.getLlmCatalog.mockResolvedValue([{
+      provider: "openai", models: ["alternate-model"], isLocal: true, apiKeyConfigured: true,
+      profile: { model: "alternate-model", reasoning_effort: "provider_default" },
+    }]);
+    mocks.getLlmCapabilities.mockResolvedValue({
+      provider: "openai", model: "main-model", supported: true,
+      efforts: ["provider_default", "low", "high"], default_effort: "provider_default",
+      can_disable: false, mandatory: false, stream_visibility: "full",
+    });
+    mocks.setConvLlm.mockImplementation(async (id: string, override: ConvMeta["llmOverride"]) => {
+      mocks.index = mocks.index.map((entry) => entry.id === id ? { ...entry, llmOverride: override ?? undefined } : entry);
+      window.dispatchEvent(new Event("tlb:conv-index-changed"));
+    });
+    mocks.listRuns.mockResolvedValue([]);
+    mocks.listRunEvents.mockResolvedValue([]);
     mocks.listMessages.mockImplementation(async ({ conversationId, threadId }: { conversationId: string; threadId: string }) => {
       if (conversationId === "companion:b:one" && threadId.endsWith(":user-b")) {
         return [message(conversationId, threadId, 1, "user", "请检查项目")];
@@ -188,4 +221,72 @@ describe("CompanionWorkspace", () => {
     expect(mocks.controlTask).toHaveBeenCalledWith("companion:b:one", "task-1", "resume");
     expect(container.textContent).toContain("等待 A 执行");
   });
+
+  it("replays B and A tool calls in their own conversation panes", async () => {
+    const run = (lane: "companion_b" | "companion_a", taskId: string | null): CompanionRun => ({
+      run_id: lane === "companion_b" ? "b-run" : "a-run",
+      conversation_id: "companion:b:one", turn_id: "turn-1", status: "completed",
+      created_at: 1_700_000_001, last_event_seq: 3, lane_kind: lane, task_id: taskId,
+    });
+    mocks.listRuns.mockImplementation(async (id: string, lane: "a" | "b", taskId?: string) =>
+      id === "companion:b:one" ? lane === "b" ? [run("companion_b", null)]
+        : taskId === "task-1" ? [run("companion_a", taskId)] : [] : []);
+    mocks.listRunEvents.mockImplementation(async (_id: string, runId: string): Promise<CompanionRunEvent[]> => [
+      { seq: 1, type: "thought", content: "先检查代码" },
+      { seq: 2, type: "tool_start", name: runId === "b-run" ? "b_search" : "a_shell", input: { purpose: "定位入口" } },
+      { seq: 3, type: "tool_end", name: runId === "b-run" ? "b_search" : "a_shell", output: "找到入口", ok: true },
+    ]);
+    await act(async () => {
+      root.render(<CompanionWorkspace />);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await act(async () => { await Promise.resolve(); });
+
+    const middle = container.querySelector("[aria-label='与 B 的对话']")!;
+    const right = container.querySelector("[aria-label='B 与 A 的任务对话']")!;
+    expect(middle.textContent).toContain("b_search");
+    expect(middle.textContent).not.toContain("a_shell");
+    expect(right.textContent).toContain("a_shell");
+    expect(right.textContent).not.toContain("b_search");
+    expect(middle.textContent).toContain("先检查代码");
+    expect(right.textContent).toContain("先检查代码");
+
+    const second = Array.from(container.querySelectorAll(".companion-workspace__conversation"))
+      .find((button) => button.textContent?.includes("项目二"))!;
+    await act(async () => { second.dispatchEvent(new MouseEvent("click", { bubbles: true })); await Promise.resolve(); });
+    await act(async () => { await Promise.resolve(); });
+    expect(container.textContent).not.toContain("b_search");
+    expect(container.textContent).not.toContain("a_shell");
+  });
+
+  it("persists model and reasoning depth with companion ownership", async () => {
+    await act(async () => { root.render(<CompanionWorkspace />); await Promise.resolve(); });
+    await act(async () => { await Promise.resolve(); });
+    const depth = container.querySelector<HTMLSelectElement>("[aria-label='深度思考强度']")!;
+    expect(depth).toBeTruthy();
+    await act(async () => { depth.value = "high"; depth.dispatchEvent(new Event("change", { bubbles: true })); await Promise.resolve(); });
+    expect(mocks.setConvLlm).toHaveBeenCalledWith("companion:b:one", expect.objectContaining({
+      model: "main-model", reasoningEffort: "high",
+    }), "companion");
+
+    const modelButton = container.querySelector<HTMLButtonElement>("[title='选择模型']")
+      ?? Array.from(container.querySelectorAll<HTMLButtonElement>(".companion-workspace__composer-settings button"))[0];
+    await act(async () => { modelButton.click(); await Promise.resolve(); });
+    const choice = Array.from(container.querySelectorAll<HTMLButtonElement>("[role='menuitemradio']"))
+      .find((button) => button.textContent?.includes("alternate-model"))!;
+    await act(async () => { choice.click(); await Promise.resolve(); });
+    expect(mocks.setConvLlm).toHaveBeenCalledWith("companion:b:one", expect.objectContaining({
+      model: "alternate-model",
+    }), "companion");
+  });
+});
+
+it("does not reopen an approval prompt after its tool result is recorded", () => {
+  const events: CompanionRunEvent[] = [
+    { seq: 1, type: "auth_required", request_id: "approved", name: "shell_exec" },
+    { seq: 2, type: "tool_end", name: "shell_exec", output: "ok", ok: true },
+    { seq: 3, type: "auth_required", request_id: "pending", name: "read_file" },
+  ];
+  expect(unresolvedAuthEvents(events).map((event) => event.request_id)).toEqual(["pending"]);
 });

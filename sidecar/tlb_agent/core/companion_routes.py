@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict
 from tlb_agent.core.companion_b import get_companion_b_processor
 from tlb_agent.core.companion_a import get_companion_a_processor
 from tlb_agent.core.companion_messages import get_companion_message_store
+from tlb_agent.core.chat_run_supervisor import get_chat_supervisor
 
 router = APIRouter(prefix="/internal/companion", tags=["companion-internal"])
 
@@ -98,6 +99,44 @@ def list_tasks(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {"tasks": tasks}
+
+
+@router.get("/runs")
+def list_runs(
+    conversation_id: str,
+    lane: str,
+    task_id: str | None = None,
+    x_tlb_host_token: str | None = Header(None),
+) -> dict:
+    _require_host(x_tlb_host_token)
+    if lane not in {"a", "b"}:
+        raise HTTPException(status_code=400, detail="invalid_companion_lane")
+    if lane == "a":
+        try:
+            get_companion_message_store().task_for_conversation(conversation_id, task_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+    try:
+        runs = get_chat_supervisor().companion_runs(conversation_id, lane, task_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"runs": [run.as_dict() for run in runs]}
+
+
+@router.get("/runs/{run_id}/events")
+def list_run_events(
+    run_id: str,
+    conversation_id: str,
+    after_seq: int = Query(0, ge=0),
+    x_tlb_host_token: str | None = Header(None),
+) -> dict:
+    _require_host(x_tlb_host_token)
+    run = get_chat_supervisor().get_run(run_id)
+    if run is None or run.conversation_id != conversation_id or run.lane_kind not in {
+        "companion_a", "companion_b"
+    }:
+        raise HTTPException(status_code=404, detail="run_not_found")
+    return {"events": get_chat_supervisor().events_after(run_id, after_seq)}
 
 
 @router.post("/tasks/pause")

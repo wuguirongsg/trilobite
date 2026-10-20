@@ -60,6 +60,7 @@ def test_a_result_returns_to_b_and_user(tmp_path, monkeypatch):
 
         async def run_a(req):
             assert req.origin == "inner_a"
+            yield {"type": "auth_required", "request_id": "approved-1", "name": "read_file", "detail": "读取日志"}
             yield {"type": "tool_end", "name": "read_file", "output": "log.txt"}
             yield {"type": "token", "content": "日志路径 log.txt"}
             yield {"type": "done"}

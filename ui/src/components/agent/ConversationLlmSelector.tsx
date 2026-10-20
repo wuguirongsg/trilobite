@@ -14,11 +14,16 @@ import { getConvIndexSync, refreshConvIndex } from "./convStorage";
  */
 export function ConversationLlmSelector({
   placement = "down",
+  conversationId,
+  owner,
 }: {
   placement?: "down" | "up";
+  conversationId?: string | null;
+  owner?: "main_agent" | "companion";
 }) {
   const t = useT();
-  const selectedConversationId = useAgentStore((s) => s.selectedConversationId);
+  const agentConversationId = useAgentStore((s) => s.selectedConversationId);
+  const selectedConversationId = conversationId === undefined ? agentConversationId : conversationId;
   const [activeLlm, setActiveLlm] = useState<ActiveLlm | null>(null);
   const [llmCatalog, setLlmCatalog] = useState<LlmCatalogEntry[]>([]);
   const [open, setOpen] = useState(false);
@@ -74,7 +79,7 @@ export function ConversationLlmSelector({
     };
     setConvLlm(override);
     setOpen(false);
-    await api.setConvLlm(id, override).catch((e) => console.error("set_conv_llm failed:", e));
+    await api.setConvLlm(id, override, owner).catch((e) => console.error("set_conv_llm failed:", e));
     void refreshConvIndex();
   }
 
@@ -83,7 +88,7 @@ export function ConversationLlmSelector({
     if (!id) return;
     setConvLlm(null);
     setOpen(false);
-    await api.setConvLlm(id, null).catch((e) => console.error("set_conv_llm failed:", e));
+    await api.setConvLlm(id, null, owner).catch((e) => console.error("set_conv_llm failed:", e));
     void refreshConvIndex();
   }
 

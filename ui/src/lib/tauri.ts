@@ -361,8 +361,8 @@ export const api = {
     invoke<LlmCatalogEntry[]>("get_llm_catalog"),
 
   /** 设置/清除某对话的模型绑定；传 null 清除，回落全局默认。 */
-  setConvLlm: (id: string, llmOverride: ConversationLlmOverride | null) =>
-    invoke<unknown>("set_conv_llm", { id, llmOverride }),
+  setConvLlm: (id: string, llmOverride: ConversationLlmOverride | null, owner?: "main_agent" | "companion") =>
+    invoke<unknown>("set_conv_llm", { id, llmOverride, owner }),
 
   saveLlmProfile: (
     provider: string,

@@ -1,0 +1,126 @@
+import { useEffect, useMemo, useState } from "react";
+import { ProcessFold, summarizeProcess } from "../agent/ProcessFold";
+import { ThoughtBlock } from "../agent/ThoughtBlock";
+import { ToolCallBlock } from "../agent/ToolCallBlock";
+import { applyThought, applyToolEnd, applyToolStart } from "../agent/streamBlocks";
+import type { StreamBlock, ToolDisplay } from "../agent/types";
+import {
+  listCompanionRunEvents, listCompanionRuns,
+  type CompanionRun, type CompanionRunEvent,
+} from "./companionMessagesClient";
+
+const POLL_MS = 1500;
+
+export function useCompanionRunTrace(
+  conversationId: string | null, lane: "a" | "b", taskId?: string | null,
+) {
+  const scope = `${conversationId ?? ""}:${lane}:${taskId ?? ""}`;
+  const [snapshot, setSnapshot] = useState<{
+    scope: string; runs: CompanionRun[]; events: Record<string, CompanionRunEvent[]>; error: string;
+  }>({ scope: "", runs: [], events: {}, error: "" });
+
+  useEffect(() => {
+    if (!conversationId || (lane === "a" && !taskId)) return;
+    let alive = true;
+    let reading = false;
+    const cursors = new Map<string, number>();
+    const refresh = async () => {
+      if (reading) return;
+      reading = true;
+      try {
+        const runs = await listCompanionRuns(conversationId, lane, taskId ?? undefined);
+        const pages = await Promise.all(runs.filter((run) => run.last_event_seq > (cursors.get(run.run_id) ?? 0))
+          .map(async (run) => ({
+            runId: run.run_id,
+            events: await listCompanionRunEvents(conversationId, run.run_id, cursors.get(run.run_id) ?? 0),
+          })));
+        if (!alive) return;
+        for (const page of pages) {
+          const last = page.events[page.events.length - 1]?.seq;
+          if (last !== undefined) cursors.set(page.runId, last);
+        }
+        setSnapshot((previous) => {
+          const events = previous.scope === scope ? { ...previous.events } : {};
+          for (const page of pages) {
+            const merged = new Map((events[page.runId] ?? []).map((event) => [event.seq, event]));
+            for (const event of page.events) merged.set(event.seq, event);
+            events[page.runId] = [...merged.values()].sort((a, b) => a.seq - b.seq);
+          }
+          return { scope, runs, events, error: "" };
+        });
+      } catch (cause) {
+        if (alive) setSnapshot((previous) => ({ ...previous, scope, error: cause instanceof Error ? cause.message : String(cause) }));
+      } finally {
+        reading = false;
+      }
+    };
+    void refresh();
+    const interval = window.setInterval(() => void refresh(), POLL_MS);
+    return () => { alive = false; window.clearInterval(interval); };
+  }, [conversationId, lane, scope, taskId]);
+
+  return snapshot.scope === scope ? snapshot : { scope, runs: [], events: {}, error: "" };
+}
+
+export function blocksFromRunEvents(events: CompanionRunEvent[]): StreamBlock[] {
+  let blocks: StreamBlock[] = [];
+  for (const event of events) {
+    if (event.type === "thought" && typeof event.content === "string") {
+      blocks = applyThought(blocks, event.content);
+    } else if (event.type === "tool_start" && typeof event.name === "string") {
+      blocks = applyToolStart(blocks, {
+        name: event.name,
+        input: event.input && typeof event.input === "object" ? event.input as Record<string, unknown> : {},
+        status: "running",
+        ...(event.source === "snn" ? { source: "snn" as const } : {}),
+      });
+    } else if (event.type === "tool_end" && typeof event.name === "string") {
+      blocks = applyToolEnd(blocks, event.name, typeof event.output === "string" ? event.output : undefined,
+        event.ok !== false, event.display as ToolDisplay | undefined,
+        event.source === "snn" ? "snn" : undefined);
+    } else if (event.type === "commentary" && typeof event.content === "string") {
+      blocks.push({ type: "commentary", text: event.content });
+    } else if (event.type === "reflection" && typeof event.content === "string") {
+      blocks.push({ type: "reflection", text: event.content });
+    }
+  }
+  return blocks;
+}
+
+export function unresolvedAuthEvents(events: CompanionRunEvent[]): CompanionRunEvent[] {
+  return events.filter((event) => event.type === "auth_required" && typeof event.request_id === "string"
+    && !events.some((later) => later.seq > event.seq && later.type === "tool_end" && later.name === event.name));
+}
+
+export function CompanionRunTrace({ run, events, role }: {
+  run: CompanionRun; events: CompanionRunEvent[]; role: "A" | "B";
+}) {
+  const blocks = useMemo(() => blocksFromRunEvents(events), [events]);
+  const active = ["queued", "running", "awaiting_auth"].includes(run.status);
+  const failed = ["failed", "cancelled", "interrupted"].includes(run.status);
+  const summary = summarizeProcess(blocks, failed ? "⚠️ 执行中断" : "");
+  const needsAuth = unresolvedAuthEvents(events).length > 0 && active;
+  const eventError = events.find((event) => event.type === "error")?.message;
+  const error = run.error || (typeof eventError === "string" ? eventError : null);
+
+  return (
+    <div className="companion-workspace__run-trace" data-run-id={run.run_id}>
+      <div className="companion-workspace__run-meta">
+        <strong>{role} 的执行过程</strong>
+        <span>{needsAuth ? "等待工具授权" : active ? "执行中" : run.status === "failed" ? "执行失败" : failed ? "已中断" : "已完成"}</span>
+      </div>
+      <ProcessFold summary={summary} defaultOpen={active || failed}>
+        {blocks.map((block, index) => {
+          if (block.type === "thought") return <ThoughtBlock key={index} thought={block.text} streaming={active} />;
+          if (block.type === "tool") return <ToolCallBlock key={index} tc={block.tool} />;
+          if (block.type === "commentary" || block.type === "reflection") return (
+            <div key={index} className="companion-workspace__run-note">{block.text}</div>
+          );
+          return null;
+        })}
+        {blocks.length === 0 && <div className="companion-workspace__run-note">{active ? "正在准备本轮调查…" : "本轮没有可展示的工具调用。"}</div>}
+        {error && <div className="companion-workspace__run-note" role="alert">{error}</div>}
+      </ProcessFold>
+    </div>
+  );
+}

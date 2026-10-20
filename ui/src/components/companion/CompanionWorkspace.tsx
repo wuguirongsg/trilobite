@@ -5,7 +5,13 @@ import remarkGfm from "remark-gfm";
 import { activeConvs, bindConversationProject, getConvIndexSync, refreshConvIndex, unbindConversationProject, updateConvTitle } from "../agent/convStorage";
 import type { ConvMeta } from "../agent/types";
 import { api } from "../../lib/tauri";
+import type { ActiveLlm, ConversationLlmOverride, ReasoningEffort } from "../../lib/tauri";
+import { getLlmCapabilities, resolveSidecarPort, type LlmCapabilities } from "../../lib/sidecar";
 import type { ProjectSummary } from "../../types";
+import { AuthAttentionQueue, type AuthAttentionItem } from "../agent/AuthAttentionQueue";
+import { ConversationLlmSelector } from "../agent/ConversationLlmSelector";
+import { ReasoningSelector } from "../agent/ReasoningSelector";
+import { CompanionRunTrace, unresolvedAuthEvents, useCompanionRunTrace } from "./CompanionRunTrace";
 import {
   controlCompanionTask, createCompanionBConversation, isBConversation, listCompanionMessages,
   listCompanionTasks, mergeCompanionMessages, submitCompanionUserMessage,
@@ -34,6 +40,13 @@ function MessageBody({ content }: { content: string }) {
   return <div className="companion-workspace__markdown"><ReactMarkdown remarkPlugins={[remarkGfm]}>{content}</ReactMarkdown></div>;
 }
 
+function timeline(messages: CompanionMessage[], runs: ReturnType<typeof useCompanionRunTrace>["runs"]) {
+  return [
+    ...messages.map((message) => ({ type: "message" as const, time: message.created_at, message })),
+    ...runs.map((run) => ({ type: "run" as const, time: run.created_at, run })),
+  ].sort((a, b) => a.time - b.time || (a.type === b.type ? 0 : a.type === "message" ? -1 : 1));
+}
+
 export default function CompanionWorkspace() {
   const [index, setIndex] = useState<ConvMeta[]>(() => getConvIndexSync());
   const [conversationId, setConversationId] = useState<string | null>(null);
@@ -51,6 +64,11 @@ export default function CompanionWorkspace() {
   const [controllingTaskId, setControllingTaskId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [taskPaneOpen, setTaskPaneOpen] = useState(false);
+  const [activeLlm, setActiveLlm] = useState<ActiveLlm | null>(null);
+  const [llmCapabilities, setLlmCapabilities] = useState<LlmCapabilities | null>(null);
+  const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>("provider_default");
+  const [sidecarPort, setSidecarPort] = useState<number | null>(null);
+  const [resolvedAuth, setResolvedAuth] = useState<string[]>([]);
   const sendAttempt = useRef<{ conversationId: string; content: string; requestId: string } | null>(null);
   const selectedConversation = useRef<string | null>(conversationId);
   selectedConversation.current = conversationId;
@@ -69,18 +87,74 @@ export default function CompanionWorkspace() {
   const visibleMessages = messageConversationId === conversationId ? messages : [];
   const visibleTaskMessages = taskMessageId === selectedTaskId ? taskMessages : [];
   const draft = conversationId ? drafts[conversationId] ?? "" : "";
+  const bTrace = useCompanionRunTrace(conversationId, "b");
+  const aTrace = useCompanionRunTrace(conversationId, "a", selectedTaskId);
+  const bTimeline = useMemo(() => timeline(visibleMessages, bTrace.runs), [visibleMessages, bTrace.runs]);
+  const aTimeline = useMemo(() => timeline(visibleTaskMessages, aTrace.runs), [visibleTaskMessages, aTrace.runs]);
+  const effectiveModel = current?.llmOverride
+    ? { provider: current.llmOverride.provider, model: current.llmOverride.model }
+    : activeLlm ? { provider: activeLlm.provider, model: activeLlm.model } : null;
+  const pendingAuth: AuthAttentionItem[] = sidecarPort == null ? [] : [...bTrace.runs, ...aTrace.runs]
+    .filter((run) => run.status === "awaiting_auth")
+    .flatMap((run) => {
+      const events = (run.lane_kind === "companion_a" ? aTrace.events : bTrace.events)[run.run_id] ?? [];
+      return unresolvedAuthEvents(events).filter((event) => !resolvedAuth.includes(String(event.request_id)))
+        .map((event) => ({
+          runId: run.run_id, conversationId: run.conversation_id,
+          conversationLabel: `${run.lane_kind === "companion_a" ? "A" : "B"} · ${current?.title ?? "伙伴对话"}`,
+          port: sidecarPort,
+          auth: { requestId: String(event.request_id), name: String(event.name ?? ""), detail: String(event.detail ?? "") },
+        }));
+    });
+
+  useEffect(() => {
+    void api.getActiveLlm().then(setActiveLlm).catch(() => setActiveLlm(null));
+    void resolveSidecarPort().then(setSidecarPort).catch(() => setSidecarPort(null));
+  }, []);
+
+  useEffect(() => {
+    setReasoningEffort(current?.llmOverride?.reasoningEffort ?? activeLlm?.reasoning_effort ?? "provider_default");
+  }, [conversationId, current?.llmOverride?.reasoningEffort, activeLlm?.reasoning_effort]);
+
+  useEffect(() => {
+    let active = true;
+    setLlmCapabilities(null);
+    if (!effectiveModel) return () => { active = false; };
+    void resolveSidecarPort().then((port) => getLlmCapabilities(port, effectiveModel.provider, effectiveModel.model))
+      .then((capabilities) => { if (active) setLlmCapabilities(capabilities); })
+      .catch(() => { if (active) setLlmCapabilities(null); });
+    return () => { active = false; };
+  }, [effectiveModel?.provider, effectiveModel?.model]);
 
   useEffect(() => {
     if (messageAtBottom.current && messagePane.current) {
       messagePane.current.scrollTop = messagePane.current.scrollHeight;
     }
-  }, [visibleMessages.length, conversationId]);
+  }, [visibleMessages.length, bTrace.runs.length, bTrace.runs.reduce((sum, run) => sum + run.last_event_seq, 0), conversationId]);
 
   useEffect(() => {
     if (taskAtBottom.current && taskMessagePane.current) {
       taskMessagePane.current.scrollTop = taskMessagePane.current.scrollHeight;
     }
-  }, [visibleTaskMessages.length, selectedTaskId]);
+  }, [visibleTaskMessages.length, aTrace.runs.length, aTrace.runs.reduce((sum, run) => sum + run.last_event_seq, 0), selectedTaskId]);
+
+  async function changeReasoningEffort(value: ReasoningEffort) {
+    if (!conversationId || !effectiveModel) return;
+    const base: ConversationLlmOverride = current?.llmOverride ?? {
+      provider: effectiveModel.provider, model: effectiveModel.model,
+      baseUrl: activeLlm?.base_url, maxOutputTokens: activeLlm?.max_output_tokens,
+      temperature: activeLlm?.temperature, contextWindowTokens: activeLlm?.context_window_tokens,
+      updatedAt: Date.now(),
+    };
+    setReasoningEffort(value);
+    try {
+      await api.setConvLlm(conversationId, { ...base, reasoningEffort: value, updatedAt: Date.now() }, "companion");
+      await refreshConvIndex();
+    } catch (cause) {
+      setReasoningEffort(current?.llmOverride?.reasoningEffort ?? activeLlm?.reasoning_effort ?? "provider_default");
+      setError(`设置思考深度失败：${errorText(cause)}`);
+    }
+  }
 
   useEffect(() => {
     let alive = true;
@@ -294,16 +368,19 @@ export default function CompanionWorkspace() {
           </div>
         </div>
         {error && <div className="companion-workspace__error" role="alert">{error}<button type="button" onClick={() => setError("")} aria-label="关闭提示"><X size={14} /></button></div>}
+        {bTrace.error && <div className="companion-workspace__error" role="alert">读取 B 执行过程失败：{bTrace.error}</div>}
         <div className="companion-workspace__messages" aria-live="polite" ref={messagePane}
           onScroll={(event) => { const node = event.currentTarget; messageAtBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80; }}>
           {!current ? <div className="companion-workspace__empty"><Bot size={28} /><h2>从这里和 B 开始</h2><p>新建会话后可以给 B 发消息。B 的回复与交给 A 的任务会分别显示在中栏和右栏。</p><button type="button" onClick={() => void createConversation()}>新建 B 对话</button></div>
-            : visibleMessages.length === 0 ? <div className="companion-workspace__empty"><MessageCircle size={27} /><h2>这段对话尚无消息</h2><p>写下问题或任务。B 发给 A 的任务会显示在右侧。</p></div>
-              : visibleMessages.map((message) => <article key={message.message_id}
-                className={`companion-workspace__bubble ${message.sender === "user" ? "is-user" : "is-b"}`}>
-                <div className="companion-workspace__message-meta"><strong>{message.sender === "user" ? "我" : "B"}</strong><time>{timeLabel(message.created_at)}</time></div>
-                <MessageBody content={message.content} />
-                {message.kind === "scope_changed" && <small>项目绑定已变更</small>}
-              </article>)}
+            : bTimeline.length === 0 ? <div className="companion-workspace__empty"><MessageCircle size={27} /><h2>这段对话尚无消息</h2><p>写下问题或任务。B 发给 A 的任务会显示在右侧。</p></div>
+              : bTimeline.map((item) => item.type === "run"
+                ? <CompanionRunTrace key={item.run.run_id} run={item.run} events={bTrace.events[item.run.run_id] ?? []} role="B" />
+                : <article key={item.message.message_id}
+                  className={`companion-workspace__bubble ${item.message.sender === "user" ? "is-user" : "is-b"}`}>
+                  <div className="companion-workspace__message-meta"><strong>{item.message.sender === "user" ? "我" : "B"}</strong><time>{timeLabel(item.message.created_at)}</time></div>
+                  <MessageBody content={item.message.content} />
+                  {item.message.kind === "scope_changed" && <small>项目绑定已变更</small>}
+                </article>)}
         </div>
         <div className="companion-workspace__composer">
           <textarea value={draft} disabled={!current || sending} rows={3} placeholder={current ? "给 B 发消息…" : "先新建一段 B 对话"}
@@ -314,6 +391,12 @@ export default function CompanionWorkspace() {
             <button type="button" onClick={() => void sendMessage()} disabled={!current || !draft.trim() || sending}>
               <Send size={15} />{sending ? "发送中" : "发送"}
             </button>
+          </div>
+          <div className="companion-workspace__composer-settings" aria-label="伙伴智能体模型设置">
+            <span className="companion-workspace__settings-label">B / A 共用</span>
+            <ReasoningSelector capabilities={llmCapabilities} value={reasoningEffort}
+              onChange={(value) => void changeReasoningEffort(value)} disabled={!current || sending} />
+            <ConversationLlmSelector placement="up" conversationId={conversationId} owner="companion" />
           </div>
         </div>
       </section>
@@ -338,12 +421,16 @@ export default function CompanionWorkspace() {
           </div>
           <div className="companion-workspace__task-messages" ref={taskMessagePane}
             onScroll={(event) => { const node = event.currentTarget; taskAtBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80; }}>
-            {visibleTaskMessages.map((message) => <article key={message.message_id} className="companion-workspace__task-message"><div><strong>{message.sender === "agent_a" ? "A" : "B"}</strong><time>{timeLabel(message.created_at)}</time></div><MessageBody content={message.content} /></article>)}
-            {visibleTaskMessages.length === 0 && <p className="companion-workspace__task-message-empty">正在读取任务消息…</p>}
+            {aTrace.error && <div className="companion-workspace__error" role="alert">读取 A 执行过程失败：{aTrace.error}</div>}
+            {aTimeline.map((item) => item.type === "run"
+              ? <CompanionRunTrace key={item.run.run_id} run={item.run} events={aTrace.events[item.run.run_id] ?? []} role="A" />
+              : <article key={item.message.message_id} className="companion-workspace__task-message"><div><strong>{item.message.sender === "agent_a" ? "A" : "B"}</strong><time>{timeLabel(item.message.created_at)}</time></div><MessageBody content={item.message.content} /></article>)}
+            {aTimeline.length === 0 && <p className="companion-workspace__task-message-empty">正在读取任务消息…</p>}
           </div>
-          <div className="companion-workspace__task-foot">A 与 B 的消息显示在这里；工具调用记录在对应执行轮次中。</div>
+          <div className="companion-workspace__task-foot">这里显示 B 与 A 的消息，以及 A 每轮的思考和工具调用。</div>
         </>}
       </aside>
+      <AuthAttentionQueue items={pendingAuth} onResolved={(item) => setResolvedAuth((previous) => [...previous, item.auth.requestId])} />
     </div>
   );
 }

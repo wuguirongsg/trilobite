@@ -131,8 +131,10 @@ class CompanionAProcessor:
         conversation_id = trigger["conversation_id"]
         task_id = trigger["task_id"]
         events = get_chat_supervisor().events_after(run_id)
+        # auth_required is an audit event, not a terminal failure. An approved
+        # tool continues with tool_end, and a denial appears as a failed result.
         failure = next((event for event in events if event.get("type") in {
-            "error", "auth_required", "project_selection_required"
+            "error", "project_selection_required"
         }), None)
         narrative = "".join(str(event.get("content") or "") for event in events if event.get("type") == "token").strip()
         tool_events = [event for event in events if event.get("type") == "tool_end"]

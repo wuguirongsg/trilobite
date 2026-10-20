@@ -11,6 +11,7 @@ from tlb_agent.core import companion_messages
 from tlb_agent.core.chat_admission import chat_admission
 from tlb_agent.core.chat_run_supervisor import ChatRunSupervisor
 from tlb_agent.core.companion_messages import CompanionMessageStore
+from tlb_agent.core.models import ChatRequest
 from tlb_agent.tools.project_tools import resolve_scope_for_session
 
 
@@ -246,5 +247,54 @@ def test_failed_run_write_releases_lane_for_retry(tmp_path, monkeypatch):
         assert retry.kind == "started"
         await asyncio.sleep(0.02)
         assert supervisor.get_run("b-retry").status == "completed"
+
+    asyncio.run(exercise())
+
+
+def test_a_and_b_apply_host_conversation_inference_settings(tmp_path, monkeypatch):
+    async def exercise():
+        chat_admission.reset()
+        store = CompanionMessageStore(tmp_path / "runs.db")
+        store.create_task(
+            task_id="task-1", conversation_id="companion:one",
+            objective="检查项目", success_signal="有证据",
+            project_id="project-1", binding_version=2,
+        )
+        setup_scope(monkeypatch, store)
+        seen = []
+
+        async def configured_llm(req):
+            config = {
+                "provider": "openai", "model": "chosen-model", "baseUrl": "",
+                "reasoningEffort": "high", "maxOutputTokens": 2048,
+                "temperature": 0.4,
+            }
+            req._run_llm_config = config
+            return config
+
+        async def capture_runner(req):
+            seen.append((req.origin, req._run_llm_config["model"], req.inference.model_dump()))
+            yield {"type": "done"}
+
+        monkeypatch.setattr(
+            "tlb_agent.core.chat_run_supervisor.prepare_run_llm", configured_llm,
+        )
+        supervisor = ChatRunSupervisor(store.db_path, capture_runner)
+        for role, task_id in (("b", None), ("a", "task-1")):
+            req = ChatRequest(
+                messages=[{"role": "user", "content": "检查项目"}],
+                session_id="companion:one", turn_id=f"turn-{role}",
+            )
+            result = await supervisor.start_companion_lane(
+                req, role=role, task_id=task_id, provider="openai",
+            )
+            assert result.kind == "started"
+            await asyncio.sleep(0.02)
+
+        assert [item[0] for item in seen] == ["inner_b", "inner_a"]
+        assert all(item[1] == "chosen-model" for item in seen)
+        assert all(item[2]["reasoning_effort"] == "high" for item in seen)
+        assert all(item[2]["max_output_tokens"] == 2048 for item in seen)
+        assert all(item[2]["temperature"] == 0.4 for item in seen)
 
     asyncio.run(exercise())

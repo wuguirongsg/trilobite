@@ -419,6 +419,75 @@ pub async fn list_companion_tasks(
     response.json().await.map_err(|_| "invalid companion task page".into())
 }
 
+/// Host-gated replay of B or selected A execution runs. Run events remain
+/// separate from the ordinary user/B and B/A message ledger.
+#[tauri::command]
+pub async fn list_companion_runs(
+    id: String,
+    lane: String,
+    task_id: Option<String>,
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+) -> Result<serde_json::Value, String> {
+    require_companion_window(&window, &state)?;
+    {
+        let _guard = history_lock();
+        companion_entry(&read_index(&history_dir(&state)), &id)?;
+    }
+    let valid_lane = match (lane.as_str(), task_id.as_deref()) {
+        ("a", Some(value)) => value.starts_with("companion-task:") && value.len() <= 128,
+        ("b", None) => true,
+        _ => false,
+    };
+    if !valid_lane {
+        return Err("invalid companion run lane".into());
+    }
+    let port = state.runtime.sidecar_port().ok_or("sidecar is not running")?;
+    let token = state.host_token.lock().map_err(|e| e.to_string())?
+        .clone().ok_or("host token is not ready")?;
+    let mut query = vec![("conversation_id", id), ("lane", lane)];
+    if let Some(task_id) = task_id { query.push(("task_id", task_id)); }
+    let response = reqwest::Client::new()
+        .get(format!("http://127.0.0.1:{port}/internal/companion/runs"))
+        .header("x-tlb-host-token", token)
+        .query(&query)
+        .timeout(std::time::Duration::from_secs(10))
+        .send().await.map_err(|_| "companion run service unavailable".to_string())?;
+    if !response.status().is_success() {
+        return Err(format!("companion run read rejected ({})", response.status()));
+    }
+    response.json().await.map_err(|_| "invalid companion run page".into())
+}
+
+#[tauri::command]
+pub async fn list_companion_run_events(
+    id: String,
+    run_id: String,
+    after_seq: u64,
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+) -> Result<serde_json::Value, String> {
+    require_companion_window(&window, &state)?;
+    {
+        let _guard = history_lock();
+        companion_entry(&read_index(&history_dir(&state)), &id)?;
+    }
+    uuid::Uuid::parse_str(&run_id).map_err(|_| "invalid companion run id".to_string())?;
+    let port = state.runtime.sidecar_port().ok_or("sidecar is not running")?;
+    let token = state.host_token.lock().map_err(|e| e.to_string())?
+        .clone().ok_or("host token is not ready")?;
+    let response = reqwest::Client::new()
+        .get(format!("http://127.0.0.1:{port}/internal/companion/runs/{run_id}/events"))
+        .header("x-tlb-host-token", token)
+        .query(&[("conversation_id", id), ("after_seq", after_seq.to_string())])
+        .timeout(std::time::Duration::from_secs(10))
+        .send().await.map_err(|_| "companion run event service unavailable".to_string())?;
+    if !response.status().is_success() {
+        return Err(format!("companion run events rejected ({})", response.status()));
+    }
+    response.json().await.map_err(|_| "invalid companion run events".into())
+}
+
 /// Pause or resume one A/B task under the Host-owned conversation binding.
 #[tauri::command]
 pub async fn control_companion_task(

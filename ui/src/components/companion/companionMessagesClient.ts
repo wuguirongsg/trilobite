@@ -30,6 +30,24 @@ export interface CompanionTask {
   created_at: number;
 }
 
+export interface CompanionRun {
+  run_id: string;
+  conversation_id: string;
+  turn_id: string;
+  status: string;
+  error?: string | null;
+  created_at: number;
+  last_event_seq: number;
+  lane_kind: "companion_a" | "companion_b";
+  task_id: string | null;
+}
+
+export interface CompanionRunEvent {
+  type: string;
+  seq: number;
+  [key: string]: unknown;
+}
+
 export function isBConversation(meta: ConvMeta): boolean {
   return meta.owner === "companion" && meta.id.startsWith("companion:b:");
 }
@@ -49,6 +67,24 @@ export async function createCompanionBConversation(): Promise<ConvMeta> {
 export async function listCompanionTasks(conversationId: string): Promise<CompanionTask[]> {
   const result = await invoke<{ tasks: CompanionTask[] }>("list_companion_tasks", { id: conversationId });
   return result.tasks;
+}
+
+export async function listCompanionRuns(
+  conversationId: string, lane: "a" | "b", taskId?: string,
+): Promise<CompanionRun[]> {
+  const result = await invoke<{ runs: CompanionRun[] }>("list_companion_runs", {
+    id: conversationId, lane, taskId: taskId ?? null,
+  });
+  return result.runs;
+}
+
+export async function listCompanionRunEvents(
+  conversationId: string, runId: string, afterSeq: number,
+): Promise<CompanionRunEvent[]> {
+  const result = await invoke<{ events: CompanionRunEvent[] }>("list_companion_run_events", {
+    id: conversationId, runId, afterSeq,
+  });
+  return result.events;
 }
 
 export async function controlCompanionTask(

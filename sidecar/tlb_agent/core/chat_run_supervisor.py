@@ -205,6 +205,30 @@ class ChatRunStore:
             ).fetchall()
         return [_row_to_record(row) for row in rows]
 
+    def companion_runs(
+        self, conversation_id: str, lane: Literal["b", "a"],
+        task_id: str | None = None, limit: int = 200,
+    ) -> list[ChatRunRecord]:
+        if not conversation_id.startswith("companion:") or lane not in {"a", "b"}:
+            raise ValueError("companion_conversation_required")
+        if lane == "a" and not task_id:
+            raise ValueError("task_id_required")
+        lane_kind = "companion_a" if lane == "a" else "companion_b"
+        with self._connect() as conn:
+            if lane == "a":
+                rows = conn.execute(
+                    "SELECT * FROM chat_runs WHERE conversation_id = ? AND lane_kind = ? "
+                    "AND task_id = ? ORDER BY created_at DESC LIMIT ?",
+                    (conversation_id, lane_kind, task_id, limit),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM chat_runs WHERE conversation_id = ? AND lane_kind = ? "
+                    "ORDER BY created_at DESC LIMIT ?",
+                    (conversation_id, lane_kind, limit),
+                ).fetchall()
+        return [_row_to_record(row) for row in rows]
+
     def append_event(self, run_id: str, event: dict) -> int:
         with self._connect() as conn:
             row = conn.execute(
@@ -456,6 +480,17 @@ class ChatRunSupervisor:
             config = await prepare_run_llm(req)
             provider = config["provider"]
             base_url = config["baseUrl"]
+            if lane[0] in {"companion_a", "companion_b"}:
+                options = req.inference.model_dump()
+                for source, target in (
+                    ("reasoningEffort", "reasoning_effort"),
+                    ("maxOutputTokens", "max_output_tokens"),
+                    ("temperature", "temperature"),
+                    ("contextWindowTokens", "context_window_tokens"),
+                ):
+                    if config.get(source) is not None:
+                        options[target] = config[source]
+                req.inference = type(req.inference).model_validate(options)
 
         admission = await chat_admission.reserve(
             run_id=run_id,
@@ -516,6 +551,8 @@ class ChatRunSupervisor:
                 event_type = event.get("type")
                 if event_type == "auth_required":
                     self._store.update_run(run_id, status="awaiting_auth")
+                elif event_type == "tool_end" and current.status == "awaiting_auth":
+                    self._store.update_run(run_id, status="running")
                 elif event_type == "done":
                     self._store.update_run(run_id, status="completed", finished_at=time.time())
                     self._log_terminal(run_id, req, "chat.run.completed")
@@ -609,6 +646,11 @@ class ChatRunSupervisor:
 
     def find_companion_b_turn(self, conversation_id: str, turn_id: str) -> ChatRunRecord | None:
         return self._store.find_by_turn(conversation_id, turn_id, ("companion_b", conversation_id))
+
+    def companion_runs(
+        self, conversation_id: str, lane: Literal["b", "a"], task_id: str | None = None,
+    ) -> list[ChatRunRecord]:
+        return self._store.companion_runs(conversation_id, lane, task_id)
 
     async def wait_for_run(self, run_id: str) -> ChatRunRecord | None:
         """Wait for an internal run to release its admission lane."""
