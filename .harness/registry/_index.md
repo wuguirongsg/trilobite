@@ -1,5 +1,7 @@
 # 决策索引
 
+[2026-10-20 10:39] DONE 伙伴 C06 第一段三列工作台：新 B 会话索引、可信中栏收发、右栏任务消息与窄窗抽屉；Python 13/Rust 20/前端 4 及构建通过，A 自动执行和实机验收待接，C01–C07 false → sessions/2026-10-20-1039.md
+
 [2026-10-20 10:19] DONE 伙伴 C03 B 用户入口：可信消息唤醒独立 B lane、来源信封/任务上下文、结构化回复或 B→A 派单，决策落盘与幂等恢复；Python 54 通过，A 自动消费及三列 UI 待接，C01–C03 false → sessions/2026-10-20-1019.md
 
 [2026-10-20 09:59] DONE 伙伴 C02 lane 基础：Host companion-scope 验 owner/绑定，B/A 分槽且共享 Provider 容量、父会话授权不变；旧 run 账本迁移与失败释放。Python 48、Rust 完整 142 通过，B/A 调度未接、C01/C02 仍 false → sessions/2026-10-20-0959.md
