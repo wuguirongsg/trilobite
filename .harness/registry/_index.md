@@ -1,5 +1,7 @@
 # 决策索引
 
+[2026-10-20 21:47] FIX 两个长期失败单测：进程组清理 EPERM 归一化为已完成、read_file 图片重定向回归恢复（vision 复用 files.IMAGE_EXTS）；pytest sidecar/tests 1435 passed / 12 skipped，features 不变。
+
 [2026-10-20 16:02] DONE C04 中途消息增量：A progress/question/result 轮末回报、B/用户答复续原任务、等待用户停止恢复及消息类型显示；Python39/UI8/TS/构建通过，真模型与 C07 待验 → sessions/2026-10-20-1602.md
 
 [2026-10-20 15:49] PLAN 复核伙伴三方后续顺序：先补 C04 的 A 中途进展/问题及消息唤醒，再做 C05 只读状态查询、插话修订与工具版本门，随后 C06 界面收口、C07 真机验收；现有七项 passes 保持 false。
