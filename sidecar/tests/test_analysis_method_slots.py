@@ -51,6 +51,9 @@ def test_wants_simplified_and_followup_are_recognised() -> None:
     assert wants_simplified("帮我做个根因分析") is False
     assert followup_complexity("再想想，还有别的原因吗") == COMPLEXITY_MODERATE
     assert followup_complexity("帮我转 csv") is None
+    # 日常转折/惊讶不该被当成「要求更深入」，否则几乎每次反驳都会升档。
+    assert followup_complexity("可是这个成本太高了") is None
+    assert followup_complexity("真的吗？") is None
 
 
 def test_resolve_level_defaults_to_simple_without_declaration() -> None:
@@ -207,8 +210,9 @@ def test_outline_without_declaration_does_not_lock_on_keywords() -> None:
     created = _outline(tools)
     assert created["complexity"] == COMPLEXITY_SIMPLE
     assert created["trigger"] == "default"
-    # 提示仍在，但由模型决定要不要采纳
-    assert "用户措辞提示可能到 deep 档" in created["next"]
+    # 提示仍在，但明确「提及不等于要求」，由模型决定要不要采纳
+    assert "也可能只是顺带提到" in created["next"]
+    assert "不要仅因出现该词就升档" in created["next"]
 
 
 def test_user_simplify_downgrades_even_for_deep_wording() -> None:

@@ -31,11 +31,10 @@ _GREETING_GOAL = re.compile(
     r"^(你好|您好|hi|hello|hey|哈喽|嗨)[!！。.\s]*$",
     re.I,
 )
-_DEEP_ANALYSIS_GOAL = re.compile(
-    r"(深度分析|系统思考|第一性原理|批判性审阅|证伪|钢人化|"
-    r"deep\s*analysis|run_deep_analysis|submit_analysis_checkpoint)",
-    re.I,
-)
+# 复盘只校验「已经做了什么」是否自洽，不猜「用户是不是要求了什么」。
+# 早先这里用正则匹配用户目标里的「深度分析」等字样，把「提及」当成了「要求」，
+# 还在用户可见的复盘里断言一个未发生的事实（用户只是说面板太难看）。
+# 意图判断归模型（REQ-122），代码不越权替它决定该不该分析。
 _ANALYSIS_CHECKPOINT_TOOLS = frozenset({
     "submit_analysis_checkpoint",
     "run_deep_analysis",
@@ -125,28 +124,25 @@ def review_task_completion(
     if tools and not draft:
         issues.append("已调用工具但最终回答为空，尚未向用户交代结果")
 
-    if any(
-        record.get("name") in _ANALYSIS_CHECKPOINT_TOOLS and record.get("status") == "partial"
-        for record in normalized_records
-    ):
-        issues.append("深度分析仅部分完成，仍有未完成阶段或未解决问题")
-
-    deep_records = [
+    analysis_records = [
         record for record in normalized_records
         if record.get("name") in _ANALYSIS_CHECKPOINT_TOOLS
     ]
-    if _DEEP_ANALYSIS_GOAL.search(goal):
-        if "submit_analysis_outline" not in tool_set and not any(
-            record.get("name") == "run_deep_analysis" for record in normalized_records
-        ):
-            issues.append("用户明确要求深度分析，但尚未提交分析大纲")
-        if not deep_records:
-            issues.append("用户明确要求深度分析，但尚未提交分析检查点")
-        elif any(
-            record.get("status") in {"error", "denied", "cancelled"}
-            for record in deep_records
-        ):
-            issues.append("深度分析执行失败、被拒绝或已取消，尚未完成用户要求")
+    outline_records = [
+        record for record in normalized_records
+        if record.get("name") == "submit_analysis_outline"
+    ]
+    # 只在「分析已经开场」时校验收口情况：开了大纲却没有检查点，是真实缺口；
+    # 完全没开分析则不加要求——那属于模型对「要不要用方法」的判断，代码不越权。
+    if any(record.get("status") == "partial" for record in analysis_records):
+        issues.append("已提交的分析检查点仍标记为未完成，尚有未决阶段")
+    elif outline_records and not analysis_records:
+        issues.append("已提交分析大纲，但还没有提交分析检查点，分析结论尚未收口")
+    elif any(
+        record.get("status") in {"error", "denied", "cancelled"}
+        for record in analysis_records
+    ):
+        issues.append("分析检查点提交失败或被取消，结论尚未成立")
 
     if not issues:
         nested_sources = {

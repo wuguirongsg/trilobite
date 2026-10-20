@@ -264,7 +264,9 @@ def build_analysis_tools(conversation_id: str, user_text: str = "") -> list:
         payload["trigger"] = trigger
         hint = signal_hint(user_text)
         hint_note = (
-            f"用户措辞提示可能到 {hint} 档；若你判断确实如此，可再次调用并声明。"
+            f"提醒：用户消息里出现了分析类措辞，可能确实该用方法，也可能只是顺带提到"
+            f"（比如在评价功能、引用别人的说法）。是否采用 {hint} 档由你按问题本身判断，"
+            "不要仅因出现该词就升档。"
             if hint not in {level, "simple"}
             else ""
         )

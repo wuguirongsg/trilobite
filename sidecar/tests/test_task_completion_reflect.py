@@ -172,22 +172,38 @@ def test_partial_deep_analysis_requires_completion_retry() -> None:
     )
 
     assert result["ok"] is False
-    assert "仅部分完成" in result["summary"]
+    assert "仍标记为未完成" in result["summary"]
 
 
-def test_explicit_deep_analysis_requires_checkpoint() -> None:
+def test_mentioning_deep_analysis_is_not_a_requirement() -> None:
+    """用户只是提到「深度分析」这个词（例如在评价结果面板），不等于要求做分析。
+
+    复盘不应据此断言「用户明确要求深度分析」——那是代码在猜意图，
+    还会在用户可见处陈述一个没发生的事实。
+    """
     result = review_task_completion(
-        user_goal="请对这个问题做深度分析",
+        user_goal="现在深度分析给出的结果包括主张证据反例，用个面板包装一下",
+        draft_answer="已改成六分区面板。",
+        tool_names=["edit_file"],
+        enabled=True,
+    )
+    assert result["ok"] is True
+    assert "深度分析" not in result["summary"]
+
+
+def test_outline_without_checkpoint_is_still_reported() -> None:
+    """分析已经开场却没交检查点：这是真实缺口，与用户措辞无关。"""
+    result = review_task_completion(
+        user_goal="帮我看下这个报错",
         draft_answer="可能是反馈回路。",
-        tool_names=["web_search"],
+        tool_names=["web_search", "submit_analysis_outline"],
         enabled=True,
     )
     assert result["ok"] is False
-    assert "尚未提交分析大纲" in result["summary"]
-    assert "尚未提交分析检查点" in result["summary"]
+    assert "分析检查点" in result["summary"]
 
     passed = review_task_completion(
-        user_goal="请对这个问题做深度分析",
+        user_goal="帮我看下这个报错",
         draft_answer="检查点已记录当前判断。",
         tool_names=["web_search", "submit_analysis_outline", "submit_analysis_checkpoint"],
         enabled=True,
