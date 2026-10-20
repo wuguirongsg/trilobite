@@ -1,5 +1,7 @@
 # 决策索引
 
+[2026-10-20 21:52] FIX 工作区文件树按 Git 忽略规则弱化显示（REQ-128）：`WorkspaceEntry.ignored` 由 git2 `is_path_ignored` 判定，FileTree 用 variant 色 + `opacity-70`；workspace 21 测试、tsc、前端构建通过，ProjectSwitcher 失败已在基线复现，原生窗口视觉待用户验收。
+
 [2026-10-20 21:47] FIX 两个长期失败单测：进程组清理 EPERM 归一化为已完成、read_file 图片重定向回归恢复（vision 复用 files.IMAGE_EXTS）；pytest sidecar/tests 1435 passed / 12 skipped，features 不变。
 
 [2026-10-20 16:02] DONE C04 中途消息增量：A progress/question/result 轮末回报、B/用户答复续原任务、等待用户停止恢复及消息类型显示；Python39/UI8/TS/构建通过，真模型与 C07 待验 → sessions/2026-10-20-1602.md
