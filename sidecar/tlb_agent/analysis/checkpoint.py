@@ -227,7 +227,7 @@ def build_analysis_tools(conversation_id: str, user_text: str = "") -> list:
     def submit_analysis_outline(
         method: str,
         title: str,
-        steps: list,
+        steps: list[dict],
         complexity: str = "",
     ) -> str:
         """提交本次分析的方向，让用户看见你要用哪个思维模型。
@@ -314,15 +314,15 @@ def build_analysis_tools(conversation_id: str, user_text: str = "") -> list:
     @tool
     def submit_analysis_checkpoint(
         conclusion: str = "",
-        claims: list | None = None,
-        evidence: list | None = None,
-        objections: list | None = None,
-        unresolved_questions: list | None = None,
+        claims: list[dict] | None = None,
+        evidence: list[dict] | None = None,
+        objections: list[str] | None = None,
+        unresolved_questions: list[str] | None = None,
         method: str | None = None,
         outline_id: str | None = None,
         step_id: str | None = None,
-        uncovered_steps: list | None = None,
-        slots: list | None = None,
+        uncovered_steps: list[str] | None = None,
+        slots: list[dict] | None = None,
         complexity: str | None = None,
         judgement: str = "",
     ) -> str:

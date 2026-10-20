@@ -79,7 +79,7 @@ def _news_image_coverage(messages: list) -> tuple[int, int]:
 
 def _build_render_ui(conversation_id: str):
     @tool
-    def render_ui(surface_id: str, messages: list, summary: str, title: str = "") -> str:
+    def render_ui(surface_id: str, messages: list[dict], summary: str, title: str = "") -> str:
         """在对话里生成/更新一块界面（A2UI + Material 3）。只在界面比纯文字更能降低用户操作成本时使用。
 
         适用：多方案或多字段的结构化对比、需要用户选择或填写、表格与数值结果、
