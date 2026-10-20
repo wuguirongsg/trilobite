@@ -393,6 +393,42 @@ pub async fn list_companion_messages(
     response.json().await.map_err(|_| "invalid companion message page".into())
 }
 
+/// Host-gated A→B messages across this companion conversation's tasks.
+#[tauri::command]
+pub async fn list_companion_a_replies(
+    id: String,
+    after_cursor: u64,
+    limit: u16,
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+) -> Result<serde_json::Value, String> {
+    require_companion_window(&window, &state)?;
+    {
+        let _guard = history_lock();
+        companion_entry(&read_index(&history_dir(&state)), &id)?;
+    }
+    if limit == 0 || limit > 500 {
+        return Err("invalid companion message limit".into());
+    }
+    let port = state.runtime.sidecar_port().ok_or("sidecar is not running")?;
+    let token = state.host_token.lock().map_err(|e| e.to_string())?
+        .clone().ok_or("host token is not ready")?;
+    let response = reqwest::Client::new()
+        .get(format!("http://127.0.0.1:{port}/internal/companion/messages/a-replies"))
+        .header("x-tlb-host-token", token)
+        .query(&[
+            ("conversation_id", id.as_str()),
+            ("after_cursor", &after_cursor.to_string()),
+            ("limit", &limit.to_string()),
+        ])
+        .timeout(std::time::Duration::from_secs(10))
+        .send().await.map_err(|_| "companion A reply service unavailable".to_string())?;
+    if !response.status().is_success() {
+        return Err(format!("companion A reply read rejected ({})", response.status()));
+    }
+    response.json().await.map_err(|_| "invalid companion A reply page".into())
+}
+
 #[tauri::command]
 pub async fn list_companion_tasks(
     id: String,

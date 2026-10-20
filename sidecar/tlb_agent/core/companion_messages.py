@@ -453,6 +453,22 @@ class CompanionMessageStore:
             ).fetchall()
         return [dict(row) for row in rows]
 
+    def a_replies_after(
+        self, conversation_id: str, *, after_cursor: int = 0, limit: int = 100,
+    ) -> list[dict[str, Any]]:
+        """Read A→B speech across tasks for the parent conversation's public trace."""
+        conversation_id = _conversation_id(conversation_id)
+        if after_cursor < 0 or not 1 <= limit <= 500:
+            raise ValueError("invalid_message_page")
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT rowid AS conversation_seq, * FROM companion_messages "
+                "WHERE conversation_id = ? AND channel = 'a_b' AND sender = 'agent_a' "
+                "AND rowid > ? ORDER BY rowid LIMIT ?",
+                (conversation_id, after_cursor, limit),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
     def consume(self, *, thread_id: str, recipient: str, through_seq: int) -> int:
         if recipient not in {"user", "agent_a", "agent_b"} or through_seq < 1:
             raise ValueError("invalid_consumer_cursor")

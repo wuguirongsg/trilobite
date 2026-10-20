@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   listRunEvents: vi.fn(),
   getLlmCapabilities: vi.fn(),
   listMessages: vi.fn(),
+  listAReplies: vi.fn(),
   listTasks: vi.fn(),
   controlTask: vi.fn(),
   submitMessage: vi.fn(),
@@ -48,6 +49,7 @@ vi.mock("./companionMessagesClient", async (importOriginal) => {
   return {
     ...original,
     listCompanionMessages: mocks.listMessages,
+    listCompanionAReplies: mocks.listAReplies,
     listCompanionRuns: mocks.listRuns,
     listCompanionRunEvents: mocks.listRunEvents,
     listCompanionTasks: mocks.listTasks,
@@ -100,6 +102,7 @@ describe("CompanionWorkspace", () => {
     });
     mocks.listRuns.mockResolvedValue([]);
     mocks.listRunEvents.mockResolvedValue([]);
+    mocks.listAReplies.mockResolvedValue([]);
     mocks.listMessages.mockImplementation(async ({ conversationId, threadId }: { conversationId: string; threadId: string }) => {
       if (conversationId === "companion:b:one" && threadId.endsWith(":user-b")) {
         return [message(conversationId, threadId, 1, "user", "请检查项目")];
@@ -159,6 +162,37 @@ describe("CompanionWorkspace", () => {
     expect(mocks.listMessages).toHaveBeenCalledWith(expect.objectContaining({
       conversationId: "companion:b:two", threadId: "companion:b:two:user-b",
     }));
+  });
+
+  it("shows A replies in the B pane with their real sender and task link", async () => {
+    const task = (id: string): CompanionTask => ({
+      task_id: id, conversation_id: "companion:b:one", project_id: "project-1",
+      binding_version: 1, objective: `目标 ${id}`, success_signal: "给出证据",
+      revision: 1, status: "completed", created_at: 1_700_000_000,
+    });
+    mocks.listTasks.mockResolvedValue([task("task-1"), task("task-2")]);
+    mocks.listAReplies.mockResolvedValue([{
+      ...message("companion:b:one", "companion-task:task-2", 2, "agent_a", "A 给 B 的实际报告"),
+      task_id: "task-2", channel: "a_b", recipient: "agent_b", kind: "result",
+      conversation_seq: 9, created_at: 1_700_000_002,
+    }]);
+    await act(async () => { root.render(<CompanionWorkspace />); await Promise.resolve(); });
+    await act(async () => { await Promise.resolve(); });
+    const middle = container.querySelector("[aria-label='与 B 的对话']")!;
+    const report = middle.querySelector(".companion-workspace__bubble.is-a-report")!;
+    expect(report.textContent).toContain("A → B");
+    expect(report.textContent).toContain("A 给 B 的实际报告");
+    expect(mocks.listAReplies).toHaveBeenCalledWith(expect.objectContaining({
+      conversationId: "companion:b:one", afterCursor: 0,
+    }));
+    const link = report.querySelector<HTMLButtonElement>(".companion-workspace__task-link")!;
+    await act(async () => { link.click(); await Promise.resolve(); });
+    expect(container.querySelector("[aria-label='B 与 A 的任务对话']")?.textContent).toContain("目标 task-2");
+    const second = Array.from(container.querySelectorAll<HTMLButtonElement>(".companion-workspace__conversation"))
+      .find((button) => button.textContent?.includes("项目二"))!;
+    await act(async () => { second.click(); await Promise.resolve(); });
+    await act(async () => { await Promise.resolve(); });
+    expect(container.querySelector("[aria-label='与 B 的对话']")?.textContent).not.toContain("A 给 B 的实际报告");
   });
 
   it("retries a failed user message with the same request id", async () => {

@@ -919,6 +919,7 @@ pub fn run() {
             commands::conv_history::create_companion_b_conversation,
             commands::conv_history::submit_companion_user_message,
             commands::conv_history::list_companion_messages,
+            commands::conv_history::list_companion_a_replies,
             commands::conv_history::list_companion_tasks,
             commands::conv_history::list_companion_runs,
             commands::conv_history::list_companion_run_events,

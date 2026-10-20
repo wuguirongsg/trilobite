@@ -141,6 +141,7 @@ def test_b_react_can_use_tools_before_sending_a_normal_message(tmp_path, monkeyp
         seen["allowlist"] = req.tool_allowlist
         seen["envelope"] = json.loads(req.messages[-1].content)
         assert any("完整 ReAct" in prompt for prompt in req.plugin_prompts)
+        assert any("优先让 A" in prompt for prompt in req.plugin_prompts)
         yield {"type": "tool_start", "name": "read_file"}
         yield {"type": "auth_required", "request_id": "approval-1", "name": "read_file"}
         yield {"type": "tool_end", "name": "read_file", "output": "log.txt"}
@@ -319,6 +320,8 @@ def test_b_model_receives_bounded_source_envelopes_not_future_messages(tmp_path,
     captured = {}
 
     async def structured(_llm, _schema, messages, **_kwargs):
+        assert "优先把具体执行交给 A" in messages[0].content
+        assert "完整工具权限" in messages[0].content
         captured.update(json.loads(messages[1].content))
         return SimpleNamespace(value=BDecision(action="reply_user", reply_user="已找到日志路径"))
 

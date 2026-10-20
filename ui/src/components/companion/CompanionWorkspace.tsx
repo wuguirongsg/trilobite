@@ -13,7 +13,7 @@ import { ConversationLlmSelector } from "../agent/ConversationLlmSelector";
 import { ReasoningSelector } from "../agent/ReasoningSelector";
 import { CompanionRunTrace, unresolvedAuthEvents, useCompanionRunTrace } from "./CompanionRunTrace";
 import {
-  controlCompanionTask, createCompanionBConversation, isBConversation, listCompanionMessages,
+  controlCompanionTask, createCompanionBConversation, isBConversation, listCompanionAReplies, listCompanionMessages,
   listCompanionTasks, mergeCompanionMessages, submitCompanionUserMessage,
   type CompanionMessage, type CompanionTask,
 } from "./companionMessagesClient";
@@ -54,6 +54,8 @@ export default function CompanionWorkspace() {
   const [projectListState, setProjectListState] = useState<"loading" | "ready" | "error">("loading");
   const [messages, setMessages] = useState<CompanionMessage[]>([]);
   const [messageConversationId, setMessageConversationId] = useState<string | null>(null);
+  const [aReplies, setAReplies] = useState<CompanionMessage[]>([]);
+  const [replyConversationId, setReplyConversationId] = useState<string | null>(null);
   const [tasks, setTasks] = useState<CompanionTask[]>([]);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [taskMessages, setTaskMessages] = useState<CompanionMessage[]>([]);
@@ -74,6 +76,7 @@ export default function CompanionWorkspace() {
   const selectedConversation = useRef<string | null>(conversationId);
   selectedConversation.current = conversationId;
   const userCursor = useRef(0);
+  const aReplyCursor = useRef(0);
   const taskCursor = useRef(0);
   const messagePane = useRef<HTMLDivElement>(null);
   const taskMessagePane = useRef<HTMLDivElement>(null);
@@ -89,11 +92,13 @@ export default function CompanionWorkspace() {
   const oldUnboundTask = Boolean(current?.projectBinding && selectedTask?.project_id == null
     && selectedTask?.status === "blocked");
   const visibleMessages = messageConversationId === conversationId ? messages : [];
+  const visibleAReplies = replyConversationId === conversationId ? aReplies : [];
   const visibleTaskMessages = taskMessageId === selectedTaskId ? taskMessages : [];
   const draft = conversationId ? drafts[conversationId] ?? "" : "";
   const bTrace = useCompanionRunTrace(conversationId, "b");
   const aTrace = useCompanionRunTrace(conversationId, "a", selectedTaskId);
-  const bTimeline = useMemo(() => timeline(visibleMessages, bTrace.runs), [visibleMessages, bTrace.runs]);
+  const bTimeline = useMemo(() => timeline([...visibleMessages, ...visibleAReplies], bTrace.runs),
+    [visibleMessages, visibleAReplies, bTrace.runs]);
   const aTimeline = useMemo(() => timeline(visibleTaskMessages, aTrace.runs), [visibleTaskMessages, aTrace.runs]);
   const effectiveModel = current?.llmOverride
     ? { provider: current.llmOverride.provider, model: current.llmOverride.model }
@@ -134,7 +139,8 @@ export default function CompanionWorkspace() {
     if (messageAtBottom.current && messagePane.current) {
       messagePane.current.scrollTop = messagePane.current.scrollHeight;
     }
-  }, [visibleMessages.length, bTrace.runs.length, bTrace.runs.reduce((sum, run) => sum + run.last_event_seq, 0), conversationId]);
+  }, [visibleMessages.length, visibleAReplies.length, bTrace.runs.length,
+    bTrace.runs.reduce((sum, run) => sum + run.last_event_seq, 0), conversationId]);
 
   useEffect(() => {
     if (taskAtBottom.current && taskMessagePane.current) {
@@ -187,9 +193,12 @@ export default function CompanionWorkspace() {
   useEffect(() => {
     setMessages([]);
     setMessageConversationId(null);
+    setAReplies([]);
+    setReplyConversationId(null);
     setTasks([]);
     setSelectedTaskId(null);
     userCursor.current = 0;
+    aReplyCursor.current = 0;
     messageAtBottom.current = true;
     if (!conversationId) return;
     let active = true;
@@ -208,6 +217,21 @@ export default function CompanionWorkspace() {
           setMessages((previous) => mergeCompanionMessages(previous, page));
         }
         setMessageConversationId(conversationId);
+        const replyPage = await listCompanionAReplies({
+          conversationId, afterCursor: aReplyCursor.current, limit: PAGE_SIZE,
+        });
+        if (!active) return;
+        const replies = replyPage.filter((message) => message.conversation_id === conversationId
+          && message.channel === "a_b" && message.sender === "agent_a");
+        if (replies.length) {
+          aReplyCursor.current = Math.max(aReplyCursor.current,
+            ...replies.map((message) => message.conversation_seq ?? 0));
+          setAReplies((previous) => {
+            const seen = new Set(previous.map((message) => message.message_id));
+            return [...previous, ...replies.filter((message) => !seen.has(message.message_id))];
+          });
+        }
+        setReplyConversationId(conversationId);
         const nextTasks = await listCompanionTasks(conversationId);
         if (!active) return;
         setTasks(nextTasks);
@@ -393,9 +417,11 @@ export default function CompanionWorkspace() {
               : bTimeline.map((item) => item.type === "run"
                 ? <CompanionRunTrace key={item.run.run_id} run={item.run} events={bTrace.events[item.run.run_id] ?? []} role="B" />
                 : <article key={item.message.message_id}
-                  className={`companion-workspace__bubble ${item.message.sender === "user" ? "is-user" : "is-b"}`}>
-                  <div className="companion-workspace__message-meta"><strong>{item.message.sender === "user" ? "我" : "B"}</strong><time>{timeLabel(item.message.created_at)}</time></div>
+                  className={`companion-workspace__bubble ${item.message.sender === "user" ? "is-user" : item.message.sender === "agent_a" ? "is-a-report" : "is-b"}`}>
+                  <div className="companion-workspace__message-meta"><strong>{item.message.sender === "user" ? "我" : item.message.sender === "agent_a" ? "A → B" : "B"}</strong><time>{timeLabel(item.message.created_at)}</time>{item.message.sender === "agent_a" && <span>任务回复 · 抄送给你</span>}</div>
                   <MessageBody content={item.message.content} />
+                  {item.message.sender === "agent_a" && item.message.task_id && tasks.some((task) => task.task_id === item.message.task_id) && <button type="button" className="companion-workspace__task-link"
+                    onClick={() => { setSelectedTaskId(item.message.task_id); setTaskPaneOpen(true); }}>查看 B ↔ A 完整对话</button>}
                   {item.message.kind === "scope_changed" && <small>项目绑定已变更</small>}
                 </article>)}
         </div>

@@ -16,6 +16,7 @@ export interface CompanionMessage {
   project_id: string | null;
   binding_version: number | null;
   created_at: number;
+  conversation_seq?: number;
 }
 
 export interface CompanionTask {
@@ -119,6 +120,19 @@ export async function listCompanionMessages(args: {
     id: args.conversationId,
     threadId: args.threadId,
     afterSeq: args.afterSeq ?? 0,
+    limit: args.limit ?? 100,
+  });
+  return result.messages;
+}
+
+export async function listCompanionAReplies(args: {
+  conversationId: string;
+  afterCursor?: number;
+  limit?: number;
+}): Promise<CompanionMessage[]> {
+  const result = await invoke<{ messages: CompanionMessage[] }>("list_companion_a_replies", {
+    id: args.conversationId,
+    afterCursor: args.afterCursor ?? 0,
     limit: args.limit ?? 100,
   });
   return result.messages;

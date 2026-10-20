@@ -126,11 +126,15 @@
 .companion-workspace__bubble { width: fit-content; max-width: min(90%, 690px); padding: 13px 16px; border-radius: 14px; }
 .companion-workspace__bubble.is-user { align-self: flex-end; border-bottom-right-radius: 5px; background: var(--ink-primary-container); color: var(--ink-on-primary-container); }
 .companion-workspace__bubble.is-b { align-self: flex-start; border: 1px solid var(--ink-outline-variant); border-bottom-left-radius: 5px; background: var(--ink-surface); }
+.companion-workspace__bubble.is-a-report { align-self: flex-start; border: 1px solid var(--ink-outline-variant); border-bottom-left-radius: 5px; background: var(--ink-surface-container-low); }
 .companion-workspace__message-meta,
 .companion-workspace__task-message > div:first-child { display: flex; align-items: center; gap: 9px; margin-bottom: 8px; font-size: 11px; }
 .companion-workspace__message-meta time,
 .companion-workspace__task-message time { color: var(--ink-on-surface-variant); font-size: 10px; font-variant-numeric: tabular-nums; }
 .companion-workspace__bubble small { display: block; margin-top: 8px; color: var(--ink-on-surface-variant); }
+.companion-workspace__message-meta span { color: var(--ink-on-surface-variant); }
+.companion-workspace__task-link { margin-top: 9px; color: var(--ink-primary); font-size: 11px; font-weight: 600; text-align: left; }
+.companion-workspace__task-link:hover { text-decoration: underline; text-underline-offset: 2px; }
 .companion-workspace__markdown { overflow-wrap: anywhere; font-size: 13px; line-height: 1.65; user-select: text; }
 .companion-workspace__markdown p + p,
 .companion-workspace__markdown p + ul,

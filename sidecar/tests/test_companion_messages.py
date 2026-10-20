@@ -100,6 +100,57 @@ def test_task_messages_and_cursors_survive_reopen(store):
     assert reopened.messages_after("companion:other", thread_id=sent["thread_id"]) == []
 
 
+def test_a_replies_are_read_across_tasks_with_a_conversation_cursor(store):
+    for task_id in ("task-1", "task-2"):
+        store.create_task(
+            task_id=task_id, conversation_id="companion:one", objective=task_id,
+            success_signal="有证据", project_id="project-1", binding_version=1,
+        )
+    store.append_agent(
+        conversation_id="companion:one", task_id="task-1", channel="a_b",
+        sender="agent_b", kind="task", content="请执行", idempotency_key="b-1",
+    )
+    first = store.append_agent(
+        conversation_id="companion:one", task_id="task-1", channel="a_b",
+        sender="agent_a", kind="result", content="第一项结果", idempotency_key="a-1",
+    )
+    second = store.append_agent(
+        conversation_id="companion:one", task_id="task-2", channel="a_b",
+        sender="agent_a", kind="result", content="第二项结果", idempotency_key="a-2",
+    )
+    page = store.a_replies_after("companion:one", limit=1)
+    assert [item["message_id"] for item in page] == [first["message_id"]]
+    assert [item["message_id"] for item in store.a_replies_after(
+        "companion:one", after_cursor=page[0]["conversation_seq"],
+    )] == [second["message_id"]]
+    assert store.a_replies_after("companion:other") == []
+
+
+def test_a_reply_route_requires_host_token(monkeypatch, store):
+    monkeypatch.setenv("TLB_HOST_TOKEN", "private-host-token")
+    monkeypatch.setattr(companion_routes, "get_companion_message_store", lambda: store)
+    store.create_task(
+        task_id="task-1", conversation_id="companion:one", objective="检查",
+        success_signal="有证据", project_id=None, binding_version=None,
+    )
+    store.append_agent(
+        conversation_id="companion:one", task_id="task-1", channel="a_b",
+        sender="agent_a", kind="result", content="已检查", idempotency_key="a-reply",
+    )
+    app = FastAPI()
+    app.include_router(companion_routes.router)
+    client = TestClient(app)
+    url = "/internal/companion/messages/a-replies"
+    assert client.get(url, params={"conversation_id": "companion:one"}).status_code == 403
+    headers = {"x-tlb-host-token": "private-host-token"}
+    response = client.get(url, params={"conversation_id": "companion:one"}, headers=headers)
+    assert response.status_code == 200
+    assert [item["content"] for item in response.json()["messages"]] == ["已检查"]
+    assert client.get(url, params={"conversation_id": "companion:other"}, headers=headers).json() == {
+        "messages": [],
+    }
+
+
 def test_task_listing_requires_host_and_stays_in_conversation(monkeypatch, store):
     monkeypatch.setenv("TLB_HOST_TOKEN", "private-host-token")
     monkeypatch.setattr(companion_routes, "get_companion_message_store", lambda: store)

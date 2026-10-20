@@ -88,6 +88,23 @@ def list_messages(
     return {"messages": messages}
 
 
+@router.get("/messages/a-replies")
+def list_a_replies(
+    conversation_id: str,
+    after_cursor: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=500),
+    x_tlb_host_token: str | None = Header(None),
+) -> dict:
+    _require_host(x_tlb_host_token)
+    try:
+        messages = get_companion_message_store().a_replies_after(
+            conversation_id, after_cursor=after_cursor, limit=limit,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"messages": messages}
+
+
 @router.get("/tasks")
 def list_tasks(
     conversation_id: str,
