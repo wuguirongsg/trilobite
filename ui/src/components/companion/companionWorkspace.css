@@ -98,7 +98,6 @@
 .companion-workspace__conversation span { overflow: hidden; flex: 1; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .companion-workspace__conversation:hover { background: var(--ink-surface-container); color: var(--ink-on-surface); }
 .companion-workspace__conversation.is-active { background: var(--ink-primary-container); color: var(--ink-on-primary-container); font-weight: 600; }
-.companion-workspace__sidebar-foot { border-top: 1px solid var(--ink-outline-variant); padding: 13px 16px; color: var(--ink-on-surface-variant); font-size: 10px; line-height: 1.5; }
 
 .companion-workspace__chat { background: var(--ink-background); }
 .companion-workspace__pane-heading { display: flex; min-width: 0; align-items: center; gap: 10px; }
@@ -190,16 +189,11 @@
 
 @media (max-width: 700px) {
   .companion-window__header { gap: 7px; padding-inline: 10px; }
-  .companion-window__title,
-  .companion-window__badge { display: none; }
-  .companion-window__nav { min-width: 0; overflow-x: auto; margin-left: 3px; white-space: nowrap; }
-  .companion-window__nav button { flex-shrink: 0; }
   .companion-workspace { grid-template-columns: 72px minmax(0, 1fr); }
   .companion-workspace__sidebar-head { justify-content: center; padding: 11px 6px; }
   .companion-workspace__sidebar-head > div,
   .companion-workspace__conversation span,
-  .companion-workspace__sidebar-empty,
-  .companion-workspace__sidebar-foot { display: none; }
+  .companion-workspace__sidebar-empty { display: none; }
   .companion-workspace__conversation { justify-content: center; }
   .companion-workspace__pane-head { padding: 10px 12px; }
   .companion-workspace__project > span { display: none; }

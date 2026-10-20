@@ -249,7 +249,6 @@ export default function CompanionWorkspace() {
             </button>
           ))}
         </div>
-        <div className="companion-workspace__sidebar-foot">旧伙伴对话可从顶部「旧版对话」查看</div>
       </aside>
 
       <section className="companion-workspace__chat" aria-label="与 B 的对话">

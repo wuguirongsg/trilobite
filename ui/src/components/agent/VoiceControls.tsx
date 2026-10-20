@@ -1,13 +1,7 @@
 import { Mic, MicOff, Square, Volume2, VolumeX, Play } from "lucide-react";
 import { useEffect, useState } from "react";
-import { useUiStore } from "../../stores/uiStore";
 import { mergeTranscript } from "../../lib/voice/client";
 import { beginCapture, finishCapture, initializeVoice, resumeVoice, setVoiceMuted, stopVoice, useVoiceStore } from "../../lib/voice/controller";
-
-export function openVoiceSettings() {
-  if (window.location.pathname.includes("companion")) window.dispatchEvent(new Event("voice-open-settings"));
-  else { useUiStore.getState().setSettingsTab("voice"); void useUiStore.getState().setView("settings"); }
-}
 
 export function VoiceControls({ conversationId, draft, onDraft, disabled = false, test = false, inline = false }: {
   conversationId: string; draft: string; onDraft: (text: string) => void; disabled?: boolean; test?: boolean; inline?: boolean;

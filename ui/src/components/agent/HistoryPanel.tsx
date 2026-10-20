@@ -219,7 +219,7 @@ export function buildProjectGroups(
   return groups;
 }
 
-export function HistoryPanel({ excludeBConversations = false }: { excludeBConversations?: boolean } = {}) {
+export function HistoryPanel() {
   const t = useT();
   const currentId = useAgentStore((s) => s.selectedConversationId);
   const runsById = useAgentStore((s) => s.runsById);
@@ -279,8 +279,7 @@ export function HistoryPanel({ excludeBConversations = false }: { excludeBConver
    * 正在浏览的项目分组置顶，保留原「项目对话优先」的可观察行为。
    */
   const { unbound, projectGroups, activeTotal } = useMemo(() => {
-    const visible = activeConvs(index).filter((conv) =>
-      !excludeBConversations || !conv.id.startsWith("companion:b:"));
+    const visible = activeConvs(index);
     const sorted = [...visible].sort((a, b) => b.updatedAt - a.updatedAt);
     const unboundConvs: ConvMeta[] = [];
     const boundConvs: ConvMeta[] = [];
@@ -294,7 +293,7 @@ export function HistoryPanel({ excludeBConversations = false }: { excludeBConver
       projectGroups: buildProjectGroups(boundConvs, projects, preferProjectId),
       activeTotal: sorted.length,
     };
-  }, [index, projects, preferProjectId, excludeBConversations]);
+  }, [index, projects, preferProjectId]);
 
   function handleToggleGroup(projectId: string) {
     setCollapsedGroups((prev) => toggleCollapsedGroup(prev, projectId));
