@@ -11,10 +11,10 @@ from langchain_core.tools import tool
 
 from tlb_agent.core.llm import get_llm, get_vision_llm
 from tlb_agent.core.settings import AgentSettings
-from tlb_agent.tools.files import _safe
+from tlb_agent.tools.files import IMAGE_EXTS, _safe
 
 MAX_IMAGE_BYTES = 10 * 1024 * 1024  # 10MB
-SUPPORTED_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}
+SUPPORTED_IMAGE_EXTS = IMAGE_EXTS
 
 
 def _resolve_image_path(raw_path: str) -> Path:

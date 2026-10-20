@@ -86,7 +86,10 @@ async def _read_output(stream, limit: int) -> tuple[bytes, int]:
 
 def _signal_group(pid: int, sig: int) -> None:
     # start_new_session makes pid the group id, even after the leader exits.
-    with contextlib.suppress(ProcessLookupError):
+    # ESRCH: the group is already gone. EPERM (macOS): the group still exists but
+    # only holds zombies awaiting reaping, so there is nothing left to signal.
+    # Both mean "cleanup already done" and must not abort the cleanup path.
+    with contextlib.suppress(ProcessLookupError, PermissionError):
         os.killpg(pid, sig)
 
 

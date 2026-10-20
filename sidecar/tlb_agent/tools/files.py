@@ -33,6 +33,10 @@ TEXT_EXTS = {
     "lock", "csv", "log", "r", "lua", "zig", "dart", "ps1", "bat", "cmd", "psm1", "psd1",
 }
 
+# read_image 支持的格式；此集合与 vision.SUPPORTED_IMAGE_EXTS 必须一致，
+# 否则 read_file 给出的 read_image 指引会与实际能力矛盾。
+IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}
+
 
 def _vault() -> Path:
     """当前 run 的工作区根（REQ-61）。
@@ -305,7 +309,13 @@ def read_file(
             return "too large：请改用 read_pdf / read_word 等文档工具或缩小范围"
         raw = target.read_bytes()
         digest = _sha256(raw)
-        text, used_encoding = decode_text(raw, encoding)
+        try:
+            text, used_encoding = decode_text(raw, encoding)
+        except ValueError:
+            # 图片按后缀直接给出工具指引，避免把 "解码失败" 当成编码问题排查。
+            if target.suffix.lower() in IMAGE_EXTS:
+                return "not utf-8：检测到图片文件，请改用 read_image 视觉工具进行识别"
+            raise
         if outline_only:
             if _is_text_name(target.name) and target.suffix.lower() in {".md", ".markdown"}:
                 outline_result = format_read_result(
