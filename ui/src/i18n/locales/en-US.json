@@ -141,7 +141,7 @@
     "llm_no_conv": "No conversation selected",
     "llm_no_key": "No API key",
     "llm_clear": "Clear binding (fall back to global default)",
-    "approval_title": "Execution approval mode (this conversation only)",
+    "approval_title": "Execution approval mode (effective next turn)",
     "approval_scope": "Approval · current conversation",
     "approval_no_conv": "No conversation selected yet",
     "approval_label_user": "Approval: ask me",
@@ -153,6 +153,8 @@
     "approval_user_desc": "You decide whenever an action needs authorization",
     "approval_auto_desc": "A separate reviewer checks each request; unsure means denied",
     "approval_full_desc": "Runs without asking (not a sandbox)",
+    "approval_scope_default": "Approval · default for new conversations",
+    "approval_note_default": "This conversation is not saved yet; changes here update the default that new conversations and the companion loop inherit.",
     "approval_note": "Applies to this conversation only; does not widen project or system permissions.",
     "approval_save_failed": "Switch failed — reverted"
   },

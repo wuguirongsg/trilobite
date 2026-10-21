@@ -83,15 +83,6 @@ export interface LlmGenerationOptions {
 }
 
 /** 对话级模型绑定：该对话后续回合使用的模型内联快照（REQ-29）。 */
-/**
- * 会话级执行审批档位。
- *
- * - `user`：每次需要授权时问用户（历史默认）
- * - `auto_review`：由独立审查智能体逐项判定，无法确认即拒绝
- * - `full`：跳过审批直接执行，**不是沙箱**
- */
-export type ApprovalMode = "user" | "auto_review" | "full";
-
 export interface ConversationLlmOverride {
   provider: string;
   model: string;
@@ -101,6 +92,23 @@ export interface ConversationLlmOverride {
   temperature?: number;
   contextWindowTokens?: number;
   updatedAt: number;
+}
+
+/**
+ * 执行审批档位。
+ *
+ * - `user`：每次需要授权时问用户
+ * - `auto_review`：由独立审查智能体逐项判定，无法确认即拒绝（新会话默认）
+ * - `full`：跳过审批直接执行，**不是沙箱**
+ */
+export type ApprovalMode = "user" | "auto_review" | "full";
+
+/** 档位归属：本对话自己的设置，还是新会话默认。 */
+export type ApprovalScope = "conversation" | "default";
+
+export interface ConvApprovalState {
+  mode: ApprovalMode;
+  scope: ApprovalScope;
 }
 
 /** 单个 Provider 的模型目录项（供对话级模型下拉渲染）。 */
@@ -379,8 +387,15 @@ export const api = {
     invoke<ApprovalMode>("set_conv_approval_mode", { id, mode, owner }),
 
   /** 读取某对话当前的执行审批档位；缺省 user。 */
-  getConvApprovalMode: (id: string, owner?: "main_agent" | "companion") =>
-    invoke<ApprovalMode>("get_conv_approval_mode", { id, owner }),
+  getConvApprovalState: (id: string, owner?: "main_agent" | "companion") =>
+    invoke<ConvApprovalState>("get_conv_approval_state", { id, owner }),
+
+  /** 读取「新会话默认」审批档位（新对话与伙伴自驱会话都继承它）。 */
+  getDefaultApprovalMode: () => invoke<ApprovalMode>("get_default_approval_mode"),
+
+  /** 设置「新会话默认」审批档位。 */
+  setDefaultApprovalMode: (mode: ApprovalMode) =>
+    invoke<ApprovalMode>("set_default_approval_mode", { mode }),
 
   saveLlmProfile: (
     provider: string,

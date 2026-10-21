@@ -209,6 +209,37 @@ fn write_approval_modes(
     atomic_write(&approval_modes_path(dir), json.as_bytes())
 }
 
+/// 新会话默认审批档位（`_approval_default.json`）。
+///
+/// 缺文件时按「帮我批准」解释——这是产品默认：需要授权时不再打断用户，
+/// 由独立审查智能体逐项判断，无法确认即拒绝。它**不是**"全部放行"。
+///
+/// 只由用户界面经 Tauri 命令写；sidecar 与模型都只有只读通道。
+fn approval_default_path(dir: &std::path::Path) -> std::path::PathBuf {
+    dir.join("_approval_default.json")
+}
+
+fn read_approval_default(dir: &std::path::Path) -> ApprovalMode {
+    fs::read_to_string(approval_default_path(dir))
+        .ok()
+        .and_then(|raw| serde_json::from_str::<ApprovalMode>(&raw).ok())
+        .unwrap_or(ApprovalMode::AutoReview)
+}
+
+fn write_approval_default(dir: &std::path::Path, mode: ApprovalMode) -> Result<(), String> {
+    fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let json = serde_json::to_string(&mode).map_err(|e| e.to_string())?;
+    atomic_write(&approval_default_path(dir), json.as_bytes())
+}
+
+/// 生效档位：会话自己的设置优先，其次新会话默认，最后才回落到最保守值。
+fn resolve_approval_mode(dir: &std::path::Path, id: &str) -> ApprovalMode {
+    read_approval_modes(dir)
+        .get(id)
+        .copied()
+        .unwrap_or_else(|| read_approval_default(dir))
+}
+
 fn now_ms() -> i64 {
     use std::time::{SystemTime, UNIX_EPOCH};
     SystemTime::now()
@@ -1029,31 +1060,80 @@ pub fn set_conv_approval_mode(
         return Err(format!("conversation not found: {id}"));
     }
     let mut modes = read_approval_modes(&dir);
-    // 默认档不落盘：缺省即 user，避免文件里堆满无意义的默认值。
-    if mode == ApprovalMode::User {
-        modes.remove(&id);
-    } else {
-        modes.insert(id, mode);
-    }
+    // 三档都落盘。不能省略"恰好等于默认值"的那一档：新会话默认以后可能被改，
+    // 一旦省略写入，用户在这里显式选的 user 会被新的默认值悄悄覆盖。
+    modes.insert(id, mode);
     write_approval_modes(&dir, &modes)?;
     Ok(mode)
 }
 
-/// 读取对话当前的审批档位（供界面初始化、切页或重连后校准）。
+/// 一次读取结果里的 scope：这个档位属于谁。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ApprovalScope {
+    /// 该对话自己的设置（会话已落库）
+    Conversation,
+    /// 会话还没落库，读的是「新会话默认」
+    Default,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ConvApprovalState {
+    pub mode: ApprovalMode,
+    pub scope: ApprovalScope,
+}
+
+/// 读取对话当前的审批档位与归属（供界面初始化、切页或重连后校准）。
+///
+/// 会话还没落库时（刚点"新对话"、尚未发第一条消息）不报错，而是返回
+/// 「新会话默认」并标明 `scope=default`：界面据此把用户的选择写进默认档，
+/// 而不是伪造一个空的会话条目，也不会因为报错把按钮禁用。
 #[tauri::command]
-pub fn get_conv_approval_mode(
+pub fn get_conv_approval_state(
     id: String,
     owner: Option<ConversationOwner>,
     state: State<'_, AppState>,
-) -> Result<ApprovalMode, String> {
+) -> Result<ConvApprovalState, String> {
     let _guard = history_lock();
     let dir = history_dir(&state);
     let index = read_index(&dir);
     let owner = requested_owner(owner, &id)?;
-    if !index.iter().any(|c| c.id == id && entry_belongs_to(c, owner)) {
-        return Err(format!("conversation not found: {id}"));
+    let exists = index
+        .iter()
+        .any(|c| c.id == id && entry_belongs_to(c, owner));
+    if !exists {
+        return Ok(ConvApprovalState {
+            mode: read_approval_default(&dir),
+            scope: ApprovalScope::Default,
+        });
     }
-    Ok(read_approval_modes(&dir).get(&id).copied().unwrap_or_default())
+    Ok(ConvApprovalState {
+        mode: resolve_approval_mode(&dir, &id),
+        scope: ApprovalScope::Conversation,
+    })
+}
+
+/// 读取「新会话默认」审批档位。
+#[tauri::command]
+pub fn get_default_approval_mode(state: State<'_, AppState>) -> ApprovalMode {
+    let _guard = history_lock();
+    let dir = history_dir(&state);
+    read_approval_default(&dir)
+}
+
+/// 设置「新会话默认」审批档位。
+///
+/// 只影响尚未显式设置过的会话（含刚开的新对话与伙伴自驱会话）；已经自带
+/// 档位的会话不受影响，也不追溯正在运行的回合。
+#[tauri::command]
+pub fn set_default_approval_mode(
+    mode: ApprovalMode,
+    state: State<'_, AppState>,
+) -> Result<ApprovalMode, String> {
+    let _guard = history_lock();
+    let dir = history_dir(&state);
+    write_approval_default(&dir, mode)?;
+    Ok(mode)
 }
 
 /// 更新对话 FocusScope（同项目内），自动递增 scopeRevision
@@ -1125,12 +1205,15 @@ pub(crate) fn read_conversation_llm_override(
         .and_then(|c| c.llm_override.clone())
 }
 
-/// 读取对话的权威审批档位（供 Python 回合开始时解析）。缺省 `user`。
+/// 读取对话的权威审批档位（供 Python 回合开始时解析）。
+///
+/// 优先级：会话自己的设置 → 新会话默认 → 最保守值。伙伴自驱会话
+/// （`companion:*`）通常没有自己的条目，因此直接跟随新会话默认。
 pub(crate) fn read_conversation_approval_mode(state: &AppState, id: &str) -> ApprovalMode {
     let _guard = history_lock();
     let dir = history_dir_from_state(state);
     migrate_project_histories_once(&state.app_data_dir, &dir);
-    read_approval_modes(&dir).get(id).copied().unwrap_or_default()
+    resolve_approval_mode(&dir, id)
 }
 
 /// Host API / 内部：按 session_id 读取权威 scope。
