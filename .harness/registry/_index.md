@@ -1,5 +1,7 @@
 # 决策索引
 
+[2026-10-21 16:26] DISCOVER Android 真机 USB/无线连接与 APP 自动化需求；已核官方连接/控件/投屏资料，仅 proposed、未实现或排期 → ../../docs/requirements/2026-10-21-android-device-control.md
+
 [2026-10-21 15:55] DONE B 全局项目调查第一段：home 不再新绑定项目、跨项目目录分页与按 ID 只读结构/文件调查；A 独立任务作用域与旧 home 迁移仍待接，passes=false → sessions/2026-10-21-1555.md
 
 [2026-10-21 14:38] FIX B 自主状态读取失败：确认运行宿主可执行文件早于新 IPC 命令，补建 Rust 宿主；三列界面遇旧宿主显示重启指引并停止重复轮询，UI 10 测试/TS/构建通过，待新宿主实机重启验证。

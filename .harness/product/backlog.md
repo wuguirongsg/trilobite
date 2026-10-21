@@ -34,6 +34,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-21] [用户·DISCOVER] Android 手机经 USB/无线连接，由 Agent 操作 APP。建议 ADB + 控件结构/截图的单步验证闭环，USB 单机先行、无线随后；仅 proposed，未连接设备/实现/排期。见 `docs/requirements/2026-10-21-android-device-control.md`。
+
 - [2026-10-21] [用户·BUILD/experimental] B 的自主 home 不应固定绑定单个项目；B 要能观察所有已登记项目并自行选项目深入调查，A 执行时使用任务级项目作用域。已改 home 界面和新绑定门、目录分页、按 ID 只读项目结构及 UTF-8 文件调查；旧绑定迁移和 A 任务级作用域仍待实施。方案见 `docs/design/2026-10-21-companion-global-project-scope.md`，`feat-companion-desire-runtime` 保持未验收。
 
 - [2026-10-20] [用户·DESIGN] 讨论 B 委派 A 后的暂停/休眠、A 返回是否作为 B 新轮次、运行中用户插话及 B 主动查询 A 状态。提议采用事件驱动等待：B 本轮结束但会话保持可接话；A 结果/阻塞唤醒 B；补只读状态查询与关键进展事件，普通进展不触发高频模型轮询。方案见 `.harness/registry/decisions/2026-10-20-companion-b-waiting-status.md`，尚未实现/验收；B 长期欲望仍延期。
