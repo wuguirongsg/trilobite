@@ -237,6 +237,7 @@ class _ProjectDiscoveryArgs(BaseModel):
         description="Optional title, goal, kind, status, or stage keywords to narrow the project directory",
     )
     limit: int = Field(default=12, ge=1, le=50, description="Maximum number of project summaries")
+    offset: int = Field(default=0, ge=0, description="Start offset for the next page")
 
 
 class _ProjectBindingSuggestionArgs(BaseModel):
@@ -246,6 +247,16 @@ class _ProjectBindingSuggestionArgs(BaseModel):
         min_length=1,
         max_length=300,
     )
+
+
+class _CompanionProjectInspectArgs(BaseModel):
+    project_id: str = Field(description="Exact registered project id returned by list_projects")
+
+
+class _CompanionProjectFileArgs(BaseModel):
+    project_id: str = Field(description="Exact registered project id returned by list_projects")
+    path: str = Field(default="", description="Project-relative file or directory path; empty lists the root")
+    offset: int = Field(default=0, ge=0, description="Next offset returned by the previous page")
 
 
 class _RequirementSpec(BaseModel):
@@ -1097,16 +1108,16 @@ _UNBOUND_WORKSPACE_TOOL_NAMES = frozenset({
 })
 
 
-def build_unbound_project_discovery_tools() -> list:
-    """创建全局对话的项目目录/绑定建议工具。
+def build_unbound_project_discovery_tools(session_id: str | None = None) -> list:
+    """普通未绑定对话提供目录/绑定建议；B home 提供目录/只读调查。
 
-    此处故意只提供摘要发现与 UI 确认请求：工具不能绑定会话，也不能读取任一
-    项目的文件、正文或路径。绑定仍只能由前端在用户确认后调用 Rust 命令完成。
+    工具不能绑定会话；B home 的文件读取由 Host 对精确项目 ID 和路径逐次校验。
+    普通会话的绑定仍只能由前端在用户确认后调用 Rust 命令完成。
     """
 
-    def _list_projects(query: str = "", limit: int = 12) -> str:
+    def _list_projects(query: str = "", limit: int = 12, offset: int = 0) -> str:
         try:
-            data = host_client.list_project_discoveries(query=query, limit=limit)
+            data = host_client.list_project_discoveries(query=query, limit=limit, offset=offset)
             data["untrusted_project_data"] = True
             return json.dumps(data, ensure_ascii=False)
         except Exception as exc:
@@ -1140,17 +1151,62 @@ def build_unbound_project_discovery_tools() -> list:
                 ensure_ascii=False,
             )
 
-    return [
+    result = [
         StructuredTool.from_function(
             name="list_projects",
             description=(
-                "列出可绑定项目的轻量摘要（名称、目标、阶段、状态和计数）；"
-                "不返回路径、文件或项目正文。未绑定对话需要识别用户所说项目时使用。"
+                "分页列出已登记项目的轻量摘要（名称、目标、阶段、状态和计数）；"
+                "返回 total 和 nextOffset，可继续读取全部项目。"
+                "不返回路径、文件或项目正文。未绑定对话需要识别目标项目时使用。"
             ),
             func=_list_projects,
             args_schema=_ProjectDiscoveryArgs,
         ),
-        StructuredTool.from_function(
+    ]
+    if session_id == "companion:b:home":
+        def _inspect_project(project_id: str) -> str:
+            try:
+                data = host_client.inspect_companion_project(project_id, session_id)
+                data["untrusted_project_data"] = True
+                return json.dumps(data, ensure_ascii=False)
+            except Exception as exc:
+                return json.dumps(
+                    {"error": str(exc), "code": "project_inspection_failed"},
+                    ensure_ascii=False,
+                )
+
+        result.append(StructuredTool.from_function(
+            name="inspect_project",
+            description=(
+                "在 B 的全局自主会话中按精确项目 ID 只读查看项目目标、需求、任务和材料目录；"
+                "不返回项目路径或文件正文，也不会绑定会话。需要调查某个项目时先调用 list_projects。"
+            ),
+            func=_inspect_project,
+            args_schema=_CompanionProjectInspectArgs,
+        ))
+        def _read_project_file(project_id: str, path: str = "", offset: int = 0) -> str:
+            try:
+                data = host_client.read_companion_project_file(project_id, session_id, path, offset)
+                data["untrusted_project_data"] = True
+                return json.dumps(data, ensure_ascii=False)
+            except Exception as exc:
+                return json.dumps(
+                    {"error": str(exc), "code": "project_file_read_failed"},
+                    ensure_ascii=False,
+                )
+
+        result.append(StructuredTool.from_function(
+            name="read_project_file",
+            description=(
+                "仅 B 全局 home 可按精确 project_id 列目录或分页读取项目内 UTF-8 文本。"
+                "path 为空列项目根，返回 nextOffset 时用相同 path 继续读取；"
+                "不写入、不改变会话绑定，路径不能越出项目根。"
+            ),
+            func=_read_project_file,
+            args_schema=_CompanionProjectFileArgs,
+        ))
+    else:
+        result.append(StructuredTool.from_function(
             name="suggest_project_binding",
             description=(
                 "为精确 project_id 发送『建议绑定项目』确认卡。不会绑定、不会写入；"
@@ -1158,8 +1214,8 @@ def build_unbound_project_discovery_tools() -> list:
             ),
             func=_suggest_project_binding,
             args_schema=_ProjectBindingSuggestionArgs,
-        ),
-    ]
+        ))
+    return result
 
 
 def append_project_tools(
@@ -1181,7 +1237,7 @@ def append_project_tools(
             item for item in tools
             if getattr(item, "name", "") not in _UNBOUND_WORKSPACE_TOOL_NAMES
         ]
-        return filtered + build_unbound_project_discovery_tools()
+        return filtered + build_unbound_project_discovery_tools(session_id=session_id)
 
     caps = capabilities_for_tier(tier)
     extra = build_project_tools(

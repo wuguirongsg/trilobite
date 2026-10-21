@@ -496,6 +496,14 @@ pub async fn start(app: AppHandle) -> Result<(u16, String), String> {
             get(crate::host_projects::project_snapshot),
         )
         .route(
+            "/companion/projects/:project_id/inspect",
+            get(crate::host_projects::companion_project_inspection),
+        )
+        .route(
+            "/companion/projects/:project_id/files",
+            get(crate::host_projects::companion_project_file),
+        )
+        .route(
             "/projects/:project_id/materials/:material_id/content",
             get(crate::host_projects::material_content),
         )

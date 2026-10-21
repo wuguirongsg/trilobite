@@ -45,6 +45,16 @@ def test_unbound_file_or_project_access_requires_project_selection():
     assert _needs_unbound_project_selection(project_request, project_request.messages[0].content)
     assert not _needs_unbound_project_selection(plain_question, plain_question.messages[0].content)
 
+    home_request = ChatRequest(session_id="companion:b:home", messages=project_request.messages)
+    assert not _needs_unbound_project_selection(home_request, home_request.messages[0].content)
+    home_guidance = _build_capability_guidance([
+        SimpleNamespace(name="list_projects"), SimpleNamespace(name="inspect_project"),
+        SimpleNamespace(name="read_project_file"),
+    ])
+    assert "inspect_project" in home_guidance
+    assert "read_project_file" in home_guidance
+    assert "suggest_project_binding" not in home_guidance
+
 
 def test_browser_readonly_skips_project_discovery_and_never_gets_tools():
     req = ChatRequest(browser_readonly=True, tool_allowlist=["shell_exec"], messages=[

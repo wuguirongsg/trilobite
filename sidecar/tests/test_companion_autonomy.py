@@ -145,6 +145,30 @@ def test_formation_needs_real_environment_evidence(monkeypatch, tmp_path):
                                    thread_id=f"{HOME_CONVERSATION_ID}:user-b") == []
 
 
+def test_global_home_observes_project_pages_without_binding(monkeypatch, tmp_path):
+    controller = CompanionAutonomyController(
+        CompanionDesireStore(tmp_path / "runs.db"),
+        CompanionMessageStore(tmp_path / "runs.db"),
+    )
+    monkeypatch.setattr(companion_autonomy.host_client, "ensure_companion_home", lambda: {})
+    monkeypatch.setattr(companion_autonomy.host_client, "get_companion_project_scope",
+                        lambda _id: {"binding": None})
+    offsets = []
+
+    def discoveries(*, limit, offset):
+        offsets.append((limit, offset))
+        return {"projects": [{"id": "one" if offset == 0 else "two",
+                               "title": "One" if offset == 0 else "Two",
+                               "goal": "待核对目标"}],
+                "total": 2, "nextOffset": 1 if offset == 0 else None}
+
+    monkeypatch.setattr(companion_autonomy.host_client, "list_project_discoveries", discoveries)
+    evidence, _, scope = asyncio.run(controller._observe())
+    assert offsets == [(50, 0), (50, 1)]
+    assert [item["evidence_id"] for item in evidence] == ["project:one", "project:two"]
+    assert scope == (None, None)
+
+
 def test_formation_runs_before_any_user_message(monkeypatch, tmp_path):
     path = tmp_path / "runs.db"
     desires = CompanionDesireStore(path)
@@ -179,6 +203,29 @@ def test_formation_runs_before_any_user_message(monkeypatch, tmp_path):
     assert len(visible) == 1 and visible[0]["sender"] == "agent_b"
     assert visible[0]["kind"] == "desire_formed"
     assert messages.pending_b_conversations() == []
+
+
+def test_unknown_project_status_can_prompt_readonly_investigation(monkeypatch, tmp_path):
+    path = tmp_path / "runs.db"
+    controller = CompanionAutonomyController(CompanionDesireStore(path), CompanionMessageStore(path))
+
+    async def observe():
+        return ([{"evidence_id": "project:one", "kind": "project_summary",
+                  "title": "One", "goal": "", "task_count": 0, "task_done_count": 0}],
+                "hash-one", (None, None))
+
+    async def form(*_args):
+        return DesireProposal(action="form", statement="核实项目现状", why_now="项目状态尚未核实",
+                              success_signal="取得项目结构的真实证据", evidence_ids=["project:one"])
+
+    async def cycle(_scope):
+        pass
+
+    monkeypatch.setattr(controller, "_observe", observe)
+    monkeypatch.setattr(controller, "_cycle", cycle)
+    monkeypatch.setattr(companion_autonomy, "_structured", form)
+    asyncio.run(controller.tick())
+    assert controller.desires.state()["statement"] == "核实项目现状"
 
 
 def test_autonomous_a_task_origin_is_visible_without_changing_message_sender(tmp_path):
@@ -235,10 +282,10 @@ def test_autonomous_react_cycle_delegates_by_message_and_waits_for_a(monkeypatch
     monkeypatch.setattr(companion_autonomy, "_structured", decide)
     monkeypatch.setattr("tlb_agent.core.companion_a.get_companion_a_processor", lambda: fake_a)
     req = ChatRequest(messages=[ChatMessage(role="user", content="internal")],
-                      session_id=HOME_CONVERSATION_ID, project_id=None)
+                      session_id=HOME_CONVERSATION_ID, project_id="p1")
 
     async def collect():
-        return [event async for event in controller._run_cycle(req, running, (None, None))]
+        return [event async for event in controller._run_cycle(req, running, ("p1", 1))]
 
     events = asyncio.run(collect())
     assert events[-1]["type"] == "done"
@@ -250,3 +297,35 @@ def test_autonomous_react_cycle_delegates_by_message_and_waits_for_a(monkeypatch
     exchange = messages.messages_after(HOME_CONVERSATION_ID,
                                        thread_id=f"companion-task:{task['task_id']}")
     assert exchange[0]["sender"] == "agent_b" and exchange[0]["recipient"] == "agent_a"
+
+
+def test_global_home_does_not_dispatch_unscoped_a_project_task(monkeypatch, tmp_path):
+    path = tmp_path / "runs.db"
+    desires = CompanionDesireStore(path)
+    messages = CompanionMessageStore(path)
+    controller = CompanionAutonomyController(desires, messages)
+    desires.form(statement="核对项目", why_now="项目目标未完成", success_signal="有证据",
+                 tension=0.8, evidence=[{"evidence_id": "project:one"}], observation_hash="v1")
+    running = desires.begin_cycle()
+
+    async def react(_req):
+        yield {"type": "tool_end", "name": "inspect_project", "ok": True}
+        yield {"type": "token", "content": "已核对项目结构，需要 A 执行。"}
+        yield {"type": "done"}
+
+    async def decide(*_args):
+        return AutonomyDecision(action="delegate_a", reason="需执行", public_update="已安排 A。",
+                                tension=0.7, objective="检查代码", success_signal="测试通过",
+                                message_a="检查项目代码并运行测试。")
+
+    monkeypatch.setattr(companion_autonomy, "observe_chat", react)
+    monkeypatch.setattr(companion_autonomy, "_structured", decide)
+    req = ChatRequest(messages=[ChatMessage(role="user", content="internal")],
+                      session_id=HOME_CONVERSATION_ID, project_id=None)
+
+    async def collect():
+        return [event async for event in controller._run_cycle(req, running, (None, None))]
+
+    asyncio.run(collect())
+    assert messages.recent_tasks(HOME_CONVERSATION_ID) == []
+    assert desires.state()["pause_reason"] == "尚缺少项目级 A 任务作用域"

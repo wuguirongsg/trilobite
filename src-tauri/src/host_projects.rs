@@ -46,6 +46,7 @@ pub struct ProjectDiscoveryQuery {
     pub query: Option<String>,
     pub project_id: Option<String>,
     pub limit: Option<usize>,
+    pub offset: Option<usize>,
 }
 
 #[derive(Debug, Serialize)]
@@ -70,6 +71,7 @@ pub struct ProjectDiscoveryItem {
 pub struct ProjectDiscoveryResponse {
     pub projects: Vec<ProjectDiscoveryItem>,
     pub total: usize,
+    pub next_offset: Option<usize>,
     pub untrusted_project_data: bool,
 }
 
@@ -79,6 +81,14 @@ pub struct MaterialContentQuery {
     /// PDF 页码（1-based）或文本字符 offset
     pub page: Option<u32>,
     pub max_chars: Option<usize>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompanionProjectFileQuery {
+    pub session_id: String,
+    pub path: Option<String>,
+    pub offset: Option<usize>,
 }
 
 #[derive(Debug, Serialize)]
@@ -386,9 +396,11 @@ pub async fn project_discovery(
             status: project.status,
             stage: project.stage,
             updated_at: project.updated_at,
+    let offset = query.offset.unwrap_or(0).min(projects.len());
             requirement_count: project.requirement_count,
             task_count: project.task_count,
             task_done_count: project.task_done_count,
+        .skip(offset)
             material_count: project.material_count,
             is_active: project.is_active,
         })
@@ -409,10 +421,177 @@ pub async fn project_snapshot(
     let state = host.app.state::<AppState>();
     let (_binding, focus) = require_bound_project(&state, &query.session_id, &project_id)?;
     let detail = get_project_detail(&state, &project_id).map_err(|e| {
+        next_offset: (offset + limit < total).then_some(offset + limit),
         if e.contains("not found") || e.contains("no rows") {
             err(StatusCode::NOT_FOUND, "project_unavailable", &e)
         } else {
             err(StatusCode::INTERNAL_SERVER_ERROR, "project_load_failed", &e)
+fn require_global_home_scope(
+    session_id: &str,
+    scope: &ConversationProjectScope,
+) -> Result<(), (StatusCode, Json<HostErrorBody>)> {
+    if session_id != crate::commands::conv_history::COMPANION_HOME_ID {
+        return Err(err(StatusCode::FORBIDDEN, "companion_home_required", "B global home required"));
+    }
+    if scope.binding.is_some() {
+        return Err(err(StatusCode::CONFLICT, "legacy_home_binding", "B global home must be unbound"));
+    }
+    Ok(())
+}
+
+fn resolve_companion_read_path(root: &FsPath, relative: &str) -> Result<PathBuf, (StatusCode, Json<HostErrorBody>)> {
+    let root = root.canonicalize().map_err(|_| err(StatusCode::NOT_FOUND, "project_workspace_unavailable", "project workspace unavailable"))?;
+    let path = FsPath::new(relative);
+    if path.is_absolute() || path.components().any(|part| matches!(part, std::path::Component::ParentDir)) {
+        return Err(err(StatusCode::BAD_REQUEST, "invalid_path", "relative project path required"));
+    }
+    if path.components().filter_map(|part| match part {
+        std::path::Component::Normal(name) => name.to_str(), _ => None,
+    }).any(companion_sensitive_name) {
+        return Err(err(StatusCode::FORBIDDEN, "sensitive_project_path", "credential path is unavailable"));
+    }
+    let target = root.join(path).canonicalize()
+        .map_err(|_| err(StatusCode::NOT_FOUND, "project_file_unavailable", "project path unavailable"))?;
+    if !target.starts_with(&root) {
+        return Err(err(StatusCode::FORBIDDEN, "path_outside_project", "path escapes project workspace"));
+    }
+    if target.strip_prefix(&root).ok().into_iter().flat_map(FsPath::components)
+        .filter_map(|part| match part { std::path::Component::Normal(name) => name.to_str(), _ => None })
+        .any(companion_sensitive_name) {
+        return Err(err(StatusCode::FORBIDDEN, "sensitive_project_path", "credential path is unavailable"));
+    }
+    Ok(target)
+}
+
+fn companion_sensitive_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    matches!(lower.as_str(), ".git" | ".ssh" | ".aws" | ".npmrc" | ".pypirc"
+        | "id_rsa" | "id_ed25519" | "credentials" | "credentials.json")
+        || lower == ".env" || lower.starts_with(".env.") && !lower.ends_with(".example")
+        || lower.ends_with(".pem") || lower.ends_with(".key")
+}
+
+/// B home 可按 project_id 进入已登记项目，只读列目录或分页读取 UTF-8 文本。
+pub async fn companion_project_file(
+    State(host): State<HostState>,
+    Path(project_id): Path<String>,
+    Query(query): Query<CompanionProjectFileQuery>,
+) -> Result<Json<Value>, (StatusCode, Json<HostErrorBody>)> {
+    let state = host.app.state::<AppState>();
+    let scope = read_companion_project_scope(&state, &query.session_id)
+        .map_err(|_| err(StatusCode::FORBIDDEN, "companion_home_required", "B global home required"))?;
+    require_global_home_scope(&query.session_id, &scope)?;
+    let conn = crate::commands::projects::open_trilobite_db(&state.app_data_dir)
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, "projects_db", &e))?;
+    let root = crate::commands::projects::project_workspace_path(&conn, &project_id)
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "project_unavailable", "project not found"))?;
+    let relative = query.path.as_deref().unwrap_or("");
+    let target = resolve_companion_read_path(&root, relative)?;
+    let offset = query.offset.unwrap_or(0);
+    tracing::info!(session_id = %query.session_id, project_id = %project_id,
+                   relative_path = %relative, "companion project file read");
+    if target.is_dir() {
+        let mut entries = std::fs::read_dir(&target)
+            .map_err(|_| err(StatusCode::FORBIDDEN, "directory_unavailable", "cannot list directory"))?
+            .filter_map(Result::ok)
+            .filter_map(|entry| {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if companion_sensitive_name(&name) { return None; }
+                let kind = if entry.file_type().ok()?.is_dir() { "directory" } else { "file" };
+                Some((name, kind))
+            })
+            .collect::<Vec<_>>();
+        entries.sort_by(|a, b| a.0.cmp(&b.0));
+        let total = entries.len();
+        let entries = entries.into_iter().skip(offset).take(100)
+            .map(|(name, kind)| serde_json::json!({"name": name, "kind": kind}))
+            .collect::<Vec<_>>();
+        return Ok(Json(serde_json::json!({
+            "projectId": project_id, "path": relative, "kind": "directory",
+            "entries": entries, "total": total,
+            "nextOffset": (offset.saturating_add(100) < total).then_some(offset.saturating_add(100)),
+            "readOnly": true, "untrusted_project_data": true,
+        })));
+    }
+    if !target.is_file() {
+        return Err(err(StatusCode::BAD_REQUEST, "not_regular_file", "not a regular file"));
+    }
+    let size = target.metadata().map_err(|_| err(StatusCode::NOT_FOUND, "project_file_unavailable", "file unavailable"))?.len();
+    if size > 1_048_576 {
+        return Err(err(StatusCode::PAYLOAD_TOO_LARGE, "file_too_large", "text file exceeds 1 MiB"));
+    }
+    let body = std::fs::read_to_string(&target)
+        .map_err(|_| err(StatusCode::UNSUPPORTED_MEDIA_TYPE, "not_utf8_text", "only UTF-8 text is supported"))?;
+    if parse_front_matter(&body).0 {
+        return Err(err(StatusCode::FORBIDDEN, "item_locked", "encrypted note is locked"));
+    }
+    let total = body.chars().count();
+    let content = body.chars().skip(offset).take(12_000).collect::<String>();
+    let next_offset = offset.saturating_add(content.chars().count());
+    let digest = format!("{:x}", Sha256::digest(body.as_bytes()));
+    Ok(Json(serde_json::json!({
+        "projectId": project_id, "path": relative, "kind": "file",
+        "content": content, "contentHash": format!("sha256:{digest}"),
+        "totalChars": total, "nextOffset": (next_offset < total).then_some(next_offset),
+        "readOnly": true, "untrusted_project_data": true,
+    })))
+}
+
+/// B 的全局 home 按精确项目 ID 读取项目结构摘要，不改变 home 的会话绑定。
+/// 不返回工作区路径、材料正文或文件内容；后续文件调查需要独立的只读作用域。
+pub async fn companion_project_inspection(
+    State(host): State<HostState>,
+    Path(project_id): Path<String>,
+    Query(query): Query<SessionQuery>,
+) -> Result<Json<Value>, (StatusCode, Json<HostErrorBody>)> {
+    let state = host.app.state::<AppState>();
+    let scope = read_companion_project_scope(&state, &query.session_id)
+        .map_err(|_| err(StatusCode::FORBIDDEN, "companion_home_required", "B global home required"))?;
+    require_global_home_scope(&query.session_id, &scope)?;
+    let detail = get_project_detail(&state, &project_id)
+        .map_err(|_| err(StatusCode::NOT_FOUND, "project_unavailable", "project not found"))?;
+    let mut requirements = Vec::new();
+    fn append_requirements(items: &[RequirementItem], out: &mut Vec<Value>) {
+        for item in items {
+            if out.len() >= 100 { return; }
+            out.push(serde_json::json!({
+                "id": item.id, "reqNo": item.req_no, "title": item.title,
+                "status": item.status, "priority": item.priority,
+                "description": item.description.chars().take(1000).collect::<String>(),
+                "acceptanceCriteria": item.acceptance_criteria.chars().take(1000).collect::<String>(),
+            }));
+            append_requirements(&item.children, out);
+        }
+    }
+    append_requirements(&detail.requirements, &mut requirements);
+    let tasks = detail.tasks.iter().take(100).map(|item| serde_json::json!({
+        "id": item.id, "title": item.title, "status": item.status,
+        "priority": item.priority, "reqId": item.req_id,
+        "description": item.description.chars().take(1000).collect::<String>(),
+        "updatedAt": item.updated_at,
+    })).collect::<Vec<_>>();
+    let materials = detail.materials.iter().take(100).map(|item| serde_json::json!({
+        "id": item.id, "title": item.title, "sourceType": item.source_type,
+        "updatedAt": item.updated_at,
+    })).collect::<Vec<_>>();
+    tracing::info!(session_id = %query.session_id, project_id = %project_id,
+                   "companion project inspection");
+    Ok(Json(serde_json::json!({
+        "project": {
+            "id": detail.project.id, "title": detail.project.title,
+            "kind": detail.project.kind, "goal": detail.project.goal,
+            "description": detail.project.description.chars().take(2000).collect::<String>(),
+            "status": detail.project.status, "stage": detail.project.stage,
+            "updatedAt": detail.project.updated_at,
+        },
+        "requirements": requirements, "requirementsTruncated": detail.project.requirement_count > 100,
+        "tasks": tasks, "tasksTruncated": detail.tasks.len() > 100,
+        "materials": materials, "materialsTruncated": detail.materials.len() > 100,
+        "untrusted_project_data": true,
+        "read_only": true,
+    })))
+}
+
         }
     })?;
 
@@ -1419,6 +1598,43 @@ mod tests {
                 "typeKey": "character",
                 "title": "Alice",
                 "description": "secret bio"
+    #[test]
+    fn project_inspection_requires_unbound_global_b_home() {
+        let unbound = ConversationProjectScope { binding: None, focus: None };
+        assert!(require_global_home_scope("companion:b:home", &unbound).is_ok());
+        assert_eq!(require_global_home_scope("companion:b:one", &unbound)
+            .err().unwrap().0, StatusCode::FORBIDDEN);
+        let bound = ConversationProjectScope {
+            binding: Some(crate::commands::conv_history::ConversationProjectBinding {
+                vault_id: "p1".into(), project_id: "p1".into(),
+                bound_at: 1, binding_version: 1,
+            }),
+            focus: None,
+        };
+        assert_eq!(require_global_home_scope("companion:b:home", &bound)
+            .err().unwrap().0, StatusCode::CONFLICT);
+    }
+
+    #[test]
+    fn companion_project_path_stays_inside_registered_root() {
+        let root = std::env::temp_dir().join(format!("companion-project-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::write(root.join("src/main.rs"), "fn main() {}").unwrap();
+        assert!(resolve_companion_read_path(&root, "src/main.rs").unwrap()
+            .starts_with(root.canonicalize().unwrap()));
+        assert_eq!(resolve_companion_read_path(&root, "../outside").err().unwrap().0,
+                   StatusCode::BAD_REQUEST);
+        std::fs::write(root.join(".env"), "SECRET=test").unwrap();
+        assert_eq!(resolve_companion_read_path(&root, ".env").err().unwrap().0,
+                   StatusCode::FORBIDDEN);
+        #[cfg(unix)] {
+            std::os::unix::fs::symlink(std::env::temp_dir(), root.join("outside-link")).unwrap();
+            assert_eq!(resolve_companion_read_path(&root, "outside-link").err().unwrap().0,
+                       StatusCode::FORBIDDEN);
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
               }
             },
             {

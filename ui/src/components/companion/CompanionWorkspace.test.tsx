@@ -371,6 +371,10 @@ describe("CompanionWorkspace", () => {
     mocks.controlDesire.mockResolvedValue({ ...goal, status: "paused", pause_reason: "用户暂停" });
     await act(async () => { root.render(<CompanionWorkspace />); await Promise.resolve(); });
     await act(async () => { await Promise.resolve(); });
+    expect(container.querySelector("[aria-label='与 B 的对话']")?.textContent).toContain("全局 · 项目摘要");
+    expect(container.querySelector("[aria-label='对话项目']")).toBeNull();
+    expect(container.querySelector("[aria-label='为 B 对话选择项目']")).toBeNull();
+    expect(container.textContent).not.toContain("这段对话尚未绑定项目");
     expect(container.textContent).toContain("核对尚未完成的项目任务");
     expect(container.textContent).toContain("项目目录显示未完成状态");
     const pause = Array.from(container.querySelectorAll<HTMLButtonElement>(".companion-workspace__desire button"))

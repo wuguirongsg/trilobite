@@ -115,6 +115,7 @@
 }
 .companion-workspace__task-icon { background: var(--ink-surface-container-high); color: var(--ink-primary); }
 .companion-workspace__head-actions { display: flex; align-items: center; gap: 8px; }
+.companion-workspace__global-scope { color: var(--ink-primary); font-size: 11px; font-weight: 600; }
 .companion-workspace__project { display: flex; max-width: 190px; align-items: center; gap: 5px; color: var(--ink-on-surface-variant); font-size: 11px; }
 .companion-workspace__project select { max-width: 130px; padding: 5px 16px 5px 6px; border-radius: 7px; background: var(--ink-surface-container-low); color: var(--ink-on-surface); font-size: 11px; appearance: none; }
 .companion-workspace__project select:disabled { opacity: .7; cursor: default; }

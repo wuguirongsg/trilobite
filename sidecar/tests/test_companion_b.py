@@ -256,6 +256,14 @@ def test_b_requests_project_before_inspecting_current_implementation(tmp_path, m
     assert "绑定项目" in reply["content"]
 
 
+def test_global_b_home_does_not_request_permanent_project_binding():
+    assert not companion_b._needs_project_before_b_react({
+        "conversation_id": companion_b.HOME_CONVERSATION_ID,
+        "project_id": None, "sender": "user", "kind": "message",
+        "content": "看下项目当前实现情况",
+    })
+
+
 def test_b_does_not_send_a_another_unbound_task_after_project_block(tmp_path, monkeypatch):
     store = CompanionMessageStore(tmp_path / "runs.db")
     store.create_task(

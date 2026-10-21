@@ -102,6 +102,7 @@ export default function CompanionWorkspace() {
     .sort((a, b) => (a.id === COMPANION_HOME_ID ? -1 : b.id === COMPANION_HOME_ID ? 1
       : b.updatedAt - a.updatedAt)), [index]);
   const current = conversations.find((conversation) => conversation.id === conversationId);
+  const isHomeConversation = conversationId === COMPANION_HOME_ID;
   const selectedTask = tasks.find((task) => task.task_id === selectedTaskId);
   const projectLocked = Boolean(current?.projectBinding && current.companionBStarted);
   const oldUnboundTask = Boolean(current?.projectBinding && selectedTask?.project_id == null
@@ -435,19 +436,23 @@ export default function CompanionWorkspace() {
             <div><strong>B 智能体</strong><span>{current ? current.title : "选择或新建一段对话"}</span></div>
           </div>
           <div className="companion-workspace__head-actions">
-            {current && <label className="companion-workspace__project">
+            {current && (isHomeConversation ? <span className="companion-workspace__global-scope">{current.projectBinding ? "旧版项目绑定 · 待迁移" : "全局 · 项目摘要"}</span> : <label className="companion-workspace__project">
               <span>项目</span>
               <select value={current.projectBinding?.projectId ?? ""} disabled={binding || sending || projectLocked}
                 onChange={(event) => void changeProject(event.target.value)} aria-label="对话项目">
                 <option value="">未绑定</option>
                 {projects.map((project) => <option key={project.id} value={project.id}>{project.title}</option>)}
               </select><ChevronDown size={13} aria-hidden="true" />
-            </label>}
+            </label>)}
             <button type="button" className="companion-workspace__task-toggle" onClick={() => setTaskPaneOpen((open) => !open)}
               aria-expanded={taskPaneOpen} aria-controls="companion-task-pane">A 任务 {tasks.length ? `· ${tasks.length}` : ""}</button>
           </div>
         </div>
         {error && <div className="companion-workspace__error" role="alert">{error}<button type="button" onClick={() => setError("")} aria-label="关闭提示"><X size={14} /></button></div>}
+        {isHomeConversation && current?.projectBinding && <div className="companion-workspace__project-notice" role="status">
+          <FolderKanban size={17} aria-hidden="true" />
+          <div><strong>旧版自主会话仍绑定项目</strong><span>此会话尚未迁移到全局项目调查作用域，当前绑定项目为 {projects.find((project) => project.id === current.projectBinding?.projectId)?.title ?? current.projectBinding.projectId}。迁移前全局调查工具不可用。</span></div>
+        </div>}
         {bTrace.error && <div className="companion-workspace__error" role="alert">读取 B 执行过程失败：{bTrace.error}</div>}
         {current && <div className="companion-workspace__desire" role="status">
           <div className="companion-workspace__desire-text"><strong>B 的长期目标 · {outdatedHost || desireLoadError ? "状态未连接" : !desire ? "正在读取" : desire.status === "running" ? "正在推进" : desire.status === "active" ? "等待下一轮" : desire.status === "paused" ? "已暂停" : desire.status === "satisfied" ? "已满足" : "暂无目标"}</strong>
@@ -464,7 +469,7 @@ export default function CompanionWorkspace() {
             </button>}
           </div>
         </div>}
-        {current && !current.projectBinding && <div className="companion-workspace__project-notice" role="status">
+        {current && !isHomeConversation && !current.projectBinding && <div className="companion-workspace__project-notice" role="status">
           <FolderKanban size={17} aria-hidden="true" />
           <div><strong>这段对话尚未绑定项目</strong><span>讨论普通问题可以继续；读取或修改项目文件前，请先选择项目。绑定从下一条消息开始生效。</span></div>
           {projects.length > 0 ? <select value="" disabled={binding || sending}
@@ -480,7 +485,7 @@ export default function CompanionWorkspace() {
         <div className="companion-workspace__messages" aria-live="polite" ref={messagePane}
           onScroll={(event) => { const node = event.currentTarget; messageAtBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80; }}>
           {!current ? <div className="companion-workspace__empty"><Bot size={28} /><h2>从这里和 B 开始</h2><p>新建会话后可以给 B 发消息。B 的回复与交给 A 的任务会分别显示在中栏和右栏。</p><button type="button" onClick={() => void createConversation()}>新建 B 对话</button></div>
-            : bTimeline.length === 0 ? <div className="companion-workspace__empty"><MessageCircle size={27} /><h2>这段对话尚无消息</h2><p>写下问题或任务。B 发给 A 的任务会显示在右侧。</p></div>
+            : bTimeline.length === 0 ? <div className="companion-workspace__empty"><MessageCircle size={27} /><h2>这段对话尚无消息</h2><p>{isHomeConversation ? "B 会根据已登记项目的线索形成目标；你也可以随时给 B 发消息。" : "写下问题或任务。B 发给 A 的任务会显示在右侧。"}</p></div>
               : bTimeline.map((item) => item.type === "run"
                 ? <CompanionRunTrace key={item.run.run_id} run={item.run} events={bTrace.events[item.run.run_id] ?? []} role="B" />
                 : <article key={item.message.message_id}

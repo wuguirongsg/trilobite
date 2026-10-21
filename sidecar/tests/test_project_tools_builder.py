@@ -79,12 +79,44 @@ def test_unbound_discovery_tools_return_summaries_and_only_suggest_after_exact_i
     listed = json.loads(tools["list_projects"].invoke({"query": "trilo", "limit": 5}))
     assert listed["projects"][0]["title"] == "Trilobite"
     assert listed["untrusted_project_data"] is True
+    assert calls[0]["offset"] == 0
     suggested = json.loads(tools["suggest_project_binding"].invoke({
         "project_id": "p1", "reason": "用户要求修改代码",
     }))
     assert suggested["project"]["id"] == "p1"
     assert suggested["requires_user_confirmation"] is True
     assert calls[-1]["project_id"] == "p1"
+
+
+def test_only_global_b_home_can_inspect_project_structure_without_binding(monkeypatch):
+    import tlb_agent.tools.project_tools as pt
+
+    monkeypatch.setattr(pt, "resolve_scope_for_session",
+                        lambda session_id: ResolvedProjectScope(session_id, None, None, "none"))
+    inspected = []
+
+    def inspect(project_id, session_id):
+        inspected.append((project_id, session_id))
+        return {"project": {"id": project_id}, "requirements": [], "tasks": []}
+
+    def read_file(project_id, session_id, path, offset):
+        inspected.append((project_id, session_id, path, offset))
+        return {"kind": "file", "content": "fn main() {}"}
+
+    monkeypatch.setattr(pt.host_client, "inspect_companion_project", inspect)
+    monkeypatch.setattr(pt.host_client, "read_companion_project_file", read_file)
+    home = {tool.name: tool for tool in append_project_tools([], session_id="companion:b:home", tier="full")}
+    ordinary = {tool.name for tool in append_project_tools([], session_id="companion:b:one", tier="full")}
+    assert "inspect_project" in home
+    assert "read_project_file" in home
+    assert "suggest_project_binding" not in home
+    assert "inspect_project" not in ordinary
+    assert "read_project_file" not in ordinary
+    assert json.loads(home["inspect_project"].invoke({"project_id": "p1"}))["project"]["id"] == "p1"
+    assert json.loads(home["read_project_file"].invoke({
+        "project_id": "p1", "path": "src/main.rs", "offset": 2,
+    }))["content"] == "fn main() {}"
+    assert inspected == [("p1", "companion:b:home"), ("p1", "companion:b:home", "src/main.rs", 2)]
 
 
 def test_bound_session_gets_readonly_and_proposal_tools():

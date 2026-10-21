@@ -897,6 +897,9 @@ pub fn unbind_conversation_project(
             "conversation already has messages; cannot unbind project — start a new chat".into(),
         );
     }
+    if id == COMPANION_HOME_ID {
+        return Err("B autonomous home is global; bind a regular B conversation instead".into());
+    }
     index[pos].project_binding = None;
     index[pos].project_focus = None;
     index[pos].updated_at = now;

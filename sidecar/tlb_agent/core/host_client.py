@@ -227,16 +227,26 @@ def get_conversation_llm_override(session_id: str) -> dict[str, Any] | None:
     return data
 
 
+def get_conversation_approval_mode(session_id: str) -> Any:
+    """读取对话的权威审批档位（user / auto_review / full）。
+
+    这是只读通道；写入口在 Tauri 命令里，由真实用户界面触发。返回值交给
+    ``approval.normalize_mode`` 归一化，这里不解释、不兜底放行。
+    """
+    return _get(f"/conversations/{session_id}/approval-mode")
+
+
 def list_project_discoveries(
     *,
     query: str | None = None,
     project_id: str | None = None,
     limit: int = 12,
+    offset: int = 0,
 ) -> dict[str, Any]:
     """返回未绑定态可安全使用的项目目录摘要（不含路径或正文）。"""
     from urllib.parse import urlencode
 
-    params: dict[str, Any] = {"limit": max(1, min(int(limit), 50))}
+    params: dict[str, Any] = {"limit": max(1, min(int(limit), 50)), "offset": max(0, int(offset))}
     if query and query.strip():
         params["query"] = query.strip()
     if project_id and project_id.strip():
@@ -255,6 +265,34 @@ def get_project_snapshot(project_id: str, session_id: str) -> dict[str, Any]:
     )
     if not isinstance(data, dict):
         raise RuntimeError("project snapshot 响应格式错误")
+    return data
+
+
+def inspect_companion_project(project_id: str, session_id: str) -> dict[str, Any]:
+    """B home 的精确项目结构摘要；Host 强制 home 身份和只读边界。"""
+    from urllib.parse import quote, urlencode
+
+    data = _get(
+        f"/companion/projects/{quote(project_id, safe='')}/inspect?"
+        f"{urlencode({'session_id': session_id})}"
+    )
+    if not isinstance(data, dict):
+        raise RuntimeError("companion project inspection 响应格式错误")
+    return data
+
+
+def read_companion_project_file(
+    project_id: str, session_id: str, path: str = "", offset: int = 0,
+) -> dict[str, Any]:
+    """B home 按已登记 project_id 只读列目录或分页读取 UTF-8 文件。"""
+    from urllib.parse import quote, urlencode
+
+    data = _get(
+        f"/companion/projects/{quote(project_id, safe='')}/files?"
+        f"{urlencode({'session_id': session_id, 'path': path, 'offset': offset})}"
+    )
+    if not isinstance(data, dict):
+        raise RuntimeError("companion project file 响应格式错误")
     return data
 
 
