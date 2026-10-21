@@ -440,7 +440,34 @@ class ChatRunSupervisor:
             task = await asyncio.to_thread(
                 get_companion_message_store().task_for_conversation, conversation_id, task_id
             )
-            if (task["project_id"], task["binding_version"]) != (project_id, binding_version):
+            task_scope = (task["project_id"], task["binding_version"])
+            if expected_scope is not None and expected_scope != task_scope:
+                raise ValueError("task_scope_mismatch")
+            grant = None
+            from tlb_agent.core.companion_desires import HOME_CONVERSATION_ID
+            if conversation_id == HOME_CONVERSATION_ID:
+                try:
+                    grant = await asyncio.to_thread(
+                        host_client.get_companion_task_scope, task_id, conversation_id
+                    )
+                except RuntimeError as exc:
+                    if "task_scope_missing" not in str(exc):
+                        if any(code in str(exc) for code in (
+                            "task_project_unavailable", "task_project_moved",
+                            "companion_conversation_unavailable", "task_scope_mismatch",
+                        )):
+                            raise ValueError("task_scope_mismatch") from exc
+                        raise
+                    # Legacy home task: retain its original parent-binding check.
+            if grant is not None:
+                if (grant.get("projectId"), grant.get("version")) != task_scope:
+                    raise ValueError("task_scope_mismatch")
+                scope_session_id = grant.get("scopeSessionId")
+                if not isinstance(scope_session_id, str) or not scope_session_id:
+                    raise ValueError("invalid_companion_task_scope")
+                project_id, binding_version = task_scope
+                setattr(req, "_project_scope_session_id", scope_session_id)
+            elif task_scope != (project_id, binding_version):
                 raise ValueError("task_scope_mismatch")
         requested_project = getattr(req, "project_id", None)
         if requested_project is not None and requested_project != project_id:

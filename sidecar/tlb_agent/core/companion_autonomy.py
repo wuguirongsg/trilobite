@@ -44,7 +44,7 @@ _FORM_SYSTEM = (
 _CYCLE_SYSTEM = (
     "你是完整 ReAct 智能体 B 的自主轮次。当前持久欲望和证据由系统提供。"
     "你处于全局 home，可通过 list_projects、inspect_project 和 read_project_file "
-    "只读调查已登记项目结构与文本文件；当前尚无 A 项目任务凭据，不能把摘要冒充源码证据。"
+    "只读调查已登记项目结构与文本文件；不能把摘要冒充源码证据。"
     "A 是独立智能体，若需要它执行，在公开结论中描述委托目标和验收依据；"
     "随后由消息调度器发送，不能把 A 当作工具。"
     "每轮应根据真实工具结果评估目标是否更近、是否满足、是否需要暂停。"
@@ -54,6 +54,8 @@ _DECIDE_SYSTEM = (
     "你是伙伴 B 的自主循环评估器。依据本轮实际 ReAct 报告、当前欲望、"
     "A 任务状态和环境证据，选择 continue、delegate_a、pause、satisfied。"
     "delegate_a 时给 A 明确的 objective、success_signal 和自然语言 message_a。"
+    "全局 home 派新任务时必须从已登记项目中选择精确 project_id；"
+    "Host 将这个项目固定到 A 的任务作用域。没有可靠项目 ID 就选择 pause。"
     "若等待 A 或用户绑定/授权，选 pause 并写明理由。"
     "continue 会在短暂间隔后进入下一轮；不得为了持续运行而空转。"
     "satisfied 必须给出本轮报告中实际出现的简短 evidence_refs；"
@@ -83,6 +85,7 @@ class AutonomyDecision(BaseModel):
     public_update: str = Field(min_length=1, max_length=4000)
     tension: float = Field(ge=0, le=1)
     objective: str = Field(default="", max_length=4000)
+    project_id: str | None = Field(default=None, max_length=128)
     success_signal: str = Field(default="", max_length=4000)
     message_a: str = Field(default="", max_length=16000)
     evidence_refs: list[str] = Field(default_factory=list, max_length=8)
@@ -371,31 +374,44 @@ class CompanionAutonomyController:
             decision = AutonomyDecision(action="pause", reason="完成证据未在本轮报告中找到",
                                         public_update="尚不能确认目标完成，已暂停并保留现有证据。",
                                         tension=decision.tension)
-        elif decision.action == "delegate_a" and scope[0] is None:
+        elif decision.action == "delegate_a" and not decision.project_id:
             decision = AutonomyDecision(
-                action="pause", reason="尚缺少项目级 A 任务作用域",
-                public_update="已确定值得调查的项目，但当前还不能在全局会话中给 A 签发该项目的执行作用域；我会保留目标和现有证据。",
+                action="pause", reason="尚未确认 A 任务所属项目",
+                public_update="尚未确认要交给 A 的具体项目，已暂停派发并保留目标与证据。",
                 tension=decision.tension,
             )
         key = f"desire-cycle:{state['desire_id']}:{state['cycle_no']}"
         delegated_task_id: str | None = None
         if decision.action == "delegate_a":
             task_id = f"companion-task:{uuid.uuid5(uuid.NAMESPACE_URL, key).hex}"
-            delegated_task_id = task_id
-            self.messages.create_task(
-                task_id=task_id, conversation_id=HOME_CONVERSATION_ID,
-                objective=decision.objective, success_signal=decision.success_signal,
-                project_id=req.project_id,
-                binding_version=scope[1],
-                origin="desire", desire_id=state["desire_id"],
-            )
-            self.messages.append_agent(
-                conversation_id=HOME_CONVERSATION_ID, task_id=task_id,
-                channel="a_b", sender="agent_b", kind="task", content=decision.message_a,
-                idempotency_key=key,
-            )
-            from tlb_agent.core.companion_a import get_companion_a_processor
-            get_companion_a_processor().kick(task_id)
+            project_id = decision.project_id
+            try:
+                grant = await asyncio.to_thread(
+                    host_client.issue_companion_task_scope,
+                    HOME_CONVERSATION_ID, task_id, project_id,
+                )
+            except RuntimeError as exc:
+                decision = AutonomyDecision(
+                    action="pause", reason=f"A 任务项目作用域签发失败：{exc}",
+                    public_update="项目作用域未能签发给 A，已暂停派发并保留目标与证据。",
+                    tension=decision.tension,
+                )
+            else:
+                delegated_task_id = task_id
+                self.messages.create_task(
+                    task_id=task_id, conversation_id=HOME_CONVERSATION_ID,
+                    objective=decision.objective, success_signal=decision.success_signal,
+                    project_id=grant["projectId"],
+                    binding_version=grant["version"],
+                    origin="desire", desire_id=state["desire_id"],
+                )
+                self.messages.append_agent(
+                    conversation_id=HOME_CONVERSATION_ID, task_id=task_id,
+                    channel="a_b", sender="agent_b", kind="task", content=decision.message_a,
+                    idempotency_key=key,
+                )
+                from tlb_agent.core.companion_a import get_companion_a_processor
+                get_companion_a_processor().kick(task_id)
         self.messages.append_agent(
             conversation_id=HOME_CONVERSATION_ID, task_id=None,
             channel="user_b", sender="agent_b", kind="autonomy_update",

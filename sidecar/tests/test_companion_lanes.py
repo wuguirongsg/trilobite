@@ -12,7 +12,8 @@ from tlb_agent.core.chat_admission import chat_admission
 from tlb_agent.core.chat_run_supervisor import ChatRunSupervisor
 from tlb_agent.core.companion_messages import CompanionMessageStore
 from tlb_agent.core.models import ChatRequest
-from tlb_agent.tools.project_tools import resolve_scope_for_session
+from tlb_agent.tools.project_tools import bind_companion_task_scope, resolve_scope_for_session
+from tlb_agent.core.companion_desires import HOME_CONVERSATION_ID
 
 
 def request(run_id: str, turn_id: str, project_id: str | None = "project-1"):
@@ -32,6 +33,76 @@ def setup_scope(monkeypatch, store: CompanionMessageStore):
     monkeypatch.setattr(host_client, "get_companion_project_scope", trusted_scope)
     monkeypatch.setattr(companion_messages, "get_companion_message_store", lambda: store)
     return calls
+
+
+def test_global_a_lane_uses_host_issued_task_project_independent_of_b(monkeypatch, tmp_path):
+    async def exercise():
+        chat_admission.reset()
+        store = CompanionMessageStore(tmp_path / "runs.db")
+        task_id = "companion-task:scope-test"
+        store.create_task(task_id=task_id, conversation_id=HOME_CONVERSATION_ID,
+                          objective="调查", success_signal="有证据",
+                          project_id="project-2", binding_version=1)
+        monkeypatch.setattr(companion_messages, "get_companion_message_store", lambda: store)
+        monkeypatch.setattr(host_client, "get_companion_project_scope",
+                            lambda _: {"binding": None})
+        monkeypatch.setattr(host_client, "get_companion_task_scope",
+                            lambda task, conversation: {
+                                "taskId": task, "conversationId": conversation,
+                                "projectId": "project-2", "version": 1,
+                                "scopeSessionId": f"companion-scope:{task}",
+                            })
+        calls = []
+
+        def scope(session_id):
+            calls.append(session_id)
+            return {"binding": {"projectId": "project-2", "vaultId": "project-2",
+                                "bindingVersion": 1}}
+
+        monkeypatch.setattr(host_client, "get_conversation_project_scope", scope)
+
+        async def runner(req):
+            assert req.session_id == HOME_CONVERSATION_ID
+            assert req.project_id == "project-2"
+            assert req._project_scope_session_id == f"companion-scope:{task_id}"
+            with bind_companion_task_scope(req.session_id, req._project_scope_session_id):
+                resolved = resolve_scope_for_session(req.session_id)
+                assert resolved.session_id == req._project_scope_session_id
+                assert resolved.binding.project_id == "project-2"
+            yield {"type": "done"}
+
+        supervisor = ChatRunSupervisor(store.db_path, runner)
+        req = SimpleNamespace(run_id="a-global", turn_id="t-global",
+                              session_id=HOME_CONVERSATION_ID, project_id="project-2")
+        result = await supervisor.start_companion_lane(
+            req, role="a", task_id=task_id, expected_scope=("project-2", 1), provider="openai")
+        assert result.kind == "started"
+        assert (await supervisor.wait_for_run("a-global")).status == "completed"
+        assert calls == [f"companion-scope:{task_id}"]
+
+    asyncio.run(exercise())
+
+
+def test_global_a_lane_rejects_revoked_project_grant(monkeypatch, tmp_path):
+    async def exercise():
+        store = CompanionMessageStore(tmp_path / "runs.db")
+        task_id = "companion-task:revoked"
+        store.create_task(task_id=task_id, conversation_id=HOME_CONVERSATION_ID,
+                          objective="调查", success_signal="有证据",
+                          project_id="project-2", binding_version=1)
+        monkeypatch.setattr(companion_messages, "get_companion_message_store", lambda: store)
+        monkeypatch.setattr(host_client, "get_companion_project_scope",
+                            lambda _: {"binding": None})
+        monkeypatch.setattr(host_client, "get_companion_task_scope",
+                            lambda *_: (_ for _ in ()).throw(RuntimeError("task_project_moved")))
+        supervisor = ChatRunSupervisor(store.db_path)
+        req = SimpleNamespace(run_id="a-revoked", turn_id="t-revoked",
+                              session_id=HOME_CONVERSATION_ID, project_id="project-2")
+        with pytest.raises(ValueError, match="task_scope_mismatch"):
+            await supervisor.start_companion_lane(
+                req, role="a", task_id=task_id, expected_scope=("project-2", 1), provider="openai")
+
+    asyncio.run(exercise())
 
 
 def test_a_and_b_lanes_overlap_without_changing_parent_scope(tmp_path, monkeypatch):

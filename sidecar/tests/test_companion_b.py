@@ -11,6 +11,7 @@ from tlb_agent.core.chat_admission import chat_admission
 from tlb_agent.core.chat_run_supervisor import ChatRunSupervisor
 from tlb_agent.core.companion_b import BDecision, CompanionBProcessor
 from tlb_agent.core.companion_messages import CompanionMessageStore
+from tlb_agent.core.companion_desires import HOME_CONVERSATION_ID
 
 
 def _user(store: CompanionMessageStore, key: str, text: str = "请检查失败日志") -> dict:
@@ -40,7 +41,6 @@ def test_b_resumes_waiting_task_idempotently_without_cross_project_reuse(tmp_pat
     assert processor._apply(trigger, decision) == "task-1"
     assert store.task_for_conversation("companion:one", "task-1")["status"] == "queued"
     assert store.count_a_turns("task-1") == 1
-
     other_scope = store.append_user(conversation_id="companion:one", content="继续",
                                     idempotency_key="wrong-project", project_id="project-2",
                                     binding_version=1)
@@ -48,6 +48,56 @@ def test_b_resumes_waiting_task_idempotently_without_cross_project_reuse(tmp_pat
         processor._apply(other_scope, decision)
     assert store.count_a_turns("task-1") == 1
 
+
+def test_global_b_selects_project_and_host_freezes_a_task_scope(tmp_path, monkeypatch):
+    store = CompanionMessageStore(tmp_path / "runs.db")
+    processor = CompanionBProcessor(store)
+    trigger = store.append_user(conversation_id=HOME_CONVERSATION_ID,
+                                content="请 A 调查甲项目", idempotency_key="home-u1",
+                                project_id=None, binding_version=None)
+    calls = []
+
+    def issue(conversation_id, task_id, project_id):
+        calls.append((conversation_id, task_id, project_id))
+        return {"projectId": project_id, "version": 1}
+
+    monkeypatch.setattr(host_client, "issue_companion_task_scope", issue)
+    monkeypatch.setattr("tlb_agent.core.companion_a.get_companion_a_processor",
+                        lambda: SimpleNamespace(kick=lambda _: None))
+    decision = BDecision(action="message_a", project_id="project-甲", objective="核对现状",
+                         success_signal="有文件证据", message_a="请调查甲项目")
+    task_id = processor._apply(trigger, decision)
+    task = store.task_for_conversation(HOME_CONVERSATION_ID, task_id)
+    assert (task["project_id"], task["binding_version"]) == ("project-甲", 1)
+    assert calls == [(HOME_CONVERSATION_ID, task_id, "project-甲")]
+    assert processor._apply(trigger, decision) == task_id
+    assert len(store.messages_after(HOME_CONVERSATION_ID,
+                                    thread_id=f"companion-task:{task_id}")) == 1
+    store.set_task_status(HOME_CONVERSATION_ID, task_id, "waiting_for_user", allowed=("queued",))
+    followup = store.append_user(conversation_id=HOME_CONVERSATION_ID,
+                                 content="继续甲项目", idempotency_key="home-u1-followup",
+                                 project_id=None, binding_version=None)
+    continued = BDecision(action="message_a", task_id=task_id, objective="继续核对",
+                          success_signal="有新证据", message_a="按新要求继续")
+    assert processor._apply(followup, continued) == task_id
+    assert store.task_for_conversation(HOME_CONVERSATION_ID, task_id)["project_id"] == "project-甲"
+
+
+def test_global_b_cannot_send_a_unscoped_task(tmp_path, monkeypatch):
+    store = CompanionMessageStore(tmp_path / "runs.db")
+    processor = CompanionBProcessor(store)
+    trigger = store.append_user(conversation_id=HOME_CONVERSATION_ID,
+                                content="请 A 执行", idempotency_key="home-u2",
+                                project_id=None, binding_version=None)
+    monkeypatch.setattr(host_client, "issue_companion_task_scope",
+                        lambda *_: (_ for _ in ()).throw(AssertionError("must not issue")))
+    decision = BDecision(action="message_a", objective="执行", success_signal="完成",
+                         message_a="请执行")
+    assert processor._apply(trigger, decision) is None
+    assert store.recent_tasks(HOME_CONVERSATION_ID) == []
+    reply = store.messages_after(HOME_CONVERSATION_ID,
+                                 thread_id=f"{HOME_CONVERSATION_ID}:user-b")[-1]
+    assert "项目" in reply["content"]
 
 def test_b_decision_replays_partial_delegate_without_duplicate_messages(tmp_path, monkeypatch):
     store = CompanionMessageStore(tmp_path / "runs.db")

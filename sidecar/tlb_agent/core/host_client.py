@@ -205,6 +205,28 @@ def get_companion_project_scope(session_id: str) -> dict[str, Any]:
     return data
 
 
+def issue_companion_task_scope(
+    conversation_id: str, task_id: str, project_id: str,
+) -> dict[str, Any]:
+    """Host 冻结新 A 任务的项目；相同 task_id 重试必须保持同一作用域。"""
+    return _post("/companion/task-scopes", {
+        "conversationId": conversation_id, "taskId": task_id, "projectId": project_id,
+    }, label="伙伴任务作用域")
+
+
+def get_companion_task_scope(task_id: str, conversation_id: str) -> dict[str, Any]:
+    """每次启动 A 轮次前由 Host 复核项目和原始工作区。"""
+    from urllib.parse import quote, urlencode
+
+    data = _get(
+        f"/companion/task-scopes/{quote(task_id, safe='')}?"
+        f"{urlencode({'session_id': conversation_id})}"
+    )
+    if not isinstance(data, dict):
+        raise RuntimeError("companion task scope 响应格式错误")
+    return data
+
+
 def ensure_companion_home() -> dict[str, Any]:
     """Ask the authenticated Host to register B's durable home conversation."""
     data = _get("/companion/home")

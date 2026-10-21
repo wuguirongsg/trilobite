@@ -118,7 +118,7 @@ class CompanionAProcessor:
                     self.store.append_agent(
                         conversation_id=conversation_id, task_id=task_id,
                         channel="a_b", sender="agent_a", kind="blocked",
-                        content="项目绑定已变化，A 未执行这条指令。",
+                        content="A 任务项目作用域已失效或变化，A 未执行这条指令。请核对项目状态后重新派发。",
                         idempotency_key=f"a-result:{trigger['message_id']}",
                     )
                     self.store.finish_agent_turn(

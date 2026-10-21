@@ -481,6 +481,14 @@ pub async fn start(app: AppHandle) -> Result<(u16, String), String> {
             "/conversations/:session_id/companion-scope",
             get(crate::host_projects::companion_project_scope),
         )
+        .route(
+            "/companion/task-scopes",
+            post(crate::host_projects::issue_companion_task_scope),
+        )
+        .route(
+            "/companion/task-scopes/:task_id",
+            get(crate::host_projects::companion_task_scope),
+        )
         .route("/companion/home", get(crate::host_projects::companion_home))
         .route("/companion/home/started", post(crate::host_projects::companion_home_started))
         .route(

@@ -266,7 +266,7 @@ def test_autonomous_react_cycle_delegates_by_message_and_waits_for_a(monkeypatch
     async def decide(*_args):
         return AutonomyDecision(
             action="delegate_a", reason="需独立取证", public_update="我已请 A 核对公开状态。",
-            tension=0.7, objective="核对公开状态", success_signal="返回来源和证据",
+            tension=0.7, project_id="p1", objective="核对公开状态", success_signal="返回来源和证据",
             message_a="请核对公开状态并给出来源。",
         )
 
@@ -280,6 +280,10 @@ def test_autonomous_react_cycle_delegates_by_message_and_waits_for_a(monkeypatch
     fake_a = FakeA()
     monkeypatch.setattr(companion_autonomy, "observe_chat", react)
     monkeypatch.setattr(companion_autonomy, "_structured", decide)
+    monkeypatch.setattr(companion_autonomy.host_client, "issue_companion_task_scope",
+                        lambda conversation_id, task_id, project_id: {
+                            "projectId": project_id, "version": 1,
+                        })
     monkeypatch.setattr("tlb_agent.core.companion_a.get_companion_a_processor", lambda: fake_a)
     req = ChatRequest(messages=[ChatMessage(role="user", content="internal")],
                       session_id=HOME_CONVERSATION_ID, project_id="p1")
@@ -328,4 +332,45 @@ def test_global_home_does_not_dispatch_unscoped_a_project_task(monkeypatch, tmp_
 
     asyncio.run(collect())
     assert messages.recent_tasks(HOME_CONVERSATION_ID) == []
-    assert desires.state()["pause_reason"] == "尚缺少项目级 A 任务作用域"
+    assert desires.state()["pause_reason"] == "尚未确认 A 任务所属项目"
+
+
+def test_global_home_delegates_to_selected_project_without_binding(monkeypatch, tmp_path):
+    path = tmp_path / "runs.db"
+    desires = CompanionDesireStore(path)
+    messages = CompanionMessageStore(path)
+    controller = CompanionAutonomyController(desires, messages)
+    desires.form(statement="核对项目", why_now="项目目标未完成", success_signal="有证据",
+                 tension=0.8, evidence=[{"evidence_id": "project:p1"}], observation_hash="v1")
+    running = desires.begin_cycle()
+
+    async def react(_req):
+        yield {"type": "tool_end", "name": "inspect_project", "ok": True}
+        yield {"type": "token", "content": "已核对 p1 项目结构，需要 A 执行。"}
+        yield {"type": "done"}
+
+    async def decide(*_args):
+        return AutonomyDecision(action="delegate_a", reason="需执行", public_update="已安排 A。",
+                                tension=0.7, project_id="p1", objective="检查代码",
+                                success_signal="测试通过", message_a="检查项目代码并运行测试。")
+
+    selected = []
+    monkeypatch.setattr(companion_autonomy, "observe_chat", react)
+    monkeypatch.setattr(companion_autonomy, "_structured", decide)
+    monkeypatch.setattr(companion_autonomy.host_client, "issue_companion_task_scope",
+                        lambda conversation_id, task_id, project_id: (
+                            selected.append(project_id) or {"projectId": project_id, "version": 1}
+                        ))
+    monkeypatch.setattr("tlb_agent.core.companion_a.get_companion_a_processor",
+                        lambda: type("A", (), {"kick": lambda _, task_id: None})())
+    req = ChatRequest(messages=[ChatMessage(role="user", content="internal")],
+                      session_id=HOME_CONVERSATION_ID, project_id=None)
+    asyncio.run(_collect_cycle(controller, req, running, (None, None)))
+    task = messages.recent_tasks(HOME_CONVERSATION_ID)[0]
+    assert selected == ["p1"]
+    assert (task["project_id"], task["binding_version"]) == ("p1", 1)
+    assert desires.state()["pause_reason"] == "等待 A 回报"
+
+
+async def _collect_cycle(controller, req, running, scope):
+    return [event async for event in controller._run_cycle(req, running, scope)]

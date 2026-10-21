@@ -119,6 +119,17 @@ def test_only_global_b_home_can_inspect_project_structure_without_binding(monkey
     assert inspected == [("p1", "companion:b:home"), ("p1", "companion:b:home", "src/main.rs", 2)]
 
 
+def test_legacy_bound_home_retains_global_discovery(monkeypatch):
+    import tlb_agent.tools.project_tools as pt
+
+    binding = ConversationProjectBinding(vault_id="p1", project_id="p1", binding_version=1)
+    monkeypatch.setattr(pt, "resolve_scope_for_session",
+                        lambda session_id: ResolvedProjectScope(session_id, binding, None, "conversation"))
+    monkeypatch.setattr(pt, "build_project_tools", lambda *_args, **_kwargs: [])
+    names = {tool.name for tool in append_project_tools([], session_id="companion:b:home", tier="full")}
+    assert {"list_projects", "inspect_project", "read_project_file"} <= names
+
+
 def test_bound_session_gets_readonly_and_proposal_tools():
     binding = ConversationProjectBinding(vault_id="v1", project_id="p1")
     focus = ProjectFocusScope(material_ids=["m1"], scope_revision=2)

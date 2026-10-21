@@ -5,6 +5,9 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
+
 import json
 import logging
 from dataclasses import dataclass, field
@@ -69,6 +72,24 @@ class ResolvedProjectScope:
     source: str  # conversation | plan | none
 
 
+_task_scope_session: ContextVar[tuple[str, str] | None] = ContextVar(
+    "companion_task_scope_session", default=None,
+)
+
+
+@contextmanager
+def bind_companion_task_scope(parent_session_id: str, scope_session_id: str | None):
+    """Only the internal A runner may substitute its Host-issued task scope."""
+    if not scope_session_id:
+        yield
+        return
+    token = _task_scope_session.set((parent_session_id, scope_session_id))
+    try:
+        yield
+    finally:
+        _task_scope_session.reset(token)
+
+
 def capabilities_for_tier(tier: str) -> ModelCapabilities:
     """临时 capability stub，对齐设计 §8.1；feat-089 落地后替换。"""
     t = (tier or "full").lower()
@@ -110,14 +131,20 @@ def _parse_focus(raw: dict[str, Any] | None) -> ProjectFocusScope | None:
 def resolve_scope_for_session(session_id: str | None) -> ResolvedProjectScope:
     if not session_id:
         return ResolvedProjectScope(None, None, None, "none")
+    override = _task_scope_session.get()
+    effective_id = override[1] if override and override[0] == session_id else session_id
     try:
-        data = host_client.get_conversation_project_scope(session_id)
+        data = host_client.get_conversation_project_scope(effective_id)
     except Exception as e:
+        if override and effective_id != session_id:
+            raise RuntimeError("companion_task_scope_unavailable") from e
         logger.warning("resolve_scope_for_session failed: %s", e)
-        return ResolvedProjectScope(session_id, None, None, "none")
+        return ResolvedProjectScope(effective_id, None, None, "none")
     binding = _parse_binding(data.get("binding"))
+    if override and effective_id != session_id and binding is None:
+        raise RuntimeError("companion_task_scope_unavailable")
     focus = _parse_focus(data.get("focus"))
-    return ResolvedProjectScope(session_id, binding, focus, "conversation" if binding else "none")
+    return ResolvedProjectScope(effective_id, binding, focus, "task" if override and effective_id != session_id else "conversation" if binding else "none")
 
 
 def resolve_scope_for_plan(plan: Any) -> ResolvedProjectScope:
@@ -1246,6 +1273,6 @@ def append_project_tools(
         caps,
         session_id=scope.session_id or session_id,
     )
-    if not extra:
-        return tools
+    if session_id == "companion:b:home" and scope.source != "task":
+        return list(tools) + extra + build_unbound_project_discovery_tools(session_id=session_id)
     return list(tools) + extra

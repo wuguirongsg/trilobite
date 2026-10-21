@@ -18,6 +18,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, Field, model_validator
 
 from tlb_agent.core.chat_observer import observe_chat
+from tlb_agent.core import host_client
 from tlb_agent.core.chat_run_supervisor import get_chat_supervisor
 from tlb_agent.core.companion_messages import CompanionMessageStore, get_companion_message_store
 from tlb_agent.core.companion_desires import CompanionDesireStore, HOME_CONVERSATION_ID
@@ -34,6 +35,7 @@ logger = logging.getLogger("tlb_agent.companion_b")
 class BDecision(BaseModel):
     action: Literal["reply_user", "message_a", "both", "wait"]
     task_id: str | None = Field(default=None, max_length=128)
+    project_id: str | None = Field(default=None, max_length=128)
     reply_user: str = Field(default="", max_length=16000)
     objective: str = Field(default="", max_length=4000)
     success_signal: str = Field(default="", max_length=4000)
@@ -60,6 +62,8 @@ _SYSTEM = (
     "不是你的工具调用。需要 A 行动时写清任务范围与证据要求，不声称尚未发生的执行结果。"
     "若用户回答了 A 此前的问题，要继续原任务时，把该任务的 task_id 填入 task_id；"
     "新任务则不填。不要用别的任务 ID 冒充当前任务。"
+    "在全局自主 home 新建 A 项目任务时，从已登记项目中选一个精确 project_id 填入 project_id；"
+    "既有任务沿用原任务的项目，普通已绑定对话沿用绑定项目。没有确认项目时先调查或向用户说明。"
     "用户任务属于用户委托，不要把它称作你的长期自主欲望。"
     "b_long_term_desire 是你跨会话持久的自主目标状态；它不是当前用户消息，也不是 A 的任务。"
     "收到 A 的结果时，请判断完成信号是否满足；若不足，可继续给同一 A 任务发消息，"
@@ -87,7 +91,7 @@ _HOME_REACT_GUIDE = (
     "这是 B 的全局自主 home，不应要求用户把它永久绑定到一个项目。"
     "需要了解项目时使用 list_projects 分页查找，再按精确 project_id 使用 inspect_project "
     "查看项目目标、需求和任务；再用 read_project_file 列目录并分页读取该项目文本文件。"
-    "若用户要求 A 执行项目任务，请如实说明当前仍缺少 A 项目任务作用域，"
+    "给 A 派项目任务时，先确定精确 project_id；Host 会为该 A 任务固定独立项目作用域。"
     "不能把目录摘要冒充源码证据。"
 )
 
@@ -262,6 +266,7 @@ class CompanionBProcessor:
                           "content": message["content"][:2000]} for message in context],
             "tasks": [{"task_id": task["task_id"], "objective": task["objective"][:1000],
                        "success_signal": task["success_signal"][:1000],
+                       "project_id": task["project_id"],
                        "status": task["status"], "revision": task["revision"],
                        "origin": task.get("origin") or "user",
                        "desire_id": task.get("desire_id")} for task in tasks],
@@ -270,7 +275,8 @@ class CompanionBProcessor:
                 "pause_reason", "cycle_no", "tension",
             )},
             "autonomous_task_status": [{"task_id": task["task_id"], "objective": task["objective"][:300],
-                                        "status": task["status"]} for task in autonomous_tasks],
+                                        "status": task["status"], "project_id": task["project_id"]}
+                                       for task in autonomous_tasks],
         }
 
     def _report_interrupted_turn(self, trigger: dict) -> None:
@@ -321,9 +327,11 @@ class CompanionBProcessor:
                 if decision.task_id:
                     task_id = decision.task_id
                     task = self.store.task_for_conversation(conversation_id, task_id)
-                    if (task["project_id"], task["binding_version"]) != (
-                        trigger["project_id"], trigger["binding_version"]
-                    ):
+                    if conversation_id != HOME_CONVERSATION_ID and (
+                        task["project_id"], task["binding_version"]
+                    ) != (trigger["project_id"], trigger["binding_version"]):
+                        raise ValueError("task_scope_mismatch")
+                    if decision.project_id and decision.project_id != task["project_id"]:
                         raise ValueError("task_scope_mismatch")
                     if task["status"] != "waiting_for_user" and not (
                         task["status"] == "queued" and any(
@@ -336,12 +344,42 @@ class CompanionBProcessor:
                         raise ValueError("invalid_task_transition")
                 else:
                     task_id = f"companion-task:{uuid.uuid5(uuid.NAMESPACE_URL, trigger_id).hex}"
+                    project_id = trigger["project_id"]
+                    binding_version = trigger["binding_version"]
+                    if conversation_id == HOME_CONVERSATION_ID:
+                        project_id = decision.project_id
+                        if not project_id:
+                            self.store.append_agent(
+                                conversation_id=conversation_id, task_id=None,
+                                channel="user_b", sender="agent_b", kind="blocked",
+                                content="尚未确定 A 任务所属项目。我会先核对已登记项目，再按项目派发。",
+                                idempotency_key=f"b-project-required:{trigger_id}",
+                            )
+                            self.store.finish_agent_turn(trigger, recipient="agent_b")
+                            return None
+                        try:
+                            grant = host_client.issue_companion_task_scope(
+                                conversation_id, task_id, project_id,
+                            )
+                        except RuntimeError as exc:
+                            self.store.append_agent(
+                                conversation_id=conversation_id, task_id=None,
+                                channel="user_b", sender="agent_b", kind="blocked",
+                                content=f"A 任务项目作用域签发失败：{exc}",
+                                idempotency_key=f"b-project-grant-failed:{trigger_id}",
+                            )
+                            self.store.finish_agent_turn(trigger, recipient="agent_b")
+                            return None
+                        project_id = grant["projectId"]
+                        binding_version = grant["version"]
+                    elif decision.project_id and decision.project_id != project_id:
+                        raise ValueError("task_scope_mismatch")
                     self.store.create_task(
                         task_id=task_id, conversation_id=conversation_id,
                         objective=decision.objective.strip(),
                         success_signal=decision.success_signal.strip(),
-                        project_id=trigger["project_id"],
-                        binding_version=trigger["binding_version"],
+                        project_id=project_id,
+                        binding_version=binding_version,
                     )
             if self.store.count_a_turns(task_id) >= 6 and not any(
                 message["idempotency_key"] == f"b-to-a:{trigger_id}"

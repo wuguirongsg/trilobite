@@ -106,6 +106,37 @@ def test_run_workspace_scope_sets_and_clears(monkeypatch, tmp_path):
     assert wc.current() is None
 
 
+def test_companion_a_workspace_uses_task_scope_and_fails_closed(monkeypatch, tmp_path):
+    from tlb_agent.agents import research_agent as ra
+    from tlb_agent.core import host_client
+    from tlb_agent.core.models import ChatRequest
+    from tlb_agent.tools.project_tools import bind_companion_task_scope
+
+    root = tmp_path / "selected-project"
+    root.mkdir()
+    seen = []
+
+    def scope(session_id):
+        seen.append(session_id)
+        return {"binding": {"vaultId": "p2", "projectId": "p2", "bindingVersion": 1}}
+
+    monkeypatch.setattr(host_client, "get_conversation_project_scope", scope)
+    monkeypatch.setattr(host_client, "get_project_snapshot",
+                        lambda project_id, session_id: {
+                            "workspaceProfile": {"rootPath": str(root)},
+                        })
+    req = ChatRequest(messages=[], session_id="companion:b:home", project_id="p2")
+    req._project_scope_session_id = "companion-scope:companion-task:one"
+    with bind_companion_task_scope(req.session_id, req._project_scope_session_id):
+        assert ra._resolve_run_workspace(req)[:3] == (str(root), "p2", True)
+    assert seen == ["companion-scope:companion-task:one"]
+
+    monkeypatch.setattr(host_client, "get_conversation_project_scope",
+                        lambda _: (_ for _ in ()).throw(RuntimeError("grant revoked")))
+    with bind_companion_task_scope(req.session_id, req._project_scope_session_id):
+        with pytest.raises(RuntimeError, match="companion_task_scope_unavailable"):
+            ra._resolve_run_workspace(req)
+
 def test_concurrent_runs_do_not_leak_workspace(monkeypatch, tmp_path):
     """并发两个 run 各自工作区根互不串味（ContextVar 按任务隔离）。"""
     left = tmp_path / "tuicode"

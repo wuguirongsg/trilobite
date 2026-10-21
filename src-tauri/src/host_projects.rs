@@ -8,11 +8,12 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::path::{Path as FsPath, PathBuf};
 use tauri::{Emitter, Manager};
+use rusqlite::{params, OptionalExtension};
 
 use crate::commands::conv_history::{
     read_companion_project_scope, read_conversation_approval_mode,
     read_conversation_llm_override, read_conversation_project_scope, ApprovalMode,
-    ConversationLlmOverride, ConversationProjectScope, ProjectFocusScope,
+    ConversationLlmOverride, ConversationProjectBinding, ConversationProjectScope, ProjectFocusScope,
 };
 use crate::commands::project_changes::{
     add_structure_nodes, create_change_proposal, create_context_candidate,
@@ -37,6 +38,132 @@ use crate::state::AppState;
 #[derive(Debug, Deserialize)]
 pub struct SessionQuery {
     pub session_id: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IssueCompanionTaskScope {
+    pub conversation_id: String,
+    pub task_id: String,
+    pub project_id: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompanionTaskScope {
+    pub conversation_id: String,
+    pub task_id: String,
+    pub project_id: String,
+    pub version: i64,
+    pub scope_session_id: String,
+}
+
+const TASK_SCOPE_PREFIX: &str = "companion-scope:";
+
+fn task_scope_session_id(task_id: &str) -> String {
+    format!("{TASK_SCOPE_PREFIX}{task_id}")
+}
+
+fn task_scope_table(conn: &rusqlite::Connection) -> Result<(), (StatusCode, Json<HostErrorBody>)> {
+    conn.execute_batch("CREATE TABLE IF NOT EXISTS companion_task_scopes (
+        task_id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, project_id TEXT NOT NULL,
+        root_path TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1,
+        created_at INTEGER NOT NULL
+    )")
+    .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, "task_scope_db", &e.to_string()))
+}
+
+fn validate_task_project_choice(
+    conversation_id: &str, binding: Option<&ConversationProjectBinding>, project_id: &str,
+) -> Result<(), (StatusCode, Json<HostErrorBody>)> {
+    if conversation_id == crate::commands::conv_history::COMPANION_HOME_ID
+        || binding.is_some_and(|scope| scope.project_id == project_id) {
+        return Ok(());
+    }
+    Err(err(StatusCode::FORBIDDEN, "task_project_not_authorized", "task project outside B conversation scope"))
+}
+
+fn read_task_scope(
+    state: &AppState, task_id: &str,
+) -> Result<CompanionTaskScope, (StatusCode, Json<HostErrorBody>)> {
+    let conn = crate::commands::projects::open_trilobite_db(&state.app_data_dir)
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, "projects_db", &e))?;
+    task_scope_table(&conn)?;
+    let row: Option<(String, String, String, i64)> = conn.query_row(
+        "SELECT conversation_id, project_id, root_path, version FROM companion_task_scopes WHERE task_id=?1",
+        params![task_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+    ).optional().map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, "task_scope_db", &e.to_string()))?;
+    let (conversation_id, project_id, root_path, version) = row
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "task_scope_missing", "task project scope not found"))?;
+    read_companion_project_scope(state, &conversation_id)
+        .map_err(|_| err(StatusCode::FORBIDDEN, "companion_conversation_unavailable", "B conversation unavailable"))?;
+    let current_root = crate::commands::projects::project_workspace_path(&conn, &project_id)
+        .and_then(|path| path.canonicalize().ok())
+        .ok_or_else(|| err(StatusCode::FORBIDDEN, "task_project_unavailable", "task project unavailable"))?;
+    if current_root.to_string_lossy() != root_path {
+        return Err(err(StatusCode::CONFLICT, "task_project_moved", "task project workspace changed"));
+    }
+    Ok(CompanionTaskScope {
+        conversation_id, task_id: task_id.into(), project_id, version,
+        scope_session_id: task_scope_session_id(task_id),
+    })
+}
+
+fn task_project_binding(
+    state: &AppState, scope_session_id: &str,
+) -> Result<ConversationProjectScope, (StatusCode, Json<HostErrorBody>)> {
+    let task_id = scope_session_id.strip_prefix(TASK_SCOPE_PREFIX)
+        .ok_or_else(|| err(StatusCode::BAD_REQUEST, "task_scope_id_invalid", "task scope id invalid"))?;
+    let scope = read_task_scope(state, task_id)?;
+    Ok(ConversationProjectScope {
+        binding: Some(ConversationProjectBinding {
+            vault_id: scope.project_id.clone(), project_id: scope.project_id,
+            bound_at: 0, binding_version: scope.version as u32,
+        }),
+        focus: None,
+    })
+}
+
+pub async fn issue_companion_task_scope(
+    State(host): State<HostState>, Json(input): Json<IssueCompanionTaskScope>,
+) -> Result<Json<CompanionTaskScope>, (StatusCode, Json<HostErrorBody>)> {
+    let state = host.app.state::<AppState>();
+    if !input.task_id.starts_with("companion-task:") || input.task_id.len() > 128 || input.project_id.is_empty() {
+        return Err(err(StatusCode::BAD_REQUEST, "invalid_task_scope", "task id or project id invalid"));
+    }
+    let parent = read_companion_project_scope(&state, &input.conversation_id)
+        .map_err(|_| err(StatusCode::FORBIDDEN, "companion_conversation_unavailable", "B conversation unavailable"))?;
+    validate_task_project_choice(&input.conversation_id, parent.binding.as_ref(), &input.project_id)?;
+    let conn = crate::commands::projects::open_trilobite_db(&state.app_data_dir)
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, "projects_db", &e))?;
+    task_scope_table(&conn)?;
+    let root = crate::commands::projects::project_workspace_path(&conn, &input.project_id)
+        .and_then(|path| path.canonicalize().ok())
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "project_unavailable", "project workspace unavailable"))?;
+    conn.execute(
+        "INSERT OR IGNORE INTO companion_task_scopes (task_id, conversation_id, project_id, root_path, version, created_at)
+         VALUES (?1, ?2, ?3, ?4, 1, ?5)",
+        params![input.task_id, input.conversation_id, input.project_id, root.to_string_lossy().as_ref(),
+                std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as i64],
+    ).map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, "task_scope_db", &e.to_string()))?;
+    let scope = read_task_scope(&state, &input.task_id)?;
+    if scope.conversation_id != input.conversation_id || scope.project_id != input.project_id {
+        return Err(err(StatusCode::CONFLICT, "task_scope_conflict", "task scope already assigned elsewhere"));
+    }
+    tracing::info!(conversation_id = %scope.conversation_id, task_id = %scope.task_id,
+                   project_id = %scope.project_id, "companion task scope issued");
+    Ok(Json(scope))
+}
+
+pub async fn companion_task_scope(
+    State(host): State<HostState>, Path(task_id): Path<String>, Query(query): Query<SessionQuery>,
+) -> Result<Json<CompanionTaskScope>, (StatusCode, Json<HostErrorBody>)> {
+    let state = host.app.state::<AppState>();
+    let scope = read_task_scope(&state, &task_id)?;
+    if scope.conversation_id != query.session_id {
+        return Err(err(StatusCode::FORBIDDEN, "task_scope_mismatch", "task belongs to another conversation"));
+    }
+    Ok(Json(scope))
 }
 
 /// 未绑定对话可见的项目目录查询。它刻意不暴露工作区物理路径、描述正文或项目内容。
@@ -250,7 +377,11 @@ fn require_bound_project(
     project_id: &str,
 ) -> Result<(crate::commands::conv_history::ConversationProjectBinding, Option<ProjectFocusScope>), (StatusCode, Json<HostErrorBody>)>
 {
-    let scope = read_conversation_project_scope(state, session_id);
+    let scope = if session_id.starts_with(TASK_SCOPE_PREFIX) {
+        task_project_binding(state, session_id)?
+    } else {
+        read_conversation_project_scope(state, session_id)
+    };
     let binding = scope.binding.ok_or_else(|| {
         err(
             StatusCode::FORBIDDEN,
@@ -301,6 +432,9 @@ pub async fn conversation_project_scope(
     Path(session_id): Path<String>,
 ) -> Result<Json<ConversationProjectScope>, (StatusCode, Json<HostErrorBody>)> {
     let state = host.app.state::<AppState>();
+    if session_id.starts_with(TASK_SCOPE_PREFIX) {
+        return task_project_binding(&state, &session_id).map(Json);
+    }
     Ok(Json(read_conversation_project_scope(&state, &session_id)))
 }
 
@@ -428,13 +562,10 @@ pub async fn project_discovery(
 
 fn require_global_home_scope(
     session_id: &str,
-    scope: &ConversationProjectScope,
+    _scope: &ConversationProjectScope,
 ) -> Result<(), (StatusCode, Json<HostErrorBody>)> {
     if session_id != crate::commands::conv_history::COMPANION_HOME_ID {
         return Err(err(StatusCode::FORBIDDEN, "companion_home_required", "B global home required"));
-    }
-    if scope.binding.is_some() {
-        return Err(err(StatusCode::CONFLICT, "legacy_home_binding", "B global home must be unbound"));
     }
     Ok(())
 }
@@ -1599,7 +1730,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn project_inspection_requires_unbound_global_b_home() {
+    fn task_project_choice_is_global_only_for_b_home() {
+        let binding = ConversationProjectBinding {
+            vault_id: "p1".into(), project_id: "p1".into(),
+            bound_at: 1, binding_version: 1,
+        };
+        assert!(validate_task_project_choice("companion:b:home", None, "p2").is_ok());
+        assert!(validate_task_project_choice("companion:b:home", Some(&binding), "p2").is_ok());
+        assert!(validate_task_project_choice("companion:b:one", Some(&binding), "p1").is_ok());
+        assert_eq!(validate_task_project_choice("companion:b:one", Some(&binding), "p2")
+            .err().unwrap().0, StatusCode::FORBIDDEN);
+        assert_eq!(validate_task_project_choice("companion:b:one", None, "p1")
+            .err().unwrap().0, StatusCode::FORBIDDEN);
+    }
+
+    #[test]
+    fn project_inspection_requires_global_b_home() {
         let unbound = ConversationProjectScope { binding: None, focus: None };
         assert!(require_global_home_scope("companion:b:home", &unbound).is_ok());
         assert_eq!(require_global_home_scope("companion:b:one", &unbound)
@@ -1611,8 +1757,7 @@ mod tests {
             }),
             focus: None,
         };
-        assert_eq!(require_global_home_scope("companion:b:home", &bound)
-            .err().unwrap().0, StatusCode::CONFLICT);
+        assert!(require_global_home_scope("companion:b:home", &bound).is_ok());
     }
 
     #[test]

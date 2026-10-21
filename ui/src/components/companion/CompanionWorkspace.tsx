@@ -437,7 +437,7 @@ export default function CompanionWorkspace() {
             <div><strong>B 智能体</strong><span>{current ? current.title : "选择或新建一段对话"}</span></div>
           </div>
           <div className="companion-workspace__head-actions">
-            {current && (isHomeConversation ? <span className="companion-workspace__global-scope">{current.projectBinding ? "旧版项目绑定 · 待迁移" : "全局 · 项目摘要"}</span> : <label className="companion-workspace__project">
+            {current && (isHomeConversation ? <span className="companion-workspace__global-scope">全局 · A 按任务选择项目</span> : <label className="companion-workspace__project">
               <span>项目</span>
               <select value={current.projectBinding?.projectId ?? ""} disabled={binding || sending || projectLocked}
                 onChange={(event) => void changeProject(event.target.value)} aria-label="对话项目">
@@ -452,7 +452,7 @@ export default function CompanionWorkspace() {
         {error && <div className="companion-workspace__error" role="alert">{error}<button type="button" onClick={() => setError("")} aria-label="关闭提示"><X size={14} /></button></div>}
         {isHomeConversation && current?.projectBinding && <div className="companion-workspace__project-notice" role="status">
           <FolderKanban size={17} aria-hidden="true" />
-          <div><strong>旧版自主会话仍绑定项目</strong><span>此会话尚未迁移到全局项目调查作用域，当前绑定项目为 {projects.find((project) => project.id === current.projectBinding?.projectId)?.title ?? current.projectBinding.projectId}。迁移前全局调查工具不可用。</span></div>
+          <div><strong>旧版自主会话仍有项目绑定</strong><span>当前绑定项目为 {projects.find((project) => project.id === current.projectBinding?.projectId)?.title ?? current.projectBinding.projectId}。B 可查看已登记项目；新 A 任务会使用 B 为该任务选择的项目。</span></div>
         </div>}
         {bTrace.error && <div className="companion-workspace__error" role="alert">读取 B 执行过程失败：{bTrace.error}</div>}
         {current && <div className="companion-workspace__desire" role="status">
@@ -538,6 +538,7 @@ export default function CompanionWorkspace() {
             </div>
             <h2>{selectedTask.objective}</h2>
             <p><strong>来源</strong>{selectedTask.origin === "desire" ? "B 主动发起 · 长期目标" : "用户委托"}</p>
+            <p><strong>项目</strong>{projects.find((project) => project.id === selectedTask.project_id)?.title ?? selectedTask.project_id ?? "未指定"}</p>
             <p><strong>完成信号</strong>{selectedTask.success_signal}</p>
             {selectedTask.status === "pausing" && <small>当前 A 轮次仍可能完成工具调用；结束后不会自动开始下一轮。</small>}
             {selectedTask.status === "interrupted" && <small>上次执行可能有未确认的外部结果。继续后 A 会先核对实际状态。</small>}

@@ -201,6 +201,7 @@ describe("CompanionWorkspace", () => {
     const link = report.querySelector<HTMLButtonElement>(".companion-workspace__task-link")!;
     await act(async () => { link.click(); await Promise.resolve(); });
     expect(container.querySelector("[aria-label='B 与 A 的任务对话']")?.textContent).toContain("目标 task-2");
+    expect(container.querySelector("[aria-label='B 与 A 的任务对话']")?.textContent).toContain("project-1");
     const second = Array.from(container.querySelectorAll<HTMLButtonElement>(".companion-workspace__conversation"))
       .find((button) => button.textContent?.includes("项目二"))!;
     await act(async () => { second.click(); await Promise.resolve(); });
@@ -371,7 +372,7 @@ describe("CompanionWorkspace", () => {
     mocks.controlDesire.mockResolvedValue({ ...goal, status: "paused", pause_reason: "用户暂停" });
     await act(async () => { root.render(<CompanionWorkspace />); await Promise.resolve(); });
     await act(async () => { await Promise.resolve(); });
-    expect(container.querySelector("[aria-label='与 B 的对话']")?.textContent).toContain("全局 · 项目摘要");
+    expect(container.querySelector("[aria-label='与 B 的对话']")?.textContent).toContain("全局 · A 按任务选择项目");
     expect(container.querySelector("[aria-label='对话项目']")).toBeNull();
     expect(container.querySelector("[aria-label='为 B 对话选择项目']")).toBeNull();
     expect(container.textContent).not.toContain("这段对话尚未绑定项目");
