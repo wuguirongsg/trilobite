@@ -1,5 +1,7 @@
 # 决策索引
 
+[2026-10-21 21:48] DONE 逻辑项目 A 任务作用域与独立草稿根、B 自主启用/停止开关及证据自动唤醒；Python47/Rust6/UI11/TS/构建通过，真机待验 → sessions/2026-10-21-2148.md
+
 [2026-10-21 21:13] DONE B 全局 home 按项目派 A：Host 持久任务作用域、A 独立工作区/项目工具、欲望循环与右栏项目显示；Python72/Rust5/UI10/TS 通过，真机双项目与 C05 待验 → sessions/2026-10-21-2113.md
 
 [2026-10-21 16:26] DISCOVER Android 真机 USB/无线连接与 APP 自动化需求；已核官方连接/控件/投屏资料，仅 proposed、未实现或排期 → ../../docs/requirements/2026-10-21-android-device-control.md
