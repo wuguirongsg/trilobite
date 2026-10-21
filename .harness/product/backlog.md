@@ -10,7 +10,7 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 当前 Sprint
 
-- 伙伴三方对话与三列工作台于 2026-10-19 重新启动：原 C01–C07 验收目标保留，实施顺序按 C01 可信消息账本 → C02 授权会话/执行 lane 分离 → C03 B 用户入口 → C06 初版三列纵向切片 → C04 A/B 自动往返 → C05 插话/版本门 → C06 收口 → C07 实机验收。代码变化和边界复核见 `docs/design/2026-10-19-companion-three-party-rebaseline.md`；七项仍 planned、`passes=false`，状态以 `.harness/state/features.json` 为准。B 长期自主欲望延期。
+- 伙伴三方对话与三列工作台于 2026-10-19 重新启动；2026-10-21 用户将 B 长期自主欲望提前纳入本期，覆盖此前“延期”决定。C01–C07 与新增欲望运行项并行跟踪，以 `.harness/state/features.json` 为准；设计见 `docs/design/2026-10-19-companion-three-party-rebaseline.md`、`docs/design/2026-10-21-companion-desire-runtime.md`。
 - 上一浏览器 Sprint 尚未收口：H1–H5 及相关实验功能的 `passes=false` 不因焦点切换而改变；真模型、原生窗口、真实站点及 Windows 验收独立跟进。见 `docs/design/2026-10-14-headed-browser-implementation-plan.md` 与 `.harness/state/current-sprint.md` 的交接记录。
 - 上一 Windows Sprint 尚未收口：四项 P0 及路径/搜索编码/下载/实际环境/文件链接已实施；原生组合 385、前端 27 与 TypeScript 通过。真实相机/主伙伴窗口/DPI/macOS/Tauri/干净机器证据待补；TikZ/LaTeX、视频与共享 Hook 延期且 Hook 保持原样。原计划见 `docs/design/2026-09-29-windows-tools-adaptation-plan.md`，证据见 `docs/testing/2026-09-29-windows-tools-p1.md`。
 
@@ -420,6 +420,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 - [2026-09-07] [用户确认] 智能体自操作采用交错迭代：Goal Agenda 后插入类型化动作协议与 L0 应用内控制；主动消息 Outbox、设置变更提案在 Scheduler 与 Outcome 具备后再进入当前开发队列。详见 `docs/design/2026-09-07-agent-self-operation-control-plane-design.md`。
 
 ## 已知约束与坑
+
+- [2026-10-21] B 的长期欲望必须有独立持久身份、环境依据、状态和唤醒条件；仅把目标写进聊天提示词或恢复旧单 run 自驱轨迹不能跨重启持续运行。未绑定项目时，项目发现目录只能提供轻量摘要，不能作为读取项目文件的授权；自主 ReAct 仍走 Host 项目绑定、工具审批与审计门。— 用户将 B 的自主定位提前纳入当前阶段。
 
 - [2026-10-20] `backdrop-filter`（含 `-webkit-` 版本）会让该元素成为子孙 `position: fixed` 的包含块。侧栏 `<aside class="glass-pane">` 在 glass 主题下带此属性，任何直接在侧栏内渲染的 fixed 浮层（菜单、模态）都会按侧栏原点定位，垂直偏移一个标题栏高度。浮层必须 `createPortal` 到 `document.body`。— 文件树右键菜单偏移（147e108）；最小复现：backdrop-filter 祖先内 fixed 由 (100,200) → (100,321)，body 直属仍 (100,200)。
 

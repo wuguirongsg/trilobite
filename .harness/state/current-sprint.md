@@ -1,9 +1,10 @@
 # 当前阶段目标
 
 **阶段**：伙伴三方对话与三列工作台（2026-10-19 重新启动，按现代码复基线）。
-**目标**：沿用 C01–C07 的产品验收，先完成可信双流消息/Host 来源入口，再分离 B 控制与 A 执行 lane、接 B/A 自动往返、运行中用户插话与三列工作台。
+**目标**：沿用 C01–C07 的产品验收，并按 2026-10-21 用户纠偏把 B 的持久自主欲望和无用户消息时的环境驱动加入当前阶段；三列聊天是沟通入口，B 自主运行是核心。
 **默认 Session 阶段**：BUILD。
-**实施基线**：`docs/design/2026-10-19-companion-three-party-rebaseline.md` 优先于 9 月原计划的代码映射；七项 companion 新功能仍以 `features.json` 的 `passes` 为唯一状态。B 长期自主欲望、无用户输入时自发新目标仍延期。旧 A/B 实验路径和旧伙伴聊天保留兼容，不把 run 事件或历史回复重新解释为新双流消息。
+**实施基线**：`docs/design/2026-10-19-companion-three-party-rebaseline.md` 与 `docs/design/2026-10-21-companion-desire-runtime.md`；八项 companion 新功能以 `features.json` 的 `passes` 为唯一状态。2026-10-21 的用户要求覆盖此前“长期欲望延期”的历史决定。旧 A/B 实验路径保留兼容，不把 run 事件或历史回复重新解释为新双流消息。
+**B 自主欲望第一段（2026-10-21，experimental）**：固定 home 会话、Host 授权环境摘要、欲望持久状态/来源与暂停唤醒、B 自主 ReAct 轮次、普通 B→A 消息委托、A 完成后欲望再醒及三列状态已接入；Python/Rust/UI 定向验证通过。真实 Tauri/模型、跨重启长跑和连续目标质量待验，`feat-companion-desire-runtime` 保持 false。下一步优先真实模型与原生窗口验证，再补 C05 的用户插话版本门和 C07 收口。
 **C01 阶段进展（2026-10-19，experimental）**：Host 可信用户消息入口与 sidecar SQLite 双流账本/消费游标已落地，定向 Python/Rust/TS 回归通过；新 B/A 调度尚未接入，C01 `passes=false`。下一步 C02 分离 B 控制与 A 执行 lane，再接 C03 用户→B 路由。
 **C02 阶段进展（2026-10-20，experimental）**：普通 chat/B 控制/A 任务执行分槽准入，Host 伙伴 owner/项目绑定启动校验、run lane 持久化与旧账本迁移已落地；定向 Python 与完整 Rust 回归通过。B/A 调度尚未接入，C01/C02 `passes=false`；下一步 C03 将可信用户消息唤醒 B，并在后续 C04 由 B 派发 A。
 **C03 阶段进展（2026-10-20，experimental）**：可信用户消息现可唤醒 B 独立运行槽；B 依据有界来源信封和任务快照做结构化决策，决策先持久化，再幂等写用户回复或 B→A 任务消息；启动时恢复待处理用户消息，旧项目绑定变更给出明确提示。A 尚未自动消费任务消息，三列 UI 尚未接入；C01–C03 的完整验收均未满足，`passes=false`。下一步按复基线先做 C06 第一段可用三列纵向切片，再做 C04 A/B 自动往返。

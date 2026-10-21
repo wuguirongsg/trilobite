@@ -2,8 +2,16 @@
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
   "_project": "Trilobite",
   "_sprint": "伙伴三方对话与三列工作台",
-  "_updated": "2026-10-19",
+  "_updated": "2026-10-21",
   "features": [
+    {
+      "id": "feat-companion-desire-runtime",
+      "priority": "P0",
+      "description": "伙伴 B 在无用户新消息时从已授权环境证据形成并持久推进长期欲望，具备无目标暂停、证据唤醒、A 消息委托和三列可见状态",
+      "acceptance": "真实 Tauri 应用中 B 在用户开聊前依据授权项目形成目标，连续两轮以上独立 ReAct 且工具结果改变下一轮决定；B→A→B 消息驱动与用户插话并行；无依据不空转、人工暂停和新证据唤醒正确；重启保留欲望且不重复不确定副作用；目标/任务来源、工具轨迹与权限边界可见并通过 Python/Rust/UI 回归",
+      "depends_on": ["feat-companion-execution-lanes", "feat-companion-ab-dialogue", "feat-companion-three-column-ui"],
+      "passes": false
+    },
     {
       "id": "feat-headed-browser-session",
       "priority": "P0",

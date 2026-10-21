@@ -1,5 +1,7 @@
 # 决策索引
 
+[2026-10-21 10:48] DONE B 持久自主欲望第一段：固定 home、环境证据形成目标、独立 ReAct/普通 A 消息、暂停/唤醒/重启状态及三列显示；Python36/UI9/TS/Rust/构建通过，真机模型待验 → sessions/2026-10-21-1048.md
+
 [2026-10-20 21:58] FIX 文件树右键菜单整体偏移（147e108）：根因为 aside.glass-pane 的 backdrop-filter 使侧栏成为 fixed 包含块，FileEntryMenu 改为 createPortal 到 body；最小复现证据 + tsc/构建通过。同源隐患未修：FileTree 内 ConfirmDialog 仍是就地 fixed，glass 主题下模态会局限在侧栏内。
 
 [2026-10-20 21:52] FIX 工作区文件树按 Git 忽略规则弱化显示（REQ-128）：`WorkspaceEntry.ignored` 由 git2 `is_path_ignored` 判定，FileTree 用 variant 色 + `opacity-70`；workspace 21 测试、tsc、前端构建通过，ProjectSwitcher 失败已在基线复现，原生窗口视觉待用户验收。
