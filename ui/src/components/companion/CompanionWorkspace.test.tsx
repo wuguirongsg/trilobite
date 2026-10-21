@@ -4,7 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ConvMeta } from "../agent/types";
-import type { CompanionMessage, CompanionRun, CompanionRunEvent, CompanionTask } from "./companionMessagesClient";
+import type { CompanionDesire, CompanionMessage, CompanionRun, CompanionRunEvent, CompanionTask } from "./companionMessagesClient";
 import { unresolvedAuthEvents } from "./CompanionRunTrace";
 
 const mocks = vi.hoisted(() => ({
@@ -22,6 +22,9 @@ const mocks = vi.hoisted(() => ({
   controlTask: vi.fn(),
   submitMessage: vi.fn(),
   createConversation: vi.fn(),
+  ensureHome: vi.fn(),
+  getDesire: vi.fn(),
+  controlDesire: vi.fn(),
   bindProject: vi.fn(),
   unbindProject: vi.fn(),
   updateTitle: vi.fn(),
@@ -56,6 +59,9 @@ vi.mock("./companionMessagesClient", async (importOriginal) => {
     controlCompanionTask: mocks.controlTask,
     submitCompanionUserMessage: mocks.submitMessage,
     createCompanionBConversation: mocks.createConversation,
+    ensureCompanionBHome: mocks.ensureHome,
+    getCompanionDesire: mocks.getDesire,
+    controlCompanionDesire: mocks.controlDesire,
   };
 });
 
@@ -86,6 +92,12 @@ describe("CompanionWorkspace", () => {
       conversation("main-1", "主智能体", "main_agent"),
     ];
     mocks.listProjects.mockResolvedValue([]);
+    mocks.ensureHome.mockResolvedValue(conversation("companion:b:home", "B 的自主对话"));
+    mocks.getDesire.mockResolvedValue({
+      conversation_id: "companion:b:home", desire_id: null, statement: "", why_now: "",
+      success_signal: "", tension: 0, evidence: [], status: "no_goal", pause_reason: "",
+      cycle_no: 0, waiting_task_id: null, next_wake_at: null, updated_at: null,
+    } satisfies CompanionDesire);
     mocks.getActiveLlm.mockResolvedValue({ provider: "openai", model: "main-model", reasoning_effort: "provider_default" });
     mocks.getLlmCatalog.mockResolvedValue([{
       provider: "openai", models: ["alternate-model"], isLocal: true, apiKeyConfigured: true,
@@ -344,6 +356,28 @@ describe("CompanionWorkspace", () => {
     expect(container.textContent).toContain("项目已绑定");
     expect(container.textContent).toContain("之前无项目作用域的任务仍保持阻塞");
     expect(container.querySelector<HTMLSelectElement>("[aria-label='对话项目']")?.disabled).toBe(true);
+  });
+
+  it("shows B's persistent goal before user chat and allows pause", async () => {
+    mocks.index = [conversation("companion:b:home", "B 的自主对话")];
+    const goal: CompanionDesire = {
+      conversation_id: "companion:b:home", desire_id: "desire-1",
+      statement: "核对尚未完成的项目任务", why_now: "项目目录显示未完成状态",
+      success_signal: "有可复核的证据", tension: 0.7,
+      evidence: [{ evidence_id: "project:one" }], status: "active", pause_reason: "",
+      cycle_no: 0, waiting_task_id: null, next_wake_at: null, updated_at: 1_700_000_000,
+    };
+    mocks.getDesire.mockResolvedValue(goal);
+    mocks.controlDesire.mockResolvedValue({ ...goal, status: "paused", pause_reason: "用户暂停" });
+    await act(async () => { root.render(<CompanionWorkspace />); await Promise.resolve(); });
+    await act(async () => { await Promise.resolve(); });
+    expect(container.textContent).toContain("核对尚未完成的项目任务");
+    expect(container.textContent).toContain("项目目录显示未完成状态");
+    const pause = Array.from(container.querySelectorAll<HTMLButtonElement>(".companion-workspace__desire button"))
+      .find((button) => button.textContent?.includes("暂停"))!;
+    await act(async () => { pause.click(); await Promise.resolve(); });
+    expect(mocks.controlDesire).toHaveBeenCalledWith("pause");
+    expect(container.textContent).toContain("用户暂停");
   });
 });
 

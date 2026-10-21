@@ -41,6 +41,11 @@ CREATE TABLE IF NOT EXISTS companion_tasks (
 );
 CREATE INDEX IF NOT EXISTS idx_companion_tasks_conversation
     ON companion_tasks(conversation_id, created_at);
+CREATE TABLE IF NOT EXISTS companion_task_origins (
+    task_id TEXT PRIMARY KEY REFERENCES companion_tasks(task_id),
+    origin TEXT NOT NULL CHECK(origin IN ('user', 'desire')),
+    desire_id TEXT
+);
 CREATE TABLE IF NOT EXISTS companion_messages (
     message_id TEXT PRIMARY KEY,
     conversation_id TEXT NOT NULL,
@@ -122,6 +127,7 @@ class CompanionMessageStore:
     def create_task(
         self, *, task_id: str, conversation_id: str, objective: str,
         success_signal: str, project_id: str | None, binding_version: int | None,
+        origin: Literal["user", "desire"] = "user", desire_id: str | None = None,
     ) -> dict[str, Any]:
         """Called by the future B scheduler, never from a public request body."""
         conversation_id = _conversation_id(conversation_id)
@@ -132,6 +138,10 @@ class CompanionMessageStore:
             raise ValueError("invalid_binding_version")
         if (project_id is None) != (binding_version is None):
             raise ValueError("invalid_project_scope")
+        if origin == "desire" and not desire_id:
+            raise ValueError("desire_id_required")
+        if origin == "user" and desire_id is not None:
+            raise ValueError("invalid_task_origin")
         with self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
             existing = conn.execute(
@@ -145,14 +155,23 @@ class CompanionMessageStore:
                 ))
                 if actual != expected:
                     raise ValueError("task_id_conflict")
+                existing_origin = conn.execute("SELECT origin, desire_id FROM companion_task_origins "
+                                               "WHERE task_id=?", (task_id,)).fetchone()
+                if existing_origin and (existing_origin["origin"], existing_origin["desire_id"]) != (
+                    origin, desire_id
+                ):
+                    raise ValueError("task_id_conflict")
                 return task
             conn.execute(
                 "INSERT INTO companion_tasks VALUES (?, ?, ?, ?, ?, ?, 1, 'queued', ?)",
                 (task_id, conversation_id, project_id, binding_version,
                  objective, success_signal, time.time()),
             )
+            conn.execute("INSERT INTO companion_task_origins VALUES (?, ?, ?)",
+                         (task_id, origin, desire_id))
             return dict(conn.execute(
-                "SELECT * FROM companion_tasks WHERE task_id = ?", (task_id,)
+                "SELECT t.*, o.origin, o.desire_id FROM companion_tasks t "
+                "LEFT JOIN companion_task_origins o ON o.task_id=t.task_id WHERE t.task_id = ?", (task_id,)
             ).fetchone())
 
     def task_for_conversation(self, conversation_id: str, task_id: str) -> dict[str, Any]:
@@ -160,7 +179,9 @@ class CompanionMessageStore:
         task_id = _text(task_id, "task_id", 128)
         with self._connect() as conn:
             row = conn.execute(
-                "SELECT * FROM companion_tasks WHERE task_id = ? AND conversation_id = ?",
+                "SELECT t.*, o.origin, o.desire_id FROM companion_tasks t "
+                "LEFT JOIN companion_task_origins o ON o.task_id=t.task_id "
+                "WHERE t.task_id = ? AND t.conversation_id = ?",
                 (task_id, conversation_id),
             ).fetchone()
         if row is None:
@@ -173,8 +194,9 @@ class CompanionMessageStore:
             raise ValueError("invalid_task_page")
         with self._connect() as conn:
             rows = conn.execute(
-                "SELECT * FROM companion_tasks WHERE conversation_id = ? "
-                "ORDER BY created_at DESC, rowid DESC LIMIT ?",
+                "SELECT t.*, o.origin, o.desire_id FROM companion_tasks t "
+                "LEFT JOIN companion_task_origins o ON o.task_id=t.task_id "
+                "WHERE t.conversation_id = ? ORDER BY t.created_at DESC, t.rowid DESC LIMIT ?",
                 (conversation_id, limit),
             ).fetchall()
         return [dict(row) for row in rows]
@@ -284,6 +306,16 @@ class CompanionMessageStore:
                 "AND channel = 'a_b' AND sender = 'agent_b'",
                 (task_id,),
             ).fetchone()[0])
+
+    def latest_a_kind(self, conversation_id: str, task_id: str) -> str | None:
+        self.task_for_conversation(conversation_id, task_id)
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT kind FROM companion_messages WHERE conversation_id=? AND task_id=? "
+                "AND sender='agent_a' ORDER BY rowid DESC LIMIT 1",
+                (conversation_id, task_id),
+            ).fetchone()
+        return str(row["kind"]) if row else None
 
     def finish_agent_turn(self, trigger: dict[str, Any], *, recipient: Literal["agent_a", "agent_b"],
                           task_status: str | None = None, allowed: tuple[str, ...] = ()) -> None:

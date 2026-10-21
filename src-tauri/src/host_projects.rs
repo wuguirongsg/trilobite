@@ -308,6 +308,24 @@ pub async fn companion_project_scope(
         ))
 }
 
+pub async fn companion_home(
+    State(host): State<HostState>,
+) -> Result<Json<crate::commands::conv_history::ConvMetaEntry>, (StatusCode, Json<HostErrorBody>)> {
+    let state = host.app.state::<AppState>();
+    crate::commands::conv_history::ensure_companion_home(&state)
+        .map(Json)
+        .map_err(|message| err(StatusCode::INTERNAL_SERVER_ERROR, "companion_home", &message))
+}
+
+pub async fn companion_home_started(
+    State(host): State<HostState>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<HostErrorBody>)> {
+    let state = host.app.state::<AppState>();
+    crate::commands::conv_history::mark_companion_home_started(&state)
+        .map_err(|message| err(StatusCode::INTERNAL_SERVER_ERROR, "companion_home", &message))?;
+    Ok(Json(serde_json::json!({"ok": true})))
+}
+
 /// 读取对话的权威模型绑定（供 sidecar 回合开始时解析）。无绑定时返回 null。
 pub async fn conversation_llm_override(
     State(host): State<HostState>,

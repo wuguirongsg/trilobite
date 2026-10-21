@@ -28,7 +28,43 @@ export interface CompanionTask {
   success_signal: string;
   revision: number;
   status: string;
+  origin?: "user" | "desire" | null;
+  desire_id?: string | null;
   created_at: number;
+}
+
+export const COMPANION_HOME_ID = "companion:b:home";
+
+export interface CompanionDesire {
+  conversation_id: string;
+  desire_id: string | null;
+  statement: string;
+  why_now: string;
+  success_signal: string;
+  tension: number;
+  evidence: Array<Record<string, unknown>>;
+  status: "no_goal" | "active" | "running" | "paused" | "satisfied";
+  pause_reason: string;
+  cycle_no: number;
+  waiting_task_id: string | null;
+  next_wake_at: number | null;
+  updated_at: number | null;
+}
+
+export async function ensureCompanionBHome(): Promise<ConvMeta> {
+  return invoke("ensure_companion_b_home");
+}
+
+export async function getCompanionDesire(): Promise<CompanionDesire> {
+  const result = await invoke<{ state: CompanionDesire }>("get_companion_desire", { id: COMPANION_HOME_ID });
+  return result.state;
+}
+
+export async function controlCompanionDesire(action: "pause" | "resume"): Promise<CompanionDesire> {
+  const result = await invoke<{ state: CompanionDesire }>("control_companion_desire", {
+    id: COMPANION_HOME_ID, action,
+  });
+  return result.state;
 }
 
 export interface CompanionRun {

@@ -10,6 +10,7 @@ const MAX_CONVS: usize = 200;
 /// 归档会话仍完整保留并参与检索，仅做轻微排序降权。
 const ARCHIVE_BATCH: usize = 20;
 const COMPANION_ID_PREFIX: &str = "companion:";
+pub const COMPANION_HOME_ID: &str = "companion:b:home";
 
 static HISTORY_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -353,6 +354,107 @@ pub fn create_companion_b_conversation(
     Ok(entry)
 }
 
+/// The durable B home exists before the user starts a chat. The sidecar may
+/// request it through the authenticated Host API during startup.
+pub fn ensure_companion_home(state: &AppState) -> Result<ConvMetaEntry, String> {
+    let _guard = history_lock();
+    let dir = history_dir_from_state(state);
+    migrate_project_histories_once(&state.app_data_dir, &dir);
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let mut index = read_index(&dir);
+    if let Some(entry) = index.iter_mut().find(|entry| entry.id == COMPANION_HOME_ID) {
+        if is_archived(entry) {
+            entry.status = None;
+            entry.archived_at = None;
+            let revived = entry.clone();
+            write_index(&dir, &index)?;
+            return Ok(revived);
+        }
+        return Ok(entry.clone());
+    }
+    let pos = ensure_entry(&mut index, COMPANION_HOME_ID, now_ms(), ConversationOwner::Companion)?;
+    index[pos].title = "B 的自主对话".into();
+    let entry = index[pos].clone();
+    write_index(&dir, &index)?;
+    Ok(entry)
+}
+
+pub fn mark_companion_home_started(state: &AppState) -> Result<(), String> {
+    let _guard = history_lock();
+    let dir = history_dir_from_state(state);
+    let mut index = read_index(&dir);
+    let entry = index.iter_mut().find(|entry| entry.id == COMPANION_HOME_ID
+        && entry.owner == ConversationOwner::Companion)
+        .ok_or("companion home not found")?;
+    if entry.companion_b_started != Some(true) {
+        entry.companion_b_started = Some(true);
+        write_index(&dir, &index)?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn ensure_companion_b_home(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+) -> Result<ConvMetaEntry, String> {
+    require_companion_window(&window, &state)?;
+    ensure_companion_home(&state)
+}
+
+#[tauri::command]
+pub async fn get_companion_desire(
+    id: String,
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+) -> Result<serde_json::Value, String> {
+    require_companion_window(&window, &state)?;
+    if id != COMPANION_HOME_ID {
+        return Err("desire is only available in B home".into());
+    }
+    ensure_companion_home(&state)?;
+    let port = state.runtime.sidecar_port().ok_or("sidecar is not running")?;
+    let token = state.host_token.lock().map_err(|e| e.to_string())?
+        .clone().ok_or("host token is not ready")?;
+    let response = reqwest::Client::new()
+        .get(format!("http://127.0.0.1:{port}/internal/companion/desire"))
+        .header("x-tlb-host-token", token)
+        .query(&[("conversation_id", id)])
+        .timeout(std::time::Duration::from_secs(10))
+        .send().await.map_err(|_| "companion desire service unavailable".to_string())?;
+    if !response.status().is_success() {
+        return Err(format!("companion desire read rejected ({})", response.status()));
+    }
+    response.json().await.map_err(|_| "invalid companion desire state".into())
+}
+
+#[tauri::command]
+pub async fn control_companion_desire(
+    id: String,
+    action: String,
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+) -> Result<serde_json::Value, String> {
+    require_companion_window(&window, &state)?;
+    if id != COMPANION_HOME_ID || !matches!(action.as_str(), "pause" | "resume") {
+        return Err("invalid companion desire control".into());
+    }
+    ensure_companion_home(&state)?;
+    let port = state.runtime.sidecar_port().ok_or("sidecar is not running")?;
+    let token = state.host_token.lock().map_err(|e| e.to_string())?
+        .clone().ok_or("host token is not ready")?;
+    let response = reqwest::Client::new()
+        .post(format!("http://127.0.0.1:{port}/internal/companion/desire/control"))
+        .header("x-tlb-host-token", token)
+        .json(&serde_json::json!({"conversation_id": id, "action": action}))
+        .timeout(std::time::Duration::from_secs(10))
+        .send().await.map_err(|_| "companion desire service unavailable".to_string())?;
+    if !response.status().is_success() {
+        return Err(format!("companion desire control rejected ({})", response.status()));
+    }
+    response.json().await.map_err(|_| "invalid companion desire receipt".into())
+}
+
 /// Host-gated read for later B-chat and A/B trace views. The sidecar query
 /// also filters by the parent conversation, so a foreign thread stays hidden.
 #[tauri::command]
@@ -622,7 +724,7 @@ fn auto_archive_overflow(index: &mut [ConvMetaEntry], archived_at: i64) {
         if archived >= to_archive {
             break;
         }
-        if !is_archived(entry) {
+        if !is_archived(entry) && entry.id != COMPANION_HOME_ID {
             entry.status = Some("archived".into());
             entry.archived_at = Some(archived_at);
             archived += 1;
@@ -1070,6 +1172,9 @@ fn set_conv_archived(
     owner: Option<ConversationOwner>,
     state: &State<'_, AppState>,
 ) -> Result<ConvMetaEntry, String> {
+    if archived && id == COMPANION_HOME_ID {
+        return Err("B 的自主会话不能归档；请暂停长期目标".into());
+    }
     let _guard = history_lock();
     let dir = history_dir(state);
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -1095,6 +1200,9 @@ pub fn delete_conv(
     owner: Option<ConversationOwner>,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
+    if id == COMPANION_HOME_ID {
+        return Err("B 的自主会话不能删除；请暂停长期目标".into());
+    }
     let _guard = history_lock();
     let dir = history_dir(&state);
     let owner = requested_owner(owner, &id)?;

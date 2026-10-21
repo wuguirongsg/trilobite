@@ -16,6 +16,7 @@ from tlb_agent.core.companion_b import get_companion_b_processor
 from tlb_agent.core.companion_a import get_companion_a_processor
 from tlb_agent.core.companion_messages import get_companion_message_store
 from tlb_agent.core.chat_run_supervisor import get_chat_supervisor
+from tlb_agent.core.companion_desires import HOME_CONVERSATION_ID, get_companion_desire_store
 
 router = APIRouter(prefix="/internal/companion", tags=["companion-internal"])
 
@@ -39,10 +40,36 @@ class HostTaskControl(BaseModel):
     binding_version: int | None = None
 
 
+class HostDesireControl(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    conversation_id: str
+    action: str
+
+
 def _require_host(token: str | None) -> None:
     expected = os.environ.get("TLB_HOST_TOKEN")
     if not expected or not token or not secrets.compare_digest(token, expected):
         raise HTTPException(status_code=403, detail="host_auth_required")
+
+
+@router.get("/desire")
+def get_desire(conversation_id: str, x_tlb_host_token: str | None = Header(None)) -> dict:
+    _require_host(x_tlb_host_token)
+    if conversation_id != HOME_CONVERSATION_ID:
+        raise HTTPException(status_code=404, detail="desire_home_only")
+    store = get_companion_desire_store()
+    return {"state": store.state(), "events": store.events(limit=100)}
+
+
+@router.post("/desire/control")
+def control_desire(body: HostDesireControl, x_tlb_host_token: str | None = Header(None)) -> dict:
+    _require_host(x_tlb_host_token)
+    if body.conversation_id != HOME_CONVERSATION_ID:
+        raise HTTPException(status_code=404, detail="desire_home_only")
+    try:
+        return {"state": get_companion_desire_store().control(body.action)}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.post("/messages/user")

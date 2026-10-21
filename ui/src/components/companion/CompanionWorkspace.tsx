@@ -13,9 +13,10 @@ import { ConversationLlmSelector } from "../agent/ConversationLlmSelector";
 import { ReasoningSelector } from "../agent/ReasoningSelector";
 import { CompanionRunTrace, unresolvedAuthEvents, useCompanionRunTrace } from "./CompanionRunTrace";
 import {
-  controlCompanionTask, createCompanionBConversation, isBConversation, listCompanionAReplies, listCompanionMessages,
+  COMPANION_HOME_ID, controlCompanionDesire, controlCompanionTask, createCompanionBConversation,
+  ensureCompanionBHome, getCompanionDesire, isBConversation, listCompanionAReplies, listCompanionMessages,
   listCompanionTasks, mergeCompanionMessages, submitCompanionUserMessage,
-  type CompanionMessage, type CompanionTask,
+  type CompanionDesire, type CompanionMessage, type CompanionTask,
 } from "./companionMessagesClient";
 import "./companionWorkspace.css";
 
@@ -68,6 +69,8 @@ export default function CompanionWorkspace() {
   const [creating, setCreating] = useState(false);
   const [binding, setBinding] = useState(false);
   const [controllingTaskId, setControllingTaskId] = useState<string | null>(null);
+  const [desire, setDesire] = useState<CompanionDesire | null>(null);
+  const [controllingDesire, setControllingDesire] = useState(false);
   const [error, setError] = useState("");
   const [taskPaneOpen, setTaskPaneOpen] = useState(false);
   const [activeLlm, setActiveLlm] = useState<ActiveLlm | null>(null);
@@ -88,7 +91,8 @@ export default function CompanionWorkspace() {
 
   const conversations = useMemo(() => activeConvs(index)
     .filter(isBConversation)
-    .sort((a, b) => b.updatedAt - a.updatedAt), [index]);
+    .sort((a, b) => (a.id === COMPANION_HOME_ID ? -1 : b.id === COMPANION_HOME_ID ? 1
+      : b.updatedAt - a.updatedAt)), [index]);
   const current = conversations.find((conversation) => conversation.id === conversationId);
   const selectedTask = tasks.find((task) => task.task_id === selectedTaskId);
   const projectLocked = Boolean(current?.projectBinding && current.companionBStarted);
@@ -177,11 +181,13 @@ export default function CompanionWorkspace() {
       const available = activeConvs(list).filter(isBConversation);
       setConversationId((selected) =>
         selected && available.some((entry) => entry.id === selected)
-          ? selected : available[0]?.id ?? null);
+          ? selected : (available.find((entry) => entry.id === COMPANION_HOME_ID)?.id
+            ?? available[0]?.id ?? null));
     };
     const onChanged = () => apply(getConvIndexSync());
     window.addEventListener("tlb:conv-index-changed", onChanged);
-    void refreshConvIndex().then(apply);
+    void ensureCompanionBHome().then(() => refreshConvIndex()).then(apply)
+      .catch(() => void refreshConvIndex().then(apply));
     void api.listProjects().then((items) => {
       if (alive) { setProjects(items); setProjectListState("ready"); }
     }).catch(() => {
@@ -192,6 +198,35 @@ export default function CompanionWorkspace() {
       window.removeEventListener("tlb:conv-index-changed", onChanged);
     };
   }, []);
+
+  useEffect(() => {
+    setDesire(null);
+    if (!conversationId) return;
+    let active = true;
+    const refresh = async () => {
+      try {
+        const next = await getCompanionDesire();
+        if (active) setDesire(next);
+      } catch (cause) {
+        if (active) setError(`读取 B 自主状态失败：${errorText(cause)}`);
+      }
+    };
+    void refresh();
+    const interval = window.setInterval(() => void refresh(), POLL_MS);
+    return () => { active = false; window.clearInterval(interval); };
+  }, [conversationId]);
+
+  async function controlDesire(action: "pause" | "resume") {
+    if (controllingDesire) return;
+    setControllingDesire(true);
+    try {
+      setDesire(await controlCompanionDesire(action));
+    } catch (cause) {
+      setError(`调整 B 自主状态失败：${errorText(cause)}`);
+    } finally {
+      setControllingDesire(false);
+    }
+  }
 
   useEffect(() => {
     setMessages([]);
@@ -400,6 +435,21 @@ export default function CompanionWorkspace() {
         </div>
         {error && <div className="companion-workspace__error" role="alert">{error}<button type="button" onClick={() => setError("")} aria-label="关闭提示"><X size={14} /></button></div>}
         {bTrace.error && <div className="companion-workspace__error" role="alert">读取 B 执行过程失败：{bTrace.error}</div>}
+        {current && <div className="companion-workspace__desire" role="status">
+          <div className="companion-workspace__desire-text"><strong>B 的长期目标 · {desire?.status === "running" ? "正在推进" : desire?.status === "active" ? "等待下一轮" : desire?.status === "paused" ? "已暂停" : desire?.status === "satisfied" ? "已满足" : "暂无目标"}</strong>
+            <span>{desire?.statement || "B 正在观察已授权的环境；没有足够依据时保持暂停。"}</span>
+            {desire?.why_now && <small>依据：{desire.why_now}</small>}
+            {desire?.pause_reason && <small>{desire.pause_reason}</small>}
+          </div>
+          <div className="companion-workspace__desire-actions">
+            {conversationId !== COMPANION_HOME_ID && <button type="button" onClick={() => setConversationId(COMPANION_HOME_ID)}>查看自主轨迹</button>}
+            {desire?.desire_id && desire.status !== "satisfied" && <button type="button" disabled={controllingDesire}
+              onClick={() => void controlDesire(desire.status === "paused" ? "resume" : "pause")}>
+              {desire.status === "paused" ? <Play size={14} /> : <Pause size={14} />}
+              {desire.status === "paused" ? "继续" : "暂停"}
+            </button>}
+          </div>
+        </div>}
         {current && !current.projectBinding && <div className="companion-workspace__project-notice" role="status">
           <FolderKanban size={17} aria-hidden="true" />
           <div><strong>这段对话尚未绑定项目</strong><span>讨论普通问题可以继续；读取或修改项目文件前，请先选择项目。绑定从下一条消息开始生效。</span></div>
@@ -461,7 +511,9 @@ export default function CompanionWorkspace() {
               {["paused", "interrupted", "awaiting_auth"].includes(selectedTask.status) &&
                 <button type="button" onClick={() => void controlTask("resume")} disabled={!!controllingTaskId} aria-label="继续 A/B 任务"><Play size={13} />{selectedTask.status === "interrupted" ? "核对后继续" : "继续"}</button>}
             </div>
-            <h2>{selectedTask.objective}</h2><p><strong>完成信号</strong>{selectedTask.success_signal}</p>
+            <h2>{selectedTask.objective}</h2>
+            <p><strong>来源</strong>{selectedTask.origin === "desire" ? "B 主动发起 · 长期目标" : "用户委托"}</p>
+            <p><strong>完成信号</strong>{selectedTask.success_signal}</p>
             {selectedTask.status === "pausing" && <small>当前 A 轮次仍可能完成工具调用；结束后不会自动开始下一轮。</small>}
             {selectedTask.status === "interrupted" && <small>上次执行可能有未确认的外部结果。继续后 A 会先核对实际状态。</small>}
           </div>

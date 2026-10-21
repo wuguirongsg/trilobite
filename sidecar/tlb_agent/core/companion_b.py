@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field, model_validator
 from tlb_agent.core.chat_observer import observe_chat
 from tlb_agent.core.chat_run_supervisor import get_chat_supervisor
 from tlb_agent.core.companion_messages import CompanionMessageStore, get_companion_message_store
+from tlb_agent.core.companion_desires import CompanionDesireStore, HOME_CONVERSATION_ID
 from tlb_agent.core.llm import (
     bind_llm_override, bind_llm_session, get_llm, reset_llm_override,
     reset_llm_session,
@@ -60,6 +61,7 @@ _SYSTEM = (
     "若用户回答了 A 此前的问题，要继续原任务时，把该任务的 task_id 填入 task_id；"
     "新任务则不填。不要用别的任务 ID 冒充当前任务。"
     "用户任务属于用户委托，不要把它称作你的长期自主欲望。"
+    "b_long_term_desire 是你跨会话持久的自主目标状态；它不是当前用户消息，也不是 A 的任务。"
     "收到 A 的结果时，请判断完成信号是否满足；若不足，可继续给同一 A 任务发消息，"
     "也可先回复用户。不要把 A 的陈述当作已核实的事实。"
     "收到 A 的 progress 时，若任务仍应推进，请给 A 发下一阶段消息；"
@@ -106,6 +108,7 @@ def _needs_project_before_b_react(trigger: dict) -> bool:
 class CompanionBProcessor:
     def __init__(self, store: CompanionMessageStore | None = None) -> None:
         self.store = store or get_companion_message_store()
+        self.desires = CompanionDesireStore(self.store.db_path)
         self._workers: dict[str, asyncio.Task[None]] = {}
 
     def kick(self, conversation_id: str) -> None:
@@ -236,6 +239,9 @@ class CompanionBProcessor:
     def _context_envelope(self, conversation_id: str, trigger: dict) -> dict:
         context = self.store.recent_b_context(conversation_id, before=trigger)
         tasks = self.store.recent_tasks(conversation_id)
+        desire = self.desires.state()
+        autonomous_tasks = (self.store.recent_tasks(HOME_CONVERSATION_ID, limit=5)
+                            if conversation_id != HOME_CONVERSATION_ID else [])
         return {
             "trigger": {"source": trigger["sender"], "channel": trigger["channel"],
                         "task_id": trigger["task_id"], "message_id": trigger["message_id"]},
@@ -244,7 +250,15 @@ class CompanionBProcessor:
                           "content": message["content"][:2000]} for message in context],
             "tasks": [{"task_id": task["task_id"], "objective": task["objective"][:1000],
                        "success_signal": task["success_signal"][:1000],
-                       "status": task["status"], "revision": task["revision"]} for task in tasks],
+                       "status": task["status"], "revision": task["revision"],
+                       "origin": task.get("origin") or "user",
+                       "desire_id": task.get("desire_id")} for task in tasks],
+            "b_long_term_desire": {key: desire[key] for key in (
+                "desire_id", "statement", "why_now", "success_signal", "status",
+                "pause_reason", "cycle_no", "tension",
+            )},
+            "autonomous_task_status": [{"task_id": task["task_id"], "objective": task["objective"][:300],
+                                        "status": task["status"]} for task in autonomous_tasks],
         }
 
     def _report_interrupted_turn(self, trigger: dict) -> None:

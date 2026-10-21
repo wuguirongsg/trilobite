@@ -122,6 +122,34 @@
 .companion-workspace__task-toggle { display: none; border-radius: 7px; padding: 7px 9px; color: var(--ink-primary); font-size: 11px; font-weight: 600; }
 .companion-workspace__task-toggle:hover { background: var(--ink-primary-container); }
 
+.companion-workspace__desire {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid var(--ink-outline-variant);
+  padding: 12px 22px;
+  background: var(--ink-surface-container-low);
+}
+.companion-workspace__desire-text { display: flex; min-width: 0; flex-direction: column; gap: 4px; }
+.companion-workspace__desire-actions { display: flex; flex-shrink: 0; gap: 6px; }
+.companion-workspace__desire strong { color: var(--ink-primary); font-size: 12px; }
+.companion-workspace__desire span { font-size: 12px; line-height: 1.5; }
+.companion-workspace__desire small { color: var(--ink-on-surface-variant); font-size: 11px; line-height: 1.4; }
+.companion-workspace__desire button {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--ink-outline-variant);
+  border-radius: 8px;
+  padding: 6px 9px;
+  color: var(--ink-on-surface);
+  font-size: 11px;
+}
+.companion-workspace__desire button:hover { background: var(--ink-surface-container-high); }
+.companion-workspace__desire button:disabled { opacity: .5; }
+
 .companion-workspace__messages { display: flex; flex-direction: column; gap: 20px; padding: 25px min(5%, 34px); }
 .companion-workspace__bubble { width: fit-content; max-width: min(90%, 690px); padding: 13px 16px; border-radius: 14px; }
 .companion-workspace__bubble.is-user { align-self: flex-end; border-bottom-right-radius: 5px; background: var(--ink-primary-container); color: var(--ink-on-primary-container); }

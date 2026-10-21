@@ -481,6 +481,8 @@ pub async fn start(app: AppHandle) -> Result<(u16, String), String> {
             "/conversations/:session_id/companion-scope",
             get(crate::host_projects::companion_project_scope),
         )
+        .route("/companion/home", get(crate::host_projects::companion_home))
+        .route("/companion/home/started", post(crate::host_projects::companion_home_started))
         .route(
             "/conversations/:session_id/llm",
             get(crate::host_projects::conversation_llm_override),

@@ -205,6 +205,18 @@ def get_companion_project_scope(session_id: str) -> dict[str, Any]:
     return data
 
 
+def ensure_companion_home() -> dict[str, Any]:
+    """Ask the authenticated Host to register B's durable home conversation."""
+    data = _get("/companion/home")
+    if not isinstance(data, dict) or data.get("id") != "companion:b:home":
+        raise RuntimeError("companion home response invalid")
+    return data
+
+
+def mark_companion_home_started() -> None:
+    _post("/companion/home/started", {}, label="伙伴自主会话状态")
+
+
 def get_conversation_llm_override(session_id: str) -> dict[str, Any] | None:
     """读取对话的权威模型绑定（内联快照）；无绑定时返回 None。"""
     data = _get(f"/conversations/{session_id}/llm")

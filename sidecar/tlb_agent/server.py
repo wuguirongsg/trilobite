@@ -86,9 +86,14 @@ async def _lifespan(_app: FastAPI):
 
         get_companion_a_processor().recover_pending()
         get_companion_b_processor().recover_pending()
+        from tlb_agent.core.companion_autonomy import get_companion_autonomy_controller
+        autonomy = get_companion_autonomy_controller()
+        autonomy.start()
     except RuntimeError:
         logger.warning("companion B inbox disabled: app data directory is not configured")
     yield
+    if 'autonomy' in locals():
+        await autonomy.stop()
     from tlb_agent.tools.visible_browser import visible_browser_manager
 
     await visible_browser_manager.close_all()
