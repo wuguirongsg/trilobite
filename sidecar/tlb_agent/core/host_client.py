@@ -205,10 +205,32 @@ def get_companion_project_scope(session_id: str) -> dict[str, Any]:
     return data
 
 
+_PROJECT_EVIDENCE_PREFIXES = ("project:", "project：", "project/")
+
+
+def normalize_project_id(raw: str | None) -> str:
+    """把决策模型给出的项目引用归一化成 Host 认的裸 project_id。
+
+    环境证据里的 id 是 ``project:<id>`` 这种带类型前缀的 evidence_id，模型有时
+    把整个 evidence_id 当 project_id 填回来；Host 只认 projects.id 的裸值，
+    带前缀会得到一个误导性的 404 project_unavailable。这里只做确定性归一化，
+    不做任何"猜项目"。
+    """
+    value = (raw or "").strip()
+    lowered = value.lower()
+    for prefix in _PROJECT_EVIDENCE_PREFIXES:
+        if lowered.startswith(prefix):
+            return value[len(prefix):].strip()
+    return value
+
+
 def issue_companion_task_scope(
     conversation_id: str, task_id: str, project_id: str,
 ) -> dict[str, Any]:
     """Host 冻结新 A 任务的项目；相同 task_id 重试必须保持同一作用域。"""
+    project_id = normalize_project_id(project_id)
+    if not project_id:
+        raise RuntimeError("Rust 伙伴任务作用域失败：项目 ID 为空")
     return _post("/companion/task-scopes", {
         "conversationId": conversation_id, "taskId": task_id, "projectId": project_id,
     }, label="伙伴任务作用域")

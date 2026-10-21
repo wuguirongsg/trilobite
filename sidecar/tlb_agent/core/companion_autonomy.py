@@ -54,7 +54,9 @@ _DECIDE_SYSTEM = (
     "你是伙伴 B 的自主循环评估器。依据本轮实际 ReAct 报告、当前欲望、"
     "A 任务状态和环境证据，选择 continue、delegate_a、pause、satisfied。"
     "delegate_a 时给 A 明确的 objective、success_signal 和自然语言 message_a。"
-    "全局 home 派新任务时必须从已登记项目中选择精确 project_id；"
+    "全局 home 派新任务时必须从已登记项目中选择精确 project_id："
+    "project_id 只填 projects.id 的裸值（project_summary 证据里的 project_id 字段就是可填值），"
+    "不要照抄证据里的 project:<id> 前缀；"
     "若项目没有可用本地工作区，只能给 A 派项目资料、任务或材料相关工作，不能要求读写项目源码；"
     "Host 将这个项目固定到 A 的任务作用域。没有可靠项目 ID 就选择 pause。"
     "若等待 A 或用户绑定/授权，选 pause 并写明理由。"
@@ -183,6 +185,8 @@ class CompanionAutonomyController:
             if not isinstance(item, dict) or not isinstance(item.get("id"), str):
                 continue
             evidence.append({"evidence_id": f"project:{item['id']}", "kind": "project_summary",
+                             # 裸 id 单独给出：evidence_id 的类型前缀不该被当成 project_id 抄回。
+                             "project_id": item["id"],
                              "title": str(item.get("title") or "")[:160],
                              "goal": str(item.get("goal") or "")[:500],
                              "status": str(item.get("status") or "")[:100],
@@ -378,7 +382,9 @@ class CompanionAutonomyController:
             decision = AutonomyDecision(action="pause", reason="完成证据未在本轮报告中找到",
                                         public_update="尚不能确认目标完成，已暂停并保留现有证据。",
                                         tension=decision.tension)
-        elif decision.action == "delegate_a" and not decision.project_id:
+        elif decision.action == "delegate_a" and not host_client.normalize_project_id(
+                decision.project_id
+        ):
             decision = AutonomyDecision(
                 action="pause", reason="尚未确认 A 任务所属项目",
                 public_update="尚未确认要交给 A 的具体项目，已暂停派发并保留目标与证据。",
@@ -388,7 +394,7 @@ class CompanionAutonomyController:
         delegated_task_id: str | None = None
         if decision.action == "delegate_a":
             task_id = f"companion-task:{uuid.uuid5(uuid.NAMESPACE_URL, key).hex}"
-            project_id = decision.project_id
+            project_id = host_client.normalize_project_id(decision.project_id)
             try:
                 grant = await asyncio.to_thread(
                     host_client.issue_companion_task_scope,

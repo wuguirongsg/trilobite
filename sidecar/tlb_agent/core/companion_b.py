@@ -62,7 +62,8 @@ _SYSTEM = (
     "不是你的工具调用。需要 A 行动时写清任务范围与证据要求，不声称尚未发生的执行结果。"
     "若用户回答了 A 此前的问题，要继续原任务时，把该任务的 task_id 填入 task_id；"
     "新任务则不填。不要用别的任务 ID 冒充当前任务。"
-    "在全局自主 home 新建 A 项目任务时，从已登记项目中选一个精确 project_id 填入 project_id；"
+    "在全局自主 home 新建 A 项目任务时，从已登记项目中选一个精确 project_id 填入 project_id"
+    "（只填 projects.id 的裸值，不要带 project: 前缀）；"
     "既有任务沿用原任务的项目，普通已绑定对话沿用绑定项目。没有确认项目时先调查或向用户说明。"
     "用户任务属于用户委托，不要把它称作你的长期自主欲望。"
     "b_long_term_desire 是你跨会话持久的自主目标状态；它不是当前用户消息，也不是 A 的任务。"
@@ -347,7 +348,7 @@ class CompanionBProcessor:
                     project_id = trigger["project_id"]
                     binding_version = trigger["binding_version"]
                     if conversation_id == HOME_CONVERSATION_ID:
-                        project_id = decision.project_id
+                        project_id = host_client.normalize_project_id(decision.project_id)
                         if not project_id:
                             self.store.append_agent(
                                 conversation_id=conversation_id, task_id=None,

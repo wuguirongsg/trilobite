@@ -436,3 +436,72 @@ def test_global_home_delegates_to_selected_project_without_binding(monkeypatch, 
 
 async def _collect_cycle(controller, req, running, scope):
     return [event async for event in controller._run_cycle(req, running, scope)]
+
+def test_project_evidence_prefix_is_normalized_before_scope_issue(monkeypatch, tmp_path):
+    """回归：模型把证据 id `project:<id>` 当 project_id 抄回来时，不能直接发给 Host。
+
+    真实故障：全局 home 派任务时 project_id 带着 `project:` 前缀，
+    Host 只认 projects.id 裸值，于是返回 404 project_unavailable，任务无法派发。
+    """
+    path = tmp_path / "runs.db"
+    desires = CompanionDesireStore(path)
+    messages = CompanionMessageStore(path)
+    controller = CompanionAutonomyController(desires, messages)
+    desires.form(statement="核对项目", why_now="目标未完成", success_signal="有证据",
+                 tension=0.8, evidence=[{"evidence_id": "project:700987a899ce7cd4"}],
+                 observation_hash="v1")
+    running = desires.begin_cycle()
+
+    async def react(_req):
+        yield {"type": "tool_end", "name": "inspect_project", "ok": True}
+        yield {"type": "token", "content": "已核对项目，需要 A 执行。"}
+        yield {"type": "done"}
+
+    async def decide(*_args):
+        return AutonomyDecision(
+            action="delegate_a", reason="需执行", public_update="已安排 A。", tension=0.7,
+            project_id="project:700987a899ce7cd4", objective="核查现状",
+            success_signal="有可核对证据", message_a="请核查现状并给出证据。",
+        )
+
+    issued: list[str] = []
+    monkeypatch.setattr(companion_autonomy, "observe_chat", react)
+    monkeypatch.setattr(companion_autonomy, "_structured", decide)
+    monkeypatch.setattr(companion_autonomy.host_client, "issue_companion_task_scope",
+                        lambda conversation_id, task_id, project_id: (
+                            issued.append(project_id) or {"projectId": project_id, "version": 1}
+                        ))
+    monkeypatch.setattr("tlb_agent.core.companion_a.get_companion_a_processor",
+                        lambda: type("A", (), {"kick": lambda _, task_id: None})())
+    req = ChatRequest(messages=[ChatMessage(role="user", content="internal")],
+                      session_id=HOME_CONVERSATION_ID, project_id=None)
+    asyncio.run(_collect_cycle(controller, req, running, (None, None)))
+    assert issued == ["700987a899ce7cd4"]
+    assert messages.recent_tasks(HOME_CONVERSATION_ID)[0]["project_id"] == "700987a899ce7cd4"
+
+
+def test_normalize_project_id_only_strips_evidence_prefix():
+    from tlb_agent.core import host_client
+
+    assert host_client.normalize_project_id("project:abc123") == "abc123"
+    assert host_client.normalize_project_id("  project:abc123  ") == "abc123"
+    assert host_client.normalize_project_id("abc123") == "abc123"
+    assert host_client.normalize_project_id("项目:abc") == "项目:abc"
+    assert host_client.normalize_project_id(None) == ""
+
+def test_issue_companion_task_scope_sends_bare_project_id(monkeypatch):
+    """签发出口自身也要归一化：任何调用方把 evidence id 传进来都不能污染请求体。"""
+    from tlb_agent.core import host_client
+
+    sent: list[dict] = []
+
+    def fake_post(path, payload, **_kwargs):
+        sent.append({"path": path, "payload": payload})
+        return {"projectId": payload["projectId"], "version": 1}
+
+    monkeypatch.setattr(host_client, "_post", fake_post)
+    grant = host_client.issue_companion_task_scope(
+        HOME_CONVERSATION_ID, "companion-task:t1", "project:700987a899ce7cd4",
+    )
+    assert sent[0]["payload"]["projectId"] == "700987a899ce7cd4"
+    assert grant["projectId"] == "700987a899ce7cd4"
