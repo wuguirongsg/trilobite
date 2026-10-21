@@ -2319,6 +2319,7 @@ def _resolve_run_workspace(req: ChatRequest) -> tuple[str, str, bool, str]:
     Host 持久化的 conversation binding 是唯一权威：绑定对话取绑定项目的工作区；
     未绑定（或绑定项目工作区不可读）时取**应用级草稿根**（数据根分桶，绝不指向任何
     项目仓）。**不**回落到进程 TLB_VAULT_PATH——那正是「读了另一个项目」的来源。
+    A 的逻辑项目任务没有本地目录时使用任务独立草稿根，项目工具仍按 Host 任务作用域授权。
     解析结果同时挂在 ``req._run_scope_resolved`` 上，供主体复用，避免重复 Host 调用。
     """
     from tlb_agent.core import workspace_context
@@ -2338,8 +2339,13 @@ def _resolve_run_workspace(req: ChatRequest) -> tuple[str, str, bool, str]:
     setattr(req, "_run_bound_workspace", bound_workspace)
     binding = getattr(scope, "binding", None)
     project_id = str(getattr(binding, "project_id", "") or "") if binding else ""
-    if task_scoped and (not project_id or not bound_workspace):
-        raise RuntimeError("companion_task_workspace_unavailable")
+    if task_scoped and not project_id:
+        raise RuntimeError("companion_task_scope_unavailable")
+    if task_scoped and not bound_workspace:
+        # The Host may grant a logical project (tasks/materials, no local folder).
+        # Its project tools keep the task scope; filesystem tools get isolated scratch.
+        task_id = str(getattr(req, "_project_scope_session_id")).removeprefix("companion-scope:")
+        return str(workspace_context.companion_task_scratch_root(task_id)), project_id, False, ""
     root = _project_context_workspace(
         bound_workspace=bound_workspace,
         is_project_bound=bool(project_id),

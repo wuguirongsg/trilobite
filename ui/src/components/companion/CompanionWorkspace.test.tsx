@@ -95,7 +95,7 @@ describe("CompanionWorkspace", () => {
     mocks.ensureHome.mockResolvedValue(conversation("companion:b:home", "B 的自主对话"));
     mocks.getDesire.mockResolvedValue({
       conversation_id: "companion:b:home", desire_id: null, statement: "", why_now: "",
-      success_signal: "", tension: 0, evidence: [], status: "no_goal", pause_reason: "",
+      success_signal: "", tension: 0, evidence: [], status: "no_goal", enabled: true, pause_reason: "",
       cycle_no: 0, waiting_task_id: null, next_wake_at: null, updated_at: null,
     } satisfies CompanionDesire);
     mocks.getActiveLlm.mockResolvedValue({ provider: "openai", model: "main-model", reasoning_effort: "provider_default" });
@@ -359,17 +359,17 @@ describe("CompanionWorkspace", () => {
     expect(container.querySelector<HTMLSelectElement>("[aria-label='对话项目']")?.disabled).toBe(true);
   });
 
-  it("shows B's persistent goal before user chat and allows pause", async () => {
+  it("shows B's persistent desire and toggles autonomous execution independently of waiting", async () => {
     mocks.index = [conversation("companion:b:home", "B 的自主对话")];
     const goal: CompanionDesire = {
       conversation_id: "companion:b:home", desire_id: "desire-1",
       statement: "核对尚未完成的项目任务", why_now: "项目目录显示未完成状态",
       success_signal: "有可复核的证据", tension: 0.7,
-      evidence: [{ evidence_id: "project:one" }], status: "active", pause_reason: "",
+      evidence: [{ evidence_id: "project:one" }], status: "active", enabled: true, pause_reason: "",
       cycle_no: 0, waiting_task_id: null, next_wake_at: null, updated_at: 1_700_000_000,
     };
     mocks.getDesire.mockResolvedValue(goal);
-    mocks.controlDesire.mockResolvedValue({ ...goal, status: "paused", pause_reason: "用户暂停" });
+    mocks.controlDesire.mockResolvedValue({ ...goal, status: "paused", enabled: false, pause_reason: "用户停止" });
     await act(async () => { root.render(<CompanionWorkspace />); await Promise.resolve(); });
     await act(async () => { await Promise.resolve(); });
     expect(container.querySelector("[aria-label='与 B 的对话']")?.textContent).toContain("全局 · A 按任务选择项目");
@@ -378,11 +378,27 @@ describe("CompanionWorkspace", () => {
     expect(container.textContent).not.toContain("这段对话尚未绑定项目");
     expect(container.textContent).toContain("核对尚未完成的项目任务");
     expect(container.textContent).toContain("项目目录显示未完成状态");
-    const pause = Array.from(container.querySelectorAll<HTMLButtonElement>(".companion-workspace__desire button"))
-      .find((button) => button.textContent?.includes("暂停"))!;
+    const pause = container.querySelector<HTMLButtonElement>("[role='switch'][aria-label='B 自主运行']")!;
+    expect(pause.getAttribute("aria-checked")).toBe("true");
     await act(async () => { pause.click(); await Promise.resolve(); });
     expect(mocks.controlDesire).toHaveBeenCalledWith("pause");
-    expect(container.textContent).toContain("用户暂停");
+    expect(pause.getAttribute("aria-checked")).toBe("false");
+    expect(container.textContent).toContain("长期欲望");
+  });
+
+  it("can stop autonomous observation before B forms a goal", async () => {
+    mocks.index = [conversation("companion:b:home", "B 的自主对话")];
+    mocks.controlDesire.mockResolvedValue({
+      conversation_id: "companion:b:home", desire_id: null, statement: "", why_now: "",
+      success_signal: "", tension: 0, evidence: [], status: "no_goal", enabled: false,
+      pause_reason: "", cycle_no: 0, waiting_task_id: null, next_wake_at: null, updated_at: null,
+    } satisfies CompanionDesire);
+    await act(async () => { root.render(<CompanionWorkspace />); await Promise.resolve(); });
+    await act(async () => { await Promise.resolve(); });
+    const toggle = container.querySelector<HTMLButtonElement>("[role='switch'][aria-label='B 自主运行']")!;
+    await act(async () => { toggle.click(); await Promise.resolve(); });
+    expect(mocks.controlDesire).toHaveBeenCalledWith("pause");
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
   });
 
   it("explains an outdated desktop host without reporting a false empty goal or retrying", async () => {

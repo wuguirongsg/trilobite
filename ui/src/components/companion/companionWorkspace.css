@@ -150,6 +150,29 @@
 }
 .companion-workspace__desire button:hover { background: var(--ink-surface-container-high); }
 .companion-workspace__desire button:disabled { opacity: .5; }
+.companion-workspace__desire button:focus-visible { outline: 2px solid var(--ink-primary); outline-offset: 2px; }
+.companion-workspace__drive-switch[aria-checked="true"] { color: var(--ink-primary); }
+.companion-workspace__drive-track {
+  position: relative;
+  display: inline-block;
+  width: 24px;
+  height: 14px;
+  border-radius: 7px;
+  background: var(--ink-outline-variant);
+}
+.companion-workspace__drive-track::after {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--ink-surface);
+  content: "";
+  transition: transform 140ms ease-out;
+}
+.companion-workspace__drive-switch[aria-checked="true"] .companion-workspace__drive-track { background: var(--ink-primary); }
+.companion-workspace__drive-switch[aria-checked="true"] .companion-workspace__drive-track::after { transform: translateX(10px); }
 
 .companion-workspace__messages { display: flex; flex-direction: column; gap: 20px; padding: 25px min(5%, 34px); }
 .companion-workspace__bubble { width: fit-content; max-width: min(90%, 690px); padding: 13px 16px; border-radius: 14px; }

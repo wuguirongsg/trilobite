@@ -137,6 +137,35 @@ def test_companion_a_workspace_uses_task_scope_and_fails_closed(monkeypatch, tmp
         with pytest.raises(RuntimeError, match="companion_task_scope_unavailable"):
             ra._resolve_run_workspace(req)
 
+
+def test_companion_a_logical_project_uses_isolated_scratch(monkeypatch, tmp_path):
+    from tlb_agent.agents import research_agent as ra
+    from tlb_agent.core import host_client, workspace_context
+    from tlb_agent.core.models import ChatRequest
+    from tlb_agent.tools.project_tools import bind_companion_task_scope
+
+    monkeypatch.setattr(host_client, "get_conversation_project_scope",
+                        lambda _: {"binding": {"vaultId": "metadata-only", "projectId": "metadata-only", "bindingVersion": 1}})
+    monkeypatch.setattr(host_client, "get_project_snapshot",
+                        lambda _project_id, _session_id: {"project": {"path": ""}})
+    monkeypatch.setattr(workspace_context, "companion_task_scratch_root",
+                        lambda _task_id: tmp_path / "task-scratch")
+    req = ChatRequest(messages=[], session_id="companion:b:home", project_id="metadata-only")
+    req._project_scope_session_id = "companion-scope:companion-task:logical"
+    with bind_companion_task_scope(req.session_id, req._project_scope_session_id):
+        assert ra._resolve_run_workspace(req)[:3] == (str(tmp_path / "task-scratch"), "metadata-only", False)
+
+
+def test_logical_project_scratch_is_task_specific(monkeypatch, tmp_path):
+    from tlb_agent.core import paths, workspace_context
+
+    monkeypatch.setattr(paths, "data_root", lambda: tmp_path)
+    first = workspace_context.companion_task_scratch_root("companion-task:one")
+    second = workspace_context.companion_task_scratch_root("companion-task:two")
+    assert first != second
+    assert first.is_dir() and second.is_dir()
+    assert first.parent == second.parent == tmp_path / "companion-task-scratch"
+
 def test_concurrent_runs_do_not_leak_workspace(monkeypatch, tmp_path):
     """并发两个 run 各自工作区根互不串味（ContextVar 按任务隔离）。"""
     left = tmp_path / "tuicode"

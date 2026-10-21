@@ -55,6 +55,7 @@ _DECIDE_SYSTEM = (
     "A 任务状态和环境证据，选择 continue、delegate_a、pause、satisfied。"
     "delegate_a 时给 A 明确的 objective、success_signal 和自然语言 message_a。"
     "全局 home 派新任务时必须从已登记项目中选择精确 project_id；"
+    "若项目没有可用本地工作区，只能给 A 派项目资料、任务或材料相关工作，不能要求读写项目源码；"
     "Host 将这个项目固定到 A 的任务作用域。没有可靠项目 ID 就选择 pause。"
     "若等待 A 或用户绑定/授权，选 pause 并写明理由。"
     "continue 会在短暂间隔后进入下一轮；不得为了持续运行而空转。"
@@ -188,6 +189,7 @@ class CompanionAutonomyController:
                              "stage": str(item.get("stage") or "")[:100],
                              "task_count": item.get("taskCount"),
                              "task_done_count": item.get("taskDoneCount"),
+                             "workspace_available": item.get("workspaceAvailable") is True,
                              "updated_at": str(item.get("updatedAt") or "")[:80]})
         if project_id:
             snapshot = await asyncio.to_thread(
@@ -210,8 +212,10 @@ class CompanionAutonomyController:
         return evidence, hashlib.sha256(raw.encode()).hexdigest(), (project_id, version)
 
     async def tick(self) -> None:
-        evidence, fingerprint, scope = await self._observe()
         state = self.desires.state()
+        if not state["enabled"]:
+            return
+        evidence, fingerprint, scope = await self._observe()
         if state["status"] == "paused":
             state = self.desires.wake_for_new_evidence(fingerprint, evidence)
         if state["status"] in {"paused", "active"} and state["waiting_task_id"]:
@@ -360,9 +364,9 @@ class CompanionAutonomyController:
                                      })
         assert isinstance(decision, AutonomyDecision)
         latest = self.desires.state()
-        if latest["status"] == "paused" and latest["pause_reason"] == "用户暂停":
-            decision = AutonomyDecision(action="pause", reason="用户暂停",
-                                        public_update="这一轮结束后已暂停自主推进。",
+        if not latest["enabled"]:
+            decision = AutonomyDecision(action="pause", reason="用户停止",
+                                        public_update="这一轮结束后已停止自主推进。",
                                         tension=latest["tension"])
         elif decision.action == "continue" and tool_count == 0:
             decision = AutonomyDecision(action="pause", reason="本轮没有新的工具观察或行动，等待新证据",
@@ -393,7 +397,8 @@ class CompanionAutonomyController:
             except RuntimeError as exc:
                 decision = AutonomyDecision(
                     action="pause", reason=f"A 任务项目作用域签发失败：{exc}",
-                    public_update="项目作用域未能签发给 A，已暂停派发并保留目标与证据。",
+                    public_update=f"A 的项目作用域签发失败（项目 {project_id}）：{exc}。"
+                                  "B 会等待项目状态或工作区发生变化后重新判断。",
                     tension=decision.tension,
                 )
             else:

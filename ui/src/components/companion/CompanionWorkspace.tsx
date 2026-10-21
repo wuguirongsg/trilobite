@@ -456,17 +456,20 @@ export default function CompanionWorkspace() {
         </div>}
         {bTrace.error && <div className="companion-workspace__error" role="alert">读取 B 执行过程失败：{bTrace.error}</div>}
         {current && <div className="companion-workspace__desire" role="status">
-          <div className="companion-workspace__desire-text"><strong>B 的长期目标 · {outdatedHost || desireLoadError ? "状态未连接" : !desire ? "正在读取" : desire.status === "running" ? "正在推进" : desire.status === "active" ? "等待下一轮" : desire.status === "paused" ? "已暂停" : desire.status === "satisfied" ? "已满足" : "暂无目标"}</strong>
-            <span>{outdatedHost ? OUTDATED_HOST_MESSAGE : desireLoadError || desire?.statement || (desire ? "B 正在观察已授权的环境；没有足够依据时保持暂停。" : "正在连接 B 的自主状态…")}</span>
+          <div className="companion-workspace__desire-text"><strong>B 的长期欲望 · {outdatedHost || desireLoadError ? "状态未连接" : !desire ? "正在读取" : !desire.enabled ? "已停止" : desire.status === "running" ? "正在推进" : desire.status === "active" ? "等待下一轮" : desire.status === "paused" ? "等待触发" : desire.status === "satisfied" ? "目标已满足" : "暂无目标"}</strong>
+            <span>{outdatedHost ? OUTDATED_HOST_MESSAGE : desireLoadError || (desire?.statement ? `当前目标：${desire.statement}` : desire ? "B 正在观察已授权的环境；有足够依据时会形成目标。" : "正在连接 B 的自主状态…")}</span>
             {desire?.why_now && <small>依据：{desire.why_now}</small>}
-            {desire?.pause_reason && <small>{desire.pause_reason}</small>}
+            {desire?.success_signal && <small>完成信号：{desire.success_signal}</small>}
+            {desire?.desire_id && <small>未满足程度（B 估计）：{Math.round(desire.tension * 100)}%</small>}
+            {desire?.pause_reason && desire.pause_reason !== "用户停止" && <small>当前等待：{desire.pause_reason}</small>}
           </div>
           <div className="companion-workspace__desire-actions">
             {conversationId !== COMPANION_HOME_ID && <button type="button" onClick={() => setConversationId(COMPANION_HOME_ID)}>查看自主轨迹</button>}
-            {desire?.desire_id && desire.status !== "satisfied" && <button type="button" disabled={controllingDesire}
-              onClick={() => void controlDesire(desire.status === "paused" ? "resume" : "pause")}>
-              {desire.status === "paused" ? <Play size={14} /> : <Pause size={14} />}
-              {desire.status === "paused" ? "继续" : "暂停"}
+            {desire && !outdatedHost && !desireLoadError && <button type="button" role="switch" aria-label="B 自主运行" aria-checked={desire.enabled}
+              className="companion-workspace__drive-switch" disabled={controllingDesire}
+              onClick={() => void controlDesire(desire.enabled ? "pause" : "resume")}>
+              <span className="companion-workspace__drive-track" aria-hidden="true" />
+              {desire.enabled ? "启用" : "停止"}
             </button>}
           </div>
         </div>}

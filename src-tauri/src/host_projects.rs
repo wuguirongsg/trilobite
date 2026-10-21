@@ -83,6 +83,24 @@ fn validate_task_project_choice(
     Err(err(StatusCode::FORBIDDEN, "task_project_not_authorized", "task project outside B conversation scope"))
 }
 
+fn task_project_root(
+    conn: &rusqlite::Connection, project_id: &str,
+) -> Result<String, (StatusCode, Json<HostErrorBody>)> {
+    let path = crate::commands::projects::project_workspace_path(conn, project_id)
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "project_unavailable", "project not found"))?;
+    // A registered project may contain tasks and materials without a local folder.
+    // Freeze that logical scope as an empty root; it never grants filesystem access.
+    if path.as_os_str().is_empty() {
+        return Ok(String::new());
+    }
+    if !path.is_absolute() {
+        return Err(err(StatusCode::CONFLICT, "project_workspace_unavailable", "project folder path is not absolute"));
+    }
+    path.canonicalize().ok().filter(|root| root.is_dir())
+        .map(|root| root.to_string_lossy().into_owned())
+        .ok_or_else(|| err(StatusCode::CONFLICT, "project_workspace_unavailable", "project folder is unavailable"))
+}
+
 fn read_task_scope(
     state: &AppState, task_id: &str,
 ) -> Result<CompanionTaskScope, (StatusCode, Json<HostErrorBody>)> {
@@ -97,10 +115,8 @@ fn read_task_scope(
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "task_scope_missing", "task project scope not found"))?;
     read_companion_project_scope(state, &conversation_id)
         .map_err(|_| err(StatusCode::FORBIDDEN, "companion_conversation_unavailable", "B conversation unavailable"))?;
-    let current_root = crate::commands::projects::project_workspace_path(&conn, &project_id)
-        .and_then(|path| path.canonicalize().ok())
-        .ok_or_else(|| err(StatusCode::FORBIDDEN, "task_project_unavailable", "task project unavailable"))?;
-    if current_root.to_string_lossy() != root_path {
+    let current_root = task_project_root(&conn, &project_id)?;
+    if current_root != root_path {
         return Err(err(StatusCode::CONFLICT, "task_project_moved", "task project workspace changed"));
     }
     Ok(CompanionTaskScope {
@@ -137,13 +153,11 @@ pub async fn issue_companion_task_scope(
     let conn = crate::commands::projects::open_trilobite_db(&state.app_data_dir)
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, "projects_db", &e))?;
     task_scope_table(&conn)?;
-    let root = crate::commands::projects::project_workspace_path(&conn, &input.project_id)
-        .and_then(|path| path.canonicalize().ok())
-        .ok_or_else(|| err(StatusCode::NOT_FOUND, "project_unavailable", "project workspace unavailable"))?;
+    let root = task_project_root(&conn, &input.project_id)?;
     conn.execute(
         "INSERT OR IGNORE INTO companion_task_scopes (task_id, conversation_id, project_id, root_path, version, created_at)
          VALUES (?1, ?2, ?3, ?4, 1, ?5)",
-        params![input.task_id, input.conversation_id, input.project_id, root.to_string_lossy().as_ref(),
+        params![input.task_id, input.conversation_id, input.project_id, root,
                 std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as i64],
     ).map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, "task_scope_db", &e.to_string()))?;
     let scope = read_task_scope(&state, &input.task_id)?;
@@ -191,6 +205,7 @@ pub struct ProjectDiscoveryItem {
     pub task_done_count: i64,
     pub material_count: i64,
     pub is_active: Option<bool>,
+    pub workspace_available: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -418,13 +433,16 @@ fn bound_project_root(
 ) -> Result<PathBuf, (StatusCode, Json<HostErrorBody>)> {
     let conn = crate::commands::projects::open_trilobite_db(&state.app_data_dir)
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, "projects_db", &e))?;
-    crate::commands::projects::project_workspace_path(&conn, &binding.project_id).ok_or_else(|| {
-        err(
-            StatusCode::FORBIDDEN,
-            "project_not_found",
-            "bound project no longer exists",
-        )
-    })
+    let root = crate::commands::projects::project_workspace_path(&conn, &binding.project_id)
+        .ok_or_else(|| err(StatusCode::FORBIDDEN, "project_not_found", "bound project no longer exists"))?;
+    if root.as_os_str().is_empty() {
+        return Err(err(StatusCode::CONFLICT, "project_workspace_unavailable", "project has no local folder"));
+    }
+    if !root.is_absolute() {
+        return Err(err(StatusCode::CONFLICT, "project_workspace_unavailable", "project folder path is not absolute"));
+    }
+    root.canonicalize().ok().filter(|path| path.is_dir())
+        .ok_or_else(|| err(StatusCode::CONFLICT, "project_workspace_unavailable", "project folder is unavailable"))
 }
 
 pub async fn conversation_project_scope(
@@ -537,6 +555,8 @@ pub async fn project_discovery(
         .skip(offset)
         .take(limit)
         .map(|project| ProjectDiscoveryItem {
+            workspace_available: project.path.as_deref()
+                .is_some_and(|path| FsPath::new(path).is_absolute() && FsPath::new(path).is_dir()),
             id: project.id,
             title: project.title,
             kind: project.kind,
@@ -571,6 +591,12 @@ fn require_global_home_scope(
 }
 
 fn resolve_companion_read_path(root: &FsPath, relative: &str) -> Result<PathBuf, (StatusCode, Json<HostErrorBody>)> {
+    if root.as_os_str().is_empty() {
+        return Err(err(StatusCode::CONFLICT, "project_workspace_unavailable", "project has no local folder"));
+    }
+    if !root.is_absolute() {
+        return Err(err(StatusCode::CONFLICT, "project_workspace_unavailable", "project folder path is not absolute"));
+    }
     let root = root.canonicalize().map_err(|_| err(StatusCode::NOT_FOUND, "project_workspace_unavailable", "project workspace unavailable"))?;
     let path = FsPath::new(relative);
     if path.is_absolute() || path.components().any(|part| matches!(part, std::path::Component::ParentDir)) {
@@ -1728,6 +1754,21 @@ pub async fn change_proposal_status(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn companion_task_scope_accepts_logical_projects_without_file_access() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE projects (id TEXT PRIMARY KEY, path TEXT NOT NULL, status TEXT NOT NULL);")
+            .unwrap();
+        conn.execute("INSERT INTO projects (id, path, status) VALUES ('logical', '', 'active')", [])
+            .unwrap();
+        conn.execute("INSERT INTO projects (id, path, status) VALUES ('relative', 'repo', 'active')", [])
+            .unwrap();
+        assert_eq!(task_project_root(&conn, "logical").unwrap(), "");
+        assert_eq!(task_project_root(&conn, "relative").unwrap_err().0, StatusCode::CONFLICT);
+        assert_eq!(task_project_root(&conn, "missing").unwrap_err().0, StatusCode::NOT_FOUND);
+        assert_eq!(resolve_companion_read_path(FsPath::new(""), "").unwrap_err().0, StatusCode::CONFLICT);
+    }
 
     #[test]
     fn task_project_choice_is_global_only_for_b_home() {

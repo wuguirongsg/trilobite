@@ -6,6 +6,7 @@
 - 已绑定项目 → 该项目的工作区路径（Host 持久化 binding 为唯一权威）；
 - 未绑定对话 → 应用级草稿根 ``data_root()/projects/default/scratch``，
   **不指向任何项目仓**（这类对话与项目无关）；
+- A 绑定无本地目录的逻辑项目 → 任务独立草稿根，不把当前目录当项目仓；
 - 无 run 上下文（HTTP 端点、后台任务、CLI）→ 回落进程 ``TLB_VAULT_PATH``，
   保持既有行为不变。
 
@@ -16,6 +17,7 @@ from __future__ import annotations
 
 from contextvars import ContextVar, Token
 from dataclasses import dataclass
+import hashlib
 from pathlib import Path
 
 # 未绑定对话的数据分桶名（与 core/paths.py 的历史默认值保持一致）。
@@ -30,6 +32,7 @@ __all__ = [
     "reset_run_workspace",
     "set_run_workspace",
     "unbound_scratch_root",
+    "companion_task_scratch_root",
     "workspace_project_id",
     "workspace_project_title",
     "workspace_root",
@@ -105,6 +108,19 @@ def unbound_scratch_root() -> Path:
         return scratch_dir(UNBOUND_PROJECT_ID).resolve()
     except OSError:
         return (data_root() / "projects" / UNBOUND_PROJECT_ID / "scratch").resolve()
+
+
+def companion_task_scratch_root(task_id: str) -> Path:
+    """Isolated scratch for a task on a registered project without a local folder."""
+    from tlb_agent.core.paths import data_root
+
+    bucket = hashlib.sha256(task_id.encode()).hexdigest()[:32]
+    root = (data_root() / "companion-task-scratch" / bucket).resolve()
+    try:
+        root.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        pass  # A file tool will report the storage error without broadening scope.
+    return root
 
 
 def workspace_root() -> Path:

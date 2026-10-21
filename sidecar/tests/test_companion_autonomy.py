@@ -29,15 +29,17 @@ def test_desire_is_durable_and_user_pause_wins_over_inflight_cycle(tmp_path):
     running = store.begin_cycle()
     assert running["cycle_no"] == 1
     assert store.control("pause")["status"] == "paused"
+    assert store.state()["enabled"] is False
     finished = store.finish_cycle(
         desire_id=formed["desire_id"], status="active", tension=0.4,
         reason="再看一次", next_wake_at=time.time() + 60,
     )
     assert finished["status"] == "paused"
-    assert finished["pause_reason"] == "用户暂停"
+    assert finished["pause_reason"] == "用户停止"
     assert CompanionDesireStore(path).state()["desire_id"] == formed["desire_id"]
     resumed = store.control("resume")
     assert resumed["status"] == "active"
+    assert resumed["enabled"] is True
     assert store.begin_cycle()["cycle_no"] == 2
 
 
@@ -73,7 +75,7 @@ def test_a_result_wakes_only_matching_waiting_desire(tmp_path):
     assert store.wake_after_a("task-1", "completed")["status"] == "active"
 
 
-def test_manual_resume_cannot_duplicate_a_task(tmp_path):
+def test_switch_off_while_waiting_a_does_not_duplicate_task(tmp_path):
     store = CompanionDesireStore(tmp_path / "runs.db")
     formed = store.form(statement="调查", why_now="有未完成任务", success_signal="报告",
                         tension=0.6, evidence=[{"evidence_id": "project:one"}],
@@ -81,12 +83,40 @@ def test_manual_resume_cannot_duplicate_a_task(tmp_path):
     store.begin_cycle()
     store.finish_cycle(desire_id=formed["desire_id"], status="paused", tension=0.6,
                        reason="等待 A 回报", next_wake_at=None, waiting_task_id="task-1")
-    assert store.control("resume")["status"] == "active"
-    assert store.reconcile_waiting_task("task-1", False)["status"] == "paused"
+    stopped = store.control("pause")
+    assert stopped["enabled"] is False
+    assert store.wake_after_a("task-1", "completed")["status"] == "paused"
+    assert store.control("resume")["status"] == "paused"
+    assert store.state()["enabled"] is True
     assert store.state()["waiting_task_id"] == "task-1"
     store.wake_after_a("task-1", "completed")
     assert store.state()["status"] == "active"
     assert store.state()["waiting_task_id"] is None
+
+
+def test_switch_can_stop_before_a_desire_exists_and_survive_restart(tmp_path):
+    path = tmp_path / "runs.db"
+    store = CompanionDesireStore(path)
+    stopped = store.control("pause")
+    assert stopped["enabled"] is False
+    assert stopped["status"] == "no_goal"
+    assert CompanionDesireStore(path).state()["enabled"] is False
+    assert store.control("resume")["enabled"] is True
+
+
+def test_legacy_user_pause_migrates_to_stopped_switch(tmp_path):
+    import sqlite3
+
+    path = tmp_path / "runs.db"
+    store = CompanionDesireStore(path)
+    store.form(statement="调查", why_now="有依据", success_signal="报告",
+               tension=0.5, evidence=[{"evidence_id": "project:one"}], observation_hash="v1")
+    with sqlite3.connect(path) as conn:
+        conn.execute("UPDATE companion_desire_state SET status='paused', pause_reason='用户暂停'")
+        conn.execute("ALTER TABLE companion_desire_state DROP COLUMN enabled")
+    reopened = CompanionDesireStore(path)
+    assert reopened.state()["enabled"] is False
+    assert reopened.state()["pause_reason"] == "用户停止"
 
 
 def test_blocked_a_task_releases_wait_for_new_evidence(tmp_path):
@@ -167,6 +197,38 @@ def test_global_home_observes_project_pages_without_binding(monkeypatch, tmp_pat
     assert offsets == [(50, 0), (50, 1)]
     assert [item["evidence_id"] for item in evidence] == ["project:one", "project:two"]
     assert scope == (None, None)
+
+
+def test_workspace_becoming_available_wakes_failed_delegation(monkeypatch, tmp_path):
+    path = tmp_path / "runs.db"
+    desires = CompanionDesireStore(path)
+    controller = CompanionAutonomyController(desires, CompanionMessageStore(path))
+    available = False
+    monkeypatch.setattr(companion_autonomy.host_client, "ensure_companion_home", lambda: {})
+    monkeypatch.setattr(companion_autonomy.host_client, "get_companion_project_scope",
+                        lambda _id: {"binding": None})
+
+    def discoveries(*, limit, offset):
+        return {"projects": [{"id": "one", "title": "One", "workspaceAvailable": available}],
+                "total": 1, "nextOffset": None}
+
+    monkeypatch.setattr(companion_autonomy.host_client, "list_project_discoveries", discoveries)
+    first_evidence, first_hash, _ = asyncio.run(controller._observe())
+    formed = desires.form(statement="核对项目", why_now="项目状态待核", success_signal="有验证结果",
+                          tension=0.5, evidence=first_evidence, observation_hash=first_hash)
+    desires.begin_cycle()
+    desires.finish_cycle(desire_id=formed["desire_id"], status="paused", tension=0.5,
+                         reason="A 任务项目作用域签发失败", next_wake_at=None)
+    available = True
+    cycles = []
+
+    async def cycle(scope):
+        cycles.append(scope)
+
+    monkeypatch.setattr(controller, "_cycle", cycle)
+    asyncio.run(controller.tick())
+    assert cycles == [(None, None)]
+    assert desires.state()["status"] == "active"
 
 
 def test_formation_runs_before_any_user_message(monkeypatch, tmp_path):

@@ -44,6 +44,7 @@ export interface CompanionDesire {
   tension: number;
   evidence: Array<Record<string, unknown>>;
   status: "no_goal" | "active" | "running" | "paused" | "satisfied";
+  enabled: boolean;
   pause_reason: string;
   cycle_no: number;
   waiting_task_id: string | null;

@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS companion_desire_state (
     evidence_json TEXT NOT NULL DEFAULT '[]',
     observation_hash TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL CHECK(status IN ('no_goal', 'active', 'running', 'paused', 'satisfied')),
+    enabled INTEGER NOT NULL DEFAULT 1,
     pause_reason TEXT NOT NULL DEFAULT '',
     cycle_no INTEGER NOT NULL DEFAULT 0,
     waiting_task_id TEXT,
@@ -56,6 +57,11 @@ class CompanionDesireStore:
         with self._connect() as conn:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.executescript(_SCHEMA)
+            columns = {row[1] for row in conn.execute("PRAGMA table_info(companion_desire_state)")}
+            if "enabled" not in columns:
+                conn.execute("ALTER TABLE companion_desire_state ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1")
+                conn.execute("UPDATE companion_desire_state SET enabled=0, pause_reason='用户停止' "
+                             "WHERE status='paused' AND pause_reason='用户暂停'")
 
     @contextmanager
     def _connect(self):
@@ -80,10 +86,12 @@ class CompanionDesireStore:
             return {"conversation_id": HOME_CONVERSATION_ID, "desire_id": None,
                     "statement": "", "why_now": "", "success_signal": "", "tension": 0,
                     "evidence": [], "observation_hash": "", "status": "no_goal",
+                    "enabled": True,
                     "pause_reason": "尚无已验证的环境依据", "cycle_no": 0,
                     "next_wake_at": None, "waiting_task_id": None,
                     "created_at": None, "updated_at": None}
         result = dict(row)
+        result["enabled"] = bool(result["enabled"])
         result["evidence"] = json.loads(result.pop("evidence_json"))
         return result
 
@@ -170,7 +178,7 @@ class CompanionDesireStore:
             conn.execute("BEGIN IMMEDIATE")
             row = conn.execute("SELECT * FROM companion_desire_state WHERE conversation_id = ?",
                                (HOME_CONVERSATION_ID,)).fetchone()
-            if row is None or row["status"] != "active" or (row["next_wake_at"] or 0) > now:
+            if row is None or not row["enabled"] or row["status"] != "active" or (row["next_wake_at"] or 0) > now:
                 return None
             conn.execute("UPDATE companion_desire_state SET status='running', cycle_no=cycle_no+1, "
                          "updated_at=? WHERE conversation_id=?", (now, HOME_CONVERSATION_ID))
@@ -190,8 +198,8 @@ class CompanionDesireStore:
             if row is None or row["desire_id"] != desire_id:
                 raise ValueError("desire_changed")
             # An explicit user pause wins over an in-flight cycle's conclusion.
-            if row["status"] == "paused" and row["pause_reason"] == "用户暂停":
-                status, reason, next_wake_at = "paused", "用户暂停", None
+            if not row["enabled"]:
+                status, reason, next_wake_at = "paused", "用户停止", None
             elif row["status"] != "running":
                 raise ValueError("desire_not_running")
             conn.execute("UPDATE companion_desire_state SET status=?, tension=?, pause_reason=?, "
@@ -211,28 +219,41 @@ class CompanionDesireStore:
             conn.execute("BEGIN IMMEDIATE")
             row = conn.execute("SELECT * FROM companion_desire_state WHERE conversation_id = ?",
                                (HOME_CONVERSATION_ID,)).fetchone()
-            if row is None or row["desire_id"] is None:
-                return self.state()
-            if action == "pause" and row["status"] in {"active", "running"}:
-                conn.execute("UPDATE companion_desire_state SET status='paused', pause_reason='用户暂停', "
-                             "next_wake_at=NULL, updated_at=? WHERE conversation_id=?",
-                             (now, HOME_CONVERSATION_ID))
-                self._event(conn, row["desire_id"], "user_paused", {}, now)
-            elif action == "resume" and row["status"] == "paused":
-                conn.execute("UPDATE companion_desire_state SET status='active', pause_reason='', "
-                             "next_wake_at=?, updated_at=? WHERE conversation_id=?",
-                             (now, now, HOME_CONVERSATION_ID))
-                self._event(conn, row["desire_id"], "user_resumed", {}, now)
+            if row is None:
+                conn.execute("INSERT INTO companion_desire_state(conversation_id, status, enabled, "
+                             "created_at, updated_at) VALUES (?, 'no_goal', ?, ?, ?)",
+                             (HOME_CONVERSATION_ID, int(action == "resume"), now, now))
+                self._event(conn, None, "user_enabled" if action == "resume" else "user_stopped", {}, now)
+            elif action == "pause" and row["enabled"]:
+                if row["status"] in {"active", "running"}:
+                    conn.execute("UPDATE companion_desire_state SET enabled=0, status='paused', "
+                                 "pause_reason='用户停止', next_wake_at=NULL, updated_at=? "
+                                 "WHERE conversation_id=?", (now, HOME_CONVERSATION_ID))
+                else:
+                    conn.execute("UPDATE companion_desire_state SET enabled=0, updated_at=? "
+                                 "WHERE conversation_id=?", (now, HOME_CONVERSATION_ID))
+                self._event(conn, row["desire_id"], "user_stopped", {}, now)
+            elif action == "resume" and not row["enabled"]:
+                if row["status"] == "paused":
+                    reason = "等待 A 回报" if row["waiting_task_id"] else ""
+                    status = "paused" if row["waiting_task_id"] else "active"
+                    conn.execute("UPDATE companion_desire_state SET enabled=1, status=?, pause_reason=?, "
+                                 "next_wake_at=?, updated_at=? WHERE conversation_id=?",
+                                 (status, reason, None if reason else now, now, HOME_CONVERSATION_ID))
+                else:
+                    conn.execute("UPDATE companion_desire_state SET enabled=1, updated_at=? "
+                                 "WHERE conversation_id=?", (now, HOME_CONVERSATION_ID))
+                self._event(conn, row["desire_id"], "user_enabled", {}, now)
         return self.state()
 
     def wake_after_a(self, task_id: str, task_status: str) -> dict[str, Any]:
         now = time.time()
         with self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
-            row = conn.execute("SELECT desire_id, status, pause_reason, waiting_task_id "
+            row = conn.execute("SELECT desire_id, status, pause_reason, waiting_task_id, enabled "
                                "FROM companion_desire_state WHERE conversation_id=?",
                                (HOME_CONVERSATION_ID,)).fetchone()
-            if row and row["status"] == "paused" and row["pause_reason"] == "等待 A 回报" \
+            if row and row["enabled"] and row["status"] == "paused" and row["pause_reason"] == "等待 A 回报" \
                     and row["waiting_task_id"] == task_id and task_status == "completed":
                 conn.execute("UPDATE companion_desire_state SET status='active', pause_reason='', "
                              "waiting_task_id=NULL, next_wake_at=?, updated_at=? "
@@ -277,11 +298,11 @@ class CompanionDesireStore:
         now = time.time()
         with self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
-            row = conn.execute("SELECT desire_id, status, pause_reason, observation_hash, evidence_json "
+            row = conn.execute("SELECT desire_id, status, pause_reason, observation_hash, evidence_json, enabled "
                                "FROM companion_desire_state WHERE conversation_id=?",
                                (HOME_CONVERSATION_ID,)).fetchone()
-            if row and row["status"] == "paused" and row["pause_reason"] not in {
-                "用户暂停", "等待 A 回报", "上次执行中断，请核对工具记录后继续",
+            if row and row["enabled"] and row["status"] == "paused" and row["pause_reason"] not in {
+                "用户停止", "用户暂停", "等待 A 回报", "上次执行中断，请核对工具记录后继续",
                 "执行中断或失败，请核对工具记录",
             } and row["observation_hash"] != observation_hash:
                 original = json.loads(row["evidence_json"])
