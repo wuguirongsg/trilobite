@@ -140,7 +140,21 @@
     "conv_model_tooltip": "本对话已绑定专属模型，仅此对话使用，下一轮生效",
     "llm_no_conv": "未选择对话，切换将作用于新对话",
     "llm_no_key": "未配置密钥",
-    "llm_clear": "清除绑定（回落全局默认）"
+    "llm_clear": "清除绑定（回落全局默认）",
+    "approval_title": "执行审批方式（仅当前会话生效）",
+    "approval_scope": "审批方式 · 当前对话",
+    "approval_no_conv": "未选择对话，先新建或选择一个对话",
+    "approval_label_user": "审批：人工",
+    "approval_label_auto": "审批：帮我",
+    "approval_label_full": "审批：完全",
+    "approval_name_user": "人工审批",
+    "approval_name_auto": "帮我批准",
+    "approval_name_full": "完全访问",
+    "approval_user_desc": "需要授权时由你决定",
+    "approval_auto_desc": "由独立智能体逐项审查，无法确认就拒绝",
+    "approval_full_desc": "跳过审批直接执行（不是沙箱）",
+    "approval_note": "仅当前会话生效；不会扩大项目或系统权限。",
+    "approval_save_failed": "切换失败，已恢复原状态"
   },
   "statusbar": {
     "branch": "当前分支",

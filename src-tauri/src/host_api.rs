@@ -488,12 +488,12 @@ pub async fn start(app: AppHandle) -> Result<(u16, String), String> {
             get(crate::host_projects::conversation_llm_override),
         )
         .route(
-            "/projects/discovery",
-            get(crate::host_projects::project_discovery),
+            "/conversations/:session_id/approval-mode",
+            get(crate::host_projects::conversation_approval_mode),
         )
         .route(
-            "/projects/:project_id/snapshot",
-            get(crate::host_projects::project_snapshot),
+            "/projects/discovery",
+            get(crate::host_projects::project_discovery),
         )
         .route(
             "/companion/projects/:project_id/inspect",
@@ -502,6 +502,10 @@ pub async fn start(app: AppHandle) -> Result<(u16, String), String> {
         .route(
             "/companion/projects/:project_id/files",
             get(crate::host_projects::companion_project_file),
+        )
+        .route(
+            "/projects/:project_id/snapshot",
+            get(crate::host_projects::project_snapshot),
         )
         .route(
             "/projects/:project_id/materials/:material_id/content",

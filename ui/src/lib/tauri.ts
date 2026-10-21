@@ -83,6 +83,15 @@ export interface LlmGenerationOptions {
 }
 
 /** 对话级模型绑定：该对话后续回合使用的模型内联快照（REQ-29）。 */
+/**
+ * 会话级执行审批档位。
+ *
+ * - `user`：每次需要授权时问用户（历史默认）
+ * - `auto_review`：由独立审查智能体逐项判定，无法确认即拒绝
+ * - `full`：跳过审批直接执行，**不是沙箱**
+ */
+export type ApprovalMode = "user" | "auto_review" | "full";
+
 export interface ConversationLlmOverride {
   provider: string;
   model: string;
@@ -364,6 +373,14 @@ export const api = {
   /** 设置/清除某对话的模型绑定；传 null 清除，回落全局默认。 */
   setConvLlm: (id: string, llmOverride: ConversationLlmOverride | null, owner?: "main_agent" | "companion") =>
     invoke<unknown>("set_conv_llm", { id, llmOverride, owner }),
+
+  /** 设置某对话的执行审批档位（会话级，下一轮生效）。 */
+  setConvApprovalMode: (id: string, mode: ApprovalMode, owner?: "main_agent" | "companion") =>
+    invoke<ApprovalMode>("set_conv_approval_mode", { id, mode, owner }),
+
+  /** 读取某对话当前的执行审批档位；缺省 user。 */
+  getConvApprovalMode: (id: string, owner?: "main_agent" | "companion") =>
+    invoke<ApprovalMode>("get_conv_approval_mode", { id, owner }),
 
   saveLlmProfile: (
     provider: string,

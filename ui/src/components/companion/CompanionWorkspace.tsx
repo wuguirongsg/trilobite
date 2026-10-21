@@ -10,6 +10,7 @@ import { getLlmCapabilities, resolveSidecarPort, type LlmCapabilities } from "..
 import type { ProjectSummary } from "../../types";
 import { AuthAttentionQueue, type AuthAttentionItem } from "../agent/AuthAttentionQueue";
 import { ConversationLlmSelector } from "../agent/ConversationLlmSelector";
+import { ConversationApprovalSelector } from "../agent/ConversationApprovalSelector";
 import { ReasoningSelector } from "../agent/ReasoningSelector";
 import { CompanionRunTrace, unresolvedAuthEvents, useCompanionRunTrace } from "./CompanionRunTrace";
 import {
@@ -512,6 +513,11 @@ export default function CompanionWorkspace() {
             <ReasoningSelector capabilities={llmCapabilities} value={reasoningEffort}
               onChange={(value) => void changeReasoningEffort(value)} disabled={!current || sending} />
             <ConversationLlmSelector placement="up" conversationId={conversationId} owner="companion" />
+              <ConversationApprovalSelector
+                placement="up"
+                conversationId={conversationId}
+                owner="companion"
+              />
           </div>
         </div>
       </section>

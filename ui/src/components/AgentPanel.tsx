@@ -63,6 +63,7 @@ import { VoiceControls } from "./agent/VoiceControls";
 import { ContextUsageMeter } from "./agent/ContextUsageMeter";
 import { ConversationNote } from "./agent/ConversationNote";
 import { ConversationLlmSelector } from "./agent/ConversationLlmSelector";
+import { ConversationApprovalSelector } from "./agent/ConversationApprovalSelector";
 import { ReasoningSelector } from "./agent/ReasoningSelector";
 import type { Attachment, Mention, Message } from "./agent/types";
 
@@ -787,6 +788,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                     </div>
                     <div className="flex items-center gap-1 flex-shrink-0">
                       <ConversationLlmSelector placement="up" />
+                <ConversationApprovalSelector placement="up" />
                       <VoiceControls key={convId} conversationId={convId} draft={input} onDraft={(text) => setDraft(convId, { text })} disabled={inputDisabled} inline />
                       {loading ? (
                         <button onClick={handleStop} title="停止生成" aria-label="停止生成"
@@ -982,6 +984,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                       </div>
                       <div className="flex items-center gap-1 flex-shrink-0">
                         <ConversationLlmSelector placement="up" />
+                <ConversationApprovalSelector placement="up" />
                         <VoiceControls key={convId} conversationId={convId} draft={input} onDraft={(text) => setDraft(convId, { text })} disabled={inputDisabled} inline />
                         {loading ? (
                           <button onClick={handleStop} title="停止生成" aria-label="停止生成"
@@ -1240,6 +1243,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
               </div>
               <div className="flex items-center gap-1 flex-shrink-0">
                 <ConversationLlmSelector placement="up" />
+                <ConversationApprovalSelector placement="up" />
                 <VoiceControls key={convId} conversationId={convId} draft={input} onDraft={(text) => setDraft(convId, { text })} disabled={inputDisabled} inline />
                 <button
                   onClick={() => void handleSend()}

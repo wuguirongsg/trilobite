@@ -932,6 +932,8 @@ pub fn run() {
             commands::conv_history::update_conversation_project_focus,
             commands::conv_history::set_conv_note,
             commands::conv_history::set_conv_llm,
+    commands::conv_history::set_conv_approval_mode,
+    commands::conv_history::get_conv_approval_mode,
             commands::conv_history::get_conversation_project_scope,
             commands::conv_history::update_conv_title,
             commands::conv_history::mark_conv_compressed,

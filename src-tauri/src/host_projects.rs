@@ -10,9 +10,9 @@ use std::path::{Path as FsPath, PathBuf};
 use tauri::{Emitter, Manager};
 
 use crate::commands::conv_history::{
-    read_companion_project_scope, read_conversation_llm_override,
-    read_conversation_project_scope, ConversationLlmOverride, ConversationProjectScope,
-    ProjectFocusScope,
+    read_companion_project_scope, read_conversation_approval_mode,
+    read_conversation_llm_override, read_conversation_project_scope, ApprovalMode,
+    ConversationLlmOverride, ConversationProjectScope, ProjectFocusScope,
 };
 use crate::commands::project_changes::{
     add_structure_nodes, create_change_proposal, create_context_candidate,
@@ -345,6 +345,18 @@ pub async fn conversation_llm_override(
     Ok(Json(read_conversation_llm_override(&state, &session_id)))
 }
 
+/// 读取对话的权威审批档位（供 sidecar 回合开始时解析）。缺省 `user`。
+///
+/// 这是只读通道：写入口只有 Tauri 命令 `set_conv_approval_mode`，
+/// 由真实用户界面触发，sidecar 与模型都无法经 Host API 改档。
+pub async fn conversation_approval_mode(
+    State(host): State<HostState>,
+    Path(session_id): Path<String>,
+) -> Result<Json<ApprovalMode>, (StatusCode, Json<HostErrorBody>)> {
+    let state = host.app.state::<AppState>();
+    Ok(Json(read_conversation_approval_mode(&state, &session_id)))
+}
+
 /// 项目发现目录：不要求 conversation binding，供全局对话先确认目标项目。
 ///
 /// 这个端点只能返回可用于消歧和绑定确认的轻量元数据，不能成为未绑定态读取
@@ -384,9 +396,11 @@ pub async fn project_discovery(
     }
 
     let limit = query.limit.unwrap_or(12).clamp(1, 50);
+    let offset = query.offset.unwrap_or(0).min(projects.len());
     let total = projects.len();
     let items = projects
         .into_iter()
+        .skip(offset)
         .take(limit)
         .map(|project| ProjectDiscoveryItem {
             id: project.id,
@@ -396,11 +410,9 @@ pub async fn project_discovery(
             status: project.status,
             stage: project.stage,
             updated_at: project.updated_at,
-    let offset = query.offset.unwrap_or(0).min(projects.len());
             requirement_count: project.requirement_count,
             task_count: project.task_count,
             task_done_count: project.task_done_count,
-        .skip(offset)
             material_count: project.material_count,
             is_active: project.is_active,
         })
@@ -409,23 +421,11 @@ pub async fn project_discovery(
     Ok(Json(ProjectDiscoveryResponse {
         projects: items,
         total,
+        next_offset: (offset + limit < total).then_some(offset + limit),
         untrusted_project_data: true,
     }))
 }
 
-pub async fn project_snapshot(
-    State(host): State<HostState>,
-    Path(project_id): Path<String>,
-    Query(query): Query<SessionQuery>,
-) -> Result<Json<ProjectSnapshot>, (StatusCode, Json<HostErrorBody>)> {
-    let state = host.app.state::<AppState>();
-    let (_binding, focus) = require_bound_project(&state, &query.session_id, &project_id)?;
-    let detail = get_project_detail(&state, &project_id).map_err(|e| {
-        next_offset: (offset + limit < total).then_some(offset + limit),
-        if e.contains("not found") || e.contains("no rows") {
-            err(StatusCode::NOT_FOUND, "project_unavailable", &e)
-        } else {
-            err(StatusCode::INTERNAL_SERVER_ERROR, "project_load_failed", &e)
 fn require_global_home_scope(
     session_id: &str,
     scope: &ConversationProjectScope,
@@ -592,6 +592,18 @@ pub async fn companion_project_inspection(
     })))
 }
 
+pub async fn project_snapshot(
+    State(host): State<HostState>,
+    Path(project_id): Path<String>,
+    Query(query): Query<SessionQuery>,
+) -> Result<Json<ProjectSnapshot>, (StatusCode, Json<HostErrorBody>)> {
+    let state = host.app.state::<AppState>();
+    let (_binding, focus) = require_bound_project(&state, &query.session_id, &project_id)?;
+    let detail = get_project_detail(&state, &project_id).map_err(|e| {
+        if e.contains("not found") || e.contains("no rows") {
+            err(StatusCode::NOT_FOUND, "project_unavailable", &e)
+        } else {
+            err(StatusCode::INTERNAL_SERVER_ERROR, "project_load_failed", &e)
         }
     })?;
 
@@ -1587,18 +1599,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn includes_context_description_for_bound_project_reads() {
-        let content = r#"{
-          "cells": [
-            {
-              "id": "n1",
-              "shape": "context-node",
-              "data": {
-                "id": "ctx-1",
-                "typeKey": "character",
-                "title": "Alice",
-                "description": "secret bio"
-    #[test]
     fn project_inspection_requires_unbound_global_b_home() {
         let unbound = ConversationProjectScope { binding: None, focus: None };
         assert!(require_global_home_scope("companion:b:home", &unbound).is_ok());
@@ -1635,6 +1635,18 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
+    #[test]
+    fn includes_context_description_for_bound_project_reads() {
+        let content = r#"{
+          "cells": [
+            {
+              "id": "n1",
+              "shape": "context-node",
+              "data": {
+                "id": "ctx-1",
+                "typeKey": "character",
+                "title": "Alice",
+                "description": "secret bio"
               }
             },
             {

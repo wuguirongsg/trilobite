@@ -76,6 +76,24 @@ impl Default for ConversationOwner {
     }
 }
 
+/// 执行审批档位：一次需要授权的工具调用由谁来决定。
+///
+/// - `User`：等用户点允许（历史默认，也是最保守的一档）
+/// - `AutoReview`：由独立审查智能体逐项判定，无法确认即拒绝
+/// - `Full`：跳过审批直接执行。**它不是沙箱**：凭据与监督层硬边界仍由
+///   独立于本字段的检查拒绝，本字段只影响“要不要先问人”。
+///
+/// 只由真实用户界面经 Tauri 命令写入；模型输出、网页内容、请求体与 A/B
+/// 内部指令都不能改档，sidecar 只有只读通道。
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ApprovalMode {
+    #[default]
+    User,
+    AutoReview,
+    Full,
+}
+
 /// 对话级模型绑定：该对话后续回合使用的模型配置（内联快照）。
 ///
 /// 为什么内联快照而非只存 profileKey：设置页的 profile 可以被再次编辑或删除，
@@ -163,6 +181,32 @@ fn write_index(dir: &std::path::Path, index: &[ConvMetaEntry]) -> Result<(), Str
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let json = serde_json::to_string(index).map_err(|e| e.to_string())?;
     atomic_write(&index_path(dir), json.as_bytes())
+}
+
+// ---- 执行审批档位（会话级） ----
+//
+// 用独立文件而不是塞进 `_index.json`：老索引不必迁移即可解释为 `user`，
+// 读档位也只是一次小文件读，不牵动会话列表的写路径。
+fn approval_modes_path(dir: &std::path::Path) -> std::path::PathBuf {
+    dir.join("_approval_modes.json")
+}
+
+fn read_approval_modes(
+    dir: &std::path::Path,
+) -> std::collections::BTreeMap<String, ApprovalMode> {
+    let Ok(raw) = fs::read_to_string(approval_modes_path(dir)) else {
+        return std::collections::BTreeMap::new();
+    };
+    serde_json::from_str(&raw).unwrap_or_default()
+}
+
+fn write_approval_modes(
+    dir: &std::path::Path,
+    modes: &std::collections::BTreeMap<String, ApprovalMode>,
+) -> Result<(), String> {
+    fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let json = serde_json::to_string(modes).map_err(|e| e.to_string())?;
+    atomic_write(&approval_modes_path(dir), json.as_bytes())
 }
 
 fn now_ms() -> i64 {
@@ -853,6 +897,9 @@ pub fn bind_conversation_project(
     owner: Option<ConversationOwner>,
     state: State<'_, AppState>,
 ) -> Result<ConvMetaEntry, String> {
+    if id == COMPANION_HOME_ID {
+        return Err("B autonomous home is global; bind a regular B conversation instead".into());
+    }
     if project_id.trim().is_empty() {
         return Err("project_id is required".into());
     }
@@ -896,9 +943,6 @@ pub fn unbind_conversation_project(
         return Err(
             "conversation already has messages; cannot unbind project — start a new chat".into(),
         );
-    }
-    if id == COMPANION_HOME_ID {
-        return Err("B autonomous home is global; bind a regular B conversation instead".into());
     }
     index[pos].project_binding = None;
     index[pos].project_focus = None;
@@ -964,6 +1008,52 @@ pub fn set_conv_llm(
     let entry = index[pos].clone();
     write_index(&dir, &index)?;
     Ok(entry)
+}
+
+/// 设置对话的执行审批档位。
+///
+/// 只写会话级配置：正在运行的回合继续用它启动时冻结的档位，下一次运行才生效。
+/// 这是唯一写入口，预期由真实用户界面调用；sidecar 只有只读通道。
+#[tauri::command]
+pub fn set_conv_approval_mode(
+    id: String,
+    mode: ApprovalMode,
+    owner: Option<ConversationOwner>,
+    state: State<'_, AppState>,
+) -> Result<ApprovalMode, String> {
+    let _guard = history_lock();
+    let dir = history_dir(&state);
+    let index = read_index(&dir);
+    let owner = requested_owner(owner, &id)?;
+    if !index.iter().any(|c| c.id == id && entry_belongs_to(c, owner)) {
+        return Err(format!("conversation not found: {id}"));
+    }
+    let mut modes = read_approval_modes(&dir);
+    // 默认档不落盘：缺省即 user，避免文件里堆满无意义的默认值。
+    if mode == ApprovalMode::User {
+        modes.remove(&id);
+    } else {
+        modes.insert(id, mode);
+    }
+    write_approval_modes(&dir, &modes)?;
+    Ok(mode)
+}
+
+/// 读取对话当前的审批档位（供界面初始化、切页或重连后校准）。
+#[tauri::command]
+pub fn get_conv_approval_mode(
+    id: String,
+    owner: Option<ConversationOwner>,
+    state: State<'_, AppState>,
+) -> Result<ApprovalMode, String> {
+    let _guard = history_lock();
+    let dir = history_dir(&state);
+    let index = read_index(&dir);
+    let owner = requested_owner(owner, &id)?;
+    if !index.iter().any(|c| c.id == id && entry_belongs_to(c, owner)) {
+        return Err(format!("conversation not found: {id}"));
+    }
+    Ok(read_approval_modes(&dir).get(&id).copied().unwrap_or_default())
 }
 
 /// 更新对话 FocusScope（同项目内），自动递增 scopeRevision
@@ -1033,6 +1123,14 @@ pub(crate) fn read_conversation_llm_override(
         .iter()
         .find(|c| c.id == id)
         .and_then(|c| c.llm_override.clone())
+}
+
+/// 读取对话的权威审批档位（供 Python 回合开始时解析）。缺省 `user`。
+pub(crate) fn read_conversation_approval_mode(state: &AppState, id: &str) -> ApprovalMode {
+    let _guard = history_lock();
+    let dir = history_dir_from_state(state);
+    migrate_project_histories_once(&state.app_data_dir, &dir);
+    read_approval_modes(&dir).get(id).copied().unwrap_or_default()
 }
 
 /// Host API / 内部：按 session_id 读取权威 scope。

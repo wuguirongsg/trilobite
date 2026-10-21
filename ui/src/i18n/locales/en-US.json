@@ -140,7 +140,21 @@
     "conv_model_tooltip": "This conversation is bound to its own model; applies to this conversation only, effective next turn",
     "llm_no_conv": "No conversation selected",
     "llm_no_key": "No API key",
-    "llm_clear": "Clear binding (fall back to global default)"
+    "llm_clear": "Clear binding (fall back to global default)",
+    "approval_title": "Execution approval mode (this conversation only)",
+    "approval_scope": "Approval · current conversation",
+    "approval_no_conv": "No conversation selected yet",
+    "approval_label_user": "Approval: ask me",
+    "approval_label_auto": "Approval: auto",
+    "approval_label_full": "Approval: full",
+    "approval_name_user": "Ask me",
+    "approval_name_auto": "Review for me",
+    "approval_name_full": "Full access",
+    "approval_user_desc": "You decide whenever an action needs authorization",
+    "approval_auto_desc": "A separate reviewer checks each request; unsure means denied",
+    "approval_full_desc": "Runs without asking (not a sandbox)",
+    "approval_note": "Applies to this conversation only; does not widen project or system permissions.",
+    "approval_save_failed": "Switch failed — reverted"
   },
   "statusbar": {
     "branch": "Current branch",

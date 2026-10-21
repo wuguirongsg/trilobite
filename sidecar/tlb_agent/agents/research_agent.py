@@ -40,6 +40,7 @@ from langchain_core.messages import (
 from langchain_core.tools import tool
 
 from tlb_agent.core.async_io import run_sync_write
+from tlb_agent.core import approval as approval_policy
 from tlb_agent.core.auth_gate import request_auth
 from tlb_agent.core.llm import (
     LOCAL_PROVIDERS,
@@ -804,20 +805,48 @@ async def _invoke_tool_with_parent_policy(
     tool_name = str(getattr(tool, "name", ""))
     prepared = _prepare_tool_args(tool_name, args, session_id)
     if await asyncio.to_thread(_tool_needs_auth, tool_name, prepared, session_id):
-        if auth_event_sink is None:
-            return "当前运行无法请求用户授权，该操作已取消。"
-        request_id = str(uuid.uuid4())
-        auth_event_sink(
-            "auth_required",
-            {
-                "request_id": request_id,
-                "name": tool_name,
-                "detail": _auth_detail(tool_name, prepared),
-            },
+        decision = await approval_policy.decide(
+            tool_name, prepared, session_id=session_id
         )
-        approved = await request_auth(request_id)
-        if not approved:
-            return "用户拒绝了执行授权，该操作已取消。"
+        if decision.kind == "ask_user":
+            if auth_event_sink is None:
+                return "当前运行无法请求用户授权，该操作已取消。"
+            request_id = str(uuid.uuid4())
+            auth_event_sink(
+                "auth_required",
+                {
+                    "request_id": request_id,
+                    "name": tool_name,
+                    "detail": _auth_detail(tool_name, prepared),
+                },
+            )
+            approved = await request_auth(request_id)
+            if not approved:
+                return "用户拒绝了执行授权，该操作已取消。"
+        elif decision.kind == "deny":
+            if auth_event_sink is not None:
+                auth_event_sink(
+                    "approval_decision",
+                    {
+                        "name": tool_name,
+                        "decision": "deny",
+                        "reason": decision.reason,
+                        "source": decision.source,
+                        "mode": approval_policy.current_mode(),
+                    },
+                )
+            return decision.reason
+        elif auth_event_sink is not None:
+            auth_event_sink(
+                "approval_decision",
+                {
+                    "name": tool_name,
+                    "decision": "allow",
+                    "reason": decision.reason,
+                    "source": decision.source,
+                    "mode": approval_policy.current_mode(),
+                },
+            )
         grant_error = await run_sync_write(_register_approved_tool_scope, tool_name, prepared, session_id)
         if grant_error:
             return grant_error
@@ -2355,11 +2384,16 @@ async def _run_chat_stream(req: ChatRequest) -> AsyncIterator[str]:
     config = await prepare_run_llm(req)
     session_token = bind_llm_session(req.session_id)
     override_token = bind_llm_override(config)
+    # 审批档位和模型绑定一样按 run 冻结：运行中改档只对下一次运行生效，
+    # 也保证同一轮里不会出现"前半段帮批、后半段直接执行"的混档。
+    approval_mode = await approval_policy.prepare_run_mode(req)
+    approval_token = approval_policy.bind_mode(approval_mode)
     try:
         async with aclosing(_run_chat_stream_body(req)) as stream:
             async for chunk in stream:
                 yield chunk
     finally:
+        approval_policy.reset_mode(approval_token)
         reset_llm_override(override_token)
         reset_llm_session(session_token)
 
@@ -3132,19 +3166,37 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                 if evolution_event is not None:
                     yield _sse(evolution_event)
                 yield _sse({"type": "tool_start", "name": tc["name"], "input": tc["args"]})
-                request_id = str(uuid.uuid4())
-                yield _sse({
-                    "type": "auth_required",
-                    "request_id": request_id,
-                    "name": tc["name"],
-                    "detail": _auth_detail(tc["name"], tc["args"]),
-                })
-                approved = await request_auth(request_id)
+                decision = await approval_policy.decide(
+                    tc["name"], tc["args"], session_id=req.session_id, user_intent=user_text
+                )
+                if decision.kind == "ask_user":
+                    request_id = str(uuid.uuid4())
+                    yield _sse({
+                        "type": "auth_required",
+                        "request_id": request_id,
+                        "name": tc["name"],
+                        "detail": _auth_detail(tc["name"], tc["args"]),
+                    })
+                    approved = await request_auth(request_id)
+                else:
+                    approved = decision.approved
+                    yield _sse({
+                        "type": "approval_decision",
+                        "name": tc["name"],
+                        "decision": decision.kind,
+                        "reason": decision.reason,
+                        "source": decision.source,
+                        "mode": approval_policy.current_mode(),
+                    })
                 execution_error: Exception | None = None
                 ok = True
                 try:
                     if not approved:
-                        output = "用户拒绝了执行授权，该操作已取消。"
+                        output = (
+                            decision.reason
+                            if decision.kind == "deny"
+                            else "用户拒绝了执行授权，该操作已取消。"
+                        )
                         ok = False
                     else:
                         grant_error = await run_sync_write(
