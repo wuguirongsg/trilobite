@@ -20,7 +20,9 @@ import logging
 import os
 import re
 import sys
+import threading
 import uuid
+from collections import OrderedDict
 from contextlib import aclosing, contextmanager
 from contextvars import ContextVar
 from datetime import datetime
@@ -893,6 +895,122 @@ def search_notes_semantic(query: str) -> str:
     return _search_workspace_semantic(query)
 
 
+# ── 技能正文的预算与会话级记忆 ──────────────────────────────────────────────
+# 技能正文是拼进 system prompt 的，而上下文压缩只作用于消息历史
+# （`_maybe_compress(messages, ...)`），所以这一层必须自己带预算：一旦跨轮累积，
+# 历史可以被压缩、技能正文却只增不减。
+SKILL_PROMPT_CHAR_BUDGET = 40_000
+
+# 显式 load_skill 的技能要跨轮保留。load_skill 只往本轮 ContextVar 里记 id，
+# 下一轮重新评分就可能丢掉，用户/模型刚读过的方法论白读一轮。按会话记 LRU。
+_EXPLICIT_SKILL_SESSIONS: "OrderedDict[str, OrderedDict[str, None]]" = OrderedDict()
+_EXPLICIT_SKILL_LOCK = threading.Lock()
+_MAX_EXPLICIT_SKILLS_PER_SESSION = 3
+_MAX_TRACKED_SKILL_SESSIONS = 200
+
+
+def _remember_explicit_skill(session_key: str, skill_id: str) -> None:
+    """记住本轮显式加载过的技能（会话级 LRU，最近使用在末尾）。"""
+    if not session_key or not skill_id:
+        return
+    with _EXPLICIT_SKILL_LOCK:
+        bucket = _EXPLICIT_SKILL_SESSIONS.get(session_key)
+        if bucket is None:
+            bucket = OrderedDict()
+            _EXPLICIT_SKILL_SESSIONS[session_key] = bucket
+        bucket.pop(skill_id, None)
+        bucket[skill_id] = None
+        while len(bucket) > _MAX_EXPLICIT_SKILLS_PER_SESSION:
+            bucket.popitem(last=False)
+        # 会话表本身也要有上限，否则进程活得越久条目越多。
+        _EXPLICIT_SKILL_SESSIONS.move_to_end(session_key)
+        while len(_EXPLICIT_SKILL_SESSIONS) > _MAX_TRACKED_SKILL_SESSIONS:
+            _EXPLICIT_SKILL_SESSIONS.popitem(last=False)
+
+
+def _explicit_skill_ids(session_key: str) -> list[str]:
+    """会话内显式加载过的技能，最近使用的在前。"""
+    if not session_key:
+        return []
+    with _EXPLICIT_SKILL_LOCK:
+        bucket = _EXPLICIT_SKILL_SESSIONS.get(session_key)
+        if not bucket:
+            return []
+        _EXPLICIT_SKILL_SESSIONS.move_to_end(session_key)
+        return list(reversed(bucket.keys()))
+
+
+def _reset_explicit_skill_sessions() -> None:
+    """清空会话级技能记忆（仅测试用）。"""
+    with _EXPLICIT_SKILL_LOCK:
+        _EXPLICIT_SKILL_SESSIONS.clear()
+
+
+def _append_skill_prompts_within_budget(
+    prompts: list[str],
+    loaded_ids: set[str],
+    candidates: list[tuple[str, str | None]],
+) -> int:
+    """按优先级追加技能正文，累计字符不超过 SKILL_PROMPT_CHAR_BUDGET。
+
+    超预算的**整条跳过**并记日志：截断一份技能比没有这份技能更危险，
+    模型会照着半截规则写。返回最终累计字符数。
+    """
+    used = sum(len(p) for p in prompts)
+    for skill_id, body in candidates:
+        if not body or skill_id in loaded_ids:
+            continue
+        cost = len(body)
+        if used + cost > SKILL_PROMPT_CHAR_BUDGET:
+            logger.warning(
+                "技能正文预算已满，跳过 %s（%d 字符；已用 %d / 预算 %d）",
+                skill_id,
+                cost,
+                used,
+                SKILL_PROMPT_CHAR_BUDGET,
+            )
+            continue
+        prompts.append(body)
+        loaded_ids.add(skill_id)
+        used += cost
+    return used
+
+
+async def _forced_skill_candidates(
+    enabled_skills: list[str],
+    session_key: str,
+    vault_path: str,
+) -> list[tuple[str, str | None]]:
+    """不受关键词评分影响的技能正文候选，按优先级排列。
+
+    1) `agent-generated-ui`：`render_ui` 是无条件绑定的工具，工具在手就必须带用法；
+    2) 显式 `load_skill` 过的技能（会话级 LRU，最近使用的优先）。
+
+    返回值与 `_append_skill_prompts_within_budget` 配套使用：正文可能为 None
+    （技能文件缺失），由预算函数跳过。
+    """
+    candidates: list[tuple[str, str | None]] = []
+    if "agent-generated-ui" in enabled_skills:
+        candidates.append(
+            (
+                "agent-generated-ui",
+                await asyncio.to_thread(
+                    load_skill_prompt, "agent-generated-ui", vault_path
+                ),
+            )
+        )
+    for explicit_id in _explicit_skill_ids(session_key):
+        if explicit_id not in enabled_skills:
+            continue
+        candidates.append(
+            (
+                explicit_id,
+                await asyncio.to_thread(load_skill_prompt, explicit_id, vault_path),
+            )
+        )
+    return candidates
+
+
 # Request-local state for dynamic skill/tool-pack loading. ContextVar keeps concurrent
 # chat requests isolated while still propagating into LangChain's async tool execution.
 _skill_state_context: ContextVar[dict | None] = ContextVar(
@@ -925,11 +1043,13 @@ def _set_request_tool_state(
     *,
     vault_path: str,
     tier: str,
+    session_key: str = "",
     loaded_skill_ids: set[str] | None = None,
     loaded_pack_ids: set[str] | None = None,
 ) -> tuple[dict, dict]:
     skill_state = {
         "vault_path": vault_path,
+        "session_key": session_key,
         "loaded_ids": set(loaded_skill_ids or set()),
     }
     pack_state = {
@@ -954,6 +1074,8 @@ def load_skill(skill_id: str) -> str:
     if content is None:
         return f"技能 '{skill_id}' 不存在。请检查 skill_id 是否与「技能目录」中的一致。"
     state["loaded_ids"].add(skill_id)
+    # 记入会话级 LRU：下一轮系统提示会重放它，别让刚读过的指引一轮就掉。
+    _remember_explicit_skill(state.get("session_key", ""), skill_id)
 
     # 获取技能名称，用于前端展示
     all_skills = list_all_skills(state["vault_path"])
@@ -2314,6 +2436,7 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
     skill_state, pack_state = _set_request_tool_state(
         vault_path=vault_path,
         tier=tier,
+        session_key=req.session_id or "",
         loaded_pack_ids=preloaded_pack_ids,
     )
     reset_plan_turn_guard()
@@ -2377,6 +2500,15 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
         # 深度分析不再按关键词强制注入：措辞命中既是漏召回源（「要不要保留」不含
         # 分析词），也是误锁源（「根因」在排障对话里高频）。是否加载交给技能目录
         # 的相关性匹配与模型自己 load_skill；档位由模型声明，事实与用户授权纠偏。
+        # 不受关键词评分影响的技能正文：render_ui 无条件绑定（工具在手就必须带用法），
+        # 外加显式 load_skill 过的技能跨轮重放。两者都受统一字符预算约束。
+        skill_candidates = await _forced_skill_candidates(
+            req.enabled_skills, req.session_id or "", vault_path
+        )
+        if skill_candidates:
+            _append_skill_prompts_within_budget(
+                auto_skill_prompts, auto_loaded_ids, skill_candidates
+            )
     skill_state["loaded_ids"] = auto_loaded_ids
 
     # 向前端广播自动预加载的技能
