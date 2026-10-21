@@ -36,6 +36,12 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+function isMissingHostCommand(error: unknown): boolean {
+  return /Command (ensure_companion_b_home|get_companion_desire) not found/i.test(errorText(error));
+}
+
+const OUTDATED_HOST_MESSAGE = "当前桌面宿主尚未包含 B 自主状态功能。请完全退出并重新启动最新构建的 Trilobite；只刷新界面无法更新宿主。";
+
 function timeLabel(seconds: number): string {
   return new Date(seconds * 1000).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
 }
@@ -70,6 +76,8 @@ export default function CompanionWorkspace() {
   const [binding, setBinding] = useState(false);
   const [controllingTaskId, setControllingTaskId] = useState<string | null>(null);
   const [desire, setDesire] = useState<CompanionDesire | null>(null);
+  const [desireLoadError, setDesireLoadError] = useState("");
+  const [outdatedHost, setOutdatedHost] = useState(false);
   const [controllingDesire, setControllingDesire] = useState(false);
   const [error, setError] = useState("");
   const [taskPaneOpen, setTaskPaneOpen] = useState(false);
@@ -186,8 +194,11 @@ export default function CompanionWorkspace() {
     };
     const onChanged = () => apply(getConvIndexSync());
     window.addEventListener("tlb:conv-index-changed", onChanged);
-    void ensureCompanionBHome().then(() => refreshConvIndex()).then(apply)
-      .catch(() => void refreshConvIndex().then(apply));
+    void ensureCompanionBHome().catch((cause) => {
+      if (alive && isMissingHostCommand(cause)) setOutdatedHost(true);
+      else if (alive) setError(`初始化 B 自主会话失败：${errorText(cause)}`);
+    }).then(() => refreshConvIndex()).then(apply)
+      .catch((cause) => { if (alive) setError(`读取 B 会话列表失败：${errorText(cause)}`); });
     void api.listProjects().then((items) => {
       if (alive) { setProjects(items); setProjectListState("ready"); }
     }).catch(() => {
@@ -201,20 +212,23 @@ export default function CompanionWorkspace() {
 
   useEffect(() => {
     setDesire(null);
-    if (!conversationId) return;
+    setDesireLoadError("");
+    if (!conversationId || outdatedHost) return;
     let active = true;
     const refresh = async () => {
       try {
         const next = await getCompanionDesire();
-        if (active) setDesire(next);
+        if (active) { setDesire(next); setDesireLoadError(""); }
       } catch (cause) {
-        if (active) setError(`读取 B 自主状态失败：${errorText(cause)}`);
+        if (!active) return;
+        if (isMissingHostCommand(cause)) setOutdatedHost(true);
+        else setDesireLoadError(`读取 B 自主状态失败：${errorText(cause)}`);
       }
     };
     void refresh();
     const interval = window.setInterval(() => void refresh(), POLL_MS);
     return () => { active = false; window.clearInterval(interval); };
-  }, [conversationId]);
+  }, [conversationId, outdatedHost]);
 
   async function controlDesire(action: "pause" | "resume") {
     if (controllingDesire) return;
@@ -436,8 +450,8 @@ export default function CompanionWorkspace() {
         {error && <div className="companion-workspace__error" role="alert">{error}<button type="button" onClick={() => setError("")} aria-label="关闭提示"><X size={14} /></button></div>}
         {bTrace.error && <div className="companion-workspace__error" role="alert">读取 B 执行过程失败：{bTrace.error}</div>}
         {current && <div className="companion-workspace__desire" role="status">
-          <div className="companion-workspace__desire-text"><strong>B 的长期目标 · {desire?.status === "running" ? "正在推进" : desire?.status === "active" ? "等待下一轮" : desire?.status === "paused" ? "已暂停" : desire?.status === "satisfied" ? "已满足" : "暂无目标"}</strong>
-            <span>{desire?.statement || "B 正在观察已授权的环境；没有足够依据时保持暂停。"}</span>
+          <div className="companion-workspace__desire-text"><strong>B 的长期目标 · {outdatedHost || desireLoadError ? "状态未连接" : !desire ? "正在读取" : desire.status === "running" ? "正在推进" : desire.status === "active" ? "等待下一轮" : desire.status === "paused" ? "已暂停" : desire.status === "satisfied" ? "已满足" : "暂无目标"}</strong>
+            <span>{outdatedHost ? OUTDATED_HOST_MESSAGE : desireLoadError || desire?.statement || (desire ? "B 正在观察已授权的环境；没有足够依据时保持暂停。" : "正在连接 B 的自主状态…")}</span>
             {desire?.why_now && <small>依据：{desire.why_now}</small>}
             {desire?.pause_reason && <small>{desire.pause_reason}</small>}
           </div>

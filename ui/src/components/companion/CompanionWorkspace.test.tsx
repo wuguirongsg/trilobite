@@ -379,6 +379,22 @@ describe("CompanionWorkspace", () => {
     expect(mocks.controlDesire).toHaveBeenCalledWith("pause");
     expect(container.textContent).toContain("用户暂停");
   });
+
+  it("explains an outdated desktop host without reporting a false empty goal or retrying", async () => {
+    mocks.index = [conversation("companion:b:home", "B 的自主对话")];
+    mocks.ensureHome.mockRejectedValue(new Error("Command ensure_companion_b_home not found"));
+    mocks.getDesire.mockRejectedValue(new Error("Command get_companion_desire not found"));
+    await act(async () => { root.render(<CompanionWorkspace />); await Promise.resolve(); });
+    await act(async () => { await Promise.resolve(); });
+
+    expect(container.textContent).toContain("状态未连接");
+    expect(container.textContent).toContain("完全退出并重新启动最新构建的 Trilobite");
+    expect(container.textContent).not.toContain("暂无目标");
+    expect(container.textContent).not.toContain("Command get_companion_desire not found");
+    const calls = mocks.getDesire.mock.calls.length;
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1600)); });
+    expect(mocks.getDesire.mock.calls.length).toBe(calls);
+  });
 });
 
 it("does not reopen an approval prompt after its tool result is recorded", () => {
