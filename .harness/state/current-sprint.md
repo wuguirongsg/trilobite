@@ -4,7 +4,7 @@
 **目标**：沿用 C01–C07 的产品验收，并按 2026-10-21 用户纠偏把 B 的持久自主欲望和无用户消息时的环境驱动加入当前阶段；三列聊天是沟通入口，B 自主运行是核心。
 **默认 Session 阶段**：BUILD。
 **实施基线**：`docs/design/2026-10-19-companion-three-party-rebaseline.md` 与 `docs/design/2026-10-21-companion-desire-runtime.md`；八项 companion 新功能以 `features.json` 的 `passes` 为唯一状态。2026-10-21 的用户要求覆盖此前“长期欲望延期”的历史决定。旧 A/B 实验路径保留兼容，不把 run 事件或历史回复重新解释为新双流消息。
-**跨项目作用域纠偏（2026-10-21，experimental / planned）**：B 自主 home 应保持全局，不绑定单一项目。现已去掉 home 的绑定提示并阻止新绑定；Host 项目目录支持分页，B 可按精确 ID 只读检查项目目标、需求、任务、材料目录及项目内 UTF-8 文件。旧 home 绑定迁移、A 任务独立冻结项目作用域及真实桌面验收仍未实现；未绑定 home 的自主循环目前会暂停需要 A 项目执行的委托。设计与验收见 `docs/design/2026-10-21-companion-global-project-scope.md`，`feat-companion-desire-runtime` 保持 false。
+**跨项目作用域纠偏（2026-10-21，experimental）**：B 自主 home 不再要求绑定单一项目；Host 项目目录支持分页，B 可按精确 ID 只读检查已登记项目结构及 UTF-8 文件。新 A 任务由 B 显式选项目，Host 冻结项目 ID、工作区根和任务作用域版本；A ReAct 使用任务作用域而非父 home 绑定。旧版已绑定 home 也可跨项目只读调查和派新 A 任务，右栏显示每项任务的项目。Python/Rust/TS 定向测试通过；旧绑定数据迁移、B 自身跨项目写入轮次、完整 C05 版本门、真实双项目桌面验收仍未完成。见 `docs/design/2026-10-21-companion-global-project-scope.md`，`feat-companion-desire-runtime` 保持 false。
 **B 自主欲望第一段（2026-10-21，experimental）**：固定 home 会话、Host 授权环境摘要、欲望持久状态/来源与暂停唤醒、B 自主 ReAct 轮次、普通 B→A 消息委托、A 完成后欲望再醒及三列状态已接入；Python/Rust/UI 定向验证通过。真实 Tauri/模型、跨重启长跑和连续目标质量待验，`feat-companion-desire-runtime` 保持 false。下一步优先真实模型与原生窗口验证，再补 C05 的用户插话版本门和 C07 收口。
 **C01 阶段进展（2026-10-19，experimental）**：Host 可信用户消息入口与 sidecar SQLite 双流账本/消费游标已落地，定向 Python/Rust/TS 回归通过；新 B/A 调度尚未接入，C01 `passes=false`。下一步 C02 分离 B 控制与 A 执行 lane，再接 C03 用户→B 路由。
 **C02 阶段进展（2026-10-20，experimental）**：普通 chat/B 控制/A 任务执行分槽准入，Host 伙伴 owner/项目绑定启动校验、run lane 持久化与旧账本迁移已落地；定向 Python 与完整 Rust 回归通过。B/A 调度尚未接入，C01/C02 `passes=false`；下一步 C03 将可信用户消息唤醒 B，并在后续 C04 由 B 派发 A。

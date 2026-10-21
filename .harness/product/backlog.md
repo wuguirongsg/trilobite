@@ -36,7 +36,7 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 - [2026-10-21] [用户·DISCOVER] Android 手机经 USB/无线连接，由 Agent 操作 APP。建议 ADB + 控件结构/截图的单步验证闭环，USB 单机先行、无线随后；仅 proposed，未连接设备/实现/排期。见 `docs/requirements/2026-10-21-android-device-control.md`。
 
-- [2026-10-21] [用户·BUILD/experimental] B 的自主 home 不应固定绑定单个项目；B 要能观察所有已登记项目并自行选项目深入调查，A 执行时使用任务级项目作用域。已改 home 界面和新绑定门、目录分页、按 ID 只读项目结构及 UTF-8 文件调查；旧绑定迁移和 A 任务级作用域仍待实施。方案见 `docs/design/2026-10-21-companion-global-project-scope.md`，`feat-companion-desire-runtime` 保持未验收。
+- [2026-10-21] [用户·BUILD/experimental] B 的自主 home 不应固定绑定单个项目；B 要能观察所有已登记项目并自行选项目深入调查，A 执行时使用任务级项目作用域。已改 home 界面和新绑定门、目录分页、按 ID 只读项目结构及 UTF-8 文件调查；本次接入 B 选项目、Host 固定 A 任务作用域、A 按任务项目运行与右栏项目显示。旧绑定解除迁移、B 自己跨项目写入轮次、完整版本门和真实桌面双项目验收仍待实施。方案见 `docs/design/2026-10-21-companion-global-project-scope.md`，`feat-companion-desire-runtime` 保持未验收。
 
 - [2026-10-20] [用户·DESIGN] 讨论 B 委派 A 后的暂停/休眠、A 返回是否作为 B 新轮次、运行中用户插话及 B 主动查询 A 状态。提议采用事件驱动等待：B 本轮结束但会话保持可接话；A 结果/阻塞唤醒 B；补只读状态查询与关键进展事件，普通进展不触发高频模型轮询。方案见 `.harness/registry/decisions/2026-10-20-companion-b-waiting-status.md`，尚未实现/验收；B 长期欲望仍延期。
 
@@ -425,7 +425,7 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 已知约束与坑
 
-- [2026-10-21] B 全局 home 不能通过永久绑定来实现跨项目调查：现有 A lane 把任务项目绑定到父会话，直接切换会让在途任务失去可信作用域。home 可用 Host 校验的项目目录、只读结构摘要及受限 UTF-8 文件读取；写入与 A 项目执行还需独立的单轮/任务凭据及版本门。— `docs/design/2026-10-21-companion-global-project-scope.md`。
+- [2026-10-21] B 全局 home 不能通过永久绑定来实现跨项目调查：A 新任务必须显式指定已登记项目，Host 固定项目 ID、原始工作区根和任务版本；A 续轮从任务作用域取工作区，不能沿用父会话绑定。项目根变动须拒绝；B 自己的跨项目写入轮次和内容/授权变更时的完整 C05 版本门仍待完成。— `docs/design/2026-10-21-companion-global-project-scope.md`。
 
 - [2026-10-21] B 的长期欲望必须有独立持久身份、环境依据、状态和唤醒条件；仅把目标写进聊天提示词或恢复旧单 run 自驱轨迹不能跨重启持续运行。未绑定项目时，项目发现目录与结构摘要本身不授予项目文件权限；B home 的新增跨项目文件读取由独立 Host 端点逐次校验项目和路径，写入与 A 委托仍受原项目绑定和审批门约束。— 用户将 B 的自主定位提前纳入当前阶段。
 

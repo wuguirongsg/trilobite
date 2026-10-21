@@ -1,5 +1,7 @@
 # 决策索引
 
+[2026-10-21 21:13] DONE B 全局 home 按项目派 A：Host 持久任务作用域、A 独立工作区/项目工具、欲望循环与右栏项目显示；Python72/Rust5/UI10/TS 通过，真机双项目与 C05 待验 → sessions/2026-10-21-2113.md
+
 [2026-10-21 16:26] DISCOVER Android 真机 USB/无线连接与 APP 自动化需求；已核官方连接/控件/投屏资料，仅 proposed、未实现或排期 → ../../docs/requirements/2026-10-21-android-device-control.md
 
 [2026-10-21 15:55] DONE B 全局项目调查第一段：home 不再新绑定项目、跨项目目录分页与按 ID 只读结构/文件调查；A 独立任务作用域与旧 home 迁移仍待接，passes=false → sessions/2026-10-21-1555.md
