@@ -575,6 +575,7 @@
     "files_count": "{{n}} 个文件",
     "staged_changes": "暂存变更",
     "remote_sync": "远端同步",
+    "sync": "同步",
     "ahead_desc": "本地领先 origin/{{branch}} {{n}} 个提交。",
     "synced": "与远端保持同步",
     "commits_ready": "{{n}} 个提交准备推送",

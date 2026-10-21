@@ -1,8 +1,12 @@
 import {
+  Cloud,
+  CloudOff,
+  CloudUpload,
   Clock,
   Download,
   GitBranch,
   GitMerge,
+  Loader2,
   RefreshCw,
   Upload,
   User,
@@ -45,7 +49,7 @@ export default function GitDashboard() {
   const t = useT();
   const formatTime = useFormatTime();
   const PAGE = 10;
-  const { gitStatus, refreshGitStatus } = useUiStore();
+  const { gitStatus, refreshGitStatus, hasRemote, syncing, syncGit, openCommitDialog, setSettingsTab, setView } = useUiStore();
   const [commits, setCommits] = useState<GitCommit[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -112,6 +116,31 @@ export default function GitDashboard() {
   const isClean = gitStatus !== null && pendingCount === 0;
   const files = gitStatus?.files ?? [];
 
+  const synced = hasRemote && gitStatus !== null && pendingCount === 0 && gitStatus.ahead === 0;
+  const syncTitle = !hasRemote
+    ? t("topbar.sync_no_remote")
+    : gitStatus === null
+      ? t("topbar.sync_reading")
+      : pendingCount > 0
+        ? t("topbar.sync_pending_commit", { n: pendingCount })
+        : gitStatus.ahead > 0
+          ? t("topbar.sync_pending_push", { n: gitStatus.ahead })
+          : t("topbar.sync_local_clean");
+
+  // 顶部标题栏的云同步入口已迁移到此处（Git 视图）。
+  const handleSync = async () => {
+    if (!hasRemote) {
+      setSettingsTab("git");
+      setView("settings");
+      return;
+    }
+    if (pendingCount > 0) {
+      openCommitDialog();
+      return;
+    }
+    if (!syncing) await syncGit().catch((e) => console.error("gitSync failed:", e));
+  };
+
   return (
     <div className="h-full overflow-y-auto bg-background">
       <div className="max-w-[880px] mx-auto px-8 py-10 space-y-10">
@@ -170,6 +199,25 @@ export default function GitDashboard() {
               >
                 <RefreshCw size={12} />
                 {t("git.refresh")}
+              </button>
+              <button
+                onClick={handleSync}
+                disabled={syncing}
+                title={syncTitle}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors disabled:opacity-60 ${
+                  synced
+                    ? "bg-primary/10 text-primary border-primary/20"
+                    : "border-outline-variant text-on-surface-variant hover:bg-surface-container"
+                }`}
+              >
+                {syncing
+                  ? <Loader2 size={12} className="animate-spin" />
+                  : !hasRemote
+                    ? <CloudOff size={12} />
+                    : synced
+                      ? <Cloud size={12} />
+                      : <CloudUpload size={12} />}
+                {t("git.sync")}
               </button>
             </div>
           </div>

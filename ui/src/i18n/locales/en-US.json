@@ -575,6 +575,7 @@
     "files_count": "{{n}} files",
     "staged_changes": "Staged Changes",
     "remote_sync": "Remote Sync",
+    "sync": "Sync",
     "ahead_desc": "Your local branch is ahead of origin/{{branch}} by {{n}} commits.",
     "synced": "In sync with remote",
     "commits_ready": "{{n}} commits ready to push",

@@ -2,13 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
-  Cloud,
-  CloudOff,
-  CloudUpload,
+  BotMessageSquare,
+  Boxes,
   Cpu,
   Globe,
-  LayoutGrid,
-  Loader2,
   Minus,
   PanelLeft,
   PanelLeftClose,
@@ -68,11 +65,6 @@ export default function AppTitleBar() {
     setSettingsTab,
     sidebarPinned,
     toggleSidebarPinned,
-    gitStatus,
-    hasRemote,
-    syncing,
-    syncGit,
-    openCommitDialog,
     openSearchPanel,
     toggleAgentPanel,
     goBack,
@@ -87,20 +79,6 @@ export default function AppTitleBar() {
   const openWorkspaceHome = () => {
     setView("workspace");
   };
-
-  const pendingCount = gitStatus
-    ? gitStatus.staged + gitStatus.modified + gitStatus.untracked
-    : 0;
-  const synced = hasRemote && gitStatus !== null && pendingCount === 0 && gitStatus.ahead === 0;
-  const syncTitle = !hasRemote
-    ? t("topbar.sync_no_remote")
-    : gitStatus === null
-      ? t("topbar.sync_reading")
-      : pendingCount > 0
-        ? t("topbar.sync_pending_commit", { n: pendingCount })
-        : gitStatus.ahead > 0
-          ? t("topbar.sync_pending_push", { n: gitStatus.ahead })
-          : t("topbar.sync_local_clean");
 
   useEffect(() => {
     const handlePointerDown = (event: PointerEvent) => {
@@ -142,19 +120,6 @@ export default function AppTitleBar() {
         setAppsOpen(false);
       })
       .catch((reason) => setAppError(String(reason)));
-  };
-
-  const handleCloudClick = async () => {
-    if (!hasRemote) {
-      setSettingsTab("git");
-      setView("settings");
-      return;
-    }
-    if (pendingCount > 0) {
-      openCommitDialog();
-      return;
-    }
-    if (!syncing) await syncGit().catch((e) => console.error("gitSync failed:", e));
   };
 
   const runAction = (action: AppMenuAction) => {
@@ -352,7 +317,7 @@ export default function AppTitleBar() {
                 setAppsOpen((value) => !value);
               }}
             >
-              <LayoutGrid size={15} />
+              <Boxes size={15} />
             </button>
             {appsOpen && (
               <div
@@ -379,18 +344,12 @@ export default function AppTitleBar() {
             <Search size={15} />
           </button>
           <button
-            className={`app-titlebar-icon-btn${synced ? " synced" : ""}`}
-            title={syncTitle}
-            disabled={syncing}
-            onClick={handleCloudClick}
+            className="app-titlebar-icon-btn"
+            title={t("menu.companion")}
+            aria-label={t("menu.companion")}
+            onClick={() => runAction("open-companion")}
           >
-            {syncing
-              ? <Loader2 size={15} className="animate-spin" />
-              : !hasRemote
-                ? <CloudOff size={15} />
-              : synced
-                  ? <Cloud size={15} />
-                  : <CloudUpload size={15} />}
+            <BotMessageSquare size={15} />
           </button>
         </div>
       </div>
