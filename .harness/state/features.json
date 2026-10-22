@@ -2,14 +2,18 @@
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
   "_project": "Trilobite",
   "_sprint": "伙伴三方对话与三列工作台",
-  "_updated": "2026-10-21",
+  "_updated": "2026-10-22",
   "features": [
     {
       "id": "feat-companion-desire-runtime",
       "priority": "P0",
       "description": "伙伴 B 在无用户新消息时从已授权环境证据形成并持久推进长期欲望，具备无目标暂停、证据唤醒、A 消息委托和三列可见状态",
       "acceptance": "真实 Tauri 应用中 B 的自主 home 不绑定单一项目，也能分页观察全部已登记项目、按精确项目 ID 只读调查真实结构与文件，并依据可引用证据形成目标；连续两轮以上独立 ReAct 且工具结果改变下一轮决定；B→A→B 消息驱动与用户插话并行，A 任务冻结项目级权限且切换 B 关注项目不串权；无依据不空转、人工暂停和新证据唤醒正确；重启保留欲望和项目作用域且不重复不确定副作用；目标/任务来源、工具轨迹与权限边界可见并通过 Python/Rust/UI 回归",
-      "depends_on": ["feat-companion-execution-lanes", "feat-companion-ab-dialogue", "feat-companion-three-column-ui"],
+      "depends_on": [
+        "feat-companion-execution-lanes",
+        "feat-companion-ab-dialogue",
+        "feat-companion-three-column-ui"
+      ],
       "passes": false
     },
     {
@@ -25,7 +29,9 @@
       "priority": "P0",
       "description": "research_agent 在浏览器模式调用同一持久页面的受管单步工具，首轮开放 JavaScript 执行",
       "acceptance": "真实模型在当前对话调用工具完成本地夹具导航、观察、点击、输入、JavaScript 与跨站操作；普通对话不获该能力；工具结果与错误可追溯，接管门不可被其他 Agent 工具绕开",
-      "depends_on": ["feat-headed-browser-session"],
+      "depends_on": [
+        "feat-headed-browser-session"
+      ],
       "passes": false
     },
     {
@@ -33,7 +39,9 @@
       "priority": "P0",
       "description": "主聊天浏览器控制区与人工登录/交还/停止协作",
       "acceptance": "真实应用点击打开、接管、交还、关闭；人工期间 Agent 无网页读取/输入/截图，已排队动作不越权；登录后重新观察，界面状态与运行状态一致",
-      "depends_on": ["feat-headed-browser-agent-tools"],
+      "depends_on": [
+        "feat-headed-browser-agent-tools"
+      ],
       "passes": false
     },
     {
@@ -41,7 +49,9 @@
       "priority": "P1",
       "description": "跨轮业务任务 checkpoint、重启后重新观察与未知副作用对账",
       "acceptance": "目标、阶段、证据、待确认动作持久；重启/回执丢失场景不重复提交，不把登录 profile 当任务进度",
-      "depends_on": ["feat-headed-browser-handover"],
+      "depends_on": [
+        "feat-headed-browser-handover"
+      ],
       "passes": false
     },
     {
@@ -49,7 +59,9 @@
       "priority": "P1",
       "description": "Ozon 订单只读到 1688 候选采购的受监督跨站验证",
       "acceptance": "用户手动登录后，真实 macOS 与 Windows 分别验证读取授权订单和比较采购候选；最终采购提交、支付、发消息仍由用户操作；失败、登录过期与停止可恢复",
-      "depends_on": ["feat-headed-browser-workflow-resume"],
+      "depends_on": [
+        "feat-headed-browser-workflow-resume"
+      ],
       "passes": false
     },
     {
@@ -78,25 +90,33 @@
     {
       "id": "feat-browser-control-privacy",
       "description": "可见浏览器的宿主控制权与隐私闸门、原生人工输入接管屏障和 Agent 观察旁路限制",
-      "depends_on": ["feat-browser-manual-prototype"],
+      "depends_on": [
+        "feat-browser-manual-prototype"
+      ],
       "passes": false
     },
     {
       "id": "feat-browser-agent-adapter",
       "description": "现有 ReAct 经鉴权 Host 类型化工具操作同一可见网页，具备串行、元素失效校验和受控人机接管闭环",
-      "depends_on": ["feat-browser-control-privacy"],
+      "depends_on": [
+        "feat-browser-control-privacy"
+      ],
       "passes": false
     },
     {
       "id": "feat-browser-login-resume",
       "description": "协作浏览器登录 popup 与有限标签、持久 profile、runs.db 人工任务/checkpoint/suspend/resume 和安全动作对账",
-      "depends_on": ["feat-browser-agent-adapter"],
+      "depends_on": [
+        "feat-browser-agent-adapter"
+      ],
       "passes": false
     },
     {
       "id": "feat-browser-ecommerce-verify",
       "description": "协作浏览器受监督跨境电商选品证据清单、真实 macOS 发行与安全闭环验收，禁止交易和发信",
-      "depends_on": ["feat-browser-login-resume"],
+      "depends_on": [
+        "feat-browser-login-resume"
+      ],
       "passes": false
     },
     {
@@ -1330,7 +1350,9 @@
       "priority": "P0",
       "description": "任务模型的工具轮公开短旁白事件与受保护语音来源",
       "acceptance": "启用解说时提示任务模型产生短旁白；只从有实际工具的轮次发布 commentary，不采 reasoning/最终全文/被拒绝轮；服务端按 run/seq 校验后直接 TTS，不调用摘要 LLM；相关回归通过",
-      "depends_on": ["feat-voice-cloud-narration"],
+      "depends_on": [
+        "feat-voice-cloud-narration"
+      ],
       "passes": true
     },
     {
@@ -1338,7 +1360,9 @@
       "priority": "P0",
       "description": "实时旁白字幕与有界异步播放调度",
       "acceptance": "实时 commentary 触发字幕/语音，无固定开场；一条活动/一条待播、限频/过期、终态清旧队列；停止/静音/录音/切会话/历史恢复无迟到重播；文字 done 不等待音频；UI 回归与构建通过",
-      "depends_on": ["feat-voice-live-commentary-events"],
+      "depends_on": [
+        "feat-voice-live-commentary-events"
+      ],
       "passes": true
     },
     {
@@ -1346,7 +1370,10 @@
       "priority": "P0",
       "description": "当前 DeepSeek 与豆包执行旁白实机验收",
       "acceptance": "真实多步任务在 done 前听到上下文相关旁白；记录模型公开旁白生效率、播放延迟、主/伙伴打断恢复与真人听感，不朗读 reasoning 或最终全文",
-      "depends_on": ["feat-voice-live-commentary-playback", "feat-voice-cloud-verify"],
+      "depends_on": [
+        "feat-voice-live-commentary-playback",
+        "feat-voice-cloud-verify"
+      ],
       "passes": false
     },
     {
@@ -1354,7 +1381,9 @@
       "priority": "P0",
       "description": "旁白口语化、可选白名单语气与动态豆包合成指令",
       "acceptance": "公开工具轮自然/疑问/惊喜/轻松/认真标签经解析后成为事件元数据，正文与字幕不含标签；旧文本与非法标签兼容降级，reasoning/最终全文不采；服务端按权威事件映射动态 context_texts，不新增逐句 LLM 或说话工具；终态提示口语化；相关回归通过",
-      "depends_on": ["feat-voice-live-commentary-playback"],
+      "depends_on": [
+        "feat-voice-live-commentary-playback"
+      ],
       "passes": true
     },
     {
@@ -1362,7 +1391,10 @@
       "priority": "P0",
       "description": "豆包旁白情绪与口语化听感实机验收",
       "acceptance": "当前 DeepSeek/豆包多步任务中语气贴合真实发现、表达自然适度、标签不播报，主/伙伴无新增迟到或打断问题；记录音色、文本、tone 与人工听感，同音色 A/B 比较，不能只据字幕确认音频效果",
-      "depends_on": ["feat-voice-expressive-commentary", "feat-voice-live-commentary-verify"],
+      "depends_on": [
+        "feat-voice-expressive-commentary",
+        "feat-voice-live-commentary-verify"
+      ],
       "passes": false
     },
     {
@@ -1370,7 +1402,9 @@
       "priority": "P0",
       "description": "语音设置同文本五种语气试听，定位模型选语气与音色演绎差异",
       "acceptance": "设置页临时语气选择只影响手动试听，同一正文传不同白名单 tone；TTS API 默认兼容、拒绝非法值且保留鉴权/取消；运行旁白仍以服务端事件为准；UI/接口回归、TypeScript 和生产构建通过",
-      "depends_on": ["feat-voice-expressive-commentary"],
+      "depends_on": [
+        "feat-voice-expressive-commentary"
+      ],
       "passes": true
     },
     {
@@ -1378,7 +1412,10 @@
       "priority": "P0",
       "description": "独立口语表达步骤：公开进展转短口语稿与语气后异步合成",
       "acceptance": "经 run/seq 校验的公开进展使用运行有效 LLM 的独立无工具上下文生成白名单 text/tone；保留事实与原进展，字幕与声音同稿；有界调用、去重、超时/取消/过期/终态丢弃，文字任务不等待；原 ASR/TTS 试听与鉴权继续工作；后端/前端回归、类型/UI/桌面构建通过",
-      "depends_on": ["feat-voice-expressive-commentary", "feat-voice-tone-audition"],
+      "depends_on": [
+        "feat-voice-expressive-commentary",
+        "feat-voice-tone-audition"
+      ],
       "passes": true
     },
     {
@@ -1386,7 +1423,9 @@
       "priority": "P0",
       "description": "独立表达步骤的真实口语稿、语音与时延验收",
       "acceptance": "当前文本模型与豆包真实多步任务中出现贴合上下文的接话/承接/发现表达，不机械套语气词、不捏造事实；字幕与发声同稿，记录模型/语气/文本、额外时延与主伙伴打断，无新增迟到重播；不据 mock 或参数测试确认真人听感",
-      "depends_on": ["feat-voice-spoken-expression"],
+      "depends_on": [
+        "feat-voice-spoken-expression"
+      ],
       "passes": false
     },
     {
@@ -1434,7 +1473,9 @@
       "priority": "P1",
       "description": "Windows 脚本搜索、文本编码与 ignore 依赖健康",
       "acceptance": "ps1/bat/cmd/psm1/psd1 可搜索；UTF-16/GBK 明确读取策略与错误；pathspec 缺失可诊断，gitignore 行为回归通过",
-      "depends_on": ["feat-win-path-boundaries"],
+      "depends_on": [
+        "feat-win-path-boundaries"
+      ],
       "passes": true
     },
     {
@@ -1442,7 +1483,9 @@
       "priority": "P1",
       "description": "Windows curl/wget 可执行发现与参数适配",
       "acceptance": "缺失 wget 有明确结果或受控替代；Windows 反斜杠/空格参数保留；curl 不走 PowerShell alias，输出编码/超时可诊断；离线回归通过",
-      "depends_on": ["feat-win-shell-runtime"],
+      "depends_on": [
+        "feat-win-shell-runtime"
+      ],
       "passes": true
     },
     {
@@ -1470,7 +1513,9 @@
       "priority": "P1",
       "description": "Windows 视频预览 file URI 与 ffmpeg 执行适配",
       "acceptance": "预览使用 Path.as_uri，中文/空格路径可加载；ffmpeg 输出解码/超时可诊断，依赖缺失不伪报成功；相关回归通过",
-      "depends_on": ["feat-win-shell-runtime"],
+      "depends_on": [
+        "feat-win-shell-runtime"
+      ],
       "passes": false
     },
     {
@@ -1478,7 +1523,9 @@
       "priority": "P2",
       "description": "Agent 真实 OS/Shell/Python 能力上下文与浏览器 UA",
       "acceptance": "提示注入真实 OS、默认 Shell、Python 与实际依赖能力；Windows 命令说明不默认 POSIX；浏览器 UA 与平台一致且相关回归通过",
-      "depends_on": ["feat-win-shell-runtime"],
+      "depends_on": [
+        "feat-win-shell-runtime"
+      ],
       "passes": true
     },
     {
@@ -1486,7 +1533,9 @@
       "priority": "P2",
       "description": "UI Windows 盘符与 file URI 文件链接路由",
       "acceptance": "盘符、file URI、中文/空格路径路由正确；文件打开授权边界不放宽；前端回归与类型检查通过",
-      "depends_on": ["feat-win-path-boundaries"],
+      "depends_on": [
+        "feat-win-path-boundaries"
+      ],
       "passes": true
     },
     {
@@ -1512,7 +1561,17 @@
       "priority": "P2",
       "description": "Windows/macOS 工具回归与真实应用读改跑停验收",
       "acceptance": "原生 Windows/macOS CI 有命令后代清理、中文路径/输出、CRLF 回归；Tauri 工具读改跑停闭环有证据；不能以 Windows 单机测试替代 macOS 或应用验收",
-      "depends_on": ["feat-win-shell-runtime", "feat-win-shell-policy", "feat-win-worker-utf8", "feat-win-file-eol", "feat-win-path-boundaries", "feat-win-text-search", "feat-win-download-tools", "feat-win-runtime-context", "feat-win-file-links"],
+      "depends_on": [
+        "feat-win-shell-runtime",
+        "feat-win-shell-policy",
+        "feat-win-worker-utf8",
+        "feat-win-file-eol",
+        "feat-win-path-boundaries",
+        "feat-win-text-search",
+        "feat-win-download-tools",
+        "feat-win-runtime-context",
+        "feat-win-file-links"
+      ],
       "passes": false
     },
     {
@@ -1528,7 +1587,9 @@
       "priority": "P0",
       "description": "分离 B 对话/控制与 A 执行运行槽，同时沿用父伙伴会话的可信项目绑定",
       "acceptance": "A 执行中可接收同一伙伴会话的用户消息；B 决策串行、同任务 A 单执行；项目绑定与工具授权不因派生 lane 放宽；普通 /chat 同会话 busy 语义保留，相关并发回归通过",
-      "depends_on": ["feat-companion-message-ledger"],
+      "depends_on": [
+        "feat-companion-message-ledger"
+      ],
       "passes": false
     },
     {
@@ -1536,7 +1597,9 @@
       "priority": "P0",
       "description": "用户在伙伴中栏持续与 B 对话，B 按可信触发来源答复、建立 A 任务或等待",
       "acceptance": "B 使用有界且标记来源的用户/A 消息与任务上下文；可回复用户、给 A 发消息、两者兼做或等待；A 不作为 B 的工具；用户任务不伪造内生欲望；答复与任务关联可重放，相关回归通过",
-      "depends_on": ["feat-companion-execution-lanes"],
+      "depends_on": [
+        "feat-companion-execution-lanes"
+      ],
       "passes": false
     },
     {
@@ -1544,7 +1607,9 @@
       "priority": "P0",
       "description": "A/B 持久双向自然语言消息、A ReAct 工具执行与自动唤醒续跑",
       "acceptance": "A 可在任务未结束时发进度/问题/结果，B 回复唤醒 A、A 回报唤醒 B；不用用户逐轮点击；工具事件关联消息，完成/阻塞/预算状态真实且可重放；重启不重复执行已提交消息，相关回归通过",
-      "depends_on": ["feat-companion-b-chat-routing"],
+      "depends_on": [
+        "feat-companion-b-chat-routing"
+      ],
       "passes": false
     },
     {
@@ -1552,7 +1617,9 @@
       "priority": "P0",
       "description": "用户运行中问进度、修订方向与停止任务的版本门控和受管取消",
       "acceptance": "问进度不中断 A；修订后旧指令不得启动新副作用，当前工具取消或如实回报已发生结果；人工审批等待与拒绝状态真实；重启不重放不确定副作用，相关回归通过",
-      "depends_on": ["feat-companion-ab-dialogue"],
+      "depends_on": [
+        "feat-companion-ab-dialogue"
+      ],
       "passes": false
     },
     {
@@ -1560,7 +1627,11 @@
       "priority": "P0",
       "description": "伙伴窗口左用户↔B 会话列表、中 B 聊天、右 B↔A 任务消息与工具证据三列同屏",
       "acceptance": "会话切换中/右同步，中栏运行中可发消息；右栏任务选择、目标/完成信号/来源/版本/状态、双向消息和折叠工具证据正确；无任务空状态、窄窗收合、刷新重连去重与旧轨迹回看通过 UI 回归及构建",
-      "depends_on": ["feat-companion-b-chat-routing", "feat-companion-ab-dialogue", "feat-companion-task-interruption"],
+      "depends_on": [
+        "feat-companion-b-chat-routing",
+        "feat-companion-ab-dialogue",
+        "feat-companion-task-interruption"
+      ],
       "passes": false
     },
     {
@@ -1568,7 +1639,14 @@
       "priority": "P0",
       "description": "真实 Tauri 伙伴三方对话、插话、A/B 自动往返及三列窗口收口验收",
       "acceptance": "真实伙伴窗口完成用户→B→A→B→用户多轮、A 中途追问、进度询问与方向修订、项目隔离、审批、重启恢复和旧历史兼容；记录 Python/Rust/UI 回归与真实应用证据，不以 mock 测试代替实机验收",
-      "depends_on": ["feat-companion-message-ledger", "feat-companion-execution-lanes", "feat-companion-b-chat-routing", "feat-companion-ab-dialogue", "feat-companion-task-interruption", "feat-companion-three-column-ui"],
+      "depends_on": [
+        "feat-companion-message-ledger",
+        "feat-companion-execution-lanes",
+        "feat-companion-b-chat-routing",
+        "feat-companion-ab-dialogue",
+        "feat-companion-task-interruption",
+        "feat-companion-three-column-ui"
+      ],
       "passes": false
     },
     {
@@ -1584,7 +1662,9 @@
       "priority": "P0",
       "description": "前端 A2UI 渲染器最小闭环：surfaceStore（components/dataModel/revision/theme）、邻接表解析、catalog React 注册表、内联 `ui_surface` 对话块、10 个核心组件（Text/Icon/Image/Divider/Row/Column/List/Card/Button/TextField）",
       "acceptance": "一次 `render_ui` 能在对话流内渲染卡片与表单；同 surfaceId 的后续消息为原地增量更新；未知组件渲染降级占位而不白屏、缺失引用渲染占位、环与超深被截断；L1 交互（切换/展开等）不触发新 run；前端单测、tsc 与生产构建通过",
-      "depends_on": ["feat-a2ui-contract"],
+      "depends_on": [
+        "feat-a2ui-contract"
+      ],
       "passes": true
     },
     {
@@ -1592,7 +1672,9 @@
       "priority": "P0",
       "description": "A2UI 视觉基线与令牌层（把 expressive-tokens 的排版/形状/层级部分提前交付）：新增 a2ui/tokens.ts 作为唯一视觉来源（M3 排版角色 title/body/label、形状档位、高度级别、交互态、强调色预算、间距/对齐、卡片变体），11 个组件全部改为引用令牌不再写裸 class；卡片默认变体 filled→outlined（成排灰砖的直接原因）、卡片标题从 text-xs semibold 升到 title 尺度（原先比正文还小）；标签页从胶囊改为 M3 下划线式；面板沿用应用既有输出块语言（surface-container-lowest + 细边框 + shadow-sm + chamfer-tr 切角 + 上标标题栏）；并修掉三处契约一致性缺陷：Text.variant 被渲染器忽略（模型写的 headline/label 被静默丢弃）、List 未重置浏览器默认项目符号与 40px 缩进（preflight 关闭）、描边卡误用 outline-variant 导致边界不可见（改用 M3 的 outline 角色）",
       "acceptance": "机器项：令牌守卫测试（角色齐备、标题与正文不同、卡片默认变体为 outlined）、a2ui 单测、全量前端单测、tsc 与生产构建通过。人工项：真机观感确认（标题与正文层次可见、成排卡片不再是灰砖、标签页为下划线、面板与应用其它消息块风格一致）——注意 dev:no-watch 模式关闭 HMR 与文件监听，必须先重启应用",
-      "depends_on": ["feat-a2ui-renderer-core"],
+      "depends_on": [
+        "feat-a2ui-renderer-core"
+      ],
       "passes": true
     },
     {
@@ -1600,7 +1682,9 @@
       "priority": "P0",
       "description": "表现力包：新增 Chip / Stat / Section 三种表达原语（分类标签、关键指标、无边框分组）+ Progress（线性/环形进度）+ DataTable（多字段对照表，rows 为有界二维字符串表，整列数字自动右对齐）+ 语义 tone 强调色规范（neutral/primary/secondary/tertiary/error，只用色角色、不暴露色号）+ 编排规范（一条一张 Card、Chip 标分类、Stat 给数字、Section 分组、3 列以上用 DataTable、进度用 Progress、一屏 8~12 条、强调色预算 1~2 处、Icon 加视觉锚点、Text.variant 按层次用）。同时把 render_ui 工具描述里手写的组件清单改为由契约生成（catalog_prompt_block），从根上消除「契约里有、提示词里没有」的走样。Badge 与 Chip 视觉重叠，刻意不声明",
       "acceptance": "机器项：契约声明与校验（含 tone 闭集与必填字段、rows 的行列与单元长度封顶）、前端渲染器兑现（catalog 注册表 + 跨层一致测试通过、表格数字列右对齐、进度色走色角色）、提示词清单由契约生成（覆盖每个组件与每个属性、占位符已替换）、sidecar 与前端全量回归、tsc 与生产构建通过。人工项：真机确认生成结果里真的用上了 Chip/Stat/Section/DataTable/Progress 与语义色，扫读性优于纯文字列表——需重启应用后由人眼确认",
-      "depends_on": ["feat-a2ui-visual-baseline"],
+      "depends_on": [
+        "feat-a2ui-visual-baseline"
+      ],
       "passes": true
     },
     {
@@ -1608,7 +1692,9 @@
       "priority": "P0",
       "description": "L2 提交型交互闭环：可见操作记录卡片、action 随 `/chat` 以结构化字段回传、revision 门控、幂等键、权限等同用户输入、进入模型上下文的有界摘要投影",
       "acceptance": "界面提交后对话内出现用户可见操作记录并触发一次新 run；过期 revision 的 action 被拒并给出提示；重复/双击 action 只执行一次；高风险动作仍进入现有授权队列；surface 进入模型上下文只有一行有界摘要；相关回归通过",
-      "depends_on": ["feat-a2ui-renderer-core"],
+      "depends_on": [
+        "feat-a2ui-renderer-core"
+      ],
       "passes": true
     },
     {
@@ -1616,7 +1702,9 @@
       "priority": "P1",
       "description": "surface 级主题包与内容自适应主题：10 个语义主题包（neutral/editorial/celebratory/serious/nature/technical/urgent/playful/calm/premium）、构建期 HCT 派生整套色角色、对比度校验、themeId 白名单校验、提示词语义选择规则、设置开关（默认跟随内容，可锁定统一主题）",
       "acceptance": "同一内容换主题包观感明显不同且在四套应用主题（含暗色）下均可读；对比度不达标的色板导致构建失败；themeId 不在白名单被拒；锁定统一主题后忽略 themeId；主题覆盖仅作用于该 surface 包裹节点、不污染全应用；构建与前端回归通过",
-      "depends_on": ["feat-a2ui-renderer-core"],
+      "depends_on": [
+        "feat-a2ui-renderer-core"
+      ],
       "passes": true
     },
     {
@@ -1624,7 +1712,9 @@
       "priority": "P2",
       "description": "M3 Expressive 表达性（令牌基座由 feat-a2ui-visual-baseline 交付，展示型富组件已由 feat-a2ui-expression-pack 交付）：弹簧动效、界面级强调排版、交互反馈（ripple / focus-ring，须与 action-l2 配套才有效）、Avatar。DataTable / ProgressIndicator / Chip 已在交付中前移到 feat-a2ui-expression-pack，此处不再重复计数",
       "acceptance": "四套应用主题 × 十个主题包组合下视觉与对比度均通过；新令牌与既有 UI 共存不回归；DataTable/进度/小元素可用且键盘可达；图标白名单拒绝编造名称；前端单测与生产构建通过",
-      "depends_on": ["feat-a2ui-theme-packs"],
+      "depends_on": [
+        "feat-a2ui-theme-packs"
+      ],
       "passes": true
     },
     {
@@ -1632,7 +1722,11 @@
       "priority": "P0",
       "description": "A2UI 生成界面收口验收：真实窗口多场景走查、设置开关生效、快照回放与重连一致",
       "acceptance": "真实应用窗口完成一次「生成界面 → L1 交互 → L2 提交 → Agent 回应」完整闭环；重连、切换会话、重启 sidecar 后 surface 与主题按快照一致；~~总开关关闭后回到纯文本且无副作用~~（2026-10-13 该开关已按用户要求移除，此条不再可验证，保留原文以存历史）；记录 Python/Rust/UI 回归与真实窗口证据，不以 mock 代替实机验收",
-      "depends_on": ["feat-a2ui-contract", "feat-a2ui-renderer-core", "feat-a2ui-action-l2"],
+      "depends_on": [
+        "feat-a2ui-contract",
+        "feat-a2ui-renderer-core",
+        "feat-a2ui-action-l2"
+      ],
       "passes": true
     },
     {
@@ -1640,7 +1734,9 @@
       "priority": "P0",
       "description": "A2UI 内容构图质量：为资讯、方案对比与表单提供受控语义范式，去除一条一张 Card 的统一规则，使真实模型稳定生成主次分明的界面",
       "acceptance": "固定三场景各至少 3 次真实模型生成均过 catalog 校验；不少于 5 条的新闻含明确头条与紧凑次要条目，不连续堆 4 张等权重同形制卡片；保留失败样本 JSON 与真实窗口截图，文字摘要不重复条目",
-      "depends_on": ["feat-a2ui-expression-pack"],
+      "depends_on": [
+        "feat-a2ui-expression-pack"
+      ],
       "passes": true
     },
     {
@@ -1648,7 +1744,9 @@
       "priority": "P0",
       "description": "A2UI surface 可见标题与上下文 summary 分离、旧快照兼容及适合对话内界面的排版尺度和阅读宽度",
       "acceptance": "长 summary 不抢占首屏，可见标题只出现一次；旧快照可回放且 summary 不丢；1280px 与宽屏窗口下标题、头条、正文、来源层次明确且无过长行；契约与前端回归、类型检查、构建通过并有真实窗口截图",
-      "depends_on": ["feat-a2ui-visual-baseline"],
+      "depends_on": [
+        "feat-a2ui-visual-baseline"
+      ],
       "passes": true
     },
     {
@@ -1656,7 +1754,10 @@
       "priority": "P0",
       "description": "新闻界面的完整信息与视觉分区：逐条标题、摘要、来源、时间、原文链接和可核实配图；头条与栏目使用不同的受控形制",
       "acceptance": "真实模型生成的新闻页每条都有独立标题、正文摘要、来源及可打开的原文链接；发布时间有来源才显示具体时间，缺失时明确标注；至少头条配图来自原文公开元数据，无法获取时不伪造；栏目视觉分区清楚；8 条以内首页在宽窄真实窗口可读，旧快照可回放；契约/前端/工具测试和生产构建通过",
-      "depends_on": ["feat-a2ui-composition-quality", "feat-a2ui-surface-hierarchy"],
+      "depends_on": [
+        "feat-a2ui-composition-quality",
+        "feat-a2ui-surface-hierarchy"
+      ],
       "passes": true
     },
     {
@@ -1664,7 +1765,9 @@
       "priority": "P0",
       "description": "实体条目形态抽象：EntityItem（缩略图 + 标题 + 属性行 + 出处 + 链接位、lead/standard 两档）+ Link（可点外链，公开 http/https 闸门）+ Image 的 ratio/size 尺寸语义；以电商选品为首个真实样本，新闻 NewsItem 不动。目标是让「有图 + 有属性 + 有出处」的品类（商品/房源/职位/课程）不必每来一个就新增一个语义组件",
       "acceptance": "契约/校验器/渲染器/提示词清单由契约生成且跨层一致；电商选品场景真实模型生成 ≥3 次均过 catalog 校验，且不再出现裸露 URL 与散文式属性；同一内容一屏可见条目数优于 Card 组合基线；价格/起订量等缺失时显式标注而不编造；新闻场景无回归；契约与前端回归、tsc、生产构建通过，并留存窄/宽、明/暗真实窗口截图",
-      "depends_on": ["feat-a2ui-composition-quality"],
+      "depends_on": [
+        "feat-a2ui-composition-quality"
+      ],
       "passes": true
     },
     {
@@ -1672,7 +1775,9 @@
       "priority": "P1",
       "description": "确定性设计门禁：把设计判断里可机器判定的部分做成 lint（图片占比上限、裸露 URL、单卡字段数、一屏条目数、强调色预算、容器嵌套层数），接入构建或回归并给出可操作的失败反馈。依据：Impeccable 的 detect 在渲染页上真抓到 nested-cards / side-tab，说明这类检查有效且可自动化；不可机器判定的部分（图片是否切题、来源是否真实、头条层级是否足够）仍留人工与固定样本",
       "acceptance": "至少 3 条规则可机器判定并有单测覆盖（正例通过、反例被拒）；违规样本能被门禁拦下且错误信息指出具体位置与建议；接入构建或回归流程；以现有固定样本验证不产生误报",
-      "depends_on": ["feat-a2ui-entity-item"],
+      "depends_on": [
+        "feat-a2ui-entity-item"
+      ],
       "passes": true
     },
     {
@@ -1688,7 +1793,9 @@
       "priority": "P1",
       "description": "对话产物面板：一轮任务完成后在回复末尾列出本轮变更文件（路径、+N/-M、新建标记、多次写入次数），点击行就地展开该文件的 hunk 差异，并提供「在工作区打开对比」（复用 GitDiffView 的 HEAD↔工作区对比）。数据全部来自工具卡 display.files，本地聚合、不调用模型、不新增后端接口；面板属于结果，不参与过程折叠。不做撤销（撤销需 sidecar 写入前快照 + 冲突检查，另立需求）",
       "acceptance": "收口后（!streaming）且有文件改动时显示面板；清单含路径 / ± 行数 / 新建标记；点行展开与收起该文件差异；每行可在工作区打开对比视图；超 4 个文件时默认收合且可展开全部；同文件多次写入累加并标注次数；streaming 与无改动时不显示；tsc --noEmit、vitest 全量、生产构建通过",
-      "depends_on": ["feat-agent-process-fold"],
+      "depends_on": [
+        "feat-agent-process-fold"
+      ],
       "passes": false
     },
     {
@@ -1698,7 +1805,9 @@
       "priority": "P2",
       "description": "L3 持续协作型交互：长驻 surface、`sendDataModel` 全量回传、原地演进、节流合并、调整记录折叠与成本提示",
       "acceptance": "多步向导连续 3 轮原地更新不新开卡片；节流生效；单会话活跃 L3 surface 上限生效；界面结束/继续调整状态用户可见",
-      "depends_on": ["feat-a2ui-action-l2"],
+      "depends_on": [
+        "feat-a2ui-action-l2"
+      ],
       "passes": false
     },
     {
@@ -1724,6 +1833,65 @@
       "acceptance": "支持固定版本的维度与旧权重迁移，独立冻结基线、资源预算、候选晋升及回退；确认扩容带来收益才替换，监督器不可由被训练网络修改",
       "depends_on": [
         "feat-snn-continuous-learning-verify"
+      ],
+      "passes": false
+    },
+    {
+      "id": "feat-companion-goal-contract",
+      "priority": "P0",
+      "description": "多用户目标契约和固定默认目标，手动控制与聊天建议确认",
+      "acceptance": "隔离持久化、版本冲突、用户来源/默认不可变、普通聊天不升级及确认回归通过",
+      "depends_on": [],
+      "passes": false
+    },
+    {
+      "id": "feat-companion-goal-observation",
+      "priority": "P0",
+      "description": "增量观察主智能体公开对话与执行摘要，保存可追溯问题证据",
+      "acceptance": "只采集主 Agent、有界脱敏、不采集伙伴/认证工具、同 run 幂等及来源回归通过",
+      "depends_on": [
+        "feat-companion-goal-contract"
+      ],
+      "passes": false
+    },
+    {
+      "id": "feat-companion-goal-planning",
+      "priority": "P0",
+      "description": "基于证据的问题筛选和带依赖/验收的有界子目标树",
+      "acceptance": "引用校验、去重、深度分支限制、同目标无环依赖和无证据不造任务回归通过",
+      "depends_on": [
+        "feat-companion-goal-observation"
+      ],
+      "passes": false
+    },
+    {
+      "id": "feat-companion-goal-execution",
+      "priority": "P0",
+      "description": "目标关联的 A 持久公平队列与并发限制",
+      "acceptance": "全局2/每目标1/每项目1、用户优先轮转、停止/恢复和任务作用域回归通过",
+      "depends_on": [
+        "feat-companion-goal-planning"
+      ],
+      "passes": false
+    },
+    {
+      "id": "feat-companion-goal-evaluation",
+      "priority": "P0",
+      "description": "B 任务结果核验、失败诊断和递归再规划循环",
+      "acceptance": "A result 不直接完成子目标、真实工具证据校验、有界失败修复和重启不重放回归通过",
+      "depends_on": [
+        "feat-companion-goal-execution"
+      ],
+      "passes": false
+    },
+    {
+      "id": "feat-companion-goal-ui",
+      "priority": "P0",
+      "description": "目标管理与子目标/依据/评估在现有三列工作台中可见",
+      "acceptance": "UI回归、类型检查和生产构建通过；真实桌面长期运行另由 companion 总体验收项追踪",
+      "depends_on": [
+        "feat-companion-goal-contract",
+        "feat-companion-goal-evaluation"
       ],
       "passes": false
     }
