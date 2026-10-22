@@ -34,6 +34,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-22] [用户·DESIGN/proposed] B 自主历史需可归档并开始新阶段，避免旧错误目标/对话/任务摘要影响后续判断。建议保留审计、上下文阶段隔离、处理在途与迟到 A 回执，并把结束目标与归档历史分开；现有 B 对话仍读取近期消息/任务，目标循环使用独立目标证据请求。仅源码评估，未实现/清理数据，见 `.harness/registry/decisions/2026-10-22-companion-history-archive.md`。
+
 - [2026-10-22] [用户·BUILD/experimental] 长期目标设置管理移到伙伴窗口独立页面，参考 `AB_task`，顶部分开协作对话/目标管理；接现有账本的来源/历史筛选、搜索、目标折叠、子任务看板与原有管理动作。保留草稿、后台执行和 A 任务回跳；授权队列提到共享外壳，局部强调色提高对比度。30 项 UI/TS/生产构建通过，真实 Tauri 体验待用户验证；见 `docs/testing/2026-10-22-companion-goals-page.md`。
 
 - [2026-10-22] [用户·DESIGN/proposed] 参考 Claude Science 长跑机制，为 B/A 补独立 Host 存活/进展监督、执行租约/代次与工具门禁、统一预算、在途取消及恢复对账。保留 B 完整 ReAct，定时检查不等于定时调用模型；具体阈值和扩大并发待验证。本次仅评估，未实现/排期/启动长跑，见 `.harness/registry/decisions/2026-10-22-companion-runtime-governance.md`。

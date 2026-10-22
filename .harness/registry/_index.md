@@ -1,5 +1,7 @@
 # 决策索引
 
+[2026-10-22 17:33] DECISION B 自主运行历史归档与上下文分阶段：近期消息/任务可能影响判断，建议归档保审计、隔离旧上下文/迟到 A 回执，结束目标单独操作；仅 proposed，未改运行数据 → decisions/2026-10-22-companion-history-archive.md
+
 [2026-10-22 17:11] DONE 目标管理按 AB_task 移到独立页面：来源/任务/归档筛选、搜索、折叠和既有目标操作；草稿/后台执行保留、A 任务回跳、共享授权队列。UI30/TS/生产构建通过，真实 Tauri 待验 → sessions/2026-10-22-1711.md
 
 [2026-10-22 16:42] DECISION B/A 长期运行治理借鉴评估：独立 Host 监督、存活/进展分离、租约门禁、统一预算和恢复对账；保留 B 完整 ReAct，均为 proposed，未改运行代码/启动长跑 → decisions/2026-10-22-companion-runtime-governance.md
