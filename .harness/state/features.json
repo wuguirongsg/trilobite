@@ -1842,7 +1842,7 @@
       "description": "多用户目标契约和固定默认目标，手动控制与聊天建议确认",
       "acceptance": "隔离持久化、版本冲突、用户来源/默认不可变、普通聊天不升级及确认回归通过",
       "depends_on": [],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-companion-goal-observation",
@@ -1852,7 +1852,7 @@
       "depends_on": [
         "feat-companion-goal-contract"
       ],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-companion-goal-planning",
@@ -1862,7 +1862,7 @@
       "depends_on": [
         "feat-companion-goal-observation"
       ],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-companion-goal-execution",
@@ -1872,7 +1872,7 @@
       "depends_on": [
         "feat-companion-goal-planning"
       ],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-companion-goal-evaluation",
@@ -1882,7 +1882,7 @@
       "depends_on": [
         "feat-companion-goal-execution"
       ],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-companion-goal-ui",
@@ -1893,7 +1893,7 @@
         "feat-companion-goal-contract",
         "feat-companion-goal-evaluation"
       ],
-      "passes": false
+      "passes": true
     }
   ]
 }

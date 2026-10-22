@@ -2,9 +2,9 @@
 
 **阶段**：伙伴三方对话与三列工作台（2026-10-19 重新启动，按现代码复基线）。
 **目标**：沿用 C01–C07 的产品验收，并按 2026-10-21 用户纠偏把 B 的持久自主欲望和无用户消息时的环境驱动加入当前阶段；三列聊天是沟通入口，B 自主运行是核心。
-**多目标新需求（2026-10-22，planned）**：用户目标可有多个；无可推进用户目标时才运行固定的 Trilobite 自我改进默认目标。B 需按目标和子目标协调有限并发的 A 任务。当前单一欲望状态和按任务独立 A lane 不等于多目标存储/调度；视觉参考与拟议上限见 `docs/design/2026-10-22-companion-multi-goal-workbench.md`，未新增完成声明。
+**多目标方向（2026-10-22）**：用户目标可有多个；无可推进用户目标时使用固定 Trilobite 自我改进默认目标。多目标账本、限流与现有三列管理入口已接基础实现；独立目标总览仍 planned，真实负载/改进收益待验。详见下方目标循环实施与 `docs/design/2026-10-22-companion-multi-goal-workbench.md`。
 **默认 Session 阶段**：BUILD。
-**目标循环实施（2026-10-22，planned）**：用户已授权 G01–G06：用户多目标/固定默认目标、主 Agent 可信观察、问题与子目标树、A 限流队列、结果评估和再规划、工作台管理入口。依赖与验收见 `docs/design/2026-10-22-companion-goal-implementation.md`；新增 `feat-companion-goal-*` 单独跟踪，不改旧自动欲望功能描述。
+**目标循环实施（2026-10-22，experimental）**：G01–G06 基础实现与自动化验收完成：用户多目标/固定默认目标、主 Agent 增量观察、问题和子目标树、A 持久限流队列、结果核验/有界诊断/再规划、工作台目标管理。Python136/UI43/TS/Rust检查/生产构建通过；真实模型与 Tauri 长跑单列，旧 C01–C07 与总体欲望验收不改完成状态。计划见 `docs/design/2026-10-22-companion-goal-implementation.md`，证据见 `docs/testing/2026-10-22-companion-goal-loop.md`。
 **B 项目切换与结果展示（2026-10-22，experimental）**：全局 B 的 switch_project 在一轮 ReAct 内按 Host 签发的作用域切换项目、文件根和项目工具，加载项目规则后继续；A 任务项目保持独立。混批切换/操作拒绝，后续工具复核项目仍可用。A 结果 JSON 包装和历史展示、伙伴 render_ui 快照渲染已修复；Python85/UI14/TS/构建通过，真机仍待验，passes 不变。见 `docs/testing/2026-10-22-companion-output-and-project-switch.md`。
 **实施基线**：`docs/design/2026-10-19-companion-three-party-rebaseline.md` 与 `docs/design/2026-10-21-companion-desire-runtime.md`；八项 companion 新功能以 `features.json` 的 `passes` 为唯一状态。2026-10-21 的用户要求覆盖此前“长期欲望延期”的历史决定。旧 A/B 实验路径保留兼容，不把 run 事件或历史回复重新解释为新双流消息。
 **跨项目作用域纠偏（2026-10-21，experimental）**：B 自主 home 不再要求绑定单一项目；Host 项目目录支持分页，B 可按精确 ID 只读检查已登记项目结构及 UTF-8 文件。新 A 任务由 B 显式选项目，Host 冻结项目 ID、工作区根和任务作用域版本；A ReAct 使用任务作用域而非父 home 绑定。旧版已绑定 home 也可跨项目只读调查和派新 A 任务，右栏显示每项任务的项目。Python/Rust/TS 定向测试通过；旧绑定数据迁移、B 自身跨项目写入轮次、完整 C05 版本门、真实双项目桌面验收仍未完成。见 `docs/design/2026-10-21-companion-global-project-scope.md`，`feat-companion-desire-runtime` 保持 false。
