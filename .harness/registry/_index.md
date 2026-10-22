@@ -1,5 +1,7 @@
 # 决策索引
 
+[2026-10-22 11:37] DONE A 结果包装/历史换行、伙伴 A2UI 渲染与 B switch_project 轮次级工具上下文；Python85/UI14/TS/构建通过，真机待验 → sessions/2026-10-22-1137.md
+
 [2026-10-22 11:10] DONE 多目标 B→A 有限并发设计与 Stitch 工作台映射；现有三列界面视觉调整，UI11/TS/构建通过，多目标调度仍 planned → sessions/2026-10-22-1110.md
 
 [2026-10-22 10:26] DISCOVER B 长期目标来源改为用户优先、系统改进为默认；六项能力覆盖主 Agent 运行观察、问题筛选、子目标拆解、异步执行与评估循环 → ../../docs/requirements/2026-10-22-companion-b-goal-hierarchy.md
