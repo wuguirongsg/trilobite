@@ -883,6 +883,8 @@ pub fn run() {
             commands::workspace_fs::write_workspace_file,
             commands::workspace_fs::write_workspace_file_scoped,
             commands::workspace_fs::create_workspace_file,
+            commands::workspace_fs::create_workspace_dir,
+            commands::workspace_fs::paste_workspace_entries_from_clipboard,
             commands::workspace_fs::resolve_workspace_path,
             commands::workspace_fs::read_workspace_file_bytes,
             commands::workspace_fs::rename_workspace_entry,

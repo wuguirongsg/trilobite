@@ -57,6 +57,10 @@ interface FileStore {
   /** REQ-96：条目操作与剪贴板。 */
   renameEntry: (relativePath: string, newName: string) => Promise<string>;
   deleteEntry: (relativePath: string) => Promise<void>;
+  /** REQ-131：在指定目录新建空文本文件或文件夹，返回新条目相对路径。 */
+  createEntry: (dir: string, kind: "file" | "dir", name: string) => Promise<string>;
+  /** REQ-131：把系统剪贴板中的文件/文件夹粘贴进目标目录，返回新建的相对路径。 */
+  pasteFromSystemClipboard: (targetDir: string) => Promise<string[]>;
   copyEntryTo: (relativePath: string, targetDir: string) => Promise<string>;
   moveEntryTo: (relativePath: string, targetDir: string) => Promise<string>;
   pasteEntry: (targetDir: string) => Promise<void>;
@@ -381,6 +385,29 @@ export const useFileStore = create<FileStore>((set, get) => ({
         saveError: false,
       });
     }
+  },
+
+  createEntry: async (dir, kind, name) => {
+    const projectId = get().projectId;
+    if (!projectId) throw new Error("no project selected");
+    const trimmed = name.trim();
+    if (!trimmed) throw new Error("invalid name");
+    const relativePath = dir ? `${dir}/${trimmed}` : trimmed;
+    if (kind === "dir") {
+      await api.createWorkspaceDir(relativePath, projectId);
+    } else {
+      await api.createWorkspaceFile(relativePath, "", projectId);
+    }
+    await get().refreshAfterEntryChange([], [dir]);
+    return relativePath;
+  },
+
+  pasteFromSystemClipboard: async (targetDir) => {
+    const projectId = get().projectId;
+    if (!projectId) throw new Error("no project selected");
+    const created = await api.pasteWorkspaceEntriesFromClipboard(targetDir, projectId);
+    if (created.length > 0) await get().refreshAfterEntryChange([], [targetDir]);
+    return created;
   },
 
   copyEntryTo: async (relativePath, targetDir) => {

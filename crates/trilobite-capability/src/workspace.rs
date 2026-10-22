@@ -233,6 +233,26 @@ pub fn create_text_file(
     write_text_create(vault_root, relative, content)
 }
 
+/// 新建目录（父目录一并创建），返回规范化后的相对路径（REQ-131）。
+///
+/// 目标已存在时报 `exists`，不覆盖；路径逃出工作区由 `resolve_for_create` 拒绝。
+pub fn create_directory(vault_root: &Path, relative: &str) -> Result<String, String> {
+    // `resolve_for_create` 对「最后一段已是目录」报的是 `is a directory`；
+    // 对新建目录的调用方，这就是「已存在」，统一成 `exists` 便于前端提示。
+    let path = match resolve_for_create(vault_root, relative) {
+        Ok(path) => path,
+        Err(err) if err == "is a directory" => return Err("exists".into()),
+        Err(err) => return Err(err),
+    };
+    if path.exists() {
+        return Err("exists".into());
+    }
+    fs::create_dir_all(&path).map_err(|e| e.to_string())?;
+    Ok(to_unix_rel(Path::new(
+        relative.trim().trim_start_matches('/'),
+    )))
+}
+
 fn to_unix_rel(path: &Path) -> String {
     path.iter()
         .map(|c| c.to_string_lossy().into_owned())
@@ -533,6 +553,61 @@ pub fn delete_entry(vault_root: &Path, relative: &str) -> Result<(), String> {
     } else {
         fs::remove_file(&target).map_err(|e| e.to_string())
     }
+}
+
+/// 目标目录内取一个不冲突的条目名：冲突时按 `name 2.ext` 递增，绝不覆盖既有条目。
+fn unique_entry_name(dir_abs: &Path, name: &str) -> String {
+    if fs::symlink_metadata(dir_abs.join(name)).is_err() {
+        return name.to_string();
+    }
+    let (stem, ext) = match name.rfind('.') {
+        Some(index) if index > 0 => (&name[..index], &name[index..]),
+        _ => (name, ""),
+    };
+    for n in 2..=999 {
+        let candidate = format!("{stem} {n}{ext}");
+        if fs::symlink_metadata(dir_abs.join(&candidate)).is_err() {
+            return candidate;
+        }
+    }
+    let stamp = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    format!("{stem} {stamp}{ext}")
+}
+
+/// 把工作区外部的文件/目录（如从 Finder 复制的条目）复制进目标目录（REQ-131）。
+///
+/// - 目标目录必须在工作区内（`resolve_dir_ref` 校验），根目录用空串；
+/// - 同名时自动改用 `name 2.ext`，不覆盖任何既有条目；
+/// - 源只接受普通文件或目录：符号链接等其它类型直接拒绝；
+/// - 目录递归复制受 `COPY_ENTRY_BUDGET` 约束，且拒绝把目录复制进自身内部。
+pub fn import_external_entry(
+    vault_root: &Path,
+    source: &Path,
+    target_dir: &str,
+) -> Result<String, String> {
+    let name = source
+        .file_name()
+        .map(|value| value.to_string_lossy().into_owned())
+        .filter(|value| !value.trim().is_empty())
+        .ok_or_else(|| "invalid source".to_string())?;
+    let meta = fs::symlink_metadata(source).map_err(|_| "not found".to_string())?;
+    let file_type = meta.file_type();
+    if !file_type.is_file() && !file_type.is_dir() {
+        return Err("unsupported source".into());
+    }
+    let dir_rel = normalize_dir_ref(target_dir)?;
+    let dir_abs = resolve_dir_ref(vault_root, &dir_rel)?;
+    if !dir_abs.is_dir() {
+        return Err("not a directory".into());
+    }
+    guard_not_inside_self(source, &dir_abs)?;
+    let target_name = unique_entry_name(&dir_abs, &name);
+    let mut budget = COPY_ENTRY_BUDGET;
+    copy_path(source, &dir_abs.join(&target_name), &mut budget)?;
+    Ok(join_relative(&dir_rel, &target_name))
 }
 
 /// 复制条目到目标目录（目录递归复制，跳过符号链接），返回新相对路径。
@@ -1035,6 +1110,119 @@ mod tests {
         std::os::unix::fs::symlink(outside.join("private.pdf"), vault.join("private.pdf")).unwrap();
         std::os::unix::fs::symlink(&vault, vault.join("loop")).unwrap();
         assert!(search_file_names(&vault, "private", 30).unwrap().is_empty());
+        fs::remove_dir_all(&vault).ok();
+        fs::remove_dir_all(&outside).ok();
+    }
+}
+
+
+/// REQ-131：新建文件 / 文件夹 与外部粘贴的 capability 级测试。
+#[cfg(test)]
+mod create_and_paste_tests {
+    use super::*;
+
+    fn temp_vault(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "trilobite-wsfs-create-{name}-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn creates_nested_directory_and_rejects_existing() {
+        let vault = temp_vault("mkdir");
+        assert_eq!(create_directory(&vault, "docs/new").unwrap(), "docs/new");
+        assert!(vault.join("docs/new").is_dir());
+        assert_eq!(
+            create_directory(&vault, "docs/new").unwrap_err(),
+            "exists"
+        );
+        assert_eq!(
+            create_directory(&vault, "../escape").unwrap_err(),
+            "invalid path"
+        );
+        fs::remove_dir_all(&vault).ok();
+    }
+
+    #[test]
+    fn imports_external_file_into_target_dir() {
+        let vault = temp_vault("import-file");
+        let outside = temp_vault("import-source");
+        fs::create_dir_all(vault.join("docs")).unwrap();
+        fs::write(outside.join("note.md"), "hello").unwrap();
+
+        let created =
+            import_external_entry(&vault, &outside.join("note.md"), "docs").unwrap();
+
+        assert_eq!(created, "docs/note.md");
+        assert_eq!(
+            fs::read_to_string(vault.join("docs/note.md")).unwrap(),
+            "hello"
+        );
+        fs::remove_dir_all(&vault).ok();
+        fs::remove_dir_all(&outside).ok();
+    }
+
+    #[test]
+    fn import_renames_on_conflict_instead_of_overwriting() {
+        let vault = temp_vault("import-conflict");
+        let outside = temp_vault("import-conflict-source");
+        fs::write(vault.join("note.md"), "mine").unwrap();
+        fs::write(outside.join("note.md"), "theirs").unwrap();
+
+        let created = import_external_entry(&vault, &outside.join("note.md"), "").unwrap();
+
+        assert_eq!(created, "note 2.md");
+        assert_eq!(fs::read_to_string(vault.join("note.md")).unwrap(), "mine");
+        assert_eq!(
+            fs::read_to_string(vault.join("note 2.md")).unwrap(),
+            "theirs"
+        );
+        fs::remove_dir_all(&vault).ok();
+        fs::remove_dir_all(&outside).ok();
+    }
+
+    #[test]
+    fn imports_external_directory_recursively() {
+        let vault = temp_vault("import-dir");
+        let outside = temp_vault("import-dir-source");
+        fs::create_dir_all(outside.join("assets/img")).unwrap();
+        fs::write(outside.join("assets/img/a.txt"), "a").unwrap();
+
+        let created = import_external_entry(&vault, &outside.join("assets"), "").unwrap();
+
+        assert_eq!(created, "assets");
+        assert_eq!(
+            fs::read_to_string(vault.join("assets/img/a.txt")).unwrap(),
+            "a"
+        );
+        fs::remove_dir_all(&vault).ok();
+        fs::remove_dir_all(&outside).ok();
+    }
+
+    #[test]
+    fn import_rejects_directory_into_itself() {
+        let vault = temp_vault("import-self");
+        fs::create_dir_all(vault.join("outer/inner")).unwrap();
+        let err = import_external_entry(&vault, &vault.join("outer"), "outer/inner").unwrap_err();
+        assert_eq!(err, "cannot move into itself");
+        fs::remove_dir_all(&vault).ok();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn import_rejects_symlink_source() {
+        let vault = temp_vault("import-link");
+        let outside = temp_vault("import-link-source");
+        fs::write(outside.join("real.md"), "x").unwrap();
+        std::os::unix::fs::symlink(outside.join("real.md"), vault.join("link.md")).unwrap();
+
+        let err = import_external_entry(&vault, &vault.join("link.md"), "").unwrap_err();
+
+        assert_eq!(err, "unsupported source");
         fs::remove_dir_all(&vault).ok();
         fs::remove_dir_all(&outside).ok();
     }

@@ -4,9 +4,9 @@ use base64::Engine as _;
 use serde::Deserialize;
 use tauri::{Manager, State};
 use trilobite_capability::{
-    copy_entry, create_text_file, delete_entry, list_dir, move_entry, read_text, rename_entry,
-    resolve_for_create, resolve_in_vault, write_text, write_text_in_roots, TrustedRootSpec,
-    WorkspaceEntry,
+    copy_entry, create_directory, create_text_file, delete_entry, import_external_entry, list_dir,
+    move_entry, read_text, rename_entry, resolve_for_create, resolve_in_vault, write_text,
+    write_text_in_roots, TrustedRootSpec, WorkspaceEntry,
 };
 
 use crate::state::AppState;
@@ -219,6 +219,44 @@ pub fn create_workspace_file(
     Ok(())
 }
 
+/// 新建工作区目录（REQ-131）。目标已存在则报错，不覆盖；返回规范化相对路径。
+#[tauri::command]
+pub fn create_workspace_dir(
+    path: String,
+    project_id: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<String, String> {
+    let root = state.resolve_workspace_root(project_id.as_deref())?;
+    create_directory(&root, &path)
+}
+
+/// 把系统剪贴板里的文件/文件夹粘贴进工作区目录（REQ-131）。
+///
+/// 剪贴板内容由宿主原生读取（macOS 读 NSPasteboard 的 file URL），不依赖 WebView
+/// 能否把 Finder 的复制内容派发到 DOM，因此右键菜单始终可用。同名自动加序号，
+/// 不覆盖既有条目；返回新建条目的相对路径（顺序与剪贴板一致）。
+#[tauri::command]
+pub fn paste_workspace_entries_from_clipboard(
+    target_dir: Option<String>,
+    project_id: Option<String>,
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Vec<String>, String> {
+    let root = state.resolve_workspace_root(project_id.as_deref())?;
+    let sources = clipboard_file_paths(&app);
+    if sources.is_empty() {
+        return Err("clipboard has no files".into());
+    }
+    let target = target_dir.unwrap_or_default();
+    let mut created = Vec::new();
+    for source in &sources {
+        let relative = import_external_entry(&root, Path::new(source), &target)?;
+        reindex_entry_change(&state, &root, project_id.as_deref(), None, &relative);
+        created.push(relative);
+    }
+    Ok(created)
+}
+
 #[tauri::command]
 pub fn resolve_workspace_path(
     path: String,
@@ -415,4 +453,123 @@ pub fn resolve_workspace_entry_path(
     let root = state.resolve_workspace_root(project_id.as_deref())?;
     let absolute = resolve_in_vault(&root, &path)?;
     Ok(absolute.to_string_lossy().into_owned())
+}
+
+
+/// 读取系统剪贴板里的文件 URL（REQ-131）。
+///
+/// macOS 走 AppKit 的 NSPasteboard（主线程 + 超时兜底，不阻塞调用方）；
+/// 其它平台暂不提供该通道，返回空列表，由前端提示剪贴板无文件。
+fn clipboard_file_paths(app: &tauri::AppHandle) -> Vec<String> {
+    #[cfg(target_os = "macos")]
+    {
+        let (tx, rx) = std::sync::mpsc::channel();
+        if app
+            .run_on_main_thread(move || {
+                let _ = tx.send(read_pasteboard_file_urls());
+            })
+            .is_err()
+        {
+            return Vec::new();
+        }
+        rx.recv_timeout(std::time::Duration::from_secs(3))
+            .unwrap_or_default()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        Vec::new()
+    }
+}
+
+/// 读出 NSPasteboard 中每个条目声明的 `public.file-url`（REQ-131）。
+#[cfg(target_os = "macos")]
+fn read_pasteboard_file_urls() -> Vec<String> {
+    use objc2::rc::autoreleasepool;
+    use objc2_app_kit::{NSPasteboard, NSPasteboardTypeFileURL};
+
+    autoreleasepool(|_pool| {
+        let pasteboard = NSPasteboard::generalPasteboard();
+        let Some(items) = pasteboard.pasteboardItems() else {
+            return Vec::new();
+        };
+        let mut paths = Vec::new();
+        for item in items.iter() {
+            // SAFETY: 该静态量是 AppKit 导出的 `public.file-url` 常量字符串标识符，
+            // 只在只读查询里用作类型参数，不参与别名或可变借用。
+            let file_url_type = unsafe { NSPasteboardTypeFileURL };
+            let Some(value) = item.stringForType(file_url_type) else {
+                continue;
+            };
+            if let Some(path) = file_url_to_path(&value.to_string()) {
+                paths.push(path);
+            }
+        }
+        paths
+    })
+}
+
+/// 把 `file://` URL 还原成本地绝对路径（去掉本机主机段并解码百分号转义）。
+fn file_url_to_path(url: &str) -> Option<String> {
+    let rest = url.strip_prefix("file://")?;
+    let rest = rest.strip_prefix("localhost").unwrap_or(rest);
+    if !rest.starts_with('/') {
+        return None;
+    }
+    let decoded = percent_decode(rest);
+    if decoded.trim().is_empty() {
+        None
+    } else {
+        Some(decoded)
+    }
+}
+
+/// 解码 `%XX` 转义（URL 路径里空格等字符会被百分号编码）。
+fn percent_decode(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' && index + 2 < bytes.len() {
+            let hex = std::str::from_utf8(&bytes[index + 1..index + 3]).ok();
+            if let Some(value) = hex.and_then(|text| u8::from_str_radix(text, 16).ok()) {
+                out.push(value);
+                index += 3;
+                continue;
+            }
+        }
+        out.push(bytes[index]);
+        index += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+#[cfg(test)]
+mod clipboard_path_tests {
+    use super::*;
+
+    #[test]
+    fn turns_file_url_into_local_path() {
+        assert_eq!(
+            file_url_to_path("file:///Users/me/My%20Notes/a.md").as_deref(),
+            Some("/Users/me/My Notes/a.md")
+        );
+        assert_eq!(
+            file_url_to_path("file://localhost/Users/me/b.txt").as_deref(),
+            Some("/Users/me/b.txt")
+        );
+    }
+
+    #[test]
+    fn ignores_non_file_urls() {
+        assert_eq!(file_url_to_path("https://example.com/a.md"), None);
+        assert_eq!(file_url_to_path("file://example.com/share/a.md"), None);
+    }
+
+    #[test]
+    fn decodes_percent_escapes_and_keeps_literal_percent() {
+        assert_eq!(percent_decode("a%20b%E4%B8%AD.md"), "a b中.md");
+        assert_eq!(percent_decode("100%"), "100%");
+        assert_eq!(percent_decode("%zz"), "%zz");
+    }
 }

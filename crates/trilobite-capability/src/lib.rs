@@ -21,8 +21,8 @@ pub use git::{
 pub use preview::{preview_document, DocumentPreview};
 pub use search::{SearchHit, SearchIndex, SearchQuery};
 pub use workspace::{
-    copy_entry, create_text_file, delete_entry, list_dir, move_entry, read_text, rename_entry,
-    resolve_for_create, resolve_in_vault, resolve_in_roots, search_file_names, write_text,
-    write_text_create, write_text_in_roots, TrustedRootSpec, WorkspaceEntry, WorkspaceWriteResult,
-    MAX_TEXT_BYTES,
+    copy_entry, create_directory, create_text_file, delete_entry, import_external_entry, list_dir,
+    move_entry, read_text, rename_entry, resolve_for_create, resolve_in_vault, resolve_in_roots,
+    search_file_names, write_text, write_text_create, write_text_in_roots, TrustedRootSpec,
+    WorkspaceEntry, WorkspaceWriteResult, MAX_TEXT_BYTES,
 };

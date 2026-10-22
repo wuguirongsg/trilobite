@@ -252,6 +252,14 @@ export const api = {
     invoke<void>("write_workspace_file", { path, content, projectId: projectId ?? null }),
   createWorkspaceFile: (path: string, content: string, projectId?: string | null) =>
     invoke<void>("create_workspace_file", { path, content, projectId: projectId ?? null }),
+  // REQ-131：新建目录 / 把系统剪贴板里的文件粘贴进工作区目录。
+  createWorkspaceDir: (path: string, projectId?: string | null) =>
+    invoke<string>("create_workspace_dir", { path, projectId: projectId ?? null }),
+  pasteWorkspaceEntriesFromClipboard: (targetDir?: string, projectId?: string | null) =>
+    invoke<string[]>("paste_workspace_entries_from_clipboard", {
+      targetDir: targetDir ?? null,
+      projectId: projectId ?? null,
+    }),
   resolveWorkspacePath: (path: string, projectId?: string | null) =>
     invoke<string>("resolve_workspace_path", { path, projectId: projectId ?? null }),
   // REQ-96：文件树右键菜单的条目操作（重命名 / 删除 / 复制 / 移动 / 定位 / 绝对路径）。

@@ -4,6 +4,9 @@ const apiMock = vi.hoisted(() => ({
   listWorkspaceDir: vi.fn(),
   readWorkspaceFile: vi.fn(),
   writeWorkspaceFile: vi.fn(),
+  createWorkspaceFile: vi.fn(),
+  createWorkspaceDir: vi.fn(),
+  pasteWorkspaceEntriesFromClipboard: vi.fn(),
   resolveWorkspacePath: vi.fn(),
   renameWorkspaceEntry: vi.fn(),
   deleteWorkspaceEntry: vi.fn(),
@@ -200,5 +203,52 @@ describe("file entry actions (REQ-96)", () => {
     expect(cached.docs).toBeUndefined();
     expect(cached["docs/deep"]).toBeUndefined();
     expect(cached.other).toBeDefined();
+  });
+});
+
+
+describe("create and paste (REQ-131)", () => {
+  it("creates an empty text file in the target directory", async () => {
+    apiMock.createWorkspaceFile.mockResolvedValue(undefined);
+    apiMock.listWorkspaceDir.mockResolvedValue([]);
+
+    const created = await useFileStore.getState().createEntry("docs", "file", "未命名.md");
+
+    expect(created).toBe("docs/未命名.md");
+    expect(apiMock.createWorkspaceFile).toHaveBeenCalledWith("docs/未命名.md", "", "project-a");
+    expect(apiMock.listWorkspaceDir).toHaveBeenCalledWith("docs", "project-a");
+  });
+
+  it("creates a directory at the workspace root", async () => {
+    apiMock.createWorkspaceDir.mockResolvedValue("assets");
+    apiMock.listWorkspaceDir.mockResolvedValue([]);
+
+    const created = await useFileStore.getState().createEntry("", "dir", "assets");
+
+    expect(created).toBe("assets");
+    expect(apiMock.createWorkspaceDir).toHaveBeenCalledWith("assets", "project-a");
+    expect(apiMock.listWorkspaceDir).toHaveBeenCalledWith(undefined, "project-a");
+  });
+
+  it("pastes system clipboard entries and refreshes the target directory", async () => {
+    apiMock.pasteWorkspaceEntriesFromClipboard.mockResolvedValue(["docs/a.md"]);
+    apiMock.listWorkspaceDir.mockResolvedValue([]);
+
+    const created = await useFileStore.getState().pasteFromSystemClipboard("docs");
+
+    expect(created).toEqual(["docs/a.md"]);
+    expect(apiMock.pasteWorkspaceEntriesFromClipboard).toHaveBeenCalledWith("docs", "project-a");
+    expect(apiMock.listWorkspaceDir).toHaveBeenCalledWith("docs", "project-a");
+  });
+
+  it("surfaces an empty-clipboard error without reloading the tree", async () => {
+    apiMock.pasteWorkspaceEntriesFromClipboard.mockRejectedValue(
+      new Error("clipboard has no files"),
+    );
+
+    await expect(useFileStore.getState().pasteFromSystemClipboard("")).rejects.toThrow(
+      "clipboard has no files",
+    );
+    expect(apiMock.listWorkspaceDir).not.toHaveBeenCalled();
   });
 });

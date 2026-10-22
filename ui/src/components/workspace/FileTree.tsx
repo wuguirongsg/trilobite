@@ -3,7 +3,9 @@ import {
   ClipboardPaste,
   Copy,
   ExternalLink,
+  FilePlus,
   FileText,
+  FolderPlus,
   Link2,
   Pencil,
   Scissors,
@@ -17,6 +19,7 @@ import type { WorkspaceEntry } from "../../types";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { FileEntryMenu, type FileMenuItem } from "./FileEntryMenu";
 import { FileKindIcon } from "./FileKindIcon";
+import { nextEntryName } from "./entryName";
 
 /** 条目的父目录（工作区根为 ""）。 */
 function parentDirOf(relativePath: string): string {
@@ -68,16 +71,26 @@ function TreeNode({
   entry,
   depth,
   renamingPath,
+  creating,
+  defaultCreateName,
   onContextMenu,
   onSubmitRename,
   onCancelRename,
+  onTargetDir,
+  onSubmitCreate,
+  onCancelCreate,
 }: {
   entry: WorkspaceEntry;
   depth: number;
   renamingPath: string | null;
+  creating: { dir: string; kind: "file" | "dir" } | null;
+  defaultCreateName: (dir: string, kind: "file" | "dir") => string;
   onContextMenu: (event: React.MouseEvent, entry: WorkspaceEntry) => void;
   onSubmitRename: (entry: WorkspaceEntry, value: string) => void;
   onCancelRename: () => void;
+  onTargetDir: (dir: string) => void;
+  onSubmitCreate: (dir: string, kind: "file" | "dir", name: string) => void;
+  onCancelCreate: () => void;
 }) {
   const { childrenByDir, loadDir, openFile, current } = useFileStore();
   const setView = useUiStore((s) => s.setView);
@@ -112,7 +125,10 @@ function TreeNode({
             entry.ignored ? "text-on-surface-variant opacity-70" : "text-on-surface"
           }`}
           style={{ paddingLeft: 8 + depth * 12 }}
-          onClick={() => setExpanded((v) => !v)}
+          onClick={() => {
+            setExpanded((v) => !v);
+            onTargetDir(entry.relativePath);
+          }}
           onContextMenu={(event) => onContextMenu(event, entry)}
         >
           <ChevronDown
@@ -130,11 +146,25 @@ function TreeNode({
                 entry={child}
                 depth={depth + 1}
                 renamingPath={renamingPath}
+                creating={creating}
+                defaultCreateName={defaultCreateName}
                 onContextMenu={onContextMenu}
                 onSubmitRename={onSubmitRename}
                 onCancelRename={onCancelRename}
+                onTargetDir={onTargetDir}
+                onSubmitCreate={onSubmitCreate}
+                onCancelCreate={onCancelCreate}
               />
             ))}
+            {creating && creating.dir === entry.relativePath ? (
+              <div className="py-0.5" style={{ paddingLeft: 8 + (depth + 1) * 12 }}>
+                <RenameInput
+                  initial={defaultCreateName(entry.relativePath, creating.kind)}
+                  onSubmit={(value) => onSubmitCreate(entry.relativePath, creating.kind, value)}
+                  onCancel={onCancelCreate}
+                />
+              </div>
+            ) : null}
           </div>
         )}
       </div>
@@ -153,6 +183,7 @@ function TreeNode({
       }`}
       style={{ paddingLeft: 8 + depth * 12 }}
       onClick={() => {
+        onTargetDir(parentDirOf(entry.relativePath));
         void setView("workspace");
         void openFile(entry.relativePath, entry.size);
       }}
@@ -176,13 +207,19 @@ function TreeNode({
 export function FileTree() {
   const t = useT();
   const { childrenByDir, treeError, loadDir, projectId } = useFileStore();
-  const clipboard = useFileStore((s) => s.clipboard);
   const root = childrenByDir[""] ?? [];
 
   const [menu, setMenu] = useState<{ x: number; y: number; entry: WorkspaceEntry | null } | null>(null);
   const [renamingPath, setRenamingPath] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<WorkspaceEntry | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  // REQ-131：就地新建（空文本文件 / 文件夹）的目标目录与类型。
+  const [creating, setCreating] = useState<{ dir: string; kind: "file" | "dir" } | null>(null);
+  // REQ-131：Cmd+V 的落点 —— 最近一次点击/右键的目录，缺省为工作区根。
+  const [activeDir, setActiveDir] = useState("");
+  const activeDirRef = useRef(activeDir);
+  activeDirRef.current = activeDir;
+  const pasteLockRef = useRef(0);
 
   useEffect(() => {
     if (projectId === null) return;
@@ -194,6 +231,8 @@ export function FileTree() {
     setRenamingPath(null);
     setPendingDelete(null);
     setActionError(null);
+    setCreating(null);
+    setActiveDir("");
   }, [projectId]);
 
   const run = useCallback(async (action: () => Promise<unknown>) => {
@@ -213,29 +252,125 @@ export function FileTree() {
     [run],
   );
 
+  /** REQ-131：优先用文件树内部剪贴板；没有内部条目时读系统剪贴板里的文件。 */
+  const pasteInto = useCallback(
+    (targetDir: string) => {
+      const store = useFileStore.getState();
+      if (store.clipboard) {
+        void run(() => store.pasteEntry(targetDir));
+        return;
+      }
+      void run(async () => {
+        const created = await store.pasteFromSystemClipboard(targetDir);
+        if (created.length === 0) throw new Error("clipboard has no files");
+      });
+    },
+    [run],
+  );
+
+  /** 新建时的默认名，按当前目录已有条目自动避重。 */
+  const defaultCreateName = useCallback(
+    (dir: string, kind: "file" | "dir") => {
+      const existing = (useFileStore.getState().childrenByDir[dir] ?? []).map(
+        (entry) => entry.name,
+      );
+      const base =
+        kind === "file"
+          ? t("workspace_fs.new_file_default")
+          : t("workspace_fs.new_folder_default");
+      return nextEntryName(existing, base);
+    },
+    [t],
+  );
+
+  const submitCreate = useCallback(
+    (dir: string, kind: "file" | "dir", name: string) => {
+      setCreating(null);
+      void run(async () => {
+        const relative = await useFileStore.getState().createEntry(dir, kind, name);
+        if (kind === "file") await useFileStore.getState().openFile(relative);
+      });
+    },
+    [run],
+  );
+
+  // REQ-131：文件树内 Cmd/Ctrl+V 粘贴系统剪贴板里的文件/文件夹；
+  // 焦点在输入框、编辑器或其它可编辑元素时不拦截，保留原生文本粘贴。
+  useEffect(() => {
+    if (projectId === null) return;
+    const isEditableTarget = (target: EventTarget | null) => {
+      const element = target as HTMLElement | null;
+      if (!element) return false;
+      const tag = element.tagName?.toLowerCase();
+      return (
+        tag === "input" || tag === "textarea" || tag === "select" || element.isContentEditable
+      );
+    };
+    const trigger = () => {
+      const now = Date.now();
+      // keydown 与 paste 可能先后到达，300ms 内只执行一次。
+      if (now - pasteLockRef.current < 300) return;
+      pasteLockRef.current = now;
+      pasteInto(activeDirRef.current);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
+      if (event.key.toLowerCase() !== "v") return;
+      if (isEditableTarget(event.target)) return;
+      event.preventDefault();
+      trigger();
+    };
+    const onPaste = (event: ClipboardEvent) => {
+      if (isEditableTarget(event.target)) return;
+      event.preventDefault();
+      trigger();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    document.addEventListener("paste", onPaste);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("paste", onPaste);
+    };
+  }, [pasteInto, projectId]);
+
   const openMenu = (event: React.MouseEvent, entry: WorkspaceEntry | null) => {
     event.preventDefault();
     event.stopPropagation();
+    setActiveDir(
+      entry ? (entry.kind === "dir" ? entry.relativePath : parentDirOf(entry.relativePath)) : "",
+    );
     setMenu({ x: event.clientX, y: event.clientY, entry });
   };
 
   const menuItems = (entry: WorkspaceEntry | null): FileMenuItem[] => {
-    const items: FileMenuItem[] = [];
     const store = useFileStore.getState();
-    if (!entry) {
-      if (clipboard) {
-        items.push({
-          id: "paste-root",
-          label: t("workspace_fs.menu_paste"),
-          icon: <ClipboardPaste size={13} />,
-          onSelect: () => void run(() => store.pasteEntry("")),
-        });
-      }
-      return items;
-    }
-    // 目录粘贴进自身，文件粘贴进所在目录。
-    const pasteTarget =
-      entry.kind === "dir" ? entry.relativePath : parentDirOf(entry.relativePath);
+    // 目录条目作用于自身，文件条目作用于所在目录，空白处作用于工作区根。
+    const targetDir = entry
+      ? entry.kind === "dir"
+        ? entry.relativePath
+        : parentDirOf(entry.relativePath)
+      : "";
+    const items: FileMenuItem[] = [
+      {
+        id: "new-file",
+        label: t("workspace_fs.menu_new_file"),
+        icon: <FilePlus size={13} />,
+        onSelect: () => setCreating({ dir: targetDir, kind: "file" }),
+      },
+      {
+        id: "new-folder",
+        label: t("workspace_fs.menu_new_folder"),
+        icon: <FolderPlus size={13} />,
+        onSelect: () => setCreating({ dir: targetDir, kind: "dir" }),
+      },
+      {
+        id: "paste",
+        label: t("workspace_fs.menu_paste"),
+        icon: <ClipboardPaste size={13} />,
+        onSelect: () => pasteInto(targetDir),
+      },
+    ];
+    if (!entry) return items;
     items.push(
       {
         id: "rename",
@@ -262,16 +397,6 @@ export function FileTree() {
         icon: <Copy size={13} />,
         onSelect: () => store.putToClipboard("copy", entry.relativePath),
       },
-    );
-    if (clipboard) {
-      items.push({
-        id: "paste",
-        label: t("workspace_fs.menu_paste"),
-        icon: <ClipboardPaste size={13} />,
-        onSelect: () => void run(() => store.pasteEntry(pasteTarget)),
-      });
-    }
-    items.push(
       {
         id: "copy-path",
         label: t("workspace_fs.menu_copy_path"),
@@ -292,6 +417,13 @@ export function FileTree() {
       },
     );
     return items;
+  };
+
+  /** 把宿主错误码翻成可读文案（其余错误原样展示）。 */
+  const errorText = (error: string) => {
+    if (error === "clipboard has no files") return t("workspace_fs.clipboard_empty");
+    if (error === "exists") return t("workspace_fs.exists_error");
+    return error;
   };
 
   // 尚未选择浏览项目时显示空态。
@@ -327,7 +459,7 @@ export function FileTree() {
           onClick={() => setActionError(null)}
           className="mb-2 w-full rounded-lg bg-error/10 px-2.5 py-1.5 text-left text-xs text-error"
         >
-          {t("workspace_fs.op_failed", { error: actionError })}
+          {t("workspace_fs.op_failed", { error: errorText(actionError) })}
         </button>
       ) : null}
       {root.map((entry) => (
@@ -336,11 +468,25 @@ export function FileTree() {
           entry={entry}
           depth={0}
           renamingPath={renamingPath}
+          creating={creating}
+          defaultCreateName={defaultCreateName}
           onContextMenu={openMenu}
           onSubmitRename={submitRename}
           onCancelRename={() => setRenamingPath(null)}
+          onTargetDir={setActiveDir}
+          onSubmitCreate={submitCreate}
+          onCancelCreate={() => setCreating(null)}
         />
       ))}
+      {creating && creating.dir === "" ? (
+        <div className="py-0.5" style={{ paddingLeft: 8 }}>
+          <RenameInput
+            initial={defaultCreateName("", creating.kind)}
+            onSubmit={(value) => submitCreate("", creating.kind, value)}
+            onCancel={() => setCreating(null)}
+          />
+        </div>
+      ) : null}
       {menu ? (
         <FileEntryMenu
           x={menu.x}
