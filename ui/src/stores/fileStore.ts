@@ -405,9 +405,16 @@ export const useFileStore = create<FileStore>((set, get) => ({
   pasteFromSystemClipboard: async (targetDir) => {
     const projectId = get().projectId;
     if (!projectId) throw new Error("no project selected");
-    const created = await api.pasteWorkspaceEntriesFromClipboard(targetDir, projectId);
-    if (created.length > 0) await get().refreshAfterEntryChange([], [targetDir]);
-    return created;
+    try {
+      const created = await api.pasteWorkspaceEntriesFromClipboard(targetDir, projectId);
+      if (created.length > 0) await get().refreshAfterEntryChange([], [targetDir]);
+      return created;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      // 剪贴板里没有文件不是异常：调用方据此回落到文件树内部剪贴板。
+      if (message.includes("clipboard has no files")) return [];
+      throw error instanceof Error ? error : new Error(message);
+    }
   },
 
   copyEntryTo: async (relativePath, targetDir) => {

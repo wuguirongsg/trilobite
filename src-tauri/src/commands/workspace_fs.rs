@@ -501,12 +501,35 @@ fn read_pasteboard_file_urls() -> Vec<String> {
             let Some(value) = item.stringForType(file_url_type) else {
                 continue;
             };
-            if let Some(path) = file_url_to_path(&value.to_string()) {
+            let raw = value.to_string();
+            // Finder 复制文件时常给出 *file reference URL*（`file:///.file/id=...`），
+            // 直接当路径 stat 会得到 `Not a directory`，必须经 NSURL 还原。
+            if let Some(path) = file_url_string_to_path(&raw).or_else(|| file_url_to_path(&raw)) {
                 paths.push(path);
             }
         }
         paths
     })
+}
+
+/// 用 AppKit 把 file URL 解析成可直接访问的本地路径（REQ-131）。
+///
+/// Finder 复制文件时 NSPasteboard 常给出 *file reference URL*
+/// （`file:///.file/id=...`），它不能直接 `stat`；`NSURL` 的
+/// `filePathURL` 会把这类引用还原成普通路径。
+#[cfg(target_os = "macos")]
+fn file_url_string_to_path(url_string: &str) -> Option<String> {
+    use objc2_foundation::{NSString, NSURL};
+
+    let ns_string = NSString::from_str(url_string);
+    let url = NSURL::URLWithString(&ns_string)?;
+    let path = url.filePathURL()?.path()?;
+    let value = path.to_string();
+    if value.trim().is_empty() {
+        None
+    } else {
+        Some(value)
+    }
 }
 
 /// 把 `file://` URL 还原成本地绝对路径（去掉本机主机段并解码百分号转义）。
@@ -564,6 +587,36 @@ mod clipboard_path_tests {
     fn ignores_non_file_urls() {
         assert_eq!(file_url_to_path("https://example.com/a.md"), None);
         assert_eq!(file_url_to_path("file://example.com/share/a.md"), None);
+    }
+
+    /// 手动诊断：读取当前系统剪贴板里声明的文件 URL。
+    ///
+    /// 需要先在 Finder 里复制一个文件；只读剪贴板，不修改任何内容。
+    /// `cargo test -p tlb-tauri --lib clipboard_path_tests -- --ignored --nocapture`
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "手动诊断用，依赖真实系统剪贴板内容"]
+    fn reads_file_urls_from_current_clipboard() {
+        let paths = read_pasteboard_file_urls();
+        println!("clipboard file paths: {paths:?}");
+        assert!(!paths.is_empty(), "剪贴板里没有读到文件路径");
+        for path in &paths {
+            assert!(
+                std::path::Path::new(path).exists(),
+                "{path} 不是可直接访问的本地路径"
+            );
+        }
+    }
+
+    /// file reference URL（`file:///.file/id=...`）必须被还原成普通路径。
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn resolves_file_url_through_appkit() {
+        assert_eq!(
+            file_url_string_to_path("file:///Users/me/My%20Notes/a.md").as_deref(),
+            Some("/Users/me/My Notes/a.md")
+        );
+        assert_eq!(file_url_string_to_path("https://example.com/a.md"), None);
     }
 
     #[test]

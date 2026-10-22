@@ -27,6 +27,14 @@ function parentDirOf(relativePath: string): string {
   return index < 0 ? "" : relativePath.slice(0, index);
 }
 
+/** 目标是否是可编辑元素（此时保留原生文本粘贴，不拦截，REQ-131）。 */
+function isEditableElement(target: EventTarget | null): boolean {
+  const element = target as HTMLElement | null;
+  if (!element) return false;
+  const tag = element.tagName?.toLowerCase();
+  return tag === "input" || tag === "textarea" || tag === "select" || element.isContentEditable;
+}
+
 /** 内联重命名输入框：回车提交、Esc 取消、失焦提交（空名或未改动视为取消）。 */
 function RenameInput({
   initial,
@@ -181,6 +189,7 @@ function TreeNode({
             ? "text-on-surface-variant opacity-70 hover:bg-surface-container"
             : "text-on-surface hover:bg-surface-container"
       }`}
+      data-entry-kind="file"
       style={{ paddingLeft: 8 + depth * 12 }}
       onClick={() => {
         onTargetDir(parentDirOf(entry.relativePath));
@@ -220,6 +229,8 @@ export function FileTree() {
   const activeDirRef = useRef(activeDir);
   activeDirRef.current = activeDir;
   const pasteLockRef = useRef(0);
+  // REQ-131：承接系统「粘贴」动作的非可编辑焦点落点（见 handleSinkPaste）。
+  const pasteSinkRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
     if (projectId === null) return;
@@ -252,17 +263,21 @@ export function FileTree() {
     [run],
   );
 
-  /** REQ-131：优先用文件树内部剪贴板；没有内部条目时读系统剪贴板里的文件。 */
+  /**
+   * REQ-131：粘贴优先级 —— 系统剪贴板里有文件时用它（用户刚在 Finder 里复制），
+   * 否则回落到文件树内部剪贴板（条目剪切/复制）。
+   */
   const pasteInto = useCallback(
     (targetDir: string) => {
       const store = useFileStore.getState();
-      if (store.clipboard) {
-        void run(() => store.pasteEntry(targetDir));
-        return;
-      }
       void run(async () => {
-        const created = await store.pasteFromSystemClipboard(targetDir);
-        if (created.length === 0) throw new Error("clipboard has no files");
+        const external = await store.pasteFromSystemClipboard(targetDir);
+        if (external.length > 0) return;
+        if (store.clipboard) {
+          await store.pasteEntry(targetDir);
+          return;
+        }
+        throw new Error("clipboard has no files");
       });
     },
     [run],
@@ -294,36 +309,62 @@ export function FileTree() {
     [run],
   );
 
+  // REQ-131：所有粘贴入口都走这里；keydown 与 paste 可能先后到达，300ms 内只执行一次。
+  const triggerSystemPaste = useCallback(() => {
+    const now = Date.now();
+    if (now - pasteLockRef.current < 300) return;
+    pasteLockRef.current = now;
+    pasteInto(activeDirRef.current);
+  }, [pasteInto]);
+
+  // REQ-131：macOS 的 Cmd+V 由应用菜单的「粘贴」转发给焦点元素，焦点不在可编辑元素时
+  // WebKit 不会派发 DOM paste 事件。这里让一个不可见的 textarea 接管文件树的焦点，
+  // 系统粘贴就一定会落到它身上，再由 onPaste 转成「粘贴文件」。
+  const focusPasteSink = useCallback(() => {
+    window.requestAnimationFrame(() => {
+      const sink = pasteSinkRef.current;
+      if (!sink) return;
+      // 已经聚焦在输入框（比如刚打开的新建命名框）时不要抢走焦点。
+      if (document.activeElement && isEditableElement(document.activeElement)) return;
+      if (document.activeElement !== sink) sink.focus({ preventScroll: true });
+    });
+  }, []);
+
+  const handleSinkPaste = useCallback(
+    (event: React.ClipboardEvent<HTMLTextAreaElement>) => {
+      event.preventDefault();
+      event.currentTarget.value = "";
+      triggerSystemPaste();
+    },
+    [triggerSystemPaste],
+  );
+
+  const handleTreeMouseDown = useCallback(
+    (event: React.MouseEvent) => {
+      if (isEditableElement(event.target)) return;
+      // 点文件条目是要打开它，别抢走编辑器焦点。
+      const element = event.target as HTMLElement | null;
+      if (element?.closest('[data-entry-kind="file"]')) return;
+      focusPasteSink();
+    },
+    [focusPasteSink],
+  );
+
   // REQ-131：文件树内 Cmd/Ctrl+V 粘贴系统剪贴板里的文件/文件夹；
   // 焦点在输入框、编辑器或其它可编辑元素时不拦截，保留原生文本粘贴。
   useEffect(() => {
     if (projectId === null) return;
-    const isEditableTarget = (target: EventTarget | null) => {
-      const element = target as HTMLElement | null;
-      if (!element) return false;
-      const tag = element.tagName?.toLowerCase();
-      return (
-        tag === "input" || tag === "textarea" || tag === "select" || element.isContentEditable
-      );
-    };
-    const trigger = () => {
-      const now = Date.now();
-      // keydown 与 paste 可能先后到达，300ms 内只执行一次。
-      if (now - pasteLockRef.current < 300) return;
-      pasteLockRef.current = now;
-      pasteInto(activeDirRef.current);
-    };
     const onKeyDown = (event: KeyboardEvent) => {
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
       if (event.key.toLowerCase() !== "v") return;
-      if (isEditableTarget(event.target)) return;
+      if (isEditableElement(event.target)) return;
       event.preventDefault();
-      trigger();
+      triggerSystemPaste();
     };
     const onPaste = (event: ClipboardEvent) => {
-      if (isEditableTarget(event.target)) return;
+      if (isEditableElement(event.target)) return;
       event.preventDefault();
-      trigger();
+      triggerSystemPaste();
     };
     window.addEventListener("keydown", onKeyDown);
     document.addEventListener("paste", onPaste);
@@ -331,7 +372,7 @@ export function FileTree() {
       window.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("paste", onPaste);
     };
-  }, [pasteInto, projectId]);
+  }, [projectId, triggerSystemPaste]);
 
   const openMenu = (event: React.MouseEvent, entry: WorkspaceEntry | null) => {
     event.preventDefault();
@@ -451,8 +492,19 @@ export function FileTree() {
   return (
     <div
       className="flex-1 overflow-y-auto px-2 min-h-0 pb-4"
+      onMouseDownCapture={handleTreeMouseDown}
       onContextMenu={(event) => openMenu(event, null)}
     >
+      {/* REQ-131：接管文件树焦点，让系统「粘贴」一定派发到可编辑元素上。 */}
+      <textarea
+        ref={pasteSinkRef}
+        aria-hidden="true"
+        tabIndex={-1}
+        defaultValue=""
+        onPaste={handleSinkPaste}
+        className="pointer-events-none absolute h-px w-px resize-none border-0 p-0 opacity-0"
+        style={{ left: -9999, top: 0 }}
+      />
       {actionError ? (
         <button
           type="button"

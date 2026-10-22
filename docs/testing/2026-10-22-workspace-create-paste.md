@@ -62,3 +62,48 @@
 
 本轮改动集中在上述 5 个 Rust 文件与 5 个 UI 文件 + 2 个 locale JSON + 2 个新文件，
 可用 `git revert`（或回退本轮 commit）完整撤销；未触及其他模块。
+
+
+## 第二轮：实机复测反馈后的修复（2026-10-22）
+
+用户反馈「还是没办法从 Finder 粘贴」。诊断为两个独立问题：
+
+### 1. file reference URL 没被解析（真正的 bug）
+
+- 证据：`osascript -e 'clipboard info'` 显示剪贴板含 `«class furl»`（确实复制了文件）；
+  宿主诊断测试读到 `/.file/id=6571367.90351866`；`stat "/.file/id=..."` 返回 `Not a directory`。
+- 原因：Finder 复制文件时 NSPasteboard 常给出 *file reference URL*（`file:///.file/id=...`），
+  它不是可直接 `stat` 的路径，必须经 `NSURL` 还原。
+- 修复：新增 `file_url_string_to_path`（`NSURL::URLWithString` → `filePathURL()` → `path()`），
+  原字符串解析 `file_url_to_path` 保留为回退；`objc2-foundation` 增加 `NSURL` feature。
+- 修复后同一诊断测试输出真实路径 `/Users/wuguirong/Downloads/stitch_ (5)/screen.png`，
+  并断言每个路径 `exists()`。
+
+### 2. `Cmd+V` 到不了页面
+
+- 现象：日志里没有任何粘贴命令报错，说明请求根本没发出。
+- 原因：macOS 上 `Cmd+V` 由应用菜单的系统预定义「粘贴」转发给焦点元素；
+  焦点不在可编辑元素时 WebKit 不派发 DOM `paste` 事件，前端监听拿不到。
+- 修复：文件树内放一个不可见的 `textarea` 作为粘贴落点，在文件树内按下鼠标时（点文件条目除外）
+  把焦点交给它；系统粘贴落到它身上后由 `onPaste` 转成「粘贴文件」。
+  原有 keydown / document `paste` 监听保留，覆盖其它平台与情形。
+- 顺带修正粘贴优先级：**系统剪贴板有文件时优先用它**，没有才回落到文件树内部剪贴板，
+  避免内部残留条目抢走 Finder 粘贴。剪贴板「没有文件」不再当异常，store 返回空列表由调用方回落。
+
+### 第二轮验证（实际执行）
+
+| 命令 | 结果 |
+|---|---|
+| `cargo test -p tlb-tauri --lib clipboard_path_tests -- --include-ignored --nocapture` | 5 passed；打印真实路径，路径存在性断言通过 |
+| `cargo test -p trilobite-capability workspace::` | 27 passed |
+| `npx tsc --noEmit -p tsconfig.json` | 通过 |
+| `npx vitest run src/components/workspace src/stores/fileStore.test.ts` | 23 passed |
+| `cargo build -p tlb-tauri` | 成功 |
+| `pnpm run build` | 成功（`ui/dist` 已更新） |
+
+### 仍需实机确认（不要当作已验收）
+
+1. 隐藏 textarea 接管焦点后，`Cmd+V` 是否真的派发 `paste` —— 需要重启应用（宿主已改）后实测。
+2. 右键「粘贴到此目录」现在应可直接工作（路径解析已修），本轮未在原生窗口点过。
+3. 焦点接管副作用：在文件树内点击后焦点停留在隐藏 textarea，键盘方向键导航等行为需复核。
+4. 非 macOS 平台仍无系统剪贴板文件通道（保持原有提示）。

@@ -241,14 +241,20 @@ describe("create and paste (REQ-131)", () => {
     expect(apiMock.listWorkspaceDir).toHaveBeenCalledWith("docs", "project-a");
   });
 
-  it("surfaces an empty-clipboard error without reloading the tree", async () => {
+  it("returns an empty list when the system clipboard holds no files", async () => {
     apiMock.pasteWorkspaceEntriesFromClipboard.mockRejectedValue(
       new Error("clipboard has no files"),
     );
 
-    await expect(useFileStore.getState().pasteFromSystemClipboard("")).rejects.toThrow(
-      "clipboard has no files",
-    );
+    const created = await useFileStore.getState().pasteFromSystemClipboard("");
+
+    expect(created).toEqual([]);
     expect(apiMock.listWorkspaceDir).not.toHaveBeenCalled();
+  });
+
+  it("still surfaces unrelated host errors", async () => {
+    apiMock.pasteWorkspaceEntriesFromClipboard.mockRejectedValue("not found");
+
+    await expect(useFileStore.getState().pasteFromSystemClipboard("")).rejects.toThrow("not found");
   });
 });
