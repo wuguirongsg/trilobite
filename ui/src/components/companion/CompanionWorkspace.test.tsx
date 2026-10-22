@@ -760,6 +760,49 @@ describe("CompanionWorkspace", () => {
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1700)); });
     expect(commits).toBe(settled);
   });
+  it("opens goal management as a separate page, keeps the chat draft and returns to the linked A task", async () => {
+    const agenda = {
+      revision: "goals", observation_count: 1, a_concurrency_limit: 2, queue: { running: 0, queued: 0 },
+      goals: [{ goal_id: "g1", source: "user" as const, statement: "检查测试可靠性", success_signal: "验收通过", status: "active", version: 1,
+        priority: 0, project_id: null, stage: "evaluate", reason: "等待核验", nodes: [{ node_id: "n1", goal_id: "g1", parent_id: null,
+          depth: 1, title: "执行检查", success_signal: "结果可复现", project_id: null, status: "evaluating", reason: "", task_id: "task-home",
+          attempts: 0, evidence: [], dependencies: [] }] }], evaluations: [], issues: [],
+    };
+    mocks.getDesire.mockResolvedValue({ ...(await mocks.getDesire()), goal_agenda: agenda });
+    mocks.listTasks.mockImplementation(async (id: string) => id === "companion:b:home" ? [{ task_id: "task-home", conversation_id: id,
+      objective: "目标下的检查任务", success_signal: "通过", project_id: null, binding_version: null, revision: 1, status: "completed", created_at: 1 }] : []);
+    mocks.listRuns.mockImplementation(async (_id: string, lane: string) => lane === "b" ? [{
+      run_id: "auth-run", conversation_id: "companion:b:one", turn_id: "b:companion:b:one:user-b:1", status: "awaiting_auth",
+      created_at: 1, last_event_seq: 1, lane_kind: "companion_b", task_id: null,
+    }] : []);
+    mocks.listRunEvents.mockResolvedValue([{ seq: 1, type: "auth_required", request_id: "approval-on-goals", name: "shell_exec", detail: "目标页也应显示的授权请求" }]);
+    await act(async () => { root.render(<CompanionWorkspace />); await Promise.resolve(); });
+    await act(async () => { await Promise.resolve(); });
+    const composer = container.querySelector<HTMLTextAreaElement>("textarea")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(composer, "稍后继续这个问题");
+      composer.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const navigation = container.querySelector("[aria-label='伙伴工作台页面']")!;
+    const pageButton = (text: string) => Array.from(navigation.querySelectorAll("button")).find((b) => b.textContent?.startsWith(text))!;
+    await act(async () => pageButton("目标管理").click());
+    expect(container.querySelector<HTMLDivElement>(".companion-workspace")?.hidden).toBe(true);
+    expect(container.querySelector<HTMLDivElement>(".companion-shell__page")?.hidden).toBe(false);
+    expect(container.querySelector(".companion-workspace .companion-goals")).toBeNull();
+    const approval = container.querySelector(".companion-shell > .fixed");
+    expect(approval?.textContent).toContain("目标页也应显示的授权请求");
+    expect(approval?.closest("[hidden]")).toBeNull();
+    expect(composer.value).toBe("稍后继续这个问题");
+    await act(async () => pageButton("协作对话").click());
+    expect(container.querySelector<HTMLDivElement>(".companion-workspace")?.hidden).toBe(false);
+    expect(composer.value).toBe("稍后继续这个问题");
+    await act(async () => pageButton("目标管理").click());
+    await act(async () => Array.from(container.querySelectorAll("button")).find((b) => b.textContent === "查看 A 任务与执行记录")!.click());
+    await act(async () => { await Promise.resolve(); });
+    expect(container.querySelector<HTMLDivElement>(".companion-workspace")?.hidden).toBe(false);
+    expect(container.querySelector("#companion-task-pane")?.textContent).toContain("目标下的检查任务");
+    expect(mocks.submitMessage).not.toHaveBeenCalled();
+  });
 });
 
 it("does not reopen an approval prompt after its tool result is recorded", () => {
@@ -769,4 +812,6 @@ it("does not reopen an approval prompt after its tool result is recorded", () =>
     { seq: 3, type: "auth_required", request_id: "pending", name: "read_file" },
   ];
   expect(unresolvedAuthEvents(events).map((event) => event.request_id)).toEqual(["pending"]);
+
+
 });

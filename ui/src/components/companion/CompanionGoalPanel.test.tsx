@@ -73,4 +73,44 @@ describe("CompanionGoalPanel", () => {
     expect(container.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("保留我的编辑");
     expect(onChange).not.toHaveBeenCalled();
   });
+  it("filters real goals by source, searches subtask titles, and separates archived goals", async () => {
+    const agenda = fixture();
+    agenda.goals.push({ ...agenda.goals[0], goal_id: "archived", status: "completed", statement: "已验收旧目标" });
+    await render(agenda);
+    const navButton = (label: string) => Array.from(container.querySelectorAll<HTMLButtonElement>("nav button")).find((b) => b.textContent?.startsWith(label))!;
+    expect(container.querySelectorAll("article")).toHaveLength(2);
+    await act(async () => navButton("用户目标").click());
+    expect(container.querySelectorAll("article")).toHaveLength(1);
+    expect(container.querySelector("article")?.textContent).toContain("提升工具可靠性");
+    await act(async () => navButton("目标总览").click());
+    const search = container.querySelector<HTMLInputElement>("input[type=search]")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "修复工具结果");
+      search.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(container.querySelectorAll("article")).toHaveLength(1);
+    expect(container.querySelector("article")?.textContent).toContain("根据真实运行改进系统");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "");
+      search.dispatchEvent(new Event("input", { bubbles: true }));
+      navButton("历史归档").click();
+    });
+    expect(container.querySelectorAll("article")).toHaveLength(1);
+    expect(container.querySelector("article")?.textContent).toContain("已验收旧目标");
+  });
+  it("collapses goal details and shows only actionable nodes on the task board", async () => {
+    const agenda = fixture();
+    agenda.goals[1].nodes.push({ ...agenda.goals[1].nodes[0], node_id: "done", title: "已验收的子任务", status: "completed" });
+    await render(agenda);
+    await act(async () => button("全部收起").click());
+    expect(container.textContent).not.toContain("main-run:r1");
+    await act(async () => button("全部展开").click());
+    expect(container.textContent).toContain("main-run:r1");
+    await act(async () => Array.from(container.querySelectorAll<HTMLButtonElement>("nav button")).find((b) => b.textContent?.startsWith("子任务看板"))!.click());
+    expect(container.textContent).not.toContain("已验收的子任务");
+    expect(container.querySelectorAll("article")).toHaveLength(1);
+    await act(async () => button("查看 A 任务与执行记录").click());
+    expect(onOpenTask).toHaveBeenCalledWith("a1");
+  });
+
 });

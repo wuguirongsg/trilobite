@@ -1,4 +1,4 @@
-import { Bot, ChevronDown, ChevronLeft, ChevronRight, Compass, FolderKanban, MessageCircle, Pause, Pencil, Pin, Play, Plus, Send, Trash2, Wrench, X } from "lucide-react";
+import { Bot, ChevronDown, ChevronLeft, ChevronRight, Compass, FolderKanban, MessageCircle, Pause, Pencil, Pin, Play, Plus, Send, Target, Trash2, Wrench, X } from "lucide-react";
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -726,7 +726,25 @@ export default function CompanionWorkspace() {
   }
 
   return (
-    <div className={`companion-workspace ${resizing ? "is-resizing" : ""}`} ref={workspacePane} style={{
+    <div className="companion-shell">
+      <nav className="companion-shell__navigation" aria-label="伙伴工作台页面">
+        <button type="button" aria-current={!goalsOpen ? "page" : undefined} onClick={() => setGoalsOpen(false)}><MessageCircle size={15} />协作对话</button>
+        <button type="button" aria-current={goalsOpen ? "page" : undefined} onClick={() => setGoalsOpen(true)}><Target size={15} />目标管理
+          {desire?.goal_agenda?.goals.some((goal) => goal.status === "proposed") && <span className="companion-shell__pending">待确认</span>}
+        </button>
+      </nav>
+      <div className="companion-shell__page" hidden={!goalsOpen}>
+        {desire?.goal_agenda && desireLoadError && <p className="companion-workspace__error" role="alert">{desireLoadError}。当前显示最近一次读取的目标，系统会自动重试。</p>}
+        {desire?.goal_agenda ? <CompanionGoalPanel agenda={desire.goal_agenda} projects={projects}
+          onChange={setDesire} onClose={() => setGoalsOpen(false)} onOpenTask={(taskId) => {
+            requestedGoalTask.current = taskId;
+            setConversationId(COMPANION_HOME_ID); setSelectedTaskId(taskId); setTaskPaneOpen(true); pinPane("tasks"); setGoalsOpen(false);
+          }} /> : <section className="companion-shell__loading" aria-label="目标管理状态">
+            <h2>目标管理</h2><p role={desireLoadError ? "alert" : "status"}>{desireLoadError || (outdatedHost ? "当前宿主版本暂不支持目标管理，请更新并重启应用。" : "正在读取目标账本…")}</p>
+            <button type="button" onClick={() => setGoalsOpen(false)}>返回协作对话</button>
+          </section>}
+      </div>
+    <div hidden={goalsOpen} className={`companion-workspace ${resizing ? "is-resizing" : ""}`} ref={workspacePane} style={{
       // 三列宽度由变量驱动：折叠时置 0，拖拽时改这里，CSS 只负责消费（REQ-139）。
       "--companion-sidebar-width": `${sidebarCollapsed ? 0 : paneWidths.sidebar}px`,
       "--companion-tasks-width": `${tasksCollapsed ? 0 : paneWidths.tasks}px`,
@@ -793,8 +811,8 @@ export default function CompanionWorkspace() {
             <strong className="companion-workspace__desire-label">自驱目标</strong>
             <span className="companion-workspace__desire-state">{desireState}</span>
             <span className="companion-workspace__desire-line" title={desireLine}>{desireLine}</span>
-            {desire?.goal_agenda && <button type="button" className="companion-workspace__desire-expand" aria-expanded={goalsOpen}
-              onClick={() => setGoalsOpen((open) => !open)}>管理目标{desire.goal_agenda.goals.some((g) => g.status === "proposed") ? " · 待确认" : ""}</button>}
+            {desire?.goal_agenda && <button type="button" className="companion-workspace__desire-expand"
+              onClick={() => setGoalsOpen(true)}>管理目标{desire.goal_agenda.goals.some((g) => g.status === "proposed") ? " · 待确认" : ""}</button>}
             {desire?.desire_id && !desire.goal_agenda && !outdatedHost && !desireLoadError
               && <span className="companion-workspace__desire-tension">未满足 {Math.round(desire.tension * 100)}%</span>}
             {hasDesireDetail && <button type="button" className="companion-workspace__desire-expand"
@@ -819,11 +837,6 @@ export default function CompanionWorkspace() {
             {conversationId !== COMPANION_HOME_ID && <button type="button" onClick={() => setConversationId(COMPANION_HOME_ID)}>查看自主轨迹</button>}
           </div>}
         </div>}
-        {goalsOpen && desire?.goal_agenda && <CompanionGoalPanel agenda={desire.goal_agenda} projects={projects}
-          onChange={setDesire} onClose={() => setGoalsOpen(false)} onOpenTask={(taskId) => {
-            requestedGoalTask.current = taskId;
-            setConversationId(COMPANION_HOME_ID); setSelectedTaskId(taskId); setTaskPaneOpen(true); pinPane("tasks");
-          }} />}
         {current && !isHomeConversation && !current.projectBinding && needsProjectSelection && <div className="companion-workspace__project-notice" role="status">
           <FolderKanban size={17} aria-hidden="true" />
           <div><strong>这段对话尚未绑定项目</strong><span>讨论普通问题可以继续；读取或修改项目文件前，请先选择项目。绑定从下一条消息开始生效。</span></div>
@@ -840,7 +853,7 @@ export default function CompanionWorkspace() {
         <div className="companion-workspace__messages" aria-live="polite" ref={messagePane}
           onScroll={(event) => { const node = event.currentTarget; messageAtBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80; }}>
           {!current ? <div className="companion-workspace__empty"><Bot size={28} /><h2>从这里和 B 开始</h2><p>新建会话后可以给 B 发消息。B 的回复与交给 A 的任务会分别显示在中栏和右栏。</p><button type="button" onClick={() => void createConversation()}>新建 B 对话</button></div>
-            : bTimeline.length === 0 ? <div className="companion-workspace__empty"><MessageCircle size={27} /><h2>这段对话尚无消息</h2><p>{isHomeConversation ? "B 会根据已登记项目的线索形成目标；你也可以随时给 B 发消息。" : "写下问题或任务。B 发给 A 的任务会显示在右侧。"}</p></div>
+            : bTimeline.length === 0 ? <div className="companion-workspace__empty"><MessageCircle size={27} /><h2>这段对话尚无消息</h2><p>{isHomeConversation ? "B 优先推进你设定的目标，空闲时观察主智能体的真实运行。你也可以随时给 B 发消息。" : "写下问题或任务。B 发给 A 的任务会显示在右侧。"}</p></div>
               : <>
                 {bTimeline.length > bShownTimeline.length && <button type="button" className="companion-workspace__earlier"
                   onClick={() => {
@@ -944,7 +957,6 @@ export default function CompanionWorkspace() {
       {hiddenPanes.tasks && tasksCollapsed && <div className="companion-workspace__edge-reveal is-right" role="button" tabIndex={0}
         aria-label="滑出 A 执行台" title="滑出 A 执行台"
         onMouseEnter={() => peekPane("tasks")} onFocus={() => pinPane("tasks")} />}
-      <AuthAttentionQueue items={pendingAuth} onResolved={(item) => setResolvedAuth((previous) => [...previous, item.auth.requestId])} />
       {renameTarget && <TextInputDialog
         title="重命名对话"
         value={renameValue}
@@ -965,6 +977,8 @@ export default function CompanionWorkspace() {
         onConfirm={() => void confirmDelete()}
         onCancel={() => setDeleteTarget(null)}
       />}
+    </div>
+      <AuthAttentionQueue items={pendingAuth} onResolved={(item) => setResolvedAuth((previous) => [...previous, item.auth.requestId])} />
     </div>
   );
 }
