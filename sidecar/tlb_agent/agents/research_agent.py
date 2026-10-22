@@ -723,7 +723,19 @@ def _ensure_pack_skill_prompts(
 
 
 def _auth_detail(tool_name: str, args: dict) -> str:
-    """生成授权弹窗显示的操作摘要文本。"""
+    """生成授权弹窗显示的操作摘要文本，并附上触发审批的具体原因。"""
+    return _auth_summary(tool_name, args) + _auth_reason_suffix(tool_name, args)
+
+
+def _auth_reason_suffix(tool_name: str, args: dict) -> str:
+    from tlb_agent.core import approval_rules
+
+    needs, reason = approval_rules.assess(tool_name, args)
+    return f"\n触发原因：{reason}" if needs and reason else ""
+
+
+def _auth_summary(tool_name: str, args: dict) -> str:
+    """操作摘要（不含原因）。"""
     if tool_name == "shell_exec_global":
         cmd = args.get("command", "")
         cwd = args.get("cwd", "")
@@ -766,19 +778,31 @@ def _prepare_tool_args(tool_name: str, args: dict, session_id: str) -> dict:
     return prepared
 
 
-def _tool_needs_auth(tool_name: str, args: dict, session_id: str) -> bool:
-    if tool_name == "shell_exec_global":
-        # 只读命令全局免授权；脚本命令仅可信根内免授权（启发式，非沙箱）
-        from tlb_agent.core.shell_policy import shell_global_needs_auth
+def _tool_auth_reason(tool_name: str, args: dict, session_id: str) -> tuple[bool, str]:
+    """是否需要审批，以及一句能给人看的理由。
 
-        command = str(args.get("command") or "")
-        cwd = str(args.get("cwd") or "")
-        return shell_global_needs_auth(command, cwd)
-    if tool_name in AUTH_REQUIRED_TOOLS:
-        return True
+    先按具体参数判定（关键命令才拦），未覆盖的工具才回落到原审批名单。
+    判定表见 ``core/approval_rules``：人工档与帮我批准档共用同一结论。
+    """
     if tool_name in USER_TABLE_WRITE_TOOLS:
-        return needs_user_table_auth(tool_name, args, session_id)
-    return False
+        if needs_user_table_auth(tool_name, args, session_id):
+            db_id = str(args.get("db_id") or "")
+            table = str(args.get("table_name") or "")
+            return True, f"写入用户数据库表 {db_id}.{table}"
+        return False, ""
+
+    from tlb_agent.core import approval_rules
+
+    needs, reason = approval_rules.assess(tool_name, args)
+    if needs is None:
+        if tool_name in AUTH_REQUIRED_TOOLS:
+            return True, "该工具默认需要审批"
+        return False, ""
+    return needs, reason
+
+
+def _tool_needs_auth(tool_name: str, args: dict, session_id: str) -> bool:
+    return _tool_auth_reason(tool_name, args, session_id)[0]
 
 
 def _register_approved_tool_scope(tool_name: str, args: dict, session_id: str) -> str | None:

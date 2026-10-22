@@ -49,3 +49,31 @@
 2. 伙伴自驱页（`InnerAbView`）启动区未加档位选择，当前只能从伙伴对话页工具栏设置。
 3. 三档真实链路端到端未验证：本轮只有 Rust 编译、UI 构建、Python 导入与硬边界判定的冒烟。
 4. `auto_review` 使用当前生效模型（`get_llm()`），与主对话同源，会犯错；审查失败一律拒绝（fail closed）。
+
+## 审批触发规则（2026-10-21 追加，已实现）
+
+审批不是「每次调用都过一遍」，而是按具体动作触发。人工档据此决定弹不弹窗，
+帮我批准档据此决定要不要调审查器——两档共用同一张表，所以这张表的边界就是
+被打扰频率与自动放行范围的唯一依据。实现见 `sidecar/tlb_agent/core/approval_rules.py`，
+契约为 `sidecar/tests/test_approval_rules.py`。
+
+| 工具 | 免审批 | 需审批 |
+| --- | --- | --- |
+| `shell_exec` | 只读命令；项目内常规读写（git add/commit、mkdir、跑测试） | 删除、提权、改权限、装依赖、`git push`、网络传输、写项目外路径 |
+| `shell_exec_global` | 只读命令；可信根内脚本（沿用 `shell_policy`） | 可信根外脚本、含写意图的命令 |
+| `python_repl` / `start_python_job` | 纯计算、读文件、项目内常规写 | `subprocess`/`os.system`、`eval`/`exec`、删除、网络请求、写项目外绝对路径 |
+| `curl_fetch` | GET/HEAD 且无上传 | 写方法、携带数据或文件上传、`-o` 落地文件 |
+| `wget_download` | — | 全部（文件落地） |
+| `browser_act` | read / scroll / observe / navigate | click / type / eval |
+| `playwright_interact` | 仅 get_content 类只读动作 | 点击、填写、执行脚本 |
+| 截屏 / 摄像头 | — | 全部（隐私不可撤回） |
+| 用户数据库写入 | 已授过权的表 | 未授权表 |
+
+判定是三态：`True` 需审、`False` 免审、`None` 未覆盖（回落到原 `AUTH_REQUIRED_TOOLS`
+名单）。未覆盖不等于放行，避免新增工具默认绕过审批。
+
+每条命中都带可读理由（「检测到删除文件」「HTTP POST 请求」），显示在授权弹窗
+与 `auth_required` / `approval_decision` 事件里，用户不需要猜为什么被拦。
+
+**仍不是沙箱**：规则匹配可识别写法，等价改写（例如把命令写进脚本文件再执行）
+仍可能绕过。这一层解决的是打扰频率与常见误操作，不替代受限执行环境。
