@@ -2,6 +2,7 @@
 
 **阶段**：伙伴三方对话与三列工作台（2026-10-19 重新启动，按现代码复基线）。
 **目标**：沿用 C01–C07 的产品验收，并按 2026-10-21 用户纠偏把 B 的持久自主欲望和无用户消息时的环境驱动加入当前阶段；三列聊天是沟通入口，B 自主运行是核心。
+**多目标新需求（2026-10-22，planned）**：用户目标可有多个；无可推进用户目标时才运行固定的 Trilobite 自我改进默认目标。B 需按目标和子目标协调有限并发的 A 任务。当前单一欲望状态和按任务独立 A lane 不等于多目标存储/调度；视觉参考与拟议上限见 `docs/design/2026-10-22-companion-multi-goal-workbench.md`，未新增完成声明。
 **默认 Session 阶段**：BUILD。
 **实施基线**：`docs/design/2026-10-19-companion-three-party-rebaseline.md` 与 `docs/design/2026-10-21-companion-desire-runtime.md`；八项 companion 新功能以 `features.json` 的 `passes` 为唯一状态。2026-10-21 的用户要求覆盖此前“长期欲望延期”的历史决定。旧 A/B 实验路径保留兼容，不把 run 事件或历史回复重新解释为新双流消息。
 **跨项目作用域纠偏（2026-10-21，experimental）**：B 自主 home 不再要求绑定单一项目；Host 项目目录支持分页，B 可按精确 ID 只读检查已登记项目结构及 UTF-8 文件。新 A 任务由 B 显式选项目，Host 冻结项目 ID、工作区根和任务作用域版本；A ReAct 使用任务作用域而非父 home 绑定。旧版已绑定 home 也可跨项目只读调查和派新 A 任务，右栏显示每项任务的项目。Python/Rust/TS 定向测试通过；旧绑定数据迁移、B 自身跨项目写入轮次、完整 C05 版本门、真实双项目桌面验收仍未完成。见 `docs/design/2026-10-21-companion-global-project-scope.md`，`feat-companion-desire-runtime` 保持 false。
