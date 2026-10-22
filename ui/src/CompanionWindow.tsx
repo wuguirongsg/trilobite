@@ -23,13 +23,13 @@ export default function CompanionWindow() {
         className="companion-window__header flex h-12 shrink-0 items-center gap-3 border-b border-outline-variant/30 bg-surface px-4 select-none"
         data-tauri-drag-region
       >
-        <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary text-on-primary pointer-events-none">
-          <Bot size={16} />
+        <span className="companion-window__brand-mark pointer-events-none">
+          <Bot size={15} />
         </span>
         <div className="companion-window__title min-w-0 pointer-events-none">
-          <h1 className="text-sm font-semibold">伙伴智能体</h1>
-          <p className="text-2xs text-on-surface-variant">三方对话</p>
+          <h1 className="text-sm font-semibold">Trilobite 协作工作台</h1>
         </div>
+        <span className="companion-window__mode pointer-events-none">B ↔ A 协作</span>
         <button
           type="button"
           onClick={() => void closeWindow()}

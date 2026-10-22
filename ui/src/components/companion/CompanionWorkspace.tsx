@@ -414,13 +414,23 @@ export default function CompanionWorkspace() {
     <div className="companion-workspace">
       <aside className="companion-workspace__sidebar" aria-label="与 B 的会话列表">
         <div className="companion-workspace__sidebar-head">
-          <div><strong>我的对话</strong><span>与 B 智能体</span></div>
-          <button type="button" className="companion-workspace__icon-button" onClick={() => void createConversation()}
-            disabled={creating} aria-label="新建 B 对话" title="新建 B 对话"><Plus size={17} /></button>
+          <div><strong>我的对话</strong><span>与 B 智能体协作</span></div>
         </div>
         <div className="companion-workspace__conversation-list">
+          <button type="button" className="companion-workspace__new-conversation" onClick={() => void createConversation()}
+            disabled={creating} aria-label="新建 B 对话"><Plus size={16} /><span>新建对话</span></button>
           {conversations.length === 0 && <p className="companion-workspace__sidebar-empty">还没有 B 对话。新建后可以直接向 B 提问或委托任务。</p>}
-          {conversations.map((conversation) => (
+          {conversations.some((conversation) => conversation.id === COMPANION_HOME_ID) && <div className="companion-workspace__sidebar-section">自主推进</div>}
+          {conversations.filter((conversation) => conversation.id === COMPANION_HOME_ID).map((conversation) => (
+            <button key={conversation.id} type="button" title={conversation.title}
+              className={`companion-workspace__conversation is-home ${conversation.id === conversationId ? "is-active" : ""}`}
+              onClick={() => setConversationId(conversation.id)}>
+              <Bot size={16} aria-hidden="true" />
+              <span>{conversation.title}</span>
+            </button>
+          ))}
+          {conversations.some((conversation) => conversation.id !== COMPANION_HOME_ID) && <div className="companion-workspace__sidebar-section">对话记录</div>}
+          {conversations.filter((conversation) => conversation.id !== COMPANION_HOME_ID).map((conversation) => (
             <button key={conversation.id} type="button" title={conversation.title}
               className={`companion-workspace__conversation ${conversation.id === conversationId ? "is-active" : ""}`}
               onClick={() => setConversationId(conversation.id)}>
@@ -456,12 +466,14 @@ export default function CompanionWorkspace() {
         </div>}
         {bTrace.error && <div className="companion-workspace__error" role="alert">读取 B 执行过程失败：{bTrace.error}</div>}
         {current && <div className="companion-workspace__desire" role="status">
-          <div className="companion-workspace__desire-text"><strong>B 的长期欲望 · {outdatedHost || desireLoadError ? "状态未连接" : !desire ? "正在读取" : !desire.enabled ? "已停止" : desire.status === "running" ? "正在推进" : desire.status === "active" ? "等待下一轮" : desire.status === "paused" ? "等待触发" : desire.status === "satisfied" ? "目标已满足" : "暂无目标"}</strong>
+          <div className="companion-workspace__desire-text"><strong>B 的长期欲望 <em>· {outdatedHost || desireLoadError ? "状态未连接" : !desire ? "正在读取" : !desire.enabled ? "已停止" : desire.status === "running" ? "正在推进" : desire.status === "active" ? "等待下一轮" : desire.status === "paused" ? "等待触发" : desire.status === "satisfied" ? "目标已满足" : "暂无目标"}</em></strong>
             <span>{outdatedHost ? OUTDATED_HOST_MESSAGE : desireLoadError || (desire?.statement ? `当前目标：${desire.statement}` : desire ? "B 正在观察已授权的环境；有足够依据时会形成目标。" : "正在连接 B 的自主状态…")}</span>
-            {desire?.why_now && <small>依据：{desire.why_now}</small>}
-            {desire?.success_signal && <small>完成信号：{desire.success_signal}</small>}
-            {desire?.desire_id && <small>未满足程度（B 估计）：{Math.round(desire.tension * 100)}%</small>}
-            {desire?.pause_reason && desire.pause_reason !== "用户停止" && <small>当前等待：{desire.pause_reason}</small>}
+            {(desire?.why_now || desire?.success_signal || desire?.desire_id || (desire?.pause_reason && desire.pause_reason !== "用户停止")) && <details className="companion-workspace__desire-details"><summary>查看目标依据与状态</summary>
+              {desire?.why_now && <small>依据：{desire.why_now}</small>}
+              {desire?.success_signal && <small>完成信号：{desire.success_signal}</small>}
+              {desire?.desire_id && <small>未满足程度（B 估计）：{Math.round(desire.tension * 100)}%</small>}
+              {desire?.pause_reason && desire.pause_reason !== "用户停止" && <small>当前等待：{desire.pause_reason}</small>}
+            </details>}
           </div>
           <div className="companion-workspace__desire-actions">
             {conversationId !== COMPANION_HOME_ID && <button type="button" onClick={() => setConversationId(COMPANION_HOME_ID)}>查看自主轨迹</button>}
@@ -526,7 +538,7 @@ export default function CompanionWorkspace() {
       </section>
 
       <aside id="companion-task-pane" className={`companion-workspace__tasks ${taskPaneOpen ? "is-open" : ""}`} aria-label="B 与 A 的任务对话">
-        <div className="companion-workspace__pane-head"><div className="companion-workspace__pane-heading"><span className="companion-workspace__task-icon"><Wrench size={17} /></span><div><strong>B ↔ A</strong><span>任务对话与执行状态</span></div></div>
+        <div className="companion-workspace__pane-head"><div className="companion-workspace__pane-heading"><span className="companion-workspace__task-icon"><Wrench size={17} /></span><div><strong>A 执行台</strong><span>B ↔ A · 任务对话与执行状态</span></div></div>
           <button type="button" className="companion-workspace__close-tasks" onClick={() => setTaskPaneOpen(false)} aria-label="收起 A 任务"><X size={16} /></button>
         </div>
         {!selectedTask ? <div className="companion-workspace__task-empty"><MessageCircle size={25} /><strong>暂无 A 任务</strong><p>B 决定交给 A 后，任务目标和双方消息会出现在这里。</p></div> : <>

@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+
+<html lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<meta content="web_dashboard" name="shell-type"/>
+<title>Trilobite 协同工作台</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;family=Space+Grotesk:wght@500;600&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
+<style>
+    @layer base {
+      html, body { margin: 0; padding: 0; }
+      body { overscroll-behavior: none; }
+    }
+    ::-webkit-scrollbar { display: none; }
+  </style>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            "primary": "#0f766e",
+            "primary-hover": "#0d9488",
+            "surface": "#ffffff",
+            "surface-subtle": "#f8fafc",
+            "surface-muted": "#f1f5f9",
+            "border-subtle": "#e2e8f0",
+            "text-primary": "#0f172a",
+            "text-secondary": "#475569",
+            "text-tertiary": "#94a3b8"
+          },
+          fontFamily: {
+            "sans": ["Geist", "-apple-system", "BlinkMacSystemFont", "Segoe UI", "Roboto", "sans-serif"],
+            "mono": ["JetBrains Mono", "monospace"],
+            "heading": ["Space Grotesk", "sans-serif"]
+          }
+        }
+      }
+    }
+  </script>
+</head>
+<body class="bg-[#f9fafb] font-sans text-[13px] text-text-primary antialiased h-screen flex flex-col overflow-hidden">
+<!-- 1. 顶栏：极简轻量，去除冗余参数与多层嵌套 -->
+<header class="h-12 border-b border-border-subtle bg-white px-5 flex items-center justify-between shrink-0 z-30">
+<div class="flex items-center gap-3">
+<div class="flex items-center gap-2">
+<div class="w-6 h-6 rounded bg-teal-800 text-white flex items-center justify-center font-heading font-semibold text-xs">
+          T
+        </div>
+<span class="font-heading font-semibold text-sm tracking-tight text-text-primary">Trilobite 协同工作台</span>
+</div>
+<div class="h-3.5 w-px bg-border-subtle mx-1"></div>
+<div class="flex items-center gap-2 text-xs text-text-secondary">
+<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-medium border border-emerald-100">
+<span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+          双智能体在线
+        </span>
+<span class="text-text-tertiary text-[11px]">B (自驱推演) ↔ A (只读勘察)</span>
+</div>
+</div>
+<div class="flex items-center gap-3">
+<span class="text-xs text-text-tertiary font-mono">v2.4</span>
+<div class="w-7 h-7 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center text-text-secondary text-xs font-medium cursor-pointer hover:bg-slate-200 transition-colors">
+<span class="material-symbols-outlined text-[16px]">person</span>
+</div>
+</div>
+</header>
+<!-- 三栏核心主体布局 -->
+<div class="flex-1 flex overflow-hidden">
+<!-- 2. 左侧栏：B 智能体对话列表（极度清爽净简） -->
+<aside class="w-64 border-r border-border-subtle bg-white flex flex-col shrink-0">
+<!-- 新建对话按钮 -->
+<div class="p-3 border-b border-border-subtle/60">
+<button class="w-full h-8 px-3 rounded-md bg-slate-50 hover:bg-slate-100 border border-border-subtle text-text-primary flex items-center justify-center gap-1.5 font-medium transition-colors text-xs shadow-xs">
+<span class="material-symbols-outlined text-[16px] text-text-secondary">add</span>
+<span>新建对话</span>
+</button>
+</div>
+<!-- 会话列表 -->
+<div class="flex-1 overflow-y-auto p-2 space-y-1">
+<div class="px-2 py-1 text-[11px] font-medium text-text-tertiary uppercase tracking-wider">
+          推演流
+        </div>
+<!-- 置顶当前活动项 -->
+<a class="group flex items-start gap-2 p-2 rounded-md bg-teal-50/70 border border-teal-100/80 text-text-primary transition-all" href="javascript:void(0)">
+<span class="w-2 h-2 rounded-full bg-teal-600 mt-1 shrink-0"></span>
+<div class="flex-1 min-w-0">
+<div class="flex items-center justify-between">
+<span class="font-medium text-xs text-teal-950 truncate">B 自驱思考流</span>
+<span class="text-[10px] text-teal-600 font-mono">运行中</span>
+</div>
+<p class="text-[11px] text-teal-800/80 truncate mt-0.5">让 active 项目拥有可验证证据</p>
+</div>
+</a>
+<div class="pt-2 px-2 py-1 text-[11px] font-medium text-text-tertiary uppercase tracking-wider">
+          历史记录
+        </div>
+<a class="flex flex-col gap-0.5 p-2 rounded-md hover:bg-slate-50 text-text-secondary hover:text-text-primary transition-colors" href="javascript:void(0)">
+<div class="flex items-center justify-between">
+<span class="truncate text-xs font-normal">德生pl330和pl310et区别对比</span>
+<span class="text-[10px] text-text-tertiary">昨天</span>
+</div>
+<p class="text-[11px] text-text-tertiary truncate">DSP 全波段收音机中频与选择性参数</p>
+</a>
+<a class="flex flex-col gap-0.5 p-2 rounded-md hover:bg-slate-50 text-text-secondary hover:text-text-primary transition-colors" href="javascript:void(0)">
+<div class="flex items-center justify-between">
+<span class="truncate text-xs font-normal">自我意识探针与执行界定</span>
+<span class="text-[10px] text-text-tertiary">05-18</span>
+</div>
+<p class="text-[11px] text-text-tertiary truncate">本体论与执行层身份界定探针</p>
+</a>
+<a class="flex flex-col gap-0.5 p-2 rounded-md hover:bg-slate-50 text-text-secondary hover:text-text-primary transition-colors" href="javascript:void(0)">
+<div class="flex items-center justify-between">
+<span class="truncate text-xs font-normal">SNN 脉冲神经网络实现情况</span>
+<span class="text-[10px] text-text-tertiary">05-17</span>
+</div>
+<p class="text-[11px] text-text-tertiary truncate">突触权重自适应更新分支状态</p>
+</a>
+<a class="flex flex-col gap-0.5 p-2 rounded-md hover:bg-slate-50 text-text-secondary hover:text-text-primary transition-colors" href="javascript:void(0)">
+<div class="flex items-center justify-between">
+<span class="truncate text-xs font-normal">TuICode 零任务活跃核查</span>
+<span class="text-[10px] text-text-tertiary">05-16</span>
+</div>
+<p class="text-[11px] text-text-tertiary truncate">package.json 存在性勘察标记</p>
+</a>
+</div>
+</aside>
+<!-- 3. 中间栏：用户与 B 智能体核心对话与自驱流程 -->
+<main class="flex-1 flex flex-col bg-white overflow-hidden min-w-0">
+<!-- 优雅收敛的单行自驱目标提示条 -->
+<div class="px-5 py-2 border-b border-border-subtle bg-slate-50/70 flex items-center justify-between shrink-0 text-xs">
+<div class="flex items-center gap-2 truncate">
+<span class="inline-flex items-center justify-center w-5 h-5 rounded bg-teal-100 text-teal-800 text-[13px]">
+<span class="material-symbols-outlined text-[14px]">psychology</span>
+</span>
+<span class="text-text-secondary font-medium shrink-0">自驱目标:</span>
+<span class="text-text-primary truncate">勘察并对齐 4 个零任务 active 项目（消除虚假活跃）</span>
+</div>
+<div class="flex items-center gap-2 shrink-0 ml-3">
+<span class="text-[11px] text-text-tertiary font-mono">未满足: 42%</span>
+<button class="px-2 py-0.5 rounded text-[11px] text-text-secondary hover:text-text-primary hover:bg-slate-200/60 transition-colors">
+            暂停
+          </button>
+</div>
+</div>
+<!-- 对话流主体（充裕留白、轻盈排版） -->
+<div class="flex-1 overflow-y-auto p-6 max-w-3xl w-full mx-auto space-y-6">
+<!-- B 智能体回答卡片 -->
+<div class="flex gap-3">
+<div class="w-7 h-7 rounded-md bg-teal-700 text-white flex items-center justify-center shrink-0 mt-0.5 shadow-xs">
+<span class="material-symbols-outlined text-[16px]">smart_toy</span>
+</div>
+<div class="flex-1 space-y-3">
+<div class="flex items-center gap-2">
+<span class="text-xs font-semibold text-text-primary">B 智能体</span>
+<span class="text-[11px] text-text-tertiary">15:48</span>
+</div>
+<div class="text-[13px] text-text-primary leading-relaxed space-y-2">
+<p>
+                我根据当前环境形成目标：<strong>让环境中每个声明为 active 的项目都拥有可验证的真实状态</strong>。
+              </p>
+<p class="text-text-secondary leading-relaxed">
+                对 <code class="px-1.5 py-0.5 bg-slate-100 rounded text-slate-700 font-mono text-xs">sign-CorelDRAW-mcp-opencode</code>、<code class="px-1.5 py-0.5 bg-slate-100 rounded text-slate-700 font-mono text-xs">hermes-desktop</code>、<code class="px-1.5 py-0.5 bg-slate-100 rounded text-slate-700 font-mono text-xs">公司资料</code>、<code class="px-1.5 py-0.5 bg-slate-100 rounded text-slate-700 font-mono text-xs">TuICode</code> 四个零任务工作区，各产出一个带明确验收标准的最小可执行任务，或在确认无真实意图后显式标记为休眠并记录依据。
+              </p>
+</div>
+<!-- 轻量折叠执行详情 -->
+<div class="pt-1">
+<details class="group text-xs border border-border-subtle rounded-md bg-slate-50/50">
+<summary class="flex items-center justify-between px-3 py-2 cursor-pointer text-text-secondary hover:text-text-primary list-none select-none">
+<div class="flex items-center gap-1.5">
+<span class="material-symbols-outlined text-[15px] text-teal-600">terminal</span>
+<span>已派发执行任务至 A 智能体 (#DS-2026)</span>
+</div>
+<span class="material-symbols-outlined text-[16px] text-text-tertiary group-open:rotate-180 transition-transform">expand_more</span>
+</summary>
+<div class="px-3 pb-2.5 pt-1 text-[12px] text-text-secondary border-t border-border-subtle/40 space-y-1">
+<div class="text-text-tertiary font-mono text-[11px]">• 授权策略：只读勘察模式（禁止超出 /sourceCode/ 修改）</div>
+<div class="text-text-tertiary font-mono text-[11px]">• 派发指令：收集 HEAD 分支提交日志与构建入口现状</div>
+</div>
+</details>
+</div>
+</div>
+</div>
+<!-- 极简轻量提示条 -->
+<div class="flex items-center gap-2 px-3 py-2 rounded-md bg-slate-50 border border-slate-200/80 text-text-secondary text-xs max-w-xl">
+<span class="material-symbols-outlined text-[15px] text-slate-400">shield</span>
+<span>安全护栏已生效：A 仅具备只读勘察权限，越界操作需审批确认。</span>
+</div>
+</div>
+<!-- 底部输入框（极简现代） -->
+<div class="p-4 border-t border-border-subtle bg-white shrink-0">
+<div class="max-w-3xl mx-auto border border-border-subtle rounded-lg bg-white shadow-xs focus-within:border-teal-600 focus-within:ring-1 focus-within:ring-teal-600 transition-all">
+<textarea class="w-full px-3 py-2 text-xs text-text-primary placeholder:text-text-tertiary border-0 bg-transparent resize-none focus:ring-0 focus:outline-none" placeholder="向 B 智能体注入新目标或输入干预指令..." rows="2"></textarea>
+<div class="flex items-center justify-between px-3 py-2 border-t border-slate-100 bg-slate-50/40 rounded-b-lg">
+<div class="flex items-center gap-2">
+<span class="inline-flex items-center gap-1 text-[11px] text-text-secondary bg-white px-2 py-0.5 rounded border border-border-subtle">
+<span class="material-symbols-outlined text-[13px] text-slate-500">neurology</span>
+                deepseek-v4.1
+              </span>
+<span class="text-[11px] text-text-tertiary">协同模式</span>
+</div>
+<button class="h-7 px-3 rounded bg-teal-700 hover:bg-teal-800 text-white font-medium text-xs flex items-center gap-1 transition-colors">
+<span>发送</span>
+<span class="material-symbols-outlined text-[14px]">arrow_upward</span>
+</button>
+</div>
+</div>
+</div>
+</main>
+<!-- 4. 右侧栏：A 智能体（任务承接与执行） -->
+<aside class="w-80 lg:w-96 border-l border-border-subtle bg-white flex flex-col shrink-0">
+<!-- 模块 1: 当前执行任务 -->
+<div class="p-4 border-b border-border-subtle flex flex-col gap-3">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-1.5">
+<span class="w-2 h-2 rounded-full bg-blue-600"></span>
+<span class="font-heading font-medium text-xs text-text-primary">A 智能体任务看板</span>
+</div>
+<span class="text-[11px] text-amber-700 bg-amber-50 border border-amber-200/60 px-1.5 py-0.5 rounded">需核验</span>
+</div>
+<div class="p-3 bg-slate-50 rounded-md border border-border-subtle/80 space-y-2">
+<div class="text-xs font-medium text-text-primary leading-snug">
+            勘察 4 个零任务 active 项目代码与提交状态
+          </div>
+<div class="flex items-center justify-between text-[11px] text-text-secondary">
+<span>当前聚焦: <strong class="text-blue-700 font-mono">hermes-desktop</strong></span>
+<span class="text-text-tertiary">进度: 2/4</span>
+</div>
+<!-- 简洁验收清单 -->
+<div class="space-y-1.5 pt-1 text-xs">
+<div class="flex items-center gap-2 text-text-secondary">
+<span class="material-symbols-outlined text-[15px] text-emerald-600">check_circle</span>
+<span class="truncate">Git 提交记录与分支拓扑</span>
+</div>
+<div class="flex items-center gap-2 text-text-secondary">
+<span class="material-symbols-outlined text-[15px] text-emerald-600">check_circle</span>
+<span class="truncate">构建配置入口验证 (Cargo/Tauri)</span>
+</div>
+<div class="flex items-center gap-2 text-text-primary font-medium">
+<span class="material-symbols-outlined text-[15px] text-amber-500">pending</span>
+<span class="truncate">产出最小任务标准或休眠依据</span>
+</div>
+</div>
+</div>
+</div>
+<!-- 模块 2: 执行反馈与日志视窗 -->
+<div class="flex-1 flex flex-col min-h-0 p-4">
+<div class="flex items-center justify-between pb-2">
+<span class="text-xs font-medium text-text-secondary">执行反馈 / 日志流</span>
+<span class="text-[10px] text-text-tertiary font-mono">stdout</span>
+</div>
+<!-- 终端日志框：整洁可读、无杂乱边框和刺眼颜色 -->
+<div class="flex-1 bg-slate-900 text-slate-200 font-mono text-[11px] p-3 rounded-md overflow-y-auto leading-relaxed select-text space-y-2">
+<div class="text-slate-400">
+            &gt; git log -1 --format="%h %ci %s"
+          </div>
+<div class="text-emerald-400">
+            196ebec 2026-05-19 feat: feat-204 毛玻璃 + 深色模式
+          </div>
+<div class="text-slate-400 pt-1">
+            &gt; grep -rn "backdrop-filter" src/index.css
+          </div>
+<div class="text-slate-300">
+            index.css:497: backdrop-filter: saturate(180%) blur(20px);
+          </div>
+<div class="p-2 bg-rose-950/40 border border-rose-900/60 rounded text-rose-300 text-[10.5px]">
+            [Error] 读取财务 xlsx 超出工作区只读范围，已依权限策略拦截。
+          </div>
+<div class="text-slate-400 pt-1">
+            &gt; ls tuicode/package.json
+          </div>
+<div class="text-amber-300/90">
+            No such file or directory (检测为未初始化仓库)
+          </div>
+</div>
+<!-- 极简动作按钮 -->
+<div class="pt-3 flex items-center justify-between gap-2">
+<button class="flex-1 h-7 rounded border border-border-subtle bg-white hover:bg-slate-50 text-text-secondary hover:text-text-primary text-xs font-medium transition-colors">
+            人工介入
+          </button>
+<button class="flex-1 h-7 rounded bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium transition-colors flex items-center justify-center gap-1">
+<span>向 B 汇报</span>
+<span class="material-symbols-outlined text-[13px]">arrow_forward</span>
+</button>
+</div>
+</div>
+</aside>
+</div>
+</body></html>

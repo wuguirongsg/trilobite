@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+
+<html lang="zh-CN"><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1.0" name="viewport"/><meta content="web_dashboard" name="shell-type"/><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@100..900&amp;family=JetBrains+Mono:wght@100..900&amp;family=Space+Grotesk:wght@100..900&amp;display=swap" rel="stylesheet"/><style>@layer base{html,body{margin:0;padding:0;}body{overscroll-behavior:none;}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config = {"darkMode":"class","theme":{"extend":{"colors":{"on-secondary-fixed-variant":"#004b73","on-secondary":"#ffffff","on-error-container":"#93000a","primary":"#006948","surface-container-lowest":"#ffffff","on-surface":"#131b2e","on-tertiary-fixed":"#2f1500","on-background":"#131b2e","surface-container-high":"#e2e7ff","on-primary":"#ffffff","surface-tint":"#006c4a","on-secondary-container":"#00476e","primary-fixed":"#85f8c4","surface-container":"#eaedff","tertiary-container":"#b15f00","on-tertiary":"#ffffff","on-tertiary-fixed-variant":"#6e3900","surface-variant":"#dae2fd","on-tertiary-container":"#fffbff","inverse-on-surface":"#eef0ff","surface-container-low":"#f2f3ff","primary-fixed-dim":"#68dba9","surface-dim":"#d2d9f4","secondary":"#006398","on-primary-fixed-variant":"#005137","tertiary-fixed-dim":"#ffb77d","on-primary-fixed":"#002114","secondary-fixed":"#cce5ff","surface-container-highest":"#dae2fd","error-container":"#ffdad6","primary-container":"#00855d","secondary-fixed-dim":"#93ccff","inverse-surface":"#283044","surface":"#faf8ff","inverse-primary":"#68dba9","outline":"#6d7a72","on-primary-container":"#f5fff7","background":"#faf8ff","on-error":"#ffffff","on-secondary-fixed":"#001d31","on-surface-variant":"#3d4a42","error":"#ba1a1a","secondary-container":"#5bb8fe","tertiary":"#8d4b00","outline-variant":"#bccac0","surface-bright":"#faf8ff","tertiary-fixed":"#ffdcc3"},"borderRadius":{"DEFAULT":"0.125rem","lg":"0.25rem","xl":"0.5rem","full":"0.75rem"},"spacing":{"panel-gap":"0.375rem","gutter-lg":"1rem","terminal-min-height":"12rem","sidebar-width":"15rem","gutter-xs":"0.25rem","gutter-md":"0.75rem","margin-page":"1.5rem","gutter-sm":"0.5rem"},"fontFamily":{"body-sm":["Geist"],"label-code-md":["JetBrains Mono"],"headline-xl-mobile":["Space Grotesk"],"headline-lg":["Space Grotesk"],"headline-md":["Space Grotesk"],"body-md":["Geist"],"headline-lg-mobile":["Space Grotesk"],"body-lg":["Geist"],"label-caps-telemetry":["JetBrains Mono"],"headline-xl":["Space Grotesk"],"label-code-sm":["JetBrains Mono"]},"fontSize":{"body-sm":["12px",{"lineHeight":"18px","letterSpacing":"0.01em","fontWeight":"400"}],"label-code-md":["13px",{"lineHeight":"20px","letterSpacing":"-0.01em","fontWeight":"500"}],"headline-xl-mobile":["26px",{"lineHeight":"34px","letterSpacing":"-0.01em","fontWeight":"600"}],"headline-lg":["24px",{"lineHeight":"32px","letterSpacing":"-0.015em","fontWeight":"600"}],"headline-md":["18px",{"lineHeight":"24px","letterSpacing":"-0.01em","fontWeight":"500"}],"body-md":["14px",{"lineHeight":"20px","letterSpacing":"0em","fontWeight":"400"}],"headline-lg-mobile":["20px",{"lineHeight":"28px","letterSpacing":"-0.01em","fontWeight":"600"}],"body-lg":["16px",{"lineHeight":"24px","letterSpacing":"0em","fontWeight":"400"}],"label-caps-telemetry":["10px",{"lineHeight":"14px","letterSpacing":"0.08em","fontWeight":"600"}],"headline-xl":["32px",{"lineHeight":"40px","letterSpacing":"-0.02em","fontWeight":"600"}],"label-code-sm":["11px",{"lineHeight":"16px","letterSpacing":"0.02em","fontWeight":"500"}]}}}}</script></head><body class="bg-background font-body-md text-body-md text-on-surface antialiased flex min-h-screen">
+<!-- Left Sidebar (Clean Linear/Notion style) -->
+<aside class="w-60 bg-surface-container-lowest border-r border-slate-200/80 flex flex-col shrink-0 select-none">
+<div class="h-14 px-4 flex items-center justify-between border-b border-slate-100">
+<div class="flex items-center gap-2">
+<span class="w-6 h-6 rounded-md bg-primary text-on-primary flex items-center justify-center font-bold text-xs">T</span>
+<span class="font-headline-md text-sm font-semibold tracking-tight text-slate-800">Trilobite Space</span>
+</div>
+</div>
+<div class="px-3 pt-4 pb-1">
+<span class="text-[11px] font-medium text-slate-400 tracking-wider px-2">视图</span>
+</div>
+<nav class="flex-1 px-2 space-y-0.5">
+<a aria-current="page" class="flex items-center gap-2 px-2.5 py-1.5 rounded-md bg-slate-100 text-slate-900 font-medium text-body-sm transition-colors" href="#">
+<span class="material-symbols-outlined text-[17px] text-primary">target</span>
+<span>目标总览</span>
+<span class="ml-auto text-[11px] text-slate-400 font-mono">8</span>
+</a>
+<a class="flex items-center gap-2 px-2.5 py-1.5 rounded-md text-slate-600 hover:bg-slate-50 hover:text-slate-900 text-body-sm transition-colors" href="#">
+<span class="material-symbols-outlined text-[17px] text-slate-400">psychology</span>
+<span>内在目标</span>
+<span class="ml-auto text-[11px] text-slate-400 font-mono">3</span>
+</a>
+<a class="flex items-center gap-2 px-2.5 py-1.5 rounded-md text-slate-600 hover:bg-slate-50 hover:text-slate-900 text-body-sm transition-colors" href="#">
+<span class="material-symbols-outlined text-[17px] text-slate-400">flag</span>
+<span>用户目标</span>
+<span class="ml-auto text-[11px] text-slate-400 font-mono">5</span>
+</a>
+<a class="flex items-center gap-2 px-2.5 py-1.5 rounded-md text-slate-600 hover:bg-slate-50 hover:text-slate-900 text-body-sm transition-colors" href="#">
+<span class="material-symbols-outlined text-[17px] text-slate-400">view_kanban</span>
+<span>任务看板</span>
+</a>
+<a class="flex items-center gap-2 px-2.5 py-1.5 rounded-md text-slate-600 hover:bg-slate-50 hover:text-slate-900 text-body-sm transition-colors" href="#">
+<span class="material-symbols-outlined text-[17px] text-slate-400">archive</span>
+<span>历史归档</span>
+</a>
+</nav>
+<div class="p-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+<span class="flex items-center gap-1.5">
+<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+        工作区正常
+      </span>
+<span class="text-[11px] font-mono text-slate-400">v2.4</span>
+</div>
+</aside>
+<!-- Main Content Area -->
+<div class="flex-1 flex flex-col min-w-0 bg-background">
+<!-- 1. Top Navbar: Ultra-clean Linear/Notion style -->
+<header class="h-14 bg-surface-container-lowest border-b border-slate-200/80 px-6 flex items-center justify-between shrink-0 sticky top-0 z-30">
+<!-- Title Only -->
+<div class="flex items-center gap-3">
+<h1 class="text-base font-semibold text-slate-900 tracking-tight flex items-center gap-2">
+<span>Trilobite · 目标管理</span>
+</h1>
+</div>
+<!-- Right Action Controls: Search, Add Goal Button, User Avatar -->
+<div class="flex items-center gap-3">
+<div class="relative flex items-center">
+<span class="material-symbols-outlined absolute left-2.5 text-[17px] text-slate-400 pointer-events-none">search</span>
+<input class="w-56 pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-md placeholder-slate-400 text-slate-800 focus:outline-none focus:border-slate-400 focus:bg-white transition-colors" placeholder="搜索目标或任务..." type="text"/>
+</div>
+<button class="flex items-center gap-1 px-3 py-1.5 bg-primary hover:bg-primary-container text-white text-xs font-medium rounded-md shadow-sm transition-colors" onclick="openNewGoalModal()">
+<span class="material-symbols-outlined text-[16px]">add</span>
+<span>新建目标</span>
+</button>
+<div class="w-px h-4 bg-slate-200"></div>
+<div class="w-7 h-7 rounded-full bg-slate-200 border border-slate-300 flex items-center justify-center text-xs text-slate-600 font-medium cursor-pointer" title="当前用户">
+<span>W</span>
+</div>
+</div>
+</header>
+<!-- Page Body Container -->
+<main class="flex-1 px-8 py-6 max-w-6xl w-full mx-auto space-y-5">
+<!-- 2. Minimal Tab Rail & Metric Summary -->
+<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-3">
+<!-- Minimal Tabs -->
+<div class="flex items-center gap-1" id="goal-tabs">
+<button class="tab-btn px-3 py-1.5 rounded text-xs font-medium bg-slate-200 text-slate-900 transition-colors" data-track="all">
+            全部目标 (8)
+          </button>
+<button class="tab-btn px-3 py-1.5 rounded text-xs font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-colors flex items-center gap-1.5" data-track="intrinsic">
+<span>内在目标</span>
+<span class="text-[11px] text-slate-400">3</span>
+</button>
+<button class="tab-btn px-3 py-1.5 rounded text-xs font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-colors flex items-center gap-1.5" data-track="user">
+<span>用户目标</span>
+<span class="text-[11px] text-slate-400">5</span>
+</button>
+</div>
+<!-- Lightweight Status Summary & Toggle All -->
+<div class="flex items-center gap-4 text-xs text-slate-500">
+<span class="flex items-center gap-1.5">
+<span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+<span>7 任务进行中</span>
+</span>
+<span class="text-slate-300">•</span>
+<span>12 已完成</span>
+<span class="text-slate-300">•</span>
+<button class="text-slate-600 hover:text-slate-900 flex items-center gap-0.5" id="toggle-all-btn">
+<span class="material-symbols-outlined text-[16px]">unfold_more</span>
+<span id="toggle-all-text">全部收起</span>
+</button>
+</div>
+</div>
+<!-- 3. Focused Goals & Sub-tasks List (Full-width clean card layout) -->
+<div class="space-y-4" id="goals-container">
+<!-- ================= GOAL CARD 1 ================= -->
+<article class="goal-item bg-surface-container-lowest border border-slate-200/90 rounded-lg shadow-[0_1px_3px_rgba(0,0,0,0.02)] transition-all overflow-hidden" data-category="intrinsic">
+<!-- Card Header Banner -->
+<div class="p-4 flex items-center justify-between gap-4 cursor-pointer hover:bg-slate-50/50 transition-colors select-none" onclick="toggleCard(this)">
+<div class="flex items-center gap-3 min-w-0">
+<span class="material-symbols-outlined text-slate-400 text-[18px] chevron-icon transition-transform rotate-180 shrink-0">expand_more</span>
+<div class="flex flex-col min-w-0">
+<div class="flex items-center gap-2 flex-wrap mb-1">
+<span class="text-[11px] font-medium px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200/60">内在目标 · 系统自驱</span>
+<span class="text-[11px] text-slate-400 font-mono">GOAL-SYS-109</span>
+</div>
+<h2 class="text-sm font-semibold text-slate-800 tracking-tight truncate">
+                  消除 4 个零任务 active 项目的虚假活跃（自感知环境对齐）
+                </h2>
+</div>
+</div>
+<!-- Progress & Badge -->
+<div class="flex items-center gap-4 shrink-0">
+<div class="flex items-center gap-2 text-xs">
+<span class="text-slate-500 font-mono">3/4</span>
+<div class="w-16 bg-slate-100 h-1.5 rounded-full overflow-hidden">
+<div class="bg-primary h-full w-[75%] rounded-full"></div>
+</div>
+</div>
+<span class="px-2 py-0.5 rounded text-[11px] font-medium bg-emerald-100/70 text-emerald-800">进行中</span>
+</div>
+</div>
+<!-- Sub-tasks Drawer List -->
+<div class="sub-tasks border-t border-slate-100 bg-slate-50/40">
+<div class="divide-y divide-slate-100">
+<!-- Sub-task 1 -->
+<div class="px-5 py-2.5 flex items-center justify-between gap-4 hover:bg-white transition-colors">
+<div class="flex items-center gap-3 min-w-0">
+<span class="material-symbols-outlined text-emerald-600 text-[16px] shrink-0">check_circle</span>
+<span class="text-xs text-slate-700 truncate">遍历 /sourceCode 目录下 hermes-desktop 与 sign-CorelDRAW 仓库的 git log 提交拓扑</span>
+</div>
+<div class="flex items-center gap-4 shrink-0 text-xs text-slate-400">
+<span class="text-slate-600 font-medium">A 智能体</span>
+<span class="font-mono text-[11px]">2026-05-18 09:35</span>
+<span class="px-1.5 py-0.5 rounded text-[11px] bg-slate-100 text-slate-600">已完成</span>
+</div>
+</div>
+<!-- Sub-task 2 -->
+<div class="px-5 py-2.5 flex items-center justify-between gap-4 hover:bg-white transition-colors">
+<div class="flex items-center gap-3 min-w-0">
+<span class="material-symbols-outlined text-emerald-600 text-[16px] shrink-0">check_circle</span>
+<span class="text-xs text-slate-700 truncate">针对 TuICode 校验 package.json 与 Cargo.toml 构建依赖入口，标记未初始化状态</span>
+</div>
+<div class="flex items-center gap-4 shrink-0 text-xs text-slate-400">
+<span class="text-slate-600 font-medium">A 智能体</span>
+<span class="font-mono text-[11px]">2026-05-18 10:12</span>
+<span class="px-1.5 py-0.5 rounded text-[11px] bg-slate-100 text-slate-600">已完成</span>
+</div>
+</div>
+<!-- Sub-task 3 -->
+<div class="px-5 py-2.5 flex items-center justify-between gap-4 hover:bg-white transition-colors bg-emerald-50/20">
+<div class="flex items-center gap-3 min-w-0">
+<span class="material-symbols-outlined text-emerald-600 text-[16px] shrink-0 animate-spin">autorenew</span>
+<span class="text-xs text-slate-800 font-medium truncate">为公司资料区输出最小可执行验收基准，并在无法验证真实意图时显式休眠</span>
+</div>
+<div class="flex items-center gap-4 shrink-0 text-xs text-slate-400">
+<span class="text-slate-700 font-medium">B 智能体</span>
+<span class="font-mono text-[11px]">2026-05-18 11:00</span>
+<span class="px-1.5 py-0.5 rounded text-[11px] bg-emerald-100 text-emerald-800 font-medium">进行中</span>
+</div>
+</div>
+<!-- Sub-task 4 -->
+<div class="px-5 py-2.5 flex items-center justify-between gap-4 hover:bg-white transition-colors">
+<div class="flex items-center gap-3 min-w-0">
+<span class="material-symbols-outlined text-slate-300 text-[16px] shrink-0">radio_button_unchecked</span>
+<span class="text-xs text-slate-700 truncate">将所有验证结果沉淀为 diagscope 事实证据快照并更新系统感知状态</span>
+</div>
+<div class="flex items-center gap-4 shrink-0 text-xs text-slate-400">
+<span class="text-slate-500">待认领</span>
+<span class="font-mono text-[11px]">2026-05-18 11:20</span>
+<span class="px-1.5 py-0.5 rounded text-[11px] bg-amber-50 text-amber-700">待处理</span>
+</div>
+</div>
+</div>
+<!-- Add Sub-task Button Footer -->
+<div class="px-5 py-2 border-t border-slate-100 flex items-center">
+<button class="text-xs text-slate-500 hover:text-primary flex items-center gap-1 font-medium transition-colors" onclick="addTaskPrompt('GOAL-SYS-109')">
+<span class="material-symbols-outlined text-[15px]">add</span>
+<span>添加任务</span>
+</button>
+</div>
+</div>
+</article>
+<!-- ================= GOAL CARD 2 ================= -->
+<article class="goal-item bg-surface-container-lowest border border-slate-200/90 rounded-lg shadow-[0_1px_3px_rgba(0,0,0,0.02)] transition-all overflow-hidden" data-category="user">
+<!-- Card Header Banner -->
+<div class="p-4 flex items-center justify-between gap-4 cursor-pointer hover:bg-slate-50/50 transition-colors select-none" onclick="toggleCard(this)">
+<div class="flex items-center gap-3 min-w-0">
+<span class="material-symbols-outlined text-slate-400 text-[18px] chevron-icon transition-transform rotate-180 shrink-0">expand_more</span>
+<div class="flex flex-col min-w-0">
+<div class="flex items-center gap-2 flex-wrap mb-1">
+<span class="text-[11px] font-medium px-2 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200/60">用户目标</span>
+<span class="text-[11px] text-slate-400 font-mono">GOAL-USR-882</span>
+</div>
+<h2 class="text-sm font-semibold text-slate-800 tracking-tight truncate">
+                  构建人机协同百度百科演员人物关系图谱抓取流程
+                </h2>
+</div>
+</div>
+<!-- Progress & Badge -->
+<div class="flex items-center gap-4 shrink-0">
+<div class="flex items-center gap-2 text-xs">
+<span class="text-slate-500 font-mono">2/3</span>
+<div class="w-16 bg-slate-100 h-1.5 rounded-full overflow-hidden">
+<div class="bg-sky-600 h-full w-[66%] rounded-full"></div>
+</div>
+</div>
+<span class="px-2 py-0.5 rounded text-[11px] font-medium bg-sky-100/70 text-sky-800">执行中</span>
+</div>
+</div>
+<!-- Sub-tasks Drawer List -->
+<div class="sub-tasks border-t border-slate-100 bg-slate-50/40">
+<div class="divide-y divide-slate-100">
+<!-- Sub-task 1 -->
+<div class="px-5 py-2.5 flex items-center justify-between gap-4 hover:bg-white transition-colors">
+<div class="flex items-center gap-3 min-w-0">
+<span class="material-symbols-outlined text-emerald-600 text-[16px] shrink-0">check_circle</span>
+<span class="text-xs text-slate-700 truncate">在受限沙盒中无损拦截反爬检测，注入隔离上下文探测防探测探针</span>
+</div>
+<div class="flex items-center gap-4 shrink-0 text-xs text-slate-400">
+<span class="text-slate-600 font-medium">A 智能体</span>
+<span class="font-mono text-[11px]">2026-05-19 14:20</span>
+<span class="px-1.5 py-0.5 rounded text-[11px] bg-slate-100 text-slate-600">已完成</span>
+</div>
+</div>
+<!-- Sub-task 2 -->
+<div class="px-5 py-2.5 flex items-center justify-between gap-4 hover:bg-white transition-colors bg-sky-50/20">
+<div class="flex items-center gap-3 min-w-0">
+<span class="material-symbols-outlined text-sky-600 text-[16px] shrink-0 animate-spin">autorenew</span>
+<span class="text-xs text-slate-800 font-medium truncate">提取 baike-entity-hub 关键人物节点及共演影视（已抓取 6 个节点）</span>
+</div>
+<div class="flex items-center gap-4 shrink-0 text-xs text-slate-400">
+<span class="text-slate-700 font-medium">A 智能体</span>
+<span class="font-mono text-[11px]">2026-05-19 14:32</span>
+<span class="px-1.5 py-0.5 rounded text-[11px] bg-sky-100 text-sky-800 font-medium">进行中</span>
+</div>
+</div>
+<!-- Sub-task 3 -->
+<div class="px-5 py-2.5 flex items-center justify-between gap-4 hover:bg-white transition-colors">
+<div class="flex items-center gap-3 min-w-0">
+<span class="material-symbols-outlined text-amber-500 text-[16px] shrink-0">hourglass_top</span>
+<span class="text-xs text-slate-700 truncate">校验 SHA256 数据哈希完整性并导出 CSV/JSON 实体文件</span>
+</div>
+<div class="flex items-center gap-4 shrink-0 text-xs text-slate-400">
+<span class="text-slate-600 font-medium">人工审核员</span>
+<span class="font-mono text-[11px]">2026-05-19 14:50</span>
+<span class="px-1.5 py-0.5 rounded text-[11px] bg-amber-50 text-amber-700">待处理</span>
+</div>
+</div>
+</div>
+<!-- Add Sub-task Button Footer -->
+<div class="px-5 py-2 border-t border-slate-100 flex items-center">
+<button class="text-xs text-slate-500 hover:text-primary flex items-center gap-1 font-medium transition-colors" onclick="addTaskPrompt('GOAL-USR-882')">
+<span class="material-symbols-outlined text-[15px]">add</span>
+<span>添加任务</span>
+</button>
+</div>
+</div>
+</article>
+<!-- ================= GOAL CARD 3 ================= -->
+<article class="goal-item bg-surface-container-lowest border border-slate-200/90 rounded-lg shadow-[0_1px_3px_rgba(0,0,0,0.02)] transition-all overflow-hidden" data-category="intrinsic">
+<!-- Card Header Banner -->
+<div class="p-4 flex items-center justify-between gap-4 cursor-pointer hover:bg-slate-50/50 transition-colors select-none" onclick="toggleCard(this)">
+<div class="flex items-center gap-3 min-w-0">
+<span class="material-symbols-outlined text-slate-400 text-[18px] chevron-icon transition-transform shrink-0">expand_more</span>
+<div class="flex flex-col min-w-0">
+<div class="flex items-center gap-2 flex-wrap mb-1">
+<span class="text-[11px] font-medium px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200/60">内在目标 · 系统自驱</span>
+<span class="text-[11px] text-slate-400 font-mono">GOAL-SYS-041</span>
+</div>
+<h2 class="text-sm font-semibold text-slate-800 tracking-tight truncate">
+                  A2UI 生成组件库动态渲染与 Radix UI 规范对齐
+                </h2>
+</div>
+</div>
+<!-- Progress & Badge -->
+<div class="flex items-center gap-4 shrink-0">
+<div class="flex items-center gap-2 text-xs">
+<span class="text-slate-500 font-mono">3/3</span>
+<div class="w-16 bg-slate-100 h-1.5 rounded-full overflow-hidden">
+<div class="bg-primary h-full w-[100%] rounded-full"></div>
+</div>
+</div>
+<span class="px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-600">已收敛</span>
+</div>
+</div>
+<!-- Sub-tasks Drawer List (Initially collapsed for demonstration) -->
+<div class="sub-tasks hidden border-t border-slate-100 bg-slate-50/40">
+<div class="divide-y divide-slate-100">
+<div class="px-5 py-2.5 flex items-center justify-between gap-4 hover:bg-white transition-colors">
+<div class="flex items-center gap-3 min-w-0">
+<span class="material-symbols-outlined text-emerald-600 text-[16px] shrink-0">check_circle</span>
+<span class="text-xs text-slate-700 truncate">对齐 Radix UI Primitive 与 Tailwind 无障碍属性集</span>
+</div>
+<div class="flex items-center gap-4 shrink-0 text-xs text-slate-400">
+<span class="text-slate-600 font-medium">B 智能体</span>
+<span class="font-mono text-[11px]">2026-05-17 16:45</span>
+<span class="px-1.5 py-0.5 rounded text-[11px] bg-slate-100 text-slate-600">已完成</span>
+</div>
+</div>
+<div class="px-5 py-2.5 flex items-center justify-between gap-4 hover:bg-white transition-colors">
+<div class="flex items-center gap-3 min-w-0">
+<span class="material-symbols-outlined text-emerald-600 text-[16px] shrink-0">check_circle</span>
+<span class="text-xs text-slate-700 truncate">抽离 Morphic Tabs 与多态卡片动态样式规则库</span>
+</div>
+<div class="flex items-center gap-4 shrink-0 text-xs text-slate-400">
+<span class="text-slate-600 font-medium">A 智能体</span>
+<span class="font-mono text-[11px]">2026-05-17 17:30</span>
+<span class="px-1.5 py-0.5 rounded text-[11px] bg-slate-100 text-slate-600">已完成</span>
+</div>
+</div>
+</div>
+<!-- Add Sub-task Button Footer -->
+<div class="px-5 py-2 border-t border-slate-100 flex items-center">
+<button class="text-xs text-slate-500 hover:text-primary flex items-center gap-1 font-medium transition-colors" onclick="addTaskPrompt('GOAL-SYS-041')">
+<span class="material-symbols-outlined text-[15px]">add</span>
+<span>添加任务</span>
+</button>
+</div>
+</div>
+</article>
+</div>
+</main>
+</div>
+<script>
+    // Toggle individual card expansion
+    function toggleCard(headerEl) {
+      const card = headerEl.closest('.goal-item');
+      const subTasks = card.querySelector('.sub-tasks');
+      const chevron = card.querySelector('.chevron-icon');
+
+      if (subTasks.classList.contains('hidden')) {
+        subTasks.classList.remove('hidden');
+        chevron.classList.add('rotate-180');
+      } else {
+        subTasks.classList.add('hidden');
+        chevron.classList.remove('rotate-180');
+      }
+    }
+
+    // Toggle All Expand / Collapse
+    const toggleAllBtn = document.getElementById('toggle-all-btn');
+    const toggleAllText = document.getElementById('toggle-all-text');
+    let isAllExpanded = true;
+
+    toggleAllBtn.addEventListener('click', () => {
+      isAllExpanded = !isAllExpanded;
+      document.querySelectorAll('.goal-item').forEach(card => {
+        const subTasks = card.querySelector('.sub-tasks');
+        const chevron = card.querySelector('.chevron-icon');
+        if (isAllExpanded) {
+          subTasks.classList.remove('hidden');
+          chevron.classList.add('rotate-180');
+        } else {
+          subTasks.classList.add('hidden');
+          chevron.classList.remove('rotate-180');
+        }
+      });
+      toggleAllText.textContent = isAllExpanded ? '全部收起' : '全部展开';
+    });
+
+    // Category Tabs Filtering (All, Intrinsic, User)
+    const tabs = document.querySelectorAll('.tab-btn');
+    const goalItems = document.querySelectorAll('.goal-item');
+
+    tabs.forEach(tab => {
+      tab.addEventListener('click', () => {
+        tabs.forEach(t => {
+          t.className = 'tab-btn px-3 py-1.5 rounded text-xs font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-colors flex items-center gap-1.5';
+        });
+        tab.className = 'tab-btn px-3 py-1.5 rounded text-xs font-medium bg-slate-200 text-slate-900 transition-colors flex items-center gap-1.5';
+
+        const category = tab.dataset.track;
+        goalItems.forEach(item => {
+          if (category === 'all' || item.dataset.category === category) {
+            item.classList.remove('hidden');
+          } else {
+            item.classList.add('hidden');
+          }
+        });
+      });
+    });
+
+    // Modal or Prompt for adding a task
+    function addTaskPrompt(goalId) {
+      const desc = prompt(`为 [${goalId}] 添加新任务描述:`);
+      if (desc && desc.trim()) {
+        alert(`已成功为 ${goalId} 创建任务: "${desc.trim()}"`);
+      }
+    }
+
+    // Modal or Prompt for adding a goal
+    function openNewGoalModal() {
+      const title = prompt("请输入新建目标名称：");
+      if (title && title.trim()) {
+        alert(`已创建新目标: "${title.trim()}"`);
+      }
+    }
+  </script>
+</body></html>
