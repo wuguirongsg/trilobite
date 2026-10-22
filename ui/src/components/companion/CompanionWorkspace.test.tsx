@@ -439,13 +439,108 @@ describe("CompanionWorkspace", () => {
     expect(container.querySelector("[aria-label='为 B 对话选择项目']")).toBeNull();
     expect(container.textContent).not.toContain("这段对话尚未绑定项目");
     expect(container.textContent).toContain("核对尚未完成的项目任务");
-    expect(container.textContent).toContain("项目目录显示未完成状态");
+    // 依据默认收进「详情」：单行条只保留目标与状态（REQ-139）。
+    expect(container.textContent).not.toContain("项目目录显示未完成状态");
     const pause = container.querySelector<HTMLButtonElement>("[role='switch'][aria-label='B 自主运行']")!;
     expect(pause.getAttribute("aria-checked")).toBe("true");
     await act(async () => { pause.click(); await Promise.resolve(); });
     expect(mocks.controlDesire).toHaveBeenCalledWith("pause");
     expect(pause.getAttribute("aria-checked")).toBe("false");
-    expect(container.textContent).toContain("长期欲望");
+    expect(container.textContent).toContain("自驱目标");
+  });
+
+  it("keeps the desire bar to one line and expands its evidence on demand", async () => {
+    mocks.index = [conversation("companion:b:home", "B 的自主对话")];
+    mocks.getDesire.mockResolvedValue({
+      conversation_id: "companion:b:home", desire_id: "desire-1", statement: "核对尚未完成的项目任务",
+      why_now: "项目目录显示未完成状态", success_signal: "每个项目都有可验证产出", tension: 0.42,
+      evidence: [], status: "running", enabled: true, pause_reason: "等待 A 回报",
+      cycle_no: 3, waiting_task_id: "task-9", next_wake_at: null, updated_at: 1_700_000_000,
+    } satisfies CompanionDesire);
+    await act(async () => { root.render(<CompanionWorkspace />); await Promise.resolve(); });
+    await act(async () => { await Promise.resolve(); });
+
+    const bar = container.querySelector(".companion-workspace__desire-bar")!;
+    expect(bar.textContent).toContain("自驱目标");
+    expect(bar.textContent).toContain("当前目标：核对尚未完成的项目任务");
+    expect(bar.textContent).toContain("未满足 42%");
+    // 默认折叠：依据与完成信号不占版面。
+    expect(container.textContent).not.toContain("依据：");
+
+    const expand = container.querySelector<HTMLButtonElement>(".companion-workspace__desire-expand")!;
+    expect(expand.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => { expand.click(); await Promise.resolve(); });
+
+    expect(expand.getAttribute("aria-expanded")).toBe("true");
+    expect(container.textContent).toContain("B 的长期欲望");
+    expect(container.textContent).toContain("依据：项目目录显示未完成状态");
+    expect(container.textContent).toContain("完成信号：每个项目都有可验证产出");
+    expect(container.textContent).toContain("当前等待：等待 A 回报");
+  });
+
+  it("renders compact conversation rows without a leading icon", async () => {
+    await act(async () => { root.render(<CompanionWorkspace />); await Promise.resolve(); });
+    await act(async () => { await Promise.resolve(); });
+    const rows = Array.from(container.querySelectorAll<HTMLButtonElement>(".companion-workspace__conversation"));
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) expect(row.querySelector("svg")).toBeNull();
+  });
+
+  it("hides both side panes and reveals them from the window edge", async () => {
+    await act(async () => { root.render(<CompanionWorkspace />); await Promise.resolve(); });
+    await act(async () => { await Promise.resolve(); });
+
+    const sidebar = container.querySelector<HTMLElement>("[aria-label='与 B 的会话列表']")!;
+    await act(async () => {
+      sidebar.querySelector<HTMLButtonElement>("[aria-label='隐藏会话列表']")!.click();
+      await Promise.resolve();
+    });
+    expect(sidebar.className).toContain("is-collapsed");
+    const revealSidebar = container.querySelector<HTMLElement>("[aria-label='展开会话列表']")!;
+    expect(revealSidebar).toBeTruthy();
+    await act(async () => {
+      revealSidebar.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+      await Promise.resolve();
+    });
+    expect(sidebar.className).not.toContain("is-collapsed");
+    expect(container.querySelector("[aria-label='展开会话列表']")).toBeNull();
+
+    const tasks = container.querySelector<HTMLElement>("[aria-label='B 与 A 的任务对话']")!;
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>("[aria-label='隐藏 A 执行台']")!.click();
+      await Promise.resolve();
+    });
+    expect(tasks.className).toContain("is-collapsed");
+    const revealTasks = container.querySelector<HTMLElement>("[aria-label='展开 A 执行台']")!;
+    await act(async () => {
+      revealTasks.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+      await Promise.resolve();
+    });
+    expect(tasks.className).not.toContain("is-collapsed");
+  });
+
+  it("resizes both panes by dragging their splitters and remembers the widths", async () => {
+    await act(async () => { root.render(<CompanionWorkspace />); await Promise.resolve(); });
+    await act(async () => { await Promise.resolve(); });
+
+    const workspaceEl = container.querySelector<HTMLElement>(".companion-workspace")!;
+    Object.defineProperty(workspaceEl, "clientWidth", { configurable: true, value: 1600 });
+    const leftSplitter = workspaceEl.querySelector<HTMLElement>(".companion-workspace__pane-resizer.is-left")!;
+    expect(leftSplitter).toBeTruthy();
+    await act(async () => {
+      leftSplitter.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, cancelable: true, clientX: 240 }));
+      window.dispatchEvent(new MouseEvent("pointermove", { clientX: 300 }));
+      window.dispatchEvent(new MouseEvent("pointerup", { clientX: 300 }));
+    });
+    expect(workspaceEl.style.getPropertyValue("--companion-sidebar-width")).toBe("292px");
+
+    const rightSplitter = workspaceEl.querySelector<HTMLElement>(".companion-workspace__pane-resizer.is-right")!;
+    await act(async () => {
+      rightSplitter.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, cancelable: true, clientX: 900 }));
+      window.dispatchEvent(new MouseEvent("pointermove", { clientX: 800 }));
+      window.dispatchEvent(new MouseEvent("pointerup", { clientX: 800 }));
+    });
+    expect(workspaceEl.style.getPropertyValue("--companion-tasks-width")).toBe("480px");
   });
 
   it("can stop autonomous observation before B forms a goal", async () => {

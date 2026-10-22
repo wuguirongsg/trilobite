@@ -1,5 +1,5 @@
-import { Bot, ChevronDown, FolderKanban, MessageCircle, Pause, Pencil, Play, Plus, Send, Trash2, Wrench, X } from "lucide-react";
-import { memo, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { Bot, ChevronDown, ChevronLeft, ChevronRight, Compass, FolderKanban, MessageCircle, Pause, Pencil, Play, Plus, Send, Trash2, Wrench, X } from "lucide-react";
+import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { activeConvs, bindConversationProject, deleteConv, getConvIndexSync, refreshConvIndex, unbindConversationProject, updateConvTitle } from "../agent/convStorage";
@@ -23,6 +23,10 @@ import {
 } from "./companionMessagesClient";
 import "./companionWorkspace.css";
 import { companionReportText } from "./companionReport";
+import {
+  COMPANION_PANES_KEY, clampSidebarWidth, clampTasksWidth, parsePaneWidths, savePaneWidths,
+  type CompanionPaneWidths,
+} from "./companionLayout";
 
 const PAGE_SIZE = 500;
 const POLL_MS = 1500;
@@ -54,6 +58,16 @@ function isMissingHostCommand(error: unknown): boolean {
 }
 
 const OUTDATED_HOST_MESSAGE = "当前桌面宿主尚未包含 B 自主状态功能。请完全退出并重新启动最新构建的 Trilobite；只刷新界面无法更新宿主。";
+
+/** 三栏宽度只从 localStorage 读一次；解析与兜底交给 companionLayout 的纯函数（REQ-139）。 */
+function readStoredPaneWidths(): CompanionPaneWidths {
+  try {
+    return parsePaneWidths(localStorage.getItem(COMPANION_PANES_KEY));
+  } catch {
+    return parsePaneWidths(null);
+  }
+}
+
 
 function timeLabel(seconds: number): string {
   return new Date(seconds * 1000).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
@@ -125,6 +139,13 @@ export default function CompanionWorkspace() {
   const [controllingDesire, setControllingDesire] = useState(false);
   const [error, setError] = useState("");
   const [taskPaneOpen, setTaskPaneOpen] = useState(false);
+  /** 顶部自驱目标条默认只占一行，依据与完成信号按需展开（REQ-139）。 */
+  const [desireOpen, setDesireOpen] = useState(false);
+  /** 左右两栏的隐藏状态与可拖拽宽度（REQ-139）。 */
+  const [sidebarHidden, setSidebarHidden] = useState(false);
+  const [tasksHidden, setTasksHidden] = useState(false);
+  const [paneWidths, setPaneWidths] = useState<CompanionPaneWidths>(readStoredPaneWidths);
+  const workspacePane = useRef<HTMLDivElement>(null);
   /** 每栏已铺开的时间线条数：> TIMELINE_WINDOW 时说明用户点过「显示更早」。 */
   const [bWindow, setBWindow] = useState(TIMELINE_WINDOW);
   const [aWindow, setAWindow] = useState(TIMELINE_WINDOW);
@@ -174,6 +195,22 @@ export default function CompanionWorkspace() {
   const aTimeline = useMemo(() => timeline(visibleTaskMessages, aTrace.runs), [visibleTaskMessages, aTrace.runs]);
   const bShownTimeline = bTimeline.length > bWindow ? bTimeline.slice(-bWindow) : bTimeline;
   const aShownTimeline = aTimeline.length > aWindow ? aTimeline.slice(-aWindow) : aTimeline;
+  /**
+   * 顶部自驱目标条的文案（REQ-139）：状态压成一个词、目标一句话，
+   * 整条只有一行高；依据、完成信号与"查看自主轨迹"放进展开区。
+   */
+  const desireState = outdatedHost || desireLoadError ? "状态未连接"
+    : !desire ? "正在读取"
+      : !desire.enabled ? "已停止"
+        : desire.status === "running" ? "正在推进"
+          : desire.status === "active" ? "等待下一轮"
+            : desire.status === "paused" ? "等待触发"
+              : desire.status === "satisfied" ? "目标已满足" : "暂无目标";
+  const desireLine = outdatedHost ? OUTDATED_HOST_MESSAGE
+    : desireLoadError || (desire?.statement ? `当前目标：${desire.statement}`
+      : desire ? "B 正在观察已授权的环境；有足够依据时会形成目标。" : "正在连接 B 的自主状态…");
+  const hasDesireDetail = Boolean(desire?.why_now || desire?.success_signal || desire?.desire_id
+    || (desire?.pause_reason && desire.pause_reason !== "用户停止") || conversationId !== COMPANION_HOME_ID);
   const effectiveModel = current?.llmOverride
     ? { provider: current.llmOverride.provider, model: current.llmOverride.model }
     : activeLlm ? { provider: activeLlm.provider, model: activeLlm.model } : null;
@@ -189,6 +226,21 @@ export default function CompanionWorkspace() {
           auth: { requestId: String(event.request_id), name: String(event.name ?? ""), detail: String(event.detail ?? "") },
         }));
     });
+
+  useEffect(() => {
+    // 窗口变窄时把两栏收回到可用范围，避免拖宽过的侧栏把中间对话栏挤没（REQ-139）。
+    const onResize = () => {
+      const width = workspacePane.current?.clientWidth;
+      if (!width) return;
+      setPaneWidths((current) => {
+        const sidebar = clampSidebarWidth(current.sidebar, width, current.tasks);
+        const tasks = clampTasksWidth(current.tasks, width, sidebar);
+        return sidebar === current.sidebar && tasks === current.tasks ? current : { sidebar, tasks };
+      });
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
 
   useEffect(() => {
     void api.getActiveLlm().then(setActiveLlm).catch(() => setActiveLlm(null));
@@ -291,6 +343,48 @@ export default function CompanionWorkspace() {
     const interval = window.setInterval(() => void refresh(), POLL_MS);
     return () => { active = false; window.clearInterval(interval); };
   }, [conversationId, outdatedHost]);
+
+  /** 拖拽分栏：pointer 监听挂在 window 上，指针移出窗口也能正常收尾（对齐 AgentPanel 的做法）。 */
+  function startPaneResize(which: "sidebar" | "tasks", event: ReactPointerEvent<HTMLDivElement>) {
+    event.preventDefault();
+    const startX = event.clientX;
+    const startWidths = paneWidths;
+    const containerWidth = workspacePane.current?.clientWidth || window.innerWidth;
+    const widthsAt = (clientX: number): CompanionPaneWidths => {
+      const delta = clientX - startX;
+      return which === "sidebar"
+        ? { ...startWidths, sidebar: clampSidebarWidth(startWidths.sidebar + delta, containerWidth, startWidths.tasks) }
+        : { ...startWidths, tasks: clampTasksWidth(startWidths.tasks - delta, containerWidth, startWidths.sidebar) };
+    };
+    const onMove = (moveEvent: PointerEvent) => setPaneWidths(widthsAt(moveEvent.clientX));
+    const onUp = (upEvent: PointerEvent) => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+      const widths = widthsAt(upEvent.clientX);
+      setPaneWidths(widths);
+      savePaneWidths(widths);
+    };
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  }
+
+  function hidePane(which: "sidebar" | "tasks") {
+    if (which === "sidebar") {
+      setSidebarHidden(true);
+      return;
+    }
+    setTasksHidden(true);
+    setTaskPaneOpen(false);
+  }
+
+  function revealPane(which: "sidebar" | "tasks") {
+    if (which === "sidebar") setSidebarHidden(false);
+    else setTasksHidden(false);
+  }
 
   async function controlDesire(action: "pause" | "resume") {
     if (controllingDesire) return;
@@ -540,28 +634,34 @@ export default function CompanionWorkspace() {
         <button type="button" title={conv.title}
           className={`companion-workspace__conversation ${home ? "is-home" : ""} ${active ? "is-active" : ""}`}
           onClick={() => setConversationId(conv.id)}>
-          {home ? <Bot size={16} aria-hidden="true" /> : <MessageCircle size={16} aria-hidden="true" />}
           <span>{conv.title}</span>
         </button>
         <div className="companion-workspace__conversation-actions">
           <button type="button" title="重命名会话" aria-label={`重命名「${conv.title}」`}
-            onClick={(event) => startRename(event, conv)}><Pencil size={12} /></button>
+            onClick={(event) => startRename(event, conv)}><Pencil size={11} /></button>
           {!home && <button type="button" title="删除会话" aria-label={`删除「${conv.title}」`}
-            className="is-danger" onClick={(event) => startDelete(event, conv)}><Trash2 size={12} /></button>}
+            className="is-danger" onClick={(event) => startDelete(event, conv)}><Trash2 size={11} /></button>}
         </div>
       </div>
     );
   }
 
   return (
-    <div className="companion-workspace">
-      <aside className="companion-workspace__sidebar" aria-label="与 B 的会话列表">
+    <div className="companion-workspace" ref={workspacePane} style={{
+      // 三列宽度由变量驱动：折叠时置 0，拖拽时改这里，CSS 只负责消费（REQ-139）。
+      "--companion-sidebar-width": `${sidebarHidden ? 0 : paneWidths.sidebar}px`,
+      "--companion-tasks-width": `${tasksHidden ? 0 : paneWidths.tasks}px`,
+    } as CSSProperties}>
+      <aside className={`companion-workspace__sidebar ${sidebarHidden ? "is-collapsed" : ""}`}
+        aria-label="与 B 的会话列表" aria-hidden={sidebarHidden || undefined}>
         <div className="companion-workspace__sidebar-head">
           <div><strong>我的对话</strong><span>与 B 智能体协作</span></div>
+          <button type="button" className="companion-workspace__collapse-pane" title="隐藏会话列表"
+            aria-label="隐藏会话列表" onClick={() => hidePane("sidebar")}><ChevronLeft size={14} /></button>
         </div>
         <div className="companion-workspace__conversation-list">
           <button type="button" className="companion-workspace__new-conversation" onClick={() => void createConversation()}
-            disabled={creating} aria-label="新建 B 对话"><Plus size={16} /><span>新建对话</span></button>
+            disabled={creating} aria-label="新建 B 对话"><Plus size={13} /><span>新建对话</span></button>
           {conversations.length === 0 && <p className="companion-workspace__sidebar-empty">还没有 B 对话。新建后可以直接向 B 提问或委托任务。</p>}
           {conversations.some((conversation) => conversation.id === COMPANION_HOME_ID) && <div className="companion-workspace__sidebar-section">自主推进</div>}
           {conversations.filter((conversation) => conversation.id === COMPANION_HOME_ID)
@@ -571,6 +671,10 @@ export default function CompanionWorkspace() {
             .map((conversation) => renderConversationRow(conversation, false))}
         </div>
       </aside>
+
+      {!sidebarHidden && <div className="companion-workspace__pane-resizer is-left" role="separator"
+        aria-orientation="vertical" aria-label="拖动调整会话列表宽度" title="拖动调整会话列表宽度"
+        onPointerDown={(event) => startPaneResize("sidebar", event)} />}
 
       <section className="companion-workspace__chat" aria-label="与 B 的对话">
         <div className="companion-workspace__pane-head">
@@ -596,18 +700,21 @@ export default function CompanionWorkspace() {
           <div><strong>旧版自主会话仍有项目绑定</strong><span>当前绑定项目为 {projects.find((project) => project.id === current.projectBinding?.projectId)?.title ?? current.projectBinding.projectId}。B 可查看已登记项目；新 A 任务会使用 B 为该任务选择的项目。</span></div>
         </div>}
         {bTrace.error && <div className="companion-workspace__error" role="alert">读取 B 执行过程失败：{bTrace.error}</div>}
-        {current && <div className="companion-workspace__desire" role="status">
-          <div className="companion-workspace__desire-text"><strong>B 的长期欲望 <em>· {outdatedHost || desireLoadError ? "状态未连接" : !desire ? "正在读取" : !desire.enabled ? "已停止" : desire.status === "running" ? "正在推进" : desire.status === "active" ? "等待下一轮" : desire.status === "paused" ? "等待触发" : desire.status === "satisfied" ? "目标已满足" : "暂无目标"}</em></strong>
-            <span>{outdatedHost ? OUTDATED_HOST_MESSAGE : desireLoadError || (desire?.statement ? `当前目标：${desire.statement}` : desire ? "B 正在观察已授权的环境；有足够依据时会形成目标。" : "正在连接 B 的自主状态…")}</span>
-            {(desire?.why_now || desire?.success_signal || desire?.desire_id || (desire?.pause_reason && desire.pause_reason !== "用户停止")) && <details className="companion-workspace__desire-details"><summary>查看目标依据与状态</summary>
-              {desire?.why_now && <small>依据：{desire.why_now}</small>}
-              {desire?.success_signal && <small>完成信号：{desire.success_signal}</small>}
-              {desire?.desire_id && <small>未满足程度（B 估计）：{Math.round(desire.tension * 100)}%</small>}
-              {desire?.pause_reason && desire.pause_reason !== "用户停止" && <small>当前等待：{desire.pause_reason}</small>}
-            </details>}
-          </div>
-          <div className="companion-workspace__desire-actions">
-            {conversationId !== COMPANION_HOME_ID && <button type="button" onClick={() => setConversationId(COMPANION_HOME_ID)}>查看自主轨迹</button>}
+        {current && <div className={`companion-workspace__desire ${desireOpen ? "is-open" : ""}`} role="status">
+          {/* 单行状态条：设计稿只保留"目标一句话 + 状态"，细节收进展开区（REQ-139）。 */}
+          <div className="companion-workspace__desire-bar">
+            <span className="companion-workspace__desire-icon" aria-hidden="true"><Compass size={13} /></span>
+            <strong className="companion-workspace__desire-label">自驱目标</strong>
+            <span className="companion-workspace__desire-state">{desireState}</span>
+            <span className="companion-workspace__desire-line" title={desireLine}>{desireLine}</span>
+            {desire?.desire_id && !outdatedHost && !desireLoadError
+              && <span className="companion-workspace__desire-tension">未满足 {Math.round(desire.tension * 100)}%</span>}
+            {hasDesireDetail && <button type="button" className="companion-workspace__desire-expand"
+              aria-expanded={desireOpen} aria-controls="companion-desire-detail"
+              onClick={() => setDesireOpen((open) => !open)}>
+              <ChevronDown size={13} aria-hidden="true" className={desireOpen ? "is-open" : ""} />
+              {desireOpen ? "收起" : "详情"}
+            </button>}
             {desire && !outdatedHost && !desireLoadError && <button type="button" role="switch" aria-label="B 自主运行" aria-checked={desire.enabled}
               className="companion-workspace__drive-switch" disabled={controllingDesire}
               onClick={() => void controlDesire(desire.enabled ? "pause" : "resume")}>
@@ -615,6 +722,14 @@ export default function CompanionWorkspace() {
               {desire.enabled ? "启用" : "停止"}
             </button>}
           </div>
+          {desireOpen && hasDesireDetail && <div className="companion-workspace__desire-detail" id="companion-desire-detail">
+            <p><strong>B 的长期欲望</strong><span>{desireState}</span></p>
+            {desire?.why_now && <small>依据：{desire.why_now}</small>}
+            {desire?.success_signal && <small>完成信号：{desire.success_signal}</small>}
+            {desire?.desire_id && <small>未满足程度（B 估计）：{Math.round(desire.tension * 100)}%</small>}
+            {desire?.pause_reason && desire.pause_reason !== "用户停止" && <small>当前等待：{desire.pause_reason}</small>}
+            {conversationId !== COMPANION_HOME_ID && <button type="button" onClick={() => setConversationId(COMPANION_HOME_ID)}>查看自主轨迹</button>}
+          </div>}
         </div>}
         {current && !isHomeConversation && !current.projectBinding && needsProjectSelection && <div className="companion-workspace__project-notice" role="status">
           <FolderKanban size={17} aria-hidden="true" />
@@ -675,9 +790,19 @@ export default function CompanionWorkspace() {
         </div>
       </section>
 
-      <aside id="companion-task-pane" className={`companion-workspace__tasks ${taskPaneOpen ? "is-open" : ""}`} aria-label="B 与 A 的任务对话">
+      {!tasksHidden && <div className="companion-workspace__pane-resizer is-right" role="separator"
+        aria-orientation="vertical" aria-label="拖动调整 A 执行台宽度" title="拖动调整 A 执行台宽度"
+        onPointerDown={(event) => startPaneResize("tasks", event)} />}
+
+      <aside id="companion-task-pane"
+        className={`companion-workspace__tasks ${taskPaneOpen ? "is-open" : ""} ${tasksHidden ? "is-collapsed" : ""}`}
+        aria-label="B 与 A 的任务对话" aria-hidden={tasksHidden || undefined}>
         <div className="companion-workspace__pane-head"><div className="companion-workspace__pane-heading"><span className="companion-workspace__task-icon"><Wrench size={17} /></span><div><strong>A 执行台</strong><span>B ↔ A · 任务对话与执行状态</span></div></div>
-          <button type="button" className="companion-workspace__close-tasks" onClick={() => setTaskPaneOpen(false)} aria-label="收起 A 任务"><X size={16} /></button>
+          <div className="companion-workspace__head-actions">
+            <button type="button" className="companion-workspace__collapse-pane is-tasks" title="隐藏 A 执行台"
+              aria-label="隐藏 A 执行台" onClick={() => hidePane("tasks")}><ChevronRight size={14} /></button>
+            <button type="button" className="companion-workspace__close-tasks" onClick={() => setTaskPaneOpen(false)} aria-label="收起 A 任务"><X size={16} /></button>
+          </div>
         </div>
         {!selectedTask ? <div className="companion-workspace__task-empty"><MessageCircle size={25} /><strong>暂无 A 任务</strong><p>B 决定交给 A 后，任务目标和双方消息会出现在这里。</p></div> : <>
           {tasks.length > 1 && <div className="companion-workspace__task-list" aria-label="选择 A 任务">{tasks.map((task) => <button key={task.task_id} type="button" className={task.task_id === selectedTaskId ? "is-active" : ""} onClick={() => setSelectedTaskId(task.task_id)}>{task.objective}</button>)}</div>}
@@ -712,6 +837,13 @@ export default function CompanionWorkspace() {
           <div className="companion-workspace__task-foot">这里显示 B 与 A 的消息，以及 A 每轮的思考和工具调用。</div>
         </>}
       </aside>
+      {/* 折叠后只在窗口边界留一条热区：鼠标滑到边界就把那一栏滑出来（REQ-139）。 */}
+      {sidebarHidden && <div className="companion-workspace__edge-reveal is-left" role="button" tabIndex={0}
+        aria-label="展开会话列表" title="展开会话列表"
+        onMouseEnter={() => revealPane("sidebar")} onFocus={() => revealPane("sidebar")} />}
+      {tasksHidden && <div className="companion-workspace__edge-reveal is-right" role="button" tabIndex={0}
+        aria-label="展开 A 执行台" title="展开 A 执行台"
+        onMouseEnter={() => revealPane("tasks")} onFocus={() => revealPane("tasks")} />}
       <AuthAttentionQueue items={pendingAuth} onResolved={(item) => setResolvedAuth((previous) => [...previous, item.auth.requestId])} />
       {renameTarget && <TextInputDialog
         title="重命名对话"

@@ -1,6 +1,9 @@
 .companion-workspace {
+  position: relative;
   display: grid;
-  grid-template-columns: 238px minmax(0, 1fr) minmax(320px, 34%);
+  /* 列宽由行内 CSS 变量驱动：拖拽改宽度、隐藏置 0（REQ-139）。 */
+  grid-template-columns:
+    var(--companion-sidebar-width, 232px) minmax(0, 1fr) var(--companion-tasks-width, 380px);
   min-height: 0;
   height: 100%;
   color: var(--ink-on-surface);
@@ -123,34 +126,95 @@
 .companion-workspace__task-toggle { display: none; border-radius: 7px; padding: 7px 9px; color: var(--ink-primary); font-size: 11px; font-weight: 600; }
 .companion-workspace__task-toggle:hover { background: var(--ink-primary-container); }
 
+/* 自驱目标条：默认只占一行，依据/完成信号收进展开区（REQ-139）。 */
 .companion-workspace__desire {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
   border-bottom: 1px solid var(--ink-outline-variant);
-  padding: 12px 22px;
   background: var(--ink-surface-container-low);
 }
-.companion-workspace__desire-text { display: flex; min-width: 0; flex-direction: column; gap: 4px; }
-.companion-workspace__desire-actions { display: flex; flex-shrink: 0; gap: 6px; }
-.companion-workspace__desire strong { color: var(--ink-primary); font-size: 12px; }
-.companion-workspace__desire span { font-size: 12px; line-height: 1.5; }
-.companion-workspace__desire small { color: var(--ink-on-surface-variant); font-size: 11px; line-height: 1.4; }
+.companion-workspace__desire-bar {
+  display: flex;
+  min-height: 34px;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 18px;
+}
+.companion-workspace__desire-icon {
+  display: inline-flex;
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--ink-primary) 12%, var(--ink-surface));
+  color: var(--ink-primary);
+}
+.companion-workspace__desire-label { flex-shrink: 0; color: var(--ink-primary); font-size: 11px; font-weight: 650; }
+.companion-workspace__desire-state {
+  flex-shrink: 0;
+  border-radius: 999px;
+  padding: 1px 7px;
+  background: var(--ink-surface-container-high);
+  color: var(--ink-on-surface-variant);
+  font-size: 10px;
+  font-weight: 600;
+}
+/* 目标正文永远单行截断：条高度不随目标长短变化。 */
+.companion-workspace__desire-line {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  color: var(--ink-on-surface);
+  font-size: 11px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.companion-workspace__desire-tension {
+  flex-shrink: 0;
+  color: var(--ink-on-surface-variant);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 .companion-workspace__desire button {
   display: inline-flex;
   flex-shrink: 0;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   border: 1px solid var(--ink-outline-variant);
-  border-radius: 8px;
-  padding: 6px 9px;
+  border-radius: 6px;
+  background: var(--ink-surface);
+  padding: 3px 7px;
   color: var(--ink-on-surface);
-  font-size: 11px;
+  font-size: 10px;
 }
 .companion-workspace__desire button:hover { background: var(--ink-surface-container-high); }
 .companion-workspace__desire button:disabled { opacity: .5; }
 .companion-workspace__desire button:focus-visible { outline: 2px solid var(--ink-primary); outline-offset: 2px; }
+.companion-workspace__desire-expand { border-color: transparent; background: transparent; color: var(--ink-on-surface-variant); }
+.companion-workspace__desire-expand svg { transition: transform .12s ease; }
+.companion-workspace__desire-expand svg.is-open { transform: rotate(180deg); }
+.companion-workspace__desire-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  border-top: 1px solid var(--ink-outline-variant);
+  padding: 9px 18px 11px;
+  background: var(--ink-surface);
+}
+.companion-workspace__desire-detail p { display: flex; align-items: baseline; gap: 8px; }
+.companion-workspace__desire-detail p strong { color: var(--ink-primary); font-size: 11px; }
+.companion-workspace__desire-detail p span { color: var(--ink-on-surface-variant); font-size: 11px; }
+.companion-workspace__desire-detail small { color: var(--ink-on-surface-variant); font-size: 11px; line-height: 1.45; }
+.companion-workspace__desire-detail button {
+  align-self: flex-start;
+  border: 1px solid var(--ink-outline-variant);
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: 10px;
+}
+.companion-workspace__desire-detail button:hover { background: var(--ink-surface-container-high); }
 .companion-workspace__drive-switch[aria-checked="true"] { color: var(--ink-primary); }
 .companion-workspace__drive-track {
   position: relative;
@@ -282,7 +346,7 @@
 }
 
 .companion-workspace {
-  grid-template-columns: 252px minmax(0, 1fr) minmax(350px, 31%);
+  grid-template-columns: var(--companion-sidebar-width, 232px) minmax(0, 1fr) var(--companion-tasks-width, 380px);
   background: var(--ink-surface);
 }
 .companion-workspace__sidebar { background: var(--ink-surface); }
@@ -292,36 +356,37 @@
 .companion-workspace__pane-heading strong { font-size: 14px; letter-spacing: -.01em; }
 .companion-workspace__sidebar-head span,
 .companion-workspace__pane-heading span:not(.companion-workspace__avatar, .companion-workspace__task-icon) { font-size: 11px; }
-.companion-workspace__conversation-list { padding: 14px 10px; }
+.companion-workspace__conversation-list { padding: 10px 8px; }
 .companion-workspace__new-conversation {
   display: flex;
   width: 100%;
-  min-height: 38px;
+  min-height: 30px;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 6px;
   border: 1px solid var(--ink-outline-variant);
-  border-radius: 7px;
+  border-radius: 6px;
   background: var(--ink-surface-container-low);
   color: var(--ink-on-surface);
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
 }
 .companion-workspace__new-conversation:hover:not(:disabled) { background: var(--ink-surface-container); }
 .companion-workspace__new-conversation:disabled { opacity: .5; }
 .companion-workspace__sidebar-section {
-  margin: 19px 10px 8px;
+  margin: 12px 8px 5px;
   color: var(--ink-on-surface-variant);
   font-size: 10px;
   font-weight: 650;
   letter-spacing: .03em;
 }
+/* 会话行对齐主智能体会话列表的紧凑度：去掉行首图标后行高压到 28px（REQ-139）。 */
 .companion-workspace__conversation {
-  min-height: 43px;
-  gap: 9px;
+  min-height: 28px;
+  gap: 0;
   border: 1px solid transparent;
-  border-radius: 7px;
-  padding: 9px 10px;
+  border-radius: 6px;
+  padding: 4px 8px;
 }
 .companion-workspace__conversation span { font-size: 12px; }
 .companion-workspace__conversation.is-active {
@@ -336,21 +401,13 @@
 .companion-workspace__global-scope { font-weight: 550; }
 
 .companion-workspace__desire {
-  align-items: center;
   border-bottom-color: color-mix(in srgb, var(--ink-primary) 18%, var(--ink-outline-variant));
-  padding: 11px 20px;
-  background: color-mix(in srgb, var(--ink-primary) 6%, var(--ink-surface));
+  background: color-mix(in srgb, var(--ink-primary) 5%, var(--ink-surface));
 }
-.companion-workspace__desire-text { gap: 2px; }
-.companion-workspace__desire strong { font-size: 11px; line-height: 1.4; }
-.companion-workspace__desire strong em { color: var(--ink-on-surface-variant); font-style: normal; font-weight: 500; }
-.companion-workspace__desire span { font-size: 12px; line-height: 1.45; }
-.companion-workspace__desire-details { color: var(--ink-on-surface-variant); font-size: 11px; }
-.companion-workspace__desire-details summary { width: fit-content; cursor: pointer; }
-.companion-workspace__desire-details summary:hover { color: var(--ink-primary); }
-.companion-workspace__desire-details small { display: block; max-width: 72ch; margin-top: 5px; }
-.companion-workspace__desire-actions { align-items: center; }
-.companion-workspace__desire button { border-radius: 6px; background: var(--ink-surface); }
+/* 与中栏正文同一左右留白，单行条不会显得"贴边越界"（REQ-139）。 */
+.companion-workspace__desire-bar { padding: 5px clamp(18px, 4.5%, 45px); }
+.companion-workspace__desire-detail { padding: 9px clamp(18px, 4.5%, 45px) 11px; }
+.companion-workspace__desire-detail small { max-width: 72ch; }
 .companion-workspace__drive-switch[aria-checked="true"] { border-color: color-mix(in srgb, var(--ink-primary) 35%, var(--ink-outline-variant)); }
 
 .companion-workspace__messages { gap: 19px; padding: 26px clamp(18px, 4.5%, 45px); }
@@ -439,8 +496,84 @@
 }
 .companion-workspace__earlier:hover { background: var(--ink-surface-container); color: var(--ink-on-surface); }
 
+/* ── 三列几何：折叠、拖拽手柄与边界热区（REQ-139） ── */
+/* 会话列表头比中栏/右栏更紧凑：不再占 61px。 */
+.companion-workspace__sidebar-head { min-height: 46px; padding: 9px 12px; }
+.companion-workspace__collapse-pane {
+  display: inline-flex;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  color: var(--ink-on-surface-variant);
+  transition: background .12s ease, color .12s ease;
+}
+.companion-workspace__collapse-pane:hover { background: var(--ink-surface-container-high); color: var(--ink-primary); }
+
+.companion-workspace__sidebar.is-collapsed,
+.companion-workspace__tasks.is-collapsed { display: none; }
+
+/* 拖拽手柄骑在列边界上：绝对定位，不占 grid 轨道。
+   手柄落在边界内侧 6px（而不是居中骑在线上），避免盖住两侧消息区贴边的滚动条。 */
+.companion-workspace__pane-resizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 8;
+  width: 6px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.companion-workspace__pane-resizer.is-left { left: var(--companion-sidebar-width, 232px); }
+.companion-workspace__pane-resizer.is-right { right: calc(var(--companion-tasks-width, 380px) - 6px); }
+.companion-workspace__pane-resizer::after {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: transparent;
+  content: "";
+  transition: background .12s ease;
+}
+.companion-workspace__pane-resizer.is-left::after { left: 0; }
+.companion-workspace__pane-resizer.is-right::after { right: 0; }
+.companion-workspace__pane-resizer:hover::after,
+.companion-workspace__pane-resizer:focus-visible::after { background: var(--ink-primary); }
+
+/* 折叠后留在窗口边界的热区：鼠标滑到边界就把那一栏滑出来。 */
+.companion-workspace__edge-reveal {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 9;
+  width: 10px;
+  background: transparent;
+}
+.companion-workspace__edge-reveal.is-left { left: 0; }
+.companion-workspace__edge-reveal.is-right { right: 0; }
+.companion-workspace__edge-reveal::after {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: transparent;
+  content: "";
+  transition: background .12s ease;
+}
+.companion-workspace__edge-reveal.is-left::after { left: 0; }
+.companion-workspace__edge-reveal.is-right::after { right: 0; }
+.companion-workspace__edge-reveal:hover::after,
+.companion-workspace__edge-reveal:focus-visible::after {
+  background: color-mix(in srgb, var(--ink-primary) 55%, transparent);
+}
+
 @media (max-width: 1050px) {
-  .companion-workspace { grid-template-columns: 218px minmax(0, 1fr); position: relative; }
+  .companion-workspace { grid-template-columns: var(--companion-sidebar-width, 232px) minmax(0, 1fr); position: relative; }
+  /* 窄屏右栏是抽屉（宽度由 inset 决定），拖拽手柄与折叠按钮让位给原有开关。 */
+  .companion-workspace__pane-resizer.is-right,
+  .companion-workspace__collapse-pane.is-tasks { display: none; }
   .companion-workspace__task-toggle { display: inline-flex; }
   .companion-workspace__tasks { display: none; position: absolute; z-index: 10; inset: 0 0 0 auto; width: min(390px, 80vw); box-shadow: -8px 0 24px rgb(0 0 0 / .12); }
   .companion-workspace__tasks.is-open { display: flex; }
@@ -450,7 +583,10 @@
 @media (max-width: 700px) {
   .companion-window__header { gap: 7px; padding-inline: 10px; }
   .companion-window__mode { display: none; }
-  .companion-workspace { grid-template-columns: 72px minmax(0, 1fr); }
+  /* 极窄窗口把侧栏压成图标栏；折叠（变量为 0）时同样归零。 */
+  .companion-workspace { grid-template-columns: min(var(--companion-sidebar-width, 232px), 96px) minmax(0, 1fr); }
+  .companion-workspace__pane-resizer,
+  .companion-workspace__collapse-pane { display: none; }
   .companion-workspace__sidebar-head { justify-content: center; padding: 11px 6px; }
   .companion-workspace__sidebar-head > div,
   .companion-workspace__conversation span,
