@@ -403,7 +403,9 @@ def _needs_unbound_project_selection(req: ChatRequest, user_text: str) -> bool:
     last_user = next((msg for msg in reversed(req.messages) if msg.role == "user"), None)
     if last_user is None or last_user.attachments or last_user.mentions:
         return False
-    text = user_text.strip()
+    # B passes a system-assembled message envelope as user_text. Its history and
+    # global desire may mention repository work unrelated to the current turn.
+    text = (req._project_selection_text if req._project_selection_text is not None else user_text).strip()
     if not text:
         return False
     lower = text.lower()

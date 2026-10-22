@@ -26,6 +26,54 @@ async def _finished_react(_req):
     yield {"type": "done"}
 
 
+@pytest.mark.parametrize("content,needs_project", [
+    ("德生pl330和pl310et有什么区别?", False),
+    ("你好，聊聊天吧", False),
+    ("读取 README.md 并分析", True),
+])
+def test_b_project_gate_uses_current_message_not_background_goals(tmp_path, monkeypatch, content, needs_project):
+    from tlb_agent.agents.research_agent import _needs_unbound_project_selection
+
+    store = CompanionMessageStore(tmp_path / "runs.db")
+    processor = CompanionBProcessor(store)
+    background = processor.desires.state()
+    background.update(statement="查看项目的 README.md，分析仓库并修复问题", status="paused")
+    monkeypatch.setattr(processor.desires, "state", lambda: background)
+    trigger = store.append_user(
+        conversation_id="companion:b:daily", content=content,
+        idempotency_key="daily", project_id=None, binding_version=None,
+    )
+    decisions = []
+
+    async def observe(req):
+        envelope = req.messages[0].content
+        assert "查看项目的 README.md" in envelope
+        assert req._project_selection_text == content
+        if _needs_unbound_project_selection(req, envelope):
+            yield {"type": "project_selection_required", "reason": "请先选择项目。"}
+        else:
+            yield {"type": "token", "content": "这是普通问答。"}
+        yield {"type": "done"}
+
+    async def decide(req, _trigger):
+        decisions.append(req._b_react_report)
+        return BDecision(action="reply_user", reply_user="可以直接聊。")
+
+    monkeypatch.setattr(companion_b, "observe_chat", observe)
+    monkeypatch.setattr(processor, "decide", decide)
+
+    async def run():
+        req = companion_b.ChatRequest(session_id=trigger["conversation_id"], origin="inner_b", messages=[])
+        return [event async for event in processor._run_turn(req, trigger)]
+
+    events = asyncio.run(run())
+    assert any(event["type"] == "project_selection_required" for event in events) == needs_project
+    assert bool(decisions) != needs_project
+    reply = store.messages_after(trigger["conversation_id"], thread_id=trigger["thread_id"])[-1]
+    assert ("绑定项目" in reply["content"]) == needs_project
+    assert store.recent_tasks(trigger["conversation_id"]) == []
+
+
 def test_b_resumes_waiting_task_idempotently_without_cross_project_reuse(tmp_path, monkeypatch):
     store = CompanionMessageStore(tmp_path / "runs.db")
     store.create_task(task_id="task-1", conversation_id="companion:one", objective="检查",

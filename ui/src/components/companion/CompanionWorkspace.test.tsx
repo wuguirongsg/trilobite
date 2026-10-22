@@ -338,6 +338,12 @@ describe("CompanionWorkspace", () => {
   it("offers a first project binding after B has started and keeps old unbound tasks blocked", async () => {
     mocks.index = [{ ...conversation("companion:b:one", "未绑定对话"), companionBStarted: true }];
     mocks.listProjects.mockResolvedValue([{ id: "project-1", title: "项目一", status: "active" }]);
+    mocks.listRuns.mockImplementation(async (_id: string, lane: string) => lane === "b" ? [{
+      run_id: "b-project-required", conversation_id: "companion:b:one",
+      turn_id: "b:companion:b:one:user-b:1", status: "completed",
+      created_at: 1_700_000_001, last_event_seq: 1, lane_kind: "companion_b", task_id: null,
+    }] : []);
+    mocks.listRunEvents.mockResolvedValue([{ seq: 1, type: "project_selection_required", reason: "请选择项目" }]);
     mocks.listTasks.mockResolvedValue([{
       task_id: "task-1", conversation_id: "companion:b:one", project_id: null,
       binding_version: null, objective: "检查代码", success_signal: "有证据",
@@ -363,6 +369,40 @@ describe("CompanionWorkspace", () => {
     expect(container.textContent).toContain("项目已绑定");
     expect(container.textContent).toContain("之前无项目作用域的任务仍保持阻塞");
     expect(container.querySelector<HTMLSelectElement>("[aria-label='对话项目']")?.disabled).toBe(true);
+  });
+
+  it("allows daily chat without a binding banner even after a previous project request", async () => {
+    mocks.listTasks.mockResolvedValue([]);
+    mocks.listMessages.mockResolvedValue([
+      message("companion:b:one", "companion:b:one:user-b", 1, "user", "请检查项目"),
+      message("companion:b:one", "companion:b:one:user-b", 2, "agent_b", "请先选择项目"),
+      message("companion:b:one", "companion:b:one:user-b", 3, "user", "德生pl330和pl310et有什么区别?"),
+    ]);
+    mocks.listRuns.mockImplementation(async (_id: string, lane: string) => lane === "b" ? [{
+      run_id: "old-project-request", conversation_id: "companion:b:one",
+      turn_id: "b:companion:b:one:user-b:1", status: "completed",
+      created_at: 1_700_000_001, last_event_seq: 1, lane_kind: "companion_b", task_id: null,
+    }] : []);
+    mocks.listRunEvents.mockResolvedValue([{ seq: 1, type: "project_selection_required" }]);
+    mocks.submitMessage.mockImplementation(async ({ content }: { content: string }) =>
+      message("companion:b:one", "companion:b:one:user-b", 4, "user", content));
+    await act(async () => { root.render(<CompanionWorkspace />); await Promise.resolve(); });
+    await act(async () => { await Promise.resolve(); });
+
+    expect(container.textContent).not.toContain("这段对话尚未绑定项目");
+    expect(container.querySelector("[aria-label='为 B 对话选择项目']")).toBeNull();
+    const projectPicker = container.querySelector<HTMLSelectElement>("[aria-label='对话项目']")!;
+    expect(projectPicker.value).toBe("");
+    expect(projectPicker.disabled).toBe(false);
+    const composer = container.querySelector<HTMLTextAreaElement>("textarea")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(composer, "日常聊聊");
+      composer.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const send = Array.from(container.querySelectorAll("button")).find((button) => button.textContent?.trim() === "发送")!;
+    await act(async () => { send.click(); await Promise.resolve(); });
+    expect(mocks.submitMessage).toHaveBeenCalledWith(expect.objectContaining({ content: "日常聊聊" }));
+    expect(mocks.bindProject).not.toHaveBeenCalled();
   });
 
   it("shows B's persistent desire and toggles autonomous execution independently of waiting", async () => {

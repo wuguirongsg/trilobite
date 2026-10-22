@@ -115,6 +115,10 @@ export default function CompanionWorkspace() {
   const draft = conversationId ? drafts[conversationId] ?? "" : "";
   const bTrace = useCompanionRunTrace(conversationId, "b");
   const aTrace = useCompanionRunTrace(conversationId, "a", selectedTaskId);
+  const latestUserMessage = [...visibleMessages].reverse().find((message) => message.sender === "user");
+  const needsProjectSelection = Boolean(latestUserMessage && bTrace.runs.some((run) =>
+    run.turn_id === `b:${latestUserMessage.message_id}`
+      && bTrace.events[run.run_id]?.some((event) => event.type === "project_selection_required")));
   const bTimeline = useMemo(() => timeline([...visibleMessages, ...visibleAReplies], bTrace.runs),
     [visibleMessages, visibleAReplies, bTrace.runs]);
   const aTimeline = useMemo(() => timeline(visibleTaskMessages, aTrace.runs), [visibleTaskMessages, aTrace.runs]);
@@ -452,7 +456,7 @@ export default function CompanionWorkspace() {
               <span>项目</span>
               <select value={current.projectBinding?.projectId ?? ""} disabled={binding || sending || projectLocked}
                 onChange={(event) => void changeProject(event.target.value)} aria-label="对话项目">
-                <option value="">未绑定</option>
+                <option value="">无需项目 · 日常对话</option>
                 {projects.map((project) => <option key={project.id} value={project.id}>{project.title}</option>)}
               </select><ChevronDown size={13} aria-hidden="true" />
             </label>)}
@@ -486,7 +490,7 @@ export default function CompanionWorkspace() {
             </button>}
           </div>
         </div>}
-        {current && !isHomeConversation && !current.projectBinding && <div className="companion-workspace__project-notice" role="status">
+        {current && !isHomeConversation && !current.projectBinding && needsProjectSelection && <div className="companion-workspace__project-notice" role="status">
           <FolderKanban size={17} aria-hidden="true" />
           <div><strong>这段对话尚未绑定项目</strong><span>讨论普通问题可以继续；读取或修改项目文件前，请先选择项目。绑定从下一条消息开始生效。</span></div>
           {projects.length > 0 ? <select value="" disabled={binding || sending}

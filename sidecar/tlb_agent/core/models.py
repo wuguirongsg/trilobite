@@ -67,6 +67,9 @@ class ChatRequest(BaseModel):
     # Internal snapshot: callers cannot submit a pre-resolved admission target.
     _run_llm_config: dict | None = PrivateAttr(default=None)
     _b_react_report: str = PrivateAttr(default="")
+    # Internal B envelopes include history and autonomous goals. Project intent
+    # checks must use the current trigger instead of that background context.
+    _project_selection_text: str | None = PrivateAttr(default=None)
     messages: list[ChatMessage]
     session_id: str = Field(default_factory=lambda: str(uuid.uuid4()))  # 前端传入 convId，用于关联同一对话内创建的计划
     run_id: str = Field(default_factory=lambda: str(uuid.uuid4()))  # 本次 SSE 前台执行的取消句柄
