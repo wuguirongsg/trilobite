@@ -448,3 +448,24 @@ def test_b_chat_proposes_goal_without_activating_or_delegating(tmp_path):
     goals = CompanionGoalStore(messages.db_path).snapshot()["goals"]
     assert len([g for g in goals if g["source"] == "user" and g["status"] == "proposed"]) == 1
     assert messages.recent_tasks("companion:b:one") == []
+
+
+def test_unbound_chat_can_set_a_long_term_project_goal_before_project_selection(tmp_path, monkeypatch):
+    messages = CompanionMessageStore(tmp_path / "runs.db")
+    processor = companion_b.CompanionBProcessor(messages)
+    trigger = messages.append_user(conversation_id="companion:b:one", content="设定长期目标：修复项目工具的恢复问题",
+        idempotency_key="goal-setup", project_id=None, binding_version=None)
+    async def must_not_execute(_req):
+        raise AssertionError("Setting a goal must not execute project work before confirmation")
+        yield
+    async def decide(req, _trigger):
+        assert "尚未执行" in req._b_react_report
+        return companion_b.BDecision(action="wait", goal_proposal=companion_b.GoalProposal(
+            statement="修复项目工具的恢复问题", success_signal="恢复测试通过"))
+    monkeypatch.setattr(companion_b, "observe_chat", must_not_execute)
+    monkeypatch.setattr(processor, "decide", decide)
+    async def run():
+        return [e async for e in processor._run_turn(ChatRequest(session_id=trigger["conversation_id"], messages=[]), trigger)]
+    events = asyncio.run(run())
+    assert not any(e["type"] == "project_selection_required" for e in events)
+    assert any(g["status"] == "proposed" for g in CompanionGoalStore(messages.db_path).snapshot()["goals"])
