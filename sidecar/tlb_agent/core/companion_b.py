@@ -148,6 +148,15 @@ def _is_goal_setup(trigger: dict) -> bool:
     )
 
 
+def _a_reported_project_candidates(content: str) -> str:
+    """取出 A 报告里的候选项目清单段落，原样转给用户。"""
+    marker = "【可选项目】"
+    index = content.find(marker)
+    if index < 0:
+        return ""
+    return content[index:].strip()[:1200]
+
+
 class CompanionBProcessor:
     def __init__(self, store: CompanionMessageStore | None = None) -> None:
         self.store = store or get_companion_message_store()
@@ -233,6 +242,15 @@ class CompanionBProcessor:
             if retry_allowed and self.store.next_b_message(conversation_id):
                 self.kick(conversation_id)
 
+    def _project_reply(self, trigger: dict, reason: str) -> str:
+        """B 的项目请求回复；A 报告里带候选清单时一并转给用户。"""
+        reply = f"{reason}请先在这段对话中绑定项目，然后重新发送任务。"
+        if trigger.get("sender") == "agent_a":
+            candidates = _a_reported_project_candidates(str(trigger.get("content") or ""))
+            if candidates:
+                reply += "\n\n" + candidates
+        return reply
+
     async def _run_turn(self, req: ChatRequest, trigger: dict) -> AsyncIterator[dict]:
         from tlb_agent.core.companion_goals import CompanionGoalStore
         goals = CompanionGoalStore(self.store.db_path)
@@ -279,10 +297,8 @@ class CompanionBProcessor:
                     raise RuntimeError("B ReAct run ended without completion")
                 req._b_react_report = "".join(report)[-16000:]
             decision = (
-                BDecision(
-                    action="reply_user",
-                    reply_user=f"{project_selection_reason}请先在这段对话中绑定项目，然后重新发送任务。"
-                ) if project_selection_reason else await self.decide(req, trigger)
+                BDecision(action="reply_user", reply_user=self._project_reply(trigger, project_selection_reason))
+                if project_selection_reason else await self.decide(req, trigger)
             )
             saved = self.store.record_b_decision(trigger, decision.model_dump())
         decision = BDecision.model_validate(saved)

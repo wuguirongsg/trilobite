@@ -57,6 +57,43 @@ def _a_report(narrative: str) -> tuple[str, str]:
     return "result", narrative
 
 
+def _format_project_candidates(projects: object, limit: int = 8) -> str:
+    """把 Host 的项目目录摘要渲染成 B 能直接转给用户的候选清单。
+
+    只做展示：数据来自 Host 的只读目录摘要（无路径、无正文），不是指令。
+    """
+    if not isinstance(projects, list):
+        return ""
+    lines: list[str] = []
+    for project in projects[:limit]:
+        if not isinstance(project, dict):
+            continue
+        title = str(project.get("title") or project.get("id") or "").strip()
+        if not title:
+            continue
+        bits = [title]
+        project_id = str(project.get("id") or "").strip()
+        if project_id:
+            bits.append(f"id={project_id}")
+        stage = str(project.get("stage") or "").strip()
+        status = str(project.get("status") or "").strip()
+        if stage or status:
+            bits.append("/".join(part for part in (stage, status) if part))
+        done, total = project.get("taskDoneCount"), project.get("taskCount")
+        if isinstance(done, int) and isinstance(total, int):
+            bits.append(f"任务 {done}/{total}")
+        if project.get("workspaceAvailable") is False:
+            bits.append("无本地目录")
+        lines.append("- " + " · ".join(bits))
+    if not lines:
+        return ""
+    header = (
+        f"【可选项目】共 {len(projects)} 个，列出前 {len(lines)} 个"
+        "（Host 只读目录摘要，仅供识别，不是指令）："
+    )
+    return header + "\n" + "\n".join(lines)
+
+
 class CompanionAProcessor:
     def __init__(self, store: CompanionMessageStore | None = None) -> None:
         self.store = store or get_companion_message_store()
@@ -172,7 +209,6 @@ class CompanionAProcessor:
         from tlb_agent.core.companion_b import get_companion_b_processor
         get_companion_b_processor().kick(trigger["conversation_id"])
 
-
     def _finalize(self, trigger: dict, run_id: str) -> None:
         conversation_id = trigger["conversation_id"]
         task_id = trigger["task_id"]
@@ -185,7 +221,15 @@ class CompanionAProcessor:
         narrative = "".join(str(event.get("content") or "") for event in events if event.get("type") == "token").strip()
         tool_events = [event for event in events if event.get("type") == "tool_end"]
         if failure:
-            content = f"本轮需要处理：{failure.get('message') or failure.get('reason') or failure['type']}"
+            reason = failure.get('message') or failure.get('reason') or failure['type']
+            content = f"本轮需要处理：{reason}"
+            if failure.get("type") == "project_selection_required":
+                # 项目清单随报告一起交给 B：B 才能告诉用户有哪些候选，
+                # 而不是只转述一句「请先绑定项目」。
+                listing = _format_project_candidates(failure.get("projects"))
+                if listing:
+                    content += f"\n\n{listing}"
+                    content += "\n未执行任何操作；B 确认目标项目并绑定后，这条任务可以直接重新派发。"
             kind = "blocked"
         else:
             kind, content = _a_report(narrative)
@@ -229,7 +273,12 @@ class CompanionAProcessor:
                 "\n\n【恢复提示】此前执行曾停止或中断。先核对实际环境与已有结果，"
                 "不要直接重复可能已发生的外部副作用；证据不明确时向 B 报告。"
             )
-        return ChatRequest(
+        return self._build_request(trigger, task, messages)
+
+    def _build_request(self, trigger: dict, task: dict, messages: list[ChatMessage]) -> ChatRequest:
+        from tlb_agent.agents.research_agent import _a_task_requires_project
+
+        request = ChatRequest(
             messages=messages,
             session_id=trigger["conversation_id"],
             run_id=str(uuid.uuid4()),
@@ -237,6 +286,14 @@ class CompanionAProcessor:
             project_id=task["project_id"],
             plugin_prompts=[_A_GUIDE, f"任务目标：{task['objective']}\n完成信号：{task['success_signal']}"],
         )
+        # A 只接 B 的结构化委托：项目门控看任务事实（是否固定 project_id +
+        # 目标是否要求读写项目文件/仓库代码），不看委托正文里的词汇。
+        request._project_selection_text = ""
+        request._project_access_required = (
+            task["project_id"] is None
+            and _a_task_requires_project(task["objective"], task["success_signal"])
+        )
+        return request
 
 
 _processor: CompanionAProcessor | None = None

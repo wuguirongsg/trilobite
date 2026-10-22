@@ -70,6 +70,9 @@ class ChatRequest(BaseModel):
     # Internal B envelopes include history and autonomous goals. Project intent
     # checks must use the current trigger instead of that background context.
     _project_selection_text: str | None = PrivateAttr(default=None)
+    # A 的任务由 B 派发：项目需求按任务事实（objective/success_signal + 任务
+    # 是否固定 project_id）判定，不由委托正文里的措辞推断。None 表示沿用文本启发式。
+    _project_access_required: bool | None = PrivateAttr(default=None)
     messages: list[ChatMessage]
     session_id: str = Field(default_factory=lambda: str(uuid.uuid4()))  # 前端传入 convId，用于关联同一对话内创建的计划
     run_id: str = Field(default_factory=lambda: str(uuid.uuid4()))  # 本次 SSE 前台执行的取消句柄

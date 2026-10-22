@@ -387,6 +387,29 @@ _PROJECT_FILE_REFERENCE_RE = re.compile(
 )
 _PROJECT_ACCESS_VERBS = ("读取", "读", "查看", "看", "分析", "打开", "查找", "搜索", "修改", "开发", "实现", "修复")
 
+# A 的任务由 B 派发，委托正文是任务描述而非用户的项目操作请求，正文里出现
+# 「二手解读」「未查清」这类词并不代表要读工作区。对 A 只认任务事实：
+# 任务没有固定 project_id，且目标/完成信号明确要求读写项目文件或仓库代码。
+_A_TASK_PROJECT_TARGETS = (
+    "项目文件", "项目源码", "项目代码", "项目内", "仓库", "源码", "代码库", "代码",
+    "实现情况", "当前实现", "现在的实现", "现有实现", "目前实现", "工作区", "文件内容",
+)
+_A_TASK_PROJECT_ACTIONS = (
+    "读取", "查看", "看下", "检查", "审阅", "修改", "修复", "重构", "删除", "移除",
+    "拆除", "调试", "运行测试", "写入", "编辑", "替换", "提交代码", "实现",
+)
+
+
+def _a_task_requires_project(objective: str, success_signal: str) -> bool:
+    """A 任务是否真的需要项目作用域（只看任务事实，不看委托措辞）。"""
+    text = f"{objective or ''}\n{success_signal or ''}"
+    if not any(target in text for target in _A_TASK_PROJECT_TARGETS):
+        return False
+    return bool(_PROJECT_FILE_REFERENCE_RE.search(text)) or any(
+        action in text for action in _A_TASK_PROJECT_ACTIONS
+    )
+
+
 
 def _needs_unbound_project_selection(req: ChatRequest, user_text: str) -> bool:
     """判断是否应在模型调用前展示项目选择，而不是让模型猜工作区。
@@ -400,6 +423,11 @@ def _needs_unbound_project_selection(req: ChatRequest, user_text: str) -> bool:
         return False
     if req.browser_readonly or req.browser_operate:
         return False
+    explicit = getattr(req, "_project_access_required", None)
+    if explicit is not None:
+        # 任务事实优先：A 的任务门控由派发侧按 objective/success_signal 判定，
+        # 不再回退到「委托正文里出现了项目类词汇」这种启发式。
+        return explicit
     last_user = next((msg for msg in reversed(req.messages) if msg.role == "user"), None)
     if last_user is None or last_user.attachments or last_user.mentions:
         return False
