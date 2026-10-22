@@ -1,13 +1,15 @@
-import { Bot, ChevronDown, FolderKanban, MessageCircle, Pause, Play, Plus, Send, Wrench, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Bot, ChevronDown, FolderKanban, MessageCircle, Pause, Pencil, Play, Plus, Send, Trash2, Wrench, X } from "lucide-react";
+import { memo, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { activeConvs, bindConversationProject, getConvIndexSync, refreshConvIndex, unbindConversationProject, updateConvTitle } from "../agent/convStorage";
+import { activeConvs, bindConversationProject, deleteConv, getConvIndexSync, refreshConvIndex, unbindConversationProject, updateConvTitle } from "../agent/convStorage";
 import type { ConvMeta } from "../agent/types";
 import { api } from "../../lib/tauri";
 import type { ActiveLlm, ConversationLlmOverride, ReasoningEffort } from "../../lib/tauri";
 import { getLlmCapabilities, resolveSidecarPort, type LlmCapabilities } from "../../lib/sidecar";
 import type { ProjectSummary } from "../../types";
+import { ConfirmDialog } from "../ConfirmDialog";
+import { TextInputDialog } from "../TextInputDialog";
 import { AuthAttentionQueue, type AuthAttentionItem } from "../agent/AuthAttentionQueue";
 import { ConversationLlmSelector } from "../agent/ConversationLlmSelector";
 import { ConversationApprovalSelector } from "../agent/ConversationApprovalSelector";
@@ -17,13 +19,22 @@ import {
   COMPANION_HOME_ID, controlCompanionDesire, controlCompanionTask, createCompanionBConversation,
   ensureCompanionBHome, getCompanionDesire, isBConversation, listCompanionAReplies, listCompanionMessages,
   listCompanionTasks, mergeCompanionMessages, submitCompanionUserMessage,
-  type CompanionDesire, type CompanionMessage, type CompanionTask,
+  type CompanionDesire, type CompanionMessage, type CompanionRunEvent, type CompanionTask,
 } from "./companionMessagesClient";
 import "./companionWorkspace.css";
 import { companionReportText } from "./companionReport";
 
 const PAGE_SIZE = 500;
 const POLL_MS = 1500;
+/**
+ * 单栏一次渲染的时间线条目上限。
+ *
+ * 一轮 B 会话会同时出现消息、A 的抄送与执行轨迹，长历史很容易到几百条；
+ * 全量挂载会让滚动帧率掉到个位数。默认只看最近一段，更早的内容随时可以展开。
+ */
+const TIMELINE_WINDOW = 80;
+/** 空事件列表的稳定引用：每次渲染现造 `[]` 会让 memo 化的执行轨迹失去命中。 */
+const NO_RUN_EVENTS: CompanionRunEvent[] = [];
 const TASK_STATUS: Record<string, string> = {
   queued: "等待 A 执行", running: "A 正在执行", waiting_for_b: "等待 B 决策",
   waiting_for_user: "等待你的指示", pausing: "停止中 · 当前轮次结束后生效",
@@ -48,15 +59,46 @@ function timeLabel(seconds: number): string {
   return new Date(seconds * 1000).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
 }
 
-function MessageBody({ content }: { content: string }) {
+/**
+ * 正文用 memo 包住：历史消息的 markdown 解析是纯 CPU 工作，
+ * 父级（每 1.5s 一轮状态同步）重渲染时不该重新解析已经稳定的历史内容。
+ */
+const MessageBody = memo(function MessageBody({ content }: { content: string }) {
   return <div className="companion-workspace__markdown"><ReactMarkdown remarkPlugins={[remarkGfm]}>{content}</ReactMarkdown></div>;
-}
+});
 
 function timeline(messages: CompanionMessage[], runs: ReturnType<typeof useCompanionRunTrace>["runs"]) {
   return [
     ...messages.map((message) => ({ type: "message" as const, time: message.created_at, message })),
     ...runs.map((run) => ({ type: "run" as const, time: run.created_at, run })),
   ].sort((a, b) => a.time - b.time || (a.type === b.type ? 0 : a.type === "message" ? -1 : 1));
+}
+
+/** 轮询拿到的长期欲望状态：内容等价时保留旧对象，避免整块工作台重渲染。 */
+function sameDesire(previous: CompanionDesire | null, next: CompanionDesire): boolean {
+  if (!previous) return false;
+  return previous.desire_id === next.desire_id
+    && previous.statement === next.statement
+    && previous.why_now === next.why_now
+    && previous.success_signal === next.success_signal
+    && previous.status === next.status
+    && previous.enabled === next.enabled
+    && previous.tension === next.tension
+    && previous.pause_reason === next.pause_reason
+    && previous.cycle_no === next.cycle_no
+    && previous.waiting_task_id === next.waiting_task_id
+    && previous.updated_at === next.updated_at;
+}
+
+/** 任务列表的等价判断：状态没推进就不该产生新的数组引用。 */
+function sameTasks(previous: CompanionTask[], next: CompanionTask[]): boolean {
+  if (previous.length !== next.length) return false;
+  return previous.every((task, index) => {
+    const other = next[index];
+    return task.task_id === other.task_id && task.status === other.status
+      && task.revision === other.revision && task.objective === other.objective
+      && task.project_id === other.project_id && task.success_signal === other.success_signal;
+  });
 }
 
 export default function CompanionWorkspace() {
@@ -83,6 +125,14 @@ export default function CompanionWorkspace() {
   const [controllingDesire, setControllingDesire] = useState(false);
   const [error, setError] = useState("");
   const [taskPaneOpen, setTaskPaneOpen] = useState(false);
+  /** 每栏已铺开的时间线条数：> TIMELINE_WINDOW 时说明用户点过「显示更早」。 */
+  const [bWindow, setBWindow] = useState(TIMELINE_WINDOW);
+  const [aWindow, setAWindow] = useState(TIMELINE_WINDOW);
+  /** 重命名/删除走应用内对话框：window.prompt / window.confirm 在 Tauri WebView 不可用。 */
+  const [renameTarget, setRenameTarget] = useState<ConvMeta | null>(null);
+  const [renameValue, setRenameValue] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState<ConvMeta | null>(null);
+  const [dialogBusy, setDialogBusy] = useState(false);
   const [activeLlm, setActiveLlm] = useState<ActiveLlm | null>(null);
   const [llmCapabilities, setLlmCapabilities] = useState<LlmCapabilities | null>(null);
   const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>("provider_default");
@@ -122,6 +172,8 @@ export default function CompanionWorkspace() {
   const bTimeline = useMemo(() => timeline([...visibleMessages, ...visibleAReplies], bTrace.runs),
     [visibleMessages, visibleAReplies, bTrace.runs]);
   const aTimeline = useMemo(() => timeline(visibleTaskMessages, aTrace.runs), [visibleTaskMessages, aTrace.runs]);
+  const bShownTimeline = bTimeline.length > bWindow ? bTimeline.slice(-bWindow) : bTimeline;
+  const aShownTimeline = aTimeline.length > aWindow ? aTimeline.slice(-aWindow) : aTimeline;
   const effectiveModel = current?.llmOverride
     ? { provider: current.llmOverride.provider, model: current.llmOverride.model }
     : activeLlm ? { provider: activeLlm.provider, model: activeLlm.model } : null;
@@ -225,7 +277,10 @@ export default function CompanionWorkspace() {
     const refresh = async () => {
       try {
         const next = await getCompanionDesire();
-        if (active) { setDesire(next); setDesireLoadError(""); }
+        if (active) {
+          setDesire((previous) => (sameDesire(previous, next) ? previous : next));
+          setDesireLoadError("");
+        }
       } catch (cause) {
         if (!active) return;
         if (isMissingHostCommand(cause)) setOutdatedHost(true);
@@ -259,6 +314,7 @@ export default function CompanionWorkspace() {
     userCursor.current = 0;
     aReplyCursor.current = 0;
     messageAtBottom.current = true;
+    setBWindow(TIMELINE_WINDOW);
     if (!conversationId) return;
     let active = true;
     let reading = false;
@@ -293,7 +349,7 @@ export default function CompanionWorkspace() {
         setReplyConversationId(conversationId);
         const nextTasks = await listCompanionTasks(conversationId);
         if (!active) return;
-        setTasks(nextTasks);
+        setTasks((previous) => (sameTasks(previous, nextTasks) ? previous : nextTasks));
         setSelectedTaskId((selected) => selected && nextTasks.some((task) => task.task_id === selected)
           ? selected : nextTasks[0]?.task_id ?? null);
         setError((previous) => previous.startsWith("读取") ? "" : previous);
@@ -313,6 +369,7 @@ export default function CompanionWorkspace() {
     setTaskMessageId(null);
     taskCursor.current = 0;
     taskAtBottom.current = true;
+    setAWindow(TIMELINE_WINDOW);
     if (!conversationId || !selectedTaskId) return;
     let active = true;
     let reading = false;
@@ -354,6 +411,66 @@ export default function CompanionWorkspace() {
     } finally {
       setCreating(false);
     }
+  }
+
+  function startRename(event: MouseEvent, conv: ConvMeta) {
+    event.stopPropagation();
+    setRenameValue(conv.title);
+    setRenameTarget(conv);
+  }
+
+  function startDelete(event: MouseEvent, conv: ConvMeta) {
+    event.stopPropagation();
+    setDeleteTarget(conv);
+  }
+
+  async function submitRename() {
+    if (!renameTarget || dialogBusy) return;
+    const title = renameValue.trim();
+    const previousTitle = renameTarget.title;
+    if (!title || title === previousTitle) {
+      setRenameTarget(null);
+      return;
+    }
+    setDialogBusy(true);
+    setError("");
+    try {
+      const saved = await updateConvTitle(renameTarget.id, title);
+      if (!saved) setError(`重命名失败：「${previousTitle}」的标题没有保存，请重试`);
+    } finally {
+      setDialogBusy(false);
+      setRenameTarget(null);
+    }
+  }
+
+  async function confirmDelete() {
+    if (!deleteTarget || dialogBusy) return;
+    const target = deleteTarget;
+    setDialogBusy(true);
+    setError("");
+    try {
+      const deleted = await deleteConv(target.id);
+      if (!deleted) {
+        setError(`删除「${target.title}」失败，请稍后重试`);
+        return;
+      }
+      // 索引变更事件会把当前会话切到可用会话；这里兜底，保证消息区不停留在已删会话。
+      if (selectedConversation.current === target.id) setConversationId(COMPANION_HOME_ID);
+    } finally {
+      setDialogBusy(false);
+      setDeleteTarget(null);
+    }
+  }
+
+  /** 展开更早的时间线：先记住视口位置，插入历史后补偿滚动，避免视野被上方内容顶走。 */
+  function expandTimeline(pane: HTMLElement | null, grow: () => void) {
+    const before = pane?.scrollHeight ?? 0;
+    const top = pane?.scrollTop ?? 0;
+    grow();
+    if (!pane) return;
+    window.requestAnimationFrame(() => {
+      pane.scrollTop = pane.scrollHeight - before + top;
+    });
   }
 
   async function changeProject(projectId: string) {
@@ -415,6 +532,27 @@ export default function CompanionWorkspace() {
     }
   }
 
+  /** 会话行：标题按钮负责切换，操作按钮浮在行右侧，不挤压标题（REQ-133）。 */
+  function renderConversationRow(conv: ConvMeta, home: boolean) {
+    const active = conv.id === conversationId;
+    return (
+      <div key={conv.id} className={`companion-workspace__conversation-row ${active ? "is-active" : ""}`}>
+        <button type="button" title={conv.title}
+          className={`companion-workspace__conversation ${home ? "is-home" : ""} ${active ? "is-active" : ""}`}
+          onClick={() => setConversationId(conv.id)}>
+          {home ? <Bot size={16} aria-hidden="true" /> : <MessageCircle size={16} aria-hidden="true" />}
+          <span>{conv.title}</span>
+        </button>
+        <div className="companion-workspace__conversation-actions">
+          <button type="button" title="重命名会话" aria-label={`重命名「${conv.title}」`}
+            onClick={(event) => startRename(event, conv)}><Pencil size={12} /></button>
+          {!home && <button type="button" title="删除会话" aria-label={`删除「${conv.title}」`}
+            className="is-danger" onClick={(event) => startDelete(event, conv)}><Trash2 size={12} /></button>}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="companion-workspace">
       <aside className="companion-workspace__sidebar" aria-label="与 B 的会话列表">
@@ -426,23 +564,11 @@ export default function CompanionWorkspace() {
             disabled={creating} aria-label="新建 B 对话"><Plus size={16} /><span>新建对话</span></button>
           {conversations.length === 0 && <p className="companion-workspace__sidebar-empty">还没有 B 对话。新建后可以直接向 B 提问或委托任务。</p>}
           {conversations.some((conversation) => conversation.id === COMPANION_HOME_ID) && <div className="companion-workspace__sidebar-section">自主推进</div>}
-          {conversations.filter((conversation) => conversation.id === COMPANION_HOME_ID).map((conversation) => (
-            <button key={conversation.id} type="button" title={conversation.title}
-              className={`companion-workspace__conversation is-home ${conversation.id === conversationId ? "is-active" : ""}`}
-              onClick={() => setConversationId(conversation.id)}>
-              <Bot size={16} aria-hidden="true" />
-              <span>{conversation.title}</span>
-            </button>
-          ))}
+          {conversations.filter((conversation) => conversation.id === COMPANION_HOME_ID)
+            .map((conversation) => renderConversationRow(conversation, true))}
           {conversations.some((conversation) => conversation.id !== COMPANION_HOME_ID) && <div className="companion-workspace__sidebar-section">对话记录</div>}
-          {conversations.filter((conversation) => conversation.id !== COMPANION_HOME_ID).map((conversation) => (
-            <button key={conversation.id} type="button" title={conversation.title}
-              className={`companion-workspace__conversation ${conversation.id === conversationId ? "is-active" : ""}`}
-              onClick={() => setConversationId(conversation.id)}>
-              <MessageCircle size={16} aria-hidden="true" />
-              <span>{conversation.title}</span>
-            </button>
-          ))}
+          {conversations.filter((conversation) => conversation.id !== COMPANION_HOME_ID)
+            .map((conversation) => renderConversationRow(conversation, false))}
         </div>
       </aside>
 
@@ -507,16 +633,23 @@ export default function CompanionWorkspace() {
           onScroll={(event) => { const node = event.currentTarget; messageAtBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80; }}>
           {!current ? <div className="companion-workspace__empty"><Bot size={28} /><h2>从这里和 B 开始</h2><p>新建会话后可以给 B 发消息。B 的回复与交给 A 的任务会分别显示在中栏和右栏。</p><button type="button" onClick={() => void createConversation()}>新建 B 对话</button></div>
             : bTimeline.length === 0 ? <div className="companion-workspace__empty"><MessageCircle size={27} /><h2>这段对话尚无消息</h2><p>{isHomeConversation ? "B 会根据已登记项目的线索形成目标；你也可以随时给 B 发消息。" : "写下问题或任务。B 发给 A 的任务会显示在右侧。"}</p></div>
-              : bTimeline.map((item) => item.type === "run"
-                ? <CompanionRunTrace key={item.run.run_id} run={item.run} events={bTrace.events[item.run.run_id] ?? []} role="B" />
-                : <article key={item.message.message_id}
-                  className={`companion-workspace__bubble ${item.message.sender === "user" ? "is-user" : item.message.sender === "agent_a" ? "is-a-report" : "is-b"}`}>
-                  <div className="companion-workspace__message-meta"><strong>{item.message.sender === "user" ? "我" : item.message.sender === "agent_a" ? "A → B" : "B"}</strong><time>{timeLabel(item.message.created_at)}</time>{item.message.sender === "agent_a" && <span>{A_MESSAGE_KIND[item.message.kind] ?? "任务回复"} · 抄送给你</span>}</div>
-                  <MessageBody content={item.message.sender === "agent_a" ? companionReportText(item.message.content) : item.message.content} />
-                  {item.message.sender === "agent_a" && item.message.task_id && tasks.some((task) => task.task_id === item.message.task_id) && <button type="button" className="companion-workspace__task-link"
-                    onClick={() => { setSelectedTaskId(item.message.task_id); setTaskPaneOpen(true); }}>查看 B ↔ A 完整对话</button>}
-                  {item.message.kind === "scope_changed" && <small>项目绑定已变更</small>}
-                </article>)}
+              : <>
+                {bTimeline.length > bShownTimeline.length && <button type="button" className="companion-workspace__earlier"
+                  onClick={() => {
+                    messageAtBottom.current = false;
+                    expandTimeline(messagePane.current, () => setBWindow((count) => count + TIMELINE_WINDOW));
+                  }}>显示更早的 {bTimeline.length - bShownTimeline.length} 条</button>}
+                {bShownTimeline.map((item) => item.type === "run"
+                  ? <CompanionRunTrace key={item.run.run_id} run={item.run} events={bTrace.events[item.run.run_id] ?? NO_RUN_EVENTS} role="B" />
+                  : <article key={item.message.message_id}
+                    className={`companion-workspace__bubble ${item.message.sender === "user" ? "is-user" : item.message.sender === "agent_a" ? "is-a-report" : "is-b"}`}>
+                    <div className="companion-workspace__message-meta"><strong>{item.message.sender === "user" ? "我" : item.message.sender === "agent_a" ? "A → B" : "B"}</strong><time>{timeLabel(item.message.created_at)}</time>{item.message.sender === "agent_a" && <span>{A_MESSAGE_KIND[item.message.kind] ?? "任务回复"} · 抄送给你</span>}</div>
+                    <MessageBody content={item.message.sender === "agent_a" ? companionReportText(item.message.content) : item.message.content} />
+                    {item.message.sender === "agent_a" && item.message.task_id && tasks.some((task) => task.task_id === item.message.task_id) && <button type="button" className="companion-workspace__task-link"
+                      onClick={() => { setSelectedTaskId(item.message.task_id); setTaskPaneOpen(true); }}>查看 B ↔ A 完整对话</button>}
+                    {item.message.kind === "scope_changed" && <small>项目绑定已变更</small>}
+                  </article>)}
+              </>}
         </div>
         <div className="companion-workspace__composer">
           <textarea value={draft} disabled={!current || sending} rows={3} placeholder={current ? "给 B 发消息…" : "先新建一段 B 对话"}
@@ -566,8 +699,13 @@ export default function CompanionWorkspace() {
           <div className="companion-workspace__task-messages" ref={taskMessagePane}
             onScroll={(event) => { const node = event.currentTarget; taskAtBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80; }}>
             {aTrace.error && <div className="companion-workspace__error" role="alert">读取 A 执行过程失败：{aTrace.error}</div>}
-            {aTimeline.map((item) => item.type === "run"
-              ? <CompanionRunTrace key={item.run.run_id} run={item.run} events={aTrace.events[item.run.run_id] ?? []} role="A" />
+            {aTimeline.length > aShownTimeline.length && <button type="button" className="companion-workspace__earlier"
+              onClick={() => {
+                taskAtBottom.current = false;
+                expandTimeline(taskMessagePane.current, () => setAWindow((count) => count + TIMELINE_WINDOW));
+              }}>显示更早的 {aTimeline.length - aShownTimeline.length} 条</button>}
+            {aShownTimeline.map((item) => item.type === "run"
+              ? <CompanionRunTrace key={item.run.run_id} run={item.run} events={aTrace.events[item.run.run_id] ?? NO_RUN_EVENTS} role="A" />
               : <article key={item.message.message_id} className="companion-workspace__task-message"><div><strong>{item.message.sender === "agent_a" ? "A" : "B"}</strong><time>{timeLabel(item.message.created_at)}</time>{item.message.sender === "agent_a" && A_MESSAGE_KIND[item.message.kind] && <span>{A_MESSAGE_KIND[item.message.kind]}</span>}</div><MessageBody content={item.message.sender === "agent_a" ? companionReportText(item.message.content) : item.message.content} /></article>)}
             {aTimeline.length === 0 && <p className="companion-workspace__task-message-empty">正在读取任务消息…</p>}
           </div>
@@ -575,6 +713,26 @@ export default function CompanionWorkspace() {
         </>}
       </aside>
       <AuthAttentionQueue items={pendingAuth} onResolved={(item) => setResolvedAuth((previous) => [...previous, item.auth.requestId])} />
+      {renameTarget && <TextInputDialog
+        title="重命名对话"
+        value={renameValue}
+        placeholder="给这段对话起个名字"
+        confirmLabel="保存"
+        cancelLabel="取消"
+        busy={dialogBusy}
+        onChange={setRenameValue}
+        onConfirm={() => void submitRename()}
+        onCancel={() => setRenameTarget(null)}
+      />}
+      {deleteTarget && <ConfirmDialog
+        title="删除这段对话？"
+        message={`「${deleteTarget.title}」会从对话记录中移除，无法恢复。`}
+        confirmLabel="删除"
+        cancelLabel="取消"
+        busy={dialogBusy}
+        onConfirm={() => void confirmDelete()}
+        onCancel={() => setDeleteTarget(null)}
+      />}
     </div>
   );
 }

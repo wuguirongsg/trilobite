@@ -384,6 +384,61 @@
 .companion-workspace__task-message { border: 1px solid var(--ink-outline-variant); border-radius: 8px; padding: 13px; }
 .companion-workspace__task-foot { background: var(--ink-surface-container-low); }
 
+/* ── 会话行操作（REQ-133）与长历史滚动优化（REQ-132） ── */
+.companion-workspace__conversation-row { position: relative; display: flex; align-items: stretch; }
+.companion-workspace__conversation-row > .companion-workspace__conversation { flex: 1; min-width: 0; }
+/* 操作按钮浮在行右侧：hover/focus 才出现，不占位挤压标题。 */
+.companion-workspace__conversation-actions {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  padding: 1px;
+  border: 1px solid var(--ink-outline-variant);
+  border-radius: 6px;
+  background: var(--ink-surface-container-high);
+  box-shadow: 0 1px 2px rgb(0 0 0 / .06);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-50%);
+  transition: opacity .12s ease;
+}
+.companion-workspace__conversation-row:hover .companion-workspace__conversation-actions,
+.companion-workspace__conversation-row:focus-within .companion-workspace__conversation-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+.companion-workspace__conversation-actions button {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  border-radius: 4px;
+  color: var(--ink-on-surface-variant);
+  transition: background .12s ease, color .12s ease;
+}
+.companion-workspace__conversation-actions button:hover { background: var(--ink-surface-container); color: var(--ink-primary); }
+.companion-workspace__conversation-actions button.is-danger:hover { color: var(--ink-error); }
+
+/* 长历史里超出窗口的旧条目由浏览器跳过布局与绘制，滚动帧率不被历史体积拖垮。 */
+.companion-workspace__bubble,
+.companion-workspace__task-message,
+.companion-workspace__run-trace { content-visibility: auto; contain-intrinsic-size: auto 120px; }
+
+.companion-workspace__earlier {
+  align-self: center;
+  padding: 5px 12px;
+  border: 1px solid var(--ink-outline-variant);
+  border-radius: 999px;
+  background: var(--ink-surface);
+  color: var(--ink-on-surface-variant);
+  font-size: 11px;
+  transition: background .12s ease, color .12s ease;
+}
+.companion-workspace__earlier:hover { background: var(--ink-surface-container); color: var(--ink-on-surface); }
+
 @media (max-width: 1050px) {
   .companion-workspace { grid-template-columns: 218px minmax(0, 1fr); position: relative; }
   .companion-workspace__task-toggle { display: inline-flex; }
@@ -404,6 +459,8 @@
   .companion-workspace__sidebar-empty { display: none; }
   .companion-workspace__new-conversation { width: 44px; margin: 0 auto; }
   .companion-workspace__conversation { justify-content: center; }
+  .companion-workspace__conversation-row { justify-content: center; }
+  .companion-workspace__conversation-actions { display: none; }
   .companion-workspace__pane-head { padding: 10px 12px; }
   .companion-workspace__project > span { display: none; }
   .companion-workspace__messages { padding: 18px 12px; }

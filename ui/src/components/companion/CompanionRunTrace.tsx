@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import { ProcessFold, summarizeProcess } from "../agent/ProcessFold";
 import { ThoughtBlock } from "../agent/ThoughtBlock";
 import { ToolCallBlock } from "../agent/ToolCallBlock";
@@ -11,6 +11,20 @@ import {
 } from "./companionMessagesClient";
 
 const POLL_MS = 1500;
+
+/**
+ * 轮询结果的等价判断：后端每次都会返回新数组与新对象，若不比较就 setState，
+ * 1.5 秒一次的重渲染会一路传到整条时间线（历史越长越卡）。
+ */
+function sameRuns(previous: CompanionRun[], next: CompanionRun[]): boolean {
+  if (previous.length !== next.length) return false;
+  return previous.every((run, index) => {
+    const other = next[index];
+    return run.run_id === other.run_id && run.status === other.status
+      && run.last_event_seq === other.last_event_seq && run.error === other.error
+      && run.turn_id === other.turn_id && run.task_id === other.task_id;
+  });
+}
 
 export function useCompanionRunTrace(
   conversationId: string | null, lane: "a" | "b", taskId?: string | null,
@@ -41,13 +55,17 @@ export function useCompanionRunTrace(
           if (last !== undefined) cursors.set(page.runId, last);
         }
         setSnapshot((previous) => {
+          const runsUnchanged = previous.scope === scope && sameRuns(previous.runs, runs);
+          const fresh = pages.filter((page) => page.events.length > 0);
+          // 没有新事件、run 状态也没变：保留原对象引用，让下游 memo / useMemo 全部失效。
+          if (runsUnchanged && fresh.length === 0 && !previous.error) return previous;
           const events = previous.scope === scope ? { ...previous.events } : {};
-          for (const page of pages) {
+          for (const page of fresh) {
             const merged = new Map((events[page.runId] ?? []).map((event) => [event.seq, event]));
             for (const event of page.events) merged.set(event.seq, event);
             events[page.runId] = [...merged.values()].sort((a, b) => a.seq - b.seq);
           }
-          return { scope, runs, events, error: "" };
+          return { scope, runs: runsUnchanged ? previous.runs : runs, events, error: "" };
         });
       } catch (cause) {
         if (alive) setSnapshot((previous) => ({ ...previous, scope, error: cause instanceof Error ? cause.message : String(cause) }));
@@ -99,7 +117,7 @@ export function unresolvedAuthEvents(events: CompanionRunEvent[]): CompanionRunE
     && !events.some((later) => later.seq > event.seq && later.type === "tool_end" && later.name === event.name));
 }
 
-export function CompanionRunTrace({ run, events, role }: {
+export const CompanionRunTrace = memo(function CompanionRunTrace({ run, events, role }: {
   run: CompanionRun; events: CompanionRunEvent[]; role: "A" | "B";
 }) {
   const blocks = useMemo(() => blocksFromRunEvents(events), [events]);
@@ -116,7 +134,7 @@ export function CompanionRunTrace({ run, events, role }: {
         <strong>{role} 的执行过程</strong>
         <span>{needsAuth ? "等待工具授权" : active ? "执行中" : run.status === "failed" ? "执行失败" : failed ? "已中断" : "已完成"}</span>
       </div>
-      <ProcessFold summary={summary} defaultOpen={active || failed}>
+      <ProcessFold summary={summary} defaultOpen={active || failed} lazy>
         {blocks.map((block, index) => {
           if (block.type === "thought") return <ThoughtBlock key={index} thought={block.text} streaming={active} />;
           if (block.type === "tool") return <ToolCallBlock key={index} tc={block.tool} />;
@@ -134,4 +152,4 @@ export function CompanionRunTrace({ run, events, role }: {
       </div>}
     </div>
   );
-}
+});

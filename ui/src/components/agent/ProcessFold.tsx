@@ -1,5 +1,5 @@
 import { ChevronDown, ListChecks } from "lucide-react";
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useT, type TFunction } from "../../i18n";
 import { shouldRenderToolBlock, summarizeToolCalls } from "./streamBlocks";
 import type { StreamBlock, ToolCall } from "./types";
@@ -165,13 +165,28 @@ const TONE = {
 export function ProcessFold({
   summary,
   defaultOpen,
+  lazy = false,
   children,
 }: {
   summary: ProcessSummary;
   defaultOpen?: boolean;
+  /**
+   * 收起时不挂载子块（默认挂载，保持主聊天界面既有行为）。
+   *
+   * 长历史里每轮的工具调用与思考都是重内容：即使 `<details>` 收起，DOM 仍在文档里，
+   * 滚动与重渲染都要为它们付代价。惰性模式只在用户第一次展开时挂载，之后保持挂载
+   * （再次收起不卸载，避免反复重挂）。展开状态仍由浏览器维护，流式追加不会把面板收回。
+   */
+  lazy?: boolean;
   children: ReactNode;
 }) {
   const t = useT();
+  const [mounted, setMounted] = useState(() => !lazy || Boolean(defaultOpen));
+
+  useEffect(() => {
+    if (defaultOpen) setMounted(true);
+  }, [defaultOpen]);
+
   const tone = TONE[summary.outcome];
   const text = processSummaryText(summary, t);
   const badge =
@@ -187,6 +202,7 @@ export function ProcessFold({
     <details
       className={`group w-full rounded-lg border ${tone.border} bg-surface text-on-surface-variant overflow-hidden font-mono text-xs shadow-sm`}
       {...(defaultOpen ? { open: true } : {})}
+      onToggle={lazy ? (event) => { if (event.currentTarget.open) setMounted(true); } : undefined}
     >
       <summary
         className="w-full flex items-center justify-between gap-2 px-3 py-1.5 text-[10px] font-semibold tracking-wider hover:bg-surface-container/60 transition-colors cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden"
@@ -210,7 +226,7 @@ export function ProcessFold({
         />
       </summary>
       <div className="flex flex-col gap-2 border-t border-outline-variant/20 px-3 pt-2 pb-2">
-        {children}
+        {mounted ? children : null}
       </div>
     </details>
   );

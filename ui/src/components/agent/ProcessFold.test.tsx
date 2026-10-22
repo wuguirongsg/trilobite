@@ -156,4 +156,25 @@ describe("ProcessFold", () => {
     );
     expect(html).toContain("执行被停止");
   });
+
+  // 长历史里折叠面板的 DOM 也要收起来：收起状态不挂载子块（REQ-132）。
+  it("keeps the folded body unmounted while collapsed in lazy mode", () => {
+    const html = renderToStaticMarkup(
+      <ProcessFold summary={summaryOf({ tools: "read_file" })} lazy>
+        <p>细节内容</p>
+      </ProcessFold>,
+    );
+    expect(html).toContain("执行过程");
+    expect(html).not.toContain("细节内容");
+  });
+
+  it("mounts the folded body immediately when lazy and open by default", () => {
+    const html = renderToStaticMarkup(
+      <ProcessFold summary={summaryOf({ tools: "read_file" })} lazy defaultOpen>
+        <p>细节内容</p>
+      </ProcessFold>,
+    );
+    expect(html).toMatch(/<details[^>]*\sopen/);
+    expect(html).toContain("细节内容");
+  });
 });

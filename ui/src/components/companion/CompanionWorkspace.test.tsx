@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act } from "react";
+import { act, Profiler } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ConvMeta } from "../agent/types";
@@ -34,6 +34,7 @@ const mocks = vi.hoisted(() => ({
   bindProject: vi.fn(),
   unbindProject: vi.fn(),
   updateTitle: vi.fn(),
+  deleteConversation: vi.fn(),
 }));
 
 vi.mock("../../lib/tauri", () => ({ api: {
@@ -52,6 +53,7 @@ vi.mock("../agent/convStorage", () => ({
   bindConversationProject: mocks.bindProject,
   unbindConversationProject: mocks.unbindProject,
   updateConvTitle: mocks.updateTitle,
+  deleteConv: mocks.deleteConversation,
 }));
 vi.mock("./companionMessagesClient", async (importOriginal) => {
   const original = await importOriginal<typeof import("./companionMessagesClient")>();
@@ -83,6 +85,12 @@ const message = (conversationId: string, threadId: string, seq: number, sender: 
   sender, recipient: sender === "user" ? "agent_b" : "user", kind: "message", content,
   task_revision: 0, project_id: null, binding_version: null, created_at: 1_700_000_000,
 });
+
+/** jsdom 不实现 summary 点击：直接改 open 并派发 toggle，等价于用户展开折叠面板。 */
+function expandFold(details: HTMLDetailsElement) {
+  details.open = true;
+  details.dispatchEvent(new Event("toggle"));
+}
 
 describe("CompanionWorkspace", () => {
   let container: HTMLDivElement;
@@ -303,6 +311,14 @@ describe("CompanionWorkspace", () => {
     expect(middle.textContent).not.toContain("a_shell");
     expect(right.textContent).toContain("a_shell");
     expect(right.textContent).not.toContain("b_search");
+    // 历史执行过程默认折叠且不挂载子块（REQ-132）：点开后才回看思考与工具细节。
+    const bFold = middle.querySelector<HTMLDetailsElement>(".companion-workspace__run-trace details")!;
+    const aFold = right.querySelector<HTMLDetailsElement>(".companion-workspace__run-trace details")!;
+    expect(bFold.open).toBe(false);
+    expect(bFold.textContent).not.toContain("先检查代码");
+    expect(aFold.textContent).not.toContain("先检查代码");
+    await act(async () => { expandFold(bFold); expandFold(aFold); });
+    await act(async () => { await Promise.resolve(); });
     expect(middle.textContent).toContain("先检查代码");
     expect(right.textContent).toContain("先检查代码");
 
@@ -461,6 +477,138 @@ describe("CompanionWorkspace", () => {
     const calls = mocks.getDesire.mock.calls.length;
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1600)); });
     expect(mocks.getDesire.mock.calls.length).toBe(calls);
+  });
+
+  it("renames a B conversation through an in-app dialog", async () => {
+    mocks.updateTitle.mockImplementation(async (id: string, title: string) => {
+      mocks.index = mocks.index.map((entry) => entry.id === id ? { ...entry, title } : entry);
+      window.dispatchEvent(new Event("tlb:conv-index-changed"));
+      return true;
+    });
+    await act(async () => { root.render(<CompanionWorkspace />); await Promise.resolve(); });
+    await act(async () => { await Promise.resolve(); });
+    const sidebar = container.querySelector("[aria-label='与 B 的会话列表']")!;
+    const rename = sidebar.querySelector<HTMLButtonElement>("[aria-label='重命名「项目二」']")!;
+    expect(rename).toBeTruthy();
+    await act(async () => { rename.click(); await Promise.resolve(); });
+
+    const input = container.querySelector<HTMLInputElement>("[aria-label='重命名对话']")!;
+    expect(input.value).toBe("项目二");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "项目二 · 改过名");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const save = Array.from(container.querySelectorAll<HTMLButtonElement>("[role='dialog'] button"))
+      .find((button) => button.textContent?.trim() === "保存")!;
+    await act(async () => { save.click(); await Promise.resolve(); });
+    await act(async () => { await Promise.resolve(); });
+
+    expect(mocks.updateTitle).toHaveBeenCalledWith("companion:b:two", "项目二 · 改过名");
+    expect(container.querySelector("[role='dialog']")).toBeNull();
+    expect(sidebar.textContent).toContain("项目二 · 改过名");
+  });
+
+  it("reports a failed rename instead of silently dropping it", async () => {
+    mocks.updateTitle.mockResolvedValue(false);
+    await act(async () => { root.render(<CompanionWorkspace />); await Promise.resolve(); });
+    await act(async () => { await Promise.resolve(); });
+    const rename = container.querySelector<HTMLButtonElement>("[aria-label='重命名「项目一」']")!;
+    await act(async () => { rename.click(); await Promise.resolve(); });
+    const input = container.querySelector<HTMLInputElement>("[aria-label='重命名对话']")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "改个名");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const save = Array.from(container.querySelectorAll<HTMLButtonElement>("[role='dialog'] button"))
+      .find((button) => button.textContent?.trim() === "保存")!;
+    await act(async () => { save.click(); await Promise.resolve(); });
+    await act(async () => { await Promise.resolve(); });
+    expect(container.querySelector("[role='alert']")?.textContent).toContain("重命名失败");
+  });
+
+  it("deletes the current B conversation after confirmation and falls back to the home conversation", async () => {
+    mocks.index = [
+      conversation("companion:b:home", "B 的自主对话"),
+      conversation("companion:b:one", "项目一"),
+      conversation("companion:b:two", "项目二"),
+    ];
+    mocks.deleteConversation.mockImplementation(async (id: string) => {
+      mocks.index = mocks.index.filter((entry) => entry.id !== id);
+      window.dispatchEvent(new Event("tlb:conv-index-changed"));
+      return true;
+    });
+    await act(async () => { root.render(<CompanionWorkspace />); await Promise.resolve(); });
+    await act(async () => { await Promise.resolve(); });
+
+    // 自主推进会话不提供删除入口，只能重命名。
+    expect(container.querySelector("[aria-label='删除「B 的自主对话」']")).toBeNull();
+    const other = Array.from(container.querySelectorAll<HTMLButtonElement>(".companion-workspace__conversation"))
+      .find((button) => button.textContent?.includes("项目一"))!;
+    await act(async () => { other.click(); await Promise.resolve(); });
+    await act(async () => { await Promise.resolve(); });
+    expect(container.querySelector("[aria-label='与 B 的对话']")?.textContent).toContain("项目一");
+
+    const remove = container.querySelector<HTMLButtonElement>("[aria-label='删除「项目一」']")!;
+    await act(async () => { remove.click(); await Promise.resolve(); });
+    expect(container.querySelector("[role='dialog']")?.textContent).toContain("项目一");
+    const confirm = Array.from(container.querySelectorAll<HTMLButtonElement>("[role='dialog'] button"))
+      .find((button) => button.textContent?.trim() === "删除")!;
+    await act(async () => { confirm.click(); await Promise.resolve(); });
+    await act(async () => { await Promise.resolve(); });
+
+    expect(mocks.deleteConversation).toHaveBeenCalledWith("companion:b:one");
+    expect(container.querySelector("[role='dialog']")).toBeNull();
+    const sidebar = container.querySelector("[aria-label='与 B 的会话列表']")!;
+    expect(sidebar.textContent).not.toContain("项目一");
+    // 当前会话被删后回落到自主推进会话，消息区不再残留被删会话的内容。
+    expect(container.querySelector("[aria-label='与 B 的对话']")?.textContent).not.toContain("请检查项目");
+  });
+
+  it("renders only the recent window of a long timeline until the user asks for more", async () => {
+    const bulk = Array.from({ length: 120 }, (_, i) =>
+      message("companion:b:one", "companion:b:one:user-b", i + 1, "user", `历史消息 ${i + 1}`));
+    mocks.listMessages.mockResolvedValue(bulk);
+    await act(async () => { root.render(<CompanionWorkspace />); await Promise.resolve(); });
+    await act(async () => { await Promise.resolve(); });
+
+    const middle = container.querySelector("[aria-label='与 B 的对话']")!;
+    expect(middle.querySelectorAll(".companion-workspace__bubble")).toHaveLength(80);
+    expect(middle.textContent).not.toContain("历史消息 40");
+    expect(middle.textContent).toContain("历史消息 41");
+    expect(middle.textContent).toContain("历史消息 120");
+    const earlier = Array.from(middle.querySelectorAll<HTMLButtonElement>("button"))
+      .find((button) => button.textContent?.includes("显示更早的"))!;
+    expect(earlier.textContent).toContain("显示更早的 40 条");
+    await act(async () => { earlier.click(); await Promise.resolve(); });
+    await act(async () => { await Promise.resolve(); });
+    expect(middle.querySelectorAll(".companion-workspace__bubble")).toHaveLength(120);
+    expect(middle.textContent).toContain("历史消息 40");
+    expect(middle.querySelector(".companion-workspace__bubble")?.textContent).toContain("历史消息 1");
+  });
+  it("stops re-rendering once the poll returns nothing new", async () => {
+    // 真实宿主用 afterSeq 做游标，无新消息时返回空页；这里必须同样尊重游标，
+    // 否则每次轮询都会「合并」出新的数组，测不到静止期的行为。
+    mocks.listMessages.mockImplementation(async ({ conversationId, threadId, afterSeq }: {
+      conversationId: string; threadId: string; afterSeq?: number;
+    }) => (conversationId === "companion:b:one" && threadId.endsWith(":user-b")
+      ? [message(conversationId, threadId, 1, "user", "请检查项目")].filter((entry) => entry.seq > (afterSeq ?? 0))
+      : []));
+
+    let commits = 0;
+    await act(async () => {
+      root.render(<Profiler id="companion-workspace" onRender={() => { commits += 1; }}><CompanionWorkspace /></Profiler>);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await act(async () => { await Promise.resolve(); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1700)); });
+    const settled = commits;
+    // 确认 Profiler 真的在计数（否则下面的「相等」没有意义）。
+    expect(settled).toBeGreaterThan(0);
+
+    // 再等一轮轮询：长期欲望、任务、执行轨迹与消息都没变化，就不该产生新的提交。
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1700)); });
+    expect(commits).toBe(settled);
   });
 });
 

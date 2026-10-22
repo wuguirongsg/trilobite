@@ -253,14 +253,20 @@ export async function saveConv(id: string, messages: Message[], defaultTitle: st
   }
 }
 
-export async function updateConvTitle(id: string, title: string) {
+/**
+ * 重命名会话。返回是否真的写成功：调用方（如伙伴工作台）需要在失败时告诉用户，
+ * 而不是像自动命名那样静默回落。
+ */
+export async function updateConvTitle(id: string, title: string): Promise<boolean> {
   const cleanTitle = title.trim();
-  if (!cleanTitle) return;
+  if (!cleanTitle) return false;
   try {
     await invokeConversation("update_conv_title", { id, title: cleanTitle });
     await refreshConvIndex();
+    return true;
   } catch (e) {
     console.error("updateConvTitle failed:", e);
+    return false;
   }
 }
 
@@ -374,14 +380,17 @@ export async function markConvCompressed(id: string) {  try {
   }
 }
 
-export async function deleteConv(id: string) {
+/** 删除会话；同样返回结果，供需要给出错误的调用方使用。 */
+export async function deleteConv(id: string): Promise<boolean> {
   try {
     await invokeConversation("delete_conv", { id });
     lastSavedFingerprint.delete(id);
     _indexCache = _indexCache.filter((c) => c.id !== id);
     emitConvIndexChanged();
+    return true;
   } catch (e) {
     console.error("deleteConv failed:", e);
+    return false;
   }
 }
 
