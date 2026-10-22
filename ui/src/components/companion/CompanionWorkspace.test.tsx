@@ -486,37 +486,89 @@ describe("CompanionWorkspace", () => {
     for (const row of rows) expect(row.querySelector("svg")).toBeNull();
   });
 
-  it("hides both side panes and reveals them from the window edge", async () => {
+  it("treats hiding a pane as a mode: edge peek shows it, leaving hides it again", async () => {
+    /** 越过隐藏按钮之后的边界热区冷却（EDGE_REVEAL_COOLDOWN_MS = 300）。 */
+    const EDGE_WAIT_MS = 350;
+    /** 越过滑出后自动收起的延时（PEEK_HIDE_DELAY_MS = 2000）。 */
+    const PEEK_WAIT_MS = 2100;
     await act(async () => { root.render(<CompanionWorkspace />); await Promise.resolve(); });
     await act(async () => { await Promise.resolve(); });
 
+    const workspaceEl = container.querySelector<HTMLElement>(".companion-workspace")!;
     const sidebar = container.querySelector<HTMLElement>("[aria-label='与 B 的会话列表']")!;
+    const tasks = container.querySelector<HTMLElement>("[aria-label='B 与 A 的任务对话']")!;
     await act(async () => {
       sidebar.querySelector<HTMLButtonElement>("[aria-label='隐藏会话列表']")!.click();
       await Promise.resolve();
     });
     expect(sidebar.className).toContain("is-collapsed");
-    const revealSidebar = container.querySelector<HTMLElement>("[aria-label='展开会话列表']")!;
+    // 折叠左栏不能连带右栏：两栏的宽度与折叠状态互相独立。
+    expect(tasks.className).not.toContain("is-collapsed");
+    expect(workspaceEl.style.getPropertyValue("--companion-tasks-width")).toBe("380px");
+
+    // 冷却过后，从窗口左边界滑出：只是临时显示，隐藏设置不变。
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, EDGE_WAIT_MS)); });
+    const revealSidebar = container.querySelector<HTMLElement>("[aria-label='滑出会话列表']")!;
     expect(revealSidebar).toBeTruthy();
     await act(async () => {
       revealSidebar.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
       await Promise.resolve();
     });
     expect(sidebar.className).not.toContain("is-collapsed");
-    expect(container.querySelector("[aria-label='展开会话列表']")).toBeNull();
+    expect(sidebar.querySelector("[aria-label='固定显示会话列表']")).toBeTruthy();
 
+    // 鼠标离开面板后 2 秒收回折叠，不会变成常驻。
+    await act(async () => {
+      sidebar.dispatchEvent(new MouseEvent("mouseout", { bubbles: true, relatedTarget: document.body }));
+      await new Promise((resolve) => setTimeout(resolve, PEEK_WAIT_MS));
+    });
+    expect(sidebar.className).toContain("is-collapsed");
+
+    // 再滑出后点「固定显示」才恢复常驻。
+    await act(async () => {
+      container.querySelector<HTMLElement>("[aria-label='滑出会话列表']")!
+        .dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+      await Promise.resolve();
+    });
+    await act(async () => {
+      sidebar.querySelector<HTMLButtonElement>("[aria-label='固定显示会话列表']")!.click();
+      await Promise.resolve();
+    });
+    expect(sidebar.className).not.toContain("is-collapsed");
+    expect(container.querySelector("[aria-label='滑出会话列表']")).toBeNull();
+    expect(sidebar.querySelector("[aria-label='隐藏会话列表']")).toBeTruthy();
+  });
+
+  it("hides the A pane on its own without touching the conversation list", async () => {
+    await act(async () => { root.render(<CompanionWorkspace />); await Promise.resolve(); });
+    await act(async () => { await Promise.resolve(); });
+
+    const workspaceEl = container.querySelector<HTMLElement>(".companion-workspace")!;
+    const sidebar = container.querySelector<HTMLElement>("[aria-label='与 B 的会话列表']")!;
     const tasks = container.querySelector<HTMLElement>("[aria-label='B 与 A 的任务对话']")!;
     await act(async () => {
-      container.querySelector<HTMLButtonElement>("[aria-label='隐藏 A 执行台']")!.click();
+      tasks.querySelector<HTMLButtonElement>("[aria-label='隐藏 A 执行台']")!.click();
       await Promise.resolve();
     });
     expect(tasks.className).toContain("is-collapsed");
-    const revealTasks = container.querySelector<HTMLElement>("[aria-label='展开 A 执行台']")!;
+    expect(sidebar.className).not.toContain("is-collapsed");
+    expect(workspaceEl.style.getPropertyValue("--companion-sidebar-width")).toBe("232px");
+    expect(container.querySelector("[aria-label='滑出 A 执行台']")).toBeTruthy();
+  });
+
+  it("keeps a collapsed pane inside its grid track instead of dropping it with display:none", async () => {
+    // display:none 会让该栏退出 grid 轨道、后面的列整体左移：
+    // 只折叠左栏时聊天区被挤进 0 宽的第一列（REQ-140 修的就是这个）。
+    await act(async () => { root.render(<CompanionWorkspace />); await Promise.resolve(); });
+    await act(async () => { await Promise.resolve(); });
+    const sidebar = container.querySelector<HTMLElement>("[aria-label='与 B 的会话列表']")!;
     await act(async () => {
-      revealTasks.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+      sidebar.querySelector<HTMLButtonElement>("[aria-label='隐藏会话列表']")!.click();
       await Promise.resolve();
     });
-    expect(tasks.className).not.toContain("is-collapsed");
+    expect(sidebar.style.display).not.toBe("none");
+    expect(sidebar.style.visibility).toBe("hidden");
+    expect(sidebar.style.overflow).toBe("hidden");
   });
 
   it("resizes both panes by dragging their splitters and remembers the widths", async () => {

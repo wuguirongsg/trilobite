@@ -1,4 +1,4 @@
-import { Bot, ChevronDown, ChevronLeft, ChevronRight, Compass, FolderKanban, MessageCircle, Pause, Pencil, Play, Plus, Send, Trash2, Wrench, X } from "lucide-react";
+import { Bot, ChevronDown, ChevronLeft, ChevronRight, Compass, FolderKanban, MessageCircle, Pause, Pencil, Pin, Play, Plus, Send, Trash2, Wrench, X } from "lucide-react";
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -30,6 +30,16 @@ import {
 
 const PAGE_SIZE = 500;
 const POLL_MS = 1500;
+/** 左右两栏共用的栏位键。 */
+type CompanionPaneKey = "sidebar" | "tasks";
+/** 折叠后在边界滑出、鼠标移走再收起的延时（REQ-140）。 */
+const PEEK_HIDE_DELAY_MS = 2000;
+/**
+ * 刚点过隐藏按钮后短暂忽略边界热区。
+ * 右栏的隐藏按钮本来就贴着窗口右边缘，不设冷却会立刻被鼠标位置重新滑出，
+ * 用户看到的就是「点了没反应」。
+ */
+const EDGE_REVEAL_COOLDOWN_MS = 300;
 /**
  * 单栏一次渲染的时间线条目上限。
  *
@@ -58,6 +68,19 @@ function isMissingHostCommand(error: unknown): boolean {
 }
 
 const OUTDATED_HOST_MESSAGE = "当前桌面宿主尚未包含 B 自主状态功能。请完全退出并重新启动最新构建的 Trilobite；只刷新界面无法更新宿主。";
+
+/**
+ * 折叠一栏时用的样式（REQ-140）。
+ *
+ * 不能用 `display: none`：被折叠的栏会退出 grid 轨道，后面的列整体左移，
+ * 只折叠左栏时聊天区就会被挤进 0 宽的第一列，看起来像右栏也一起坏了。
+ * 保留轨道、只裁掉内容，列宽由 CSS 变量归零。
+ */
+const COLLAPSED_PANE_STYLE: CSSProperties = {
+  overflow: "hidden",
+  visibility: "hidden",
+  pointerEvents: "none",
+};
 
 /** 三栏宽度只从 localStorage 读一次；解析与兜底交给 companionLayout 的纯函数（REQ-139）。 */
 function readStoredPaneWidths(): CompanionPaneWidths {
@@ -141,9 +164,17 @@ export default function CompanionWorkspace() {
   const [taskPaneOpen, setTaskPaneOpen] = useState(false);
   /** 顶部自驱目标条默认只占一行，依据与完成信号按需展开（REQ-139）。 */
   const [desireOpen, setDesireOpen] = useState(false);
-  /** 左右两栏的隐藏状态与可拖拽宽度（REQ-139）。 */
-  const [sidebarHidden, setSidebarHidden] = useState(false);
-  const [tasksHidden, setTasksHidden] = useState(false);
+  /**
+   * 左右两栏的折叠是「模式」而不是一次性动作（REQ-140）：
+   * hidden 记用户设置的状态，peek 记鼠标滑到边界时的临时滑出；
+   * 折叠 = hidden 且不在 peek，鼠标移开 2 秒后 peek 撤销、回到折叠。
+   */
+  const [hiddenPanes, setHiddenPanes] = useState<Record<CompanionPaneKey, boolean>>({ sidebar: false, tasks: false });
+  const [peekPanes, setPeekPanes] = useState<Record<CompanionPaneKey, boolean>>({ sidebar: false, tasks: false });
+  const peekTimers = useRef<Record<CompanionPaneKey, number | null>>({ sidebar: null, tasks: null });
+  const edgeCooldown = useRef<Record<CompanionPaneKey, number>>({ sidebar: 0, tasks: 0 });
+  const sidebarCollapsed = hiddenPanes.sidebar && !peekPanes.sidebar;
+  const tasksCollapsed = hiddenPanes.tasks && !peekPanes.tasks;
   const [paneWidths, setPaneWidths] = useState<CompanionPaneWidths>(readStoredPaneWidths);
   const workspacePane = useRef<HTMLDivElement>(null);
   /** 每栏已铺开的时间线条数：> TIMELINE_WINDOW 时说明用户点过「显示更早」。 */
@@ -240,6 +271,14 @@ export default function CompanionWorkspace() {
     };
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  useEffect(() => () => {
+    // 卸载时清掉挂起的收起定时器，避免对已卸载组件 setState。
+    (["sidebar", "tasks"] as const).forEach((pane) => {
+      const timer = peekTimers.current[pane];
+      if (timer !== null) window.clearTimeout(timer);
+    });
   }, []);
 
   useEffect(() => {
@@ -372,18 +411,48 @@ export default function CompanionWorkspace() {
     window.addEventListener("pointerup", onUp);
   }
 
-  function hidePane(which: "sidebar" | "tasks") {
-    if (which === "sidebar") {
-      setSidebarHidden(true);
-      return;
+  function clearPeekTimer(pane: CompanionPaneKey) {
+    const timer = peekTimers.current[pane];
+    if (timer !== null) {
+      window.clearTimeout(timer);
+      peekTimers.current[pane] = null;
     }
-    setTasksHidden(true);
-    setTaskPaneOpen(false);
   }
 
-  function revealPane(which: "sidebar" | "tasks") {
-    if (which === "sidebar") setSidebarHidden(false);
-    else setTasksHidden(false);
+  /** 折叠是状态：点隐藏按钮后一直保持折叠，直到用户点「固定显示」。 */
+  function hidePane(pane: CompanionPaneKey) {
+    clearPeekTimer(pane);
+    edgeCooldown.current[pane] = Date.now() + EDGE_REVEAL_COOLDOWN_MS;
+    setHiddenPanes((current) => (current[pane] ? current : { ...current, [pane]: true }));
+    setPeekPanes((current) => (current[pane] ? { ...current, [pane]: false } : current));
+    if (pane === "tasks") setTaskPaneOpen(false);
+  }
+
+  /** 鼠标滑到窗口边界：只临时滑出，不改变隐藏设置。 */
+  function peekPane(pane: CompanionPaneKey) {
+    if (Date.now() < edgeCooldown.current[pane]) return;
+    clearPeekTimer(pane);
+    setPeekPanes((current) => (current[pane] ? current : { ...current, [pane]: true }));
+  }
+
+  /** 让滑出的那一栏常驻：清掉隐藏设置。 */
+  function pinPane(pane: CompanionPaneKey) {
+    clearPeekTimer(pane);
+    setHiddenPanes((current) => (current[pane] ? { ...current, [pane]: false } : current));
+    setPeekPanes((current) => (current[pane] ? { ...current, [pane]: false } : current));
+  }
+
+  /**
+   * 鼠标离开滑出的面板后延时收起。
+   * 鼠标一直停在面板里不触发，所以在里面操作不会被打断。
+   */
+  function schedulePeekHide(pane: CompanionPaneKey) {
+    if (!hiddenPanes[pane]) return;
+    clearPeekTimer(pane);
+    peekTimers.current[pane] = window.setTimeout(() => {
+      peekTimers.current[pane] = null;
+      setPeekPanes((current) => (current[pane] ? { ...current, [pane]: false } : current));
+    }, PEEK_HIDE_DELAY_MS);
   }
 
   async function controlDesire(action: "pause" | "resume") {
@@ -649,15 +718,21 @@ export default function CompanionWorkspace() {
   return (
     <div className="companion-workspace" ref={workspacePane} style={{
       // 三列宽度由变量驱动：折叠时置 0，拖拽时改这里，CSS 只负责消费（REQ-139）。
-      "--companion-sidebar-width": `${sidebarHidden ? 0 : paneWidths.sidebar}px`,
-      "--companion-tasks-width": `${tasksHidden ? 0 : paneWidths.tasks}px`,
+      "--companion-sidebar-width": `${sidebarCollapsed ? 0 : paneWidths.sidebar}px`,
+      "--companion-tasks-width": `${tasksCollapsed ? 0 : paneWidths.tasks}px`,
     } as CSSProperties}>
-      <aside className={`companion-workspace__sidebar ${sidebarHidden ? "is-collapsed" : ""}`}
-        aria-label="与 B 的会话列表" aria-hidden={sidebarHidden || undefined}>
+      <aside className={`companion-workspace__sidebar ${sidebarCollapsed ? "is-collapsed" : ""}`}
+        aria-label="与 B 的会话列表" aria-hidden={sidebarCollapsed || undefined}
+        style={sidebarCollapsed ? COLLAPSED_PANE_STYLE : undefined}
+        onMouseEnter={() => clearPeekTimer("sidebar")}
+        onMouseLeave={() => schedulePeekHide("sidebar")}>
         <div className="companion-workspace__sidebar-head">
           <div><strong>我的对话</strong><span>与 B 智能体协作</span></div>
-          <button type="button" className="companion-workspace__collapse-pane" title="隐藏会话列表"
-            aria-label="隐藏会话列表" onClick={() => hidePane("sidebar")}><ChevronLeft size={14} /></button>
+          {hiddenPanes.sidebar
+            ? <button type="button" className="companion-workspace__collapse-pane" title="固定显示会话列表"
+              aria-label="固定显示会话列表" onClick={() => pinPane("sidebar")}><Pin size={13} /></button>
+            : <button type="button" className="companion-workspace__collapse-pane" title="隐藏会话列表"
+              aria-label="隐藏会话列表" onClick={() => hidePane("sidebar")}><ChevronLeft size={14} /></button>}
         </div>
         <div className="companion-workspace__conversation-list">
           <button type="button" className="companion-workspace__new-conversation" onClick={() => void createConversation()}
@@ -672,7 +747,7 @@ export default function CompanionWorkspace() {
         </div>
       </aside>
 
-      {!sidebarHidden && <div className="companion-workspace__pane-resizer is-left" role="separator"
+      {!sidebarCollapsed && <div className="companion-workspace__pane-resizer is-left" role="separator"
         aria-orientation="vertical" aria-label="拖动调整会话列表宽度" title="拖动调整会话列表宽度"
         onPointerDown={(event) => startPaneResize("sidebar", event)} />}
 
@@ -690,7 +765,8 @@ export default function CompanionWorkspace() {
                 {projects.map((project) => <option key={project.id} value={project.id}>{project.title}</option>)}
               </select><ChevronDown size={13} aria-hidden="true" />
             </label>)}
-            <button type="button" className="companion-workspace__task-toggle" onClick={() => setTaskPaneOpen((open) => !open)}
+            <button type="button" className="companion-workspace__task-toggle"
+              onClick={() => { pinPane("tasks"); setTaskPaneOpen((open) => !open); }}
               aria-expanded={taskPaneOpen} aria-controls="companion-task-pane">A 任务 {tasks.length ? `· ${tasks.length}` : ""}</button>
           </div>
         </div>
@@ -790,17 +866,23 @@ export default function CompanionWorkspace() {
         </div>
       </section>
 
-      {!tasksHidden && <div className="companion-workspace__pane-resizer is-right" role="separator"
+      {!tasksCollapsed && <div className="companion-workspace__pane-resizer is-right" role="separator"
         aria-orientation="vertical" aria-label="拖动调整 A 执行台宽度" title="拖动调整 A 执行台宽度"
         onPointerDown={(event) => startPaneResize("tasks", event)} />}
 
       <aside id="companion-task-pane"
-        className={`companion-workspace__tasks ${taskPaneOpen ? "is-open" : ""} ${tasksHidden ? "is-collapsed" : ""}`}
-        aria-label="B 与 A 的任务对话" aria-hidden={tasksHidden || undefined}>
+        className={`companion-workspace__tasks ${taskPaneOpen ? "is-open" : ""} ${tasksCollapsed ? "is-collapsed" : ""}`}
+        aria-label="B 与 A 的任务对话" aria-hidden={tasksCollapsed || undefined}
+        style={tasksCollapsed ? COLLAPSED_PANE_STYLE : undefined}
+        onMouseEnter={() => clearPeekTimer("tasks")}
+        onMouseLeave={() => schedulePeekHide("tasks")}>
         <div className="companion-workspace__pane-head"><div className="companion-workspace__pane-heading"><span className="companion-workspace__task-icon"><Wrench size={17} /></span><div><strong>A 执行台</strong><span>B ↔ A · 任务对话与执行状态</span></div></div>
           <div className="companion-workspace__head-actions">
-            <button type="button" className="companion-workspace__collapse-pane is-tasks" title="隐藏 A 执行台"
-              aria-label="隐藏 A 执行台" onClick={() => hidePane("tasks")}><ChevronRight size={14} /></button>
+            {hiddenPanes.tasks
+              ? <button type="button" className="companion-workspace__collapse-pane is-tasks" title="固定显示 A 执行台"
+                aria-label="固定显示 A 执行台" onClick={() => pinPane("tasks")}><Pin size={13} /></button>
+              : <button type="button" className="companion-workspace__collapse-pane is-tasks" title="隐藏 A 执行台"
+                aria-label="隐藏 A 执行台" onClick={() => hidePane("tasks")}><ChevronRight size={14} /></button>}
             <button type="button" className="companion-workspace__close-tasks" onClick={() => setTaskPaneOpen(false)} aria-label="收起 A 任务"><X size={16} /></button>
           </div>
         </div>
@@ -837,13 +919,14 @@ export default function CompanionWorkspace() {
           <div className="companion-workspace__task-foot">这里显示 B 与 A 的消息，以及 A 每轮的思考和工具调用。</div>
         </>}
       </aside>
-      {/* 折叠后只在窗口边界留一条热区：鼠标滑到边界就把那一栏滑出来（REQ-139）。 */}
-      {sidebarHidden && <div className="companion-workspace__edge-reveal is-left" role="button" tabIndex={0}
-        aria-label="展开会话列表" title="展开会话列表"
-        onMouseEnter={() => revealPane("sidebar")} onFocus={() => revealPane("sidebar")} />}
-      {tasksHidden && <div className="companion-workspace__edge-reveal is-right" role="button" tabIndex={0}
-        aria-label="展开 A 执行台" title="展开 A 执行台"
-        onMouseEnter={() => revealPane("tasks")} onFocus={() => revealPane("tasks")} />}
+      {/* 折叠后只在窗口边界留一条热区：鼠标滑到边界先临时滑出，移开 2 秒再收起（REQ-140）。
+          键盘聚焦热区直接固定展开——键盘没有「滑过」这种临时状态。 */}
+      {hiddenPanes.sidebar && sidebarCollapsed && <div className="companion-workspace__edge-reveal is-left" role="button" tabIndex={0}
+        aria-label="滑出会话列表" title="滑出会话列表"
+        onMouseEnter={() => peekPane("sidebar")} onFocus={() => pinPane("sidebar")} />}
+      {hiddenPanes.tasks && tasksCollapsed && <div className="companion-workspace__edge-reveal is-right" role="button" tabIndex={0}
+        aria-label="滑出 A 执行台" title="滑出 A 执行台"
+        onMouseEnter={() => peekPane("tasks")} onFocus={() => pinPane("tasks")} />}
       <AuthAttentionQueue items={pendingAuth} onResolved={(item) => setResolvedAuth((previous) => [...previous, item.auth.requestId])} />
       {renameTarget && <TextInputDialog
         title="重命名对话"

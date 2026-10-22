@@ -512,8 +512,15 @@
 }
 .companion-workspace__collapse-pane:hover { background: var(--ink-surface-container-high); color: var(--ink-primary); }
 
+/* 折叠不能用 display:none：那会让该栏退出 grid 轨道、后面的列整体左移
+   （只折叠左栏时聊天区会被挤进 0 宽的第一列，看起来像右栏也一起坏了）。
+   保留轨道，把列宽交给变量归零，只裁掉内容。 */
 .companion-workspace__sidebar.is-collapsed,
-.companion-workspace__tasks.is-collapsed { display: none; }
+.companion-workspace__tasks.is-collapsed {
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+}
 
 /* 拖拽手柄骑在列边界上：绝对定位，不占 grid 轨道。
    手柄落在边界内侧 6px（而不是居中骑在线上），避免盖住两侧消息区贴边的滚动条。 */
