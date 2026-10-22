@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { ProcessFold, summarizeProcess } from "../agent/ProcessFold";
 import { ThoughtBlock } from "../agent/ThoughtBlock";
 import { ToolCallBlock } from "../agent/ToolCallBlock";
-import { applyThought, applyToolEnd, applyToolStart } from "../agent/streamBlocks";
+import { appendUiSurfaceSnapshot, applyThought, applyToolEnd, applyToolStart, parseUiSurface, RENDER_UI_TOOL } from "../agent/streamBlocks";
+import { A2uiSurfaceCard } from "../a2ui/A2uiSurface";
 import type { StreamBlock, ToolDisplay } from "../agent/types";
 import {
   listCompanionRunEvents, listCompanionRuns,
@@ -76,10 +77,16 @@ export function blocksFromRunEvents(events: CompanionRunEvent[]): StreamBlock[] 
     } else if (event.type === "tool_end" && typeof event.name === "string") {
       blocks = applyToolEnd(blocks, event.name, typeof event.output === "string" ? event.output : undefined,
         event.ok !== false, event.display as ToolDisplay | undefined);
+      if (event.name === RENDER_UI_TOOL && event.ok !== false) {
+        const snapshot = parseUiSurface(typeof event.output === "string" ? event.output : undefined);
+        if (snapshot) blocks = appendUiSurfaceSnapshot(blocks, snapshot);
+      }
     } else if (event.type === "commentary" && typeof event.content === "string") {
       blocks.push({ type: "commentary", text: event.content });
     } else if (event.type === "project_selection_required") {
       blocks.push({ type: "commentary", text: typeof event.reason === "string" ? event.reason : "需要先选择项目。" });
+    } else if (event.type === "project_switched") {
+      blocks.push({ type: "commentary", text: `B 已切换项目：${String(event.project_title || event.project_id)}${event.workspace_available === false ? "（无本地目录，文件工具使用独立草稿根）" : ""}` });
     } else if (event.type === "reflection" && typeof event.content === "string") {
       blocks.push({ type: "reflection", text: event.content });
     }
@@ -121,6 +128,10 @@ export function CompanionRunTrace({ run, events, role }: {
         {blocks.length === 0 && <div className="companion-workspace__run-note">{active ? "正在准备本轮调查…" : "本轮没有可展示的工具调用。"}</div>}
         {error && <div className="companion-workspace__run-note" role="alert">{error}</div>}
       </ProcessFold>
+      {blocks.some((block) => block.type === "ui_surface") && <div className="mt-3 flex min-w-0 flex-col gap-3">
+        {blocks.map((block) => block.type === "ui_surface"
+          ? <A2uiSurfaceCard key={block.snapshot.surfaceId} snapshot={block.snapshot} /> : null)}
+      </div>}
     </div>
   );
 }

@@ -92,6 +92,8 @@ _HOME_REACT_GUIDE = (
     "这是 B 的全局自主 home，不应要求用户把它永久绑定到一个项目。"
     "需要了解项目时使用 list_projects 分页查找，再按精确 project_id 使用 inspect_project "
     "查看项目目标、需求和任务；再用 read_project_file 列目录并分页读取该项目文本文件。"
+    "需要使用通用文件、编辑或项目工具时，单独调用 switch_project 选择当前轮次的项目；"
+    "切换成功后遵守该项目规则，再使用 edit_file 等工具。跨项目前再次切换，不能混用路径。"
     "给 A 派项目任务时，先确定精确 project_id；Host 会为该 A 任务固定独立项目作用域。"
     "不能把目录摘要冒充源码证据。"
 )

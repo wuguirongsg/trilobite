@@ -7,6 +7,12 @@ import type { ConvMeta } from "../agent/types";
 import type { CompanionDesire, CompanionMessage, CompanionRun, CompanionRunEvent, CompanionTask } from "./companionMessagesClient";
 import { unresolvedAuthEvents } from "./CompanionRunTrace";
 
+vi.hoisted(() => {
+  Object.defineProperty(window, "matchMedia", { configurable: true, value: () => ({
+    matches: false, addEventListener: () => {}, removeEventListener: () => {},
+  }) });
+});
+
 const mocks = vi.hoisted(() => ({
   index: [] as ConvMeta[],
   listProjects: vi.fn(),

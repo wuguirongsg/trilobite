@@ -31,20 +31,30 @@ _A_GUIDE = (
 
 
 def _a_report(narrative: str) -> tuple[str, str]:
-    """Accept only an explicit final control envelope; preserve legacy prose."""
+    """Unwrap the final explicit envelope, including prose before the JSON."""
     text = narrative.strip()
-    if text.startswith("```json") and text.endswith("```"):
-        text = text[7:-3].strip()
-    try:
-        report = json.loads(text)
-    except (TypeError, ValueError):
-        return "result", narrative
-    if not isinstance(report, dict) or report.get("kind") not in {"progress", "question", "result"}:
-        return "result", narrative
-    message = report.get("message")
-    if not isinstance(message, str) or not message.strip():
-        return "result", narrative
-    return report["kind"], message.strip()
+    decoder = json.JSONDecoder()
+    for start, char in enumerate(text):
+        if char != "{":
+            continue
+        try:
+            report, length = decoder.raw_decode(text[start:])
+        except ValueError:
+            continue
+        if text[start + length:].strip() not in {"", "```"}:
+            continue
+        if not isinstance(report, dict) or report.get("kind") not in {"progress", "question", "result"}:
+            continue
+        message = report.get("message")
+        if not isinstance(message, str) or not message.strip():
+            continue
+        prefix = text[:start].strip()
+        if prefix.endswith("```json"):
+            prefix = prefix[:-7].rstrip()
+        elif prefix.endswith("```"):
+            prefix = prefix[:-3].rstrip()
+        return report["kind"], "\n\n".join(part for part in (prefix, message.strip()) if part)
+    return "result", narrative
 
 
 class CompanionAProcessor:

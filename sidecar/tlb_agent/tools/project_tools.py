@@ -72,7 +72,7 @@ class ResolvedProjectScope:
     source: str  # conversation | plan | none
 
 
-_task_scope_session: ContextVar[tuple[str, str] | None] = ContextVar(
+_task_scope_session: ContextVar[tuple[str, str, str] | None] = ContextVar(
     "companion_task_scope_session", default=None,
 )
 
@@ -80,14 +80,26 @@ _task_scope_session: ContextVar[tuple[str, str] | None] = ContextVar(
 @contextmanager
 def bind_companion_task_scope(parent_session_id: str, scope_session_id: str | None):
     """Only the internal A runner may substitute its Host-issued task scope."""
-    if not scope_session_id:
-        yield
-        return
-    token = _task_scope_session.set((parent_session_id, scope_session_id))
+    token = _task_scope_session.set((parent_session_id, scope_session_id, "task") if scope_session_id else None)
     try:
         yield
     finally:
         _task_scope_session.reset(token)
+
+
+def set_companion_project_selection(parent_session_id: str, scope_session_id: str) -> None:
+    """The B run owner applies a verified grant on its own asyncio context."""
+    _task_scope_session.set((parent_session_id, scope_session_id, "selection"))
+
+
+def validate_companion_project_selection(session_id: str) -> None:
+    """Recheck the frozen root before B executes a tool in its selected project."""
+    override = _task_scope_session.get()
+    if override and override[0] == session_id and override[2] == "selection":
+        scope = resolve_scope_for_session(session_id)
+        from tlb_agent.core.workspace_context import workspace_project_id
+        if not scope.binding or scope.binding.project_id != workspace_project_id():
+            raise RuntimeError("companion_project_selection_changed")
 
 
 def capabilities_for_tier(tier: str) -> ModelCapabilities:
@@ -144,7 +156,7 @@ def resolve_scope_for_session(session_id: str | None) -> ResolvedProjectScope:
     if override and effective_id != session_id and binding is None:
         raise RuntimeError("companion_task_scope_unavailable")
     focus = _parse_focus(data.get("focus"))
-    return ResolvedProjectScope(effective_id, binding, focus, "task" if override and effective_id != session_id else "conversation" if binding else "none")
+    return ResolvedProjectScope(effective_id, binding, focus, override[2] if override and effective_id != session_id else "conversation" if binding else "none")
 
 
 def resolve_scope_for_plan(plan: Any) -> ResolvedProjectScope:
@@ -1191,6 +1203,24 @@ def build_unbound_project_discovery_tools(session_id: str | None = None) -> list
         ),
     ]
     if session_id == "companion:b:home":
+        from tlb_agent.core.companion_project_selection import current_b_project_run, prepare_b_project_switch
+
+        if current_b_project_run():
+            def _switch_project(project_id: str) -> str:
+                return json.dumps(prepare_b_project_switch(project_id), ensure_ascii=False)
+
+            result.append(StructuredTool.from_function(
+                name="switch_project",
+                description=(
+                    "切换 B 当前 ReAct 轮次的工作项目。先用 list_projects 确认精确 ID；"
+                    "每轮单独调用本工具，不要与读写工具放在同一批。成功后可使用 read_file、"
+                    "edit_file、shell_exec 和项目工具，所有相对路径以所选项目为根；"
+                    "必须遵守切换后返回的项目规则。无本地目录的项目只提供任务独立草稿根。"
+                    "不会改变用户会话绑定或任何 A 任务的项目；下一个 B 轮次重新选择。"
+                ),
+                func=_switch_project, args_schema=_CompanionProjectInspectArgs,
+            ))
+
         def _inspect_project(project_id: str) -> str:
             try:
                 data = host_client.inspect_companion_project(project_id, session_id)
