@@ -1,5 +1,7 @@
 # 决策索引
 
+[2026-10-22 16:42] DECISION B/A 长期运行治理借鉴评估：独立 Host 监督、存活/进展分离、租约门禁、统一预算和恢复对账；保留 B 完整 ReAct，均为 proposed，未改运行代码/启动长跑 → decisions/2026-10-22-companion-runtime-governance.md
+
 [2026-10-22 16:36] DONE B 目标 G01–G06 基础实现：用户多目标/固定默认、主运行观察、问题与子目标树、A 限流队列、B 验收/诊断/再规划和目标管理；Python136/UI43/TS/Rust/构建通过，真机长跑待验 → sessions/2026-10-22-1636.md
 
 [2026-10-22 16:22] FIX 伙伴工作台两栏折叠/边界滑出改为 flex + width 过渡（.22s），visibility 延迟切换、拖拽期关过渡、reduced-motion 禁用；新增 CSS 契约测试（node 环境读源码）→ commit f727d46

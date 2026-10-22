@@ -34,6 +34,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-22] [用户·DESIGN/proposed] 参考 Claude Science 长跑机制，为 B/A 补独立 Host 存活/进展监督、执行租约/代次与工具门禁、统一预算、在途取消及恢复对账。保留 B 完整 ReAct，定时检查不等于定时调用模型；具体阈值和扩大并发待验证。本次仅评估，未实现/排期/启动长跑，见 `.harness/registry/decisions/2026-10-22-companion-runtime-governance.md`。
+
 - [2026-10-22] [用户·BUILD/experimental] B 目标来源、分解与持续改进循环按 G01–G06 拆分并接入基础实现：用户多目标/建议确认、固定默认目标、真实主运行观察、问题分类去重、子目标依赖/验收、A 2/每目标1/每项目1 队列、B 验收/诊断/再规划和管理入口。Python136/UI43/TS/Rust/构建通过；真实模型、Tauri 长跑和实际改进收益待验。见 `docs/design/2026-10-22-companion-goal-implementation.md` 与 `docs/testing/2026-10-22-companion-goal-loop.md`。
 
 - [2026-10-22] [用户·FIX/experimental] B 的未绑定日常对话被错误要求选择项目：项目前置检查误扫描了含长期项目目标的内部信封。已让检查只读取当前触发消息，并把绑定横幅限制到最新用户轮次的真实项目选择事件；Python50/UI12/TS 通过，真实模型/桌面重发待验。
