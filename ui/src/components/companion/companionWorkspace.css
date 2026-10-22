@@ -1,9 +1,9 @@
 .companion-workspace {
   position: relative;
-  display: grid;
-  /* 列宽由行内 CSS 变量驱动：拖拽改宽度、隐藏置 0（REQ-139）。 */
-  grid-template-columns:
-    var(--companion-sidebar-width, 232px) minmax(0, 1fr) var(--companion-tasks-width, 380px);
+  display: flex;
+  /* 三栏宽度由行内 CSS 变量驱动：拖拽改宽度、折叠置 0（REQ-139）。
+     用 flex + width 过渡而不是 grid 列宽：width 的过渡在各 WebView 上都可靠，
+     折叠/滑出才会是「滑进滑出」而不是瞬间闪现（REQ-141）。 */
   min-height: 0;
   height: 100%;
   color: var(--ink-on-surface);
@@ -17,6 +17,42 @@
   min-width: 0;
   min-height: 0;
   flex-direction: column;
+}
+
+/* 左右两栏的宽度动画：折叠/滑出时在 0 与目标宽度之间过渡，
+   看起来才是「滑进滑出」，而不是内容瞬间消失、只剩一条空白列（REQ-141）。 */
+.companion-workspace__sidebar,
+.companion-workspace__tasks {
+  flex: 0 0 auto;
+  /* 过渡期间要裁掉内容，否则宽度变窄时内容会溢出到相邻栏上。 */
+  overflow: hidden;
+  transition:
+    width .22s cubic-bezier(.4, 0, .2, 1),
+    border-color .22s ease,
+    visibility 0s linear 0s;
+}
+.companion-workspace__sidebar { width: var(--companion-sidebar-width, 232px); }
+.companion-workspace__tasks { width: var(--companion-tasks-width, 380px); }
+/* 折叠时要在宽度收完之后才隐藏内容；否则内容先消失，动画期间只剩空白。 */
+.companion-workspace__sidebar.is-collapsed,
+.companion-workspace__tasks.is-collapsed {
+  border-color: transparent;
+  transition:
+    width .22s cubic-bezier(.4, 0, .2, 1),
+    border-color .22s ease,
+    visibility 0s linear .22s;
+}
+.companion-workspace__chat { flex: 1 1 auto; }
+
+/* 拖拽期间必须关掉过渡，否则宽度变化被缓动拖住，手感明显滞后。 */
+.companion-workspace.is-resizing .companion-workspace__sidebar,
+.companion-workspace.is-resizing .companion-workspace__tasks { transition: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .companion-workspace__sidebar,
+  .companion-workspace__tasks,
+  .companion-workspace__sidebar.is-collapsed,
+  .companion-workspace__tasks.is-collapsed { transition: none; }
 }
 
 .companion-workspace__sidebar {
@@ -345,10 +381,7 @@
   font-weight: 550;
 }
 
-.companion-workspace {
-  grid-template-columns: var(--companion-sidebar-width, 232px) minmax(0, 1fr) var(--companion-tasks-width, 380px);
-  background: var(--ink-surface);
-}
+.companion-workspace { background: var(--ink-surface); }
 .companion-workspace__sidebar { background: var(--ink-surface); }
 .companion-workspace__sidebar-head,
 .companion-workspace__pane-head { min-height: 61px; padding: 13px 18px; }
@@ -577,7 +610,7 @@
 }
 
 @media (max-width: 1050px) {
-  .companion-workspace { grid-template-columns: var(--companion-sidebar-width, 232px) minmax(0, 1fr); position: relative; }
+  .companion-workspace { position: relative; }
   /* 窄屏右栏是抽屉（宽度由 inset 决定），拖拽手柄与折叠按钮让位给原有开关。 */
   .companion-workspace__pane-resizer.is-right,
   .companion-workspace__collapse-pane.is-tasks { display: none; }
@@ -591,7 +624,7 @@
   .companion-window__header { gap: 7px; padding-inline: 10px; }
   .companion-window__mode { display: none; }
   /* 极窄窗口把侧栏压成图标栏；折叠（变量为 0）时同样归零。 */
-  .companion-workspace { grid-template-columns: min(var(--companion-sidebar-width, 232px), 96px) minmax(0, 1fr); }
+  .companion-workspace__sidebar { width: min(var(--companion-sidebar-width, 232px), 96px); }
   .companion-workspace__pane-resizer,
   .companion-workspace__collapse-pane { display: none; }
   .companion-workspace__sidebar-head { justify-content: center; padding: 11px 6px; }

@@ -582,8 +582,11 @@ describe("CompanionWorkspace", () => {
     await act(async () => {
       leftSplitter.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, cancelable: true, clientX: 240 }));
       window.dispatchEvent(new MouseEvent("pointermove", { clientX: 300 }));
-      window.dispatchEvent(new MouseEvent("pointerup", { clientX: 300 }));
     });
+    // 拖拽期间必须关掉宽度过渡（is-resizing），否则每帧宽度被缓动拖住、跟手感滞后。
+    expect(workspaceEl.className).toContain("is-resizing");
+    await act(async () => { window.dispatchEvent(new MouseEvent("pointerup", { clientX: 300 })); });
+    expect(workspaceEl.className).not.toContain("is-resizing");
     expect(workspaceEl.style.getPropertyValue("--companion-sidebar-width")).toBe("292px");
 
     const rightSplitter = workspaceEl.querySelector<HTMLElement>(".companion-workspace__pane-resizer.is-right")!;

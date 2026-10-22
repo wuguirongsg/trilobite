@@ -22,6 +22,7 @@ import {
   type CompanionDesire, type CompanionMessage, type CompanionRunEvent, type CompanionTask,
 } from "./companionMessagesClient";
 import "./companionWorkspace.css";
+import { CompanionGoalPanel } from "./CompanionGoalPanel";
 import { companionReportText } from "./companionReport";
 import {
   COMPANION_PANES_KEY, clampSidebarWidth, clampTasksWidth, parsePaneWidths, savePaneWidths,
@@ -124,6 +125,7 @@ function sameDesire(previous: CompanionDesire | null, next: CompanionDesire): bo
     && previous.pause_reason === next.pause_reason
     && previous.cycle_no === next.cycle_no
     && previous.waiting_task_id === next.waiting_task_id
+    && previous.goal_agenda?.revision === next.goal_agenda?.revision
     && previous.updated_at === next.updated_at;
 }
 
@@ -164,6 +166,8 @@ export default function CompanionWorkspace() {
   const [taskPaneOpen, setTaskPaneOpen] = useState(false);
   /** 顶部自驱目标条默认只占一行，依据与完成信号按需展开（REQ-139）。 */
   const [desireOpen, setDesireOpen] = useState(false);
+  const [goalsOpen, setGoalsOpen] = useState(false);
+  const requestedGoalTask = useRef<string | null>(null);
   /**
    * 左右两栏的折叠是「模式」而不是一次性动作（REQ-140）：
    * hidden 记用户设置的状态，peek 记鼠标滑到边界时的临时滑出；
@@ -176,6 +180,8 @@ export default function CompanionWorkspace() {
   const sidebarCollapsed = hiddenPanes.sidebar && !peekPanes.sidebar;
   const tasksCollapsed = hiddenPanes.tasks && !peekPanes.tasks;
   const [paneWidths, setPaneWidths] = useState<CompanionPaneWidths>(readStoredPaneWidths);
+  /** 拖拽期间要关掉宽度过渡，否则每帧宽度更新被缓动拖住，手感滞后（REQ-141）。 */
+  const [resizing, setResizing] = useState(false);
   const workspacePane = useRef<HTMLDivElement>(null);
   /** 每栏已铺开的时间线条数：> TIMELINE_WINDOW 时说明用户点过「显示更早」。 */
   const [bWindow, setBWindow] = useState(TIMELINE_WINDOW);
@@ -386,6 +392,7 @@ export default function CompanionWorkspace() {
   /** 拖拽分栏：pointer 监听挂在 window 上，指针移出窗口也能正常收尾（对齐 AgentPanel 的做法）。 */
   function startPaneResize(which: "sidebar" | "tasks", event: ReactPointerEvent<HTMLDivElement>) {
     event.preventDefault();
+    setResizing(true);
     const startX = event.clientX;
     const startWidths = paneWidths;
     const containerWidth = workspacePane.current?.clientWidth || window.innerWidth;
@@ -404,6 +411,7 @@ export default function CompanionWorkspace() {
       const widths = widthsAt(upEvent.clientX);
       setPaneWidths(widths);
       savePaneWidths(widths);
+      setResizing(false);
     };
     document.body.style.cursor = "col-resize";
     document.body.style.userSelect = "none";
@@ -513,7 +521,9 @@ export default function CompanionWorkspace() {
         const nextTasks = await listCompanionTasks(conversationId);
         if (!active) return;
         setTasks((previous) => (sameTasks(previous, nextTasks) ? previous : nextTasks));
-        setSelectedTaskId((selected) => selected && nextTasks.some((task) => task.task_id === selected)
+        const goalTask = requestedGoalTask.current;
+        if (goalTask && nextTasks.some((task) => task.task_id === goalTask)) requestedGoalTask.current = null;
+        setSelectedTaskId((selected) => goalTask && nextTasks.some((task) => task.task_id === goalTask) ? goalTask : selected && nextTasks.some((task) => task.task_id === selected)
           ? selected : nextTasks[0]?.task_id ?? null);
         setError((previous) => previous.startsWith("读取") ? "" : previous);
       } catch (cause) {
@@ -716,7 +726,7 @@ export default function CompanionWorkspace() {
   }
 
   return (
-    <div className="companion-workspace" ref={workspacePane} style={{
+    <div className={`companion-workspace ${resizing ? "is-resizing" : ""}`} ref={workspacePane} style={{
       // 三列宽度由变量驱动：折叠时置 0，拖拽时改这里，CSS 只负责消费（REQ-139）。
       "--companion-sidebar-width": `${sidebarCollapsed ? 0 : paneWidths.sidebar}px`,
       "--companion-tasks-width": `${tasksCollapsed ? 0 : paneWidths.tasks}px`,
@@ -783,7 +793,9 @@ export default function CompanionWorkspace() {
             <strong className="companion-workspace__desire-label">自驱目标</strong>
             <span className="companion-workspace__desire-state">{desireState}</span>
             <span className="companion-workspace__desire-line" title={desireLine}>{desireLine}</span>
-            {desire?.desire_id && !outdatedHost && !desireLoadError
+            {desire?.goal_agenda && <button type="button" className="companion-workspace__desire-expand" aria-expanded={goalsOpen}
+              onClick={() => setGoalsOpen((open) => !open)}>管理目标{desire.goal_agenda.goals.some((g) => g.status === "proposed") ? " · 待确认" : ""}</button>}
+            {desire?.desire_id && !desire.goal_agenda && !outdatedHost && !desireLoadError
               && <span className="companion-workspace__desire-tension">未满足 {Math.round(desire.tension * 100)}%</span>}
             {hasDesireDetail && <button type="button" className="companion-workspace__desire-expand"
               aria-expanded={desireOpen} aria-controls="companion-desire-detail"
@@ -802,11 +814,16 @@ export default function CompanionWorkspace() {
             <p><strong>B 的长期欲望</strong><span>{desireState}</span></p>
             {desire?.why_now && <small>依据：{desire.why_now}</small>}
             {desire?.success_signal && <small>完成信号：{desire.success_signal}</small>}
-            {desire?.desire_id && <small>未满足程度（B 估计）：{Math.round(desire.tension * 100)}%</small>}
+            {desire?.desire_id && !desire.goal_agenda && <small>未满足程度（B 估计）：{Math.round(desire.tension * 100)}%</small>}
             {desire?.pause_reason && desire.pause_reason !== "用户停止" && <small>当前等待：{desire.pause_reason}</small>}
             {conversationId !== COMPANION_HOME_ID && <button type="button" onClick={() => setConversationId(COMPANION_HOME_ID)}>查看自主轨迹</button>}
           </div>}
         </div>}
+        {goalsOpen && desire?.goal_agenda && <CompanionGoalPanel agenda={desire.goal_agenda} projects={projects}
+          onChange={setDesire} onClose={() => setGoalsOpen(false)} onOpenTask={(taskId) => {
+            requestedGoalTask.current = taskId;
+            setConversationId(COMPANION_HOME_ID); setSelectedTaskId(taskId); setTaskPaneOpen(true); pinPane("tasks");
+          }} />}
         {current && !isHomeConversation && !current.projectBinding && needsProjectSelection && <div className="companion-workspace__project-notice" role="status">
           <FolderKanban size={17} aria-hidden="true" />
           <div><strong>这段对话尚未绑定项目</strong><span>讨论普通问题可以继续；读取或修改项目文件前，请先选择项目。绑定从下一条消息开始生效。</span></div>
@@ -897,7 +914,7 @@ export default function CompanionWorkspace() {
                 <button type="button" onClick={() => void controlTask("resume")} disabled={!!controllingTaskId} aria-label="继续 A/B 任务"><Play size={13} />{selectedTask.status === "interrupted" ? "核对后继续" : "继续"}</button>}
             </div>
             <h2>{selectedTask.objective}</h2>
-            <p><strong>来源</strong>{selectedTask.origin === "desire" ? "B 主动发起 · 长期目标" : "用户委托"}</p>
+            <p><strong>来源</strong>{selectedTask.goal_source === "user" ? "用户长期目标" : selectedTask.goal_source === "default" ? "系统默认目标" : selectedTask.origin === "desire" ? "B 主动发起 · 长期目标" : "用户委托"}</p>
             <p><strong>项目</strong>{projects.find((project) => project.id === selectedTask.project_id)?.title ?? selectedTask.project_id ?? "未指定"}</p>
             <p><strong>完成信号</strong>{selectedTask.success_signal}</p>
             {selectedTask.status === "pausing" && <small>当前 A 轮次仍可能完成工具调用；结束后不会自动开始下一轮。</small>}
