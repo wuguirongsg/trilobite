@@ -81,6 +81,10 @@ CREATE TABLE IF NOT EXISTS companion_b_decisions (
     created_at REAL NOT NULL,
     FOREIGN KEY(trigger_message_id) REFERENCES companion_messages(message_id)
 );
+CREATE TABLE IF NOT EXISTS companion_a_dispatch (
+    task_id TEXT PRIMARY KEY,
+    started_at REAL NOT NULL
+);
 """
 
 
@@ -109,6 +113,11 @@ class CompanionMessageStore:
         with self._connect() as conn:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.executescript(_SCHEMA)
+            columns = {row[1] for row in conn.execute("PRAGMA table_info(companion_task_origins)")}
+            if "goal_source" not in columns:
+                conn.execute("ALTER TABLE companion_task_origins ADD COLUMN goal_source TEXT NOT NULL DEFAULT ''")
+        from tlb_agent.core.companion_goals import CompanionGoalStore
+        CompanionGoalStore(self.db_path)
 
     @contextmanager
     def _connect(self):
@@ -128,6 +137,7 @@ class CompanionMessageStore:
         self, *, task_id: str, conversation_id: str, objective: str,
         success_signal: str, project_id: str | None, binding_version: int | None,
         origin: Literal["user", "desire"] = "user", desire_id: str | None = None,
+        goal_source: str = "",
     ) -> dict[str, Any]:
         """Called by the future B scheduler, never from a public request body."""
         conversation_id = _conversation_id(conversation_id)
@@ -167,10 +177,10 @@ class CompanionMessageStore:
                 (task_id, conversation_id, project_id, binding_version,
                  objective, success_signal, time.time()),
             )
-            conn.execute("INSERT INTO companion_task_origins VALUES (?, ?, ?)",
-                         (task_id, origin, desire_id))
+            conn.execute("INSERT INTO companion_task_origins(task_id,origin,desire_id,goal_source) VALUES (?, ?, ?, ?)",
+                         (task_id, origin, desire_id, goal_source))
             return dict(conn.execute(
-                "SELECT t.*, o.origin, o.desire_id FROM companion_tasks t "
+                "SELECT t.*, o.origin, o.desire_id, o.goal_source FROM companion_tasks t "
                 "LEFT JOIN companion_task_origins o ON o.task_id=t.task_id WHERE t.task_id = ?", (task_id,)
             ).fetchone())
 
@@ -179,7 +189,7 @@ class CompanionMessageStore:
         task_id = _text(task_id, "task_id", 128)
         with self._connect() as conn:
             row = conn.execute(
-                "SELECT t.*, o.origin, o.desire_id FROM companion_tasks t "
+                "SELECT t.*, o.origin, o.desire_id, o.goal_source FROM companion_tasks t "
                 "LEFT JOIN companion_task_origins o ON o.task_id=t.task_id "
                 "WHERE t.task_id = ? AND t.conversation_id = ?",
                 (task_id, conversation_id),
@@ -194,7 +204,7 @@ class CompanionMessageStore:
             raise ValueError("invalid_task_page")
         with self._connect() as conn:
             rows = conn.execute(
-                "SELECT t.*, o.origin, o.desire_id FROM companion_tasks t "
+                "SELECT t.*, o.origin, o.desire_id, o.goal_source FROM companion_tasks t "
                 "LEFT JOIN companion_task_origins o ON o.task_id=t.task_id "
                 "WHERE t.conversation_id = ? ORDER BY t.created_at DESC, t.rowid DESC LIMIT ?",
                 (conversation_id, limit),
@@ -361,6 +371,52 @@ class CompanionMessageStore:
                 "AND m.seq > COALESCE(c.consumed_seq, 0)"
             ).fetchall()
         return [row[0] for row in rows]
+
+    def claim_a_task(self, task_id: str) -> dict[str, Any] | None:
+        """Atomic admission: two A runs, one per goal/project, fair durable queue."""
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            running = conn.execute("SELECT t.*,o.desire_id FROM companion_tasks t LEFT JOIN companion_task_origins o "
+                                   "ON o.task_id=t.task_id WHERE status IN ('running','pausing','awaiting_auth')").fetchall()
+            if len(running) >= 2:
+                return None
+            stopped = False
+            if conn.execute("SELECT 1 FROM sqlite_master WHERE name='companion_desire_state'").fetchone():
+                state = conn.execute("SELECT enabled FROM companion_desire_state WHERE conversation_id='companion:b:home'").fetchone()
+                stopped = state is not None and not state[0]
+            candidates = conn.execute("SELECT t.*,o.origin,o.desire_id,o.goal_source,g.priority,g.status AS goal_status,"
+                                      "g.version AS goal_version,l.goal_version AS task_goal_version,n.status AS node_status "
+                                      "FROM companion_tasks t LEFT JOIN companion_task_origins o ON o.task_id=t.task_id "
+                                      "LEFT JOIN companion_goal_task_links l ON l.task_id=t.task_id "
+                                      "LEFT JOIN companion_goals g ON g.goal_id=l.goal_id "
+                                      "LEFT JOIN companion_goal_nodes n ON n.node_id=l.node_id WHERE t.status='queued' "
+                                      "AND EXISTS(SELECT 1 FROM companion_messages m LEFT JOIN companion_cursors c "
+                                      "ON c.thread_id=m.thread_id AND c.recipient='agent_a' WHERE m.task_id=t.task_id "
+                                      "AND m.recipient='agent_a' AND m.seq>COALESCE(c.consumed_seq,0))").fetchall()
+            served = {r["bucket"]: r["last_at"] for r in conn.execute(
+                "SELECT COALESCE(o.desire_id,d.task_id) AS bucket,MAX(d.started_at) AS last_at "
+                "FROM companion_a_dispatch d LEFT JOIN companion_task_origins o ON o.task_id=d.task_id GROUP BY bucket")}
+            eligible = []
+            for candidate in candidates:
+                if candidate["origin"] == "desire" and stopped:
+                    continue
+                if candidate["goal_source"] and (candidate["goal_status"] != "active" or
+                        candidate["goal_version"] != candidate["task_goal_version"] or candidate["node_status"] != "running"):
+                    continue
+                if any((candidate["project_id"] is not None and r["project_id"] == candidate["project_id"]) or
+                       (candidate["desire_id"] is not None and r["desire_id"] == candidate["desire_id"]) for r in running):
+                    continue
+                eligible.append(candidate)
+            eligible.sort(key=lambda r: (r["goal_source"] == "default", -(r["priority"] or 0),
+                                         served.get(r["desire_id"] or r["task_id"], 0), r["created_at"]))
+            if not eligible or eligible[0]["task_id"] != task_id:
+                return None
+            conn.execute("UPDATE companion_tasks SET status='running' WHERE task_id=? AND status='queued'", (task_id,))
+            conn.execute("INSERT INTO companion_a_dispatch VALUES (?,?) ON CONFLICT(task_id) DO UPDATE SET started_at=excluded.started_at",
+                         (task_id, time.time()))
+            result = dict(eligible[0])
+            result["status"] = "running"
+            return result
 
     def next_b_message(self, conversation_id: str) -> dict[str, Any] | None:
         conversation_id = _conversation_id(conversation_id)

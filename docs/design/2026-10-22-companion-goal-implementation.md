@@ -1,6 +1,6 @@
 # B 目标来源、分解与持续改进循环实施计划
 
-- 状态：planned → 按下表逐项 implemented / experimental；真实长跑单列验收。
+- 状态：G01–G06 基础代码已实现（implemented）；真实模型、Tauri 与长期改进效果仍为 experimental，单列验收。
 - 需求：`docs/requirements/2026-10-22-companion-b-goal-hierarchy.md`。
 - 本次用户已授权拆分并实现，不再等待第二次立项确认。
 

@@ -533,6 +533,29 @@ pub async fn control_companion_desire(
 /// Host-gated read for later B-chat and A/B trace views. The sidecar query
 /// also filters by the parent conversation, so a foreign thread stays hidden.
 #[tauri::command]
+pub async fn mutate_companion_goal(
+    payload: serde_json::Value,
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+) -> Result<serde_json::Value, String> {
+    require_companion_window(&window, &state)?;
+    ensure_companion_home(&state)?;
+    let port = state.runtime.sidecar_port().ok_or("sidecar is not running")?;
+    let token = state.host_token.lock().map_err(|e| e.to_string())?
+        .clone().ok_or("host token is not ready")?;
+    let response = reqwest::Client::new()
+        .post(format!("http://127.0.0.1:{port}/internal/companion/goals"))
+        .header("x-tlb-host-token", token)
+        .json(&payload)
+        .timeout(std::time::Duration::from_secs(10))
+        .send().await.map_err(|_| "companion goal service unavailable".to_string())?;
+    if !response.status().is_success() {
+        return Err(format!("目标变更失败（{}）：{}", response.status(), response.text().await.unwrap_or_default()));
+    }
+    response.json().await.map_err(|_| "invalid companion goal receipt".into())
+}
+
+#[tauri::command]
 pub async fn list_companion_messages(
     id: String,
     thread_id: String,

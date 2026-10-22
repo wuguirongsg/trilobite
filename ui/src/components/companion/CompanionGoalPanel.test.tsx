@@ -1,0 +1,76 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CompanionGoalPanel } from "./CompanionGoalPanel";
+import type { CompanionGoalAgenda } from "./companionMessagesClient";
+
+const mutate = vi.hoisted(() => vi.fn());
+vi.mock("./companionMessagesClient", () => ({ mutateCompanionGoal: mutate }));
+const fixture = (): CompanionGoalAgenda => ({
+  revision: "one", observation_count: 3, a_concurrency_limit: 2, queue: { running: 1, queued: 2 },
+  goals: [{ goal_id: "g1", source: "user", statement: "提升工具可靠性", success_signal: "复现用例通过",
+    status: "proposed", version: 2, priority: 1, project_id: null, reason: "", stage: "plan", nodes: [] },
+  { goal_id: "default", source: "default", statement: "根据真实运行改进系统", success_signal: "真实指标改善",
+    status: "active", version: 1, priority: -100, project_id: null, stage: "observe", reason: "等待新证据", nodes: [{
+      node_id: "n1", goal_id: "default", parent_id: null, depth: 1, title: "修复工具结果丢失", success_signal: "重放不丢失",
+      project_id: "p1", status: "evaluating", reason: "A 报告完成，等待 B 验证", task_id: "a1", attempts: 0,
+      evidence: ["main-run:r1"], dependencies: [],
+    }] }], evaluations: [{ seq: 1, goal_id: "default", node_id: "n1", kind: "evaluating", reason: "等待 B 对照标准验收", run_id: "r2" }],
+  issues: [{ issue_id: "issue1", goal_id: "default", title: "工具结果丢失", category: "system", rationale: "真实主对话复现", verification: "重连测试" }],
+});
+
+describe("CompanionGoalPanel", () => {
+  let container: HTMLDivElement; let root: Root;
+  const onChange = vi.fn(), onOpenTask = vi.fn();
+  beforeEach(() => {
+    vi.clearAllMocks();
+    (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    container = document.createElement("div"); document.body.appendChild(container); root = createRoot(container);
+    mutate.mockResolvedValue({ goal_agenda: fixture() });
+  });
+  afterEach(() => { act(() => root.unmount()); container.remove(); });
+  async function render(agenda = fixture()) {
+    await act(async () => { root.render(<CompanionGoalPanel agenda={agenda} projects={[]} onChange={onChange} onClose={() => {}} onOpenTask={onOpenTask} />); });
+  }
+  function button(text: string) { return Array.from(container.querySelectorAll("button")).find((b) => b.textContent === text)!; }
+  function input(label: string, value: string) {
+    const node = Array.from(container.querySelectorAll("label")).find((l) => l.textContent === label)!;
+    const field = container.querySelector<HTMLTextAreaElement>(`[id='${node.htmlFor}']`)!;
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, value);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  it("shows real source, queue, node criteria, provenance and evaluation without editable default root", async () => {
+    await render();
+    expect(container.textContent).toContain("主 Agent 观察 3 条 · A 1/2 · 排队 2");
+    expect(container.textContent).toContain("待确认"); expect(container.textContent).toContain("待 B 验收");
+    expect(container.textContent).toContain("main-run:r1"); expect(container.textContent).toContain("等待 B 对照标准验收");
+    const defaultRoot = Array.from(container.querySelectorAll("article")).find((a) => a.textContent?.includes("系统默认"))!;
+    expect(defaultRoot.textContent).not.toContain("编辑"); expect(defaultRoot.textContent).not.toContain("结束目标");
+    await act(async () => button("查看 A 任务与执行记录").click());
+    expect(onOpenTask).toHaveBeenCalledWith("a1");
+  });
+  it("confirms a chat proposal using the displayed version", async () => {
+    await render();
+    await act(async () => { button("确认启用").click(); await Promise.resolve(); });
+    expect(mutate).toHaveBeenCalledWith({ operation: "confirm", goal_id: "g1", version: 2 });
+    expect(onChange).toHaveBeenCalled();
+  });
+  it("creates a user goal with an explicit completion criterion and optional project scope", async () => {
+    await render();
+    await act(async () => button("新建长期目标").click());
+    await act(async () => { input("目标", "改进失败恢复"); input("怎样算完成", "三种失败均能恢复"); });
+    await act(async () => { button("保存目标").click(); await Promise.resolve(); });
+    expect(mutate).toHaveBeenCalledWith({ operation: "create", statement: "改进失败恢复", success_signal: "三种失败均能恢复", project_id: null, priority: 0 });
+  });
+  it("keeps unsaved edits on conflict and does not claim success", async () => {
+    mutate.mockRejectedValue(new Error("goal_version_conflict"));
+    await render();
+    await act(async () => button("新建长期目标").click());
+    await act(async () => { input("目标", "保留我的编辑"); input("怎样算完成", "通过验证"); });
+    await act(async () => { button("保存目标").click(); await Promise.resolve(); });
+    expect(container.querySelector("[role='alert']")?.textContent).toContain("goal_version_conflict");
+    expect(container.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("保留我的编辑");
+    expect(onChange).not.toHaveBeenCalled();
+  });
+});

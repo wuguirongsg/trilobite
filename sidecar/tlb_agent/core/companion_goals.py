@@ -1,0 +1,471 @@
+"""Durable B goals, evidence, bounded plans and evaluations.
+
+Root authority is held by the user (or a fixed product default). B may only
+propose roots and evolve their plans. This ledger never grants workspace access.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import sqlite3
+import time
+import uuid
+from contextlib import contextmanager
+from pathlib import Path
+
+DEFAULT_GOAL_ID = "companion:system-improvement"
+DEFAULT_STATEMENT = "基于主智能体真实对话与执行中暴露的问题，持续改进 Trilobite。"
+DEFAULT_SUCCESS = "每个改进都有运行证据、明确问题、可复现验证和结果评估；无新证据时保持观察。"
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS companion_goals (
+ goal_id TEXT PRIMARY KEY, source TEXT NOT NULL, statement TEXT NOT NULL,
+ success_signal TEXT NOT NULL, project_id TEXT, priority INTEGER NOT NULL DEFAULT 0,
+ status TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1,
+ stage TEXT NOT NULL DEFAULT 'plan', reason TEXT NOT NULL DEFAULT '',
+ observation_seq INTEGER NOT NULL DEFAULT 0, cycle_no INTEGER NOT NULL DEFAULT 0,
+ next_wake_at REAL, last_scheduled_at REAL NOT NULL DEFAULT 0,
+ source_message_id TEXT UNIQUE, replaces_goal_id TEXT, replaces_version INTEGER,
+ last_run_id TEXT,
+ failures INTEGER NOT NULL DEFAULT 0,
+ created_at REAL NOT NULL, updated_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS companion_goal_nodes (
+ node_id TEXT PRIMARY KEY, goal_id TEXT NOT NULL REFERENCES companion_goals(goal_id),
+ goal_version INTEGER NOT NULL, parent_id TEXT, depth INTEGER NOT NULL,
+ title TEXT NOT NULL, success_signal TEXT NOT NULL, project_id TEXT,
+ dependencies_json TEXT NOT NULL, evidence_json TEXT NOT NULL,
+ signature TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'ready',
+ reason TEXT NOT NULL DEFAULT '', attempts INTEGER NOT NULL DEFAULT 0,
+ next_wake_at REAL, task_id TEXT, created_at REAL NOT NULL, updated_at REAL NOT NULL,
+ UNIQUE(goal_id, signature)
+);
+CREATE TABLE IF NOT EXISTS companion_goal_observations (
+ seq INTEGER PRIMARY KEY AUTOINCREMENT, evidence_id TEXT UNIQUE NOT NULL,
+ run_id TEXT NOT NULL, conversation_id TEXT NOT NULL, project_id TEXT,
+ payload_json TEXT NOT NULL, created_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS companion_goal_issues (
+ issue_id TEXT PRIMARY KEY, goal_id TEXT NOT NULL REFERENCES companion_goals(goal_id),
+ title TEXT NOT NULL, category TEXT NOT NULL, rationale TEXT NOT NULL,
+ evidence_json TEXT NOT NULL, verification TEXT NOT NULL, created_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS companion_goal_evaluations (
+ seq INTEGER PRIMARY KEY AUTOINCREMENT, goal_id TEXT NOT NULL, node_id TEXT,
+ kind TEXT NOT NULL, reason TEXT NOT NULL, evidence_json TEXT NOT NULL,
+ run_id TEXT, created_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS companion_goal_task_links (
+ task_id TEXT PRIMARY KEY, goal_id TEXT NOT NULL, node_id TEXT NOT NULL,
+ goal_version INTEGER NOT NULL, created_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS companion_goal_events (
+ seq INTEGER PRIMARY KEY AUTOINCREMENT, goal_id TEXT NOT NULL,
+ kind TEXT NOT NULL, detail_json TEXT NOT NULL, created_at REAL NOT NULL
+);
+"""
+
+
+def _text(value: str, limit: int = 4000) -> str:
+    if not isinstance(value, str) or not value.strip() or len(value) > limit:
+        raise ValueError("invalid_goal_text")
+    return value.strip()
+
+
+def _signature(text: str) -> str:
+    return hashlib.sha256(re.sub(r"\W+", "", text).casefold().encode()).hexdigest()
+
+
+class CompanionGoalStore:
+    def __init__(self, db_path: Path):
+        self.db_path = Path(db_path)
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        with self.connect() as conn:
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.executescript(_SCHEMA)
+            if "last_run_id" not in {row[1] for row in conn.execute("PRAGMA table_info(companion_goals)")}:
+                conn.execute("ALTER TABLE companion_goals ADD COLUMN last_run_id TEXT")
+            if "failures" not in {row[1] for row in conn.execute("PRAGMA table_info(companion_goals)")}:
+                conn.execute("ALTER TABLE companion_goals ADD COLUMN failures INTEGER NOT NULL DEFAULT 0")
+            now = time.time()
+            conn.execute("INSERT OR IGNORE INTO companion_goals(goal_id,source,statement,success_signal,"
+                         "status,priority,stage,reason,created_at,updated_at) VALUES (?,'default',?,?,'active',-100,"
+                         "'observe','等待主智能体真实运行证据',?,?)",
+                         (DEFAULT_GOAL_ID, DEFAULT_STATEMENT, DEFAULT_SUCCESS, now, now))
+
+    @contextmanager
+    def connect(self):
+        conn = sqlite3.connect(self.db_path, timeout=10)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys=ON")
+        try:
+            yield conn
+            conn.commit()
+        except BaseException:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+    @staticmethod
+    def event(conn, goal_id, kind, detail):
+        conn.execute("INSERT INTO companion_goal_events(goal_id,kind,detail_json,created_at) VALUES (?,?,?,?)",
+                     (goal_id, kind, json.dumps(detail, ensure_ascii=False), time.time()))
+
+    def goal(self, goal_id: str) -> dict:
+        with self.connect() as conn:
+            row = conn.execute("SELECT * FROM companion_goals WHERE goal_id=?", (goal_id,)).fetchone()
+        if row is None:
+            raise ValueError("goal_not_found")
+        return dict(row)
+
+    def save_user(self, *, statement: str, success_signal: str, project_id: str | None = None,
+                  priority: int = 0, goal_id: str | None = None, version: int | None = None,
+                  proposal_message_id: str | None = None) -> dict:
+        statement, success_signal = _text(statement), _text(success_signal)
+        if not -10 <= priority <= 10:
+            raise ValueError("invalid_goal_priority")
+        if project_id is not None and (not project_id.strip() or len(project_id) > 128):
+            raise ValueError("invalid_goal_project")
+        now = time.time()
+        with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            if proposal_message_id:
+                prior = conn.execute("SELECT goal_id FROM companion_goals WHERE source_message_id=?",
+                                     (proposal_message_id,)).fetchone()
+                if prior:
+                    return self.goal(prior[0])
+            if goal_id:
+                old = conn.execute("SELECT * FROM companion_goals WHERE goal_id=?", (goal_id,)).fetchone()
+                if old is None or old["source"] != "user":
+                    raise ValueError("user_goal_required")
+                if old["version"] != version:
+                    raise ValueError("goal_version_conflict")
+            if proposal_message_id or not goal_id:
+                if conn.execute("SELECT COUNT(*) FROM companion_goals WHERE source='user' AND status "
+                                "IN ('proposed','active','paused')").fetchone()[0] >= 32:
+                    raise ValueError("goal_limit_reached")
+                new_id = str(uuid.uuid4())
+                conn.execute("INSERT INTO companion_goals(goal_id,source,statement,success_signal,project_id,"
+                             "priority,status,source_message_id,replaces_goal_id,replaces_version,created_at,updated_at) "
+                             "VALUES (?,'user',?,?,?,?,?,?,?,?,?,?)",
+                             (new_id, statement, success_signal, project_id, priority,
+                              "proposed" if proposal_message_id else "active", proposal_message_id,
+                              goal_id, version, now, now))
+                goal_id = new_id
+            else:
+                conn.execute("UPDATE companion_goals SET statement=?,success_signal=?,project_id=?,priority=?,"
+                             "version=version+1,stage='plan',reason='',next_wake_at=NULL,updated_at=? WHERE goal_id=?",
+                             (statement, success_signal, project_id, priority, now, goal_id))
+                if (old["statement"], old["success_signal"], old["project_id"]) != (statement, success_signal, project_id):
+                    conn.execute("UPDATE companion_goal_nodes SET status='cancelled',reason='用户修订了主目标，旧验收仅作历史',"
+                                 "updated_at=? WHERE goal_id=?", (now, goal_id))
+                else:
+                    conn.execute("UPDATE companion_goal_nodes SET goal_version=? WHERE goal_id=?", (version + 1, goal_id))
+                    conn.execute("UPDATE companion_goal_task_links SET goal_version=? WHERE goal_id=?", (version + 1, goal_id))
+            self.event(conn, goal_id, "proposed" if proposal_message_id else "user_saved", {"version": version})
+        return self.goal(goal_id)
+
+    def control(self, goal_id: str, version: int, action: str) -> dict:
+        if action not in {"confirm", "pause", "resume", "end"}:
+            raise ValueError("invalid_goal_control")
+        goal = self.goal(goal_id)
+        if goal["source"] != "user" or goal["version"] != version:
+            raise ValueError("goal_version_conflict")
+        if action == "confirm" and goal["status"] != "proposed":
+            raise ValueError("goal_not_proposed")
+        if action != "confirm" and goal["status"] == "proposed" and action != "end":
+            raise ValueError("goal_confirmation_required")
+        if action == "confirm" and goal["replaces_goal_id"]:
+            target = self.save_user(statement=goal["statement"], success_signal=goal["success_signal"],
+                                    project_id=goal["project_id"], priority=goal["priority"],
+                                    goal_id=goal["replaces_goal_id"], version=goal["replaces_version"])
+            self.control(goal_id, version, "end")
+            return target
+        status = {"confirm": "active", "resume": "active", "pause": "paused", "end": "ended"}[action]
+        with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            changed = conn.execute("UPDATE companion_goals SET status=?,version=version+1,next_wake_at=NULL,"
+                                   "reason='',updated_at=? WHERE goal_id=? AND version=?",
+                                   (status, time.time(), goal_id, version)).rowcount
+            if changed != 1:
+                raise ValueError("goal_version_conflict")
+            # Control does not change the content contract or preempt A work.
+            conn.execute("UPDATE companion_goal_nodes SET goal_version=? WHERE goal_id=? AND status!='cancelled'",
+                         (version + 1, goal_id))
+            conn.execute("UPDATE companion_goal_task_links SET goal_version=? WHERE goal_id=?",
+                         (version + 1, goal_id))
+            if action == "resume":
+                conn.execute("UPDATE companion_goal_nodes SET status='evaluating',attempts=0,next_wake_at=NULL,"
+                             "reason='用户恢复，先核对已有结果' WHERE goal_id=? AND status='waiting'", (goal_id,))
+            self.event(conn, goal_id, action, {"version": version + 1})
+        return self.goal(goal_id)
+
+    def observe(self, *, evidence_id: str, run_id: str, conversation_id: str,
+                project_id: str | None, payload: dict) -> None:
+        with self.connect() as conn:
+            conn.execute("INSERT OR IGNORE INTO companion_goal_observations(evidence_id,run_id,conversation_id,"
+                         "project_id,payload_json,created_at) VALUES (?,?,?,?,?,?)",
+                         (evidence_id, run_id, conversation_id, project_id, json.dumps(payload, ensure_ascii=False), time.time()))
+
+    def observations(self, after_seq: int = 0) -> list[dict]:
+        with self.connect() as conn:
+            rows = conn.execute("SELECT * FROM companion_goal_observations WHERE seq>? ORDER BY seq LIMIT 16",
+                                (after_seq,)).fetchall()
+        return [{**dict(row), "payload": json.loads(row["payload_json"])} for row in rows]
+
+    def referenced_observations(self, goal_id: str) -> list[dict]:
+        with self.connect() as conn:
+            refs = set()
+            for row in conn.execute("SELECT evidence_json FROM companion_goal_issues WHERE goal_id=?", (goal_id,)):
+                refs.update(json.loads(row[0]))
+            if not refs:
+                return []
+            refs = sorted(refs)[:32]
+            rows = conn.execute("SELECT * FROM companion_goal_observations WHERE evidence_id IN (" +
+                                ",".join("?" for _ in refs) + ") ORDER BY seq", refs).fetchall()
+        return [{**dict(row), "payload": json.loads(row["payload_json"])} for row in rows]
+
+    def nodes(self, goal_id: str) -> list[dict]:
+        with self.connect() as conn:
+            rows = conn.execute("SELECT * FROM companion_goal_nodes WHERE goal_id=? ORDER BY created_at,rowid",
+                                (goal_id,)).fetchall()
+        return [{**dict(row), "dependencies": json.loads(row["dependencies_json"]),
+                 "evidence": json.loads(row["evidence_json"])} for row in rows]
+
+    def record_issues(self, goal_id: str, issues: list[dict], evidence_ids: set[str]) -> None:
+        goal = self.goal(goal_id)
+        with self.connect() as conn:
+            for issue in issues:
+                refs = issue.get("evidence_ids") or []
+                if not refs or not set(refs) <= evidence_ids:
+                    raise ValueError("issue_evidence_invalid")
+                if goal["source"] == "default" and not all(ref.startswith("main-run:") for ref in refs):
+                    raise ValueError("default_issue_requires_main_run")
+                if issue["category"] not in {"system", "environment", "model", "user"}:
+                    raise ValueError("invalid_issue_category")
+                self._issue(conn, goal_id, issue)
+
+    @staticmethod
+    def _issue(conn, goal_id: str, issue: dict) -> None:
+        issue_id = _signature(goal_id + issue["title"])
+        prior = conn.execute("SELECT evidence_json FROM companion_goal_issues WHERE issue_id=?", (issue_id,)).fetchone()
+        refs = sorted(set(issue["evidence_ids"]) | set(json.loads(prior[0]) if prior else []))[-32:]
+        rationale = _text(issue["rationale"])
+        if issue.get("expected_improvement"):
+            rationale += "\n预期改善：" + _text(issue["expected_improvement"])
+        conn.execute("INSERT INTO companion_goal_issues VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(issue_id) DO UPDATE SET "
+                     "category=excluded.category,rationale=excluded.rationale,evidence_json=excluded.evidence_json,"
+                     "verification=excluded.verification",
+                     (issue_id, goal_id, _text(issue["title"]), issue["category"], rationale,
+                      json.dumps(refs), _text(issue["verification"]), time.time()))
+
+    def add_plan(self, goal_id: str, version: int, steps: list[dict], issues: list[dict], reason: str,
+                 evidence_ids: set[str], replace_node_id: str | None = None) -> list[dict]:
+        if not 1 <= len(steps) <= 8:
+            raise ValueError("invalid_plan_size")
+        goal = self.goal(goal_id)
+        if goal["version"] != version or goal["status"] != "active":
+            raise ValueError("goal_version_conflict")
+        if goal["source"] == "default" and not issues:
+            raise ValueError("default_plan_requires_observed_issue")
+        now = time.time()
+        with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            current = conn.execute("SELECT version,status FROM companion_goals WHERE goal_id=?", (goal_id,)).fetchone()
+            if tuple(current) != (version, "active"):
+                raise ValueError("goal_version_conflict")
+            existing = {n["node_id"]: n for n in self.nodes(goal_id)}
+            if replace_node_id and replace_node_id not in existing:
+                raise ValueError("replacement_node_invalid")
+            original_ids = set(existing)
+            active_count = sum(n["status"] not in {"completed", "cancelled"} and n["node_id"] != replace_node_id for n in existing.values())
+            for issue in issues:
+                refs = issue.get("evidence_ids") or []
+                if not refs or not set(refs) <= evidence_ids:
+                    raise ValueError("issue_evidence_invalid")
+                if goal["source"] == "default" and not all(ref.startswith("main-run:") for ref in refs):
+                    raise ValueError("default_issue_requires_main_run")
+                category = issue.get("category")
+                if category not in {"system", "environment", "user", "model"}:
+                    raise ValueError("invalid_issue_category")
+                if goal["source"] == "default" and category != "system":
+                    raise ValueError("default_issue_not_system_defect")
+                self._issue(conn, goal_id, issue)
+            aliases: dict[str, str] = {}
+            for step in steps:
+                key = step["key"]
+                if key in aliases or key in existing:
+                    raise ValueError("duplicate_plan_key")
+                refs = step.get("evidence_ids") or []
+                if goal["project_id"] and step.get("project_id") and step["project_id"] != goal["project_id"]:
+                    raise ValueError("goal_project_scope_mismatch")
+                if not set(refs) <= evidence_ids:
+                    raise ValueError("plan_evidence_invalid")
+                parent = step.get("parent_id")
+                parent = aliases.get(parent, parent)
+                dependencies = [aliases.get(dep, dep) for dep in step.get("depends_on", [])]
+                if (parent and parent not in existing) or any(dep not in existing for dep in dependencies):
+                    raise ValueError("plan_dependency_invalid")
+                depth = existing[parent]["depth"] + 1 if parent else 1
+                if depth > 3:
+                    raise ValueError("plan_depth_limit")
+                signature = _signature(step["title"] + step["success_signal"])
+                duplicate = next((n for n in existing.values() if n["signature"] == signature and n["status"] != "cancelled"), None)
+                if duplicate:
+                    aliases[key] = duplicate["node_id"]
+                    continue
+                if active_count >= 16:
+                    raise ValueError("active_branch_limit")
+                active_count += 1
+                # A cancelled plan may be recreated after a user content revision.
+                signature = _signature(signature + str(version)) if any(n["signature"] == signature for n in existing.values()) else signature
+                node_id = str(uuid.uuid4())
+                conn.execute("INSERT INTO companion_goal_nodes(node_id,goal_id,goal_version,parent_id,depth,"
+                             "title,success_signal,project_id,dependencies_json,evidence_json,signature,created_at,updated_at) "
+                             "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                             (node_id, goal_id, version, parent, depth, _text(step["title"]),
+                              _text(step["success_signal"]), step.get("project_id") or goal["project_id"],
+                              json.dumps(dependencies), json.dumps(refs), signature, now, now))
+                aliases[key] = node_id
+                existing[node_id] = {"node_id": node_id, "depth": depth, "signature": signature, "status": "ready"}
+            if replace_node_id:
+                replacements = set(aliases.values()) - {replace_node_id}
+                for row in conn.execute("SELECT node_id,dependencies_json FROM companion_goal_nodes WHERE goal_id=?", (goal_id,)).fetchall():
+                    deps = set(json.loads(row["dependencies_json"]))
+                    if replace_node_id in deps:
+                        deps.remove(replace_node_id)
+                        if row["node_id"] in original_ids:
+                            deps.update(replacements)
+                        conn.execute("UPDATE companion_goal_nodes SET dependencies_json=? WHERE node_id=?",
+                                     (json.dumps(sorted(deps)), row["node_id"]))
+                graph = {r["node_id"]: json.loads(r["dependencies_json"]) for r in conn.execute(
+                    "SELECT node_id,dependencies_json FROM companion_goal_nodes WHERE goal_id=?", (goal_id,))}
+                visited, visiting = set(), set()
+                def visit(key):
+                    if key in visiting:
+                        raise ValueError("plan_dependency_cycle")
+                    if key in visited:
+                        return
+                    visiting.add(key)
+                    for dep in graph[key]:
+                        visit(dep)
+                    visiting.remove(key); visited.add(key)
+                for key in graph:
+                    visit(key)
+            conn.execute("UPDATE companion_goals SET stage='execute',reason=?,updated_at=? WHERE goal_id=?",
+                         (_text(reason), now, goal_id))
+            self.event(conn, goal_id, "planned", {"nodes": list(aliases.values()), "reason": reason})
+        return self.nodes(goal_id)
+
+    def due_goals(self) -> list[dict]:
+        with self.connect() as conn:
+            rows = conn.execute("SELECT * FROM companion_goals WHERE status='active' AND "
+                                "(next_wake_at IS NULL OR next_wake_at<=?) "
+                                "ORDER BY source='default',priority DESC,last_scheduled_at,created_at",
+                                (time.time(),)).fetchall()
+        return [dict(row) for row in rows]
+
+    def ready_node(self, goal_id: str) -> dict | None:
+        nodes = self.nodes(goal_id)
+        done = {n["node_id"] for n in nodes if n["status"] == "completed"}
+        # A root holds a single execution branch; its other nodes remain queued.
+        if any(n["status"] == "running" for n in nodes):
+            return None
+        for node in nodes:
+            if node["status"] in {"ready", "evaluating"} and set(node["dependencies"]) <= done:
+                return node
+            if node["status"] == "waiting" and node["next_wake_at"] and node["next_wake_at"] <= time.time():
+                return node
+        return None
+
+    def begin(self, goal_id: str, version: int, node_id: str | None, run_id: str | None = None) -> dict:
+        with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            if conn.execute("UPDATE companion_goals SET cycle_no=cycle_no+1,last_scheduled_at=?,updated_at=?,"
+                            "last_run_id=COALESCE(?,last_run_id),stage='running' "
+                            "WHERE goal_id=? AND status='active' AND version=?",
+                            (time.time(), time.time(), run_id, goal_id, version)).rowcount != 1:
+                raise ValueError("goal_version_conflict")
+            if node_id:
+                if conn.execute("UPDATE companion_goal_nodes SET status='running',updated_at=? WHERE node_id=? "
+                                "AND goal_id=? AND status IN ('ready','evaluating','waiting')",
+                                (time.time(), node_id, goal_id)).rowcount != 1:
+                    raise ValueError("node_not_ready")
+            self.event(conn, goal_id, "cycle_started", {"node_id": node_id})
+        return self.goal(goal_id)
+
+    def defer(self, goal_id: str, reason: str, *, delay: float | None = None,
+              observation_seq: int | None = None, stage: str = "wait") -> None:
+        with self.connect() as conn:
+            conn.execute("UPDATE companion_goals SET stage=?,reason=?,next_wake_at=?,"
+                         "observation_seq=COALESCE(?,observation_seq),updated_at=? WHERE goal_id=?",
+                         (stage, reason[:4000], time.time() + delay if delay is not None else None,
+                          observation_seq, time.time(), goal_id))
+
+    def finish_node(self, node_id: str, kind: str, reason: str, refs: list[str], *, run_id: str | None = None,
+                    delay: float | None = None, failure: bool = False) -> None:
+        if kind not in {"ready", "waiting", "evaluating", "completed", "cancelled"}:
+            raise ValueError("invalid_node_outcome")
+        with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            node = conn.execute("SELECT * FROM companion_goal_nodes WHERE node_id=?", (node_id,)).fetchone()
+            if node is None:
+                raise ValueError("node_not_found")
+            # User edits win over a model response from the old contract.
+            if node["status"] == "cancelled":
+                return
+            conn.execute("UPDATE companion_goal_nodes SET status=?,reason=?,evidence_json=?,"
+                         "attempts=attempts+?,next_wake_at=?,updated_at=? WHERE node_id=?",
+                         (kind, reason[:4000], json.dumps(refs), int(failure),
+                          time.time() + delay if delay is not None else None, time.time(), node_id))
+            conn.execute("INSERT INTO companion_goal_evaluations(goal_id,node_id,kind,reason,evidence_json,run_id,"
+                         "created_at) VALUES (?,?,?,?,?,?,?)",
+                         (node["goal_id"], node_id, kind, reason[:4000], json.dumps(refs), run_id, time.time()))
+
+    def link_task(self, goal: dict, node_id: str, task_id: str) -> None:
+        with self.connect() as conn:
+            conn.execute("INSERT OR IGNORE INTO companion_goal_task_links VALUES (?,?,?,?,?)",
+                         (task_id, goal["goal_id"], node_id, goal["version"], time.time()))
+            conn.execute("UPDATE companion_goal_nodes SET task_id=?,reason='等待 A 执行和 B 验收',updated_at=? "
+                         "WHERE node_id=? AND status='running'", (task_id, time.time(), node_id))
+
+    def task_link(self, task_id: str) -> dict | None:
+        with self.connect() as conn:
+            row = conn.execute("SELECT * FROM companion_goal_task_links WHERE task_id=?", (task_id,)).fetchone()
+        return dict(row) if row else None
+
+    def recover(self) -> None:
+        with self.connect() as conn:
+            if conn.execute("SELECT 1 FROM sqlite_master WHERE name='companion_tasks'").fetchone():
+                # An interrupted publication may leave a grant/task without its
+                # matching node link or durable B instruction. Never execute it.
+                conn.execute("UPDATE companion_tasks SET status='blocked' WHERE status='queued' AND task_id IN "
+                             "(SELECT t.task_id FROM companion_tasks t JOIN companion_task_origins o ON o.task_id=t.task_id "
+                             "WHERE o.goal_source!='' AND (NOT EXISTS(SELECT 1 FROM companion_goal_task_links l WHERE l.task_id=t.task_id) "
+                             "OR NOT EXISTS(SELECT 1 FROM companion_messages m WHERE m.task_id=t.task_id AND m.sender='agent_b')))" )
+            # Reconciliation checks the durable A/run ledger before taking action.
+            conn.execute("UPDATE companion_goal_nodes SET status='evaluating',reason='进程重启，先核对已有工具结果',"
+                         "updated_at=? WHERE status='running' AND task_id IS NULL", (time.time(),))
+            conn.execute("UPDATE companion_goals SET stage='reconcile',reason='上轮中断，先对账已有工具结果',"
+                         "next_wake_at=NULL,updated_at=? WHERE stage='running'", (time.time(),))
+
+    def snapshot(self) -> dict:
+        with self.connect() as conn:
+            goals = [dict(r) for r in conn.execute("SELECT * FROM companion_goals ORDER BY source='default',"
+                                                  "priority DESC,created_at")]
+            evaluations = [dict(r) for r in conn.execute("SELECT * FROM companion_goal_evaluations ORDER BY seq DESC LIMIT 50")]
+            issues = [dict(r) for r in conn.execute("SELECT * FROM companion_goal_issues ORDER BY created_at DESC LIMIT 50")]
+            observations = conn.execute("SELECT COUNT(*) FROM companion_goal_observations").fetchone()[0]
+            queue = {"running": 0, "queued": 0}
+            if conn.execute("SELECT 1 FROM sqlite_master WHERE name='companion_tasks'").fetchone():
+                queue["running"] = conn.execute("SELECT COUNT(*) FROM companion_tasks WHERE status IN ('running','pausing','awaiting_auth')").fetchone()[0]
+                queue["queued"] = conn.execute("SELECT COUNT(*) FROM companion_tasks WHERE status='queued'").fetchone()[0]
+        for goal in goals:
+            goal["nodes"] = self.nodes(goal["goal_id"])
+        for issue in issues:
+            issue["evidence_refs"] = json.loads(issue["evidence_json"])
+        return {"goals": goals, "evaluations": evaluations, "issues": issues,
+                "observation_count": observations, "a_concurrency_limit": 2, "queue": queue,
+                "revision": _signature(json.dumps([goals, evaluations, issues, observations, queue], sort_keys=True))}

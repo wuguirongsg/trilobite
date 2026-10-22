@@ -63,9 +63,11 @@ class CompanionAProcessor:
         self._workers: dict[str, asyncio.Task[None]] = {}
 
     def kick(self, task_id: str) -> None:
-        worker = self._workers.get(task_id)
-        if worker is None or worker.done():
-            self._workers[task_id] = asyncio.create_task(self._drain(task_id))
+        # Wake the durable queue, including older tasks eligible ahead of this one.
+        for pending_id in dict.fromkeys([task_id, *self.store.pending_a_tasks()]):
+            worker = self._workers.get(pending_id)
+            if worker is None or worker.done():
+                self._workers[pending_id] = asyncio.create_task(self._drain(pending_id))
 
     def recover_pending(self) -> None:
         self.store.mark_interrupted_tasks()
@@ -75,6 +77,7 @@ class CompanionAProcessor:
     async def _drain(self, task_id: str) -> None:
         thread_id = f"companion-task:{task_id}"
         retry_allowed = True
+        claimed = False
         try:
             while pending := self.store.unconsumed(thread_id=thread_id, recipient="agent_a", limit=1):
                 trigger = pending[0]
@@ -82,9 +85,10 @@ class CompanionAProcessor:
                 task = self.store.task_for_conversation(conversation_id, task_id)
                 if task["status"] != "queued":
                     return
-                task = self.store.set_task_status(
-                    conversation_id, task_id, "running", allowed=("queued",)
-                )
+                task = self.store.claim_a_task(task_id)
+                if task is None:
+                    return
+                claimed = True
                 request = self._request(trigger, task)
                 supervisor = get_chat_supervisor()
                 try:
@@ -115,9 +119,7 @@ class CompanionAProcessor:
                         raise RuntimeError("A run was not created")
                     finished = await supervisor.wait_for_run(result.run.run_id)
                     if finished is None or finished.status not in {"completed", "awaiting_auth"}:
-                        self.store.set_task_status(
-                            conversation_id, task_id, "interrupted", allowed=("running", "pausing")
-                        )
+                        self._report_failure(trigger, finished.error if finished else "missing run")
                         logger.error("A run interrupted for %s: %s", task_id, finished.error if finished else "missing run")
                         retry_allowed = False
                         return
@@ -149,15 +151,27 @@ class CompanionAProcessor:
             try:
                 task = self.store.task_for_conversation(trigger["conversation_id"], task_id)
                 if task["status"] in {"running", "pausing"}:
-                    self.store.set_task_status(
-                        trigger["conversation_id"], task_id, "interrupted", allowed=("running", "pausing")
-                    )
+                    self._report_failure(trigger, "A 执行器异常；先检查真实工具记录，不得盲目重放")
             except Exception:
                 logger.exception("Could not mark A task interrupted: %s", task_id)
         finally:
             self._workers.pop(task_id, None)
-            if retry_allowed and task_id in self.store.pending_a_tasks():
-                self.kick(task_id)
+            if claimed:
+                for pending_id in self.store.pending_a_tasks():
+                    if retry_allowed or pending_id != task_id:
+                        self.kick(pending_id)
+
+    def _report_failure(self, trigger: dict, reason: str) -> None:
+        self.store.append_agent(conversation_id=trigger["conversation_id"], task_id=trigger["task_id"],
+            channel="a_b", sender="agent_a", kind="blocked",
+            content=f"A 执行失败或中断：{reason}。可能已有工具副作用，B 应先核对执行记录和实际环境后再决定恢复。",
+            idempotency_key=f"a-result:{trigger['message_id']}")
+        current = self.store.task_for_conversation(trigger["conversation_id"], trigger["task_id"])
+        status = "paused" if current["status"] == "pausing" else "waiting_for_b"
+        self.store.finish_agent_turn(trigger, recipient="agent_a", task_status=status, allowed=("running", "pausing"))
+        from tlb_agent.core.companion_b import get_companion_b_processor
+        get_companion_b_processor().kick(trigger["conversation_id"])
+
 
     def _finalize(self, trigger: dict, run_id: str) -> None:
         conversation_id = trigger["conversation_id"]

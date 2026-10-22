@@ -199,7 +199,7 @@ def test_global_home_observes_project_pages_without_binding(monkeypatch, tmp_pat
     assert scope == (None, None)
 
 
-def test_workspace_becoming_available_wakes_failed_delegation(monkeypatch, tmp_path):
+def test_workspace_change_does_not_revive_legacy_automatically_generated_root(monkeypatch, tmp_path):
     path = tmp_path / "runs.db"
     desires = CompanionDesireStore(path)
     controller = CompanionAutonomyController(desires, CompanionMessageStore(path))
@@ -227,11 +227,12 @@ def test_workspace_becoming_available_wakes_failed_delegation(monkeypatch, tmp_p
 
     monkeypatch.setattr(controller, "_cycle", cycle)
     asyncio.run(controller.tick())
-    assert cycles == [(None, None)]
-    assert desires.state()["status"] == "active"
+    assert cycles == []
+    assert desires.state()["status"] == "paused"
+    assert controller.goal_runtime.store.snapshot()["goals"][0]["source"] == "default"
 
 
-def test_formation_runs_before_any_user_message(monkeypatch, tmp_path):
+def test_fixed_default_exists_before_user_chat_but_does_not_invent_project_work(monkeypatch, tmp_path):
     path = tmp_path / "runs.db"
     desires = CompanionDesireStore(path)
     messages = CompanionMessageStore(path)
@@ -257,17 +258,16 @@ def test_formation_runs_before_any_user_message(monkeypatch, tmp_path):
     monkeypatch.setattr(companion_autonomy, "_structured", form)
     asyncio.run(controller.tick())
     state = desires.state()
-    assert state["status"] == "active"
-    assert state["evidence"][0]["evidence_id"] == "project:one"
-    assert cycles == [(None, None)]
+    assert state["status"] == "no_goal"  # Historical desire table is no longer the goal source.
+    assert controller.goal_runtime.store.snapshot()["goals"][0]["source"] == "default"
+    assert cycles == []
     visible = messages.messages_after(HOME_CONVERSATION_ID,
                                       thread_id=f"{HOME_CONVERSATION_ID}:user-b")
-    assert len(visible) == 1 and visible[0]["sender"] == "agent_b"
-    assert visible[0]["kind"] == "desire_formed"
+    assert visible == []
     assert messages.pending_b_conversations() == []
 
 
-def test_unknown_project_status_can_prompt_readonly_investigation(monkeypatch, tmp_path):
+def test_unknown_project_status_alone_does_not_generate_an_improvement_goal(monkeypatch, tmp_path):
     path = tmp_path / "runs.db"
     controller = CompanionAutonomyController(CompanionDesireStore(path), CompanionMessageStore(path))
 
@@ -287,7 +287,9 @@ def test_unknown_project_status_can_prompt_readonly_investigation(monkeypatch, t
     monkeypatch.setattr(controller, "_cycle", cycle)
     monkeypatch.setattr(companion_autonomy, "_structured", form)
     asyncio.run(controller.tick())
-    assert controller.desires.state()["statement"] == "核实项目现状"
+    assert controller.desires.state()["statement"] == ""
+    goals = controller.goal_runtime.store.snapshot()["goals"]
+    assert len(goals) == 1 and goals[0]["nodes"] == []
 
 
 def test_autonomous_a_task_origin_is_visible_without_changing_message_sender(tmp_path):

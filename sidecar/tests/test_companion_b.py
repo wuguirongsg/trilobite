@@ -36,9 +36,9 @@ def test_b_project_gate_uses_current_message_not_background_goals(tmp_path, monk
 
     store = CompanionMessageStore(tmp_path / "runs.db")
     processor = CompanionBProcessor(store)
-    background = processor.desires.state()
-    background.update(statement="查看项目的 README.md，分析仓库并修复问题", status="paused")
-    monkeypatch.setattr(processor.desires, "state", lambda: background)
+    from tlb_agent.core.companion_goals import CompanionGoalStore
+    CompanionGoalStore(store.db_path).save_user(statement="查看项目的 README.md，分析仓库并修复问题",
+                                               success_signal="测试通过")
     trigger = store.append_user(
         conversation_id="companion:b:daily", content=content,
         idempotency_key="daily", project_id=None, binding_version=None,

@@ -10,7 +10,8 @@ import os
 import secrets
 
 from fastapi import APIRouter, Header, HTTPException, Query
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
+from tlb_agent.core.companion_goals import CompanionGoalStore, DEFAULT_GOAL_ID
 
 from tlb_agent.core.companion_b import get_companion_b_processor
 from tlb_agent.core.companion_a import get_companion_a_processor
@@ -46,6 +47,40 @@ class HostDesireControl(BaseModel):
     action: str
 
 
+class HostGoalMutation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    operation: str
+    goal_id: str | None = Field(default=None, max_length=128)
+    version: int | None = Field(default=None, ge=1)
+    statement: str = Field(default="", max_length=4000)
+    success_signal: str = Field(default="", max_length=4000)
+    project_id: str | None = Field(default=None, max_length=128)
+    priority: int = Field(default=0, ge=-10, le=10)
+
+
+def goal_state() -> dict:
+    desires = get_companion_desire_store()
+    legacy = desires.state()
+    agenda = CompanionGoalStore(desires.db_path).snapshot()
+    active = [g for g in agenda["goals"] if g["status"] == "active"]
+    focus = max(active, key=lambda g: g["last_scheduled_at"]) if any(g["last_scheduled_at"] for g in active) else next(
+        (g for g in active if g["source"] == "user"), next(g for g in agenda["goals"] if g["goal_id"] == DEFAULT_GOAL_ID))
+    agenda["focus_goal_id"] = focus["goal_id"]
+    pending = [n for n in focus["nodes"] if n["status"] not in {"completed", "cancelled"}]
+    running = next((n for n in pending if n["status"] == "running"), None)
+    awaiting = running and running["task_id"]
+    return {**legacy, "desire_id": focus["goal_id"], "statement": focus["statement"],
+            "why_now": "用户设定" if focus["source"] == "user" else "产品默认目标：只根据主智能体真实运行证据推进",
+            "success_signal": focus["success_signal"], "source": focus["source"],
+            "status": "paused" if not legacy["enabled"] or awaiting or focus["stage"] in {"wait", "observe"}
+                      else "running" if running else "active",
+            "pause_reason": "用户停止" if not legacy["enabled"] else
+                            "等待 A 执行和 B 验收" if awaiting else focus["reason"],
+            "tension": len(pending) / len(focus["nodes"]) if focus["nodes"] else 0,
+            "cycle_no": focus["cycle_no"], "waiting_task_id": running["task_id"] if running else None,
+            "next_wake_at": focus["next_wake_at"], "updated_at": focus["updated_at"], "goal_agenda": agenda}
+
+
 def _require_host(token: str | None) -> None:
     expected = os.environ.get("TLB_HOST_TOKEN")
     if not expected or not token or not secrets.compare_digest(token, expected):
@@ -58,7 +93,7 @@ def get_desire(conversation_id: str, x_tlb_host_token: str | None = Header(None)
     if conversation_id != HOME_CONVERSATION_ID:
         raise HTTPException(status_code=404, detail="desire_home_only")
     store = get_companion_desire_store()
-    return {"state": store.state(), "events": store.events(limit=100)}
+    return {"state": goal_state(), "events": store.events(limit=100)}
 
 
 @router.post("/desire/control")
@@ -67,9 +102,35 @@ def control_desire(body: HostDesireControl, x_tlb_host_token: str | None = Heade
     if body.conversation_id != HOME_CONVERSATION_ID:
         raise HTTPException(status_code=404, detail="desire_home_only")
     try:
-        return {"state": get_companion_desire_store().control(body.action)}
+        get_companion_desire_store().control(body.action)
+        if body.action == "resume":
+            for task_id in get_companion_message_store().pending_a_tasks():
+                get_companion_a_processor().kick(task_id)
+        return {"state": goal_state()}
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/goals")
+def mutate_goal(body: HostGoalMutation, x_tlb_host_token: str | None = Header(None)) -> dict:
+    _require_host(x_tlb_host_token)
+    goals = CompanionGoalStore(get_companion_desire_store().db_path)
+    try:
+        if body.operation in {"create", "update"}:
+            if body.operation == "update" and not body.goal_id:
+                raise ValueError("goal_id_required")
+            if body.operation == "create" and body.goal_id:
+                raise ValueError("new_goal_id_is_host_assigned")
+            goals.save_user(statement=body.statement, success_signal=body.success_signal,
+                            project_id=body.project_id, priority=body.priority,
+                            goal_id=body.goal_id, version=body.version)
+        else:
+            if not body.goal_id or body.version is None:
+                raise ValueError("goal_id_and_version_required")
+            goals.control(body.goal_id, body.version, body.operation)
+        return {"state": goal_state()}
+    except ValueError as exc:
+        raise HTTPException(status_code=409 if "conflict" in str(exc) else 400, detail=str(exc)) from exc
 
 
 @router.post("/messages/user")

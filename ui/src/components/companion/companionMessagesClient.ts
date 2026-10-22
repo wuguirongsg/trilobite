@@ -30,6 +30,7 @@ export interface CompanionTask {
   status: string;
   origin?: "user" | "desire" | null;
   desire_id?: string | null;
+  goal_source?: "user" | "default" | "";
   created_at: number;
 }
 
@@ -50,6 +51,36 @@ export interface CompanionDesire {
   waiting_task_id: string | null;
   next_wake_at: number | null;
   updated_at: number | null;
+  source?: "user" | "default";
+  goal_agenda?: CompanionGoalAgenda;
+}
+
+export interface CompanionGoalNode {
+  node_id: string; goal_id: string; parent_id: string | null; depth: number;
+  title: string; success_signal: string; project_id: string | null;
+  status: string; reason: string; task_id: string | null; attempts: number;
+  evidence: string[]; dependencies: string[];
+}
+export interface CompanionGoal {
+  goal_id: string; source: "user" | "default"; statement: string; success_signal: string;
+  status: string; version: number; priority: number; project_id: string | null;
+  reason: string; stage: string; nodes: CompanionGoalNode[];
+}
+export interface CompanionGoalAgenda {
+  focus_goal_id?: string;
+  revision: string; goals: CompanionGoal[]; observation_count: number; a_concurrency_limit: number;
+  evaluations: Array<{ seq: number; goal_id: string; node_id: string | null; kind: string; reason: string; run_id: string | null }>;
+  issues: Array<{ issue_id: string; goal_id: string; title: string; category: string; rationale: string; verification: string }>;
+  queue?: { running: number; queued: number };
+}
+export interface CompanionGoalMutation {
+  operation: "create" | "update" | "confirm" | "pause" | "resume" | "end";
+  goal_id?: string; version?: number; statement?: string; success_signal?: string;
+  project_id?: string | null; priority?: number;
+}
+export async function mutateCompanionGoal(payload: CompanionGoalMutation): Promise<CompanionDesire> {
+  const result = await invoke<{ state: CompanionDesire }>("mutate_companion_goal", { payload });
+  return result.state;
 }
 
 export async function ensureCompanionBHome(): Promise<ConvMeta> {

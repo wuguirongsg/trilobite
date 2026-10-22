@@ -130,10 +130,13 @@ class CompanionAutonomyController:
         self.desires = desires or get_companion_desire_store()
         self.messages = messages or get_companion_message_store()
         self._loop_task: asyncio.Task[None] | None = None
+        from tlb_agent.core.companion_goal_runtime import CompanionGoalRuntime
+        self.goal_runtime = CompanionGoalRuntime(self)
 
     def start(self) -> None:
         if self._loop_task is None or self._loop_task.done():
             self.desires.recover_running()
+            self.goal_runtime.store.recover()
             self._loop_task = asyncio.create_task(self._loop())
 
     async def stop(self) -> None:
@@ -218,72 +221,7 @@ class CompanionAutonomyController:
         return evidence, hashlib.sha256(raw.encode()).hexdigest(), (project_id, version)
 
     async def tick(self) -> None:
-        state = self.desires.state()
-        if not state["enabled"]:
-            return
-        evidence, fingerprint, scope = await self._observe()
-        if state["status"] == "paused":
-            state = self.desires.wake_for_new_evidence(fingerprint, evidence)
-        if state["status"] in {"paused", "active"} and state["waiting_task_id"]:
-            task = self.messages.task_for_conversation(HOME_CONVERSATION_ID, state["waiting_task_id"])
-            completed = task["status"] == "completed" or (
-                task["status"] == "waiting_for_user" and
-                self.messages.latest_a_kind(HOME_CONVERSATION_ID, task["task_id"]) == "result"
-            )
-            if state["status"] == "paused" and state["pause_reason"] == "等待 A 回报":
-                state = (self.desires.note_a_blocked(task["task_id"])
-                         if task["status"] in {"blocked", "interrupted"}
-                         else self.desires.wake_after_a(
-                             task["task_id"], "completed" if completed else task["status"]
-                         ))
-            elif state["status"] == "active":
-                state = (self.desires.reconcile_waiting_task(task["task_id"], completed)
-                         if task["status"] not in {"blocked", "interrupted"}
-                         else self.desires.reconcile_waiting_task(task["task_id"], False))
-        if state["status"] in {"no_goal", "satisfied"}:
-            if state["observation_hash"] == fingerprint:
-                return
-            actionable = [item for item in evidence if item["kind"] in {
-                "project_summary", "bound_task", "a_task",
-            }]
-            if not actionable:
-                self.desires.note_no_goal(fingerprint, "没有可形成可验证目标的授权环境证据")
-                return
-            proposal = await _structured(HOME_CONVERSATION_ID, None, DesireProposal,
-                                         _FORM_SYSTEM, {"evidence": actionable})
-            assert isinstance(proposal, DesireProposal)
-            if proposal.action == "none":
-                self.desires.note_no_goal(fingerprint, "当前证据不足以形成可验证目标")
-                return
-            by_id = {item["evidence_id"]: item for item in actionable}
-            selected = [by_id[key] for key in proposal.evidence_ids if key in by_id]
-            if len(selected) != len(set(proposal.evidence_ids)) or not selected:
-                self.desires.note_no_goal(fingerprint, "目标依据未通过来源校验")
-                return
-            selected.extend(item for item in evidence if item["kind"] == "authorized_project_binding"
-                            and item not in selected)
-            state = self.desires.form(
-                statement=proposal.statement, why_now=proposal.why_now,
-                success_signal=proposal.success_signal, tension=proposal.tension,
-                evidence=selected, observation_hash=fingerprint,
-            )
-            self.messages.append_agent(
-                conversation_id=HOME_CONVERSATION_ID, task_id=None,
-                channel="user_b", sender="agent_b", kind="desire_formed",
-                content=f"我根据当前环境形成目标：{state['statement']}\n\n依据：{state['why_now']}\n\n完成信号：{state['success_signal']}",
-                idempotency_key=f"desire-formed:{state['desire_id']}",
-            )
-        if state["status"] != "active" or (state["next_wake_at"] or 0) > time.time():
-            return
-        # A binding changed while this desire was live: its old evidence no
-        # longer authorizes a new cycle in the new project.
-        bound_evidence = [item for item in state["evidence"] if item["kind"] == "authorized_project_binding"]
-        original_scope = ((bound_evidence[0]["project_id"], bound_evidence[0]["binding_version"])
-                          if bound_evidence else (None, None))
-        if original_scope != scope:
-            self.desires.invalidate_scope("项目绑定发生变化，原目标依据已失效")
-            return
-        await self._cycle(scope)
+        await self.goal_runtime.tick()
 
     async def _cycle(self, scope: tuple[str | None, int | None]) -> None:
         await asyncio.to_thread(host_client.mark_companion_home_started)

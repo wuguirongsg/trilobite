@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import traceback
 from collections.abc import AsyncIterator
 from contextlib import aclosing
@@ -51,6 +52,8 @@ async def observe_chat(req: ChatRequest) -> AsyncIterator[dict]:
     run_status = "completed"
     run_error: str | None = None
     event_counts: dict[str, int] = {}
+    from tlb_agent.core.companion_observation import MainRunObservation
+    observation = MainRunObservation(req)
 
     try:
         async with aclosing(run_chat(req)) as stream:
@@ -59,12 +62,26 @@ async def observe_chat(req: ChatRequest) -> AsyncIterator[dict]:
                 if payload is None:
                     continue
                 event_type = str(payload.get("type") or "")
+                observation.event(payload)
                 event_counts[event_type] = event_counts.get(event_type, 0) + 1
                 if event_type == "error":
                     run_status = "failed"
                     run_error = str(payload.get("message") or "Chat run failed")
                 yield payload
+    except BaseException as exc:
+        run_status = "interrupted" if isinstance(exc, (asyncio.CancelledError, GeneratorExit)) else "failed"
+        run_error = type(exc).__name__
+        raise
     finally:
+        if observation.enabled:
+            try:
+                from tlb_agent.core.companion_desires import get_companion_desire_store
+                from tlb_agent.core.companion_goals import CompanionGoalStore
+                desire_store = get_companion_desire_store()
+                if desire_store.state()["enabled"]:
+                    await run_sync_write(observation.save, CompanionGoalStore(desire_store.db_path), run_status, run_error)
+            except Exception:
+                logging.getLogger(__name__).exception("Could not record public main-agent observation")
         # 条目4: 运行时确定性兜底写 run_summary（Agent 已写则跳过）
         if project_id:
             try:

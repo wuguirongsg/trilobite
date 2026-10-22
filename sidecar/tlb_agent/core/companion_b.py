@@ -32,6 +32,15 @@ from tlb_agent.deep_analysis.structured_output import invoke_structured_compat
 logger = logging.getLogger("tlb_agent.companion_b")
 
 
+class GoalProposal(BaseModel):
+    statement: str = Field(min_length=1, max_length=2000)
+    success_signal: str = Field(min_length=1, max_length=2000)
+    project_id: str | None = Field(default=None, max_length=128)
+    priority: int = Field(default=0, ge=-10, le=10)
+    goal_id: str | None = None
+    version: int | None = None
+
+
 class BDecision(BaseModel):
     action: Literal["reply_user", "message_a", "both", "wait"]
     task_id: str | None = Field(default=None, max_length=128)
@@ -40,6 +49,7 @@ class BDecision(BaseModel):
     objective: str = Field(default="", max_length=4000)
     success_signal: str = Field(default="", max_length=4000)
     message_a: str = Field(default="", max_length=16000)
+    goal_proposal: GoalProposal | None = None
 
     @model_validator(mode="after")
     def require_selected_messages(self) -> "BDecision":
@@ -66,6 +76,9 @@ _SYSTEM = (
     "（只填 projects.id 的裸值，不要带 project: 前缀）；"
     "既有任务沿用原任务的项目，普通已绑定对话沿用绑定项目。没有确认项目时先调查或向用户说明。"
     "用户任务属于用户委托，不要把它称作你的长期自主欲望。"
+    "goal_agenda 是当前长期目标账本；只有用户明确讨论设定或修订长期目标时，"
+    "才填写 goal_proposal，提供目标和可验证完成标准；修改时附原 goal_id 与 version。"
+    "这只是待用户确认的建议，不是已启用目标，不能派 A 执行该建议。普通问答和一次性任务不填写。"
     "b_long_term_desire 是你跨会话持久的自主目标状态；它不是当前用户消息，也不是 A 的任务。"
     "用户的日常聊天、知识问答或产品比较可以直接回复，无需绑定项目或委派 A；"
     "不要把历史任务或长期目标当作当前用户的项目操作请求。"
@@ -212,6 +225,17 @@ class CompanionBProcessor:
                 self.kick(conversation_id)
 
     async def _run_turn(self, req: ChatRequest, trigger: dict) -> AsyncIterator[dict]:
+        from tlb_agent.core.companion_goals import CompanionGoalStore
+        goals = CompanionGoalStore(self.store.db_path)
+        if trigger["sender"] == "agent_a" and goals.task_link(trigger["task_id"]):
+            # Delivery completion is distinct from goal acceptance. The autonomous
+            # B lane will investigate this result against the node's criteria.
+            self.store.finish_agent_turn(trigger, recipient="agent_b", task_status="completed" if trigger["kind"] == "result"
+                                         else "blocked" if trigger["kind"] == "blocked" else "waiting_for_user",
+                                         allowed=("waiting_for_b",))
+            yield {"type": "goal_evaluation_queued", "task_id": trigger["task_id"]}
+            yield {"type": "done"}
+            return
         saved = self.store.b_decision(trigger["message_id"])
         if saved is None:
             project_selection_reason: str | None = None
@@ -261,14 +285,22 @@ class CompanionBProcessor:
         yield {"type": "done"}
 
     def _context_envelope(self, conversation_id: str, trigger: dict) -> dict:
+        from tlb_agent.core.companion_goals import CompanionGoalStore
         context = self.store.recent_b_context(conversation_id, before=trigger)
         tasks = self.store.recent_tasks(conversation_id)
         desire = self.desires.state()
+        goal_agenda = CompanionGoalStore(self.store.db_path).snapshot()["goals"]
+        focus = next((g for g in goal_agenda if g["status"] == "active"), goal_agenda[-1])
+        desire = {**desire, "desire_id": focus["goal_id"], "statement": focus["statement"],
+                  "why_now": "用户设定" if focus["source"] == "user" else "固定的系统改进目标",
+                  "success_signal": focus["success_signal"], "cycle_no": focus["cycle_no"],
+                  "status": "active" if desire["enabled"] else "paused", "pause_reason": focus["reason"]}
         autonomous_tasks = (self.store.recent_tasks(HOME_CONVERSATION_ID, limit=5)
                             if conversation_id != HOME_CONVERSATION_ID else [])
         return {
             "trigger": {"source": trigger["sender"], "channel": trigger["channel"],
                         "task_id": trigger["task_id"], "message_id": trigger["message_id"]},
+            "goal_agenda": goal_agenda[:12],
             "messages": [{"source": message["sender"], "channel": message["channel"],
                           "task_id": message["task_id"], "kind": message["kind"],
                           "content": message["content"][:2000]} for message in context],
@@ -325,6 +357,16 @@ class CompanionBProcessor:
         conversation_id = trigger["conversation_id"]
         trigger_id = trigger["message_id"]
         from_a = trigger["channel"] == "a_b"
+        if trigger["sender"] == "user" and decision.goal_proposal:
+            from tlb_agent.core.companion_goals import CompanionGoalStore
+            proposal = CompanionGoalStore(self.store.db_path).save_user(
+                **decision.goal_proposal.model_dump(), proposal_message_id=trigger_id)
+            self.store.append_agent(conversation_id=conversation_id, task_id=None,
+                channel="user_b", sender="agent_b", kind="goal_proposed",
+                content=f"长期目标建议：{proposal['statement']}\n\n完成标准：{proposal['success_signal']}\n\n请在目标管理中确认后启用。",
+                idempotency_key=f"goal-proposed:{trigger_id}")
+            self.store.finish_agent_turn(trigger, recipient="agent_b")
+            return None
         task_id: str | None = trigger["task_id"] if from_a else None
         if from_a and self.store.task_for_conversation(conversation_id, task_id)["status"] in {
             "paused", "pausing", "interrupted"
