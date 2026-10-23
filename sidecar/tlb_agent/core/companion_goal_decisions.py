@@ -1,0 +1,215 @@
+"""Persistent, versioned human decisions; waiting never holds a model turn."""
+from __future__ import annotations
+
+import hashlib
+import json
+import time
+import uuid
+from pathlib import Path
+
+from tlb_agent.core.companion_goals import CompanionGoalStore
+from tlb_agent.core.companion_goal_policy import GoalPolicyStore
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS companion_goal_decisions (
+ decision_id TEXT PRIMARY KEY, fingerprint TEXT UNIQUE NOT NULL,
+ goal_id TEXT NOT NULL, phase_id TEXT NOT NULL, node_id TEXT, task_id TEXT,
+ run_id TEXT NOT NULL, policy_version INTEGER NOT NULL,
+ status TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1,
+ reason TEXT NOT NULL, action_json TEXT NOT NULL, evidence_json TEXT NOT NULL,
+ benefit TEXT NOT NULL, verification TEXT NOT NULL, rollback TEXT NOT NULL,
+ note TEXT NOT NULL DEFAULT '', expires_at REAL NOT NULL,
+ created_at REAL NOT NULL, updated_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS companion_goal_decision_events (
+ seq INTEGER PRIMARY KEY AUTOINCREMENT, decision_id TEXT NOT NULL,
+ action TEXT NOT NULL, actor TEXT NOT NULL, detail_json TEXT NOT NULL, created_at REAL NOT NULL
+);
+"""
+
+
+class GoalDecisionStore:
+    def __init__(self, db_path):
+        self.policies = GoalPolicyStore(db_path)
+        self.goals = self.policies.goals
+        with self.goals.connect() as conn:
+            conn.executescript(_SCHEMA)
+            if 'goal_statement' not in {r[1] for r in conn.execute('PRAGMA table_info(companion_goal_decisions)')}:
+                conn.execute("ALTER TABLE companion_goal_decisions ADD COLUMN goal_statement TEXT NOT NULL DEFAULT ''")
+            for row in conn.execute("SELECT decision_id,goal_id,phase_id FROM companion_goal_decisions WHERE goal_statement='' ").fetchall():
+                archived = conn.execute('SELECT snapshot_json FROM companion_goal_phases WHERE phase_id=?', (row['phase_id'],)).fetchone()
+                snapshot = json.loads(archived[0]) if archived else {}
+                statement = snapshot.get('goal', {}).get('statement')
+                if not statement:
+                    goal = conn.execute('SELECT statement,phase_id FROM companion_goals WHERE goal_id=?', (row['goal_id'],)).fetchone()
+                    statement = goal['statement'] if goal and goal['phase_id'] == row['phase_id'] else '历史目标（原文未保存）'
+                conn.execute('UPDATE companion_goal_decisions SET goal_statement=? WHERE decision_id=?', (statement, row['decision_id']))
+
+    @staticmethod
+    def _decode(row):
+        if row is None:
+            raise ValueError('goal_decision_not_found')
+        data = dict(row)
+        data['action'] = json.loads(data.pop('action_json'))
+        data['evidence'] = json.loads(data.pop('evidence_json'))
+        return data
+
+    @staticmethod
+    def _event(conn, decision_id, action, detail, actor='human_host'):
+        conn.execute('INSERT INTO companion_goal_decision_events(decision_id,action,actor,detail_json,created_at) VALUES (?,?,?,?,?)',
+                     (decision_id, action, actor, json.dumps(detail, ensure_ascii=False), time.time()))
+
+    def propose(self, scope, receipt):
+        now = time.time()
+        with self.goals.connect() as conn:
+            conn.execute('BEGIN IMMEDIATE')
+            goal = conn.execute('SELECT * FROM companion_goals WHERE goal_id=? AND phase_id=? AND status=\'active\'',
+                                (scope.goal_id, scope.phase_id)).fetchone()
+            if goal is None:
+                raise ValueError('goal_phase_inactive')
+            prior = conn.execute('SELECT * FROM companion_goal_decisions WHERE fingerprint=?', (receipt['fingerprint'],)).fetchone()
+            node = conn.execute('SELECT * FROM companion_goal_nodes WHERE node_id=? AND phase_id=?', (scope.node_id, scope.phase_id)).fetchone()
+            if prior is None:
+                did = str(uuid.uuid4())
+                conn.execute('INSERT INTO companion_goal_decisions(decision_id,fingerprint,goal_id,phase_id,node_id,task_id,run_id,'
+                             'policy_version,status,reason,action_json,evidence_json,benefit,verification,rollback,expires_at,created_at,updated_at) '
+                             'VALUES (?,?,?,?,?,?,?,?,\'pending\',?,?,?,?,?,?,?,?,?)',
+                             (did, receipt['fingerprint'], scope.goal_id, scope.phase_id, scope.node_id, scope.task_id, scope.run_id,
+                              receipt['policy_version'], receipt['reason'], json.dumps(receipt['action'], ensure_ascii=False),
+                              node['evidence_json'] if node else '[]',
+                              '推进子目标：' + node['title'] if node else goal['statement'],
+                              node['success_signal'] if node else goal['success_signal'],
+                              '仅批准这次工具及参数；未包含发布、启用或重启。受管文本写入前宿主会保存原文件副本；回退需另行执行。外部副作用不能靠 Git 撤销。',
+                              now + 86400, now, now))
+                conn.execute('UPDATE companion_goal_decisions SET goal_statement=? WHERE decision_id=?', (goal['statement'], did))
+                self._event(conn, did, 'proposed', {'run_id': scope.run_id}, actor='runtime')
+            else:
+                did = prior['decision_id']
+                if prior['status'] == 'stale':
+                    conn.execute("UPDATE companion_goal_decisions SET status='pending',version=version+1,expires_at=?,note='旧决定已失效，本次重新审阅',run_id=?,updated_at=? WHERE decision_id=?", (now + 86400, scope.run_id, now, did))
+                    self._event(conn, did, 'renewed', {'run_id': scope.run_id}, actor='runtime')
+            # This is a control state, not an ordinary tool error/retry.
+            conn.execute("UPDATE companion_goals SET stage='awaiting_decision',reason=?,next_wake_at=NULL WHERE goal_id=? AND phase_id=?",
+                         ('等待你决定：' + receipt['reason'], scope.goal_id, scope.phase_id))
+            if node:
+                conn.execute("UPDATE companion_goal_nodes SET status='awaiting_decision',reason=?,updated_at=? WHERE node_id=?",
+                             ('等待你决定；决定记录 ' + did, now, scope.node_id))
+            result = conn.execute('SELECT * FROM companion_goal_decisions WHERE decision_id=?', (did,)).fetchone()
+        return self._decode(result)
+
+    def refresh(self):
+        now = time.time()
+        with self.goals.connect() as conn:
+            for row in conn.execute("SELECT d.*,g.phase_id AS current_phase,g.status AS goal_status,COALESCE(p.version,1) AS current_policy "
+                                    "FROM companion_goal_decisions d JOIN companion_goals g ON g.goal_id=d.goal_id "
+                                    "LEFT JOIN companion_goal_policies p ON p.goal_id=d.goal_id WHERE d.status IN ('pending','approved','deferred')").fetchall():
+                reason = ''
+                if row['phase_id'] != row['current_phase'] or row['goal_status'] in {'ended', 'completed'}:
+                    reason = '目标执行阶段已改变'
+                elif row['policy_version'] != row['current_policy']:
+                    reason = '目标行动规则已改变'
+                elif row['status'] != 'deferred' and row['expires_at'] <= now:
+                    reason = '决定有效期已过'
+                action = json.loads(row['action_json'])
+                if not reason and action.get('base_hash') is not None:
+                    path = Path(action['path'])
+                    try:
+                        actual = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() and path.stat().st_size <= 2*1024*1024 else 'missing'
+                        if path.resolve() != path or actual != action['base_hash']:
+                            reason = '基础文件版本或真实路径已改变'
+                    except OSError:
+                        reason = '基础文件已不可访问'
+                if reason:
+                    conn.execute("UPDATE companion_goal_decisions SET status='stale',version=version+1,note=?,updated_at=? WHERE decision_id=?", (reason, now, row['decision_id']))
+                    self._event(conn, row['decision_id'], 'stale', {'reason': reason}, actor='runtime')
+                    # Same phase can investigate the change; old approvals cannot run.
+                    self._wake(conn, row, reason)
+
+    @staticmethod
+    def _wake(conn, row, reason):
+        conn.execute("UPDATE companion_goals SET stage='execute',reason=?,next_wake_at=NULL WHERE goal_id=? AND phase_id=? AND status IN ('active','paused') AND stage='awaiting_decision'",
+                     (reason, row['goal_id'], row['phase_id']))
+        if row['node_id']:
+            conn.execute("UPDATE companion_goal_nodes SET status='evaluating',reason=?,next_wake_at=NULL WHERE node_id=? AND phase_id=? AND status='awaiting_decision'",
+                         (reason, row['node_id'], row['phase_id']))
+
+    def decide(self, decision_id: str, version: int, action: str, note: str = ''):
+        if action not in {'approve', 'reject', 'defer', 'adjust', 'reconsider', 'revoke'} or len(note) > 4000:
+            raise ValueError('invalid_goal_decision')
+        if action == 'adjust' and not note.strip():
+            raise ValueError('decision_adjustment_required')
+        self.refresh()
+        with self.goals.connect() as conn:
+            conn.execute('BEGIN IMMEDIATE')
+            row = conn.execute('SELECT * FROM companion_goal_decisions WHERE decision_id=?', (decision_id,)).fetchone()
+            data = self._decode(row)
+            last = conn.execute("SELECT action FROM companion_goal_decision_events WHERE decision_id=? AND actor='human_host' ORDER BY seq DESC LIMIT 1", (decision_id,)).fetchone()
+            if row['version'] != version:
+                if last and last[0] == action and row['version'] == version + 1:
+                    return data  # Same UI request replay, never replay the action.
+                raise ValueError('decision_version_conflict')
+            allowed = {'approve': {'pending'}, 'reject': {'pending', 'deferred'}, 'defer': {'pending'},
+                       'adjust': {'pending', 'deferred'}, 'reconsider': {'deferred', 'rejected', 'failed'}, 'revoke': {'approved', 'executing'}}
+            if row['status'] not in allowed[action]:
+                raise ValueError('decision_state_conflict')
+            goal = self.goals.goal(row['goal_id'])
+            if goal['phase_id'] != row['phase_id'] or goal['status'] in {'ended', 'completed'}:
+                raise ValueError('goal_phase_inactive')
+            if action == 'revoke' and conn.execute("SELECT 1 FROM sqlite_master WHERE name='companion_goal_broker_actions'").fetchone():
+                written = conn.execute("SELECT 1 FROM companion_goal_broker_actions WHERE decision_id=? AND status IN ('written','completed')", (decision_id,)).fetchone()
+                if written:
+                    raise ValueError('decision_action_already_executed')
+            if action == 'approve' and not data['action'].get('supported'):
+                raise ValueError('goal_action_execution_not_supported')
+            status = {'approve': 'approved', 'reject': 'rejected', 'defer': 'deferred', 'adjust': 'superseded',
+                      'reconsider': 'pending', 'revoke': 'rejected'}[action]
+            conn.execute('UPDATE companion_goal_decisions SET status=?,version=version+1,note=?,expires_at=?,updated_at=? WHERE decision_id=?',
+                         (status, note.strip(), time.time() + (3600 if action == 'approve' else 86400), time.time(), decision_id))
+            self._event(conn, decision_id, action, {'note': note.strip(), 'version': version + 1})
+            if action in {'approve', 'adjust'}:
+                self._wake(conn, row, '用户同意这次操作' if action == 'approve' else '用户调整要求：' + note.strip())
+            elif action == 'revoke':
+                conn.execute("UPDATE companion_goals SET stage='awaiting_decision',reason='用户撤销批准' WHERE goal_id=? AND phase_id=?", (row['goal_id'], row['phase_id']))
+                if row['node_id']:
+                    conn.execute("UPDATE companion_goal_nodes SET status='awaiting_decision',reason='用户撤销批准' WHERE node_id=?", (row['node_id'],))
+            result = conn.execute('SELECT * FROM companion_goal_decisions WHERE decision_id=?', (decision_id,)).fetchone()
+        return self._decode(result)
+
+    def for_goal(self, goal_id: str, phase_id: str) -> list[dict]:
+        with self.goals.connect() as conn:
+            rows = conn.execute('SELECT * FROM companion_goal_decisions WHERE goal_id=? AND phase_id=? ORDER BY created_at DESC LIMIT 24', (goal_id, phase_id)).fetchall()
+        return [self._decode(row) for row in rows]
+
+    def recover(self):
+        """A lost receipt never authorizes replay of an uncertain write."""
+        with self.goals.connect() as conn:
+            if not conn.execute("SELECT 1 FROM sqlite_master WHERE name='companion_goal_broker_actions'").fetchone():
+                return
+            for action in conn.execute("SELECT * FROM companion_goal_broker_actions WHERE status IN ('executing','written')").fetchall():
+                completed = action['status'] == 'written'
+                status = 'completed' if completed else 'failed'
+                if action['decision_id']:
+                    conn.execute("UPDATE companion_goal_decisions SET status=?,note='执行回执中断，恢复前先核对实际文件与工具记录',updated_at=? WHERE decision_id=? AND status='executing'",
+                                 (status, time.time(), action['decision_id']))
+                    row = conn.execute('SELECT * FROM companion_goal_decisions WHERE decision_id=?', (action['decision_id'],)).fetchone()
+                    if row:
+                        self._event(conn, row['decision_id'], 'reconciled', {'status': status}, actor='runtime')
+                        self._wake(conn, row, '执行曾中断，先核对已有结果，不能直接重放')
+                conn.execute('UPDATE companion_goal_broker_actions SET status=? WHERE action_id=?', (status, action['action_id']))
+            conn.execute('DELETE FROM companion_goal_write_leases')
+
+    def snapshot(self) -> list[dict]:
+        self.refresh()
+        with self.goals.connect() as conn:
+            rows = conn.execute("SELECT * FROM companion_goal_decisions ORDER BY status IN ('pending','approved','deferred') DESC,created_at DESC LIMIT 200").fetchall()
+            result = []
+            for row in rows:
+                data = self._decode(row)
+                if conn.execute("SELECT 1 FROM sqlite_master WHERE name='companion_goal_broker_actions'").fetchone():
+                    receipt = conn.execute('SELECT action_id,status,action_json FROM companion_goal_broker_actions WHERE decision_id=? ORDER BY created_at DESC LIMIT 1', (row['decision_id'],)).fetchone()
+                    if receipt:
+                        data['execution_receipt'] = {'action_id': receipt['action_id'], 'status': receipt['status'],
+                                                     'rollback_point': json.loads(receipt['action_json']).get('rollback_point')}
+                data['history'] = [dict(r) for r in conn.execute('SELECT action,actor,detail_json,created_at FROM companion_goal_decision_events WHERE decision_id=? ORDER BY seq', (row['decision_id'],))]
+                result.append(data)
+        return result

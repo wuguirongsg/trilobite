@@ -95,6 +95,14 @@ def _write_scoped(*, path: str, content: str, target: Path) -> dict:
     """
     from tlb_agent.core import trusted_roots, workspace_context
 
+    from tlb_agent.core.companion_goal_phases import current_execution
+    from tlb_agent.core.companion_goal_policy import current_action_id
+    if current_execution() is not None:
+        action_id = current_action_id()
+        if not action_id:
+            raise ValueError("goal_action_broker_required")
+        return host_client.write_companion_goal_file(action_id, content)
+
     resolved = target.resolve()
     run = workspace_context.current()
     process_vault = workspace_context.process_vault_root()
@@ -380,7 +388,21 @@ def search_files(
         ignore_root = vault if path_within(base, vault) else base
         spec = _gitignore_spec(ignore_root)
         limit = max(1, min(limit, 200))
-        max_scan = 20000
+        from tlb_agent.core.companion_goal_phases import current_execution
+        goal_scope = current_execution()
+        max_scan = 1000 if goal_scope else 20000
+        remaining_bytes = 8 * 1024 * 1024 if goal_scope else None
+        def permitted_scan_path(candidate):
+            if goal_scope is None:
+                return True
+            # The broker checked the base directory and policy prefixes. Every
+            # descendant still needs secret/symlink checks before reading bytes.
+            try:
+                parts = candidate.resolve().relative_to(vault.resolve()).parts
+            except ValueError:
+                return False
+            blocked = {".git", ".aws", ".ssh", ".codex", ".harness", ".trilobite", ".trilobite-dev", "trilobite-chat", "companion-backups", "keychains"}
+            return not any(p.lower() in blocked or p.lower() == ".env" or p.lower().startswith(".env.") for p in parts)
         results: list[str] = []
         scanned = 0
         skipped: list[str] = []
@@ -391,7 +413,7 @@ def search_files(
             dirnames[:] = sorted(
                 d for d in dirnames
                 if d not in _PRUNE_DIRS and not _ignored(spec, ignore_dir, d)
-                and path_within(Path(dirpath) / d, base)
+                and path_within(Path(dirpath) / d, base) and permitted_scan_path(Path(dirpath) / d)
             )
             for name in sorted(filenames):
                 if _ignored(spec, ignore_dir, name) or not _is_text_name(name):
@@ -404,9 +426,14 @@ def search_files(
                     continue
                 path = Path(dirpath) / name
                 try:
-                    if not path_within(path, base) or not path.is_file() or path.stat().st_size > MAX_TEXT_BYTES:
+                    if not permitted_scan_path(path) or not path_within(path, base) or not path.is_file() or path.stat().st_size > MAX_TEXT_BYTES:
                         continue
-                    lines = decode_text(path.read_bytes(), encoding)[0].splitlines()
+                    raw = path.read_bytes()
+                    if remaining_bytes is not None:
+                        remaining_bytes -= len(raw)
+                        if remaining_bytes < 0:
+                            break
+                    lines = decode_text(raw, encoding)[0].splitlines()
                 except ValueError as exc:
                     if len(skipped) < 5:
                         skipped.append(f"{rel_posix}: {exc}")
@@ -421,15 +448,16 @@ def search_files(
                             break
                 if len(results) >= limit or scanned >= max_scan:
                     break
-            if len(results) >= limit or scanned >= max_scan:
+            if len(results) >= limit or scanned >= max_scan or (remaining_bytes is not None and remaining_bytes < 0):
                 break
         diagnostics = "\n编码跳过（最多列出 5 项）：\n" + "\n".join(skipped) if skipped else ""
+        bounded = "\n自主轮次扫描上限已到；这不是全项目覆盖结论，请缩小目录继续。" if scanned >= max_scan or (remaining_bytes is not None and remaining_bytes < 0) else ""
         if not results:
-            return f"没有找到匹配「{query}」的内容。{diagnostics}"
+            return f"没有找到匹配「{query}」的内容。{diagnostics}{bounded}"
         header = f"搜索「{query}」，返回 {len(results)} 条"
         if len(results) >= limit:
             header += "（已达上限，可能被截断）"
-        return header + "：\n" + "\n".join(results) + diagnostics
+        return header + "：\n" + "\n".join(results) + diagnostics + bounded
     except ValueError as e:
         return str(e)
     except Exception as e:

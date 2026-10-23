@@ -252,8 +252,23 @@ class CompanionBProcessor:
         return reply
 
     async def _run_turn(self, req: ChatRequest, trigger: dict) -> AsyncIterator[dict]:
+        # Worker tasks inherit ContextVars at creation; user chat owns no
+        # autonomous goal even if an A/B scheduler happened to wake it.
+        from tlb_agent.core.companion_goal_phases import bind_execution
+        with bind_execution(None):
+            async for event in self._run_turn_body(req, trigger):
+                yield event
+
+    async def _run_turn_body(self, req: ChatRequest, trigger: dict) -> AsyncIterator[dict]:
         from tlb_agent.core.companion_goals import CompanionGoalStore
         goals = CompanionGoalStore(self.store.db_path)
+        if trigger["sender"] == "agent_a" and trigger["task_id"]:
+            task = self.store.task_for_conversation(trigger["conversation_id"], trigger["task_id"])
+            if task.get("origin") == "desire" and not goals.task_link(trigger["task_id"]):
+                self.store.finish_agent_turn(trigger, recipient="agent_b", task_status="blocked", allowed=("waiting_for_b", "waiting_for_user", "blocked"))
+                yield {"type": "goal_phase_archived", "task_id": trigger["task_id"]}
+                yield {"type": "done"}
+                return
         if trigger["sender"] == "agent_a" and goals.task_link(trigger["task_id"]):
             if not goals.task_is_current(trigger["task_id"]):
                 self.store.finish_agent_turn(trigger, recipient="agent_b", task_status="blocked", allowed=("waiting_for_b",))
@@ -323,7 +338,8 @@ class CompanionBProcessor:
                    if m["kind"] not in {"goal_update", "goal_failure", "autonomy_update"}
                    and not (m["task_id"] and (goals.task_link(m["task_id"]) or
                             self.store.task_for_conversation(conversation_id, m["task_id"]).get("origin") == "desire"))]
-        tasks = [t for t in self.store.recent_tasks(conversation_id) if goals.task_is_current(t["task_id"]) and not goals.task_link(t["task_id"])]
+        tasks = [t for t in self.store.recent_tasks(conversation_id) if t.get("origin") != "desire"
+                 and goals.task_is_current(t["task_id"]) and not goals.task_link(t["task_id"])]
         desire = self.desires.state()
         goal_agenda = [{k: g[k] for k in ("goal_id", "phase_id", "source", "statement", "success_signal", "status", "reason", "cycle_no")}
                        for g in goals.snapshot()["goals"] if g["status"] not in {"ended", "completed"}]
@@ -334,7 +350,7 @@ class CompanionBProcessor:
                   "status": "active" if desire["enabled"] else "paused", "pause_reason": focus["reason"]}
         autonomous_tasks = (self.store.recent_tasks(HOME_CONVERSATION_ID, limit=5)
                             if conversation_id != HOME_CONVERSATION_ID else [])
-        autonomous_tasks = [t for t in autonomous_tasks if goals.task_is_current(t["task_id"])]
+        autonomous_tasks = [t for t in autonomous_tasks if goals.task_is_current(t["task_id"]) and (t.get("origin") != "desire" or goals.task_link(t["task_id"]))]
         return {
             "trigger": {"source": trigger["sender"], "channel": trigger["channel"],
                         "task_id": trigger["task_id"], "message_id": trigger["message_id"]},

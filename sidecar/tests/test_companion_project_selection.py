@@ -172,3 +172,55 @@ def test_real_react_switch_rebuilds_tools_and_routes_edits(monkeypatch, tmp_path
     assert writes == (["p2"] if revoke_first else ["p1", "p2"])
     assert (roots["p1"] / "note.md").read_text() == ("before" if revoke_first else "after-one")
     assert (roots["p2"] / "note.md").read_text() == "after-two"
+
+
+def test_real_react_suspends_for_durable_goal_decision_without_popup_or_write(monkeypatch, tmp_path):
+    from tlb_agent.core.companion_goals import CompanionGoalStore
+    from tlb_agent.core.companion_goal_phases import GoalExecution, bind_execution
+    from tlb_agent.core.companion_goal_policy import GoalActionPending
+    from tlb_agent.core.companion_goal_decisions import GoalDecisionStore
+    roots = mock_projects(monkeypatch, tmp_path)
+    goals = CompanionGoalStore(tmp_path / 'runs.db')
+    goal = goals.save_user(statement='修改说明文件', success_signal='内容正确')
+    monkeypatch.setenv('TLB_REFLECTION_BEFORE_SAVE','false')
+    monkeypatch.setattr(agent,'_get_model_tier',lambda: 'full')
+    monkeypatch.setattr(agent,'_memory_prompt_blocks',lambda *a: '')
+    def resolve(req):
+        from types import SimpleNamespace
+        req._run_scope_resolved = SimpleNamespace(binding=None)
+        req._run_bound_workspace = None
+        return str(roots['p1']), 'p1', False, ''
+    monkeypatch.setattr(agent,'_resolve_run_workspace',resolve)
+    monkeypatch.setattr(agent,'_build_tools',lambda *a,**kw: [files.edit_file])
+    class Model:
+        def bind_tools(self,*a,**kw): return self
+        async def astream(self,*a,**kw):
+            raise AssertionError('must stop before final-answer inference')
+            yield AIMessageChunk(content='')
+    monkeypatch.setattr(agent,'get_llm',lambda *a,**kw: Model())
+    async def choose(*a,**kw):
+        yield {'type':'__message__','message':AIMessage(content='',tool_calls=[{'name':'edit_file','args':{'path':'note.md','old_str':'before','new_str':'changed'},'id':'edit-one'}])}
+    monkeypatch.setattr(agent,'_astream_message_with_thought',choose)
+    def check(payload):
+        assert payload['goal_id'] == goal['goal_id']
+        assert payload['workspace_root'] == str(roots['p1'])
+        assert payload['policy_version'] == 1
+        return {'kind':'ask','reason':'需要同意','policy_version':1,'fingerprint':'react-pending',
+                'action':{'tool':'edit_file','args':payload['args'],'supported':True,'class':'file_write','project_id':'p1'}}
+    monkeypatch.setattr(host_client,'check_companion_goal_action',check)
+    async def popup(*a,**kw): raise AssertionError('goal action must not enter transient popup/model approval')
+    monkeypatch.setattr(agent.approval_policy,'decide',popup)
+    async def collect():
+        events = []
+        req = ChatRequest(session_id='companion:b:home',origin='inner_b',messages=[],
+                          llm_override={'provider':'ollama','model':'test','baseUrl':'http://localhost:11434/v1'})
+        with bind_execution(GoalExecution(goals.db_path,goal['goal_id'],goal['phase_id'],req.run_id,policy_version=1)):
+            with pytest.raises(GoalActionPending):
+                async for chunk in agent.run_chat(req):
+                    events.append(json.loads(chunk.removeprefix('data: ').strip()))
+        return events
+    events = asyncio.run(collect())
+    assert not any(e['type'] == 'error' for e in events)
+    assert any(e['type'] == 'tool_end' and e.get('pending_decision') for e in events)
+    assert (roots['p1'] / 'note.md').read_text() == 'before'
+    assert GoalDecisionStore(goals.db_path).snapshot()[0]['status'] == 'pending'

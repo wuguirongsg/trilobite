@@ -204,13 +204,41 @@ class CompanionAProcessor:
         goals = CompanionGoalStore(self.store.db_path)
         link = goals.task_link(task_id)
         if link is None:
-            async for event in observe_chat(req):
-                yield event
+            with goals.connect() as conn:
+                legacy = conn.execute("SELECT 1 FROM companion_task_origins WHERE task_id=? AND origin='desire'", (task_id,)).fetchone()
+            if legacy:
+                yield {"type": "error", "message": "旧自主任务缺少目标阶段关联，仅保留历史；请在当前目标下重新规划。"}
+                yield {"type": "done"}
+                return
+            with bind_execution(None):
+                async for event in observe_chat(req):
+                    yield event
             return
-        scope = GoalExecution(self.store.db_path, link["goal_id"], link["phase_id"], req.run_id, link["node_id"], task_id)
+        from tlb_agent.core.companion_goal_policy import GoalPolicyStore
+        policy_version = GoalPolicyStore(self.store.db_path).get(link["goal_id"])["version"]
+        scope = GoalExecution(self.store.db_path, link["goal_id"], link["phase_id"], req.run_id, link["node_id"], task_id, policy_version)
         with bind_execution(scope):
-            async for event in observe_chat(req):
-                yield event
+            from tlb_agent.core.companion_goal_policy import GoalActionPending
+            try:
+                completed = False
+                async for event in observe_chat(req):
+                    if event.get("type") == "done":
+                        completed = True
+                    else:
+                        yield event
+                # A nested analysis may report a tool exception as text. The
+                # durable wait still wins over any model's completion narrative.
+                if goals.goal(link["goal_id"])["stage"] == "awaiting_decision":
+                    from tlb_agent.core.companion_goal_decisions import GoalDecisionStore
+                    waiting = GoalDecisionStore(self.store.db_path).for_goal(link["goal_id"], link["phase_id"])
+                    if waiting:
+                        raise GoalActionPending(waiting[0])
+                if completed:
+                    yield {"type": "done"}
+            except GoalActionPending as pending:
+                yield {"type": "companion_decision_required", "decision_id": pending.decision["decision_id"],
+                       "message": "该操作已保存在待你决定；A 释放执行槽。"}
+                yield {"type": "done"}
 
     def _report_failure(self, trigger: dict, reason: str) -> None:
         self.store.append_agent(conversation_id=trigger["conversation_id"], task_id=trigger["task_id"],
@@ -227,6 +255,17 @@ class CompanionAProcessor:
         conversation_id = trigger["conversation_id"]
         task_id = trigger["task_id"]
         events = get_chat_supervisor().events_after(run_id)
+        awaiting = next((event for event in events if event.get("type") == "companion_decision_required"), None)
+        if awaiting:
+            report = self.store.append_agent(conversation_id=conversation_id, task_id=task_id, channel="a_b", sender="agent_a",
+                kind="question", content="执行前需要用户决定，已保存待办：" + awaiting["decision_id"],
+                idempotency_key=f"a-result:{trigger['message_id']}")
+            current = self.store.task_for_conversation(conversation_id, task_id)
+            self.store.finish_agent_turn(trigger, recipient="agent_a", task_status="paused" if current["status"] == "pausing" else "waiting_for_user", allowed=("running", "pausing"))
+            # The durable decision already informed B's runtime; delivery must
+            # not block a later user message behind this non-runnable receipt.
+            self.store.finish_agent_turn(report, recipient="agent_b")
+            return
         # auth_required is an audit event, not a terminal failure. An approved
         # tool continues with tool_end, and a denial appears as a failed result.
         failure = next((event for event in events if event.get("type") in {
@@ -303,6 +342,15 @@ class CompanionAProcessor:
             project_id=task["project_id"],
             plugin_prompts=[_A_GUIDE, f"任务目标：{task['objective']}\n完成信号：{task['success_signal']}"],
         )
+        from tlb_agent.core.companion_goals import CompanionGoalStore
+        link = CompanionGoalStore(self.store.db_path).task_link(task["task_id"])
+        if link:
+            from tlb_agent.core.companion_goal_decisions import GoalDecisionStore
+            decisions = GoalDecisionStore(self.store.db_path)
+            request.plugin_prompts.append("本任务继承目标行动规则及当前阶段用户决定（只限明确的动作参数，不能扩大授权）：" + json.dumps({
+                "policy": decisions.policies.get(link["goal_id"]),
+                "decisions": decisions.for_goal(link["goal_id"], link["phase_id"]),
+            }, ensure_ascii=False))
         # A 只接 B 的结构化委托：项目门控看任务事实（是否固定 project_id +
         # 目标是否要求读写项目文件/仓库代码），不看委托正文里的词汇。
         request._project_selection_text = ""

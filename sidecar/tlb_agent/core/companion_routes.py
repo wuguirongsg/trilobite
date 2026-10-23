@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import os
 import secrets
+import hashlib
+import json
 
 from fastapi import APIRouter, Header, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
@@ -56,12 +58,24 @@ class HostGoalMutation(BaseModel):
     success_signal: str = Field(default="", max_length=4000)
     project_id: str | None = Field(default=None, max_length=128)
     priority: int = Field(default=0, ge=-10, le=10)
+    policy: dict | None = None
+    decision_id: str | None = Field(default=None, max_length=128)
+    action: str = ""
+    note: str = Field(default="", max_length=4000)
 
 
 def goal_state() -> dict:
     desires = get_companion_desire_store()
     legacy = desires.state()
+    from tlb_agent.core.companion_goal_decisions import GoalDecisionStore
+    decisions = GoalDecisionStore(desires.db_path)
+    inbox = decisions.snapshot()
     agenda = CompanionGoalStore(desires.db_path).snapshot()
+    for goal in agenda["goals"]:
+        goal["policy"] = decisions.policies.get(goal["goal_id"])
+    agenda["decisions"] = inbox
+    agenda["pending_decision_count"] = sum(d["status"] == "pending" for d in inbox)
+    agenda["revision"] = hashlib.sha256(json.dumps([agenda["revision"], [g["policy"] for g in agenda["goals"]], inbox], sort_keys=True, ensure_ascii=False).encode()).hexdigest()
     active = [g for g in agenda["goals"] if g["status"] == "active"]
     focus = max(active, key=lambda g: g["last_scheduled_at"]) if any(g["last_scheduled_at"] for g in active) else next(
         (g for g in active if g["source"] == "user"), next(g for g in agenda["goals"] if g["goal_id"] == DEFAULT_GOAL_ID))
@@ -72,7 +86,7 @@ def goal_state() -> dict:
     return {**legacy, "desire_id": focus["goal_id"], "statement": focus["statement"],
             "why_now": "用户设定" if focus["source"] == "user" else "产品默认目标：只根据主智能体真实运行证据推进",
             "success_signal": focus["success_signal"], "source": focus["source"],
-            "status": "paused" if not legacy["enabled"] or awaiting or focus["stage"] in {"wait", "observe"}
+            "status": "paused" if not legacy["enabled"] or awaiting or focus["stage"] in {"wait", "observe", "awaiting_decision", "policy_blocked"}
                       else "running" if running else "active",
             "pause_reason": "用户停止" if not legacy["enabled"] else
                             "等待 A 执行和 B 验收" if awaiting else focus["reason"],
@@ -116,7 +130,17 @@ def mutate_goal(body: HostGoalMutation, x_tlb_host_token: str | None = Header(No
     _require_host(x_tlb_host_token)
     goals = CompanionGoalStore(get_companion_desire_store().db_path)
     try:
-        if body.operation in {"create", "update"}:
+        if body.operation == "policy":
+            from tlb_agent.core.companion_goal_policy import GoalPolicyStore
+            if not body.goal_id or body.version is None or body.policy is None:
+                raise ValueError("goal_policy_required")
+            GoalPolicyStore(goals.db_path).save(body.goal_id, body.version, body.policy)
+        elif body.operation == "decision":
+            from tlb_agent.core.companion_goal_decisions import GoalDecisionStore
+            if not body.decision_id or body.version is None:
+                raise ValueError("decision_id_and_version_required")
+            GoalDecisionStore(goals.db_path).decide(body.decision_id, body.version, body.action, body.note)
+        elif body.operation in {"create", "update"}:
             if body.operation == "update" and not body.goal_id:
                 raise ValueError("goal_id_required")
             if body.operation == "create" and body.goal_id:

@@ -818,3 +818,15 @@ def delete_rows(
 def set_app_window_visibility(visible: bool) -> dict[str, Any]:
     """通过 Rust Host API 控制主窗口显示与隐藏。"""
     return _post("/app/window/visibility", {"visible": visible})
+
+
+def check_companion_goal_action(payload: dict) -> dict:
+    return _post("/companion/goal-actions/check", payload, label="目标行动检查")
+
+
+def finish_companion_goal_action(action_id: str, ok: bool) -> dict:
+    return _post("/companion/goal-actions/finish", {"action_id": action_id, "ok": ok}, label="目标行动回执")
+
+
+def write_companion_goal_file(action_id: str, content: str) -> dict:
+    return _post("/companion/goal-actions/write", {"action_id": action_id, "content": content}, label="目标文件写入")

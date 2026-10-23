@@ -429,7 +429,7 @@ class CompanionGoalStore:
 
     def finish_node(self, node_id: str, kind: str, reason: str, refs: list[str], *, run_id: str | None = None,
                     delay: float | None = None, failure: bool = False) -> None:
-        if kind not in {"ready", "waiting", "evaluating", "completed", "cancelled"}:
+        if kind not in {"ready", "waiting", "awaiting_decision", "evaluating", "completed", "cancelled"}:
             raise ValueError("invalid_node_outcome")
         with self.connect() as conn:
             conn.execute("BEGIN IMMEDIATE")

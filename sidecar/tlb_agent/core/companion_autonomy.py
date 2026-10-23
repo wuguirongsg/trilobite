@@ -137,6 +137,8 @@ class CompanionAutonomyController:
         if self._loop_task is None or self._loop_task.done():
             self.desires.recover_running()
             self.goal_runtime.store.recover()
+            from tlb_agent.core.companion_goal_decisions import GoalDecisionStore
+            GoalDecisionStore(self.messages.db_path).recover()
             self._loop_task = asyncio.create_task(self._loop())
 
     async def stop(self) -> None:

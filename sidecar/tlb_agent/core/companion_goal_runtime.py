@@ -67,11 +67,14 @@ GOAL_GUIDE = (
     "必须区分系统缺陷、环境故障、用户操作和模型偶发错误；证据不足则等待，不能制造工作。"
     "计划必须给出验收标准、项目、依据及依赖。步骤按拓扑顺序列出，可用 key 引用前序步骤，"
     "parent_id 仅标明分层，执行依赖由 depends_on 明确给出。每轮最多8项、深度最多3、未完成最多16项。"
-    "你拥有完整 ReAct 工具能力，可通过 list_projects/inspect_project/read_project_file 调查；"
+    "你拥有完整 ReAct 工具能力，可通过 list_projects/inspect_project 定位，再用 switch_project 和 read_file 调查；"
     "操作项目工具前用 switch_project 动态选择项目，遵守项目规则。优先让 A 执行具体子目标，"
     "A 作为独立消息接收者异步工作；你不阻塞等待它。"
     "代码自我改进必须走已有隔离工作树、generation记录、固定评测和晋升/回退路径；"
     "不能直接改动不可变监督层、凭据边界、评测晋升规则或外部不可逆授权边界。"
+    "本轮 action_policy 是有效行动约束；human_decisions 是当前阶段的用户决定，不能把历史材料当作批准。"
+    "批准仅限记录中的工具、原始参数和基础版本。需要执行已批准动作时精确复用其 action.args，不扩大到其他修改或发布。"
+    "被拒绝或暂缓的动作不能换入口重试；按用户调整说明重新审视方案。工具显示不支持受限执行时仅提交候选，不绕过。"
     "A 的 result 只是待验收陈述。评估须对照 success_signal 核验真实工具证据；不足则再调查/重排。"
     "发生失败时先诊断项目ID、授权、环境和既有工具结果，再做有界修复；不能重复同样失败的派发。"
     "进程中断可能已有副作用，先对账；只有本轮工具确认可安全继续才声明 recovery_verified。"
@@ -113,15 +116,26 @@ class CompanionGoalRuntime:
                         self.store.defer(goal["goal_id"], reason, phase_id=goal["phase_id"], delay=0, stage="evaluate")
 
     async def tick(self) -> None:
+        from tlb_agent.core.companion_goal_decisions import GoalDecisionStore
+        GoalDecisionStore(self.store.db_path).refresh()
         self.reconcile()
         if not self.controller.desires.state()["enabled"]:
             return
         for goal in self.store.due_goals():
+            if goal["stage"] == "awaiting_decision":
+                continue
             nodes = self.store.nodes(goal["goal_id"])
             node = self.store.ready_node(goal["goal_id"])
             if any(n["status"] == "running" for n in nodes):
                 continue
-            observations = self.store.observations(goal["observation_seq"])
+            from tlb_agent.core.companion_goal_policy import GoalPolicyStore
+            policy = GoalPolicyStore(self.store.db_path).get(goal["goal_id"])
+            with self.store.connect() as conn:
+                used = conn.execute('SELECT COUNT(*) FROM companion_goal_action_usage WHERE goal_id=? AND phase_id=?', (goal["goal_id"], goal["phase_id"])).fetchone()[0]
+            if (policy["expires_at"] and policy["expires_at"] <= time.time()) or used >= policy["max_tool_calls"]:
+                self.store.defer(goal["goal_id"], "行动规则已过期或阶段工具预算已用完，请在目标管理更新规则", phase_id=goal["phase_id"], stage="policy_blocked")
+                continue
+            observations = self.store.observations(goal["observation_seq"]) if "main_runs" in policy["sources"] else []
             if node is None and any(n["status"] not in {"completed", "cancelled"} for n in nodes):
                 if observations:
                     # A new real observation permits a fresh diagnostic budget.
@@ -141,7 +155,11 @@ class CompanionGoalRuntime:
             return  # One B cognitive cycle per timer tick. User chat has its own inbox.
 
     def evidence(self, goal: dict, node: dict | None, observations: list[dict]) -> list[dict]:
-        observations = list({o["evidence_id"]: o for o in self.store.referenced_observations(goal["goal_id"]) + observations}.values())[-16:]
+        from tlb_agent.core.companion_goal_policy import GoalPolicyStore
+        allowed_main = "main_runs" in GoalPolicyStore(self.store.db_path).get(goal["goal_id"])["sources"]
+        observations = observations if allowed_main else []
+        referenced = self.store.referenced_observations(goal["goal_id"]) if allowed_main else []
+        observations = list({o["evidence_id"]: o for o in referenced + observations}.values())[-16:]
         items = [{"evidence_id": o["evidence_id"], "run_id": o["run_id"],
                   "conversation_id": o["conversation_id"], "project_id": o["project_id"],
                   "created_at": o["created_at"], "observation": o["payload"]} for o in observations]
@@ -180,7 +198,11 @@ class CompanionGoalRuntime:
         scope_data = await asyncio.to_thread(host_client.get_companion_project_scope, HOME_CONVERSATION_ID)
         binding = scope_data.get("binding") or {}
         scope = (binding.get("projectId"), binding.get("bindingVersion"))
+        from tlb_agent.core.companion_goal_decisions import GoalDecisionStore
+        decisions = GoalDecisionStore(self.store.db_path)
         payload = {"source": "b_goal_runtime", "goal": goal, "current_node": node,
+                   "action_policy": decisions.policies.get(goal["goal_id"]),
+                   "human_decisions": decisions.for_goal(goal["goal_id"], goal["phase_id"]),
                    "plan": self.store.nodes(goal["goal_id"]), "evidence": self.evidence(goal, node, observations)}
         req = ChatRequest(session_id=HOME_CONVERSATION_ID, run_id=str(uuid.uuid4()),
                           turn_id=f"b-goal:{goal['goal_id']}:{goal['version']}:{goal['cycle_no'] + 1}",
@@ -214,11 +236,32 @@ class CompanionGoalRuntime:
                          observation_seq=max([o["seq"] for o in observations] + [goal["observation_seq"]]))
 
     async def run_cycle(self, req, goal, node, observations, payload):
+        from tlb_agent.core.companion_goal_policy import GoalPolicyStore
+        policy_version = GoalPolicyStore(self.store.db_path).get(goal["goal_id"])["version"]
         scope = GoalExecution(self.store.db_path, goal["goal_id"], goal["phase_id"], req.run_id,
-                              node["node_id"] if node else None)
+                              node["node_id"] if node else None, policy_version=policy_version)
         with bind_execution(scope):
-            async for event in self._run_cycle(req, goal, node, observations, payload):
-                yield event
+            from tlb_agent.core.companion_goal_policy import GoalActionPending
+            try:
+                async for event in self._run_cycle(req, goal, node, observations, payload):
+                    yield event
+            except GoalActionPending as pending:
+                yield {"type": "companion_decision_required", "decision_id": pending.decision["decision_id"],
+                       "message": "等待你决定；本轮已结束，其他目标可继续。"}
+                self.controller.messages.append_agent(conversation_id=HOME_CONVERSATION_ID, task_id=None,
+                    channel="user_b", sender="agent_b", kind="goal_update", content="本轮需要你决定，已保存到目标管理页的‘待你决定’。等待期间释放执行槽。",
+                    idempotency_key=f"goal-pending:{pending.decision['decision_id']}")
+                yield {"type": "done"}
+            except ValueError as exc:
+                if str(exc) not in {"goal_phase_inactive", "goal_autonomy_stopped", "goal_policy_changed"}:
+                    raise
+                latest = self.store.goal(goal["goal_id"])
+                if latest["phase_id"] == goal["phase_id"]:
+                    if node:
+                        self.store.finish_node(node["node_id"], "evaluating", "执行条件变化，恢复前先核对结果", [])
+                    self.store.defer(goal["goal_id"], "执行条件变化，等待下一轮核对", phase_id=goal["phase_id"], stage="execute")
+                yield {"type": "goal_execution_stopped", "reason": str(exc)}
+                yield {"type": "done"}
 
     async def _run_cycle(self, req: ChatRequest, goal: dict, node: dict | None,
                         observations: list[dict], payload: dict):
@@ -244,10 +287,20 @@ class CompanionGoalRuntime:
                 completed = True
                 continue
             yield event
+        from tlb_agent.core.companion_goal_decisions import GoalDecisionStore
+        from tlb_agent.core.companion_goal_policy import GoalActionPending
+        decisions = GoalDecisionStore(self.store.db_path)
+        if self.store.goal(goal["goal_id"])["stage"] == "awaiting_decision":
+            waiting = decisions.for_goal(goal["goal_id"], goal["phase_id"])
+            if waiting:
+                raise GoalActionPending(waiting[0])
         if not completed:
             raise RuntimeError("goal_react_incomplete")
         payload = {**payload, "react_report": "".join(report)[-16000:], "current_tools": tools}
+        from tlb_agent.core.companion_goal_phases import validate_execution
+        validate_execution()
         decision = await _structured(req.session_id, req._run_llm_config, GoalCycleDecision, DECISION_GUIDE, payload)
+        validate_execution()
         if not isinstance(decision, GoalCycleDecision):
             raise ValueError("invalid_goal_decision")
         latest = self.store.goal(goal["goal_id"])

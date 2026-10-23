@@ -66,7 +66,11 @@ def archive(conn, phase_id: str, reason: str) -> None:
         return
     goal = dict(conn.execute('SELECT * FROM companion_goals WHERE goal_id=?', (phase['goal_id'],)).fetchone())
     data = {'goal': goal, 'nodes': [dict(r) for r in conn.execute('SELECT * FROM companion_goal_nodes WHERE phase_id=?', (phase_id,))],
-            'issues': [dict(r) for r in conn.execute('SELECT * FROM companion_goal_issues WHERE phase_id=?', (phase_id,))]}
+            'issues': [dict(r) for r in conn.execute('SELECT * FROM companion_goal_issues WHERE phase_id=?', (phase_id,))],
+            'evaluations': [dict(r) for r in conn.execute('SELECT * FROM companion_goal_evaluations WHERE phase_id=?', (phase_id,))],
+            'runs': [dict(r) for r in conn.execute('SELECT * FROM companion_goal_runs WHERE phase_id=?', (phase_id,))]}
+    if reason == '旧版失效计划':
+        data['goal']['statement'] = '旧版失效计划（旧目标原文未单独保存）'
     conn.execute("UPDATE companion_goal_phases SET status='archived',reason=?,snapshot_json=?,archived_at=? WHERE phase_id=?",
                  (reason, json.dumps(data, ensure_ascii=False), time.time(), phase_id))
 
@@ -79,6 +83,7 @@ class GoalExecution:
     run_id: str
     node_id: str | None = None
     task_id: str | None = None
+    policy_version: int = 0
 
 
 _current: ContextVar[GoalExecution | None] = ContextVar('companion_goal_execution', default=None)
@@ -112,6 +117,10 @@ def validate_execution() -> None:
             state = conn.execute("SELECT enabled FROM companion_desire_state WHERE conversation_id='companion:b:home'").fetchone()
             if state and not state[0]:
                 raise ValueError('goal_autonomy_stopped')
+        if scope.policy_version and conn.execute("SELECT 1 FROM sqlite_master WHERE name='companion_goal_policies'").fetchone():
+            row = conn.execute('SELECT version FROM companion_goal_policies WHERE goal_id=?', (scope.goal_id,)).fetchone()
+            if (row[0] if row else 1) != scope.policy_version:
+                raise ValueError('goal_policy_changed')
         if scope.task_id:
             task = conn.execute('SELECT status FROM companion_tasks WHERE task_id=?', (scope.task_id,)).fetchone()
             if task is None or task['status'] not in {'running', 'awaiting_auth'}:

@@ -452,6 +452,9 @@ pub async fn start(app: AppHandle) -> Result<(u16, String), String> {
     };
     let router = Router::new()
         .route("/health", get(health))
+        .route("/companion/goal-actions/check", post(crate::companion_policy::check))
+        .route("/companion/goal-actions/write", post(crate::companion_policy::write))
+        .route("/companion/goal-actions/finish", post(crate::companion_policy::finish))
         .route("/workspace/write", post(workspace_write))
         .route("/workspace/write-scoped", post(workspace_write_scoped))
         .route("/app/state", get(crate::app_control::state_snapshot))
