@@ -1,5 +1,7 @@
 # 决策索引
 
+[2026-10-23 14:42] FIX 日常工具被目标白名单误拦为不可批准待办：恢复原会话工具权限、默认常规文件修改自主、自动归档旧 pending 技术待办，保留实质变更决定和人工拒绝/暂缓。Python126/Rust7/UI52/TS/生产及开发宿主构建通过，需完整重启实测，features不变 → ../../docs/testing/2026-10-23-companion-routine-tools.md
+
 [2026-10-23 14:14] FIX 默认目标启用后无反应：只读确认 enabled=1、观察0/目标运行0；补最近主运行元数据与持久游标、启用立即唤醒、真实主目标运行/等待原因显示。Python104/UI25/TS通过；需重启后真模型验证，I05完整阅读仍planned，features不变 → ../../docs/testing/2026-10-23-companion-default-wake.md
 
 [2026-10-23 12:45] DONE I01 目标阶段与自动归档；I02 保守 Host 行动门/I03 持久待办及管理 UI 已实施 experimental。Python204/后续67与24、Rust6、UI50/TS/虚构预览通过；通用隔离 worker、自身变体和原生审批恢复待验，I02/I03 false → sessions/2026-10-23-1245.md
