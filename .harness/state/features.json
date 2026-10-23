@@ -2,8 +2,101 @@
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
   "_project": "Trilobite",
   "_sprint": "伙伴三方对话与三列工作台",
-  "_updated": "2026-10-22",
+  "_updated": "2026-10-23",
   "features": [
+    {
+      "id": "feat-companion-goal-context-phases",
+      "priority": "P0",
+      "description": "伙伴 B 按目标与执行阶段隔离内部上下文，实质修订新阶段、结束或替换自动归档",
+      "acceptance": "多目标调度不混入其他目标的原始执行上下文；目标内容修订停用旧计划和证据的隐式复用；补充、暂停恢复、优先级变化不无故重开阶段；归档可回看，旧版迁移、迟到或重复 A 回执及重启不复活旧任务；普通用户对话连续。",
+      "depends_on": [
+        "feat-companion-goal-contract",
+        "feat-companion-goal-execution"
+      ],
+      "passes": false
+    },
+    {
+      "id": "feat-companion-goal-action-policy",
+      "priority": "P0",
+      "description": "伙伴目标可配置自主执行与询问规则，由可信 Host 在 B/A 实际行动前统一校验",
+      "acceptance": "规则覆盖项目、路径资源、数据来源、动作、预算和有效期；A/嵌套/脚本继承，受限动作换 edit/shell/Python 不得绕过；停止、撤销、目标或策略版本变化后拒绝旧批准；UI/可进化运行时代码默认修改前待用户决定，固定监督边界不可自改；通用执行须有实际受限 worker 证据，保留 B 完整工具能力。",
+      "depends_on": [
+        "feat-companion-goal-context-phases",
+        "feat-companion-task-interruption"
+      ],
+      "passes": false
+    },
+    {
+      "id": "feat-companion-decision-inbox",
+      "priority": "P0",
+      "description": "伙伴持久待办支持用户离线后审阅改进建议并批准、调整、暂缓或拒绝",
+      "acceptance": "待办含问题证据、目标阶段、动作资源、预期收益、验证和回退；进程重启不丢，等待释放 B/A 槽且不阻塞其他目标；重复提案/点击幂等，拒绝不循环追问；旧批准失效可见，可信决定事件恢复原节点，不由模型或历史消息伪造用户同意。",
+      "depends_on": [
+        "feat-companion-goal-action-policy"
+      ],
+      "passes": false
+    },
+    {
+      "id": "feat-companion-weighted-goal-scheduling",
+      "priority": "P1",
+      "description": "用户目标优先且系统默认目标持续参与 B/A 两级公平调度",
+      "acceptance": "B 认知轮与 A 任务领取均受持久组权重及等待补偿约束；持续用户负载下 ready 默认目标在配置服务界限内获得机会；多用户目标组内轮转；无证据不空跑、待审/锁定不占执行槽、空配额可借用；重启公平性、全局停止/预算和项目写入互斥保持正确。",
+      "depends_on": [
+        "feat-companion-goal-context-phases"
+      ],
+      "passes": false
+    },
+    {
+      "id": "feat-companion-source-read-ledger",
+      "priority": "P1",
+      "description": "伙伴对已授权历史对话、项目需求任务与运行日志维护可恢复的增量阅读账本",
+      "acceptance": "区分来源采集与目标分析游标，保存源版本、稳定位置、覆盖范围与证据；分析结果与游标原子提交；崩溃无跳读、重放去重，内容修改与日志轮转可复读；partial 不当全文完成，历史回填有界可续，权限失效不读，重复阅读具有可解释的核验原因。",
+      "depends_on": [
+        "feat-companion-goal-context-phases",
+        "feat-companion-goal-action-policy"
+      ],
+      "passes": false
+    },
+    {
+      "id": "feat-companion-default-improvement-protocol",
+      "priority": "P1",
+      "description": "系统默认目标按增量证据执行调查、归因、改进提案、授权内实施与结果评估",
+      "acceptance": "提示词与结构化协议读取阶段/策略/游标/预算，引用实际对话项目运行证据；区分系统/环境/模型/用户问题，复用既有能力并去重，不根据项目数造工作；只按有效策略执行或持久待审；真实验收后决定晋升/继续/等待，不将自身提案回流为新主运行证据。",
+      "depends_on": [
+        "feat-companion-decision-inbox",
+        "feat-companion-weighted-goal-scheduling",
+        "feat-companion-source-read-ledger"
+      ],
+      "passes": false
+    },
+    {
+      "id": "feat-companion-evolution-artifact-lifecycle",
+      "priority": "P2",
+      "description": "伙伴技能与工具候选经受限验证和版本化晋升落地，UI/运行时修改经批准后在隔离变体实施",
+      "acceptance": "产物有来源、契约、版本与父代、假设、变更集、固定与专项评测、回退点；已授权不增权技能工具可自动验证启用，未验证候选不注册为完成；需核心修改或增权转用户待办；UI/运行时代码修改前获限定批准，回归可回退，发布/重启只在明确授权内。",
+      "depends_on": [
+        "feat-companion-goal-action-policy",
+        "feat-companion-decision-inbox",
+        "feat-companion-default-improvement-protocol"
+      ],
+      "passes": false
+    },
+    {
+      "id": "feat-companion-autonomy-iteration-verify",
+      "priority": "P2",
+      "description": "伙伴多目标公平推进、增量阅读、离线决策、自动归档与自我改进的组合验收",
+      "acceptance": "真实 Tauri/模型下两个用户目标与默认目标连续推进；覆盖阅读中断、源修改、日志轮转、用户离线后批准、审批失效、目标修订和旧 A 回执、预算/停止及重启；记录有效进展、成本、重复操作和恢复，核对独立运行治理边界；没有实机和长跑证据不得通过。",
+      "depends_on": [
+        "feat-companion-goal-context-phases",
+        "feat-companion-goal-action-policy",
+        "feat-companion-decision-inbox",
+        "feat-companion-weighted-goal-scheduling",
+        "feat-companion-source-read-ledger",
+        "feat-companion-default-improvement-protocol",
+        "feat-companion-evolution-artifact-lifecycle"
+      ],
+      "passes": false
+    },
     {
       "id": "feat-companion-desire-runtime",
       "priority": "P0",

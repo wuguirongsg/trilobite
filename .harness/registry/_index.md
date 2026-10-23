@@ -1,5 +1,7 @@
 # 决策索引
 
+[2026-10-23 11:08] PLAN 伙伴下一轮 I01–I08：自动阶段归档、目标行动规则/离线待办、B/A 公平调度、历史版本化续读、默认改进协议及技能工具晋升；全部 passes=false，未改运行逻辑 → ../../docs/design/2026-10-23-companion-autonomy-iteration-plan.md
+
 [2026-10-22 17:38] DECISION 自主历史采用每目标独立上下文、实质修订新阶段与生命周期自动归档；多目标轮转/暂停恢复不误归档，用户无需手动清理，仍 proposed → decisions/2026-10-22-companion-history-archive.md
 
 [2026-10-22 17:33] DECISION B 自主运行历史归档与上下文分阶段：近期消息/任务可能影响判断，建议归档保审计、隔离旧上下文/迟到 A 回执，结束目标单独操作；仅 proposed，未改运行数据 → decisions/2026-10-22-companion-history-archive.md
