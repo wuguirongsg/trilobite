@@ -5,6 +5,14 @@
   "_updated": "2026-10-23",
   "features": [
     {
+      "id": "feat-companion-goal-conversations",
+      "priority": "P1",
+      "description": "每个长期目标对应独立可交互的 B 自主会话，消息轨迹与 A 回执按目标阶段路由",
+      "acceptance": "新增生效目标自动有稳定会话；用户插话与模型上下文不串目标或旧阶段；B/A工具轨迹和结果回到所属目标；旧home历史及在途作用域不丢不重放；目标管理可跳转，普通聊天保留；全局停止和I04公平调度及A限流不变，重启映射稳定。",
+      "depends_on": ["feat-companion-goal-context-phases", "feat-companion-weighted-goal-scheduling"],
+      "passes": true
+    },
+    {
       "id": "feat-companion-goal-context-phases",
       "priority": "P0",
       "description": "伙伴 B 按目标与执行阶段隔离内部上下文，实质修订新阶段、结束或替换自动归档",

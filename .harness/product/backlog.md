@@ -34,6 +34,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-23] [用户·BUILD/implemented] 已按确认实施每目标独立 B 自主会话：目标注册/Host owner/动态项目、阶段消息与用户插话、A 回执与工具轨迹归属、旧 home 历史投影/只读、目标入口和独立暂停。保留 I04 公平调度及 A 并发；Python155/补充39/新模块12、Rust28、UI55/TS/构建通过。原生短测待用户参与，未开始I05，见 `docs/testing/2026-10-23-companion-goal-conversations.md`。
+
 - [2026-10-23] [用户·DESIGN/proposed] I05 前讨论每个长期目标对应一个可交互 B 自主会话，默认目标也独立；建议共享 B 运行角色/公平调度、按需派 A，避免每目标永久占 A。现有 goal/phase 上下文隔离可复用，home 消息/run/控制仍需完整路由改造；旧记录保留，迁移不猜归属。仅讨论未实施，见 `.harness/registry/decisions/2026-10-23-companion-goal-conversations.md`。
 
 - [2026-10-23] [用户·BUILD/implemented] 用户确认此前修复已测试并授权 I04。已接 B/A 两层持久 3:1 公平接纳、用户组等待补偿、空份额借用、无证据/待审/预算/冷却/项目锁排除、资源等待自动恢复和调度详情；Python132/补充52与16、Rust8、UI54/补充25、TS/构建通过。原生组合长跑与精确成本治理未由本项完成，下一步 I05，见 `docs/testing/2026-10-23-companion-i04-scheduling.md`。
@@ -456,6 +458,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 - [2026-09-07] [用户确认] 智能体自操作采用交错迭代：Goal Agenda 后插入类型化动作协议与 L0 应用内控制；主动消息 Outbox、设置变更提案在 Scheduler 与 Outcome 具备后再进入当前开发队列。详见 `docs/design/2026-09-07-agent-self-operation-control-plane-design.md`。
 
 ## 已知约束与坑
+
+- [2026-10-23] SQLite WAL 下循环读取 SELECT 游标未结束就升级写事务，可能在并发初始化时立即报 database is locked；目标会话注册先读完缺失映射再幂等插入，稳定映射不重复写入。旧 A parent/grant 不可直接随 UI 会话迁移，须按可信目标链接投影并保持原始作用域。
 
 - [2026-10-23] I02 的完整验收需要真正受限 worker；当前通用 shell/Python/安装及启用产物均拒绝执行，自身源码等还需 I07 隔离变体。工具次数/有效期不等于费用和全局预算；I03 原生审批恢复需完整重启 Rust/sidecar 后验证。见 `docs/testing/2026-10-23-companion-i01-i03.md`。
 
