@@ -126,7 +126,7 @@ export function CompanionGoalPanel({ agenda, projects, onChange, onClose, onOpen
               {view !== "tasks" && <div className="companion-goals__description"><p>完成标准：{goal.success_signal}</p>
                 {goal.reason && <p>当前：{goal.reason}</p>}
                 <div className="companion-goals__actions"><button type="button" disabled={busy || ["ended", "completed"].includes(goal.status)} onClick={() => { setEditing(null); setEditingPolicy(goal); }}>配置行动规则</button>
-                  <span>文件写入：{goal.policy?.file_write === "allow" ? "范围内普通文本可自主写入" : goal.policy?.file_write === "deny" ? "只读" : "先询问"}</span></div>
+                  <span>文件写入：{goal.policy?.file_write === "deny" ? "只读" : goal.policy?.file_write === "ask" ? "先询问" : "范围内常规文件可自主修改"}</span></div>
                 {goal.source === "user" && <div className="companion-goals__actions">
                   {goal.status === "proposed" ? <button type="button" disabled={busy} onClick={() => void mutate({ operation: "confirm", goal_id: goal.goal_id, version: goal.version })}>确认启用</button>
                     : ["active", "paused"].includes(goal.status) && <><button type="button" disabled={busy} onClick={() => edit(goal)}>编辑</button>

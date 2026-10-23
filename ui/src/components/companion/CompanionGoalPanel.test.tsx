@@ -141,7 +141,17 @@ describe("CompanionGoalPanel", () => {
     agenda.decisions = [{ ...decision, action: { ...decision.action, supported: false } }];
     await render(agenda);
     expect(button("同意这次").disabled).toBe(true);
-    expect(container.textContent).toContain("暂不能直接批准执行");
+    expect(container.textContent).toContain("B 需要先补齐方案");
+    agenda.decisions = [{ ...decision, status: "superseded", note: "日常工具恢复既有权限，已自动归档", history: [
+      { action: "routine_tool_gate_removed", actor: "runtime", detail_json: "{}", created_at: 2 },
+    ] }];
+    agenda.pending_decision_count = 0;
+    await render(agenda);
+    expect(container.textContent).toContain("暂无待处理决定");
+    expect(container.textContent).not.toContain("修改前确认");
+    await act(async () => container.querySelector<HTMLInputElement>("input[type=checkbox]")!.click());
+    expect(container.textContent).toContain("已自动归档");
+    expect(container.textContent).not.toContain("同意这次");
   });
   it("saves goal action rules separately from the goal contract", async () => {
     const agenda = fixture();
@@ -153,6 +163,15 @@ describe("CompanionGoalPanel", () => {
     await act(async () => button("保存行动规则").click());
     expect(mutate).toHaveBeenCalledWith({ operation: "policy", goal_id: "g1", version: 7,
       policy: { project_ids: [], path_prefixes: ["docs"], sources: ["files"], file_write: "ask", max_tool_calls: 80, expires_at: null } });
+  });
+
+  it("defaults routine file work to autonomous execution while keeping meaningful changes in the inbox", async () => {
+    await render();
+    await act(async () => button("配置行动规则").click());
+    expect(container.querySelector<HTMLSelectElement>("form[aria-label='目标行动规则'] select")?.value).toBe("allow");
+    expect(container.textContent).toContain("不额外要求逐项决定");
+    await act(async () => button("保存行动规则").click());
+    expect(mutate).toHaveBeenCalledWith(expect.objectContaining({ operation: "policy", policy: expect.objectContaining({ file_write: "allow" }) }));
   });
 
 });

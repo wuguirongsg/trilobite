@@ -111,6 +111,15 @@ class GoalDecisionStore:
                 elif row['status'] != 'deferred' and row['expires_at'] <= now:
                     reason = '决定有效期已过'
                 action = json.loads(row['action_json'])
+                if not reason and row['status'] == 'pending' and action.get('class') == 'unsupported' \
+                        and row['reason'] == '当前没有该工具的目标级受限执行适配；可记录方案，不能直接执行':
+                    # Retire the old technical-adapter prompt, never turn it
+                    # into an approval or replay its arguments automatically.
+                    note = '日常工具已恢复沿用会话权限，此技术待办自动归档；B 将重新判断下一步'
+                    conn.execute("UPDATE companion_goal_decisions SET status='superseded',version=version+1,note=?,updated_at=? WHERE decision_id=?", (note, now, row['decision_id']))
+                    self._event(conn, row['decision_id'], 'routine_tool_gate_removed', {'reason': note}, actor='runtime')
+                    self._wake(conn, row, note)
+                    continue
                 if not reason and action.get('base_hash') is not None:
                     path = Path(action['path'])
                     try:

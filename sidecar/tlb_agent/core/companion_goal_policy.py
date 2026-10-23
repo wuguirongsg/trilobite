@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS companion_goal_write_leases (
 );
 """
 DEFAULT_POLICY = {"project_ids": [], "path_prefixes": [], "sources": ["project", "files", "main_runs"],
-                  "file_write": "ask", "max_tool_calls": 500, "expires_at": None}
+                  "file_write": "allow", "max_tool_calls": 500, "expires_at": None}
 
 
 _active_action: ContextVar[str | None] = ContextVar("goal_action_id", default=None)
@@ -99,6 +99,10 @@ async def goal_tool_action(name: str, args: dict):
     from tlb_agent.core.companion_goal_decisions import GoalDecisionStore
 
     validate_execution()
+    from tlb_agent.core.approval import hard_boundary_reason
+    boundary = hard_boundary_reason(name, args)
+    if boundary:
+        raise ValueError('goal_action_denied: ' + boundary)
     GoalPolicyStore(scope.db_path)
     decisions = GoalDecisionStore(scope.db_path)
     if decisions.goals.goal(scope.goal_id)["stage"] == "awaiting_decision":

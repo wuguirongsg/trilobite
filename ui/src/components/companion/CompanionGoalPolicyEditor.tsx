@@ -3,7 +3,7 @@ import { X } from "lucide-react";
 import type { ProjectSummary } from "../../types";
 import type { CompanionGoal, CompanionGoalMutation, CompanionGoalPolicy } from "./companionMessagesClient";
 
-const INITIAL: CompanionGoalPolicy = { version: 1, project_ids: [], path_prefixes: [], sources: ["project", "files", "main_runs"], file_write: "ask", max_tool_calls: 500, expires_at: null };
+const INITIAL: CompanionGoalPolicy = { version: 1, project_ids: [], path_prefixes: [], sources: ["project", "files", "main_runs"], file_write: "allow", max_tool_calls: 500, expires_at: null };
 export function CompanionGoalPolicyEditor({ goal, projects, busy, onSave, onClose }: {
   goal: CompanionGoal; projects: ProjectSummary[]; busy: boolean;
   onSave: (mutation: CompanionGoalMutation) => Promise<void>; onClose: () => void;
@@ -23,7 +23,7 @@ export function CompanionGoalPolicyEditor({ goal, projects, busy, onSave, onClos
     <p>{goal.statement}</p>
     <p>规则由 B 和 A 共同遵守。修改规则会使此前待审与未执行批准失效；不会扩大项目本身的权限。</p>
     <label htmlFor={`${id}-write`}>文件写入<select id={`${id}-write`} value={policy.file_write} disabled={busy} onChange={(e) => setPolicy({ ...policy, file_write: e.target.value as CompanionGoalPolicy["file_write"] })}>
-      <option value="ask">每次先问我</option><option value="allow">范围内普通文本可自主写入</option><option value="deny">只读，不允许写入</option>
+      <option value="ask">每次先问我</option><option value="allow">范围内常规文件可自主修改</option><option value="deny">只读，不允许写入</option>
     </select></label>
     <fieldset disabled={busy}><legend>允许读取的来源</legend><div className="companion-goals__checks">{[["project", "项目信息与任务"], ["files", "项目文件"], ["main_runs", "主 Agent 运行证据"]].map(([value, label]) => <label key={value}><input type="checkbox" checked={policy.sources.includes(value)} onChange={() => toggle("sources", value)} />{label}</label>)}</div></fieldset>
     <fieldset disabled={busy}><legend>项目范围</legend><p>不勾选时可在已登记项目中选择；主目标指定的项目仍是上限。</p>
@@ -34,8 +34,8 @@ export function CompanionGoalPolicyEditor({ goal, projects, busy, onSave, onClos
     <textarea id={`${id}-paths`} rows={2} value={paths} disabled={busy} placeholder="留空表示项目内可访问路径" onChange={(e) => setPaths(e.target.value)} />
     <div className="companion-goals__fields"><label htmlFor={`${id}-budget`}>每阶段工具调用上限<input id={`${id}-budget`} type="number" min={1} max={10000} required value={policy.max_tool_calls} disabled={busy} onChange={(e) => setPolicy({ ...policy, max_tool_calls: Number(e.target.value) })} /></label>
       <label htmlFor={`${id}-expiry`}>规则截止时间<input id={`${id}-expiry`} type="datetime-local" value={expiry} disabled={busy} onChange={(e) => setExpiry(e.target.value)} /></label></div>
-    <details><summary>固定边界与当前执行能力</summary><p>界面、运行时代码修改必须先获得本次批准。凭据、监督器、授权规则、评测与晋升、代际回退不能由自主目标修改。</p>
-      <p>当前自动执行支持已接入的只读工具和经范围检查的文本写入。自身源码/启用型产物尚需隔离变体与验证流程；通用 shell、Python、安装及外部副作用尚无受限执行适配，会记录为待决定，不能通过“同意”直接放行。费用上限尚未接入，此处只限制工具次数与有效期。</p></details>
+    <details><summary>固定边界与当前执行能力</summary><p>Trilobite 自身界面和运行代码的调整需要先征求你的意见。凭据、监督器、授权规则、评测与晋升、代际回退不能由自主目标修改。</p>
+      <p>日志读取、检索、分析、命令执行等日常工具沿用会话已有权限，不额外要求逐项决定。自身代码和启用型产物仍需隔离变体与验证流程；发布等外部操作遵守现有授权。此处的预算限制工具次数与有效期。</p></details>
     <div className="companion-goals__actions"><button type="submit" className="companion-goals__primary" disabled={busy}>{busy ? "保存中…" : "保存行动规则"}</button><button type="button" disabled={busy} onClick={onClose}>取消</button></div>
   </form>;
 }

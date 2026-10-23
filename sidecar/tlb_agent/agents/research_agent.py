@@ -858,11 +858,16 @@ async def _invoke_tool_with_parent_policy(
     """Execute a nested tool with the same permission policy as the parent chat."""
     tool_name = str(getattr(tool, "name", ""))
     prepared = _prepare_tool_args(tool_name, args, session_id)
-    from tlb_agent.core.companion_goal_phases import current_execution
-    if current_execution() is not None:
-        from tlb_agent.core.companion_goal_policy import goal_tool_action
-        async with goal_tool_action(tool_name, prepared):
-            return str(await tool.ainvoke(prepared))
+    from tlb_agent.core.companion_goal_policy import goal_tool_action
+    async with goal_tool_action(tool_name, prepared):
+        return await _invoke_tool_with_existing_policy(tool, prepared, session_id=session_id,
+                                                       auth_event_sink=auth_event_sink)
+
+
+async def _invoke_tool_with_existing_policy(tool: Any, prepared: dict, *, session_id: str,
+                                           auth_event_sink=None) -> str:
+    """The same concrete-action approvals apply to ordinary and autonomous runs."""
+    tool_name = str(getattr(tool, "name", ""))
     if await asyncio.to_thread(_tool_needs_auth, tool_name, prepared, session_id):
         decision = await approval_policy.decide(
             tool_name, prepared, session_id=session_id
@@ -3217,10 +3222,7 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                 name = tc["name"]
                 args = _prepare_tool_args(name, tc.get("args") or {}, req.session_id)
                 tc["args"] = args
-                from tlb_agent.core.companion_goal_phases import current_execution
-                # Autonomous goal actions use the durable Host broker, never the
-                # transient popup/model reviewer. Keep the same complete tool map.
-                return False if current_execution() is not None else _tool_needs_auth(name, args, req.session_id)
+                return _tool_needs_auth(name, args, req.session_id)
 
             _auth_flags = [(tc, await asyncio.to_thread(_needs_auth, tc)) for tc in response.tool_calls]
             auth_calls = [tc for tc, need in _auth_flags if need]
@@ -3387,8 +3389,13 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                             await asyncio.to_thread(validate_companion_project_selection, req.session_id)
                             from tlb_agent.core.companion_goal_phases import validate_execution
                             validate_execution()
-                            output = await fn.ainvoke(tc["args"])
+                            from tlb_agent.core.companion_goal_policy import goal_tool_action
+                            async with goal_tool_action(tc["name"], tc["args"]):
+                                output = await fn.ainvoke(tc["args"])
                 except Exception as exc:
+                    from tlb_agent.core.companion_goal_policy import GoalActionPending
+                    if isinstance(exc, GoalActionPending):
+                        raise
                     execution_error = exc
                     output = f"工具执行错误: {exc}"
                     ok = False

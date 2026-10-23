@@ -224,3 +224,64 @@ def test_real_react_suspends_for_durable_goal_decision_without_popup_or_write(mo
     assert any(e['type'] == 'tool_end' and e.get('pending_decision') for e in events)
     assert (roots['p1'] / 'note.md').read_text() == 'before'
     assert GoalDecisionStore(goals.db_path).snapshot()[0]['status'] == 'pending'
+
+
+@pytest.mark.parametrize('tool_name,normal_review,approved', [('read_logs', False, True), ('shell_exec', True, True), ('shell_exec', True, False)])
+def test_real_autonomous_react_runs_routine_tools_and_keeps_normal_approval(monkeypatch, tmp_path, tool_name, normal_review, approved):
+    from types import SimpleNamespace
+    from langchain_core.tools import StructuredTool
+    from tlb_agent.core.approval import ApprovalDecision
+    from tlb_agent.core.companion_goals import CompanionGoalStore
+    from tlb_agent.core.companion_goal_phases import GoalExecution, bind_execution
+    from tlb_agent.core.companion_goal_decisions import GoalDecisionStore
+    roots = mock_projects(monkeypatch, tmp_path)
+    goals = CompanionGoalStore(tmp_path / 'runs.db')
+    goal = goals.save_user(statement='自行诊断日志问题', success_signal='有真实执行记录')
+    invoked, reviews, broker_calls = [], [], []
+    def diagnose(command: str = '') -> str:
+        invoked.append(command)
+        return 'diagnostic result'
+    tool = StructuredTool.from_function(diagnose, name=tool_name, description='Fixture diagnostic tool')
+    monkeypatch.setenv('TLB_REFLECTION_BEFORE_SAVE', 'false')
+    monkeypatch.setattr(agent, '_get_model_tier', lambda: 'full')
+    monkeypatch.setattr(agent, '_memory_prompt_blocks', lambda *a: '')
+    def resolve(req):
+        req._run_scope_resolved = SimpleNamespace(binding=None)
+        req._run_bound_workspace = None
+        return str(roots['p1']), 'p1', False, ''
+    monkeypatch.setattr(agent, '_resolve_run_workspace', resolve)
+    monkeypatch.setattr(agent, '_build_tools', lambda *a, **kw: [tool])
+    monkeypatch.setattr(agent, '_tool_needs_auth', lambda *a: normal_review)
+    async def review(*a, **kw):
+        reviews.append(True)
+        return ApprovalDecision('allow' if approved else 'deny', 'normal session policy', 'fixture')
+    monkeypatch.setattr(agent.approval_policy, 'decide', review)
+    def check(payload):
+        broker_calls.append(payload['tool'])
+        return {'kind': 'allow'}
+    monkeypatch.setattr(host_client, 'check_companion_goal_action', check)
+    monkeypatch.setattr(host_client, 'finish_companion_goal_action', lambda *a: None)
+    class Model:
+        def bind_tools(self, *a, **kw): return self
+        async def astream(self, *a, **kw):
+            yield AIMessageChunk(content='诊断结束。')
+    monkeypatch.setattr(agent, 'get_llm', lambda *a, **kw: Model())
+    round_no = 0
+    async def choose(*a, **kw):
+        nonlocal round_no
+        round_no += 1
+        yield {'type': '__message__', 'message': AIMessage(content='' if round_no == 1 else '诊断结束。',
+            tool_calls=[{'name': tool_name, 'args': {'command': 'git status'}, 'id': 'diagnostic'}] if round_no == 1 else [])}
+    monkeypatch.setattr(agent, '_astream_message_with_thought', choose)
+    async def collect():
+        req = ChatRequest(session_id='companion:b:home', origin='inner_b', messages=[],
+                          llm_override={'provider': 'ollama', 'model': 'test', 'baseUrl': 'http://localhost:11434/v1'})
+        with bind_execution(GoalExecution(goals.db_path, goal['goal_id'], goal['phase_id'], req.run_id, policy_version=1)):
+            return [json.loads(c.removeprefix('data: ').strip()) async for c in agent.run_chat(req)]
+    events = asyncio.run(collect())
+    assert invoked == (['git status'] if approved else [])
+    assert reviews == ([True] if normal_review else [])
+    assert broker_calls == ([tool_name] if approved else [])
+    assert any(e['type'] == 'tool_end' and e.get('ok') is approved for e in events)
+    assert not any(e['type'] in {'error', 'auth_required', 'companion_decision_required'} for e in events)
+    assert GoalDecisionStore(goals.db_path).snapshot() == []

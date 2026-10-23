@@ -401,7 +401,7 @@ def search_files(
                 parts = candidate.resolve().relative_to(vault.resolve()).parts
             except ValueError:
                 return False
-            blocked = {".git", ".aws", ".ssh", ".codex", ".harness", ".trilobite", ".trilobite-dev", "trilobite-chat", "companion-backups", "keychains"}
+            blocked = {".git", ".aws", ".ssh", ".codex", ".trilobite", ".trilobite-dev", "trilobite-chat", "companion-backups", "keychains"}
             return not any(p.lower() in blocked or p.lower() == ".env" or p.lower().startswith(".env.") for p in parts)
         results: list[str] = []
         scanned = 0

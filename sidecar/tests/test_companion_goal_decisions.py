@@ -141,6 +141,74 @@ def test_nested_invoker_uses_durable_gate_before_transient_or_model_approval(set
     assert invoked == [] and store.snapshot()[0]['status'] == 'pending'
 
 
+@pytest.mark.parametrize('human_answer', [None, 'defer', 'reject'])
+def test_technical_adapter_wait_is_archived_but_explicit_human_decisions_are_preserved(setup, human_answer):
+    goals, goal, node, store, scope, _, receipt = setup
+    receipt.update(reason='当前没有该工具的目标级受限执行适配；可记录方案，不能直接执行')
+    receipt['action'] = {'tool': 'read_logs', 'args': {'level': 'ERROR'}, 'project_id': 'default',
+                         'class': 'unsupported', 'supported': False}
+    decision = store.propose(scope, receipt)
+    if human_answer:
+        # A choice saved by the previous release, before this migration existed.
+        with goals.connect() as conn:
+            conn.execute('UPDATE companion_goal_decisions SET status=?,version=2 WHERE decision_id=?',
+                         ({'defer': 'deferred', 'reject': 'rejected'}[human_answer], decision['decision_id']))
+            store._event(conn, decision['decision_id'], human_answer, {'note': 'previous human choice'})
+    state = store.snapshot()[0]
+    if human_answer:
+        assert state['status'] == {'defer': 'deferred', 'reject': 'rejected'}[human_answer]
+        assert goals.goal(goal['goal_id'])['stage'] == 'awaiting_decision'
+    else:
+        assert state['status'] == 'superseded'
+        assert state['history'][-1]['action'] == 'routine_tool_gate_removed'
+        assert goals.goal(goal['goal_id'])['stage'] == 'execute'
+        assert goals.ready_node(goal['goal_id'])['node_id'] == node['node_id']
+        assert len(store.snapshot()[0]['history']) == 2  # Migration is idempotent.
+
+
+@pytest.mark.parametrize('approved', [True, False])
+def test_routine_nested_tools_keep_normal_approval_policy_and_do_not_create_goal_waits(setup, monkeypatch, approved):
+    from tlb_agent.agents import research_agent
+    from tlb_agent.core.approval import ApprovalDecision
+    _, _, _, store, scope, _, _ = setup
+    calls = []
+    monkeypatch.setattr(host_client, 'check_companion_goal_action', lambda p: {'kind': 'allow'})
+    monkeypatch.setattr(host_client, 'finish_companion_goal_action', lambda *a: None)
+    monkeypatch.setattr(research_agent, '_tool_needs_auth', lambda *a: True)
+    async def review(*a, **kw):
+        calls.append('normal_review')
+        return ApprovalDecision('allow' if approved else 'deny', 'normal policy', 'test')
+    async def invoke(args):
+        calls.append('invoked')
+        return 'diagnostic result'
+    monkeypatch.setattr(research_agent.approval_policy, 'decide', review)
+    with bind_execution(scope):
+        result = asyncio.run(research_agent._invoke_tool_with_parent_policy(
+            SimpleNamespace(name='shell_exec', ainvoke=invoke), {'command': 'git status'}, session_id='companion:b:home'))
+    assert calls == (['normal_review', 'invoked'] if approved else ['normal_review'])
+    assert result == ('diagnostic result' if approved else 'normal policy')
+    assert store.snapshot() == []
+
+
+def test_routine_log_tool_runs_in_goal_scope_without_approval_or_user_decision(setup, monkeypatch):
+    from tlb_agent.agents import research_agent
+    _, _, _, store, scope, _, _ = setup
+    calls = []
+    monkeypatch.setattr(host_client, 'check_companion_goal_action', lambda p: {'kind': 'allow'})
+    monkeypatch.setattr(host_client, 'finish_companion_goal_action', lambda *a: None)
+    async def review(*a, **kw):
+        raise AssertionError('read_logs must not request approval')
+    async def invoke(args):
+        calls.append(args)
+        return 'no matching logs'
+    monkeypatch.setattr(research_agent.approval_policy, 'decide', review)
+    with bind_execution(scope):
+        result = asyncio.run(research_agent._invoke_tool_with_parent_policy(
+            SimpleNamespace(name='read_logs', ainvoke=invoke), {'level': 'ERROR'}, session_id='companion:b:home'))
+    assert calls == [{'level': 'ERROR'}] and result == 'no matching logs'
+    assert store.snapshot() == []
+
+
 def test_host_only_decision_events_and_rule_updates(setup, monkeypatch):
     goals, goal, _, store, scope, _, receipt = setup
     proposal = store.propose(scope, receipt)

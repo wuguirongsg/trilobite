@@ -1,5 +1,5 @@
 //! Autonomous goal broker. No endpoint grants human approval.
-//! Generic interpreters are unsupported until an OS restricted worker is available.
+//! Routine tools inherit normal chat permissions; substantial edits use decisions.
 use crate::host_api::HostState;
 use crate::state::AppState;
 use axum::{extract::State, http::StatusCode, Json};
@@ -84,7 +84,7 @@ fn current(
         )
         .optional()
         .map_err(|e| e.to_string())?;
-    let (pv, data) = policy.unwrap_or((1, json!({"project_ids":[],"path_prefixes":[],"sources":["project","files","main_runs"],"file_write":"ask","max_tool_calls":500,"expires_at":null}).to_string()));
+    let (pv, data) = policy.unwrap_or((1, json!({"project_ids":[],"path_prefixes":[],"sources":["project","files","main_runs"],"file_write":"allow","max_tool_calls":500,"expires_at":null}).to_string()));
     if version != 0 && version != pv {
         return Err("policy_version_conflict".into());
     }
@@ -135,7 +135,10 @@ fn canonical_target(root: &Path, raw: &str) -> Result<PathBuf, String> {
     }
     Ok(cursor)
 }
-fn protected(relative: &Path, write: bool) -> bool {
+fn system_workspace(root: &Path) -> bool {
+    root.join("sidecar/tlb_agent").is_dir() && root.join("src-tauri").is_dir()
+}
+fn protected(relative: &Path, write: bool, system_source: bool) -> bool {
     let s = relative.to_string_lossy().replace('\\', "/").to_lowercase();
     if relative.components().any(|c| {
         c.as_os_str().to_str().is_some_and(|s| {
@@ -145,7 +148,6 @@ fn protected(relative: &Path, write: bool) -> bool {
                     | ".aws"
                     | ".ssh"
                     | ".codex"
-                    | ".harness"
                     | ".trilobite"
                     | ".trilobite-dev"
                     | "trilobite-chat"
@@ -158,7 +160,9 @@ fn protected(relative: &Path, write: bool) -> bool {
         return true;
     }
     write
-        && (s.starts_with("src-tauri/")
+        && system_source
+        && (s.starts_with(".harness/")
+            || s.starts_with("src-tauri/")
             || s.starts_with("crates/")
             || s.starts_with("sidecar/tests/")
             || s.starts_with("sidecar/tlb_agent/core/companion_")
@@ -198,16 +202,6 @@ fn assess(
         if !valid {
             return Err("goal_task_scope_inactive".into());
         }
-    }
-    if req.tool == "calculator"
-        && req.args["expression"]
-            .as_str()
-            .is_some_and(|s| s.len() > 256 || s.contains("**"))
-    {
-        return Err("goal_calculation_not_bounded".into());
-    }
-    if req.tool == "search_files" && req.args["regex"] == true {
-        return Err("自主搜索请使用字面量 query（regex=false）".into());
     }
     let project = req.args["project_id"].as_str().unwrap_or(&req.project_id);
     let project = project.strip_prefix("project:").unwrap_or(project);
@@ -284,7 +278,8 @@ fn assess(
         let relative = target
             .strip_prefix(&root)
             .map_err(|_| "goal_path_outside_project")?;
-        if protected(relative, write) {
+        let self_source = system_workspace(&root);
+        if protected(relative, write, self_source) {
             return Err("固定监督或凭据边界不可由自主目标访问或修改".into());
         }
         if !policy["path_prefixes"].as_array().is_some_and(|xs| {
@@ -329,32 +324,35 @@ fn assess(
             action["args"]["expected_hash"] =
                 json!(if hash == "missing" { "" } else { hash.as_str() });
             let relative = relative.to_string_lossy();
-            let code = relative.starts_with("ui/")
-                || relative.starts_with("sidecar/")
-                || target.components().any(|c| {
-                    matches!(
-                        c.as_os_str().to_str(),
-                        Some(".agents" | "skills" | "prompts" | "tools")
-                    )
-                })
+            let active_artifact = target.components().any(|c| {
+                matches!(
+                    c.as_os_str().to_str(),
+                    Some(".agents" | "skills" | "prompts" | "tools")
+                )
+            });
+            let system_code = self_source
+                && (relative.starts_with("ui/")
+                    || relative.starts_with("sidecar/")
+                    || !matches!(
+                        target.extension().and_then(|x| x.to_str()),
+                        Some("md" | "txt" | "csv")
+                    ));
+            let important = system_code
+                || active_artifact
                 || matches!(
                     target.file_name().and_then(|x| x.to_str()),
                     Some("AGENTS.md" | "CLAUDE.md")
-                )
-                || !matches!(
-                    target.extension().and_then(|x| x.to_str()),
-                    Some("md" | "txt" | "csv")
                 );
-            action["class"] = json!(if relative.starts_with("ui/") {
+            action["class"] = json!(if self_source && relative.starts_with("ui/") {
                 "ui_change"
-            } else if code {
+            } else if important {
                 "runtime_change"
             } else {
                 "file_write"
             });
             match policy["file_write"].as_str().unwrap_or("ask") {
                 "deny" => return Err("goal_file_write_denied".into()),
-                "allow" if !code => {
+                "allow" if !important => {
                     reason = "目标规则允许的限定文件写入";
                 }
                 _ => {
@@ -362,15 +360,7 @@ fn assess(
                     reason = "修改前需要你同意这一次具体操作";
                 }
             }
-            let active_artifact = target.components().any(|c| {
-                matches!(
-                    c.as_os_str().to_str(),
-                    Some(".agents" | "skills" | "prompts" | "tools")
-                )
-            });
-            let self_source =
-                root.join("sidecar/tlb_agent").is_dir() && root.join("src-tauri").is_dir();
-            if active_artifact || (code && self_source) {
+            if active_artifact || system_code {
                 kind = "ask";
                 reason = "自身代码或启用型产物需隔离变体与验证适配；当前仅保存提案";
                 action["supported"] = json!(false);
@@ -385,19 +375,11 @@ fn assess(
         if req.tool == "read_project_file" {
             return Err("请切换项目后用 read_file，统一核对文件范围".into());
         }
-    } else if !matches!(
-        req.tool.as_str(),
-        "get_current_time"
-            | "calculator"
-            | "list_projects"
-            | "switch_project"
-            | "load_tool_pack"
-            | "deep_analysis"
-    ) {
-        kind = "ask";
-        reason = "当前没有该工具的目标级受限执行适配；可记录方案，不能直接执行";
-        action["supported"] = json!(false);
-        action["class"] = json!("unsupported");
+    } else {
+        // This ledger is not a second tool allowlist. The research runner still
+        // applies normal tool approval rules, including external side effects.
+        reason = "日常工具沿用会话既有权限，无需目标级重复审批";
+        action["class"] = json!("tool");
     }
     // Scope + full args + base version define one non-transferable proposal.
     let fingerprint = digest(
@@ -605,7 +587,13 @@ fn perform_write(
         return Err(failure("stale_revision"));
     }
     let lease: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM companion_goal_write_leases WHERE project_id=? AND action_id=?)", params![project,req.action_id], |r|r.get(0)).map_err(failure)?;
-    if !lease || protected(target.strip_prefix(&root).map_err(failure)?, true) {
+    if !lease
+        || protected(
+            target.strip_prefix(&root).map_err(failure)?,
+            true,
+            system_workspace(&root),
+        )
+    {
         return Err(failure("goal_write_not_authorized"));
     }
     // Preserve the actual base outside the evolvable project before mutation.
@@ -695,6 +683,8 @@ mod tests {
           INSERT INTO companion_goals VALUES ('g','phase','active',NULL);
           INSERT INTO companion_goal_phases VALUES ('phase','active');
           INSERT INTO companion_desire_state VALUES ('companion:b:home',1);").unwrap();
+        // Explicit per-goal ask is still honored; the product default is allow.
+        conn.execute("INSERT INTO companion_goal_policies VALUES ('g',1,?)", [json!({"project_ids":[],"path_prefixes":[],"sources":["project","files","main_runs"],"file_write":"ask","max_tool_calls":500,"expires_at":null}).to_string()]).unwrap();
         let root = std::env::temp_dir().join(format!("companion-policy-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("data.txt"), "base").unwrap();
@@ -715,7 +705,7 @@ mod tests {
         (conn, root, req)
     }
     #[test]
-    fn scripts_cannot_bypass_file_approval_or_fixed_boundaries() {
+    fn routine_tools_inherit_chat_permissions_while_explicit_write_rules_remain() {
         let (conn, root, mut req) = setup();
         assert_eq!(
             assess(&conn, &req, Some(&root), now()).unwrap()["kind"],
@@ -727,13 +717,17 @@ mod tests {
             "python_repl",
             "create_skill",
             "unknown_plugin",
+            "read_logs",
         ] {
             req.tool = tool.into();
             req.args = json!({"code":"arbitrary","command":"echo fake > ui/App.tsx"});
             let result = assess(&conn, &req, Some(&root), now()).unwrap();
-            assert_eq!(result["kind"], "ask");
-            assert_eq!(result["action"]["supported"], false);
+            assert_eq!(result["kind"], "allow");
+            assert_eq!(result["action"]["supported"], true);
+            assert_eq!(result["action"]["class"], "tool");
         }
+        std::fs::create_dir_all(root.join("sidecar/tlb_agent")).unwrap();
+        std::fs::create_dir_all(root.join("src-tauri")).unwrap();
         req.tool = "write_file".into();
         req.args = json!({"path":"src-tauri/src/companion_policy.rs","content":"bypass"});
         assert!(assess(&conn, &req, Some(&root), now()).is_err());
@@ -761,7 +755,7 @@ mod tests {
         req.phase_id = "phase".into();
         let p = json!({"project_ids":["p2"],"path_prefixes":[],"sources":["files"],"file_write":"allow","max_tool_calls":1,"expires_at":null});
         conn.execute(
-            "INSERT INTO companion_goal_policies VALUES ('g',2,?)",
+            "UPDATE companion_goal_policies SET version=2,policy_json=? WHERE goal_id='g'",
             [p.to_string()],
         )
         .unwrap();
@@ -815,6 +809,7 @@ mod tests {
             [],
         )
         .unwrap();
+        conn.execute("INSERT INTO companion_goal_policies SELECT 'g2',version,policy_json FROM companion_goal_policies WHERE goal_id='g'", []).unwrap();
         req.goal_id = "g2".into();
         req.phase_id = "phase2".into();
         let other = reserve(&conn, &req, Some(&root)).unwrap();
@@ -851,7 +846,9 @@ mod tests {
     #[test]
     fn direct_allowed_text_write_does_not_allow_runtime_or_skill_activation_and_counts_budget() {
         let (conn, root, mut req) = setup();
-        conn.execute("INSERT INTO companion_goal_policies VALUES ('g',2,?)", [json!({"project_ids":[],"path_prefixes":[],"sources":["files"],"file_write":"allow","max_tool_calls":1,"expires_at":null}).to_string()]).unwrap();
+        conn.execute("UPDATE companion_goal_policies SET version=2,policy_json=? WHERE goal_id='g'", [json!({"project_ids":[],"path_prefixes":[],"sources":["files"],"file_write":"allow","max_tool_calls":1,"expires_at":null}).to_string()]).unwrap();
+        std::fs::create_dir_all(root.join("sidecar/tlb_agent")).unwrap();
+        std::fs::create_dir_all(root.join("src-tauri")).unwrap();
         for path in ["ui/App.tsx", "skills/new/SKILL.md", "package.json"] {
             req.args = json!({"path":path,"content":"candidate"});
             assert_eq!(
@@ -868,6 +865,34 @@ mod tests {
             reserve(&conn, &req, Some(&root)).unwrap()["reason"],
             "goal_tool_budget_exhausted"
         );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn default_allows_routine_project_code_and_harness_reads_without_a_decision() {
+        let (conn, root, mut req) = setup();
+        conn.execute("DELETE FROM companion_goal_policies", [])
+            .unwrap();
+        for path in [
+            "data.txt",
+            "src/main.py",
+            "src-tauri/src/main.rs",
+            "ui/App.tsx",
+            "package.json",
+        ] {
+            req.args = json!({"path":path,"content":"normal project work"});
+            assert_eq!(
+                assess(&conn, &req, Some(&root), now()).unwrap()["kind"],
+                "allow"
+            );
+        }
+        req.tool = "read_file".into();
+        req.args = json!({"path":".harness/state/features.json"});
+        assert_eq!(
+            assess(&conn, &req, Some(&root), now()).unwrap()["kind"],
+            "allow"
+        );
+        req.args = json!({"path":".env"});
+        assert!(assess(&conn, &req, Some(&root), now()).is_err());
         std::fs::remove_dir_all(root).unwrap();
     }
     #[test]
