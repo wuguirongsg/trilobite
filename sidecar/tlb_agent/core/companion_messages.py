@@ -559,6 +559,19 @@ class CompanionMessageStore:
                  sender, recipient, kind, content, revision, project_id,
                  binding_version, idempotency_key, time.time()),
             )
+            from tlb_agent.core.companion_goal_phases import current_execution
+            from tlb_agent.core.companion_goal_conversations import conversation_id as goal_conversation, speech_phase
+            execution = current_execution()
+            owner = conn.execute('SELECT goal_id,phase_id FROM companion_goal_task_links WHERE task_id=?', (task_id,)).fetchone() if task_id else None
+            if owner is None and execution:
+                owner = (execution.goal_id, execution.phase_id)
+            if owner is None:
+                owner = speech_phase()
+            if owner is None:
+                owner = next(((r['goal_id'], r['phase_id']) for r in conn.execute('SELECT goal_id,phase_id FROM companion_goals')
+                              if goal_conversation(r['goal_id']) == conversation_id), None)
+            if owner:
+                conn.execute('INSERT INTO companion_goal_messages VALUES (?,?,?)', (message_id, owner[0], owner[1]))
             return dict(conn.execute(
                 "SELECT * FROM companion_messages WHERE message_id = ?", (message_id,)
             ).fetchone())
@@ -674,6 +687,13 @@ class CompanionMessageStore:
                 (conversation_id, user_seq, limit),
             ).fetchall()
         return [dict(row) for row in reversed(rows)]
+
+    def goal_context(self, goal_id: str, phase_id: str, *, through_rowid: int | None = None, limit: int = 24) -> list[dict]:
+        with self._connect() as conn:
+            rows = conn.execute('SELECT m.* FROM companion_messages m JOIN companion_goal_messages g ON g.message_id=m.message_id '
+                                'WHERE g.goal_id=? AND g.phase_id=? AND m.rowid<=? ORDER BY m.rowid DESC LIMIT ?',
+                                (goal_id, phase_id, through_rowid or 9223372036854775807, limit)).fetchall()
+        return [dict(r) for r in reversed(rows)]
 
     def b_decision(self, trigger_message_id: str) -> dict[str, Any] | None:
         with self._connect() as conn:

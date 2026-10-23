@@ -7,6 +7,8 @@ A. A is a peer recipient in the message ledger, never a tool invocation.
 
 from __future__ import annotations
 
+from tlb_agent.core.companion_goal_conversations import is_global_b
+
 import asyncio
 import json
 import logging
@@ -118,7 +120,7 @@ _HOME_REACT_GUIDE = (
 
 def _needs_project_before_b_react(trigger: dict) -> bool:
     """Catch explicit repository work before B can delegate an unscoped A task."""
-    if trigger["conversation_id"] == HOME_CONVERSATION_ID:
+    if is_global_b(trigger["conversation_id"]):
         return False
     if trigger["project_id"] is not None:
         return False
@@ -176,6 +178,18 @@ class CompanionBProcessor:
         retry_allowed = True
         try:
             while trigger := self.store.next_b_message(conversation_id):
+                from tlb_agent.core.companion_goals import CompanionGoalStore
+                from tlb_agent.core.companion_goal_conversations import goal_for_conversation
+                goals = CompanionGoalStore(self.store.db_path)
+                goal = goal_for_conversation(goals, conversation_id)
+                if goal and trigger['sender'] == 'user':
+                    with goals.connect() as conn:
+                        phase = conn.execute('SELECT phase_id FROM companion_goal_messages WHERE message_id=?', (trigger['message_id'],)).fetchone()
+                    if not phase or phase[0] != goal['phase_id']:
+                        # Check before replaying saved/failed turns too. An old
+                        # failed turn must not publish recovery advice in a new phase.
+                        self.store.finish_agent_turn(trigger, recipient='agent_b')
+                        continue
                 req = ChatRequest(
                     messages=[ChatMessage(role="user", content=trigger["content"])],
                     session_id=conversation_id,
@@ -255,6 +269,26 @@ class CompanionBProcessor:
         # Worker tasks inherit ContextVars at creation; user chat owns no
         # autonomous goal even if an A/B scheduler happened to wake it.
         from tlb_agent.core.companion_goal_phases import bind_execution
+        from tlb_agent.core.companion_goals import CompanionGoalStore
+        from tlb_agent.core.companion_goal_conversations import goal_for_conversation, bind_speech_phase
+        goals = CompanionGoalStore(self.store.db_path)
+        goal = goal_for_conversation(goals, req.session_id)
+        if goal and trigger['sender'] == 'user':
+            with goals.connect() as conn:
+                source = conn.execute('SELECT phase_id FROM companion_goal_messages WHERE message_id=?', (trigger['message_id'],)).fetchone()
+            if not source or source[0] != goal['phase_id']:
+                self.store.finish_agent_turn(trigger, recipient='agent_b')
+                yield {'type': 'goal_phase_archived', 'message': '该消息属于旧目标阶段，未在新阶段重放'}
+                yield {'type': 'done'}
+                return
+            with goals.connect() as conn:
+                conn.execute('INSERT OR IGNORE INTO companion_goal_runs VALUES (?,?,?,NULL)', (req.run_id, goal['goal_id'], source[0]))
+            # User-directed conversation retains its regular tool authorization;
+            # speech ownership does not impersonate an autonomous execution grant.
+            with bind_execution(None), bind_speech_phase(goal['goal_id'], source[0], self.store.db_path):
+                async for event in self._run_turn_body(req, trigger):
+                    yield event
+            return
         with bind_execution(None):
             async for event in self._run_turn_body(req, trigger):
                 yield event
@@ -297,7 +331,7 @@ class CompanionBProcessor:
                     self._context_envelope(req.session_id, trigger), ensure_ascii=False
                 ))]
                 req.plugin_prompts.append(_B_REACT_GUIDE)
-                if req.session_id == HOME_CONVERSATION_ID:
+                if is_global_b(req.session_id):
                     req.plugin_prompts.append(_HOME_REACT_GUIDE)
                 report: list[str] = []
                 completed = False
@@ -334,6 +368,22 @@ class CompanionBProcessor:
     def _context_envelope(self, conversation_id: str, trigger: dict) -> dict:
         from tlb_agent.core.companion_goals import CompanionGoalStore
         goals = CompanionGoalStore(self.store.db_path)
+        from tlb_agent.core.companion_goal_conversations import goal_for_conversation
+        goal = goal_for_conversation(goals, conversation_id)
+        if goal:
+            with goals.connect() as conn:
+                rowid = conn.execute('SELECT rowid FROM companion_messages WHERE message_id=?', (trigger['message_id'],)).fetchone()[0]
+            history = self.store.goal_context(goal['goal_id'], goal['phase_id'], through_rowid=rowid)
+            return {'trigger': {'source': trigger['sender'], 'channel': trigger['channel'], 'task_id': trigger['task_id'],
+                                'message_id': trigger['message_id']},
+                    'goal_agenda': [goal], 'current_goal': goal, 'plan': goals.nodes(goal['goal_id']),
+                    'messages': [{'source': m['sender'], 'kind': m['kind'], 'content': m['content'][:3000]} for m in history],
+                    'tasks': [t for t in self.store.recent_tasks(conversation_id) if goals.task_is_current(t['task_id'])],
+                    'b_long_term_desire': {'desire_id': goal['goal_id'], 'statement': goal['statement'],
+                                           'status': goal['status'], 'enabled': self.desires.state()['enabled']},
+                    'conversation_rules': '本会话只讨论当前目标。询问进度可直接答复；补充要求记录到本目标。'
+                      '任务推进由统一目标调度器在启用且本目标有效时执行，不另建游离目标的A任务。'
+                      '不要在此轮落实自主项目修改；需要修改目标定义时仅提出本目标的待确认修订，不能改别的目标。'}
         context = [m for m in self.store.recent_b_context(conversation_id, before=trigger)
                    if m["kind"] not in {"goal_update", "goal_failure", "autonomy_update"}
                    and not (m["task_id"] and (goals.task_link(m["task_id"]) or
@@ -410,6 +460,32 @@ class CompanionBProcessor:
     def _apply(self, trigger: dict, decision: BDecision) -> str | None:
         conversation_id = trigger["conversation_id"]
         trigger_id = trigger["message_id"]
+        from tlb_agent.core.companion_goals import CompanionGoalStore
+        from tlb_agent.core.companion_goal_conversations import goal_for_conversation
+        goals = CompanionGoalStore(self.store.db_path)
+        goal = goal_for_conversation(goals, conversation_id)
+        if goal and trigger['sender'] == 'user':
+            with goals.connect() as conn:
+                phase = conn.execute('SELECT phase_id FROM companion_goal_messages WHERE message_id=?', (trigger_id,)).fetchone()
+            if not phase or phase[0] != goal['phase_id']:
+                self.store.finish_agent_turn(trigger, recipient='agent_b')
+                return None
+            if decision.goal_proposal:
+                if goal['source'] == 'default':
+                    decision = BDecision(action='reply_user', reply_user='系统默认目标用于持续改进 Trilobite。你可以在目标管理中另建自己的长期目标。')
+                elif decision.goal_proposal.goal_id not in {None, goal['goal_id']}:
+                    raise ValueError('goal_conversation_scope_mismatch')
+                else:
+                    decision.goal_proposal.goal_id = goal['goal_id']
+                    decision.goal_proposal.version = goal['version']
+            elif decision.action in {'message_a', 'both'}:
+                # Keep execution in the goal's plan/phase and shared fair queue.
+                decision = BDecision(action='reply_user', reply_user='已把这条要求记录到当前目标。B 会在自主运行启用且目标可执行时核对计划，再派发 A；本轮未直接新增 A 任务。')
+                if goal['status'] == 'active':
+                    with goals.connect() as conn:
+                        conn.execute("UPDATE companion_goal_nodes SET status='evaluating',attempts=0,next_wake_at=NULL "
+                                     "WHERE goal_id=? AND phase_id=? AND status='waiting'", (goal['goal_id'], goal['phase_id']))
+                    goals.defer(goal['goal_id'], '收到当前目标的新要求，下一轮先核对', phase_id=goal['phase_id'], delay=0, stage='reconcile')
         from_a = trigger["channel"] == "a_b"
         if trigger["sender"] == "user" and decision.goal_proposal:
             from tlb_agent.core.companion_goals import CompanionGoalStore
@@ -431,7 +507,7 @@ class CompanionBProcessor:
                 if decision.task_id:
                     task_id = decision.task_id
                     task = self.store.task_for_conversation(conversation_id, task_id)
-                    if conversation_id != HOME_CONVERSATION_ID and (
+                    if not is_global_b(conversation_id) and (
                         task["project_id"], task["binding_version"]
                     ) != (trigger["project_id"], trigger["binding_version"]):
                         raise ValueError("task_scope_mismatch")
@@ -450,7 +526,7 @@ class CompanionBProcessor:
                     task_id = f"companion-task:{uuid.uuid5(uuid.NAMESPACE_URL, trigger_id).hex}"
                     project_id = trigger["project_id"]
                     binding_version = trigger["binding_version"]
-                    if conversation_id == HOME_CONVERSATION_ID:
+                    if is_global_b(conversation_id):
                         project_id = host_client.normalize_project_id(decision.project_id)
                         if not project_id:
                             self.store.append_agent(

@@ -17,7 +17,7 @@ import { ReasoningSelector } from "../agent/ReasoningSelector";
 import { CompanionRunTrace, unresolvedAuthEvents, useCompanionRunTrace } from "./CompanionRunTrace";
 import {
   COMPANION_HOME_ID, controlCompanionDesire, controlCompanionTask, createCompanionBConversation,
-  ensureCompanionBHome, getCompanionDesire, isBConversation, listCompanionAReplies, listCompanionMessages,
+  ensureCompanionBHome, getCompanionDesire, mutateCompanionGoal, isBConversation, listCompanionAReplies, listCompanionMessages,
   listCompanionTasks, mergeCompanionMessages, submitCompanionUserMessage,
   type CompanionDesire, type CompanionMessage, type CompanionRunEvent, type CompanionTask,
 } from "./companionMessagesClient";
@@ -212,6 +212,7 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
   const sendAttempt = useRef<{ conversationId: string; content: string; requestId: string } | null>(null);
   const selectedConversation = useRef<string | null>(conversationId);
   selectedConversation.current = conversationId;
+  const selectedGoalOnce = useRef(false);
   const userCursor = useRef(0);
   const aReplyCursor = useRef(0);
   const taskCursor = useRef(0);
@@ -226,6 +227,13 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
       : b.updatedAt - a.updatedAt)), [index]);
   const current = conversations.find((conversation) => conversation.id === conversationId);
   const isHomeConversation = conversationId === COMPANION_HOME_ID;
+  const isGoalConversation = Boolean(conversationId?.startsWith("companion:b:goal:"));
+  const isGlobalConversation = isHomeConversation || isGoalConversation;
+  const currentGoal = desire?.goal_agenda?.goals.find((g) => g.conversation_id === conversationId);
+  const desireScoped = !isGoalConversation || desire?.conversation_id === conversationId;
+  const goalConversations = conversations.filter((c) => desire?.goal_agenda?.goals.some((g) => g.conversation_id === c.id));
+  const goalIsArchived = (id: string) => desire?.goal_agenda?.goals.some((g) => g.conversation_id === id && ["ended", "completed"].includes(g.status));
+  const legacyOnly = isHomeConversation && Boolean(desire?.goal_agenda?.goals.some((g) => g.conversation_id));
   const selectedTask = tasks.find((task) => task.task_id === selectedTaskId);
   const projectLocked = Boolean(current?.projectBinding && current.companionBStarted);
   const oldUnboundTask = Boolean(current?.projectBinding && selectedTask?.project_id == null
@@ -249,7 +257,11 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
    * 顶部自驱目标条的文案（REQ-139）：状态压成一个词、目标一句话，
    * 整条只有一行高；依据、完成信号与"查看自主轨迹"放进展开区。
    */
-  const desireState = outdatedHost || desireLoadError ? "状态未连接"
+  const desireState = !desireScoped ? "正在读取"
+    : currentGoal?.status === "paused" ? "目标已暂停"
+    : currentGoal?.status === "completed" ? "目标已验收"
+      : currentGoal?.status === "ended" ? "目标已结束"
+    : outdatedHost || desireLoadError ? "状态未连接"
     : !desire ? "正在读取"
       : !desire.enabled ? "已停止"
         : desire.execution_state === "waiting_evidence" ? "等待运行证据"
@@ -262,7 +274,7 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
             : desire.status === "paused" ? "等待触发"
               : desire.status === "satisfied" ? "目标已满足" : "暂无目标";
   const desireLine = outdatedHost ? OUTDATED_HOST_MESSAGE
-    : desireLoadError || (desire?.statement ? `当前目标：${desire.statement}`
+    : desireLoadError || ((currentGoal?.statement || desire?.statement) ? `当前目标：${currentGoal?.statement ?? desire?.statement}`
       : desire ? "B 正在观察已授权的环境；有足够依据时会形成目标。" : "正在连接 B 的自主状态…");
   const hasDesireDetail = Boolean(desire?.why_now || desire?.success_signal || desire?.desire_id
     || (desire?.pause_reason && desire.pause_reason !== "用户停止") || conversationId !== COMPANION_HOME_ID);
@@ -385,16 +397,25 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
   }, []);
 
   useEffect(() => {
-    setDesire(null);
+    // Keep the shared goal directory visible while the selected goal refreshes.
     setDesireLoadError("");
     if (!conversationId || outdatedHost) return;
     let active = true;
     const refresh = async () => {
       try {
-        const next = await getCompanionDesire();
+        const next = await getCompanionDesire(isGoalConversation ? conversationId : COMPANION_HOME_ID);
+        const goalIds = next.goal_agenda?.goals.filter((g) => g.status !== "proposed").map((g) => g.conversation_id).filter(Boolean) ?? [];
+        if (goalIds.some((id) => !getConvIndexSync().some((c) => c.id === id))) await refreshConvIndex();
         if (active) {
           setDesire((previous) => (sameDesire(previous, next) ? previous : next));
           setDesireLoadError("");
+          if (conversationId === COMPANION_HOME_ID && next.goal_agenda?.goals.some((g) => g.conversation_id)) {
+            const initial = next.goal_agenda.goals.find((g) => g.source === "default");
+            if (!selectedGoalOnce.current && initial?.conversation_id) {
+              selectedGoalOnce.current = true;
+              setConversationId(initial.conversation_id);
+            }
+          }
         }
       } catch (cause) {
         if (!active) return;
@@ -481,11 +502,23 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
     }, PEEK_HIDE_DELAY_MS);
   }
 
+  async function controlGoal() {
+    if (!currentGoal || controllingDesire) return;
+    setControllingDesire(true);
+    try {
+      await mutateCompanionGoal({ operation: currentGoal.status === "paused" ? "resume" : "pause",
+        goal_id: currentGoal.goal_id, version: currentGoal.version });
+      setDesire(await getCompanionDesire(conversationId!));
+    } catch (cause) { setError(`调整目标失败：${errorText(cause)}`); }
+    finally { setControllingDesire(false); }
+  }
+
   async function controlDesire(action: "pause" | "resume") {
     if (controllingDesire) return;
     setControllingDesire(true);
     try {
-      setDesire(await controlCompanionDesire(action));
+      const next = await controlCompanionDesire(action);
+      setDesire(isGoalConversation ? await getCompanionDesire(conversationId!) : next);
     } catch (cause) {
       setError(`调整 B 自主状态失败：${errorText(cause)}`);
     } finally {
@@ -679,7 +712,7 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
   }
 
   async function sendMessage() {
-    if (!conversationId || !draft.trim() || sending) return;
+    if (!conversationId || !draft.trim() || sending || legacyOnly) return;
     const content = draft.trim();
     const attempt = sendAttempt.current?.conversationId === conversationId
       && sendAttempt.current.content === content
@@ -726,16 +759,25 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
   /** 会话行：标题按钮负责切换，操作按钮浮在行右侧，不挤压标题（REQ-133）。 */
   function renderConversationRow(conv: ConvMeta, home: boolean) {
     const active = conv.id === conversationId;
+    const goal = desire?.goal_agenda?.goals.find((g) => g.conversation_id === conv.id);
+    const goalStatus = goal?.status !== "active"
+      ? ({ paused: "已暂停", completed: "已验收", ended: "已结束" } as Record<string, string>)[goal?.status ?? ""]
+      : !desire?.enabled ? "已停止"
+        : goal.stage === "running" ? "执行中"
+          : goal.stage === "awaiting_decision" ? "待你决定"
+            : goal.nodes.some((n) => n.status === "running" && n.task_id) ? "等待 A"
+              : ["observe", "wait", "resource_wait", "policy_blocked"].includes(goal.stage) ? "等待条件" : "待推进";
     return (
       <div key={conv.id} className={`companion-workspace__conversation-row ${active ? "is-active" : ""}`}>
         <button type="button" title={conv.title}
           className={`companion-workspace__conversation ${home ? "is-home" : ""} ${active ? "is-active" : ""}`}
           onClick={() => setConversationId(conv.id)}>
           <span>{conv.title}</span>
+          {home && conv.id !== COMPANION_HOME_ID && <small className="companion-workspace__goal-state">{goalStatus ?? "等待状态"}</small>}
         </button>
         <div className="companion-workspace__conversation-actions">
-          <button type="button" title="重命名会话" aria-label={`重命名「${conv.title}」`}
-            onClick={(event) => startRename(event, conv)}><Pencil size={11} /></button>
+          {!home && <button type="button" title="重命名会话" aria-label={`重命名「${conv.title}」`}
+            onClick={(event) => startRename(event, conv)}><Pencil size={11} /></button>}
           {!home && <button type="button" title="删除会话" aria-label={`删除「${conv.title}」`}
             className="is-danger" onClick={(event) => startDelete(event, conv)}><Trash2 size={11} /></button>}
         </div>
@@ -755,9 +797,12 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
       <div className="companion-shell__page" hidden={!goalsOpen}>
         {desire?.goal_agenda && desireLoadError && <p className="companion-workspace__error" role="alert">{desireLoadError}。当前显示最近一次读取的目标，系统会自动重试。</p>}
         {desire?.goal_agenda ? <CompanionGoalPanel agenda={desire.goal_agenda} projects={projects}
-          onChange={setDesire} onClose={() => setGoalsOpen(false)} onOpenTask={(taskId) => {
+          onChange={(next) => { setDesire(next); void refreshConvIndex(); }} onClose={() => setGoalsOpen(false)}
+          onOpenGoal={(id) => { setConversationId(id); setGoalsOpen(false); }} onOpenTask={(taskId) => {
             requestedGoalTask.current = taskId;
-            setConversationId(COMPANION_HOME_ID); setSelectedTaskId(taskId); setTaskPaneOpen(true); pinPane("tasks"); setGoalsOpen(false);
+            const goal = desire.goal_agenda?.goals.find((g) => g.nodes.some((n) => n.task_id === taskId)
+              || g.phase_history?.some((p) => p.snapshot?.nodes?.some((n) => n.task_id === taskId)));
+            setConversationId(goal?.conversation_id ?? COMPANION_HOME_ID); setSelectedTaskId(taskId); setTaskPaneOpen(true); pinPane("tasks"); setGoalsOpen(false);
           }} /> : <section className="companion-shell__loading" aria-label="目标管理状态">
             <h2>目标管理</h2><p role={desireLoadError ? "alert" : "status"}>{desireLoadError || (outdatedHost ? "当前宿主版本暂不支持目标管理，请更新并重启应用。" : "正在读取目标账本…")}</p>
             <button type="button" onClick={() => setGoalsOpen(false)}>返回协作对话</button>
@@ -785,11 +830,14 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
           <button type="button" className="companion-workspace__new-conversation" onClick={() => void createConversation()}
             disabled={creating} aria-label="新建 B 对话"><Plus size={13} /><span>新建对话</span></button>
           {conversations.length === 0 && <p className="companion-workspace__sidebar-empty">还没有 B 对话。新建后可以直接向 B 提问或委托任务。</p>}
-          {conversations.some((conversation) => conversation.id === COMPANION_HOME_ID) && <div className="companion-workspace__sidebar-section">自主推进</div>}
-          {conversations.filter((conversation) => conversation.id === COMPANION_HOME_ID)
-            .map((conversation) => renderConversationRow(conversation, true))}
-          {conversations.some((conversation) => conversation.id !== COMPANION_HOME_ID) && <div className="companion-workspace__sidebar-section">对话记录</div>}
-          {conversations.filter((conversation) => conversation.id !== COMPANION_HOME_ID)
+          {goalConversations.length > 0 && <div className="companion-workspace__sidebar-section">自主推进 · 按目标</div>}
+          {goalConversations.filter((c) => !goalIsArchived(c.id)).map((conversation) => renderConversationRow(conversation, true))}
+          {goalConversations.some((c) => goalIsArchived(c.id)) && <div className="companion-workspace__sidebar-section">目标历史</div>}
+          {goalConversations.filter((c) => goalIsArchived(c.id)).map((conversation) => renderConversationRow(conversation, true))}
+          {conversations.filter((c) => c.id === COMPANION_HOME_ID).map((c) => renderConversationRow(
+            goalConversations.length ? { ...c, title: "历史自主记录" } : c, true))}
+          {conversations.some((conversation) => conversation.id !== COMPANION_HOME_ID && !conversation.id.startsWith("companion:b:goal:")) && <div className="companion-workspace__sidebar-section">对话记录</div>}
+          {conversations.filter((conversation) => conversation.id !== COMPANION_HOME_ID && !conversation.id.startsWith("companion:b:goal:"))
             .map((conversation) => renderConversationRow(conversation, false))}
         </div>
       </aside>
@@ -804,7 +852,7 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
             <div><strong>B 智能体</strong><span>{current ? current.title : "选择或新建一段对话"}</span></div>
           </div>
           <div className="companion-workspace__head-actions">
-            {current && (isHomeConversation ? <span className="companion-workspace__global-scope">全局 · A 按任务选择项目</span> : <label className="companion-workspace__project">
+            {current && (isGlobalConversation ? <span className="companion-workspace__global-scope">全局 · A 按任务选择项目</span> : <label className="companion-workspace__project">
               <span>项目</span>
               <select value={current.projectBinding?.projectId ?? ""} disabled={binding || sending || projectLocked}
                 onChange={(event) => void changeProject(event.target.value)} aria-label="对话项目">
@@ -823,13 +871,15 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
           <div><strong>旧版自主会话仍有项目绑定</strong><span>当前绑定项目为 {projects.find((project) => project.id === current.projectBinding?.projectId)?.title ?? current.projectBinding.projectId}。B 可查看已登记项目；新 A 任务会使用 B 为该任务选择的项目。</span></div>
         </div>}
         {bTrace.error && <div className="companion-workspace__error" role="alert">读取 B 执行过程失败：{bTrace.error}</div>}
-        {current && <div className={`companion-workspace__desire ${desireOpen ? "is-open" : ""}`} role="status">
+        {current && !legacyOnly && <div className={`companion-workspace__desire ${desireOpen ? "is-open" : ""}`} role="status">
           {/* 单行状态条：设计稿只保留"目标一句话 + 状态"，细节收进展开区（REQ-139）。 */}
           <div className="companion-workspace__desire-bar">
             <span className="companion-workspace__desire-icon" aria-hidden="true"><Compass size={13} /></span>
             <strong className="companion-workspace__desire-label">自驱目标</strong>
             <span className="companion-workspace__desire-state">{desireState}</span>
             <span className="companion-workspace__desire-line" title={desireLine}>{desireLine}</span>
+            {currentGoal && ["active", "paused"].includes(currentGoal.status) && <button type="button" className="companion-workspace__desire-expand"
+              disabled={controllingDesire} onClick={() => void controlGoal()}>{currentGoal.status === "paused" ? "恢复目标" : "暂停目标"}</button>}
             {desire?.goal_agenda && <button type="button" className="companion-workspace__desire-expand"
               onClick={() => setGoalsOpen(true)}>管理目标{desire.goal_agenda.goals.some((g) => g.status === "proposed") ? " · 待确认" : ""}</button>}
             {desire?.desire_id && !desire.goal_agenda && !outdatedHost && !desireLoadError
@@ -850,17 +900,17 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
           {desire?.enabled && desire.status === "paused" && desire.pause_reason && <p className="companion-workspace__desire-wait">
             {desire.pause_reason}
           </p>}
-          {desireOpen && hasDesireDetail && <div className="companion-workspace__desire-detail" id="companion-desire-detail">
+          {desireOpen && hasDesireDetail && desireScoped && <div className="companion-workspace__desire-detail" id="companion-desire-detail">
             <p><strong>B 的长期欲望</strong><span>{desireState}</span></p>
             {desire?.why_now && <small>依据：{desire.why_now}</small>}
             {desire?.success_signal && <small>完成信号：{desire.success_signal}</small>}
             {desire?.goal_agenda && <small>已接收主智能体运行观察 {desire.goal_agenda.observation_count} 条 · 当前目标已运行 {desire.cycle_no} 轮</small>}
             {desire?.desire_id && !desire.goal_agenda && <small>未满足程度（B 估计）：{Math.round(desire.tension * 100)}%</small>}
             {desire?.pause_reason && desire.pause_reason !== "用户停止" && desire.status !== "paused" && <small>当前等待：{desire.pause_reason}</small>}
-            {conversationId !== COMPANION_HOME_ID && <button type="button" onClick={() => setConversationId(COMPANION_HOME_ID)}>查看自主轨迹</button>}
+            {!isGlobalConversation && <button type="button" onClick={() => setConversationId(COMPANION_HOME_ID)}>查看自主轨迹</button>}
           </div>}
         </div>}
-        {current && !isHomeConversation && !current.projectBinding && needsProjectSelection && <div className="companion-workspace__project-notice" role="status">
+        {current && !isGlobalConversation && !current.projectBinding && needsProjectSelection && <div className="companion-workspace__project-notice" role="status">
           <FolderKanban size={17} aria-hidden="true" />
           <div><strong>这段对话尚未绑定项目</strong><span>讨论普通问题可以继续；读取或修改项目文件前，请先选择项目。绑定从下一条消息开始生效。</span></div>
           {projects.length > 0 ? <select value="" disabled={binding || sending}
@@ -876,7 +926,7 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
         <div className="companion-workspace__messages" aria-live="polite" ref={messagePane}
           onScroll={(event) => { const node = event.currentTarget; messageAtBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80; }}>
           {!current ? <div className="companion-workspace__empty"><Bot size={28} /><h2>从这里和 B 开始</h2><p>新建会话后可以给 B 发消息。B 的回复与交给 A 的任务会分别显示在中栏和右栏。</p><button type="button" onClick={() => void createConversation()}>新建 B 对话</button></div>
-            : bTimeline.length === 0 ? <div className="companion-workspace__empty"><MessageCircle size={27} /><h2>这段对话尚无消息</h2><p>{isHomeConversation ? "B 优先推进你设定的目标，空闲时观察主智能体的真实运行。你也可以随时给 B 发消息。" : "写下问题或任务。B 发给 A 的任务会显示在右侧。"}</p></div>
+            : bTimeline.length === 0 ? <div className="companion-workspace__empty"><MessageCircle size={27} /><h2>这段对话尚无消息</h2><p>{isGoalConversation ? "这里记录当前目标的分析和执行。你可以询问进度、补充要求，B 会在条件满足时持续推进。" : isHomeConversation ? "这里保留旧版自主运行记录。新目标的执行与沟通请进入各自的目标会话。" : "写下问题或任务。B 发给 A 的任务会显示在右侧。"}</p></div>
               : <>
                 {bTimeline.length > bShownTimeline.length && <button type="button" className="companion-workspace__earlier"
                   onClick={() => {
@@ -891,17 +941,18 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
                     <MessageBody content={item.message.sender === "agent_a" ? companionReportText(item.message.content) : item.message.content} />
                     {item.message.sender === "agent_a" && item.message.task_id && tasks.some((task) => task.task_id === item.message.task_id) && <button type="button" className="companion-workspace__task-link"
                       onClick={() => { setSelectedTaskId(item.message.task_id); setTaskPaneOpen(true); }}>查看 B ↔ A 完整对话</button>}
+                    {item.message.phase_id && currentGoal?.phase_id && item.message.phase_id !== currentGoal.phase_id && <small>历史阶段记录</small>}
                     {item.message.kind === "scope_changed" && <small>项目绑定已变更</small>}
                   </article>)}
               </>}
         </div>
         <div className="companion-workspace__composer">
-          <textarea value={draft} disabled={!current || sending} rows={3} placeholder={current ? "给 B 发消息…" : "先新建一段 B 对话"}
+          <textarea value={draft} disabled={!current || sending || legacyOnly} rows={3} placeholder={legacyOnly ? "历史记录只读，请进入对应目标会话" : current ? "给 B 发消息…" : "先新建一段 B 对话"}
             onChange={(event) => conversationId && setDrafts((previous) => ({ ...previous, [conversationId]: event.target.value }))}
             onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void sendMessage(); } }}
             aria-label="给 B 发消息" />
           <div className="companion-workspace__composer-foot"><span>Enter 发送 · Shift+Enter 换行</span>
-            <button type="button" onClick={() => void sendMessage()} disabled={!current || !draft.trim() || sending}>
+            <button type="button" onClick={() => void sendMessage()} disabled={!current || !draft.trim() || sending || legacyOnly}>
               <Send size={15} />{sending ? "发送中" : "发送"}
             </button>
           </div>

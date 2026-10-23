@@ -1,5 +1,7 @@
 """Host-issued project selection for one global B ReAct run."""
 
+from tlb_agent.core.companion_goal_conversations import is_global_b
+
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
@@ -7,16 +9,20 @@ import uuid
 
 from tlb_agent.core import host_client
 
+_b_session: ContextVar[str] = ContextVar("companion_b_project_session", default="companion:b:home")
+
 _b_run: ContextVar[str | None] = ContextVar("companion_b_project_run", default=None)
 
 
 @contextmanager
 def bind_b_project_switch(session_id: str, origin: str, run_id: str):
-    token = _b_run.set(run_id if session_id == "companion:b:home" and origin == "inner_b" else None)
+    session_token = _b_session.set(session_id)
+    token = _b_run.set(run_id if is_global_b(session_id) and origin == "inner_b" else None)
     try:
         yield
     finally:
         _b_run.reset(token)
+        _b_session.reset(session_token)
 
 
 def current_b_project_run() -> str | None:
@@ -32,7 +38,7 @@ def prepare_b_project_switch(project_id: str) -> dict:
         raise ValueError("project_id is required")
     # Reuse the Host's frozen execution-scope grants; this creates no A task or message.
     scope_id = "companion-task:b-selection-" + uuid.uuid5(uuid.NAMESPACE_URL, f"{run_id}:{project_id}").hex
-    grant = host_client.issue_companion_task_scope("companion:b:home", scope_id, project_id)
+    grant = host_client.issue_companion_task_scope(_b_session.get(), scope_id, project_id)
     if grant.get("projectId") != project_id or not grant.get("scopeSessionId"):
         raise RuntimeError("invalid B project selection grant")
     snapshot = host_client.get_project_snapshot(project_id, grant["scopeSessionId"])

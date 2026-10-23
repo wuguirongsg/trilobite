@@ -12,9 +12,10 @@ const STATUS: Record<string, string> = {
   ready: "排队中", running: "执行中", evaluating: "待 B 验收", waiting: "等待条件", cancelled: "已调整", awaiting_decision: "待你决定",
 };
 
-export function CompanionGoalPanel({ agenda, projects, onChange, onClose, onOpenTask }: {
+export function CompanionGoalPanel({ agenda, projects, onChange, onClose, onOpenTask, onOpenGoal }: {
   agenda: CompanionGoalAgenda; projects: ProjectSummary[]; onChange: (state: CompanionDesire) => void;
   onClose: () => void; onOpenTask: (taskId: string) => void;
+  onOpenGoal?: (conversationId: string) => void;
 }) {
   const formId = useId();
   type View = "all" | "default" | "user" | "tasks" | "archive" | "decisions";
@@ -137,6 +138,7 @@ export function CompanionGoalPanel({ agenda, projects, onChange, onClose, onOpen
               {view !== "tasks" && <div className="companion-goals__description"><p>完成标准：{goal.success_signal}</p>
                 {goal.reason && <p>当前：{goal.reason}</p>}
                 <div className="companion-goals__actions"><button type="button" disabled={busy || ["ended", "completed"].includes(goal.status)} onClick={() => { setEditing(null); setEditingPolicy(goal); }}>配置行动规则</button>
+                  {goal.conversation_id && onOpenGoal && goal.status !== "proposed" && <button type="button" onClick={() => onOpenGoal(goal.conversation_id!)}>进入目标对话</button>}
                   <span>文件写入：{goal.policy?.file_write === "deny" ? "只读" : goal.policy?.file_write === "ask" ? "先询问" : "范围内常规文件可自主修改"}</span></div>
                 {goal.source === "user" && <div className="companion-goals__actions">
                   {goal.status === "proposed" ? <button type="button" disabled={busy} onClick={() => void mutate({ operation: "confirm", goal_id: goal.goal_id, version: goal.version })}>确认启用</button>

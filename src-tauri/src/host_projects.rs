@@ -76,7 +76,7 @@ fn task_scope_table(conn: &rusqlite::Connection) -> Result<(), (StatusCode, Json
 fn validate_task_project_choice(
     conversation_id: &str, binding: Option<&ConversationProjectBinding>, project_id: &str,
 ) -> Result<(), (StatusCode, Json<HostErrorBody>)> {
-    if conversation_id == crate::commands::conv_history::COMPANION_HOME_ID
+    if crate::commands::conv_history::is_global_b(conversation_id)
         || binding.is_some_and(|scope| scope.project_id == project_id) {
         return Ok(());
     }
@@ -488,6 +488,18 @@ pub async fn companion_home_started(
     Ok(Json(serde_json::json!({"ok": true})))
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GoalConversationInput { goal_id: String, title: String }
+
+pub async fn companion_goal_conversation(
+    State(host): State<HostState>, Json(input): Json<GoalConversationInput>,
+) -> Result<Json<crate::commands::conv_history::ConvMetaEntry>, (StatusCode, Json<HostErrorBody>)> {
+    let state = host.app.state::<AppState>();
+    crate::commands::conv_history::ensure_goal_conversation(&state, &input.goal_id, &input.title)
+        .map(Json).map_err(|message| err(StatusCode::BAD_REQUEST, "goal_conversation", &message))
+}
+
 /// 读取对话的权威模型绑定（供 sidecar 回合开始时解析）。无绑定时返回 null。
 pub async fn conversation_llm_override(
     State(host): State<HostState>,
@@ -584,7 +596,7 @@ fn require_global_home_scope(
     session_id: &str,
     _scope: &ConversationProjectScope,
 ) -> Result<(), (StatusCode, Json<HostErrorBody>)> {
-    if session_id != crate::commands::conv_history::COMPANION_HOME_ID {
+    if !crate::commands::conv_history::is_global_b(session_id) {
         return Err(err(StatusCode::FORBIDDEN, "companion_home_required", "B global home required"));
     }
     Ok(())
@@ -1777,6 +1789,7 @@ mod tests {
             bound_at: 1, binding_version: 1,
         };
         assert!(validate_task_project_choice("companion:b:home", None, "p2").is_ok());
+        assert!(validate_task_project_choice("companion:b:goal:0123456789abcdef0123456789abcdef", None, "p2").is_ok());
         assert!(validate_task_project_choice("companion:b:home", Some(&binding), "p2").is_ok());
         assert!(validate_task_project_choice("companion:b:one", Some(&binding), "p1").is_ok());
         assert_eq!(validate_task_project_choice("companion:b:one", Some(&binding), "p2")

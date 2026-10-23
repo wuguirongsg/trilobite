@@ -261,6 +261,14 @@ def mark_companion_home_started() -> None:
     _post("/companion/home/started", {}, label="伙伴自主会话状态")
 
 
+def ensure_companion_goal_conversation(goal_id: str, title: str) -> dict[str, Any]:
+    from tlb_agent.core.companion_goal_conversations import conversation_id
+    data = _post('/companion/goal-conversation', {'goal_id': goal_id, 'title': title}, label='伙伴目标会话')
+    if not isinstance(data, dict) or data.get('id') != conversation_id(goal_id):
+        raise RuntimeError('invalid goal conversation response')
+    return data
+
+
 def get_conversation_llm_override(session_id: str) -> dict[str, Any] | None:
     """读取对话的权威模型绑定（内联快照）；无绑定时返回 None。"""
     data = _get(f"/conversations/{session_id}/llm")

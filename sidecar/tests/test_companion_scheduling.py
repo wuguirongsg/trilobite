@@ -77,7 +77,7 @@ def test_busy_b_admission_and_pending_user_control_do_not_spend_quota(monkeypatc
     from tlb_agent.core import companion_goal_runtime, host_client
     ctrl = controller(tmp_path / 'runs.db'); store = ctrl.goal_runtime.store
     store.save_user(statement='user', success_signal='verified'); observe(store)
-    monkeypatch.setattr(host_client, 'ensure_companion_home', lambda: {})
+    monkeypatch.setattr(host_client, 'ensure_companion_goal_conversation', lambda *args: {})
     monkeypatch.setattr(host_client, 'get_companion_project_scope', lambda _: {'binding': None})
     async def busy(*a, **kw): return SimpleNamespace(kind='busy')
     monkeypatch.setattr(companion_goal_runtime, 'get_chat_supervisor', lambda: SimpleNamespace(start_companion_lane=busy))

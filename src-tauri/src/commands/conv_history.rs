@@ -12,6 +12,50 @@ const ARCHIVE_BATCH: usize = 20;
 const COMPANION_ID_PREFIX: &str = "companion:";
 pub const COMPANION_HOME_ID: &str = "companion:b:home";
 
+pub fn is_global_b(id: &str) -> bool {
+    id == COMPANION_HOME_ID || id.strip_prefix("companion:b:goal:")
+        .is_some_and(|suffix| suffix.len() == 32 && suffix.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()))
+}
+
+fn goal_conversation_id(goal_id: &str) -> String {
+    use sha2::{Digest, Sha256};
+    format!("companion:b:goal:{:.32}", format!("{:x}", Sha256::digest(goal_id.as_bytes())))
+}
+
+pub fn ensure_goal_conversation(state: &AppState, goal_id: &str, title: &str) -> Result<ConvMetaEntry, String> {
+    if goal_id.trim().is_empty() || goal_id.len() > 128 || title.trim().is_empty() || title.chars().count() > 4000 {
+        return Err("invalid goal conversation".into());
+    }
+    let _guard = history_lock();
+    let dir = history_dir_from_state(state);
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let mut index = read_index(&dir);
+    let id = goal_conversation_id(goal_id);
+    let existed = index.iter().any(|entry| entry.id == id);
+    let pos = ensure_entry(&mut index, &id, now_ms(), ConversationOwner::Companion)?;
+    let title: String = title.chars().take(120).collect();
+    if !existed || index[pos].title != title || index[pos].project_binding.is_some() || is_archived(&index[pos]) {
+        index[pos].title = title;
+        index[pos].project_binding = None;
+        index[pos].project_focus = None;
+        index[pos].status = None;
+        index[pos].archived_at = None;
+        write_index(&dir, &index)?;
+    }
+    Ok(index[pos].clone())
+}
+
+fn sync_goal_conversations(state: &AppState, response: &serde_json::Value) -> Result<(), String> {
+    if let Some(goals) = response.pointer("/state/goal_agenda/goals").and_then(|v| v.as_array()) {
+        for goal in goals.iter().filter(|g| g["conversation_id"].is_string()) {
+            let id = goal["goal_id"].as_str().ok_or("invalid goal id")?;
+            let title = goal["statement"].as_str().ok_or("invalid goal title")?;
+            ensure_goal_conversation(state, id, title)?;
+        }
+    }
+    Ok(())
+}
+
 static HISTORY_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn history_lock() -> std::sync::MutexGuard<'static, ()> {
@@ -484,7 +528,7 @@ pub async fn get_companion_desire(
     state: State<'_, AppState>,
 ) -> Result<serde_json::Value, String> {
     require_companion_window(&window, &state)?;
-    if id != COMPANION_HOME_ID {
+    if !is_global_b(&id) {
         return Err("desire is only available in B home".into());
     }
     ensure_companion_home(&state)?;
@@ -500,7 +544,9 @@ pub async fn get_companion_desire(
     if !response.status().is_success() {
         return Err(format!("companion desire read rejected ({})", response.status()));
     }
-    response.json().await.map_err(|_| "invalid companion desire state".into())
+    let data: serde_json::Value = response.json().await.map_err(|_| "invalid companion desire state".to_string())?;
+    sync_goal_conversations(&state, &data)?;
+    Ok(data)
 }
 
 #[tauri::command]
@@ -552,7 +598,9 @@ pub async fn mutate_companion_goal(
     if !response.status().is_success() {
         return Err(format!("目标变更失败（{}）：{}", response.status(), response.text().await.unwrap_or_default()));
     }
-    response.json().await.map_err(|_| "invalid companion goal receipt".into())
+    let data: serde_json::Value = response.json().await.map_err(|_| "invalid companion goal receipt".to_string())?;
+    sync_goal_conversations(&state, &data)?;
+    Ok(data)
 }
 
 #[tauri::command]
@@ -822,7 +870,7 @@ fn auto_archive_overflow(index: &mut [ConvMetaEntry], archived_at: i64) {
         if archived >= to_archive {
             break;
         }
-        if !is_archived(entry) && entry.id != COMPANION_HOME_ID {
+        if !is_archived(entry) && !is_global_b(&entry.id) {
             entry.status = Some("archived".into());
             entry.archived_at = Some(archived_at);
             archived += 1;
@@ -951,7 +999,7 @@ pub fn bind_conversation_project(
     owner: Option<ConversationOwner>,
     state: State<'_, AppState>,
 ) -> Result<ConvMetaEntry, String> {
-    if id == COMPANION_HOME_ID {
+    if is_global_b(&id) {
         return Err("B autonomous home is global; bind a regular B conversation instead".into());
     }
     if project_id.trim().is_empty() {
@@ -1379,7 +1427,7 @@ fn set_conv_archived(
     owner: Option<ConversationOwner>,
     state: &State<'_, AppState>,
 ) -> Result<ConvMetaEntry, String> {
-    if archived && id == COMPANION_HOME_ID {
+    if archived && is_global_b(&id) {
         return Err("B 的自主会话不能归档；请暂停长期目标".into());
     }
     let _guard = history_lock();
@@ -1407,7 +1455,7 @@ pub fn delete_conv(
     owner: Option<ConversationOwner>,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
-    if id == COMPANION_HOME_ID {
+    if is_global_b(&id) {
         return Err("B 的自主会话不能删除；请暂停长期目标".into());
     }
     let _guard = history_lock();
@@ -1437,6 +1485,18 @@ mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
 
     static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+    #[test]
+    fn goal_conversations_have_stable_host_owned_global_ids() {
+        let id = goal_conversation_id("companion:system-improvement");
+        assert_eq!(id.len(), "companion:b:goal:".len() + 32);
+        assert!(is_global_b(&id));
+        assert_eq!(id, goal_conversation_id("companion:system-improvement"));
+        assert_ne!(id, goal_conversation_id("user-goal"));
+        assert!(!is_global_b("companion:b:goal:../../main"));
+        assert!(!is_global_b("companion:b:ordinary"));
+        assert!(companion_entry(&[], &id).is_err());
+    }
 
     fn temp_dir() -> PathBuf {
         let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);

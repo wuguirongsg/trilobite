@@ -103,6 +103,8 @@ def bind_execution(execution: GoalExecution):
 
 
 def validate_execution() -> None:
+    from tlb_agent.core.companion_goal_conversations import validate_speech_phase
+    validate_speech_phase()
     scope = _current.get()
     if scope is None:
         return

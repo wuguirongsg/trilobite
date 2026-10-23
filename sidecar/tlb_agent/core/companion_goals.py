@@ -98,6 +98,8 @@ class CompanionGoalStore:
                          "'observe','等待主智能体真实运行证据',?,?)",
                          (DEFAULT_GOAL_ID, DEFAULT_STATEMENT, DEFAULT_SUCCESS, now, now))
             phases.migrate(conn)
+            from tlb_agent.core.companion_goal_conversations import migrate
+            migrate(conn)
 
     @contextmanager
     def connect(self):
@@ -186,7 +188,7 @@ class CompanionGoalStore:
         if action not in {"confirm", "pause", "resume", "end"}:
             raise ValueError("invalid_goal_control")
         goal = self.goal(goal_id)
-        if goal["source"] != "user" or goal["version"] != version:
+        if (goal["source"] != "user" and action not in {'pause', 'resume'}) or goal["version"] != version:
             raise ValueError("goal_version_conflict")
         if goal["status"] in {"ended", "completed"}:
             raise ValueError("goal_is_terminal")
@@ -509,6 +511,8 @@ class CompanionGoalStore:
 
     def snapshot(self) -> dict:
         with self.connect() as conn:
+            from tlb_agent.core.companion_goal_conversations import ensure_mappings
+            ensure_mappings(conn)
             goals = [dict(r) for r in conn.execute("SELECT * FROM companion_goals ORDER BY source='default',"
                                                   "priority DESC,created_at")]
             evaluations = [dict(r) for r in conn.execute("SELECT * FROM companion_goal_evaluations ORDER BY seq DESC LIMIT 50")]
@@ -520,6 +524,9 @@ class CompanionGoalStore:
                 queue["running"] = conn.execute("SELECT COUNT(*) FROM companion_tasks WHERE status IN ('running','pausing','awaiting_auth')").fetchone()[0]
                 queue["queued"] = conn.execute("SELECT COUNT(*) FROM companion_tasks WHERE status='queued'").fetchone()[0]
         for goal in goals:
+            with self.connect() as conn:
+                row = conn.execute('SELECT conversation_id FROM companion_goal_conversations WHERE goal_id=?', (goal['goal_id'],)).fetchone()
+            goal['conversation_id'] = row[0] if row else None
             goal["nodes"] = self.nodes(goal["goal_id"])
             with self.connect() as conn:
                 goal["phase_history"] = [{**dict(row), "snapshot": json.loads(row["snapshot_json"])} for row in conn.execute(

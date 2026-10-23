@@ -14,6 +14,7 @@ import json
 from fastapi import APIRouter, Header, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 from tlb_agent.core.companion_goals import CompanionGoalStore, DEFAULT_GOAL_ID
+from tlb_agent.core.companion_goal_conversations import goal_for_conversation, task_parent, is_global_b
 
 from tlb_agent.core.companion_b import get_companion_b_processor
 from tlb_agent.core.companion_a import get_companion_a_processor
@@ -64,7 +65,7 @@ class HostGoalMutation(BaseModel):
     note: str = Field(default="", max_length=4000)
 
 
-def goal_state() -> dict:
+def goal_state(conversation_id: str = HOME_CONVERSATION_ID) -> dict:
     desires = get_companion_desire_store()
     legacy = desires.state()
     from tlb_agent.core.companion_goal_decisions import GoalDecisionStore
@@ -80,13 +81,16 @@ def goal_state() -> dict:
     focus = max(active, key=lambda g: g["last_scheduled_at"]) if any(g["last_scheduled_at"] for g in active) else next(
         (g for g in active if g["source"] == "user"), next(g for g in agenda["goals"] if g["goal_id"] == DEFAULT_GOAL_ID))
     agenda["focus_goal_id"] = focus["goal_id"]
+    selected = goal_for_conversation(CompanionGoalStore(desires.db_path), conversation_id)
+    if selected:
+        focus = next(g for g in agenda['goals'] if g['goal_id'] == selected['goal_id'])
     pending = [n for n in focus["nodes"] if n["status"] not in {"completed", "cancelled"}]
     running = next((n for n in pending if n["status"] == "running"), None)
     awaiting = running and running["task_id"]
     pending_evidence = CompanionGoalStore(desires.db_path).observations(focus["observation_seq"])
     observing = focus["source"] == "default" and not pending and not pending_evidence \
         and focus["stage"] not in {"running", "awaiting_decision", "policy_blocked", "resource_wait"}
-    execution_state = "stopped" if not legacy["enabled"] else "waiting_a" if awaiting else \
+    execution_state = "stopped" if not legacy["enabled"] or focus['status'] != 'active' else "waiting_a" if awaiting else \
         "waiting_decision" if focus["stage"] == "awaiting_decision" else \
         "policy_blocked" if focus["stage"] == "policy_blocked" else \
         "waiting_resource" if focus["stage"] == "resource_wait" else \
@@ -101,11 +105,11 @@ def goal_state() -> dict:
         reason = "该目标未开放主智能体运行观察，请在目标管理的行动规则中开启后继续"
     elif observing and not reason:
         reason = "等待主智能体运行证据；后台会检查近期执行记录，新运行结束后自动继续"
-    return {**legacy, "desire_id": focus["goal_id"], "statement": focus["statement"],
+    return {**legacy, "conversation_id": conversation_id, "desire_id": focus["goal_id"], "statement": focus["statement"],
             "execution_state": execution_state,
             "why_now": "用户设定" if focus["source"] == "user" else "产品默认目标：只根据主智能体真实运行证据推进",
             "success_signal": focus["success_signal"], "source": focus["source"],
-            "status": "paused" if not legacy["enabled"] or awaiting or observing or focus["stage"] in {"wait", "observe", "awaiting_decision", "policy_blocked", "resource_wait"}
+            "status": "paused" if not legacy["enabled"] or focus['status'] != 'active' or awaiting or observing or focus["stage"] in {"wait", "observe", "awaiting_decision", "policy_blocked", "resource_wait"}
                       else "running" if running or focus["stage"] == "running" else "active",
             "pause_reason": reason,
             "tension": len(pending) / len(focus["nodes"]) if focus["nodes"] else 0,
@@ -122,10 +126,13 @@ def _require_host(token: str | None) -> None:
 @router.get("/desire")
 def get_desire(conversation_id: str, x_tlb_host_token: str | None = Header(None)) -> dict:
     _require_host(x_tlb_host_token)
-    if conversation_id != HOME_CONVERSATION_ID:
+    if not is_global_b(conversation_id):
         raise HTTPException(status_code=404, detail="desire_home_only")
     store = get_companion_desire_store()
-    return {"state": goal_state(), "events": store.events(limit=100)}
+    try:
+        return {"state": goal_state(conversation_id), "events": store.events(limit=100)}
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
 @router.post("/desire/control")
@@ -183,7 +190,10 @@ async def submit_user_message(
     x_tlb_host_token: str | None = Header(None),
 ) -> dict:
     _require_host(x_tlb_host_token)
+    if body.conversation_id == HOME_CONVERSATION_ID:
+        raise HTTPException(status_code=409, detail='legacy_home_readonly')
     try:
+        goal_for_conversation(CompanionGoalStore(get_companion_message_store().db_path), body.conversation_id)
         message = get_companion_message_store().append_user(
             conversation_id=body.conversation_id,
             content=body.content,
@@ -198,6 +208,11 @@ async def submit_user_message(
             detail=code,
         ) from exc
     get_companion_b_processor().kick(body.conversation_id)
+    if body.conversation_id.startswith('companion:b:goal:'):
+        with get_companion_message_store()._connect() as conn:
+            row = conn.execute('SELECT m.rowid,g.phase_id FROM companion_messages m JOIN companion_goal_messages g '
+                               'ON g.message_id=m.message_id WHERE m.message_id=?', (message['message_id'],)).fetchone()
+        message = {**message, 'seq': row[0], 'phase_id': row[1]}
     return {"message": message}
 
 
@@ -211,6 +226,21 @@ def list_messages(
 ) -> dict:
     _require_host(x_tlb_host_token)
     try:
+        store = get_companion_message_store()
+        goals = CompanionGoalStore(store.db_path)
+        goal = goal_for_conversation(goals, conversation_id)
+        if goal and thread_id == f'{conversation_id}:user-b':
+            with goals.connect() as conn:
+                rows = conn.execute('SELECT m.*,m.rowid AS view_seq,g.phase_id FROM companion_messages m '
+                    'JOIN companion_goal_messages g ON g.message_id=m.message_id '
+                    "WHERE g.goal_id=? AND m.channel='user_b' AND m.rowid>? ORDER BY m.rowid LIMIT ?",
+                    (goal['goal_id'], after_seq, limit)).fetchall()
+            return {'messages': [{**dict(r), 'conversation_id': conversation_id, 'seq': r['view_seq']} for r in rows]}
+        if goal:
+            # Only the exact linked task can expose a legacy task thread.
+            if not thread_id.startswith('companion-task:'):
+                return {'messages': []}
+            conversation_id = task_parent(store, goals, conversation_id, thread_id[len('companion-task:'):])
         messages = get_companion_message_store().messages_after(
             conversation_id, thread_id=thread_id,
             after_seq=after_seq, limit=limit,
@@ -229,6 +259,16 @@ def list_a_replies(
 ) -> dict:
     _require_host(x_tlb_host_token)
     try:
+        store = get_companion_message_store()
+        goals = CompanionGoalStore(store.db_path)
+        goal = goal_for_conversation(goals, conversation_id)
+        if goal:
+            with goals.connect() as conn:
+                rows = conn.execute('SELECT m.*,m.rowid AS conversation_seq,g.phase_id FROM companion_messages m '
+                    'JOIN companion_goal_messages g ON g.message_id=m.message_id '
+                    "WHERE g.goal_id=? AND m.sender='agent_a' AND m.rowid>? ORDER BY m.rowid LIMIT ?",
+                    (goal['goal_id'], after_cursor, limit)).fetchall()
+            return {'messages': [{**dict(r), 'conversation_id': conversation_id} for r in rows]}
         messages = get_companion_message_store().a_replies_after(
             conversation_id, after_cursor=after_cursor, limit=limit,
         )
@@ -244,6 +284,16 @@ def list_tasks(
 ) -> dict:
     _require_host(x_tlb_host_token)
     try:
+        store = get_companion_message_store()
+        goals = CompanionGoalStore(store.db_path)
+        goal = goal_for_conversation(goals, conversation_id)
+        if goal:
+            with goals.connect() as conn:
+                rows = conn.execute('SELECT t.*,o.origin,o.desire_id,o.goal_source,l.phase_id FROM companion_tasks t '
+                    'JOIN companion_goal_task_links l ON l.task_id=t.task_id '
+                    'LEFT JOIN companion_task_origins o ON o.task_id=t.task_id WHERE l.goal_id=? '
+                    'ORDER BY t.created_at DESC LIMIT 50', (goal['goal_id'],)).fetchall()
+            return {'tasks': [dict(r) for r in rows]}
         tasks = get_companion_message_store().recent_tasks(conversation_id, limit=50)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -262,10 +312,22 @@ def list_runs(
         raise HTTPException(status_code=400, detail="invalid_companion_lane")
     if lane == "a":
         try:
-            get_companion_message_store().task_for_conversation(conversation_id, task_id)
+            store = get_companion_message_store()
+            conversation_id = task_parent(store, CompanionGoalStore(store.db_path), conversation_id, task_id)
+            store.task_for_conversation(conversation_id, task_id)
         except ValueError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
     try:
+        if lane == 'b':
+            goals = CompanionGoalStore(get_companion_message_store().db_path)
+            goal = goal_for_conversation(goals, conversation_id)
+            if goal:
+                supervisor = get_chat_supervisor()
+                with goals.connect() as conn:
+                    ids = [r[0] for r in conn.execute('SELECT g.run_id FROM companion_goal_runs g JOIN chat_runs r ON r.run_id=g.run_id '
+                        "WHERE g.goal_id=? AND r.lane_kind='companion_b' ORDER BY r.created_at DESC LIMIT 50", (goal['goal_id'],))]
+                runs = [r for rid in ids if (r := supervisor.get_run(rid))]
+                return {'runs': [r.as_dict() for r in sorted(runs, key=lambda r: r.created_at)]}
         runs = get_chat_supervisor().companion_runs(conversation_id, lane, task_id)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -281,7 +343,19 @@ def list_run_events(
 ) -> dict:
     _require_host(x_tlb_host_token)
     run = get_chat_supervisor().get_run(run_id)
-    if run is None or run.conversation_id != conversation_id or run.lane_kind not in {
+    belongs = run is not None and run.conversation_id == conversation_id
+    goals = CompanionGoalStore(get_companion_message_store().db_path)
+    try:
+        goal = goal_for_conversation(goals, conversation_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    if goal and run:
+        with goals.connect() as conn:
+            belongs = conn.execute('SELECT 1 FROM companion_goal_runs WHERE run_id=? AND goal_id=?', (run_id, goal['goal_id'])).fetchone() is not None
+        if run.lane_kind == 'companion_a':
+            link = goals.task_link(run.task_id)
+            belongs = bool(link and link['goal_id'] == goal['goal_id'])
+    if run is None or not belongs or run.lane_kind not in {
         "companion_a", "companion_b"
     }:
         raise HTTPException(status_code=404, detail="run_not_found")
@@ -293,10 +367,11 @@ async def pause_task(body: HostTaskControl, x_tlb_host_token: str | None = Heade
     _require_host(x_tlb_host_token)
     store = get_companion_message_store()
     try:
-        task = store.task_for_conversation(body.conversation_id, body.task_id)
-        if (task["project_id"], task["binding_version"]) != (body.project_id, body.binding_version):
+        parent = task_parent(store, CompanionGoalStore(store.db_path), body.conversation_id, body.task_id)
+        task = store.task_for_conversation(parent, body.task_id)
+        if not is_global_b(body.conversation_id) and (task["project_id"], task["binding_version"]) != (body.project_id, body.binding_version):
             raise ValueError("task_scope_mismatch")
-        return {"task": store.pause_task(body.conversation_id, body.task_id)}
+        return {"task": store.pause_task(parent, body.task_id)}
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
@@ -306,14 +381,15 @@ async def resume_task(body: HostTaskControl, x_tlb_host_token: str | None = Head
     _require_host(x_tlb_host_token)
     store = get_companion_message_store()
     try:
-        task = store.task_for_conversation(body.conversation_id, body.task_id)
-        if (task["project_id"], task["binding_version"]) != (body.project_id, body.binding_version):
+        parent = task_parent(store, CompanionGoalStore(store.db_path), body.conversation_id, body.task_id)
+        task = store.task_for_conversation(parent, body.task_id)
+        if not is_global_b(body.conversation_id) and (task["project_id"], task["binding_version"]) != (body.project_id, body.binding_version):
             raise ValueError("task_scope_mismatch")
-        resumed = store.resume_task(body.conversation_id, body.task_id)
+        resumed = store.resume_task(parent, body.task_id)
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     if resumed["status"] == "queued":
         get_companion_a_processor().kick(body.task_id)
     else:
-        get_companion_b_processor().kick(body.conversation_id)
+        get_companion_b_processor().kick(parent)
     return {"task": resumed}

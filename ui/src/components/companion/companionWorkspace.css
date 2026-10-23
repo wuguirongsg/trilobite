@@ -705,3 +705,5 @@
   border-color: transparent;
   box-shadow: none;
 }
+/* Goal status stays secondary to the title and wraps in narrow sidebars. */
+.companion-workspace__goal-state { flex: 0 0 auto; font-size: 11px; color: inherit; margin-inline-start: 8px; }

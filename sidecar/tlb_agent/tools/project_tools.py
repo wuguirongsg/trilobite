@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+from tlb_agent.core.companion_goal_conversations import is_global_b
+
 from contextlib import contextmanager
 from contextvars import ContextVar
 
@@ -1202,7 +1204,7 @@ def build_unbound_project_discovery_tools(session_id: str | None = None) -> list
             args_schema=_ProjectDiscoveryArgs,
         ),
     ]
-    if session_id == "companion:b:home":
+    if is_global_b(session_id):
         from tlb_agent.core.companion_project_selection import current_b_project_run, prepare_b_project_switch
 
         if current_b_project_run():
@@ -1303,6 +1305,6 @@ def append_project_tools(
         caps,
         session_id=scope.session_id or session_id,
     )
-    if session_id == "companion:b:home" and scope.source != "task":
+    if is_global_b(session_id) and scope.source != "task":
         return list(tools) + extra + build_unbound_project_discovery_tools(session_id=session_id)
     return list(tools) + extra

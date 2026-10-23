@@ -11,6 +11,8 @@ SSE 事件格式：
 
 from __future__ import annotations
 
+from tlb_agent.core.companion_goal_conversations import is_global_b
+
 import asyncio
 import base64
 import copy
@@ -417,7 +419,7 @@ def _needs_unbound_project_selection(req: ChatRequest, user_text: str) -> bool:
     用户明确上传或 @ 引用的文件是其主动提供的证据，不需要绑定项目；其余带
     常见工程文件名的访问请求，或明确项目操作请求，则必须先选项目。
     """
-    if req.session_id == "companion:b:home":
+    if is_global_b(req.session_id):
         # The durable B home investigates registered projects through explicit
         # read-only project IDs; it must never request a permanent binding.
         return False
@@ -2443,7 +2445,7 @@ async def _activate_b_project_selection(req: ChatRequest, selection: dict) -> tu
     from tlb_agent.core.companion_project_selection import current_b_project_run
     from tlb_agent.tools.project_tools import set_companion_project_selection
 
-    if req.origin != "inner_b" or req.session_id != "companion:b:home" or not current_b_project_run():
+    if req.origin != "inner_b" or not is_global_b(req.session_id) or not current_b_project_run():
         raise ValueError("project switching requires the global B run")
     project_id = selection["project_id"]
     scope_id = selection["scope_session_id"]
@@ -2804,7 +2806,7 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
         )
     elif not is_project_bound:
         system_prompt = system_prompt + "\n\n" + (
-            _GLOBAL_B_HOME_PROJECT_POLICY if req.session_id == "companion:b:home"
+            _GLOBAL_B_HOME_PROJECT_POLICY if is_global_b(req.session_id)
             else _UNBOUND_PROJECT_POLICY
         )
     if tier != "tiny":

@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from tlb_agent.core import host_client
 from tlb_agent.core.companion_goals import CompanionGoalStore
-from tlb_agent.core.companion_desires import HOME_CONVERSATION_ID
+from tlb_agent.core.companion_goal_conversations import conversation_id as goal_conversation
 from tlb_agent.core.chat_observer import observe_chat
 from tlb_agent.core.chat_run_supervisor import get_chat_supervisor
 from tlb_agent.core.models import ChatMessage, ChatRequest
@@ -103,12 +103,19 @@ class CompanionGoalRuntime:
         self.controller = controller
         self.store = CompanionGoalStore(controller.messages.db_path)
 
+    def task(self, task_id: str) -> dict:
+        with self.store.connect() as conn:
+            row = conn.execute('SELECT conversation_id FROM companion_tasks WHERE task_id=?', (task_id,)).fetchone()
+        if row is None:
+            raise ValueError('task_not_found')
+        return self.controller.messages.task_for_conversation(row[0], task_id)
+
     def reconcile(self) -> None:
         for goal in self.store.snapshot()["goals"]:
             for node in goal["nodes"]:
                 if node["status"] != "running" or not node["task_id"]:
                     continue
-                task = self.controller.messages.task_for_conversation(HOME_CONVERSATION_ID, node["task_id"])
+                task = self.task(node["task_id"])
                 if task["status"] in {"completed", "blocked", "interrupted", "waiting_for_user"}:
                     failed = task["status"] in {"blocked", "interrupted"}
                     exhausted = failed and node["attempts"] >= 2
@@ -184,8 +191,12 @@ class CompanionGoalRuntime:
             candidates.append(goal)
             work[goal['goal_id']] = (node, observations)
         ranked = self.store.rank_ready(candidates)
-        # A queued home user message takes the next B slot before autonomous work.
-        if self.controller.messages.unconsumed(thread_id=f'{HOME_CONVERSATION_ID}:user-b', recipient='agent_b', limit=1):
+        # Human messages take the next B slot, including a paused/waiting goal.
+        with self.store.connect() as conn:
+            pending_user = conn.execute("SELECT 1 FROM companion_messages m LEFT JOIN companion_cursors c "
+                "ON c.thread_id=m.thread_id AND c.recipient='agent_b' WHERE m.sender='user' "
+                "AND m.channel='user_b' AND m.seq>COALESCE(c.consumed_seq,0) LIMIT 1").fetchone()
+        if pending_user:
             return
         for goal in ranked[:1]:
             node, observations = work[goal['goal_id']]
@@ -217,13 +228,13 @@ class CompanionGoalRuntime:
                     items.append({"evidence_id": ref, "verified_node": child["node_id"],
                                   "criterion_assessment": child["reason"]})
         if node and node["task_id"]:
-            task = self.controller.messages.task_for_conversation(HOME_CONVERSATION_ID, node["task_id"])
+            task = self.task(node["task_id"])
             items.append({"evidence_id": f"task-state:{task['task_id']}:{task['status']}", "task": task})
-            for msg in self.controller.messages.messages_after(HOME_CONVERSATION_ID,
+            for msg in self.controller.messages.messages_after(task["conversation_id"],
                                                                thread_id=f"companion-task:{node['task_id']}", limit=100)[-12:]:
                 if msg["sender"] == "agent_a":
                     items.append({"evidence_id": f"a-message:{msg['message_id']}", "kind": msg["kind"], "content": msg["content"][:5000]})
-            for run in get_chat_supervisor().companion_runs(HOME_CONVERSATION_ID, "a", node["task_id"])[-3:]:
+            for run in get_chat_supervisor().companion_runs(task["conversation_id"], "a", node["task_id"])[-3:]:
                 for event in get_chat_supervisor().events_after(run.run_id)[-32:]:
                     if event.get("type") == "tool_end":
                         items.append({"evidence_id": f"a-run:{run.run_id}:tool:{event['seq']}",
@@ -232,8 +243,9 @@ class CompanionGoalRuntime:
         return items[-80:]
 
     async def cycle(self, goal: dict, node: dict | None, observations: list[dict]) -> None:
-        await asyncio.to_thread(host_client.ensure_companion_home)
-        scope_data = await asyncio.to_thread(host_client.get_companion_project_scope, HOME_CONVERSATION_ID)
+        cid = goal_conversation(goal['goal_id'])
+        await asyncio.to_thread(host_client.ensure_companion_goal_conversation, goal['goal_id'], goal['statement'])
+        scope_data = await asyncio.to_thread(host_client.get_companion_project_scope, cid)
         binding = scope_data.get("binding") or {}
         scope = (binding.get("projectId"), binding.get("bindingVersion"))
         from tlb_agent.core.companion_goal_decisions import GoalDecisionStore
@@ -241,8 +253,11 @@ class CompanionGoalRuntime:
         payload = {"source": "b_goal_runtime", "goal": goal, "current_node": node,
                    "action_policy": decisions.policies.get(goal["goal_id"]),
                    "human_decisions": decisions.for_goal(goal["goal_id"], goal["phase_id"]),
-                   "plan": self.store.nodes(goal["goal_id"]), "evidence": self.evidence(goal, node, observations)}
-        req = ChatRequest(session_id=HOME_CONVERSATION_ID, run_id=str(uuid.uuid4()),
+                   "plan": self.store.nodes(goal["goal_id"]), "evidence": self.evidence(goal, node, observations),
+                   "goal_conversation": [{"source": m['sender'], "kind": m['kind'], "task_id": m['task_id'],
+                                          "content": m['content'][:2500], "message_id": m['message_id']}
+                                         for m in self.controller.messages.goal_context(goal['goal_id'], goal['phase_id'])]}
+        req = ChatRequest(session_id=cid, run_id=str(uuid.uuid4()),
                           turn_id=f"b-goal:{goal['goal_id']}:{goal['version']}:{goal['cycle_no'] + 1}",
                           messages=[ChatMessage(role="user", content=json.dumps(payload, ensure_ascii=False))],
                           plugin_prompts=[GOAL_GUIDE])
@@ -292,7 +307,7 @@ class CompanionGoalRuntime:
                 outcome = 'waiting_decision'
                 yield {"type": "companion_decision_required", "decision_id": pending.decision["decision_id"],
                        "message": "等待你决定；本轮已结束，其他目标可继续。"}
-                self.controller.messages.append_agent(conversation_id=HOME_CONVERSATION_ID, task_id=None,
+                self.controller.messages.append_agent(conversation_id=req.session_id, task_id=None,
                     channel="user_b", sender="agent_b", kind="goal_update", content="本轮需要你决定，已保存到目标管理页的‘待你决定’。等待期间释放执行槽。",
                     idempotency_key=f"goal-pending:{pending.decision['decision_id']}")
                 yield {"type": "done"}
@@ -324,7 +339,7 @@ class CompanionGoalRuntime:
             return
         goal = self.store.begin(goal["goal_id"], goal["version"], node["node_id"] if node else None, req.run_id,
                                 scheduling_reason=goal.get('schedule_reason'))
-        await asyncio.to_thread(host_client.mark_companion_home_started)
+        # Goal conversations are registered before admission; no legacy home binding is inherited.
         report: list[str] = []
         tools: list[dict] = []
         completed = False
@@ -367,7 +382,7 @@ class CompanionGoalRuntime:
             await self.apply(req, goal, node, observations, payload, decision)
         except (ValueError, RuntimeError) as exc:
             self.fail(goal, node, f"本轮计划/派发失败，需 B 诊断：{exc}", req.run_id)
-            self.controller.messages.append_agent(conversation_id=HOME_CONVERSATION_ID, task_id=None,
+            self.controller.messages.append_agent(conversation_id=req.session_id, task_id=None,
                 channel="user_b", sender="agent_b", kind="goal_failure", content=f"本轮未完成：{exc}。已进入有界诊断。",
                 idempotency_key=f"goal-failure:{req.run_id}")
         yield {"type": "companion_goal_cycle", "goal_id": goal["goal_id"],
@@ -414,13 +429,13 @@ class CompanionGoalRuntime:
             pid = host_client.normalize_project_id(decision.project_id or node["project_id"])
             if not pid or (node["project_id"] and pid != node["project_id"]):
                 raise ValueError("node_project_required_or_mismatch")
-            previous = self.controller.messages.task_for_conversation(HOME_CONVERSATION_ID, node["task_id"]) if node["task_id"] else None
+            previous = self.task(node["task_id"]) if node["task_id"] else None
             uncertain = "中断" in node["reason"] or "interrupted" in node["reason"] or payload["goal"]["stage"] == "reconcile" \
                 or any("副作用" in e.get("content", "") for e in payload["evidence"])
             if uncertain and not (decision.recovery_verified and any(t["ok"] for t in payload["current_tools"])):
                 raise ValueError("interrupted_effects_require_reconciliation")
             continuing = previous and previous["status"] == "waiting_for_user" and self.controller.messages.latest_a_kind(
-                HOME_CONVERSATION_ID, previous["task_id"]) in {"progress", "question"}
+                previous['conversation_id'], previous["task_id"]) in {"progress", "question"}
             if continuing:
                 if previous["project_id"] != pid or self.controller.messages.count_a_turns(previous["task_id"]) >= 6:
                     raise ValueError("task_project_mismatch_or_dialogue_budget_exhausted")
@@ -428,21 +443,22 @@ class CompanionGoalRuntime:
                 grant = {"projectId": previous["project_id"], "version": previous["binding_version"]}
             else:
                 task_id = f"companion-task:{uuid.uuid5(uuid.NAMESPACE_URL, req.turn_id).hex}"
-                grant = await asyncio.to_thread(host_client.issue_companion_task_scope, HOME_CONVERSATION_ID, task_id, pid)
+                grant = await asyncio.to_thread(host_client.issue_companion_task_scope, req.session_id, task_id, pid)
             # Stop may occur while the Host grant is being issued.
             latest = self.store.goal(goal["goal_id"])
             if not self.controller.desires.state()["enabled"] or latest["status"] != "active" or latest["version"] != goal["version"]:
                 self.store.finish_node(node["node_id"], "evaluating", "用户停止或目标变化，未派发 A", [], run_id=req.run_id)
                 return
             if not continuing:
-                self.controller.messages.create_task(task_id=task_id, conversation_id=HOME_CONVERSATION_ID,
+                self.controller.messages.create_task(task_id=task_id, conversation_id=req.session_id,
                     objective=node["title"], success_signal=node["success_signal"], project_id=grant["projectId"],
                     binding_version=grant["version"], origin="desire", desire_id=goal["goal_id"], goal_source=goal["source"])
             self.store.link_task(goal, node["node_id"], task_id)
-            self.controller.messages.append_agent(conversation_id=HOME_CONVERSATION_ID, task_id=task_id,
+            parent = previous['conversation_id'] if continuing else req.session_id
+            self.controller.messages.append_agent(conversation_id=parent, task_id=task_id,
                 channel="a_b", sender="agent_b", kind="task", content=decision.message_a, idempotency_key=f"goal:{req.run_id}")
             if continuing:
-                self.controller.messages.set_task_status(HOME_CONVERSATION_ID, task_id, "queued", allowed=("waiting_for_user",))
+                self.controller.messages.set_task_status(parent, task_id, "queued", allowed=("waiting_for_user",))
             from tlb_agent.core.companion_a import get_companion_a_processor
             get_companion_a_processor().kick(task_id)
             self.store.defer(goal["goal_id"], "等待 A 执行；其他目标可继续", phase_id=goal["phase_id"], delay=delay, stage="execute")
@@ -458,7 +474,7 @@ class CompanionGoalRuntime:
                 # Waiting is event driven unless B explicitly makes fresh progress.
                 self.store.finish_node(node["node_id"], "waiting", decision.reason, decision.evidence_refs, run_id=req.run_id)
             self.store.defer(goal["goal_id"], decision.reason, phase_id=goal["phase_id"], observation_seq=observed_seq)
-        self.controller.messages.append_agent(conversation_id=HOME_CONVERSATION_ID, task_id=None,
+        self.controller.messages.append_agent(conversation_id=req.session_id, task_id=None,
             channel="user_b", sender="agent_b", kind="goal_update", content=decision.public_update,
             idempotency_key=f"goal-update:{req.run_id}")
         with self.store.connect() as conn:

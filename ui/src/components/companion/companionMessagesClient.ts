@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { ConvMeta } from "../agent/types";
 
 export interface CompanionMessage {
+  phase_id?: string;
   message_id: string;
   conversation_id: string;
   task_id: string | null;
@@ -77,6 +78,7 @@ export interface CompanionGoalDecision {
   history?: Array<{ action: string; actor: string; detail_json: string; created_at: number }>;
 }
 export interface CompanionGoal {
+  conversation_id?: string;
   goal_id: string; source: "user" | "default"; statement: string; success_signal: string;
   status: string; version: number; priority: number; project_id: string | null;
   reason: string; stage: string; nodes: CompanionGoalNode[];
@@ -116,8 +118,8 @@ export async function ensureCompanionBHome(): Promise<ConvMeta> {
   return invoke("ensure_companion_b_home");
 }
 
-export async function getCompanionDesire(): Promise<CompanionDesire> {
-  const result = await invoke<{ state: CompanionDesire }>("get_companion_desire", { id: COMPANION_HOME_ID });
+export async function getCompanionDesire(id = COMPANION_HOME_ID): Promise<CompanionDesire> {
+  const result = await invoke<{ state: CompanionDesire }>("get_companion_desire", { id });
   return result.state;
 }
 

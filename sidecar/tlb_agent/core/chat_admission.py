@@ -142,6 +142,8 @@ class ChatAdmissionController:
                 )
             if lane in self._active_by_lane:
                 return AdmissionResult(status="busy", run_id=run_id)
+            if lane[0] == 'companion_b' and any(key[0] == 'companion_b' for key in self._active_by_lane):
+                return AdmissionResult(status="busy", run_id=run_id)
 
             provider_key = provider_pool_key(provider, base_url)
             pool = self._pool(provider_key, provider_limit(provider, base_url))

@@ -31,6 +31,7 @@ const mocks = vi.hoisted(() => ({
   ensureHome: vi.fn(),
   getDesire: vi.fn(),
   controlDesire: vi.fn(),
+  mutateGoal: vi.fn(),
   bindProject: vi.fn(),
   unbindProject: vi.fn(),
   updateTitle: vi.fn(),
@@ -70,6 +71,7 @@ vi.mock("./companionMessagesClient", async (importOriginal) => {
     ensureCompanionBHome: mocks.ensureHome,
     getCompanionDesire: mocks.getDesire,
     controlCompanionDesire: mocks.controlDesire,
+    mutateCompanionGoal: mocks.mutateGoal,
   };
 });
 
@@ -95,6 +97,53 @@ function expandFold(details: HTMLDetailsElement) {
 describe("CompanionWorkspace", () => {
   let container: HTMLDivElement;
   let root: Root;
+
+  it("separates goal conversations, routes user input and task views, and keeps legacy home read only", async () => {
+    const ids = ["companion:b:goal:" + "1".repeat(32), "companion:b:goal:" + "2".repeat(32)];
+    const goals = ids.map((id, i) => ({ conversation_id: id, goal_id: `g${i}`, phase_id: `phase${i}`,
+      source: i === 0 ? "default" as const : "user" as const, statement: i === 0 ? "系统自我改进" : "研究项目数据",
+      success_signal: "有证据", status: "active", version: 1, priority: 0, project_id: null, stage: "plan", reason: "等待执行", nodes: [] }));
+    const base = await mocks.getDesire();
+    mocks.index = [conversation("companion:b:home", "B 的自主对话"), ...ids.map((id, i) => conversation(id, goals[i].statement)),
+      conversation("companion:b:one", "日常对话")];
+    mocks.getDesire.mockImplementation(async (id?: string) => {
+      const goal = goals.find((g) => g.conversation_id === id) ?? goals[0];
+      return { ...base, conversation_id: id, desire_id: goal.goal_id, statement: goal.statement,
+        goal_agenda: { revision: "two", observation_count: 1, a_concurrency_limit: 2, evaluations: [], issues: [], goals } };
+    });
+    mocks.listMessages.mockImplementation(async ({ conversationId, threadId }: { conversationId: string; threadId: string }) =>
+      ids.includes(conversationId) && threadId.endsWith(":user-b")
+        ? [message(conversationId, threadId, 1, "agent_b", conversationId === ids[0] ? "自我改进的进展" : "研究项目的进展")] : []);
+    mocks.listTasks.mockImplementation(async (id: string) => ids.includes(id) ? [{ task_id: `task-${id}`, conversation_id: id,
+      objective: id === ids[0] ? "默认目标的A任务" : "研究目标的A任务", success_signal: "通过", project_id: "p1",
+      binding_version: 1, revision: 1, status: "completed", created_at: 1 }] : []);
+    mocks.submitMessage.mockImplementation(async ({ conversationId, content }: { conversationId: string; content: string }) =>
+      message(conversationId, `${conversationId}:user-b`, 2, "user", content));
+    await act(async () => { root.render(<CompanionWorkspace />); });
+    await act(async () => { await Promise.resolve(); });
+    const row = (title: string) => container.querySelector<HTMLButtonElement>(`button[title='${title}']`)!;
+    expect(container.textContent).toContain("自主推进 · 按目标");
+    expect(container.querySelector(".companion-workspace__messages")?.textContent).toContain("自我改进的进展");
+    await act(async () => row("研究项目数据").click());
+    await act(async () => { await Promise.resolve(); });
+    expect(container.querySelector(".companion-workspace__messages")?.textContent).toContain("研究项目的进展");
+    expect(container.querySelector(".companion-workspace__messages")?.textContent).not.toContain("自我改进的进展");
+    expect(mocks.getDesire).toHaveBeenCalledWith(ids[1]);
+    expect(mocks.listRuns).toHaveBeenCalledWith(ids[1], "b", undefined);
+    expect(container.querySelector("#companion-task-pane")?.textContent).toContain("研究目标的A任务");
+    expect(container.querySelector("#companion-task-pane")?.textContent).not.toContain("默认目标的A任务");
+    const composer = container.querySelector<HTMLTextAreaElement>("textarea")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(composer, "继续这个研究");
+      composer.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => Array.from(container.querySelectorAll("button")).find((b) => b.textContent === "发送")!.click());
+    expect(mocks.submitMessage.mock.calls[mocks.submitMessage.mock.calls.length - 1]?.[0].conversationId).toBe(ids[1]);
+    await act(async () => row("历史自主记录").click());
+    expect(container.querySelector<HTMLTextAreaElement>("textarea")?.disabled).toBe(true);
+    await act(async () => row("日常对话").click());
+    expect(container.querySelector<HTMLTextAreaElement>("textarea")?.disabled).toBe(false);
+  });
 
   beforeEach(() => {
     vi.clearAllMocks();

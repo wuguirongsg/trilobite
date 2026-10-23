@@ -5,6 +5,7 @@ import pytest
 
 from tlb_agent.core import companion_autonomy, companion_goal_runtime, companion_b, host_client
 from tlb_agent.core.companion_autonomy import CompanionAutonomyController
+from tlb_agent.core.companion_goal_conversations import conversation_id as goal_conversation
 from tlb_agent.core.companion_desires import CompanionDesireStore, HOME_CONVERSATION_ID
 from tlb_agent.core.companion_goals import CompanionGoalStore, DEFAULT_GOAL_ID, DEFAULT_STATEMENT
 from tlb_agent.core.companion_goal_runtime import GoalCycleDecision
@@ -358,7 +359,7 @@ def test_real_supervisor_records_goal_cycle_and_releases_b_lane(runtime_env, mon
     controller, runtime = runtime_env
     supervisor = ChatRunSupervisor(controller.messages.db_path)
     monkeypatch.setattr(companion_goal_runtime, "get_chat_supervisor", lambda: supervisor)
-    monkeypatch.setattr(host_client, "ensure_companion_home", lambda: {"id": HOME_CONVERSATION_ID})
+    monkeypatch.setattr(host_client, "ensure_companion_goal_conversation", lambda gid, _: {"id": goal_conversation(gid)})
     monkeypatch.setattr(host_client, "get_companion_project_scope", lambda _: {"binding": None})
     async def config(req):
         req._run_llm_config = {"provider": "test", "model": "test", "baseUrl": ""}
@@ -372,7 +373,7 @@ def test_real_supervisor_records_goal_cycle_and_releases_b_lane(runtime_env, mon
         chat_admission.reset()
         await controller.tick()
         assert supervisor.active_runs() == []
-        runs = supervisor.companion_runs(HOME_CONVERSATION_ID, "b")
+        runs = supervisor.companion_runs(goal_conversation(goal["goal_id"]), "b")
         assert len(runs) == 1 and runs[0].status == "completed"
         events = supervisor.events_after(runs[0].run_id)
         assert any(e["type"] == "tool_end" for e in events)
@@ -397,7 +398,7 @@ def test_enabling_default_replays_recent_main_metadata_into_a_visible_real_b_run
     supervisor._store.append_event("prior-main", {"type": "tool_end", "name": "read_file", "ok": False,
                                                   "output": "private output must not enter backfill"})
     monkeypatch.setattr(companion_goal_runtime, "get_chat_supervisor", lambda: supervisor)
-    monkeypatch.setattr(host_client, "ensure_companion_home", lambda: {"id": HOME_CONVERSATION_ID})
+    monkeypatch.setattr(host_client, "ensure_companion_goal_conversation", lambda gid, _: {"id": goal_conversation(gid)})
     monkeypatch.setattr(host_client, "get_companion_project_scope", lambda _: {"binding": None})
     async def config(req):
         req._run_llm_config = {"provider": "test", "model": "test", "baseUrl": ""}
@@ -412,14 +413,14 @@ def test_enabling_default_replays_recent_main_metadata_into_a_visible_real_b_run
     async def exercise():
         chat_admission.reset()
         await controller.tick()
-        runs = supervisor.companion_runs(HOME_CONVERSATION_ID, "b")
+        runs = supervisor.companion_runs(goal_conversation(DEFAULT_GOAL_ID), "b")
         assert len(runs) == 1 and runs[0].status == "completed"
         assert runtime.store.goal(DEFAULT_GOAL_ID)["cycle_no"] == 1
-        messages = controller.messages.messages_after(HOME_CONVERSATION_ID, thread_id=f"{HOME_CONVERSATION_ID}:user-b")
+        messages = controller.messages.messages_after(goal_conversation(DEFAULT_GOAL_ID), thread_id=f"{goal_conversation(DEFAULT_GOAL_ID)}:user-b")
         assert any("已分析近期主运行记录" in m["content"] for m in messages)
         assert supervisor.active_runs() == []
         await controller.tick()
-        assert len(supervisor.companion_runs(HOME_CONVERSATION_ID, "b")) == 1
+        assert len(supervisor.companion_runs(goal_conversation(DEFAULT_GOAL_ID), "b")) == 1
     asyncio.run(exercise())
 
 
