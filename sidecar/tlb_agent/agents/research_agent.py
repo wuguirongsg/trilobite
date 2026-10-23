@@ -904,6 +904,8 @@ async def _invoke_tool_with_parent_policy(
         grant_error = await run_sync_write(_register_approved_tool_scope, tool_name, prepared, session_id)
         if grant_error:
             return grant_error
+    from tlb_agent.core.companion_goal_phases import validate_execution
+    validate_execution()
     return str(await tool.ainvoke(prepared))
 
 
@@ -2961,6 +2963,8 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
             if tc["name"] != "switch_project":
                 from tlb_agent.tools.project_tools import validate_companion_project_selection
                 await asyncio.to_thread(validate_companion_project_selection, req.session_id)
+            from tlb_agent.core.companion_goal_phases import validate_execution
+            validate_execution()
             output = await fn.ainvoke(tc["args"])
             output_str = str(output)
             if tc["name"] == "switch_project":
@@ -2983,6 +2987,8 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
     try:
         rounds_used = 0
         while rounds_used < max_rounds:
+            from tlb_agent.core.companion_goal_phases import validate_execution
+            validate_execution()
             rounds_used += 1
             response: AIMessage | None = None
             commentary_round = CommentaryRound()
@@ -3365,6 +3371,8 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                         else:
                             from tlb_agent.tools.project_tools import validate_companion_project_selection
                             await asyncio.to_thread(validate_companion_project_selection, req.session_id)
+                            from tlb_agent.core.companion_goal_phases import validate_execution
+                            validate_execution()
                             output = await fn.ainvoke(tc["args"])
                 except Exception as exc:
                     execution_error = exc

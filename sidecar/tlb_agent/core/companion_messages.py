@@ -385,7 +385,7 @@ class CompanionMessageStore:
                 state = conn.execute("SELECT enabled FROM companion_desire_state WHERE conversation_id='companion:b:home'").fetchone()
                 stopped = state is not None and not state[0]
             candidates = conn.execute("SELECT t.*,o.origin,o.desire_id,o.goal_source,g.priority,g.status AS goal_status,"
-                                      "g.version AS goal_version,l.goal_version AS task_goal_version,n.status AS node_status "
+                                      "g.version AS goal_version,l.goal_version AS task_goal_version,n.status AS node_status,g.phase_id AS current_phase,l.phase_id AS task_phase "
                                       "FROM companion_tasks t LEFT JOIN companion_task_origins o ON o.task_id=t.task_id "
                                       "LEFT JOIN companion_goal_task_links l ON l.task_id=t.task_id "
                                       "LEFT JOIN companion_goals g ON g.goal_id=l.goal_id "
@@ -401,7 +401,8 @@ class CompanionMessageStore:
                 if candidate["origin"] == "desire" and stopped:
                     continue
                 if candidate["goal_source"] and (candidate["goal_status"] != "active" or
-                        candidate["goal_version"] != candidate["task_goal_version"] or candidate["node_status"] != "running"):
+                        candidate["goal_version"] != candidate["task_goal_version"] or candidate["node_status"] != "running" or
+                        candidate["current_phase"] != candidate["task_phase"]):
                     continue
                 if any((candidate["project_id"] is not None and r["project_id"] == candidate["project_id"]) or
                        (candidate["desire_id"] is not None and r["desire_id"] == candidate["desire_id"]) for r in running):

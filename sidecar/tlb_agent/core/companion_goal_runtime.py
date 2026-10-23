@@ -15,6 +15,7 @@ from tlb_agent.core.companion_desires import HOME_CONVERSATION_ID
 from tlb_agent.core.chat_observer import observe_chat
 from tlb_agent.core.chat_run_supervisor import get_chat_supervisor
 from tlb_agent.core.models import ChatMessage, ChatRequest
+from tlb_agent.core.companion_goal_phases import GoalExecution, bind_execution
 
 
 class GoalStep(BaseModel):
@@ -107,9 +108,9 @@ class CompanionGoalRuntime:
                                            [f"task-state:{task['task_id']}:{task['status']}"], failure=failed)
                     if exhausted:
                         observations = self.store.observations(goal["observation_seq"])
-                        self.store.defer(goal["goal_id"], reason, observation_seq=max([o["seq"] for o in observations] + [goal["observation_seq"]]))
+                        self.store.defer(goal["goal_id"], reason, phase_id=goal["phase_id"], observation_seq=max([o["seq"] for o in observations] + [goal["observation_seq"]]))
                     else:
-                        self.store.defer(goal["goal_id"], reason, delay=0, stage="evaluate")
+                        self.store.defer(goal["goal_id"], reason, phase_id=goal["phase_id"], delay=0, stage="evaluate")
 
     async def tick(self) -> None:
         self.reconcile()
@@ -197,6 +198,8 @@ class CompanionGoalRuntime:
             self.fail(goal, node, "B 轮次失败或中断，下一轮先检查工具记录", run_id=result.run.run_id)
 
     def fail(self, goal: dict, node: dict | None, reason: str, run_id: str | None = None) -> None:
+        if self.store.goal(goal["goal_id"])["phase_id"] != goal["phase_id"]:
+            return
         attempts = (node["attempts"] if node else goal.get("failures", 0)) + 1
         delay = min(60 * 2 ** min(attempts, 4), 900) if attempts < 3 else None
         reason += f"；第 {attempts} 次失败，{int(delay)} 秒后重新诊断" if delay is not None else "；已达自动重试预算，等待新证据或用户恢复"
@@ -207,10 +210,17 @@ class CompanionGoalRuntime:
             with self.store.connect() as conn:
                 conn.execute("UPDATE companion_goals SET failures=? WHERE goal_id=?", (attempts, goal["goal_id"]))
         observations = self.store.observations(goal["observation_seq"])
-        self.store.defer(goal["goal_id"], reason, delay=delay,
+        self.store.defer(goal["goal_id"], reason, phase_id=goal["phase_id"], delay=delay,
                          observation_seq=max([o["seq"] for o in observations] + [goal["observation_seq"]]))
 
-    async def run_cycle(self, req: ChatRequest, goal: dict, node: dict | None,
+    async def run_cycle(self, req, goal, node, observations, payload):
+        scope = GoalExecution(self.store.db_path, goal["goal_id"], goal["phase_id"], req.run_id,
+                              node["node_id"] if node else None)
+        with bind_execution(scope):
+            async for event in self._run_cycle(req, goal, node, observations, payload):
+                yield event
+
+    async def _run_cycle(self, req: ChatRequest, goal: dict, node: dict | None,
                         observations: list[dict], payload: dict):
         from tlb_agent.core.companion_autonomy import _structured
         if not self.controller.desires.state()["enabled"]:
@@ -271,13 +281,13 @@ class CompanionGoalRuntime:
                                 replace_node_id=node["node_id"] if node else None)
             if node:
                 self.store.finish_node(node["node_id"], "cancelled", decision.reason, decision.evidence_refs, run_id=req.run_id)
-            self.store.defer(goal["goal_id"], decision.reason, delay=delay, observation_seq=observed_seq, stage="execute")
+            self.store.defer(goal["goal_id"], decision.reason, phase_id=goal["phase_id"], delay=delay, observation_seq=observed_seq, stage="execute")
         elif decision.action == "complete":
             if not set(decision.evidence_refs) & success:
                 raise ValueError("completion_requires_successful_tool_evidence")
             if node:
                 self.store.finish_node(node["node_id"], "completed", decision.reason, decision.evidence_refs, run_id=req.run_id)
-                self.store.defer(goal["goal_id"], decision.reason, delay=delay, stage="evaluate")
+                self.store.defer(goal["goal_id"], decision.reason, phase_id=goal["phase_id"], delay=delay, stage="evaluate")
             else:
                 if any(n["status"] not in {"completed", "cancelled"} for n in self.store.nodes(goal["goal_id"])):
                     raise ValueError("unfinished_goal_nodes")
@@ -288,7 +298,9 @@ class CompanionGoalRuntime:
                                         (decision.reason, time.time(), goal["goal_id"], goal["version"])).rowcount != 1:
                             raise ValueError("goal_version_conflict")
                         self.store.event(conn, goal["goal_id"], "verified_complete", {"reason": decision.reason, "evidence": decision.evidence_refs})
-                self.store.defer(goal["goal_id"], decision.reason, observation_seq=observed_seq, stage="observe")
+                if goal["source"] == "user":
+                    self.store.archive_completed(goal["goal_id"])
+                self.store.defer(goal["goal_id"], decision.reason, phase_id=goal["phase_id"], observation_seq=observed_seq, stage="observe")
         elif decision.action == "delegate_a":
             if node is None:
                 raise ValueError("decomposition_required_before_execution")
@@ -326,19 +338,19 @@ class CompanionGoalRuntime:
                 self.controller.messages.set_task_status(HOME_CONVERSATION_ID, task_id, "queued", allowed=("waiting_for_user",))
             from tlb_agent.core.companion_a import get_companion_a_processor
             get_companion_a_processor().kick(task_id)
-            self.store.defer(goal["goal_id"], "等待 A 执行；其他目标可继续", delay=delay, stage="execute")
+            self.store.defer(goal["goal_id"], "等待 A 执行；其他目标可继续", phase_id=goal["phase_id"], delay=delay, stage="execute")
         elif decision.action == "continue":
             if not payload["current_tools"]:
                 raise ValueError("no_new_action_or_evidence")
             if node:
                 self.store.finish_node(node["node_id"], "ready", decision.reason, decision.evidence_refs, run_id=req.run_id)
-            self.store.defer(goal["goal_id"], decision.reason, delay=delay, stage="execute")
+            self.store.defer(goal["goal_id"], decision.reason, phase_id=goal["phase_id"], delay=delay, stage="execute")
         else:
             self.store.record_issues(goal["goal_id"], [i.model_dump() for i in decision.issues], valid)
             if node:
                 # Waiting is event driven unless B explicitly makes fresh progress.
                 self.store.finish_node(node["node_id"], "waiting", decision.reason, decision.evidence_refs, run_id=req.run_id)
-            self.store.defer(goal["goal_id"], decision.reason, observation_seq=observed_seq)
+            self.store.defer(goal["goal_id"], decision.reason, phase_id=goal["phase_id"], observation_seq=observed_seq)
         self.controller.messages.append_agent(conversation_id=HOME_CONVERSATION_ID, task_id=None,
             channel="user_b", sender="agent_b", kind="goal_update", content=decision.public_update,
             idempotency_key=f"goal-update:{req.run_id}")

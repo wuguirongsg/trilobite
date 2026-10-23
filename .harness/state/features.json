@@ -13,7 +13,7 @@
         "feat-companion-goal-contract",
         "feat-companion-goal-execution"
       ],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-companion-goal-action-policy",

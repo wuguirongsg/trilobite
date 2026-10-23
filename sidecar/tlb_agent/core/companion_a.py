@@ -140,7 +140,7 @@ class CompanionAProcessor:
                     result = await supervisor.start_companion_lane(
                         request, role="a", task_id=task_id,
                         expected_scope=(task["project_id"], task["binding_version"]),
-                        runner=observe_chat,
+                        runner=lambda active: self._run_scoped(active, task_id),
                     )
                     if result.kind == "busy":
                         current = self.store.task_for_conversation(conversation_id, task_id)
@@ -197,6 +197,20 @@ class CompanionAProcessor:
                 for pending_id in self.store.pending_a_tasks():
                     if retry_allowed or pending_id != task_id:
                         self.kick(pending_id)
+
+    async def _run_scoped(self, req, task_id):
+        from tlb_agent.core.companion_goals import CompanionGoalStore
+        from tlb_agent.core.companion_goal_phases import GoalExecution, bind_execution
+        goals = CompanionGoalStore(self.store.db_path)
+        link = goals.task_link(task_id)
+        if link is None:
+            async for event in observe_chat(req):
+                yield event
+            return
+        scope = GoalExecution(self.store.db_path, link["goal_id"], link["phase_id"], req.run_id, link["node_id"], task_id)
+        with bind_execution(scope):
+            async for event in observe_chat(req):
+                yield event
 
     def _report_failure(self, trigger: dict, reason: str) -> None:
         self.store.append_agent(conversation_id=trigger["conversation_id"], task_id=trigger["task_id"],
@@ -255,6 +269,9 @@ class CompanionAProcessor:
             self.store.finish_agent_turn(
                 trigger, recipient="agent_a", task_status="waiting_for_b", allowed=("running",)
             )
+        from tlb_agent.core.companion_goals import CompanionGoalStore
+        if self.store.task_for_conversation(conversation_id, task_id)["status"] == "waiting_for_b" and not CompanionGoalStore(self.store.db_path).task_is_current(task_id):
+            self.store.set_task_status(conversation_id, task_id, "blocked", allowed=("waiting_for_b",))
         if self.store.task_for_conversation(conversation_id, task_id)["status"] == "waiting_for_b":
             from tlb_agent.core.companion_b import get_companion_b_processor
             get_companion_b_processor().kick(conversation_id)

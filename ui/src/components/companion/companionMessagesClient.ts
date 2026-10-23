@@ -65,6 +65,9 @@ export interface CompanionGoal {
   goal_id: string; source: "user" | "default"; statement: string; success_signal: string;
   status: string; version: number; priority: number; project_id: string | null;
   reason: string; stage: string; nodes: CompanionGoalNode[];
+  phase_id?: string;
+  phase_history?: Array<{ phase_id: string; revision: number; reason: string; archived_at: number;
+    snapshot: { goal: { statement: string; success_signal: string }; nodes: Array<{ node_id: string; title: string; status: string; task_id: string | null }> } }>;
 }
 export interface CompanionGoalAgenda {
   focus_goal_id?: string;

@@ -113,4 +113,17 @@ describe("CompanionGoalPanel", () => {
     expect(onOpenTask).toHaveBeenCalledWith("a1");
   });
 
+  it("shows a revised goal's archived phase without replacing its active plan", async () => {
+    const agenda = fixture();
+    agenda.goals[0].phase_history = [{ phase_id: "old-phase", revision: 1, reason: "目标内容已修订", archived_at: 100,
+      snapshot: { goal: { statement: "旧目标", success_signal: "旧标准" }, nodes: [{ node_id: "old-node", title: "旧步骤", status: "completed", task_id: "old-a" }] } }];
+    await render(agenda);
+    const archive = Array.from(container.querySelectorAll<HTMLButtonElement>("nav button")).find((b) => b.textContent?.startsWith("历史归档"))!;
+    await act(async () => archive.click());
+    expect(container.textContent).toContain("旧目标");
+    expect(container.textContent).toContain("不会自动带入新阶段");
+    await act(async () => button("查看历史任务").click());
+    expect(onOpenTask).toHaveBeenCalledWith("old-a");
+  });
+
 });

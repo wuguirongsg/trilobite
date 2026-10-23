@@ -48,9 +48,11 @@ def test_revision_cancels_old_plan_and_chat_revision_is_only_a_proposal(tmp_path
     assert store.goal(root["goal_id"])["statement"] == root["statement"]
     revised = store.control(proposal["goal_id"], 1, "confirm")
     assert revised["version"] == 2 and revised["statement"] == "新的方向"
-    assert store.nodes(root["goal_id"])[0]["status"] == "cancelled"
+    assert store.nodes(root["goal_id"]) == []
+    assert store.nodes(root["goal_id"], include_history=True)[0]["status"] == "cancelled"
     store.finish_node(node["node_id"], "completed", "旧轮次声称完成", [])
-    assert store.nodes(root["goal_id"])[0]["status"] == "cancelled"
+    assert store.nodes(root["goal_id"]) == []
+    assert store.nodes(root["goal_id"], include_history=True)[0]["status"] == "cancelled"
 
 
 def test_plan_dependency_validation_is_atomic_deduplicated_and_bounded(tmp_path):

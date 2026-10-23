@@ -255,6 +255,11 @@ class CompanionBProcessor:
         from tlb_agent.core.companion_goals import CompanionGoalStore
         goals = CompanionGoalStore(self.store.db_path)
         if trigger["sender"] == "agent_a" and goals.task_link(trigger["task_id"]):
+            if not goals.task_is_current(trigger["task_id"]):
+                self.store.finish_agent_turn(trigger, recipient="agent_b", task_status="blocked", allowed=("waiting_for_b",))
+                yield {"type": "goal_phase_archived", "task_id": trigger["task_id"]}
+                yield {"type": "done"}
+                return
             # Delivery completion is distinct from goal acceptance. The autonomous
             # B lane will investigate this result against the node's criteria.
             self.store.finish_agent_turn(trigger, recipient="agent_b", task_status="completed" if trigger["kind"] == "result"
@@ -313,10 +318,15 @@ class CompanionBProcessor:
 
     def _context_envelope(self, conversation_id: str, trigger: dict) -> dict:
         from tlb_agent.core.companion_goals import CompanionGoalStore
-        context = self.store.recent_b_context(conversation_id, before=trigger)
-        tasks = self.store.recent_tasks(conversation_id)
+        goals = CompanionGoalStore(self.store.db_path)
+        context = [m for m in self.store.recent_b_context(conversation_id, before=trigger)
+                   if m["kind"] not in {"goal_update", "goal_failure", "autonomy_update"}
+                   and not (m["task_id"] and (goals.task_link(m["task_id"]) or
+                            self.store.task_for_conversation(conversation_id, m["task_id"]).get("origin") == "desire"))]
+        tasks = [t for t in self.store.recent_tasks(conversation_id) if goals.task_is_current(t["task_id"]) and not goals.task_link(t["task_id"])]
         desire = self.desires.state()
-        goal_agenda = CompanionGoalStore(self.store.db_path).snapshot()["goals"]
+        goal_agenda = [{k: g[k] for k in ("goal_id", "phase_id", "source", "statement", "success_signal", "status", "reason", "cycle_no")}
+                       for g in goals.snapshot()["goals"] if g["status"] not in {"ended", "completed"}]
         focus = next((g for g in goal_agenda if g["status"] == "active"), goal_agenda[-1])
         desire = {**desire, "desire_id": focus["goal_id"], "statement": focus["statement"],
                   "why_now": "用户设定" if focus["source"] == "user" else "固定的系统改进目标",
@@ -324,6 +334,7 @@ class CompanionBProcessor:
                   "status": "active" if desire["enabled"] else "paused", "pause_reason": focus["reason"]}
         autonomous_tasks = (self.store.recent_tasks(HOME_CONVERSATION_ID, limit=5)
                             if conversation_id != HOME_CONVERSATION_ID else [])
+        autonomous_tasks = [t for t in autonomous_tasks if goals.task_is_current(t["task_id"])]
         return {
             "trigger": {"source": trigger["sender"], "channel": trigger["channel"],
                         "task_id": trigger["task_id"], "message_id": trigger["message_id"]},

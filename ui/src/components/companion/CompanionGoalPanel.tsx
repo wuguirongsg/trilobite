@@ -25,10 +25,10 @@ export function CompanionGoalPanel({ agenda, projects, onChange, onClose, onOpen
     { id: "default" as const, label: "系统默认", icon: Bot, count: agenda.goals.filter((g) => g.source === "default" && !archived(g)).length },
     { id: "user" as const, label: "用户目标", icon: Flag, count: agenda.goals.filter((g) => g.source === "user" && !archived(g)).length },
     { id: "tasks" as const, label: "子任务看板", icon: ListTodo, count: agenda.goals.filter((g) => !archived(g)).reduce((n, g) => n + g.nodes.filter((node) => !["completed", "cancelled"].includes(node.status)).length, 0) },
-    { id: "archive" as const, label: "历史归档", icon: Archive, count: agenda.goals.filter(archived).length },
+    { id: "archive" as const, label: "历史归档", icon: Archive, count: agenda.goals.filter((g) => archived(g) || g.phase_history?.length).length },
   ];
   const visible = agenda.goals.filter((goal) => {
-    if (view === "archive" ? !archived(goal) : archived(goal)) return false;
+    if (view === "archive" ? !(archived(goal) || goal.phase_history?.length) : archived(goal)) return false;
     if (view === "tasks" && !goal.nodes.some((node) => !["completed", "cancelled"].includes(node.status))) return false;
     if ((view === "default" || view === "user") && goal.source !== view) return false;
     const text = [goal.statement, goal.success_signal, ...goal.nodes.map((node) => node.title)].join(" ").toLocaleLowerCase();
@@ -137,6 +137,15 @@ export function CompanionGoalPanel({ agenda, projects, onChange, onClose, onOpen
                 {node.task_id && <button type="button" className="companion-goals__task-link" onClick={() => onOpenTask(node.task_id!)}>查看 A 任务与执行记录</button>}
               </li>)}</ul> : <p className="companion-goals__awaiting">{goal.status === "proposed" ? "确认后 B 才会拆解和推进。" : goal.source === "default" ? "等待真实运行证据，不根据项目数量制造任务。" : "B 将先拆解子目标，再逐步执行。"}</p>}
               {view !== "tasks" && <div className="companion-goals__review">
+                {Boolean(goal.phase_history?.length) && <details><summary>已归档执行阶段（{goal.phase_history!.length}）</summary>
+                  <p>旧阶段保留供查阅，不会自动带入新阶段的执行上下文。</p>
+                  {goal.phase_history!.map((phase) => <section key={phase.phase_id}>
+                    <h4>阶段 {phase.revision} · {phase.reason}</h4><p>{phase.snapshot.goal.statement}</p>
+                    <p>完成标准：{phase.snapshot.goal.success_signal}</p>
+                    <time dateTime={new Date(phase.archived_at * 1000).toISOString()}>{new Date(phase.archived_at * 1000).toLocaleString()}</time>
+                    <ul>{phase.snapshot.nodes.map((node) => <li key={node.node_id}>{node.title} · {STATUS[node.status] ?? node.status}
+                      {node.task_id && <button type="button" onClick={() => onOpenTask(node.task_id!)}>查看历史任务</button>}</li>)}</ul>
+                  </section>)}</details>}
                 {agenda.issues.some((issue) => issue.goal_id === goal.goal_id) && <details><summary>发现的问题</summary>
                   {agenda.issues.filter((issue) => issue.goal_id === goal.goal_id).map((issue) => <div key={issue.issue_id}><strong>{issue.title}</strong><p>{issue.rationale}</p><p>验证：{issue.verification}</p></div>)}</details>}
                 {agenda.evaluations.some((e) => e.goal_id === goal.goal_id) && <details><summary>最近评估与调整</summary>
