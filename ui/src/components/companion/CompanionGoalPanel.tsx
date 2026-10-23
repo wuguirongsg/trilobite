@@ -148,13 +148,16 @@ export function CompanionGoalPanel({ agenda, projects, onChange, onClose, onOpen
               {view !== "tasks" && <div className="companion-goals__review">
                 {Boolean(goal.phase_history?.length) && <details><summary>已归档执行阶段（{goal.phase_history!.length}）</summary>
                   <p>旧阶段保留供查阅，不会自动带入新阶段的执行上下文。</p>
-                  {goal.phase_history!.map((phase) => <section key={phase.phase_id}>
-                    <h4>阶段 {phase.revision} · {phase.reason}</h4><p>{phase.snapshot.goal.statement}</p>
-                    <p>完成标准：{phase.snapshot.goal.success_signal}</p>
-                    <time dateTime={new Date(phase.archived_at * 1000).toISOString()}>{new Date(phase.archived_at * 1000).toLocaleString()}</time>
-                    <ul>{phase.snapshot.nodes.map((node) => <li key={node.node_id}>{node.title} · {STATUS[node.status] ?? node.status}
-                      {node.task_id && <button type="button" onClick={() => onOpenTask(node.task_id!)}>查看历史任务</button>}</li>)}</ul>
-                  </section>)}</details>}
+                  {goal.phase_history!.map((phase) => {
+                    const snapshot = phase.snapshot;
+                    return <section key={phase.phase_id}>
+                      <h4>阶段 {phase.revision} · {phase.reason}</h4><p>{snapshot?.goal?.statement ?? "（该阶段没有保存快照）"}</p>
+                      <p>完成标准：{snapshot?.goal?.success_signal ?? "未记录"}</p>
+                      {phase.archived_at ? <time dateTime={new Date(phase.archived_at * 1000).toISOString()}>{new Date(phase.archived_at * 1000).toLocaleString()}</time> : null}
+                      <ul>{(snapshot?.nodes ?? []).map((node) => <li key={node.node_id}>{node.title} · {STATUS[node.status] ?? node.status}
+                        {node.task_id && <button type="button" onClick={() => onOpenTask(node.task_id!)}>查看历史任务</button>}</li>)}</ul>
+                    </section>;
+                  })}</details>}
                 {agenda.issues.some((issue) => issue.goal_id === goal.goal_id) && <details><summary>发现的问题</summary>
                   {agenda.issues.filter((issue) => issue.goal_id === goal.goal_id).map((issue) => <div key={issue.issue_id}><strong>{issue.title}</strong><p>{issue.rationale}</p><p>验证：{issue.verification}</p></div>)}</details>}
                 {agenda.evaluations.some((e) => e.goal_id === goal.goal_id) && <details><summary>最近评估与调整</summary>

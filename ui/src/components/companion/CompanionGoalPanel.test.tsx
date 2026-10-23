@@ -126,6 +126,17 @@ describe("CompanionGoalPanel", () => {
     expect(onOpenTask).toHaveBeenCalledWith("old-a");
   });
 
+  it("renders an archived phase with an empty snapshot without crashing", async () => {
+    const agenda = fixture();
+    agenda.goals[0].phase_history = [{ phase_id: "empty-phase", revision: 1, reason: "迁移当前目标", archived_at: 100,
+      snapshot: {} }];
+    await render(agenda);
+    const archive = Array.from(container.querySelectorAll<HTMLButtonElement>("nav button")).find((b) => b.textContent?.startsWith("历史归档"))!;
+    await act(async () => archive.click());
+    expect(container.textContent).toContain("阶段 1 · 迁移当前目标");
+    expect(container.textContent).toContain("该阶段没有保存快照");
+  });
+
   it("shows durable decisions and submits a versioned human approval, never auto approves unsupported tools", async () => {
     const agenda = fixture();
     const decision = { decision_id: "d1", goal_id: "g1", phase_id: "phase1", node_id: "n1", task_id: null,

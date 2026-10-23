@@ -82,8 +82,8 @@ export interface CompanionGoal {
   reason: string; stage: string; nodes: CompanionGoalNode[];
   policy?: CompanionGoalPolicy;
   phase_id?: string;
-  phase_history?: Array<{ phase_id: string; revision: number; reason: string; archived_at: number;
-    snapshot: { goal: { statement: string; success_signal: string }; nodes: Array<{ node_id: string; title: string; status: string; task_id: string | null }> } }>;
+  phase_history?: Array<{ phase_id: string; revision: number; reason: string; archived_at: number | null;
+    snapshot?: { goal?: { statement?: string; success_signal?: string }; nodes?: Array<{ node_id: string; title: string; status: string; task_id: string | null }> } }>;
 }
 export interface CompanionGoalAgenda {
   decisions?: CompanionGoalDecision[]; pending_decision_count?: number;
