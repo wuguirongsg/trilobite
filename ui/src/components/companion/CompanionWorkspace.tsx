@@ -141,7 +141,13 @@ function sameTasks(previous: CompanionTask[], next: CompanionTask[]): boolean {
   });
 }
 
-export default function CompanionWorkspace() {
+export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onGoalsOpenChange, onGoalBadge }: {
+  /** 页签由独立窗口标题栏承载时改为受控；未传时保持组件内自持（测试与嵌入式使用）。 */
+  goalsOpen?: boolean;
+  onGoalsOpenChange?: (open: boolean) => void;
+  /** 把「待你决定 / 待确认」徽标上抛给标题栏页签。 */
+  onGoalBadge?: (badge: { pending: number; proposed: boolean }) => void;
+} = {}) {
   const [index, setIndex] = useState<ConvMeta[]>(() => getConvIndexSync());
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
@@ -167,7 +173,13 @@ export default function CompanionWorkspace() {
   const [taskPaneOpen, setTaskPaneOpen] = useState(false);
   /** 顶部自驱目标条默认只占一行，依据与完成信号按需展开（REQ-139）。 */
   const [desireOpen, setDesireOpen] = useState(false);
-  const [goalsOpen, setGoalsOpen] = useState(false);
+  const [localGoalsOpen, setLocalGoalsOpen] = useState(false);
+  const goalsOpen = controlledGoalsOpen ?? localGoalsOpen;
+  const setGoalsOpen = (open: boolean) => { setLocalGoalsOpen(open); onGoalsOpenChange?.(open); };
+  /** 标题栏页签的徽标：由工作台把目标账本里的待办数量上抛，避免窗口层重复取数。 */
+  const goalPendingCount = desire?.goal_agenda?.pending_decision_count ?? 0;
+  const goalHasProposed = desire?.goal_agenda?.goals.some((goal) => goal.status === "proposed") ?? false;
+  useEffect(() => { onGoalBadge?.({ pending: goalPendingCount, proposed: goalHasProposed }); }, [goalPendingCount, goalHasProposed, onGoalBadge]);
   const requestedGoalTask = useRef<string | null>(null);
   /**
    * 左右两栏的折叠是「模式」而不是一次性动作（REQ-140）：
@@ -732,13 +744,13 @@ export default function CompanionWorkspace() {
 
   return (
     <div className="companion-shell">
-      <nav className="companion-shell__navigation" aria-label="伙伴工作台页面">
+      {controlledGoalsOpen === undefined && <nav className="companion-shell__navigation" aria-label="伙伴工作台页面">
         <button type="button" aria-current={!goalsOpen ? "page" : undefined} onClick={() => setGoalsOpen(false)}><MessageCircle size={15} />协作对话</button>
         <button type="button" aria-current={goalsOpen ? "page" : undefined} onClick={() => setGoalsOpen(true)}><Target size={15} />目标管理
-          {(desire?.goal_agenda?.pending_decision_count ?? 0) > 0 && <span className="companion-shell__pending">待你决定 {desire!.goal_agenda!.pending_decision_count}</span>}
-          {desire?.goal_agenda?.goals.some((goal) => goal.status === "proposed") && <span className="companion-shell__pending">待确认</span>}
+          {goalPendingCount > 0 && <span className="companion-shell__pending">待你决定 {goalPendingCount}</span>}
+          {goalHasProposed && <span className="companion-shell__pending">待确认</span>}
         </button>
-      </nav>
+      </nav>}
       <div className="companion-shell__page" hidden={!goalsOpen}>
         {desire?.goal_agenda && desireLoadError && <p className="companion-workspace__error" role="alert">{desireLoadError}。当前显示最近一次读取的目标，系统会自动重试。</p>}
         {desire?.goal_agenda ? <CompanionGoalPanel agenda={desire.goal_agenda} projects={projects}
@@ -761,7 +773,7 @@ export default function CompanionWorkspace() {
         onMouseEnter={() => clearPeekTimer("sidebar")}
         onMouseLeave={() => schedulePeekHide("sidebar")}>
         <div className="companion-workspace__sidebar-head">
-          <div><strong>我的对话</strong><span>与 B 智能体协作</span></div>
+          <div><strong>和 B 的对话</strong></div>
           {hiddenPanes.sidebar
             ? <button type="button" className="companion-workspace__collapse-pane" title="固定显示会话列表"
               aria-label="固定显示会话列表" onClick={() => pinPane("sidebar")}><Pin size={13} /></button>
