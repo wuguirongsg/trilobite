@@ -126,4 +126,33 @@ describe("CompanionGoalPanel", () => {
     expect(onOpenTask).toHaveBeenCalledWith("old-a");
   });
 
+  it("shows durable decisions and submits a versioned human approval, never auto approves unsupported tools", async () => {
+    const agenda = fixture();
+    const decision = { decision_id: "d1", goal_id: "g1", phase_id: "phase1", node_id: "n1", task_id: null,
+      status: "pending", version: 3, policy_version: 2, reason: "修改前确认", note: "",
+      action: { tool: "edit_file", args: { path: "ui/page.tsx", new_str: "new" }, project_id: "p1", path: "/repo/ui/page.tsx", base_hash: "abc", class: "ui_change", supported: true },
+      evidence: ["main-run:real"], benefit: "修复显示错误", verification: "界面回归", rollback: "保留原始文件", created_at: 1, expires_at: 9999999999 };
+    agenda.decisions = [decision]; agenda.pending_decision_count = 1;
+    await render(agenda);
+    await act(async () => Array.from(container.querySelectorAll<HTMLButtonElement>("nav button")).find((b) => b.textContent?.startsWith("待你决定"))!.click());
+    expect(container.textContent).toContain("main-run:real"); expect(container.textContent).toContain("修复显示错误");
+    await act(async () => button("同意这次").click());
+    expect(mutate).toHaveBeenCalledWith({ operation: "decision", decision_id: "d1", version: 3, action: "approve", note: "" });
+    agenda.decisions = [{ ...decision, action: { ...decision.action, supported: false } }];
+    await render(agenda);
+    expect(button("同意这次").disabled).toBe(true);
+    expect(container.textContent).toContain("暂不能直接批准执行");
+  });
+  it("saves goal action rules separately from the goal contract", async () => {
+    const agenda = fixture();
+    agenda.goals[0].status = "active";
+    agenda.goals[0].policy = { version: 7, project_ids: [], path_prefixes: ["docs"], sources: ["files"], file_write: "ask", max_tool_calls: 80, expires_at: null };
+    await render(agenda);
+    await act(async () => button("配置行动规则").click());
+    expect(container.querySelector("form[aria-label='目标行动规则']")).not.toBeNull();
+    await act(async () => button("保存行动规则").click());
+    expect(mutate).toHaveBeenCalledWith({ operation: "policy", goal_id: "g1", version: 7,
+      policy: { project_ids: [], path_prefixes: ["docs"], sources: ["files"], file_write: "ask", max_tool_calls: 80, expires_at: null } });
+  });
+
 });

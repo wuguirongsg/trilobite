@@ -93,8 +93,14 @@ export function blocksFromRunEvents(events: CompanionRunEvent[]): StreamBlock[] 
         status: "running",
       });
     } else if (event.type === "tool_end" && typeof event.name === "string") {
-      blocks = applyToolEnd(blocks, event.name, typeof event.output === "string" ? event.output : undefined,
-        event.ok !== false, event.display as ToolDisplay | undefined);
+      if (typeof event.pending_decision === "string") {
+        const index = blocks.map((block) => block.type === "tool" && block.tool.name === event.name && block.tool.status === "running").lastIndexOf(true);
+        if (index >= 0) blocks = blocks.filter((_, i) => i !== index);
+        blocks.push({ type: "commentary", text: `${event.name} · 等待你决定，工具尚未执行。` });
+      } else {
+        blocks = applyToolEnd(blocks, event.name, typeof event.output === "string" ? event.output : undefined,
+          event.ok !== false, event.display as ToolDisplay | undefined);
+      }
       if (event.name === RENDER_UI_TOOL && event.ok !== false) {
         const snapshot = parseUiSurface(typeof event.output === "string" ? event.output : undefined);
         if (snapshot) blocks = appendUiSurfaceSnapshot(blocks, snapshot);
@@ -125,6 +131,7 @@ export const CompanionRunTrace = memo(function CompanionRunTrace({ run, events, 
   const failed = ["failed", "cancelled", "interrupted"].includes(run.status);
   const summary = summarizeProcess(blocks, failed ? "⚠️ 执行中断" : "");
   const needsAuth = unresolvedAuthEvents(events).length > 0 && active;
+  const pendingDecision = events.some((event) => event.type === "companion_decision_required");
   const eventError = events.find((event) => event.type === "error")?.message;
   const error = run.error || (typeof eventError === "string" ? eventError : null);
 
@@ -132,9 +139,9 @@ export const CompanionRunTrace = memo(function CompanionRunTrace({ run, events, 
     <div className="companion-workspace__run-trace" data-run-id={run.run_id}>
       <div className="companion-workspace__run-meta">
         <strong>{role} 的执行过程</strong>
-        <span>{needsAuth ? "等待工具授权" : active ? "执行中" : run.status === "failed" ? "执行失败" : failed ? "已中断" : "已完成"}</span>
+        <span>{pendingDecision ? "待你决定" : needsAuth ? "等待工具授权" : active ? "执行中" : run.status === "failed" ? "执行失败" : failed ? "已中断" : "已完成"}</span>
       </div>
-      <ProcessFold summary={summary} defaultOpen={active || failed} lazy>
+      <ProcessFold summary={summary} defaultOpen={active || failed || pendingDecision} lazy>
         {blocks.map((block, index) => {
           if (block.type === "thought") return <ThoughtBlock key={index} thought={block.text} streaming={active} />;
           if (block.type === "tool") return <ToolCallBlock key={index} tc={block.tool} />;

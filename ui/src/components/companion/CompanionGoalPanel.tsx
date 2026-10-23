@@ -1,13 +1,15 @@
 import { useId, useState, type CSSProperties, type FormEvent } from "react";
-import { Archive, Bot, CheckCircle2, ChevronDown, Circle, Flag, ListTodo, MessageCircle, Plus, Search, Target, X } from "lucide-react";
+import { Archive, Bot, CheckCircle2, ChevronDown, Circle, Flag, Inbox, ListTodo, MessageCircle, Plus, Search, Target, X } from "lucide-react";
 import type { ProjectSummary } from "../../types";
 import { mutateCompanionGoal, type CompanionDesire, type CompanionGoal, type CompanionGoalAgenda,
   type CompanionGoalMutation } from "./companionMessagesClient";
+import { CompanionGoalPolicyEditor } from "./CompanionGoalPolicyEditor";
+import { CompanionDecisionInbox } from "./CompanionDecisionInbox";
 import "./companionGoals.css";
 
 const STATUS: Record<string, string> = {
   proposed: "待确认", active: "已启用", paused: "已暂停", completed: "已验收", ended: "已结束",
-  ready: "排队中", running: "执行中", evaluating: "待 B 验收", waiting: "等待条件", cancelled: "已调整",
+  ready: "排队中", running: "执行中", evaluating: "待 B 验收", waiting: "等待条件", cancelled: "已调整", awaiting_decision: "待你决定",
 };
 
 export function CompanionGoalPanel({ agenda, projects, onChange, onClose, onOpenTask }: {
@@ -15,12 +17,13 @@ export function CompanionGoalPanel({ agenda, projects, onChange, onClose, onOpen
   onClose: () => void; onOpenTask: (taskId: string) => void;
 }) {
   const formId = useId();
-  type View = "all" | "default" | "user" | "tasks" | "archive";
+  type View = "all" | "default" | "user" | "tasks" | "archive" | "decisions";
   const [view, setView] = useState<View>("all");
   const [query, setQuery] = useState("");
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const archived = (goal: CompanionGoal) => ["completed", "ended"].includes(goal.status);
   const views = [
+    { id: "decisions" as const, label: "待你决定", icon: Inbox, count: agenda.pending_decision_count ?? 0 },
     { id: "all" as const, label: "目标总览", icon: Target, count: agenda.goals.filter((g) => !archived(g)).length },
     { id: "default" as const, label: "系统默认", icon: Bot, count: agenda.goals.filter((g) => g.source === "default" && !archived(g)).length },
     { id: "user" as const, label: "用户目标", icon: Flag, count: agenda.goals.filter((g) => g.source === "user" && !archived(g)).length },
@@ -37,6 +40,7 @@ export function CompanionGoalPanel({ agenda, projects, onChange, onClose, onOpen
   function toggle(goalId: string) {
     setCollapsed((previous) => { const next = new Set(previous); if (next.has(goalId)) next.delete(goalId); else next.add(goalId); return next; });
   }
+  const [editingPolicy, setEditingPolicy] = useState<CompanionGoal | null>(null);
   const [editing, setEditing] = useState<CompanionGoal | "new" | null>(null);
   const [statement, setStatement] = useState("");
   const [criterion, setCriterion] = useState("");
@@ -54,7 +58,7 @@ export function CompanionGoalPanel({ agenda, projects, onChange, onClose, onOpen
   async function mutate(payload: CompanionGoalMutation) {
     setBusy(true); setError("");
     try {
-      onChange(await mutateCompanionGoal(payload)); setEditing(null);
+      onChange(await mutateCompanionGoal(payload)); setEditing(null); setEditingPolicy(null);
       if (payload.operation === "create") { setView("user"); setQuery(""); }
     }
     catch (cause) { setError(`${cause instanceof Error ? cause.message : String(cause)}。请刷新目标状态后重试。`); }
@@ -82,12 +86,15 @@ export function CompanionGoalPanel({ agenda, projects, onChange, onClose, onOpen
           <button type="button" className="companion-goals__primary" disabled={busy} onClick={() => edit("new")}><Plus size={16} />新建长期目标</button></div>
       </header>
       <div className="companion-goals__scroll">
+        {view === "decisions" && <><CompanionDecisionInbox decisions={agenda.decisions ?? []} goals={agenda.goals} query={query} busy={busy} onDecide={mutate} />{error && <p role="alert" className="companion-goals__error">{error}</p>}</>}
+        {view !== "decisions" && <>
         <div className="companion-goals__toolbar"><h3>{views.find((item) => item.id === view)?.label}<span>{visible.length} 个目标</span></h3>
           <div><span className="companion-goals__telemetry">主 Agent 观察 {agenda.observation_count} 条 · A {agenda.queue?.running ?? 0}/{agenda.a_concurrency_limit} · 排队 {agenda.queue?.queued ?? 0}</span>
             {view !== "tasks" && visible.length > 0 && <button type="button" onClick={() => setCollapsed(visible.every((goal) => collapsed.has(goal.goal_id)) ? new Set() : new Set(visible.map((goal) => goal.goal_id)))}>
               <ChevronDown size={14} />{visible.every((goal) => collapsed.has(goal.goal_id)) ? "全部展开" : "全部收起"}</button>}</div>
         </div>
         {error && <p role="alert" className="companion-goals__error">{error}</p>}
+        {editingPolicy && <CompanionGoalPolicyEditor key={editingPolicy.goal_id} goal={editingPolicy} projects={projects} busy={busy} onSave={mutate} onClose={() => setEditingPolicy(null)} />}
         {editing && <form onSubmit={save} aria-label="编辑长期目标" className="companion-goals__editor">
           <div className="companion-goals__editor-heading"><h3>{editing === "new" ? "新建长期目标" : "编辑长期目标"}</h3><button type="button" aria-label="取消编辑" disabled={busy} onClick={() => setEditing(null)}><X size={16} /></button></div>
           <label htmlFor={`${formId}-statement`}>目标</label><textarea id={`${formId}-statement`} autoFocus required maxLength={2000}
@@ -113,11 +120,13 @@ export function CompanionGoalPanel({ agenda, projects, onChange, onClose, onOpen
               <div className="companion-goals__goal-title"><div><span className="companion-goals__source">{goal.source === "default" ? "系统默认 · 持续改进" : "用户目标"}</span>
                 {agenda.focus_goal_id === goal.goal_id && <span className="companion-goals__focus">当前调度</span>}</div><h3>{goal.statement}</h3></div>
               {nodes.length > 0 && <div className="companion-goals__progress"><span>{done}/{nodes.length}</span><progress aria-label={`${goal.statement}的子目标验收进度`} value={done} max={nodes.length} /></div>}
-              <span className="companion-goals__status" data-status={goal.status}>{STATUS[goal.status] ?? goal.status}</span>
+              <span className="companion-goals__status" data-status={goal.status}>{goal.stage === "awaiting_decision" ? "待你决定" : STATUS[goal.status] ?? goal.status}</span>
             </div>
             {!isCollapsed && <div id={`${formId}-${goal.goal_id}`}>
               {view !== "tasks" && <div className="companion-goals__description"><p>完成标准：{goal.success_signal}</p>
                 {goal.reason && <p>当前：{goal.reason}</p>}
+                <div className="companion-goals__actions"><button type="button" disabled={busy || ["ended", "completed"].includes(goal.status)} onClick={() => { setEditing(null); setEditingPolicy(goal); }}>配置行动规则</button>
+                  <span>文件写入：{goal.policy?.file_write === "allow" ? "范围内普通文本可自主写入" : goal.policy?.file_write === "deny" ? "只读" : "先询问"}</span></div>
                 {goal.source === "user" && <div className="companion-goals__actions">
                   {goal.status === "proposed" ? <button type="button" disabled={busy} onClick={() => void mutate({ operation: "confirm", goal_id: goal.goal_id, version: goal.version })}>确认启用</button>
                     : ["active", "paused"].includes(goal.status) && <><button type="button" disabled={busy} onClick={() => edit(goal)}>编辑</button>
@@ -154,6 +163,7 @@ export function CompanionGoalPanel({ agenda, projects, onChange, onClose, onOpen
             </div>}
           </article>;
         })}</div>
+        </>}
       </div>
     </div>
   </section>;

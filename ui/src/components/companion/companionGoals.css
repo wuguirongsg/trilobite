@@ -126,3 +126,29 @@
 @media (prefers-reduced-motion: reduce) {
   .companion-goals button, .companion-goals__disclosure svg { transition: none; }
 }
+
+.companion-goals__checks { display: flex; flex-wrap: wrap; gap: 10px 22px; padding-block: 6px; }
+.companion-goals__checks label, .companion-decisions .companion-goals__toolbar label { display: inline-flex; align-items: center; gap: 8px; }
+.companion-goals__editor fieldset { padding-block: 12px; min-width: 0; border: 0; border-block-start: 1px solid var(--ink-outline-variant); }
+.companion-goals input[type=checkbox] { accent-color: var(--companion-goal-accent); }
+.companion-goals__editor legend { font-weight: 600; }
+.companion-goals__editor > label:has(select) { display: flex; gap: 16px; align-items: center; }
+.companion-goals__fields input[type=datetime-local] { width: auto; }
+.companion-decisions__intro { margin-bottom: 28px; }
+.companion-decisions__list { display: flex; flex-direction: column; gap: 28px; }
+.companion-decisions__list article { border-block-end: 1px solid var(--ink-outline-variant); padding-block-end: 28px; min-width: 0; }
+.companion-decisions__list header { display: flex; justify-content: space-between; align-items: start; gap: 20px; }
+.companion-decisions__list h3 { font-size: 16px; font-weight: 650; overflow-wrap: anywhere; }
+.companion-decisions__list header p { margin-block-start: 6px; }
+.companion-decisions dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 20px; margin-block: 20px; }
+.companion-decisions dt { color: var(--ink-on-surface-variant); }
+.companion-decisions dd { overflow-wrap: anywhere; max-width: 75ch; }
+.companion-decisions pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px; background: var(--ink-surface-container-low); max-height: 280px; overflow: auto; font-size: 12px; margin-block: 12px; }
+.companion-decisions__notice { background: var(--ink-surface-container-low); padding: 12px; margin-block-end: 16px; }
+.companion-decisions__note { display: block; max-width: 75ch; margin-block-start: 20px; }
+.companion-decisions__note textarea { margin-block-start: 6px; }
+@media (max-width: 720px) {
+  .companion-decisions__list header { flex-wrap: wrap; }
+  .companion-decisions dl { grid-template-columns: 1fr; gap: 4px; }
+  .companion-decisions dd + dt { margin-block-start: 10px; }
+}

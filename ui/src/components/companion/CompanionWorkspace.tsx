@@ -730,6 +730,7 @@ export default function CompanionWorkspace() {
       <nav className="companion-shell__navigation" aria-label="伙伴工作台页面">
         <button type="button" aria-current={!goalsOpen ? "page" : undefined} onClick={() => setGoalsOpen(false)}><MessageCircle size={15} />协作对话</button>
         <button type="button" aria-current={goalsOpen ? "page" : undefined} onClick={() => setGoalsOpen(true)}><Target size={15} />目标管理
+          {(desire?.goal_agenda?.pending_decision_count ?? 0) > 0 && <span className="companion-shell__pending">待你决定 {desire!.goal_agenda!.pending_decision_count}</span>}
           {desire?.goal_agenda?.goals.some((goal) => goal.status === "proposed") && <span className="companion-shell__pending">待确认</span>}
         </button>
       </nav>

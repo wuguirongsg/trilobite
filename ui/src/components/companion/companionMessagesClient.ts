@@ -61,15 +61,31 @@ export interface CompanionGoalNode {
   status: string; reason: string; task_id: string | null; attempts: number;
   evidence: string[]; dependencies: string[];
 }
+export interface CompanionGoalPolicy {
+  version: number; project_ids: string[]; path_prefixes: string[]; sources: string[];
+  file_write: "allow" | "ask" | "deny"; max_tool_calls: number; expires_at: number | null;
+}
+export interface CompanionGoalDecision {
+  decision_id: string; goal_id: string; goal_statement?: string; phase_id: string; node_id: string | null; task_id: string | null;
+  status: string; version: number; policy_version: number; reason: string; note: string;
+  action: { tool: string; args: Record<string, unknown>; project_id: string; path?: string | null;
+    base_hash?: string | null; class: string; supported: boolean };
+  evidence: string[]; benefit: string; verification: string; rollback: string;
+  created_at: number; expires_at: number;
+  execution_receipt?: { action_id: string; status: string; rollback_point?: string | null };
+  history?: Array<{ action: string; actor: string; detail_json: string; created_at: number }>;
+}
 export interface CompanionGoal {
   goal_id: string; source: "user" | "default"; statement: string; success_signal: string;
   status: string; version: number; priority: number; project_id: string | null;
   reason: string; stage: string; nodes: CompanionGoalNode[];
+  policy?: CompanionGoalPolicy;
   phase_id?: string;
   phase_history?: Array<{ phase_id: string; revision: number; reason: string; archived_at: number;
     snapshot: { goal: { statement: string; success_signal: string }; nodes: Array<{ node_id: string; title: string; status: string; task_id: string | null }> } }>;
 }
 export interface CompanionGoalAgenda {
+  decisions?: CompanionGoalDecision[]; pending_decision_count?: number;
   focus_goal_id?: string;
   revision: string; goals: CompanionGoal[]; observation_count: number; a_concurrency_limit: number;
   evaluations: Array<{ seq: number; goal_id: string; node_id: string | null; kind: string; reason: string; run_id: string | null }>;
@@ -77,9 +93,10 @@ export interface CompanionGoalAgenda {
   queue?: { running: number; queued: number };
 }
 export interface CompanionGoalMutation {
-  operation: "create" | "update" | "confirm" | "pause" | "resume" | "end";
+  operation: "create" | "update" | "confirm" | "pause" | "resume" | "end" | "policy" | "decision";
   goal_id?: string; version?: number; statement?: string; success_signal?: string;
   project_id?: string | null; priority?: number;
+  policy?: Omit<CompanionGoalPolicy, "version">; decision_id?: string; action?: string; note?: string;
 }
 export async function mutateCompanionGoal(payload: CompanionGoalMutation): Promise<CompanionDesire> {
   const result = await invoke<{ state: CompanionDesire }>("mutate_companion_goal", { payload });

@@ -55,4 +55,15 @@ describe("companion result presentation", () => {
       container.remove();
     }
   });
+  it("presents a durable decision as waiting rather than a failed or successful tool", () => {
+    const events: CompanionRunEvent[] = [
+      { seq: 1, type: "tool_start", name: "edit_file", input: { path: "page.tsx" } },
+      { seq: 2, type: "tool_end", name: "edit_file", ok: false, output: "尚未执行", pending_decision: "d1" },
+      { seq: 3, type: "companion_decision_required", decision_id: "d1" },
+    ];
+    const blocks = blocksFromRunEvents(events);
+    expect(blocks.filter((b) => b.type === "tool")).toHaveLength(0);
+    expect(blocks).toContainEqual({ type: "commentary", text: "edit_file · 等待你决定，工具尚未执行。" });
+  });
+
 });
