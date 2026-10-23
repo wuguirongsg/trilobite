@@ -34,6 +34,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-23] [用户·DESIGN/proposed] I05 前讨论每个长期目标对应一个可交互 B 自主会话，默认目标也独立；建议共享 B 运行角色/公平调度、按需派 A，避免每目标永久占 A。现有 goal/phase 上下文隔离可复用，home 消息/run/控制仍需完整路由改造；旧记录保留，迁移不猜归属。仅讨论未实施，见 `.harness/registry/decisions/2026-10-23-companion-goal-conversations.md`。
+
 - [2026-10-23] [用户·BUILD/implemented] 用户确认此前修复已测试并授权 I04。已接 B/A 两层持久 3:1 公平接纳、用户组等待补偿、空份额借用、无证据/待审/预算/冷却/项目锁排除、资源等待自动恢复和调度详情；Python132/补充52与16、Rust8、UI54/补充25、TS/构建通过。原生组合长跑与精确成本治理未由本项完成，下一步 I05，见 `docs/testing/2026-10-23-companion-i04-scheduling.md`。
 
 - [2026-10-23] [用户·FIX/experimental] 日常工具不应因目标级适配白名单被列为不可批准的“待你决定”；仅实质方向/界面/自身运行代码调整需意见。已恢复普通工具沿用会话权限、默认常规文件修改自主、旧 pending 技术待办自动归档并继续判断；人工决定保留。Python126/Rust7/UI52/TS/生产及宿主构建通过，需完整重启后实测，见 `docs/testing/2026-10-23-companion-routine-tools.md`。
