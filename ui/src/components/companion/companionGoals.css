@@ -35,6 +35,12 @@
 .companion-goals__toolbar h3 span { margin-left: 12px; color: var(--ink-on-surface-variant); font-size: 12px; font-weight: 400; }
 .companion-goals__toolbar > div { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
 .companion-goals__telemetry { color: var(--ink-on-surface-variant); font-size: 12px; font-variant-numeric: tabular-nums; }
+.companion-goals__scheduling { margin-block: 0 24px; font-size: 12px; line-height: 1.6; }
+.companion-goals__scheduling summary { cursor: pointer; color: var(--ink-primary); }
+.companion-goals__scheduling p, .companion-goals__scheduling dl { margin-top: 10px; max-width: 75ch; }
+.companion-goals__scheduling dl { display: flex; flex-wrap: wrap; gap: 16px 32px; }
+.companion-goals__scheduling dt { font-weight: 650; }
+.companion-goals__scheduling dd { margin: 0; color: var(--ink-on-surface-variant); overflow-wrap: anywhere; }
 .companion-goals button { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 5px; color: var(--ink-on-surface-variant); background: transparent; transition: background-color .15s; }
 .companion-goals button:hover { background: var(--ink-surface-container-low); }
 .companion-goals button:disabled { opacity: .5; cursor: default; }

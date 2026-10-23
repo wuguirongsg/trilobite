@@ -426,6 +426,12 @@ fn reserve(conn: &Connection, req: &ActionRequest, root: Option<&Path>) -> Resul
         return Ok(json!({"kind":"deny","reason":"goal_tool_budget_exhausted"}));
     }
     if receipt["action"]["base_hash"].is_string() {
+        let occupied: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM companion_tasks WHERE project_id=? AND status IN ('running','pausing','awaiting_auth') AND (? IS NULL OR task_id!=?))",
+            params![pid, req.task_id, req.task_id], |r| r.get(0)).map_err(failure)?;
+        if occupied {
+            return Ok(json!({"kind":"deny","reason":"goal_project_task_busy"}));
+        }
         if conn
             .execute(
                 "INSERT OR IGNORE INTO companion_goal_write_leases VALUES (?,?,?,?,?)",
@@ -893,6 +899,32 @@ mod tests {
         );
         req.args = json!({"path":".env"});
         assert!(assess(&conn, &req, Some(&root), now()).is_err());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn autonomous_b_write_waits_for_active_a_project_task() {
+        let (conn, root, req) = setup();
+        conn.execute("DELETE FROM companion_goal_policies", [])
+            .unwrap();
+        conn.execute(
+            "INSERT INTO companion_tasks VALUES ('user-a','p1','running')",
+            [],
+        )
+        .unwrap();
+        let denied = reserve(&conn, &req, Some(&root)).unwrap();
+        assert_eq!(denied["reason"], "goal_project_task_busy");
+        assert_eq!(
+            conn.query_row(
+                "SELECT COUNT(*) FROM companion_goal_action_usage",
+                [],
+                |r| r.get::<_, i64>(0)
+            )
+            .unwrap(),
+            0
+        );
+        conn.execute("UPDATE companion_tasks SET status='completed'", [])
+            .unwrap();
+        assert_eq!(reserve(&conn, &req, Some(&root)).unwrap()["kind"], "allow");
         std::fs::remove_dir_all(root).unwrap();
     }
     #[test]

@@ -355,6 +355,8 @@ class CompanionMessageStore:
     def mark_interrupted_tasks(self) -> int:
         """A run in flight at process death has unknown external effects."""
         with self._connect() as conn:
+            from tlb_agent.core import companion_scheduling
+            companion_scheduling.recover(conn, 'a')
             result = conn.execute(
                 "UPDATE companion_tasks SET status = 'interrupted' "
                 "WHERE status IN ('running', 'pausing')"
@@ -385,7 +387,7 @@ class CompanionMessageStore:
                 state = conn.execute("SELECT enabled FROM companion_desire_state WHERE conversation_id='companion:b:home'").fetchone()
                 stopped = state is not None and not state[0]
             candidates = conn.execute("SELECT t.*,o.origin,o.desire_id,o.goal_source,g.priority,g.status AS goal_status,"
-                                      "g.version AS goal_version,l.goal_version AS task_goal_version,n.status AS node_status,g.phase_id AS current_phase,l.phase_id AS task_phase "
+                                      "g.version AS goal_version,l.goal_version AS task_goal_version,n.status AS node_status,g.phase_id AS current_phase,l.phase_id AS task_phase,g.stage AS goal_stage "
                                       "FROM companion_tasks t LEFT JOIN companion_task_origins o ON o.task_id=t.task_id "
                                       "LEFT JOIN companion_goal_task_links l ON l.task_id=t.task_id "
                                       "LEFT JOIN companion_goals g ON g.goal_id=l.goal_id "
@@ -393,9 +395,10 @@ class CompanionMessageStore:
                                       "AND EXISTS(SELECT 1 FROM companion_messages m LEFT JOIN companion_cursors c "
                                       "ON c.thread_id=m.thread_id AND c.recipient='agent_a' WHERE m.task_id=t.task_id "
                                       "AND m.recipient='agent_a' AND m.seq>COALESCE(c.consumed_seq,0))").fetchall()
-            served = {r["bucket"]: r["last_at"] for r in conn.execute(
-                "SELECT COALESCE(o.desire_id,d.task_id) AS bucket,MAX(d.started_at) AS last_at "
-                "FROM companion_a_dispatch d LEFT JOIN companion_task_origins o ON o.task_id=d.task_id GROUP BY bucket")}
+            from tlb_agent.core import companion_scheduling as scheduling
+            tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            locked = {r[0] for r in conn.execute('SELECT project_id FROM companion_goal_write_leases')} \
+                if 'companion_goal_write_leases' in tables else set()
             eligible = []
             for candidate in candidates:
                 if candidate["origin"] == "desire" and stopped:
@@ -404,20 +407,37 @@ class CompanionMessageStore:
                         candidate["goal_version"] != candidate["task_goal_version"] or candidate["node_status"] != "running" or
                         candidate["current_phase"] != candidate["task_phase"]):
                     continue
+                if candidate['goal_source'] and (candidate['goal_stage'] in {'awaiting_decision', 'policy_blocked'} or
+                        not scheduling.budget_available(conn, candidate['desire_id'], candidate['current_phase'])):
+                    continue
+                if candidate['project_id'] in locked:
+                    continue
                 if any((candidate["project_id"] is not None and r["project_id"] == candidate["project_id"]) or
                        (candidate["desire_id"] is not None and r["desire_id"] == candidate["desire_id"]) for r in running):
                     continue
-                eligible.append(candidate)
-            eligible.sort(key=lambda r: (r["goal_source"] == "default", -(r["priority"] or 0),
-                                         served.get(r["desire_id"] or r["task_id"], 0), r["created_at"]))
+                eligible.append({**dict(candidate), 'schedule_bucket': candidate['desire_id'] or candidate['task_id'],
+                    'schedule_source': 'default' if candidate['goal_source'] == 'default' else 'user',
+                    'schedule_priority': candidate['priority'] or 0})
+            eligible = scheduling.rank(conn, 'a', eligible)
             if not eligible or eligible[0]["task_id"] != task_id:
                 return None
             conn.execute("UPDATE companion_tasks SET status='running' WHERE task_id=? AND status='queued'", (task_id,))
             conn.execute("INSERT INTO companion_a_dispatch VALUES (?,?) ON CONFLICT(task_id) DO UPDATE SET started_at=excluded.started_at",
                          (task_id, time.time()))
             result = dict(eligible[0])
+            pending_seq = conn.execute("SELECT MIN(m.seq) FROM companion_messages m LEFT JOIN companion_cursors c "
+                                       "ON c.thread_id=m.thread_id AND c.recipient='agent_a' WHERE m.task_id=? "
+                                       "AND m.recipient='agent_a' AND m.seq>COALESCE(c.consumed_seq,0)", (task_id,)).fetchone()[0]
+            receipt_id = f'a:{task_id}:r{result["revision"]}:s{pending_seq}'
+            scheduling.admit(conn, 'a', result, receipt_id, phase_id=result['task_phase'])
+            result['schedule_receipt_id'] = receipt_id
             result["status"] = "running"
             return result
+
+    def finish_a_dispatch(self, receipt_id: str, status: str, *, run_id=None, tool_calls=0) -> None:
+        from tlb_agent.core import companion_scheduling
+        with self._connect() as conn:
+            companion_scheduling.finish(conn, receipt_id, status, run_id=run_id, tool_calls=tool_calls)
 
     def next_b_message(self, conversation_id: str) -> dict[str, Any] | None:
         conversation_id = _conversation_id(conversation_id)

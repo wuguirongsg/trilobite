@@ -185,4 +185,21 @@ describe("CompanionGoalPanel", () => {
     expect(mutate).toHaveBeenCalledWith(expect.objectContaining({ operation: "policy", policy: expect.objectContaining({ file_write: "allow" }) }));
   });
 
+  it("shows persistent fair scheduling admissions and does not equate the ratio with time or fees", async () => {
+    const agenda = fixture();
+    agenda.scheduling = { user_weight: 3, default_weight: 1, aging_every: 2, lanes: {
+      b: { dispatch_seq: 4, user_streak: 0, next_group_when_both_ready: "user",
+        totals: { user: { admissions: 3, tool_calls: 6, elapsed_seconds: 12 }, default: { admissions: 1, tool_calls: 2, elapsed_seconds: 4 } },
+        last_dispatch: { reason: "系统默认目标最低服务机会", source: "default", status: "completed", wait_turns: 3 } },
+      a: { dispatch_seq: 0, user_streak: 0, next_group_when_both_ready: "user", totals: {}, last_dispatch: null },
+    } };
+    await render(agenda);
+    expect(container.textContent).toContain("自我改进持续推进");
+    expect(container.textContent).not.toContain("没有可推进的用户目标时");
+    expect(container.textContent).toContain("用户 3 次 · 系统默认 1 次");
+    expect(container.textContent).toContain("系统默认目标最低服务机会");
+    expect(container.textContent).toContain("此比例不代表耗时或费用");
+    expect(container.textContent).toContain("尚未接纳执行");
+  });
+
 });

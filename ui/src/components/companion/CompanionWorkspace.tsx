@@ -254,6 +254,7 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
       : !desire.enabled ? "已停止"
         : desire.execution_state === "waiting_evidence" ? "等待运行证据"
           : desire.execution_state === "waiting_a" ? "等待 A 执行"
+            : desire.execution_state === "waiting_resource" ? "等待项目空闲"
             : desire.execution_state === "waiting_decision" ? "待你决定"
               : desire.execution_state === "policy_blocked" ? "行动规则需更新"
         : desire.status === "running" ? "正在推进"

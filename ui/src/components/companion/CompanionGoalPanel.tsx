@@ -76,7 +76,7 @@ export function CompanionGoalPanel({ agenda, projects, onChange, onClose, onOpen
       <div className="companion-goals__sidebar-title">目标与任务</div>
       <nav>{views.map(({ id, label, icon: Icon, count }) => <button type="button" key={id} aria-current={view === id ? "page" : undefined}
         onClick={() => setView(id)}><Icon size={17} /><span>{label}</span><small>{count}</small></button>)}</nav>
-      <div className="companion-goals__sidebar-note"><p>用户目标优先</p><span>没有可推进的用户目标时，B 根据主智能体真实运行中发现的问题改进系统。</span></div>
+      <div className="companion-goals__sidebar-note"><p>用户目标优先</p><span>自我改进持续推进；B 会在用户目标与系统默认目标之间分配执行机会。</span></div>
       <button type="button" className="companion-goals__back" onClick={onClose}><MessageCircle size={16} />返回协作对话</button>
     </aside>
     <div className="companion-goals__main">
@@ -93,6 +93,17 @@ export function CompanionGoalPanel({ agenda, projects, onChange, onClose, onOpen
             {view !== "tasks" && visible.length > 0 && <button type="button" onClick={() => setCollapsed(visible.every((goal) => collapsed.has(goal.goal_id)) ? new Set() : new Set(visible.map((goal) => goal.goal_id)))}>
               <ChevronDown size={14} />{visible.every((goal) => collapsed.has(goal.goal_id)) ? "全部展开" : "全部收起"}</button>}</div>
         </div>
+        {agenda.scheduling && <details className="companion-goals__scheduling">
+          <summary>调度详情 · 用户优先，自我改进持续推进</summary>
+          <p>两组都有可执行工作时，按用户组 {agenda.scheduling.user_weight} 次、系统默认组 {agenda.scheduling.default_weight} 次分配机会。无可执行工作时让出份额；此比例不代表耗时或费用。</p>
+          <p>用户组内结合优先级与等待轮数选择，每等待 {agenda.scheduling.aging_every} 次接纳增加一档优先级。</p>
+          <dl>{(["b", "a"] as const).map((lane) => {
+            const state = agenda.scheduling!.lanes[lane];
+            return <div key={lane}><dt>{lane === "b" ? "B 认知轮" : "A 任务领取"}</dt>
+              <dd>用户 {state.totals.user?.admissions ?? 0} 次 · 系统默认 {state.totals.default?.admissions ?? 0} 次</dd>
+              <dd>{state.last_dispatch ? `最近选择：${state.last_dispatch.reason}` : "尚未接纳执行"}</dd></div>;
+          })}</dl>
+        </details>}
         {error && <p role="alert" className="companion-goals__error">{error}</p>}
         {editingPolicy && <CompanionGoalPolicyEditor key={editingPolicy.goal_id} goal={editingPolicy} projects={projects} busy={busy} onSave={mutate} onClose={() => setEditingPolicy(null)} />}
         {editing && <form onSubmit={save} aria-label="编辑长期目标" className="companion-goals__editor">

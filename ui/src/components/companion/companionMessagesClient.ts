@@ -52,7 +52,7 @@ export interface CompanionDesire {
   next_wake_at: number | null;
   updated_at: number | null;
   source?: "user" | "default";
-  execution_state?: "stopped" | "waiting_a" | "waiting_decision" | "policy_blocked" | "running" | "waiting_evidence" | "scheduled";
+  execution_state?: "stopped" | "waiting_a" | "waiting_resource" | "waiting_decision" | "policy_blocked" | "running" | "waiting_evidence" | "scheduled";
   goal_agenda?: CompanionGoalAgenda;
 }
 
@@ -86,6 +86,14 @@ export interface CompanionGoal {
     snapshot?: { goal?: { statement?: string; success_signal?: string }; nodes?: Array<{ node_id: string; title: string; status: string; task_id: string | null }> } }>;
 }
 export interface CompanionGoalAgenda {
+  scheduling?: {
+    user_weight: number; default_weight: number; aging_every: number;
+    lanes: Record<"b" | "a", {
+      dispatch_seq: number; user_streak: number; next_group_when_both_ready: "user" | "default";
+      totals: Partial<Record<"user" | "default", { admissions: number; tool_calls: number; elapsed_seconds: number }>>;
+      last_dispatch: { reason: string; source: string; status: string; wait_turns: number } | null;
+    }>;
+  };
   decisions?: CompanionGoalDecision[]; pending_decision_count?: number;
   focus_goal_id?: string;
   revision: string; goals: CompanionGoal[]; observation_count: number; a_concurrency_limit: number;

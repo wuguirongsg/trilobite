@@ -165,7 +165,7 @@ def test_default_waits_without_main_evidence_and_user_goals_are_fair(tmp_path, m
     seen = []
     async def cycle(goal, node, observations):
         seen.append(goal["goal_id"])
-        runtime.store.begin(goal["goal_id"], goal["version"], None)
+        runtime.store.begin(goal["goal_id"], goal["version"], None, f"test-cycle:{len(seen)}")
     monkeypatch.setattr(runtime, "cycle", cycle)
     asyncio.run(controller.tick())
     assert seen == []
@@ -378,6 +378,10 @@ def test_real_supervisor_records_goal_cycle_and_releases_b_lane(runtime_env, mon
         assert any(e["type"] == "tool_end" for e in events)
         assert any(e["type"] == "companion_goal_cycle" for e in events)
         assert len(runtime.store.nodes(goal["goal_id"])) == 1
+        schedule = runtime.store.snapshot()['scheduling']['lanes']['b']
+        assert schedule['totals']['user']['admissions'] == 1
+        assert schedule['totals']['user']['tool_calls'] == 1
+        assert schedule['last_dispatch']['status'] == 'completed'
         assert chat_admission.snapshot() == []
     asyncio.run(exercise())
 

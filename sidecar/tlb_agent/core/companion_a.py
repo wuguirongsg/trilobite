@@ -115,6 +115,7 @@ class CompanionAProcessor:
         thread_id = f"companion-task:{task_id}"
         retry_allowed = True
         claimed = False
+        dispatch_id = None
         try:
             while pending := self.store.unconsumed(thread_id=thread_id, recipient="agent_a", limit=1):
                 trigger = pending[0]
@@ -126,6 +127,7 @@ class CompanionAProcessor:
                 if task is None:
                     return
                 claimed = True
+                dispatch_id = task['schedule_receipt_id']
                 request = self._request(trigger, task)
                 supervisor = get_chat_supervisor()
                 try:
@@ -135,6 +137,7 @@ class CompanionAProcessor:
                                       f"a:{trigger['message_id']}:r{revision}",
                                   )) is not None and run.status in {"completed", "awaiting_auth"}), None)
                     if prior is not None:
+                        self.store.finish_a_dispatch(dispatch_id, 'replayed', run_id=prior.run_id)
                         self._finalize(trigger, prior.run_id)
                         continue
                     result = await supervisor.start_companion_lane(
@@ -155,6 +158,8 @@ class CompanionAProcessor:
                     if result.run is None:
                         raise RuntimeError("A run was not created")
                     finished = await supervisor.wait_for_run(result.run.run_id)
+                    self.store.finish_a_dispatch(dispatch_id, finished.status if finished else 'interrupted',
+                        run_id=result.run.run_id, tool_calls=sum(e.get('type') == 'tool_end' and not e.get('pending_decision') for e in supervisor.events_after(result.run.run_id)))
                     if finished is None or finished.status not in {"completed", "awaiting_auth"}:
                         self._report_failure(trigger, finished.error if finished else "missing run")
                         logger.error("A run interrupted for %s: %s", task_id, finished.error if finished else "missing run")
@@ -192,6 +197,8 @@ class CompanionAProcessor:
             except Exception:
                 logger.exception("Could not mark A task interrupted: %s", task_id)
         finally:
+            if dispatch_id:
+                self.store.finish_a_dispatch(dispatch_id, 'interrupted')
             self._workers.pop(task_id, None)
             if claimed:
                 for pending_id in self.store.pending_a_tasks():

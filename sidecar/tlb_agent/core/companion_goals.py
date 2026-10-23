@@ -15,6 +15,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from tlb_agent.core import companion_goal_phases as phases
+from tlb_agent.core import companion_scheduling as scheduling
 
 DEFAULT_GOAL_ID = "companion:system-improvement"
 DEFAULT_STATEMENT = "基于主智能体真实对话与执行中暴露的问题，持续改进 Trilobite。"
@@ -86,6 +87,7 @@ class CompanionGoalStore:
         with self.connect() as conn:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.executescript(_SCHEMA)
+            conn.executescript(scheduling.SCHEMA)
             if "last_run_id" not in {row[1] for row in conn.execute("PRAGMA table_info(companion_goals)")}:
                 conn.execute("ALTER TABLE companion_goals ADD COLUMN last_run_id TEXT")
             if "failures" not in {row[1] for row in conn.execute("PRAGMA table_info(companion_goals)")}:
@@ -407,7 +409,14 @@ class CompanionGoalStore:
                 return node
         return None
 
-    def begin(self, goal_id: str, version: int, node_id: str | None, run_id: str | None = None) -> dict:
+    def rank_ready(self, goals: list[dict]) -> list[dict]:
+        with self.connect() as conn:
+            conn.execute('BEGIN IMMEDIATE')
+            return scheduling.rank(conn, 'b', [{**g, 'schedule_bucket': g['goal_id'],
+                'schedule_source': g['source'], 'schedule_priority': g['priority']} for g in goals])
+
+    def begin(self, goal_id: str, version: int, node_id: str | None, run_id: str | None = None,
+              scheduling_reason: str | None = None) -> dict:
         with self.connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
             if conn.execute("UPDATE companion_goals SET cycle_no=cycle_no+1,last_scheduled_at=?,updated_at=?,"
@@ -423,6 +432,10 @@ class CompanionGoalStore:
             phase_id = conn.execute("SELECT phase_id FROM companion_goals WHERE goal_id=?", (goal_id,)).fetchone()[0]
             if run_id:
                 conn.execute("INSERT OR IGNORE INTO companion_goal_runs VALUES (?,?,?,?)", (run_id, goal_id, phase_id, node_id))
+                goal = conn.execute('SELECT * FROM companion_goals WHERE goal_id=?', (goal_id,)).fetchone()
+                scheduling.admit(conn, 'b', {'schedule_bucket': goal_id, 'schedule_source': goal['source'],
+                    'schedule_priority': goal['priority'], 'schedule_reason': scheduling_reason or '直接接纳执行'},
+                    run_id, phase_id=phase_id, run_id=run_id)
             self.event(conn, goal_id, "cycle_started", {"node_id": node_id, "phase_id": phase_id})
         return self.goal(goal_id)
 
@@ -480,6 +493,7 @@ class CompanionGoalStore:
 
     def recover(self) -> None:
         with self.connect() as conn:
+            scheduling.recover(conn, 'b')
             if conn.execute("SELECT 1 FROM sqlite_master WHERE name='companion_tasks'").fetchone():
                 # An interrupted publication may leave a grant/task without its
                 # matching node link or durable B instruction. Never execute it.
@@ -500,6 +514,7 @@ class CompanionGoalStore:
             evaluations = [dict(r) for r in conn.execute("SELECT * FROM companion_goal_evaluations ORDER BY seq DESC LIMIT 50")]
             issues = [dict(r) for r in conn.execute("SELECT * FROM companion_goal_issues ORDER BY created_at DESC LIMIT 50")]
             observations = conn.execute("SELECT COUNT(*) FROM companion_goal_observations").fetchone()[0]
+            schedule = scheduling.snapshot(conn)
             queue = {"running": 0, "queued": 0}
             if conn.execute("SELECT 1 FROM sqlite_master WHERE name='companion_tasks'").fetchone():
                 queue["running"] = conn.execute("SELECT COUNT(*) FROM companion_tasks WHERE status IN ('running','pausing','awaiting_auth')").fetchone()[0]
@@ -517,5 +532,5 @@ class CompanionGoalStore:
         for issue in issues:
             issue["evidence_refs"] = json.loads(issue["evidence_json"])
         return {"goals": goals, "evaluations": evaluations, "issues": issues,
-                "observation_count": observations, "a_concurrency_limit": 2, "queue": queue,
-                "revision": _signature(json.dumps([goals, evaluations, issues, observations, queue], sort_keys=True))}
+                "observation_count": observations, "a_concurrency_limit": 2, "queue": queue, "scheduling": schedule,
+                "revision": _signature(json.dumps([goals, evaluations, issues, observations, queue, schedule], sort_keys=True))}
