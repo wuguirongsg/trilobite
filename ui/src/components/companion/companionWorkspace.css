@@ -574,7 +574,8 @@
   cursor: col-resize;
   touch-action: none;
 }
-.companion-workspace__pane-resizer.is-left { left: var(--companion-sidebar-width, 232px); }
+/* 侧栏卡片左侧留了 10px 背景边距，手柄要跟着右移，让绿线压在卡片右边缘（窗口分界线）上。 */
+.companion-workspace__pane-resizer.is-left { left: calc(var(--companion-sidebar-width, 232px) + 10px); }
 .companion-workspace__pane-resizer.is-right { right: calc(var(--companion-tasks-width, 380px) - 6px); }
 .companion-workspace__pane-resizer::after {
   position: absolute;
@@ -692,7 +693,10 @@
   border: 1px solid var(--ink-outline-variant);
   border-radius: 14px;
   background: var(--ink-surface);
-  box-shadow: 0 1px 2px rgb(0 0 0 / .04), 0 8px 20px rgb(0 0 0 / .05);
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / .06),
+    0 4px 10px rgb(0 0 0 / .06),
+    0 16px 36px rgb(0 0 0 / .10);
 }
 /* 折叠时把外扩的留白一起收回，否则宽度归零后仍残留一条 10px 的空隙。 */
 .companion-workspace__sidebar.is-collapsed {
