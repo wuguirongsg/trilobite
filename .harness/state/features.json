@@ -44,7 +44,7 @@
       "depends_on": [
         "feat-companion-goal-context-phases"
       ],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-companion-source-read-ledger",
