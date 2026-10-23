@@ -173,6 +173,8 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
   const [taskPaneOpen, setTaskPaneOpen] = useState(false);
   /** 顶部自驱目标条默认只占一行，依据与完成信号按需展开（REQ-139）。 */
   const [desireOpen, setDesireOpen] = useState(false);
+  /** A 执行台的任务目标同样只占一行，完整目标与字段按需展开（REQ-142）。 */
+  const [taskBriefOpen, setTaskBriefOpen] = useState(false);
   const [localGoalsOpen, setLocalGoalsOpen] = useState(false);
   const goalsOpen = controlledGoalsOpen ?? localGoalsOpen;
   const setGoalsOpen = (open: boolean) => { setLocalGoalsOpen(open); onGoalsOpenChange?.(open); };
@@ -992,20 +994,30 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
         </div>
         {!selectedTask ? <div className="companion-workspace__task-empty"><MessageCircle size={25} /><strong>暂无 A 任务</strong><p>B 决定交给 A 后，任务目标和双方消息会出现在这里。</p></div> : <>
           {tasks.length > 1 && <div className="companion-workspace__task-list" aria-label="选择 A 任务">{tasks.map((task) => <button key={task.task_id} type="button" className={task.task_id === selectedTaskId ? "is-active" : ""} onClick={() => setSelectedTaskId(task.task_id)}>{task.objective}</button>)}</div>}
-          <div className="companion-workspace__task-summary">
-            <div className="companion-workspace__task-controls">
+          <div className={`companion-workspace__task-summary ${taskBriefOpen ? "is-open" : ""}`}>
+            {/* 单行任务条：状态 + 目标摘要一行高，完整目标与字段收进展开区（REQ-142）。 */}
+            <div className="companion-workspace__task-bar">
               <span className="companion-workspace__task-status" role="status">{TASK_STATUS[selectedTask.status] ?? selectedTask.status}</span>
+              <span className="companion-workspace__task-bar-line" title={selectedTask.objective}>{selectedTask.objective}</span>
               {["queued", "running", "waiting_for_b", "waiting_for_user"].includes(selectedTask.status) &&
                 <button type="button" onClick={() => void controlTask("pause")} disabled={!!controllingTaskId} aria-label="停止 A/B 任务"><Pause size={13} />停止</button>}
               {["paused", "interrupted", "awaiting_auth"].includes(selectedTask.status) &&
                 <button type="button" onClick={() => void controlTask("resume")} disabled={!!controllingTaskId} aria-label="继续 A/B 任务"><Play size={13} />{selectedTask.status === "interrupted" ? "核对后继续" : "继续"}</button>}
+              <button type="button" className="companion-workspace__task-expand"
+                aria-expanded={taskBriefOpen} aria-controls="companion-task-brief"
+                onClick={() => setTaskBriefOpen((open) => !open)}>
+                <ChevronDown size={13} aria-hidden="true" className={taskBriefOpen ? "is-open" : ""} />
+                {taskBriefOpen ? "收起" : "详情"}
+              </button>
             </div>
-            <h2>{selectedTask.objective}</h2>
-            <p><strong>来源</strong>{selectedTask.goal_source === "user" ? "用户长期目标" : selectedTask.goal_source === "default" ? "系统默认目标" : selectedTask.origin === "desire" ? "B 主动发起 · 长期目标" : "用户委托"}</p>
-            <p><strong>项目</strong>{projects.find((project) => project.id === selectedTask.project_id)?.title ?? selectedTask.project_id ?? "未指定"}</p>
-            <p><strong>完成信号</strong>{selectedTask.success_signal}</p>
-            {selectedTask.status === "pausing" && <small>当前 A 轮次仍可能完成工具调用；结束后不会自动开始下一轮。</small>}
-            {selectedTask.status === "interrupted" && <small>上次执行可能有未确认的外部结果。继续后 A 会先核对实际状态。</small>}
+            {taskBriefOpen && <div className="companion-workspace__task-brief" id="companion-task-brief">
+              <h2>{selectedTask.objective}</h2>
+              <p><strong>来源</strong>{selectedTask.goal_source === "user" ? "用户长期目标" : selectedTask.goal_source === "default" ? "系统默认目标" : selectedTask.origin === "desire" ? "B 主动发起 · 长期目标" : "用户委托"}</p>
+              <p><strong>项目</strong>{projects.find((project) => project.id === selectedTask.project_id)?.title ?? selectedTask.project_id ?? "未指定"}</p>
+              <p><strong>完成信号</strong>{selectedTask.success_signal}</p>
+              {selectedTask.status === "pausing" && <small>当前 A 轮次仍可能完成工具调用；结束后不会自动开始下一轮。</small>}
+              {selectedTask.status === "interrupted" && <small>上次执行可能有未确认的外部结果。继续后 A 会先核对实际状态。</small>}
+            </div>}
           </div>
           <div className="companion-workspace__task-messages" ref={taskMessagePane}
             onScroll={(event) => { const node = event.currentTarget; taskAtBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80; }}>

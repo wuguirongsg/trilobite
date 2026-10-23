@@ -338,16 +338,23 @@
 .companion-workspace__task-list { display: flex; gap: 5px; overflow-x: auto; border-bottom: 1px solid var(--ink-outline-variant); padding: 8px 12px; }
 .companion-workspace__task-list button { max-width: 180px; overflow: hidden; flex-shrink: 0; border-radius: 7px; padding: 6px 9px; color: var(--ink-on-surface-variant); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .companion-workspace__task-list button.is-active { background: var(--ink-primary-container); color: var(--ink-on-primary-container); }
-.companion-workspace__task-summary { border-bottom: 1px solid var(--ink-outline-variant); padding: 18px 20px; }
-.companion-workspace__task-controls { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.companion-workspace__task-controls button { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--ink-outline-variant); border-radius: 7px; background: var(--ink-surface); padding: 5px 9px; color: var(--ink-on-surface); font-size: 11px; font-weight: 600; white-space: nowrap; }
-.companion-workspace__task-controls button:hover:not(:disabled) { background: var(--ink-surface-container-high); }
-.companion-workspace__task-controls button:disabled { opacity: .5; }
-.companion-workspace__task-summary small { display: block; margin-top: 10px; color: var(--ink-on-surface-variant); font-size: 10px; line-height: 1.5; }
-.companion-workspace__task-status { display: inline-block; border-radius: 6px; background: var(--ink-surface-container-high); padding: 4px 7px; color: var(--ink-on-surface-variant); font-size: 10px; font-weight: 600; }
-.companion-workspace__task-summary h2 { margin-top: 11px; font-size: 14px; font-weight: 650; line-height: 1.5; }
-.companion-workspace__task-summary p { display: flex; flex-direction: column; gap: 4px; margin-top: 12px; color: var(--ink-on-surface-variant); font-size: 11px; line-height: 1.6; }
-.companion-workspace__task-summary p strong { color: var(--ink-on-surface); font-size: 10px; }
+/* A 任务面板：默认只有一行「状态 + 目标摘要」，完整目标与字段按需展开（REQ-142）。 */
+.companion-workspace__task-summary { border-bottom: 1px solid var(--ink-outline-variant); }
+.companion-workspace__task-bar { display: flex; min-height: 34px; align-items: center; gap: 8px; padding: 6px 20px; }
+/* 目标摘要永远单行截断：条高度不随任务目标长短变化。 */
+.companion-workspace__task-bar-line { min-width: 0; flex: 1; overflow: hidden; color: var(--ink-on-surface); font-size: 11px; line-height: 1.4; text-overflow: ellipsis; white-space: nowrap; }
+.companion-workspace__task-bar button { display: inline-flex; flex-shrink: 0; align-items: center; gap: 5px; border: 1px solid var(--ink-outline-variant); border-radius: 7px; background: var(--ink-surface); padding: 4px 8px; color: var(--ink-on-surface); font-size: 10px; font-weight: 600; white-space: nowrap; }
+.companion-workspace__task-bar button:hover:not(:disabled) { background: var(--ink-surface-container-high); }
+.companion-workspace__task-bar button:disabled { opacity: .5; }
+.companion-workspace__task-bar .companion-workspace__task-expand { border-color: transparent; background: transparent; color: var(--ink-on-surface-variant); }
+.companion-workspace__task-expand svg { transition: transform .12s ease; }
+.companion-workspace__task-expand svg.is-open { transform: rotate(180deg); }
+.companion-workspace__task-status { flex-shrink: 0; display: inline-block; border-radius: 6px; background: var(--ink-surface-container-high); padding: 3px 7px; color: var(--ink-on-surface-variant); font-size: 10px; font-weight: 600; }
+.companion-workspace__task-brief { border-top: 1px solid var(--ink-outline-variant); padding: 11px 20px 13px; }
+.companion-workspace__task-brief h2 { margin: 0; font-size: 13px; font-weight: 650; line-height: 1.5; }
+.companion-workspace__task-brief p { display: flex; flex-direction: column; gap: 4px; margin: 9px 0 0; color: var(--ink-on-surface-variant); font-size: 11px; line-height: 1.6; }
+.companion-workspace__task-brief p strong { color: var(--ink-on-surface); font-size: 10px; }
+.companion-workspace__task-brief small { display: block; margin-top: 9px; color: var(--ink-on-surface-variant); font-size: 10px; line-height: 1.5; }
 .companion-workspace__task-messages { display: flex; flex-direction: column; gap: 12px; padding: 16px; }
 .companion-workspace__task-messages .companion-workspace__run-trace { width: 100%; }
 .companion-workspace__task-message { border-radius: 10px; background: var(--ink-surface); padding: 12px; }
@@ -474,10 +481,12 @@
 .companion-workspace__task-list { padding: 8px 14px; }
 .companion-workspace__task-list button { border: 1px solid transparent; border-radius: 6px; }
 .companion-workspace__task-list button.is-active { border-color: color-mix(in srgb, var(--ink-primary) 17%, var(--ink-outline-variant)); background: color-mix(in srgb, var(--ink-primary) 7%, var(--ink-surface)); color: var(--ink-primary); }
-.companion-workspace__task-summary { padding: 18px 20px; background: var(--ink-surface-container-low); }
-.companion-workspace__task-summary h2 { margin-top: 13px; font-size: 14px; line-height: 1.45; }
-.companion-workspace__task-summary p { flex-direction: row; align-items: baseline; gap: 9px; margin-top: 7px; }
-.companion-workspace__task-summary p strong { min-width: 48px; flex: 0 0 auto; }
+.companion-workspace__task-summary { background: var(--ink-surface-container-low); }
+.companion-workspace__task-bar { padding: 6px 20px; }
+.companion-workspace__task-brief { padding: 11px 20px 13px; }
+.companion-workspace__task-brief h2 { margin: 0; font-size: 13px; line-height: 1.45; }
+.companion-workspace__task-brief p { flex-direction: row; align-items: baseline; gap: 9px; margin-top: 7px; }
+.companion-workspace__task-brief p strong { min-width: 48px; flex: 0 0 auto; }
 .companion-workspace__task-messages { gap: 15px; padding: 18px; }
 .companion-workspace__task-message { border: 1px solid var(--ink-outline-variant); border-radius: 8px; padding: 13px; }
 .companion-workspace__task-foot { background: var(--ink-surface-container-low); }

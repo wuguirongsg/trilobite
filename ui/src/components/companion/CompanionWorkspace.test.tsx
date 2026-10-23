@@ -263,8 +263,15 @@ describe("CompanionWorkspace", () => {
     }));
     const link = report.querySelector<HTMLButtonElement>(".companion-workspace__task-link")!;
     await act(async () => { link.click(); await Promise.resolve(); });
-    expect(container.querySelector("[aria-label='B 与 A 的任务对话']")?.textContent).toContain("目标 task-2");
-    expect(container.querySelector("[aria-label='B 与 A 的任务对话']")?.textContent).toContain("project-1");
+    const taskPane = container.querySelector("[aria-label='B 与 A 的任务对话']")!;
+    expect(taskPane.textContent).toContain("目标 task-2");
+    // 折叠态只有一行状态 + 目标摘要，来源/项目/完成信号收进展开区（REQ-142）。
+    expect(taskPane.textContent).not.toContain("project-1");
+    await act(async () => {
+      taskPane.querySelector<HTMLButtonElement>("[aria-controls='companion-task-brief']")!.click();
+      await Promise.resolve();
+    });
+    expect(taskPane.textContent).toContain("project-1");
     const second = Array.from(container.querySelectorAll<HTMLButtonElement>(".companion-workspace__conversation"))
       .find((button) => button.textContent?.includes("项目二"))!;
     await act(async () => { second.click(); await Promise.resolve(); });
