@@ -1,5 +1,7 @@
 # 决策索引
 
+[2026-10-23 14:14] FIX 默认目标启用后无反应：只读确认 enabled=1、观察0/目标运行0；补最近主运行元数据与持久游标、启用立即唤醒、真实主目标运行/等待原因显示。Python104/UI25/TS通过；需重启后真模型验证，I05完整阅读仍planned，features不变 → ../../docs/testing/2026-10-23-companion-default-wake.md
+
 [2026-10-23 12:45] DONE I01 目标阶段与自动归档；I02 保守 Host 行动门/I03 持久待办及管理 UI 已实施 experimental。Python204/后续67与24、Rust6、UI50/TS/虚构预览通过；通用隔离 worker、自身变体和原生审批恢复待验，I02/I03 false → sessions/2026-10-23-1245.md
 
 [2026-10-23 11:08] PLAN 伙伴下一轮 I01–I08：自动阶段归档、目标行动规则/离线待办、B/A 公平调度、历史版本化续读、默认改进协议及技能工具晋升；全部 passes=false，未改运行逻辑 → ../../docs/design/2026-10-23-companion-autonomy-iteration-plan.md
