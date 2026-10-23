@@ -130,6 +130,8 @@ class CompanionAutonomyController:
         self.desires = desires or get_companion_desire_store()
         self.messages = messages or get_companion_message_store()
         self._loop_task: asyncio.Task[None] | None = None
+        self._wake_event = asyncio.Event()
+        self._event_loop: asyncio.AbstractEventLoop | None = None
         from tlb_agent.core.companion_goal_runtime import CompanionGoalRuntime
         self.goal_runtime = CompanionGoalRuntime(self)
 
@@ -139,7 +141,14 @@ class CompanionAutonomyController:
             self.goal_runtime.store.recover()
             from tlb_agent.core.companion_goal_decisions import GoalDecisionStore
             GoalDecisionStore(self.messages.db_path).recover()
+            self._wake_event = asyncio.Event()
+            self._event_loop = asyncio.get_running_loop()
             self._loop_task = asyncio.create_task(self._loop())
+
+    def wake(self) -> None:
+        """Safe from synchronous Host routes; coalesce wakes into one tick."""
+        if self._event_loop and not self._event_loop.is_closed():
+            self._event_loop.call_soon_threadsafe(self._wake_event.set)
 
     async def stop(self) -> None:
         if self._loop_task is not None:
@@ -149,10 +158,12 @@ class CompanionAutonomyController:
             except asyncio.CancelledError:
                 pass
             self._loop_task = None
+        self._event_loop = None
 
     async def _loop(self) -> None:
         retry_delay = 30
         while True:
+            self._wake_event.clear()
             try:
                 await self.tick()
                 retry_delay = 30
@@ -161,7 +172,10 @@ class CompanionAutonomyController:
             except Exception:
                 logger.exception("B autonomous wake failed; will retry observation")
                 retry_delay = min(retry_delay * 2, 600)
-            await asyncio.sleep(retry_delay)
+            try:
+                await asyncio.wait_for(self._wake_event.wait(), timeout=retry_delay)
+            except asyncio.TimeoutError:
+                pass
 
     async def _observe(self) -> tuple[list[dict], str, tuple[str | None, int | None]]:
         await asyncio.to_thread(host_client.ensure_companion_home)

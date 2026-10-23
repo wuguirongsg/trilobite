@@ -83,13 +83,30 @@ def goal_state() -> dict:
     pending = [n for n in focus["nodes"] if n["status"] not in {"completed", "cancelled"}]
     running = next((n for n in pending if n["status"] == "running"), None)
     awaiting = running and running["task_id"]
+    pending_evidence = CompanionGoalStore(desires.db_path).observations(focus["observation_seq"])
+    observing = focus["source"] == "default" and not pending and not pending_evidence \
+        and focus["stage"] not in {"running", "awaiting_decision", "policy_blocked"}
+    execution_state = "stopped" if not legacy["enabled"] else "waiting_a" if awaiting else \
+        "waiting_decision" if focus["stage"] == "awaiting_decision" else \
+        "policy_blocked" if focus["stage"] == "policy_blocked" else \
+        "running" if running or focus["stage"] == "running" else \
+        "waiting_evidence" if observing else "scheduled"
+    reason = focus["reason"]
+    if not legacy["enabled"]:
+        reason = "用户停止"
+    elif awaiting:
+        reason = "等待 A 执行和 B 验收"
+    elif observing and "main_runs" not in focus["policy"]["sources"]:
+        reason = "该目标未开放主智能体运行观察，请在目标管理的行动规则中开启后继续"
+    elif observing and not reason:
+        reason = "等待主智能体运行证据；后台会检查近期执行记录，新运行结束后自动继续"
     return {**legacy, "desire_id": focus["goal_id"], "statement": focus["statement"],
+            "execution_state": execution_state,
             "why_now": "用户设定" if focus["source"] == "user" else "产品默认目标：只根据主智能体真实运行证据推进",
             "success_signal": focus["success_signal"], "source": focus["source"],
-            "status": "paused" if not legacy["enabled"] or awaiting or focus["stage"] in {"wait", "observe", "awaiting_decision", "policy_blocked"}
-                      else "running" if running else "active",
-            "pause_reason": "用户停止" if not legacy["enabled"] else
-                            "等待 A 执行和 B 验收" if awaiting else focus["reason"],
+            "status": "paused" if not legacy["enabled"] or awaiting or observing or focus["stage"] in {"wait", "observe", "awaiting_decision", "policy_blocked"}
+                      else "running" if running or focus["stage"] == "running" else "active",
+            "pause_reason": reason,
             "tension": len(pending) / len(focus["nodes"]) if focus["nodes"] else 0,
             "cycle_no": focus["cycle_no"], "waiting_task_id": running["task_id"] if running else None,
             "next_wake_at": focus["next_wake_at"], "updated_at": focus["updated_at"], "goal_agenda": agenda}
@@ -118,6 +135,8 @@ def control_desire(body: HostDesireControl, x_tlb_host_token: str | None = Heade
     try:
         get_companion_desire_store().control(body.action)
         if body.action == "resume":
+            from tlb_agent.core.companion_autonomy import get_companion_autonomy_controller
+            get_companion_autonomy_controller().wake()
             for task_id in get_companion_message_store().pending_a_tasks():
                 get_companion_a_processor().kick(task_id)
         return {"state": goal_state()}

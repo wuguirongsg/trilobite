@@ -441,6 +441,14 @@
 .companion-workspace__desire-bar { padding: 5px clamp(18px, 4.5%, 45px); }
 .companion-workspace__desire-detail { padding: 9px clamp(18px, 4.5%, 45px) 11px; }
 .companion-workspace__desire-detail small { max-width: 72ch; }
+.companion-workspace__desire-wait {
+  margin: 0;
+  padding: 4px clamp(18px, 4.5%, 45px) 9px;
+  color: var(--ink-on-surface-variant);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
 .companion-workspace__drive-switch[aria-checked="true"] { border-color: color-mix(in srgb, var(--ink-primary) 35%, var(--ink-outline-variant)); }
 
 .companion-workspace__messages { gap: 19px; padding: 26px clamp(18px, 4.5%, 45px); }

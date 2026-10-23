@@ -222,6 +222,13 @@ class CompanionGoalStore:
     def observe(self, *, evidence_id: str, run_id: str, conversation_id: str,
                 project_id: str | None, payload: dict) -> None:
         with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            if payload.get("source_kind") != "historical_run_metadata":
+                # A live observer may finish just after the metadata scanner.
+                # Keep the evidence ID, but give richer evidence a new sequence
+                # so even a goal which consumed the metadata can review it.
+                conn.execute("DELETE FROM companion_goal_observations WHERE evidence_id=? "
+                             "AND json_extract(payload_json,'$.source_kind')='historical_run_metadata'", (evidence_id,))
             conn.execute("INSERT OR IGNORE INTO companion_goal_observations(evidence_id,run_id,conversation_id,"
                          "project_id,payload_json,created_at) VALUES (?,?,?,?,?,?)",
                          (evidence_id, run_id, conversation_id, project_id, json.dumps(payload, ensure_ascii=False), time.time()))

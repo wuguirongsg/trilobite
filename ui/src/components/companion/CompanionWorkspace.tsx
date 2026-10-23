@@ -123,6 +123,7 @@ function sameDesire(previous: CompanionDesire | null, next: CompanionDesire): bo
     && previous.enabled === next.enabled
     && previous.tension === next.tension
     && previous.pause_reason === next.pause_reason
+    && previous.execution_state === next.execution_state
     && previous.cycle_no === next.cycle_no
     && previous.waiting_task_id === next.waiting_task_id
     && previous.goal_agenda?.revision === next.goal_agenda?.revision
@@ -239,6 +240,10 @@ export default function CompanionWorkspace() {
   const desireState = outdatedHost || desireLoadError ? "状态未连接"
     : !desire ? "正在读取"
       : !desire.enabled ? "已停止"
+        : desire.execution_state === "waiting_evidence" ? "等待运行证据"
+          : desire.execution_state === "waiting_a" ? "等待 A 执行"
+            : desire.execution_state === "waiting_decision" ? "待你决定"
+              : desire.execution_state === "policy_blocked" ? "行动规则需更新"
         : desire.status === "running" ? "正在推进"
           : desire.status === "active" ? "等待下一轮"
             : desire.status === "paused" ? "等待触发"
@@ -829,12 +834,16 @@ export default function CompanionWorkspace() {
               {desire.enabled ? "启用" : "停止"}
             </button>}
           </div>
+          {desire?.enabled && desire.status === "paused" && desire.pause_reason && <p className="companion-workspace__desire-wait">
+            {desire.pause_reason}
+          </p>}
           {desireOpen && hasDesireDetail && <div className="companion-workspace__desire-detail" id="companion-desire-detail">
             <p><strong>B 的长期欲望</strong><span>{desireState}</span></p>
             {desire?.why_now && <small>依据：{desire.why_now}</small>}
             {desire?.success_signal && <small>完成信号：{desire.success_signal}</small>}
+            {desire?.goal_agenda && <small>已接收主智能体运行观察 {desire.goal_agenda.observation_count} 条 · 当前目标已运行 {desire.cycle_no} 轮</small>}
             {desire?.desire_id && !desire.goal_agenda && <small>未满足程度（B 估计）：{Math.round(desire.tension * 100)}%</small>}
-            {desire?.pause_reason && desire.pause_reason !== "用户停止" && <small>当前等待：{desire.pause_reason}</small>}
+            {desire?.pause_reason && desire.pause_reason !== "用户停止" && desire.status !== "paused" && <small>当前等待：{desire.pause_reason}</small>}
             {conversationId !== COMPANION_HOME_ID && <button type="button" onClick={() => setConversationId(COMPANION_HOME_ID)}>查看自主轨迹</button>}
           </div>}
         </div>}

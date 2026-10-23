@@ -52,6 +52,7 @@ export interface CompanionDesire {
   next_wake_at: number | null;
   updated_at: number | null;
   source?: "user" | "default";
+  execution_state?: "stopped" | "waiting_a" | "waiting_decision" | "policy_blocked" | "running" | "waiting_evidence" | "scheduled";
   goal_agenda?: CompanionGoalAgenda;
 }
 

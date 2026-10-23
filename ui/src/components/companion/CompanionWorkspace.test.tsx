@@ -478,6 +478,26 @@ describe("CompanionWorkspace", () => {
     expect(container.textContent).toContain("当前等待：等待 A 回报");
   });
 
+  it("explains the enabled default goal's evidence wait without hiding it in details", async () => {
+    mocks.index = [conversation("companion:b:home", "B 的自主对话")];
+    mocks.getDesire.mockResolvedValue({
+      conversation_id: "companion:b:home", desire_id: "companion:system-improvement", statement: "持续改进 Trilobite",
+      why_now: "产品默认目标", success_signal: "运行证据可复核", tension: 0, evidence: [],
+      status: "paused", execution_state: "waiting_evidence", enabled: true,
+      pause_reason: "等待主智能体运行证据；新运行结束后自动继续", cycle_no: 0,
+      waiting_task_id: null, next_wake_at: null, updated_at: null,
+      goal_agenda: { revision: "empty", goals: [], observation_count: 0, a_concurrency_limit: 2, issues: [], evaluations: [] },
+    } satisfies CompanionDesire);
+    await act(async () => { root.render(<CompanionWorkspace />); await Promise.resolve(); });
+    await act(async () => { await Promise.resolve(); });
+    expect(container.querySelector(".companion-workspace__desire-state")?.textContent).toBe("等待运行证据");
+    expect(container.querySelector(".companion-workspace__desire-wait")?.textContent).toContain("新运行结束后自动继续");
+    expect(container.querySelector("[aria-label='B 自主运行']")?.getAttribute("aria-checked")).toBe("true");
+    expect(container.querySelector("#companion-desire-detail")).toBeNull();
+    await act(async () => { container.querySelector<HTMLButtonElement>("[aria-controls='companion-desire-detail']")!.click(); });
+    expect(container.textContent).toContain("已接收主智能体运行观察 0 条 · 当前目标已运行 0 轮");
+  });
+
   it("renders compact conversation rows without a leading icon", async () => {
     await act(async () => { root.render(<CompanionWorkspace />); await Promise.resolve(); });
     await act(async () => { await Promise.resolve(); });

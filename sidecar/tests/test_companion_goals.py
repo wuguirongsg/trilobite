@@ -382,6 +382,43 @@ def test_real_supervisor_records_goal_cycle_and_releases_b_lane(runtime_env, mon
     asyncio.run(exercise())
 
 
+def test_enabling_default_replays_recent_main_metadata_into_a_visible_real_b_run(runtime_env, monkeypatch):
+    import time
+    from tlb_agent.core.chat_run_supervisor import ChatRunSupervisor, ChatRunRecord
+    from tlb_agent.core.chat_admission import chat_admission
+    controller, runtime = runtime_env
+    supervisor = ChatRunSupervisor(controller.messages.db_path)
+    supervisor._store.create_run(ChatRunRecord("prior-main", "main", "prior-turn", "completed",
+                                               time.time() - 20, finished_at=time.time() - 10))
+    supervisor._store.append_event("prior-main", {"type": "tool_end", "name": "read_file", "ok": False,
+                                                  "output": "private output must not enter backfill"})
+    monkeypatch.setattr(companion_goal_runtime, "get_chat_supervisor", lambda: supervisor)
+    monkeypatch.setattr(host_client, "ensure_companion_home", lambda: {"id": HOME_CONVERSATION_ID})
+    monkeypatch.setattr(host_client, "get_companion_project_scope", lambda _: {"binding": None})
+    async def config(req):
+        req._run_llm_config = {"provider": "test", "model": "test", "baseUrl": ""}
+        return req._run_llm_config
+    monkeypatch.setattr("tlb_agent.core.chat_run_supervisor.prepare_run_llm", config)
+    async def decide(_sid, _cfg, _schema, _guide, payload):
+        assert payload["evidence"][0]["evidence_id"] == "main-run:prior-main"
+        assert "private output" not in str(payload)
+        return GoalCycleDecision(action="wait", reason="已检查近期运行线索，尚不能确认系统缺陷",
+                                 public_update="已分析近期主运行记录，等待更多复现证据。")
+    monkeypatch.setattr(companion_autonomy, "_structured", decide)
+    async def exercise():
+        chat_admission.reset()
+        await controller.tick()
+        runs = supervisor.companion_runs(HOME_CONVERSATION_ID, "b")
+        assert len(runs) == 1 and runs[0].status == "completed"
+        assert runtime.store.goal(DEFAULT_GOAL_ID)["cycle_no"] == 1
+        messages = controller.messages.messages_after(HOME_CONVERSATION_ID, thread_id=f"{HOME_CONVERSATION_ID}:user-b")
+        assert any("已分析近期主运行记录" in m["content"] for m in messages)
+        assert supervisor.active_runs() == []
+        await controller.tick()
+        assert len(supervisor.companion_runs(HOME_CONVERSATION_ID, "b")) == 1
+    asyncio.run(exercise())
+
+
 def test_shared_observer_records_only_public_main_turn_once(tmp_path, monkeypatch):
     from tlb_agent.core import chat_observer
     store = CompanionGoalStore(tmp_path / "runs.db")
