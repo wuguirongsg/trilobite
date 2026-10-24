@@ -913,12 +913,13 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
 
   /**
    * 缩略态的 canvas 尺寸：内容按 1/scale 排版，再整体缩回 scale，于是缩略图里装的是整块面板。
-   * 还没量到正文区尺寸时退回 100%，只是暂时不「装满」，不会错位。
+   * 还没量到正文区尺寸时不做缩放——宁可显示原尺寸，也不要把内容缩成半个面板。
    */
   const floatScale = aFloat.thumbnail ? FLOAT_THUMBNAIL_SCALE : 1;
-  const floatCanvasStyle: CSSProperties | undefined = floatScale === 1 ? undefined : {
-    width: floatBodySize.width ? floatBodySize.width / floatScale : "100%",
-    height: floatBodySize.height ? floatBodySize.height / floatScale : "100%",
+  const floatScaled = floatScale !== 1 && floatBodySize.width > 0 && floatBodySize.height > 0;
+  const floatCanvasStyle: CSSProperties | undefined = !floatScaled ? undefined : {
+    width: floatBodySize.width / floatScale,
+    height: floatBodySize.height / floatScale,
     transform: `scale(${floatScale})`,
     transformOrigin: "top left",
   };

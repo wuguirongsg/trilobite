@@ -36,3 +36,23 @@ describe("伙伴工作台两栏动画契约（REQ-141）", () => {
     expect(css).toMatch(/prefers-reduced-motion[\s\S]*?transition: none/);
   });
 });
+
+describe("A 执行台浮层缩略态布局契约（REQ-143）", () => {
+  it("浮层是列向 flex 容器，标题栏固定高、正文区吃剩余高度", () => {
+    // 不是 flex 容器时 head 的 flex:0 0 auto 与 body 的 flex:1 都失效，
+    // 正文高度会被内容撑到远超面板高度，缩略态的等比缩放也会算错。
+    const float = blockContaining(".companion-workspace__a-float {");
+    expect(float).toContain("display: flex");
+    expect(float).toContain("flex-direction: column");
+    expect(float).toContain("overflow: hidden");
+  });
+
+  it("缩略画布不参与 flex 收缩，否则缩放后只剩半个面板宽", () => {
+    // 缩略态的内联宽高是 1/scale 的逻辑尺寸，比正文区更宽；
+    // 被 shrink 压回容器宽度再乘 scale，就会出现「右边一半空着」。
+    const canvas = css.match(/^\.companion-workspace__a-float-canvas \{[^}]*\}/m)?.[0] ?? "";
+    expect(canvas, "样式里找不到 A 执行台画布规则").toBeTruthy();
+    expect(canvas).toContain("flex: none");
+    expect(canvas).not.toContain("flex-shrink: 1");
+  });
+});
