@@ -54,22 +54,28 @@ def build_goal_work_tools(session_id):
         return json.dumps(value, ensure_ascii=False)
 
     @tool
-    def goal_procedure(operation: Literal['read', 'save', 'templates'], procedure: dict | None = None,
-                       expected_revision: int = 0, reason: str = '', request_key: str = '') -> str:
+    def goal_procedure(operation: Literal['read', 'save', 'templates', 'template', 'share'], procedure: dict | None = None,
+                       expected_revision: int = 0, reason: str = '', request_key: str = '', template_id: str = '') -> str:
         """Read or revise this goal's skill-like workflow and announce changes to the user.
-        templates lists reusable methods. save needs full procedure: title, approach,
+        templates lists reusable methods; template reads one by template_id;
+        share publishes a verified method as a reusable template (reason describes
+        applicability, expected_revision selects current version). save needs: title, approach,
         information_sources[], actions[], deliverables[], verification, mode
         (once/periodic/continuous), interval_seconds (>=60); expected_revision is
         the current version (0 for first). Does not change goal or permissions.
         """
-        from tlb_agent.core.companion_procedures import ProcedureStore, DEFAULT_PROCEDURE
+        from tlb_agent.core.companion_procedures import ProcedureStore
         from tlb_agent.core.companion_messages import CompanionMessageStore
         store, gid, phase, run_id, _ = goal_scope(session_id)
         procedures = ProcedureStore(store)
         if operation == 'read':
             value = procedures.current(gid, phase)
         elif operation == 'templates':
-            value = [{'template_id': 'builtin:self-improvement', 'procedure': DEFAULT_PROCEDURE.model_dump()}]
+            value = procedures.templates()
+        elif operation == 'template':
+            value = procedures.template(template_id)
+        elif operation == 'share':
+            value = procedures.share(gid, phase, expected_revision, reason)
         else:
             value = procedures.publish(gid, phase, procedure, expected_revision=expected_revision,
                 reason=reason, request_key=request_key, run_id=run_id)

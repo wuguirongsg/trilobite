@@ -445,7 +445,7 @@ class ChatRunSupervisor:
                 raise ValueError("task_scope_mismatch")
             grant = None
             from tlb_agent.core.companion_goal_conversations import is_global_b
-            if is_global_b(conversation_id):
+            if is_global_b(conversation_id) and task_scope != (None, None):
                 try:
                     grant = await asyncio.to_thread(
                         host_client.get_companion_task_scope, task_id, conversation_id

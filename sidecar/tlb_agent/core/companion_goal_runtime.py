@@ -31,7 +31,7 @@ class GoalStep(BaseModel):
 
 class GoalIssue(BaseModel):
     title: str = Field(min_length=1, max_length=1000)
-    category: Literal["system", "environment", "model", "user"]
+    category: str = Field(min_length=1, max_length=64, description='Goal-specific issue category; system improvement uses system/environment/model/user')
     rationale: str = Field(min_length=1, max_length=2000)
     verification: str = Field(min_length=1, max_length=2000)
     evidence_ids: list[str] = Field(min_length=1, max_length=8)
@@ -48,6 +48,8 @@ class GoalCycleDecision(BaseModel):
     project_id: str | None = Field(default=None, max_length=128)
     message_a: str = Field(default="", max_length=16000)
     recovery_verified: bool = False
+    next_check_seconds: int | None = Field(default=None, ge=60, le=2592000)
+    reuse_description: str = Field(default='', max_length=1000, description='Only on whole-goal/round completion: when this verified method is useful for other goals, describe its applicability')
 
     @model_validator(mode="after")
     def action_fields(self):
@@ -68,11 +70,14 @@ GOAL_GUIDE = (
     "work_ledger 是本目标的工作账本索引和检查点；先接续已有进度，按需调用 goal_work_ledger 读取详情。"
     "由你决定有价值的记录、来源标记、成果与下一步，用 append 或 checkpoint 保存；不按行业固定字段。"
     "checkpoint 使用当前 checkpoint_revision 和稳定 request_key；资料变化先核对，记录不代表事实已验证。"
+    "working_procedure 是当前生效工作方法，按它执行与核验。需要改方法时用 goal_procedure 修订、说明理由。"
+    "templates/template 可检索复用流程，经过实际核验后才用 share 沉淀；不为每轮或每个目标安装全局技能。"
+    "周期/持续目标的完成表示本轮完成，下一轮按流程继续；本轮资料必须检查时效。"
     "根据当前目标的工作流程观察、分析、执行、核验与记录；研究/监控/管理等按目标产出，不强制改系统。"
     "默认自我改进目标先发现问题和归因再拆子目标，只接受 main-run 证据，项目存在或零任务不是缺陷。"
     "historical_run_metadata 只含历史执行统计，没有原对话语境；重复工具次数或失败标记只是调查线索，"
     "不能直接断言系统缺陷。先核实是否已修复、是否环境原因；证据不足则明确等待。"
-    "必须区分系统缺陷、环境故障、用户操作和模型偶发错误；证据不足则等待，不能制造工作。"
+    "处理系统改进问题时区分系统缺陷、环境故障、用户操作和模型偶发错误；其他目标按领域归因。证据不足不制造工作。"
     "计划必须给出验收标准、项目、依据及依赖。步骤按拓扑顺序列出，可用 key 引用前序步骤，"
     "parent_id 仅标明分层，执行依赖由 depends_on 明确给出。每轮最多8项、深度最多3、未完成最多16项。"
     "你拥有完整 ReAct 工具能力，可通过 list_projects/inspect_project 定位，再用 switch_project 和 read_file 调查；"
@@ -94,12 +99,15 @@ GOAL_GUIDE = (
 DECISION_GUIDE = GOAL_GUIDE + (
     "根据实际 ReAct 报告选择 plan/delegate_a/complete/replan/wait/continue。"
     "没有当前节点时，plan 拆主目标；所有子目标完成后 complete 代表主目标整体核验，"
-    "用户主目标才可结束，默认目标回到持续观察。"
+    "用户主目标的once流程可结束，periodic/continuous只结束本轮，默认目标回到持续观察。"
     "有节点时，complete 代表当前节点经验证达标；replan 用新步骤替代该节点。"
     "evidence_refs 必须使用输入 evidence 中的真实 evidence_id，或本轮工具返回附带的 evidence_id。"
     "完成须引用成功工具证据，不能只引用 A 的自述、用户要求或问题观察。"
     "delegate_a 使用当前节点的目标和完成标准，不另发无关任务；project_id 填已确认的裸ID。"
     "wait 必须写明实际等待原因。不要把所有工具报错或项目签发错误都当成只能由用户处理。"
+    "需要定时再查时填写next_check_seconds，运行时登记唤醒；只写‘明天继续’不会设置时间。"
+    "流程保存、账本记事及当前时间本身不能作为业务验收证据。"
+    "主目标/完整周期核验时，如果流程有复用价值，可填reuse_description说明适用场景，由系统在验收后沉淀模板；不要包含敏感业务原文。"
 )
 
 
@@ -185,7 +193,7 @@ class CompanionGoalRuntime:
                     node = self.store.ready_node(goal["goal_id"])
                 if node is None:
                     continue
-            if node is None and goal["stage"] in {"wait", "observe"} and not observations:
+            if node is None and goal["stage"] in {"wait", "observe"} and not observations and goal['next_wake_at'] is None:
                 continue
             if goal["source"] == "default" and node is None and not observations:
                 continue
@@ -236,7 +244,11 @@ class CompanionGoalRuntime:
                                   "criterion_assessment": child["reason"]})
         if node and node["task_id"]:
             task = self.task(node["task_id"])
-            items.append({"evidence_id": f"task-state:{task['task_id']}:{task['status']}", "task": task})
+            from tlb_agent.core.companion_procedures import task_procedure_current
+            with self.store.connect() as conn:
+                stale_procedure = not task_procedure_current(conn, node['task_id'])
+            items.append({"evidence_id": f"task-state:{task['task_id']}:{task['status']}", "task": task,
+                          'stale_procedure': stale_procedure, 'instructions': '旧流程结果需按当前方法重新核验' if stale_procedure else ''})
             for msg in self.controller.messages.messages_after(task["conversation_id"],
                                                                thread_id=f"companion-task:{node['task_id']}", limit=100)[-12:]:
                 if msg["sender"] == "agent_a":
@@ -245,6 +257,7 @@ class CompanionGoalRuntime:
                 for event in get_chat_supervisor().events_after(run.run_id)[-32:]:
                     if event.get("type") == "tool_end":
                         items.append({"evidence_id": f"a-run:{run.run_id}:tool:{event['seq']}",
+                                      'stale_procedure': stale_procedure,
                                       "ok": event.get("ok") is not False, "name": event.get("name"),
                                       "output": str(event.get("output") or "")[:1500]})
         return items[-80:]
@@ -261,6 +274,7 @@ class CompanionGoalRuntime:
         payload = {"source": "b_goal_runtime", "goal": goal, "current_node": node,
                    "work_ledger": WorkLedger(self.store).context(goal['goal_id'], goal['phase_id']),
                    "working_procedure": self.procedures.current(goal['goal_id'], goal['phase_id']),
+                   "procedure_templates": self.procedures.templates(),
                    "action_policy": decisions.policies.get(goal["goal_id"]),
                    "human_decisions": decisions.for_goal(goal["goal_id"], goal["phase_id"]),
                    "plan": self.store.nodes(goal["goal_id"]), "evidence": self.evidence(goal, node, observations),
@@ -299,12 +313,20 @@ class CompanionGoalRuntime:
         observations = self.store.observations(goal["observation_seq"])
         self.store.defer(goal["goal_id"], reason, phase_id=goal["phase_id"], delay=delay,
                          observation_seq=max([o["seq"] for o in observations] + [goal["observation_seq"]]))
+        from tlb_agent.core.companion_work_ledger import WorkLedger
+        WorkLedger(self.store).append(goal['goal_id'], goal['phase_id'], summary='执行未完成，待诊断：' + reason[:260],
+            data={'outcome': 'failed_or_interrupted', 'reason': reason, 'attempt': attempts,
+                  'next_wake_at': self.store.goal(goal['goal_id'])['next_wake_at']},
+            request_key=f'failure:{run_id or uuid.uuid4()}:{attempts}', run_id=run_id,
+            node_id=node['node_id'] if node else None, system=True)
 
     async def run_cycle(self, req, goal, node, observations, payload):
         from tlb_agent.core.companion_goal_policy import GoalPolicyStore
         policy_version = GoalPolicyStore(self.store.db_path).get(goal["goal_id"])["version"]
+        procedure = self.procedures.current(goal['goal_id'], goal['phase_id'])
         scope = GoalExecution(self.store.db_path, goal["goal_id"], goal["phase_id"], req.run_id,
-                              node["node_id"] if node else None, policy_version=policy_version)
+                              node["node_id"] if node else None, policy_version=policy_version,
+                              procedure_id=procedure['procedure_id'] if procedure else None)
         with bind_execution(scope):
             from tlb_agent.core.companion_goal_policy import GoalActionPending
             outcome, tool_count = 'interrupted', 0
@@ -324,7 +346,7 @@ class CompanionGoalRuntime:
                     idempotency_key=f"goal-pending:{pending.decision['decision_id']}")
                 yield {"type": "done"}
             except ValueError as exc:
-                if str(exc) not in {"goal_phase_inactive", "goal_autonomy_stopped", "goal_policy_changed"}:
+                if str(exc) not in {"goal_phase_inactive", "goal_autonomy_stopped", "goal_policy_changed", "goal_procedure_changed"}:
                     outcome = 'failed'
                     raise
                 outcome = 'stopped'
@@ -332,7 +354,7 @@ class CompanionGoalRuntime:
                 if latest["phase_id"] == goal["phase_id"]:
                     if node:
                         self.store.finish_node(node["node_id"], "evaluating", "执行条件变化，恢复前先核对结果", [])
-                    self.store.defer(goal["goal_id"], "执行条件变化，等待下一轮核对", phase_id=goal["phase_id"], stage="execute")
+                    self.store.defer(goal["goal_id"], "执行条件变化，等待下一轮核对", phase_id=goal["phase_id"], delay=0, stage="reconcile")
                 yield {"type": "goal_execution_stopped", "reason": str(exc)}
                 yield {"type": "done"}
             except Exception:
@@ -357,7 +379,10 @@ class CompanionGoalRuntime:
         completed = False
         async for event in observe_chat(req):
             if event.get("type") == "error":
-                raise RuntimeError(str(event.get("message") or "goal_react_failed"))
+                message = str(event.get('message') or 'goal_react_failed')
+                if message in {'goal_phase_inactive', 'goal_autonomy_stopped', 'goal_policy_changed', 'goal_procedure_changed'}:
+                    raise ValueError(message)
+                raise RuntimeError(message)
             if event.get("type") == "token":
                 report.append(str(event.get("content") or ""))
             if event.get("type") == "tool_end":
@@ -377,7 +402,8 @@ class CompanionGoalRuntime:
                 raise GoalActionPending(waiting[0])
         if not completed:
             raise RuntimeError("goal_react_incomplete")
-        payload = {**payload, "react_report": "".join(report)[-16000:], "current_tools": tools}
+        payload = {**payload, "react_report": "".join(report)[-16000:], "current_tools": tools,
+                   'working_procedure': self.procedures.current(goal['goal_id'], goal['phase_id'])}
         from tlb_agent.core.companion_goal_phases import validate_execution
         validate_execution()
         if payload.get('working_procedure') is None and self.procedures.current(goal['goal_id'], goal['phase_id']) is None:
@@ -407,6 +433,8 @@ class CompanionGoalRuntime:
         try:
             await self.apply(req, goal, node, observations, payload, decision)
         except (ValueError, RuntimeError) as exc:
+            if str(exc) in {'goal_phase_inactive', 'goal_autonomy_stopped', 'goal_policy_changed', 'goal_procedure_changed'}:
+                raise
             self.fail(goal, node, f"本轮计划/派发失败，需 B 诊断：{exc}", req.run_id)
             self.controller.messages.append_agent(conversation_id=req.session_id, task_id=None,
                 channel="user_b", sender="agent_b", kind="goal_failure", content=f"本轮未完成：{exc}。已进入有界诊断。",
@@ -416,11 +444,20 @@ class CompanionGoalRuntime:
         yield {"type": "done"}
 
     async def apply(self, req, goal, node, observations, payload, decision):
+        public_update = decision.public_update
+        shared_template = None
+        if decision.reuse_description and (decision.action != 'complete' or node is not None):
+            raise ValueError('template_requires_whole_round_completion')
         evidence = payload["evidence"] + payload["current_tools"]
         valid = {e["evidence_id"] for e in evidence}
         if not set(decision.evidence_refs) <= valid:
             raise ValueError("evaluation_evidence_invalid")
-        success = {e["evidence_id"] for e in evidence if e.get("ok") is True or e.get("verified_node")}
+        administration = {'goal_work_ledger', 'goal_procedure', 'get_current_time'}
+        success = {e["evidence_id"] for e in evidence if not e.get('stale_procedure') and
+                   ((e.get("ok") is True and e.get('name') not in administration) or e.get("verified_node"))}
+        procedure = self.procedures.current(goal['goal_id'], goal['phase_id'])
+        method = procedure['procedure'] if procedure else {'mode': 'once', 'interval_seconds': 3600}
+        procedure_id = procedure['procedure_id'] if procedure else None
         observed_seq = max([o["seq"] for o in observations] + [goal["observation_seq"]])
         delay = 900 if goal["cycle_no"] % 6 == 0 else 60
         if decision.action in {"plan", "replan"}:
@@ -434,33 +471,63 @@ class CompanionGoalRuntime:
             if not set(decision.evidence_refs) & success:
                 raise ValueError("completion_requires_successful_tool_evidence")
             if node:
-                self.store.finish_node(node["node_id"], "completed", decision.reason, decision.evidence_refs, run_id=req.run_id)
+                self.store.finish_node(node["node_id"], "completed", decision.reason, decision.evidence_refs, run_id=req.run_id,
+                                       procedure_id=procedure_id)
                 self.store.defer(goal["goal_id"], decision.reason, phase_id=goal["phase_id"], delay=delay, stage="evaluate")
             else:
                 if any(n["status"] not in {"completed", "cancelled"} for n in self.store.nodes(goal["goal_id"])):
                     raise ValueError("unfinished_goal_nodes")
-                if goal["source"] == "user":
+                recurring = method['mode'] != 'once' or goal['source'] == 'default'
+                if recurring:
+                    public_update += f"\n\n本轮已完成，目标保持启用；约 {decision.next_check_seconds or method['interval_seconds']} 秒后检查下一轮。"
+                    with self.store.connect() as conn:
+                        conn.execute('BEGIN IMMEDIATE')
+                        if conn.execute("UPDATE companion_goals SET work_round=work_round+1,stage='scheduled_wait',"
+                            "reason=?,next_wake_at=?,updated_at=? WHERE goal_id=? AND phase_id=? AND status='active' AND version=?",
+                            (decision.reason, time.time() + (decision.next_check_seconds or method['interval_seconds']),
+                             time.time(), goal['goal_id'], goal['phase_id'], goal['version'])).rowcount != 1:
+                            raise ValueError('goal_version_conflict')
+                        conn.execute('INSERT INTO companion_goal_evaluations(goal_id,kind,reason,evidence_json,run_id,created_at,phase_id,procedure_id) '
+                            "VALUES (?,'cycle_completed',?,?,?,?,?,?)", (goal['goal_id'], decision.reason,
+                            json.dumps(decision.evidence_refs), req.run_id, time.time(), goal['phase_id'], procedure_id))
+                        self.store.event(conn, goal['goal_id'], 'cycle_completed', {'work_round': goal['work_round'], 'procedure_id': procedure_id})
+                elif goal["source"] == "user":
                     with self.store.connect() as conn:
                         if conn.execute("UPDATE companion_goals SET status='completed',reason=?,updated_at=? "
                                         "WHERE goal_id=? AND status='active' AND version=?",
                                         (decision.reason, time.time(), goal["goal_id"], goal["version"])).rowcount != 1:
                             raise ValueError("goal_version_conflict")
                         self.store.event(conn, goal["goal_id"], "verified_complete", {"reason": decision.reason, "evidence": decision.evidence_refs})
-                if goal["source"] == "user":
+                        conn.execute('INSERT INTO companion_goal_evaluations(goal_id,kind,reason,evidence_json,run_id,created_at,phase_id,procedure_id) '
+                            "VALUES (?,'verified_complete',?,?,?,?,?,?)", (goal['goal_id'], decision.reason,
+                            json.dumps(decision.evidence_refs), req.run_id, time.time(), goal['phase_id'], procedure_id))
+                if not recurring and goal["source"] == "user":
                     self.store.archive_completed(goal["goal_id"])
-                self.store.defer(goal["goal_id"], decision.reason, phase_id=goal["phase_id"], observation_seq=observed_seq, stage="observe")
+                if not recurring:
+                    self.store.defer(goal["goal_id"], decision.reason, phase_id=goal["phase_id"], observation_seq=observed_seq, stage="observe")
+                else:
+                    with self.store.connect() as conn:
+                        conn.execute('UPDATE companion_goals SET observation_seq=? WHERE goal_id=? AND phase_id=?',
+                                     (observed_seq, goal['goal_id'], goal['phase_id']))
         elif decision.action == "delegate_a":
             if node is None:
                 raise ValueError("decomposition_required_before_execution")
             pid = host_client.normalize_project_id(decision.project_id or node["project_id"])
-            if not pid or (node["project_id"] and pid != node["project_id"]):
+            if node["project_id"] and pid != node["project_id"]:
                 raise ValueError("node_project_required_or_mismatch")
+            if pid is None:
+                from tlb_agent.agents.research_agent import _a_task_requires_project
+                if _a_task_requires_project(node['title'], node['success_signal']):
+                    raise ValueError('node_project_required_or_mismatch')
             previous = self.task(node["task_id"]) if node["task_id"] else None
             uncertain = "中断" in node["reason"] or "interrupted" in node["reason"] or payload["goal"]["stage"] == "reconcile" \
                 or any("副作用" in e.get("content", "") for e in payload["evidence"])
             if uncertain and not (decision.recovery_verified and any(t["ok"] for t in payload["current_tools"])):
                 raise ValueError("interrupted_effects_require_reconciliation")
-            continuing = previous and previous["status"] == "waiting_for_user" and self.controller.messages.latest_a_kind(
+            with self.store.connect() as conn:
+                from tlb_agent.core.companion_procedures import task_procedure_current
+                previous_current = not previous or task_procedure_current(conn, previous['task_id'])
+            continuing = previous and previous_current and previous["status"] == "waiting_for_user" and self.controller.messages.latest_a_kind(
                 previous['conversation_id'], previous["task_id"]) in {"progress", "question"}
             if continuing:
                 if previous["project_id"] != pid or self.controller.messages.count_a_turns(previous["task_id"]) >= 6:
@@ -469,7 +536,9 @@ class CompanionGoalRuntime:
                 grant = {"projectId": previous["project_id"], "version": previous["binding_version"]}
             else:
                 task_id = f"companion-task:{uuid.uuid5(uuid.NAMESPACE_URL, req.turn_id).hex}"
-                grant = await asyncio.to_thread(host_client.issue_companion_task_scope, req.session_id, task_id, pid)
+                grant = await asyncio.to_thread(host_client.issue_companion_task_scope, req.session_id, task_id, pid) if pid else {'projectId': None, 'version': None}
+            from tlb_agent.core.companion_goal_phases import validate_execution
+            validate_execution()
             # Stop may occur while the Host grant is being issued.
             latest = self.store.goal(goal["goal_id"])
             if not self.controller.desires.state()["enabled"] or latest["status"] != "active" or latest["version"] != goal["version"]:
@@ -495,13 +564,30 @@ class CompanionGoalRuntime:
                 self.store.finish_node(node["node_id"], "ready", decision.reason, decision.evidence_refs, run_id=req.run_id)
             self.store.defer(goal["goal_id"], decision.reason, phase_id=goal["phase_id"], delay=delay, stage="execute")
         else:
-            self.store.record_issues(goal["goal_id"], [i.model_dump() for i in decision.issues], valid)
+            self.store.record_issues(goal["goal_id"], [i.model_dump() for i in decision.issues], valid, phase_id=goal['phase_id'])
+            wake = decision.next_check_seconds or (method['interval_seconds'] if method['mode'] != 'once' and goal['source'] == 'user' else None)
             if node:
                 # Waiting is event driven unless B explicitly makes fresh progress.
-                self.store.finish_node(node["node_id"], "waiting", decision.reason, decision.evidence_refs, run_id=req.run_id)
-            self.store.defer(goal["goal_id"], decision.reason, phase_id=goal["phase_id"], observation_seq=observed_seq)
+                self.store.finish_node(node["node_id"], "waiting", decision.reason, decision.evidence_refs, run_id=req.run_id, delay=wake)
+            self.store.defer(goal["goal_id"], decision.reason, phase_id=goal["phase_id"], observation_seq=observed_seq, delay=wake)
+        from tlb_agent.core.companion_work_ledger import WorkLedger
+        if decision.reuse_description and procedure:
+            try:
+                shared_template = self.procedures.share(goal['goal_id'], goal['phase_id'], procedure['revision'], decision.reuse_description)['template_id']
+            except ValueError as exc:
+                # A rejected/stale template must not turn a completed business
+                # delivery into a failed job or revive a terminal goal.
+                with self.store.connect() as conn:
+                    self.store.event(conn, goal['goal_id'], 'template_not_shared', {'reason': str(exc)})
+        WorkLedger(self.store).append(goal['goal_id'], goal['phase_id'], summary=f"本轮处理：{decision.action} · {decision.reason[:260]}",
+            data={'action': decision.action, 'reason': decision.reason, 'public_update': decision.public_update,
+                  'evidence_refs': decision.evidence_refs, 'procedure_id': procedure_id,
+                  'tool_receipt_refs': [t['evidence_id'] for t in payload['current_tools']],
+                  'shared_template_id': shared_template,
+                  'next_wake_at': self.store.goal(goal['goal_id'])['next_wake_at']},
+            request_key=f'cycle:{req.run_id}', run_id=req.run_id, node_id=node['node_id'] if node else None, system=True)
         self.controller.messages.append_agent(conversation_id=req.session_id, task_id=None,
-            channel="user_b", sender="agent_b", kind="goal_update", content=decision.public_update,
+            channel="user_b", sender="agent_b", kind="goal_update", content=public_update,
             idempotency_key=f"goal-update:{req.run_id}")
         with self.store.connect() as conn:
             conn.execute("UPDATE companion_goals SET failures=0 WHERE goal_id=?", (goal["goal_id"],))

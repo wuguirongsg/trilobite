@@ -65,6 +65,14 @@ def test_user_can_refine_method_in_goal_chat_while_paused_without_replacing_goal
     assert len(messages.goal_context(goal['goal_id'], goal['phase_id'])) == 2
 
 
+def test_goal_method_adjustment_reaches_react_instead_of_root_setup_shortcut(env):
+    from tlb_agent.core.companion_b import _is_goal_setup
+    _, _, goal, _ = env
+    assert not _is_goal_setup({'sender': 'user', 'conversation_id': conversation_id(goal['goal_id']),
+                               'content': '把这个长期目标的执行流程调整为先核验来源再分析'})
+    assert _is_goal_setup({'sender': 'user', 'conversation_id': 'companion:normal', 'content': '设定长期目标：研究指定主题'})
+
+
 def test_old_phase_does_not_supply_or_modify_new_method(env):
     goals, _, goal, procedures = env
     procedures.publish(goal['goal_id'], goal['phase_id'], research_procedure(), expected_revision=0, reason='初版', request_key='first')

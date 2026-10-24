@@ -145,6 +145,12 @@ def _is_goal_setup(trigger: dict) -> bool:
     if trigger["sender"] != "user":
         return False
     text = str(trigger["content"])
+    from tlb_agent.core.companion_goal_conversations import PREFIX
+    if trigger['conversation_id'].startswith(PREFIX) and any(
+            term in text for term in ('工作流程', '执行流程', '工作方法', '技能流程')):
+        # Method refinement must reach ReAct's procedure tool, including wording
+        # such as "调整长期目标的执行流程". Root changes remain proposals in _apply.
+        return False
     return any(term in text for term in ("长期目标", "自驱目标")) and any(
         term in text for term in ("设定", "设置", "设为", "作为", "新增", "添加", "修改", "调整", "改成", "给你", "目标：", "目标:")
     )

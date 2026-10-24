@@ -223,10 +223,13 @@ class CompanionAProcessor:
             return
         from tlb_agent.core.companion_goal_policy import GoalPolicyStore
         policy_version = GoalPolicyStore(self.store.db_path).get(link["goal_id"])["version"]
-        scope = GoalExecution(self.store.db_path, link["goal_id"], link["phase_id"], req.run_id, link["node_id"], task_id, policy_version)
+        scope = GoalExecution(self.store.db_path, link["goal_id"], link["phase_id"], req.run_id, link["node_id"], task_id,
+                              policy_version, link.get('procedure_id'))
         with bind_execution(scope):
             from tlb_agent.core.companion_goal_policy import GoalActionPending
             try:
+                from tlb_agent.core.companion_goal_phases import validate_execution
+                validate_execution()
                 completed = False
                 async for event in observe_chat(req):
                     if event.get("type") == "done":
@@ -241,11 +244,17 @@ class CompanionAProcessor:
                     if waiting:
                         raise GoalActionPending(waiting[0])
                 if completed:
+                    validate_execution()
                     yield {"type": "done"}
             except GoalActionPending as pending:
                 yield {"type": "companion_decision_required", "decision_id": pending.decision["decision_id"],
                        "message": "该操作已保存在待你决定；A 释放执行槽。"}
                 yield {"type": "done"}
+            except ValueError as exc:
+                if str(exc) != 'goal_procedure_changed':
+                    raise
+                yield {'type': 'error', 'message': '目标工作流程已修订；保留本轮结果，由 B 核对后决定下一步，不按旧流程继续。'}
+                yield {'type': 'done'}
 
     def _report_failure(self, trigger: dict, reason: str) -> None:
         self.store.append_agent(conversation_id=trigger["conversation_id"], task_id=trigger["task_id"],
@@ -358,6 +367,11 @@ class CompanionAProcessor:
                 "policy": decisions.policies.get(link["goal_id"]),
                 "decisions": decisions.for_goal(link["goal_id"], link["phase_id"]),
             }, ensure_ascii=False))
+            with decisions.goals.connect() as conn:
+                row = conn.execute('SELECT * FROM companion_goal_procedures WHERE procedure_id=?', (link.get('procedure_id'),)).fetchone()
+            if row:
+                request.plugin_prompts.append('任务派发时的目标工作流程（只执行B当前分配的部分；不改变已有授权）：' + json.dumps({
+                    'procedure_id': row['procedure_id'], 'revision': row['revision'], 'procedure': json.loads(row['body_json'])}, ensure_ascii=False))
         # A 只接 B 的结构化委托：项目门控看任务事实（是否固定 project_id +
         # 目标是否要求读写项目文件/仓库代码），不看委托正文里的词汇。
         request._project_selection_text = ""

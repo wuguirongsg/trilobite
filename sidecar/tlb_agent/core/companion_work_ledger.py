@@ -26,6 +26,8 @@ def migrate(conn):
           entry_id TEXT NOT NULL, PRIMARY KEY(goal_id,phase_id)
         );
     ''')
+    if 'origin' not in {r[1] for r in conn.execute('PRAGMA table_info(companion_work_entries)')}:
+        conn.execute("ALTER TABLE companion_work_entries ADD COLUMN origin TEXT NOT NULL DEFAULT 'agent_b'")
 
 
 def encoded(data):
@@ -53,7 +55,7 @@ class WorkLedger:
             raise ValueError('invalid_work_query')
         with self.store.connect() as conn:
             check_phase(conn, goal_id, phase_id)
-            rows = conn.execute('SELECT seq,entry_id,summary,run_id,node_id,checkpoint_revision,created_at '
+            rows = conn.execute('SELECT seq,entry_id,summary,run_id,node_id,checkpoint_revision,created_at,origin '
                 'FROM companion_work_entries WHERE goal_id=? AND phase_id=? AND seq>? AND '
                 '(?=\'\' OR instr(summary,?)>0 OR instr(body_json,?)>0) ORDER BY seq LIMIT ?',
                 (goal_id, phase_id, after, query, query, query, limit + 1)).fetchall()
@@ -73,7 +75,7 @@ class WorkLedger:
         return result
 
     def append(self, goal_id, phase_id, *, summary, data, request_key, run_id=None, node_id=None,
-               checkpoint_revision=None):
+               checkpoint_revision=None, system=False):
         if not isinstance(summary, str) or not summary.strip() or len(summary) > 400:
             raise ValueError('invalid_work_summary')
         if not isinstance(data, dict) or not isinstance(request_key, str) or not request_key.strip() or len(request_key) > 160:
@@ -81,10 +83,10 @@ class WorkLedger:
         if checkpoint_revision is not None and (type(checkpoint_revision) is not int or checkpoint_revision < 0):
             raise ValueError('invalid_checkpoint_revision')
         body = encoded(data)
-        fingerprint = hashlib.sha256(encoded([summary, data, checkpoint_revision]).encode()).hexdigest()
+        fingerprint = hashlib.sha256(encoded([summary, data, checkpoint_revision] + (['runtime'] if system else [])).encode()).hexdigest()
         with self.store.connect() as conn:
             conn.execute('BEGIN IMMEDIATE')
-            check_phase(conn, goal_id, phase_id, write=True)
+            check_phase(conn, goal_id, phase_id, write=not system)
             old = conn.execute('SELECT entry_id,fingerprint FROM companion_work_entries WHERE goal_id=? '
                 'AND phase_id=? AND request_key=?', (goal_id, phase_id, request_key)).fetchone()
             if old:
@@ -101,8 +103,9 @@ class WorkLedger:
                     revision = checkpoint_revision + 1
                 entry_id = str(uuid.uuid4())
                 conn.execute('INSERT INTO companion_work_entries(entry_id,goal_id,phase_id,summary,body_json,'
-                    'run_id,node_id,request_key,fingerprint,checkpoint_revision,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
-                    (entry_id, goal_id, phase_id, summary.strip(), body, run_id, node_id, request_key, fingerprint, revision, time.time()))
+                    'run_id,node_id,request_key,fingerprint,checkpoint_revision,created_at,origin) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+                    (entry_id, goal_id, phase_id, summary.strip(), body, run_id, node_id, request_key, fingerprint, revision, time.time(),
+                     'runtime' if system else 'agent_b'))
                 if revision is not None:
                     conn.execute('INSERT INTO companion_work_checkpoints VALUES (?,?,?,?) ON CONFLICT(goal_id,phase_id) '
                         'DO UPDATE SET revision=excluded.revision,entry_id=excluded.entry_id', (goal_id, phase_id, revision, entry_id))

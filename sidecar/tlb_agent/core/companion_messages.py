@@ -407,6 +407,10 @@ class CompanionMessageStore:
                         candidate["goal_version"] != candidate["task_goal_version"] or candidate["node_status"] != "running" or
                         candidate["current_phase"] != candidate["task_phase"]):
                     continue
+                from tlb_agent.core.companion_procedures import task_procedure_current
+                if candidate['goal_source'] and not task_procedure_current(conn, candidate['task_id']):
+                    conn.execute("UPDATE companion_tasks SET status='blocked' WHERE task_id=? AND status='queued'", (candidate['task_id'],))
+                    continue
                 if candidate['goal_source'] and (candidate['goal_stage'] in {'awaiting_decision', 'policy_blocked'} or
                         not scheduling.budget_available(conn, candidate['desire_id'], candidate['current_phase'])):
                     continue

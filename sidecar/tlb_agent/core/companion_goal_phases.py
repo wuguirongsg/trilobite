@@ -84,6 +84,7 @@ class GoalExecution:
     node_id: str | None = None
     task_id: str | None = None
     policy_version: int = 0
+    procedure_id: str | None = None
 
 
 _current: ContextVar[GoalExecution | None] = ContextVar('companion_goal_execution', default=None)
@@ -123,6 +124,11 @@ def validate_execution() -> None:
             row = conn.execute('SELECT version FROM companion_goal_policies WHERE goal_id=?', (scope.goal_id,)).fetchone()
             if (row[0] if row else 1) != scope.policy_version:
                 raise ValueError('goal_policy_changed')
+        if scope.procedure_id:
+            current = conn.execute('SELECT procedure_id FROM companion_goal_procedures WHERE goal_id=? AND phase_id=? '
+                                   'ORDER BY revision DESC LIMIT 1', (scope.goal_id, scope.phase_id)).fetchone()
+            if current is None or current[0] != scope.procedure_id:
+                raise ValueError('goal_procedure_changed')
         if scope.task_id:
             task = conn.execute('SELECT status FROM companion_tasks WHERE task_id=?', (scope.task_id,)).fetchone()
             if task is None or task['status'] not in {'running', 'awaiting_auth'}:

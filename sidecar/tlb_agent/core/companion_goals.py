@@ -174,7 +174,7 @@ class CompanionGoalStore:
                 if changed:
                     phases.archive(conn, old["phase_id"], "目标内容已修订")
                     phase_id = phases.create(conn, goal_id, "目标内容已修订，重新规划")
-                    conn.execute("UPDATE companion_goals SET phase_id=?,last_run_id=NULL,cycle_no=0,failures=0,"
+                    conn.execute("UPDATE companion_goals SET phase_id=?,last_run_id=NULL,cycle_no=0,work_round=0,failures=0,"
                                  "stage='plan',reason='',next_wake_at=NULL WHERE goal_id=?", (phase_id, goal_id))
                 conn.execute("UPDATE companion_goals SET statement=?,success_signal=?,project_id=?,priority=?,"
                              "version=version+1,updated_at=? WHERE goal_id=?",
@@ -261,24 +261,27 @@ class CompanionGoalStore:
 
     def nodes(self, goal_id: str, *, include_history: bool = False) -> list[dict]:
         with self.connect() as conn:
-            phase = self.goal(goal_id)["phase_id"]
+            goal = self.goal(goal_id)
             rows = conn.execute("SELECT * FROM companion_goal_nodes WHERE goal_id=? " +
-                                ("" if include_history else "AND phase_id=? ") + "ORDER BY created_at,rowid",
-                                (goal_id,) if include_history else (goal_id, phase)).fetchall()
+                                ("" if include_history else "AND phase_id=? AND work_round=? ") + "ORDER BY created_at,rowid",
+                                (goal_id,) if include_history else (goal_id, goal['phase_id'], goal['work_round'])).fetchall()
         return [{**dict(row), "dependencies": json.loads(row["dependencies_json"]),
                  "evidence": json.loads(row["evidence_json"])} for row in rows]
 
-    def record_issues(self, goal_id: str, issues: list[dict], evidence_ids: set[str]) -> None:
+    def record_issues(self, goal_id: str, issues: list[dict], evidence_ids: set[str], *, phase_id: str | None = None) -> None:
         goal = self.goal(goal_id)
         with self.connect() as conn:
+            conn.execute('BEGIN IMMEDIATE')
+            current = conn.execute('SELECT phase_id FROM companion_goals WHERE goal_id=?', (goal_id,)).fetchone()
+            if current[0] != (phase_id or goal['phase_id']):
+                raise ValueError('goal_phase_inactive')
             for issue in issues:
                 refs = issue.get("evidence_ids") or []
                 if not refs or not set(refs) <= evidence_ids:
                     raise ValueError("issue_evidence_invalid")
                 if goal["source"] == "default" and not all(ref.startswith("main-run:") for ref in refs):
                     raise ValueError("default_issue_requires_main_run")
-                if issue["category"] not in {"system", "environment", "model", "user"}:
-                    raise ValueError("invalid_issue_category")
+                _text(issue['category'], 64)
                 self._issue(conn, goal_id, issue)
 
     @staticmethod
@@ -323,8 +326,7 @@ class CompanionGoalStore:
                 if goal["source"] == "default" and not all(ref.startswith("main-run:") for ref in refs):
                     raise ValueError("default_issue_requires_main_run")
                 category = issue.get("category")
-                if category not in {"system", "environment", "user", "model"}:
-                    raise ValueError("invalid_issue_category")
+                _text(category, 64)
                 if goal["source"] == "default" and category != "system":
                     raise ValueError("default_issue_not_system_defect")
                 self._issue(conn, goal_id, issue)
@@ -346,7 +348,7 @@ class CompanionGoalStore:
                 depth = existing[parent]["depth"] + 1 if parent else 1
                 if depth > 3:
                     raise ValueError("plan_depth_limit")
-                signature = _signature(goal["phase_id"] + step["title"] + step["success_signal"])
+                signature = _signature(goal["phase_id"] + str(goal['work_round']) + step["title"] + step["success_signal"])
                 duplicate = next((n for n in existing.values() if n["signature"] == signature and n["status"] != "cancelled"), None)
                 if duplicate:
                     aliases[key] = duplicate["node_id"]
@@ -358,11 +360,11 @@ class CompanionGoalStore:
                 signature = _signature(signature + str(version)) if any(n["signature"] == signature for n in existing.values()) else signature
                 node_id = str(uuid.uuid4())
                 conn.execute("INSERT INTO companion_goal_nodes(node_id,goal_id,goal_version,parent_id,depth,"
-                             "title,success_signal,project_id,dependencies_json,evidence_json,signature,created_at,updated_at,phase_id) "
-                             "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                             "title,success_signal,project_id,dependencies_json,evidence_json,signature,created_at,updated_at,phase_id,work_round) "
+                             "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                              (node_id, goal_id, version, parent, depth, _text(step["title"]),
                               _text(step["success_signal"]), step.get("project_id") or goal["project_id"],
-                              json.dumps(dependencies), json.dumps(refs), signature, now, now, goal["phase_id"]))
+                              json.dumps(dependencies), json.dumps(refs), signature, now, now, goal["phase_id"], goal['work_round']))
                 aliases[key] = node_id
                 existing[node_id] = {"node_id": node_id, "depth": depth, "signature": signature, "status": "ready"}
             if replace_node_id:
@@ -454,7 +456,7 @@ class CompanionGoalStore:
                           observation_seq, time.time(), goal_id, phase_id, phase_id))
 
     def finish_node(self, node_id: str, kind: str, reason: str, refs: list[str], *, run_id: str | None = None,
-                    delay: float | None = None, failure: bool = False) -> None:
+                    delay: float | None = None, failure: bool = False, procedure_id: str | None = None) -> None:
         if kind not in {"ready", "waiting", "awaiting_decision", "evaluating", "completed", "cancelled"}:
             raise ValueError("invalid_node_outcome")
         with self.connect() as conn:
@@ -463,21 +465,24 @@ class CompanionGoalStore:
             if node is None:
                 raise ValueError("node_not_found")
             # User edits win over a model response from the old contract.
-            current = conn.execute("SELECT phase_id,status FROM companion_goals WHERE goal_id=?", (node["goal_id"],)).fetchone()
-            if node["status"] == "cancelled" or current["phase_id"] != node["phase_id"] or current["status"] in {"ended", "completed"}:
+            current = conn.execute("SELECT phase_id,status,work_round FROM companion_goals WHERE goal_id=?", (node["goal_id"],)).fetchone()
+            if node["status"] == "cancelled" or current["phase_id"] != node["phase_id"] or current["status"] in {"ended", "completed"} \
+                    or current['work_round'] != node['work_round']:
                 return
             conn.execute("UPDATE companion_goal_nodes SET status=?,reason=?,evidence_json=?,"
                          "attempts=attempts+?,next_wake_at=?,updated_at=? WHERE node_id=?",
                          (kind, reason[:4000], json.dumps(refs), int(failure),
                           time.time() + delay if delay is not None else None, time.time(), node_id))
             conn.execute("INSERT INTO companion_goal_evaluations(goal_id,node_id,kind,reason,evidence_json,run_id,"
-                         "created_at,phase_id) VALUES (?,?,?,?,?,?,?,?)",
-                         (node["goal_id"], node_id, kind, reason[:4000], json.dumps(refs), run_id, time.time(), node["phase_id"]))
+                         "created_at,phase_id,procedure_id) VALUES (?,?,?,?,?,?,?,?,?)",
+                         (node["goal_id"], node_id, kind, reason[:4000], json.dumps(refs), run_id, time.time(), node["phase_id"], procedure_id))
 
     def link_task(self, goal: dict, node_id: str, task_id: str) -> None:
         with self.connect() as conn:
-            conn.execute("INSERT OR IGNORE INTO companion_goal_task_links(task_id,goal_id,node_id,goal_version,created_at,phase_id) VALUES (?,?,?,?,?,?)",
-                         (task_id, goal["goal_id"], node_id, goal["version"], time.time(), goal["phase_id"]))
+            procedure = conn.execute('SELECT procedure_id FROM companion_goal_procedures WHERE goal_id=? AND phase_id=? '
+                                     'ORDER BY revision DESC LIMIT 1', (goal['goal_id'], goal['phase_id'])).fetchone()
+            conn.execute("INSERT OR IGNORE INTO companion_goal_task_links(task_id,goal_id,node_id,goal_version,created_at,phase_id,procedure_id) VALUES (?,?,?,?,?,?,?)",
+                         (task_id, goal["goal_id"], node_id, goal["version"], time.time(), goal["phase_id"], procedure[0] if procedure else None))
             conn.execute("UPDATE companion_goal_nodes SET task_id=?,reason='等待 A 执行和 B 验收',updated_at=? "
                          "WHERE node_id=? AND status='running'", (task_id, time.time(), node_id))
 
@@ -491,7 +496,10 @@ class CompanionGoalStore:
         if link is None:
             return True
         goal = self.goal(link["goal_id"])
-        return goal["phase_id"] == link["phase_id"] and goal["status"] not in {"completed", "ended"}
+        with self.connect() as conn:
+            node = conn.execute('SELECT work_round FROM companion_goal_nodes WHERE node_id=?', (link['node_id'],)).fetchone()
+        return goal["phase_id"] == link["phase_id"] and goal["status"] not in {"completed", "ended"} \
+            and node is not None and node[0] == goal['work_round']
 
     def archive_completed(self, goal_id: str) -> None:
         with self.connect() as conn:
