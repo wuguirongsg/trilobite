@@ -1350,7 +1350,8 @@ def _build_full_parent_tools(
     # 历史会话情景记忆（REQ-CONV-MEMORY B4）：两阶段受控检索工具。
     from tlb_agent.tools.conversation_memory import build_conversation_memory_tools
 
-    tools = tools + build_conversation_memory_tools(conversation_id)
+    from tlb_agent.tools.goal_work import build_goal_work_tools
+    tools = tools + build_conversation_memory_tools(conversation_id) + build_goal_work_tools(conversation_id)
 
     if settings.tlb_science_enabled:
         try:
@@ -1410,7 +1411,8 @@ def _build_tiny_tools(conversation_id: str | None = None) -> list:
     """Tiny 档工具集（< 7B），只保留最基本的笔记读写。"""
     from tlb_agent.tools.project_tools import append_project_tools
 
-    tools = [t for t in _BASE_TOOLS + ALWAYS_ON_EXTRA if t.name in _TINY_TOOL_NAMES]
+    from tlb_agent.tools.goal_work import build_goal_work_tools
+    tools = [t for t in _BASE_TOOLS + ALWAYS_ON_EXTRA if t.name in _TINY_TOOL_NAMES] + build_goal_work_tools(conversation_id)
     return append_project_tools(tools, session_id=conversation_id, tier="tiny")
 
 
@@ -1426,7 +1428,8 @@ def _build_light_tools(
         if pack_id == "logic"
     ]
     pool = _BASE_TOOLS + ALWAYS_ON_EXTRA + tools_for_packs(pack_ids, tier="light")
-    tools = [t for t in pool if t.name in _LIGHT_TOOL_NAMES]
+    from tlb_agent.tools.goal_work import build_goal_work_tools
+    tools = [t for t in pool if t.name in _LIGHT_TOOL_NAMES] + build_goal_work_tools(conversation_id)
     return append_project_tools(tools, session_id=conversation_id, tier="light")
 
 

@@ -29,6 +29,10 @@ def speech_phase():
     return _speech_phase.get()
 
 
+def speech_database():
+    return _speech_db.get()
+
+
 def validate_speech_phase() -> None:
     scope, path = _speech_phase.get(), _speech_db.get()
     if scope and path:

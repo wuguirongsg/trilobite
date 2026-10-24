@@ -2008,7 +2008,7 @@
         "feat-companion-goal-context-phases",
         "feat-companion-goal-conversations"
       ],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-companion-goal-procedure-authoring",

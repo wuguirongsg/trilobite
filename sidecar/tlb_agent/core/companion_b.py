@@ -371,12 +371,14 @@ class CompanionBProcessor:
         from tlb_agent.core.companion_goal_conversations import goal_for_conversation
         goal = goal_for_conversation(goals, conversation_id)
         if goal:
+            from tlb_agent.core.companion_work_ledger import WorkLedger
             with goals.connect() as conn:
                 rowid = conn.execute('SELECT rowid FROM companion_messages WHERE message_id=?', (trigger['message_id'],)).fetchone()[0]
             history = self.store.goal_context(goal['goal_id'], goal['phase_id'], through_rowid=rowid)
             return {'trigger': {'source': trigger['sender'], 'channel': trigger['channel'], 'task_id': trigger['task_id'],
                                 'message_id': trigger['message_id']},
                     'goal_agenda': [goal], 'current_goal': goal, 'plan': goals.nodes(goal['goal_id']),
+                    'work_ledger': WorkLedger(goals).context(goal['goal_id'], goal['phase_id']),
                     'messages': [{'source': m['sender'], 'kind': m['kind'], 'content': m['content'][:3000]} for m in history],
                     'tasks': [t for t in self.store.recent_tasks(conversation_id) if goals.task_is_current(t['task_id'])],
                     'b_long_term_desire': {'desire_id': goal['goal_id'], 'statement': goal['statement'],

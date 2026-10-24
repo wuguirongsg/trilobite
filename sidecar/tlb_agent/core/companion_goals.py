@@ -98,6 +98,8 @@ class CompanionGoalStore:
                          "'observe','等待主智能体真实运行证据',?,?)",
                          (DEFAULT_GOAL_ID, DEFAULT_STATEMENT, DEFAULT_SUCCESS, now, now))
             phases.migrate(conn)
+            from tlb_agent.core.companion_work_ledger import migrate as migrate_work
+            migrate_work(conn)
             from tlb_agent.core.companion_goal_conversations import migrate
             migrate(conn)
 
