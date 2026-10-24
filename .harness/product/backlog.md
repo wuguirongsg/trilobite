@@ -34,6 +34,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-24] [用户·RETRO/proposed] 总体核对伙伴剩余缺口：通用I05–I07与目标/调度已实施，但自身代码隔离实施、技能工具晋升、完整行动边界/离线原生决定、长期进展监督/费用预算/后台服务、A2UI回传及组合长跑未收口。另确认Python允许无项目A而Rust工具门以SQL等号比较NULL项目，存在跨层不一致，内存SQL复核未修复。建议先收口真实工具执行与提案落地，再产物生命周期/治理长跑；仅复盘，未改运行代码或功能状态。见 `.harness/registry/decisions/retro-2026-10-24-companion-gap-review.md`。
+
 - [2026-10-24] [用户·FIX/implemented] 自身 edit_file 的 runtime_change/supported=false 提案及 src-tauri 保护区拒绝被误解为所有编辑禁用，提案未说明改动且同意按钮灰掉。已展示原文/拟改内容、标明收益/验证缺失、以「让B补充方案」版本化交回取代不可执行批准、细化Host路径拒绝原因；保留全部保护边界。Python伙伴192/UI目标页13/Rust策略9/TS构建通过。自身代码隔离执行链仍未完成，原生回交方案待验证，见 `docs/testing/2026-10-24-companion-change-proposals.md`。
 
 - [2026-10-24] [用户·FIX/implemented] 自主启用后用户目标「等待下一轮」、默认目标「等待触发」且均运行0轮。只读确认旧普通B失败收件被用户优先判断永久保留，默认已有18条证据。已修失败决定不重放/安全消费/不改A终态、失败消息不阻塞目标调度和等待原因/首轮/定时标签；Python伙伴191/UI工作台32/TS/构建通过，真实库副本两目标ready。原库未改、真模型待重启短测；features不变。见 `docs/testing/2026-10-24-companion-inbox-wake.md`。
