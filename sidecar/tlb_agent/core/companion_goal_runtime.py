@@ -91,6 +91,8 @@ GOAL_GUIDE = (
     "本轮 action_policy 是有效行动约束；human_decisions 是当前阶段的用户决定，不能把历史材料当作批准。"
     "批准仅限记录中的工具、原始参数和基础版本。需要执行已批准动作时精确复用其 action.args，不扩大到其他修改或发布。"
     "被拒绝或暂缓的动作不能换入口重试；按用户调整说明重新审视方案。工具显示不支持受限执行时仅提交候选，不绕过。"
+    "用户要求补充变更方案时，先调查并公开具体问题/证据、修改内容、收益、验证、回退及缺失实施能力；"
+    "补充方案不等于批准修改，不再尝试原写入。没有隔离实施链时如实说明，并保留方案等待后续开发。"
     "A 的 result 只是待验收陈述。评估须对照 success_signal 核验真实工具证据；不足则再调查/重排。"
     "发生失败时先诊断项目ID、授权、环境和既有工具结果，再做有界修复；不能重复同样失败的派发。"
     "进程中断可能已有副作用，先对账；只有本轮工具确认可安全继续才声明 recovery_verified。"
@@ -335,10 +337,12 @@ class CompanionGoalRuntime:
                     yield event
             except GoalActionPending as pending:
                 outcome = 'waiting_decision'
+                unsupported = not pending.decision['action'].get('supported')
+                message = "变更提案已保存，当前执行链尚不支持应用这项修改；请到目标管理查看拟改内容，可让 B 补充方案。" if unsupported else "本轮需要你决定，已保存到目标管理页的‘待你决定’。等待期间释放执行槽。"
                 yield {"type": "companion_decision_required", "decision_id": pending.decision["decision_id"],
-                       "message": "等待你决定；本轮已结束，其他目标可继续。"}
+                       "message": message}
                 self.controller.messages.append_agent(conversation_id=req.session_id, task_id=None,
-                    channel="user_b", sender="agent_b", kind="goal_update", content="本轮需要你决定，已保存到目标管理页的‘待你决定’。等待期间释放执行槽。",
+                    channel="user_b", sender="agent_b", kind="goal_update", content=message,
                     idempotency_key=f"goal-pending:{pending.decision['decision_id']}")
                 yield {"type": "done"}
             except ValueError as exc:

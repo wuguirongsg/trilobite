@@ -280,6 +280,12 @@ fn assess(
             .map_err(|_| "goal_path_outside_project")?;
         let self_source = system_workspace(&root);
         if protected(relative, write, self_source) {
+            if write && self_source && !protected(relative, false, false) {
+                return Err(format!(
+                    "自主目标不能直接修改宿主或监督保护区：{}。当前没有可批准的执行入口；请记录具体变更方案，交由开发流程处理，不要换工具绕过。",
+                    relative.display()
+                ));
+            }
             return Err("固定监督或凭据边界不可由自主目标访问或修改".into());
         }
         if !policy["path_prefixes"].as_array().is_some_and(|xs| {
@@ -899,6 +905,28 @@ mod tests {
         );
         req.args = json!({"path":".env"});
         assert!(assess(&conn, &req, Some(&root), now()).is_err());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn edit_file_distinguishes_project_work_self_proposal_and_host_protection() {
+        let (conn, root, mut req) = setup();
+        conn.execute("DELETE FROM companion_goal_policies", []).unwrap();
+        req.tool = "edit_file".into();
+        req.args = json!({"path":"data.txt","old_str":"base","new_str":"fixed"});
+        let routine = assess(&conn, &req, Some(&root), now()).unwrap();
+        assert_eq!(routine["kind"], "allow");
+        assert_eq!(routine["action"]["supported"], true);
+        std::fs::create_dir_all(root.join("sidecar/tlb_agent")).unwrap();
+        std::fs::create_dir_all(root.join("src-tauri")).unwrap();
+        req.args = json!({"path":"sidecar/tlb_agent/tools/goal_work.py","old_str":"old","new_str":"new"});
+        let own_code = assess(&conn, &req, Some(&root), now()).unwrap();
+        assert_eq!(own_code["kind"], "ask");
+        assert_eq!(own_code["action"]["supported"], false);
+        req.args = json!({"path":"src-tauri/src/runtime_mode.rs","old_str":"old","new_str":"new"});
+        let reason = assess(&conn, &req, Some(&root), now()).unwrap_err();
+        assert!(reason.contains("runtime_mode.rs") && reason.contains("没有可批准的执行入口"));
+        req.args = json!({"path":".env","old_str":"old","new_str":"new"});
+        assert!(assess(&conn, &req, Some(&root), now()).unwrap_err().contains("凭据"));
         std::fs::remove_dir_all(root).unwrap();
     }
     #[test]

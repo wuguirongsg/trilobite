@@ -77,9 +77,10 @@ class GoalDecisionStore:
                              (did, receipt['fingerprint'], scope.goal_id, scope.phase_id, scope.node_id, scope.task_id, scope.run_id,
                               receipt['policy_version'], receipt['reason'], json.dumps(receipt['action'], ensure_ascii=False),
                               node['evidence_json'] if node else '[]',
-                              '推进子目标：' + node['title'] if node else goal['statement'],
-                              node['success_signal'] if node else goal['success_signal'],
-                              '仅批准这次工具及参数；未包含发布、启用或重启。受管文本写入前宿主会保存原文件副本；回退需另行执行。外部副作用不能靠 Git 撤销。',
+                              '推进子目标：' + node['title'] if node else '',
+                              node['success_signal'] if node else '',
+                              '仅批准这次工具及参数；未包含发布、启用或重启。受管文本写入前宿主会保存原文件副本；回退需另行执行。外部副作用不能靠 Git 撤销。'
+                              if receipt['action'].get('supported') else '仅保存提案，未执行这次修改；实施与回退方案待补齐。',
                               now + 86400, now, now))
                 conn.execute('UPDATE companion_goal_decisions SET goal_statement=? WHERE decision_id=?', (goal['statement'], did))
                 self._event(conn, did, 'proposed', {'run_id': scope.run_id}, actor='runtime')

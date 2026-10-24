@@ -151,8 +151,14 @@ describe("CompanionGoalPanel", () => {
     expect(mutate).toHaveBeenCalledWith({ operation: "decision", decision_id: "d1", version: 3, action: "approve", note: "" });
     agenda.decisions = [{ ...decision, action: { ...decision.action, supported: false } }];
     await render(agenda);
-    expect(button("同意这次").disabled).toBe(true);
-    expect(container.textContent).toContain("B 需要先补齐方案");
+    expect(Array.from(container.querySelectorAll("button")).some((b) => b.textContent === "同意这次")).toBe(false);
+    expect(container.textContent).toContain("暂时不能批准执行");
+    expect(container.textContent).toContain("待完善提案");
+    expect(container.querySelector("[aria-label='拟修改内容']")?.textContent).toContain("new");
+    mutate.mockClear();
+    await act(async () => button("让 B 补充方案").click());
+    expect(mutate).toHaveBeenCalledWith(expect.objectContaining({ decision_id: "d1", version: 3, action: "adjust",
+      note: expect.stringContaining("不批准修改") }));
     agenda.decisions = [{ ...decision, status: "superseded", note: "日常工具恢复既有权限，已自动归档", history: [
       { action: "routine_tool_gate_removed", actor: "runtime", detail_json: "{}", created_at: 2 },
     ] }];
@@ -163,6 +169,27 @@ describe("CompanionGoalPanel", () => {
     await act(async () => container.querySelector<HTMLInputElement>("input[type=checkbox]")!.click());
     expect(container.textContent).toContain("已自动归档");
     expect(container.textContent).not.toContain("同意这次");
+  });
+
+  it("shows a concrete proposed replacement and identifies missing rationale without repeating the goal", async () => {
+    const agenda = fixture();
+    const goal = agenda.goals[0];
+    agenda.decisions = [{ decision_id: "root-proposal", goal_id: goal.goal_id, goal_statement: goal.statement,
+      phase_id: "phase", node_id: null, task_id: null, status: "pending", version: 1, policy_version: 1,
+      reason: "自身代码需隔离验证", note: "", action: { tool: "edit_file", project_id: "p1", path: "/repo/tools/goal_work.py",
+        supported: false, class: "runtime_change", args: { old_str: "append requires summary", new_str: "summary must be <=400 chars" } },
+      evidence: [], benefit: goal.statement, verification: goal.success_signal, rollback: "写入前会备份", created_at: 1, expires_at: 9999999999 }];
+    agenda.pending_decision_count = 1;
+    await render(agenda);
+    await act(async () => Array.from(container.querySelectorAll<HTMLButtonElement>("nav button")).find((b) => b.textContent?.startsWith("待你决定"))!.click());
+    expect(container.textContent).toContain("替换文件中的指定内容：goal_work.py");
+    expect(container.textContent).toContain("尚未说明本次变更的具体收益");
+    expect(container.textContent).toContain("尚未提供本次变更的具体验证步骤");
+    const preview = container.querySelector("[aria-label='拟修改内容']")!;
+    expect(preview.textContent).toContain("append requires summary");
+    expect(preview.textContent).toContain("summary must be <=400 chars");
+    expect(container.textContent).not.toContain("写入前会备份");
+    expect(container.textContent).toContain("未执行这次修改");
   });
   it("saves goal action rules separately from the goal contract", async () => {
     const agenda = fixture();

@@ -95,6 +95,24 @@ def test_adjustment_is_explicit_and_unknown_executor_cannot_be_approved(setup):
     assert '先给出文本方案' in goals.ready_node(goal['goal_id'])['reason']
 
 
+def test_root_proposal_does_not_claim_the_goal_is_a_concrete_change_brief(setup):
+    goals, goal, _, store, scope, target, receipt = setup
+    scope = GoalExecution(scope.db_path, goal['goal_id'], goal['phase_id'], 'root-run')
+    receipt['action']['supported'] = False
+    receipt['action']['class'] = 'runtime_change'
+    proposal = store.propose(scope, receipt)
+    assert proposal['benefit'] == '' and proposal['verification'] == ''
+    assert proposal['evidence'] == []
+    assert '未执行' in proposal['rollback']
+    assert target.read_text() == 'base'
+    adjusted = store.decide(proposal['decision_id'], 1, 'adjust', '请说明具体问题、收益、验证与回退；仅补充方案，不批准写入')
+    assert adjusted['status'] == 'superseded'
+    assert goals.goal(goal['goal_id'])['stage'] == 'execute'
+    assert target.read_text() == 'base'
+    with pytest.raises(ValueError, match='state_conflict'):
+        store.decide(proposal['decision_id'], adjusted['version'], 'approve')
+
+
 def test_policy_scope_budget_validation_and_version_conflict(setup):
     goals, goal, _, store, _, _, _ = setup
     p = store.policies.get(goal['goal_id']); version = p.pop('version')
