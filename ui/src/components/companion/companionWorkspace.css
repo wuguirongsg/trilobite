@@ -34,8 +34,7 @@
 .companion-workspace__sidebar { width: var(--companion-sidebar-width, 232px); }
 .companion-workspace__tasks { width: var(--companion-tasks-width, 380px); }
 /* 折叠时要在宽度收完之后才隐藏内容；否则内容先消失，动画期间只剩空白。 */
-.companion-workspace__sidebar.is-collapsed,
-.companion-workspace__tasks.is-collapsed {
+.companion-workspace__sidebar.is-collapsed {
   border-color: transparent;
   transition:
     width .22s cubic-bezier(.4, 0, .2, 1),
@@ -50,9 +49,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .companion-workspace__sidebar,
-  .companion-workspace__tasks,
-  .companion-workspace__sidebar.is-collapsed,
-  .companion-workspace__tasks.is-collapsed { transition: none; }
+  .companion-workspace__sidebar.is-collapsed { transition: none; }
 }
 
 .companion-workspace__sidebar {
@@ -95,8 +92,7 @@
   white-space: nowrap;
 }
 
-.companion-workspace__icon-button,
-.companion-workspace__close-tasks {
+.companion-workspace__icon-button {
   display: inline-flex;
   width: 30px;
   height: 30px;
@@ -107,8 +103,7 @@
   color: var(--ink-primary);
 }
 
-.companion-workspace__icon-button:hover,
-.companion-workspace__close-tasks:hover {
+.companion-workspace__icon-button:hover {
   background: var(--ink-surface-container-high);
 }
 
@@ -159,8 +154,6 @@
 .companion-workspace__project select { max-width: 130px; padding: 5px 16px 5px 6px; border-radius: 7px; background: var(--ink-surface-container-low); color: var(--ink-on-surface); font-size: 11px; appearance: none; }
 .companion-workspace__project select:disabled { opacity: .7; cursor: default; }
 .companion-workspace__project svg { margin-left: -18px; pointer-events: none; }
-.companion-workspace__task-toggle { display: none; border-radius: 7px; padding: 7px 9px; color: var(--ink-primary); font-size: 11px; font-weight: 600; }
-.companion-workspace__task-toggle:hover { background: var(--ink-primary-container); }
 
 /* 自驱目标条：默认只占一行，依据/完成信号收进展开区（REQ-139）。 */
 .companion-workspace__desire {
@@ -330,7 +323,6 @@
 .companion-workspace__run-note { padding: 6px 9px; color: var(--ink-on-surface-variant); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
 
 .companion-workspace__tasks { border-left: 1px solid var(--ink-outline-variant); background: var(--ink-surface-container-low); }
-.companion-workspace__close-tasks { display: none; color: var(--ink-on-surface-variant); }
 .companion-workspace__task-empty { display: flex; min-height: 55%; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; text-align: center; }
 .companion-workspace__task-empty svg { color: var(--ink-on-surface-variant); }
 .companion-workspace__task-empty strong { font-size: 13px; }
@@ -565,8 +557,7 @@
 /* 折叠不能用 display:none：那会让该栏退出 grid 轨道、后面的列整体左移
    （只折叠左栏时聊天区会被挤进 0 宽的第一列，看起来像右栏也一起坏了）。
    保留轨道，把列宽交给变量归零，只裁掉内容。 */
-.companion-workspace__sidebar.is-collapsed,
-.companion-workspace__tasks.is-collapsed {
+.companion-workspace__sidebar.is-collapsed {
   overflow: hidden;
   visibility: hidden;
   pointer-events: none;
@@ -629,13 +620,10 @@
 
 @media (max-width: 1050px) {
   .companion-workspace { position: relative; }
-  /* 窄屏右栏是抽屉（宽度由 inset 决定），拖拽手柄与折叠按钮让位给原有开关。 */
+  /* A 执行台已是浮层（REQ-143），不再有「窄屏抽屉」这一档：
+     浮层尺寸本来就受工作区钳制，窄窗下只会更小，不会再挤占对话栏。 */
   .companion-workspace__pane-resizer.is-right,
   .companion-workspace__collapse-pane.is-tasks { display: none; }
-  .companion-workspace__task-toggle { display: inline-flex; }
-  .companion-workspace__tasks { display: none; position: absolute; z-index: 10; inset: 0 0 0 auto; width: min(390px, 80vw); box-shadow: -8px 0 24px rgb(0 0 0 / .12); }
-  .companion-workspace__tasks.is-open { display: flex; }
-  .companion-workspace__close-tasks { display: inline-flex; }
 }
 
 @media (max-width: 700px) {
@@ -716,3 +704,158 @@
 }
 /* Goal status stays secondary to the title and wraps in narrow sidebars. */
 .companion-workspace__goal-state { flex: 0 0 auto; font-size: 11px; color: inherit; margin-inline-start: 8px; }
+
+
+/* ── A 执行台浮层（REQ-143）────────────────────────────────────────────────
+   面板不再占 flex 栏位：位置与尺寸来自内联 right/bottom/width/height，
+   这一段只负责「看起来是个浮窗」——圆角、投影、标题栏、缩放把手。
+   窄屏也走同一套规则：不再有「抽屉」那一档，尺寸本来就受工作区钳制。 */
+.companion-workspace__a-float {
+  position: absolute;
+  z-index: 12;
+  width: auto;
+  overflow: hidden;
+  border: 1px solid var(--ink-outline-variant);
+  border-radius: 14px;
+  background: var(--ink-surface);
+  /* 位置与尺寸是拖拽即时写进来的：留着宽度过渡会让拖拽明显滞后。 */
+  transition: none;
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / .08),
+    0 8px 20px rgb(0 0 0 / .10),
+    0 24px 48px rgb(0 0 0 / .14);
+}
+
+.companion-workspace__a-float-head {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  border-bottom: 1px solid var(--ink-outline-variant);
+  padding: 7px 8px 7px 10px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.companion-workspace__a-float-head:active { cursor: grabbing; }
+.companion-workspace__a-float-head strong { flex: 0 0 auto; font-size: 12px; }
+.companion-workspace__a-float-state {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  color: var(--ink-on-surface-variant);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.companion-workspace__a-float-actions { display: flex; flex: 0 0 auto; gap: 1px; }
+.companion-workspace__a-float-actions button {
+  display: inline-flex;
+  width: 24px;
+  height: 24px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  color: var(--ink-on-surface-variant);
+  transition: background .12s ease, color .12s ease;
+}
+.companion-workspace__a-float-actions button:hover { background: var(--ink-surface-container-high); color: var(--ink-primary); }
+.companion-workspace__a-float-actions button[aria-pressed="true"] { color: var(--ink-primary); }
+
+/* 缩略态：画布按 1/scale 排版再缩回 scale（尺寸由内联样式给），
+   所以缩略图里装的是整块面板。整块不可交互，点一下才放大。 */
+.companion-workspace__a-float-body { position: relative; display: flex; min-height: 0; flex: 1; overflow: hidden; }
+.companion-workspace__a-float.is-thumbnail .companion-workspace__a-float-body { cursor: zoom-in; }
+.companion-workspace__a-float.is-thumbnail .companion-workspace__a-float-canvas { pointer-events: none; }
+.companion-workspace__a-float-canvas {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  background: var(--ink-surface);
+}
+
+.companion-workspace__a-float-grip {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  z-index: 3;
+  width: 18px;
+  height: 18px;
+  cursor: nwse-resize;
+  touch-action: none;
+}
+.companion-workspace__a-float-grip::after {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 6px;
+  height: 6px;
+  border-right: 2px solid var(--ink-on-surface-variant);
+  border-bottom: 2px solid var(--ink-on-surface-variant);
+  border-radius: 1px;
+  opacity: .5;
+  content: "";
+}
+
+/* ── B 头部任务栏（REQ-143）────────────────────────────────────────────────
+   每个 A 任务一个按钮；最小化后按钮仍在，所以「收起」不会丢入口。 */
+.companion-workspace__taskbar {
+  display: flex;
+  min-width: 0;
+  max-width: 44%;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.companion-workspace__taskbar::-webkit-scrollbar { display: none; }
+.companion-workspace__taskbar-item {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 150px;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--ink-outline-variant);
+  border-radius: 8px;
+  background: var(--ink-surface);
+  padding: 4px 8px;
+  color: var(--ink-on-surface-variant);
+  font-size: 11px;
+  transition: border-color .12s ease, background .12s ease, color .12s ease;
+}
+.companion-workspace__taskbar-item:hover {
+  border-color: color-mix(in srgb, var(--ink-primary) 45%, var(--ink-outline-variant));
+  color: var(--ink-on-surface);
+}
+.companion-workspace__taskbar-item.is-active {
+  border-color: color-mix(in srgb, var(--ink-primary) 55%, transparent);
+  background: color-mix(in srgb, var(--ink-primary) 9%, var(--ink-surface));
+  color: var(--ink-primary);
+}
+.companion-workspace__taskbar-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.companion-workspace__taskbar-dot {
+  width: 6px;
+  height: 6px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--ink-on-surface-variant);
+}
+.companion-workspace__taskbar-item[data-status="running"] .companion-workspace__taskbar-dot,
+.companion-workspace__taskbar-item[data-status="queued"] .companion-workspace__taskbar-dot { background: var(--ink-primary); }
+.companion-workspace__taskbar-item[data-status="blocked"] .companion-workspace__taskbar-dot,
+.companion-workspace__taskbar-item[data-status="interrupted"] .companion-workspace__taskbar-dot,
+.companion-workspace__taskbar-item[data-status="awaiting_auth"] .companion-workspace__taskbar-dot { background: #b3261e; }
+.companion-workspace__taskbar-item[data-status="completed"] .companion-workspace__taskbar-dot {
+  background: color-mix(in srgb, var(--ink-primary) 45%, transparent);
+}
+
+@media (max-width: 700px) {
+  /* 窄窗下 B 头部还要放项目选择器：任务栏收成短标签，超出横向滚动。 */
+  .companion-workspace__taskbar { max-width: 38%; }
+  .companion-workspace__taskbar-item { max-width: 92px; }
+}

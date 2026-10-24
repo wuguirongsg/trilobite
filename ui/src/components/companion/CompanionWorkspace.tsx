@@ -1,4 +1,4 @@
-import { Bot, ChevronDown, ChevronLeft, ChevronRight, Compass, FolderKanban, MessageCircle, Pause, Pencil, Pin, Play, Plus, Send, Target, Trash2, Wrench, X } from "lucide-react";
+import { Bot, ChevronDown, ChevronLeft, Compass, FolderKanban, Maximize2, MessageCircle, Minimize2, Minus, Pause, Pencil, Pin, Play, Plus, Send, Target, Trash2, Wrench, X } from "lucide-react";
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -25,14 +25,18 @@ import "./companionWorkspace.css";
 import { CompanionGoalPanel } from "./CompanionGoalPanel";
 import { companionReportText } from "./companionReport";
 import {
-  COMPANION_PANES_KEY, clampSidebarWidth, clampTasksWidth, parsePaneWidths, savePaneWidths,
+  COMPANION_PANES_KEY, clampSidebarWidth, parsePaneWidths, savePaneWidths,
   type CompanionPaneWidths,
 } from "./companionLayout";
+import {
+  COMPANION_FLOAT_KEY, FLOAT_THUMBNAIL_SCALE, clampFloatState, moveFloat, parseFloatState,
+  resizeFloat, saveFloatState, type CompanionFloatState,
+} from "./companionFloat";
 
 const PAGE_SIZE = 500;
 const POLL_MS = 1500;
-/** 左右两栏共用的栏位键。 */
-type CompanionPaneKey = "sidebar" | "tasks";
+/** 左栏（会话列表）是唯一还留在 flex 里的可折叠栏；A 执行台已经浮层化（REQ-143）。 */
+type CompanionPaneKey = "sidebar";
 /** 折叠后在边界滑出、鼠标移走再收起的延时（REQ-140）。 */
 const PEEK_HIDE_DELAY_MS = 2000;
 /**
@@ -89,6 +93,16 @@ function readStoredPaneWidths(): CompanionPaneWidths {
     return parsePaneWidths(localStorage.getItem(COMPANION_PANES_KEY));
   } catch {
     return parsePaneWidths(null);
+  }
+}
+
+
+/** A 执行台的浮层几何同样只读一次，解析与兜底交给 companionFloat 的纯函数（REQ-143）。 */
+function readStoredFloatState(): CompanionFloatState {
+  try {
+    return parseFloatState(localStorage.getItem(COMPANION_FLOAT_KEY));
+  } catch {
+    return parseFloatState(null);
   }
 }
 
@@ -170,7 +184,17 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
   const [outdatedHost, setOutdatedHost] = useState(false);
   const [controllingDesire, setControllingDesire] = useState(false);
   const [error, setError] = useState("");
-  const [taskPaneOpen, setTaskPaneOpen] = useState(false);
+  /**
+   * A 执行台浮层的几何与缩略态（REQ-143）：面板不再占 flex 栏位，
+   * 位置与尺寸全由这里驱动的内联样式决定。
+   */
+  const [aFloat, setAFloat] = useState<CompanionFloatState>(readStoredFloatState);
+  /** 最小化到 B 头部任务栏：只收起浮层，任务选择与轮询都不丢。 */
+  const [aFloatMinimized, setAFloatMinimized] = useState(false);
+  const [aFloatResizing, setAFloatResizing] = useState(false);
+  /** 缩略态要把内容按 1/scale 排版，得先量出浮层正文区的实际尺寸。 */
+  const floatBody = useRef<HTMLDivElement>(null);
+  const [floatBodySize, setFloatBodySize] = useState({ width: 0, height: 0 });
   /** 顶部自驱目标条默认只占一行，依据与完成信号按需展开（REQ-139）。 */
   const [desireOpen, setDesireOpen] = useState(false);
   /** A 执行台的任务目标同样只占一行，完整目标与字段按需展开（REQ-142）。 */
@@ -184,16 +208,15 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
   useEffect(() => { onGoalBadge?.({ pending: goalPendingCount, proposed: goalHasProposed }); }, [goalPendingCount, goalHasProposed, onGoalBadge]);
   const requestedGoalTask = useRef<string | null>(null);
   /**
-   * 左右两栏的折叠是「模式」而不是一次性动作（REQ-140）：
+   * 左栏的折叠是「模式」而不是一次性动作（REQ-140）：
    * hidden 记用户设置的状态，peek 记鼠标滑到边界时的临时滑出；
    * 折叠 = hidden 且不在 peek，鼠标移开 2 秒后 peek 撤销、回到折叠。
    */
-  const [hiddenPanes, setHiddenPanes] = useState<Record<CompanionPaneKey, boolean>>({ sidebar: false, tasks: false });
-  const [peekPanes, setPeekPanes] = useState<Record<CompanionPaneKey, boolean>>({ sidebar: false, tasks: false });
-  const peekTimers = useRef<Record<CompanionPaneKey, number | null>>({ sidebar: null, tasks: null });
-  const edgeCooldown = useRef<Record<CompanionPaneKey, number>>({ sidebar: 0, tasks: 0 });
+  const [hiddenPanes, setHiddenPanes] = useState<Record<CompanionPaneKey, boolean>>({ sidebar: false });
+  const [peekPanes, setPeekPanes] = useState<Record<CompanionPaneKey, boolean>>({ sidebar: false });
+  const peekTimers = useRef<Record<CompanionPaneKey, number | null>>({ sidebar: null });
+  const edgeCooldown = useRef<Record<CompanionPaneKey, number>>({ sidebar: 0 });
   const sidebarCollapsed = hiddenPanes.sidebar && !peekPanes.sidebar;
-  const tasksCollapsed = hiddenPanes.tasks && !peekPanes.tasks;
   const [paneWidths, setPaneWidths] = useState<CompanionPaneWidths>(readStoredPaneWidths);
   /** 拖拽期间要关掉宽度过渡，否则每帧宽度更新被缓动拖住，手感滞后（REQ-141）。 */
   const [resizing, setResizing] = useState(false);
@@ -297,23 +320,52 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
     });
 
   useEffect(() => {
-    // 窗口变窄时把两栏收回到可用范围，避免拖宽过的侧栏把中间对话栏挤没（REQ-139）。
+    // 窗口变窄时把侧栏与浮层都收回到可用范围：拖宽过的侧栏、拖远过的浮层都不该留在可视区外
+    // （REQ-139 / REQ-143）。
     const onResize = () => {
-      const width = workspacePane.current?.clientWidth;
+      const node = workspacePane.current;
+      const width = node?.clientWidth;
       if (!width) return;
+      // A 执行台已浮层化，中间对话栏不再被它占用，宽度钳制只需要给侧栏留位置。
       setPaneWidths((current) => {
-        const sidebar = clampSidebarWidth(current.sidebar, width, current.tasks);
-        const tasks = clampTasksWidth(current.tasks, width, sidebar);
-        return sidebar === current.sidebar && tasks === current.tasks ? current : { sidebar, tasks };
+        const sidebar = clampSidebarWidth(current.sidebar, width, 0);
+        return sidebar === current.sidebar ? current : { ...current, sidebar };
+      });
+      const height = node?.clientHeight || 0;
+      if (!height) return;
+      setAFloat((current) => {
+        const next = clampFloatState(current, width, height);
+        const same = next.right === current.right && next.bottom === current.bottom
+          && next.width === current.width && next.height === current.height;
+        return same ? current : next;
       });
     };
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
   }, []);
 
+  useEffect(() => {
+    // 缩略态要把内容按 1/scale 排版再缩回，先量出正文区的实际尺寸；
+    // 环境没有 ResizeObserver（测试环境）时退回 100%，只是少了「装满」效果。
+    const node = floatBody.current;
+    if (!node || typeof ResizeObserver === "undefined") return;
+    const measure = () => setFloatBodySize({ width: node.clientWidth, height: node.clientHeight });
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [aFloatMinimized]);
+
+  useEffect(() => {
+    // 缩略图不可交互，滚不到底部；进来时直接贴底，让缩略图反映最新一轮运行。
+    if (!aFloat.thumbnail) return;
+    const node = taskMessagePane.current;
+    if (node) node.scrollTop = node.scrollHeight;
+  }, [aFloat.thumbnail, aShownTimeline.length, selectedTaskId]);
+
   useEffect(() => () => {
     // 卸载时清掉挂起的收起定时器，避免对已卸载组件 setState。
-    (["sidebar", "tasks"] as const).forEach((pane) => {
+    (["sidebar"] as const).forEach((pane) => {
       const timer = peekTimers.current[pane];
       if (timer !== null) window.clearTimeout(timer);
     });
@@ -431,25 +483,22 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
   }, [conversationId, outdatedHost]);
 
   /** 拖拽分栏：pointer 监听挂在 window 上，指针移出窗口也能正常收尾（对齐 AgentPanel 的做法）。 */
-  function startPaneResize(which: "sidebar" | "tasks", event: ReactPointerEvent<HTMLDivElement>) {
+  function startPaneResize(event: ReactPointerEvent<HTMLDivElement>) {
     event.preventDefault();
     setResizing(true);
     const startX = event.clientX;
-    const startWidths = paneWidths;
+    const startWidth = paneWidths.sidebar;
     const containerWidth = workspacePane.current?.clientWidth || window.innerWidth;
-    const widthsAt = (clientX: number): CompanionPaneWidths => {
-      const delta = clientX - startX;
-      return which === "sidebar"
-        ? { ...startWidths, sidebar: clampSidebarWidth(startWidths.sidebar + delta, containerWidth, startWidths.tasks) }
-        : { ...startWidths, tasks: clampTasksWidth(startWidths.tasks - delta, containerWidth, startWidths.sidebar) };
-    };
-    const onMove = (moveEvent: PointerEvent) => setPaneWidths(widthsAt(moveEvent.clientX));
+    // A 执行台浮层化后，中间对话栏只受侧栏影响（REQ-143）。
+    const widthAt = (clientX: number) => clampSidebarWidth(startWidth + (clientX - startX), containerWidth, 0);
+    const onMove = (moveEvent: PointerEvent) =>
+      setPaneWidths((current) => ({ ...current, sidebar: widthAt(moveEvent.clientX) }));
     const onUp = (upEvent: PointerEvent) => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       document.body.style.cursor = "";
       document.body.style.userSelect = "";
-      const widths = widthsAt(upEvent.clientX);
+      const widths = { ...paneWidths, sidebar: widthAt(upEvent.clientX) };
       setPaneWidths(widths);
       savePaneWidths(widths);
       setResizing(false);
@@ -474,7 +523,6 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
     edgeCooldown.current[pane] = Date.now() + EDGE_REVEAL_COOLDOWN_MS;
     setHiddenPanes((current) => (current[pane] ? current : { ...current, [pane]: true }));
     setPeekPanes((current) => (current[pane] ? { ...current, [pane]: false } : current));
-    if (pane === "tasks") setTaskPaneOpen(false);
   }
 
   /** 鼠标滑到窗口边界：只临时滑出，不改变隐藏设置。 */
@@ -502,6 +550,82 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
       peekTimers.current[pane] = null;
       setPeekPanes((current) => (current[pane] ? { ...current, [pane]: false } : current));
     }, PEEK_HIDE_DELAY_MS);
+  }
+
+  /** 浮层的可用空间：以工作区为准，而不是整窗——浮层不该盖到窗口标题与页签上。 */
+  function floatContainerSize() {
+    const node = workspacePane.current;
+    return {
+      width: node?.clientWidth || window.innerWidth,
+      height: node?.clientHeight || window.innerHeight,
+    };
+  }
+
+  /** 拖动标题栏移动浮层：pointer 挂在 window 上，鼠标移出面板也能收尾。 */
+  function startFloatDrag(event: ReactPointerEvent<HTMLDivElement>) {
+    // 标题栏里的按钮负责点击，别和拖拽抢同一个指针。
+    if ((event.target as HTMLElement).closest("button")) return;
+    event.preventDefault();
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const start = aFloat;
+    const { width, height } = floatContainerSize();
+    const onMove = (moveEvent: PointerEvent) => setAFloat(
+      moveFloat(start, moveEvent.clientX - startX, moveEvent.clientY - startY, width, height),
+    );
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+      setAFloat((current) => { saveFloatState(current); return current; });
+    };
+    document.body.style.cursor = "grabbing";
+    document.body.style.userSelect = "none";
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  }
+
+  /** 拖右下角改尺寸：与移动共用同一套钳制，拖到边缘就停住。 */
+  function startFloatResize(event: ReactPointerEvent<HTMLDivElement>) {
+    event.preventDefault();
+    event.stopPropagation();
+    setAFloatResizing(true);
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const start = aFloat;
+    const { width, height } = floatContainerSize();
+    const onMove = (moveEvent: PointerEvent) => setAFloat(
+      resizeFloat(start, moveEvent.clientX - startX, moveEvent.clientY - startY, width, height),
+    );
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+      setAFloat((current) => { saveFloatState(current); return current; });
+      setAFloatResizing(false);
+    };
+    document.body.style.cursor = "nwse-resize";
+    document.body.style.userSelect = "none";
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  }
+
+  /** 缩略 ⇄ 原尺寸：缩略态内容不可交互，放大后才接管点击与滚动。 */
+  function setFloatThumbnail(thumbnail: boolean) {
+    setAFloat((current) => {
+      if (current.thumbnail === thumbnail) return current;
+      const next = { ...current, thumbnail };
+      saveFloatState(next);
+      return next;
+    });
+  }
+
+  /** 任务栏按钮：恢复浮层并切到该 A 任务（已显示时只切任务）。 */
+  function openFloatTask(taskId?: string) {
+    if (taskId) setSelectedTaskId(taskId);
+    setAFloatMinimized(false);
   }
 
   async function controlGoal() {
@@ -787,6 +911,18 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
     );
   }
 
+  /**
+   * 缩略态的 canvas 尺寸：内容按 1/scale 排版，再整体缩回 scale，于是缩略图里装的是整块面板。
+   * 还没量到正文区尺寸时退回 100%，只是暂时不「装满」，不会错位。
+   */
+  const floatScale = aFloat.thumbnail ? FLOAT_THUMBNAIL_SCALE : 1;
+  const floatCanvasStyle: CSSProperties | undefined = floatScale === 1 ? undefined : {
+    width: floatBodySize.width ? floatBodySize.width / floatScale : "100%",
+    height: floatBodySize.height ? floatBodySize.height / floatScale : "100%",
+    transform: `scale(${floatScale})`,
+    transformOrigin: "top left",
+  };
+
   return (
     <div className="companion-shell">
       {controlledGoalsOpen === undefined && <nav className="companion-shell__navigation" aria-label="伙伴工作台页面">
@@ -804,16 +940,15 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
             requestedGoalTask.current = taskId;
             const goal = desire.goal_agenda?.goals.find((g) => g.nodes.some((n) => n.task_id === taskId)
               || g.phase_history?.some((p) => p.snapshot?.nodes?.some((n) => n.task_id === taskId)));
-            setConversationId(goal?.conversation_id ?? COMPANION_HOME_ID); setSelectedTaskId(taskId); setTaskPaneOpen(true); pinPane("tasks"); setGoalsOpen(false);
+            setConversationId(goal?.conversation_id ?? COMPANION_HOME_ID); setSelectedTaskId(taskId); setAFloatMinimized(false); setGoalsOpen(false);
           }} /> : <section className="companion-shell__loading" aria-label="目标管理状态">
             <h2>目标管理</h2><p role={desireLoadError ? "alert" : "status"}>{desireLoadError || (outdatedHost ? "当前宿主版本暂不支持目标管理，请更新并重启应用。" : "正在读取目标账本…")}</p>
             <button type="button" onClick={() => setGoalsOpen(false)}>返回协作对话</button>
           </section>}
       </div>
     <div hidden={goalsOpen} className={`companion-workspace ${resizing ? "is-resizing" : ""}`} ref={workspacePane} style={{
-      // 三列宽度由变量驱动：折叠时置 0，拖拽时改这里，CSS 只负责消费（REQ-139）。
+      // 只剩左栏参与 flex 布局：A 执行台浮层化后由内联 right/bottom/width/height 定位（REQ-143）。
       "--companion-sidebar-width": `${sidebarCollapsed ? 0 : paneWidths.sidebar}px`,
-      "--companion-tasks-width": `${tasksCollapsed ? 0 : paneWidths.tasks}px`,
     } as CSSProperties}>
       <aside className={`companion-workspace__sidebar ${sidebarCollapsed ? "is-collapsed" : ""}`}
         aria-label="与 B 的会话列表" aria-hidden={sidebarCollapsed || undefined}
@@ -846,7 +981,7 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
 
       {!sidebarCollapsed && <div className="companion-workspace__pane-resizer is-left" role="separator"
         aria-orientation="vertical" aria-label="拖动调整会话列表宽度" title="拖动调整会话列表宽度"
-        onPointerDown={(event) => startPaneResize("sidebar", event)} />}
+        onPointerDown={(event) => startPaneResize(event)} />}
 
       <section className="companion-workspace__chat" aria-label="与 B 的对话">
         <div className="companion-workspace__pane-head">
@@ -854,6 +989,18 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
             <div><strong>B 智能体</strong><span>{current ? current.title : "选择或新建一段对话"}</span></div>
           </div>
           <div className="companion-workspace__head-actions">
+            {/* B 头部任务栏（REQ-143）：每个 A 任务一个按钮，点一下恢复浮层并切到该任务。
+                最小化后按钮仍在，所以「收起」不会丢入口。 */}
+            {tasks.length > 0 && <div className="companion-workspace__taskbar" role="group" aria-label="A 任务栏">
+              {tasks.map((task) => <button key={task.task_id} type="button"
+                className={`companion-workspace__taskbar-item ${task.task_id === selectedTaskId ? "is-active" : ""}`}
+                data-status={task.status} title={task.objective}
+                aria-current={task.task_id === selectedTaskId && !aFloatMinimized ? "true" : undefined}
+                onClick={() => openFloatTask(task.task_id)}>
+                <span className="companion-workspace__taskbar-dot" aria-hidden="true" />
+                <span className="companion-workspace__taskbar-label">{task.objective}</span>
+              </button>)}
+            </div>}
             {current && (isGlobalConversation ? <span className="companion-workspace__global-scope">全局 · A 按任务选择项目</span> : <label className="companion-workspace__project">
               <span>项目</span>
               <select value={current.projectBinding?.projectId ?? ""} disabled={binding || sending || projectLocked}
@@ -862,9 +1009,6 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
                 {projects.map((project) => <option key={project.id} value={project.id}>{project.title}</option>)}
               </select><ChevronDown size={13} aria-hidden="true" />
             </label>)}
-            <button type="button" className="companion-workspace__task-toggle"
-              onClick={() => { pinPane("tasks"); setTaskPaneOpen((open) => !open); }}
-              aria-expanded={taskPaneOpen} aria-controls="companion-task-pane">A 任务 {tasks.length ? `· ${tasks.length}` : ""}</button>
           </div>
         </div>
         {error && <div className="companion-workspace__error" role="alert">{error}<button type="button" onClick={() => setError("")} aria-label="关闭提示"><X size={14} /></button></div>}
@@ -927,8 +1071,8 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
         </div>}
         <div className="companion-workspace__messages" aria-live="polite" ref={messagePane}
           onScroll={(event) => { const node = event.currentTarget; messageAtBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80; }}>
-          {!current ? <div className="companion-workspace__empty"><Bot size={28} /><h2>从这里和 B 开始</h2><p>新建会话后可以给 B 发消息。B 的回复与交给 A 的任务会分别显示在中栏和右栏。</p><button type="button" onClick={() => void createConversation()}>新建 B 对话</button></div>
-            : bTimeline.length === 0 ? <div className="companion-workspace__empty"><MessageCircle size={27} /><h2>这段对话尚无消息</h2><p>{isGoalConversation ? "这里记录当前目标的分析和执行。你可以询问进度、补充要求，B 会在条件满足时持续推进。" : isHomeConversation ? "这里保留旧版自主运行记录。新目标的执行与沟通请进入各自的目标会话。" : "写下问题或任务。B 发给 A 的任务会显示在右侧。"}</p></div>
+          {!current ? <div className="companion-workspace__empty"><Bot size={28} /><h2>从这里和 B 开始</h2><p>新建会话后可以给 B 发消息。B 的回复在中栏，交给 A 的任务显示在浮层执行台里。</p><button type="button" onClick={() => void createConversation()}>新建 B 对话</button></div>
+            : bTimeline.length === 0 ? <div className="companion-workspace__empty"><MessageCircle size={27} /><h2>这段对话尚无消息</h2><p>{isGoalConversation ? "这里记录当前目标的分析和执行。你可以询问进度、补充要求，B 会在条件满足时持续推进。" : isHomeConversation ? "这里保留旧版自主运行记录。新目标的执行与沟通请进入各自的目标会话。" : "写下问题或任务。B 发给 A 的任务会显示在浮层执行台里。"}</p></div>
               : <>
                 {bTimeline.length > bShownTimeline.length && <button type="button" className="companion-workspace__earlier"
                   onClick={() => {
@@ -942,7 +1086,7 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
                     <div className="companion-workspace__message-meta"><strong>{item.message.sender === "user" ? "我" : item.message.sender === "agent_a" ? "A → B" : "B"}</strong><time>{timeLabel(item.message.created_at)}</time>{item.message.sender === "agent_a" && <span>{A_MESSAGE_KIND[item.message.kind] ?? "任务回复"} · 抄送给你</span>}</div>
                     <MessageBody content={item.message.sender === "agent_a" ? companionReportText(item.message.content) : item.message.content} />
                     {item.message.sender === "agent_a" && item.message.task_id && tasks.some((task) => task.task_id === item.message.task_id) && <button type="button" className="companion-workspace__task-link"
-                      onClick={() => { setSelectedTaskId(item.message.task_id); setTaskPaneOpen(true); }}>查看 B ↔ A 完整对话</button>}
+                      onClick={() => { setSelectedTaskId(item.message.task_id); setAFloatMinimized(false); }}>查看 B ↔ A 完整对话</button>}
                     {item.message.phase_id && currentGoal?.phase_id && item.message.phase_id !== currentGoal.phase_id && <small>历史阶段记录</small>}
                     {item.message.kind === "scope_changed" && <small>项目绑定已变更</small>}
                   </article>)}
@@ -972,26 +1116,30 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
         </div>
       </section>
 
-      {!tasksCollapsed && <div className="companion-workspace__pane-resizer is-right" role="separator"
-        aria-orientation="vertical" aria-label="拖动调整 A 执行台宽度" title="拖动调整 A 执行台宽度"
-        onPointerDown={(event) => startPaneResize("tasks", event)} />}
-
-      <aside id="companion-task-pane"
-        className={`companion-workspace__tasks ${taskPaneOpen ? "is-open" : ""} ${tasksCollapsed ? "is-collapsed" : ""}`}
-        aria-label="B 与 A 的任务对话" aria-hidden={tasksCollapsed || undefined}
-        style={tasksCollapsed ? COLLAPSED_PANE_STYLE : undefined}
-        onMouseEnter={() => clearPeekTimer("tasks")}
-        onMouseLeave={() => schedulePeekHide("tasks")}>
-        <div className="companion-workspace__pane-head"><div className="companion-workspace__pane-heading"><span className="companion-workspace__task-icon"><Wrench size={17} /></span><div><strong>A 执行台</strong><span>B ↔ A · 任务对话与执行状态</span></div></div>
-          <div className="companion-workspace__head-actions">
-            {hiddenPanes.tasks
-              ? <button type="button" className="companion-workspace__collapse-pane is-tasks" title="固定显示 A 执行台"
-                aria-label="固定显示 A 执行台" onClick={() => pinPane("tasks")}><Pin size={13} /></button>
-              : <button type="button" className="companion-workspace__collapse-pane is-tasks" title="隐藏 A 执行台"
-                aria-label="隐藏 A 执行台" onClick={() => hidePane("tasks")}><ChevronRight size={14} /></button>}
-            <button type="button" className="companion-workspace__close-tasks" onClick={() => setTaskPaneOpen(false)} aria-label="收起 A 任务"><X size={16} /></button>
+      {/* A 执行台浮层（REQ-143）：不再占固定栏位，浮在 B 对话之上。
+          缩略态把整块面板等比缩小，点一下才放大成可交互的原尺寸。 */}
+      {!aFloatMinimized && <aside id="companion-task-pane"
+        className={`companion-workspace__tasks companion-workspace__a-float ${aFloat.thumbnail ? "is-thumbnail" : ""} ${aFloatResizing ? "is-resizing" : ""}`}
+        aria-label="B 与 A 的任务对话"
+        style={{ right: aFloat.right, bottom: aFloat.bottom, width: aFloat.width, height: aFloat.height }}>
+        <div className="companion-workspace__a-float-head" onPointerDown={startFloatDrag}>
+          <span className="companion-workspace__task-icon"><Wrench size={15} /></span>
+          <strong>A 执行台</strong>
+          <span className="companion-workspace__a-float-state">{selectedTask ? TASK_STATUS[selectedTask.status] ?? selectedTask.status : "暂无 A 任务"}</span>
+          <div className="companion-workspace__a-float-actions">
+            <button type="button" className="companion-workspace__a-float-thumb"
+              aria-pressed={aFloat.thumbnail} title={aFloat.thumbnail ? "放大到原尺寸" : "收成缩略图"}
+              aria-label={aFloat.thumbnail ? "放大 A 执行台" : "收成缩略图"}
+              onClick={() => setFloatThumbnail(!aFloat.thumbnail)}>
+              {aFloat.thumbnail ? <Maximize2 size={13} /> : <Minimize2 size={13} />}
+            </button>
+            <button type="button" title="最小化到 B 头部任务栏" aria-label="最小化 A 执行台"
+              onClick={() => setAFloatMinimized(true)}><Minus size={14} /></button>
           </div>
         </div>
+        <div className="companion-workspace__a-float-body" ref={floatBody}
+          onClick={aFloat.thumbnail ? () => setFloatThumbnail(false) : undefined}>
+          <div className="companion-workspace__a-float-canvas" style={floatCanvasStyle}>
         {!selectedTask ? <div className="companion-workspace__task-empty"><MessageCircle size={25} /><strong>暂无 A 任务</strong><p>B 决定交给 A 后，任务目标和双方消息会出现在这里。</p></div> : <>
           {tasks.length > 1 && <div className="companion-workspace__task-list" aria-label="选择 A 任务">{tasks.map((task) => <button key={task.task_id} type="button" className={task.task_id === selectedTaskId ? "is-active" : ""} onClick={() => setSelectedTaskId(task.task_id)}>{task.objective}</button>)}</div>}
           <div className={`companion-workspace__task-summary ${taskBriefOpen ? "is-open" : ""}`}>
@@ -1034,15 +1182,17 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
           </div>
           <div className="companion-workspace__task-foot">这里显示 B 与 A 的消息，以及 A 每轮的思考和工具调用。</div>
         </>}
-      </aside>
-      {/* 折叠后只在窗口边界留一条热区：鼠标滑到边界先临时滑出，移开 2 秒再收起（REQ-140）。
+          </div>
+        </div>
+        <div className="companion-workspace__a-float-grip" role="separator" aria-orientation="horizontal"
+          aria-label="拖动调整 A 执行台大小" title="拖动调整 A 执行台大小"
+          onPointerDown={startFloatResize} />
+      </aside>}
+      {/* 左栏折叠后只在窗口边界留一条热区：鼠标滑到边界先临时滑出，移开 2 秒再收起（REQ-140）。
           键盘聚焦热区直接固定展开——键盘没有「滑过」这种临时状态。 */}
       {hiddenPanes.sidebar && sidebarCollapsed && <div className="companion-workspace__edge-reveal is-left" role="button" tabIndex={0}
         aria-label="滑出会话列表" title="滑出会话列表"
         onMouseEnter={() => peekPane("sidebar")} onFocus={() => pinPane("sidebar")} />}
-      {hiddenPanes.tasks && tasksCollapsed && <div className="companion-workspace__edge-reveal is-right" role="button" tabIndex={0}
-        aria-label="滑出 A 执行台" title="滑出 A 执行台"
-        onMouseEnter={() => peekPane("tasks")} onFocus={() => pinPane("tasks")} />}
       {renameTarget && <TextInputDialog
         title="重命名对话"
         value={renameValue}

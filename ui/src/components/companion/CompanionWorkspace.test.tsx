@@ -147,6 +147,12 @@ describe("CompanionWorkspace", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    // 浮层几何会写进 localStorage：不清掉的话，前一个用例拖过的位置会漏到下一个用例。
+    // 测试环境不一定有 localStorage（node 缺 --localstorage-file 时为 undefined），只做尽力清理。
+    try {
+      window.localStorage?.removeItem("tlb-companion-float");
+      window.localStorage?.removeItem("tlb-companion-pane-widths");
+    } catch { /* 没有存储时组件自身也有兜底 */ }
     (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     mocks.index = [
       conversation("companion:b:one", "项目一"),
@@ -572,15 +578,14 @@ describe("CompanionWorkspace", () => {
 
     const workspaceEl = container.querySelector<HTMLElement>(".companion-workspace")!;
     const sidebar = container.querySelector<HTMLElement>("[aria-label='与 B 的会话列表']")!;
-    const tasks = container.querySelector<HTMLElement>("[aria-label='B 与 A 的任务对话']")!;
     await act(async () => {
       sidebar.querySelector<HTMLButtonElement>("[aria-label='隐藏会话列表']")!.click();
       await Promise.resolve();
     });
     expect(sidebar.className).toContain("is-collapsed");
-    // 折叠左栏不能连带右栏：两栏的宽度与折叠状态互相独立。
-    expect(tasks.className).not.toContain("is-collapsed");
-    expect(workspaceEl.style.getPropertyValue("--companion-tasks-width")).toBe("380px");
+    // A 执行台是浮层，不参与左栏的折叠（REQ-143）。
+    expect(container.querySelector("[aria-label='B 与 A 的任务对话']")).toBeTruthy();
+    expect(workspaceEl.style.getPropertyValue("--companion-tasks-width")).toBe("");
 
     // 冷却过后，从窗口左边界滑出：只是临时显示，隐藏设置不变。
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, EDGE_WAIT_MS)); });
@@ -615,21 +620,47 @@ describe("CompanionWorkspace", () => {
     expect(sidebar.querySelector("[aria-label='隐藏会话列表']")).toBeTruthy();
   });
 
-  it("hides the A pane on its own without touching the conversation list", async () => {
+  it("minimizes the A pane into the B header taskbar and restores it from there", async () => {
     await act(async () => { root.render(<CompanionWorkspace />); await Promise.resolve(); });
     await act(async () => { await Promise.resolve(); });
 
-    const workspaceEl = container.querySelector<HTMLElement>(".companion-workspace")!;
     const sidebar = container.querySelector<HTMLElement>("[aria-label='与 B 的会话列表']")!;
-    const tasks = container.querySelector<HTMLElement>("[aria-label='B 与 A 的任务对话']")!;
+    // 任务栏常驻：每个 A 任务一个按钮，最小化后它仍是入口（REQ-143）。
+    const taskbar = container.querySelector<HTMLElement>("[aria-label='A 任务栏']")!;
+    expect(taskbar).toBeTruthy();
+    expect(taskbar.querySelectorAll(".companion-workspace__taskbar-item").length).toBeGreaterThan(0);
+
     await act(async () => {
-      tasks.querySelector<HTMLButtonElement>("[aria-label='隐藏 A 执行台']")!.click();
+      container.querySelector<HTMLButtonElement>("[aria-label='最小化 A 执行台']")!.click();
       await Promise.resolve();
     });
-    expect(tasks.className).toContain("is-collapsed");
+    expect(container.querySelector("[aria-label='B 与 A 的任务对话']")).toBeNull();
+    // 最小化只收浮层，不动左栏。
     expect(sidebar.className).not.toContain("is-collapsed");
-    expect(workspaceEl.style.getPropertyValue("--companion-sidebar-width")).toBe("232px");
-    expect(container.querySelector("[aria-label='滑出 A 执行台']")).toBeTruthy();
+
+    await act(async () => {
+      taskbar.querySelector<HTMLButtonElement>(".companion-workspace__taskbar-item")!.click();
+      await Promise.resolve();
+    });
+    expect(container.querySelector("[aria-label='B 与 A 的任务对话']")).toBeTruthy();
+  });
+
+  it("starts as a thumbnail and expands when the preview is clicked", async () => {
+    await act(async () => { root.render(<CompanionWorkspace />); await Promise.resolve(); });
+    await act(async () => { await Promise.resolve(); });
+
+    const pane = container.querySelector<HTMLElement>("[aria-label='B 与 A 的任务对话']")!;
+    expect(pane.className).toContain("is-thumbnail");
+    await act(async () => {
+      pane.querySelector<HTMLElement>(".companion-workspace__a-float-body")!.click();
+      await Promise.resolve();
+    });
+    expect(pane.className).not.toContain("is-thumbnail");
+    await act(async () => {
+      pane.querySelector<HTMLButtonElement>("[aria-label='收成缩略图']")!.click();
+      await Promise.resolve();
+    });
+    expect(pane.className).toContain("is-thumbnail");
   });
 
   it("keeps a collapsed pane inside its grid track instead of dropping it with display:none", async () => {
@@ -665,13 +696,44 @@ describe("CompanionWorkspace", () => {
     expect(workspaceEl.className).not.toContain("is-resizing");
     expect(workspaceEl.style.getPropertyValue("--companion-sidebar-width")).toBe("292px");
 
-    const rightSplitter = workspaceEl.querySelector<HTMLElement>(".companion-workspace__pane-resizer.is-right")!;
+    // A 执行台不再是可以拖宽的分栏（REQ-143）：右栏手柄已移除。
+    expect(workspaceEl.querySelector(".companion-workspace__pane-resizer.is-right")).toBeNull();
+  });
+
+  it("moves and resizes the A float with the pointer and remembers the geometry", async () => {
+    await act(async () => { root.render(<CompanionWorkspace />); await Promise.resolve(); });
+    await act(async () => { await Promise.resolve(); });
+
+    const workspaceEl = container.querySelector<HTMLElement>(".companion-workspace")!;
+    Object.defineProperty(workspaceEl, "clientWidth", { configurable: true, value: 1200 });
+    Object.defineProperty(workspaceEl, "clientHeight", { configurable: true, value: 900 });
+    const pane = container.querySelector<HTMLElement>("[aria-label='B 与 A 的任务对话']")!;
+    expect(pane.style.right).toBe("18px");
+    // 默认抬到输入区上方，否则会盖住发送按钮。
+    expect(pane.style.bottom).toBe("170px");
+
+    // 拖标题栏向左上 40/20：离右/下边缘各远 40/20。
     await act(async () => {
-      rightSplitter.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, cancelable: true, clientX: 900 }));
-      window.dispatchEvent(new MouseEvent("pointermove", { clientX: 800 }));
-      window.dispatchEvent(new MouseEvent("pointerup", { clientX: 800 }));
+      pane.querySelector<HTMLElement>(".companion-workspace__a-float-head")!
+        .dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, cancelable: true, clientX: 800, clientY: 300 }));
+      window.dispatchEvent(new MouseEvent("pointermove", { clientX: 760, clientY: 280 }));
+      window.dispatchEvent(new MouseEvent("pointerup", { clientX: 760, clientY: 280 }));
     });
-    expect(workspaceEl.style.getPropertyValue("--companion-tasks-width")).toBe("480px");
+    expect(pane.style.right).toBe("58px");
+    expect(pane.style.bottom).toBe("190px");
+
+    // 拖右下角放大 50/40：左/上边缘不动，宽高各加 50/40，右/下距离相应减少。
+    await act(async () => {
+      pane.querySelector<HTMLElement>(".companion-workspace__a-float-grip")!
+        .dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, cancelable: true, clientX: 900, clientY: 600 }));
+      window.dispatchEvent(new MouseEvent("pointermove", { clientX: 950, clientY: 640 }));
+      window.dispatchEvent(new MouseEvent("pointerup", { clientX: 950, clientY: 640 }));
+    });
+    expect(pane.style.width).toBe("450px");
+    expect(pane.style.height).toBe("520px");
+    // 58 - 50 = 8 已经贴到边缘，钳制回 12px。
+    expect(pane.style.right).toBe("12px");
+    expect(pane.style.bottom).toBe("150px");
   });
 
   it("can stop autonomous observation before B forms a goal", async () => {
