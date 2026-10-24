@@ -1369,9 +1369,12 @@ h3 {
   grid-template-rows: 1fr;
   overflow: hidden;
   opacity: 1;
+  /* 高度与透明度必须同一条时长、同一条曲线。
+   * opacity 若比高度先结束，最后那一段里内容已经不可见、容器却还在收高度，
+   * 看起来就是「面板收起来了，下面还留一条空白在缩」。 */
   transition:
-    grid-template-rows 220ms cubic-bezier(0.2, 0, 0, 1),
-    opacity 180ms cubic-bezier(0.2, 0, 0, 1);
+    grid-template-rows 200ms cubic-bezier(0.2, 0, 0, 1),
+    opacity 200ms cubic-bezier(0.2, 0, 0, 1);
 }
 
 .tlb-collapse[data-collapsed="true"] {
@@ -1389,6 +1392,25 @@ h3 {
  */
 .tlb-collapse > * {
   min-height: 0;
+  /* 外框也参与过渡，与高度同速归零（原因见下一条规则）。 */
+  transition:
+    padding-top 200ms cubic-bezier(0.2, 0, 0, 1),
+    padding-bottom 200ms cubic-bezier(0.2, 0, 0, 1),
+    border-top-width 200ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+/*
+ * 收起时把内边距与外边框一起收掉，避免「第二段动画」。
+ *
+ * grid-template-rows: 0fr 只压行高，而行高的自动最小值里仍包含子项的外框：
+ * 思考正文与工具卡的包裹层带着 pt/pb + border-t（合计 9~19px），只压高度会在
+ * 收起后残留一条色带（工具卡那层是半透明背景，看起来就是一条白边），等延迟
+ * 卸载内容时才真正归零 —— 这就是那第二段收缩。让外框与高度同速归零，一次收完。
+ */
+.tlb-collapse[data-collapsed="true"] > * {
+  padding-top: 0;
+  padding-bottom: 0;
+  border-top-width: 0;
 }
 
 /* 新块进场：淡入 + 轻微上移。
