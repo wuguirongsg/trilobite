@@ -153,3 +153,36 @@ def test_status_distinguishes_empty_evidence_from_root_analysis_and_resume_signa
     monkeypatch.setattr(companion_routes, "get_companion_message_store", lambda: SimpleNamespace(pending_a_tasks=lambda: []))
     companion_routes.control_desire(companion_routes.HostDesireControl(conversation_id=HOME_CONVERSATION_ID, action="resume"), "test-host")
     assert wake == [True]
+
+
+def test_status_explains_first_dispatch_user_priority_and_timed_wait(tmp_path, monkeypatch):
+    from tlb_agent.core import companion_routes
+    from tlb_agent.core.companion_goal_conversations import conversation_id
+    path = tmp_path / 'runs.db'
+    desires = CompanionDesireStore(path)
+    messages = CompanionMessageStore(path)
+    goals = CompanionGoalStore(path)
+    monkeypatch.setattr(companion_routes, 'get_companion_desire_store', lambda: desires)
+    goal = goals.save_user(statement='实现终端界面', success_signal='终端可运行')
+    cid = conversation_id(goal['goal_id'])
+    state = companion_routes.goal_state(cid)
+    assert state['execution_state'] == 'ready' and state['cycle_no'] == 0
+    assert '首轮分析' in state['pause_reason']
+    trigger = messages.append_user(conversation_id='companion:b:old', content='用户消息',
+        idempotency_key='old', project_id=None, binding_version=None)
+    assert companion_routes.goal_state(cid)['execution_state'] == 'waiting_user'
+    ledger = ChatRunStore(path)
+    ledger.create_run(ChatRunRecord('failed', trigger['conversation_id'], f"b:{trigger['message_id']}",
+        'failed', 1, lane_kind='companion_b', error='invalid_task_transition'))
+    assert companion_routes.goal_state(cid)['execution_state'] == 'ready'
+    goals.defer(goal['goal_id'], '明日再查', delay=3600, stage='scheduled_wait')
+    state = companion_routes.goal_state(cid)
+    assert state['execution_state'] == 'scheduled' and state['next_wake_at'] > time.time()
+    assert '定时检查' in state['pause_reason']
+    goals.defer(goal['goal_id'], '等待外部条件', stage='wait')
+    assert companion_routes.goal_state(cid)['execution_state'] == 'waiting_condition'
+    # New real evidence makes the previously waiting default runnable.
+    goals.observe(evidence_id='main-run:new', run_id='new', conversation_id='main', project_id=None,
+                  payload={'failed_tools': [{'tool': 'read_file'}]})
+    state = companion_routes.goal_state(conversation_id(DEFAULT_GOAL_ID))
+    assert state['execution_state'] == 'ready' and state['status'] == 'active'

@@ -10,6 +10,7 @@ import os
 import secrets
 import hashlib
 import json
+import time
 
 from fastapi import APIRouter, Header, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
@@ -18,7 +19,7 @@ from tlb_agent.core.companion_goal_conversations import goal_for_conversation, t
 
 from tlb_agent.core.companion_b import get_companion_b_processor
 from tlb_agent.core.companion_a import get_companion_a_processor
-from tlb_agent.core.companion_messages import get_companion_message_store
+from tlb_agent.core.companion_messages import CompanionMessageStore, get_companion_message_store
 from tlb_agent.core.chat_run_supervisor import get_chat_supervisor
 from tlb_agent.core.companion_desires import HOME_CONVERSATION_ID, get_companion_desire_store
 
@@ -87,15 +88,20 @@ def goal_state(conversation_id: str = HOME_CONVERSATION_ID) -> dict:
     pending = [n for n in focus["nodes"] if n["status"] not in {"completed", "cancelled"}]
     running = next((n for n in pending if n["status"] == "running"), None)
     awaiting = running and running["task_id"]
-    pending_evidence = CompanionGoalStore(desires.db_path).observations(focus["observation_seq"])
+    pending_evidence = CompanionGoalStore(desires.db_path).observations(focus["observation_seq"]) \
+        if "main_runs" in focus["policy"]["sources"] else []
     observing = focus["source"] == "default" and not pending and not pending_evidence \
         and focus["stage"] not in {"running", "awaiting_decision", "policy_blocked", "resource_wait"}
+    timed_wait = focus["next_wake_at"] is not None and focus["next_wake_at"] > time.time()
+    condition_wait = focus["stage"] in {"wait", "observe"} and not pending_evidence and focus["next_wake_at"] is None
     execution_state = "stopped" if not legacy["enabled"] or focus['status'] != 'active' else "waiting_a" if awaiting else \
         "waiting_decision" if focus["stage"] == "awaiting_decision" else \
         "policy_blocked" if focus["stage"] == "policy_blocked" else \
         "waiting_resource" if focus["stage"] == "resource_wait" else \
         "running" if running or focus["stage"] == "running" else \
-        "waiting_evidence" if observing else "scheduled"
+        "waiting_evidence" if observing else "waiting_condition" if condition_wait else \
+        "scheduled" if timed_wait else \
+        "waiting_user" if CompanionMessageStore(desires.db_path).has_pending_user_turn() else "ready"
     reason = focus["reason"]
     if not legacy["enabled"]:
         reason = "用户停止"
@@ -105,11 +111,17 @@ def goal_state(conversation_id: str = HOME_CONVERSATION_ID) -> dict:
         reason = "该目标未开放主智能体运行观察，请在目标管理的行动规则中开启后继续"
     elif observing and not reason:
         reason = "等待主智能体运行证据；后台会检查近期执行记录，新运行结束后自动继续"
+    elif execution_state == "waiting_user":
+        reason = "B 正在优先处理用户消息；处理结束后自动推进当前目标"
+    elif execution_state == "ready":
+        reason = "目标尚未开始，等待后台调度首轮分析与工作流程" if focus["cycle_no"] == 0 else "已有可推进工作，等待后台调度"
+    elif execution_state == "scheduled":
+        reason = "已安排定时检查，到期后自动继续" + (f"；{reason}" if reason else "")
     return {**legacy, "conversation_id": conversation_id, "desire_id": focus["goal_id"], "statement": focus["statement"],
             "execution_state": execution_state,
             "why_now": "用户设定" if focus["source"] == "user" else "产品默认目标：只根据主智能体真实运行证据推进",
             "success_signal": focus["success_signal"], "source": focus["source"],
-            "status": "paused" if not legacy["enabled"] or focus['status'] != 'active' or awaiting or observing or focus["stage"] in {"wait", "observe", "awaiting_decision", "policy_blocked", "resource_wait"}
+            "status": "paused" if execution_state not in {"ready", "running"}
                       else "running" if running or focus["stage"] == "running" else "active",
             "pause_reason": reason,
             "tension": len(pending) / len(focus["nodes"]) if focus["nodes"] else 0,

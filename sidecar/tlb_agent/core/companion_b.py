@@ -206,8 +206,13 @@ class CompanionBProcessor:
                 supervisor = get_chat_supervisor()
                 prior = supervisor.find_companion_b_turn(conversation_id, req.turn_id)
                 if prior is not None:
-                    if prior.status in {"running", "queued"}:
+                    if prior.status in {"running", "queued", "awaiting_auth"}:
                         await supervisor.wait_for_run(prior.run_id)
+                        continue
+                    # A persisted decision can have partially applied effects.
+                    # Never replay it after a failed/cancelled/interrupted run.
+                    if prior.status != "completed":
+                        self._report_interrupted_turn(trigger)
                         continue
                     saved = self.store.b_decision(trigger["message_id"])
                     if saved is not None:
@@ -244,10 +249,11 @@ class CompanionBProcessor:
                     raise RuntimeError("B run was not created")
                 finished = await supervisor.wait_for_run(result.run.run_id)
                 if finished is None or finished.status != "completed":
-                    # Keep the inbox entry for an explicit next kick or startup recovery.
                     logger.error("B run failed for %s: %s", conversation_id, finished.error if finished else "missing run")
-                    retry_allowed = False
-                    return
+                    self._report_interrupted_turn(trigger)
+                    # Keep the failure visible without blocking newer user
+                    # messages or every autonomous goal until the next restart.
+                    continue
         except asyncio.CancelledError:
             retry_allowed = False
             raise
@@ -442,11 +448,18 @@ class CompanionBProcessor:
             content="B 的上一轮执行中断，可能已有工具操作。请核对执行记录后重新发送要求；本轮不会自动重做。",
             idempotency_key=f"b-interrupted:{trigger['message_id']}",
         )
-        self.store.finish_agent_turn(
-            trigger, recipient="agent_b",
-            task_status="blocked" if trigger["task_id"] else None,
-            allowed=("waiting_for_b",) if trigger["task_id"] else (),
-        )
+        try:
+            self.store.finish_agent_turn(
+                trigger, recipient="agent_b",
+                task_status="blocked" if trigger["task_id"] else None,
+                allowed=("waiting_for_b",) if trigger["task_id"] else (),
+            )
+        except ValueError as exc:
+            if str(exc) != "invalid_task_transition":
+                raise
+            # The A task may already be completed/paused or have newer work.
+            # Acknowledge this failed B receipt without overwriting that state.
+            self.store.finish_agent_turn(trigger, recipient="agent_b")
 
     async def decide(self, req: ChatRequest, trigger: dict) -> BDecision:
         envelope = self._context_envelope(req.session_id, trigger)

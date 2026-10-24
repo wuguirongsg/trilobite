@@ -207,11 +207,7 @@ class CompanionGoalRuntime:
             work[goal['goal_id']] = (node, observations)
         ranked = self.store.rank_ready(candidates)
         # Human messages take the next B slot, including a paused/waiting goal.
-        with self.store.connect() as conn:
-            pending_user = conn.execute("SELECT 1 FROM companion_messages m LEFT JOIN companion_cursors c "
-                "ON c.thread_id=m.thread_id AND c.recipient='agent_b' WHERE m.sender='user' "
-                "AND m.channel='user_b' AND m.seq>COALESCE(c.consumed_seq,0) LIMIT 1").fetchone()
-        if pending_user:
+        if self.controller.messages.has_pending_user_turn():
             return
         for goal in ranked[:1]:
             node, observations = work[goal['goal_id']]

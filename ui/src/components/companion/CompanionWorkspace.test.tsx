@@ -561,6 +561,27 @@ describe("CompanionWorkspace", () => {
     expect(container.textContent).toContain("已接收主智能体运行观察 0 条 · 当前目标已运行 0 轮");
   });
 
+  it.each([
+    ["ready", "等待首次调度", "目标尚未开始，等待后台调度首轮分析与工作流程", null],
+    ["waiting_user", "优先处理用户消息", "B 正在优先处理用户消息；处理结束后自动推进当前目标", null],
+    ["scheduled", "定时等待", "已安排定时检查，到期后自动继续", 2_000_000_000],
+    ["waiting_condition", "等待条件变化", "等待外部资料更新", null],
+  ] as const)("shows the actual %s reason without opening details", async (execution_state, label, reason, next_wake_at) => {
+    mocks.index = [conversation("companion:b:home", "B 的自主对话")];
+    mocks.getDesire.mockResolvedValue({
+      conversation_id: "companion:b:home", desire_id: "user-goal", statement: "实现终端界面",
+      why_now: "用户设定", success_signal: "终端可运行", tension: 0, evidence: [],
+      status: execution_state === "ready" ? "active" : "paused", execution_state, enabled: true,
+      pause_reason: reason, cycle_no: 0, waiting_task_id: null, next_wake_at, updated_at: null,
+    } satisfies CompanionDesire);
+    await act(async () => { root.render(<CompanionWorkspace />); await Promise.resolve(); });
+    await act(async () => { await Promise.resolve(); });
+    expect(container.querySelector(".companion-workspace__desire-state")?.textContent).toBe(label);
+    expect(container.querySelector(".companion-workspace__desire-wait")?.textContent).toContain(reason);
+    expect(container.querySelector("#companion-desire-detail")).toBeNull();
+    if (next_wake_at) expect(container.querySelector(".companion-workspace__desire-wait")?.textContent).toContain("下次检查：");
+  });
+
   it("renders compact conversation rows without a leading icon", async () => {
     await act(async () => { root.render(<CompanionWorkspace />); await Promise.resolve(); });
     await act(async () => { await Promise.resolve(); });

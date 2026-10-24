@@ -43,6 +43,32 @@ def test_b_three_user_turns_then_default_persists_across_restart(monkeypatch, tm
     assert all(u['goal_id'] in seen for u in users)
 
 
+def test_old_failed_user_turn_does_not_starve_new_goal_or_default(monkeypatch, tmp_path):
+    from tlb_agent.core.chat_run_supervisor import ChatRunSupervisor, ChatRunRecord
+    ctrl = controller(tmp_path / 'runs.db'); store = ctrl.goal_runtime.store
+    goal = store.save_user(statement='实现终端界面', success_signal='终端可运行')
+    observe(store)
+    old = ctrl.messages.append_user(conversation_id='companion:b:old', content='旧任务',
+        idempotency_key='old', project_id=None, binding_version=None)
+    supervisor = ChatRunSupervisor(store.db_path)
+    supervisor._store.create_run(ChatRunRecord('old-failed', old['conversation_id'], f"b:{old['message_id']}",
+        'failed', 1, lane_kind='companion_b', lane_id=old['conversation_id'], error='invalid_task_transition'))
+    assert not ctrl.messages.has_pending_user_turn()
+    seen = []; install_cycle(monkeypatch, ctrl, seen)
+    for _ in range(4): asyncio.run(ctrl.tick())
+    assert seen == [goal['goal_id']] * 3 + [DEFAULT_GOAL_ID]
+    # Retain the original failed receipt for audit/recovery; never delete it.
+    assert ctrl.messages.next_b_message(old['conversation_id'])['message_id'] == old['message_id']
+    fresh = ctrl.messages.append_user(conversation_id=old['conversation_id'], content='新要求',
+        idempotency_key='new', project_id=None, binding_version=None)
+    assert ctrl.messages.has_pending_user_turn()
+    asyncio.run(ctrl.tick())
+    assert len(seen) == 4
+    ctrl.messages.finish_agent_turn(fresh, recipient='agent_b')
+    asyncio.run(ctrl.tick())
+    assert len(seen) == 5
+
+
 def test_b_borrows_empty_share_without_idle_calls_or_accumulating_debt(monkeypatch, tmp_path):
     ctrl = controller(tmp_path / 'runs.db'); store = ctrl.goal_runtime.store
     seen = []; install_cycle(monkeypatch, ctrl, seen)

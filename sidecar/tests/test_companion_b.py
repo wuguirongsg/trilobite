@@ -424,7 +424,7 @@ def test_failed_b_react_is_not_replayed_after_recovery(tmp_path, monkeypatch):
         await processor._workers["companion:one"]
         assert attempts == 1
         processor.recover_pending()
-        await processor._workers["companion:one"]
+        assert "companion:one" not in processor._workers
         assert attempts == 1
         assert store.pending_b_conversations() == []
         messages = store.messages_after("companion:one", thread_id="companion:one:user-b")
@@ -432,6 +432,32 @@ def test_failed_b_react_is_not_replayed_after_recovery(tmp_path, monkeypatch):
         assert "不会自动重做" in messages[-1]["content"]
 
     asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("status", ["failed", "cancelled", "interrupted"])
+def test_recovery_acknowledges_failed_saved_decision_without_replaying_or_changing_task(tmp_path, monkeypatch, status):
+    from tlb_agent.core.chat_run_supervisor import ChatRunRecord
+    store = CompanionMessageStore(tmp_path / "runs.db")
+    store.create_task(task_id="done-task", conversation_id="companion:one", objective="核对",
+                      success_signal="有证据", project_id="project-1", binding_version=2)
+    store.set_task_status("companion:one", "done-task", "completed", allowed=("queued",))
+    trigger = store.append_agent(conversation_id="companion:one", task_id="done-task",
+                                 sender="agent_a", channel="a_b", kind="result", content="已完成",
+                                 idempotency_key="a-result")
+    store.record_b_decision(trigger, BDecision(action="reply_user", reply_user="旧决定").model_dump())
+    supervisor = ChatRunSupervisor(store.db_path)
+    supervisor._store.create_run(ChatRunRecord("failed-b", "companion:one", f"b:{trigger['message_id']}",
+        status, 1, lane_kind="companion_b", lane_id="companion:one", error="invalid_task_transition"))
+    monkeypatch.setattr(companion_b, "get_chat_supervisor", lambda: supervisor)
+    processor = CompanionBProcessor(store)
+    monkeypatch.setattr(processor, "_apply", lambda *_: pytest.fail("failed decision must not be replayed"))
+    asyncio.run(processor._drain("companion:one"))
+    assert store.pending_b_conversations() == []
+    assert store.task_for_conversation("companion:one", "done-task")["status"] == "completed"
+    replies = store.messages_after("companion:one", thread_id="companion:one:user-b")
+    assert len(replies) == 1 and replies[0]["kind"] == "error"
+    asyncio.run(processor._drain("companion:one"))
+    assert store.messages_after("companion:one", thread_id="companion:one:user-b") == replies
 
 
 def test_b_model_receives_bounded_source_envelopes_not_future_messages(tmp_path, monkeypatch):

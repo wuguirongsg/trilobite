@@ -294,8 +294,12 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
             : desire.execution_state === "waiting_resource" ? "等待项目空闲"
             : desire.execution_state === "waiting_decision" ? "待你决定"
               : desire.execution_state === "policy_blocked" ? "行动规则需更新"
+                : desire.execution_state === "waiting_condition" ? "等待条件变化"
+                  : desire.execution_state === "waiting_user" ? "优先处理用户消息"
+                    : desire.execution_state === "scheduled" ? "定时等待"
+                      : desire.execution_state === "ready" ? (desire.cycle_no === 0 ? "等待首次调度" : "等待调度")
         : desire.status === "running" ? "正在推进"
-          : desire.status === "active" ? "等待下一轮"
+          : desire.status === "active" ? (desire.cycle_no === 0 ? "等待首次调度" : "等待下一轮")
             : desire.status === "paused" ? "等待触发"
               : desire.status === "satisfied" ? "目标已满足" : "暂无目标";
   const desireLine = outdatedHost ? OUTDATED_HOST_MESSAGE
@@ -1044,8 +1048,9 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
               {desire.enabled ? "启用" : "停止"}
             </button>}
           </div>
-          {desire?.enabled && desire.status === "paused" && desire.pause_reason && <p className="companion-workspace__desire-wait">
-            {desire.pause_reason}
+          {desire?.enabled && desire.status !== "running" && desire.pause_reason && <p className="companion-workspace__desire-wait">
+            {desire.pause_reason}{desire.execution_state === "scheduled" && desire.next_wake_at != null
+              ? `（下次检查：${new Date(desire.next_wake_at * 1000).toLocaleString()}）` : ""}
           </p>}
           {desireOpen && hasDesireDetail && desireScoped && <div className="companion-workspace__desire-detail" id="companion-desire-detail">
             <p><strong>B 的长期欲望</strong><span>{desireState}</span></p>
@@ -1053,7 +1058,7 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
             {desire?.success_signal && <small>完成信号：{desire.success_signal}</small>}
             {desire?.goal_agenda && <small>已接收主智能体运行观察 {desire.goal_agenda.observation_count} 条 · 当前目标已运行 {desire.cycle_no} 轮</small>}
             {desire?.desire_id && !desire.goal_agenda && <small>未满足程度（B 估计）：{Math.round(desire.tension * 100)}%</small>}
-            {desire?.pause_reason && desire.pause_reason !== "用户停止" && desire.status !== "paused" && <small>当前等待：{desire.pause_reason}</small>}
+            {desire?.pause_reason && desire.pause_reason !== "用户停止" && desire.status === "running" && <small>当前等待：{desire.pause_reason}</small>}
             {!isGlobalConversation && <button type="button" onClick={() => setConversationId(COMPANION_HOME_ID)}>查看自主轨迹</button>}
           </div>}
         </div>}

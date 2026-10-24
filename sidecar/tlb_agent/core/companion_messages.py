@@ -668,6 +668,29 @@ class CompanionMessageStore:
             ).fetchall()
         return [row[0] for row in rows]
 
+    def has_pending_user_turn(self) -> bool:
+        """Only runnable user turns reserve B's next autonomous slot.
+
+        Failed turns remain in the audit/inbox until recovery acknowledges
+        them, but must not indefinitely block unrelated goals.
+        """
+        with self._connect() as conn:
+            has_runs = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_runs'"
+            ).fetchone()
+            failed = (
+                "AND NOT EXISTS (SELECT 1 FROM chat_runs r "
+                "WHERE r.conversation_id=m.conversation_id AND r.turn_id='b:'||m.message_id "
+                "AND r.lane_kind='companion_b' AND r.status IN ('failed','cancelled','interrupted')) "
+                if has_runs else ""
+            )
+            return conn.execute(
+                "SELECT 1 FROM companion_messages m LEFT JOIN companion_cursors c "
+                "ON c.thread_id=m.thread_id AND c.recipient='agent_b' "
+                "WHERE m.sender='user' AND m.channel='user_b' AND m.recipient='agent_b' "
+                "AND m.seq>COALESCE(c.consumed_seq,0) " + failed + "LIMIT 1"
+            ).fetchone() is not None
+
     def recent_b_context(self, conversation_id: str, *, before: dict[str, Any], limit: int = 24) -> list[dict[str, Any]]:
         """Show processed agent output while hiding later queued user turns."""
         conversation_id = _conversation_id(conversation_id)
