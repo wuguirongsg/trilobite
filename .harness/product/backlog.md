@@ -34,6 +34,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-24] [用户·DESIGN/proposed] 用户目标还包括金融监控、研究、日常管理和营销，I05/I07 不能全部套系统自我改进流程。建议分离通用目标运行/增量证据、领域执行与默认自我改进：I05 来源机制可扩展且适配分批交付；I06 增通用周期评估协议、保留默认专项；I07 保留进化专项，业务成果另行规划；I08 增不同目标模式组合验证。仅记录建议，未改代码/feature 状态，见 `.harness/registry/decisions/2026-10-24-companion-general-goal-capabilities.md`。
+
 - [2026-10-23] [用户·BUILD/implemented] 已按确认实施每目标独立 B 自主会话：目标注册/Host owner/动态项目、阶段消息与用户插话、A 回执与工具轨迹归属、旧 home 历史投影/只读、目标入口和独立暂停。保留 I04 公平调度及 A 并发；Python155/补充39/新模块12、Rust28、UI55/TS/构建通过。原生短测待用户参与，未开始I05，见 `docs/testing/2026-10-23-companion-goal-conversations.md`。
 
 - [2026-10-23] [用户·DESIGN/proposed] I05 前讨论每个长期目标对应一个可交互 B 自主会话，默认目标也独立；建议共享 B 运行角色/公平调度、按需派 A，避免每目标永久占 A。现有 goal/phase 上下文隔离可复用，home 消息/run/控制仍需完整路由改造；旧记录保留，迁移不猜归属。仅讨论未实施，见 `.harness/registry/decisions/2026-10-23-companion-goal-conversations.md`。
