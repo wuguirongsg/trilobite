@@ -48,8 +48,10 @@ describe("companion result presentation", () => {
       await act(async () => root.render(<CompanionRunTrace run={run} events={events} role="B" />));
       const surface = container.querySelector("[data-a2ui-surface='report']");
       expect(surface?.textContent).toContain("可见结果 2");
-      expect(container.querySelector("details")?.contains(surface)).toBe(false);
-      expect(container.querySelector("details")?.open).toBe(false);
+      // REQ-142：过程面板改为受控折叠容器，收起状态用 aria-expanded 表达
+      const fold = container.querySelector("[data-process-fold]");
+      expect(fold?.contains(surface)).toBe(false);
+      expect(fold?.querySelector("button")?.getAttribute("aria-expanded")).toBe("false");
     } finally {
       await act(async () => root.unmount());
       container.remove();

@@ -11,7 +11,7 @@ export function ThoughtBlock({ thought, streaming }: { thought: string; streamin
   }, [streaming]);
 
   return (
-    <div className="w-full rounded-lg border border-outline-variant/30 bg-surface text-on-surface-variant overflow-hidden font-mono text-xs shadow-sm">
+    <div className="tlb-block-in w-full rounded-lg border border-outline-variant/30 bg-surface text-on-surface-variant overflow-hidden font-mono text-xs shadow-sm">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
@@ -28,8 +28,11 @@ export function ThoughtBlock({ thought, streaming }: { thought: string; streamin
           {open ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
         </div>
       </button>
-      <div className={`px-3 pb-2 text-[11px] leading-relaxed whitespace-pre-wrap max-h-48 overflow-y-auto border-t border-outline-variant/20 pt-1 text-on-surface/80 font-mono cyber-scrollbar ${open ? "" : "hidden"}`}>
-        {thought}
+      {/* 折叠走高度过渡而不是 hidden：hidden 一帧内消失，整段内容会突然塌掉 */}
+      <div className="tlb-collapse" data-collapsed={open ? "false" : "true"}>
+        <div className="px-3 pb-2 text-[11px] leading-relaxed whitespace-pre-wrap max-h-48 overflow-y-auto border-t border-outline-variant/20 pt-1 text-on-surface/80 font-mono cyber-scrollbar">
+          {thought}
+        </div>
       </div>
     </div>
   );

@@ -6,6 +6,7 @@ import { api } from "../../lib/tauri";
 import { AnimatedEllipsis } from "./AnimatedEllipsis";
 import { ChatMermaid } from "./ChatMermaid";
 import { splitChatMarkdown } from "./chatMarkdown";
+import { useSmoothText } from "./useSmoothText";
 import { parseChatMarkdown } from "./highlightChatCode";
 import {
   applyResolvedImageSrcs,
@@ -94,13 +95,17 @@ function MarkdownHtml({ markdown, inheritTypography = false }: { markdown: strin
 }
 
 export function MarkdownContent({ content, streaming, inheritTypography = false }: { content: string; streaming?: boolean; inheritTypography?: boolean }) {
-  const segments = useMemo(() => splitChatMarkdown(content), [content]);
+  // 含 mermaid 图时不逐字揭示：图块是独立组件，按帧重渲染会反复触发图表解析与重排，
+  // 成本远大于收益（而且图本来要等围栏闭合才渲染）。
+  const smoothStreaming = Boolean(streaming) && !content.includes("```mermaid");
+  const visible = useSmoothText(content, smoothStreaming);
+  const segments = useMemo(() => splitChatMarkdown(visible), [visible]);
 
   if (!content && !streaming) return null;
 
   return (
     <div className="relative">
-      {content ? (
+      {visible ? (
         segments.map((segment, index) => {
           if (segment.kind === "mermaid") {
             return (

@@ -131,7 +131,10 @@ describe("ProcessFold", () => {
     );
     expect(html).toContain("执行过程");
     expect(html).toContain("read_file · ui/package.json");
-    expect(html).not.toMatch(/<details[^>]*\sopen/);
+    // REQ-142：折叠状态改由 aria-expanded + data-collapsed 表达，
+    // 因为原生 details 的开合无法做高度过渡（会一帧内闪现）。
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain('data-collapsed="true"');
     expect(html).toContain("细节内容");
   });
 
@@ -144,7 +147,7 @@ describe("ProcessFold", () => {
         <p>细节内容</p>
       </ProcessFold>,
     );
-    expect(html).toMatch(/<details[^>]*\sopen/);
+    expect(html).toContain('aria-expanded="true"');
     expect(html).toContain("1 个工具报错");
   });
 
@@ -174,7 +177,7 @@ describe("ProcessFold", () => {
         <p>细节内容</p>
       </ProcessFold>,
     );
-    expect(html).toMatch(/<details[^>]*\sopen/);
+    expect(html).toContain('aria-expanded="true"');
     expect(html).toContain("细节内容");
   });
 });

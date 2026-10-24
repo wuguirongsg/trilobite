@@ -1354,6 +1354,66 @@ h3 {
     opacity: 0.65;
   }
 }
+/* ── 过程块动效：折叠过渡与进场 ────────────────────────────────
+ *
+ * 折叠统一走 grid-template-rows: 0fr ↔ 1fr，而不是 hidden / max-height：
+ * 前者能对「真实内容高度」做过渡，不依赖写死的上限，也不会出现
+ * max-height 过渡完成前的空白段；hidden 则完全没有中间态，一帧内闪现。
+ * 内容子项必须 min-height: 0，才允许被压到 0。
+ *
+ * 用法：外层挂 .tlb-collapse，用 data-collapsed="true" 表示收起；
+ * 子元素应是唯一包裹层，内部再放真正的面板内容。
+ */
+.tlb-collapse {
+  display: grid;
+  grid-template-rows: 1fr;
+  overflow: hidden;
+  opacity: 1;
+  transition:
+    grid-template-rows 220ms cubic-bezier(0.2, 0, 0, 1),
+    opacity 180ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.tlb-collapse[data-collapsed="true"] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+
+.tlb-collapse > * {
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* 新块进场：淡入 + 轻微上移。
+ *
+ * 用 backwards 而不是 both：起始帧生效，动画结束后不保留 transform，
+ * 避免给块内元素留下一个多余的层叠上下文（可能影响 tooltip/浮层定位）。
+ * React 复用 DOM 节点，所以内容更新不会重播；只有块首次挂载才播一次。 */
+@keyframes tlb-block-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.tlb-block-in {
+  animation: tlb-block-in 200ms cubic-bezier(0.2, 0, 0, 1) backwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tlb-collapse {
+    transition: none;
+  }
+
+  .tlb-block-in {
+    animation: none;
+  }
+}
+
 
 /* Keep each card's stable tint visible while making selection unmistakable. */
 .project-selection-card.is-selected {

@@ -10,6 +10,36 @@ beforeAll(() => {
   useI18n.setState({ locale: "zh-CN" });
 });
 
+/**
+ * 取出 ProcessFold 正文子树（data-process-body 对应的那个 div）。
+ *
+ * 折叠面板已从原生 `<details>` 改成受控容器（REQ-142：details 的开合无法做高度
+ * 过渡），静态 HTML 输出是单行的，没有 `</details>` 这类现成边界，所以按
+ * `<div` / `</div>` 配平扫描。用例数据里不含裸 `<div` 字面量，配平可靠。
+ */
+function parsePanelBody(html: string): string {
+  const marker = html.indexOf("data-process-body");
+  if (marker < 0) return "";
+  const openAt = html.lastIndexOf("<div", marker);
+  if (openAt < 0) return "";
+  let depth = 1;
+  let i = openAt + 4;
+  while (i < html.length) {
+    const nextOpen = html.indexOf("<div", i);
+    const nextClose = html.indexOf("</div>", i);
+    if (nextClose < 0) return "";
+    if (nextOpen !== -1 && nextOpen < nextClose) {
+      depth += 1;
+      i = nextOpen + 4;
+    } else {
+      depth -= 1;
+      i = nextClose + 6;
+      if (depth === 0) return html.slice(openAt, i);
+    }
+  }
+  return "";
+}
+
 function renderReflection(reflection: string): string {
   const message: Message = {
     role: "assistant",
@@ -356,11 +386,11 @@ describe("MessageBubble timeline", () => {
         }}
       />,
     );
-    const panelEnd = html.indexOf("</details>");
     expect(html).toContain("执行过程");
-    expect(panelEnd).toBeGreaterThan(-1);
+    // REQ-142：面板改为受控折叠容器，收起状态用 aria-expanded 表达
+    expect(html).toContain('aria-expanded="false"');
     // 面板头部会把摘要再写一遍（也含工具名），块顺序只在面板正文里比较
-    const panelBody = html.slice(html.indexOf("</summary>"), panelEnd);
+    const panelBody = parsePanelBody(html);
     const thought1 = panelBody.indexOf("先看目录");
     const tool = panelBody.indexOf("list_dir");
     const thought2 = panelBody.indexOf("可以建计划了");
@@ -368,9 +398,10 @@ describe("MessageBubble timeline", () => {
     expect(tool).toBeGreaterThan(thought1);
     expect(thought2).toBeGreaterThan(tool);
     // 计划卡与正文留在面板外，位置仍按原始块顺序
+    expect(panelBody).not.toContain("调研方案");
+    expect(panelBody).not.toContain("请确认后开始");
     const plan = html.indexOf("调研方案");
     const text = html.indexOf("请确认后开始");
-    expect(plan).toBeGreaterThan(panelEnd);
     expect(text).toBeGreaterThan(plan);
     expect(html).not.toContain("旧字段不应单独成块");
     expect(html).toContain("回复确认后开始");
@@ -762,12 +793,11 @@ describe("MessageBubble process fold", () => {
     expect(html).toContain("执行过程");
     expect(html).toContain("read_file ×2");
     expect(html).toContain("ui/package.json");
-    expect(html).not.toMatch(/<details[^>]*\sopen/);
-    const panelEnd = html.indexOf("</details>");
-    expect(panelEnd).toBeGreaterThan(-1);
-    expect(html.indexOf("我先读配置。")).toBeLessThan(panelEnd);
-    expect(html.indexOf("再核对文案")).toBeLessThan(panelEnd);
-    expect(html.indexOf("最终结论")).toBeGreaterThan(panelEnd);
+    expect(html).toContain('aria-expanded="false"');
+    const panelBody = parsePanelBody(html);
+    expect(panelBody).toContain("我先读配置。");
+    expect(panelBody).toContain("再核对文案");
+    expect(panelBody).not.toContain("最终结论");
   });
 
   it("keeps the live timeline unfolded while the turn is still streaming", () => {
@@ -807,9 +837,9 @@ describe("MessageBubble process fold", () => {
     expect(html).toContain("执行过程");
     // 计划卡不属于过程，连同它顶替掉的 create_plan 一起留在面板外
     expect(html).not.toContain("create_plan");
-    const panelEnd = html.indexOf("</details>");
-    expect(html.indexOf("调研方案")).toBeGreaterThan(panelEnd);
-    expect(html.indexOf("请确认后开始")).toBeGreaterThan(panelEnd);
+    const panelBody = parsePanelBody(html);
+    expect(panelBody).not.toContain("调研方案");
+    expect(panelBody).not.toContain("请确认后开始");
   });
 
   it("does not fold a message whose lifecycle tool became a card", () => {
@@ -859,7 +889,7 @@ describe("MessageBubble process fold", () => {
         }}
       />,
     );
-    expect(html).toMatch(/<details[^>]*\sopen/);
+    expect(html).toContain('aria-expanded="true"');
     expect(html).toContain("1 个工具报错");
     expect(html).toContain("npx tsc --noEmit");
   });
@@ -877,7 +907,7 @@ describe("MessageBubble process fold", () => {
         }}
       />,
     );
-    expect(html).toMatch(/<details[^>]*\sopen/);
+    expect(html).toContain('aria-expanded="true"');
     expect(html).toContain("执行被停止");
   });
 });

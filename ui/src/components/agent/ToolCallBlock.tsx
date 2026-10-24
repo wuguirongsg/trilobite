@@ -9,6 +9,9 @@ import type { ToolCall } from "./types";
 
 // ── 可折叠工具调用块 ──────────────────────────────────────────
 
+/** 与 .tlb-collapse 的 220ms 高度过渡对齐，多留 20ms 余量。 */
+const COLLAPSE_UNMOUNT_MS = 240;
+
 function browserTarget(value: unknown): string {
   if (typeof value !== "string" || !value.trim()) return "";
   try {
@@ -47,6 +50,20 @@ function browserAction(input: Record<string, unknown>, t: TFunction): string {
 export function ToolCallBlock({ tc }: { tc: ToolCall }) {
   const t = useT();
   const [expanded, setExpanded] = useState(tc.status !== "done");
+  // 只有展开态才挂载输入/输出区。收起后必须真正卸载：URL 的 query
+  //（可能含 token）在收起卡片里也不该留在 DOM 里，否则与 browserTarget 的脱敏冲突。
+  // 但折叠过渡期间需要内容撑高度，所以等动画结束再卸载。
+  const [mounted, setMounted] = useState(tc.status !== "done");
+
+  useEffect(() => {
+    if (expanded) {
+      setMounted(true);
+      return;
+    }
+    if (!mounted) return;
+    const timer = setTimeout(() => setMounted(false), COLLAPSE_UNMOUNT_MS);
+    return () => clearTimeout(timer);
+  }, [expanded, mounted]);
 
   useEffect(() => {
     if (tc.status === "running" || tc.status === "error") setExpanded(true);
@@ -74,7 +91,7 @@ export function ToolCallBlock({ tc }: { tc: ToolCall }) {
   const totalRemoved = files.reduce((sum, f) => sum + f.removed, 0);
 
   return (
-    <div className="rounded-lg border border-outline-variant/40 bg-surface text-xs overflow-hidden font-mono shadow-sm hover:border-secondary/50 transition">
+    <div className="tlb-block-in rounded-lg border border-outline-variant/40 bg-surface text-xs overflow-hidden font-mono shadow-sm hover:border-secondary/50 transition">
       <button
         onClick={() => setExpanded((v) => !v)}
         title={tc.name}
@@ -115,7 +132,8 @@ export function ToolCallBlock({ tc }: { tc: ToolCall }) {
         />
       </button>
 
-      {expanded && (
+      <div className="tlb-collapse" data-collapsed={expanded ? "false" : "true"}>
+        {mounted && (
         <div className="border-t border-outline-variant/20 px-3 pb-2.5 pt-2 space-y-2 bg-surface-container-lowest/50">
           {files.length > 0 && (
             <div className="space-y-2">
@@ -145,7 +163,8 @@ export function ToolCallBlock({ tc }: { tc: ToolCall }) {
             </div>
           )}
         </div>
-      )}
+        )}
+      </div>
     </div>
   );
 }
@@ -169,7 +188,7 @@ export function ToolCallGroup({ tools, streaming }: { tools: ToolCall[]; streami
   const summary = summarizeToolCalls(tools);
 
   return (
-    <div className="w-full rounded-lg border border-outline-variant/40 bg-surface text-xs overflow-hidden font-mono shadow-sm">
+    <div className="tlb-block-in w-full rounded-lg border border-outline-variant/40 bg-surface text-xs overflow-hidden font-mono shadow-sm">
       <button
         type="button"
         onClick={() => setOpen((value) => !value)}
@@ -189,10 +208,12 @@ export function ToolCallGroup({ tools, streaming }: { tools: ToolCall[]; streami
           className={`text-on-surface-variant/40 transition-transform duration-200 ${open ? "rotate-180" : ""}`}
         />
       </button>
-      <div className={`border-t border-outline-variant/20 p-1.5 space-y-1.5 bg-surface-container-lowest/50 ${open ? "" : "hidden"}`}>
-        {tools.map((tool, index) => (
-          <ToolCallBlock key={`${tool.name}-${index}`} tc={tool} />
-        ))}
+      <div className="tlb-collapse" data-collapsed={open ? "false" : "true"}>
+        <div className="border-t border-outline-variant/20 p-1.5 space-y-1.5 bg-surface-container-lowest/50">
+          {tools.map((tool, index) => (
+            <ToolCallBlock key={`${tool.name}-${index}`} tc={tool} />
+          ))}
+        </div>
       </div>
     </div>
   );

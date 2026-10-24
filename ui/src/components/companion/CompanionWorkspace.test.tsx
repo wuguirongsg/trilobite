@@ -88,10 +88,11 @@ const message = (conversationId: string, threadId: string, seq: number, sender: 
   task_revision: 0, project_id: null, binding_version: null, created_at: 1_700_000_000,
 });
 
-/** jsdom 不实现 summary 点击：直接改 open 并派发 toggle，等价于用户展开折叠面板。 */
-function expandFold(details: HTMLDetailsElement) {
-  details.open = true;
-  details.dispatchEvent(new Event("toggle"));
+/** 过程面板已改为受控组件（REQ-142）：直接改 open 不再生效，改为点击面板头部按钮。 */
+function expandFold(fold: HTMLElement) {
+  fold.querySelector<HTMLButtonElement>("button")?.dispatchEvent(
+    new MouseEvent("click", { bubbles: true }),
+  );
 }
 
 describe("CompanionWorkspace", () => {
@@ -374,9 +375,9 @@ describe("CompanionWorkspace", () => {
     expect(right.textContent).toContain("a_shell");
     expect(right.textContent).not.toContain("b_search");
     // 历史执行过程默认折叠且不挂载子块（REQ-132）：点开后才回看思考与工具细节。
-    const bFold = middle.querySelector<HTMLDetailsElement>(".companion-workspace__run-trace details")!;
-    const aFold = right.querySelector<HTMLDetailsElement>(".companion-workspace__run-trace details")!;
-    expect(bFold.open).toBe(false);
+    const bFold = middle.querySelector<HTMLElement>(".companion-workspace__run-trace [data-process-fold]")!;
+    const aFold = right.querySelector<HTMLElement>(".companion-workspace__run-trace [data-process-fold]")!;
+    expect(bFold.querySelector("button")?.getAttribute("aria-expanded")).toBe("false");
     expect(bFold.textContent).not.toContain("先检查代码");
     expect(aFold.textContent).not.toContain("先检查代码");
     await act(async () => { expandFold(bFold); expandFold(aFold); });

@@ -159,8 +159,9 @@ const TONE = {
 /**
  * 折叠外壳：默认收起，点击展开。
  *
- * 用原生 `<details>` 而不是受控 state，展开状态由浏览器自己维护，
- * 流式追加、消息重渲染都不会把用户手动展开的面板重新收回去。
+ * 曾经用原生 `<details>`：展开状态由浏览器维护，但开合只能瞬间切换（内容一帧内
+ * 消失/出现），这正是对话时间线上下跳动的来源之一。改为受控 state + .tlb-collapse
+ * 高度过渡后，"用户手动展开不被流式追加收回" 由「只在 defaultOpen 翻转时同步」保证。
  */
 export function ProcessFold({
   summary,
@@ -173,7 +174,7 @@ export function ProcessFold({
   /**
    * 收起时不挂载子块（默认挂载，保持主聊天界面既有行为）。
    *
-   * 长历史里每轮的工具调用与思考都是重内容：即使 `<details>` 收起，DOM 仍在文档里，
+   * 长历史里每轮的工具调用与思考都是重内容：即使面板收起，DOM 仍在文档里，
    * 滚动与重渲染都要为它们付代价。惰性模式只在用户第一次展开时挂载，之后保持挂载
    * （再次收起不卸载，避免反复重挂）。展开状态仍由浏览器维护，流式追加不会把面板收回。
    */
@@ -181,11 +182,22 @@ export function ProcessFold({
   children: ReactNode;
 }) {
   const t = useT();
+  const [open, setOpen] = useState(Boolean(defaultOpen));
   const [mounted, setMounted] = useState(() => !lazy || Boolean(defaultOpen));
 
+  // 与原生 <details> 的 open 属性语义对齐：defaultOpen 翻转时同步开合。
+  // 依赖是布尔值本身，所以在配置稳定时用户手动收起的意图不会被重渲染覆盖。
   useEffect(() => {
+    setOpen(Boolean(defaultOpen));
     if (defaultOpen) setMounted(true);
   }, [defaultOpen]);
+
+  const toggleFold = () => {
+    setOpen((prev) => {
+      if (!prev) setMounted(true);
+      return !prev;
+    });
+  };
 
   const tone = TONE[summary.outcome];
   const text = processSummaryText(summary, t);
@@ -199,13 +211,15 @@ export function ProcessFold({
         : "";
 
   return (
-    <details
-      className={`group w-full rounded-lg border ${tone.border} bg-surface text-on-surface-variant overflow-hidden font-mono text-xs shadow-sm`}
-      {...(defaultOpen ? { open: true } : {})}
-      onToggle={lazy ? (event) => { if (event.currentTarget.open) setMounted(true); } : undefined}
+    <div
+      data-process-fold=""
+      className={`tlb-block-in w-full rounded-lg border ${tone.border} bg-surface text-on-surface-variant overflow-hidden font-mono text-xs shadow-sm`}
     >
-      <summary
-        className="w-full flex items-center justify-between gap-2 px-3 py-1.5 text-[10px] font-semibold tracking-wider hover:bg-surface-container/60 transition-colors cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden"
+      <button
+        type="button"
+        onClick={toggleFold}
+        aria-expanded={open}
+        className="w-full flex items-center justify-between gap-2 px-3 py-1.5 text-[10px] font-semibold tracking-wider hover:bg-surface-container/60 transition-colors cursor-pointer select-none text-left"
         title={text}
       >
         <span className="flex items-center gap-1.5 min-w-0 flex-1">
@@ -222,12 +236,16 @@ export function ProcessFold({
         </span>
         <ChevronDown
           size={12}
-          className="shrink-0 opacity-70 transition-transform group-open:rotate-180"
+          className={`shrink-0 opacity-70 transition-transform duration-200 ${open ? "rotate-180" : ""}`}
         />
-      </summary>
-      <div className="flex flex-col gap-2 border-t border-outline-variant/20 px-3 pt-2 pb-2">
-        {mounted ? children : null}
+      </button>
+      {/* 收起时保留 DOM，只压高度：否则每次开合都重新挂载整组工具卡片，
+          观感就是内容闪一下再出现。lazy 模式下首次展开前才真正不挂载。 */}
+      <div className="tlb-collapse" data-collapsed={open ? "false" : "true"}>
+        <div data-process-body="" className="flex flex-col gap-2 border-t border-outline-variant/20 px-3 pt-2 pb-2">
+          {mounted ? children : null}
+        </div>
       </div>
-    </details>
+    </div>
   );
 }
