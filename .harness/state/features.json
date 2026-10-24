@@ -9,7 +9,10 @@
       "priority": "P1",
       "description": "每个长期目标对应独立可交互的 B 自主会话，消息轨迹与 A 回执按目标阶段路由",
       "acceptance": "新增生效目标自动有稳定会话；用户插话与模型上下文不串目标或旧阶段；B/A工具轨迹和结果回到所属目标；旧home历史及在途作用域不丢不重放；目标管理可跳转，普通聊天保留；全局停止和I04公平调度及A限流不变，重启映射稳定。",
-      "depends_on": ["feat-companion-goal-context-phases", "feat-companion-weighted-goal-scheduling"],
+      "depends_on": [
+        "feat-companion-goal-context-phases",
+        "feat-companion-weighted-goal-scheduling"
+      ],
       "passes": true
     },
     {
@@ -1995,6 +1998,38 @@
         "feat-companion-goal-evaluation"
       ],
       "passes": true
+    },
+    {
+      "id": "feat-companion-goal-work-ledger",
+      "priority": "P1",
+      "description": "B 自主管理每目标阶段的通用工作账本和可恢复检查点",
+      "acceptance": "账本内容由B决定；提供有界索引、按需详情、追加与原子检查点工具；系统维护身份/时间/运行关联、幂等和修订冲突；重启恢复，目标阶段隔离，旧阶段不可更新，不将手写总结当工具事实。",
+      "depends_on": [
+        "feat-companion-goal-context-phases",
+        "feat-companion-goal-conversations"
+      ],
+      "passes": false
+    },
+    {
+      "id": "feat-companion-goal-procedure-authoring",
+      "priority": "P1",
+      "description": "B 根据目标生成或复用技能式工作流程并告知用户，支持对话中修订",
+      "acceptance": "工作流程描述动作、产物、核验和持续方式，版本持久且公开告知；目标插话可调整流程，旧阶段/并发修订拒绝；不改变主目标与授权，常规工作无需新增逐项审批。",
+      "depends_on": [
+        "feat-companion-goal-work-ledger"
+      ],
+      "passes": false
+    },
+    {
+      "id": "feat-companion-goal-procedure-execution",
+      "priority": "P1",
+      "description": "B/A 按目标流程执行核验并反馈修订，周期目标持续唤醒且成熟流程可复用",
+      "acceptance": "有效流程进入B/A上下文，任务关联流程版本；旧版本回执先核对；真实结果与核验写账本；持续或周期目标一轮结束仍保留目标并按时间恢复，停止/资源公平性不变；有实际验证的流程方可沉淀复用，默认自我改进作为一种流程。",
+      "depends_on": [
+        "feat-companion-goal-procedure-authoring",
+        "feat-companion-weighted-goal-scheduling"
+      ],
+      "passes": false
     }
   ]
 }
