@@ -100,6 +100,8 @@ class CompanionGoalStore:
             phases.migrate(conn)
             from tlb_agent.core.companion_work_ledger import migrate as migrate_work
             migrate_work(conn)
+            from tlb_agent.core.companion_procedures import migrate as migrate_procedures
+            migrate_procedures(conn)
             from tlb_agent.core.companion_goal_conversations import migrate
             migrate(conn)
 

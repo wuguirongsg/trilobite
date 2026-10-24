@@ -372,6 +372,7 @@ class CompanionBProcessor:
         goal = goal_for_conversation(goals, conversation_id)
         if goal:
             from tlb_agent.core.companion_work_ledger import WorkLedger
+            from tlb_agent.core.companion_procedures import ProcedureStore
             with goals.connect() as conn:
                 rowid = conn.execute('SELECT rowid FROM companion_messages WHERE message_id=?', (trigger['message_id'],)).fetchone()[0]
             history = self.store.goal_context(goal['goal_id'], goal['phase_id'], through_rowid=rowid)
@@ -379,12 +380,15 @@ class CompanionBProcessor:
                                 'message_id': trigger['message_id']},
                     'goal_agenda': [goal], 'current_goal': goal, 'plan': goals.nodes(goal['goal_id']),
                     'work_ledger': WorkLedger(goals).context(goal['goal_id'], goal['phase_id']),
+                    'working_procedure': ProcedureStore(goals).current(goal['goal_id'], goal['phase_id']),
                     'messages': [{'source': m['sender'], 'kind': m['kind'], 'content': m['content'][:3000]} for m in history],
                     'tasks': [t for t in self.store.recent_tasks(conversation_id) if goals.task_is_current(t['task_id'])],
                     'b_long_term_desire': {'desire_id': goal['goal_id'], 'statement': goal['statement'],
                                            'status': goal['status'], 'enabled': self.desires.state()['enabled']},
                     'conversation_rules': '本会话只讨论当前目标。询问进度可直接答复；补充要求记录到本目标。'
                       '任务推进由统一目标调度器在启用且本目标有效时执行，不另建游离目标的A任务。'
+                      '用户要求调整工作方法时用 goal_procedure 保存修订并告知；通过 goal_work_ledger 记录补充。'
+                      '流程不改变主目标；没有提出流程修改时不要重写。常规工作无需逐项询问。'
                       '不要在此轮落实自主项目修改；需要修改目标定义时仅提出本目标的待确认修订，不能改别的目标。'}
         context = [m for m in self.store.recent_b_context(conversation_id, before=trigger)
                    if m["kind"] not in {"goal_update", "goal_failure", "autonomy_update"}

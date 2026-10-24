@@ -2018,7 +2018,7 @@
       "depends_on": [
         "feat-companion-goal-work-ledger"
       ],
-      "passes": false
+      "passes": true
     },
     {
       "id": "feat-companion-goal-procedure-execution",

@@ -22,6 +22,17 @@ def user_goal(store, statement="修复工具错误", **extra):
     return store.save_user(statement=statement, success_signal="可复现测试通过", **extra)
 
 
+def prepare_execution_procedure(store, goal):
+    # Existing tests below exercise execution after method preparation. The new
+    # first-turn authoring path has its own integration test.
+    from tlb_agent.core.companion_procedures import ProcedureStore, DEFAULT_PROCEDURE
+    procedures = ProcedureStore(store)
+    if procedures.current(goal['goal_id'], goal['phase_id']) is None:
+        procedures.publish(goal['goal_id'], goal['phase_id'],
+            {**DEFAULT_PROCEDURE.model_dump(), 'mode': 'once'}, expected_revision=0,
+            reason='测试中已完成方法准备', request_key='fixture')
+
+
 def test_multiple_user_roots_default_is_fixed_and_drafts_require_confirmation(tmp_path):
     path = tmp_path / "goals.db"
     store = CompanionGoalStore(path)
@@ -196,6 +207,7 @@ def runtime_env(tmp_path, monkeypatch):
 
 
 def run_cycle(runtime, goal, node=None, observations=None):
+    prepare_execution_procedure(runtime.store, goal)
     observations = observations or []
     req = ChatRequest(session_id=HOME_CONVERSATION_ID, messages=[], origin="inner_b")
     req.turn_id = req.run_id
@@ -369,6 +381,7 @@ def test_real_supervisor_records_goal_cycle_and_releases_b_lane(runtime_env, mon
         return GoalCycleDecision(action="plan", reason="已拆解", public_update="计划已持久化", steps=[step()])
     monkeypatch.setattr(companion_autonomy, "_structured", decide)
     goal = user_goal(runtime.store)
+    prepare_execution_procedure(runtime.store, goal)
     async def exercise():
         chat_admission.reset()
         await controller.tick()

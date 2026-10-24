@@ -16,6 +16,7 @@ from tlb_agent.core.chat_observer import observe_chat
 from tlb_agent.core.chat_run_supervisor import get_chat_supervisor
 from tlb_agent.core.models import ChatMessage, ChatRequest
 from tlb_agent.core.companion_goal_phases import GoalExecution, bind_execution
+from tlb_agent.core.companion_procedures import ProcedureStore, GoalProcedure, PROCEDURE_GUIDE, PREPARATION_GUIDE
 
 
 class GoalStep(BaseModel):
@@ -67,7 +68,8 @@ GOAL_GUIDE = (
     "work_ledger 是本目标的工作账本索引和检查点；先接续已有进度，按需调用 goal_work_ledger 读取详情。"
     "由你决定有价值的记录、来源标记、成果与下一步，用 append 或 checkpoint 保存；不按行业固定字段。"
     "checkpoint 使用当前 checkpoint_revision 和稳定 request_key；资料变化先核对，记录不代表事实已验证。"
-    "先发现问题和归因，再拆子目标。默认目标只接受 main-run 证据，项目存在或零任务不是缺陷。"
+    "根据当前目标的工作流程观察、分析、执行、核验与记录；研究/监控/管理等按目标产出，不强制改系统。"
+    "默认自我改进目标先发现问题和归因再拆子目标，只接受 main-run 证据，项目存在或零任务不是缺陷。"
     "historical_run_metadata 只含历史执行统计，没有原对话语境；重复工具次数或失败标记只是调查线索，"
     "不能直接断言系统缺陷。先核实是否已修复、是否环境原因；证据不足则明确等待。"
     "必须区分系统缺陷、环境故障、用户操作和模型偶发错误；证据不足则等待，不能制造工作。"
@@ -105,6 +107,7 @@ class CompanionGoalRuntime:
     def __init__(self, controller):
         self.controller = controller
         self.store = CompanionGoalStore(controller.messages.db_path)
+        self.procedures = ProcedureStore(self.store)
 
     def task(self, task_id: str) -> dict:
         with self.store.connect() as conn:
@@ -137,6 +140,7 @@ class CompanionGoalRuntime:
         self.reconcile()
         if not self.controller.desires.state()["enabled"]:
             return
+        self.procedures.announce_pending(self.controller.messages)
         from tlb_agent.core.companion_a import get_companion_a_processor
         for task_id in self.controller.messages.pending_a_tasks():
             get_companion_a_processor().kick(task_id)
@@ -256,6 +260,7 @@ class CompanionGoalRuntime:
         from tlb_agent.core.companion_work_ledger import WorkLedger
         payload = {"source": "b_goal_runtime", "goal": goal, "current_node": node,
                    "work_ledger": WorkLedger(self.store).context(goal['goal_id'], goal['phase_id']),
+                   "working_procedure": self.procedures.current(goal['goal_id'], goal['phase_id']),
                    "action_policy": decisions.policies.get(goal["goal_id"]),
                    "human_decisions": decisions.for_goal(goal["goal_id"], goal["phase_id"]),
                    "plan": self.store.nodes(goal["goal_id"]), "evidence": self.evidence(goal, node, observations),
@@ -266,6 +271,8 @@ class CompanionGoalRuntime:
                           turn_id=f"b-goal:{goal['goal_id']}:{goal['version']}:{goal['cycle_no'] + 1}",
                           messages=[ChatMessage(role="user", content=json.dumps(payload, ensure_ascii=False))],
                           plugin_prompts=[GOAL_GUIDE])
+        if payload['working_procedure'] is None:
+            req.plugin_prompts.append(PREPARATION_GUIDE)
         result = await get_chat_supervisor().start_companion_lane(
             req, role="b", expected_scope=scope,
             runner=lambda active: self.run_cycle(active, goal, node, observations, payload))
@@ -373,6 +380,20 @@ class CompanionGoalRuntime:
         payload = {**payload, "react_report": "".join(report)[-16000:], "current_tools": tools}
         from tlb_agent.core.companion_goal_phases import validate_execution
         validate_execution()
+        if payload.get('working_procedure') is None and self.procedures.current(goal['goal_id'], goal['phase_id']) is None:
+            procedure = await _structured(req.session_id, req._run_llm_config, GoalProcedure, PROCEDURE_GUIDE, payload)
+            validate_execution()
+            if not isinstance(procedure, GoalProcedure):
+                raise ValueError('invalid_goal_procedure')
+            self.procedures.publish(goal['goal_id'], goal['phase_id'], procedure.model_dump(), expected_revision=0,
+                reason='根据目标与本轮调查形成初版工作流程', request_key=f'prepare:{req.run_id}', run_id=req.run_id)
+            self.procedures.announce_pending(self.controller.messages)
+            if node:
+                self.store.finish_node(node['node_id'], 'ready', '流程已形成，下一轮核对任务计划', [], run_id=req.run_id)
+            self.store.defer(goal['goal_id'], '工作流程已告知，准备按流程推进', phase_id=goal['phase_id'], delay=0, stage='plan')
+            yield {'type': 'companion_goal_procedure', 'goal_id': goal['goal_id']}
+            yield {'type': 'done'}
+            return
         decision = await _structured(req.session_id, req._run_llm_config, GoalCycleDecision, DECISION_GUIDE, payload)
         validate_execution()
         if not isinstance(decision, GoalCycleDecision):

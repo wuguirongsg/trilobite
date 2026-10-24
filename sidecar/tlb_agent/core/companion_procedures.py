@@ -1,0 +1,141 @@
+"""Versioned goal-specific working methods, not executable permissions."""
+from __future__ import annotations
+
+import json
+import time
+import uuid
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+from tlb_agent.core.companion_work_ledger import check_phase, encoded
+
+
+class GoalProcedure(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    approach: str = Field(min_length=1, max_length=6000, description='Concrete workflow, steps and B/A responsibilities; Markdown allowed')
+    information_sources: list[str] = Field(min_length=1, max_length=12)
+    actions: list[str] = Field(min_length=1, max_length=12, description='Actions within existing authorization; mention matters needing user direction')
+    deliverables: list[str] = Field(min_length=1, max_length=12)
+    verification: str = Field(min_length=1, max_length=3000)
+    mode: Literal['once', 'periodic', 'continuous']
+    interval_seconds: int = Field(default=3600, ge=60, le=2592000)
+    template_id: str | None = Field(default=None, max_length=128)
+
+
+DEFAULT_PROCEDURE = GoalProcedure(
+    title='基于真实使用证据持续改进 Trilobite',
+    approach='1. 增量观察主 Agent 的真实对话和执行，结合工作账本定位线索。\n'
+             '2. 核对当前实现和既有技能，区分系统、环境、模型和意图变化，归并已有问题。\n'
+             '3. 拆出有证据和验收方法的子任务，优先委派 A。\n'
+             '4. 核验实际结果与成本，记录下一步；没有新证据时等待。',
+    information_sources=['已授权主智能体运行与用户可见历史', '相关项目、任务和运行日志'],
+    actions=['自主调查、分析并整理提案，按已有授权执行常规工作',
+             '实质界面或自身运行代码变更先征求用户意见；代码进化保留隔离变体、代际、评测和回退'],
+    deliverables=['有来源的问题与改进记录', '经核验的成果或明确待决定的方案'],
+    verification='对照真实执行证据复现并核验，不把提案或 A 自述当作验收，不因项目零任务制造需求。',
+    mode='continuous', interval_seconds=900, template_id='builtin:self-improvement')
+
+PROCEDURE_GUIDE = (
+    '为给定目标形成可直接向用户说明的工作流程。先考虑现有模板/已加载技能，能复用则调整；'
+    '根据目标细化观察、分析、执行/委派A、核验、记录与等待，不把所有目标套成改代码或查系统问题。'
+    '写明信息来源、可自主行动及需用户决定的事项、产物、验收、失败处理和B/A分工。'
+    '一次性交付用once，周期交付用periodic，持续观察/监控用continuous，设置合理interval_seconds。'
+    '来源和工具不可用时明确调查/等待，不编造已接入能力。流程不改变主目标，不产生额外授权。'
+    '保持方法简明；用户后续可调整。常规已授权工作无需逐项审批。不要输出隐藏思维链。'
+)
+PREPARATION_GUIDE = (
+    '本轮是目标流程准备轮：只进行形成工作方法所需的有限调查和技能检索，不落实业务修改/对外动作或派发任务。'
+    '结合用户目标、已有技能/模板和可用工具说明具体方法，接下来由系统持久发布流程给用户。'
+)
+
+
+def migrate(conn):
+    conn.executescript('''CREATE TABLE IF NOT EXISTS companion_goal_procedures (
+        procedure_id TEXT PRIMARY KEY, goal_id TEXT NOT NULL, phase_id TEXT NOT NULL,
+        revision INTEGER NOT NULL, body_json TEXT NOT NULL, reason TEXT NOT NULL,
+        run_id TEXT, request_key TEXT NOT NULL, announced_at REAL, created_at REAL NOT NULL,
+        UNIQUE(goal_id,phase_id,revision), UNIQUE(goal_id,phase_id,request_key)
+    );''')
+    from tlb_agent.core.companion_goals import DEFAULT_GOAL_ID
+    goal = conn.execute('SELECT phase_id FROM companion_goals WHERE goal_id=?', (DEFAULT_GOAL_ID,)).fetchone()
+    if goal:
+        conn.execute('INSERT OR IGNORE INTO companion_goal_procedures VALUES (?,?,?,?,?,?,?,?,NULL,?)',
+            (str(uuid.uuid4()), DEFAULT_GOAL_ID, goal[0], 1, encoded(DEFAULT_PROCEDURE.model_dump()),
+             '内置默认流程，用户可以在目标会话中调整工作方法', None, 'builtin', time.time()))
+
+
+class ProcedureStore:
+    def __init__(self, store):
+        self.store = store
+
+    @staticmethod
+    def decode(row):
+        return {**dict(row), 'procedure': json.loads(row['body_json'])} if row else None
+
+    def current(self, goal_id, phase_id):
+        with self.store.connect() as conn:
+            check_phase(conn, goal_id, phase_id)
+            row = conn.execute('SELECT * FROM companion_goal_procedures WHERE goal_id=? AND phase_id=? '
+                               'ORDER BY revision DESC LIMIT 1', (goal_id, phase_id)).fetchone()
+        value = self.decode(row)
+        if value: value.pop('body_json')
+        return value
+
+    def publish(self, goal_id, phase_id, procedure, *, expected_revision, reason, request_key, run_id=None):
+        body = encoded(GoalProcedure.model_validate(procedure).model_dump())
+        if type(expected_revision) is not int or expected_revision < 0 or not reason.strip() or len(reason) > 2000 \
+                or not request_key.strip() or len(request_key) > 160:
+            raise ValueError('invalid_procedure_revision')
+        if len(render({'procedure': json.loads(body), 'revision': expected_revision+1, 'reason': reason})) > 15000:
+            raise ValueError('procedure_too_large')
+        with self.store.connect() as conn:
+            conn.execute('BEGIN IMMEDIATE')
+            check_phase(conn, goal_id, phase_id, write=True)
+            old = conn.execute('SELECT * FROM companion_goal_procedures WHERE goal_id=? AND phase_id=? AND request_key=?',
+                               (goal_id, phase_id, request_key)).fetchone()
+            if old:
+                if old['body_json'] != body or old['reason'] != reason or old['revision'] != expected_revision + 1:
+                    raise ValueError('procedure_idempotency_conflict')
+                value = self.decode(old)
+                value.pop('body_json')
+                return value
+            revision = conn.execute('SELECT COALESCE(MAX(revision),0) FROM companion_goal_procedures '
+                                    'WHERE goal_id=? AND phase_id=?', (goal_id, phase_id)).fetchone()[0]
+            if revision != expected_revision:
+                raise ValueError('procedure_revision_conflict')
+            pid = str(uuid.uuid4())
+            conn.execute('INSERT INTO companion_goal_procedures VALUES (?,?,?,?,?,?,?,?,NULL,?)',
+                (pid, goal_id, phase_id, revision+1, body, reason, run_id, request_key, time.time()))
+            self.store.event(conn, goal_id, 'procedure_published', {'procedure_id': pid, 'revision': revision+1, 'reason': reason})
+            # A user refinement can wake an idle target, while paused targets stay paused.
+            conn.execute("UPDATE companion_goals SET next_wake_at=NULL,stage='reconcile',reason=? WHERE goal_id=? "
+                         "AND phase_id=? AND stage IN ('observe','wait')", ('流程已修订，下一轮先核对计划', goal_id, phase_id))
+        return self.current(goal_id, phase_id)
+
+    def announce_pending(self, messages):
+        from tlb_agent.core.companion_goal_conversations import conversation_id, bind_speech_phase
+        from tlb_agent.core.companion_goal_phases import bind_execution
+        with self.store.connect() as conn:
+            rows = conn.execute('SELECT p.* FROM companion_goal_procedures p JOIN companion_goals g ON '
+                "g.goal_id=p.goal_id AND g.phase_id=p.phase_id WHERE p.announced_at IS NULL AND g.status IN ('active','paused') "
+                'ORDER BY p.created_at LIMIT 16').fetchall()
+        for row in rows:
+            value = self.decode(row)
+            with bind_execution(None), bind_speech_phase(row['goal_id'], row['phase_id'], self.store.db_path):
+                messages.append_agent(conversation_id=conversation_id(row['goal_id']), task_id=None,
+                    channel='user_b', sender='agent_b', kind='goal_procedure', content=render(value),
+                    idempotency_key=f"goal-procedure:{row['procedure_id']}")
+            with self.store.connect() as conn:
+                conn.execute('UPDATE companion_goal_procedures SET announced_at=? WHERE procedure_id=?', (time.time(), row['procedure_id']))
+
+
+def render(value):
+    p = value['procedure']
+    mode = {'once': '一次性交付', 'periodic': '周期执行', 'continuous': '持续观察与推进'}[p['mode']]
+    lines = lambda items: '\n'.join('- ' + x for x in items)
+    return (f"### 目标工作流程 · v{value['revision']}\n\n**{p['title']}**\n\n{p['approach']}\n\n"
+        f"**信息来源**\n{lines(p['information_sources'])}\n\n**行动范围**\n{lines(p['actions'])}\n\n"
+        f"**交付成果**\n{lines(p['deliverables'])}\n\n**结果核验**\n{p['verification']}\n\n"
+        f"**持续方式**：{mode}" + (f"；每轮完成后约 {p['interval_seconds']} 秒再检查" if p['mode'] != 'once' else '') +
+        f"\n\n调整依据：{value['reason']}\n\n你可以直接在此对话中提出调整。常规工作按已有授权推进；需要重大决定的事项会单独说明。")

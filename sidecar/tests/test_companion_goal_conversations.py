@@ -231,6 +231,10 @@ def test_real_b_delegation_and_a_admission_use_goal_parent_and_own_host_grant(en
     from tlb_agent.core.chat_admission import chat_admission
     messages, goals, supervisor, _, roots = env
     goal = roots[0]; cid = conversation_id(goal['goal_id'])
+    from tlb_agent.core.companion_procedures import ProcedureStore, DEFAULT_PROCEDURE
+    ProcedureStore(goals).publish(goal['goal_id'], goal['phase_id'],
+        {**DEFAULT_PROCEDURE.model_dump(), 'mode': 'once'}, expected_revision=0,
+        reason='测试执行阶段的既有流程', request_key='fixture')
     node = goals.add_plan(goal['goal_id'], 1, [{'key': 'one', 'title': '执行验证', 'success_signal': '通过', 'project_id': 'p'}], [], '计划', set())[0]
     ctrl = CompanionAutonomyController(CompanionDesireStore(messages.db_path), messages)
     monkeypatch.setattr(companion_goal_runtime, 'get_chat_supervisor', lambda: supervisor)
