@@ -1379,9 +1379,16 @@ h3 {
   opacity: 0;
 }
 
+/*
+ * 子项只需要允许被压缩，绝不在这里加 overflow: hidden。
+ *
+ * 直接子元素常常本身就是滚动区（思考正文与工具输出用的是 max-h-* + overflow-y-auto）。
+ * 本规则与 Tailwind 的 .overflow-y-auto 同为单类选择器、位置又在 utilities 之后，
+ * 一旦写 overflow: hidden 就会把它覆盖掉：滚动条消失、超出 max-height 的内容
+ * 直接被裁掉且再也滚不到。过渡期间防止内容外溢由外层 .tlb-collapse 负责。
+ */
 .tlb-collapse > * {
   min-height: 0;
-  overflow: hidden;
 }
 
 /* 新块进场：淡入 + 轻微上移。
