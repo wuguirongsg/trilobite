@@ -1,4 +1,6 @@
 # 决策索引
+[2026-10-24 11:12] DONE A 执行台浮层化（REQ-143）：右栏移出 flex 流改为 right/bottom 锚点浮层，缩略态按 1/0.55 排版再缩回（整块面板等比缩小）、点开放大，标题栏拖动 + 右下角把手改尺寸并持久化，最小化收进 B 头部常驻任务栏可恢复；移除右栏分栏/边缘滑出/窄屏抽屉。tsc/UI65/vite build 通过，全量 622 passed（ProjectSwitcher localStorage 用例为既有环境失败），原生观感待用户确认，最大化留 REQ-144 → sessions/2026-10-24-1112.md
+
 [2026-10-24 10:40] DECISION/proposed B 自主管理通用账本、按目标生成/复用技能式流程并告知用户：I05账本、I06流程形成/沟通、I07执行/核验/修订/沉淀；系统保留事实/恢复/触发/授权底座，日常动作不逐项审批，仅设计未实现 → decisions/2026-10-24-companion-agent-ledger-playbooks.md
 
 [2026-10-24 10:23] DECISION/proposed 用户目标的通用能力与默认自我改进分层：I05 扩展来源机制、I06 通用循环与默认协议区分、I07 保留进化专项/业务成果另拆、I08 覆盖不同目标模式；仅讨论，未改实现与 features → decisions/2026-10-24-companion-general-goal-capabilities.md
