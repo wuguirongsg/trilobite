@@ -1,6 +1,6 @@
 # B 自主管理通用账本与目标技能流程
 
-日期：2026-10-24。阶段：DESIGN；状态：proposed。记录用户进一步建议与评估，未实施代码、未修订 feature 定义/完成状态。
+日期：2026-10-24。阶段：DESIGN → BUILD；状态：用户已确认实施，通用能力第一版已落地。下文保留讨论基线，最新交付见 `docs/testing/2026-10-24-companion-ledger-procedures.md`；旧 feature 定义不改，新通用能力独立登记。
 
 ## 用户建议
 
