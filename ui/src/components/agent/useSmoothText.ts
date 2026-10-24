@@ -14,17 +14,44 @@ import { useEffect, useRef, useState } from "react";
  * 3. 尊重 prefers-reduced-motion —— 与 .tlb-collapse / .tlb-block-in 的降级策略一致。
  */
 
-/** 揭示帧间隔：约 30fps。固定节奏比跟随 chunk 更稳，也避免每帧全量重解析 markdown。 */
-const FRAME_INTERVAL_MS = 32;
+/**
+ * 揭示帧间隔：约 20fps。
+ *
+ * 每揭示一次都要把「最后一段」的 markdown 全量重新解析（marked + 代码高亮）并重建
+ * 该段 DOM，所以帧间隔直接决定流式期间的 CPU 占用。32ms 在长回答上会吃满一帧预算
+ * 导致掉帧，48ms 已经足够连贯。
+ */
+const FRAME_INTERVAL_MS = 48;
 
 /** 每帧追赶剩余量的比例：既不会一口气吐完，也不会落后到肉眼可见的延迟。 */
-const CATCH_UP_RATIO = 0.35;
+const CATCH_UP_RATIO = 0.5;
 
 /** 落后超过这么多字符就整段跳到最新，避免字幕式延迟累积。 */
-const MAX_BACKLOG_CHARS = 800;
+const MAX_BACKLOG_CHARS = 600;
 
-/** 超过这个长度的回答不做逐字揭示：全量重解析的成本已经超过观感收益。 */
+/**
+ * 单帧最小揭示量。
+ *
+ * 没有下限时，backlog 只有 1~3 个字符也会触发一次「整段重解析 + 整段 DOM 重建」，
+ * 是最不划算的情形（成本一样，观感没变化）。合并掉这类微小增量。
+ */
+const MIN_STEP_CHARS = 8;
+
+/** 超过这个长度的回答不做逐字揭示：重解析成本远大于观感收益。 */
 const MAX_SMOOTH_CHARS = 12000;
+
+/**
+ * 按文本长度拉长帧间隔。
+ *
+ * 揭示成本与已渲染文本长度近似线性（整段重解析 + 整段 DOM 重建），固定帧率在长回答
+ * 上必然掉帧。拉长间隔比直接关掉划算：观感退化成「更粗的分段」，而不是一次性跳出
+ * 一大段。
+ */
+function frameIntervalFor(length: number): number {
+  if (length > 6000) return 96;
+  if (length > 2500) return 64;
+  return FRAME_INTERVAL_MS;
+}
 
 let reducedMotion: boolean | null = null;
 
@@ -70,7 +97,7 @@ export function useSmoothText(text: string, streaming?: boolean): string {
     if (!smooth) return;
     let frame = 0;
     const tick = (now: number) => {
-      if (now - lastTickRef.current >= FRAME_INTERVAL_MS) {
+      if (now - lastTickRef.current >= frameIntervalFor(targetRef.current)) {
         lastTickRef.current = now;
         const target = targetRef.current;
         const current = shownRef.current;
@@ -80,7 +107,7 @@ export function useSmoothText(text: string, streaming?: boolean): string {
           const next =
             backlog <= 0 || backlog > MAX_BACKLOG_CHARS
               ? target
-              : current + Math.max(1, Math.ceil(backlog * CATCH_UP_RATIO));
+              : current + Math.max(MIN_STEP_CHARS, Math.ceil(backlog * CATCH_UP_RATIO));
           const clamped = Math.max(0, Math.min(target, next));
           shownRef.current = clamped;
           setShown(clamped);

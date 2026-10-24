@@ -3,14 +3,12 @@ import { useEffect, useState } from "react";
 import { useT, type TFunction } from "../../i18n";
 import { AnimatedEllipsis } from "./AnimatedEllipsis";
 import { FileDiffView } from "./DiffView";
+import { COLLAPSE_UNMOUNT_MS } from "./motion";
 import { TOOL_ACTION_KEYS, TOOL_ICONS } from "./toolMeta";
 import { summarizeToolCalls } from "./streamBlocks";
 import type { ToolCall } from "./types";
 
 // ── 可折叠工具调用块 ──────────────────────────────────────────
-
-/** 与 .tlb-collapse 的 220ms 高度过渡对齐，多留 20ms 余量。 */
-const COLLAPSE_UNMOUNT_MS = 240;
 
 function browserTarget(value: unknown): string {
   if (typeof value !== "string" || !value.trim()) return "";
