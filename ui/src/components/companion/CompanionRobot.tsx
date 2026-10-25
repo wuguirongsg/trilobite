@@ -226,7 +226,7 @@ function paintScreen(surface: ScreenSurface, mood: RobotMood, elapsed: number, s
   ctx.textAlign = "center";
   ctx.textBaseline = "alphabetic";
   ctx.fillStyle = tone;
-  ctx.font = `600 30px ${FONT_FAMILY}`;
+  ctx.font = `600 32px ${FONT_FAMILY}`;
   ctx.fillText(mood.state, w / 2, 210);
 
   // 跑马灯：整段文案循环左移，第二份接在后面保证无缝。
@@ -234,7 +234,8 @@ function paintScreen(surface: ScreenSurface, mood: RobotMood, elapsed: number, s
   ctx.beginPath();
   ctx.rect(0, 236, w, 62);
   ctx.clip();
-  ctx.font = `500 26px ${FONT_FAMILY}`;
+  // 28px / 3 倍超采样 ≈ 屏幕上的 9.3px，一行约 15 个汉字，再小就不好认了。
+  ctx.font = `500 28px ${FONT_FAMILY}`;
   ctx.textAlign = "left";
   ctx.fillStyle = "rgba(198, 255, 240, 0.86)";
   const text = `${mood.marquee}　　`;
