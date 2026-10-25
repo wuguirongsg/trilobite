@@ -109,7 +109,7 @@ export const useUiStore = create<UiStore>((set, get) => ({
   navPointer: 0,
   isReplayingHistory: false,
   sidebarPinned: localStorage.getItem("tlb-sidebar-pinned") !== "false",
-  agentPanelOpen: false,
+  agentPanelOpen: (() => { try { return localStorage.getItem("tlb-agent-panel-open") !== "false"; } catch { return true; } })(),
   agentPanelHidden: (() => { try { return localStorage.getItem("tlb-agent-panel-hidden") === "true"; } catch { return false; } })(),
   settingsTab: "llm",
   gitStatus: null,
@@ -237,17 +237,32 @@ export const useUiStore = create<UiStore>((set, get) => ({
   canGoBack: () => get().navPointer > 0,
   canGoForward: () => get().navPointer < get().navHistory.length - 1,
   // 显式打开面板时恢复常驻显示：折叠状态是「收起来」的结果，不该让再次打开也看不到面板
-  openAgentPanel: () => set({ agentPanelOpen: true, agentPanelHidden: false }),
+  openAgentPanel: () => {
+    try {
+      localStorage.setItem("tlb-agent-panel-open", "true");
+    } catch {
+      // localStorage 不可用时只保留内存状态
+    }
+    set({ agentPanelOpen: true, agentPanelHidden: false });
+  },
   setSettingsTab: (tab) => set({ settingsTab: tab }),
   toggleSidebarPinned: () => set((state) => {
     const sidebarPinned = !state.sidebarPinned;
     localStorage.setItem("tlb-sidebar-pinned", String(sidebarPinned));
     return { sidebarPinned };
   }),
-  toggleAgentPanel: () => set((s) => ({
-    agentPanelOpen: !s.agentPanelOpen,
-    agentPanelHidden: s.agentPanelOpen ? s.agentPanelHidden : false,
-  })),
+  toggleAgentPanel: () => set((s) => {
+    const agentPanelOpen = !s.agentPanelOpen;
+    try {
+      localStorage.setItem("tlb-agent-panel-open", String(agentPanelOpen));
+    } catch {
+      // localStorage 不可用时只保留内存状态
+    }
+    return {
+      agentPanelOpen,
+      agentPanelHidden: agentPanelOpen ? false : s.agentPanelHidden,
+    };
+  }),
   setAgentPanelHidden: (hidden) => set(() => {
     try {
       localStorage.setItem("tlb-agent-panel-hidden", String(hidden));

@@ -138,6 +138,8 @@ const EMPTY_MESSAGES: Message[] = [];
 const EMPTY_MENTIONS: Mention[] = [];
 const EMPTY_ATTACHMENTS: Attachment[] = [];
 const EMPTY_RESOURCES: { id: string; name: string }[] = [];
+/** 折叠态露在右边界外的宽度：既是可见提示，也是鼠标热区基准 */
+const PANEL_PEEK_PX = 16;
 
 function QueuedNotice({ status }: { status?: string }) {
   if (status !== "queued") return null;
@@ -168,7 +170,8 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
         return;
       }
       setPanelRevealed((revealed) => {
-        if (event.clientX >= window.innerWidth - 6) return true;
+        // 折叠态会露出 PANEL_PEEK_PX，热区比露边再宽一点，避免「鼠标移过去没反应」
+        if (event.clientX >= window.innerWidth - PANEL_PEEK_PX - 12) return true;
         if (revealed && event.clientX >= window.innerWidth - width - 8) return true;
         return false;
       });
@@ -798,7 +801,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                     </div>
                   )}
                   <div className="composer-actions px-4 pb-3 relative flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-                    <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
                       <div className="flex items-center gap-0.5">
                         {composerTools}
                         <ReasoningSelector
@@ -999,7 +1002,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                       </div>
                     )}
                     <div className="composer-actions px-3 pb-2 relative flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-                      <div className="flex items-center gap-0.5 min-w-0 flex-wrap">
+                      <div className="flex min-w-0 flex-wrap items-center gap-0.5">
                         {composerTools}
                         <ReasoningSelector
                           capabilities={llmCapabilities}
@@ -1074,7 +1077,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
         fullPage
           ? undefined
           : collapsedToEdge
-            ? { width, transform: panelRevealed ? undefined : "translateX(100%)" }
+            ? { width, transform: panelRevealed ? undefined : `translateX(calc(100% - ${PANEL_PEEK_PX}px))` }
             : { width }
       }
       className={
@@ -1086,6 +1089,12 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
             : "relative flex-shrink-0 flex flex-col bg-background border-l border-outline-variant/30 h-full agent-conversation"
       }
     >
+      {collapsedToEdge && !panelRevealed && (
+        /* 折叠时留在右边界外的 16px：给一个可见把手，用户才知道面板收在哪、哪里能触发 */
+        <div className="pointer-events-none absolute left-0 top-0 bottom-0 z-10 w-4 bg-primary/[0.07]">
+          <div className="absolute left-1/2 top-1/2 h-9 w-[3px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary/40" />
+        </div>
+      )}
       {!fullPage && (
         <div
           role="separator"
@@ -1277,7 +1286,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
               </div>
             )}
             <div className="composer-actions px-2 pb-2 relative flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-              <div className="flex items-center gap-0.5 min-w-0 flex-wrap">
+              <div className="flex min-w-0 flex-wrap items-center gap-0.5">
                 {composerTools}
                 <ReasoningSelector
                   capabilities={llmCapabilities}

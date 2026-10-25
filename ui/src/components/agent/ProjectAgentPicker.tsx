@@ -84,8 +84,25 @@ export function ProjectAgentPicker({ compact = false }: { compact?: boolean }) {
     }
   }
 
-  // 项目页内由导航驱动绑定，不展示主选择器
-  if (hideForProjectPage) return null;
+  // 项目页内由导航驱动绑定，选择器不可编辑；但工具栏仍应能看到「当前绑在哪个项目」，
+  // 否则此处的项目信息会静默消失（用户会以为控件被删掉了）。
+  if (hideForProjectPage) {
+    const navTitle = navigation?.projectTitle || "";
+    return (
+      <div
+        className={
+          compact
+            ? "composer-project-picker flex min-w-0 max-w-[168px] items-center gap-1.5 text-2xs text-on-surface-variant/60"
+            : "mb-2 flex items-center gap-2 rounded-lg border border-outline-variant/20 bg-surface-container-lowest/80 px-2.5 py-1.5 text-2xs text-on-surface-variant/60"
+        }
+        title={t("agent.project_picker_locked")}
+      >
+        <FolderKanban size={13} className="shrink-0 text-on-surface-variant/45" />
+        <span className="min-w-0 truncate">{navTitle}</span>
+        <Lock size={12} className="shrink-0 text-on-surface-variant/40" />
+      </div>
+    );
+  }
 
   return (
     <div
@@ -106,7 +123,7 @@ export function ProjectAgentPicker({ compact = false }: { compact?: boolean }) {
           if (!v) void clearProject();
           else void bind(v);
         }}
-        className={`min-w-0 flex-1 bg-transparent text-xs text-on-surface focus:outline-none ${
+        className={`min-w-0 max-w-full bg-transparent text-xs text-on-surface focus:outline-none ${
           isBound
             ? "cursor-not-allowed opacity-85 font-medium"
             : "cursor-pointer disabled:opacity-50"
