@@ -1,13 +1,51 @@
 import { invoke } from "@tauri-apps/api/core";
-import { Bot, MessageCircle, Target, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Bot, MessageCircle, Minimize2, Target, X } from "lucide-react";
+import { Suspense, lazy, useCallback, useEffect, useState } from "react";
 import CompanionWorkspace from "./components/companion/CompanionWorkspace";
+
+/**
+ * 3D 挂件按需加载：只有真的收成小机器人时才把 three 拉进来，
+ * 工作台模式的打开速度不该被一块几百 KB 的渲染引擎拖慢。
+ */
+const CompanionRobot = lazy(() => import("./components/companion/CompanionRobot"));
 
 async function closeWindow() {
   await invoke("hide_companion_control_window");
 }
 
-/** 独立伙伴窗口只呈现新的三方对话工作台。 */
+/**
+ * 窗口形态（REQ-152）：headless 挂件与完整工作台共用同一个窗口，
+ * 宿主侧只做尺寸/置顶/最小尺寸约束的切换，不额外开窗。
+ */
+type WindowMode = "expanded" | "compact";
+const MODE_STORAGE_KEY = "companion:window-mode";
+
+function readStoredMode(): WindowMode {
+  try {
+    return window.localStorage.getItem(MODE_STORAGE_KEY) === "compact" ? "compact" : "expanded";
+  } catch {
+    return "expanded";
+  }
+}
+
+function storeMode(mode: WindowMode) {
+  try {
+    window.localStorage.setItem(MODE_STORAGE_KEY, mode);
+  } catch {
+    // 存储不可用不该挡住形态切换：下次启动回到展开态即可。
+  }
+}
+
+async function applyWindowMode(mode: WindowMode) {
+  try {
+    await invoke("set_companion_window_mode", { mode });
+  } catch (error) {
+    // 宿主未更新时窗口仍能用，只是停在原尺寸；如实留在控制台而不是静默吞掉。
+    console.warn("[companion] 窗口形态切换失败", error);
+  }
+}
+
+/** 独立伙伴窗口只呈现新的三方对话工作台；收起时只剩桌面小挂件。 */
 export default function CompanionWindow() {
   /**
    * 页签上移到窗口标题栏：状态放在窗口层，工作台按受控方式消费，
@@ -15,14 +53,48 @@ export default function CompanionWindow() {
    */
   const [goalsOpen, setGoalsOpen] = useState(false);
   const [goalBadge, setGoalBadge] = useState({ pending: 0, proposed: false });
+  const [mode, setMode] = useState<WindowMode>(readStoredMode);
+
+  const enterCompact = useCallback(async () => {
+    storeMode("compact");
+    // 先换界面再改窗口：反过来的话 1180×780 的布局会被挤进 176px 里闪一帧。
+    setMode("compact");
+    await applyWindowMode("compact");
+  }, []);
+
+  const exitCompact = useCallback(async () => {
+    storeMode("expanded");
+    setMode("expanded");
+    await applyWindowMode("expanded");
+  }, []);
+
+  // 进程重启后窗口由宿主按配置创建成展开尺寸，这里把上次的挂件形态补回去。
+  useEffect(() => {
+    if (readStoredMode() === "compact") void applyWindowMode("compact");
+  }, []);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") void closeWindow();
+      if (event.key !== "Escape") return;
+      if (mode === "compact") {
+        void exitCompact();
+      } else {
+        void closeWindow();
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [mode, exitCompact]);
+
+  if (mode === "compact") {
+    return (
+      <main className="flex h-screen w-screen items-center justify-center overflow-hidden bg-[#1c222b] text-on-surface">
+        <Suspense fallback={null}>
+          <CompanionRobot onExpand={() => void exitCompact()} />
+        </Suspense>
+      </main>
+    );
+  }
 
   return (
     <main className="flex h-screen min-w-0 flex-col overflow-hidden bg-background text-on-surface">
@@ -49,8 +121,17 @@ export default function CompanionWindow() {
         </nav>
         <button
           type="button"
-          onClick={() => void closeWindow()}
+          onClick={() => void enterCompact()}
           className="ml-auto rounded-md p-1.5 text-on-surface-variant transition-colors hover:bg-surface-container hover:text-on-surface"
+          aria-label="最小化为桌面小机器人"
+          title="最小化为桌面小机器人"
+        >
+          <Minimize2 size={16} />
+        </button>
+        <button
+          type="button"
+          onClick={() => void closeWindow()}
+          className="rounded-md p-1.5 text-on-surface-variant transition-colors hover:bg-surface-container hover:text-on-surface"
           aria-label="关闭伙伴窗口"
         >
           <X size={16} />

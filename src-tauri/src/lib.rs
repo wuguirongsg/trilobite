@@ -98,7 +98,142 @@ async fn show_quick_capture_window(app: tauri::AppHandle) {
     show_quick_capture(&app);
 }
 
+/**
+ * 伙伴窗口的两档形态（REQ-152）：展开是协作工作台，收起是常驻桌面的小挂件。
+ * 展开态的尺寸与位置记在进程内存里，一次收起—展开往返即可原样回到原处；
+ * 进程重启后回到配置文件里的默认展开尺寸。
+ */
+const COMPANION_EXPANDED_SIZE: (f64, f64) = (1180.0, 780.0);
+const COMPANION_EXPANDED_MIN: (f64, f64) = (960.0, 640.0);
+const COMPANION_COMPACT_SIZE: (f64, f64) = (176.0, 152.0);
+
+#[derive(Default)]
+struct CompanionWindowMemory {
+    expanded_size: Option<(f64, f64)>,
+    /// 物理坐标，与 outer_position 口径一致，避免跨缩放比时错位。
+    expanded_position: Option<(i32, i32)>,
+    compact: bool,
+}
+
+static COMPANION_WINDOW_MEMORY: std::sync::Mutex<Option<CompanionWindowMemory>> =
+    std::sync::Mutex::new(None);
+
+/// 读写窗口记忆；锁中毒时取回内部值继续用，不让一次 panic 永久挡住形态切换。
+fn companion_window_memory<R>(action: impl FnOnce(&mut CompanionWindowMemory) -> R) -> R {
+    let mut guard = match COMPANION_WINDOW_MEMORY.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    action(guard.get_or_insert_with(CompanionWindowMemory::default))
+}
+
+/// 把窗口夹回显示器可见区域：缩成挂件或展开回工作台时都不该半截落在屏幕外。
+fn clamp_companion_window_into_screen(window: &tauri::WebviewWindow) {
+    let monitor = window
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| window.primary_monitor().ok().flatten());
+    let Some(monitor) = monitor else { return };
+    let (Ok(size), Ok(position)) = (window.outer_size(), window.outer_position()) else {
+        return;
+    };
+
+    let area = monitor.position();
+    let max_x = area.x + monitor.size().width as i32 - size.width as i32;
+    let max_y = area.y + monitor.size().height as i32 - size.height as i32;
+    let x = position.x.clamp(area.x, max_x.max(area.x));
+    let y = position.y.clamp(area.y, max_y.max(area.y));
+    if x != position.x || y != position.y {
+        let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
+    }
+}
+
+/**
+ * 切换伙伴窗口形态。展开态的最小尺寸是 960×640，直接 set_size 到 176 会被系统钳回，
+ * 所以收起必须先解除最小尺寸约束；展开反过来要先放大再恢复约束，顺序不能换。
+ */
+#[tauri::command]
+async fn set_companion_window_mode(app: tauri::AppHandle, mode: String) -> Result<(), String> {
+    let window = app
+        .get_webview_window("companion-control")
+        .ok_or_else(|| "伙伴窗口尚未创建".to_string())?;
+
+    match mode.as_str() {
+        "compact" => {
+            let scale = window.scale_factor().unwrap_or(1.0);
+            let size = window
+                .inner_size()
+                .map(|size| {
+                    (
+                        f64::from(size.width) / scale,
+                        f64::from(size.height) / scale,
+                    )
+                })
+                .ok();
+            let position = window.outer_position().ok();
+            companion_window_memory(|memory| {
+                if !memory.compact {
+                    memory.expanded_size = size;
+                    memory.expanded_position = position.map(|point| (point.x, point.y));
+                }
+                memory.compact = true;
+            });
+
+            window
+                .set_min_size(None::<tauri::LogicalSize<f64>>)
+                .map_err(|error| error.to_string())?;
+            window
+                .set_size(tauri::LogicalSize::new(
+                    COMPANION_COMPACT_SIZE.0,
+                    COMPANION_COMPACT_SIZE.1,
+                ))
+                .map_err(|error| error.to_string())?;
+            // 常驻挂件要压在其他窗口之上；展开回工作台时再取消。
+            window
+                .set_always_on_top(true)
+                .map_err(|error| error.to_string())?;
+            clamp_companion_window_into_screen(&window);
+        }
+        "expanded" => {
+            let (size, position) = companion_window_memory(|memory| {
+                memory.compact = false;
+                (
+                    memory.expanded_size.unwrap_or(COMPANION_EXPANDED_SIZE),
+                    memory.expanded_position,
+                )
+            });
+
+            window
+                .set_always_on_top(false)
+                .map_err(|error| error.to_string())?;
+            window
+                .set_size(tauri::LogicalSize::new(
+                    size.0.max(COMPANION_EXPANDED_MIN.0),
+                    size.1.max(COMPANION_EXPANDED_MIN.1),
+                ))
+                .map_err(|error| error.to_string())?;
+            window
+                .set_min_size(Some(tauri::LogicalSize::new(
+                    COMPANION_EXPANDED_MIN.0,
+                    COMPANION_EXPANDED_MIN.1,
+                )))
+                .map_err(|error| error.to_string())?;
+            if let Some((x, y)) = position {
+                let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
+            }
+            clamp_companion_window_into_screen(&window);
+            let _ = window.set_focus();
+        }
+        other => return Err(format!("未知的伙伴窗口形态：{other}")),
+    }
+
+    Ok(())
+}
+
 fn show_companion_control(app: &tauri::AppHandle) {
+    // 只有首次创建才居中；此后每次打开都保留用户拖动后的位置（REQ-152）。
+    let existed = app.get_webview_window("companion-control").is_some();
     let window = app.get_webview_window("companion-control").or_else(|| {
         let mut cfg = app
             .config()
@@ -171,7 +306,9 @@ fn show_companion_control(app: &tauri::AppHandle) {
         }
     });
     if let Some(window) = window {
-        let _ = window.center();
+        if !existed {
+            let _ = window.center();
+        }
         let _ = window.show();
         let _ = window.set_focus();
     } else {
@@ -824,6 +961,7 @@ pub fn run() {
             hide_quick_capture_window,
             show_companion_control_window,
             hide_companion_control_window,
+            set_companion_window_mode,
             commands::app_logs::write_ui_logs,
             commands::app_logs::read_logs,
             crate::app_control::ack_app_action,

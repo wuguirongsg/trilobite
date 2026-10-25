@@ -22,6 +22,7 @@ import {
   type CompanionDesire, type CompanionMessage, type CompanionRunEvent, type CompanionTask,
 } from "./companionMessagesClient";
 import "./companionWorkspace.css";
+import { describeDesireState } from "./companionStatusText";
 import { CompanionGoalPanel } from "./CompanionGoalPanel";
 import { companionReportText } from "./companionReport";
 import {
@@ -287,21 +288,7 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
     : currentGoal?.status === "completed" ? "目标已验收"
       : currentGoal?.status === "ended" ? "目标已结束"
     : outdatedHost || desireLoadError ? "状态未连接"
-    : !desire ? "正在读取"
-      : !desire.enabled ? "已停止"
-        : desire.execution_state === "waiting_evidence" ? "等待运行证据"
-          : desire.execution_state === "waiting_a" ? "等待 A 执行"
-            : desire.execution_state === "waiting_resource" ? "等待项目空闲"
-            : desire.execution_state === "waiting_decision" ? "待你决定"
-              : desire.execution_state === "policy_blocked" ? "行动规则需更新"
-                : desire.execution_state === "waiting_condition" ? "等待条件变化"
-                  : desire.execution_state === "waiting_user" ? "优先处理用户消息"
-                    : desire.execution_state === "scheduled" ? "定时等待"
-                      : desire.execution_state === "ready" ? (desire.cycle_no === 0 ? "等待首次调度" : "等待调度")
-        : desire.status === "running" ? "正在推进"
-          : desire.status === "active" ? (desire.cycle_no === 0 ? "等待首次调度" : "等待下一轮")
-            : desire.status === "paused" ? "等待触发"
-              : desire.status === "satisfied" ? "目标已满足" : "暂无目标";
+    : describeDesireState(desire);
   const desireLine = outdatedHost ? OUTDATED_HOST_MESSAGE
     : desireLoadError || ((currentGoal?.statement || desire?.statement) ? `当前目标：${currentGoal?.statement ?? desire?.statement}`
       : desire ? "B 正在观察已授权的环境；有足够依据时会形成目标。" : "正在连接 B 的自主状态…");
