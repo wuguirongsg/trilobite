@@ -26,6 +26,7 @@ _A_GUIDE = (
     "本轮最终回复请只输出一个 JSON 对象，字段为 kind 和 message。"
     "kind 只能是 progress（有待继续的阶段进展）、question（需要 B 答复）、result（本轮工作已完成）；"
     "message 用自然语言给 B 交代已完成步骤、可核对证据、未完成项和需要的下一步。"
+    "遇到concrete_proposal_required时，将草稿决定ID、问题证据和建议方案回报B；由B补齐提案，不反复尝试写入或换工具绕过。"
     "你的输出会作为 A→B 消息，不会直接发给用户。"
 )
 
@@ -256,7 +257,7 @@ class CompanionAProcessor:
                 # durable wait still wins over any model's completion narrative.
                 if goals.goal(link["goal_id"])["stage"] == "awaiting_decision":
                     from tlb_agent.core.companion_goal_decisions import GoalDecisionStore
-                    waiting = GoalDecisionStore(self.store.db_path).for_goal(link["goal_id"], link["phase_id"])
+                    waiting = GoalDecisionStore(self.store.db_path).waiting_for_goal(link["goal_id"], link["phase_id"])
                     if waiting:
                         raise GoalActionPending(waiting[0])
                 if completed:

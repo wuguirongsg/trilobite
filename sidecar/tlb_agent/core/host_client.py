@@ -838,3 +838,8 @@ def finish_companion_goal_action(action_id: str, ok: bool) -> dict:
 
 def write_companion_goal_file(action_id: str, content: str) -> dict:
     return _post("/companion/goal-actions/write", {"action_id": action_id, "content": content}, label="目标文件写入")
+
+
+def companion_source_variant(payload: dict) -> dict:
+    # prepare only starts a Host-owned background worker; read polls progress.
+    return _post('/companion/source-variants', payload, label='隔离源码候选')

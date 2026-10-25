@@ -444,6 +444,7 @@ pub async fn start(app: AppHandle) -> Result<(u16, String), String> {
         *state.host_token.lock().map_err(|e| e.to_string())? = Some(token.clone());
     }
 
+    crate::companion_source_variants::recover(&app.state::<AppState>())?;
     let app_control = app.state::<AppState>().app_control.clone();
     let host_state = HostState {
         app: app.clone(),
@@ -452,6 +453,7 @@ pub async fn start(app: AppHandle) -> Result<(u16, String), String> {
     };
     let router = Router::new()
         .route("/health", get(health))
+        .route("/companion/source-variants", post(crate::companion_source_variants::handle))
         .route("/companion/goal-actions/check", post(crate::companion_policy::check))
         .route("/companion/goal-actions/write", post(crate::companion_policy::write))
         .route("/companion/goal-actions/finish", post(crate::companion_policy::finish))

@@ -196,6 +196,25 @@ describe("CompanionGoalPanel", () => {
     expect(container.textContent).not.toContain("写入前会备份");
     expect(container.textContent).toContain("当前未执行修改");
   });
+  it("shows validated source evidence and keeps application separate from plan agreement", async () => {
+    const agenda = fixture();
+    agenda.decisions = [{ decision_id: "apply1", goal_id: "g1", phase_id: "phase1", node_id: null, task_id: null,
+      status: "pending", version: 2, policy_version: 1, proposal_complete: true,
+      proposal: { title: "修复空结果提示", problem: "空结果易被误解成执行失败", change: "增加空结果说明" },
+      reason: "验证通过，应用需要另行批准", note: "", action: { tool: "apply_source_variant", args: { generation_id: "gen-1" }, project_id: "p1", class: "source_variant", supported: true },
+      source_variant: { generation_id: "gen-1", parent: "abcdef123456789", status: "validated", diff: "+ 明确的空结果说明", evaluations: {
+        baseline: [{ name: "fixed", ok: true, output: "9 passed" }], candidate: [{ name: "fixed", ok: true, output: "9 passed" }] } },
+      evidence: ["run:r1"], benefit: "避免误解", verification: "空结果回归", rollback: "恢复同一父版文件", created_at: 1, expires_at: 9999999999 }];
+    agenda.pending_decision_count = 1;
+    await render(agenda);
+    await act(async () => Array.from(container.querySelectorAll<HTMLButtonElement>("nav button")).find((b) => b.textContent?.startsWith("待你决定"))!.click());
+    expect(container.textContent).toContain("应用已验证修改：修复空结果提示");
+    expect(container.querySelector("[aria-label='隔离验证结果']")?.textContent).toContain("父版本 · fixed · 通过");
+    expect(container.textContent).toContain("发布、启用和重启需要另行安排");
+    await act(async () => button("批准应用源码（不重启）").click());
+    expect(mutate).toHaveBeenCalledWith(expect.objectContaining({ decision_id: "apply1", version: 2, action: "approve" }));
+  });
+
   it("saves goal action rules separately from the goal contract", async () => {
     const agenda = fixture();
     agenda.goals[0].status = "active";

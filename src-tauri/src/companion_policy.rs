@@ -14,13 +14,13 @@ type ApiError = (StatusCode, String);
 fn failure(e: impl ToString) -> ApiError {
     (StatusCode::CONFLICT, e.to_string())
 }
-fn now() -> f64 {
+pub(super) fn now() -> f64 {
     chrono::Utc::now().timestamp_millis() as f64 / 1000.0
 }
-fn digest(bytes: &[u8]) -> String {
+pub(super) fn digest(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
-fn connect(state: &AppState) -> Result<Connection, String> {
+pub(super) fn connect(state: &AppState) -> Result<Connection, String> {
     let conn = Connection::open(state.app_data_dir.join("trilobite-chat/runs.db"))
         .map_err(|e| e.to_string())?;
     conn.busy_timeout(std::time::Duration::from_secs(10))
@@ -59,7 +59,7 @@ pub struct ActionRequest {
     action_id: String,
 }
 
-fn current(
+pub(super) fn current(
     conn: &Connection,
     goal: &str,
     phase: &str,
@@ -115,7 +115,7 @@ fn permitted_project(policy: &Value, pid: &str) -> bool {
         .as_array()
         .is_some_and(|xs| xs.is_empty() || contains(&policy["project_ids"], pid))
 }
-fn canonical_target(root: &Path, raw: &str) -> Result<PathBuf, String> {
+pub(super) fn canonical_target(root: &Path, raw: &str) -> Result<PathBuf, String> {
     let target = if Path::new(raw).is_absolute() {
         PathBuf::from(raw)
     } else {
@@ -141,10 +141,10 @@ fn canonical_target(root: &Path, raw: &str) -> Result<PathBuf, String> {
     }
     Ok(cursor)
 }
-fn system_workspace(root: &Path) -> bool {
+pub(super) fn system_workspace(root: &Path) -> bool {
     root.join("sidecar/tlb_agent").is_dir() && root.join("src-tauri").is_dir()
 }
-fn protected(relative: &Path, write: bool, system_source: bool) -> bool {
+pub(super) fn protected(relative: &Path, write: bool, system_source: bool) -> bool {
     let s = relative.to_string_lossy().replace('\\', "/").to_lowercase();
     if relative.components().any(|c| {
         c.as_os_str().to_str().is_some_and(|s| {
@@ -427,6 +427,15 @@ fn assess(
                 kind = "ask";
                 reason = "自身代码或启用型产物需隔离变体与验证适配；当前仅保存提案";
                 action["supported"] = json!(false);
+                let source_candidate = self_source
+                    && target.is_file()
+                    && (relative.starts_with("ui/src/")
+                        || (relative.starts_with("sidecar/tlb_agent/")
+                            && relative.ends_with(".py")));
+                action["preparation"] = json!({"kind":if source_candidate {"source_variant"} else {"proposal_only"},
+                    "available":source_candidate && cfg!(target_os="macos") && Path::new("/usr/bin/sandbox-exec").is_file(),
+                    "detail":if source_candidate {"可准备单个已跟踪文件的隔离候选；仍需Git基础版本、现有专项测试和可用工具链。应用源码另行批准。"}
+                        else {"当前只支持方案讨论；此类新增文件或启用型产物的实施入口尚未接通。"}});
             }
         }
     } else if project_read {
@@ -469,7 +478,7 @@ fn reserve(conn: &Connection, req: &ActionRequest, root: Option<&Path>) -> Resul
         .ok_or_else(|| failure("invalid_policy"))?;
     let mut decision_id: Option<String> = None;
     if receipt["kind"] == "ask" && receipt["action"]["supported"] == true {
-        decision_id = conn.query_row("SELECT decision_id FROM companion_goal_decisions WHERE fingerprint=? AND status='approved' AND expires_at>?", params![receipt["fingerprint"].as_str(),now()], |r| r.get(0)).optional().map_err(failure)?;
+        decision_id = conn.query_row("SELECT decision_id FROM companion_goal_decisions WHERE fingerprint=? AND status='approved' AND expires_at>? AND json_valid(proposal_json) AND length(trim(COALESCE(json_extract(proposal_json,'$.problem'),'')))>0 AND length(trim(COALESCE(json_extract(proposal_json,'$.change'),'')))>0 AND length(trim(COALESCE(json_extract(proposal_json,'$.verification'),'')))>0", params![receipt["fingerprint"].as_str(),now()], |r| r.get(0)).optional().map_err(failure)?;
         if decision_id.is_some() {
             receipt["kind"] = json!("allow");
         }
@@ -745,7 +754,7 @@ mod tests {
           CREATE TABLE companion_goal_nodes(node_id TEXT,phase_id TEXT,project_id TEXT);
           CREATE TABLE companion_goal_task_links(task_id TEXT,goal_id TEXT,phase_id TEXT,node_id TEXT);
           CREATE TABLE companion_tasks(task_id TEXT,project_id TEXT,status TEXT);
-          CREATE TABLE companion_goal_decisions(decision_id TEXT,fingerprint TEXT,status TEXT,expires_at REAL,updated_at REAL);
+          CREATE TABLE companion_goal_decisions(decision_id TEXT,fingerprint TEXT,status TEXT,expires_at REAL,updated_at REAL,proposal_json TEXT DEFAULT '{\"problem\":\"fixture observed issue\",\"change\":\"fixture exact change\",\"verification\":\"fixture tests\"}');
           CREATE TABLE companion_goal_action_usage(action_id TEXT,goal_id TEXT,phase_id TEXT,policy_version INTEGER,created_at REAL);
           CREATE TABLE companion_goal_write_leases(project_id TEXT PRIMARY KEY,action_id TEXT,goal_id TEXT,phase_id TEXT,created_at REAL);
           CREATE TABLE companion_goal_broker_actions(action_id TEXT PRIMARY KEY,goal_id TEXT,phase_id TEXT,policy_version INTEGER,action_json TEXT,status TEXT,decision_id TEXT,created_at REAL);
@@ -1071,7 +1080,7 @@ mod tests {
         let result = reserve(&conn, &req, Some(&root)).unwrap();
         assert_eq!(result["kind"], "ask");
         conn.execute(
-            "INSERT INTO companion_goal_decisions VALUES ('d',?,'approved',?,?)",
+            "INSERT INTO companion_goal_decisions(decision_id,fingerprint,status,expires_at,updated_at) VALUES ('d',?,'approved',?,?)",
             params![result["fingerprint"].as_str(), now() + 1000., now()],
         )
         .unwrap();
@@ -1103,7 +1112,7 @@ mod tests {
         req.phase_id = "phase2".into();
         let other = reserve(&conn, &req, Some(&root)).unwrap();
         conn.execute(
-            "INSERT INTO companion_goal_decisions VALUES ('d2',?,'approved',?,?)",
+            "INSERT INTO companion_goal_decisions(decision_id,fingerprint,status,expires_at,updated_at) VALUES ('d2',?,'approved',?,?)",
             params![other["fingerprint"].as_str(), now() + 1000., now()],
         )
         .unwrap();
@@ -1241,7 +1250,7 @@ mod tests {
         let (conn, root, req) = setup();
         let receipt = reserve(&conn, &req, Some(&root)).unwrap();
         conn.execute(
-            "INSERT INTO companion_goal_decisions VALUES ('d',?,'approved',?,?)",
+            "INSERT INTO companion_goal_decisions(decision_id,fingerprint,status,expires_at,updated_at) VALUES ('d',?,'approved',?,?)",
             params![receipt["fingerprint"].as_str(), now() + 1000., now()],
         )
         .unwrap();

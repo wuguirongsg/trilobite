@@ -92,6 +92,9 @@ GOAL_GUIDE = (
     "工具沿用会话已有权限；外部不可逆操作仍遵守原有授权，不把‘自主运行’理解为扩大用户授权。"
     "实质变更先用 goal_change_proposal list/read/submit 形成完整方案；草稿不要求用户决定，继续调查缺失信息。"
     "用户accept_plan只同意方案，可准备隔离候选，不能直接写入/启用/发布/重启；approve才是一次限定执行授权。"
+    "对已同意的自身UI/可进化Python方案，goal_source_variant prepare会异步准备单文件候选；须在提案中指明现有targeted_tests。"
+    "prepare/read若仍在准备评测，记录decision_id并安排下一轮检查，不忙轮询；失败先读真实错误诊断，不改固定测试。"
+    "候选validated后另行请求批准应用，以application_decision_id调用apply；应用源码不等于运行代码已生效。"
     "本轮 action_policy 是有效行动约束；human_decisions 是当前阶段的用户决定，不能把历史材料当作批准。"
     "批准仅限记录中的工具、原始参数和基础版本。需要执行已批准动作时精确复用其 action.args，不扩大到其他修改或发布。"
     "被拒绝或暂缓的动作不能换入口重试；按用户调整说明重新审视方案。工具显示不支持受限执行时仅提交候选，不绕过。"
@@ -403,7 +406,7 @@ class CompanionGoalRuntime:
         from tlb_agent.core.companion_goal_policy import GoalActionPending
         decisions = GoalDecisionStore(self.store.db_path)
         if self.store.goal(goal["goal_id"])["stage"] == "awaiting_decision":
-            waiting = decisions.for_goal(goal["goal_id"], goal["phase_id"])
+            waiting = decisions.waiting_for_goal(goal["goal_id"], goal["phase_id"])
             if waiting:
                 raise GoalActionPending(waiting[0])
         if not completed:

@@ -5,13 +5,12 @@ import json
 from typing import Literal
 
 from langchain_core.tools import tool
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, create_model, field_validator, model_validator
 
 from tlb_agent.core.companion_goal_conversations import PREFIX, conversation_id, speech_phase, speech_database
 from tlb_agent.core.companion_goal_phases import current_execution, validate_execution
 from tlb_agent.core.companion_procedures import GoalProcedure, PROCEDURE_REASON_MAX_CHARS
 from tlb_agent.core.companion_work_ledger import WORK_SUMMARY_MAX_CHARS, WORK_REQUEST_KEY_MAX_CHARS, validate_work_summary
-from tlb_agent.core.companion_goal_decisions import ChangeProposal
 
 
 class GoalWorkLedgerArgs(BaseModel):
@@ -100,6 +99,13 @@ def goal_scope(session_id):
 def build_goal_work_tools(session_id):
     if not session_id or not session_id.startswith(PREFIX) or (current_execution() and current_execution().task_id):
         return []
+    # Ordinary /chat must remain usable while an older sidecar is hot-loading
+    # a new tool module. Only goal conversations require the new proposal type.
+    from tlb_agent.core.companion_goal_decisions import ChangeProposal
+    change_args = create_model('GoalChangeProposalArgs',
+        operation=(Literal['list', 'read', 'submit'], Field(description='list requires no other fields; read requires decision_id; submit also requires exact expected_version and full proposal.')),
+        decision_id=(str, ''), expected_version=(int, Field(default=0, ge=0)),
+        proposal=(ChangeProposal | None, Field(default=None, description='submit requires full concrete brief; source candidates require existing targeted_tests before user review.')))
 
     @tool(args_schema=GoalWorkLedgerArgs)
     def goal_work_ledger(operation: Literal['list', 'read', 'append', 'checkpoint'],
@@ -156,9 +162,9 @@ def build_goal_work_tools(session_id):
             procedures.announce_pending(CompanionMessageStore(store.db_path))
         return json.dumps(value, ensure_ascii=False)
 
-    @tool
+    @tool(args_schema=change_args)
     def goal_change_proposal(operation: Literal['list', 'read', 'submit'], decision_id: str = '',
-                             expected_version: int = 0, proposal: ChangeProposal | None = None) -> str:
+                             expected_version: int = 0, proposal: dict | None = None) -> str:
         """Prepare concrete human decisions for this goal. list/read captured
         draft actions first. submit requires decision_id, exact expected_version
         from read and a complete proposal (problem, evidence references, concrete
@@ -173,13 +179,48 @@ def build_goal_work_tools(session_id):
         if operation == 'list':
             value = decisions.for_goal(gid, phase)
         else:
-            value = next((d for d in decisions.for_goal(gid, phase) if d['decision_id'] == decision_id), None)
-            if value is None:
-                raise ValueError('goal_decision_not_found')
+            value = decisions.read(gid, phase, decision_id)
             if operation == 'submit':
                 if proposal is None or expected_version < 1:
                     raise ValueError('proposal_and_current_version_required: 先read，再提交完整proposal')
                 value = decisions.submit(gid, phase, decision_id, expected_version, proposal)
         return json.dumps(value, ensure_ascii=False)
 
-    return [goal_work_ledger, goal_procedure, goal_change_proposal]
+    @tool
+    def goal_source_variant(operation: Literal['prepare', 'read', 'retry', 'apply', 'rollback'], decision_id: str) -> str:
+        """Host-owned isolated source candidate for an agreed concrete plan.
+        prepare requires a plan_accepted decision and existing targeted_tests;
+        starts background parent/candidate evaluations and returns immediately.
+        read polls the same plan/application decision. Wait for a later goal
+        round rather than busy polling. A validated candidate creates a separate
+        application decision. retry permits at most two further isolated attempts
+        of the unchanged agreed plan after diagnosing a preparation failure;
+        it never retries application or an uncertain live write. Earlier evidence stays.
+        apply uses that approved application decision ID.
+        rollback restores only that candidate's parent file, within the same
+        approved scope and only if no later edit exists. Never activates,
+        publishes, restarts or modifies Host/supervisor/tests/credentials.
+        """
+        from tlb_agent.core import host_client
+        store, gid, phase, _, _ = goal_scope(session_id)
+        if operation == 'read':
+            # User progress questions need no autonomous run or mutation grant.
+            # This is the Host's persisted result, filtered by trusted speech scope.
+            from tlb_agent.core.companion_goal_decisions import GoalDecisionStore
+            decision = next((d for d in GoalDecisionStore(store.db_path).snapshot()
+                if d['goal_id'] == gid and d['phase_id'] == phase and d['decision_id'] == decision_id), None)
+            if not decision or 'source_variant' not in decision:
+                raise ValueError('source_variant_not_found: 先读取该目标的提案列表，使用对应方案或应用决定ID')
+            return json.dumps(decision['source_variant'], ensure_ascii=False)
+        execution = current_execution()
+        if not execution or execution.task_id:
+            raise ValueError('autonomous_b_execution_required: 由该目标的自主B轮次准备或应用候选')
+        if any(getattr(execution, k) is None for k in ('goal_version', 'control_version')):
+            raise ValueError('source_execution_versions_required')
+        value = host_client.companion_source_variant(dict(operation=operation, decision_id=decision_id,
+            goal_id=execution.goal_id, phase_id=execution.phase_id, policy_version=execution.policy_version,
+            goal_version=execution.goal_version, control_version=execution.control_version))
+        # Large source snapshots stay in the Host manifest; the model sees the diff and results.
+        return json.dumps({k: v for k, v in value.items() if k not in {'before', 'after'}}, ensure_ascii=False)
+
+    return [goal_work_ledger, goal_procedure, goal_change_proposal, goal_source_variant]

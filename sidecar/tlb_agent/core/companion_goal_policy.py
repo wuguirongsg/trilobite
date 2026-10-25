@@ -106,7 +106,7 @@ async def goal_tool_action(name: str, args: dict):
     GoalPolicyStore(scope.db_path)
     decisions = GoalDecisionStore(scope.db_path)
     if decisions.goals.goal(scope.goal_id)["stage"] == "awaiting_decision":
-        waiting = decisions.for_goal(scope.goal_id, scope.phase_id)
+        waiting = decisions.waiting_for_goal(scope.goal_id, scope.phase_id)
         if waiting:
             raise GoalActionPending(waiting[0])
     action_id = str(uuid.uuid4())

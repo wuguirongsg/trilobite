@@ -71,9 +71,14 @@ export interface CompanionGoalDecision {
   decision_id: string; goal_id: string; goal_statement?: string; phase_id: string; node_id: string | null; task_id: string | null;
   status: string; version: number; policy_version: number; reason: string; note: string;
   action: { tool: string; args: Record<string, unknown>; project_id: string; path?: string | null;
-    base_hash?: string | null; class: string; supported: boolean };
+    base_hash?: string | null; class: string; supported: boolean;
+    preparation?: { kind: string; available: boolean; detail: string } };
   proposal_complete?: boolean; review_kind?: "plan" | "execution";
   proposal?: { title?: string; problem?: string; change?: string; targeted_tests?: string[] };
+  source_variant?: { generation_id: string; parent: string; status: string; change_set?: string[];
+    diff?: string; error?: string; activation?: string; rollback_to?: string;
+    evaluations?: { baseline?: Array<{ name: string; ok: boolean; output: string }>;
+      candidate?: Array<{ name: string; ok: boolean; output: string }> } };
   evidence: string[]; benefit: string; verification: string; rollback: string;
   created_at: number; expires_at: number;
   execution_receipt?: { action_id: string; status: string; rollback_point?: string | null };

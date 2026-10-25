@@ -158,3 +158,6 @@
   .companion-decisions dl { grid-template-columns: 1fr; gap: 4px; }
   .companion-decisions dd + dt { margin-block-start: 10px; }
 }
+
+.companion-decisions__brief h4 { margin-block: 12px 4px; }
+.companion-decisions__brief p { max-width: 75ch; }

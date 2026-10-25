@@ -1,4 +1,5 @@
 mod companion_policy;
+mod companion_source_variants;
 pub mod app_control;
 pub mod browser_workspace;
 pub mod cef_helper;

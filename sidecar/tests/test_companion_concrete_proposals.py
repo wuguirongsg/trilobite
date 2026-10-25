@@ -93,3 +93,66 @@ def test_legacy_incomplete_pending_returns_to_b_and_adjustment_requires_new_revi
         store.decide(changed['decision_id'],changed['version'],'accept_plan')
     revised=store.submit(goal['goal_id'],goal['phase_id'],draft['decision_id'],changed['version'],{**BRIEF,'change':'只修改说明文本'})
     assert revised['status']=='pending' and revised['version']>changed['version']
+
+
+def test_source_variant_tool_forwards_only_trusted_control_scope(ctx, monkeypatch):
+    _, goal, scope, _, _=ctx
+    scope=GoalExecution(scope.db_path,scope.goal_id,scope.phase_id,'r2',policy_version=1,goal_version=1,control_version=7)
+    calls=[]
+    def host(payload):
+        calls.append(payload)
+        return dict(generation_id='gen1',status='evaluating',before='private base',after='private candidate')
+    monkeypatch.setattr(host_client,'companion_source_variant',host)
+    with bind_execution(scope):
+        tool=next(t for t in build_goal_work_tools(conversation_id(goal['goal_id'])) if t.name=='goal_source_variant')
+        result=json.loads(tool.invoke(dict(operation='prepare',decision_id='plan1')))
+        with pytest.raises(ValidationError):
+            tool.invoke(dict(operation='publish',decision_id='plan1'))
+    assert 'before' not in result and 'after' not in result
+    assert calls==[dict(operation='prepare',decision_id='plan1',goal_id=scope.goal_id,phase_id=scope.phase_id,
+                        policy_version=1,goal_version=1,control_version=7)]
+
+
+def test_source_plan_needs_existing_targeted_tests_before_asking_human(ctx):
+    goals, goal, scope, store, receipt=ctx
+    receipt['action']['preparation']={'kind':'source_variant','available':True}
+    receipt['action']['root']=str(scope.db_path.parent)
+    draft=store.propose(scope,receipt)
+    with pytest.raises(ValueError,match='source_targeted_tests_required'):
+        store.submit(goal['goal_id'],goal['phase_id'],draft['decision_id'],1,{**BRIEF,'targeted_tests':[]})
+    with pytest.raises(ValueError,match='test_unavailable'):
+        store.submit(goal['goal_id'],goal['phase_id'],draft['decision_id'],1,BRIEF)
+    assert store.snapshot()[0]['status']=='draft'
+
+
+def test_ordinary_chat_does_not_require_new_proposal_type_from_cached_sidecar(monkeypatch):
+    import tlb_agent.core.companion_goal_decisions as module
+    monkeypatch.delattr(module,'ChangeProposal')
+    assert build_goal_work_tools('main-user-conversation')==[]
+
+
+def test_user_can_read_host_candidate_progress_without_an_autonomous_turn(ctx, monkeypatch):
+    from tlb_agent.core.companion_goal_conversations import bind_speech_phase
+    goals, goal, scope, store, receipt=ctx
+    draft=store.propose(scope,receipt)
+    with goals.connect() as conn:
+        conn.execute('CREATE TABLE companion_source_variants(plan_id TEXT,decision_id TEXT,manifest_json TEXT,status TEXT,created_at REAL)')
+        conn.execute('INSERT INTO companion_source_variants VALUES (?,NULL,?,?,1)',(draft['decision_id'],json.dumps(dict(generation_id='g1',parent='parent',evaluations={},before='private base',after='private candidate')), 'evaluating'))
+    def forbidden(_):
+        raise AssertionError('read progress does not start a Host operation')
+    monkeypatch.setattr(host_client,'companion_source_variant',forbidden)
+    with bind_speech_phase(goal['goal_id'],goal['phase_id'],scope.db_path):
+        tool=next(t for t in build_goal_work_tools(conversation_id(goal['goal_id'])) if t.name=='goal_source_variant')
+        value=json.loads(tool.invoke(dict(operation='read',decision_id=draft['decision_id'])))
+    assert value['status']=='evaluating' and 'before' not in value and 'after' not in value
+
+
+def test_newer_drafts_do_not_mask_an_older_real_decision(ctx):
+    _, goal, scope, store, receipt=ctx
+    draft=store.propose(scope,receipt)
+    ready=store.submit(goal['goal_id'],goal['phase_id'],draft['decision_id'],1,BRIEF)
+    # A bounded context list cannot accidentally truncate the actual wait away.
+    for i in range(26):
+        store.propose(scope,{**receipt,'fingerprint':f'unfinished:{i}'})
+    assert ready['decision_id'] not in {d['decision_id'] for d in store.for_goal(goal['goal_id'],goal['phase_id'])}
+    assert store.waiting_for_goal(goal['goal_id'],goal['phase_id'])[0]['decision_id']==ready['decision_id']

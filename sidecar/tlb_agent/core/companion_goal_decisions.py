@@ -156,6 +156,16 @@ class GoalDecisionStore:
                 raise ValueError('goal_phase_inactive')
             if brief['benefit'] == goal['statement'] or brief['verification'] == goal['success_signal']:
                 raise ValueError('concrete_proposal_required: 收益和验证须针对本次变更，不能照抄总目标/完成标准')
+            if data['action'].get('preparation', {}).get('kind') == 'source_variant':
+                tests = brief['targeted_tests']
+                if not tests:
+                    raise ValueError('source_targeted_tests_required: 自身源码方案须先指明现有专项测试，再请求用户决定')
+                root = Path(data['action']['root'])
+                for name in tests:
+                    path = Path(name)
+                    if path.is_absolute() or '..' in path.parts or not (root / path).is_file() \
+                            or (root / path).resolve() != root / path:
+                        raise ValueError('source_targeted_test_unavailable: 先核对现有测试的相对路径，再提交方案：' + name)
             conn.execute("UPDATE companion_goal_decisions SET proposal_json=?,evidence_json=?,benefit=?,verification=?,rollback=?,status='pending',version=version+1,expires_at=?,updated_at=? WHERE decision_id=?",
                 (json.dumps(brief, ensure_ascii=False), json.dumps(brief['evidence'], ensure_ascii=False), brief['benefit'], brief['verification'], brief['rollback'], time.time()+86400, time.time(), decision_id))
             self._event(conn, decision_id, 'proposal_submitted', {'version': version+1}, actor='agent_b')
@@ -185,6 +195,8 @@ class GoalDecisionStore:
                     self._event(conn, row['decision_id'], 'routine_tool_gate_removed', {'reason': note}, actor='runtime')
                     self._wake(conn, row, note)
                     continue
+                if not reason and row['status'] == 'approved' and row['proposal_json'] == '{}':
+                    reason = '旧批准缺少具体方案，需重新核对后审阅'
                 if not reason and row['status'] == 'pending' and row['proposal_json'] == '{}':
                     conn.execute("UPDATE companion_goal_decisions SET status='draft',version=version+1,note='请B先补齐具体方案',updated_at=? WHERE decision_id=?", (now, row['decision_id']))
                     self._wake(conn, row, 'B需补齐具体方案后再请求决定')
@@ -227,7 +239,7 @@ class GoalDecisionStore:
                     return data  # Same UI request replay, never replay the action.
                 raise ValueError('decision_version_conflict')
             allowed = {'approve': {'pending'}, 'reject': {'pending', 'deferred'}, 'defer': {'pending'},
-                       'adjust': {'draft', 'pending', 'deferred'}, 'accept_plan': {'pending'}, 'reconsider': {'deferred', 'rejected', 'failed'}, 'revoke': {'approved', 'plan_accepted', 'executing'}}
+                       'adjust': {'draft', 'pending', 'deferred', 'plan_accepted'}, 'accept_plan': {'pending'}, 'reconsider': {'deferred', 'rejected', 'failed'}, 'revoke': {'approved', 'plan_accepted', 'executing'}}
             if row['status'] not in allowed[action]:
                 raise ValueError('decision_state_conflict')
             goal = self.goals.goal(row['goal_id'])
@@ -262,6 +274,20 @@ class GoalDecisionStore:
             rows = conn.execute('SELECT * FROM companion_goal_decisions WHERE goal_id=? AND phase_id=? ORDER BY created_at DESC LIMIT 24', (goal_id, phase_id)).fetchall()
         return [self._decode(row) for row in rows]
 
+    def read(self, goal_id: str, phase_id: str, decision_id: str) -> dict:
+        with self.goals.connect() as conn:
+            row = conn.execute('SELECT * FROM companion_goal_decisions WHERE goal_id=? AND phase_id=? AND decision_id=?',
+                               (goal_id, phase_id, decision_id)).fetchone()
+        return self._decode(row)
+
+    def waiting_for_goal(self, goal_id: str, phase_id: str) -> list[dict]:
+        # A newer unfinished draft must not hide an older real user decision.
+        with self.goals.connect() as conn:
+            rows = conn.execute("SELECT * FROM companion_goal_decisions WHERE goal_id=? AND phase_id=? "
+                "AND status IN ('pending','approved','executing','deferred','rejected') "
+                "ORDER BY status='pending' DESC,updated_at DESC LIMIT 24", (goal_id, phase_id)).fetchall()
+        return [self._decode(row) for row in rows]
+
     def recover(self):
         """A lost receipt never authorizes replay of an uncertain write."""
         with self.goals.connect() as conn:
@@ -288,10 +314,22 @@ class GoalDecisionStore:
             for row in rows:
                 data = self._decode(row)
                 if conn.execute("SELECT 1 FROM sqlite_master WHERE name='companion_goal_broker_actions'").fetchone():
-                    receipt = conn.execute('SELECT action_id,status,action_json FROM companion_goal_broker_actions WHERE decision_id=? ORDER BY created_at DESC LIMIT 1', (row['decision_id'],)).fetchone()
+                    receipt = conn.execute('SELECT action_id,status,action_json FROM companion_goal_broker_actions WHERE decision_id=? ORDER BY created_at DESC,rowid DESC LIMIT 1', (row['decision_id'],)).fetchone()
                     if receipt:
                         data['execution_receipt'] = {'action_id': receipt['action_id'], 'status': receipt['status'],
                                                      'rollback_point': json.loads(receipt['action_json']).get('rollback_point')}
+                if conn.execute("SELECT 1 FROM sqlite_master WHERE name='companion_source_variants'").fetchone():
+                    variant = conn.execute('SELECT manifest_json,status FROM companion_source_variants WHERE plan_id=? OR decision_id=? ORDER BY created_at DESC,rowid DESC LIMIT 1',
+                                           (row['decision_id'], row['decision_id'])).fetchone()
+                    if variant:
+                        manifest = json.loads(variant['manifest_json'])
+                        data['source_variant'] = {k: manifest[k] for k in ('generation_id', 'parent', 'change_set', 'diff',
+                            'evaluations', 'error', 'rollback_to', 'activation', 'application_decision_id') if k in manifest}
+                        data['source_variant']['status'] = variant['status']
+                        for group in (data['source_variant'].get('evaluations') or {}).values():
+                            for result in group:
+                                if isinstance(result.get('output'), str):
+                                    result['output'] = result['output'][:4000]
                 data['history'] = [dict(r) for r in conn.execute('SELECT action,actor,detail_json,created_at FROM companion_goal_decision_events WHERE decision_id=? ORDER BY seq', (row['decision_id'],))]
                 result.append(data)
         return result
