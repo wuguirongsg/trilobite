@@ -1,4 +1,6 @@
 # 决策索引
+[2026-10-25 14:54] FIX 伙伴流程/账本工具契约：显式字段上限/按操作必填、完整procedure结构；漏reason与超长summary精确报错，真实版本冲突返回当前版本并要求重读。新增15项纠错/幂等/无残留测试，专项37/组合289通过；不改feature状态或用户库，需重启sidecar实测 → ../../docs/testing/2026-10-25-companion-tool-contract-fix.md
+
 [2026-10-25 14:42] VERIFY 用户询问工具适用性：跨项目入口4项与目标账本/流程2项分清；实际只读日志及临时库确认漏reason误报版本、summary超400，模型schema未充分公开要求；同轮inspect/switch成功。仅核查未改运行代码/features/用户库，修复契约优先于R04/R05 → ../../docs/testing/2026-10-25-companion-tool-contract-audit.md
 
 [2026-10-25 13:51] DONE 第一阶段R02/R03代码交付：B查询A状态/公开进展、持久修订消息、启停/目标/任务版本撤销、受管取消、同步在途结果和重启不确定动作核对。Python组合273/追加控制13/跨语言6、Rust18/Host构建通过。R02 true，R03 experimental且C05/I02 false；原生短测后转第二阶段R04/R05 → sessions/2026-10-25-1351.md
