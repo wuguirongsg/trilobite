@@ -59,3 +59,7 @@ B 与 A 都保留完整 ReAct；默认优先委派具体执行给 A，不剥离 
 4. 验证不读取/修改真实运行库、不调用真实外部服务；构建/自动化完成后给出用户原生短测。原生多轮和长跑仍归R11。
 
 R01自动化验收已完成，证据见`docs/testing/2026-10-25-companion-r01-tool-bridge.md`。R02查询和消息/并发自动化收口已完成，证据见`docs/testing/2026-10-25-companion-r02-task-status.md`。R03停止/修订、在途同步工具归属及重启不确定结果核对已接入（experimental），证据见`docs/testing/2026-10-25-companion-r03-execution-controls.md`。第一阶段进入原生短测；旧C05/I02总项仍等R09/R11的完整边界证据，不提前标完成。下一开发阶段为R04/R05。每轮进展写入验收记录与features。
+
+## 第二阶段代码交付（2026-10-25）
+
+R04完整方案/方案与执行分离已接通；R05已有macOS单文件隔离准备、双版本评测、独立应用决定与源码应用回退首版（experimental）。具体范围、限制和用户原生短测见 `docs/testing/2026-10-25-companion-r05-source-variants.md`。R05的原生验收以及旧C/I边界未被自动测试代替；第三阶段R06–R08仍按用户指令启动。

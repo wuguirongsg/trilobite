@@ -10,7 +10,7 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 当前 Sprint
 
-- 2026-10-25按用户确认的五阶段计划交付第一阶段代码：复用R01，新增R02查询并核对C01–C04，R03补停止/修订/在途结果/重启不重放（experimental）。第一阶段进入原生短测，第二阶段R04/R05尚未开始；旧C05/I02完整边界及真机验收仍保留false。见 `docs/design/2026-10-25-companion-replanned-delivery.md`。
+- 2026-10-25按用户确认的五阶段计划交付第一阶段代码：复用R01，新增R02查询并核对C01–C04，R03补停止/修订/在途结果/重启不重放（experimental）。第一阶段进入原生短测，第二阶段R04/R05首版已交付，原生闭环待验收；旧C05/I02完整边界及真机验收仍保留false。见 `docs/design/2026-10-25-companion-replanned-delivery.md`。
 - 伙伴三方对话与三列工作台于 2026-10-19 重新启动；2026-10-21 用户将 B 长期自主欲望提前纳入本期，覆盖此前“延期”决定。C01–C07 与新增欲望运行项并行跟踪，以 `.harness/state/features.json` 为准；设计见 `docs/design/2026-10-19-companion-three-party-rebaseline.md`、`docs/design/2026-10-21-companion-desire-runtime.md`。
 - 上一浏览器 Sprint 尚未收口：H1–H5 及相关实验功能的 `passes=false` 不因焦点切换而改变；真模型、原生窗口、真实站点及 Windows 验收独立跟进。见 `docs/design/2026-10-14-headed-browser-implementation-plan.md` 与 `.harness/state/current-sprint.md` 的交接记录。
 - 上一 Windows Sprint 尚未收口：四项 P0 及路径/搜索编码/下载/实际环境/文件链接已实施；原生组合 385、前端 27 与 TypeScript 通过。真实相机/主伙伴窗口/DPI/macOS/Tauri/干净机器证据待补；TikZ/LaTeX、视频与共享 Hook 延期且 Hook 保持原样。原计划见 `docs/design/2026-09-29-windows-tools-adaptation-plan.md`，证据见 `docs/testing/2026-09-29-windows-tools-p1.md`。
@@ -34,6 +34,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 **验收**：一次真实长任务对话中，跨回合不重复读取同一文件；运行过程中（含 HMR/重连）文字与工具块不重复、不抖动；单对话的项目规则/仓库上下文只全量注入一次。
 
 ## 待评估
+
+- [2026-10-25] [用户·BUILD/第二阶段] R04具体方案先完善再求决、方案同意与一次执行批准分离已交付；R05已有macOS单文件Host隔离候选/双版本固定专项评测/独立应用决定/应用回退及恢复核对（experimental）。R04 true，R05原生真模型链待用户短测；新建/多文件和跨平台评测不冒充完成。普通主对话不再顶层依赖新增提案类型。见 `docs/testing/2026-10-25-companion-r05-source-variants.md`。
 
 - [2026-10-25] [VERIFY] 主对话ChangeProposal导入失败：运行sidecar早于新增类型提交，旧core模块缓存与新goal_work延迟导入混用；独立进程精确复现，新进程导入/专项4项通过。重启sidecar后需复测，未改运行代码或用户库。见 `docs/testing/2026-10-25-chat-change-proposal-import.md`。
 
@@ -480,6 +482,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 - [2026-09-07] [用户确认] 智能体自操作采用交错迭代：Goal Agenda 后插入类型化动作协议与 L0 应用内控制；主动消息 Outbox、设置变更提案在 Scheduler 与 Outcome 具备后再进入当前开发队列。详见 `docs/design/2026-09-07-agent-self-operation-control-plane-design.md`。
 
 ## 已知约束与坑
+
+- [2026-10-25] R05首版仅macOS source模式的已有单个UTF-8 UI/可进化Python文件；固定和现有专项测试从Git父版本冻结，开发中的UI/Python改动不能被应用覆盖。Windows/Linux、新建/多文件、主动发布启用重启仍未接通；Mac隔离器测试须在Codex外层沙箱之外验证，嵌套sandbox_apply会拒绝。
 
 - [2026-10-24] 周期目标须按 work_round 隔离同名任务，保留历史完成状态；流程修订冻结旧 A 版本并重新核对，账本/保存流程不能冒充验收或实际定时器。— 通用 I05–I07 第一版，见 `docs/testing/2026-10-24-companion-ledger-procedures.md`。
 

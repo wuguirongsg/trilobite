@@ -1,4 +1,6 @@
 # 决策索引
+[2026-10-25 16:20] DONE 第二阶段R04完整提案/双层决定；R05首版macOS单文件Host隔离评测、独立应用/回退、停止/重启核对（experimental）。Python297/追加49、Rust28、实际Python/UI双版本评测、UI73/TS/生产/Host构建通过。R04 true，R05原生闭环待用户，下一步完整重启短测 → sessions/2026-10-25-1620.md
+
 [2026-10-25 15:20] VERIFY 主对话ChangeProposal导入失败：sidecar 15:02启动早于15:15新增类型；缓存父版本core再加载新版goal_work精确复现，新进程导入及专项4项通过。应重启sidecar后重发，原生恢复待测；未改运行代码/features/用户库 → ../../docs/testing/2026-10-25-chat-change-proposal-import.md
 
 [2026-10-25 14:54] FIX 伙伴流程/账本工具契约：显式字段上限/按操作必填、完整procedure结构；漏reason与超长summary精确报错，真实版本冲突返回当前版本并要求重读。新增15项纠错/幂等/无残留测试，专项37/组合289通过；不改feature状态或用户库，需重启sidecar实测 → ../../docs/testing/2026-10-25-companion-tool-contract-fix.md

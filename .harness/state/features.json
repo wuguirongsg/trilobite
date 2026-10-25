@@ -2148,8 +2148,9 @@
       "depends_on": [
         "feat-companion-task-progress-query"
       ],
-      "passes": false,
-      "plan": "docs/design/2026-10-25-companion-replanned-delivery.md"
+      "passes": true,
+      "plan": "docs/design/2026-10-25-companion-replanned-delivery.md",
+      "evidence": "docs/testing/2026-10-25-companion-r04-proposals.md"
     },
     {
       "id": "feat-companion-approved-source-variants",
@@ -2161,7 +2162,10 @@
         "feat-companion-task-interruption"
       ],
       "passes": false,
-      "plan": "docs/design/2026-10-25-companion-replanned-delivery.md"
+      "plan": "docs/design/2026-10-25-companion-replanned-delivery.md",
+      "implementation_status": "experimental",
+      "evidence": "docs/testing/2026-10-25-companion-r05-source-variants.md",
+      "implemented_scope": "macOS source模式、已有单文件隔离评测和限定源码应用/回退；真实模型/原生完整决定链待验收，未自动发布启用重启"
     },
     {
       "id": "feat-companion-capability-artifact-promotion",
