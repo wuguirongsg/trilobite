@@ -21,7 +21,7 @@ export function ReasoningSelector({ capabilities, value, onChange, disabled }: {
       <select value={capabilities.efforts.includes(value) ? value : "provider_default"}
         onChange={(event) => onChange(event.target.value as ReasoningEffort)}
         disabled={disabled}
-        className="max-w-[82px] bg-transparent outline-none disabled:opacity-50"
+        className="composer-reasoning max-w-[82px] bg-transparent outline-none disabled:opacity-50"
         aria-label="深度思考强度">
         {capabilities.efforts.map((effort) => (
           <option key={effort} value={effort}>{EFFORT_LABELS[effort]}</option>

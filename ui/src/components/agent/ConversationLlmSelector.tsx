@@ -106,7 +106,7 @@ export function ConversationLlmSelector({
         aria-expanded={open}
       >
         <Sparkles size={12} className="text-primary shrink-0" />
-        <span className="text-primary font-medium text-[11px] truncate max-w-[110px]">
+        <span className="composer-llm-label text-primary font-medium text-[11px] truncate max-w-[110px]">
           {effectiveModel || t("topbar.llm_unknown")}
         </span>
         {convLlm && (

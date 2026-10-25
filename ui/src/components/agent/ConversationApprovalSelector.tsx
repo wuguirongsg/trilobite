@@ -130,7 +130,7 @@ export function ConversationApprovalSelector({
         aria-expanded={open}
       >
         <ModeIcon size={12} className={iconClass} />
-        <span className="text-[11px] truncate max-w-[120px] text-on-surface">{label}</span>
+        <span className="composer-approval-label text-[11px] truncate max-w-[120px] text-on-surface">{label}</span>
         <ChevronDown size={11} className="text-on-surface-variant/70 shrink-0" />
       </button>
       <span className="sr-only" role="status">

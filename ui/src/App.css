@@ -1642,3 +1642,30 @@ h3 {
   font-size: 13px;
   line-height: 19px;
 }
+
+
+
+/* 输入区操作栏收缩（REQ-146）：Agent 面板被拖窄后，一排带文字的控件（推理档 /
+   项目 / 模型 / 审批 / 语音 / 执行）会互相压盖。这里按容器宽度**收紧各控件上限**，
+   极窄时收起审批与「EXECUTE」的文字标签——控件都还在原位、一次点击可达，
+   输入区高度也不会随宽度抖动。组件侧同时给了 flex-wrap，作为任何宽度下都不重叠的兜底。
+   手写规则而非 Tailwind：见上文 REQ-82 记录，dev --mode no-watch 下按需生成的
+   max-w-* 类可能缺失，手写类走稳定通路。 */
+.composer-actions {
+  container-type: inline-size;
+}
+
+@container (max-width: 430px) {
+  .composer-actions .composer-llm-label { max-width: 72px; }
+  .composer-actions .composer-approval-label { max-width: 56px; }
+  .composer-actions .composer-project-picker { max-width: 104px; }
+  .composer-actions .composer-reasoning { max-width: 56px; }
+}
+
+@container (max-width: 340px) {
+  .composer-actions .composer-approval-label,
+  .composer-actions .composer-execute-label { display: none; }
+  .composer-actions .composer-llm-label { max-width: 56px; }
+  .composer-actions .composer-project-picker { max-width: 76px; }
+  .composer-actions .composer-reasoning { max-width: 48px; }
+}

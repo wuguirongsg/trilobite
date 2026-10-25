@@ -797,8 +797,8 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                       ))}
                     </div>
                   )}
-                  <div className="px-4 pb-3 relative flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
+                  <div className="composer-actions px-4 pb-3 relative flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                    <div className="flex items-center gap-2 min-w-0 flex-wrap">
                       <div className="flex items-center gap-0.5">
                         {composerTools}
                         <ReasoningSelector
@@ -821,7 +821,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                         </span>
                       )}
                     </div>
-                    <div className="flex items-center gap-1 flex-shrink-0">
+                    <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
                       <ConversationLlmSelector placement="up" />
                 <ConversationApprovalSelector placement="up" />
                       <VoiceControls key={convId} conversationId={convId} draft={input} onDraft={(text) => setDraft(convId, { text })} disabled={inputDisabled} inline />
@@ -998,8 +998,8 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                         ))}
                       </div>
                     )}
-                    <div className="px-3 pb-2 relative flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-0.5 min-w-0">
+                    <div className="composer-actions px-3 pb-2 relative flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                      <div className="flex items-center gap-0.5 min-w-0 flex-wrap">
                         {composerTools}
                         <ReasoningSelector
                           capabilities={llmCapabilities}
@@ -1017,7 +1017,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                           />
                         )}
                       </div>
-                      <div className="flex items-center gap-1 flex-shrink-0">
+                      <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
                         <ConversationLlmSelector placement="up" />
                 <ConversationApprovalSelector placement="up" />
                         <VoiceControls key={convId} conversationId={convId} draft={input} onDraft={(text) => setDraft(convId, { text })} disabled={inputDisabled} inline />
@@ -1276,8 +1276,8 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                 ))}
               </div>
             )}
-            <div className="px-2 pb-2 relative flex items-center justify-between gap-2">
-              <div className="flex items-center gap-0.5 min-w-0">
+            <div className="composer-actions px-2 pb-2 relative flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+              <div className="flex items-center gap-0.5 min-w-0 flex-wrap">
                 {composerTools}
                 <ReasoningSelector
                   capabilities={llmCapabilities}
@@ -1295,7 +1295,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                   />
                 )}
               </div>
-              <div className="flex items-center gap-1 flex-shrink-0">
+              <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
                 <ConversationLlmSelector placement="up" />
                 <ConversationApprovalSelector placement="up" />
                 <VoiceControls key={convId} conversationId={convId} draft={input} onDraft={(text) => setDraft(convId, { text })} disabled={inputDisabled} inline />
@@ -1308,7 +1308,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                     <Loader2 size={13} className="animate-spin" />
                   ) : (
                     <>
-                      <span className="text-[11px] tracking-wider">EXECUTE</span>
+                      <span className="composer-execute-label text-[11px] tracking-wider">EXECUTE</span>
                       <ArrowUp size={13} />
                     </>
                   )}
