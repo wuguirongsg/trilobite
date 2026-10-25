@@ -72,6 +72,8 @@ export interface CompanionGoalDecision {
   status: string; version: number; policy_version: number; reason: string; note: string;
   action: { tool: string; args: Record<string, unknown>; project_id: string; path?: string | null;
     base_hash?: string | null; class: string; supported: boolean };
+  proposal_complete?: boolean; review_kind?: "plan" | "execution";
+  proposal?: { title?: string; problem?: string; change?: string; targeted_tests?: string[] };
   evidence: string[]; benefit: string; verification: string; rollback: string;
   created_at: number; expires_at: number;
   execution_receipt?: { action_id: string; status: string; rollback_point?: string | null };

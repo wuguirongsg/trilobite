@@ -205,8 +205,15 @@ def test_real_react_suspends_for_durable_goal_decision_without_popup_or_write(mo
         assert payload['goal_id'] == goal['goal_id']
         assert payload['workspace_root'] == str(roots['p1'])
         assert payload['policy_version'] == 1
-        return {'kind':'ask','reason':'需要同意','policy_version':1,'fingerprint':'react-pending',
+        receipt = {'kind':'ask','reason':'需要同意','policy_version':1,'fingerprint':'react-pending',
                 'action':{'tool':'edit_file','args':payload['args'],'supported':True,'class':'file_write','project_id':'p1'}}
+        store = GoalDecisionStore(goals.db_path)
+        draft = store.propose(GoalExecution(goals.db_path,goal['goal_id'],goal['phase_id'],payload['run_id']),receipt)
+        if draft['status']=='draft':
+            store.submit(goal['goal_id'],goal['phase_id'],draft['decision_id'],draft['version'],dict(
+                title='修改说明文本',problem='说明缺少准确提示',evidence=['note.md:1 before'],change='before替换为changed',
+                benefit='提示内容准确',verification='读回note.md核对changed',rollback='恢复before内容'))
+        return receipt
     monkeypatch.setattr(host_client,'check_companion_goal_action',check)
     async def popup(*a,**kw): raise AssertionError('goal action must not enter transient popup/model approval')
     monkeypatch.setattr(agent.approval_policy,'decide',popup)

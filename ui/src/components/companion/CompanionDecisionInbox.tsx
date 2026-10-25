@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Inbox } from "lucide-react";
 import type { CompanionGoal, CompanionGoalDecision, CompanionGoalMutation } from "./companionMessagesClient";
 
-const STATUS: Record<string, string> = { pending: "待你决定", approved: "已同意，等待执行", deferred: "已暂缓", rejected: "已拒绝", stale: "已失效", executing: "执行中", completed: "已执行", failed: "执行失败", superseded: "已调整要求" };
+const STATUS: Record<string, string> = { draft: "B 正在完善方案", plan_accepted: "已同意方案，待隔离验证", pending: "待你决定", approved: "已同意，等待执行", deferred: "已暂缓", rejected: "已拒绝", stale: "已失效", executing: "执行中", completed: "已执行", failed: "执行失败", superseded: "已调整要求" };
 const PLAN_REQUEST = "请先补充这项变更的方案：发现了什么具体问题及证据、为什么要改、具体改哪些内容、预期收益、验证步骤和回退方式。说明当前执行链缺少什么。先公开方案并等待意见，不重试这次写入，也不换工具绕过限制；本次仅要求补充方案，不批准修改、启用、发布或重启。";
 
 function changePreview(d: CompanionGoalDecision) {
@@ -22,7 +22,7 @@ export function CompanionDecisionInbox({ decisions, goals, query, busy, onDecide
 }) {
   const [all, setAll] = useState(false);
   const [notes, setNotes] = useState<Record<string, string>>({});
-  const visible = decisions.filter((d) => (all || ["pending", "approved", "executing", "deferred"].includes(d.status)) &&
+  const visible = decisions.filter((d) => (all || ["draft", "pending", "plan_accepted", "approved", "executing", "deferred"].includes(d.status)) &&
     [d.reason, d.benefit, d.action.tool, d.goal_statement, goals.find((g) => g.goal_id === d.goal_id)?.statement].join(" ").toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
   return <section aria-label="待你决定" className="companion-decisions">
     <div className="companion-goals__toolbar"><h3>待你决定<span>{decisions.filter((d) => d.status === "pending").length} 项待处理</span></h3>
@@ -34,7 +34,7 @@ export function CompanionDecisionInbox({ decisions, goals, query, busy, onDecide
       const autoArchived = d.history?.some((entry) => entry.action === "routine_tool_gate_removed");
       const preview = changePreview(d);
       const file = (d.action.path || String(d.action.args.path || "")).split(/[\\/]/).pop();
-      const title = preview ? `${preview.label}${file ? `：${file}` : ""}` : `${d.action.tool} 操作`;
+      const title = d.proposal?.title || (preview ? `${preview.label}${file ? `：${file}` : ""}` : `${d.action.tool} 操作`);
       const goalStatement = d.goal_statement || goal?.statement || "历史目标";
       const benefit = d.benefit && d.benefit !== goalStatement ? d.benefit : "尚未说明本次变更的具体收益";
       const verification = d.verification && d.verification !== goal?.success_signal ? d.verification : "尚未提供本次变更的具体验证步骤";
@@ -43,16 +43,18 @@ export function CompanionDecisionInbox({ decisions, goals, query, busy, onDecide
       const requestPlan = () => void onDecide({ operation: "decision", decision_id: d.decision_id, version: d.version,
         action: "adjust", note: PLAN_REQUEST + (note.trim() ? `\n用户补充：${note.trim()}` : "") });
       return <article key={d.decision_id} aria-label={`${d.action.tool} 的决定`}>
-        <header><div><h3>{title}</h3><p>所属目标：{goalStatement}</p></div><span className="companion-goals__status" data-status={d.status}>{autoArchived ? "已自动归档" : !d.action.supported && d.status === "pending" ? "待完善提案" : STATUS[d.status] ?? d.status}</span></header>
-        {!d.action.supported && !autoArchived && <p className="companion-decisions__notice">这项修改尚未执行。当前尚未接通此类变更的隔离实施与验证流程，因此暂时不能批准执行。可让 B 补充方案，说明问题、收益和实施条件；补充方案不会授权修改文件。</p>}
-        <dl><dt>当前限制</dt><dd>{d.reason}</dd><dt>预期收益</dt><dd>{benefit}</dd><dt>操作范围</dt><dd>{d.action.path ?? d.action.project_id ?? "见操作参数"}</dd><dt>验证方式</dt><dd>{verification}</dd><dt>回退与影响</dt><dd>{d.action.supported ? d.rollback : "当前只保存提案，未执行这次修改，也没有为这次修改生成文件备份。实施前仍需补齐验证与回退方案。"}</dd></dl>
+        <header><div><h3>{title}</h3><p>所属目标：{goalStatement}</p></div><span className="companion-goals__status" data-status={d.status}>{autoArchived ? "已自动归档" : !d.proposal_complete && d.status === "pending" ? "待完善提案" : STATUS[d.status] ?? d.status}</span></header>
+        {!d.action.supported && !autoArchived && <p className="companion-decisions__notice">这项修改尚未执行。同意方案后，B 可准备隔离候选并验证；应用经过验证的修改会另行征求同意。这里不授权直接写入、发布或重启。</p>}
+        {d.proposal && <section aria-label="变更方案"><h4>发现的问题</h4><p>{d.proposal.problem}</p><h4>准备怎么改</h4><p>{d.proposal.change}</p></section>}
+        {d.status === "draft" && <p role="status">B 尚未补齐方案，将继续调查。你现在无需批准工具执行。</p>}
+        <dl><dt>当前限制</dt><dd>{d.reason}</dd><dt>预期收益</dt><dd>{benefit}</dd><dt>操作范围</dt><dd>{d.action.path ?? d.action.project_id ?? "见操作参数"}</dd><dt>验证方式</dt><dd>{verification}</dd><dt>回退与影响</dt><dd>{d.proposal_complete ? d.rollback : "尚未提供本次变更的回退方案；当前未执行修改。"}</dd></dl>
         {preview && <section aria-label="拟修改内容" className="companion-decisions__preview"><h4>拟修改内容</h4>
           {preview.before && <><p>原内容</p><pre>{preview.before}</pre></>}
           <p>拟改为</p><pre>{preview.after || "未提供修改后的内容，请让 B 补充。"}</pre>
         </section>}
         <details><summary>查看参数、依据与决定记录</summary><pre>{JSON.stringify(d.action.args, null, 2)}</pre>
           <p>阶段 {d.phase_id} · 规则版本 {d.policy_version}</p>{d.action.base_hash && <code>基础版本：{d.action.base_hash}</code>}
-          {d.evidence.length > 0 ? d.evidence.map((ref) => <code key={ref}>{ref}</code>) : <p>尚无可引用的工具证据，不代表已完成调查。</p>}
+          {d.evidence.length > 0 ? d.evidence.map((ref) => <code key={ref}>{ref}</code>) : <p>尚无可引用依据，需由 B 继续调查。</p>}
           {d.execution_receipt?.rollback_point && <code>原文件副本：{d.execution_receipt.rollback_point}</code>}
           <p>有效至 {new Date(d.expires_at * 1000).toLocaleString()}</p>
           {d.history?.map((entry, i) => <p key={i}>{new Date(entry.created_at * 1000).toLocaleString()} · {entry.actor === "human_host" ? "用户" : "运行系统"} · {entry.action === "routine_tool_gate_removed" ? "日常工具无需重复决定，已自动归档" : STATUS[entry.action] ?? entry.action}</p>)}
@@ -60,12 +62,12 @@ export function CompanionDecisionInbox({ decisions, goals, query, busy, onDecide
         {d.note && <p>处理说明：{d.note}</p>}
         {["pending", "deferred"].includes(d.status) && <label className="companion-decisions__note">补充要求或处理说明<textarea value={note} rows={2} maxLength={d.action.supported ? 4000 : 4000 - PLAN_REQUEST.length - 8} disabled={busy} onChange={(e) => setNotes({ ...notes, [d.decision_id]: e.target.value })} /></label>}
         <div className="companion-goals__actions">
-          {d.status === "pending" && <>{d.action.supported
-            ? <button type="button" className="companion-goals__primary" disabled={busy} onClick={() => decide("approve")}>同意这次</button>
+          {d.status === "pending" && <>{d.proposal_complete
+            ? <button type="button" className="companion-goals__primary" disabled={busy} onClick={() => decide(d.action.supported ? "approve" : "accept_plan")}>{d.action.supported ? "批准这次执行" : "同意方案，准备候选"}</button>
             : <button type="button" className="companion-goals__primary" disabled={busy} onClick={requestPlan}>让 B 补充方案</button>}
             <button type="button" disabled={busy} onClick={() => decide("defer")}>暂缓</button></>}
           {["pending", "deferred"].includes(d.status) && <><button type="button" disabled={busy || !note.trim()} onClick={() => decide("adjust")}>调整要求并交回 B</button><button type="button" disabled={busy} onClick={() => decide("reject")}>拒绝</button></>}
-          {["approved", "executing"].includes(d.status) && <button type="button" disabled={busy} onClick={() => decide("revoke")}>撤销未执行批准</button>}
+          {["plan_accepted", "approved", "executing"].includes(d.status) && <button type="button" disabled={busy} onClick={() => decide("revoke")}>撤销未执行批准</button>}
           {["deferred", "rejected", "failed"].includes(d.status) && <button type="button" disabled={busy} onClick={() => decide("reconsider")}>重新审阅</button>}
         </div>
       </article>;

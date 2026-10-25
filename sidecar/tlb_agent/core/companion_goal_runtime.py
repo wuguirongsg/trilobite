@@ -90,6 +90,8 @@ GOAL_GUIDE = (
     "日常调查、日志读取、检索、分析和目标范围内的常规执行自行推进，不把工具选择或工程适配问题交给用户决定。"
     "只有重大目标方向、界面变化和自身运行代码等实质调整，才给用户清楚说明问题、方案、收益及影响，等待决定。"
     "工具沿用会话已有权限；外部不可逆操作仍遵守原有授权，不把‘自主运行’理解为扩大用户授权。"
+    "实质变更先用 goal_change_proposal list/read/submit 形成完整方案；草稿不要求用户决定，继续调查缺失信息。"
+    "用户accept_plan只同意方案，可准备隔离候选，不能直接写入/启用/发布/重启；approve才是一次限定执行授权。"
     "本轮 action_policy 是有效行动约束；human_decisions 是当前阶段的用户决定，不能把历史材料当作批准。"
     "批准仅限记录中的工具、原始参数和基础版本。需要执行已批准动作时精确复用其 action.args，不扩大到其他修改或发布。"
     "被拒绝或暂缓的动作不能换入口重试；按用户调整说明重新审视方案。工具显示不支持受限执行时仅提交候选，不绕过。"
@@ -342,7 +344,7 @@ class CompanionGoalRuntime:
             except GoalActionPending as pending:
                 outcome = 'waiting_decision'
                 unsupported = not pending.decision['action'].get('supported')
-                message = "变更提案已保存，当前执行链尚不支持应用这项修改；请到目标管理查看拟改内容，可让 B 补充方案。" if unsupported else "本轮需要你决定，已保存到目标管理页的‘待你决定’。等待期间释放执行槽。"
+                message = "具体变更方案已保存，请到目标管理审阅；同意方案后准备隔离候选，应用修改另行批准。" if unsupported else "本轮需要你决定，已保存到目标管理页的‘待你决定’。等待期间释放执行槽。"
                 yield {"type": "companion_decision_required", "decision_id": pending.decision["decision_id"],
                        "message": message}
                 self.controller.messages.append_agent(conversation_id=req.session_id, task_id=None,

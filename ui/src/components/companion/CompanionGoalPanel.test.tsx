@@ -140,25 +140,30 @@ describe("CompanionGoalPanel", () => {
   it("shows durable decisions and submits a versioned human approval, never auto approves unsupported tools", async () => {
     const agenda = fixture();
     const decision = { decision_id: "d1", goal_id: "g1", phase_id: "phase1", node_id: "n1", task_id: null,
-      status: "pending", version: 3, policy_version: 2, reason: "修改前确认", note: "",
+      status: "pending", proposal_complete: true, version: 3, policy_version: 2, reason: "修改前确认", note: "",
       action: { tool: "edit_file", args: { path: "ui/page.tsx", new_str: "new" }, project_id: "p1", path: "/repo/ui/page.tsx", base_hash: "abc", class: "ui_change", supported: true },
       evidence: ["main-run:real"], benefit: "修复显示错误", verification: "界面回归", rollback: "保留原始文件", created_at: 1, expires_at: 9999999999 };
     agenda.decisions = [decision]; agenda.pending_decision_count = 1;
     await render(agenda);
     await act(async () => Array.from(container.querySelectorAll<HTMLButtonElement>("nav button")).find((b) => b.textContent?.startsWith("待你决定"))!.click());
     expect(container.textContent).toContain("main-run:real"); expect(container.textContent).toContain("修复显示错误");
-    await act(async () => button("同意这次").click());
+    await act(async () => button("批准这次执行").click());
     expect(mutate).toHaveBeenCalledWith({ operation: "decision", decision_id: "d1", version: 3, action: "approve", note: "" });
-    agenda.decisions = [{ ...decision, action: { ...decision.action, supported: false } }];
+    agenda.decisions = [{ ...decision, proposal_complete: false, action: { ...decision.action, supported: false } }];
     await render(agenda);
     expect(Array.from(container.querySelectorAll("button")).some((b) => b.textContent === "同意这次")).toBe(false);
-    expect(container.textContent).toContain("暂时不能批准执行");
+    expect(container.textContent).toContain("应用经过验证的修改会另行征求同意");
     expect(container.textContent).toContain("待完善提案");
     expect(container.querySelector("[aria-label='拟修改内容']")?.textContent).toContain("new");
     mutate.mockClear();
     await act(async () => button("让 B 补充方案").click());
     expect(mutate).toHaveBeenCalledWith(expect.objectContaining({ decision_id: "d1", version: 3, action: "adjust",
       note: expect.stringContaining("不批准修改") }));
+    agenda.decisions = [{ ...decision, action: { ...decision.action, supported: false } }];
+    await render(agenda);
+    mutate.mockClear();
+    await act(async () => button("同意方案，准备候选").click());
+    expect(mutate).toHaveBeenCalledWith(expect.objectContaining({ action: "accept_plan", version: 3 }));
     agenda.decisions = [{ ...decision, status: "superseded", note: "日常工具恢复既有权限，已自动归档", history: [
       { action: "routine_tool_gate_removed", actor: "runtime", detail_json: "{}", created_at: 2 },
     ] }];
@@ -189,7 +194,7 @@ describe("CompanionGoalPanel", () => {
     expect(preview.textContent).toContain("append requires summary");
     expect(preview.textContent).toContain("summary must be <=400 chars");
     expect(container.textContent).not.toContain("写入前会备份");
-    expect(container.textContent).toContain("未执行这次修改");
+    expect(container.textContent).toContain("当前未执行修改");
   });
   it("saves goal action rules separately from the goal contract", async () => {
     const agenda = fixture();

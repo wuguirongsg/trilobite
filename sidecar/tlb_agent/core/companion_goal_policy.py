@@ -126,6 +126,10 @@ async def goal_tool_action(name: str, args: dict):
         raise
     if receipt['kind'] == 'ask':
         decision = decisions.propose(scope, receipt)
+        if decision['status'] in {'draft', 'superseded', 'plan_accepted'}:
+            raise ValueError('concrete_proposal_required: 本次操作未执行。使用 goal_change_proposal list/read，'
+                             f"补齐决定 {decision['decision_id']} 的问题、证据、改动、收益、验证与回退后 submit；"
+                             '方案同意只允许准备候选，不授权直接修改。不要重试原工具或换工具绕过。')
         raise GoalActionPending(decision)
     if receipt['kind'] != 'allow':
         raise ValueError('goal_action_denied: ' + receipt['reason'])

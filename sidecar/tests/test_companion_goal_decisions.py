@@ -34,17 +34,30 @@ def setup(tmp_path):
     return goals, goal, node, decisions, scope, target, receipt
 
 
+BRIEF = dict(title='修复错误输出', problem='读到base而不是fixed，见本轮读取记录',
+    evidence=['data.txt:1 base（本轮只读核对）'], change='将指定base替换为fixed',
+    benefit='输出与该输入的预期一致', verification='重新读取data.txt并对照fixed，运行相关用例',
+    rollback='恢复保存的原始base内容，若文件被外部更改先核对')
+
+
+def submit_proposal(store, scope, receipt):
+    draft = store.propose(scope, receipt)
+    if draft['status'] == 'draft':
+        return store.submit(scope.goal_id, scope.phase_id, draft['decision_id'], draft['version'], BRIEF)
+    return draft
+
+
 def test_restart_dedup_approve_replay_and_restore_original_node(setup):
     goals, goal, node, store, scope, _, receipt = setup
-    proposal = store.propose(scope, receipt)
+    proposal = submit_proposal(store, scope, receipt)
     assert goals.goal(goal['goal_id'])['stage'] == 'awaiting_decision'
     assert goals.nodes(goal['goal_id'])[0]['status'] == 'awaiting_decision'
     reopened = GoalDecisionStore(scope.db_path)
     assert reopened.propose(scope, receipt)['decision_id'] == proposal['decision_id']
     assert len(reopened.snapshot()) == 1
-    approved = reopened.decide(proposal['decision_id'], 1, 'approve')
+    approved = reopened.decide(proposal['decision_id'], proposal['version'], 'approve')
     assert approved['status'] == 'approved'
-    assert reopened.decide(proposal['decision_id'], 1, 'approve') == approved
+    assert reopened.decide(proposal['decision_id'], proposal['version'], 'approve') == approved
     assert goals.ready_node(goal['goal_id'])['node_id'] == node['node_id']
     assert goals.goal(goal['goal_id'])['stage'] == 'execute'
     assert len(approved['action']['args']) == 3
@@ -53,19 +66,19 @@ def test_restart_dedup_approve_replay_and_restore_original_node(setup):
 @pytest.mark.parametrize('action', ['reject','defer'])
 def test_rejection_and_deferral_do_not_create_repeat_prompts(setup, action):
     goals, goal, _, store, scope, _, receipt = setup
-    proposal = store.propose(scope, receipt)
-    answer = store.decide(proposal['decision_id'], 1, action)
+    proposal = submit_proposal(store, scope, receipt)
+    answer = store.decide(proposal['decision_id'], proposal['version'], action)
     assert store.propose(scope, receipt)['status'] == answer['status']
     assert len(store.snapshot()) == 1 and goals.ready_node(goal['goal_id']) is None
-    reconsider = store.decide(proposal['decision_id'], 2, 'reconsider')
+    reconsider = store.decide(proposal['decision_id'], answer['version'], 'reconsider')
     assert reconsider['status'] == 'pending'
 
 
 @pytest.mark.parametrize('change', ['phase','policy','file','expiry'])
 def test_old_approval_becomes_visible_stale_and_cannot_execute(setup, change):
     goals, goal, _, store, scope, target, receipt = setup
-    proposal = store.propose(scope, receipt)
-    store.decide(proposal['decision_id'], 1, 'approve')
+    proposal = submit_proposal(store, scope, receipt)
+    store.decide(proposal['decision_id'], proposal['version'], 'approve')
     if change == 'phase':
         goals.save_user(goal_id=goal['goal_id'], version=1, statement='新目标', success_signal='新标准')
     elif change == 'policy':
@@ -85,12 +98,12 @@ def test_old_approval_becomes_visible_stale_and_cannot_execute(setup, change):
 def test_adjustment_is_explicit_and_unknown_executor_cannot_be_approved(setup):
     goals, goal, _, store, scope, _, receipt = setup
     receipt['action']['supported'] = False
-    proposal = store.propose(scope, receipt)
+    proposal = submit_proposal(store, scope, receipt)
     with pytest.raises(ValueError, match='not_supported'):
-        store.decide(proposal['decision_id'], 1, 'approve')
+        store.decide(proposal['decision_id'], proposal['version'], 'approve')
     with pytest.raises(ValueError, match='adjustment_required'):
-        store.decide(proposal['decision_id'], 1, 'adjust')
-    adjusted = store.decide(proposal['decision_id'], 1, 'adjust', '先给出文本方案')
+        store.decide(proposal['decision_id'], proposal['version'], 'adjust')
+    adjusted = store.decide(proposal['decision_id'], proposal['version'], 'adjust', '先给出文本方案')
     assert adjusted['status'] == 'superseded'
     assert '先给出文本方案' in goals.ready_node(goal['goal_id'])['reason']
 
@@ -101,13 +114,15 @@ def test_root_proposal_does_not_claim_the_goal_is_a_concrete_change_brief(setup)
     receipt['action']['supported'] = False
     receipt['action']['class'] = 'runtime_change'
     proposal = store.propose(scope, receipt)
+    assert proposal['status'] == 'draft'
+    assert goals.goal(goal['goal_id'])['stage'] == 'running'
     assert proposal['benefit'] == '' and proposal['verification'] == ''
     assert proposal['evidence'] == []
     assert '未执行' in proposal['rollback']
     assert target.read_text() == 'base'
-    adjusted = store.decide(proposal['decision_id'], 1, 'adjust', '请说明具体问题、收益、验证与回退；仅补充方案，不批准写入')
+    adjusted = store.decide(proposal['decision_id'], proposal['version'], 'adjust', '请说明具体问题、收益、验证与回退；仅补充方案，不批准写入')
     assert adjusted['status'] == 'superseded'
-    assert goals.goal(goal['goal_id'])['stage'] == 'execute'
+    assert goals.goal(goal['goal_id'])['stage'] == 'running'
     assert target.read_text() == 'base'
     with pytest.raises(ValueError, match='state_conflict'):
         store.decide(proposal['decision_id'], adjusted['version'], 'approve')
@@ -128,6 +143,7 @@ def test_policy_scope_budget_validation_and_version_conflict(setup):
 def test_no_scope_normal_chat_unchanged_and_scoped_pending_never_calls_tool(setup, monkeypatch):
     goals, goal, _, store, scope, target, receipt = setup
     calls = []
+    submit_proposal(store, scope, receipt)
     monkeypatch.setattr(host_client, 'check_companion_goal_action', lambda payload: receipt)
     async def call():
         async with goal_tool_action('edit_file', receipt['action']['args']):
@@ -150,6 +166,7 @@ def test_nested_invoker_uses_durable_gate_before_transient_or_model_approval(set
     async def forbidden(*a, **kw):
         invoked.append('bad')
         raise AssertionError('must not run')
+    submit_proposal(store, scope, receipt)
     monkeypatch.setattr(host_client, 'check_companion_goal_action', lambda payload: receipt)
     monkeypatch.setattr(research_agent.approval_policy, 'decide', forbidden)
     tool = SimpleNamespace(name='shell_exec', ainvoke=forbidden)
@@ -166,6 +183,9 @@ def test_technical_adapter_wait_is_archived_but_explicit_human_decisions_are_pre
     receipt['action'] = {'tool': 'read_logs', 'args': {'level': 'ERROR'}, 'project_id': 'default',
                          'class': 'unsupported', 'supported': False}
     decision = store.propose(scope, receipt)
+    with goals.connect() as conn:
+        conn.execute("UPDATE companion_goal_decisions SET status='pending' WHERE decision_id=?", (decision['decision_id'],))
+        store._wait(conn, goal['goal_id'], goal['phase_id'], node['node_id'], decision['decision_id'], '旧版待办')
     if human_answer:
         # A choice saved by the previous release, before this migration existed.
         with goals.connect() as conn:
@@ -229,13 +249,13 @@ def test_routine_log_tool_runs_in_goal_scope_without_approval_or_user_decision(s
 
 def test_host_only_decision_events_and_rule_updates(setup, monkeypatch):
     goals, goal, _, store, scope, _, receipt = setup
-    proposal = store.propose(scope, receipt)
+    proposal = submit_proposal(store, scope, receipt)
     monkeypatch.setenv('TLB_HOST_TOKEN','host-secret')
     monkeypatch.setattr(companion_routes, 'get_companion_desire_store', lambda: SimpleNamespace(db_path=scope.db_path))
     monkeypatch.setattr(companion_routes, 'goal_state', lambda: {})
     app = FastAPI(); app.include_router(companion_routes.router)
     client = TestClient(app)
-    body = {'operation':'decision','decision_id':proposal['decision_id'],'version':1,'action':'approve'}
+    body = {'operation':'decision','decision_id':proposal['decision_id'],'version':proposal['version'],'action':'approve'}
     assert client.post('/internal/companion/goals',json=body).status_code == 403
     assert client.post('/internal/companion/goals',json={**body,'sender':'human'},headers={'x-tlb-host-token':'host-secret'}).status_code == 422
     assert client.post('/internal/companion/goals',json=body,headers={'x-tlb-host-token':'host-secret'}).status_code == 200
@@ -248,6 +268,7 @@ def test_host_only_decision_events_and_rule_updates(setup, monkeypatch):
 @pytest.mark.parametrize("swallowed", [False, True])
 def test_a_round_stops_at_pending_and_does_not_hold_execution_slot(setup, monkeypatch, swallowed):
     goals, goal, node, store, scope, _, receipt = setup
+    scope = GoalExecution(scope.db_path, goal["goal_id"], goal["phase_id"], "a-run", node["node_id"], "a-task")
     messages = CompanionMessageStore(scope.db_path)
     messages.create_task(task_id='a-task', conversation_id='companion:b:home', objective='调查',success_signal='通过',project_id='p1',binding_version=1,origin='desire',desire_id=goal['goal_id'],goal_source='user')
     goals.link_task(goal, node['node_id'], 'a-task')
@@ -260,6 +281,7 @@ def test_a_round_stops_at_pending_and_does_not_hold_execution_slot(setup, monkey
                 raise
         yield {'type':'done'}
     monkeypatch.setattr(companion_a,'observe_chat',chat)
+    submit_proposal(store, scope, receipt)
     monkeypatch.setattr(host_client,'check_companion_goal_action',lambda payload: receipt)
     async def collect():
         return [e async for e in companion_a.CompanionAProcessor(messages)._run_scoped(ChatRequest(session_id='companion:b:home',run_id='a-run',messages=[]),'a-task')]
@@ -289,7 +311,10 @@ def test_b_pending_releases_round_and_other_goals_still_run(setup, monkeypatch):
         yield {'type':'done'}
     monkeypatch.setattr(companion_goal_runtime,'observe_chat',chat)
     monkeypatch.setattr(host_client,'mark_companion_home_started',lambda: None)
-    monkeypatch.setattr(host_client,'check_companion_goal_action',lambda payload: receipt)
+    def checked(payload):
+        submit_proposal(store, scope, receipt)
+        return receipt
+    monkeypatch.setattr(host_client,'check_companion_goal_action',checked)
     req = ChatRequest(session_id='companion:b:home',messages=[])
     async def run():
         return [e async for e in controller.goal_runtime.run_cycle(req,goal,node,[],{'goal':goal,'evidence':[]})]

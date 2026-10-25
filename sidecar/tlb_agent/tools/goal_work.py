@@ -11,6 +11,7 @@ from tlb_agent.core.companion_goal_conversations import PREFIX, conversation_id,
 from tlb_agent.core.companion_goal_phases import current_execution, validate_execution
 from tlb_agent.core.companion_procedures import GoalProcedure, PROCEDURE_REASON_MAX_CHARS
 from tlb_agent.core.companion_work_ledger import WORK_SUMMARY_MAX_CHARS, WORK_REQUEST_KEY_MAX_CHARS, validate_work_summary
+from tlb_agent.core.companion_goal_decisions import ChangeProposal
 
 
 class GoalWorkLedgerArgs(BaseModel):
@@ -155,4 +156,30 @@ def build_goal_work_tools(session_id):
             procedures.announce_pending(CompanionMessageStore(store.db_path))
         return json.dumps(value, ensure_ascii=False)
 
-    return [goal_work_ledger, goal_procedure]
+    @tool
+    def goal_change_proposal(operation: Literal['list', 'read', 'submit'], decision_id: str = '',
+                             expected_version: int = 0, proposal: ChangeProposal | None = None) -> str:
+        """Prepare concrete human decisions for this goal. list/read captured
+        draft actions first. submit requires decision_id, exact expected_version
+        from read and a complete proposal (problem, evidence references, concrete
+        change, benefit, verification, rollback, title; targeted_tests are existing
+        test file paths). Host alone determines action/base/execution capability.
+        Missing facts must be investigated before submission. A plan agreement
+        permits only isolated preparation; it never authorizes live edits or restart.
+        """
+        from tlb_agent.core.companion_goal_decisions import GoalDecisionStore
+        store, gid, phase, _, _ = goal_scope(session_id)
+        decisions = GoalDecisionStore(store.db_path)
+        if operation == 'list':
+            value = decisions.for_goal(gid, phase)
+        else:
+            value = next((d for d in decisions.for_goal(gid, phase) if d['decision_id'] == decision_id), None)
+            if value is None:
+                raise ValueError('goal_decision_not_found')
+            if operation == 'submit':
+                if proposal is None or expected_version < 1:
+                    raise ValueError('proposal_and_current_version_required: 先read，再提交完整proposal')
+                value = decisions.submit(gid, phase, decision_id, expected_version, proposal)
+        return json.dumps(value, ensure_ascii=False)
+
+    return [goal_work_ledger, goal_procedure, goal_change_proposal]
