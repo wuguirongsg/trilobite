@@ -196,16 +196,19 @@ function createScreenSurface(): ScreenSurface {
   return { canvas, texture };
 }
 
+/** 展示层眼神，不改变真实运行状态。 */
+type EyeExpression = RobotEmotion | "wink" | "curious" | "focused" | "drowsy" | "sparkle";
+
 function paintEye(
   ctx: CanvasRenderingContext2D,
   cx: number,
   cy: number,
-  emotion: RobotEmotion,
+  emotion: EyeExpression,
   side: "left" | "right",
   tone: string,
   elapsed: number,
 ): void {
-  const r = 27;
+  const r = 31;
   ctx.save();
   ctx.translate(cx, cy);
   ctx.strokeStyle = tone;
@@ -216,7 +219,7 @@ function paintEye(
   ctx.shadowColor = tone;
   ctx.shadowBlur = 9;
 
-  const blinking = emotion !== "loading" && emotion !== "sleep" && isBlinking(elapsed);
+  const blinking = emotion !== "loading" && emotion !== "sleep" && emotion !== "wink" && isBlinking(elapsed);
   if (blinking) {
     ctx.beginPath();
     ctx.moveTo(-r * 0.8, 2);
@@ -227,6 +230,57 @@ function paintEye(
   }
 
   switch (emotion) {
+    case "wink": {
+      ctx.beginPath();
+      if (side === "right") {
+        ctx.moveTo(-r * 0.8, -8);
+        ctx.lineTo(r * 0.5, 2);
+        ctx.lineTo(-r * 0.8, 12);
+        ctx.stroke();
+      } else {
+        ctx.ellipse(0, 0, r * 0.55, r * 0.85, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    }
+    case "curious": {
+      ctx.beginPath();
+      ctx.ellipse(0, side === "left" ? -7 : 5,
+        r * (side === "left" ? 0.72 : 0.48),
+        r * (side === "left" ? 1 : 0.63), 0, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+    case "focused": {
+      ctx.rotate(side === "left" ? -0.1 : 0.1);
+      ctx.beginPath();
+      ctx.roundRect(-r * 0.8, -9, r * 1.6, 18, 9);
+      ctx.fill();
+      break;
+    }
+    case "drowsy": {
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.7, -3);
+      ctx.lineTo(r * 0.7, -3);
+      ctx.bezierCurveTo(r * 0.7, r * 0.8, -r * 0.7, r * 0.8, -r * 0.7, -3);
+      ctx.fill();
+      break;
+    }
+    case "sparkle": {
+      // 四角星眼：短暂亮起，缩小后也有清楚的轮廓。
+      ctx.beginPath();
+      for (let i = 0; i < 8; i += 1) {
+        const angle = -Math.PI / 2 + i * Math.PI / 4;
+        const radius = i % 2 === 0 ? r : r * 0.34;
+        const x = Math.cos(angle) * radius;
+        const y = Math.sin(angle) * radius;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      ctx.fill();
+      break;
+    }
     case "happy": {
       ctx.beginPath();
       ctx.moveTo(-r * 0.85, 7);
@@ -315,109 +369,15 @@ function paintEye(
   ctx.restore();
 }
 
-function paintMouth(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  emotion: RobotEmotion,
-  tone: string,
-  elapsed: number,
-): void {
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.strokeStyle = tone;
-  ctx.fillStyle = tone;
-  ctx.lineWidth = 6;
-  ctx.lineCap = "round";
-  ctx.lineJoin = "round";
-  ctx.shadowColor = tone;
-  ctx.shadowBlur = 8;
-
-  if (emotion === "loading") {
-    // 频谱条：比转圈更能表达"在忙但没有卡死"。
-    for (let i = 0; i < 5; i += 1) {
-      const phase = elapsed * 7 + i * 0.9;
-      const height = 6 + (Math.sin(phase) * 0.5 + 0.5) * 18;
-      const x = (i - 2) * 11;
-      ctx.beginPath();
-      ctx.roundRect(x - 2.5, -height / 2, 5, height, 2.5);
-      ctx.fill();
-    }
-    ctx.restore();
-    return;
-  }
-
-  switch (emotion) {
-    case "happy": {
-      ctx.beginPath();
-      ctx.moveTo(-16, -2);
-      ctx.quadraticCurveTo(0, 16, 16, -2);
-      ctx.stroke();
-      break;
-    }
-    case "angry": {
-      ctx.beginPath();
-      ctx.moveTo(-13, 9);
-      ctx.quadraticCurveTo(0, -3, 13, 9);
-      ctx.stroke();
-      break;
-    }
-    case "sleep": {
-      ctx.beginPath();
-      ctx.ellipse(0, 0, 5, 5 + Math.sin(elapsed * 1.2) * 2, 0, 0, Math.PI * 2);
-      ctx.stroke();
-      break;
-    }
-    case "confused": {
-      ctx.beginPath();
-      ctx.moveTo(-13, 2);
-      ctx.quadraticCurveTo(-6, 10, 0, 2);
-      ctx.quadraticCurveTo(6, -6, 13, 2);
-      ctx.stroke();
-      break;
-    }
-    case "surprised": {
-      ctx.beginPath();
-      ctx.ellipse(0, 2, 8, 10, 0, 0, Math.PI * 2);
-      ctx.stroke();
-      break;
-    }
-    case "jiong": {
-      ctx.beginPath();
-      ctx.moveTo(-12, -4);
-      ctx.lineTo(-12, 8);
-      ctx.lineTo(12, 8);
-      ctx.lineTo(12, -4);
-      ctx.stroke();
-      break;
-    }
-    case "burning": {
-      ctx.beginPath();
-      ctx.ellipse(0, 4, 14, 10, 0, 0, Math.PI * 2);
-      ctx.fill();
-      break;
-    }
-    case "idle":
-    default: {
-      ctx.beginPath();
-      ctx.moveTo(-11, 2);
-      ctx.quadraticCurveTo(0, 10, 11, 2);
-      ctx.stroke();
-      break;
-    }
-  }
-  ctx.restore();
-}
-
 function paintScreen(
-  surface: ScreenSurface, mood: RobotMood, emotion: RobotEmotion,
+  surface: ScreenSurface, mood: RobotMood, emotion: EyeExpression,
   elapsed: number, noticeAge: number, pointer: CompanionPointer, reducedMotion: boolean,
 ): void {
   const ctx = surface.canvas.getContext("2d");
   if (!ctx) return;
   const width = surface.canvas.width;
   const height = surface.canvas.height;
-  const palette = ledPalette(emotion);
+  const palette = ledPalette(mood.emotion);
   const tone = mood.attention ? "#ffb454" : toneOf(palette);
 
   ctx.clearRect(0, 0, width, height);
@@ -437,20 +397,8 @@ function paintScreen(
   const gazeX = emotion === "sleep" || reducedMotion ? 0 : pointer.x * 10;
   const gazeY = emotion === "sleep" || reducedMotion ? 0 : pointer.y * 6;
   const breath = Math.sin(elapsed * 1.5) * 1.8;
-  paintEye(ctx, width / 2 - 55 + gazeX, 111 + gazeY + breath, emotion, "left", tone, elapsed);
-  paintEye(ctx, width / 2 + 55 + gazeX, 111 + gazeY + breath, emotion, "right", tone, elapsed);
-  paintMouth(ctx, width / 2 + gazeX * 0.45, 169 + gazeY * 0.45 + breath, emotion, tone, elapsed);
-
-  if (emotion === "sleep" && !reducedMotion) {
-    const phase = (elapsed % 3.6) / 3.6;
-    ctx.save();
-    ctx.globalAlpha = Math.sin(phase * Math.PI) * 0.65;
-    ctx.fillStyle = tone;
-    ctx.font = `500 24px ${FONT_STACK}`;
-    ctx.fillText("z", 278 + phase * 12, 88 - phase * 24);
-    ctx.restore();
-  }
-
+  paintEye(ctx, width / 2 - 57 + gazeX, 134 + gazeY + breath, emotion, "left", tone, elapsed);
+  paintEye(ctx, width / 2 + 57 + gazeX, 134 + gazeY + breath, emotion, "right", tone, elapsed);
   // 只播当前状态一次。轮询中的目标描述/原因更新不重启通知。
   ctx.font = `500 25px ${FONT_STACK}`;
   const textWidth = ctx.measureText(mood.state).width;
@@ -501,14 +449,20 @@ function ScreenFace({ mood, pointerRef, hoveredRef, reducedMotion }: {
     // 30fps 足够表达眨眼与通知，不必每帧上传纹理。
     if (elapsed - paintedAtRef.current < 1 / 30) return;
     paintedAtRef.current = elapsed;
-    // 待机有短暂的好奇与微笑；工作/告警表情保留真实语义，不随机轮播情绪。
+    // 只有眼睛表达情绪；轻快眼神仅用于待机，保留忙碌/告警的真实含义。
     const quiet = !current.attention && ["idle", "sleep", "happy"].includes(current.emotion);
-    const phase = elapsed % 18;
-    let emotion = current.emotion;
-    if (quiet && hoveredRef.current) emotion = "happy";
-    else if (quiet && !reducedMotion) {
-      if (phase > 13 && phase < 14.4) emotion = "happy";
-      else if (current.emotion === "sleep" && phase > 6 && phase < 10) emotion = "idle";
+    const phase = elapsed % 24;
+    let emotion: EyeExpression = current.emotion;
+    if (quiet && hoveredRef.current) {
+      emotion = !reducedMotion && elapsed % 6 < 0.8 ? "wink" : "happy";
+    } else if (quiet && !reducedMotion) {
+      if (phase > 20 && phase < 21.5) emotion = "sparkle";
+      else if (phase > 16 && phase < 18) emotion = "happy";
+      else if (phase > 12 && phase < 12.8) emotion = "wink";
+      else if (phase > 6 && phase < 8.5) emotion = "curious";
+      else if (current.emotion === "sleep" && phase > 3 && phase < 11) emotion = "drowsy";
+    } else if (current.emotion === "burning" && !reducedMotion && phase % 8 < 3) {
+      emotion = "focused";
     }
     paintScreen(surface, current, emotion, reducedMotion ? 0 : elapsed,
       elapsed - noticeRef.current.since, pointerRef.current, reducedMotion);
