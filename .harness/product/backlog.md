@@ -10,6 +10,7 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 当前 Sprint
 
+- 2026-10-25按用户确认的五阶段计划交付第一阶段代码：复用R01，新增R02查询并核对C01–C04，R03补停止/修订/在途结果/重启不重放（experimental）。第一阶段进入原生短测，第二阶段R04/R05尚未开始；旧C05/I02完整边界及真机验收仍保留false。见 `docs/design/2026-10-25-companion-replanned-delivery.md`。
 - 伙伴三方对话与三列工作台于 2026-10-19 重新启动；2026-10-21 用户将 B 长期自主欲望提前纳入本期，覆盖此前“延期”决定。C01–C07 与新增欲望运行项并行跟踪，以 `.harness/state/features.json` 为准；设计见 `docs/design/2026-10-19-companion-three-party-rebaseline.md`、`docs/design/2026-10-21-companion-desire-runtime.md`。
 - 上一浏览器 Sprint 尚未收口：H1–H5 及相关实验功能的 `passes=false` 不因焦点切换而改变；真模型、原生窗口、真实站点及 Windows 验收独立跟进。见 `docs/design/2026-10-14-headed-browser-implementation-plan.md` 与 `.harness/state/current-sprint.md` 的交接记录。
 - 上一 Windows Sprint 尚未收口：四项 P0 及路径/搜索编码/下载/实际环境/文件链接已实施；原生组合 385、前端 27 与 TypeScript 通过。真实相机/主伙伴窗口/DPI/macOS/Tauri/干净机器证据待补；TikZ/LaTeX、视频与共享 Hook 延期且 Hook 保持原样。原计划见 `docs/design/2026-09-29-windows-tools-adaptation-plan.md`，证据见 `docs/testing/2026-09-29-windows-tools-p1.md`。
@@ -34,6 +35,7 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-25] [用户·BUILD/implemented·部分experimental] 已按“开始第一阶段”交付R02/R03：B只读查询A状态与公开进展、持久修订A消息、版本撤销和取消、同步工具完成后保留真实结果、异步不明结果核对、重启不重放旧动作；未剥离B工具或新增日常审批。Python组合273/控制专项13/跨语言6、Rust18和Host构建通过，原生短测待用户。R02 true，旧C05/I02保持false，见 `docs/testing/2026-10-25-companion-r03-execution-controls.md`。
 - [2026-10-25] [BUILD/implemented] R01修复无项目A的NULL项目与default工作区桶不匹配，核对任务/目标/阶段/节点及实际资源项目，防止空项目变任意项目授权。Rust伙伴17/Python210/显式Python→Rust真实工具联动6通过；原生真模型归R11。新R01 true，旧C/I完整验收未代替；下一项R02消息收口与状态查询，见 `docs/testing/2026-10-25-companion-r01-tool-bridge.md`。
 
 - [2026-10-25] [用户·PLAN→BUILD] 已授权重新核对早期C01–C07与后续方向并迭代。现将C01–C04保留收口、C05继续补齐、C06旧固定布局由目标会话/A浮层替代、C07与I08合入R11；通用I05–I07复用，旧来源专用方案不重做。新增R01–R10细化项，首轮从无项目A的真实工具门对齐开始。旧feature原文/passes保留，计划见 `docs/design/2026-10-25-companion-replanned-delivery.md`。
