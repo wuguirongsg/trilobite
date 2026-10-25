@@ -58,6 +58,8 @@ class CompanionDesireStore:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.executescript(_SCHEMA)
             columns = {row[1] for row in conn.execute("PRAGMA table_info(companion_desire_state)")}
+            if 'control_version' not in columns:
+                conn.execute('ALTER TABLE companion_desire_state ADD COLUMN control_version INTEGER NOT NULL DEFAULT 1')
             if "enabled" not in columns:
                 conn.execute("ALTER TABLE companion_desire_state ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1")
                 conn.execute("UPDATE companion_desire_state SET enabled=0, pause_reason='用户停止' "
@@ -86,7 +88,7 @@ class CompanionDesireStore:
             return {"conversation_id": HOME_CONVERSATION_ID, "desire_id": None,
                     "statement": "", "why_now": "", "success_signal": "", "tension": 0,
                     "evidence": [], "observation_hash": "", "status": "no_goal",
-                    "enabled": True,
+                    "enabled": True, "control_version": 1,
                     "pause_reason": "尚无已验证的环境依据", "cycle_no": 0,
                     "next_wake_at": None, "waiting_task_id": None,
                     "created_at": None, "updated_at": None}
@@ -244,6 +246,9 @@ class CompanionDesireStore:
                     conn.execute("UPDATE companion_desire_state SET enabled=1, updated_at=? "
                                  "WHERE conversation_id=?", (now, HOME_CONVERSATION_ID))
                 self._event(conn, row["desire_id"], "user_enabled", {}, now)
+            if row is not None and bool(row['enabled']) != (action == 'resume'):
+                conn.execute('UPDATE companion_desire_state SET control_version=control_version+1 WHERE conversation_id=?',
+                             (HOME_CONVERSATION_ID,))
         return self.state()
 
     def wake_after_a(self, task_id: str, task_status: str) -> dict[str, Any]:

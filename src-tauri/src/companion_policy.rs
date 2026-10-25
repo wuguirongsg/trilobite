@@ -45,6 +45,12 @@ pub struct ActionRequest {
     node_id: Option<String>,
     run_id: String,
     task_id: Option<String>,
+    #[serde(default)]
+    goal_version: Option<i64>,
+    #[serde(default)]
+    control_version: Option<i64>,
+    #[serde(default)]
+    task_revision: Option<i64>,
     project_id: String,
     #[serde(default)]
     workspace_root: Option<String>,
@@ -194,6 +200,37 @@ fn assess(
     time: f64,
 ) -> Result<Value, String> {
     let policy = current(conn, &req.goal_id, &req.phase_id, req.policy_version, time)?;
+    if let Some(expected) = req.goal_version {
+        let actual: i64 = conn
+            .query_row(
+                "SELECT version FROM companion_goals WHERE goal_id=?",
+                [&req.goal_id],
+                |r| r.get(0),
+            )
+            .map_err(|_| "goal_control_unavailable")?;
+        if actual != expected {
+            return Err("goal_control_changed".into());
+        }
+    }
+    if let Some(expected) = req.control_version {
+        let actual: i64 = conn.query_row("SELECT control_version FROM companion_desire_state WHERE conversation_id='companion:b:home'", [], |r| r.get(0))
+            .map_err(|_| "goal_control_unavailable")?;
+        if actual != expected {
+            return Err("goal_control_changed".into());
+        }
+    }
+    if let (Some(task), Some(expected)) = (&req.task_id, req.task_revision) {
+        let actual: i64 = conn
+            .query_row(
+                "SELECT revision FROM companion_tasks WHERE task_id=?",
+                [task],
+                |r| r.get(0),
+            )
+            .map_err(|_| "goal_task_scope_inactive")?;
+        if actual != expected {
+            return Err("companion_task_control_changed".into());
+        }
+    }
     if req.args.to_string().len() > 262144 {
         return Err("goal_action_too_large".into());
     }
@@ -728,6 +765,9 @@ mod tests {
             node_id: None,
             run_id: "run-b".into(),
             task_id: None,
+            goal_version: None,
+            control_version: None,
+            task_revision: None,
             project_id: "p1".into(),
             workspace_root: None,
             tool: "edit_file".into(),
@@ -735,6 +775,50 @@ mod tests {
             action_id: "action-1".into(),
         };
         (conn, root, req)
+    }
+    #[test]
+    fn control_versions_reject_requests_after_stop_resume_or_task_revision() {
+        let (conn, root, mut req) = setup();
+        conn.execute_batch(
+            "ALTER TABLE companion_goals ADD COLUMN version INTEGER DEFAULT 1;
+            ALTER TABLE companion_desire_state ADD COLUMN control_version INTEGER DEFAULT 1;
+            ALTER TABLE companion_tasks ADD COLUMN revision INTEGER DEFAULT 1;
+            INSERT INTO companion_tasks(task_id,project_id,status) VALUES ('a',NULL,'running');
+            INSERT INTO companion_goal_task_links VALUES ('a','g','phase','node');",
+        )
+        .unwrap();
+        req.tool = "calculator".into();
+        req.args = json!({"expression":"2+2"});
+        req.project_id = "default".into();
+        req.node_id = Some("node".into());
+        req.task_id = Some("a".into());
+        req.goal_version = Some(1);
+        req.control_version = Some(1);
+        req.task_revision = Some(1);
+        assert_eq!(assess(&conn, &req, None, now()).unwrap()["kind"], "allow");
+        conn.execute("UPDATE companion_tasks SET revision=2", [])
+            .unwrap();
+        assert_eq!(
+            assess(&conn, &req, None, now()).unwrap_err(),
+            "companion_task_control_changed"
+        );
+        req.task_revision = Some(2);
+        conn.execute("UPDATE companion_desire_state SET control_version=3", [])
+            .unwrap();
+        assert_eq!(
+            assess(&conn, &req, None, now()).unwrap_err(),
+            "goal_control_changed"
+        );
+        req.control_version = Some(3);
+        conn.execute("UPDATE companion_goals SET version=3", [])
+            .unwrap();
+        assert_eq!(
+            assess(&conn, &req, None, now()).unwrap_err(),
+            "goal_control_changed"
+        );
+        req.goal_version = Some(3);
+        assert_eq!(assess(&conn, &req, None, now()).unwrap()["kind"], "allow");
+        std::fs::remove_dir_all(root).unwrap();
     }
     #[test]
     fn project_free_a_uses_default_bucket_without_granting_another_project() {

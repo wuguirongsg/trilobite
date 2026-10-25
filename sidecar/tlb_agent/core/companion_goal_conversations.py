@@ -49,8 +49,8 @@ def conversation_id(goal_id: str) -> str:
     return PREFIX + hashlib.sha256(goal_id.encode()).hexdigest()[:32]
 
 
-def is_global_b(session_id: str) -> bool:
-    return session_id == HOME or (session_id.startswith(PREFIX) and len(session_id) == len(PREFIX) + 32
+def is_global_b(session_id: str | None) -> bool:
+    return session_id == HOME or bool(session_id and session_id.startswith(PREFIX) and len(session_id) == len(PREFIX) + 32
                                   and all(c in '0123456789abcdef' for c in session_id[len(PREFIX):]))
 
 

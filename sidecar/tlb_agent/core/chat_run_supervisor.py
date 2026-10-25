@@ -9,6 +9,7 @@ run, and sidecar restarts mark leftover non-terminal runs as ``interrupted``.
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import logging
 import sqlite3
@@ -563,7 +564,12 @@ class ChatRunSupervisor:
 
     async def _run(self, req, admission, runner=None) -> None:
         run_id = req.run_id
+        from tlb_agent.core.companion_execution import bind_control_event_sink, reset_control_event_sink
+        control_token = bind_control_event_sink(lambda event: self._emit(run_id, event))
         try:
+            record = self._store.get_run(run_id)
+            if record is not None and record.cancel_requested:
+                raise asyncio.CancelledError
             if admission.status == "queued":
                 self._emit(run_id, {"type": "queued", "position": admission.position})
                 await chat_admission.acquire(run_id)
@@ -605,6 +611,7 @@ class ChatRunSupervisor:
             self._emit(run_id, {"type": "error", "message": message})
             self._log_terminal(run_id, req, "chat.run.failed")
         finally:
+            reset_control_event_sink(control_token)
             await chat_admission.release(run_id)
             self._tasks.pop(run_id, None)
             self._close_subscribers(run_id)
@@ -653,7 +660,10 @@ class ChatRunSupervisor:
         if task is None or task.done():
             return False
         self._store.update_run(run_id, cancel_requested=True)
-        task.cancel()
+        # A coroutine cancelled before its first step never executes finally.
+        # Let a not-yet-started owner enter _run and release its lane itself.
+        if inspect.getcoroutinestate(task.get_coro()) != inspect.CORO_CREATED:
+            task.cancel()
         logger.info(
             "chat run cancel requested",
             extra=correlation(

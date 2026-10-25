@@ -45,6 +45,52 @@ async def _until(predicate):
     raise AssertionError("companion loop did not settle")
 
 
+def test_revise_active_task_drains_old_lane_and_delivers_new_instruction_once(tmp_path, monkeypatch):
+    from tlb_agent.core import chat_run_supervisor
+    from tlb_agent.tools.companion_tasks import build_companion_task_tools
+    async def exercise():
+        chat_admission.reset()
+        store, a, b = _setup(tmp_path, monkeypatch)
+        supervisor = companion_a.get_chat_supervisor()
+        monkeypatch.setattr(chat_run_supervisor, 'get_chat_supervisor', lambda: supervisor)
+        entered = asyncio.Event()
+        turns, accepted = [], []
+        async def decide(req, trigger):
+            if trigger['sender'] == 'user':
+                return BDecision(action='message_a', objective='检查', success_signal='实测', message_a='旧指令')
+            accepted.append(trigger['task_revision'])
+            return BDecision(action='reply_user', reply_user='已核对新版结果')
+        async def run_a(req):
+            turns.append(req.messages[-1].content)
+            if len(turns) == 1:
+                entered.set()
+                await asyncio.Event().wait()
+            else:
+                assert any('cancelled' in p for p in req.plugin_prompts)
+                yield {'type': 'token', 'content': '新版结果'}
+                yield {'type': 'done'}
+        monkeypatch.setattr(b, 'decide', decide)
+        monkeypatch.setattr(companion_a, 'observe_chat', run_a)
+        store.append_user(conversation_id='companion:one', content='开始', idempotency_key='initial',
+                          project_id='project-1', binding_version=2)
+        b.kick('companion:one')
+        await entered.wait()
+        task = store.recent_tasks('companion:one')[0]
+        revise = build_companion_task_tools('companion:one')[1]
+        args = {'task_id': task['task_id'], 'expected_revision': task['revision'],
+                'message': '只执行新指令，先核对上次结果', 'request_key': 'new-direction'}
+        await revise.ainvoke(args)
+        await _until(lambda: store.task_for_conversation('companion:one', task['task_id'])['status'] == 'completed')
+        assert turns == ['旧指令', '只执行新指令，先核对上次结果']
+        assert accepted == [2]
+        await revise.ainvoke(args)  # Retry after completion is idempotent, no third A turn.
+        await asyncio.sleep(.03)
+        assert len(turns) == 2
+        replies = store.a_replies_after('companion:one')
+        assert [r['task_revision'] for r in replies] == [1, 2]
+    asyncio.run(exercise())
+
+
 def test_a_result_returns_to_b_and_user(tmp_path, monkeypatch):
     async def exercise():
         chat_admission.reset()

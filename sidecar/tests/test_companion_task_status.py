@@ -100,7 +100,7 @@ def test_b_only_tool_mount_survives_rebuild_and_applies_allowlist(env):
     for origin in ('user', 'inner_a'):
         assert _request_tools(ChatRequest(session_id='companion:one', origin=origin, messages=[]), []) == []
     req = ChatRequest(session_id='companion:one', origin='inner_b', messages=[])
-    assert [t.name for t in _request_tools(req, [])] == ['companion_task_status']
+    assert [t.name for t in _request_tools(req, [])] == ['companion_task_status', 'companion_task_revise']
     req.tool_allowlist = ['calculator']
     assert _request_tools(req, []) == []
 

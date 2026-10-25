@@ -85,6 +85,9 @@ CREATE TABLE IF NOT EXISTS companion_a_dispatch (
     task_id TEXT PRIMARY KEY,
     started_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS companion_task_revisions (
+    task_id TEXT PRIMARY KEY, revision INTEGER NOT NULL
+);
 """
 
 
@@ -239,14 +242,81 @@ class CompanionMessageStore:
 
     def pause_task(self, conversation_id: str, task_id: str) -> dict[str, Any]:
         task = self.task_for_conversation(conversation_id, task_id)
+        if task['status'] == 'pausing':
+            with self._connect() as conn:
+                revising = conn.execute('SELECT 1 FROM companion_task_revisions WHERE task_id=? AND revision=?',
+                                        (task_id, task['revision'])).fetchone()
+            if revising:
+                return self.set_task_status(conversation_id, task_id, 'pausing', allowed=('pausing',), bump_revision=True)
         if task["status"] in {"paused", "pausing"}:
             return task
-        if task["status"] == "running":
-            return self.set_task_status(conversation_id, task_id, "pausing", allowed=("running",))
+        if task["status"] in {'running', 'awaiting_auth'}:
+            return self.set_task_status(conversation_id, task_id, "pausing", allowed=("running", 'awaiting_auth'), bump_revision=True)
         return self.set_task_status(
             conversation_id, task_id, "paused",
-            allowed=("queued", "waiting_for_b", "waiting_for_user", "awaiting_auth")
+            allowed=("queued", "waiting_for_b", "waiting_for_user", "awaiting_auth"), bump_revision=True
         )
+
+    def revise_task(self, conversation_id: str, task_id: str, revision: int, content: str,
+                    request_key: str, goal_scope: tuple[str, str] | None = None) -> dict:
+        """Replace pending instructions atomically; an in-flight turn drains first."""
+        content, request_key = _text(content, 'content', 16000), _key(request_key)
+        conversation_id = _conversation_id(conversation_id)
+        with self._connect() as conn:
+            conn.execute('BEGIN IMMEDIATE')
+            task = conn.execute('SELECT * FROM companion_tasks WHERE task_id=? AND conversation_id=?',
+                                (task_id, conversation_id)).fetchone()
+            if task is None:
+                raise ValueError('task_scope_mismatch')
+            link = conn.execute('SELECT goal_id,phase_id FROM companion_goal_task_links WHERE task_id=?', (task_id,)).fetchone()
+            if link:
+                current = conn.execute('SELECT phase_id FROM companion_goals WHERE goal_id=?', (link[0],)).fetchone()
+                if goal_scope != tuple(link) or current[0] != link[1]:
+                    raise ValueError('goal_phase_inactive')
+            elif goal_scope:
+                raise ValueError('task_scope_mismatch')
+            prior = conn.execute("SELECT task_id,content FROM companion_messages WHERE conversation_id=? AND channel='a_b' "
+                                 "AND sender='agent_b' AND idempotency_key=?", (conversation_id, request_key)).fetchone()
+            if prior:
+                if tuple(prior) != (task_id, content):
+                    raise ValueError('idempotency_conflict')
+                return dict(task)
+            if task['revision'] != revision:
+                raise ValueError('stale_task_revision')
+            if task['status'] == 'completed':
+                raise ValueError('invalid_task_transition')
+            status = 'pausing' if task['status'] in {'running', 'pausing', 'awaiting_auth'} else 'queued'
+            new_revision = revision + 1
+            thread = f'companion-task:{task_id}'
+            seq = conn.execute('SELECT COALESCE(MAX(seq),0)+1 FROM companion_messages WHERE thread_id=?', (thread,)).fetchone()[0]
+            # Superseded pending B messages must never start after recovery.
+            conn.execute("INSERT INTO companion_cursors VALUES (?,'agent_a',?) ON CONFLICT(thread_id,recipient) "
+                         'DO UPDATE SET consumed_seq=MAX(consumed_seq,excluded.consumed_seq)', (thread, seq - 1))
+            mid = str(uuid.uuid4())
+            conn.execute('INSERT INTO companion_messages VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                (mid, conversation_id, task_id, thread, seq, 'a_b', 'agent_b', 'agent_a', 'task', content,
+                 new_revision, task['project_id'], task['binding_version'], request_key, time.time()))
+            if link:
+                conn.execute('INSERT INTO companion_goal_messages VALUES (?,?,?)', (mid, *link))
+            conn.execute('UPDATE companion_tasks SET revision=?,status=? WHERE task_id=?', (new_revision, status, task_id))
+            if status == 'pausing':
+                conn.execute('INSERT INTO companion_task_revisions VALUES (?,?) ON CONFLICT(task_id) DO UPDATE SET revision=excluded.revision',
+                             (task_id, new_revision))
+            return dict(conn.execute('SELECT * FROM companion_tasks WHERE task_id=?', (task_id,)).fetchone())
+
+    def settle_task_revision(self, task_id: str) -> bool:
+        """Only after the old A owner releases its lane may a revision be queued."""
+        with self._connect() as conn:
+            conn.execute('BEGIN IMMEDIATE')
+            row = conn.execute('SELECT t.revision,t.status,c.revision AS requested FROM companion_tasks t '
+                'JOIN companion_task_revisions c ON c.task_id=t.task_id WHERE t.task_id=?', (task_id,)).fetchone()
+            if row is None:
+                return False
+            conn.execute('DELETE FROM companion_task_revisions WHERE task_id=?', (task_id,))
+            if row['revision'] != row['requested']:
+                return False  # A later user stop always wins over a pending revision.
+            conn.execute("UPDATE companion_tasks SET status='queued' WHERE task_id=?", (task_id,))
+            return True
 
     def resume_task(self, conversation_id: str, task_id: str) -> dict[str, Any]:
         conversation_id = _conversation_id(conversation_id)
@@ -288,11 +358,11 @@ class CompanionMessageStore:
                         (thread_id, sent["seq"]),
                     )
             pending_a = conn.execute(
-                "SELECT 1 FROM companion_messages m "
+                "SELECT m.message_id,m.seq FROM companion_messages m "
                 "LEFT JOIN companion_cursors c ON c.thread_id = m.thread_id "
                 "AND c.recipient = 'agent_a' "
                 "WHERE m.thread_id = ? AND m.recipient = 'agent_a' "
-                "AND m.seq > COALESCE(c.consumed_seq, 0) LIMIT 1",
+                "AND m.seq > COALESCE(c.consumed_seq, 0) ORDER BY m.seq LIMIT 1",
                 (thread_id,),
             ).fetchone()
             last_a = conn.execute(
@@ -300,6 +370,26 @@ class CompanionMessageStore:
                 "AND sender = 'agent_a' ORDER BY seq DESC LIMIT 1",
                 (thread_id,),
             ).fetchone()
+            if reply is None and pending_a is not None and conn.execute(
+                    "SELECT 1 FROM sqlite_master WHERE name='chat_runs'").fetchone():
+                prior = conn.execute("SELECT run_id,status FROM chat_runs WHERE task_id=? AND lane_kind='companion_a' "
+                    'AND turn_id LIKE ? ORDER BY created_at DESC LIMIT 1',
+                    (task_id, f"a:{pending_a['message_id']}:r%")).fetchone()
+                if prior and prior['status'] in {'failed', 'cancelled', 'interrupted'}:
+                    # Unknown effects after process death must go to B for
+                    # reconciliation, never replay the same tool instruction.
+                    seq = conn.execute('SELECT COALESCE(MAX(seq),0)+1 FROM companion_messages WHERE thread_id=?', (thread_id,)).fetchone()[0]
+                    mid = str(uuid.uuid4())
+                    conn.execute('INSERT INTO companion_messages VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                        (mid, conversation_id, task_id, thread_id, seq, 'a_b', 'agent_a', 'agent_b', 'blocked',
+                         f"上次运行 {prior['run_id']} 中断，可能已有副作用。原指令未重放；请 B 先核对执行记录与实际结果，再发送明确的新消息。",
+                         task['revision'] + 1, task['project_id'], task['binding_version'], 'a-recovery:' + prior['run_id'], time.time()))
+                    conn.execute("INSERT INTO companion_cursors VALUES (?,'agent_a',?) ON CONFLICT(thread_id,recipient) "
+                                 'DO UPDATE SET consumed_seq=MAX(consumed_seq,excluded.consumed_seq)', (thread_id, pending_a['seq']))
+                    link = conn.execute('SELECT goal_id,phase_id FROM companion_goal_task_links WHERE task_id=?', (task_id,)).fetchone()
+                    if link:
+                        conn.execute('INSERT INTO companion_goal_messages VALUES (?,?,?)', (mid, *link))
+                    reply = True
             status = ("waiting_for_b" if reply is not None else
                       "waiting_for_user" if pending_a is None and last_a is not None
                       and last_a["kind"] in {"progress", "question"} else "queued")
@@ -477,6 +567,7 @@ class CompanionMessageStore:
         sender: Literal["agent_a", "agent_b"], kind: str, content: str,
         idempotency_key: str, expected_revision: int | None = None,
         project_id: str | None = None, binding_version: int | None = None,
+        produced_revision: int | None = None,
     ) -> dict[str, Any]:
         """Internal A/B scheduler entry; not exposed as a client HTTP route."""
         return self._append(
@@ -484,6 +575,7 @@ class CompanionMessageStore:
             sender=sender, kind=kind, content=content,
             idempotency_key=idempotency_key, expected_revision=expected_revision,
             project_id=project_id, binding_version=binding_version,
+            produced_revision=produced_revision,
         )
 
     def _append(
@@ -491,6 +583,7 @@ class CompanionMessageStore:
         channel: Channel, sender: Sender, kind: str, content: str,
         idempotency_key: str, project_id: str | None = None,
         binding_version: int | None = None, expected_revision: int | None = None,
+        produced_revision: int | None = None,
     ) -> dict[str, Any]:
         conversation_id = _conversation_id(conversation_id)
         content = _text(content, "content")
@@ -551,6 +644,10 @@ class CompanionMessageStore:
                 binding_version = task["binding_version"]
             elif expected_revision is not None:
                 raise ValueError("task_required_for_revision")
+            if produced_revision is not None:
+                if sender != 'agent_a' or not task_id or not 1 <= produced_revision <= revision:
+                    raise ValueError('invalid_produced_revision')
+                revision = produced_revision
             seq = conn.execute(
                 "SELECT COALESCE(MAX(seq), 0) + 1 FROM companion_messages WHERE thread_id = ?",
                 (thread_id,),

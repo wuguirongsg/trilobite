@@ -43,7 +43,9 @@
         "R05",
         "R09",
         "R11"
-      ]
+      ],
+      "implementation_status": "experimental",
+      "evidence": "docs/testing/2026-10-25-companion-r03-execution-controls.md"
     },
     {
       "id": "feat-companion-decision-inbox",
@@ -1797,7 +1799,9 @@
         "R03",
         "R09",
         "R11"
-      ]
+      ],
+      "implementation_status": "experimental",
+      "evidence": "docs/testing/2026-10-25-companion-r03-execution-controls.md"
     },
     {
       "id": "feat-companion-three-column-ui",

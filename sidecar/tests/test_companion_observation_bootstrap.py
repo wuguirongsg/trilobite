@@ -151,7 +151,7 @@ def test_status_distinguishes_empty_evidence_from_root_analysis_and_resume_signa
     monkeypatch.setattr("tlb_agent.core.companion_autonomy.get_companion_autonomy_controller",
                         lambda: SimpleNamespace(wake=lambda: wake.append(True)))
     monkeypatch.setattr(companion_routes, "get_companion_message_store", lambda: SimpleNamespace(pending_a_tasks=lambda: []))
-    companion_routes.control_desire(companion_routes.HostDesireControl(conversation_id=HOME_CONVERSATION_ID, action="resume"), "test-host")
+    asyncio.run(companion_routes.control_desire(companion_routes.HostDesireControl(conversation_id=HOME_CONVERSATION_ID, action="resume"), "test-host"))
     assert wake == [True]
 
 

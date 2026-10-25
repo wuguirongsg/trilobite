@@ -921,7 +921,8 @@ async def _invoke_tool_with_existing_policy(tool: Any, prepared: dict, *, sessio
             return grant_error
     from tlb_agent.core.companion_goal_phases import validate_execution
     validate_execution()
-    return str(await tool.ainvoke(prepared))
+    from tlb_agent.core.companion_execution import invoke_owned_tool
+    return str(await invoke_owned_tool(tool, prepared))
 
 
 @tool
@@ -2985,7 +2986,8 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
             validate_execution()
             from tlb_agent.core.companion_goal_policy import goal_tool_action
             async with goal_tool_action(tc["name"], tc["args"]):
-                output = await fn.ainvoke(tc["args"])
+                from tlb_agent.core.companion_execution import invoke_owned_tool
+                output = await invoke_owned_tool(fn, tc["args"])
             output_str = str(output)
             if tc["name"] == "switch_project":
                 # The owner still has to load project rules and activate this grant.
@@ -3399,7 +3401,8 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
                             validate_execution()
                             from tlb_agent.core.companion_goal_policy import goal_tool_action
                             async with goal_tool_action(tc["name"], tc["args"]):
-                                output = await fn.ainvoke(tc["args"])
+                                from tlb_agent.core.companion_execution import invoke_owned_tool
+                                output = await invoke_owned_tool(fn, tc["args"])
                 except Exception as exc:
                     from tlb_agent.core.companion_goal_policy import GoalActionPending
                     if isinstance(exc, GoalActionPending):

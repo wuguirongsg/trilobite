@@ -84,6 +84,7 @@ GOAL_GUIDE = (
     "操作项目工具前用 switch_project 动态选择项目，遵守项目规则。优先让 A 执行具体子目标，"
     "A 作为独立消息接收者异步工作；你不阻塞等待它。"
     "可用 companion_task_status 只读查询本目标 A 的当前任务/运行状态和最近公开进展；查询不会停止 A。"
+    "需要改变同一A任务的执行方向时，可用 companion_task_revise 发送完整替代消息；不改变主目标或授权。"
     "代码自我改进必须走已有隔离工作树、generation记录、固定评测和晋升/回退路径；"
     "不能直接改动不可变监督层、凭据边界、评测晋升规则或外部不可逆授权边界。"
     "日常调查、日志读取、检索、分析和目标范围内的常规执行自行推进，不把工具选择或工程适配问题交给用户决定。"
@@ -284,6 +285,7 @@ class CompanionGoalRuntime:
                           turn_id=f"b-goal:{goal['goal_id']}:{goal['version']}:{goal['cycle_no'] + 1}",
                           messages=[ChatMessage(role="user", content=json.dumps(payload, ensure_ascii=False))],
                           plugin_prompts=[GOAL_GUIDE])
+        req._companion_control_version = self.controller.desires.state()['control_version']
         if payload['working_procedure'] is None:
             req.plugin_prompts.append(PREPARATION_GUIDE)
         result = await get_chat_supervisor().start_companion_lane(
@@ -325,7 +327,8 @@ class CompanionGoalRuntime:
         procedure = self.procedures.current(goal['goal_id'], goal['phase_id'])
         scope = GoalExecution(self.store.db_path, goal["goal_id"], goal["phase_id"], req.run_id,
                               node["node_id"] if node else None, policy_version=policy_version,
-                              procedure_id=procedure['procedure_id'] if procedure else None)
+                              procedure_id=procedure['procedure_id'] if procedure else None,
+                              goal_version=goal['version'], control_version=getattr(req, '_companion_control_version', None))
         with bind_execution(scope):
             from tlb_agent.core.companion_goal_policy import GoalActionPending
             outcome, tool_count = 'interrupted', 0
@@ -347,7 +350,7 @@ class CompanionGoalRuntime:
                     idempotency_key=f"goal-pending:{pending.decision['decision_id']}")
                 yield {"type": "done"}
             except ValueError as exc:
-                if str(exc) not in {"goal_phase_inactive", "goal_autonomy_stopped", "goal_policy_changed", "goal_procedure_changed"}:
+                if str(exc) not in {"goal_phase_inactive", "goal_autonomy_stopped", "goal_policy_changed", "goal_procedure_changed", "goal_control_changed"}:
                     outcome = 'failed'
                     raise
                 outcome = 'stopped'

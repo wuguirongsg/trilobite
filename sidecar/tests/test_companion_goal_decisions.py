@@ -331,8 +331,11 @@ def test_ordinary_a_does_not_inherit_a_different_autonomous_parent_scope(setup, 
         seen.append(current_execution())
         yield {'type':'done'}
     monkeypatch.setattr(companion_a,'observe_chat',chat)
+    store.create_task(task_id='ordinary-task', conversation_id='companion:ordinary', objective='调查',
+                      success_signal='有证据', project_id=None, binding_version=None)
+    store.set_task_status('companion:ordinary', 'ordinary-task', 'running', allowed=('queued',))
     async def run():
-        return [e async for e in companion_a.CompanionAProcessor(store)._run_scoped(ChatRequest(messages=[]),'ordinary-task')]
+        return [e async for e in companion_a.CompanionAProcessor(store)._run_scoped(ChatRequest(messages=[],session_id='companion:ordinary'),'ordinary-task')]
     with bind_execution(scope):
         assert asyncio.run(run()) == [{'type':'done'}]
     assert seen == [None]

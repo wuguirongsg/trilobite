@@ -58,4 +58,4 @@ B 与 A 都保留完整 ReAct；默认优先委派具体执行给 A，不剥离 
 3. 修改`src-tauri/src/companion_policy.rs`及必要Python载荷构造；用临时库补正反例和Python真实goal工具上下文→Rust策略执行的联动测试。测试可替代HTTP传输，不替代实际策略和持久库。
 4. 验证不读取/修改真实运行库、不调用真实外部服务；构建/自动化完成后给出用户原生短测。原生多轮和长跑仍归R11。
 
-R01自动化验收已完成：Rust伙伴17通过、Python回归210通过、显式跨语言6通过，证据见`docs/testing/2026-10-25-companion-r01-tool-bridge.md`。R02查询和消息/并发自动化收口已完成，证据见`docs/testing/2026-10-25-companion-r02-task-status.md`。第一阶段接续R03；旧C项的原生组合验收仍归R11。每轮进展写入验收记录与features。
+R01自动化验收已完成，证据见`docs/testing/2026-10-25-companion-r01-tool-bridge.md`。R02查询和消息/并发自动化收口已完成，证据见`docs/testing/2026-10-25-companion-r02-task-status.md`。R03停止/修订、在途同步工具归属及重启不确定结果核对已接入（experimental），证据见`docs/testing/2026-10-25-companion-r03-execution-controls.md`。第一阶段进入原生短测；旧C05/I02总项仍等R09/R11的完整边界证据，不提前标完成。下一开发阶段为R04/R05。每轮进展写入验收记录与features。

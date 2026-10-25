@@ -115,6 +115,8 @@ async def goal_tool_action(name: str, args: dict):
                'workspace_root': str(workspace_context.workspace_root_or_none() or ''),
                'project_id': workspace_context.workspace_project_id(), 'tool': name, 'args': args,
                'action_id': action_id}
+    payload.update({key: value for key in ('goal_version', 'control_version', 'task_revision')
+                    if (value := getattr(scope, key)) is not None})
     try:
         receipt = await run_sync_write(host_client.check_companion_goal_action, payload)
     except BaseException:
@@ -131,8 +133,11 @@ async def goal_tool_action(name: str, args: dict):
     try:
         validate_execution()  # stop/edit may arrive during the broker round trip
         yield
-    except BaseException:
-        await run_sync_write(host_client.finish_companion_goal_action, action_id, False)
+    except BaseException as exc:
+        # A synchronous mutation can finish while its owner is being stopped.
+        # Release its reservation with the actual result, then propagate stop.
+        await run_sync_write(host_client.finish_companion_goal_action, action_id,
+                             bool(getattr(exc, 'effect_completed', False)))
         raise
     else:
         await run_sync_write(host_client.finish_companion_goal_action, action_id, True)

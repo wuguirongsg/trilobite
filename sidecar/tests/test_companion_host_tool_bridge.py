@@ -77,7 +77,8 @@ def task(bridge, project_id=None):
     goals.link_task(goal, node['node_id'], 'research-a')
     messages.set_task_status(cid, 'research-a', 'running', allowed=('queued',))
     return GoalExecution(goals.db_path, goal['goal_id'], goal['phase_id'], 'research-run',
-                         node['node_id'], 'research-a', policy_version=1), cid
+                         node['node_id'], 'research-a', policy_version=1, goal_version=1,
+                         control_version=CompanionDesireStore(goals.db_path).state()['control_version'], task_revision=1), cid
 
 
 def invoke(scope, cid, root, *, workspace_project=None, args=None):

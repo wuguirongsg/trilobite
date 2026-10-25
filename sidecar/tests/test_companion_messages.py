@@ -239,7 +239,7 @@ def test_task_control_requires_host_scope_and_persists_pause_resume(monkeypatch,
     assert CompanionMessageStore(store.db_path).task_for_conversation("companion:one", "task-1")["status"] == "paused"
     resumed = client.post("/internal/companion/tasks/resume", json=body, headers=headers)
     assert resumed.json()["task"]["status"] == "queued"
-    assert resumed.json()["task"]["revision"] == 2
+    assert resumed.json()["task"]["revision"] == 3
     assert wakeups == ["task-1"]
 
 

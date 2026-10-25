@@ -85,6 +85,9 @@ class GoalExecution:
     task_id: str | None = None
     policy_version: int = 0
     procedure_id: str | None = None
+    goal_version: int | None = None
+    control_version: int | None = None
+    task_revision: int | None = None
 
 
 _current: ContextVar[GoalExecution | None] = ContextVar('companion_goal_execution', default=None)
@@ -104,6 +107,8 @@ def bind_execution(execution: GoalExecution):
 
 
 def validate_execution() -> None:
+    from tlb_agent.core.companion_execution import validate_task_execution
+    validate_task_execution()
     from tlb_agent.core.companion_goal_conversations import validate_speech_phase
     validate_speech_phase()
     scope = _current.get()
@@ -116,10 +121,16 @@ def validate_execution() -> None:
                             'JOIN companion_goal_phases p ON p.phase_id=g.phase_id WHERE g.goal_id=?', (scope.goal_id,)).fetchone()
         if goal is None or goal['phase_id'] != scope.phase_id or goal['status'] != 'active' or goal['phase_status'] != 'active':
             raise ValueError('goal_phase_inactive')
+        if scope.goal_version is not None and goal['version'] != scope.goal_version:
+            raise ValueError('goal_control_changed')
         if conn.execute("SELECT 1 FROM sqlite_master WHERE name='companion_desire_state'").fetchone():
             state = conn.execute("SELECT enabled FROM companion_desire_state WHERE conversation_id='companion:b:home'").fetchone()
             if state and not state[0]:
                 raise ValueError('goal_autonomy_stopped')
+            if scope.control_version is not None:
+                control = conn.execute("SELECT control_version FROM companion_desire_state WHERE conversation_id='companion:b:home'").fetchone()
+                if (control[0] if control else 1) != scope.control_version:
+                    raise ValueError('goal_control_changed')
         if scope.policy_version and conn.execute("SELECT 1 FROM sqlite_master WHERE name='companion_goal_policies'").fetchone():
             row = conn.execute('SELECT version FROM companion_goal_policies WHERE goal_id=?', (scope.goal_id,)).fetchone()
             if (row[0] if row else 1) != scope.policy_version:
@@ -130,6 +141,8 @@ def validate_execution() -> None:
             if current is None or current[0] != scope.procedure_id:
                 raise ValueError('goal_procedure_changed')
         if scope.task_id:
-            task = conn.execute('SELECT status FROM companion_tasks WHERE task_id=?', (scope.task_id,)).fetchone()
+            task = conn.execute('SELECT status,revision FROM companion_tasks WHERE task_id=?', (scope.task_id,)).fetchone()
             if task is None or task['status'] not in {'running', 'awaiting_auth'}:
                 raise ValueError('goal_task_not_running')
+            if scope.task_revision is not None and task['revision'] != scope.task_revision:
+                raise ValueError('companion_task_control_changed')

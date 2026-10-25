@@ -79,7 +79,8 @@ def build_companion_task_tools(session_id: str) -> list:
                     # arguments, raw outputs or errors into the model's status response.
                     events = conn.execute("SELECT seq,created_at,json_extract(event,'$.type') AS kind,"
                         "substr(json_extract(event,'$.name'),1,100) AS name,"
-                        "json_extract(event,'$.ok') AS ok FROM chat_run_events WHERE run_id=? "
+                        "json_extract(event,'$.ok') AS ok,"
+                        "json_extract(event,'$.control_reconciliation') AS control_reconciliation FROM chat_run_events WHERE run_id=? "
                         "AND json_valid(event) AND json_extract(event,'$.type') IN "
                         "('tool_start','tool_end','auth_required','done','cancelled','error') "
                         'ORDER BY seq DESC LIMIT 8', (run['run_id'],)).fetchall()
@@ -88,4 +89,37 @@ def build_companion_task_tools(session_id: str) -> list:
         return json.dumps({'observed_at': time.time(), 'tasks': tasks,
             'note': '账本快照；A消息是待核验陈述。没有消息不等于停滞；最近运行可能属于恢复前的旧任务版本。'}, ensure_ascii=False)
 
-    return [companion_task_status]
+    @tool
+    async def companion_task_revise(task_id: str, expected_revision: int, message: str, request_key: str) -> str:
+        """Revise an existing A task within its original goal and project contract.
+        Use only for a deliberate direction/instruction change, never a status
+        inquiry. First query status for expected_revision. message is a complete
+        replacement instruction; request_key is a stable unique key (<=100 chars).
+        Invalidates old tools immediately, requests cancellation, then delivers
+        this durable B-to-A message after the old run releases its lane. Cannot
+        change project, main goal, or permissions. A must reconcile prior effects.
+        """
+        if not request_key.strip() or len(request_key) > 100:
+            raise ValueError('invalid_idempotency_key')
+        # The write rechecks the trusted phase atomically after this read.
+        companion_task_status.invoke({'task_id': task_id})
+        from tlb_agent.core.companion_messages import CompanionMessageStore
+        from tlb_agent.core.chat_run_supervisor import get_chat_supervisor
+        from tlb_agent.core.companion_a import get_companion_a_processor
+        store = CompanionMessageStore(path)
+        with store._connect() as conn:
+            parent = conn.execute('SELECT conversation_id FROM companion_tasks WHERE task_id=?', (task_id,)).fetchone()[0]
+        revised = store.revise_task(parent, task_id, expected_revision, message, 'b-revise:' + request_key,
+                                    tuple(owner) if owner else None)
+        supervisor = get_chat_supervisor()
+        for run in supervisor.companion_runs(parent, 'a', task_id):
+            # Replaying a request must not cancel the new revision itself.
+            suffix = run.turn_id.rsplit(':r', 1)[-1]
+            if run.status in {'running', 'queued', 'awaiting_auth'} and suffix.isdigit() and int(suffix) < revised['revision']:
+                await supervisor.cancel(run.run_id)
+        if revised['status'] == 'queued':
+            get_companion_a_processor().kick(task_id)
+        return json.dumps({'task_id': task_id, 'revision': revised['revision'], 'status': revised['status'],
+            'message': '修订已持久保存；A先核对旧工具结果，再按新消息推进。'}, ensure_ascii=False)
+
+    return [companion_task_status, companion_task_revise]

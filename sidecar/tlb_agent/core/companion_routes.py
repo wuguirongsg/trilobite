@@ -148,12 +148,15 @@ def get_desire(conversation_id: str, x_tlb_host_token: str | None = Header(None)
 
 
 @router.post("/desire/control")
-def control_desire(body: HostDesireControl, x_tlb_host_token: str | None = Header(None)) -> dict:
+async def control_desire(body: HostDesireControl, x_tlb_host_token: str | None = Header(None)) -> dict:
     _require_host(x_tlb_host_token)
     if body.conversation_id != HOME_CONVERSATION_ID:
         raise HTTPException(status_code=404, detail="desire_home_only")
     try:
         get_companion_desire_store().control(body.action)
+        if body.action == 'pause':
+            from tlb_agent.core.companion_execution import cancel_goal_runs
+            await cancel_goal_runs(get_companion_message_store(), get_chat_supervisor())
         if body.action == "resume":
             from tlb_agent.core.companion_autonomy import get_companion_autonomy_controller
             get_companion_autonomy_controller().wake()
@@ -165,10 +168,11 @@ def control_desire(body: HostDesireControl, x_tlb_host_token: str | None = Heade
 
 
 @router.post("/goals")
-def mutate_goal(body: HostGoalMutation, x_tlb_host_token: str | None = Header(None)) -> dict:
+async def mutate_goal(body: HostGoalMutation, x_tlb_host_token: str | None = Header(None)) -> dict:
     _require_host(x_tlb_host_token)
     goals = CompanionGoalStore(get_companion_desire_store().db_path)
     try:
+        old_phase = goals.goal(body.goal_id)['phase_id'] if body.operation == 'update' and body.goal_id else None
         if body.operation == "policy":
             from tlb_agent.core.companion_goal_policy import GoalPolicyStore
             if not body.goal_id or body.version is None or body.policy is None:
@@ -191,6 +195,9 @@ def mutate_goal(body: HostGoalMutation, x_tlb_host_token: str | None = Header(No
             if not body.goal_id or body.version is None:
                 raise ValueError("goal_id_and_version_required")
             goals.control(body.goal_id, body.version, body.operation)
+        if body.operation in {'pause', 'end', 'policy'} or (old_phase and goals.goal(body.goal_id)['phase_id'] != old_phase):
+            from tlb_agent.core.companion_execution import cancel_goal_runs
+            await cancel_goal_runs(get_companion_message_store(), get_chat_supervisor(), body.goal_id)
         return {"state": goal_state()}
     except ValueError as exc:
         raise HTTPException(status_code=409 if "conflict" in str(exc) else 400, detail=str(exc)) from exc
@@ -383,7 +390,11 @@ async def pause_task(body: HostTaskControl, x_tlb_host_token: str | None = Heade
         task = store.task_for_conversation(parent, body.task_id)
         if not is_global_b(body.conversation_id) and (task["project_id"], task["binding_version"]) != (body.project_id, body.binding_version):
             raise ValueError("task_scope_mismatch")
-        return {"task": store.pause_task(parent, body.task_id)}
+        paused = store.pause_task(parent, body.task_id)
+        for run in get_chat_supervisor().companion_runs(parent, 'a', body.task_id):
+            if run.status in {'queued', 'running', 'awaiting_auth'}:
+                await get_chat_supervisor().cancel(run.run_id)
+        return {"task": paused}
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 

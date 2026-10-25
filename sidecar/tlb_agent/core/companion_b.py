@@ -99,7 +99,10 @@ _B_REACT_GUIDE = (
     "你可以自己调查、调用当前会话已授权的工具，并在本轮结论里交代证据和未完成事项。"
     "需要查询 A 当前状态时用 companion_task_status；省略 task_id 列出任务，指定 task_id 查看最近公开进展。"
     "查询不停止 A，不把 A 的陈述当作核验或把运行状态编成完成百分比。"
-    "A 是与你持续交换消息的独立智能体；你不能通过工具调用 A。"
+    "需要调整正在执行的A任务时，用 companion_task_revise 发送完整替代消息；"
+    "它会撤销旧工具版本、停止旧轮次后再交付新消息，不改变项目和主目标。询问进度不调用修订工具。"
+    "修订工具已持久发送替代消息，本轮路由只需回复用户或等待，不再重复message_a。"
+    "A 是与你持续交换消息的独立智能体；查询和修订工具只读取状态或投递消息，不同步等待 A 执行。"
     "如果需要 A 执行，请在结论里说明要委托的目标和完成证据，随后由消息调度器发送。"
     "你的默认分工是调查、规划、跟踪和验收；用户要求继续既有任务或落实代码改动时，"
     "优先让 A 在独立 ReAct 轮次执行。你可以自行使用任何已授权工具，"
@@ -310,6 +313,16 @@ class CompanionBProcessor:
     async def _run_turn_body(self, req: ChatRequest, trigger: dict) -> AsyncIterator[dict]:
         from tlb_agent.core.companion_goals import CompanionGoalStore
         goals = CompanionGoalStore(self.store.db_path)
+        if trigger['sender'] == 'agent_a' and trigger['task_id']:
+            self.store.task_for_conversation(trigger['conversation_id'], trigger['task_id'])
+            with self.store._connect() as conn:
+                instruction_revision = conn.execute("SELECT COALESCE(MAX(task_revision),1) FROM companion_messages "
+                    "WHERE task_id=? AND sender='agent_b' AND channel='a_b'", (trigger['task_id'],)).fetchone()[0]
+            if trigger['task_revision'] < instruction_revision:
+                self.store.finish_agent_turn(trigger, recipient='agent_b')
+                yield {'type': 'companion_stale_result', 'task_id': trigger['task_id']}
+                yield {'type': 'done'}
+                return
         if trigger["sender"] == "agent_a" and trigger["task_id"]:
             task = self.store.task_for_conversation(trigger["conversation_id"], trigger["task_id"])
             if task.get("origin") == "desire" and not goals.task_link(trigger["task_id"]):
