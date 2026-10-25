@@ -971,6 +971,30 @@ h3 {
   background: #727976;
 }
 
+/* 文件树滚动区（REQ-148）：全局滚动条只有 5px、又紧贴面板右边缘并与 Sidebar
+   的宽度拖拽热区重叠，看起来像「没有滚动条」。这里单独加宽到 8px，用内容盒
+   裁出轻一点的滑块（视觉约 4px），再用 gutter 预留空间，避免滚动条出现时
+   列表宽度跳动。 */
+.app-file-tree-scroll {
+  scrollbar-gutter: stable;
+}
+.app-file-tree-scroll::-webkit-scrollbar {
+  width: 8px;
+}
+.app-file-tree-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.app-file-tree-scroll::-webkit-scrollbar-thumb {
+  background: var(--ink-outline-variant, #c1c8c4);
+  background-clip: content-box;
+  border: 2px solid transparent;
+  border-radius: 4px;
+}
+.app-file-tree-scroll::-webkit-scrollbar-thumb:hover {
+  background: var(--ink-outline, #727976);
+  background-clip: content-box;
+}
+
 /* ── 历史版本渲染样式（匹配编辑器内容风格） ──────────────────────── */
 .history-rendered {
   color: var(--inknode-body);

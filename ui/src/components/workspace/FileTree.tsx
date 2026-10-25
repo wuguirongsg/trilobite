@@ -491,7 +491,7 @@ export function FileTree() {
 
   return (
     <div
-      className="flex-1 overflow-y-auto px-2 min-h-0 pb-4"
+      className="app-file-tree-scroll flex-1 overflow-y-auto pl-2 pr-1 min-h-0 pb-4"
       onMouseDownCapture={handleTreeMouseDown}
       onContextMenu={(event) => openMenu(event, null)}
     >

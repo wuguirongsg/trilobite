@@ -138,8 +138,10 @@ const EMPTY_MESSAGES: Message[] = [];
 const EMPTY_MENTIONS: Mention[] = [];
 const EMPTY_ATTACHMENTS: Attachment[] = [];
 const EMPTY_RESOURCES: { id: string; name: string }[] = [];
-/** 折叠态露在右边界外的宽度：既是可见提示，也是鼠标热区基准 */
-const PANEL_PEEK_PX = 16;
+/** 折叠态露在右边界外的宽度：既是可见提示，也是鼠标热区基准。
+    30px = header 的 px-4(16) + 状态点 8px + animate-ping 波纹余量，
+    正好把「运行状态光点」完整露出来，用户一眼看出面板收在哪、是否在线。 */
+const PANEL_PEEK_PX = 30;
 
 function QueuedNotice({ status }: { status?: string }) {
   if (status !== "queued") return null;
@@ -1090,8 +1092,12 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
       }
     >
       {collapsedToEdge && !panelRevealed && (
-        /* 折叠时留在右边界外的 16px：给一个可见把手，用户才知道面板收在哪、哪里能触发 */
-        <div className="pointer-events-none absolute left-0 top-0 bottom-0 z-10 w-4 bg-primary/[0.07]">
+        /* 折叠时留在右边界外的 PANEL_PEEK_PX：宽到能完整露出 header 的运行状态光点，
+           再加一条竖把手提示「这里可以拉出来」 */
+        <div
+          className="pointer-events-none absolute left-0 top-0 bottom-0 z-10 bg-primary/[0.07]"
+          style={{ width: PANEL_PEEK_PX }}
+        >
           <div className="absolute left-1/2 top-1/2 h-9 w-[3px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary/40" />
         </div>
       )}
