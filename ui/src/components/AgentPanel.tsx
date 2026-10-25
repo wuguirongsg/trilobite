@@ -1185,6 +1185,10 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
   return (
     <>
     <AuthAttentionQueue items={pendingAuthItems} onResolved={handleAuthResolved} />
+    {/* 折叠态 aside 是 absolute 悬浮的，那 PANEL_PEEK_PX 露边会压在编辑器上，
+        把编辑器右上角的按钮和右侧内容盖住点不到。这里补一个同宽占位，让主区
+        主动让出露边宽度；展开时占位仍在，避免宽度来回抖动。 */}
+    {collapsedToEdge && <div aria-hidden className="flex-shrink-0" style={{ width: PANEL_PEEK_PX }} />}
     <aside
       style={
         fullPage
