@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ANCHOR_LINE_RATIO, resolveAnchorScrollTop } from "./anchorScroll";
+import { ANCHOR_LINE_RATIO, anchorTailPadding, resolveAnchorScrollTop } from "./anchorScroll";
 
 const VIEWPORT = 800;
 
@@ -70,5 +70,43 @@ describe("resolveAnchorScrollTop", () => {
         0.5,
       ),
     ).toBe(600);
+  });
+});
+
+describe("anchorTailPadding", () => {
+  it("reserves the space the anchor line needs below the newest block", () => {
+    expect(anchorTailPadding(VIEWPORT)).toBe(VIEWPORT * (1 - ANCHOR_LINE_RATIO));
+  });
+
+  it("never returns a negative or non-finite padding", () => {
+    expect(anchorTailPadding(0)).toBe(0);
+    expect(anchorTailPadding(-100)).toBe(0);
+    expect(anchorTailPadding(Number.NaN)).toBe(0);
+  });
+
+  it("makes the newest card reachable (regression: card stayed glued to the bottom)", () => {
+    // 真实场景：最新工具卡就是最后一块，卡高 260，视口 800，卡顶在 1800。
+    const anchorTop = 1800;
+    const cardHeight = 260;
+    const contentWithoutPad = anchorTop + cardHeight;
+
+    // 不补白：目标 1800 - 320 = 1480，但最大只能滚到 1260 —— 被钳回底部，
+    // 于是"居中"退化成"贴着窗口最下面"。
+    expect(
+      resolveAnchorScrollTop({
+        anchorTop,
+        contentHeight: contentWithoutPad,
+        viewportHeight: VIEWPORT,
+      }),
+    ).toBe(contentWithoutPad - VIEWPORT);
+
+    // 补上尾部留白后，锚点线才是可达的。
+    expect(
+      resolveAnchorScrollTop({
+        anchorTop,
+        contentHeight: contentWithoutPad + anchorTailPadding(VIEWPORT),
+        viewportHeight: VIEWPORT,
+      }),
+    ).toBe(1480);
   });
 });

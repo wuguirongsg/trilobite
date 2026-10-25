@@ -53,7 +53,7 @@ import { ComposerToolMenu } from "./agent/ComposerToolMenu";
 import { SessionAppsBar } from "./agent/SessionAppsBar";
 import { MessageBubble } from "./agent/MessageBubble";
 import { isNearScrollBottom } from "./agent/autoScroll";
-import { resolveAnchorScrollTop } from "./agent/anchorScroll";
+import { anchorTailPadding, resolveAnchorScrollTop } from "./agent/anchorScroll";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { FileMentionPicker } from "./agent/FileMentionPicker";
@@ -416,21 +416,45 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
     const container = messageScrollRef.current;
     if (!container || !shouldAutoScrollRef.current) return;
     const content = messageContentRef.current ?? container;
-    const maxScroll = Math.max(0, container.scrollHeight - container.clientHeight);
+    const viewportHeight = container.clientHeight;
     const cards = content.querySelectorAll<HTMLElement>("[data-tool-card]");
     const anchor = cards.length > 0 ? cards[cards.length - 1]! : null;
     anchorElementRef.current = anchor;
-    const target =
-      followModeRef.current === "anchor" && anchor
-        ? resolveAnchorScrollTop({
-            anchorTop:
-              anchor.getBoundingClientRect().top -
-              container.getBoundingClientRect().top +
-              container.scrollTop,
-            contentHeight: container.scrollHeight,
-            viewportHeight: container.clientHeight,
-          })
-        : maxScroll;
+
+    // 量一次锚点位置与内容高度（补白会改变内容高度，所以改完要重量）。
+    const measure = () => ({
+      anchorTop: anchor
+        ? anchor.getBoundingClientRect().top -
+          container.getBoundingClientRect().top +
+          container.scrollTop
+        : 0,
+      contentHeight: container.scrollHeight,
+    });
+    let { anchorTop, contentHeight } = measure();
+
+    // 释放条件：锚点下方已经堆了超过一屏的内容，注意力其实已经往下走了，
+    // 这时继续钉住会让新输出跑到屏幕外，退回贴底跟随。
+    const currentPad = parseFloat(content.style.paddingBottom || "0") || 0;
+    if (
+      followModeRef.current === "anchor" &&
+      anchor &&
+      contentHeight - currentPad - anchorTop > viewportHeight
+    ) {
+      followModeRef.current = "bottom";
+    }
+    const anchorMode = followModeRef.current === "anchor" && Boolean(anchor);
+
+    // 锚点线要靠尾部留白才可达，见 anchorTailPadding 的说明。
+    const nextPad = anchorMode ? `${anchorTailPadding(viewportHeight)}px` : "";
+    if (content.style.paddingBottom !== nextPad) {
+      content.style.paddingBottom = nextPad;
+      ({ anchorTop, contentHeight } = measure());
+    }
+
+    const target = anchorMode
+      ? resolveAnchorScrollTop({ anchorTop, contentHeight, viewportHeight })
+      : Math.max(0, contentHeight - viewportHeight);
+    container.dataset.followMode = anchorMode ? "anchor" : "bottom";
     if (Math.abs(container.scrollTop - target) < 0.5) return;
     container.scrollTo({ top: target, behavior: smooth ? "smooth" : "auto" });
   }, []);
@@ -440,6 +464,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
     shouldAutoScrollRef.current = true;
     followModeRef.current = "bottom";
     setShowJumpToLatest(false);
+    if (messageContentRef.current) messageContentRef.current.style.paddingBottom = "";
     container?.scrollTo({ top: container.scrollHeight, behavior });
   }, []);
 
@@ -489,10 +514,13 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
     // 只有真正有工具在执行时才切到锚定模式，历史回看不会被拉离底部。
     if (content?.querySelector('[data-tool-status="running"]')) {
       followModeRef.current = "anchor";
+    } else if (!streaming) {
+      // 这一轮已经结束：退回贴底，让最终回答停在视口底部（尾部留白也随之撤销）。
+      followModeRef.current = "bottom";
     }
     const frame = requestAnimationFrame(() => applyFollowScroll(anchorChanged));
     return () => cancelAnimationFrame(frame);
-  }, [messages, applyFollowScroll]);
+  }, [messages, streaming, applyFollowScroll]);
 
   // 内容高度变化（收折过渡、图片加载、Markdown 重排）也要按锚点补位：
   // ResizeObserver 在 layout 之后、paint 之前回调，补位与布局同帧完成，不会看到跳。

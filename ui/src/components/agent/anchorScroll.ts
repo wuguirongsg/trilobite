@@ -31,6 +31,23 @@ export type AnchorScrollMetrics = {
   viewportHeight: number;
 };
 
+/**
+ * 锚定模式下必须补在内容末尾的留白高度。
+ *
+ * 为什么非补不可：锚点卡是内容的最后一个元素，浏览器最多只能滚到
+ * `maxScroll = 内容高 - 视口高`。要把卡的顶边抬到锚点线，需要
+ * `scrollTop = 卡顶 - 视口高 × ratio`，而这个值在"卡就是最后一块"时
+ * 必然大于 maxScroll —— 结果被钳制回 maxScroll，卡底贴住视口底，
+ * 看起来仍是"贴在窗口最下面"。补上 (1 - ratio) 倍视口高之后锚点线才可达。
+ */
+export function anchorTailPadding(
+  viewportHeight: number,
+  lineRatio = ANCHOR_LINE_RATIO,
+): number {
+  if (!Number.isFinite(viewportHeight) || viewportHeight <= 0) return 0;
+  return Math.max(0, Math.round(viewportHeight * (1 - lineRatio)));
+}
+
 export function resolveAnchorScrollTop(
   { anchorTop, contentHeight, viewportHeight }: AnchorScrollMetrics,
   lineRatio = ANCHOR_LINE_RATIO,
