@@ -2,7 +2,7 @@
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
   "_project": "Trilobite",
   "_sprint": "伙伴三方对话与三列工作台",
-  "_updated": "2026-10-23",
+  "_updated": "2026-10-25",
   "features": [
     {
       "id": "feat-companion-goal-conversations",
@@ -35,7 +35,15 @@
         "feat-companion-goal-context-phases",
         "feat-companion-task-interruption"
       ],
-      "passes": false
+      "passes": false,
+      "continuation_plan": "docs/design/2026-10-25-companion-replanned-delivery.md",
+      "continuation_tasks": [
+        "R01",
+        "R03",
+        "R05",
+        "R09",
+        "R11"
+      ]
     },
     {
       "id": "feat-companion-decision-inbox",
@@ -45,7 +53,13 @@
       "depends_on": [
         "feat-companion-goal-action-policy"
       ],
-      "passes": false
+      "passes": false,
+      "continuation_plan": "docs/design/2026-10-25-companion-replanned-delivery.md",
+      "continuation_tasks": [
+        "R04",
+        "R05",
+        "R11"
+      ]
     },
     {
       "id": "feat-companion-weighted-goal-scheduling",
@@ -66,7 +80,12 @@
         "feat-companion-goal-context-phases",
         "feat-companion-goal-action-policy"
       ],
-      "passes": false
+      "passes": false,
+      "continuation_plan": "docs/design/2026-10-25-companion-replanned-delivery.md",
+      "continuation_tasks": [
+        "R07"
+      ],
+      "plan_disposition": "来源专用方案被通用账本取代，按R07验证接续，不再另造多套账本"
     },
     {
       "id": "feat-companion-default-improvement-protocol",
@@ -78,7 +97,12 @@
         "feat-companion-weighted-goal-scheduling",
         "feat-companion-source-read-ledger"
       ],
-      "passes": false
+      "passes": false,
+      "continuation_plan": "docs/design/2026-10-25-companion-replanned-delivery.md",
+      "continuation_tasks": [
+        "R07",
+        "R11"
+      ]
     },
     {
       "id": "feat-companion-evolution-artifact-lifecycle",
@@ -90,7 +114,13 @@
         "feat-companion-decision-inbox",
         "feat-companion-default-improvement-protocol"
       ],
-      "passes": false
+      "passes": false,
+      "continuation_plan": "docs/design/2026-10-25-companion-replanned-delivery.md",
+      "continuation_tasks": [
+        "R05",
+        "R06",
+        "R11"
+      ]
     },
     {
       "id": "feat-companion-autonomy-iteration-verify",
@@ -106,7 +136,11 @@
         "feat-companion-default-improvement-protocol",
         "feat-companion-evolution-artifact-lifecycle"
       ],
-      "passes": false
+      "passes": false,
+      "continuation_plan": "docs/design/2026-10-25-companion-replanned-delivery.md",
+      "continuation_tasks": [
+        "R11"
+      ]
     },
     {
       "id": "feat-companion-desire-runtime",
@@ -118,7 +152,14 @@
         "feat-companion-ab-dialogue",
         "feat-companion-three-column-ui"
       ],
-      "passes": false
+      "passes": false,
+      "continuation_plan": "docs/design/2026-10-25-companion-replanned-delivery.md",
+      "continuation_tasks": [
+        "R07",
+        "R09",
+        "R11"
+      ],
+      "plan_disposition": "自主顶层目标生成被用户目标+固定默认目标替代；长期运行验收转R07/R09/R11"
     },
     {
       "id": "feat-headed-browser-session",
@@ -1335,7 +1376,11 @@
         "feat-companion-chat-ui",
         "feat-companion-react-runtime"
       ],
-      "passes": false
+      "passes": false,
+      "continuation_plan": "docs/design/2026-10-25-companion-replanned-delivery.md",
+      "continuation_tasks": [
+        "R11"
+      ]
     },
     {
       "id": "feat-conversational-analysis",
@@ -1684,7 +1729,12 @@
       "description": "伙伴任务与用户↔B、B↔A 双流消息的可信来源、持久账本和消费游标",
       "acceptance": "Host/内部执行器签发 sender 与 channel，客户端伪造拒绝；task_id/message_id/seq/版本与项目作用域可追溯；重试幂等、重启保留未消费消息、伙伴与主会话严格隔离；相关 Rust/Python 回归通过",
       "depends_on": [],
-      "passes": false
+      "passes": false,
+      "continuation_plan": "docs/design/2026-10-25-companion-replanned-delivery.md",
+      "continuation_tasks": [
+        "R02",
+        "R11"
+      ]
     },
     {
       "id": "feat-companion-execution-lanes",
@@ -1694,7 +1744,14 @@
       "depends_on": [
         "feat-companion-message-ledger"
       ],
-      "passes": false
+      "passes": false,
+      "continuation_plan": "docs/design/2026-10-25-companion-replanned-delivery.md",
+      "continuation_tasks": [
+        "R01",
+        "R02",
+        "R11"
+      ],
+      "plan_disposition": "保留并发与授权验收；旧父会话项目绑定方案由任务独立作用域/无项目研究替代"
     },
     {
       "id": "feat-companion-b-chat-routing",
@@ -1704,7 +1761,12 @@
       "depends_on": [
         "feat-companion-execution-lanes"
       ],
-      "passes": false
+      "passes": false,
+      "continuation_plan": "docs/design/2026-10-25-companion-replanned-delivery.md",
+      "continuation_tasks": [
+        "R02",
+        "R11"
+      ]
     },
     {
       "id": "feat-companion-ab-dialogue",
@@ -1714,7 +1776,12 @@
       "depends_on": [
         "feat-companion-b-chat-routing"
       ],
-      "passes": false
+      "passes": false,
+      "continuation_plan": "docs/design/2026-10-25-companion-replanned-delivery.md",
+      "continuation_tasks": [
+        "R02",
+        "R11"
+      ]
     },
     {
       "id": "feat-companion-task-interruption",
@@ -1724,7 +1791,13 @@
       "depends_on": [
         "feat-companion-ab-dialogue"
       ],
-      "passes": false
+      "passes": false,
+      "continuation_plan": "docs/design/2026-10-25-companion-replanned-delivery.md",
+      "continuation_tasks": [
+        "R03",
+        "R09",
+        "R11"
+      ]
     },
     {
       "id": "feat-companion-three-column-ui",
@@ -1736,7 +1809,13 @@
         "feat-companion-ab-dialogue",
         "feat-companion-task-interruption"
       ],
-      "passes": false
+      "passes": false,
+      "continuation_plan": "docs/design/2026-10-25-companion-replanned-delivery.md",
+      "continuation_tasks": [
+        "R08",
+        "R11"
+      ],
+      "plan_disposition": "固定右列布局由目标会话+目标管理+A浮层替代；交互恢复验收保留"
     },
     {
       "id": "feat-companion-three-party-verify",
@@ -1751,7 +1830,11 @@
         "feat-companion-task-interruption",
         "feat-companion-three-column-ui"
       ],
-      "passes": false
+      "passes": false,
+      "continuation_plan": "docs/design/2026-10-25-companion-replanned-delivery.md",
+      "continuation_tasks": [
+        "R11"
+      ]
     },
     {
       "id": "feat-a2ui-contract",
@@ -2030,6 +2113,106 @@
         "feat-companion-weighted-goal-scheduling"
       ],
       "passes": true
+    },
+    {
+      "id": "feat-companion-project-free-tool-bridge",
+      "priority": "P0",
+      "description": "伙伴无项目研究任务与Host实际工具门的作用域对齐",
+      "acceptance": "Python真实目标/A上下文生成载荷并通过Rust策略门；无项目常规工具放行，跨任务/节点/目标/阶段/项目拒绝；停止及策略变更拒绝旧动作，文件权限不扩大，相关回归通过。",
+      "depends_on": [],
+      "passes": false,
+      "plan": "docs/design/2026-10-25-companion-replanned-delivery.md"
+    },
+    {
+      "id": "feat-companion-task-progress-query",
+      "priority": "P0",
+      "description": "B按需查询所属A任务的运行状态与最近可公开进展",
+      "acceptance": "只读有界查询可信任务/run记录；不串目标或旧阶段，不因查询取消A，不用模型自述伪造进度；消息与并发恢复核心用例通过。",
+      "depends_on": [
+        "feat-companion-project-free-tool-bridge"
+      ],
+      "passes": false,
+      "plan": "docs/design/2026-10-25-companion-replanned-delivery.md"
+    },
+    {
+      "id": "feat-companion-concrete-change-proposals",
+      "priority": "P0",
+      "description": "B在请求用户决定前形成具体可审阅的变更方案并恢复后续工作",
+      "acceptance": "提案有问题与证据、具体改动、收益、验证、回退和执行能力；未说明处明确缺失，方案同意与执行批准分离，用户调整/拒绝/失效与重启恢复正确。",
+      "depends_on": [
+        "feat-companion-task-progress-query"
+      ],
+      "passes": false,
+      "plan": "docs/design/2026-10-25-companion-replanned-delivery.md"
+    },
+    {
+      "id": "feat-companion-approved-source-variants",
+      "priority": "P0",
+      "description": "获准伙伴自身UI与可进化运行代码在隔离变体实施评测和应用回退",
+      "acceptance": "绑定限定批准及基础版本；候选记录代际父代假设变更集、固定/专项评测及回退点；监督/凭据/基线不可自改；失败不应用、批准范围外发布重启拒绝；原生闭环验收。",
+      "depends_on": [
+        "feat-companion-concrete-change-proposals",
+        "feat-companion-task-interruption"
+      ],
+      "passes": false,
+      "plan": "docs/design/2026-10-25-companion-replanned-delivery.md"
+    },
+    {
+      "id": "feat-companion-capability-artifact-promotion",
+      "priority": "P1",
+      "description": "伙伴技能与工具候选经验证后版本化注册启用或撤回",
+      "acceptance": "候选有契约/来源/去重/版本/评测与回退；已授权且不增权产物可自动启用，未经验证不注册，增权或核心修改须决定；与仅保存流程模板区分。",
+      "depends_on": [
+        "feat-companion-approved-source-variants"
+      ],
+      "passes": false,
+      "plan": "docs/design/2026-10-25-companion-replanned-delivery.md"
+    },
+    {
+      "id": "feat-companion-ledger-continuation-verify",
+      "priority": "P1",
+      "description": "验证B通用工作账本与目标流程在不同目标下的实际调查接续",
+      "acceptance": "B自主记录来源/版本/覆盖/下一步，按需定位原文；研究、周期任务与默认改进覆盖重启/资料变更/阶段隔离；真实模型不反复漏读或重复处理，有可复核成果，不新增行业固定账本。",
+      "depends_on": [
+        "feat-companion-project-free-tool-bridge",
+        "feat-companion-goal-procedure-execution"
+      ],
+      "passes": false,
+      "plan": "docs/design/2026-10-25-companion-replanned-delivery.md"
+    },
+    {
+      "id": "feat-companion-interaction-parity",
+      "priority": "P1",
+      "description": "伙伴A2UI表单回传及输入附件图片语音与主Agent能力对齐",
+      "acceptance": "表单动作回可信目标/阶段且失效拒绝，现有输入能力复用无串会话；工作台/A浮层宽窄/键盘/恢复验证，UI回归与构建及原生交互通过。",
+      "depends_on": [
+        "feat-companion-task-progress-query",
+        "feat-companion-task-interruption"
+      ],
+      "passes": false,
+      "plan": "docs/design/2026-10-25-companion-replanned-delivery.md"
+    },
+    {
+      "id": "feat-companion-progress-governor",
+      "priority": "P1",
+      "description": "Host独立监督伙伴B/A存活与进展并以执行代次和租约治理恢复",
+      "acceptance": "区分合法等待/停滞，Host不依赖同一Python循环检测；冻结新派单、取消与事实对账及新代次准入可测试；用户停止不被自动恢复覆盖，旧进程不提交新动作；原生故障注入通过。",
+      "depends_on": [
+        "feat-companion-task-interruption"
+      ],
+      "passes": false,
+      "plan": "docs/design/2026-10-25-companion-replanned-delivery.md"
+    },
+    {
+      "id": "feat-companion-run-budget",
+      "priority": "P1",
+      "description": "伙伴B和所有A的全局目标任务token与费用预算预留结算",
+      "acceptance": "真实/估算/未知分开，昂贵动作前预留并结算；恢复不重复计费，耗尽不接新工作，用户停止独立保留；不以工具次数冒充费用预算，原生组合验证通过。",
+      "depends_on": [
+        "feat-companion-progress-governor"
+      ],
+      "passes": false,
+      "plan": "docs/design/2026-10-25-companion-replanned-delivery.md"
     }
   ]
 }
