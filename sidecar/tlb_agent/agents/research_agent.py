@@ -445,9 +445,12 @@ def _needs_unbound_project_selection(req: ChatRequest, user_text: str) -> bool:
 
 
 def _request_tools(req: ChatRequest, tools: list) -> list:
-    """Restriction only. Browser evidence cannot turn itself into a tool call."""
+    """Attach the trusted B observer, then apply request restrictions."""
     if req.browser_readonly or req.browser_operate:
         return []
+    if req.origin == 'inner_b':
+        from tlb_agent.tools.companion_tasks import build_companion_task_tools
+        tools = tools + build_companion_task_tools(req.session_id)
     if req.tool_allowlist is not None:
         allowed = set(req.tool_allowlist)
         return [tool for tool in tools if tool.name in allowed]

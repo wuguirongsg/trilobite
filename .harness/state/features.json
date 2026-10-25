@@ -2132,8 +2132,9 @@
       "depends_on": [
         "feat-companion-project-free-tool-bridge"
       ],
-      "passes": false,
-      "plan": "docs/design/2026-10-25-companion-replanned-delivery.md"
+      "passes": true,
+      "plan": "docs/design/2026-10-25-companion-replanned-delivery.md",
+      "evidence": "docs/testing/2026-10-25-companion-r02-task-status.md"
     },
     {
       "id": "feat-companion-concrete-change-proposals",
