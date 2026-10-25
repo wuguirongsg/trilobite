@@ -10,6 +10,17 @@ import json
 import time
 import uuid
 
+WORK_SUMMARY_MAX_CHARS = 400
+WORK_REQUEST_KEY_MAX_CHARS = 160
+
+
+def validate_work_summary(summary):
+    if not isinstance(summary, str) or not summary.strip():
+        raise ValueError('work_summary_required: append/checkpoint 必须填写非空 summary；详情放在 data。')
+    if len(summary) > WORK_SUMMARY_MAX_CHARS:
+        raise ValueError(f'work_summary_too_long: summary 当前 {len(summary)} 字符，最多 {WORK_SUMMARY_MAX_CHARS}；'
+                         '请缩短摘要，将完整详情保留在 data 后重试；本次未保存，不会自动截断。')
+
 
 def migrate(conn):
     conn.executescript('''
@@ -76,12 +87,13 @@ class WorkLedger:
 
     def append(self, goal_id, phase_id, *, summary, data, request_key, run_id=None, node_id=None,
                checkpoint_revision=None, system=False):
-        if not isinstance(summary, str) or not summary.strip() or len(summary) > 400:
-            raise ValueError('invalid_work_summary')
-        if not isinstance(data, dict) or not isinstance(request_key, str) or not request_key.strip() or len(request_key) > 160:
-            raise ValueError('invalid_work_record')
+        validate_work_summary(summary)
+        if not isinstance(data, dict):
+            raise ValueError('work_data_required: append/checkpoint 必须填写 data 对象，完整详情放在这里。')
+        if not isinstance(request_key, str) or not request_key.strip() or len(request_key) > WORK_REQUEST_KEY_MAX_CHARS:
+            raise ValueError('work_request_key_invalid: append/checkpoint 需要非空 request_key，最多160字符；同一次重试保持相同 key。')
         if checkpoint_revision is not None and (type(checkpoint_revision) is not int or checkpoint_revision < 0):
-            raise ValueError('invalid_checkpoint_revision')
+            raise ValueError('invalid_checkpoint_revision: expected_revision 必须是非负整数；先 list 读取 context.checkpoint_revision。')
         body = encoded(data)
         fingerprint = hashlib.sha256(encoded([summary, data, checkpoint_revision] + (['runtime'] if system else [])).encode()).hexdigest()
         with self.store.connect() as conn:
@@ -98,8 +110,10 @@ class WorkLedger:
                 if checkpoint_revision is not None:
                     current = conn.execute('SELECT revision FROM companion_work_checkpoints WHERE goal_id=? '
                                           'AND phase_id=?', (goal_id, phase_id)).fetchone()
-                    if (current[0] if current else 0) != checkpoint_revision:
-                        raise ValueError('work_checkpoint_conflict')
+                    actual_revision = current[0] if current else 0
+                    if actual_revision != checkpoint_revision:
+                        raise ValueError(f'work_checkpoint_conflict: expected_revision={checkpoint_revision}, current_revision={actual_revision}；'
+                                         '请先用 goal_work_ledger list 读取当前检查点，核对后重试，不要猜版本号。')
                     revision = checkpoint_revision + 1
                 entry_id = str(uuid.uuid4())
                 conn.execute('INSERT INTO companion_work_entries(entry_id,goal_id,phase_id,summary,body_json,'

@@ -8,7 +8,9 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from tlb_agent.core.companion_work_ledger import check_phase, encoded
+from tlb_agent.core.companion_work_ledger import check_phase, encoded, WORK_REQUEST_KEY_MAX_CHARS
+
+PROCEDURE_REASON_MAX_CHARS = 2000
 
 
 class GoalProcedure(BaseModel):
@@ -96,14 +98,19 @@ class ProcedureStore:
         return value
 
     def publish(self, goal_id, phase_id, procedure, *, expected_revision, reason, request_key, run_id=None):
+        if not isinstance(reason, str) or not reason.strip():
+            raise ValueError('procedure_reason_required: save 必须填写非空 reason（保存或修订原因）；补齐后重试，不要因本错误修改 expected_revision。')
+        if len(reason) > PROCEDURE_REASON_MAX_CHARS:
+            raise ValueError(f'procedure_reason_too_long: reason 当前 {len(reason)} 字符，最多 {PROCEDURE_REASON_MAX_CHARS}；请简述保存或修订原因。')
+        if not isinstance(request_key, str) or not request_key.strip() or len(request_key) > WORK_REQUEST_KEY_MAX_CHARS:
+            raise ValueError('procedure_request_key_invalid: save 需要非空 request_key，最多160字符；同一次重试保持相同 key。')
+        if type(expected_revision) is not int or expected_revision < 0:
+            raise ValueError('invalid_procedure_revision: expected_revision 必须是非负整数；先 read，尚无流程时用0，否则用读取的 revision。')
         method = GoalProcedure.model_validate(procedure)
         from tlb_agent.core.companion_goals import DEFAULT_GOAL_ID
         if goal_id == DEFAULT_GOAL_ID and method.mode != 'continuous':
             raise ValueError('default_goal_procedure_must_be_continuous')
         body = encoded(method.model_dump())
-        if type(expected_revision) is not int or expected_revision < 0 or not reason.strip() or len(reason) > 2000 \
-                or not request_key.strip() or len(request_key) > 160:
-            raise ValueError('invalid_procedure_revision')
         if len(render({'procedure': json.loads(body), 'revision': expected_revision+1, 'reason': reason})) > 15000:
             raise ValueError('procedure_too_large')
         with self.store.connect() as conn:
@@ -120,7 +127,8 @@ class ProcedureStore:
             revision = conn.execute('SELECT COALESCE(MAX(revision),0) FROM companion_goal_procedures '
                                     'WHERE goal_id=? AND phase_id=?', (goal_id, phase_id)).fetchone()[0]
             if revision != expected_revision:
-                raise ValueError('procedure_revision_conflict')
+                raise ValueError(f'procedure_revision_conflict: expected_revision={expected_revision}, current_revision={revision}；'
+                                 '请先用 goal_procedure read 读取最新流程，核对后再保存，不要猜版本号或覆盖新内容。')
             pid = str(uuid.uuid4())
             conn.execute('INSERT INTO companion_goal_procedures VALUES (?,?,?,?,?,?,?,?,NULL,?)',
                 (pid, goal_id, phase_id, revision+1, body, reason, run_id, request_key, time.time()))
@@ -168,7 +176,8 @@ class ProcedureStore:
             row = conn.execute('SELECT * FROM companion_goal_procedures WHERE goal_id=? AND phase_id=? '
                                'ORDER BY revision DESC LIMIT 1', (goal_id, phase_id)).fetchone()
             if row is None or row['revision'] != expected_revision:
-                raise ValueError('procedure_revision_conflict')
+                raise ValueError(f'procedure_revision_conflict: expected_revision={expected_revision}, current_revision={row["revision"] if row else 0}；'
+                                 '请先用 goal_procedure read 读取当前流程，再选择要分享的版本。')
             verified = conn.execute("SELECT evidence_json FROM companion_goal_evaluations WHERE goal_id=? AND phase_id=? "
                 "AND procedure_id=? AND kind IN ('cycle_completed','verified_complete')",
                 (goal_id, phase_id, row['procedure_id'])).fetchall()

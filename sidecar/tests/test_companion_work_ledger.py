@@ -47,7 +47,7 @@ def test_concurrent_checkpoint_has_one_winner_and_no_orphan_record(env):
             return str(exc)
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = list(pool.map(save, ['a', 'b']))
-    assert results.count('work_checkpoint_conflict') == 1
+    assert sum(r.startswith('work_checkpoint_conflict:') for r in results) == 1
     assert len(ledger.index(goals[0]['goal_id'], goals[0]['phase_id'])['entries']) == 1
 
 
