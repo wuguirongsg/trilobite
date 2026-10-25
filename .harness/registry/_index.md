@@ -1,4 +1,6 @@
 # 决策索引
+[2026-10-25 15:20] VERIFY 主对话ChangeProposal导入失败：sidecar 15:02启动早于15:15新增类型；缓存父版本core再加载新版goal_work精确复现，新进程导入及专项4项通过。应重启sidecar后重发，原生恢复待测；未改运行代码/features/用户库 → ../../docs/testing/2026-10-25-chat-change-proposal-import.md
+
 [2026-10-25 14:54] FIX 伙伴流程/账本工具契约：显式字段上限/按操作必填、完整procedure结构；漏reason与超长summary精确报错，真实版本冲突返回当前版本并要求重读。新增15项纠错/幂等/无残留测试，专项37/组合289通过；不改feature状态或用户库，需重启sidecar实测 → ../../docs/testing/2026-10-25-companion-tool-contract-fix.md
 
 [2026-10-25 14:42] VERIFY 用户询问工具适用性：跨项目入口4项与目标账本/流程2项分清；实际只读日志及临时库确认漏reason误报版本、summary超400，模型schema未充分公开要求；同轮inspect/switch成功。仅核查未改运行代码/features/用户库，修复契约优先于R04/R05 → ../../docs/testing/2026-10-25-companion-tool-contract-audit.md

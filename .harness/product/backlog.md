@@ -35,6 +35,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-25] [VERIFY] 主对话ChangeProposal导入失败：运行sidecar早于新增类型提交，旧core模块缓存与新goal_work延迟导入混用；独立进程精确复现，新进程导入/专项4项通过。重启sidecar后需复测，未改运行代码或用户库。见 `docs/testing/2026-10-25-chat-change-proposal-import.md`。
+
 - [2026-10-25] [用户·FIX/implemented] 已修复goal_procedure/goal_work_ledger已复现的契约问题：显式schema/嵌套正文、按operation必填、具体reason/summary错误、真实版本冲突重读提示；摘要不截断、详情保留data。新增15项回归，专项37/共享组合289通过；不改feature/用户库，原生B纠错待重启观察。见 `docs/testing/2026-10-25-companion-tool-contract-fix.md`。
 - [2026-10-25] [VERIFY·已跟进修复] 用户截图的goal_procedure/goal_work_ledger重复报错已在实际公开工具记录和临时库复核：save漏reason却报invalid_procedure_revision，摘要581/531字符超过400却只报invalid_work_summary；工具schema未充分公开要求。同轮inspect/switch均成功。14:42仅核查，用户后续授权修复已交付，见上条FIX；原始证据见 `docs/testing/2026-10-25-companion-tool-contract-audit.md`。
 - [2026-10-25] [用户·BUILD/implemented·部分experimental] 已按“开始第一阶段”交付R02/R03：B只读查询A状态与公开进展、持久修订A消息、版本撤销和取消、同步工具完成后保留真实结果、异步不明结果核对、重启不重放旧动作；未剥离B工具或新增日常审批。Python组合273/控制专项13/跨语言6、Rust18和Host构建通过，原生短测待用户。R02 true，旧C05/I02保持false，见 `docs/testing/2026-10-25-companion-r03-execution-controls.md`。
