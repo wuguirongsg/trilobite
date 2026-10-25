@@ -49,6 +49,7 @@
     "markdown_preview": "预览 Markdown",
     "document_loading": "正在加载文档预览…",
     "document_failed": "无法预览该文档，可改用外部应用打开",
+    "document_copy_hint": "框选单元格后按 ⌘C 可复制（能直接粘回 Excel）；需要修改请用外部应用打开",
     "menu_new_file": "新建文件",
     "menu_new_folder": "新建文件夹",
     "new_file_default": "未命名.md",

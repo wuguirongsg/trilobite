@@ -49,6 +49,7 @@
     "markdown_preview": "Preview Markdown",
     "document_loading": "Loading document preview…",
     "document_failed": "Could not preview this document. Open it with the default app instead.",
+    "document_copy_hint": "Select cells and press ⌘C to copy (pastes back into Excel); open with the default app to edit.",
     "menu_new_file": "New File",
     "menu_new_folder": "New Folder",
     "new_file_default": "Untitled.md",
