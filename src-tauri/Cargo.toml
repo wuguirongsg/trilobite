@@ -13,7 +13,9 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 source-runtime = []
 
 [dependencies]
-tauri            = { version = "2", features = ["protocol-asset", "tray-icon", "unstable"] }
+# macos-private-api：挂件窗口要真透明才会浮在桌面上（REQ-152）。
+# macOS 上 transparent 不带这个 feature 会被静默忽略，窗口露出不透明白底。
+tauri            = { version = "2", features = ["protocol-asset", "tray-icon", "unstable", "macos-private-api"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-shell  = "2"
 tauri-plugin-global-shortcut = "2"

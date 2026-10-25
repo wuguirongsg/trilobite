@@ -231,6 +231,90 @@ async fn set_companion_window_mode(app: tauri::AppHandle, mode: String) -> Resul
     Ok(())
 }
 
+/**
+ * 桌面挂件的光标跟随（REQ-152）：独立窗口的 webview 只在自己身上收得到 pointermove，
+ * 鼠标一离开窗口机器人就僵住不动；参考项目在网页里靠 window mousemove 就能跟。
+ * 这里直接在系统层读光标位置，换算成「相对窗口中心、260pt 走满偏转」的归一化偏移推给前端。
+ * 只在挂件态推送，工作台态不该每 70ms 打扰一次事件循环。
+ */
+#[cfg(target_os = "macos")]
+fn spawn_companion_pointer_watcher(app: &tauri::AppHandle) {
+    use std::os::raw::c_void;
+    use std::sync::Once;
+
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    struct CGPoint {
+        x: f64,
+        y: f64,
+    }
+
+    extern "C" {
+        fn CGEventCreate(source: *const c_void) -> *mut c_void;
+        fn CGEventGetLocation(event: *mut c_void) -> CGPoint;
+        fn CFRelease(cf: *const c_void);
+    }
+
+    /// 光标离开窗口中心多少点算走满 1.0；太小会一直顶在极限，太大又看不出转头。
+    const FULL_SCALE_POINTS: f64 = 260.0;
+
+    static STARTED: Once = Once::new();
+    STARTED.call_once(|| {
+        let handle = app.clone();
+        std::thread::spawn(move || {
+            let mut last = (f32::NAN, f32::NAN);
+            loop {
+                std::thread::sleep(std::time::Duration::from_millis(70));
+                let Some(window) = handle.get_webview_window("companion-control") else {
+                    continue;
+                };
+                if !window.is_visible().unwrap_or(false) {
+                    continue;
+                }
+                if !companion_window_memory(|memory| memory.compact) {
+                    continue;
+                }
+                let (Ok(position), Ok(size), Ok(scale)) = (
+                    window.outer_position(),
+                    window.inner_size(),
+                    window.scale_factor(),
+                ) else {
+                    continue;
+                };
+                let width = f64::from(size.width) / scale;
+                let height = f64::from(size.height) / scale;
+                if scale <= 0.0 || width <= 0.0 || height <= 0.0 {
+                    continue;
+                }
+                let center_x = f64::from(position.x) / scale + width / 2.0;
+                let center_y = f64::from(position.y) / scale + height / 2.0;
+
+                // CGEventGetLocation 用主屏左上原点、单位点，和窗口坐标同一口径。
+                let pointer = unsafe {
+                    let event = CGEventCreate(std::ptr::null());
+                    if event.is_null() {
+                        continue;
+                    }
+                    let point = CGEventGetLocation(event);
+                    CFRelease(event.cast());
+                    point
+                };
+
+                let next = (
+                    ((pointer.x - center_x) / FULL_SCALE_POINTS).clamp(-1.0, 1.0) as f32,
+                    ((pointer.y - center_y) / FULL_SCALE_POINTS).clamp(-1.0, 1.0) as f32,
+                );
+                // 光标静止时不要空转推事件：变化不到 0.8% 就当没动。
+                if (next.0 - last.0).abs() < 0.008 && (next.1 - last.1).abs() < 0.008 {
+                    continue;
+                }
+                last = next;
+                let _ = handle.emit("companion-pointer", (next.0, next.1));
+            }
+        });
+    });
+}
+
 fn show_companion_control(app: &tauri::AppHandle) {
     // 只有首次创建才居中；此后每次打开都保留用户拖动后的位置（REQ-152）。
     let existed = app.get_webview_window("companion-control").is_some();
@@ -289,7 +373,11 @@ fn show_companion_control(app: &tauri::AppHandle) {
 
         let close_handle = app.clone();
         match WebviewWindowBuilder::from_config(app, &cfg) {
-            Ok(builder) => match builder.build() {
+            // 画布底也显式设成全透明：transparent 只改窗口层，webview 自己还带一层默认白底。
+            Ok(builder) => match builder
+                .background_color(tauri::window::Color(0, 0, 0, 0))
+                .build()
+            {
                 Ok(window) => {
                     window.on_window_event(move |event| {
                         if let WindowEvent::CloseRequested { api, .. } = event {
@@ -319,6 +407,9 @@ fn show_companion_control(app: &tauri::AppHandle) {
         }
         let _ = window.show();
         let _ = window.set_focus();
+        // 挂件要跟着桌面上任意位置的光标转头；函数内部用 Once 保证只起一个线程。
+        #[cfg(target_os = "macos")]
+        spawn_companion_pointer_watcher(app);
     } else {
         eprintln!("[trilobite] companion-control window missing");
     }

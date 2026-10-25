@@ -1,5 +1,6 @@
 import { Canvas, useFrame } from "@react-three/fiber";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
+import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { getCompanionDesire, type CompanionDesire } from "./companionMessagesClient";
@@ -502,7 +503,19 @@ function ScreenFace({ mood }: { mood: RobotMood }) {
   );
 }
 
-function RobotShell({ mood }: { mood: RobotMood }) {
+/** 光标偏移：宿主在系统层读到的归一化指针位置，-1 左/上，1 右/下（REQ-152）。 */
+interface CompanionPointer {
+  x: number;
+  y: number;
+}
+
+function RobotShell({
+  mood,
+  pointerRef,
+}: {
+  mood: RobotMood;
+  pointerRef: MutableRefObject<CompanionPointer>;
+}) {
   const groupRef = useRef<THREE.Group>(null);
   const ledRef = useRef<THREE.MeshStandardMaterial>(null);
   const glowRef = useRef<THREE.PointLight>(null);
@@ -535,9 +548,10 @@ function RobotShell({ mood }: { mood: RobotMood }) {
 
     const group = groupRef.current;
     if (group) {
-      // 默认倾角 + 鼠标跟随：光标在窗口里移动时它会转头看过去。
-      const targetY = BASE_TILT.y + state.mouse.x * 0.3;
-      const targetX = BASE_TILT.x - state.mouse.y * 0.22;
+      // 默认倾角 + 光标跟随：偏移由宿主在系统层读光标后推过来，鼠标不在窗口里也能跟。
+      const pointer = pointerRef.current;
+      const targetY = BASE_TILT.y + pointer.x * 0.5;
+      const targetX = BASE_TILT.x + pointer.y * 0.28;
       group.rotation.y = THREE.MathUtils.lerp(group.rotation.y, targetY, 0.08);
       group.rotation.x = THREE.MathUtils.lerp(group.rotation.x, targetX, 0.08);
       group.position.y = Math.sin(elapsed * 1.4) * 0.02;
@@ -652,6 +666,24 @@ function useCompanionMood(): RobotMood {
 
 export default function CompanionRobot({ onExpand }: { onExpand: () => void }) {
   const mood = useCompanionMood();
+  // 光标偏移走 ref 而不是 state：70ms 一次的事件不该触发 React 重渲染。
+  const pointerRef = useRef<CompanionPointer>({ x: 0, y: 0 });
+
+  useEffect(() => {
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    void listen<[number, number]>("companion-pointer", (event) => {
+      const [x, y] = event.payload;
+      pointerRef.current = { x, y };
+    }).then((stop) => {
+      if (disposed) stop();
+      else unlisten = stop;
+    });
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
 
   return (
     <div className="companion-robot">
@@ -666,7 +698,7 @@ export default function CompanionRobot({ onExpand }: { onExpand: () => void }) {
         <hemisphereLight intensity={0.4} groundColor="#1a1a24" color="#e8eaf0" />
         <pointLight position={[10, 10, 10]} intensity={1} />
         <pointLight position={[-10, -10, -10]} intensity={0.5} color="#001133" />
-        <RobotShell mood={mood} />
+        <RobotShell mood={mood} pointerRef={pointerRef} />
       </Canvas>
 
       {/* 拖动层覆盖整窗；屏幕区单独盖在上面，点它才展开而不是拖走。 */}
