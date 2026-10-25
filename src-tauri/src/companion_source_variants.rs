@@ -481,11 +481,16 @@ fn prepare(conn: &Connection, req: &Request, root: &Path, data: &Path) -> Result
         return Err("source_plan_agreement_required".into());
     }
     let mut attempt = 1;
+    let mut supersede = None;
     if let Ok(prior) = load(conn, &req.decision_id) {
         if req.operation != "retry" {
             return Ok(prior);
         }
-        if !matches!(prior["status"].as_str(), Some("failed" | "interrupted"))
+        let new_parent = prior["status"] == "validated"
+            && prior["parent"].as_str() != Some(git(root, &["rev-parse", "HEAD"])?.as_str());
+        if new_parent {
+            supersede = Some(prior.clone());
+        } else if !matches!(prior["status"].as_str(), Some("failed" | "interrupted"))
             || !prior["application_decision_id"].is_null()
         {
             return Err("source_variant_not_retryable".into());
@@ -523,6 +528,21 @@ fn prepare(conn: &Connection, req: &Request, root: &Path, data: &Path) -> Result
     let active:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM companion_source_variants WHERE status IN ('preparing','evaluating'))",[],|r|r.get(0)).map_err(|e|e.to_string())?;
     if active {
         return Err("source_evaluation_busy: 已有候选在评测，记录后下一轮继续".into());
+    }
+    if let Some(prior) = supersede {
+        let changed = tx.execute("UPDATE companion_source_variants SET status='superseded',updated_at=? WHERE generation_id=? AND status='validated'",
+            params![policy::now(),prior["generation_id"].as_str()]).map_err(|e|e.to_string())?;
+        if changed != 1 {
+            return Err("source_variant_control_changed".into());
+        }
+        tx.execute("UPDATE companion_goal_decisions SET status='stale',version=version+1,note='父提交已更新，旧候选需重新评测和审阅',updated_at=? WHERE decision_id=? AND status IN ('pending','approved')",
+            params![policy::now(),prior["application_decision_id"].as_str()]).map_err(|e|e.to_string())?;
+        event(
+            &tx,
+            &req.decision_id,
+            "source_parent_rebased",
+            json!({"previous_generation":prior["generation_id"],"parent":parent}),
+        )?;
     }
     tx.execute(
         "INSERT INTO companion_source_variants VALUES (?,?,?,NULL,?,'preparing',?,?)",
@@ -754,7 +774,7 @@ fn apply(
     let rel = relative(root, &manifest["action"])?;
     if !rollback && git(root, &["rev-parse", "HEAD"])? != manifest["parent"].as_str().unwrap_or("")
     {
-        return Err("source_parent_changed".into());
+        return Err("source_parent_changed: 若目标文件仍匹配原版，对原方案调用retry重新评测；不得回退仓库来迁就旧候选".into());
     }
     let expected = if rollback {
         &manifest["candidate_hash"]
@@ -996,7 +1016,7 @@ mod tests {
                 CREATE TABLE companion_desire_state(conversation_id TEXT,enabled INTEGER,control_version INTEGER);
                 CREATE TABLE companion_goal_policies(goal_id TEXT,version INTEGER,policy_json TEXT);
                 CREATE TABLE companion_goal_write_leases(project_id TEXT,action_id TEXT);
-                CREATE TABLE companion_goal_decisions(decision_id TEXT PRIMARY KEY,fingerprint TEXT UNIQUE,goal_id TEXT,phase_id TEXT,node_id TEXT,task_id TEXT,run_id TEXT,policy_version INTEGER,status TEXT,reason TEXT,action_json TEXT,evidence_json TEXT,benefit TEXT,verification TEXT,rollback TEXT,expires_at REAL,created_at REAL,updated_at REAL,goal_statement TEXT,proposal_json TEXT,note TEXT NOT NULL DEFAULT '');
+                CREATE TABLE companion_goal_decisions(decision_id TEXT PRIMARY KEY,fingerprint TEXT UNIQUE,goal_id TEXT,phase_id TEXT,node_id TEXT,task_id TEXT,run_id TEXT,policy_version INTEGER,status TEXT,reason TEXT,action_json TEXT,evidence_json TEXT,benefit TEXT,verification TEXT,rollback TEXT,expires_at REAL,created_at REAL,updated_at REAL,goal_statement TEXT,proposal_json TEXT,note TEXT NOT NULL DEFAULT '',version INTEGER NOT NULL DEFAULT 1);
                 INSERT INTO companion_goals VALUES ('g','p','active',1,'execute','',NULL);
                 INSERT INTO companion_goal_phases VALUES ('p','active');
                 INSERT INTO companion_desire_state VALUES ('companion:b:home',1,1);").unwrap();
@@ -1360,5 +1380,30 @@ mod tests {
         );
         assert_eq!(fs::read_to_string(path).unwrap(), before);
         println!("actual UI parent/candidate evaluations passed");
+    }
+    #[test]
+    fn source_new_parent_can_be_retested_without_reusing_old_application_approval() {
+        let mut f = Fixture::new();
+        let mut m = prepare(&f.conn, &f.req, &f.root, &f.data).unwrap();
+        m["application_decision_id"] = json!("old-application");
+        save(&f.conn, &m, "validated").unwrap();
+        f.conn.execute("INSERT INTO companion_goal_decisions(decision_id,status) VALUES ('old-application','approved')",[]).unwrap();
+        fs::write(
+            f.root.join("README.md"),
+            "new parent without changing the approved file",
+        )
+        .unwrap();
+        git(&f.root, &["add", "README.md"]).unwrap();
+        git(&f.root, &["commit", "-m", "new parent"]).unwrap();
+        f.req.operation = "retry".into();
+        let next = prepare(&f.conn, &f.req, &f.root, &f.data).unwrap();
+        assert_eq!(next["attempt"], 2);
+        assert_ne!(next["parent"], m["parent"]);
+        let state:(String,i64)=f.conn.query_row("SELECT status,version FROM companion_goal_decisions WHERE decision_id='old-application'",[],|r|Ok((r.get(0)?,r.get(1)?))).unwrap();
+        assert_eq!(state, ("stale".into(), 2));
+        assert_eq!(
+            load(&f.conn, m["generation_id"].as_str().unwrap()).unwrap()["status"],
+            "superseded"
+        );
     }
 }
