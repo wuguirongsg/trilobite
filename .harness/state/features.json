@@ -1912,10 +1912,20 @@
       "id": "feat-a2ui-verify",
       "priority": "P0",
       "description": "A2UI 生成界面收口验收：真实窗口多场景走查、设置开关生效、快照回放与重连一致",
-      "acceptance": "真实应用窗口完成一次「生成界面 → L1 交互 → L2 提交 → Agent 回应」完整闭环；重连、切换会话、重启 sidecar 后 surface 与主题按快照一致；~~总开关关闭后回到纯文本且无副作用~~（2026-10-13 该开关已按用户要求移除，此条不再可验证，保留原文以存历史）；记录 Python/Rust/UI 回归与真实窗口证据，不以 mock 代替实机验收",
+      "acceptance": "真实应用窗口完成一次「生成界面 → L1 交互 → L2 提交 → Agent 回应」完整闭环；~~重连、切换会话、重启 sidecar 后 surface 与主题按快照一致~~（2026-10-25 修订：该条只覆盖渲染快照回放，没覆盖提交准入——实测重启后历史界面照旧显示、提交却一律被判「界面已失效」，原文保留以存历史）；重连、切换会话、重启 sidecar 后：渲染按快照一致，**且**未变更 surface 的提交仍能通过 revision 门控（后端落盘见 feat-a2ui-surface-persistence）；~~总开关关闭后回到纯文本且无副作用~~（2026-10-13 该开关已按用户要求移除，此条不再可验证，保留原文以存历史）；记录 Python/Rust/UI 回归与真实窗口证据，不以 mock 代替实机验收",
       "depends_on": [
         "feat-a2ui-contract",
         "feat-a2ui-renderer-core",
+        "feat-a2ui-action-l2"
+      ],
+      "passes": true
+    },
+    {
+      "id": "feat-a2ui-surface-persistence",
+      "priority": "P0",
+      "description": "A2UI surface 状态跨 sidecar 重启持久化：SurfaceStore 从纯进程内单例改为「内存 L1 缓存 + <数据根>/trilobite-chat/runs.db 的 a2ui_surfaces 表为权威」。修的是用户可见症状——重启项目后历史对话里的界面仍按前端快照渲染，但每次提交都被判「界面已失效（本对话里找不到 surface X）」",
+      "acceptance": "新进程读同一库后能读回同一个 surface，revision 从既有值继续递增而非归零；重启后 revision 匹配的提交放行、不匹配仍拒绝（门控不放宽，界面依然不在授权旁路上）；deleteSurface 落盘，重启后仍不可提交；持久层不可用或记录损坏时降级纯内存并记 warning，render_ui 与提交都不崩；SurfaceStore.reset() 默认清库以保持既有测试语义、reset(clear_persisted=False) 用于模拟重启；跨进程验证（两个独立解释器 + 临时数据根）与 sidecar 全量 pytest 通过",
+      "depends_on": [
         "feat-a2ui-action-l2"
       ],
       "passes": true
