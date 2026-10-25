@@ -16,11 +16,11 @@ import "./companionRobot.css";
  * 光照也只在正面上均匀铺开，看起来就是张图。这里用透视相机 + 默认倾角 +
  * 鼠标跟随转动，让侧面厚度、玻璃高光和灯带发光都能被读出来。
  *
- * 屏幕内容（表情 + 状态词 + 跑马灯）走 CanvasTexture 而不是 DOM 叠层：
+ * 屏幕内容（表情 + 单次状态通知）走 CanvasTexture 而不是 DOM 叠层：
  * 机身会转动，DOM 层不跟随就会错位；贴图挂在几何体上则永远对齐，中文也清晰。
  */
 
-/** 机身尺寸按"倾斜后仍占满窗口"反推：fov 38 / z 4.2 时可见高约 2.89 世界单位。 */
+/** 保留原机身比例，相机额外留白，缩小后转头也不会切到圆角。 */
 const BODY = { width: 2.8, height: 2.15, depth: 1.55, radius: 0.5, segments: 6 } as const;
 const BEZEL = { width: 2.63, height: 1.98, depth: 0.16, radius: 0.34 } as const;
 const GLASS = { width: 2.38, height: 1.7, depth: 0.07, radius: 0.22 } as const;
@@ -37,11 +37,11 @@ const LED = {
 /** 静止时的倾角：一出现就是 3/4 视角，不靠用户先把鼠标移上去才"变立体"。 */
 const BASE_TILT = { x: 0.075, y: -0.2 } as const;
 
-/** 屏幕纹理：3 倍超采样，中文在 8~10px 的屏幕上才不发虚。 */
+/** 高分辨率屏幕纹理，让小尺寸下的眼型与短通知仍然清晰。 */
 const TEXTURE_WIDTH = 384;
 const TEXTURE_HEIGHT = 276;
 const FONT_STACK = '-apple-system, "PingFang SC", "Hiragino Sans GB", sans-serif';
-const MARQUEE_SPEED = 130;
+const MARQUEE_SPEED = 100;
 
 interface LedPalette {
   main: number;
@@ -205,7 +205,7 @@ function paintEye(
   tone: string,
   elapsed: number,
 ): void {
-  const r = 20;
+  const r = 27;
   ctx.save();
   ctx.translate(cx, cy);
   ctx.strokeStyle = tone;
@@ -214,9 +214,9 @@ function paintEye(
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
   ctx.shadowColor = tone;
-  ctx.shadowBlur = 16;
+  ctx.shadowBlur = 9;
 
-  const blinking = (emotion === "idle" || emotion === "happy") && isBlinking(elapsed);
+  const blinking = emotion !== "loading" && emotion !== "sleep" && isBlinking(elapsed);
   if (blinking) {
     ctx.beginPath();
     ctx.moveTo(-r * 0.8, 2);
@@ -237,7 +237,7 @@ function paintEye(
     case "sleep": {
       ctx.beginPath();
       ctx.moveTo(-r * 0.75, 1);
-      ctx.lineTo(r * 0.75, 1);
+      ctx.quadraticCurveTo(0, 9 + Math.sin(elapsed * 1.2) * 3, r * 0.75, 1);
       ctx.stroke();
       break;
     }
@@ -331,7 +331,7 @@ function paintMouth(
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
   ctx.shadowColor = tone;
-  ctx.shadowBlur = 14;
+  ctx.shadowBlur = 8;
 
   if (emotion === "loading") {
     // 频谱条：比转圈更能表达"在忙但没有卡死"。
@@ -364,7 +364,7 @@ function paintMouth(
     }
     case "sleep": {
       ctx.beginPath();
-      ctx.ellipse(0, 0, 6, 7, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, 5, 5 + Math.sin(elapsed * 1.2) * 2, 0, 0, Math.PI * 2);
       ctx.stroke();
       break;
     }
@@ -409,12 +409,15 @@ function paintMouth(
   ctx.restore();
 }
 
-function paintScreen(surface: ScreenSurface, mood: RobotMood, elapsed: number, scroll: number): void {
+function paintScreen(
+  surface: ScreenSurface, mood: RobotMood, emotion: RobotEmotion,
+  elapsed: number, noticeAge: number, pointer: CompanionPointer, reducedMotion: boolean,
+): void {
   const ctx = surface.canvas.getContext("2d");
   if (!ctx) return;
   const width = surface.canvas.width;
   const height = surface.canvas.height;
-  const palette = ledPalette(mood.emotion);
+  const palette = ledPalette(emotion);
   const tone = mood.attention ? "#ffb454" : toneOf(palette);
 
   ctx.clearRect(0, 0, width, height);
@@ -430,51 +433,54 @@ function paintScreen(surface: ScreenSurface, mood: RobotMood, elapsed: number, s
   ctx.fillStyle = "rgba(120, 255, 214, 0.045)";
   for (let y = 0; y < height; y += 4) ctx.fillRect(0, y, width, 1);
 
-  paintEye(ctx, width / 2 - 46, 86, mood.emotion, "left", tone, elapsed);
-  paintEye(ctx, width / 2 + 46, 86, mood.emotion, "right", tone, elapsed);
-  paintMouth(ctx, width / 2, 130, mood.emotion, tone, elapsed);
+  // 视线轻轻跟随光标；睡眠时不漂移，避免闭眼仍在追人的违和感。
+  const gazeX = emotion === "sleep" || reducedMotion ? 0 : pointer.x * 10;
+  const gazeY = emotion === "sleep" || reducedMotion ? 0 : pointer.y * 6;
+  const breath = Math.sin(elapsed * 1.5) * 1.8;
+  paintEye(ctx, width / 2 - 55 + gazeX, 111 + gazeY + breath, emotion, "left", tone, elapsed);
+  paintEye(ctx, width / 2 + 55 + gazeX, 111 + gazeY + breath, emotion, "right", tone, elapsed);
+  paintMouth(ctx, width / 2 + gazeX * 0.45, 169 + gazeY * 0.45 + breath, emotion, tone, elapsed);
 
-  ctx.strokeStyle = mood.attention ? "rgba(255, 180, 84, 0.34)" : "rgba(120, 255, 214, 0.24)";
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(28, 204);
-  ctx.lineTo(width - 28, 204);
-  ctx.stroke();
-
-  ctx.textAlign = "center";
-  ctx.textBaseline = "alphabetic";
-  ctx.fillStyle = tone;
-  ctx.shadowColor = tone;
-  ctx.shadowBlur = 14;
-  ctx.font = `600 30px ${FONT_STACK}`;
-  ctx.fillText(mood.state, width / 2, 190);
-
-  // 跑马灯：整段文案循环左移，第二份接在后面保证无缝。
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(0, 210, width, 66);
-  ctx.clip();
-  ctx.shadowBlur = 8;
-  ctx.textAlign = "left";
-  ctx.fillStyle = "rgba(198, 255, 240, 0.9)";
-  ctx.font = `500 27px ${FONT_STACK}`;
-  const text = `${mood.marquee}　　`;
-  const textWidth = ctx.measureText(text).width;
-  if (textWidth > 0) {
-    const offset = scroll % (textWidth + 80);
-    ctx.fillText(text, width - offset, 252);
-    ctx.fillText(text, width - offset + textWidth + 80, 252);
+  if (emotion === "sleep" && !reducedMotion) {
+    const phase = (elapsed % 3.6) / 3.6;
+    ctx.save();
+    ctx.globalAlpha = Math.sin(phase * Math.PI) * 0.65;
+    ctx.fillStyle = tone;
+    ctx.font = `500 24px ${FONT_STACK}`;
+    ctx.fillText("z", 278 + phase * 12, 88 - phase * 24);
+    ctx.restore();
   }
-  ctx.restore();
+
+  // 只播当前状态一次。轮询中的目标描述/原因更新不重启通知。
+  ctx.font = `500 25px ${FONT_STACK}`;
+  const textWidth = ctx.measureText(mood.state).width;
+  const duration = reducedMotion ? 4 : (width + textWidth) / MARQUEE_SPEED;
+  if (noticeAge >= 0 && noticeAge < duration) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(20, 214, width - 40, 40);
+    ctx.clip();
+    ctx.globalAlpha = Math.min(1, noticeAge / 0.25, (duration - noticeAge) / 0.35);
+    ctx.fillStyle = "#d3f4eb";
+    ctx.textAlign = reducedMotion ? "center" : "left";
+    const x = reducedMotion ? width / 2 : width - 20 - noticeAge * MARQUEE_SPEED;
+    ctx.fillText(mood.state, x, 244);
+    ctx.restore();
+  }
 
   surface.texture.needsUpdate = true;
 }
 
-function ScreenFace({ mood }: { mood: RobotMood }) {
+function ScreenFace({ mood, pointerRef, hoveredRef, reducedMotion }: {
+  mood: RobotMood;
+  pointerRef: MutableRefObject<CompanionPointer>;
+  hoveredRef: MutableRefObject<boolean>;
+  reducedMotion: boolean;
+}) {
   const surface = useMemo(createScreenSurface, []);
   const geometry = useMemo(createScreenGeometry, []);
   const moodRef = useRef(mood);
-  const scrollRef = useRef(0);
+  const noticeRef = useRef({ key: "", since: 0 });
   const paintedAtRef = useRef(0);
 
   moodRef.current = mood;
@@ -487,13 +493,25 @@ function ScreenFace({ mood }: { mood: RobotMood }) {
     [geometry, surface],
   );
 
-  useFrame((state, delta) => {
-    scrollRef.current += delta * MARQUEE_SPEED;
+  useFrame((state) => {
     const elapsed = state.clock.getElapsedTime();
-    // 30fps 足够：跑马灯肉眼分辨不出 60fps 与 30fps，省下的算力留给 3D 本体。
+    const current = moodRef.current;
+    const key = `${current.state}:${current.attention}`;
+    if (noticeRef.current.key !== key) noticeRef.current = { key, since: elapsed };
+    // 30fps 足够表达眨眼与通知，不必每帧上传纹理。
     if (elapsed - paintedAtRef.current < 1 / 30) return;
     paintedAtRef.current = elapsed;
-    paintScreen(surface, moodRef.current, elapsed, scrollRef.current);
+    // 待机有短暂的好奇与微笑；工作/告警表情保留真实语义，不随机轮播情绪。
+    const quiet = !current.attention && ["idle", "sleep", "happy"].includes(current.emotion);
+    const phase = elapsed % 18;
+    let emotion = current.emotion;
+    if (quiet && hoveredRef.current) emotion = "happy";
+    else if (quiet && !reducedMotion) {
+      if (phase > 13 && phase < 14.4) emotion = "happy";
+      else if (current.emotion === "sleep" && phase > 6 && phase < 10) emotion = "idle";
+    }
+    paintScreen(surface, current, emotion, reducedMotion ? 0 : elapsed,
+      elapsed - noticeRef.current.since, pointerRef.current, reducedMotion);
   });
 
   return (
@@ -512,9 +530,13 @@ interface CompanionPointer {
 function RobotShell({
   mood,
   pointerRef,
+  hoveredRef,
+  reducedMotion,
 }: {
   mood: RobotMood;
   pointerRef: MutableRefObject<CompanionPointer>;
+  hoveredRef: MutableRefObject<boolean>;
+  reducedMotion: boolean;
 }) {
   const groupRef = useRef<THREE.Group>(null);
   const ledRef = useRef<THREE.MeshStandardMaterial>(null);
@@ -543,18 +565,19 @@ function RobotShell({
   );
 
   useFrame((state) => {
-    const elapsed = state.clock.getElapsedTime();
+    const elapsed = reducedMotion ? 0 : state.clock.getElapsedTime();
     const palette = ledPalette(mood.emotion);
 
     const group = groupRef.current;
     if (group) {
       // 默认倾角 + 光标跟随：偏移由宿主在系统层读光标后推过来，鼠标不在窗口里也能跟。
-      const pointer = pointerRef.current;
+      const pointer = reducedMotion ? { x: 0, y: 0 } : pointerRef.current;
       const targetY = BASE_TILT.y + pointer.x * 0.5;
       const targetX = BASE_TILT.x + pointer.y * 0.28;
       group.rotation.y = THREE.MathUtils.lerp(group.rotation.y, targetY, 0.08);
       group.rotation.x = THREE.MathUtils.lerp(group.rotation.x, targetX, 0.08);
-      group.position.y = Math.sin(elapsed * 1.4) * 0.02;
+      group.position.y = Math.sin(elapsed * 1.4) * 0.025;
+      group.rotation.z = reducedMotion ? 0 : Math.sin(elapsed * 0.65) * 0.018;
     }
 
     if (ledRef.current) {
@@ -586,8 +609,8 @@ function RobotShell({
         <mesh geometry={geometries.body}>
           <meshPhysicalMaterial
             color="#262b34"
-            metalness={0.92}
-            roughness={0.24}
+            metalness={0.5}
+            roughness={0.32}
             clearcoat={0.55}
             clearcoatRoughness={0.24}
           />
@@ -614,7 +637,7 @@ function RobotShell({
           />
         </mesh>
 
-        <ScreenFace mood={mood} />
+        <ScreenFace mood={mood} pointerRef={pointerRef} hoveredRef={hoveredRef} reducedMotion={reducedMotion} />
 
         {/* LED 灯带：自发光 + toneMapped=false，才有力气穿透玻璃高光。 */}
         <mesh geometry={geometries.led} position={[0, 0, LED.z - LED.depth / 2]}>
@@ -666,6 +689,21 @@ function useCompanionMood(): RobotMood {
 
 export default function CompanionRobot({ onExpand }: { onExpand: () => void }) {
   const mood = useCompanionMood();
+  const hoveredRef = useRef(false);
+  const [reducedMotion, setReducedMotion] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  const [visible, setVisible] = useState(() => !document.hidden);
+
+  useEffect(() => {
+    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const onMotion = () => setReducedMotion(media.matches);
+    const onVisibility = () => setVisible(!document.hidden);
+    media.addEventListener("change", onMotion);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      media.removeEventListener("change", onMotion);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, []);
   // 光标偏移走 ref 而不是 state：70ms 一次的事件不该触发 React 重渲染。
   const pointerRef = useRef<CompanionPointer>({ x: 0, y: 0 });
 
@@ -686,10 +724,14 @@ export default function CompanionRobot({ onExpand }: { onExpand: () => void }) {
   }, []);
 
   return (
-    <div className="companion-robot">
+    <div className="companion-robot"
+      onPointerEnter={() => { hoveredRef.current = true; }}
+      onPointerLeave={() => { hoveredRef.current = false; }}
+    >
       <Canvas
         className="companion-robot__canvas"
-        camera={{ position: [0, 0, 4.2], fov: 38 }}
+        camera={{ position: [0, 0, 4.8], fov: 38 }}
+        frameloop={visible ? "always" : "never"}
         gl={{ alpha: true, antialias: true }}
         dpr={[1, 2]}
       >
@@ -698,17 +740,17 @@ export default function CompanionRobot({ onExpand }: { onExpand: () => void }) {
         <hemisphereLight intensity={0.4} groundColor="#1a1a24" color="#e8eaf0" />
         <pointLight position={[10, 10, 10]} intensity={1} />
         <pointLight position={[-10, -10, -10]} intensity={0.5} color="#001133" />
-        <RobotShell mood={mood} pointerRef={pointerRef} />
+        <RobotShell mood={mood} pointerRef={pointerRef} hoveredRef={hoveredRef} reducedMotion={reducedMotion} />
       </Canvas>
 
       {/* 拖动层覆盖整窗；屏幕区单独盖在上面，点它才展开而不是拖走。 */}
       <div className="companion-robot__drag" data-tauri-drag-region aria-hidden />
 
-      <button type="button" className="companion-robot__screen" onClick={onExpand} title="点击展开伙伴工作台">
+      <button type="button" className="companion-robot__screen" onClick={onExpand} title={`${mood.state} · 点击展开伙伴工作台`} aria-label={`${mood.state}，展开伙伴工作台`}>
         <span className="sr-only">展开伙伴工作台</span>
       </button>
 
-      <div className="companion-robot__hint">点击屏幕展开</div>
+      <span className="sr-only" role="status">{mood.state}</span>
     </div>
   );
 }

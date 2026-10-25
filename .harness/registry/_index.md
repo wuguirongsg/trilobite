@@ -1,4 +1,6 @@
 # 决策索引
+[2026-10-25 22:37] FIX 桌面机器人缩至118×102（约2/3）、表情主体放大/视线跟随/待机睁眼微笑/悬停回应；移除常驻标签与无限长文，真实状态变化单次屏内滚动后退场，隐藏暂停渲染/减少动态支持。伙伴UI81/TS/生产构建/Rust检查通过，118×102浏览器模拟验证变化显示及相同状态不重播；原生重启后观感待确认，features不变 → ../../docs/testing/2026-10-25-companion-robot-refinement.md
+
 [2026-10-25 16:20] DONE 第二阶段R04完整提案/双层决定；R05首版macOS单文件Host隔离评测、独立应用/回退、停止/重启核对（experimental）。Python297/追加49、Rust28、实际Python/UI双版本评测、UI73/TS/生产/Host构建通过。R04 true，R05原生闭环待用户，下一步完整重启短测 → sessions/2026-10-25-1620.md
 
 [2026-10-25 15:20] VERIFY 主对话ChangeProposal导入失败：sidecar 15:02启动早于15:15新增类型；缓存父版本core再加载新版goal_work精确复现，新进程导入及专项4项通过。应重启sidecar后重发，原生恢复待测；未改运行代码/features/用户库 → ../../docs/testing/2026-10-25-chat-change-proposal-import.md

@@ -38,13 +38,13 @@ html.companion-compact body {
   cursor: grabbing;
 }
 
-/* 屏幕点击区：对齐 3D 屏幕的投影位置（约占窗口 125×90，居中）。 */
+/* 屏幕点击区：对齐 3D 屏幕的投影位置（随挂件等比缩放，居中）。 */
 .companion-robot__screen {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 126px;
-  height: 92px;
+  width: 68%;
+  height: 58%;
   padding: 0;
   transform: translate(-50%, -50%);
   border: 0;
@@ -63,20 +63,6 @@ html.companion-compact body {
   outline-offset: 2px;
 }
 
-.companion-robot__hint {
-  position: absolute;
-  left: 50%;
-  bottom: 3px;
-  transform: translateX(-50%);
-  font-size: 9px;
-  line-height: 1;
-  letter-spacing: 0.02em;
-  color: rgb(180 240 226 / 42%);
-  pointer-events: none;
-  white-space: nowrap;
-  transition: color 160ms ease;
-}
-
-.companion-robot:hover .companion-robot__hint {
-  color: rgb(180 240 226 / 72%);
+@media (prefers-reduced-motion: reduce) {
+  .companion-robot__screen { transition: none; }
 }

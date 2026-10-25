@@ -105,7 +105,7 @@ async fn show_quick_capture_window(app: tauri::AppHandle) {
  */
 const COMPANION_EXPANDED_SIZE: (f64, f64) = (1180.0, 780.0);
 const COMPANION_EXPANDED_MIN: (f64, f64) = (960.0, 640.0);
-const COMPANION_COMPACT_SIZE: (f64, f64) = (176.0, 152.0);
+const COMPANION_COMPACT_SIZE: (f64, f64) = (118.0, 102.0);
 
 #[derive(Default)]
 struct CompanionWindowMemory {
@@ -150,7 +150,7 @@ fn clamp_companion_window_into_screen(window: &tauri::WebviewWindow) {
 }
 
 /**
- * 切换伙伴窗口形态。展开态的最小尺寸是 960×640，直接 set_size 到 176 会被系统钳回，
+ * 切换伙伴窗口形态。展开态的最小尺寸是 960×640，直接 set_size 到挂件尺寸会被系统钳回，
  * 所以收起必须先解除最小尺寸约束；展开反过来要先放大再恢复约束，顺序不能换。
  */
 #[tauri::command]

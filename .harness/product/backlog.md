@@ -35,6 +35,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-25] [用户·FIX/implemented] 桌面伙伴外观精修：挂件从176×152缩为118×102，保留立体电视身份；表情放大、待机自然变化和悬停回应，状态仅变化时屏内单次滚动，移除屏外提示。UI81/TS/构建/Rust检查及模拟WebGL通过；原生透明窗口/实际拖动点击待重启确认，未改自主逻辑及feature状态。见 `docs/testing/2026-10-25-companion-robot-refinement.md`。
+
 - [2026-10-25] [用户·BUILD/第二阶段] R04具体方案先完善再求决、方案同意与一次执行批准分离已交付；R05已有macOS单文件Host隔离候选/双版本固定专项评测/独立应用决定/应用回退及恢复核对（experimental）。R04 true，R05原生真模型链待用户短测；新建/多文件和跨平台评测不冒充完成。普通主对话不再顶层依赖新增提案类型。见 `docs/testing/2026-10-25-companion-r05-source-variants.md`。
 
 - [2026-10-25] [VERIFY] 主对话ChangeProposal导入失败：运行sidecar早于新增类型提交，旧core模块缓存与新goal_work延迟导入混用；独立进程精确复现，新进程导入/专项4项通过。重启sidecar后需复测，未改运行代码或用户库。见 `docs/testing/2026-10-25-chat-change-proposal-import.md`。
