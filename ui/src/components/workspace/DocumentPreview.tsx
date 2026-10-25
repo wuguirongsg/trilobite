@@ -1,9 +1,9 @@
-import { ExternalLink } from "lucide-react";
+import { Copy, ExternalLink } from "lucide-react";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { api } from "../../lib/tauri";
 import { useFileStore } from "../../stores/fileStore";
 import { useT } from "../../i18n";
-import { installSpreadsheetClipboard } from "../../lib/spreadsheetClipboard";
+import { copySpreadsheetSelection, installSpreadsheetClipboard } from "../../lib/spreadsheetClipboard";
 import { ExternalFileCard } from "./ExternalFileCard";
 
 // 懒加载：file-viewer 及其 office 渲染器体积较大，仅在打开文档时按需加载（REQ-83）。
@@ -26,8 +26,9 @@ function base64ToArrayBuffer(base64: string): ArrayBuffer {
  * 读取失败或渲染出错时回落到 ExternalFileCard（外部应用打开）。
  *
  * 复制（REQ-DOCCOPY）：xlsx 由 e-virt-table 以 canvas 绘制，单元格文字不在 DOM 里，
- * 浏览器原生复制拿不到内容，因此挂载时安装剪贴板桥，把框选区域接进 ⌘C；
- * 需要真正编辑时用顶部「用外部应用打开」交给系统默认应用。
+ * 浏览器原生复制拿不到内容；macOS 原生菜单又占住了 ⌘C 加速键，页面收不到按键。
+ * 因此除了安装剪贴板桥，工具条还提供「复制选区」按钮——不依赖键盘，可直接验证链路。
+ * 需要真正编辑时用「用外部应用打开」交给系统默认应用。
  */
 export function DocumentPreview() {
   const t = useT();
@@ -37,6 +38,7 @@ export function DocumentPreview() {
   const [buffer, setBuffer] = useState<ArrayBuffer | null>(null);
   const [failed, setFailed] = useState(false);
   const [openError, setOpenError] = useState<string | null>(null);
+  const [copyNote, setCopyNote] = useState<{ tone: "ok" | "warn"; text: string } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -72,7 +74,31 @@ export function DocumentPreview() {
 
   useEffect(() => {
     setOpenError(null);
+    setCopyNote(null);
   }, [relativePath]);
+
+  // 提示 4 秒后自动消失，避免顶栏长期占用。
+  useEffect(() => {
+    if (!copyNote) return;
+    const timer = window.setTimeout(() => setCopyNote(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [copyNote]);
+
+  // 显式复制：不经过 ⌘C，绕开 macOS 原生菜单对加速键的占用（REQ-DOCCOPY）。
+  const handleCopySelection = async () => {
+    const result = await copySpreadsheetSelection();
+    if (result.ok) {
+      setCopyNote({ tone: "ok", text: t("workspace_fs.copied_cells", { count: result.cells }) });
+      return;
+    }
+    const message =
+      result.reason === "no_table"
+        ? t("workspace_fs.copy_no_table")
+        : result.reason === "no_selection"
+          ? t("workspace_fs.copy_no_selection")
+          : t("workspace_fs.copy_failed");
+    setCopyNote({ tone: "warn", text: message });
+  };
 
   if (!current) return null;
   if (failed) return <ExternalFileCard />;
@@ -88,15 +114,31 @@ export function DocumentPreview() {
   return (
     <div className="h-full w-full flex flex-col">
       <div className="h-11 shrink-0 px-3 border-b border-outline-variant/20 flex items-center gap-2 bg-surface-container-low/50">
-        {openError && (
-          <div className="mr-auto min-w-0 truncate text-sm text-error">
-            {t("workspace_fs.open_external_failed", { error: openError })}
+        {(copyNote || openError) && (
+          <div
+            className={`mr-auto min-w-0 truncate text-sm ${
+              copyNote ? (copyNote.tone === "ok" ? "text-primary" : "text-error") : "text-error"
+            }`}
+          >
+            {copyNote?.text ??
+              (openError ? t("workspace_fs.open_external_failed", { error: openError }) : "")}
           </div>
         )}
         <button
           type="button"
-          title={t("workspace_fs.document_copy_hint")}
+          title={t("workspace_fs.copy_selection_hint")}
           className="ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-md border border-outline-variant/30 px-2.5 py-1.5 text-sm text-on-surface-variant hover:bg-surface-container hover:text-on-surface"
+          onClick={() => {
+            void handleCopySelection();
+          }}
+        >
+          <Copy size={14} aria-hidden="true" />
+          {t("workspace_fs.copy_selection")}
+        </button>
+        <button
+          type="button"
+          title={t("workspace_fs.document_copy_hint")}
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-outline-variant/30 px-2.5 py-1.5 text-sm text-on-surface-variant hover:bg-surface-container hover:text-on-surface"
           onClick={async () => {
             setOpenError(null);
             try {

@@ -10,8 +10,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const clipboardMock = vi.hoisted(() => ({ writeText: vi.fn() }));
 
+type FakeSelection = { text?: string; xArr?: number[]; yArr?: number[] };
+
 class FakeTable {
-  ctx?: { getSelectedData?: () => { text?: string } | null };
+  ctx?: { getSelectedData?: () => FakeSelection | null };
 
   loadData(): void {}
 
@@ -52,9 +54,9 @@ function dispatchCopy(setData: (type: string, data: string) => void) {
 const created: FakeTable[] = [];
 let disposeBridge: (() => void) | null = null;
 
-function makeTable(text?: string): FakeTable {
+function makeTable(text?: string, axes?: { xArr?: number[]; yArr?: number[] }): FakeTable {
   const table = new FakeTable();
-  table.ctx = { getSelectedData: () => ({ text }) };
+  table.ctx = { getSelectedData: () => ({ text, ...axes }) };
   created.push(table);
   return table;
 }
@@ -168,5 +170,48 @@ describe("installSpreadsheetClipboard", () => {
     table.loadData();
 
     expect(handlers.get("copy")).toBeUndefined();
+  });
+});
+
+
+/**
+ * 显式按钮通路：不经过 ⌘C，因此在原生菜单占掉加速键的 macOS 上依然可用。
+ * 三种失败原因要能区分，否则用户与排查者都分不清是「没接到表格」还是「没框选」。
+ */
+describe("copySpreadsheetSelection", () => {
+  it("没有捕获到表格实例时回报 no_table", async () => {
+    await install();
+    const { copySpreadsheetSelection } = await import("./spreadsheetClipboard");
+
+    await expect(copySpreadsheetSelection()).resolves.toEqual({
+      ok: false,
+      reason: "no_table",
+    });
+    expect(clipboardMock.writeText).not.toHaveBeenCalled();
+  });
+
+  it("框选后按选区行列数回报单元格数并写入剪贴板", async () => {
+    await install();
+    const { copySpreadsheetSelection } = await import("./spreadsheetClipboard");
+
+    const table = makeTable("A\tB\rC\tD", { xArr: [0, 1], yArr: [0, 1] });
+    table.loadData();
+
+    await expect(copySpreadsheetSelection()).resolves.toEqual({ ok: true, cells: 4 });
+    expect(clipboardMock.writeText).toHaveBeenCalledWith("A\tB\rC\tD");
+  });
+
+  it("有实例但没框选时回报 no_selection，不碰剪贴板", async () => {
+    await install();
+    const { copySpreadsheetSelection } = await import("./spreadsheetClipboard");
+
+    const table = makeTable(" ");
+    table.loadData();
+
+    await expect(copySpreadsheetSelection()).resolves.toEqual({
+      ok: false,
+      reason: "no_selection",
+    });
+    expect(clipboardMock.writeText).not.toHaveBeenCalled();
   });
 });

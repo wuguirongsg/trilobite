@@ -11,14 +11,17 @@ import { writeText } from "@tauri-apps/plugin-clipboard-manager";
  * 这里不去改依赖，而是拿到 EVirtTable 实例后直接读它的选区数据：
  * `ctx.getSelectedData().text` 已经按 Tab 分列、CR 分行拼好，可以直接粘回 Excel。
  *
- * 两条通路都接上，互不依赖：
+ * 三条通路，互不依赖：
  * 1. `copy` 事件——原生菜单的「复制」最终会派发它，能用 event.clipboardData 同步写入；
- * 2. ⌘C/⌃C keydown——万一 copy 事件没到达页面（原生菜单吞键）时的兜底，
- *    走 Tauri 剪贴板插件异步写入，且不 preventDefault，避免把 copy 事件掐掉。
+ * 2. ⌘C/⌃C keydown——万一 copy 事件没到达页面（原生菜单吞键）时的兜底，走剪贴板插件；
+ * 3. `copySpreadsheetSelection()`——给界面上的显式按钮用，完全不依赖键盘，
+ *    也是诊断入口：能区分「没拿到表格实例」和「没框选」。
  */
 
 interface SelectedData {
   text?: string;
+  xArr?: number[];
+  yArr?: number[];
 }
 
 interface GridContext {
@@ -30,6 +33,11 @@ interface GridInstance {
 }
 
 type AnyFunction = (...args: unknown[]) => unknown;
+
+/** 复制结果：给按钮回显与排查用，把「拿不到实例」和「没有选区」分开。 */
+export type CopyResult =
+  | { ok: true; cells: number }
+  | { ok: false; reason: "no_table" | "no_selection" | "clipboard_failed" };
 
 /** 同时打开的预览可能不止一个；只保留最近几个实例，并跳过已销毁的。 */
 const TRACKED_LIMIT = 4;
@@ -55,17 +63,21 @@ function forgetInstance(instance: GridInstance): void {
  * 没有选区时 e-virt-table 的 getSelectedData 会返回单个空格占位，trim 后为空即视为无选区；
  * 实例已销毁时读取可能抛错，直接丢弃该实例并继续看下一个，避免粘出上一份文件的旧内容。
  */
-function readSelectedText(): string {
+function readSelection(): { text: string; cells: number } {
   for (const instance of [...tracked]) {
+    let data: SelectedData | null | undefined;
     try {
-      const data = instance.ctx?.getSelectedData?.();
-      const text = data?.text;
-      if (typeof text === "string" && text.trim() !== "") return text;
+      data = instance.ctx?.getSelectedData?.();
     } catch {
       forgetInstance(instance);
+      continue;
     }
+    const text = data?.text;
+    if (typeof text !== "string" || text.trim() === "") continue;
+    const cells = (data?.xArr?.length ?? 0) * (data?.yArr?.length ?? 0);
+    return { text, cells };
   }
-  return "";
+  return { text: "", cells: 0 };
 }
 
 /** 页面里已有真实的 DOM 文本选区（docx/pdf 正文等）时不接管，交给浏览器默认复制。 */
@@ -106,22 +118,24 @@ function patchPrototype(EVirtTable: unknown): void {
 }
 
 /** 优先 Tauri 剪贴板插件，失败回退 Web API（与消息复制同一套兜底）。 */
-async function copyText(text: string): Promise<void> {
+async function copyText(text: string): Promise<boolean> {
   try {
     await writeText(text);
-    return;
+    return true;
   } catch {
     try {
       await navigator.clipboard.writeText(text);
+      return true;
     } catch {
       // 两条通路都不可用：外部应用打开仍可用作编辑/复制的出口。
+      return false;
     }
   }
 }
 
 function handleCopyEvent(event: ClipboardEvent): void {
   if (hasDomTextSelection()) return;
-  const text = readSelectedText();
+  const { text } = readSelection();
   if (!text) return;
   if (!event.clipboardData) {
     event.preventDefault();
@@ -137,7 +151,7 @@ function handleKeyDown(event: KeyboardEvent): void {
   if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
   if (event.key.toLowerCase() !== "c") return;
   if (hasDomTextSelection()) return;
-  const text = readSelectedText();
+  const { text } = readSelection();
   if (!text) return;
   // 不阻止默认行为：让 copy 事件照常派发（它的同步写入更可靠），这里只是兜底。
   void copyText(text);
@@ -163,6 +177,24 @@ function attachListeners(): () => void {
   };
 }
 
+/** 是否已经捕获到表格实例（按钮诊断用：false 说明原型桥没命中）。 */
+export function hasTrackedTable(): boolean {
+  return tracked.length > 0;
+}
+
+/**
+ * 显式复制当前框选区域。界面按钮直接调它，不经过键盘通路，
+ * 因此在「原生菜单占掉 ⌘C」的环境里依然可用。
+ */
+export async function copySpreadsheetSelection(): Promise<CopyResult> {
+  if (tracked.length === 0) return { ok: false, reason: "no_table" };
+  const { text, cells } = readSelection();
+  if (!text) return { ok: false, reason: "no_selection" };
+  const written = await copyText(text);
+  if (!written) return { ok: false, reason: "clipboard_failed" };
+  return { ok: true, cells };
+}
+
 /**
  * 安装复制桥，返回卸载函数。
  *
@@ -179,7 +211,7 @@ export async function installSpreadsheetClipboard(): Promise<() => void> {
     };
     patchPrototype(loaded?.default ?? loaded?.EVirtTable ?? loaded);
   } catch {
-    // 拿不到构造器时 readSelectedText 永远为空，等同未安装。
+    // 拿不到构造器时 readSelection 永远为空，等同未安装。
   }
   return detach;
 }
