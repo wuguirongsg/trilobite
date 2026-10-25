@@ -35,6 +35,7 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-25] [VERIFY·待修复] 用户截图的goal_procedure/goal_work_ledger重复报错已在实际公开工具记录和临时库复核：save漏reason却报invalid_procedure_revision，摘要581/531字符超过400却只报invalid_work_summary；工具schema只必填operation、未公开按操作的必填/长度/正文结构。同轮inspect/switch均成功。建议先补typed契约/精确错误/修正测试再R04/R05；本轮未改运行代码或真实库。见 `docs/testing/2026-10-25-companion-tool-contract-audit.md`。
 - [2026-10-25] [用户·BUILD/implemented·部分experimental] 已按“开始第一阶段”交付R02/R03：B只读查询A状态与公开进展、持久修订A消息、版本撤销和取消、同步工具完成后保留真实结果、异步不明结果核对、重启不重放旧动作；未剥离B工具或新增日常审批。Python组合273/控制专项13/跨语言6、Rust18和Host构建通过，原生短测待用户。R02 true，旧C05/I02保持false，见 `docs/testing/2026-10-25-companion-r03-execution-controls.md`。
 - [2026-10-25] [BUILD/implemented] R01修复无项目A的NULL项目与default工作区桶不匹配，核对任务/目标/阶段/节点及实际资源项目，防止空项目变任意项目授权。Rust伙伴17/Python210/显式Python→Rust真实工具联动6通过；原生真模型归R11。新R01 true，旧C/I完整验收未代替；下一项R02消息收口与状态查询，见 `docs/testing/2026-10-25-companion-r01-tool-bridge.md`。
 
