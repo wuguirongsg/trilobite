@@ -444,7 +444,10 @@ pub async fn start(app: AppHandle) -> Result<(u16, String), String> {
         *state.host_token.lock().map_err(|e| e.to_string())? = Some(token.clone());
     }
 
-    crate::companion_source_variants::recover(&app.state::<AppState>())?;
+    if let Err(error) = crate::companion_source_variants::recover(&app.state::<AppState>()) {
+        // Autonomous recovery may stay blocked, but cannot take down normal chat.
+        tracing::error!("companion source recovery unavailable: {}", error);
+    }
     let app_control = app.state::<AppState>().app_control.clone();
     let host_state = HostState {
         app: app.clone(),
