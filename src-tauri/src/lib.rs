@@ -243,6 +243,14 @@ fn show_companion_control(app: &tauri::AppHandle) {
             .find(|w| w.label == "companion-control")
             .cloned()?;
 
+        // 收成挂件时要像参考项目的机器人那样悬浮在桌面上：画布透明、关掉系统方形阴影，
+        // 阴影交给 3D 场景自己画（REQ-152）。展开态内容自带背景色，透明不影响观感。
+        #[cfg(target_os = "macos")]
+        {
+            cfg.transparent = true;
+            cfg.shadow = false;
+        }
+
         // 独立窗口必须和主窗口使用同一份可信 UI 来源：
         // generation 运行时走 nonce 自定义协议，source runtime 走显式 Vite origin，
         // 随包模式则保留配置中的 companion.html。

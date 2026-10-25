@@ -86,9 +86,16 @@ export default function CompanionWindow() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [mode, exitCompact]);
 
+  // 挂件态必须透明：宿主窗口是 transparent 的，但 body 的全局背景色会把一块方色板露出来。
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.toggle("companion-compact", mode === "compact");
+    return () => root.classList.remove("companion-compact");
+  }, [mode]);
+
   if (mode === "compact") {
     return (
-      <main className="flex h-screen w-screen items-center justify-center overflow-hidden bg-[#1c222b] text-on-surface">
+      <main className="flex h-screen w-screen items-center justify-center overflow-hidden bg-transparent text-on-surface">
         <Suspense fallback={null}>
           <CompanionRobot onExpand={() => void exitCompact()} />
         </Suspense>
