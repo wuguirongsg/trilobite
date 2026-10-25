@@ -89,7 +89,13 @@ export function ToolCallBlock({ tc }: { tc: ToolCall }) {
   const totalRemoved = files.reduce((sum, f) => sum + f.removed, 0);
 
   return (
-    <div className="tlb-block-in rounded-lg border border-outline-variant/40 bg-surface text-xs overflow-hidden font-mono shadow-sm hover:border-secondary/50 transition">
+    // data-tool-card / data-tool-status 供对话区做锚定滚动（见 agent/anchorScroll.ts）：
+    // 最新一条卡片被钉在视口锚点线上，它下方的高度变化就不会推动正在看的内容。
+    <div
+      data-tool-card="1"
+      data-tool-status={tc.status}
+      className="tlb-block-in rounded-lg border border-outline-variant/40 bg-surface text-xs overflow-hidden font-mono shadow-sm hover:border-secondary/50 transition"
+    >
       <button
         onClick={() => setExpanded((v) => !v)}
         title={tc.name}

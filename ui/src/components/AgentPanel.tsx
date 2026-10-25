@@ -53,6 +53,7 @@ import { ComposerToolMenu } from "./agent/ComposerToolMenu";
 import { SessionAppsBar } from "./agent/SessionAppsBar";
 import { MessageBubble } from "./agent/MessageBubble";
 import { isNearScrollBottom } from "./agent/autoScroll";
+import { resolveAnchorScrollTop } from "./agent/anchorScroll";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { FileMentionPicker } from "./agent/FileMentionPicker";
@@ -323,7 +324,12 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
   }
 
   const messageScrollRef = useRef<HTMLDivElement>(null);
+  const messageContentRef = useRef<HTMLDivElement>(null);
   const shouldAutoScrollRef = useRef(true);
+  // 跟随方式：bottom = 贴底（历史回看、用户点「回到最新」）；
+  // anchor = 把最新一条工具调用卡钉在视口锚点线上（执行过程中）。
+  const followModeRef = useRef<"bottom" | "anchor">("bottom");
+  const anchorElementRef = useRef<HTMLElement | null>(null);
   const [showJumpToLatest, setShowJumpToLatest] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -394,38 +400,114 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
     void ensureGlobalAgentDefaultUnbound();
   }, [fullPage, convId]);
 
+  /**
+   * 跟随滚动策略（取代「每次更新都 scrollTo(scrollHeight)」）。
+   *
+   * - bottom：贴底跟随，用于历史回看与用户主动点「回到最新」。
+   * - anchor：把最新一条工具调用卡的**顶边**钉在视口锚点线上（约 40% 高度）。
+   *   钉住之后，这条卡下方发生的一切高度变化（展开、流式增量、执行完成后的收折）
+   *   都不会改变目标位置，屏幕因此不随收折反复上下跳；只有下一条工具卡出现时
+   *   才重新滚一次，把旧内容推上去、新卡送到锚点线。
+   *
+   * 两种方式都由 `resolveAnchorScrollTop` 统一钳制到 [0, 最大可滚动距离]：
+   * 内容不够高时自然落回顶部，内容长到填满锚点线下方时自然过渡回贴底。
+   */
+  const applyFollowScroll = useCallback((smooth = false) => {
+    const container = messageScrollRef.current;
+    if (!container || !shouldAutoScrollRef.current) return;
+    const content = messageContentRef.current ?? container;
+    const maxScroll = Math.max(0, container.scrollHeight - container.clientHeight);
+    const cards = content.querySelectorAll<HTMLElement>("[data-tool-card]");
+    const anchor = cards.length > 0 ? cards[cards.length - 1]! : null;
+    anchorElementRef.current = anchor;
+    const target =
+      followModeRef.current === "anchor" && anchor
+        ? resolveAnchorScrollTop({
+            anchorTop:
+              anchor.getBoundingClientRect().top -
+              container.getBoundingClientRect().top +
+              container.scrollTop,
+            contentHeight: container.scrollHeight,
+            viewportHeight: container.clientHeight,
+          })
+        : maxScroll;
+    if (Math.abs(container.scrollTop - target) < 0.5) return;
+    container.scrollTo({ top: target, behavior: smooth ? "smooth" : "auto" });
+  }, []);
+
   const scrollToLatest = useCallback((behavior: ScrollBehavior = "smooth") => {
     const container = messageScrollRef.current;
     shouldAutoScrollRef.current = true;
+    followModeRef.current = "bottom";
     setShowJumpToLatest(false);
     container?.scrollTo({ top: container.scrollHeight, behavior });
+  }, []);
+
+  const stopFollowing = useCallback(() => {
+    shouldAutoScrollRef.current = false;
+    setShowJumpToLatest(true);
   }, []);
 
   const handleMessageScroll = useCallback(() => {
     const container = messageScrollRef.current;
     if (!container) return;
-    const nearBottom = isNearScrollBottom(container);
-    shouldAutoScrollRef.current = nearBottom;
-    setShowJumpToLatest(!nearBottom);
-  }, []);
-
-  const handleMessageWheel = useCallback((event: React.WheelEvent<HTMLDivElement>) => {
-    // Disable following before the browser applies an upward wheel gesture. This
-    // prevents an incoming stream chunk from winning the same-frame scroll race.
-    if (event.deltaY < 0) {
-      shouldAutoScrollRef.current = false;
-      setShowJumpToLatest(true);
+    // 锚定模式下本来就不在底部，所以这里只承担「滚回接近底部就恢复跟随」；
+    // 停跟由明确的上滚意图（滚轮向上 / 拖滚动条）决定。
+    if (isNearScrollBottom(container)) {
+      shouldAutoScrollRef.current = true;
+      setShowJumpToLatest(false);
     }
   }, []);
 
+  const handleMessageWheel = useCallback(
+    (event: React.WheelEvent<HTMLDivElement>) => {
+      // Disable following before the browser applies an upward wheel gesture. This
+      // prevents an incoming stream chunk from winning the same-frame scroll race.
+      if (event.deltaY < 0) stopFollowing();
+    },
+    [stopFollowing],
+  );
+
+  const handleMessagePointerDown = useCallback(
+    (event: React.PointerEvent<HTMLDivElement>) => {
+      const container = messageScrollRef.current;
+      if (!container) return;
+      // 指针落在右侧滚动条热区：接下来可能是拖动滚动条，先停跟，避免被拽回。
+      if (event.clientX >= container.getBoundingClientRect().right - 14) stopFollowing();
+    },
+    [stopFollowing],
+  );
+
   useEffect(() => {
     if (!shouldAutoScrollRef.current) return;
-    const frame = requestAnimationFrame(() => scrollToLatest("auto"));
+    const content = messageContentRef.current;
+    const cards = content ? content.querySelectorAll<HTMLElement>("[data-tool-card]") : [];
+    const lastCard = cards.length > 0 ? cards[cards.length - 1]! : null;
+    // 出现新的工具卡 = 新锚点：此时才做一次平滑滚动（旧内容上移、新卡落到锚点线）。
+    const anchorChanged = Boolean(lastCard) && lastCard !== anchorElementRef.current;
+    if (lastCard) anchorElementRef.current = lastCard;
+    // 只有真正有工具在执行时才切到锚定模式，历史回看不会被拉离底部。
+    if (content?.querySelector('[data-tool-status="running"]')) {
+      followModeRef.current = "anchor";
+    }
+    const frame = requestAnimationFrame(() => applyFollowScroll(anchorChanged));
     return () => cancelAnimationFrame(frame);
-  }, [messages, scrollToLatest]);
+  }, [messages, applyFollowScroll]);
+
+  // 内容高度变化（收折过渡、图片加载、Markdown 重排）也要按锚点补位：
+  // ResizeObserver 在 layout 之后、paint 之前回调，补位与布局同帧完成，不会看到跳。
+  useEffect(() => {
+    const content = messageContentRef.current;
+    if (!content) return;
+    const observer = new ResizeObserver(() => applyFollowScroll(false));
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [applyFollowScroll, convId, fullPage]);
 
   useEffect(() => {
     shouldAutoScrollRef.current = true;
+    followModeRef.current = "bottom";
+    anchorElementRef.current = null;
     setShowJumpToLatest(false);
     const frame = requestAnimationFrame(() => scrollToLatest("auto"));
     return () => cancelAnimationFrame(frame);
@@ -914,9 +996,10 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                   ref={messageScrollRef}
                   onScroll={handleMessageScroll}
                   onWheel={handleMessageWheel}
+                  onPointerDown={handleMessagePointerDown}
                   className="absolute inset-0 overflow-y-auto py-8"
                 >
-                  <div className="max-w-[820px] mx-auto px-6 space-y-4">
+                  <div ref={messageContentRef} className="max-w-[820px] mx-auto px-6 space-y-4">
                     {messages.map((msg, i) => (
                       <MessageBubble key={i} msg={msg} />
                     ))}
@@ -1202,11 +1285,14 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
           ref={messageScrollRef}
           onScroll={handleMessageScroll}
           onWheel={handleMessageWheel}
-          className="absolute inset-0 overflow-y-auto p-4 space-y-3.5 cyber-scrollbar"
+          onPointerDown={handleMessagePointerDown}
+          className="absolute inset-0 overflow-y-auto p-4 cyber-scrollbar"
         >
-          {messages.map((msg, i) => (
-            <MessageBubble key={i} msg={msg} />
-          ))}
+          <div ref={messageContentRef} className="space-y-3.5">
+            {messages.map((msg, i) => (
+              <MessageBubble key={i} msg={msg} />
+            ))}
+          </div>
         </div>
 
         {showJumpToLatest && (
