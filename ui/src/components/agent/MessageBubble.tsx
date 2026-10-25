@@ -391,8 +391,9 @@ function renderTimelineBlocks(
 /**
  * 助手正文渲染：过程（思考 / 工具 / 旁白）折成一个面板，其余块留在面板外。
  *
- * 只有「已收口」的消息才折叠：`streaming` 为真说明这一轮还在跑，过程必须实时可见；
- * 出错或被停止时面板默认展开并标红，避免把失败过程藏起来。
+ * 只有「已收口」的消息才折叠：`streaming` 为真说明这一轮还在跑，过程必须实时可见。
+ * 收口后一律收起，不区分成败——失败痕迹由面板标题的徽标与描边承担（`outcome`），
+ * 展开与否跟成败无关：报错时把整段过程摊开只会把最终回答挤出屏幕。
  */
 function renderAssistantTimeline(
   blocks: StreamBlock[],
@@ -432,7 +433,7 @@ function renderAssistantTimeline(
       <ProcessFold
         key={`process-${index}`}
         summary={summary}
-        defaultOpen={summary.outcome !== "ok"}
+        defaultOpen={false}
       >
         {processSegments.map((processSegment) =>
           renderTimelineRange(blocks, processSegment.from, processSegment.to, false, hasDeepAnalysis),

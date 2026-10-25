@@ -876,7 +876,7 @@ describe("MessageBubble process fold", () => {
     expect(html).not.toContain("submit_analysis_outline");
   });
 
-  it("opens the panel and flags failures when a tool errored", () => {
+  it("keeps the panel folded when a tool errored but still flags the failure", () => {
     const html = renderToStaticMarkup(
       <MessageBubble
         msg={{
@@ -889,12 +889,13 @@ describe("MessageBubble process fold", () => {
         }}
       />,
     );
-    expect(html).toContain('aria-expanded="true"');
+    // 收口后一律收起：失败靠徽标暴露，而不是把整段过程摊开。
+    expect(html).toContain('aria-expanded="false"');
     expect(html).toContain("1 个工具报错");
     expect(html).toContain("npx tsc --noEmit");
   });
 
-  it("opens the panel and labels a stopped turn", () => {
+  it("keeps the panel folded and labels a stopped turn", () => {
     const html = renderToStaticMarkup(
       <MessageBubble
         msg={{
@@ -907,7 +908,7 @@ describe("MessageBubble process fold", () => {
         }}
       />,
     );
-    expect(html).toContain('aria-expanded="true"');
+    expect(html).toContain('aria-expanded="false"');
     expect(html).toContain("执行被停止");
   });
 });

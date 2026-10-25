@@ -62,6 +62,7 @@ from tlb_agent.core.inference import (
     resolve_inference_options,
 )
 from tlb_agent.core.context_usage import ContextUsageTracker, resolve_context_window
+from tlb_agent.core.llm_retry import astream_with_retry
 from tlb_agent.core.evolution_lifecycle import (
     EvolutionLifecycle,
     is_self_source_workspace,
@@ -1925,7 +1926,12 @@ async def _astream_message_with_thought(llm, messages):
         head, narration = narration[:-_DSML_HOLD], narration[-_DSML_HOLD:]
         return head
 
-    async for chunk in llm.astream(messages):
+    async for kind, payload in astream_with_retry(llm, messages):
+        if kind == "retry":
+            # 重试要说出来：安静地等十几秒，与卡死在界面上无法区分。
+            yield {"type": "commentary", "content": payload.describe()}
+            continue
+        chunk = payload
         reasoning = _reasoning_str_from_chunk(chunk)
         if reasoning:
             yield {"type": "thought", "content": reasoning, "source": "model_reasoning"}
@@ -2156,7 +2162,14 @@ async def _astream_filtered_events(llm, messages):
     splitter = _ThinkTagSplitter()
     aggregate = None
     emitted_visible = False
-    async for chunk in llm.astream(messages):
+    async for kind, payload in astream_with_retry(llm, messages):
+        if kind == "retry":
+            # 还没吐出任何 chunk，丢弃半成品累积再重来。
+            aggregate = None
+            pending = ""
+            yield {"type": "commentary", "content": payload.describe()}
+            continue
+        chunk = payload
         aggregate = chunk if aggregate is None else aggregate + chunk
         reasoning = _reasoning_str_from_chunk(chunk)
         if reasoning:
