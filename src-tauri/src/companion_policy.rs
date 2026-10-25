@@ -197,14 +197,34 @@ fn assess(
     if req.args.to_string().len() > 262144 {
         return Err("goal_action_too_large".into());
     }
+    let project = req.args["project_id"].as_str().unwrap_or(&req.project_id);
+    let project = project.strip_prefix("project:").unwrap_or(project);
     if let Some(task) = &req.task_id {
-        let valid: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM companion_goal_task_links l JOIN companion_tasks t ON t.task_id=l.task_id WHERE l.task_id=? AND l.goal_id=? AND l.phase_id=? AND t.project_id=? AND t.status='running')", params![task,req.goal_id,req.phase_id,req.project_id], |r| r.get(0)).map_err(|e| e.to_string())?;
+        // SQL NULL is an unbound research task, whose workspace data bucket
+        // is "default" in Python. It is not a wildcard project grant. Both
+        // the run bucket and the requested resource must match the task.
+        let valid: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM companion_goal_task_links l \
+             JOIN companion_tasks t ON t.task_id=l.task_id \
+             WHERE l.task_id=? AND l.goal_id=? AND l.phase_id=? AND l.node_id IS ? \
+             AND COALESCE(t.project_id,'default')=? \
+             AND COALESCE(t.project_id,'default')=? AND t.status='running')",
+                params![
+                    task,
+                    req.goal_id,
+                    req.phase_id,
+                    req.node_id,
+                    req.project_id,
+                    project
+                ],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())?;
         if !valid {
             return Err("goal_task_scope_inactive".into());
         }
     }
-    let project = req.args["project_id"].as_str().unwrap_or(&req.project_id);
-    let project = project.strip_prefix("project:").unwrap_or(project);
     let mut kind = "allow";
     let mut reason = "已授权的只读调查";
     let mut action = json!({"tool":req.tool,"args":req.args,"project_id":project,"path":null,"base_hash":null,"class":"read","supported":true,"policy_version":policy["version"],"node_id":req.node_id});
@@ -686,7 +706,7 @@ mod tests {
           CREATE TABLE companion_desire_state(conversation_id TEXT,enabled INTEGER);
           CREATE TABLE companion_goal_policies(goal_id TEXT,version INTEGER,policy_json TEXT);
           CREATE TABLE companion_goal_nodes(node_id TEXT,phase_id TEXT,project_id TEXT);
-          CREATE TABLE companion_goal_task_links(task_id TEXT,goal_id TEXT,phase_id TEXT);
+          CREATE TABLE companion_goal_task_links(task_id TEXT,goal_id TEXT,phase_id TEXT,node_id TEXT);
           CREATE TABLE companion_tasks(task_id TEXT,project_id TEXT,status TEXT);
           CREATE TABLE companion_goal_decisions(decision_id TEXT,fingerprint TEXT,status TEXT,expires_at REAL,updated_at REAL);
           CREATE TABLE companion_goal_action_usage(action_id TEXT,goal_id TEXT,phase_id TEXT,policy_version INTEGER,created_at REAL);
@@ -716,6 +736,179 @@ mod tests {
         };
         (conn, root, req)
     }
+    #[test]
+    fn project_free_a_uses_default_bucket_without_granting_another_project() {
+        let (conn, root, mut req) = setup();
+        conn.execute(
+            "INSERT INTO companion_tasks VALUES ('a',NULL,'running')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO companion_goal_task_links VALUES ('a','g','phase','node')",
+            [],
+        )
+        .unwrap();
+        req.task_id = Some("a".into());
+        req.node_id = Some("node".into());
+        req.project_id = "default".into();
+        req.tool = "web_search".into();
+        req.args = json!({"query":"public research"});
+        let result = reserve(&conn, &req, None).unwrap();
+        assert_eq!(result["kind"], "allow");
+        assert_eq!(result["action"]["project_id"], "default");
+        assert_eq!(
+            conn.query_row(
+                "SELECT COUNT(*) FROM companion_goal_action_usage",
+                [],
+                |r| r.get::<_, i64>(0)
+            )
+            .unwrap(),
+            1
+        );
+
+        req.args = json!({"project_id":"p2","query":"switch scope"});
+        assert_eq!(
+            assess(&conn, &req, None, now()).unwrap_err(),
+            "goal_task_scope_inactive"
+        );
+        req.project_id = "p2".into();
+        assert_eq!(
+            assess(&conn, &req, None, now()).unwrap_err(),
+            "goal_task_scope_inactive"
+        );
+        req.project_id = "default".into();
+        req.args = json!({"query":"public research"});
+        for status in ["paused", "completed", "waiting_for_b"] {
+            conn.execute("UPDATE companion_tasks SET status=?", [status])
+                .unwrap();
+            assert_eq!(
+                assess(&conn, &req, None, now()).unwrap_err(),
+                "goal_task_scope_inactive"
+            );
+        }
+        conn.execute("UPDATE companion_tasks SET status='running'", [])
+            .unwrap();
+        req.node_id = Some("other-node".into());
+        assert_eq!(
+            assess(&conn, &req, None, now()).unwrap_err(),
+            "goal_task_scope_inactive"
+        );
+        req.node_id = Some("node".into());
+        conn.execute("UPDATE companion_goal_task_links SET phase_id='old'", [])
+            .unwrap();
+        assert_eq!(
+            assess(&conn, &req, None, now()).unwrap_err(),
+            "goal_task_scope_inactive"
+        );
+        conn.execute(
+            "UPDATE companion_goal_task_links SET phase_id='phase',goal_id='other'",
+            [],
+        )
+        .unwrap();
+        assert_eq!(
+            assess(&conn, &req, None, now()).unwrap_err(),
+            "goal_task_scope_inactive"
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_task_project_is_independent_and_file_actions_keep_workspace_checks() {
+        let (conn, root, mut req) = setup();
+        conn.execute(
+            "INSERT INTO companion_goal_nodes VALUES ('node','phase',NULL)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO companion_tasks VALUES ('a','p1','running')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO companion_goal_task_links VALUES ('a','g','phase','node')",
+            [],
+        )
+        .unwrap();
+        req.task_id = Some("a".into());
+        req.node_id = Some("node".into());
+        assert_eq!(
+            assess(&conn, &req, Some(&root), now()).unwrap()["kind"],
+            "ask"
+        );
+        req.args["project_id"] = json!("project:p1");
+        assert!(assess(&conn, &req, Some(&root), now()).is_ok());
+        req.args["project_id"] = json!("p2");
+        assert_eq!(
+            assess(&conn, &req, Some(&root), now()).unwrap_err(),
+            "goal_task_scope_inactive"
+        );
+        req.args = json!({"path":"data.txt"});
+        conn.execute("UPDATE companion_tasks SET project_id=NULL", [])
+            .unwrap();
+        req.project_id = "default".into();
+        req.tool = "read_file".into();
+        assert_eq!(
+            assess(&conn, &req, None, now()).unwrap_err(),
+            "goal_project_workspace_required"
+        );
+        req.args = json!({"path":"../outside"});
+        assert_eq!(
+            assess(&conn, &req, Some(&root), now()).unwrap_err(),
+            "goal_path_outside_project"
+        );
+        req.args = json!({"path":"data.txt"});
+        assert_eq!(
+            assess(&conn, &req, Some(&root), now()).unwrap()["kind"],
+            "allow"
+        );
+        conn.execute("UPDATE companion_desire_state SET enabled=0", [])
+            .unwrap();
+        assert_eq!(
+            assess(&conn, &req, Some(&root), now()).unwrap_err(),
+            "goal_autonomy_stopped"
+        );
+        conn.execute("UPDATE companion_desire_state SET enabled=1", [])
+            .unwrap();
+        req.policy_version = 9;
+        assert_eq!(
+            assess(&conn, &req, Some(&root), now()).unwrap_err(),
+            "policy_version_conflict"
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    // Opt-in adapter for the Python integration test. The request and SQLite
+    // schema come from the real Python goal/tool context, not a mirrored fixture.
+    #[test]
+    #[ignore = "run from test_companion_host_tool_bridge.py with its temporary payload"]
+    fn python_goal_action_bridge() {
+        let input =
+            std::env::var("TLB_TEST_GOAL_BRIDGE_REQUEST").expect("temporary bridge request");
+        let output =
+            std::env::var("TLB_TEST_GOAL_BRIDGE_RESPONSE").expect("temporary bridge response");
+        let data: Value = serde_json::from_slice(&std::fs::read(input).unwrap()).unwrap();
+        let mut conn = Connection::open(data["db_path"].as_str().unwrap()).unwrap();
+        conn.busy_timeout(std::time::Duration::from_secs(10))
+            .unwrap();
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS companion_goal_broker_actions (
+            action_id TEXT PRIMARY KEY,goal_id TEXT NOT NULL,phase_id TEXT NOT NULL,
+            policy_version INTEGER NOT NULL,action_json TEXT NOT NULL,status TEXT NOT NULL,
+            decision_id TEXT,created_at REAL NOT NULL);",
+        )
+        .unwrap();
+        let request: ActionRequest = serde_json::from_value(data["request"].clone()).unwrap();
+        let root = data["root"].as_str().map(PathBuf::from);
+        let tx = conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .unwrap();
+        let result = reserve(&tx, &request, root.as_deref()).unwrap();
+        tx.commit().unwrap();
+        std::fs::write(output, serde_json::to_vec(&result).unwrap()).unwrap();
+    }
+
     #[test]
     fn routine_tools_inherit_chat_permissions_while_explicit_write_rules_remain() {
         let (conn, root, mut req) = setup();
@@ -910,7 +1103,8 @@ mod tests {
     #[test]
     fn edit_file_distinguishes_project_work_self_proposal_and_host_protection() {
         let (conn, root, mut req) = setup();
-        conn.execute("DELETE FROM companion_goal_policies", []).unwrap();
+        conn.execute("DELETE FROM companion_goal_policies", [])
+            .unwrap();
         req.tool = "edit_file".into();
         req.args = json!({"path":"data.txt","old_str":"base","new_str":"fixed"});
         let routine = assess(&conn, &req, Some(&root), now()).unwrap();
@@ -918,7 +1112,8 @@ mod tests {
         assert_eq!(routine["action"]["supported"], true);
         std::fs::create_dir_all(root.join("sidecar/tlb_agent")).unwrap();
         std::fs::create_dir_all(root.join("src-tauri")).unwrap();
-        req.args = json!({"path":"sidecar/tlb_agent/tools/goal_work.py","old_str":"old","new_str":"new"});
+        req.args =
+            json!({"path":"sidecar/tlb_agent/tools/goal_work.py","old_str":"old","new_str":"new"});
         let own_code = assess(&conn, &req, Some(&root), now()).unwrap();
         assert_eq!(own_code["kind"], "ask");
         assert_eq!(own_code["action"]["supported"], false);
@@ -926,7 +1121,9 @@ mod tests {
         let reason = assess(&conn, &req, Some(&root), now()).unwrap_err();
         assert!(reason.contains("runtime_mode.rs") && reason.contains("没有可批准的执行入口"));
         req.args = json!({"path":".env","old_str":"old","new_str":"new"});
-        assert!(assess(&conn, &req, Some(&root), now()).unwrap_err().contains("凭据"));
+        assert!(assess(&conn, &req, Some(&root), now())
+            .unwrap_err()
+            .contains("凭据"));
         std::fs::remove_dir_all(root).unwrap();
     }
     #[test]

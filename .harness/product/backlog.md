@@ -34,6 +34,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-25] [BUILD/implemented] R01修复无项目A的NULL项目与default工作区桶不匹配，核对任务/目标/阶段/节点及实际资源项目，防止空项目变任意项目授权。Rust伙伴17/Python210/显式Python→Rust真实工具联动6通过；原生真模型归R11。新R01 true，旧C/I完整验收未代替；下一项R02消息收口与状态查询，见 `docs/testing/2026-10-25-companion-r01-tool-bridge.md`。
+
 - [2026-10-25] [用户·PLAN→BUILD] 已授权重新核对早期C01–C07与后续方向并迭代。现将C01–C04保留收口、C05继续补齐、C06旧固定布局由目标会话/A浮层替代、C07与I08合入R11；通用I05–I07复用，旧来源专用方案不重做。新增R01–R10细化项，首轮从无项目A的真实工具门对齐开始。旧feature原文/passes保留，计划见 `docs/design/2026-10-25-companion-replanned-delivery.md`。
 
 - [2026-10-24] [用户·RETRO/proposed] 总体核对伙伴剩余缺口：通用I05–I07与目标/调度已实施，但自身代码隔离实施、技能工具晋升、完整行动边界/离线原生决定、长期进展监督/费用预算/后台服务、A2UI回传及组合长跑未收口。另确认Python允许无项目A而Rust工具门以SQL等号比较NULL项目，存在跨层不一致，内存SQL复核未修复。建议先收口真实工具执行与提案落地，再产物生命周期/治理长跑；仅复盘，未改运行代码或功能状态。见 `.harness/registry/decisions/retro-2026-10-24-companion-gap-review.md`。

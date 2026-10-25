@@ -4,40 +4,19 @@
 **目标**：复用已交付的消息/目标/账本/流程/调度，按当前目标会话和A浮层收口C01–C07；补真实工具链、可执行改进、产物生命周期和长跑治理。
 **默认 Session 阶段**：BUILD。
 **当前计划**：`docs/design/2026-10-25-companion-replanned-delivery.md`。用户已授权重新规划并迭代开发。R01→R02先收口实际执行；R03→R04停止与具体决定；R05→R06隔离自身改进/技能工具；R07/R08接续与交互；R09/R10监督预算；R11合并C07/I08原生组合及长跑。
-**本次开始**：R01无项目A研究任务的Python→Rust实际工具门对齐，含正反例和跨语言测试；其他R项尚未开始编码，完成状态只见features.json。
+**最近交付**：R01无项目A研究任务的Python→Rust实际工具门已对齐，Rust伙伴17通过、Python210通过及显式跨语言6通过。原生模型短测归R11，证据见`docs/testing/2026-10-25-companion-r01-tool-bridge.md`。
+**下一项**：R02收口C01–C04并接B按需查询A状态/进展；R02及后续尚未开始编码，完成状态只见features.json。
 **历史任务处理**：C01–C04保留核心能力并补验收；C02父项目固定方案、C06固定三列布局不再作为当前实现要求，分别由任务作用域和目标会话/A浮层替代；C05仍需动作前版本/停止/对账；C07与I08合入R11。旧feature原文和未满足false保留，不把新计划当作完成。
 **继续复用**：I01目标阶段、I04公平调度、每目标会话与通用I05–I07第一版已实施；通用账本/流程模板不等于来源专用流水线或可执行产物晋升。自身隔离实施、受限执行和原生长跑仍须实际验收。
 
-## 历史阶段记录（按当时口径保留；当前方向见上文）
+## 伙伴阶段历史参考
 
-**阶段**：伙伴三方对话与三列工作台（2026-10-19 重新启动，按现代码复基线）。
-**目标**：沿用 C01–C07 的产品验收，并按 2026-10-21 用户纠偏把 B 的持久自主欲望和无用户消息时的环境驱动加入当前阶段；三列聊天是沟通入口，B 自主运行是核心。
-**多目标方向（2026-10-23 修订）**：用户目标优先，但固定 Trilobite 自我改进目标获得最低调度机会并持续推进；替代旧“用户目标空闲时才运行默认目标”的规划。I04 已实施 B/A 两层持久 3:1 接纳调度与等待补偿；增量阅读 I05 仍 planned。目标阶段隔离、保守 Host 行动门与持久待办已接入，后两项完整/原生验收尚未满足。既有多目标账本/限流与独立目标管理页为 experimental。
-**默认 Session 阶段**：BUILD。
-**通用账本与目标流程第一版（2026-10-24，implemented）**：按用户确认的 I05–I07 新方向交付 B 自主管理账本/原子检查点、工作方法生成/公开/用户对话修订、A版本冻结/核验反馈、周期持续目标唤醒及完整核验方法的共享模板。三项新通用 feature 已通过自动化验收；旧专用 I05/I06/I07、I02/I03完整边界与 I08长跑不冒充完成。伙伴 Python 全量186通过，复用现有 Markdown 消息，无本轮UI/Rust新增；原生真实模型短测待用户，见 `docs/testing/2026-10-24-companion-ledger-procedures.md`。
-**通用账本/目标流程（2026-10-24，planned → BUILD）**：用户确认按通用账本、B 按目标生成/复用并告知技能式流程、执行核验与修订的方向实施，细节在测试中调整。按 I05→I06→I07 顺序逐项交付；旧专用 feature 保留历史，新能力独立登记。见 `docs/design/2026-10-24-companion-ledger-procedures-plan.md`。原生组合与长跑仍归 I08。
-**每目标 B 会话（2026-10-23，implemented）**：用户确认 I05 前先实施。目标会话持久注册、Host owner/项目作用域、B 用户插话与目标阶段、工具轨迹/A 回执/旧记录投影、目标列表和管理跳转已接入；旧 home 只读、在途 grant 不改写，普通聊天保留。B 单槽与 I04 公平调度/A限流不变。Python组合155/补充39/新模块最终12、Rust22+6、UI55/补充26、TS/生产与宿主构建及虚构浏览器检查通过；真实模型原生短测待用户参与，长跑仍归 I08。见 `docs/testing/2026-10-23-companion-goal-conversations.md`。下一步 I05，尚未开始。
-**I04 公平调度（2026-10-23，implemented）**：B 与 A 分别按组 3:1 分配 ready 接纳机会；用户组优先级加等待补偿、空份额借用、无证据不空跑，重启保留计数。同项目任务/受管写入互斥、待审/预算/冷却排除，资源释放自动继续；目标页展示调度依据。Python132/资源等待定向52与收据定向16、Rust8、UI54/补充25、TS/生产及宿主构建通过；原生组合长跑归 I08，不宣称精确费用比例或 OS 沙箱。下一步 I05 版本化阅读账本。见 `docs/testing/2026-10-23-companion-i04-scheduling.md`。
-**日常工具纠偏（2026-10-23，implemented/experimental）**：按用户反馈移除目标级工具白名单，日志/检索/命令/分析沿用会话原有权限；未显式配置的常规文件修改默认自主。旧 pending 技术待办自动归档并让 B 重新判断，保留人工拒绝/暂缓；实质界面/自身运行代码调整仍需意见。通用 OS worker 尚未实现，此前“未适配工具一律不执行”已被本项覆盖。Python126/Rust7/UI52/TS/生产构建及开发宿主构建通过；用户本轮确认此前修复已测试，I02/I03 完整边界验收仍保持 false。见 `docs/testing/2026-10-23-companion-routine-tools.md`。
-**下一轮规划（2026-10-23，planned 基线）**：I01–I08 已登记：目标阶段/自动归档、行动策略门、持久用户待办、公平调度、阅读账本、默认改进协议、技能工具晋升与组合实机验收。分批实施，先隔离/权限/待办，再阅读与持续推进，最后产物进化和长跑；规划时没有运行逻辑变更；本轮实施见下。详见 `docs/design/2026-10-23-companion-autonomy-iteration-plan.md`。
-**I01–I03 增量（2026-10-23，implemented/experimental）**：每目标语义 phase 与自动归档已实施；B/A/嵌套工具的可信 scope、Host 最终动作门、规则版本、一次批准/写互斥/文件副本与持久“待你决定”已接入保守版。普通用户对话不继承其他自主目标上下文。通用 worker 尚无实际隔离证据，自身源码/启用型产物仍待 I07 变体验证适配；对应动作不执行。原生 Tauri/真实模型待办重启与批准恢复仍需用户短程验证；不宣称 I02/I03 全部验收通过。Python组合204/后续定向67和完整ReAct+决定24、Rust6、UI50/TS与虚构浏览器预览通过，见 `docs/testing/2026-10-23-companion-i01-i03.md`。
-**目标循环实施（2026-10-22，experimental）**：G01–G06 基础实现与自动化验收完成：用户多目标/固定默认目标、主 Agent 增量观察、问题和子目标树、A 持久限流队列、结果核验/有界诊断/再规划、工作台目标管理。Python136/UI43/TS/Rust检查/生产构建通过；真实模型与 Tauri 长跑单列，旧 C01–C07 与总体欲望验收不改完成状态。计划见 `docs/design/2026-10-22-companion-goal-implementation.md`，证据见 `docs/testing/2026-10-22-companion-goal-loop.md`。
-**B 项目切换与结果展示（2026-10-22，experimental）**：全局 B 的 switch_project 在一轮 ReAct 内按 Host 签发的作用域切换项目、文件根和项目工具，加载项目规则后继续；A 任务项目保持独立。混批切换/操作拒绝，后续工具复核项目仍可用。A 结果 JSON 包装和历史展示、伙伴 render_ui 快照渲染已修复；Python85/UI14/TS/构建通过，真机仍待验，passes 不变。见 `docs/testing/2026-10-22-companion-output-and-project-switch.md`。
-**实施基线**：`docs/design/2026-10-19-companion-three-party-rebaseline.md` 与 `docs/design/2026-10-21-companion-desire-runtime.md`；八项 companion 新功能以 `features.json` 的 `passes` 为唯一状态。2026-10-21 的用户要求覆盖此前“长期欲望延期”的历史决定。旧 A/B 实验路径保留兼容，不把 run 事件或历史回复重新解释为新双流消息。
-**跨项目作用域纠偏（2026-10-21，experimental）**：B 自主 home 不再要求绑定单一项目；Host 项目目录支持分页，B 可按精确 ID 只读检查已登记项目结构及 UTF-8 文件。新 A 任务由 B 显式选项目，Host 冻结项目 ID、工作区根和任务作用域版本；A ReAct 使用任务作用域而非父 home 绑定。旧版已绑定 home 也可跨项目只读调查和派新 A 任务，右栏显示每项任务的项目。Python/Rust/TS 定向测试通过；旧绑定数据迁移、B 自身跨项目写入轮次、完整 C05 版本门、真实双项目桌面验收仍未完成。见 `docs/design/2026-10-21-companion-global-project-scope.md`，`feat-companion-desire-runtime` 保持 false。
-**作用域与驱动开关补丁（2026-10-21，experimental）**：修复全局 B 派 A 到无本地目录的已登记项目时误报 `project_unavailable`；Host 冻结逻辑项目作用域，A 文件工具使用任务独立草稿根，项目文件端点拒绝空/相对路径。项目目录增加工作区可用性证据，路径恢复可触发 B 自行再评估。B 自主运行启用/停止独立持久化，内部等待 A/新证据不要求用户手动继续；三列面板展示欲望目标、依据、完成信号与未满足程度。Python 46、Rust 定向、UI 11、前端构建通过；真实桌面/模型连续运行待验，`feat-companion-desire-runtime` 保持 false。
-**B 自主欲望第一段（2026-10-21，experimental）**：固定 home 会话、Host 授权环境摘要、欲望持久状态/来源与暂停唤醒、B 自主 ReAct 轮次、普通 B→A 消息委托、A 完成后欲望再醒及三列状态已接入；Python/Rust/UI 定向验证通过。真实 Tauri/模型、跨重启长跑和连续目标质量待验，`feat-companion-desire-runtime` 保持 false。下一步优先真实模型与原生窗口验证，再补 C05 的用户插话版本门和 C07 收口。
-**C01 阶段进展（2026-10-19，experimental）**：Host 可信用户消息入口与 sidecar SQLite 双流账本/消费游标已落地，定向 Python/Rust/TS 回归通过；新 B/A 调度尚未接入，C01 `passes=false`。下一步 C02 分离 B 控制与 A 执行 lane，再接 C03 用户→B 路由。
-**C02 阶段进展（2026-10-20，experimental）**：普通 chat/B 控制/A 任务执行分槽准入，Host 伙伴 owner/项目绑定启动校验、run lane 持久化与旧账本迁移已落地；定向 Python 与完整 Rust 回归通过。B/A 调度尚未接入，C01/C02 `passes=false`；下一步 C03 将可信用户消息唤醒 B，并在后续 C04 由 B 派发 A。
-**C03 阶段进展（2026-10-20，experimental）**：可信用户消息现可唤醒 B 独立运行槽；B 依据有界来源信封和任务快照做结构化决策，决策先持久化，再幂等写用户回复或 B→A 任务消息；启动时恢复待处理用户消息，旧项目绑定变更给出明确提示。A 尚未自动消费任务消息，三列 UI 尚未接入；C01–C03 的完整验收均未满足，`passes=false`。下一步按复基线先做 C06 第一段可用三列纵向切片，再做 C04 A/B 自动往返。
-**C06 第一段进展（2026-10-20，experimental）**：伙伴窗口新增独立三列工作台：左侧新 B 会话列表，中栏从双流账本读取和可信提交用户↔B 消息，右栏按会话读取 A 任务和 B→A 消息。按用户后续反馈，伙伴窗口已收成单一三列视图，移除旧版对话、自驱轨迹及重复的语音设置页签；旧数据/后端实验路径未删除，语音设置保留在主设置页。Host 为新 B 会话保存元信息；已开始但未绑定的会话仍可首次绑定，已有作用域的会话不可随意改绑。前端构建、组件回归、Host/sidecar 定向回归和宽窄浏览器空态检查通过；尚无 A 自动执行与 A→B 反馈，真实 Tauri/模型待验，C06 与其依赖项的 `passes` 均保持 false。下一步 C04 接 A 自动消费、工具事件和双向消息，再接 C05 用户插话与任务修订，最后补齐 C06 工具证据/状态与 C07 实机验收。
-**C04 增量（2026-10-20，experimental）**：A 已自动消费 B→A 任务消息，在独立 A lane 复用现有 ReAct 与可信父会话项目绑定，A 结果/阻塞消息回到 B 并唤醒 B 决策；B 可在同一任务继续派发，最多 6 轮，工具事件留在 run 账本并在 A 消息附有界证据摘要。任务级“停止/继续”通过 Host 门禁进入 sidecar：运行中先 `pausing`，当前轮次收尾后 `paused`；恢复按账本游标处理，重启中断标记 `interrupted`，已完成 run 先回放结果而不重执行。定向 Python/前端/Rust 构建通过；真实 Tauri/模型、A 中途进度/追问、方向修订、工具前版本门、完整工具证据 UI 及审批恢复尚未验收，C04/C05/C06 `passes=false`。下一步按 C05 补运行中插话与版本门，再做 C06/C07 收口。见 `docs/testing/2026-10-20-companion-ab-continuation.md`。
-**C02/C03 纠偏增量（2026-10-20，experimental）**：用户明确 A/B 均需完整 ReAct。B 已从无工具结构化决策器改为先在独立 B lane 使用 `research_agent.run_chat` 和父会话既有工具权限调查，再根据报告结构化回复用户或向 A 发普通消息；A 原 ReAct lane 不变。A 执行中 B 可处理新用户消息。B run 按触发消息固定 turn ID；失败中断不自动重跑工具，恢复时提示核对。45 项 companion/chat 定向测试通过；真实模型、桌面授权、工具副作用版本门与长期运行仍待验，C01–C07 `passes=false`。见 `docs/design/2026-10-19-companion-three-party-rebaseline.md` 纠偏节。
-**C06 运行证据增量（2026-10-20，experimental）**：Host 门禁读取 B/A 各自 run 与事件，三列工作台中栏/右栏分别重放思考和工具卡片；刷新/切换按会话、任务和 run 游标恢复。输入区复用主 Agent 的会话模型与思考深度控件，B/A 在后续轮次读取同一会话模型绑定与推理参数。伙伴相关后端 30、前端 21 项及 TypeScript、Rust 检查、生产前端构建通过；真实桌面模型/授权、长轮次负载与完整 C07 仍待验，C01–C07 `passes=false`。见 `docs/testing/2026-10-20-companion-run-trace.md`。
-**C06 项目选择增量（2026-10-20，experimental）**：已开始但未绑定的 B 会话可首次绑定项目；中栏常显项目选择提示，B 遇到明确的仓库现状/代码操作请求时先请求绑定，收到 research_agent 的项目选择事件或 A 的缺项目阻塞消息后也不再派发 A。此前无项目作用域的 A 任务继续阻塞，绑定后须重发任务。Python 33、前端 7、TypeScript、Rust 定向和前端生产构建通过；真实桌面绑定/重发及 C07 仍待验，C01–C07 `passes=false`。
-**C03/C06 分工与消息可见性增量（2026-10-20，experimental）**：B 的 ReAct 与派单提示改为默认让 A 落实已有任务和项目改动，B 的工具权限未收缩；A→B 回复按原始消息身份从 Host 门禁的账本跨任务读取，中栏显示为 A→B 抄送并链接右栏完整任务对话。Python 35、前端 8、TypeScript、Rust 检查及前端生产构建通过；真模型能否稳定优先委托、原生窗口重放/跨任务负载仍待验，C01–C07 `passes=false`。B 持久欲望仍延期。
-**C04 中途消息增量（2026-10-20，experimental）**：A 每个 ReAct 轮次结束可发送 progress/question/result，B 在同一任务回答并唤醒 A；需要用户决定时任务进入 waiting_for_user，用户答复可经 B 回到原任务。项目作用域、六轮预算和幂等续派保持校验；等待用户时停止/恢复保留原状态。中/右栏标明 A 消息类型。Python 39、UI 8、TypeScript 与生产构建通过；真模型格式遵循率、原生窗口多轮和 C05 工具前版本门仍待验，C01–C07 的相应 `passes=false`。见 `docs/testing/2026-10-20-companion-ab-continuation.md`。
-**上一 Sprint 交接（可见协作浏览器，未收口）**：H1–H5 及相关浏览器功能的现有 `passes=false` 保持不变，原生/真模型/Windows/站点验收继续独立跟进；以下浏览器记录为历史交接，不代表本期伙伴三方能力已实现。
+旧实施细节保留在原计划和验收记录中；不再在当前Sprint重复列出已过时的“下一步”。
+
+- C01–C07原始需求与2026-10-19复核：`docs/design/2026-09-30-companion-three-party-implementation-plan.md`、`docs/design/2026-10-19-companion-three-party-rebaseline.md`。
+- 多目标/独立会话/公平调度：`docs/testing/2026-10-22-companion-goal-loop.md`、`docs/testing/2026-10-23-companion-goal-conversations.md`、`docs/testing/2026-10-23-companion-i04-scheduling.md`。
+- 通用账本与目标流程：`docs/testing/2026-10-24-companion-ledger-procedures.md`。
+- 上轮缺口复盘：`.harness/registry/decisions/retro-2026-10-24-companion-gap-review.md`；当前续办映射以2026-10-25计划为准。
 
 ## 浏览器阶段交接记录
 

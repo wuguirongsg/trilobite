@@ -1,0 +1,141 @@
+"""Opt-in Python tool → Rust broker tests, using only temporary data.
+
+TLB_TEST_COMPANION_RUST_BRIDGE=1 enables the actual Cargo test adapter. Only
+HTTP transport/finish delivery is substituted: scope, tool invocation, SQLite
+schema, Rust deserialization and action reservation are production code.
+"""
+import asyncio
+from dataclasses import replace
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+
+import pytest
+
+from tlb_agent.core import host_client, workspace_context
+from tlb_agent.core.companion_desires import CompanionDesireStore
+from tlb_agent.core.companion_goal_conversations import conversation_id
+from tlb_agent.core.companion_goal_phases import GoalExecution, bind_execution
+from tlb_agent.core.companion_goals import CompanionGoalStore
+from tlb_agent.core.companion_messages import CompanionMessageStore
+
+pytestmark = pytest.mark.skipif(
+    os.environ.get('TLB_TEST_COMPANION_RUST_BRIDGE') != '1',
+    reason='opt-in Rust/Python tool bridge: set TLB_TEST_COMPANION_RUST_BRIDGE=1',
+)
+
+
+@pytest.fixture
+def bridge(tmp_path, monkeypatch):
+    cargo = shutil.which('cargo')
+    assert cargo, 'Cargo is required for the explicitly enabled bridge tests'
+    repo = Path(__file__).resolve().parents[2]
+    path = tmp_path / 'runs.db'
+    messages = CompanionMessageStore(path)
+    CompanionDesireStore(path).control('resume')
+    goals = CompanionGoalStore(path)
+    calls, finishes = [], []
+
+    def transport(endpoint, payload, **_kwargs):
+        if endpoint == '/companion/goal-actions/finish':
+            finishes.append(payload)
+            return {'ok': True}
+        assert endpoint == '/companion/goal-actions/check'
+        number = len(calls)
+        request = tmp_path / f'request-{number}.json'
+        response = tmp_path / f'response-{number}.json'
+        request.write_text(json.dumps({'db_path': str(path), 'root': None, 'request': payload}))
+        result = subprocess.run(
+            [cargo, 'test', '--manifest-path', str(repo / 'src-tauri/Cargo.toml'), '--lib',
+             'companion_policy::tests::python_goal_action_bridge', '--', '--ignored', '--exact'],
+            cwd=repo, env={**os.environ, 'TLB_TEST_GOAL_BRIDGE_REQUEST': str(request),
+                           'TLB_TEST_GOAL_BRIDGE_RESPONSE': str(response)},
+            capture_output=True, text=True, timeout=180,
+        )
+        assert result.returncode == 0, (result.stdout + result.stderr)[-4000:]
+        assert response.is_file(), 'the Rust adapter did not execute'
+        receipt = json.loads(response.read_text())
+        calls.append((payload, receipt))
+        return receipt
+
+    monkeypatch.setattr(host_client, '_post', transport)
+    return messages, goals, calls, finishes
+
+
+def task(bridge, project_id=None):
+    messages, goals, _, _ = bridge
+    goal = goals.save_user(statement='核对公开研究结果', success_signal='结果可验证', project_id=project_id)
+    node = goals.add_plan(goal['goal_id'], 1, [{'key': 'calculate', 'title': '计算公开数据',
+        'success_signal': '计算结果准确', 'project_id': project_id}], [], '研究计划', set())[0]
+    goals.begin(goal['goal_id'], 1, node['node_id'], 'research-run')
+    cid = conversation_id(goal['goal_id'])
+    messages.create_task(task_id='research-a', conversation_id=cid, objective=node['title'],
+        success_signal=node['success_signal'], project_id=project_id, binding_version=1 if project_id else None,
+        origin='desire', desire_id=goal['goal_id'], goal_source='user')
+    goals.link_task(goal, node['node_id'], 'research-a')
+    messages.set_task_status(cid, 'research-a', 'running', allowed=('queued',))
+    return GoalExecution(goals.db_path, goal['goal_id'], goal['phase_id'], 'research-run',
+                         node['node_id'], 'research-a', policy_version=1), cid
+
+
+def invoke(scope, cid, root, *, workspace_project=None, args=None):
+    from tlb_agent.agents.research_agent import _invoke_tool_with_parent_policy, calculator
+    token = workspace_context.set_run_workspace(root=root, project_id=workspace_project or 'default',
+                                                 bound=workspace_project is not None)
+    try:
+        with bind_execution(scope):
+            return asyncio.run(_invoke_tool_with_parent_policy(
+                calculator, args or {'expression': '2+2'}, session_id=cid))
+    finally:
+        workspace_context.reset_run_workspace(token)
+
+
+@pytest.mark.parametrize('project_id', [None, 'project-1'])
+def test_real_a_tool_passes_rust_gate_with_or_without_a_project(bridge, tmp_path, project_id):
+    scope, cid = task(bridge, project_id)
+    assert invoke(scope, cid, tmp_path, workspace_project=project_id) == '4'
+    _, goals, calls, finishes = bridge
+    payload, receipt = calls[0]
+    assert payload['task_id'] == scope.task_id and payload['node_id'] == scope.node_id
+    assert payload['project_id'] == (project_id or 'default')
+    assert receipt['kind'] == 'allow' and receipt['action']['class'] == 'tool'
+    assert finishes == [{'action_id': payload['action_id'], 'ok': True}]
+    with goals.connect() as conn:
+        assert conn.execute('SELECT COUNT(*) FROM companion_goal_action_usage').fetchone()[0] == 1
+        row = conn.execute('SELECT action_json FROM companion_goal_broker_actions').fetchone()
+        action = json.loads(row[0])
+        assert action['execution_task_id'] == scope.task_id
+        assert action['execution_run_id'] == scope.run_id
+
+
+@pytest.mark.parametrize('forgery', ['node', 'workspace_project', 'argument_project'])
+def test_unbound_a_cannot_turn_default_bucket_into_another_project_grant(bridge, tmp_path, forgery):
+    scope, cid = task(bridge)
+    args = {'expression': '2+2'}
+    if forgery == 'node':
+        scope = replace(scope, node_id='another-node')
+    elif forgery == 'argument_project':
+        args['project_id'] = 'project-2'
+    with pytest.raises(ValueError, match='goal_task_scope_inactive'):
+        invoke(scope, cid, tmp_path, args=args,
+               workspace_project='project-2' if forgery == 'workspace_project' else None)
+    _, goals, calls, finishes = bridge
+    assert calls[0][1]['kind'] == 'deny'
+    assert finishes == []
+    with goals.connect() as conn:
+        assert conn.execute('SELECT COUNT(*) FROM companion_goal_action_usage').fetchone()[0] == 0
+
+
+def test_stopped_or_revised_goal_never_reaches_the_host_or_tool(bridge, tmp_path):
+    scope, cid = task(bridge)
+    messages, goals, calls, finishes = bridge
+    CompanionDesireStore(messages.db_path).control('pause')
+    with pytest.raises(ValueError, match='goal_autonomy_stopped'):
+        invoke(scope, cid, tmp_path)
+    CompanionDesireStore(messages.db_path).control('resume')
+    goals.save_user(goal_id=scope.goal_id, version=1, statement='已修订研究方向', success_signal='新验收')
+    with pytest.raises(ValueError, match='goal_phase_inactive'):
+        invoke(scope, cid, tmp_path)
+    assert calls == [] and finishes == []

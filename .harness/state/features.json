@@ -1,7 +1,7 @@
 {
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
   "_project": "Trilobite",
-  "_sprint": "伙伴三方对话与三列工作台",
+  "_sprint": "伙伴智能体剩余能力收口与自主执行闭环",
   "_updated": "2026-10-25",
   "features": [
     {
@@ -2120,8 +2120,9 @@
       "description": "伙伴无项目研究任务与Host实际工具门的作用域对齐",
       "acceptance": "Python真实目标/A上下文生成载荷并通过Rust策略门；无项目常规工具放行，跨任务/节点/目标/阶段/项目拒绝；停止及策略变更拒绝旧动作，文件权限不扩大，相关回归通过。",
       "depends_on": [],
-      "passes": false,
-      "plan": "docs/design/2026-10-25-companion-replanned-delivery.md"
+      "passes": true,
+      "plan": "docs/design/2026-10-25-companion-replanned-delivery.md",
+      "evidence": "docs/testing/2026-10-25-companion-r01-tool-bridge.md"
     },
     {
       "id": "feat-companion-task-progress-query",
