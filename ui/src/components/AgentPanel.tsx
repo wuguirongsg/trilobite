@@ -6,6 +6,8 @@ import {
   Globe,
   Loader2,
   NotebookPen,
+  PanelRightClose,
+  PanelRightOpen,
   Search,
   Settings2,
   Square,
@@ -147,8 +149,41 @@ function QueuedNotice({ status }: { status?: string }) {
 }
 
 export default function AgentPanel({ fullPage = false }: { fullPage?: boolean }) {
-  const { toggleAgentPanel, setView } = useUiStore();
+  const { setView, agentPanelHidden, setAgentPanelHidden } = useUiStore();
   const { width, onResizeStart } = useAgentPanelWidth();
+  // 折叠态：面板收到右边界外，鼠标靠近右边界时临时浮出（与左侧对话列表的自动隐藏模式对称）。
+  const [panelRevealed, setPanelRevealed] = useState(false);
+  // 点「隐藏」时指针还停在面板区域内，若不屏蔽会立刻被判为「靠近」而重新展开。
+  const revealSuppressedRef = useRef(false);
+
+  useEffect(() => {
+    if (fullPage || !agentPanelHidden) {
+      setPanelRevealed(false);
+      return;
+    }
+    const onMouseMove = (event: MouseEvent) => {
+      if (revealSuppressedRef.current) {
+        // 指针先离开面板覆盖区，才恢复靠边浮出，避免刚隐藏就弹回
+        if (event.clientX < window.innerWidth - width - 12) revealSuppressedRef.current = false;
+        return;
+      }
+      setPanelRevealed((revealed) => {
+        if (event.clientX >= window.innerWidth - 6) return true;
+        if (revealed && event.clientX >= window.innerWidth - width - 8) return true;
+        return false;
+      });
+    };
+    document.addEventListener("mousemove", onMouseMove);
+    return () => document.removeEventListener("mousemove", onMouseMove);
+  }, [fullPage, agentPanelHidden, width]);
+
+  const collapsedToEdge = !fullPage && agentPanelHidden;
+
+  const hidePanelToEdge = useCallback(() => {
+    revealSuppressedRef.current = true;
+    setPanelRevealed(false);
+    setAgentPanelHidden(true);
+  }, [setAgentPanelHidden]);
   const t = useT();
   const projectScope = useProjectAgentStore((s) => s.scope);
 
@@ -1035,8 +1070,21 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
     <>
     <AuthAttentionQueue items={pendingAuthItems} onResolved={handleAuthResolved} />
     <aside
-      style={fullPage ? undefined : { width }}
-      className={fullPage ? "flex-1 flex flex-col bg-background overflow-hidden agent-conversation" : "relative flex-shrink-0 flex flex-col bg-background border-l border-outline-variant/30 h-full agent-conversation"}
+      style={
+        fullPage
+          ? undefined
+          : collapsedToEdge
+            ? { width, transform: panelRevealed ? undefined : "translateX(100%)" }
+            : { width }
+      }
+      className={
+        fullPage
+          ? "flex-1 flex flex-col bg-background overflow-hidden agent-conversation"
+          : collapsedToEdge
+            // 折叠态：脱离 flex 流浮在主区之上，靠 transform 收进右边界外，靠边时滑出
+            ? "absolute right-0 top-0 bottom-0 z-40 flex flex-col bg-background border-l border-outline-variant/30 shadow-xl transition-transform duration-200 ease-out agent-conversation"
+            : "relative flex-shrink-0 flex flex-col bg-background border-l border-outline-variant/30 h-full agent-conversation"
+      }
     >
       {!fullPage && (
         <div
@@ -1075,20 +1123,26 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
           >
             <SquarePen size={14} />
           </button>
-          <button
-            onClick={() => setView("settings")}
-            className="p-2 rounded-lg hover:bg-surface-container text-on-surface-variant/40 hover:text-primary transition-colors"
-            title={t("agent.config_llm")}
-          >
-            <Settings2 size={14} />
-          </button>
           {!fullPage && (
-            <button
-              onClick={toggleAgentPanel}
-              className="p-2 rounded-lg hover:bg-surface-container text-on-surface-variant/50 hover:text-on-surface transition-colors"
-            >
-              <X size={16} />
-            </button>
+            agentPanelHidden ? (
+              <button
+                onClick={() => setAgentPanelHidden(false)}
+                className="p-2 rounded-lg hover:bg-surface-container text-on-surface-variant/50 hover:text-primary transition-colors"
+                title="固定显示（不再自动隐藏）"
+                aria-label="固定显示"
+              >
+                <PanelRightOpen size={16} />
+              </button>
+            ) : (
+              <button
+                onClick={hidePanelToEdge}
+                className="p-2 rounded-lg hover:bg-surface-container text-on-surface-variant/50 hover:text-on-surface transition-colors"
+                title="隐藏到右侧（鼠标靠近右边界时自动显示）"
+                aria-label="隐藏到右侧"
+              >
+                <PanelRightClose size={16} />
+              </button>
+            )
           )}
         </div>
       </div>

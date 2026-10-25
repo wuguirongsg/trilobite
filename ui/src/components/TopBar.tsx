@@ -2,18 +2,10 @@ import { Bot, Check, PanelTop, PanelTopClose } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useFileStore } from "../stores/fileStore";
 import { useEditorPrefsStore, type MonacoThemeId } from "../stores/editorPrefsStore";
-import { useUiStore, type AppView } from "../stores/uiStore";
-import { useT, type I18nKey } from "../i18n";
+import { useUiStore } from "../stores/uiStore";
+import { useT } from "../i18n";
 
 const THEME_OPTIONS: MonacoThemeId[] = ["auto", "vs", "vs-dark", "hc-light", "hc-black"];
-
-const VIEW_LABEL_KEYS: Record<Exclude<AppView, "workspace">, I18nKey> = {
-  gallery: "nav.gallery",
-  projects: "nav.projects",
-  agent: "nav.agent",
-  git: "nav.git",
-  settings: "nav.settings",
-};
 
 export default function TopBar() {
   const t = useT();
@@ -26,7 +18,9 @@ export default function TopBar() {
   const fontSize = useEditorPrefsStore((s) => s.fontSize);
   const setEditorTheme = useEditorPrefsStore((s) => s.setTheme);
 
-  const hideForEmptyWorkspace = view === "workspace" && !current;
+  // 顶部工具栏的内容（文件名 / 保存状态 / 编辑器偏好 / 助手开关）只对工作区有意义。
+  // 其它视图原先只显示一条「WORKSPACE / 视图名」面包屑，信息已由标题栏承担，故整体不渲染。
+  const hideTopbar = view !== "workspace" || !current;
 
   const [topbarPinned, setTopbarPinned] = useState(
     () => localStorage.getItem("tlb-topbar-pinned") !== "false"
@@ -42,7 +36,7 @@ export default function TopBar() {
   };
 
   useEffect(() => {
-    if (topbarPinned || hideForEmptyWorkspace) return;
+    if (topbarPinned || hideTopbar) return;
     const onMouseMove = (e: MouseEvent) => {
       const mainEl = document.querySelector("main") as HTMLElement | null;
       const mainTop = mainEl?.getBoundingClientRect().top ?? 0;
@@ -56,9 +50,9 @@ export default function TopBar() {
     };
     document.addEventListener("mousemove", onMouseMove);
     return () => document.removeEventListener("mousemove", onMouseMove);
-  }, [topbarPinned, hideForEmptyWorkspace]);
+  }, [topbarPinned, hideTopbar]);
 
-  if (hideForEmptyWorkspace) {
+  if (hideTopbar) {
     return null;
   }
 
@@ -73,7 +67,7 @@ export default function TopBar() {
       onMouseLeave={() => !topbarPinned && setTopbarHovered(false)}
     >
       <div className="flex items-center gap-2 select-none min-w-0">
-        {view === "workspace" && current ? (
+        {current && (
           <div className="flex items-center space-x-2">
             <span className="text-on-surface font-semibold flex items-center">
               {current.relativePath.split("/").pop()}
@@ -81,16 +75,6 @@ export default function TopBar() {
             </span>
             <span className="text-[10px] text-on-surface-variant/50 truncate max-w-[280px]">
               /{current.relativePath.split("/").slice(0, -1).join("/")}
-            </span>
-          </div>
-        ) : (
-          <div className="flex items-center space-x-1.5">
-            <span className="text-xs uppercase tracking-widest text-on-surface-variant/50 font-medium whitespace-nowrap">
-              {t("topbar.breadcrumb_root")}
-            </span>
-            <span className="text-on-surface-variant/30 text-sm">/</span>
-            <span className="text-xs font-semibold text-on-surface">
-              {t(VIEW_LABEL_KEYS[view as Exclude<AppView, "workspace">])}
             </span>
           </div>
         )}

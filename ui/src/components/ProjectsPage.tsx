@@ -872,7 +872,8 @@ function ProjectHome({
       </div>
 
       {agentPanelOpen && (
-        <div className="flex-shrink-0 min-h-0 flex self-stretch">
+        // relative：AgentPanel 折叠成 absolute 时以这里为定位容器（宽度 0，右边缘即窗口右边界）
+        <div className="relative flex-shrink-0 min-h-0 flex self-stretch">
           <AgentPanel />
         </div>
       )}

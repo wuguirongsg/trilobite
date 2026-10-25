@@ -33,6 +33,8 @@ interface UiStore {
   isReplayingHistory: boolean;
   sidebarPinned: boolean;
   agentPanelOpen: boolean;
+  /** 右侧 Agent 面板折叠到右边界（鼠标靠近右边界时浮出），与 sidebarPinned 的自动隐藏模式对称 */
+  agentPanelHidden: boolean;
   settingsTab: string;
   gitStatus: GitStatus | null;
   hasRemote: boolean;
@@ -57,6 +59,7 @@ interface UiStore {
   setSettingsTab: (tab: string) => void;
   toggleSidebarPinned: () => void;
   toggleAgentPanel: () => void;
+  setAgentPanelHidden: (hidden: boolean) => void;
   refreshGitStatus: () => Promise<void>;
   refreshRemoteStatus: () => Promise<void>;
   commitAllChanges: (message?: string) => Promise<void>;
@@ -107,6 +110,7 @@ export const useUiStore = create<UiStore>((set, get) => ({
   isReplayingHistory: false,
   sidebarPinned: localStorage.getItem("tlb-sidebar-pinned") !== "false",
   agentPanelOpen: false,
+  agentPanelHidden: (() => { try { return localStorage.getItem("tlb-agent-panel-hidden") === "true"; } catch { return false; } })(),
   settingsTab: "llm",
   gitStatus: null,
   hasRemote: false,
@@ -232,14 +236,26 @@ export const useUiStore = create<UiStore>((set, get) => ({
   },
   canGoBack: () => get().navPointer > 0,
   canGoForward: () => get().navPointer < get().navHistory.length - 1,
-  openAgentPanel: () => set({ agentPanelOpen: true }),
+  // 显式打开面板时恢复常驻显示：折叠状态是「收起来」的结果，不该让再次打开也看不到面板
+  openAgentPanel: () => set({ agentPanelOpen: true, agentPanelHidden: false }),
   setSettingsTab: (tab) => set({ settingsTab: tab }),
   toggleSidebarPinned: () => set((state) => {
     const sidebarPinned = !state.sidebarPinned;
     localStorage.setItem("tlb-sidebar-pinned", String(sidebarPinned));
     return { sidebarPinned };
   }),
-  toggleAgentPanel: () => set((s) => ({ agentPanelOpen: !s.agentPanelOpen })),
+  toggleAgentPanel: () => set((s) => ({
+    agentPanelOpen: !s.agentPanelOpen,
+    agentPanelHidden: s.agentPanelOpen ? s.agentPanelHidden : false,
+  })),
+  setAgentPanelHidden: (hidden) => set(() => {
+    try {
+      localStorage.setItem("tlb-agent-panel-hidden", String(hidden));
+    } catch {
+      // localStorage 不可用时只保留内存状态
+    }
+    return { agentPanelHidden: hidden };
+  }),
   openCommitDialog: () => set({ commitDialogOpen: true }),
   closeCommitDialog: () => set({ commitDialogOpen: false }),
   openEncryptionDialog: (mode) => set({ encryptionDialogMode: mode }),
