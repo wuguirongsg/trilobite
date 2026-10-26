@@ -42,6 +42,21 @@ function clearNarrationQueue() {
   narrationTimer = undefined;
 }
 
+/**
+ * 用户开口时让出频道：只停播报，不结束会话。
+ *
+ * 和 stopVoice 的区别是它不清理 conversationId，也不释放会话归属——
+ * 语音会话还在继续，只是「你先别说，听我说」。说话打断如果走 stopVoice，
+ * 会把整条会话一起关掉，用户说完话就再也没人听了。
+ */
+export function interruptVoicePlayback() {
+  if (!audio && !activeNarration && !pendingNarration) return;
+  clearNarrationQueue();
+  releaseAudio();
+  epoch++;
+  useVoiceStore.setState({ phase: "idle", speechText: "", error: "" });
+}
+
 export function stopVoice(conversationId?: string) {
   if (conversationId && useVoiceStore.getState().conversationId !== conversationId) return;
   epoch++;
