@@ -2,8 +2,20 @@
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
   "_project": "Trilobite",
   "_sprint": "伙伴智能体剩余能力收口与自主执行闭环",
-  "_updated": "2026-10-25",
+  "_updated": "2026-10-26",
   "features": [
+    {
+      "id": "feat-companion-per-goal-autonomy",
+      "priority": "P0",
+      "description": "伙伴自主推进按目标独立启用停止，支持单目标验证且不唤醒其他目标",
+      "acceptance": "目标会话及目标管理均可独立启停用户和系统默认目标；新建默认停止；旧active目标一次性迁移为停止且保留阶段历史；仅启用目标参与调度；停止仅取消所属自主B/A运行，保留聊天且旧工具作用域失效；重启不改开关状态；原生模型单目标短测通过。",
+      "depends_on": [
+        "feat-companion-goal-conversations"
+      ],
+      "passes": false,
+      "implementation_status": "experimental",
+      "evidence": "docs/testing/2026-10-26-companion-per-goal-activation.md"
+    },
     {
       "id": "feat-companion-goal-conversations",
       "priority": "P1",
