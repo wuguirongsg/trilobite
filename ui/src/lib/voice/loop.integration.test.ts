@@ -60,6 +60,50 @@ function setup() {
 }
 
 describe("continuous microphone integration", () => {
+  it("accepts finals with the endpoint skew seen in the native missed-reply logs, once per utterance", async () => {
+    const device = setup();
+    const handlers = { onState: vi.fn(), onSpeechStart: vi.fn(), onSpeechEnd: vi.fn(), onText: vi.fn(), onError: vi.fn() };
+    const loop = new VoiceLoop("voice", handlers);
+    await loop.start();
+    let audioMs = 0;
+    // Six missed finals were 21–92ms beyond local VAD's end; one ended before it.
+    for (const [index, skew] of [92, 51, -318, 71, 21, 41, 91].entries()) {
+      for (let i = 0; i < 3; i++) device.frame(16000);
+      audioMs += 150;
+      device.partial("正在讲话", audioMs);
+      for (let i = 0; i < 12; i++) device.frame(0);
+      audioMs += 600;
+      for (let i = 0; i < 20; i++) device.frame(0); // delayed final, same audio timestamp
+      device.transcript(`第${index + 1}句`, audioMs + skew);
+      device.transcript(`第${index + 1}句`, audioMs + skew); // repeated ASR result
+      audioMs += 1000;
+    }
+    expect(handlers.onText.mock.calls).toEqual(Array.from({ length: 7 }, (_, i) => [`第${i + 1}句`]));
+    expect(handlers.onError).not.toHaveBeenCalled();
+    loop.stop();
+  });
+
+  it("bounds endpoint tolerance and still rejects unrelated text outside a local speech window", async () => {
+    const device = setup();
+    const handlers = { onState: vi.fn(), onSpeechStart: vi.fn(), onSpeechEnd: vi.fn(), onText: vi.fn(), onError: vi.fn() };
+    const loop = new VoiceLoop("voice", handlers);
+    await loop.start();
+    device.transcript("无本地开口", 100);
+    for (let i = 0; i < 3; i++) device.frame(16000);
+    for (let i = 0; i < 12; i++) device.frame(0); // offset=750ms
+    device.transcript("超出容差", 951);
+    device.transcript("……", 800);
+    expect(handlers.onSpeechStart).not.toHaveBeenCalled();
+    device.transcript("边界内", 950);
+    expect(handlers.onText.mock.calls).toEqual([["边界内"]]);
+    for (let i = 0; i < 20; i++) device.frame(0);
+    for (let i = 0; i < 3; i++) device.frame(16000);
+    device.transcript("旧句迟到", 950);
+    expect(handlers.onText).toHaveBeenCalledOnce();
+    expect(handlers.onSpeechStart).toHaveBeenCalledOnce();
+    loop.stop();
+  });
+
   it("distinguishes rejected recognition from stalled capture without logging speech content", async () => {
     vi.useFakeTimers();
     const debug = vi.spyOn(console, "debug").mockImplementation(() => undefined);

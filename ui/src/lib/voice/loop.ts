@@ -3,6 +3,10 @@ import { claimVoice, voiceConfigPending, voiceConnection, voiceFetch, type Voice
 import { VadGate } from "./vad";
 
 const SAMPLE_RATE = 16000;
+// Local 50ms energy frames and ASR's endpoint estimates do not end at exactly
+// the same sample. Native logs showed 21–92ms skew rejecting six real finals.
+// Bound the matching tolerance; this does not wait or relax speech detection.
+const ASR_ENDPOINT_TOLERANCE_MS = 200;
 /** 50ms 一块，与 VAD 的决策节奏对齐。 */
 const BYTES_PER_FRAME = (SAMPLE_RATE * 50) / 1000 * 2;
 export type VoiceLoopState = "connecting" | "listening" | "transcribing";
@@ -237,7 +241,7 @@ export class VoiceLoop {
     if (this.speechStartMs < 0) return "no_local_onset";
     if (!Number.isFinite(end)) return "invalid_timestamp";
     if (end < this.speechStartMs - 200) return "before_local_onset";
-    if (end > this.speechEndMs) return "after_local_end";
+    if (end > this.speechEndMs + ASR_ENDPOINT_TOLERANCE_MS) return "after_local_end";
     if (end <= this.lastTranscriptEndMs) return "already_consumed";
     if (!/[\p{L}\p{N}]/u.test(text)) return "no_words";
   }
