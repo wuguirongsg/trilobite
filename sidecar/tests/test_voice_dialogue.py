@@ -43,7 +43,7 @@ def test_audio_starts_before_llm_finishes_and_only_public_text_is_spoken(service
             assert inference.reasoning_effort == "none"
             return SimpleNamespace(astream=astream)
         monkeypatch.setattr(module, "get_llm", get_llm)
-        async def audio(_key, _config, text):
+        async def audio(_key, _config, text, **_kwargs):
             assert "SECRET" not in text
             try:
                 yield b"\x01\x00"
@@ -78,7 +78,7 @@ def test_cancellation_closes_both_streams_including_blocked_workers(service, mon
                     yield SimpleNamespace(content="后续。" * 100)
             finally:
                 llm_closed.set()
-        async def audio(*_args):
+        async def audio(*_args, **_kwargs):
             try:
                 yield b"\x01\x00"
                 if stage == "tts":
@@ -113,7 +113,7 @@ def test_model_failure_does_not_hang_tts_waiting_for_sentence(service, monkeypat
 def test_dialogue_http_auth_stream_shape_and_lease_release(service, monkeypatch):
     async def astream(_messages):
         yield SimpleNamespace(content="你好。")
-    async def audio(*_args):
+    async def audio(*_args, **_kwargs):
         yield b"\x01\x00"
         yield b"\x02\x00"
     monkeypatch.setattr(module, "get_llm", lambda *_a, **_k: SimpleNamespace(astream=astream))
@@ -136,6 +136,8 @@ def test_sentence_split_bounds_and_history_contract():
     assert module.take_sentence("先看看，后半句") == ("", "先看看，后半句")
     assert module.take_sentence("你好。后续") == ("你好。", "后续")
     assert len(module.take_sentence("长" * 100)[0]) == 80
+    assert len(module.take_sentence("长" * 100, first=True)[0]) == 24
+    assert module.take_sentence("你好，接着回答", first=True) == ("你好，", "接着回答")
     assert module.take_sentence("尾句", final=True) == ("尾句", "")
     with pytest.raises(ValueError):
         DialogueRequest(request_id="r", window_id="main", messages=[{"role": "system", "content": "增权"}])
@@ -150,7 +152,7 @@ def test_stream_cancel_releases_reserved_job_and_closes_upstream(service, monkey
                 await asyncio.Event().wait()
             finally:
                 closed.set()
-        async def audio(*_args):
+        async def audio(*_args, **_kwargs):
             yield b"\x01\x00"
         monkeypatch.setattr(module, "get_llm", lambda *_a, **_k: SimpleNamespace(astream=astream))
         monkeypatch.setattr(module, "synthesize_stream", audio)
@@ -161,6 +163,34 @@ def test_stream_cancel_releases_reserved_job_and_closes_upstream(service, monkey
         await routes.cancel(request())
         assert closed.is_set() and not service.jobs
         await stream.aclose()
+    asyncio.run(exercise())
+
+
+def test_first_short_phrase_starts_tts_before_full_sentence_and_reuses_client(service, monkeypatch):
+    async def exercise():
+        finish = asyncio.Event()
+        clients = []
+        phrase = "这" * 30
+        async def astream(_messages):
+            yield SimpleNamespace(content=phrase)
+            await finish.wait()
+            yield SimpleNamespace(content="。")
+        async def audio(_key, _config, text, *, client):
+            clients.append(client)
+            yield b"\x01\x00"
+        monkeypatch.setattr(module, "get_llm", lambda *_a, **_k: SimpleNamespace(astream=astream))
+        monkeypatch.setattr(module, "synthesize_stream", audio)
+        events = module.reply_events(request(), service)
+        first = await anext(events)
+        assert first["type"] == "sentence" and first["text"] == phrase[:24]
+        assert first["model_first_token_ms"] is not None
+        audio_event = await anext(events)
+        assert audio_event["type"] == "audio" and audio_event["tts_elapsed_ms"] >= 0
+        assert not finish.is_set()
+        finish.set()
+        rest = [event async for event in events]
+        assert rest[-1]["type"] == "done"
+        assert len(clients) == 2 and clients[0] is clients[1] and clients[0].is_closed
     asyncio.run(exercise())
 
 

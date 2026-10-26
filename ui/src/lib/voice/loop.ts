@@ -47,7 +47,7 @@ export function rmsOf(bytes: ArrayBuffer): number {
   return Math.sqrt(sum / samples.length);
 }
 
-/** Persistent streaming recognition; local VAD only owns interruption timing. */
+/** A local onset is provisional; ASR text confirms it before cancelling speech. */
 export class VoiceLoop {
   private stream?: MediaStream;
   private context?: AudioContext;
@@ -60,6 +60,10 @@ export class VoiceLoop {
   private stopped = false;
   private samples = 0;
   private speechStartMs = -1;
+  private speechEndMs = Number.POSITIVE_INFINITY;
+  private speechConfirmed = false;
+  private lastTranscriptEndMs = -1;
+  private partial?: { text: string; end: number };
   private resolved?: VoiceConnection;
 
   constructor(private readonly conversationId: string, private readonly handlers: VoiceLoopHandlers) {}
@@ -127,11 +131,20 @@ export class VoiceLoop {
             this.rejectReady = undefined;
             resolve();
           } else if (message.type === "partial") {
-            this.handlers.onPartial?.(String(message.text ?? ""));
+            const text = String(message.text ?? "");
+            const end = message.end_time == null ? NaN : Number(message.end_time);
+            this.partial = { text, end };
+            this.confirmSpeech(text, end);
+            this.handlers.onPartial?.(text);
           } else if (message.type === "transcript") {
             // Ignore late results from a previous utterance after a new onset.
-            if (this.speechStartMs >= 0 && Number(message.end_time) >= this.speechStartMs - 200) {
-              this.handlers.onText(String(message.text ?? "").trim());
+            const text = String(message.text ?? "").trim();
+            const end = Number(message.end_time);
+            if (this.confirmSpeech(text, end) && end > this.lastTranscriptEndMs) {
+              this.lastTranscriptEndMs = end;
+              console.debug("[voice] recognition_final", { audio_tail_ms: Math.max(0, Math.round(this.samples / 16 - end)) });
+              this.handlers.onText(text);
+              this.speechConfirmed = false;
             }
           } else if (message.type === "error") {
             this.fail(message.message ?? "语音识别失败，请重试");
@@ -183,6 +196,20 @@ export class VoiceLoop {
     this.handlers.onError(message);
   }
 
+  private confirmSpeech(text: string, end: number): boolean {
+    // Energy alone cannot distinguish a key tap, a chair or an actual word.
+    // Timestamped partial text allows early interruption without waiting for
+    // ASR's final punctuation/second pass, and rejects stale previous speech.
+    if (this.speechStartMs < 0 || !Number.isFinite(end)
+      || end < this.speechStartMs - 200 || end > this.speechEndMs || end <= this.lastTranscriptEndMs
+      || !/[\p{L}\p{N}]/u.test(text)) return false;
+    if (!this.speechConfirmed) {
+      this.speechConfirmed = true;
+      this.handlers.onSpeechStart(this.playing);
+    }
+    return true;
+  }
+
   private onPcm(bytes: ArrayBuffer) {
     if (this.socket?.readyState !== WebSocket.OPEN || this.socket.bufferedAmount > 32000) {
       this.fail("语音网络跟不上录音，请重新开始");
@@ -193,8 +220,13 @@ export class VoiceLoop {
       const event = this.gate.push(rmsOf(frame));
       if (event === "started") {
         this.speechStartMs = this.samples / 16 - 150;
-        this.handlers.onSpeechStart(this.playing);
-      } else if (event === "ended") this.handlers.onSpeechEnd();
+        this.speechEndMs = Number.POSITIVE_INFINITY;
+        this.speechConfirmed = false;
+        if (this.partial) this.confirmSpeech(this.partial.text, this.partial.end);
+      } else if (event === "ended") {
+        this.speechEndMs = this.samples / 16;
+        if (this.speechConfirmed) this.handlers.onSpeechEnd();
+      }
       this.socket.send(frame);
     }
   }

@@ -11,6 +11,8 @@ export interface DialogueEvent {
   sample_rate?: number;
   message?: string;
   elapsed_ms?: number;
+  model_first_token_ms?: number;
+  tts_elapsed_ms?: number;
 }
 
 /** Network chunk boundaries can split JSON, UTF-8 characters and PCM records. */
@@ -119,10 +121,10 @@ export class VoiceDialogue {
           sentences.set(event.segment!, event.text ?? "");
           generated += event.text ?? "";
           this.handlers.onText(generated);
-          console.debug("[voice] sentence", { elapsed_ms: event.elapsed_ms });
+          console.debug("[voice] sentence", { elapsed_ms: event.elapsed_ms, model_first_token_ms: event.model_first_token_ms });
         } else if (event.type === "audio") {
           if (event.sample_rate !== 24000 || !event.pcm) throw new Error("语音音频格式无效");
-          if (!turn.hadAudio) console.debug("[voice] first_audio", { reply_ms: Math.round(performance.now() - started) });
+          if (!turn.hadAudio) console.debug("[voice] first_audio", { reply_ms: Math.round(performance.now() - started), tts_ms: event.tts_elapsed_ms });
           turn.hadAudio = true;
           const pcm = Uint8Array.from(atob(event.pcm), (char) => char.charCodeAt(0));
           await this.player.append(pcm, signal);

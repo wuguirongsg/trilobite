@@ -21,6 +21,13 @@ function last(events: string[]): string {
 }
 
 describe("VadGate in a quiet room", () => {
+  it("does not decay into a hair trigger after prolonged near-silence", () => {
+    const gate = new VadGate(DEFAULT_VAD_OPTIONS, FLOOR);
+    feed(gate, 0, 600);
+    expect(gate.threshold).toBeGreaterThanOrEqual(0.003);
+    expect(feed(gate, 0.0015, 10).every((event) => event === "silence")).toBe(true);
+    expect(last(feed(gate, 0.01, 3))).toBe("started");
+  });
   it("stays silent on steady background noise", () => {
     const gate = new VadGate(DEFAULT_VAD_OPTIONS, FLOOR);
     expect(feed(gate, FLOOR, 40).every((event) => event === "silence")).toBe(true);

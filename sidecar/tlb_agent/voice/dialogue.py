@@ -5,6 +5,7 @@ import asyncio
 import base64
 import contextlib
 import time
+import httpx
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
@@ -14,15 +15,15 @@ from .models import DialogueRequest, VoiceError
 from .providers import synthesize_stream
 
 PROMPT = """你是小 T，正在和用户实时语音对话。直接用简短自然的中文口语回答，通常一到三句。
-第一句尽快切入内容，使用短句和正常标点，不用 Markdown、代码块或列表。
+第一句尽量用8到16字直接切入回答，不说空泛的等待提示；使用短句和正常标点，不用 Markdown、代码块或列表。
 当前是语音链路验证模式：只掌握本次语音会话提供的记录，尚未连接历史记忆、工程资料或 B 智能体。
 不要声称看过项目、查过历史或已执行任务；用户请求这些能力时如实说明尚未接入。
 记录中标注被打断的回复不代表用户听到了完整内容。"""
 
 
-def take_sentence(buffer: str, *, final: bool = False) -> tuple[str, str]:
+def take_sentence(buffer: str, *, final: bool = False, first: bool = False) -> tuple[str, str]:
     for index, char in enumerate(buffer):
-        if char in "。！？!?；;\n" or (index >= 7 and char in "，,:：") or index >= 79:
+        if char in "。！？!?；;\n" or (index >= (2 if first else 7) and char in "，,:：") or index >= (23 if first else 79):
             return buffer[:index + 1].strip(), buffer[index + 1:]
     return (buffer.strip(), "") if final else ("", buffer)
 
@@ -53,24 +54,33 @@ async def reply_events(req: DialogueRequest, service):
     sentences: asyncio.Queue[str | None] = asyncio.Queue(maxsize=4)
     events: asyncio.Queue[dict | None] = asyncio.Queue(maxsize=16)
     started = time.monotonic()
+    first_token_ms = None
+    # A reply's phrases share the HTTP connection instead of paying a new TLS
+    # handshake for every phrase. The client closes on completion or interruption.
+    client = None
 
     async def generate():
+        nonlocal first_token_ms
         buffer, total = "", 0
+        emitted = 0
         stream = llm.astream(messages)
         try:
             async for chunk in stream:
                 text = public_text(chunk.content)
+                if text.strip() and first_token_ms is None:
+                    first_token_ms = int((time.monotonic() - started) * 1000)
                 if total + len(text) > 1200:
                     raise VoiceError("reply_too_long", "语音回复过长，请缩短问题后重试")
                 total += len(text)
                 buffer += text
                 while True:
-                    sentence, rest = take_sentence(buffer)
+                    sentence, rest = take_sentence(buffer, first=emitted == 0)
                     if not sentence and rest == buffer:
                         break
                     buffer = rest
                     if sentence:
                         await sentences.put(sentence)
+                        emitted += 1
             if buffer.strip():
                 await sentences.put(buffer.strip())
             if not total:
@@ -80,16 +90,20 @@ async def reply_events(req: DialogueRequest, service):
             await stream.aclose()
 
     async def synthesize_sentences():
+        nonlocal client
         segment = 0
         while (text := await sentences.get()) is not None:
             segment += 1
             await events.put({"type": "sentence", "segment": segment, "text": text,
-                              "elapsed_ms": int((time.monotonic() - started) * 1000)})
-            stream = synthesize_stream(service.settings.tlb_voice_doubao_api_key, service.config.doubao, text)
+                              "elapsed_ms": int((time.monotonic() - started) * 1000), "model_first_token_ms": first_token_ms})
+            tts_started = time.monotonic()
+            if client is None:
+                client = httpx.AsyncClient(timeout=httpx.Timeout(20, connect=10))
+            stream = synthesize_stream(service.settings.tlb_voice_doubao_api_key, service.config.doubao, text, client=client)
             try:
                 async for pcm in stream:
                     await events.put({"type": "audio", "segment": segment, "pcm": base64.b64encode(pcm).decode(),
-                                      "sample_rate": 24000})
+                                      "sample_rate": 24000, "tts_elapsed_ms": int((time.monotonic() - tts_started) * 1000)})
             finally:
                 await stream.aclose()
             service.tested["tts"] = "verified"
@@ -126,6 +140,8 @@ async def reply_events(req: DialogueRequest, service):
             if task is not None:
                 task.cancel()
         await asyncio.gather(*(t for t in (pending_event, producer, consumer) if t is not None), return_exceptions=True)
+        if client is not None:
+            await client.aclose()
 
 
 async def encoded_reply(req: DialogueRequest, service):

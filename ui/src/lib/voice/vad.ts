@@ -3,7 +3,7 @@
  *
  * 为什么不能用一个固定能量阈值：
  * 实测回声残留极不稳定（播放期能量在底噪的 0.2 ~ 1.7 倍之间跳），
- * 而人声穿透约 2.2 ~ 4.1 倍。这两个区间有重叠，任何写死的门限都会在
+ * 而人声穿透约 2.2 ~ 4.1 倍。房间和设备变化时，固定绝对门限可能在
  * 某些房间里自触发、在另一些房间里听不到人声。
  *
  * 所以这里有两个互相独立的基线：
@@ -17,7 +17,7 @@
  * 语音尾巴在门限附近抖动就会反复开关。
  */
 
-/** 每帧采样间隔，与 pcmCapture 的 20ms 分包无关，这里是 VAD 自己的决策节奏。 */
+/** 连续采集与 VAD 都以 50ms 为一帧。 */
 export const VAD_FRAME_MS = 50;
 
 export interface VadOptions {
@@ -50,6 +50,9 @@ export type VadEvent = "silence" | "started" | "speaking" | "ended";
  * 吸收成底噪。0.1 对应约 500ms 时间常数，一轮播报内足够收敛。
  */
 const NOISE_ALPHA = 0.1;
+// In near-silence the adaptive baseline used to decay to zero, making tiny
+// environmental sounds exceed the relative threshold. Keep a small RMS floor.
+const MIN_NOISE_RMS = 0.001;
 
 export class VadGate {
   private noise: number;
@@ -63,8 +66,8 @@ export class VadGate {
     private readonly options: VadOptions = DEFAULT_VAD_OPTIONS,
     initialNoise = 0.004,
   ) {
-    this.noise = initialNoise;
-    this.playingNoise = initialNoise;
+    this.noise = Math.max(initialNoise, MIN_NOISE_RMS);
+    this.playingNoise = this.noise;
   }
 
   /** 当前静默基线，调试与界面展示用。 */
@@ -143,7 +146,7 @@ export class VadGate {
 
   /** 只有确认是静音的帧才允许进入基线，否则说话声会被吸收成底噪。 */
   private absorb(rms: number): void {
-    if (this.playing) this.playingNoise = this.playingNoise * (1 - NOISE_ALPHA) + rms * NOISE_ALPHA;
-    else this.noise = this.noise * (1 - NOISE_ALPHA) + rms * NOISE_ALPHA;
+    if (this.playing) this.playingNoise = Math.max(MIN_NOISE_RMS, this.playingNoise * (1 - NOISE_ALPHA) + rms * NOISE_ALPHA);
+    else this.noise = Math.max(MIN_NOISE_RMS, this.noise * (1 - NOISE_ALPHA) + rms * NOISE_ALPHA);
   }
 }

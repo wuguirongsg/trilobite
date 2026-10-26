@@ -220,11 +220,13 @@ async def asr(socket: WebSocket):
                             service.tested["asr"] = "verified"
                             await socket.send_json({"type": "transcript", "capture_id": capture_id,
                                                     "text": text, "end_time": end})
-                        current = "".join(str(u.get("text") or "") for u in utterances
-                                          if isinstance(u, dict) and u.get("definite") is not True)
+                        unstable = [u for u in utterances if isinstance(u, dict) and u.get("definite") is not True]
+                        current = "".join(str(u.get("text") or "") for u in unstable)
                         if current != partial:
                             partial = current
-                            await socket.send_json({"type": "partial", "capture_id": capture_id, "text": current})
+                            end_times = [u["end_time"] for u in unstable if isinstance(u.get("end_time"), (int, float))]
+                            await socket.send_json({"type": "partial", "capture_id": capture_id, "text": current,
+                                                    "end_time": max(end_times) if end_times else None})
                     if last:
                         finished.set()
                         return

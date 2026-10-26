@@ -54,6 +54,7 @@ function setup() {
   return { track, context,
     frame: (value: number) => processor.port.onmessage?.({ data: { type: "pcm", bytes: new Int16Array(800).fill(value).buffer } }),
     transcript: (text: string, end_time: number) => socket.onmessage?.({ data: JSON.stringify({ type: "transcript", capture_id: captureId, text, end_time }) }),
+    partial: (text: string, end_time: number) => socket.onmessage?.({ data: JSON.stringify({ type: "partial", capture_id: captureId, text, end_time }) }),
     socket: () => socket,
   };
 }
@@ -66,6 +67,8 @@ describe("continuous microphone integration", () => {
     await loop.start();
     loop.setPlaying(true);
     for (let i = 0; i < 3; i++) device.frame(16000);
+    expect(handlers.onSpeechStart).not.toHaveBeenCalled();
+    device.partial("第一", 150);
     expect(handlers.onSpeechStart).toHaveBeenCalledWith(true);
     for (let i = 0; i < 12; i++) device.frame(0);
     device.transcript("第一句", 150);
@@ -80,5 +83,42 @@ describe("continuous microphone integration", () => {
     expect(device.socket().close).toHaveBeenCalledOnce();
     expect(device.context.close).toHaveBeenCalledOnce();
     expect(device.socket().onmessage).toBeNull();
+  });
+
+  it("does not cancel playback for energetic noise without recognized speech", async () => {
+    const device = setup();
+    const handlers = { onState: vi.fn(), onSpeechStart: vi.fn(), onSpeechEnd: vi.fn(), onText: vi.fn(), onError: vi.fn() };
+    const loop = new VoiceLoop("voice", handlers);
+    await loop.start();
+    loop.setPlaying(true);
+    for (let i = 0; i < 6; i++) device.frame(16000); // 300ms chair/key noise
+    device.partial("……", 300);
+    for (let i = 0; i < 12; i++) device.frame(0);
+    expect(handlers.onSpeechStart).not.toHaveBeenCalled();
+    expect(handlers.onSpeechEnd).not.toHaveBeenCalled();
+    expect(handlers.onText).not.toHaveBeenCalled();
+    for (let i = 0; i < 3; i++) device.frame(16000);
+    device.partial("等等", 1050);
+    expect(handlers.onSpeechStart).toHaveBeenCalledOnce();
+    expect(handlers.onSpeechStart).toHaveBeenCalledWith(true);
+    loop.stop();
+  });
+
+  it("can confirm a partial received before local onset, but ignores old text", async () => {
+    const device = setup();
+    const handlers = { onState: vi.fn(), onSpeechStart: vi.fn(), onSpeechEnd: vi.fn(), onText: vi.fn(), onError: vi.fn() };
+    const loop = new VoiceLoop("voice", handlers);
+    await loop.start();
+    loop.setPlaying(true);
+    device.frame(16000);
+    device.partial("停", 100);
+    device.frame(16000); device.frame(16000);
+    expect(handlers.onSpeechStart).toHaveBeenCalledOnce();
+    device.transcript("停", 150);
+    for (let i = 0; i < 12; i++) device.frame(0);
+    for (let i = 0; i < 3; i++) device.frame(16000);
+    device.partial("停", 150); // previous utterance's late packet
+    expect(handlers.onSpeechStart).toHaveBeenCalledOnce();
+    loop.stop();
   });
 });
