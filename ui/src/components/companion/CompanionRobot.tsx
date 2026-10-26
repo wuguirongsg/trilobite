@@ -112,14 +112,15 @@ function traceRoundedRect(
   target.quadraticCurveTo(x, y, x + r, y);
 }
 
-/** 圆角前截面向低矮的后截面收拢，形成CRT显示器的圆润楔形背壳。 */
+/** 按四分之一椭圆弧收拢截面：前肩饱满、后端圆滑，避免S形内凹细尾。 */
 function createTaperedShellGeometry(): THREE.BufferGeometry {
   const points = 96;
   const vertices: number[] = [];
   const indices: number[] = [];
   for (let ring = 0; ring <= BODY.segments; ring += 1) {
-    const t = ring / BODY.segments;
-    const taper = t * t * (3 - 2 * t);
+    const angle = ring / BODY.segments * Math.PI / 2;
+    const t = Math.sin(angle);
+    const taper = 1 - Math.cos(angle);
     const width = BODY.width - 1.9 * taper;
     const top = BODY.height / 2 - 1.4 * taper;
     const bottom = -BODY.height / 2 + 0.25 * taper;
