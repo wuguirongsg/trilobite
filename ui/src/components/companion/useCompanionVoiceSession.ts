@@ -5,7 +5,14 @@
  * 要改字、要重发，用展开后的文字界面，那是另一条路。
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { COMPANION_HOME_ID, ensureCompanionBHome, submitCompanionUserMessage } from "./companionMessagesClient";
+import {
+  COMPANION_HOME_ID,
+  createCompanionBConversation,
+  ensureCompanionBHome,
+  isBConversation,
+  submitCompanionUserMessage,
+} from "./companionMessagesClient";
+import { getConvIndexSync, refreshConvIndex } from "../agent/convStorage";
 import { useCompanionRunTrace } from "./CompanionRunTrace";
 import { reduceVoiceSession, type VoiceSessionState } from "./voiceSession";
 import { interruptVoicePlayback } from "../../lib/voice/controller";
@@ -26,6 +33,21 @@ function reasonOf(cause: unknown): string {
   return "发送失败，请稍后重试";
 }
 
+/**
+ * 语音要落在一条**可写**的 B 会话里。
+ *
+ * home（companion:b:home）是 B 的自主对话，后端对发往它的用户消息直接回
+ * 409 legacy_home_readonly——语音往那里发必然失败。所以取最近一条普通 B 会话，
+ * 一条都没有时新建一条。复用最近那条是为了让语音和文字接着同一个上下文聊。
+ */
+async function resolveVoiceConversation(): Promise<string> {
+  await ensureCompanionBHome();
+  await refreshConvIndex();
+  const writable = getConvIndexSync()
+    .filter((meta) => isBConversation(meta) && meta.id !== COMPANION_HOME_ID);
+  return writable[0]?.id ?? (await createCompanionBConversation()).id;
+}
+
 export interface CompanionVoiceSession {
   state: VoiceSessionState;
   error: string;
@@ -36,21 +58,25 @@ export interface CompanionVoiceSession {
 export function useCompanionVoiceSession(conversationId: string = COMPANION_HOME_ID): CompanionVoiceSession {
   const [state, setState] = useState<VoiceSessionState>("idle");
   const [error, setError] = useState("");
+  const [target, setTarget] = useState(conversationId);
   const loop = useRef<VoiceLoop | null>(null);
+  // 目标会话要等解析后才确定，而转写回调是异步的：用 ref 让回调始终读到最新值。
+  const targetRef = useRef(conversationId);
   // 会话没开时不必轮询：挂件长期开着，空转的代价是实打实的。
-  const trace = useCompanionRunTrace(state === "idle" ? null : conversationId, "b");
+  const trace = useCompanionRunTrace(state === "idle" ? null : target, "b");
 
   const deliver = useCallback(async (text: string) => {
     try {
-      // 挂件模式下用户可能从没展开过工作台，home 会话就不存在。
-      // 这里兜一次：幂等，已存在时几乎不花时间。
-      await ensureCompanionBHome();
-      await submitCompanionUserMessage({ conversationId, content: text, requestId: crypto.randomUUID() });
+      await submitCompanionUserMessage({
+        conversationId: targetRef.current,
+        content: text,
+        requestId: crypto.randomUUID(),
+      });
     } catch (failure) {
       setError(reasonOf(failure));
       setState((current) => reduceVoiceSession(current, { type: "reply_end" }));
     }
-  }, [conversationId]);
+  }, []);
 
   const toggle = useCallback(() => {
     if (loop.current) {
@@ -63,16 +89,19 @@ export function useCompanionVoiceSession(conversationId: string = COMPANION_HOME
     setError("");
     setState("listening");
     void (async () => {
+      let writable: string;
       try {
-        // 先确保会话存在再开麦：否则第一句话会以「发送失败」收场，
-        // 而用户根本无从知道原因是伙伴会话还没建出来。
-        await ensureCompanionBHome();
+        // 先定好落到哪条会话再开麦：否则第一句话会以 409 收场，
+        // 而用户根本无从知道原因是「home 只读」。
+        writable = await resolveVoiceConversation();
       } catch (cause) {
         setError(reasonOf(cause));
         setState("idle");
         return;
       }
-      const instance = new VoiceLoop(conversationId, {
+      targetRef.current = writable;
+      setTarget(writable);
+      const instance = new VoiceLoop(writable, {
         onSpeechStart: (interrupting) => {
           // 用户开口优先于任何播报：先把播报停掉，再进入听。
           if (interrupting) interruptVoicePlayback();
@@ -93,7 +122,7 @@ export function useCompanionVoiceSession(conversationId: string = COMPANION_HOME
         setState("idle");
       }
     })();
-  }, [conversationId, deliver]);
+  }, [deliver]);
 
   useEffect(() => {
     if (state === "idle") return;

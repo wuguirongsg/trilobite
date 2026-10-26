@@ -132,6 +132,10 @@ html.companion-compact body {
   color: #d9f7ef;
   font-size: 10px;
   line-height: 16px;
-  white-space: nowrap;
+  /* 错误信息常常长过挂件宽度：nowrap 会把后半句裁掉，等于没有提示。 */
+  max-width: calc(100% - 12px);
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
   pointer-events: none;
 }
