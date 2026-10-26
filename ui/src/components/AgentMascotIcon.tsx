@@ -1,7 +1,7 @@
-import agentIcon from "../assets/trilobite-agent.svg";
+import agentIcon from "../assets/trilobite-agent-soft.svg";
 import companionIcon from "../assets/trilobite-companion.svg";
 
-/** Transparent pixel mascots traced from the original designs. Labels live on their controls. */
+/** Rounded main mascot and original pixel companion. Labels live on their controls. */
 export function AgentMascotIcon({
   size = 24,
   variant = "agent",
