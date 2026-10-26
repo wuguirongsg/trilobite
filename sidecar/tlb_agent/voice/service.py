@@ -43,7 +43,19 @@ class VoiceService:
                 "allowed": self.settings.tlb_voice_allowed,
                 "key_loaded": bool(self.settings.tlb_voice_doubao_api_key),
                 "asr": self.tested["asr"], "tts": self.tested["tts"],
-                "busy": bool(self.jobs or self.captures)}
+                # busy 只表示有合成任务在跑；采音单独用 capturing 表达。
+                # 合成与采音要能并存（全双工），所以不能再合成为一个 busy。
+                "busy": bool(self.jobs), "capturing": bool(self.captures)}
+
+    def assert_can_synthesize(self):
+        """采音期间允许合成（全双工），但同一时刻只允许一个合成任务。"""
+        if self.jobs:
+            raise VoiceError("busy", "正在生成语音，请先停止", 409)
+
+    def assert_can_capture(self):
+        """合成期间允许继续采音（全双工），但同一时刻只允许一路识别。"""
+        if self.asr_lock.locked():
+            raise VoiceError("busy", "另一窗口正在使用语音", 409)
 
     def cancel(self, request_id: str):
         task = self.jobs.get(request_id)

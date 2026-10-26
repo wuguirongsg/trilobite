@@ -62,8 +62,7 @@ async def cancel(req: VoiceRequest):
 
 async def run_job(request_id: str, request: Request, factory):
     service = get_voice_service()
-    if service.jobs or service.captures:
-        raise VoiceError("busy", "正在录音或生成语音，请先停止", 409)
+    service.assert_can_synthesize()
     task = asyncio.create_task(factory())
     service.jobs[request_id] = task
 
@@ -124,8 +123,7 @@ async def asr(socket: WebSocket):
         service.require_ready()
         if start.audio != {"sample_rate": 16000, "channels": 1, "encoding": "pcm_s16le"}:
             raise VoiceError("invalid_audio", "音频需要16kHz单声道PCM16")
-        if service.asr_lock.locked() or service.jobs:
-            raise VoiceError("busy", "另一窗口正在使用语音", 409)
+        service.assert_can_capture()
         await service.asr_lock.acquire()
         owned = True
         service.captures.add(task)
