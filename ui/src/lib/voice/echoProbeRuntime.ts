@@ -9,15 +9,23 @@
  * stream 和 AudioContext 全关掉，是一次性对象，满足不了「边播边录」。
  */
 import { requestIdentity, voiceConnection, voiceFetch } from "./client";
-import { runEchoProbe, rms, type EchoProbeResult } from "./echoProbe";
+import { runEchoProbe, rms, type EchoProbePhase, type EchoProbeResult } from "./echoProbe";
 
-/** 足够长到能覆盖 1.5s 测量窗口，又不至于让人等太久。 */
-const PROBE_TEXT = "这是一段用来测试回声的语音，我会持续说几句话。请保持安静，不要出声。";
+/**
+ * 要盖住「静默段 1.2s + 说话段 1.4s + 预热」，所以文本得够长。
+ * 约 60 字中文，正常语速下 10 秒以上，留足余量。
+ */
+const PROBE_TEXT =
+  "这是一段用来测试回声的语音，我会持续说比较长的一段时间。" +
+  "前半段请你保持安静，后半段请随便说一句话，说什么都可以，我要确认你说的话能不能被听见。";
 const SAMPLE_INTERVAL_MS = 50;
 /** 起播到扬声器真正出声还有几十毫秒，跳过这段避免把静音算成播放期能量。 */
 const WARMUP_MS = 250;
 
-export async function probeEcho(signal: AbortSignal): Promise<EchoProbeResult> {
+export async function probeEcho(
+  signal: AbortSignal,
+  onPhase?: (phase: EchoProbePhase) => void,
+): Promise<EchoProbeResult> {
   if (!navigator.mediaDevices?.getUserMedia) throw new Error("当前窗口不支持麦克风采集");
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
@@ -70,7 +78,7 @@ export async function probeEcho(signal: AbortSignal): Promise<EchoProbeResult> {
   };
 
   try {
-    return await runEchoProbe({ measure, preparePlayback }, signal);
+    return await runEchoProbe({ measure, preparePlayback, onPhase }, signal);
   } finally {
     stream.getTracks().forEach((track) => track.stop());
     source.disconnect();

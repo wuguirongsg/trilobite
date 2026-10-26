@@ -4,7 +4,7 @@ import { api } from "../../lib/tauri";
 import { applyVoiceConfig, getVoiceContext, setVoiceConfig, voiceConnection, voiceFetch, voiceStatus, type VoiceConfig, type VoiceContext, type VoiceStatus } from "../../lib/voice/client";
 import { resumeVoice, stopVoice, testVoiceOutput, useVoiceStore, type VoiceTone } from "../../lib/voice/controller";
 import { probeEcho } from "../../lib/voice/echoProbeRuntime";
-import type { EchoProbeResult } from "../../lib/voice/echoProbe";
+import type { EchoProbePhase, EchoProbeResult } from "../../lib/voice/echoProbe";
 import { VoiceControls } from "../agent/VoiceControls";
 
 export function SettingsVoiceTab() {
@@ -18,6 +18,7 @@ export function SettingsVoiceTab() {
   const [testTone, setTestTone] = useState<VoiceTone>("自然");
   const [echo, setEcho] = useState<EchoProbeResult | null>(null);
   const [echoBusy, setEchoBusy] = useState(false);
+  const [echoPhase, setEchoPhase] = useState<EchoProbePhase | null>(null);
   const speech = useVoiceStore();
   async function refresh() {
     const saved = await getVoiceContext();
@@ -120,18 +121,23 @@ export function SettingsVoiceTab() {
         <button className={button} disabled={!ready || busy || echoBusy}
           onClick={() => {
             setEchoBusy(true); setEcho(null); setMessage("");
-            void probeEcho(new AbortController().signal).then(setEcho)
+            void probeEcho(new AbortController().signal, setEchoPhase).then(setEcho)
               .catch((error) => setMessage(error instanceof Error ? error.message : "回声自检失败"))
-              .finally(() => setEchoBusy(false));
+              .finally(() => { setEchoBusy(false); setEchoPhase(null); });
           }}>{echoBusy ? "自检中…" : "回声自检"}</button>
         <button className={button} onClick={() => { stopVoice(); void voiceStatus().then(setRuntime).catch(() => undefined); }}>停止播放</button>
         {speech.phase === "ready" && <button className={button} onClick={resumeVoice}>播放语音</button>}
         <button className={button} onClick={() => void voiceStatus().then(setRuntime).catch(() => setMessage("服务不可用"))}>刷新测试状态</button></div>
-      {echo && <p role="status" className={`text-xs ${echo.verdict === "leak" ? "text-amber-600" : "text-on-surface-variant"}`}>
-        回声自检：{echo.verdict === "ok" ? "通过，播报时自己的声音没有被收回来"
+      {echoPhase === "echo" && <p role="status" className="text-xs text-on-surface-variant">保持安静，正在测播放时的回声…</p>}
+      {echoPhase === "speak" && <p role="status" className="text-xs text-amber-600">现在请随便说一句话，我需要确认你的声音能被我听见。</p>}
+      {echo && <p role="status" className={`text-xs ${echo.verdict === "leak" || echo.verdict === "muted" ? "text-amber-600" : "text-on-surface-variant"}`}>
+        回声自检：{echo.verdict === "ok" ? "通过，播报时你说话仍然能被听见"
           : echo.verdict === "leak" ? "检测到漏音，播报时麦克风收到了自己的声音"
-          : "环境太静，无法判断，请在有正常环境音的房间重测"}
-        （播放期麦克风能量为底噪的 {Number.isFinite(echo.ratio) ? echo.ratio.toFixed(1) : "∞"} 倍{echo.completed ? "" : "；探针未完整跑完"}）
+          : echo.verdict === "muted" ? "播放期间麦克风被压制了，你说话它也听不见"
+          : "无法判断，请在有正常环境音的房间重测，并在第二段真的开口说话"}
+        （播放期约底噪的 {Number.isFinite(echo.ratio) ? echo.ratio.toFixed(1) : "∞"} 倍
+        {echo.voiceRatio === null ? "" : `，人声约播放期的 ${Number.isFinite(echo.voiceRatio) ? echo.voiceRatio.toFixed(1) : "∞"} 倍`}
+        {echo.completed ? "" : "；探针未完整跑完"}）
       </p>}
       {speech.speechText && <p className="text-xs">{speech.speechText}</p>}
       {speech.error && <p role="alert" className="text-xs text-red-500">{speech.error}</p>}
