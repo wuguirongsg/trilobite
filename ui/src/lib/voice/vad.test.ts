@@ -1,0 +1,92 @@
+import { describe, expect, it } from "vitest";
+import { DEFAULT_VAD_OPTIONS, VadGate } from "./vad";
+
+/** 静默基线：房间安静时的麦克风能量。 */
+const FLOOR = 0.004;
+
+/** 按实测区间构造能量：回声约为底噪的 0.2 ~ 1.7 倍，人声约再高出 2.2 ~ 4.1 倍。 */
+const echoLow = FLOOR * 0.2;
+const echoHigh = FLOOR * 1.7;
+const voiceOverLowEcho = echoLow * 4.1;
+const voiceOverHighEcho = echoHigh * 4.1;
+
+function feed(gate: VadGate, rms: number, frames: number) {
+  const events: string[] = [];
+  for (let index = 0; index < frames; index += 1) events.push(gate.push(rms));
+  return events;
+}
+
+function last(events: string[]): string {
+  return events[events.length - 1];
+}
+
+describe("VadGate in a quiet room", () => {
+  it("stays silent on steady background noise", () => {
+    const gate = new VadGate(DEFAULT_VAD_OPTIONS, FLOOR);
+    expect(feed(gate, FLOOR, 40).every((event) => event === "silence")).toBe(true);
+  });
+
+  it("starts speaking only after enough consecutive loud frames", () => {
+    const gate = new VadGate(DEFAULT_VAD_OPTIONS, FLOOR);
+    const events = feed(gate, FLOOR * 10, DEFAULT_VAD_OPTIONS.onsetFrames);
+    expect(last(events)).toBe("started");
+    expect(events.slice(0, -1).every((event) => event === "silence")).toBe(true);
+  });
+
+  it("ignores a single-frame spike so a cough does not open the microphone", () => {
+    const gate = new VadGate(DEFAULT_VAD_OPTIONS, FLOOR);
+    gate.push(FLOOR * 10);
+    expect(feed(gate, FLOOR, 5).every((event) => event === "silence")).toBe(true);
+  });
+
+  it("ends the utterance only after a sustained pause", () => {
+    const gate = new VadGate(DEFAULT_VAD_OPTIONS, FLOOR);
+    feed(gate, FLOOR * 10, DEFAULT_VAD_OPTIONS.onsetFrames);
+    // 自然停顿比释放窗口短，不应该被切成两句。
+    expect(last(feed(gate, FLOOR, DEFAULT_VAD_OPTIONS.releaseFrames - 1))).toBe("speaking");
+    expect(last(feed(gate, FLOOR, 1))).toBe("ended");
+  });
+});
+
+describe("VadGate while the robot is speaking", () => {
+  it("does not mistake strong echo for the user interrupting", () => {
+    const gate = new VadGate(DEFAULT_VAD_OPTIONS, FLOOR);
+    gate.setPlaying(true);
+    // 1.7 倍底噪的回声是最坏实测值，仍应在门限之下。
+    expect(feed(gate, echoHigh, 40).every((event) => event === "silence")).toBe(true);
+  });
+
+  it("still hears the user through a loud echo", () => {
+    const gate = new VadGate(DEFAULT_VAD_OPTIONS, FLOOR);
+    gate.setPlaying(true);
+    feed(gate, echoHigh, 20);
+    expect(last(feed(gate, voiceOverHighEcho, DEFAULT_VAD_OPTIONS.onsetFrames))).toBe("started");
+  });
+
+  it("calibrates to a quiet room where the echo is very low", () => {
+    const gate = new VadGate(DEFAULT_VAD_OPTIONS, FLOOR);
+    gate.setPlaying(true);
+    // 同一个门限在 0.2 倍的房间里会显得过高，基线自适应后应该照样听得到人声。
+    feed(gate, echoLow, 40);
+    expect(last(feed(gate, voiceOverLowEcho, DEFAULT_VAD_OPTIONS.onsetFrames))).toBe("started");
+  });
+
+  it("keeps the quiet baseline clean so playback does not deafen it afterwards", () => {
+    const gate = new VadGate(DEFAULT_VAD_OPTIONS, FLOOR);
+    gate.setPlaying(true);
+    feed(gate, echoHigh, 60);
+    gate.setPlaying(false);
+    // 播放期间的高残差不能污染静默基线，否则播完之后就再也听不到小声说话。
+    expect(gate.noiseFloor).toBeCloseTo(FLOOR, 6);
+    expect(last(feed(gate, FLOOR * 4, DEFAULT_VAD_OPTIONS.onsetFrames))).toBe("started");
+  });
+
+  it("exposes a threshold that tracks the active baseline", () => {
+    const gate = new VadGate(DEFAULT_VAD_OPTIONS, FLOOR);
+    const quiet = gate.threshold;
+    gate.setPlaying(true);
+    expect(gate.threshold).toBeCloseTo(quiet, 6);
+    feed(gate, echoHigh, 80);
+    expect(gate.threshold).toBeGreaterThan(quiet);
+  });
+});

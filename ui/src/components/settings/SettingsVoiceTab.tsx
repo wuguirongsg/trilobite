@@ -109,7 +109,13 @@ export function SettingsVoiceTab() {
       <h3 className="text-sm font-medium">测试语音</h3>
       <p className="text-xs text-on-surface-variant">输入：{tested(runtime?.asr)} · 输出：{tested(runtime?.tts)}</p>
       <p className="text-xs text-on-surface-variant">点击麦克风，说一句话后结束录音。录音会发送到豆包，不保存在应用中。</p>
-      <VoiceControls test conversationId="voice-settings-test" draft={draft} onDraft={setDraft} disabled={!ready || busy} />
+      <VoiceControls test conversationId="voice-settings-test" draft={draft}
+        onDraft={(text) => {
+          setDraft(text);
+          // 服务端在 /asr 成功时就置了 verified，但这里不重新拉取的话，
+          // 「输入」会一直停在「尚未测试」，看起来像没测通。
+          void voiceStatus().then(setRuntime).catch(() => undefined);
+        }} disabled={!ready || busy} />
       {draft && <p className="rounded-md bg-surface-container p-2 text-sm whitespace-pre-wrap">{draft}</p>}
       <label className="block text-xs">试听语气<select aria-label="试听语气" className={`${input} mt-1`} value={testTone}
         disabled={!ready || busy} onChange={(event) => setTestTone(event.target.value as VoiceTone)}>
