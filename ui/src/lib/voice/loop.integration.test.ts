@@ -7,7 +7,7 @@ vi.mock("./client", () => ({
 }));
 import { VoiceLoop } from "./loop";
 
-afterEach(() => { vi.unstubAllGlobals(); });
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
 function setup() {
   const track = { stop: vi.fn(), onended: null as (() => void) | null };
@@ -60,6 +60,27 @@ function setup() {
 }
 
 describe("continuous microphone integration", () => {
+  it("distinguishes rejected recognition from stalled capture without logging speech content", async () => {
+    vi.useFakeTimers();
+    const debug = vi.spyOn(console, "debug").mockImplementation(() => undefined);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const device = setup();
+    const handlers = { onState: vi.fn(), onSpeechStart: vi.fn(), onSpeechEnd: vi.fn(), onText: vi.fn(), onError: vi.fn() };
+    const loop = new VoiceLoop("voice", handlers);
+    await loop.start();
+    device.transcript("私密测试语句", 100);
+    expect(warn).toHaveBeenCalledWith("[voice] recognition_dropped", expect.objectContaining({ reason: "no_local_onset", chars: 6 }));
+    for (let i = 0; i < 3; i++) device.frame(16000);
+    device.transcript("已接收的私密语句", 150);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(debug).toHaveBeenCalledWith("[voice] capture_health", expect.objectContaining({ audio_ms: 150, finals: 2, accepted: 1, context: "running" }));
+    expect(JSON.stringify([...debug.mock.calls, ...warn.mock.calls])).not.toContain("私密");
+    loop.stop();
+    const count = debug.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(debug.mock.calls).toHaveLength(count);
+  });
+
   it("keeps one ASR connection and detects an interruption while playback is active", async () => {
     const device = setup();
     const handlers = { onState: vi.fn(), onSpeechStart: vi.fn(), onSpeechEnd: vi.fn(), onText: vi.fn(), onError: vi.fn() };

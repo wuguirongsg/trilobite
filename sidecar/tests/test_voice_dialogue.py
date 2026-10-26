@@ -97,7 +97,7 @@ def test_cancellation_closes_both_streams_including_blocked_workers(service, mon
     asyncio.run(exercise())
 
 
-def test_model_failure_does_not_hang_tts_waiting_for_sentence(service, monkeypatch):
+def test_model_failure_does_not_hang_tts_waiting_for_sentence(service, monkeypatch, caplog):
     async def astream(_messages):
         raise RuntimeError("private-key-provider-body")
         yield
@@ -108,6 +108,10 @@ def test_model_failure_does_not_hang_tts_waiting_for_sentence(service, monkeypat
         assert events[0]["type"] == "error"
         assert "private" not in str(events)
     asyncio.run(exercise())
+    record = next(r for r in caplog.records if "Voice reply failed" in r.message)
+    assert record.run_id == "reply-1"
+    assert "RuntimeError" in record.message
+    assert "private-key-provider-body" not in caplog.text
 
 
 def test_dialogue_http_auth_stream_shape_and_lease_release(service, monkeypatch):

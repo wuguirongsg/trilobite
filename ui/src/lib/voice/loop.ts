@@ -65,6 +65,11 @@ export class VoiceLoop {
   private lastTranscriptEndMs = -1;
   private partial?: { text: string; end: number };
   private resolved?: VoiceConnection;
+  private readonly captureId = crypto.randomUUID();
+  private healthTimer?: ReturnType<typeof setInterval>;
+  private partialCount = 0;
+  private finalCount = 0;
+  private acceptedCount = 0;
 
   constructor(private readonly conversationId: string, private readonly handlers: VoiceLoopHandlers) {}
 
@@ -110,7 +115,8 @@ export class VoiceLoop {
     stream.getTracks().forEach((track) => { track.onended = () => this.fail("麦克风连接已断开"); });
     await context.audioWorklet.addModule(new URL("./pcmCapture.worklet.js", import.meta.url));
     if (this.stopped) return;
-    const id = crypto.randomUUID();
+    const id = this.captureId;
+    console.debug("[voice] capture_connecting", { capture_id: id });
     const socket = new WebSocket(`ws://localhost:${connection.port}/voice/asr`);
     this.socket = socket;
     const ready = new Promise<void>((resolve, reject) => {
@@ -127,10 +133,12 @@ export class VoiceLoop {
           const message = JSON.parse(String(data));
           if (message.capture_id !== id) return;
           if (message.type === "ready") {
+            console.debug("[voice] asr_ready", { capture_id: id });
             clearTimeout(this.timer);
             this.rejectReady = undefined;
             resolve();
           } else if (message.type === "partial") {
+            this.partialCount += 1;
             const text = String(message.text ?? "");
             const end = message.end_time == null ? NaN : Number(message.end_time);
             this.partial = { text, end };
@@ -140,9 +148,16 @@ export class VoiceLoop {
             // Ignore late results from a previous utterance after a new onset.
             const text = String(message.text ?? "").trim();
             const end = Number(message.end_time);
+            this.finalCount += 1;
+            const reason = this.rejectionReason(text, end);
+            if (reason) console.warn("[voice] recognition_dropped", {
+              capture_id: id, reason, chars: text.length, end_ms: end,
+              onset_ms: this.speechStartMs, offset_ms: Number.isFinite(this.speechEndMs) ? this.speechEndMs : null,
+            });
             if (this.confirmSpeech(text, end) && end > this.lastTranscriptEndMs) {
+              this.acceptedCount += 1;
               this.lastTranscriptEndMs = end;
-              console.debug("[voice] recognition_final", { audio_tail_ms: Math.max(0, Math.round(this.samples / 16 - end)) });
+              console.debug("[voice] recognition_final", { capture_id: id, chars: text.length, audio_tail_ms: Math.max(0, Math.round(this.samples / 16 - end)) });
               this.handlers.onText(text);
               this.speechConfirmed = false;
             }
@@ -167,12 +182,20 @@ export class VoiceLoop {
     const sink = context.createGain();
     sink.gain.value = 0;
     source.connect(processor).connect(sink).connect(context.destination);
+    // Wall-clock sampling also exposes a suspended context / stalled worklet.
+    this.healthTimer = setInterval(() => console.debug("[voice] capture_health", {
+      capture_id: id, audio_ms: Math.round(this.samples / 16), context: context.state,
+      partials: this.partialCount, finals: this.finalCount, accepted: this.acceptedCount,
+      socket_state: socket.readyState, buffered_bytes: socket.bufferedAmount,
+    }), 5000);
     this.handlers.onState("listening");
   }
 
   stop() {
     if (this.stopped) return;
     this.stopped = true;
+    console.debug("[voice] capture_stopped", { capture_id: this.captureId, audio_ms: Math.round(this.samples / 16) });
+    clearInterval(this.healthTimer);
     clearTimeout(this.timer);
     this.rejectReady?.(new Error("语音已停止"));
     this.rejectReady = undefined;
@@ -192,6 +215,7 @@ export class VoiceLoop {
 
   private fail(message: string) {
     if (this.stopped) return;
+    console.warn("[voice] capture_error", { capture_id: this.captureId, message });
     this.stop();
     this.handlers.onError(message);
   }
@@ -200,14 +224,22 @@ export class VoiceLoop {
     // Energy alone cannot distinguish a key tap, a chair or an actual word.
     // Timestamped partial text allows early interruption without waiting for
     // ASR's final punctuation/second pass, and rejects stale previous speech.
-    if (this.speechStartMs < 0 || !Number.isFinite(end)
-      || end < this.speechStartMs - 200 || end > this.speechEndMs || end <= this.lastTranscriptEndMs
-      || !/[\p{L}\p{N}]/u.test(text)) return false;
+    if (this.rejectionReason(text, end)) return false;
     if (!this.speechConfirmed) {
       this.speechConfirmed = true;
+      console.debug("[voice] speech_confirmed", { capture_id: this.captureId, interrupting: this.playing });
       this.handlers.onSpeechStart(this.playing);
     }
     return true;
+  }
+
+  private rejectionReason(text: string, end: number): string | undefined {
+    if (this.speechStartMs < 0) return "no_local_onset";
+    if (!Number.isFinite(end)) return "invalid_timestamp";
+    if (end < this.speechStartMs - 200) return "before_local_onset";
+    if (end > this.speechEndMs) return "after_local_end";
+    if (end <= this.lastTranscriptEndMs) return "already_consumed";
+    if (!/[\p{L}\p{N}]/u.test(text)) return "no_words";
   }
 
   private onPcm(bytes: ArrayBuffer) {
@@ -219,6 +251,7 @@ export class VoiceLoop {
       this.samples += frame.byteLength / 2;
       const event = this.gate.push(rmsOf(frame));
       if (event === "started") {
+        console.debug("[voice] speech_candidate", { capture_id: this.captureId, audio_ms: this.samples / 16 });
         this.speechStartMs = this.samples / 16 - 150;
         this.speechEndMs = Number.POSITIVE_INFINITY;
         this.speechConfirmed = false;

@@ -76,3 +76,22 @@
 重启sidecar并加载最新前端，机器人说话时分别敲键盘、挪椅子和正常开口说“停一下”；前两者应继续播报，后者应在识别到有效词时打断。安静一段时间后重复，核对门限不再过敏。再比较第一次问候和后续回答的等待。
 
 此方案以ASR确认换取较少误打断，真实插话反应受ASR首字延迟影响，不声称仍满足纯音量150ms的响应。它不能做用户身份识别，也不能保证屏蔽电视/旁人的可辨识讲话或ASR幻听。若首音仍明显偏慢，应根据分段耗时判断是模型首字、识别收尾还是TTS；本轮保留600ms判停和二遍识别，避免单纯缩短中文停顿造成抢话。
+
+## 22:05 偶发漏答排查与诊断补齐
+
+用户反馈有时说话后没有回答，要求区分网络超时与识别遗漏。读取本机开发实例 `~/.trilobite-dev/logs/`：21:47–21:50多次 `/voice/dialogue`、模型网关及豆包TTS请求返回HTTP 200，21:49:09有取消请求；该时段sidecar JSONL未见warning/error。HTTP 200仅证明请求/响应头成功，不能证明流完整或实际播放，也不能解释没有发出请求的那句话。不能据此确认漏答原因或排除网络问题。
+
+确认缺口：主窗口安装了UI日志桥，但独立伙伴入口未安装，因此伙伴的 `[voice]` 控制台日志没有落盘；最终识别被本地VAD/时间戳拒绝也没有记录。
+
+本轮 implemented：伙伴入口安装既有日志桥；采集记录连接、ready、VAD候选、文字确认、最终接受/拒绝原因、停止和错误，每5秒记录累计采样时长、ASR partial/final/accepted计数、AudioContext及WebSocket状态。回答按request_id记录开始、响应头、句子、首PCM、播放调度状态、流结束、播放队列结束、取消和错误；每10秒记录未结束请求的当前等待阶段。sidecar以相同request_id/run_id记录开始、句子/首字耗时、流完成、取消和安全的异常类型/VoiceError代码。生成与合成并行，后端last_event只表示最后输出事件，不武断认定错误发生在哪个worker。日志不保存正文、PCM或provider错误正文。
+
+定位方式（重启应用/sidecar后复现，记下大致时刻）：
+
+- UI：`~/.trilobite-dev/logs/ui/trilobite.jsonl`；后端：`~/.trilobite-dev/logs/sidecar/trilobite.jsonl`，正式实例默认使用 `~/.trilobite`，均随5MB轮转。
+- `capture_health.audio_ms`不增长：采集/AudioContext线索；持续增长而partials/finals没有增长：ASR未产出识别线索，仍需结合实际开口时刻与socket状态判断。
+- `recognition_dropped.reason`：已识别但被本地过滤；例如no_local_onset、after_local_end、before_local_onset、already_consumed。当前只加诊断，没有改变过滤策略。
+- `recognition_final`之后应出现`reply_started`；`reply_pending`区分取消等待、HTTP请求、模型流、合成流或播放队列等待。stage为当前消费侧等待位置，不能单独证明供应商故障。
+- `reply_error`对照后端同ID的`Voice reply failed`与异常类型判断TimeoutError等；HTTP200内流错误也会记录。
+- `first_audio`表示已收到PCM；`playback_state`表示排入播放/节点结束并附AudioContext状态，`reply_completed`表示队列结束，均不是声学出声测量。`reply_cancelled`可检查是否被新插话取消。
+
+自动化：前端voice及uiLogger组合83项、后端对谈9项、TypeScript及生产构建通过；新增验证识别拒绝原因/采样心跳/停止清理与日志不含私密正文、后端异常关联ID与provider正文不泄漏。实际漏答根因仍待带新日志的原生复现，feature保持false。

@@ -69,6 +69,7 @@ export class VoiceDialogue {
   constructor(private readonly connection: VoiceConnection, context: AudioContext,
     private readonly handlers: DialogueHandlers) {
     this.player = new PcmPlayer(context, (playing) => {
+      console.debug("[voice] playback_state", { request_id: this.turn?.id, playing, context: context.state });
       handlers.onPlaying(playing);
       if (!this.stopped) handlers.onState(playing ? "speaking" : this.turn ? "thinking" : "listening");
     });
@@ -79,6 +80,7 @@ export class VoiceDialogue {
     this.turn = undefined;
     this.player.stop();
     if (turn) {
+      console.debug("[voice] reply_cancelled", { request_id: turn.id, had_audio: turn.hadAudio, stopping: this.stopped });
       turn.controller.abort();
       this.record(turn, true);
       // Cancellation reaches LLM/TTS; the next answer waits for lease release.
@@ -103,13 +105,21 @@ export class VoiceDialogue {
     this.handlers.onState("thinking");
     const signal = turn.controller.signal;
     const started = performance.now();
+    let stage = "cancellation";
+    console.debug("[voice] reply_started", { request_id: turn.id, chars: text.length });
+    const slowTimer = setInterval(() => console.debug("[voice] reply_pending", {
+      request_id: turn.id, stage, elapsed_ms: Math.round(performance.now() - started), had_audio: turn.hadAudio,
+    }), 10000);
     const current = () => !signal.aborted && this.turn === turn && !this.stopped;
     try {
       await this.cancellation;
       if (!current()) return;
+      stage = "request";
       const response = await voiceFetch(this.connection, "/dialogue", {
         ...requestIdentity(this.connection, turn.id), messages: this.history.slice(-20),
       }, signal);
+      stage = "model_stream";
+      console.debug("[voice] reply_headers", { request_id: turn.id, status: response.status });
       const sentences = new Map<number, string>();
       let done = false;
       let generated = "";
@@ -121,10 +131,11 @@ export class VoiceDialogue {
           sentences.set(event.segment!, event.text ?? "");
           generated += event.text ?? "";
           this.handlers.onText(generated);
-          console.debug("[voice] sentence", { elapsed_ms: event.elapsed_ms, model_first_token_ms: event.model_first_token_ms });
+          stage = "tts_stream";
+          console.debug("[voice] sentence", { request_id: turn.id, segment: event.segment, elapsed_ms: event.elapsed_ms, model_first_token_ms: event.model_first_token_ms });
         } else if (event.type === "audio") {
           if (event.sample_rate !== 24000 || !event.pcm) throw new Error("语音音频格式无效");
-          if (!turn.hadAudio) console.debug("[voice] first_audio", { reply_ms: Math.round(performance.now() - started), tts_ms: event.tts_elapsed_ms });
+          if (!turn.hadAudio) console.debug("[voice] first_audio", { request_id: turn.id, reply_ms: Math.round(performance.now() - started), tts_ms: event.tts_elapsed_ms });
           turn.hadAudio = true;
           const pcm = Uint8Array.from(atob(event.pcm), (char) => char.charCodeAt(0));
           await this.player.append(pcm, signal);
@@ -135,15 +146,22 @@ export class VoiceDialogue {
       }
       if (!current()) return;
       if (!done) throw new Error("语音回答连接提前结束，请重试");
+      stage = "playback_drain";
+      console.debug("[voice] reply_stream_done", { request_id: turn.id, had_audio: turn.hadAudio });
       await this.player.drain(signal);
       if (!current()) return;
       this.record(turn, false);
+      console.debug("[voice] reply_completed", { request_id: turn.id, elapsed_ms: Math.round(performance.now() - started) });
       this.turn = undefined;
       this.handlers.onState("listening");
     } catch (error) {
       if (!current()) return;
+      console.warn("[voice] reply_error", { request_id: turn.id, stage,
+        error_type: error instanceof Error ? error.name : "unknown", elapsed_ms: Math.round(performance.now() - started) });
       this.interrupt();
       this.handlers.onError(error instanceof Error ? error.message : "语音回答失败");
+    } finally {
+      clearInterval(slowTimer);
     }
   }
 

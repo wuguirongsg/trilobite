@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
+import logging
 import time
 import httpx
 
@@ -13,6 +14,8 @@ from tlb_agent.core.inference import InferenceOptions
 from tlb_agent.core.llm import get_llm, LLMConfigError
 from .models import DialogueRequest, VoiceError
 from .providers import synthesize_stream
+
+logger = logging.getLogger(__name__)
 
 PROMPT = """你是小 T，正在和用户实时语音对话。直接用简短自然的中文口语回答，通常一到三句。
 第一句尽量用8到16字直接切入回答，不说空泛的等待提示；使用短句和正常标点，不用 Markdown、代码块或列表。
@@ -148,12 +151,27 @@ async def encoded_reply(req: DialogueRequest, service):
     """NDJSON errors stay inside the stream, with no provider response/key leakage."""
     import json
     stream = reply_events(req, service)
+    started = time.monotonic()
+    last_event = "none"
+    context = {"run_id": req.request_id, "event": "voice.dialogue"}
+    logger.info("Voice reply started", extra=context)
     try:
         async for event in stream:
+            last_event = event["type"]
+            if event["type"] == "sentence":
+                logger.info("Voice sentence segment=%s elapsed_ms=%s first_token_ms=%s",
+                            event.get("segment"), event.get("elapsed_ms"), event.get("model_first_token_ms"), extra=context)
+            elif event["type"] == "done":
+                logger.info("Voice stream completed elapsed_ms=%s", event.get("elapsed_ms"), extra=context)
             yield json.dumps(event, ensure_ascii=False) + "\n"
     except asyncio.CancelledError:
+        logger.info("Voice reply cancelled last_event=%s", last_event, extra=context)
         raise
     except Exception as error:
+        # Never log provider response bodies, user text or audio payloads.
+        logger.warning("Voice reply failed last_event=%s error_type=%s code=%s elapsed_ms=%s",
+                       last_event, type(error).__name__, error.code if isinstance(error, VoiceError) else None,
+                       int((time.monotonic() - started) * 1000), extra=context)
         if isinstance(error, VoiceError):
             message = error.message
         elif isinstance(error, LLMConfigError):
