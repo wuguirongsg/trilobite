@@ -66,7 +66,7 @@ def bridge(tmp_path, monkeypatch):
 
 def task(bridge, project_id=None):
     messages, goals, _, _ = bridge
-    goal = goals.save_user(statement='核对公开研究结果', success_signal='结果可验证', project_id=project_id)
+    goal = goals.save_user(start_enabled=True, statement='核对公开研究结果', success_signal='结果可验证', project_id=project_id)
     node = goals.add_plan(goal['goal_id'], 1, [{'key': 'calculate', 'title': '计算公开数据',
         'success_signal': '计算结果准确', 'project_id': project_id}], [], '研究计划', set())[0]
     goals.begin(goal['goal_id'], 1, node['node_id'], 'research-run')

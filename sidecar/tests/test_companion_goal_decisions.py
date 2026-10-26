@@ -20,7 +20,7 @@ from tlb_agent.core.models import ChatRequest
 def setup(tmp_path):
     path = tmp_path / 'runs.db'
     goals = CompanionGoalStore(path)
-    goal = goals.save_user(statement='修复问题', success_signal='回归通过')
+    goal = goals.save_user(start_enabled=True, statement='修复问题', success_signal='回归通过')
     node = goals.add_plan(goal['goal_id'], 1, [{'key':'a','title':'调查修复','success_signal':'实际测试通过'}], [], '拆解', set())[0]
     goals.begin(goal['goal_id'], 1, node['node_id'], 'run-b')
     decisions = GoalDecisionStore(path)
@@ -321,7 +321,7 @@ def test_b_pending_releases_round_and_other_goals_still_run(setup, monkeypatch):
     events = asyncio.run(run())
     assert [e['type'] for e in events] == ['companion_decision_required','done']
     assert goals.ready_node(goal['goal_id']) is None
-    other = goals.save_user(statement='另一个目标',success_signal='通过')
+    other = goals.save_user(start_enabled=True, statement='另一个目标',success_signal='通过')
     executed = []
     async def cycle(g,n,obs):
         executed.append(g['goal_id'])

@@ -20,7 +20,7 @@ def env(tmp_path):
     messages = CompanionMessageStore(tmp_path / 'runs.db')
     ctrl = CompanionAutonomyController(CompanionDesireStore(messages.db_path), messages)
     runtime = ctrl.goal_runtime; store = runtime.store
-    goal = store.save_user(statement='持续研究公开文献', success_signal='报告有来源且覆盖本轮新增内容')
+    goal = store.save_user(start_enabled=True, statement='持续研究公开文献', success_signal='报告有来源且覆盖本轮新增内容')
     methods = ProcedureStore(store)
     method = {**DEFAULT_PROCEDURE.model_dump(), 'title': '文献观察流程', 'approach': '检查新文献，A核对，B验收后汇报',
               'mode': 'periodic', 'interval_seconds': 60, 'template_id': None}

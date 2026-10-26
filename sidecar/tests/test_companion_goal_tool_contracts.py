@@ -18,7 +18,7 @@ from tlb_agent.tools.goal_work import build_goal_work_tools
 def env(tmp_path):
     messages = CompanionMessageStore(tmp_path / 'runs.db')
     store = CompanionGoalStore(messages.db_path)
-    goal = store.save_user(statement='测试目标', success_signal='有可核验结果')
+    goal = store.save_user(start_enabled=True, statement='测试目标', success_signal='有可核验结果')
     tools = {t.name: t for t in build_goal_work_tools(conversation_id(goal['goal_id']))}
     return store, goal, tools
 

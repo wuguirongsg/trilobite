@@ -19,7 +19,7 @@ def step(key="one", **extra):
 
 
 def user_goal(store, statement="修复工具错误", **extra):
-    return store.save_user(statement=statement, success_signal="可复现测试通过", **extra)
+    return store.save_user(start_enabled=True, statement=statement, success_signal="可复现测试通过", **extra)
 
 
 def prepare_execution_procedure(store, goal):
@@ -36,7 +36,7 @@ def prepare_execution_procedure(store, goal):
 def test_multiple_user_roots_default_is_fixed_and_drafts_require_confirmation(tmp_path):
     path = tmp_path / "goals.db"
     store = CompanionGoalStore(path)
-    default = store.goal(DEFAULT_GOAL_ID)
+    default = store.control(DEFAULT_GOAL_ID, 1, "resume")
     with pytest.raises(ValueError, match="user_goal_required"):
         user_goal(store, "改写默认", goal_id=DEFAULT_GOAL_ID, version=1)
     draft = user_goal(store, proposal_message_id="chat-1")
@@ -94,14 +94,15 @@ def test_plan_dependency_validation_is_atomic_deduplicated_and_bounded(tmp_path)
 
 def test_default_plans_require_real_system_issue_evidence(tmp_path):
     store = CompanionGoalStore(tmp_path / "goals.db")
+    default = store.control(DEFAULT_GOAL_ID, 1, "resume")
     with pytest.raises(ValueError, match="observed_issue"):
-        store.add_plan(DEFAULT_GOAL_ID, 1, [step()], [], "项目没有任务", {"project:1"})
+        store.add_plan(DEFAULT_GOAL_ID, default["version"], [step()], [], "项目没有任务", {"project:1"})
     issue = {"title": "工具结果丢失", "category": "system", "rationale": "两轮失败",
              "verification": "重放后不丢结果", "evidence_ids": ["project:1"]}
     with pytest.raises(ValueError, match="main_run"):
-        store.add_plan(DEFAULT_GOAL_ID, 1, [step()], [issue], "分析", {"project:1"})
+        store.add_plan(DEFAULT_GOAL_ID, default["version"], [step()], [issue], "分析", {"project:1"})
     issue["evidence_ids"] = ["main-run:r1"]
-    store.add_plan(DEFAULT_GOAL_ID, 1, [step(evidence_ids=["main-run:r1"])], [issue], "已观察到问题", {"main-run:r1"})
+    store.add_plan(DEFAULT_GOAL_ID, default["version"], [step(evidence_ids=["main-run:r1"])], [issue], "已观察到问题", {"main-run:r1"})
     assert store.snapshot()["issues"][0]["title"] == "工具结果丢失"
 
 
@@ -194,6 +195,7 @@ def runtime_env(tmp_path, monkeypatch):
     path = tmp_path / "goals.db"
     controller = CompanionAutonomyController(CompanionDesireStore(path), CompanionMessageStore(path))
     runtime = controller.goal_runtime
+    runtime.store.control(DEFAULT_GOAL_ID, 1, "resume")
     monkeypatch.setattr(host_client, "mark_companion_home_started", lambda: None)
     monkeypatch.setattr(host_client, "issue_companion_task_scope", lambda *_: {"projectId": "p1", "version": 1})
     monkeypatch.setattr(companion_goal_runtime, "get_chat_supervisor", lambda: SimpleNamespace(companion_runs=lambda *_: [], events_after=lambda _: []))

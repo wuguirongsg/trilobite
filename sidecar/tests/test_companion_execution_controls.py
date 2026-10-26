@@ -52,7 +52,7 @@ def test_pause_resume_and_restart_cannot_reactivate_old_a_tool_context(env):
 
 def test_global_and_goal_controls_revoke_old_scope_even_after_quick_resume(env):
     messages, goals, desires, _ = env
-    goal = goals.save_user(statement='研究', success_signal='实测')
+    goal = goals.save_user(start_enabled=True, statement='研究', success_signal='实测')
     scope = GoalExecution(messages.db_path, goal['goal_id'], goal['phase_id'], 'b',
         goal_version=goal['version'], control_version=desires.state()['control_version'])
     with bind_execution(scope):
@@ -146,8 +146,8 @@ def test_lost_async_receipt_is_unknown_and_never_reported_as_no_effect(env):
 
 def test_global_stop_cancels_only_goal_work_not_user_b_or_other_chat(env):
     messages, goals, _, runs = env
-    first = goals.save_user(statement='目标一', success_signal='实测')
-    second = goals.save_user(statement='目标二', success_signal='实测')
+    first = goals.save_user(start_enabled=True, statement='目标一', success_signal='实测')
+    second = goals.save_user(start_enabled=True, statement='目标二', success_signal='实测')
     for gid, rid in [(first['goal_id'], 'goal-1'), (second['goal_id'], 'goal-2')]:
         runs.create_run(ChatRunRecord(rid, 'companion:one', 'b-goal:' + gid, 'running', time.time(), lane_kind='companion_b'))
         with goals.connect() as conn:
@@ -225,7 +225,7 @@ def test_uncertain_run_after_restart_goes_to_b_without_replaying_original_instru
 
 def test_revision_cannot_cross_goal_or_phase(env):
     messages, goals, _, _ = env
-    goal = goals.save_user(statement='目标', success_signal='实测')
+    goal = goals.save_user(start_enabled=True, statement='目标', success_signal='实测')
     node = goals.add_plan(goal['goal_id'], 1, [{'key': 'one', 'title': '调查', 'success_signal': '实测'}], [], '理由', set())[0]
     goals.link_task(goal, node['node_id'], 'a')
     with pytest.raises(ValueError, match='goal_phase_inactive'):
@@ -295,7 +295,7 @@ def test_reconciled_tool_result_is_sent_to_live_subscribers_before_cancelled(env
 def test_completed_sync_effect_is_settled_as_completed_even_when_owner_stops(env, monkeypatch):
     from tlb_agent.core.companion_goal_policy import goal_tool_action
     messages, goals, _, _ = env
-    goal = goals.save_user(statement='研究', success_signal='实测')
+    goal = goals.save_user(start_enabled=True, statement='研究', success_signal='实测')
     entered, release = threading.Event(), threading.Event()
     finishes = []
     monkeypatch.setattr(host_client, 'check_companion_goal_action', lambda _: {'kind': 'allow'})

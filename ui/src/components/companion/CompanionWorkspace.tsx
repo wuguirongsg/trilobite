@@ -18,7 +18,7 @@ import { CompanionRunTrace, unresolvedAuthEvents, useCompanionRunTrace } from ".
 import { narrationCues } from "./companionNarration";
 import { narrateRun } from "../../lib/voice/controller";
 import {
-  COMPANION_HOME_ID, controlCompanionDesire, controlCompanionTask, createCompanionBConversation,
+  COMPANION_HOME_ID, controlCompanionTask, createCompanionBConversation,
   ensureCompanionBHome, getCompanionDesire, mutateCompanionGoal, isBConversation, listCompanionAReplies, listCompanionMessages,
   listCompanionTasks, mergeCompanionMessages, submitCompanionUserMessage,
   type CompanionDesire, type CompanionMessage, type CompanionRunEvent, type CompanionTask,
@@ -138,6 +138,7 @@ function sameDesire(previous: CompanionDesire | null, next: CompanionDesire): bo
     && previous.success_signal === next.success_signal
     && previous.status === next.status
     && previous.enabled === next.enabled
+    && previous.scheduler_enabled === next.scheduler_enabled
     && previous.tension === next.tension
     && previous.pause_reason === next.pause_reason
     && previous.execution_state === next.execution_state
@@ -296,7 +297,7 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
    * 整条只有一行高；依据、完成信号与"查看自主轨迹"放进展开区。
    */
   const desireState = !desireScoped ? "正在读取"
-    : currentGoal?.status === "paused" ? "目标已暂停"
+    : currentGoal?.status === "paused" ? "已停止"
     : currentGoal?.status === "completed" ? "目标已验收"
       : currentGoal?.status === "ended" ? "目标已结束"
     : outdatedHost || desireLoadError ? "状态未连接"
@@ -633,26 +634,15 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
 
   async function controlGoal() {
     if (!currentGoal || controllingDesire) return;
+    const targetConversation = conversationId!;
     setControllingDesire(true);
     try {
-      await mutateCompanionGoal({ operation: currentGoal.status === "paused" ? "resume" : "pause",
+      await mutateCompanionGoal({ operation: currentGoal.status === "active" && desire?.enabled ? "pause" : "resume",
         goal_id: currentGoal.goal_id, version: currentGoal.version });
-      setDesire(await getCompanionDesire(conversationId!));
+      const next = await getCompanionDesire(targetConversation);
+      if (selectedConversation.current === targetConversation) setDesire(next);
     } catch (cause) { setError(`调整目标失败：${errorText(cause)}`); }
     finally { setControllingDesire(false); }
-  }
-
-  async function controlDesire(action: "pause" | "resume") {
-    if (controllingDesire) return;
-    setControllingDesire(true);
-    try {
-      const next = await controlCompanionDesire(action);
-      setDesire(isGoalConversation ? await getCompanionDesire(conversationId!) : next);
-    } catch (cause) {
-      setError(`调整 B 自主状态失败：${errorText(cause)}`);
-    } finally {
-      setControllingDesire(false);
-    }
   }
 
   useEffect(() => {
@@ -890,8 +880,8 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
     const active = conv.id === conversationId;
     const goal = desire?.goal_agenda?.goals.find((g) => g.conversation_id === conv.id);
     const goalStatus = goal?.status !== "active"
-      ? ({ paused: "已暂停", completed: "已验收", ended: "已结束" } as Record<string, string>)[goal?.status ?? ""]
-      : !desire?.enabled ? "已停止"
+      ? ({ paused: "已停止", completed: "已验收", ended: "已结束" } as Record<string, string>)[goal?.status ?? ""]
+      : desire?.scheduler_enabled === false ? "已停止"
         : goal.stage === "running" ? "执行中"
           : goal.stage === "awaiting_decision" ? "待你决定"
             : goal.nodes.some((n) => n.status === "running" && n.task_id) ? "等待 A"
@@ -1028,8 +1018,6 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
             <strong className="companion-workspace__desire-label">自驱目标</strong>
             <span className="companion-workspace__desire-state">{desireState}</span>
             <span className="companion-workspace__desire-line" title={desireLine}>{desireLine}</span>
-            {currentGoal && ["active", "paused"].includes(currentGoal.status) && <button type="button" className="companion-workspace__desire-expand"
-              disabled={controllingDesire} onClick={() => void controlGoal()}>{currentGoal.status === "paused" ? "恢复目标" : "暂停目标"}</button>}
             {desire?.goal_agenda && <button type="button" className="companion-workspace__desire-expand"
               onClick={() => setGoalsOpen(true)}>管理目标{desire.goal_agenda.goals.some((g) => g.status === "proposed") ? " · 待确认" : ""}</button>}
             {desire?.desire_id && !desire.goal_agenda && !outdatedHost && !desireLoadError
@@ -1040,11 +1028,12 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
               <ChevronDown size={13} aria-hidden="true" className={desireOpen ? "is-open" : ""} />
               {desireOpen ? "收起" : "详情"}
             </button>}
-            {desire && !outdatedHost && !desireLoadError && <button type="button" role="switch" aria-label="B 自主运行" aria-checked={desire.enabled}
-              className="companion-workspace__drive-switch" disabled={controllingDesire}
-              onClick={() => void controlDesire(desire.enabled ? "pause" : "resume")}>
+            {currentGoal && ["active", "paused"].includes(currentGoal.status) && !outdatedHost && !desireLoadError && <button type="button" role="switch" aria-label="当前目标自主推进" aria-checked={currentGoal.status === "active" && desire?.enabled}
+              title="仅控制当前目标；停止会取消该目标正在运行的 B/A 任务，保留进度。"
+              className="companion-workspace__drive-switch" disabled={controllingDesire || !desireScoped}
+              onClick={() => void controlGoal()}>
               <span className="companion-workspace__drive-track" aria-hidden="true" />
-              {desire.enabled ? "启用" : "停止"}
+              {controllingDesire ? "处理中…" : currentGoal.status === "active" && desire?.enabled ? "启用" : "停止"}
             </button>}
           </div>
           {desire?.enabled && desire.status !== "running" && desire.pause_reason && <p className="companion-workspace__desire-wait">
@@ -1056,6 +1045,7 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
             {desire?.why_now && <small>依据：{desire.why_now}</small>}
             {desire?.success_signal && <small>完成信号：{desire.success_signal}</small>}
             {desire?.goal_agenda && <small>已接收主智能体运行观察 {desire.goal_agenda.observation_count} 条 · 当前目标已运行 {desire.cycle_no} 轮</small>}
+            {currentGoal && <small>开关仅控制当前目标。停止后保留对话、子任务和检查点，仍可与 B 对话。</small>}
             {desire?.desire_id && !desire.goal_agenda && <small>未满足程度（B 估计）：{Math.round(desire.tension * 100)}%</small>}
             {desire?.pause_reason && desire.pause_reason !== "用户停止" && desire.status === "running" && <small>当前等待：{desire.pause_reason}</small>}
             {!isGlobalConversation && <button type="button" onClick={() => setConversationId(COMPANION_HOME_ID)}>查看自主轨迹</button>}

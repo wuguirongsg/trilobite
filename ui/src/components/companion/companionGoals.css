@@ -64,6 +64,11 @@
 .companion-goals progress::-webkit-progress-value { background: var(--ink-primary); border-radius: 4px; }
 .companion-goals progress::-moz-progress-bar { background: var(--ink-primary); border-radius: 4px; }
 .companion-goals__status { white-space: nowrap; display: inline-block; padding: 2px 8px; font-size: 11px; color: var(--ink-on-surface-variant); background: var(--ink-surface-container-low); }
+.companion-goals__run-switch { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; min-height: 32px; padding: 4px 8px; border: 1px solid var(--ink-outline-variant); border-radius: 6px; background: var(--ink-surface); color: var(--ink-on-surface-variant); cursor: pointer; white-space: nowrap; }
+.companion-goals__run-switch[aria-checked="true"] { color: var(--companion-goal-accent); border-color: var(--companion-goal-accent); }
+.companion-goals__run-switch:hover:not(:disabled) { background: var(--ink-surface-container-low); }
+.companion-goals__run-switch:focus-visible { outline: 2px solid var(--companion-goal-accent); outline-offset: 2px; }
+.companion-goals__run-switch:disabled { opacity: .6; cursor: wait; }
 .companion-goals__status:is([data-status="active"], [data-status="running"]) { color: var(--companion-goal-accent); background: color-mix(in srgb, var(--ink-primary) 9%, var(--ink-surface)); }
 .companion-goals__description { padding: 0 22px 16px 56px; }
 .companion-goals p { color: var(--ink-on-surface-variant); max-width: 80ch; overflow-wrap: anywhere; }

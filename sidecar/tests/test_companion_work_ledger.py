@@ -12,7 +12,7 @@ from tlb_agent.tools.goal_work import build_goal_work_tools
 @pytest.fixture
 def env(tmp_path):
     store = CompanionGoalStore(tmp_path / 'runs.db')
-    goals = [store.save_user(statement=f'目标{i}', success_signal='有实际成果') for i in range(2)]
+    goals = [store.save_user(start_enabled=True, statement=f'目标{i}', success_signal='有实际成果') for i in range(2)]
     return store, WorkLedger(store), goals
 
 

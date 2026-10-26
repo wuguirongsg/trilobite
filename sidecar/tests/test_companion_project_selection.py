@@ -181,7 +181,7 @@ def test_real_react_suspends_for_durable_goal_decision_without_popup_or_write(mo
     from tlb_agent.core.companion_goal_decisions import GoalDecisionStore
     roots = mock_projects(monkeypatch, tmp_path)
     goals = CompanionGoalStore(tmp_path / 'runs.db')
-    goal = goals.save_user(statement='修改说明文件', success_signal='内容正确')
+    goal = goals.save_user(start_enabled=True, statement='修改说明文件', success_signal='内容正确')
     monkeypatch.setenv('TLB_REFLECTION_BEFORE_SAVE','false')
     monkeypatch.setattr(agent,'_get_model_tier',lambda: 'full')
     monkeypatch.setattr(agent,'_memory_prompt_blocks',lambda *a: '')
@@ -243,7 +243,7 @@ def test_real_autonomous_react_runs_routine_tools_and_keeps_normal_approval(monk
     from tlb_agent.core.companion_goal_decisions import GoalDecisionStore
     roots = mock_projects(monkeypatch, tmp_path)
     goals = CompanionGoalStore(tmp_path / 'runs.db')
-    goal = goals.save_user(statement='自行诊断日志问题', success_signal='有真实执行记录')
+    goal = goals.save_user(start_enabled=True, statement='自行诊断日志问题', success_signal='有真实执行记录')
     invoked, reviews, broker_calls = [], [], []
     def diagnose(command: str = '') -> str:
         invoked.append(command)

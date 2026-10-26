@@ -110,7 +110,13 @@ describe("CompanionWorkspace", () => {
     mocks.getDesire.mockImplementation(async (id?: string) => {
       const goal = goals.find((g) => g.conversation_id === id) ?? goals[0];
       return { ...base, conversation_id: id, desire_id: goal.goal_id, statement: goal.statement,
+        enabled: goal.status === "active", scheduler_enabled: true,
         goal_agenda: { revision: "two", observation_count: 1, a_concurrency_limit: 2, evaluations: [], issues: [], goals } };
+    });
+    mocks.mutateGoal.mockImplementation(async ({ goal_id, operation }: { goal_id: string; operation: string }) => {
+      const goal = goals.find((g) => g.goal_id === goal_id)!;
+      goal.status = operation === "pause" ? "paused" : "active";
+      return mocks.getDesire(goal.conversation_id);
     });
     mocks.listMessages.mockImplementation(async ({ conversationId, threadId }: { conversationId: string; threadId: string }) =>
       ids.includes(conversationId) && threadId.endsWith(":user-b")
@@ -133,6 +139,11 @@ describe("CompanionWorkspace", () => {
     expect(mocks.listRuns).toHaveBeenCalledWith(ids[1], "b", undefined);
     expect(container.querySelector("#companion-task-pane")?.textContent).toContain("研究目标的A任务");
     expect(container.querySelector("#companion-task-pane")?.textContent).not.toContain("默认目标的A任务");
+    await act(async () => container.querySelector<HTMLButtonElement>("[aria-label='当前目标自主推进']")!.click());
+    expect(mocks.mutateGoal).toHaveBeenLastCalledWith({ operation: "pause", goal_id: "g1", version: 1 });
+    expect(goals[0].status).toBe("active");
+    expect(container.querySelector("[aria-label='当前目标自主推进']")?.getAttribute("aria-checked")).toBe("false");
+    expect(mocks.controlDesire).not.toHaveBeenCalled();
     const composer = container.querySelector<HTMLTextAreaElement>("textarea")!;
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(composer, "继续这个研究");
@@ -148,6 +159,7 @@ describe("CompanionWorkspace", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.mutateGoal.mockReset();
     // 浮层几何会写进 localStorage：不清掉的话，前一个用例拖过的位置会漏到下一个用例。
     // 测试环境不一定有 localStorage（node 缺 --localstorage-file 时为 undefined），只做尽力清理。
     try {
@@ -485,16 +497,24 @@ describe("CompanionWorkspace", () => {
   });
 
   it("shows B's persistent desire and toggles autonomous execution independently of waiting", async () => {
-    mocks.index = [conversation("companion:b:home", "B 的自主对话")];
+    const cid = "companion:b:goal:" + "1".repeat(32);
+    mocks.index = [conversation(cid, "核对尚未完成的项目任务")];
     const goal: CompanionDesire = {
-      conversation_id: "companion:b:home", desire_id: "desire-1",
+      conversation_id: cid, desire_id: "desire-1",
       statement: "核对尚未完成的项目任务", why_now: "项目目录显示未完成状态",
       success_signal: "有可复核的证据", tension: 0.7,
       evidence: [{ evidence_id: "project:one" }], status: "active", enabled: true, pause_reason: "",
       cycle_no: 0, waiting_task_id: null, next_wake_at: null, updated_at: 1_700_000_000,
     };
-    mocks.getDesire.mockResolvedValue(goal);
-    mocks.controlDesire.mockResolvedValue({ ...goal, status: "paused", enabled: false, pause_reason: "用户停止" });
+    goal.goal_agenda = { revision: "one", observation_count: 0, a_concurrency_limit: 2, evaluations: [], issues: [],
+      goals: [{ goal_id: "desire-1", conversation_id: cid, source: "user", statement: goal.statement,
+        success_signal: goal.success_signal, status: "active", version: 3, priority: 0, project_id: null,
+        stage: "plan", reason: "", nodes: [] }] };
+    mocks.getDesire.mockImplementation(async () => ({ ...goal }));
+    mocks.mutateGoal.mockImplementation(async () => {
+      goal.enabled = false; goal.goal_agenda!.goals[0].status = "paused";
+      return { ...goal };
+    });
     await act(async () => { root.render(<CompanionWorkspace />); await Promise.resolve(); });
     await act(async () => { await Promise.resolve(); });
     expect(container.querySelector("[aria-label='与 B 的对话']")?.textContent).toContain("全局 · A 按任务选择项目");
@@ -504,10 +524,11 @@ describe("CompanionWorkspace", () => {
     expect(container.textContent).toContain("核对尚未完成的项目任务");
     // 依据默认收进「详情」：单行条只保留目标与状态（REQ-139）。
     expect(container.textContent).not.toContain("项目目录显示未完成状态");
-    const pause = container.querySelector<HTMLButtonElement>("[role='switch'][aria-label='B 自主运行']")!;
+    const pause = container.querySelector<HTMLButtonElement>("[role='switch'][aria-label='当前目标自主推进']")!;
     expect(pause.getAttribute("aria-checked")).toBe("true");
     await act(async () => { pause.click(); await Promise.resolve(); });
-    expect(mocks.controlDesire).toHaveBeenCalledWith("pause");
+    expect(mocks.mutateGoal).toHaveBeenCalledWith({ operation: "pause", goal_id: "desire-1", version: 3 });
+    expect(mocks.controlDesire).not.toHaveBeenCalled();
     expect(pause.getAttribute("aria-checked")).toBe("false");
     expect(container.textContent).toContain("自驱目标");
   });
@@ -542,20 +563,23 @@ describe("CompanionWorkspace", () => {
   });
 
   it("explains the enabled default goal's evidence wait without hiding it in details", async () => {
-    mocks.index = [conversation("companion:b:home", "B 的自主对话")];
+    const cid = "companion:b:goal:" + "2".repeat(32);
+    mocks.index = [conversation(cid, "持续改进")];
     mocks.getDesire.mockResolvedValue({
-      conversation_id: "companion:b:home", desire_id: "companion:system-improvement", statement: "持续改进 Trilobite",
+      conversation_id: cid, desire_id: "companion:system-improvement", statement: "持续改进 Trilobite",
       why_now: "产品默认目标", success_signal: "运行证据可复核", tension: 0, evidence: [],
       status: "paused", execution_state: "waiting_evidence", enabled: true,
       pause_reason: "等待主智能体运行证据；新运行结束后自动继续", cycle_no: 0,
       waiting_task_id: null, next_wake_at: null, updated_at: null,
-      goal_agenda: { revision: "empty", goals: [], observation_count: 0, a_concurrency_limit: 2, issues: [], evaluations: [] },
+      goal_agenda: { revision: "one", observation_count: 0, a_concurrency_limit: 2, evaluations: [], issues: [], goals: [{
+        goal_id: "default", conversation_id: cid, source: "default", statement: "持续改进", success_signal: "真实证据",
+        status: "active", version: 1, priority: -100, project_id: null, stage: "observe", reason: "", nodes: [] }] },
     } satisfies CompanionDesire);
     await act(async () => { root.render(<CompanionWorkspace />); await Promise.resolve(); });
     await act(async () => { await Promise.resolve(); });
     expect(container.querySelector(".companion-workspace__desire-state")?.textContent).toBe("等待运行证据");
     expect(container.querySelector(".companion-workspace__desire-wait")?.textContent).toContain("新运行结束后自动继续");
-    expect(container.querySelector("[aria-label='B 自主运行']")?.getAttribute("aria-checked")).toBe("true");
+    expect(container.querySelector("[aria-label='当前目标自主推进']")?.getAttribute("aria-checked")).toBe("true");
     expect(container.querySelector("#companion-desire-detail")).toBeNull();
     await act(async () => { container.querySelector<HTMLButtonElement>("[aria-controls='companion-desire-detail']")!.click(); });
     expect(container.textContent).toContain("已接收主智能体运行观察 0 条 · 当前目标已运行 0 轮");
@@ -567,12 +591,16 @@ describe("CompanionWorkspace", () => {
     ["scheduled", "定时等待", "已安排定时检查，到期后自动继续", 2_000_000_000],
     ["waiting_condition", "等待条件变化", "等待外部资料更新", null],
   ] as const)("shows the actual %s reason without opening details", async (execution_state, label, reason, next_wake_at) => {
-    mocks.index = [conversation("companion:b:home", "B 的自主对话")];
+    const cid = "companion:b:goal:" + "2".repeat(32);
+    mocks.index = [conversation(cid, "持续改进")];
     mocks.getDesire.mockResolvedValue({
-      conversation_id: "companion:b:home", desire_id: "user-goal", statement: "实现终端界面",
+      conversation_id: cid, desire_id: "user-goal", statement: "实现终端界面",
       why_now: "用户设定", success_signal: "终端可运行", tension: 0, evidence: [],
       status: execution_state === "ready" ? "active" : "paused", execution_state, enabled: true,
       pause_reason: reason, cycle_no: 0, waiting_task_id: null, next_wake_at, updated_at: null,
+      goal_agenda: { revision: "one", observation_count: 0, a_concurrency_limit: 2, evaluations: [], issues: [], goals: [{
+        goal_id: "default", conversation_id: cid, source: "default", statement: "持续改进", success_signal: "真实证据",
+        status: "active", version: 1, priority: -100, project_id: null, stage: "observe", reason: "", nodes: [] }] },
     } satisfies CompanionDesire);
     await act(async () => { root.render(<CompanionWorkspace />); await Promise.resolve(); });
     await act(async () => { await Promise.resolve(); });
@@ -758,7 +786,7 @@ describe("CompanionWorkspace", () => {
     expect(pane.style.bottom).toBe("150px");
   });
 
-  it("can stop autonomous observation before B forms a goal", async () => {
+  it("does not offer a global run switch when no goal has been selected", async () => {
     mocks.index = [conversation("companion:b:home", "B 的自主对话")];
     mocks.controlDesire.mockResolvedValue({
       conversation_id: "companion:b:home", desire_id: null, statement: "", why_now: "",
@@ -767,10 +795,9 @@ describe("CompanionWorkspace", () => {
     } satisfies CompanionDesire);
     await act(async () => { root.render(<CompanionWorkspace />); await Promise.resolve(); });
     await act(async () => { await Promise.resolve(); });
-    const toggle = container.querySelector<HTMLButtonElement>("[role='switch'][aria-label='B 自主运行']")!;
-    await act(async () => { toggle.click(); await Promise.resolve(); });
-    expect(mocks.controlDesire).toHaveBeenCalledWith("pause");
-    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    expect(container.querySelector("[role='switch']")).toBeNull();
+    expect(mocks.controlDesire).not.toHaveBeenCalled();
+    expect(mocks.mutateGoal).not.toHaveBeenCalled();
   });
 
   it("explains an outdated desktop host without reporting a false empty goal or retrying", async () => {

@@ -37,7 +37,7 @@ def test_b_project_gate_uses_current_message_not_background_goals(tmp_path, monk
     store = CompanionMessageStore(tmp_path / "runs.db")
     processor = CompanionBProcessor(store)
     from tlb_agent.core.companion_goals import CompanionGoalStore
-    CompanionGoalStore(store.db_path).save_user(statement="查看项目的 README.md，分析仓库并修复问题",
+    CompanionGoalStore(store.db_path).save_user(start_enabled=True, statement="查看项目的 README.md，分析仓库并修复问题",
                                                success_signal="测试通过")
     trigger = store.append_user(
         conversation_id="companion:b:daily", content=content,

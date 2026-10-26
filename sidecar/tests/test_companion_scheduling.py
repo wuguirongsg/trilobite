@@ -8,7 +8,11 @@ from tlb_agent.core.companion_messages import CompanionMessageStore
 
 
 def controller(path):
-    return CompanionAutonomyController(CompanionDesireStore(path), CompanionMessageStore(path))
+    ctrl = CompanionAutonomyController(CompanionDesireStore(path), CompanionMessageStore(path))
+    default = ctrl.goal_runtime.store.goal(DEFAULT_GOAL_ID)
+    if default['status'] == 'paused':
+        ctrl.goal_runtime.store.control(DEFAULT_GOAL_ID, default['version'], 'resume')
+    return ctrl
 
 
 def observe(store):
@@ -29,7 +33,7 @@ def install_cycle(monkeypatch, ctrl, seen):
 def test_b_three_user_turns_then_default_persists_across_restart(monkeypatch, tmp_path):
     path = tmp_path / 'runs.db'
     ctrl = controller(path); store = ctrl.goal_runtime.store
-    users = [store.save_user(statement=f'user {i}', success_signal='verified') for i in range(2)]
+    users = [store.save_user(start_enabled=True, statement=f'user {i}', success_signal='verified') for i in range(2)]
     observe(store)
     seen = []; install_cycle(monkeypatch, ctrl, seen)
     for _ in range(3): asyncio.run(ctrl.tick())
@@ -46,7 +50,7 @@ def test_b_three_user_turns_then_default_persists_across_restart(monkeypatch, tm
 def test_old_failed_user_turn_does_not_starve_new_goal_or_default(monkeypatch, tmp_path):
     from tlb_agent.core.chat_run_supervisor import ChatRunSupervisor, ChatRunRecord
     ctrl = controller(tmp_path / 'runs.db'); store = ctrl.goal_runtime.store
-    goal = store.save_user(statement='实现终端界面', success_signal='终端可运行')
+    goal = store.save_user(start_enabled=True, statement='实现终端界面', success_signal='终端可运行')
     observe(store)
     old = ctrl.messages.append_user(conversation_id='companion:b:old', content='旧任务',
         idempotency_key='old', project_id=None, binding_version=None)
@@ -73,7 +77,7 @@ def test_b_borrows_empty_share_without_idle_calls_or_accumulating_debt(monkeypat
     ctrl = controller(tmp_path / 'runs.db'); store = ctrl.goal_runtime.store
     seen = []; install_cycle(monkeypatch, ctrl, seen)
     asyncio.run(ctrl.tick()); assert seen == []
-    user = store.save_user(statement='only user', success_signal='verified')
+    user = store.save_user(start_enabled=True, statement='only user', success_signal='verified')
     for _ in range(8): asyncio.run(ctrl.tick())
     assert seen == [user['goal_id']] * 8
     assert store.snapshot()['scheduling']['lanes']['b']['user_streak'] == 0
@@ -87,10 +91,10 @@ def test_b_borrows_empty_share_without_idle_calls_or_accumulating_debt(monkeypat
 
 def test_wait_compensation_serves_low_priority_despite_continuous_new_high_priority(monkeypatch, tmp_path):
     ctrl = controller(tmp_path / 'runs.db'); store = ctrl.goal_runtime.store
-    low = store.save_user(statement='low', success_signal='verified', priority=-10)
+    low = store.save_user(start_enabled=True, statement='low', success_signal='verified', priority=-10)
     seen = []; install_cycle(monkeypatch, ctrl, seen)
     for i in range(45):
-        high = store.save_user(statement=f'urgent {i}', success_signal='verified', priority=10)
+        high = store.save_user(start_enabled=True, statement=f'urgent {i}', success_signal='verified', priority=10)
         asyncio.run(ctrl.tick())
         store.control(high['goal_id'], 1, 'end')
         if low['goal_id'] in seen: break
@@ -102,7 +106,7 @@ def test_busy_b_admission_and_pending_user_control_do_not_spend_quota(monkeypatc
     from types import SimpleNamespace
     from tlb_agent.core import companion_goal_runtime, host_client
     ctrl = controller(tmp_path / 'runs.db'); store = ctrl.goal_runtime.store
-    store.save_user(statement='user', success_signal='verified'); observe(store)
+    store.save_user(start_enabled=True, statement='user', success_signal='verified'); observe(store)
     monkeypatch.setattr(host_client, 'ensure_companion_goal_conversation', lambda *args: {})
     monkeypatch.setattr(host_client, 'get_companion_project_scope', lambda _: {'binding': None})
     async def busy(*a, **kw): return SimpleNamespace(kind='busy')
@@ -120,7 +124,7 @@ def test_busy_b_admission_and_pending_user_control_do_not_spend_quota(monkeypatc
 def test_waiting_budget_cooldown_and_project_locks_are_excluded_before_b_ranking(monkeypatch, tmp_path):
     from tlb_agent.core.companion_goal_policy import GoalPolicyStore
     ctrl = controller(tmp_path / 'runs.db'); store = ctrl.goal_runtime.store
-    roots = [store.save_user(statement=s, success_signal='verified', project_id='p1' if s == 'locked' else None)
+    roots = [store.save_user(start_enabled=True, statement=s, success_signal='verified', project_id='p1' if s == 'locked' else None)
              for s in ['decision', 'budget', 'cooldown', 'locked']]
     policies = GoalPolicyStore(store.db_path)
     p = policies.get(roots[1]['goal_id']); v = p.pop('version')
@@ -176,7 +180,7 @@ def complete(store, messages, task):
 def test_a_fair_claims_under_sustained_load_survive_restart_and_record_costs(tmp_path):
     path = tmp_path / 'runs.db'; ctrl = controller(path); store = ctrl.goal_runtime.store; messages = ctrl.messages
     observe(store)
-    users = [store.save_user(statement=f'user {i}', success_signal='verified') for i in range(2)]
+    users = [store.save_user(start_enabled=True, statement=f'user {i}', success_signal='verified') for i in range(2)]
     default = store.goal(DEFAULT_GOAL_ID)
     goals = users + [default]
     for i, goal in enumerate(goals): enqueue(store, messages, goal, 0, f'p{i}')
@@ -198,7 +202,7 @@ def test_a_fair_claims_under_sustained_load_survive_restart_and_record_costs(tmp
 
 def test_a_busy_retry_is_idempotent_and_atomic_capacity_and_project_mutex_hold(tmp_path):
     ctrl = controller(tmp_path / 'runs.db'); store, messages = ctrl.goal_runtime.store, ctrl.messages
-    users = [store.save_user(statement=f'user {i}', success_signal='verified') for i in range(4)]
+    users = [store.save_user(start_enabled=True, statement=f'user {i}', success_signal='verified') for i in range(4)]
     first_id = enqueue(store, messages, users[0], 0, 'p0')
     first = messages.claim_a_task(first_id); assert first
     messages.set_task_status(HOME_CONVERSATION_ID, first_id, 'queued', allowed=('running',))
@@ -221,7 +225,7 @@ def test_a_busy_retry_is_idempotent_and_atomic_capacity_and_project_mutex_hold(t
 def test_a_does_not_spend_slots_on_decisions_expired_policy_or_b_write_lease(tmp_path):
     from tlb_agent.core.companion_goal_policy import GoalPolicyStore
     ctrl = controller(tmp_path / 'runs.db'); store, messages = ctrl.goal_runtime.store, ctrl.messages
-    users = [store.save_user(statement=f'user {i}', success_signal='verified') for i in range(3)]
+    users = [store.save_user(start_enabled=True, statement=f'user {i}', success_signal='verified') for i in range(3)]
     tids = [enqueue(store, messages, g, 0, f'p{i}') for i, g in enumerate(users)]
     policies = GoalPolicyStore(store.db_path)
     p = policies.get(users[1]['goal_id']); version = p.pop('version')

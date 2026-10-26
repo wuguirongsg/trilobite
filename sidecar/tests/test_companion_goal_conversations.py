@@ -28,7 +28,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(routes, 'get_chat_supervisor', lambda: supervisor)
     app = FastAPI(); app.include_router(routes.router)
     client = TestClient(app, headers={'x-tlb-host-token': 'test-host'})
-    roots = [goals.save_user(statement=f'目标{i}', success_signal='验证通过') for i in range(2)]
+    roots = [goals.save_user(start_enabled=True, statement=f'目标{i}', success_signal='验证通过') for i in range(2)]
     return messages, goals, supervisor, client, roots
 
 
@@ -189,7 +189,7 @@ def test_goal_state_pause_and_resume_are_local_and_home_is_readonly(env):
     cid = conversation_id(roots[0]['goal_id'])
     state = client.get('/internal/companion/desire', params={'conversation_id': cid}).json()['state']
     assert state['desire_id'] == roots[0]['goal_id'] and state['execution_state'] == 'stopped'
-    assert state['enabled']  # Global switch was not changed.
+    assert not state['enabled'] and state['scheduler_enabled']  # Only this goal stopped.
     default = goals.goal(DEFAULT_GOAL_ID)
     goals.control(DEFAULT_GOAL_ID, default['version'], 'pause')
     assert goals.goal(roots[1]['goal_id'])['status'] == 'active'

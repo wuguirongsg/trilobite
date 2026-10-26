@@ -1,5 +1,5 @@
 import { useId, useState, type CSSProperties, type FormEvent } from "react";
-import { Archive, Bot, CheckCircle2, ChevronDown, Circle, Flag, Inbox, ListTodo, MessageCircle, Plus, Search, Target, X } from "lucide-react";
+import { Archive, Bot, CheckCircle2, ChevronDown, Circle, Flag, Inbox, ListTodo, MessageCircle, Plus, Search, Target, ToggleLeft, ToggleRight, X } from "lucide-react";
 import type { ProjectSummary } from "../../types";
 import { mutateCompanionGoal, type CompanionDesire, type CompanionGoal, type CompanionGoalAgenda,
   type CompanionGoalMutation } from "./companionMessagesClient";
@@ -8,7 +8,7 @@ import { CompanionDecisionInbox } from "./CompanionDecisionInbox";
 import "./companionGoals.css";
 
 const STATUS: Record<string, string> = {
-  proposed: "待确认", active: "已启用", paused: "已暂停", completed: "已验收", ended: "已结束",
+  proposed: "待确认", active: "已启用", paused: "已停止", completed: "已验收", ended: "已结束",
   ready: "排队中", running: "执行中", evaluating: "待 B 验收", waiting: "等待条件", cancelled: "已调整", awaiting_decision: "待你决定",
 };
 
@@ -77,7 +77,7 @@ export function CompanionGoalPanel({ agenda, projects, onChange, onClose, onOpen
       <div className="companion-goals__sidebar-title">目标与任务</div>
       <nav>{views.map(({ id, label, icon: Icon, count }) => <button type="button" key={id} aria-current={view === id ? "page" : undefined}
         onClick={() => setView(id)}><Icon size={17} /><span>{label}</span><small>{count}</small></button>)}</nav>
-      <div className="companion-goals__sidebar-note"><p>用户目标优先</p><span>自我改进持续推进；B 会在用户目标与系统默认目标之间分配执行机会。</span></div>
+      <div className="companion-goals__sidebar-note"><p>按目标启用</p><span>仅推进已启用的目标。多个目标启用时用户目标优先，系统默认目标也会获得执行机会。</span></div>
       <button type="button" className="companion-goals__back" onClick={onClose}><MessageCircle size={16} />返回协作对话</button>
     </aside>
     <div className="companion-goals__main">
@@ -95,7 +95,7 @@ export function CompanionGoalPanel({ agenda, projects, onChange, onClose, onOpen
               <ChevronDown size={14} />{visible.every((goal) => collapsed.has(goal.goal_id)) ? "全部展开" : "全部收起"}</button>}</div>
         </div>
         {agenda.scheduling && <details className="companion-goals__scheduling">
-          <summary>调度详情 · 用户优先，自我改进持续推进</summary>
+          <summary>调度详情 · 在已启用目标间分配机会</summary>
           <p>两组都有可执行工作时，按用户组 {agenda.scheduling.user_weight} 次、系统默认组 {agenda.scheduling.default_weight} 次分配机会。无可执行工作时让出份额；此比例不代表耗时或费用。</p>
           <p>用户组内结合优先级与等待轮数选择，每等待 {agenda.scheduling.aging_every} 次接纳增加一档优先级。</p>
           <dl>{(["b", "a"] as const).map((lane) => {
@@ -108,6 +108,7 @@ export function CompanionGoalPanel({ agenda, projects, onChange, onClose, onOpen
         {error && <p role="alert" className="companion-goals__error">{error}</p>}
         {editingPolicy && <CompanionGoalPolicyEditor key={editingPolicy.goal_id} goal={editingPolicy} projects={projects} busy={busy} onSave={mutate} onClose={() => setEditingPolicy(null)} />}
         {editing && <form onSubmit={save} aria-label="编辑长期目标" className="companion-goals__editor">
+          {editing === "new" && <p>保存后保持停止；你可以单独启用此目标开始测试。</p>}
           <div className="companion-goals__editor-heading"><h3>{editing === "new" ? "新建长期目标" : "编辑长期目标"}</h3><button type="button" aria-label="取消编辑" disabled={busy} onClick={() => setEditing(null)}><X size={16} /></button></div>
           <label htmlFor={`${formId}-statement`}>目标</label><textarea id={`${formId}-statement`} autoFocus required maxLength={2000}
             value={statement} onChange={(e) => setStatement(e.target.value)} disabled={busy} rows={2} />
@@ -132,7 +133,14 @@ export function CompanionGoalPanel({ agenda, projects, onChange, onClose, onOpen
               <div className="companion-goals__goal-title"><div><span className="companion-goals__source">{goal.source === "default" ? "系统默认 · 持续改进" : "用户目标"}</span>
                 {agenda.focus_goal_id === goal.goal_id && <span className="companion-goals__focus">当前调度</span>}</div><h3>{goal.statement}</h3></div>
               {nodes.length > 0 && <div className="companion-goals__progress"><span>{done}/{nodes.length}</span><progress aria-label={`${goal.statement}的子目标验收进度`} value={done} max={nodes.length} /></div>}
-              <span className="companion-goals__status" data-status={goal.status}>{goal.stage === "awaiting_decision" ? "待你决定" : STATUS[goal.status] ?? goal.status}</span>
+              {goal.status === "active" && goal.stage === "awaiting_decision" && <span className="companion-goals__status">待你决定</span>}
+              {["active", "paused"].includes(goal.status) ? <button type="button" role="switch"
+                aria-label={`自主推进：${goal.statement}`} aria-checked={goal.status === "active"} disabled={busy}
+                className="companion-goals__run-switch" title="仅控制此目标；停止后保留进度，取消该目标正在运行的 B/A 任务。"
+                onClick={() => void mutate({ operation: goal.status === "active" ? "pause" : "resume", goal_id: goal.goal_id, version: goal.version })}>
+                {goal.status === "active" ? <ToggleRight size={22} aria-hidden="true" /> : <ToggleLeft size={22} aria-hidden="true" />}
+                {goal.status === "active" ? "启用" : "停止"}
+              </button> : <span className="companion-goals__status" data-status={goal.status}>{STATUS[goal.status] ?? goal.status}</span>}
             </div>
             {!isCollapsed && <div id={`${formId}-${goal.goal_id}`}>
               {view !== "tasks" && <div className="companion-goals__description"><p>完成标准：{goal.success_signal}</p>
@@ -142,8 +150,7 @@ export function CompanionGoalPanel({ agenda, projects, onChange, onClose, onOpen
                   <span>文件写入：{goal.policy?.file_write === "deny" ? "只读" : goal.policy?.file_write === "ask" ? "先询问" : "范围内常规文件可自主修改"}</span></div>
                 {goal.source === "user" && <div className="companion-goals__actions">
                   {goal.status === "proposed" ? <button type="button" disabled={busy} onClick={() => void mutate({ operation: "confirm", goal_id: goal.goal_id, version: goal.version })}>确认启用</button>
-                    : ["active", "paused"].includes(goal.status) && <><button type="button" disabled={busy} onClick={() => edit(goal)}>编辑</button>
-                      <button type="button" disabled={busy} onClick={() => void mutate({ operation: goal.status === "active" ? "pause" : "resume", goal_id: goal.goal_id, version: goal.version })}>{goal.status === "active" ? "暂停目标" : "恢复目标"}</button></>}
+                    : ["active", "paused"].includes(goal.status) && <button type="button" disabled={busy} onClick={() => edit(goal)}>编辑</button>}
                   {!["ended", "completed"].includes(goal.status) && <button type="button" disabled={busy} onClick={() => void mutate({ operation: "end", goal_id: goal.goal_id, version: goal.version })}>{goal.status === "proposed" ? "不采用" : "结束目标"}</button>}
                 </div>}
               </div>}
@@ -157,7 +164,7 @@ export function CompanionGoalPanel({ agenda, projects, onChange, onClose, onOpen
                   <p>依赖：{node.dependencies.map((id) => goal.nodes.find((n) => n.node_id === id)?.title ?? id).join("、") || "无"}</p>
                   {node.evidence.map((ref) => <code key={ref}>{ref}</code>)}</details>
                 {node.task_id && <button type="button" className="companion-goals__task-link" onClick={() => onOpenTask(node.task_id!)}>查看 A 任务与执行记录</button>}
-              </li>)}</ul> : <p className="companion-goals__awaiting">{goal.status === "proposed" ? "确认后 B 才会拆解和推进。" : goal.source === "default" ? "等待真实运行证据，不根据项目数量制造任务。" : "B 将先拆解子目标，再逐步执行。"}</p>}
+              </li>)}</ul> : <p className="companion-goals__awaiting">{goal.status === "proposed" ? "确认后 B 才会拆解和推进。" : goal.status === "paused" ? "已停止。启用此目标后，B 会接着已有进度分析和执行；其他目标不受影响。" : goal.source === "default" ? "等待真实运行证据，不根据项目数量制造任务。" : "B 将先拆解子目标，再逐步执行。"}</p>}
               {view !== "tasks" && <div className="companion-goals__review">
                 {Boolean(goal.phase_history?.length) && <details><summary>已归档执行阶段（{goal.phase_history!.length}）</summary>
                   <p>旧阶段保留供查阅，不会自动带入新阶段的执行上下文。</p>

@@ -21,7 +21,7 @@ def research_procedure(**extra):
 def env(tmp_path):
     messages = CompanionMessageStore(tmp_path / 'runs.db')
     goals = CompanionGoalStore(messages.db_path)
-    goal = goals.save_user(statement='研究指定主题', success_signal='提交可追溯报告')
+    goal = goals.save_user(start_enabled=True, statement='研究指定主题', success_signal='提交可追溯报告')
     return goals, messages, goal, ProcedureStore(goals)
 
 

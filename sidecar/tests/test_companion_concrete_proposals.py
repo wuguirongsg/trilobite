@@ -21,7 +21,7 @@ BRIEF = dict(title='纠正空结果说明', problem='读取结果为空时说明
 @pytest.fixture
 def ctx(tmp_path):
     goals = CompanionGoalStore(tmp_path/'runs.db')
-    goal = goals.save_user(statement='改善空结果', success_signal='实际使用清楚')
+    goal = goals.save_user(start_enabled=True, statement='改善空结果', success_signal='实际使用清楚')
     scope = GoalExecution(goals.db_path, goal['goal_id'], goal['phase_id'], 'r1')
     store = GoalDecisionStore(goals.db_path)
     receipt = dict(kind='ask', fingerprint='fp', policy_version=1, reason='自身修改先形成方案',
@@ -73,7 +73,7 @@ def test_incomplete_or_generic_briefs_and_wrong_scope_cannot_reach_inbox(ctx):
             store.submit(goal['goal_id'],goal['phase_id'],draft['decision_id'],1,{**BRIEF,**patch})
     with pytest.raises(ValueError,match='concrete_proposal_required'):
         store.submit(goal['goal_id'],goal['phase_id'],draft['decision_id'],1,{**BRIEF,'benefit':goal['statement']})
-    other=goals.save_user(statement='另一目标',success_signal='通过')
+    other=goals.save_user(start_enabled=True, statement='另一目标',success_signal='通过')
     with pytest.raises(ValueError,match='not_found'):
         store.submit(other['goal_id'],other['phase_id'],draft['decision_id'],1,BRIEF)
     assert store.snapshot()[0]['status']=='draft'

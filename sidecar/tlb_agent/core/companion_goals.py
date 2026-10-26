@@ -67,6 +67,9 @@ CREATE TABLE IF NOT EXISTS companion_goal_events (
  seq INTEGER PRIMARY KEY AUTOINCREMENT, goal_id TEXT NOT NULL,
  kind TEXT NOT NULL, detail_json TEXT NOT NULL, created_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS companion_goal_migrations (
+ name TEXT PRIMARY KEY, applied_at REAL NOT NULL
+);
 """
 
 
@@ -94,7 +97,7 @@ class CompanionGoalStore:
                 conn.execute("ALTER TABLE companion_goals ADD COLUMN failures INTEGER NOT NULL DEFAULT 0")
             now = time.time()
             conn.execute("INSERT OR IGNORE INTO companion_goals(goal_id,source,statement,success_signal,"
-                         "status,priority,stage,reason,created_at,updated_at) VALUES (?,'default',?,?,'active',-100,"
+                         "status,priority,stage,reason,created_at,updated_at) VALUES (?,'default',?,?,'paused',-100,"
                          "'observe','等待主智能体真实运行证据',?,?)",
                          (DEFAULT_GOAL_ID, DEFAULT_STATEMENT, DEFAULT_SUCCESS, now, now))
             phases.migrate(conn)
@@ -104,6 +107,15 @@ class CompanionGoalStore:
             migrate_procedures(conn)
             from tlb_agent.core.companion_goal_conversations import migrate
             migrate(conn)
+            conn.commit()
+            # An old global switch is not consent to enable each goal. Preserve
+            # history and checkpoints, but require one explicit start per goal.
+            conn.execute("BEGIN IMMEDIATE")
+            if not conn.execute("SELECT 1 FROM companion_goal_migrations WHERE name='per_goal_activation'").fetchone():
+                for row in conn.execute("SELECT goal_id,version FROM companion_goals WHERE status='active'").fetchall():
+                    self._set_control(conn, row['goal_id'], row['version'], 'paused')
+                    self.event(conn, row['goal_id'], 'per_goal_activation', {'reason': '请单独启用该目标'})
+                conn.execute("INSERT INTO companion_goal_migrations VALUES ('per_goal_activation',?)", (now,))
 
     @contextmanager
     def connect(self):
@@ -133,7 +145,7 @@ class CompanionGoalStore:
 
     def save_user(self, *, statement: str, success_signal: str, project_id: str | None = None,
                   priority: int = 0, goal_id: str | None = None, version: int | None = None,
-                  proposal_message_id: str | None = None) -> dict:
+                  proposal_message_id: str | None = None, start_enabled: bool = False) -> dict:
         statement, success_signal = _text(statement), _text(success_signal)
         if not -10 <= priority <= 10:
             raise ValueError("invalid_goal_priority")
@@ -164,7 +176,7 @@ class CompanionGoalStore:
                              "priority,status,source_message_id,replaces_goal_id,replaces_version,created_at,updated_at) "
                              "VALUES (?,'user',?,?,?,?,?,?,?,?,?,?)",
                              (new_id, statement, success_signal, project_id, priority,
-                              "proposed" if proposal_message_id else "active", proposal_message_id,
+                              "proposed" if proposal_message_id else "active" if start_enabled else "paused", proposal_message_id,
                               goal_id, version, now, now))
                 goal_id = new_id
                 phase_id = phases.create(conn, goal_id, "新目标")
@@ -188,6 +200,17 @@ class CompanionGoalStore:
             self.event(conn, goal_id, "proposed" if proposal_message_id else "user_saved", {"version": version})
         return self.goal(goal_id)
 
+    @staticmethod
+    def _set_control(conn, goal_id: str, version: int, status: str) -> None:
+        changed = conn.execute("UPDATE companion_goals SET status=?,version=version+1,next_wake_at=NULL,"
+                               "reason='',updated_at=? WHERE goal_id=? AND version=?",
+                               (status, time.time(), goal_id, version)).rowcount
+        if changed != 1:
+            raise ValueError("goal_version_conflict")
+        conn.execute("UPDATE companion_goal_nodes SET goal_version=? WHERE goal_id=? AND status!='cancelled'",
+                     (version + 1, goal_id))
+        conn.execute("UPDATE companion_goal_task_links SET goal_version=? WHERE goal_id=?", (version + 1, goal_id))
+
     def control(self, goal_id: str, version: int, action: str) -> dict:
         if action not in {"confirm", "pause", "resume", "end"}:
             raise ValueError("invalid_goal_control")
@@ -209,18 +232,20 @@ class CompanionGoalStore:
         status = {"confirm": "active", "resume": "active", "pause": "paused", "end": "ended"}[action]
         with self.connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
-            changed = conn.execute("UPDATE companion_goals SET status=?,version=version+1,next_wake_at=NULL,"
-                                   "reason='',updated_at=? WHERE goal_id=? AND version=?",
-                                   (status, time.time(), goal_id, version)).rowcount
-            if changed != 1:
-                raise ValueError("goal_version_conflict")
+            self._set_control(conn, goal_id, version, status)
+            if status == 'active' and conn.execute("SELECT 1 FROM sqlite_master WHERE name='companion_desire_state'").fetchone():
+                legacy = conn.execute("SELECT enabled FROM companion_desire_state WHERE conversation_id='companion:b:home'").fetchone()
+                if legacy and not legacy['enabled']:
+                    # Reopening the legacy runtime gate must not revive any
+                    # other goal stopped by an old client/global control.
+                    for row in conn.execute("SELECT goal_id,version FROM companion_goals WHERE status='active' AND goal_id!=?", (goal_id,)).fetchall():
+                        self._set_control(conn, row['goal_id'], row['version'], 'paused')
+                        self.event(conn, row['goal_id'], 'pause', {'reason': '保留此前的全局停止'})
+                    conn.execute("UPDATE companion_desire_state SET enabled=1,control_version=control_version+1,updated_at=? "
+                                 "WHERE conversation_id='companion:b:home'", (time.time(),))
             if action == "end":
                 phases.archive(conn, goal["phase_id"], "用户结束目标")
-            # Control does not change the content contract or preempt A work.
-            conn.execute("UPDATE companion_goal_nodes SET goal_version=? WHERE goal_id=? AND status!='cancelled'",
-                         (version + 1, goal_id))
-            conn.execute("UPDATE companion_goal_task_links SET goal_version=? WHERE goal_id=?",
-                         (version + 1, goal_id))
+            # Content and phase stay intact; the route cancels owned B/A runs.
             if action == "resume":
                 conn.execute("UPDATE companion_goal_nodes SET status='evaluating',attempts=0,next_wake_at=NULL,"
                              "reason='用户恢复，先核对已有结果' WHERE goal_id=? AND status='waiting'", (goal_id,))

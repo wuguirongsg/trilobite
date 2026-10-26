@@ -56,6 +56,19 @@ describe("CompanionGoalPanel", () => {
     expect(mutate).toHaveBeenCalledWith({ operation: "confirm", goal_id: "g1", version: 2 });
     expect(onChange).toHaveBeenCalled();
   });
+  it("controls default and user goals individually even when their details are collapsed", async () => {
+    const agenda = fixture();
+    agenda.goals[0].status = "paused";
+    await render(agenda);
+    await act(async () => button("全部收起").click());
+    const toggle = (title: string) => container.querySelector<HTMLButtonElement>(`[aria-label='自主推进：${title}']`)!;
+    expect(toggle(agenda.goals[0].statement).getAttribute("aria-checked")).toBe("false");
+    expect(toggle(agenda.goals[1].statement).getAttribute("aria-checked")).toBe("true");
+    await act(async () => toggle(agenda.goals[0].statement).click());
+    expect(mutate).toHaveBeenLastCalledWith({ operation: "resume", goal_id: "g1", version: 2 });
+    await act(async () => toggle(agenda.goals[1].statement).click());
+    expect(mutate).toHaveBeenLastCalledWith({ operation: "pause", goal_id: "default", version: 1 });
+  });
   it("creates a user goal with an explicit completion criterion and optional project scope", async () => {
     await render();
     await act(async () => button("新建长期目标").click());
@@ -245,7 +258,7 @@ describe("CompanionGoalPanel", () => {
       a: { dispatch_seq: 0, user_streak: 0, next_group_when_both_ready: "user", totals: {}, last_dispatch: null },
     } };
     await render(agenda);
-    expect(container.textContent).toContain("自我改进持续推进");
+    expect(container.textContent).toContain("仅推进已启用的目标");
     expect(container.textContent).not.toContain("没有可推进的用户目标时");
     expect(container.textContent).toContain("用户 3 次 · 系统默认 1 次");
     expect(container.textContent).toContain("系统默认目标最低服务机会");

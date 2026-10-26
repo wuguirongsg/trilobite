@@ -411,7 +411,7 @@ class CompanionBProcessor:
                     'messages': [{'source': m['sender'], 'kind': m['kind'], 'content': m['content'][:3000]} for m in history],
                     'tasks': [t for t in self.store.recent_tasks(conversation_id) if goals.task_is_current(t['task_id'])],
                     'b_long_term_desire': {'desire_id': goal['goal_id'], 'statement': goal['statement'],
-                                           'status': goal['status'], 'enabled': self.desires.state()['enabled']},
+                                           'status': goal['status'], 'enabled': goal['status'] == 'active' and self.desires.state()['enabled']},
                     'conversation_rules': '本会话只讨论当前目标。询问进度可直接答复；补充要求记录到本目标。'
                       '任务推进由统一目标调度器在启用且本目标有效时执行，不另建游离目标的A任务。'
                       '用户要求调整工作方法时用 goal_procedure 保存修订并告知；通过 goal_work_ledger 记录补充。'
@@ -430,7 +430,8 @@ class CompanionBProcessor:
         desire = {**desire, "desire_id": focus["goal_id"], "statement": focus["statement"],
                   "why_now": "用户设定" if focus["source"] == "user" else "固定的系统改进目标",
                   "success_signal": focus["success_signal"], "cycle_no": focus["cycle_no"],
-                  "status": "active" if desire["enabled"] else "paused", "pause_reason": focus["reason"]}
+                  "enabled": desire["enabled"] and focus["status"] == "active",
+                  "status": "active" if desire["enabled"] and focus["status"] == "active" else "paused", "pause_reason": focus["reason"]}
         autonomous_tasks = (self.store.recent_tasks(HOME_CONVERSATION_ID, limit=5)
                             if conversation_id != HOME_CONVERSATION_ID else [])
         autonomous_tasks = [t for t in autonomous_tasks if goals.task_is_current(t["task_id"]) and (t.get("origin") != "desire" or goals.task_link(t["task_id"]))]

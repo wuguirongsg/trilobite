@@ -103,8 +103,10 @@ def goal_state(conversation_id: str = HOME_CONVERSATION_ID) -> dict:
         "scheduled" if timed_wait else \
         "waiting_user" if CompanionMessageStore(desires.db_path).has_pending_user_turn() else "ready"
     reason = focus["reason"]
-    if not legacy["enabled"]:
-        reason = "用户停止"
+    if focus['status'] == 'paused':
+        reason = "该目标已停止自主推进；启用后继续，其他目标不受影响"
+    elif not legacy["enabled"]:
+        reason = "该目标已停止自主推进"
     elif awaiting:
         reason = "等待 A 执行和 B 验收"
     elif observing and "main_runs" not in focus["policy"]["sources"]:
@@ -118,6 +120,8 @@ def goal_state(conversation_id: str = HOME_CONVERSATION_ID) -> dict:
     elif execution_state == "scheduled":
         reason = "已安排定时检查，到期后自动继续" + (f"；{reason}" if reason else "")
     return {**legacy, "conversation_id": conversation_id, "desire_id": focus["goal_id"], "statement": focus["statement"],
+            "enabled": legacy["enabled"] and focus['status'] == 'active',
+            "scheduler_enabled": legacy["enabled"],
             "execution_state": execution_state,
             "why_now": "用户设定" if focus["source"] == "user" else "产品默认目标：只根据主智能体真实运行证据推进",
             "success_signal": focus["success_signal"], "source": focus["source"],
@@ -198,6 +202,9 @@ async def mutate_goal(body: HostGoalMutation, x_tlb_host_token: str | None = Hea
         if body.operation in {'pause', 'end', 'policy'} or (old_phase and goals.goal(body.goal_id)['phase_id'] != old_phase):
             from tlb_agent.core.companion_execution import cancel_goal_runs
             await cancel_goal_runs(get_companion_message_store(), get_chat_supervisor(), body.goal_id)
+        if body.operation in {'resume', 'confirm'}:
+            from tlb_agent.core.companion_autonomy import get_companion_autonomy_controller
+            get_companion_autonomy_controller().wake()
         return {"state": goal_state()}
     except ValueError as exc:
         raise HTTPException(status_code=409 if "conflict" in str(exc) else 400, detail=str(exc)) from exc

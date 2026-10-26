@@ -73,8 +73,8 @@ def test_query_is_readonly_bounded_and_keeps_public_fact_sources(env):
 
 def test_goal_scope_includes_linked_legacy_parent_but_hides_other_goals_and_old_phases(env):
     messages, goals, _ = env
-    first = goals.save_user(statement='研究一', success_signal='可核验')
-    second = goals.save_user(statement='研究二', success_signal='可核验')
+    first = goals.save_user(start_enabled=True, statement='研究一', success_signal='可核验')
+    second = goals.save_user(start_enabled=True, statement='研究二', success_signal='可核验')
     task(env, 'legacy', HOME_CONVERSATION_ID, first)
     task(env, 'second', HOME_CONVERSATION_ID, second)
     task(env, 'ordinary')
@@ -107,7 +107,7 @@ def test_b_only_tool_mount_survives_rebuild_and_applies_allowlist(env):
 
 def test_stopped_autonomy_allows_user_status_but_rejects_old_execution(env):
     messages, goals, _ = env
-    goal = goals.save_user(statement='研究', success_signal='可核验')
+    goal = goals.save_user(start_enabled=True, statement='研究', success_signal='可核验')
     task(env, 'one', goal=goal)
     cid = conversation_id(goal['goal_id'])
     CompanionDesireStore(messages.db_path).control('pause')

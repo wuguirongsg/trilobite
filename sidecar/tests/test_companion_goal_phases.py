@@ -7,7 +7,7 @@ from tlb_agent.core.companion_goal_phases import GoalExecution, bind_execution, 
 def test_semantic_revision_archives_contract_but_control_preserves_it(tmp_path):
     path = tmp_path / 'goals.db'
     store = CompanionGoalStore(path)
-    goal = store.save_user(statement='旧方向', success_signal='旧标准')
+    goal = store.save_user(start_enabled=True, statement='旧方向', success_signal='旧标准')
     gid, phase = goal['goal_id'], goal['phase_id']
     node = store.add_plan(gid, 1, [{'key': 'x', 'title': '旧步骤', 'success_signal': '旧验证'}], [], '调查', set())[0]
     store.begin(gid, 1, node['node_id'], 'old-run')
@@ -35,7 +35,7 @@ def test_semantic_revision_archives_contract_but_control_preserves_it(tmp_path):
 
 def test_terminal_goal_cannot_resume_and_its_late_receipts_do_not_change_nodes(tmp_path):
     store = CompanionGoalStore(tmp_path / 'goals.db')
-    goal = store.save_user(statement='一个目标', success_signal='完成')
+    goal = store.save_user(start_enabled=True, statement='一个目标', success_signal='完成')
     node = store.add_plan(goal['goal_id'], 1, [{'key':'x','title':'调查','success_signal':'验证'}], [], '拆解', set())[0]
     store.control(goal['goal_id'], 1, 'end')
     store.finish_node(node['node_id'], 'completed', '迟到', [])
