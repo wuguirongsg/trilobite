@@ -99,7 +99,7 @@ def test_narration_uses_run_snapshot_and_only_public_final_block(service, monkey
                   {"seq": 2, "type": "tool_end", "output": "private tool result"},
                   {"seq": 3, "type": "token", "content": "公开结果：找到两个待验证问题。"},
                   {"seq": 4, "type": "done"}]
-        supervisor = SimpleNamespace(get_run=lambda _: SimpleNamespace(conversation_id="c1", cancel_requested=False, status="completed"),
+        supervisor = SimpleNamespace(get_run=lambda _: SimpleNamespace(run_id="r1", conversation_id="c1", cancel_requested=False, status="completed"),
                                      inner_run_events=lambda *_args, **_kwargs: events)
         monkeypatch.setattr(module, "get_chat_supervisor", lambda: supervisor)
         bound = []; monkeypatch.setattr(expression, "bind_llm_override", lambda value: bound.append(value.copy()))
@@ -123,7 +123,7 @@ def test_narration_cancel_is_silent_and_disable_cancels_jobs(service, monkeypatc
     async def exercise():
         service.snapshots["r1"] = (None, service.settings, "task")
         monkeypatch.setattr(module, "get_chat_supervisor", lambda: SimpleNamespace(
-            get_run=lambda _: SimpleNamespace(conversation_id="c1", cancel_requested=True)))
+            get_run=lambda _: SimpleNamespace(run_id="r1", conversation_id="c1", cancel_requested=True)))
         speech = AsyncMock(); monkeypatch.setattr(service, "tts", speech)
         assert await service.narration(make_request()) is None
         assert not speech.called
@@ -138,7 +138,7 @@ def test_narration_cancel_is_silent_and_disable_cancels_jobs(service, monkeypatc
 def test_commentary_uses_authoritative_progress_for_isolated_expression(service, monkeypatch):
     async def exercise():
         service.snapshots["r1"] = (None, service.settings, "task")
-        run = SimpleNamespace(conversation_id="c1", cancel_requested=False, status="running")
+        run = SimpleNamespace(run_id="r1", conversation_id="c1", cancel_requested=False, status="running")
         event = {"seq": 4500, "type": "commentary", "content": "我先核对配置，再检查启动流程。",
                  "tone": "惊喜", "created_at_ms": int(time.time() * 1000)}
         supervisor = SimpleNamespace(get_run=lambda _: run, get_run_event=lambda _run, seq: event if seq == 4500 else None)
@@ -166,7 +166,7 @@ def test_commentary_tone_comes_from_expression_not_raw_event_or_client(service, 
         event = {"type": "commentary", "content": "我再核对一下这里。", "tone": tone,
                  "created_at_ms": int(time.time() * 1000)}
         monkeypatch.setattr(module, "get_chat_supervisor", lambda: SimpleNamespace(
-            get_run=lambda _: SimpleNamespace(conversation_id="c1", cancel_requested=False, status="running"),
+            get_run=lambda _: SimpleNamespace(run_id="r1", conversation_id="c1", cancel_requested=False, status="running"),
             get_run_event=lambda *_: event))
         synthesize = AsyncMock(return_value=b"wav"); monkeypatch.setattr(module, "synthesize", synthesize)
         llm = AsyncMock(return_value=SpokenExpression(text="好的，我看看配置和启动流程。", tone="疑问")); monkeypatch.setattr(module, "generate_expression", llm)
@@ -183,7 +183,7 @@ def test_attention_narration_uses_calm_serious_delivery_without_summary_llm(serv
     async def exercise():
         service.snapshots["r1"] = (None, service.settings, "task")
         monkeypatch.setattr(module, "get_chat_supervisor", lambda: SimpleNamespace(
-            get_run=lambda _: SimpleNamespace(conversation_id="c1", cancel_requested=False, status="running"),
+            get_run=lambda _: SimpleNamespace(run_id="r1", conversation_id="c1", cancel_requested=False, status="running"),
             inner_run_events=lambda *_args, **_kwargs: [{"type": kind, "seq": 4}]))
         speech = AsyncMock(return_value=b"wav"); monkeypatch.setattr(service, "tts", speech)
         llm = AsyncMock(return_value=SpokenExpression(text="好的，我看看配置和启动流程。", tone="疑问")); monkeypatch.setattr(module, "generate_expression", llm)
@@ -199,7 +199,7 @@ def test_summary_accidental_tone_tag_is_removed_from_speech(service, monkeypatch
         service.snapshots["r1"] = (None, service.settings, "task")
         events = [{"type": "token", "seq": 3, "content": "公开结果：仍有两处需要确认。"}, {"type": "done", "seq": 4}]
         monkeypatch.setattr(module, "get_chat_supervisor", lambda: SimpleNamespace(
-            get_run=lambda _: SimpleNamespace(conversation_id="c1", cancel_requested=False, status="completed"),
+            get_run=lambda _: SimpleNamespace(run_id="r1", conversation_id="c1", cancel_requested=False, status="completed"),
             inner_run_events=lambda *_args, **_kwargs: events))
         llm = SimpleNamespace(ainvoke=AsyncMock(return_value=SimpleNamespace(content='{"text":"[ 语气:轻松]还有两处需要确认。","tone":"轻松"}')))
         monkeypatch.setattr(expression, "get_llm", lambda *_args, **_kwargs: llm)
@@ -222,7 +222,7 @@ def test_commentary_rejects_reasoning_answers_expired_and_finished_runs(service,
         service.snapshots["r1"] = (None, service.settings, "task")
         event = {"type": "commentary", "content": "我再检查一下启动流程。", "created_at_ms": int(time.time() * 1000)} | changes
         monkeypatch.setattr(module, "get_chat_supervisor", lambda: SimpleNamespace(
-            get_run=lambda _: SimpleNamespace(conversation_id="c1", cancel_requested=False, status=status),
+            get_run=lambda _: SimpleNamespace(run_id="r1", conversation_id="c1", cancel_requested=False, status=status),
             get_run_event=lambda *_: event))
         speech = AsyncMock(); monkeypatch.setattr(service, "tts", speech)
         generator = AsyncMock(); monkeypatch.setattr(module, "generate_expression", generator)
@@ -237,7 +237,7 @@ def test_commentary_rejects_reasoning_answers_expired_and_finished_runs(service,
 def test_late_script_or_audio_is_discarded_when_progress_is_no_longer_current(service, monkeypatch, stage, change):
     async def exercise():
         service.snapshots["r1"] = (None, service.settings, "task")
-        run = SimpleNamespace(conversation_id="c1", cancel_requested=False, status="running")
+        run = SimpleNamespace(run_id="r1", conversation_id="c1", cancel_requested=False, status="running")
         event = {"type": "commentary", "content": "准备读取任务内容。", "created_at_ms": int(time.time() * 1000)}
         monkeypatch.setattr(module, "get_chat_supervisor", lambda: SimpleNamespace(
             get_run=lambda _: run, get_run_event=lambda *_: event))
@@ -274,7 +274,7 @@ def test_expression_rate_limit_previous_script_and_no_paid_retry(service, monkey
         clock = SimpleNamespace(time=lambda: 100, monotonic=lambda: 10)
         monkeypatch.setattr(module, "time", clock)
         monkeypatch.setattr(module, "get_chat_supervisor", lambda: SimpleNamespace(
-            get_run=lambda _: SimpleNamespace(conversation_id="c1", cancel_requested=False, status="running"),
+            get_run=lambda _: SimpleNamespace(run_id="r1", conversation_id="c1", cancel_requested=False, status="running"),
             get_run_event=lambda *_: event))
         generator = AsyncMock(side_effect=[SpokenExpression(text="好的，我看看这些任务。", tone="自然"), None])
         speech = AsyncMock(return_value=b"wav")
@@ -295,7 +295,7 @@ def test_narration_api_caption_tone_and_audio_use_one_script(service, monkeypatc
     service.snapshots["r1"] = (None, service.settings, "task")
     event = {"type": "commentary", "content": "找到任务 ID，准备读取内容。", "created_at_ms": int(time.time() * 1000)}
     monkeypatch.setattr(module, "get_chat_supervisor", lambda: SimpleNamespace(
-        get_run=lambda _: SimpleNamespace(conversation_id="c1", cancel_requested=False, status="running"),
+        get_run=lambda _: SimpleNamespace(run_id="r1", conversation_id="c1", cancel_requested=False, status="running"),
         get_run_event=lambda *_: event))
     monkeypatch.setattr(module, "generate_expression", AsyncMock(return_value=SpokenExpression(
         text="哦，找到了，我再看看具体内容。", tone="轻松")))
@@ -375,3 +375,56 @@ def test_asr_full_replacement_waits_for_negative_tail_and_closes(service, monkey
     assert upstreams[0].sequences == [1, 2, -3]
     assert all(upstream.closed for upstream in upstreams)
     assert not service.asr_lock.locked()
+
+
+def test_continuous_asr_keeps_one_connection_across_final_utterances(service, monkeypatch):
+    class Upstream:
+        def __init__(self):
+            self.queue = None
+            self.closed = False
+            self.config = None
+        async def __aenter__(self):
+            self.queue = asyncio.Queue()
+            return self
+        async def __aexit__(self, *_args):
+            self.closed = True
+        async def send(self, data):
+            seq = struct.unpack(">i", data[4:8])[0]
+            if seq == 1:
+                self.config = json.loads(gzip.decompress(data[12:]))
+                payload = {"result": {}}
+            elif seq in (2, 3):
+                payload = {"result": {"utterances": [{"text": "第一句话。", "definite": True, "end_time": 200}]}}
+            else:
+                payload = {"result": {"utterances": [
+                    {"text": "第一句话。", "definite": True, "end_time": 200},
+                    {"text": "第二句话。", "definite": True, "end_time": 400},
+                    {"text": "还没说完", "definite": False, "end_time": 450}]}}
+            encoded = gzip.compress(json.dumps(payload).encode())
+            await self.queue.put(bytes((0x11, 0x91, 0x11, 0)) + struct.pack(">iI", seq, len(encoded)) + encoded)
+        async def recv(self):
+            return await self.queue.get()
+        def __aiter__(self):
+            return self
+        async def __anext__(self):
+            return await self.queue.get()
+    upstream = Upstream()
+    monkeypatch.setattr(routes.DoubaoAsr, "connection", lambda _: upstream)
+    app = FastAPI(); app.include_router(routes.router)
+    start = {"type": "start", "token": "instance-token", "capture_id": "capture", "window_id": "main", "conversation_id": "voice-session",
+             "continuous": True, "audio": {"sample_rate": 16000, "channels": 1, "encoding": "pcm_s16le"}}
+    with TestClient(app) as client:
+        with client.websocket_connect("/voice/asr") as socket:
+            socket.send_json(start)
+            assert socket.receive_json()["type"] == "ready"
+            socket.send_bytes(b"\x01\x00" * 800)
+            assert socket.receive_json()["text"] == "第一句话。"
+            socket.send_bytes(b"\x01\x00" * 800)  # repeated full result must not redeliver
+            socket.send_bytes(b"\x01\x00" * 800)
+            assert socket.receive_json()["text"] == "第二句话。"
+            partial = socket.receive_json()
+            assert partial["type"] == "partial" and partial["text"] == "还没说完"
+            socket.send_json({"type": "cancel"})
+    assert upstream.config["request"]["enable_nonstream"] is True
+    assert upstream.config["request"]["show_utterances"] is True
+    assert upstream.closed and not service.asr_lock.locked()

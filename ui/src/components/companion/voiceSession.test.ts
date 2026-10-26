@@ -50,7 +50,7 @@ describe("voiceSession 状态机", () => {
   });
 
   it("每个状态都有可见文案，且 active 判定一致", () => {
-    const states: VoiceSessionState[] = ["idle", "listening", "thinking", "speaking", "task"];
+    const states: VoiceSessionState[] = ["idle", "connecting", "listening", "thinking", "speaking", "task"];
     for (const state of states) {
       expect(voiceStateMeta(state).label.length).toBeGreaterThan(0);
       expect(voiceStateMeta(state).hint.length).toBeGreaterThan(0);

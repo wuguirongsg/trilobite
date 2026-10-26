@@ -10,7 +10,7 @@ import httpx
 import pytest
 
 from tlb_agent.voice.models import DoubaoConfig, VoiceError, MAX_PCM_BYTES
-from tlb_agent.voice.providers import asr_frame, parse_asr_frame, synthesize
+from tlb_agent.voice.providers import asr_frame, parse_asr_frame, synthesize, synthesize_stream
 
 
 def response_frame(value, *, flags=1, sequence=1):
@@ -130,4 +130,26 @@ def test_tts_cancel_closes_upstream():
             with pytest.raises(asyncio.CancelledError):
                 await task
             assert closed.is_set()
+    asyncio.run(exercise())
+
+
+def test_tts_pcm_is_delivered_before_terminal_event_and_odd_chunk_boundary_is_joined():
+    async def exercise():
+        finish = asyncio.Event()
+        closed = asyncio.Event()
+        class Live(httpx.AsyncByteStream):
+            async def __aiter__(self):
+                yield json.dumps({"code": 0, "data": base64.b64encode(b"\x01\x00\x02").decode()}).encode()
+                await finish.wait()
+                yield json.dumps({"code": 0, "data": base64.b64encode(b"\x00").decode()}).encode()
+                yield json.dumps({"code": 20000000}).encode()
+            async def aclose(self):
+                closed.set()
+        async with httpx.AsyncClient(transport=httpx.MockTransport(lambda _: httpx.Response(200, stream=Live()))) as client:
+            stream = synthesize_stream("key", DoubaoConfig(), "你好", client=client)
+            assert await anext(stream) == b"\x01\x00"
+            assert not finish.is_set()
+            finish.set()
+            assert [chunk async for chunk in stream] == [b"\x02\x00"]
+        assert closed.is_set()
     asyncio.run(exercise())

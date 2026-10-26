@@ -1,0 +1,156 @@
+import { requestIdentity, voiceFetch, type VoiceConnection } from "./client";
+import { PcmPlayer } from "./pcmPlayer";
+
+export interface DialogueMessage { role: "user" | "assistant"; content: string }
+export interface DialogueEvent {
+  type: "sentence" | "audio" | "sentence_end" | "done" | "error";
+  request_id: string;
+  segment?: number;
+  text?: string;
+  pcm?: string;
+  sample_rate?: number;
+  message?: string;
+  elapsed_ms?: number;
+}
+
+/** Network chunk boundaries can split JSON, UTF-8 characters and PCM records. */
+export async function* dialogueEvents(response: Response, signal: AbortSignal): AsyncGenerator<DialogueEvent> {
+  if (!response.body) throw new Error("语音响应没有流式内容");
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let pending = "";
+  try {
+    while (!signal.aborted) {
+      const { value, done } = await reader.read();
+      pending += decoder.decode(value, { stream: !done });
+      let lineEnd: number;
+      while ((lineEnd = pending.indexOf("\n")) >= 0) {
+        const line = pending.slice(0, lineEnd);
+        pending = pending.slice(lineEnd + 1);
+        if (line.trim()) yield JSON.parse(line) as DialogueEvent;
+      }
+      if (pending.length > 2_000_000) throw new Error("语音响应过大");
+      if (done) {
+        if (pending.trim()) throw new Error("语音响应未完整结束");
+        break;
+      }
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+    reader.releaseLock();
+  }
+}
+
+export interface DialogueHandlers {
+  onState(state: "listening" | "thinking" | "speaking"): void;
+  onPlaying(playing: boolean): void;
+  onText(text: string): void;
+  onError(message: string): void;
+}
+
+interface Turn {
+  id: string;
+  controller: AbortController;
+  heard: string[];
+  hadAudio: boolean;
+  recorded: boolean;
+}
+
+/** One foreground response, session-local history, no B task side effects. */
+export class VoiceDialogue {
+  private readonly player: PcmPlayer;
+  private readonly history: DialogueMessage[] = [];
+  private turn?: Turn;
+  private stopped = false;
+  private cancellation: Promise<unknown> = Promise.resolve();
+
+  constructor(private readonly connection: VoiceConnection, context: AudioContext,
+    private readonly handlers: DialogueHandlers) {
+    this.player = new PcmPlayer(context, (playing) => {
+      handlers.onPlaying(playing);
+      if (!this.stopped) handlers.onState(playing ? "speaking" : this.turn ? "thinking" : "listening");
+    });
+  }
+
+  interrupt() {
+    const turn = this.turn;
+    this.turn = undefined;
+    this.player.stop();
+    if (turn) {
+      turn.controller.abort();
+      this.record(turn, true);
+      // Cancellation reaches LLM/TTS; the next answer waits for lease release.
+      this.cancellation = Promise.allSettled([this.cancellation,
+        voiceFetch(this.connection, "/cancel", requestIdentity(this.connection, turn.id))]);
+    }
+    if (!this.stopped) this.handlers.onState("listening");
+  }
+
+  stop() {
+    this.stopped = true;
+    this.interrupt();
+  }
+
+  async reply(text: string) {
+    if (this.stopped || !text.trim()) return;
+    this.interrupt();
+    const turn: Turn = { id: crypto.randomUUID(), controller: new AbortController(), heard: [], hadAudio: false, recorded: false };
+    this.turn = turn;
+    this.history.push({ role: "user", content: text.slice(0, 2000) });
+    this.handlers.onText("");
+    this.handlers.onState("thinking");
+    const signal = turn.controller.signal;
+    const started = performance.now();
+    const current = () => !signal.aborted && this.turn === turn && !this.stopped;
+    try {
+      await this.cancellation;
+      if (!current()) return;
+      const response = await voiceFetch(this.connection, "/dialogue", {
+        ...requestIdentity(this.connection, turn.id), messages: this.history.slice(-20),
+      }, signal);
+      const sentences = new Map<number, string>();
+      let done = false;
+      let generated = "";
+      for await (const event of dialogueEvents(response, signal)) {
+        if (!current()) return;
+        if (event.request_id !== turn.id) throw new Error("语音回答身份不匹配");
+        if (event.type === "error") throw new Error(event.message ?? "语音回答失败");
+        if (event.type === "sentence") {
+          sentences.set(event.segment!, event.text ?? "");
+          generated += event.text ?? "";
+          this.handlers.onText(generated);
+          console.debug("[voice] sentence", { elapsed_ms: event.elapsed_ms });
+        } else if (event.type === "audio") {
+          if (event.sample_rate !== 24000 || !event.pcm) throw new Error("语音音频格式无效");
+          if (!turn.hadAudio) console.debug("[voice] first_audio", { reply_ms: Math.round(performance.now() - started) });
+          turn.hadAudio = true;
+          const pcm = Uint8Array.from(atob(event.pcm), (char) => char.charCodeAt(0));
+          await this.player.append(pcm, signal);
+        } else if (event.type === "sentence_end") {
+          const sentence = sentences.get(event.segment!);
+          if (sentence) this.player.markSentence(() => { if (current()) turn.heard.push(sentence); });
+        } else if (event.type === "done") done = true;
+      }
+      if (!current()) return;
+      if (!done) throw new Error("语音回答连接提前结束，请重试");
+      await this.player.drain(signal);
+      if (!current()) return;
+      this.record(turn, false);
+      this.turn = undefined;
+      this.handlers.onState("listening");
+    } catch (error) {
+      if (!current()) return;
+      this.interrupt();
+      this.handlers.onError(error instanceof Error ? error.message : "语音回答失败");
+    }
+  }
+
+  private record(turn: Turn, interrupted: boolean) {
+    if (turn.recorded) return;
+    turn.recorded = true;
+    const content = turn.heard.join("") + (interrupted && turn.hadAudio
+      ? "（语音被打断，后续及未完整播放的句子不视为已告知用户。）" : "");
+    if (content) this.history.push({ role: "assistant", content: content.slice(0, 2000) });
+    if (this.history.length > 20) this.history.splice(0, this.history.length - 20);
+  }
+}

@@ -17,7 +17,7 @@ vi.mock("./capture", () => ({ VoiceCapture: class {
   cancel = vi.fn(); start = vi.fn(async () => this.recording()); finish = vi.fn();
   constructor(_text: unknown, _error: unknown, private recording: () => void) { mocks.instances.push(this); }
 } }));
-import { beginCapture, initializeVoice, narrateRun, setVoiceMuted, stopVoice, testVoiceOutput, useVoiceStore } from "./controller";
+import { beginCapture, initializeVoice, narrateRun, setVoiceMuted, setRealtimeVoiceActive, stopVoice, testVoiceOutput, useVoiceStore } from "./controller";
 const config = { enabled: true, narration_enabled: true };
 const status = { enabled: true, narration_enabled: true, key_loaded: true, busy: false };
 async function settle() { for (let i = 0; i < 20; i++) await Promise.resolve(); }
@@ -39,7 +39,7 @@ beforeEach(() => {
   vi.stubGlobal("Audio", FakeAudio);
   vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:voice-test");
   vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
-  useVoiceStore.setState({ muted: false });
+  useVoiceStore.setState({ muted: false, realtimeActive: false });
   useAgentStore.setState({ selectedConversationId: "c1" });
   useAgentStore.getState().setMessages("c1", []);
   mocks.connection.mockResolvedValue({ token: "token", window_id: "main", allowed: true, port: 1234, config });
@@ -47,6 +47,13 @@ beforeEach(() => {
 });
 afterEach(() => { stopVoice(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 describe("voice lifecycle", () => {
+  it("does not let task narration interrupt a foreground dialogue", async () => {
+    setRealtimeVoiceActive(true);
+    await narrateRun("background-run", "c1", 4, "done");
+    expect(mocks.fetch).not.toHaveBeenCalled();
+    expect(mocks.claim).not.toHaveBeenCalled();
+    setRealtimeVoiceActive(false);
+  });
   it("updates only the matching run and source caption with the exact playback script", async () => {
     enableAudioResponses();
     useAgentStore.getState().setMessages("c1", [

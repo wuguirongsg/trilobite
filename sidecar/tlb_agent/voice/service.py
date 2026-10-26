@@ -23,6 +23,7 @@ class VoiceService:
         self.enabled = self.config.enabled
         self.narration_enabled = self.config.narration_enabled
         self.jobs: dict[str, asyncio.Task] = {}
+        self.dialogue_jobs: set[str] = set()
         self.captures: set[asyncio.Task] = set()
         self.asr_lock = asyncio.Lock()
         self.snapshots: OrderedDict[str, tuple] = OrderedDict()
@@ -71,8 +72,9 @@ class VoiceService:
             for task in tuple(self.captures):
                 task.cancel()
         if not enabled or not narration_enabled:
-            for task in tuple(self.jobs.values()):
-                task.cancel()
+            for request_id, task in tuple(self.jobs.items()):
+                if not enabled or request_id not in self.dialogue_jobs:
+                    task.cancel()
 
     def remember_run(self, req, settings: AgentSettings):
         # Only live user runs from this sidecar session are eligible. No replay effects.

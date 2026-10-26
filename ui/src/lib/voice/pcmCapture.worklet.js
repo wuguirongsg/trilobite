@@ -1,6 +1,6 @@
 // Incremental area resampler: fractional phase survives render quanta at 44.1/48 kHz.
 export class PcmResampler {
-  constructor(rate, emit, limit = 480000) {
+  constructor(rate, emit, limit = 480000, frameSamples = 3200) {
     this.ratio = rate / 16000;
     this.remaining = this.ratio;
     this.sum = 0;
@@ -8,6 +8,7 @@ export class PcmResampler {
     this.frame = [];
     this.emit = emit;
     this.limit = limit;
+    this.frameSamples = frameSamples;
   }
   push(input) {
     for (const sample of input) {
@@ -23,7 +24,7 @@ export class PcmResampler {
           this.samples++;
           this.sum = 0;
           this.remaining = this.ratio;
-          if (this.frame.length === 3200) this.flush();
+          if (this.frame.length === this.frameSamples) this.flush();
         }
       }
     }
@@ -39,10 +40,12 @@ export class PcmResampler {
 }
 if (typeof AudioWorkletProcessor !== "undefined") {
   class CaptureProcessor extends AudioWorkletProcessor {
-    constructor() {
+    constructor(options) {
       super();
       this.stopped = false;
-      this.resampler = new PcmResampler(sampleRate, (bytes) => this.port.postMessage({ type: "pcm", bytes }, [bytes]));
+      this.resampler = new PcmResampler(sampleRate, (bytes) => this.port.postMessage({ type: "pcm", bytes }, [bytes]),
+        options?.processorOptions?.continuous ? Number.POSITIVE_INFINITY : 480000,
+        options?.processorOptions?.frameSamples ?? 3200);
       this.port.onmessage = (event) => {
         // 常驻采集由宿主定期续期。不续期就只有 30 秒（见 limit），而全双工会话是
         // 「一直听着」——30 秒后采集静默停掉、界面却还写着「我在听」，比报错更难发现。

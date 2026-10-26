@@ -5,6 +5,16 @@
   "_updated": "2026-10-26",
   "features": [
     {
+      "id": "feat-voice-streaming-dialogue",
+      "priority": "P0",
+      "description": "机器人窗口持续流式ASR、文本模型和PCM流式TTS对谈，支持插话取消与会话内多轮记录",
+      "acceptance": "真实Tauri窗口连续多轮对谈，持续采播、首句音频不等完整回答、插话停播且旧音频不复活，缩放窗口继续对话；停止/设备断开/配置或归属变更释放资源，旧设置录音试听回声自检回归通过；记录首音/打断延迟，原生听感确认。此阶段不接B执行、全量历史或项目记忆。",
+      "depends_on": [],
+      "passes": false,
+      "implementation_status": "experimental",
+      "evidence": "docs/testing/2026-10-26-streaming-voice-dialogue.md"
+    },
+    {
       "id": "feat-companion-per-goal-autonomy",
       "priority": "P0",
       "description": "伙伴自主推进按目标独立启用停止，支持单目标验证且不唤醒其他目标",

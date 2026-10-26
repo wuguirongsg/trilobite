@@ -5,8 +5,8 @@ import { VoiceCapture } from "./capture";
 import { claimVoice, requestIdentity, voiceConfigPending, voiceConnection, voiceFetch, VoiceServiceError, type VoiceConnection } from "./client";
 
 type Phase = "idle" | "connecting" | "recording" | "transcribing" | "generating" | "playing" | "ready";
-interface VoiceState { phase: Phase; conversationId: string | null; error: string; speechText: string; muted: boolean }
-export const useVoiceStore = create<VoiceState>(() => ({ phase: "idle", conversationId: null, error: "", speechText: "", muted: false }));
+interface VoiceState { phase: Phase; conversationId: string | null; error: string; speechText: string; muted: boolean; realtimeActive: boolean }
+export const useVoiceStore = create<VoiceState>(() => ({ phase: "idle", conversationId: null, error: "", speechText: "", muted: false, realtimeActive: false }));
 let epoch = 0;
 let capture: VoiceCapture | undefined;
 let job: { connection: VoiceConnection; id: string; controller: AbortController } | undefined;
@@ -69,6 +69,11 @@ export function stopVoice(conversationId?: string) {
   }
   releaseAudio();
   useVoiceStore.setState({ phase: "idle", conversationId: null, speechText: "", error: "" });
+}
+/** Foreground conversation owns the output; task narration must not interleave. */
+export function setRealtimeVoiceActive(active: boolean) {
+  if (active) stopVoice();
+  useVoiceStore.setState({ realtimeActive: active });
 }
 export function setVoiceMuted(muted: boolean) {
   if (muted && (pendingNarration || activeNarration || ["generating", "playing", "ready"].includes(useVoiceStore.getState().phase))) stopVoice();
@@ -163,7 +168,7 @@ export async function testVoiceOutput(tone: VoiceTone = "自然") {
 
 function canNarrate(conversationId: string, owner: NarrationOwner = "agent") {
   const owned = owner === "companion" || useAgentStore.getState().selectedConversationId === conversationId;
-  return owned && !useVoiceStore.getState().muted
+  return owned && !useVoiceStore.getState().muted && !useVoiceStore.getState().realtimeActive
     && (typeof document === "undefined" || !document.hidden);
 }
 function expired(item: NarrationItem) {
@@ -217,7 +222,7 @@ async function pumpNarration() {
     const status = await (await voiceFetch(connection, "/status")).json();
     if (!valid() || !connection.allowed || !status.enabled || !status.narration_enabled || voiceConfigPending(connection.config, status)) { finishAudio(version); return; }
     // Background runs in the other window must not take over a user's active capture.
-    if (status.busy) { finishAudio(version); return; }
+    if (status.busy || status.capturing) { finishAudio(version); return; }
     await claimVoice();
     if (!valid()) { finishAudio(version); return; }
     if (kind === "commentary") {

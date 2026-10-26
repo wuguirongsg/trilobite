@@ -23,6 +23,14 @@ describe("microphone PCM", () => {
     short.push(new Float32Array([-2, 2])); short.flush();
     expect(Array.from(new Uint8Array(frames[frames.length - 1]))).toEqual([0, 128, 255, 127]);
   });
+  it("supports a continuous session with real 50ms packets beyond thirty seconds", () => {
+    const frames: ArrayBuffer[] = [];
+    const encoder = new PcmResampler(16000, (frame) => frames.push(frame), Number.POSITIVE_INFINITY, 800);
+    encoder.push(new Float32Array(16000 * 31));
+    expect(encoder.samples).toBe(16000 * 31);
+    expect(frames).toHaveLength(620);
+    expect(frames.every((frame) => frame.byteLength === 1600)).toBe(true);
+  });
 });
 describe("transcript preview", () => {
   it("preserves the draft on append and replaces only on explicit choice", () => {

@@ -1,4 +1,6 @@
 # 决策索引
+[2026-10-26 21:20] DONE（experimental）流式三段式对谈：持续ASR/get_llm短句/TTS PCM增量播放，插话停播与取消/旧代次丢弃，会话内多轮与窗口级媒体生命周期；不投B任务。后端121/前端95、扩大182及TS/生产构建通过；原生真音频短测待确认，feature=false → sessions/2026-10-26-2120.md
+
 [2026-10-26 20:54] DECISION（证据修正）核对f8bd92a5/c4f0efcb/f9db4bcf/b6bfaa10：设置页已有真实并行采播与三段回声/人声穿透自检，提交包含实测比值。复用此前置证据，不从零重做；下一步验证VoiceLoop播放状态与实际停播集成。未重测或改运行代码 → decisions/2026-10-26-fullduplex-voice-review.md
 
 [2026-10-26 20:48] DECISION（proposed）按用户偏好优先保留级联流式ASR＋文本LLM＋TTS：路线可行，难点为AEC/轮次/取消与首音，需替换串行旁白主循环；明确同源记忆与异步B桥、分层实机验证，端到端改备选。仅文档，未改运行代码/features → decisions/2026-10-26-fullduplex-voice-review.md

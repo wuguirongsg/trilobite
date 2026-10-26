@@ -1,0 +1,84 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("./client", () => ({
+  claimVoice: vi.fn(), voiceConfigPending: () => false,
+  voiceConnection: async () => ({ port: 123, token: "voice-token", window_id: "companion-control", allowed: true, config: {} }),
+  voiceFetch: async () => new Response(JSON.stringify({ enabled: true, key_loaded: true })),
+}));
+import { VoiceLoop } from "./loop";
+
+afterEach(() => { vi.unstubAllGlobals(); });
+
+function setup() {
+  const track = { stop: vi.fn(), onended: null as (() => void) | null };
+  const node = { connect() { return this; }, disconnect: vi.fn(), gain: { value: 0 } };
+  const context = { resume: vi.fn(), close: vi.fn(async () => undefined), state: "running", audioWorklet: { addModule: vi.fn() },
+    createMediaStreamSource: () => node, createGain: () => node, destination: {} };
+  let processor: { port: { onmessage: ((event: { data: unknown }) => void) | null }; disconnect: () => void };
+  let socket: { onmessage: ((event: { data: string }) => void) | null; onopen: (() => void) | null;
+    onerror: (() => void) | null; onclose: (() => void) | null; readyState: number; bufferedAmount: number;
+    send: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn> };
+  let captureId = "";
+  vi.stubGlobal("navigator", { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [track] }) } });
+  vi.stubGlobal("AudioContext", class { constructor() { return context; } });
+  const Worklet = class {
+    port = { onmessage: null };
+    constructor(_context: unknown, _name: string, options: { processorOptions: { frameSamples: number } }) {
+      expect(options.processorOptions.frameSamples).toBe(800);
+      processor = this;
+    }
+    connect() { return node; }
+    disconnect() {}
+  };
+  vi.stubGlobal("AudioWorkletNode", Worklet);
+  vi.stubGlobal("window", { AudioWorkletNode: Worklet });
+  vi.stubGlobal("WebSocket", class {
+    static OPEN = 1;
+    onmessage = null;
+    onopen = null;
+    onerror = null;
+    onclose = null;
+    readyState = 1;
+    bufferedAmount = 0;
+    close = vi.fn();
+    send = vi.fn((data: unknown) => {
+      if (typeof data === "string") {
+        const start = JSON.parse(data);
+        expect(start.continuous).toBe(true);
+        captureId = start.capture_id;
+        queueMicrotask(() => socket.onmessage?.({ data: JSON.stringify({ type: "ready", capture_id: captureId }) }));
+      }
+    });
+    constructor() { socket = this; queueMicrotask(() => socket.onopen?.()); }
+  });
+  return { track, context,
+    frame: (value: number) => processor.port.onmessage?.({ data: { type: "pcm", bytes: new Int16Array(800).fill(value).buffer } }),
+    transcript: (text: string, end_time: number) => socket.onmessage?.({ data: JSON.stringify({ type: "transcript", capture_id: captureId, text, end_time }) }),
+    socket: () => socket,
+  };
+}
+
+describe("continuous microphone integration", () => {
+  it("keeps one ASR connection and detects an interruption while playback is active", async () => {
+    const device = setup();
+    const handlers = { onState: vi.fn(), onSpeechStart: vi.fn(), onSpeechEnd: vi.fn(), onText: vi.fn(), onError: vi.fn() };
+    const loop = new VoiceLoop("voice", handlers);
+    await loop.start();
+    loop.setPlaying(true);
+    for (let i = 0; i < 3; i++) device.frame(16000);
+    expect(handlers.onSpeechStart).toHaveBeenCalledWith(true);
+    for (let i = 0; i < 12; i++) device.frame(0);
+    device.transcript("第一句", 150);
+    loop.setPlaying(false);
+    for (let i = 0; i < 3; i++) device.frame(16000);
+    device.transcript("过期识别", 150);
+    device.transcript("第二句", 1000);
+    expect(handlers.onText.mock.calls).toEqual([["第一句"], ["第二句"]]);
+    expect(device.socket().send.mock.calls.filter(([data]) => typeof data === "string")).toHaveLength(1);
+    loop.stop();
+    expect(device.track.stop).toHaveBeenCalledOnce();
+    expect(device.socket().close).toHaveBeenCalledOnce();
+    expect(device.context.close).toHaveBeenCalledOnce();
+    expect(device.socket().onmessage).toBeNull();
+  });
+});

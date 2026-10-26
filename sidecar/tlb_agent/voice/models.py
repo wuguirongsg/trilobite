@@ -58,3 +58,14 @@ class CaptureStart(BaseModel):
     window_id: Literal["main", "companion-control"]
     conversation_id: str = Field(min_length=1, max_length=120)
     audio: dict
+    continuous: bool = False
+
+
+class DialogueMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=2000)
+
+
+class DialogueRequest(VoiceRequest):
+    # This prototype carries only this voice session's history, never B's inbox.
+    messages: list[DialogueMessage] = Field(min_length=1, max_length=20)

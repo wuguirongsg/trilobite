@@ -1,0 +1,152 @@
+"""Cancellable text→sentence→PCM pipeline, independent of the task agents."""
+from __future__ import annotations
+
+import asyncio
+import base64
+import contextlib
+import time
+
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+
+from tlb_agent.core.inference import InferenceOptions
+from tlb_agent.core.llm import get_llm, LLMConfigError
+from .models import DialogueRequest, VoiceError
+from .providers import synthesize_stream
+
+PROMPT = """你是小 T，正在和用户实时语音对话。直接用简短自然的中文口语回答，通常一到三句。
+第一句尽快切入内容，使用短句和正常标点，不用 Markdown、代码块或列表。
+当前是语音链路验证模式：只掌握本次语音会话提供的记录，尚未连接历史记忆、工程资料或 B 智能体。
+不要声称看过项目、查过历史或已执行任务；用户请求这些能力时如实说明尚未接入。
+记录中标注被打断的回复不代表用户听到了完整内容。"""
+
+
+def take_sentence(buffer: str, *, final: bool = False) -> tuple[str, str]:
+    for index, char in enumerate(buffer):
+        if char in "。！？!?；;\n" or (index >= 7 and char in "，,:：") or index >= 79:
+            return buffer[:index + 1].strip(), buffer[index + 1:]
+    return (buffer.strip(), "") if final else ("", buffer)
+
+
+def public_text(content: object) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "".join(part["text"] for part in content
+                       if isinstance(part, dict) and part.get("type") == "text" and isinstance(part.get("text"), str))
+    return ""
+
+
+async def reply_events(req: DialogueRequest, service):
+    """Bounded producer/consumer queues overlap LLM generation with TTS playback.
+
+    Cancelling this iterator closes both provider streams, including when either
+    queue is full. Only public content enters TTS; no tools are bound to this LLM.
+    """
+    messages = [SystemMessage(content=PROMPT)] + [
+        HumanMessage(content=m.content) if m.role == "user" else AIMessage(content=m.content)
+        for m in req.messages
+    ]
+    if req.messages[-1].role != "user":
+        raise VoiceError("invalid_dialogue", "语音对话必须以用户消息结束")
+    llm = get_llm(service.settings, InferenceOptions(reasoning_effort="none", max_output_tokens=512),
+                  session_id=f"voice:{req.window_id}")
+    sentences: asyncio.Queue[str | None] = asyncio.Queue(maxsize=4)
+    events: asyncio.Queue[dict | None] = asyncio.Queue(maxsize=16)
+    started = time.monotonic()
+
+    async def generate():
+        buffer, total = "", 0
+        stream = llm.astream(messages)
+        try:
+            async for chunk in stream:
+                text = public_text(chunk.content)
+                if total + len(text) > 1200:
+                    raise VoiceError("reply_too_long", "语音回复过长，请缩短问题后重试")
+                total += len(text)
+                buffer += text
+                while True:
+                    sentence, rest = take_sentence(buffer)
+                    if not sentence and rest == buffer:
+                        break
+                    buffer = rest
+                    if sentence:
+                        await sentences.put(sentence)
+            if buffer.strip():
+                await sentences.put(buffer.strip())
+            if not total:
+                raise VoiceError("empty_reply", "模型没有返回可朗读内容，请重试", 502)
+            await sentences.put(None)
+        finally:
+            await stream.aclose()
+
+    async def synthesize_sentences():
+        segment = 0
+        while (text := await sentences.get()) is not None:
+            segment += 1
+            await events.put({"type": "sentence", "segment": segment, "text": text,
+                              "elapsed_ms": int((time.monotonic() - started) * 1000)})
+            stream = synthesize_stream(service.settings.tlb_voice_doubao_api_key, service.config.doubao, text)
+            try:
+                async for pcm in stream:
+                    await events.put({"type": "audio", "segment": segment, "pcm": base64.b64encode(pcm).decode(),
+                                      "sample_rate": 24000})
+            finally:
+                await stream.aclose()
+            service.tested["tts"] = "verified"
+            await events.put({"type": "sentence_end", "segment": segment})
+        await events.put({"type": "done", "elapsed_ms": int((time.monotonic() - started) * 1000)})
+        await events.put(None)
+
+    producer = asyncio.create_task(generate())
+    consumer = asyncio.create_task(synthesize_sentences())
+    pending_event = None
+    try:
+        async with asyncio.timeout(90):
+            while True:
+                pending_event = asyncio.create_task(events.get())
+                # Monitor failures even when the other worker is blocked on a queue.
+                active = [task for task in (producer, consumer) if not task.done()]
+                for task in (producer, consumer):
+                    if task.done():
+                        task.result()
+                await asyncio.wait([pending_event, *active], return_when=asyncio.FIRST_COMPLETED)
+                for task in (producer, consumer):
+                    if task.done():
+                        task.result()
+                if not pending_event.done():
+                    pending_event.cancel()
+                    await asyncio.gather(pending_event, return_exceptions=True)
+                    continue
+                event = pending_event.result()
+                if event is None:
+                    break
+                yield event | {"request_id": req.request_id}
+    finally:
+        for task in (pending_event, producer, consumer):
+            if task is not None:
+                task.cancel()
+        await asyncio.gather(*(t for t in (pending_event, producer, consumer) if t is not None), return_exceptions=True)
+
+
+async def encoded_reply(req: DialogueRequest, service):
+    """NDJSON errors stay inside the stream, with no provider response/key leakage."""
+    import json
+    stream = reply_events(req, service)
+    try:
+        async for event in stream:
+            yield json.dumps(event, ensure_ascii=False) + "\n"
+    except asyncio.CancelledError:
+        raise
+    except Exception as error:
+        if isinstance(error, VoiceError):
+            message = error.message
+        elif isinstance(error, LLMConfigError):
+            message = str(error)
+        elif isinstance(error, TimeoutError):
+            message = "语音回答超时，请重新提问"
+        else:
+            message = "语音回答失败，请检查模型配置和网络后重试"
+        yield json.dumps({"type": "error", "request_id": req.request_id, "message": message}, ensure_ascii=False) + "\n"
+    finally:
+        with contextlib.suppress(Exception):
+            await stream.aclose()

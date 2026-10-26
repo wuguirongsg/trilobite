@@ -4,12 +4,11 @@
  * 纯函数、不碰 DOM：屏幕上的状态指示与后续音频通路共用同一份定义，
  * 避免出现「界面显示在听、实际没在采集」这种自相矛盾的显示。
  *
- * 已知局限（spike 阶段有意简化）：task 是一个覆盖态而不是独立标志位，
- * 因此「一边播报一边有任务在跑」时只会显示「我在干活」。等音频通路落地后
- * 再拆成 { phase, taskRunning } 两个正交维度。
+ * task 事件保留给后续 B 任务桥；当前流式对谈只使用语音阶段，
+ * 不把生成语音回答显示成后台任务正在执行。
  */
 
-export type VoiceSessionState = "idle" | "listening" | "thinking" | "speaking" | "task";
+export type VoiceSessionState = "idle" | "connecting" | "listening" | "thinking" | "speaking" | "task";
 
 export type VoiceSessionEvent =
   | { type: "start" }
@@ -23,6 +22,7 @@ export type VoiceSessionEvent =
 
 const META: Record<VoiceSessionState, { label: string; hint: string }> = {
   idle: { label: "轻点开始语音对话", hint: "语音会话未开始" },
+  connecting: { label: "正在连接", hint: "正在连接麦克风和语音识别服务" },
   listening: { label: "我在听", hint: "正在采集你的语音" },
   thinking: { label: "我想一下", hint: "正在生成回复" },
   speaking: { label: "我在说", hint: "正在播报" },

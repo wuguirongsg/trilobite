@@ -112,11 +112,13 @@ class JsonStream:
 
 
 class DoubaoAsr:
-    def __init__(self, key: str, resource_id: str):
+    def __init__(self, key: str, resource_id: str, *, streaming: bool = False):
         self.key, self.resource_id = key, resource_id
+        self.streaming = streaming
 
     def connection(self):
-        return connect(ASR_URL, additional_headers={
+        url = "wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_async" if self.streaming else ASR_URL
+        return connect(url, additional_headers={
             "X-Api-Key": self.key,
             "X-Api-Resource-Id": self.resource_id,
             "X-Api-Request-Id": str(uuid.uuid4()),
@@ -126,6 +128,8 @@ class DoubaoAsr:
         request = {"audio": {"format": "pcm", "codec": "raw", "rate": 16000, "bits": 16, "channel": 1},
                    "request": {"model_name": "bigmodel", "enable_itn": True, "enable_punc": True,
                                "enable_ddc": False, "result_type": "full"}}
+        if self.streaming:
+            request["request"].update(show_utterances=True, enable_nonstream=True, end_window_size=600)
         await socket.send(asr_frame(json.dumps(request).encode(), 1, init=True))
         data = await asyncio.wait_for(socket.recv(), 10)
         if not isinstance(data, bytes):
@@ -133,7 +137,8 @@ class DoubaoAsr:
         return parse_asr_frame(data)
 
 
-async def synthesize(key: str, config, text: str, *, tone: str = "自然", client: httpx.AsyncClient | None = None) -> bytes:
+async def synthesize_stream(key: str, config, text: str, *, tone: str = "自然", client: httpx.AsyncClient | None = None):
+    """Yield validated PCM16 chunks as they arrive; legacy WAV callers collect below."""
     headers = {"X-Api-Key": key, "X-Api-Resource-Id": config.tts_resource_id,
                "X-Api-Request-Id": str(uuid.uuid4())}
     body = {"user": {"uid": "trilobite"}, "req_params": {
@@ -152,7 +157,8 @@ async def synthesize(key: str, config, text: str, *, tone: str = "自然", clien
                     raise VoiceError("rate_limited", "语音服务繁忙，请稍后重试", 429)
                 if response.status_code != 200:
                     raise VoiceError("provider_protocol_error", "合成服务请求失败", 502)
-                parser, pcm, complete = JsonStream(), bytearray(), False
+                parser, total, complete = JsonStream(), 0, False
+                tail = b""
                 async for chunk in response.aiter_text():
                     for event in parser.feed(chunk):
                         code = event.get("code")
@@ -164,14 +170,18 @@ async def synthesize(key: str, config, text: str, *, tone: str = "自然", clien
                             if complete:
                                 raise VoiceError("provider_protocol_error", "合成结束后仍收到音频", 502)
                             try:
-                                pcm.extend(base64.b64decode(event["data"], validate=True))
+                                chunk_pcm = tail + base64.b64decode(event["data"], validate=True)
                             except (ValueError, TypeError) as error:
                                 raise VoiceError("provider_protocol_error", "合成音频编码异常", 502) from error
-                            if len(pcm) > MAX_PCM_BYTES:
+                            total += len(chunk_pcm) - len(tail)
+                            if total > MAX_PCM_BYTES:
                                 raise VoiceError("provider_protocol_error", "合成音频过长", 502)
-                if not complete or parser.buffer.strip():
+                            even = len(chunk_pcm) - len(chunk_pcm) % 2
+                            tail = chunk_pcm[even:]
+                            if even:
+                                yield chunk_pcm[:even]
+                if not complete or parser.buffer.strip() or tail or not total:
                     raise VoiceError("provider_protocol_error", "语音合成未完整结束", 502)
-                return wav_bytes(bytes(pcm))
     except (TimeoutError, httpx.TimeoutException) as error:
         raise VoiceError("timeout", "语音合成超时", 504) from error
     except httpx.HTTPError as error:
@@ -179,3 +189,10 @@ async def synthesize(key: str, config, text: str, *, tone: str = "自然", clien
     finally:
         if owned:
             await client.aclose()
+
+
+async def synthesize(key: str, config, text: str, *, tone: str = "自然", client: httpx.AsyncClient | None = None) -> bytes:
+    pcm = bytearray()
+    async for chunk in synthesize_stream(key, config, text, tone=tone, client=client):
+        pcm.extend(chunk)
+    return wav_bytes(bytes(pcm))

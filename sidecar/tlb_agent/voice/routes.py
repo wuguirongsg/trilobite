@@ -7,14 +7,15 @@ import secrets
 import time
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import Response
+from fastapi.responses import Response, StreamingResponse
 from pydantic import ValidationError
 from websockets.exceptions import InvalidStatus, ConnectionClosed
 
 from .models import (MAX_AUDIO_BYTES, CaptureStart, ControlRequest, NarrationRequest,
-                     TtsRequest, VoiceError, VoiceRequest)
+                     TtsRequest, VoiceError, VoiceRequest, DialogueRequest)
 from .providers import DoubaoAsr, asr_frame, parse_asr_frame
 from .service import get_voice_service
+from .dialogue import encoded_reply
 
 router = APIRouter(prefix="/voice")
 
@@ -104,6 +105,66 @@ async def narration(req: NarrationRequest, request: Request):
         raise http_error(error) from error
 
 
+@router.post("/dialogue", dependencies=[Depends(require_token)])
+async def dialogue(req: DialogueRequest):
+    service = get_voice_service()
+    try:
+        service.require_ready()
+        service.assert_can_synthesize()
+        if req.messages[-1].role != "user":
+            raise VoiceError("invalid_dialogue", "语音对话必须以用户消息结束")
+    except VoiceError as error:
+        raise http_error(error) from error
+
+    queue: asyncio.Queue[str] = asyncio.Queue(maxsize=16)
+
+    async def produce():
+        stream = encoded_reply(req, service)
+        try:
+            async for data in stream:
+                await queue.put(data)
+        finally:
+            await stream.aclose()
+            if service.jobs.get(req.request_id) is asyncio.current_task():
+                service.jobs.pop(req.request_id, None)
+            service.dialogue_jobs.discard(req.request_id)
+
+    # Reserve before returning HTTP headers: concurrent requests cannot both pass
+    # the busy check while their lazy response iterators have not started yet.
+    worker = asyncio.create_task(produce())
+    service.jobs[req.request_id] = worker
+    service.dialogue_jobs.add(req.request_id)
+
+    async def body():
+        pending = None
+        try:
+            while True:
+                if worker.done():
+                    if not queue.empty():
+                        yield queue.get_nowait()
+                        continue
+                    if not worker.cancelled():
+                        worker.result()
+                    break
+                pending = asyncio.create_task(queue.get())
+                await asyncio.wait((pending, worker), return_when=asyncio.FIRST_COMPLETED)
+                if pending.done():
+                    yield pending.result()
+                else:
+                    pending.cancel()
+                    await asyncio.gather(pending, return_exceptions=True)
+        finally:
+            if pending is not None:
+                pending.cancel()
+            worker.cancel()
+            await asyncio.gather(worker, *([pending] if pending else []), return_exceptions=True)
+            if service.jobs.get(req.request_id) is worker:
+                service.jobs.pop(req.request_id, None)
+            service.dialogue_jobs.discard(req.request_id)
+
+    return StreamingResponse(body(), media_type="application/x-ndjson", headers={"Cache-Control": "no-store"})
+
+
 @router.websocket("/asr")
 async def asr(socket: WebSocket):
     await socket.accept()
@@ -127,7 +188,8 @@ async def asr(socket: WebSocket):
         await service.asr_lock.acquire()
         owned = True
         service.captures.add(task)
-        provider = DoubaoAsr(service.settings.tlb_voice_doubao_api_key, service.config.doubao.asr_resource_id)
+        provider = DoubaoAsr(service.settings.tlb_voice_doubao_api_key, service.config.doubao.asr_resource_id,
+                             streaming=start.continuous)
         async with provider.connection() as upstream:
             await provider.initialize(upstream)
             await socket.send_json({"type": "ready", "capture_id": capture_id})
@@ -136,6 +198,8 @@ async def asr(socket: WebSocket):
 
             async def receive_results():
                 nonlocal final_text
+                confirmed_end = -1
+                partial = ""
                 async for data in upstream:
                     if not isinstance(data, bytes):
                         raise VoiceError("provider_protocol_error", "识别响应异常", 502)
@@ -143,6 +207,24 @@ async def asr(socket: WebSocket):
                     result = payload.get("result") or payload.get("payload_msg", {}).get("result") or {}
                     if isinstance(result, dict) and "text" in result:
                         final_text = str(result["text"])
+                    if start.continuous and isinstance(result, dict):
+                        utterances = result.get("utterances") or []
+                        for utterance in utterances:
+                            if not isinstance(utterance, dict) or utterance.get("definite") is not True:
+                                continue
+                            end = utterance.get("end_time")
+                            text = str(utterance.get("text") or "").strip()
+                            if not isinstance(end, (int, float)) or end <= confirmed_end or not text:
+                                continue
+                            confirmed_end = end
+                            service.tested["asr"] = "verified"
+                            await socket.send_json({"type": "transcript", "capture_id": capture_id,
+                                                    "text": text, "end_time": end})
+                        current = "".join(str(u.get("text") or "") for u in utterances
+                                          if isinstance(u, dict) and u.get("definite") is not True)
+                        if current != partial:
+                            partial = current
+                            await socket.send_json({"type": "partial", "capture_id": capture_id, "text": current})
                     if last:
                         finished.set()
                         return
@@ -152,7 +234,9 @@ async def asr(socket: WebSocket):
             receivers.append(receiver)
             sequence, total, ending = 2, 0, False
             begin = time.monotonic()
-            async with asyncio.timeout(50):
+            # A bounded session, not a 30-second utterance. Disconnect releases the
+            # same capture lease; no per-utterance reconnect or trailing lock.
+            async with asyncio.timeout(3600 if start.continuous else 50):
                 while True:
                     incoming = asyncio.create_task(socket.receive())
                     receivers.append(incoming)
@@ -177,7 +261,7 @@ async def asr(socket: WebSocket):
                         if ending or not audio or len(audio) % 2 or len(audio) > 6400:
                             raise VoiceError("invalid_audio", "音频分包无效")
                         total += len(audio)
-                        if total > MAX_AUDIO_BYTES or total / 32000 > time.monotonic() - begin + 1:
+                        if (not start.continuous and total > MAX_AUDIO_BYTES) or total / 32000 > time.monotonic() - begin + 1:
                             raise VoiceError("invalid_audio", "音频超出时长或实时发送限制")
                         await upstream.send(asr_frame(audio, sequence))
                         sequence += 1
@@ -198,6 +282,8 @@ async def asr(socket: WebSocket):
                         await upstream.send(asr_frame(b"", sequence, last=True))
                 if not finished.is_set():
                     raise VoiceError("provider_protocol_error", "缺少最终识别结果", 502)
+                if start.continuous:
+                    return  # Definite utterances were already delivered individually.
                 if not final_text.strip():
                     raise VoiceError("no_speech", "没有识别到语音，请重新录制")
                 service.tested["asr"] = "verified"
