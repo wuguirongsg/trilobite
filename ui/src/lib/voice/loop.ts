@@ -33,18 +33,27 @@ export interface VoiceLoopHandlers {
   onError(message: string): void;
 }
 
-/** 把任意长度的 PCM 包切成固定大小的帧；尾部不足一帧时单独成帧。 */
+/**
+ * 把任意长度的 PCM 包切成固定大小的帧；尾部不足一帧时单独成帧。
+ *
+ * 尾部只保留整样本（s16le 一个样本 2 字节）。半个样本既算不出 RMS，
+ * 发出去还会因为「分包不是偶数字节」让服务端把整条连接判为无效音频。
+ */
 export function sliceFrames(bytes: ArrayBuffer, size = BYTES_PER_FRAME): ArrayBuffer[] {
   const frames: ArrayBuffer[] = [];
   for (let offset = 0; offset < bytes.byteLength; offset += size) {
-    frames.push(bytes.slice(offset, Math.min(offset + size, bytes.byteLength)));
+    const end = Math.min(offset + size, bytes.byteLength);
+    const length = (end - offset) - ((end - offset) % 2);
+    if (length <= 0) continue;
+    frames.push(bytes.slice(offset, offset + length));
   }
   return frames;
 }
 
 /** 一帧的均方根，用来和自适应门限比较。 */
 export function rmsOf(bytes: ArrayBuffer): number {
-  const samples = new Int16Array(bytes);
+  // 按整样本解释：奇数字节会让 Int16Array 构造直接抛错，把这一帧连同后面的音频一起丢掉。
+  const samples = new Int16Array(bytes, 0, bytes.byteLength >> 1);
   if (!samples.length) return 0;
   let sum = 0;
   for (let index = 0; index < samples.length; index += 1) {
@@ -110,7 +119,9 @@ class UtteranceAsr {
   readonly id: string;
 
   push(frame: ArrayBuffer) {
-    if (this.settled) return;
+    // finished 之后一个字节都不能再发：服务端收到 finish 就把这条连接判定为「正在收尾」，
+    // 之后的任何音频都会被当作流式协议违规，整条连接作废。
+    if (this.settled || this.finished) return;
     if (!this.ready) { this.queue.push(frame); return; }
     this.sendRaw(frame);
   }
@@ -134,8 +145,8 @@ class UtteranceAsr {
   }
 
   private sendRaw(frame: ArrayBuffer) {
-    // 服务端会校验单包上限；这里再挡一次，避免整条连接被判定为无效音频。
-    if (frame.byteLength === 0 || frame.byteLength > 6400) return;
+    // 服务端对空包、奇数字节、超过 6400 字节一律判无效；这里先挡一道。
+    if (frame.byteLength < 2 || frame.byteLength % 2 || frame.byteLength > 6400) return;
     if (this.socket.readyState !== WebSocket.OPEN) return;
     this.socket.send(frame);
   }
@@ -172,6 +183,7 @@ export class VoiceLoop {
   private stream?: MediaStream;
   private context?: AudioContext;
   private processor?: AudioWorkletNode;
+  private resetTimer?: ReturnType<typeof setInterval>;
   private readonly gate = new VadGate();
   /** 开口之前也在滚动保留的音频，用来补回被确认延迟吞掉的字头。 */
   private readonly preRoll: ArrayBuffer[] = [];
@@ -225,7 +237,11 @@ export class VoiceLoop {
       processor.port.onmessage = ({ data }) => {
         if (this.stopped) return;
         if (data.type === "pcm") this.onPcm(data.bytes as ArrayBuffer);
+        else if (data.type === "limit") this.handlers.onError("麦克风采集已中断，请重新点一下机器人");
       };
+      // worklet 自带 30 秒单次上限（原本是给「按住说一句」设计的）。常驻会话必须定期续期，
+      // 否则到点就静默停止采集——界面还显示「我在听」，实际什么都收不到。
+      this.resetTimer = setInterval(() => processor.port.postMessage({ type: "reset" }), 20_000);
       const source = this.context.createMediaStreamSource(stream);
       const sink = this.context.createGain();
       sink.gain.value = 0;
@@ -248,6 +264,10 @@ export class VoiceLoop {
     this.stream = undefined;
     this.processor?.disconnect();
     this.processor = undefined;
+    if (this.resetTimer !== undefined) {
+      clearInterval(this.resetTimer);
+      this.resetTimer = undefined;
+    }
     const context = this.context;
     this.context = undefined;
     if (context && context.state !== "closed") void context.close().catch(() => undefined);
@@ -278,20 +298,34 @@ export class VoiceLoop {
   private beginUtterance(connection: VoiceConnection, interrupting: boolean) {
     this.utteranceFrames = 0;
     this.handlers.onSpeechStart(interrupting && this.playing);
-    this.utterance = new UtteranceAsr(
+    let created: UtteranceAsr | undefined;
+    // 回调里必须确认释放的是「自己这一句」：上一句的转写可能在新一句已经开始后才回来，
+    // 那时无条件清空会把正在说的这句一起丢掉。
+    const release = () => { if (created && this.utterance === created) this.utterance = undefined; };
+    created = new UtteranceAsr(
       connection, this.conversationId,
-      (text) => { this.utterance = undefined; this.handlers.onState("listening"); this.handlers.onText(text); },
-      (message) => { this.utterance = undefined; this.handlers.onState("listening"); this.handlers.onError(message); },
+      (text) => { release(); this.handlers.onState("listening"); this.handlers.onText(text); },
+      (message) => { release(); this.handlers.onState("listening"); this.handlers.onError(message); },
       () => { this.utteranceFrames = 0; },
     );
-    for (const frame of this.preRoll) this.utterance.push(frame);
+    this.utterance = created;
+    for (const frame of this.preRoll) created.push(frame);
     this.preRoll.length = 0;
   }
 
+  /**
+   * 说完：立刻把这一句交出去，并停止向它推帧。
+   *
+   * 必须马上清掉引用——否则句尾之后每一帧都会在 finish 之后再发一次，
+   * 服务端把它当成流式协议违规，用户看到的就是「音频分包无效」。
+   * 顺手也让预滚重新开始积累，下一句才不会丢掉字头。
+   */
   private endUtterance() {
-    if (!this.utterance) return;
+    const utterance = this.utterance;
+    if (!utterance) return;
+    this.utterance = undefined;
     this.handlers.onState("transcribing");
     this.handlers.onSpeechEnd();
-    this.utterance.finish();
+    utterance.finish();
   }
 }

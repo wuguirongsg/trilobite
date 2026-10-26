@@ -27,6 +27,13 @@ describe("sliceFrames", () => {
   it("returns nothing for an empty packet", () => {
     expect(sliceFrames(new ArrayBuffer(0))).toEqual([]);
   });
+
+  it("never emits an odd-length frame, which the server rejects outright", () => {
+    // s16le 是 2 字节一个样本：奇数字节既算不出 RMS，发出去还会让整条连接判无效。
+    const frames = sliceFrames(new ArrayBuffer(1601));
+    expect(frames).toHaveLength(1);
+    expect(frames[0].byteLength).toBe(1600);
+  });
 });
 
 describe("rmsOf", () => {

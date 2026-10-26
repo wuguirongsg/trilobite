@@ -43,7 +43,13 @@ if (typeof AudioWorkletProcessor !== "undefined") {
       super();
       this.stopped = false;
       this.resampler = new PcmResampler(sampleRate, (bytes) => this.port.postMessage({ type: "pcm", bytes }, [bytes]));
-      this.port.onmessage = () => {
+      this.port.onmessage = (event) => {
+        // 常驻采集由宿主定期续期。不续期就只有 30 秒（见 limit），而全双工会话是
+        // 「一直听着」——30 秒后采集静默停掉、界面却还写着「我在听」，比报错更难发现。
+        if (event?.data?.type === "reset") {
+          this.resampler.samples = 0;
+          return;
+        }
         this.stopped = true;
         this.resampler.flush();
         this.port.postMessage({ type: "flushed" });
