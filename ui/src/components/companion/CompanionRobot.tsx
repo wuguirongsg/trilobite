@@ -36,7 +36,7 @@ const LED = {
   stripWidth: 0.018,
 } as const;
 
-/** 静止时的倾角：一出现就是 3/4 视角，不靠用户先把鼠标移上去才"变立体"。 */
+/** 尚未收到鼠标位置/减少动态时的展示倾角；不叠加到水平跟随角度上。 */
 const BASE_TILT = { x: 0.1, y: -0.38 } as const;
 
 /** 高分辨率屏幕纹理，让小尺寸下的眼型与短通知仍然清晰。 */
@@ -564,6 +564,7 @@ function ScreenFace({ mood, pointerRef, hoveredRef, reducedMotion }: {
 interface CompanionPointer {
   x: number;
   y: number;
+  tracked: boolean;
 }
 
 /** 本地生成柔光棚反射，让彩色塑料壳有圆润高光；不下载 HDR 资源。 */
@@ -632,9 +633,9 @@ function RobotShell({
 
     const group = groupRef.current;
     if (group) {
-      // 默认倾角 + 光标跟随：偏移由宿主在系统层读光标后推过来，鼠标不在窗口里也能跟。
-      const pointer = reducedMotion ? { x: 0, y: 0 } : pointerRef.current;
-      const targetY = BASE_TILT.y + pointer.x * 0.36;
+      // 收到宿主位置后以正面为中心左右对称跟随；展示倾角不再抵消一侧转角。
+      const pointer = reducedMotion ? { x: 0, y: 0, tracked: false } : pointerRef.current;
+      const targetY = pointer.tracked ? THREE.MathUtils.clamp(pointer.x, -1, 1) * 0.62 : BASE_TILT.y;
       const targetX = BASE_TILT.x + pointer.y * 0.22;
       group.rotation.y = THREE.MathUtils.lerp(group.rotation.y, targetY, 0.08);
       group.rotation.x = THREE.MathUtils.lerp(group.rotation.x, targetX, 0.08);
@@ -783,14 +784,14 @@ export default function CompanionRobot({ onExpand }: { onExpand: () => void }) {
     };
   }, []);
   // 光标偏移走 ref 而不是 state：70ms 一次的事件不该触发 React 重渲染。
-  const pointerRef = useRef<CompanionPointer>({ x: 0, y: 0 });
+  const pointerRef = useRef<CompanionPointer>({ x: 0, y: 0, tracked: false });
 
   useEffect(() => {
     let disposed = false;
     let unlisten: (() => void) | undefined;
     void listen<[number, number]>("companion-pointer", (event) => {
       const [x, y] = event.payload;
-      pointerRef.current = { x, y };
+      pointerRef.current = { x, y, tracked: true };
     }).then((stop) => {
       if (disposed) stop();
       else unlisten = stop;
