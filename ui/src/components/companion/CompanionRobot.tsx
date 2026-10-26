@@ -174,7 +174,22 @@ function tintShell(shader: Parameters<THREE.Material["onBeforeCompile"]>[0]): vo
     `#include <color_fragment>
     float upperShell = smoothstep(-0.40, -0.38, vShellHeight);
     diffuseColor.rgb *= mix(shellLower, shellUpper, upperShell);
-    diffuseColor.a *= mix(0.92, 0.88, upperShell);`);
+    diffuseColor.a *= mix(0.68, 0.88, upperShell);`);
+  shader.fragmentShader = shader.fragmentShader.replace("#include <roughnessmap_fragment>",
+    "#include <roughnessmap_fragment>\nroughnessFactor = mix(0.1, roughnessFactor, upperShell);");
+  shader.fragmentShader = shader.fragmentShader.replace("#include <transmission_fragment>",
+    THREE.ShaderChunk.transmission_fragment.replace("material.transmission = transmission;",
+      "material.transmission = transmission * (1.0 - upperShell);"));
+}
+
+/** 下壳保持空透，避免同形实心内胆把水晶材质重新填成白色塑料。 */
+function trimShellCore(shader: Parameters<THREE.Material["onBeforeCompile"]>[0]): void {
+  shader.vertexShader = "varying float vCoreHeight;\n" + shader.vertexShader;
+  shader.vertexShader = shader.vertexShader.replace("#include <begin_vertex>",
+    "#include <begin_vertex>\nvCoreHeight = position.y;");
+  shader.fragmentShader = "varying float vCoreHeight;\n" + shader.fragmentShader;
+  shader.fragmentShader = shader.fragmentShader.replace("#include <color_fragment>",
+    "#include <color_fragment>\nif (vCoreHeight < -0.39) discard;");
 }
 
 /** 薄面板用二维轮廓挤出：圆角不受面板厚度限制，边缘另加细小倒角。 */
@@ -670,15 +685,24 @@ function RobotShell({
 
       <group ref={groupRef} rotation={[BASE_TILT.x, BASE_TILT.y, 0]}>
         <mesh geometry={geometries.core} scale={[0.94, 0.94, 0.94]}>
-          <meshStandardMaterial color="#d5e8e3" roughness={0.45} />
+          <meshStandardMaterial color="#d5e8e3" roughness={0.45} onBeforeCompile={trimShellCore} />
         </mesh>
         <mesh geometry={geometries.foot} position={[0, -1.13, -0.05]}>
-          <meshPhysicalMaterial color="#e6eee8" roughness={0.24} clearcoat={1} />
+          <meshPhysicalMaterial color="#e6f5f2" roughness={0.1} clearcoat={1}
+            clearcoatRoughness={0.06} transparent opacity={0.68} transmission={0.45}
+            thickness={0.17} ior={1.48} attenuationColor="#efffff" attenuationDistance={1.4}
+            depthWrite={false} />
         </mesh>
         <mesh geometry={geometries.body}>
           <meshPhysicalMaterial
             color="#ffffff"
             onBeforeCompile={tintShell}
+            transmission={0.45}
+            thickness={0.16}
+            ior={1.48}
+            attenuationColor="#efffff"
+            attenuationDistance={1.4}
+            depthWrite={false}
             metalness={0.02}
             roughness={0.19}
             clearcoat={1}
