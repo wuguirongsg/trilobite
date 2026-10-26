@@ -103,3 +103,5 @@
 - [2026-09-29] 改造前豆包 TTS 固定使用“自然、平静”，本次已改为五种白名单语气的动态 context_texts；2.0 指令仍须匹配支持的音色，不能直接套其他版本的 emotion/emotion_scale。文本口语化和动态语气效果需分别实测，字幕截图不能证明音频自然度。来源：`sidecar/tlb_agent/voice/providers.py` 和 `docs/design/2026-09-29-expressive-agent-commentary.md`；参数回归通过，尚未执行真实音频 A/B。
 
 - [2026-10-25] 伙伴R05的独立评测器首版为macOS sandbox-exec + Host受管进程/临时数据，其他平台不降级为无隔离执行。已有单文件源码应用与运行时发布/重启分离，开发热更新可能加载源码，实际状态须核对；真实模型决定链仍待验收。自主恢复失败不得阻断普通Host/聊天启动。
+
+- [2026-10-26] Three.js RoundedBoxGeometry 的圆角半径被最短边/2钳制；伙伴薄前框/玻璃使用二维圆角轮廓挤出，不能改回仅调大薄盒radius。

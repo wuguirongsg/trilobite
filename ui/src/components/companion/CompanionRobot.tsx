@@ -24,15 +24,15 @@ import "./companionRobot.css";
 
 /** 保留原机身比例，相机额外留白，缩小后转头也不会切到圆角。 */
 const BODY = { width: 2.8, height: 2.15, depth: 1.55, radius: 0.65, segments: 8 } as const;
-const BEZEL = { width: 2.67, height: 2.02, depth: 0.16, radius: 0.4 } as const;
-const GLASS = { width: 2.38, height: 1.7, depth: 0.07, radius: 0.22 } as const;
-const SCREEN = { width: 2.26, height: 1.6, radius: 0.2, z: 0.792 } as const;
+const BEZEL = { width: 2.67, height: 2.02, depth: 0.16, radius: 0.52 } as const;
+const GLASS = { width: 2.38, height: 1.7, depth: 0.07, radius: 0.34 } as const;
+const SCREEN = { width: 2.26, height: 1.6, radius: 0.3, z: 0.792 } as const;
 const LED = {
   z: 0.8,
   depth: 0.02,
   outerHalfW: 1.23,
   outerHalfH: 0.89,
-  outerRadius: 0.19,
+  outerRadius: 0.38,
   stripWidth: 0.018,
 } as const;
 
@@ -110,6 +110,24 @@ function traceRoundedRect(
   target.quadraticCurveTo(x, y + height, x, y + height - r);
   target.lineTo(x, y + r);
   target.quadraticCurveTo(x, y, x + r, y);
+}
+
+/** 薄面板用二维轮廓挤出：圆角不受面板厚度限制，边缘另加细小倒角。 */
+function createRoundedPanelGeometry(panel: {
+  width: number; height: number; depth: number; radius: number;
+}): THREE.ExtrudeGeometry {
+  const bevel = Math.min(0.025, panel.depth / 4);
+  const width = panel.width - 2 * bevel;
+  const height = panel.height - 2 * bevel;
+  const depth = panel.depth - 2 * bevel;
+  const shape = new THREE.Shape();
+  traceRoundedRect(shape, -width / 2, -height / 2, width, height, panel.radius - bevel, false);
+  const geometry = new THREE.ExtrudeGeometry(shape, {
+    depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel,
+    bevelSegments: 4, curveSegments: 24, steps: 1,
+  });
+  geometry.translate(0, 0, -depth / 2);
+  return geometry;
 }
 
 /**
@@ -522,8 +540,8 @@ function RobotShell({
       core: new RoundedBoxGeometry(2.5, 1.85, 1.25, 6, 0.53),
       foot: new RoundedBoxGeometry(1.12, 0.17, 0.78, 5, 0.08),
       body: new RoundedBoxGeometry(BODY.width, BODY.height, BODY.depth, BODY.segments, BODY.radius),
-      bezel: new RoundedBoxGeometry(BEZEL.width, BEZEL.height, BEZEL.depth, 5, BEZEL.radius),
-      glass: new RoundedBoxGeometry(GLASS.width, GLASS.height, GLASS.depth, 5, GLASS.radius),
+      bezel: createRoundedPanelGeometry(BEZEL),
+      glass: createRoundedPanelGeometry(GLASS),
       led: createLedFrameGeometry(),
       shadow: createShadowTexture(),
     }),
