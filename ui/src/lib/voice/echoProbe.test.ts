@@ -42,44 +42,57 @@ describe("judgeEcho", () => {
 function deps(overrides: Partial<EchoProbeDeps> = {}): EchoProbeDeps {
   return {
     measure: vi.fn(async () => 0.01),
-    play: vi.fn(async () => undefined),
+    preparePlayback: vi.fn(async () => vi.fn(async () => undefined)),
     ...overrides,
   };
 }
 
 describe("runEchoProbe", () => {
-  it("measures a quiet baseline first and then measures while audio plays", async () => {
+  it("measures a quiet baseline, prepares audio, then measures while it plays", async () => {
     const measure = vi.fn().mockResolvedValueOnce(0.01).mockResolvedValueOnce(0.03);
     const play = vi.fn(async () => undefined);
-    const report = await runEchoProbe(deps({ measure, play }), new AbortController().signal);
+    const preparePlayback = vi.fn(async () => play);
+    const report = await runEchoProbe(deps({ measure, preparePlayback }), new AbortController().signal);
     expect(measure).toHaveBeenCalledTimes(2);
+    expect(preparePlayback).toHaveBeenCalledTimes(1);
     expect(play).toHaveBeenCalledTimes(1);
     expect(report.completed).toBe(true);
     expect(report.verdict).toBe("leak");
   });
 
-  it("starts measuring and playing together instead of serially", async () => {
+  it("prepares the audio before the playback window opens", async () => {
+    // 合成延迟如果排在测量之内，窗口会落在还没出声的空档上，把漏音判成通过。
     const order: string[] = [];
     const measure = vi.fn(async (duration: number) => {
       order.push(`measure:${duration}`);
       return 0.01;
     });
-    const play = vi.fn(async () => {
-      order.push("play");
+    const preparePlayback = vi.fn(async () => {
+      order.push("prepare");
+      return async () => {
+        order.push("play");
+      };
     });
-    await runEchoProbe(deps({ measure, play }), new AbortController().signal);
-    // 底噪测量先单独跑，之后测量与播放同时发起。
-    expect(order[0]).toBe("measure:600");
-    expect(order.slice(1)).toEqual(["measure:1500", "play"]);
+    await runEchoProbe(deps({ measure, preparePlayback }), new AbortController().signal);
+    expect(order).toEqual(["measure:600", "prepare", "measure:1500", "play"]);
   });
 
   it("still reports a result when playback fails", async () => {
     const report = await runEchoProbe(
-      deps({ play: vi.fn(async () => Promise.reject(new Error("no audio device"))) }),
+      deps({ preparePlayback: vi.fn(async () => async () => Promise.reject(new Error("no audio device"))) }),
       new AbortController().signal,
     );
     expect(report.completed).toBe(true);
     expect(report.verdict).toBe("ok");
+  });
+
+  it("draws no conclusion when the probe audio cannot be prepared", async () => {
+    const report = await runEchoProbe(
+      deps({ preparePlayback: vi.fn(async () => Promise.reject(new Error("tts down"))) }),
+      new AbortController().signal,
+    );
+    expect(report.completed).toBe(false);
+    expect(report.playingRms).toBe(0);
   });
 
   it("marks the run incomplete when the probe is cancelled partway", async () => {

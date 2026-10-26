@@ -49,11 +49,13 @@ export function judgeEcho(silenceRms: number, playingRms: number): EchoReport {
   return { silenceRms, playingRms, ratio, verdict: ratio >= LEAK_RATIO ? "leak" : "ok" };
 }
 
+export type EchoPlayback = (signal: AbortSignal) => Promise<void>;
+
 export interface EchoProbeDeps {
   /** 采样 durationMs 毫秒的麦克风能量。signal 中止时应尽快返回。 */
   measure: (durationMs: number, signal: AbortSignal) => Promise<number>;
-  /** 播放一段用于探测的语音，播放期间麦克风保持采集。 */
-  play: (signal: AbortSignal) => Promise<void>;
+  /** 先把探测语音准备好（合成、加载），返回一个「拿到就能立刻出声」的函数。 */
+  preparePlayback: () => Promise<EchoPlayback>;
 }
 
 export interface EchoProbeResult extends EchoReport {
@@ -70,14 +72,18 @@ export interface EchoProbeResult extends EchoReport {
 export async function runEchoProbe(deps: EchoProbeDeps, signal: AbortSignal): Promise<EchoProbeResult> {
   const silenceRms = await deps.measure(600, signal);
   if (signal.aborted) return { ...judgeEcho(silenceRms, 0), completed: false };
-  const measuring = deps.measure(1500, signal);
-  let playing: Promise<void>;
+
+  // 合成语音通常要 1-2 秒。这一段必须排在测量之外：如果测量先启动，窗口会落在
+  // 还没出声的安静空档上，测出来的"播放期能量"接近底噪，等于把自己的 AEC 判成完美。
+  let play: EchoPlayback;
   try {
-    playing = deps.play(signal);
+    play = await deps.preparePlayback();
   } catch {
     return { ...judgeEcho(silenceRms, 0), completed: false };
   }
-  const [playingRms] = await Promise.all([measuring, playing.catch(() => undefined)]);
+  if (signal.aborted) return { ...judgeEcho(silenceRms, 0), completed: false };
+
+  const [playingRms] = await Promise.all([deps.measure(1500, signal), play(signal).catch(() => undefined)]);
   if (signal.aborted) return { ...judgeEcho(silenceRms, playingRms), completed: false };
   return { ...judgeEcho(silenceRms, playingRms), completed: true };
 }

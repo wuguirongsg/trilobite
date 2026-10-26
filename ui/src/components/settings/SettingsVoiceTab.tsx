@@ -3,6 +3,8 @@ import { listen } from "@tauri-apps/api/event";
 import { api } from "../../lib/tauri";
 import { applyVoiceConfig, getVoiceContext, setVoiceConfig, voiceConnection, voiceFetch, voiceStatus, type VoiceConfig, type VoiceContext, type VoiceStatus } from "../../lib/voice/client";
 import { resumeVoice, stopVoice, testVoiceOutput, useVoiceStore, type VoiceTone } from "../../lib/voice/controller";
+import { probeEcho } from "../../lib/voice/echoProbeRuntime";
+import type { EchoProbeResult } from "../../lib/voice/echoProbe";
 import { VoiceControls } from "../agent/VoiceControls";
 
 export function SettingsVoiceTab() {
@@ -14,6 +16,8 @@ export function SettingsVoiceTab() {
   const [message, setMessage] = useState("");
   const [draft, setDraft] = useState("");
   const [testTone, setTestTone] = useState<VoiceTone>("自然");
+  const [echo, setEcho] = useState<EchoProbeResult | null>(null);
+  const [echoBusy, setEchoBusy] = useState(false);
   const speech = useVoiceStore();
   async function refresh() {
     const saved = await getVoiceContext();
@@ -113,9 +117,22 @@ export function SettingsVoiceTab() {
       <p className="text-xs text-on-surface-variant">用同一句话比较当前音色的不同语气。只影响本次试听，任务旁白由模型选择。</p>
       <div className="flex flex-wrap gap-2"><button className={button} disabled={!ready || busy || ["connecting", "recording", "transcribing"].includes(speech.phase)}
         onClick={() => void testVoiceOutput(testTone).then(() => void voiceStatus().then(setRuntime).catch(() => undefined))}>试听音色</button>
+        <button className={button} disabled={!ready || busy || echoBusy}
+          onClick={() => {
+            setEchoBusy(true); setEcho(null); setMessage("");
+            void probeEcho(new AbortController().signal).then(setEcho)
+              .catch((error) => setMessage(error instanceof Error ? error.message : "回声自检失败"))
+              .finally(() => setEchoBusy(false));
+          }}>{echoBusy ? "自检中…" : "回声自检"}</button>
         <button className={button} onClick={() => { stopVoice(); void voiceStatus().then(setRuntime).catch(() => undefined); }}>停止播放</button>
         {speech.phase === "ready" && <button className={button} onClick={resumeVoice}>播放语音</button>}
         <button className={button} onClick={() => void voiceStatus().then(setRuntime).catch(() => setMessage("服务不可用"))}>刷新测试状态</button></div>
+      {echo && <p role="status" className={`text-xs ${echo.verdict === "leak" ? "text-amber-600" : "text-on-surface-variant"}`}>
+        回声自检：{echo.verdict === "ok" ? "通过，播报时自己的声音没有被收回来"
+          : echo.verdict === "leak" ? "检测到漏音，播报时麦克风收到了自己的声音"
+          : "环境太静，无法判断，请在有正常环境音的房间重测"}
+        （播放期麦克风能量为底噪的 {Number.isFinite(echo.ratio) ? echo.ratio.toFixed(1) : "∞"} 倍{echo.completed ? "" : "；探针未完整跑完"}）
+      </p>}
       {speech.speechText && <p className="text-xs">{speech.speechText}</p>}
       {speech.error && <p role="alert" className="text-xs text-red-500">{speech.error}</p>}
     </div>
