@@ -23,7 +23,7 @@ import "./companionRobot.css";
  */
 
 /** 保留原机身比例，相机额外留白，缩小后转头也不会切到圆角。 */
-const BODY = { width: 2.8, height: 2.15, depth: 1.55, radius: 0.65, segments: 8 } as const;
+const BODY = { width: 2.8, height: 2.15, depth: 2.0, radius: 0.52, segments: 28 } as const;
 const BEZEL = { width: 2.67, height: 2.02, depth: 0.16, radius: 0.52 } as const;
 const GLASS = { width: 2.38, height: 1.7, depth: 0.07, radius: 0.34 } as const;
 const SCREEN = { width: 2.26, height: 1.6, radius: 0.3, z: 0.792 } as const;
@@ -110,6 +110,70 @@ function traceRoundedRect(
   target.quadraticCurveTo(x, y + height, x, y + height - r);
   target.lineTo(x, y + r);
   target.quadraticCurveTo(x, y, x + r, y);
+}
+
+/** 圆角前截面向低矮的后截面收拢，形成CRT显示器的圆润楔形背壳。 */
+function createTaperedShellGeometry(): THREE.BufferGeometry {
+  const points = 96;
+  const vertices: number[] = [];
+  const indices: number[] = [];
+  for (let ring = 0; ring <= BODY.segments; ring += 1) {
+    const t = ring / BODY.segments;
+    const taper = t * t * (3 - 2 * t);
+    const width = BODY.width - 1.9 * taper;
+    const top = BODY.height / 2 - 1.4 * taper;
+    const bottom = -BODY.height / 2 + 0.25 * taper;
+    const height = top - bottom;
+    const shape = new THREE.Shape();
+    traceRoundedRect(shape, -width / 2, bottom, width, height,
+      Math.min(BODY.radius, height * 0.45, width * 0.4), false);
+    const contour = shape.getSpacedPoints(points);
+    for (let i = 0; i < points; i += 1) {
+      vertices.push(contour[i].x, contour[i].y, 0.64 - BODY.depth * t);
+    }
+    if (ring > 0) {
+      for (let i = 0; i < points; i += 1) {
+        const next = (i + 1) % points;
+        const a = (ring - 1) * points + i;
+        const b = (ring - 1) * points + next;
+        const c = ring * points + i;
+        const d = ring * points + next;
+        indices.push(a, c, b, b, c, d);
+      }
+    }
+  }
+  // 前后封口，前盖被奶白屏框遮住，后盖保留柔和的圆角轮廓。
+  for (const ring of [0, BODY.segments]) {
+    const start = ring * points;
+    const center = vertices.length / 3;
+    const t = ring / BODY.segments;
+    vertices.push(0, -0.575 * t, 0.64 - BODY.depth * t);
+    for (let i = 0; i < points; i += 1) {
+      const next = (i + 1) % points;
+      if (ring === 0) indices.push(center, start + i, start + next);
+      else indices.push(center, start + next, start + i);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(vertices, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+/** 同一连续壳体在固定高度换材质色，避免上下壳重叠或透出黑缝。 */
+function tintShell(shader: Parameters<THREE.Material["onBeforeCompile"]>[0]): void {
+  shader.uniforms.shellUpper = { value: new THREE.Color("#11afbd") };
+  shader.uniforms.shellLower = { value: new THREE.Color("#f1f4ee") };
+  shader.vertexShader = "varying float vShellHeight;\n" + shader.vertexShader;
+  shader.vertexShader = shader.vertexShader.replace("#include <begin_vertex>",
+    "#include <begin_vertex>\nvShellHeight = position.y;");
+  shader.fragmentShader = "varying float vShellHeight;\nuniform vec3 shellUpper;\nuniform vec3 shellLower;\n" + shader.fragmentShader;
+  shader.fragmentShader = shader.fragmentShader.replace("#include <color_fragment>",
+    `#include <color_fragment>
+    float upperShell = smoothstep(-0.40, -0.38, vShellHeight);
+    diffuseColor.rgb *= mix(shellLower, shellUpper, upperShell);
+    diffuseColor.a *= mix(0.92, 0.88, upperShell);`);
 }
 
 /** 薄面板用二维轮廓挤出：圆角不受面板厚度限制，边缘另加细小倒角。 */
@@ -537,9 +601,9 @@ function RobotShell({
 
   const geometries = useMemo(
     () => ({
-      core: new RoundedBoxGeometry(2.5, 1.85, 1.25, 6, 0.53),
+      core: createTaperedShellGeometry(),
       foot: new RoundedBoxGeometry(1.12, 0.17, 0.78, 5, 0.08),
-      body: new RoundedBoxGeometry(BODY.width, BODY.height, BODY.depth, BODY.segments, BODY.radius),
+      body: createTaperedShellGeometry(),
       bezel: createRoundedPanelGeometry(BEZEL),
       glass: createRoundedPanelGeometry(GLASS),
       led: createLedFrameGeometry(),
@@ -603,26 +667,27 @@ function RobotShell({
       </mesh>
 
       <group ref={groupRef} rotation={[BASE_TILT.x, BASE_TILT.y, 0]}>
-        <mesh geometry={geometries.core}>
-          <meshStandardMaterial color="#9de2d8" roughness={0.4} />
+        <mesh geometry={geometries.core} scale={[0.94, 0.94, 0.94]}>
+          <meshStandardMaterial color="#d5e8e3" roughness={0.45} />
         </mesh>
         <mesh geometry={geometries.foot} position={[0, -1.13, -0.05]}>
-          <meshPhysicalMaterial color="#c8ece4" roughness={0.24} clearcoat={1} />
+          <meshPhysicalMaterial color="#e6eee8" roughness={0.24} clearcoat={1} />
         </mesh>
         <mesh geometry={geometries.body}>
           <meshPhysicalMaterial
-            color="#16b8bc"
+            color="#ffffff"
+            onBeforeCompile={tintShell}
             metalness={0.02}
             roughness={0.19}
             clearcoat={1}
             clearcoatRoughness={0.14}
             transparent
-            opacity={0.88}
-            iridescence={0.65}
+            opacity={1}
+            iridescence={0.3}
             iridescenceIOR={1.3}
             iridescenceThicknessRange={[180, 420]}
-            emissive="#158f9c"
-            emissiveIntensity={0.12}
+            emissive="#b4dad4"
+            emissiveIntensity={0.035}
           />
         </mesh>
 
