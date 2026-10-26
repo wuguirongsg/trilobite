@@ -1,3 +1,4 @@
+import { AgentMascotIcon } from "./AgentMascotIcon";
 import {
   ArrowDown,
   ArrowUp,
@@ -850,7 +851,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
               {/* 欢迎区 */}
               <div className="text-center space-y-3">
                 <div className="w-14 h-14 rounded-lg bg-primary/10 flex items-center justify-center mx-auto">
-                  <Bot size={26} className="text-primary" />
+                  <AgentMascotIcon size={48} />
                 </div>
                 <h1 className="text-[26px] font-bold text-on-surface tracking-tight">
                   {t("agent.greeting")}

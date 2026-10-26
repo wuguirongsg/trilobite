@@ -1,4 +1,5 @@
-import { Bot, FolderKanban, GitBranch, LayoutGrid, Rows3, Settings } from "lucide-react";
+import { AgentMascotIcon } from "../AgentMascotIcon";
+import { FolderKanban, GitBranch, LayoutGrid, Rows3, Settings } from "lucide-react";
 import { useT, type I18nKey } from "../../i18n";
 import { useUiStore, type AppView } from "../../stores/uiStore";
 import { NAV_RAIL_WIDTH } from "./sidebarLayout";
@@ -15,7 +16,7 @@ const RAIL_ITEMS: {
   icon: React.ElementType;
   iconColor: string;
 }[] = [
-  { id: "agent", labelKey: "nav.agent", icon: Bot, iconColor: "text-purple-400" },
+  { id: "agent", labelKey: "nav.agent", icon: AgentMascotIcon, iconColor: "text-purple-400" },
   { id: "gallery", labelKey: "nav.gallery", icon: LayoutGrid, iconColor: "text-secondary" },
   { id: "projects", labelKey: "nav.projects", icon: Rows3, iconColor: "text-tertiary" },
   { id: "workspace", labelKey: "nav.workspace", icon: FolderKanban, iconColor: "text-primary" },
@@ -49,7 +50,7 @@ export function NavRail({ pendingCount }: { pendingCount: number }) {
               }`}
             >
               <Icon
-                size={18}
+                size={id === "agent" ? 24 : 18}
                 className={
                   isActive
                     ? "text-primary drop-shadow-[0_0_5px_rgba(0,255,157,0.45)]"

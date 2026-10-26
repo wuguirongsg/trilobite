@@ -1,8 +1,8 @@
+import { AgentMascotIcon } from "./AgentMascotIcon";
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
-  BotMessageSquare,
   Boxes,
   Cpu,
   Globe,
@@ -381,7 +381,7 @@ export default function AppTitleBar() {
                 }
               }}
             >
-              <BotMessageSquare size={15} />
+              <AgentMascotIcon variant="companion" size={24} />
             </button>
             {companionOpen && (
               <div
@@ -401,7 +401,7 @@ export default function AppTitleBar() {
                   }}
                   className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-xs text-on-surface hover:bg-surface-container"
                 >
-                  <BotMessageSquare size={13} className="text-on-surface-variant" />
+                  <AgentMascotIcon variant="companion" size={20} />
                   <span>{t("menu.companion")}</span>
                 </button>
               </div>
