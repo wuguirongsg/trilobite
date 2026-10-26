@@ -1,10 +1,12 @@
-import { Canvas, useFrame } from "@react-three/fiber";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import * as THREE from "three";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { getCompanionDesire, type CompanionDesire } from "./companionMessagesClient";
 import { describeRobotMood, type RobotEmotion, type RobotMood } from "./companionStatusText";
+import CompanionRobotHandle from "./CompanionRobotHandle";
 import "./companionRobot.css";
 
 /**
@@ -21,8 +23,8 @@ import "./companionRobot.css";
  */
 
 /** 保留原机身比例，相机额外留白，缩小后转头也不会切到圆角。 */
-const BODY = { width: 2.8, height: 2.15, depth: 1.55, radius: 0.5, segments: 6 } as const;
-const BEZEL = { width: 2.63, height: 1.98, depth: 0.16, radius: 0.34 } as const;
+const BODY = { width: 2.8, height: 2.15, depth: 1.55, radius: 0.65, segments: 8 } as const;
+const BEZEL = { width: 2.67, height: 2.02, depth: 0.16, radius: 0.4 } as const;
 const GLASS = { width: 2.38, height: 1.7, depth: 0.07, radius: 0.22 } as const;
 const SCREEN = { width: 2.26, height: 1.6, radius: 0.2, z: 0.792 } as const;
 const LED = {
@@ -31,11 +33,11 @@ const LED = {
   outerHalfW: 1.23,
   outerHalfH: 0.89,
   outerRadius: 0.19,
-  stripWidth: 0.05,
+  stripWidth: 0.018,
 } as const;
 
 /** 静止时的倾角：一出现就是 3/4 视角，不靠用户先把鼠标移上去才"变立体"。 */
-const BASE_TILT = { x: 0.075, y: -0.2 } as const;
+const BASE_TILT = { x: 0.1, y: -0.38 } as const;
 
 /** 高分辨率屏幕纹理，让小尺寸下的眼型与短通知仍然清晰。 */
 const TEXTURE_WIDTH = 384;
@@ -481,6 +483,25 @@ interface CompanionPointer {
   y: number;
 }
 
+/** 本地生成柔光棚反射，让彩色塑料壳有圆润高光；不下载 HDR 资源。 */
+function StudioEnvironment() {
+  const { gl, scene } = useThree();
+  useEffect(() => {
+    const previous = scene.environment;
+    const room = new RoomEnvironment();
+    const generator = new THREE.PMREMGenerator(gl);
+    const environment = generator.fromScene(room, 0.04);
+    scene.environment = environment.texture;
+    room.dispose();
+    generator.dispose();
+    return () => {
+      scene.environment = previous;
+      environment.dispose();
+    };
+  }, [gl, scene]);
+  return null;
+}
+
 function RobotShell({
   mood,
   pointerRef,
@@ -498,6 +519,8 @@ function RobotShell({
 
   const geometries = useMemo(
     () => ({
+      core: new RoundedBoxGeometry(2.5, 1.85, 1.25, 6, 0.53),
+      foot: new RoundedBoxGeometry(1.12, 0.17, 0.78, 5, 0.08),
       body: new RoundedBoxGeometry(BODY.width, BODY.height, BODY.depth, BODY.segments, BODY.radius),
       bezel: new RoundedBoxGeometry(BEZEL.width, BEZEL.height, BEZEL.depth, 5, BEZEL.radius),
       glass: new RoundedBoxGeometry(GLASS.width, GLASS.height, GLASS.depth, 5, GLASS.radius),
@@ -509,6 +532,8 @@ function RobotShell({
 
   useEffect(
     () => () => {
+      geometries.core.dispose();
+      geometries.foot.dispose();
       geometries.body.dispose();
       geometries.bezel.dispose();
       geometries.glass.dispose();
@@ -526,8 +551,8 @@ function RobotShell({
     if (group) {
       // 默认倾角 + 光标跟随：偏移由宿主在系统层读光标后推过来，鼠标不在窗口里也能跟。
       const pointer = reducedMotion ? { x: 0, y: 0 } : pointerRef.current;
-      const targetY = BASE_TILT.y + pointer.x * 0.5;
-      const targetX = BASE_TILT.x + pointer.y * 0.28;
+      const targetY = BASE_TILT.y + pointer.x * 0.36;
+      const targetX = BASE_TILT.x + pointer.y * 0.22;
       group.rotation.y = THREE.MathUtils.lerp(group.rotation.y, targetY, 0.08);
       group.rotation.x = THREE.MathUtils.lerp(group.rotation.x, targetX, 0.08);
       group.position.y = Math.sin(elapsed * 1.4) * 0.025;
@@ -549,9 +574,9 @@ function RobotShell({
 
   return (
     <>
-      {/* 主光偏左上，让圆角壳体的高光落在同一侧；补光带冷色，压出金属层次。 */}
-      <directionalLight position={[2.6, 3.4, 4.6]} intensity={1.4} color="#ffffff" />
-      <directionalLight position={[-2.8, -1.1, 3.2]} intensity={0.5} color="#c8d8f4" />
+      {/* 柔亮的塑料壳与奶白边框：避免低照明下又变成一块黑色金属。 */}
+      <directionalLight position={[2.6, 3.4, 4.6]} intensity={2} color="#fff5e5" />
+      <directionalLight position={[-2.8, -1.1, 3.2]} intensity={1.8} color="#bcefff" />
 
       {/* 落影画在机身之后：没有系统窗口阴影时，这一层让它看起来是浮着的。 */}
       <mesh position={[0, -1.12, -0.85]}>
@@ -560,23 +585,38 @@ function RobotShell({
       </mesh>
 
       <group ref={groupRef} rotation={[BASE_TILT.x, BASE_TILT.y, 0]}>
+        <mesh geometry={geometries.core}>
+          <meshStandardMaterial color="#9de2d8" roughness={0.4} />
+        </mesh>
+        <mesh geometry={geometries.foot} position={[0, -1.13, -0.05]}>
+          <meshPhysicalMaterial color="#c8ece4" roughness={0.24} clearcoat={1} />
+        </mesh>
         <mesh geometry={geometries.body}>
           <meshPhysicalMaterial
-            color="#262b34"
-            metalness={0.5}
-            roughness={0.32}
-            clearcoat={0.55}
-            clearcoatRoughness={0.24}
+            color="#16b8bc"
+            metalness={0.02}
+            roughness={0.19}
+            clearcoat={1}
+            clearcoatRoughness={0.14}
+            transparent
+            opacity={0.88}
+            iridescence={0.65}
+            iridescenceIOR={1.3}
+            iridescenceThicknessRange={[180, 420]}
+            emissive="#158f9c"
+            emissiveIntensity={0.12}
           />
         </mesh>
 
         <mesh geometry={geometries.bezel} position={[0, 0, 0.66]}>
           <meshPhysicalMaterial
-            color="#15181e"
-            metalness={0.9}
-            roughness={0.28}
-            clearcoat={0.4}
-            clearcoatRoughness={0.3}
+            color="#f4efdf"
+            metalness={0}
+            roughness={0.26}
+            clearcoat={0.85}
+            clearcoatRoughness={0.18}
+            emissive="#f4efdf"
+            emissiveIntensity={0.1}
           />
         </mesh>
 
@@ -689,20 +729,18 @@ export default function CompanionRobot({ onExpand }: { onExpand: () => void }) {
         gl={{ alpha: true, antialias: true }}
         dpr={[1, 2]}
       >
-        {/* 环境光压低、点光补立体：金属壳体的明暗主要靠这几盏灯，不依赖 HDR。 */}
-        <ambientLight intensity={0.42} />
-        <hemisphereLight intensity={0.4} groundColor="#1a1a24" color="#e8eaf0" />
+        {/* 明亮的塑料材质，保留暗屏对比。 */}
+        <StudioEnvironment />
+        <ambientLight intensity={0.65} />
+        <hemisphereLight intensity={1.2} groundColor="#8bbdb6" color="#fff9ed" />
         <pointLight position={[10, 10, 10]} intensity={1} />
         <pointLight position={[-10, -10, -10]} intensity={0.5} color="#001133" />
         <RobotShell mood={mood} pointerRef={pointerRef} hoveredRef={hoveredRef} reducedMotion={reducedMotion} />
       </Canvas>
 
-      {/* 拖动层覆盖整窗；屏幕区单独盖在上面，点它才展开而不是拖走。 */}
+      {/* 外壳沿用原生拖动区域，屏幕同时支持轻点和阈值拖动。 */}
       <div className="companion-robot__drag" data-tauri-drag-region aria-hidden />
-
-      <button type="button" className="companion-robot__screen" onClick={onExpand} title={`${mood.state} · 点击展开伙伴工作台`} aria-label={`${mood.state}，展开伙伴工作台`}>
-        <span className="sr-only">展开伙伴工作台</span>
-      </button>
+      <CompanionRobotHandle state={mood.state} onExpand={onExpand} />
 
       <span className="sr-only" role="status">{mood.state}</span>
     </div>

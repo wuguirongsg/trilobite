@@ -27,7 +27,7 @@ html.companion-compact body {
   background: transparent;
 }
 
-/* 拖动层：整窗可拖。屏幕点击区盖在它上面，所以拖不动屏幕那一块。 */
+/* 外壳原生拖动层；屏幕覆盖层自行区分轻点和拖动。 */
 .companion-robot__drag {
   position: absolute;
   inset: 0;
@@ -50,8 +50,14 @@ html.companion-compact body {
   border: 0;
   border-radius: 14px;
   background: transparent;
-  cursor: pointer;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
   transition: box-shadow 160ms ease;
+}
+
+.companion-robot__screen:active {
+  cursor: grabbing;
 }
 
 .companion-robot__screen:hover {
