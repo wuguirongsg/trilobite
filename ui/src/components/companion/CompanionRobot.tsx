@@ -164,7 +164,7 @@ function createTaperedShellGeometry(): THREE.BufferGeometry {
 
 /** 同一连续壳体在固定高度换材质色，避免上下壳重叠或透出黑缝。 */
 function tintShell(shader: Parameters<THREE.Material["onBeforeCompile"]>[0]): void {
-  shader.uniforms.shellUpper = { value: new THREE.Color("#11afbd") };
+  shader.uniforms.shellUpper = { value: new THREE.Color("#078e9e") };
   shader.uniforms.shellLower = { value: new THREE.Color("#f1f4ee") };
   shader.vertexShader = "varying float vShellHeight;\n" + shader.vertexShader;
   shader.vertexShader = shader.vertexShader.replace("#include <begin_vertex>",
@@ -177,9 +177,32 @@ function tintShell(shader: Parameters<THREE.Material["onBeforeCompile"]>[0]): vo
     diffuseColor.a *= mix(0.68, 0.88, upperShell);`);
   shader.fragmentShader = shader.fragmentShader.replace("#include <roughnessmap_fragment>",
     "#include <roughnessmap_fragment>\nroughnessFactor = mix(0.1, roughnessFactor, upperShell);");
+  // 视线越贴着曲面，等效穿过塑料的路径越长，产生带色吸收而不是平面描边。
+  shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_maps>",
+    `#include <normal_fragment_maps>
+    float shellCos = max(abs(dot(normal, normalize(vViewPosition))), 0.08);
+    float shellPath = min((1.0 / shellCos - 1.0) * 0.18, 2.0);
+    vec3 shellDensity = mix(vec3(1.1, 0.95, 0.85), vec3(3.0, 1.6, 1.35), upperShell);
+    diffuseColor.rgb *= exp(-shellDensity * shellPath);
+    float shellEdge = smoothstep(0.35, 0.92, 1.0 - shellCos);
+    diffuseColor.a = mix(diffuseColor.a, 0.98, shellEdge);`);
   shader.fragmentShader = shader.fragmentShader.replace("#include <transmission_fragment>",
     THREE.ShaderChunk.transmission_fragment.replace("material.transmission = transmission;",
-      "material.transmission = transmission * (1.0 - upperShell);"));
+      "material.transmission = transmission * (1.0 - upperShell) * (1.0 - shellEdge * 0.65);"));
+}
+
+/** 无色水晶也有烟灰厚边；只衰减体色，物理反射高光仍由原材质计算。 */
+function shadeCrystalEdges(shader: Parameters<THREE.Material["onBeforeCompile"]>[0]): void {
+  shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_maps>",
+    `#include <normal_fragment_maps>
+    float crystalCos = max(abs(dot(normal, normalize(vViewPosition))), 0.08);
+    float crystalPath = min((1.0 / crystalCos - 1.0) * 0.16, 1.8);
+    diffuseColor.rgb *= exp(-vec3(1.25, 1.05, 0.95) * crystalPath);
+    float crystalEdge = smoothstep(0.35, 0.92, 1.0 - crystalCos);
+    diffuseColor.a = mix(diffuseColor.a, 0.96, crystalEdge);`);
+  shader.fragmentShader = shader.fragmentShader.replace("#include <transmission_fragment>",
+    THREE.ShaderChunk.transmission_fragment.replace("material.transmission = transmission;",
+      "material.transmission = transmission * (1.0 - crystalEdge * 0.65);"));
 }
 
 /** 下壳保持空透，避免同形实心内胆把水晶材质重新填成白色塑料。 */
@@ -675,7 +698,7 @@ function RobotShell({
     <>
       {/* 柔亮的塑料壳与奶白边框：避免低照明下又变成一块黑色金属。 */}
       <directionalLight position={[2.6, 3.4, 4.6]} intensity={2} color="#fff5e5" />
-      <directionalLight position={[-2.8, -1.1, 3.2]} intensity={1.8} color="#bcefff" />
+      <directionalLight position={[-2.8, -1.1, 3.2]} intensity={0.8} color="#bcefff" />
 
       {/* 落影画在机身之后：没有系统窗口阴影时，这一层让它看起来是浮着的。 */}
       <mesh position={[0, -1.12, -0.85]}>
@@ -685,10 +708,10 @@ function RobotShell({
 
       <group ref={groupRef} rotation={[BASE_TILT.x, BASE_TILT.y, 0]}>
         <mesh geometry={geometries.core} scale={[0.94, 0.94, 0.94]}>
-          <meshStandardMaterial color="#d5e8e3" roughness={0.45} onBeforeCompile={trimShellCore} />
+          <meshStandardMaterial color="#638e8c" roughness={0.45} onBeforeCompile={trimShellCore} />
         </mesh>
         <mesh geometry={geometries.foot} position={[0, -1.13, -0.05]}>
-          <meshPhysicalMaterial color="#e6f5f2" roughness={0.1} clearcoat={1}
+          <meshPhysicalMaterial color="#e6f5f2" onBeforeCompile={shadeCrystalEdges} roughness={0.1} clearcoat={1}
             clearcoatRoughness={0.06} transparent opacity={0.68} transmission={0.45}
             thickness={0.17} ior={1.48} attenuationColor="#efffff" attenuationDistance={1.4}
             depthWrite={false} />
@@ -712,14 +735,14 @@ function RobotShell({
             iridescence={0.3}
             iridescenceIOR={1.3}
             iridescenceThicknessRange={[180, 420]}
-            emissive="#b4dad4"
-            emissiveIntensity={0.035}
+            emissiveIntensity={0}
           />
         </mesh>
 
         <mesh geometry={geometries.bezel} position={[0, 0, 0.66]}>
           <meshPhysicalMaterial
             color="#e6f5f2"
+            onBeforeCompile={shadeCrystalEdges}
             metalness={0}
             roughness={0.1}
             transparent
@@ -847,8 +870,8 @@ export default function CompanionRobot({ onExpand }: { onExpand: () => void }) {
       >
         {/* 明亮的塑料材质，保留暗屏对比。 */}
         <StudioEnvironment />
-        <ambientLight intensity={0.65} />
-        <hemisphereLight intensity={1.2} groundColor="#8bbdb6" color="#fff9ed" />
+        <ambientLight intensity={0.35} />
+        <hemisphereLight intensity={0.6} groundColor="#8bbdb6" color="#fff9ed" />
         <pointLight position={[10, 10, 10]} intensity={1} />
         <pointLight position={[-10, -10, -10]} intensity={0.5} color="#001133" />
         <RobotShell mood={mood} pointerRef={pointerRef} hoveredRef={hoveredRef} reducedMotion={reducedMotion} />
