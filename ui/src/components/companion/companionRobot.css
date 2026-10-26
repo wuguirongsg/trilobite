@@ -72,3 +72,66 @@ html.companion-compact body {
 @media (prefers-reduced-motion: reduce) {
   .companion-robot__screen { transition: none; }
 }
+
+
+/* 屏幕命中区外层：自身不吃事件，保证机身其余区域仍能走原生窗口拖动。 */
+.companion-robot__screen-wrap {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.companion-robot__screen-wrap > .companion-robot__screen,
+.companion-robot__screen-wrap > .companion-robot__menu {
+  pointer-events: auto;
+}
+
+/* 176px 挂件放不下大菜单，只保留能点到「打开伙伴智能体」的紧凑条目。 */
+.companion-robot__menu {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 20;
+  display: flex;
+  min-width: 132px;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  border-radius: 10px;
+  border: 1px solid rgb(120 255 214 / 22%);
+  background: rgb(22 26 28 / 96%);
+  box-shadow: 0 10px 28px rgb(0 0 0 / 48%);
+  transform: translate(-50%, -50%);
+}
+
+.companion-robot__menu button {
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #e8f4f1;
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.companion-robot__menu button:hover {
+  background: rgb(120 255 214 / 14%);
+}
+
+/* 会话态提示贴在挂件底部，避免盖住机器人屏幕本身。 */
+.companion-voice-badge {
+  position: absolute;
+  left: 50%;
+  bottom: 6px;
+  transform: translateX(-50%);
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgb(120 255 214 / 26%);
+  background: rgb(22 26 28 / 92%);
+  color: #d9f7ef;
+  font-size: 10px;
+  line-height: 16px;
+  white-space: nowrap;
+  pointer-events: none;
+}

@@ -820,7 +820,7 @@ function useCompanionMood(): RobotMood {
   return useMemo(() => describeRobotMood({ desire, connected }), [desire, connected]);
 }
 
-export default function CompanionRobot({ onExpand }: { onExpand: () => void }) {
+export default function CompanionRobot({ onExpand, onVoice }: { onExpand: () => void; onVoice: () => void }) {
   const mood = useCompanionMood();
   const hoveredRef = useRef(false);
   const [reducedMotion, setReducedMotion] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches);
@@ -879,7 +879,7 @@ export default function CompanionRobot({ onExpand }: { onExpand: () => void }) {
 
       {/* 外壳沿用原生拖动区域，屏幕同时支持轻点和阈值拖动。 */}
       <div className="companion-robot__drag" data-tauri-drag-region aria-hidden />
-      <CompanionRobotHandle state={mood.state} onExpand={onExpand} />
+      <CompanionRobotHandle state={mood.state} onExpand={onExpand} onVoice={onVoice} />
 
       <span className="sr-only" role="status">{mood.state}</span>
     </div>

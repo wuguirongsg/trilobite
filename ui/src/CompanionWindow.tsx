@@ -2,6 +2,12 @@ import { invoke } from "@tauri-apps/api/core";
 import { Bot, MessageCircle, Minimize2, Target, X } from "lucide-react";
 import { Suspense, lazy, useCallback, useEffect, useState } from "react";
 import CompanionWorkspace from "./components/companion/CompanionWorkspace";
+import {
+  isVoiceSessionActive,
+  toggleVoiceSession,
+  voiceStateMeta,
+  type VoiceSessionState,
+} from "./components/companion/voiceSession";
 
 /**
  * 3D 挂件按需加载：只有真的收成小机器人时才把 three 拉进来，
@@ -54,6 +60,12 @@ export default function CompanionWindow() {
   const [goalsOpen, setGoalsOpen] = useState(false);
   const [goalBadge, setGoalBadge] = useState({ pending: 0, proposed: false });
   const [mode, setMode] = useState<WindowMode>(readStoredMode);
+  // 语音会话态（REQ-VOICE-FD-1）：轻点机器人屏幕进入，音频通路下一步接入。
+  const [voiceState, setVoiceState] = useState<VoiceSessionState>("idle");
+  const toggleVoice = useCallback(
+    () => setVoiceState((current) => toggleVoiceSession(current)),
+    [],
+  );
 
   const enterCompact = useCallback(async () => {
     storeMode("compact");
@@ -94,11 +106,22 @@ export default function CompanionWindow() {
   }, [mode]);
 
   if (mode === "compact") {
+    const voice = voiceStateMeta(voiceState);
     return (
-      <main className="flex h-screen w-screen items-center justify-center overflow-hidden bg-transparent text-on-surface">
+      <main className="relative flex h-screen w-screen items-center justify-center overflow-hidden bg-transparent text-on-surface">
         <Suspense fallback={null}>
-          <CompanionRobot onExpand={() => void exitCompact()} />
+          <CompanionRobot onExpand={() => void exitCompact()} onVoice={toggleVoice} />
         </Suspense>
+        {isVoiceSessionActive(voiceState) && (
+          <div
+            className="companion-voice-badge"
+            role="status"
+            aria-live="polite"
+            title={voice.hint}
+          >
+            {voice.label}
+          </div>
+        )}
       </main>
     );
   }

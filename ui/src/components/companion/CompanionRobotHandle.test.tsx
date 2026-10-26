@@ -18,6 +18,7 @@ describe("robot screen gestures", () => {
   let root: ReturnType<typeof createRoot>;
   let button: HTMLButtonElement;
   let expand: ReturnType<typeof vi.fn>;
+  let voice: ReturnType<typeof vi.fn>;
 
   beforeEach(async () => {
     (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -26,20 +27,22 @@ describe("robot screen gestures", () => {
     document.body.append(host);
     root = createRoot(host);
     expand = vi.fn();
-    await act(async () => root.render(<CompanionRobotHandle state="已停止" onExpand={expand} />));
-    button = host.querySelector("button")!;
+    voice = vi.fn();
+    await act(async () => root.render(<CompanionRobotHandle state="已停止" onExpand={expand} onVoice={voice} />));
+    button = host.querySelector(".companion-robot__screen")!;
     button.setPointerCapture = vi.fn();
     button.releasePointerCapture = vi.fn();
   });
 
   afterEach(async () => { await act(async () => root.unmount()); host.remove(); });
 
-  it("opens on a light click even with small hand movement", () => {
+  it("starts the voice session on a light tap instead of expanding", () => {
     pointer(button, "pointerdown");
     pointer(button, "pointermove", 22, 22);
     pointer(button, "pointerup", 22, 22);
     button.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
-    expect(expand).toHaveBeenCalledOnce();
+    expect(voice).toHaveBeenCalledOnce();
+    expect(expand).not.toHaveBeenCalled();
     expect(startDragging).not.toHaveBeenCalled();
   });
 
@@ -50,33 +53,58 @@ describe("robot screen gestures", () => {
     pointer(button, "pointerup", 39, 20);
     button.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
     expect(startDragging).toHaveBeenCalledOnce();
-    expect(expand).not.toHaveBeenCalled();
-    // A later real tap still opens, including when the OS swallowed drag pointerup.
+    expect(voice).not.toHaveBeenCalled();
+    // A later real tap still starts the session, including when the OS swallowed drag pointerup.
     pointer(button, "pointerdown");
     pointer(button, "pointerup");
     button.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
-    expect(expand).toHaveBeenCalledOnce();
+    expect(voice).toHaveBeenCalledOnce();
   });
 
   it("allows keyboard activation after a drag", () => {
     pointer(button, "pointerdown");
     pointer(button, "pointermove", 30, 20);
     button.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 }));
-    expect(expand).toHaveBeenCalledOnce();
+    expect(voice).toHaveBeenCalledOnce();
   });
 
-  it("does not drag or open after a cancelled gesture", () => {
+  it("does not drag or start a session after a cancelled gesture", () => {
     pointer(button, "pointerdown");
     pointer(button, "pointercancel");
     pointer(button, "pointermove", 40, 20);
     button.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
     expect(startDragging).not.toHaveBeenCalled();
-    expect(expand).not.toHaveBeenCalled();
+    expect(voice).not.toHaveBeenCalled();
   });
 
   it("ignores secondary-button movement", () => {
     pointer(button, "pointerdown", 20, 20, 2);
     pointer(button, "pointermove", 40, 20, 2);
     expect(startDragging).not.toHaveBeenCalled();
+  });
+
+  it("opens the companion workspace from the right-click menu", async () => {
+    await act(async () => {
+      button.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    });
+    const item = host.querySelector('[role="menuitem"]') as HTMLButtonElement | null;
+    expect(item?.textContent).toContain("打开伙伴智能体");
+    expect(voice).not.toHaveBeenCalled();
+
+    await act(async () => {
+      item!.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+    });
+    expect(expand).toHaveBeenCalledOnce();
+    expect(voice).not.toHaveBeenCalled();
+    // 菜单选完即收起，避免盖在挂件上。
+    expect(host.querySelector('[role="menuitem"]')).toBeNull();
+  });
+
+  it("opens the same menu from the keyboard", async () => {
+    await act(async () => {
+      button.dispatchEvent(new KeyboardEvent("keydown", { key: "F10", shiftKey: true, bubbles: true }));
+    });
+    expect(host.querySelector('[role="menuitem"]')).not.toBeNull();
+    expect(voice).not.toHaveBeenCalled();
   });
 });

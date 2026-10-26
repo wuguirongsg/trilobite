@@ -56,6 +56,9 @@ export default function AppTitleBar() {
   const [appsOpen, setAppsOpen] = useState(false);
   const [appError, setAppError] = useState("");
   const appsRef = useRef<HTMLDivElement | null>(null);
+  // 「伙伴智能体」入口（REQ-VOICE-FD-2）：改为右键/菜单触发，避免误触直接开窗。
+  const [companionOpen, setCompanionOpen] = useState(false);
+  const companionRef = useRef<HTMLDivElement | null>(null);
   const menu = getWindowMenu(platform, t);
   const showWindowControls = platform !== "macos";
 
@@ -103,6 +106,22 @@ export default function AppTitleBar() {
       window.removeEventListener("keydown", onKeyDown);
     };
   }, [appsOpen]);
+
+  useEffect(() => {
+    if (!companionOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!companionRef.current?.contains(event.target as Node)) setCompanionOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setCompanionOpen(false);
+    };
+    window.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [companionOpen]);
 
   const openHostBrowser = () => {
     setAppError("");
@@ -343,14 +362,51 @@ export default function AppTitleBar() {
           <button className="app-titlebar-icon-btn" title={t("topbar.search")} onClick={openSearchPanel}>
             <Search size={15} />
           </button>
-          <button
-            className="app-titlebar-icon-btn"
-            title={t("menu.companion")}
-            aria-label={t("menu.companion")}
-            onClick={() => runAction("open-companion")}
-          >
-            <BotMessageSquare size={15} />
-          </button>
+          <div ref={companionRef} className="relative">
+            <button
+              className="app-titlebar-icon-btn"
+              title={t("menu.companion")}
+              aria-label={t("menu.companion")}
+              aria-haspopup="menu"
+              aria-expanded={companionOpen}
+              onClick={() => setCompanionOpen((value) => !value)}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                setCompanionOpen(true);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+                  event.preventDefault();
+                  setCompanionOpen(true);
+                }
+              }}
+            >
+              <BotMessageSquare size={15} />
+            </button>
+            {companionOpen && (
+              <div
+                role="menu"
+                aria-label={t("menu.companion")}
+                className="absolute right-0 top-full z-50 mt-1.5 w-56 rounded-lg border border-outline-variant/30 bg-surface-container-lowest p-1.5 text-left shadow-lg"
+              >
+                <div className="px-2.5 pb-1 pt-0.5 text-2xs font-medium text-on-surface-variant">
+                  伙伴智能体
+                </div>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setCompanionOpen(false);
+                    runAction("open-companion");
+                  }}
+                  className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-xs text-on-surface hover:bg-surface-container"
+                >
+                  <BotMessageSquare size={13} className="text-on-surface-variant" />
+                  <span>{t("menu.companion")}</span>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
