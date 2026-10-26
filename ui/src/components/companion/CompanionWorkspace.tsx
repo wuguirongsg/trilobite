@@ -15,6 +15,8 @@ import { ConversationLlmSelector } from "../agent/ConversationLlmSelector";
 import { ConversationApprovalSelector } from "../agent/ConversationApprovalSelector";
 import { ReasoningSelector } from "../agent/ReasoningSelector";
 import { CompanionRunTrace, unresolvedAuthEvents, useCompanionRunTrace } from "./CompanionRunTrace";
+import { narrationCues } from "./companionNarration";
+import { narrateRun } from "../../lib/voice/controller";
 import {
   COMPANION_HOME_ID, controlCompanionDesire, controlCompanionTask, createCompanionBConversation,
   ensureCompanionBHome, getCompanionDesire, mutateCompanionGoal, isBConversation, listCompanionAReplies, listCompanionMessages,
@@ -270,6 +272,16 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
   const draft = conversationId ? drafts[conversationId] ?? "" : "";
   const bTrace = useCompanionRunTrace(conversationId, "b");
   const aTrace = useCompanionRunTrace(conversationId, "a", selectedTaskId);
+  /**
+   * 语音开着时，B 的进展才值得说出口。这里只负责「挑哪个节点」，
+   * 怎么说得自然交给后端；挑法写成纯函数（companionNarration）便于单独验证。
+   */
+  useEffect(() => {
+    if (!conversationId) return;
+    for (const cue of narrationCues(bTrace.runs, bTrace.events)) {
+      void narrateRun(cue.runId, conversationId, cue.sourceSeq, cue.kind, Date.now(), "companion");
+    }
+  }, [bTrace.runs, bTrace.events, conversationId]);
   const latestUserMessage = [...visibleMessages].reverse().find((message) => message.sender === "user");
   const needsProjectSelection = Boolean(latestUserMessage && bTrace.runs.some((run) =>
     run.turn_id === `b:${latestUserMessage.message_id}`

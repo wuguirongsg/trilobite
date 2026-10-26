@@ -101,13 +101,42 @@ class VoiceService:
                     and run.status == "running" and isinstance(created_at, (int, float))
                     and 0 <= time.time() * 1000 - created_at <= COMMENTARY_MAX_AGE_MS)
 
+    def remember_lane_run(self, run) -> bool:
+        """B 的运行不经过 /chat，没有那份快照；播报前按运行本身补一份。
+
+        快照原本只用于两件事：口语表达要用的模型覆盖，以及「这次在办什么事」
+        的上下文。B 的运行同样需要，但它由 companion 的 inbox 发起，
+        没有 /chat 上那份 remember_run。这里按运行补，而不是让 supervisor
+        反过来依赖语音层——层次方向和 /chat 那条路保持一致。
+        """
+        if not self.enabled or not self.narration_enabled or run.cancel_requested:
+            return False
+        if run.run_id in self.snapshots:
+            return True
+        if run.lane_kind != "companion_b":
+            return False
+        task = ""
+        if run.task_id:
+            try:
+                from tlb_agent.core.companion_messages import get_companion_message_store
+                found = get_companion_message_store().task_for_conversation(run.conversation_id, run.task_id)
+                task = str((found or {}).get("objective") or "")
+            except Exception:
+                task = ""
+        self.snapshots[run.run_id] = (None, self.settings, task[:1000])
+        while len(self.snapshots) > 128:
+            self.snapshots.popitem(last=False)
+        return True
+
     async def narration(self, req: NarrationRequest) -> tuple[str, bytes, str] | None:
         self.require_ready()
-        if not self.narration_enabled or req.run_id not in self.snapshots:
+        if not self.narration_enabled:
             return None
         supervisor = get_chat_supervisor()
         run = supervisor.get_run(req.run_id)
         if run is None or run.conversation_id != req.conversation_id or run.cancel_requested:
+            return None
+        if not self.remember_lane_run(run) or req.run_id not in self.snapshots:
             return None
         key = (req.run_id, req.source_seq, req.kind)
         if key in self.spoken:

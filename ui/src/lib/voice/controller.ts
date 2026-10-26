@@ -18,9 +18,11 @@ let initialization: Promise<void> | undefined;
 let cancellation: Promise<unknown> = Promise.resolve();
 let disposed = false;
 const heard = new Set<string>();
-type NarrationKind = "commentary" | "done" | "error" | "auth_required";
+export type NarrationKind = "commentary" | "start" | "done" | "error" | "auth_required";
 export type VoiceTone = "自然" | "疑问" | "惊喜" | "轻松" | "认真";
-interface NarrationItem { runId: string; conversationId: string; sourceSeq: number; kind: NarrationKind; createdAtMs: number }
+interface NarrationItem { runId: string; conversationId: string; sourceSeq: number; kind: NarrationKind; createdAtMs: number; owner: NarrationOwner }
+/** agent：主对话窗口；companion：伙伴窗口。两者各有自己的当前会话，不能互相代判。 */
+type NarrationOwner = "agent" | "companion";
 const COMMENTARY_INTERVAL_MS = 8_000;
 const COMMENTARY_MAX_AGE_MS = 10_000;
 const lastCommentaryAt = new Map<string, number>();
@@ -144,19 +146,20 @@ export async function testVoiceOutput(tone: VoiceTone = "自然") {
   } catch (error) { if (version === epoch) { stopVoice(); useVoiceStore.setState({ error: safeError(error) }); } }
 }
 
-function canNarrate(conversationId: string) {
-  return useAgentStore.getState().selectedConversationId === conversationId && !useVoiceStore.getState().muted
+function canNarrate(conversationId: string, owner: NarrationOwner = "agent") {
+  const owned = owner === "companion" || useAgentStore.getState().selectedConversationId === conversationId;
+  return owned && !useVoiceStore.getState().muted
     && (typeof document === "undefined" || !document.hidden);
 }
 function expired(item: NarrationItem) {
   return item.kind === "commentary" && (Date.now() - item.createdAtMs > COMMENTARY_MAX_AGE_MS || item.createdAtMs > Date.now() + 1_000);
 }
 
-/** Only the fresh /chat consumer invokes this. Keep at most one active and one latest pending item. */
+/** 主对话的 fresh /chat 消费者与伙伴窗口的运行轨迹都会调用它。Keep at most one active and one latest pending item. */
 export async function narrateRun(runId: string, conversationId: string, sourceSeq: number,
-  kind: NarrationKind, createdAtMs = Date.now()) {
-  if (!canNarrate(conversationId) || !["idle", "generating", "playing", "ready"].includes(useVoiceStore.getState().phase)) return;
-  const item = { runId, conversationId, sourceSeq, kind, createdAtMs };
+  kind: NarrationKind, createdAtMs = Date.now(), owner: NarrationOwner = "agent") {
+  if (!canNarrate(conversationId, owner) || !["idle", "generating", "playing", "ready"].includes(useVoiceStore.getState().phase)) return;
+  const item = { runId, conversationId, sourceSeq, kind, createdAtMs, owner };
   if (expired(item)) return;
   // Settings playback has its own owner; background narration must not interrupt it.
   if (!activeNarration && ["generating", "playing", "ready"].includes(useVoiceStore.getState().phase)) return;
@@ -175,7 +178,7 @@ export async function narrateRun(runId: string, conversationId: string, sourceSe
 async function pumpNarration() {
   if (activeNarration || !pendingNarration || narrationTimer) return;
   const item = pendingNarration;
-  if (!canNarrate(item.conversationId) || expired(item)) {
+  if (!canNarrate(item.conversationId, item.owner) || expired(item)) {
     pendingNarration = undefined;
     if (useVoiceStore.getState().phase === "idle") useVoiceStore.setState({ conversationId: null });
     return;
@@ -188,8 +191,8 @@ async function pumpNarration() {
   pendingNarration = undefined;
   activeNarration = item;
   const version = epoch;
-  const { runId, conversationId, sourceSeq, kind } = item;
-  const valid = () => version === epoch && canNarrate(conversationId) && !expired(item);
+  const { runId, conversationId, sourceSeq, kind, owner } = item;
+  const valid = () => version === epoch && canNarrate(conversationId, owner) && !expired(item);
   useVoiceStore.setState({ phase: "generating", conversationId, speechText: "", error: "" });
   try {
     await initializeVoice();
