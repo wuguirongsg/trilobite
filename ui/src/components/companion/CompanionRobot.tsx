@@ -695,13 +695,20 @@ function RobotShell({
 
         <mesh geometry={geometries.bezel} position={[0, 0, 0.66]}>
           <meshPhysicalMaterial
-            color="#f4efdf"
+            color="#e6f5f2"
             metalness={0}
-            roughness={0.26}
-            clearcoat={0.85}
-            clearcoatRoughness={0.18}
-            emissive="#f4efdf"
-            emissiveIntensity={0.1}
+            roughness={0.1}
+            transparent
+            opacity={0.68}
+            transmission={0.45}
+            thickness={BEZEL.depth}
+            ior={1.48}
+            attenuationColor="#efffff"
+            attenuationDistance={1.4}
+            clearcoat={1}
+            clearcoatRoughness={0.06}
+            envMapIntensity={1.2}
+            depthWrite={false}
           />
         </mesh>
 
