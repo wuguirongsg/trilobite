@@ -867,3 +867,97 @@
   .companion-workspace__taskbar { max-width: 38%; }
   .companion-workspace__taskbar-item { max-width: 92px; }
 }
+
+/* ── 展开态水晶外壳（REQ-152 视觉延伸）──────────────────────────────────────
+   桌面挂件是一块「小屏幕」，展开态就是同一块屏幕的放大版：外圈一道浅青蓝水晶壳、
+   内屏大圆角。壳的厚度随窗口收窄而变薄，960px 最小宽度下三栏仍有完整可用宽度。
+   壳外留白必须是真透明——宿主窗口在 macOS 建窗时就设了 transparent。 */
+.companion-frame {
+  --companion-shell-gap: 14px;
+  --companion-shell-radius: 28px;
+  position: relative;
+  display: flex;
+  width: 100vw;
+  height: 100vh;
+  /* 左右/上下留白即壳厚：内容区一点不动，只往外长出一圈壳。 */
+  padding: var(--companion-shell-gap);
+  /* 三层叠加造玻璃：顶部高光带 + 右下折光 + 本体渐变。
+     壳比内容区更亮是刻意的——内屏仍是浅色工作台，只有壳更亮才有「包了一层」的实感。 */
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 82%) 0%, rgb(255 255 255 / 0%) 26%),
+    linear-gradient(320deg, rgb(255 255 255 / 52%) 0%, rgb(255 255 255 / 0%) 36%),
+    linear-gradient(155deg, #eaf9ff 0%, #bfe6f6 18%, #e2f5fd 40%, #a8d9ee 63%, #dcf1fa 84%, #b6e2f5 100%);
+  border-radius: calc(var(--companion-shell-radius) + var(--companion-shell-gap));
+}
+
+/* 系统阴影在 macOS 建窗时被关掉了（挂件态要浮在桌面上），这里由壳自己带一点投影；
+   窗口边界会裁掉大部分，所以只取刚好够分成两层的小模糊。 */
+.companion-frame::after {
+  content: "";
+  position: absolute;
+  inset: var(--companion-shell-gap);
+  z-index: 0;
+  border-radius: var(--companion-shell-radius);
+  box-shadow: 0 8px 18px -10px rgb(17 48 70 / 40%);
+  pointer-events: none;
+}
+
+/* 壳外留白的拖动落点：透明、不参与布局，只在壳四周露出来。 */
+.companion-frame__drag {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  cursor: grab;
+}
+.companion-frame__drag:active { cursor: grabbing; }
+
+.companion-frame__shell {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: var(--companion-shell-radius);
+  background: var(--ink-surface);
+  /* 内圈 1px 亮边是「玻璃厚度」的关键：没有它，大圆角只像一个切好的方块。 */
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 72%) inset,
+    0 1px 0 rgb(255 255 255 / 90%) inset;
+}
+
+/* 圆角壳外面必须真透明：否则 body 的全局底色会在四角露出一块方色板（同挂件态）。 */
+html.companion-crystal,
+html.companion-crystal body {
+  background: transparent !important;
+}
+
+/* 窄窗口收薄壳：960px 最小宽度是三栏最紧的一档，厚度先让给内容。 */
+@media (max-width: 1120px) {
+  .companion-frame {
+    --companion-shell-gap: 10px;
+    --companion-shell-radius: 22px;
+  }
+}
+@media (max-width: 1000px) {
+  .companion-frame {
+    --companion-shell-gap: 8px;
+    --companion-shell-radius: 18px;
+  }
+}
+
+/* 品牌标换成「屏幕里那双眼睛」：暗屏 + 青蓝弧光，与挂件是同一块屏幕的缩放关系。 */
+.companion-window__brand-mark {
+  border-radius: 9px;
+  background: radial-gradient(120% 130% at 50% 0%, #202c3a 0%, #0d141c 58%, #060a0f 100%);
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 16%) inset,
+    0 1px 3px rgb(8 20 30 / 35%);
+  color: #5cb0ff;
+}
+.companion-window__brand-mark .companion-eyes {
+  display: block;
+  filter: drop-shadow(0 0 4px rgb(92 176 255 / 70%));
+}

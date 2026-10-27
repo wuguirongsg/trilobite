@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { Bot, MessageCircle, Minimize2, Target, X } from "lucide-react";
+import { MessageCircle, Minimize2, Target, X } from "lucide-react";
 import { Suspense, lazy, useCallback, useEffect, useState } from "react";
 import CompanionWorkspace from "./components/companion/CompanionWorkspace";
 import { voiceStateMeta } from "./components/companion/voiceSession";
@@ -21,6 +21,27 @@ async function closeWindow() {
  */
 type WindowMode = "expanded" | "compact";
 const MODE_STORAGE_KEY = "companion:window-mode";
+
+/**
+ * 展开态的品牌标：桌面挂件是一块「小屏幕」，展开态就是同一块屏幕的放大版，
+ * 这里用同款上凸弧双眼把两档形态的视觉语言接起来（REQ-152 视觉延伸）。
+ */
+function CompanionEyes({ width = 19 }: { width?: number }) {
+  return (
+    <svg
+      className="companion-eyes"
+      width={width}
+      height={width / 2}
+      viewBox="0 0 40 20"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M3.2 15.2Q11 3.6 18.8 15.2" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" />
+      <path d="M21.2 15.2Q29 3.6 36.8 15.2" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" />
+    </svg>
+  );
+}
 
 function readStoredMode(): WindowMode {
   try {
@@ -91,11 +112,16 @@ export default function CompanionWindow() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [mode, exitCompact]);
 
-  // 挂件态必须透明：宿主窗口是 transparent 的，但 body 的全局背景色会把一块方色板露出来。
+  // 透明背景：宿主窗口建窗时设了 transparent（macOS），body 的全局底色会把
+  // 一块方色板露在圆角外面。挂件态与水晶壳展开态都要撤掉这层底色。
   useEffect(() => {
     const root = document.documentElement;
     root.classList.toggle("companion-compact", mode === "compact");
-    return () => root.classList.remove("companion-compact");
+    root.classList.toggle("companion-crystal", mode === "expanded");
+    return () => {
+      root.classList.remove("companion-compact");
+      root.classList.remove("companion-crystal");
+    };
   }, [mode]);
 
   if (mode === "compact") {
@@ -125,48 +151,52 @@ export default function CompanionWindow() {
   }
 
   return (
-    <main className="flex h-screen min-w-0 flex-col overflow-hidden bg-background text-on-surface">
-      <header
-        className="companion-window__header flex h-12 shrink-0 items-center gap-3 border-b border-outline-variant/30 bg-surface px-4 select-none"
-        data-tauri-drag-region
-      >
-        <span className="companion-window__brand-mark pointer-events-none">
-          <Bot size={15} />
-        </span>
-        <div className="companion-window__title min-w-0 pointer-events-none">
-          <h1 className="text-sm font-semibold">Trilobite 协作工作台</h1>
+    <main className="companion-frame">
+      {/* 壳外那圈留白也是窗口的可见落点：拖它同样能移动窗口。 */}
+      <div className="companion-frame__drag" data-tauri-drag-region aria-hidden="true" />
+      <div className="companion-frame__shell">
+        <header
+          className="companion-window__header flex h-12 shrink-0 items-center gap-3 border-b border-outline-variant/30 bg-surface px-4 select-none"
+          data-tauri-drag-region
+        >
+          <span className="companion-window__brand-mark pointer-events-none" aria-hidden="true">
+            <CompanionEyes />
+          </span>
+          <div className="companion-window__title min-w-0 pointer-events-none">
+            <h1 className="text-sm font-semibold">Trilobite 协作工作台</h1>
+          </div>
+          <span className="companion-window__mode pointer-events-none">B ↔ A 协作</span>
+          <nav className="companion-window__nav" aria-label="伙伴工作台页面">
+            <button type="button" aria-current={!goalsOpen ? "page" : undefined} onClick={() => setGoalsOpen(false)}>
+              <MessageCircle size={14} />协作对话
+            </button>
+            <button type="button" aria-current={goalsOpen ? "page" : undefined} onClick={() => setGoalsOpen(true)}>
+              <Target size={14} />目标管理
+              {goalBadge.pending > 0 && <span className="companion-window__pending">待你决定 {goalBadge.pending}</span>}
+              {goalBadge.proposed && <span className="companion-window__pending">待确认</span>}
+            </button>
+          </nav>
+          <button
+            type="button"
+            onClick={() => void enterCompact()}
+            className="ml-auto rounded-md p-1.5 text-on-surface-variant transition-colors hover:bg-surface-container hover:text-on-surface"
+            aria-label="最小化为桌面小机器人"
+            title="最小化为桌面小机器人"
+          >
+            <Minimize2 size={16} />
+          </button>
+          <button
+            type="button"
+            onClick={() => void closeWindow()}
+            className="rounded-md p-1.5 text-on-surface-variant transition-colors hover:bg-surface-container hover:text-on-surface"
+            aria-label="关闭伙伴窗口"
+          >
+            <X size={16} />
+          </button>
+        </header>
+        <div className="min-h-0 flex-1">
+          <CompanionWorkspace goalsOpen={goalsOpen} onGoalsOpenChange={setGoalsOpen} onGoalBadge={setGoalBadge} />
         </div>
-        <span className="companion-window__mode pointer-events-none">B ↔ A 协作</span>
-        <nav className="companion-window__nav" aria-label="伙伴工作台页面">
-          <button type="button" aria-current={!goalsOpen ? "page" : undefined} onClick={() => setGoalsOpen(false)}>
-            <MessageCircle size={14} />协作对话
-          </button>
-          <button type="button" aria-current={goalsOpen ? "page" : undefined} onClick={() => setGoalsOpen(true)}>
-            <Target size={14} />目标管理
-            {goalBadge.pending > 0 && <span className="companion-window__pending">待你决定 {goalBadge.pending}</span>}
-            {goalBadge.proposed && <span className="companion-window__pending">待确认</span>}
-          </button>
-        </nav>
-        <button
-          type="button"
-          onClick={() => void enterCompact()}
-          className="ml-auto rounded-md p-1.5 text-on-surface-variant transition-colors hover:bg-surface-container hover:text-on-surface"
-          aria-label="最小化为桌面小机器人"
-          title="最小化为桌面小机器人"
-        >
-          <Minimize2 size={16} />
-        </button>
-        <button
-          type="button"
-          onClick={() => void closeWindow()}
-          className="rounded-md p-1.5 text-on-surface-variant transition-colors hover:bg-surface-container hover:text-on-surface"
-          aria-label="关闭伙伴窗口"
-        >
-          <X size={16} />
-        </button>
-      </header>
-      <div className="min-h-0 flex-1">
-        <CompanionWorkspace goalsOpen={goalsOpen} onGoalsOpenChange={setGoalsOpen} onGoalBadge={setGoalBadge} />
       </div>
     </main>
   );
