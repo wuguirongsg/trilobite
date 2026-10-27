@@ -696,6 +696,15 @@ describe("ToolCallBlock action mapping", () => {
     expect(renderNamed("list_dir")).toContain("浏览目录");
   });
 
+  it("describes companion tools and render_ui using shared localized metadata", () => {
+    expect(renderNamed("goal_source_variant")).toContain("管理隔离源码候选");
+    expect(renderNamed("goal_source_variant")).toContain("获批后应用或回退");
+    expect(renderNamed("goal_change_proposal")).toContain("管理变更提案");
+    expect(renderNamed("goal_work_ledger")).toContain("管理目标工作账本");
+    expect(renderNamed("companion_task_status")).toContain("查看 A 任务进展");
+    expect(renderNamed("render_ui")).toContain("展示交互界面");
+  });
+
   it("still renders the state badge on the right", () => {
     // 状态由右侧胶囊表达，与标题解耦
     expect(renderNamed("append_dev_log", "done")).toContain("已完成");

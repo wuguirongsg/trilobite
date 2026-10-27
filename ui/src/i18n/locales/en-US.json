@@ -559,7 +559,37 @@
         "search_project_items": "Searching project items",
         "search_dev_log": "Searching the dev log",
         "append_dev_log": "Recording a dev log entry",
-        "update_project_overview": "Updating the project overview"
+        "update_project_overview": "Updating the project overview",
+        "goal_work_ledger": "Manage goal work ledger",
+        "goal_procedure": "Manage goal workflow",
+        "goal_change_proposal": "Manage change proposals",
+        "goal_source_variant": "Manage isolated source candidates",
+        "companion_task_status": "Check A task progress",
+        "companion_task_revise": "Revise A task instructions",
+        "inspect_project": "Inspect project overview",
+        "switch_project": "Switch working project",
+        "read_project_file": "Read project file (legacy)",
+        "list_projects": "List projects",
+        "suggest_project_binding": "Suggest project binding",
+        "search_conversation_history": "Search conversation history",
+        "read_conversation_history": "Read conversation history",
+        "render_ui": "Render interactive interface"
+      },
+      "descriptions": {
+        "goal_work_ledger": "Record and search findings, reading positions, progress and next steps; save checkpoints for later rounds. Only available in B goal conversations.",
+        "goal_procedure": "Read, define and revise a goal workflow, or inspect and share workflow templates. Only available in B goal conversations.",
+        "goal_change_proposal": "Read or complete a change proposal with evidence, benefits, validation and rollback. Submitting a proposal does not approve its execution.",
+        "goal_source_variant": "Prepare and validate an isolated source candidate, then apply or roll it back after approval. Mutations require an autonomous B goal round; conversations may inspect results.",
+        "companion_task_status": "Inspect A task status, public replies and recent tool status within the owning conversation or goal without interrupting or waking A.",
+        "companion_task_revise": "Revise an existing A task, cancel the old revision and deliver the new instructions without changing its project or permissions.",
+        "inspect_project": "Global B inspects a project goal, requirements, tasks and material index by project ID without rebinding the conversation.",
+        "switch_project": "Global B selects a project for the current execution round before using scoped file and development tools. A task projects remain unchanged.",
+        "read_project_file": "Legacy read-only entry point for global B. Current goal execution should switch project and use read_file for consistent scope checks.",
+        "list_projects": "Browse paginated summaries of registered projects without reading files or binding a project.",
+        "suggest_project_binding": "Suggest a specific project for the user to confirm; the tool does not change the binding itself.",
+        "search_conversation_history": "Find relevant snippets from user-visible conversation history before reading the surrounding context.",
+        "read_conversation_history": "Read user-visible messages around a conversation anchor without exposing internal reasoning or tool arguments.",
+        "render_ui": "Display structured content as cards, charts or interactive forms. Action submission depends on the conversation capabilities."
       }
     },
     "project_scope": "Project context",
@@ -771,6 +801,14 @@
         "conditional_project": {
           "name": "Project tools",
           "description": "Auto-mounted after a conversation attaches a project. Unavailable unbound. Not loaded via load_tool_pack."
+        },
+        "conditional_companion": {
+          "name": "Companion B tools",
+          "description": "Available only within the applicable B conversation or goal; some actions require an autonomous round."
+        },
+        "conditional_discovery": {
+          "name": "Project discovery and conversation history",
+          "description": "Shared project discovery and history retrieval for the main agent and B, loaded within the current conversation scope."
         }
       }
     },

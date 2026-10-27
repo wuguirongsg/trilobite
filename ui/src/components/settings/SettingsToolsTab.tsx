@@ -10,6 +10,7 @@ import {
 } from "../../lib/tools/catalog";
 import { useT, type I18nKey, type TFunction } from "../../i18n";
 import { TrustedRootsSection } from "./TrustedRootsSection";
+import { TOOL_ACTION_KEYS, TOOL_DESCRIPTION_KEYS } from "../agent/toolMeta";
 
 const BADGE_I18N: Record<ToolBadge, I18nKey> = {
   always_on: "settings.tools.badge_always_on",
@@ -154,6 +155,9 @@ export function SettingsToolsTab() {
                         <Wrench size={14} className="mt-0.5 shrink-0 text-on-surface-variant/40" />
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
+                            {(TOOL_ACTION_KEYS[tool.name] || tool.display_name) && <span className="text-sm font-medium text-on-surface">
+                              {TOOL_ACTION_KEYS[tool.name] ? t(TOOL_ACTION_KEYS[tool.name]) : tool.display_name}
+                            </span>}
                             <span className="font-mono text-sm font-medium text-on-surface">
                               {tool.name}
                             </span>
@@ -166,8 +170,8 @@ export function SettingsToolsTab() {
                               </span>
                             ))}
                           </div>
-                          {tool.description && (
-                            <p className="mt-1 text-xs text-on-surface-variant/70">{tool.description}</p>
+                          {(tool.description || TOOL_DESCRIPTION_KEYS[tool.name]) && (
+                            <p className="mt-1 text-xs text-on-surface-variant">{TOOL_DESCRIPTION_KEYS[tool.name] ? t(TOOL_DESCRIPTION_KEYS[tool.name]) : tool.description}</p>
                           )}
                         </div>
                       </div>

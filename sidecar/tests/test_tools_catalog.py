@@ -100,3 +100,20 @@ def test_high_privilege_on_shell_exec():
     shell = next(t for t in core["tools"] if t["name"] == "shell_exec")
     assert "high_privilege" in shell["badges"]
     assert "required" not in shell["badges"]
+
+
+def test_companion_catalog_lists_contextual_tools_without_opening_user_state(monkeypatch):
+    from tlb_agent.tools.goal_work import build_goal_work_tools
+    def unexpected():
+        raise AssertionError('settings inventory must not open companion state')
+    monkeypatch.setattr('tlb_agent.core.companion_messages.get_companion_message_store', unexpected)
+    data = build_tools_catalog()
+    group = next(g for g in data['groups'] if g['id'] == 'conditional:companion')
+    entries = {t['name']: t for t in group['tools']}
+    assert {t.name for t in build_goal_work_tools('companion:b:goal:' + '0' * 32)} <= entries.keys()
+    assert {'companion_task_status', 'companion_task_revise', 'inspect_project', 'switch_project', 'read_project_file'} <= entries.keys()
+    assert all(t['display_name'] != t['name'] and t['description'] and t['badges'] == ['conditional'] for t in entries.values())
+    assert '自主 B' in entries['goal_source_variant']['description']
+    assert 'read_file' in entries['read_project_file']['description']
+    shared = next(g for g in data['groups'] if g['id'] == 'conditional:discovery')
+    assert {'list_projects', 'suggest_project_binding', 'search_conversation_history', 'read_conversation_history'} == {t['name'] for t in shared['tools']}

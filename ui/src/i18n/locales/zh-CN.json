@@ -559,7 +559,37 @@
         "search_project_items": "搜索项目条目",
         "search_dev_log": "检索开发日志",
         "append_dev_log": "记录开发日志",
-        "update_project_overview": "更新项目总览"
+        "update_project_overview": "更新项目总览",
+        "goal_work_ledger": "管理目标工作账本",
+        "goal_procedure": "管理目标工作流程",
+        "goal_change_proposal": "管理变更提案",
+        "goal_source_variant": "管理隔离源码候选",
+        "companion_task_status": "查看 A 任务进展",
+        "companion_task_revise": "调整 A 任务指令",
+        "inspect_project": "查看项目概况",
+        "switch_project": "切换工作项目",
+        "read_project_file": "读取项目文件（兼容）",
+        "list_projects": "列出项目",
+        "suggest_project_binding": "建议绑定项目",
+        "search_conversation_history": "搜索历史对话",
+        "read_conversation_history": "读取历史对话",
+        "render_ui": "展示交互界面"
+      },
+      "descriptions": {
+        "goal_work_ledger": "记录和检索目标的发现、已读位置、进度与下一步，保存跨轮检查点。仅 B 目标会话可用。",
+        "goal_procedure": "读取、制定和修订目标的工作流程，并查看或分享流程模板。仅 B 目标会话可用。",
+        "goal_change_proposal": "查看或补全需要用户审阅的变更方案，包括依据、收益、验证和回退。提交方案不等于批准执行。",
+        "goal_source_variant": "准备并验证隔离的源码候选，获批后应用或回退；准备和写入仅由目标自主 B 轮次执行，对话中可查询结果。",
+        "companion_task_status": "查看所属会话或目标中 A 的任务状态、公开回复与最近工具状态，不中断或唤醒 A。",
+        "companion_task_revise": "修订现有 A 任务的执行方向，停止旧版本运行后交付新指令；不改变项目或权限。",
+        "inspect_project": "全局 B 按项目 ID 查看目标、需求、任务和材料目录，不改变会话绑定。",
+        "switch_project": "全局 B 选择当前执行轮次的项目，再使用该项目范围内的文件和开发工具；不改变 A 的项目。",
+        "read_project_file": "早期全局 B 的只读入口；当前目标执行应先切换项目，再用 read_file 统一校验文件范围。",
+        "list_projects": "分页查看已登记项目的轻量摘要，识别目标项目；不读取文件，也不绑定项目。",
+        "suggest_project_binding": "提出具体项目的绑定建议，由用户确认后完成绑定；工具本身不改变绑定。",
+        "search_conversation_history": "检索用户可见的历史对话片段，再按需回读相关原文。",
+        "read_conversation_history": "按会话和消息位置回读附近的用户可见原文，不读取内部思考或工具参数。",
+        "render_ui": "把结构化内容展示为卡片、图表或交互表单；按钮是否可提交取决于当前会话的交互能力。"
       }
     },
     "project_scope": "项目上下文",
@@ -771,6 +801,14 @@
         "conditional_project": {
           "name": "项目工具",
           "description": "对话附加项目后自动挂载；未绑定项目时不可用。不能通过 load_tool_pack 加载。"
+        },
+        "conditional_companion": {
+          "name": "伙伴 B 专用工具",
+          "description": "仅在伙伴 B 的适用会话或目标上下文中挂载；部分操作仅自主执行轮次可用。"
+        },
+        "conditional_discovery": {
+          "name": "项目发现与历史对话",
+          "description": "主 Agent 与伙伴 B 共用的项目识别和历史检索能力，按当前会话范围加载。"
         }
       }
     },

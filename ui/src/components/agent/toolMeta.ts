@@ -44,6 +44,20 @@ import type { I18nKey } from "../../i18n";
 // ── 工具图标映射 ──────────────────────────────────────────────
 
 export const TOOL_ICONS: Record<string, React.ElementType> = {
+  goal_work_ledger: NotebookPen,
+  goal_procedure: ListChecks,
+  goal_change_proposal: ClipboardList,
+  goal_source_variant: Code2,
+  companion_task_status: ListTodo,
+  companion_task_revise: Pencil,
+  inspect_project: Search,
+  switch_project: FolderPlus,
+  read_project_file: FileText,
+  list_projects: Library,
+  suggest_project_binding: Link2,
+  search_conversation_history: Search,
+  read_conversation_history: BookOpen,
+  render_ui: Table2,
   get_current_time: Clock,
   calculator: Calculator,
   web_search: Search,
@@ -132,6 +146,20 @@ export const TOOL_ICONS: Record<string, React.ElementType> = {
 };
 
 export const TOOL_ACTION_KEYS: Record<string, I18nKey> = {
+  goal_work_ledger: "agent.tools.actions.goal_work_ledger",
+  goal_procedure: "agent.tools.actions.goal_procedure",
+  goal_change_proposal: "agent.tools.actions.goal_change_proposal",
+  goal_source_variant: "agent.tools.actions.goal_source_variant",
+  companion_task_status: "agent.tools.actions.companion_task_status",
+  companion_task_revise: "agent.tools.actions.companion_task_revise",
+  inspect_project: "agent.tools.actions.inspect_project",
+  switch_project: "agent.tools.actions.switch_project",
+  read_project_file: "agent.tools.actions.read_project_file",
+  list_projects: "agent.tools.actions.list_projects",
+  suggest_project_binding: "agent.tools.actions.suggest_project_binding",
+  search_conversation_history: "agent.tools.actions.search_conversation_history",
+  read_conversation_history: "agent.tools.actions.read_conversation_history",
+  render_ui: "agent.tools.actions.render_ui",
   get_current_time: "agent.tools.actions.get_current_time",
   calculator: "agent.tools.actions.calculator",
   web_search: "agent.tools.actions.web_search",
@@ -262,4 +290,22 @@ export const TOOL_ACTION_KEYS: Record<string, I18nKey> = {
   search_dev_log: "agent.tools.actions.search_dev_log",
   append_dev_log: "agent.tools.actions.append_dev_log",
   update_project_overview: "agent.tools.actions.update_project_overview",
+};
+
+/** Human-readable purposes shared by execution cards and the settings inventory. */
+export const TOOL_DESCRIPTION_KEYS: Record<string, I18nKey> = {
+  goal_work_ledger: "agent.tools.descriptions.goal_work_ledger",
+  goal_procedure: "agent.tools.descriptions.goal_procedure",
+  goal_change_proposal: "agent.tools.descriptions.goal_change_proposal",
+  goal_source_variant: "agent.tools.descriptions.goal_source_variant",
+  companion_task_status: "agent.tools.descriptions.companion_task_status",
+  companion_task_revise: "agent.tools.descriptions.companion_task_revise",
+  inspect_project: "agent.tools.descriptions.inspect_project",
+  switch_project: "agent.tools.descriptions.switch_project",
+  read_project_file: "agent.tools.descriptions.read_project_file",
+  list_projects: "agent.tools.descriptions.list_projects",
+  suggest_project_binding: "agent.tools.descriptions.suggest_project_binding",
+  search_conversation_history: "agent.tools.descriptions.search_conversation_history",
+  read_conversation_history: "agent.tools.descriptions.read_conversation_history",
+  render_ui: "agent.tools.descriptions.render_ui",
 };

@@ -95,6 +95,21 @@ APP_CONTROL_TOOL_NAMES: frozenset[str] = frozenset({
     "open_settings_tab",
 })
 
+# These session-bound tools cannot be instantiated for a settings request:
+# their factories inspect the trusted B conversation/goal database. Listing
+# metadata here grants no runtime scope and never creates a goal or run.
+COMPANION_TOOL_CATALOG = (
+    ("companion_task_status", "查看 A 任务进展", "B 查看所属会话或目标中 A 的任务状态、公开回复和最近工具执行状态，不中断任务。"),
+    ("companion_task_revise", "调整 A 任务指令", "B 修订现有 A 任务的执行方向，取消旧版本运行后交付新指令；项目和权限不变。"),
+    ("goal_work_ledger", "管理目标工作账本", "B 记录和检索当前目标的发现、已读位置、执行进度及下一步，保存跨轮检查点。仅目标会话可用。"),
+    ("goal_procedure", "管理目标工作流程", "B 读取、制定和修订当前目标的工作流程，并查看或分享流程模板。仅目标会话可用。"),
+    ("goal_change_proposal", "管理变更提案", "B 查看或补全待用户审阅的具体变更方案，说明依据、收益、验证与回退。仅目标会话可用。"),
+    ("goal_source_variant", "管理隔离源码候选", "B 在隔离工作树中准备并验证源码候选；获批后应用或回退。准备和写入仅由目标自主 B 轮次执行，对话中可查询结果。"),
+    ("inspect_project", "查看项目概况", "全局 B 按项目 ID 查看目标、需求、任务与材料目录，不改变会话绑定。"),
+    ("switch_project", "切换工作项目", "全局 B 为当前执行轮次选择工作项目，随后使用该项目范围内的文件和开发工具；不改变 A 任务项目。"),
+    ("read_project_file", "读取项目文件（兼容）", "早期全局 B 的项目只读入口；当前目标执行应先用 switch_project，再用 read_file 统一核对文件范围。"),
+)
+
 
 def build_tools_catalog() -> dict[str, Any]:
     """构建 full 档视角的只读工具目录（分组）。"""
@@ -235,5 +250,26 @@ def build_tools_catalog() -> dict[str, Any]:
             "tools": [_tool_entry(t, ["conditional", "project_bound"]) for t in project_tools],
         }
     )
+
+    groups.append({
+        "id": "conditional:companion",
+        "name": "伙伴 B 专用工具",
+        "kind": "conditional",
+        "description": "仅在伙伴 B 的适用会话或目标上下文中挂载。目录展示不代表普通主 Agent 或 A 获得这些权限。",
+        "tools": [{"name": name, "display_name": title, "description": description, "badges": ["conditional"]}
+                  for name, title, description in COMPANION_TOOL_CATALOG],
+    })
+    # Shared discovery/history capabilities were also added through factories,
+    # so they did not appear in the old static registry-based inventory.
+    from tlb_agent.tools.project_tools import build_unbound_project_discovery_tools
+    from tlb_agent.tools.conversation_memory import build_conversation_memory_tools
+    groups.append({
+        "id": "conditional:discovery",
+        "name": "项目发现与历史对话",
+        "kind": "conditional",
+        "description": "主 Agent 与伙伴 B 共用的项目识别和历史检索能力，按当前会话范围加载。",
+        "tools": [_tool_entry(t, ["conditional"]) for t in
+                  build_unbound_project_discovery_tools("__catalog__") + build_conversation_memory_tools("__catalog__")],
+    })
 
     return {"groups": groups}

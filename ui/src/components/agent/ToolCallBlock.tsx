@@ -4,7 +4,7 @@ import { useT, type TFunction } from "../../i18n";
 import { AnimatedEllipsis } from "./AnimatedEllipsis";
 import { FileDiffView } from "./DiffView";
 import { COLLAPSE_UNMOUNT_MS } from "./motion";
-import { TOOL_ACTION_KEYS, TOOL_ICONS } from "./toolMeta";
+import { TOOL_ACTION_KEYS, TOOL_DESCRIPTION_KEYS, TOOL_ICONS } from "./toolMeta";
 import { summarizeToolCalls } from "./streamBlocks";
 import type { ToolCall } from "./types";
 
@@ -76,6 +76,7 @@ export function ToolCallBlock({ tc }: { tc: ToolCall }) {
   const isDone = tc.status === "done";
   const actionKey = TOOL_ACTION_KEYS[tc.name];
   const action = actionKey ? t(actionKey) : tc.name;
+  const detailKey = TOOL_DESCRIPTION_KEYS[tc.name];
   // 工具自报意图（purpose）：模型在调用参数中填写，仅用于卡片标题展示
   const purpose = typeof tc.input?.purpose === "string" ? tc.input.purpose.trim().slice(0, 120) : "";
   // 标题只显示「这个工具在干什么」：有 purpose 时前缀用途，否则用动作描述。
@@ -98,7 +99,7 @@ export function ToolCallBlock({ tc }: { tc: ToolCall }) {
     >
       <button
         onClick={() => setExpanded((v) => !v)}
-        title={tc.name}
+        title={detailKey ? `${action}：${t(detailKey)}` : tc.name}
         className="w-full flex items-center gap-2 p-2 hover:bg-surface-container transition-colors text-left"
       >
         <Icon size={13} className={`flex-shrink-0 ${isError ? "text-error" : "text-secondary"}`} />
