@@ -118,6 +118,16 @@ ApprovalScreen {
 
 .approval-detail {
     color: $text;
+}
+
+#approval-scroll {
+    height: auto;
+    max-height: 16;
+    margin-bottom: 1;
+}
+
+.approval-hint {
+    color: $text-muted;
     margin-bottom: 1;
 }
 
@@ -179,7 +189,10 @@ class ApprovalScreen(ModalScreen[bool]):
     def compose(self) -> ComposeResult:
         with Vertical(id="approval-box"):
             yield Static(_text(f"需要授权：{self.tool_name}"), classes="approval-title")
-            yield Static(_text(clip(self.detail or "（无详情）", 1200)), classes="approval-detail")
+            # 不截断：弹层遮住了正文，这里就是唯一能核对"到底要执行什么"的地方。
+            with VerticalScroll(id="approval-scroll"):
+                yield Static(_text(self.detail or "（无详情）"), classes="approval-detail")
+            yield Static(_text("请在此核对完整内容（↑↓ 滚动）；Esc 拒绝 · y 允许"), classes="approval-hint")
             with Horizontal(id="approval-actions"):
                 yield Button("拒绝 (Esc)", id="deny", variant="error")
                 yield Button("允许 (y)", id="allow", variant="primary")

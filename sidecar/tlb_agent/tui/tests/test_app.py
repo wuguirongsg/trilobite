@@ -350,3 +350,46 @@ def test_tool_cards_pair_by_name_and_tolerate_missing_start(tmp_path: Path) -> N
             assert len(app.query(ToolCard)) == 3
 
     asyncio.run(body())
+
+
+
+def test_approval_shows_full_long_command(tmp_path: Path) -> None:
+    """审批弹层必须能核对到完整内容：长命令不能被截断成"盲批"。
+
+    同源反例：agent TUI 把被批准内容截到 30 runes / 只说"见上方"（弹层遮住正文），
+    用户无法确认命令尾部是否夹带了别的动作。
+    """
+
+    tail = "rm -rf /tmp/tlb-should-not-run"
+    long_cmd = "echo " + "A" * 3000 + " ; " + tail
+    client = FakeClient(
+        [
+            {"type": "auth_required", "request_id": "req-9", "name": "shell_exec", "detail": long_cmd},
+            {"type": "done"},
+        ]
+    )
+    app = _app(tmp_path, client)
+
+    def detail_text() -> str:
+        if not isinstance(app.screen, ApprovalScreen):
+            return ""
+        return "\n".join(
+            _widget_text(widget) for widget in app.screen.query(".approval-detail")
+        )
+
+    async def body() -> None:
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            app.query_one("#prompt", Input).value = "跑个命令"
+            await pilot.press("enter")
+            assert await _wait(pilot, lambda: isinstance(app.screen, ApprovalScreen))
+            assert await _wait(pilot, lambda: bool(detail_text()))
+            # 命令尾部是"被夹带的动作"，必须能读到，否则等于盲批。
+            assert tail in detail_text()
+            # 长内容要能在弹层内滚动查看，而不是被砍掉。
+            assert app.screen.query("#approval-scroll")
+            await pilot.press("escape")
+            assert await _wait(pilot, lambda: bool(client.decisions))
+
+    asyncio.run(body())
+    assert client.decisions == [("req-9", False)]
