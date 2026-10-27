@@ -16,6 +16,7 @@ from tlb_agent.core.chat_observer import observe_chat
 from tlb_agent.core.chat_run_supervisor import get_chat_supervisor
 from tlb_agent.core.models import ChatMessage, ChatRequest
 from tlb_agent.core.companion_goal_phases import GoalExecution, bind_execution
+from tlb_agent.core.companion_goal_policy import file_execution_guide
 from tlb_agent.core.companion_procedures import ProcedureStore, GoalProcedure, PROCEDURE_GUIDE, PREPARATION_GUIDE
 
 
@@ -85,12 +86,13 @@ GOAL_GUIDE = (
     "A 作为独立消息接收者异步工作；你不阻塞等待它。"
     "可用 companion_task_status 只读查询本目标 A 的当前任务/运行状态和最近公开进展；查询不会停止 A。"
     "需要改变同一A任务的执行方向时，可用 companion_task_revise 发送完整替代消息；不改变主目标或授权。"
-    "代码自我改进必须走已有隔离工作树、generation记录、固定评测和晋升/回退路径；"
+    "系统默认目标的代码自我改进走已有隔离工作树、generation记录、固定评测和晋升/回退路径；"
     "不能直接改动不可变监督层、凭据边界、评测晋升规则或外部不可逆授权边界。"
     "日常调查、日志读取、检索、分析和目标范围内的常规执行自行推进，不把工具选择或工程适配问题交给用户决定。"
-    "只有重大目标方向、界面变化和自身运行代码等实质调整，才给用户清楚说明问题、方案、收益及影响，等待决定。"
+    "用户目标且action_policy.file_write=allow时，范围内常规文件/UI/可进化Python开发直接读改测，不逐文件请求同意或强制隔离候选。"
+    "重大目标方向变化，以及系统默认目标自行提出的界面和自身运行代码调整，才说明问题、方案、收益及影响，等待决定。"
     "工具沿用会话已有权限；外部不可逆操作仍遵守原有授权，不把‘自主运行’理解为扩大用户授权。"
-    "实质变更先用 goal_change_proposal list/read/submit 形成完整方案；草稿不要求用户决定，继续调查缺失信息。"
+    "仅对确实需要用户决定的变更用 goal_change_proposal list/read/submit 形成完整方案；草稿不要求用户决定，继续调查缺失信息。"
     "用户accept_plan只同意方案，可准备隔离候选，不能直接写入/启用/发布/重启；approve才是一次限定执行授权。"
     "对已同意的自身UI/可进化Python方案，goal_source_variant prepare会异步准备单文件候选；须在提案中指明现有targeted_tests。"
     "prepare/read若仍在准备评测，记录decision_id并安排下一轮检查，不忙轮询；失败先读真实错误诊断，不改固定测试。"
@@ -289,7 +291,7 @@ class CompanionGoalRuntime:
         req = ChatRequest(session_id=cid, run_id=str(uuid.uuid4()),
                           turn_id=f"b-goal:{goal['goal_id']}:{goal['version']}:{goal['cycle_no'] + 1}",
                           messages=[ChatMessage(role="user", content=json.dumps(payload, ensure_ascii=False))],
-                          plugin_prompts=[GOAL_GUIDE])
+                          plugin_prompts=[GOAL_GUIDE, file_execution_guide(goal, payload['action_policy'])])
         req._companion_control_version = self.controller.desires.state()['control_version']
         if payload['working_procedure'] is None:
             req.plugin_prompts.append(PREPARATION_GUIDE)

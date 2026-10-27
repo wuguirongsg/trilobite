@@ -392,11 +392,12 @@ class CompanionAProcessor:
         link = CompanionGoalStore(self.store.db_path).task_link(task["task_id"])
         if link:
             from tlb_agent.core.companion_desires import CompanionDesireStore
-            request._companion_goal_version = CompanionGoalStore(self.store.db_path).goal(link['goal_id'])['version']
+            goal = CompanionGoalStore(self.store.db_path).goal(link['goal_id'])
+            request._companion_goal_version = goal['version']
             request._companion_control_version = CompanionDesireStore(self.store.db_path).state()['control_version']
             from tlb_agent.core.companion_goal_decisions import GoalDecisionStore
             decisions = GoalDecisionStore(self.store.db_path)
-            request.plugin_prompts.append("本任务继承目标行动规则及当前阶段用户决定（只限明确的动作参数，不能扩大授权）：" + json.dumps({
+            request.plugin_prompts.append("本任务继承目标行动规则；具体用户决定仅约束记录中的动作，不能扩大授权：" + json.dumps({
                 "policy": decisions.policies.get(link["goal_id"]),
                 "decisions": decisions.for_goal(link["goal_id"], link["phase_id"]),
             }, ensure_ascii=False))
@@ -405,6 +406,8 @@ class CompanionAProcessor:
             if row:
                 request.plugin_prompts.append('任务派发时的目标工作流程（只执行B当前分配的部分；不改变已有授权）：' + json.dumps({
                     'procedure_id': row['procedure_id'], 'revision': row['revision'], 'procedure': json.loads(row['body_json'])}, ensure_ascii=False))
+            from tlb_agent.core.companion_goal_policy import file_execution_guide
+            request.plugin_prompts.append(file_execution_guide(goal, decisions.policies.get(link['goal_id'])))
         # A 只接 B 的结构化委托：项目门控看任务事实（是否固定 project_id +
         # 目标是否要求读写项目文件/仓库代码），不看委托正文里的词汇。
         request._project_selection_text = ""

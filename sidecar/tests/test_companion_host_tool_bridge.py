@@ -42,11 +42,14 @@ def bridge(tmp_path, monkeypatch):
         if endpoint == '/companion/goal-actions/finish':
             finishes.append(payload)
             return {'ok': True}
-        assert endpoint == '/companion/goal-actions/check'
+        assert endpoint in {'/companion/goal-actions/check', '/companion/goal-actions/write'}
         number = len(calls)
         request = tmp_path / f'request-{number}.json'
         response = tmp_path / f'response-{number}.json'
-        request.write_text(json.dumps({'db_path': str(path), 'root': None, 'request': payload}))
+        # Fixed temporary workspace owned by this fixture, never a model path.
+        root = tmp_path / 'project'
+        request.write_text(json.dumps({'db_path': str(path), 'root': str(root.resolve()) if root.is_dir() else None,
+                                      'operation': 'write' if endpoint.endswith('/write') else 'check', 'request': payload}))
         result = subprocess.run(
             [cargo, 'test', '--manifest-path', str(repo / 'src-tauri/Cargo.toml'), '--lib',
              'companion_policy::tests::python_goal_action_bridge', '--', '--ignored', '--exact'],
@@ -57,7 +60,8 @@ def bridge(tmp_path, monkeypatch):
         assert result.returncode == 0, (result.stdout + result.stderr)[-4000:]
         assert response.is_file(), 'the Rust adapter did not execute'
         receipt = json.loads(response.read_text())
-        calls.append((payload, receipt))
+        if endpoint.endswith('/check'):
+            calls.append((payload, receipt))
         return receipt
 
     monkeypatch.setattr(host_client, '_post', transport)
@@ -140,3 +144,41 @@ def test_stopped_or_revised_goal_never_reaches_the_host_or_tool(bridge, tmp_path
     with pytest.raises(ValueError, match='goal_phase_inactive'):
         invoke(scope, cid, tmp_path)
     assert calls == [] and finishes == []
+
+
+@pytest.mark.parametrize('role', ['b', 'a'])
+def test_real_user_goal_file_tool_writes_own_python_through_rust_without_a_proposal(bridge, tmp_path, role):
+    from tlb_agent.agents.research_agent import _invoke_tool_with_parent_policy
+    from tlb_agent.tools.files import write_file
+    from tlb_agent.core.companion_goal_decisions import GoalDecisionStore
+    root = tmp_path / 'project'
+    (root / 'sidecar/tlb_agent').mkdir(parents=True)
+    (root / 'src-tauri').mkdir()
+    scope, cid = task(bridge, project_id='project-1')
+    messages, goals, calls, finishes = bridge
+    if role == 'b':
+        with goals.connect() as conn:
+            conn.execute("UPDATE companion_tasks SET status='completed' WHERE task_id=?", (scope.task_id,))
+        scope = replace(scope, task_id=None, task_revision=None)
+    # Production ChatRunSupervisor schema, running worker fixture (no model).
+    from tlb_agent.core.chat_run_supervisor import _SCHEMA
+    with goals.connect() as conn:
+        conn.executescript(_SCHEMA)
+        conn.execute("INSERT INTO chat_runs(run_id,conversation_id,turn_id,status,created_at) "
+                     "VALUES (?,?,'fixture','running',0)", (scope.run_id, cid))
+    token = workspace_context.set_run_workspace(root=root.resolve(), project_id='project-1', bound=True)
+    try:
+        with bind_execution(scope):
+            result = asyncio.run(_invoke_tool_with_parent_policy(write_file,
+                {'path': 'sidecar/tlb_agent/tui/client.py', 'content': 'print("TUI entry")\n'}, session_id=cid))
+    finally:
+        workspace_context.reset_run_workspace(token)
+    assert 'goal_action_denied' not in result
+    assert (root / 'sidecar/tlb_agent/tui/client.py').read_text() == 'print("TUI entry")\n'
+    assert calls[0][1]['kind'] == 'allow'
+    assert GoalDecisionStore(messages.db_path).snapshot() == []
+    assert finishes == [{'action_id': calls[0][0]['action_id'], 'ok': True}]
+    with goals.connect() as conn:
+        row = conn.execute('SELECT action_json,status,decision_id FROM companion_goal_broker_actions').fetchone()
+        assert row['status'] == 'written' and row['decision_id'] is None
+        assert Path(json.loads(row['action_json'])['rollback_point']).is_file()

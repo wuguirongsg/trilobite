@@ -31,6 +31,24 @@ DEFAULT_POLICY = {"project_ids": [], "path_prefixes": [], "sources": ["project",
                   "file_write": "allow", "max_tool_calls": 500, "expires_at": None}
 
 
+def file_execution_guide(goal: dict, policy: dict) -> str:
+    """Explain trusted current policy; saved methods/history cannot grant it."""
+    if goal['source'] == 'user' and policy['file_write'] == 'allow':
+        return (
+            '当前是用户明确设定的目标，行动规则已允许文件修改。目标范围内的普通项目、UI和可进化Python文件'
+            '可以直接使用write_file/edit_file进行新建和修改，并运行相关验证；优先交A执行。'
+            '无需逐文件提交提案、同意方案、准备隔离候选或再次批准应用；不要仅分析方案而不落实已授权工作。'
+            '旧工作流程或历史消息中“所有自身源码修改必须先提案/隔离”的通用限制已不适用于这些常规修改。'
+            '仍需遵守用户具体的拒绝、暂缓及范围约束；重大方向变更先沟通。'
+            'Host仍校验真实项目、文件版本、停止状态并保留写入记录及备份。凭据、宿主监督保护区、'
+            '固定评测/晋升/回退和外部不可逆授权边界继续保留，不能换工具绕过。'
+            '应用文件不等于启用、发布或重启；完成必须有真实文件和验证证据。'
+        )
+    if policy['file_write'] in {'ask', 'deny'}:
+        return f"当前用户文件修改规则为{policy['file_write']}，必须遵守；不能用工作流程或历史消息扩大权限。"
+    return '当前是系统默认自我改进目标；实质界面或自身代码变更仍先征求用户意见，使用已有隔离评测和应用批准流程。'
+
+
 _active_action: ContextVar[str | None] = ContextVar("goal_action_id", default=None)
 
 
@@ -106,7 +124,9 @@ async def goal_tool_action(name: str, args: dict):
     GoalPolicyStore(scope.db_path)
     decisions = GoalDecisionStore(scope.db_path)
     if decisions.goals.goal(scope.goal_id)["stage"] == "awaiting_decision":
-        waiting = decisions.waiting_for_goal(scope.goal_id, scope.phase_id)
+        decisions.refresh()
+        waiting = decisions.waiting_for_goal(scope.goal_id, scope.phase_id) \
+            if decisions.goals.goal(scope.goal_id)["stage"] == "awaiting_decision" else []
         if waiting:
             raise GoalActionPending(waiting[0])
     action_id = str(uuid.uuid4())

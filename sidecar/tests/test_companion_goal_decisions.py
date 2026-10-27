@@ -1,5 +1,6 @@
 import asyncio
 import hashlib
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -202,6 +203,85 @@ def test_technical_adapter_wait_is_archived_but_explicit_human_decisions_are_pre
         assert goals.goal(goal['goal_id'])['stage'] == 'execute'
         assert goals.ready_node(goal['goal_id'])['node_id'] == node['node_id']
         assert len(store.snapshot()[0]['history']) == 2  # Migration is idempotent.
+
+
+@pytest.mark.parametrize('status', ['draft', 'pending', 'plan_accepted'])
+@pytest.mark.parametrize('stopped', [False, True])
+def test_user_write_gate_archives_old_technical_proposals_without_replay_or_enabling(setup, status, stopped):
+    goals, goal, node, store, scope, target, receipt = setup
+    receipt['reason'] = '自身代码或启用型产物需隔离变体与验证适配；当前仅保存提案'
+    receipt['action'].update(supported=False, **{'class': 'runtime_change'})
+    old = store.propose(scope, receipt)
+    with goals.connect() as conn:
+        conn.execute('UPDATE companion_goal_decisions SET status=? WHERE decision_id=?', (status, old['decision_id']))
+        store._wait(conn, goal['goal_id'], goal['phase_id'], node['node_id'], old['decision_id'], '旧源码待办')
+        if stopped:
+            conn.execute("UPDATE companion_goals SET status='paused' WHERE goal_id=?", (goal['goal_id'],))
+    state = store.snapshot()[0]
+    assert state['status'] == 'superseded'
+    assert state['history'][-1]['action'] == 'user_write_gate_removed'
+    assert state['history'][-1]['actor'] == 'runtime'
+    assert goals.goal(goal['goal_id'])['stage'] == 'execute'
+    assert goals.goal(goal['goal_id'])['status'] == ('paused' if stopped else 'active')
+    assert target.read_text() == 'base'  # Nothing is automatically approved or replayed.
+    assert len(store.snapshot()[0]['history']) == 2
+
+
+@pytest.mark.parametrize('keep', ['default', 'ask', 'deny', 'deferred', 'rejected', 'instructions'])
+def test_user_write_gate_keeps_default_policy_and_explicit_human_choices(setup, keep):
+    goals, goal, node, store, scope, _, receipt = setup
+    receipt['reason'] = '自身代码或启用型产物需隔离变体与验证适配；当前仅保存提案'
+    receipt['action'].update(supported=False, **{'class': 'runtime_change'})
+    if keep == 'instructions':
+        from pathlib import Path
+        receipt['action'].update(path=str(Path(receipt['action']['path']).with_name('AGENTS.md')), base_hash='missing')
+    old = store.propose(scope, receipt)
+    with goals.connect() as conn:
+        conn.execute('UPDATE companion_goal_decisions SET status=? WHERE decision_id=?',
+                     (keep if keep in {'deferred', 'rejected'} else 'pending', old['decision_id']))
+        conn.execute('UPDATE companion_goal_decisions SET proposal_json=? WHERE decision_id=?',
+                     (json.dumps(BRIEF), old['decision_id']))
+        store._wait(conn, goal['goal_id'], goal['phase_id'], node['node_id'], old['decision_id'], '需要保留')
+        if keep == 'default':
+            conn.execute("UPDATE companion_goals SET source='default' WHERE goal_id=?", (goal['goal_id'],))
+        elif keep in {'ask', 'deny'}:
+            from tlb_agent.core.companion_goal_policy import DEFAULT_POLICY
+            conn.execute('INSERT INTO companion_goal_policies VALUES (?,?,?,?)',
+                         (goal['goal_id'], 1, json.dumps({**DEFAULT_POLICY, 'file_write': keep}), 1))
+    assert store.snapshot()[0]['status'] == (keep if keep in {'deferred', 'rejected'} else 'pending')
+    assert goals.goal(goal['goal_id'])['stage'] == 'awaiting_decision'
+
+
+def test_retiring_one_technical_proposal_does_not_wake_another_human_deferral(setup):
+    goals, goal, node, store, scope, _, receipt = setup
+    held = submit_proposal(store, scope, receipt)
+    store.decide(held['decision_id'], held['version'], 'defer', '这项暂时不做')
+    receipt['fingerprint'] = 'old-forced-source-gate'
+    receipt['reason'] = '自身代码或启用型产物需隔离变体与验证适配；当前仅保存提案'
+    receipt['action'].update(supported=False, **{'class': 'runtime_change'})
+    old = store.propose(scope, receipt)
+    store.refresh()
+    assert next(d for d in store.snapshot() if d['decision_id'] == old['decision_id'])['status'] == 'superseded'
+    assert goals.goal(goal['goal_id'])['stage'] == 'awaiting_decision'
+    assert store.waiting_for_goal(goal['goal_id'], goal['phase_id'])[0]['status'] == 'deferred'
+
+
+def test_retiring_several_source_proposals_releases_each_owned_node(setup):
+    from dataclasses import replace
+    goals, goal, node, store, scope, _, receipt = setup
+    receipt['reason'] = '自身代码或启用型产物需隔离变体与验证适配；当前仅保存提案'
+    receipt['action'].update(supported=False, **{'class': 'runtime_change'})
+    nodes = goals.add_plan(goal['goal_id'], 1, [{'key': 'second', 'title': '第二部分', 'success_signal': '验证第二部分'}], [], '继续拆分', set())
+    for i, current in enumerate(nodes):
+        captured = {**receipt, 'fingerprint': f'old-source-{i}'}
+        old = store.propose(replace(scope, node_id=current['node_id']), captured)
+        with goals.connect() as conn:
+            conn.execute("UPDATE companion_goal_decisions SET status='pending' WHERE decision_id=?", (old['decision_id'],))
+            store._wait(conn, goal['goal_id'], goal['phase_id'], current['node_id'], old['decision_id'], '旧源码待办')
+    store.refresh()
+    assert all(d['status'] == 'superseded' for d in store.snapshot())
+    assert all(n['status'] == 'evaluating' for n in goals.nodes(goal['goal_id']))
+    assert goals.goal(goal['goal_id'])['stage'] == 'execute'
 
 
 @pytest.mark.parametrize('approved', [True, False])

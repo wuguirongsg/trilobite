@@ -9,7 +9,7 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from tlb_agent.core.companion_goals import CompanionGoalStore
-from tlb_agent.core.companion_goal_policy import GoalPolicyStore
+from tlb_agent.core.companion_goal_policy import DEFAULT_POLICY, GoalPolicyStore
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS companion_goal_decisions (
@@ -175,7 +175,8 @@ class GoalDecisionStore:
     def refresh(self):
         now = time.time()
         with self.goals.connect() as conn:
-            for row in conn.execute("SELECT d.*,g.phase_id AS current_phase,g.status AS goal_status,COALESCE(p.version,1) AS current_policy "
+            for row in conn.execute("SELECT d.*,g.phase_id AS current_phase,g.status AS goal_status,g.source AS goal_source,"
+                                    "p.policy_json,COALESCE(p.version,1) AS current_policy "
                                     "FROM companion_goal_decisions d JOIN companion_goals g ON g.goal_id=d.goal_id "
                                     "LEFT JOIN companion_goal_policies p ON p.goal_id=d.goal_id WHERE d.status IN ('draft','pending','approved','plan_accepted','deferred')").fetchall():
                 reason = ''
@@ -186,6 +187,33 @@ class GoalDecisionStore:
                 elif row['status'] != 'deferred' and row['expires_at'] <= now:
                     reason = '决定有效期已过'
                 action = json.loads(row['action_json'])
+                policy = json.loads(row['policy_json']) if row['policy_json'] else DEFAULT_POLICY
+                if not reason and row['goal_source'] == 'user' and policy.get('file_write') == 'allow' \
+                        and row['status'] in {'draft', 'pending', 'plan_accepted'} \
+                        and action.get('tool') in {'edit_file', 'write_file'} \
+                        and Path(action.get('path', '')).name not in {'AGENTS.md', 'CLAUDE.md'} \
+                        and action.get('class') in {'ui_change', 'runtime_change'} \
+                        and action.get('supported') is False \
+                        and row['reason'] == '自身代码或启用型产物需隔离变体与验证适配；当前仅保存提案':
+                    # Retire only the obsolete automatic gate, not a human
+                    # rejection/deferral or a requested ask/deny rule. Never
+                    # approve or replay stored edits: the next tool call must
+                    # recheck its current file, scope and Host protections.
+                    note = '用户目标已允许文件修改，旧逐文件隔离提案自动归档；重新核对当前文件后按目标执行'
+                    conn.execute("UPDATE companion_goal_decisions SET status='superseded',version=version+1,note=?,updated_at=? WHERE decision_id=?",
+                                 (note, now, row['decision_id']))
+                    self._event(conn, row['decision_id'], 'user_write_gate_removed', {'reason': note}, actor='runtime')
+                    if row['node_id']:
+                        conn.execute("UPDATE companion_goal_nodes SET status='evaluating',reason=?,next_wake_at=NULL "
+                                     "WHERE node_id=? AND phase_id=? AND status='awaiting_decision' "
+                                     "AND NOT EXISTS(SELECT 1 FROM companion_goal_decisions WHERE goal_id=? AND phase_id=? AND node_id=? "
+                                     "AND status IN ('pending','approved','executing','deferred','rejected','plan_accepted'))",
+                                     (note, row['node_id'], row['phase_id'], row['goal_id'], row['phase_id'], row['node_id']))
+                    if not conn.execute("SELECT 1 FROM companion_goal_decisions WHERE goal_id=? AND phase_id=? "
+                                        "AND status IN ('pending','approved','executing','deferred','rejected','plan_accepted') LIMIT 1",
+                                        (row['goal_id'], row['phase_id'])).fetchone():
+                        self._wake(conn, row, note)
+                    continue
                 if not reason and row['status'] == 'pending' and action.get('class') == 'unsupported' \
                         and row['reason'] == '当前没有该工具的目标级受限执行适配；可记录方案，不能直接执行':
                     # Retire the old technical-adapter prompt, never turn it

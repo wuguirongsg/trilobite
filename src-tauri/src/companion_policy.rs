@@ -400,12 +400,24 @@ fn assess(
                         target.extension().and_then(|x| x.to_str()),
                         Some("md" | "txt" | "csv")
                     ));
-            let important = system_code
-                || active_artifact
-                || matches!(
-                    target.file_name().and_then(|x| x.to_str()),
-                    Some("AGENTS.md" | "CLAUDE.md")
-                );
+            let instructions = matches!(
+                target.file_name().and_then(|x| x.to_str()),
+                Some("AGENTS.md" | "CLAUDE.md")
+            );
+            let important = system_code || active_artifact || instructions;
+            // The Host's persisted goal source and policy are authoritative.
+            // A user development goal already permitting writes must not be
+            // converted into a per-file self-evolution approval workflow.
+            // `protected` above still freezes supervision and credentials.
+            let user_write = policy["file_write"] == "allow"
+                && !instructions
+                && conn
+                    .query_row(
+                        "SELECT source='user' FROM companion_goals WHERE goal_id=?",
+                        [&req.goal_id],
+                        |r| r.get::<_, bool>(0),
+                    )
+                    .map_err(|_| "goal_source_unavailable")?;
             action["class"] = json!(if self_source && relative.starts_with("ui/") {
                 "ui_change"
             } else if important {
@@ -415,7 +427,7 @@ fn assess(
             });
             match policy["file_write"].as_str().unwrap_or("ask") {
                 "deny" => return Err("goal_file_write_denied".into()),
-                "allow" if !important => {
+                "allow" if !important || user_write => {
                     reason = "目标规则允许的限定文件写入";
                 }
                 _ => {
@@ -423,7 +435,7 @@ fn assess(
                     reason = "修改前需要你同意这一次具体操作";
                 }
             }
-            if active_artifact || system_code {
+            if (active_artifact || system_code) && !user_write {
                 kind = "ask";
                 reason = "自身代码或启用型产物需隔离变体与验证适配；当前仅保存提案";
                 action["supported"] = json!(false);
@@ -485,6 +497,26 @@ fn reserve(conn: &Connection, req: &ActionRequest, root: Option<&Path>) -> Resul
     }
     if receipt["kind"] != "allow" {
         return Ok(receipt);
+    }
+    if receipt["action"]["base_hash"].is_string() {
+        // Removing an automatic technical gate must never erase an explicit
+        // human deferral/rejection. Compare the concrete operation rather than
+        // its fingerprint, which also includes the old execution adapter.
+        let mut held = conn.prepare("SELECT action_json FROM companion_goal_decisions WHERE goal_id=? AND phase_id=? AND status IN ('deferred','rejected')").map_err(failure)?;
+        let actions = held
+            .query_map(params![req.goal_id, req.phase_id], |r| {
+                r.get::<_, String>(0)
+            })
+            .map_err(failure)?;
+        for prior in actions {
+            let prior: Value = serde_json::from_str(&prior.map_err(failure)?).map_err(failure)?;
+            if ["tool", "path", "args", "base_hash"]
+                .iter()
+                .all(|key| prior[key] == receipt["action"][key])
+            {
+                return Ok(json!({"kind":"deny","reason":"goal_human_decision_pending"}));
+            }
+        }
     }
     let policy = current(conn, &req.goal_id, &req.phase_id, pv, now()).map_err(failure)?;
     let count: i64 = conn
@@ -745,7 +777,7 @@ mod tests {
     use super::*;
     fn setup() -> (Connection, PathBuf, ActionRequest) {
         let conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch("CREATE TABLE companion_goals(goal_id TEXT,phase_id TEXT,status TEXT,project_id TEXT);
+        conn.execute_batch("CREATE TABLE companion_goals(goal_id TEXT,phase_id TEXT,status TEXT,project_id TEXT,source TEXT DEFAULT 'default');
           CREATE TABLE chat_runs(run_id TEXT,status TEXT,cancel_requested INTEGER);
           INSERT INTO chat_runs VALUES ('run-b','running',0);
           CREATE TABLE companion_goal_phases(phase_id TEXT,status TEXT);
@@ -754,11 +786,11 @@ mod tests {
           CREATE TABLE companion_goal_nodes(node_id TEXT,phase_id TEXT,project_id TEXT);
           CREATE TABLE companion_goal_task_links(task_id TEXT,goal_id TEXT,phase_id TEXT,node_id TEXT);
           CREATE TABLE companion_tasks(task_id TEXT,project_id TEXT,status TEXT);
-          CREATE TABLE companion_goal_decisions(decision_id TEXT,fingerprint TEXT,status TEXT,expires_at REAL,updated_at REAL,proposal_json TEXT DEFAULT '{\"problem\":\"fixture observed issue\",\"change\":\"fixture exact change\",\"verification\":\"fixture tests\"}');
+          CREATE TABLE companion_goal_decisions(decision_id TEXT,fingerprint TEXT,status TEXT,expires_at REAL,updated_at REAL,proposal_json TEXT DEFAULT '{\"problem\":\"fixture observed issue\",\"change\":\"fixture exact change\",\"verification\":\"fixture tests\"}',goal_id TEXT,phase_id TEXT,action_json TEXT);
           CREATE TABLE companion_goal_action_usage(action_id TEXT,goal_id TEXT,phase_id TEXT,policy_version INTEGER,created_at REAL);
           CREATE TABLE companion_goal_write_leases(project_id TEXT PRIMARY KEY,action_id TEXT,goal_id TEXT,phase_id TEXT,created_at REAL);
           CREATE TABLE companion_goal_broker_actions(action_id TEXT PRIMARY KEY,goal_id TEXT,phase_id TEXT,policy_version INTEGER,action_json TEXT,status TEXT,decision_id TEXT,created_at REAL);
-          INSERT INTO companion_goals VALUES ('g','phase','active',NULL);
+          INSERT INTO companion_goals(goal_id,phase_id,status,project_id) VALUES ('g','phase','active',NULL);
           INSERT INTO companion_goal_phases VALUES ('phase','active');
           INSERT INTO companion_desire_state VALUES ('companion:b:home',1);").unwrap();
         // Explicit per-goal ask is still honored; the product default is allow.
@@ -992,6 +1024,17 @@ mod tests {
             decision_id TEXT,created_at REAL NOT NULL);",
         )
         .unwrap();
+        if data["operation"] == "write" {
+            let request: WriteRequest = serde_json::from_value(data["request"].clone()).unwrap();
+            let root = PathBuf::from(data["root"].as_str().unwrap());
+            let tx = conn
+                .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+                .unwrap();
+            let result = perform_write(&tx, &request, &root, &root.join("test-backups")).unwrap();
+            tx.commit().unwrap();
+            std::fs::write(output, serde_json::to_vec(&result).unwrap()).unwrap();
+            return;
+        }
         let request: ActionRequest = serde_json::from_value(data["request"].clone()).unwrap();
         let root = data["root"].as_str().map(PathBuf::from);
         let tx = conn
@@ -1098,7 +1141,7 @@ mod tests {
         assert_eq!(reserve(&conn, &req, Some(&root)).unwrap()["kind"], "ask");
         // A second goal cannot take the same project's write lease.
         conn.execute(
-            "INSERT INTO companion_goals VALUES ('g2','phase2','active',NULL)",
+            "INSERT INTO companion_goals(goal_id,phase_id,status,project_id) VALUES ('g2','phase2','active',NULL)",
             [],
         )
         .unwrap();
@@ -1141,6 +1184,170 @@ mod tests {
         }
         std::fs::remove_dir_all(root).unwrap();
     }
+    #[test]
+    fn user_goal_writes_own_python_and_ui_without_per_file_proposals() {
+        let (conn, root, mut req) = setup();
+        conn.execute("UPDATE companion_goals SET source='user'", [])
+            .unwrap();
+        conn.execute("DELETE FROM companion_goal_policies", [])
+            .unwrap();
+        std::fs::create_dir_all(root.join("sidecar/tlb_agent")).unwrap();
+        std::fs::create_dir_all(root.join("src-tauri")).unwrap();
+        std::fs::create_dir_all(root.join("ui/src")).unwrap();
+        std::fs::write(root.join("ui/src/App.tsx"), "base").unwrap();
+        let backup_dir = root.join("test-backups");
+        // A whole authorized task may create several files and edit an existing
+        // one. Every operation still spends a distinct audited Host capability.
+        for (i, path) in [
+            "sidecar/tlb_agent/tui/client.py",
+            "sidecar/tlb_agent/tui/__init__.py",
+            "ui/src/App.tsx",
+        ]
+        .iter()
+        .enumerate()
+        {
+            req.action_id = format!("direct-{i}");
+            req.tool = if i == 2 { "edit_file" } else { "write_file" }.into();
+            req.args = if i == 2 {
+                json!({"path":path,"old_str":"base","new_str":"implemented"})
+            } else {
+                json!({"path":path,"content":"implemented"})
+            };
+            let receipt = reserve(&conn, &req, Some(&root)).unwrap();
+            assert_eq!(receipt["kind"], "allow");
+            assert_eq!(receipt["action"]["supported"], true);
+            assert!(receipt["action"]["preparation"].is_null());
+            perform_write(
+                &conn,
+                &WriteRequest {
+                    action_id: req.action_id.clone(),
+                    content: "implemented".into(),
+                },
+                &root,
+                &backup_dir,
+            )
+            .unwrap();
+            assert_eq!(
+                std::fs::read_to_string(root.join(path)).unwrap(),
+                "implemented"
+            );
+            let (status, decision): (String, Option<String>) = conn.query_row(
+                "SELECT status,decision_id FROM companion_goal_broker_actions WHERE action_id=?", [&req.action_id],
+                |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+            assert_eq!(status, "written");
+            assert!(decision.is_none());
+            assert!(backup_dir
+                .join(format!("{}.json", digest(req.action_id.as_bytes())))
+                .is_file());
+            conn.execute(
+                "DELETE FROM companion_goal_write_leases WHERE action_id=?",
+                [&req.action_id],
+            )
+            .unwrap();
+        }
+        assert_eq!(
+            conn.query_row("SELECT COUNT(*) FROM companion_goal_decisions", [], |r| r
+                .get::<_, i64>(
+                0
+            ))
+            .unwrap(),
+            0
+        );
+        // A reserved write cannot run after the goal was stopped.
+        req.action_id = "after-stop".into();
+        req.tool = "write_file".into();
+        req.args = json!({"path":"sidecar/tlb_agent/tui/late.py","content":"late"});
+        assert_eq!(reserve(&conn, &req, Some(&root)).unwrap()["kind"], "allow");
+        conn.execute("UPDATE companion_goals SET status='paused'", [])
+            .unwrap();
+        assert!(perform_write(
+            &conn,
+            &WriteRequest {
+                action_id: req.action_id,
+                content: "late".into()
+            },
+            &root,
+            &backup_dir
+        )
+        .is_err());
+        assert!(!root.join("sidecar/tlb_agent/tui/late.py").exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn direct_user_development_respects_ask_deny_and_supervision() {
+        let (conn, root, mut req) = setup();
+        std::fs::create_dir_all(root.join("sidecar/tlb_agent")).unwrap();
+        std::fs::create_dir_all(root.join("src-tauri")).unwrap();
+        req.tool = "write_file".into();
+        req.args = json!({"path":"sidecar/tlb_agent/tui.py","content":"new"});
+        conn.execute("DELETE FROM companion_goal_policies", [])
+            .unwrap();
+        // Model-supplied metadata cannot turn the fixed default into a user goal.
+        req.args["source"] = json!("user");
+        assert_eq!(
+            assess(&conn, &req, Some(&root), now()).unwrap()["kind"],
+            "ask"
+        );
+        conn.execute("UPDATE companion_goals SET source='user'", [])
+            .unwrap();
+        assert_eq!(
+            assess(&conn, &req, Some(&root), now()).unwrap()["kind"],
+            "allow"
+        );
+        for path in [
+            ".env",
+            "src-tauri/src/companion_policy.rs",
+            "sidecar/tlb_agent/core/auth_gate.py",
+            "sidecar/tests/test_fixed.py",
+            "crates/trilobite-runtime/src/generation.rs",
+        ] {
+            req.args = json!({"path":path,"content":"blocked"});
+            assert!(assess(&conn, &req, Some(&root), now()).is_err());
+        }
+        req.args = json!({"path":"AGENTS.md","content":"new instructions"});
+        assert_eq!(
+            assess(&conn, &req, Some(&root), now()).unwrap()["kind"],
+            "ask"
+        );
+        req.args = json!({"path":"sidecar/tlb_agent/tui.py","content":"new"});
+        for rule in ["ask", "deny"] {
+            conn.execute("DELETE FROM companion_goal_policies", [])
+                .unwrap();
+            conn.execute("INSERT INTO companion_goal_policies VALUES ('g',1,?)", [json!({"file_write":rule,"sources":["files"],"path_prefixes":[],"project_ids":[],"max_tool_calls":500}).to_string()]).unwrap();
+            let receipt = reserve(&conn, &req, Some(&root)).unwrap();
+            assert_eq!(receipt["kind"], rule);
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn relaxing_source_gate_does_not_replay_a_human_rejected_or_deferred_edit() {
+        let (conn, root, req) = setup();
+        std::fs::create_dir_all(root.join("sidecar/tlb_agent")).unwrap();
+        std::fs::create_dir_all(root.join("src-tauri")).unwrap();
+        conn.execute("DELETE FROM companion_goal_policies", [])
+            .unwrap();
+        let mut req = req;
+        req.tool = "write_file".into();
+        req.args = json!({"path":"sidecar/tlb_agent/tui.py","content":"candidate"});
+        let old = assess(&conn, &req, Some(&root), now()).unwrap();
+        assert_eq!(old["kind"], "ask");
+        conn.execute("UPDATE companion_goals SET source='user'", [])
+            .unwrap();
+        for status in ["deferred", "rejected"] {
+            conn.execute("DELETE FROM companion_goal_decisions", [])
+                .unwrap();
+            conn.execute("INSERT INTO companion_goal_decisions(decision_id,goal_id,phase_id,status,action_json) VALUES ('held','g','phase',?,?)", params![status,old["action"].to_string()]).unwrap();
+            assert_eq!(
+                reserve(&conn, &req, Some(&root)).unwrap()["reason"],
+                "goal_human_decision_pending"
+            );
+        }
+        assert!(!root.join("sidecar/tlb_agent/tui.py").exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn direct_allowed_text_write_does_not_allow_runtime_or_skill_activation_and_counts_budget() {
         let (conn, root, mut req) = setup();

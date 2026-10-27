@@ -300,6 +300,8 @@ class CompanionBProcessor:
                 return
             with goals.connect() as conn:
                 conn.execute('INSERT OR IGNORE INTO companion_goal_runs VALUES (?,?,?,NULL)', (req.run_id, goal['goal_id'], source[0]))
+            from tlb_agent.core.companion_goal_policy import GoalPolicyStore, file_execution_guide
+            req.plugin_prompts.append(file_execution_guide(goal, GoalPolicyStore(self.store.db_path).get(goal['goal_id'])))
             # User-directed conversation retains its regular tool authorization;
             # speech ownership does not impersonate an autonomous execution grant.
             with bind_execution(None), bind_speech_phase(goal['goal_id'], source[0], self.store.db_path):
