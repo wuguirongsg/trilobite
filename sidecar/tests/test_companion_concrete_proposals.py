@@ -147,6 +147,45 @@ def test_user_can_read_host_candidate_progress_without_an_autonomous_turn(ctx, m
     assert value['status']=='evaluating' and 'before' not in value and 'after' not in value
 
 
+@pytest.mark.parametrize('status', ['validated', 'failed'])
+def test_desire_endpoint_keeps_all_decisions_when_source_evaluations_are_present(ctx, monkeypatch, status):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from tlb_agent.core import companion_routes
+    from tlb_agent.core.companion_desires import CompanionDesireStore, HOME_CONVERSATION_ID
+
+    goals, goal, scope, store, receipt = ctx
+    first = store.propose(scope, receipt)
+    second = store.propose(scope, {**receipt, 'fingerprint': 'another-operation'})
+    manifest = dict(generation_id='g1', parent='parent', before='private base', after='private candidate',
+                    evaluations={'baseline': [{'name': 'fixed', 'ok': True, 'output': 'a' * 5000}],
+                                 'candidate': [{'name': 'fixed', 'ok': status == 'validated', 'output': 'b' * 5000}]})
+    original = json.dumps(manifest)
+    with goals.connect() as conn:
+        conn.execute('CREATE TABLE companion_source_variants(plan_id TEXT,decision_id TEXT,manifest_json TEXT,status TEXT,created_at REAL)')
+        conn.execute('INSERT INTO companion_source_variants VALUES (?,NULL,?,?,1)',
+                     (first['decision_id'], original, status))
+    desires = CompanionDesireStore(goals.db_path)
+    monkeypatch.setattr(companion_routes, 'get_companion_desire_store', lambda: desires)
+    monkeypatch.setenv('TLB_HOST_TOKEN', 'test-host-token')
+    app = FastAPI()
+    app.include_router(companion_routes.router)
+    with TestClient(app, raise_server_exceptions=False) as client:
+        for cid in [HOME_CONVERSATION_ID, conversation_id(goal['goal_id'])]:
+            response = client.get('/internal/companion/desire', params={'conversation_id': cid},
+                                  headers={'x-tlb-host-token': 'test-host-token'})
+            assert response.status_code == 200, response.text
+            entries = response.json()['state']['goal_agenda']['decisions']
+            assert {d['decision_id'] for d in entries} == {first['decision_id'], second['decision_id']}
+            variant = next(d['source_variant'] for d in entries if d['decision_id'] == first['decision_id'])
+            assert variant['status'] == status
+            assert 'before' not in variant and 'after' not in variant
+            assert variant['evaluations']['baseline'][0]['output'] == 'a' * 4000
+            assert variant['evaluations']['candidate'][0]['output'] == 'b' * 4000
+    with goals.connect() as conn:
+        assert conn.execute('SELECT manifest_json FROM companion_source_variants').fetchone()[0] == original
+
+
 def test_newer_drafts_do_not_mask_an_older_real_decision(ctx):
     _, goal, scope, store, receipt=ctx
     draft=store.propose(scope,receipt)

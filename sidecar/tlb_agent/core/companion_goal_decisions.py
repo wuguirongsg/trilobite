@@ -355,9 +355,9 @@ class GoalDecisionStore:
                             'evaluations', 'error', 'rollback_to', 'activation', 'application_decision_id') if k in manifest}
                         data['source_variant']['status'] = variant['status']
                         for group in (data['source_variant'].get('evaluations') or {}).values():
-                            for result in group:
-                                if isinstance(result.get('output'), str):
-                                    result['output'] = result['output'][:4000]
+                            for evaluation in group:
+                                if isinstance(evaluation.get('output'), str):
+                                    evaluation['output'] = evaluation['output'][:4000]
                 data['history'] = [dict(r) for r in conn.execute('SELECT action,actor,detail_json,created_at FROM companion_goal_decision_events WHERE decision_id=? ORDER BY seq', (row['decision_id'],))]
                 result.append(data)
         return result
