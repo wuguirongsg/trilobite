@@ -1,4 +1,6 @@
 # 决策索引
+[2026-10-27 16:43] FIX 补伙伴9项专用工具、共享项目发现/历史和render_ui中英文名称/用途/图标，设置新增分组并标明适用上下文；只读目录不打开真实B状态。目录7/展示55/TS/生产构建与模拟预览通过，features不变 → ../../docs/testing/2026-10-27-companion-tool-catalog.md
+
 [2026-10-27 15:45] FIX R05旧七列候选表事务迁移并保留历史/允许attempt重试，SQL故障不再伪装already_claimed/not_found；新增单源码write_file接入隔离评测、独立批准创建和哈希匹配回退删除。Rust伙伴31/Python24及宿主构建通过，原生启用目标续测待确认，features保持false → ../../docs/testing/2026-10-27-companion-source-unblock.md
 
 [2026-10-26 22:24] FIX/VERIFY 日志确认7条语音final仅1条提交，6条因ASR结束晚本地VAD21–92ms被严格上界误丢；结束匹配加200ms有界容差且不加等待，保留噪声确认/去重/旧结果过滤。回归先复现1/7再通过7/7、边界及保护测试；前端85/TS/生产构建通过，原生待复测，features不变 → ../../docs/testing/2026-10-26-streaming-voice-dialogue.md
