@@ -1,4 +1,6 @@
 # 决策索引
+[2026-10-27 17:10] FIX 用户开发目标file_write=allow恢复普通UI/Python/项目文件直接读改测，移除逐文件隔离审批和旧自动技术待办阻塞；保留显式ask/deny、拒绝/暂缓、停止及宿主监督保护。Python含实际跨语言工具桥184/Rust伙伴34及Host构建通过，TUI原生续测待重启并仅启用该目标，features不变 → ../../docs/testing/2026-10-27-companion-user-development-writes.md
+
 [2026-10-27 16:43] FIX 补伙伴9项专用工具、共享项目发现/历史和render_ui中英文名称/用途/图标，设置新增分组并标明适用上下文；只读目录不打开真实B状态。目录7/展示55/TS/生产构建与模拟预览通过，features不变 → ../../docs/testing/2026-10-27-companion-tool-catalog.md
 
 [2026-10-27 15:45] FIX R05旧七列候选表事务迁移并保留历史/允许attempt重试，SQL故障不再伪装already_claimed/not_found；新增单源码write_file接入隔离评测、独立批准创建和哈希匹配回退删除。Rust伙伴31/Python24及宿主构建通过，原生启用目标续测待确认，features保持false → ../../docs/testing/2026-10-27-companion-source-unblock.md
