@@ -35,7 +35,32 @@ fn schema(conn: &Connection) -> Result<(), String> {
           seq INTEGER PRIMARY KEY AUTOINCREMENT, decision_id TEXT NOT NULL,
           action TEXT NOT NULL, actor TEXT NOT NULL, detail_json TEXT NOT NULL, created_at REAL NOT NULL);",
     )
-    .map_err(|e| e.to_string())
+    .map_err(|e| e.to_string())?;
+    let has_attempt: bool = conn
+        .query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('companion_source_variants') WHERE name='attempt')", [], |r| r.get(0))
+        .map_err(|e| e.to_string())?;
+    if !has_attempt {
+        // The original seven-column schema made plan_id unique. Rebuild it
+        // transactionally so historical records survive and retries can coexist.
+        let tx =
+            rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)
+                .map_err(|e| e.to_string())?;
+        let still_legacy: bool = tx.query_row("SELECT NOT EXISTS(SELECT 1 FROM pragma_table_info('companion_source_variants') WHERE name='attempt')", [], |r| r.get(0)).map_err(|e| e.to_string())?;
+        if still_legacy {
+            tx.execute_batch("CREATE TABLE companion_source_variants_migrated (
+                generation_id TEXT PRIMARY KEY, plan_id TEXT NOT NULL, attempt INTEGER NOT NULL,
+                decision_id TEXT, manifest_json TEXT NOT NULL, status TEXT NOT NULL,
+                created_at REAL NOT NULL, updated_at REAL NOT NULL, UNIQUE(plan_id,attempt));
+                INSERT INTO companion_source_variants_migrated
+                (generation_id,plan_id,attempt,decision_id,manifest_json,status,created_at,updated_at)
+                SELECT generation_id,plan_id,1,decision_id,manifest_json,status,created_at,updated_at FROM companion_source_variants;
+                DROP TABLE companion_source_variants;
+                ALTER TABLE companion_source_variants_migrated RENAME TO companion_source_variants;")
+                .map_err(|e| format!("source_variant_migration_failed: {e}"))?;
+        }
+        tx.commit().map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 fn event(conn: &Connection, id: &str, action: &str, detail: Value) -> Result<(), String> {
     conn.execute("INSERT INTO companion_goal_decision_events(decision_id,action,actor,detail_json,created_at) VALUES (?,?,'runtime',?,?)",params![id,action,detail.to_string(),policy::now()]).map_err(|e|e.to_string())?;
@@ -43,11 +68,14 @@ fn event(conn: &Connection, id: &str, action: &str, detail: Value) -> Result<(),
 }
 
 fn load(conn: &Connection, id: &str) -> Result<Value, String> {
-    let (data, status): (String, String) = conn.query_row(
-        "SELECT manifest_json,status FROM companion_source_variants WHERE plan_id=? OR decision_id=? OR generation_id=? ORDER BY attempt DESC,created_at DESC LIMIT 1",
-        params![id,id,id], |r| Ok((r.get(0)?, r.get(1)?))).map_err(|_| "source_variant_not_found")?;
+    use rusqlite::OptionalExtension;
+    let (data, status, attempt): (String, String, i64) = conn.query_row(
+        "SELECT manifest_json,status,attempt FROM companion_source_variants WHERE plan_id=? OR decision_id=? OR generation_id=? ORDER BY attempt DESC,created_at DESC LIMIT 1",
+        params![id,id,id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()
+        .map_err(|e| format!("source_variant_storage_error: {e}"))?.ok_or("source_variant_not_found")?;
     let mut value: Value = serde_json::from_str(&data).map_err(|e| e.to_string())?;
     value["status"] = json!(status);
+    value["attempt"] = json!(attempt);
     Ok(value)
 }
 fn save(conn: &Connection, manifest: &Value, status: &str) -> Result<(), String> {
@@ -112,10 +140,13 @@ fn git(root: &Path, args: &[&str]) -> Result<String, String> {
         .to_string())
 }
 fn hash(path: &Path) -> Result<String, String> {
-    if path.is_file() {
-        Ok(policy::digest(&fs::read(path).map_err(|e| e.to_string())?))
-    } else {
-        Ok("missing".into())
+    match fs::symlink_metadata(path) {
+        Ok(m) if m.file_type().is_file() => {
+            Ok(policy::digest(&fs::read(path).map_err(|e| e.to_string())?))
+        }
+        Ok(_) => Err("source_target_not_regular_file".into()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok("missing".into()),
+        Err(e) => Err(format!("source_target_unavailable: {e}")),
     }
 }
 fn relative(root: &Path, action: &Value) -> Result<PathBuf, String> {
@@ -482,7 +513,12 @@ fn prepare(conn: &Connection, req: &Request, root: &Path, data: &Path) -> Result
     }
     let mut attempt = 1;
     let mut supersede = None;
-    if let Ok(prior) = load(conn, &req.decision_id) {
+    let previous = match load(conn, &req.decision_id) {
+        Ok(prior) => Some(prior),
+        Err(error) if error == "source_variant_not_found" => None,
+        Err(error) => return Err(error),
+    };
+    if let Some(prior) = previous {
         if req.operation != "retry" {
             return Ok(prior);
         }
@@ -505,6 +541,9 @@ fn prepare(conn: &Connection, req: &Request, root: &Path, data: &Path) -> Result
     }
     let action = &plan["action"];
     let rel = relative(root, action)?;
+    if action["base_hash"] == "missing" && action["tool"] != "write_file" {
+        return Err("source_new_file_requires_write_file".into());
+    }
     if action["root"].as_str() != root.to_str()
         || action["base_hash"].as_str() != Some(hash(&root.join(&rel))?.as_str())
     {
@@ -515,6 +554,22 @@ fn prepare(conn: &Connection, req: &Request, root: &Path, data: &Path) -> Result
         return Err("source_target_has_uncommitted_changes".into());
     }
     let parent = git(root, &["rev-parse", "HEAD"])?;
+    if action["base_hash"] == "missing"
+        && !git(
+            root,
+            &[
+                "ls-tree",
+                "--full-tree",
+                "--name-only",
+                &parent,
+                "--",
+                relstr,
+            ],
+        )?
+        .is_empty()
+    {
+        return Err("source_parent_contains_target".into());
+    }
     let id = crate::generation::next_generation_id();
     let dir = data.join("companion-variants").join(&id);
     let work = dir.join("worktree");
@@ -545,7 +600,7 @@ fn prepare(conn: &Connection, req: &Request, root: &Path, data: &Path) -> Result
         )?;
     }
     tx.execute(
-        "INSERT INTO companion_source_variants VALUES (?,?,?,NULL,?,'preparing',?,?)",
+        "INSERT INTO companion_source_variants (generation_id,plan_id,attempt,decision_id,manifest_json,status,created_at,updated_at) VALUES (?,?,?,NULL,?,'preparing',?,?)",
         params![
             id,
             req.decision_id,
@@ -555,7 +610,7 @@ fn prepare(conn: &Connection, req: &Request, root: &Path, data: &Path) -> Result
             policy::now()
         ],
     )
-    .map_err(|_| "source_variant_already_claimed")?;
+    .map_err(|e| format!("source_variant_storage_error: {e}"))?;
     event(
         &tx,
         &req.decision_id,
@@ -599,15 +654,20 @@ fn finish_prepare(
                 &parent,
             ],
         )?;
-        let before = fs::read_to_string(work.join(&rel)).map_err(|e| e.to_string())?;
-        if policy::digest(before.as_bytes()) != action["base_hash"].as_str().unwrap_or("") {
+        let new_file = action["base_hash"] == "missing";
+        let before = if new_file {
+            String::new()
+        } else {
+            fs::read_to_string(work.join(&rel)).map_err(|e| e.to_string())?
+        };
+        if hash(&work.join(&rel))? != action["base_hash"].as_str().unwrap_or("") {
             return Err("source_parent_base_mismatch".into());
         }
         let after = changed_text(action, &before)?;
-        if before == after || after.len() > 2 * 1024 * 1024 {
+        if (!new_file && before == after) || after.len() > 2 * 1024 * 1024 {
             return Err("source_empty_or_oversize_change".into());
         }
-        manifest["before"] = json!(before);
+        manifest["before"] = if new_file { Value::Null } else { json!(before) };
         manifest["after"] = json!(after);
         manifest["candidate_hash"] = json!(policy::digest(after.as_bytes()));
         save(conn, &manifest, "evaluating")?;
@@ -627,7 +687,15 @@ fn finish_prepare(
             return Err("source_fixed_parent_baseline_failed".into());
         }
         control(conn, req)?;
+        if let Some(parent) = work.join(&rel).parent() {
+            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
         fs::write(work.join(&rel), after).map_err(|e| e.to_string())?;
+        if new_file {
+            // Mark the new file in the isolated index so normal diff and
+            // outside-plan checks include it; the live index is untouched.
+            git(&work, &["add", "--intent-to-add", "--", relstr])?;
+        }
         let candidate = evaluations(
             conn,
             req,
@@ -674,7 +742,10 @@ fn finish_prepare(
         control(&tx, req)?;
         let inserted=tx.execute("INSERT INTO companion_goal_decisions(decision_id,fingerprint,goal_id,phase_id,node_id,task_id,run_id,policy_version,status,reason,action_json,evidence_json,benefit,verification,rollback,expires_at,created_at,updated_at,goal_statement,proposal_json)
             SELECT ?,?,goal_id,phase_id,node_id,NULL,run_id,policy_version,'pending',?,?,evidence_json,benefit,verification,?, ?,?,?,goal_statement,proposal_json FROM companion_goal_decisions WHERE decision_id=? AND status='plan_accepted'",
-            params![application,format!("source-application:{id}"),explanation,approved_action.to_string(),format!("恢复父代{parent}的同一文件；仅在文件仍匹配候选哈希时回退"),policy::now()+86400.0,policy::now(),policy::now(),req.decision_id]).map_err(|e|e.to_string())?;
+            params![application,format!("source-application:{id}"),explanation,approved_action.to_string(),
+                if new_file { "仅在文件仍匹配候选哈希时，删除本候选新增的文件；保留其他文件及父目录".to_string() }
+                else { format!("恢复父代{parent}的同一文件；仅在文件仍匹配候选哈希时回退") },
+                policy::now()+86400.0,policy::now(),policy::now(),req.decision_id]).map_err(|e|e.to_string())?;
         if inserted != 1 {
             return Err("source_plan_no_longer_agreed".into());
         }
@@ -784,10 +855,17 @@ fn apply(
     if hash(&root.join(&rel))? != expected.as_str().unwrap_or("") {
         return Err("source_live_file_changed: 请核对，不能覆盖后来改动".into());
     }
-    let content = manifest[if rollback { "before" } else { "after" }]
-        .as_str()
-        .ok_or("source_candidate_content_missing")?
-        .to_string();
+    let new_file = manifest["action"]["base_hash"] == "missing";
+    let content = if rollback && new_file {
+        None
+    } else {
+        Some(
+            manifest[if rollback { "before" } else { "after" }]
+                .as_str()
+                .ok_or("source_candidate_content_missing")?
+                .to_string(),
+        )
+    };
     // Durable intent before touching a live file, so a lost receipt is reconciled, not replayed.
     save(
         &tx,
@@ -824,8 +902,32 @@ fn apply(
         return Err("source_project_busy".into());
     }
     // The original and candidate remain in the immutable Host manifest, outside source root.
-    trilobite_capability::write_text_create(root, &rel.to_string_lossy(), &content)
+    if rollback && new_file {
+        // Remove only the exact candidate we created, after the live hash and
+        // canonical path checks above; leave parent directories and other files.
+        fs::remove_file(root.join(&rel)).map_err(|e| e.to_string())?;
+    } else if new_file {
+        use std::io::Write;
+        let target = root.join(&rel);
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&target)
+            .map_err(|e| format!("source_create_failed: {e}"))?;
+        file.write_all(content.as_ref().unwrap().as_bytes())
+            .map_err(|e| e.to_string())?;
+        file.sync_all().map_err(|e| e.to_string())?;
+    } else {
+        trilobite_capability::write_text_create(
+            root,
+            &rel.to_string_lossy(),
+            content.as_ref().unwrap(),
+        )
         .map_err(|e| e.to_string())?;
+    }
     manifest["activation"] = json!("not_requested");
     save(&tx, &manifest, done)?;
     event(
@@ -1064,6 +1166,88 @@ mod tests {
             }
             let _ = fs::remove_dir_all(&self.dir);
         }
+    }
+    #[test]
+    fn legacy_seven_column_schema_migrates_records_and_permits_retries() {
+        let mut f = Fixture::new();
+        f.conn
+            .execute_batch(
+                "DROP TABLE companion_source_variants;
+            CREATE TABLE companion_source_variants (
+              generation_id TEXT PRIMARY KEY, plan_id TEXT UNIQUE NOT NULL,
+              decision_id TEXT, manifest_json TEXT NOT NULL, status TEXT NOT NULL,
+              created_at REAL NOT NULL, updated_at REAL NOT NULL);",
+            )
+            .unwrap();
+        let old = json!({"generation_id":"old", "plan_id":"plan", "evidence":"preserved"});
+        f.conn
+            .execute(
+                "INSERT INTO companion_source_variants VALUES ('old','plan',NULL,?,'failed',1,1)",
+                [old.to_string()],
+            )
+            .unwrap();
+        schema(&f.conn).unwrap();
+        schema(&f.conn).unwrap();
+        assert_eq!(load(&f.conn, "plan").unwrap()["evidence"], "preserved");
+        f.req.operation = "retry".into();
+        let next = prepare(&f.conn, &f.req, &f.root, &f.data).unwrap();
+        assert_eq!(next["attempt"], 2);
+        assert_eq!(
+            f.conn
+                .query_row("SELECT count(*) FROM companion_source_variants", [], |r| {
+                    r.get::<_, i64>(0)
+                })
+                .unwrap(),
+            2
+        );
+    }
+    #[test]
+    fn source_database_errors_are_not_disguised_as_already_claimed() {
+        let f = Fixture::new();
+        f.conn
+            .execute_batch("DROP TABLE companion_source_variants;")
+            .unwrap();
+        assert!(load(&f.conn, "plan").unwrap_err().contains("storage_error"));
+        assert!(prepare(&f.conn, &f.req, &f.root, &f.data)
+            .unwrap_err()
+            .contains("storage_error"));
+    }
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn source_new_file_is_evaluated_then_created_and_rollback_removes_only_it() {
+        let mut f = Fixture::new();
+        let path = f.root.join("sidecar/tlb_agent/new_package/client.py");
+        let mut action = decision(&f.conn, &f.req).unwrap()["action"].clone();
+        action["tool"] = json!("write_file");
+        action["path"] = json!(path);
+        action["base_hash"] = json!("missing");
+        action["args"] = json!({"path":path,"content":"VALUE = 2\n"});
+        f.conn
+            .execute(
+                "UPDATE companion_goal_decisions SET action_json=?",
+                [action.to_string()],
+            )
+            .unwrap();
+        let candidate = f.validated();
+        assert_eq!(candidate["status"], "validated", "{candidate}");
+        assert!(candidate["diff"].as_str().unwrap().contains("VALUE = 2"));
+        assert!(!path.exists());
+        f.approve(&candidate);
+        assert_eq!(
+            apply(&mut f.conn, &f.req, &f.root, false).unwrap()["status"],
+            "applied"
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), "VALUE = 2\n");
+        fs::write(&path, "user change\n").unwrap();
+        assert!(apply(&mut f.conn, &f.req, &f.root, true)
+            .unwrap_err()
+            .contains("live_file_changed"));
+        fs::write(&path, "VALUE = 2\n").unwrap();
+        assert_eq!(
+            apply(&mut f.conn, &f.req, &f.root, true).unwrap()["status"],
+            "rolled_back"
+        );
+        assert!(!path.exists());
     }
     #[test]
     fn source_plan_does_not_grant_live_write_and_protected_paths_stay_closed() {

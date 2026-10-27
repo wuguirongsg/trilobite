@@ -197,7 +197,11 @@ def build_goal_work_tools(session_id):
         of the unchanged agreed plan after diagnosing a preparation failure;
         it never retries application or an uncertain live write. Earlier evidence stays.
         apply uses that approved application decision ID.
-        rollback restores only that candidate's parent file, within the same
+        A write_file proposal may create one new source file. Each candidate
+        covers one file and still needs a separate application decision.
+        An older agreed plan may retain preparation.available=false from an
+        older Host; prepare rechecks current capabilities and the exact plan.
+        rollback restores the parent file (or removes the newly created file), within the same
         approved scope and only if no later edit exists. Never activates,
         publishes, restarts or modifies Host/supervisor/tests/credentials.
         """

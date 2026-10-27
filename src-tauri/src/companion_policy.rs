@@ -428,14 +428,14 @@ fn assess(
                 reason = "自身代码或启用型产物需隔离变体与验证适配；当前仅保存提案";
                 action["supported"] = json!(false);
                 let source_candidate = self_source
-                    && target.is_file()
+                    && (target.is_file() || (!target.exists() && req.tool == "write_file"))
                     && (relative.starts_with("ui/src/")
                         || (relative.starts_with("sidecar/tlb_agent/")
                             && relative.ends_with(".py")));
                 action["preparation"] = json!({"kind":if source_candidate {"source_variant"} else {"proposal_only"},
                     "available":source_candidate && cfg!(target_os="macos") && Path::new("/usr/bin/sandbox-exec").is_file(),
-                    "detail":if source_candidate {"可准备单个已跟踪文件的隔离候选；仍需Git基础版本、现有专项测试和可用工具链。应用源码另行批准。"}
-                        else {"当前只支持方案讨论；此类新增文件或启用型产物的实施入口尚未接通。"}});
+                    "detail":if source_candidate {"可准备单个源码文件的隔离候选（支持新建）；仍需Git基础版本、现有专项测试和可用工具链。应用源码另行批准。"}
+                        else {"当前只支持方案讨论；此类变更或启用型产物的实施入口尚未接通。"}});
             }
         }
     } else if project_read {
