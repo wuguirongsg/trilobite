@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-27] [VERIFY·待实现] 当前TUI目标无A任务/run/消息；已完成B轮99工具（15写入+8编辑均成功）后才返回plan。确认ReAct先完整执行、delegate_a后置，工具循环内无新派发入口，发布流程缺A职责；应前移任务归属并接循环内异步消息派发，保留B完整工具，补真实委派验收。只读核查，未中断任务/改运行代码；见 `docs/testing/2026-10-27-companion-delegation-audit.md`。
+
 - [2026-10-27] [用户·FIX/implemented] 伙伴状态500：候选评测非空时内层result覆盖外层决定列表，导致dict.append异常；修复变量冲突，带评测接口先复现后通过、组合66通过，实际manifest临时库路由返回200。需重启sidecar加载，features不变；见 `docs/testing/2026-10-27-companion-state-evaluations.md`。
 
 - [2026-10-27] [用户·FIX/implemented] 补伙伴B工具及render_ui的中英文名称与用途，设置新增伙伴专用9项和共享发现/历史4项清单，标明适用上下文与兼容入口；目录7/展示55/类型/生产构建通过，features不变。见 `docs/testing/2026-10-27-companion-tool-catalog.md`。

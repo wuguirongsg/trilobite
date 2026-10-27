@@ -1,4 +1,6 @@
 # 决策索引
+[2026-10-27 22:29] VERIFY 当前TUI目标A任务/run/消息均0；B已完成轮99工具、23次成功写入/编辑后返回plan。确认完整ReAct后才决策delegate_a，循环内只有A查询/修订且流程缺执行分工；建议前移归属+异步投递，保留B完整工具并补真实模型验收。仅只读核查/文档，未中断B或改运行代码/features → ../../docs/testing/2026-10-27-companion-delegation-audit.md
+
 [2026-10-27 21:26] FIX 伙伴状态500根因为snapshot内层评测result覆盖决定列表；重命名为evaluation，保留全部决定/4000字裁剪和原评测。新增非空评测全局/目标路由先复现500后通过，组合66及实际manifest临时库HTTP200；需重启Python加载，未改用户库/features → ../../docs/testing/2026-10-27-companion-state-evaluations.md
 
 [2026-10-27 17:10] FIX 用户开发目标file_write=allow恢复普通UI/Python/项目文件直接读改测，移除逐文件隔离审批和旧自动技术待办阻塞；保留显式ask/deny、拒绝/暂缓、停止及宿主监督保护。Python含实际跨语言工具桥184/Rust伙伴34及Host构建通过，TUI原生续测待重启并仅启用该目标，features不变 → ../../docs/testing/2026-10-27-companion-user-development-writes.md
