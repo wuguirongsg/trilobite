@@ -2197,7 +2197,7 @@
       "plan": "docs/design/2026-10-25-companion-replanned-delivery.md",
       "implementation_status": "experimental",
       "evidence": "docs/testing/2026-10-25-companion-r05-source-variants.md",
-      "implemented_scope": "macOS source模式、已有单文件隔离评测和限定源码应用/回退；真实模型/原生完整决定链待验收，未自动发布启用重启"
+      "implemented_scope": "macOS source模式、已有或新增单文件隔离评测和限定源码应用/回退；2026-10-27补旧七列表迁移；真实模型/原生完整决定链待验收，未自动发布启用重启"
     },
     {
       "id": "feat-companion-capability-artifact-promotion",

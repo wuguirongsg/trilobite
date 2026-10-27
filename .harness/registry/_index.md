@@ -1,4 +1,6 @@
 # 决策索引
+[2026-10-27 15:45] FIX R05旧七列候选表事务迁移并保留历史/允许attempt重试，SQL故障不再伪装already_claimed/not_found；新增单源码write_file接入隔离评测、独立批准创建和哈希匹配回退删除。Rust伙伴31/Python24及宿主构建通过，原生启用目标续测待确认，features保持false → ../../docs/testing/2026-10-27-companion-source-unblock.md
+
 [2026-10-26 22:24] FIX/VERIFY 日志确认7条语音final仅1条提交，6条因ASR结束晚本地VAD21–92ms被严格上界误丢；结束匹配加200ms有界容差且不加等待，保留噪声确认/去重/旧结果过滤。回归先复现1/7再通过7/7、边界及保护测试；前端85/TS/生产构建通过，原生待复测，features不变 → ../../docs/testing/2026-10-26-streaming-voice-dialogue.md
 
 [2026-10-26 22:05] FIX/VERIFY 偶发语音漏答：查实际开发日志未确认超时；修伙伴入口未安装UI日志桥，补采集心跳/识别过滤原因/回答关联ID与完成取消错误、后端安全异常类型。前端83/后端9/TS/生产构建通过；漏答根因待带日志原生复现，features不变 → ../../docs/testing/2026-10-26-streaming-voice-dialogue.md

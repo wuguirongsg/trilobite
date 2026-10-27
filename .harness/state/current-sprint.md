@@ -14,6 +14,8 @@
 
 用户授权先打通独立ASR＋文本LLM＋TTS对谈及插话取消，复用设置回声自检证据；本轮不接B任务/完整历史和项目记忆。`feat-voice-streaming-dialogue` 单独跟踪，原生听感未确认前保持false，不覆盖伙伴原计划。实现与短测见 `docs/testing/2026-10-26-streaming-voice-dialogue.md`。
 
+**R05故障修复（2026-10-27）**：旧七列候选表事务迁移为支持attempt的结构，去除plan_id单独唯一限制；存储故障保留真实原因。新增单源码write_file已接隔离评测、独立批准创建和回退删除，仍不支持多文件原子变更；见`docs/testing/2026-10-27-companion-source-unblock.md`。原生目标需完整重启后启用续测，R05保持false。
+
 ## 伙伴阶段历史参考
 
 旧实施细节保留在原计划和验收记录中；不再在当前Sprint重复列出已过时的“下一步”。
