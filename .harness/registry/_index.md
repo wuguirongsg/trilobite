@@ -1,4 +1,6 @@
 # 决策索引
+[2026-10-28 21:25] VERIFY/DESIGN（proposed）B经理式决策核查：用户已要求单行输入，B仍反复让选细节；当前allow/无正式决定，旧流程含过时事实与确认要求。建议统一经理职责、默认方案与真实升级边界、旧待办修订及阶段后自主派单；尊重用户暂停/既有审批。截图早于上次最终修复，未改运行代码/真实状态/features → decisions/2026-10-28-companion-manager-decisions.md
+
 [2026-10-28 21:15] DONE（experimental）修A暂停后B假等，补暂停来源/运行控制、恢复简报、派发前B复审及A运行中限频监督；用户暂停需明确继续，旧等待与控制不能覆盖用户新状态。后端293/实际工具桥8/前端54及TS生产构建通过；真实目标未启停/重放，原生短测待验证、features不变 → sessions/2026-10-28-2115.md
 
 [2026-10-28 20:34] VERIFY/DESIGN（proposed）A用户暂停后task=paused/run cancelled而目标node仍running，reconcile漏paused导致B假等；确认现有有界目标/账本/历史上下文，缺暂停接续与局势复审，自动派发前也缺重新判断。建议事实交接+最新状态+B有界复审，区分暂停来源并保留用户停止。临时库复现/定向9项通过；未改运行代码/真实任务/features → decisions/2026-10-28-companion-resume-review.md
