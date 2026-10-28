@@ -19,6 +19,38 @@ export interface ScreenPage {
 }
 
 /**
+ * 屏内媒体层（REQ-158）：纹理就是一块 384×276 的画布，视频帧直接 drawImage 上去即可，
+ * 不需要额外窗口。绘制层（CompanionRobot）每帧最多 30fps 上传纹理，够放桌面短片。
+ *
+ * 这里只描述「正在放哪一段、是否在放」，播放器实例归渲染层持有——
+ * 纯数据才能让手势层与绘制层共用同一份状态而不各持一个 video。
+ */
+export interface ScreenMedia {
+  clipId: string;
+  playing: boolean;
+}
+
+/**
+ * 轻点「影片」页的下一步：没在放就起一段，正在放就暂停，暂停中就继续。
+ * 没有可放的片源（清单为空）时保持原样，屏上不会莫名其妙黑掉。
+ */
+export function toggleScreenMedia(current: ScreenMedia | null, nextClipId: string | null): ScreenMedia | null {
+  if (current) return { ...current, playing: !current.playing };
+  return nextClipId ? { clipId: nextClipId, playing: true } : null;
+}
+
+/**
+ * 离开「影片」页、退出菜单、打开工作台都要停片：屏还给表情，也不必在后台继续解码。
+ * 页面 id 用 string 而不是 ScreenPageId，方便调用方在取不到当前页时直接传 undefined。
+ */
+export function clearMediaOffPage(
+  media: ScreenMedia | null, menuOpen: boolean, pageId: string | undefined,
+): ScreenMedia | null {
+  if (!media) return null;
+  return !menuOpen || pageId !== "video" ? null : media;
+}
+
+/**
  * 屏宽 69.7 逻辑 px、标签字号 12 逻辑 px（纹理 66px）时可容 5.8 个汉字，
  * 留左右边距后按 4 字封顶。超了就会被裁成半个字，比缩小字号更难认。
  */

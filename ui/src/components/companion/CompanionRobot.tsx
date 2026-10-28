@@ -7,12 +7,15 @@ import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeom
 import { getCompanionDesire, type CompanionDesire } from "./companionMessagesClient";
 import { describeRobotMood, type RobotEmotion, type RobotMood } from "./companionStatusText";
 import {
-  buildScreenPages, clampPage, easeOutCubic, MENU_SWIPE_MS, stepMenu,
-  type ScreenTransition, type SwipeDirection,
+  buildScreenPages, clampPage, clearMediaOffPage, easeOutCubic, MENU_SWIPE_MS, stepMenu, toggleScreenMedia,
+  type ScreenMedia, type ScreenTransition, type SwipeDirection,
 } from "./companionScreen";
 import CompanionRobotHandle from "./CompanionRobotHandle";
+import { COMPANION_CLIPS, pickRandomClip } from "./companionClips";
 import { selectEyeExpression, type EyeExpression } from "./companionEyeExpression";
 import "./companionRobot.css";
+// 屏内影片的播放器实体样式（REQ-158）单独放：它不属于 3D 机身，只是纹理的帧源。
+import "./companionMedia.css";
 
 /**
  * 桌面小机器人（REQ-152）。
@@ -644,13 +647,15 @@ function paintEye(
   ctx.restore();
 }
 
-/** 屏幕当前该画什么：表情态只看情绪，菜单态看翻到哪一页。 */
+/** 屏幕当前该画什么：表情态只看情绪，菜单态看翻到哪一页，放片时整屏让给视频帧。 */
 interface ScreenState {
   menuOpen: boolean;
   pageLabel: string;
   pageIndex: number;
   pageCount: number;
   pressed: boolean;
+  /** 非空时这一帧画视频；清空后自动退回菜单标签或表情。 */
+  media: ScreenMedia | null;
   /** 最近一次翻页/进出菜单的起点；绘制层据此算过渡进度。 */
   transition: ScreenTransition | null;
 }
@@ -725,10 +730,56 @@ function paintMenuPage(
   ctx.fill();
 }
 
+/**
+ * 屏内影片帧（REQ-158）。
+ *
+ * 纹理 384×276，片子是 640×360 或 480×480：这里按「完整画面 + 留黑」缩放，不做铺满裁切——
+ * 屏只有指甲盖大，再横竖裁掉一截就只剩中间一条认不出内容，留黑边反而更像小电视。
+ * 视频帧由 render 循环每帧 drawImage 上来，与表情/菜单共用同一层扫描线。
+ */
+function paintScreenMedia(
+  ctx: CanvasRenderingContext2D, width: number, height: number,
+  media: ScreenMedia, video: HTMLVideoElement | null,
+): void {
+  ctx.fillStyle = "#04090e";
+  ctx.fillRect(0, 0, width, height);
+
+  const vw = video?.videoWidth ?? 0;
+  const vh = video?.videoHeight ?? 0;
+  if (video && vw > 0 && vh > 0) {
+    const scale = Math.min(width / vw, height / vh);
+    const dw = vw * scale;
+    const dh = vh * scale;
+    try {
+      ctx.drawImage(video, (width - dw) / 2, (height - dh) / 2, dw, dh);
+    } catch {
+      // 首帧还没解码完时 drawImage 会抛错，下一帧再试即可。
+    }
+  }
+
+  ctx.fillStyle = "rgba(120, 255, 214, 0.05)";
+  for (let y = 0; y < height; y += 4) ctx.fillRect(0, y, width, 1);
+
+  if (!media.playing) {
+    // 暂停画两竖线：屏缩到 1/2 倍时，角标那种小图标根本认不出来。
+    const cx = width / 2;
+    const cy = height / 2;
+    const barW = 20;
+    const barH = 88;
+    ctx.save();
+    ctx.fillStyle = "rgba(211, 244, 235, 0.92)";
+    ctx.shadowColor = "rgba(0, 0, 0, 0.65)";
+    ctx.shadowBlur = 14;
+    ctx.fillRect(cx - 10 - barW, cy - barH / 2, barW, barH);
+    ctx.fillRect(cx + 10, cy - barH / 2, barW, barH);
+    ctx.restore();
+  }
+}
+
 function paintScreen(
   surface: ScreenSurface, mood: RobotMood, emotion: EyeExpression,
   elapsed: number, noticeAge: number, pointer: CompanionPointer, reducedMotion: boolean,
-  screen: ScreenFrameState,
+  screen: ScreenFrameState, video: HTMLVideoElement | null,
 ): void {
   const ctx = surface.canvas.getContext("2d");
   if (!ctx) return;
@@ -751,6 +802,13 @@ function paintScreen(
 
   ctx.fillStyle = "rgba(120, 255, 214, 0.045)";
   for (let y = 0; y < height; y += 4) ctx.fillRect(0, y, width, 1);
+
+  // 放片时整屏让给视频帧：菜单标签、页码点、表情都先退场，屏上只留画面。
+  if (screen.media) {
+    paintScreenMedia(ctx, width, height, screen.media, video);
+    surface.texture.needsUpdate = true;
+    return;
+  }
 
   if (screen.menuOpen) {
     paintMenuPage(ctx, width, height, screen, tone);
@@ -789,7 +847,7 @@ function paintScreen(
   surface.texture.needsUpdate = true;
 }
 
-function ScreenFace({ mood, screenRef, pressedRef, pointerRef, hoveredRef, activityRef, sleepingRef, reducedMotion }: {
+function ScreenFace({ mood, screenRef, pressedRef, pointerRef, hoveredRef, activityRef, sleepingRef, reducedMotion, videoRef }: {
   mood: RobotMood;
   /** 菜单态与翻页位置走 ref：翻页和按下不该让 3D 场景重建。 */
   screenRef: MutableRefObject<ScreenState>;
@@ -799,6 +857,8 @@ function ScreenFace({ mood, screenRef, pressedRef, pointerRef, hoveredRef, activ
   activityRef: MutableRefObject<number>;
   sleepingRef: MutableRefObject<boolean>;
   reducedMotion: boolean;
+  /** 屏内影片的播放器实例：只在绘制层读取当前帧，DOM 上不可见。 */
+  videoRef: MutableRefObject<HTMLVideoElement | null>;
 }) {
   const surface = useMemo(createScreenSurface, []);
   const geometry = useMemo(createScreenGeometry, []);
@@ -840,7 +900,7 @@ function ScreenFace({ mood, screenRef, pressedRef, pointerRef, hoveredRef, activ
         transition: started
           ? { ...started, progress }
           : null,
-      });
+      }, videoRef.current);
     sleepingRef.current = emotion === "sleep" && !base.menuOpen && progress >= 1;
   }, -1); // 先绘制眼睛，再让同帧灯带读取实际显示的睡眠状态。
 
@@ -885,6 +945,7 @@ function RobotShell({
   hoveredRef,
   activityRef,
   reducedMotion,
+  videoRef,
 }: {
   mood: RobotMood;
   screenRef: MutableRefObject<ScreenState>;
@@ -893,6 +954,7 @@ function RobotShell({
   hoveredRef: MutableRefObject<boolean>;
   activityRef: MutableRefObject<number>;
   reducedMotion: boolean;
+  videoRef: MutableRefObject<HTMLVideoElement | null>;
 }) {
   const groupRef = useRef<THREE.Group>(null);
   const ledRef = useRef<THREE.MeshStandardMaterial>(null);
@@ -1041,7 +1103,7 @@ function RobotShell({
 
         <ScreenFace mood={mood} screenRef={screenRef} pressedRef={pressedRef}
           pointerRef={pointerRef} hoveredRef={hoveredRef} activityRef={activityRef}
-          sleepingRef={sleepingRef} reducedMotion={reducedMotion} />
+          sleepingRef={sleepingRef} reducedMotion={reducedMotion} videoRef={videoRef} />
 
         {/* LED 灯带：自发光 + toneMapped=false，才有力气穿透玻璃高光。 */}
         <mesh geometry={geometries.led} position={[0, 0, LED.z - LED.depth / 2]}>
@@ -1110,7 +1172,7 @@ function useCompanionMood(): { mood: RobotMood; pending: number } {
   return useMemo(() => ({ mood, pending }), [mood, pending]);
 }
 
-export default function CompanionRobot({ onExpand, onVoice, onPlayClip }: { onExpand: () => void; onVoice: () => void; onPlayClip: () => void }) {
+export default function CompanionRobot({ onExpand, onVoice }: { onExpand: () => void; onVoice: () => void }) {
   const { mood, pending } = useCompanionMood();
   const hoveredRef = useRef(false);
   const activityRef = useRef(performance.now());
@@ -1124,6 +1186,15 @@ export default function CompanionRobot({ onExpand, onVoice, onPlayClip }: { onEx
   const [rawPageIndex, setPageIndex] = useState(0);
   const pageIndex = clampPage(rawPageIndex, pages.length);
   const activePage = pages[pageIndex];
+
+  /**
+   * 屏内影片（REQ-158）：播放器是一个不可见的 video 节点，绘制层每帧把当前帧
+   * drawImage 进屏幕纹理。状态放这里而不是绘制层，手势与绘制才共用同一份「在放哪一段」。
+   */
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [media, setMedia] = useState<ScreenMedia | null>(null);
+  const mediaRef = useRef(media);
+  mediaRef.current = media;
   const pressedRef = useRef(false);
   const [reducedMotion, setReducedMotion] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const [visible, setVisible] = useState(() => !document.hidden);
@@ -1162,7 +1233,7 @@ export default function CompanionRobot({ onExpand, onVoice, onPlayClip }: { onEx
   // 菜单态与翻页位置交给 3D 绘制层读：按下反馈也不该触发 React 重渲染。
   const swipeAnimRef = useRef<ScreenTransition | null>(null);
   const screenRef = useRef<ScreenState>({
-    menuOpen: false, pageLabel: "", pageIndex: 0, pageCount: 1, pressed: false, transition: null,
+    menuOpen: false, pageLabel: "", pageIndex: 0, pageCount: 1, pressed: false, media: null, transition: null,
   });
   screenRef.current = {
     menuOpen,
@@ -1170,15 +1241,47 @@ export default function CompanionRobot({ onExpand, onVoice, onPlayClip }: { onEx
     pageIndex,
     pageCount: pages.length,
     pressed: pressedRef.current,
+    media,
     transition: swipeAnimRef.current,
   };
 
-  /** 菜单 8 秒没动就收回表情：挂件长期停在菜单页会挡住情绪表达。 */
+  /** 换片或切换播放态：片源变了就交给 video 重新播；同一段只做播放/暂停。 */
   useEffect(() => {
-    if (!menuOpen) return;
+    const el = videoRef.current;
+    if (!el || !media) return;
+    const clip = COMPANION_CLIPS.find((item) => item.id === media.clipId);
+    if (!clip) return;
+    if (el.dataset.clipId !== clip.id) {
+      el.dataset.clipId = clip.id;
+      el.src = clip.src;
+    }
+    if (media.playing) {
+      // 自动播放可能被系统策略拦下（无手势、省电模式）：如实退回暂停态，屏上显示暂停标记。
+      void el.play().catch(() => {
+        setMedia((prev) => (prev && prev.playing ? { ...prev, playing: false } : prev));
+      });
+    } else {
+      el.pause();
+    }
+  }, [media]);
+
+  /** 播完自动换下一条（不与当前重复）：屏上一直有画面，不用每次再点一下。 */
+  const playNextClip = useCallback(() => {
+    const next = pickRandomClip(COMPANION_CLIPS, mediaRef.current?.clipId);
+    if (next) setMedia({ clipId: next.id, playing: true });
+  }, []);
+
+  /** 离开「影片」页、退出菜单或打开工作台都停片：屏还给表情，也不必在后台继续解码。 */
+  useEffect(() => {
+    setMedia((prev) => clearMediaOffPage(prev, menuOpen, activePage?.id));
+  }, [menuOpen, activePage?.id]);
+
+  /** 菜单 8 秒没动就收回表情：挂件长期停在菜单页会挡住情绪表达。放片时不收。 */
+  useEffect(() => {
+    if (!menuOpen || media) return;
     const timer = window.setTimeout(() => setMenuOpen(false), 8000);
     return () => window.clearTimeout(timer);
-  }, [menuOpen, pageIndex]);
+  }, [menuOpen, pageIndex, media]);
 
   /** 轻点：表情态直接开始语音；菜单态执行当前页。 */
   const activate = useCallback(() => {
@@ -1187,13 +1290,17 @@ export default function CompanionRobot({ onExpand, onVoice, onPlayClip }: { onEx
       return;
     }
     const page = pages[clampPage(pageIndex, pages.length)];
+    // 「影片」就地放，不把人送走：屏幕本身就是播放器，再点一下暂停/继续。
+    if (page?.id === "video") {
+      const nextClipId = mediaRef.current ? null : pickRandomClip(COMPANION_CLIPS)?.id ?? null;
+      setMedia((prev) => toggleScreenMedia(prev, nextClipId));
+      return;
+    }
     setMenuOpen(false);
-    // 「待定」与「工作台」都落到完整界面：这块屏只负责把人送过去。
+    // 「对话」与「待定/工作台」都落到完整界面：这块屏只负责把人送过去。
     if (page?.id === "talk") onVoice();
-    // 「影片」也进完整界面，但顺手随机挑一段放上（REQ-158）：屏太小，播放交给工作台。
-    else if (page?.id === "video") onPlayClip();
     else onExpand();
-  }, [menuOpen, onVoice, onExpand, onPlayClip, pages, pageIndex]);
+  }, [menuOpen, onVoice, onExpand, pages, pageIndex]);
 
   /**
    * 上下滑动：表情态进菜单，菜单态翻页，第一页继续下滑退回表情。
@@ -1256,8 +1363,23 @@ export default function CompanionRobot({ onExpand, onVoice, onPlayClip }: { onEx
         <pointLight position={[10, 10, 10]} intensity={1} />
         <pointLight position={[-10, -10, -10]} intensity={0.5} color="#001133" />
         <RobotShell mood={mood} screenRef={screenRef} pressedRef={pressedRef}
-          pointerRef={pointerRef} hoveredRef={hoveredRef} activityRef={activityRef} reducedMotion={reducedMotion} />
+          pointerRef={pointerRef} hoveredRef={hoveredRef} activityRef={activityRef} reducedMotion={reducedMotion}
+          videoRef={videoRef} />
       </Canvas>
+
+      {/*
+        屏内影片的播放器实体：不进布局、不接指针，只作为屏幕纹理的帧源。
+        muted 是刻意的——常驻桌面的挂件突然出声比没声更打扰；要听声音改成可切换音量即可。
+      */}
+      <video
+        ref={videoRef}
+        className="companion-robot__media"
+        muted
+        playsInline
+        preload="auto"
+        aria-hidden="true"
+        onEnded={playNextClip}
+      />
 
       {/* 外壳原生拖动层：屏幕覆盖层只处理屏幕内部手势，不再兼职拖窗。 */}
       <div className="companion-robot__drag" data-tauri-drag-region aria-hidden />

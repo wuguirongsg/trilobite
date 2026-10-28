@@ -4,12 +4,39 @@ import {
   SWIPE_MIN_THRESHOLD,
   buildScreenPages,
   clampPage,
+  clearMediaOffPage,
   easeOutCubic,
   resolveSwipe,
   stepMenu,
   stepPage,
   swipeThreshold,
+  toggleScreenMedia,
 } from "./companionScreen";
+
+describe("screen media", () => {
+  it("starts a clip on the first tap", () => {
+    expect(toggleScreenMedia(null, "moonbox")).toEqual({ clipId: "moonbox", playing: true });
+  });
+
+  it("pauses and resumes the same clip on later taps", () => {
+    const playing = toggleScreenMedia(null, "moonbox");
+    const paused = toggleScreenMedia(playing, "jan16");
+    expect(paused).toEqual({ clipId: "moonbox", playing: false });
+    expect(toggleScreenMedia(paused, null)).toEqual({ clipId: "moonbox", playing: true });
+  });
+
+  it("stays idle when there is no clip to play", () => {
+    expect(toggleScreenMedia(null, null)).toBeNull();
+  });
+
+  it("stops on any page other than the video page, or when the menu closes", () => {
+    const media = { clipId: "feb12", playing: true };
+    expect(clearMediaOffPage(media, true, "video")).toEqual(media);
+    expect(clearMediaOffPage(media, true, "workspace")).toBeNull();
+    expect(clearMediaOffPage(media, false, "video")).toBeNull();
+    expect(clearMediaOffPage(null, true, "video")).toBeNull();
+  });
+});
 
 describe("screen pages", () => {
   it("hides the pending page when nothing awaits a decision", () => {

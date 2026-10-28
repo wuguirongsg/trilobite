@@ -95,9 +95,22 @@ impl UiServingConfig {
     /// 处理一个自定义协议请求。永远返回响应，不向上抛错。
     pub fn handle_request(&self, request: Request<Vec<u8>>) -> Response<Vec<u8>> {
         let root = self.dist_root();
+        let range_header = request
+            .headers()
+            .get(header::RANGE)
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_string);
         match self.resolve(&root, request.uri().path()) {
             Resolution::File(path) => match std::fs::read(&path) {
-                Ok(body) => response(StatusCode::OK, mime_for(&path), body),
+                // 屏内影片（REQ-158）：播放器会先发 Range 探测再按段取，只回整份文件时
+                // AVFoundation/WKWebView 可能直接判成不可播，所以能解析就回 206。
+                Ok(body) => match range_header
+                    .as_deref()
+                    .and_then(|raw| byte_range(raw, body.len()))
+                {
+                    Some((start, end)) => partial_response(mime_for(&path), &body, start, end),
+                    None => file_response(mime_for(&path), body),
+                },
                 Err(_) => response(StatusCode::NOT_FOUND, "text/plain", b"not found".to_vec()),
             },
             Resolution::Forbidden => response(
@@ -238,6 +251,71 @@ fn response(status: StatusCode, content_type: &str, body: Vec<u8>) -> Response<V
         .unwrap_or_else(|_| Response::new(Vec::new()))
 }
 
+/// 完整文件的响应：带上 `Accept-Ranges: bytes`，播放器才知道可以按段取。
+fn file_response(content_type: &str, body: Vec<u8>) -> Response<Vec<u8>> {
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, content_type)
+        .header(header::CACHE_CONTROL, "no-cache")
+        .header(header::ACCEPT_RANGES, "bytes")
+        .body(body)
+        .unwrap_or_else(|_| Response::new(Vec::new()))
+}
+
+fn partial_response(
+    content_type: &str,
+    body: &[u8],
+    start: usize,
+    end: usize,
+) -> Response<Vec<u8>> {
+    let slice = body.get(start..=end).unwrap_or(&[]);
+    Response::builder()
+        .status(StatusCode::PARTIAL_CONTENT)
+        .header(header::CONTENT_TYPE, content_type)
+        .header(header::CACHE_CONTROL, "no-cache")
+        .header(header::ACCEPT_RANGES, "bytes")
+        .header(
+            header::CONTENT_RANGE,
+            format!("bytes {start}-{end}/{}", body.len()),
+        )
+        .header(header::CONTENT_LENGTH, slice.len())
+        .body(slice.to_vec())
+        .unwrap_or_else(|_| Response::new(Vec::new()))
+}
+
+/// 解析单段 Range：`bytes=a-b`、`bytes=a-`、`bytes=-n`。
+///
+/// 多段 Range 需要 multipart/byteranges，本地静态资源上没有收益，这里直接返回 None，
+/// 由调用方按 RFC 7233 忽略该头回整份文件——比回 206 却拼错边界安全。
+fn byte_range(raw: &str, len: usize) -> Option<(usize, usize)> {
+    if len == 0 {
+        return None;
+    }
+    let spec = raw.trim().strip_prefix("bytes=")?;
+    if spec.contains(',') {
+        return None;
+    }
+    let (start_raw, end_raw) = spec.split_once('-')?;
+    let start_raw = start_raw.trim();
+    let end_raw = end_raw.trim();
+    if start_raw.is_empty() {
+        let suffix: usize = end_raw.parse().ok()?;
+        if suffix == 0 {
+            return None;
+        }
+        return Some((len.saturating_sub(suffix), len - 1));
+    }
+    let start: usize = start_raw.parse().ok()?;
+    if start >= len {
+        return None;
+    }
+    let end = match end_raw.is_empty() {
+        true => len - 1,
+        false => end_raw.parse::<usize>().ok()?.min(len - 1),
+    };
+    (end >= start).then_some((start, end))
+}
+
 /// 最小 percent-decode；非法序列返回 None（拒绝而不是猜测）。
 fn percent_decode(input: &str) -> Option<String> {
     let bytes = input.as_bytes();
@@ -322,6 +400,15 @@ mod tests {
         config.handle_request(request)
     }
 
+    fn ranged_request(config: &UiServingConfig, subpath: &str, range: &str) -> Response<Vec<u8>> {
+        let request = Request::builder()
+            .uri(format!("/{}/{}", config.nonce(), subpath))
+            .header(header::RANGE, range)
+            .body(Vec::new())
+            .expect("request");
+        config.handle_request(request)
+    }
+
     #[test]
     fn serves_existing_asset_with_mime() {
         let (config, root) = config_with_index("serve-asset");
@@ -351,8 +438,54 @@ mod tests {
     }
 
     #[test]
-    fn falls_back_to_index_for_extensionless_route() {
-        let (config, root) = config_with_index("spa-fallback");
+    fn serves_partial_content_for_clip_ranges() {
+        // 播放器按 Range 预取与拖动；只回整份文件时 AVFoundation 可能判成不可播。
+        let (config, root) = config_with_index("serve-clip-range");
+        std::fs::write(root.join("assets/companion-clip.mp4"), b"0123456789").expect("clip");
+
+        let response = ranged_request(&config, "assets/companion-clip.mp4", "bytes=2-5");
+        assert_eq!(response.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(
+            response.headers().get(header::CONTENT_RANGE).unwrap(),
+            "bytes 2-5/10"
+        );
+        assert_eq!(
+            response.headers().get(header::CONTENT_TYPE).unwrap(),
+            "video/mp4"
+        );
+        assert_eq!(
+            response.headers().get(header::ACCEPT_RANGES).unwrap(),
+            "bytes"
+        );
+        assert_eq!(response.body(), b"2345");
+
+        assert_eq!(
+            ranged_request(&config, "assets/companion-clip.mp4", "bytes=6-").body(),
+            b"6789"
+        );
+        assert_eq!(
+            ranged_request(&config, "assets/companion-clip.mp4", "bytes=-3").body(),
+            b"789"
+        );
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn ignores_multipart_and_unsatisfiable_ranges() {
+        // 多段 Range 需要 multipart 边界，越界 Range 无从满足：都回整份文件，
+        // 而不是回一个边界写错的 206——那会让播放器拿到坏数据。
+        let (config, root) = config_with_index("serve-clip-range-ignore");
+        std::fs::write(root.join("assets/companion-clip.mp4"), b"0123456789").expect("clip");
+        for raw in ["bytes=0-1,4-5", "bytes=99-", "bytes=5-2"] {
+            let response = ranged_request(&config, "assets/companion-clip.mp4", raw);
+            assert_eq!(response.status(), StatusCode::OK, "raw={raw}");
+            assert_eq!(response.body(), b"0123456789", "raw={raw}");
+        }
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn falls_back_to_index_for_extensionless_route() {        let (config, root) = config_with_index("spa-fallback");
         let response = get(&config, "settings/profile");
         assert_eq!(response.status(), StatusCode::OK);
         assert!(String::from_utf8_lossy(response.body()).contains("index"));

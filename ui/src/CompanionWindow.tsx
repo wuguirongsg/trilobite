@@ -1,9 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
-import { Film, MessageCircle, Minimize2, Target, X } from "lucide-react";
+import { MessageCircle, Minimize2, Target, X } from "lucide-react";
 import { Suspense, lazy, useCallback, useEffect, useState } from "react";
-import CompanionClipsView from "./components/companion/CompanionClipsView";
 import CompanionWorkspace from "./components/companion/CompanionWorkspace";
-import { COMPANION_CLIPS, pickRandomClip } from "./components/companion/companionClips";
 import { voiceStateMeta } from "./components/companion/voiceSession";
 import { useCompanionVoiceSession } from "./components/companion/useCompanionVoiceSession";
 
@@ -78,10 +76,6 @@ export default function CompanionWindow() {
    */
   const [goalsOpen, setGoalsOpen] = useState(false);
   const [goalBadge, setGoalBadge] = useState({ pending: 0, proposed: false });
-  // 影片视图（REQ-158）：与「目标管理」互斥，当前片段留在窗口层，
-  // 这样挂件屏的「影片」页、标题栏导航和「换一条」共用同一套随机规则。
-  const [clipsOpen, setClipsOpen] = useState(false);
-  const [clipId, setClipId] = useState<string | null>(null);
   const [mode, setMode] = useState<WindowMode>(readStoredMode);
   // 语音会话（REQ-VOICE-FD-1）：轻点机器人开始听，说完一句自动交给 B。
   const voice = useCompanionVoiceSession();
@@ -99,27 +93,6 @@ export default function CompanionWindow() {
     setMode("expanded");
     await applyWindowMode("expanded");
   }, []);
-
-  // 当前片段：找不到就退回清单第一条，避免切到影片后是一片空白。
-  const clip = (clipId ? COMPANION_CLIPS.find((item) => item.id === clipId) : undefined) ?? COMPANION_CLIPS[0] ?? null;
-  const showClips = clipsOpen && clip !== null;
-
-  /**
-   * 随机换一段并切到影片视图（REQ-158）。
-   * 传当前 id 是为了不连着重放同一段；清单只有一段时它自然返回那一段。
-   */
-  const playRandomClip = useCallback(() => {
-    setGoalsOpen(false);
-    setClipsOpen(true);
-    const next = pickRandomClip(COMPANION_CLIPS, clipId ?? undefined);
-    if (next) setClipId(next.id);
-  }, [clipId]);
-
-  /** 挂件屏轻点「影片」：挑一段再展开成工作台——那块屏放不下播放器。 */
-  const playRandomClipFromWidget = useCallback(() => {
-    playRandomClip();
-    void exitCompact();
-  }, [playRandomClip, exitCompact]);
 
   // 进程重启后窗口由宿主按配置创建成展开尺寸，这里把上次的挂件形态补回去。
   useEffect(() => {
@@ -156,7 +129,7 @@ export default function CompanionWindow() {
     return (
       <main className="relative flex h-screen w-screen items-center justify-center overflow-hidden bg-transparent text-on-surface">
         <Suspense fallback={null}>
-          <CompanionRobot onExpand={() => void exitCompact()} onVoice={toggleVoice} onPlayClip={playRandomClipFromWidget} />
+          <CompanionRobot onExpand={() => void exitCompact()} onVoice={toggleVoice} />
         </Suspense>
         {voice.active && (
           <div
@@ -194,16 +167,13 @@ export default function CompanionWindow() {
           </div>
           <span className="companion-window__mode pointer-events-none">B ↔ A 协作</span>
           <nav className="companion-window__nav" aria-label="伙伴工作台页面">
-            <button type="button" aria-current={!goalsOpen && !clipsOpen ? "page" : undefined} onClick={() => { setClipsOpen(false); setGoalsOpen(false); }}>
+            <button type="button" aria-current={!goalsOpen ? "page" : undefined} onClick={() => setGoalsOpen(false)}>
               <MessageCircle size={14} />协作对话
             </button>
-            <button type="button" aria-current={goalsOpen ? "page" : undefined} onClick={() => { setClipsOpen(false); setGoalsOpen(true); }}>
+            <button type="button" aria-current={goalsOpen ? "page" : undefined} onClick={() => setGoalsOpen(true)}>
               <Target size={14} />目标管理
               {goalBadge.pending > 0 && <span className="companion-window__pending">待你决定 {goalBadge.pending}</span>}
               {goalBadge.proposed && <span className="companion-window__pending">待确认</span>}
-            </button>
-            <button type="button" aria-current={clipsOpen ? "page" : undefined} onClick={playRandomClip} title="随机放一段项目内置影片">
-              <Film size={14} />影片
             </button>
           </nav>
           <button
@@ -224,16 +194,8 @@ export default function CompanionWindow() {
             <X size={16} />
           </button>
         </header>
-        <div className="flex min-h-0 flex-1 flex-col">
-          {/* 切到影片时保留工作台挂载：对话草稿与滚动位置不该因为看了段片子就丢掉。 */}
-          <div className={showClips ? "hidden" : "min-h-0 flex-1"}>
-            <CompanionWorkspace goalsOpen={goalsOpen} onGoalsOpenChange={setGoalsOpen} onGoalBadge={setGoalBadge} />
-          </div>
-          {showClips && clip && (
-            <div className="min-h-0 flex-1">
-              <CompanionClipsView clip={clip} onNext={playRandomClip} />
-            </div>
-          )}
+        <div className="min-h-0 flex-1">
+          <CompanionWorkspace goalsOpen={goalsOpen} onGoalsOpenChange={setGoalsOpen} onGoalBadge={setGoalBadge} />
         </div>
       </div>
     </main>

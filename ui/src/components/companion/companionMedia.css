@@ -1,0 +1,15 @@
+/**
+ * 屏内影片的播放器实体（REQ-158）。
+ *
+ * 视频不上屏：它只作为屏幕 CanvasTexture 的帧源，由绘制层每帧 drawImage 进纹理。
+ * 所以这里把它压到 1px 且完全透明——既不让它占布局，也不让它接到挂件的手势。
+ */
+.companion-robot__media {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
