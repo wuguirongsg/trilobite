@@ -154,11 +154,45 @@ fn clamp_companion_window_into_screen(window: &tauri::WebviewWindow) {
     }
 }
 
-/// 把挂件窗口的尺寸拉回机身比例（REQ-158）。
+/**
+ * 给挂件加系统级的比例约束（macOS）。
+ *
+ * 拖动边缘时由 AppKit 实时把尺寸锁在 contentAspectRatio 上，四个边角都对、零延迟。
+ * 靠 Resized 事后纠正做不到这点：拖左上角时窗口会以左上角为锚点重新变尺寸，
+ * 用户看到的是左边缘跳回去，观感上就是「缩小之后拉不大」。
+ * 传 0×0 表示解除约束，工作台要保持自由比例。
+ */
+#[cfg(target_os = "macos")]
+fn set_companion_compact_aspect(window: &tauri::WebviewWindow, locked: bool) {
+    let Ok(handle) = window.ns_window() else {
+        return;
+    };
+    let size = if locked {
+        objc2_foundation::NSSize {
+            width: COMPANION_COMPACT_SIZE.0,
+            height: COMPANION_COMPACT_SIZE.1,
+        }
+    } else {
+        objc2_foundation::NSSize { width: 0.0, height: 0.0 }
+    };
+    // SAFETY: handle 是该窗口自己的 NSWindow 指针；setContentAspectRatio: 只改窗口属性，
+    // 不改我们持有的任何 Rust 引用。
+    unsafe {
+        let _: () = objc2::msg_send![
+            handle as *mut objc2::runtime::AnyObject,
+            setContentAspectRatio: size
+        ];
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn set_companion_compact_aspect(_window: &tauri::WebviewWindow, _locked: bool) {}
+
+/// 非 macOS 的兜底：没有系统级比例约束，只能在 Resized 之后把尺寸拉回来。
 ///
-/// 系统层没有跨平台的等比约束（macOS 的 contentAspectRatio 要额外 unsafe 调用），
-/// 只能在 Resized 之后纠正：拖动时右边缘会有一帧左右的追赶，但窗口不会停在长条形上。
-/// 拉成条形正是「放大后找不到拖回来的地方」的成因——边缘离机身越远，抓手越难命中。
+/// macOS 走 setContentAspectRatio，这里留空——两套约束同时存在会互相拉扯，
+/// 反而把用户刚拖出来的尺寸弹回旧值。
+#[cfg(not(target_os = "macos"))]
 fn keep_companion_compact_aspect(app: &tauri::AppHandle) {
     let Some(window) = app.get_webview_window("companion-control") else {
         return;
@@ -200,6 +234,9 @@ fn keep_companion_compact_aspect(app: &tauri::AppHandle) {
     let _ = window.set_size(tauri::LogicalSize::new(width, height));
 }
 
+#[cfg(target_os = "macos")]
+fn keep_companion_compact_aspect(_app: &tauri::AppHandle) {}
+
 /**
  * 切换伙伴窗口形态。展开态的最小尺寸是 960×640，直接 set_size 到挂件尺寸会被系统钳回，
  * 所以收起必须先解除最小尺寸约束；展开反过来要先放大再恢复约束，顺序不能换。
@@ -232,14 +269,9 @@ async fn set_companion_window_mode(app: tauri::AppHandle, mode: String) -> Resul
                 memory.compact_size = Some(COMPANION_COMPACT_SIZE);
             });
 
-            // 挂件允许等比缩放，但只能在默认尺寸的 1/2～2 倍之间（REQ-158）：
-            // 没有下界能拖成几像素的针尖，没有上界能盖住半个桌面。
-            window
-                .set_max_size(Some(tauri::LogicalSize::new(
-                    COMPANION_COMPACT_MAX.0,
-                    COMPANION_COMPACT_MAX.1,
-                )))
-                .map_err(|error| error.to_string())?;
+            // 顺序不能换：先设上限会把 1180 宽的窗口立刻钳到 236，随之而来的 Resized
+            // 会被记成「用户拖到了 2 倍」，默认尺寸就变大再也回不去了。
+            // 所以先下界 → 落回默认尺寸 → 最后才设上界（此时 118 远小于 236，不会触发钳制）。
             window
                 .set_min_size(Some(tauri::LogicalSize::new(
                     COMPANION_COMPACT_MIN.0,
@@ -252,6 +284,14 @@ async fn set_companion_window_mode(app: tauri::AppHandle, mode: String) -> Resul
                     COMPANION_COMPACT_SIZE.1,
                 ))
                 .map_err(|error| error.to_string())?;
+            window
+                .set_max_size(Some(tauri::LogicalSize::new(
+                    COMPANION_COMPACT_MAX.0,
+                    COMPANION_COMPACT_MAX.1,
+                )))
+                .map_err(|error| error.to_string())?;
+            // 系统级比例约束：拖动时由 AppKit 实时保持 118:102，拖任意一条边都成立。
+            set_companion_compact_aspect(&window, true);
             // 常驻挂件要压在其他窗口之上；展开回工作台时再取消。
             window
                 .set_always_on_top(true)
@@ -270,6 +310,8 @@ async fn set_companion_window_mode(app: tauri::AppHandle, mode: String) -> Resul
             window
                 .set_always_on_top(false)
                 .map_err(|error| error.to_string())?;
+            // 工作台要自由比例，先解除系统级等比约束再放大。
+            set_companion_compact_aspect(&window, false);
             // 先解除挂件的尺寸上限，否则 1180 宽的工作台会被钳回 236。
             window
                 .set_max_size(None::<tauri::LogicalSize<f64>>)
