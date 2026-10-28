@@ -288,6 +288,9 @@ fn mime_for(path: &Path) -> &'static str {
         Some("ttf") => "font/ttf",
         Some("otf") => "font/otf",
         Some("wasm") => "application/wasm",
+        // REQ-158：伙伴工作台要放项目内置短片，<video> 只认 video/* 才会解码。
+        Some("mp4" | "m4v") => "video/mp4",
+        Some("webm") => "video/webm",
         Some("txt") => "text/plain; charset=utf-8",
         _ => "application/octet-stream",
     }
@@ -329,6 +332,21 @@ mod tests {
             "text/javascript; charset=utf-8"
         );
         assert_eq!(response.body(), b"console.log(1)");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn serves_mp4_with_video_mime() {
+        // REQ-158：伙伴工作台的 <video> 走同一条资源协议，MIME 不对就整段播不出来。
+        let (config, root) = config_with_index("serve-clip");
+        std::fs::write(root.join("assets/companion-clip.mp4"), b"ftypisom").expect("clip");
+        let response = get(&config, "assets/companion-clip.mp4");
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.headers().get(header::CONTENT_TYPE).unwrap(),
+            "video/mp4"
+        );
+        assert_eq!(response.body(), b"ftypisom");
         let _ = std::fs::remove_dir_all(root);
     }
 

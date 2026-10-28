@@ -10,7 +10,7 @@
  * 当前状态在表情态跑马灯里已经能看到，不再单独占页。
  */
 
-export type ScreenPageId = "talk" | "decide" | "workspace";
+export type ScreenPageId = "talk" | "decide" | "video" | "workspace";
 
 export interface ScreenPage {
   id: ScreenPageId;
@@ -54,6 +54,8 @@ export function buildScreenPages(pendingDecisions: number): ScreenPage[] {
   const pages: ScreenPage[] = [{ id: "talk", label: "对话" }];
   const pending = Number.isFinite(pendingDecisions) ? Math.trunc(pendingDecisions) : 0;
   if (pending > 0) pages.push({ id: "decide", label: `待定${Math.min(9, pending)}` });
+  // 「影片」常驻：项目里内置片段，随机放一段是最轻量的「它在做点自己的事」。
+  pages.push({ id: "video", label: "影片" });
   pages.push({ id: "workspace", label: "工作台" });
   return pages;
 }

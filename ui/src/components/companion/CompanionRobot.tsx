@@ -1110,7 +1110,7 @@ function useCompanionMood(): { mood: RobotMood; pending: number } {
   return useMemo(() => ({ mood, pending }), [mood, pending]);
 }
 
-export default function CompanionRobot({ onExpand, onVoice }: { onExpand: () => void; onVoice: () => void }) {
+export default function CompanionRobot({ onExpand, onVoice, onPlayClip }: { onExpand: () => void; onVoice: () => void; onPlayClip: () => void }) {
   const { mood, pending } = useCompanionMood();
   const hoveredRef = useRef(false);
   const activityRef = useRef(performance.now());
@@ -1190,8 +1190,10 @@ export default function CompanionRobot({ onExpand, onVoice }: { onExpand: () => 
     setMenuOpen(false);
     // 「待定」与「工作台」都落到完整界面：这块屏只负责把人送过去。
     if (page?.id === "talk") onVoice();
+    // 「影片」也进完整界面，但顺手随机挑一段放上（REQ-158）：屏太小，播放交给工作台。
+    else if (page?.id === "video") onPlayClip();
     else onExpand();
-  }, [menuOpen, onVoice, onExpand, pages, pageIndex]);
+  }, [menuOpen, onVoice, onExpand, onPlayClip, pages, pageIndex]);
 
   /**
    * 上下滑动：表情态进菜单，菜单态翻页，第一页继续下滑退回表情。

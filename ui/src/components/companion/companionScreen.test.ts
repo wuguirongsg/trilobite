@@ -13,13 +13,19 @@ import {
 
 describe("screen pages", () => {
   it("hides the pending page when nothing awaits a decision", () => {
-    expect(buildScreenPages(0).map((page) => page.id)).toEqual(["talk", "workspace"]);
+    expect(buildScreenPages(0).map((page) => page.id)).toEqual(["talk", "video", "workspace"]);
   });
 
   it("inserts the pending page with a clamped count", () => {
     const pages = buildScreenPages(12);
-    expect(pages.map((page) => page.id)).toEqual(["talk", "decide", "workspace"]);
+    expect(pages.map((page) => page.id)).toEqual(["talk", "decide", "video", "workspace"]);
     expect(pages[1].label).toBe("待定9");
+  });
+
+  it("keeps the video page right before the workspace exit", () => {
+    const pages = buildScreenPages(3);
+    expect(pages[pages.length - 2]?.id).toBe("video");
+    expect(pages[pages.length - 1]?.id).toBe("workspace");
   });
 
   it("keeps every label within the four-character budget the screen can draw", () => {
