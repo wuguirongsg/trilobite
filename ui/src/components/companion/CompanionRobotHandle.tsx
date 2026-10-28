@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { LONG_PRESS_MS, resolveSwipe, type SwipeDirection } from "./companionScreen";
+import { LONG_PRESS_MS, resolveSwipe, swipeThreshold, type SwipeDirection } from "./companionScreen";
 
 /**
  * 屏幕手势层（REQ-157）。
@@ -106,7 +106,12 @@ export default function CompanionRobotHandle({
         onPointerMove={(event) => {
           const start = origin.current;
           if (!start || start.id !== event.pointerId || !(event.buttons & 1)) return;
-          const direction = resolveSwipe(event.clientX - start.x, event.clientY - start.y);
+          // 阈值跟着屏幕高度走：窗口能缩放到 1/2～2 倍，固定像素在大尺寸下会过于敏感。
+          const direction = resolveSwipe(
+            event.clientX - start.x,
+            event.clientY - start.y,
+            swipeThreshold(event.currentTarget.clientHeight),
+          );
           if (direction === "none") return;
           // 一次按下只翻一页：屏高 49px，连续滑动很容易一滑翻掉好几页。
           origin.current = null;

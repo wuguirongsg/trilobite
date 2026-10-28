@@ -51,6 +51,9 @@ describe("robot screen gestures", () => {
     button = host.querySelector(".companion-robot__screen")!;
     button.setPointerCapture = vi.fn();
     button.releasePointerCapture = vi.fn();
+    // jsdom 不做布局，clientHeight 恒为 0；按真实挂件屏高喂进去，
+    // 让滑动阈值走与真机一致的分支（49 × 0.12 ≈ 5.9px）。
+    Object.defineProperty(button, "clientHeight", { value: 49, configurable: true });
   });
 
   afterEach(async () => {

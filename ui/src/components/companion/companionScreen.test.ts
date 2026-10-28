@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   SCREEN_LABEL_MAX,
+  SWIPE_MIN_THRESHOLD,
   buildScreenPages,
   clampPage,
   easeOutCubic,
   resolveSwipe,
   stepMenu,
   stepPage,
+  swipeThreshold,
 } from "./companionScreen";
 
 describe("screen pages", () => {
@@ -105,5 +107,23 @@ describe("swipe easing", () => {
     expect(easeOutCubic(-1)).toBe(0);
     expect(easeOutCubic(2)).toBe(1);
     expect(easeOutCubic(Number.NaN)).toBe(1);
+  });
+});
+
+
+describe("swipe threshold scaling", () => {
+  it("keeps the minimum threshold when the screen height is unknown", () => {
+    expect(swipeThreshold(0)).toBe(SWIPE_MIN_THRESHOLD);
+    expect(swipeThreshold(Number.NaN)).toBe(SWIPE_MIN_THRESHOLD);
+  });
+
+  it("scales with the screen height so a doubled widget is not over-sensitive", () => {
+    expect(swipeThreshold(50)).toBeCloseTo(6);
+    expect(swipeThreshold(100)).toBeCloseTo(12);
+    expect(swipeThreshold(200)).toBeCloseTo(24);
+  });
+
+  it("never drops below the minimum on a shrunken screen", () => {
+    expect(swipeThreshold(20)).toBe(SWIPE_MIN_THRESHOLD);
   });
 });

@@ -106,12 +106,17 @@ async fn show_quick_capture_window(app: tauri::AppHandle) {
 const COMPANION_EXPANDED_SIZE: (f64, f64) = (1180.0, 780.0);
 const COMPANION_EXPANDED_MIN: (f64, f64) = (960.0, 640.0);
 const COMPANION_COMPACT_SIZE: (f64, f64) = (118.0, 102.0);
+/// 挂件允许缩放的边界：默认尺寸的 1/2 与 2 倍（REQ-158）。
+const COMPANION_COMPACT_MIN: (f64, f64) = (59.0, 51.0);
+const COMPANION_COMPACT_MAX: (f64, f64) = (236.0, 204.0);
 
 #[derive(Default)]
 struct CompanionWindowMemory {
     expanded_size: Option<(f64, f64)>,
     /// 物理坐标，与 outer_position 口径一致，避免跨缩放比时错位。
     expanded_position: Option<(i32, i32)>,
+    /// 挂件态上一次合法的等比尺寸，用来判断用户拖的是宽边还是高边。
+    compact_size: Option<(f64, f64)>,
     compact: bool,
 }
 
@@ -149,6 +154,52 @@ fn clamp_companion_window_into_screen(window: &tauri::WebviewWindow) {
     }
 }
 
+/// 把挂件窗口的尺寸拉回机身比例（REQ-158）。
+///
+/// 系统层没有跨平台的等比约束（macOS 的 contentAspectRatio 要额外 unsafe 调用），
+/// 只能在 Resized 之后纠正：拖动时右边缘会有一帧左右的追赶，但窗口不会停在长条形上。
+/// 拉成条形正是「放大后找不到拖回来的地方」的成因——边缘离机身越远，抓手越难命中。
+fn keep_companion_compact_aspect(app: &tauri::AppHandle) {
+    let Some(window) = app.get_webview_window("companion-control") else {
+        return;
+    };
+    let (compact, previous) = companion_window_memory(|memory| (memory.compact, memory.compact_size));
+    if !compact {
+        // 工作台是自由比例：那里的内容是三列布局，等比反而不好用。
+        return;
+    }
+    let Ok(size) = window.inner_size() else {
+        return;
+    };
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let current = (
+        f64::from(size.width) / scale,
+        f64::from(size.height) / scale,
+    );
+    let aspect = COMPANION_COMPACT_SIZE.0 / COMPANION_COMPACT_SIZE.1;
+    let previous = previous.unwrap_or(COMPANION_COMPACT_SIZE);
+
+    // 被拖得更多的那条边决定目标尺寸：拖宽就按宽算高，拖高就按高算宽。
+    let width_delta = ((current.0 - previous.0) / previous.0).abs();
+    let height_delta = ((current.1 - previous.1) / previous.1).abs();
+    let width = if width_delta >= height_delta {
+        current.0
+    } else {
+        current.1 * aspect
+    };
+    let width = width.clamp(COMPANION_COMPACT_MIN.0, COMPANION_COMPACT_MAX.0);
+    let height = width / aspect;
+
+    // 已经在比例上就别再碰窗口，否则每次 Resized 都会再触发一次自己的纠正。
+    if (width - current.0).abs() < 0.5 && (height - current.1).abs() < 0.5 {
+        companion_window_memory(|memory| memory.compact_size = Some(current));
+        return;
+    }
+
+    companion_window_memory(|memory| memory.compact_size = Some((width, height)));
+    let _ = window.set_size(tauri::LogicalSize::new(width, height));
+}
+
 /**
  * 切换伙伴窗口形态。展开态的最小尺寸是 960×640，直接 set_size 到挂件尺寸会被系统钳回，
  * 所以收起必须先解除最小尺寸约束；展开反过来要先放大再恢复约束，顺序不能换。
@@ -178,10 +229,22 @@ async fn set_companion_window_mode(app: tauri::AppHandle, mode: String) -> Resul
                     memory.expanded_position = position.map(|point| (point.x, point.y));
                 }
                 memory.compact = true;
+                memory.compact_size = Some(COMPANION_COMPACT_SIZE);
             });
 
+            // 挂件允许等比缩放，但只能在默认尺寸的 1/2～2 倍之间（REQ-158）：
+            // 没有下界能拖成几像素的针尖，没有上界能盖住半个桌面。
             window
-                .set_min_size(None::<tauri::LogicalSize<f64>>)
+                .set_max_size(Some(tauri::LogicalSize::new(
+                    COMPANION_COMPACT_MAX.0,
+                    COMPANION_COMPACT_MAX.1,
+                )))
+                .map_err(|error| error.to_string())?;
+            window
+                .set_min_size(Some(tauri::LogicalSize::new(
+                    COMPANION_COMPACT_MIN.0,
+                    COMPANION_COMPACT_MIN.1,
+                )))
                 .map_err(|error| error.to_string())?;
             window
                 .set_size(tauri::LogicalSize::new(
@@ -206,6 +269,10 @@ async fn set_companion_window_mode(app: tauri::AppHandle, mode: String) -> Resul
 
             window
                 .set_always_on_top(false)
+                .map_err(|error| error.to_string())?;
+            // 先解除挂件的尺寸上限，否则 1180 宽的工作台会被钳回 236。
+            window
+                .set_max_size(None::<tauri::LogicalSize<f64>>)
                 .map_err(|error| error.to_string())?;
             window
                 .set_size(tauri::LogicalSize::new(
@@ -379,14 +446,17 @@ fn show_companion_control(app: &tauri::AppHandle) {
                 .build()
             {
                 Ok(window) => {
-                    window.on_window_event(move |event| {
-                        if let WindowEvent::CloseRequested { api, .. } = event {
+                    window.on_window_event(move |event| match event {
+                        WindowEvent::CloseRequested { api, .. } => {
                             api.prevent_close();
                             let _ = close_handle.emit("voice-window-hidden", "companion-control");
                             if let Some(window) = close_handle.get_webview_window("companion-control") {
                                 let _ = window.hide();
                             }
                         }
+                        // 挂件只允许等比缩放（REQ-158）：拖动边缘后立刻把比例拉回来。
+                        WindowEvent::Resized(_) => keep_companion_compact_aspect(&close_handle),
+                        _ => {}
                     });
                     Some(window)
                 }

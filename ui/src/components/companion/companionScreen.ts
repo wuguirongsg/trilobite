@@ -34,6 +34,19 @@ const HORIZONTAL_BIAS = 1.2;
 export const LONG_PRESS_MS = 500;
 
 /**
+ * 滑动阈值按屏幕高度取比例：挂件可以缩放到默认的 1/2～2 倍，
+ * 固定 6px 在放大到 2 倍时只占屏高 2.5%，手一抖就被判成翻页。
+ */
+export const SWIPE_HEIGHT_RATIO = 0.12;
+export const SWIPE_MIN_THRESHOLD = 4;
+
+/** 按当前屏幕高度算滑动阈值；高度取不到（0 或非法值）时退回最小值。 */
+export function swipeThreshold(screenHeight: number): number {
+  if (!Number.isFinite(screenHeight) || screenHeight <= 0) return SWIPE_MIN_THRESHOLD;
+  return Math.max(SWIPE_MIN_THRESHOLD, screenHeight * SWIPE_HEIGHT_RATIO);
+}
+
+/**
  * 菜单页列表。待定决策数大于 0 时才插入一页，避免常驻一个恒为 0 的入口；
  * 数量封顶 9，不然「待定12」四个字就把标签挤爆了。
  */
