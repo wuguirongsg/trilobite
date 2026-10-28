@@ -36,7 +36,7 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
-- [2026-10-28] [VERIFY·待修复] 伙伴任务期间15:32宿主闪退：主线程AppKit鼠标缩放SIGTRAP；展开工作台显式setContentAspectRatio(0×0)与上游同栈缺陷高度吻合，另有async command直接操作NSWindow线程边界问题。建议正常resize increments解除约束并主线程调用；未改运行代码/未做原生复现，见 `docs/testing/2026-10-28-companion-window-crash.md`。
+- [2026-10-28] [用户·FIX/implemented] 伙伴任务期间15:32宿主AppKit缩放闪退：展开改用1×1缩放步长解除比例，移除零aspect setter；整次切换主线程串行并等待回执/传回错误。Rust检查、伙伴34项/3ignored、原生AppKit100次切换及300次尺寸调整通过；完整Host鼠标拖边回归待重启确认，features不变，见 `docs/testing/2026-10-28-companion-window-crash.md`。
 
 - [2026-10-28] [用户·FIX/implemented] 粉色灯带与光晕仅在实际睡眠闭眼时显示；清醒、困倦、唤醒和菜单时完全隐藏，沿用睡眠柔和呼吸/屏内范围。45项/TS/构建及WebGL六状态确认，原生观感待确认；见 `docs/testing/2026-10-28-companion-indigo-eyes.md`。
 

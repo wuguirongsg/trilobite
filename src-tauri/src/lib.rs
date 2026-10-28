@@ -160,33 +160,44 @@ fn clamp_companion_window_into_screen(window: &tauri::WebviewWindow) {
  * 拖动边缘时由 AppKit 实时把尺寸锁在 contentAspectRatio 上，四个边角都对、零延迟。
  * 靠 Resized 事后纠正做不到这点：拖左上角时窗口会以左上角为锚点重新变尺寸，
  * 用户看到的是左边缘跳回去，观感上就是「缩小之后拉不大」。
- * 传 0×0 表示解除约束，工作台要保持自由比例。
+ * 工作台用 1×1 的缩放步长解除比例约束，不能主动把比例设为 0×0：
+ * AppKit 会在之后的原生拖动缩放中触发 SIGTRAP（SDL #14229）。
  */
 #[cfg(target_os = "macos")]
-fn set_companion_compact_aspect(window: &tauri::WebviewWindow, locked: bool) {
-    let Ok(handle) = window.ns_window() else {
-        return;
-    };
-    let size = if locked {
-        objc2_foundation::NSSize {
-            width: COMPANION_COMPACT_SIZE.0,
-            height: COMPANION_COMPACT_SIZE.1,
-        }
-    } else {
-        objc2_foundation::NSSize { width: 0.0, height: 0.0 }
-    };
-    // SAFETY: handle 是该窗口自己的 NSWindow 指针；setContentAspectRatio: 只改窗口属性，
-    // 不改我们持有的任何 Rust 引用。
+fn set_companion_compact_aspect(window: &tauri::WebviewWindow, locked: bool) -> Result<(), String> {
+    let _main_thread = objc2::MainThreadMarker::new()
+        .ok_or_else(|| "伙伴窗口缩放约束必须在主线程修改".to_string())?;
+    let handle = window.ns_window().map_err(|error| error.to_string())?;
+    // SAFETY: 当前位于主线程，handle 是仍由 window 持有的 NSWindow 指针。
     unsafe {
-        let _: () = objc2::msg_send![
-            handle as *mut objc2::runtime::AnyObject,
-            setContentAspectRatio: size
-        ];
+        if locked {
+            let size = objc2_foundation::NSSize {
+                width: COMPANION_COMPACT_SIZE.0,
+                height: COMPANION_COMPACT_SIZE.1,
+            };
+            let _: () = objc2::msg_send![
+                handle as *mut objc2::runtime::AnyObject,
+                setContentAspectRatio: size
+            ];
+        } else {
+            // 比例与缩放步长互斥；恢复正常步长即可清除等比约束。
+            let increments = objc2_foundation::NSSize {
+                width: 1.0,
+                height: 1.0,
+            };
+            let _: () = objc2::msg_send![
+                handle as *mut objc2::runtime::AnyObject,
+                setContentResizeIncrements: increments
+            ];
+        }
     }
+    Ok(())
 }
 
 #[cfg(not(target_os = "macos"))]
-fn set_companion_compact_aspect(_window: &tauri::WebviewWindow, _locked: bool) {}
+fn set_companion_compact_aspect(_window: &tauri::WebviewWindow, _locked: bool) -> Result<(), String> {
+    Ok(())
+}
 
 /// 非 macOS 的兜底：没有系统级比例约束，只能在 Resized 之后把尺寸拉回来。
 ///
@@ -243,11 +254,23 @@ fn keep_companion_compact_aspect(_app: &tauri::AppHandle) {}
  */
 #[tauri::command]
 async fn set_companion_window_mode(app: tauri::AppHandle, mode: String) -> Result<(), String> {
+    // async command 在工作线程执行。整次切换在主线程内有序完成，尤其不能
+    // 从工作线程直接向裸 NSWindow 指针发送 AppKit 消息。
+    let (sender, receiver) = tokio::sync::oneshot::channel();
+    let handle = app.clone();
+    app.run_on_main_thread(move || {
+        let _ = sender.send(apply_companion_window_mode(&handle, &mode));
+    })
+    .map_err(|error| error.to_string())?;
+    receiver.await.map_err(|error| error.to_string())?
+}
+
+fn apply_companion_window_mode(app: &tauri::AppHandle, mode: &str) -> Result<(), String> {
     let window = app
         .get_webview_window("companion-control")
         .ok_or_else(|| "伙伴窗口尚未创建".to_string())?;
 
-    match mode.as_str() {
+    match mode {
         "compact" => {
             let scale = window.scale_factor().unwrap_or(1.0);
             let size = window
@@ -291,7 +314,7 @@ async fn set_companion_window_mode(app: tauri::AppHandle, mode: String) -> Resul
                 )))
                 .map_err(|error| error.to_string())?;
             // 系统级比例约束：拖动时由 AppKit 实时保持 118:102，拖任意一条边都成立。
-            set_companion_compact_aspect(&window, true);
+            set_companion_compact_aspect(&window, true)?;
             // 常驻挂件要压在其他窗口之上；展开回工作台时再取消。
             window
                 .set_always_on_top(true)
@@ -311,7 +334,7 @@ async fn set_companion_window_mode(app: tauri::AppHandle, mode: String) -> Resul
                 .set_always_on_top(false)
                 .map_err(|error| error.to_string())?;
             // 工作台要自由比例，先解除系统级等比约束再放大。
-            set_companion_compact_aspect(&window, false);
+            set_companion_compact_aspect(&window, false)?;
             // 先解除挂件的尺寸上限，否则 1180 宽的工作台会被钳回 236。
             window
                 .set_max_size(None::<tauri::LogicalSize<f64>>)

@@ -1,4 +1,6 @@
 # 决策索引
+[2026-10-28 15:43] FIX 伙伴AppKit缩放闪退：展开用1×1步长解除比例，切换整体调度主线程并等真实完成、传播原生错误；Rust检查/伙伴34项3ignored及AppKit100次切换/300次尺寸调整通过。完整Host鼠标拖边待重启复测，features不变 → ../../docs/testing/2026-10-28-companion-window-crash.md
+
 [2026-10-28 15:35] VERIFY 伙伴运行时闪退定位为AppKit原生鼠标缩放SIGTRAP；展开时显式零aspect ratio与SDL上游同栈问题高度吻合，另发现裸NSWindow调用未调度主线程。仅排查/记录，运行代码及features不变，原生复现与修复待办 → ../../docs/testing/2026-10-28-companion-window-crash.md
 
 [2026-10-28 14:03] FIX 灯带/光晕仅随实际绘制的睡眠闭眼显示，屏幕优先更新共享ref后同帧控制；清醒/困倦/唤醒/菜单全部归零，减少动态仅睡眠柔亮。45项/TS/构建及真实WebGL六状态验证通过，features不变 → ../../docs/testing/2026-10-28-companion-indigo-eyes.md

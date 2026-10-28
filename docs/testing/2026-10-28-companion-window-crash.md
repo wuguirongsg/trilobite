@@ -1,6 +1,8 @@
 # 伙伴任务期间桌面闪退排查（VERIFY）
 
-状态：已定位高置信度原因，未修改运行代码，未完成原生复现/修复验收。
+状态：FIX/implemented。已修复零比例 setter 和 AppKit 线程边界，编译/伙伴回归/原生 AppKit 属性及尺寸切换验证通过；完整应用鼠标拖边验收待重启后确认。
+
+以下排查代码行号对应修复前版本。
 
 ## 崩溃证据
 
@@ -30,3 +32,22 @@ Apple [contentAspectRatio](https://developer.apple.com/documentation/appkit/nswi
 3. 先用空闲窗口复现/验证，再在单个伙伴目标运行时回归，不用模型任务是否成功替代窗口验收。
 
 本次只读核对报告、代码及上游资料；未启动/停止伙伴任务，未改用户状态库，未改功能完成状态。工作区原有 `sidecar/tlb_agent/tools/advanced.py`、`sandbox_common.py` 改动保持原样。
+
+
+## 15:43 修复与验证
+
+implemented：
+
+- 展开时改为 `setContentResizeIncrements: NSSize(1, 1)`，不再主动向 `setContentAspectRatio:` 写零；挂件仍使用 118:102。
+- async IPC 命令经 `run_on_main_thread` 将整次形态切换提交到主线程，以 oneshot 等待真实完成并传回错误，保持约束/尺寸/位置操作顺序。
+- 原生比例 helper 增加 MainThreadMarker 校验；ns_window 取得失败和线程错误不再静默吞掉。
+
+验证：
+
+- `rtk cargo check -p tlb-tauri --locked --offline`：通过（现有非相关 warnings）。
+- `rtk cargo test -p tlb-tauri --lib companion --locked --offline`：34 passed / 3 ignored。首次外层沙箱中 6 项隔离测试因 sandbox-exec 无法嵌套失败；允许该测试调用后同命令全部通过。
+- 原生 Swift/AppKit 探针 `/tmp/trilobite-window-resize-probe.swift`：主线程创建独立无显示 NSWindow，100 次设置挂件比例→恢复 1×1 步长→展开。每次断言 contentAspectRatio 已回到零（由步长 setter 内部清除），步长为 1×1；300 次分别改变宽高的 content size 精确匹配。进程正常退出。此探针验证原生 API 行为，不等同于完整应用鼠标拖动回归。
+- `rtk cargo build -p tlb-tauri --bin tlb-tauri --locked --offline`：通过，新桌面二进制已构建（11 项既有 warnings）。
+- `git diff --check`：通过。
+
+原生验收仍待：完整退出并重新启动新 Host，伙伴工作台/挂件往返后拖动边缘和四角，观察不崩溃、挂件保持比例及工作台自由缩放；随后单目标运行回归。不会自动启动用户目标。
