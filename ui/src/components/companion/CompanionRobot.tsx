@@ -49,8 +49,9 @@ const TEXTURE_WIDTH = 384;
 const TEXTURE_HEIGHT = 276;
 const FONT_STACK = '-apple-system, "PingFang SC", "Hiragino Sans GB", sans-serif';
 const MARQUEE_SPEED = 100;
-/** 眼睛与灯带共用用户指定的深蓝紫主题色。 */
+/** 眼睛保留深蓝紫；外圈灯带独立使用粉色呼吸光。 */
 const ROBOT_ACCENT = "#5B12FF";
+const LED_ACCENT = "#FF4DF2";
 
 /**
  * 菜单标签字号（纹理像素）。纹理 384 宽映射到屏上 69.7 逻辑 px，
@@ -703,7 +704,7 @@ function paintScreen(
   const height = surface.canvas.height;
   const palette = ledPalette(mood.emotion);
   const tone = mood.attention ? "#ffb454" : toneOf(palette);
-  // 眼睛和灯带固定主题色，告警仍由眼型和状态文案表达。
+  // 眼睛固定深蓝紫，告警仍由眼型和状态文案表达。
   const eyeTone = ROBOT_ACCENT;
 
   ctx.clearRect(0, 0, width, height);
@@ -904,16 +905,18 @@ function RobotShell({
       group.rotation.z = reducedMotion ? 0 : Math.sin(elapsed * 0.65) * 0.018;
     }
 
+    // 四秒一轮，从完全透明亮起再淡出；灯带和补光同相，暗部不残留颜色。
+    const breath = reducedMotion ? 0.65 : (1 - Math.cos(elapsed * Math.PI / 2)) / 2;
     if (ledRef.current) {
-      const pulse = 1.05 + Math.sin(elapsed * 2.6) * 0.26;
-      ledRef.current.color.set(ROBOT_ACCENT);
-      ledRef.current.emissive.set(ROBOT_ACCENT);
-      ledRef.current.emissiveIntensity = pulse * Math.min(2.4, 0.6 + palette.intensity * 0.4);
+      ledRef.current.color.set(LED_ACCENT);
+      ledRef.current.emissive.set(LED_ACCENT);
+      ledRef.current.opacity = breath;
+      ledRef.current.emissiveIntensity = breath * Math.min(2.4, 0.6 + palette.intensity * 0.4);
     }
 
     if (glowRef.current) {
-      glowRef.current.color.set(ROBOT_ACCENT);
-      glowRef.current.intensity = palette.intensity * (0.85 + Math.sin(elapsed * 3.1) * 0.15);
+      glowRef.current.color.set(LED_ACCENT);
+      glowRef.current.intensity = palette.intensity * breath;
     }
   });
 
@@ -1000,15 +1003,18 @@ function RobotShell({
         <mesh geometry={geometries.led} position={[0, 0, LED.z - LED.depth / 2]}>
           <meshStandardMaterial
             ref={ledRef}
-            color={ROBOT_ACCENT}
-            emissive={ROBOT_ACCENT}
-            emissiveIntensity={1.6}
+            color={LED_ACCENT}
+            emissive={LED_ACCENT}
+            emissiveIntensity={0}
+            transparent
+            opacity={0}
+            depthWrite={false}
             toneMapped={false}
             side={THREE.DoubleSide}
           />
         </mesh>
 
-        <pointLight ref={glowRef} position={[0, 0, 1.15]} distance={4} decay={2} />
+        <pointLight ref={glowRef} color={LED_ACCENT} intensity={0} position={[0, 0, 1.15]} distance={4} decay={2} />
       </group>
     </>
   );
