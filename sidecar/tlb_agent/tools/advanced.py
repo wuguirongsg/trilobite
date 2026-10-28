@@ -136,7 +136,7 @@ def python_repl(code: str, purpose: str = "") -> str:
     result: dict = {"output": "", "error": None}
 
     def _run() -> None:
-        maybe_setup_matplotlib(code)
+        # 字体配置留给子进程 worker：主线程同步扫描系统字体会显著超过 10s 预算
         output, error = exec_sandboxed(code, safe_builtins)
         result["output"] = output
         result["error"] = error

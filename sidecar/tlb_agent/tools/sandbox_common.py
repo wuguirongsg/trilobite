@@ -17,6 +17,14 @@ SAFE_BUILTIN_NAMES = {
     "min", "next", "oct", "ord", "pow", "print", "range", "repr", "reversed",
     "round", "set", "slice", "sorted", "str", "sum", "tuple", "type", "zip",
     "True", "False", "None",
+    # 异常类：缺失会让沙箱内任何 try/except 直接 NameError
+    "ArithmeticError", "AssertionError", "AttributeError", "EOFError",
+    "Exception", "FileNotFoundError", "ImportError", "IndexError",
+    "KeyError", "LookupError", "MemoryError", "ModuleNotFoundError",
+    "NameError", "NotImplementedError", "OSError", "OverflowError",
+    "PermissionError", "RuntimeError", "StopIteration", "TimeoutError",
+    "TypeError", "UnicodeDecodeError", "UnicodeEncodeError", "UnicodeError",
+    "ValueError", "ZeroDivisionError",
 }
 
 _SOLVER_INSTALL_HINT = (
