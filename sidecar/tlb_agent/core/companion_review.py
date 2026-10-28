@@ -6,6 +6,7 @@ import time
 
 from pydantic import BaseModel, Field
 from typing import Literal
+from tlb_agent.core.companion_management import MANAGER_GUIDE, ManagerDecision
 
 
 class DispatchReview(BaseModel):
@@ -14,6 +15,7 @@ class DispatchReview(BaseModel):
     public_update: str = Field(min_length=1, max_length=2000)
     message: str = Field(default='', max_length=16000, description='Complete updated A instruction when dispatching; include relevant new user requirements, scope and evidence expectations.')
     next_check_seconds: int = Field(default=300, ge=60, le=3600)
+    management: ManagerDecision | None = None
 
 
 class TaskReview(BaseModel):
@@ -23,6 +25,7 @@ class TaskReview(BaseModel):
     message: str = Field(default='', max_length=16000)
     wake_condition: str = Field(default='', max_length=1000)
     next_check_seconds: int = Field(default=300, ge=60, le=3600)
+    management: ManagerDecision | None = None
 
 
 REVIEW_GUIDE = (
@@ -39,6 +42,7 @@ REVIEW_GUIDE = (
     '有不确定副作用先等执行结束并核对。修订message必须是完整新指令，项目/权限/完成标准不扩大。'
     '重大方向变化向用户说明，普通技术问题自主诊断；每次复审只做一次有界决策。'
 )
+REVIEW_GUIDE += MANAGER_GUIDE
 
 
 class ReviewStore:

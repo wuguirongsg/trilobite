@@ -9,6 +9,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from tlb_agent.core.companion_work_ledger import check_phase, encoded, WORK_REQUEST_KEY_MAX_CHARS
+from tlb_agent.core.companion_management import MANAGER_GUIDE
 
 PROCEDURE_REASON_MAX_CHARS = 2000
 
@@ -17,7 +18,7 @@ class GoalProcedure(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     approach: str = Field(min_length=1, max_length=6000, description='Concrete workflow, steps and B/A responsibilities; Markdown allowed')
     information_sources: list[str] = Field(min_length=1, max_length=12)
-    actions: list[str] = Field(min_length=1, max_length=12, description='Actions within existing authorization; mention matters needing user direction')
+    actions: list[str] = Field(min_length=1, max_length=12, description='B decides and assigns routine authorized actions; only genuine major direction or authority changes need user decisions')
     deliverables: list[str] = Field(min_length=1, max_length=12)
     verification: str = Field(min_length=1, max_length=3000)
     mode: Literal['once', 'periodic', 'continuous']
@@ -49,6 +50,7 @@ PROCEDURE_GUIDE = (
     '来源和工具不可用时明确调查/等待，不编造已接入能力。流程不改变主目标，不产生额外授权。'
     '保持方法简明；用户后续可调整。常规已授权工作无需逐项审批。不要输出隐藏思维链。'
 )
+PROCEDURE_GUIDE += MANAGER_GUIDE
 PREPARATION_GUIDE = (
     '本轮是目标流程准备轮：只进行形成工作方法所需的有限调查和技能检索，不落实业务修改/对外动作或派发任务。'
     '结合用户目标、已有技能/模板和可用工具说明具体方法，接下来由系统持久发布流程给用户。'

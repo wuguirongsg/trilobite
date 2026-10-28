@@ -37,6 +37,53 @@ def append(messages, goal, content='当前目标要求'):
                                 idempotency_key=content, project_id=None, binding_version=None)
 
 
+def test_user_requirements_are_pinned_apart_from_repeated_b_questions_and_future_turns(env):
+    messages, goals, _, _, roots = env
+    goal = roots[0]
+    first = append(messages, goal, '请改成单行滚动输入')
+    for i in range(30):
+        messages.append_agent(conversation_id=first['conversation_id'], task_id=None, channel='user_b',
+            sender='agent_b', kind='goal_update', content='等你选择禁用还是排队', idempotency_key=f'old-choice:{i}')
+    now = append(messages, goal, '进度如何')
+    append(messages, goal, '稍后新增的需求')
+    append(messages, roots[1], '另一个目标的需求')
+    context = CompanionBProcessor(messages)._context_envelope(now['conversation_id'], now)
+    assert '请改成单行滚动输入' not in str(context['messages'])
+    requirements = context['management_context']['user_requirements']
+    assert [(r['source'], r['content']) for r in requirements] == [
+        ('user', '请改成单行滚动输入'), ('user', '进度如何')]
+    # A new root revision starts a clean phase, not a new authorization from old chat.
+    current = goals.save_user(goal_id=goal['goal_id'], version=goal['version'],
+                              statement='新方向', success_signal='新验证')
+    fresh = append(messages, current, '新阶段要求')
+    new_context = CompanionBProcessor(messages)._context_envelope(fresh['conversation_id'], fresh)
+    assert [r['content'] for r in new_context['management_context']['user_requirements']] == ['新阶段要求']
+
+
+def test_manager_choice_survives_goal_queue_ack_and_is_idempotent_while_paused(env):
+    from tlb_agent.core.companion_management import ManagerDecision, management_context
+    from tlb_agent.core.companion_work_ledger import WorkLedger
+    messages, goals, _, _, roots = env
+    goal = goals.control(roots[0]['goal_id'], roots[0]['version'], 'pause')
+    trigger = append(messages, goal, '按要求改输入区')
+    choice = ManagerDecision(category='self_decided', topic='输入方式', decision='采用单行排队输入',
+        basis='现有串行队列可复用', next_step='目标恢复后核对并交A')
+    selected = BDecision(action='both', reply_user='采用单行排队输入并验证边界情况', objective='输入区实现',
+                         success_signal='交互测试通过', message_a='实现输入区', management=choice)
+    processor = CompanionBProcessor(messages)
+    with bind_speech_phase(goal['goal_id'], goal['phase_id']):
+        processor._apply(trigger, selected)
+        processor._apply(trigger, selected)
+    replies = messages.goal_context(goal['goal_id'], goal['phase_id'])
+    assert '采用单行排队输入并验证边界情况' in replies[-1]['content']
+    assert messages.recent_tasks(trigger['conversation_id']) == []
+    assert goals.goal(goal['goal_id'])['status'] == 'paused'
+    ledger = WorkLedger(goals).index(goal['goal_id'], goal['phase_id'])['entries']
+    records = [e for e in ledger if e['summary'].startswith('B决策：')]
+    assert len(records) == 1
+    assert management_context(goals, goal)['recent_b_decisions'][0]['management']['decision'] == choice.decision
+
+
 def linked_task(messages, goals, goal, parent=HOME_CONVERSATION_ID):
     node = goals.add_plan(goal['goal_id'], goal['version'], [{'key': 'step', 'title': goal['statement'],
         'success_signal': '验证通过', 'project_id': 'p'}], [], '计划', set())[0]

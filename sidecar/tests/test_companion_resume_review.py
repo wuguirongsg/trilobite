@@ -260,6 +260,112 @@ def test_late_wait_write_cannot_overwrite_an_explicit_user_resume(env):
     assert env.runtime.store.goal(env.goal['goal_id'])['stage'] == 'reconcile'
 
 
+def manager_choice(**changes):
+    from tlb_agent.core.companion_management import ManagerDecision
+    return ManagerDecision(**{'category': 'self_decided', 'topic': '实现与验证顺序',
+        'decision': '复用现有接口并补充边界测试', 'basis': '当前接口可支持要求',
+        'next_step': '交A实现并回传证据', **changes})
+
+
+def test_selected_routine_option_enters_react_and_delegates_instead_of_asking_user(env, monkeypatch):
+    from tlb_agent.core.companion_management import management_context
+    calls = []
+    async def model(_sid, _cfg, schema, _guide, payload):
+        calls.append(schema)
+        if schema is DispatchReview:
+            return DispatchReview(action='wait', reason='已选实现方式', public_update='采用现有接口',
+                                  management=manager_choice())
+        assert payload['current_tools'][0]['ok']
+        return GoalCycleDecision(action='delegate_a', reason='接口可用，已决定执行', public_update='交A实现',
+                                 message_a='复用接口实现并补边界测试', management=manager_choice())
+    async def observe(req):
+        assert any('不再等待用户批准普通细节' in p for p in req.plugin_prompts)
+        yield {'type': 'tool_end', 'name': 'read_file', 'ok': True, 'output': '接口核对通过'}
+        yield {'type': 'done'}
+    monkeypatch.setattr(companion_autonomy, '_structured', model)
+    monkeypatch.setattr(companion_goal_runtime, 'observe_chat', observe)
+    events = run(env)
+    assert calls == [DispatchReview, GoalCycleDecision]
+    assert events[-1]['type'] == 'done'
+    assert len(env.kicks) == 1 and len(env.messages.recent_tasks(env.cid)) == 1
+    choices = management_context(env.runtime.store, env.goal)['recent_b_decisions']
+    assert choices[0]['management']['category'] == 'self_decided'
+
+
+@pytest.mark.parametrize('corrected', [True, False])
+def test_ordinary_wait_gets_one_bounded_correction_not_repeated_questions(env, monkeypatch, corrected):
+    calls = []
+    async def model(_sid, _cfg, schema, _guide, payload):
+        calls.append(schema)
+        if schema is DispatchReview:
+            return DispatchReview(action='investigate', reason='核对后选择', public_update='先核对接口')
+        if len(calls) == 3:
+            assert 'management_correction' in payload and payload['current_tools'][0]['ok']
+            if corrected:
+                return GoalCycleDecision(action='delegate_a', reason='已选择并落实', public_update='交A执行',
+                                         message_a='复用接口并测试', management=manager_choice())
+        return GoalCycleDecision(action='wait', reason='等用户确认普通选择', public_update='等确认',
+                                 management=manager_choice(waiting_for='user'))
+    async def observe(_req):
+        yield {'type': 'tool_end', 'name': 'read_file', 'ok': True, 'output': '真实接口'}
+        yield {'type': 'done'}
+    monkeypatch.setattr(companion_autonomy, '_structured', model)
+    monkeypatch.setattr(companion_goal_runtime, 'observe_chat', observe)
+    if corrected:
+        run(env)
+    else:
+        with pytest.raises(ValueError, match='manager_decision_requires_execution'):
+            run(env)
+    assert calls == [DispatchReview, GoalCycleDecision, GoalCycleDecision]
+    assert len(env.kicks) == int(corrected)
+    if not corrected:
+        assert env.messages.recent_tasks(env.cid) == []
+
+
+def test_signal_wait_remains_scheduled_without_fabricating_a_work(env, monkeypatch):
+    from tlb_agent.core.companion_management import management_context
+    async def model(_sid, _cfg, schema, _guide, _payload):
+        assert schema is DispatchReview
+        return DispatchReview(action='wait', reason='等待下一个市场时段', public_update='下个时段复核',
+            next_check_seconds=600, management=manager_choice(waiting_for='schedule', next_step='下一时段检查信号'))
+    monkeypatch.setattr(companion_autonomy, '_structured', model)
+    before = time.time()
+    run(env)
+    goal = env.runtime.store.goal(env.goal['goal_id'])
+    assert 590 <= goal['next_wake_at'] - before <= 610
+    assert env.runtime.store.nodes(goal['goal_id'])[0]['status'] == 'waiting'
+    assert env.messages.recent_tasks(env.cid) == [] and env.kicks == []
+    recorded = management_context(env.runtime.store, env.goal)['recent_b_decisions']
+    assert recorded[0]['management']['waiting_for'] == 'schedule'
+
+
+def test_verified_node_completion_schedules_next_dependency_without_user_continue(env):
+    second = env.runtime.store.add_plan(env.goal['goal_id'], env.goal['version'],
+        [{'key': 'two', 'title': '下一步验证', 'success_signal': '验证结果',
+          'depends_on': [env.node['node_id']]}], [], '后续依赖', set())[-1]
+    evidence = {'evidence_id': 'tool:proof', 'ok': True, 'name': 'shell_exec', 'output': '测试通过'}
+    payload = {'evidence': [evidence], 'current_tools': []}
+    selected = GoalCycleDecision(action='complete', reason='已核验第一步', public_update='开始下一步',
+                                 evidence_refs=['tool:proof'], management=manager_choice())
+    req = SimpleNamespace(run_id='node-complete', session_id=env.cid)
+    asyncio.run(env.runtime.apply(req, env.goal, env.node, [], payload, selected))
+    assert env.runtime.store.goal(env.goal['goal_id'])['next_wake_at'] <= time.time()
+    assert env.runtime.store.ready_node(env.goal['goal_id'])['node_id'] == second['node_id']
+    assert env.runtime.store.goal(env.goal['goal_id'])['status'] == 'active'
+
+
+def test_waiting_branch_does_not_delay_an_independent_ready_node(env):
+    second = env.runtime.store.add_plan(env.goal['goal_id'], env.goal['version'],
+        [{'key': 'other', 'title': '独立验证', 'success_signal': '测试结果'}], [], '独立分支', set())[-1]
+    selected = GoalCycleDecision(action='wait', reason='等待外部资料', public_update='先推进独立分支',
+        next_check_seconds=600, management=manager_choice(waiting_for='evidence'))
+    req = SimpleNamespace(run_id='branch-wait', session_id=env.cid)
+    asyncio.run(env.runtime.apply(req, env.goal, env.node, [], {'evidence': [], 'current_tools': []}, selected))
+    assert env.runtime.store.nodes(env.goal['goal_id'])[0]['status'] == 'waiting'
+    assert env.runtime.store.goal(env.goal['goal_id'])['next_wake_at'] <= time.time()
+    assert env.runtime.store.ready_node(env.goal['goal_id'])['node_id'] == second['node_id']
+
+
 def test_pause_of_a_waiting_node_is_reviewed_once_even_after_timer_passes(env):
     active(env)
     env.runtime.store.finish_node(env.node['node_id'], 'waiting', '原先等待新资料', [])

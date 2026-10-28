@@ -24,6 +24,7 @@ from tlb_agent.core import host_client
 from tlb_agent.core.chat_run_supervisor import get_chat_supervisor
 from tlb_agent.core.companion_messages import CompanionMessageStore, get_companion_message_store
 from tlb_agent.core.companion_desires import CompanionDesireStore, HOME_CONVERSATION_ID
+from tlb_agent.core.companion_management import MANAGER_GUIDE, ManagerDecision, management_context, routine_wait
 from tlb_agent.core.llm import (
     bind_llm_override, bind_llm_session, get_llm, reset_llm_override,
     reset_llm_session,
@@ -52,9 +53,12 @@ class BDecision(BaseModel):
     success_signal: str = Field(default="", max_length=4000)
     message_a: str = Field(default="", max_length=16000)
     goal_proposal: GoalProposal | None = None
+    management: ManagerDecision | None = None
 
     @model_validator(mode="after")
     def require_selected_messages(self) -> "BDecision":
+        if routine_wait(self):
+            raise ValueError('manager_decision_requires_reply_or_action')
         if self.action in {"reply_user", "both"} and not self.reply_user.strip():
             raise ValueError("B reply required")
         if self.action in {"message_a", "both"} and not all(
@@ -93,6 +97,7 @@ _SYSTEM = (
     "若决定自己完成，必须根据实际工具证据说明做了什么，不要把调查当成完成，也不要声称 A 已执行。"
     "每个任务最多有六轮 A 执行；仅在确实无需回复或行动时选择 wait；不要输出隐藏思维链。"
 )
+_SYSTEM += MANAGER_GUIDE
 
 _B_REACT_GUIDE = (
     "你是完整 ReAct 智能体 B。当前输入包含来源明确的用户或 A 消息及有界历史。"
@@ -111,6 +116,7 @@ _B_REACT_GUIDE = (
     "日常聊天、知识问答和产品比较不需要绑定项目，可以直接回答或使用已授权的通用工具。"
     "项目操作需求以当前触发消息为准，历史任务和长期目标只是背景，不应阻断日常对话。"
 )
+_B_REACT_GUIDE += MANAGER_GUIDE
 
 _HOME_REACT_GUIDE = (
     "这是 B 的全局自主 home，不应要求用户把它永久绑定到一个项目。"
@@ -410,14 +416,15 @@ class CompanionBProcessor:
                     'goal_agenda': [goal], 'current_goal': goal, 'plan': goals.nodes(goal['goal_id']),
                     'work_ledger': WorkLedger(goals).context(goal['goal_id'], goal['phase_id']),
                     'working_procedure': ProcedureStore(goals).current(goal['goal_id'], goal['phase_id']),
+                    'management_context': management_context(goals, goal, through_rowid=rowid),
                     'messages': [{'source': m['sender'], 'kind': m['kind'], 'content': m['content'][:3000]} for m in history],
                     'tasks': [t for t in self.store.recent_tasks(conversation_id) if goals.task_is_current(t['task_id'])],
                     'b_long_term_desire': {'desire_id': goal['goal_id'], 'statement': goal['statement'],
                                            'status': goal['status'], 'enabled': goal['status'] == 'active' and self.desires.state()['enabled']},
                     'conversation_rules': '本会话只讨论当前目标。询问进度可直接答复；补充要求记录到本目标。'
                       '任务推进由统一目标调度器在启用且本目标有效时执行，不另建游离目标的A任务。'
-                      '用户要求调整工作方法时用 goal_procedure 保存修订并告知；通过 goal_work_ledger 记录补充。'
-                      '流程不改变主目标；没有提出流程修改时不要重写。常规工作无需逐项询问。'
+                      '授权内工作方法可按用户新要求和真实证据自行细化或修订，用goal_procedure保存理由并告知；通过goal_work_ledger记录决定。'
+                      '流程不改变主目标、用户约束、验收或权限；旧流程的过时事实须核对，常规工作无需逐项询问。'
                       '不要在此轮落实自主项目修改；需要修改目标定义时仅提出本目标的待确认修订，不能改别的目标。'}
         context = [m for m in self.store.recent_b_context(conversation_id, before=trigger)
                    if m["kind"] not in {"goal_update", "goal_failure", "autonomy_update"}
@@ -523,12 +530,20 @@ class CompanionBProcessor:
                     decision.goal_proposal.version = goal['version']
             elif decision.action in {'message_a', 'both'}:
                 # Keep execution in the goal's plan/phase and shared fair queue.
-                decision = BDecision(action='reply_user', reply_user='已把这条要求记录到当前目标。B 会在自主运行启用且目标可执行时核对计划，再派发 A；本轮未直接新增 A 任务。')
+                update = decision.reply_user.strip() or (decision.management.decision if decision.management else '')
+                status = '已把这条要求记录到当前目标。B 会在自主运行启用且目标可执行时核对计划，再派发 A；本轮未直接新增 A 任务。'
+                decision = decision.model_copy(update={'action': 'reply_user', 'reply_user': (update + '\n\n' if update else '') + status})
                 if goal['status'] == 'active':
                     with goals.connect() as conn:
                         conn.execute("UPDATE companion_goal_nodes SET status='evaluating',attempts=0,next_wake_at=NULL "
                                      "WHERE goal_id=? AND phase_id=? AND status='waiting'", (goal['goal_id'], goal['phase_id']))
                     goals.defer(goal['goal_id'], '收到当前目标的新要求，下一轮先核对', phase_id=goal['phase_id'], delay=0, stage='reconcile')
+            if decision.management:
+                from tlb_agent.core.companion_work_ledger import WorkLedger
+                WorkLedger(goals).append(goal['goal_id'], goal['phase_id'],
+                    summary='B决策：' + decision.management.topic[:300],
+                    data={'management': decision.management.model_dump(), 'source_message_id': trigger_id},
+                    request_key=f'manager-chat:{trigger_id}', system=True)
         from_a = trigger["channel"] == "a_b"
         if trigger["sender"] == "user" and decision.goal_proposal:
             from tlb_agent.core.companion_goals import CompanionGoalStore

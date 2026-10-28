@@ -19,6 +19,7 @@ from tlb_agent.core.models import ChatMessage, ChatRequest
 from tlb_agent.core.companion_goal_phases import GoalExecution, bind_execution
 from tlb_agent.core.companion_goal_policy import file_execution_guide
 from tlb_agent.core.companion_procedures import ProcedureStore, GoalProcedure, PROCEDURE_GUIDE, PREPARATION_GUIDE
+from tlb_agent.core.companion_management import MANAGER_GUIDE, ManagerDecision, management_context, routine_wait
 
 
 class GoalStep(BaseModel):
@@ -60,6 +61,7 @@ class GoalCycleDecision(BaseModel):
     recovery_verified: bool = False
     next_check_seconds: int | None = Field(default=None, ge=60, le=2592000)
     reuse_description: str = Field(default='', max_length=1000, description='Only on whole-goal/round completion: when this verified method is useful for other goals, describe its applicability')
+    management: ManagerDecision | None = None
 
     @model_validator(mode="after")
     def action_fields(self):
@@ -138,6 +140,8 @@ DECISION_GUIDE = GOAL_GUIDE + (
     "流程保存、账本记事及当前时间本身不能作为业务验收证据。"
     "主目标/完整周期核验时，如果流程有复用价值，可填reuse_description说明适用场景，由系统在验收后沉淀模板；不要包含敏感业务原文。"
 )
+GOAL_GUIDE += MANAGER_GUIDE
+DECISION_GUIDE += MANAGER_GUIDE + 'self_decided应落实为计划/派发/核验；真实等待结果/信号/时间可以wait并写waiting_for，不能等用户确认普通选择。'
 
 
 class CompanionGoalRuntime:
@@ -211,6 +215,10 @@ class CompanionGoalRuntime:
         from tlb_agent.core.companion_work_ledger import WorkLedger
         WorkLedger(self.store).append(goal['goal_id'], goal['phase_id'], summary='状态复审：' + review.reason[:300],
             data={'task_id': task['task_id'], 'task_revision': latest['revision'], 'task_status': latest['status'],
+                  'management': review.management.model_dump() if review.management and not user_paused else {
+                      'category': 'user_paused', 'topic': '用户暂停A', 'basis': '最新任务控制来源为user，操作为pause',
+                      'decision': '保持用户暂停，未恢复执行', 'next_step': '等待用户点击A继续',
+                      'boundary': 'none', 'question': '', 'waiting_for': 'user'} if user_paused else None,
                   'pause_control': latest['control'], 'suggested_next_step': public,
                   'waiting_for': '用户明确继续' if user_paused else review.wake_condition,
                   'next_check_seconds': None if user_paused else review.next_check_seconds},
@@ -439,6 +447,7 @@ class CompanionGoalRuntime:
         from tlb_agent.core.companion_work_ledger import WorkLedger
         payload = {"source": "b_goal_runtime", "goal": goal, "current_node": node,
                    "work_ledger": WorkLedger(self.store).context(goal['goal_id'], goal['phase_id']),
+                   "management_context": management_context(self.store, goal),
                    "working_procedure": self.procedures.current(goal['goal_id'], goal['phase_id']),
                    "procedure_templates": self.procedures.templates(),
                    "action_policy": decisions.policies.get(goal["goal_id"]),
@@ -543,6 +552,7 @@ class CompanionGoalRuntime:
             yield {"type": "done"}
             return
         payload = {**payload, 'resume_brief': payload.get('resume_brief') or self.reviews.brief(goal, node)}
+        payload['management_context'] = payload.get('management_context') or management_context(self.store, goal)
         task = self.reviews.task_state(node['task_id']) if node and node['task_id'] else None
         if task and task['status'] == 'pausing':
             self.store.defer(goal['goal_id'], 'A正在停止，等待在途动作回执后复审', phase_id=goal['phase_id'], delay=5, stage='reconcile')
@@ -569,6 +579,18 @@ class CompanionGoalRuntime:
             if not isinstance(review, DispatchReview):
                 raise ValueError('invalid_dispatch_review')
             payload['dispatch_review'] = review.model_dump()
+            if routine_wait(review):
+                review.action = 'investigate'
+                review.public_update = '本轮决定：' + review.management.decision + '\n先核查执行条件，再落实计划并交A。'
+                payload['management_correction'] = '已选普通方案，转入核查和落实，不等待用户确认实现细节。'
+                req.plugin_prompts.append('你已选择授权内方案，不再等待用户批准普通细节。请依据已有事实落实计划并及时交A。')
+            if review.management:
+                from tlb_agent.core.companion_work_ledger import WorkLedger
+                WorkLedger(self.store).append(goal['goal_id'], goal['phase_id'],
+                    summary='派发复审决定：' + review.management.topic[:300],
+                    data={'dispatch_review': payload['dispatch_review'], 'effective_action': review.action,
+                          'correction': payload.get('management_correction')},
+                    request_key=f'dispatch-review:{req.run_id}', run_id=req.run_id, node_id=node['node_id'], system=True)
             self.controller.messages.append_agent(conversation_id=req.session_id, task_id=None,
                 channel='user_b', sender='agent_b', kind='goal_update', content=review.public_update,
                 idempotency_key=f'goal-review:{req.run_id}')
@@ -663,6 +685,14 @@ class CompanionGoalRuntime:
         validate_execution()
         if not isinstance(decision, GoalCycleDecision):
             raise ValueError("invalid_goal_decision")
+        if routine_wait(decision):
+            # One bounded correction, never an automatic grant or blind dispatch.
+            decision = await _structured(req.session_id, req._run_llm_config, GoalCycleDecision, DECISION_GUIDE,
+                {**payload, 'management_correction': '已自主决定的普通方案需要落实为计划/派发/核验，不能等用户再决定。',
+                 'previous_decision': decision.model_dump()})
+            validate_execution()
+            if not isinstance(decision, GoalCycleDecision) or routine_wait(decision):
+                raise ValueError('manager_decision_requires_execution')
         latest = self.store.goal(goal["goal_id"])
         if not self.controller.desires.state()["enabled"] or latest["status"] != "active" or latest["version"] != goal["version"]:
             if node:
@@ -683,6 +713,8 @@ class CompanionGoalRuntime:
         yield {"type": "done"}
 
     async def apply(self, req, goal, node, observations, payload, decision):
+        if routine_wait(decision):
+            raise ValueError('manager_decision_requires_execution')
         public_update = decision.public_update
         if decision.action in {'plan', 'replan', 'delegate_a', 'continue'} and self.user_paused_task(goal):
             raise ValueError('user_paused_task_requires_explicit_resume')
@@ -715,7 +747,7 @@ class CompanionGoalRuntime:
             if node:
                 self.store.finish_node(node["node_id"], "completed", decision.reason, decision.evidence_refs, run_id=req.run_id,
                                        procedure_id=procedure_id)
-                self.store.defer(goal["goal_id"], decision.reason, phase_id=goal["phase_id"], delay=delay, stage="evaluate")
+                self.store.defer(goal["goal_id"], decision.reason, phase_id=goal["phase_id"], delay=0, stage="evaluate")
             else:
                 if any(n["status"] not in {"completed", "cancelled"} for n in self.store.nodes(goal["goal_id"])):
                     raise ValueError("unfinished_goal_nodes")
@@ -804,14 +836,16 @@ class CompanionGoalRuntime:
                 raise ValueError("no_new_action_or_evidence")
             if node:
                 self.store.finish_node(node["node_id"], "ready", decision.reason, decision.evidence_refs, run_id=req.run_id)
-            self.store.defer(goal["goal_id"], decision.reason, phase_id=goal["phase_id"], delay=delay, stage="execute")
+            self.store.defer(goal["goal_id"], decision.reason, phase_id=goal["phase_id"], delay=0, stage="execute")
         else:
             self.store.record_issues(goal["goal_id"], [i.model_dump() for i in decision.issues], valid, phase_id=goal['phase_id'])
             wake = decision.next_check_seconds or (method['interval_seconds'] if method['mode'] != 'once' and goal['source'] == 'user' else None)
             if node:
                 # Waiting is event driven unless B explicitly makes fresh progress.
                 self.store.finish_node(node["node_id"], "waiting", decision.reason, decision.evidence_refs, run_id=req.run_id, delay=wake)
-            self.store.defer(goal["goal_id"], decision.reason, phase_id=goal["phase_id"], observation_seq=observed_seq, delay=wake)
+            available = self.store.ready_node(goal['goal_id'])
+            self.store.defer(goal["goal_id"], decision.reason, phase_id=goal["phase_id"], observation_seq=observed_seq,
+                             delay=0 if available and (not node or available['node_id'] != node['node_id']) else wake)
         from tlb_agent.core.companion_work_ledger import WorkLedger
         if decision.reuse_description and procedure:
             try:
@@ -823,6 +857,7 @@ class CompanionGoalRuntime:
                     self.store.event(conn, goal['goal_id'], 'template_not_shared', {'reason': str(exc)})
         WorkLedger(self.store).append(goal['goal_id'], goal['phase_id'], summary=f"本轮处理：{decision.action} · {decision.reason[:260]}",
             data={'action': decision.action, 'reason': decision.reason, 'public_update': decision.public_update,
+                  'management': decision.management.model_dump() if decision.management else None,
                   'dispatch_review': payload.get('dispatch_review'),
                   'evidence_refs': decision.evidence_refs, 'procedure_id': procedure_id,
                   'tool_receipt_refs': [t['evidence_id'] for t in payload['current_tools']],
