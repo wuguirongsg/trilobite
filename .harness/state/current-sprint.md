@@ -3,6 +3,7 @@
 **阶段**：伙伴智能体剩余能力收口与自主执行闭环（2026-10-25 复基线）。
 **目标**：复用已交付的消息/目标/账本/流程/调度，按当前目标会话和A浮层收口C01–C07；补真实工具链、可执行改进、产物生命周期和长跑治理。
 **默认 Session 阶段**：BUILD。
+**经理职责增量（2026-10-28，BUILD/FIX / experimental）**：用户授权B自行决定授权内普通推进事项，选择最佳非破坏性方案；已统一普通对话/目标/复审/流程职责，真实用户要求独立保留、B决定记账、旧方法可有据修订，节点验收后接续。现有暂停/权限/重大方向边界不变；310自动通过/8工具桥跳过，原生短测待验证、features不变。见 `docs/testing/2026-10-28-companion-manager-decisions.md`。
 **当前计划**：`docs/design/2026-10-25-companion-replanned-delivery.md`。按用户确认的五阶段推进：一R01–R03执行基础；二R04/R05自身改进；三R06–R08沉淀/接续/交互；四R09/R10监督预算；五R11组合长跑。各阶段均做短程验证。
 **当前授权增量（2026-10-28，BUILD）**：先补B→A及时派发，默认A执行、B调查/验收并保留完整工具；C独立验证仅记录为deferred扩展。本轮按 `docs/design/2026-10-28-companion-delegation-delivery.md` 实施，`feat-companion-timely-delegation` 在原生闭环验收前保持false。
 **该增量交付（experimental）**：节点默认A、明确节点在B重执行前投递、调查中可调用companion_task_dispatch，成功交接即结束B自主轮；工具权限保留，A结果复用证据验收。后端207/界面38及TS生产构建通过；下一步重启sidecar、加载最新UI，仅启用一个目标验证实际模型的B派发/A执行/并行对话/B验收，见 `docs/testing/2026-10-28-companion-timely-delegation.md`。
