@@ -59,11 +59,11 @@ html.companion-compact body {
 }
 
 .companion-robot__screen:hover {
-  box-shadow: 0 0 0 1px rgb(120 255 214 / 28%), 0 0 18px rgb(77 240 196 / 22%);
+  box-shadow: 0 0 0 1px rgb(91 18 255 / 28%), 0 0 18px rgb(91 18 255 / 22%);
 }
 
 .companion-robot__screen:focus-visible {
-  outline: 2px solid rgb(77 240 196 / 70%);
+  outline: 2px solid rgb(91 18 255 / 70%);
   outline-offset: 2px;
 }
 

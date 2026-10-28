@@ -49,6 +49,8 @@ const TEXTURE_WIDTH = 384;
 const TEXTURE_HEIGHT = 276;
 const FONT_STACK = '-apple-system, "PingFang SC", "Hiragino Sans GB", sans-serif';
 const MARQUEE_SPEED = 100;
+/** 眼睛与灯带共用用户指定的深蓝紫主题色。 */
+const ROBOT_ACCENT = "#5B12FF";
 
 /**
  * 菜单标签字号（纹理像素）。纹理 384 宽映射到屏上 69.7 逻辑 px，
@@ -67,7 +69,7 @@ interface LedPalette {
   intensity: number;
 }
 
-/** 情绪配色：直接决定 LED 环、屏幕辉光与点光源，三处同步才不会打架。 */
+/** 保留菜单状态配色和运行强度；眼睛、灯带及补光另用统一主题色。 */
 function ledPalette(emotion: RobotEmotion): LedPalette {
   switch (emotion) {
     case "angry":
@@ -701,8 +703,8 @@ function paintScreen(
   const height = surface.canvas.height;
   const palette = ledPalette(mood.emotion);
   const tone = mood.attention ? "#ffb454" : toneOf(palette);
-  // 眼睛使用独立蓝紫色；灯带/菜单的状态配色沿用原映射。
-  const eyeTone = mood.attention ? tone : "#6252dc";
+  // 眼睛和灯带固定主题色，告警仍由眼型和状态文案表达。
+  const eyeTone = ROBOT_ACCENT;
 
   ctx.clearRect(0, 0, width, height);
 
@@ -904,13 +906,13 @@ function RobotShell({
 
     if (ledRef.current) {
       const pulse = 1.05 + Math.sin(elapsed * 2.6) * 0.26;
-      ledRef.current.color.setHex(palette.main);
-      ledRef.current.emissive.setHex(palette.main);
+      ledRef.current.color.set(ROBOT_ACCENT);
+      ledRef.current.emissive.set(ROBOT_ACCENT);
       ledRef.current.emissiveIntensity = pulse * Math.min(2.4, 0.6 + palette.intensity * 0.4);
     }
 
     if (glowRef.current) {
-      glowRef.current.color.setHex(palette.main);
+      glowRef.current.color.set(ROBOT_ACCENT);
       glowRef.current.intensity = palette.intensity * (0.85 + Math.sin(elapsed * 3.1) * 0.15);
     }
   });
@@ -998,8 +1000,8 @@ function RobotShell({
         <mesh geometry={geometries.led} position={[0, 0, LED.z - LED.depth / 2]}>
           <meshStandardMaterial
             ref={ledRef}
-            color="#4df0c4"
-            emissive="#4df0c4"
+            color={ROBOT_ACCENT}
+            emissive={ROBOT_ACCENT}
             emissiveIntensity={1.6}
             toneMapped={false}
             side={THREE.DoubleSide}
