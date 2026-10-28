@@ -3233,10 +3233,10 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
 
             # 有工具调用：分离授权类和非授权类
             messages.append(response)
-            if any(tc["name"] == "switch_project" for tc in response.tool_calls) and len(response.tool_calls) > 1:
+            if any(tc["name"] in {"switch_project", "companion_task_dispatch"} for tc in response.tool_calls) and len(response.tool_calls) > 1:
                 # A scope change must be a round boundary; execute none of a mixed batch.
                 for tc in response.tool_calls:
-                    output = "本批未执行：switch_project 必须单独调用；切换成功后下一轮再调用其他工具。"
+                    output = "本批未执行：switch_project 和 companion_task_dispatch 必须单独调用；切换成功后再用其他工具，派发成功后交由A独立执行。"
                     yield _sse({"type": "tool_start", "name": tc["name"], "input": tc.get("args") or {}})
                     yield _sse({"type": "tool_end", "name": tc["name"], "output": output, "ok": False})
                     messages.append(ToolMessage(content=output, tool_call_id=tc["id"]))

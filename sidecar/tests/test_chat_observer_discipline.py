@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import pytest
 
 import tlb_agent.core.chat_observer as co
 
@@ -108,3 +109,23 @@ def test_observer_no_project_no_devlog(monkeypatch):
     monkeypatch.setattr(co, "run_chat", fake_chat)
     _collect(co.observe_chat(req))
     assert called == {"brief": 0, "summary": 0}
+
+
+@pytest.mark.parametrize('handoff,expected', [(True, 'completed'), (False, 'interrupted')])
+def test_observer_distinguishes_durable_handoff_from_unexpected_close(monkeypatch, handoff, expected):
+    req = _make_req('p1')
+    monkeypatch.setattr(co, 'build_run_context', lambda *a: (None, ''))
+    writes = []
+    monkeypatch.setattr(co, 'write_run_summary', lambda *a, **kw: writes.append(kw))
+    async def chat(_):
+        yield co.format_sse_event({'type': 'tool_end', 'name': 'companion_task_dispatch', 'ok': True})
+        raise AssertionError('must close at the handoff boundary')
+    monkeypatch.setattr(co, 'run_chat', chat)
+    async def run():
+        stream = co.observe_chat(req)
+        await anext(stream)
+        req._companion_handoff_completed = handoff
+        await stream.aclose()
+    asyncio.run(run())
+    assert writes[0]['status'] == expected
+    assert writes[0]['error'] == (None if handoff else 'GeneratorExit')

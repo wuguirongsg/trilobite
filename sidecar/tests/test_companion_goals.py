@@ -292,7 +292,7 @@ def test_failed_scope_grant_becomes_b_diagnostic_with_bounded_retry(runtime_env,
 def test_stopping_during_b_evaluation_prevents_a_dispatch(runtime_env, monkeypatch):
     controller, runtime = runtime_env
     goal = user_goal(runtime.store)
-    node = runtime.store.add_plan(goal["goal_id"], 1, [step(project_id="p1")], [], "拆分", set())[0]
+    node = runtime.store.add_plan(goal["goal_id"], 1, [step(project_id="p1", executor='b', executor_reason='先核对已有结果')], [], "拆分", set())[0]
     async def decide(*_):
         controller.desires.control("pause")
         return GoalCycleDecision(action="delegate_a", reason="派发", public_update="准备派发", message_a="执行", project_id="p1")
@@ -305,7 +305,7 @@ def test_stopping_during_b_evaluation_prevents_a_dispatch(runtime_env, monkeypat
 def test_a_prose_without_successful_tools_cannot_pass_goal_acceptance(runtime_env, monkeypatch):
     controller, runtime = runtime_env
     goal = user_goal(runtime.store)
-    node = runtime.store.add_plan(goal["goal_id"], 1, [step()], [], "拆分", set())[0]
+    node = runtime.store.add_plan(goal["goal_id"], 1, [step(executor='b', executor_reason='B核验已有陈述')], [], "拆分", set())[0]
     async def no_tools(_req):
         yield {"type": "token", "content": "我觉得已经完成"}
         yield {"type": "done"}

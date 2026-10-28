@@ -329,6 +329,11 @@ def test_routine_log_tool_runs_in_goal_scope_without_approval_or_user_decision(s
 
 def test_host_only_decision_events_and_rule_updates(setup, monkeypatch):
     goals, goal, _, store, scope, _, receipt = setup
+    from tlb_agent.core.chat_run_supervisor import ChatRunSupervisor
+    messages = CompanionMessageStore(scope.db_path)
+    supervisor = ChatRunSupervisor(scope.db_path)
+    monkeypatch.setattr(companion_routes, 'get_companion_message_store', lambda: messages)
+    monkeypatch.setattr(companion_routes, 'get_chat_supervisor', lambda: supervisor)
     proposal = submit_proposal(store, scope, receipt)
     monkeypatch.setenv('TLB_HOST_TOKEN','host-secret')
     monkeypatch.setattr(companion_routes, 'get_companion_desire_store', lambda: SimpleNamespace(db_path=scope.db_path))

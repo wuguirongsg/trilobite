@@ -95,6 +95,13 @@ class CompanionGoalStore:
                 conn.execute("ALTER TABLE companion_goals ADD COLUMN last_run_id TEXT")
             if "failures" not in {row[1] for row in conn.execute("PRAGMA table_info(companion_goals)")}:
                 conn.execute("ALTER TABLE companion_goals ADD COLUMN failures INTEGER NOT NULL DEFAULT 0")
+            conn.execute('BEGIN IMMEDIATE')
+            columns = {row[1] for row in conn.execute("PRAGMA table_info(companion_goal_nodes)")}
+            if 'executor' not in columns:
+                conn.execute("ALTER TABLE companion_goal_nodes ADD COLUMN executor TEXT NOT NULL DEFAULT 'a'")
+            if 'executor_reason' not in columns:
+                conn.execute("ALTER TABLE companion_goal_nodes ADD COLUMN executor_reason TEXT NOT NULL DEFAULT ''")
+            conn.commit()
             now = time.time()
             conn.execute("INSERT OR IGNORE INTO companion_goals(goal_id,source,statement,success_signal,"
                          "status,priority,stage,reason,created_at,updated_at) VALUES (?,'default',?,?,'paused',-100,"
@@ -357,6 +364,12 @@ class CompanionGoalStore:
                 self._issue(conn, goal_id, issue)
             aliases: dict[str, str] = {}
             for step in steps:
+                executor = step.get('executor', 'a')
+                executor_reason = step.get('executor_reason', '')
+                if executor not in {'a', 'b'} or not isinstance(executor_reason, str) or len(executor_reason) > 1000:
+                    raise ValueError('invalid_node_executor')
+                if executor == 'b':
+                    executor_reason = _text(executor_reason, 1000)
                 key = step["key"]
                 if key in aliases or key in existing:
                     raise ValueError("duplicate_plan_key")
@@ -385,11 +398,11 @@ class CompanionGoalStore:
                 signature = _signature(signature + str(version)) if any(n["signature"] == signature for n in existing.values()) else signature
                 node_id = str(uuid.uuid4())
                 conn.execute("INSERT INTO companion_goal_nodes(node_id,goal_id,goal_version,parent_id,depth,"
-                             "title,success_signal,project_id,dependencies_json,evidence_json,signature,created_at,updated_at,phase_id,work_round) "
-                             "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                             "title,success_signal,project_id,dependencies_json,evidence_json,signature,created_at,updated_at,phase_id,work_round,executor,executor_reason) "
+                             "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                              (node_id, goal_id, version, parent, depth, _text(step["title"]),
                               _text(step["success_signal"]), step.get("project_id") or goal["project_id"],
-                              json.dumps(dependencies), json.dumps(refs), signature, now, now, goal["phase_id"], goal['work_round']))
+                              json.dumps(dependencies), json.dumps(refs), signature, now, now, goal["phase_id"], goal['work_round'], executor, executor_reason))
                 aliases[key] = node_id
                 existing[node_id] = {"node_id": node_id, "depth": depth, "signature": signature, "status": "ready"}
             if replace_node_id:
@@ -508,7 +521,7 @@ class CompanionGoalStore:
                                      'ORDER BY revision DESC LIMIT 1', (goal['goal_id'], goal['phase_id'])).fetchone()
             conn.execute("INSERT OR IGNORE INTO companion_goal_task_links(task_id,goal_id,node_id,goal_version,created_at,phase_id,procedure_id) VALUES (?,?,?,?,?,?,?)",
                          (task_id, goal["goal_id"], node_id, goal["version"], time.time(), goal["phase_id"], procedure[0] if procedure else None))
-            conn.execute("UPDATE companion_goal_nodes SET task_id=?,reason='等待 A 执行和 B 验收',updated_at=? "
+            conn.execute("UPDATE companion_goal_nodes SET task_id=?,executor='a',reason='等待 A 执行和 B 验收',updated_at=? "
                          "WHERE node_id=? AND status='running'", (task_id, time.time(), node_id))
 
     def task_link(self, task_id: str) -> dict | None:

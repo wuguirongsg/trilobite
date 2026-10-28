@@ -70,12 +70,14 @@ async def observe_chat(req: ChatRequest) -> AsyncIterator[dict]:
                 yield payload
     except BaseException as exc:
         run_status = "interrupted" if isinstance(exc, (asyncio.CancelledError, GeneratorExit)) else "failed"
+        if isinstance(exc, GeneratorExit) and getattr(req, '_companion_handoff_completed', False):
+            run_status = 'completed'
         from tlb_agent.core.companion_goal_policy import GoalActionPending
         if isinstance(exc, GoalActionPending):
             run_status = "waiting_for_decision"
             run_error = None
         else:
-            run_error = type(exc).__name__
+            run_error = None if run_status == 'completed' else type(exc).__name__
         raise
     finally:
         if observation.enabled:

@@ -1,4 +1,4 @@
-"""Read-only task observations, bound by the B runner rather than model arguments."""
+"""Task messages and observations, scoped by the B runner rather than model arguments."""
 from __future__ import annotations
 
 import json
@@ -7,9 +7,16 @@ import time
 from pathlib import Path
 
 from langchain_core.tools import tool
+from pydantic import BaseModel, Field
 
 from tlb_agent.core.companion_goal_conversations import PREFIX, speech_database, speech_phase
 from tlb_agent.core.companion_goal_phases import current_execution, validate_execution
+
+
+class DispatchArgs(BaseModel):
+    message: str = Field(min_length=1, max_length=16000, description='Complete B-to-A instruction for the current node; include scope, constraints and required evidence.')
+    project_id: str | None = Field(default=None, max_length=128, description='Confirmed registered project ID; omitted uses the current switched project or the planned node project.')
+    recovery_verified: bool = Field(default=False, description='Only true after real tools reconciled prior uncertain effects; it grants no additional permission.')
 
 
 def build_companion_task_tools(session_id: str) -> list:
@@ -122,4 +129,27 @@ def build_companion_task_tools(session_id: str) -> list:
         return json.dumps({'task_id': task_id, 'revision': revised['revision'], 'status': revised['status'],
             'message': '修订已持久保存；A先核对旧工具结果，再按新消息推进。'}, ensure_ascii=False)
 
-    return [companion_task_status, companion_task_revise]
+    tools = [companion_task_status, companion_task_revise]
+    from tlb_agent.core.companion_dispatch import current_dispatch
+    channel = current_dispatch()
+    if execution and owner and channel and (channel.goal_id, channel.phase_id, channel.node_id, channel.run_id) == (
+            execution.goal_id, execution.phase_id, execution.node_id, execution.run_id) and channel.db_path.resolve() == path.resolve():
+        @tool(args_schema=DispatchArgs)
+        async def companion_task_dispatch(message: str, project_id: str | None = None, recovery_verified: bool = False) -> str:
+            """Send the CURRENT planned task to independent A immediately. Call alone,
+            as soon as investigation confirms an executable task, before implementing
+            it yourself. Returns a durable task/message receipt without waiting for A.
+            Successful handoff ends this autonomous B round; A works in its own ReAct
+            run and B can answer user messages. Same exact retry returns its receipt.
+            Does not create goals, change acceptance criteria, or expand permissions.
+            Use companion_task_revise for an already running A task.
+            """
+            if not message.strip():
+                raise ValueError('task_message_required')
+            from tlb_agent.core import workspace_context
+            selected = workspace_context.current()
+            pid = project_id or (selected.project_id if selected and selected.bound else None)
+            return json.dumps(await channel.post(message.strip(), pid, recovery_verified), ensure_ascii=False)
+
+        tools.append(companion_task_dispatch)
+    return tools

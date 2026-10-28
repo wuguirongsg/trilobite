@@ -111,7 +111,7 @@ def test_companion_catalog_lists_contextual_tools_without_opening_user_state(mon
     group = next(g for g in data['groups'] if g['id'] == 'conditional:companion')
     entries = {t['name']: t for t in group['tools']}
     assert {t.name for t in build_goal_work_tools('companion:b:goal:' + '0' * 32)} <= entries.keys()
-    assert {'companion_task_status', 'companion_task_revise', 'inspect_project', 'switch_project', 'read_project_file'} <= entries.keys()
+    assert {'companion_task_status', 'companion_task_revise', 'companion_task_dispatch', 'inspect_project', 'switch_project', 'read_project_file'} <= entries.keys()
     assert all(t['display_name'] != t['name'] and t['description'] and t['badges'] == ['conditional'] for t in entries.values())
     assert '自主 B' in entries['goal_source_variant']['description']
     assert 'read_file' in entries['read_project_file']['description']
