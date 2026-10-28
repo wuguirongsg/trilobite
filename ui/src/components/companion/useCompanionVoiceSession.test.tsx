@@ -92,4 +92,22 @@ describe("window-owned voice session", () => {
     expect(loops[0].stop).toHaveBeenCalledOnce();
     expect(dialogues).toHaveLength(0);
   });
+
+  it("回答失败时连会话一起收掉，不会停在「我在听」", async () => {
+    const { result } = renderHook(() => useCompanionVoiceSession());
+    act(() => result.current.toggle());
+    await waitFor(() => expect(dialogues).toHaveLength(1));
+    act(() => dialogues[0].handlers.onState("thinking" as never));
+    expect(result.current.state).toBe("thinking");
+    act(() => dialogues[0].handlers.onError("语音回答失败" as never));
+    expect(result.current.state).toBe("idle");
+    expect(result.current.active).toBe(false);
+    expect(result.current.error).toBe("语音回答失败");
+    expect(dialogues[0].stop).toHaveBeenCalledOnce();
+    expect(loops[0].stop).toHaveBeenCalledOnce();
+    // 错误提示会过期：重开一次会话就该把上一条清干净。
+    act(() => result.current.toggle());
+    await waitFor(() => expect(dialogues).toHaveLength(2));
+    expect(result.current.error).toBe("");
+  });
 });

@@ -1357,6 +1357,9 @@ export default function CompanionRobot({ onExpand, onVoice, voiceState = "idle" 
    */
   const swipe = useCallback((direction: SwipeDirection) => {
     if (direction === "none") return;
+    // 语音会话进行中，这块屏是状态指示器：手势不能把它换成菜单，
+    // 否则屏幕被菜单盖住 8 秒，看起来就像「语音还在，界面却卡住了」。
+    if (voiceState !== "idle") return;
     const now = performance.now();
     if (!menuOpen) {
       // 表情态上下滑动都进菜单：滑了没反应比多进一次菜单更让人困惑。
@@ -1380,14 +1383,16 @@ export default function CompanionRobot({ onExpand, onVoice, voiceState = "idle" 
       fromLabel: pages[pageIndex]?.label ?? "", fromPageIndex: pageIndex, direction, startedAt: now,
     };
     setPageIndex(outcome.index);
-  }, [menuOpen, pageIndex, pages]);
+  }, [menuOpen, pageIndex, pages, voiceState]);
 
   const openMenu = useCallback(() => {
+    // 语音态下菜单同样让位：右键也不该把状态图形顶掉。
+    if (voiceState !== "idle") return;
     // 右键是从外部进来的，不该带着上一次翻页的动画。
     swipeAnimRef.current = null;
     setMenuOpen(true);
     setPageIndex(0);
-  }, []);
+  }, [voiceState]);
 
   return (
     <div className="companion-robot"

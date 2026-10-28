@@ -108,7 +108,7 @@ html.companion-compact body {
   background: rgb(120 255 214 / 14%);
 }
 
-/* 会话态提示贴在挂件底部，避免盖住机器人屏幕本身。 */
+/* 只在语音失败时短暂出现的那一条：状态本身由屏幕里的图形表达。 */
 .companion-voice-badge {
   position: absolute;
   left: 50%;

@@ -2,7 +2,6 @@ import { invoke } from "@tauri-apps/api/core";
 import { MessageCircle, Minimize2, Target, X } from "lucide-react";
 import { Suspense, lazy, useCallback, useEffect, useState } from "react";
 import CompanionWorkspace from "./components/companion/CompanionWorkspace";
-import { voiceStateMeta } from "./components/companion/voiceSession";
 import { useCompanionVoiceSession } from "./components/companion/useCompanionVoiceSession";
 
 /**
@@ -80,6 +79,23 @@ export default function CompanionWindow() {
   // 语音会话（REQ-VOICE-FD-1）：轻点机器人开始听，说完一句自动交给 B。
   const voice = useCompanionVoiceSession();
   const toggleVoice = voice.toggle;
+  const voiceActive = voice.active;
+
+  /**
+   * 语音状态不再用文字徽标常驻：屏幕里的三态图形已经说明了「在听/在想/在说」，
+   * 药丸贴在机器人下方既挡住本体、又和屏幕重复。只有出错时才短暂冒出一条——
+   * 失败原因不告诉用户的话，他只会觉得「点了没反应」。
+   */
+  const [voiceNotice, setVoiceNotice] = useState("");
+  useEffect(() => {
+    if (!voice.error) {
+      setVoiceNotice("");
+      return;
+    }
+    setVoiceNotice(voice.error);
+    const timer = window.setTimeout(() => setVoiceNotice(""), 4000);
+    return () => window.clearTimeout(timer);
+  }, [voice.error]);
 
   const enterCompact = useCallback(async () => {
     storeMode("compact");
@@ -89,10 +105,13 @@ export default function CompanionWindow() {
   }, []);
 
   const exitCompact = useCallback(async () => {
+    // 工作台里既没有语音指示也没有结束入口：把会话带进去等于隐身录音，
+    // 再收回来时又只剩一块麦克风屏幕。离开挂件就把会话收掉。
+    if (voiceActive) toggleVoice();
     storeMode("expanded");
     setMode("expanded");
     await applyWindowMode("expanded");
-  }, []);
+  }, [voiceActive, toggleVoice]);
 
   // 进程重启后窗口由宿主按配置创建成展开尺寸，这里把上次的挂件形态补回去。
   useEffect(() => {
@@ -125,25 +144,14 @@ export default function CompanionWindow() {
   }, [mode]);
 
   if (mode === "compact") {
-    const meta = voiceStateMeta(voice.state);
     return (
       <main className="relative flex h-screen w-screen items-center justify-center overflow-hidden bg-transparent text-on-surface">
         <Suspense fallback={null}>
           <CompanionRobot onExpand={() => void exitCompact()} onVoice={toggleVoice} voiceState={voice.state} />
         </Suspense>
-        {voice.active && (
-          <div
-            className="companion-voice-badge"
-            role="status"
-            aria-live="polite"
-            title={meta.hint}
-          >
-            {meta.label}
-          </div>
-        )}
-        {voice.error && (
-          <div className="companion-voice-badge" role="alert" title={voice.error}>
-            {voice.error}
+        {voiceNotice && (
+          <div className="companion-voice-badge" role="alert">
+            {voiceNotice}
           </div>
         )}
       </main>

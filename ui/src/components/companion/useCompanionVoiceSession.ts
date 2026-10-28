@@ -24,6 +24,8 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
     previous?.dialogue?.stop();
     previous?.loop?.stop();
     setRealtimeVoiceActive(false);
+    // 上一轮的错误不能留到下一次会话：错误提示会自动过期，残留值会让它永不消失。
+    setError("");
     setState("idle");
   }, []);
 
@@ -56,7 +58,9 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
           onState: (phase) => { if (valid()) setState(phase); },
           onPlaying: (playing) => loop.setPlaying(playing),
           onText: () => undefined,
-          onError: (message) => { if (valid()) setError(message); },
+          // 回答失败必须连会话一起收掉：只记错误会让人停在「我在听」——屏幕一直画麦克风、
+          // 麦克风也一直在采集，而链路其实已经断了，看上去就是卡死回不到表情。
+          onError: (message) => { if (valid()) { stop(); setError(message); } },
         });
       } catch (cause) {
         if (!valid()) return;
