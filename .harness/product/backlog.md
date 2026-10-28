@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-28] [用户·FIX/implemented] 机器人后壳左右近似平行，前后宽度2.8→2.62（约6.4%轻收），替代此前约68%收窄；保留上下弧线、厚边水晶材质与正常转头范围。WebGL正常左右/俯视/118×102确认背部可见，原生观感待确认。见 `docs/testing/2026-10-28-companion-shell-width.md`。
+
 - [2026-10-28] [用户·deferred] B同时通知A/C、A执行时C制定验证方案、C独立验证、B验收决策再循环的扩展保留后续评估。当前先实施B→A基础及时派发，不增加C运行入口。记录见 `docs/design/2026-10-28-companion-delegation-delivery.md`。
 - [2026-10-28] [BUILD·experimental] 已接节点默认A/重执行前投递和B调查轮内companion_task_dispatch，成功交接结束当前轮、保留B完整工具和证据验收；后端207/界面38及生产构建通过。回应下方2026-10-27委派核查，真实模型单目标原生短测仍待完成；见 `docs/testing/2026-10-28-companion-timely-delegation.md`。
 

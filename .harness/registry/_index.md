@@ -1,4 +1,6 @@
 # 决策索引
+[2026-10-28 11:21] FIX 伙伴后壳左右近似平行：宽度收缩2.8→0.9改为2.8→2.62（约6.4%），上下椭圆弧/深度/材质/±35.5°转头保持；同形内胆同步。真实WebGL正常左右/俯视/118×102确认背部可见无裁切，设计检测为空，features不变 → ../../docs/testing/2026-10-28-companion-shell-width.md
+
 [2026-10-28 11:10] DONE（experimental）节点默认A、明确任务在B重执行前派发，调查轮内companion_task_dispatch投递后即交接；保留B完整工具、独立A与证据验收，C独立验证记录后置。后端207/界面38及TS生产构建通过；真实模型单目标原生短测待验证，feature=false → sessions/2026-10-28-1110.md
 
 [2026-10-27 22:29] VERIFY 当前TUI目标A任务/run/消息均0；B已完成轮99工具、23次成功写入/编辑后返回plan。确认完整ReAct后才决策delegate_a，循环内只有A查询/修订且流程缺执行分工；建议前移归属+异步投递，保留B完整工具并补真实模型验收。仅只读核查/文档，未中断B或改运行代码/features → ../../docs/testing/2026-10-27-companion-delegation-audit.md

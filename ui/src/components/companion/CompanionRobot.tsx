@@ -128,7 +128,7 @@ function traceRoundedRect(
   target.quadraticCurveTo(x, y, x + r, y);
 }
 
-/** 按四分之一椭圆弧收拢截面：前肩饱满、后端圆滑，避免S形内凹细尾。 */
+/** 上下按椭圆弧收拢，左右近似平行，保留正常转头时可见的后壳宽度。 */
 function createTaperedShellGeometry(): THREE.BufferGeometry {
   const points = 96;
   const vertices: number[] = [];
@@ -137,7 +137,7 @@ function createTaperedShellGeometry(): THREE.BufferGeometry {
     const angle = ring / BODY.segments * Math.PI / 2;
     const t = Math.sin(angle);
     const taper = 1 - Math.cos(angle);
-    const width = BODY.width - 1.9 * taper;
+    const width = BODY.width - 0.18 * taper;
     const top = BODY.height / 2 - 1.4 * taper;
     const bottom = -BODY.height / 2 + 0.25 * taper;
     const height = top - bottom;
