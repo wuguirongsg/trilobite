@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-28] [用户·BUILD/FIX·experimental] 已落实暂停接续首版：A paused/pausing不再假等；控制账本区分用户/B暂停，明确继续先核对，B不得恢复或替代派发绕过用户暂停；每轮有界恢复简报、派发前复审、A运行中限频监督及原子等待写入。后端293/实际工具桥8/前端54及TS生产构建通过。纯聊天解除用户暂停未新增，独立Host看门狗/预算/C仍后置；未改真实任务或features，原生待重启单目标复测。见 `docs/testing/2026-10-28-companion-resume-review.md`。
+
 - [2026-10-28] [用户·VERIFY/DESIGN·proposed] A手动中断后目标仍假等：真实账本task=paused/A run=cancelled，但node=running，reconcile漏paused且tick跳running目标。B已有目标/计划/账本/有界历史证据，但缺暂停事件接续、完整A运行管理和每轮局势变化复审；明确节点的模型前自动派发也缺重新判断。建议先补状态与恢复闭环，再补暂停来源/恢复控制，最后接“事实交接+最新状态+有界B复审”，不生成不可变下一步指令、不每轮全量重读历史。只读核对和临时库复现，9项既有回归通过，未改运行代码或真实任务；见 `docs/design/2026-10-28-companion-resume-review.md`。
 
 - [2026-10-28] [用户·FIX/implemented] 伙伴任务期间15:32宿主AppKit缩放闪退：展开改用1×1缩放步长解除比例，移除零aspect setter；整次切换主线程串行并等待回执/传回错误。Rust检查、伙伴34项/3ignored、原生AppKit100次切换及300次尺寸调整通过；完整Host鼠标拖边回归待重启确认，features不变，见 `docs/testing/2026-10-28-companion-window-crash.md`。

@@ -1,4 +1,6 @@
 # 决策索引
+[2026-10-28 21:15] DONE（experimental）修A暂停后B假等，补暂停来源/运行控制、恢复简报、派发前B复审及A运行中限频监督；用户暂停需明确继续，旧等待与控制不能覆盖用户新状态。后端293/实际工具桥8/前端54及TS生产构建通过；真实目标未启停/重放，原生短测待验证、features不变 → sessions/2026-10-28-2115.md
+
 [2026-10-28 20:34] VERIFY/DESIGN（proposed）A用户暂停后task=paused/run cancelled而目标node仍running，reconcile漏paused导致B假等；确认现有有界目标/账本/历史上下文，缺暂停接续与局势复审，自动派发前也缺重新判断。建议事实交接+最新状态+B有界复审，区分暂停来源并保留用户停止。临时库复现/定向9项通过；未改运行代码/真实任务/features → decisions/2026-10-28-companion-resume-review.md
 
 [2026-10-28 15:43] FIX 伙伴AppKit缩放闪退：展开用1×1步长解除比例，切换整体调度主线程并等真实完成、传播原生错误；Rust检查/伙伴34项3ignored及AppKit100次切换/300次尺寸调整通过。完整Host鼠标拖边待重启复测，features不变 → ../../docs/testing/2026-10-28-companion-window-crash.md
