@@ -6,7 +6,10 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { getCompanionDesire, type CompanionDesire } from "./companionMessagesClient";
 import { describeRobotMood, type RobotEmotion, type RobotMood } from "./companionStatusText";
-import { buildScreenPages, clampPage, stepPage, type SwipeDirection } from "./companionScreen";
+import {
+  buildScreenPages, clampPage, easeOutCubic, MENU_SWIPE_MS, stepMenu,
+  type ScreenTransition, type SwipeDirection,
+} from "./companionScreen";
 import CompanionRobotHandle from "./CompanionRobotHandle";
 import "./companionRobot.css";
 
@@ -512,14 +515,44 @@ interface ScreenState {
   pageIndex: number;
   pageCount: number;
   pressed: boolean;
+  /** 最近一次翻页/进出菜单的起点；绘制层据此算过渡进度。 */
+  transition: ScreenTransition | null;
+}
+
+/** 绘制层每帧用的状态：在 ScreenState 之上多一个 0..1 的过渡进度。 */
+interface ScreenFrameState extends Omit<ScreenState, "transition"> {
+  transition: (ScreenTransition & { progress: number }) | null;
+}
+
+/** 标签中心高度：276 高的纹理里留 34px 给页码点，文字略高于正中更稳。 */
+const MENU_TEXT_Y = 124;
+/** 过渡位移约一个字高：滑出时能看出「整页在走」，而不是原地淡出。 */
+const MENU_SLIDE = 92;
+
+function paintMenuLabel(
+  ctx: CanvasRenderingContext2D, label: string, x: number, y: number, tone: string, alpha: number,
+): void {
+  if (!label || alpha <= 0.01) return;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.font = `600 ${MENU_FONT}px ${FONT_STACK}`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = tone;
+  ctx.shadowColor = tone;
+  ctx.shadowBlur = 14;
+  ctx.fillText(label, x, y);
+  ctx.restore();
 }
 
 /**
  * 菜单态：一屏一项。屏只有 18.4×13.1mm，放两个目标就都低于指腹宽度了，
  * 所以这里只画一个 66px 标签 + 底部页码点，翻页靠上下滑动。
+ *
+ * 翻页走位移过渡而不是直接换字：49px 高的屏上瞬切会被读成「点了没反应」。
  */
 function paintMenuPage(
-  ctx: CanvasRenderingContext2D, width: number, height: number, screen: ScreenState, tone: string,
+  ctx: CanvasRenderingContext2D, width: number, height: number, screen: ScreenFrameState, tone: string,
 ): void {
   // 按下整屏提亮：这是「已经点到」的唯一即时反馈，屏幕太小放不下按钮态。
   if (screen.pressed) {
@@ -527,31 +560,39 @@ function paintMenuPage(
     ctx.fillRect(0, 0, width, height);
   }
 
-  ctx.save();
-  ctx.font = `600 ${MENU_FONT}px ${FONT_STACK}`;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillStyle = tone;
-  ctx.shadowColor = tone;
-  ctx.shadowBlur = 14;
-  ctx.fillText(screen.pageLabel, width / 2, height / 2 - 14);
-  ctx.restore();
+  const transition = screen.transition;
+  const active = transition ? easeOutCubic(transition.progress) : 1;
+  // 上滑看下一项 = 整页向上走；下滑看上一项 = 整页向下走。
+  const travel = transition?.direction === "next" ? -MENU_SLIDE : MENU_SLIDE;
 
+  if (transition) {
+    paintMenuLabel(ctx, transition.fromLabel, width / 2, MENU_TEXT_Y + travel * active, tone, 1 - active);
+  }
+  const incoming = transition ? -travel * (1 - active) : 0;
+  paintMenuLabel(ctx, screen.pageLabel, width / 2, MENU_TEXT_Y + incoming, tone, transition ? active : 1);
+
+  // 页码点：暗点常驻，亮点在上一页与当前页之间滑过去，翻页方向一眼能看出来。
   const total = Math.max(1, screen.pageCount);
   const startX = width / 2 - ((total - 1) * DOT_GAP) / 2;
+  const dotY = height - 34;
   for (let i = 0; i < total; i += 1) {
-    const active = i === screen.pageIndex;
     ctx.beginPath();
-    ctx.arc(startX + i * DOT_GAP, height - 34, active ? DOT_RADIUS : DOT_RADIUS - 2, 0, Math.PI * 2);
-    ctx.fillStyle = active ? tone : "rgba(190, 226, 216, 0.55)";
+    ctx.arc(startX + i * DOT_GAP, dotY, DOT_RADIUS - 2, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(190, 226, 216, 0.55)";
     ctx.fill();
   }
+  const from = transition ? transition.fromPageIndex : screen.pageIndex;
+  const markerX = startX + (from + (screen.pageIndex - from) * active) * DOT_GAP;
+  ctx.beginPath();
+  ctx.arc(markerX, dotY, DOT_RADIUS, 0, Math.PI * 2);
+  ctx.fillStyle = tone;
+  ctx.fill();
 }
 
 function paintScreen(
   surface: ScreenSurface, mood: RobotMood, emotion: EyeExpression,
   elapsed: number, noticeAge: number, pointer: CompanionPointer, reducedMotion: boolean,
-  screen: ScreenState,
+  screen: ScreenFrameState,
 ): void {
   const ctx = surface.canvas.getContext("2d");
   if (!ctx) return;
@@ -579,6 +620,10 @@ function paintScreen(
     return;
   }
 
+  // 刚从菜单退回表情：整层淡入，别从菜单标签硬切到眼睛。
+  ctx.save();
+  ctx.globalAlpha = screen.transition ? easeOutCubic(screen.transition.progress) : 1;
+
   // 视线轻轻跟随光标；睡眠时不漂移，避免闭眼仍在追人的违和感。
   const gazeX = emotion === "sleep" || reducedMotion ? 0 : pointer.x * 10;
   const gazeY = emotion === "sleep" || reducedMotion ? 0 : pointer.y * 6;
@@ -601,6 +646,7 @@ function paintScreen(
     ctx.fillText(mood.state, x, 242);
     ctx.restore();
   }
+  ctx.restore();
 
   surface.texture.needsUpdate = true;
 }
@@ -653,9 +699,17 @@ function ScreenFace({ mood, screenRef, pressedRef, pointerRef, hoveredRef, reduc
     } else if (current.emotion === "burning" && !reducedMotion && phase % 8 < 3) {
       emotion = "focused";
     }
+    // 过渡进度按真实时钟算：翻页动画不该被 Canvas 帧率或场景暂停拖慢。
+    const base = screenRef.current;
+    const started = base.transition;
     paintScreen(surface, current, emotion, reducedMotion ? 0 : elapsed,
-      elapsed - noticeRef.current.since, pointerRef.current, reducedMotion,
-      { ...screenRef.current, pressed: pressedRef.current });
+      elapsed - noticeRef.current.since, pointerRef.current, reducedMotion, {
+        ...base,
+        pressed: pressedRef.current,
+        transition: started
+          ? { ...started, progress: (performance.now() - started.startedAt) / MENU_SWIPE_MS }
+          : null,
+      });
   });
 
   return (
@@ -939,13 +993,17 @@ export default function CompanionRobot({ onExpand, onVoice }: { onExpand: () => 
   }, []);
 
   // 菜单态与翻页位置交给 3D 绘制层读：按下反馈也不该触发 React 重渲染。
-  const screenRef = useRef<ScreenState>({ menuOpen: false, pageLabel: "", pageIndex: 0, pageCount: 1, pressed: false });
+  const swipeAnimRef = useRef<ScreenTransition | null>(null);
+  const screenRef = useRef<ScreenState>({
+    menuOpen: false, pageLabel: "", pageIndex: 0, pageCount: 1, pressed: false, transition: null,
+  });
   screenRef.current = {
     menuOpen,
     pageLabel: activePage?.label ?? "",
     pageIndex,
     pageCount: pages.length,
     pressed: pressedRef.current,
+    transition: swipeAnimRef.current,
   };
 
   /** 菜单 8 秒没动就收回表情：挂件长期停在菜单页会挡住情绪表达。 */
@@ -968,18 +1026,40 @@ export default function CompanionRobot({ onExpand, onVoice }: { onExpand: () => 
     else onExpand();
   }, [menuOpen, onVoice, onExpand, pages, pageIndex]);
 
-  /** 上下滑动：表情态进菜单，菜单态翻页。滑了没反应比多进一次菜单更让人困惑。 */
+  /**
+   * 上下滑动：表情态进菜单，菜单态翻页，第一页继续下滑退回表情。
+   * 每次真的换了页面都记一次过渡起点，绘制层据此做 200ms 位移动画。
+   */
   const swipe = useCallback((direction: SwipeDirection) => {
     if (direction === "none") return;
+    const now = performance.now();
     if (!menuOpen) {
+      // 表情态上下滑动都进菜单：滑了没反应比多进一次菜单更让人困惑。
+      swipeAnimRef.current = { fromLabel: "", fromPageIndex: 0, direction, startedAt: now };
       setMenuOpen(true);
       setPageIndex(0);
       return;
     }
-    setPageIndex((current) => stepPage(current, pages.length, direction));
-  }, [menuOpen, pages.length]);
+    const outcome = stepMenu(pageIndex, pages.length, direction);
+    if (outcome.kind === "exit") {
+      // 第一页再下滑就退回表情，不必等 8 秒超时——真机上这条是缺口。
+      swipeAnimRef.current = {
+        fromLabel: pages[pageIndex]?.label ?? "", fromPageIndex: pageIndex,
+        direction: "prev", startedAt: now,
+      };
+      setMenuOpen(false);
+      return;
+    }
+    if (outcome.kind === "hold") return;
+    swipeAnimRef.current = {
+      fromLabel: pages[pageIndex]?.label ?? "", fromPageIndex: pageIndex, direction, startedAt: now,
+    };
+    setPageIndex(outcome.index);
+  }, [menuOpen, pageIndex, pages]);
 
   const openMenu = useCallback(() => {
+    // 右键是从外部进来的，不该带着上一次翻页的动画。
+    swipeAnimRef.current = null;
     setMenuOpen(true);
     setPageIndex(0);
   }, []);

@@ -3,7 +3,9 @@ import {
   SCREEN_LABEL_MAX,
   buildScreenPages,
   clampPage,
+  easeOutCubic,
   resolveSwipe,
+  stepMenu,
   stepPage,
 } from "./companionScreen";
 
@@ -63,5 +65,45 @@ describe("page stepping", () => {
 
   it("leaves the index untouched when the gesture is not a swipe", () => {
     expect(stepPage(1, 3, "none")).toBe(1);
+  });
+});
+
+
+describe("menu swipe outcome", () => {
+  it("exits the menu when swiping down on the first page", () => {
+    expect(stepMenu(0, 3, "prev")).toEqual({ kind: "exit" });
+  });
+
+  it("moves one page before hitting the exit edge", () => {
+    expect(stepMenu(1, 3, "prev")).toEqual({ kind: "page", index: 0 });
+    expect(stepMenu(0, 3, "next")).toEqual({ kind: "page", index: 1 });
+  });
+
+  it("holds at the last page instead of wrapping", () => {
+    expect(stepMenu(2, 3, "next")).toEqual({ kind: "hold" });
+  });
+
+  it("holds when the gesture is not a swipe", () => {
+    expect(stepMenu(1, 3, "none")).toEqual({ kind: "hold" });
+  });
+
+  it("keeps the exit gesture on a two-page menu", () => {
+    expect(stepMenu(0, 2, "prev")).toEqual({ kind: "exit" });
+    expect(stepMenu(1, 2, "next")).toEqual({ kind: "hold" });
+  });
+});
+
+describe("swipe easing", () => {
+  it("runs from 0 to 1 with an ease-out shape", () => {
+    expect(easeOutCubic(0)).toBe(0);
+    expect(easeOutCubic(1)).toBe(1);
+    expect(easeOutCubic(0.5)).toBeCloseTo(0.875);
+    expect(easeOutCubic(0.5)).toBeGreaterThan(0.5);
+  });
+
+  it("clamps out-of-range and non-finite progress", () => {
+    expect(easeOutCubic(-1)).toBe(0);
+    expect(easeOutCubic(2)).toBe(1);
+    expect(easeOutCubic(Number.NaN)).toBe(1);
   });
 });

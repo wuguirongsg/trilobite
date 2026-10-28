@@ -71,3 +71,46 @@ export function stepPage(index: number, total: number, direction: SwipeDirection
   const next = direction === "next" ? index + 1 : index - 1;
   return clampPage(next, total);
 }
+
+
+/**
+ * 翻页过渡时长。屏只有 49px 高，动画再长就会被读成「没响应」；
+ * 200ms 够表达「整页往上/往下走了」，又不至于让人等。
+ */
+export const MENU_SWIPE_MS = 200;
+
+/** 一次翻页过渡：绘制层按 startedAt 算进度，fromLabel 用来做滑出。 */
+export interface ScreenTransition {
+  /** 上一页标签；为空表示没有可滑出的旧内容（例如从表情态滑进菜单）。 */
+  fromLabel: string;
+  fromPageIndex: number;
+  direction: SwipeDirection;
+  startedAt: number;
+}
+
+/** 缓出：起步快、收尾稳，小屏上更接近实体翻页的手感。 */
+export function easeOutCubic(t: number): number {
+  if (!Number.isFinite(t)) return 1;
+  const clamped = Math.min(1, Math.max(0, t));
+  return 1 - (1 - clamped) ** 3;
+}
+
+export type MenuSwipe =
+  | { kind: "page"; index: number }
+  | { kind: "exit" }
+  | { kind: "hold" };
+
+/**
+ * 菜单内的滑动结果。
+ *
+ * 关键是「第一页继续下滑 = 退出菜单」：原先把两端一律当边界夹住，
+ * 结果进了菜单就退不出去，只能等 8 秒超时——这是真机上直接暴露的问题。
+ */
+export function stepMenu(index: number, total: number, direction: SwipeDirection): MenuSwipe {
+  if (direction === "none") return { kind: "hold" };
+  const current = clampPage(index, total);
+  if (direction === "prev" && current === 0) return { kind: "exit" };
+  const next = stepPage(current, total, direction);
+  if (next === current) return { kind: "hold" };
+  return { kind: "page", index: next };
+}
