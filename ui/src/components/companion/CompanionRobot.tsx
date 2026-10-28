@@ -73,14 +73,14 @@ const LED_HALO_FRAGMENT = `
     vec2 q = abs(vPosition) - uHalfSize + uRadius;
     float distanceToRim = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - uRadius;
     float distanceSquared = distanceToRim * distanceToRim;
-    float nearGlow = exp(-distanceSquared / 0.002);
-    float softGlow = exp(-distanceSquared / 0.02);
+    float nearGlow = exp(-distanceSquared / 0.0015);
+    float softGlow = exp(-distanceSquared / 0.015);
     vec2 screenQ = abs(vPosition) - uScreenHalfSize + uScreenRadius;
     float screenDistance = length(max(screenQ, 0.0)) + min(max(screenQ.x, screenQ.y), 0.0) - uScreenRadius;
     float screenMask = 1.0 - smoothstep(-0.025, 0.0, screenDistance);
-    float alpha = (nearGlow * 0.65 + softGlow * 0.4) * uBreath * screenMask;
-    vec3 color = mix(uColor, vec3(1.0), nearGlow * 0.22);
-    gl_FragColor = vec4(color, min(alpha, 0.9));
+    float alpha = (nearGlow * 0.28 + softGlow * 0.12) * uBreath * screenMask;
+    vec3 color = mix(uColor, vec3(1.0), nearGlow * 0.08);
+    gl_FragColor = vec4(color, min(alpha, 0.42));
     #include <colorspace_fragment>
   }
 `;
@@ -946,12 +946,13 @@ function RobotShell({
 
     // 四秒一轮，从完全透明亮起再淡出；灯带和屏内光晕同相，暗部不残留颜色。
     const breath = reducedMotion ? 0.65 : (1 - Math.cos(elapsed * Math.PI / 2)) / 2;
+    // 灯带作为氛围光，让眼睛保持视觉主角；呼吸最高点也不过曝。
     haloUniforms.uBreath.value = breath;
     if (ledRef.current) {
       ledRef.current.color.set(LED_ACCENT);
       ledRef.current.emissive.set(LED_ACCENT);
-      ledRef.current.opacity = breath;
-      ledRef.current.emissiveIntensity = breath * Math.min(2.4, 0.6 + palette.intensity * 0.4);
+      ledRef.current.opacity = breath * 0.58;
+      ledRef.current.emissiveIntensity = breath * Math.min(1.1, 0.35 + palette.intensity * 0.2);
     }
 
   });
