@@ -7,7 +7,8 @@ import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeom
 import { getCompanionDesire, type CompanionDesire } from "./companionMessagesClient";
 import { describeRobotMood, type RobotEmotion, type RobotMood } from "./companionStatusText";
 import {
-  buildScreenPages, clampPage, clearMediaOffPage, easeOutCubic, MENU_SWIPE_MS, stepMenu, toggleScreenMedia,
+  buildScreenPages, clampPage, clearMediaOffPage, easeOutCubic, markMediaEnded, MENU_SWIPE_MS, stepMenu,
+  toggleScreenMedia,
   type ScreenMedia, type ScreenTransition, type SwipeDirection,
 } from "./companionScreen";
 import CompanionRobotHandle from "./CompanionRobotHandle";
@@ -761,17 +762,28 @@ function paintScreenMedia(
   for (let y = 0; y < height; y += 4) ctx.fillRect(0, y, width, 1);
 
   if (!media.playing) {
-    // 暂停画两竖线：屏缩到 1/2 倍时，角标那种小图标根本认不出来。
     const cx = width / 2;
     const cy = height / 2;
-    const barW = 20;
-    const barH = 88;
     ctx.save();
     ctx.fillStyle = "rgba(211, 244, 235, 0.92)";
     ctx.shadowColor = "rgba(0, 0, 0, 0.65)";
     ctx.shadowBlur = 14;
-    ctx.fillRect(cx - 10 - barW, cy - barH / 2, barW, barH);
-    ctx.fillRect(cx + 10, cy - barH / 2, barW, barH);
+    if (media.ended) {
+      // 播完画三角：再点一下会换一段重放——这一下也仍然要用户自己按。
+      const size = 96;
+      ctx.beginPath();
+      ctx.moveTo(cx - size / 2 + 6, cy - size / 2);
+      ctx.lineTo(cx + size / 2 + 6, cy);
+      ctx.lineTo(cx - size / 2 + 6, cy + size / 2);
+      ctx.closePath();
+      ctx.fill();
+    } else {
+      // 暂停画两竖线：屏缩到 1/2 倍时，角标那种小图标根本认不出来。
+      const barW = 20;
+      const barH = 88;
+      ctx.fillRect(cx - 10 - barW, cy - barH / 2, barW, barH);
+      ctx.fillRect(cx + 10, cy - barH / 2, barW, barH);
+    }
     ctx.restore();
   }
 }
@@ -1245,40 +1257,27 @@ export default function CompanionRobot({ onExpand, onVoice }: { onExpand: () => 
     transition: swipeAnimRef.current,
   };
 
-  /** 换片或切换播放态：片源变了就交给 video 重新播；同一段只做播放/暂停。 */
-  useEffect(() => {
-    const el = videoRef.current;
-    if (!el || !media) return;
-    const clip = COMPANION_CLIPS.find((item) => item.id === media.clipId);
-    if (!clip) return;
-    if (el.dataset.clipId !== clip.id) {
-      el.dataset.clipId = clip.id;
-      el.src = clip.src;
-    }
-    if (media.playing) {
-      // 自动播放可能被系统策略拦下（无手势、省电模式）：如实退回暂停态，屏上显示暂停标记。
-      void el.play().catch(() => {
-        setMedia((prev) => (prev && prev.playing ? { ...prev, playing: false } : prev));
-      });
-    } else {
-      el.pause();
-    }
-  }, [media]);
-
-  /** 播完自动换下一条（不与当前重复）：屏上一直有画面，不用每次再点一下。 */
-  const playNextClip = useCallback(() => {
-    const next = pickRandomClip(COMPANION_CLIPS, mediaRef.current?.clipId);
-    if (next) setMedia({ clipId: next.id, playing: true });
+  /**
+   * 播完就停在最后一帧，不自动续播：片子只能由用户点「影片」页发起，
+   * 挂件在表情态常驻时不该自己又放起来。
+   */
+  const handleClipEnded = useCallback(() => {
+    setMedia((prev) => markMediaEnded(prev));
   }, []);
+
+  /** 停片（离开影片页、退出菜单、打开工作台）：解出来的画面与声音一起收掉。 */
+  useEffect(() => {
+    if (!media) videoRef.current?.pause();
+  }, [media]);
 
   /** 离开「影片」页、退出菜单或打开工作台都停片：屏还给表情，也不必在后台继续解码。 */
   useEffect(() => {
     setMedia((prev) => clearMediaOffPage(prev, menuOpen, activePage?.id));
   }, [menuOpen, activePage?.id]);
 
-  /** 菜单 8 秒没动就收回表情：挂件长期停在菜单页会挡住情绪表达。放片时不收。 */
+  /** 菜单 8 秒没动就收回表情：挂件长期停在菜单页会挡住情绪表达。放片时不收，播完照旧收。 */
   useEffect(() => {
-    if (!menuOpen || media) return;
+    if (!menuOpen || (media && !media.ended)) return;
     const timer = window.setTimeout(() => setMenuOpen(false), 8000);
     return () => window.clearTimeout(timer);
   }, [menuOpen, pageIndex, media]);
@@ -1292,8 +1291,28 @@ export default function CompanionRobot({ onExpand, onVoice }: { onExpand: () => 
     const page = pages[clampPage(pageIndex, pages.length)];
     // 「影片」就地放，不把人送走：屏幕本身就是播放器，再点一下暂停/继续。
     if (page?.id === "video") {
-      const nextClipId = mediaRef.current ? null : pickRandomClip(COMPANION_CLIPS)?.id ?? null;
-      setMedia((prev) => toggleScreenMedia(prev, nextClipId));
+      const current = mediaRef.current;
+      const nextClipId = !current || current.ended
+        ? pickRandomClip(COMPANION_CLIPS, current?.clipId ?? undefined)?.id ?? null
+        : null;
+      const next = toggleScreenMedia(current, nextClipId);
+      if (!next) return;
+      const el = videoRef.current;
+      const clip = COMPANION_CLIPS.find((item) => item.id === next.clipId);
+      if (el && clip && el.dataset.clipId !== clip.id) {
+        el.dataset.clipId = clip.id;
+        el.src = clip.src;
+      }
+      if (next.playing) {
+        // 必须在这一个手势里同步调用 play()：WKWebView 只对用户操作放行带声播放，
+        // 挪到 effect 里异步调用会被策略拦下，屏上只剩一个暂停标记。
+        void el?.play().catch(() => {
+          setMedia((prev) => (prev ? { ...prev, playing: false } : prev));
+        });
+      } else {
+        el?.pause();
+      }
+      setMedia(next);
       return;
     }
     setMenuOpen(false);
@@ -1369,16 +1388,15 @@ export default function CompanionRobot({ onExpand, onVoice }: { onExpand: () => 
 
       {/*
         屏内影片的播放器实体：不进布局、不接指针，只作为屏幕纹理的帧源。
-        muted 是刻意的——常驻桌面的挂件突然出声比没声更打扰；要听声音改成可切换音量即可。
+        不静音——只在用户点「影片」页那一下起播，play() 落在手势里，WKWebView 才放行有声播放。
       */}
       <video
         ref={videoRef}
         className="companion-robot__media"
-        muted
         playsInline
         preload="auto"
         aria-hidden="true"
-        onEnded={playNextClip}
+        onEnded={handleClipEnded}
       />
 
       {/* 外壳原生拖动层：屏幕覆盖层只处理屏幕内部手势，不再兼职拖窗。 */}

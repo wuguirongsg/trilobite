@@ -28,15 +28,31 @@ export interface ScreenPage {
 export interface ScreenMedia {
   clipId: string;
   playing: boolean;
+  /** 已播完、停在最后一帧：再点一次是「换一段重放」，而不是把上一段续上。 */
+  ended?: boolean;
 }
 
 /**
  * 轻点「影片」页的下一步：没在放就起一段，正在放就暂停，暂停中就继续。
+ * 已播完则要一段新的（调用方传 nextClipId）；拿不到新片源时退回重放当前这段。
  * 没有可放的片源（清单为空）时保持原样，屏上不会莫名其妙黑掉。
  */
 export function toggleScreenMedia(current: ScreenMedia | null, nextClipId: string | null): ScreenMedia | null {
-  if (current) return { ...current, playing: !current.playing };
-  return nextClipId ? { clipId: nextClipId, playing: true } : null;
+  if (!current) return nextClipId ? { clipId: nextClipId, playing: true, ended: false } : null;
+  if (current.ended) {
+    return nextClipId
+      ? { clipId: nextClipId, playing: true, ended: false }
+      : { ...current, playing: true, ended: false };
+  }
+  return { ...current, playing: !current.playing, ended: false };
+}
+
+/**
+ * 播完只记录「结束」，不自动换下一条：影片必须由用户点「影片」页发起，
+ * 表情态与桌面常驻时不该自己出声。
+ */
+export function markMediaEnded(media: ScreenMedia | null): ScreenMedia | null {
+  return media ? { ...media, playing: false, ended: true } : null;
 }
 
 /**

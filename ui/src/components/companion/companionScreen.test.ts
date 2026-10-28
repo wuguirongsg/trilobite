@@ -6,6 +6,7 @@ import {
   clampPage,
   clearMediaOffPage,
   easeOutCubic,
+  markMediaEnded,
   resolveSwipe,
   stepMenu,
   stepPage,
@@ -15,18 +16,32 @@ import {
 
 describe("screen media", () => {
   it("starts a clip on the first tap", () => {
-    expect(toggleScreenMedia(null, "moonbox")).toEqual({ clipId: "moonbox", playing: true });
+    expect(toggleScreenMedia(null, "moonbox")).toEqual({ clipId: "moonbox", playing: true, ended: false });
   });
 
   it("pauses and resumes the same clip on later taps", () => {
     const playing = toggleScreenMedia(null, "moonbox");
     const paused = toggleScreenMedia(playing, "jan16");
-    expect(paused).toEqual({ clipId: "moonbox", playing: false });
-    expect(toggleScreenMedia(paused, null)).toEqual({ clipId: "moonbox", playing: true });
+    expect(paused).toEqual({ clipId: "moonbox", playing: false, ended: false });
+    expect(toggleScreenMedia(paused, null)).toEqual({ clipId: "moonbox", playing: true, ended: false });
   });
 
   it("stays idle when there is no clip to play", () => {
     expect(toggleScreenMedia(null, null)).toBeNull();
+  });
+
+  it("only records the end when a clip finishes, never starting the next one", () => {
+    // 片子只能由用户点「影片」页发起：播完只留「已结束」，不自动续播。
+    expect(markMediaEnded({ clipId: "moonbox", playing: true }))
+      .toEqual({ clipId: "moonbox", playing: false, ended: true });
+    expect(markMediaEnded(null)).toBeNull();
+  });
+
+  it("plays a fresh clip after the previous one ended", () => {
+    const ended = markMediaEnded({ clipId: "moonbox", playing: true });
+    expect(toggleScreenMedia(ended, "jan16")).toEqual({ clipId: "jan16", playing: true, ended: false });
+    // 拿不到新片源就退回重放当前这段，屏上不会永远卡在结束态。
+    expect(toggleScreenMedia(ended, null)).toEqual({ clipId: "moonbox", playing: true, ended: false });
   });
 
   it("stops on any page other than the video page, or when the menu closes", () => {
