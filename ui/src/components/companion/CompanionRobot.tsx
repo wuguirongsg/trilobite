@@ -789,7 +789,7 @@ function paintScreen(
   surface.texture.needsUpdate = true;
 }
 
-function ScreenFace({ mood, screenRef, pressedRef, pointerRef, hoveredRef, activityRef, reducedMotion }: {
+function ScreenFace({ mood, screenRef, pressedRef, pointerRef, hoveredRef, activityRef, sleepingRef, reducedMotion }: {
   mood: RobotMood;
   /** 菜单态与翻页位置走 ref：翻页和按下不该让 3D 场景重建。 */
   screenRef: MutableRefObject<ScreenState>;
@@ -797,6 +797,7 @@ function ScreenFace({ mood, screenRef, pressedRef, pointerRef, hoveredRef, activ
   pointerRef: MutableRefObject<CompanionPointer>;
   hoveredRef: MutableRefObject<boolean>;
   activityRef: MutableRefObject<number>;
+  sleepingRef: MutableRefObject<boolean>;
   reducedMotion: boolean;
 }) {
   const surface = useMemo(createScreenSurface, []);
@@ -831,15 +832,17 @@ function ScreenFace({ mood, screenRef, pressedRef, pointerRef, hoveredRef, activ
     // 过渡进度按真实时钟算：翻页动画不该被 Canvas 帧率或场景暂停拖慢。
     const base = screenRef.current;
     const started = base.transition;
+    const progress = started ? (performance.now() - started.startedAt) / MENU_SWIPE_MS : 1;
     paintScreen(surface, current, emotion, reducedMotion ? 0 : elapsed,
       elapsed - noticeRef.current.since, pointerRef.current, reducedMotion, {
         ...base,
         pressed: pressedRef.current,
         transition: started
-          ? { ...started, progress: (performance.now() - started.startedAt) / MENU_SWIPE_MS }
+          ? { ...started, progress }
           : null,
       });
-  });
+    sleepingRef.current = emotion === "sleep" && !base.menuOpen && progress >= 1;
+  }, -1); // 先绘制眼睛，再让同帧灯带读取实际显示的睡眠状态。
 
   return (
     <mesh geometry={geometry} position={[0, 0, SCREEN.z]}>
@@ -893,6 +896,7 @@ function RobotShell({
 }) {
   const groupRef = useRef<THREE.Group>(null);
   const ledRef = useRef<THREE.MeshStandardMaterial>(null);
+  const sleepingRef = useRef(false);
   const haloUniforms = useMemo(() => ({
     uColor: { value: new THREE.Color(LED_ACCENT) },
     uHalfSize: { value: new THREE.Vector2(LED.outerHalfW - LED.stripWidth / 2, LED.outerHalfH - LED.stripWidth / 2) },
@@ -945,7 +949,9 @@ function RobotShell({
     }
 
     // 四秒一轮，从完全透明亮起再淡出；灯带和屏内光晕同相，暗部不残留颜色。
-    const breath = reducedMotion ? 0.65 : (1 - Math.cos(elapsed * Math.PI / 2)) / 2;
+    const breath = sleepingRef.current
+      ? (reducedMotion ? 0.65 : (1 - Math.cos(elapsed * Math.PI / 2)) / 2)
+      : 0;
     // 灯带作为氛围光，让眼睛保持视觉主角；呼吸最高点也不过曝。
     haloUniforms.uBreath.value = breath;
     if (ledRef.current) {
@@ -1034,7 +1040,8 @@ function RobotShell({
         </mesh>
 
         <ScreenFace mood={mood} screenRef={screenRef} pressedRef={pressedRef}
-          pointerRef={pointerRef} hoveredRef={hoveredRef} activityRef={activityRef} reducedMotion={reducedMotion} />
+          pointerRef={pointerRef} hoveredRef={hoveredRef} activityRef={activityRef}
+          sleepingRef={sleepingRef} reducedMotion={reducedMotion} />
 
         {/* LED 灯带：自发光 + toneMapped=false，才有力气穿透玻璃高光。 */}
         <mesh geometry={geometries.led} position={[0, 0, LED.z - LED.depth / 2]}>
