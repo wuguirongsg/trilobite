@@ -336,7 +336,9 @@ function createScreenSurface(): ScreenSurface {
 }
 
 /** 展示层眼神，不改变真实运行状态。 */
-type EyeExpression = RobotEmotion | "wink" | "curious" | "focused" | "drowsy" | "sparkle";
+type EyeExpression = RobotEmotion
+  | "wink" | "curious" | "focused" | "drowsy" | "sparkle"
+  | "dizzy" | "unimpressed" | "glare" | "pleading" | "puzzled" | "furious";
 
 function paintEye(
   ctx: CanvasRenderingContext2D,
@@ -369,6 +371,112 @@ function paintEye(
   }
 
   switch (emotion) {
+    case "dizzy": {
+      // 螺旋眼：随时间缓慢转动，缩小后仍保留两圈清楚的线条。
+      ctx.rotate((side === "left" ? 1 : -1) * elapsed * 0.55);
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      for (let i = 0; i <= 90; i += 1) {
+        const progress = i / 90;
+        const angle = progress * Math.PI * 4.5;
+        const radius = 3 + progress * r * 0.82;
+        const x = Math.cos(angle) * radius;
+        const y = Math.sin(angle) * radius;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      break;
+    }
+    case "unimpressed": {
+      // 压低的半睁眼加一高一低的眼眉，表达无奈而非睡着。
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.8, -3);
+      ctx.lineTo(r * 0.8, -3);
+      ctx.bezierCurveTo(r * 0.8, r * 0.8, -r * 0.8, r * 0.8, -r * 0.8, -3);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.8, side === "left" ? -23 : -16);
+      ctx.quadraticCurveTo(0, side === "left" ? -31 : -17, r * 0.8, -18);
+      ctx.stroke();
+      break;
+    }
+    case "glare": {
+      ctx.beginPath();
+      ctx.ellipse(0, 2, r * 0.84, r * 0.86, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = "#07100e";
+      ctx.beginPath();
+      ctx.ellipse(side === "left" ? 5 : -5, 2, 9, 12, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 9;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.9, side === "left" ? -32 : -18);
+      ctx.lineTo(r * 0.9, side === "left" ? -18 : -32);
+      ctx.stroke();
+      break;
+    }
+    case "pleading": {
+      ctx.beginPath();
+      ctx.ellipse(0, 3, r * 0.82, r * 0.98, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = "#07100e";
+      ctx.beginPath();
+      ctx.ellipse(0, 3, r * 0.62, r * 0.76, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = tone;
+      ctx.beginPath();
+      ctx.ellipse(-7, -8, 8, 10, -0.25, 0, Math.PI * 2);
+      ctx.ellipse(9, 14, 4, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.8, side === "left" ? -27 : -36);
+      ctx.quadraticCurveTo(0, -37, r * 0.8, side === "left" ? -36 : -27);
+      ctx.stroke();
+      break;
+    }
+    case "puzzled": {
+      const large = side === "left";
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.ellipse(0, large ? -4 : 5, r * (large ? 0.88 : 0.6),
+        r * (large ? 0.92 : 0.64), 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(Math.sin(elapsed * 1.4) * 6, large ? -4 : 5, 7, 10, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.7, large ? -37 : -24);
+      ctx.quadraticCurveTo(0, large ? -43 : -26, r * 0.7, large ? -32 : -29);
+      ctx.stroke();
+      break;
+    }
+    case "furious": {
+      const direction = side === "left" ? 1 : -1;
+      ctx.scale(direction, 1);
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.9, -r * 0.35);
+      ctx.lineTo(r * 0.8, r * 0.18);
+      ctx.quadraticCurveTo(r * 0.6, r * 0.9, -r * 0.75, r * 0.55);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.9, -r * 0.9);
+      ctx.lineTo(r * 0.8, -r * 0.25);
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = "#07100e";
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(-4, 5);
+      ctx.lineTo(5, 15);
+      ctx.moveTo(5, 5);
+      ctx.lineTo(-4, 15);
+      ctx.stroke();
+      break;
+    }
     case "wink": {
       ctx.beginPath();
       if (side === "right") {
@@ -686,17 +794,23 @@ function ScreenFace({ mood, screenRef, pressedRef, pointerRef, hoveredRef, reduc
     paintedAtRef.current = elapsed;
     // 只有眼睛表达情绪；轻快眼神仅用于待机，保留忙碌/告警的真实含义。
     const quiet = !current.attention && ["idle", "sleep", "happy"].includes(current.emotion);
-    const phase = elapsed % 24;
+    const phase = elapsed % 60;
     let emotion: EyeExpression = current.emotion;
     if (quiet && hoveredRef.current) {
       emotion = !reducedMotion && elapsed % 6 < 0.8 ? "wink" : "happy";
     } else if (quiet && !reducedMotion) {
-      if (phase > 20 && phase < 21.5) emotion = "sparkle";
+      if (phase >= 54 && phase < 56) emotion = "furious";
+      else if (phase >= 48 && phase < 50) emotion = "puzzled";
+      else if (phase >= 42 && phase < 44) emotion = "pleading";
+      else if (phase >= 36 && phase < 38) emotion = "glare";
+      else if (phase >= 30 && phase < 32) emotion = "unimpressed";
+      else if (phase >= 24 && phase < 26) emotion = "dizzy";
+      else if (phase > 20 && phase < 21.5) emotion = "sparkle";
       else if (phase > 16 && phase < 18) emotion = "happy";
       else if (phase > 12 && phase < 12.8) emotion = "wink";
       else if (phase > 6 && phase < 8.5) emotion = "curious";
       else if (current.emotion === "sleep" && phase > 3 && phase < 11) emotion = "drowsy";
-    } else if (current.emotion === "burning" && !reducedMotion && phase % 8 < 3) {
+    } else if (current.emotion === "burning" && !reducedMotion && elapsed % 8 < 3) {
       emotion = "focused";
     }
     // 过渡进度按真实时钟算：翻页动画不该被 Canvas 帧率或场景暂停拖慢。
