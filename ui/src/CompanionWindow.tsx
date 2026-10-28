@@ -129,7 +129,7 @@ export default function CompanionWindow() {
     return (
       <main className="relative flex h-screen w-screen items-center justify-center overflow-hidden bg-transparent text-on-surface">
         <Suspense fallback={null}>
-          <CompanionRobot onExpand={() => void exitCompact()} onVoice={toggleVoice} />
+          <CompanionRobot onExpand={() => void exitCompact()} onVoice={toggleVoice} voiceState={voice.state} />
         </Suspense>
         {voice.active && (
           <div

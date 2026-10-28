@@ -14,6 +14,9 @@ import {
 import CompanionRobotHandle from "./CompanionRobotHandle";
 import { COMPANION_CLIPS, pickRandomClip } from "./companionClips";
 import { selectEyeExpression, type EyeExpression } from "./companionEyeExpression";
+import { voiceScreenMode, type VoiceScreenMode } from "./companionVoiceGlyph";
+import { paintVoiceStatus } from "./companionVoiceScreen";
+import type { VoiceSessionState } from "./voiceSession";
 import "./companionRobot.css";
 // 屏内影片的播放器实体样式（REQ-158）单独放：它不属于 3D 机身，只是纹理的帧源。
 import "./companionMedia.css";
@@ -659,11 +662,15 @@ interface ScreenState {
   media: ScreenMedia | null;
   /** 最近一次翻页/进出菜单的起点；绘制层据此算过渡进度。 */
   transition: ScreenTransition | null;
+  /** 语音会话阶段（REQ-159）：非 idle 时整屏让给聆听/思考/播报图形。 */
+  voice: VoiceSessionState;
 }
 
 /** 绘制层每帧用的状态：在 ScreenState 之上多一个 0..1 的过渡进度。 */
 interface ScreenFrameState extends Omit<ScreenState, "transition"> {
   transition: (ScreenTransition & { progress: number }) | null;
+  /** 当前语音形态已持续的秒数：图形靠它做 0.28s 入场，不硬切。 */
+  voiceAge: number;
 }
 
 /** 标签中心高度：276 高的纹理里留 34px 给页码点，文字略高于正中更稳。 */
@@ -828,6 +835,15 @@ function paintScreen(
     return;
   }
 
+  // 语音会话进行中整屏让给三态图形（REQ-159）。菜单仍是更高的优先级：
+  // 那是用户刚按下屏幕的直接反馈，不能被状态图形盖掉。
+  const voiceMode = voiceScreenMode(screen.voice);
+  if (voiceMode !== "idle") {
+    paintVoiceStatus(ctx, width, voiceMode, elapsed, screen.voiceAge, reducedMotion, tone, LED_ACCENT);
+    surface.texture.needsUpdate = true;
+    return;
+  }
+
   // 刚从菜单退回表情：整层淡入，别从菜单标签硬切到眼睛。
   ctx.save();
   ctx.globalAlpha = screen.transition ? easeOutCubic(screen.transition.progress) : 1;
@@ -877,6 +893,8 @@ function ScreenFace({ mood, screenRef, pressedRef, pointerRef, hoveredRef, activ
   const moodRef = useRef(mood);
   const noticeRef = useRef({ key: "", since: 0 });
   const paintedAtRef = useRef(0);
+  /** 上一次的语音形态与切换时刻：图形入场时间由状态变化算，而不是每帧重来。 */
+  const voiceRef = useRef<{ mode: VoiceScreenMode; since: number }>({ mode: "idle", since: 0 });
 
   moodRef.current = mood;
 
@@ -905,6 +923,9 @@ function ScreenFace({ mood, screenRef, pressedRef, pointerRef, hoveredRef, activ
     const base = screenRef.current;
     const started = base.transition;
     const progress = started ? (performance.now() - started.startedAt) / MENU_SWIPE_MS : 1;
+    // 语音形态一变就记起点：入场只跟「进入这个形态」有关，与情绪变化无关。
+    const voiceMode = voiceScreenMode(base.voice);
+    if (voiceRef.current.mode !== voiceMode) voiceRef.current = { mode: voiceMode, since: elapsed };
     paintScreen(surface, current, emotion, reducedMotion ? 0 : elapsed,
       elapsed - noticeRef.current.since, pointerRef.current, reducedMotion, {
         ...base,
@@ -912,8 +933,10 @@ function ScreenFace({ mood, screenRef, pressedRef, pointerRef, hoveredRef, activ
         transition: started
           ? { ...started, progress }
           : null,
+        voiceAge: elapsed - voiceRef.current.since,
       }, videoRef.current);
-    sleepingRef.current = emotion === "sleep" && !base.menuOpen && progress >= 1;
+    // 语音进行中不算睡眠：眼睛已经不画了，别让灯带同时按「睡着」降亮度。
+    sleepingRef.current = emotion === "sleep" && !base.menuOpen && progress >= 1 && voiceMode === "idle";
   }, -1); // 先绘制眼睛，再让同帧灯带读取实际显示的睡眠状态。
 
   return (
@@ -1184,7 +1207,12 @@ function useCompanionMood(): { mood: RobotMood; pending: number } {
   return useMemo(() => ({ mood, pending }), [mood, pending]);
 }
 
-export default function CompanionRobot({ onExpand, onVoice }: { onExpand: () => void; onVoice: () => void }) {
+export default function CompanionRobot({ onExpand, onVoice, voiceState = "idle" }: {
+  onExpand: () => void;
+  onVoice: () => void;
+  /** 语音会话阶段（REQ-159）：屏幕据此显示聆听/思考/播报图形；idle 时仍是表情。 */
+  voiceState?: VoiceSessionState;
+}) {
   const { mood, pending } = useCompanionMood();
   const hoveredRef = useRef(false);
   const activityRef = useRef(performance.now());
@@ -1246,6 +1274,7 @@ export default function CompanionRobot({ onExpand, onVoice }: { onExpand: () => 
   const swipeAnimRef = useRef<ScreenTransition | null>(null);
   const screenRef = useRef<ScreenState>({
     menuOpen: false, pageLabel: "", pageIndex: 0, pageCount: 1, pressed: false, media: null, transition: null,
+    voice: voiceState,
   });
   screenRef.current = {
     menuOpen,
@@ -1255,6 +1284,7 @@ export default function CompanionRobot({ onExpand, onVoice }: { onExpand: () => 
     pressed: pressedRef.current,
     media,
     transition: swipeAnimRef.current,
+    voice: voiceState,
   };
 
   /**
