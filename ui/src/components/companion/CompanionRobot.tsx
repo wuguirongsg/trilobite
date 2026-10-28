@@ -599,12 +599,9 @@ function paintEye(
     }
     case "idle":
     default: {
-      // 上尖下圆的眼型，对齐参考项目 idle 的水滴轮廓。
+      // 常态为圆润竖椭圆，取消水滴眼顶端的尖角。
       ctx.beginPath();
-      ctx.moveTo(0, -r * 1.15);
-      ctx.quadraticCurveTo(r * 0.95, -r * 0.28, r * 0.6, r * 0.62);
-      ctx.quadraticCurveTo(0, r * 1.12, -r * 0.6, r * 0.62);
-      ctx.quadraticCurveTo(-r * 0.95, -r * 0.28, 0, -r * 1.15);
+      ctx.ellipse(0, 0, r * 0.62, r * 0.95, 0, 0, Math.PI * 2);
       ctx.fill();
       break;
     }
@@ -704,6 +701,8 @@ function paintScreen(
   const height = surface.canvas.height;
   const palette = ledPalette(mood.emotion);
   const tone = mood.attention ? "#ffb454" : toneOf(palette);
+  // 眼睛使用独立蓝紫色；灯带/菜单的状态配色沿用原映射。
+  const eyeTone = mood.attention ? tone : "#6252dc";
 
   ctx.clearRect(0, 0, width, height);
 
@@ -732,8 +731,8 @@ function paintScreen(
   const gazeX = emotion === "sleep" || reducedMotion ? 0 : pointer.x * 10;
   const gazeY = emotion === "sleep" || reducedMotion ? 0 : pointer.y * 6;
   const breath = Math.sin(elapsed * 1.5) * 1.8;
-  paintEye(ctx, width / 2 - 57 + gazeX, 134 + gazeY + breath, emotion, "left", tone, elapsed);
-  paintEye(ctx, width / 2 + 57 + gazeX, 134 + gazeY + breath, emotion, "right", tone, elapsed);
+  paintEye(ctx, width / 2 - 57 + gazeX, 134 + gazeY + breath, emotion, "left", eyeTone, elapsed);
+  paintEye(ctx, width / 2 + 57 + gazeX, 134 + gazeY + breath, emotion, "right", eyeTone, elapsed);
   // 只播当前状态一次。轮询中的目标描述/原因更新不重启通知。
   ctx.font = `500 ${NOTICE_FONT}px ${FONT_STACK}`;
   const textWidth = ctx.measureText(mood.state).width;
