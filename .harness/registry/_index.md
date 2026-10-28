@@ -1,4 +1,6 @@
 # 决策索引
+[2026-10-28 15:35] VERIFY 伙伴运行时闪退定位为AppKit原生鼠标缩放SIGTRAP；展开时显式零aspect ratio与SDL上游同栈问题高度吻合，另发现裸NSWindow调用未调度主线程。仅排查/记录，运行代码及features不变，原生复现与修复待办 → ../../docs/testing/2026-10-28-companion-window-crash.md
+
 [2026-10-28 14:03] FIX 灯带/光晕仅随实际绘制的睡眠闭眼显示，屏幕优先更新共享ref后同帧控制；清醒/困倦/唤醒/菜单全部归零，减少动态仅睡眠柔亮。45项/TS/构建及真实WebGL六状态验证通过，features不变 → ../../docs/testing/2026-10-28-companion-indigo-eyes.md
 
 [2026-10-28 13:56] FIX 灯带降为柔和氛围光：峰值opacity0.58、自发光降低、光晕幅度/宽度及泛白收敛，突出深蓝紫眼；粉色/屏内裁切/四秒呼吸保持。WebGL峰值354×306及118×102、透明端确认，features不变 → ../../docs/testing/2026-10-28-companion-indigo-eyes.md
