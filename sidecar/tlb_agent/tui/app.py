@@ -35,6 +35,10 @@ from .sessions import Session, SessionError, SessionStore
 
 HISTORY_TAIL = 12
 
+# 一轮 run 的终态（中文是界面用语，落盘用英文短名，见 ``_RUN_STATE_NAMES``）。
+_TERMINAL_STATES = ("完成", "已取消", "失败", "中断")
+_RUN_STATE_NAMES = {"完成": "completed", "已取消": "cancelled", "失败": "failed", "中断": "interrupted"}
+
 CSS = """
 Screen {
     layout: vertical;
@@ -157,12 +161,15 @@ class ToolCard(Collapsible):
         self.tool_name = name
         self._started = time.time()
         self._detail = tool_params_text(params)
+        # 配对状态放在组件自身上：卡片被卸载后不会再被误当成"待回填"。
+        self.completed = False
 
     @property
     def summary(self) -> str:
         return self._detail
 
     def finish(self, body_text: str, *, failed: bool = False) -> None:
+        self.completed = True
         elapsed = time.time() - self._started
         mark = "✗" if failed else "✓"
         detail = f" · {self._detail}" if self._detail else ""
@@ -242,7 +249,7 @@ class TrilobiteTui(App[None]):
         self._thought_parts: list[str] = []
         self._run_id = ""
         self._run_task: asyncio.Task | None = None
-        self._pending_tools: list[ToolCard] = []
+        self._run_session_id = ""
         self._write_count = 0
         self._state = "空闲"
         self._model = ""
@@ -521,6 +528,7 @@ class TrilobiteTui(App[None]):
     async def _turn(self, text: str) -> None:
         await self._mount_user(text)
         self.session.append_user(text)
+        self._run_session_id = self.session.id
         self._assistant_parts = []
         self._thought_parts = []
         self._state = "提交中"
@@ -620,7 +628,7 @@ class TrilobiteTui(App[None]):
                     await self._system_line("已取消。")
                     final_state = "已取消"
                 elif event_type == "done":
-                    final_state = self._state if self._state not in ("空闲", "提交中") else "完成"
+                    final_state = "完成"
         except ServerError as exc:
             await self._system_line(
                 f"事件流中断：{exc}。可用 GUI 或 /status 看这次 run 的最终状态。", error=True
@@ -630,9 +638,28 @@ class TrilobiteTui(App[None]):
             await self._close_stream()
             await self._flush_assistant()
 
-        self._state = "空闲" if final_state in ("完成", "已取消", "失败", "中断") else final_state
+        self._state = "空闲" if final_state in _TERMINAL_STATES else final_state
+        await self._record_run_state(final_state)
         self._run_id = ""
         self._refresh_status()
+
+    async def _record_run_state(self, final_state: str) -> None:
+        """把本次 run 的结局写进会话文件：重开后仍能看出上次是取消还是跑完。
+
+        取消路径必须留痕，否则「Ctrl-C 到底取消了没有」只能靠服务端日志回忆。
+        """
+        status = _RUN_STATE_NAMES.get(final_state)
+        if not status or self.session.run_status == status:
+            return
+        if self._run_session_id and self.session.id != self._run_session_id:
+            # 回合跑着的时候用户 /new 或 /resume 切走了：这条结局属于旧会话，
+            # 写到当前会话头上会让人以为新会话刚跑完一轮。
+            return
+        self.session.run_status = status
+        try:
+            self.store.save(self.session)
+        except SessionError as exc:
+            await self._system_line(f"会话保存失败：{exc}", error=True)
 
     async def _flush_assistant(self) -> None:
         text = "".join(self._assistant_parts).strip()
@@ -688,19 +715,25 @@ class TrilobiteTui(App[None]):
     async def _mount_tool_start(self, event: dict[str, Any]) -> None:
         name = str(event.get("name") or "tool")
         card = ToolCard(name, event.get("input"))
-        self._pending_tools.append(card)
         await self._transcript().mount(card)
         self._scroll_end()
 
+    def _take_tool_card(self, name: str) -> ToolCard | None:
+        """挑一张未完结的卡片配对：同名优先（后进先出），否则兜底最后一张。
+
+        直接查组件树，不另存一份 Python 列表：``/new`` / ``/resume`` 会 ``clear_widgets()``
+        卸载旧会话的工具卡，列表里留下的就是指向已卸载组件的残留引用，后续 ``tool_end``
+        会写到孤儿组件上（界面上看起来"工具输出消失了"）。
+        """
+        cards = [card for card in self.query(ToolCard) if not card.completed]
+        for card in reversed(cards):
+            if card.tool_name == name:
+                return card
+        return cards[-1] if cards else None
+
     async def _finish_tool(self, event: dict[str, Any]) -> None:
         name = str(event.get("name") or "tool")
-        card = None
-        for index in range(len(self._pending_tools) - 1, -1, -1):
-            if self._pending_tools[index].tool_name == name:
-                card = self._pending_tools.pop(index)
-                break
-        if card is None and self._pending_tools:
-            card = self._pending_tools.pop()
+        card = self._take_tool_card(name)
 
         text = tool_output_text(event.get("output"))
         failed = _looks_failed(text)

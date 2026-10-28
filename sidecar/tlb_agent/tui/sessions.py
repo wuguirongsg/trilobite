@@ -48,6 +48,9 @@ class Session:
     updated_at: float = field(default_factory=time.time)
     # 只保留 role/content：这正是重放给 /chat/runs 需要的字段。
     messages: list[dict] = field(default_factory=list)
+    # 最近一轮 run 的结局（completed / cancelled / failed / interrupted）。
+    # 取消或断线后重开 TUI，用户要能看出上次是「取消了」还是「跑完了」，而不只是没回答。
+    run_status: str = ""
 
     def append_user(self, content: str) -> None:
         self.messages.append({"role": "user", "content": content})
@@ -79,6 +82,7 @@ class Session:
             "title": self.title,
             "created_at": self.created_at,
             "updated_at": self.updated_at,
+            "run_status": self.run_status,
             "messages": self.messages,
         }
 
@@ -94,6 +98,7 @@ class Session:
             created_at=float(payload.get("created_at") or time.time()),
             updated_at=float(payload.get("updated_at") or time.time()),
             messages=[item for item in (messages or []) if isinstance(item, dict)],
+            run_status=str(payload.get("run_status") or ""),
         )
 
 

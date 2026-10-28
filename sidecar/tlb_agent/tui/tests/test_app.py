@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 from pathlib import Path
 
@@ -245,14 +246,19 @@ def test_busy_conversation_is_reported(tmp_path: Path) -> None:
     assert app.session.messages[-1]["role"] == "user"
 
 
-def test_ctrl_c_cancels_active_run(tmp_path: Path) -> None:
-    """事件流永不结束 → Ctrl-C 必须发出 cancel，而不是静默退出。"""
+def test_ctrl_c_cancel_writes_cancelled_status(tmp_path: Path) -> None:
+    """事件流不会自己结束 → Ctrl-C 必须发 cancel；服务端回 cancelled 后要落盘留痕。"""
 
     class HangingClient(FakeClient):
+        """只有收到 cancel 才把 cancelled 事件吐出来（模拟服务端的中断语义）。"""
+
         async def events(self, run_id: str, *, after_seq: int = 0):
             yield {"type": "running", "seq": 1}
-            await asyncio.sleep(30)
-            yield {"type": "done", "seq": 2}
+            for _ in range(500):
+                if self.cancelled:
+                    yield {"type": "cancelled", "seq": 2}
+                    return
+                await asyncio.sleep(0.02)
 
     client = HangingClient([])
     app = _app(tmp_path, client)
@@ -265,9 +271,16 @@ def test_ctrl_c_cancels_active_run(tmp_path: Path) -> None:
             assert await _wait(pilot, lambda: app._run_id == "run-1")
             await pilot.press("ctrl+c")
             assert await _wait(pilot, lambda: bool(client.cancelled))
+            # 取消不是静默退出：界面要给出"已取消"，状态回到空闲。
+            assert await _wait(pilot, lambda: "已取消" in _static_text(app))
+            assert await _wait(pilot, lambda: app._state == "空闲")
 
     asyncio.run(body())
     assert client.cancelled == ["run-1"]
+    payload = json.loads(
+        SessionStore(tmp_path / "sessions").path_for(app.session.id).read_text(encoding="utf-8")
+    )
+    assert payload["run_status"] == "cancelled"
 
 
 def test_slash_help_and_new_session(tmp_path: Path) -> None:
@@ -393,3 +406,84 @@ def test_approval_shows_full_long_command(tmp_path: Path) -> None:
 
     asyncio.run(body())
     assert client.decisions == [("req-9", False)]
+
+
+
+def test_restart_restores_latest_session_from_disk(tmp_path: Path) -> None:
+    """退出重开（``--resume`` 不带 id）：只凭 sessions 目录里最新的文件恢复上一轮历史。"""
+
+    store = SessionStore(tmp_path / "sessions")
+    saved = store.create(title="刚才那轮")
+    saved.append_user("上次的问题")
+    saved.append_assistant("上次的回答")
+    saved.run_status = "cancelled"
+    store.save(saved)
+
+    # 新进程：目录还是那个目录，内存里什么都没有。
+    reopened_store = SessionStore(tmp_path / "sessions")
+    restored = reopened_store.latest()
+    assert restored is not None and restored.id == saved.id
+    assert restored.run_status == "cancelled"
+
+    app = TrilobiteTui(
+        _instance(tmp_path),
+        client=FakeClient([]),
+        store=reopened_store,
+        session=restored,
+    )
+
+    async def body() -> None:
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            # 开屏即回放，不需要用户再敲 /resume。
+            assert "上次的回答" in _assistant_text(app)
+            assert "上次的问题" in _static_text(app)
+
+    asyncio.run(body())
+    assert app.session.id == saved.id
+
+
+def test_tool_end_after_session_switch_lands_in_live_transcript(tmp_path: Path) -> None:
+    """切会话会卸载旧工具卡；之后到达的 tool_end 必须落到新会话的实时组件树上。
+
+    同源反例：另存一份"待回填卡片"列表时，切会话后列表里留下的是已卸载的组件，
+    tool_end 把输出写进孤儿卡片 —— 界面上就是"工具输出凭空消失"。
+    """
+
+    class GatedClient(FakeClient):
+        def __init__(self, events: list[dict]) -> None:
+            super().__init__(events)
+            self.gate = asyncio.Event()
+
+        async def events(self, run_id: str, *, after_seq: int = 0):
+            yield {"type": "running", "seq": 1}
+            yield {"type": "tool_start", "name": "read_file", "input": {"path": "a.md"}, "seq": 2}
+            await asyncio.wait_for(self.gate.wait(), timeout=10)
+            yield {"type": "tool_end", "name": "read_file", "output": "切会话后的输出", "seq": 3}
+            yield {"type": "done", "seq": 4}
+
+    client = GatedClient([])
+    app = _app(tmp_path, client)
+
+    def card_texts() -> list[str]:
+        return [_widget_text(widget) for widget in app.query(".tool-body")]
+
+    async def body() -> None:
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            app.query_one("#prompt", Input).value = "读文件"
+            await pilot.press("enter")
+            assert await _wait(pilot, lambda: len(app.query(ToolCard)) == 1)
+
+            stale_session = app.session.id
+            app.query_one("#prompt", Input).value = "/new"
+            await pilot.press("enter")
+            assert await _wait(pilot, lambda: app.session.id != stale_session)
+            assert await _wait(pilot, lambda: len(app.query(ToolCard)) == 0)
+
+            client.gate.set()
+            # 输出落在新会话里新建的卡片上，而不是被写进已卸载的旧卡后消失。
+            assert await _wait(pilot, lambda: "切会话后的输出" in card_texts())
+            assert len(app.query(ToolCard)) == 1
+
+    asyncio.run(body())
