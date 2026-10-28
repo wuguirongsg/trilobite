@@ -11,6 +11,7 @@ import {
   type ScreenTransition, type SwipeDirection,
 } from "./companionScreen";
 import CompanionRobotHandle from "./CompanionRobotHandle";
+import { selectEyeExpression, type EyeExpression } from "./companionEyeExpression";
 import "./companionRobot.css";
 
 /**
@@ -334,11 +335,6 @@ function createScreenSurface(): ScreenSurface {
   texture.anisotropy = 4;
   return { canvas, texture };
 }
-
-/** 展示层眼神，不改变真实运行状态。 */
-type EyeExpression = RobotEmotion
-  | "wink" | "curious" | "focused" | "drowsy" | "sparkle"
-  | "dizzy" | "unimpressed" | "glare" | "pleading" | "puzzled" | "furious";
 
 function paintEye(
   ctx: CanvasRenderingContext2D,
@@ -759,13 +755,14 @@ function paintScreen(
   surface.texture.needsUpdate = true;
 }
 
-function ScreenFace({ mood, screenRef, pressedRef, pointerRef, hoveredRef, reducedMotion }: {
+function ScreenFace({ mood, screenRef, pressedRef, pointerRef, hoveredRef, activityRef, reducedMotion }: {
   mood: RobotMood;
   /** 菜单态与翻页位置走 ref：翻页和按下不该让 3D 场景重建。 */
   screenRef: MutableRefObject<ScreenState>;
   pressedRef: MutableRefObject<boolean>;
   pointerRef: MutableRefObject<CompanionPointer>;
   hoveredRef: MutableRefObject<boolean>;
+  activityRef: MutableRefObject<number>;
   reducedMotion: boolean;
 }) {
   const surface = useMemo(createScreenSurface, []);
@@ -792,27 +789,11 @@ function ScreenFace({ mood, screenRef, pressedRef, pointerRef, hoveredRef, reduc
     // 30fps 足够表达眨眼与通知，不必每帧上传纹理。
     if (elapsed - paintedAtRef.current < 1 / 30) return;
     paintedAtRef.current = elapsed;
-    // 只有眼睛表达情绪；轻快眼神仅用于待机，保留忙碌/告警的真实含义。
-    const quiet = !current.attention && ["idle", "sleep", "happy"].includes(current.emotion);
-    const phase = elapsed % 60;
-    let emotion: EyeExpression = current.emotion;
-    if (quiet && hoveredRef.current) {
-      emotion = !reducedMotion && elapsed % 6 < 0.8 ? "wink" : "happy";
-    } else if (quiet && !reducedMotion) {
-      if (phase >= 54 && phase < 56) emotion = "furious";
-      else if (phase >= 48 && phase < 50) emotion = "puzzled";
-      else if (phase >= 42 && phase < 44) emotion = "pleading";
-      else if (phase >= 36 && phase < 38) emotion = "glare";
-      else if (phase >= 30 && phase < 32) emotion = "unimpressed";
-      else if (phase >= 24 && phase < 26) emotion = "dizzy";
-      else if (phase > 20 && phase < 21.5) emotion = "sparkle";
-      else if (phase > 16 && phase < 18) emotion = "happy";
-      else if (phase > 12 && phase < 12.8) emotion = "wink";
-      else if (phase > 6 && phase < 8.5) emotion = "curious";
-      else if (current.emotion === "sleep" && phase > 3 && phase < 11) emotion = "drowsy";
-    } else if (current.emotion === "burning" && !reducedMotion && elapsed % 8 < 3) {
-      emotion = "focused";
-    }
+    const emotion = selectEyeExpression({
+      mood: current, elapsed,
+      idleSeconds: Math.max(0, performance.now() - activityRef.current) / 1000,
+      hovered: hoveredRef.current, reducedMotion,
+    });
     // 过渡进度按真实时钟算：翻页动画不该被 Canvas 帧率或场景暂停拖慢。
     const base = screenRef.current;
     const started = base.transition;
@@ -865,6 +846,7 @@ function RobotShell({
   pressedRef,
   pointerRef,
   hoveredRef,
+  activityRef,
   reducedMotion,
 }: {
   mood: RobotMood;
@@ -872,6 +854,7 @@ function RobotShell({
   pressedRef: MutableRefObject<boolean>;
   pointerRef: MutableRefObject<CompanionPointer>;
   hoveredRef: MutableRefObject<boolean>;
+  activityRef: MutableRefObject<number>;
   reducedMotion: boolean;
 }) {
   const groupRef = useRef<THREE.Group>(null);
@@ -1010,7 +993,7 @@ function RobotShell({
         </mesh>
 
         <ScreenFace mood={mood} screenRef={screenRef} pressedRef={pressedRef}
-          pointerRef={pointerRef} hoveredRef={hoveredRef} reducedMotion={reducedMotion} />
+          pointerRef={pointerRef} hoveredRef={hoveredRef} activityRef={activityRef} reducedMotion={reducedMotion} />
 
         {/* LED 灯带：自发光 + toneMapped=false，才有力气穿透玻璃高光。 */}
         <mesh geometry={geometries.led} position={[0, 0, LED.z - LED.depth / 2]}>
@@ -1066,6 +1049,11 @@ function useCompanionMood(): { mood: RobotMood; pending: number } {
 export default function CompanionRobot({ onExpand, onVoice }: { onExpand: () => void; onVoice: () => void }) {
   const { mood, pending } = useCompanionMood();
   const hoveredRef = useRef(false);
+  const activityRef = useRef(performance.now());
+  const wake = useCallback(() => { activityRef.current = performance.now(); }, []);
+
+  // 真实状态变化会唤醒；相同状态的三秒轮询不会重置休息计时。
+  useEffect(wake, [wake, mood.state, mood.emotion, mood.attention]);
   /** 屏幕两态：表情（空闲）与菜单（一屏一项）。菜单靠上下滑动翻页。 */
   const pages = useMemo(() => buildScreenPages(pending), [pending]);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -1096,6 +1084,7 @@ export default function CompanionRobot({ onExpand, onVoice }: { onExpand: () => 
     void listen<[number, number]>("companion-pointer", (event) => {
       const [x, y] = event.payload;
       pointerRef.current = { x, y, tracked: true };
+      if (Math.hypot(x, y) <= 0.55) activityRef.current = performance.now();
     }).then((stop) => {
       if (disposed) stop();
       else unlisten = stop;
@@ -1180,7 +1169,11 @@ export default function CompanionRobot({ onExpand, onVoice }: { onExpand: () => 
 
   return (
     <div className="companion-robot"
-      onPointerEnter={() => { hoveredRef.current = true; }}
+      onPointerEnter={() => { hoveredRef.current = true; wake(); }}
+      onPointerMove={wake}
+      onPointerDownCapture={wake}
+      onKeyDownCapture={wake}
+      onFocusCapture={wake}
       onPointerLeave={() => { hoveredRef.current = false; }}
     >
       <Canvas
@@ -1197,7 +1190,7 @@ export default function CompanionRobot({ onExpand, onVoice }: { onExpand: () => 
         <pointLight position={[10, 10, 10]} intensity={1} />
         <pointLight position={[-10, -10, -10]} intensity={0.5} color="#001133" />
         <RobotShell mood={mood} screenRef={screenRef} pressedRef={pressedRef}
-          pointerRef={pointerRef} hoveredRef={hoveredRef} reducedMotion={reducedMotion} />
+          pointerRef={pointerRef} hoveredRef={hoveredRef} activityRef={activityRef} reducedMotion={reducedMotion} />
       </Canvas>
 
       {/* 外壳原生拖动层：屏幕覆盖层只处理屏幕内部手势，不再兼职拖窗。 */}

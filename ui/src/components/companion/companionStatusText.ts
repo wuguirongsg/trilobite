@@ -113,7 +113,7 @@ export function describeRobotMood(args: {
     return { emotion: "burning", state, marquee, attention: false };
   }
   if (!desire?.enabled || desire?.status === "paused" || desire?.status === "no_goal") {
-    return { emotion: "sleep", state, marquee, attention: false };
+    return { emotion: "idle", state, marquee, attention: false };
   }
   switch (desire?.execution_state) {
     case "waiting_decision":
@@ -125,7 +125,7 @@ export function describeRobotMood(args: {
     case "waiting_resource":
     case "waiting_condition":
     case "scheduled":
-      return { emotion: "sleep", state, marquee, attention: false };
+      return { emotion: "idle", state, marquee, attention: false };
     case "waiting_user":
       return { emotion: "happy", state, marquee, attention: false };
     case "waiting_a":

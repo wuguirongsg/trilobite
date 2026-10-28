@@ -82,6 +82,21 @@ describe("describeRobotMood", () => {
     expect(satisfied.attention).toBe(false);
   });
 
+  it.each([
+    { enabled: false },
+    { status: "paused" as const },
+    { status: "no_goal" as const },
+    { execution_state: "waiting_resource" as const },
+    { execution_state: "waiting_condition" as const },
+    { execution_state: "scheduled" as const },
+  ])("普通停止/等待保持清醒，状态文字仍如实显示：%j", (patch) => {
+    const state = desire(patch);
+    const mood = describeRobotMood({ desire: state, connected: true });
+    expect(mood.emotion).toBe("idle");
+    expect(mood.state).toBe(describeDesireState(state));
+    expect(mood.attention).toBe(false);
+  });
+
   it("跑马灯带上当前目标与状态词，缺目标时有兜底文案", () => {
     const mood = describeRobotMood({ desire: desire(), connected: true });
     expect(mood.marquee).toContain("让伙伴窗口能收成小挂件");
