@@ -2,7 +2,7 @@
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
   "_project": "Trilobite",
   "_sprint": "伙伴智能体剩余能力收口与自主执行闭环",
-  "_updated": "2026-10-26",
+  "_updated": "2026-10-28",
   "features": [
     {
       "id": "feat-voice-streaming-dialogue",
@@ -2255,6 +2255,18 @@
       ],
       "passes": false,
       "plan": "docs/design/2026-10-25-companion-replanned-delivery.md"
+    },
+    {
+      "id": "feat-companion-timely-delegation",
+      "priority": "P0",
+      "description": "B在重执行前和调查循环内及时投递A任务，A独立执行后由B跟踪验收并保留B完整工具",
+      "acceptance": "已拆解的A任务先投递消息并启动独立A轮次，B不先完成实现；缺项目或中断时B调查后可在ReAct内投递，成功交接结束本轮且不重复派发；B可显式直接处理并记录原因，普通聊天及A不可冒用入口；停止/阶段/规则/项目/流程版本和并发约束继续有效；A结果由B以真实证据验收，A期间用户可与B对话；原生真实模型单目标短测通过。C验证方案仅归档后置，不接运行链路。",
+      "depends_on": [
+        "feat-companion-goal-conversations"
+      ],
+      "passes": false,
+      "implementation_status": "experimental",
+      "evidence": "docs/design/2026-10-28-companion-delegation-delivery.md; docs/testing/2026-10-28-companion-timely-delegation.md"
     }
   ]
 }

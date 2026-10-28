@@ -4,6 +4,8 @@
 **目标**：复用已交付的消息/目标/账本/流程/调度，按当前目标会话和A浮层收口C01–C07；补真实工具链、可执行改进、产物生命周期和长跑治理。
 **默认 Session 阶段**：BUILD。
 **当前计划**：`docs/design/2026-10-25-companion-replanned-delivery.md`。按用户确认的五阶段推进：一R01–R03执行基础；二R04/R05自身改进；三R06–R08沉淀/接续/交互；四R09/R10监督预算；五R11组合长跑。各阶段均做短程验证。
+**当前授权增量（2026-10-28，BUILD）**：先补B→A及时派发，默认A执行、B调查/验收并保留完整工具；C独立验证仅记录为deferred扩展。本轮按 `docs/design/2026-10-28-companion-delegation-delivery.md` 实施，`feat-companion-timely-delegation` 在原生闭环验收前保持false。
+**该增量交付（experimental）**：节点默认A、明确节点在B重执行前投递、调查中可调用companion_task_dispatch，成功交接即结束B自主轮；工具权限保留，A结果复用证据验收。后端207/界面38及TS生产构建通过；下一步重启sidecar、加载最新UI，仅启用一个目标验证实际模型的B派发/A执行/并行对话/B验收，见 `docs/testing/2026-10-28-companion-timely-delegation.md`。
 **最近交付**：第二阶段R04完整提案/方案与执行分离已接通，R05首版Host隔离工作树/父版与候选固定专项评测/独立应用决定/限定应用回退/停止与重启核对已交付（experimental）。Python组合297/追加专项49、Rust伙伴28、实际Python与UI隔离评测、伙伴UI73、TS/生产/Host构建通过。证据见`docs/testing/2026-10-25-companion-r05-source-variants.md`。
 **下一项**：先完整重启并进行单目标启停原生短测（2026-10-26补充；各目标单独启用，旧active首次迁移停止且保留历史，见`docs/testing/2026-10-26-companion-per-goal-activation.md`）；再继续第二阶段验收。完整重启最新Host与sidecar，用户参与第二阶段原生短测：完整方案→同意方案→隔离验证→批准应用、拒绝/调整、进度询问、回退与重启不重复。R05首版仅macOS已有单文件，原生验收未满足，passes=false；之后按用户指令进入第三阶段R06–R08，旧C05/I02等仍等R09/R11完整验收。
 **最新修复**：用户反馈流程/账本工具重复失败，已补显式schema、按操作必填/长度、完整流程结构及精确错误；专项37/组合289通过。重启sidecar后可继续原目标观察纠错行为，见`docs/testing/2026-10-25-companion-tool-contract-fix.md`；未改变阶段或feature状态。

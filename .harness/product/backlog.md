@@ -36,6 +36,9 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-28] [用户·deferred] B同时通知A/C、A执行时C制定验证方案、C独立验证、B验收决策再循环的扩展保留后续评估。当前先实施B→A基础及时派发，不增加C运行入口。记录见 `docs/design/2026-10-28-companion-delegation-delivery.md`。
+- [2026-10-28] [BUILD·experimental] 已接节点默认A/重执行前投递和B调查轮内companion_task_dispatch，成功交接结束当前轮、保留B完整工具和证据验收；后端207/界面38及生产构建通过。回应下方2026-10-27委派核查，真实模型单目标原生短测仍待完成；见 `docs/testing/2026-10-28-companion-timely-delegation.md`。
+
 - [2026-10-27] [VERIFY·待实现] 当前TUI目标无A任务/run/消息；已完成B轮99工具（15写入+8编辑均成功）后才返回plan。确认ReAct先完整执行、delegate_a后置，工具循环内无新派发入口，发布流程缺A职责；应前移任务归属并接循环内异步消息派发，保留B完整工具，补真实委派验收。只读核查，未中断任务/改运行代码；见 `docs/testing/2026-10-27-companion-delegation-audit.md`。
 
 - [2026-10-27] [用户·FIX/implemented] 伙伴状态500：候选评测非空时内层result覆盖外层决定列表，导致dict.append异常；修复变量冲突，带评测接口先复现后通过、组合66通过，实际manifest临时库路由返回200。需重启sidecar加载，features不变；见 `docs/testing/2026-10-27-companion-state-evaluations.md`。

@@ -1,4 +1,6 @@
 # 决策索引
+[2026-10-28 11:10] DONE（experimental）节点默认A、明确任务在B重执行前派发，调查轮内companion_task_dispatch投递后即交接；保留B完整工具、独立A与证据验收，C独立验证记录后置。后端207/界面38及TS生产构建通过；真实模型单目标原生短测待验证，feature=false → sessions/2026-10-28-1110.md
+
 [2026-10-27 22:29] VERIFY 当前TUI目标A任务/run/消息均0；B已完成轮99工具、23次成功写入/编辑后返回plan。确认完整ReAct后才决策delegate_a，循环内只有A查询/修订且流程缺执行分工；建议前移归属+异步投递，保留B完整工具并补真实模型验收。仅只读核查/文档，未中断B或改运行代码/features → ../../docs/testing/2026-10-27-companion-delegation-audit.md
 
 [2026-10-27 21:26] FIX 伙伴状态500根因为snapshot内层评测result覆盖决定列表；重命名为evaluation，保留全部决定/4000字裁剪和原评测。新增非空评测全局/目标路由先复现500后通过，组合66及实际manifest临时库HTTP200；需重启Python加载，未改用户库/features → ../../docs/testing/2026-10-27-companion-state-evaluations.md
