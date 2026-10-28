@@ -28,6 +28,8 @@ describe("describeDesireState", () => {
     expect(describeDesireState(desire({ execution_state: "waiting_evidence" }))).toBe("等待运行证据");
     expect(describeDesireState(desire({ execution_state: "waiting_decision" }))).toBe("待你决定");
     expect(describeDesireState(desire({ execution_state: "waiting_a" }))).toBe("等待 A 执行");
+    expect(describeDesireState(desire({ execution_state: "paused_a" }))).toBe("A 已暂停");
+    expect(describeDesireState(desire({ execution_state: "stopping_a" }))).toBe("A 正在停止");
     expect(describeDesireState(desire({ execution_state: "policy_blocked" }))).toBe("行动规则需更新");
   });
 
@@ -87,6 +89,8 @@ describe("describeRobotMood", () => {
     { status: "paused" as const },
     { status: "no_goal" as const },
     { execution_state: "waiting_resource" as const },
+    { execution_state: "paused_a" as const },
+    { execution_state: "stopping_a" as const },
     { execution_state: "waiting_condition" as const },
     { execution_state: "scheduled" as const },
   ])("普通停止/等待保持清醒，状态文字仍如实显示：%j", (patch) => {

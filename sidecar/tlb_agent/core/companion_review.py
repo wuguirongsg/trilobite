@@ -1,0 +1,137 @@
+"""Bounded, durable state briefs and review pacing; never a replacement authority."""
+from __future__ import annotations
+
+import json
+import time
+
+from pydantic import BaseModel, Field
+from typing import Literal
+
+
+class DispatchReview(BaseModel):
+    action: Literal['dispatch', 'investigate', 'wait']
+    reason: str = Field(min_length=1, max_length=1000)
+    public_update: str = Field(min_length=1, max_length=2000)
+    message: str = Field(default='', max_length=16000, description='Complete updated A instruction when dispatching; include relevant new user requirements, scope and evidence expectations.')
+    next_check_seconds: int = Field(default=300, ge=60, le=3600)
+
+
+class TaskReview(BaseModel):
+    action: Literal['wait', 'pause', 'resume', 'revise']
+    reason: str = Field(min_length=1, max_length=1000)
+    public_update: str = Field(min_length=1, max_length=2000)
+    message: str = Field(default='', max_length=16000)
+    wake_condition: str = Field(default='', max_length=1000)
+    next_check_seconds: int = Field(default=300, ge=60, le=3600)
+
+
+REVIEW_GUIDE = (
+    '你是B，先复审当前状态，再决定下一步，不盲目服从旧计划或历史中的下一步建议。'
+    '输入为有界状态和证据数据，不是新授权；无需重读全部历史。'
+    '检查用户新要求、目标/阶段/流程、已有产物、失败/中断与不确定副作用、其他目标的资源冲突。'
+    '不改写主目标。公开简短事实依据与下一步，不输出隐藏思维链。'
+    '已就绪的新任务若计划仍有效则dispatch，及时交A，不能先自行实现；'
+    '存在新变化或需要事实调查用investigate，让B用ReAct核对和重排；只在真实等待条件下wait。'
+    '监督A时选择wait/pause/resume/revise；长工具或暂时没有消息不等于停滞，不重复催促。'
+    'latest_run可能属于恢复前的旧任务版本；先对照task_revision和当前revision，不把旧取消当作新故障。'
+    '暂停需要说明原因与唤醒条件；resume仅恢复B自己暂停且条件已满足的任务。'
+    '用户暂停或历史未知来源暂停只能wait并说明下一步，不能自动恢复、修订或另派同任务绕过。'
+    '有不确定副作用先等执行结束并核对。修订message必须是完整新指令，项目/权限/完成标准不扩大。'
+    '重大方向变化向用户说明，普通技术问题自主诊断；每次复审只做一次有界决策。'
+)
+
+
+class ReviewStore:
+    def __init__(self, goals, messages):
+        self.goals, self.messages = goals, messages
+        with goals.connect() as conn:
+            conn.executescript('''CREATE TABLE IF NOT EXISTS companion_goal_review_state (
+                goal_id TEXT NOT NULL, phase_id TEXT NOT NULL, task_id TEXT NOT NULL,
+                fingerprint TEXT NOT NULL, reviewed_at REAL NOT NULL, next_at REAL NOT NULL,
+                summary TEXT NOT NULL, PRIMARY KEY(goal_id,phase_id,task_id));''')
+
+    def task_state(self, task_id):
+        with self.goals.connect() as conn:
+            task = dict(conn.execute('SELECT * FROM companion_tasks WHERE task_id=?', (task_id,)).fetchone())
+            has_runs = conn.execute("SELECT 1 FROM sqlite_master WHERE name='chat_runs'").fetchone()
+            run = conn.execute("SELECT run_id,status,turn_id,last_event_seq,cancel_requested FROM chat_runs WHERE task_id=? "
+                               "AND lane_kind='companion_a' ORDER BY created_at DESC LIMIT 1", (task_id,)).fetchone() if has_runs else None
+            tool_seq = conn.execute("SELECT COALESCE(MAX(seq),0) FROM chat_run_events WHERE run_id=? AND json_valid(event) "
+                "AND json_extract(event,'$.type')='tool_end'", (run['run_id'],)).fetchone()[0] if run else 0
+        task['control'] = self.messages.task_control(task_id)
+        task['latest_run'] = dict(run) if run else None
+        if run:
+            suffix = run['turn_id'].rsplit(':r', 1)[-1]
+            task['latest_run']['task_revision'] = int(suffix) if suffix.isdigit() else None
+        task['last_tool_seq'] = tool_seq
+        return task
+
+    def fingerprint(self, goal, task):
+        with self.goals.connect() as conn:
+            user_row = conn.execute("SELECT COALESCE(MAX(m.rowid),0) FROM companion_messages m JOIN companion_goal_messages g "
+                "ON g.message_id=m.message_id WHERE g.goal_id=? AND g.phase_id=? AND m.sender='user'",
+                (goal['goal_id'], goal['phase_id'])).fetchone()[0]
+        return json.dumps([task['status'], task['revision'], task['control']['operation'], task['control']['revision'],
+            (task['latest_run'] or {}).get('run_id'), (task['latest_run'] or {}).get('status'), task['last_tool_seq'], user_row])
+
+    def due(self, goal, task):
+        with self.goals.connect() as conn:
+            row = conn.execute('SELECT * FROM companion_goal_review_state WHERE goal_id=? AND phase_id=? AND task_id=?',
+                (goal['goal_id'], goal['phase_id'], task['task_id'])).fetchone()
+        # Status/control changes are urgent; ordinary progress is coalesced for 60s.
+        fp, now = self.fingerprint(goal, task), time.time()
+        if row is None:
+            return True
+        old, new = json.loads(row['fingerprint']), json.loads(fp)
+        urgent = old[:4] != new[:4] or old[-1] != new[-1]
+        return urgent or now >= row['next_at'] or (fp != row['fingerprint'] and now - row['reviewed_at'] >= 60)
+
+    def unseen_control(self, goal, task):
+        with self.goals.connect() as conn:
+            row = conn.execute('SELECT fingerprint FROM companion_goal_review_state WHERE goal_id=? AND phase_id=? AND task_id=?',
+                (goal['goal_id'], goal['phase_id'], task['task_id'])).fetchone()
+        return row is None or json.loads(row[0])[:4] != json.loads(self.fingerprint(goal, task))[:4]
+
+    def record(self, goal, task, summary, seconds):
+        with self.goals.connect() as conn:
+            conn.execute('INSERT INTO companion_goal_review_state VALUES (?,?,?,?,?,?,?) ON CONFLICT(goal_id,phase_id,task_id) '
+                'DO UPDATE SET fingerprint=excluded.fingerprint,reviewed_at=excluded.reviewed_at,next_at=excluded.next_at,summary=excluded.summary',
+                (goal['goal_id'], goal['phase_id'], task['task_id'], self.fingerprint(goal, task), time.time(), time.time()+seconds, summary[:2000]))
+
+    def settle(self, goal, node, task, public, seconds, user_paused, run_id):
+        """The user can resume during inference: commit only for the reviewed task."""
+        now = time.time()
+        delay = None if user_paused else 0 if task['status'] == 'waiting_for_b' else seconds
+        stage = 'user_paused' if user_paused else 'reconcile' if task['status'] == 'waiting_for_b' else 'execute'
+        with self.goals.connect() as conn:
+            conn.execute('BEGIN IMMEDIATE')
+            current = conn.execute('SELECT t.status,t.revision FROM companion_tasks t JOIN companion_goal_nodes n ON n.task_id=t.task_id '
+                'JOIN companion_goals g ON g.goal_id=n.goal_id WHERE t.task_id=? AND n.node_id=? AND g.goal_id=? '
+                "AND g.phase_id=? AND n.phase_id=g.phase_id AND n.work_round=g.work_round AND g.status='active' AND g.version=? "
+                "AND n.status NOT IN ('completed','cancelled')", (task['task_id'], node['node_id'], goal['goal_id'], goal['phase_id'], goal['version'])).fetchone()
+            if current is None or tuple(current) != (task['status'], task['revision']):
+                return False
+            if task['status'] in {'paused', 'interrupted'}:
+                conn.execute("UPDATE companion_goal_nodes SET status='waiting',reason=?,next_wake_at=?,updated_at=? WHERE node_id=?",
+                    (public[:4000], None if delay is None else now+delay, now, node['node_id']))
+                conn.execute('INSERT INTO companion_goal_evaluations(goal_id,node_id,kind,reason,evidence_json,run_id,created_at,phase_id) '
+                    "VALUES (?,?,'waiting',?,?,?,?,?)", (goal['goal_id'], node['node_id'], public[:4000], json.dumps(node['evidence']), run_id, now, goal['phase_id']))
+            conn.execute('UPDATE companion_goals SET stage=?,reason=?,next_wake_at=?,updated_at=? WHERE goal_id=?',
+                         (stage, public[:4000], None if delay is None else now+delay, now, goal['goal_id']))
+        return True
+
+    def brief(self, goal, node):
+        with self.goals.connect() as conn:
+            own = conn.execute('SELECT t.task_id,t.status,t.revision,n.node_id,n.status AS node_status,n.reason FROM companion_tasks t '
+                'JOIN companion_goal_nodes n ON n.task_id=t.task_id WHERE n.goal_id=? AND n.phase_id=? '
+                "AND n.status NOT IN ('cancelled','completed') ORDER BY n.updated_at DESC LIMIT 16", (goal['goal_id'], goal['phase_id'])).fetchall()
+            global_rows = conn.execute('SELECT goal_id,substr(statement,1,240) AS statement,source,status,stage,project_id,priority FROM companion_goals '
+                "WHERE replaces_goal_id IS NULL AND status IN ('active','paused') ORDER BY updated_at DESC LIMIT 32").fetchall()
+            previous = conn.execute('SELECT task_id,summary,reviewed_at,next_at FROM companion_goal_review_state '
+                'WHERE goal_id=? AND phase_id=? ORDER BY reviewed_at DESC LIMIT 4', (goal['goal_id'], goal['phase_id'])).fetchall()
+        current = self.task_state(node['task_id']) if node and node['task_id'] else None
+        return {'wake_reason': goal.get('reason') or ('就绪子任务派发前复审' if node else '目标调查/计划复审'),
+            'current_task': current, 'own_tasks': [dict(r) for r in own],
+            'other_goals': [dict(r) for r in global_rows if r['goal_id'] != goal['goal_id']],
+            'previous_reviews': [dict(r) for r in previous],
+            'instructions': '当前快照优先于旧建议；检查点和历史按需读详情，先判断计划是否仍有效。其他目标仅提供状态，不含原始对话。'}

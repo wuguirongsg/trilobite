@@ -88,6 +88,11 @@ CREATE TABLE IF NOT EXISTS companion_a_dispatch (
 CREATE TABLE IF NOT EXISTS companion_task_revisions (
     task_id TEXT PRIMARY KEY, revision INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS companion_task_controls (
+    task_id TEXT NOT NULL, revision INTEGER NOT NULL, actor TEXT NOT NULL,
+    operation TEXT NOT NULL, reason TEXT NOT NULL, wake_condition TEXT NOT NULL,
+    created_at REAL NOT NULL, PRIMARY KEY(task_id, revision)
+);
 """
 
 
@@ -240,22 +245,67 @@ class CompanionMessageStore:
             )
             return dict(conn.execute("SELECT * FROM companion_tasks WHERE task_id = ?", (task_id,)).fetchone())
 
-    def pause_task(self, conversation_id: str, task_id: str) -> dict[str, Any]:
-        task = self.task_for_conversation(conversation_id, task_id)
-        if task['status'] == 'pausing':
-            with self._connect() as conn:
-                revising = conn.execute('SELECT 1 FROM companion_task_revisions WHERE task_id=? AND revision=?',
-                                        (task_id, task['revision'])).fetchone()
-            if revising:
-                return self.set_task_status(conversation_id, task_id, 'pausing', allowed=('pausing',), bump_revision=True)
-        if task["status"] in {"paused", "pausing"}:
-            return task
-        if task["status"] in {'running', 'awaiting_auth'}:
-            return self.set_task_status(conversation_id, task_id, "pausing", allowed=("running", 'awaiting_auth'), bump_revision=True)
-        return self.set_task_status(
-            conversation_id, task_id, "paused",
-            allowed=("queued", "waiting_for_b", "waiting_for_user", "awaiting_auth"), bump_revision=True
-        )
+    @staticmethod
+    def _control_state(conn, task) -> dict:
+        row = conn.execute('SELECT * FROM companion_task_controls WHERE task_id=? ORDER BY revision DESC LIMIT 1',
+                           (task['task_id'],)).fetchone()
+        return dict(row) if row else {'actor': 'user' if task['status'] in {'paused', 'pausing'} else '',
+            'operation': 'pause' if task['status'] in {'paused', 'pausing'} else '',
+            'revision': task['revision'], 'reason': '历史暂停，须明确继续' if task['status'] in {'paused', 'pausing'} else '', 'wake_condition': ''}
+
+    def task_control(self, task_id: str) -> dict:
+        with self._connect() as conn:
+            task = conn.execute('SELECT * FROM companion_tasks WHERE task_id=?', (task_id,)).fetchone()
+            if task is None:
+                raise ValueError('task_not_found')
+            return self._control_state(conn, task)
+
+    @staticmethod
+    def _check_control_scope(conn, task, actor, scope):
+        if actor == 'user':
+            return
+        if actor != 'b' or scope is None or scope.task_id:
+            raise ValueError('b_control_scope_required')
+        row = conn.execute('SELECT g.* FROM companion_goal_task_links l JOIN companion_goals g ON g.goal_id=l.goal_id '
+            'WHERE l.task_id=? AND l.phase_id=g.phase_id AND g.goal_id=? AND g.phase_id=?',
+            (task['task_id'], scope.goal_id, scope.phase_id)).fetchone()
+        if row is None or row['status'] != 'active' or (scope.goal_version is not None and row['version'] != scope.goal_version):
+            raise ValueError('goal_phase_inactive')
+        control = conn.execute("SELECT enabled,control_version FROM companion_desire_state WHERE conversation_id='companion:b:home'").fetchone()
+        if control and (not control['enabled'] or (scope.control_version is not None and control['control_version'] != scope.control_version)):
+            raise ValueError('goal_control_changed')
+
+    def pause_task(self, conversation_id: str, task_id: str, *, actor='user', reason='用户暂停了 A',
+                   wake_condition='', expected_revision=None, scope=None) -> dict[str, Any]:
+        reason = _text(reason, 'control_reason', 1000)
+        if actor == 'b':
+            _text(wake_condition, 'wake_condition', 1000)
+        if not isinstance(wake_condition, str) or len(wake_condition) > 1000:
+            raise ValueError('invalid_wake_condition')
+        with self._connect() as conn:
+            conn.execute('BEGIN IMMEDIATE')
+            task = conn.execute('SELECT * FROM companion_tasks WHERE task_id=? AND conversation_id=?',
+                                (task_id, conversation_id)).fetchone()
+            if task is None:
+                raise ValueError('task_scope_mismatch')
+            self._check_control_scope(conn, task, actor, scope)
+            if expected_revision is not None and expected_revision != task['revision']:
+                raise ValueError('stale_task_revision')
+            if task['status'] not in {'queued', 'running', 'pausing', 'paused', 'waiting_for_b', 'waiting_for_user', 'awaiting_auth'}:
+                raise ValueError('invalid_task_transition')
+            prior = self._control_state(conn, task)
+            revising = conn.execute('SELECT 1 FROM companion_task_revisions WHERE task_id=? AND revision=?',
+                                    (task_id, task['revision'])).fetchone()
+            if task['status'] in {'paused', 'pausing'} and not revising:
+                if actor == 'b' and prior['actor'] != 'b':
+                    raise ValueError('user_paused_task_requires_explicit_resume')
+                if prior['actor'] == actor:
+                    return dict(task)
+            status = 'pausing' if task['status'] in {'running', 'pausing', 'awaiting_auth'} else 'paused'
+            conn.execute('UPDATE companion_tasks SET status=?,revision=revision+1 WHERE task_id=?', (status, task_id))
+            conn.execute('INSERT INTO companion_task_controls VALUES (?,?,?,?,?,?,?)',
+                         (task_id, task['revision'] + 1, actor, 'pause', reason, wake_condition, time.time()))
+            return dict(conn.execute('SELECT * FROM companion_tasks WHERE task_id=?', (task_id,)).fetchone())
 
     def revise_task(self, conversation_id: str, task_id: str, revision: int, content: str,
                     request_key: str, goal_scope: tuple[str, str] | None = None) -> dict:
@@ -283,6 +333,10 @@ class CompanionMessageStore:
                 return dict(task)
             if task['revision'] != revision:
                 raise ValueError('stale_task_revision')
+            if task['status'] in {'paused', 'pausing', 'interrupted'}:
+                control = self._control_state(conn, task)
+                if control['actor'] == 'user' and control['operation'] == 'pause':
+                    raise ValueError('user_paused_task_requires_explicit_resume')
             if task['status'] == 'completed':
                 raise ValueError('invalid_task_transition')
             status = 'pausing' if task['status'] in {'running', 'pausing', 'awaiting_auth'} else 'queued'
@@ -318,7 +372,7 @@ class CompanionMessageStore:
             conn.execute("UPDATE companion_tasks SET status='queued' WHERE task_id=?", (task_id,))
             return True
 
-    def resume_task(self, conversation_id: str, task_id: str) -> dict[str, Any]:
+    def resume_task(self, conversation_id: str, task_id: str, *, actor='user', expected_revision=None, scope=None) -> dict[str, Any]:
         conversation_id = _conversation_id(conversation_id)
         task_id = _text(task_id, "task_id", 128)
         thread_id = f"companion-task:{task_id}"
@@ -330,6 +384,12 @@ class CompanionMessageStore:
             ).fetchone()
             if task is None:
                 raise ValueError("task_scope_mismatch")
+            self._check_control_scope(conn, task, actor, scope)
+            if expected_revision is not None and expected_revision != task['revision']:
+                raise ValueError('stale_task_revision')
+            control = self._control_state(conn, task)
+            if actor == 'b' and control['operation'] == 'pause' and control['actor'] != 'b':
+                raise ValueError('user_paused_task_requires_explicit_resume')
             if task["status"] == "pausing":
                 raise ValueError("task_still_stopping")
             if task["status"] not in {"paused", "interrupted", "blocked", "awaiting_auth"}:
@@ -397,6 +457,14 @@ class CompanionMessageStore:
                 "UPDATE companion_tasks SET status = ?, revision = revision + 1 WHERE task_id = ?",
                 (status, task_id),
             )
+            conn.execute('INSERT INTO companion_task_controls VALUES (?,?,?,?,?,?,?)',
+                         (task_id, task['revision'] + 1, actor, 'resume', '先核对已有执行结果再继续', '', time.time()))
+            # A recovery report must wake the goal even if its old node was waiting.
+            conn.execute("UPDATE companion_goal_nodes SET status=?,reason='A已明确恢复，B先核对执行结果',next_wake_at=NULL "
+                         "WHERE task_id=? AND status NOT IN ('completed','cancelled') AND phase_id IN "
+                         "(SELECT phase_id FROM companion_goals WHERE status='active')", ('running' if status == 'queued' else 'evaluating', task_id))
+            conn.execute("UPDATE companion_goals SET stage='reconcile',reason='A已明确恢复，B先核对执行结果',next_wake_at=0 "
+                         "WHERE status='active' AND phase_id IN (SELECT phase_id FROM companion_goal_task_links WHERE task_id=?)", (task_id,))
             return dict(conn.execute("SELECT * FROM companion_tasks WHERE task_id = ?", (task_id,)).fetchone())
 
     def count_a_turns(self, task_id: str) -> int:
@@ -448,7 +516,11 @@ class CompanionMessageStore:
             from tlb_agent.core import companion_scheduling
             companion_scheduling.recover(conn, 'a')
             result = conn.execute(
-                "UPDATE companion_tasks SET status = 'interrupted' "
+                "UPDATE companion_tasks SET status = CASE WHEN EXISTS (SELECT 1 FROM companion_task_controls c "
+                "WHERE c.task_id=companion_tasks.task_id AND c.revision=companion_tasks.revision "
+                "AND c.actor='user' AND c.operation='pause') OR (status='pausing' AND NOT EXISTS "
+                "(SELECT 1 FROM companion_task_revisions r WHERE r.task_id=companion_tasks.task_id AND r.revision=companion_tasks.revision)) "
+                "THEN 'paused' ELSE 'interrupted' END "
                 "WHERE status IN ('running', 'pausing')"
             )
             return result.rowcount

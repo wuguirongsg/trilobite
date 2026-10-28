@@ -256,6 +256,9 @@ def test_real_b_delegation_and_a_admission_use_goal_parent_and_own_host_grant(en
         yield {'type': 'tool_end', 'name': 'list_projects', 'ok': True, 'output': 'p'}
         yield {'type': 'done'}
     async def decide(*args):
+        from tlb_agent.core.companion_review import DispatchReview
+        if args[2] is DispatchReview:
+            return DispatchReview(action='dispatch', reason='核对任务仍有效', public_update='复审后交A执行')
         return GoalCycleDecision(action='delegate_a', reason='按计划执行', public_update='已派给A', message_a='执行验证', project_id='p')
     monkeypatch.setattr(companion_goal_runtime, 'observe_chat', observe)
     monkeypatch.setattr(companion_autonomy, '_structured', decide)

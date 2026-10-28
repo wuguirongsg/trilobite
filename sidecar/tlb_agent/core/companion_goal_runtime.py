@@ -100,6 +100,10 @@ GOAL_GUIDE = (
     "不要先完成编码再决定是否派发。投递成功结束本轮，A异步执行，用户仍可与你交流。"
     "可用 companion_task_status 只读查询本目标 A 的当前任务/运行状态和最近公开进展；查询不会停止 A。"
     "需要改变同一A任务的执行方向时，可用 companion_task_revise 发送完整替代消息；不改变主目标或授权。"
+    "resume_brief是当前唤醒原因、任务状态、暂停来源、最近复审及其他目标状态摘要。每轮先复审计划是否仍有效，"
+    "检查用户新要求、产物与环境变化；旧检查点的下一步只是建议，按需查历史，不全量重读。"
+    "可用companion_task_control单独暂停A并记录唤醒条件，或恢复自己暂停/异常中断的A；用户暂停只能由用户明确继续。"
+    "不得另派同任务、修订或自行实现来绕过用户暂停。A仍在运行时避免并行修改同一产物，必要时先暂停再调整。"
     "系统默认目标的代码自我改进走已有隔离工作树、generation记录、固定评测和晋升/回退路径；"
     "不能直接改动不可变监督层、凭据边界、评测晋升规则或外部不可逆授权边界。"
     "日常调查、日志读取、检索、分析和目标范围内的常规执行自行推进，不把工具选择或工程适配问题交给用户决定。"
@@ -141,6 +145,8 @@ class CompanionGoalRuntime:
         self.controller = controller
         self.store = CompanionGoalStore(controller.messages.db_path)
         self.procedures = ProcedureStore(self.store)
+        from tlb_agent.core.companion_review import ReviewStore
+        self.reviews = ReviewStore(self.store, controller.messages)
 
     def task(self, task_id: str) -> dict:
         with self.store.connect() as conn:
@@ -148,6 +154,73 @@ class CompanionGoalRuntime:
         if row is None:
             raise ValueError('task_not_found')
         return self.controller.messages.task_for_conversation(row[0], task_id)
+
+    def user_paused_task(self, goal):
+        for node in self.store.nodes(goal['goal_id']):
+            if node['task_id'] and node['status'] not in {'completed', 'cancelled'}:
+                task = self.task(node['task_id'])
+                control = self.controller.messages.task_control(node['task_id'])
+                if task['status'] in {'paused', 'pausing', 'interrupted'} and control['operation'] == 'pause' and control['actor'] != 'b':
+                    return task
+        return None
+
+    async def review_task(self, req, goal, node, payload, task):
+        from tlb_agent.core.companion_autonomy import _structured
+        from tlb_agent.core.companion_review import TaskReview, REVIEW_GUIDE
+        from tlb_agent.core.companion_goal_phases import current_execution, validate_execution
+        self.store.begin(goal['goal_id'], goal['version'], node['node_id'], req.run_id,
+                         scheduling_reason=goal.get('schedule_reason'), review_only=node['status'] == 'running')
+        review = await _structured(req.session_id, getattr(req, '_run_llm_config', req.llm_override),
+                                   TaskReview, REVIEW_GUIDE, payload)
+        validate_execution()
+        if not isinstance(review, TaskReview):
+            raise ValueError('invalid_task_review')
+        latest = self.reviews.task_state(task['task_id'])
+        if (latest['revision'], latest['status']) != (task['revision'], task['status']):
+            # A or the user changed the task during inference. Reconcile next tick.
+            self.store.defer(goal['goal_id'], '复审期间A状态变化，重新核对', phase_id=goal['phase_id'], delay=0, stage='reconcile')
+            yield {'type': 'done'}
+            return
+        user_paused = self.user_paused_task(goal) is not None
+        public = review.public_update
+        expected_revision = task['revision']
+        if user_paused:
+            public = 'A 已由你暂停，本轮未恢复执行。\n复审意见：' + review.reason + '\n下一步：点击 A 的“继续”，B 将先核对已有结果再接续。'
+        elif review.action in {'pause', 'resume'}:
+            from tlb_agent.core.companion_task_control import control_a_task
+            controlled = await control_a_task(self.controller.messages, current_execution(), task['task_id'], task['revision'],
+                                             review.action, review.reason, review.wake_condition)
+            expected_revision = controlled['revision']
+        elif review.action == 'revise':
+            if not review.message.strip():
+                raise ValueError('task_revision_message_required')
+            from tlb_agent.tools.companion_tasks import build_companion_task_tools
+            tool = next(t for t in build_companion_task_tools(req.session_id) if t.name == 'companion_task_revise')
+            revised = await tool.ainvoke({'task_id': task['task_id'], 'expected_revision': task['revision'],
+                'message': review.message, 'request_key': f'review:{req.run_id}'})
+            expected_revision = json.loads(revised)['revision']
+        validate_execution()
+        latest = self.reviews.task_state(task['task_id'])
+        if latest['revision'] != expected_revision or ((review.action == 'wait' or user_paused) and latest['status'] != task['status']):
+            yield {'type': 'done'}
+            return
+        if not self.reviews.settle(goal, node, latest, public, review.next_check_seconds, user_paused, req.run_id):
+            yield {'type': 'done'}
+            return
+        self.reviews.record(goal, latest, public, review.next_check_seconds)
+        from tlb_agent.core.companion_work_ledger import WorkLedger
+        WorkLedger(self.store).append(goal['goal_id'], goal['phase_id'], summary='状态复审：' + review.reason[:300],
+            data={'task_id': task['task_id'], 'task_revision': latest['revision'], 'task_status': latest['status'],
+                  'pause_control': latest['control'], 'suggested_next_step': public,
+                  'waiting_for': '用户明确继续' if user_paused else review.wake_condition,
+                  'next_check_seconds': None if user_paused else review.next_check_seconds},
+            request_key=f'review:{req.run_id}', run_id=req.run_id, node_id=node['node_id'], system=True)
+        self.controller.messages.append_agent(conversation_id=req.session_id, task_id=None,
+            channel='user_b', sender='agent_b', kind='goal_update', content=public,
+            idempotency_key=f'goal-review:{req.run_id}')
+        yield {'type': 'token', 'content': public}
+        yield {'type': 'companion_goal_cycle', 'goal_id': goal['goal_id'], 'node_id': node['node_id'], 'action': 'review_a'}
+        yield {'type': 'done'}
 
     def dispatch_channel(self, req, goal, node, observations, payload, tools):
         from tlb_agent.core.companion_dispatch import DispatchChannel
@@ -192,7 +265,7 @@ class CompanionGoalRuntime:
 
     @staticmethod
     def ready_for_dispatch(goal, node, payload):
-        if not node or node.get('executor', 'a') != 'a' or node['status'] != 'ready' or node['task_id']:
+        if not node or node.get('executor', 'a') != 'a' or node['status'] not in {'ready', 'waiting'} or node['task_id']:
             return False
         if goal['stage'] == 'reconcile' or any(x in node['reason'] for x in ('中断', 'interrupted', '副作用')):
             return False
@@ -204,10 +277,22 @@ class CompanionGoalRuntime:
     def reconcile(self) -> None:
         for goal in self.store.snapshot()["goals"]:
             for node in goal["nodes"]:
-                if node["status"] != "running" or not node["task_id"]:
+                if not node['task_id'] or node['status'] in {'completed', 'cancelled', 'awaiting_decision'}:
                     continue
                 task = self.task(node["task_id"])
-                if task["status"] in {"completed", "blocked", "interrupted", "waiting_for_user"}:
+                if node['status'] != 'running' and (task['status'] != 'paused' or not self.reviews.unseen_control(goal, self.reviews.task_state(task['task_id']))):
+                    continue
+                if task['status'] == 'pausing':
+                    self.store.defer(goal['goal_id'], 'A正在停止，等待在途动作回执后由B核对',
+                                     phase_id=goal['phase_id'], delay=5, stage='reconcile')
+                    continue
+                if task['status'] in {'queued', 'running', 'awaiting_auth'} and goal['status'] == 'active':
+                    state = self.reviews.task_state(task['task_id'])
+                    if self.reviews.due(goal, state):
+                        self.store.defer(goal['goal_id'], 'A状态或进展变化，B复审当前计划',
+                                         phase_id=goal['phase_id'], delay=0, stage='execute')
+                    continue
+                if task["status"] in {"completed", "blocked", "interrupted", "waiting_for_user", "paused", "waiting_for_b"}:
                     failed = task["status"] in {"blocked", "interrupted"}
                     exhausted = failed and node["attempts"] >= 2
                     reason = f"A 状态 {task['status']}，等待 B 核验与诊断" if not exhausted else "A 已连续失败 3 次，等待新证据或用户调整后重新诊断"
@@ -217,7 +302,8 @@ class CompanionGoalRuntime:
                         observations = self.store.observations(goal["observation_seq"])
                         self.store.defer(goal["goal_id"], reason, phase_id=goal["phase_id"], observation_seq=max([o["seq"] for o in observations] + [goal["observation_seq"]]))
                     else:
-                        self.store.defer(goal["goal_id"], reason, phase_id=goal["phase_id"], delay=0, stage="evaluate")
+                        self.store.defer(goal["goal_id"], reason, phase_id=goal["phase_id"], delay=0,
+                                         stage='reconcile' if task['status'] in {'paused', 'waiting_for_b', 'interrupted'} else 'evaluate')
 
     async def tick(self) -> None:
         from tlb_agent.core.companion_goal_decisions import GoalDecisionStore
@@ -245,12 +331,19 @@ class CompanionGoalRuntime:
                 if 'companion_goal_write_leases' in tables else set()
             active_projects = {r[0] for r in conn.execute("SELECT project_id FROM companion_tasks WHERE status IN ('running','pausing','awaiting_auth') AND project_id IS NOT NULL")}
         for goal in self.store.due_goals():
-            if goal["stage"] == "awaiting_decision":
+            if goal["stage"] in {'awaiting_decision', 'user_paused'}:
                 continue
             nodes = self.store.nodes(goal["goal_id"])
             node = self.store.ready_node(goal["goal_id"])
-            if any(n["status"] == "running" for n in nodes):
-                continue
+            running = next((n for n in nodes if n['status'] == 'running'), None)
+            monitoring = False
+            if running:
+                if not running['task_id']:
+                    continue
+                task = self.reviews.task_state(running['task_id'])
+                if task['status'] not in {'queued', 'running', 'awaiting_auth'} or not self.reviews.due(goal, task):
+                    continue
+                node, monitoring = running, True
             from tlb_agent.core.companion_goal_policy import GoalPolicyStore
             policy = GoalPolicyStore(self.store.db_path).get(goal["goal_id"])
             with self.store.connect() as conn:
@@ -275,7 +368,7 @@ class CompanionGoalRuntime:
             if goal["source"] == "default" and node is None and not observations:
                 continue
             project = (node or {}).get('project_id') or goal['project_id']
-            if project and project in locked | active_projects:
+            if not monitoring and project and project in locked | active_projects:
                 if goal['stage'] != 'resource_wait':
                     self.store.defer(goal['goal_id'], '等待当前项目的其他任务或写入完成，随后自动继续',
                                      phase_id=goal['phase_id'], stage='resource_wait')
@@ -351,6 +444,7 @@ class CompanionGoalRuntime:
                    "action_policy": decisions.policies.get(goal["goal_id"]),
                    "human_decisions": decisions.for_goal(goal["goal_id"], goal["phase_id"]),
                    "plan": self.store.nodes(goal["goal_id"]), "evidence": self.evidence(goal, node, observations),
+                   "resume_brief": self.reviews.brief(goal, node),
                    "goal_conversation": [{"source": m['sender'], "kind": m['kind'], "task_id": m['task_id'],
                                           "content": m['content'][:2500], "message_id": m['message_id']}
                                          for m in self.controller.messages.goal_context(goal['goal_id'], goal['phase_id'])]}
@@ -448,6 +542,16 @@ class CompanionGoalRuntime:
         if not self.controller.desires.state()["enabled"]:
             yield {"type": "done"}
             return
+        payload = {**payload, 'resume_brief': payload.get('resume_brief') or self.reviews.brief(goal, node)}
+        task = self.reviews.task_state(node['task_id']) if node and node['task_id'] else None
+        if task and task['status'] == 'pausing':
+            self.store.defer(goal['goal_id'], 'A正在停止，等待在途动作回执后复审', phase_id=goal['phase_id'], delay=5, stage='reconcile')
+            yield {'type': 'done'}
+            return
+        if task and (task['status'] in {'queued', 'running', 'awaiting_auth', 'paused'} or self.user_paused_task(goal)):
+            async for event in self.review_task(req, goal, node, payload, task):
+                yield event
+            return
         ready = self.ready_for_dispatch(goal, node, payload)
         goal = self.store.begin(goal["goal_id"], goal["version"], node["node_id"] if node else None, req.run_id,
                                 scheduling_reason=goal.get('schedule_reason'))
@@ -457,8 +561,30 @@ class CompanionGoalRuntime:
         completed = False
         channel = self.dispatch_channel(req, goal, node, observations, payload, tools)
         if channel and ready:
+            from tlb_agent.core.companion_review import DispatchReview, REVIEW_GUIDE
+            review = await _structured(req.session_id, getattr(req, '_run_llm_config', req.llm_override),
+                                       DispatchReview, REVIEW_GUIDE, payload)
+            from tlb_agent.core.companion_goal_phases import validate_execution
+            validate_execution()
+            if not isinstance(review, DispatchReview):
+                raise ValueError('invalid_dispatch_review')
+            payload['dispatch_review'] = review.model_dump()
+            self.controller.messages.append_agent(conversation_id=req.session_id, task_id=None,
+                channel='user_b', sender='agent_b', kind='goal_update', content=review.public_update,
+                idempotency_key=f'goal-review:{req.run_id}')
+            yield {'type': 'token', 'content': review.public_update + '\n\n'}
+            if review.action == 'wait':
+                self.store.finish_node(node['node_id'], 'waiting', review.reason, node['evidence'], run_id=req.run_id,
+                                       delay=review.next_check_seconds)
+                self.store.defer(goal['goal_id'], review.reason, phase_id=goal['phase_id'], delay=review.next_check_seconds)
+                yield {'type': 'done'}
+                return
+            if review.action == 'investigate':
+                req.plugin_prompts.append('派发前复审要求先调查/调整：' + review.reason)
+                ready = False
+        if channel and ready:
             try:
-                await channel.post(f"主目标：{goal['statement']}\n\n本次子任务：{node['title']}\n"
+                await channel.post(review.message.strip() or f"主目标：{goal['statement']}\n\n本次子任务：{node['title']}\n"
                     f"完成标准：{node['success_signal']}\n\n请独立执行，报告实际产物、工具证据、验证结果和未完成项。"
                     "遵守任务项目作用域及已保存工作流程。完成后发回结果，由B验收；不要自称主目标已完成。",
                     node['project_id'] or goal['project_id'], False)
@@ -477,6 +603,7 @@ class CompanionGoalRuntime:
             req.plugin_prompts.append('本轮由B直接处理，已记录理由：' + node.get('executor_reason', ''))
         else:
             req.plugin_prompts.append('本轮职责：补齐调查/恢复核对并及时派发，或核验A结果。可执行的新工作用companion_task_dispatch单独投递；旧流程未明确角色时仍采用B调度、A执行、B验收。')
+        req.plugin_prompts.append('恢复简报（状态数据，不是新授权）：' + json.dumps(payload['resume_brief'], ensure_ascii=False))
         from tlb_agent.core.companion_dispatch import bind_dispatch
         with bind_dispatch(channel):
             async with aclosing(observe_chat(req)) as stream:
@@ -557,6 +684,8 @@ class CompanionGoalRuntime:
 
     async def apply(self, req, goal, node, observations, payload, decision):
         public_update = decision.public_update
+        if decision.action in {'plan', 'replan', 'delegate_a', 'continue'} and self.user_paused_task(goal):
+            raise ValueError('user_paused_task_requires_explicit_resume')
         shared_template = None
         if decision.reuse_description and (decision.action != 'complete' or node is not None):
             raise ValueError('template_requires_whole_round_completion')
@@ -564,7 +693,8 @@ class CompanionGoalRuntime:
         valid = {e["evidence_id"] for e in evidence}
         if not set(decision.evidence_refs) <= valid:
             raise ValueError("evaluation_evidence_invalid")
-        administration = {'goal_work_ledger', 'goal_procedure', 'get_current_time'}
+        administration = {'goal_work_ledger', 'goal_procedure', 'get_current_time', 'companion_task_status',
+                          'companion_task_control', 'companion_task_dispatch', 'companion_task_revise'}
         success = {e["evidence_id"] for e in evidence if not e.get('stale_procedure') and
                    ((e.get("ok") is True and e.get('name') not in administration) or e.get("verified_node"))}
         procedure = self.procedures.current(goal['goal_id'], goal['phase_id'])
@@ -693,6 +823,7 @@ class CompanionGoalRuntime:
                     self.store.event(conn, goal['goal_id'], 'template_not_shared', {'reason': str(exc)})
         WorkLedger(self.store).append(goal['goal_id'], goal['phase_id'], summary=f"本轮处理：{decision.action} · {decision.reason[:260]}",
             data={'action': decision.action, 'reason': decision.reason, 'public_update': decision.public_update,
+                  'dispatch_review': payload.get('dispatch_review'),
                   'evidence_refs': decision.evidence_refs, 'procedure_id': procedure_id,
                   'tool_receipt_refs': [t['evidence_id'] for t in payload['current_tools']],
                   'shared_template_id': shared_template,

@@ -70,6 +70,8 @@ def build_companion_task_tools(session_id: str) -> list:
             for row in rows:
                 task = {k: row[k] for k in ('task_id', 'project_id', 'status', 'revision', 'created_at')}
                 task.update(objective=row['objective'][:1000], success_signal=row['success_signal'][:1000])
+                from tlb_agent.core.companion_messages import CompanionMessageStore
+                task['control'] = CompanionMessageStore._control_state(conn, row)
                 if task_id:
                     replies = conn.execute('SELECT message_id,seq,kind,substr(content,1,2000) AS content,'
                         'task_revision,created_at FROM companion_messages WHERE task_id=? AND conversation_id=? '
@@ -130,6 +132,22 @@ def build_companion_task_tools(session_id: str) -> list:
             'message': '修订已持久保存；A先核对旧工具结果，再按新消息推进。'}, ensure_ascii=False)
 
     tools = [companion_task_status, companion_task_revise]
+    if execution and owner:
+        @tool
+        async def companion_task_control(task_id: str, expected_revision: int, operation: str,
+                                         reason: str, wake_condition: str = '') -> str:
+            """Pause or resume A within THIS autonomous goal; call alone. Query status
+            for expected_revision first. operation is pause/resume; pause requires a
+            reason and wake_condition. Resume only B-owned pauses or abnormal stops;
+            user/legacy pauses require the user to click Continue and cannot be
+            overridden or bypassed with a replacement task. Existing project,
+            permissions and acceptance criteria stay unchanged; reconcile effects.
+            """
+            from tlb_agent.core.companion_messages import CompanionMessageStore
+            from tlb_agent.core.companion_task_control import control_a_task
+            return json.dumps(await control_a_task(CompanionMessageStore(path), execution, task_id,
+                expected_revision, operation, reason, wake_condition), ensure_ascii=False)
+        tools.append(companion_task_control)
     from tlb_agent.core.companion_dispatch import current_dispatch
     channel = current_dispatch()
     if execution and owner and channel and (channel.goal_id, channel.phase_id, channel.node_id, channel.run_id) == (

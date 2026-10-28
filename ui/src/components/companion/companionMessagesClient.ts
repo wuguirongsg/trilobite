@@ -54,7 +54,7 @@ export interface CompanionDesire {
   next_wake_at: number | null;
   updated_at: number | null;
   source?: "user" | "default";
-  execution_state?: "stopped" | "waiting_a" | "waiting_resource" | "waiting_decision" | "policy_blocked" | "running" | "waiting_evidence" | "waiting_condition" | "waiting_user" | "ready" | "scheduled";
+  execution_state?: "stopped" | "waiting_a" | "paused_a" | "stopping_a" | "waiting_resource" | "waiting_decision" | "policy_blocked" | "running" | "waiting_evidence" | "waiting_condition" | "waiting_user" | "ready" | "scheduled";
   goal_agenda?: CompanionGoalAgenda;
 }
 

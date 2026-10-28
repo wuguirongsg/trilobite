@@ -215,7 +215,17 @@ def run_cycle(runtime, goal, node=None, observations=None):
     req.turn_id = req.run_id
     payload = {"goal": goal, "current_node": node, "evidence": runtime.evidence(goal, node, observations)}
     async def run():
-        return [e async for e in runtime.run_cycle(req, goal, node, observations, payload)]
+        # This helper exercises execution/acceptance; dispatch preflight itself
+        # has dedicated tests with the real schema and bounded state brief.
+        from tlb_agent.core.companion_review import DispatchReview
+        original = companion_autonomy._structured
+        async def structured(sid, cfg, schema, guide, data):
+            if schema is DispatchReview:
+                return DispatchReview(action='dispatch', reason='计划仍有效', public_update='复审后交A')
+            return await original(sid, cfg, schema, guide, data)
+        from unittest.mock import patch
+        with patch.object(companion_autonomy, '_structured', structured):
+            return [e async for e in runtime.run_cycle(req, goal, node, observations, payload)]
     return asyncio.run(run())
 
 

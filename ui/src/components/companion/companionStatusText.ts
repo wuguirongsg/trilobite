@@ -19,6 +19,10 @@ export function describeDesireState(desire: CompanionDesire | null | undefined):
       return "等待运行证据";
     case "waiting_a":
       return "等待 A 执行";
+    case "paused_a":
+      return "A 已暂停";
+    case "stopping_a":
+      return "A 正在停止";
     case "waiting_resource":
       return "等待项目空闲";
     case "waiting_decision":
@@ -123,6 +127,8 @@ export function describeRobotMood(args: {
     case "waiting_evidence":
       return { emotion: "jiong", state, marquee, attention: true };
     case "waiting_resource":
+    case "paused_a":
+    case "stopping_a":
     case "waiting_condition":
     case "scheduled":
       return { emotion: "idle", state, marquee, attention: false };

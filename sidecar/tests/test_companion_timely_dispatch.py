@@ -31,6 +31,10 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(companion_goal_runtime, 'get_chat_supervisor', lambda: SimpleNamespace(companion_runs=lambda *_: [], events_after=lambda _: []))
     monkeypatch.setattr(host_client, 'check_companion_goal_action', lambda _: {'kind': 'allow'})
     monkeypatch.setattr(host_client, 'finish_companion_goal_action', lambda *_: None)
+    from tlb_agent.core.companion_review import DispatchReview
+    async def review(*_):
+        return DispatchReview(action='dispatch', reason='已核对计划仍有效', public_update='复审后交A执行')
+    monkeypatch.setattr(companion_autonomy, '_structured', review)
     return controller, runtime, goal, kicked
 
 
@@ -51,14 +55,20 @@ def cycle(env, node):
     return req, asyncio.run(run())
 
 
-def test_ready_a_task_is_sent_before_any_b_react_or_second_model_decision(env, monkeypatch):
+def test_ready_a_task_is_reviewed_once_then_sent_before_any_b_implementation(env, monkeypatch):
     controller, runtime, goal, kicked = env
     node = plan(env, project_id='project-1')
     async def forbidden(*_):
         raise AssertionError('A-owned execution must be handed off before B starts implementing')
         yield
     monkeypatch.setattr(companion_goal_runtime, 'observe_chat', forbidden)
-    monkeypatch.setattr(companion_autonomy, '_structured', forbidden)
+    calls = []
+    from tlb_agent.core.companion_review import DispatchReview
+    async def review(*args):
+        calls.append(args[2])
+        assert args[4]['resume_brief']['current_task'] is None
+        return DispatchReview(action='dispatch', reason='最新状态与计划一致', public_update='先复审再派发')
+    monkeypatch.setattr(companion_autonomy, '_structured', review)
     _, events = cycle(env, node)
     owned = runtime.store.nodes(goal['goal_id'])[0]
     assert owned['task_id'] and owned['status'] == 'running'
@@ -68,6 +78,7 @@ def test_ready_a_task_is_sent_before_any_b_react_or_second_model_decision(env, m
     assert any(e.get('action') == 'delegate_a' for e in events)
     assert events[-1]['type'] == 'done'
     assert runtime.store.goal(goal['goal_id'])['status'] == 'active'
+    assert calls == [DispatchReview]
 
 
 def test_b_can_investigate_then_send_during_react_and_never_reaches_late_edits(env, monkeypatch):

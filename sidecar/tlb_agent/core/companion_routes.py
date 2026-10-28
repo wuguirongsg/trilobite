@@ -88,13 +88,21 @@ def goal_state(conversation_id: str = HOME_CONVERSATION_ID) -> dict:
     pending = [n for n in focus["nodes"] if n["status"] not in {"completed", "cancelled"}]
     running = next((n for n in pending if n["status"] == "running"), None)
     awaiting = running and running["task_id"]
+    with CompanionGoalStore(desires.db_path).connect() as conn:
+        has_tasks = conn.execute("SELECT 1 FROM sqlite_master WHERE name='companion_tasks'").fetchone()
+        task_states = {r['task_id']: r['status'] for r in conn.execute(
+            'SELECT t.task_id,t.status FROM companion_tasks t JOIN companion_goal_nodes n ON n.task_id=t.task_id '
+            "WHERE n.goal_id=? AND n.phase_id=? AND n.status NOT IN ('completed','cancelled')", (focus['goal_id'], focus['phase_id']))} if has_tasks else {}
+    stopping_a = 'pausing' in task_states.values()
+    paused_a = 'paused' in task_states.values() or focus['stage'] == 'user_paused'
     pending_evidence = CompanionGoalStore(desires.db_path).observations(focus["observation_seq"]) \
         if "main_runs" in focus["policy"]["sources"] else []
     observing = focus["source"] == "default" and not pending and not pending_evidence \
         and focus["stage"] not in {"running", "awaiting_decision", "policy_blocked", "resource_wait"}
     timed_wait = focus["next_wake_at"] is not None and focus["next_wake_at"] > time.time()
     condition_wait = focus["stage"] in {"wait", "observe"} and not pending_evidence and focus["next_wake_at"] is None
-    execution_state = "stopped" if not legacy["enabled"] or focus['status'] != 'active' else "waiting_a" if awaiting else \
+    execution_state = "stopped" if not legacy["enabled"] or focus['status'] != 'active' else \
+        "stopping_a" if stopping_a else "paused_a" if paused_a else "waiting_a" if awaiting else \
         "waiting_decision" if focus["stage"] == "awaiting_decision" else \
         "policy_blocked" if focus["stage"] == "policy_blocked" else \
         "waiting_resource" if focus["stage"] == "resource_wait" else \
@@ -107,6 +115,10 @@ def goal_state(conversation_id: str = HOME_CONVERSATION_ID) -> dict:
         reason = "该目标已停止自主推进；启用后继续，其他目标不受影响"
     elif not legacy["enabled"]:
         reason = "该目标已停止自主推进"
+    elif stopping_a:
+        reason = 'A正在停止，等待在途动作回执；B随后核对已有结果'
+    elif paused_a:
+        reason = focus['reason'] or 'A已暂停；B将核对状态，用户暂停需点击A的“继续”后接续'
     elif awaiting:
         reason = "等待 A 执行和 B 验收"
     elif observing and "main_runs" not in focus["policy"]["sources"]:

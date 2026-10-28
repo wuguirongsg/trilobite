@@ -462,7 +462,7 @@ class CompanionGoalStore:
                 'schedule_source': g['source'], 'schedule_priority': g['priority']} for g in goals])
 
     def begin(self, goal_id: str, version: int, node_id: str | None, run_id: str | None = None,
-              scheduling_reason: str | None = None) -> dict:
+              scheduling_reason: str | None = None, review_only: bool = False) -> dict:
         with self.connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
             if conn.execute("UPDATE companion_goals SET cycle_no=cycle_no+1,last_scheduled_at=?,updated_at=?,"
@@ -470,7 +470,7 @@ class CompanionGoalStore:
                             "WHERE goal_id=? AND status='active' AND version=?",
                             (time.time(), time.time(), run_id, goal_id, version)).rowcount != 1:
                 raise ValueError("goal_version_conflict")
-            if node_id:
+            if node_id and not review_only:
                 if conn.execute("UPDATE companion_goal_nodes SET status='running',updated_at=? WHERE node_id=? "
                                 "AND goal_id=? AND status IN ('ready','evaluating','waiting')",
                                 (time.time(), node_id, goal_id)).rowcount != 1:
