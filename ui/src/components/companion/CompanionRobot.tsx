@@ -18,7 +18,7 @@ import "./companionRobot.css";
  * 桌面小机器人（REQ-152）。
  *
  * 结构照搬参考项目的 ai-assistant：三层圆角壳体（机身 / 电视外框 / 屏幕玻璃）
- * + 一条挤出成型的圆角矩形 LED 灯带 + 贴着屏幕面的发光内容 + 点光源溢出。
+ * + 一条挤出成型的圆角矩形 LED 灯带 + 贴着屏幕面的发光内容 + 屏内局部柔光。
  * 之所以不是"一块平面"：正交相机正对机身时，圆角盒体与 LED 环都没有透视，
  * 光照也只在正面上均匀铺开，看起来就是张图。这里用透视相机 + 默认倾角 +
  * 鼠标跟随转动，让侧面厚度、玻璃高光和灯带发光都能被读出来。
@@ -35,9 +35,9 @@ const SCREEN = { width: 2.26, height: 1.6, radius: 0.3, z: 0.792 } as const;
 const LED = {
   z: 0.8,
   depth: 0.02,
-  outerHalfW: 1.23,
-  outerHalfH: 0.89,
-  outerRadius: 0.38,
+  outerHalfW: SCREEN.width / 2 - 0.055,
+  outerHalfH: SCREEN.height / 2 - 0.055,
+  outerRadius: SCREEN.radius - 0.055,
   stripWidth: 0.018,
 } as const;
 
@@ -52,6 +52,38 @@ const MARQUEE_SPEED = 100;
 /** 眼睛保留深蓝紫；外圈灯带独立使用粉色呼吸光。 */
 const ROBOT_ACCENT = "#5B12FF";
 const LED_ACCENT = "#FF4DF2";
+
+/** 局部柔光跟随灯带，并裁在黑色屏幕内，不对透明窗口做全屏 Bloom。 */
+const LED_HALO_VERTEX = `
+  varying vec2 vPosition;
+  void main() {
+    vPosition = position.xy;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+const LED_HALO_FRAGMENT = `
+  uniform vec3 uColor;
+  uniform vec2 uHalfSize;
+  uniform float uRadius;
+  uniform vec2 uScreenHalfSize;
+  uniform float uScreenRadius;
+  uniform float uBreath;
+  varying vec2 vPosition;
+  void main() {
+    vec2 q = abs(vPosition) - uHalfSize + uRadius;
+    float distanceToRim = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - uRadius;
+    float distanceSquared = distanceToRim * distanceToRim;
+    float nearGlow = exp(-distanceSquared / 0.002);
+    float softGlow = exp(-distanceSquared / 0.02);
+    vec2 screenQ = abs(vPosition) - uScreenHalfSize + uScreenRadius;
+    float screenDistance = length(max(screenQ, 0.0)) + min(max(screenQ.x, screenQ.y), 0.0) - uScreenRadius;
+    float screenMask = 1.0 - smoothstep(-0.025, 0.0, screenDistance);
+    float alpha = (nearGlow * 0.65 + softGlow * 0.4) * uBreath * screenMask;
+    vec3 color = mix(uColor, vec3(1.0), nearGlow * 0.22);
+    gl_FragColor = vec4(color, min(alpha, 0.9));
+    #include <colorspace_fragment>
+  }
+`;
 
 /**
  * 菜单标签字号（纹理像素）。纹理 384 宽映射到屏上 69.7 逻辑 px，
@@ -70,7 +102,7 @@ interface LedPalette {
   intensity: number;
 }
 
-/** 保留菜单状态配色和运行强度；眼睛、灯带及补光另用统一主题色。 */
+/** 保留菜单状态配色和运行强度；眼睛与灯带各自使用固定主题色。 */
 function ledPalette(emotion: RobotEmotion): LedPalette {
   switch (emotion) {
     case "angry":
@@ -861,7 +893,14 @@ function RobotShell({
 }) {
   const groupRef = useRef<THREE.Group>(null);
   const ledRef = useRef<THREE.MeshStandardMaterial>(null);
-  const glowRef = useRef<THREE.PointLight>(null);
+  const haloUniforms = useMemo(() => ({
+    uColor: { value: new THREE.Color(LED_ACCENT) },
+    uHalfSize: { value: new THREE.Vector2(LED.outerHalfW - LED.stripWidth / 2, LED.outerHalfH - LED.stripWidth / 2) },
+    uRadius: { value: LED.outerRadius - LED.stripWidth / 2 },
+    uScreenHalfSize: { value: new THREE.Vector2(SCREEN.width / 2, SCREEN.height / 2) },
+    uScreenRadius: { value: SCREEN.radius },
+    uBreath: { value: 0 },
+  }), []);
 
   const geometries = useMemo(
     () => ({
@@ -905,8 +944,9 @@ function RobotShell({
       group.rotation.z = reducedMotion ? 0 : Math.sin(elapsed * 0.65) * 0.018;
     }
 
-    // 四秒一轮，从完全透明亮起再淡出；灯带和补光同相，暗部不残留颜色。
+    // 四秒一轮，从完全透明亮起再淡出；灯带和屏内光晕同相，暗部不残留颜色。
     const breath = reducedMotion ? 0.65 : (1 - Math.cos(elapsed * Math.PI / 2)) / 2;
+    haloUniforms.uBreath.value = breath;
     if (ledRef.current) {
       ledRef.current.color.set(LED_ACCENT);
       ledRef.current.emissive.set(LED_ACCENT);
@@ -914,10 +954,6 @@ function RobotShell({
       ledRef.current.emissiveIntensity = breath * Math.min(2.4, 0.6 + palette.intensity * 0.4);
     }
 
-    if (glowRef.current) {
-      glowRef.current.color.set(LED_ACCENT);
-      glowRef.current.intensity = palette.intensity * breath;
-    }
   });
 
   return (
@@ -1014,7 +1050,20 @@ function RobotShell({
           />
         </mesh>
 
-        <pointLight ref={glowRef} color={LED_ACCENT} intensity={0} position={[0, 0, 1.15]} distance={4} decay={2} />
+        {/* 黑屏内侧的局部光晕：近处亮、远处柔，中心留空以保持表情清晰。 */}
+        <mesh position={[0, 0, LED.z + LED.depth]} renderOrder={2}>
+          <planeGeometry args={[SCREEN.width, SCREEN.height]} />
+          <shaderMaterial
+            uniforms={haloUniforms}
+            vertexShader={LED_HALO_VERTEX}
+            fragmentShader={LED_HALO_FRAGMENT}
+            transparent
+            depthWrite={false}
+            depthTest={false}
+            toneMapped={false}
+          />
+        </mesh>
+
       </group>
     </>
   );

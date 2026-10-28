@@ -55,20 +55,11 @@ html.companion-compact body {
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
-  transition: box-shadow 160ms ease;
-}
-
-.companion-robot__screen:hover {
-  box-shadow: 0 0 0 1px rgb(255 77 242 / 28%), 0 0 18px rgb(255 77 242 / 22%);
 }
 
 .companion-robot__screen:focus-visible {
   outline: 2px solid rgb(255 77 242 / 70%);
-  outline-offset: 2px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .companion-robot__screen { transition: none; }
+  outline-offset: -4px;
 }
 
 
