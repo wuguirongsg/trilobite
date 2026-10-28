@@ -1,11 +1,12 @@
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { listen } from "@tauri-apps/api/event";
-import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { getCompanionDesire, type CompanionDesire } from "./companionMessagesClient";
 import { describeRobotMood, type RobotEmotion, type RobotMood } from "./companionStatusText";
+import { buildScreenPages, clampPage, stepPage, type SwipeDirection } from "./companionScreen";
 import CompanionRobotHandle from "./CompanionRobotHandle";
 import "./companionRobot.css";
 
@@ -44,6 +45,18 @@ const TEXTURE_WIDTH = 384;
 const TEXTURE_HEIGHT = 276;
 const FONT_STACK = '-apple-system, "PingFang SC", "Hiragino Sans GB", sans-serif';
 const MARQUEE_SPEED = 100;
+
+/**
+ * 菜单标签字号（纹理像素）。纹理 384 宽映射到屏上 69.7 逻辑 px，
+ * 66px 纹理 ≈ 12px 逻辑 ≈ 3.2mm，屏宽刚好容 4 个汉字；
+ * 原来的 25px 落到屏上只有 4.5px，等于认不出的糊点（REQ-157）。
+ */
+const MENU_FONT = 66;
+/** 跑马灯同样提到 40px 纹理 ≈ 7.3px 逻辑 ≈ 1.9mm，滚动时至少能读出来。 */
+const NOTICE_FONT = 40;
+/** 页码点：11px 半径 → 屏上约 4px，太小就分不出当前在第几页。 */
+const DOT_RADIUS = 11;
+const DOT_GAP = 32;
 
 interface LedPalette {
   main: number;
@@ -492,9 +505,53 @@ function paintEye(
   ctx.restore();
 }
 
+/** 屏幕当前该画什么：表情态只看情绪，菜单态看翻到哪一页。 */
+interface ScreenState {
+  menuOpen: boolean;
+  pageLabel: string;
+  pageIndex: number;
+  pageCount: number;
+  pressed: boolean;
+}
+
+/**
+ * 菜单态：一屏一项。屏只有 18.4×13.1mm，放两个目标就都低于指腹宽度了，
+ * 所以这里只画一个 66px 标签 + 底部页码点，翻页靠上下滑动。
+ */
+function paintMenuPage(
+  ctx: CanvasRenderingContext2D, width: number, height: number, screen: ScreenState, tone: string,
+): void {
+  // 按下整屏提亮：这是「已经点到」的唯一即时反馈，屏幕太小放不下按钮态。
+  if (screen.pressed) {
+    ctx.fillStyle = "rgba(120, 255, 214, 0.18)";
+    ctx.fillRect(0, 0, width, height);
+  }
+
+  ctx.save();
+  ctx.font = `600 ${MENU_FONT}px ${FONT_STACK}`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = tone;
+  ctx.shadowColor = tone;
+  ctx.shadowBlur = 14;
+  ctx.fillText(screen.pageLabel, width / 2, height / 2 - 14);
+  ctx.restore();
+
+  const total = Math.max(1, screen.pageCount);
+  const startX = width / 2 - ((total - 1) * DOT_GAP) / 2;
+  for (let i = 0; i < total; i += 1) {
+    const active = i === screen.pageIndex;
+    ctx.beginPath();
+    ctx.arc(startX + i * DOT_GAP, height - 34, active ? DOT_RADIUS : DOT_RADIUS - 2, 0, Math.PI * 2);
+    ctx.fillStyle = active ? tone : "rgba(190, 226, 216, 0.55)";
+    ctx.fill();
+  }
+}
+
 function paintScreen(
   surface: ScreenSurface, mood: RobotMood, emotion: EyeExpression,
   elapsed: number, noticeAge: number, pointer: CompanionPointer, reducedMotion: boolean,
+  screen: ScreenState,
 ): void {
   const ctx = surface.canvas.getContext("2d");
   if (!ctx) return;
@@ -516,6 +573,12 @@ function paintScreen(
   ctx.fillStyle = "rgba(120, 255, 214, 0.045)";
   for (let y = 0; y < height; y += 4) ctx.fillRect(0, y, width, 1);
 
+  if (screen.menuOpen) {
+    paintMenuPage(ctx, width, height, screen, tone);
+    surface.texture.needsUpdate = true;
+    return;
+  }
+
   // 视线轻轻跟随光标；睡眠时不漂移，避免闭眼仍在追人的违和感。
   const gazeX = emotion === "sleep" || reducedMotion ? 0 : pointer.x * 10;
   const gazeY = emotion === "sleep" || reducedMotion ? 0 : pointer.y * 6;
@@ -523,27 +586,30 @@ function paintScreen(
   paintEye(ctx, width / 2 - 57 + gazeX, 134 + gazeY + breath, emotion, "left", tone, elapsed);
   paintEye(ctx, width / 2 + 57 + gazeX, 134 + gazeY + breath, emotion, "right", tone, elapsed);
   // 只播当前状态一次。轮询中的目标描述/原因更新不重启通知。
-  ctx.font = `500 25px ${FONT_STACK}`;
+  ctx.font = `500 ${NOTICE_FONT}px ${FONT_STACK}`;
   const textWidth = ctx.measureText(mood.state).width;
   const duration = reducedMotion ? 4 : (width + textWidth) / MARQUEE_SPEED;
   if (noticeAge >= 0 && noticeAge < duration) {
     ctx.save();
     ctx.beginPath();
-    ctx.rect(20, 214, width - 40, 40);
+    ctx.rect(20, 202, width - 40, 58);
     ctx.clip();
     ctx.globalAlpha = Math.min(1, noticeAge / 0.25, (duration - noticeAge) / 0.35);
     ctx.fillStyle = "#d3f4eb";
     ctx.textAlign = reducedMotion ? "center" : "left";
     const x = reducedMotion ? width / 2 : width - 20 - noticeAge * MARQUEE_SPEED;
-    ctx.fillText(mood.state, x, 244);
+    ctx.fillText(mood.state, x, 242);
     ctx.restore();
   }
 
   surface.texture.needsUpdate = true;
 }
 
-function ScreenFace({ mood, pointerRef, hoveredRef, reducedMotion }: {
+function ScreenFace({ mood, screenRef, pressedRef, pointerRef, hoveredRef, reducedMotion }: {
   mood: RobotMood;
+  /** 菜单态与翻页位置走 ref：翻页和按下不该让 3D 场景重建。 */
+  screenRef: MutableRefObject<ScreenState>;
+  pressedRef: MutableRefObject<boolean>;
   pointerRef: MutableRefObject<CompanionPointer>;
   hoveredRef: MutableRefObject<boolean>;
   reducedMotion: boolean;
@@ -588,7 +654,8 @@ function ScreenFace({ mood, pointerRef, hoveredRef, reducedMotion }: {
       emotion = "focused";
     }
     paintScreen(surface, current, emotion, reducedMotion ? 0 : elapsed,
-      elapsed - noticeRef.current.since, pointerRef.current, reducedMotion);
+      elapsed - noticeRef.current.since, pointerRef.current, reducedMotion,
+      { ...screenRef.current, pressed: pressedRef.current });
   });
 
   return (
@@ -626,11 +693,15 @@ function StudioEnvironment() {
 
 function RobotShell({
   mood,
+  screenRef,
+  pressedRef,
   pointerRef,
   hoveredRef,
   reducedMotion,
 }: {
   mood: RobotMood;
+  screenRef: MutableRefObject<ScreenState>;
+  pressedRef: MutableRefObject<boolean>;
   pointerRef: MutableRefObject<CompanionPointer>;
   hoveredRef: MutableRefObject<boolean>;
   reducedMotion: boolean;
@@ -770,7 +841,8 @@ function RobotShell({
           />
         </mesh>
 
-        <ScreenFace mood={mood} pointerRef={pointerRef} hoveredRef={hoveredRef} reducedMotion={reducedMotion} />
+        <ScreenFace mood={mood} screenRef={screenRef} pressedRef={pressedRef}
+          pointerRef={pointerRef} hoveredRef={hoveredRef} reducedMotion={reducedMotion} />
 
         {/* LED 灯带：自发光 + toneMapped=false，才有力气穿透玻璃高光。 */}
         <mesh geometry={geometries.led} position={[0, 0, LED.z - LED.depth / 2]}>
@@ -791,7 +863,7 @@ function RobotShell({
 }
 
 /** 挂件自己取数：收起态不渲染工作台，状态必须自给。3 秒一轮，挂件不该太吵。 */
-function useCompanionMood(): RobotMood {
+function useCompanionMood(): { mood: RobotMood; pending: number } {
   const [desire, setDesire] = useState<CompanionDesire | null>(null);
   const [connected, setConnected] = useState(false);
 
@@ -817,12 +889,22 @@ function useCompanionMood(): RobotMood {
     };
   }, []);
 
-  return useMemo(() => describeRobotMood({ desire, connected }), [desire, connected]);
+  const mood = useMemo(() => describeRobotMood({ desire, connected }), [desire, connected]);
+  // 待定数量的唯一来源就是 desire；取不到时按 0 处理，那一页会整页消失。
+  const pending = desire?.goal_agenda?.pending_decision_count ?? 0;
+  return useMemo(() => ({ mood, pending }), [mood, pending]);
 }
 
 export default function CompanionRobot({ onExpand, onVoice }: { onExpand: () => void; onVoice: () => void }) {
-  const mood = useCompanionMood();
+  const { mood, pending } = useCompanionMood();
   const hoveredRef = useRef(false);
+  /** 屏幕两态：表情（空闲）与菜单（一屏一项）。菜单靠上下滑动翻页。 */
+  const pages = useMemo(() => buildScreenPages(pending), [pending]);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [rawPageIndex, setPageIndex] = useState(0);
+  const pageIndex = clampPage(rawPageIndex, pages.length);
+  const activePage = pages[pageIndex];
+  const pressedRef = useRef(false);
   const [reducedMotion, setReducedMotion] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const [visible, setVisible] = useState(() => !document.hidden);
 
@@ -856,6 +938,52 @@ export default function CompanionRobot({ onExpand, onVoice }: { onExpand: () => 
     };
   }, []);
 
+  // 菜单态与翻页位置交给 3D 绘制层读：按下反馈也不该触发 React 重渲染。
+  const screenRef = useRef<ScreenState>({ menuOpen: false, pageLabel: "", pageIndex: 0, pageCount: 1, pressed: false });
+  screenRef.current = {
+    menuOpen,
+    pageLabel: activePage?.label ?? "",
+    pageIndex,
+    pageCount: pages.length,
+    pressed: pressedRef.current,
+  };
+
+  /** 菜单 8 秒没动就收回表情：挂件长期停在菜单页会挡住情绪表达。 */
+  useEffect(() => {
+    if (!menuOpen) return;
+    const timer = window.setTimeout(() => setMenuOpen(false), 8000);
+    return () => window.clearTimeout(timer);
+  }, [menuOpen, pageIndex]);
+
+  /** 轻点：表情态直接开始语音；菜单态执行当前页。 */
+  const activate = useCallback(() => {
+    if (!menuOpen) {
+      onVoice();
+      return;
+    }
+    const page = pages[clampPage(pageIndex, pages.length)];
+    setMenuOpen(false);
+    // 「待定」与「工作台」都落到完整界面：这块屏只负责把人送过去。
+    if (page?.id === "talk") onVoice();
+    else onExpand();
+  }, [menuOpen, onVoice, onExpand, pages, pageIndex]);
+
+  /** 上下滑动：表情态进菜单，菜单态翻页。滑了没反应比多进一次菜单更让人困惑。 */
+  const swipe = useCallback((direction: SwipeDirection) => {
+    if (direction === "none") return;
+    if (!menuOpen) {
+      setMenuOpen(true);
+      setPageIndex(0);
+      return;
+    }
+    setPageIndex((current) => stepPage(current, pages.length, direction));
+  }, [menuOpen, pages.length]);
+
+  const openMenu = useCallback(() => {
+    setMenuOpen(true);
+    setPageIndex(0);
+  }, []);
+
   return (
     <div className="companion-robot"
       onPointerEnter={() => { hoveredRef.current = true; }}
@@ -874,12 +1002,24 @@ export default function CompanionRobot({ onExpand, onVoice }: { onExpand: () => 
         <hemisphereLight intensity={0.6} groundColor="#8bbdb6" color="#fff9ed" />
         <pointLight position={[10, 10, 10]} intensity={1} />
         <pointLight position={[-10, -10, -10]} intensity={0.5} color="#001133" />
-        <RobotShell mood={mood} pointerRef={pointerRef} hoveredRef={hoveredRef} reducedMotion={reducedMotion} />
+        <RobotShell mood={mood} screenRef={screenRef} pressedRef={pressedRef}
+          pointerRef={pointerRef} hoveredRef={hoveredRef} reducedMotion={reducedMotion} />
       </Canvas>
 
-      {/* 外壳沿用原生拖动区域，屏幕同时支持轻点和阈值拖动。 */}
+      {/* 外壳原生拖动层：屏幕覆盖层只处理屏幕内部手势，不再兼职拖窗。 */}
       <div className="companion-robot__drag" data-tauri-drag-region aria-hidden />
-      <CompanionRobotHandle state={mood.state} onExpand={onExpand} onVoice={onVoice} />
+      <CompanionRobotHandle
+        state={mood.state}
+        menuOpen={menuOpen}
+        pageLabel={activePage?.label ?? ""}
+        pageIndex={pageIndex}
+        pageCount={pages.length}
+        onActivate={activate}
+        onSwipe={swipe}
+        onExpand={onExpand}
+        onOpenMenu={openMenu}
+        onPressedChange={(pressed) => { pressedRef.current = pressed; }}
+      />
 
       <span className="sr-only" role="status">{mood.state}</span>
     </div>

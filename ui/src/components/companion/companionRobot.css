@@ -38,7 +38,8 @@ html.companion-compact body {
   cursor: grabbing;
 }
 
-/* 屏幕点击区：对齐 3D 屏幕的投影位置（随挂件等比缩放，居中）。 */
+/* 屏幕命中区：对齐 3D 屏幕的投影位置（随挂件等比缩放，居中）。
+   屏内不再拖窗（REQ-157），所以光标是手型而不是抓取型；整块屏即唯一命中区。 */
 .companion-robot__screen {
   position: absolute;
   left: 50%;
@@ -50,14 +51,11 @@ html.companion-compact body {
   border: 0;
   border-radius: 14px;
   background: transparent;
-  cursor: grab;
+  cursor: pointer;
   touch-action: none;
   user-select: none;
+  -webkit-user-select: none;
   transition: box-shadow 160ms ease;
-}
-
-.companion-robot__screen:active {
-  cursor: grabbing;
 }
 
 .companion-robot__screen:hover {

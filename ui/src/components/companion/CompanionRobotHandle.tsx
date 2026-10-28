@@ -1,34 +1,71 @@
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect, useRef, useState } from "react";
+import { LONG_PRESS_MS, resolveSwipe, type SwipeDirection } from "./companionScreen";
 
 /**
- * 屏幕点击区（REQ-VOICE-FD-1 / REQ-VOICE-FD-2）。
+ * 屏幕手势层（REQ-157）。
  *
- * 语义变化：轻点不再是「展开伙伴工作台」，而是开始实时语音会话；
- * 打开工作台改由右键菜单承载，避免误触一次就把 176px 挂件撑成整窗。
- * 越过手抖阈值的位移仍然交给原生窗口拖动。
+ * 屏幕只有 70×49 逻辑 px、物理 18.4×13.1mm，约等于一个指腹：所以整块屏就是
+ * 唯一的命中区，靠上下滑动翻页来扩展，而不是在屏上堆多个可点目标。
+ *
+ * 手势分工：
+ * - 轻点        → 表情态开始实时语音；菜单态执行当前页
+ * - 上下滑动    → 表情态进菜单；菜单态翻一页
+ * - 长按 ≥500ms → 打开完整伙伴工作台
+ * - 右键        → 进菜单（鼠标用户的兜底入口，不必先猜手势）
+ *
+ * 不再在屏内调 startDragging：移窗交给 `.companion-robot__drag` 外壳层，
+ * 屏内拖动全部让给翻页，否则「想翻页却把窗口拖走」是必现的误操作。
  */
 export default function CompanionRobotHandle({
   state,
-  onVoice,
+  menuOpen,
+  pageLabel,
+  pageIndex,
+  pageCount,
+  onActivate,
+  onSwipe,
   onExpand,
+  onOpenMenu,
+  onPressedChange,
 }: {
   state: string;
-  onVoice: () => void;
+  menuOpen: boolean;
+  pageLabel: string;
+  pageIndex: number;
+  pageCount: number;
+  onActivate: () => void;
+  onSwipe: (direction: SwipeDirection) => void;
+  /** 长按或键盘菜单触发，落到完整工作台。 */
   onExpand: () => void;
+  onOpenMenu: () => void;
+  onPressedChange: (pressed: boolean) => void;
 }) {
   const origin = useRef<{ id: number; x: number; y: number } | null>(null);
-  const dragged = useRef(false);
-  const [menuOpen, setMenuOpen] = useState(false);
+  const swiped = useRef(false);
+  const longPressed = useRef(false);
+  const longPressTimer = useRef<number | null>(null);
+  /** 屏幕菜单画在纹理里，屏幕阅读器读不到：键盘触发时另给一份 DOM 菜单。 */
+  const [keyboardMenuOpen, setKeyboardMenuOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement | null>(null);
 
+  const clearLongPress = () => {
+    if (longPressTimer.current !== null) {
+      window.clearTimeout(longPressTimer.current);
+      longPressTimer.current = null;
+    }
+  };
+
+  useEffect(() => () => {
+    if (longPressTimer.current !== null) window.clearTimeout(longPressTimer.current);
+  }, []);
+
   useEffect(() => {
-    if (!menuOpen) return;
+    if (!keyboardMenuOpen) return;
     const onPointerDown = (event: PointerEvent) => {
-      if (!wrapRef.current?.contains(event.target as Node)) setMenuOpen(false);
+      if (!wrapRef.current?.contains(event.target as Node)) setKeyboardMenuOpen(false);
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setMenuOpen(false);
+      if (event.key === "Escape") setKeyboardMenuOpen(false);
     };
     window.addEventListener("pointerdown", onPointerDown);
     window.addEventListener("keydown", onKeyDown);
@@ -36,62 +73,101 @@ export default function CompanionRobotHandle({
       window.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [menuOpen]);
+  }, [keyboardMenuOpen]);
+
+  const label = menuOpen ? `菜单第 ${pageIndex + 1}/${pageCount} 页 ${pageLabel}` : state;
+  const action = menuOpen ? "执行当前项" : "开始实时语音对话";
+  const gesture = menuOpen ? "翻页" : "打开菜单";
 
   return (
     <div ref={wrapRef} className="companion-robot__screen-wrap">
       <button
         type="button"
         className="companion-robot__screen"
-        title={`${state} · 轻点开始语音对话，右键更多`}
-        aria-label={`${state}，轻点开始实时语音对话；右键打开菜单；按住可拖动`}
+        data-menu-open={menuOpen ? "true" : "false"}
+        data-page-index={pageIndex}
+        title={`${label} · 轻点${action}，上下滑动${gesture}，长按打开工作台，右键更多`}
+        aria-label={`${label}；轻点${action}；上下滑动${gesture}；长按打开伙伴工作台；右键打开菜单`}
         aria-haspopup="menu"
-        aria-expanded={menuOpen}
+        aria-expanded={keyboardMenuOpen || menuOpen}
         onPointerDown={(event) => {
           if (event.button !== 0 || !event.isPrimary) return;
           origin.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
-          dragged.current = false;
+          swiped.current = false;
+          longPressed.current = false;
+          onPressedChange(true);
           event.currentTarget.setPointerCapture(event.pointerId);
+          clearLongPress();
+          longPressTimer.current = window.setTimeout(() => {
+            longPressed.current = true;
+            onExpand();
+          }, LONG_PRESS_MS);
         }}
         onPointerMove={(event) => {
           const start = origin.current;
           if (!start || start.id !== event.pointerId || !(event.buttons & 1)) return;
-          if (Math.hypot(event.clientX - start.x, event.clientY - start.y) < 5) return;
+          const direction = resolveSwipe(event.clientX - start.x, event.clientY - start.y);
+          if (direction === "none") return;
+          // 一次按下只翻一页：屏高 49px，连续滑动很容易一滑翻掉好几页。
           origin.current = null;
-          dragged.current = true;
-          event.currentTarget.releasePointerCapture(event.pointerId);
-          void getCurrentWindow().startDragging().catch((error) => {
-            console.warn("[companion] 拖动窗口失败", error);
-          });
+          swiped.current = true;
+          clearLongPress();
+          onSwipe(direction);
         }}
-        onPointerUp={() => { origin.current = null; }}
-        onPointerCancel={() => { origin.current = null; dragged.current = true; }}
-        onLostPointerCapture={() => { origin.current = null; }}
+        onPointerUp={() => {
+          clearLongPress();
+          onPressedChange(false);
+          origin.current = null;
+        }}
+        onPointerCancel={() => {
+          clearLongPress();
+          onPressedChange(false);
+          origin.current = null;
+          swiped.current = true;
+        }}
+        onLostPointerCapture={() => {
+          clearLongPress();
+          onPressedChange(false);
+          origin.current = null;
+        }}
         onContextMenu={(event) => {
           event.preventDefault();
-          setMenuOpen(true);
+          onOpenMenu();
         }}
         onKeyDown={(event) => {
           if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
             event.preventDefault();
-            setMenuOpen(true);
+            setKeyboardMenuOpen(true);
           }
         }}
         onClick={(event) => {
-          // 系统拖动可能吞掉 pointerup，也可能补发 click；只放行轻点或键盘激活。
-          if (event.detail === 0 || !dragged.current) onVoice();
+          // 键盘激活的 detail 为 0；指针激活要排除已经翻页或长按的那一次点击。
+          if (event.detail === 0 || !(swiped.current || longPressed.current)) onActivate();
         }}
       >
-        <span className="sr-only">轻点开始实时语音对话；右键打开菜单；按住可拖动</span>
+        <span className="sr-only">
+          {menuOpen ? `菜单第 ${pageIndex + 1} 页：${pageLabel}` : "轻点开始实时语音对话"}；
+          上下滑动{gesture}；长按打开工作台；右键打开菜单
+        </span>
       </button>
 
-      {menuOpen && (
+      {keyboardMenuOpen && (
         <div role="menu" aria-label="伙伴智能体" className="companion-robot__menu">
           <button
             type="button"
             role="menuitem"
             onClick={() => {
-              setMenuOpen(false);
+              setKeyboardMenuOpen(false);
+              onOpenMenu();
+            }}
+          >
+            屏幕菜单
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setKeyboardMenuOpen(false);
               onExpand();
             }}
           >

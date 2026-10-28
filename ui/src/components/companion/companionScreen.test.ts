@@ -1,0 +1,67 @@
+import { describe, expect, it } from "vitest";
+import {
+  SCREEN_LABEL_MAX,
+  buildScreenPages,
+  clampPage,
+  resolveSwipe,
+  stepPage,
+} from "./companionScreen";
+
+describe("screen pages", () => {
+  it("hides the pending page when nothing awaits a decision", () => {
+    expect(buildScreenPages(0).map((page) => page.id)).toEqual(["talk", "workspace"]);
+  });
+
+  it("inserts the pending page with a clamped count", () => {
+    const pages = buildScreenPages(12);
+    expect(pages.map((page) => page.id)).toEqual(["talk", "decide", "workspace"]);
+    expect(pages[1].label).toBe("待定9");
+  });
+
+  it("keeps every label within the four-character budget the screen can draw", () => {
+    for (const pending of [0, 1, 9, 40]) {
+      for (const page of buildScreenPages(pending)) {
+        expect(page.label.length).toBeLessThanOrEqual(SCREEN_LABEL_MAX);
+      }
+    }
+  });
+});
+
+describe("swipe resolution", () => {
+  it("maps vertical travel to page direction", () => {
+    expect(resolveSwipe(0, -20)).toBe("next");
+    expect(resolveSwipe(0, 20)).toBe("prev");
+  });
+
+  it("keeps sub-threshold movement as a tap", () => {
+    expect(resolveSwipe(0, 4)).toBe("none");
+    expect(resolveSwipe(3, -5)).toBe("none");
+  });
+
+  it("ignores mostly horizontal drags", () => {
+    expect(resolveSwipe(40, -12)).toBe("none");
+  });
+
+  it("does not treat missing coordinates as a swipe", () => {
+    expect(resolveSwipe(Number.NaN, -20)).toBe("none");
+  });
+});
+
+describe("page stepping", () => {
+  it("stops at both ends instead of wrapping", () => {
+    expect(stepPage(0, 3, "prev")).toBe(0);
+    expect(stepPage(2, 3, "next")).toBe(2);
+    expect(stepPage(1, 3, "next")).toBe(2);
+  });
+
+  it("clamps indexes after the page count shrinks", () => {
+    expect(clampPage(3, 2)).toBe(1);
+    expect(clampPage(-2, 3)).toBe(0);
+    expect(clampPage(Number.NaN, 3)).toBe(0);
+    expect(clampPage(1, 0)).toBe(0);
+  });
+
+  it("leaves the index untouched when the gesture is not a swipe", () => {
+    expect(stepPage(1, 3, "none")).toBe(1);
+  });
+});
