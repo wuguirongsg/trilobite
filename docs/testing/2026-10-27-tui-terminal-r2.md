@@ -19,7 +19,8 @@
 
 ```sh
 sidecar/.venv/bin/python -m pytest sidecar/tlb_agent/tui/tests -q
-# 39 passed in 2.86s
+# 41 passed in 3.36s（2026-10-28 追加两例、加强取消用例；本行为最新）
+# 39 passed in 2.86s（2026-10-27）
 ```
 
 36 → 39 新增三项：
@@ -29,13 +30,19 @@ sidecar/.venv/bin/python -m pytest sidecar/tlb_agent/tui/tests -q
 - `test_approval_shows_full_long_command` — 审批弹层必须能读到长命令的**尾部**（先写用例、在旧实现下确认红：`assert 'rm -rf /tmp/tlb-should-not-run' in ...` 失败，旧实现 `clip(detail, 1200)` 把它截掉了），并断言存在可滚动容器 `#approval-scroll`。
 
 
-覆盖 R2 门的既有用例：`test_auth_prompt_defaults_to_deny`（弹层默认焦点在拒绝）、`test_approval_allow`、`test_ctrl_c_cancels_active_run`、`test_streaming_text_and_tool_card`、`test_render_ui_surface_downgraded_to_text`。
+覆盖 R2 门的既有用例：`test_auth_prompt_defaults_to_deny`（弹层默认焦点在拒绝）、`test_approval_allow`、`test_ctrl_c_cancel_writes_cancelled_status`（原 `test_ctrl_c_cancels_active_run`，已加强）、`test_streaming_text_and_tool_card`、`test_render_ui_surface_downgraded_to_text`。
+
+**2026-10-28 追加/加强**（`b82d1c7`）：
+
+- `test_ctrl_c_cancel_writes_cancelled_status` — 除断言 `POST /chat/runs/{id}/cancel` 被调用外，还断言界面出现「已取消」、状态回空闲，且会话文件 `run_status == "cancelled"` 已落盘。
+- `test_restart_restores_latest_session_from_disk` — 退出重开走 `--resume` 不带 id 的默认路径（`SessionStore.latest()`），开屏即从 `<数据根>/tui/sessions/` 回放上一轮 user/assistant，无需再敲 `/resume`。
+- `test_tool_end_after_session_switch_lands_in_live_transcript` — 残留引用回归：`/new` 卸载旧工具卡后到达的 `tool_end` 必须落到新会话的实时组件树上，而不是写进孤儿卡片。
 
 ## 3 本轮代码改动（最小面）
 
 1. `ToolCard._name` → `ToolCard.tool_name`（与 `ApprovalScreen.tool_name` 一致），删除 `app.py` 里 `# noqa: SLF001`。
    原因：项目 `AGENTS.md` 禁止用 `noqa` 绕过检查规则；`_finish_tool` 需要可读的工具名做配对。
-2. `_pending_tools` **保留**。上轮记录曾把它当成「待清理残留」，本轮核对为**工具卡 start/end 配对的活代码**（声明 + `_mount_tool_start` 追加 + `_finish_tool` 逆序弹出并兜底），并补了边界用例（见 §2）。
+2. `_pending_tools` **已删除**（2026-10-28，`b82d1c7`）。上轮曾判为「配对活代码、保留」，本轮按最新方向改为**不留平行列表**：配对改查组件树（`ToolCard.completed` + 同名后进先出 + 无 start 时新建）。原因是 `/new`、`/resume` 走 `clear_widgets()` 卸载旧会话工具卡后，列表里留下的是指向**已卸载组件**的残留引用，后续 `tool_end` 会把输出写进孤儿卡片，界面表现为「工具输出凭空消失」。边界行为（同名并行、缺 start）由 `test_tool_cards_pair_by_name_and_tolerate_missing_start` 继续锁定。
 3. 新增两条测试（见 §2）。
 
 ## 4 真机证据（协议层，`scripts/tui-live-probe.py` 复用 `tlb_agent.tui` 的实例发现与客户端）
