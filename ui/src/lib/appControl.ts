@@ -61,6 +61,7 @@ export interface AppStateSnapshot {
     bridgeConnected: boolean;
     view: string | null;
     currentFile: string | null;
+    workspaceProjectId?: string | null;
     pendingUnsavedDecision: boolean | null;
     settingsTab: string | null;
   };

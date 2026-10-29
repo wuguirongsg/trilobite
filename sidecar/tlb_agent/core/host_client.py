@@ -147,11 +147,11 @@ def _get(path: str, *, timeout: float = 30) -> Any:
     return data
 
 
-def get_app_state() -> dict[str, Any]:
+def get_app_state(*, timeout: float = 30) -> dict[str, Any]:
     """读取 Host 脱敏应用状态。拒绝响应中的未知/敏感字段。"""
     from tlb_agent.core.app_control import AppStateSnapshot
 
-    data = _get("/app/state")
+    data = _get("/app/state", timeout=timeout)
     if not isinstance(data, dict):
         raise RuntimeError("app state 响应格式错误")
     return AppStateSnapshot.model_validate(data).model_dump(by_alias=True)
@@ -167,12 +167,12 @@ def get_app_config(*, timeout: float = 30) -> dict[str, Any]:
     return AppConfigSnapshot.model_validate(data).model_dump(by_alias=True)
 
 
-def submit_app_action(action: dict[str, Any]) -> dict[str, Any]:
+def submit_app_action(action: dict[str, Any], *, timeout: float = 30) -> dict[str, Any]:
     """提交 AppAction。HTTP 400 仍返回结构化回执，不把入队当成完成。"""
     from tlb_agent.core.app_control import AppAction, AppActionReceipt
 
     payload = AppAction.model_validate(action).model_dump(by_alias=True, exclude_none=True)
-    status, data = _send("POST", "/app/actions", payload)
+    status, data = _send("POST", "/app/actions", payload, timeout=timeout)
     if not isinstance(data, dict):
         raise RuntimeError(f"app action 响应格式错误 HTTP {status}: {data}")
     if status >= 500:
@@ -180,11 +180,11 @@ def submit_app_action(action: dict[str, Any]) -> dict[str, Any]:
     return AppActionReceipt.model_validate(data).model_dump(by_alias=True, exclude_none=True)
 
 
-def get_app_action(action_id: str) -> dict[str, Any]:
+def get_app_action(action_id: str, *, timeout: float = 30) -> dict[str, Any]:
     """按 id 查询结构化回执。accepted 表示仍在等待 UI 确认。"""
     from tlb_agent.core.app_control import AppActionReceipt
 
-    data = _get(f"/app/actions/{action_id}")
+    data = _get(f"/app/actions/{action_id}", timeout=timeout)
     if not isinstance(data, dict):
         raise RuntimeError("app action receipt 响应格式错误")
     return AppActionReceipt.model_validate(data).model_dump(by_alias=True, exclude_none=True)

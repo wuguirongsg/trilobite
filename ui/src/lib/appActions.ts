@@ -51,6 +51,10 @@ export async function executeAppAction(action: AppAction): Promise<ActionOutcome
     );
   }
 
+  if (!Number.isFinite(Date.parse(action.expiresAt)) || Date.parse(action.expiresAt) <= Date.now()) {
+    return outcome("expired", "timeout", "action expired before UI execution");
+  }
+
   switch (action.actionType) {
     case "navigation.open_view": {
       const view = String(action.args.view ?? "");
@@ -69,6 +73,9 @@ export async function executeAppAction(action: AppAction): Promise<ActionOutcome
     }
     case "workspace.open_file": {
       const path = String(action.args.path ?? "");
+      if (action.projectId && action.projectId !== useFileStore.getState().projectId) {
+        return outcome("rejected", "stale_context", "workspace project changed before file opening");
+      }
       const current = useFileStore.getState().current?.relativePath;
       if (current !== path && dirtyBlocksNavigation()) {
         return outcome(
@@ -77,8 +84,11 @@ export async function executeAppAction(action: AppAction): Promise<ActionOutcome
           "unsaved file changes must be saved or discarded first",
         );
       }
-      const opened = await useFileStore.getState().openFile(path);
+      const opened = await useFileStore.getState().openFile(path, undefined, action.projectId);
       if (!opened) {
+        if (action.projectId && action.projectId !== useFileStore.getState().projectId) {
+          return outcome("rejected", "stale_context", "workspace project changed during file opening");
+        }
         return outcome(
           "failed",
           "not_found",
@@ -116,6 +126,7 @@ export function currentUiSnapshot() {
     bridgeConnected: true,
     view: ui.view,
     currentFile: files.current?.relativePath ?? null,
+    workspaceProjectId: files.projectId,
     pendingUnsavedDecision: Boolean(files.pendingLeave) || files.dirty,
     settingsTab: ui.settingsTab,
   };

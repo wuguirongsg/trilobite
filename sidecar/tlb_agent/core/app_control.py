@@ -76,6 +76,7 @@ class UiSnapshot(StrictCamelModel):
     bridge_connected: bool = Field(alias="bridgeConnected")
     view: str | None = None
     current_file: str | None = Field(default=None, alias="currentFile")
+    workspace_project_id: str | None = Field(default=None, alias="workspaceProjectId")
     pending_unsaved_decision: bool | None = Field(
         default=None, alias="pendingUnsavedDecision"
     )

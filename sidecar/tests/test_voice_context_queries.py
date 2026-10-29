@@ -236,10 +236,12 @@ def test_registered_offline_knowledge_only_and_no_arbitrary_archive_file_access(
     assert len(calls) == 1
 
 
-def test_host_config_stays_in_parent_and_must_match_verified_scope(tmp_path, monkeypatch):
+def test_host_config_stays_in_parent_and_refreshes_without_file_scope(tmp_path, monkeypatch):
     async def exercise():
         from tlb_agent.core import host_client
-        monkeypatch.setattr(read_tools, 'resolve_scope', lambda: ('p1', (str(tmp_path),)))
+        def unavailable():
+            raise AssertionError('Application perception must not require file scope')
+        monkeypatch.setattr(read_tools, 'resolve_scope', unavailable)
         service = VoiceService(AgentSettings(tlb_app_data_dir=str(tmp_path / 'data')))
         service.tool_tasks.open('session', 'companion-control')
         service.tool_tasks.begin_turn('session', 'companion-control', 'turn', 1)
@@ -255,6 +257,8 @@ def test_host_config_stays_in_parent_and_must_match_verified_scope(tmp_path, mon
         assert result['status'] == 'succeeded' and 'p1' in result['result']
         assert calls == [{'timeout': 2}]
         monkeypatch.setattr(host_client, 'get_app_config', lambda **_: {'environment': {'projectId': 'other', 'workspacePath': str(tmp_path)}})
-        assert (await tools.invoke('get_app_config', {}, 'changed'))['status'] == 'failed'
+        refreshed = await tools.invoke('query_status', {'tool_task_id': result['tool_task_id']}, 'refresh')
+        assert 'other' in refreshed['result']
+        assert all(r.get('requires_refresh') and r['result'] is None for r in await tools.receipts())
         await service.shutdown()
     asyncio.run(exercise())

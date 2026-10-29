@@ -161,6 +161,8 @@ pub struct UiSnapshot {
     pub bridge_connected: bool,
     pub view: Option<String>,
     pub current_file: Option<String>,
+    #[serde(default)]
+    pub workspace_project_id: Option<String>,
     pub pending_unsaved_decision: Option<bool>,
     pub settings_tab: Option<String>,
 }
@@ -171,6 +173,7 @@ impl Default for UiSnapshot {
             bridge_connected: false,
             view: None,
             current_file: None,
+            workspace_project_id: None,
             pending_unsaved_decision: None,
             settings_tab: None,
         }
@@ -1073,6 +1076,7 @@ mod tests {
                 bridge_connected: false,
                 view: None,
                 current_file: None,
+                workspace_project_id: None,
                 pending_unsaved_decision: None,
                 settings_tab: None,
             },
@@ -1122,6 +1126,7 @@ mod tests {
                 bridge_connected: true,
                 view: Some("settings".to_string()),
                 current_file: Some("README.md".to_string()),
+                workspace_project_id: Some("workspace-project".to_string()),
                 pending_unsaved_decision: Some(false),
                 settings_tab: Some("tools".to_string()),
             })

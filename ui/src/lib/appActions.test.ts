@@ -28,7 +28,7 @@ vi.hoisted(() => {
 });
 
 import { api } from "./tauri";
-import { executeAppAction } from "./appActions";
+import { currentUiSnapshot, executeAppAction } from "./appActions";
 import type { AppAction } from "./appControl";
 import { useFileStore } from "../stores/fileStore";
 import { useUiStore } from "../stores/uiStore";
@@ -47,8 +47,8 @@ function action(overrides: Partial<AppAction> = {}): AppAction {
     reason: "user asked to open settings",
     idempotencyKey: "idem-1",
     visibility: "foreground",
-    createdAt: "2026-09-07T06:00:00.000Z",
-    expiresAt: "2026-09-07T06:02:00.000Z",
+    createdAt: new Date().toISOString(),
+    expiresAt: new Date(Date.now() + 120000).toISOString(),
     ...overrides,
   };
 }
@@ -76,6 +76,34 @@ beforeEach(() => {
 });
 
 describe("executeAppAction", () => {
+  it("reports the browsed workspace project separately from the application vault", () => {
+    expect(currentUiSnapshot().workspaceProjectId).toBe("browsed-project");
+  });
+
+  it("rejects an expired queued navigation without changing the page", async () => {
+    const result = await executeAppAction(action({ expiresAt: new Date(Date.now() - 1000).toISOString() }));
+    expect(result.status).toBe("expired");
+    expect(useUiStore.getState().view).toBe("workspace");
+  });
+
+  it("does not open a file after the target workspace project changed", async () => {
+    const result = await executeAppAction(action({ actionType: "workspace.open_file", args: { path: "README.md" }, projectId: "old-project" }));
+    expect(result.code).toBe("stale_context");
+    expect(apiMock.readWorkspaceFile).not.toHaveBeenCalled();
+  });
+
+  it("rechecks the expected project after awaiting the leave decision", async () => {
+    const original = useFileStore.getState().confirmLeave;
+    useFileStore.setState({ confirmLeave: async () => { useFileStore.setState({ projectId: "new-project" }); return true; } });
+    try {
+      const result = await executeAppAction(action({ actionType: "workspace.open_file", args: { path: "README.md" }, projectId: "browsed-project" }));
+      expect(result.code).toBe("stale_context");
+      expect(apiMock.readWorkspaceFile).not.toHaveBeenCalled();
+    } finally {
+      useFileStore.setState({ confirmLeave: original });
+    }
+  });
+
   it("opens a settings tab without clicking the sidebar", async () => {
     const outcome = await executeAppAction(
       action({

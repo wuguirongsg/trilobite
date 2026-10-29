@@ -1,4 +1,8 @@
-"""Typed voice query adapters. Only these schemas can enter a fixed worker."""
+"""Typed voice queries and supervised application adapters.
+
+Application reads/actions stay in the parent; only fixed read-only operations
+enter a credential-free worker.
+"""
 from __future__ import annotations
 
 import asyncio
@@ -16,6 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .models import VoiceError
 from .tool_tasks import QueryScope
+from .app_tools import APP_ACTIONS, APP_READS, action_identity, action_status, read_app, run_action
 
 
 class Arguments(BaseModel):
@@ -80,6 +85,23 @@ class NoArguments(Arguments):
     pass
 
 
+class OpenView(Arguments):
+    view: Literal["workspace", "gallery", "projects", "agent", "git", "settings"]
+    reason: str = Field(default="", max_length=200)
+
+
+class OpenSettings(Arguments):
+    tab: Literal["llm", "runtime", "vault", "git", "search", "knowledge", "science", "solvers",
+                 "skills", "memory", "tools", "appearance", "trash", "about"]
+    reason: str = Field(default="", max_length=200)
+
+
+class OpenWorkspaceFile(Arguments):
+    path: str = Field(min_length=1, max_length=1024)
+    line: int | None = Field(default=None, ge=1, le=1000000)
+    reason: str = Field(default="", max_length=200)
+
+
 class DocumentRead(Arguments):
     file_path: str = Field(min_length=1, max_length=1024)
     offset: int = Field(default=0, ge=0, le=10000000)
@@ -117,7 +139,8 @@ ARGUMENTS = {"list_dir": ListDir, "read_file": ReadFile, "search_files": SearchF
              "fetch_webpage": FetchWebpage, "playwright_browse": PlaywrightBrowse, "fetch_json": FetchJson,
              "query_status": QueryReference, "cancel_query": QueryReference,
              **{name: DocumentRead for name in sorted(DOCUMENT_TOOLS)},
-             "get_app_config": NoArguments, "calculator": Calculation,
+             "get_app_config": NoArguments, "get_app_state": NoArguments, "calculator": Calculation,
+             "open_view": OpenView, "open_workspace_file": OpenWorkspaceFile, "open_settings_tab": OpenSettings,
              "recall": Recall, "search_conversation_history": Recall, "read_conversation_history": HistoryRead,
              "search_workspace_semantic": Recall, "search_local_kb": Recall, "read_local_kb_article": KnowledgeRead}
 DESCRIPTIONS = {
@@ -134,6 +157,10 @@ DESCRIPTIONS = {
     "cancel_query": "用户明确表示不再查询时，取消本会话指定查询；多个查询需准确指向，不控制B任务。",
     **{name: "分页读取当前项目或获准目录中的本地文档；file_path为相对或已获准绝对路径，offset/limit按提取后的字符计。结果含next_offset和版本，不做OCR。" for name in sorted(DOCUMENT_TOOLS)},
     "get_app_config": "读取Host核对的当前应用脱敏配置，包含当前projectId/workspacePath。仅表示当前应用项目，不是B目标或项目任务进度。",
+    "get_app_state": "读取当前应用脱敏状态：页面/文件/设置/未保存提示及ui.workspaceProjectId（工作区实际选中项目）。不要求绑定项目；不是读屏或文件正文。",
+    "open_view": "仅当用户明确要求时打开指定应用页面。必须按Host真实回执反馈，accepted仅入队，completed才完成；不修改业务数据。",
+    "open_workspace_file": "按用户明确要求打开实际选中工作区项目的相对路径文件，可指定line。不能传绝对路径/越界路径；未保存内容沿用应用保护。不读取文件正文。",
+    "open_settings_tab": "按用户明确要求打开指定设置栏目，不修改设置值。回执needs_user表示需先处理未保存内容；不能声称已经打开。",
     "calculator": "有界四则计算，仅支持数字、小数、括号和+-*/；不执行代码、函数或幂运算。",
     "recall": "检索当前项目已有的长期记忆（偏好/事实），不写入或刷新记忆。只读，返回来源；不代表完整历史。",
     "search_conversation_history": "在当前项目历史对话索引中查候选片段，返回conversation_id、start_message_id。需要核实时再read_conversation_history；不能跨项目查询。",
@@ -142,7 +169,7 @@ DESCRIPTIONS = {
     "search_local_kb": "在已注册的离线ZIM知识库搜索背景知识，返回book_id/path；不是实时新闻或当前项目资料。",
     "read_local_kb_article": "读取已注册ZIM知识库文章正文；book_id/path来自知识库搜索结果，不读任意磁盘路径。",
 }
-FILE_TOOLS = {"list_dir", "read_file", "search_files", "readonly_shell", "get_app_config"} | DOCUMENT_TOOLS | PROJECT_CONTEXT_TOOLS
+FILE_TOOLS = {"list_dir", "read_file", "search_files", "readonly_shell"} | DOCUMENT_TOOLS | PROJECT_CONTEXT_TOOLS
 WEB_READ_TOOLS = {"fetch_webpage", "playwright_browse", "fetch_json"}
 
 
@@ -272,7 +299,9 @@ class VoiceReadTools:
         values = []
         for job in list(session.jobs.values())[-6:]:
             value = self.manager.snapshot(self.req.session_id, self.req.window_id, job.task_id)
-            if job.scope_sensitive:
+            if job.tool_name in APP_READS:
+                value.update(result=None, result_available=False, requires_refresh=True)
+            elif job.scope_sensitive:
                 # Expose only a handle until the model actually asks for this
                 # file result. Unrelated speech must not wait for a Host lookup,
                 # nor receive stale file bytes after a project/permission change.
@@ -296,6 +325,9 @@ class VoiceReadTools:
             job_id = args["tool_task_id"]
             job = self.manager._job(self.current(), job_id)
             if name == "cancel_query":
+                if job.tool_name in APP_ACTIONS and job.status != "queued":
+                    return {"tool_task_id": job_id, "cancel_supported": False,
+                            "message": "应用操作可能已经提交，不能用取消查询撤销；请查询回执。"}
                 self.referenced.discard(job_id)
                 result = await self.manager.cancel(self.req.session_id, self.req.window_id, job_id)
                 # Stopping a query needs no file permission/read; do not return
@@ -307,9 +339,27 @@ class VoiceReadTools:
                     return {"ok": False, "error": "scope_changed", "tool_task_id": job_id}
             self.current()
             result = self.manager.snapshot(self.req.session_id, self.req.window_id, job_id)
+            if job.tool_name in APP_READS and job.status == "succeeded":
+                result.update(result=await read_app(job.tool_name), result_available=True)
+            elif job.tool_name in APP_ACTIONS and job.finished_at is not None:
+                refreshed = await action_status(action_identity(job.session_id, job.turn_id, job.fingerprint))
+                job.result = refreshed
+                result.update(result=refreshed, result_available=True)
             if result["status"] in {"queued", "running"}:
                 self.referenced.add(job_id)
             return result
+        fingerprint = hashlib.sha256(json.dumps([name, {k: v for k, v in args.items()
+                                   if name not in APP_ACTIONS or k != "reason"}], sort_keys=True).encode()).hexdigest()
+        if name in APP_ACTIONS:
+            for job in self.current().jobs.values():
+                pending_external = False
+                if job.result and job.tool_name in APP_ACTIONS:
+                    previous = json.loads(job.result)
+                    pending_external = previous.get("submission_status") == "unknown" or previous.get("receipt", {}).get("status") == "accepted"
+                if (job.tool_name == name and job.fingerprint == fingerprint
+                        and (job.turn_id == self.req.request_id or job.status == "running" or pending_external)):
+                    # A second model call ID is still the same navigation intent.
+                    return await self.invoke("query_status", {"tool_task_id": job.task_id}, call_id)
         scope = await self.file_scope() if name in FILE_TOOLS else self.current().scope
         root = scope.roots[0] if scope.roots else None
         if name in FILE_TOOLS:
@@ -337,37 +387,18 @@ class VoiceReadTools:
                 return {"ok": False, "error": "history_search_required"}
 
         async def operation():
+            if name in APP_READS:
+                return await read_app(name)
+            if name in APP_ACTIONS:
+                return await run_action(name, args, action_identity(self.req.session_id, self.req.request_id, fingerprint),
+                                        self.req.session_id, self.current)
             if name == "current_time":
                 return json.dumps({"time": datetime.now(ZoneInfo(args["timezone"])).isoformat(), "timezone": args["timezone"]})
             # Recheck immediately before reading; also recheck after completion
             # before making potentially stale/revoked file evidence available.
             if name in FILE_TOOLS and await asyncio.to_thread(resolve_scope) != (scope.project_id, scope.roots):
                 raise ValueError("scope_changed")
-            if name == "get_app_config":
-                from tlb_agent.core import host_client
-                # Host credentials stay here; a cancelled query still awaits
-                # its bounded I/O before reporting terminal cleanup.
-                task = asyncio.create_task(asyncio.to_thread(host_client.get_app_config, timeout=2))
-                try:
-                    data = await asyncio.shield(task)
-                except asyncio.CancelledError:
-                    while not task.done():
-                        try:
-                            await asyncio.shield(task)
-                        except asyncio.CancelledError:
-                            continue
-                        except Exception:
-                            break
-                    with contextlib.suppress(Exception):
-                        task.result()
-                    raise
-                environment = data.get("environment", {})
-                if environment.get("projectId") != scope.project_id or not scope.roots or Path(
-                    environment.get("workspacePath", "")
-                ).expanduser().resolve() != Path(scope.roots[0]):
-                    raise ValueError("scope_changed")
-                result = json.dumps({"ok": True, "data": data}, ensure_ascii=False)
-            elif name in PROJECT_CONTEXT_TOOLS:
+            if name in PROJECT_CONTEXT_TOOLS:
                 result = await run_worker(name, args, root, self.service.settings, project_id=scope.project_id)
             else:
                 result = await run_worker(name, args, root, self.service.settings)
@@ -378,7 +409,7 @@ class VoiceReadTools:
         job_id = self.manager.submit(self.req.session_id, self.req.window_id, self.req.request_id,
                                     self.req.turn_revision, call_id, scope, operation, tool_name=name,
                                     scope_sensitive=name in FILE_TOOLS,
-                                    fingerprint=hashlib.sha256(json.dumps([name, args], sort_keys=True).encode()).hexdigest())
+                                    fingerprint=fingerprint)
         result = await self.manager.wait(self.req.session_id, self.req.window_id, job_id)
         if result["status"] in {"queued", "running"}:
             self.referenced.add(job_id)

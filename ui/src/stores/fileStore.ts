@@ -48,7 +48,7 @@ interface FileStore {
   /** 切换浏览项目，保留未保存草稿的确认流程。 */
   setProject: (projectId: string | null, opts?: { force?: boolean }) => Promise<void>;
   refreshExpanded: (expanded: string[]) => Promise<void>;
-  openFile: (relativePath: string, size?: number) => Promise<boolean>;
+  openFile: (relativePath: string, size?: number, expectedProjectId?: string) => Promise<boolean>;
   setDraft: (text: string) => void;
   save: () => Promise<void>;
   confirmLeave: () => Promise<boolean>;
@@ -225,10 +225,12 @@ export const useFileStore = create<FileStore>((set, get) => ({
     get().pendingLeave?.resolve(choice);
   },
 
-  openFile: async (relativePath, size) => {
+  openFile: async (relativePath, size, expectedProjectId) => {
+    if (expectedProjectId && get().projectId !== expectedProjectId) return false;
     const ok = await get().confirmLeave();
     if (!ok) return false;
     const projectId = get().projectId;
+    if (expectedProjectId && projectId !== expectedProjectId) return false;
     const revision = projectRevision;
     if (!projectId) return false;
     set({ openError: null });
