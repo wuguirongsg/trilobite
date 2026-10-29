@@ -160,6 +160,8 @@ class VoiceToolTasks:
                     job.status = "succeeded"
             except asyncio.CancelledError:
                 job.status = job.cancel_reason or "cancelled"
+            except VoiceError as error:
+                job.status, job.error_code = "failed", error.code
             except Exception:
                 # No provider body, arguments, shell output or user text in logs.
                 job.status, job.error_code = "failed", "query_failed"

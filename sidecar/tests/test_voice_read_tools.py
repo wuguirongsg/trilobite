@@ -234,7 +234,11 @@ def test_scope_revoked_while_reading_hides_result_before_exposing_it(tmp_path, m
     asyncio.run(exercise())
 
 
-def test_cancel_reaps_worker_and_its_child_instead_of_cancelling_only_waiter(tmp_path, monkeypatch):
+@pytest.mark.parametrize("name,args", [("web_search", {"query": "fixture"}),
+                                      ("fetch_webpage", {"url": "https://example.com"}),
+                                      ("playwright_browse", {"url": "https://example.com"}),
+                                      ("fetch_json", {"url": "https://example.com/data"})])
+def test_cancel_reaps_worker_and_its_child_instead_of_cancelling_only_waiter(tmp_path, monkeypatch, name, args):
     if os.name != "posix":
         pytest.skip("POSIX process group test")
     async def exercise():
@@ -251,7 +255,7 @@ def test_cancel_reaps_worker_and_its_child_instead_of_cancelling_only_waiter(tmp
             procs.append(proc)
             return proc
         monkeypatch.setattr(asyncio, "create_subprocess_exec", create)
-        result = await tools.invoke("web_search", {"query": "fixture"}, "slow")
+        result = await tools.invoke(name, args, "slow")
         async with asyncio.timeout(2):
             while not ready.exists():
                 await asyncio.sleep(.01)

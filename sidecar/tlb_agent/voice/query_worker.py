@@ -13,7 +13,7 @@ from pathlib import Path
 import stat
 import subprocess
 import sys
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stdout
 
 SKIP = {".git", "node_modules", "target", ".venv", "venv", "dist", "build", "__pycache__"}
 SECRET = {".git", ".aws", ".ssh", ".codex", ".trilobite", ".trilobite-dev", "keychains"}
@@ -22,7 +22,8 @@ PUBLIC_ERRORS = {"path_outside_scope", "protected_path", "not_a_directory", "not
                  "unsupported_readonly_command", "unsupported_readonly_command_or_flags",
                  "git_layout_unsupported_use_file_tools", "workspace_unavailable", "invalid_root",
                  "file_queries_unsupported_on_this_platform", "readonly_shell_unsupported_on_this_platform",
-                 "gitignore_unreadable"}
+                 "gitignore_unreadable", "invalid_public_url", "public_url_required", "json_fetch_failed",
+                 "webpage_fetch_failed", "browser_fetch_failed", "webpage_empty"}
 
 
 def safe_parts(path: str, root: Path) -> tuple[str, ...]:
@@ -197,6 +198,12 @@ def perform(name: str, args: dict, root: Path | None) -> dict:
     if name == "web_search":
         from tlb_agent.tools.search import _do_web_search
         return {"results": _do_web_search(args["query"], args["max_results"])}
+    if name in {"fetch_webpage", "playwright_browse", "fetch_json"}:
+        from tlb_agent.voice.web_queries import read_web
+        # Crawlers/third-party runtimes may print diagnostics. stdout is reserved
+        # for the one JSON worker receipt, not library logs.
+        with redirect_stdout(sys.stderr):
+            return read_web(name, args)
     if root is None:
         raise ValueError("workspace_unavailable")
     if name == "readonly_shell":

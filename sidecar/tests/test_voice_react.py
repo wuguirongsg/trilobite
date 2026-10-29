@@ -135,7 +135,11 @@ def test_slow_query_finishing_during_status_speech_still_produces_final_answer(t
     asyncio.run(exercise())
 
 
-def test_barge_in_leaves_slow_worker_running_and_new_time_question_does_not_wait_for_it(tmp_path, monkeypatch):
+@pytest.mark.parametrize("name,args", [("search_files", {"query": "slow"}),
+                                      ("fetch_webpage", {"url": "https://example.com"}),
+                                      ("playwright_browse", {"url": "https://example.com"}),
+                                      ("fetch_json", {"url": "https://example.com/data"})])
+def test_barge_in_leaves_slow_worker_running_and_new_time_question_does_not_wait_for_it(tmp_path, monkeypatch, name, args):
     async def exercise():
         service, req = setup(tmp_path)
         finish, status_spoken = asyncio.Event(), asyncio.Event()
@@ -150,7 +154,7 @@ def test_barge_in_leaves_slow_worker_running_and_new_time_question_does_not_wait
         monkeypatch.setattr(read_tools, "run_worker", worker)
         async def old_planner(history):
             if not any(isinstance(m, ToolMessage) for m in history):
-                yield call("search_files", {"query": "slow"}, "slow")
+                yield call(name, args, "slow")
             else:
                 status_spoken.set()
                 yield AIMessageChunk(content="我在查询资料。")
@@ -223,6 +227,52 @@ def test_plain_public_speech_streams_before_model_completion(tmp_path):
         assert await anext(stream) == "你好呀。" and not finish.is_set()
         finish.set()
         assert "想聊" in "".join([t async for t in stream])
+        await service.shutdown()
+    asyncio.run(exercise())
+
+
+def test_search_then_page_failure_browser_render_and_json_evidence_reach_spoken_answer(tmp_path, monkeypatch):
+    async def exercise():
+        from tlb_agent.voice.models import VoiceError
+        service, req = setup(tmp_path)
+        calls = []
+        async def worker(name, args, root, settings):
+            calls.append((name, args))
+            if name == "fetch_webpage":
+                raise VoiceError("webpage_fetch_failed", "网页读取失败")
+            values = {
+                "web_search": {"results": [{"url": "https://example.com/forecast", "title": "上海天气"}]},
+                "playwright_browse": {"content": "上海，2026-10-29，公开数据接口 https://example.com/data"},
+                "fetch_json": {"source": {"host": "example.com"}, "fetched_at": "2026-10-29T08:00:00+08:00",
+                               "cached": False, "data": {"city": "上海", "date": "2026-10-29", "temp": 20}},
+            }
+            return json.dumps({"ok": True, "data": values[name]}, ensure_ascii=False)
+        monkeypatch.setattr(read_tools, "run_worker", worker)
+        def unavailable():
+            raise AssertionError("Public web reading must not request project scope")
+        monkeypatch.setattr(read_tools, "resolve_scope", unavailable)
+        async def planner(history):
+            receipts = [json.loads(m.content) for m in history if isinstance(m, ToolMessage)]
+            if not receipts:
+                yield call("web_search", {"query": "上海今天的天气"}, "search")
+                return
+            result = receipts[-1]
+            if result["tool_name"] == "web_search":
+                assert "https://example.com/forecast" in result["result"]
+                yield call("fetch_webpage", {"url": "https://example.com/forecast"}, "page")
+            elif result["tool_name"] == "fetch_webpage":
+                assert result["status"] == "failed" and result["error_code"] == "webpage_fetch_failed"
+                yield call("playwright_browse", {"url": "https://example.com/forecast", "wait_for_selector": "#weather"}, "render")
+            elif result["tool_name"] == "playwright_browse":
+                assert "https://example.com/data" in result["result"]
+                yield call("fetch_json", {"url": "https://example.com/data", "ttl_seconds": 0}, "json")
+            else:
+                evidence = json.loads(result["result"])["data"]
+                assert evidence["data"]["temp"] == 20 and evidence["source"]["host"] == "example.com"
+                yield AIMessageChunk(content="查到上海今天是二十度。")
+        spoken = "".join([t async for t in react_text(req, service, Model(planner), messages("查一下上海今天的天气"))])
+        assert spoken == "查到上海今天是二十度。" and "https://" not in spoken
+        assert [name for name, _ in calls] == ["web_search", "fetch_webpage", "playwright_browse", "fetch_json"]
         await service.shutdown()
     asyncio.run(exercise())
 
