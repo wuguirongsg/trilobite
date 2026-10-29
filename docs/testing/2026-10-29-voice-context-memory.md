@@ -48,3 +48,7 @@ rtk proxy .venv/bin/python -m pytest tests/test_voice_context_queries.py tests/t
 5. 切换项目后询问历史；旧项目结果应失效，不能从旧句柄读回。
 
 仍待：实际Host配置/真实embedding缓存/已注册ZIM/当前语音模型组合、Windows本地读取、延迟与长跑；完整V05的有界目标简报/可信结构化项目桥接和跨项目明确授权范围不在本首版完成声明内。语音本身仍为会话内历史，不因此新增长期原始语音归档；该需求见独立记忆设计记录。B调度仍属V06。
+
+## 后续应用工具修订
+
+同日用户授权接齐5项应用感知/操作后，get_app_config改为无需项目绑定的应用快照，旧“配置查询须文件scope匹配”限制不再适用。实际工作区文件导航按新增ui.workspaceProjectId固定，不能把旧全局Vault配置当工作区选择；其余本地查询的同源Host工作区解析仍待统一。见 `docs/testing/2026-10-29-voice-app-control.md`。

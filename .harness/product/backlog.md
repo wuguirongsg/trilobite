@@ -36,6 +36,10 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-29] [用户·BUILD/experimental] 接齐语音5项应用感知/操作：无需项目读取状态/配置和页面设置导航，文件固定UI实际工作区项目；复用Host回执/审计、幂等、防重复/过期/未保存保护。200后端/30前端/10Rust、TS/生产UI/Host构建通过；需完整重启做真实模型导航短测，新feat-voice-app-control保持false。见 `docs/testing/2026-10-29-voice-app-control.md`。
+
+- [2026-10-29] [VERIFY·待跟进] Host旧app/config.environment与app/state.activeProject取全局Vault，UI可另选项目；本次用workspaceProjectId修文件导航，V03/V05本地文件/记忆scope仍需统一到可信Host实际工作区来源，不能将导航修正冒充全部查询范围已迁移。
+
 - [2026-10-29] [用户·BUILD/experimental] 继续语音第三阶段并选择必要资料/项目知识/记忆/辅助工具，首版接12项：PDF/DOCX/XLSX/PPTX、脱敏应用配置/当前项目已有语义索引/ZIM搜索与读取、当前项目recall/历史搜索/命中窗口回读、受限计算器。Host范围失败不全库回退，原文须本语音会话搜索命中，记忆不touch、索引不后台重建；202后端组合通过，真实模型/Host/索引/知识库/麦克风待验，完整V05目标/结构化项目桥接仍待，passes不变。见 `docs/testing/2026-10-29-voice-context-memory.md`。
 
 - [2026-10-29] [用户·BUILD/experimental] 明确仅接 fetch_webpage、playwright_browse、fetch_json，不接新闻/A2UI预览。已复用到语音独立worker，保留来源/原始缓存时间、有界结果/失败码和插话续行/取消清理；相关后端150项、沙箱外真实网页/独立Chromium/JSON冒烟通过，实际模型与原生语音待重启短测，features不变。见 `docs/testing/2026-10-29-voice-web-readers.md`。

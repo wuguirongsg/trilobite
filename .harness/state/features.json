@@ -2370,6 +2370,19 @@
       "implementation_status": "planned",
       "plan": "docs/design/2026-10-29-voice-tools-and-b-orchestration.md",
       "plan_task": "V08"
+    },
+    {
+      "id": "feat-voice-app-control",
+      "priority": "P1",
+      "description": "语音应用感知与受监督页面/文件/设置导航",
+      "acceptance": "真实应用/语音模型完成get_app_state/get_app_config及三类明确请求导航；应用感知和页面设置不依赖项目，文件固定工作区实际项目且切换失效，保留未保存保护；accepted不冒充completed，回执未知不盲目重发，插话不重复提交，过期排队动作不执行。",
+      "depends_on": [
+        "feat-voice-bounded-react"
+      ],
+      "passes": false,
+      "implementation_status": "experimental",
+      "plan": "docs/design/2026-10-29-voice-tools-and-b-orchestration.md",
+      "plan_task": "V05a"
     }
   ]
 }

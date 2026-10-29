@@ -18,6 +18,16 @@
 
 本批不接read_image/OCR、数据库/日志、记忆写入/自动经历归档、跨项目记忆、技能加载、B任务派发/控制。目标是先让机器人可靠读取已有资料，而非一次放开所有工具。详见 `docs/testing/2026-10-29-voice-context-memory.md`。
 
+## V05a：应用感知与导航增量（implemented / experimental）
+
+用户明确要求接齐get_app_state、get_app_config、open_view、open_workspace_file、open_settings_tab。读取快照及页面/设置导航不依赖项目绑定；文件导航固定到UI实际选中的工作区projectId，经现有Host动作协议和UI/文件Store校验，不用旧全局Vault身份代替工作区。
+
+这是原只读工具范围之外、用户新增授权的受监督L0导航，不修改设置值或业务内容。三类导航仅响应明确操作意图，固定schema/注册目标，稳定幂等ID与Host回执；只completed才报告完成。提交响应丢失先查回执，不自动重发；插话不撤销已经提交的动作，cancel_query不能撤回已开始的导航。尚未发出的旧轮次操作不能在插话后起新导航。过期UI队列拒绝执行。
+
+新增feat-voice-app-control独立跟踪，不改变V05/B桥接原验收。get_app_config从“需文件scope的旧项目快照”调整为“当前应用脱敏配置”；后续对当前页面/实际工作区的判断应查get_app_state.ui.workspaceProjectId，旧应用配置/activeProject不等于实际工作区选择。本次未迁移其余已有本地查询的scope解析器，这个来源统一另行跟进。
+
+详见 `docs/testing/2026-10-29-voice-app-control.md`。需完整重启新版Host/UI/sidecar；原生语音导航验收仍待，passes=false。
+
 ## 目标与范围
 
 保留独立 ASR＋get_llm() 文本模型＋流式 TTS。机器人支持有界 ReAct 查询，以及异步委托 B 的多步执行。用户随时可以开口；停播、取消本轮生成、取消工具、停止 B 是不同操作。
