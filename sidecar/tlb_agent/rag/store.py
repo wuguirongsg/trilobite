@@ -423,11 +423,11 @@ class WorkspaceSemanticIndex:
             )
         return {"indexed": indexed, "deleted": deleted, "total": len(seen)}
 
-    def search(self, query: str, k: int = 5, *, sync: bool = False) -> list[dict]:
+    def search(self, query: str, k: int = 5, *, sync: bool = False, background_sync: bool = True) -> list[dict]:
         """Search the available projection; workspace sync runs in background."""
         if sync:
             self.sync_workspace()
-        else:
+        elif background_sync:
             self.ensure_background_sync()
         with self._lock:
             if self._table.count_rows() == 0:

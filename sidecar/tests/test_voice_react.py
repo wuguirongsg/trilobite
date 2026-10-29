@@ -138,7 +138,10 @@ def test_slow_query_finishing_during_status_speech_still_produces_final_answer(t
 @pytest.mark.parametrize("name,args", [("search_files", {"query": "slow"}),
                                       ("fetch_webpage", {"url": "https://example.com"}),
                                       ("playwright_browse", {"url": "https://example.com"}),
-                                      ("fetch_json", {"url": "https://example.com/data"})])
+                                      ("fetch_json", {"url": "https://example.com/data"}),
+                                      ("recall", {"query": "之前"}),
+                                      ("search_conversation_history", {"query": "之前"}),
+                                      ("read_pdf", {"file_path": "plan.pdf"})])
 def test_barge_in_leaves_slow_worker_running_and_new_time_question_does_not_wait_for_it(tmp_path, monkeypatch, name, args):
     async def exercise():
         service, req = setup(tmp_path)
@@ -148,7 +151,7 @@ def test_barge_in_leaves_slow_worker_running_and_new_time_question_does_not_wait
             scope_calls.append(1)
             return "project", (str(tmp_path),)
         monkeypatch.setattr(read_tools, "resolve_scope", scope)
-        async def worker(*_args):
+        async def worker(*_args, **_kwargs):
             await finish.wait()
             return '{"ok":true,"result":"evidence"}'
         monkeypatch.setattr(read_tools, "run_worker", worker)

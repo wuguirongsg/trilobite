@@ -120,13 +120,23 @@ class UserMemoryStore:
 
     def recall(self, query: str, k: int = 5) -> list[dict[str, Any]]:
         """简单检索：子串命中优先，其次中文双字/英文词重叠。"""
+        hits = self.rank(query, self.list_all(), k)
+        if hits:
+            self._touch(hits)
+        return hits
+
+    @staticmethod
+    def rank(query: str, rows: list[dict[str, Any]], k: int = 5) -> list[dict[str, Any]]:
+        """Rank a caller-owned read-only snapshot without touching the store."""
         q = (query or "").strip().lower()
         if not q:
             return []
         tokens = set(re.findall(r"[a-z0-9_]+", q))
         bigrams = {q[i : i + 2] for i in range(len(q) - 1)} if len(q) >= 2 else set()
         scored: list[tuple[float, dict[str, Any]]] = []
-        for row in self.list_all():
+        for row in rows:
+            if row.get("disabled"):
+                continue
             text = str(row.get("content") or "").lower()
             if not text:
                 continue
@@ -143,8 +153,6 @@ class UserMemoryStore:
             scored.append((score, row))
         scored.sort(key=lambda x: x[0], reverse=True)
         hits = [row for _, row in scored[: max(1, k)]]
-        if hits:
-            self._touch(hits)
         return hits
 
     def _touch(self, rows: list[dict[str, Any]]) -> None:

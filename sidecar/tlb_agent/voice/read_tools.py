@@ -76,10 +76,50 @@ class QueryReference(Arguments):
     tool_task_id: str = Field(min_length=1, max_length=80)
 
 
+class NoArguments(Arguments):
+    pass
+
+
+class DocumentRead(Arguments):
+    file_path: str = Field(min_length=1, max_length=1024)
+    offset: int = Field(default=0, ge=0, le=10000000)
+    limit: int = Field(default=2000, ge=1, le=2500)
+
+
+class Recall(Arguments):
+    query: str = Field(min_length=1, max_length=200)
+    k: int = Field(default=3, ge=1, le=5)
+
+
+class HistoryRead(Arguments):
+    conversation_id: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")
+    anchor_message_id: str = Field(min_length=1, max_length=128)
+    before: int = Field(default=2, ge=0, le=3)
+    after: int = Field(default=3, ge=0, le=5)
+
+
+class KnowledgeRead(Arguments):
+    book_id: str = Field(min_length=1, max_length=128)
+    path: str = Field(min_length=1, max_length=1024)
+
+
+class Calculation(Arguments):
+    expression: str = Field(min_length=1, max_length=120)
+
+
+DOCUMENT_TOOLS = {"read_pdf", "read_word", "read_excel", "read_pptx"}
+PROJECT_CONTEXT_TOOLS = {"recall", "search_conversation_history", "read_conversation_history", "search_workspace_semantic"}
+LOCAL_CONTEXT_TOOLS = PROJECT_CONTEXT_TOOLS | {"search_local_kb", "read_local_kb_article", "calculator"}
+
+
 ARGUMENTS = {"list_dir": ListDir, "read_file": ReadFile, "search_files": SearchFiles,
              "web_search": WebSearch, "current_time": CurrentTime, "readonly_shell": ReadonlyShell,
              "fetch_webpage": FetchWebpage, "playwright_browse": PlaywrightBrowse, "fetch_json": FetchJson,
-             "query_status": QueryReference, "cancel_query": QueryReference}
+             "query_status": QueryReference, "cancel_query": QueryReference,
+             **{name: DocumentRead for name in sorted(DOCUMENT_TOOLS)},
+             "get_app_config": NoArguments, "calculator": Calculation,
+             "recall": Recall, "search_conversation_history": Recall, "read_conversation_history": HistoryRead,
+             "search_workspace_semantic": Recall, "search_local_kb": Recall, "read_local_kb_article": KnowledgeRead}
 DESCRIPTIONS = {
     "list_dir": "分页列出当前应用项目目录；空path为当前项目根。只读，不跟随符号链接。",
     "read_file": "按行读取当前项目或已获准目录的文本，返回版本及next_line/next_char_offset；长行截断时按这两个游标继续。不读凭据目录。",
@@ -92,8 +132,17 @@ DESCRIPTIONS = {
     "readonly_shell": "只读命令argv，无Shell语法。仅支持[pwd]、[git,status]可加--short/--branch、[git,diff]可加--stat/--name-only/--cached、[git,log]可加-n和1至10。其余命令/参数拒绝。",
     "query_status": "按本语音会话的tool_task_id读取查询状态/已完成结果，避免重复搜索；running时不紧密轮询。",
     "cancel_query": "用户明确表示不再查询时，取消本会话指定查询；多个查询需准确指向，不控制B任务。",
+    **{name: "分页读取当前项目或获准目录中的本地文档；file_path为相对或已获准绝对路径，offset/limit按提取后的字符计。结果含next_offset和版本，不做OCR。" for name in sorted(DOCUMENT_TOOLS)},
+    "get_app_config": "读取Host核对的当前应用脱敏配置，包含当前projectId/workspacePath。仅表示当前应用项目，不是B目标或项目任务进度。",
+    "calculator": "有界四则计算，仅支持数字、小数、括号和+-*/；不执行代码、函数或幂运算。",
+    "recall": "检索当前项目已有的长期记忆（偏好/事实），不写入或刷新记忆。只读，返回来源；不代表完整历史。",
+    "search_conversation_history": "在当前项目历史对话索引中查候选片段，返回conversation_id、start_message_id。需要核实时再read_conversation_history；不能跨项目查询。",
+    "read_conversation_history": "回读本语音会话先前搜索命中的历史原文，anchor_message_id用命中的start_message_id；仅返回可见user/assistant正文并核对当前项目。",
+    "search_workspace_semantic": "按主题检索当前项目已有文档语义索引，源码/具体文件名用search_files/list_dir。索引缺失时不要等待重建；结果为索引片段，当前事实需读取原文核实。",
+    "search_local_kb": "在已注册的离线ZIM知识库搜索背景知识，返回book_id/path；不是实时新闻或当前项目资料。",
+    "read_local_kb_article": "读取已注册ZIM知识库文章正文；book_id/path来自知识库搜索结果，不读任意磁盘路径。",
 }
-FILE_TOOLS = {"list_dir", "read_file", "search_files", "readonly_shell"}
+FILE_TOOLS = {"list_dir", "read_file", "search_files", "readonly_shell", "get_app_config"} | DOCUMENT_TOOLS | PROJECT_CONTEXT_TOOLS
 WEB_READ_TOOLS = {"fetch_webpage", "playwright_browse", "fetch_json"}
 
 
@@ -132,7 +181,7 @@ def worker_environment(settings, name: str) -> dict[str, str]:
                     "https_proxy", "http_proxy", "all_proxy", "no_proxy", "SSL_CERT_FILE", "SSL_CERT_DIR"):
             if key in os.environ:
                 env[key] = os.environ[key]
-    if name == "fetch_json":
+    if name == "fetch_json" or name in LOCAL_CONTEXT_TOOLS:
         # Keep the existing data-source cache in this Host's dev/prod data root.
         from tlb_agent.core.paths import data_root
         cache_root = Path(os.environ.get("TRILOBITE_DATA_DIR", "").strip()
@@ -143,7 +192,7 @@ def worker_environment(settings, name: str) -> dict[str, str]:
     return env
 
 
-async def run_worker(name: str, args: dict, root: str | None, settings) -> str:
+async def run_worker(name: str, args: dict, root: str | None, settings, *, project_id: str | None = None) -> str:
     from tlb_agent.tools.shell_runtime import _stop_process_tree
     proc = reader = None
     job = None
@@ -159,7 +208,7 @@ async def run_worker(name: str, args: dict, root: str | None, settings) -> str:
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL, **options)
         if job:
             job.assign(proc.pid)
-        proc.stdin.write((json.dumps({"name": name, "args": args, "root": root}, ensure_ascii=False) + "\n").encode())
+        proc.stdin.write((json.dumps({"name": name, "args": args, "root": root, "project_id": project_id}, ensure_ascii=False) + "\n").encode())
         await proc.stdin.drain()
         proc.stdin.close()
         async def bounded_output():
@@ -174,14 +223,15 @@ async def run_worker(name: str, args: dict, root: str | None, settings) -> str:
             raw = await asyncio.shield(reader)
             await proc.wait()
         if proc.returncode != 0:
-            if name in WEB_READ_TOOLS:
+            if name in WEB_READ_TOOLS | LOCAL_CONTEXT_TOOLS | DOCUMENT_TOOLS:
                 raise VoiceError("query_worker_failed", "网页查询进程失败")
             return json.dumps({"ok": False, "error": "query_worker_failed"})
         result = json.loads(raw)
-        if name in WEB_READ_TOOLS and not result.get("ok"):
+        if name in WEB_READ_TOOLS | LOCAL_CONTEXT_TOOLS | DOCUMENT_TOOLS and not result.get("ok"):
             from .query_worker import PUBLIC_ERRORS
+            from .context_queries import ERRORS
             code = result.get("error")
-            raise VoiceError(code if code in PUBLIC_ERRORS else "query_failed", "网页查询失败")
+            raise VoiceError(code if code in PUBLIC_ERRORS | ERRORS else "query_failed", "只读查询失败")
         result["observed_at"] = datetime.now(ZoneInfo("UTC")).isoformat()
         return json.dumps(result, ensure_ascii=False)
     finally:
@@ -265,12 +315,26 @@ class VoiceReadTools:
         if name in FILE_TOOLS:
             # Absolute paths may select another user-approved root, never an
             # arbitrary path supplied as a new capability by the model.
-            path = Path(args.get("path", args.get("folder", "")))
+            path = Path(args.get("file_path", args.get("path", args.get("folder", ""))))
             if path.is_absolute():
                 choices = [r for r in scope.roots if path.is_relative_to(Path(r))]
                 if not choices:
                     return {"ok": False, "error": "path_outside_scope"}
                 root = max(choices, key=len)
+
+        if name == "read_conversation_history":
+            # A model-selected conversation ID is not authority to read it.
+            allowed = False
+            for job in self.current().jobs.values():
+                if job.tool_name != "search_conversation_history" or job.scope != scope:
+                    continue
+                value = self.manager.snapshot(self.req.session_id, self.req.window_id, job.task_id)
+                if value.get("result"):
+                    hits = json.loads(value["result"]).get("data", {}).get("hits", [])
+                    allowed |= any(hit.get("conversation_id") == args["conversation_id"]
+                                   and hit.get("start_message_id") == args["anchor_message_id"] for hit in hits)
+            if not allowed:
+                return {"ok": False, "error": "history_search_required"}
 
         async def operation():
             if name == "current_time":
@@ -279,7 +343,34 @@ class VoiceReadTools:
             # before making potentially stale/revoked file evidence available.
             if name in FILE_TOOLS and await asyncio.to_thread(resolve_scope) != (scope.project_id, scope.roots):
                 raise ValueError("scope_changed")
-            result = await run_worker(name, args, root, self.service.settings)
+            if name == "get_app_config":
+                from tlb_agent.core import host_client
+                # Host credentials stay here; a cancelled query still awaits
+                # its bounded I/O before reporting terminal cleanup.
+                task = asyncio.create_task(asyncio.to_thread(host_client.get_app_config, timeout=2))
+                try:
+                    data = await asyncio.shield(task)
+                except asyncio.CancelledError:
+                    while not task.done():
+                        try:
+                            await asyncio.shield(task)
+                        except asyncio.CancelledError:
+                            continue
+                        except Exception:
+                            break
+                    with contextlib.suppress(Exception):
+                        task.result()
+                    raise
+                environment = data.get("environment", {})
+                if environment.get("projectId") != scope.project_id or not scope.roots or Path(
+                    environment.get("workspacePath", "")
+                ).expanduser().resolve() != Path(scope.roots[0]):
+                    raise ValueError("scope_changed")
+                result = json.dumps({"ok": True, "data": data}, ensure_ascii=False)
+            elif name in PROJECT_CONTEXT_TOOLS:
+                result = await run_worker(name, args, root, self.service.settings, project_id=scope.project_id)
+            else:
+                result = await run_worker(name, args, root, self.service.settings)
             if name in FILE_TOOLS and await asyncio.to_thread(resolve_scope) != (scope.project_id, scope.roots):
                 raise ValueError("scope_changed")
             return result

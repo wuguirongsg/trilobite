@@ -63,14 +63,14 @@ def open_scoped(root: Path, parts: tuple[str, ...], *, directory: bool = False):
         os.close(fd)
 
 
-def read_bytes(root: Path, parts: tuple[str, ...]) -> bytes:
+def read_bytes(root: Path, parts: tuple[str, ...], *, limit: int = 2 * 1024 * 1024) -> bytes:
     with open_scoped(root, parts) as fd:
-        if os.fstat(fd).st_size > 2 * 1024 * 1024:
+        if os.fstat(fd).st_size > limit:
             raise ValueError("file_too_large")
         raw = bytearray()
-        while chunk := os.read(fd, min(65536, 2 * 1024 * 1024 + 1 - len(raw))):
+        while chunk := os.read(fd, min(65536, limit + 1 - len(raw))):
             raw.extend(chunk)
-            if len(raw) > 2 * 1024 * 1024:
+            if len(raw) > limit:
                 raise ValueError("file_too_large")
         return bytes(raw)
 
@@ -194,7 +194,12 @@ def shell_argv(argv: list[str], root: Path) -> list[str]:
     raise ValueError("unsupported_readonly_command_or_flags")
 
 
-def perform(name: str, args: dict, root: Path | None) -> dict:
+def perform(name: str, args: dict, root: Path | None, *, project_id: str | None = None) -> dict:
+    from tlb_agent.voice.read_tools import DOCUMENT_TOOLS, LOCAL_CONTEXT_TOOLS
+    if name in DOCUMENT_TOOLS | LOCAL_CONTEXT_TOOLS:
+        from tlb_agent.voice.context_queries import read_context
+        with redirect_stdout(sys.stderr):
+            return read_context(name, args, root, project_id)
     if name == "web_search":
         from tlb_agent.tools.search import _do_web_search
         return {"results": _do_web_search(args["query"], args["max_results"])}
@@ -223,6 +228,7 @@ def perform(name: str, args: dict, root: Path | None) -> dict:
 
 def main():
     from tlb_agent.voice.read_tools import ARGUMENTS
+    from tlb_agent.voice.context_queries import ERRORS
     try:
         payload = json.loads(sys.stdin.buffer.readline(32769))
         name = payload["name"]
@@ -231,13 +237,13 @@ def main():
         if root is not None and (not root.is_absolute() or root.is_symlink()):
             raise ValueError("invalid_root")
         # Search results/provider exceptions are never echoed as error bodies.
-        result = perform(name, args, root)
+        result = perform(name, args, root, project_id=payload.get("project_id"))
         encoded = json.dumps(result, ensure_ascii=False)
         if len(encoded.encode()) > 14000:
             result = {"content": encoded[:3500], "truncated": True}
         print(json.dumps({"ok": True, "data": result}, ensure_ascii=False))
     except Exception as error:
-        code = str(error) if isinstance(error, ValueError) and str(error) in PUBLIC_ERRORS else "query_failed"
+        code = str(error) if isinstance(error, ValueError) and str(error) in PUBLIC_ERRORS | ERRORS else "query_failed"
         print(json.dumps({"ok": False, "error": code[:100]}))
 
 

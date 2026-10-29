@@ -1,0 +1,212 @@
+"""Scoped, bounded readers for voice. No Host credentials or memory writes."""
+from __future__ import annotations
+
+import ast
+import hashlib
+from io import BytesIO
+import json
+import math
+import operator
+from pathlib import Path
+import re
+import zipfile
+
+from .query_worker import open_scoped, read_bytes, safe_parts
+
+
+ERRORS = {"document_type_mismatch", "document_archive_too_large", "document_read_failed", "index_unavailable",
+          "history_scope_mismatch", "history_anchor_missing", "invalid_project_scope", "invalid_calculation",
+          "knowledge_unavailable"}
+
+
+def _json_file(root: Path, path: str):
+    return json.loads(read_bytes(root, safe_parts(path, root)))
+
+
+def _project(project_id: str | None) -> str:
+    if not project_id or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", project_id):
+        raise ValueError("invalid_project_scope")
+    return project_id
+
+
+def document(name: str, args: dict, root: Path) -> dict:
+    from tlb_agent.tools import documents
+    extensions = {"read_pdf": ".pdf", "read_word": ".docx", "read_excel": ".xlsx", "read_pptx": ".pptx"}
+    path = args["file_path"]
+    if Path(path).suffix.lower() != extensions[name]:
+        raise ValueError("document_type_mismatch")
+    raw = read_bytes(root, safe_parts(path, root), limit=20 * 1024 * 1024)
+    if name != "read_pdf":
+        with zipfile.ZipFile(BytesIO(raw)) as archive:
+            infos = archive.infolist()
+            if len(infos) > 10000 or sum(info.file_size for info in infos) > 50 * 1024 * 1024:
+                raise ValueError("document_archive_too_large")
+    try:
+        # These libraries accept streams. Parse the descriptor-owned snapshot,
+        # never reopen a model path after checking it (link replacement race).
+        if name == "read_pdf":
+            text = documents.extract_pdf_text(BytesIO(raw), with_page_markers=True)
+        elif name == "read_word":
+            text = documents.extract_word_markdown(BytesIO(raw))
+        elif name == "read_pptx":
+            text = documents.extract_pptx_text(BytesIO(raw))
+        else:
+            text = documents.read_excel.func(file_path=BytesIO(raw))
+        if text.startswith("ERROR:"):
+            raise ValueError("document_read_failed")
+    except Exception as error:
+        raise ValueError("document_read_failed") from error
+    offset, limit = args["offset"], args["limit"]
+    content = text[offset:offset + limit]
+    more = offset + len(content) < len(text)
+    return {"path": str(root.joinpath(*safe_parts(path, root))), "content": content, "offset": offset,
+            "next_offset": offset + len(content) if more else None, "truncated": more,
+            "content_hash": hashlib.sha256(raw).hexdigest(), "total_chars": len(text)}
+
+
+def calculate(expression: str) -> dict:
+    binary = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv}
+    def value(node):
+        if isinstance(node, ast.Constant) and type(node.value) in (int, float):
+            result = node.value
+        elif isinstance(node, ast.UnaryOp) and type(node.op) in (ast.UAdd, ast.USub):
+            result = value(node.operand) * (-1 if isinstance(node.op, ast.USub) else 1)
+        elif isinstance(node, ast.BinOp) and type(node.op) in binary:
+            result = binary[type(node.op)](value(node.left), value(node.right))
+        else:
+            raise ValueError("invalid_calculation")
+        if not math.isfinite(result) or abs(result) > 10**15:
+            raise ValueError("invalid_calculation")
+        return result
+    try:
+        tree = ast.parse(expression.strip(), mode="eval")
+        if len(list(ast.walk(tree))) > 64:
+            raise ValueError("invalid_calculation")
+        return {"value": value(tree.body)}
+    except Exception as error:
+        raise ValueError("invalid_calculation") from error
+
+
+def _history_meta(data: Path, project_id: str) -> dict:
+    from tlb_agent.rag.conversation_index import _project_of
+    entries = _json_file(data, "conversations/_index.json")
+    if not isinstance(entries, list):
+        raise ValueError("history_scope_mismatch")
+    return {entry["id"]: entry for entry in entries if isinstance(entry, dict)
+            and re.fullmatch(r"[A-Za-z0-9_-]{1,128}", str(entry.get("id", "")))
+            and _project_of(entry) == project_id}
+
+
+def history(name: str, args: dict, data: Path, project_id: str) -> dict:
+    from tlb_agent.rag.conversation_index import ConversationSemanticIndex, _ensure_message_ids, is_visible, visible_text
+    meta = _history_meta(data, project_id)
+    if name == "search_conversation_history":
+        if not (data / "memory/conversations-v1/lancedb").is_dir():
+            raise ValueError("index_unavailable")
+        hits = ConversationSemanticIndex.get(data).search(args["query"], k=args["k"], project_scope=project_id)
+        safe = []
+        for hit in hits:
+            identity = hit.get("conversation_id")
+            if identity not in meta or hit.get("project_id") != project_id or hit.get("speaker") not in {"user", "assistant"}:
+                continue
+            try:
+                messages = _json_file(data, f"conversations/{identity}.json")
+                if not isinstance(messages, list):
+                    continue
+                anchor = next((m for m in _ensure_message_ids(messages, identity)
+                               if m.get("messageId") == hit.get("start_message_id") and is_visible(m)), None)
+            except (ValueError, OSError):
+                continue
+            if anchor is None or identity not in _history_meta(data, project_id):
+                continue
+            # The index locates a hit; the current source supplies its text.
+            # Deleted/edited messages must not leak through a stale projection.
+            safe.append({"conversation_id": identity, "start_message_id": hit["start_message_id"],
+                         "title": str(meta[identity].get("title", ""))[:120], "created_at": hit.get("created_at"),
+                         "speaker": anchor["role"], "text": visible_text(anchor)[:400]})
+        return {"project_id": project_id, "hits": safe, "candidate_only": True}
+    identity = args["conversation_id"]
+    if identity not in meta:
+        raise ValueError("history_scope_mismatch")
+    messages = _json_file(data, f"conversations/{identity}.json")
+    if not isinstance(messages, list):
+        raise ValueError("history_anchor_missing")
+    visible = [m for m in _ensure_message_ids(messages, identity) if is_visible(m)]
+    anchor = next((i for i, m in enumerate(visible) if m.get("messageId") == args["anchor_message_id"]), None)
+    if anchor is None:
+        raise ValueError("history_anchor_missing")
+    start, end = max(0, anchor - args["before"]), anchor + args["after"] + 1
+    if identity not in _history_meta(data, project_id):
+        raise ValueError("history_scope_mismatch")
+    return {"project_id": project_id, "conversation_id": identity,
+            "messages": [{"role": m["role"], "message_id": m["messageId"], "content": visible_text(m)[:600],
+                          "truncated": len(visible_text(m)) > 600} for m in visible[start:end]],
+            "windowed": True, "start": start, "total_visible": len(visible)}
+
+
+def read_context(name: str, args: dict, root: Path | None, project_id: str | None) -> dict:
+    from .read_tools import DOCUMENT_TOOLS, PROJECT_CONTEXT_TOOLS
+    if name in DOCUMENT_TOOLS:
+        if root is None:
+            raise ValueError("workspace_unavailable")
+        return document(name, args, root)
+    if name == "calculator":
+        return calculate(args["expression"])
+    from tlb_agent.core.paths import data_root
+    data = data_root()
+    if not data.is_absolute():
+        raise ValueError("invalid_root")
+    if name in PROJECT_CONTEXT_TOOLS:
+        project_id = _project(project_id)
+    if name == "recall":
+        from tlb_agent.memory.user_memory import UserMemoryStore
+        path = f"projects/{project_id}/scratch/memory/user_memory.jsonl"
+        try:
+            raw = read_bytes(data, safe_parts(path, data)).decode("utf-8")
+        except FileNotFoundError:
+            raw = ""
+        rows = []
+        for line in raw.splitlines():
+            try:
+                entry = json.loads(line)
+                if isinstance(entry, dict):
+                    rows.append(entry)
+            except ValueError:
+                continue
+        from tlb_agent.rag.conversation_index import visible_text
+        hits = UserMemoryStore.rank(args["query"], rows, args["k"])
+        return {"project_id": project_id, "source": "user_memory", "hits": [
+            {"id": hit.get("id"), "kind": hit.get("kind"), "content": visible_text({"content": hit.get("content")})[:600],
+             "created_at": hit.get("created_at")} for hit in hits]}
+    if name in {"search_conversation_history", "read_conversation_history"}:
+        return history(name, args, data, project_id)
+    if name == "search_workspace_semantic":
+        from tlb_agent.rag.store import WorkspaceSemanticIndex
+        if root is None or not (data / "projects" / project_id / "retrieval/vector-v2/lancedb").is_dir():
+            raise ValueError("index_unavailable")
+        index = WorkspaceSemanticIndex.for_project(project_id)
+        hits = index.search(args["query"], k=args["k"], background_sync=False)
+        found = []
+        for hit in hits:
+            try:
+                parts = safe_parts(hit["path"], root)
+                with open_scoped(root, parts):
+                    pass
+            except (OSError, ValueError):
+                continue
+            found.append({"path": str(root.joinpath(*parts)), "title": str(hit.get("title", ""))[:120],
+                          "text": str(hit.get("text", ""))[:600]})
+        return {"project_id": project_id, "hits": found, "indexed_evidence": True, "verify_source": True}
+    if name in {"search_local_kb", "read_local_kb_article"}:
+        from tlb_agent.rag.zim_library import ZimLibrary
+        library = ZimLibrary.get()
+        if name == "search_local_kb":
+            hits = library.search(args["query"], k=args["k"])
+            return {"source": "registered_zim", "hits": [{"book_id": h["book_id"], "path": h["path"],
+                    "title": str(h.get("title", ""))[:120], "snippet": str(h.get("snippet", ""))[:500]} for h in hits]}
+        if library.get_book(args["book_id"]) is None:
+            raise ValueError("knowledge_unavailable")
+        text = library.get_entry_text(args["book_id"], args["path"], max_chars=2500)
+        return {"source": "registered_zim", "book_id": args["book_id"], "path": args["path"],
+                "content": text, "excerpt_only": True}
+    raise ValueError("unknown_context_query")
