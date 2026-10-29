@@ -45,6 +45,9 @@ class QueryJob:
     cancel_reason: str | None = None
     worker: asyncio.Task | None = None
     timer: asyncio.TimerHandle | None = None
+    tool_name: str = "query"
+    scope_sensitive: bool = True
+    fingerprint: str = ""
 
 
 @dataclass
@@ -121,7 +124,8 @@ class VoiceToolTasks:
         return old
 
     def submit(self, session_id: str, window_id: str, turn_id: str, revision: int,
-               call_id: str, scope: QueryScope, operation: Callable[[], Awaitable[str]], *, deadline: float = 30) -> str:
+               call_id: str, scope: QueryScope, operation: Callable[[], Awaitable[str]], *, deadline: float = 30,
+               tool_name: str = "query", scope_sensitive: bool = True, fingerprint: str = "") -> str:
         session = self.current(session_id, window_id, turn_id, revision)
         if scope != session.scope:
             raise VoiceError("scope_changed", "查询范围已变更", 409)
@@ -129,17 +133,21 @@ class VoiceToolTasks:
             raise VoiceError("invalid_query", "查询标识或期限无效")
         key = (turn_id, call_id)
         if key in session.jobs:
+            if session.jobs[key].fingerprint != fingerprint:
+                raise VoiceError("query_identity_conflict", "同一查询标识的参数不一致", 409)
             return session.jobs[key].task_id
         if len(session.jobs) >= 128:
             raise VoiceError("query_limit", "本次语音查询数量达到上限，请重新开始", 409)
         job = QueryJob(uuid.uuid4().hex, session_id, turn_id, call_id, scope)
+        job.tool_name = tool_name
+        job.scope_sensitive, job.fingerprint = scope_sensitive, fingerprint
         self._save(job)  # Reserve durably before any operation starts.
         session.jobs[key] = job
 
         async def execute():
             try:
                 async with session.slots:
-                    if job.cancel_reason or session.closed or job.scope != session.scope:
+                    if job.cancel_reason or session.closed or job.scope_sensitive and job.scope != session.scope:
                         return
                     job.status = "running"
                     self._save(job)
@@ -191,7 +199,8 @@ class VoiceToolTasks:
             # Bound the journal as well as the in-memory sessions; never prune work.
             db.execute("DELETE FROM voice_query_jobs WHERE task_id IN (SELECT task_id FROM voice_query_jobs "
                        "WHERE status NOT IN ('queued','running') ORDER BY updated_at DESC LIMIT -1 OFFSET 1024)")
-        logger.info("Voice query status=%s scope_revision=%s", job.status, job.scope.revision,
+        logger.info("Voice query name=%s status=%s scope_revision=%s origin_turn=%s",
+                    job.tool_name, job.status, job.scope.revision, job.turn_id,
                     extra={"session_id": job.session_id, "run_id": job.task_id, "event": "voice.query"})
 
     def _job(self, session: QuerySession, task_id: str) -> QueryJob:
@@ -205,8 +214,9 @@ class VoiceToolTasks:
         job = self._job(session, task_id)
         if job.finished_at is not None and time.time() - job.finished_at > self.result_ttl:
             job.result = None
-        in_scope = job.scope == session.scope
+        in_scope = not job.scope_sensitive or job.scope == session.scope
         return {"tool_task_id": job.task_id, "origin_turn_id": job.turn_id, "status": job.status,
+                "tool_name": job.tool_name,
                 "cancel_requested": job.cancel_reason is not None and job.finished_at is None,
                 "scope_revision": job.scope.revision, "result": job.result if in_scope else None,
                 "result_available": in_scope and job.result is not None,
@@ -223,7 +233,7 @@ class VoiceToolTasks:
         session = self.current(session_id, window_id, turn_id, revision)
         return {"seq": session.seq, "events": [
             {"seq": seq, **self.snapshot(session_id, window_id, job.task_id)}
-            for seq, job in session.events if seq > after and job.scope == session.scope]}
+            for seq, job in session.events if seq > after and (not job.scope_sensitive or job.scope == session.scope)]}
 
     @staticmethod
     def _request_cancel(job: QueryJob, reason: str = "cancelled"):
@@ -249,6 +259,17 @@ class VoiceToolTasks:
             job.result = None
         if session.jobs:
             await asyncio.wait([j.worker for j in session.jobs.values()])
+
+    def bind_scope(self, session_id: str, window_id: str, turn_id: str, revision: int, scope: QueryScope):
+        """A new turn's Host-verified binding; never wait on old query cleanup."""
+        session = self.current(session_id, window_id, turn_id, revision)
+        if scope.revision <= session.scope.revision:
+            raise VoiceError("stale_scope", "查询范围版本已失效", 409)
+        session.scope = scope
+        for job in session.jobs.values():
+            if job.scope_sensitive and job.scope != scope:
+                self._request_cancel(job)
+                job.result = None
 
     async def close(self, session_id: str, window_id: str):
         session = self.sessions.get(session_id)
