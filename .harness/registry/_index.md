@@ -1,4 +1,8 @@
 # 决策索引
+[2026-10-29 13:43] PLAN 实时语音工具/B调度：按用户已同意方向落5阶段V01–V08及验收；先独立工具任务/插话取消，再只读工具+有界ReAct、上下文记忆、B委托/结果仲裁与原生验收。新增8项均planned/false，更新当前焦点并保留伙伴旧计划。仅文档/登记，不改运行代码或真实目标；TUI/机器人外观已有修改未动 → ../../docs/design/2026-10-29-voice-tools-and-b-orchestration.md
+
+[2026-10-29 13:43] DECISION 语音轮次/工具生命周期分离，插话不默认取消查询或B；通用Shell不当只读工具，语音→B不复用B→A内部派发身份 → decisions/2026-10-29-voice-tool-lifecycle.md
+
 [2026-10-29 13:27] VERIFY 只读确认伙伴右上X仅隐藏窗口：CompanionWindow调用hide_companion_control_window，Host隐藏并发voice-window-hidden，仅停止语音会话；B调度随sidecar lifespan启动，完整应用退出才shutdown_sidecar。窗口隐藏不停止已启用目标或A执行。未关闭真实窗口/操作任务、未改运行代码/features；本轮为源码核对，未做隐藏前后实机长跑。
 
 [2026-10-28 22:33] FIX（experimental）B经理职责统一：授权内选择最佳非破坏性方案，真实用户要求独立保留、B决定记账与旧流程有据修订；普通等确认转入查证落实、验收后接续，用户暂停/权限不变。310自动通过/8工具桥跳过，真实模型待原生验收、未操作真实目标/features → ../../docs/testing/2026-10-28-companion-manager-decisions.md

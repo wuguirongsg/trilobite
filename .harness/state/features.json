@@ -1,8 +1,8 @@
 {
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
   "_project": "Trilobite",
-  "_sprint": "伙伴智能体剩余能力收口与自主执行闭环",
-  "_updated": "2026-10-28",
+  "_sprint": "实时语音工具与B调度增量；伙伴原计划保留",
+  "_updated": "2026-10-29",
   "features": [
     {
       "id": "feat-voice-streaming-dialogue",
@@ -2267,6 +2267,94 @@
       "passes": false,
       "implementation_status": "experimental",
       "evidence": "docs/design/2026-10-28-companion-delegation-delivery.md; docs/testing/2026-10-28-companion-timely-delegation.md"
+    },
+    {
+      "id": "feat-voice-tool-jobs",
+      "priority": "P0",
+      "description": "语音会话独立只读工具任务管理与资源生命周期",
+      "acceptance": "服务端独立持有工具任务；插话或回答HTTP断流不级联取消已接受只读任务；显式取消/deadline/会话结束清理实际worker和子进程；作用域版本/有界缓存/幂等/并发限额正确，重启在途标中断且不自动重放Shell。",
+      "depends_on": [],
+      "passes": false,
+      "implementation_status": "planned",
+      "plan": "docs/design/2026-10-29-voice-tools-and-b-orchestration.md",
+      "plan_task": "V01"
+    },
+    {
+      "id": "feat-voice-barge-in-separation",
+      "priority": "P0",
+      "description": "语音插话的播报取消与工具执行分离",
+      "acceptance": "有效插话撤销旧播报权并取消本轮生成，保留已启动只读任务；工具完成只入收件箱，新轮能复用；完成与插话竞态不恢复旧音频，新轮不等待旧工具释放，停止语音不停止B。",
+      "depends_on": ["feat-voice-tool-jobs"],
+      "passes": false,
+      "implementation_status": "planned",
+      "plan": "docs/design/2026-10-29-voice-tools-and-b-orchestration.md",
+      "plan_task": "V02"
+    },
+    {
+      "id": "feat-voice-readonly-tools",
+      "priority": "P0",
+      "description": "语音层目录文件网络时间与受限只读Shell工具",
+      "acceptance": "list_dir/search_files/read_file/web_search/current_time及受限readonly_shell可调用；可信项目与根由服务端验证，越界/不支持命令拒绝；不将通用shell_exec当只读保证；同步I/O不阻塞ASR，超时/输出限制及实际清理验证通过。",
+      "depends_on": ["feat-voice-tool-jobs"],
+      "passes": false,
+      "implementation_status": "planned",
+      "plan": "docs/design/2026-10-29-voice-tools-and-b-orchestration.md",
+      "plan_task": "V03"
+    },
+    {
+      "id": "feat-voice-bounded-react",
+      "priority": "P0",
+      "description": "可插话的语音短程ReAct与慢工具异步续答",
+      "acceptance": "get_llm结构化工具调用与结果按tool_call_id配对，流分片完整校验再执行；工具参数与内部思考不进TTS；多步查询受步数/并发/时长约束，慢查询pending且可插话，旧生成不得继续派生调用；无工具聊天保持可用。",
+      "depends_on": ["feat-voice-barge-in-separation", "feat-voice-readonly-tools"],
+      "passes": false,
+      "implementation_status": "planned",
+      "plan": "docs/design/2026-10-29-voice-tools-and-b-orchestration.md",
+      "plan_task": "V04"
+    },
+    {
+      "id": "feat-voice-context-memory",
+      "priority": "P1",
+      "description": "语音当前项目上下文与历史记忆只读检索",
+      "acceptance": "项目/目标经Host校验，有界简报加按需recall及历史检索/原文回读；来源时间可追溯；scope失败不全库回退，跨项目明确范围，切换与撤权使缓存失效；不自动写长期记忆或B目标历史。",
+      "depends_on": ["feat-voice-bounded-react"],
+      "passes": false,
+      "implementation_status": "planned",
+      "plan": "docs/design/2026-10-29-voice-tools-and-b-orchestration.md",
+      "plan_task": "V05"
+    },
+    {
+      "id": "feat-voice-b-task-bridge",
+      "priority": "P1",
+      "description": "语音向B明确委托及任务查询修订控制",
+      "acceptance": "明确委托走可信用户消息适配，返回持久幂等回执并关联B会话及后续task/revision；提交与插话竞态不重复派单；查询不打断执行，修订/停止/恢复沿既有权限版本语义，多个候选需澄清；日常语音不逐句写B目标历史。",
+      "depends_on": ["feat-voice-context-memory"],
+      "passes": false,
+      "implementation_status": "planned",
+      "plan": "docs/design/2026-10-29-voice-tools-and-b-orchestration.md",
+      "plan_task": "V06"
+    },
+    {
+      "id": "feat-voice-task-notifications",
+      "priority": "P1",
+      "description": "工具与B任务结果的有界回传及非抢话播报",
+      "acceptance": "工具/B公开结果按事件游标去重，当前意图/项目/阶段有效时在空闲安全时机回报；用户讲话时不抢播，取消或旧结果不复活；语音关闭B继续，重开可查账本但不自动重播历史通知或重派任务。",
+      "depends_on": ["feat-voice-b-task-bridge"],
+      "passes": false,
+      "implementation_status": "planned",
+      "plan": "docs/design/2026-10-29-voice-tools-and-b-orchestration.md",
+      "plan_task": "V07"
+    },
+    {
+      "id": "feat-voice-tools-orchestration-verify",
+      "priority": "P1",
+      "description": "实时语音工具记忆与B调度原生组合验收",
+      "acceptance": "真实Tauri/模型完成只读多步查询、慢工具插话、时间询问、明确取消、B委托/进度/修订停止与结果回报；验证权限/项目隔离、重连去重与退出清理；日志及首答案/提示/工具/停播延迟分开测量，旧设置和纯聊天回归；不得以mock替代原生验收。",
+      "depends_on": ["feat-voice-task-notifications"],
+      "passes": false,
+      "implementation_status": "planned",
+      "plan": "docs/design/2026-10-29-voice-tools-and-b-orchestration.md",
+      "plan_task": "V08"
     }
   ]
 }
