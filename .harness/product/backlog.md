@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-29] [用户·DESIGN/proposed] 追补记忆写入：应像日记一样自动如实保存对话、问题、报错及处理全过程，召回时再筛选，不能只在关键节点由模型remember。建议原始经历→情景目录/摘要→提炼知识→工作记忆；复用运行账本/历史/日志，先审计入口覆盖、截断、轮转与原文回读；不以模型日记替代事实。仅设计追补，未实施或改Sprint/features；见 `.harness/registry/decisions/2026-10-29-memory-activation-and-selection.md` 追补节。
+
 - [2026-10-29] [用户·DESIGN/proposed] 记忆需在相关内容/任务情境下主动召回，并按本轮实际价值筛选：相关但无用可拒绝，弱语义关联但能补约束/避错的记忆也可激活。已核对现有词法自动注入、经验命中晋升及历史语义搜索/原文回读；建议多路召回、作用域/时效检查、独立价值选择器与真实结果反馈，参考 Self-RAG/A-MEM/HippoRAG 2/Graphiti/Mem0。仅方案调查，未选型/实施或切换Sprint，features不变；见 `.harness/registry/decisions/2026-10-29-memory-activation-and-selection.md`。
 
 - [2026-10-29] [用户·BUILD/experimental] 已授权开始语音阶段1：独立查询任务、元数据恢复和有界结果收件箱，ASR创建服务端session，插话仅取消旧回答、轮次拦截迟到请求/音频；关闭语音清理查询且不取消B。138后端/97前端、TS/构建通过，实际工具/worker/ReAct及原生验收后续V03/V04补齐，V01/V02保持false。见 `docs/testing/2026-10-29-voice-tool-lifecycle.md`。
