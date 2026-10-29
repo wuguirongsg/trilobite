@@ -2275,9 +2275,11 @@
       "acceptance": "服务端独立持有工具任务；插话或回答HTTP断流不级联取消已接受只读任务；显式取消/deadline/会话结束清理实际worker和子进程；作用域版本/有界缓存/幂等/并发限额正确，重启在途标中断且不自动重放Shell。",
       "depends_on": [],
       "passes": false,
-      "implementation_status": "planned",
+      "implementation_status": "experimental",
       "plan": "docs/design/2026-10-29-voice-tools-and-b-orchestration.md",
-      "plan_task": "V01"
+      "plan_task": "V01",
+      "evidence": "docs/testing/2026-10-29-voice-tool-lifecycle.md",
+      "implemented_scope": "阶段1生命周期及语音会话接线；实际工具/受限worker与原生组合验收待V03/V04。"
     },
     {
       "id": "feat-voice-barge-in-separation",
@@ -2286,9 +2288,11 @@
       "acceptance": "有效插话撤销旧播报权并取消本轮生成，保留已启动只读任务；工具完成只入收件箱，新轮能复用；完成与插话竞态不恢复旧音频，新轮不等待旧工具释放，停止语音不停止B。",
       "depends_on": ["feat-voice-tool-jobs"],
       "passes": false,
-      "implementation_status": "planned",
+      "implementation_status": "experimental",
       "plan": "docs/design/2026-10-29-voice-tools-and-b-orchestration.md",
-      "plan_task": "V02"
+      "plan_task": "V02",
+      "evidence": "docs/testing/2026-10-29-voice-tool-lifecycle.md",
+      "implemented_scope": "阶段1生命周期及语音会话接线；实际工具/受限worker与原生组合验收待V03/V04。"
     },
     {
       "id": "feat-voice-readonly-tools",

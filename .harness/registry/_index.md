@@ -1,4 +1,6 @@
 # 决策索引
+[2026-10-29 14:00] DONE（experimental）语音阶段1 V01/V02：独立查询任务/元数据恢复/结果收件箱、ASR随机session、轮次失效与回答中断分离；补早取消/清理断线/shutdown排队抢跑/双重取消竞态。138后端/97前端/TS/生产构建通过，实际工具/worker与原生待V03/V04，features保留false；未动真实B目标及并行TUI/外观 → sessions/2026-10-29-1400.md
+
 [2026-10-29 13:43] PLAN 实时语音工具/B调度：按用户已同意方向落5阶段V01–V08及验收；先独立工具任务/插话取消，再只读工具+有界ReAct、上下文记忆、B委托/结果仲裁与原生验收。新增8项均planned/false，更新当前焦点并保留伙伴旧计划。仅文档/登记，不改运行代码或真实目标；TUI/机器人外观已有修改未动 → ../../docs/design/2026-10-29-voice-tools-and-b-orchestration.md
 
 [2026-10-29 13:43] DECISION 语音轮次/工具生命周期分离，插话不默认取消查询或B；通用Shell不当只读工具，语音→B不复用B→A内部派发身份 → decisions/2026-10-29-voice-tool-lifecycle.md
