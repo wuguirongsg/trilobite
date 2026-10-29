@@ -1,4 +1,6 @@
 # 决策索引
+[2026-10-29 13:27] VERIFY 只读确认伙伴右上X仅隐藏窗口：CompanionWindow调用hide_companion_control_window，Host隐藏并发voice-window-hidden，仅停止语音会话；B调度随sidecar lifespan启动，完整应用退出才shutdown_sidecar。窗口隐藏不停止已启用目标或A执行。未关闭真实窗口/操作任务、未改运行代码/features；本轮为源码核对，未做隐藏前后实机长跑。
+
 [2026-10-28 22:33] FIX（experimental）B经理职责统一：授权内选择最佳非破坏性方案，真实用户要求独立保留、B决定记账与旧流程有据修订；普通等确认转入查证落实、验收后接续，用户暂停/权限不变。310自动通过/8工具桥跳过，真实模型待原生验收、未操作真实目标/features → ../../docs/testing/2026-10-28-companion-manager-decisions.md
 
 [2026-10-28 21:25] VERIFY/DESIGN（proposed）B经理式决策核查：用户已要求单行输入，B仍反复让选细节；当前allow/无正式决定，旧流程含过时事实与确认要求。建议统一经理职责、默认方案与真实升级边界、旧待办修订及阶段后自主派单；尊重用户暂停/既有审批。截图早于上次最终修复，未改运行代码/真实状态/features → decisions/2026-10-28-companion-manager-decisions.md
