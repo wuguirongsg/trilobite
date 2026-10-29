@@ -3,11 +3,13 @@
 **阶段**：实时语音工具与 B 调度增量（2026-10-29 BUILD；伙伴原计划保留）。
 **目标**：分离插话与工具取消，接入有界ReAct只读查询、同源上下文/记忆、异步B委托与非抢话结果回报，保持现有日常语音可用。
 **默认 Session 阶段**：BUILD。
-**本次计划**：`docs/design/2026-10-29-voice-tools-and-b-orchestration.md`；用户已授权并实施阶段1及阶段2首版（V01–V04 experimental）；V05–V08尚未实施。状态以features.json为准，不因代码交付而标完成。
+**本次计划**：`docs/design/2026-10-29-voice-tools-and-b-orchestration.md`；用户已授权并实施阶段1及阶段2首版（V01–V04 experimental）；V05按用户要求接入阶段3所需12种只读资料/上下文/记忆工具（首版experimental），V06–V08尚未实施。状态以features.json为准，不因代码交付而标完成。
 **阶段1交付（14:00历史记录，experimental）**：V01独立async查询/元数据恢复、V02语音session/轮次与插话取消分离已接线；138后端/97前端、TS及生产构建通过，真实子进程清理和路由竞态有证据。当时剩余的实际工具/worker已由下方阶段2补入，原生组合仍待验，V01/V02保持false；见 `docs/testing/2026-10-29-voice-tool-lifecycle.md`。
 **阶段2交付（experimental）**：V03目录/文件/网络/时间及固定只读Git/pwd worker、V04短程结构化ReAct与查询回执/慢任务续答已接入。178后端/98前端、TS及生产构建通过；真实文件/Git/进程子树回收有证据，模型/网络供应商用替身，原生组合待完整重启短测。所有passes保持原值；下一步先按 `docs/testing/2026-10-29-voice-readonly-react.md` 验证当前项目查询与插话，再做V05同源记忆；B入口仍待V06。
 
 **阶段2联网增量（experimental）**：用户仅选择fetch_webpage/playwright_browse/fetch_json，已复用至独立语音worker，未接新闻/A2UI预览。150后端、真实公开网页/Chromium/JSON冒烟通过，原生模型/语音组合待重启；见 `docs/testing/2026-10-29-voice-web-readers.md`，features不变。
+
+**阶段3范围（2026-10-29 BUILD）**：按用户要求选择PDF/Word/XLSX/PPTX、当前应用/项目脱敏配置、工作区已有语义索引、已注册ZIM知识库、当前项目长期记忆及历史检索/命中原文回读、受限计算器。独立查询生命周期保留，不接记忆写入、视觉/数据库/日志、B身份或结构化项目任务工具；后者需要可信会话绑定另行桥接。202后端组合通过；完整目标/结构化项目上下文及原生验收待补，V05保持false。见 `docs/testing/2026-10-29-voice-context-memory.md`。
 
 ## 伙伴原计划与并行工作交接
 

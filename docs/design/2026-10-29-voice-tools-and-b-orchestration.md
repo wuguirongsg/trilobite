@@ -1,10 +1,22 @@
 # 实时语音工具与 B 调度：设计和实施计划
 
-日期：2026-10-29。初始计划已获用户同意；V01–V04生命周期、只读工具与短程ReAct代码为experimental，V05–V08仍planned。进展证据见 `docs/testing/2026-10-29-voice-tool-lifecycle.md`、`docs/testing/2026-10-29-voice-readonly-react.md`；功能完成状态只以features.json为准。
+日期：2026-10-29。初始计划已获用户同意；V01–V04生命周期、只读工具与短程ReAct代码为experimental，V05只读资料/上下文/记忆首版已实施（experimental），V06–V08仍planned。进展证据见 `docs/testing/2026-10-29-voice-tool-lifecycle.md`、`docs/testing/2026-10-29-voice-readonly-react.md`；功能完成状态只以features.json为准。
 
 ## 2026-10-29 联网工具增量（experimental）
 
 用户选择仅补 fetch_webpage、playwright_browse、fetch_json，不接新闻/A2UI预览工具。三项已复用原实现接入独立语音worker，保留插话与取消边界；相关后端150项、真实公开网页/Chromium/JSON冒烟通过，原生模型/语音组合待验。见 `docs/testing/2026-10-29-voice-web-readers.md`。V03由原6种基础查询扩至9种，完成状态仍以features.json为准。
+
+## 阶段3工具范围调整（2026-10-29，implemented / experimental）
+
+用户要求继续第三阶段，并从资料、项目知识、记忆和辅助工具中选择必要能力。选择12项：read_pdf/read_word/read_excel/read_pptx；get_app_config/search_workspace_semantic/search_local_kb/read_local_kb_article；recall/search_conversation_history/read_conversation_history；calculator。
+
+以按需查询方式了解Host当前应用项目与已有证据，不每轮加载完整项目或历史，不在简单聊天/报时间前强制等待Host/索引。已有文件查询、网络正文/浏览器/JSON链路保留。
+
+本阶段选择的“项目概况”是Host脱敏配置中的projectId/workspacePath，加当前范围文件与文档索引；不是已接通完整项目需求/任务/材料地图或B目标上下文。现有结构化项目工具依赖持久会话的Host binding，语音随机session不能冒用B或A身份。其适配与B目标上下文仍待后续可信桥接，原V05验收不缩减，passes仍false。
+
+语音历史固定当前项目，索引定位后用当前源消息校验候选；原文回读需要本语音会话已完成搜索的命中句柄，并再次核对原始会话项目归属。范围失效不扩到全库，项目切换/撤权隐藏旧结果。长期记忆复用现有纯排名，不更新使用时间；索引读取不触发后台同步。文档通过描述符快照解析再分页，不以路径预检后重开文件。
+
+本批不接read_image/OCR、数据库/日志、记忆写入/自动经历归档、跨项目记忆、技能加载、B任务派发/控制。目标是先让机器人可靠读取已有资料，而非一次放开所有工具。详见 `docs/testing/2026-10-29-voice-context-memory.md`。
 
 ## 目标与范围
 

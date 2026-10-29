@@ -2334,7 +2334,7 @@
       "acceptance": "项目/目标经Host校验，有界简报加按需recall及历史检索/原文回读；来源时间可追溯；scope失败不全库回退，跨项目明确范围，切换与撤权使缓存失效；不自动写长期记忆或B目标历史。",
       "depends_on": ["feat-voice-bounded-react"],
       "passes": false,
-      "implementation_status": "planned",
+      "implementation_status": "experimental",
       "plan": "docs/design/2026-10-29-voice-tools-and-b-orchestration.md",
       "plan_task": "V05"
     },

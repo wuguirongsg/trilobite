@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-29] [用户·BUILD/experimental] 继续语音第三阶段并选择必要资料/项目知识/记忆/辅助工具，首版接12项：PDF/DOCX/XLSX/PPTX、脱敏应用配置/当前项目已有语义索引/ZIM搜索与读取、当前项目recall/历史搜索/命中窗口回读、受限计算器。Host范围失败不全库回退，原文须本语音会话搜索命中，记忆不touch、索引不后台重建；202后端组合通过，真实模型/Host/索引/知识库/麦克风待验，完整V05目标/结构化项目桥接仍待，passes不变。见 `docs/testing/2026-10-29-voice-context-memory.md`。
+
 - [2026-10-29] [用户·BUILD/experimental] 明确仅接 fetch_webpage、playwright_browse、fetch_json，不接新闻/A2UI预览。已复用到语音独立worker，保留来源/原始缓存时间、有界结果/失败码和插话续行/取消清理；相关后端150项、沙箱外真实网页/独立Chromium/JSON冒烟通过，实际模型与原生语音待重启短测，features不变。见 `docs/testing/2026-10-29-voice-web-readers.md`。
 
 - [2026-10-29] [用户·DESIGN/proposed] 语音联网先复用普通聊天已有只读工具，不新增新闻/天气专用工具或更换搜索。核对后首批建议 fetch_webpage、playwright_browse、fetch_json、fetch_article_previews；文档/项目/历史/数据库与浏览器观察分层适配，禁止整包导入混合写入能力。仅盘点，运行代码及features不变；见 `.harness/registry/decisions/2026-10-29-voice-readonly-tool-audit.md`。

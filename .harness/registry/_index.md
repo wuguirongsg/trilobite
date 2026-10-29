@@ -1,5 +1,7 @@
 # 决策索引
 
+[2026-10-29 22:05] DONE（experimental）语音阶段3首版按需接12项文档/应用项目配置/已有语义索引/ZIM/当前项目记忆历史/计算工具；安全快照分页、历史命中回读/源校验、不touch/不重建、项目变更失效。202组合/最终63定向通过，真实Host/模型/索引/知识库/麦克风待验；V05目标/结构化项目桥接仍待、passes不变，B后续，未动TUI/外观 → sessions/2026-10-29-2205.md
+
 [2026-10-29 15:53] DONE（experimental）语音按用户仅补fetch_webpage/playwright_browse/fetch_json，复用读器/独立worker、来源缓存时刻/有界结果/失败码；150后端及真实网页/Chromium/JSON冒烟通过，新增三工具插话续行和取消进程树验证通过。原生模型/语音待重启短测，features不变，未动TUI/外观 → sessions/2026-10-29-1553.md
 
 [2026-10-29 15:26] DECISION（proposed）按用户纠正先复用现有工具：语音仅搜索，普通full聊天已有正文/渲染/JSON/新闻元信息；建议首批补四项并保留独立任务/插话边界。全库分层盘点记忆/项目/文档/数据库及浏览器动作门禁，不新增天气工具、不整包放权；仅静态核对与记录，运行代码/Sprint/features不变 → decisions/2026-10-29-voice-readonly-tool-audit.md
