@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-29] [用户·DESIGN/proposed] 语音联网先复用普通聊天已有只读工具，不新增新闻/天气专用工具或更换搜索。核对后首批建议 fetch_webpage、playwright_browse、fetch_json、fetch_article_previews；文档/项目/历史/数据库与浏览器观察分层适配，禁止整包导入混合写入能力。仅盘点，运行代码及features不变；见 `.harness/registry/decisions/2026-10-29-voice-readonly-tool-audit.md`。
+
 - [2026-10-29] [用户·VERIFY] 原生语音能并行保留新闻/天气查询并分别回报，但用户反馈结果是低质量站点/天气首页，缺具体事实。15:15–15:16日志两次web_search均succeeded，不能由此证明有效结果；现有语音搜索仅query/max_results与标题摘要URL，未绑定已有fetch_webpage，缺新闻日期/来源过滤及结构化天气。建议先补搜索→网页正文→来源/时效核验及天气城市/预报时间语义，再推进记忆/B。未确认实际搜索引擎/返回URL，日志未保存正文；本轮只排查记录，未改运行代码/features。
 
 - [2026-10-29] [用户·BUILD/experimental] 授权继续语音阶段2，已接V03六种只读工具/受管worker与V04短程ReAct、回执复用/慢查询续答和明确取消；文件范围由Host核对，无关时间问题不等旧文件/Host，提示与回答首音分开记录。178后端/98前端、TS/构建通过；实际配置模型/搜索供应商/麦克风待原生短测，V01–V04保持false，B/记忆仍后续。见 `docs/testing/2026-10-29-voice-readonly-react.md`。
