@@ -188,6 +188,33 @@ def _text_matches(body: str, needle: str, label: str, *, replace_all: bool = Fal
     return pattern, count
 
 
+_MODE_ALIASES = {
+    "str_replace": "str_replace",
+    "strreplace": "str_replace",
+    "str-replace": "str_replace",
+    "replace_str": "str_replace",
+    "substitute": "str_replace",
+    "替换": "str_replace",
+    "局部替换": "str_replace",
+    "append": "append",
+    "追加": "append",
+    "append_to_file": "append",
+    "insert": "insert",
+    "插入": "insert",
+    "replace": "replace",
+    "overwrite": "replace",
+    "覆盖": "replace",
+    "重写": "replace",
+}
+_MODE_LIST = "str_replace|append|insert|replace"
+
+
+def _normalize_mode(mode: str) -> str:
+    """把常见写法（大小写/空格/中文别名）归一为四种 mode；不认识返回空串。"""
+    raw = (mode or "").strip().lower()
+    return _MODE_ALIASES.get(raw) or _MODE_ALIASES.get(raw.replace(" ", "_")) or ""
+
+
 _DESTRUCTIVE_MIN_CHARS = 4000
 _DESTRUCTIVE_SHRINK_RATIO = 0.25
 _DESTRUCTIVE_HINT = "改用 mode=str_replace 做精确局部替换，"
@@ -522,13 +549,16 @@ def edit_file(
     expected_hash: str = "",
     force: bool = False,
 ) -> str:
-    """编辑已存在的 Vault 文本文件。mode=str_replace|insert|append|replace。
+    """编辑已存在的 Vault 文本文件。mode=str_replace|append|insert|replace。
 
     局部替换（默认）：mode=str_replace + old_str/new_str，无需显式传 mode。
-    其余模式：mode=insert（anchor+content）、mode=append（content）、
-    mode=replace（整文件覆盖 content，慎用；若同时传了 old_str/new_str 会被拒绝以防误操作）。
+    整段追加到末尾：mode=append + content（自动补一个空行分隔；old_str/new_str 会被拒绝）。
+    在锚点处插入：mode=insert + anchor + content（anchor 须唯一匹配；position=before|after）。
+    整文件覆盖：mode=replace + content（慎用；若同时传了 old_str/new_str 会被拒绝）。
     文件不存在时不要改用本工具创建，改用 write_file。
+    mode 忽略大小写与首尾空白，并接受别名（Append / APPEND / 追加 / 插入 / 覆盖 等）。
     expected_hash: read_file 返回的 content_hash；传入后与当前文件不一致则拒绝（stale_revision）。
+    返回值含 content_hash（按写入后的实际字节算），可直接用于下一次编辑，不必重新 read_file。
     force: 仅当确需清空或大幅缩减已有文件时才传 true，否则这类覆盖会被拒绝。
     LF/CRLF 的多行匹配兼容；局部编辑保留原换行与 UTF-8 BOM，其他编码拒绝静默覆盖。
     """
@@ -546,8 +576,17 @@ def edit_file(
         old = _decode_edit_text(raw)
         bom = "\ufeff" if raw.startswith(codecs.BOM_UTF8) else ""
         ending = _line_ending(old)
-        if mode not in {"replace", "append", "str_replace", "insert"}:
-            return f"未知 mode: {mode}（支持 replace|append|str_replace|insert）"
+        # 正文只认 content；先剥掉误带的 BOM，避免它写进文件中部。
+        content = content.removeprefix("\ufeff")
+        normalized = _normalize_mode(mode)
+        if not normalized:
+            return (
+                f"未知 mode: {mode!r}（支持 {_MODE_LIST}）。"
+                "整段追加到末尾请用 mode='append' + content；"
+                "局部替换用 mode='str_replace' + old_str/new_str；"
+                "整文件覆盖用 mode='replace' + content。"
+            )
+        mode = normalized
         hint = None
         matched = None
         if mode == "replace":
@@ -559,10 +598,32 @@ def edit_file(
                 )
             new_body = content
         elif mode == "append":
-            trailing = old[len(old.rstrip("\r\n")):]
-            separator = ending * max(0, 2 - trailing.count("\n"))
-            new_body = old + separator + _with_line_ending(content, ending) if content else old
+            if old_str or new_str:
+                return (
+                    "参数冲突：mode='append' 只追加 content，old_str/new_str 会被忽略。"
+                    "若要做局部替换，请使用 mode='str_replace' + old_str/new_str。"
+                )
+            if not content:
+                return "缺少参数：mode='append' 需要 content（要追加的正文），本次未写入任何内容。"
+            if not old:
+                separator = ""
+            else:
+                trailing = old[len(old.rstrip("\r\n")):]
+                blank_tail = trailing.count("\n")
+                separator = "" if blank_tail >= 2 else ending * (2 - blank_tail)
+            new_body = old + separator + _with_line_ending(content, ending)
         elif mode == "str_replace":
+            if not old_str:
+                if content or new_str:
+                    return (
+                        "参数冲突：mode='str_replace' 需要 old_str + new_str，但 old_str 为空。"
+                        "若要把整段内容追加到文件末尾，请用 mode='append' + content；"
+                        "若要整文件覆盖，请用 write_file。"
+                    )
+                return (
+                    "缺少参数：old_str 为空。局部替换用 mode='str_replace' + old_str/new_str；"
+                    "整段追加到文件末尾用 mode='append' + content。"
+                )
             pattern, matched = _text_matches(old, old_str, "old_str", replace_all=replace_all)
 
             def replacement(match):
@@ -573,6 +634,15 @@ def edit_file(
                 match = pattern.search(old)
                 hint = match.start() + len(replacement(match))
         else:
+            if old_str or new_str:
+                return (
+                    "参数冲突：mode='insert' 用 anchor + content 定位插入，old_str/new_str 会被忽略。"
+                    "若要做局部替换，请使用 mode='str_replace' + old_str/new_str。"
+                )
+            if not content:
+                return "缺少参数：mode='insert' 需要 content（要插入的正文），本次未写入任何内容。"
+            if not anchor:
+                return "缺少参数：mode='insert' 需要 anchor（定位用的已有文本，须唯一匹配）。"
             pattern, _ = _text_matches(old, anchor, "anchor")
             match = pattern.search(old)
             if position not in {"before", "after"}:
@@ -585,6 +655,7 @@ def edit_file(
             return refusal
         saved_content = bom + new_body.removeprefix("\ufeff") if bom else new_body
         saved = _write_scoped(path=path, content=saved_content, target=target)
+        new_hash = _sha256(saved_content.encode("utf-8"))
         # 展示用 diff：只走 SSE display 通道，不进返回值、不进 LLM 上下文。
         file_diff_channel.emit(
             path=saved.get("path", path), display=build_diff(old, new_body)
@@ -596,6 +667,7 @@ def edit_file(
             f"body_chars={len(new_body)}",
             f"bytes_before={len(old)}",
             f"delta={len(new_body) - len(old)}",
+            f"content_hash=sha256:{new_hash}",
         ]
         if matched is not None:
             parts.append(f"matched_count={matched}")

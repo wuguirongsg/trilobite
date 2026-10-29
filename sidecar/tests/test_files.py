@@ -347,3 +347,142 @@ def test_read_file_outline_only_still_works(tmp_path, monkeypatch):
     out = files_mod.read_file.invoke({"path": "n.md", "outline_only": True})
     assert "path_meta:" in out
     assert "H1" in out and "H2" in out
+
+# ── edit_file append / insert 参数契约（追加静默失败修复）──────────────
+
+def _write_through_host(root):
+    def fake_write(*, path, content, **_kw):
+        target = root / path
+        created = not target.exists()
+        target.write_bytes(content.encode("utf-8"))
+        return {"path": path, "created": created}
+
+    return fake_write
+
+
+def _refuse_host(monkeypatch):
+    called = {"n": 0}
+
+    def boom(**_kw):
+        called["n"] += 1
+        raise AssertionError("host should not be called")
+
+    monkeypatch.setattr(files_mod.host_client, "write_workspace_file", boom)
+    return called
+
+
+def test_append_to_empty_file_has_no_leading_blank_lines(tmp_path, monkeypatch):
+    root = _vault(tmp_path, monkeypatch)
+    (root / "a.md").write_bytes(b"")
+    monkeypatch.setattr(files_mod.host_client, "write_workspace_file", _write_through_host(root))
+    out = files_mod.edit_file.invoke({"path": "a.md", "mode": "append", "content": "hello\n"})
+    assert "updated=true" in out
+    assert (root / "a.md").read_bytes() == b"hello\n"
+
+
+def test_append_accepts_mode_case_and_alias(tmp_path, monkeypatch):
+    """mode 大小写、首尾空白与中文别名都应落到 append，而不是报未知 mode。"""
+    root = _vault(tmp_path, monkeypatch)
+    monkeypatch.setattr(files_mod.host_client, "write_workspace_file", _write_through_host(root))
+    for mode in ("Append", "APPEND", " append ", "追加"):
+        (root / "a.md").write_bytes(b"HEAD\n")
+        out = files_mod.edit_file.invoke({"path": "a.md", "mode": mode, "content": "x\n"})
+        assert "updated=true" in out, (mode, out)
+        assert (root / "a.md").read_bytes() == b"HEAD\n\nx\n", (mode, (root / "a.md").read_bytes())
+
+
+def test_unknown_mode_error_mentions_append(tmp_path, monkeypatch):
+    root = _vault(tmp_path, monkeypatch)
+    (root / "a.md").write_text("HEAD\n", encoding="utf-8")
+    called = _refuse_host(monkeypatch)
+    out = files_mod.edit_file.invoke({"path": "a.md", "mode": "appnd", "content": "x\n"})
+    assert "未知 mode" in out
+    assert "append" in out
+    assert called["n"] == 0
+
+
+def test_append_without_content_writes_nothing(tmp_path, monkeypatch):
+    """content 为空时不得报 updated=true 并重写文件（虚假成功）。"""
+    root = _vault(tmp_path, monkeypatch)
+    original = b"HEAD\n"
+    (root / "a.md").write_bytes(original)
+    called = _refuse_host(monkeypatch)
+    out = files_mod.edit_file.invoke({"path": "a.md", "mode": "append", "content": ""})
+    assert "content" in out and "未写入" in out
+    assert called["n"] == 0
+    assert (root / "a.md").read_bytes() == original
+
+
+def test_append_with_old_str_is_rejected(tmp_path, monkeypatch):
+    """append 同时传 old_str/new_str：明确报冲突，不得静默忽略。"""
+    root = _vault(tmp_path, monkeypatch)
+    original = b"before\n"
+    (root / "a.md").write_bytes(original)
+    called = _refuse_host(monkeypatch)
+    out = files_mod.edit_file.invoke({
+        "path": "a.md", "mode": "append", "content": "x\n",
+        "old_str": "before", "new_str": "after",
+    })
+    assert "参数冲突" in out
+    assert called["n"] == 0
+    assert (root / "a.md").read_bytes() == original
+
+
+def test_str_replace_without_old_str_points_to_append(tmp_path, monkeypatch):
+    """忘传 mode 的典型形态：content 有内容、old_str 为空，应引导到 append。"""
+    root = _vault(tmp_path, monkeypatch)
+    (root / "a.md").write_text("HEAD\n", encoding="utf-8")
+    called = _refuse_host(monkeypatch)
+    out = files_mod.edit_file.invoke({"path": "a.md", "content": "整段追加\n"})
+    assert "append" in out
+    assert "old_str" in out
+    assert called["n"] == 0
+
+
+def test_insert_requires_content(tmp_path, monkeypatch):
+    root = _vault(tmp_path, monkeypatch)
+    (root / "a.md").write_text("HEAD\n", encoding="utf-8")
+    called = _refuse_host(monkeypatch)
+    out = files_mod.edit_file.invoke(
+        {"path": "a.md", "mode": "insert", "anchor": "HEAD", "content": ""}
+    )
+    assert "content" in out
+    assert called["n"] == 0
+
+
+def test_insert_rejects_old_str(tmp_path, monkeypatch):
+    root = _vault(tmp_path, monkeypatch)
+    (root / "a.md").write_text("HEAD\n", encoding="utf-8")
+    called = _refuse_host(monkeypatch)
+    out = files_mod.edit_file.invoke({
+        "path": "a.md", "mode": "insert", "anchor": "HEAD", "content": "x\n",
+        "old_str": "HEAD", "new_str": "TAIL",
+    })
+    assert "参数冲突" in out
+    assert called["n"] == 0
+
+
+def test_append_strips_bom_from_content(tmp_path, monkeypatch):
+    """content 自带 BOM 时不得写进文件中段。"""
+    root = _vault(tmp_path, monkeypatch)
+    (root / "a.md").write_bytes(b"HEAD\n")
+    monkeypatch.setattr(files_mod.host_client, "write_workspace_file", _write_through_host(root))
+    files_mod.edit_file.invoke({"path": "a.md", "mode": "append", "content": "\ufeffX\n"})
+    assert (root / "a.md").read_bytes() == b"HEAD\n\nX\n"
+
+
+def test_edit_file_returns_hash_for_next_edit(tmp_path, monkeypatch):
+    """同一轮连续追加：第二次直接用第一次返回的 content_hash，不应 stale_revision。"""
+    root = _vault(tmp_path, monkeypatch)
+    (root / "a.md").write_bytes(b"HEAD\n")
+    monkeypatch.setattr(files_mod.host_client, "write_workspace_file", _write_through_host(root))
+    out1 = files_mod.edit_file.invoke({"path": "a.md", "mode": "append", "content": "A\n"})
+    assert "content_hash=sha256:" in out1
+    digest = out1.split("content_hash=sha256:")[1].split()[0]
+    out2 = files_mod.edit_file.invoke({
+        "path": "a.md", "mode": "append", "content": "B\n",
+        "expected_hash": f"sha256:{digest}",
+    })
+    assert "stale_revision" not in out2, out2
+    assert "updated=true" in out2
+    assert (root / "a.md").read_bytes() == b"HEAD\n\nA\n\nB\n"
