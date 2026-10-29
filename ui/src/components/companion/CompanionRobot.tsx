@@ -57,7 +57,7 @@ const TEXTURE_HEIGHT = 276;
 const FONT_STACK = '-apple-system, "PingFang SC", "Hiragino Sans GB", sans-serif';
 const MARQUEE_SPEED = 100;
 /** 眼睛保留深蓝紫；外圈灯带独立使用粉色呼吸光。 */
-const ROBOT_ACCENT = "#5B12FF";
+const ROBOT_ACCENT = "#0353FF";
 const LED_ACCENT = "#FF4DF2";
 
 /** 局部柔光跟随灯带，并裁在黑色屏幕内，不对透明窗口做全屏 Bloom。 */
@@ -378,6 +378,44 @@ function createScreenSurface(): ScreenSurface {
   return { canvas, texture };
 }
 
+/** #RRGGBB → "r, g, b"：光晕要用同色不同透明度叠在黑屏上。 */
+function rgbTriplet(hex: string): string {
+  const value = Number.parseInt(hex.slice(1), 16);
+  return `${(value >> 16) & 255}, ${(value >> 8) & 255}, ${value & 255}`;
+}
+
+/**
+ * 眼睛的外发光（REQ-172）：眼型背后铺一层向外衰减的同色柔光，让深蓝眼在黑屏上
+ * 看起来是「亮着」的，而不是贴了一块色。
+ *
+ * 不用 shadowBlur 代替：阴影是等距的一圈模糊，做不到内浓外透；而且下面的各个表情
+ * 会改写 shadowBlur（glare / pleading 必须关掉才不糊住瞳孔）。
+ *
+ * 强度按屏上真实尺寸定过档：纹理 384 宽映射到屏上约 70 逻辑 px（眼直径约 11px），
+ * 缩到那个尺寸后「1.7 倍半径 / 中心 0.13」才刚好是边缘一圈散开的光，
+ * 再往上就变成霓虹灯，再往下就只剩抗锯齿般的柔边。横向另压到 0.86 贴合竖椭圆眼型，
+ * 保证两眼光晕之间仍留暗缝，不会糊成一团亮块。
+ */
+function paintEyeGlow(ctx: CanvasRenderingContext2D, radius: number, tone: string, strength: number): void {
+  if (strength <= 0.01) return;
+  const rgb = rgbTriplet(tone);
+  ctx.save();
+  ctx.shadowBlur = 0;
+  ctx.globalCompositeOperation = "lighter";
+  ctx.scale(0.86, 1);
+
+  const outer = radius * 1.7;
+  const gradient = ctx.createRadialGradient(0, 0, radius * 0.55, 0, 0, outer);
+  gradient.addColorStop(0, `rgba(${rgb}, ${0.13 * strength})`);
+  gradient.addColorStop(0.4, `rgba(${rgb}, ${0.055 * strength})`);
+  gradient.addColorStop(1, `rgba(${rgb}, 0)`);
+  ctx.fillStyle = gradient;
+  ctx.beginPath();
+  ctx.arc(0, 0, outer, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
 function paintEye(
   ctx: CanvasRenderingContext2D,
   cx: number,
@@ -400,6 +438,8 @@ function paintEye(
 
   const blinking = emotion !== "loading" && emotion !== "sleep" && emotion !== "wink" && isBlinking(elapsed);
   if (blinking) {
+    // 闭眼只剩一条线，光晕同比收窄，否则会读成「闭着眼还亮着一团」。
+    paintEyeGlow(ctx, r, tone, 0.32);
     ctx.beginPath();
     ctx.moveTo(-r * 0.8, 2);
     ctx.lineTo(r * 0.8, 2);
@@ -407,6 +447,9 @@ function paintEye(
     ctx.restore();
     return;
   }
+
+  // 常态发光随眼型呼吸（1.5Hz）轻轻起伏 ±10%，静止时不会像一块死蓝。
+  paintEyeGlow(ctx, r, tone, 1 + Math.sin(elapsed * 1.5) * 0.1);
 
   switch (emotion) {
     case "dizzy": {
