@@ -1,4 +1,6 @@
 # 决策索引
+[2026-10-29 14:33] DECISION（proposed）主动记忆与上下文价值筛选：核对词法top-k自动注入、经验命中晋升和历史两阶段工具；建议任务事件激活、多路/弱关联召回、有效性检查与独立价值选择器、有界工作记忆和实际结果反馈。研究参考已记录，仅文档调查，未改运行代码/真实数据/Sprint/features，未处理并行语音/TUI/外观修改 → decisions/2026-10-29-memory-activation-and-selection.md
+
 [2026-10-29 14:00] DONE（experimental）语音阶段1 V01/V02：独立查询任务/元数据恢复/结果收件箱、ASR随机session、轮次失效与回答中断分离；补早取消/清理断线/shutdown排队抢跑/双重取消竞态。138后端/97前端/TS/生产构建通过，实际工具/worker与原生待V03/V04，features保留false；未动真实B目标及并行TUI/外观 → sessions/2026-10-29-1400.md
 
 [2026-10-29 13:43] PLAN 实时语音工具/B调度：按用户已同意方向落5阶段V01–V08及验收；先独立工具任务/插话取消，再只读工具+有界ReAct、上下文记忆、B委托/结果仲裁与原生验收。新增8项均planned/false，更新当前焦点并保留伙伴旧计划。仅文档/登记，不改运行代码或真实目标；TUI/机器人外观已有修改未动 → ../../docs/design/2026-10-29-voice-tools-and-b-orchestration.md
