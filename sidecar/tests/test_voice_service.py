@@ -21,9 +21,10 @@ from tlb_agent.voice.service import VoiceService
 
 
 @pytest.fixture
-def service(monkeypatch):
+def service(monkeypatch, tmp_path):
     settings = AgentSettings(tlb_voice_config=json.dumps({"enabled": True, "narration_enabled": True}),
-                             tlb_voice_doubao_api_key="private-key", tlb_voice_session_token="instance-token")
+                             tlb_voice_doubao_api_key="private-key", tlb_voice_session_token="instance-token",
+                             tlb_app_data_dir=str(tmp_path))
     instance = VoiceService(settings)
     monkeypatch.setattr(module, "_service", instance)
     return instance
@@ -416,7 +417,8 @@ def test_continuous_asr_keeps_one_connection_across_final_utterances(service, mo
     with TestClient(app) as client:
         with client.websocket_connect("/voice/asr") as socket:
             socket.send_json(start)
-            assert socket.receive_json()["type"] == "ready"
+            ready = socket.receive_json()
+            assert ready["type"] == "ready" and ready["session_id"]
             socket.send_bytes(b"\x01\x00" * 800)
             assert socket.receive_json()["text"] == "第一句话。"
             socket.send_bytes(b"\x01\x00" * 800)  # repeated full result must not redeliver
@@ -428,3 +430,4 @@ def test_continuous_asr_keeps_one_connection_across_final_utterances(service, mo
     assert upstream.config["request"]["enable_nonstream"] is True
     assert upstream.config["request"]["show_utterances"] is True
     assert upstream.closed and not service.asr_lock.locked()
+    assert not service.tool_tasks.sessions

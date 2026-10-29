@@ -59,6 +59,7 @@ class QuerySession:
     events: deque = field(default_factory=lambda: deque(maxlen=128))
     seq: int = 0
     slots: asyncio.Semaphore = field(default_factory=lambda: asyncio.Semaphore(2))
+    closer: asyncio.Task | None = None
 
 
 class VoiceToolTasks:
@@ -138,7 +139,7 @@ class VoiceToolTasks:
         async def execute():
             try:
                 async with session.slots:
-                    if job.cancel_reason:
+                    if job.cancel_reason or session.closed or job.scope != session.scope:
                         return
                     job.status = "running"
                     self._save(job)
@@ -246,21 +247,34 @@ class VoiceToolTasks:
         for job in session.jobs.values():
             self._request_cancel(job)
             job.result = None
-        await asyncio.gather(*(j.worker for j in session.jobs.values()), return_exceptions=True)
+        if session.jobs:
+            await asyncio.wait([j.worker for j in session.jobs.values()])
 
     async def close(self, session_id: str, window_id: str):
         session = self.sessions.get(session_id)
         if session is None or session.window_id != window_id:
             return
-        session.closed, session.turn_id = True, None
-        for job in session.jobs.values():
-            self._request_cancel(job)
-            job.result = None
-        await asyncio.gather(*(j.worker for j in session.jobs.values()), return_exceptions=True)
-        self.sessions.pop(session_id, None)
-        self.closed[session_id] = None
-        while len(self.closed) > 128:
-            self.closed.popitem(last=False)
+        if session.closer is None:
+            session.closed, session.turn_id = True, None
+
+            async def cleanup():
+                for job in session.jobs.values():
+                    self._request_cancel(job)
+                    job.result = None
+                await asyncio.gather(*(j.worker for j in session.jobs.values()), return_exceptions=True)
+                self.sessions.pop(session_id, None)
+                self.closed[session_id] = None
+                while len(self.closed) > 128:
+                    self.closed.popitem(last=False)
+
+            session.closer = asyncio.create_task(cleanup(), name=f"voice-session-close:{session_id}")
+        # HTTP/ASR disconnect cannot abort actual cleanup halfway through.
+        await asyncio.shield(session.closer)
 
     async def shutdown(self):
-        await asyncio.gather(*(self.close(s.session_id, s.window_id) for s in list(self.sessions.values())))
+        sessions = list(self.sessions.values())
+        # Invalidate synchronously: scheduled workers may otherwise run before
+        # gather() gets around to starting the per-session close coroutines.
+        for session in sessions:
+            session.closed, session.turn_id = True, None
+        await asyncio.gather(*(self.close(s.session_id, s.window_id) for s in sessions))

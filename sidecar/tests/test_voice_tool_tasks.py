@@ -189,3 +189,74 @@ def test_close_reaps_real_subprocess_and_blocks_old_session(tmp_path):
         with sqlite3.connect(manager.journal) as db:
             assert db.execute("SELECT status FROM voice_query_jobs").fetchone()[0] == "cancelled"
     asyncio.run(exercise())
+
+
+def test_disconnected_close_waiter_cannot_abort_cleanup_or_double_cancel_worker(tmp_path):
+    async def exercise():
+        manager = registry(tmp_path)
+        started, cleaning, finish = asyncio.Event(), asyncio.Event(), asyncio.Event()
+        async def operation():
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                cleaning.set()
+                await finish.wait()
+        task_id = post(manager, operation)
+        await started.wait()
+        closing = asyncio.create_task(manager.close("session", "companion-control"))
+        await cleaning.wait()
+        closing.cancel()
+        await asyncio.gather(closing, return_exceptions=True)
+        session = manager.sessions["session"]
+        assert session.closed and not session.closer.done()
+        # Duplicate disconnect joins the same cleanup, rather than cancelling
+        # an adapter while it is already reaping its worker.
+        again = asyncio.create_task(manager.close("session", "companion-control"))
+        finish.set()
+        await again
+        assert not manager.sessions
+        with manager._connect() as db:
+            assert db.execute("SELECT status FROM voice_query_jobs WHERE task_id=?", (task_id,)).fetchone()[0] == "cancelled"
+    asyncio.run(exercise())
+
+
+def test_running_deadline_waits_for_cleanup_before_publishing_expired(tmp_path):
+    async def exercise():
+        manager = registry(tmp_path)
+        cleaning, finish = asyncio.Event(), asyncio.Event()
+        async def operation():
+            try:
+                await asyncio.Event().wait()
+            finally:
+                cleaning.set()
+                await finish.wait()
+        task_id = post(manager, operation, deadline=.01)
+        await cleaning.wait()
+        value = manager.snapshot("session", "companion-control", task_id)
+        assert value["status"] == "running" and value["cancel_requested"]
+        finish.set()
+        assert (await manager.wait("session", "companion-control", task_id))["status"] == "expired"
+        await manager.shutdown()
+    asyncio.run(exercise())
+
+
+def test_session_and_job_capacity_refuse_without_starting_extra_operations(tmp_path):
+    async def exercise():
+        manager = registry(tmp_path)
+        for i in range(7):
+            manager.open(str(i), "main")
+        with pytest.raises(VoiceError, match="会话过多"):
+            manager.open("ninth", "main")
+        calls = []
+        async def operation():
+            calls.append(1)
+            return "done"
+        for i in range(128):
+            post(manager, operation, str(i))
+        with pytest.raises(VoiceError, match="数量"):
+            post(manager, operation, "129th")
+        assert not calls
+        await manager.shutdown()
+        assert not calls and not manager.sessions
+    asyncio.run(exercise())

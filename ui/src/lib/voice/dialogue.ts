@@ -13,6 +13,8 @@ export interface DialogueEvent {
   elapsed_ms?: number;
   model_first_token_ms?: number;
   tts_elapsed_ms?: number;
+  session_id?: string;
+  turn_revision?: number;
 }
 
 /** Network chunk boundaries can split JSON, UTF-8 characters and PCM records. */
@@ -56,6 +58,7 @@ interface Turn {
   heard: string[];
   hadAudio: boolean;
   recorded: boolean;
+  revision: number;
 }
 
 /** One foreground response, session-local history, no B task side effects. */
@@ -64,6 +67,7 @@ export class VoiceDialogue {
   private readonly history: DialogueMessage[] = [];
   private turn?: Turn;
   private stopped = false;
+  private revision = 0;
   private cancellation: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly connection: VoiceConnection, context: AudioContext,
@@ -80,25 +84,36 @@ export class VoiceDialogue {
     this.turn = undefined;
     this.player.stop();
     if (turn) {
+      const revision = ++this.revision;
       console.debug("[voice] reply_cancelled", { request_id: turn.id, had_audio: turn.hadAudio, stopping: this.stopped });
       turn.controller.abort();
       this.record(turn, true);
       // Cancellation reaches LLM/TTS; the next answer waits for lease release.
       this.cancellation = Promise.allSettled([this.cancellation,
-        voiceFetch(this.connection, "/cancel", requestIdentity(this.connection, turn.id))]);
+        voiceFetch(this.connection, this.connection.session_id ? "/interrupt" : "/cancel", {
+          ...requestIdentity(this.connection, turn.id),
+          ...(this.connection.session_id ? { session_id: this.connection.session_id, turn_revision: revision } : {}),
+        })]);
     }
     if (!this.stopped) this.handlers.onState("listening");
   }
 
   stop() {
+    if (this.stopped) return;
     this.stopped = true;
     this.interrupt();
+    if (this.connection.session_id) {
+      void voiceFetch(this.connection, "/session/close", {
+        ...requestIdentity(this.connection, crypto.randomUUID()), session_id: this.connection.session_id,
+      }).catch(() => console.debug("[voice] session_close_unavailable", { session_id: this.connection.session_id }));
+    }
   }
 
   async reply(text: string) {
     if (this.stopped || !text.trim()) return;
     this.interrupt();
-    const turn: Turn = { id: crypto.randomUUID(), controller: new AbortController(), heard: [], hadAudio: false, recorded: false };
+    const turn: Turn = { id: crypto.randomUUID(), revision: ++this.revision,
+      controller: new AbortController(), heard: [], hadAudio: false, recorded: false };
     this.turn = turn;
     this.history.push({ role: "user", content: text.slice(0, 2000) });
     this.handlers.onText("");
@@ -117,6 +132,7 @@ export class VoiceDialogue {
       stage = "request";
       const response = await voiceFetch(this.connection, "/dialogue", {
         ...requestIdentity(this.connection, turn.id), messages: this.history.slice(-20),
+        ...(this.connection.session_id ? { session_id: this.connection.session_id, turn_revision: turn.revision } : {}),
       }, signal);
       stage = "model_stream";
       console.debug("[voice] reply_headers", { request_id: turn.id, status: response.status });
@@ -126,6 +142,9 @@ export class VoiceDialogue {
       for await (const event of dialogueEvents(response, signal)) {
         if (!current()) return;
         if (event.request_id !== turn.id) throw new Error("语音回答身份不匹配");
+        if (this.connection.session_id && (event.session_id !== this.connection.session_id || event.turn_revision !== turn.revision)) {
+          throw new Error("语音回答轮次已失效");
+        }
         if (event.type === "error") throw new Error(event.message ?? "语音回答失败");
         if (event.type === "sentence") {
           sentences.set(event.segment!, event.text ?? "");

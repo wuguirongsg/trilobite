@@ -19,13 +19,13 @@ import { dialogueEvents, VoiceDialogue } from "./dialogue";
 const connection = { port: 123, window_id: "companion-control", token: "voice" } as VoiceConnection;
 const callbacks = () => ({ onState: vi.fn(), onPlaying: vi.fn(), onText: vi.fn(), onError: vi.fn() });
 const encode = (event: object) => new TextEncoder().encode(JSON.stringify(event) + "\n");
-const finishReply = (id: string, text = "你好。") => new Response(new ReadableStream({
+const finishReply = (id: string, text = "你好。", identity: object = {}) => new Response(new ReadableStream({
   start(controller) {
     for (const event of [
       { type: "sentence", text, segment: 1 },
       { type: "audio", pcm: "AQACAA==", sample_rate: 24000, segment: 1 },
       { type: "sentence_end", segment: 1 }, { type: "done" },
-    ]) controller.enqueue(encode({ ...event, request_id: id }));
+    ]) controller.enqueue(encode({ ...event, request_id: id, ...identity }));
     controller.close();
   },
 }));
@@ -33,6 +33,52 @@ const finishReply = (id: string, text = "你好。") => new Response(new Readabl
 beforeEach(() => { fetchVoice.mockReset(); players.length = 0; });
 
 describe("streaming dialogue", () => {
+  it("uses response-only interruption for a scoped session, rejects late audio, and closes only on stop", async () => {
+    let oldStream: ReadableStreamDefaultController<Uint8Array>;
+    let oldSignal: AbortSignal;
+    let firstId = "";
+    const scoped = { ...connection, session_id: "session" };
+    fetchVoice.mockImplementation(async (_c, path, body, signal) => {
+      if (path !== "/dialogue") return new Response("{}");
+      if (!firstId) {
+        firstId = body.request_id;
+        oldSignal = signal;
+        return new Response(new ReadableStream({ start(controller) { oldStream = controller; } }));
+      }
+      return finishReply(body.request_id, "新的回答。", { session_id: body.session_id, turn_revision: body.turn_revision });
+    });
+    const handlers = callbacks();
+    const dialogue = new VoiceDialogue(scoped, {} as AudioContext, handlers);
+    const oldReply = dialogue.reply("慢查询");
+    await vi.waitFor(() => expect(firstId).not.toBe(""));
+    dialogue.interrupt();
+    expect(oldSignal!.aborted).toBe(true);
+    expect(fetchVoice).toHaveBeenCalledWith(scoped, "/interrupt", expect.objectContaining({ session_id: "session", turn_revision: 2 }));
+    expect(fetchVoice.mock.calls.some((call) => call[1] === "/queries/cancel" || call[1] === "/session/close")).toBe(false);
+    await dialogue.reply("先告诉我现在几点");
+    oldStream!.enqueue(encode({ type: "audio", pcm: "AQACAA==", sample_rate: 24000,
+      request_id: firstId, session_id: "session", turn_revision: 1 }));
+    await oldReply;
+    expect(players[0].append).toHaveBeenCalledOnce(); // only the new answer played
+    const requests = fetchVoice.mock.calls.filter((call) => call[1] === "/dialogue");
+    expect(requests.map((call) => call[2].turn_revision)).toEqual([1, 3]);
+    expect(handlers.onError).not.toHaveBeenCalled();
+    dialogue.stop(); dialogue.stop();
+    expect(fetchVoice.mock.calls.filter((call) => call[1] === "/session/close")).toHaveLength(1);
+  });
+
+  it("never plays audio for another session or revision even when request_id matches", async () => {
+    fetchVoice.mockImplementation(async (_c, path, body) => path === "/dialogue"
+      ? finishReply(body.request_id, "旧轮次。", { session_id: "session", turn_revision: body.turn_revision + 1 })
+      : new Response("{}"));
+    const handlers = callbacks();
+    const dialogue = new VoiceDialogue({ ...connection, session_id: "session" }, {} as AudioContext, handlers);
+    await dialogue.reply("问题");
+    expect(players[0].append).not.toHaveBeenCalled();
+    expect(handlers.onError).toHaveBeenCalledWith("语音回答轮次已失效");
+    dialogue.stop();
+  });
+
   it("decodes UTF-8 split across arbitrary network chunks", async () => {
     const bytes = encode({ type: "sentence", request_id: "r", text: "你好。" });
     const response = new Response(new ReadableStream({ start(controller) {

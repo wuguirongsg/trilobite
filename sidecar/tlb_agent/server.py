@@ -92,6 +92,9 @@ async def _lifespan(_app: FastAPI):
     except RuntimeError:
         logger.warning("companion B inbox disabled: app data directory is not configured")
     yield
+    from tlb_agent.voice.service import shutdown_voice_service
+
+    await shutdown_voice_service()
     if 'autonomy' in locals():
         await autonomy.stop()
     from tlb_agent.tools.visible_browser import visible_browser_manager

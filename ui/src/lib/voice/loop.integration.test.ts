@@ -46,7 +46,7 @@ function setup() {
         const start = JSON.parse(data);
         expect(start.continuous).toBe(true);
         captureId = start.capture_id;
-        queueMicrotask(() => socket.onmessage?.({ data: JSON.stringify({ type: "ready", capture_id: captureId }) }));
+        queueMicrotask(() => socket.onmessage?.({ data: JSON.stringify({ type: "ready", capture_id: captureId, session_id: "server-session" }) }));
       }
     });
     constructor() { socket = this; queueMicrotask(() => socket.onopen?.()); }
@@ -65,6 +65,7 @@ describe("continuous microphone integration", () => {
     const handlers = { onState: vi.fn(), onSpeechStart: vi.fn(), onSpeechEnd: vi.fn(), onText: vi.fn(), onError: vi.fn() };
     const loop = new VoiceLoop("voice", handlers);
     await loop.start();
+    expect(loop.connection.session_id).toBe("server-session");
     let audioMs = 0;
     // Six missed finals were 21–92ms beyond local VAD's end; one ended before it.
     for (const [index, skew] of [92, 51, -318, 71, 21, 41, 91].entries()) {

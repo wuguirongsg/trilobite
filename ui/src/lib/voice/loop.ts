@@ -137,6 +137,7 @@ export class VoiceLoop {
           const message = JSON.parse(String(data));
           if (message.capture_id !== id) return;
           if (message.type === "ready") {
+            if (typeof message.session_id === "string") this.resolved = { ...connection, session_id: message.session_id };
             console.debug("[voice] asr_ready", { capture_id: id });
             clearTimeout(this.timer);
             this.rejectReady = undefined;

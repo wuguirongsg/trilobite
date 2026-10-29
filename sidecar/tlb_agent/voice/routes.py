@@ -5,6 +5,7 @@ import base64
 import json
 import secrets
 import time
+import uuid
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import Response, StreamingResponse
@@ -12,7 +13,8 @@ from pydantic import ValidationError
 from websockets.exceptions import InvalidStatus, ConnectionClosed
 
 from .models import (MAX_AUDIO_BYTES, CaptureStart, ControlRequest, NarrationRequest,
-                     TtsRequest, VoiceError, VoiceRequest, DialogueRequest)
+                     TtsRequest, VoiceError, VoiceRequest, DialogueRequest,
+                     SessionRequest, TurnRequest, QueryCancelRequest, QueryResultsRequest)
 from .providers import DoubaoAsr, asr_frame, parse_asr_frame
 from .service import get_voice_service
 from .dialogue import encoded_reply
@@ -59,6 +61,52 @@ async def cancel(req: VoiceRequest):
     if task:
         await asyncio.gather(task, return_exceptions=True)
     return {"cancelled": True}
+
+
+@router.post("/interrupt", dependencies=[Depends(require_token)])
+async def interrupt(req: TurnRequest):
+    service = get_voice_service()
+    try:
+        old_turn = service.tool_tasks.interrupt(req.session_id, req.window_id, req.turn_revision)
+    except VoiceError as error:
+        raise http_error(error) from error
+    # Invalidate first, then release ONLY the response lease. Query jobs have
+    # their own owner and may finish while this response is being cleaned up.
+    task = service.jobs.get(old_turn)
+    if task:
+        service.cancel(old_turn)
+        await asyncio.gather(asyncio.shield(task), return_exceptions=True)
+        if service.jobs.get(old_turn) is task:
+            service.jobs.pop(old_turn, None)
+        service.dialogue_jobs.discard(old_turn)
+    return {"interrupted": True}
+
+
+@router.post("/session/close", dependencies=[Depends(require_token)])
+async def close_session(req: SessionRequest):
+    service = get_voice_service()
+    try:
+        await service.close_session(req.session_id, req.window_id)
+    except VoiceError as error:
+        raise http_error(error) from error
+    return {"closed": True}
+
+
+@router.post("/queries/results", dependencies=[Depends(require_token)])
+async def query_results(req: QueryResultsRequest):
+    try:
+        return get_voice_service().tool_tasks.results(req.session_id, req.window_id, req.request_id,
+                                                     req.turn_revision, req.after_seq)
+    except VoiceError as error:
+        raise http_error(error) from error
+
+
+@router.post("/queries/cancel", dependencies=[Depends(require_token)])
+async def cancel_query(req: QueryCancelRequest):
+    try:
+        return await get_voice_service().tool_tasks.cancel(req.session_id, req.window_id, req.tool_task_id)
+    except VoiceError as error:
+        raise http_error(error) from error
 
 
 async def run_job(request_id: str, request: Request, factory):
@@ -113,15 +161,27 @@ async def dialogue(req: DialogueRequest):
         service.assert_can_synthesize()
         if req.messages[-1].role != "user":
             raise VoiceError("invalid_dialogue", "语音对话必须以用户消息结束")
+        if req.session_id:
+            service.tool_tasks.begin_turn(req.session_id, req.window_id, req.request_id, req.turn_revision)
     except VoiceError as error:
         raise http_error(error) from error
 
     queue: asyncio.Queue[str] = asyncio.Queue(maxsize=16)
 
+    def current():
+        if req.session_id:
+            try:
+                service.tool_tasks.current(req.session_id, req.window_id, req.request_id, req.turn_revision)
+            except VoiceError:
+                return False
+        return True
+
     async def produce():
         stream = encoded_reply(req, service)
         try:
             async for data in stream:
+                if not current():
+                    return
                 await queue.put(data)
         finally:
             await stream.aclose()
@@ -135,10 +195,20 @@ async def dialogue(req: DialogueRequest):
     service.jobs[req.request_id] = worker
     service.dialogue_jobs.add(req.request_id)
 
+    def release(_):
+        # Also covers cancellation before produce() gets its first instruction.
+        if service.jobs.get(req.request_id) is worker:
+            service.jobs.pop(req.request_id, None)
+            service.dialogue_jobs.discard(req.request_id)
+
+    worker.add_done_callback(release)
+
     async def body():
         pending = None
         try:
             while True:
+                if not current():
+                    break
                 if worker.done():
                     if not queue.empty():
                         yield queue.get_nowait()
@@ -148,6 +218,8 @@ async def dialogue(req: DialogueRequest):
                     break
                 pending = asyncio.create_task(queue.get())
                 await asyncio.wait((pending, worker), return_when=asyncio.FIRST_COMPLETED)
+                if not current():
+                    break
                 if pending.done():
                     yield pending.result()
                 else:
@@ -156,8 +228,9 @@ async def dialogue(req: DialogueRequest):
         finally:
             if pending is not None:
                 pending.cancel()
-            worker.cancel()
-            await asyncio.gather(worker, *([pending] if pending else []), return_exceptions=True)
+            if not worker.done() and not worker.cancelling():
+                worker.cancel()
+            await asyncio.gather(asyncio.shield(worker), *([pending] if pending else []), return_exceptions=True)
             if service.jobs.get(req.request_id) is worker:
                 service.jobs.pop(req.request_id, None)
             service.dialogue_jobs.discard(req.request_id)
@@ -172,6 +245,7 @@ async def asr(socket: WebSocket):
     capture_id = ""
     owned = False
     receivers = []
+    session_id = None
     task = asyncio.current_task()
     try:
         raw = await asyncio.wait_for(socket.receive_text(), 5)
@@ -192,7 +266,11 @@ async def asr(socket: WebSocket):
                              streaming=start.continuous)
         async with provider.connection() as upstream:
             await provider.initialize(upstream)
-            await socket.send_json({"type": "ready", "capture_id": capture_id})
+            if start.continuous:
+                session_id = uuid.uuid4().hex
+                service.tool_tasks.open(session_id, start.window_id)
+            await socket.send_json({"type": "ready", "capture_id": capture_id,
+                                    **({"session_id": session_id} if session_id else {})})
             final_text = ""
             finished = asyncio.Event()
 
@@ -313,8 +391,12 @@ async def asr(socket: WebSocket):
             receiver.cancel()
         await asyncio.gather(*receivers, return_exceptions=True)
         service.captures.discard(task)
-        if owned:
-            service.asr_lock.release()
+        try:
+            if session_id and service._tool_tasks is not None:
+                await service.close_session(session_id, start.window_id)
+        finally:
+            if owned:
+                service.asr_lock.release()
         try:
             await socket.close()
         except RuntimeError:

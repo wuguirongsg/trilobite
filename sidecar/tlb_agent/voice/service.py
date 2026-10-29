@@ -4,6 +4,7 @@ import asyncio
 import copy
 import time
 from collections import OrderedDict
+from pathlib import Path
 
 from tlb_agent.core.settings import AgentSettings
 from tlb_agent.core.chat_run_supervisor import get_chat_supervisor
@@ -11,6 +12,7 @@ from .models import VoiceConfig, VoiceError, NarrationRequest
 from .providers import synthesize
 from .commentary import COMMENTARY_MAX_AGE_MS, normalize_tone, short_commentary, split_commentary
 from .expression import generate_expression
+from .tool_tasks import VoiceToolTasks
 
 
 class VoiceService:
@@ -31,6 +33,44 @@ class VoiceService:
         self.previous_scripts: OrderedDict[str, str] = OrderedDict()
         self.last_expression_at: OrderedDict[str, float] = OrderedDict()
         self.tested = {"asr": "unverified", "tts": "unverified"}
+        self._tool_tasks: VoiceToolTasks | None = None
+
+    @property
+    def tool_tasks(self) -> VoiceToolTasks:
+        if self._tool_tasks is None:
+            from tlb_agent.core.paths import data_root
+            root = Path(self.settings.tlb_app_data_dir).expanduser() if self.settings.tlb_app_data_dir else data_root()
+            self._tool_tasks = VoiceToolTasks(root / "voice" / "query-jobs.sqlite3")
+        return self._tool_tasks
+
+    async def shutdown(self):
+        # Query cleanup never calls companion B/A cancellation.
+        if self._tool_tasks is not None:
+            await self._tool_tasks.shutdown()
+        tasks = tuple(self.captures) + tuple(self.jobs.values())
+        for task in tasks:
+            if not task.done() and not task.cancelling():
+                task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    async def close_session(self, session_id: str, window_id: str):
+        manager = self.tool_tasks
+        session = manager.sessions.get(session_id)
+        if session is None:
+            return  # Repeated close/disconnect is harmless.
+        if session.window_id != window_id:
+            raise VoiceError("session_inactive", "语音会话不属于此窗口", 409)
+        turn_id = session.turn_id
+        session.closed, session.turn_id = True, None
+        task = self.jobs.get(turn_id)
+        if task:
+            self.cancel(turn_id)
+        await manager.close(session_id, window_id)
+        if task:
+            await asyncio.gather(asyncio.shield(task), return_exceptions=True)
+            if self.jobs.get(turn_id) is task:
+                self.jobs.pop(turn_id, None)
+            self.dialogue_jobs.discard(turn_id)
 
     def require_ready(self):
         if not self.settings.tlb_voice_allowed or not self.enabled:
@@ -60,7 +100,7 @@ class VoiceService:
 
     def cancel(self, request_id: str):
         task = self.jobs.get(request_id)
-        if task:
+        if task and not task.done() and not task.cancelling():
             task.cancel()
 
     def control(self, enabled: bool, narration_enabled: bool):
@@ -228,3 +268,8 @@ def get_voice_service() -> VoiceService:
     if _service is None:
         _service = VoiceService()
     return _service
+
+
+async def shutdown_voice_service():
+    if _service is not None:
+        await _service.shutdown()

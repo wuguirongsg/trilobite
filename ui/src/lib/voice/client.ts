@@ -31,12 +31,12 @@ export const getVoiceContext = () => invoke<VoiceContext>("get_voice_context");
 export const setVoiceConfig = (config: VoiceConfig) => invoke<void>("set_voice_config", { config });
 export const claimVoice = () => invoke<void>("claim_voice");
 export const applyVoiceConfig = () => invoke<number>("apply_voice_config");
-export async function voiceConnection() {
+export interface VoiceConnection extends VoiceContext { port: number; session_id?: string }
+export async function voiceConnection(): Promise<VoiceConnection> {
   const context = await getVoiceContext();
   if (!context.sidecar_port) throw new Error("语音服务未启动，请稍后重试");
   return { ...context, port: context.sidecar_port };
 }
-export type VoiceConnection = Awaited<ReturnType<typeof voiceConnection>>;
 export class VoiceServiceError extends Error {
   constructor(message: string, readonly speechText?: string) { super(message); }
 }

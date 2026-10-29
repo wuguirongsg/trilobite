@@ -154,6 +154,7 @@ async def encoded_reply(req: DialogueRequest, service):
     started = time.monotonic()
     last_event = "none"
     context = {"run_id": req.request_id, "event": "voice.dialogue"}
+    identity = {"session_id": req.session_id, "turn_revision": req.turn_revision} if req.session_id else {}
     logger.info("Voice reply started", extra=context)
     try:
         async for event in stream:
@@ -163,7 +164,7 @@ async def encoded_reply(req: DialogueRequest, service):
                             event.get("segment"), event.get("elapsed_ms"), event.get("model_first_token_ms"), extra=context)
             elif event["type"] == "done":
                 logger.info("Voice stream completed elapsed_ms=%s", event.get("elapsed_ms"), extra=context)
-            yield json.dumps(event, ensure_ascii=False) + "\n"
+            yield json.dumps(event | identity, ensure_ascii=False) + "\n"
     except asyncio.CancelledError:
         logger.info("Voice reply cancelled last_event=%s", last_event, extra=context)
         raise
@@ -180,7 +181,7 @@ async def encoded_reply(req: DialogueRequest, service):
             message = "语音回答超时，请重新提问"
         else:
             message = "语音回答失败，请检查模型配置和网络后重试"
-        yield json.dumps({"type": "error", "request_id": req.request_id, "message": message}, ensure_ascii=False) + "\n"
+        yield json.dumps({"type": "error", "request_id": req.request_id, "message": message} | identity, ensure_ascii=False) + "\n"
     finally:
         with contextlib.suppress(Exception):
             await stream.aclose()

@@ -11,7 +11,8 @@ import tlb_agent.voice.dialogue as module
 import tlb_agent.voice.routes as routes
 import tlb_agent.voice.service as service_module
 from tlb_agent.core.settings import AgentSettings
-from tlb_agent.voice.models import DialogueRequest
+from tlb_agent.voice.models import DialogueRequest, TurnRequest, SessionRequest, QueryResultsRequest, QueryCancelRequest
+from tlb_agent.voice.tool_tasks import QueryScope
 from tlb_agent.voice.service import VoiceService
 
 
@@ -21,9 +22,10 @@ def request():
 
 
 @pytest.fixture
-def service(monkeypatch):
+def service(monkeypatch, tmp_path):
     settings = AgentSettings(tlb_voice_config='{"enabled":true}', tlb_voice_allowed=True,
-                             tlb_voice_doubao_api_key="private", tlb_voice_session_token="voice-token")
+                             tlb_voice_doubao_api_key="private", tlb_voice_session_token="voice-token",
+                             tlb_app_data_dir=str(tmp_path))
     instance = VoiceService(settings)
     monkeypatch.setattr(service_module, "_service", instance)
     return instance
@@ -208,4 +210,159 @@ def test_disabling_background_narration_does_not_cancel_foreground_dialogue(serv
         service.control(False, False)
         assert task.cancelling()
         await asyncio.gather(task, return_exceptions=True)
+    asyncio.run(exercise())
+
+
+def test_interrupting_response_preserves_query_and_next_turn_consumes_result(service, monkeypatch):
+    async def exercise():
+        manager = service.tool_tasks
+        manager.open("session", "companion-control")
+        started, finish, response_closed = asyncio.Event(), asyncio.Event(), asyncio.Event()
+        ids = []
+        async def query():
+            started.set()
+            await finish.wait()
+            return "query evidence"
+        async def encoded(req, _service):
+            try:
+                if req.request_id == "reply-1":
+                    ids.append(manager.submit(req.session_id, req.window_id, req.request_id,
+                        req.turn_revision, "search", QueryScope(), query))
+                    await manager.wait(req.session_id, req.window_id, ids[0])
+                yield json.dumps({"type": "done", "request_id": req.request_id}) + "\n"
+            finally:
+                response_closed.set()
+        monkeypatch.setattr(routes, "encoded_reply", encoded)
+        req = request().model_copy(update={"session_id": "session", "turn_revision": 1})
+        old_response = await routes.dialogue(req)
+        await started.wait()
+        await routes.interrupt(TurnRequest(request_id=req.request_id, window_id=req.window_id,
+                                          session_id="session", turn_revision=2))
+        assert response_closed.is_set()
+        assert not service.jobs  # Query did not retain the synthesis lease.
+        assert manager.snapshot("session", req.window_id, ids[0])["status"] == "running"
+        # Already-buffered/late HTTP output cannot resume the invalidated turn.
+        assert [chunk async for chunk in old_response.body_iterator] == []
+        new_req = req.model_copy(update={"request_id": "reply-2", "turn_revision": 3})
+        response = await routes.dialogue(new_req)
+        assert [json.loads(chunk)["type"] async for chunk in response.body_iterator] == ["done"]
+        finish.set()
+        await manager.wait("session", req.window_id, ids[0])
+        result = await routes.query_results(QueryResultsRequest(request_id="reply-2", window_id=req.window_id,
+            session_id="session", turn_revision=3))
+        assert result["events"][0]["result"] == "query evidence"
+        assert result["events"][0]["origin_turn_id"] == "reply-1"
+        await routes.close_session(SessionRequest(request_id="close", window_id=req.window_id, session_id="session"))
+        assert not manager.sessions
+    asyncio.run(exercise())
+
+
+def test_interrupt_tombstone_rejects_late_request_and_does_not_cancel_new_answer(service, monkeypatch):
+    async def exercise():
+        manager = service.tool_tasks
+        manager.open("session", "companion-control")
+        req = request().model_copy(update={"session_id": "session", "turn_revision": 1})
+        # Interrupt arrives before the corresponding dialogue POST.
+        await routes.interrupt(TurnRequest(request_id="reply-1", window_id=req.window_id,
+                                          session_id="session", turn_revision=2))
+        with pytest.raises(routes.HTTPException) as error:
+            await routes.dialogue(req)
+        assert error.value.detail["code"] == "stale_turn"
+        async def encoded(_req, _service):
+            await asyncio.Event().wait()
+            yield
+        monkeypatch.setattr(routes, "encoded_reply", encoded)
+        response = await routes.dialogue(req.model_copy(update={"request_id": "new", "turn_revision": 3}))
+        new_worker = service.jobs["new"]
+        await routes.interrupt(TurnRequest(request_id="reply-1", window_id=req.window_id,
+                                          session_id="session", turn_revision=2))
+        assert not new_worker.cancelling()
+        await service.close_session("session", req.window_id)
+        assert not service.jobs
+        await response.body_iterator.aclose()
+    asyncio.run(exercise())
+
+
+def test_response_disconnect_and_explicit_query_cancel_have_separate_scopes(service, monkeypatch):
+    async def exercise():
+        manager = service.tool_tasks
+        manager.open("session", "companion-control")
+        started, cleaned = asyncio.Event(), asyncio.Event()
+        ids = []
+        async def query():
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                cleaned.set()
+        async def encoded(req, _service):
+            ids.append(manager.submit("session", req.window_id, req.request_id, 1, "read", QueryScope(), query))
+            yield json.dumps({"type": "sentence", "request_id": req.request_id, "text": "查询中"}) + "\n"
+            await asyncio.Event().wait()
+        monkeypatch.setattr(routes, "encoded_reply", encoded)
+        req = request().model_copy(update={"session_id": "session", "turn_revision": 1})
+        response = await routes.dialogue(req)
+        await anext(response.body_iterator)
+        await started.wait()
+        await response.body_iterator.aclose()
+        assert not cleaned.is_set() and not service.jobs
+        result = await routes.cancel_query(QueryCancelRequest(request_id="cancel-query", window_id=req.window_id,
+                                            session_id="session", tool_task_id=ids[0]))
+        assert result["status"] == "cancelled" and cleaned.is_set()
+        await service.shutdown()
+    asyncio.run(exercise())
+
+
+def test_new_routes_require_token_and_scoped_session_not_client_selected_permissions(service):
+    app = FastAPI()
+    app.include_router(routes.router)
+    body = {"request_id": "t", "window_id": "companion-control", "session_id": "unknown",
+            "turn_revision": 1, "tool_task_id": "unknown"}
+    with TestClient(app) as client:
+        for path in ("/interrupt", "/queries/results", "/queries/cancel", "/session/close"):
+            assert client.post("/voice" + path, json=body).status_code == 401
+        for path in ("/interrupt", "/queries/results", "/queries/cancel"):
+            response = client.post("/voice" + path, json=body, headers={"Authorization": "Bearer voice-token"})
+            assert response.status_code == 409
+        assert client.post("/voice/queries/submit", json=body,
+                           headers={"Authorization": "Bearer voice-token"}).status_code == 404
+
+
+def test_scoped_dialogue_events_carry_turn_and_session_identity(service, monkeypatch):
+    async def events(req, _service):
+        yield {"type": "done", "request_id": req.request_id}
+    monkeypatch.setattr(module, "reply_events", events)
+    async def exercise():
+        req = request().model_copy(update={"session_id": "session", "turn_revision": 4})
+        records = [json.loads(data) async for data in module.encoded_reply(req, service)]
+        assert records[0]["session_id"] == "session" and records[0]["turn_revision"] == 4
+    asyncio.run(exercise())
+
+
+def test_simultaneous_interrupt_and_http_close_do_not_cancel_provider_cleanup_twice(service, monkeypatch):
+    async def exercise():
+        service.tool_tasks.open("session", "companion-control")
+        cleaning, finish = asyncio.Event(), asyncio.Event()
+        async def encoded(req, _service):
+            try:
+                yield json.dumps({"type": "sentence", "request_id": req.request_id}) + "\n"
+                await asyncio.Event().wait()
+            finally:
+                cleaning.set()
+                await finish.wait()
+        monkeypatch.setattr(routes, "encoded_reply", encoded)
+        req = request().model_copy(update={"session_id": "session", "turn_revision": 1})
+        response = await routes.dialogue(req)
+        await anext(response.body_iterator)
+        worker = service.jobs[req.request_id]
+        interrupted = asyncio.create_task(routes.interrupt(TurnRequest(request_id=req.request_id,
+            window_id=req.window_id, session_id="session", turn_revision=2)))
+        await cleaning.wait()
+        closed = asyncio.create_task(response.body_iterator.aclose())
+        await asyncio.sleep(0)
+        assert worker.cancelling() == 1 and not worker.done()
+        finish.set()
+        await asyncio.gather(interrupted, closed)
+        assert not service.jobs
+        await service.shutdown()
     asyncio.run(exercise())

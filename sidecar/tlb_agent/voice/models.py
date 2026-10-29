@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from typing import Literal
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 MAX_AUDIO_BYTES = 16000 * 2 * 30
 MAX_PCM_BYTES = 1024 * 1024
@@ -69,3 +69,27 @@ class DialogueMessage(BaseModel):
 class DialogueRequest(VoiceRequest):
     # This prototype carries only this voice session's history, never B's inbox.
     messages: list[DialogueMessage] = Field(min_length=1, max_length=20)
+    session_id: str | None = Field(default=None, min_length=1, max_length=80)
+    turn_revision: int | None = Field(default=None, ge=1)
+
+    @model_validator(mode="after")
+    def session_and_revision(self):
+        if (self.session_id is None) != (self.turn_revision is None):
+            raise ValueError("session_id and turn_revision are required together")
+        return self
+
+
+class SessionRequest(VoiceRequest):
+    session_id: str = Field(min_length=1, max_length=80)
+
+
+class TurnRequest(SessionRequest):
+    turn_revision: int = Field(ge=1)
+
+
+class QueryCancelRequest(SessionRequest):
+    tool_task_id: str = Field(min_length=1, max_length=80)
+
+
+class QueryResultsRequest(TurnRequest):
+    after_seq: int = Field(default=0, ge=0)
