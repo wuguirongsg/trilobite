@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-29] [用户·FIX/experimental] 修复A项目任务回信被全局B父对话绑定误判并置blocked，保留任务版本/阶段校验；普通工具进展遵守登记复审期限，健康wait仅内部记账，状态/用户要求/干预仍公开。真实账本确认同节点重派、420秒复审被提前至约70秒；319组合/8实际工具桥及最终27专项通过。需重启原生验证，当前TUI目标工具额度500/500须更新规则后接续；未重放旧结果或修改真实目标/features。见 `docs/testing/2026-10-29-companion-report-scope-and-review.md`。
+
 - [2026-10-29] [用户·BUILD/experimental] 接齐语音5项应用感知/操作：无需项目读取状态/配置和页面设置导航，文件固定UI实际工作区项目；复用Host回执/审计、幂等、防重复/过期/未保存保护。200后端/30前端/10Rust、TS/生产UI/Host构建通过；需完整重启做真实模型导航短测，新feat-voice-app-control保持false。见 `docs/testing/2026-10-29-voice-app-control.md`。
 
 - [2026-10-29] [VERIFY·待跟进] Host旧app/config.environment与app/state.activeProject取全局Vault，UI可另选项目；本次用workspaceProjectId修文件导航，V03/V05本地文件/记忆scope仍需统一到可信Host实际工作区来源，不能将导航修正冒充全部查询范围已迁移。
