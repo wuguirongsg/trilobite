@@ -12,9 +12,18 @@ import json
 import time
 from pathlib import Path
 
+from textual.app import App
+from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.widgets import Input, Markdown, Static
 
-from tlb_agent.tui.app import ApprovalScreen, ToolCard, TrilobiteTui
+from tlb_agent.tui.app import (
+    ApprovalScreen,
+    ToolCard,
+    TrilobiteTui,
+    diff_counts,
+    fit_status,
+    status_segments,
+)
 from tlb_agent.tui.client import ServerError
 from tlb_agent.tui.instance import Instance
 from tlb_agent.tui.sessions import SessionStore
@@ -88,6 +97,22 @@ async def _wait(pilot, predicate, timeout: float = 5.0) -> bool:
     return predicate()
 
 
+async def _settle(pilot, app, timeout: float = 3.0) -> None:
+    """等布局稳定：直到输入行整行落在滚动视口内。
+
+    只是"等稳定"，不改任何断言：真滚不到底时 ``_wait`` 超时返回，
+    后面的可见性断言照样会红（这里不放宽任何阈值）。
+    """
+    prompt = app.query_one("#prompt", Input)
+    transcript = app.query_one("#transcript", VerticalScroll)
+    await _wait(
+        pilot,
+        lambda: prompt.region.height == 1 and prompt.region.bottom <= transcript.region.bottom,
+        timeout,
+    )
+    await pilot.pause()
+
+
 def _widget_text(widget) -> str:
     """Static 的内容在 textual 8 里是 rich ``Content``，取 ``plain`` 文本。"""
     content = getattr(widget, "content", None)
@@ -135,8 +160,10 @@ def test_streaming_text_and_tool_card(tmp_path: Path) -> None:
             cards = app.query(ToolCard)
             assert len(cards) == 1
             title = str(cards.first().title)
-            assert "read_file" in title and "path=a.md" in title
-            assert "✓" in title
+            # 单行标题：⏺ 名字 · 耗时（参数与输出都在展开体里，标题不再长成一段话）
+            assert "read_file" in title and "⏺" in title
+            assert "path=a.md" not in title
+            assert "path=a.md" in _static_text(app)
             assert "文件内容" in _static_text(app)
 
     asyncio.run(body())
@@ -487,3 +514,243 @@ def test_tool_end_after_session_switch_lands_in_live_transcript(tmp_path: Path) 
             assert len(app.query(ToolCard)) == 1
 
     asyncio.run(body())
+
+
+
+def test_prompt_is_inline_single_line_not_docked(tmp_path: Path) -> None:
+    """输入行必须是**流内单行**（Claude Code 式），不是屏幕底部固定的方框。
+
+    同源反例：``#prompt { dock: bottom }`` + ``Footer`` 把输入框钉在屏底，正文再长
+    也在它上面滚 —— 用户明确不接受这种"底部固定方框"。这里锁死四件事：
+    ① CSS 里没有 dock: bottom；② 输入行高 1 且不是 Screen 的直接子节点；
+    ③ 正文超出一屏时确实发生过滚动（输入行是流的一部分，随流上滚）；
+    ④ 无论内容多长，输入行都整行可见（不会被挤出滚动视口）。
+    """
+
+    app = _app(tmp_path, FakeClient([]))
+
+    async def body() -> None:
+        async with app.run_test(size=(120, 36)) as pilot:
+            await pilot.pause()
+            prompt = app.query_one("#prompt", Input)
+            row = app.query_one("#prompt-row", Horizontal)
+            transcript = app.query_one("#transcript", VerticalScroll)
+
+            assert "dock: bottom" not in TrilobiteTui.CSS
+            assert prompt.region.height == 1
+            assert row.region.height == 1
+            assert prompt.region.y == row.region.y
+
+            # 祖先链：#prompt → #prompt-row → #composer → #transcript → Screen
+            chain = [str(node.id) for node in prompt.ancestors]
+            assert chain[:3] == ["prompt-row", "composer", "transcript"]
+            assert prompt not in transcript.screen.children
+            # 正文流 / 弹性占位 / 输入区 都挂在滚动容器里（占位是短内容贴底用的）。
+            assert [str(child.id) for child in transcript.children] == [
+                "stream",
+                "stream-filler",
+                "composer",
+            ]
+            # 底部只剩一行状态栏。
+            assert len(transcript.screen.children) == 2
+
+            for index in range(40):
+                await app._system_line(f"第 {index} 行")
+            await _settle(pilot, app)
+            # 内容超出一屏 → 滚动容器确实滚过（不是把输入行钉在屏底）。
+            assert transcript.scroll_offset.y > 0
+            # 输入行必须整行可见：不能被内容挤出滚动视口。
+            assert prompt.region.height == 1
+            assert prompt.region.bottom <= transcript.region.bottom
+            assert prompt.region.bottom <= app.query_one("#status", Static).region.y
+
+    asyncio.run(body())
+
+
+def test_composer_sits_above_status_when_content_is_short(tmp_path: Path) -> None:
+    """内容不足一屏时输入行贴状态栏正上方（下方不留大片空白）；超出一屏时随流上滚。
+
+    同源反例：输入行跟着正文末尾走、下面空出七八行才到状态栏 —— 看着像界面没画完。
+    """
+
+    app = _app(tmp_path, FakeClient([]))
+
+    async def body() -> None:
+        async with app.run_test(size=(80, 24)) as pilot:
+            await pilot.pause()
+            prompt = app.query_one("#prompt", Input)
+            status = app.query_one("#status", Static)
+            transcript = app.query_one("#transcript", VerticalScroll)
+
+            await _settle(pilot, app)
+            # 短内容：输入行下沿紧贴状态栏顶端（差 ≤1 行），中间没有大片空白。
+            assert abs(prompt.region.bottom - status.region.y) <= 1
+            assert prompt.region.bottom <= transcript.region.bottom
+            # 正文仍从顶部开始（占位只吸收剩余空间，没有把正文整体推下去）。
+            assert app.query_one("#stream", Vertical).region.y < prompt.region.y
+
+            for index in range(60):
+                await app._system_line(f"长内容 {index}")
+            await _settle(pilot, app)
+            # 长内容：滚动过，输入行仍整行可见（贴着正文末尾，不是钉在屏底）。
+            assert transcript.scroll_offset.y > 0
+            assert prompt.region.height == 1
+            assert prompt.region.bottom <= transcript.region.bottom
+            assert prompt.region.bottom <= status.region.y
+
+    asyncio.run(body())
+
+
+def test_ctrl_d_quits_even_when_prompt_has_focus(tmp_path: Path) -> None:
+    """Ctrl-D 必须能退出：非优先绑定会被 Input 吞掉（真机上表现为按键无效）。"""
+
+    app = _app(tmp_path, FakeClient([]))
+
+    async def body() -> None:
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            assert app.focused is not None and app.focused.id == "prompt"
+            await pilot.press("ctrl+d")
+            await pilot.pause()
+            assert app.is_running is False
+
+    asyncio.run(body())
+
+
+def test_status_bar_keeps_state_and_drops_model_when_narrow() -> None:
+    """窄屏优先保状态：先丢模型名，再丢上下文，状态/run/端口不丢。"""
+
+    segments = status_segments(
+        state="运行中",
+        run_id="abcdef123456",
+        port=52243,
+        model="deepseek-v3.1-chat-extremely-long-model-name",
+        context="上下文 42%",
+    )
+    wide = fit_status(segments, 118)
+    assert "运行中" in wide and "deepseek" in wide and "上下文 42%" in wide
+
+    # 78 列：先丢模型名，上下文还在。
+    narrow = fit_status(segments, 78)
+    assert "运行中" in narrow
+    assert "端口 52243" in narrow
+    assert "deepseek" not in narrow
+    assert "上下文 42%" in narrow
+
+    # 更窄才轮到上下文；状态 / run / 端口 三个字段仍完整。
+    tighter = fit_status(segments, 40)
+    assert "上下文" not in tighter
+    assert "运行中" in tighter
+    assert "run abcdef12" in tighter
+    assert "端口 52243" in tighter
+
+    # 极端窄屏也不许把状态字段裁掉。
+    assert fit_status(segments, 10) == "运行中"
+
+
+def test_status_bar_refits_on_resize(tmp_path: Path) -> None:
+    """60 列窄屏：模型名被丢弃，状态 / run / 端口完整，且不许被省略号截断。"""
+
+    app = _app(tmp_path, FakeClient([]))
+
+    def status_text() -> str:
+        return _widget_text(app.query_one("#status", Static))
+
+    async def body() -> None:
+        async with app.run_test(size=(120, 36)) as pilot:
+            await pilot.pause()
+            app._model = "deepseek/deepseek-v3.1-chat-extremely-long-model-name"
+            app._context_percent = 42.0
+            app._refresh_status()
+            await pilot.pause()
+            wide = status_text()
+            assert "空闲" in wide and "端口 9" in wide
+            assert "deepseek" in wide
+
+            await pilot.resize_terminal(60, 24)
+            assert await _wait(pilot, lambda: "deepseek" not in status_text())
+            narrow = status_text()
+            # 窄屏：模型名丢了，状态 / run / 端口 三个字段还在，且没被裁成省略号。
+            assert "deepseek" not in narrow
+            assert narrow.startswith("空闲")
+            assert "无 run" in narrow
+            assert "端口 9" in narrow
+            assert "…" not in narrow
+            assert app.size.width == 60
+
+    asyncio.run(body())
+
+
+def test_tool_card_title_is_single_line_with_duration_and_diff() -> None:
+    """工具卡标题收成一行：``⏺ 名字 · 耗时 · +N/-M``，参数与正文都在展开体里。"""
+
+    assert diff_counts('{"added": 3, "removed": 1}') == (3, 1)
+    assert diff_counts("文件内容") is None
+
+    class CardApp(App[None]):
+        CSS = TrilobiteTui.CSS
+
+        def compose(self):
+            yield ToolCard("write_file", {"path": "a.py"})
+
+    async def body() -> None:
+        async with CardApp().run_test() as pilot:
+            await pilot.pause()
+            card = pilot.app.query_one(ToolCard)
+            card.finish('{"added": 3, "removed": 1, "ok": true}')
+            await pilot.pause()
+            title = str(card.title)
+            assert title.startswith("⏺ write_file · ")
+            assert "+3/-1" in title
+            assert "\n" not in title
+            # 只保留左侧竖线：不再是 round 四边框。
+            assert card.styles.border_left[0] not in ("", "none")
+            assert card.styles.border_top[0] in ("", "none")
+            # 参数与输出都在展开体里，不挤在标题上。
+            assert "path=a.py" in _static_text(pilot.app)
+
+    asyncio.run(body())
+
+
+def test_running_turn_blocks_new_submit_without_clearing_input(tmp_path: Path) -> None:
+    """运行中禁止提交新回合（不排队），但输入行可见、已输入文本不得被清空。"""
+
+    class HangingClient(FakeClient):
+        async def events(self, run_id: str, *, after_seq: int = 0):
+            yield {"type": "running", "seq": 1}
+            for _ in range(300):
+                if self.cancelled:
+                    yield {"type": "cancelled", "seq": 2}
+                    return
+                await asyncio.sleep(0.02)
+
+    client = HangingClient([])
+    app = _app(tmp_path, client)
+
+    async def body() -> None:
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            prompt = app.query_one("#prompt", Input)
+            prompt.value = "第一轮"
+            await pilot.press("enter")
+            assert await _wait(pilot, lambda: app._run_id == "run-1")
+            assert await _wait(pilot, lambda: app._busy)
+
+            hint = app.query_one("#run-hint", Static)
+            assert hint.styles.display == "block"
+            assert "正在运行" in _widget_text(hint)
+            # 输入行仍然只有 1 行高（提示行是它上面单独一行）。
+            assert prompt.region.height == 1
+
+            prompt.value = "第二轮"
+            await pilot.press("enter")
+            await pilot.pause()
+            assert prompt.value == "第二轮"
+            assert len(client.sent) == 1
+
+            await pilot.press("ctrl+c")
+            assert await _wait(pilot, lambda: not app._busy)
+            assert hint.styles.display == "none"
+
+    asyncio.run(body())
+    assert len(client.sent) == 1

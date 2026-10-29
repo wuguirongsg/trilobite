@@ -16,7 +16,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import time
+import unicodedata
 import uuid
 from typing import Any
 
@@ -24,8 +26,10 @@ from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual import events
+from textual.markup import MarkupError
 from textual.screen import ModalScreen
-from textual.widgets import Button, Collapsible, Footer, Input, Markdown, Static
+from textual.widgets import Button, Collapsible, Input, Markdown, Static
 
 from . import __version__
 from .client import ServerError, TuiClient, tool_output_text
@@ -50,15 +54,70 @@ Screen {
     scrollbar-size-vertical: 1;
 }
 
+/* 正文流：所有消息都挂在这里，输入行排在它后面，随流一起滚动。 */
+#stream {
+    height: auto;
+}
+
+/* 弹性占位：正文不满一屏时把输入行顶到状态栏正上方（下方不留大片空白）；
+   正文超出一屏时 fr 解析为 0（滚动容器按视口高度分配剩余空间），
+   输入行就紧跟正文末尾随流上滚。 */
+#stream-filler {
+    height: 1fr;
+    min-height: 0;
+}
+
+#composer {
+    height: auto;
+    margin: 1 0 0 0;
+}
+
+/* run 进行中才显示的灰字提示（display: none → 可见时是一行）。 */
+#run-hint {
+    height: 1;
+    padding: 0 2;
+    color: $text-muted;
+    display: none;
+}
+
+/* Claude Code 式输入行：单行、无框、无底色，前缀与输入同一行。 */
+#prompt-row {
+    height: 1;
+    padding: 0 2;
+    background: transparent;
+}
+
+#prompt-prefix {
+    width: 2;
+    height: 1;
+    color: $text-muted;
+}
+
+#prompt {
+    height: 1;
+    width: 1fr;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: $text;
+}
+
+#prompt:focus {
+    border: none;
+    background: transparent;
+}
+
+#prompt .input--placeholder {
+    color: $text-disabled;
+}
+
 #status {
     height: 1;
     padding: 0 2;
     background: $boost;
     color: $text-muted;
-}
-
-#prompt {
-    dock: bottom;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
 }
 
 .user-msg {
@@ -67,38 +126,55 @@ Screen {
     border-left: thick $primary;
 }
 
+.assistant-msg {
+    margin: 0 0 1 0;
+}
+
 .sys-msg {
     margin: 0;
-    padding: 0 1;
+    padding: 0 2;
     color: $text-muted;
 }
 
 .err-msg {
     margin: 0;
-    padding: 0 1;
+    padding: 0 2;
     color: $error;
 }
 
 .ok-msg {
     margin: 0;
-    padding: 0 1;
+    padding: 0 2;
     color: $success;
 }
 
 .surface-msg {
     margin: 0 0 1 0;
     padding: 0 1;
-    border: round $secondary;
+    border-left: solid $secondary 40%;
     color: $text;
 }
 
+/* 工具卡不再用四边框：左侧一条细竖线 + 单行标题，展开才看正文。 */
 .tool-card {
     margin: 0 0 1 0;
-    border: round $secondary 40%;
+    border-top: none;
+    border-left: solid $secondary 40%;
+    padding: 0 0 0 1;
+}
+
+.tool-card.failed {
+    border-left: solid $error 60%;
 }
 
 .tool-body {
     padding: 0 1;
+    color: $text-muted;
+}
+
+.tool-params {
+    padding: 0 1;
+    color: $text-muted;
 }
 
 ApprovalScreen {
@@ -151,29 +227,101 @@ def _text(content: str) -> Text:
     return Text(content)
 
 
+_DIFF_ADDED = re.compile(r'"added":\s*(\d+)')
+_DIFF_REMOVED = re.compile(r'"removed":\s*(\d+)')
+
+
+def diff_counts(output: str) -> tuple[int, int] | None:
+    """从工具输出里取 ``+N/-M``：diff 类工具会带 ``added``/``removed`` 字段。"""
+    if not output:
+        return None
+    added = _DIFF_ADDED.search(output)
+    removed = _DIFF_REMOVED.search(output)
+    if added is None or removed is None:
+        return None
+    return int(added.group(1)), int(removed.group(1))
+
+
+def display_width(text: str) -> int:
+    """终端列宽（CJK 记 2 列）：截断必须按列算，否则中文状态栏会溢出折行。"""
+    width = 0
+    for char in text:
+        width += 2 if unicodedata.east_asian_width(char) in ("W", "F") else 1
+    return width
+
+
+def status_segments(
+    *,
+    state: str,
+    run_id: str,
+    port: int,
+    model: str,
+    context: str,
+) -> list[str]:
+    """状态栏字段，**按重要度从高到低排列**：窄屏先丢末尾的模型名，再丢上下文，
+    状态 / run / 端口永远不丢。"""
+    segments = [state, f"run {run_id[:8]}" if run_id else "无 run", f"端口 {port}"]
+    if context:
+        segments.append(context)
+    if model:
+        segments.append(model)
+    return segments
+
+
+def fit_status(segments: list[str], width: int) -> str:
+    """按列宽裁剪：超宽就从头到尾保留，丢掉后面的次要字段。"""
+    kept = list(segments)
+    while len(kept) > 1 and display_width(" · ".join(kept)) > width:
+        kept.pop()
+    text = " · ".join(kept)
+    if display_width(text) > width:
+        # 单字段本身就超宽（常见于超长模型名）：硬截，但仍保住状态字段。
+        keep = ""
+        for char in text:
+            if display_width(keep + char) > width:
+                break
+            keep += char
+        text = keep
+    return text
+
+
 class ToolCard(Collapsible):
-    """一次工具调用：标题显示状态与耗时，展开看参数/输出。"""
+    """一次工具调用：单行标题（``⏺ 名字 · 耗时 · +N/-M``），展开看参数/输出。"""
 
     def __init__(self, name: str, params: Any) -> None:
-        body = Static(_text("（执行中…）"), classes="tool-body")
-        super().__init__(body, title=f"⚙ {name}", collapsed=True, classes="tool-card")
-        self._body = body
+        self._params_text = tool_params_text(params)
+        self._head = Static(_text(self._params_text or "…"), classes="tool-params")
+        self._body = Static(_text("（执行中…）"), classes="tool-body")
+        super().__init__(
+            Vertical(self._head, self._body),
+            title=f"⏺ {name}",
+            collapsed=True,
+            classes="tool-card",
+        )
         self.tool_name = name
         self._started = time.time()
-        self._detail = tool_params_text(params)
         # 配对状态放在组件自身上：卡片被卸载后不会再被误当成"待回填"。
         self.completed = False
 
     @property
     def summary(self) -> str:
-        return self._detail
+        return self._params_text
 
-    def finish(self, body_text: str, *, failed: bool = False) -> None:
+    def finish(
+        self,
+        body_text: str,
+        *,
+        failed: bool = False,
+        diff: tuple[int, int] | None = None,
+    ) -> None:
         self.completed = True
         elapsed = time.time() - self._started
-        mark = "✗" if failed else "✓"
-        detail = f" · {self._detail}" if self._detail else ""
-        self.title = f"{mark} {self.tool_name}{detail} · {elapsed:.1f}s"
+        mark = "✗" if failed else "⏺"
+        counts = diff if diff is not None else diff_counts(body_text)
+        parts = [f"{mark} {self.tool_name}", f"{elapsed:.1f}s"]
+        if counts is not None:
+            parts.append(f"+{counts[0]}/-{counts[1]}")
+        self.title = " · ".join(parts)
         self._body.update(_text(body_text or "（无输出）"))
         if failed:
             self.add_class("failed")
@@ -225,9 +373,12 @@ class TrilobiteTui(App[None]):
     SUB_TITLE = "主智能体 · 终端模式"
 
     BINDINGS = [
-        Binding("ctrl+c", "interrupt", "取消 / 退出", priority=True, show=True),
-        Binding("ctrl+d", "quit_app", "退出", show=True),
-        Binding("f1", "help", "命令", show=True),
+        Binding("ctrl+c", "interrupt", "取消 / 退出", priority=True, show=False),
+        # priority=True 是必需的：Input 自己吞掉 Ctrl-D（删除右侧字符），
+        # 非优先绑定在输入框聚焦时根本收不到，真机上表现为「Ctrl-D 退不出去」。
+        Binding("ctrl+d", "quit_app", "退出", priority=True, show=False),
+        Binding("f1", "help", "命令", show=False),
+        Binding("question_mark", "help", "帮助", show=False),
     ]
 
     def __init__(
@@ -245,11 +396,13 @@ class TrilobiteTui(App[None]):
         self.session = session or self.store.create()
         self.auto_connect = client is None
         self._stream: Any = None
+        self._stream_widget: Markdown | None = None
         self._assistant_parts: list[str] = []
         self._thought_parts: list[str] = []
         self._run_id = ""
         self._run_task: asyncio.Task | None = None
         self._run_session_id = ""
+        self._busy = False
         self._write_count = 0
         self._state = "空闲"
         self._model = ""
@@ -259,10 +412,19 @@ class TrilobiteTui(App[None]):
     # ── 布局 ────────────────────────────────────────────────────────────────
 
     def compose(self) -> ComposeResult:
-        yield VerticalScroll(id="transcript")
+        # 输入行不 dock：它排在正文流后面，跟着内容一起上滚（Claude Code 式单行输入）。
+        with VerticalScroll(id="transcript"):
+            yield Vertical(id="stream")
+            yield Static(id="stream-filler")
+            with Vertical(id="composer"):
+                yield Static("", id="run-hint")
+                with Horizontal(id="prompt-row"):
+                    yield Static(_text("› "), id="prompt-prefix")
+                    yield Input(
+                        placeholder="给主智能体发消息（/ 命令，? 帮助）",
+                        id="prompt",
+                    )
         yield Static(id="status")
-        yield Input(placeholder="给主智能体发消息…（Enter 发送，/help 看命令）", id="prompt")
-        yield Footer()
 
     async def on_mount(self) -> None:
         transcript = self._transcript()
@@ -283,14 +445,51 @@ class TrilobiteTui(App[None]):
         if self.auto_connect:
             asyncio.create_task(self._check_health())
 
-    def _transcript(self) -> VerticalScroll:
+    def _transcript(self) -> Vertical:
+        """消息流容器（正文都挂这里；输入行是它的兄弟节点，不会被一起清掉）。"""
+        return self.query_one("#stream", Vertical)
+
+    def _scroller(self) -> VerticalScroll:
         return self.query_one("#transcript", VerticalScroll)
 
     def _scroll_end(self) -> None:
-        try:
-            self._transcript().scroll_end(animate=False)
-        except Exception:  # noqa: BLE001 - 滚动失败不该阻断一轮对话
-            pass
+        """滚到流尾，让输入行始终露出来。
+
+        新挂载的组件要到下一帧才参与布局结算：当帧拿到的 ``max_scroll_y`` 是旧值，
+        滚过去也仍差一截（真机抓屏抓到过输入行被挤出视口）。而 ``is_vertical_scroll_end``
+        在虚拟高度还没更新时会是"假到底"（scroll_y == 旧的 max），所以判定不能只看它，
+        要看真实几何：输入区是否还在滚动视口里。还差就补滚，直到露出来（有界 8 帧）。
+        """
+        self._scroll_end_now()
+        self.call_after_refresh(lambda: self._scroll_end_settle(0))
+
+    def _scroll_end_settle(self, attempts: int) -> None:
+        if not self._composer_clipped():
+            return
+        self._scroll_end_now()
+        if attempts < 8:
+            self.call_after_refresh(lambda: self._scroll_end_settle(attempts + 1))
+
+    def _composer_clipped(self) -> bool:
+        """输入区下沿是否落到滚动视口之外（= 布局还没结算完 / 没滚到底）。"""
+        composer = next(iter(self.query("#composer")), None)
+        scroller = next(iter(self.query("#transcript")), None)
+        if composer is None or scroller is None:
+            return False
+        return composer.region.bottom > scroller.region.bottom
+
+    def _scroll_end_now(self) -> None:
+        for scroller in self.query("#transcript"):
+            scroller.scroll_end(animate=False)
+
+    def _set_busy(self, busy: bool) -> None:
+        """run 进行中：输入行仍可见可打字，但不可提交（不排队，避免 409 与文本错位）。"""
+        self._busy = busy
+        # 退出过程中组件可能已卸载，用查询循环而不是 query_one，避免抛 NoMatches。
+        for hint in self.query("#run-hint"):
+            hint.update(_text("正在运行 · Ctrl-C 取消") if busy else _text(""))
+            hint.styles.display = "block" if busy else "none"
+        self._scroll_end()
 
     async def _check_health(self) -> None:
         try:
@@ -327,33 +526,54 @@ class TrilobiteTui(App[None]):
         await self._transcript().mount(Static(_text(content), classes=css))
         self._scroll_end()
 
-    def _refresh_status(self) -> None:
-        run = f"run {self._run_id[:8]}" if self._run_id else "无 run"
-        extras: list[str] = []
-        if self._model:
-            extras.append(self._model)
+    def _refresh_status(self, width: int | None = None) -> None:
+        context = ""
         if self._context_percent is not None:
-            extras.append(f"上下文 {self._context_percent:.0f}%")
+            context = f"上下文 {self._context_percent:.0f}%"
         elif self._context_tokens is not None:
-            extras.append(f"上下文 {self._context_tokens} tok")
-        extras.append(self._state)
-        self.query_one("#status", Static).update(
-            _text(
-                f"{self.instance.base_url} · 会话 {self.session.id[:8]} · {run} · "
-                f"回合 {len(self.session.messages)} · " + " · ".join(extras)
-            )
+            context = f"上下文 {self._context_tokens} tok"
+        segments = status_segments(
+            state=self._state,
+            run_id=self._run_id,
+            port=self.instance.port,
+            model=self._model,
+            context=context,
         )
+        # 状态栏左右各 2 列 padding，这里要扣掉，否则文字会被裁在边框上。
+        total = width if width is not None else (self.size.width or 80)
+        self.query_one("#status", Static).update(_text(fit_status(segments, max(20, total - 4))))
+
+    def on_resize(self, event: events.Resize) -> None:
+        """窗口宽度变了要按新列宽重排状态栏。
+
+        不重排的话，窄屏会沿用宽屏算好的那行文字，被 ``text-overflow: ellipsis``
+        从尾部砍掉——最坏情况连「状态」都被截成省略号。这里按新宽度重新挑字段：
+        先丢模型名，再丢上下文，状态 / run / 端口保留。
+        """
+        width = event.size.width or self.size.width
+        self._refresh_status(width)
+        self._scroll_end()
 
     # ── 输入与命令 ──────────────────────────────────────────────────────────
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
         value = event.value or ""
-        event.input.value = ""
         text = value.strip()
+        if text.startswith("/"):
+            # 命令不是"新回合"：/status、/cancel、/new 在跑的时候也要能用。
+            event.input.value = ""
+            self._run_command(text)
+            return
+        if self._busy:
+            # 运行中不排队、也不清空：把原文回填到输入行，让用户自己决定改成什么。
+            event.input.value = value
+            self.notify("正在运行，先 Ctrl-C 取消再发送", severity="warning")
+            return
+        event.input.value = ""
         if not text:
             return
-        if text.startswith("/"):
-            self._run_command(text)
+        if text == "?":
+            self._print_help()
             return
         self._run_task = asyncio.create_task(self._turn(text))
 
@@ -393,7 +613,8 @@ class TrilobiteTui(App[None]):
             "/memory          列出用户长期记忆条数\n"
             "/plans           列出计划\n"
             "/quit            退出（Ctrl-D 同）\n"
-            "其余输入直接发给主智能体；页面里的提交型界面请用文字答复。"
+            "其余输入直接发给主智能体；页面里的提交型界面请用文字答复。\n"
+            "运行中不接受新提交：先 Ctrl-C 取消这一轮；输入框里的字不会被清掉。"
         )
         asyncio.create_task(self._system_line(help_text))
 
@@ -419,6 +640,7 @@ class TrilobiteTui(App[None]):
         self._run_task = asyncio.create_task(self._replay_history())
 
     def clear_widgets(self) -> None:
+        """只清正文流：输入行在 ``#composer`` 里，``/new`` 不该把输入框一起删掉。"""
         for child in list(self._transcript().children):
             child.remove()
 
@@ -526,6 +748,13 @@ class TrilobiteTui(App[None]):
     # ── 一轮对话 ────────────────────────────────────────────────────────────
 
     async def _turn(self, text: str) -> None:
+        self._set_busy(True)
+        try:
+            await self._turn_inner(text)
+        finally:
+            self._set_busy(False)
+
+    async def _turn_inner(self, text: str) -> None:
         await self._mount_user(text)
         self.session.append_user(text)
         self._run_session_id = self.session.id
@@ -687,27 +916,41 @@ class TrilobiteTui(App[None]):
         markdown = Markdown("", classes="assistant-msg")
         await self._transcript().mount(markdown)
         self._scroll_end()
+        self._stream_widget = markdown
         self._stream = Markdown.get_stream(markdown)
         return self._stream
 
     async def _write_token(self, chunk: str) -> None:
         stream = await self._ensure_stream()
+        await self._safe_stream_write(stream, chunk)
+        self._write_count += 1
+        # 每块都跟到底：输入行在流尾，不滚就看不到自己正在打的字。
+        self._scroll_end()
+
+    async def _safe_stream_write(self, stream: Any, chunk: str) -> None:
+        """Markdown 流写入失败只记日志：单块渲染问题不该让整轮对话中断。"""
         try:
             await stream.write(chunk)
-        except Exception as exc:  # noqa: BLE001 - 渲染失败不该中断对话
+        except (MarkupError, RuntimeError, ValueError) as exc:
             self.log.warning(f"markdown 写入失败：{exc}")
-        self._write_count += 1
-        if self._write_count % 8 == 0:
-            self._scroll_end()
 
     async def _close_stream(self) -> None:
         stream, self._stream = self._stream, None
+        widget, self._stream_widget = self._stream_widget, None
         if stream is None:
             return
         try:
             await stream.stop()
-        except Exception:  # noqa: BLE001
-            pass
+        except (MarkupError, RuntimeError, ValueError):
+            # /new、/resume 或退出时组件可能已卸载，关闭流失败属于预期路径。
+            self.log.debug("markdown 流在卸载后关闭，忽略")
+        if widget is not None and widget.is_mounted and widget.source:
+            # 流式 append 走的是增量解析：首帧按极窄宽度排出来的硬换行会被一直保留，
+            # 表现为首行只有两三个字。整篇重排一次，按当前宽度重新折行。
+            try:
+                await widget.update(widget.source)
+            except (MarkupError, RuntimeError, ValueError) as exc:
+                self.log.warning(f"正文重排失败：{exc}")
         self._scroll_end()
 
     # ── 工具卡 ──────────────────────────────────────────────────────────────
@@ -740,7 +983,7 @@ class TrilobiteTui(App[None]):
         if card is None:
             card = ToolCard(name, {})
             await self._transcript().mount(card)
-        card.finish(clip(text), failed=failed)
+        card.finish(clip(text), failed=failed, diff=diff_counts(text))
         self._scroll_end()
 
         surface = extract_surface(event.get("output"))
@@ -824,8 +1067,9 @@ class TrilobiteTui(App[None]):
         finally:
             try:
                 await self.client.aclose()
-            except Exception:  # noqa: BLE001
-                pass
+            except (OSError, RuntimeError, ServerError):
+                # 退出路径上的连接关闭失败无需再抛：进程本来就要退了。
+                self.log.debug("关闭 HTTP 客户端失败，忽略")
 
 
 def _looks_failed(output: str) -> bool:
