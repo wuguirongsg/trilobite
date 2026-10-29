@@ -2,6 +2,10 @@
 
 日期：2026-10-29。初始计划已获用户同意；V01–V04生命周期、只读工具与短程ReAct代码为experimental，V05–V08仍planned。进展证据见 `docs/testing/2026-10-29-voice-tool-lifecycle.md`、`docs/testing/2026-10-29-voice-readonly-react.md`；功能完成状态只以features.json为准。
 
+## 2026-10-29 联网工具增量（experimental）
+
+用户选择仅补 fetch_webpage、playwright_browse、fetch_json，不接新闻/A2UI预览工具。三项已复用原实现接入独立语音worker，保留插话与取消边界；相关后端150项、真实公开网页/Chromium/JSON冒烟通过，原生模型/语音组合待验。见 `docs/testing/2026-10-29-voice-web-readers.md`。V03由原6种基础查询扩至9种，完成状态仍以features.json为准。
+
 ## 目标与范围
 
 保留独立 ASR＋get_llm() 文本模型＋流式 TTS。机器人支持有界 ReAct 查询，以及异步委托 B 的多步执行。用户随时可以开口；停播、取消本轮生成、取消工具、停止 B 是不同操作。

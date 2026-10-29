@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-29] [用户·BUILD/experimental] 明确仅接 fetch_webpage、playwright_browse、fetch_json，不接新闻/A2UI预览。已复用到语音独立worker，保留来源/原始缓存时间、有界结果/失败码和插话续行/取消清理；相关后端150项、沙箱外真实网页/独立Chromium/JSON冒烟通过，实际模型与原生语音待重启短测，features不变。见 `docs/testing/2026-10-29-voice-web-readers.md`。
+
 - [2026-10-29] [用户·DESIGN/proposed] 语音联网先复用普通聊天已有只读工具，不新增新闻/天气专用工具或更换搜索。核对后首批建议 fetch_webpage、playwright_browse、fetch_json、fetch_article_previews；文档/项目/历史/数据库与浏览器观察分层适配，禁止整包导入混合写入能力。仅盘点，运行代码及features不变；见 `.harness/registry/decisions/2026-10-29-voice-readonly-tool-audit.md`。
 
 - [2026-10-29] [用户·VERIFY] 原生语音能并行保留新闻/天气查询并分别回报，但用户反馈结果是低质量站点/天气首页，缺具体事实。15:15–15:16日志两次web_search均succeeded，不能由此证明有效结果；现有语音搜索仅query/max_results与标题摘要URL，未绑定已有fetch_webpage，缺新闻日期/来源过滤及结构化天气。建议先补搜索→网页正文→来源/时效核验及天气城市/预报时间语义，再推进记忆/B。未确认实际搜索引擎/返回URL，日志未保存正文；本轮只排查记录，未改运行代码/features。

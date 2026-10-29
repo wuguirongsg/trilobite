@@ -7,6 +7,8 @@
 **阶段1交付（14:00历史记录，experimental）**：V01独立async查询/元数据恢复、V02语音session/轮次与插话取消分离已接线；138后端/97前端、TS及生产构建通过，真实子进程清理和路由竞态有证据。当时剩余的实际工具/worker已由下方阶段2补入，原生组合仍待验，V01/V02保持false；见 `docs/testing/2026-10-29-voice-tool-lifecycle.md`。
 **阶段2交付（experimental）**：V03目录/文件/网络/时间及固定只读Git/pwd worker、V04短程结构化ReAct与查询回执/慢任务续答已接入。178后端/98前端、TS及生产构建通过；真实文件/Git/进程子树回收有证据，模型/网络供应商用替身，原生组合待完整重启短测。所有passes保持原值；下一步先按 `docs/testing/2026-10-29-voice-readonly-react.md` 验证当前项目查询与插话，再做V05同源记忆；B入口仍待V06。
 
+**阶段2联网增量（experimental）**：用户仅选择fetch_webpage/playwright_browse/fetch_json，已复用至独立语音worker，未接新闻/A2UI预览。150后端、真实公开网页/Chromium/JSON冒烟通过，原生模型/语音组合待重启；见 `docs/testing/2026-10-29-voice-web-readers.md`，features不变。
+
 ## 伙伴原计划与并行工作交接
 
 以下为此前伙伴计划及验收记录；本次语音增量不宣称其完成，不改变真实目标启停、现有审批或其他未提交代码。
