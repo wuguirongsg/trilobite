@@ -12,7 +12,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
 from tlb_agent.core.inference import InferenceOptions
 from tlb_agent.core.llm import get_llm, LLMConfigError
-from .models import DialogueRequest, VoiceError
+from .models import DialogueRequest, SpeechFragment, VoiceError
 from .providers import synthesize_stream
 
 logger = logging.getLogger(__name__)
@@ -44,7 +44,8 @@ async def reply_events(req: DialogueRequest, service):
     """Bounded producer/consumer queues overlap LLM generation with TTS playback.
 
     Cancelling this iterator closes both provider streams, including when either
-    queue is full. Only public content enters TTS; no tools are bound to this LLM.
+    queue is full. Only public speech enters TTS. Scoped sessions use the bounded
+    read-only tool loop; legacy requests keep their direct no-tool path.
     """
     messages = [SystemMessage(content=PROMPT)] + [
         HumanMessage(content=m.content) if m.role == "user" else AIMessage(content=m.content)
@@ -54,23 +55,45 @@ async def reply_events(req: DialogueRequest, service):
         raise VoiceError("invalid_dialogue", "语音对话必须以用户消息结束")
     llm = get_llm(service.settings, InferenceOptions(reasoning_effort="none", max_output_tokens=512),
                   session_id=f"voice:{req.window_id}")
-    sentences: asyncio.Queue[str | None] = asyncio.Queue(maxsize=4)
+    sentences: asyncio.Queue[tuple[str, str] | None] = asyncio.Queue(maxsize=4)
     events: asyncio.Queue[dict | None] = asyncio.Queue(maxsize=16)
     started = time.monotonic()
     first_token_ms = None
+    public_text_ms = None
     # A reply's phrases share the HTTP connection instead of paying a new TLS
     # handshake for every phrase. The client closes on completion or interruption.
     client = None
 
     async def generate():
-        nonlocal first_token_ms
+        nonlocal first_token_ms, public_text_ms
         buffer, total = "", 0
+        buffer_kind = "answer"
         emitted = 0
-        stream = llm.astream(messages)
+        async def plain_text():
+            stream = llm.astream(messages)
+            try:
+                async for chunk in stream:
+                    yield SpeechFragment(public_text(chunk.content))
+            finally:
+                await stream.aclose()
+
+        if req.session_id:
+            from .react import react_text
+            stream = react_text(req, service, llm, messages)
+        else:
+            stream = plain_text()
         try:
-            async for chunk in stream:
-                text = public_text(chunk.content)
-                if text.strip() and first_token_ms is None:
+            async for fragment in stream:
+                text = fragment.text
+                if fragment.kind != buffer_kind:
+                    if buffer.strip():
+                        await sentences.put((buffer.strip(), buffer_kind))
+                        buffer = ""
+                        emitted += 1
+                    buffer_kind = fragment.kind
+                if text.strip() and fragment.kind == "answer" and public_text_ms is None:
+                    public_text_ms = int((time.monotonic() - started) * 1000)
+                if text.strip() and not req.session_id and first_token_ms is None:
                     first_token_ms = int((time.monotonic() - started) * 1000)
                 if total + len(text) > 1200:
                     raise VoiceError("reply_too_long", "语音回复过长，请缩短问题后重试")
@@ -82,10 +105,10 @@ async def reply_events(req: DialogueRequest, service):
                         break
                     buffer = rest
                     if sentence:
-                        await sentences.put(sentence)
+                        await sentences.put((sentence, buffer_kind))
                         emitted += 1
             if buffer.strip():
-                await sentences.put(buffer.strip())
+                await sentences.put((buffer.strip(), buffer_kind))
             if not total:
                 raise VoiceError("empty_reply", "模型没有返回可朗读内容，请重试", 502)
             await sentences.put(None)
@@ -95,17 +118,19 @@ async def reply_events(req: DialogueRequest, service):
     async def synthesize_sentences():
         nonlocal client
         segment = 0
-        while (text := await sentences.get()) is not None:
+        while (item := await sentences.get()) is not None:
+            text, kind = item
             segment += 1
-            await events.put({"type": "sentence", "segment": segment, "text": text,
-                              "elapsed_ms": int((time.monotonic() - started) * 1000), "model_first_token_ms": first_token_ms})
+            await events.put({"type": "sentence", "segment": segment, "text": text, "kind": kind,
+                              "elapsed_ms": int((time.monotonic() - started) * 1000), "model_first_token_ms": first_token_ms,
+                              "public_text_ms": public_text_ms})
             tts_started = time.monotonic()
             if client is None:
                 client = httpx.AsyncClient(timeout=httpx.Timeout(20, connect=10))
             stream = synthesize_stream(service.settings.tlb_voice_doubao_api_key, service.config.doubao, text, client=client)
             try:
                 async for pcm in stream:
-                    await events.put({"type": "audio", "segment": segment, "pcm": base64.b64encode(pcm).decode(),
+                    await events.put({"type": "audio", "segment": segment, "kind": kind, "pcm": base64.b64encode(pcm).decode(),
                                       "sample_rate": 24000, "tts_elapsed_ms": int((time.monotonic() - tts_started) * 1000)})
             finally:
                 await stream.aclose()

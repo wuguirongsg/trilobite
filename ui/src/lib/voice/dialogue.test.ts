@@ -33,6 +33,29 @@ const finishReply = (id: string, text = "你好。", identity: object = {}) => n
 beforeEach(() => { fetchVoice.mockReset(); players.length = 0; });
 
 describe("streaming dialogue", () => {
+  it("distinguishes query status audio from the first actual answer in timing logs", async () => {
+    const debug = vi.spyOn(console, "debug").mockImplementation(() => undefined);
+    try {
+      fetchVoice.mockImplementation(async (_c, path, body) => path === "/cancel" ? new Response("{}") : new Response(new ReadableStream({
+        start(controller) {
+          for (const [i, kind] of ["status", "answer"].entries()) {
+            controller.enqueue(encode({ type: "sentence", request_id: body.request_id, segment: i + 1, kind, text: kind === "status" ? "我在查询。" : "查到了。" }));
+            controller.enqueue(encode({ type: "audio", request_id: body.request_id, segment: i + 1, kind, pcm: "AQACAA==", sample_rate: 24000 }));
+            controller.enqueue(encode({ type: "sentence_end", request_id: body.request_id, segment: i + 1 }));
+          }
+          controller.enqueue(encode({ type: "done", request_id: body.request_id }));
+          controller.close();
+        },
+      })));
+      const dialogue = new VoiceDialogue(connection, {} as AudioContext, callbacks());
+      await dialogue.reply("查资料");
+      expect(debug).toHaveBeenCalledWith("[voice] first_audio", expect.objectContaining({ kind: "status" }));
+      expect(debug.mock.calls.filter(([name]) => name === "[voice] first_answer_audio")).toHaveLength(1);
+      expect(players[0].append).toHaveBeenCalledTimes(2);
+      dialogue.stop();
+    } finally { debug.mockRestore(); }
+  });
+
   it("uses response-only interruption for a scoped session, rejects late audio, and closes only on stop", async () => {
     let oldStream: ReadableStreamDefaultController<Uint8Array>;
     let oldSignal: AbortSignal;

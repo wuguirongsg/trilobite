@@ -1,10 +1,17 @@
 from __future__ import annotations
 
 from typing import Literal
+from dataclasses import dataclass
 from pydantic import BaseModel, Field, model_validator
 
 MAX_AUDIO_BYTES = 16000 * 2 * 30
 MAX_PCM_BYTES = 1024 * 1024
+
+
+@dataclass(frozen=True)
+class SpeechFragment:
+    text: str
+    kind: Literal["answer", "status"] = "answer"
 
 
 class VoiceError(Exception):

@@ -15,6 +15,8 @@ export interface DialogueEvent {
   tts_elapsed_ms?: number;
   session_id?: string;
   turn_revision?: number;
+  kind?: "answer" | "status";
+  public_text_ms?: number;
 }
 
 /** Network chunk boundaries can split JSON, UTF-8 characters and PCM records. */
@@ -59,6 +61,7 @@ interface Turn {
   hadAudio: boolean;
   recorded: boolean;
   revision: number;
+  hadAnswerAudio: boolean;
 }
 
 /** One foreground response, session-local history, no B task side effects. */
@@ -113,7 +116,7 @@ export class VoiceDialogue {
     if (this.stopped || !text.trim()) return;
     this.interrupt();
     const turn: Turn = { id: crypto.randomUUID(), revision: ++this.revision,
-      controller: new AbortController(), heard: [], hadAudio: false, recorded: false };
+      controller: new AbortController(), heard: [], hadAudio: false, hadAnswerAudio: false, recorded: false };
     this.turn = turn;
     this.history.push({ role: "user", content: text.slice(0, 2000) });
     this.handlers.onText("");
@@ -151,10 +154,15 @@ export class VoiceDialogue {
           generated += event.text ?? "";
           this.handlers.onText(generated);
           stage = "tts_stream";
-          console.debug("[voice] sentence", { request_id: turn.id, segment: event.segment, elapsed_ms: event.elapsed_ms, model_first_token_ms: event.model_first_token_ms });
+          console.debug("[voice] sentence", { request_id: turn.id, segment: event.segment, kind: event.kind,
+            elapsed_ms: event.elapsed_ms, model_first_token_ms: event.model_first_token_ms, public_text_ms: event.public_text_ms });
         } else if (event.type === "audio") {
           if (event.sample_rate !== 24000 || !event.pcm) throw new Error("语音音频格式无效");
-          if (!turn.hadAudio) console.debug("[voice] first_audio", { request_id: turn.id, reply_ms: Math.round(performance.now() - started), tts_ms: event.tts_elapsed_ms });
+          if (!turn.hadAudio) console.debug("[voice] first_audio", { request_id: turn.id, kind: event.kind, reply_ms: Math.round(performance.now() - started), tts_ms: event.tts_elapsed_ms });
+          if (event.kind !== "status" && !turn.hadAnswerAudio) {
+            turn.hadAnswerAudio = true;
+            console.debug("[voice] first_answer_audio", { request_id: turn.id, reply_ms: Math.round(performance.now() - started) });
+          }
           turn.hadAudio = true;
           const pcm = Uint8Array.from(atob(event.pcm), (char) => char.charCodeAt(0));
           await this.player.append(pcm, signal);

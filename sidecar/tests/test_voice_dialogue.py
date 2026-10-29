@@ -366,3 +366,50 @@ def test_simultaneous_interrupt_and_http_close_do_not_cancel_provider_cleanup_tw
         assert not service.jobs
         await service.shutdown()
     asyncio.run(exercise())
+
+
+def test_scoped_tool_query_streams_status_audio_before_completion_then_final_evidence(service, monkeypatch):
+    from langchain_core.messages import AIMessageChunk, ToolMessage
+    from tlb_agent.voice import read_tools
+
+    async def exercise():
+        finish = asyncio.Event()
+        spoken = []
+        async def worker(*_args):
+            await finish.wait()
+            return '{"ok":true,"data":{"results":["verified evidence"]}}'
+        monkeypatch.setattr(read_tools, "run_worker", worker)
+        class Model:
+            def bind_tools(self, *_args, **_kwargs):
+                return self
+            async def astream(self, messages):
+                tools = [m for m in messages if isinstance(m, ToolMessage)]
+                if not tools:
+                    yield AIMessageChunk(content="", tool_calls=[{"name": "web_search", "args": {"query": "topic"}, "id": "search", "type": "tool_call"}])
+                else:
+                    result = json.loads(tools[-1].content)
+                    assert result["status"] == "succeeded" and "verified evidence" in result["result"]
+                    yield AIMessageChunk(content="查到了，结果有依据。")
+        async def audio(_key, _config, text, **_kwargs):
+            spoken.append(text)
+            yield b"\x01\x00"
+        monkeypatch.setattr(module, "get_llm", lambda *_a, **_k: Model())
+        monkeypatch.setattr(module, "synthesize_stream", audio)
+        service.tool_tasks.open("session", "companion-control")
+        req = request().model_copy(update={"session_id": "session", "turn_revision": 1})
+        response = await routes.dialogue(req)
+        events = []
+        async for line in response.body_iterator:
+            event = json.loads(line)
+            events.append(event)
+            if event["type"] == "audio" and event["kind"] == "status" and not finish.is_set():
+                assert not finish.is_set()
+                finish.set()
+        assert events[-1]["type"] == "done"
+        assert any(e["type"] == "audio" and e["kind"] == "answer" for e in events)
+        assert all(e["session_id"] == "session" and e["turn_revision"] == 1 for e in events)
+        assert "查询" in "".join(spoken) and "有依据" in "".join(spoken)
+        assert "verified evidence" not in "".join(spoken) and "tool_task_id" not in "".join(spoken)
+        assert not service.jobs
+        await service.shutdown()
+    asyncio.run(exercise())

@@ -1,6 +1,6 @@
 # 实时语音工具与 B 调度：设计和实施计划
 
-日期：2026-10-29。初始计划已获用户同意；后续V01/V02生命周期代码为experimental，实际工具与ReAct等仍planned。进展证据见 `docs/testing/2026-10-29-voice-tool-lifecycle.md`；功能完成状态只以features.json为准。
+日期：2026-10-29。初始计划已获用户同意；V01–V04生命周期、只读工具与短程ReAct代码为experimental，V05–V08仍planned。进展证据见 `docs/testing/2026-10-29-voice-tool-lifecycle.md`、`docs/testing/2026-10-29-voice-readonly-react.md`；功能完成状态只以features.json为准。
 
 ## 目标与范围
 
