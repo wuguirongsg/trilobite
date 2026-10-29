@@ -604,3 +604,47 @@ def test_stale_project_binding_is_reported_and_does_not_block_new_message(tmp_pa
         assert store.pending_b_conversations() == []
 
     asyncio.run(exercise())
+
+
+@pytest.mark.parametrize('kind, status', [('result', 'completed'), ('question', 'waiting_for_user'), ('blocked', 'blocked')])
+def test_global_b_receives_project_task_report_without_adopting_its_binding(tmp_path, monkeypatch, kind, status):
+    async def exercise():
+        chat_admission.reset()
+        store = CompanionMessageStore(tmp_path / 'runs.db')
+        store.create_task(task_id='a', conversation_id=HOME_CONVERSATION_ID, objective='核对实现',
+                          success_signal='工具证据', project_id='project-a', binding_version=1)
+        store.set_task_status(HOME_CONVERSATION_ID, 'a', 'waiting_for_b', allowed=('queued',))
+        report = store.append_agent(conversation_id=HOME_CONVERSATION_ID, task_id='a', channel='a_b',
+            sender='agent_a', kind=kind, content='本轮核对结果', idempotency_key='a-report')
+        supervisor = ChatRunSupervisor(store.db_path)
+        monkeypatch.setattr(companion_b, 'get_chat_supervisor', lambda: supervisor)
+        monkeypatch.setattr(host_client, 'get_companion_project_scope', lambda _: {'binding': None})
+
+        async def prepare(req):
+            assert req.project_id is None
+            req._run_llm_config = {'provider': 'openai', 'model': 'test', 'baseUrl': ''}
+            return req._run_llm_config
+
+        async def observe(req):
+            assert req.project_id is None
+            assert store.task_for_conversation(HOME_CONVERSATION_ID, 'a')['project_id'] == 'project-a'
+            yield {'type': 'done'}
+
+        processor = CompanionBProcessor(store)
+        async def decide(_req, trigger):
+            assert (trigger['project_id'], trigger['binding_version']) == ('project-a', 1)
+            return BDecision(action='reply_user', reply_user='已收到，按证据处理')
+
+        monkeypatch.setattr('tlb_agent.core.chat_run_supervisor.prepare_run_llm', prepare)
+        monkeypatch.setattr(companion_b, 'observe_chat', observe)
+        monkeypatch.setattr(processor, 'decide', decide)
+        await processor._drain(HOME_CONVERSATION_ID)
+        replies = store.messages_after(HOME_CONVERSATION_ID, thread_id=f'{HOME_CONVERSATION_ID}:user-b')
+        assert [m['kind'] for m in replies] == ['message']
+        assert store.task_for_conversation(HOME_CONVERSATION_ID, 'a')['status'] == status
+        assert store.unconsumed(thread_id=report['thread_id'], recipient='agent_b') == []
+        assert len(supervisor.companion_runs(HOME_CONVERSATION_ID, 'b')) == 1
+        await processor._drain(HOME_CONVERSATION_ID)
+        assert len(supervisor.companion_runs(HOME_CONVERSATION_ID, 'b')) == 1
+
+    asyncio.run(exercise())

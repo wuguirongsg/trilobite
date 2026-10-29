@@ -211,6 +211,7 @@ class CompanionGoalRuntime:
         if not self.reviews.settle(goal, node, latest, public, review.next_check_seconds, user_paused, req.run_id):
             yield {'type': 'done'}
             return
+        notify = user_paused or review.action != 'wait' or self.reviews.notify_wait(goal, latest)
         self.reviews.record(goal, latest, public, review.next_check_seconds)
         from tlb_agent.core.companion_work_ledger import WorkLedger
         WorkLedger(self.store).append(goal['goal_id'], goal['phase_id'], summary='状态复审：' + review.reason[:300],
@@ -223,10 +224,11 @@ class CompanionGoalRuntime:
                   'waiting_for': '用户明确继续' if user_paused else review.wake_condition,
                   'next_check_seconds': None if user_paused else review.next_check_seconds},
             request_key=f'review:{req.run_id}', run_id=req.run_id, node_id=node['node_id'], system=True)
-        self.controller.messages.append_agent(conversation_id=req.session_id, task_id=None,
-            channel='user_b', sender='agent_b', kind='goal_update', content=public,
-            idempotency_key=f'goal-review:{req.run_id}')
-        yield {'type': 'token', 'content': public}
+        if notify:
+            self.controller.messages.append_agent(conversation_id=req.session_id, task_id=None,
+                channel='user_b', sender='agent_b', kind='goal_update', content=public,
+                idempotency_key=f'goal-review:{req.run_id}')
+            yield {'type': 'token', 'content': public}
         yield {'type': 'companion_goal_cycle', 'goal_id': goal['goal_id'], 'node_id': node['node_id'], 'action': 'review_a'}
         yield {'type': 'done'}
 

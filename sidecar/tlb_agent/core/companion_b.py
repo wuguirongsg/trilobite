@@ -207,12 +207,18 @@ class CompanionBProcessor:
                         # failed turn must not publish recovery advice in a new phase.
                         self.store.finish_agent_turn(trigger, recipient='agent_b')
                         continue
+                # Global B owns an unbound conversation; A's envelope retains
+                # its independently granted task project. Receiving that report
+                # must not impersonate a change to B's parent binding.
+                scope = (trigger["project_id"], trigger["binding_version"])
+                if trigger['sender'] == 'agent_a' and is_global_b(conversation_id):
+                    scope = (None, None)
                 req = ChatRequest(
                     messages=[ChatMessage(role="user", content=trigger["content"])],
                     session_id=conversation_id,
                     run_id=str(uuid.uuid4()),
                     turn_id=f"b:{trigger['message_id']}",
-                    project_id=trigger["project_id"],
+                    project_id=scope[0],
                 )
                 supervisor = get_chat_supervisor()
                 prior = supervisor.find_companion_b_turn(conversation_id, req.turn_id)
@@ -233,7 +239,7 @@ class CompanionBProcessor:
                     continue
                 try:
                     result = await supervisor.start_companion_lane(
-                        req, role="b", expected_scope=(trigger["project_id"], trigger["binding_version"]),
+                        req, role="b", expected_scope=scope,
                         runner=lambda active: self._run_turn(active, trigger)
                     )
                 except ValueError as exc:

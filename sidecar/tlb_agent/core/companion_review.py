@@ -36,6 +36,7 @@ REVIEW_GUIDE = (
     '已就绪的新任务若计划仍有效则dispatch，及时交A，不能先自行实现；'
     '存在新变化或需要事实调查用investigate，让B用ReAct核对和重排；只在真实等待条件下wait。'
     '监督A时选择wait/pause/resume/revise；长工具或暂时没有消息不等于停滞，不重复催促。'
+    '普通工具进展由系统跟踪；没有需要干预的新变化时wait，结论只记内部账本，不逐次向用户播报仍在执行。'
     'latest_run可能属于恢复前的旧任务版本；先对照task_revision和当前revision，不把旧取消当作新故障。'
     '暂停需要说明原因与唤醒条件；resume仅恢复B自己暂停且条件已满足的任务。'
     '用户暂停或历史未知来源暂停只能wait并说明下一步，不能自动恢复、修订或另派同任务绕过。'
@@ -82,13 +83,24 @@ class ReviewStore:
         with self.goals.connect() as conn:
             row = conn.execute('SELECT * FROM companion_goal_review_state WHERE goal_id=? AND phase_id=? AND task_id=?',
                 (goal['goal_id'], goal['phase_id'], task['task_id'])).fetchone()
-        # Status/control changes are urgent; ordinary progress is coalesced for 60s.
+        # State/control/user changes are urgent. Tool activity alone must not
+        # override the registered review interval and create minute-long polls.
         fp, now = self.fingerprint(goal, task), time.time()
         if row is None:
             return True
         old, new = json.loads(row['fingerprint']), json.loads(fp)
-        urgent = old[:4] != new[:4] or old[-1] != new[-1]
-        return urgent or now >= row['next_at'] or (fp != row['fingerprint'] and now - row['reviewed_at'] >= 60)
+        urgent = old[:6] != new[:6] or old[-1] != new[-1]
+        return urgent or now >= row['next_at']
+
+    def notify_wait(self, goal, task):
+        """Publish a changed situation, not another healthy-running reminder."""
+        with self.goals.connect() as conn:
+            row = conn.execute('SELECT fingerprint FROM companion_goal_review_state WHERE goal_id=? AND phase_id=? AND task_id=?',
+                (goal['goal_id'], goal['phase_id'], task['task_id'])).fetchone()
+        if row is None:
+            return task['status'] not in {'queued', 'running'}
+        old, new = json.loads(row[0]), json.loads(self.fingerprint(goal, task))
+        return old[:6] != new[:6] or old[-1] != new[-1]
 
     def unseen_control(self, goal, task):
         with self.goals.connect() as conn:

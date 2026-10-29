@@ -225,6 +225,98 @@ def test_running_a_is_reviewed_without_taking_over_and_progress_checks_are_paced
     assert all('content' not in g for g in snapshot['other_goals'])
 
 
+def test_tool_progress_does_not_override_review_interval_or_emit_waiting_messages(env, monkeypatch):
+    active(env)
+    events = run(env)
+    assert not any(e['type'] == 'token' for e in events)
+    thread = f'{env.cid}:user-b'
+    assert env.messages.messages_after(env.cid, thread_id=thread) == []
+    task = env.runtime.reviews.task_state('a')
+    with env.runtime.store.connect() as conn:
+        recorded = dict(conn.execute('SELECT * FROM companion_goal_review_state WHERE task_id=?', ('a',)).fetchone())
+    monkeypatch.setattr('tlb_agent.core.companion_review.time.time', lambda: recorded['reviewed_at'] + 75)
+    progress = {**task, 'last_tool_seq': task['last_tool_seq'] + 100}
+    assert not env.runtime.reviews.due(env.goal, progress)
+    assert not env.runtime.reviews.notify_wait(env.goal, progress)
+    # Restart reuses the persisted deadline instead of treating tool activity as a new trigger.
+    from tlb_agent.core.companion_review import ReviewStore
+    restored = ReviewStore(env.runtime.store, env.messages)
+    assert not restored.due(env.goal, progress)
+    monkeypatch.setattr('tlb_agent.core.companion_review.time.time', lambda: recorded['next_at'] + 1)
+    assert restored.due(env.goal, progress)
+    events = run(env)
+    assert len(env.reviews) == 2
+    assert not any(e['type'] == 'token' for e in events)
+    assert env.messages.messages_after(env.cid, thread_id=thread) == []
+    with env.runtime.store.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM companion_work_entries WHERE request_key LIKE 'review:%'").fetchone()[0] == 2
+
+
+def test_control_and_user_changes_wake_review_and_notify_once(env):
+    active(env)
+    run(env)
+    task = env.runtime.reviews.task_state('a')
+    changed = {**task, 'status': 'awaiting_auth'}
+    assert env.runtime.reviews.due(env.goal, changed)
+    assert env.runtime.reviews.notify_wait(env.goal, changed)
+    env.messages.set_task_status(env.cid, 'a', 'awaiting_auth', allowed=('running',))
+    events = run(env)
+    assert any(e['type'] == 'token' for e in events)
+    assert not env.runtime.reviews.notify_wait(env.goal, env.runtime.reviews.task_state('a'))
+    env.messages.append_user(conversation_id=env.cid, content='补充：保留现有接口',
+        idempotency_key='new-user-requirement', project_id=None, binding_version=None)
+    task = env.runtime.reviews.task_state('a')
+    assert env.runtime.reviews.due(env.goal, task)
+    assert env.runtime.reviews.notify_wait(env.goal, task)
+
+
+@pytest.mark.parametrize('kind, status, obsolete', [
+    ('result', 'completed', None), ('question', 'waiting_for_user', None), ('blocked', 'blocked', None),
+    ('result', 'waiting_for_b', 'revision'), ('result', 'blocked', 'phase'),
+])
+def test_project_a_report_reaches_goal_evaluation_through_real_b_admission(env, monkeypatch, kind, status, obsolete):
+    from tlb_agent.core import companion_b
+    from tlb_agent.core.chat_admission import chat_admission
+    active(env)
+    env.messages.set_task_status(env.cid, 'a', 'waiting_for_b', allowed=('running',))
+    report = env.messages.append_agent(conversation_id=env.cid, task_id='a', channel='a_b', sender='agent_a',
+        kind=kind, content='实际产物与验证记录', idempotency_key='a-report')
+    if obsolete == 'revision':
+        with env.messages._connect() as conn:
+            conn.execute('UPDATE companion_tasks SET revision=2 WHERE task_id=?', ('a',))
+        env.messages.append_agent(conversation_id=env.cid, task_id='a', channel='a_b', sender='agent_b',
+            kind='task', content='新版本指令', idempotency_key='new-instruction')
+    elif obsolete == 'phase':
+        env.runtime.store.save_user(goal_id=env.goal['goal_id'], version=env.goal['version'],
+            statement='新的目标方向', success_signal='新的验收标准')
+    monkeypatch.setattr(companion_b, 'get_chat_supervisor', lambda: env.supervisor)
+    monkeypatch.setattr(host_client, 'get_companion_project_scope', lambda _: {'binding': None})
+    async def prepare(req):
+        assert req.project_id is None
+        req._run_llm_config = {'provider': 'openai', 'model': 'test', 'baseUrl': ''}
+        return req._run_llm_config
+    monkeypatch.setattr('tlb_agent.core.chat_run_supervisor.prepare_run_llm', prepare)
+    monkeypatch.setattr(companion_b, 'observe_chat', lambda _: pytest.fail('goal reports go to evaluation, not chat ReAct'))
+    processor = companion_b.CompanionBProcessor(env.messages)
+    async def exercise():
+        chat_admission.reset()
+        await processor._drain(env.cid)
+        assert env.runtime.task('a')['status'] == status
+        assert env.messages.unconsumed(thread_id=report['thread_id'], recipient='agent_b') == []
+        assert env.messages.messages_after(env.cid, thread_id=f'{env.cid}:user-b') == []
+        if obsolete is None:
+            env.runtime.reconcile()
+            node = env.runtime.store.nodes(env.goal['goal_id'])[0]
+            assert node['status'] == 'evaluating'  # A delivery does not itself pass acceptance.
+            assert node['attempts'] == (1 if kind == 'blocked' else 0)
+        elif obsolete == 'phase':
+            assert env.runtime.store.nodes(env.goal['goal_id']) == []
+        await processor._drain(env.cid)
+        assert len(env.supervisor.companion_runs(env.cid, 'b')) == 1
+        assert len(env.messages.recent_tasks(env.cid)) == 1 and env.kicks == []
+    asyncio.run(exercise())
+
+
 def test_user_stop_during_b_monitor_inference_cannot_be_overridden(env, monkeypatch):
     active(env)
     async def race(*_):
