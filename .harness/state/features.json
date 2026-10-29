@@ -2278,43 +2278,54 @@
       "implementation_status": "experimental",
       "plan": "docs/design/2026-10-29-voice-tools-and-b-orchestration.md",
       "plan_task": "V01",
-      "evidence": "docs/testing/2026-10-29-voice-tool-lifecycle.md",
-      "implemented_scope": "阶段1生命周期及语音会话接线；实际工具/受限worker与原生组合验收待V03/V04。"
+      "evidence": "docs/testing/2026-10-29-voice-readonly-react.md",
+      "implemented_scope": "阶段1生命周期及阶段2只读worker/短程ReAct已接线，原生组合验收待补。"
     },
     {
       "id": "feat-voice-barge-in-separation",
       "priority": "P0",
       "description": "语音插话的播报取消与工具执行分离",
       "acceptance": "有效插话撤销旧播报权并取消本轮生成，保留已启动只读任务；工具完成只入收件箱，新轮能复用；完成与插话竞态不恢复旧音频，新轮不等待旧工具释放，停止语音不停止B。",
-      "depends_on": ["feat-voice-tool-jobs"],
+      "depends_on": [
+        "feat-voice-tool-jobs"
+      ],
       "passes": false,
       "implementation_status": "experimental",
       "plan": "docs/design/2026-10-29-voice-tools-and-b-orchestration.md",
       "plan_task": "V02",
-      "evidence": "docs/testing/2026-10-29-voice-tool-lifecycle.md",
-      "implemented_scope": "阶段1生命周期及语音会话接线；实际工具/受限worker与原生组合验收待V03/V04。"
+      "evidence": "docs/testing/2026-10-29-voice-readonly-react.md",
+      "implemented_scope": "阶段1生命周期及阶段2只读worker/短程ReAct已接线，原生组合验收待补。"
     },
     {
       "id": "feat-voice-readonly-tools",
       "priority": "P0",
       "description": "语音层目录文件网络时间与受限只读Shell工具",
       "acceptance": "list_dir/search_files/read_file/web_search/current_time及受限readonly_shell可调用；可信项目与根由服务端验证，越界/不支持命令拒绝；不将通用shell_exec当只读保证；同步I/O不阻塞ASR，超时/输出限制及实际清理验证通过。",
-      "depends_on": ["feat-voice-tool-jobs"],
+      "depends_on": [
+        "feat-voice-tool-jobs"
+      ],
       "passes": false,
-      "implementation_status": "planned",
+      "implementation_status": "experimental",
       "plan": "docs/design/2026-10-29-voice-tools-and-b-orchestration.md",
-      "plan_task": "V03"
+      "plan_task": "V03",
+      "evidence": "docs/testing/2026-10-29-voice-readonly-react.md",
+      "implemented_scope": "Host核对范围、POSIX只读文件与固定命令worker/网络搜索/时间；真实模型与供应商/原生组合待验。"
     },
     {
       "id": "feat-voice-bounded-react",
       "priority": "P0",
       "description": "可插话的语音短程ReAct与慢工具异步续答",
       "acceptance": "get_llm结构化工具调用与结果按tool_call_id配对，流分片完整校验再执行；工具参数与内部思考不进TTS；多步查询受步数/并发/时长约束，慢查询pending且可插话，旧生成不得继续派生调用；无工具聊天保持可用。",
-      "depends_on": ["feat-voice-barge-in-separation", "feat-voice-readonly-tools"],
+      "depends_on": [
+        "feat-voice-barge-in-separation",
+        "feat-voice-readonly-tools"
+      ],
       "passes": false,
-      "implementation_status": "planned",
+      "implementation_status": "experimental",
       "plan": "docs/design/2026-10-29-voice-tools-and-b-orchestration.md",
-      "plan_task": "V04"
+      "plan_task": "V04",
+      "evidence": "docs/testing/2026-10-29-voice-readonly-react.md",
+      "implemented_scope": "结构化短程工具循环、pending回执/插话后续取、提示与模型回答首音区分；真实模型/麦克风行为待验。"
     },
     {
       "id": "feat-voice-context-memory",

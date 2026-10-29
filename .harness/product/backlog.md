@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-29] [用户·BUILD/experimental] 授权继续语音阶段2，已接V03六种只读工具/受管worker与V04短程ReAct、回执复用/慢查询续答和明确取消；文件范围由Host核对，无关时间问题不等旧文件/Host，提示与回答首音分开记录。178后端/98前端、TS/构建通过；实际配置模型/搜索供应商/麦克风待原生短测，V01–V04保持false，B/记忆仍后续。见 `docs/testing/2026-10-29-voice-readonly-react.md`。
+
 - [2026-10-29] [用户·DESIGN/proposed] 追补记忆写入：应像日记一样自动如实保存对话、问题、报错及处理全过程，召回时再筛选，不能只在关键节点由模型remember。建议原始经历→情景目录/摘要→提炼知识→工作记忆；复用运行账本/历史/日志，先审计入口覆盖、截断、轮转与原文回读；不以模型日记替代事实。仅设计追补，未实施或改Sprint/features；见 `.harness/registry/decisions/2026-10-29-memory-activation-and-selection.md` 追补节。
 
 - [2026-10-29] [用户·DESIGN/proposed] 记忆需在相关内容/任务情境下主动召回，并按本轮实际价值筛选：相关但无用可拒绝，弱语义关联但能补约束/避错的记忆也可激活。已核对现有词法自动注入、经验命中晋升及历史语义搜索/原文回读；建议多路召回、作用域/时效检查、独立价值选择器与真实结果反馈，参考 Self-RAG/A-MEM/HippoRAG 2/Graphiti/Mem0。仅方案调查，未选型/实施或切换Sprint，features不变；见 `.harness/registry/decisions/2026-10-29-memory-activation-and-selection.md`。
@@ -568,6 +570,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 - [2026-09-07] [用户确认] 智能体自操作采用交错迭代：Goal Agenda 后插入类型化动作协议与 L0 应用内控制；主动消息 Outbox、设置变更提案在 Scheduler 与 Outcome 具备后再进入当前开发队列。详见 `docs/design/2026-09-07-agent-self-operation-control-plane-design.md`。
 
 ## 已知约束与坑
+
+- [2026-10-29] [语音V03] 文件查询依赖Host当前应用项目/可信根，不能从B目标或进程cwd猜范围；旧文件回执只自动给元数据，按需再核对原文，避免拖慢无关语音和跨项目泄漏。固定只读Shell不是通用OS隔离；POSIX文件描述符边界、根.gitignore及常规Git目录先实现，Windows/嵌套忽略/特殊Git工作树明确留验，不静默回退通用Shell。— 见语音阶段2验证记录。
 
 - [2026-10-26] 能量门不能区分环境声与人声，静音自适应基线也不可无限衰减。使用ASR文字确认插话可减少杂音误停，但真实停播受ASR首字延迟影响；不等于声纹/指向性识别，也不能屏蔽所有电视/旁人语音。— 流式对谈实机反馈后的修正。
 

@@ -1,4 +1,6 @@
 # 决策索引
+[2026-10-29 15:01] DONE（experimental）语音阶段2 V03/V04：Host核对范围、固定只读worker/真实时间、短程结构化ReAct、pending回执续答与显式取消；无关新问题不等旧文件查询，提示/模型回答首PCM分开记录。178后端/98前端/TS/生产构建通过；真实配置模型/网络/麦克风待验，V01–V04保持false，记忆/B后续；并行TUI/外观/文件编辑未动 → sessions/2026-10-29-1501.md
+
 [2026-10-29 14:42] DECISION（proposed）记忆写入追补：用户要求自动完整如实记录对话/问题/错误/全过程，再按需召回；核对已有SQLite事件账本、截短RunTrace与轮转日志，建议原始经历/情景组织/提炼知识/工作记忆四层，先审计各入口保存与可回读覆盖。不以模型日记替代事实，未改运行代码/数据/Sprint/features → decisions/2026-10-29-memory-activation-and-selection.md
 
 [2026-10-29 14:33] DECISION（proposed）主动记忆与上下文价值筛选：核对词法top-k自动注入、经验命中晋升和历史两阶段工具；建议任务事件激活、多路/弱关联召回、有效性检查与独立价值选择器、有界工作记忆和实际结果反馈。研究参考已记录，仅文档调查，未改运行代码/真实数据/Sprint/features，未处理并行语音/TUI/外观修改 → decisions/2026-10-29-memory-activation-and-selection.md

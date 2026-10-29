@@ -3,8 +3,9 @@
 **阶段**：实时语音工具与 B 调度增量（2026-10-29 BUILD；伙伴原计划保留）。
 **目标**：分离插话与工具取消，接入有界ReAct只读查询、同源上下文/记忆、异步B委托与非抢话结果回报，保持现有日常语音可用。
 **默认 Session 阶段**：BUILD。
-**本次计划**：`docs/design/2026-10-29-voice-tools-and-b-orchestration.md`；用户已授权开始阶段1，按V01独立工具任务管理器→V02插话取消分离依次开发并验证；后续V03–V08尚未实施。状态以features.json为准，不因进入开发而标完成。
-**阶段1交付（experimental）**：V01独立async查询/元数据恢复、V02语音session/轮次与插话取消分离已接线；138后端/97前端、TS及生产构建通过，真实子进程清理和路由竞态有证据。实际工具/worker与原生组合仍待验，V01/V02保持false；下一步V03→V04，见 `docs/testing/2026-10-29-voice-tool-lifecycle.md`。
+**本次计划**：`docs/design/2026-10-29-voice-tools-and-b-orchestration.md`；用户已授权并实施阶段1及阶段2首版（V01–V04 experimental）；V05–V08尚未实施。状态以features.json为准，不因代码交付而标完成。
+**阶段1交付（14:00历史记录，experimental）**：V01独立async查询/元数据恢复、V02语音session/轮次与插话取消分离已接线；138后端/97前端、TS及生产构建通过，真实子进程清理和路由竞态有证据。当时剩余的实际工具/worker已由下方阶段2补入，原生组合仍待验，V01/V02保持false；见 `docs/testing/2026-10-29-voice-tool-lifecycle.md`。
+**阶段2交付（experimental）**：V03目录/文件/网络/时间及固定只读Git/pwd worker、V04短程结构化ReAct与查询回执/慢任务续答已接入。178后端/98前端、TS及生产构建通过；真实文件/Git/进程子树回收有证据，模型/网络供应商用替身，原生组合待完整重启短测。所有passes保持原值；下一步先按 `docs/testing/2026-10-29-voice-readonly-react.md` 验证当前项目查询与插话，再做V05同源记忆；B入口仍待V06。
 
 ## 伙伴原计划与并行工作交接
 
