@@ -99,6 +99,33 @@ struct MutateResponse {
     deleted: Option<u64>,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct VoiceCompanionMessage {
+    conversation_id: String,
+    request_id: String,
+    content: String,
+    project_id: Option<String>,
+}
+
+async fn voice_companion_message(
+    State(host): State<HostState>, Json(req): Json<VoiceCompanionMessage>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let state = host.app.state::<AppState>();
+    Uuid::parse_str(&req.request_id).map_err(|_| bad_request("invalid voice request id".into()))?;
+    if req.content.trim().is_empty() || req.content.chars().count() > 65_536 {
+        return Err(bad_request("invalid voice delegation content".into()));
+    }
+    // This endpoint only admits separately registered voice delegations. It
+    // cannot write to a goal conversation or manufacture B/A messages.
+    crate::commands::conv_history::register_voice_conversation(
+        &state.app_data_dir, &req.conversation_id, req.project_id.as_deref(), &req.content,
+    ).map_err(bad_request)?;
+    crate::commands::conv_history::submit_companion_message_inner(
+        &state, req.conversation_id, req.content, req.request_id,
+    ).await.map(Json).map_err(bad_request)
+}
+
 async fn health() -> Json<HealthResponse> {
     Json(HealthResponse { status: "ok" })
 }
@@ -497,6 +524,7 @@ pub async fn start(app: AppHandle) -> Result<(u16, String), String> {
             "/companion/task-scopes/:task_id",
             get(crate::host_projects::companion_task_scope),
         )
+        .route("/companion/voice/messages", post(voice_companion_message))
         .route("/companion/home", get(crate::host_projects::companion_home))
         .route("/companion/goal-conversation", post(crate::host_projects::companion_goal_conversation))
         .route("/companion/home/started", post(crate::host_projects::companion_home_started))

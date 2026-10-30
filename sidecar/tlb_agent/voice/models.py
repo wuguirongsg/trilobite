@@ -74,7 +74,8 @@ class DialogueMessage(BaseModel):
 
 
 class DialogueRequest(VoiceRequest):
-    # This prototype carries only this voice session's history, never B's inbox.
+    # Foreground history stays separate from the B inbox.
+    notification_id: str | None = Field(default=None, min_length=1, max_length=128)
     messages: list[DialogueMessage] = Field(min_length=1, max_length=20)
     session_id: str | None = Field(default=None, min_length=1, max_length=80)
     turn_revision: int | None = Field(default=None, ge=1)
@@ -100,3 +101,7 @@ class QueryCancelRequest(SessionRequest):
 
 class QueryResultsRequest(TurnRequest):
     after_seq: int = Field(default=0, ge=0)
+
+
+class BNotificationAck(SessionRequest):
+    notification_id: str = Field(min_length=1, max_length=128)

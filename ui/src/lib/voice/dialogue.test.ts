@@ -33,6 +33,71 @@ const finishReply = (id: string, text = "你好。", identity: object = {}) => n
 beforeEach(() => { fetchVoice.mockReset(); players.length = 0; });
 
 describe("streaming dialogue", () => {
+  it("defers B notifications during user speech and acknowledges only completed playback", async () => {
+    vi.useFakeTimers();
+    try {
+      const scoped = { ...connection, session_id: "session" };
+      fetchVoice.mockImplementation(async (_c, path, body) => {
+        if (path === "/b/notifications") return new Response(JSON.stringify({ notifications: [{ notification_id: "notice" }] }));
+        if (path === "/dialogue") return finishReply(body.request_id, "B检查完成。", { session_id: "session", turn_revision: body.turn_revision });
+        return new Response("{}");
+      });
+      const dialogue = new VoiceDialogue(scoped, {} as AudioContext, callbacks());
+      dialogue.startNotifications();
+      dialogue.setUserSpeaking(true);
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(fetchVoice).not.toHaveBeenCalled();
+      dialogue.setUserSpeaking(false);
+      await vi.advanceTimersByTimeAsync(2000);
+      const paths = fetchVoice.mock.calls.map((c) => c[1]);
+      expect(paths).toEqual(["/b/notifications", "/dialogue", "/b/notifications/ack"]);
+      expect(fetchVoice.mock.calls[1][2]).toMatchObject({ notification_id: "notice" });
+      expect(players[0].append).toHaveBeenCalledOnce();
+      dialogue.stop();
+      const calls = fetchVoice.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(fetchVoice).toHaveBeenCalledTimes(calls);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("barge-in cancels B notification audio without acknowledging or controlling B", async () => {
+    const scoped = { ...connection, session_id: "session" };
+    let stream: ReadableStreamDefaultController<Uint8Array>;
+    fetchVoice.mockImplementation(async (_c, path, body) => path === "/dialogue"
+      ? new Response(new ReadableStream({ start(controller) {
+        stream = controller;
+        controller.enqueue(encode({ type: "sentence", request_id: body.request_id, session_id: "session", turn_revision: body.turn_revision, text: "B结果。", segment: 1 }));
+      } })) : new Response("{}"));
+    const dialogue = new VoiceDialogue(scoped, {} as AudioContext, callbacks());
+    const pending = dialogue.reply("", "notice");
+    await vi.waitFor(() => expect(fetchVoice).toHaveBeenCalled());
+    dialogue.setUserSpeaking(true);
+    dialogue.interrupt();
+    stream!.close();
+    await pending;
+    expect(fetchVoice.mock.calls.map((c) => c[1])).toEqual(["/dialogue", "/interrupt"]);
+    dialogue.stop();
+  });
+
+  it("lost notification ack is retried without replaying already heard audio", async () => {
+    vi.useFakeTimers();
+    try {
+      let ackCalls = 0;
+      fetchVoice.mockImplementation(async (_c, path, body) => {
+        if (path === "/b/notifications/ack" && ++ackCalls === 1) throw new Error("lost ack");
+        if (path === "/b/notifications") return new Response(JSON.stringify({ notifications: ackCalls ? [] : [{ notification_id: "notice" }] }));
+        if (path === "/dialogue") return finishReply(body.request_id, "B完成。", { session_id: "session", turn_revision: body.turn_revision });
+        return new Response("{}");
+      });
+      const dialogue = new VoiceDialogue({ ...connection, session_id: "session" }, {} as AudioContext, callbacks());
+      dialogue.startNotifications();
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(ackCalls).toBe(2);
+      expect(players[0].append).toHaveBeenCalledOnce();
+      dialogue.stop();
+    } finally { vi.useRealTimers(); }
+  });
+
   it("distinguishes query status audio from the first actual answer in timing logs", async () => {
     const debug = vi.spyOn(console, "debug").mockImplementation(() => undefined);
     try {

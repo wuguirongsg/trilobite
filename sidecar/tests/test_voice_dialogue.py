@@ -458,3 +458,35 @@ def test_scoped_tool_query_streams_status_audio_before_completion_then_final_evi
         assert not service.jobs
         await service.shutdown()
     asyncio.run(exercise())
+
+
+def test_b_notification_uses_server_evidence_without_react_or_model(service, monkeypatch):
+    from tlb_agent.core.companion_messages import CompanionMessageStore
+    from tlb_agent.voice.b_bridge import VoiceBBridge
+    from tlb_agent.voice.models import BNotificationAck
+    async def exercise():
+        bridge = VoiceBBridge(service.tool_tasks.journal.parent / "b-test.db",
+                              CompanionMessageStore(service.tool_tasks.journal.parent / "b-ledger.db"))
+        service._b_bridge = bridge
+        service.tool_tasks.open("b-session", "companion-control")
+        with bridge.connect() as db:
+            db.execute("INSERT INTO delegations VALUES(?,?,?,?,?)", ("handle", "companion:b:voice:test", "p1", "查日志", 1))
+        bridge.subscribe("b-session", "handle", new=True)
+        message = bridge.store.append_agent(conversation_id="companion:b:voice:test", task_id=None,
+            channel="user_b", sender="agent_b", kind="reply", content="日志检查完毕。", idempotency_key="reply")
+        monkeypatch.setattr(module, "get_llm", lambda *a, **k: pytest.fail("notification must not start a model or tool loop"))
+        spoken = []
+        async def audio(_key, _config, text, **_kwargs):
+            spoken.append(text)
+            yield b"\x01\x00"
+        monkeypatch.setattr(module, "synthesize_stream", audio)
+        req = DialogueRequest(request_id="notice-turn", window_id="companion-control", session_id="b-session", turn_revision=1,
+                              notification_id=message["message_id"], messages=[{"role": "user", "content": "占位"}])
+        response = await routes.dialogue(req)
+        events = [json.loads(line) async for line in response.body_iterator]
+        assert events[-1]["type"] == "done" and "日志检查完毕" in "".join(spoken)
+        assert bridge.events("b-session")  # server generation is not playback ack
+        await routes.b_notification_ack(BNotificationAck(request_id="ack", window_id="companion-control", session_id="b-session", notification_id=message["message_id"]))
+        assert not bridge.events("b-session")
+        await service.close_session("b-session", "companion-control")
+    asyncio.run(exercise())

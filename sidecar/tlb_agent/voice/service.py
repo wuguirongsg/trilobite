@@ -34,6 +34,7 @@ class VoiceService:
         self.last_expression_at: OrderedDict[str, float] = OrderedDict()
         self.tested = {"asr": "unverified", "tts": "unverified"}
         self._tool_tasks: VoiceToolTasks | None = None
+        self._b_bridge = None
 
     @property
     def tool_tasks(self) -> VoiceToolTasks:
@@ -42,6 +43,13 @@ class VoiceService:
             root = Path(self.settings.tlb_app_data_dir).expanduser() if self.settings.tlb_app_data_dir else data_root()
             self._tool_tasks = VoiceToolTasks(root / "voice" / "query-jobs.sqlite3")
         return self._tool_tasks
+
+    @property
+    def b_bridge(self):
+        if self._b_bridge is None:
+            from .b_bridge import VoiceBBridge
+            self._b_bridge = VoiceBBridge(self.tool_tasks.journal.parent / "b-delegations.sqlite3")
+        return self._b_bridge
 
     async def shutdown(self):
         # Query cleanup never calls companion B/A cancellation.
@@ -65,6 +73,8 @@ class VoiceService:
         task = self.jobs.get(turn_id)
         if task:
             self.cancel(turn_id)
+        if self._b_bridge is not None:
+            self._b_bridge.close(session_id)
         await manager.close(session_id, window_id)
         if task:
             await asyncio.gather(asyncio.shield(task), return_exceptions=True)

@@ -22,6 +22,7 @@ vi.mock("../../lib/voice/loop", () => ({ VoiceLoop: class {
 } }));
 vi.mock("../../lib/voice/dialogue", () => ({ VoiceDialogue: class {
   reply = vi.fn(); interrupt = vi.fn(); stop = vi.fn();
+  setUserSpeaking = vi.fn(); startNotifications = vi.fn();
   constructor(_connection: unknown, _context: unknown, public handlers: Record<string, (...args: never[]) => void>) { dialogues.push(this); }
 } }));
 

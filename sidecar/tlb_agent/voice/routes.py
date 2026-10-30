@@ -14,7 +14,7 @@ from websockets.exceptions import InvalidStatus, ConnectionClosed
 
 from .models import (MAX_AUDIO_BYTES, CaptureStart, ControlRequest, NarrationRequest,
                      TtsRequest, VoiceError, VoiceRequest, DialogueRequest,
-                     SessionRequest, TurnRequest, QueryCancelRequest, QueryResultsRequest)
+                     SessionRequest, TurnRequest, QueryCancelRequest, QueryResultsRequest, BNotificationAck)
 from .providers import DoubaoAsr, asr_frame, parse_asr_frame
 from .service import get_voice_service
 from .dialogue import encoded_reply
@@ -109,6 +109,29 @@ async def cancel_query(req: QueryCancelRequest):
         raise http_error(error) from error
 
 
+@router.post("/b/notifications", dependencies=[Depends(require_token)])
+async def b_notifications(req: SessionRequest):
+    service = get_voice_service()
+    try:
+        service.tool_tasks.session(req.session_id, req.window_id)
+        with service.b_bridge.connect() as db:
+            revision = db.execute("SELECT COALESCE(MAX(created_at),0) FROM delegations").fetchone()[0]
+        return {"notifications": service.b_bridge.events(req.session_id), "directory_revision": revision}
+    except VoiceError as error:
+        raise http_error(error) from error
+
+
+@router.post("/b/notifications/ack", dependencies=[Depends(require_token)])
+async def b_notification_ack(req: BNotificationAck):
+    service = get_voice_service()
+    try:
+        service.tool_tasks.session(req.session_id, req.window_id)
+        service.b_bridge.ack(req.session_id, req.notification_id)
+        return {"acked": True}
+    except VoiceError as error:
+        raise http_error(error) from error
+
+
 async def run_job(request_id: str, request: Request, factory):
     service = get_voice_service()
     service.assert_can_synthesize()
@@ -156,9 +179,15 @@ async def narration(req: NarrationRequest, request: Request):
 @router.post("/dialogue", dependencies=[Depends(require_token)])
 async def dialogue(req: DialogueRequest):
     service = get_voice_service()
+    notification_text = None
     try:
         service.require_ready()
         service.assert_can_synthesize()
+        if req.notification_id:
+            if not req.session_id:
+                raise VoiceError("session_required", "任务通知需要有效语音会话", 409)
+            service.tool_tasks.session(req.session_id, req.window_id)
+            notification_text = service.b_bridge.notification(req.session_id, req.notification_id)
         if req.messages[-1].role != "user":
             raise VoiceError("invalid_dialogue", "语音对话必须以用户消息结束")
         if req.session_id:
@@ -177,7 +206,7 @@ async def dialogue(req: DialogueRequest):
         return True
 
     async def produce():
-        stream = encoded_reply(req, service)
+        stream = encoded_reply(req, service, notification_text=notification_text) if notification_text is not None else encoded_reply(req, service)
         try:
             async for data in stream:
                 if not current():

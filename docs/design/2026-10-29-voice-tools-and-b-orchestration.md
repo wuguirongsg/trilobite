@@ -1,6 +1,6 @@
 # 实时语音工具与 B 调度：设计和实施计划
 
-日期：2026-10-29。初始计划已获用户同意；V01–V04生命周期、只读工具与短程ReAct代码为experimental，V05只读资料/上下文/记忆首版已实施（experimental），V06–V08仍planned。进展证据见 `docs/testing/2026-10-29-voice-tool-lifecycle.md`、`docs/testing/2026-10-29-voice-readonly-react.md`；功能完成状态只以features.json为准。
+日期：2026-10-29。初始计划已获用户同意；V01–V04生命周期、只读工具与短程ReAct代码为experimental，V05只读资料/上下文/记忆首版已实施（experimental），V06/V07语音独立委托、用户控制及空闲通知首版已接入（experimental），V08原生组合仍planned。进展证据见 `docs/testing/2026-10-29-voice-tool-lifecycle.md`、`docs/testing/2026-10-29-voice-readonly-react.md`；功能完成状态只以features.json为准。
 
 ## 2026-10-29 联网工具增量（experimental）
 
@@ -154,3 +154,7 @@ B公开事件经白名单映射进入语音结果收件箱；只报告事实，�
 ## 初始规划交付（13:43）
 
 本次仅文档、计划与feature登记；所有V01–V08为planned且passes=false。已有TUI和机器人外观未提交修改保持原样。下一次开发从V01的独立工具任务管理器和故障可控慢工具夹具开始，然后以V02验证插话取消边界，避免重做媒体链路。原生验收记录另建testing文档，不用本计划冒充实现证据。
+
+## 2026-10-30 阶段4实现边界（experimental）
+
+采用独立语音委托B普通会话，不向只读home或原自驱目标逐句追加语音。Host复用输入框可信入口登记项目/来源；语音账本只关联委托与幂等回执，实际task/revision来自B账本。先接语音委托范围，不接管既有目标；修订作为用户补充经B处理，已建立A任务的暂停/恢复沿原用户控制并核对expected_revision。B公开回复独立通知，空闲门禁、完整播放确认、旧版本/重开抑制已接线。具体边界、自动证据及阶段5原生步骤见`docs/testing/2026-10-30-voice-b-orchestration.md`；未满足实机验收前不宣告V06/V07或V08通过。

@@ -18,6 +18,7 @@ from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from .b_bridge import B_TOOLS, B_WRITES
 from .models import VoiceError
 from .tool_tasks import QueryScope
 from .app_tools import APP_ACTIONS, APP_READS, action_identity, action_status, read_app, run_action
@@ -129,13 +130,44 @@ class Calculation(Arguments):
     expression: str = Field(min_length=1, max_length=120)
 
 
+class BDelegate(Arguments):
+    objective: str = Field(min_length=1, max_length=4000)
+    project_id: str = Field(default="", max_length=128)
+
+
+class BStatus(Arguments):
+    handle: str = Field(default="", max_length=80)
+    offset: int = Field(default=0, ge=0, le=10000)
+    task_offset: int = Field(default=0, ge=0, le=47)
+    reply_message_id: str = Field(default="", max_length=128)
+    reply_offset: int = Field(default=0, ge=0, le=65536)
+
+
+class BControl(Arguments):
+    handle: str = Field(min_length=1, max_length=80)
+    task_id: str = Field(min_length=1, max_length=128)
+    expected_revision: int = Field(ge=1)
+    action: Literal["pause", "resume"]
+
+
+class BFollowup(Arguments):
+    handle: str = Field(min_length=1, max_length=80)
+    instruction: str = Field(min_length=1, max_length=4000)
+
+
+class ProjectList(Arguments):
+    query: str = Field(default="", max_length=200)
+    offset: int = Field(default=0, ge=0, le=10000)
+
+
 DOCUMENT_TOOLS = {"read_pdf", "read_word", "read_excel", "read_pptx"}
 GLOBAL_HISTORY_TOOLS = {"search_conversation_history", "read_conversation_history"}
 PROJECT_CONTEXT_TOOLS = {"recall", "search_workspace_semantic"}
 LOCAL_CONTEXT_TOOLS = PROJECT_CONTEXT_TOOLS | GLOBAL_HISTORY_TOOLS | {"search_local_kb", "read_local_kb_article", "calculator"}
 
 
-ARGUMENTS = {"list_dir": ListDir, "read_file": ReadFile, "search_files": SearchFiles,
+ARGUMENTS = {"b_delegate": BDelegate, "b_task_status": BStatus, "b_task_control": BControl,
+             "b_followup": BFollowup, "list_projects": ProjectList,"list_dir": ListDir, "read_file": ReadFile, "search_files": SearchFiles,
              "web_search": WebSearch, "current_time": CurrentTime, "readonly_shell": ReadonlyShell,
              "fetch_webpage": FetchWebpage, "playwright_browse": PlaywrightBrowse, "fetch_json": FetchJson,
              "query_status": QueryReference, "cancel_query": QueryReference,
@@ -145,6 +177,12 @@ ARGUMENTS = {"list_dir": ListDir, "read_file": ReadFile, "search_files": SearchF
              "recall": Recall, "search_conversation_history": Recall, "read_conversation_history": HistoryRead,
              "search_workspace_semantic": Recall, "search_local_kb": Recall, "read_local_kb_article": KnowledgeRead}
 DESCRIPTIONS = {
+    "list_projects": "分页查Host注册的所有项目目录摘要，独立于机器人窗口；按名称核对候选，不从当前UI猜委托项目。",
+    "b_delegate": "仅用户明确要求交给B/后台执行任务时提交一次独立委托，objective只含必要要求及验收标准，不传完整语音历史。涉及工程必须先list_projects确认用户所指project_id，多候选要澄清。日常问答/只读查询不派B，不创建自驱目标。返回handle和持久回执，accepted不代表任务完成，unknown禁止重派。",
+    "b_task_status": "查询语音委托的持久账本、B公开回复和A任务状态/版本，空handle分页列出全部语音委托（跨项目及未绑定）。按next_task_offset/next_reply_offset分页续查同一handle的任务及公开回复原文；续读时传回reply_message_id，防止混合新旧回复。标记truncated表示不完整。不打断B/A；不包含其他既有目标的任务，不将A完成说成B验收完成。",
+    "b_task_control": "用户明确要求暂停/停止或恢复已选定的A任务时使用；只暂停可恢复，不删除目标。必须先b_task_status准确取得handle/task_id/expected_revision，多候选要澄清。版本冲突重新查，不能盲目重试。插话本身不等于暂停任务。",
+    "b_followup": "用户明确补充/修订某个已选委托时，将必要的新要求作为用户消息交给原B会话，让B核对任务及版本；也可回答B追问。不直接伪造B→A指令，不保证已修订，需查询B回执。暂停任务要先由用户明确恢复。",
+
     "list_dir": "分页列出当前应用项目目录；空path为当前项目根。只读，不跟随符号链接。",
     "read_file": "按行读取当前项目或已获准目录的文本，返回版本及next_line/next_char_offset；长行截断时按这两个游标继续。不读凭据目录。",
     "search_files": "在当前项目搜索文件内容或文件名，可用glob限定如*.py；返回路径/行号，按根.gitignore过滤，有扫描上限。",
@@ -326,9 +364,9 @@ class VoiceReadTools:
             job_id = args["tool_task_id"]
             job = self.manager._job(self.current(), job_id)
             if name == "cancel_query":
-                if job.tool_name in APP_ACTIONS and job.status != "queued":
+                if job.tool_name in APP_ACTIONS | B_WRITES and job.status != "queued":
                     return {"tool_task_id": job_id, "cancel_supported": False,
-                            "message": "应用操作可能已经提交，不能用取消查询撤销；请查询回执。"}
+                            "message": "操作可能已经提交，不能用取消查询撤销；请查询回执。"}
                 self.referenced.discard(job_id)
                 result = await self.manager.cancel(self.req.session_id, self.req.window_id, job_id)
                 # Stopping a query needs no file permission/read; do not return
@@ -388,6 +426,8 @@ class VoiceReadTools:
                 return {"ok": False, "error": "history_search_required"}
 
         async def operation():
+            if name in B_TOOLS:
+                return json.dumps(await self.service.b_bridge.invoke(name, args, self.req, self.current), ensure_ascii=False)
             if name in APP_READS:
                 return await read_app(name)
             if name in APP_ACTIONS:

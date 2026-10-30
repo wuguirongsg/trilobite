@@ -43,6 +43,7 @@ class HostTaskControl(BaseModel):
     task_id: str
     project_id: str | None = None
     binding_version: int | None = None
+    expected_revision: int | None = Field(default=None, ge=1)
 
 
 class HostDesireControl(BaseModel):
@@ -409,7 +410,7 @@ async def pause_task(body: HostTaskControl, x_tlb_host_token: str | None = Heade
         task = store.task_for_conversation(parent, body.task_id)
         if not is_global_b(body.conversation_id) and (task["project_id"], task["binding_version"]) != (body.project_id, body.binding_version):
             raise ValueError("task_scope_mismatch")
-        paused = store.pause_task(parent, body.task_id)
+        paused = store.pause_task(parent, body.task_id, expected_revision=body.expected_revision)
         for run in get_chat_supervisor().companion_runs(parent, 'a', body.task_id):
             if run.status in {'queued', 'running', 'awaiting_auth'}:
                 await get_chat_supervisor().cancel(run.run_id)
@@ -427,7 +428,7 @@ async def resume_task(body: HostTaskControl, x_tlb_host_token: str | None = Head
         task = store.task_for_conversation(parent, body.task_id)
         if not is_global_b(body.conversation_id) and (task["project_id"], task["binding_version"]) != (body.project_id, body.binding_version):
             raise ValueError("task_scope_mismatch")
-        resumed = store.resume_task(parent, body.task_id)
+        resumed = store.resume_task(parent, body.task_id, expected_revision=body.expected_revision)
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     if resumed["status"] == "queued":

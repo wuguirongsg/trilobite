@@ -1,5 +1,6 @@
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { refreshConvIndex } from "../agent/convStorage";
 import { VoiceLoop } from "../../lib/voice/loop";
 import { VoiceDialogue } from "../../lib/voice/dialogue";
 import { setRealtimeVoiceActive } from "../../lib/voice/controller";
@@ -42,11 +43,16 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
         const loop = new VoiceLoop("voice:companion-control", {
           onSpeechStart: () => {
             if (!valid()) return;
+            current.dialogue?.setUserSpeaking(true);
             current.dialogue?.interrupt();
             setError("");
             setState((state) => reduceVoiceSession(state, { type: "user_speech_start" }));
           },
-          onSpeechEnd: () => { if (valid()) setState((state) => reduceVoiceSession(state, { type: "user_speech_end" })); },
+          onSpeechEnd: () => {
+            if (!valid()) return;
+            current.dialogue?.setUserSpeaking(false);
+            setState((state) => reduceVoiceSession(state, { type: "user_speech_end" }));
+          },
           onState: (phase) => { if (valid() && phase === "listening") setState("listening"); },
           onText: (text) => { if (valid()) void current.dialogue?.reply(text); },
           onError: (message) => { if (valid()) { stop(); setError(message); } },
@@ -57,11 +63,13 @@ export function useCompanionVoiceSession(): CompanionVoiceSession {
         current.dialogue = new VoiceDialogue(loop.connection, loop.audioContext, {
           onState: (phase) => { if (valid()) setState(phase); },
           onPlaying: (playing) => loop.setPlaying(playing),
+          onBUpdate: () => { if (valid()) void refreshConvIndex(); },
           onText: () => undefined,
           // 回答失败必须连会话一起收掉：只记错误会让人停在「我在听」——屏幕一直画麦克风、
           // 麦克风也一直在采集，而链路其实已经断了，看上去就是卡死回不到表情。
           onError: (message) => { if (valid()) { stop(); setError(message); } },
         });
+        current.dialogue.startNotifications();
       } catch (cause) {
         if (!valid()) return;
         stop();

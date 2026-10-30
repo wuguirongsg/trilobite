@@ -52,6 +52,7 @@ export interface DialogueHandlers {
   onPlaying(playing: boolean): void;
   onText(text: string): void;
   onError(message: string): void;
+  onBUpdate?(): void;
 }
 
 interface Turn {
@@ -71,6 +72,14 @@ export class VoiceDialogue {
   private turn?: Turn;
   private stopped = false;
   private revision = 0;
+  private notificationTimer?: ReturnType<typeof setInterval>;
+  private polling = false;
+  private notificationRequest?: AbortController;
+  private notificationBackoffUntil = 0;
+  private userSpeaking = false;
+  private lastActivity = Date.now();
+  private pendingAck?: string;
+  private bDirectoryRevision = 0;
   private cancellation: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly connection: VoiceConnection, context: AudioContext,
@@ -80,6 +89,58 @@ export class VoiceDialogue {
       handlers.onPlaying(playing);
       if (!this.stopped) handlers.onState(playing ? "speaking" : this.turn ? "thinking" : "listening");
     });
+  }
+
+  setUserSpeaking(speaking: boolean) {
+    this.userSpeaking = speaking;
+    this.lastActivity = Date.now();
+  }
+
+  startNotifications() {
+    if (!this.connection.session_id || this.notificationTimer || this.stopped) return;
+    this.notificationTimer = setInterval(() => { void this.pollNotifications(); }, 2000);
+  }
+
+  private async pollNotifications() {
+    if (this.stopped || this.turn || this.userSpeaking || this.polling || Date.now() < this.notificationBackoffUntil
+      || Date.now() - this.lastActivity < 1200) return;
+    this.polling = true;
+    const activity = this.lastActivity;
+    const controller = new AbortController();
+    this.notificationRequest = controller;
+    const timer = setTimeout(() => controller.abort(), 5000);
+    try {
+      if (this.pendingAck) {
+        await this.ackNotification(this.pendingAck);
+        this.pendingAck = undefined;
+      }
+      const response = await voiceFetch(this.connection, "/b/notifications", {
+        ...requestIdentity(this.connection, crypto.randomUUID()), session_id: this.connection.session_id,
+      }, controller.signal);
+      const data = await response.json() as { notifications: { notification_id: string }[]; directory_revision?: number };
+      if (this.stopped) return;
+      if (data.directory_revision && data.directory_revision !== this.bDirectoryRevision) {
+        this.bDirectoryRevision = data.directory_revision;
+        this.handlers.onBUpdate?.();
+      }
+      if (this.stopped || this.turn || this.userSpeaking || activity !== this.lastActivity) return;
+      const notice = data.notifications[0];
+      if (notice) await this.reply("", notice.notification_id);
+    } catch {
+      // A temporary polling failure must not tear down a working microphone.
+      console.debug("[voice] b_notification_unavailable");
+    } finally {
+      clearTimeout(timer);
+      if (this.notificationRequest === controller) this.notificationRequest = undefined;
+      this.polling = false;
+    }
+  }
+
+  private async ackNotification(id: string) {
+    await voiceFetch(this.connection, "/b/notifications/ack", {
+      ...requestIdentity(this.connection, crypto.randomUUID()), session_id: this.connection.session_id,
+      notification_id: id,
+    }, AbortSignal.timeout(3000));
   }
 
   interrupt() {
@@ -104,6 +165,9 @@ export class VoiceDialogue {
   stop() {
     if (this.stopped) return;
     this.stopped = true;
+    this.notificationRequest?.abort();
+    clearInterval(this.notificationTimer);
+    this.notificationTimer = undefined;
     this.interrupt();
     if (this.connection.session_id) {
       void voiceFetch(this.connection, "/session/close", {
@@ -112,13 +176,14 @@ export class VoiceDialogue {
     }
   }
 
-  async reply(text: string) {
-    if (this.stopped || !text.trim()) return;
+  async reply(text: string, notificationId?: string) {
+    if (this.stopped || (!text.trim() && !notificationId)) return;
+    this.lastActivity = Date.now();
     this.interrupt();
     const turn: Turn = { id: crypto.randomUUID(), revision: ++this.revision,
       controller: new AbortController(), heard: [], hadAudio: false, hadAnswerAudio: false, recorded: false };
     this.turn = turn;
-    this.history.push({ role: "user", content: text.slice(0, 2000) });
+    if (!notificationId) this.history.push({ role: "user", content: text.slice(0, 2000) });
     this.handlers.onText("");
     this.handlers.onState("thinking");
     const signal = turn.controller.signal;
@@ -134,7 +199,9 @@ export class VoiceDialogue {
       if (!current()) return;
       stage = "request";
       const response = await voiceFetch(this.connection, "/dialogue", {
-        ...requestIdentity(this.connection, turn.id), messages: this.history.slice(-20),
+        ...requestIdentity(this.connection, turn.id),
+        messages: notificationId ? [{ role: "user", content: "播报B的公开进展" }] : this.history.slice(-20),
+        ...(notificationId ? { notification_id: notificationId } : {}),
         ...(this.connection.session_id ? { session_id: this.connection.session_id, turn_revision: turn.revision } : {}),
       }, signal);
       stage = "model_stream";
@@ -178,6 +245,14 @@ export class VoiceDialogue {
       await this.player.drain(signal);
       if (!current()) return;
       this.record(turn, false);
+      if (notificationId) {
+        // Only fully played notifications are acknowledged. Keep a failed ack
+        // locally so polling retries the ack, never the already heard audio.
+        this.pendingAck = notificationId;
+        try { await this.ackNotification(notificationId); this.pendingAck = undefined; }
+        catch { console.debug("[voice] b_notification_ack_pending"); }
+      }
+      if (!current()) return;
       console.debug("[voice] reply_completed", { request_id: turn.id, elapsed_ms: Math.round(performance.now() - started) });
       this.turn = undefined;
       this.handlers.onState("listening");
@@ -186,7 +261,10 @@ export class VoiceDialogue {
       console.warn("[voice] reply_error", { request_id: turn.id, stage,
         error_type: error instanceof Error ? error.name : "unknown", elapsed_ms: Math.round(performance.now() - started) });
       this.interrupt();
-      this.handlers.onError(error instanceof Error ? error.message : "语音回答失败");
+      if (notificationId) {
+        this.notificationBackoffUntil = Date.now() + 10000;
+        console.debug("[voice] b_notification_playback_deferred");
+      } else this.handlers.onError(error instanceof Error ? error.message : "语音回答失败");
     } finally {
       clearInterval(slowTimer);
     }

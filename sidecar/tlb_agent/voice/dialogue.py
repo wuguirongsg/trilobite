@@ -44,7 +44,7 @@ def public_text(content: object) -> str:
     return ""
 
 
-async def reply_events(req: DialogueRequest, service):
+async def reply_events(req: DialogueRequest, service, *, notification_text: str | None = None):
     """Bounded producer/consumer queues overlap LLM generation with TTS playback.
 
     Cancelling this iterator closes both provider streams, including when either
@@ -57,8 +57,9 @@ async def reply_events(req: DialogueRequest, service):
     ]
     if req.messages[-1].role != "user":
         raise VoiceError("invalid_dialogue", "语音对话必须以用户消息结束")
-    llm = get_llm(service.settings, InferenceOptions(reasoning_effort="none", max_output_tokens=512),
-                  session_id=f"voice:{req.window_id}")
+    llm = None if notification_text is not None else get_llm(
+        service.settings, InferenceOptions(reasoning_effort="none", max_output_tokens=512),
+        session_id=f"voice:{req.window_id}")
     sentences: asyncio.Queue[tuple[str, str] | None] = asyncio.Queue(maxsize=4)
     events: asyncio.Queue[dict | None] = asyncio.Queue(maxsize=16)
     started = time.monotonic()
@@ -87,7 +88,12 @@ async def reply_events(req: DialogueRequest, service):
             finally:
                 await stream.aclose()
 
-        if req.session_id:
+        async def notice_text():
+            yield SpeechFragment(notification_text)
+
+        if notification_text is not None:
+            stream = notice_text()
+        elif req.session_id:
             from .react import react_text
             stream = react_text(req, service, llm, messages)
         else:
@@ -180,10 +186,10 @@ async def reply_events(req: DialogueRequest, service):
             await client.aclose()
 
 
-async def encoded_reply(req: DialogueRequest, service):
+async def encoded_reply(req: DialogueRequest, service, *, notification_text: str | None = None):
     """NDJSON errors stay inside the stream, with no provider response/key leakage."""
     import json
-    stream = reply_events(req, service)
+    stream = reply_events(req, service, notification_text=notification_text) if notification_text is not None else reply_events(req, service)
     started = time.monotonic()
     last_event = "none"
     context = {"run_id": req.request_id, "event": "voice.dialogue"}

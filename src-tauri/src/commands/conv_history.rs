@@ -405,13 +405,21 @@ pub async fn submit_companion_user_message(
     state: State<'_, AppState>,
 ) -> Result<serde_json::Value, String> {
     require_companion_window(&window, &state)?;
+    submit_companion_message_inner(&state, id, content, request_id).await
+}
+
+pub(crate) async fn submit_companion_message_inner(
+    state: &AppState, id: String, content: String, request_id: String,
+) -> Result<serde_json::Value, String> {
     if content.trim().is_empty() || content.chars().count() > 65_536 {
         return Err("invalid companion message content".into());
     }
     uuid::Uuid::parse_str(&request_id).map_err(|_| "invalid companion request id".to_string())?;
     let (project_id, binding_version) = {
         let _guard = history_lock();
-        let index = read_index(&history_dir(&state));
+        let dir = history_dir_from_state(state);
+        migrate_project_histories_once(&state.app_data_dir, &dir);
+        let index = read_index(&dir);
         let entry = companion_entry(&index, &id)?;
         (
             entry.project_binding.as_ref().map(|binding| binding.project_id.clone()),
@@ -439,7 +447,7 @@ pub async fn submit_companion_user_message(
     let receipt = response.json().await.map_err(|_| "invalid companion message receipt".to_string())?;
     {
         let _guard = history_lock();
-        let dir = history_dir(&state);
+        let dir = history_dir_from_state(state);
         let mut index = read_index(&dir);
         let entry = index.iter_mut().find(|entry| entry.id == id && entry.owner == ConversationOwner::Companion)
             .ok_or("companion conversation not found")?;
@@ -451,6 +459,39 @@ pub async fn submit_companion_user_message(
         }
     }
     Ok(receipt)
+}
+
+/// Register one durable voice delegation, never the global goal/home history.
+pub(crate) fn register_voice_conversation(
+    data_root: &std::path::Path, id: &str, project_id: Option<&str>, title: &str,
+) -> Result<(), String> {
+    let suffix = id.strip_prefix("companion:b:voice:").ok_or("invalid voice conversation")?;
+    uuid::Uuid::parse_str(suffix).map_err(|_| "invalid voice conversation")?;
+    if let Some(project) = project_id {
+        let conn = crate::commands::projects::open_trilobite_db(data_root)?;
+        if crate::commands::projects::project_workspace_path(&conn, project).is_none() {
+            return Err("project not found".into());
+        }
+    }
+    let _guard = history_lock();
+    let dir = crate::data_dir::conversations_dir(data_root);
+    migrate_project_histories_once(data_root, &dir);
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let mut index = read_index(&dir);
+    if let Some(entry) = index.iter().find(|entry| entry.id == id) {
+        companion_entry(&index, id)?;
+        if entry.project_binding.as_ref().map(|b| b.project_id.as_str()) != project_id {
+            return Err("voice conversation project conflict".into());
+        }
+        return Ok(());
+    }
+    let now = now_ms();
+    let pos = ensure_entry(&mut index, id, now, ConversationOwner::Companion)?;
+    index[pos].title = format!("语音委托：{}", title.chars().take(40).collect::<String>());
+    if let Some(project) = project_id {
+        apply_project_bind(&mut index[pos], project, project, None, false, now)?;
+    }
+    write_index(&dir, &index)
 }
 
 /// Register a new B conversation without storing its dialogue in legacy JSON.
@@ -1496,6 +1537,29 @@ mod tests {
         assert!(!is_global_b("companion:b:goal:../../main"));
         assert!(!is_global_b("companion:b:ordinary"));
         assert!(companion_entry(&[], &id).is_err());
+    }
+
+    #[test]
+    fn voice_registration_is_independent_idempotent_and_project_bound() {
+        let root = temp_dir();
+        let conn = crate::commands::projects::open_trilobite_db(&root).unwrap();
+        conn.execute("INSERT INTO projects(id,title,kind,created_at,updated_at) VALUES('p1','项目一','software','now','now')", []).unwrap();
+        let id = format!("companion:b:voice:{}", uuid::Uuid::new_v4());
+        register_voice_conversation(&root, &id, Some("p1"), "只检查日志").unwrap();
+        register_voice_conversation(&root, &id, Some("p1"), "补充要求").unwrap();
+        let index = read_index(&crate::data_dir::conversations_dir(&root));
+        assert_eq!(index.len(), 1);
+        assert_eq!(index[0].owner, ConversationOwner::Companion);
+        assert_eq!(index[0].project_binding.as_ref().unwrap().project_id, "p1");
+        assert!(index[0].title.contains("只检查日志"));
+        assert!(!is_global_b(&id));
+        assert!(register_voice_conversation(&root, &id, None, "不能改范围").is_err());
+        assert!(register_voice_conversation(&root, COMPANION_HOME_ID, None, "不能写首页").is_err());
+        assert!(register_voice_conversation(&root, &goal_conversation_id("g"), None, "不能写目标").is_err());
+        let other = format!("companion:b:voice:{}", uuid::Uuid::new_v4());
+        assert!(register_voice_conversation(&root, &other, Some("missing"), "不能猜项目").is_err());
+        drop(conn);
+        fs::remove_dir_all(root).unwrap();
     }
 
     fn temp_dir() -> PathBuf {
