@@ -36,12 +36,16 @@ export function ContextUsageMeter({ usage, fallbackWindowTokens, fallbackWindowS
   fallbackWindowSource?: ContextWindowSource | null;
 }) {
   const current = usage?.current;
-  const windowTokens = usage?.windowTokens ?? fallbackWindowTokens ?? null;
-  const windowSource = usage?.windowSource ?? fallbackWindowSource ?? null;
+  // 当前模型的窗口优先于消息快照：切换模型后状态栏要立刻反映新窗口，
+  // 快照只在 capabilities 拿不到时兜底。
+  const windowTokens = fallbackWindowTokens ?? usage?.windowTokens ?? null;
+  const windowSource = fallbackWindowSource ?? usage?.windowSource ?? null;
   const used = current?.input_tokens ?? null;
-  const percent = current?.percent ?? (windowTokens && used != null
-    ? Math.min(100, Math.round(used / windowTokens * 1000) / 10)
-    : null);
+  // 百分比一律由（已用量，当前窗口）现算：快照里的 percent 是按旧窗口算的，
+  // 换了模型还沿用会把超额显示成宽松，环形圈也会画错比例。
+  const percent = windowTokens && used != null
+    ? Math.round((used / windowTokens) * 1000) / 10
+    : null;
   const exact = current?.source === "exact";
   const color = percent != null ? meterColor(percent) : undefined;
   // 窗口未知时也要给出已用量：聚合网关的模型名常常不在窗口表里，

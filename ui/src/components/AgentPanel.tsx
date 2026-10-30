@@ -228,6 +228,8 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
   const [showMentionPicker, setShowMentionPicker] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
   const [activeLlm, setActiveLlm] = useState<ActiveLlm | null>(null);
+  // capabilities（含上下文窗口）要按「当前对话真正使用的模型」取，而不是全局默认。
+  const selectedConversationId = useAgentStore((s) => s.selectedConversationId);
   const [agentOnline, setAgentOnline] = useState(false);
   const [hasCredential, setHasCredential] = useState(false);
   const [browserStatus, setBrowserStatus] = useState<VisibleBrowserStatus | null>(null);
@@ -571,7 +573,13 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
         if (online) {
           const port = await resolveSidecarPort().catch(() => null);
           if (port) {
-            capabilities = await getLlmCapabilities(port, active.provider, active.model).catch(() => null);
+            // 对话绑定的模型优先：capabilities 必须按真正要用的模型取，
+            // 否则切到别的模型后，上下文窗口仍是上一个模型的值。
+            const convLlm =
+              getConvIndexSync().find((c) => c.id === selectedConversationId)?.llmOverride ?? null;
+            const effectiveProvider = convLlm?.provider || active.provider;
+            const effectiveModel = convLlm?.model || active.model;
+            capabilities = await getLlmCapabilities(port, effectiveProvider, effectiveModel).catch(() => null);
           }
         }
         if (!cancelled) {
@@ -601,12 +609,15 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
     const refresh = () => void loadStatus();
     window.addEventListener("focus", refresh);
     window.addEventListener("tlb:llm-config-changed", refresh);
+    // 对话内切换模型只写 conv index，不派发 llm-config-changed，得单独听。
+    window.addEventListener("tlb:conv-index-changed", refresh);
     return () => {
       cancelled = true;
       window.removeEventListener("focus", refresh);
       window.removeEventListener("tlb:llm-config-changed", refresh);
+      window.removeEventListener("tlb:conv-index-changed", refresh);
     };
-  }, []);
+  }, [selectedConversationId]);
 
   // 监听 Tauri 原生拖拽事件获取文件路径；DOM drag 事件不含路径，也不可靠
   useEffect(() => {
