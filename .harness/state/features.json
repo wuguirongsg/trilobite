@@ -2331,7 +2331,7 @@
       "id": "feat-voice-context-memory",
       "priority": "P1",
       "description": "语音当前项目上下文与历史记忆只读检索",
-      "acceptance": "项目/目标经Host校验，有界简报加按需recall及历史检索/原文回读；来源时间可追溯；scope失败不全库回退，跨项目明确范围，切换与撤权使缓存失效；不自动写长期记忆或B目标历史。",
+      "acceptance": "项目/目标资料与长期偏好按可信范围校验；语音历史默认覆盖全部项目及未绑定对话、不依赖当前项目，命中回读有会话所有权/TTL/源锚点校验，保留项目/会话/时间来源；项目切换不误撤销全局历史，文件等项目敏感缓存仍失效；不自动写长期记忆或B目标历史。",
       "depends_on": ["feat-voice-bounded-react"],
       "passes": false,
       "implementation_status": "experimental",

@@ -1,5 +1,7 @@
 # 决策索引
 
+[2026-10-30 10:15] FIX（experimental）按用户纠正语音历史默认全项目/未绑定，无Host/项目依赖且保留命中句柄/来源；实测定位mixed对话窗口误过滤及大源跳过，已修并显式partial。203后端、真实同查询0→5（两个项目及未绑定）和原文回读通过；sidecar重启后语音待验，passes不变，B账本及文件范围保留 → ../../docs/testing/2026-10-30-voice-global-history.md
+
 [2026-10-30 09:58] VERIFY 语音历史覆盖主Agent，并非仅B：开发元数据179主对话均有索引chunks，49未绑定被项目范围排除；新B正文独立账本未接。3次查询succeeded但结果未记录，不能断言具体空因；确认全库top-k后项目过滤可漏召回，旧Vault scope偏差仍待修。仅只读核对/记录，运行代码/真实索引/features不变 → ../../docs/testing/2026-10-30-voice-history-coverage-audit.md
 
 [2026-10-29 22:56] FIX（experimental）A项目回信误用B父对话绑定导致scope_changed/假blocked及重派；修全局B收信作用域，旧版本/阶段继续拦截。复审遵守登记期限、健康wait静默记账；真实记录420秒被进展提前至约70秒，当前TUI额度500/500。319组合/8实际工具桥及最终27专项通过，待重启原生接续；未改真实任务/额度/features或并行机器人外观 → ../../docs/testing/2026-10-29-companion-report-scope-and-review.md

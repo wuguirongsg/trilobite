@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-30] [用户·FIX/experimental] 明确机器人历史应查全部项目及未绑定对话，覆盖旧V05项目限制。已解除历史工具Host/当前项目依赖并保留来源/命中所有权；修mixed窗口被误滤、大于2MiB历史被跳过（上限16MiB+partial）。203后端通过，真实同查询从0到5命中，含两个项目及未绑定，并成功回读。重启sidecar后原生待验，passes不变；B独立账本/其他文件范围不扩大。见 `docs/testing/2026-10-30-voice-global-history.md`。
+
 - [2026-10-30] [用户·VERIFY/待修] 语音历史查不到。确认包括主Agent，开发数据179条主对话均有正数索引chunks（130绑定/49未绑定），9条B仅1旧JSON正文，新B账本未接；3次最近历史查询succeeded，日志无query/results不能确定具体空因。当前项目限定排除未绑定/跨项目，且全库top-k后过滤项目存在漏召回；Host旧Vault scope与实际工作区差异仍待修。只读核对/记录，不改真实数据或运行代码。见 `docs/testing/2026-10-30-voice-history-coverage-audit.md`。
 
 - [2026-10-29] [用户·FIX/experimental] 修复A项目任务回信被全局B父对话绑定误判并置blocked，保留任务版本/阶段校验；普通工具进展遵守登记复审期限，健康wait仅内部记账，状态/用户要求/干预仍公开。真实账本确认同节点重派、420秒复审被提前至约70秒；319组合/8实际工具桥及最终27专项通过。需重启原生验证，当前TUI目标工具额度500/500须更新规则后接续；未重放旧结果或修改真实目标/features。见 `docs/testing/2026-10-29-companion-report-scope-and-review.md`。
