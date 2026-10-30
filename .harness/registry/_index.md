@@ -1,5 +1,7 @@
 # 决策索引
 
+[2026-10-30 10:51] DECISION（proposed）讨论伙伴整机感知/操作与同步讲解，以PPT为候选验证场景；建议感知/控制/语音并行、播放时钟触发指向及执行前校验画面版本。核对官方能力，延迟仅估算未实测；未授权实施/采集，不改运行代码/Sprint/features → decisions/2026-10-30-desktop-live-narration-feasibility.md
+
 [2026-10-30 10:44] FIX（experimental）语音格式符号/表情噪声：实时队列前及共享TTS入口清理Markdown星号/装饰emoji、纯符号不合成，伙伴字幕/语音同稿；保留正文/数字单位/常见数学与流式首句，不改原聊天。236后端通过，真实听感待重启sidecar验证；未改features/并行外观 → ../../docs/testing/2026-10-30-voice-speech-text.md
 
 [2026-10-30 10:15] FIX（experimental）按用户纠正语音历史默认全项目/未绑定，无Host/项目依赖且保留命中句柄/来源；实测定位mixed对话窗口误过滤及大源跳过，已修并显式partial。203后端、真实同查询0→5（两个项目及未绑定）和原文回读通过；sidecar重启后语音待验，passes不变，B账本及文件范围保留 → ../../docs/testing/2026-10-30-voice-global-history.md

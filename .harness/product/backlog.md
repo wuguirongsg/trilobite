@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-30] [用户·DESIGN/proposed] 伙伴整机屏幕感知、鼠标操作/指向及同步语音讲解，以PPT演示为首个候选场景；讨论并行感知/执行/语音、音频时钟同步和陈旧动作阻断。延迟仅工程预算，尚未实测、未授权实施或采集，不改变Sprint/features。见 `.harness/registry/decisions/2026-10-30-desktop-live-narration-feasibility.md`。
+
 - [2026-10-30] [用户·FIX/experimental] 伙伴/机器人将格式符号/表情读成一串“星星”。确认正文→TTS缺确定性清理，已在实时分句/共享合成入口及伙伴字幕统一去常见Markdown与装饰emoji，纯符号不合成，保留正文/单位/常见数学，不改原聊天。236后端通过，真实云TTS听感待重启sidecar短测；features不变。见 `docs/testing/2026-10-30-voice-speech-text.md`。
 
 - [2026-10-30] [用户·FIX/experimental] 明确机器人历史应查全部项目及未绑定对话，覆盖旧V05项目限制。已解除历史工具Host/当前项目依赖并保留来源/命中所有权；修mixed窗口被误滤、大于2MiB历史被跳过（上限16MiB+partial）。203后端通过，真实同查询从0到5命中，含两个项目及未绑定，并成功回读。重启sidecar后原生待验，passes不变；B独立账本/其他文件范围不扩大。见 `docs/testing/2026-10-30-voice-global-history.md`。
