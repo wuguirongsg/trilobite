@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-30] [用户·FIX/experimental] 伙伴/机器人将格式符号/表情读成一串“星星”。确认正文→TTS缺确定性清理，已在实时分句/共享合成入口及伙伴字幕统一去常见Markdown与装饰emoji，纯符号不合成，保留正文/单位/常见数学，不改原聊天。236后端通过，真实云TTS听感待重启sidecar短测；features不变。见 `docs/testing/2026-10-30-voice-speech-text.md`。
+
 - [2026-10-30] [用户·FIX/experimental] 明确机器人历史应查全部项目及未绑定对话，覆盖旧V05项目限制。已解除历史工具Host/当前项目依赖并保留来源/命中所有权；修mixed窗口被误滤、大于2MiB历史被跳过（上限16MiB+partial）。203后端通过，真实同查询从0到5命中，含两个项目及未绑定，并成功回读。重启sidecar后原生待验，passes不变；B独立账本/其他文件范围不扩大。见 `docs/testing/2026-10-30-voice-global-history.md`。
 
 - [2026-10-30] [用户·VERIFY/待修] 语音历史查不到。确认包括主Agent，开发数据179条主对话均有正数索引chunks（130绑定/49未绑定），9条B仅1旧JSON正文，新B账本未接；3次最近历史查询succeeded，日志无query/results不能确定具体空因。当前项目限定排除未绑定/跨项目，且全库top-k后过滤项目存在漏召回；Host旧Vault scope与实际工作区差异仍待修。只读核对/记录，不改真实数据或运行代码。见 `docs/testing/2026-10-30-voice-history-coverage-audit.md`。
