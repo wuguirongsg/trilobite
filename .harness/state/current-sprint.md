@@ -3,7 +3,7 @@
 **阶段**：实时语音工具与 B 调度增量（2026-10-29 BUILD；伙伴原计划保留）。
 **目标**：分离插话与工具取消，接入有界ReAct只读查询、同源上下文/记忆、异步B委托与非抢话结果回报，保持现有日常语音可用。
 **默认 Session 阶段**：BUILD。
-**本次计划**：`docs/design/2026-10-29-voice-tools-and-b-orchestration.md`；用户已授权并实施阶段1及阶段2首版（V01–V04 experimental）；V05按用户要求接入阶段3所需12种只读资料/上下文/记忆工具（首版experimental），V06–V08尚未实施。状态以features.json为准，不因代码交付而标完成。
+**本次计划**：`docs/design/2026-10-29-voice-tools-and-b-orchestration.md`；用户已授权并实施阶段1及阶段2首版（V01–V04 experimental）；V05按用户要求接入阶段3所需12种只读资料/上下文/记忆工具（首版experimental），V06/V07语音独立委托、用户控制及空闲通知首版已接入（experimental），V08原生组合待用户参与验收。状态以features.json为准，不因代码交付而标完成。
 **阶段1交付（14:00历史记录，experimental）**：V01独立async查询/元数据恢复、V02语音session/轮次与插话取消分离已接线；138后端/97前端、TS及生产构建通过，真实子进程清理和路由竞态有证据。当时剩余的实际工具/worker已由下方阶段2补入，原生组合仍待验，V01/V02保持false；见 `docs/testing/2026-10-29-voice-tool-lifecycle.md`。
 **阶段2交付（experimental）**：V03目录/文件/网络/时间及固定只读Git/pwd worker、V04短程结构化ReAct与查询回执/慢任务续答已接入。178后端/98前端、TS及生产构建通过；真实文件/Git/进程子树回收有证据，模型/网络供应商用替身，原生组合待完整重启短测。所有passes保持原值；下一步先按 `docs/testing/2026-10-29-voice-readonly-react.md` 验证当前项目查询与插话，再做V05同源记忆；B入口仍待V06。
 
@@ -14,6 +14,8 @@
 **阶段3应用操作增量（experimental）**：用户授权接齐5项应用工具；新增应用状态和三类导航，配置感知不再要求项目。复用Host动作/回执/审计，按实际工作区projectId固定文件打开、未保存/过期/切换保护、同意图与在途提交去重，插话不回滚已提交操作。200后端/30前端/10Rust及TS/生产UI/Host构建通过，原生语音导航待完整重启，新增feat-voice-app-control保持false；见 `docs/testing/2026-10-29-voice-app-control.md`。
 
 **2026-10-30用户纠正/FIX（experimental）**：机器人历史不限定项目，默认跨全部项目和未绑定对话，无Host/项目依赖；保留命中句柄与来源，项目切换不使全局历史失效。修mixed窗口误过滤及大历史静默跳过；203后端和真实本机5命中（含未绑定/不同项目）及原文回读通过。重启sidecar后原生语音短测，passes不变，文件范围/B账本原边界保留；见 `docs/testing/2026-10-30-voice-global-history.md`。此条覆盖上方旧历史范围描述。
+
+**阶段4首版（2026-10-30 BUILD，experimental）**：已接list_projects、b_delegate/b_task_status/b_followup/b_task_control；Host独立语音委托会话及共用用户入口、持久幂等回执/晚创建task映射、原用户暂停恢复及revision、B公开回复空闲播报/播放ack/重连不重播。范围为语音委托，不接管已有自驱目标；补充交B核对，已有A任务才可控制，不假报整个B调查轮已停。自动检查及UI/Host构建通过，V06/V07仍false，V08待真实麦克风/模型/B-A验收；完整重启最新Host/sidecar/UI后按`docs/testing/2026-10-30-voice-b-orchestration.md`组合步骤测试。未启停真实任务/目标，未改并行外观。
 
 ## 伙伴原计划与并行工作交接
 

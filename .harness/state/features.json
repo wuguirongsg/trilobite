@@ -2345,9 +2345,10 @@
       "acceptance": "明确委托走可信用户消息适配，返回持久幂等回执并关联B会话及后续task/revision；提交与插话竞态不重复派单；查询不打断执行，修订/停止/恢复沿既有权限版本语义，多个候选需澄清；日常语音不逐句写B目标历史。",
       "depends_on": ["feat-voice-context-memory"],
       "passes": false,
-      "implementation_status": "planned",
+      "implementation_status": "experimental",
       "plan": "docs/design/2026-10-29-voice-tools-and-b-orchestration.md",
-      "plan_task": "V06"
+      "plan_task": "V06",
+      "evidence": "docs/testing/2026-10-30-voice-b-orchestration.md"
     },
     {
       "id": "feat-voice-task-notifications",
@@ -2356,9 +2357,10 @@
       "acceptance": "工具/B公开结果按事件游标去重，当前意图/项目/阶段有效时在空闲安全时机回报；用户讲话时不抢播，取消或旧结果不复活；语音关闭B继续，重开可查账本但不自动重播历史通知或重派任务。",
       "depends_on": ["feat-voice-b-task-bridge"],
       "passes": false,
-      "implementation_status": "planned",
+      "implementation_status": "experimental",
       "plan": "docs/design/2026-10-29-voice-tools-and-b-orchestration.md",
-      "plan_task": "V07"
+      "plan_task": "V07",
+      "evidence": "docs/testing/2026-10-30-voice-b-orchestration.md"
     },
     {
       "id": "feat-voice-tools-orchestration-verify",

@@ -1,5 +1,7 @@
 # 决策索引
 
+[2026-10-30 11:50] DONE（experimental）语音阶段4接独立B委托/进度/补充/版本化用户控制，Host可信入口与持久幂等回执，B公开回复空闲播报/播放ack/重开不重播；281后端/94前端/23Rust及TS/UI/Host构建通过，本轮UI快照另隔离构建通过。V06/V07仍false、V08待用户原生验收；不接管既有目标/不动真实任务，保留并行气泡 → sessions/2026-10-30-1150.md
+
 [2026-10-30 10:51] DECISION（proposed）讨论伙伴整机感知/操作与同步讲解，以PPT为候选验证场景；建议感知/控制/语音并行、播放时钟触发指向及执行前校验画面版本。核对官方能力，延迟仅估算未实测；未授权实施/采集，不改运行代码/Sprint/features → decisions/2026-10-30-desktop-live-narration-feasibility.md
 
 [2026-10-30 10:44] FIX（experimental）语音格式符号/表情噪声：实时队列前及共享TTS入口清理Markdown星号/装饰emoji、纯符号不合成，伙伴字幕/语音同稿；保留正文/数字单位/常见数学与流式首句，不改原聊天。236后端通过，真实听感待重启sidecar验证；未改features/并行外观 → ../../docs/testing/2026-10-30-voice-speech-text.md

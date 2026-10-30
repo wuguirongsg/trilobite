@@ -41,7 +41,7 @@
 - `cd sidecar && .venv/bin/python -m pytest tests/test_voice* tests/test_companion_messages.py -q`：281通过。
 - `cd ui && npx vitest run src/lib/voice src/components/companion/voiceSession.test.ts src/components/companion/useCompanionVoiceSession.test.tsx --silent`：94通过；目录刷新增量后14定向通过。
 - `cd src-tauri && cargo test --lib commands::conv_history::tests -- --test-threads=1`：23通过，含真实临时Host项目库/索引的注册隔离、稳定ID、绑定冻结和未知项目拒绝。
-- TypeScript、生产UI、Host lib及bin构建通过；原有构建warning保留。
+- TypeScript、生产UI、Host lib及bin构建通过；原有构建warning保留。并行气泡开发后，另从本轮暂存快照导出隔离UI再次完成TypeScript/生产构建（`/tmp/trilobite-voice-b-isolated-build.log`），不把并行未提交外观代码纳入本轮提交。
 
 未操作用户真实B目标/任务，未调用付费模型或麦克风，自动测试不能代替下面的原生验收。
 
