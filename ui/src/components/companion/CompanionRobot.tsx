@@ -949,8 +949,9 @@ function ScreenFace({ mood, screenRef, pressedRef, pointerRef, hoveredRef, activ
     [geometry, surface],
   );
 
-  useFrame((state) => {
-    const elapsed = state.clock.getElapsedTime();
+  useFrame(() => {
+    // R3F 在 never/always 切换时会归零 clock；绘制节流和入场起点必须共用连续时钟。
+    const elapsed = performance.now() / 1000;
     const current = moodRef.current;
     const key = `${current.state}:${current.attention}`;
     if (noticeRef.current.key !== key) noticeRef.current = { key, since: elapsed };
@@ -1072,8 +1073,8 @@ function RobotShell({
     [geometries],
   );
 
-  useFrame((state) => {
-    const elapsed = reducedMotion ? 0 : state.clock.getElapsedTime();
+  useFrame(() => {
+    const elapsed = reducedMotion ? 0 : performance.now() / 1000;
     const palette = ledPalette(mood.emotion);
 
     const group = groupRef.current;
