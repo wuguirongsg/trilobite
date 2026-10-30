@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-30] [用户·VERIFY/confirmed待修] 桌面机器人长时间运行、合盖再开后表情冻结：`CompanionRobot.tsx` 的 visibilitychange 切 Canvas frameloop never/always，实际依赖 R3F 8.18 会归零 clock.elapsedTime，但 ScreenFace 的 paintedAtRef 保留旧值；`elapsed - paintedAtRef < 1/30` 持续跳过纹理重绘。用实际 R3F store/时钟模拟已运行7200秒并切换帧循环，确认恢复后时钟约0秒、随后7199秒仍被跳过，预计冻结约7200秒；通知/语音入场起点也使用该可重置时钟，修复须同时核对。用户真实合盖事件链及GPU恢复尚未实机取证；本轮仅排查记录，不改运行代码/真实任务/features。建议改用不随帧循环归零的绘制时基或检测回退并同步重置全部相关起点，补隐藏/恢复回归。
+
 - [2026-10-30] [用户·FIX/experimental] 已按TUI路线审计修复：Host finish immediate事务、持久完成回执/重试及旧written租约对账；A先筛工具后裁剪、保留尾部/原seq/版本与B历史验证；相同流程no-op，变更后保留completed并先原子复审/重排持久DAG，不绕过暂停或未对账任务。339后端组合/8实际桥/15Rust及最终12专项通过、Host构建成功，真实快照53→32证据（原0）。未动真实任务/额度及在途TUI文件，需完整加载新Host/sidecar验证B实际接续与减少重复，features不变。见 `docs/testing/2026-10-30-companion-continuation-repairs.md`。
 
 - [2026-10-30] [用户·VERIFY/confirmed待修] TUI A/B路线审计：53run/657工具中有48条pytest shell（非全无效）；临时库复现A证据先截SSE尾32导致53真实回执→自动上下文0、相同流程新revision也重开completed、写入后finish409只试一次留下written租约（真实A六次busy重试）。v2路线改独立启动器但7节点仍Host必经旧DAG、新任务挂旧核验节点；每轮全量验证缺版本复用。当前额度已5000、12:03 A恢复实现并达83测试，不能继续归因500阻塞。仅审计/三项复现，未改运行代码/真实状态/features或TUI变更。见 `docs/testing/2026-10-30-companion-tui-route-audit.md`。
