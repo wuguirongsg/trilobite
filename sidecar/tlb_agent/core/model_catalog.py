@@ -325,7 +325,9 @@ _CATALOG: tuple[ModelSpec, ...] = (
     ModelSpec("openai", "gpt-[56]*", "chat", OPENAI_REASONING),
     _fallback("openai", "chat", "兜底：Chat Completions"),
     # ── deepseek（官方 API）────────────────────────────────────────────────
-    ModelSpec("deepseek", "deepseek*flash*", "chat", DEEPSEEK_VARIABLE),
+    ModelSpec("deepseek", "deepseek*flash*", "chat", DEEPSEEK_VARIABLE,
+              context_window_tokens=1_048_576,
+              note="1,048,576 = 2^20，官方模型卡/技术报告确认（2026-10-17 V4.1 Flash 更新）"),
     ModelSpec("deepseek", "deepseek*pro*", "chat", DEEPSEEK_VARIABLE),
     ModelSpec("deepseek", "deepseek-r1*", "chat", DEEPSEEK_R1),
     _fallback("deepseek", "chat", "兜底：Chat Completions"),
@@ -344,7 +346,8 @@ _CATALOG: tuple[ModelSpec, ...] = (
     ModelSpec("opencode", "qwen3.7-*", "messages", note=_OPENCODE_DOC),
     ModelSpec("opencode", "qwen3.8-*", "messages", note=_OPENCODE_DOC),
     ModelSpec("opencode", "union-alpha*", "messages", note="历史条目，官方端点表已不再列出"),
-    ModelSpec("opencode", "deepseek*flash*", "chat", DEEPSEEK_VARIABLE, note=_OPENCODE_DOC),
+    ModelSpec("opencode", "deepseek*flash*", "chat", DEEPSEEK_VARIABLE,
+              context_window_tokens=1_048_576, note=_OPENCODE_DOC),
     ModelSpec("opencode", "deepseek*pro*", "chat", DEEPSEEK_VARIABLE, note=_OPENCODE_DOC),
     # 以下 chat 模型按官方端点表逐个列出：新模型若未收录，应显式走兜底而不是被
     # 宽泛通配符悄悄当成 chat（这正是 gemini 那次 400 的成因）。

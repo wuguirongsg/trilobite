@@ -21,6 +21,26 @@ _BUILTIN_CONTEXT_WINDOWS: dict[tuple[str, str], int] = {
 }
 
 
+def catalog_context_window(provider: str, model: str) -> int | None:
+    """模型目录里已核实的上下文窗口（按 provider + 模型名通配匹配）。
+
+    聚合网关会把同一模型换一个名字暴露（``deepseek-flash`` →
+    ``deepseek-v4.1-flash``），所以这里走 :func:`resolve_model_spec` 的通配匹配，
+    而不是要求精确的 provider/model 组合。兜底条目本身没有窗口数据，返回 None——
+    宁可不显示，也不编一个数。
+    """
+    # 延迟导入：context_usage 被 agents 早期导入，避免目录模块初始化顺序影响启动。
+    from tlb_agent.core.model_catalog import resolve_model_spec
+
+    try:
+        resolved = resolve_model_spec(provider or "", model or "")
+    except Exception:  # 目录异常不得阻断用量统计
+        return None
+    if resolved.is_fallback:
+        return None
+    return resolved.spec.context_window_tokens
+
+
 def resolve_context_window(
     provider: str,
     model: str,
@@ -32,6 +52,9 @@ def resolve_context_window(
         return manual_override
     if local_runtime_window:
         return local_runtime_window
+    catalog = catalog_context_window(provider, model)
+    if catalog:
+        return catalog
     return _BUILTIN_CONTEXT_WINDOWS.get((provider.strip().lower(), model.strip().lower()))
 
 
