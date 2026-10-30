@@ -41,6 +41,12 @@ function nextFrame(): Promise<void> {
 type WindowMode = "expanded" | "compact";
 const MODE_STORAGE_KEY = "companion:window-mode";
 
+/**
+ * 挂件窗口的宽高比：与宿主 `COMPANION_COMPACT_SIZE`（118×102）保持一致。
+ * 挂件态受系统级等比约束，所以这个比例本身就是「窗口还在挂件态」的判据。
+ */
+const COMPANION_ASPECT = 118 / 102;
+
 /** 宿主返回的屏幕度量：物理像素，机器人矩形在气泡态下仍是进入前的那一块。 */
 interface ScreenMetrics {
   robot: { x: number; y: number; width: number; height: number };
@@ -120,9 +126,21 @@ export default function CompanionWindow() {
    * dismissedRef 记下「关掉那一刻已经说完几条助手回复」，只有这样新的回复才会再把它弹出来。
    */
   const [bubble, setBubble] = useState<BubbleLayout | null>(null);
+  /**
+   * 气泡布局的真值副本：异步打开要跨两帧 rAF，只有 ref 能在这期间回答
+   * 「布局还在不在」。状态与 ref 必须一起写，否则会差一帧。
+   */
+  const bubbleRef = useRef<BubbleLayout | null>(null);
+  const setBubbleLayout = useCallback((next: BubbleLayout | null) => {
+    bubbleRef.current = next;
+    setBubble(next);
+  }, []);
+  /** 每次开/关都换一个令牌：在路上的那一次打开发现自己过期就不再去放大窗口。 */
   const dismissedRef = useRef(0);
   const messagesRef = useRef(voice.messages);
   messagesRef.current = voice.messages;
+  const touchVoice = voice.touch;
+
 
   /**
    * 语音状态不再用文字徽标常驻：屏幕里的三态图形已经说明了「在听/在想/在说」，
@@ -141,8 +159,16 @@ export default function CompanionWindow() {
   }, [voice.error]);
 
   const openBubble = useCallback(async () => {
-    if (mode !== "compact") return;
+    if (mode !== "compact" || bubbleRef.current) return;
     try {
+      // 上一版竞态可能把窗口留在放大态（窗口放大了、气泡却没留下）：这里先按挂件复原一次。
+      // 不复原的话，下面测到的「机器人矩形」就是那整块放大窗口，机器人只会继续被放大。
+      // 挂件态受 118:102 的等比约束，只有异常态才会脱离这个比例。
+      const viewportAspect = window.innerWidth / Math.max(1, window.innerHeight);
+      if (Math.abs(viewportAspect - COMPANION_ASPECT) > 0.08) {
+        await invoke("set_companion_bubble_frame", { frame: null }).catch(() => {});
+        await nextFrame();
+      }
       const metrics = await invoke<ScreenMetrics>("get_companion_screen_metrics");
       const scale = metrics.scaleFactor > 0 ? metrics.scaleFactor : 1;
       const robot = {
@@ -165,13 +191,21 @@ export default function CompanionWindow() {
       );
       // 位置由机器人的屏幕矩形反推：放大窗口后机器人一格都不该动。
       const position = bubbleWindowPosition(metrics.robot, frame, scale);
-      setBubble({
+      const layout: BubbleLayout = {
         side: placement.side,
         frame,
         robotSize: { width: robot.width, height: robot.height },
         bubbleSize: placement.size,
-      });
+      };
+      // 打开气泡本身就是一次用户活动：未开始语音时 lastActivityAt 还是上一轮清零后的 0，
+      // 气泡自己的 30 秒空闲判据会立刻把它收掉，看起来就是「点了没反应」。
+      touchVoice();
+      setBubbleLayout(layout);
       await nextFrame();
+      // 这两帧里气泡可能已经被关掉（或又开了一次）：布局不在就不要放大窗口，
+      // 否则会留下一块放大的透明窗口，而挂件态的机器人是铺满窗口渲染的——
+      // 用户看到的就是「机器人被放大几倍，而且没有气泡」。
+      if (bubbleRef.current !== layout) return;
       await invoke("set_companion_bubble_frame", {
         frame: {
           width: frame.size.width,
@@ -182,10 +216,12 @@ export default function CompanionWindow() {
       });
     } catch (error) {
       console.warn("[companion] 气泡打开失败", error);
-      // 窗口没放大就别留着气泡：否则机器人会被裁在缩小后的窗口里。
-      setBubble(null);
+      // 窗口可能已经放大了一半（set_size 成功、后面某步失败）：先按挂件复原再撤布局，
+      // 不然机器人会被留在一块放大的窗口里。
+      await invoke("set_companion_bubble_frame", { frame: null }).catch(() => {});
+      setBubbleLayout(null);
     }
-  }, [mode]);
+  }, [setBubbleLayout, mode, touchVoice]);
 
   const closeBubble = useCallback(async () => {
     dismissedRef.current = assistantCount(messagesRef.current);
@@ -195,8 +231,8 @@ export default function CompanionWindow() {
     } catch (error) {
       console.warn("[companion] 气泡收起失败", error);
     }
-    setBubble(null);
-  }, []);
+    setBubbleLayout(null);
+  }, [setBubbleLayout]);
 
   const enterCompact = useCallback(async () => {
     storeMode("compact");
@@ -227,9 +263,18 @@ export default function CompanionWindow() {
     void openBubble();
   }, [voice.messages, mode, bubble, openBubble]);
 
-  // 会话结束（点机器人收掉、切走语音所有权、出错）就收气泡：没有内容可看了。
+  /**
+   * 会话结束（点机器人收掉、切走语音所有权、出错）就收气泡：没有内容可看了。
+   *
+   * 判据必须是「刚刚从活动变回空闲」，而不是「当前没有会话」——从屏幕菜单打开气泡时
+   * 用户还没开始听，按后者会在打开的同一次提交里就把它关掉：窗口已经放大，
+   * 气泡却没了，挂件态的机器人于是铺满整块放大窗口，看起来就是被放大几倍。
+   */
+  const voiceWasActive = useRef(voiceActive);
   useEffect(() => {
-    if (bubble && !voiceActive) void closeBubble();
+    const ended = voiceWasActive.current && !voiceActive;
+    voiceWasActive.current = voiceActive;
+    if (ended && bubble) void closeBubble();
   }, [voiceActive, bubble, closeBubble]);
 
   useEffect(() => {
