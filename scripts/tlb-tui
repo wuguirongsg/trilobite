@@ -1,0 +1,26 @@
+#!/bin/sh
+# Trilobite 主智能体 · 终端界面：一条命令进 TUI。
+#
+#   ./scripts/tlb-tui                 复用运行中的实例，没有就自起独立 sidecar
+#   ./scripts/tlb-tui --no-reuse      强制自起独立实例
+#   ./scripts/tlb-tui --help          全部参数
+#
+# 这里只是薄壳：定位 sidecar 的 venv 解释器，然后 exec 到
+# `python -m tlb_agent.tui.launcher`（真正的逻辑在
+# sidecar/tlb_agent/tui/launcher.py，可被单测直接 import）。
+set -eu
+
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+repo=$(CDPATH= cd -- "$here/.." && pwd)
+
+py="$repo/sidecar/.venv/bin/python"
+if [ ! -x "$py" ]; then
+    py=$(command -v python3 2>/dev/null || true)
+fi
+if [ -z "${py:-}" ]; then
+    echo "[tlb-tui] 找不到 Python 解释器：请先创建 sidecar/.venv，或把 python3 放进 PATH。" >&2
+    exit 1
+fi
+
+cd "$repo/sidecar"
+exec "$py" -m tlb_agent.tui.launcher "$@"

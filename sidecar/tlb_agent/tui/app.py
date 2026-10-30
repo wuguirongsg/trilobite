@@ -34,7 +34,7 @@ from textual.widgets import Button, Collapsible, Input, Markdown, Static
 from . import __version__
 from .client import ServerError, TuiClient, tool_output_text
 from .instance import Instance
-from .render import clip, extract_surface, surface_text, tool_params_text
+from .render import clip, extract_surface, host_only_hint, surface_text, tool_params_text
 from .sessions import Session, SessionError, SessionStore
 
 HISTORY_TAIL = 12
@@ -985,6 +985,13 @@ class TrilobiteTui(App[None]):
             await self._transcript().mount(card)
         card.finish(clip(text), failed=failed, diff=diff_counts(text))
         self._scroll_end()
+
+        # 独立模式（没有 Host）下，Host 中介工具必然失败。给一行「回 GUI」，
+        # 而不是把连接错误原样丢在卡片里让用户自己猜。
+        if failed:
+            hint = host_only_hint(name, text)
+            if hint:
+                await self._system_line(hint)
 
         surface = extract_surface(event.get("output"))
         if surface is not None:

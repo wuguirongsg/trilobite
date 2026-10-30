@@ -316,6 +316,51 @@ def extract_surface(tool_output: Any) -> dict | None:
     return surface if isinstance(surface, dict) else None
 
 
+#: Host 中介工具 → 终端里给用户看的能力名。这些工具的执行体在 Host（Rust）侧：
+#: 截屏/摄像头要走桌面会话，A2UI 原生渲染要有浏览器，app 控制/数据库/项目工作区要走
+#: Host 的受管通道。独立 sidecar 没有 Host token，它们必然失败——但用户不该只看到
+#: 一段连接错误，应该看到「回 GUI」这一句。
+HOST_ONLY_TOOLS: dict[str, str] = {
+    "capture_screen": "截屏",
+    "inspect_screen": "截屏",
+    "capture_camera": "摄像头",
+    "inspect_camera": "摄像头",
+    "open_view": "打开应用页面",
+    "get_app_state": "读取应用状态",
+    "open_settings_tab": "打开设置页",
+    "open_workspace_file": "打开工作区文件",
+    "get_app_config": "读取应用配置",
+    "render_ui": "A2UI 原生渲染",
+}
+
+#: 兜底：不认识的工具，靠错误文本认出「这是 Host 侧不可达」。
+HOST_FAILURE_MARKERS: tuple[str, ...] = (
+    "TLB_HOST_TOKEN",
+    "host_client",
+    "Host 未",
+    "Host 不可用",
+    "无法连接 Host",
+    "host 不可用",
+    "host_unavailable",
+    "host not available",
+    "ConnectError",
+    "Connection refused",
+)
+
+
+def host_only_hint(tool_name: str, output: str) -> str | None:
+    """Host 中介工具失败时的一行降级说明；不是这类失败则返回 ``None``。
+
+    调用方只在 ``tool_end`` 判定为失败时调用，所以这里不必再判断成败。
+    """
+    label = HOST_ONLY_TOOLS.get(tool_name)
+    if label is None:
+        if not any(marker in (output or "") for marker in HOST_FAILURE_MARKERS):
+            return None
+        label = "该能力"
+    return f"终端独立模式不支持{label}，请回 GUI。"
+
+
 def tool_params_text(params: Any) -> str:
     """工具入参的一行摘要（卡片标题用）。"""
     if not isinstance(params, dict) or not params:
