@@ -14,6 +14,7 @@ from tlb_agent.core.inference import InferenceOptions
 from tlb_agent.core.llm import get_llm, LLMConfigError
 from .models import DialogueRequest, SpeechFragment, VoiceError
 from .providers import synthesize_stream
+from .speech_text import spoken_text
 
 logger = logging.getLogger(__name__)
 
@@ -26,7 +27,10 @@ PROMPT = """你是小 T，正在和用户实时语音对话。直接用简短自
 
 def take_sentence(buffer: str, *, final: bool = False, first: bool = False) -> tuple[str, str]:
     for index, char in enumerate(buffer):
-        if char in "。！？!?；;\n" or (index >= (2 if first else 7) and char in "，,:：") or index >= (23 if first else 79):
+        # A length cut must not split a number/identifier/arithmetic token and
+        # leave its operator isolated for the next TTS phrase.
+        token_char = (char.isascii() and (char.isalnum() or char in "*_~`.+-/=%()")) or char in "×÷−"
+        if char in "。！？!?；;\n" or (index >= (2 if first else 7) and char in "，,:：") or (index >= (23 if first else 79) and not token_char):
             return buffer[:index + 1].strip(), buffer[index + 1:]
     return (buffer.strip(), "") if final else ("", buffer)
 
@@ -69,6 +73,12 @@ async def reply_events(req: DialogueRequest, service):
         buffer, total = "", 0
         buffer_kind = "answer"
         emitted = 0
+        async def enqueue(text: str, kind: str):
+            nonlocal emitted
+            text = spoken_text(text)
+            if text:
+                await sentences.put((text, kind))
+                emitted += 1
         async def plain_text():
             stream = llm.astream(messages)
             try:
@@ -87,9 +97,8 @@ async def reply_events(req: DialogueRequest, service):
                 text = fragment.text
                 if fragment.kind != buffer_kind:
                     if buffer.strip():
-                        await sentences.put((buffer.strip(), buffer_kind))
+                        await enqueue(buffer.strip(), buffer_kind)
                         buffer = ""
-                        emitted += 1
                     buffer_kind = fragment.kind
                 if text.strip() and fragment.kind == "answer" and public_text_ms is None:
                     public_text_ms = int((time.monotonic() - started) * 1000)
@@ -105,11 +114,10 @@ async def reply_events(req: DialogueRequest, service):
                         break
                     buffer = rest
                     if sentence:
-                        await sentences.put((sentence, buffer_kind))
-                        emitted += 1
+                        await enqueue(sentence, buffer_kind)
             if buffer.strip():
-                await sentences.put((buffer.strip(), buffer_kind))
-            if not total:
+                await enqueue(buffer.strip(), buffer_kind)
+            if not emitted:
                 raise VoiceError("empty_reply", "模型没有返回可朗读内容，请重试", 502)
             await sentences.put(None)
         finally:

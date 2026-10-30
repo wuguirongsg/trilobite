@@ -139,6 +139,10 @@ class DoubaoAsr:
 
 async def synthesize_stream(key: str, config, text: str, *, tone: str = "自然", client: httpx.AsyncClient | None = None):
     """Yield validated PCM16 chunks as they arrive; legacy WAV callers collect below."""
+    from .speech_text import spoken_text
+    text = spoken_text(text)
+    if not text:
+        raise VoiceError("empty_text", "没有可朗读的正文", 400)
     headers = {"X-Api-Key": key, "X-Api-Resource-Id": config.tts_resource_id,
                "X-Api-Request-Id": str(uuid.uuid4())}
     body = {"user": {"uid": "trilobite"}, "req_params": {

@@ -66,6 +66,51 @@ def test_audio_starts_before_llm_finishes_and_only_public_text_is_spoken(service
     asyncio.run(exercise())
 
 
+def test_fragmented_formatting_is_cleaned_before_captions_and_tts_without_waiting_for_completion(service, monkeypatch):
+    async def exercise():
+        finish = asyncio.Event()
+        async def astream(_messages):
+            for text in ('*', '*你', '好', '**', '⭐⭐', '。'):
+                yield SimpleNamespace(content=text)
+            await finish.wait()
+            yield SimpleNamespace(content='第二句正常。')
+        monkeypatch.setattr(module, 'get_llm', lambda *_args, **_kwargs: SimpleNamespace(astream=astream))
+        spoken = []
+        async def audio(_key, _config, text, **_kwargs):
+            spoken.append(text)
+            yield b'\x01\x00'
+        monkeypatch.setattr(module, 'synthesize_stream', audio)
+        stream = module.reply_events(request(), service)
+        first = await anext(stream)
+        assert first['type'] == 'sentence' and first['text'] == '你好。'
+        assert not finish.is_set()
+        assert (await anext(stream))['type'] == 'audio'
+        finish.set()
+        events = [event async for event in stream]
+        assert spoken == ['你好。', '第二句正常。']
+        assert events[-1]['type'] == 'done'
+    asyncio.run(exercise())
+
+
+def test_decoration_only_phrase_never_reaches_tts_and_math_stays_intact(service, monkeypatch):
+    async def exercise():
+        async def astream(_messages):
+            for text in ('***\n', '⭐' * 30 + '\n', '说明' * 11 + '2', '*', '3=6。'):
+                yield SimpleNamespace(content=text)
+        monkeypatch.setattr(module, 'get_llm', lambda *_args, **_kwargs: SimpleNamespace(astream=astream))
+        spoken = []
+        async def audio(_key, _config, text, **_kwargs):
+            spoken.append(text)
+            yield b'\x01\x00'
+        monkeypatch.setattr(module, 'synthesize_stream', audio)
+        events = [event async for event in module.reply_events(request(), service)]
+        assert '2乘以3=6' in ''.join(spoken)
+        assert all('*' not in text and '⭐' not in text for text in spoken)
+        assert [event['text'] for event in events if event['type'] == 'sentence'] == spoken
+        assert events[-1]['type'] == 'done'
+    asyncio.run(exercise())
+
+
 @pytest.mark.parametrize("stage", ["llm", "tts"])
 def test_cancellation_closes_both_streams_including_blocked_workers(service, monkeypatch, stage):
     async def exercise():

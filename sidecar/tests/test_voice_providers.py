@@ -64,6 +64,17 @@ class Pieces(httpx.AsyncByteStream):
         self.closed = True
 
 
+def test_decoration_only_tts_rejected_before_upstream_request():
+    async def exercise():
+        def transport(_request):
+            raise AssertionError('Decoration-only text must not be sent to TTS')
+        async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as client:
+            with pytest.raises(VoiceError) as info:
+                await synthesize('test-secret', DoubaoConfig(), '⭐⭐***🎉', client=client)
+            assert info.value.code == 'empty_text'
+    asyncio.run(exercise())
+
+
 @pytest.mark.parametrize("tone,expected", [
     ("自然", "亲切自然"), ("疑问", "好奇和疑问"), ("惊喜", "惊喜"),
     ("轻松", "轻松舒展"), ("认真", "认真温和"), ("任意供应商指令", "亲切自然"),
@@ -88,7 +99,7 @@ def test_tts_v3_chunked_json_contract(tone, expected):
             return httpx.Response(200, stream=stream)
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as client:
-            output = await synthesize("test-secret", DoubaoConfig(), "你好", tone=tone, client=client)
+            output = await synthesize("test-secret", DoubaoConfig(), "**你好** ⭐🎉", tone=tone, client=client)
         with wave.open(io.BytesIO(output), "rb") as audio:
             assert (audio.getnchannels(), audio.getsampwidth(), audio.getframerate()) == (1, 2, 24000)
             assert audio.readframes(10) == pcm

@@ -299,7 +299,7 @@ def test_narration_api_caption_tone_and_audio_use_one_script(service, monkeypatc
         get_run=lambda _: SimpleNamespace(run_id="r1", conversation_id="c1", cancel_requested=False, status="running"),
         get_run_event=lambda *_: event))
     monkeypatch.setattr(module, "generate_expression", AsyncMock(return_value=SpokenExpression(
-        text="哦，找到了，我再看看具体内容。", tone="轻松")))
+        text="**哦，找到了**，我再看看具体内容。⭐", tone="轻松")))
     speech = AsyncMock(return_value=b"wav"); monkeypatch.setattr(service, "tts", speech)
     app = FastAPI(); app.include_router(routes.router)
     with TestClient(app) as client:

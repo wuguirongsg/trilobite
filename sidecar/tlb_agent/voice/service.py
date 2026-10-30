@@ -127,6 +127,8 @@ class VoiceService:
 
     async def tts(self, text: str, *, tone: str = "自然") -> bytes:
         self.require_ready()
+        from .speech_text import spoken_text
+        text = spoken_text(text)
         try:
             audio = await synthesize(self.settings.tlb_voice_doubao_api_key, self.config.doubao, text, tone=normalize_tone(tone))
         except VoiceError:
@@ -247,6 +249,10 @@ class VoiceService:
                     text, tone = script.text, script.tone
         try:
             if req.kind == "commentary" and not self.commentary_current(req, source):
+                return None
+            from .speech_text import spoken_text
+            text = spoken_text(text)
+            if not text:
                 return None
             audio = await self.tts(text, tone=tone)
             if req.kind == "commentary" and not self.commentary_current(req, source):
