@@ -670,15 +670,30 @@ describe("CompanionWorkspace", () => {
     expect(sidebar.querySelector("[aria-label='隐藏会话列表']")).toBeTruthy();
   });
 
-  it("minimizes the A pane into the B header taskbar and restores it from there", async () => {
+  it("switches A tasks from the B header dropdown and restores the pane from there", async () => {
+    // 一排任务按钮已改成下拉选择：任务多时只占固定宽度，不再横向挤掉头部（REQ-143）。
+    const task = (id: string): CompanionTask => ({
+      task_id: id, conversation_id: "companion:b:one", project_id: null, binding_version: null,
+      objective: `目标 ${id}`, success_signal: "给出证据", revision: 1, status: "queued",
+      created_at: 1_700_000_000,
+    });
+    mocks.listTasks.mockResolvedValue([task("task-1"), task("task-2")]);
     await act(async () => { root.render(<CompanionWorkspace />); await Promise.resolve(); });
     await act(async () => { await Promise.resolve(); });
 
     const sidebar = container.querySelector<HTMLElement>("[aria-label='与 B 的会话列表']")!;
-    // 任务栏常驻：每个 A 任务一个按钮，最小化后它仍是入口（REQ-143）。
-    const taskbar = container.querySelector<HTMLElement>("[aria-label='A 任务栏']")!;
-    expect(taskbar).toBeTruthy();
-    expect(taskbar.querySelectorAll(".companion-workspace__taskbar-item").length).toBeGreaterThan(0);
+    // 下拉常驻：最小化后它仍是入口（REQ-143）。
+    const dropdown = container.querySelector<HTMLSelectElement>("select[aria-label='选择 A 任务']")!;
+    expect(dropdown).toBeTruthy();
+    expect(Array.from(dropdown.options).map((option) => option.value)).toEqual(["task-1", "task-2"]);
+    expect(dropdown.value).toBe("task-1");
+
+    await act(async () => {
+      dropdown.value = "task-2";
+      dropdown.dispatchEvent(new Event("change", { bubbles: true }));
+      await Promise.resolve();
+    });
+    expect(container.querySelector("[aria-label='B 与 A 的任务对话']")!.textContent).toContain("目标 task-2");
 
     await act(async () => {
       container.querySelector<HTMLButtonElement>("[aria-label='最小化 A 执行台']")!.click();
@@ -688,8 +703,9 @@ describe("CompanionWorkspace", () => {
     // 最小化只收浮层，不动左栏。
     expect(sidebar.className).not.toContain("is-collapsed");
 
+    // 同任务再选不会触发 change，所以最小化后还有一个独立的展开入口。
     await act(async () => {
-      taskbar.querySelector<HTMLButtonElement>(".companion-workspace__taskbar-item")!.click();
+      container.querySelector<HTMLButtonElement>("[aria-label='展开 A 执行台']")!.click();
       await Promise.resolve();
     });
     expect(container.querySelector("[aria-label='B 与 A 的任务对话']")).toBeTruthy();

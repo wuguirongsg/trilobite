@@ -983,18 +983,21 @@ export default function CompanionWorkspace({ goalsOpen: controlledGoalsOpen, onG
             <div><strong>B 智能体</strong><span>{current ? current.title : "选择或新建一段对话"}</span></div>
           </div>
           <div className="companion-workspace__head-actions">
-            {/* B 头部任务栏（REQ-143）：每个 A 任务一个按钮，点一下恢复浮层并切到该任务。
-                最小化后按钮仍在，所以「收起」不会丢入口。 */}
-            {tasks.length > 0 && <div className="companion-workspace__taskbar" role="group" aria-label="A 任务栏">
-              {tasks.map((task) => <button key={task.task_id} type="button"
-                className={`companion-workspace__taskbar-item ${task.task_id === selectedTaskId ? "is-active" : ""}`}
-                data-status={task.status} title={task.objective}
-                aria-current={task.task_id === selectedTaskId && !aFloatMinimized ? "true" : undefined}
-                onClick={() => openFloatTask(task.task_id)}>
-                <span className="companion-workspace__taskbar-dot" aria-hidden="true" />
-                <span className="companion-workspace__taskbar-label">{task.objective}</span>
-              </button>)}
-            </div>}
+            {/* B 头部 A 任务切换（REQ-143）：任务一多，一排按钮会互相挤压、把头部标题也顶掉，
+                改成下拉选择——选中哪个就在浮层里看哪个任务。最小化后下拉仍在，
+                旁边补一个展开按钮，所以「收起」不会丢入口。 */}
+            {tasks.length > 0 && <label className="companion-workspace__task-select" data-status={selectedTask?.status}
+              title={selectedTask ? `A 任务 ${tasks.length} 个 · 当前：${TASK_STATUS[selectedTask.status] ?? selectedTask.status}` : `A 任务 ${tasks.length} 个`}>
+              <span className="companion-workspace__task-select-dot" aria-hidden="true" />
+              <select aria-label="选择 A 任务" value={selectedTaskId ?? ""}
+                onChange={(event) => openFloatTask(event.target.value || undefined)}>
+                {!tasks.some((task) => task.task_id === selectedTaskId) && <option value="">选择 A 任务（{tasks.length}）</option>}
+                {tasks.map((task) => <option key={task.task_id} value={task.task_id}>{task.objective}</option>)}
+              </select>
+              <ChevronDown size={13} aria-hidden="true" />
+            </label>}
+            {aFloatMinimized && tasks.length > 0 && <button type="button" className="companion-workspace__task-select-open"
+              aria-label="展开 A 执行台" title="展开 A 执行台" onClick={() => openFloatTask()}><Maximize2 size={13} /></button>}
             {current && (isGlobalConversation ? <span className="companion-workspace__global-scope">全局 · A 按任务选择项目</span> : <label className="companion-workspace__project">
               <span>项目</span>
               <select value={current.projectBinding?.projectId ?? ""} disabled={binding || sending || projectLocked}

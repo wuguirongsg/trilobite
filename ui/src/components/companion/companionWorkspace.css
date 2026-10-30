@@ -808,64 +808,65 @@
   content: "";
 }
 
-/* ── B 头部任务栏（REQ-143）────────────────────────────────────────────────
-   每个 A 任务一个按钮；最小化后按钮仍在，所以「收起」不会丢入口。 */
-.companion-workspace__taskbar {
+/* ── B 头部 A 任务切换（REQ-143）──────────────────────────────────────────────
+   以前每个 A 任务一个按钮，任务一多就横向挤成一团；改成固定宽度的下拉选择。
+   状态点跟着当前选中的任务，最小化后下拉仍在，所以「收起」不会丢入口。 */
+.companion-workspace__task-select {
   display: flex;
   min-width: 0;
-  max-width: 44%;
+  max-width: 220px;
   flex: 0 1 auto;
   align-items: center;
-  gap: 4px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.companion-workspace__taskbar::-webkit-scrollbar { display: none; }
-.companion-workspace__taskbar-item {
-  display: inline-flex;
-  min-width: 0;
-  max-width: 150px;
-  flex: 0 0 auto;
-  align-items: center;
   gap: 5px;
-  border: 1px solid var(--ink-outline-variant);
-  border-radius: 8px;
-  background: var(--ink-surface);
-  padding: 4px 8px;
   color: var(--ink-on-surface-variant);
   font-size: 11px;
-  transition: border-color .12s ease, background .12s ease, color .12s ease;
 }
-.companion-workspace__taskbar-item:hover {
-  border-color: color-mix(in srgb, var(--ink-primary) 45%, var(--ink-outline-variant));
+.companion-workspace__task-select select {
+  min-width: 0;
+  max-width: 165px;
+  padding: 5px 16px 5px 6px;
+  border-radius: 7px;
+  background: var(--ink-surface-container-low);
   color: var(--ink-on-surface);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  appearance: none;
 }
-.companion-workspace__taskbar-item.is-active {
-  border-color: color-mix(in srgb, var(--ink-primary) 55%, transparent);
-  background: color-mix(in srgb, var(--ink-primary) 9%, var(--ink-surface));
-  color: var(--ink-primary);
-}
-.companion-workspace__taskbar-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.companion-workspace__taskbar-dot {
+.companion-workspace__task-select svg { flex: 0 0 auto; margin-left: -18px; pointer-events: none; }
+.companion-workspace__task-select-dot {
   width: 6px;
   height: 6px;
   flex: 0 0 auto;
   border-radius: 50%;
   background: var(--ink-on-surface-variant);
 }
-.companion-workspace__taskbar-item[data-status="running"] .companion-workspace__taskbar-dot,
-.companion-workspace__taskbar-item[data-status="queued"] .companion-workspace__taskbar-dot { background: var(--ink-primary); }
-.companion-workspace__taskbar-item[data-status="blocked"] .companion-workspace__taskbar-dot,
-.companion-workspace__taskbar-item[data-status="interrupted"] .companion-workspace__taskbar-dot,
-.companion-workspace__taskbar-item[data-status="awaiting_auth"] .companion-workspace__taskbar-dot { background: #b3261e; }
-.companion-workspace__taskbar-item[data-status="completed"] .companion-workspace__taskbar-dot {
+.companion-workspace__task-select[data-status="running"] .companion-workspace__task-select-dot,
+.companion-workspace__task-select[data-status="queued"] .companion-workspace__task-select-dot { background: var(--ink-primary); }
+.companion-workspace__task-select[data-status="blocked"] .companion-workspace__task-select-dot,
+.companion-workspace__task-select[data-status="interrupted"] .companion-workspace__task-select-dot,
+.companion-workspace__task-select[data-status="awaiting_auth"] .companion-workspace__task-select-dot { background: #b3261e; }
+.companion-workspace__task-select[data-status="completed"] .companion-workspace__task-select-dot {
   background: color-mix(in srgb, var(--ink-primary) 45%, transparent);
 }
+/* 最小化后同任务再点下拉不会触发 change，所以单独给一个展开入口。 */
+.companion-workspace__task-select-open {
+  display: inline-flex;
+  width: 26px;
+  height: 26px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--ink-outline-variant);
+  border-radius: 7px;
+  background: var(--ink-surface);
+  color: var(--ink-primary);
+}
+.companion-workspace__task-select-open:hover { border-color: color-mix(in srgb, var(--ink-primary) 45%, var(--ink-outline-variant)); }
 
 @media (max-width: 700px) {
-  /* 窄窗下 B 头部还要放项目选择器：任务栏收成短标签，超出横向滚动。 */
-  .companion-workspace__taskbar { max-width: 38%; }
-  .companion-workspace__taskbar-item { max-width: 92px; }
+  /* 窄窗下 B 头部还要放项目选择器：下拉再收窄一档，仍然只占固定宽度。 */
+  .companion-workspace__task-select { max-width: 150px; }
+  .companion-workspace__task-select select { max-width: 108px; }
 }
 
 /* ── 展开态水晶外壳（REQ-152 视觉延伸）──────────────────────────────────────
