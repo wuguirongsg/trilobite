@@ -178,7 +178,7 @@ ARGUMENTS = {"b_delegate": BDelegate, "b_task_status": BStatus, "b_task_control"
              "search_workspace_semantic": Recall, "search_local_kb": Recall, "read_local_kb_article": KnowledgeRead}
 DESCRIPTIONS = {
     "list_projects": "分页查Host注册的所有项目目录摘要，独立于机器人窗口；按名称核对候选，不从当前UI猜委托项目。",
-    "b_delegate": "仅用户明确要求交给B/后台执行任务时提交一次独立委托，objective只含必要要求及验收标准，不传完整语音历史。涉及工程必须先list_projects确认用户所指project_id，多候选要澄清。日常问答/只读查询不派B，不创建自驱目标。返回handle和持久回执，accepted不代表任务完成，unknown禁止重派。",
+    "b_delegate": "仅用户明确要求交给B/后台执行任务时提交一次独立委托，objective只含必要要求及验收标准，不传完整语音历史。任务要读/改/跑项目里既有的代码或文件时，必须先list_projects确认user所指project_id并在本次调用带上：不带就会被拒，多候选或用户没说清先用一句话问用户。新建绝对路径产物（如指定路径下的新文件）、日常问答、只读查询不需要项目，直接委托、不要为此询问用户。收到B回报需要绑定项目时，先list_projects并带project_id重新委托，不要让用户自己回界面绑定。返回handle和持久回执，accepted不代表任务完成，unknown禁止重派。",
     "b_task_status": "查询语音委托的持久账本、B公开回复和A任务状态/版本，空handle分页列出全部语音委托（跨项目及未绑定）。按next_task_offset/next_reply_offset分页续查同一handle的任务及公开回复原文；续读时传回reply_message_id，防止混合新旧回复。标记truncated表示不完整。不打断B/A；不包含其他既有目标的任务，不将A完成说成B验收完成。",
     "b_task_control": "用户明确要求暂停/停止或恢复已选定的A任务时使用；只暂停可恢复，不删除目标。必须先b_task_status准确取得handle/task_id/expected_revision，多候选要澄清。版本冲突重新查，不能盲目重试。插话本身不等于暂停任务。",
     "b_followup": "用户明确补充/修订某个已选委托时，将必要的新要求作为用户消息交给原B会话，让B核对任务及版本；也可回答B追问。不直接伪造B→A指令，不保证已修订，需查询B回执。暂停任务要先由用户明确恢复。",

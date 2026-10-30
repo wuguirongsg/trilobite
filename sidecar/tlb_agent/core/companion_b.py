@@ -30,6 +30,7 @@ from tlb_agent.core.llm import (
     reset_llm_session,
 )
 from tlb_agent.core.models import ChatMessage, ChatRequest
+from tlb_agent.core.project_intent import task_requires_project
 from tlb_agent.deep_analysis.structured_output import invoke_structured_compat
 
 logger = logging.getLogger("tlb_agent.companion_b")
@@ -130,7 +131,11 @@ _HOME_REACT_GUIDE = (
 
 
 def _needs_project_before_b_react(trigger: dict) -> bool:
-    """Catch explicit repository work before B can delegate an unscoped A task."""
+    """未绑定会话里，只有真要动既有项目内容的任务才先拦。
+
+    口径与 A 派发一致（core.project_intent）：新建绝对路径产物、日常问答、只读
+    查询不再因为出现「文件」「可读」这类词就被逼着先由用户手动绑定项目。
+    """
     if is_global_b(trigger["conversation_id"]):
         return False
     if trigger["project_id"] is not None:
@@ -142,14 +147,7 @@ def _needs_project_before_b_react(trigger: dict) -> bool:
         )
     if trigger["sender"] != "user":
         return False
-    project_work = any(term in content for term in ("项目", "仓库", "代码", "文件", "模块"))
-    current_implementation = any(term in content for term in (
-        "当前实现", "现在的实现", "现有实现", "目前的实现", "实现现状", "实现情况",
-    ))
-    action = any(term in content for term in (
-        "看", "查", "读", "分析", "检查", "核实", "修改", "修复", "删除", "拆除", "调整", "实现", "开发",
-    ))
-    return action and (project_work or current_implementation)
+    return task_requires_project(content)
 
 
 def _is_goal_setup(trigger: dict) -> bool:
@@ -287,7 +285,14 @@ class CompanionBProcessor:
 
     def _project_reply(self, trigger: dict, reason: str) -> str:
         """B 的项目请求回复；A 报告里带候选清单时一并转给用户。"""
-        reply = f"{reason}请先在这段对话中绑定项目，然后重新发送任务。"
+        if str(trigger.get("conversation_id") or "").startswith("companion:b:voice:"):
+            # 语音委托里没有可见的项目选择器：让 A 去确认项目再重派，不要叫用户回界面点。
+            reply = (
+                f"{reason}这次任务需要项目作用域：让 A 先确认项目并在委托时指定；"
+                "也可以在这段对话中绑定项目后重新发送任务。"
+            )
+        else:
+            reply = f"{reason}请先在这段对话中绑定项目，然后重新发送任务。"
         if trigger.get("sender") == "agent_a":
             candidates = _a_reported_project_candidates(str(trigger.get("content") or ""))
             if candidates:

@@ -227,3 +227,37 @@ def test_public_reply_pagination_keeps_message_identity_when_new_reports_arrive(
         assert page["content"] + next_page["content"] == first["content"][:700]
         assert len(json.dumps(bridge.status(), ensure_ascii=False).encode()) < 16384
     asyncio.run(run())
+
+
+
+def test_delegate_requires_project_for_repository_work(bridge):
+    """REQ-162：需要项目作用域的任务不能无项目派出去，改由 A 先选定项目。"""
+
+    async def run():
+        with pytest.raises(VoiceError) as error:
+            await bridge.invoke(
+                "b_delegate",
+                {"objective": "读取仓库源码，定位 snn 自主执行的残留调用点并删除", "project_id": ""},
+                request("turn-repo"), lambda: None,
+            )
+        assert error.value.code == "b_project_required"
+
+    asyncio.run(run())
+    # 被拒的委托不落账：A 需要先 list_projects 再重新委托。
+    with bridge.connect() as db:
+        assert db.execute("SELECT * FROM delegations").fetchall() == []
+
+
+def test_delegate_allows_absolute_path_artifact_without_project(bridge):
+    """新建绝对路径产物的任务不需要绑定项目，直接派给 B。"""
+
+    async def run():
+        result = await delegate(
+            bridge, turn="turn-file", project="",
+            objective="在 /Users/wuguirong/whack-a-mole.html 创建一个单文件 HTML 打地鼠小游戏。"
+                      "验收标准：写完后确认文件确实存在并可读，回报绝对路径。",
+        )
+        assert result["ok"] is True
+
+    asyncio.run(run())
+    assert [payload["project_id"] for payload in bridge.posts] == [None]

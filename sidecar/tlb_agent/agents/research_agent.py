@@ -43,6 +43,13 @@ from langchain_core.tools import tool
 
 from tlb_agent.core.async_io import run_sync_write
 from tlb_agent.core import approval as approval_policy
+from tlb_agent.core.project_intent import (
+    PROJECT_ACCESS_VERBS as _PROJECT_ACCESS_VERBS,
+    PROJECT_FILE_REFERENCE_RE as _PROJECT_FILE_REFERENCE_RE,
+    TASK_PROJECT_ACTIONS as _A_TASK_PROJECT_ACTIONS,
+    TASK_PROJECT_TARGETS as _A_TASK_PROJECT_TARGETS,
+    task_requires_project,
+)
 from tlb_agent.core.auth_gate import request_auth
 from tlb_agent.core.llm import (
     LOCAL_PROVIDERS,
@@ -384,33 +391,11 @@ _GLOBAL_B_HOME_PROJECT_POLICY = """\
 - 保持普通 ReAct 工具权限与原有授权门；任何项目级写入仍须通过 Host 的明确项目作用域，不能把 home 的全局身份当成任意项目写权限。
 """
 
-_PROJECT_FILE_REFERENCE_RE = re.compile(
-    r"(?<![\w.-])[\w][\w ._-]{0,120}\.(?:md|mdx|txt|rst|pdf|docx|xlsx|csv|ts|tsx|js|jsx|py|rs|go|java|json|ya?ml)(?![\w.-])",
-    re.IGNORECASE,
-)
-_PROJECT_ACCESS_VERBS = ("读取", "读", "查看", "看", "分析", "打开", "查找", "搜索", "修改", "开发", "实现", "修复")
-
-# A 的任务由 B 派发，委托正文是任务描述而非用户的项目操作请求，正文里出现
-# 「二手解读」「未查清」这类词并不代表要读工作区。对 A 只认任务事实：
-# 任务没有固定 project_id，且目标/完成信号明确要求读写项目文件或仓库代码。
-_A_TASK_PROJECT_TARGETS = (
-    "项目文件", "项目源码", "项目代码", "项目内", "仓库", "源码", "代码库", "代码",
-    "实现情况", "当前实现", "现在的实现", "现有实现", "目前实现", "工作区", "文件内容",
-)
-_A_TASK_PROJECT_ACTIONS = (
-    "读取", "查看", "看下", "检查", "审阅", "修改", "修复", "重构", "删除", "移除",
-    "拆除", "调试", "运行测试", "写入", "编辑", "替换", "提交代码", "实现",
-)
-
-
+# 项目作用域判定的口径与常量统一在 core.project_intent（A 派发、语音委托、
+# B 未绑定门控共用），此处只保留私有别名以兼容既有引用。
 def _a_task_requires_project(objective: str, success_signal: str) -> bool:
-    """A 任务是否真的需要项目作用域（只看任务事实，不看委托措辞）。"""
-    text = f"{objective or ''}\n{success_signal or ''}"
-    if not any(target in text for target in _A_TASK_PROJECT_TARGETS):
-        return False
-    return bool(_PROJECT_FILE_REFERENCE_RE.search(text)) or any(
-        action in text for action in _A_TASK_PROJECT_ACTIONS
-    )
+    """A 任务是否真的需要项目作用域（口径见 core.project_intent）。"""
+    return task_requires_project(objective, success_signal)
 
 
 

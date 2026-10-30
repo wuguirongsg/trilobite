@@ -354,6 +354,39 @@ def test_b_requests_project_before_inspecting_current_implementation(tmp_path, m
     assert "绑定项目" in reply["content"]
 
 
+def test_b_does_not_gate_new_absolute_path_artifact(tmp_path, monkeypatch):
+    """REQ-162：新建绝对路径产物的任务不需要项目作用域，不能把绑定推给用户。"""
+    store = CompanionMessageStore(tmp_path / "runs.db")
+    content = (
+        "在 /Users/wuguirong/whack-a-mole.html 创建一个单文件 HTML 打地鼠小游戏。\n"
+        "验收标准：写完后确认文件确实存在并可读，回报文件绝对路径与已完成的功能要点。"
+    )
+    trigger = store.append_user(
+        conversation_id="companion:b:voice:test", content=content,
+        idempotency_key="unbound-new-file", project_id=None, binding_version=None,
+    )
+    processor = CompanionBProcessor(store)
+    seen = {}
+
+    async def react(_req):
+        seen["ran"] = True
+        yield {"type": "token", "content": "已创建 /Users/wuguirong/whack-a-mole.html"}
+        yield {"type": "done"}
+
+    async def decide(_req, _trigger):
+        return BDecision(action="reply_user", reply_user="已创建，路径是 /Users/wuguirong/whack-a-mole.html")
+
+    monkeypatch.setattr(companion_b, "observe_chat", react)
+    monkeypatch.setattr(processor, "decide", decide)
+    req = companion_b.ChatRequest(
+        messages=[companion_b.ChatMessage(role="user", content=content)],
+        session_id=trigger["conversation_id"], project_id=None,
+    )
+    events = asyncio.run(_collect(processor._run_turn(req, trigger)))
+    assert seen.get("ran") is True
+    assert not any(event["type"] == "project_selection_required" for event in events)
+
+
 def test_global_b_home_does_not_request_permanent_project_binding():
     assert not companion_b._needs_project_before_b_react({
         "conversation_id": companion_b.HOME_CONVERSATION_ID,

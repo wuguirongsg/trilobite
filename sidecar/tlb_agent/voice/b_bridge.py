@@ -202,6 +202,18 @@ class VoiceBBridge:
                 saved = db.execute("SELECT result FROM operations WHERE id=?", (op_id,)).fetchone()
             return json.loads(saved["result"]) if saved["result"] else self.unknown(prior["handle"], op_id)
         if name == "b_delegate":
+            if not args.get("project_id"):
+                # 需要项目作用域的任务不能无项目派出去，否则 B 只能回「请先绑定项目」，
+                # 把选择项目这件事推回给用户。先让 A 自己用 list_projects 定项目。
+                from tlb_agent.core.project_intent import task_requires_project
+                if task_requires_project(args["objective"]):
+                    raise VoiceError(
+                        "b_project_required",
+                        "这次委托要动既有项目内容，但没带 project_id：先 list_projects 选定精确项目"
+                        "再带上 project_id 重新委托；候选有多个或用户没说清，先用一句话问用户，"
+                        "不要提交没有项目作用域的委托。",
+                        409,
+                    )
             # A repeated spoken intent while the same delegation is still live
             # reuses its handle even after barge-in creates a fresh turn ID.
             with self.connect() as db:
