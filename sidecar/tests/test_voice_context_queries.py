@@ -118,33 +118,46 @@ def test_memory_uses_current_project_and_does_not_touch_store(tmp_path, monkeypa
         read_context('recall', args('recall', query='x'), tmp_path, None)
 
 
-def test_history_reads_only_visible_anchor_window_in_current_project(tmp_path, monkeypatch):
+def test_history_reads_visible_windows_across_projects_without_project_binding(tmp_path, monkeypatch):
     prepare_data(tmp_path, monkeypatch)
     result = read_context('read_conversation_history', args('read_conversation_history', conversation_id='one', anchor_message_id='a1'), tmp_path, 'p1')
     assert [m['role'] for m in result['messages']] == ['user', 'assistant']
     assert 'PRIVATE' not in str(result)
+    other = read_context('read_conversation_history', args('read_conversation_history', conversation_id='two', anchor_message_id='u2'), None, None)
+    assert other['project_id'] == 'p2' and other['scope'] == 'all_projects'
+    assert other['messages'][0]['content'] == 'OTHER PROJECT'
     with pytest.raises(ValueError, match='history_scope_mismatch'):
-        read_context('read_conversation_history', args('read_conversation_history', conversation_id='two', anchor_message_id='u2'), tmp_path, 'p1')
+        read_context('read_conversation_history', args('read_conversation_history', conversation_id='unregistered', anchor_message_id='u2'), None, None)
     with pytest.raises(ValueError, match='history_anchor_missing'):
         read_context('read_conversation_history', args('read_conversation_history', conversation_id='one', anchor_message_id='absent'), tmp_path, 'p1')
 
 
-def test_history_search_forces_project_and_checks_source_metadata(tmp_path, monkeypatch):
+def test_history_search_covers_all_projects_and_unbound_with_current_source_provenance(tmp_path, monkeypatch):
     from tlb_agent.rag.conversation_index import ConversationSemanticIndex
     data = prepare_data(tmp_path, monkeypatch)
     (data / 'memory/conversations-v1/lancedb').mkdir(parents=True)
+    metadata = json.loads((data / 'conversations/_index.json').read_text())
+    metadata.append({'id': 'unbound', 'title': '未绑定的主Agent对话', 'owner': 'main_agent'})
+    (data / 'conversations/_index.json').write_text(json.dumps(metadata))
+    (data / 'conversations/unbound.json').write_text(json.dumps([{'role': 'user', 'messageId': 'u3', 'content': '没有项目的历史原文'}]))
     calls = []
     def search(query, **kwargs):
         calls.append(kwargs)
-        return [{'conversation_id': 'one', 'project_id': 'p1', 'start_message_id': 'u1', 'speaker': 'user', 'text': '后台查询'},
-                {'conversation_id': 'two', 'project_id': 'p1', 'start_message_id': 'u2', 'speaker': 'user', 'text': 'OTHER PROJECT'}]
+        return [{'conversation_id': 'one', 'project_id': 'p1', 'start_message_id': 'u1', 'speaker': 'mixed', 'text': '后台查询'},
+                {'conversation_id': 'two', 'project_id': 'stale-project', 'start_message_id': 'u2', 'speaker': 'user', 'text': 'OTHER PROJECT'},
+                {'conversation_id': 'unbound', 'project_id': '', 'start_message_id': 'u3', 'speaker': 'user', 'text': '旧摘要'}]
     monkeypatch.setattr(ConversationSemanticIndex, 'get', lambda *_: SimpleNamespace(search=search))
-    result = read_context('search_conversation_history', args('search_conversation_history', query='后台'), tmp_path, 'p1')
-    assert calls == [{'k': 3, 'project_scope': 'p1'}]
-    assert [h['conversation_id'] for h in result['hits']] == ['one']
+    result = read_context('search_conversation_history', args('search_conversation_history', query='后台'), None, None)
+    assert calls == [{'k': 3, 'project_scope': None}]
+    assert [h['conversation_id'] for h in result['hits']] == ['one', 'two', 'unbound']
+    assert [h['project_id'] for h in result['hits']] == ['p1', 'p2', None]
+    assert result['scope'] == 'all_projects' and result['includes_unbound']
     assert result['hits'][0]['text'] == '之前决定独立后台查询'
     (data / 'conversations/one.json').unlink()
-    assert not read_context('search_conversation_history', args('search_conversation_history', query='后台'), tmp_path, 'p1')['hits']
+    assert [h['conversation_id'] for h in read_context('search_conversation_history', args('search_conversation_history', query='后台'), None, None)['hits']] == ['two', 'unbound']
+    unbound = read_context('read_conversation_history', args('read_conversation_history', conversation_id='unbound', anchor_message_id='u3'), None, None)
+    assert unbound['project_id'] is None and unbound['owner'] == 'main_agent'
+    assert unbound['messages'][0]['content'] == '没有项目的历史原文'
 
 
 def test_missing_indexes_fail_without_creating_or_building_them(tmp_path, monkeypatch):
@@ -172,9 +185,12 @@ def test_workspace_search_cannot_start_sync_or_return_protected_or_outside_paths
     assert result['verify_source']
 
 
-def test_parent_requires_owned_history_search_before_reading_and_invalidates_on_project_switch(tmp_path, monkeypatch):
+def test_parent_requires_owned_search_without_host_scope_and_keeps_global_results_on_project_switch(tmp_path, monkeypatch):
     async def exercise():
-        monkeypatch.setattr(read_tools, 'resolve_scope', lambda: ('p1', (str(tmp_path),)))
+        from tlb_agent.voice.tool_tasks import QueryScope
+        def unavailable():
+            raise AssertionError('Global history must not depend on Host or current project')
+        monkeypatch.setattr(read_tools, 'resolve_scope', unavailable)
         service = VoiceService(AgentSettings(tlb_app_data_dir=str(tmp_path / 'data')))
         manager = service.tool_tasks
         manager.open('session', 'companion-control')
@@ -186,16 +202,23 @@ def test_parent_requires_owned_history_search_before_reading_and_invalidates_on_
         assert (await tools.invoke('read_conversation_history', read, 'unowned'))['error'] == 'history_search_required'
         calls = []
         async def worker(name, values, root, settings, **kwargs):
-            calls.append((name, kwargs))
+            calls.append((name, root, kwargs))
             return json.dumps({'ok': True, 'data': {'hits': [{'conversation_id': 'one', 'start_message_id': 'u1'}]}})
         monkeypatch.setattr(read_tools, 'run_worker', worker)
         result = await tools.invoke('search_conversation_history', {'query': '之前'}, 'search')
         assert result['status'] == 'succeeded'
         assert (await tools.invoke('read_conversation_history', read, 'owned'))['status'] == 'succeeded'
-        assert all(options == {'project_id': 'p1'} for _, options in calls)
-        monkeypatch.setattr(read_tools, 'resolve_scope', lambda: ('p2', (str(tmp_path),)))
-        assert (await tools.invoke('read_conversation_history', read, 'switched'))['error'] == 'history_search_required'
-        assert len(calls) == 2
+        assert all(root is None and options == {} for _, root, options in calls)
+        manager.bind_scope('session', 'companion-control', 'turn', 1, QueryScope(2, 'p2', (str(tmp_path),)))
+        assert (await tools.invoke('read_conversation_history', read, 'switched'))['status'] == 'succeeded'
+        assert len(calls) == 3
+        manager.open('other-session', 'companion-control')
+        manager.begin_turn('other-session', 'companion-control', 'other-turn', 1)
+        other = read_tools.VoiceReadTools(req.model_copy(update={'session_id': 'other-session', 'request_id': 'other-turn'}), service)
+        assert (await other.invoke('read_conversation_history', read, 'not-owned'))['error'] == 'history_search_required'
+        job = manager._job(tools.current(), result['tool_task_id'])
+        job.finished_at -= 1000
+        assert (await tools.invoke('read_conversation_history', read, 'expired'))['error'] == 'history_search_required'
         await service.shutdown()
     asyncio.run(exercise())
 
@@ -262,3 +285,28 @@ def test_host_config_stays_in_parent_and_refreshes_without_file_scope(tmp_path, 
         assert all(r.get('requires_refresh') and r['result'] is None for r in await tools.receipts())
         await service.shutdown()
     asyncio.run(exercise())
+
+
+def test_real_index_mixed_windows_and_large_tool_records_are_readable_globally(tmp_path, monkeypatch):
+    from dataclasses import asdict
+    from tlb_agent.rag.conversation_index import ConversationSemanticIndex, ConversationRecord, chunk_conversation
+    data = prepare_data(tmp_path, monkeypatch)
+    (data / 'memory/conversations-v1/lancedb').mkdir(parents=True)
+    source = data / 'conversations/one.json'
+    messages = json.loads(source.read_text())
+    messages.append({'role': 'tool', 'content': 'x' * (2 * 1024 * 1024 + 1000)})
+    source.write_text(json.dumps(messages))
+    record = ConversationRecord(conversation_id='one', title='原始片段', project_id='p1', archived=False, messages=messages)
+    hit = asdict(chunk_conversation(record)[0])
+    assert hit['speaker'] == 'mixed'
+    monkeypatch.setattr(ConversationSemanticIndex, 'get', lambda *_: SimpleNamespace(search=lambda *_args, **_kwargs: [hit]))
+    result = read_context('search_conversation_history', args('search_conversation_history', query='后台查询'), None, None)
+    assert result['hits'][0]['conversation_id'] == 'one' and not result['partial']
+    window = read_context('read_conversation_history', args('read_conversation_history', conversation_id='one', anchor_message_id='u1'), None, None)
+    assert [m['role'] for m in window['messages']] == ['user', 'assistant']
+    assert len(json.dumps(window)) < 10000
+    from tlb_agent.voice.context_queries import HISTORY_SOURCE_BYTES
+    with source.open('wb') as stream:
+        stream.truncate(HISTORY_SOURCE_BYTES + 1)
+    result = read_context('search_conversation_history', args('search_conversation_history', query='后台查询'), None, None)
+    assert not result['hits'] and result['partial'] and result['skipped_candidates'] == {'source_too_large': 1}

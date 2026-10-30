@@ -114,7 +114,7 @@ class Recall(Arguments):
 
 
 class HistoryRead(Arguments):
-    conversation_id: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")
+    conversation_id: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_:-]+$")
     anchor_message_id: str = Field(min_length=1, max_length=128)
     before: int = Field(default=2, ge=0, le=3)
     after: int = Field(default=3, ge=0, le=5)
@@ -130,8 +130,9 @@ class Calculation(Arguments):
 
 
 DOCUMENT_TOOLS = {"read_pdf", "read_word", "read_excel", "read_pptx"}
-PROJECT_CONTEXT_TOOLS = {"recall", "search_conversation_history", "read_conversation_history", "search_workspace_semantic"}
-LOCAL_CONTEXT_TOOLS = PROJECT_CONTEXT_TOOLS | {"search_local_kb", "read_local_kb_article", "calculator"}
+GLOBAL_HISTORY_TOOLS = {"search_conversation_history", "read_conversation_history"}
+PROJECT_CONTEXT_TOOLS = {"recall", "search_workspace_semantic"}
+LOCAL_CONTEXT_TOOLS = PROJECT_CONTEXT_TOOLS | GLOBAL_HISTORY_TOOLS | {"search_local_kb", "read_local_kb_article", "calculator"}
 
 
 ARGUMENTS = {"list_dir": ListDir, "read_file": ReadFile, "search_files": SearchFiles,
@@ -163,8 +164,8 @@ DESCRIPTIONS = {
     "open_settings_tab": "按用户明确要求打开指定设置栏目，不修改设置值。回执needs_user表示需先处理未保存内容；不能声称已经打开。",
     "calculator": "有界四则计算，仅支持数字、小数、括号和+-*/；不执行代码、函数或幂运算。",
     "recall": "检索当前项目已有的长期记忆（偏好/事实），不写入或刷新记忆。只读，返回来源；不代表完整历史。",
-    "search_conversation_history": "在当前项目历史对话索引中查候选片段，返回conversation_id、start_message_id。需要核实时再read_conversation_history；不能跨项目查询。",
-    "read_conversation_history": "回读本语音会话先前搜索命中的历史原文，anchor_message_id用命中的start_message_id；仅返回可见user/assistant正文并核对当前项目。",
+    "search_conversation_history": "搜索已有历史对话，默认覆盖全部项目及未绑定项目，不需要当前项目。返回会话/项目/时间来源、conversation_id和start_message_id。仅覆盖已有对话JSON索引，新B独立账本尚未接入；核实时再回读原文。",
+    "read_conversation_history": "回读本语音会话先前搜索命中的任意项目/未绑定历史原文，anchor_message_id用命中的start_message_id。仅返回可见user/assistant正文，保留会话/项目来源；不需要选择项目。",
     "search_workspace_semantic": "按主题检索当前项目已有文档语义索引，源码/具体文件名用search_files/list_dir。索引缺失时不要等待重建；结果为索引片段，当前事实需读取原文核实。",
     "search_local_kb": "在已注册的离线ZIM知识库搜索背景知识，返回book_id/path；不是实时新闻或当前项目资料。",
     "read_local_kb_article": "读取已注册ZIM知识库文章正文；book_id/path来自知识库搜索结果，不读任意磁盘路径。",
@@ -376,7 +377,7 @@ class VoiceReadTools:
             # A model-selected conversation ID is not authority to read it.
             allowed = False
             for job in self.current().jobs.values():
-                if job.tool_name != "search_conversation_history" or job.scope != scope:
+                if job.tool_name != "search_conversation_history":
                     continue
                 value = self.manager.snapshot(self.req.session_id, self.req.window_id, job.task_id)
                 if value.get("result"):
@@ -400,6 +401,8 @@ class VoiceReadTools:
                 raise ValueError("scope_changed")
             if name in PROJECT_CONTEXT_TOOLS:
                 result = await run_worker(name, args, root, self.service.settings, project_id=scope.project_id)
+            elif name in GLOBAL_HISTORY_TOOLS:
+                result = await run_worker(name, args, None, self.service.settings)
             else:
                 result = await run_worker(name, args, root, self.service.settings)
             if name in FILE_TOOLS and await asyncio.to_thread(resolve_scope) != (scope.project_id, scope.roots):

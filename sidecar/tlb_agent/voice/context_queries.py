@@ -17,10 +17,11 @@ from .query_worker import open_scoped, read_bytes, safe_parts
 ERRORS = {"document_type_mismatch", "document_archive_too_large", "document_read_failed", "index_unavailable",
           "history_scope_mismatch", "history_anchor_missing", "invalid_project_scope", "invalid_calculation",
           "knowledge_unavailable"}
+HISTORY_SOURCE_BYTES = 16 * 1024 * 1024
 
 
-def _json_file(root: Path, path: str):
-    return json.loads(read_bytes(root, safe_parts(path, root)))
+def _json_file(root: Path, path: str, *, limit: int = 2 * 1024 * 1024):
+    return json.loads(read_bytes(root, safe_parts(path, root), limit=limit))
 
 
 def _project(project_id: str | None) -> str:
@@ -87,48 +88,56 @@ def calculate(expression: str) -> dict:
         raise ValueError("invalid_calculation") from error
 
 
-def _history_meta(data: Path, project_id: str) -> dict:
-    from tlb_agent.rag.conversation_index import _project_of
+def _history_meta(data: Path) -> dict:
     entries = _json_file(data, "conversations/_index.json")
     if not isinstance(entries, list):
         raise ValueError("history_scope_mismatch")
     return {entry["id"]: entry for entry in entries if isinstance(entry, dict)
-            and re.fullmatch(r"[A-Za-z0-9_-]{1,128}", str(entry.get("id", "")))
-            and _project_of(entry) == project_id}
+            and re.fullmatch(r"[A-Za-z0-9_:-]{1,128}", str(entry.get("id", "")))}
 
 
-def history(name: str, args: dict, data: Path, project_id: str) -> dict:
-    from tlb_agent.rag.conversation_index import ConversationSemanticIndex, _ensure_message_ids, is_visible, visible_text
-    meta = _history_meta(data, project_id)
+def history(name: str, args: dict, data: Path) -> dict:
+    from tlb_agent.rag.conversation_index import ConversationSemanticIndex, _ensure_message_ids, _project_of, is_visible, visible_text
+    meta = _history_meta(data)
     if name == "search_conversation_history":
         if not (data / "memory/conversations-v1/lancedb").is_dir():
             raise ValueError("index_unavailable")
-        hits = ConversationSemanticIndex.get(data).search(args["query"], k=args["k"], project_scope=project_id)
+        hits = ConversationSemanticIndex.get(data).search(args["query"], k=args["k"], project_scope=None)
         safe = []
+        skipped: dict[str, int] = {}
         for hit in hits:
             identity = hit.get("conversation_id")
-            if identity not in meta or hit.get("project_id") != project_id or hit.get("speaker") not in {"user", "assistant"}:
+            # Index windows normally contain both visible roles ("mixed").
+            # Validate the actual source anchor below, not a single-role label.
+            if identity not in meta or hit.get("speaker") not in {"user", "assistant", "mixed"}:
                 continue
             try:
-                messages = _json_file(data, f"conversations/{identity}.json")
+                messages = _json_file(data, f"conversations/{identity}.json", limit=HISTORY_SOURCE_BYTES)
                 if not isinstance(messages, list):
                     continue
                 anchor = next((m for m in _ensure_message_ids(messages, identity)
                                if m.get("messageId") == hit.get("start_message_id") and is_visible(m)), None)
-            except (ValueError, OSError):
+            except (ValueError, OSError) as error:
+                reason = "source_too_large" if str(error) == "file_too_large" else "source_unavailable"
+                skipped[reason] = skipped.get(reason, 0) + 1
                 continue
-            if anchor is None or identity not in _history_meta(data, project_id):
+            current_meta = _history_meta(data).get(identity)
+            if anchor is None or current_meta is None:
+                skipped["stale_source"] = skipped.get("stale_source", 0) + 1
                 continue
             # The index locates a hit; the current source supplies its text.
             # Deleted/edited messages must not leak through a stale projection.
             safe.append({"conversation_id": identity, "start_message_id": hit["start_message_id"],
-                         "title": str(meta[identity].get("title", ""))[:120], "created_at": hit.get("created_at"),
+                         "project_id": _project_of(current_meta) or None,
+                         "owner": current_meta.get("owner", "main_agent"),
+                         "title": str(current_meta.get("title", ""))[:120], "created_at": hit.get("created_at"),
                          "speaker": anchor["role"], "text": visible_text(anchor)[:400]})
-        return {"project_id": project_id, "hits": safe, "candidate_only": True}
+        return {"scope": "all_projects", "source": "conversation_json", "includes_unbound": True,
+                "hits": safe, "candidate_only": True, "partial": bool(skipped), "skipped_candidates": skipped}
     identity = args["conversation_id"]
     if identity not in meta:
         raise ValueError("history_scope_mismatch")
-    messages = _json_file(data, f"conversations/{identity}.json")
+    messages = _json_file(data, f"conversations/{identity}.json", limit=HISTORY_SOURCE_BYTES)
     if not isinstance(messages, list):
         raise ValueError("history_anchor_missing")
     visible = [m for m in _ensure_message_ids(messages, identity) if is_visible(m)]
@@ -136,9 +145,12 @@ def history(name: str, args: dict, data: Path, project_id: str) -> dict:
     if anchor is None:
         raise ValueError("history_anchor_missing")
     start, end = max(0, anchor - args["before"]), anchor + args["after"] + 1
-    if identity not in _history_meta(data, project_id):
+    current_meta = _history_meta(data).get(identity)
+    if current_meta is None:
         raise ValueError("history_scope_mismatch")
-    return {"project_id": project_id, "conversation_id": identity,
+    return {"scope": "all_projects", "project_id": _project_of(current_meta) or None,
+            "owner": current_meta.get("owner", "main_agent"), "title": str(current_meta.get("title", ""))[:120],
+            "conversation_id": identity,
             "messages": [{"role": m["role"], "message_id": m["messageId"], "content": visible_text(m)[:600],
                           "truncated": len(visible_text(m)) > 600} for m in visible[start:end]],
             "windowed": True, "start": start, "total_visible": len(visible)}
@@ -179,7 +191,7 @@ def read_context(name: str, args: dict, root: Path | None, project_id: str | Non
             {"id": hit.get("id"), "kind": hit.get("kind"), "content": visible_text({"content": hit.get("content")})[:600],
              "created_at": hit.get("created_at")} for hit in hits]}
     if name in {"search_conversation_history", "read_conversation_history"}:
-        return history(name, args, data, project_id)
+        return history(name, args, data)
     if name == "search_workspace_semantic":
         from tlb_agent.rag.store import WorkspaceSemanticIndex
         if root is None or not (data / "projects" / project_id / "retrieval/vector-v2/lancedb").is_dir():
