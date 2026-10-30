@@ -269,7 +269,11 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
     () => [...messages].reverse().find((message) => message.contextUsage)?.contextUsage,
     [messages],
   );
-  const builtinContextWindow = resolveBuiltinContextWindow(activeLlm?.provider, activeLlm?.model);
+  // 窗口优先取 sidecar 的解析结果（目录 / 探测缓存 / 默认值），本地表只作离线兜底。
+  const fallbackWindowTokens =
+    llmCapabilities?.context_window_tokens
+    ?? resolveBuiltinContextWindow(activeLlm?.provider, activeLlm?.model);
+  const fallbackWindowSource = llmCapabilities?.context_window_source ?? null;
 
   // 当前对话实际将使用的模型：优先对话绑定，无绑定回落全局配置。
   // 消息头/输入区展示这一值，才能让「本对话用什么模型」在对话界面直接可见。
@@ -1166,7 +1170,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                           : null}
                     </span>
                     <div className="flex items-center gap-3">
-                      <ContextUsageMeter usage={latestContextUsage} fallbackWindowTokens={builtinContextWindow} />
+                      <ContextUsageMeter usage={latestContextUsage} fallbackWindowTokens={fallbackWindowTokens} fallbackWindowSource={fallbackWindowSource} />
                       {(!agentOnline || !hasCredential) && (
                         <button onClick={() => setView("settings")} className="text-primary hover:underline">
                           {t("agent.go_settings")}
@@ -1462,7 +1466,7 @@ export default function AgentPanel({ fullPage = false }: { fullPage?: boolean })
                 : null}
           </span>
           <div className="flex items-center gap-3">
-            <ContextUsageMeter usage={latestContextUsage} fallbackWindowTokens={builtinContextWindow} />
+            <ContextUsageMeter usage={latestContextUsage} fallbackWindowTokens={fallbackWindowTokens} fallbackWindowSource={fallbackWindowSource} />
             {(!agentOnline || !hasCredential) && (
               <button onClick={() => setView("settings")} className="text-primary hover:underline font-sans">
                 {t("agent.go_settings")}

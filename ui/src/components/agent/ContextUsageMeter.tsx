@@ -1,4 +1,4 @@
-import type { MessageContextUsage } from "./types";
+import type { ContextWindowSource, MessageContextUsage } from "./types";
 
 /** 环形进度圈：直径与描边按状态栏行高收敛。 */
 const RING_SIZE = 16;
@@ -29,12 +29,15 @@ const WINDOW_SOURCE_LABEL: Record<string, string> = {
   default: "默认估算值，未探测到网关或目录信息",
 };
 
-export function ContextUsageMeter({ usage, fallbackWindowTokens }: {
+export function ContextUsageMeter({ usage, fallbackWindowTokens, fallbackWindowSource }: {
   usage?: MessageContextUsage;
   fallbackWindowTokens?: number;
+  /** 历史快照没有 windowSource 时用它标注窗口可信度。 */
+  fallbackWindowSource?: ContextWindowSource | null;
 }) {
   const current = usage?.current;
   const windowTokens = usage?.windowTokens ?? fallbackWindowTokens ?? null;
+  const windowSource = usage?.windowSource ?? fallbackWindowSource ?? null;
   const used = current?.input_tokens ?? null;
   const percent = current?.percent ?? (windowTokens && used != null
     ? Math.min(100, Math.round(used / windowTokens * 1000) / 10)
@@ -44,9 +47,9 @@ export function ContextUsageMeter({ usage, fallbackWindowTokens }: {
   // 窗口未知时也要给出已用量：聚合网关的模型名常常不在窗口表里，
   // 但「这一轮吃了多少 token」本身是可估算的真实数据，不该被一起吞掉。
   const usedLabel = used == null ? null : `${exact ? "" : "≈"}${formatTokens(used)}`;
-  const sourceLabel = usage?.windowSource ? WINDOW_SOURCE_LABEL[usage.windowSource] : null;
+  const sourceLabel = windowSource ? WINDOW_SOURCE_LABEL[windowSource] : null;
   // 默认值不是实测：文本加 * 让它在状态栏里一眼可辨，细节放 tooltip。
-  const approximateWindow = usage?.windowSource === "default";
+  const approximateWindow = windowSource === "default";
   const text = usedLabel == null
     ? "—"
     : windowTokens != null

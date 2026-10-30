@@ -19,6 +19,9 @@ export interface LlmCapabilities {
   stream_visibility: "full" | "summary" | "none" | "unknown";
   budget_min?: number | null;
   budget_max?: number | null;
+  /** 上下文窗口（tokens）与来源：界面用它给历史消息补分母，避免旧对话永远显示「未知」。 */
+  context_window_tokens?: number | null;
+  context_window_source?: "manual" | "local" | "probe" | "catalog" | "builtin" | "default" | null;
 }
 
 export interface InferenceConfigEvent {

@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from tlb_agent.a2ui.submission import resolve_submission
 from tlb_agent.agents.research_agent import generate_chat_title
 from tlb_agent.core.auth_gate import resolve_auth
+from tlb_agent.core.context_usage import resolve_context_window
 from tlb_agent.core.inference import get_reasoning_capabilities
 from tlb_agent.core.settings import AgentSettings
 from tlb_agent.core.workspace import activate_workspace
@@ -285,10 +286,19 @@ async def llm_capabilities(
     model: str | None = None,
 ) -> dict:
     settings = AgentSettings()
-    return get_reasoning_capabilities(
-        provider or settings.tlb_llm_provider,
-        model or settings.tlb_llm_model,
-    ).as_dict()
+    resolved_provider = provider or settings.tlb_llm_provider
+    resolved_model = model or settings.tlb_llm_model
+    payload = get_reasoning_capabilities(resolved_provider, resolved_model).as_dict()
+    # 上下文窗口一并下发：界面拿它给历史消息补分母，否则旧对话会一直停在「未知」。
+    # 这里只读探测缓存、不联网——切换模型不该为一个数字等三秒。
+    window_tokens, window_source = resolve_context_window(
+        resolved_provider,
+        resolved_model,
+        base_url=settings.tlb_llm_base_url or None,
+    )
+    payload["context_window_tokens"] = window_tokens
+    payload["context_window_source"] = window_source
+    return payload
 
 
 class WorkspaceActivateRequest(BaseModel):
