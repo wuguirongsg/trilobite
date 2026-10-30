@@ -109,6 +109,8 @@ const COMPANION_COMPACT_SIZE: (f64, f64) = (118.0, 102.0);
 /// 挂件允许缩放的边界：默认尺寸的 1/2 与 2 倍（REQ-158）。
 const COMPANION_COMPACT_MIN: (f64, f64) = (59.0, 51.0);
 const COMPANION_COMPACT_MAX: (f64, f64) = (236.0, 204.0);
+/// 气泡态窗口的下限：再小就没法同时放下机器人和一块可读的气泡（REQ-173）。
+const COMPANION_BUBBLE_MIN: (f64, f64) = (240.0, 168.0);
 
 #[derive(Default)]
 struct CompanionWindowMemory {
@@ -118,7 +120,15 @@ struct CompanionWindowMemory {
     /// 挂件态上一次合法的等比尺寸，用来判断用户拖的是宽边还是高边。
     compact_size: Option<(f64, f64)>,
     compact: bool,
+    /// 气泡态（REQ-173）：窗口临时放大成「机器人 + 气泡」的包围盒。
+    /// 等比纠偏与光标跟随都以挂件窗口本身为基准，放大后必须让路，否则会把布局拉回 118:102。
+    bubble: bool,
+    /// 进入气泡前机器人的屏幕物理矩形 (x, y, w, h)，退出时按它复原。
+    bubble_robot: Option<(i32, i32, u32, u32)>,
+    /// 进入气泡前的挂件逻辑尺寸：用户可能把挂件缩放过，退出时不能回落到默认值。
+    bubble_restore_size: Option<(f64, f64)>,
 }
+
 
 static COMPANION_WINDOW_MEMORY: std::sync::Mutex<Option<CompanionWindowMemory>> =
     std::sync::Mutex::new(None);
@@ -208,9 +218,11 @@ fn keep_companion_compact_aspect(app: &tauri::AppHandle) {
     let Some(window) = app.get_webview_window("companion-control") else {
         return;
     };
-    let (compact, previous) = companion_window_memory(|memory| (memory.compact, memory.compact_size));
-    if !compact {
-        // 工作台是自由比例：那里的内容是三列布局，等比反而不好用。
+    let (compact, bubble, previous) =
+        companion_window_memory(|memory| (memory.compact, memory.bubble, memory.compact_size));
+    if !compact || bubble {
+        // 工作台是自由比例、气泡态是「机器人 + 气泡」的包围盒（REQ-173）：
+        // 两者的 Resized 都不该被拉回挂件的 118:102。
         return;
     }
     let Ok(size) = window.inner_size() else {
@@ -270,6 +282,14 @@ fn apply_companion_window_mode(app: &tauri::AppHandle, mode: &str) -> Result<(),
         .get_webview_window("companion-control")
         .ok_or_else(|| "伙伴窗口尚未创建".to_string())?;
 
+    // 气泡态是挂件的子态（REQ-173）：切形态时先让它让位，并把机器人的屏幕位置取出来回位，
+    // 否则放大后的窗口会被当成「挂件当前尺寸」记进记忆里。
+    let bubble_robot = companion_window_memory(|memory| {
+        memory.bubble = false;
+        memory.bubble_restore_size = None;
+        memory.bubble_robot.take()
+    });
+
     match mode {
         "compact" => {
             let scale = window.scale_factor().unwrap_or(1.0);
@@ -282,9 +302,11 @@ fn apply_companion_window_mode(app: &tauri::AppHandle, mode: &str) -> Result<(),
                     )
                 })
                 .ok();
-            let position = window.outer_position().ok();
+            let position = bubble_robot
+                .map(|(x, y, _, _)| tauri::PhysicalPosition::new(x, y))
+                .or_else(|| window.outer_position().ok());
             companion_window_memory(|memory| {
-                if !memory.compact {
+                if !memory.compact && bubble_robot.is_none() {
                     memory.expanded_size = size;
                     memory.expanded_position = position.map(|point| (point.x, point.y));
                 }
@@ -363,6 +385,198 @@ fn apply_companion_window_mode(app: &tauri::AppHandle, mode: &str) -> Result<(),
     Ok(())
 }
 
+#[derive(serde::Serialize)]
+struct CompanionBubbleRect {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CompanionScreenMetrics {
+    /// 机器人在屏幕上的物理矩形——挂件窗口本身就是机器人的外框。
+    robot: CompanionBubbleRect,
+    /// 机器人所在显示器的工作区（物理像素，已扣菜单栏与 Dock）。
+    work_area: CompanionBubbleRect,
+    scale_factor: f64,
+}
+
+/**
+ * 气泡选边要用到的屏幕事实（REQ-173）：机器人在哪、它所在显示器还剩多少可用空间。
+ *
+ * 只读、不做任何窗口改动，前端据此在四种朝向上挑一个。
+ */
+#[tauri::command]
+fn get_companion_screen_metrics(app: tauri::AppHandle) -> Result<CompanionScreenMetrics, String> {
+    let window = app
+        .get_webview_window("companion-control")
+        .ok_or_else(|| "伙伴窗口尚未创建".to_string())?;
+    let position = window.outer_position().map_err(|error| error.to_string())?;
+    let size = window.outer_size().map_err(|error| error.to_string())?;
+    let monitor = window
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| window.primary_monitor().ok().flatten())
+        .ok_or_else(|| "找不到伙伴窗口所在的显示器".to_string())?;
+    let work = monitor.work_area();
+    // 气泡态下窗口已经放大成包围盒，不能再把整窗当成机器人：优先用进入气泡前记下的机器人矩形。
+    let robot = companion_window_memory(|memory| memory.bubble_robot);
+    let (robot_x, robot_y, robot_width, robot_height) = match robot {
+        Some((x, y, width, height)) => (
+            f64::from(x),
+            f64::from(y),
+            f64::from(width),
+            f64::from(height),
+        ),
+        None => (
+            f64::from(position.x),
+            f64::from(position.y),
+            f64::from(size.width),
+            f64::from(size.height),
+        ),
+    };
+    Ok(CompanionScreenMetrics {
+        robot: CompanionBubbleRect {
+            x: robot_x,
+            y: robot_y,
+            width: robot_width,
+            height: robot_height,
+        },
+        work_area: CompanionBubbleRect {
+            x: f64::from(work.position.x),
+            y: f64::from(work.position.y),
+            width: f64::from(work.size.width),
+            height: f64::from(work.size.height),
+        },
+        scale_factor: window.scale_factor().unwrap_or(1.0),
+    })
+}
+
+#[derive(serde::Deserialize)]
+struct CompanionBubbleFrame {
+    width: f64,
+    height: f64,
+    x: f64,
+    y: f64,
+}
+
+/**
+ * 进入、调整或退出气泡形态（REQ-173）。
+ *
+ * 传入 frame 时窗口放大成「机器人 + 气泡」的包围盒；传 None 时回到进入前的挂件尺寸与机器人原位。
+ * 位置由前端按机器人的屏幕矩形反推后传入，这里**不做屏幕夹取**——一夹就会把机器人挪走，
+ * 而机器人原地不动是这块界面的硬约束。
+ */
+#[tauri::command]
+async fn set_companion_bubble_frame(
+    app: tauri::AppHandle,
+    frame: Option<CompanionBubbleFrame>,
+) -> Result<(), String> {
+    // 与形态切换同理：整次调整在主线程内有序列完成，不能从工作线程碰裸 NSWindow 指针。
+    let (sender, receiver) = tokio::sync::oneshot::channel();
+    let handle = app.clone();
+    app.run_on_main_thread(move || {
+        let _ = sender.send(apply_companion_bubble_frame(&handle, frame));
+    })
+    .map_err(|error| error.to_string())?;
+    receiver.await.map_err(|error| error.to_string())?
+}
+
+fn apply_companion_bubble_frame(
+    app: &tauri::AppHandle,
+    frame: Option<CompanionBubbleFrame>,
+) -> Result<(), String> {
+    let window = app
+        .get_webview_window("companion-control")
+        .ok_or_else(|| "伙伴窗口尚未创建".to_string())?;
+    let scale = window.scale_factor().unwrap_or(1.0);
+
+    match frame {
+        Some(frame) => {
+            let size = window.inner_size().map_err(|error| error.to_string())?;
+            let outer = window.outer_size().map_err(|error| error.to_string())?;
+            let position = window.outer_position().ok();
+            // 只在首次进入时记录：换方向会反复调用，第二次记下的就已经是放大后的窗口了。
+            companion_window_memory(|memory| {
+                if !memory.bubble {
+                    memory.bubble = true;
+                    memory.compact = true;
+                    memory.bubble_restore_size = Some((
+                        f64::from(size.width) / scale,
+                        f64::from(size.height) / scale,
+                    ));
+                    memory.bubble_robot =
+                        position.map(|point| (point.x, point.y, outer.width, outer.height));
+                }
+            });
+
+            window
+                .set_always_on_top(true)
+                .map_err(|error| error.to_string())?;
+            // 挂件的等比约束会把放大后的窗口按 118:102 拉回来，必须先解除。
+            set_companion_compact_aspect(&window, false)?;
+            window
+                .set_max_size(None::<tauri::LogicalSize<f64>>)
+                .map_err(|error| error.to_string())?;
+            window
+                .set_min_size(Some(tauri::LogicalSize::new(
+                    COMPANION_BUBBLE_MIN.0,
+                    COMPANION_BUBBLE_MIN.1,
+                )))
+                .map_err(|error| error.to_string())?;
+            window
+                .set_size(tauri::LogicalSize::new(frame.width, frame.height))
+                .map_err(|error| error.to_string())?;
+            window
+                .set_position(tauri::PhysicalPosition::new(
+                    frame.x.round() as i32,
+                    frame.y.round() as i32,
+                ))
+                .map_err(|error| error.to_string())?;
+            Ok(())
+        }
+        None => {
+            let (restore, robot) = companion_window_memory(|memory| {
+                let restore = memory.bubble_restore_size.take();
+                let robot = memory.bubble_robot.take();
+                memory.bubble = false;
+                memory.compact = true;
+                (restore, robot)
+            });
+
+            window
+                .set_always_on_top(true)
+                .map_err(|error| error.to_string())?;
+            // 顺序同收起挂件：先下界 → 落回挂件尺寸 → 最后设上界，否则会被气泡下限或挂件上限钳住。
+            window
+                .set_min_size(Some(tauri::LogicalSize::new(
+                    COMPANION_COMPACT_MIN.0,
+                    COMPANION_COMPACT_MIN.1,
+                )))
+                .map_err(|error| error.to_string())?;
+            let (width, height) = restore.unwrap_or(COMPANION_COMPACT_SIZE);
+            window
+                .set_size(tauri::LogicalSize::new(width, height))
+                .map_err(|error| error.to_string())?;
+            window
+                .set_max_size(Some(tauri::LogicalSize::new(
+                    COMPANION_COMPACT_MAX.0,
+                    COMPANION_COMPACT_MAX.1,
+                )))
+                .map_err(|error| error.to_string())?;
+            set_companion_compact_aspect(&window, true)?;
+            if let Some((x, y, _, _)) = robot {
+                let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
+            }
+            clamp_companion_window_into_screen(&window);
+            Ok(())
+        }
+    }
+}
+
 /**
  * 桌面挂件的光标跟随（REQ-152）：独立窗口的 webview 只在自己身上收得到 pointermove，
  * 鼠标一离开窗口机器人就僵住不动；参考项目在网页里靠 window mousemove 就能跟。
@@ -403,7 +617,8 @@ fn spawn_companion_pointer_watcher(app: &tauri::AppHandle) {
                 if !window.is_visible().unwrap_or(false) {
                     continue;
                 }
-                if !companion_window_memory(|memory| memory.compact) {
+                // 气泡态窗口中心已经不等于机器人中心（REQ-173）：按旧基准推偏转会整体跑偏，索性暂停跟随。
+                if !companion_window_memory(|memory| memory.compact && !memory.bubble) {
                     continue;
                 }
                 let (Ok(position), Ok(size), Ok(scale)) = (
@@ -600,9 +815,16 @@ async fn hide_quick_capture_window(app: tauri::AppHandle) {
 #[tauri::command]
 async fn hide_companion_control_window(app: tauri::AppHandle) {
     let _ = app.emit("voice-window-hidden", "companion-control");
-    if let Some(window) = app.get_webview_window("companion-control") {
-        let _ = window.hide();
-    }
+    let restore = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        // 收起前若还停在气泡形态（REQ-173），先按挂件复原：下次打开不该是一块放大的透明板。
+        if companion_window_memory(|memory| memory.bubble) {
+            let _ = apply_companion_bubble_frame(&restore, None);
+        }
+        if let Some(window) = restore.get_webview_window("companion-control") {
+            let _ = window.hide();
+        }
+    });
 }
 
 fn setup_platform_window(
@@ -1196,6 +1418,8 @@ pub fn run() {
             show_companion_control_window,
             hide_companion_control_window,
             set_companion_window_mode,
+            get_companion_screen_metrics,
+            set_companion_bubble_frame,
             commands::app_logs::write_ui_logs,
             commands::app_logs::read_logs,
             crate::app_control::ack_app_action,

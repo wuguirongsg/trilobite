@@ -57,7 +57,7 @@ const TEXTURE_HEIGHT = 276;
 const FONT_STACK = '-apple-system, "PingFang SC", "Hiragino Sans GB", sans-serif';
 const MARQUEE_SPEED = 100;
 /** 眼睛保留深蓝紫；外圈灯带独立使用粉色呼吸光。 */
-const ROBOT_ACCENT = "#0353FF";
+const ROBOT_ACCENT = "#BDE1FF";
 const LED_ACCENT = "#FF4DF2";
 
 /** 局部柔光跟随灯带，并裁在黑色屏幕内，不对透明窗口做全屏 Bloom。 */
@@ -1250,9 +1250,11 @@ function useCompanionMood(): { mood: RobotMood; pending: number } {
   return useMemo(() => ({ mood, pending }), [mood, pending]);
 }
 
-export default function CompanionRobot({ onExpand, onVoice, voiceState = "idle" }: {
+export default function CompanionRobot({ onExpand, onVoice, onShowBubble, voiceState = "idle" }: {
   onExpand: () => void;
   onVoice: () => void;
+  /** 屏上「对话」页：唤出桌面气泡（REQ-173）。与表情态轻点不是同一件事。 */
+  onShowBubble: () => void;
   /** 语音会话阶段（REQ-159）：屏幕据此显示聆听/思考/播报图形；idle 时仍是表情。 */
   voiceState?: VoiceSessionState;
 }) {
@@ -1389,10 +1391,11 @@ export default function CompanionRobot({ onExpand, onVoice, voiceState = "idle" 
       return;
     }
     setMenuOpen(false);
-    // 「对话」与「待定/工作台」都落到完整界面：这块屏只负责把人送过去。
-    if (page?.id === "talk") onVoice();
+    // 「对话」唤出桌面气泡（REQ-173）：表情态轻点已经能开始/结束语音，
+    // 这一页再做同一件事就只是重复；其余页仍把人送去完整工作台。
+    if (page?.id === "talk") onShowBubble();
     else onExpand();
-  }, [menuOpen, onVoice, onExpand, pages, pageIndex]);
+  }, [menuOpen, onVoice, onExpand, onShowBubble, pages, pageIndex]);
 
   /**
    * 上下滑动：表情态进菜单，菜单态翻页，第一页继续下滑退回表情。

@@ -1,0 +1,140 @@
+import { Send, X } from "lucide-react";
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import { bubbleIdleExpired, type BubbleSide } from "./companionBubbleLayout";
+import type { CompanionVoiceMessage } from "./useCompanionVoiceSession";
+import { voiceStateMeta, type VoiceSessionState } from "./voiceSession";
+import "./companionBubble.css";
+
+export interface CompanionBubbleProps {
+  /** 气泡相对机器人的方位：决定指针三角朝哪一边。 */
+  side: BubbleSide;
+  messages: readonly CompanionVoiceMessage[];
+  voiceState: VoiceSessionState;
+  /** 会话是否已开始。未开始时输入框只给提示，不偷偷开麦克风。 */
+  voiceActive: boolean;
+  /** 最近一次有新内容的时刻，30 秒空闲倒计时以它为准。 */
+  lastActivityAt: number;
+  style?: CSSProperties;
+  onClose(): void;
+  onSend(text: string): void;
+  onActivity(): void;
+}
+
+/**
+ * 语音气泡（REQ-173）。
+ *
+ * 只负责「怎么显示」：位置与尺寸由窗口层算好后以 style 传入，选边、空闲判据都是纯函数。
+ * 它和机器人在同一个窗口里，所以不持有任何音频或网络对象——那些都在会话 hook 里。
+ */
+export default function CompanionBubble({
+  side,
+  messages,
+  voiceState,
+  voiceActive,
+  lastActivityAt,
+  style,
+  onClose,
+  onSend,
+  onActivity,
+}: CompanionBubbleProps) {
+  const [draft, setDraft] = useState("");
+  const focusedRef = useRef(false);
+  const draftRef = useRef("");
+  const listRef = useRef<HTMLDivElement | null>(null);
+  draftRef.current = draft;
+
+  // 新内容进来就贴底：聊天窗口停在中间是最容易看漏一句的位置。
+  useEffect(() => {
+    const element = listRef.current;
+    if (element) element.scrollTop = element.scrollHeight;
+  }, [messages]);
+
+  // 30 秒没有新内容就自己收起来；正在打字或输入框有草稿时不收。
+  // 计时器每秒 tick，超时后只关一次——重复调用会让上层重复发窗口命令。
+  const closingRef = useRef(false);
+  useEffect(() => {
+    closingRef.current = false;
+    const timer = window.setInterval(() => {
+      if (closingRef.current) return;
+      const typing = focusedRef.current || draftRef.current.trim().length > 0;
+      if (!bubbleIdleExpired(lastActivityAt, Date.now(), typing)) return;
+      closingRef.current = true;
+      onClose();
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [lastActivityAt, onClose]);
+
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const text = draft.trim();
+    if (!text || !voiceActive) return;
+    setDraft("");
+    onActivity();
+    onSend(text);
+  };
+
+  const status = voiceStateMeta(voiceState);
+
+  return (
+    <section className="companion-bubble" data-side={side} style={style} role="dialog" aria-label="语音对话">
+      <span className="companion-bubble__tail" data-side={side} aria-hidden="true" />
+      <div className="companion-bubble__inner">
+        <header className="companion-bubble__header">
+          <span className={`companion-bubble__dot companion-bubble__dot--${voiceActive ? voiceState : "idle"}`} aria-hidden="true" />
+          <span className="companion-bubble__title">对话</span>
+          <span className="companion-bubble__status">{status.label}</span>
+          <button type="button" className="companion-bubble__close" onClick={onClose} aria-label="关闭对话气泡" title="关闭">
+            <X size={13} />
+          </button>
+        </header>
+
+        <div className="companion-bubble__list" ref={listRef} aria-live="polite">
+          {messages.length === 0 ? (
+            <p className="companion-bubble__empty">
+              {voiceActive ? "我在听，说完一句就会回你；也可以在这里打字。" : status.hint}
+            </p>
+          ) : (
+            messages.map((message, index) => (
+              <p
+                // 消息只追加/原地更新，序号足够稳定；同一条助手消息流式更新时不会换 key。
+                key={`${message.role}-${index}`}
+                className={`companion-bubble__row companion-bubble__row--${message.role}`}
+              >
+                {message.text.trim() || "……"}
+              </p>
+            ))
+          )}
+        </div>
+
+        <form className="companion-bubble__composer" onSubmit={submit}>
+          <input
+            className="companion-bubble__input"
+            value={draft}
+            onChange={(event) => {
+              setDraft(event.target.value);
+              onActivity();
+            }}
+            onFocus={() => {
+              focusedRef.current = true;
+              onActivity();
+            }}
+            onBlur={() => { focusedRef.current = false; }}
+            disabled={!voiceActive}
+            placeholder={voiceActive ? "打字也可以，回车发送" : "轻点机器人开始语音对话"}
+            aria-label="输入消息"
+            maxLength={2000}
+          />
+          <button
+            type="submit"
+            className="companion-bubble__send"
+            disabled={!voiceActive || draft.trim().length === 0}
+            aria-label="发送"
+            title="发送"
+          >
+            <Send size={14} />
+          </button>
+        </form>
+      </div>
+    </section>
+  );
+}

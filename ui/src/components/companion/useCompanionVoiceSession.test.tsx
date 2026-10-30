@@ -94,6 +94,37 @@ describe("window-owned voice session", () => {
     expect(dialogues).toHaveLength(0);
   });
 
+  it("气泡拿到转写与助手回复：空串开新一条，句子事件累加同一条", async () => {
+    const { result } = renderHook(() => useCompanionVoiceSession());
+    act(() => result.current.toggle());
+    await waitFor(() => expect(dialogues).toHaveLength(1));
+    act(() => loops[0].handlers.onText("帮我看看今天有什么安排" as never));
+    expect(result.current.messages).toEqual([{ role: "user", text: "帮我看看今天有什么安排" }]);
+    // 助手这一轮开始时先占一条空消息，随后每次句子事件回传的都是累计全文。
+    act(() => dialogues[0].handlers.onText("" as never));
+    act(() => dialogues[0].handlers.onText("今天有三个" as never));
+    act(() => dialogues[0].handlers.onText("今天有三个待办。" as never));
+    expect(result.current.messages).toEqual([
+      { role: "user", text: "帮我看看今天有什么安排" },
+      { role: "assistant", text: "今天有三个待办。" },
+    ]);
+    expect(result.current.lastActivityAt).toBeGreaterThan(0);
+  });
+
+  it("气泡输入框的文本走同一条 reply 通路，会话没开始就不发", async () => {
+    const { result } = renderHook(() => useCompanionVoiceSession());
+    act(() => result.current.sendText("先不用开麦"));
+    expect(dialogues).toHaveLength(0);
+    act(() => result.current.toggle());
+    await waitFor(() => expect(dialogues).toHaveLength(1));
+    act(() => result.current.sendText("  在吗  "));
+    expect(dialogues[0].reply).toHaveBeenCalledWith("在吗");
+    expect(result.current.messages).toEqual([{ role: "user", text: "在吗" }]);
+    // 会话结束就清空：再开一次是从零开始的一段对话。
+    act(() => result.current.toggle());
+    expect(result.current.messages).toEqual([]);
+  });
+
   it("回答失败时连会话一起收掉，不会停在「我在听」", async () => {
     const { result } = renderHook(() => useCompanionVoiceSession());
     act(() => result.current.toggle());

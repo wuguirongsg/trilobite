@@ -1,0 +1,246 @@
+/**
+ * 语音气泡（REQ-173）。
+ *
+ * 和机器人共用一个透明窗口：外层负责定位（坐标由窗口层算好后以 style 传入），
+ * 内层负责磨砂与裁剪——外层不能 overflow:hidden，否则指针三角会被切掉。
+ */
+
+.companion-bubble {
+  position: absolute;
+  display: flex;
+  color: #f3f1f8;
+  font-size: 12px;
+  line-height: 1.55;
+  /* 挂件窗口默认整窗可点：气泡本身也照常接收事件，不做穿透。 */
+  pointer-events: auto;
+}
+
+.companion-bubble__inner {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid rgb(255 255 255 / 14%);
+  border-radius: 18px;
+  background: rgb(24 22 30 / 66%);
+  box-shadow:
+    0 18px 42px rgb(0 0 0 / 32%),
+    inset 0 1px 0 rgb(255 255 255 / 8%);
+  backdrop-filter: blur(20px) saturate(1.3);
+  -webkit-backdrop-filter: blur(20px) saturate(1.3);
+}
+
+/* 指针三角：跟着气泡落在机器人的哪一侧换边。 */
+.companion-bubble__tail {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  background: rgb(24 22 30 / 66%);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  transform: rotate(45deg);
+}
+
+.companion-bubble__tail[data-side="up"] {
+  bottom: -6px;
+  left: 50%;
+  margin-left: -6px;
+  border-right: 1px solid rgb(255 255 255 / 14%);
+  border-bottom: 1px solid rgb(255 255 255 / 14%);
+}
+
+.companion-bubble__tail[data-side="down"] {
+  top: -6px;
+  left: 50%;
+  margin-left: -6px;
+  border-top: 1px solid rgb(255 255 255 / 14%);
+  border-left: 1px solid rgb(255 255 255 / 14%);
+}
+
+.companion-bubble__tail[data-side="left"] {
+  right: -6px;
+  top: 50%;
+  margin-top: -6px;
+  border-top: 1px solid rgb(255 255 255 / 14%);
+  border-right: 1px solid rgb(255 255 255 / 14%);
+}
+
+.companion-bubble__tail[data-side="right"] {
+  left: -6px;
+  top: 50%;
+  margin-top: -6px;
+  border-bottom: 1px solid rgb(255 255 255 / 14%);
+  border-left: 1px solid rgb(255 255 255 / 14%);
+}
+
+.companion-bubble__header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 10px 8px 12px;
+  border-bottom: 1px solid rgb(255 255 255 / 10%);
+  /* 标题行是窗体的拖动热区：气泡放大的窗口里，想挪机器人就拖这里。 */
+  cursor: default;
+  user-select: none;
+}
+
+.companion-bubble__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #8a8f9c;
+  flex: none;
+}
+
+.companion-bubble__dot--listening {
+  background: #5be0a8;
+  box-shadow: 0 0 8px #5be0a8;
+}
+
+.companion-bubble__dot--thinking {
+  background: #7fb8ff;
+  box-shadow: 0 0 8px #7fb8ff;
+}
+
+.companion-bubble__dot--speaking {
+  background: #c9a4ff;
+  box-shadow: 0 0 8px #c9a4ff;
+}
+
+.companion-bubble__dot--connecting {
+  background: #f2c66d;
+  box-shadow: 0 0 8px #f2c66d;
+}
+
+.companion-bubble__dot--task {
+  background: #ffb27a;
+  box-shadow: 0 0 8px #ffb27a;
+}
+
+.companion-bubble__title {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.companion-bubble__status {
+  margin-left: 2px;
+  overflow: hidden;
+  color: rgb(243 241 248 / 52%);
+  font-size: 10px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.companion-bubble__close {
+  margin-left: auto;
+  padding: 3px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: rgb(243 241 248 / 58%);
+  cursor: pointer;
+  flex: none;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.companion-bubble__close:hover {
+  background: rgb(255 255 255 / 10%);
+  color: #f3f1f8;
+}
+
+.companion-bubble__list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  scrollbar-width: thin;
+}
+
+.companion-bubble__empty {
+  margin: 0;
+  color: rgb(243 241 248 / 52%);
+  font-size: 11px;
+}
+
+.companion-bubble__row {
+  margin: 0;
+  max-width: 92%;
+  padding: 7px 10px;
+  border-radius: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.companion-bubble__row--user {
+  align-self: flex-end;
+  background: rgb(122 92 255 / 34%);
+  border: 1px solid rgb(160 140 255 / 26%);
+  border-bottom-right-radius: 4px;
+}
+
+.companion-bubble__row--assistant {
+  align-self: flex-start;
+  background: rgb(255 255 255 / 9%);
+  border: 1px solid rgb(255 255 255 / 10%);
+  border-bottom-left-radius: 4px;
+}
+
+.companion-bubble__composer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px 10px;
+  border-top: 1px solid rgb(255 255 255 / 10%);
+}
+
+.companion-bubble__input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 1px solid rgb(255 255 255 / 14%);
+  border-radius: 10px;
+  background: rgb(12 11 16 / 48%);
+  color: inherit;
+  font: inherit;
+  font-size: 11px;
+  outline: none;
+}
+
+.companion-bubble__input:focus {
+  border-color: rgb(160 140 255 / 62%);
+  box-shadow: 0 0 0 2px rgb(140 120 255 / 18%);
+}
+
+.companion-bubble__input:disabled {
+  color: rgb(243 241 248 / 42%);
+  cursor: not-allowed;
+}
+
+.companion-bubble__input::placeholder {
+  color: rgb(243 241 248 / 38%);
+}
+
+.companion-bubble__send {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid rgb(255 255 255 / 14%);
+  border-radius: 9px;
+  background: rgb(122 92 255 / 30%);
+  color: #f3f1f8;
+  cursor: pointer;
+  flex: none;
+}
+
+.companion-bubble__send:disabled {
+  background: rgb(255 255 255 / 6%);
+  color: rgb(243 241 248 / 32%);
+  cursor: not-allowed;
+}
