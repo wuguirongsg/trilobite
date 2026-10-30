@@ -1,5 +1,7 @@
 # 决策索引
 
+[2026-10-30 20:11] FIX（implemented）机器人隐藏/合盖恢复后表情冻结：屏幕及机身改用performance.now连续时钟，消除R3F帧循环归零造成的绘制跳过和通知/语音入场时间倒退。新增3项原版全失败的回归，伙伴203项及TS/生产构建通过；加载新版后真实合盖待验，features不变 → ../../docs/testing/2026-10-30-companion-animation-resume.md
+
 [2026-10-30 20:04] VERIFY 机器人合盖后表情冻结：确认visibility切帧循环导致R3F时钟归零，ScreenFace保留旧paintedAt并持续跳过重绘；实际R3F store模拟运行7200秒，恢复后预计冻结约7200秒。通知/语音入场时基需一并核对；真实合盖/GPU链未实机取证，仅记录backlog，不改运行代码/真实任务/features。
 
 [2026-10-30 12:50] FIX（experimental）A/B接续：持久幂等finish/重试/旧written租约收口，Rust改immediate；验收先筛工具再裁剪、原seq/版本与B历史回执复用；流程无变更no-op，真变更先复审并原子同步DAG，保留completed/用户暂停/未对账边界。339组合/8实际桥/15Rust及最终12专项、Host构建通过，真实副本53→32工具证据（原0）。需新Host/sidecar原生续测，未动在途TUI/真实任务/features → ../../docs/testing/2026-10-30-companion-continuation-repairs.md
