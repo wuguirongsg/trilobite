@@ -1,6 +1,15 @@
+import asyncio
+
 from langchain_core.messages import AIMessage, HumanMessage
 
-from tlb_agent.core.context_usage import ContextUsageTracker, estimate_prompt_tokens, resolve_context_window
+from tlb_agent.core import context_probe
+from tlb_agent.core.context_usage import (
+    DEFAULT_CONTEXT_WINDOW_TOKENS,
+    ContextUsageTracker,
+    estimate_prompt_tokens,
+    resolve_context_window,
+    resolve_context_window_async,
+)
 
 
 def test_estimate_includes_message_framing_and_text():
@@ -36,15 +45,48 @@ def test_unknown_window_omits_percent():
     assert "percent" not in event["current"]
 
 
-def test_manual_override_wins_then_uses_official_qwen_catalog_entry():
-    assert resolve_context_window("aliyun", "qwen3.8-flash") == 1_000_000
-    assert resolve_context_window("aliyun", "qwen3.8-flash", 128_000) == 128_000
-    assert resolve_context_window("custom", "qwen3.8-flash") is None
+def test_event_carries_window_source():
+    tracker = ContextUsageTracker(128_000, window_source="default")
+    event = tracker.begin("final_answer", [HumanMessage(content="hi")])
+    assert event["window_tokens"] == 128_000
+    assert event["window_source"] == "default"
 
 
-def test_catalog_resolves_gateway_aliases_and_refuses_to_guess_fallbacks():
+def test_manual_override_wins_then_uses_builtin_qwen_entry():
+    assert resolve_context_window("aliyun", "qwen3.8-flash") == (1_000_000, "builtin")
+    assert resolve_context_window("aliyun", "qwen3.8-flash", 128_000) == (128_000, "manual")
+
+
+def test_catalog_resolves_gateway_aliases():
     # 聚合网关会把官方模型名换个别名暴露，目录的通配匹配要能命中。
-    assert resolve_context_window("opencode", "deepseek-v4.1-flash") == 1_048_576
-    assert resolve_context_window("deepseek", "deepseek-flash") == 1_048_576
-    # 目录兜底条目本身没有窗口数据：未知就是未知，不能编一个数。
-    assert resolve_context_window("opencode", "totally-new-model-2030") is None
+    assert resolve_context_window("opencode", "deepseek-v4.1-flash") == (1_048_576, "catalog")
+    assert resolve_context_window("deepseek", "deepseek-flash") == (1_048_576, "catalog")
+
+
+def test_probe_cache_beats_catalog_and_manual_beats_probe():
+    context_probe.reset_cache()
+    try:
+        context_probe.remember("opencode", "deepseek-v4.1-flash", "https://gw.example/v1", 65_536)
+        assert resolve_context_window(
+            "opencode", "deepseek-v4.1-flash", base_url="https://gw.example/v1"
+        ) == (65_536, "probe")
+        assert resolve_context_window(
+            "opencode", "deepseek-v4.1-flash", 32_000, base_url="https://gw.example/v1"
+        ) == (32_000, "manual")
+    finally:
+        context_probe.reset_cache()
+
+
+def test_unknown_model_falls_back_to_default_window_and_says_so():
+    tokens, source = resolve_context_window("custom", "totally-new-model-2030")
+    assert tokens == DEFAULT_CONTEXT_WINDOW_TOKENS
+    assert source == "default"
+
+
+def test_async_resolver_skips_network_when_manual_value_exists():
+    # 手动值存在时连探测都不该发起（这里给的是不可达地址，能证明没联网）。
+    assert asyncio.run(
+        resolve_context_window_async(
+            "opencode", "some-model", 32_000, base_url="http://127.0.0.1:1/v1"
+        )
+    ) == (32_000, "manual")

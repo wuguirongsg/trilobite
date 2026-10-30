@@ -61,7 +61,7 @@ from tlb_agent.core.inference import (
     ResolvedInference,
     resolve_inference_options,
 )
-from tlb_agent.core.context_usage import ContextUsageTracker, resolve_context_window
+from tlb_agent.core.context_usage import ContextUsageTracker, resolve_context_window_async
 from tlb_agent.core.llm_retry import astream_with_retry
 from tlb_agent.core.evolution_lifecycle import (
     EvolutionLifecycle,
@@ -2401,6 +2401,28 @@ def _context_window_target(settings) -> tuple[str, str]:
     return settings.tlb_llm_provider, settings.tlb_llm_model
 
 
+def _context_probe_target(settings) -> tuple[str | None, str | None]:
+    """网关探测目标：(base_url, api_key)，对话绑定优先。
+
+    聚合网关的模型窗口只有它自己的 ``/models`` 说得准，所以探测必须用
+    **本轮实际使用的那套** endpoint 和 key，而不是全局默认。
+    """
+    from tlb_agent.core.llm import resolve_api_key
+
+    ov = current_llm_override()
+    if ov:
+        provider = str(ov.get("provider") or settings.tlb_llm_provider)
+        base_url = ov.get("baseUrl") or ov.get("base_url") or settings.tlb_llm_base_url or None
+    else:
+        provider = settings.tlb_llm_provider
+        base_url = settings.tlb_llm_base_url or None
+    try:
+        api_key = resolve_api_key(provider)
+    except Exception:  # 缺 key 只是探测失败，不影响本轮对话
+        api_key = None
+    return base_url, api_key
+
+
 def _resolve_run_workspace(req: ChatRequest) -> tuple[str, str, bool, str]:
     """解析本次 run 的工作区根（REQ-61）。返回 (root, project_id, bound, title)。
 
@@ -2949,10 +2971,14 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
         else:
             messages.append(_assistant_from_history(msg))
 
-    context_usage = ContextUsageTracker(resolve_context_window(
+    probe_base_url, probe_api_key = _context_probe_target(settings)
+    window_tokens, window_source = await resolve_context_window_async(
         *(_context_window_target(settings)),
         request_inference.context_window_tokens,
-    ))
+        base_url=probe_base_url,
+        api_key=probe_api_key,
+    )
+    context_usage = ContextUsageTracker(window_tokens, window_source=window_source)
 
     async def _stream_foreground(events, phase: str, call_messages, call_tools=None):
         """Translate internal stream events and attach an accounting snapshot."""

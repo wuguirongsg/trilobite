@@ -20,6 +20,11 @@ _BUILTIN_CONTEXT_WINDOWS: dict[tuple[str, str], int] = {
     ("aliyun", "qwen3.8-flash"): 1_000_000,
 }
 
+# 最后一层兜底：手动、网关探测、模型目录都给不出窗口时用它。
+# 128k 是当下主流模型的常见窗口，仍可能偏离真实值，所以来源会以
+# "default" 传给 UI——界面必须标出来，不能冒充实测。
+DEFAULT_CONTEXT_WINDOW_TOKENS = 128_000
+
 
 def catalog_context_window(provider: str, model: str) -> int | None:
     """模型目录里已核实的上下文窗口（按 provider + 模型名通配匹配）。
@@ -46,16 +51,58 @@ def resolve_context_window(
     model: str,
     manual_override: int | None = None,
     local_runtime_window: int | None = None,
-) -> int | None:
-    """Resolve in precedence order without fabricating an unknown limit."""
+    *,
+    base_url: str | None = None,
+) -> tuple[int, str]:
+    """解析上下文窗口，返回 ``(tokens, source)``。
+
+    优先级：手动设置 > 本地运行时 > 网关探测 > 模型目录 > 内置精确表 > 默认值。
+    最后一档保证永远有数可显示——对聚合平台的用户来说"未知"没有信息量，
+    但默认值必须把来源一起交出去，界面才能如实标注。
+
+    ``source`` 取值：``manual`` / ``local`` / ``probe`` / ``catalog`` /
+    ``builtin`` / ``default``。
+    """
     if manual_override:
-        return manual_override
+        return int(manual_override), "manual"
     if local_runtime_window:
-        return local_runtime_window
+        return int(local_runtime_window), "local"
+    # 延迟导入：context_usage 被 agents 早期导入，避免目录模块初始化顺序影响启动。
+    from tlb_agent.core import context_probe
+
+    probed = context_probe.cached(provider, model, base_url)
+    if probed:
+        return probed, "probe"
     catalog = catalog_context_window(provider, model)
     if catalog:
-        return catalog
-    return _BUILTIN_CONTEXT_WINDOWS.get((provider.strip().lower(), model.strip().lower()))
+        return catalog, "catalog"
+    builtin = _BUILTIN_CONTEXT_WINDOWS.get((provider.strip().lower(), model.strip().lower()))
+    if builtin:
+        return builtin, "builtin"
+    return DEFAULT_CONTEXT_WINDOW_TOKENS, "default"
+
+
+async def resolve_context_window_async(
+    provider: str,
+    model: str,
+    manual_override: int | None = None,
+    local_runtime_window: int | None = None,
+    *,
+    base_url: str | None = None,
+    api_key: str | None = None,
+) -> tuple[int, str]:
+    """同 :func:`resolve_context_window`，但在需要时先探测一次网关。
+
+    手动值或本地运行时已经给出窗口时完全跳过网络；探测受缓存与超时约束，
+    失败也只是回落到目录或默认值，不会让整轮对话卡住。
+    """
+    if manual_override or local_runtime_window:
+        return resolve_context_window(provider, model, manual_override, local_runtime_window)
+    if base_url:
+        from tlb_agent.core import context_probe
+
+        await context_probe.probe_async(provider, model, base_url, api_key)
+    return resolve_context_window(provider, model, None, None, base_url=base_url)
 
 
 def _token_estimate(value: Any) -> int:
@@ -123,6 +170,8 @@ def cache_usage_metadata(message: Any) -> tuple[int | None, int | None]:
 @dataclass
 class ContextUsageTracker:
     window_tokens: int | None
+    # 窗口来源（manual/local/probe/catalog/builtin/default），前端据此标注可信度。
+    window_source: str = "default"
     run_input_tokens: int = 0
     run_output_tokens: int = 0
     _current_input: int = 0
@@ -159,6 +208,7 @@ class ContextUsageTracker:
             "type": "context_usage",
             "phase": phase,
             "window_tokens": self.window_tokens,
+            "window_source": self.window_source,
             "current": current,
             "run_total": {
                 "input_tokens": self.run_input_tokens,

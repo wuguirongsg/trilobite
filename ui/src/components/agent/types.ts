@@ -318,8 +318,19 @@ export interface ContextUsage extends ContextUsageCounts {
   percent?: number;
 }
 
+/** 上下文窗口来源：默认值必须能被识别，不能和实测混在一起。 */
+export type ContextWindowSource =
+  | "manual"
+  | "local"
+  | "probe"
+  | "catalog"
+  | "builtin"
+  | "default";
+
 export interface MessageContextUsage {
   windowTokens: number | null;
+  /** 窗口来源；旧版后端不带该字段时为 null。 */
+  windowSource?: ContextWindowSource | null;
   current: ContextUsage;
   runTotal: Required<ContextUsageCounts>;
 }

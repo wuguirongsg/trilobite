@@ -239,6 +239,9 @@ async function applyRunEvent(
       ...last,
       contextUsage: {
         windowTokens: typeof evt.window_tokens === "number" ? evt.window_tokens : null,
+        windowSource: typeof evt.window_source === "string"
+          ? (evt.window_source as MessageContextUsage["windowSource"])
+          : null,
         current,
         runTotal,
       },

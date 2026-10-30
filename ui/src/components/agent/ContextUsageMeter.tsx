@@ -19,6 +19,16 @@ function meterColor(percent: number): string {
   return "#d85a54";
 }
 
+/** 窗口来源说明：默认值必须能被认出来，不能和实测混在一起。 */
+const WINDOW_SOURCE_LABEL: Record<string, string> = {
+  manual: "手动设置",
+  local: "本地运行时",
+  probe: "网关 /models 声明",
+  catalog: "模型目录（官方值）",
+  builtin: "内置窗口表",
+  default: "默认估算值，未探测到网关或目录信息",
+};
+
 export function ContextUsageMeter({ usage, fallbackWindowTokens }: {
   usage?: MessageContextUsage;
   fallbackWindowTokens?: number;
@@ -34,17 +44,20 @@ export function ContextUsageMeter({ usage, fallbackWindowTokens }: {
   // 窗口未知时也要给出已用量：聚合网关的模型名常常不在窗口表里，
   // 但「这一轮吃了多少 token」本身是可估算的真实数据，不该被一起吞掉。
   const usedLabel = used == null ? null : `${exact ? "" : "≈"}${formatTokens(used)}`;
+  const sourceLabel = usage?.windowSource ? WINDOW_SOURCE_LABEL[usage.windowSource] : null;
+  // 默认值不是实测：文本加 * 让它在状态栏里一眼可辨，细节放 tooltip。
+  const approximateWindow = usage?.windowSource === "default";
   const text = usedLabel == null
     ? "—"
     : windowTokens != null
-      ? `${usedLabel} / ${formatTokens(windowTokens)}`
+      ? `${usedLabel} / ${formatTokens(windowTokens)}${approximateWindow ? "*" : ""}`
       : usedLabel;
   const detail = usage
     ? [
         `本次调用：${exact ? "精确" : "估算"} ${formatTokens(used)} 输入${current?.output_tokens != null ? ` + ${formatTokens(current.output_tokens)} 输出` : ""}`,
         `本轮累计：${formatTokens(usage.runTotal.total_tokens)} tokens`,
         windowTokens != null
-          ? `上下文窗口：${formatTokens(windowTokens)} tokens${percent != null ? `（${percent}%）` : ""}`
+          ? `上下文窗口：${formatTokens(windowTokens)} tokens${sourceLabel ? `（${sourceLabel}）` : ""}${percent != null ? ` · 已用 ${percent}%` : ""}`
           : "上下文窗口：未知（该模型未收录窗口表；可在设置 → 模型 中填写上下文窗口）",
       ]
     : ["等待首个模型调用后统计上下文；可在模型设置中填写上下文窗口上限。"];
