@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-10-30] [用户·FIX/experimental] 已按TUI路线审计修复：Host finish immediate事务、持久完成回执/重试及旧written租约对账；A先筛工具后裁剪、保留尾部/原seq/版本与B历史验证；相同流程no-op，变更后保留completed并先原子复审/重排持久DAG，不绕过暂停或未对账任务。339后端组合/8实际桥/15Rust及最终12专项通过、Host构建成功，真实快照53→32证据（原0）。未动真实任务/额度及在途TUI文件，需完整加载新Host/sidecar验证B实际接续与减少重复，features不变。见 `docs/testing/2026-10-30-companion-continuation-repairs.md`。
+
 - [2026-10-30] [用户·VERIFY/confirmed待修] TUI A/B路线审计：53run/657工具中有48条pytest shell（非全无效）；临时库复现A证据先截SSE尾32导致53真实回执→自动上下文0、相同流程新revision也重开completed、写入后finish409只试一次留下written租约（真实A六次busy重试）。v2路线改独立启动器但7节点仍Host必经旧DAG、新任务挂旧核验节点；每轮全量验证缺版本复用。当前额度已5000、12:03 A恢复实现并达83测试，不能继续归因500阻塞。仅审计/三项复现，未改运行代码/真实状态/features或TUI变更。见 `docs/testing/2026-10-30-companion-tui-route-audit.md`。
 
 - [2026-10-30] [用户·VERIFY] TUI目标持续“等待条件”：当前实例只读确认stage=policy_blocked、规则未过期、当前阶段工具usage=500/max=500，无在途B/A。用户11:39“继续啊”触发B聊天复核/更新流程，11:46正文却写“这轮派给A”，实际无新task或投递，末尾才提示未派单，最后派单仍10-29 22:20。待改进阻塞原因与剩余额度的明确展示，以及派单表述须以持久回执为准；当前需用户在目标管理更新工具上限才可自主接续。仅核查/记录，未改运行代码、真实额度、任务或features。

@@ -1,5 +1,7 @@
 # 决策索引
 
+[2026-10-30 12:50] FIX（experimental）A/B接续：持久幂等finish/重试/旧written租约收口，Rust改immediate；验收先筛工具再裁剪、原seq/版本与B历史回执复用；流程无变更no-op，真变更先复审并原子同步DAG，保留completed/用户暂停/未对账边界。339组合/8实际桥/15Rust及最终12专项、Host构建通过，真实副本53→32工具证据（原0）。需新Host/sidecar原生续测，未动在途TUI/真实任务/features → ../../docs/testing/2026-10-30-companion-continuation-repairs.md
+
 [2026-10-30 12:22] VERIFY TUI A/B重复与路线审计：新确认A工具证据被SSE尾32截没、written后finish409遗留写锁/六次busy、流程修订全量重开completed且旧Host DAG未同步；三项临时副本复现。48条pytest shell含合理查偶发红/新增功能及冗余基线，不能全算空转。当前额度5000/A已恢复，新启动器83测试；仅记录待修，未改运行代码/真实任务/features及并行TUI → ../../docs/testing/2026-10-30-companion-tui-route-audit.md
 
 [2026-10-30 12:00] VERIFY TUI目标仍因阶段工具额度500/500进入policy_blocked，规则未过期、无在途B/A；11:46聊天“这轮派给A”未对应实际派单（最后投递10-29 22:20），仅更新流程并转待自主调度。记录等待状态/额度提示和无回执派单话术问题；须目标管理提高工具上限后接续，未改运行代码/真实状态/features。
