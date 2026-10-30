@@ -604,7 +604,11 @@ pub async fn finish(
 ) -> Result<Json<Value>, ApiError> {
     let state = host.app.state::<AppState>();
     let mut conn = connect(&state).map_err(failure)?;
-    let tx = conn.transaction().map_err(failure)?;
+    // Acquire the write reservation before reading the action. A deferred
+    // read->write upgrade can fail immediately under concurrent WAL writers.
+    let tx = conn
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(failure)?;
     let row: Option<(String, String)> = tx
         .query_row(
             "SELECT status,action_json FROM companion_goal_broker_actions WHERE action_id=?",

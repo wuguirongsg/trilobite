@@ -56,6 +56,14 @@ PREPARATION_GUIDE = (
     '结合用户目标、已有技能/模板和可用工具说明具体方法，接下来由系统持久发布流程给用户。'
 )
 
+VERIFICATION_GUIDE = (
+    '验证先复用已有工具回执和已验收节点，按需回读原始证据；不要把每轮恢复都当成从零开始。'
+    '先确认相关文件/测试与环境是否变化，只有改动、失败、新验收标准或证据缺失才重跑对应验证。'
+    '不因无关提交改变就重复全量测试；查看用例名用collect-only，不为列名执行全套。'
+    '确有偶发失败可有界复测并记录触发条件与结果；修复后做一次相应回归和必要的最终验收。'
+    '已通过的测试不代表新改动已验证，历史回执不是新授权。'
+)
+
 
 def migrate(conn):
     conn.executescript('''CREATE TABLE IF NOT EXISTS companion_goal_procedures (
@@ -70,6 +78,11 @@ def migrate(conn):
         description TEXT NOT NULL, body_json TEXT NOT NULL, evidence_json TEXT NOT NULL,
         created_at REAL NOT NULL
     );''')
+    conn.execute('CREATE TABLE IF NOT EXISTS companion_procedure_save_results ('
+                 'goal_id TEXT,phase_id TEXT,request_key TEXT,request_json TEXT NOT NULL,procedure_id TEXT NOT NULL,'
+                 'PRIMARY KEY(goal_id,phase_id,request_key))')
+    if 'plan_reviewed_at' not in {r[1] for r in conn.execute('PRAGMA table_info(companion_goal_procedures)')}:
+        conn.execute('ALTER TABLE companion_goal_procedures ADD COLUMN plan_reviewed_at REAL')
     for table, column, definition in [('companion_goal_task_links', 'procedure_id', 'TEXT'),
                                       ('companion_goal_evaluations', 'procedure_id', 'TEXT'),
                                       ('companion_goals', 'work_round', 'INTEGER NOT NULL DEFAULT 0'),
@@ -79,7 +92,8 @@ def migrate(conn):
     from tlb_agent.core.companion_goals import DEFAULT_GOAL_ID
     goal = conn.execute('SELECT phase_id FROM companion_goals WHERE goal_id=?', (DEFAULT_GOAL_ID,)).fetchone()
     if goal:
-        conn.execute('INSERT OR IGNORE INTO companion_goal_procedures VALUES (?,?,?,?,?,?,?,?,NULL,?)',
+        conn.execute('INSERT OR IGNORE INTO companion_goal_procedures '
+            '(procedure_id,goal_id,phase_id,revision,body_json,reason,run_id,request_key,announced_at,created_at) VALUES (?,?,?,?,?,?,?,?,NULL,?)',
             (str(uuid.uuid4()), DEFAULT_GOAL_ID, goal[0], 1, encoded(DEFAULT_PROCEDURE.model_dump()),
              '内置默认流程，用户可以在目标会话中调整工作方法', None, 'builtin', time.time()))
 
@@ -115,11 +129,20 @@ class ProcedureStore:
         if goal_id == DEFAULT_GOAL_ID and method.mode != 'continuous':
             raise ValueError('default_goal_procedure_must_be_continuous')
         body = encoded(method.model_dump())
+        request = encoded({'body': body, 'reason': reason, 'expected_revision': expected_revision})
         if len(render({'procedure': json.loads(body), 'revision': expected_revision+1, 'reason': reason})) > 15000:
             raise ValueError('procedure_too_large')
         with self.store.connect() as conn:
             conn.execute('BEGIN IMMEDIATE')
             check_phase(conn, goal_id, phase_id, write=True)
+            result = conn.execute('SELECT * FROM companion_procedure_save_results WHERE goal_id=? AND phase_id=? AND request_key=?',
+                                  (goal_id, phase_id, request_key)).fetchone()
+            if result:
+                if result['request_json'] != request:
+                    raise ValueError('procedure_idempotency_conflict')
+                value = self.decode(conn.execute('SELECT * FROM companion_goal_procedures WHERE procedure_id=?', (result['procedure_id'],)).fetchone())
+                value.pop('body_json')
+                return value
             old = conn.execute('SELECT * FROM companion_goal_procedures WHERE goal_id=? AND phase_id=? AND request_key=?',
                                (goal_id, phase_id, request_key)).fetchone()
             if old:
@@ -133,18 +156,23 @@ class ProcedureStore:
             if revision != expected_revision:
                 raise ValueError(f'procedure_revision_conflict: expected_revision={expected_revision}, current_revision={revision}；'
                                  '请先用 goal_procedure read 读取最新流程，核对后再保存，不要猜版本号或覆盖新内容。')
+            previous = conn.execute('SELECT * FROM companion_goal_procedures WHERE goal_id=? AND phase_id=? ORDER BY revision DESC LIMIT 1',
+                                    (goal_id, phase_id)).fetchone()
+            if previous and previous['body_json'] == body:
+                conn.execute('INSERT INTO companion_procedure_save_results VALUES (?,?,?,?,?)',
+                             (goal_id, phase_id, request_key, request, previous['procedure_id']))
+                value = self.decode(previous)
+                value.pop('body_json')
+                return value
             pid = str(uuid.uuid4())
-            conn.execute('INSERT INTO companion_goal_procedures VALUES (?,?,?,?,?,?,?,?,NULL,?)',
+            conn.execute('INSERT INTO companion_goal_procedures '
+                '(procedure_id,goal_id,phase_id,revision,body_json,reason,run_id,request_key,announced_at,created_at) VALUES (?,?,?,?,?,?,?,?,NULL,?)',
                 (pid, goal_id, phase_id, revision+1, body, reason, run_id, request_key, time.time()))
             value = self.decode(conn.execute('SELECT * FROM companion_goal_procedures WHERE procedure_id=?', (pid,)).fetchone())
             value.pop('body_json')
             self.store.event(conn, goal_id, 'procedure_published', {'procedure_id': pid, 'revision': revision+1, 'reason': reason})
-            # A new method invalidates sleeping steps; B must reconcile their
-            # prior results against the new method before dispatching again.
-            conn.execute("UPDATE companion_goal_nodes SET status='evaluating',next_wake_at=NULL,attempts=0,"
-                         "reason='工作流程已更新，先核对已有结果' WHERE goal_id=? AND phase_id=? "
-                         "AND work_round=(SELECT work_round FROM companion_goals WHERE goal_id=?) "
-                         "AND status IN ('waiting','completed')", (goal_id, phase_id, goal_id))
+            # Preserve verified results. B reviews the changed method and DAG
+            # before execution, reopening only explicitly affected criteria.
             # A user refinement can wake an idle target, while paused targets stay paused.
             conn.execute("UPDATE companion_goals SET next_wake_at=NULL,stage='reconcile',reason=? WHERE goal_id=? "
                          "AND phase_id=? AND stage IN ('observe','wait','scheduled_wait')", ('流程已修订，下一轮先核对计划', goal_id, phase_id))
@@ -153,6 +181,11 @@ class ProcedureStore:
             data={'procedure_id': pid, 'revision': revision+1, 'reason': reason},
             request_key=f'procedure:{pid}', run_id=run_id, system=True)
         return value
+
+    def needs_plan_review(self, goal):
+        method = self.current(goal['goal_id'], goal['phase_id'])
+        return bool(method and method['revision'] > 1 and method['plan_reviewed_at'] is None
+                    and self.store.nodes(goal['goal_id']))
 
     def templates(self):
         with self.store.connect() as conn:

@@ -18,8 +18,34 @@ from tlb_agent.core.chat_run_supervisor import get_chat_supervisor
 from tlb_agent.core.models import ChatMessage, ChatRequest
 from tlb_agent.core.companion_goal_phases import GoalExecution, bind_execution
 from tlb_agent.core.companion_goal_policy import file_execution_guide
-from tlb_agent.core.companion_procedures import ProcedureStore, GoalProcedure, PROCEDURE_GUIDE, PREPARATION_GUIDE
+from tlb_agent.core.companion_procedures import ProcedureStore, GoalProcedure, PROCEDURE_GUIDE, PREPARATION_GUIDE, VERIFICATION_GUIDE
 from tlb_agent.core.companion_management import MANAGER_GUIDE, ManagerDecision, management_context, routine_wait
+
+
+def _evidence_output(output):
+    text = str(output or '')
+    return text if len(text) <= 1500 else text[:300] + '\n…\n' + text[-1190:]
+
+
+def _tool_receipts(events):
+    inputs, receipts, ambiguous = {}, [], set()
+    for event in events:
+        name = event.get('name')
+        if event.get('type') == 'tool_start':
+            pending = inputs.setdefault(name, [])
+            if pending:
+                ambiguous.add(name)
+            pending.append(event.get('input', {}))
+        elif event.get('type') == 'tool_end':
+            pending = inputs.get(name, [])
+            raw_input = pending.pop(0) if pending else {}
+            if name in ambiguous:
+                raw_input = {}
+            if not pending:
+                ambiguous.discard(name)
+            receipts.append({**event, 'input': {k: str(v)[:1200] for k, v in raw_input.items()
+                if k in {'command', 'purpose', 'path', 'mode', 'expected_hash'}} if isinstance(raw_input, dict) else {}})
+    return receipts
 
 
 class GoalStep(BaseModel):
@@ -72,6 +98,15 @@ class GoalCycleDecision(BaseModel):
         if self.action == "complete" and not self.evidence_refs:
             raise ValueError("goal_completion_evidence_required")
         return self
+
+
+class ProcedurePlanReview(BaseModel):
+    reason: str = Field(min_length=1, max_length=2000)
+    public_update: str = Field(min_length=1, max_length=4000)
+    steps: list[GoalStep] = Field(default_factory=list, max_length=8)
+    issues: list[GoalIssue] = Field(default_factory=list, max_length=8)
+    retire_node_ids: list[str] = Field(default_factory=list, max_length=16)
+    revalidate_node_ids: list[str] = Field(default_factory=list, max_length=16)
 
 
 GOAL_GUIDE = (
@@ -141,7 +176,9 @@ DECISION_GUIDE = GOAL_GUIDE + (
     "主目标/完整周期核验时，如果流程有复用价值，可填reuse_description说明适用场景，由系统在验收后沉淀模板；不要包含敏感业务原文。"
 )
 GOAL_GUIDE += MANAGER_GUIDE
+GOAL_GUIDE += VERIFICATION_GUIDE
 DECISION_GUIDE += MANAGER_GUIDE + 'self_decided应落实为计划/派发/核验；真实等待结果/信号/时间可以wait并写waiting_for，不能等用户确认普通选择。'
+DECISION_GUIDE += VERIFICATION_GUIDE
 
 
 class CompanionGoalRuntime:
@@ -241,6 +278,8 @@ class CompanionGoalRuntime:
             from tlb_agent.core.companion_goal_phases import validate_execution
             from tlb_agent.core.companion_goal_policy import GoalPolicyStore
             validate_execution()
+            if self.procedures.needs_plan_review(goal):
+                raise ValueError('goal_plan_review_required')
             if self.store.goal(goal['goal_id'])['stage'] == 'awaiting_decision':
                 from tlb_agent.core.companion_goal_decisions import GoalDecisionStore
                 from tlb_agent.core.companion_goal_policy import GoalActionPending
@@ -316,6 +355,8 @@ class CompanionGoalRuntime:
                                          stage='reconcile' if task['status'] in {'paused', 'waiting_for_b', 'interrupted'} else 'evaluate')
 
     async def tick(self) -> None:
+        from tlb_agent.core.companion_action_receipts import reconcile_receipts
+        await reconcile_receipts(self.store.db_path)
         from tlb_agent.core.companion_goal_decisions import GoalDecisionStore
         GoalDecisionStore(self.store.db_path).refresh()
         self.reconcile()
@@ -362,7 +403,7 @@ class CompanionGoalRuntime:
                 self.store.defer(goal["goal_id"], "行动规则已过期或阶段工具预算已用完，请在目标管理更新规则", phase_id=goal["phase_id"], stage="policy_blocked")
                 continue
             observations = self.store.observations(goal["observation_seq"]) if "main_runs" in policy["sources"] else []
-            if node is None and any(n["status"] not in {"completed", "cancelled"} for n in nodes):
+            if node is None and not self.procedures.needs_plan_review(goal) and any(n["status"] not in {"completed", "cancelled"} for n in nodes):
                 if observations:
                     # A new real observation permits a fresh diagnostic budget.
                     for waiting in nodes:
@@ -406,12 +447,26 @@ class CompanionGoalRuntime:
         if goal["source"] == "user":
             items.append({"evidence_id": f"user-goal:{goal['goal_id']}:v{goal['version']}",
                           "statement": goal["statement"], "success_signal": goal["success_signal"]})
-        if goal.get("last_run_id"):
-            events = [e for e in get_chat_supervisor().events_after(goal["last_run_id"]) if e.get("type") == "tool_end"]
-            for ordinal, event in list(enumerate(events, 1))[-24:]:
-                items.append({"evidence_id": f"goal-run:{goal['last_run_id']}:tool:{ordinal}",
-                              "ok": event.get("ok") is not False, "name": event.get("name"),
-                              "output": str(event.get("output") or "")[:1500]})
+        run_ids = [goal['last_run_id']] if goal.get('last_run_id') else []
+        with self.store.connect() as conn:
+            if conn.execute("SELECT 1 FROM sqlite_master WHERE name='chat_run_events'").fetchone():
+                # Monitoring runs have no tool receipts. Keep recent B evidence
+                # available instead of replacing it with an empty latest turn.
+                rows = conn.execute("SELECT r.run_id FROM companion_goal_runs r JOIN chat_runs c ON c.run_id=r.run_id "
+                    "WHERE r.goal_id=? AND r.phase_id=? AND c.lane_kind='companion_b' AND EXISTS "
+                    "(SELECT 1 FROM chat_run_events e WHERE e.run_id=r.run_id AND json_valid(e.event) "
+                    "AND json_extract(e.event,'$.type')='tool_end') ORDER BY r.rowid DESC LIMIT 3",
+                    (goal['goal_id'], goal['phase_id'])).fetchall()
+                run_ids = list(dict.fromkeys([r[0] for r in reversed(rows)] + run_ids))
+        previous = []
+        for rid in run_ids:
+            for ordinal, event in enumerate(_tool_receipts(get_chat_supervisor().events_after(rid)), 1):
+                previous.append({"evidence_id": f"goal-run:{rid}:tool:{ordinal}",
+                    'historical': rid != goal.get('last_run_id'), 'input': event['input'],
+                    'instructions': '历史回执先核对相关文件/环境版本；不代表新改动已经验证。',
+                    "ok": event.get("ok") is not False, "name": event.get("name"),
+                    "output": _evidence_output(event.get("output"))})
+        items.extend(previous[-24:])
         for child in self.store.nodes(goal["goal_id"]):
             # Preserve existing tool references for the root's final review.
             for ref in child["evidence"]:
@@ -430,12 +485,17 @@ class CompanionGoalRuntime:
                 if msg["sender"] == "agent_a":
                     items.append({"evidence_id": f"a-message:{msg['message_id']}", "kind": msg["kind"], "content": msg["content"][:5000]})
             for run in get_chat_supervisor().companion_runs(task["conversation_id"], "a", node["task_id"])[-3:]:
-                for event in get_chat_supervisor().events_after(run.run_id)[-32:]:
-                    if event.get("type") == "tool_end":
-                        items.append({"evidence_id": f"a-run:{run.run_id}:tool:{event['seq']}",
-                                      'stale_procedure': stale_procedure,
-                                      "ok": event.get("ok") is not False, "name": event.get("name"),
-                                      "output": str(event.get("output") or "")[:1500]})
+                events = get_chat_supervisor().events_after(run.run_id)
+                # Filter before bounding: final response tokens must not evict
+                # the actual validation receipts from B's evidence window.
+                suffix = str(getattr(run, 'turn_id', '')).rsplit(':r', 1)[-1]
+                stale_revision = suffix.isdigit() and int(suffix) != task['revision']
+                for event in _tool_receipts(events)[-32:]:
+                    items.append({"evidence_id": f"a-run:{run.run_id}:tool:{event['seq']}",
+                                  'stale_procedure': stale_procedure,
+                                  'stale_task_revision': stale_revision, 'input': event['input'],
+                                  "ok": event.get("ok") is not False, "name": event.get("name"),
+                                  "output": _evidence_output(event.get("output"))})
         return items[-80:]
 
     async def cycle(self, goal: dict, node: dict | None, observations: list[dict]) -> None:
@@ -563,6 +623,38 @@ class CompanionGoalRuntime:
         if task and (task['status'] in {'queued', 'running', 'awaiting_auth', 'paused'} or self.user_paused_task(goal)):
             async for event in self.review_task(req, goal, node, payload, task):
                 yield event
+            return
+        if self.procedures.needs_plan_review(goal):
+            method = self.procedures.current(goal['goal_id'], goal['phase_id'])
+            self.store.begin(goal['goal_id'], goal['version'], None, req.run_id,
+                             scheduling_reason=goal.get('schedule_reason'), review_only=True)
+            review = await _structured(req.session_id, getattr(req, '_run_llm_config', req.llm_override),
+                ProcedurePlanReview, GOAL_GUIDE + (
+                    '本轮只核对流程变更对持久任务图的影响，不重复执行验证或业务实现。'
+                    '保留仍有效的已验收节点；仅将标准确实改变的completed节点列入revalidate_node_ids。'
+                    '过时的未完成步骤列入retire_node_ids；新工作用steps形成准确标题、验收标准和依赖，'
+                    '不要塞入旧核验节点。可选/延期路线不得仍是必经依赖。'
+                    'interrupted等尚有不确定副作用的节点先保留，交原恢复调查核对后再替代；不借重排重放旧动作。'
+                    '没有受影响步骤则三个列表均为空，确认沿用原计划。不得取消用户暂停来绕过控制。'),
+                {**payload, 'plan': self.store.nodes(goal['goal_id']), 'working_procedure': method})
+            from tlb_agent.core.companion_goal_phases import validate_execution
+            validate_execution()
+            if not isinstance(review, ProcedurePlanReview):
+                raise ValueError('invalid_procedure_plan_review')
+            if self.user_paused_task(goal):
+                raise ValueError('user_paused_task_requires_explicit_resume')
+            valid = {e['evidence_id'] for e in payload['evidence']}
+            self.store.add_plan(goal['goal_id'], goal['version'], [s.model_dump() for s in review.steps],
+                [i.model_dump() for i in review.issues], review.reason, valid, procedure_id=method['procedure_id'],
+                retire_node_ids=tuple(review.retire_node_ids), revalidate_node_ids=tuple(review.revalidate_node_ids))
+            from tlb_agent.core.companion_work_ledger import WorkLedger
+            WorkLedger(self.store).append(goal['goal_id'], goal['phase_id'], summary='流程与任务图复审：' + review.reason[:300],
+                data=review.model_dump(), request_key=f'plan-review:{req.run_id}', run_id=req.run_id, system=True)
+            self.controller.messages.append_agent(conversation_id=req.session_id, task_id=None, channel='user_b',
+                sender='agent_b', kind='goal_update', content=review.public_update, idempotency_key=f'plan-review:{req.run_id}')
+            self.store.defer(goal['goal_id'], review.reason, phase_id=goal['phase_id'], stage='execute', delay=0)
+            yield {'type': 'token', 'content': review.public_update}
+            yield {'type': 'done'}
             return
         ready = self.ready_for_dispatch(goal, node, payload)
         goal = self.store.begin(goal["goal_id"], goal["version"], node["node_id"] if node else None, req.run_id,
@@ -715,6 +807,8 @@ class CompanionGoalRuntime:
         yield {"type": "done"}
 
     async def apply(self, req, goal, node, observations, payload, decision):
+        if decision.action in {'delegate_a', 'complete'} and self.procedures.needs_plan_review(goal):
+            raise ValueError('goal_plan_review_required')
         if routine_wait(decision):
             raise ValueError('manager_decision_requires_execution')
         public_update = decision.public_update
@@ -729,7 +823,7 @@ class CompanionGoalRuntime:
             raise ValueError("evaluation_evidence_invalid")
         administration = {'goal_work_ledger', 'goal_procedure', 'get_current_time', 'companion_task_status',
                           'companion_task_control', 'companion_task_dispatch', 'companion_task_revise'}
-        success = {e["evidence_id"] for e in evidence if not e.get('stale_procedure') and
+        success = {e["evidence_id"] for e in evidence if not e.get('stale_procedure') and not e.get('stale_task_revision') and not e.get('historical') and
                    ((e.get("ok") is True and e.get('name') not in administration) or e.get("verified_node"))}
         procedure = self.procedures.current(goal['goal_id'], goal['phase_id'])
         method = procedure['procedure'] if procedure else {'mode': 'once', 'interval_seconds': 3600}

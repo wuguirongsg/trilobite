@@ -332,13 +332,14 @@ class CompanionGoalStore:
                       json.dumps(refs), _text(issue["verification"]), time.time(), phase_id))
 
     def add_plan(self, goal_id: str, version: int, steps: list[dict], issues: list[dict], reason: str,
-                 evidence_ids: set[str], replace_node_id: str | None = None) -> list[dict]:
-        if not 1 <= len(steps) <= 8:
+                 evidence_ids: set[str], replace_node_id: str | None = None, *,
+                 procedure_id: str | None = None, retire_node_ids: tuple = (), revalidate_node_ids: tuple = ()) -> list[dict]:
+        if not (0 if procedure_id else 1) <= len(steps) <= 8:
             raise ValueError("invalid_plan_size")
         goal = self.goal(goal_id)
         if goal["version"] != version or goal["status"] != "active":
             raise ValueError("goal_version_conflict")
-        if goal["source"] == "default" and not issues:
+        if goal["source"] == "default" and not issues and (not procedure_id or steps):
             raise ValueError("default_plan_requires_observed_issue")
         now = time.time()
         with self.connect() as conn:
@@ -347,6 +348,29 @@ class CompanionGoalStore:
             if tuple(current) != (version, "active"):
                 raise ValueError("goal_version_conflict")
             existing = {n["node_id"]: n for n in self.nodes(goal_id)}
+            retired = set(retire_node_ids)
+            revalidated = set(revalidate_node_ids)
+            if procedure_id:
+                current_method = conn.execute('SELECT procedure_id FROM companion_goal_procedures WHERE goal_id=? AND phase_id=? ORDER BY revision DESC LIMIT 1',
+                                              (goal_id, goal['phase_id'])).fetchone()
+                if current_method is None or current_method[0] != procedure_id:
+                    raise ValueError('goal_procedure_changed')
+                if retired & revalidated or not (retired | revalidated) <= set(existing):
+                    raise ValueError('plan_review_node_invalid')
+                for nid in retired | revalidated:
+                    node = existing[nid]
+                    if (nid in revalidated and node['status'] != 'completed') or (nid in retired and node['status'] in {'completed', 'cancelled'}):
+                        raise ValueError('plan_review_node_state_invalid')
+                    if node['task_id']:
+                        task = conn.execute('SELECT status FROM companion_tasks WHERE task_id=?', (node['task_id'],)).fetchone()
+                        if task and task[0] in {'queued', 'running', 'pausing', 'paused', 'interrupted', 'awaiting_auth'}:
+                            raise ValueError('plan_review_task_not_settled')
+                    status = 'evaluating' if nid in revalidated else 'cancelled'
+                    conn.execute('UPDATE companion_goal_nodes SET status=?,reason=?,next_wake_at=NULL,updated_at=? WHERE node_id=?',
+                                 (status, _text(reason), now, nid))
+                    node['status'] = status
+            elif retired or revalidated:
+                raise ValueError('plan_review_procedure_required')
             if replace_node_id and replace_node_id not in existing:
                 raise ValueError("replacement_node_invalid")
             original_ids = set(existing)
@@ -381,6 +405,8 @@ class CompanionGoalStore:
                 parent = step.get("parent_id")
                 parent = aliases.get(parent, parent)
                 dependencies = [aliases.get(dep, dep) for dep in step.get("depends_on", [])]
+                if parent in retired or any(dep in retired for dep in dependencies):
+                    raise ValueError('plan_review_dependency_retired')
                 if (parent and parent not in existing) or any(dep not in existing for dep in dependencies):
                     raise ValueError("plan_dependency_invalid")
                 depth = existing[parent]["depth"] + 1 if parent else 1
@@ -405,12 +431,13 @@ class CompanionGoalStore:
                               json.dumps(dependencies), json.dumps(refs), signature, now, now, goal["phase_id"], goal['work_round'], executor, executor_reason))
                 aliases[key] = node_id
                 existing[node_id] = {"node_id": node_id, "depth": depth, "signature": signature, "status": "ready"}
-            if replace_node_id:
+            replacements_of = retired | ({replace_node_id} if replace_node_id else set())
+            if replacements_of:
                 replacements = set(aliases.values()) - {replace_node_id}
                 for row in conn.execute("SELECT node_id,dependencies_json FROM companion_goal_nodes WHERE goal_id=? AND phase_id=?", (goal_id, goal["phase_id"])).fetchall():
                     deps = set(json.loads(row["dependencies_json"]))
-                    if replace_node_id in deps:
-                        deps.remove(replace_node_id)
+                    if deps & replacements_of:
+                        deps -= replacements_of
                         if row["node_id"] in original_ids:
                             deps.update(replacements)
                         conn.execute("UPDATE companion_goal_nodes SET dependencies_json=? WHERE node_id=?",
@@ -432,6 +459,10 @@ class CompanionGoalStore:
             conn.execute("UPDATE companion_goals SET stage='execute',reason=?,updated_at=? WHERE goal_id=?",
                          (_text(reason), now, goal_id))
             self.event(conn, goal_id, "planned", {"nodes": list(aliases.values()), "reason": reason})
+            if procedure_id:
+                conn.execute('UPDATE companion_goal_procedures SET plan_reviewed_at=? WHERE procedure_id=?', (now, procedure_id))
+                self.event(conn, goal_id, 'procedure_plan_reviewed', {'procedure_id': procedure_id,
+                    'retired': sorted(retired), 'revalidated': sorted(revalidated), 'nodes': list(aliases.values())})
         return self.nodes(goal_id)
 
     def due_goals(self) -> list[dict]:

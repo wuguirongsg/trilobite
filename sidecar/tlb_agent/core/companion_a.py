@@ -15,6 +15,7 @@ from tlb_agent.core.chat_observer import observe_chat
 from tlb_agent.core.chat_run_supervisor import get_chat_supervisor
 from tlb_agent.core.companion_messages import CompanionMessageStore, get_companion_message_store
 from tlb_agent.core.models import ChatMessage, ChatRequest
+from tlb_agent.core.companion_procedures import VERIFICATION_GUIDE
 
 logger = logging.getLogger("tlb_agent.companion_a")
 
@@ -29,6 +30,7 @@ _A_GUIDE = (
     "遇到concrete_proposal_required时，将草稿决定ID、问题证据和建议方案回报B；由B补齐提案，不反复尝试写入或换工具绕过。"
     "你的输出会作为 A→B 消息，不会直接发给用户。"
 )
+_A_GUIDE += VERIFICATION_GUIDE
 
 
 def _a_report(narrative: str) -> tuple[str, str]:

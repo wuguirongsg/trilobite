@@ -115,7 +115,10 @@ async def goal_tool_action(name: str, args: dict):
     from tlb_agent.core.async_io import run_sync_write
     from tlb_agent.core import host_client, workspace_context
     from tlb_agent.core.companion_goal_decisions import GoalDecisionStore
+    from tlb_agent.core.companion_action_receipts import acknowledge, reconcile_receipts
 
+    validate_execution()
+    await reconcile_receipts(scope.db_path)
     validate_execution()
     from tlb_agent.core.approval import hard_boundary_reason
     boundary = hard_boundary_reason(name, args)
@@ -142,7 +145,7 @@ async def goal_tool_action(name: str, args: dict):
     except BaseException:
         # The broker may have reserved a write just as the coroutine stopped.
         # Drain that reservation before releasing the run, including cancellation.
-        await run_sync_write(host_client.finish_companion_goal_action, action_id, False)
+        await acknowledge(scope.db_path, action_id, False)
         raise
     if receipt['kind'] == 'ask':
         decision = decisions.propose(scope, receipt)
@@ -160,10 +163,9 @@ async def goal_tool_action(name: str, args: dict):
     except BaseException as exc:
         # A synchronous mutation can finish while its owner is being stopped.
         # Release its reservation with the actual result, then propagate stop.
-        await run_sync_write(host_client.finish_companion_goal_action, action_id,
-                             bool(getattr(exc, 'effect_completed', False)))
+        await acknowledge(scope.db_path, action_id, bool(getattr(exc, 'effect_completed', False)))
         raise
     else:
-        await run_sync_write(host_client.finish_companion_goal_action, action_id, True)
+        await acknowledge(scope.db_path, action_id, True)
     finally:
         _active_action.reset(token)

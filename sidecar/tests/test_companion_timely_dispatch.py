@@ -164,7 +164,7 @@ def test_changed_contract_during_scope_issue_prevents_a_dispatch(env, monkeypatc
         elif change == 'procedure':
             method = runtime.procedures.current(goal['goal_id'], goal['phase_id'])
             runtime.procedures.publish(goal['goal_id'], goal['phase_id'],
-                {**DEFAULT_PROCEDURE.model_dump(), 'mode': 'once'},
+                {**DEFAULT_PROCEDURE.model_dump(), 'mode': 'once', 'approach': '用户改为先核对来源再执行'},
                 expected_revision=method['revision'], reason='用户调整流程', request_key='updated')
         else:
             runtime.store.save_user(goal_id=goal['goal_id'], version=goal['version'],
