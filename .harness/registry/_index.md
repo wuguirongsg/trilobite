@@ -1,5 +1,7 @@
 # 决策索引
 
+[2026-10-31 22:09] RETRO 伙伴长期运行与AI Scientist差距：目标/账本/公平调度/核验已有基础；主要缺口为原生长跑交付证据、独立监督/费用预算、科研对照与结论证据链及能力晋升。比较Sakana v2与2026-10 Agentic Scientist并区分人类参与/实验边界，不给无依据完成百分比或工期。仅评估建议，未改运行代码/真实任务/Sprint/features → decisions/retro-2026-10-31-ai-scientist-gap.md
+
 [2026-10-30 20:11] FIX（implemented）机器人隐藏/合盖恢复后表情冻结：屏幕及机身改用performance.now连续时钟，消除R3F帧循环归零造成的绘制跳过和通知/语音入场时间倒退。新增3项原版全失败的回归，伙伴203项及TS/生产构建通过；加载新版后真实合盖待验，features不变 → ../../docs/testing/2026-10-30-companion-animation-resume.md
 
 [2026-10-30 20:04] VERIFY 机器人合盖后表情冻结：确认visibility切帧循环导致R3F时钟归零，ScreenFace保留旧paintedAt并持续跳过重绘；实际R3F store模拟运行7200秒，恢复后预计冻结约7200秒。通知/语音入场时基需一并核对；真实合盖/GPU链未实机取证，仅记录backlog，不改运行代码/真实任务/features。
