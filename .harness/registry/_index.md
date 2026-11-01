@@ -1,5 +1,7 @@
 # 决策索引
 
+[2026-11-01 15:12] DESIGN 用户认可记忆方向并明确“历史记忆仅供参考/只用于当前相关任务/细节按需查询/不影响无关操作”；补统一概览/工具结果标识、历史数据边界及相关/无关/冲突/历史命令和多入口验收，更新约束。仅文档，未改运行代码/真实历史/目标/Sprint/features → decisions/2026-11-01-event-memory.md
+
 [2026-11-01 14:56] DESIGN（proposed）事件记忆落地：用户明确简洁事实事件入向量库、总体概览注入各Agent、设置总体/明细及历史全量回填，澄清1000–2000汉字而非2KB。源码核对普通历史/B-A账本/项目与语音持久化差异，设计来源追溯/周期更新/多入口/断点回填及M01–M06建议。仅文档，不改运行代码/真实历史/目标/Sprint/features，未执行付费回填 → decisions/2026-11-01-event-memory.md
 
 [2026-11-01 14:39] DESIGN 核实DeepSeek官方Super-agent研究原型MIT开源及Harness底座；阅读领域/执行/提示词/架构文档，建议参考独立Eval、订阅直达、任务/执行分离与事务effect/Outbox，不混淆文章设想和已实现能力、不擅自剥离B经理职责。仅调研，未安装运行/更改运行代码、真实目标或Sprint/features → decisions/2026-11-01-deepseek-superagent-reference.md
