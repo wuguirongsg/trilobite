@@ -1,5 +1,7 @@
 # 决策索引
 
+[2026-11-01 11:10] VERIFY 导出截图TUI目标B/A历史：55 run（48B/7A）、66消息、63724事件，附逐轮全文、账本/流程/核验与当前/历史提示词源码参考。确认未留完整LLM请求/原始响应，560个ReAct调用标记不含结构化调用，不能冒充完整HTTP报文；缺口记backlog。仅只读取证/本地导出，不改真实状态或features → ../../docs/testing/2026-11-01-companion-tui-transcript-export.md
+
 [2026-10-31 22:09] RETRO 伙伴长期运行与AI Scientist差距：目标/账本/公平调度/核验已有基础；主要缺口为原生长跑交付证据、独立监督/费用预算、科研对照与结论证据链及能力晋升。比较Sakana v2与2026-10 Agentic Scientist并区分人类参与/实验边界，不给无依据完成百分比或工期。仅评估建议，未改运行代码/真实任务/Sprint/features → decisions/retro-2026-10-31-ai-scientist-gap.md
 
 [2026-10-30 20:11] FIX（implemented）机器人隐藏/合盖恢复后表情冻结：屏幕及机身改用performance.now连续时钟，消除R3F帧循环归零造成的绘制跳过和通知/语音入场时间倒退。新增3项原版全失败的回归，伙伴203项及TS/生产构建通过；加载新版后真实合盖待验，features不变 → ../../docs/testing/2026-10-30-companion-animation-resume.md

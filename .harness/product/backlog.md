@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-11-01] [用户·VERIFY/confirmed] 请求查看截图TUI目标B每次唤醒提示词及A↔B原始报文。已只读导出55 run/66消息/63724事件及提示词源码；现有账本/日志未留逐次完整LLM messages/tools/请求参数和provider原始响应，不能精确回溯历史HTTP报文。若后续需要逐次精确分析，应单独设计可控、脱敏、有保留期限的请求/响应追踪；本轮未实施或启动目标，features不变。见 `docs/testing/2026-11-01-companion-tui-transcript-export.md`。
+
 - [2026-10-30] [用户·FIX/implemented] 桌面机器人合盖恢复后表情冻结：确认R3F切never/always归零时钟而paintedAt保留旧值；屏幕与机身改用performance.now连续时基，同步修通知/语音入场年龄。3项新增回归在旧代码全部失败、修复后伙伴19文件/203项及TS/生产构建通过。真实macOS合盖/GPU恢复仍待加载新版界面实机确认，features不变；见 `docs/testing/2026-10-30-companion-animation-resume.md`。
 
 - [2026-10-30] [用户·FIX/experimental] 已按TUI路线审计修复：Host finish immediate事务、持久完成回执/重试及旧written租约对账；A先筛工具后裁剪、保留尾部/原seq/版本与B历史验证；相同流程no-op，变更后保留completed并先原子复审/重排持久DAG，不绕过暂停或未对账任务。339后端组合/8实际桥/15Rust及最终12专项通过、Host构建成功，真实快照53→32证据（原0）。未动真实任务/额度及在途TUI文件，需完整加载新Host/sidecar验证B实际接续与减少重复，features不变。见 `docs/testing/2026-10-30-companion-continuation-repairs.md`。
