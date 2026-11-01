@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-11-01] [用户·DESIGN/proposed] 记忆收敛为带时间和来源的简洁事实事件：覆盖系统/Agent对话、项目需求决策任务与结果过程，事件入向量库；周期维护总体记忆并接所有Agent上下文，按需查事件再回原文；设置展示总体/明细/回填状态，功能后全量整理现存历史。用户澄清容量为1000–2000汉字，允许超过实际2KB。已核对LanceDB/普通历史/B-A独立账本/项目存储/语音未持久化缺口，落M01–M06建议顺序与幂等/归因/修订/删除/缺口验收，未实施或付费回填，不改Sprint/features。见 `docs/design/2026-11-01-event-memory.md`。
+
 - [2026-11-01] [用户·DESIGN/proposed] 核实DeepSeek官方dsh-superagent-prototype公开仓库与MIT许可，区别研究原型、内部实现和DeepSeek Harness底座；建议对照事件Eval/订阅直达、任务与执行实例分离、持久effect/回执及提示词版本，不照搬其纯路由主会话替代现有B经理职责。仅调查，未安装/迁移/改功能或Sprint/features。见 `.harness/registry/decisions/2026-11-01-deepseek-superagent-reference.md`。
 
 - [2026-11-01] [用户·BUILD/experimental] 已授权并接入B独立有界复审/调查审计与任务简报交接；执行只接任务/事实/验收/引用及用户约束，原文按需回读，A状态/派发复审复用且不重复调通用复审。停止/改目标/权限/流程/新要求和成果变化使旧交接失效，保留完成节点；修A回执应取最近三轮及避免自等待公告反馈。20专项/361组合/8实际工具桥及最终70针对性通过，真实模型单目标效果/成本待加载新sidecar后验证，新增feature保持false。见 `docs/testing/2026-11-01-companion-isolated-review-context.md`。
