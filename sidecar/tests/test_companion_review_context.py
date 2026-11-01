@@ -219,17 +219,160 @@ def test_cancelled_review_keeps_audit_and_does_not_execute(env,monkeypatch):
     assert env.messages.recent_tasks(env.cid)==[]
 
 
-def test_inspection_is_bounded_and_cannot_run_shell(env,monkeypatch):
+def test_repeated_reads_checkpoint_and_wait_without_failing_or_running_shell(env,monkeypatch):
     calls=[]
     async def model(*_):
         calls.append(1)
         return NextTaskReview(action='inspect',reason='还想继续读取',read_requests=[ReviewRead(reference='user-goal:'+env.goal['goal_id']+':v1')])
     monkeypatch.setattr(companion_autonomy,'_structured',model)
+    async def forbidden(*_):
+        raise AssertionError('repeated inspection must not start business tools')
+        yield
+    monkeypatch.setattr(companion_goal_runtime,'observe_chat',forbidden)
     actual=run(env)
-    assert actual.status=='failed' and len(calls)==3
-    assert 'read_budget_exhausted' in actual.error
+    assert actual.status=='completed' and len(calls)==3
+    node=env.runtime.store.nodes(env.goal['goal_id'])[0]
+    assert node['attempts']==0 and node['status']=='waiting'
+    assert env.runtime.store.goal(env.goal['goal_id'])['next_wake_at']>time.time()+290
+    review=env.runtime.context_reviews.index(env.goal['goal_id'],env.goal['phase_id'])[0]
+    audit=env.runtime.context_reviews.read(env.goal['goal_id'],env.goal['phase_id'],review['review_id'])
+    assert any(e['kind']=='inspection_checkpoint' for e in audit['events'])
+    assert json.loads(audit['result_json'])['action']=='wait'
     with pytest.raises(ValueError,match='not_found'):
         env.runtime.context_reviews.source(env.goal['goal_id'],env.goal['phase_id'],'shell:rm -rf /')
+
+
+def test_new_evidence_can_be_read_beyond_three_rounds_with_a_bounded_context(env,monkeypatch):
+    references=[]
+    for i in range(8):
+        message=env.messages.append_user(conversation_id=env.cid,content=f'资料{i}：'+'x'*13000,
+            idempotency_key=f'long-source-{i}',project_id=None,binding_version=None)
+        env.messages.finish_agent_turn(message,recipient='agent_b')
+        references.append('message:'+message['message_id'])
+    calls=[]
+    async def model(_sid,_cfg,schema,_guide,payload):
+        if schema is NextTaskReview:
+            calls.append(json.loads(json.dumps(payload)))
+            assert len(payload['read_results'])<=6
+            if len(calls)<=len(references):
+                return NextTaskReview(action='inspect',reason='检查不同的新证据',
+                    read_requests=[ReviewRead(reference=references[len(calls)-1])])
+            assert len(payload['inspection_progress']['inspected_sources'])==8
+            assert references[0] not in [r['reference'] for r in payload['read_results']]
+            return execute(facts=[ReviewFact(statement='已核对八项来源，接续现场核查',evidence_refs=[references[0]])])
+        return GoalCycleDecision(action='complete',reason='实际核验通过',public_update='已核验',
+            evidence_refs=[payload['current_tools'][0]['evidence_id']])
+    async def business(req):
+        assert 'read_results' not in req.messages[0].content
+        assert 'inspection_progress' not in req.messages[0].content
+        yield {'type':'tool_end','name':'read_file','ok':True,'output':'实际证据'}
+        yield {'type':'done'}
+    monkeypatch.setattr(companion_autonomy,'_structured',model)
+    monkeypatch.setattr(companion_goal_runtime,'observe_chat',business)
+    assert run(env).status=='completed' and len(calls)==9
+
+
+def test_no_progress_feedback_allows_a_model_to_choose_new_evidence(env,monkeypatch):
+    references=['message:'+user(env,f'资料{i}')['message_id'] for i in range(2)]
+    calls=[]
+    async def model(_sid,_cfg,schema,_guide,payload):
+        calls.append(json.loads(json.dumps(payload)))
+        if len(calls)==3:
+            assert payload['inspection_progress']['feedback']
+        if len(calls)<=3:
+            return NextTaskReview(action='inspect',reason='读取来源',
+                read_requests=[ReviewRead(reference=references[0 if len(calls)<3 else 1])])
+        assert payload['inspection_progress']['feedback']==''
+        return NextTaskReview(action='wait',reason='等待现场材料',wake_condition='新材料到达')
+    monkeypatch.setattr(companion_autonomy,'_structured',model)
+    assert run(env).status=='completed' and len(calls)==4
+
+
+@pytest.mark.parametrize('interruption',['provider_error','cancelled'])
+@pytest.mark.parametrize('checkpoint_layout',['current','legacy','partial_batch'])
+def test_unfinished_inspection_resumes_after_restart_without_repeating_reads(env,monkeypatch,interruption,checkpoint_layout):
+    reference=old_receipt(env)
+    calls=[]
+    async def model(*_):
+        calls.append(1)
+        if len(calls)==1:
+            return NextTaskReview(action='inspect',reason='回读已有结果',
+                read_requests=[ReviewRead(reference=reference,offset=12000)])
+        if interruption=='cancelled':raise asyncio.CancelledError()
+        raise RuntimeError('test provider unavailable')
+    monkeypatch.setattr(companion_autonomy,'_structured',model)
+    assert run(env).status==('cancelled' if interruption=='cancelled' else 'failed')
+    if checkpoint_layout!='current':
+        review=env.runtime.context_reviews.index(env.goal['goal_id'],env.goal['phase_id'])[0]
+        with env.runtime.store.connect() as conn:
+            if checkpoint_layout=='legacy':
+                conn.execute("DELETE FROM companion_context_review_events WHERE review_id=? AND kind='inspection_checkpoint'",
+                    (review['review_id'],))
+            else:
+                conn.execute("DELETE FROM companion_context_review_events WHERE review_id=? AND seq=(SELECT MAX(seq) "
+                    "FROM companion_context_review_events WHERE review_id=? AND kind='inspection_checkpoint')",
+                    (review['review_id'],review['review_id']))
+    from tlb_agent.core.companion_review_context import ContextReviewStore
+    env.runtime.context_reviews=ContextReviewStore(env.runtime.store)
+    async def resumed(_sid,_cfg,schema,_guide,payload):
+        assert payload['previous_handoff'] is None
+        assert 'END_OF_ORIGINAL' in payload['read_results'][0]['content']
+        assert payload['inspection_progress']['inspected_sources'][0]['reference']==reference
+        return NextTaskReview(action='wait',reason='保留已有调查，等待新增资料',wake_condition='新增资料')
+    monkeypatch.setattr(companion_autonomy,'_structured',resumed)
+    assert run(env).status=='completed'
+
+
+@pytest.mark.parametrize('change',['policy','source','node','procedure','version','phase'])
+def test_inspection_checkpoint_rejects_changed_scope_or_source(env,monkeypatch,change):
+    reference=old_receipt(env)
+    calls=[]
+    async def model(*_):
+        calls.append(1)
+        if len(calls)==1:
+            return NextTaskReview(action='inspect',reason='回读资料',read_requests=[ReviewRead(reference=reference)])
+        raise RuntimeError('test interrupted')
+    monkeypatch.setattr(companion_autonomy,'_structured',model)
+    assert run(env).status=='failed'
+    if change=='policy':
+        policies=GoalPolicyStore(env.runtime.store.db_path); policy=policies.get(env.goal['goal_id']); version=policy.pop('version')
+        policies.save(env.goal['goal_id'],version,{**policy,'file_write':'deny'})
+    elif change=='source':
+        with env.runtime.store.connect() as conn:
+            conn.execute('UPDATE chat_run_events SET event=? WHERE run_id=?',
+                (json.dumps({'type':'tool_end','name':'read_file','ok':True,'output':'changed source'}),'old-proof'))
+    elif change=='node':
+        env.runtime.store.add_plan(env.goal['goal_id'],env.goal['version'],[{'key':'other','title':'另一项调查',
+            'success_signal':'新材料','executor':'b','executor_reason':'独立调查'}],[],'补充任务',set())
+        other=next(n for n in env.runtime.store.nodes(env.goal['goal_id']) if n['node_id']!=env.node['node_id'])
+        env.node=other
+    else:
+        goal=env.runtime.store.goal(env.goal['goal_id'])
+        if change=='procedure':
+            env.runtime.procedures.publish(goal['goal_id'],goal['phase_id'],
+                {**DEFAULT_PROCEDURE.model_dump(),'mode':'once','approach':'新的调查流程'},
+                expected_revision=1,reason='调整方法',request_key='new-method')
+        elif change=='version':
+            env.runtime.store.control(goal['goal_id'],goal['version'],'pause')
+        else:
+            env.runtime.store.save_user(goal_id=goal['goal_id'],version=goal['version'],
+                statement='新的目标阶段',success_signal='新的标准')
+        goal=env.runtime.store.goal(env.goal['goal_id'])
+        snapshot=env.runtime.context_reviews.snapshot(goal)
+        checkpoint=env.runtime.context_reviews.resume_inspection(goal,env.node,snapshot,'new-review')
+        assert checkpoint['read_results']==[] and checkpoint['inspected_sources']==[]
+        return
+    async def resumed(_sid,_cfg,schema,_guide,payload):
+        assert payload['read_results']==[]
+        assert payload['inspection_progress']['inspected_sources']==[]
+        return NextTaskReview(action='wait',reason='等待新材料',wake_condition='新材料')
+    monkeypatch.setattr(companion_autonomy,'_structured',resumed)
+    if change=='node':
+        goal=env.runtime.store.goal(env.goal['goal_id'])
+        asyncio.run(env.runtime.cycle(goal,env.node,[]))
+        assert env.supervisor.companion_runs(env.cid,'b')[0].status=='completed'
+    else:
+        assert run(env).status=='completed'
 
 
 def test_executor_can_read_original_evidence_with_goal_scoped_tool_and_read_is_not_proof(env):

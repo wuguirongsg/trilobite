@@ -39,7 +39,9 @@ REVIEW_CONTEXT_GUIDE = (
     '只检查新增证据并接续previous_handoff；需要原文时用inspect和read_requests引用本目标阶段的资料，'
     'reference可用evidence_catalog中的evidence_id、message:<message_id>、work:<entry_id>或history:<before_rowid>。'
     '历史回执须核对版本；工具成功不等于业务达标，记录/摘要不等于工具事实。不要因为看不见原文就重跑测试。'
-    '最多三轮复审，每轮最多三项只读查询，每项最多12000字符，可用offset继续。缺少现场事实时，'
+    '按需要调查，不设固定复审轮数；每批最多三项只读查询，每项最多12000字符，可用offset继续。'
+    'inspection_progress列出已经读取且仍有效的来源页，read_results只保留最近六页原文；其余可按引用回读。'
+    '避免反复读取相同来源和offset；没有新增信息时调整调查方式，已有信息足够就交接，不必读完所有历史。缺少现场事实时，'
     '把具体核查任务交给执行轮，不虚构已检查。不能改写主目标、扩大范围、恢复用户暂停或增权。'
     'execute仅输出明确task、success_signal、必要facts（带evidence_refs）和unknowns。'
     '任务可为调查/拆解、及时交A、验收或小型直接工作，不能在复审里先完成实现。'
@@ -245,6 +247,62 @@ class ContextReviewStore:
             self.finish(rid, 'interrupted' if not isinstance(exc, Exception) else 'failed', {'error': str(exc)})
             raise
 
+    def resume_inspection(self, goal, node, snapshot, review_id):
+        """Reuse source pages, never an unfinished decision or an execution grant."""
+        scope = {k: snapshot[k] for k in ('goal_id', 'phase_id', 'version', 'work_round', 'policy', 'procedure', 'tasks', 'decisions')}
+        scope['node_id'] = node['node_id'] if node else None
+        empty = {'scope': scope, 'inspected_sources': [], 'read_results': []}
+        with self.goals.connect() as conn:
+            row = conn.execute("SELECT r.*,g.node_id FROM companion_context_reviews r LEFT JOIN companion_goal_runs g ON g.run_id=r.run_id "
+                "WHERE r.goal_id=? AND r.phase_id=? AND r.purpose='next_task' AND r.review_id!=? "
+                "ORDER BY r.created_at DESC LIMIT 1", (goal['goal_id'], goal['phase_id'], review_id)).fetchone()
+            if row is None:
+                return empty
+            result = json.loads(row['result_json'] or '{}')
+            if row['status'] == 'completed' and result.get('action') != 'wait':
+                return empty
+            event = conn.execute("SELECT seq,body_json FROM companion_context_review_events WHERE review_id=? "
+                "AND kind='inspection_checkpoint' ORDER BY seq DESC LIMIT 1", (row['review_id'],)).fetchone()
+            if event:
+                checkpoint, after_seq = json.loads(event['body_json']), event['seq']
+            else:
+                # Existing failed reviews already have source receipts in their audit.
+                event = conn.execute("SELECT body_json FROM companion_context_review_events WHERE review_id=? AND kind='snapshot'",
+                    (row['review_id'],)).fetchone()
+                if event is None:
+                    return empty
+                old = json.loads(event['body_json'])
+                checkpoint = {'scope': {k: old.get(k) for k in scope if k != 'node_id'},
+                              'inspected_sources': [], 'read_results': []}
+                checkpoint['scope']['node_id'] = row['node_id']
+                after_seq = 0
+            if encoded(checkpoint['scope']) != encoded(scope):
+                return empty
+            trailing = [json.loads(e[0]) for e in conn.execute("SELECT body_json FROM companion_context_review_events "
+                "WHERE review_id=? AND kind='read_result' AND seq>? ORDER BY seq", (row['review_id'], after_seq))]
+        pages = {(s['reference'], s['offset']): s for s in checkpoint['inspected_sources']}
+        window = checkpoint['read_results']
+        for receipt in trailing:
+            if receipt['content']:
+                key = (receipt['reference'], receipt['offset'])
+                pages[key] = self.inspected_source(receipt)
+                window = ([r for r in window if (r['reference'], r['offset']) != key] + [receipt])[-6:]
+        valid = {}
+        for key, source in pages.items():
+            try:
+                receipt = self.source(goal['goal_id'], goal['phase_id'], *key)
+            except ValueError:
+                continue  # A removed or no longer accessible source is not reusable.
+            if self.inspected_source(receipt) == source:
+                valid[key] = source
+        return {'scope': scope, 'inspected_sources': list(valid.values()),
+                'read_results': [r for r in window if (r['reference'], r['offset']) in valid][-6:]}
+
+    @staticmethod
+    def inspected_source(receipt):
+        return {k: receipt[k] for k in ('reference', 'offset', 'total_chars', 'next_offset')} | {
+            'content_hash': hashlib.sha256(encoded(receipt).encode()).hexdigest()}
+
     async def prepare(self, req, goal, node, payload, invoke):
         snapshot = self.snapshot(goal)
         self.assert_current(goal, snapshot)
@@ -278,7 +336,14 @@ class ContextReviewStore:
         if previous:
             context['previous_handoff'] = {k:v for k,v in previous.items() if k not in {'covered_evidence','snapshot'}}
         try:
-            for attempt in range(3):
+            checkpoint = self.resume_inspection(goal, node, snapshot, review_id)
+            pages = {(s['reference'], s['offset']): s for s in checkpoint['inspected_sources']}
+            context['read_results'] = checkpoint['read_results']
+            known.update(s['reference'] for s in pages.values())
+            context['inspection_progress'] = {'inspected_sources': list(pages.values()), 'feedback': ''}
+            self.event(review_id, 'inspection_checkpoint', checkpoint)
+            stalled = False
+            while True:
                 self.assert_current(goal, snapshot)
                 self.event(review_id, 'model_request', {'format': 'langchain_messages_not_http_body',
                     'target': {k:v for k,v in (req._run_llm_config or {}).items() if k in {'provider','model','reasoningEffort'}},
@@ -289,15 +354,31 @@ class ContextReviewStore:
                 self.event(review_id, 'model_result', result.model_dump())
                 self.assert_current(goal, snapshot)
                 if result.action == 'inspect':
-                    if attempt == 2:
-                        raise ValueError('review_read_budget_exhausted')
+                    progress = False
                     for read in result.read_requests:
                         self.event(review_id, 'read_request', read.model_dump())
                         receipt = self.source(goal['goal_id'], goal['phase_id'], read.reference, read.offset)
-                        context['read_results'].append(receipt)
+                        self.assert_current(goal, snapshot)
+                        source = self.inspected_source(receipt)
+                        key = (read.reference, read.offset)
+                        if receipt['content'] and pages.get(key) != source:
+                            progress = True
+                            pages[key] = source
+                        context['read_results'] = ([r for r in context['read_results']
+                            if (r['reference'], r['offset']) != key] + [receipt])[-6:]
                         known.add(read.reference)
                         self.event(review_id, 'read_result', receipt)
-                    continue
+                    self.event(review_id, 'inspection_checkpoint', {'scope': checkpoint['scope'],
+                        'inspected_sources': list(pages.values()), 'read_results': context['read_results']})
+                    context['inspection_progress'] = {'inspected_sources': list(pages.values()), 'feedback': '' if progress else (
+                        '本批读取没有新增资料，已保留有效结果。请改查其他来源或offset；已有信息足够时交接execute，'
+                        '缺现场事实时将具体核查交execute，真实等待才选wait。继续重复读取将保存调查并等待，不计执行失败。')}
+                    if progress or not stalled:
+                        stalled = not progress
+                        continue
+                    result = NextTaskReview(action='wait', reason='复审重复读取且没有新增资料，调查已保存，等待新证据后接续。',
+                        wake_condition='新证据到达或登记复查时间到期')
+                    self.event(review_id, 'inspection_deferred', result.model_dump())
                 refs = set(result.evidence_refs) | {ref for fact in result.facts for ref in fact.evidence_refs}
                 for ref in refs - known:
                     # Older evidence may be cited by the prior handoff, but still requires scope validation.
@@ -308,7 +389,6 @@ class ContextReviewStore:
                     'covered_message_rowid': max([m['rowid'] for m in messages] or [0])}
                 self.finish(review_id, 'completed', handoff)
                 return handoff
-            raise ValueError('review_incomplete')
         except BaseException as exc:
             self.finish(review_id, 'interrupted' if not isinstance(exc, Exception) else 'failed', {'error': str(exc)})
             raise
