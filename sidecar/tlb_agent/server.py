@@ -1087,6 +1087,23 @@ async def delete_event_memory(event_id: str, project_id: str = Query("")) -> dic
     return {"event_id": event_id, "deleted": deleted}
 
 
+@app.post("/memory/events/clear")
+async def clear_event_memory(background: BackgroundTasks, project_id: str = Query("")) -> dict:
+    """清空事件记忆（用户主动重置）：概览立即失效，索引后台重建。"""
+    from tlb_agent.memory.event_index import EventMemoryIndex
+    from tlb_agent.memory.event_store import EventMemoryStore
+
+    deleted = EventMemoryStore().clear(scope=_event_memory_scope(project_id))
+
+    def run() -> None:
+        try:
+            EventMemoryIndex.get().sync()
+        except Exception:  # noqa: BLE001 - 索引失败不影响清空结果
+            logger.exception("memory index sync after clear failed")
+
+    background.add_task(run)
+    return {"deleted": deleted, "scope": (project_id or "").strip()}
+
 @app.post("/memory/capture/retry")
 async def retry_event_memory_capture(background: BackgroundTasks, source_kind: str = Query(""),
                                      source_id: str = Query("")) -> dict:

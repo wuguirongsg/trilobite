@@ -140,16 +140,20 @@ class CaptureQueue:
                     queued += 1
         return {"queued": queued, "skipped": skipped}
 
-    def claim(self, limit: int = 4) -> list[dict]:
+    def claim(self, limit: int = 4, *, exclude: tuple[str, ...] = ()) -> list[dict]:
         if type(limit) is not int or not 1 <= limit <= 32:
             raise ValueError("memory_claim_limit_invalid")
         now = time.time()
+        sql = "SELECT * FROM memory_extract_queue WHERE state='pending'"
+        args: list = []
+        if exclude:
+            sql += " AND source_kind NOT IN (%s)" % ",".join("?" * len(exclude))
+            args.extend(exclude)
+        sql += " ORDER BY created_at, rowid LIMIT ?"
+        args.append(limit)
         with self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
-            rows = conn.execute(
-                "SELECT * FROM memory_extract_queue WHERE state='pending' ORDER BY created_at, rowid LIMIT ?",
-                (limit,),
-            ).fetchall()
+            rows = conn.execute(sql, args).fetchall()
             for row in rows:
                 conn.execute(
                     "UPDATE memory_extract_queue SET state='running', attempts=attempts+1, updated_at=? "
@@ -157,6 +161,45 @@ class CaptureQueue:
                     (now, row["source_kind"], row["source_id"]),
                 )
         return [dict(row) for row in rows]
+
+    def pending_rows(self, kinds: tuple[str, ...], limit: int = 400) -> list[dict]:
+        """按来源类型取待处理行（供会话聚合分组，不改变状态）。"""
+        values = [kind for kind in kinds if isinstance(kind, str)]
+        if not values:
+            return []
+        placeholders = ",".join("?" * len(values))
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM memory_extract_queue WHERE state='pending' "
+                f"AND source_kind IN ({placeholders}) ORDER BY created_at, rowid LIMIT ?",
+                [*values, max(1, min(int(limit), 2000))],
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def claim_specific(self, pairs) -> list[dict]:
+        """把指定来源置为 running；仅当仍是 pending 且修订未变时才成功。"""
+        wanted = [(kind, source_id, revision) for kind, source_id, revision in pairs][:200]
+        if not wanted:
+            return []
+        now = time.time()
+        claimed: list[dict] = []
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            for kind, source_id, revision in wanted:
+                row = conn.execute(
+                    "SELECT * FROM memory_extract_queue WHERE source_kind=? AND source_id=? "
+                    "AND state='pending' AND revision=?",
+                    (kind, source_id, revision),
+                ).fetchone()
+                if row is None:
+                    continue
+                conn.execute(
+                    "UPDATE memory_extract_queue SET state='running', attempts=attempts+1, updated_at=? "
+                    "WHERE source_kind=? AND source_id=? AND state='pending' AND revision=?",
+                    (now, kind, source_id, revision),
+                )
+                claimed.append(dict(row))
+        return claimed
 
     def mark_done(self, source_kind: str, source_id: str, revision: str) -> bool:
         """只在修订仍是最新时标记完成；过期运行的结论被丢弃。"""

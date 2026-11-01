@@ -223,6 +223,33 @@ class EventMemoryStore:
                 [last["occurred_at"] if last["occurred_at"] is not None else -1, last["seq"]]).encode()).decode()
         return {"items": [self._event(r) for r in selected], "next_cursor": next_cursor, "has_more": len(rows) > limit}
 
+    def clear(self, *, scope: MemoryScope) -> int:
+        """按可信范围清空事件账本：写墓碑并让总体记忆立即失效。
+
+        墓碑保证被清掉的来源不会被后续回填或重放复活；清空后同一会话的新消息
+        是新来源，仍会正常记录。
+        """
+        if not isinstance(scope, MemoryScope):
+            raise ValueError("trusted_memory_scope_required")
+        clause, args = self._scope(scope)
+        now = time.time()
+        with self._connect() as conn:
+            rows = conn.execute(
+                f"SELECT e.event_id,e.project_id,b.source_kind,b.source_id FROM memory_events e "
+                f"JOIN memory_batches b USING(batch_id) WHERE {clause} AND e.status!='deleted'",
+                args).fetchall()
+            for row in rows:
+                conn.execute(
+                    "INSERT OR IGNORE INTO memory_tombstones VALUES (?,?,?,?)",
+                    (row["source_kind"], row["source_id"], row["project_id"], now))
+            if rows:
+                conn.execute(
+                    f"UPDATE memory_events SET status='deleted' WHERE event_id IN "
+                    f"({','.join('?' * len(rows))})", [row["event_id"] for row in rows])
+            for project_id in {row["project_id"] or "" for row in rows} | {""}:
+                conn.execute("INSERT INTO memory_overview_invalidations VALUES (?,?)", (project_id, now))
+        return len(rows)
+
     def forget(self, event_id: str, *, scope: MemoryScope) -> int:
         """Forget the entire source, including revisions; preserve its original."""
         clause, args = self._scope(scope)

@@ -48,6 +48,12 @@ class FakeExtractor:
         self.seen = []
         self.fail = fail
 
+    async def digest(self, transcript):
+        self.seen.append("digest")
+        if self.fail:
+            raise RuntimeError("model unavailable")
+        return MemoryEventExtractor().digest_fallback(transcript), "fake"
+
     async def extract(self, source):
         self.seen.append(source.kind)
         if self.fail:
@@ -56,7 +62,9 @@ class FakeExtractor:
 
 
 def service(root, *, scanners=None, extractor=None):
+    # 测试里把「静置多久才算告一段落」设为 0：任何会话都可立即归纳。
     return CaptureService(root, extractor=extractor or FakeExtractor(),
+                          max_digest_age=0.0,
                           scanners=scanners or [ConversationScanner(root)])
 
 
@@ -80,9 +88,10 @@ def test_bootstrap_skips_history_then_captures_new_message(tmp_path):
     items = CaptureService(tmp_path).store.list(scope=ALL)["items"]
     assert [item["description"] for item in items] == ["用户要求：必须在离线环境运行。"]
     event = items[0]
-    assert event["actor"] == "user" and event["project_id"] == "p1"
+    # 日记式条目代表整段会话，因此来源是会话区间、角色是系统归纳者
+    assert event["actor"] == "runtime" and event["project_id"] == "p1"
     assert event["occurred_at"] == BASE + 100 and event["time_precision"] == "second"
-    assert event["source_refs"][0]["kind"] == "conversation_message"
+    assert event["source_refs"][0]["kind"] == "conversation_digest"
     assert "仅供参考" in event["reference_notice"]
 
 
@@ -100,7 +109,7 @@ def test_repeated_scan_and_process_is_idempotent(tmp_path):
     assert again["claimed"] == 0
     items = capture.store.list(scope=ALL)["items"]
     assert len(items) == 1 and items[0]["evidence_state"] == "reported"
-    assert capture.queue.get_state("last_extract_mode") in {"fake", "deterministic", None}
+    assert capture.queue.get_state("last_extract_mode") in {"digest:fake", "fake", "deterministic", None}
 
 
 def test_unknown_time_is_kept_and_never_backfilled(tmp_path):
@@ -126,7 +135,8 @@ def test_crash_recovery_requeues_accepted_records(tmp_path):
     assert len(claimed) == 1
     # 模拟进程在抽取中途退出：running 残留。
     assert capture.queue.stats()["states"]["running"] == 1
-    fresh = CaptureService(tmp_path, extractor=FakeExtractor(), scanners=[ConversationScanner(tmp_path)])
+    fresh = CaptureService(tmp_path, extractor=FakeExtractor(), max_digest_age=0.0,
+                           scanners=[ConversationScanner(tmp_path)])
     assert fresh.queue.recover_running() == 1
     result = asyncio.run(fresh.process())
     assert result["processed"] == 1
@@ -148,7 +158,8 @@ def test_failed_extraction_retries_then_stays_visible(tmp_path):
     assert "model unavailable" in stats["failed"][0]["error"]
     # 失败后仍可显式重试，且不重复产生事件。
     assert capture.queue.retry_failed() == 1
-    healthy = CaptureService(tmp_path, extractor=FakeExtractor(), scanners=[ConversationScanner(tmp_path)])
+    healthy = CaptureService(tmp_path, extractor=FakeExtractor(), max_digest_age=0.0,
+                             scanners=[ConversationScanner(tmp_path)])
     asyncio.run(healthy.process())
     assert len(healthy.store.list(scope=ALL)["items"]) == 1
 

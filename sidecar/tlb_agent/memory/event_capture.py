@@ -42,6 +42,12 @@ logger = logging.getLogger(__name__)
 
 MAX_EVENT_CHARS = 300
 MAX_EVENTS_PER_SOURCE = 8
+MAX_DIGEST_ENTRIES = 3
+# 日记式归纳：对话/语音按会话聚合后再归纳，不再逐条产出事件。
+DIARY_KINDS = frozenset({"conversation_message", "voice_turn"})
+MIN_DIGEST_TURNS = 6
+MAX_DIGEST_AGE = 300.0
+MAX_DIGEST_TURNS = 40
 MAX_SCAN_SOURCES = 400
 _PROJECT_TABLES = {"requirement": "requirements", "task": "tasks", "dev_log": "project_dev_log"}
 _CONVERSATIONAL = frozenset({"conversation_message", "companion_message", "voice_turn"})
@@ -515,6 +521,104 @@ class MemoryEventExtractor:
             ))
         return drafts
 
+    # ── 日记式归纳（会话片段 → 1~3 条主线） ──
+
+    _DIGEST_PROMPT = (
+        "你是一个只写「工作日记」的记录者。输入是一段对话的完整转录（用户与助手的往来，可能夹杂命令与工具回执）。\n"
+        "请把它归纳成 0~3 条长期值得记住的条目，像日记里的一行大事记。\n"
+        "每条只写：用户真正想要什么、定下了什么、做成了什么能力、否掉了什么方向、还有什么没定。\n"
+        "不要写：执行了哪些命令、改了哪个文件或路径或行号、中间确认与寒暄、工具报错与重试过程、"
+        "尚未形成结论的探索。这些细节以后没有价值。\n"
+        "宁少不滥：如果这段对话只是打招呼、确认收到、或纯粹执行而没有产生任何决定，返回 []。\n"
+        "返回 JSON 数组，每项字段：key（短标识）、title（≤24字，一句话说清发生了什么）、"
+        "description（≤120字，背景+结论+未决）、kind（requirement|decision|result 三选一）、"
+        "evidence_state 固定为 reported。只输出 JSON，不要解释。"
+    )
+
+    async def digest(self, transcript: str) -> tuple[list[EventDraft], str]:
+        """把一段会话转录归纳成日记式条目（0~3 条）；无实质进展就返回空。"""
+        text = (transcript or "").strip()
+        if not text:
+            return [], "empty"
+        try:
+            drafts = await self._llm_digest(text)
+        except Exception as exc:  # noqa: BLE001 - 归纳失败退回保守兜底
+            logger.warning("memory digest failed: %s", exc)
+            return self.digest_fallback(text), "fallback"
+        if drafts:
+            return drafts, "llm"
+        return [], "llm_empty"
+
+    async def _llm_digest(self, transcript: str) -> list[EventDraft]:
+        from langchain_core.messages import HumanMessage, SystemMessage
+
+        llm = self._factory()()
+        response = await asyncio.wait_for(
+            llm.ainvoke([
+                SystemMessage(content=self._DIGEST_PROMPT),
+                HumanMessage(content=f"对话转录开始\n{transcript[:12000]}\n对话转录结束"),
+            ]),
+            timeout=self.timeout,
+        )
+        content = getattr(response, "content", response)
+        if isinstance(content, list):
+            content = "".join(part.get("text", "") if isinstance(part, dict) else str(part) for part in content)
+        return self._parse_digest(str(content))
+
+    def _parse_digest(self, text: str) -> list[EventDraft]:
+        start, end = text.find("["), text.rfind("]")
+        if start < 0 or end <= start:
+            return []
+        try:
+            items = json.loads(text[start:end + 1])
+        except ValueError:
+            return []
+        if not isinstance(items, list):
+            return []
+        drafts: list[EventDraft] = []
+        for ordinal, item in enumerate(items[:MAX_DIGEST_ENTRIES]):
+            if not isinstance(item, dict):
+                continue
+            kind = str(item.get("kind") or "result")
+            if kind not in {"requirement", "decision", "result"}:
+                kind = "result"
+            try:
+                drafts.append(EventDraft(
+                    key=str(item.get("key") or f"d{ordinal + 1}")[:128],
+                    title=str(item.get("title") or "")[:60],
+                    description=str(item.get("description") or "")[:MAX_EVENT_CHARS],
+                    kind=kind,
+                    # 归纳产物一律是自述，不得自升为核验。
+                    evidence_state="reported",
+                ))
+            except ValueError:
+                continue
+        keys = [draft.key for draft in drafts]
+        if len(set(keys)) != len(keys):
+            return []
+        return drafts
+
+    def digest_fallback(self, transcript: str) -> list[EventDraft]:
+        """模型不可用时的保守兜底：一段会话只留一条主线，不逐条转录。"""
+        asks = [line[3:].strip() for line in transcript.splitlines() if line.startswith("用户：")]
+        asks = [ask for ask in asks if ask]
+        if asks:
+            head = asks[0]
+            if len(asks) > 1 and asks[-1] != head:
+                head = f"{head}；后续又提出 {asks[-1]}"
+            kind, evidence = "requirement", "stated"
+        else:
+            # 没有用户发言时退一步用最后一条助手结论（如「已报告完成，尚未核验」）。
+            replies = [line[3:].strip() for line in transcript.splitlines() if line.startswith("助手：")]
+            replies = [reply for reply in replies if reply]
+            if not replies:
+                return []
+            head = replies[-1]
+            kind, evidence = "result", "reported"
+        return [EventDraft(key="d1", title=head[:40] or "会话记录",
+                           description=head[:MAX_EVENT_CHARS], kind=kind,
+                           evidence_state=evidence)]
+
     async def extract(self, source: MemorySource) -> tuple[list[EventDraft], str]:
         if source.kind not in _CONVERSATIONAL:
             return self.deterministic(source), "deterministic"
@@ -611,7 +715,8 @@ class CaptureService:
 
     def __init__(self, root: Path | None = None, *, store: EventMemoryStore | None = None,
                  queue: CaptureQueue | None = None, extractor: MemoryEventExtractor | None = None,
-                 scanners: Iterable | None = None, interval: float = 60.0, index=None, overview=None):
+                 scanners: Iterable | None = None, interval: float = 60.0, index=None, overview=None,
+                 min_digest_turns: int = MIN_DIGEST_TURNS, max_digest_age: float = MAX_DIGEST_AGE):
         if root is None:
             from tlb_agent.core.paths import data_root
 
@@ -627,6 +732,8 @@ class CaptureService:
             if isinstance(scanner, ConversationScanner) and scanner.queue is None:
                 scanner.queue = self.queue
         self.interval = max(5.0, float(interval))
+        self.min_digest_turns = max(1, int(min_digest_turns))
+        self.max_digest_age = max(0.0, float(max_digest_age))
         self._work_lock = threading.Lock()
         self._lifecycle_lock = threading.Lock()
         self._thread: threading.Thread | None = None
@@ -661,8 +768,124 @@ class CaptureService:
 
     # ── 抽取 ──
     async def process(self, limit: int = 8) -> dict:
+        """先按会话做日记式归纳，再处理结构化来源的单条抽取。"""
+        totals = {"claimed": 0, "processed": 0, "skipped": 0, "failed": 0}
+        for part in (await self.digest_sessions(limit=max(1, limit // 2)),
+                     await self.process_single(limit=limit)):
+            for key in totals:
+                totals[key] += part.get(key, 0)
+        return totals
+
+    # ── 日记式归纳：会话片段 → 1~3 条主线，不逐条记执行细节 ──
+    @staticmethod
+    def _diary_key(row: dict) -> str | None:
+        try:
+            locator = json.loads(row["locator_json"])
+        except (KeyError, ValueError):
+            return None
+        if not isinstance(locator, dict):
+            return None
+        if row["source_kind"] == "conversation_message":
+            conversation_id = locator.get("conversation_id")
+            return f"conv:{conversation_id}" if isinstance(conversation_id, str) and conversation_id else None
+        # 语音轮次带 request_id，无法还原会话，按半小时窗口聚合。
+        return f"voice:{int(float(row.get('occurred_at') or 0.0) // 1800)}"
+
+    def pending_sessions(self, *, now: float | None = None) -> list[dict]:
+        """把待处理的对话/语音来源按会话分组，挑出已「告一段落」的会话。"""
+        now = time.time() if now is None else float(now)
+        groups: dict[str, list[dict]] = {}
+        for row in self.queue.pending_rows(tuple(DIARY_KINDS)):
+            key = self._diary_key(row)
+            if key is None:
+                continue
+            groups.setdefault(key, []).append(row)
+        ready = []
+        for key, items in groups.items():
+            items.sort(key=lambda row: (row.get("created_at") or 0.0, row["source_id"]))
+            oldest = float(items[0].get("created_at") or now)
+            if len(items) >= self.min_digest_turns or (now - oldest) >= self.max_digest_age:
+                ready.append({"key": key, "rows": items[:MAX_DIGEST_TURNS]})
+        ready.sort(key=lambda group: float(group["rows"][0].get("created_at") or 0.0))
+        return ready
+
+    async def digest_sessions(self, *, limit: int = 4) -> dict:
+        processed = skipped = failed = claimed = 0
+        for group in self.pending_sessions()[:max(1, limit)]:
+            # 先按最新原文校验修订：源已变化则作废旧结论并重新排队（与单条路径一致）。
+            verified: list = []
+            for row in group["rows"]:
+                try:
+                    locator = json.loads(row["locator_json"])
+                    source = MemorySourceReader(self.root).load(row["source_kind"], locator)
+                except (SourceUnavailable, ValueError) as exc:
+                    self.queue.mark_suppressed(row["source_kind"], row["source_id"], row["revision"])
+                    logger.info("memory digest source unavailable (%s): %s", row["source_id"], exc)
+                    skipped += 1
+                    continue
+                if source.descriptor()["revision"] != row["revision"]:
+                    self.queue.enqueue([source])
+                    self.queue.mark_done(row["source_kind"], row["source_id"], row["revision"])
+                    skipped += 1
+                    continue
+                verified.append((row, source))
+            if not verified:
+                continue
+            claimed_rows = self.queue.claim_specific(
+                [(row["source_kind"], row["source_id"], row["revision"]) for row, _ in verified])
+            if not claimed_rows:
+                continue
+            claimed += len(claimed_rows)
+            wanted = {(row["source_kind"], row["source_id"]) for row in claimed_rows}
+            sources = [(row, source) for row, source in verified
+                       if (row["source_kind"], row["source_id"]) in wanted]
+            if not sources:
+                continue
+            transcript = "\n".join(
+                f"{'用户' if source.actor == 'user' else '助手'}：{source.text}" for _, source in sources)
+            try:
+                drafts, mode = await self.extractor.digest(transcript)
+            except Exception as exc:  # noqa: BLE001 - 失败可重试且状态可见
+                for row, _ in sources:
+                    self.queue.mark_failed(row["source_kind"], row["source_id"], row["revision"], str(exc))
+                    failed += 1
+                logger.warning("memory digest failed (%s): %s", group["key"], exc)
+                continue
+            if drafts:
+                try:
+                    digest_source = self._digest_source(sources)
+                    head = self.store.head(digest_source.kind, digest_source.source_id)
+                    self.store.ingest(digest_source, drafts,
+                                      extractor_version=self.extractor.extractor_version,
+                                      expected_head=head)
+                except Exception as exc:  # noqa: BLE001
+                    for row, _ in sources:
+                        self.queue.mark_failed(row["source_kind"], row["source_id"], row["revision"], str(exc))
+                        failed += 1
+                    logger.warning("memory digest ingest failed (%s): %s", group["key"], exc)
+                    continue
+            for row, _ in sources:
+                self.queue.mark_done(row["source_kind"], row["source_id"], row["revision"])
+            processed += 1
+            self.queue.set_state("last_extract_mode", f"digest:{mode}")
+        return {"claimed": claimed, "processed": processed, "skipped": skipped, "failed": failed}
+
+    def _digest_source(self, sources: list) -> MemorySource:
+        """日记事件的来源：对话用区间转录，语音用该组最后一条轮次。"""
+        last_row, last_source = sources[-1]
+        if last_source.kind != "conversation_message":
+            return last_source
+        first_row, first_source = sources[0]
+        return MemorySourceReader(self.root).conversation_digest(
+            first_source.locator["conversation_id"],
+            first_source.locator["message_id"],
+            last_source.locator["message_id"],
+        )
+
+    async def process_single(self, limit: int = 8) -> dict:
+        """结构化来源（项目记录、运行错误）仍按单条抽取；对话/语音已由归纳消费。"""
         processed = skipped = failed = 0
-        rows = self.queue.claim(limit)
+        rows = self.queue.claim(limit, exclude=tuple(DIARY_KINDS))
         for row in rows:
             kind, source_id, revision = row["source_kind"], row["source_id"], row["revision"]
             try:

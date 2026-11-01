@@ -11,6 +11,7 @@ from pathlib import Path
 from .events import EventDraft, MemorySource, timestamp
 
 MAX_SOURCE_BYTES = 16 * 1024 * 1024
+MAX_DIGEST_CHARS = 12000
 
 
 class SourceUnavailable(ValueError):
@@ -55,6 +56,9 @@ class MemorySourceReader:
     def load(self, kind: str, locator: dict[str, str]) -> MemorySource:
         if kind == "conversation_message" and set(locator) == {"conversation_id", "message_id"}:
             return self.conversation(**locator)
+        if kind == "conversation_digest" and set(locator) == {
+                "conversation_id", "from_message_id", "to_message_id"}:
+            return self.conversation_digest(**locator)
         if kind == "companion_message" and set(locator) == {"message_id"}:
             return self.companion(**locator)
         if kind in {"legacy_user", "legacy_experience"} and set(locator) == {"project_id", "entry_id"}:
@@ -217,6 +221,68 @@ class MemorySourceReader:
         occurred = timestamp(message.get("createdAt"), milliseconds=True)
         return MemorySource("conversation_message", {"conversation_id": conversation_id, "message_id": message_id},
                             message["role"], message["content"], project_id, occurred,
+                            "second" if occurred is not None else "unknown")
+
+    def conversation_digest(self, conversation_id: str, from_message_id: str,
+                            to_message_id: str) -> MemorySource:
+        """一段会话区间（含端点）拼成带角色的转录，作为日记式事件的来源。"""
+        segment(conversation_id)
+        segment(from_message_id)
+        segment(to_message_id)
+        meta = self._json(self._path("conversations", "_index.json"))
+        if not isinstance(meta, list):
+            raise SourceUnavailable("source_scope_unavailable")
+        entries = [m for m in meta if isinstance(m, dict) and m.get("id") == conversation_id]
+        if len(entries) != 1:
+            raise SourceUnavailable("source_scope_unavailable")
+        binding = entries[0].get("projectBinding")
+        if binding is not None and (not isinstance(binding, dict) or not binding.get("projectId")):
+            raise SourceUnavailable("source_scope_unavailable")
+        project_id = binding.get("projectId") if binding else None
+        raw = self._json(self._path("conversations", f"{conversation_id}.json"))
+        messages = raw.get("messages") if isinstance(raw, dict) else raw
+        if not isinstance(messages, list):
+            raise SourceUnavailable("source_missing_or_invalid")
+        start = end = None
+        for ordinal, msg in enumerate(messages):
+            if not isinstance(msg, dict):
+                continue
+            identity = msg.get("messageId")
+            if not identity and isinstance(msg.get("content"), str) and msg["content"].strip():
+                short_hash = hashlib.sha1(msg["content"].encode()).hexdigest()[:12]
+                identity = f"legacy-{conversation_id}-{ordinal}-{short_hash}"
+            if identity == from_message_id:
+                start = ordinal
+            if identity == to_message_id:
+                end = ordinal
+        if start is None or end is None:
+            raise SourceUnavailable("conversation_range_unavailable")
+        if end < start:
+            # 端点顺序无关：区间是两端消息的闭包。
+            start, end = end, start
+        lines: list[str] = []
+        total = 0
+        last = None
+        for msg in messages[start:end + 1]:
+            if not isinstance(msg, dict) or msg.get("role") not in {"user", "assistant"}:
+                continue
+            text = msg.get("content")
+            if not isinstance(text, str) or not text.strip():
+                continue
+            lines.append(f"{'用户' if msg['role'] == 'user' else '助手'}：{text.strip()}")
+            total += len(text)
+            last = msg
+            if total >= MAX_DIGEST_CHARS:
+                break
+        if not lines or last is None:
+            raise SourceUnavailable("source_text_empty")
+        body = "\n".join(lines)[:MAX_DIGEST_CHARS]
+        occurred = timestamp(last.get("createdAt"), milliseconds=True)
+        return MemorySource("conversation_digest",
+                            {"conversation_id": conversation_id,
+                             "from_message_id": from_message_id,
+                             "to_message_id": to_message_id},
+                            "runtime", body, project_id, occurred,
                             "second" if occurred is not None else "unknown")
 
     def companion(self, message_id: str) -> MemorySource:
