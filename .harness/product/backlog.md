@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-11-01] [VERIFY·confirmed待修] B连续 `review_read_budget_exhausted`：真实TUI目标22:51/22:54两轮各三次inspect，第三次被本地复审轮数限制直接判整轮失败，业务工具均未启动；输入无当前/剩余轮数，失败调查虽有审计但仅completed交接被接续，导致下一轮从空简报重复读。现有专项1 passed确认该失败为既定实现；建议最终轮明确交接、有效失败调查接续及区分复审预算与执行失败。查询时目标已paused，未改运行代码/真实状态/features。见 `docs/testing/2026-11-01-companion-review-budget-audit.md`。
+
 - [2026-11-01] [用户·BUILD/implemented基础] 事件记忆M01已交付：SQLite账本/原子批次/幂等修订、来源/未知时间/角色/项目范围、普通对话/B-A/legacy原文回查及删除墓碑；29新增/61组合通过，M01基础验收true。尚无自动记录/向量/概览注入/设置或真实历史回填，M02–M06保持planned/false；下一步持续记录/恢复队列，不操作真实B目标。见 `docs/testing/2026-11-01-event-memory-m01.md`。
 
 - [2026-11-01] [用户·PLAN→BUILD/已授权] 已同意拆任务并开始事件记忆：登记M01账本/回读→M02持续记录→M03检索→M04概览/上下文→M05设置→M06历史回填，全部初始false。当前先M01，保留旧伙伴/语音待验；历史只供相关参考，容量约1000–2000字。计划见 `docs/design/2026-11-01-event-memory-plan.md`，真实回填后置，不操作真实目标。
