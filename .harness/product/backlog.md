@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-11-01] [用户·DESIGN/proposed] 核实DeepSeek官方dsh-superagent-prototype公开仓库与MIT许可，区别研究原型、内部实现和DeepSeek Harness底座；建议对照事件Eval/订阅直达、任务与执行实例分离、持久effect/回执及提示词版本，不照搬其纯路由主会话替代现有B经理职责。仅调查，未安装/迁移/改功能或Sprint/features。见 `.harness/registry/decisions/2026-11-01-deepseek-superagent-reference.md`。
+
 - [2026-11-01] [用户·BUILD/experimental] 已授权并接入B独立有界复审/调查审计与任务简报交接；执行只接任务/事实/验收/引用及用户约束，原文按需回读，A状态/派发复审复用且不重复调通用复审。停止/改目标/权限/流程/新要求和成果变化使旧交接失效，保留完成节点；修A回执应取最近三轮及避免自等待公告反馈。20专项/361组合/8实际工具桥及最终70针对性通过，真实模型单目标效果/成本待加载新sidecar后验证，新增feature保持false。见 `docs/testing/2026-11-01-companion-isolated-review-context.md`。
 
 - [2026-11-01] [用户·VERIFY/confirmed] 请求查看截图TUI目标B每次唤醒提示词及A↔B原始报文。已只读导出55 run/66消息/63724事件及提示词源码；现有账本/日志未留逐次完整LLM messages/tools/请求参数和provider原始响应，不能精确回溯历史HTTP报文。若后续需要逐次精确分析，应单独设计可控、脱敏、有保留期限的请求/响应追踪；本轮未实施或启动目标，features不变。见 `docs/testing/2026-11-01-companion-tui-transcript-export.md`。

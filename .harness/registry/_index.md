@@ -1,5 +1,7 @@
 # 决策索引
 
+[2026-11-01 14:39] DESIGN 核实DeepSeek官方Super-agent研究原型MIT开源及Harness底座；阅读领域/执行/提示词/架构文档，建议参考独立Eval、订阅直达、任务/执行分离与事务effect/Outbox，不混淆文章设想和已实现能力、不擅自剥离B经理职责。仅调研，未安装运行/更改运行代码、真实目标或Sprint/features → decisions/2026-11-01-deepseek-superagent-reference.md
+
 [2026-11-01 13:49] DONE（experimental）B独立复审与任务交接：有界只读调查/独立审计、增量资料与最终简报接续，执行只接任务/事实/约束/引用；原文回读、暂停/版本失效及等待不重复派单，复用A状态/派发复审。修最新A回执顺序和自等待公告反馈。20专项/361组合/8实际工具桥、最终70针对性通过；648fe2b，原生真实模型待加载新sidecar单目标验证，feature保持false/真实目标未动 → sessions/2026-11-01-1349.md
 
 [2026-11-01 11:46] DESIGN（proposed）B自驱复审与执行上下文分离：用户提出复审过程不进业务对话、仅交接下一步。核对现有每轮重建/有界消息与独立TaskReview；建议同B独立上下文、有界增量调查、保留独立审计、以任务/事实/证据/版本/唤醒条件交接并执行前复核。待同快照对比收益，未实施/改真实状态或Sprint/features → decisions/2026-11-01-companion-review-context-proposal.md
