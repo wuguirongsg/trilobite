@@ -2414,10 +2414,11 @@
       "description": "事件明细账本、来源版本、幂等修订、删除墓碑与原文回查基础",
       "acceptance": "临时真实SQLite验证事件顺序/未知时间/角色来源、原子多事件写入、重试幂等与冲突、历史修订、删除后不复活、项目范围及原文哈希失效；旧记忆迁移只读原文、不改旧存储。",
       "depends_on": [],
-      "passes": false,
-      "implementation_status": "planned",
+      "passes": true,
+      "implementation_status": "implemented",
       "plan": "docs/design/2026-11-01-event-memory-plan.md",
-      "plan_task": "M01"
+      "plan_task": "M01",
+      "evidence": "docs/testing/2026-11-01-event-memory-m01.md"
     },
     {
       "id": "feat-memory-event-capture",
