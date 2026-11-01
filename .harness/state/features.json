@@ -2428,10 +2428,11 @@
       "depends_on": [
         "feat-memory-event-ledger"
       ],
-      "passes": false,
-      "implementation_status": "planned",
+      "passes": true,
+      "implementation_status": "implemented",
       "plan": "docs/design/2026-11-01-event-memory-plan.md",
-      "plan_task": "M02"
+      "plan_task": "M02",
+      "evidence": "docs/testing/2026-11-01-event-memory-m02-m05.md"
     },
     {
       "id": "feat-memory-event-retrieval",
@@ -2441,10 +2442,11 @@
       "depends_on": [
         "feat-memory-event-capture"
       ],
-      "passes": false,
-      "implementation_status": "planned",
+      "passes": true,
+      "implementation_status": "implemented",
       "plan": "docs/design/2026-11-01-event-memory-plan.md",
-      "plan_task": "M03"
+      "plan_task": "M03",
+      "evidence": "docs/testing/2026-11-01-event-memory-m02-m05.md"
     },
     {
       "id": "feat-memory-overview-context",
@@ -2454,10 +2456,11 @@
       "depends_on": [
         "feat-memory-event-retrieval"
       ],
-      "passes": false,
-      "implementation_status": "planned",
+      "passes": true,
+      "implementation_status": "implemented",
       "plan": "docs/design/2026-11-01-event-memory-plan.md",
-      "plan_task": "M04"
+      "plan_task": "M04",
+      "evidence": "docs/testing/2026-11-01-event-memory-m02-m05.md"
     },
     {
       "id": "feat-memory-settings",
@@ -2467,10 +2470,11 @@
       "depends_on": [
         "feat-memory-overview-context"
       ],
-      "passes": false,
-      "implementation_status": "planned",
+      "passes": true,
+      "implementation_status": "implemented",
       "plan": "docs/design/2026-11-01-event-memory-plan.md",
-      "plan_task": "M05"
+      "plan_task": "M05",
+      "evidence": "docs/testing/2026-11-01-event-memory-m02-m05.md"
     },
     {
       "id": "feat-memory-history-backfill",
