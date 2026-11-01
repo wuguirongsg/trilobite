@@ -227,8 +227,10 @@ class MemorySourceReader:
                             to_message_id: str) -> MemorySource:
         """一段会话区间（含端点）拼成带角色的转录，作为日记式事件的来源。"""
         segment(conversation_id)
-        segment(from_message_id)
-        segment(to_message_id)
+        if from_message_id:
+            segment(from_message_id)
+        if to_message_id:
+            segment(to_message_id)
         meta = self._json(self._path("conversations", "_index.json"))
         if not isinstance(meta, list):
             raise SourceUnavailable("source_scope_unavailable")
@@ -243,7 +245,10 @@ class MemorySourceReader:
         messages = raw.get("messages") if isinstance(raw, dict) else raw
         if not isinstance(messages, list):
             raise SourceUnavailable("source_missing_or_invalid")
-        start = end = None
+        # 端点为空表示「从头」/「到末尾」，用于通读整段会话。
+        start = 0 if not from_message_id else None
+        end = len(messages) - 1 if not to_message_id else None
+        first_identity = last_identity = ""
         for ordinal, msg in enumerate(messages):
             if not isinstance(msg, dict):
                 continue
@@ -251,9 +256,12 @@ class MemorySourceReader:
             if not identity and isinstance(msg.get("content"), str) and msg["content"].strip():
                 short_hash = hashlib.sha1(msg["content"].encode()).hexdigest()[:12]
                 identity = f"legacy-{conversation_id}-{ordinal}-{short_hash}"
-            if identity == from_message_id:
+            if identity:
+                first_identity = first_identity or identity
+                last_identity = identity
+            if from_message_id and identity == from_message_id:
                 start = ordinal
-            if identity == to_message_id:
+            if to_message_id and identity == to_message_id:
                 end = ordinal
         if start is None or end is None:
             raise SourceUnavailable("conversation_range_unavailable")
@@ -280,8 +288,8 @@ class MemorySourceReader:
         occurred = timestamp(last.get("createdAt"), milliseconds=True)
         return MemorySource("conversation_digest",
                             {"conversation_id": conversation_id,
-                             "from_message_id": from_message_id,
-                             "to_message_id": to_message_id},
+                             "from_message_id": from_message_id or first_identity,
+                             "to_message_id": to_message_id or last_identity},
                             "runtime", body, project_id, occurred,
                             "second" if occurred is not None else "unknown")
 

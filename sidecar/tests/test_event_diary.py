@@ -152,3 +152,19 @@ def test_clear_drops_events_and_keeps_them_from_coming_back(tmp_path):
 
     again = store.ingest(source, [draft], extractor_version="test-v1")
     assert again["state"] == "suppressed", "被清空的来源不应被回填或重放复活"
+
+
+
+def test_digest_input_is_the_whole_conversation(tmp_path):
+    """归纳输入是整段会话，而不是当前窗口——先通读再决定记什么。"""
+    _write_conversation(tmp_path, SPEC)
+    stub = _StubExtractor([])
+    service, queue = _service(tmp_path, stub)
+    reader = MemorySourceReader(tmp_path)
+    # 只把最后两条入队（模拟窗口），归纳时仍应看到整段会话
+    queue.enqueue([reader.conversation("c1", f"m{index}") for index in (4, 5)])
+
+    assert asyncio.run(service.digest_sessions(limit=2))["processed"] == 1
+    assert SPEC[0][1] in stub.transcript
+    assert SPEC[2][1] in stub.transcript
+    assert SPEC[5][1] in stub.transcript

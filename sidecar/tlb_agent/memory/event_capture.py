@@ -42,12 +42,13 @@ logger = logging.getLogger(__name__)
 
 MAX_EVENT_CHARS = 300
 MAX_EVENTS_PER_SOURCE = 8
-MAX_DIGEST_ENTRIES = 3
+MAX_DIGEST_ENTRIES = 2
 # 日记式归纳：对话/语音按会话聚合后再归纳，不再逐条产出事件。
 DIARY_KINDS = frozenset({"conversation_message", "voice_turn"})
-MIN_DIGEST_TURNS = 6
-MAX_DIGEST_AGE = 300.0
-MAX_DIGEST_TURNS = 40
+MIN_DIGEST_TURNS = 20
+MAX_DIGEST_AGE = 1200.0
+MAX_DIGEST_TURNS = 120
+OVERVIEW_CHECK_INTERVAL = 300.0
 MAX_SCAN_SOURCES = 400
 _PROJECT_TABLES = {"requirement": "requirements", "task": "tasks", "dev_log": "project_dev_log"}
 _CONVERSATIONAL = frozenset({"conversation_message", "companion_message", "voice_turn"})
@@ -524,15 +525,27 @@ class MemoryEventExtractor:
     # ── 日记式归纳（会话片段 → 1~3 条主线） ──
 
     _DIGEST_PROMPT = (
-        "你是一个只写「工作日记」的记录者。输入是一段对话的完整转录（用户与助手的往来，可能夹杂命令与工具回执）。\n"
-        "请把它归纳成 0~3 条长期值得记住的条目，像日记里的一行大事记。\n"
-        "每条只写：用户真正想要什么、定下了什么、做成了什么能力、否掉了什么方向、还有什么没定。\n"
-        "不要写：执行了哪些命令、改了哪个文件或路径或行号、中间确认与寒暄、工具报错与重试过程、"
-        "尚未形成结论的探索。这些细节以后没有价值。\n"
-        "宁少不滥：如果这段对话只是打招呼、确认收到、或纯粹执行而没有产生任何决定，返回 []。\n"
-        "返回 JSON 数组，每项字段：key（短标识）、title（≤24字，一句话说清发生了什么）、"
-        "description（≤120字，背景+结论+未决）、kind（requirement|decision|result 三选一）、"
-        "evidence_state 固定为 reported。只输出 JSON，不要解释。"
+        "你是长期记忆的守门人，不是会议记录员。输入是一段用户与助手的完整对话。\n"
+        "\n"
+        "第一步：通读全文，判断有没有值得长期记住的东西。只有这四类才算——\n"
+        "1. 关键决策：选了什么、为什么这么选、放弃了什么；\n"
+        "2. 遇到的问题与坑：现象、根因、以后要避开的做法；\n"
+        "3. 独特想法或洞见：不显然的判断；\n"
+        "4. 客观事实：环境约束、外部限制、不可改变的前提。\n"
+        "\n"
+        "以下一律不记（明天就过期，或对日后毫无用处）：\n"
+        "- 进度状态：做到第几步、验收过没过、待办、计划、待重启、待确认；\n"
+        "- 执行细节：跑了什么命令、改了哪个文件或路径、提交号、测试数量；\n"
+        "- 日常往来：打招呼、确认收到、复述上一句、纯问答与解释；\n"
+        "- 尚未定论的探索、临时结论。\n"
+        "\n"
+        "判断标准：这句话半年后还能帮上忙吗？帮不上就不记。\n"
+        "多数对话一条都不值得记，返回 [] 是正常且被鼓励的。最多 1~2 条。\n"
+        "每条只用几句话写清关键点，不要把过程铺开。\n"
+        "若输入里给出了「已记过的主线」，不要重复。\n"
+        "返回 JSON 数组，每项字段：key（短标识）、title（≤20字，点出价值）、"
+        "description（≤60字，只写关键点）、kind（requirement|decision|result 三选一）、"
+        "evidence_state 固定为 reported。没有值得记的就返回 []，只输出 JSON。"
     )
 
     async def digest(self, transcript: str) -> tuple[list[EventDraft], str]:
@@ -739,6 +752,7 @@ class CaptureService:
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
         self._last: dict = {}
+        self._overview_checked_at = 0.0
 
     # ── 扫描 ──
     def scan(self) -> dict:
@@ -841,8 +855,25 @@ class CaptureService:
                        if (row["source_kind"], row["source_id"]) in wanted]
             if not sources:
                 continue
-            transcript = "\n".join(
-                f"{'用户' if source.actor == 'user' else '助手'}：{source.text}" for _, source in sources)
+            # 归纳输入用整段会话，让模型先通读全文再判断该记什么；
+            # 事件来源仍钉在本批窗口，保证可回原文且不随新消息漂移。
+            first_source = sources[0][1]
+            conversation_id = first_source.locator.get("conversation_id")
+            transcript = ""
+            if isinstance(conversation_id, str) and conversation_id:
+                try:
+                    transcript = MemorySourceReader(self.root).conversation_digest(
+                        conversation_id, "", "").text
+                except (SourceUnavailable, ValueError):
+                    transcript = ""
+            if not transcript:
+                transcript = "\n".join(
+                    f"{'用户' if source.actor == 'user' else '助手'}：{source.text}" for _, source in sources)
+            if isinstance(conversation_id, str) and conversation_id:
+                known = self._known_titles(conversation_id)
+                if known:
+                    transcript += "\n\n【已记过的主线，不要重复】\n" + "\n".join(
+                        f"- {title}" for title in known)
             try:
                 drafts, mode = await self.extractor.digest(transcript)
             except Exception as exc:  # noqa: BLE001 - 失败可重试且状态可见
@@ -868,7 +899,40 @@ class CaptureService:
                 self.queue.mark_done(row["source_kind"], row["source_id"], row["revision"])
             processed += 1
             self.queue.set_state("last_extract_mode", f"digest:{mode}")
+        if processed:
+            self._refresh_overview()
         return {"claimed": claimed, "processed": processed, "skipped": skipped, "failed": failed}
+
+    def _known_titles(self, conversation_id: str) -> tuple[str, ...]:
+        """该会话已经记过的主线标题，供归纳时去重。"""
+        from .events import MemoryScope
+
+        try:
+            payload = self.store.list(scope=MemoryScope(all_projects=True), limit=200)
+        except Exception:  # noqa: BLE001 - 去重提示失败不影响归纳
+            return ()
+        titles: list[str] = []
+        for item in payload.get("items", []):
+            for ref in item.get("source_refs") or []:
+                locator = ref.get("locator") or {}
+                if ref.get("kind") == "conversation_digest" and str(locator.get("conversation_id")) == conversation_id:
+                    titles.append(str(item.get("title") or ""))
+                    break
+        return tuple(title for title in titles if title)
+
+    def _refresh_overview(self) -> None:
+        """事件有变化后补一次总体记忆；模型调用节流到 5 分钟一次。"""
+        now = time.time()
+        if now - self._overview_checked_at < OVERVIEW_CHECK_INTERVAL:
+            return
+        self._overview_checked_at = now
+        service = self.overview
+        if service is None:
+            return
+        try:
+            service.refresh_all(force=False, max_scopes=2)
+        except Exception as exc:  # noqa: BLE001 - 概览失败不阻塞捕获
+            logger.warning("memory overview refresh failed: %s", exc)
 
     def _digest_source(self, sources: list) -> MemorySource:
         """日记事件的来源：对话用区间转录，语音用该组最后一条轮次。"""

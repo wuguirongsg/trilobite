@@ -86,7 +86,9 @@ def test_bootstrap_skips_history_then_captures_new_message(tmp_path):
     result = asyncio.run(capture.process())
     assert result["processed"] == 1
     items = CaptureService(tmp_path).store.list(scope=ALL)["items"]
-    assert [item["description"] for item in items] == ["用户要求：必须在离线环境运行。"]
+    # 整段会话作为归纳输入后，bootstrap 跳过的历史也会进入上下文
+    assert len(items) == 1
+    assert "必须在离线环境运行" in items[0]["description"]
     event = items[0]
     # 日记式条目代表整段会话，因此来源是会话区间、角色是系统归纳者
     assert event["actor"] == "runtime" and event["project_id"] == "p1"
