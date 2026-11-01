@@ -40,4 +40,4 @@
 - `sidecar/tlb_agent/core/companion_messages.py`：goal_context。
 - `sidecar/tlb_agent/core/companion_work_ledger.py`：context。
 
-本次仅阅读源码，未运行模型或项目测试。
+设计讨论当时仅阅读源码；用户随后授权实施首版，代码与自动化已交付（experimental），真实模型待验证。最终范围、测试与原生步骤见 `docs/testing/2026-11-01-companion-isolated-review-context.md`，不将自动化通过当作真实效果已验收。
