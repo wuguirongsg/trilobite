@@ -2485,9 +2485,11 @@
         "feat-memory-settings"
       ],
       "passes": false,
-      "implementation_status": "planned",
+      "implementation_status": "implemented",
       "plan": "docs/design/2026-11-01-event-memory-plan.md",
-      "plan_task": "M06"
+      "plan_task": "M06",
+      "evidence": "docs/testing/2026-11-01-event-memory-m02-m05.md",
+      "note": "代码与自动化测试完成（6 项/全套 101 passed）；真实历史全量回填与抽样真实查询未执行，passes 保持 false"
     },
     {
       "id": "feat-memory-legacy-removal",

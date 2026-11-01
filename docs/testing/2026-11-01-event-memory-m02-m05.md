@@ -72,3 +72,40 @@ cd ui && npm run build    # gen:themes + tsc + vite build
 - **伙伴 A 自主执行**（非对话入口）未注入事件记忆，只有 B/A 的对话回合覆盖。
 
 `features.json` 中四项据上述自动化与构建证据置 `passes=true`；上列运行时/实机项属产品验收，需在真实环境复核后才可对外声明。
+
+
+## M06 历史回填（`feat-memory-history-backfill`）
+
+实现：`sidecar/tlb_agent/memory/backfill.py` + 三个端点 + `tests/test_event_backfill.py`。
+
+- **盘点**：`inventory()` 覆盖主对话（会话数/消息数/分段数）、伙伴 B/A 消息、项目账本
+  （需求/任务/开发日志）、运行事件、旧记忆（标 `removed`）、已存语音；给出每类可回填单元数。
+- **单元**：主对话按会话切段（每段 ≤40 条可见消息），其余来源按单条；单元顺序确定，
+  因此"已处理到第 N 个"可安全作为续跑游标。
+- **幂等**：每个单元先算来源身份，账本里已有事件（含被删除的墓碑）就跳过；
+  重复执行不重复计费、不产生重复事件。
+- **可暂停续跑**：状态、游标、累计计数、失败清单落 `memory_backfill` 表，
+  跨进程（HTTP）可控；`dry_run` 只盘点不调用模型。
+- **部分完成**：失败逐条记录（上限 50 条），`partial` 在有失败或未跑完时为真，不冒充完成。
+- **收尾**：跑完后追平检索索引并重生成总体记忆（测试用 `finish_side_effects=False` 关闭）。
+
+验证（临时数据根 + 注入桩抽取器）：
+
+```sh
+cd sidecar && .venv/bin/python -m pytest tests/test_event_backfill.py -q   # 6 passed
+cd sidecar && .venv/bin/python -m pytest tests/test_event_backfill.py tests/test_event_capture.py \
+  tests/test_event_diary.py tests/test_event_memory.py tests/test_event_overview.py \
+  tests/test_event_index.py tests/test_memory_settings_api.py tests/test_voice_dialogue.py -q   # 101 passed
+```
+
+覆盖：六类来源盘点齐全且旧记忆标 removed；dry_run 不入库；首轮回填入库、二轮全部跳过的幂等；
+暂停后 `run_chunk` 返回 idle 且游标保留；失败时 `partial=true` 且 `failures` 非空；删除的来源不回填复活。
+
+## 仍未覆盖（M06 验收不通过的原因）
+
+- **未在真实历史数据上跑过**：没有对真实会话库执行全量回填，因此"全部可用来源抽取/索引追平"
+  与"抽样真实查询回原文"两项验收**没有证据**。
+- **未用真实模型**：回填的归纳质量、失败率、成本都未实测。
+- 设置页尚无回填入口（只有 HTTP 端点），用户目前需要重启后用接口触发。
+- 因此 `features.json` 中 `feat-memory-history-backfill` 保持 `passes: false`，
+  `implementation_status` 记为 `implemented`（代码完成、验收未完成）。
