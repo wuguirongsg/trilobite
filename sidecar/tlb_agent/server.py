@@ -1104,6 +1104,37 @@ async def clear_event_memory(background: BackgroundTasks, project_id: str = Quer
     background.add_task(run)
     return {"deleted": deleted, "scope": (project_id or "").strip()}
 
+@app.get("/memory/backfill/status")
+async def memory_backfill_status(scope: str = Query("")) -> dict:
+    """历史回填进度与覆盖报告；未处理完或存在失败时 partial 为真。"""
+    from tlb_agent.memory.backfill import BackfillService
+
+    service = BackfillService.get()
+    status = service.status(scope)
+    if not status.get("inventory"):
+        status["inventory"] = service.inventory()
+    return status
+
+
+@app.post("/memory/backfill/start")
+async def start_memory_backfill(scope: str = Query(""), dry_run: bool = Query(False)) -> dict:
+    """开始回填。dry_run 只盘点不调用模型；真实回填在后台线程跑，可随时 pause。"""
+    from tlb_agent.memory.backfill import BackfillService
+
+    service = BackfillService.get()
+    if dry_run:
+        return service.start(scope_key=scope, dry_run=True)
+    return service.start_background(scope_key=scope)
+
+
+@app.post("/memory/backfill/pause")
+async def pause_memory_backfill(scope: str = Query("")) -> dict:
+    """暂停回填（进度与游标保留，可再次 start 续跑）。"""
+    from tlb_agent.memory.backfill import BackfillService
+
+    return BackfillService.get().pause(scope_key=scope)
+
+
 @app.post("/memory/capture/retry")
 async def retry_event_memory_capture(background: BackgroundTasks, source_kind: str = Query(""),
                                      source_id: str = Query("")) -> dict:
