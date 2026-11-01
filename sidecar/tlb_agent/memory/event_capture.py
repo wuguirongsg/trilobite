@@ -611,7 +611,7 @@ class CaptureService:
 
     def __init__(self, root: Path | None = None, *, store: EventMemoryStore | None = None,
                  queue: CaptureQueue | None = None, extractor: MemoryEventExtractor | None = None,
-                 scanners: Iterable | None = None, interval: float = 60.0, index=None):
+                 scanners: Iterable | None = None, interval: float = 60.0, index=None, overview=None):
         if root is None:
             from tlb_agent.core.paths import data_root
 
@@ -621,6 +621,7 @@ class CaptureService:
         self.queue = queue or CaptureQueue(db_path=memory_db_path(self.root))
         self.extractor = extractor or MemoryEventExtractor()
         self.index = index
+        self.overview = overview
         self.scanners = list(scanners) if scanners is not None else default_scanners(self.root, self.queue)
         for scanner in self.scanners:
             if isinstance(scanner, ConversationScanner) and scanner.queue is None:
@@ -713,7 +714,8 @@ class CaptureService:
                 break
         # 抽取成功后增量投影进检索索引；索引失败只降级，不影响已入库事件。
         index_sync = self.sync_index()
-        return {"scan": scan, "process": totals, "index": index_sync}
+        overview = self.refresh_overview()
+        return {"scan": scan, "process": totals, "index": index_sync, "overview": overview}
 
     def sync_index(self) -> dict:
         """把新事件增量投影进 LanceDB；失败只记录状态，不抛出。"""
@@ -732,6 +734,16 @@ class CaptureService:
             return self.index.status()
         except Exception as exc:  # noqa: BLE001
             return {"state": "degraded", "error": str(exc)[:200]}
+
+    def refresh_overview(self) -> dict:
+        """按水位刷新总体记忆；水位未变时直接 idle（不调用模型）。"""
+        if self.overview is None:
+            return {"state": "disabled"}
+        try:
+            return self.overview.refresh_all()
+        except Exception as exc:  # noqa: BLE001 - 概览失败不得影响捕获
+            logger.warning("memory overview refresh failed: %s", exc)
+            return {"state": "failed", "error": str(exc)[:200]}
 
     # ── 生命周期 ──
     def start(self) -> dict:
@@ -782,13 +794,20 @@ def get_capture_service() -> CaptureService:
     with _service_lock:
         if _service is None:
             index = None
+            overview = None
             try:
                 from .event_index import EventMemoryIndex
 
                 index = EventMemoryIndex.get()
             except Exception:  # noqa: BLE001 - 索引不可用不影响捕获入库
                 logger.warning("memory event index unavailable", exc_info=True)
-            _service = CaptureService(index=index)
+            try:
+                from .overview import MemoryOverviewService
+
+                overview = MemoryOverviewService.get()
+            except Exception:  # noqa: BLE001 - 概览不可用不影响捕获入库
+                logger.warning("memory overview unavailable", exc_info=True)
+            _service = CaptureService(index=index, overview=overview)
         return _service
 
 

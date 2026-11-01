@@ -40,6 +40,9 @@ CREATE TABLE IF NOT EXISTS memory_tombstones (
  source_kind TEXT NOT NULL, source_id TEXT NOT NULL, project_id TEXT,
  deleted_at REAL NOT NULL, PRIMARY KEY(source_kind,source_id)
 );
+CREATE TABLE IF NOT EXISTS memory_overview_invalidations (
+ scope_key TEXT NOT NULL, at REAL NOT NULL
+);
 """
 
 
@@ -236,6 +239,9 @@ class EventMemoryStore:
                                  "WHERE status!='deleted' AND batch_id IN "
                                  "(SELECT batch_id FROM memory_batches WHERE source_kind=? AND source_id=?)",
                                  (row["source_kind"], row["source_id"])).rowcount
+            # 删除后总体记忆立即失效：概览不得继续包含已删除内容。
+            conn.execute("INSERT INTO memory_overview_invalidations VALUES (?,?)",
+                         (row["project_id"] or "", time.time()))
         return count
 
     def read_source(self, event_id: str, *, scope: MemoryScope, offset: int = 0, limit: int = 4000) -> dict:

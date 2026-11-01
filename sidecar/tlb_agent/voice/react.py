@@ -41,6 +41,20 @@ recall是另一个按项目保存的长期偏好/事实工具，不等于历史�
 运行时可能已经播报了查询提示，不要重复提示；拿到终态后直接回答结果或如实说明失败。
 已经完整朗读的句子才算告知用户；不把查询提示当最终答案。不用Markdown、代码块或长URL朗读。"""
 
+def _history_block() -> str:
+    """语音只注入全局历史概览：语音会话没有默认项目，预算 300 字符。"""
+    try:
+        from tlb_agent.memory.context import BUDGETS, format_overview_block
+        from tlb_agent.memory.events import MemoryScope
+
+        return format_overview_block(
+            scope=MemoryScope(project_ids=frozenset(), include_global=True),
+            budget=BUDGETS["voice"],
+        )
+    except Exception:  # noqa: BLE001 - 记忆不可用不影响语音
+        return ""
+
+
 # REQ-163：语音单轮的工具预算。耗尽不是死路——先问一句要不要交给 B 继续。
 _MAX_TOOL_CALLS = 12       # 单轮语音对话累计工具调用上限
 _MAX_ROUNDS = 12           # 单轮模型工具轮上限；不得小于调用数，否则额度还没用完就先被轮数截断
@@ -94,7 +108,11 @@ def add_receipts(messages: list, receipts: list[dict], key: str):
 
 async def react_text(req, service, llm, messages: list):
     tools = VoiceReadTools(req, service)
-    messages[0] = SystemMessage(content=TOOL_PROMPT)
+    system = TOOL_PROMPT
+    history = await asyncio.to_thread(_history_block)
+    if history:
+        system = system + "\n\n" + history
+    messages[0] = SystemMessage(content=system)
     add_receipts(messages, await tools.receipts(), "initial")
     # REQ-163：上一轮额度耗尽时问过用户要不要交给 B，这轮回复可能就是那句同意。
     # 提议一次性取走，并给 b_delegate 留 1 次豁免额度，避免"问了却发不出去"。

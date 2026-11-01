@@ -286,15 +286,25 @@ def _collect_mention_statuses(req: ChatRequest) -> list[dict[str, str]]:
     return out
 
 
-def _memory_prompt_blocks(vault_path: str, user_text: str, provider: str) -> str:
-    """检索用户记忆与相关经验，拼成独立 system 区块。"""
-    if not vault_path:
-        return ""
+def _memory_prompt_blocks(vault_path: str, user_text: str, provider: str,
+                          session_id: str | None = None, tier: str = "full") -> str:
+    """拼接历史事件概览、用户记忆与相关经验，作为独立 system 区块。
+
+    历史概览在所有档位（含 tiny）都注入，但预算随档位收窄；tiny 只保留概览，
+    不额外加载长期记忆与经验，避免把最小档位撑大。
+    """
+    from tlb_agent.memory.context import BUDGETS, format_overview_block
+
+    blocks: list[str] = []
+    overview = format_overview_block(session_id=session_id, budget=BUDGETS.get(tier, 800))
+    if overview:
+        blocks.append(overview.strip())
+    if not vault_path or tier == "tiny":
+        return ("\n\n".join(blocks) + "\n") if blocks else ""
     try:
         from tlb_agent.memory.experience import AgentExperienceStore
         from tlb_agent.memory.user_memory import UserMemoryStore
 
-        blocks = []
         mem = UserMemoryStore(vault_path).format_for_prompt(user_text, k=5)
         if mem:
             blocks.append(mem.strip())
@@ -305,7 +315,7 @@ def _memory_prompt_blocks(vault_path: str, user_text: str, provider: str) -> str
             blocks.append(exp.strip())
         return ("\n\n".join(blocks) + "\n") if blocks else ""
     except Exception:
-        return ""
+        return ("\n\n".join(blocks) + "\n") if blocks else ""
 
 
 _LOCAL_TOOL_SELECTION_TOKENS = {
@@ -2846,13 +2856,14 @@ async def _run_chat_stream_body(req: ChatRequest) -> AsyncIterator[str]:
         if self_guidance:
             system_prompt = system_prompt + "\n\n" + self_guidance
     yield _sse(final_inference.as_event())
+    # 历史事件概览在所有档位注入（tiny 用更小预算），其余记忆块仍只在非 tiny 加载。
+    mem_block = await asyncio.to_thread(
+        _memory_prompt_blocks,
+        vault_path, user_text, settings.tlb_llm_provider, req.session_id, tier
+    )
+    if mem_block:
+        system_prompt = system_prompt + "\n\n" + mem_block
     if tier != "tiny":
-        mem_block = await asyncio.to_thread(
-            _memory_prompt_blocks,
-            vault_path, user_text, settings.tlb_llm_provider
-        )
-        if mem_block:
-            system_prompt = system_prompt + "\n\n" + mem_block
         plans_block = await asyncio.to_thread(format_conversation_plans_block, req.session_id or "")
         if plans_block:
             system_prompt = system_prompt + "\n\n" + plans_block
