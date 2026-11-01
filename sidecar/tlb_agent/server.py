@@ -7,7 +7,7 @@ import traceback
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
@@ -976,6 +976,174 @@ async def clear_user_memory(vault_path: str = Query("")) -> dict:
     store = _user_memory_store(vault_path)
     n = store.clear()
     return {"deleted": n}
+
+
+# ── 事件记忆（Settings「记忆」页 · 事件层）────────────────────────────────
+
+
+def _event_memory_scope(project_id: str = ""):
+    """设置页读取范围。
+
+    设置页是用户本人查看自己的数据，因此默认可见全部；传入 ``project_id`` 时
+    收窄到该项目 + 未绑定项目的记录。模型侧用的可信范围由工具自己解析，
+    不经过这个函数。
+    """
+    from tlb_agent.memory.events import MemoryScope
+
+    value = (project_id or "").strip()
+    if not value:
+        return MemoryScope(all_projects=True)
+    return MemoryScope(project_ids=frozenset({value}), include_global=True)
+
+
+def _event_memory_kind(kind: str) -> str | None:
+    from tlb_agent.memory.events import EVENT_KINDS
+
+    value = (kind or "").strip()
+    if not value:
+        return None
+    if value not in EVENT_KINDS:
+        raise HTTPException(status_code=400, detail=f"unknown kind: {value}")
+    return value
+
+
+@app.get("/memory/status")
+async def event_memory_status() -> dict:
+    """捕获队列、检索索引与总体记忆状态（设置页状态栏）。"""
+    from tlb_agent.memory.event_capture import get_capture_service
+    from tlb_agent.memory.overview import MemoryOverviewService
+
+    service = get_capture_service()
+    return {
+        "capture": service.status(),
+        "index": service.index_status(),
+        "overview": MemoryOverviewService.get().status(),
+    }
+
+
+@app.get("/memory/overview")
+async def event_memory_overview(project_id: str = Query("")) -> dict:
+    """某个范围的总体记忆正文、更新时间、容量与失败状态。"""
+    from tlb_agent.memory.overview import MemoryOverviewService
+
+    service = MemoryOverviewService.get()
+    scope_key = (project_id or "").strip()
+    current = service.current(scope_key) or {}
+    watermark = service.watermark(scope_key)
+    created_at = float(current.get("created_at") or 0)
+    invalidated = service.invalidated_at(scope_key) > created_at
+    text = "" if invalidated else (current.get("text") or "")
+    return {
+        "scope": scope_key,
+        "state": "invalidated" if invalidated else ("ready" if text else "empty"),
+        "text": text,
+        "version": current.get("version"),
+        "updated_at": created_at or None,
+        "chars": len(text),
+        "max_chars": service.max_chars,
+        "watermark": current.get("watermark", 0),
+        "pending_events": watermark != current.get("watermark", 0),
+        "generator": current.get("generator"),
+        "error": current.get("error"),
+    }
+
+
+@app.post("/memory/overview/refresh")
+async def refresh_event_memory_overview(background: BackgroundTasks, project_id: str = Query("")) -> dict:
+    """后台重建总体记忆；生成可能调模型，因此不阻塞页面读取。"""
+    from tlb_agent.memory.overview import MemoryOverviewService
+
+    scope_key = (project_id or "").strip()
+
+    def run() -> None:
+        try:
+            MemoryOverviewService.get().generate(scope_key, force=True)
+        except Exception:  # noqa: BLE001 - 后台失败只记录
+            logger.exception("memory overview refresh failed")
+
+    background.add_task(run)
+    return {"state": "scheduled", "scope": scope_key}
+
+
+@app.get("/memory/events")
+async def list_event_memory(q: str = Query(""), kind: str = Query(""), project_id: str = Query(""),
+                            cursor: str = Query(""), limit: int = Query(20)) -> dict:
+    """明细分页；带 q 时走关键词/语义检索，无 q 时按时间倒序分页。"""
+    from tlb_agent.memory.event_index import EventMemoryIndex
+    from tlb_agent.memory.event_store import EventMemoryStore
+
+    try:
+        scope = _event_memory_scope(project_id)
+        kind_value = _event_memory_kind(kind)
+        page = max(1, min(int(limit), 50))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    query = (q or "").strip()
+    if query:
+        result = EventMemoryIndex.get().search(query, scope=scope, limit=min(page, 30), kind=kind_value)
+        return {"items": result["items"], "next_cursor": None, "has_more": False,
+                "index_state": result.get("index_state"), "degraded": result.get("degraded")}
+    try:
+        page_result = EventMemoryStore().list(
+            scope=scope, limit=page, cursor=(cursor or None), kind=kind_value)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {**page_result, "index_state": None, "degraded": False}
+
+
+@app.get("/memory/events/{event_id}")
+async def get_event_memory(event_id: str, project_id: str = Query("")) -> dict:
+    from tlb_agent.memory.event_store import EventMemoryStore
+
+    event = EventMemoryStore().get(event_id, scope=_event_memory_scope(project_id))
+    if event is None:
+        raise HTTPException(status_code=404, detail="event not found")
+    return event
+
+
+@app.get("/memory/events/{event_id}/source")
+async def get_event_memory_source(event_id: str, project_id: str = Query(""),
+                                  offset: int = Query(0), limit: int = Query(4000)) -> dict:
+    from tlb_agent.memory.event_store import EventMemoryStore
+
+    try:
+        return EventMemoryStore().read_source(
+            event_id, scope=_event_memory_scope(project_id), offset=offset, limit=limit)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.delete("/memory/events/{event_id}")
+async def delete_event_memory(event_id: str, project_id: str = Query("")) -> dict:
+    """删除整条来源并让总体记忆立即失效（不是只隐藏这一条）。"""
+    from tlb_agent.memory.event_store import EventMemoryStore
+
+    deleted = EventMemoryStore().forget(event_id, scope=_event_memory_scope(project_id))
+    if not deleted:
+        raise HTTPException(status_code=404, detail="event not found")
+    return {"event_id": event_id, "deleted": deleted}
+
+
+@app.post("/memory/capture/retry")
+async def retry_event_memory_capture(background: BackgroundTasks, source_kind: str = Query(""),
+                                     source_id: str = Query("")) -> dict:
+    """重试抽取失败的来源：可单条，也可一次全部。"""
+    from tlb_agent.memory.event_capture import get_capture_service
+
+    service = get_capture_service()
+    if source_kind and source_id:
+        retried = 1 if service.queue.retry_one(source_kind, source_id) else 0
+    else:
+        retried = service.queue.retry_failed()
+
+    def run() -> None:
+        try:
+            asyncio.run(service.run_once())
+        except Exception:  # noqa: BLE001 - 后台失败只记录
+            logger.exception("memory capture retry failed")
+
+    background.add_task(run)
+    return {"state": "scheduled", "retried": retried}
 
 
 @app.get("/tools/catalog")

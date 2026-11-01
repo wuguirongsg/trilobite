@@ -10,6 +10,7 @@ import {
 } from "../../lib/memory";
 import { useT } from "../../i18n";
 import { ConfirmDialog } from "../ConfirmDialog";
+import { EventMemorySection } from "./EventMemorySection";
 
 const KIND_LABEL: Record<string, string> = {
   preference: "偏好",
@@ -224,6 +225,8 @@ export function SettingsMemoryTab() {
           onConfirm={() => void confirmClear()}
         />
       )}
+
+      <EventMemorySection />
     </div>
   );
 }
