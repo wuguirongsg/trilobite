@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-11-01] [用户·DESIGN/proposed] B定时唤醒时用独立复审上下文（可由B自己或另一智能体）查看A/B流程、必要时调查，只把最终下一步任务/决策和必要事实交接给B执行，不将复审工具过程回灌业务对话。建议先复用B结构化复审/账本，以增量证据、版本与可追溯交接验证收益；不每tick全量重读、不丢审计/原文或扩大权限。仅讨论，未授权实施或改Sprint/features。见 `.harness/registry/decisions/2026-11-01-companion-review-context-proposal.md`。
+
 - [2026-11-01] [用户·VERIFY/confirmed] 请求查看截图TUI目标B每次唤醒提示词及A↔B原始报文。已只读导出55 run/66消息/63724事件及提示词源码；现有账本/日志未留逐次完整LLM messages/tools/请求参数和provider原始响应，不能精确回溯历史HTTP报文。若后续需要逐次精确分析，应单独设计可控、脱敏、有保留期限的请求/响应追踪；本轮未实施或启动目标，features不变。见 `docs/testing/2026-11-01-companion-tui-transcript-export.md`。
 
 - [2026-10-30] [用户·FIX/implemented] 桌面机器人合盖恢复后表情冻结：确认R3F切never/always归零时钟而paintedAt保留旧值；屏幕与机身改用performance.now连续时基，同步修通知/语音入场年龄。3项新增回归在旧代码全部失败、修复后伙伴19文件/203项及TS/生产构建通过。真实macOS合盖/GPU恢复仍待加载新版界面实机确认，features不变；见 `docs/testing/2026-10-30-companion-animation-resume.md`。
