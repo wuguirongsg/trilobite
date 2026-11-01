@@ -48,7 +48,7 @@ class FakeExtractor:
         self.seen = []
         self.fail = fail
 
-    async def digest(self, transcript):
+    async def digest(self, transcript, **kwargs):
         self.seen.append("digest")
         if self.fail:
             raise RuntimeError("model unavailable")

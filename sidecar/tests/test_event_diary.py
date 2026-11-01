@@ -41,15 +41,15 @@ class _StubExtractor(MemoryEventExtractor):
         self._drafts = drafts
         self.transcript = ""
 
-    async def digest(self, transcript):
+    async def digest(self, transcript, **kwargs):
         self.transcript = transcript
         return list(self._drafts), "llm"
 
 
-def _service(tmp_path, extractor):
+def _service(tmp_path, extractor, *, max_digest_age=0.0):
     queue = CaptureQueue(db_path=tmp_path / "memory" / "events-v1" / "events.db")
     return CaptureService(tmp_path, store=EventMemoryStore(tmp_path), queue=queue,
-                          scanners=[], extractor=extractor), queue
+                          scanners=[], extractor=extractor, max_digest_age=max_digest_age), queue
 
 
 def _enqueue_conversation(tmp_path, queue, messages, *, conversation_id="c1"):
@@ -106,7 +106,7 @@ def test_no_progress_session_produces_no_events(tmp_path):
 def test_short_session_waits_until_it_settles(tmp_path):
     chat = SPEC[:2]
     _write_conversation(tmp_path, chat)
-    service, queue = _service(tmp_path, _StubExtractor([]))
+    service, queue = _service(tmp_path, _StubExtractor([]), max_digest_age=MAX_DIGEST_AGE)
     _enqueue_conversation(tmp_path, queue, chat)
 
     assert asyncio.run(service.digest_sessions(limit=2))["processed"] == 0

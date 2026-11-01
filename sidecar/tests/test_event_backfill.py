@@ -24,7 +24,7 @@ class StubExtractor(MemoryEventExtractor):
         self.digests = 0
         self.extracts = 0
 
-    async def digest(self, transcript):
+    async def digest(self, transcript, **kwargs):
         self.digests += 1
         if self.fail:
             raise RuntimeError("model unavailable")
