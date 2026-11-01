@@ -1340,8 +1340,12 @@ def _build_full_parent_tools(
     # 历史会话情景记忆（REQ-CONV-MEMORY B4）：两阶段受控检索工具。
     from tlb_agent.tools.conversation_memory import build_conversation_memory_tools
 
+    # 事件记忆（REQ memory M03）：结构化事件层的两阶段受控检索。
+    from tlb_agent.tools.memory_events import build_memory_event_tools
+
     from tlb_agent.tools.goal_work import build_goal_work_tools
-    tools = tools + build_conversation_memory_tools(conversation_id) + build_goal_work_tools(conversation_id)
+    tools = (tools + build_conversation_memory_tools(conversation_id)
+             + build_memory_event_tools(conversation_id) + build_goal_work_tools(conversation_id))
 
     if settings.tlb_science_enabled:
         try:
