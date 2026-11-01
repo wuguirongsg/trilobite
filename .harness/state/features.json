@@ -2385,6 +2385,17 @@
       "implementation_status": "experimental",
       "plan": "docs/design/2026-10-29-voice-tools-and-b-orchestration.md",
       "plan_task": "V05a"
+    },
+    {
+      "id": "feat-companion-isolated-review-context",
+      "priority": "P0",
+      "description": "B自驱独立复审上下文与可追溯任务简报交接",
+      "acceptance": "复审可有界读取本目标阶段证据/消息/账本并独立保存调查轨迹，执行上下文默认只接任务简报、关键事实和用户约束；原文按需回读，旧阶段/越权/伪造证据拒绝；停止/修订/在途变化使旧交接失效，等待不派单且重复唤醒不重复执行；相关自动化及真实模型原生单目标验证通过。",
+      "depends_on": ["feat-companion-goal-work-ledger", "feat-companion-task-progress-query"],
+      "passes": false,
+      "implementation_status": "experimental",
+      "plan": ".harness/registry/decisions/2026-11-01-companion-review-context-proposal.md",
+      "evidence": "docs/testing/2026-11-01-companion-isolated-review-context.md"
     }
   ]
 }

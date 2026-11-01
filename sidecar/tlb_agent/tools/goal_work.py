@@ -187,6 +187,31 @@ def build_goal_work_tools(session_id):
         return json.dumps(value, ensure_ascii=False)
 
     @tool
+    def goal_review_read(operation: Literal['list', 'audit', 'source'], review_id: str = '',
+                         reference: str = '', offset: int = 0) -> str:
+        """Read this goal phase's isolated review audit or the original evidence cited
+        by a task handoff. list returns review IDs; audit requires review_id;
+        source accepts a cited a-run/goal-run tool reference, message:<message_id>,
+        work:<entry_id> or history:<before_rowid>. Results are paged at 12000
+        characters; use next_offset for the rest. Read-only, never a completion
+        proof or a new grant. Cannot read another goal/phase or arbitrary paths.
+        """
+        from tlb_agent.core.companion_review_context import ContextReviewStore, encoded
+        store, gid, phase, _, _ = goal_scope(session_id)
+        reviews = ContextReviewStore(store)
+        if not 0 <= offset <= 1_000_000:
+            raise ValueError('review_read_offset_invalid')
+        if operation == 'list':
+            value = reviews.index(gid, phase)
+        elif operation == 'source':
+            value = reviews.source(gid, phase, reference, offset)
+        else:
+            text = encoded(reviews.read(gid, phase, review_id))
+            value = {'review_id': review_id, 'offset': offset, 'content': text[offset:offset+12000],
+                     'total_chars': len(text), 'next_offset': offset+12000 if offset+12000 < len(text) else None}
+        return json.dumps(value, ensure_ascii=False)
+
+    @tool
     def goal_source_variant(operation: Literal['prepare', 'read', 'retry', 'apply', 'rollback'], decision_id: str) -> str:
         """Host-owned isolated source candidate for an agreed concrete plan.
         prepare requires a plan_accepted decision and existing targeted_tests;
@@ -227,4 +252,4 @@ def build_goal_work_tools(session_id):
         # Large source snapshots stay in the Host manifest; the model sees the diff and results.
         return json.dumps({k: v for k, v in value.items() if k not in {'before', 'after'}}, ensure_ascii=False)
 
-    return [goal_work_ledger, goal_procedure, goal_change_proposal, goal_source_variant]
+    return [goal_work_ledger, goal_procedure, goal_change_proposal, goal_source_variant, goal_review_read]

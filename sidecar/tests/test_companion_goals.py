@@ -389,7 +389,10 @@ def test_real_supervisor_records_goal_cycle_and_releases_b_lane(runtime_env, mon
         req._run_llm_config = {"provider": "test", "model": "test", "baseUrl": ""}
         return req._run_llm_config
     monkeypatch.setattr("tlb_agent.core.chat_run_supervisor.prepare_run_llm", config)
-    async def decide(*_):
+    async def decide(_sid, _cfg, schema, *_):
+        from tlb_agent.core.companion_review_context import NextTaskReview
+        if schema is NextTaskReview:
+            return NextTaskReview(action='execute', task='拆解当前目标', success_signal='持久化验收明确的计划', reason='当前尚无计划')
         return GoalCycleDecision(action="plan", reason="已拆解", public_update="计划已持久化", steps=[step()])
     monkeypatch.setattr(companion_autonomy, "_structured", decide)
     goal = user_goal(runtime.store)
@@ -430,6 +433,11 @@ def test_enabling_default_replays_recent_main_metadata_into_a_visible_real_b_run
         return req._run_llm_config
     monkeypatch.setattr("tlb_agent.core.chat_run_supervisor.prepare_run_llm", config)
     async def decide(_sid, _cfg, _schema, _guide, payload):
+        from tlb_agent.core.companion_review_context import NextTaskReview
+        if _schema is NextTaskReview:
+            assert payload['evidence_catalog'][0]['evidence_id'] == 'main-run:prior-main'
+            assert 'private output' not in str(payload)
+            return NextTaskReview(action='execute', task='分析近期主运行线索', success_signal='区分线索和已确认缺陷', reason='有新运行摘要')
         assert payload["evidence"][0]["evidence_id"] == "main-run:prior-main"
         assert "private output" not in str(payload)
         return GoalCycleDecision(action="wait", reason="已检查近期运行线索，尚不能确认系统缺陷",
