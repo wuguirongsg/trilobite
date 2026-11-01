@@ -2488,6 +2488,20 @@
       "implementation_status": "planned",
       "plan": "docs/design/2026-11-01-event-memory-plan.md",
       "plan_task": "M06"
+    },
+    {
+      "id": "feat-memory-legacy-removal",
+      "priority": "P1",
+      "description": "移除旧「Agent 记忆」模式（偏好/事实条目与 remember/recall），记忆只由事件层承担",
+      "acceptance": "remember/recall 工具、UserMemoryStore、/memory/user 端点、主聊天与语音注入、设置页 Agent 记忆区块、TUI /memory 及相关测试全部移除；事件记忆与运行经验不受影响；UI 类型构建通过。",
+      "depends_on": [
+        "feat-memory-settings"
+      ],
+      "passes": true,
+      "implementation_status": "implemented",
+      "plan": "docs/design/2026-11-01-event-memory-plan.md",
+      "plan_task": "M05",
+      "evidence": "docs/testing/2026-11-01-event-memory-m02-m05.md"
     }
   ]
 }
