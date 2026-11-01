@@ -71,7 +71,7 @@ async def collect(stream) -> list[str]:
 
 def test_budget_exhaustion_offers_b_handoff(tmp_path, monkeypatch):
     async def run():
-        service, req, llm, messages, tools = setup(tmp_path, monkeypatch, [calls(7)])
+        service, req, llm, messages, tools = setup(tmp_path, monkeypatch, [calls(13)])
         texts = await collect(react.react_text(req, service, llm, messages))
         assert "要不要我让 B 接着查" in texts[-1]
         offer = service.tool_tasks.sessions["session"].pending_offer
@@ -84,16 +84,16 @@ def test_budget_exhaustion_offers_b_handoff(tmp_path, monkeypatch):
 
 
 def test_handoff_turn_grants_one_extra_call(tmp_path, monkeypatch):
-    """用户确认那一轮豁免 1 次：7 个调用不再被判超额，b_delegate 才发得出去。"""
+    """用户确认那一轮豁免 1 次：13 个调用不再被判超额，b_delegate 才发得出去。"""
 
     async def run():
-        service, req, llm, messages, tools = setup(tmp_path, monkeypatch, [calls(7), "已经交给 B 了。"])
+        service, req, llm, messages, tools = setup(tmp_path, monkeypatch, [calls(13), "已经交给 B 了。"])
         service.tool_tasks.set_offer("session", "companion-control", {"reason": "budget"})
         texts = await collect(react.react_text(req, service, llm, messages))
         joined = "".join(texts)
         assert "已经交给 B 了" in joined
         assert "步骤太多" not in joined
-        assert len(tools.invoked) == 7
+        assert len(tools.invoked) == 13
         assert any(isinstance(m, SystemMessage) and "额度用尽" in str(m.content) for m in llm.seen[0])
         await service.shutdown()
 
