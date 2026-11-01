@@ -23,7 +23,6 @@ from tlb_agent.agents.research_agent import _BASE_TOOLS
 from tlb_agent.analysis.checkpoint import ANALYSIS_TOOLS
 from tlb_agent.plans.plan_tools import PLAN_TOOLS
 from tlb_agent.tools.knowledge_base import ZIM_TOOLS
-from tlb_agent.tools.memory_tools import MEMORY_TOOLS
 
 _TYPED_KEYS = ("type", "anyOf", "oneOf", "allOf", "$ref", "enum", "const")
 
@@ -56,7 +55,6 @@ def _all_tools() -> list:
         + list(build_conversation_plan_tools("__schema_probe__"))
         + list(A2UI_CATALOG_TOOLS)
         + list(ZIM_TOOLS)
-        + list(MEMORY_TOOLS)
     )
 
 

@@ -303,11 +303,7 @@ def _memory_prompt_blocks(vault_path: str, user_text: str, provider: str,
         return ("\n\n".join(blocks) + "\n") if blocks else ""
     try:
         from tlb_agent.memory.experience import AgentExperienceStore
-        from tlb_agent.memory.user_memory import UserMemoryStore
 
-        mem = UserMemoryStore(vault_path).format_for_prompt(user_text, k=5)
-        if mem:
-            blocks.append(mem.strip())
         exp = AgentExperienceStore(vault_path).format_for_prompt(
             query=user_text, provider=provider, k=5
         )
@@ -370,7 +366,6 @@ _LIGHT_TOOL_NAMES = frozenset({
     "write_file", "edit_file", "web_search",
     "get_app_state", "get_app_config", "open_view", "open_workspace_file",
     "open_settings_tab",
-    "remember", "recall",
     "read_image",
     "capture_screen", "inspect_screen",
     "capture_camera", "inspect_camera",

@@ -72,7 +72,6 @@ from tlb_agent.tools.app_control import (
     open_view,
     open_workspace_file,
 )
-from tlb_agent.tools.memory_tools import MEMORY_TOOLS
 from tlb_agent.tools.search import (
     search_arxiv,
     search_github,
@@ -92,7 +91,6 @@ ALWAYS_ON_EXTRA: list[BaseTool] = [
     open_view,
     open_workspace_file,
     open_settings_tab,
-    *MEMORY_TOOLS,
     read_logs,
     # 文件读取
     fetch_webpage,

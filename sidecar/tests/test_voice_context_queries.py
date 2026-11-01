@@ -18,12 +18,11 @@ def args(name, **values):
 
 def test_selected_tools_are_readonly_and_cannot_select_project_or_history_scope():
     names = {s['function']['name'] for s in read_tools.tool_schemas()}
-    assert names >= {'read_pdf', 'read_word', 'read_excel', 'read_pptx', 'recall',
+    assert names >= {'read_pdf', 'read_word', 'read_excel', 'read_pptx',
                      'search_conversation_history', 'read_conversation_history', 'get_app_config',
                      'search_workspace_semantic', 'search_local_kb', 'read_local_kb_article', 'calculator'}
-    assert not names & {'remember', 'write_file', 'query_database', 'switch_project', 'companion_task_dispatch'}
-    for name, values in [('recall', {'query': 'x', 'project_id': 'other'}),
-                         ('search_conversation_history', {'query': 'x', 'project_scope': '*'}),
+    assert not names & {'remember', 'recall', 'write_file', 'query_database', 'switch_project', 'companion_task_dispatch'}
+    for name, values in [('search_conversation_history', {'query': 'x', 'project_scope': '*'}),
                          ('read_conversation_history', {'conversation_id': '../other', 'anchor_message_id': 'm'})]:
         with pytest.raises(ValueError):
             args(name, **values)
@@ -102,20 +101,6 @@ def prepare_data(tmp_path, monkeypatch):
     ]))
     (conv / 'two.json').write_text(json.dumps([{'role': 'user', 'messageId': 'u2', 'content': 'OTHER PROJECT'}]))
     return data
-
-
-def test_memory_uses_current_project_and_does_not_touch_store(tmp_path, monkeypatch):
-    data = prepare_data(tmp_path, monkeypatch)
-    for project in ('p1', 'p2'):
-        path = data / 'projects' / project / 'scratch/memory/user_memory.jsonl'
-        path.parent.mkdir(parents=True)
-        path.write_text(json.dumps({'id': project, 'content': '偏好简短回答 ' + project, 'confidence': .8, 'last_used_at': 1}))
-    path = data / 'projects/p1/scratch/memory/user_memory.jsonl'
-    original = path.read_bytes()
-    result = read_context('recall', args('recall', query='简短回答'), tmp_path, 'p1')
-    assert [h['id'] for h in result['hits']] == ['p1'] and path.read_bytes() == original
-    with pytest.raises(ValueError, match='invalid_project_scope'):
-        read_context('recall', args('recall', query='x'), tmp_path, None)
 
 
 def test_history_reads_visible_windows_across_projects_without_project_binding(tmp_path, monkeypatch):
@@ -223,15 +208,10 @@ def test_parent_requires_owned_search_without_host_scope_and_keeps_global_result
     asyncio.run(exercise())
 
 
-def test_real_memory_and_calculator_workers_need_no_host_or_model_keys(tmp_path, monkeypatch):
+def test_real_calculator_worker_needs_no_host_or_model_keys(tmp_path, monkeypatch):
     async def exercise():
         data = prepare_data(tmp_path, monkeypatch)
-        path = data / 'projects/p1/scratch/memory/user_memory.jsonl'
-        path.parent.mkdir(parents=True)
-        path.write_text(json.dumps({'content': '偏好简短回答', 'confidence': .8, 'last_used_at': 1}))
         settings = AgentSettings(tlb_app_data_dir=str(data))
-        result = json.loads(await read_tools.run_worker('recall', args('recall', query='简短'), str(tmp_path), settings, project_id='p1'))
-        assert result['ok'] and result['data']['hits']
         value = json.loads(await read_tools.run_worker('calculator', args('calculator', expression='(3+4)*2'), None, settings))
         assert value['data']['value'] == 14
     asyncio.run(exercise())

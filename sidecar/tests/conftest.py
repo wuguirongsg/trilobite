@@ -1,6 +1,6 @@
 """全局测试隔离：确保任何测试都不会写入真实的 ~/.trilobite* 数据根。
 
-背景：UserMemoryStore / AgentExperienceStore / RunTraceRecorder 等通过
+背景：AgentExperienceStore / RunTraceRecorder 等通过
 tlb_agent.core.paths.scratch_dir() 解析落盘位置，若未设置
 TRILOBITE_DATA_DIR，会写入真实数据根，导致测试数据污染用户记忆。
 这里的 autouse fixture 把数据根指向 pytest 的临时目录。

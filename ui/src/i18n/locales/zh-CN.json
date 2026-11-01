@@ -1313,19 +1313,6 @@
       "diagnostics_failed": "复制失败"
     },
     "memory": {
-      "title": "Agent 记忆",
-      "subtitle": "查看并管理 Agent 记住的用户偏好与事实。删除后不会再注入后续对话。",
-      "empty": "还没有记忆。",
-      "empty_hint": "在对话里说「记住…」即可写入；记忆保存在当前知识库的本地文件中。",
-      "count": "共 {{count}} 条",
-      "delete": "删除",
-      "delete_confirm": "确定删除这条记忆？删除后无法恢复。",
-      "clear_all": "清空全部",
-      "clear_confirm_title": "清空全部记忆？",
-      "clear_confirm": "确定清空全部用户记忆？此操作不可恢复。",
-      "created_at": "创建",
-      "last_used_at": "最近使用",
-      "disabled": "已禁用",
       "err_not_started": "AI 引擎尚未启动，请先在 LLM 设置中配置并启动。",
       "err_no_port": "无法连接 AI 引擎端口。",
       "events": {

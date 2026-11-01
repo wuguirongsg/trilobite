@@ -127,9 +127,6 @@ class TuiClient:
     async def list_skills(self) -> Any:
         return await self._get("/skills")
 
-    async def user_memory(self) -> Any:
-        return await self._get("/memory/user")
-
     async def list_plans(self) -> Any:
         return await self._get("/plans")
 

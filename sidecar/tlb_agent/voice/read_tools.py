@@ -162,7 +162,7 @@ class ProjectList(Arguments):
 
 DOCUMENT_TOOLS = {"read_pdf", "read_word", "read_excel", "read_pptx"}
 GLOBAL_HISTORY_TOOLS = {"search_conversation_history", "read_conversation_history"}
-PROJECT_CONTEXT_TOOLS = {"recall", "search_workspace_semantic"}
+PROJECT_CONTEXT_TOOLS = {"search_workspace_semantic"}
 LOCAL_CONTEXT_TOOLS = PROJECT_CONTEXT_TOOLS | GLOBAL_HISTORY_TOOLS | {"search_local_kb", "read_local_kb_article", "calculator"}
 
 
@@ -174,7 +174,7 @@ ARGUMENTS = {"b_delegate": BDelegate, "b_task_status": BStatus, "b_task_control"
              **{name: DocumentRead for name in sorted(DOCUMENT_TOOLS)},
              "get_app_config": NoArguments, "get_app_state": NoArguments, "calculator": Calculation,
              "open_view": OpenView, "open_workspace_file": OpenWorkspaceFile, "open_settings_tab": OpenSettings,
-             "recall": Recall, "search_conversation_history": Recall, "read_conversation_history": HistoryRead,
+             "search_conversation_history": Recall, "read_conversation_history": HistoryRead,
              "search_workspace_semantic": Recall, "search_local_kb": Recall, "read_local_kb_article": KnowledgeRead}
 DESCRIPTIONS = {
     "list_projects": "分页查Host注册的所有项目目录摘要，独立于机器人窗口；按名称核对候选，不从当前UI猜委托项目。",
@@ -201,7 +201,6 @@ DESCRIPTIONS = {
     "open_workspace_file": "按用户明确要求打开实际选中工作区项目的相对路径文件，可指定line。不能传绝对路径/越界路径；未保存内容沿用应用保护。不读取文件正文。",
     "open_settings_tab": "按用户明确要求打开指定设置栏目，不修改设置值。回执needs_user表示需先处理未保存内容；不能声称已经打开。",
     "calculator": "有界四则计算，仅支持数字、小数、括号和+-*/；不执行代码、函数或幂运算。",
-    "recall": "检索当前项目已有的长期记忆（偏好/事实），不写入或刷新记忆。只读，返回来源；不代表完整历史。",
     "search_conversation_history": "搜索已有历史对话，默认覆盖全部项目及未绑定项目，不需要当前项目。返回会话/项目/时间来源、conversation_id和start_message_id。仅覆盖已有对话JSON索引，新B独立账本尚未接入；核实时再回读原文。",
     "read_conversation_history": "回读本语音会话先前搜索命中的任意项目/未绑定历史原文，anchor_message_id用命中的start_message_id。仅返回可见user/assistant正文，保留会话/项目来源；不需要选择项目。",
     "search_workspace_semantic": "按主题检索当前项目已有文档语义索引，源码/具体文件名用search_files/list_dir。索引缺失时不要等待重建；结果为索引片段，当前事实需读取原文核实。",

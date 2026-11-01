@@ -170,26 +170,6 @@ def read_context(name: str, args: dict, root: Path | None, project_id: str | Non
         raise ValueError("invalid_root")
     if name in PROJECT_CONTEXT_TOOLS:
         project_id = _project(project_id)
-    if name == "recall":
-        from tlb_agent.memory.user_memory import UserMemoryStore
-        path = f"projects/{project_id}/scratch/memory/user_memory.jsonl"
-        try:
-            raw = read_bytes(data, safe_parts(path, data)).decode("utf-8")
-        except FileNotFoundError:
-            raw = ""
-        rows = []
-        for line in raw.splitlines():
-            try:
-                entry = json.loads(line)
-                if isinstance(entry, dict):
-                    rows.append(entry)
-            except ValueError:
-                continue
-        from tlb_agent.rag.conversation_index import visible_text
-        hits = UserMemoryStore.rank(args["query"], rows, args["k"])
-        return {"project_id": project_id, "source": "user_memory", "hits": [
-            {"id": hit.get("id"), "kind": hit.get("kind"), "content": visible_text({"content": hit.get("content")})[:600],
-             "created_at": hit.get("created_at")} for hit in hits]}
     if name in {"search_conversation_history", "read_conversation_history"}:
         return history(name, args, data)
     if name == "search_workspace_semantic":

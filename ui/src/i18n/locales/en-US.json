@@ -1313,19 +1313,6 @@
       "diagnostics_failed": "Copy failed"
     },
     "memory": {
-      "title": "Agent memory",
-      "subtitle": "View and manage preferences and facts the agent remembered. Deleted items will no longer be injected into chats.",
-      "empty": "No memories yet.",
-      "empty_hint": "Say “remember…” in chat to save one. Memories are stored locally in the current vault.",
-      "count": "{{count}} items",
-      "delete": "Delete",
-      "delete_confirm": "Delete this memory? This cannot be undone.",
-      "clear_all": "Clear all",
-      "clear_confirm_title": "Clear all memories?",
-      "clear_confirm": "Clear all user memories? This cannot be undone.",
-      "created_at": "Created",
-      "last_used_at": "Last used",
-      "disabled": "Disabled",
       "err_not_started": "AI engine is not running. Configure and start it in LLM settings first.",
       "err_no_port": "Cannot reach the AI engine port.",
       "events": {

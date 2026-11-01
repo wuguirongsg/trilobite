@@ -64,9 +64,6 @@ class FakeClient:
     async def list_skills(self):
         return [{"name": "self-evolution", "enabled": True}]
 
-    async def user_memory(self) -> dict:
-        return {"items": [], "count": 0}
-
     async def list_plans(self):
         return []
 

@@ -941,43 +941,6 @@ async def list_skills(vault_path: str = Query("")) -> list[SkillInfo]:
 # ── 工具目录（只读）──────────────────────────────────────────────────────────
 
 
-# ── 用户记忆管理（Settings「记忆」页）──────────────────────────────────────
-
-def _user_memory_store(vault_path: str = ""):
-    from tlb_agent.core.settings import AgentSettings
-    from tlb_agent.memory.user_memory import UserMemoryStore
-
-    path = (vault_path or "").strip() or AgentSettings().tlb_vault_path
-    if not path:
-        raise HTTPException(status_code=400, detail="vault path 未配置")
-    return UserMemoryStore(path)
-
-
-@app.get("/memory/user")
-async def list_user_memory(vault_path: str = Query("")) -> dict:
-    """列出当前 vault 的用户长期记忆（Settings 记忆页）。"""
-    store = _user_memory_store(vault_path)
-    items = store.list_all(include_disabled=True)
-    items.sort(key=lambda r: float(r.get("last_used_at") or r.get("created_at") or 0), reverse=True)
-    return {"items": items, "count": len(items)}
-
-
-@app.delete("/memory/user/{entry_id}")
-async def delete_user_memory(entry_id: str, vault_path: str = Query("")) -> dict:
-    store = _user_memory_store(vault_path)
-    ok = store.delete(entry_id)
-    if not ok:
-        raise HTTPException(status_code=404, detail=f"memory not found: {entry_id}")
-    return {"id": entry_id, "deleted": True}
-
-
-@app.delete("/memory/user")
-async def clear_user_memory(vault_path: str = Query("")) -> dict:
-    store = _user_memory_store(vault_path)
-    n = store.clear()
-    return {"deleted": n}
-
-
 # ── 事件记忆（Settings「记忆」页 · 事件层）────────────────────────────────
 
 

@@ -236,6 +236,11 @@ class MemorySourceReader:
                             row["project_id"], occurred, "second" if occurred is not None else "unknown")
 
     def legacy(self, kind: str, project_id: str, entry_id: str) -> MemorySource:
+        """旧「Agent 记忆 / 运行经验」文件的**只读**回读。
+
+        旧偏好/事实记忆模式（remember/recall 与设置页条目）已移除，这里保留仅为
+        让事件账本里已存在的 legacy 事件能回读原文；不再有任何写入方。
+        """
         if kind not in {"legacy_user", "legacy_experience"}:
             raise SourceUnavailable("source_adapter_unavailable")
         segment(project_id)

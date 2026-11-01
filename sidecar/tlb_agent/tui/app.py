@@ -592,7 +592,6 @@ class TrilobiteTui(App[None]):
             "cancel": lambda: self._cancel_active() and None,
             "status": lambda: self._print_status(),
             "skills": lambda: asyncio.create_task(self._cmd_skills()),
-            "memory": lambda: asyncio.create_task(self._cmd_memory()),
             "plans": lambda: asyncio.create_task(self._cmd_plans()),
         }
         handler = handlers.get(command)
@@ -610,7 +609,6 @@ class TrilobiteTui(App[None]):
             "/status          当前实例/会话/run 状态\n"
             "/cancel          取消进行中的回合（等同 Ctrl-C）\n"
             "/skills          列出可用技能\n"
-            "/memory          列出用户长期记忆条数\n"
             "/plans           列出计划\n"
             "/quit            退出（Ctrl-D 同）\n"
             "其余输入直接发给主智能体；页面里的提交型界面请用文字答复。\n"
@@ -683,22 +681,6 @@ class TrilobiteTui(App[None]):
             flag = "" if enabled is None else ("✓" if enabled else "✗")
             lines.append(f"{flag} {name}")
         await self._system_line(f"技能（{len(items)}）：\n" + "\n".join(lines))
-
-    async def _cmd_memory(self) -> None:
-        try:
-            payload = await self.client.user_memory()
-        except ServerError as exc:
-            await self._system_line(f"取记忆失败：{exc}（vault 路径未配置时服务端会 400）", error=True)
-            return
-        items = payload.get("items") if isinstance(payload, dict) else []
-        items = items or []
-        lines = []
-        for item in items[:20]:
-            if isinstance(item, dict):
-                lines.append(f"· {item.get('content') or item.get('text') or item}")
-            else:
-                lines.append(f"· {item}")
-        await self._system_line(f"用户记忆 {len(items)} 条：\n" + "\n".join(lines) if lines else "用户记忆为空。")
 
     async def _cmd_plans(self) -> None:
         try:

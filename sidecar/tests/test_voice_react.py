@@ -139,7 +139,7 @@ def test_slow_query_finishing_during_status_speech_still_produces_final_answer(t
                                       ("fetch_webpage", {"url": "https://example.com"}),
                                       ("playwright_browse", {"url": "https://example.com"}),
                                       ("fetch_json", {"url": "https://example.com/data"}),
-                                      ("recall", {"query": "之前"}),
+                                     ("search_conversation_history", {"query": "之前"}),
                                       ("search_conversation_history", {"query": "之前"}),
                                       ("read_pdf", {"file_path": "plan.pdf"})])
 def test_barge_in_leaves_slow_worker_running_and_new_time_question_does_not_wait_for_it(tmp_path, monkeypatch, name, args):
