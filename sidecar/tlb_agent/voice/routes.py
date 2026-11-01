@@ -12,6 +12,8 @@ from fastapi.responses import Response, StreamingResponse
 from pydantic import ValidationError
 from websockets.exceptions import InvalidStatus, ConnectionClosed
 
+import logging
+
 from .models import (MAX_AUDIO_BYTES, CaptureStart, ControlRequest, NarrationRequest,
                      TtsRequest, VoiceError, VoiceRequest, DialogueRequest,
                      SessionRequest, TurnRequest, QueryCancelRequest, QueryResultsRequest, BNotificationAck)
@@ -19,7 +21,26 @@ from .providers import DoubaoAsr, asr_frame, parse_asr_frame
 from .service import get_voice_service
 from .dialogue import encoded_reply
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter(prefix="/voice")
+
+
+def record_dialogue_turn(req: DialogueRequest, role: str, text: str) -> None:
+    """持久化语音轮次的可见文本（不含音频）；失败不得影响语音链路。
+
+    未持久化的旧语音历史无法回填，这里只保证从此以后可查。
+    """
+    if not isinstance(text, str) or not text.strip():
+        return
+    try:
+        from tlb_agent.core.paths import data_root
+        from tlb_agent.memory.event_capture import record_voice_turn
+
+        record_voice_turn(data_root(), turn_id=f"{req.request_id}:{role}", role=role, text=text,
+                          project_id=None, created_at=time.time())
+    except Exception:  # noqa: BLE001 - 记忆失败不影响对话
+        logger.warning("voice turn not recorded in memory", exc_info=True)
 
 
 def authenticated(token: str) -> bool:
@@ -196,6 +217,7 @@ async def dialogue(req: DialogueRequest):
         raise http_error(error) from error
 
     queue: asyncio.Queue[str] = asyncio.Queue(maxsize=16)
+    record_dialogue_turn(req, "user", req.messages[-1].content)
 
     def current():
         if req.session_id:
@@ -207,13 +229,22 @@ async def dialogue(req: DialogueRequest):
 
     async def produce():
         stream = encoded_reply(req, service, notification_text=notification_text) if notification_text is not None else encoded_reply(req, service)
+        answer: list[str] = []
         try:
             async for data in stream:
                 if not current():
                     return
+                try:
+                    event = json.loads(data)
+                except ValueError:
+                    event = None
+                if (isinstance(event, dict) and event.get("type") == "sentence"
+                        and event.get("kind") == "answer" and isinstance(event.get("text"), str)):
+                    answer.append(event["text"])
                 await queue.put(data)
         finally:
             await stream.aclose()
+            record_dialogue_turn(req, "assistant", "".join(answer))
             if service.jobs.get(req.request_id) is asyncio.current_task():
                 service.jobs.pop(req.request_id, None)
             service.dialogue_jobs.discard(req.request_id)

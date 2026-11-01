@@ -92,7 +92,16 @@ async def _lifespan(_app: FastAPI):
         autonomy.start()
     except RuntimeError:
         logger.warning("companion B inbox disabled: app data directory is not configured")
+    try:
+        from tlb_agent.memory.event_capture import get_capture_service
+
+        get_capture_service().start()
+    except Exception:
+        logger.warning("memory event capture disabled", exc_info=True)
     yield
+    from tlb_agent.memory.event_capture import reset_capture_service
+
+    reset_capture_service()
     from tlb_agent.voice.service import shutdown_voice_service
 
     await shutdown_voice_service()
@@ -242,6 +251,42 @@ def _schedule_conversation_index_sync() -> None:
         logger.exception("failed to start conversation index sync thread")
 
 
+# ── 事件记忆捕获（M02） ───────────────────────────────────────────────────────
+#
+# 后台 worker 周期性扫描已持久化的原始记录并排队抽取；回合结束再 kick 一次，
+# 让本轮对话尽快进入事件层。两者都在独立线程执行，失败不影响 /chat。
+
+_memory_kick_lock = threading.Lock()
+_memory_kick_running = False
+
+
+def _run_memory_capture_once() -> None:
+    global _memory_kick_running
+    try:
+        from tlb_agent.memory.event_capture import get_capture_service
+
+        asyncio.run(get_capture_service().run_once())
+    except Exception:
+        logger.exception("memory event capture kick failed")
+    finally:
+        with _memory_kick_lock:
+            _memory_kick_running = False
+
+
+def _schedule_memory_capture() -> None:
+    global _memory_kick_running
+    with _memory_kick_lock:
+        if _memory_kick_running:
+            return
+        _memory_kick_running = True
+    try:
+        threading.Thread(target=_run_memory_capture_once, name="memory-capture-kick", daemon=True).start()
+    except Exception:
+        with _memory_kick_lock:
+            _memory_kick_running = False
+        logger.exception("failed to start memory capture thread")
+
+
 # ── 基础 ──────────────────────────────────────────────────────────────────────
 
 @app.get("/health")
@@ -354,6 +399,7 @@ def _run_event_stream(run_id: str, after_seq: int = 0):
             # REQ-CONV-MEMORY B3：回合结束后把最新会话增量同步进情景记忆索引。
             # 后台线程执行（embedding 是 CPU 密集），失败不影响本轮结果。
             _schedule_conversation_index_sync()
+            _schedule_memory_capture()
 
     return generate()
 

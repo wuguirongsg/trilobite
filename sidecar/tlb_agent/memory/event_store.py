@@ -162,6 +162,13 @@ class EventMemoryStore:
         result["reference_notice"] = REFERENCE_NOTICE
         return result
 
+    def head(self, source_kind: str, source_id: str) -> str | None:
+        """当前来源版本头；连续修订以此为 CAS 期望值。"""
+        with self._connect() as conn:
+            row = conn.execute("SELECT batch_id FROM memory_heads WHERE source_kind=? AND source_id=?",
+                               (source_kind, source_id)).fetchone()
+        return row["batch_id"] if row else None
+
     def get(self, event_id: str, *, scope: MemoryScope) -> dict | None:
         clause, args = self._scope(scope)
         with self._connect() as conn:

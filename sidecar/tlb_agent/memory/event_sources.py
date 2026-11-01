@@ -5,6 +5,7 @@ import json
 import sqlite3
 import hashlib
 from contextlib import closing
+from datetime import datetime, timezone
 from pathlib import Path
 
 from .events import EventDraft, MemorySource, timestamp
@@ -58,7 +59,126 @@ class MemorySourceReader:
             return self.companion(**locator)
         if kind in {"legacy_user", "legacy_experience"} and set(locator) == {"project_id", "entry_id"}:
             return self.legacy(kind, **locator)
+        if kind == "project_record" and set(locator) == {"project_id", "record_kind", "record_id"}:
+            return self.project_record(**locator)
+        if kind == "run_event" and set(locator) == {"run_id", "seq"}:
+            return self.run_event(**locator)
+        if kind == "voice_turn" and set(locator) == {"turn_id"}:
+            return self.voice_turn(**locator)
         raise SourceUnavailable("source_adapter_unavailable")
+
+    def _ledger(self, relative: str) -> sqlite3.Connection:
+        """只读打开业务账本；绝不以写连接触碰正在使用的数据库。"""
+        path = self._path(*relative.split("/"))
+        if not path.is_file():
+            raise SourceUnavailable("source_ledger_unavailable")
+        try:
+            conn = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)
+            conn.row_factory = sqlite3.Row
+            return conn
+        except sqlite3.Error as exc:
+            raise SourceUnavailable("source_ledger_unavailable") from exc
+
+    def project_record(self, project_id: str, record_kind: str, record_id: str) -> MemorySource:
+        """项目结构化记录：需求、任务、开发日志（只读当前状态）。"""
+        segment(project_id)
+        segment(record_id)
+        table, title_col = {
+            "requirement": ("requirements", "title"),
+            "task": ("tasks", "title"),
+            "dev_log": ("project_dev_log", "summary"),
+        }.get(record_kind, (None, None))
+        if table is None:
+            raise SourceUnavailable("source_adapter_unavailable")
+        with closing(self._ledger("trilobite.db")) as conn:
+            row = conn.execute(f"SELECT * FROM {table} WHERE id=? AND project_id=?",
+                               (record_id, project_id)).fetchone()
+        if row is None:
+            raise SourceUnavailable("source_missing_or_invalid")
+        record = dict(row)
+        body = project_record_text(record_kind, record)
+        if not body.strip():
+            raise SourceUnavailable("source_text_empty")
+        occurred = _iso_time(record.get("updated_at") or record.get("created_at"))
+        # 账本记录是系统当前状态的复述，不是已核验事实。
+        return MemorySource("project_record", {"project_id": project_id, "record_kind": record_kind,
+                                               "record_id": record_id}, "runtime", body, project_id, occurred,
+                            "second" if occurred is not None else "unknown")
+
+    def run_event(self, run_id: str, seq: str) -> MemorySource:
+        """只把真正的运行错误事件当来源；不读取 thought/工具原始输出。"""
+        segment(run_id)
+        if not str(seq).isdigit():
+            raise SourceUnavailable("source_identity_invalid")
+        with closing(self._ledger("trilobite-chat/runs.db")) as conn:
+            run = conn.execute("SELECT conversation_id FROM chat_runs WHERE run_id=?", (run_id,)).fetchone()
+            row = conn.execute("SELECT event,created_at FROM chat_run_events WHERE run_id=? AND seq=?",
+                               (run_id, int(seq))).fetchone()
+        if row is None:
+            raise SourceUnavailable("source_missing_or_invalid")
+        try:
+            payload = json.loads(row["event"])
+        except ValueError as exc:
+            raise SourceUnavailable("source_missing_or_invalid") from exc
+        if not isinstance(payload, dict) or payload.get("type") != "error":
+            raise SourceUnavailable("source_not_an_error_event")
+        text = run_event_text(payload)
+        if not text:
+            raise SourceUnavailable("source_text_empty")
+        occurred = timestamp(row["created_at"])
+        project_id = None
+        if run is not None and run["conversation_id"]:
+            try:
+                project_id = self.conversation_project(run["conversation_id"])
+            except SourceUnavailable:
+                project_id = None
+        return MemorySource("run_event", {"run_id": run_id, "seq": str(int(seq))}, "runtime", text,
+                            project_id, occurred, "second" if occurred is not None else "unknown")
+
+    def voice_turn(self, turn_id: str) -> MemorySource:
+        """语音可见文本：由侧车在每轮发生时追加，未持久化的旧音频无法回填。"""
+        segment(turn_id)
+        path = self._path("memory", "events-v1", "voice-turns.jsonl")
+        found = []
+        try:
+            with path.open("rb") as source:
+                consumed = 0
+                while line := source.readline(MAX_SOURCE_BYTES + 1):
+                    consumed += len(line)
+                    if consumed > MAX_SOURCE_BYTES:
+                        raise SourceUnavailable("source_too_large")
+                    if not line.strip():
+                        continue
+                    row = json.loads(line)
+                    if isinstance(row, dict) and row.get("turn_id") == turn_id:
+                        found.append(row)
+        except (OSError, ValueError) as exc:
+            if isinstance(exc, SourceUnavailable):
+                raise
+            raise SourceUnavailable("source_missing_or_invalid") from exc
+        if len(found) != 1:
+            raise SourceUnavailable("source_message_missing_or_ambiguous")
+        row = found[0]
+        occurred = timestamp(row.get("created_at"))
+        return MemorySource("voice_turn", {"turn_id": turn_id}, str(row.get("role") or "user"),
+                            str(row.get("text") or ""), row.get("project_id"), occurred,
+                            "second" if occurred is not None else "unknown")
+
+    def conversation_project(self, conversation_id: str) -> str | None:
+        """会话绑定的项目；结构不合法时明确不可用，不猜测作用域。"""
+        segment(conversation_id)
+        meta = self._json(self._path("conversations", "_index.json"))
+        if not isinstance(meta, list):
+            raise SourceUnavailable("source_scope_unavailable")
+        entries = [m for m in meta if isinstance(m, dict) and m.get("id") == conversation_id]
+        if len(entries) != 1:
+            raise SourceUnavailable("source_scope_unavailable")
+        binding = entries[0].get("projectBinding")
+        if binding is None:
+            return None
+        if not isinstance(binding, dict) or not binding.get("projectId"):
+            raise SourceUnavailable("source_scope_unavailable")
+        return str(binding["projectId"])
 
     def conversation(self, conversation_id: str, message_id: str) -> MemorySource:
         segment(conversation_id)
@@ -159,3 +279,45 @@ def legacy_event(source: MemorySource) -> EventDraft:
         raise ValueError("legacy_event_requires_extraction")
     return EventDraft("legacy", "导入旧记忆" if source.kind == "legacy_user" else "导入旧运行经验",
                       f"旧记录载有：{source.text}", kind="legacy", evidence_state="reported")
+
+
+def project_record_text(record_kind: str, record: dict) -> str:
+    """项目账本记录的原文正文；扫描器与回读适配器必须用同一构造，否则修订不一致。"""
+    if record_kind == "requirement":
+        return "\n".join(filter(None, [
+            record.get("title") or "",
+            record.get("description") or "",
+            f"验收标准：{record['acceptance_criteria']}" if record.get("acceptance_criteria") else "",
+            f"状态：{record.get('status')}" if record.get("status") else "",
+        ]))
+    if record_kind == "task":
+        return "\n".join(filter(None, [
+            record.get("title") or "",
+            record.get("description") or "",
+            f"状态：{record.get('status')}" if record.get("status") else "",
+        ]))
+    return "\n".join(filter(None, [
+        f"[{record.get('type') or 'log'}] {record.get('summary') or ''}",
+        record.get("detail") or "",
+    ]))
+
+
+def run_event_text(payload: dict) -> str:
+    """运行错误事件的可读正文（不含 thought、工具参数或凭据）。"""
+    return "\n".join(filter(None, [
+        str(payload.get("message") or payload.get("content") or payload.get("error") or "").strip(),
+        f"code：{payload['code']}" if payload.get("code") else "",
+    ])).strip()
+
+
+def _iso_time(value: object) -> float | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.timestamp()
+
