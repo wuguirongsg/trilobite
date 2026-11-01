@@ -1,5 +1,7 @@
 # 决策索引
 
+[2026-11-01 23:15] FIX B复审取消固定轮数/第三轮read-budget硬失败：新来源页可继续，重复无新增先反馈再正常等待，最近六页+引用哈希索引；有效未完成/旧审计/批中回执接续，控制与原文变更拒绝复用，执行隔离不变。917672d，专项34/组合375 passed、8既有Rust桥跳过；需重载sidecar原生验证，未恢复真实目标/features不变 → ../../docs/testing/2026-11-01-companion-review-budget-audit.md
+
 [2026-11-01 22:58] VERIFY B重复报错已定位：两次独立复审三连inspect触本地read-budget硬失败，未进入业务工具；缺剩余轮次提示，失败调查不进入previous_handoff导致重复读。只读真实账本及专项1 passed复现，目标已paused；修复planned，运行代码/真实目标/features不变 → ../../docs/testing/2026-11-01-companion-review-budget-audit.md
 
 [2026-11-01 15:25] DONE M01事件记忆基础：按用户授权登记M01–M06并更新Sprint；SQLite原子账本/幂等与版本、来源角色时间/项目过滤、原文失效回查、删除墓碑/legacy只读迁移契约交付。29新增/61组合通过，02d1316，M01基础验收true；自动采集/检索/概览/设置/真实回填仍planned，下一步M02，未操作真实数据/模型/目标 → sessions/2026-11-01-1525.md
