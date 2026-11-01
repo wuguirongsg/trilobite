@@ -12,15 +12,19 @@ import json
 import time
 from pathlib import Path
 
+from textual import events
 from textual.app import App
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.widgets import Input, Markdown, Static
 
 from tlb_agent.tui.app import (
+    LINE_BREAK,
     ApprovalScreen,
+    MultilineInput,
     ToolCard,
     TrilobiteTui,
     diff_counts,
+    expand_line_breaks,
     fit_status,
     status_segments,
 )
@@ -751,3 +755,153 @@ def test_running_turn_blocks_new_submit_without_clearing_input(tmp_path: Path) -
 
     asyncio.run(body())
     assert len(client.sent) == 1
+
+
+# ── 多行输入与粘贴（节点 d62221ca） ──────────────────────────────────────────
+# 全部用 run_test + pilot 真按键注入（不是纯函数测试）：Shift+Enter / 反斜杠续行 /
+# bracketed paste 都必须走组件自己的事件处理路径。
+
+
+def test_shift_enter_inserts_newline_without_submit(tmp_path: Path) -> None:
+    """Shift+Enter 只插换行、不提交；输入行仍是 1 行高（换行显示为 ↵）。
+
+    同源反例：Shift+Enter 被当成 Enter 提交，第一行被当消息发出去、后半截留在输入行。
+    """
+
+    client = FakeClient([])
+    app = _app(tmp_path, client)
+
+    async def body() -> None:
+        async with app.run_test(size=(80, 24)) as pilot:
+            await pilot.pause()
+            prompt = app.query_one("#prompt", Input)
+            assert isinstance(prompt, MultilineInput)
+            prompt.focus()
+
+            await pilot.press("第", "一", "行")
+            await pilot.press("shift+enter")
+            await pilot.press("第", "二", "行")
+            await pilot.pause()
+
+            # 值里是行分隔符（提交时才还原成真换行），且没有任何提交发生。
+            assert prompt.value == "第一行" + LINE_BREAK + "第二行"
+            assert expand_line_breaks(prompt.value) == "第一行\n第二行"
+            assert client.sent == []
+            assert not app._busy
+            # 单行内联外观不变：输入行 1 行高，换行用 ↵ 标记，不撑破布局。
+            assert prompt.region.height == 1
+            assert prompt.render_line(0).text.rstrip() == "第一行↵第二行"
+
+            # 之后的 Enter 才提交，且正文两行完整。
+            await pilot.press("enter")
+            assert await _wait(pilot, lambda: len(client.sent) == 1)
+            assert client.sent[0]["messages"][-1]["content"] == "第一行\n第二行"
+
+    asyncio.run(body())
+    assert len(client.sent) == 1
+
+
+def test_backslash_enter_inserts_newline_and_drops_backslash(tmp_path: Path) -> None:
+    """行尾反斜杠 + Enter：反斜杠换成换行、不提交，反斜杠本身不进正文。"""
+
+    client = FakeClient([])
+    app = _app(tmp_path, client)
+
+    async def body() -> None:
+        async with app.run_test(size=(80, 24)) as pilot:
+            await pilot.pause()
+            prompt = app.query_one("#prompt", Input)
+            prompt.focus()
+
+            await pilot.press("a")
+            await pilot.press("backslash")
+            assert prompt.value == "a\\"
+            await pilot.press("enter")
+            await pilot.press("b")
+            await pilot.pause()
+
+            assert prompt.value == "a" + LINE_BREAK + "b"
+            assert "\\" not in prompt.value
+            assert client.sent == []
+            assert prompt.region.height == 1
+
+            await pilot.press("enter")
+            assert await _wait(pilot, lambda: len(client.sent) == 1)
+            assert client.sent[0]["messages"][-1]["content"] == "a\nb"
+            assert "\\" not in client.sent[0]["messages"][-1]["content"]
+
+    asyncio.run(body())
+    assert len(client.sent) == 1
+
+
+def test_bracketed_paste_three_lines_submits_once_with_full_body(tmp_path: Path) -> None:
+    """整段粘贴（Paste 事件）三行 → 一次 Enter 只产生 1 个 run / 1 条 user 消息。
+
+    同源反例：textual 原生 ``Input._on_paste`` 只取 ``splitlines()[0]``，三行粘贴只剩
+    第一行；或者按行拆成三次提交，一个粘贴变成三条消息、三个 run。
+    """
+
+    client = FakeClient([])
+    app = _app(tmp_path, client)
+    pasted = "第一行\n第二行\n第三行"
+
+    async def body() -> None:
+        async with app.run_test(size=(80, 24)) as pilot:
+            await pilot.pause()
+            prompt = app.query_one("#prompt", Input)
+            prompt.focus()
+
+            # 驱动层就是这么送的：把 Paste 事件投给聚焦的控件。
+            prompt.post_message(events.Paste(pasted))
+            await pilot.pause()
+
+            # 三行全在同一个值里，且粘贴本身不提交。
+            assert expand_line_breaks(prompt.value) == pasted
+            assert client.sent == []
+            assert prompt.region.height == 1
+
+            await pilot.press("enter")
+            assert await _wait(pilot, lambda: len(client.sent) == 1)
+            await pilot.pause()
+
+            # 1 个 run、1 条 user 消息，正文三行完整。
+            assert len(client.sent) == 1
+            assert client.sent[0]["messages"][-1]["content"] == pasted
+            assert len(app.query(".user-msg")) == 1
+            user_text = _widget_text(app.query(".user-msg").first())
+            assert "第一行" in user_text and "第二行" in user_text and "第三行" in user_text
+            # 会话落盘也是同一条三行正文（重开能读回）。
+            assert app.session.last_user_text() == pasted
+            # 输入行已清空、仍是 1 行高。
+            assert prompt.value == ""
+            assert prompt.region.height == 1
+
+    asyncio.run(body())
+    assert len(client.sent) == 1
+
+
+def test_multiline_message_wraps_without_breaking_layout(tmp_path: Path) -> None:
+    """多行正文发出后不撑破布局：输入行仍 1 行高，正文按行数占高、不横向溢出。"""
+
+    client = FakeClient([])
+    app = _app(tmp_path, client)
+
+    async def body() -> None:
+        async with app.run_test(size=(80, 24)) as pilot:
+            await pilot.pause()
+            prompt = app.query_one("#prompt", Input)
+            prompt.focus()
+            prompt.post_message(events.Paste("一\n二\n三\n四"))
+            await pilot.pause()
+            await pilot.press("enter")
+            assert await _wait(pilot, lambda: len(client.sent) == 1)
+            await _settle(pilot, app)
+
+            assert prompt.region.height == 1
+            assert prompt.region.bottom <= app.query_one("#status", Static).region.y
+            message = app.query(".user-msg").first()
+            # 4 行正文 + 用户消息上下留白：高度按行数增长，不横向溢出。
+            assert message.region.height >= 4
+            assert message.region.width <= app.size.width
+
+    asyncio.run(body())

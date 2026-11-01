@@ -285,6 +285,73 @@ def fit_status(segments: list[str], width: int) -> str:
     return text
 
 
+# 值里代表换行：输入行仍是单行内联渲染，屏幕上显示为 ``↵``。
+# 用私有区单字符而不是 ``\n``——1 字符对 1 字符替换，光标下标与渲染列宽都不偏移。
+LINE_BREAK = "\ue000"
+LINE_BREAK_GLYPH = "↵"
+
+
+def expand_line_breaks(value: str) -> str:
+    """把输入行里的行分隔符还原成真换行（提交给 sidecar 前调用）。"""
+    return value.replace(LINE_BREAK, "\n")
+
+
+def collapse_line_breaks(text: str) -> str:
+    """把真换行折叠成行分隔符（写进输入行前调用）。"""
+    return text.replace("\r\n", "\n").replace("\r", "\n").replace(LINE_BREAK, " ")
+
+
+class MultilineInput(Input):
+    """单行内联渲染的多行输入（Claude Code 习惯）。
+
+    textual 的 ``Input`` 是单行组件，且它的 ``_on_paste`` 只取粘贴内容的首行
+    （``event.text.splitlines()[0]``）——多行粘贴会被悄悄截断。这里保持"一行高、
+    无边框"的外观（换行用 ``↵`` 标记，见 ``LINE_BREAK``），但值里保留换行语义：
+
+    - Enter：提交（沿用父类绑定，不拦截）；
+    - Shift+Enter：插入换行、不提交；
+    - 行尾反斜杠 + Enter：反斜杠换成换行、不提交（Claude Code 习惯）；
+    - 整段粘贴（bracketed paste）：全部内容进同一个值，一次 Enter 只提交一次。
+    """
+
+    def _on_key(self, event: events.Key) -> None:
+        if event.key in ("shift+enter", "shift+return"):
+            event.prevent_default()
+            event.stop()
+            self.insert_text_at_cursor(LINE_BREAK)
+            return
+        if event.key == "enter" and self._line_continuation():
+            event.prevent_default()
+            event.stop()
+
+    def _line_continuation(self) -> bool:
+        """光标前一个字符是反斜杠时，把它换成换行（吞掉反斜杠本身）。"""
+        position = self.cursor_position
+        if position <= 0 or self.value[position - 1] != "\\":
+            return False
+        self.replace(LINE_BREAK, position - 1, position)
+        return True
+
+    def _on_paste(self, event: events.Paste) -> None:
+        text = collapse_line_breaks(event.text or "")
+        # 复制整行时常带尾部换行：留着会在正文末尾多出空行。
+        text = text.rstrip("\n")
+        if text:
+            self.insert_text_at_cursor(text.replace("\n", LINE_BREAK))
+        event.prevent_default()
+        event.stop()
+
+    @property
+    def _value(self) -> Text:
+        """渲染用的单行文本：行分隔符显示成 ``↵``（同为 1 列，光标不偏）。"""
+        return Text(
+            self.value.replace(LINE_BREAK, LINE_BREAK_GLYPH),
+            no_wrap=True,
+            overflow="ignore",
+            end="",
+        )
+
+
 class ToolCard(Collapsible):
     """一次工具调用：单行标题（``⏺ 名字 · 耗时 · +N/-M``），展开看参数/输出。"""
 
@@ -420,7 +487,7 @@ class TrilobiteTui(App[None]):
                 yield Static("", id="run-hint")
                 with Horizontal(id="prompt-row"):
                     yield Static(_text("› "), id="prompt-prefix")
-                    yield Input(
+                    yield MultilineInput(
                         placeholder="给主智能体发消息（/ 命令，? 帮助）",
                         id="prompt",
                     )
@@ -557,8 +624,9 @@ class TrilobiteTui(App[None]):
     # ── 输入与命令 ──────────────────────────────────────────────────────────
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
-        value = event.value or ""
-        text = value.strip()
+        raw = event.value or ""
+        # 输入行里换行以行分隔符存放（见 MultilineInput），提交前还原成真换行。
+        text = expand_line_breaks(raw).strip()
         if text.startswith("/"):
             # 命令不是"新回合"：/status、/cancel、/new 在跑的时候也要能用。
             event.input.value = ""
@@ -566,7 +634,7 @@ class TrilobiteTui(App[None]):
             return
         if self._busy:
             # 运行中不排队、也不清空：把原文回填到输入行，让用户自己决定改成什么。
-            event.input.value = value
+            event.input.value = raw
             self.notify("正在运行，先 Ctrl-C 取消再发送", severity="warning")
             return
         event.input.value = ""
