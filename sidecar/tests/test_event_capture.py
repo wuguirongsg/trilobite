@@ -291,7 +291,8 @@ def test_extractor_degrades_on_bad_model_output_and_never_upgrades_evidence():
 
     extractor = MemoryEventExtractor(llm_factory=lambda: Bad())
     drafts, mode = asyncio.run(extractor.extract(source))
-    assert mode in {"fallback", "fallback_empty"} and drafts and drafts[0].description == "用户要求离线运行。"
+    # 模型输出不可解析：不崩溃，也不退化成机械转述——宁可不记。
+    assert mode == "llm_empty" and drafts == []
 
     class ClaimsVerified:
         async def ainvoke(self, *_args, **_kwargs):

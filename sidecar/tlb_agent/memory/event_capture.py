@@ -569,9 +569,9 @@ class MemoryEventExtractor:
             return [], "empty"
         try:
             drafts = await self._llm_digest(text)
-        except Exception as exc:  # noqa: BLE001 - 归纳失败退回保守兜底
+        except Exception as exc:  # noqa: BLE001 - 模型不可用时宁可不记，也不产出机械转述
             logger.warning("memory digest failed: %s", exc)
-            return self.digest_fallback(text), "fallback"
+            return [], "llm_failed"
         if drafts:
             return drafts, "llm"
         return [], "llm_empty"
@@ -654,11 +654,12 @@ class MemoryEventExtractor:
             return self.deterministic(source), "deterministic"
         try:
             drafts = await self._llm_extract(source)
-        except Exception as exc:  # noqa: BLE001 - 抽取失败不得阻塞记录
+        except Exception as exc:  # noqa: BLE001 - 模型不可用时宁可不记，不产出机械转述
             logger.warning("memory event llm extraction failed (%s): %s", source.kind, exc)
-            return self.deterministic(source), "fallback"
+            return [], "llm_failed"
         if not drafts:
-            return self.deterministic(source), "fallback_empty"
+            # 模型判定不值得记：尊重这个判断，不要用兜底把它强行转述成事件。
+            return [], "llm_empty"
         return drafts, "llm"
 
     async def _llm_extract(self, source: MemorySource) -> list[EventDraft]:
