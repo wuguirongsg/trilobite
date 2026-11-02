@@ -1,5 +1,7 @@
 # 决策索引
 
+[2026-11-02 12:30] FIX B structured output timeout：真实两笔约362秒，修Timeout误判能力/免计数再试、跨格式共享120秒、工具参数流空闲误判；复审保留当前契约并索引退役节点/检查点，增加按域node原文与结构化阶段审计。594 passed/8既有Host桥跳过；需重载sidecar真实模型验证，未恢复真实目标/features不变，保留TUI在途修改 → ../../docs/testing/2026-11-02-companion-structured-timeout.md
+
 [2026-11-02 10:52] DONE（experimental）B流程与三类标题：来源读错回执纠正、complete/replan持久验收/核验退回、当前节点契约、稳定身份/父尝试和原子派单、有效旧A证明回读；B用户/自驱及A任务按实际内容生成短标题、持久/修订/人工改名和Host刷新保护。401后端含8实际桥/54前端/25Host及TS/UI构建通过；c32fcb7/443a760/e16ea28，需完整重启验原生，新标题feature仍false，不恢复真实目标/不改绑旧任务，保留TUI在途改动 → sessions/2026-11-02-1052.md
 
 [2026-11-02 10:35] FIX 顶部进化指示器改为按项目绑定的纯 DNA 动画：未绑定对话不再回落进程级 TLB_VAULT_PATH（开发态下即仓库根，导致草稿对话首调工具就点亮），改为返回空串不评估；UI 去掉外框/背景/可见文案，只留 9 段双螺旋，阶段文案仅保留 aria-label/title。pytest 9 passed、vitest 指示器 4 passed、tsc 通过；前端全量仅 ProjectSwitcher 失败（node localStorage 缺失，与本改动无关）。d2bb14f，0.4.4→0.4.5；UI 可见效果需重建 dist，真机未验证
