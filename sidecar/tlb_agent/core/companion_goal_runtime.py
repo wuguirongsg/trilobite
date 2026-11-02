@@ -519,6 +519,33 @@ class CompanionGoalRuntime:
                                           "content": m['content'][:2500], "message_id": m['message_id']}
                                          for m in self.controller.messages.goal_context(goal['goal_id'], goal['phase_id'])]}
 
+    def reviewed_reference(self, goal, reference):
+        """Restore proof metadata for an explicitly reread A receipt outside the short catalog."""
+        item = {'evidence_id': reference, 'source': 'review_reference'}
+        if not reference.startswith('a-run:'):
+            return item
+        parts = reference.split(':')
+        if len(parts) != 4 or parts[2] != 'tool' or not parts[3].isdecimal():
+            return item
+        with self.store.connect() as conn:
+            row = conn.execute('SELECT e.event,r.turn_id,t.revision,n.work_round,l.task_id FROM chat_run_events e '
+                'JOIN chat_runs r ON r.run_id=e.run_id JOIN companion_tasks t ON t.task_id=r.task_id '
+                'JOIN companion_goal_task_links l ON l.task_id=t.task_id JOIN companion_goal_nodes n ON n.node_id=l.node_id '
+                'WHERE e.run_id=? AND e.seq=? AND l.goal_id=? AND l.phase_id=?',
+                (parts[1], int(parts[3]), goal['goal_id'], goal['phase_id'])).fetchone()
+            if row is None:
+                return item
+            from tlb_agent.core.companion_procedures import task_procedure_current
+            stale_method = not task_procedure_current(conn, row['task_id'])
+        event = json.loads(row['event'])
+        revision = row['turn_id'].rsplit(':r', 1)[-1]
+        if event.get('type') == 'tool_end':
+            item.update(name=event.get('name'), ok=event.get('ok') is not False,
+                stale_procedure=stale_method,
+                stale_task_revision=not revision.isdigit() or int(revision) != row['revision'],
+                historical=row['work_round'] != goal['work_round'])
+        return item
+
     async def cycle(self, goal: dict, node: dict | None, observations: list[dict]) -> None:
         cid = goal_conversation(goal['goal_id'])
         await asyncio.to_thread(host_client.ensure_companion_goal_conversation, goal['goal_id'], goal['statement'])
@@ -754,7 +781,7 @@ class CompanionGoalRuntime:
             known = {e['evidence_id'] for e in payload['evidence']}
             payload = {**payload, 'review_handoff': {k:v for k,v in handoff.items()
                 if k not in {'snapshot', 'covered_evidence', 'covered_message_rowid'}},
-                'evidence': payload['evidence'] + [{'evidence_id': ref, 'source': 'review_reference'}
+                'evidence': payload['evidence'] + [self.reviewed_reference(goal, ref)
                     for ref in handoff['evidence_refs'] if ref not in known]}
             if handoff['action'] in {'wait', 'complete', 'replan'}:
                 await self.apply(req, goal, node, observations, {**payload, 'current_tools': []}, GoalCycleDecision(
@@ -944,13 +971,14 @@ class CompanionGoalRuntime:
                 if _a_task_requires_project(node['title'], node['success_signal']):
                     raise ValueError('node_project_required_or_mismatch')
             previous = self.task(node["task_id"]) if node["task_id"] else None
-            if previous and previous['status'] == 'completed':
-                raise ValueError('goal_task_requires_acceptance: A已交回结果，先complete持久验收当前节点；新工作必须属于下一节点，不能重派。')
+            verified_retry = (decision.retry_reason.strip() and decision.recovery_verified
+                and any(t.get('ok') is True and t.get('name') not in administration for t in payload['current_tools']))
+            if previous and previous['status'] == 'completed' and not verified_retry:
+                raise ValueError('goal_task_requires_acceptance: A已交回结果；通过则complete持久验收，未通过须当前工具核验并用retry_reason明确退回。新工作必须属于下一节点。')
             if previous and previous['status'] in {'queued', 'running', 'pausing', 'awaiting_auth', 'paused'}:
                 raise ValueError('goal_task_already_active: 查询、修订或恢复已有任务，不能建立替代任务。')
-            retrying = previous and previous['status'] in {'blocked', 'interrupted'}
-            if retrying and not (decision.retry_reason.strip() and decision.recovery_verified
-                                  and any(t.get('ok') is True for t in payload['current_tools'])):
+            retrying = previous and previous['status'] in {'blocked', 'interrupted', 'completed'}
+            if retrying and not verified_retry:
                 raise ValueError('goal_retry_requires_diagnosis: 先用工具核对失败原因/副作用，再填写retry_reason和recovery_verified。')
             uncertain = "中断" in node["reason"] or "interrupted" in node["reason"] or payload["goal"]["stage"] == "reconcile" \
                 or any("副作用" in e.get("content", "") for e in payload["evidence"])
@@ -1009,6 +1037,12 @@ class CompanionGoalRuntime:
                     if (live_task['status'], live_task['revision']) != (previous['status'], previous['revision']):
                         raise ValueError('goal_task_changed_before_dispatch')
                 if not continuing:
+                    if previous and previous['status'] == 'completed':
+                        conn.execute('INSERT INTO companion_goal_evaluations(goal_id,node_id,kind,reason,evidence_json,run_id,'
+                            'created_at,phase_id,procedure_id) VALUES (?,?,?,?,?,?,?,?,?)',
+                            (goal['goal_id'], node['node_id'], 'acceptance_rejected', decision.retry_reason,
+                             json.dumps([t['evidence_id'] for t in payload['current_tools'] if t.get('name') not in administration]),
+                             req.run_id, time.time(), goal['phase_id'], procedure_id))
                     self.controller.messages.create_task(task_id=task_id, conversation_id=req.session_id,
                         objective=node['title'], success_signal=node['success_signal'], project_id=grant['projectId'],
                         binding_version=grant['version'], origin='desire', desire_id=goal['goal_id'],

@@ -189,6 +189,39 @@ def test_reviewer_cannot_claim_acceptance_for_another_node(env,monkeypatch):
     assert env.runtime.store.nodes(env.goal['goal_id'])[0]['status']!='completed'
 
 
+@pytest.mark.parametrize('stale', [False, True])
+def test_explicitly_reread_older_a_receipt_can_support_acceptance_only_at_valid_revision(env,monkeypatch,stale):
+    nodes=env.runtime.store.add_plan(env.goal['goal_id'],env.goal['version'],[{'key':'old', 'title':'旧执行步骤',
+        'success_signal':'真实核验输出'}],[],'历史执行',set())
+    other=next(n for n in nodes if n['node_id']!=env.node['node_id'])
+    env.runtime.store.begin(env.goal['goal_id'],env.goal['version'],other['node_id'],'older-turn')
+    env.messages.create_task(task_id='older-a',conversation_id=env.cid,objective='旧执行步骤',success_signal='真实核验输出',
+        project_id=None,binding_version=None,origin='desire',desire_id=env.goal['goal_id'],goal_source='user')
+    env.runtime.store.link_task(env.goal,other['node_id'],'older-a')
+    with env.runtime.store.connect() as conn:
+        conn.execute("UPDATE companion_tasks SET status='completed' WHERE task_id='older-a'")
+    env.supervisor._store.create_run(ChatRunRecord('older-proof',env.cid,'a:result:r1','completed',time.time(),
+        lane_kind='companion_a',lane_id='older-a',task_id='older-a'))
+    env.supervisor._store.append_event('older-proof',{'type':'tool_end','name':'shell_exec','ok':True,'output':'真实测试输出'})
+    if stale:
+        with env.runtime.store.connect() as conn:
+            conn.execute("UPDATE companion_tasks SET revision=2 WHERE task_id='older-a'")
+    calls=[]
+    async def model(_sid,_cfg,schema,_guide,payload):
+        calls.append(1)
+        if len(calls)==1:
+            assert 'a-run:older-proof:tool:1' not in str(payload['evidence_catalog'])
+            return NextTaskReview(action='inspect',reason='按稳定引用读取早期原文',
+                read_requests=[ReviewRead(reference='a-run:older-proof:tool:1')])
+        return NextTaskReview(action='complete',reason='原文覆盖当前标准，核验其有效版本',
+            evidence_refs=['a-run:older-proof:tool:1'])
+    monkeypatch.setattr(companion_autonomy,'_structured',model)
+    actual=run(env)
+    assert actual.status==('failed' if stale else 'completed'), actual.error
+    current=next(n for n in env.runtime.store.nodes(env.goal['goal_id']) if n['node_id']==env.node['node_id'])
+    assert (current['status']=='completed') is not stale
+
+
 @pytest.mark.parametrize('change',['pause','phase','policy','procedure','user_message','node'])
 def test_change_during_review_invalidates_handoff_before_execution(env,monkeypatch,change):
     async def model(*_):

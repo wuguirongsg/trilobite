@@ -18,7 +18,7 @@ class DispatchArgs(BaseModel):
     message: str = Field(min_length=1, max_length=16000, description='Complete B-to-A instruction for the current node; include scope, constraints and required evidence.')
     project_id: str | None = Field(default=None, max_length=128, description='Confirmed registered project ID; omitted uses the current switched project or the planned node project.')
     recovery_verified: bool = Field(default=False, description='Only true after real tools reconciled prior uncertain effects; it grants no additional permission.')
-    retry_reason: str = Field(default='', max_length=1000, description='Required only to create a replacement for a failed/blocked attempt; explain the diagnosed cause and correction after reconciling actual effects. Completed A results require acceptance first, not redispatch.')
+    retry_reason: str = Field(default='', max_length=1000, description='Only for a diagnosed failed/blocked attempt or an A result rejected by current real tool verification. Explain the acceptance failure and correction after reconciling effects; the rejection and parent attempt are persisted atomically. Never use a retry to start another node.')
 
 
 def build_companion_task_tools(session_id: str) -> list:

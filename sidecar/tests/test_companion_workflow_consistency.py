@@ -63,6 +63,24 @@ def test_failed_attempt_needs_diagnosis_and_records_its_parent(env, legacy):
     assert attempt['attempt'] == 2 and attempt['previous_task_id'] == first['task_id']
 
 
+def test_completed_a_can_be_explicitly_rejected_with_current_proof_before_a_repair(env):
+    controller, runtime, goal, _ = env
+    node = plan(env, project_id='project-1')
+    channel, scope = channel_for(env, node, 'first')
+    first = post(channel, scope, recovery_verified=False)
+    with runtime.store.connect() as conn:
+        conn.execute("UPDATE companion_tasks SET status='completed' WHERE task_id=?", (first['task_id'],))
+    runtime.reconcile()
+    tools = [{'ok': True, 'name': 'read_file', 'evidence_id': 'current-check', 'output': '已核对当前文件'},
+             {'ok': False, 'name': 'shell_exec', 'evidence_id': 'failed-test', 'output': 'pytest: 1 failed'}]
+    channel, scope = channel_for(env, node, 'explicit-rejection', tools)
+    second = post(channel, scope, recovery_verified=True, retry_reason='当前pytest失败，验收未通过，修复该失败后再交回')
+    assert second['task_id'] != first['task_id']
+    with runtime.store.connect() as conn:
+        rejection = conn.execute("SELECT * FROM companion_goal_evaluations WHERE kind='acceptance_rejected'").fetchone()
+    assert rejection['run_id'] == 'explicit-rejection' and 'failed-test' in rejection['evidence_json']
+
+
 def test_instruction_write_failure_rolls_back_task_link_and_attempt_then_retry_reuses_identity(env, monkeypatch):
     controller, runtime, goal, kicked = env
     node = plan(env, project_id='project-1')
