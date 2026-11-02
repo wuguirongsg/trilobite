@@ -129,3 +129,5 @@
 - [2026-10-25] 伙伴R05的独立评测器首版为macOS sandbox-exec + Host受管进程/临时数据，其他平台不降级为无隔离执行。已有单文件源码应用与运行时发布/重启分离，开发热更新可能加载源码，实际状态须核对；真实模型决定链仍待验收。自主恢复失败不得阻断普通Host/聊天启动。
 
 - [2026-10-26] Three.js RoundedBoxGeometry 的圆角半径被最短边/2钳制；伙伴薄前框/玻璃使用二维圆角轮廓挤出，不能改回仅调大薄盒radius。
+
+- [2026-11-02] 工作区 xlsx 预览的复制桥必须与 `@file-viewer/renderer-spreadsheet` 使用同一份 `e-virt-table` 构造器：渲染器内部是深路径 `import('e-virt-table/dist/index.es.js')`（取源码文件），dev 下本包若被预打包成 `deps/e-virt-table.js` 就成了两份构造器，原型补丁打不到真实表格（表现为「复制选区」永远报 no_table，⌘C 同样失效）。已在 `ui/vite.config.ts` 用 `optimizeDeps.exclude: ["e-virt-table"]` 固定两侧同源；生产构建本身会去重成同一个 chunk，不受影响。证据：in-process vite `transformRequest` 对比复制桥与渲染器重写后的模块 URL（修复前 `/node_modules/.vite/deps/e-virt-table.js` vs `/@fs/…/dist/index.es.js`，修复后两侧完全一致）。
