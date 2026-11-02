@@ -2,6 +2,8 @@
 
 2026-11-02 VERIFY。用户提供截图，询问 B 继续报错和重复派单是否为整体执行流程问题。结论 confirmed：存在来源读取错误恢复与任务/节点状态一致性缺口；最新两条同名记录的派单正文不同，不能将其表述为已证实同一任务并发执行两遍。修复方向 planned，本轮未修改运行代码或真实目标、任务、权限、额度、features。
 
+后续用户已授权并完成代码修复与内容标题增量，见 `docs/testing/2026-11-02-companion-workflow-and-titles.md`。下文保留本次只读审计时的原始状态，不代表修复后的实现；原生闭环仍待加载新版验证。
+
 ## 范围与证据
 
 使用 SQLite `mode=ro` 打开开发数据根 `trilobite-chat/runs.db`，backup 至临时快照 `/tmp/trilobite-companion-audit-20261102.db` 后分析，不调用模型、不触发调度。目标 `caa02688-f758-4ebb-a9a8-000357133fd8`，阶段 `e92ac05d-7382-4fd9-a530-0efbdb103fb8`。时间均为北京时间。当前目标 paused/version=21，无自动恢复。

@@ -1,5 +1,7 @@
 # 决策索引
 
+[2026-11-02 10:52] DONE（experimental）B流程与三类标题：来源读错回执纠正、complete/replan持久验收/核验退回、当前节点契约、稳定身份/父尝试和原子派单、有效旧A证明回读；B用户/自驱及A任务按实际内容生成短标题、持久/修订/人工改名和Host刷新保护。401后端含8实际桥/54前端/25Host及TS/UI构建通过；c32fcb7/443a760/e16ea28，需完整重启验原生，新标题feature仍false，不恢复真实目标/不改绑旧任务，保留TUI在途改动 → sessions/2026-11-02-1052.md
+
 [2026-11-02 10:35] FIX 顶部进化指示器改为按项目绑定的纯 DNA 动画：未绑定对话不再回落进程级 TLB_VAULT_PATH（开发态下即仓库根，导致草稿对话首调工具就点亮），改为返回空串不评估；UI 去掉外框/背景/可见文案，只留 9 段双螺旋，阶段文案仅保留 aria-label/title。pytest 9 passed、vitest 指示器 4 passed、tsc 通过；前端全量仅 ProjectSwitcher 失败（node localStorage 缺失，与本改动无关）。d2bb14f，0.4.4→0.4.5；UI 可见效果需重建 dist，真机未验证
 
 [2026-11-02 10:03] VERIFY B报错/重复派单审计：not_found系模型拼错A/B证据引用且未回传纠错；最新2同名任务正文实为多行输入/data-root修复，却都挂旧对账节点，口头验收d622仍ready。临时3 passed复现跨轮completed待验收可再建task及正文/节点错配；同run失败重试仅建1条。修复planned，未改运行代码/真实目标/features，保留TUI在途变更 → ../../docs/testing/2026-11-02-companion-workflow-consistency-audit.md

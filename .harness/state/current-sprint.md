@@ -1,5 +1,9 @@
 # 当前阶段目标
 
+**当前用户授权增量（2026-11-02 BUILD/FIX）**：修复B证据读取纠错、持久验收/节点与跨轮派单一致性，并新增用户B/自驱B/A任务内容标题（feat-companion-content-titles）。逐项验证并保留既有TUI/版本改动，不自动启用真实目标。计划见 `docs/design/2026-11-02-companion-workflow-and-titles.md`。
+
+**该增量代码交付（experimental）**：401后端（含8实际桥）/54前端/25Host及TS/UI生产构建通过；复审引用纠错、持久验收/核验退回、原子稳定派单与尝试关联、三类内容标题和Host改名/刷新保护已实施。需完整加载Host/sidecar/UI验原生单目标闭环及真实标题质量；不按旧正文猜测改绑任务，不恢复已停止目标，features以原生验收为准。证据见 `docs/testing/2026-11-02-companion-workflow-and-titles.md`。
+
 **当前阶段（2026-11-01 PLAN → BUILD）**：用户已授权拆分并开始实施事件记忆与总体记忆。计划见 `docs/design/2026-11-01-event-memory-plan.md`；按M01事件账本/回读→M02持续记录→M03检索→M04概览/上下文→M05设置→M06历史回填逐项推进。默认BUILD，本次先完成M01。总体约1000–2000字，历史仅供参考、按需查细节、不影响无关操作；所有验收以features.json为准。
 
 **SAS 品牌与版本管理（2026-11-02 BUILD）**：用户要求把产品定位更名为 SAS（Super Agent System / 超级智能体），顶部徽标 OS → SA，并把写死且互相矛盾的版本号改为可自管理机制。已交付：根 `version.json` 三段真源（架构 0 / 产品 4 / 迭代 3）、`scripts/version.mjs` 的 show/sync/check/bump 与派生同步（两份 package.json、tauri.conf.json、Cargo.toml、pyproject.toml、`ui/src/generated/version.ts`）、`release_version.py` 真源优先、标题栏「SAS + SA 0.4.3」与关于页三段分解改读编译期常量、可见层品牌文案与窗口/菜单标题改为 SAS。证据：18 项版本单测、tsc、`vite build` 通过，i18n zh/en 键一致；`feat-sas-brand-visible` 与 `feat-version-source-of-truth` 因真机目视与 productName/Dock 迁移未做，passes 保持 false，见 `docs/testing/2026-11-02-sas-brand-and-version.md`。内部标识（crate 名、identifier、数据目录）未改。

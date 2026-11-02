@@ -2,7 +2,7 @@
   "_readme": "只允许把 passes 从 false 改成 true。禁止删除条目或修改 description。违反视为严重错误。",
   "_project": "Trilobite",
   "_sprint": "事件记忆与总体记忆；伙伴语音待验项保留",
-  "_updated": "2026-11-01",
+  "_updated": "2026-11-02",
   "features": [
     {
       "id": "feat-voice-streaming-dialogue",
@@ -2530,6 +2530,18 @@
       "plan": "docs/architecture/versioning.md",
       "evidence": "docs/testing/2026-11-02-sas-brand-and-version.md",
       "note": "脚本、单测、构建均通过；关于页真机显示与 CI 接入尚未核实，passes 保持 false"
+    },
+    {
+      "id": "feat-companion-content-titles",
+      "priority": "P1",
+      "description": "伙伴用户B对话、自驱B会话与B派发A任务按实际内容生成短标题",
+      "acceptance": "复用主Agent标题模型生成；标题独立于任务契约，用户与自驱会话及A任务均覆盖，自动标题持久且刷新不回写原文，人工改名和异步冲突受保护；旧任务按真实派单内容生成，修订后失效重生成，失败回落不阻断业务；自动化与UI构建通过，原生显示单独验收。",
+      "depends_on": [],
+      "passes": false,
+      "implementation_status": "experimental",
+      "plan": "docs/design/2026-11-02-companion-workflow-and-titles.md",
+      "evidence": "docs/testing/2026-11-02-companion-workflow-and-titles.md",
+      "note": "代码、自动化、Host测试与UI构建完成；需完整加载原生应用核验真实模型标题和运行闭环，passes保持false。"
     }
   ]
 }
