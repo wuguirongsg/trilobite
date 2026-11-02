@@ -113,14 +113,19 @@ async def _structured(session_id: str, config: dict | None, schema: type[BaseMod
     token = bind_llm_session(session_id)
     override = bind_llm_override(config)
     try:
-        from tlb_agent.core.companion_review_context import current_review_event_sink
+        from tlb_agent.core.companion_review_context import current_review_event_sink, current_review_schema
+        from tlb_agent.core.companion_review_payload import ReviewInspection
+        output_schema = current_review_schema(schema)
         result = await invoke_structured_compat(
-            get_llm(purpose="default", session_id=session_id), schema,
+            get_llm(purpose="default", session_id=session_id), output_schema,
             [SystemMessage(content=system), HumanMessage(content=json.dumps(payload, ensure_ascii=False))],
-            max_model_calls=2, timeout_seconds=120,
+            max_model_calls=2, timeout_seconds=300,
             event_sink=current_review_event_sink(), event_context={'operation': 'companion_review'},
         )
-        return schema.model_validate(result.value)
+        parsed = output_schema.model_validate(result.value)
+        if output_schema is schema:
+            return parsed
+        return parsed.decision if parsed.decision is not None else ReviewInspection(read_requests=parsed.read_requests)
     finally:
         reset_llm_override(override)
         reset_llm_session(token)

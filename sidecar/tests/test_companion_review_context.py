@@ -13,9 +13,9 @@ from tlb_agent.core.companion_desires import CompanionDesireStore
 from tlb_agent.core.companion_goal_conversations import conversation_id
 from tlb_agent.core.companion_goal_phases import GoalExecution, bind_execution
 from tlb_agent.core.companion_goal_policy import GoalPolicyStore
-from tlb_agent.core.companion_goal_runtime import GoalCycleDecision
+from tlb_agent.core.companion_goal_runtime import GoalCycleDecision, ProcedurePlanReview
 from tlb_agent.core.companion_messages import CompanionMessageStore
-from tlb_agent.core.companion_procedures import DEFAULT_PROCEDURE
+from tlb_agent.core.companion_procedures import DEFAULT_PROCEDURE, GoalProcedure
 from tlb_agent.core.companion_review import DispatchReview, TaskReview
 from tlb_agent.core.companion_review_context import NextTaskReview, ReviewFact, ReviewRead
 from tlb_agent.core.companion_work_ledger import WorkLedger
@@ -668,6 +668,120 @@ def test_review_records_structured_attempt_lifecycle_and_resets_context(env, mon
     events = store.read(env.goal['goal_id'], env.goal['phase_id'], review_id)['events']
     audit = [json.loads(e['body_json']) for e in events if e['kind'] == 'model_progress']
     names = [e['event'] for e in audit]
-    assert names == ['llm.attempt.start','llm.first_activity', 'llm.attempt.error' if timeout else 'llm.attempt.done']
+    assert names == ['llm.attempt.start','llm.first_activity','llm.stream.progress',
+                     'llm.attempt.error' if timeout else 'llm.attempt.done']
+    assert audit[-2]['stream_chunks'] == (1 if timeout else 2)
+    assert audit[-2]['reasoning_chars'] == len('PRIVATE_THOUGHT')
     assert audit[-1]['duration_ms'] >= 0
     assert 'PRIVATE_THOUGHT' not in json.dumps(events)
+
+
+@pytest.mark.parametrize('schema,decision', [
+    (TaskReview, {'action':'wait','reason':'原文核对完成，A继续执行','public_update':'等待A'}),
+    (ProcedurePlanReview, {'reason':'原计划有效','public_update':'沿用原计划'}),
+    (GoalProcedure, DEFAULT_PROCEDURE.model_dump()),
+])
+def test_review_native_envelope_reads_paginated_original_before_deciding(env, monkeypatch, schema, decision):
+    from langchain_core.messages import AIMessage
+    from tlb_agent.core.companion_review_context import current_review_schema
+    original = 'BEGIN_'+'x'*13000+'_ORIGINAL_END'
+    calls = []
+    class Model:
+        def bind_tools(self, schemas, **_):
+            self.schema = schemas[0]
+            return self
+        async def ainvoke(self, messages):
+            payload = json.loads(messages[-1].content)
+            calls.append(payload)
+            if not payload.get('read_results'):
+                args = {'read_requests':[{'reference':payload['current_tools'][0]['reference']}]}
+            else:
+                page = payload['read_results'][-1]
+                if page['next_offset'] is not None:
+                    args = {'read_requests':[{'reference':page['reference'], 'offset':page['next_offset']}]}
+                else:
+                    assert '_ORIGINAL_END' in page['content']
+                    args = {'decision':decision}
+            return AIMessage(content='', tool_calls=[{'name':self.schema.__name__, 'id':'r','args':args}])
+    monkeypatch.setattr(companion_autonomy, 'get_llm', lambda **_: Model())
+    req = ChatRequest(messages=[], session_id=env.cid, run_id='native-status-review')
+    req._run_llm_config = {'provider':'test','model':'test'}
+    payload = env.runtime.context_payload(env.goal,env.node,[])
+    payload['current_tools'] = [{'evidence_id':'real-tool','ok':True,'name':'read_file','output':original}]
+    review = asyncio.run(env.runtime.context_reviews.call(req,env.goal,'task_status',schema,'核对原文',payload,companion_autonomy._structured))
+    assert isinstance(review,schema) and len(calls) >= 5
+    assert current_review_schema(TaskReview) is TaskReview
+    ref = calls[0]['current_tools'][0]['reference']
+    # Persisted originals remain readable after the store is reconstructed.
+    from tlb_agent.core.companion_review_context import ContextReviewStore
+    store = ContextReviewStore(env.runtime.store)
+    assert original[:100] in store.source(env.goal['goal_id'],env.goal['phase_id'],ref)['content']
+    foreign = env.runtime.store.save_user(statement='其他目标',success_signal='无跨域访问')
+    with pytest.raises(ValueError, match='review_source_not_found'):
+        store.source(foreign['goal_id'],foreign['phase_id'],ref)
+    policies=GoalPolicyStore(env.runtime.store.db_path)
+    policy=policies.get(env.goal['goal_id']);version=policy.pop('version')
+    policies.save(env.goal['goal_id'],version,{**policy,'file_write':'deny'})
+    with pytest.raises(ValueError, match='review_source_not_found'):
+        store.source(env.goal['goal_id'],env.goal['phase_id'],ref)
+    assert env.messages.recent_tasks(env.cid) == []
+
+
+@pytest.mark.parametrize('purpose,schema,decision', [
+    ('dispatch',DispatchReview,{'action':'wait','reason':'等资料','public_update':'等待'}),
+    ('decision',GoalCycleDecision,{'action':'wait','reason':'等资料','public_update':'等待'}),
+])
+def test_all_decision_calls_use_compact_inputs_and_allow_source_inspection(env,purpose,schema,decision):
+    from tlb_agent.core.companion_review_payload import ReviewInspection, ReviewRead
+    payload = env.runtime.context_payload(env.goal,env.node,[])
+    payload['evidence'] = [{'evidence_id':'proof','name':'shell_exec','ok':True,'output':'detail_'+'z'*12000}]
+    calls = []
+    async def model(_sid,_cfg,actual,_guide,context):
+        assert actual is schema
+        calls.append(context)
+        assert 'context_budget' in context
+        if len(calls)==1:
+            assert len(context['evidence'][0]['preview']) <= 160
+            return ReviewInspection(read_requests=[ReviewRead(reference=context['evidence'][0]['reference'])])
+        assert 'detail_' in context['read_results'][0]['content']
+        return schema.model_validate(decision)
+    req=ChatRequest(messages=[],session_id=env.cid,run_id=purpose)
+    assert asyncio.run(env.runtime.context_reviews.call(req,env.goal,purpose,schema,'复审',payload,model)).action=='wait'
+    assert len(calls)==2
+
+
+def test_status_inspection_resume_preserves_page_size_and_invalidates_changed_goal(env):
+    from tlb_agent.core.companion_review_payload import ReviewInspection, ReviewRead
+    payload = env.runtime.context_payload(env.goal,env.node,[])
+    payload['current_tools'] = [{'evidence_id':'proof','name':'read_file','ok':True,'output':'p'*13000}]
+    req=ChatRequest(messages=[],session_id=env.cid,run_id='status-before-restart')
+    calls=[]
+    async def interrupted(_sid,_cfg,_schema,_guide,context):
+        calls.append(context)
+        if len(calls)==1:
+            return ReviewInspection(read_requests=[ReviewRead(reference=context['current_tools'][0]['reference'])])
+        raise RuntimeError('provider interrupted')
+    with pytest.raises(RuntimeError,match='provider interrupted'):
+        asyncio.run(env.runtime.context_reviews.call(req,env.goal,'task_status',TaskReview,'复审',payload,interrupted))
+    from tlb_agent.core.companion_review_context import ContextReviewStore
+    env.runtime.context_reviews=ContextReviewStore(env.runtime.store)
+    async def resumed(_sid,_cfg,_schema,_guide,context):
+        assert len(context['read_results'])==1 and context['read_results'][0]['next_offset']==4000
+        env.runtime.store.control(env.goal['goal_id'],env.goal['version'],'pause')
+        return TaskReview(action='wait',reason='等A',public_update='等待')
+    req.run_id='status-after-restart'
+    with pytest.raises(ValueError,match='review_snapshot_changed'):
+        asyncio.run(env.runtime.context_reviews.call(req,env.goal,'task_status',TaskReview,'复审',payload,resumed))
+
+
+def test_repeated_status_inspection_defers_without_business_failure(env,monkeypatch):
+    from tlb_agent.core.companion_review_payload import ReviewInspection, ReviewRead
+    async def model(_sid,_cfg,_schema,_guide,_payload):
+        return ReviewInspection(read_requests=[ReviewRead(reference='user-goal:'+env.goal['goal_id']+':v1')])
+    monkeypatch.setattr(companion_autonomy,'_structured',model)
+    with env.runtime.store.connect() as conn:
+        conn.execute("UPDATE companion_goal_nodes SET executor='a',project_id='p1' WHERE node_id=?",(env.node['node_id'],))
+    actual=run(env)
+    assert actual.status=='completed' and env.messages.recent_tasks(env.cid)==[]
+    assert env.runtime.store.nodes(env.goal['goal_id'])[0]['attempts']==0
+    assert env.runtime.store.goal(env.goal['goal_id'])['next_wake_at']>time.time()+290

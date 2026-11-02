@@ -169,6 +169,8 @@ def _is_capability_unsupported_error(exc: Exception) -> bool:
 
 
 def _error_message(exc: Exception) -> str:
+    if isinstance(exc, StructuredInvocationTimeout):
+        return f"structured output timeout ({exc.kind})"
     if isinstance(exc, (TimeoutError, asyncio.TimeoutError)):
         return "structured output timeout"
     return str(exc) or exc.__class__.__name__
@@ -213,6 +215,12 @@ def _emit_thought(
 _DEFAULT_CHUNK_IDLE_TIMEOUT_SECONDS = 35.0
 
 
+class StructuredInvocationTimeout(TimeoutError):
+    def __init__(self, kind):
+        self.kind = kind
+        super().__init__(f'structured output timeout ({kind})')
+
+
 async def _stream_with_idle_timeout(
     stream: Any,
     idle_timeout: float,
@@ -220,10 +228,16 @@ async def _stream_with_idle_timeout(
     """Yield items from an async stream, raising asyncio.TimeoutError if idle for too long."""
     aiter = stream.__aiter__()
     while True:
+        idle = asyncio.timeout(idle_timeout)
         try:
-            item = await asyncio.wait_for(aiter.__anext__(), timeout=idle_timeout)
+            async with idle:
+                item = await aiter.__anext__()
         except StopAsyncIteration:
             break
+        except asyncio.TimeoutError as exc:
+            if idle.expired():
+                raise StructuredInvocationTimeout('idle') from exc
+            raise
         yield item
 
 
@@ -235,6 +249,7 @@ async def invoke_bound_with_thought(
     on_thought: Callable[[str], None] | None = None,
     chunk_idle_timeout: float = _DEFAULT_CHUNK_IDLE_TIMEOUT_SECONDS,
     on_activity: Callable[[], None] | None = None,
+    on_progress: Callable[[dict], None] | None = None,
 ) -> Any:
     """Invoke a chat model, streaming thought deltas when astream is available.
 
@@ -246,6 +261,22 @@ async def invoke_bound_with_thought(
     if streaming stalls or times out while sufficient budget remains.
     """
     start_time = time.monotonic()
+    last_report = start_time
+    stats = {'stream_chunks': 0, 'text_chars': 0, 'reasoning_chars': 0, 'tool_argument_chars': 0,
+             'last_activity_ms': None, 'last_content_ms': None, 'transport_fallbacks': 0, 'phase': 'invoke',
+             'provider_input_tokens': None, 'provider_output_tokens': None}
+
+    def report(*, outcome=None):
+        nonlocal last_report
+        now = time.monotonic()
+        if on_progress and (outcome is not None or now-last_report >= 5):
+            elapsed = (now-start_time)*1000
+            try:
+                on_progress({**stats, 'duration_ms': round(elapsed,1), 'outcome': outcome or 'running',
+                    'idle_ms': round(elapsed-(stats['last_activity_ms'] or 0),1)})
+            except Exception:
+                pass  # Diagnostics cannot change invocation/cancellation outcomes.
+            last_report = now
 
     async def _run() -> Any:
         astream = getattr(bound, "astream", None)
@@ -253,6 +284,7 @@ async def invoke_bound_with_thought(
             return await bound.ainvoke(messages)
 
         from tlb_agent.agents.research_agent import _astream_message_with_thought
+        stats['phase'] = 'stream'
 
         pending: list[str] = []
         message = None
@@ -270,10 +302,18 @@ async def invoke_bound_with_thought(
             stream = _astream_message_with_thought(bound, messages, emit_activity=True)
             activity_reported = False
             async for event in _stream_with_idle_timeout(stream, effective_idle):
-                if event['type'] == '__activity__' and not activity_reported:
-                    activity_reported = True
-                    if on_activity:
-                        on_activity()
+                if event['type'] == '__activity__':
+                    stats['stream_chunks'] += 1
+                    stats['last_activity_ms'] = round((time.monotonic()-start_time)*1000,1)
+                    for key in ('text_chars','reasoning_chars','tool_argument_chars'):
+                        stats[key] += event.get(key, 0)
+                    if any(event.get(k) for k in ('text_chars','reasoning_chars','tool_argument_chars')):
+                        stats['last_content_ms'] = stats['last_activity_ms']
+                    if not activity_reported:
+                        activity_reported = True
+                        if on_activity:
+                            on_activity()
+                    report()
                 if event["type"] == "thought":
                     text = str(event.get("content") or "")
                     if text:
@@ -290,6 +330,8 @@ async def invoke_bound_with_thought(
             remaining = (timeout_seconds - elapsed) if timeout_seconds is not None else None
             # Only attempt non-streaming fallback if at least 15s remain and bound supports ainvoke
             if (remaining is None or remaining >= 15.0) and hasattr(bound, "ainvoke"):
+                stats['transport_fallbacks'] += 1
+                stats['phase'] = 'invoke_fallback'
                 logger.warning(
                     "invoke_bound_with_thought: stream stalled or failed (%s: %s). "
                     "Attempting non-streaming ainvoke fallback (remaining: %ss)...",
@@ -318,9 +360,28 @@ async def invoke_bound_with_thought(
             flush()
         return message if message is not None else AIMessage(content="")
 
-    if timeout_seconds is None:
-        return await _run()
-    return await asyncio.wait_for(_run(), timeout=timeout_seconds)
+    outcome = 'error'
+    deadline = asyncio.timeout(timeout_seconds)
+    try:
+        async with deadline:
+            result = await _run()
+        from tlb_agent.core.context_usage import usage_metadata
+        input_tokens, output_tokens, _ = usage_metadata(result)
+        stats.update(provider_input_tokens=input_tokens, provider_output_tokens=output_tokens)
+        outcome = 'completed'
+        return result
+    except StructuredInvocationTimeout as exc:
+        outcome = 'timeout_' + exc.kind
+        raise
+    except asyncio.TimeoutError as exc:
+        kind = 'overall' if deadline.expired() else 'provider'
+        outcome = 'timeout_' + kind
+        raise StructuredInvocationTimeout(kind) from exc
+    except asyncio.CancelledError:
+        outcome = 'cancelled'
+        raise
+    finally:
+        report(outcome=outcome)
 
 
 async def invoke_structured_compat(
@@ -405,6 +466,8 @@ async def invoke_structured_compat(
                 on_thought=lambda text: _emit_thought(event_sink, context, text),
                 on_activity=lambda: _emit_event(event_sink, 'llm.first_activity', context, mode='function_calling',
                     attempt=1, duration_ms=round((time.monotonic()-native_started)*1000, 1)),
+                on_progress=lambda fields: _emit_event(event_sink, 'llm.stream.progress', context,
+                    mode='function_calling', attempt=1, **fields),
             )
             calls += 1
             native_call_counted = True
@@ -521,6 +584,8 @@ async def invoke_structured_compat(
                 on_thought=lambda text: _emit_thought(event_sink, context, text),
                 on_activity=lambda: _emit_event(event_sink, 'llm.first_activity', context, mode='prompted_json',
                     attempt=provider_attempts, duration_ms=round((time.monotonic()-raw_started)*1000, 1)),
+                on_progress=lambda fields: _emit_event(event_sink, 'llm.stream.progress', context,
+                    mode='prompted_json', attempt=provider_attempts, **fields),
             )
             value = _coerce_schema(raw, schema)
             _emit_event(

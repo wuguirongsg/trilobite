@@ -192,7 +192,7 @@ def build_goal_work_tools(session_id):
         """Read this goal phase's isolated review audit or the original evidence cited
         by a task handoff. list returns review IDs; audit requires review_id;
         source accepts a cited a-run/goal-run tool reference, node:<node_id>, message:<message_id>,
-        work:<entry_id> or history:<before_rowid>. Results are paged at 12000
+        work:<entry_id>, review:<review_id>:<source_id> or history:<before_rowid>. Results are paged at 12000
         characters; use next_offset for the rest. Read-only, never a completion
         proof or a new grant. Cannot read another goal/phase or arbitrary paths.
         """

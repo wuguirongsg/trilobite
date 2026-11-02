@@ -1926,14 +1926,16 @@ async def _astream_message_with_thought(llm, messages, *, emit_activity: bool = 
             yield {"type": "commentary", "content": payload.describe()}
             continue
         chunk = payload
+        reasoning = _reasoning_str_from_chunk(chunk)
+        text = _content_str(getattr(chunk, "content", ""))
         if emit_activity:
             # Tool arguments and empty role frames are transport activity too.
-            yield {"type": "__activity__"}
-        reasoning = _reasoning_str_from_chunk(chunk)
+            yield {"type": "__activity__", "reasoning_chars": len(reasoning), "text_chars": len(text),
+                   "tool_argument_chars": sum(len(str(c.get('args') or ''))
+                       for c in (getattr(chunk, 'tool_call_chunks', None) or []))}
         if reasoning:
             yield {"type": "thought", "content": reasoning, "source": "model_reasoning"}
 
-        text = _content_str(getattr(chunk, "content", ""))
         if text:
             thought, visible = splitter.feed(text)
             if thought:

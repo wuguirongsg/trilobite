@@ -619,6 +619,7 @@ class CompanionGoalRuntime:
                               goal_version=goal['version'], control_version=getattr(req, '_companion_control_version', None))
         with bind_execution(scope):
             from tlb_agent.core.companion_goal_policy import GoalActionPending
+            from tlb_agent.core.companion_review_context import ReviewDeferred
             outcome, tool_count = 'interrupted', 0
             try:
                 from tlb_agent.core.companion_goal_phases import validate_execution
@@ -629,6 +630,14 @@ class CompanionGoalRuntime:
                     if event.get('type') == 'done':
                         outcome = 'completed'
                     yield event
+            except ReviewDeferred as deferred:
+                outcome = 'completed'
+                from tlb_agent.core.companion_goal_phases import validate_execution
+                validate_execution()
+                if node and not node.get('task_id'):
+                    self.store.finish_node(node['node_id'], 'waiting', str(deferred), node['evidence'], delay=300)
+                self.store.defer(goal['goal_id'], str(deferred), phase_id=goal['phase_id'], delay=300, stage='wait')
+                yield {'type':'done'}
             except GoalActionPending as pending:
                 outcome = 'waiting_decision'
                 unsupported = not pending.decision['action'].get('supported')

@@ -108,15 +108,17 @@ def test_deepseek_response_format_error_falls_back_to_validated_json() -> None:
     assert "JSON Schema" in llm.raw_messages[-1].content
     assert [event for event, _ in events] == [
         "llm.attempt.start",
+        "llm.stream.progress",
         "llm.attempt.error",
         "fallback.triggered",
         "llm.attempt.start",
+        "llm.stream.progress",
         "llm.attempt.done",
     ]
     assert events[1][1]["mode"] == "function_calling"
-    assert events[3][1]["mode"] == "prompted_json"
+    assert events[4][1]["mode"] == "prompted_json"
     assert events[3][1]["stage_id"] == "dynamics"
-    assert events[4][1]["duration_ms"] >= 0
+    assert events[-1][1]["duration_ms"] >= 0
 
 
 def test_model_not_calling_the_tool_can_use_plain_json_fallback() -> None:
@@ -249,6 +251,68 @@ def test_tool_argument_stream_activity_does_not_trigger_idle_fallback() -> None:
         chunk_idle_timeout=0.04, on_activity=lambda: activities.append(1)))
     assert result.tool_calls[0]['args']=={'summary':'ok','assumptions':[]}
     assert activities==[1]
+
+
+@pytest.mark.parametrize('kind',['overall','idle'])
+def test_stream_timeout_diagnostics_distinguish_total_and_idle_without_persisting_content(kind):
+    from langchain_core.messages import AIMessageChunk
+    from tlb_agent.deep_analysis.structured_output import invoke_bound_with_thought, StructuredInvocationTimeout
+    class Stream:
+        async def astream(self,_):
+            yield AIMessageChunk(content='', additional_kwargs={'reasoning_content':'PRIVATE_REASONING'})
+            while True:
+                await asyncio.sleep(0.01 if kind=='overall' else 1)
+                yield AIMessageChunk(content='',tool_call_chunks=[{'name':'_Answer','id':'a','index':0,'args':'PRIVATE_ARGUMENT'}])
+        async def ainvoke(self,_): raise AssertionError('small deadline must not start another transport request')
+    metrics=[]
+    with pytest.raises(StructuredInvocationTimeout) as captured:
+        asyncio.run(invoke_bound_with_thought(Stream(),[],timeout_seconds=0.12,
+            chunk_idle_timeout=0.04,on_progress=metrics.append))
+    assert captured.value.kind==kind
+    result=metrics[-1]
+    assert result['outcome']=='timeout_'+kind and result['stream_chunks']>=1
+    assert result['reasoning_chars']==len('PRIVATE_REASONING')
+    assert result['last_activity_ms'] is not None and result['last_content_ms'] is not None
+    assert result['transport_fallbacks']==0
+    assert 'PRIVATE_' not in str(metrics)
+    if kind=='overall':
+        assert result['tool_argument_chars']>0 and result['idle_ms']<50
+    else:
+        assert result['idle_ms']>=30
+
+
+def test_cancelled_stream_reports_cancellation_without_retry():
+    from langchain_core.messages import AIMessageChunk
+    from tlb_agent.deep_analysis.structured_output import invoke_bound_with_thought
+    metrics=[]
+    async def scenario():
+        ready=asyncio.Event()
+        class Stream:
+            async def astream(self,_):
+                yield AIMessageChunk(content='')
+                ready.set()
+                await asyncio.Event().wait()
+            async def ainvoke(self,_):raise AssertionError('cancel is not a retry')
+        pending=asyncio.create_task(invoke_bound_with_thought(Stream(),[],timeout_seconds=1,on_progress=metrics.append))
+        await ready.wait()
+        pending.cancel()
+        with pytest.raises(asyncio.CancelledError):await pending
+    asyncio.run(scenario())
+    assert metrics[-1]['outcome']=='cancelled' and metrics[-1]['stream_chunks']==1
+    assert metrics[-1]['last_content_ms'] is None
+
+
+def test_provider_usage_is_recorded_and_diagnostic_failure_cannot_fail_a_response():
+    from tlb_agent.deep_analysis.structured_output import invoke_bound_with_thought
+    message=AIMessage(content='ok',usage_metadata={'input_tokens':12,'output_tokens':3,'total_tokens':15})
+    class Model:
+        async def ainvoke(self,_):return message
+    metrics=[]
+    def observe(fields):
+        metrics.append(fields)
+        raise RuntimeError('diagnostic storage unavailable')
+    assert asyncio.run(invoke_bound_with_thought(Model(),[],timeout_seconds=1,on_progress=observe)) is message
+    assert metrics[-1]['provider_input_tokens']==12 and metrics[-1]['provider_output_tokens']==3
 
 
 def test_invoke_bound_with_thought_streams_reasoning_deltas() -> None:
