@@ -1348,9 +1348,14 @@ def _build_full_parent_tools(
     # 事件记忆（REQ memory M03）：结构化事件层的两阶段受控检索。
     from tlb_agent.tools.memory_events import build_memory_event_tools
 
+    # 长期记忆（REQ-168）：按天归档的检索与回读。
+    from tlb_agent.tools.long_term_memory import build_long_term_memory_tools
+
     from tlb_agent.tools.goal_work import build_goal_work_tools
     tools = (tools + build_conversation_memory_tools(conversation_id)
-             + build_memory_event_tools(conversation_id) + build_goal_work_tools(conversation_id))
+             + build_memory_event_tools(conversation_id)
+             + build_long_term_memory_tools(conversation_id)
+             + build_goal_work_tools(conversation_id))
 
     if settings.tlb_science_enabled:
         try:
