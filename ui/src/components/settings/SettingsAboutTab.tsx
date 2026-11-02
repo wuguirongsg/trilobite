@@ -1,4 +1,3 @@
-import { getVersion } from "@tauri-apps/api/app";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import {
   Check,
@@ -9,37 +8,35 @@ import {
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useT } from "../../i18n";
-import { formatAppVersion, releaseChannel } from "../../lib/appVersion";
+import { releaseChannel } from "../../lib/appVersion";
+import {
+  APP_FULL_NAME,
+  APP_NAME,
+  APP_VERSION_LABEL,
+  APP_VERSION_PARTS,
+  APP_VERSION_STRING,
+} from "../../lib/branding";
 
 type CopyState = "idle" | "copied" | "error";
 
 export function SettingsAboutTab() {
   const t = useT();
-  const [version, setVersion] = useState<string | null>(null);
   const [copyState, setCopyState] = useState<CopyState>("idle");
 
-  useEffect(() => {
-    let active = true;
-    void getVersion()
-      .then((value) => {
-        if (active) setVersion(value);
-      })
-      .catch(() => {
-        if (active) setVersion(null);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  const versionLabel = formatAppVersion(version, t("settings.about.version_unavailable"));
-  const channel = version ? releaseChannel(version) : null;
+  const versionLabel = APP_VERSION_LABEL;
+  const channel = releaseChannel(APP_VERSION_STRING);
+  const versionParts = t("settings.about.version_parts", {
+    architecture: APP_VERSION_PARTS.architecture,
+    product: APP_VERSION_PARTS.product,
+    iteration: APP_VERSION_PARTS.iteration,
+  });
   const diagnostics = useMemo(
     () =>
       [
-        `Trilobite ${versionLabel}`,
+        `${APP_NAME} (${APP_FULL_NAME}) ${versionLabel}`,
+        `Version parts: architecture ${APP_VERSION_PARTS.architecture} / product ${APP_VERSION_PARTS.product} / iteration ${APP_VERSION_PARTS.iteration}`,
         `Platform: ${navigator.platform || "unknown"}`,
         `User agent: ${navigator.userAgent}`,
       ].join("\n"),
@@ -71,7 +68,12 @@ export function SettingsAboutTab() {
               <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-primary">
                 {t("settings.about.eyebrow")}
               </div>
-              <h2 className="mt-1 text-3xl font-semibold tracking-tight text-on-surface">Trilobite</h2>
+              <h2 className="mt-1 text-3xl font-semibold tracking-tight text-on-surface">
+                {APP_NAME}
+              </h2>
+              <p className="mt-1 text-xs font-medium tracking-wide text-primary/80">
+                {APP_FULL_NAME}
+              </p>
               <p className="mt-2 max-w-xl text-sm leading-6 text-on-surface-variant/70">
                 {t("settings.about.tagline")}
               </p>
@@ -118,9 +120,10 @@ export function SettingsAboutTab() {
         </div>
         <div className="divide-y divide-outline-variant/12 px-5">
           <Row label={t("settings.about.version")} value={versionLabel} mono />
+          <Row label={t("settings.about.version_parts_label")} value={versionParts} mono />
           <Row
             label={t("settings.about.tech_stack")}
-            value="Tauri 2 · React 18 · Rust · Python 3.11"
+            value="Tauri 2 · React 18 · Rust · Python 3.11+"
           />
           <Row
             label={t("settings.about.data_location")}

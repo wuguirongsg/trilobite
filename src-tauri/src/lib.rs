@@ -939,7 +939,7 @@ fn setup_platform_window(
         {
             // decorations 已在 tauri.windows.conf.json 设为 false；此处再设一次兜底
             win.set_decorations(false)?;
-            win.set_title("Trilobite")?;
+            win.set_title("SAS")?;
             let _ = win.show();
             let _ = win.set_focus();
         }
@@ -952,12 +952,12 @@ fn setup_platform_window(
 /// 菜单项 id 必须与 `ui/src/appMenu.ts` 的 `AppMenuAction` 保持一致：
 /// 未在 `on_menu_event` 里直接消化的 id，会经 `app-menu-action` 事件交给前端分发。
 fn setup_app_menu(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
-    // ── Trilobite（macOS 上即应用菜单）─────────────────────────────
-    let about = MenuItem::with_id(app, "open-settings-about", "关于 Trilobite", true, None::<&str>)?;
+    // ── SAS（macOS 上即应用菜单）───────────────────────────────────
+    let about = MenuItem::with_id(app, "open-settings-about", "关于 SAS", true, None::<&str>)?;
     let settings = MenuItem::with_id(app, "open-settings", "设置", true, None::<&str>)?;
     let app_sep = PredefinedMenuItem::separator(app)?;
-    let quit = MenuItem::with_id(app, "quit", "退出 Trilobite", true, Some("CmdOrCtrl+Q"))?;
-    let app_menu = Submenu::with_items(app, "Trilobite", true, &[&about, &settings, &app_sep, &quit])?;
+    let quit = MenuItem::with_id(app, "quit", "退出 SAS", true, Some("CmdOrCtrl+Q"))?;
+    let app_menu = Submenu::with_items(app, "SAS", true, &[&about, &settings, &app_sep, &quit])?;
 
     // ── 编辑 ─────────────────────────────────────────────────────
     let undo = PredefinedMenuItem::undo(app, Some("撤销"))?;
@@ -1129,10 +1129,10 @@ pub fn run() {
                 let companion_item =
                     MenuItem::with_id(app, "open-companion", "伙伴智能体", true, None::<&str>)?;
                 let open_item =
-                    MenuItem::with_id(app, "open-main", "打开 Trilobite", true, None::<&str>)?;
+                    MenuItem::with_id(app, "open-main", "打开 SAS", true, None::<&str>)?;
                 let sep = PredefinedMenuItem::separator(app)?;
                 let quit_item =
-                    MenuItem::with_id(app, "quit", "退出 Trilobite", true, None::<&str>)?;
+                    MenuItem::with_id(app, "quit", "退出 SAS", true, None::<&str>)?;
                 let tray_menu =
                     Menu::with_items(app, &[&capture_item, &companion_item, &open_item, &sep, &quit_item])?;
 

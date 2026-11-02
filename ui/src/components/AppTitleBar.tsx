@@ -22,6 +22,7 @@ import { useUiStore, type AppView } from "../stores/uiStore";
 import { detectPlatformKind, type PlatformKind } from "../utils/platform";
 import { formatCpuPct, formatLatencyMs, useStatusTelemetryStore } from "../stores/statusTelemetryStore";
 import { useAgentStore } from "../stores/agentStore";
+import { APP_BADGE_LABEL, APP_NAME } from "../lib/branding";
 import SelfEvolutionIndicator, { selectSelfEvolutionPhase } from "./SelfEvolutionIndicator";
 
 async function withCurrentWindow(action: "minimize" | "toggleMaximize" | "close" | "startDragging" | "hide") {
@@ -231,9 +232,9 @@ export default function AppTitleBar() {
             </svg>
           </div>
           <span className="font-display tracking-wider font-semibold text-xs text-on-surface uppercase flex items-center">
-            Trilobite
+            {APP_NAME}
             <span className="text-primary text-[10px] ml-1.5 px-1.5 py-0.2 rounded bg-primary/10 border border-primary/30 font-mono font-semibold">
-              OS 0.4.2
+              {APP_BADGE_LABEL}
             </span>
           </span>
         </button>

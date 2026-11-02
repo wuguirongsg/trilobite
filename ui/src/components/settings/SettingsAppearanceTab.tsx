@@ -9,6 +9,7 @@ import {
 } from "../../lib/optionalFonts";
 import { useThemeStore } from "../../stores/themeStore";
 import { useEditorPrefsStore, type MonacoThemeId } from "../../stores/editorPrefsStore";
+import { APP_NAME } from "../../lib/branding";
 import { DiagramStyleSettings } from "./DiagramStyleSettings";
 
 const FONT_PRESETS = [
@@ -196,7 +197,7 @@ export function SettingsAppearanceTab() {
   const editorPrefs = useEditorPrefsStore();
 
   useEffect(() => {
-    document.title = `${t("settings.tabs.appearance")} · Trilobite`;
+    document.title = `${t("settings.tabs.appearance")} · ${APP_NAME}`;
   }, [t]);
 
   return (

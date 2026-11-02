@@ -1,4 +1,4 @@
-{
+﻿{
   "common": {
     "save": "保存",
     "cancel": "取消",
@@ -110,7 +110,7 @@
     "minimize": "最小化",
     "maximize": "最大化 / 还原",
     "hide_window": "隐藏到托盘",
-    "about": "关于 Trilobite"
+    "about": "关于 SAS"
   },
   "topbar": {
     "breadcrumb_root": "Workspace",
@@ -1288,26 +1288,28 @@
     },
     "about": {
       "section_title": "关于",
-      "eyebrow": "本地优先的研究智能体",
-      "tagline": "持续感知、核对证据、在你授权的范围内研究与改写工作区。Trilobite 不是笔记产品。",
+      "eyebrow": "超级智能体系统 · Super Agent System",
+      "tagline": "持续感知、核对证据，在你授权的范围内研究与改写工作区，并把任务推进到可核对的结果。SAS 是通用超级智能体，不是笔记产品。",
       "version": "版本",
       "version_unavailable": "版本未知",
+      "version_parts_label": "版本构成",
+      "version_parts": "架构 {{architecture}} · 产品 {{product}} · 迭代 {{iteration}}",
       "channel_stable": "正式版",
       "channel_preview": "预览版",
       "product_info": "产品信息",
       "tech_stack": "技术栈",
       "data_location": "数据位置",
-      "data_location_value": "笔记保存在当前本地 Vault；模型凭据保存在系统安全存储。",
+      "data_location_value": "工作区文件与项目数据保存在当前本地 Vault；模型凭据保存在系统安全存储。",
       "copyright": "版权所有",
       "copyright_value": "© {{year}} 深圳市玄熵智能科技有限责任公司。保留所有权利。",
       "local_first_title": "本地优先",
-      "local_first_desc": "笔记与项目数据默认留在你的设备和 Vault 中。",
+      "local_first_desc": "工作区文件与项目数据默认留在你的设备和 Vault 中。",
       "open_format_title": "开放格式",
       "open_format_desc": "正文使用 Markdown，版本历史由 Git 管理，便于迁移。",
       "ai_control_title": "AI 可控",
       "ai_control_desc": "正式写入、项目变更和高权限操作遵守确认与授权边界。",
       "diagnostics_title": "问题反馈与诊断",
-      "diagnostics_hint": "反馈问题时附上版本和系统信息，能帮助更快定位；不会复制笔记内容或凭据。",
+      "diagnostics_hint": "反馈问题时附上版本和系统信息，能帮助更快定位；不会复制工作区内容或凭据。",
       "diagnostics_copy": "复制诊断信息",
       "diagnostics_copied": "已复制",
       "diagnostics_failed": "复制失败"

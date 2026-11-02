@@ -2504,6 +2504,32 @@
       "plan": "docs/design/2026-11-01-event-memory-plan.md",
       "plan_task": "M05",
       "evidence": "docs/testing/2026-11-01-event-memory-m02-m05.md"
+    },
+    {
+      "id": "feat-sas-brand-visible",
+      "priority": "P1",
+      "description": "界面可见层品牌由 Trilobite 更名 SAS（Super Agent System / 超级智能体）：标题栏徽标、设置关于页、页面标题、宿主窗口与菜单显示名",
+      "acceptance": "标题栏显示 SAS 与「SA <真实版本>」；设置-关于显示 SAS / Super Agent System 与去笔记化文案；zh-CN/en-US about 键集合一致；页面 title 与宿主窗口/菜单显示名更新；tsc 与 UI 生产构建通过；内部标识（crate 名、identifier、数据目录）未改。",
+      "depends_on": [
+        "feat-version-source-of-truth"
+      ],
+      "passes": false,
+      "implementation_status": "implemented",
+      "plan": "docs/architecture/versioning.md",
+      "evidence": "docs/testing/2026-11-02-sas-brand-and-version.md",
+      "note": "代码与程序化验证完成（tsc、vite build、i18n 键对齐）；真机窗口目视与 productName/Dock 名迁移未做，passes 保持 false"
+    },
+    {
+      "id": "feat-version-source-of-truth",
+      "priority": "P1",
+      "description": "三段式版本号（架构.产品.迭代）单一真源 version.json 与 sync/check/bump 机制，派生各处清单与前端编译期常量",
+      "acceptance": "根 version.json 为唯一真源；version.mjs 提供 show/sync/check/bump 且幂等；派生 package.json×2、tauri.conf.json、Cargo.toml、pyproject.toml、ui/src/generated/version.ts；check 漂移时非零退出并被 UI 构建前置调用；release_version.py 真源优先；关于页显示完整版本与三段分解且不再出现版本未知；18 项单测通过。",
+      "depends_on": [],
+      "passes": false,
+      "implementation_status": "implemented",
+      "plan": "docs/architecture/versioning.md",
+      "evidence": "docs/testing/2026-11-02-sas-brand-and-version.md",
+      "note": "脚本、单测、构建均通过；关于页真机显示与 CI 接入尚未核实，passes 保持 false"
     }
   ]
 }

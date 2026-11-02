@@ -51,6 +51,13 @@ Generation 0 暂时保留从 InkNote 导入的 UI 和产品域，以确保现有
 - 任何自动进化变体都必须有 generation id、父版本、假设、变更集、评测结果和回退点。
 - 保留高权限工具的审计记录；Git 只能回退代码，不能撤销邮件、交易、删除等外部副作用。
 
+## 版本号管理
+
+- 真源是根目录 `version.json`（`架构.产品.迭代`），其余清单与 `ui/src/generated/version.ts` 由 `scripts/version.mjs` 派生，**禁止手改派生位置**。
+- 架构版本由用户决定；产品版本 +1 需用户确认；迭代版本由智能体在每次代码类交付后执行 `pnpm version:bump` 自行递增（纯文档改动不递增）。
+- 提交前 `pnpm version:check` 必须通过；版本文件与代码改动一起提交，并在开发日志里写明旧版本 → 新版本。
+- 界面版本显示只读编译期常量，不再硬编码或依赖运行时 `getVersion()`。详见 `docs/architecture/versioning.md`。
+
 ## 文档真相源
 
 - `AGENTS.md`：项目规则**主权威**（本文件）。

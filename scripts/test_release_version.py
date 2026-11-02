@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts.release_version import normalize_version, resolve_release_version
+from scripts.release_version import configured_version, normalize_version, resolve_release_version
 
 
 class ReleaseVersionTests(unittest.TestCase):
@@ -32,6 +32,31 @@ class ReleaseVersionTests(unittest.TestCase):
             config.write_text(json.dumps({"version": "0.6.0"}), encoding="utf-8")
             with patch("scripts.release_version.exact_git_tag", return_value=None):
                 self.assertEqual(resolve_release_version(root=root), "0.6.0")
+
+    def test_untagged_build_prefers_version_source_file(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "version.json").write_text(
+                json.dumps({"architecture": 1, "product": 2, "iteration": 9}), encoding="utf-8"
+            )
+            config = root / "src-tauri" / "tauri.conf.json"
+            config.parent.mkdir(parents=True)
+            config.write_text(json.dumps({"version": "0.6.0"}), encoding="utf-8")
+            with patch("scripts.release_version.exact_git_tag", return_value=None):
+                self.assertEqual(resolve_release_version(root=root), "1.2.9")
+
+    def test_invalid_version_source_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "version.json").write_text(
+                json.dumps({"architecture": 0, "product": "4", "iteration": 2}), encoding="utf-8"
+            )
+            with patch("scripts.release_version.exact_git_tag", return_value=None):
+                with self.assertRaises(ValueError):
+                    resolve_release_version(root=root)
+
+    def test_repository_version_source_matches_tauri_config(self) -> None:
+        self.assertEqual(configured_version(), resolve_release_version())
 
 
 if __name__ == "__main__":

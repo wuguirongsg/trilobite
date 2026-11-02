@@ -1,4 +1,4 @@
-{
+﻿{
   "common": {
     "save": "Save",
     "cancel": "Cancel",
@@ -110,7 +110,7 @@
     "minimize": "Minimize",
     "maximize": "Maximize / Restore",
     "hide_window": "Hide to tray",
-    "about": "About Trilobite"
+    "about": "About SAS"
   },
   "topbar": {
     "breadcrumb_root": "Workspace",
@@ -1288,26 +1288,28 @@
     },
     "about": {
       "section_title": "About",
-      "eyebrow": "Local-first research agent",
-      "tagline": "Sense, check evidence, and rewrite the workspace within the bounds you authorize. Trilobite is not a notes product.",
+      "eyebrow": "Super Agent System",
+      "tagline": "Senses continuously, checks evidence, and researches or rewrites the workspace within the bounds you authorize, carrying work through to verifiable results. SAS is a general super agent, not a notes product.",
       "version": "Version",
       "version_unavailable": "Version unavailable",
+      "version_parts_label": "Version parts",
+      "version_parts": "architecture {{architecture}} · product {{product}} · iteration {{iteration}}",
       "channel_stable": "Stable",
       "channel_preview": "Preview",
       "product_info": "Product information",
       "tech_stack": "Tech stack",
       "data_location": "Data location",
-      "data_location_value": "Notes stay in the current local Vault; model credentials stay in the system credential store.",
+      "data_location_value": "Workspace files and project data stay in the current local Vault; model credentials stay in the system credential store.",
       "copyright": "Copyright",
       "copyright_value": "© {{year}} 深圳市玄熵智能科技有限责任公司. All rights reserved.",
       "local_first_title": "Local first",
-      "local_first_desc": "Notes and project data stay on your device and in your Vault by default.",
+      "local_first_desc": "Workspace files and project data stay on your device and in your Vault by default.",
       "open_format_title": "Open formats",
-      "open_format_desc": "Note bodies use Markdown and version history uses Git for portability.",
+      "open_format_desc": "Text bodies use Markdown and version history uses Git for portability.",
       "ai_control_title": "AI under control",
       "ai_control_desc": "Formal writes, project changes, and privileged actions respect approval boundaries.",
       "diagnostics_title": "Feedback and diagnostics",
-      "diagnostics_hint": "Include version and system details with a report to speed up diagnosis. Note content and credentials are never copied.",
+      "diagnostics_hint": "Include version and system details with a report to speed up diagnosis. Workspace content and credentials are never copied.",
       "diagnostics_copy": "Copy diagnostics",
       "diagnostics_copied": "Copied",
       "diagnostics_failed": "Copy failed"

@@ -1,10 +1,17 @@
 {
   "name": "trilobite",
-  "version": "0.1.0",
+  "version": "0.4.3",
   "private": true,
   "scripts": {
     "dev": "tauri dev",
     "build": "tauri build",
+    "version:show": "node scripts/version.mjs show",
+    "version:sync": "node scripts/version.mjs sync",
+    "version:check": "node scripts/version.mjs check",
+    "version:bump": "node scripts/version.mjs bump",
+    "version:bump:product": "node scripts/version.mjs bump --product",
+    "version:bump:architecture": "node scripts/version.mjs bump --architecture",
+    "test:version": "python3 -m unittest scripts.test_release_version scripts.test_version_management",
     "build:source-host": "node scripts/build-source-host.mjs",
     "build:source-host:dev": "node scripts/build-source-host.mjs --dev-ui",
     "source:run": "node scripts/run-source-runtime.mjs",
