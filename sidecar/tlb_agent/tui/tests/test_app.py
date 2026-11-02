@@ -47,8 +47,17 @@ class FakeClient:
     async def health(self) -> dict:
         return {"status": "ok"}
 
-    async def start_run(self, messages, *, conversation_id: str, turn_id: str = "") -> dict:
-        self.sent.append({"messages": messages, "conversation_id": conversation_id, "turn_id": turn_id})
+    async def start_run(
+        self, messages, *, conversation_id: str, turn_id: str = "", llm_override: dict | None = None
+    ) -> dict:
+        self.sent.append(
+            {
+                "messages": messages,
+                "conversation_id": conversation_id,
+                "turn_id": turn_id,
+                "llm_override": llm_override,
+            }
+        )
         return {"status": self.start_status, "run": {"run_id": "run-1", "status": self.start_status}}
 
     async def events(self, run_id: str, *, after_seq: int = 0):
@@ -258,7 +267,9 @@ def test_approval_allow(tmp_path: Path) -> None:
 
 def test_busy_conversation_is_reported(tmp_path: Path) -> None:
     class BusyClient(FakeClient):
-        async def start_run(self, messages, *, conversation_id: str, turn_id: str = "") -> dict:
+        async def start_run(
+            self, messages, *, conversation_id: str, turn_id: str = "", llm_override: dict | None = None
+        ) -> dict:
             raise ServerError("POST /chat/runs → HTTP 409", status=409, detail="conversation_busy")
 
     app = _app(tmp_path, BusyClient([]))

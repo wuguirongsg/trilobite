@@ -16,10 +16,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 import time
 import unicodedata
 import uuid
+from pathlib import Path
 from typing import Any
 
 from rich.text import Text
@@ -33,9 +35,11 @@ from textual.widgets import Button, Collapsible, Input, Markdown, Static
 
 from . import __version__
 from .client import ServerError, TuiClient, tool_output_text
+from .commands import COMMANDS, Command, candidates, help_text, lookup
 from .instance import Instance
 from .render import clip, extract_surface, host_only_hint, surface_text, tool_params_text
 from .sessions import Session, SessionError, SessionStore
+from .settings import TuiSettings, load_settings, save_settings
 
 HISTORY_TAIL = 12
 
@@ -111,6 +115,15 @@ Screen {
     color: $text-disabled;
 }
 
+/* 命令候选：贴在输入行上方列出。不 dock、不加边框、不加底色方框——
+   输入行本身仍是「单行内联、随流滚动」的形态（见 #composer 注释）。 */
+#cmd-menu {
+    height: auto;
+    max-height: 8;
+    padding: 0 2;
+    display: none;
+}
+
 #status {
     height: 1;
     padding: 0 2;
@@ -155,9 +168,12 @@ Screen {
     color: $text;
 }
 
-/* 工具卡不再用四边框：左侧一条细竖线 + 单行标题，展开才看正文。 */
+/* 工具卡不再用四边框：左侧一条细竖线 + 单行标题，展开才看正文。
+   margin 必须为 0：相邻工具卡之间留空行会让一串调用看起来像互不相干的事件
+   （GUI 里工具卡是紧挨着的一列）。padding-bottom 也要显式归零——textual 的
+   Collapsible 默认带 padding-bottom: 1，折叠状态下同样会撑出一行空白。 */
 .tool-card {
-    margin: 0 0 1 0;
+    margin: 0;
     border-top: none;
     border-left: solid $secondary 40%;
     padding: 0 0 0 1;
@@ -285,6 +301,21 @@ def fit_status(segments: list[str], width: int) -> str:
     return text
 
 
+def model_label(item: dict[str, Any] | None) -> str:
+    """模型显示名 ``provider/model``（没有 provider 时只显示模型名）。
+
+    ``/model`` 的清单、``/status`` 与下发用的 ``llm_override`` 共用它，
+    保证「界面显示的就是发下去的那一个」。
+    """
+    if not item:
+        return ""
+    provider = str(item.get("provider") or "").strip()
+    model = str(item.get("model") or "").strip()
+    if provider and model:
+        return f"{provider}/{model}"
+    return model or provider
+
+
 # 值里代表换行：输入行仍是单行内联渲染，屏幕上显示为 ``↵``。
 # 用私有区单字符而不是 ``\n``——1 字符对 1 字符替换，光标下标与渲染列宽都不偏移。
 LINE_BREAK = "\ue000"
@@ -315,6 +346,8 @@ class MultilineInput(Input):
     """
 
     def _on_key(self, event: events.Key) -> None:
+        if self._command_menu_key(event):
+            return
         if event.key in ("shift+enter", "shift+return"):
             event.prevent_default()
             event.stop()
@@ -323,6 +356,19 @@ class MultilineInput(Input):
         if event.key == "enter" and self._line_continuation():
             event.prevent_default()
             event.stop()
+
+    def _command_menu_key(self, event: events.Key) -> bool:
+        """命令候选菜单开着时，↑↓ / Enter / Esc 先由菜单消费。
+
+        菜单状态归 App（它是命令清单的所有者），这里只做转发：用 ``getattr`` 探测
+        而不是 import，避免输入组件反向依赖主界面。
+        """
+        handler = getattr(self.app, "command_menu_key", None)
+        if handler is None or not handler(event.key):
+            return False
+        event.prevent_default()
+        event.stop()
+        return True
 
     def _line_continuation(self) -> bool:
         """光标前一个字符是反斜杠时，把它换成换行（吞掉反斜杠本身）。"""
@@ -475,6 +521,11 @@ class TrilobiteTui(App[None]):
         self._model = ""
         self._context_percent: float | None = None
         self._context_tokens: int | None = None
+        # 本地偏好（主题 / 是否显示思考过程），落 ``<数据根>/tui/settings.json``。
+        self.settings: TuiSettings = load_settings(instance.data_root)
+        # 命令候选菜单状态：候选列表 + 当前高亮下标（只在输入以 / 开头且无空格时非空）。
+        self._cmd_candidates: list[Command] = []
+        self._cmd_index = 0
 
     # ── 布局 ────────────────────────────────────────────────────────────────
 
@@ -484,6 +535,8 @@ class TrilobiteTui(App[None]):
             yield Vertical(id="stream")
             yield Static(id="stream-filler")
             with Vertical(id="composer"):
+                # 命令候选在输入行**上方**：不 dock、无边框，输入行形态不变。
+                yield Static(id="cmd-menu")
                 yield Static("", id="run-hint")
                 with Horizontal(id="prompt-row"):
                     yield Static(_text("› "), id="prompt-prefix")
@@ -494,6 +547,7 @@ class TrilobiteTui(App[None]):
         yield Static(id="status")
 
     async def on_mount(self) -> None:
+        self._apply_saved_theme()
         transcript = self._transcript()
         title = self.session.title or "新会话"
         await transcript.mount(
@@ -621,7 +675,86 @@ class TrilobiteTui(App[None]):
         self._refresh_status(width)
         self._scroll_end()
 
+    def _apply_saved_theme(self) -> None:
+        """启动时读回上次选的主题；名字已不存在（textual 升级改名）就静默忽略。"""
+        theme = (self.settings.theme or "").strip()
+        if theme and theme in self.available_themes:
+            self.theme = theme
+
     # ── 输入与命令 ──────────────────────────────────────────────────────────
+
+    def on_input_changed(self, event: Input.Changed) -> None:
+        """输入行内容变化 → 刷新命令候选（删掉斜杠/打空格即自动关闭）。"""
+        if getattr(event.input, "id", "") != "prompt":
+            return
+        self._update_command_menu(event.value)
+
+    def _update_command_menu(self, value: str) -> None:
+        found = candidates(value)
+        if not found:
+            self._close_command_menu()
+            return
+        if [item.name for item in found] != [item.name for item in self._cmd_candidates]:
+            # 候选集合变了才重置高亮：否则每敲一个字符都跳回第一项，↑ 选的位会丢。
+            self._cmd_index = 0
+        self._cmd_candidates = found
+        self._cmd_index = max(0, min(self._cmd_index, len(found) - 1))
+        self._render_command_menu()
+
+    def _render_command_menu(self) -> None:
+        menu = next(iter(self.query("#cmd-menu")), None)
+        if menu is None:
+            return
+        if not self._cmd_candidates:
+            menu.update(Text(""))
+            menu.styles.display = "none"
+            return
+        text = Text()
+        for index, command in enumerate(self._cmd_candidates):
+            selected = index == self._cmd_index
+            text.append(f"{'›' if selected else ' '} {command.label}", style="bold" if selected else "dim")
+            text.append(f"  {command.description}\n", style="bold" if selected else "dim")
+        menu.update(text)
+        menu.styles.display = "block"
+        self._scroll_end()
+
+    def _close_command_menu(self) -> None:
+        self._cmd_candidates = []
+        self._cmd_index = 0
+        menu = next(iter(self.query("#cmd-menu")), None)
+        if menu is not None:
+            menu.update(Text(""))
+            menu.styles.display = "none"
+
+    def command_menu_key(self, key: str) -> bool:
+        """候选菜单的按键语义；返回 True 表示这个键已被菜单消费。
+
+        - ↑/↓：在候选里移动高亮（循环）；
+        - Enter：执行高亮那条命令；需要参数的命令（``<id>``）只把它补全进输入行；
+        - Esc：关掉菜单，输入行里的字原样留着。
+        """
+        if not self._cmd_candidates:
+            return False
+        if key in ("up", "down"):
+            step = -1 if key == "up" else 1
+            self._cmd_index = (self._cmd_index + step) % len(self._cmd_candidates)
+            self._render_command_menu()
+            return True
+        if key == "escape":
+            self._close_command_menu()
+            return True
+        if key == "enter":
+            command = self._cmd_candidates[self._cmd_index]
+            prompt = self.query_one("#prompt", Input)
+            self._close_command_menu()
+            if command.requires_argument:
+                prompt.value = f"/{command.name} "
+                prompt.cursor_position = len(prompt.value)
+                return True
+            prompt.value = ""
+            self._run_command(f"/{command.name}")
+            return True
+        return False
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
         raw = event.value or ""
@@ -641,51 +774,51 @@ class TrilobiteTui(App[None]):
         if not text:
             return
         if text == "?":
-            self._print_help()
+            # 沿用「? 就是帮助」的老习惯，但映射走命令清单，不再另存一份。
+            self._run_command("/help")
             return
         self._run_task = asyncio.create_task(self._turn(text))
 
     def _run_command(self, raw: str) -> None:
+        """按 :data:`~tlb_agent.tui.commands.COMMANDS` 分派；清单之外没有第二份映射。"""
         parts = raw[1:].split()
-        command = parts[0].lower() if parts else ""
+        token = parts[0].lower() if parts else ""
         argument = " ".join(parts[1:]).strip()
-        handlers = {
-            "help": lambda: self.action_help(),
-            "quit": lambda: self.exit(),
-            "exit": lambda: self.exit(),
-            "q": lambda: self.exit(),
-            "new": lambda: self._switch_session(self.store.create()),
-            "sessions": lambda: asyncio.create_task(self._cmd_sessions()),
-            "resume": lambda: asyncio.create_task(self._cmd_resume(argument)),
-            "cancel": lambda: self._cancel_active() and None,
-            "status": lambda: self._print_status(),
-            "skills": lambda: asyncio.create_task(self._cmd_skills()),
-            "plans": lambda: asyncio.create_task(self._cmd_plans()),
-        }
-        handler = handlers.get(command)
-        if handler is None:
-            self.notify(f"未知命令 /{command}，按 F1 看全部命令", severity="warning")
+        if not token:
+            self._close_command_menu()
             return
-        handler()
+        command = lookup(token)
+        if command is None:
+            self.notify(f"未知命令 /{token}，按 F1 看全部命令", severity="warning")
+            return
+        handler = getattr(self, command.handler, None)
+        if handler is None:
+            self.notify(f"命令 /{command.name} 未实现（缺 {command.handler}）", severity="warning")
+            return
+        result = handler(argument)
+        if asyncio.iscoroutine(result):
+            asyncio.create_task(result)
+
+    def _cmd_help(self, argument: str) -> None:
+        self._print_help()
 
     def _print_help(self) -> None:
-        help_text = (
-            "/help            显示本帮助\n"
-            "/new             新建会话\n"
-            "/sessions        列出本机 TUI 会话\n"
-            "/resume <id>     载入会话（省略 id 取最近一个）\n"
-            "/status          当前实例/会话/run 状态\n"
-            "/cancel          取消进行中的回合（等同 Ctrl-C）\n"
-            "/skills          列出可用技能\n"
-            "/plans           列出计划\n"
-            "/quit            退出（Ctrl-D 同）\n"
-            "其余输入直接发给主智能体；页面里的提交型界面请用文字答复。\n"
-            "运行中不接受新提交：先 Ctrl-C 取消这一轮；输入框里的字不会被清掉。"
-        )
-        asyncio.create_task(self._system_line(help_text))
+        asyncio.create_task(self._system_line(help_text()))
 
     def action_help(self) -> None:
         self._print_help()
+
+    def _cmd_quit(self, argument: str) -> None:
+        self.exit()
+
+    def _cmd_new(self, argument: str) -> None:
+        self._switch_session(self.store.create())
+
+    def _cmd_cancel(self, argument: str) -> None:
+        self._cancel_active()
+
+    def _cmd_status(self, argument: str) -> None:
+        self._print_status()
 
     def _print_status(self) -> None:
         lines = [
@@ -694,6 +827,8 @@ class TrilobiteTui(App[None]):
             f"会话：{self.session.id}（{self.session.title or '未命名'}，{len(self.session.messages)} 条）",
             f"会话文件：{self.store.path_for(self.session.id)}",
             f"run：{self._run_id or '无'} · 状态：{self._state}",
+            f"模型：{self._current_model_label()}",
+            f"主题：{self.theme}",
         ]
         asyncio.create_task(self._system_line("\n".join(lines)))
 
@@ -710,7 +845,7 @@ class TrilobiteTui(App[None]):
         for child in list(self._transcript().children):
             child.remove()
 
-    async def _cmd_sessions(self) -> None:
+    async def _cmd_sessions(self, argument: str = "") -> None:
         metas = self.store.list()
         if not metas:
             await self._system_line("还没有 TUI 会话。")
@@ -732,7 +867,7 @@ class TrilobiteTui(App[None]):
             return
         self._switch_session(session)
 
-    async def _cmd_skills(self) -> None:
+    async def _cmd_skills(self, argument: str = "") -> None:
         try:
             skills = await self.client.list_skills()
         except ServerError as exc:
@@ -750,7 +885,7 @@ class TrilobiteTui(App[None]):
             lines.append(f"{flag} {name}")
         await self._system_line(f"技能（{len(items)}）：\n" + "\n".join(lines))
 
-    async def _cmd_plans(self) -> None:
+    async def _cmd_plans(self, argument: str = "") -> None:
         try:
             plans = await self.client.list_plans()
         except ServerError as exc:
@@ -765,6 +900,229 @@ class TrilobiteTui(App[None]):
             if isinstance(plan, dict):
                 lines.append(f"{plan.get('plan_id') or plan.get('id')}  {plan.get('status') or ''}  {plan.get('title') or ''}")
         await self._system_line(f"计划 {len(items)} 个：\n" + "\n".join(lines))
+
+    # ── 模型（/model） ──────────────────────────────────────────────────────
+
+    def _model_catalog(self) -> list[dict[str, str]]:
+        """可用模型清单：``<数据根>/config.json`` 的 ``llm_profiles``。
+
+        只取 provider / model / base_url 三个字段——profile 里本来就没有密钥，
+        这里也不去别处找密钥：终端只负责选「用哪个模型」，凭据始终在 sidecar 手里。
+
+        config.json 缺失或没有 profiles 时退化为当前进程的 ``TLB_LLM_*`` 一项，
+        用户仍可用 ``/model provider/model`` 手输。
+        """
+        catalog: list[dict[str, str]] = []
+        path = Path(self.instance.data_root) / "config.json"
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            payload = {}
+        profiles = payload.get("llm_profiles") if isinstance(payload, dict) else None
+        if isinstance(profiles, dict):
+            for provider, models in profiles.items():
+                if not isinstance(models, dict):
+                    continue
+                for key, profile in models.items():
+                    entry = profile if isinstance(profile, dict) else {}
+                    model = str(entry.get("model") or key or "").strip()
+                    if not model:
+                        continue
+                    catalog.append(
+                        {
+                            "provider": str(provider).strip(),
+                            "model": model,
+                            "base_url": str(entry.get("base_url") or "").strip(),
+                        }
+                    )
+        if not catalog:
+            model = os.environ.get("TLB_LLM_MODEL", "").strip()
+            if model:
+                catalog.append(
+                    {
+                        "provider": os.environ.get("TLB_LLM_PROVIDER", "").strip(),
+                        "model": model,
+                        "base_url": os.environ.get("TLB_LLM_BASE_URL", "").strip(),
+                    }
+                )
+        catalog.sort(key=lambda item: (item["provider"], item["model"]))
+        return catalog
+
+    def _current_model_label(self) -> str:
+        """``/status`` 用的一行：会话覆盖优先，否则显示服务端本轮的全局模型。"""
+        override = self.session.llm_override
+        if override:
+            return f"{model_label(override)}（本会话）"
+        return f"{self._model}（全局）" if self._model else "全局配置"
+
+    def _cmd_model(self, argument: str) -> None:
+        choice = (argument or "").strip()
+        if not choice:
+            asyncio.create_task(self._show_models())
+            return
+        if choice.lower() in ("default", "reset", "none", "全局"):
+            self.session.llm_override = None
+            self.settings.model = ""
+            # 清掉「上一轮实际用的模型」：恢复全局后下一轮用哪个模型由服务端决定，
+            # 继续显示旧值会让人以为仍在用那个模型（/status 会写成「全局」自相矛盾）。
+            self._model = ""
+            self._save_settings()
+            self._save_session()
+            asyncio.create_task(
+                self._system_line("本会话模型已恢复全局配置（覆盖已清除，下一轮生效）。", ok=True)
+            )
+            self._refresh_status()
+            return
+        picked = self._pick_model(self._model_catalog(), choice)
+        if picked is None:
+            asyncio.create_task(
+                self._system_line(f"没有匹配的模型：{choice}。输入 /model 看清单，或 /model provider/model 手输。", error=True)
+            )
+            return
+        # 会话级绑定：随每次 /chat/runs 下发 llm_override，不改服务端全局配置。
+        self.session.llm_override = {
+            "provider": picked["provider"],
+            "model": picked["model"],
+            "baseUrl": picked["base_url"] or None,
+        }
+        self.settings.model = model_label(picked)
+        self._save_settings()
+        self._save_session()
+        asyncio.create_task(
+            self._system_line(
+                f"本会话模型 → {model_label(picked)}（下一轮生效；/model default 恢复全局）", ok=True
+            )
+        )
+        self._refresh_status()
+
+    @staticmethod
+    def _pick_model(catalog: list[dict[str, str]], choice: str) -> dict[str, str] | None:
+        """按序号 / ``provider/model`` / 裸模型名挑一个；手输 ``provider/model`` 也接受。"""
+        text = choice.strip()
+        if text.isdigit():
+            index = int(text) - 1
+            return catalog[index] if 0 <= index < len(catalog) else None
+        lowered = text.lower()
+        for item in catalog:
+            if model_label(item).lower() == lowered:
+                return item
+        same_name = [item for item in catalog if item["model"].lower() == lowered]
+        if len(same_name) == 1:
+            return same_name[0]
+        if "/" in text:
+            provider, _, model = text.partition("/")
+            if provider.strip() and model.strip():
+                # 清单里没有也允许：新加的 provider 不必先改 config.json。
+                return {"provider": provider.strip(), "model": model.strip(), "base_url": ""}
+        return same_name[0] if same_name else None
+
+    async def _show_models(self) -> None:
+        catalog = self._model_catalog()
+        current = self.session.llm_override
+        lines = [f"当前：{self._current_model_label()}"]
+        if not catalog:
+            lines.append("config.json 里没有 llm_profiles，也没有 TLB_LLM_* 环境变量。")
+            lines.append("可以直接手输：/model provider/model")
+        else:
+            lines.append("可用模型（/model <序号> 选择）：")
+            for index, item in enumerate(catalog, start=1):
+                mark = "←" if current and model_label(current) == model_label(item) else " "
+                lines.append(f"{index:>2}) {model_label(item)} {mark}".rstrip())
+            lines.append("/model default 恢复全局配置")
+        await self._system_line("\n".join(lines))
+
+    # ── 设置（/setting） ────────────────────────────────────────────────────
+
+    def _cmd_setting(self, argument: str) -> None:
+        parts = (argument or "").split()
+        item = parts[0].lower() if parts else ""
+        value = " ".join(parts[1:]).strip()
+        if not item:
+            asyncio.create_task(self._show_settings())
+            return
+        if item in ("model", "模型"):
+            self._cmd_model(value)
+            return
+        if item in ("theme", "主题"):
+            if not value:
+                asyncio.create_task(self._show_themes())
+                return
+            self._set_theme(value)
+            return
+        if item in ("thoughts", "思考"):
+            self._set_thoughts(value)
+            return
+        asyncio.create_task(
+            self._system_line(f"未知设置项：{item}（可用：model / theme / thoughts）", error=True)
+        )
+
+    async def _show_settings(self) -> None:
+        thoughts = "开" if self.settings.show_thoughts else "关"
+        await self._system_line(
+            "\n".join(
+                [
+                    "设置（写入 <数据根>/tui/settings.json，不含任何密钥）：",
+                    f"  model     {self._current_model_label()}   → /setting model 或 /model",
+                    f"  theme     {self.theme}（共 {len(self.available_themes)} 个内置主题）   → /setting theme",
+                    f"  thoughts  显示思考过程：{thoughts}   → /setting thoughts on|off",
+                ]
+            )
+        )
+
+    def _set_theme(self, value: str) -> None:
+        themes = sorted(self.available_themes)
+        theme = value.strip()
+        if theme.isdigit():
+            index = int(theme) - 1
+            theme = themes[index] if 0 <= index < len(themes) else ""
+        if not theme or theme not in self.available_themes:
+            asyncio.create_task(
+                self._system_line(f"没有这个主题：{value}。输入 /setting theme 看清单。", error=True)
+            )
+            return
+        before = self.theme
+        self.theme = theme
+        self.settings.theme = theme
+        saved = self._save_settings()
+        asyncio.create_task(self._system_line(f"界面主题 {before} → {theme}（已写入 {saved}）", ok=True))
+        self._refresh_status()
+
+    def _set_thoughts(self, value: str) -> None:
+        flag = (value or "").strip().lower()
+        if not flag:
+            self.settings.show_thoughts = not self.settings.show_thoughts
+        elif flag in ("on", "1", "true", "yes", "开"):
+            self.settings.show_thoughts = True
+        elif flag in ("off", "0", "false", "no", "关"):
+            self.settings.show_thoughts = False
+        else:
+            asyncio.create_task(self._system_line(f"用法：/setting thoughts on|off（收到 {value}）", error=True))
+            return
+        state = "开" if self.settings.show_thoughts else "关"
+        saved = self._save_settings()
+        asyncio.create_task(self._system_line(f"显示思考过程：{state}（已写入 {saved}）", ok=True))
+
+    async def _show_themes(self) -> None:
+        themes = sorted(self.available_themes)
+        lines = [f"当前主题：{self.theme}（/setting theme <序号|名字> 切换）"]
+        for index, name in enumerate(themes, start=1):
+            mark = "←" if name == self.theme else " "
+            lines.append(f"{index:>2}) {name} {mark}".rstrip())
+        await self._system_line("\n".join(lines))
+
+    def _save_settings(self) -> str:
+        """落盘偏好；失败只提示不抛——设置存不下不该让界面卡住。"""
+        try:
+            return str(save_settings(self.instance.data_root, self.settings))
+        except OSError as exc:
+            self.log.warning(f"设置保存失败：{exc}")
+            return "（保存失败）"
+
+    def _save_session(self) -> None:
+        try:
+            self.store.save(self.session)
+        except SessionError as exc:
+            self.log.warning(f"会话保存失败：{exc}")
 
     # ── 取消 / 退出 ─────────────────────────────────────────────────────────
 
@@ -818,6 +1176,8 @@ class TrilobiteTui(App[None]):
                 self.session.chat_messages(),
                 conversation_id=self.session.id,
                 turn_id=turn_id,
+                # 会话级模型绑定（/model 选的）随每一轮下发；未选则不发，服务端用全局配置。
+                llm_override=self.session.llm_override,
             )
         except ServerError as exc:
             if exc.status == 409:
@@ -950,7 +1310,7 @@ class TrilobiteTui(App[None]):
                 self.store.save(self.session)
             except SessionError as exc:
                 await self._system_line(f"会话保存失败：{exc}", error=True)
-        if self._thought_parts:
+        if self._thought_parts and self.settings.show_thoughts:
             body = Static(_text(clip("\n".join(self._thought_parts), 3000)), classes="tool-body")
             await self._transcript().mount(
                 Collapsible(body, title=f"思考过程 {len(self._thought_parts)} 段", collapsed=True, classes="tool-card")

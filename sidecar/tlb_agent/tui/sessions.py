@@ -60,6 +60,9 @@ class Session:
     # 最近一轮 run 的结局（completed / cancelled / failed / interrupted）。
     # 取消或断线后重开 TUI，用户要能看出上次是「取消了」还是「跑完了」，而不只是没回答。
     run_status: str = ""
+    # 会话级模型绑定（/model 选的 {"provider","model","baseUrl"}）。
+    # 存在会话文件里：重开/换会话都记得这个会话用的是哪个模型；None 表示用服务端全局配置。
+    llm_override: dict | None = None
 
     def append_user(self, content: str) -> None:
         self.messages.append({"role": "user", "content": content})
@@ -92,6 +95,7 @@ class Session:
             "created_at": self.created_at,
             "updated_at": self.updated_at,
             "run_status": self.run_status,
+            "llm_override": self.llm_override,
             "messages": self.messages,
         }
 
@@ -101,6 +105,7 @@ class Session:
         if not SESSION_ID_RE.match(session_id):
             raise SessionError(f"非法会话 id：{session_id!r}")
         messages = payload.get("messages")
+        override = payload.get("llm_override")
         return cls(
             id=session_id,
             title=str(payload.get("title") or ""),
@@ -108,6 +113,8 @@ class Session:
             updated_at=float(payload.get("updated_at") or time.time()),
             messages=[item for item in (messages or []) if isinstance(item, dict)],
             run_status=str(payload.get("run_status") or ""),
+            # 只有 dict 才算绑定：手改坏的会话文件不该让整轮请求带上垃圾 override。
+            llm_override=override if isinstance(override, dict) and override else None,
         )
 
 

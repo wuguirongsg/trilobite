@@ -97,13 +97,21 @@ class TuiClient:
         *,
         conversation_id: str,
         turn_id: str = "",
+        llm_override: dict | None = None,
     ) -> dict:
-        """建一轮 run。``messages`` 为完整历史 + 本条用户消息（服务端就是这么吃的）。"""
+        """建一轮 run。``messages`` 为完整历史 + 本条用户消息（服务端就是这么吃的）。
+
+        ``llm_override`` 是会话级模型绑定（``/model`` 选的）：服务端
+        ``ChatRequest.llm_override`` 用它覆盖 provider/model/baseUrl，只影响本会话，
+        不改全局配置，也不需要重启 sidecar。
+        """
         payload = {
             "messages": messages,
             "session_id": conversation_id,
             "turn_id": turn_id,
         }
+        if llm_override:
+            payload["llm_override"] = dict(llm_override)
         return await self._post("/chat/runs", payload)
 
     async def get_run(self, run_id: str) -> dict:
