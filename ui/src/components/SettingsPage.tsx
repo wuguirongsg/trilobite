@@ -6,6 +6,7 @@ import {
   Brain,
   BrainCircuit,
   GitBranch,
+  History,
   Info,
   Palette,
   Search,
@@ -30,10 +31,11 @@ import { SettingsMemoryTab } from "./settings/SettingsMemoryTab";
 import { SettingsToolsTab } from "./settings/SettingsToolsTab";
 import { SettingsRuntimeTab } from "./settings/SettingsRuntimeTab";
 import { SettingsArchivedTab } from "./settings/SettingsArchivedTab";
+import { EventMemorySection } from "./settings/EventMemorySection";
 
 import { SettingsVoiceTab } from "./settings/SettingsVoiceTab";
 
-type TabId = "voice" | "llm" | "runtime" | "git" | "search" | "knowledge" | "science" | "solvers" | "skills" | "memory" | "archived" | "tools" | "appearance" | "about";
+type TabId = "voice" | "llm" | "runtime" | "git" | "search" | "knowledge" | "science" | "solvers" | "skills" | "memory" | "events" | "archived" | "tools" | "appearance" | "about";
 
 const TABS: { id: TabId; i18nKey: I18nKey; icon: React.ReactNode }[] = [
   { id: "llm", i18nKey: "settings.tabs.llm", icon: <Zap size={14} /> },
@@ -46,6 +48,7 @@ const TABS: { id: TabId; i18nKey: I18nKey; icon: React.ReactNode }[] = [
   { id: "solvers", i18nKey: "settings.tabs.solvers", icon: <BrainCircuit size={14} /> },
   { id: "skills", i18nKey: "settings.tabs.skills", icon: <Sparkles size={14} /> },
   { id: "memory", i18nKey: "settings.tabs.memory", icon: <Brain size={14} /> },
+  { id: "events", i18nKey: "settings.tabs.events", icon: <History size={14} /> },
   { id: "archived", i18nKey: "settings.tabs.archived", icon: <Archive size={14} /> },
   { id: "tools", i18nKey: "settings.tabs.tools", icon: <Wrench size={14} /> },
   { id: "appearance", i18nKey: "settings.tabs.appearance", icon: <Palette size={14} /> },
@@ -128,6 +131,7 @@ export default function SettingsPage() {
             {active === "solvers" && <SettingsSolversTab />}
             {active === "skills" && <SettingsSkillsTab />}
             {active === "memory" && <SettingsMemoryTab />}
+            {active === "events" && <EventMemorySection />}
             {active === "archived" && <SettingsArchivedTab />}
             {active === "tools" && <SettingsToolsTab />}
             {active === "appearance" && <SettingsAppearanceTab />}

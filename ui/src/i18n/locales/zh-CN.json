@@ -748,7 +748,8 @@
       "skills": "技能",
       "tools": "工具",
       "memory": "记忆",
-      "archived": "已归档对话"
+      "archived": "已归档对话",
+      "events": "事件明细"
     },
     "tools": {
       "title": "Agent 工具",
@@ -1318,8 +1319,8 @@
       "err_not_started": "AI 引擎尚未启动，请先在 LLM 设置中配置并启动。",
       "err_no_port": "无法连接 AI 引擎端口。",
       "events": {
-        "title": "事件记忆",
-        "subtitle": "从对话、伙伴任务、项目记录与执行错误中抽取的历史事件。删除会同时移出检索与总体概览。",
+        "title": "事件明细",
+        "subtitle": "从对话、伙伴任务、项目记录与执行错误中抽取的历史事件，供主动感知使用，不进入对话上下文。删除会同时移出检索索引。",
         "overview_title": "总体记忆",
         "overview_empty": "还没有总体概览。记录到事件后会自动整理。",
         "overview_invalidated": "概览已失效：来源被删除或记录被更正，等待重新整理。",

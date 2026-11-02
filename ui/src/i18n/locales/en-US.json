@@ -748,7 +748,8 @@
       "skills": "Skills",
       "tools": "Tools",
       "memory": "Memory",
-      "archived": "Archived"
+      "archived": "Archived",
+      "events": "Event log"
     },
     "tools": {
       "title": "Agent Tools",
@@ -1318,8 +1319,8 @@
       "err_not_started": "AI engine is not running. Configure and start it in LLM settings first.",
       "err_no_port": "Cannot reach the AI engine port.",
       "events": {
-        "title": "Event memory",
-        "subtitle": "Structured events extracted from chats, companion tasks, project records and run errors. Deleting also removes them from search and the overview.",
+        "title": "Event log",
+        "subtitle": "Structured events extracted from chats, companion tasks, project records and run errors. They feed proactive perception, never the chat context. Deleting also removes them from the search index.",
         "overview_title": "Overview memory",
         "overview_empty": "No overview yet. It is generated automatically once events are recorded.",
         "overview_invalidated": "Overview invalidated: a source was deleted or corrected. Waiting to be regenerated.",

@@ -1,7 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   AlertTriangle,
-  Brain,
   ChevronDown,
   ChevronUp,
   FileText,
@@ -12,14 +11,11 @@ import {
 import {
   deleteEventMemory,
   fetchEventMemoryEvents,
-  fetchEventMemoryOverview,
   fetchEventMemorySource,
   fetchEventMemoryStatus,
   memoryErrorReason,
-  refreshEventMemoryOverview,
   retryEventMemoryCapture,
   type EventMemoryItem,
-  type EventMemoryOverview,
   type EventMemoryStatus,
 } from "../../lib/memory";
 import { useT } from "../../i18n";
@@ -54,10 +50,16 @@ function formatTime(ts?: number | null): string {
   }
 }
 
+/**
+ * 事件账本：主动感知的原料，独立于「记忆」页。
+ *
+ * 它不参与上下文注入（长期记忆只由 core 两块 Markdown 承担，REQ-166），
+ * 这里只做三件事：看明细、查来源原文、删掉错误记录。
+ * 「总体记忆」概览已随注入路径一起下线，不再在这里出现。
+ */
 export function EventMemorySection() {
   const t = useT();
   const [status, setStatus] = useState<EventMemoryStatus | null>(null);
-  const [overview, setOverview] = useState<EventMemoryOverview | null>(null);
   const [items, setItems] = useState<EventMemoryItem[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(false);
@@ -79,14 +81,6 @@ export function EventMemorySection() {
   const loadStatus = async () => {
     try {
       setStatus(await fetchEventMemoryStatus());
-    } catch (e) {
-      setError(`${t("settings.memory.events.load_failed")} ${memoryErrorReason(e)}`);
-    }
-  };
-
-  const loadOverview = async () => {
-    try {
-      setOverview(await fetchEventMemoryOverview());
     } catch (e) {
       setError(`${t("settings.memory.events.load_failed")} ${memoryErrorReason(e)}`);
     }
@@ -115,7 +109,6 @@ export function EventMemorySection() {
 
   useEffect(() => {
     void loadStatus();
-    void loadOverview();
     void loadPage(true);
     // 首次进入只加载一次；后续由用户操作显式触发。
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -125,24 +118,6 @@ export function EventMemorySection() {
     setAppliedQuery(query.trim());
     setCursor(null);
     void loadPage(true);
-  };
-
-  const refreshOverview = async () => {
-    setBusy("overview");
-    setNotice("");
-    try {
-      await refreshEventMemoryOverview();
-      setNotice(t("settings.memory.events.overview_refreshing"));
-      // 生成在后台进行；短暂等待后再取一次，避免显示成"没变化"。
-      setTimeout(() => {
-        void loadOverview();
-        void loadStatus();
-      }, 2500);
-    } catch (e) {
-      setError(`${t("settings.memory.events.load_failed")} ${memoryErrorReason(e)}`);
-    } finally {
-      setBusy("");
-    }
   };
 
   const retryFailed = async () => {
@@ -187,7 +162,6 @@ export function EventMemorySection() {
       }
       setNotice(t("settings.memory.events.deleted"));
       setPendingDeleteId(null);
-      void loadOverview();
       void loadStatus();
     } catch (e) {
       setError(`${t("settings.memory.events.load_failed")} ${memoryErrorReason(e)}`);
@@ -197,14 +171,8 @@ export function EventMemorySection() {
     }
   };
 
-  const overviewBody = useMemo(() => {
-    if (!overview) return "";
-    if (overview.state === "invalidated") return "";
-    return overview.text;
-  }, [overview]);
-
   return (
-    <div className="space-y-5 border-t border-outline-variant/40 pt-6">
+    <div className="space-y-5">
       <div className="flex items-start justify-between gap-4">
         <div>
           <h2 className="flex items-center gap-2 text-lg font-semibold text-on-surface">
@@ -218,7 +186,6 @@ export function EventMemorySection() {
             type="button"
             onClick={() => {
               void loadStatus();
-              void loadOverview();
               void loadPage(true);
             }}
             className="flex items-center gap-1.5 rounded-md border border-outline-variant/40 px-2.5 py-1.5 text-xs text-on-surface-variant hover:bg-surface-container-high"
@@ -262,51 +229,6 @@ export function EventMemorySection() {
         {status?.index.error && <span className="text-amber-700">{status.index.error}</span>}
       </div>
 
-      <section className="rounded-lg border border-outline-variant/40 p-4">
-        <div className="flex items-start justify-between gap-3">
-          <h3 className="flex items-center gap-2 text-sm font-medium text-on-surface">
-            <Brain size={14} />
-            {t("settings.memory.events.overview_title")}
-          </h3>
-          <button
-            type="button"
-            onClick={() => void refreshOverview()}
-            disabled={busy === "overview"}
-            className="flex items-center gap-1.5 rounded-md border border-outline-variant/40 px-2.5 py-1.5 text-xs text-on-surface-variant hover:bg-surface-container-high disabled:opacity-40"
-          >
-            <RefreshCw size={12} className={busy === "overview" ? "animate-spin" : ""} />
-            {t("settings.memory.events.overview_refresh")}
-          </button>
-        </div>
-
-        {overview?.state === "invalidated" ? (
-          <p className="mt-3 text-sm text-amber-700">{t("settings.memory.events.overview_invalidated")}</p>
-        ) : overviewBody ? (
-          <pre className="mt-3 max-h-72 overflow-auto whitespace-pre-wrap break-words text-sm leading-relaxed text-on-surface">
-            {overviewBody}
-          </pre>
-        ) : (
-          <p className="mt-3 text-sm text-on-surface-variant">{t("settings.memory.events.overview_empty")}</p>
-        )}
-
-        {overview && (
-          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-on-surface-variant">
-            <span>{t("settings.memory.events.overview_updated").replace("{{time}}", formatTime(overview.updated_at))}</span>
-            <span>
-              {t("settings.memory.events.overview_capacity")
-                .replace("{{chars}}", String(overview.chars))
-                .replace("{{max}}", String(overview.max_chars))}
-            </span>
-            {overview.pending_events && <span className="text-amber-700">{t("settings.memory.events.overview_pending")}</span>}
-            {overview.error && (
-              <span className="text-red-600">
-                {t("settings.memory.events.overview_error").replace("{{error}}", overview.error)}
-              </span>
-            )}
-          </div>
-        )}
-      </section>
-
       <section>
         <h3 className="mb-2 text-sm font-medium text-on-surface">{t("settings.memory.events.detail_title")}</h3>
         <div className="flex flex-wrap items-center gap-2">
@@ -322,6 +244,7 @@ export function EventMemorySection() {
               className="w-full bg-transparent text-xs text-on-surface outline-none placeholder:text-on-surface-variant/60"
             />
           </div>
+
           <select
             value={kind}
             onChange={(event) => {
