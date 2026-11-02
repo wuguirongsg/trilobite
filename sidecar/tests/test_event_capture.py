@@ -341,3 +341,21 @@ def test_queue_only_stores_identity_not_source_body(tmp_path):
     with sqlite3.connect(memory_db_path(tmp_path)) as conn:
         dumped = json.dumps(conn.execute("SELECT * FROM memory_extract_queue").fetchall(), ensure_ascii=False)
     assert "hunter2" not in dumped
+
+
+
+def test_ledger_and_run_events_are_not_memorized():
+    """账本与运行日志不进事件记忆：它们本身可查询，复制进来只是噪音。"""
+    from tlb_agent.memory.events import MemorySource
+
+    extractor = MemoryEventExtractor()
+    run_error = MemorySource("run_event", {"run_id": "r1", "seq": "1"}, "runtime",
+                             "review_read_budget_exhausted", None, None, "unknown")
+    drafts, mode = asyncio.run(extractor.extract(run_error))
+    assert drafts == [] and mode == "not_memorable"
+
+    record = MemorySource("project_record",
+                          {"project_id": "p1", "record_kind": "requirement", "record_id": "r1"},
+                          "runtime", "需求一：做某事", "p1", None, "unknown")
+    drafts, mode = asyncio.run(extractor.extract(record))
+    assert drafts == [] and mode == "not_memorable"

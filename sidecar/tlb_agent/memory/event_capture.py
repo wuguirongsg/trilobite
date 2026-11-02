@@ -490,13 +490,27 @@ class MemoryEventExtractor:
 
     extractor_version = "capture-v1"
     _PROMPT = (
-        "你是事件抽取器。只从给出的这一条原始记录中抽取「确实发生过的事件」，"
-        "不要补充动机、承诺、因果或结论。返回 JSON 数组（最多 8 条），每项字段："
-        "key（短横线标识，记录内唯一）、title（≤40字）、description（≤200字，忠实转述）、"
-        "kind（discussion|requirement|decision|action|result|error|correction|legacy）、"
-        "evidence_state（stated|reported|observed）。记录里没出现的信息不要写。"
-        "如果这条记录没有值得留存的事件，返回 []。只输出 JSON，不要解释。"
+        "你是长期记忆的守门人。给你一条原始记录（伙伴消息、运行错误等），"
+        "判断它有没有值得半年后还记得的内容。\n"
+        "只有这四类才算：\n"
+        "1. 关键决策：选了什么、为什么这么选、放弃了什么；\n"
+        "2. 遇到的问题与坑：现象、根因、以后要避开的做法；\n"
+        "3. 独特想法或洞见：不显然的判断；\n"
+        "4. 客观事实：环境约束、外部限制、不可改变的前提。\n"
+        "以下一律不记：进度状态（做到第几步、成功失败、待办）、"
+        "执行细节（命令、路径、报错原文、任务编号）、日常往来（建议、确认、复述、寒暄）、"
+        "尚未定论的探索。\n"
+        "判断标准：这句话半年后还能帮上忙吗？帮不上就返回 []。"
+        "多数记录不值得记，返回 [] 是常态且被鼓励。\n"
+        "最多 1 条。title ≤20 字，description ≤60 字，只写关键点，不铺开过程。\n"
+        "返回 JSON 数组，每项字段：key（短标识）、title、description、"
+        "kind（decision|result|error 三选一）、evidence_state（stated|reported|observed）。"
+        "记录里没出现的信息不要写。只输出 JSON，不要解释。"
     )
+
+    # 项目账本与运行日志本身就可查询，把它们再复制进事件记忆只是噪音；
+    # 真正值得记的「坑」会体现在会话归纳里（人讨论过的那部分）。
+    _NOT_MEMORABLE = frozenset({"project_record", "run_event"})
 
     def __init__(self, *, llm_factory=None, timeout: float = 60.0, extractor_version: str | None = None):
         self._llm_factory = llm_factory
@@ -633,6 +647,9 @@ class MemoryEventExtractor:
                            evidence_state=evidence)]
 
     async def extract(self, source: MemorySource) -> tuple[list[EventDraft], str]:
+        if source.kind in self._NOT_MEMORABLE:
+            # 账本/运行日志不进记忆：它们本身就是可查询的事实源。
+            return [], "not_memorable"
         if source.kind not in _CONVERSATIONAL:
             return self.deterministic(source), "deterministic"
         try:
@@ -971,6 +988,11 @@ class CaptureService:
                 continue
             try:
                 drafts, mode = await self.extractor.extract(source)
+                if not drafts:
+                    # 价值门判定为不值得记：标记完成，避免同一来源被反复重试。
+                    self.queue.mark_done(kind, source_id, revision)
+                    skipped += 1
+                    continue
                 head = self.store.head(kind, source_id)
                 result = self.store.ingest(source, drafts,
                                            extractor_version=self.extractor.extractor_version,
