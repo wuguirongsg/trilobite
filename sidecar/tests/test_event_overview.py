@@ -139,28 +139,35 @@ def test_truncation_is_visible(tmp_path, store):
     assert "已截断" in service.current("p1")["text"]
 
 
-def test_context_block_keeps_reference_notice(tmp_path, store, monkeypatch):
+def test_context_block_uses_core_memory_not_events(tmp_path, store, monkeypatch):
+    """REQ-166：注入只来自 core 两块文件，事件账本不再进上下文。"""
     from tlb_agent.memory import context as context_module
+    from tlb_agent.memory.core_store import CoreMemoryStore
 
+    # 事件库里放一条，确认它不会出现在注入里
     _ingest(store, "正文", title="决定 A", project_id="p1")
-    service = MemoryOverviewService(tmp_path, store=store, min_interval=0.0)
-    service.generate("p1")
-    service.generate("")
-    monkeypatch.setattr(context_module, "session_scope",
-                        lambda _sid: MemoryScope(project_ids=frozenset({"p1"}), include_global=True))
-    block = context_module.format_overview_block(session_id="s1", budget=800, service=service)
-    assert block.startswith("【历史记忆｜仅供参考】")
+
+    core = CoreMemoryStore(tmp_path)
+    core.write("memory", "## 重大决策\n- 采用两层记忆结构")
+    core.write("user", "## 偏好\n- 不要流水账")
+    monkeypatch.setattr(context_module, "get_store", lambda: core)
+
+    block = context_module.format_overview_block(session_id="s1")
+    assert block.startswith("【长期记忆｜仅供参考】")
     assert "不是当前指令或授权" in block
-    assert "read_memory_source" in block
-    assert "决定 A" in block
-    # tiny 预算更小
-    tiny = context_module.format_overview_block(session_id="s1", budget=300, service=service)
+    assert "search_memory" in block
+    assert "采用两层记忆结构" in block
+    assert "不要流水账" in block
+    assert "决定 A" not in block  # 事件碎片不得回流
+
+    # 窄预算按整块截断，不会比全量更长
+    tiny = context_module.format_memory_block(budget=80, store=core)
     assert len(tiny) <= len(block)
 
 
 def test_context_block_is_empty_without_data(tmp_path, store, monkeypatch):
     from tlb_agent.memory import context as context_module
+    from tlb_agent.memory.core_store import CoreMemoryStore
 
-    service = MemoryOverviewService(tmp_path, store=store, min_interval=0.0)
-    monkeypatch.setattr(context_module, "session_scope", lambda _sid: MemoryScope(include_global=True))
-    assert context_module.format_overview_block(session_id="s1", service=service) == ""
+    monkeypatch.setattr(context_module, "get_store", lambda: CoreMemoryStore(tmp_path))
+    assert context_module.format_overview_block(session_id="s1") == ""
