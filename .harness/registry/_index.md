@@ -1,5 +1,7 @@
 # 决策索引
 
+[2026-11-02 10:03] VERIFY B报错/重复派单审计：not_found系模型拼错A/B证据引用且未回传纠错；最新2同名任务正文实为多行输入/data-root修复，却都挂旧对账节点，口头验收d622仍ready。临时3 passed复现跨轮completed待验收可再建task及正文/节点错配；同run失败重试仅建1条。修复planned，未改运行代码/真实目标/features，保留TUI在途变更 → ../../docs/testing/2026-11-02-companion-workflow-consistency-audit.md
+
 [2026-11-01 23:15] FIX B复审取消固定轮数/第三轮read-budget硬失败：新来源页可继续，重复无新增先反馈再正常等待，最近六页+引用哈希索引；有效未完成/旧审计/批中回执接续，控制与原文变更拒绝复用，执行隔离不变。917672d，专项34/组合375 passed、8既有Rust桥跳过；需重载sidecar原生验证，未恢复真实目标/features不变 → ../../docs/testing/2026-11-01-companion-review-budget-audit.md
 
 [2026-11-01 22:58] VERIFY B重复报错已定位：两次独立复审三连inspect触本地read-budget硬失败，未进入业务工具；缺剩余轮次提示，失败调查不进入previous_handoff导致重复读。只读真实账本及专项1 passed复现，目标已paused；修复planned，运行代码/真实目标/features不变 → ../../docs/testing/2026-11-01-companion-review-budget-audit.md

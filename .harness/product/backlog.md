@@ -36,6 +36,8 @@ Trilobite 面向需要长期推进研究、工程和知识工作的用户，解�
 
 ## 待评估
 
+- [2026-11-02] [VERIFY·confirmed待修] B/A真实链路一致性：23:39模型把A工具seq4064拼成B goal-run引用，not_found直接杀整轮，缺可恢复读回执；23:29多行输入与23:47data-root修复正文不同，却同挂e7只读对账节点/同objective，d622口头已验收但仍ready。临时3复现确认跨轮completed待验收仍可新建同任务、正文换任务不换节点；同run重试只建1条，并非并发重复。应补引用纠错、明确节点/契约、验收落账和跨轮尝试关系，不能只改标题或增加模型轮数限制。未改运行代码/真实状态/features，保留TUI在途改动。见 `docs/testing/2026-11-02-companion-workflow-consistency-audit.md`。
+
 - [2026-11-01] [用户·FIX/implemented，原生待验] 按用户确认取消B复审固定轮数与read-budget硬失败：新来源页可继续、重复无新增反馈后正常等待，最近六页原文+引用哈希索引，未完成/旧失败审计及批中回执可跨轮接续，版本/权限/范围/原文失效拒绝。专项34/组合375 passed、8既有桥接跳过；无新费用预算，不恢复真实目标，features不变，需重载sidecar原生验证。见 `docs/testing/2026-11-01-companion-review-budget-audit.md`。
 
 - [2026-11-01] [VERIFY·confirmed，后续已修] B连续 `review_read_budget_exhausted`：真实TUI目标22:51/22:54两轮各三次inspect，第三次被本地复审轮数限制直接判整轮失败，业务工具均未启动；输入无当前/剩余轮数，失败调查虽有审计但仅completed交接被接续，导致下一轮从空简报重复读。现有专项1 passed确认该失败为既定实现；最初建议最终轮交接，用户后续确认取消固定轮数并实施上条修复。查询时目标已paused，排查未改运行代码/真实状态/features。见 `docs/testing/2026-11-01-companion-review-budget-audit.md`。
