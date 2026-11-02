@@ -1,7 +1,7 @@
 import { describe, expect, it, beforeAll } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MessageBubble, formatMessageTime, messageDisplayTime } from "./MessageBubble";
-import type { Message } from "./types";
+import type { Message, ToolCall } from "./types";
 import { useI18n } from "../../i18n";
 
 // 测试环境无浏览器语言，默认落到 en-US；统一固定为 zh-CN，
@@ -709,6 +709,61 @@ describe("ToolCallBlock action mapping", () => {
     // 状态由右侧胶囊表达，与标题解耦
     expect(renderNamed("append_dev_log", "done")).toContain("已完成");
     expect(renderNamed("append_dev_log", "error")).toContain("失败");
+  });
+});
+
+describe("ToolCallBlock title layout", () => {
+  function renderOne(tc: ToolCall): string {
+    const message: Message = { role: "assistant", content: "", toolCalls: [tc] };
+    return renderToStaticMarkup(<MessageBubble msg={message} />);
+  }
+
+  it("puts the execution description before the tool name", () => {
+    const html = renderOne({
+      name: "shell_exec",
+      input: { command: "pnpm test", purpose: "重跑后端测试" },
+      output: "ok",
+      status: "done",
+    });
+    expect(html.indexOf("重跑后端测试")).toBeGreaterThanOrEqual(0);
+    // 只比较标题行里的可见文本节点；button 的 title 属性也含工具名，会干扰顺序判断
+    expect(html.indexOf("重跑后端测试")).toBeLessThan(html.indexOf(">shell_exec<"));
+  });
+
+  it("renders the tool name as a de-emphasized suffix", () => {
+    const html = renderOne({ name: "shell_exec", input: { command: "pnpm test" }, output: "ok", status: "done" });
+    // 工具名不再用 font-semibold 抢注意力，改为浅灰小字后缀
+    expect(html).not.toContain("text-on-surface-variant/60 shrink-0 font-semibold");
+    expect(html).toContain("text-[10px] text-on-surface-variant/40 font-mono");
+  });
+
+  it("leads file edits with the action description, then path, then tool name", () => {
+    const html = renderOne({
+      name: "edit_file",
+      input: {},
+      output: "ok",
+      status: "done",
+      display: {
+        files: [
+          {
+            path: "sidecar/tlb_agent/memory/event_capture.py",
+            added: 5,
+            removed: 0,
+            hunks: [],
+            truncated: false,
+            omitted_hunks: 0,
+            omitted_lines: 0,
+            full_cover: false,
+          },
+        ],
+      },
+    });
+    const description = html.indexOf("编辑文件");
+    const path = html.indexOf("sidecar/tlb_agent/memory/event_capture.py");
+    const toolName = html.indexOf(">edit_file<");
+    expect(description).toBeGreaterThanOrEqual(0);
+    expect(description).toBeLessThan(path);
+    expect(path).toBeLessThan(toolName);
   });
 });
 

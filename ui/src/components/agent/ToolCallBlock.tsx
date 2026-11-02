@@ -103,22 +103,25 @@ export function ToolCallBlock({ tc }: { tc: ToolCall }) {
         className="w-full flex items-center gap-2 p-2 hover:bg-surface-container transition-colors text-left"
       >
         <Icon size={13} className={`flex-shrink-0 ${isError ? "text-error" : "text-secondary"}`} />
-        <span className="text-[11px] text-on-surface-variant/60 shrink-0 font-semibold">{tc.name}</span>
-        {primaryFile ? (
-          <>
-            <span className="flex-1 text-[11px] text-on-surface truncate font-sans" title={primaryFile.path}>
+        {/* 标题以「这次执行在做什么」开头：purpose 优先，回退本地化动作文案；
+            文件类工具在描述后补目标文件。工具名降为浅灰小字后缀，只作技术标识，
+            不抢描述的注意力。 */}
+        <span className="flex-1 min-w-0 text-[11px] text-on-surface truncate font-sans">
+          {description}
+          {primaryFile && (
+            <span className="text-on-surface-variant/60" title={primaryFile.path}>
+              {" · "}
               {primaryFile.path}
-              {files.length > 1 && (
-                <span className="text-on-surface-variant/50"> 等 {files.length} 个文件</span>
-              )}
+              {files.length > 1 && ` 等 ${files.length} 个文件`}
             </span>
-            <span className="shrink-0 text-[10px] font-mono whitespace-nowrap">
-              <span className="text-primary">+{totalAdded}</span>
-              {totalRemoved > 0 && <span className="text-error ml-1">-{totalRemoved}</span>}
-            </span>
-          </>
-        ) : (
-          <span className="flex-1 text-[11px] text-on-surface truncate font-sans">{description}</span>
+          )}
+        </span>
+        <span className="shrink-0 text-[10px] text-on-surface-variant/40 font-mono">{tc.name}</span>
+        {files.length > 0 && (
+          <span className="shrink-0 text-[10px] font-mono whitespace-nowrap">
+            <span className="text-primary">+{totalAdded}</span>
+            {totalRemoved > 0 && <span className="text-error ml-1">-{totalRemoved}</span>}
+          </span>
         )}
         {isError ? (
           <span className="flex items-center space-x-1 text-error text-[10px] bg-error/10 px-1.5 py-0.5 rounded border border-error/30 font-medium">
