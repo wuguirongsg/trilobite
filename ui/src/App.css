@@ -1081,6 +1081,7 @@ h3 {
   max-width: 100%;
   border-radius: 8px;
   margin: 10px 0;
+  cursor: zoom-in;
 }
 
 /* ── 工作区 Markdown 预览 ─────────────────────────────────────── */

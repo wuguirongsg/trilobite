@@ -2,6 +2,7 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { File, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../../lib/tauri";
+import { ImageLightbox } from "../common/ImageLightbox";
 import type { Attachment } from "./types";
 
 export function isImageAttachment(attachment: Attachment): boolean {
@@ -24,6 +25,7 @@ function ImagePreview({ attachment }: { attachment: Attachment }) {
   const [src, setSrc] = useState<string | null>(() =>
     isVaultScopedPath(attachment.path) ? convertFileSrc(attachment.path) : null,
   );
+  const [previewOpen, setPreviewOpen] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -57,11 +59,29 @@ function ImagePreview({ attachment }: { attachment: Attachment }) {
   }
 
   return (
-    <img
-      src={src}
-      alt={attachment.name}
-      className="h-16 w-auto max-w-[120px] rounded-md border border-outline-variant/20 object-cover bg-surface-container"
-    />
+    <>
+      <button
+        type="button"
+        onClick={() => setPreviewOpen(true)}
+        className="block cursor-zoom-in rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+        title="点击查看大图"
+        aria-label={`查看大图：${attachment.name}`}
+      >
+        <img
+          src={src}
+          alt={attachment.name}
+          className="h-16 w-auto max-w-[120px] rounded-md border border-outline-variant/20 object-cover bg-surface-container transition-opacity hover:opacity-90"
+        />
+      </button>
+      {previewOpen && (
+        <ImageLightbox
+          src={src}
+          alt={attachment.name}
+          title={attachment.name}
+          onClose={() => setPreviewOpen(false)}
+        />
+      )}
+    </>
   );
 }
 

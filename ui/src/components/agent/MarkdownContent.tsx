@@ -1,8 +1,9 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { useEffect, useMemo, useState } from "react";
+import { type MouseEvent, useEffect, useMemo, useState } from "react";
 // KaTeX 样式（含字体资源，Vite 会按相对 base 产出，兼容自定义协议 nonce 前缀）
 import "katex/dist/katex.min.css";
 import { api } from "../../lib/tauri";
+import { ImageLightbox } from "../common/ImageLightbox";
 import { AnimatedEllipsis } from "./AnimatedEllipsis";
 import { ChatMermaid } from "./ChatMermaid";
 import { splitChatMarkdown } from "./chatMarkdown";
@@ -56,6 +57,7 @@ function parseMarkdown(markdown: string): string {
 function MarkdownHtml({ markdown, inheritTypography = false }: { markdown: string; inheritTypography?: boolean }) {
   const rawHtml = useMemo(() => parseMarkdown(markdown), [markdown]);
   const [resolved, setResolved] = useState<{ markdown: string; html: string } | null>(null);
+  const [preview, setPreview] = useState<{ src: string; alt: string } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -85,12 +87,27 @@ function MarkdownHtml({ markdown, inheritTypography = false }: { markdown: strin
   }, [markdown, rawHtml]);
 
   const html = resolved?.markdown === markdown ? resolved.html : rawHtml;
+  // 正文图片点击放大：用事件委托，避免在 dangerouslySetInnerHTML 里挂 React 事件
+  const handleClickCapture = (event: MouseEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement | null;
+    if (!target || target.tagName !== "IMG") return;
+    const img = target as HTMLImageElement;
+    if (!img.src) return;
+    event.preventDefault();
+    setPreview({ src: img.src, alt: img.alt || "" });
+  };
   if (!html) return null;
   return (
-    <div
-      className={`history-rendered agent-md text-sm${inheritTypography ? " a2ui-md" : ""}`}
-      dangerouslySetInnerHTML={{ __html: html }}
-    />
+    <>
+      <div
+        className={`history-rendered agent-md text-sm${inheritTypography ? " a2ui-md" : ""}`}
+        onClickCapture={handleClickCapture}
+        dangerouslySetInnerHTML={{ __html: html }}
+      />
+      {preview && (
+        <ImageLightbox src={preview.src} alt={preview.alt} onClose={() => setPreview(null)} />
+      )}
+    </>
   );
 }
 
