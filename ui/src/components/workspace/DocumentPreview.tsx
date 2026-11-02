@@ -86,6 +86,7 @@ export function DocumentPreview() {
 
   // 显式复制：不经过 ⌘C，绕开 macOS 原生菜单对加速键的占用（REQ-DOCCOPY）。
   const handleCopySelection = async () => {
+    setOpenError(null);
     const result = await copySpreadsheetSelection();
     if (result.ok) {
       setCopyNote({ tone: "ok", text: t("workspace_fs.copied_cells", { count: result.cells }) });
@@ -113,7 +114,15 @@ export function DocumentPreview() {
 
   return (
     <div className="h-full w-full flex flex-col">
-      <div className="h-11 shrink-0 px-3 border-b border-outline-variant/20 flex items-center gap-2 bg-surface-container-low/50">
+      {/*
+        点击工具条不要冒泡到 window：e-virt-table 在 window 的 mousedown 里判定
+        「点到了表格外面」并清空选区（outsideMousedown → clearSelector），
+        不拦的话「框好区域 → 点复制」这一步本身的点击就会把选区清掉。
+      */}
+      <div
+        className="h-11 shrink-0 px-3 border-b border-outline-variant/20 flex items-center gap-2 bg-surface-container-low/50"
+        onMouseDown={(event) => event.stopPropagation()}
+      >
         {(copyNote || openError) && (
           <div
             className={`mr-auto min-w-0 truncate text-sm ${
@@ -141,8 +150,13 @@ export function DocumentPreview() {
           className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-outline-variant/30 px-2.5 py-1.5 text-sm text-on-surface-variant hover:bg-surface-container hover:text-on-surface"
           onClick={async () => {
             setOpenError(null);
+            setCopyNote(null);
             try {
-              await api.openVaultResource(current.relativePath, undefined, undefined, projectId);
+              // open_vault_resource 按「工程数据目录 + vault 根」解析相对路径，
+              // 对挂在外部目录的工作区（工程根在 vault 之外）找不到文件；
+              // current.absolutePath 是工作区根下的真实路径，直接走它的绝对路径分支。
+              const target = current.absolutePath || current.relativePath;
+              await api.openVaultResource(target, undefined, undefined, projectId);
             } catch (e) {
               setOpenError(e instanceof Error ? e.message : String(e));
             }
