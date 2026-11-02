@@ -134,3 +134,59 @@ export async function retryEventMemoryCapture(): Promise<number> {
   });
   return res.retried;
 }
+
+
+// ── 长期记忆（core 两块 + 按天归档）────────────────────────────────────────
+
+export interface LongTermMemoryCoreBlock {
+  kind: "memory" | "user";
+  file: string;
+  text: string;
+  chars: number;
+  budget: number;
+  remaining: number;
+  tokens: number;
+  over_budget: boolean;
+}
+
+export interface LongTermMemoryCore {
+  dir: string;
+  core: LongTermMemoryCoreBlock[];
+  daily_count: number;
+  latest_day?: string | null;
+}
+
+export interface LongTermMemoryDayList {
+  days: string[];
+  count: number;
+  latest?: string | null;
+}
+
+export async function fetchLongTermMemoryCore(): Promise<LongTermMemoryCore> {
+  const port = await resolveSidecarPort();
+  return requestSidecarJson<LongTermMemoryCore>(port, "/memory/core");
+}
+
+export async function saveLongTermMemoryCore(kind: string, text: string): Promise<LongTermMemoryCoreBlock> {
+  const port = await resolveSidecarPort();
+  return requestSidecarJson<LongTermMemoryCoreBlock>(port, "/memory/core", {
+    method: "PUT",
+    body: { kind, text },
+  });
+}
+
+export async function fetchLongTermMemoryDays(): Promise<LongTermMemoryDayList> {
+  const port = await resolveSidecarPort();
+  return requestSidecarJson<LongTermMemoryDayList>(port, "/memory/daily");
+}
+
+export async function fetchLongTermMemoryDay(day: string): Promise<{ day: string; text: string; chars: number }> {
+  const port = await resolveSidecarPort();
+  return requestSidecarJson(port, `/memory/daily/${encodeURIComponent(day)}`);
+}
+
+export async function runLongTermMemoryDigest(days?: string): Promise<{ state: string; days: string[] | string }> {
+  const port = await resolveSidecarPort();
+  const q = days ? `?days=${encodeURIComponent(days)}` : "";
+  return requestSidecarJson(port, `/memory/digest${q}`, { method: "POST" });
+}
